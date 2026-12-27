@@ -134,35 +134,35 @@ pub(crate) unsafe fn vfy_row_hash_impl(
     kept: *const bool,
     out_rh: &mut RowHashC,
 ) {
-    // SAFETY: `sc_ptr` is valid.
-    let sc = unsafe { &*sc_ptr };
-    let ncols = sc.ncols as usize;
-    let mut rh = RowHashC {
-        key,
-        known: true,
-        sleaf: -1,
-        ..RowHashC::default()
-    };
-    for (c, def) in unsafe { sift_pg_base::guard::opt_slice(sc.cols, ncols) }
-        .iter()
-        .enumerate()
-    {
-        // SAFETY: `kept` is either null or has `ncols` bools.
-        if (def.flags & SIFT_COLD_DERIVED) != 0 || (!kept.is_null() && !unsafe { *kept.add(c) }) {
-            continue;
-        }
-        if def.parent < 0 {
-            hash_one_value(&mut rh, def, row, c as c_int, -1);
-        } else {
-            // SAFETY: reads parent array length from `row`.
-            let pv = unsafe { &*(*(row.cast::<SiftColRowC>())).val.add(def.parent as usize) };
-            let n = if pv.isnull { 0 } else { pv.v as i64 };
-            for i in 0..n {
-                hash_one_value(&mut rh, def, row, c as c_int, i);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sc = &*sc_ptr;
+        let ncols = sc.ncols as usize;
+        let mut rh = RowHashC {
+            key,
+            known: true,
+            sleaf: -1,
+            ..RowHashC::default()
+        };
+        for (c, def) in sift_pg_base::guard::opt_slice(sc.cols, ncols)
+            .iter()
+            .enumerate()
+        {
+            if (def.flags & SIFT_COLD_DERIVED) != 0 || (!kept.is_null() && !*kept.add(c)) {
+                continue;
+            }
+            if def.parent < 0 {
+                hash_one_value(&mut rh, def, row, c as c_int, -1);
+            } else {
+                let pv = &*(*(row.cast::<SiftColRowC>())).val.add(def.parent as usize);
+                let n = if pv.isnull { 0 } else { pv.v as i64 };
+                for i in 0..n {
+                    hash_one_value(&mut rh, def, row, c as c_int, i);
+                }
             }
         }
+        *out_rh = rh;
     }
-    *out_rh = rh;
 }
 
 /// Checks whether scope row `s` matches entity row `e`.
@@ -194,29 +194,29 @@ pub(crate) unsafe fn vfy_scope_leaf_of_impl(
     null_ptrs: *const *const u64,
     r: u32,
 ) -> c_int {
-    // SAFETY: `sc_ptr` is valid.
-    let sc = unsafe { &*sc_ptr };
-    let ncols = sc.ncols as usize;
-    let word = (r >> 6) as usize;
-    let bit = 1u64 << (r & 63);
-    let mut leaf: c_int = -1;
-    for (c, def) in unsafe { sift_pg_base::guard::opt_slice(sc.cols, ncols) }
-        .iter()
-        .enumerate()
-    {
-        if (def.flags & SIFT_COLD_SCOPE) == 0 {
-            continue;
-        }
-        // SAFETY: `null_ptrs` has `ncols` pointers.
-        let nptr = unsafe { *null_ptrs.add(c) };
-        // SAFETY: `nptr.add` is valid and within bounds per caller contract.
-        let is_null = !nptr.is_null() && (unsafe { *nptr.add(word) } & bit) != 0;
-        if !is_null {
-            if leaf >= 0 {
-                return -2;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sc = &*sc_ptr;
+        let ncols = sc.ncols as usize;
+        let word = (r >> 6) as usize;
+        let bit = 1u64 << (r & 63);
+        let mut leaf: c_int = -1;
+        for (c, def) in sift_pg_base::guard::opt_slice(sc.cols, ncols)
+            .iter()
+            .enumerate()
+        {
+            if (def.flags & SIFT_COLD_SCOPE) == 0 {
+                continue;
             }
-            leaf = c as c_int;
+            let nptr = *null_ptrs.add(c);
+            let is_null = !nptr.is_null() && ((*nptr.add(word)) & bit) != 0;
+            if !is_null {
+                if leaf >= 0 {
+                    return -2;
+                }
+                leaf = c as c_int;
+            }
         }
+        leaf
     }
-    leaf
 }

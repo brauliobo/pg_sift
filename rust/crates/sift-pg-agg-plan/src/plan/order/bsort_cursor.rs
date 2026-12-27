@@ -66,79 +66,76 @@ unsafe fn next_row_dir(
     forward: bool,
     err: *mut SiftErrBuf,
 ) -> Result<Option<(*const u8, u32)>, SiftStatus> {
-    if s.bound == 0 || s.total_rows == 0 {
-        return Ok(None);
-    }
-    if s.tape.nruns == 0 {
-        if forward {
-            if s.rpos.idx >= s.nrows {
-                s.rpos.eof = true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.bound == 0 || s.total_rows == 0 {
+            return Ok(None);
+        }
+        if s.tape.nruns == 0 {
+            if forward {
+                if s.rpos.idx >= s.nrows {
+                    s.rpos.eof = true;
+                    return Ok(None);
+                }
+                let e = *s.entries.add(s.rpos.idx as usize);
+                s.rpos.idx += 1;
+                return Ok(Some((
+                    { s.arena.add(e.off as usize) as *const u8 },
+                    e.len_flags & BSORT_LEN_MASK,
+                )));
+            }
+            if s.rpos.idx == 0 {
                 return Ok(None);
             }
-            // SAFETY: `s.rpos.idx < s.nrows`.
-            let e = unsafe { *s.entries.add(s.rpos.idx as usize) };
-            s.rpos.idx += 1;
-            // SAFETY: `e.off` is valid inside `s.arena`.
+            if s.rpos.eof {
+                s.rpos.eof = false;
+            } else {
+                s.rpos.idx -= 1;
+                if s.rpos.idx == 0 {
+                    return Ok(None);
+                }
+            }
+            let e = *s.entries.add((s.rpos.idx - 1) as usize);
             return Ok(Some((
-                unsafe { s.arena.add(e.off as usize) as *const u8 },
+                { s.arena.add(e.off as usize) as *const u8 },
                 e.len_flags & BSORT_LEN_MASK,
             )));
         }
-        if s.rpos.idx == 0 {
+        if !s.rand_file.is_null() {
+            if forward {
+                if s.rpos.idx >= s.total_rows {
+                    s.rpos.eof = true;
+                    return Ok(None);
+                }
+                s.rpos.last_fileno = s.rpos.next_fileno;
+                s.rpos.last_offset = s.rpos.next_offset;
+                s.rpos.idx += 1;
+            } else if s.rpos.idx == 0 {
+                return Ok(None);
+            } else if s.rpos.eof {
+                s.rpos.eof = false;
+            } else {
+                s.rpos.idx -= 1;
+                if s.rpos.idx == 0 {
+                    s.rpos.next_fileno = 0;
+                    s.rpos.next_offset = 0;
+                    return Ok(None);
+                }
+                s.rpos.last_fileno = s.rpos.prev_fileno;
+                s.rpos.last_offset = s.rpos.prev_offset;
+            }
+            let row = read_random_row(s, err)?;
+            return Ok(Some(row));
+        }
+        if s.bound > 0 && s.emitted >= (s.bound as u64) {
             return Ok(None);
         }
-        if s.rpos.eof {
-            s.rpos.eof = false;
-        } else {
-            s.rpos.idx -= 1;
-            if s.rpos.idx == 0 {
-                return Ok(None);
-            }
-        }
-        // SAFETY: `s.rpos.idx >= 1`.
-        let e = unsafe { *s.entries.add((s.rpos.idx - 1) as usize) };
-        // SAFETY: `e.off` is valid inside `s.arena`.
-        return Ok(Some((
-            unsafe { s.arena.add(e.off as usize) as *const u8 },
-            e.len_flags & BSORT_LEN_MASK,
-        )));
-    }
-    if !s.rand_file.is_null() {
-        if forward {
-            if s.rpos.idx >= s.total_rows {
-                s.rpos.eof = true;
-                return Ok(None);
-            }
-            s.rpos.last_fileno = s.rpos.next_fileno;
-            s.rpos.last_offset = s.rpos.next_offset;
-            s.rpos.idx += 1;
-        } else if s.rpos.idx == 0 {
+        let Some((row, lf, _k0)) = heap_next_row(s, err)? else {
             return Ok(None);
-        } else if s.rpos.eof {
-            s.rpos.eof = false;
-        } else {
-            s.rpos.idx -= 1;
-            if s.rpos.idx == 0 {
-                s.rpos.next_fileno = 0;
-                s.rpos.next_offset = 0;
-                return Ok(None);
-            }
-            s.rpos.last_fileno = s.rpos.prev_fileno;
-            s.rpos.last_offset = s.rpos.prev_offset;
-        }
-        // SAFETY: reads row from random-access file.
-        let row = unsafe { read_random_row(s, err) }?;
-        return Ok(Some(row));
+        };
+        s.emitted += 1;
+        Ok(Some((row, lf & BSORT_LEN_MASK)))
     }
-    if s.bound > 0 && s.emitted >= (s.bound as u64) {
-        return Ok(None);
-    }
-    // SAFETY: streams next row from k-way merge heap.
-    let Some((row, lf, _k0)) = unsafe { heap_next_row(s, err) }? else {
-        return Ok(None);
-    };
-    s.emitted += 1;
-    Ok(Some((row, lf & BSORT_LEN_MASK)))
 }
 
 /// Reads the next raw record from a finished `SiftBlockSort`.
@@ -152,25 +149,23 @@ pub unsafe fn sift_rs_bsort_next_raw(
     has_row_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `s` is valid.
-    let sr = unsafe { &mut *s };
-    // SAFETY: reads next row forward.
-    match unsafe { next_row_dir(sr, true, err) } {
-        Ok(Some((ptr, len))) => {
-            // SAFETY: output pointers are writable.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sr = &mut *s;
+        match next_row_dir(sr, true, err) {
+            Ok(Some((ptr, len))) => {
                 *out = ptr;
                 *out_len = len;
                 *has_row_out = true;
+
+                SiftStatus::Ok
             }
-            SiftStatus::Ok
+            Ok(None) => {
+                *has_row_out = false;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Ok(None) => {
-            // SAFETY: output pointer is writable.
-            unsafe { *has_row_out = false };
-            SiftStatus::Ok
-        }
-        Err(st) => st,
     }
 }
 
@@ -185,39 +180,36 @@ pub unsafe fn sift_rs_bsort_get_slot(
     has_row_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: clears slot before loading.
-    unsafe { sift_apc_bsort_clear_slot(slot) };
-    // SAFETY: `s` is valid.
-    let sr = unsafe { &mut *s };
-    // SAFETY: fetches next row pointer.
-    let (mut row, len) = match unsafe { next_row_dir(sr, forward, err) } {
-        Ok(Some(v)) => v,
-        Ok(None) => {
-            *has_row_out = false;
-            return SiftStatus::Ok;
-        }
-        Err(st) => return st,
-    };
-    if !ptr::eq(row, sr.out_buf) {
-        let mut cap = sr.out_cap;
-        let old = sr.out_buf;
-        // SAFETY: ensures aligned output copy buffer for MinimalTuple.
-        let buf = match unsafe { row_buffer(sr, old, &mut cap, len, err) } {
-            Ok(b) => b,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_apc_bsort_clear_slot(slot);
+        let sr = &mut *s;
+        let (mut row, len) = match next_row_dir(sr, forward, err) {
+            Ok(Some(v)) => v,
+            Ok(None) => {
+                *has_row_out = false;
+                return SiftStatus::Ok;
+            }
             Err(st) => return st,
         };
-        sr.out_buf = buf;
-        sr.out_cap = cap;
-        if len > 0 {
-            // SAFETY: copies tuple bytes into aligned `out_buf`.
-            unsafe { ptr::copy_nonoverlapping(row, buf, len as usize) };
+        if !ptr::eq(row, sr.out_buf) {
+            let mut cap = sr.out_cap;
+            let old = sr.out_buf;
+            let buf = match row_buffer(sr, old, &mut cap, len, err) {
+                Ok(b) => b,
+                Err(st) => return st,
+            };
+            sr.out_buf = buf;
+            sr.out_cap = cap;
+            if len > 0 {
+                ptr::copy_nonoverlapping(row, buf, len as usize);
+            }
+            row = buf as *const u8;
         }
-        row = buf as *const u8;
+        sift_apc_bsort_store_slot(slot, row);
+        *has_row_out = true;
+        SiftStatus::Ok
     }
-    // SAFETY: stores MinimalTuple into `slot`.
-    unsafe { sift_apc_bsort_store_slot(slot, row) };
-    *has_row_out = true;
-    SiftStatus::Ok
 }
 
 /// Skips `n` sorted rows.
@@ -230,38 +222,38 @@ pub unsafe fn sift_rs_bsort_skip(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if n <= 0 {
-        *ok_out = true;
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `s` is valid.
-    let sr = unsafe { &mut *s };
-    if sr.tape.nruns == 0 {
-        if sr.rpos.idx.saturating_add(n as u64) > sr.nrows {
-            sr.rpos.idx = sr.nrows;
-            sr.rpos.eof = true;
-            *ok_out = false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n <= 0 {
+            *ok_out = true;
             return SiftStatus::Ok;
         }
-        sr.rpos.idx += n as u64;
-        *ok_out = true;
-        return SiftStatus::Ok;
-    }
-    for _ in 0..n {
-        // SAFETY: checks interrupts.
-        st_try!(unsafe { sift_host_check_interrupts(err) });
-        // SAFETY: advances one row.
-        match unsafe { next_row_dir(sr, true, err) } {
-            Ok(Some(_)) => {}
-            Ok(None) => {
+        let sr = &mut *s;
+        if sr.tape.nruns == 0 {
+            if sr.rpos.idx.saturating_add(n as u64) > sr.nrows {
+                sr.rpos.idx = sr.nrows;
+                sr.rpos.eof = true;
                 *ok_out = false;
                 return SiftStatus::Ok;
             }
-            Err(st) => return st,
+            sr.rpos.idx += n as u64;
+            *ok_out = true;
+            return SiftStatus::Ok;
         }
+        for _ in 0..n {
+            st_try!(sift_host_check_interrupts(err));
+            match next_row_dir(sr, true, err) {
+                Ok(Some(_)) => {}
+                Ok(None) => {
+                    *ok_out = false;
+                    return SiftStatus::Ok;
+                }
+                Err(st) => return st,
+            }
+        }
+        *ok_out = true;
+        SiftStatus::Ok
     }
-    *ok_out = true;
-    SiftStatus::Ok
 }
 
 /// Rescans a finished `SiftBlockSort` from the beginning.
@@ -269,23 +261,22 @@ pub unsafe fn sift_rs_bsort_skip(
 /// # Safety
 /// `s` and `err` must be valid.
 pub unsafe fn sift_rs_bsort_rescan(s: *mut CSiftBlockSort, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `s` is valid.
-    let sr = unsafe { &mut *s };
-    sr.emitted = 0;
-    sr.rpos = BsRandPos::default();
-    if sr.tape.nruns == 0 || !sr.rand_file.is_null() {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: resets heap and rewinds merge tape.
-    unsafe { bsort_heap_free_runs(sr) };
-    // SAFETY: rewinds tape headers.
-    if let Err(st) = unsafe { tape_rewind(&sr.tape, err) } {
-        return st;
-    }
-    // SAFETY: re-initializes merge heap.
-    match unsafe { heap_init_runs(sr, sr.tape.nruns as u32, err) } {
-        Ok(()) => SiftStatus::Ok,
-        Err(st) => st,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sr = &mut *s;
+        sr.emitted = 0;
+        sr.rpos = BsRandPos::default();
+        if sr.tape.nruns == 0 || !sr.rand_file.is_null() {
+            return SiftStatus::Ok;
+        }
+        bsort_heap_free_runs(sr);
+        if let Err(st) = tape_rewind(&sr.tape, err) {
+            return st;
+        }
+        match heap_init_runs(sr, sr.tape.nruns as u32, err) {
+            Ok(()) => SiftStatus::Ok,
+            Err(st) => st,
+        }
     }
 }
 

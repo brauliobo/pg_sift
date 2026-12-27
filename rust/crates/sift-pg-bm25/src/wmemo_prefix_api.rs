@@ -239,9 +239,7 @@ pub(crate) unsafe fn sift_wide_memo_hint(
     theta: f32,
 ) {
     // SAFETY: builds name key and updates hint.
-    unsafe {
-        with_memo_name(p, l, |name, len| sift_rs_wmemo_hint(name, len, k, theta));
-    }
+    unsafe { with_memo_name(p, l, |name, len| sift_rs_wmemo_hint(name, len, k, theta)) };
 }
 
 /// Warms a deferred wide leaf from wmemo (`sift_wide_memo_warm`).
@@ -317,8 +315,7 @@ pub(crate) unsafe fn sift_wide_memo_warm(
 unsafe extern "C" fn prefix_unpin_void(id_ptr: *mut c_void) {
     let id = id_ptr as usize as u64;
     if id != 0 {
-        // SAFETY: unpins entry in Rust prefix cache.
-        unsafe { sift_rs_prefix_cache_unpin(id, pg_cache_tick()) };
+        sift_rs_prefix_cache_unpin(id, pg_cache_tick());
     }
 }
 
@@ -439,9 +436,7 @@ pub(crate) unsafe fn prefix_union_status(
         if sb_lo > sb_hi {
             ptr::write_bytes(info, 0, 1);
             (*info).slot = -1;
-            if !left_out.is_null() {
-                *left_out = 0;
-            }
+            sift_pg_base::guard::write_opt(left_out, 0);
             *out_blob = ptr::null();
             return SiftStatus::Ok;
         }
@@ -519,9 +514,7 @@ pub(crate) unsafe fn prefix_union_status(
             );
             pg_cache_unlock();
         }
-        if !left_out.is_null() {
-            *left_out = left;
-        }
+        sift_pg_base::guard::write_opt(left_out, left);
         *out_blob = blob;
         SiftStatus::Ok
     }

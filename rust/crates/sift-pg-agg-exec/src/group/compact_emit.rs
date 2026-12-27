@@ -68,44 +68,41 @@ pub unsafe fn group_compact_acc(
     slot: *const u64,
     acc: *mut CAggAcc,
 ) {
-    // SAFETY: caller guarantees `g_raw`, `set_raw`, `set->cmp`, and `g->spec` are valid.
-    let (c, spec) = unsafe {
-        let g = &*g_raw.cast::<CSiftAggGroup>();
-        let set = &*set_raw.cast::<CAggSet>();
-        (&*set.cmp, &*g.spec)
-    };
-    let naggs = spec.naggs as usize;
-    let aggs = spec.agg;
-    // SAFETY: reads slot count.
-    let count = unsafe { cmp_count(c, slot) } as i64;
-
-    for j in 0..naggs {
-        // SAFETY: initializes `acc[j]`.
-        let dst = unsafe { &mut *acc.add(j) };
-        *dst = CAggAcc {
-            n: count,
-            v0: 0,
-            v1: 0,
-            aux: 0,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (c, spec) = {
+            let g = &*g_raw.cast::<CSiftAggGroup>();
+            let set = &*set_raw.cast::<CAggSet>();
+            (&*set.cmp, &*g.spec)
         };
-        // SAFETY: reads `c.word[j]`.
-        let wo = unsafe { *c.word.add(j) } as i32;
-        if wo >= 0 {
-            // SAFETY: reads `spec->agg[j]` and copies state words.
-            let a = unsafe { &*aggs.add(j) };
-            let words = state_words(a) as usize;
-            let kind = a.kind;
-            *dst = CAggAcc::default();
-            // SAFETY: copies `words` `u64`s into `dst`.
-            unsafe {
+        let naggs = spec.naggs as usize;
+        let aggs = spec.agg;
+        let count = cmp_count(c, slot) as i64;
+
+        for j in 0..naggs {
+            let dst = &mut *acc.add(j);
+            *dst = CAggAcc {
+                n: count,
+                v0: 0,
+                v1: 0,
+                aux: 0,
+            };
+            let wo = (*c.word.add(j)) as i32;
+            if wo >= 0 {
+                let a = &*aggs.add(j);
+                let words = state_words(a) as usize;
+                let kind = a.kind;
+                *dst = CAggAcc::default();
+
                 ptr::copy_nonoverlapping(
                     slot.add(wo as usize).cast::<u8>(),
                     ptr::from_mut(dst).cast::<u8>(),
                     words * 8,
                 );
-            }
-            if words == 2 && (kind == SAGG_SUM || kind == SAGG_AVG) {
-                dst.v1 = if (dst.v0 as i64) < 0 { -1 } else { 0 };
+
+                if words == 2 && (kind == SAGG_SUM || kind == SAGG_AVG) {
+                    dst.v1 = if (dst.v0 as i64) < 0 { -1 } else { 0 };
+                }
             }
         }
     }
@@ -161,19 +158,17 @@ pub unsafe extern "C" fn sift_rs_compact_slot_text(
     p_out: *mut *const c_char,
     len_out: *mut u32,
 ) {
-    // SAFETY: `c_raw` is valid.
-    let c = unsafe { &*c_raw };
-    if c.strm {
-        // SAFETY: `slot` has 2 words; `c.intern.arena` covers `off..off+len`.
-        unsafe {
-            let off = (*slot >> 32) as u32;
-            let len = *slot.add(1) as u32;
-            *p_out = c.intern.arena.add(off as usize);
-            *len_out = len;
-        }
-    } else {
-        // SAFETY: `c.intern.str_arr` covers `id`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let c = &*c_raw;
+        if c.strm {
+            {
+                let off = (*slot >> 32) as u32;
+                let len = *slot.add(1) as u32;
+                *p_out = c.intern.arena.add(off as usize);
+                *len_out = len;
+            }
+        } else {
             let entry = &*c.intern.str_arr.add(id as usize);
             *p_out = c.intern.arena.add(entry.off as usize);
             *len_out = entry.len;
@@ -229,13 +224,10 @@ pub(crate) unsafe fn compact_upsert(
 /// # Safety
 /// `set_raw` must be a valid `AggSet *`.
 pub unsafe fn group_compact_bytes(set_raw: *const c_void) -> u64 {
-    // SAFETY: reads `set->cmp`.
-    let c = unsafe { (*set_raw.cast::<CAggSet>()).cmp };
-    if c.is_null() {
-        0
-    } else {
-        // SAFETY: `c` is valid.
-        unsafe { cmp_bytes(c) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let c = (*set_raw.cast::<CAggSet>()).cmp;
+        if c.is_null() { 0 } else { cmp_bytes(c) }
     }
 }
 

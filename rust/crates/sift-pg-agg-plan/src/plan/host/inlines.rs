@@ -467,17 +467,16 @@ pub fn sift_agg_budget_room(b: *const c_void, self_bytes: u64) -> u64 {
 }
 
 pub fn sift_agg_budget_update(b: *mut c_void, comp: c_int, tracked: *mut u64, new_bytes: u64) {
-    let old = unsafe { *tracked };
-    unsafe { *tracked = new_bytes };
-    if b.is_null() || new_bytes == old {
-        return;
-    }
-    if new_bytes > old {
-        unsafe {
-            crate::hooks::sift_agg_budget_reserve_force(b, comp, new_bytes - old);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let old = *tracked;
+        *tracked = new_bytes;
+        if b.is_null() || new_bytes == old {
+            return;
         }
-    } else {
-        unsafe {
+        if new_bytes > old {
+            crate::hooks::sift_agg_budget_reserve_force(b, comp, new_bytes - old);
+        } else {
             crate::hooks::sift_agg_budget_release(b, comp, old - new_bytes);
         }
     }

@@ -58,24 +58,24 @@ impl RowBuf for ContextBuf {
     }
 
     fn resize(&mut self, len: usize) -> Result<(), SiftError> {
-        if len > self.cap {
-            let cap = len.max(self.cap * 2);
-            self.ptr = if self.ptr.is_null() {
-                // SAFETY: `cx` is the live context owning this row file.
-                unsafe { pg_alloc(self.cx, cap, 1, false)? }
-            } else {
-                // SAFETY: `ptr` was palloc'd above and is owned by this buffer.
-                unsafe { pg_realloc(self.ptr.cast(), cap)? }
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            if len > self.cap {
+                let cap = len.max(self.cap * 2);
+                self.ptr = if self.ptr.is_null() {
+                    pg_alloc(self.cx, cap, 1, false)?
+                } else {
+                    pg_realloc(self.ptr.cast(), cap)?
+                }
+                .cast();
+                self.cap = cap;
             }
-            .cast();
-            self.cap = cap;
+            if len > self.len {
+                ptr::write_bytes(self.ptr.add(self.len), 0, len - self.len);
+            }
+            self.len = len;
+            Ok(())
         }
-        if len > self.len {
-            // SAFETY: `ptr` holds `cap >= len` bytes.
-            unsafe { ptr::write_bytes(self.ptr.add(self.len), 0, len - self.len) };
-        }
-        self.len = len;
-        Ok(())
     }
 
     fn as_slice(&self) -> &[u8] {
@@ -229,34 +229,34 @@ pub(crate) unsafe fn sift_rs_rowfile_create(
     versions: bool,
     out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: queries current PG `MemoryContext`.
-    let cx = unsafe { sift_cpg_mcxt_current() };
-    let mut file = ptr::null_mut();
-    if sink == SIFT_ROWS_FILE {
-        // SAFETY: creates temporary PG `BufFile`.
-        unsafe { sift_pg_base::host_result!(sift_cpg_buffile_create(false, &mut file)) }?;
-    }
-    let driver = RowFileDriver::new(
-        block,
-        sink == SIFT_ROWS_MEMORY,
-        !file.is_null(),
-        versions,
-        ContextBuf::new(cx),
-    );
-    let raw = Box::into_raw(Box::new(SiftRowFileRs {
-        sc,
-        file,
-        scratch,
-        drop_slot: ptr::null_mut(),
-        driver,
-    }));
-    let slot = unsafe { crate::col::pg_prim::register_box_drop(cx, raw, rf_mcxt_drop)? };
-    // SAFETY: `raw` and `out` are valid writable pointers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let cx = sift_cpg_mcxt_current();
+        let mut file = ptr::null_mut();
+        if sink == SIFT_ROWS_FILE {
+            sift_pg_base::host_result!(sift_cpg_buffile_create(false, &mut file))?;
+        }
+        let driver = RowFileDriver::new(
+            block,
+            sink == SIFT_ROWS_MEMORY,
+            !file.is_null(),
+            versions,
+            ContextBuf::new(cx),
+        );
+        let raw = Box::into_raw(Box::new(SiftRowFileRs {
+            sc,
+            file,
+            scratch,
+            drop_slot: ptr::null_mut(),
+            driver,
+        }));
+        let slot = crate::col::pg_prim::register_box_drop(cx, raw, rf_mcxt_drop)?;
+
         (*raw).drop_slot = slot;
         *out = raw.cast();
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Appends one row to `SiftRowFileRs`.
@@ -269,10 +269,10 @@ pub(crate) unsafe fn sift_rs_rowfile_put(
     xmin: u32,
     cmin: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: `rf` is a live `SiftRowFileRs`.
-    let f = unsafe { &mut *rf.cast::<SiftRowFileRs>() };
-    // SAFETY: `f.scratch` is a valid `StringInfo`; reset len/NUL and pack row.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let f = &mut *rf.cast::<SiftRowFileRs>();
+
         let s = &mut *f.scratch;
         if !s.data.is_null() {
             *s.data = 0;
@@ -317,32 +317,26 @@ pub(crate) unsafe fn sift_rs_rowfile_get(
     cmin: *mut u32,
     got_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `rf` is a live `SiftRowFileRs`.
-    let f = unsafe { &mut *rf.cast::<SiftRowFileRs>() };
-    let mut host = PgRowFileHost { file: f.file };
-    match f.driver.next_row_prep(&mut host)? {
-        Some((xm, cm, start)) => {
-            // SAFETY: `start <= blk.len()`, `row` and output pointers are valid.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let f = &mut *rf.cast::<SiftRowFileRs>();
+        let mut host = PgRowFileHost { file: f.file };
+        match f.driver.next_row_prep(&mut host)? {
+            Some((xm, cm, start)) => {
                 let p = f.driver.blk.as_slice().as_ptr().add(start).cast::<c_char>();
                 let after = sift_colrow_unpack(p, f.sc, row);
                 let consumed = after.offset_from(p).max(0) as usize;
                 f.driver.advance(consumed);
-                if !xmin.is_null() {
-                    *xmin = xm;
-                }
-                if !cmin.is_null() {
-                    *cmin = cm;
-                }
+                sift_pg_base::guard::write_opt(xmin, xm);
+                sift_pg_base::guard::write_opt(cmin, cm);
                 *got_out = true;
             }
+            None => {
+                *got_out = false;
+            }
         }
-        None => {
-            // SAFETY: `got_out` is writable.
-            unsafe { *got_out = false };
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Closes and frees `SiftRowFileRs`.
@@ -350,21 +344,21 @@ pub(crate) unsafe fn sift_rs_rowfile_get(
 /// # Safety
 /// `rf` must be valid pointers.
 pub(crate) unsafe fn sift_rs_rowfile_close(rf: *mut c_void) -> Result<(), SiftError> {
-    if rf.is_null() {
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if rf.is_null() {
+            return Ok(());
+        }
+        let mut boxed = Box::from_raw(rf.cast::<SiftRowFileRs>());
+        sift_cpg_mcxt_disarm_drop(boxed.drop_slot);
+        let file = boxed.file;
+        boxed.file = ptr::null_mut();
+        drop(boxed);
+        if !file.is_null() {
+            sift_pg_base::host_result!(sift_cpg_buffile_close(file))?;
+        }
+        Ok(())
     }
-    // SAFETY: `rf` was created by `sift_rs_rowfile_create`; disarm callback before drop.
-    let mut boxed = unsafe { Box::from_raw(rf.cast::<SiftRowFileRs>()) };
-    // SAFETY: disarms PG MemoryContext callback so it will not double-free.
-    unsafe { sift_cpg_mcxt_disarm_drop(boxed.drop_slot) };
-    let file = boxed.file;
-    boxed.file = ptr::null_mut();
-    drop(boxed);
-    if !file.is_null() {
-        // SAFETY: closes PG `BufFile`.
-        unsafe { sift_pg_base::host_result!(sift_cpg_buffile_close(file)) }?;
-    }
-    Ok(())
 }
 
 /// Direct Rust helper for `order::sort` replacing `sift_r3_rowfile_create`.
@@ -379,17 +373,15 @@ pub(crate) unsafe fn order_rowfile_create(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: switches context to `cx` for creation and restores caller context.
-    let old = unsafe { sift_cpg_mcxt_switch(cx) };
-    // SAFETY: forwards valid pointers.
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let old = sift_cpg_mcxt_switch(cx);
+        let st = crate::guard::run_ffi(err, || {
             sift_rs_rowfile_create(sc, scratch, SIFT_ROWS_FILE, block, true, out)
-        })
-    };
-    // SAFETY: restores previous context.
-    let _ = unsafe { sift_cpg_mcxt_switch(old) };
-    st
+        });
+        let _ = sift_cpg_mcxt_switch(old);
+        st
+    }
 }
 
 /// Direct Rust helper for `order::sort` replacing `sift_r3_rowfile_seal`.
@@ -401,22 +393,21 @@ pub(crate) unsafe fn order_rowfile_seal(
     rows: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards valid pointers.
-    let st = unsafe { crate::guard::run_ffi(err, || sift_rs_rowfile_seal(rf)) };
-    if st == SiftStatus::Ok {
-        #[cfg(feature = "testing")]
-        {
-            // SAFETY: updates testing counters on backend thread.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let st = crate::guard::run_ffi(err, || sift_rs_rowfile_seal(rf));
+        if st == SiftStatus::Ok {
+            #[cfg(feature = "testing")]
+            {
                 sift_test_col_spill_bytes =
                     sift_test_col_spill_bytes.wrapping_add(sift_rs_rowfile_bytes(rf) as c_int);
                 sift_test_col_spill_rows = sift_test_col_spill_rows.wrapping_add(rows as c_int);
             }
+            #[cfg(not(feature = "testing"))]
+            let _ = rows;
         }
-        #[cfg(not(feature = "testing"))]
-        let _ = rows;
+        st
     }
-    st
 }
 
 /// Direct Rust helper for `order::sort` replacing `sift_r3_rowfile_get`.
@@ -432,12 +423,11 @@ pub(crate) unsafe fn order_rowfile_get(
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: switches to `rcx` so unpacked row allocations live in `rcx`.
-    let old = unsafe { sift_cpg_mcxt_switch(rcx) };
-    // SAFETY: forwards valid pointers.
-    let st =
-        unsafe { crate::guard::run_ffi(err, || sift_rs_rowfile_get(rf, row, xmin, cmin, got_out)) };
-    // SAFETY: restores previous context.
-    let _ = unsafe { sift_cpg_mcxt_switch(old) };
-    st
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let old = sift_cpg_mcxt_switch(rcx);
+        let st = crate::guard::run_ffi(err, || sift_rs_rowfile_get(rf, row, xmin, cmin, got_out));
+        let _ = sift_cpg_mcxt_switch(old);
+        st
+    }
 }

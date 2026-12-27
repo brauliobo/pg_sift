@@ -105,30 +105,25 @@ pub unsafe fn sift_lookup_route_validate_header(sec: *const c_void, len: u64) ->
 /// `sec` must hold `len` readable bytes when non-null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lookup_route_validate(sec: *const c_void, len: u64) -> *const c_char {
-    // SAFETY: delegates to `sift_lookup_route_validate_header`.
-    let err = unsafe { sift_lookup_route_validate_header(sec, len) };
-    if !err.is_null() {
-        return err;
-    }
-    // SAFETY: header length validated above.
-    let h: SiftLookupRouteHdr = unsafe { super::read_pod(sec.cast::<u8>()) };
-    // SAFETY: `h.payloads_off + h.npayloads * 8 <= len` validated above.
-    let gens = unsafe {
-        slice::from_raw_parts(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let err = sift_lookup_route_validate_header(sec, len);
+        if !err.is_null() {
+            return err;
+        }
+        let h: SiftLookupRouteHdr = super::read_pod(sec.cast::<u8>());
+        let gens = slice::from_raw_parts(
             sec.byte_add(h.payloads_off as usize).cast::<u64>(),
             h.npayloads as usize,
-        )
-    };
-    for i in 1..gens.len() {
-        if gens[i] <= gens[i - 1] {
-            return c"the lookup routing payload table is not strictly sorted".as_ptr();
+        );
+        for i in 1..gens.len() {
+            if gens[i] <= gens[i - 1] {
+                return c"the lookup routing payload table is not strictly sorted".as_ptr();
+            }
         }
+        if h.rdep_len > 0 {
+            return sift_rdep_validate(sec.byte_add(h.rdep_off as usize), u64::from(h.rdep_len));
+        }
+        ptr::null()
     }
-    if h.rdep_len > 0 {
-        // SAFETY: `h.rdep_off + h.rdep_len <= len` validated above.
-        return unsafe {
-            sift_rdep_validate(sec.byte_add(h.rdep_off as usize), u64::from(h.rdep_len))
-        };
-    }
-    ptr::null()
 }

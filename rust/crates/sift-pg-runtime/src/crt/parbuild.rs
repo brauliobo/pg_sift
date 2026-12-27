@@ -35,8 +35,7 @@ thread_local! {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_par_divisor(nworkers: i32) -> f64 {
     let mut divisor = f64::from(nworkers.max(1));
-    // SAFETY: reads PG GUC `parallel_leader_participation`.
-    if nworkers > 0 && unsafe { sift_r3_host_par_leader_participation() } {
+    if nworkers > 0 && sift_r3_host_par_leader_participation() {
         let extra = (1.0 - 0.3 * f64::from(nworkers)).max(0.0);
         divisor = f64::from(nworkers) + extra;
     }
@@ -53,7 +52,7 @@ pub unsafe extern "C" fn sift_par_barrier_join(
     b: *mut c_void,
     pcxt: *mut c_void,
 ) {
-    // SAFETY: initializes `m`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *m = CParMember {
             b,
@@ -61,25 +60,22 @@ pub unsafe extern "C" fn sift_par_barrier_join(
             joined: true,
             next: core::ptr::null_mut(),
         };
-    }
-    if pcxt.is_null() {
-        let need_hook = PAR.with(|c| {
-            let mut st = c.borrow_mut();
-            let h = !st.hooked;
-            st.hooked = true;
-            // SAFETY: inserts `m` at head of `members` list.
-            unsafe { (*m).next = st.members };
-            st.members = m;
-            h
-        });
-        if need_hook {
-            // SAFETY: registers `before_shmem_exit` callback.
-            unsafe { sift_r3_host_par_register_exit() };
+
+        if pcxt.is_null() {
+            let need_hook = PAR.with(|c| {
+                let mut st = c.borrow_mut();
+                let h = !st.hooked;
+                st.hooked = true;
+                (*m).next = st.members;
+                st.members = m;
+                h
+            });
+            if need_hook {
+                sift_r3_host_par_register_exit();
+            }
         }
-    }
-    let (mut joined_ptr, mut aborted_ptr) = (core::ptr::null_mut(), core::ptr::null_mut());
-    // SAFETY: attaches to PG `Barrier`, increments `joined`, broadcasts `joined_cv`.
-    unsafe {
+        let (mut joined_ptr, mut aborted_ptr) = (core::ptr::null_mut(), core::ptr::null_mut());
+
         sift_r3_host_par_barrier_attach(b);
         sift_r3_host_par_barrier_ptrs(b, &mut joined_ptr, &mut aborted_ptr);
         (*joined_ptr).fetch_add(1, Ordering::AcqRel);
@@ -88,7 +84,7 @@ pub unsafe extern "C" fn sift_par_barrier_join(
 }
 
 #[inline]
-unsafe fn is_aborted(m: &CParMember) -> bool {
+fn is_aborted(m: &CParMember) -> bool {
     let (mut joined_ptr, mut aborted_ptr) = (core::ptr::null_mut(), core::ptr::null_mut());
     // SAFETY: reads `b->aborted` atomically.
     unsafe {
@@ -103,21 +99,20 @@ unsafe fn is_aborted(m: &CParMember) -> bool {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_barrier_finish(m: *mut CParMember) {
-    PAR.with(|c| {
-        let mut st = c.borrow_mut();
-        let mut cur = &mut st.members;
-        while !(*cur).is_null() {
-            if *cur == m {
-                // SAFETY: unlinks `m` from list.
-                *cur = unsafe { (*m).next };
-                break;
-            }
-            // SAFETY: advances pointer.
-            cur = unsafe { &mut (**cur).next };
-        }
-    });
-    // SAFETY: clears joined flag and detaches barrier.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        PAR.with(|c| {
+            let mut st = c.borrow_mut();
+            let mut cur = &mut st.members;
+            while !(*cur).is_null() {
+                if *cur == m {
+                    *cur = (*m).next;
+                    break;
+                }
+                cur = &mut (**cur).next;
+            }
+        });
+
         (*m).joined = false;
         sift_r3_host_par_barrier_detach((*m).b);
     }
@@ -129,13 +124,13 @@ pub unsafe extern "C" fn sift_par_barrier_finish(m: *mut CParMember) {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_barrier_leave(m: *mut CParMember) {
-    // SAFETY: `m` is valid.
-    if !unsafe { (*m).joined } {
-        return;
-    }
-    let (mut joined_ptr, mut aborted_ptr) = (core::ptr::null_mut(), core::ptr::null_mut());
-    // SAFETY: cancels sleep, marks barrier aborted, wakes waiters, detaches.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if !(*m).joined {
+            return;
+        }
+        let (mut joined_ptr, mut aborted_ptr) = (core::ptr::null_mut(), core::ptr::null_mut());
+
         sift_r3_host_par_cv_cancel();
         sift_r3_host_par_barrier_ptrs((*m).b, &mut joined_ptr, &mut aborted_ptr);
         (*aborted_ptr).swap(1, Ordering::AcqRel);
@@ -182,39 +177,31 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_par_barrier_await(
     wait_event: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `m` is valid.
-    let b = unsafe { (*m).b };
-    let (mut joined_ptr, mut aborted_ptr) = (core::ptr::null_mut(), core::ptr::null_mut());
-    // SAFETY: resolves atomic pointers inside `SiftParBarrier`.
-    unsafe { sift_r3_host_par_barrier_ptrs(b, &mut joined_ptr, &mut aborted_ptr) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let b = (*m).b;
+        let (mut joined_ptr, mut aborted_ptr) = (core::ptr::null_mut(), core::ptr::null_mut());
+        sift_r3_host_par_barrier_ptrs(b, &mut joined_ptr, &mut aborted_ptr);
 
-    sift_progress_wait(wait_event);
-    // SAFETY: prepares CV sleep.
-    unsafe { sift_r3_host_par_cv_prepare(b) };
-    let mut st = SiftStatus::Ok;
-    // SAFETY: sleeps on CV until `joined >= nparticipants` or aborted.
-    while unsafe { (*joined_ptr).load(Ordering::Acquire) } < nparticipants as u32
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        && unsafe { (*aborted_ptr).load(Ordering::Acquire) } == 0
-    {
-        // SAFETY: CV sleep wrapped in `SIFT_HOST_TRY`.
-        st = unsafe { sift_r3_host_par_cv_sleep(b, wait_event, err) };
-        if st != SiftStatus::Ok {
-            break;
+        sift_progress_wait(wait_event);
+        sift_r3_host_par_cv_prepare(b);
+        let mut st = SiftStatus::Ok;
+        while (*joined_ptr).load(Ordering::Acquire) < nparticipants as u32
+            && (*aborted_ptr).load(Ordering::Acquire) == 0
+        {
+            st = sift_r3_host_par_cv_sleep(b, wait_event, err);
+            if st != SiftStatus::Ok {
+                break;
+            }
         }
+        sift_r3_host_par_cv_cancel();
+        sift_progress_wait(0);
+        sift_pg_base::try_status!(st);
+        if is_aborted(&*(m)) {
+            return raise_abort(m, err);
+        }
+        SiftStatus::Ok
     }
-    // SAFETY: always cancels sleep and clears wait progress.
-    unsafe { sift_r3_host_par_cv_cancel() };
-    sift_progress_wait(0);
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    // SAFETY: checks abort flag.
-    if unsafe { is_aborted(&*(m)) } {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        return unsafe { raise_abort(m, err) };
-    }
-    SiftStatus::Ok
 }
 
 /// Fallible Rust core of `sift_par_barrier_arrive`.
@@ -233,9 +220,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_par_barrier_arrive(
             sift_progress_wait(wait_event);
             let st = sift_r3_host_par_barrier_arrive_wait((*m).b, wait_event, err);
             sift_progress_wait(0);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
         }
         *out_ok = !is_aborted(&*(m));
     }
@@ -274,20 +259,18 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_par_launch(
     out_attached: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut attached = false;
-    // SAFETY: launches and awaits worker attachment inside `SIFT_HOST_TRY`.
-    let st = unsafe {
-        sift_r3_host_par_launch_core(ldr, what, index.cast(), nworkers, &mut attached, err)
-    };
-    if !attached {
-        if !phase.is_null() {
-            // SAFETY: leaves barrier on failure or 0 workers.
-            unsafe { sift_par_barrier_leave(phase) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut attached = false;
+        let st =
+            sift_r3_host_par_launch_core(ldr, what, index.cast(), nworkers, &mut attached, err);
+        if !attached {
+            if !phase.is_null() {
+                sift_par_barrier_leave(phase);
+            }
+            sift_par_end(ldr);
         }
-        // SAFETY: ends parallel context.
-        unsafe { sift_par_end(ldr) };
+        *out_attached = attached;
+        st
     }
-    // SAFETY: `out_attached` is writable.
-    unsafe { *out_attached = attached };
-    st
 }

@@ -63,24 +63,23 @@ pub(crate) unsafe fn pg_scope_join_filter_match(
 }
 
 #[inline]
-pub(crate) unsafe fn pg_scope_phase_visit_map_dim() {
-    unsafe { f2s_pg_phase_visit(PV_MAP_DIM) };
+pub(crate) fn pg_scope_phase_visit_map_dim() {
+    f2s_pg_phase_visit(PV_MAP_DIM);
 }
 
 #[inline]
-pub(crate) unsafe fn pg_scope_phase_visit_merge_sort() {
-    unsafe { f2s_pg_phase_visit(PV_MERGE_SORT) };
+pub(crate) fn pg_scope_phase_visit_merge_sort() {
+    f2s_pg_phase_visit(PV_MERGE_SORT);
 }
 
 #[inline]
 pub(crate) unsafe fn pg_scope_set_fallback(fb: *mut *const c_char, msg: *const c_char) {
-    if !fb.is_null() {
-        unsafe { *fb = msg };
-    }
+    // SAFETY: caller guarantees `fb` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(fb, msg) };
 }
 
 #[inline]
-pub(crate) unsafe fn pg_scope_work_mem_half() -> usize {
+pub(crate) fn pg_scope_work_mem_half() -> usize {
     unsafe { crate::c_host::sift_host_mem_budget_bytes(0, 1, 2) }
 }
 
@@ -109,7 +108,7 @@ pub(crate) unsafe fn pg_scope_bucket_ok(sp: *const CScopeSpec, grain: u32, bucke
 }
 
 #[inline]
-pub(crate) unsafe fn pg_scope_date_utc_safe(grain: u32, bucket: i32) -> bool {
+pub(crate) fn pg_scope_date_utc_safe(grain: u32, bucket: i32) -> bool {
     let mut eb = SiftErrBuf::uninit_header();
     unsafe { date_utc_bucket_safe(grain, bucket, eb.as_mut_ptr()) }.unwrap_or(false)
 }
@@ -410,9 +409,8 @@ pub(crate) unsafe fn pg_merge_emit_cb(
     nkeys: i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if !nkeys_out.is_null() {
-        unsafe { *nkeys_out = nkeys };
-    }
+    // SAFETY: caller guarantees `nkeys_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(nkeys_out, nkeys) };
     let res = if emit_fn as usize == 1 {
         unsafe { add_row(arg, cube, key as i64, month, err) }
     } else {

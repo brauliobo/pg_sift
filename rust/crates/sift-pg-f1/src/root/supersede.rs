@@ -115,8 +115,10 @@ fn flush_slot(slot: &mut HeldSlot) -> Result<(), SiftError> {
     let idx_oid = slot.index;
     let rn = slot.relnumber;
     let drained = core::mem::take(&mut slot.ents);
-    let mut r_op = pg_leaf!(RootOpen; i32s_0: 4, u32s_0: idx_oid, i32s_2: ROW_EXCLUSIVE_LOCK);
-    unsafe { r_op.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r_op = unsafe {
+        pg_leaf!(RootOpen; i32s_0: 4, u32s_0: idx_oid, i32s_2: ROW_EXCLUSIVE_LOCK).try_run()?
+    };
     let idx = r_op.p0;
     if idx.is_null() {
         return Ok(());
@@ -124,8 +126,10 @@ fn flush_slot(slot: &mut HeldSlot) -> Result<(), SiftError> {
     let res = (|| -> Result<(), SiftError> {
         let meta = unsafe { rel_meta_info(idx.cast())? };
         if meta.relnum == rn {
-            let mut r_fl = pg_leaf!(RootWriteBuffer; i32s_0: 5, p0: idx, p1: drained.as_ptr().cast_mut(), i32s_2: drained.len() as c_int);
-            unsafe { r_fl.try_call()? };
+            // SAFETY: caller upholds PG leaf call invariants.
+            let _r_fl = unsafe {
+                pg_leaf!(RootWriteBuffer; i32s_0: 5, p0: idx, p1: drained.as_ptr().cast_mut(), i32s_2: drained.len() as c_int).try_run()?
+            };
         }
         Ok(())
     })();
@@ -196,7 +200,7 @@ pub(crate) fn tomb_hold_impl(
     };
 
     g.held[slot_idx].ents.push(*ent);
-    if g.held[slot_idx].ents.len() >= TOMB_HOLD || unsafe { test_flag(0) } {
+    if g.held[slot_idx].ents.len() >= TOMB_HOLD || test_flag(0) {
         flush_slot(&mut g.held[slot_idx])?;
     }
     Ok(())
@@ -210,8 +214,10 @@ fn journal_hold(
 ) -> Result<(), SiftError> {
     let mut rec = SiftTombC::default();
     let val = unsafe { *values.add((attno - 1) as usize) } as u64;
-    let mut r_cr = pg_leaf!(RootPage; i32s_0: 1, p0: index, p1: (&raw mut rec), u32s_0: keytype, u32s_1: u32::from(SIFT_TOMB_KEPT), u64s_0: val);
-    unsafe { r_cr.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r_cr = unsafe {
+        pg_leaf!(RootPage; i32s_0: 1, p0: index, p1: (&raw mut rec), u32s_0: keytype, u32s_1: u32::from(SIFT_TOMB_KEPT), u64s_0: val).try_run()?
+    };
     if r_cr.b0 {
         tomb_hold_impl(index, &rec)?;
     }
@@ -223,8 +229,10 @@ pub(crate) unsafe fn is_speculative_impl(
     blk: u32,
     off: u16,
 ) -> Result<bool, SiftError> {
-    let mut r = pg_leaf!(RootPage; i32s_0: 0, p0: heap, u32s_0: blk, u32s_1: u32::from(off));
-    unsafe { r.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r = unsafe {
+        pg_leaf!(RootPage; i32s_0: 0, p0: heap, u32s_0: blk, u32s_1: u32::from(off)).try_run()?
+    };
     Ok(r.b0)
 }
 
@@ -287,7 +295,7 @@ pub(crate) unsafe fn supersede_impl(
     if found {
         journal_hold(index, p.key_typid, values, p.attno)?;
     }
-    let xid2 = unsafe { xid_op(1)? };
+    let xid2 = xid_op(1)?;
     let cid2 = stmt_cid_impl()?;
     let pr = unsafe { &mut (*SUP_G.0.get()).probed };
     *pr = ProbedCache {

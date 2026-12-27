@@ -67,9 +67,7 @@ impl<'a> EmPackCtx<'a> {
         let mut hmr = false;
         let mut rr = false;
         // SAFETY: `self.out` is a valid `SiftScopeWrite *`.
-        unsafe {
-            sift_f2b_hook_write_meta(self.out, &mut len, &mut hm, &mut hmr, &mut rr);
-        }
+        unsafe { sift_f2b_hook_write_meta(self.out, &mut len, &mut hm, &mut hmr, &mut rr) };
         len
     }
 
@@ -79,9 +77,7 @@ impl<'a> EmPackCtx<'a> {
         let mut hmr = false;
         let mut rr = false;
         // SAFETY: `self.out` is a valid `SiftScopeWrite *`.
-        unsafe {
-            sift_f2b_hook_write_meta(self.out, &mut len, &mut hm, &mut hmr, &mut rr);
-        }
+        unsafe { sift_f2b_hook_write_meta(self.out, &mut len, &mut hm, &mut hmr, &mut rr) };
         hmr
     }
 
@@ -131,10 +127,7 @@ impl<'a> EmPackCtx<'a> {
         if !self.check_or_mark_old(&old_s, true)? {
             return Ok(false);
         }
-        // SAFETY: `self.out` is a valid `SiftScopeWrite *`.
-        unsafe {
-            sift_f2b_hook_chunk_stats_add(1, 1);
-        }
+        sift_f2b_hook_chunk_stats_add(1, 1);
         self.spans.push(CScopeEmSpan {
             raw_off,
             blob_off: off - self.packed_start,
@@ -200,8 +193,7 @@ impl<'a> EmPackCtx<'a> {
             encoded_len: len,
             entries: is_entries,
         });
-        // SAFETY: updates optional testing counter.
-        unsafe { sift_f2b_hook_chunk_stats_add(2, 1) };
+        sift_f2b_hook_chunk_stats_add(2, 1);
         Ok(())
     }
 
@@ -229,8 +221,7 @@ impl<'a> EmPackCtx<'a> {
             }
             self.emit_span(lo, n, None, 0)?;
             if is_cube {
-                // SAFETY: updates optional testing counter.
-                unsafe { sift_f2b_hook_chunk_stats_add(3, 1) };
+                sift_f2b_hook_chunk_stats_add(3, 1);
             }
             lo += u64::from(n);
         }
@@ -455,13 +446,13 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     bytes_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut old_em_start = 0u64;
-    let mut old_em_off = 0u64;
-    let mut old_spans_ptr = ptr::null();
-    let mut old_nspans = 0u32;
-    let old_has_cow = if !old_ctree.is_null() {
-        // SAFETY: `old_ctree` is a valid `ScopeChunkReader *`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut old_em_start = 0u64;
+        let mut old_em_off = 0u64;
+        let mut old_spans_ptr = ptr::null();
+        let mut old_nspans = 0u32;
+        let old_has_cow = if !old_ctree.is_null() {
             sift_f2b_hook_ctree_em_info(
                 old_ctree.cast(),
                 &mut old_em_start,
@@ -470,85 +461,83 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
                 &mut old_nspans,
             );
             sift_f2b_hook_ctree_has_cow(old_ctree.cast())
-        }
-    } else {
-        false
-    };
-    let old_spans: &[CScopeEmSpan] = if !old_spans_ptr.is_null() && old_nspans > 0 {
-        // SAFETY: `old_ctree->em_spans` holds `old_nspans` valid `ScopeEmSpan` records.
-        unsafe { slice::from_raw_parts(old_spans_ptr, old_nspans as usize) }
-    } else {
-        &[]
-    };
-    let mut packed_start = 0u64;
-    let mut hm = false;
-    let mut hmr = false;
-    let mut rr = false;
-    // SAFETY: `out` is a valid `SiftScopeWrite *`.
-    unsafe {
+        } else {
+            false
+        };
+        let old_spans: &[CScopeEmSpan] = if !old_spans_ptr.is_null() && old_nspans > 0 {
+            slice::from_raw_parts(old_spans_ptr, old_nspans as usize)
+        } else {
+            &[]
+        };
+        let mut packed_start = 0u64;
+        let mut hm = false;
+        let mut hmr = false;
+        let mut rr = false;
+
         sift_f2b_hook_write_meta(out, &mut packed_start, &mut hm, &mut hmr, &mut rr);
-    }
-    let mut ctx = EmPackCtx {
-        raw,
-        old_ctree,
-        old_has_cow,
-        old_em_start,
-        old_em_off,
-        old_spans,
-        old_cubes_off: 0,
-        old_ent_lo: 0,
-        old_ent_hi: 0,
-        out,
-        em_start: start,
-        packed_start,
-        tag: SEC_SCOPE_COW_EM,
-        spans: Vec::new(),
-    };
-    if ctx.try_reuse_whole_em(section_len)? {
-        let total = ctx.finish(section_len, len, section_len, pair_data)?;
+
+        let mut ctx = EmPackCtx {
+            raw,
+            old_ctree,
+            old_has_cow,
+            old_em_start,
+            old_em_off,
+            old_spans,
+            old_cubes_off: 0,
+            old_ent_lo: 0,
+            old_ent_hi: 0,
+            out,
+            em_start: start,
+            packed_start,
+            tag: SEC_SCOPE_COW_EM,
+            spans: Vec::new(),
+        };
+        if ctx.try_reuse_whole_em(section_len)? {
+            let total = ctx.finish(section_len, len, section_len, pair_data)?;
+            *bytes_out = total;
+            return Ok(());
+        }
+        if !old_spans.is_empty() {
+            let mut lo = 0usize;
+            while lo < old_spans.len() && old_spans[lo].entries == 0 {
+                lo += 1;
+            }
+            ctx.old_ent_lo = lo;
+            while lo < old_spans.len() && old_spans[lo].entries != 0 {
+                lo += 1;
+            }
+            ctx.old_ent_hi = lo;
+        }
+        let mut hdr = [0u8; 40];
+        bytes_read(raw, start + section_len - 40, &mut hdr)?;
+        let nentries = le_u32(&hdr, 4);
+        let entries_off = le_u64(&hdr, 24);
+        let cubes_off = le_u64(&hdr, 32);
+        let mut cube_start = 0u64;
+        let mut cubes_end = 0u64;
+        let mut range = 0u64;
+        for i in 0..nentries {
+            let e = ctx.entry_at(entries_off, i)?;
+            let bucket = member_range(e.entity_id);
+            if i > 0 && bucket != range {
+                ctx.emit_raw(cube_start, cubes_off + e.cube_off, true)?;
+                cube_start = cubes_off + e.cube_off;
+            }
+            cubes_end = cubes_off + e.cube_off + u64::from(e.cube_len);
+            range = bucket;
+        }
+        ctx.emit_raw(cube_start, cubes_end, true)?;
+        ctx.emit_raw(cubes_end.max(cube_start), entries_off, false)?;
+        ctx.emit_entries(cubes_off, entries_off, nentries)?;
+        let total = ctx.finish(
+            entries_off + u64::from(nentries) * (EM_ENTRY_SIZE as u64),
+            len,
+            section_len,
+            pair_data,
+        )?;
         *bytes_out = total;
-        return Ok(());
+        Ok(())
     }
-    if !old_spans.is_empty() {
-        let mut lo = 0usize;
-        while lo < old_spans.len() && old_spans[lo].entries == 0 {
-            lo += 1;
-        }
-        ctx.old_ent_lo = lo;
-        while lo < old_spans.len() && old_spans[lo].entries != 0 {
-            lo += 1;
-        }
-        ctx.old_ent_hi = lo;
-    }
-    let mut hdr = [0u8; 40];
-    bytes_read(raw, start + section_len - 40, &mut hdr)?;
-    let nentries = le_u32(&hdr, 4);
-    let entries_off = le_u64(&hdr, 24);
-    let cubes_off = le_u64(&hdr, 32);
-    let mut cube_start = 0u64;
-    let mut cubes_end = 0u64;
-    let mut range = 0u64;
-    for i in 0..nentries {
-        let e = ctx.entry_at(entries_off, i)?;
-        let bucket = member_range(e.entity_id);
-        if i > 0 && bucket != range {
-            ctx.emit_raw(cube_start, cubes_off + e.cube_off, true)?;
-            cube_start = cubes_off + e.cube_off;
-        }
-        cubes_end = cubes_off + e.cube_off + u64::from(e.cube_len);
-        range = bucket;
-    }
-    ctx.emit_raw(cube_start, cubes_end, true)?;
-    ctx.emit_raw(cubes_end.max(cube_start), entries_off, false)?;
-    ctx.emit_entries(cubes_off, entries_off, nentries)?;
-    let total = ctx.finish(
-        entries_off + u64::from(nentries) * (EM_ENTRY_SIZE as u64),
-        len,
-        section_len,
-        pair_data,
-    )?;
-    *bytes_out = total;
-    Ok(())
 }
 
 /// Replaces `sift_scope_em_decode` (`src/col/f2/scope/chunk_em.c`) directly via
@@ -562,35 +551,33 @@ pub unsafe fn sift_scope_em_decode(
     encoded: *const u8,
     entries: *mut CSiftScopeEntityMonthEntry,
 ) -> bool {
-    if s.is_null() || (encoded.is_null() && entries.is_null()) {
-        return false;
-    }
-    // SAFETY: `s` is a valid `ScopeEmSpan *`.
-    let cs = unsafe { *s };
-    let span = ScopeEmSpan {
-        raw_off: cs.raw_off,
-        blob_off: cs.blob_off,
-        cube_base: cs.cube_base,
-        raw_len: cs.raw_len,
-        blob_len: cs.blob_len,
-        encoded_len: cs.encoded_len,
-        entries: cs.entries,
-    };
-    let enc_slice = if cs.encoded_len == 0 {
-        &[][..]
-    } else {
-        if encoded.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || (encoded.is_null() && entries.is_null()) {
             return false;
         }
-        // SAFETY: caller guarantees `encoded` holds `cs.encoded_len` readable bytes.
-        unsafe { slice::from_raw_parts(encoded, cs.encoded_len as usize) }
-    };
-    let Ok(decoded) = decode_em_span(&span, enc_slice) else {
-        return false;
-    };
-    for (i, e) in decoded.iter().enumerate() {
-        // SAFETY: caller guarantees `entries` holds `s.raw_len / 32` writable records.
-        unsafe {
+        let cs = *s;
+        let span = ScopeEmSpan {
+            raw_off: cs.raw_off,
+            blob_off: cs.blob_off,
+            cube_base: cs.cube_base,
+            raw_len: cs.raw_len,
+            blob_len: cs.blob_len,
+            encoded_len: cs.encoded_len,
+            entries: cs.entries,
+        };
+        let enc_slice = if cs.encoded_len == 0 {
+            &[][..]
+        } else {
+            if encoded.is_null() {
+                return false;
+            }
+            slice::from_raw_parts(encoded, cs.encoded_len as usize)
+        };
+        let Ok(decoded) = decode_em_span(&span, enc_slice) else {
+            return false;
+        };
+        for (i, e) in decoded.iter().enumerate() {
             *entries.add(i) = CSiftScopeEntityMonthEntry {
                 entity_id: e.entity_id,
                 month_id: e.month_id,
@@ -602,6 +589,6 @@ pub unsafe fn sift_scope_em_decode(
                 part_slot: e.part_slot,
             };
         }
+        true
     }
-    true
 }

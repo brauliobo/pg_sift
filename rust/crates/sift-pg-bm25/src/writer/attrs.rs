@@ -33,8 +33,7 @@ pub(super) fn write_segfmt(f21: bool) -> u8 {
     } else {
         SIFT_WRITE_SEGFMT
     };
-    // SAFETY: reads optional test knob.
-    let knob = unsafe { seg_test_segfmt() };
+    let knob = seg_test_segfmt();
     if knob > 0 {
         (knob as u8).min(base)
     } else {

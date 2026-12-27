@@ -82,31 +82,28 @@ pub(crate) unsafe fn sift_preagg_soa_try_skip(
     pruned_all_out: &mut bool,
     budget_exceeded_out: &mut bool,
 ) -> bool {
-    *need_bytes_out = 0;
-    *pruned_all_out = false;
-    *budget_exceeded_out = false;
-    // SAFETY: `spec` is null or valid.
-    let Some(spec_ref) = (unsafe { spec.as_ref() }) else {
-        return true;
-    };
-    if wlen == 0 || (spec_ref.max_stored_work <= 0.0 && spec_ref.bound_mask == 0) {
-        return true;
-    }
-    // SAFETY: caller passes valid `cd`.
-    let Some(cd_ref) = (unsafe { cd.as_ref() }) else {
-        return false;
-    };
-    // SAFETY: caller guarantees `hdr_buf` holds `hdr_len` readable bytes.
-    let Some(hdr_slice) = (unsafe { req_bytes(hdr_buf, hdr_len) }) else {
-        return false;
-    };
-    // SAFETY: caller guarantees span pointers in `spec_ref` are valid.
-    let r_spec = unsafe { read_spec_to_rust(spec_ref) };
-    let Ok(verdict) = soa_try_skip(&cd_ref.to_rust(), hdr_slice, wlen, &r_spec) else {
-        return false;
-    };
-    // SAFETY: output pointers are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        *need_bytes_out = 0;
+        *pruned_all_out = false;
+        *budget_exceeded_out = false;
+        let Some(spec_ref) = spec.as_ref() else {
+            return true;
+        };
+        if wlen == 0 || (spec_ref.max_stored_work <= 0.0 && spec_ref.bound_mask == 0) {
+            return true;
+        }
+        let Some(cd_ref) = cd.as_ref() else {
+            return false;
+        };
+        let Some(hdr_slice) = req_bytes(hdr_buf, hdr_len) else {
+            return false;
+        };
+        let r_spec = read_spec_to_rust(spec_ref);
+        let Ok(verdict) = soa_try_skip(&cd_ref.to_rust(), hdr_slice, wlen, &r_spec) else {
+            return false;
+        };
+
         *need_bytes_out = verdict.need_bytes;
         *pruned_all_out = verdict.pruned_all;
         *budget_exceeded_out = verdict.budget_exceeded;
@@ -118,8 +115,9 @@ pub(crate) unsafe fn sift_preagg_soa_try_skip(
                 *spec_ref.budget_all_blocks = verdict.budget_all_blocks;
             }
         }
+
+        true
     }
-    true
 }
 
 // ============================================================================
@@ -130,16 +128,16 @@ pub(crate) unsafe fn sift_preagg_soa_try_skip(
 /// `out` must point to a valid `SiftPartBuf`; `flags` valid for `n` readable bytes when `n > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_soa_put_bitmap(flags: *const u8, n: u32, out: *mut SiftPartBuf) {
-    let n = n as usize;
-    if n == 0 || flags.is_null() || out.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees `flags` holds `n` bytes and `out` is valid.
-    let flag_slice = unsafe { slice::from_raw_parts(flags, n) };
-    let mut tmp = Vec::with_capacity(n.div_ceil(8));
-    put_bitmap(flag_slice, &mut tmp);
-    // SAFETY: `out` is a valid `SiftPartBuf`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let n = n as usize;
+        if n == 0 || flags.is_null() || out.is_null() {
+            return;
+        }
+        let flag_slice = slice::from_raw_parts(flags, n);
+        let mut tmp = Vec::with_capacity(n.div_ceil(8));
+        put_bitmap(flag_slice, &mut tmp);
+
         let _ = part_buf_append(&mut *out, &tmp);
     }
 }

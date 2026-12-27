@@ -130,91 +130,91 @@ pub unsafe fn sift_agg_scope_map_each_out_col(p: *mut CScopePlan, n: *mut c_void
 }
 
 pub unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
-    let mut ok = false;
-    let _: Result<(), sift_host::SiftError> = (|| {
-        let Some(plan) = (unsafe { p.as_mut() }) else {
-            return Ok(());
-        };
-        if !plan.spec.map_each {
-            ok = true;
-            return Ok(());
-        }
-        let mut d1m = -1i32;
-        let nmeas = (plan.layout.nmeas.max(0) as usize).min(plan.layout.meas_key.len());
-        for m in 0..nmeas {
-            let in_bin = ((plan.layout.bin_meas.w[m >> 6] >> (m & 63)) & 1) != 0;
-            if plan.layout.meas_key[m][0] != 0 && in_bin {
-                d1m = m as i32;
-                break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ok = false;
+        let _: Result<(), sift_host::SiftError> = (|| {
+            let Some(plan) = p.as_mut() else {
+                return Ok(());
+            };
+            if !plan.spec.map_each {
+                ok = true;
+                return Ok(());
             }
-        }
-        plan.spec.map_slot_vals = ptr::null_mut();
-        let nactive = (plan.spec.nmap_active.max(0) as usize).min(plan.spec.map_slots.len());
-        if plan.spec.nmap_groups > 0 {
-            for i in 0..nactive {
-                let m = i32::from(plan.spec.map_slots[i]);
-                let row = map_eval_slot_row(p, m)?;
-                plan.spec.map_slot_vals = u2p(lappend(p2u(plan.spec.map_slot_vals), p2u(row))?);
-            }
-        }
-        let mut static_inj = plan.spec.nmap_groups > 0;
-        let mut has_map_lookup = false;
-        if plan.has_map_distinct_id && nactive > 1 {
-            'outer: for i in 0..nactive {
-                if !static_inj {
+            let mut d1m = -1i32;
+            let nmeas = (plan.layout.nmeas.max(0) as usize).min(plan.layout.meas_key.len());
+            for m in 0..nmeas {
+                let in_bin = ((plan.layout.bin_meas.w[m >> 6] >> (m & 63)) & 1) != 0;
+                if plan.layout.meas_key[m][0] != 0 && in_bin {
+                    d1m = m as i32;
                     break;
                 }
-                let ri = list_nth(p2u(plan.spec.map_slot_vals), i as c_int)?;
-                for j in 0..i {
-                    let rj = list_nth(p2u(plan.spec.map_slot_vals), j as c_int)?;
-                    if const_lists_equal(u2p(ri), u2p(rj))? {
-                        static_inj = false;
-                        break 'outer;
-                    }
+            }
+            plan.spec.map_slot_vals = ptr::null_mut();
+            let nactive = (plan.spec.nmap_active.max(0) as usize).min(plan.spec.map_slots.len());
+            if plan.spec.nmap_groups > 0 {
+                for i in 0..nactive {
+                    let m = i32::from(plan.spec.map_slots[i]);
+                    let row = map_eval_slot_row(p, m)?;
+                    plan.spec.map_slot_vals = u2p(lappend(p2u(plan.spec.map_slot_vals), p2u(row))?);
                 }
             }
-            if !static_inj {
-                let lgs = unsafe {
-                    opt_slice(
+            let mut static_inj = plan.spec.nmap_groups > 0;
+            let mut has_map_lookup = false;
+            if plan.has_map_distinct_id && nactive > 1 {
+                'outer: for i in 0..nactive {
+                    if !static_inj {
+                        break;
+                    }
+                    let ri = list_nth(p2u(plan.spec.map_slot_vals), i as c_int)?;
+                    for j in 0..i {
+                        let rj = list_nth(p2u(plan.spec.map_slot_vals), j as c_int)?;
+                        if const_lists_equal(u2p(ri), u2p(rj))? {
+                            static_inj = false;
+                            break 'outer;
+                        }
+                    }
+                }
+                if !static_inj {
+                    let lgs = opt_slice(
                         plan.spec.lookup_groups,
                         plan.spec.nlookup_groups.max(0) as usize,
-                    )
-                };
-                let lks =
-                    unsafe { opt_slice(plan.spec.lookups, plan.spec.nlookups.max(0) as usize) };
-                has_map_lookup = lgs.iter().any(|lg| {
-                    lg.is_key
-                        && lks.get(lg.lookup.max(0) as usize).is_some_and(|lk| {
-                            let nk = (lk.nkeys.max(0) as usize).min(lk.keys.len());
-                            lk.keys[..nk].iter().any(|k| k.kind == 2)
-                        })
-                });
+                    );
+                    let lks = opt_slice(plan.spec.lookups, plan.spec.nlookups.max(0) as usize);
+                    has_map_lookup = lgs.iter().any(|lg| {
+                        lg.is_key
+                            && lks.get(lg.lookup.max(0) as usize).is_some_and(|lk| {
+                                let nk = (lk.nkeys.max(0) as usize).min(lk.keys.len());
+                                lk.keys[..nk].iter().any(|k| k.kind == 2)
+                            })
+                    });
+                }
             }
-        }
-        let whole = unsafe { sift_agg_scope_windows_whole_units(p) };
-        if let Some(need_id) = finalize_map_each(
-            plan.spec.naggs,
-            plan.has_map_distinct_ent,
-            plan.layout.has_entity_month,
-            plan.spec.by_member,
-            plan.spec.has_dim_usage,
-            plan.layout.has_em_day_masks,
-            plan.spec.nmap_active,
-            plan.spec.map_slots[0],
-            d1m,
-            whole,
-            plan.has_map_distinct_id,
-            static_inj,
-            has_map_lookup,
-        ) {
-            if need_id {
-                plan.spec.map_distinct_id = true;
+            let whole = sift_agg_scope_windows_whole_units(p);
+            if let Some(need_id) = finalize_map_each(
+                plan.spec.naggs,
+                plan.has_map_distinct_ent,
+                plan.layout.has_entity_month,
+                plan.spec.by_member,
+                plan.spec.has_dim_usage,
+                plan.layout.has_em_day_masks,
+                plan.spec.nmap_active,
+                plan.spec.map_slots[0],
+                d1m,
+                whole,
+                plan.has_map_distinct_id,
+                static_inj,
+                has_map_lookup,
+            ) {
+                if need_id {
+                    plan.spec.map_distinct_id = true;
+                }
+                ok = true;
             }
-            ok = true;
-        }
-        Ok(())
-    })();
-    ok
+            Ok(())
+        })();
+        ok
+    }
 }
 
 fn eval_map_bin_filter_rec(

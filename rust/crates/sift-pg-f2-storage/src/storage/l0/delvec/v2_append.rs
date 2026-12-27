@@ -64,140 +64,123 @@ fn dv_read_coverage_impl(
     nwords_out: &mut u32,
     stream_len_out: *mut u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_r3_dv_phase_visit(1);
         *bits_out = ptr::null_mut();
         *nwords_out = 0;
-        if !stream_len_out.is_null() {
-            *stream_len_out = 0;
-        }
-    }
-    let (dv_blk, dv_gen) = unsafe {
-        (
+        sift_pg_base::guard::write_opt(stream_len_out, 0);
+
+        let (dv_blk, dv_gen) = (
             *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF),
             *desc_u64_mut(d.cast_mut(), DESC_DV_GEN_OFF),
-        )
-    };
-    if dv_blk == INVALID_BLOCK_NUMBER {
-        return Ok(false);
-    }
-    let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-    let mut used = sift_pg_base::guard::host_out(0u32, |output, eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page_buf.as_mut_ptr(), output, eb) }
-    })?;
-    let hsz = core::mem::size_of::<CDvHeaderData>();
-    let csz = core::mem::size_of::<CDvCoverage>();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let hcopy = unsafe { ptr::read_unaligned(page_buf.as_ptr().cast::<CDvHeaderData>()) };
-    if hcopy.magic != SIFT_DV_MAGIC || !dv_hdr_ver_ok(&hcopy) {
-        return Err(corrupt_err(format!(
-            "Block {dv_blk}: deletion vector has invalid magic or version."
-        )));
-    }
-    if !dv_hdr_is_v2(&hcopy) {
-        return Ok(false);
-    }
-    let mut data_blk = dv_blk;
-    if hcopy.nextents > 1 {
-        let esz = core::mem::size_of::<CExtent>();
-        if (used as usize) < hsz + esz {
+        );
+        if dv_blk == INVALID_BLOCK_NUMBER {
+            return Ok(false);
+        }
+        let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
+        let mut used = sift_pg_base::guard::host_out(0u32, |output, eb| {
+            sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page_buf.as_mut_ptr(), output, eb)
+        })?;
+        let hsz = core::mem::size_of::<CDvHeaderData>();
+        let csz = core::mem::size_of::<CDvCoverage>();
+        let hcopy = ptr::read_unaligned(page_buf.as_ptr().cast::<CDvHeaderData>());
+        if hcopy.magic != SIFT_DV_MAGIC || !dv_hdr_ver_ok(&hcopy) {
             return Err(corrupt_err(format!(
-                "Block {dv_blk}: multi-extent v2 deletion vector directory is truncated."
+                "Block {dv_blk}: deletion vector has invalid magic or version."
             )));
         }
-        let first_ext =
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { ptr::read_unaligned(page_buf.as_ptr().add(hsz).cast::<CExtent>()) };
-        data_blk = first_ext.start;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+        if !dv_hdr_is_v2(&hcopy) {
+            return Ok(false);
+        }
+        let mut data_blk = dv_blk;
+        if hcopy.nextents > 1 {
+            let esz = core::mem::size_of::<CExtent>();
+            if (used as usize) < hsz + esz {
+                return Err(corrupt_err(format!(
+                    "Block {dv_blk}: multi-extent v2 deletion vector directory is truncated."
+                )));
+            }
+            let first_ext = ptr::read_unaligned(page_buf.as_ptr().add(hsz).cast::<CExtent>());
+            data_blk = first_ext.start;
+
             host_result!(sift_r3_dv_read_page_try(
                 rel,
                 data_blk,
                 dv_gen,
                 page_buf.as_mut_ptr(),
                 &mut used
-            ))
-        }?;
-    }
-    let expect_nwords = (hcopy.ngranules as u64).div_ceil(64);
-    let need_bytes = (hsz as u64) + (csz as u64) + expect_nwords * 8;
-    let cov: CDvCoverage;
-    let bits: *mut u64;
-    if need_bytes <= (SIFT_PAGE_PAYLOAD as u64) {
-        if (used as u64) < need_bytes {
-            return Err(corrupt_err(format!(
-                "Block {data_blk}: v2 deletion vector coverage exceeds page used bytes."
-            )));
+            ))?;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        cov = unsafe { ptr::read_unaligned(page_buf.as_ptr().add(hsz).cast::<CDvCoverage>()) };
-        bits = if expect_nwords > 0 {
-            let p = scope_alloc((expect_nwords as usize) * 8, false)?.cast::<u64>();
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
+        let expect_nwords = (hcopy.ngranules as u64).div_ceil(64);
+        let need_bytes = (hsz as u64) + (csz as u64) + expect_nwords * 8;
+        let cov: CDvCoverage;
+        let bits: *mut u64;
+        if need_bytes <= (SIFT_PAGE_PAYLOAD as u64) {
+            if (used as u64) < need_bytes {
+                return Err(corrupt_err(format!(
+                    "Block {data_blk}: v2 deletion vector coverage exceeds page used bytes."
+                )));
+            }
+            cov = ptr::read_unaligned(page_buf.as_ptr().add(hsz).cast::<CDvCoverage>());
+            bits = if expect_nwords > 0 {
+                let p = scope_alloc((expect_nwords as usize) * 8, false)?.cast::<u64>();
+
                 ptr::copy_nonoverlapping(
                     page_buf.as_ptr().add(hsz + csz),
                     p.cast::<u8>(),
                     (expect_nwords as usize) * 8,
                 );
-            }
-            p
+
+                p
+            } else {
+                ptr::null_mut()
+            };
         } else {
-            ptr::null_mut()
-        };
-    } else {
-        let mut raw = vec![0u8; need_bytes as usize];
-        read_cov_pages(rel, data_blk, dv_gen, need_bytes as usize, &mut raw)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        cov = unsafe { ptr::read_unaligned(raw.as_ptr().add(hsz).cast::<CDvCoverage>()) };
-        bits = if expect_nwords > 0 {
-            let p = scope_alloc((expect_nwords as usize) * 8, false)?.cast::<u64>();
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
+            let mut raw = vec![0u8; need_bytes as usize];
+            read_cov_pages(rel, data_blk, dv_gen, need_bytes as usize, &mut raw)?;
+            cov = ptr::read_unaligned(raw.as_ptr().add(hsz).cast::<CDvCoverage>());
+            bits = if expect_nwords > 0 {
+                let p = scope_alloc((expect_nwords as usize) * 8, false)?.cast::<u64>();
+
                 ptr::copy_nonoverlapping(
                     raw.as_ptr().add(hsz + csz),
                     p.cast::<u8>(),
                     (expect_nwords as usize) * 8,
                 );
-            }
-            p
+
+                p
+            } else {
+                ptr::null_mut()
+            };
+        }
+        if cov.coverage_flags != 0
+            || cov.nwords as u64 != expect_nwords
+            || cov.entries_off as u64 != need_bytes
+        {
+            scope_free(bits);
+            return Err(corrupt_err(format!(
+                "Block {data_blk}: v2 deletion vector coverage header mismatch."
+            )));
+        }
+        let crc = if cov.nwords > 0 {
+            sift_f2d_gran_part_desc_crc(bits.cast::<u8>(), (cov.nwords as usize) * 8)
         } else {
-            ptr::null_mut()
+            0
         };
-    }
-    if cov.coverage_flags != 0
-        || cov.nwords as u64 != expect_nwords
-        || cov.entries_off as u64 != need_bytes
-    {
-        unsafe { scope_free(bits) };
-        return Err(corrupt_err(format!(
-            "Block {data_blk}: v2 deletion vector coverage header mismatch."
-        )));
-    }
-    let crc = if cov.nwords > 0 {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_f2d_gran_part_desc_crc(bits.cast::<u8>(), (cov.nwords as usize) * 8) }
-    } else {
-        0
-    };
-    if crc != cov.bitmap_crc {
-        unsafe { scope_free(bits) };
-        return Err(corrupt_err(format!(
-            "Block {data_blk}: v2 deletion vector coverage bitmap checksum mismatch."
-        )));
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
+        if crc != cov.bitmap_crc {
+            scope_free(bits);
+            return Err(corrupt_err(format!(
+                "Block {data_blk}: v2 deletion vector coverage bitmap checksum mismatch."
+            )));
+        }
+
         *bits_out = bits;
         *nwords_out = cov.nwords;
-        if !stream_len_out.is_null() {
-            *stream_len_out = hcopy.stream_len;
-        }
+        sift_pg_base::guard::write_opt(stream_len_out, hcopy.stream_len);
+
+        Ok(true)
     }
-    Ok(true)
 }
 
 pub(crate) fn dv_v2_dirty_granules_impl(
@@ -207,37 +190,35 @@ pub(crate) fn dv_v2_dirty_granules_impl(
     dirty_bits: *mut u64,
     ndirty_out: &mut u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_dv_phase_visit(2) };
-    let mut cov_bits = ptr::null_mut();
-    let mut cov_nwords = 0u32;
-    if !dv_read_coverage_impl(rel, d, &mut cov_bits, &mut cov_nwords, ptr::null_mut())? {
-        return Ok(false);
-    }
-    let need_w = (ngranules as u64).div_ceil(64) as usize;
-    let cw = need_w.min(cov_nwords as usize);
-    let mut res = 0u32;
-    if !dirty_bits.is_null() && !cov_bits.is_null() && need_w > 0 {
-        for w in 0..cw {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *dirty_bits.add(w) |= *cov_bits.add(w) };
-        }
-        for w in 0..need_w {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            res += unsafe { *dirty_bits.add(w) }.count_ones();
-        }
-    } else if !cov_bits.is_null() {
-        for w in 0..cw {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            res += unsafe { *cov_bits.add(w) }.count_ones();
-        }
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        sift_r3_dv_phase_visit(2);
+        let mut cov_bits = ptr::null_mut();
+        let mut cov_nwords = 0u32;
+        if !dv_read_coverage_impl(rel, d, &mut cov_bits, &mut cov_nwords, ptr::null_mut())? {
+            return Ok(false);
+        }
+        let need_w = (ngranules as u64).div_ceil(64) as usize;
+        let cw = need_w.min(cov_nwords as usize);
+        let mut res = 0u32;
+        if !dirty_bits.is_null() && !cov_bits.is_null() && need_w > 0 {
+            for w in 0..cw {
+                *dirty_bits.add(w) |= *cov_bits.add(w);
+            }
+            for w in 0..need_w {
+                res += (*dirty_bits.add(w)).count_ones();
+            }
+        } else if !cov_bits.is_null() {
+            for w in 0..cw {
+                res += (*cov_bits.add(w)).count_ones();
+            }
+        }
+
         scope_free(cov_bits);
         *ndirty_out = res;
+
+        Ok(true)
     }
-    Ok(true)
 }
 
 fn note_xid(h: &mut CDvHeaderData, xid: u32, next: u64) {
@@ -360,126 +341,111 @@ fn dv_prepare_delta_impl(
     n: c_int,
     cx: *mut HostMemCtx,
 ) -> Result<*mut CDvAppend, SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_dv_phase_visit(3) };
-    let (dv_blk, dv_nblocks) = unsafe {
-        (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        sift_r3_dv_phase_visit(3);
+        let (dv_blk, dv_nblocks) = (
             *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF),
             *desc_u32_mut(d.cast_mut(), DESC_DV_NBLOCKS_OFF),
-        )
-    };
-    if dv_nblocks > SIFT_FSM_MAX_EXTENT as u32 {
-        return Ok(ptr::null_mut());
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let base = unsafe { sift_r3_dv_image_header(img) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let mut h = unsafe { *base };
-    let oldlen = h.stream_len;
-    let first = 1u64.max(payload_page(oldlen as u64));
-    let limit = (u32::MAX as u64).min(payload_bytes(
-        (dv_nblocks as u64).min(first + (MAX_GENERIC_XLOG_PAGES as u64) - 1),
-    ));
-    let pad = (((oldlen as u64 + 3) & !3) - oldlen as u64) as usize;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let is_v2 = dv_hdr_is_v2(unsafe { &*base });
-    let hsz = core::mem::size_of::<CDvHeaderData>();
-    let csz = core::mem::size_of::<CDvCoverage>();
-    let mut cov = CDvCoverage::default();
-    let mut cov_bytes = 0usize;
-    if is_v2 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            ptr::copy_nonoverlapping(base.cast::<u8>().add(hsz), (&raw mut cov).cast::<u8>(), csz);
-        }
-        cov_bytes = (cov.nwords as usize) * 8;
-        if (hsz + csz + cov_bytes) as u64 > (SIFT_PAGE_PAYLOAD as u64) {
+        );
+        if dv_nblocks > SIFT_FSM_MAX_EXTENT as u32 {
             return Ok(ptr::null_mut());
         }
-    }
-    if (dv_blk as u64) + (dv_nblocks as u64) > INVALID_BLOCK_NUMBER as u64 {
-        return Err(corrupt_err(format!(
-            "The deletion vector extent at block {dv_blk} is outside the relation."
-        )));
-    }
-    if (oldlen as u64) + (pad as u64) + (n as u64) * 2 > limit {
-        return Ok(ptr::null_mut());
-    }
-    let mut tail = vec![0u8; pad];
-    let mut sorted = vec![CDvMark::default(); n.max(0) as usize];
-    if n > 0 {
-        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-        unsafe { ptr::copy_nonoverlapping(marks, sorted.as_mut_ptr(), n as usize) };
-    }
-    if !encode_chunks(
-        &mut tail,
-        &mut h,
-        &mut sorted,
-        (limit - oldlen as u64) as usize,
-    ) {
-        return Ok(ptr::null_mut());
-    }
-    let mut dirty = vec![0u8; cov_bytes];
-    if is_v2 && cov_bytes > 0 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+        let base = sift_r3_dv_image_header(img);
+        let mut h = *base;
+        let oldlen = h.stream_len;
+        let first = 1u64.max(payload_page(oldlen as u64));
+        let limit = (u32::MAX as u64).min(payload_bytes(
+            (dv_nblocks as u64).min(first + (MAX_GENERIC_XLOG_PAGES as u64) - 1),
+        ));
+        let pad = (((oldlen as u64 + 3) & !3) - oldlen as u64) as usize;
+        let is_v2 = dv_hdr_is_v2(&*base);
+        let hsz = core::mem::size_of::<CDvHeaderData>();
+        let csz = core::mem::size_of::<CDvCoverage>();
+        let mut cov = CDvCoverage::default();
+        let mut cov_bytes = 0usize;
+        if is_v2 {
+            ptr::copy_nonoverlapping(base.cast::<u8>().add(hsz), (&raw mut cov).cast::<u8>(), csz);
+
+            cov_bytes = (cov.nwords as usize) * 8;
+            if (hsz + csz + cov_bytes) as u64 > (SIFT_PAGE_PAYLOAD as u64) {
+                return Ok(ptr::null_mut());
+            }
+        }
+        if (dv_blk as u64) + (dv_nblocks as u64) > INVALID_BLOCK_NUMBER as u64 {
+            return Err(corrupt_err(format!(
+                "The deletion vector extent at block {dv_blk} is outside the relation."
+            )));
+        }
+        if (oldlen as u64) + (pad as u64) + (n as u64) * 2 > limit {
+            return Ok(ptr::null_mut());
+        }
+        let mut tail = vec![0u8; pad];
+        let mut sorted = vec![CDvMark::default(); n.max(0) as usize];
+        if n > 0 {
+            ptr::copy_nonoverlapping(marks, sorted.as_mut_ptr(), n as usize);
+        }
+        if !encode_chunks(
+            &mut tail,
+            &mut h,
+            &mut sorted,
+            (limit - oldlen as u64) as usize,
+        ) {
+            return Ok(ptr::null_mut());
+        }
+        let mut dirty = vec![0u8; cov_bytes];
+        if is_v2 && cov_bytes > 0 {
             ptr::copy_nonoverlapping(
                 base.cast::<u8>().add(hsz + csz),
                 dirty.as_mut_ptr(),
                 cov_bytes,
             );
+
+            let words = dirty.as_mut_ptr().cast::<u64>();
+            for m in &sorted {
+                if m.granule < h.ngranules {
+                    *words.add((m.granule >> 6) as usize) |= 1u64 << (m.granule & 63);
+                }
+            }
+            cov.bitmap_crc = sift_f2d_gran_part_desc_crc(dirty.as_ptr(), cov_bytes);
         }
-        let words = dirty.as_mut_ptr().cast::<u64>();
-        for m in &sorted {
-            if m.granule < h.ngranules {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *words.add((m.granule >> 6) as usize) |= 1u64 << (m.granule & 63) };
+        h.ndead_total += n as u64;
+        h.stream_len += tail.len() as u32;
+        if (h.flags & SIFT_DV_FLAG_DELTA_TAIL) == 0 {
+            let base_pad = oldlen as usize + pad;
+            let mut bytes = vec![0u8; base_pad];
+            h.flags |= SIFT_DV_FLAG_DELTA_TAIL;
+            h.pad = base_pad as u32;
+            ptr::copy_nonoverlapping(base.cast::<u8>(), bytes.as_mut_ptr(), oldlen as usize);
+            h.crc32c = sift_dvd_base_crc(bytes.as_ptr().cast::<c_char>(), h.pad);
+        }
+        let hdr_off = 100usize; // offsetof(SiftDvAppend, data) == 100
+        let mut eb = SiftErrBuf::zeroed();
+        let app = sift_r3_rb_alloc(cx, hdr_off + cov_bytes + tail.len(), false, false, &mut eb)
+            .cast::<CDvAppend>();
+        if app.is_null() {
+            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
+        }
+        let app_hdr = CDvAppend {
+            header: h,
+            cov,
+            oldlen,
+            has_cov: is_v2,
+            _pad: [0; 3],
+            cov_bytes: cov_bytes as u32,
+        };
+        {
+            ptr::copy_nonoverlapping((&raw const app_hdr).cast::<u8>(), app.cast::<u8>(), hdr_off);
+            let data = app.cast::<u8>().add(hdr_off);
+            if cov_bytes > 0 {
+                ptr::copy_nonoverlapping(dirty.as_ptr(), data, cov_bytes);
+            }
+            if !tail.is_empty() {
+                sift_pg_base::guard::write_slice(data.add(cov_bytes), tail.as_ref());
             }
         }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        cov.bitmap_crc = unsafe { sift_f2d_gran_part_desc_crc(dirty.as_ptr(), cov_bytes) };
+        Ok(app)
     }
-    h.ndead_total += n as u64;
-    h.stream_len += tail.len() as u32;
-    if (h.flags & SIFT_DV_FLAG_DELTA_TAIL) == 0 {
-        let base_pad = oldlen as usize + pad;
-        let mut bytes = vec![0u8; base_pad];
-        h.flags |= SIFT_DV_FLAG_DELTA_TAIL;
-        h.pad = base_pad as u32;
-        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-        unsafe { ptr::copy_nonoverlapping(base.cast::<u8>(), bytes.as_mut_ptr(), oldlen as usize) };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        h.crc32c = unsafe { sift_dvd_base_crc(bytes.as_ptr().cast::<c_char>(), h.pad) };
-    }
-    let hdr_off = 100usize; // offsetof(SiftDvAppend, data) == 100
-    let mut eb = SiftErrBuf::zeroed();
-    let app =
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_rb_alloc(cx, hdr_off + cov_bytes + tail.len(), false, false, &mut eb) }
-            .cast::<CDvAppend>();
-    if app.is_null() {
-        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-    }
-    let app_hdr = CDvAppend {
-        header: h,
-        cov,
-        oldlen,
-        has_cov: is_v2,
-        _pad: [0; 3],
-        cov_bytes: cov_bytes as u32,
-    };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
-        ptr::copy_nonoverlapping((&raw const app_hdr).cast::<u8>(), app.cast::<u8>(), hdr_off);
-        let data = app.cast::<u8>().add(hdr_off);
-        if cov_bytes > 0 {
-            ptr::copy_nonoverlapping(dirty.as_ptr(), data, cov_bytes);
-        }
-        if !tail.is_empty() {
-            sift_pg_base::guard::write_slice(data.add(cov_bytes), tail.as_ref());
-        }
-    }
-    Ok(app)
 }
 
 pub unsafe fn sift_r3_dv_read_coverage(

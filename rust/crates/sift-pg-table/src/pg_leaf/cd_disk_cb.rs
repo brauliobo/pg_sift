@@ -84,9 +84,7 @@ unsafe extern "C" fn disk_dir_promote_cb(ctx: *mut c_void, dh: u32, np: c_int) -
                 lo.value,
                 hi.value,
             )?;
-            if !cov.is_null() {
-                sift_host_free(cov);
-            }
+            sift_pg_base::guard::free_opt(cov);
             if blk != INVALID_BLOCK_NUMBER {
                 d.alloc_blks.push(blk);
             }

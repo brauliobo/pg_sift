@@ -117,8 +117,10 @@ pub unsafe fn sift_r3_stg_stage_rel_open_try(
             let mut fr = SiftF2BlReq::default().with_i32s([2, 6]);
             fr.u32s[1] = loc.spc_oid;
             fr.u32s[2] = loc.rel_number;
-            unsafe { bl_op_res(5, &mut fr)? };
-            unsafe { *relid_p = fr.u32s[0] };
+            unsafe {
+                bl_op_res(5, &mut fr)?;
+                *relid_p = fr.u32s[0];
+            }
             rel = try_open(fr.u32s[0])?;
         }
         *out = rel;
@@ -179,7 +181,7 @@ pub unsafe fn sift_r3_stg_alloc_new_try(
         let mut cr = SiftF2BlReq::default().with_i32s([2, 4]);
         unsafe { bl_op_res(5, &mut cr)? };
         let route_stats = cr.p[1].cast::<u64>();
-        let top_cx = unsafe { stor_globals().p[0] };
+        let top_cx = stor_globals().p[0];
         let cx = unsafe { stor_mcxt_create(top_cx.cast(), c"sift stage".as_ptr(), 0)? };
         let old = unsafe { sift_r3_mcxt_current() };
         unsafe { sift_r3_mcxt_switch(cx) };
@@ -221,8 +223,10 @@ pub unsafe fn sift_r3_stg_alloc_new_try(
             }
             Ok(st_p)
         })();
-        unsafe { sift_r3_mcxt_switch(old) };
-        unsafe { *out = init_res?.cast() };
+        unsafe {
+            sift_r3_mcxt_switch(old);
+            *out = init_res?.cast();
+        }
         Ok(())
     })()
 }
@@ -301,7 +305,7 @@ pub unsafe fn sift_r3_sf_register_layout_cbs_try() -> Result<(), SiftError> {
 }
 
 pub unsafe fn sift_r3_sf_is_serializable() -> bool {
-    unsafe { stor_globals().i32s[3] != 0 }
+    stor_globals().i32s[3] != 0
 }
 
 pub unsafe fn sift_r3_sf_conflict_in_page_try(
@@ -333,8 +337,10 @@ pub unsafe fn sift_r3_sf_del_flush_aux(
                     ptr::null_mut(),
                     ptr::null_mut(),
                 );
-                unsafe { bl_op_res(5, &mut r)? };
-                unsafe { *xid_out = r.u32s[0] };
+                unsafe {
+                    bl_op_res(5, &mut r)?;
+                    *xid_out = r.u32s[0];
+                }
             }
         } else if op == 2 {
             let mut r = crate::f2::storage::build::bl_pg::bl_req(3, 0, st.cast(), ptr::null_mut());
@@ -387,7 +393,7 @@ pub unsafe fn sift_r3_sf_release_rb_wide(
             .with_i32s([0, row])
             .ptrs((rel, rb_raw, &raw mut ev));
         r.p[4] = store.cast();
-        if unsafe { st_op_res(3, &mut r) }.is_err() {
+        if st_op_res(3, &mut r).is_err() {
             ok = false;
             break;
         }

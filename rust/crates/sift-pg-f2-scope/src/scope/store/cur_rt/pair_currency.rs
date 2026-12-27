@@ -94,21 +94,21 @@ pub(super) unsafe fn delta_of(
     m: *const SiftScopeMetaC,
     snap: *mut sift_abi::HostSnap,
 ) -> *mut PairDelta {
-    let d_ptr = PARKED.with(|p| p.get());
-    let mg = unsafe { meta_part_gen(m) };
-    if d_ptr.is_null() || mg == 0 {
-        return ptr::null_mut();
-    }
-    let d = unsafe { &*d_ptr };
-    let mut loc = CRelFileLocator::default();
-    unsafe { sift_pg_rel_locator_copy(rel, &mut loc) };
-    if d.gen_id != mg || d.ord != ord || d.locator != loc {
-        return ptr::null_mut();
-    }
-    let (xmin, xmax, curcid, xcnt, subxcnt, subovf, xip, subxip) =
-        unsafe { read_snap_fields(snap) };
-    if unsafe {
-        sift_rs_f2b_snapshot_same(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let d_ptr = PARKED.with(|p| p.get());
+        let mg = meta_part_gen(m);
+        if d_ptr.is_null() || mg == 0 {
+            return ptr::null_mut();
+        }
+        let d = &*d_ptr;
+        let mut loc = CRelFileLocator::default();
+        sift_pg_rel_locator_copy(rel, &mut loc);
+        if d.gen_id != mg || d.ord != ord || d.locator != loc {
+            return ptr::null_mut();
+        }
+        let (xmin, xmax, curcid, xcnt, subxcnt, subovf, xip, subxip) = read_snap_fields(snap);
+        if sift_rs_f2b_snapshot_same(
             d.xmin,
             d.xmax,
             d.curcid,
@@ -125,11 +125,11 @@ pub(super) unsafe fn delta_of(
             xcnt,
             subxip,
             subxcnt,
-        )
-    } {
-        d_ptr
-    } else {
-        ptr::null_mut()
+        ) {
+            d_ptr
+        } else {
+            ptr::null_mut()
+        }
     }
 }
 
@@ -239,8 +239,9 @@ pub(super) unsafe fn refresh_edits_read(
     why_out: &mut i32,
     nraw_out: &mut u32,
 ) -> bool {
-    *why_out = unsafe {
-        pair_changes(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *why_out = pair_changes(
             rel,
             ord,
             m,
@@ -250,27 +251,22 @@ pub(super) unsafe fn refresh_edits_read(
             0,
             ptr::null_mut(),
             changed,
-        )
-    };
-    *nraw_out = unsafe { (*changed).n };
-    if *why_out != SIFT_CONN_OK {
-        return false;
-    }
-    let ed = if unsafe { sift_pg_w5b_rel_is_scope_am(rel) } {
-        unsafe { sift_f2s_changed_pairs(rel.cast(), ord, m, snap, changed, allow_write, fb) }
-    } else {
-        ptr::null_mut()
-    };
-    unsafe { *edits = ed };
-    let mg = unsafe { meta_part_gen(m) };
-    if !ed.is_null()
-        && unsafe { (*changed).n } == 0
-        && mg != 0
-        && !unsafe { sift_pg_w5a_in_xact_xid() }
-    {
-        let mut st = [0u8; 48];
-        let mut tw = 0i32;
-        unsafe {
+        );
+        *nraw_out = (*changed).n;
+        if *why_out != SIFT_CONN_OK {
+            return false;
+        }
+        let ed = if sift_pg_w5b_rel_is_scope_am(rel) {
+            sift_f2s_changed_pairs(rel.cast(), ord, m, snap, changed, allow_write, fb)
+        } else {
+            ptr::null_mut()
+        };
+        *edits = ed;
+        let mg = meta_part_gen(m);
+        if !ed.is_null() && (*changed).n == 0 && mg != 0 && !sift_pg_w5a_in_xact_xid() {
+            let mut st = [0u8; 48];
+            let mut tw = 0i32;
+
             pg_rs_call(rel, |eb| {
                 sift_pg_w5b_scope_take(rel, ord, snap, st.as_mut_ptr(), &mut tw, eb)
             });
@@ -280,8 +276,8 @@ pub(super) unsafe fn refresh_edits_read(
                 sift_rs_f2b_watermark_set(loc, mg, st.as_ptr());
             }
         }
+        true
     }
-    true
 }
 
 /// Replaces `sift_f2s_refresh_edits` (`src/col/f2/scope/cur.c`).
@@ -337,9 +333,8 @@ pub(crate) unsafe fn sift_f2s_refresh_edits(
                 &mut nraw,
             )
         };
-        if !journal_lagged.is_null() {
-            unsafe { *journal_lagged = wm_ahead || nraw > 0 };
-        }
+        // SAFETY: caller guarantees `journal_lagged` is writable when non-null.
+        unsafe { sift_pg_base::guard::write_opt(journal_lagged, wm_ahead || nraw > 0) };
         return ok;
     }
     let d = unsafe { &mut *d_ptr };
@@ -348,12 +343,8 @@ pub(crate) unsafe fn sift_f2s_refresh_edits(
         d.journal_cx = ptr::null_mut();
         *changed = d.changed;
         *edits = d.edits;
-        if !fb.is_null() {
-            *fb = d.fallback;
-        }
-        if !journal_lagged.is_null() {
-            *journal_lagged = wm_ahead || d.nraw > 0;
-        }
+        sift_pg_base::guard::write_opt(fb, d.fallback);
+        sift_pg_base::guard::write_opt(journal_lagged, wm_ahead || d.nraw > 0);
     }
     d.why == SIFT_CONN_OK
 }
@@ -367,25 +358,27 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
     for_refresh: bool,
     journal_lagged: *mut bool,
 ) -> bool {
-    let cap = if for_refresh {
-        unsafe { sift_f2s_refresh_member_cap(ptr::null()) }
-    } else {
-        SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS
-    };
-    let wm_ahead = unsafe { watermark_ahead_for(rel, ord, m) };
-    let d_ptr = if for_refresh {
-        unsafe { delta_park(rel, ord, m, snap, true) }
-    } else {
-        ptr::null_mut()
-    };
-    let mut old_cx = sift_host_current_mcxt().cast::<c_void>();
-    if !d_ptr.is_null() {
-        let d = unsafe { &mut *d_ptr };
-        if !d.journal_cx.is_null() {
-            let mut eb = SiftErrBuf::zeroed();
-            let _ = unsafe { sift_host_pg_mcxt_delete(d.journal_cx, &mut eb) };
-        }
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cap = if for_refresh {
+            sift_f2s_refresh_member_cap(ptr::null())
+        } else {
+            SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS
+        };
+        let wm_ahead = watermark_ahead_for(rel, ord, m);
+        let d_ptr = if for_refresh {
+            delta_park(rel, ord, m, snap, true)
+        } else {
+            ptr::null_mut()
+        };
+        let mut old_cx = sift_host_current_mcxt().cast::<c_void>();
+        if !d_ptr.is_null() {
+            let d = &mut *d_ptr;
+            if !d.journal_cx.is_null() {
+                let mut eb = SiftErrBuf::zeroed();
+                let _ = sift_host_pg_mcxt_delete(d.journal_cx, &mut eb);
+            }
+
             pg_rs_call(rel, |eb| {
                 sift_pg_mcxt_create(
                     d.cx,
@@ -397,12 +390,10 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
             });
             old_cx = sift_pg_mcxt_switch(d.journal_cx).cast();
         }
-    }
-    let mut changed: CConnKeysFull = unsafe { core::mem::zeroed() };
-    let (mut edits, mut fb) = (ptr::null_mut::<SiftScopePairMapC>(), ptr::null::<c_char>());
-    let (mut why, mut nraw) = (0i32, 0u32);
-    let ok = unsafe {
-        refresh_edits_read(
+        let mut changed: CConnKeysFull = core::mem::zeroed();
+        let (mut edits, mut fb) = (ptr::null_mut::<SiftScopePairMapC>(), ptr::null::<c_char>());
+        let (mut why, mut nraw) = (0i32, 0u32);
+        let ok = refresh_edits_read(
             rel,
             ord,
             m,
@@ -414,31 +405,29 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
             &mut fb,
             &mut why,
             &mut nraw,
-        )
-    };
-    let current = ok && changed.n == 0;
-    let _ = unsafe { sift_pg_mcxt_switch(old_cx.cast()) };
-    if !journal_lagged.is_null() {
-        unsafe { *journal_lagged = wm_ahead || nraw > 0 };
-    }
-    if !d_ptr.is_null() {
-        let d = unsafe { &mut *d_ptr };
-        d.why = why;
-        d.cap = cap;
-        d.nraw = nraw;
-        d.changed = changed;
-        d.edits = edits;
-        d.fallback = fb;
-        return current;
-    }
-    unsafe {
+        );
+        let current = ok && changed.n == 0;
+        let _ = sift_pg_mcxt_switch(old_cx.cast());
+        sift_pg_base::guard::write_opt(journal_lagged, wm_ahead || nraw > 0);
+        if !d_ptr.is_null() {
+            let d = &mut *d_ptr;
+            d.why = why;
+            d.cap = cap;
+            d.nraw = nraw;
+            d.changed = changed;
+            d.edits = edits;
+            d.fallback = fb;
+            return current;
+        }
+
         if !edits.is_null() {
             let mut eb = SiftErrBuf::zeroed();
             let _ = sift_rs_f2a_spm_free(edits, &mut eb);
         }
         sift_pg_w5b_conn_keys_free(&mut changed);
+
+        current
     }
-    current
 }
 
 /// Replaces `sift_f2s_checkpoint_changed` (`src/col/f2/scope/cur.c`).
@@ -536,18 +525,18 @@ pub(crate) unsafe fn sift_f2s_range_resume_record(
     after_member: i64,
     snap: *mut sift_abi::HostSnap,
 ) {
-    let mut st = [0u8; 48];
-    let mut why = -1i32;
-    let ok = part_gen != 0 && after_member < i64::MAX && {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut st = [0u8; 48];
+        let mut why = -1i32;
+        let ok = part_gen != 0 && after_member < i64::MAX && {
             pg_rs_call(owner.cast(), |eb| {
                 sift_pg_w5b_scope_take(owner.cast(), ord, snap, st.as_mut_ptr(), &mut why, eb)
-            })
+            });
+            why == SIFT_CONN_OK
         };
-        why == SIFT_CONN_OK
-    };
-    let mut loc = CRelFileLocator::default();
-    unsafe {
+        let mut loc = CRelFileLocator::default();
+
         sift_pg_rel_locator_copy(owner.cast(), &mut loc);
         sift_rs_f2b_range_resume_record(loc, ord, part_gen, after_member, ok, st.as_ptr());
     }
@@ -761,13 +750,13 @@ unsafe fn read_snap_fields(
 }
 
 unsafe fn watermark_ahead_for(rel: *mut HostRel, ord: i32, m: *const SiftScopeMetaC) -> bool {
-    let mut loc = CRelFileLocator::default();
-    // SAFETY: copies relation locator and inspects journal watermark state.
-    unsafe { sift_pg_rel_locator_copy(rel, &mut loc) };
-    let mg = unsafe { meta_part_gen(m) };
-    mg != 0
-        && unsafe {
-            sift_rs_f2b_watermark_ahead(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut loc = CRelFileLocator::default();
+        sift_pg_rel_locator_copy(rel, &mut loc);
+        let mg = meta_part_gen(m);
+        mg != 0
+            && sift_rs_f2b_watermark_ahead(
                 loc,
                 mg,
                 (*m).hdr.stamps.as_ptr().cast(),
@@ -775,5 +764,5 @@ unsafe fn watermark_ahead_for(rel: *mut HostRel, ord: i32, m: *const SiftScopeMe
                     super::super::cfg_structs::sift_pg_scope_spec_at(rel, ord).cast(),
                 ) as u32,
             )
-        }
+    }
 }

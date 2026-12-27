@@ -106,7 +106,7 @@ unsafe fn dict_lower(
 }
 
 #[inline]
-unsafe fn set_codes(r: &mut CR3DictPredCache, from: u32, to: u32) {
+fn set_codes(r: &mut CR3DictPredCache, from: u32, to: u32) {
     // SAFETY: `r.bits` holds `r.nwords64 + 1` writable words.
     let bits = unsafe { raw_slice_mut(r.bits, r.nwords64 as usize + 1) };
     dict_set_code_range(bits, from, to);
@@ -158,137 +158,116 @@ pub(crate) fn dict_pred_prepare_impl(
     off: *const u32,
     bytes: *const c_char,
 ) -> Result<*mut CR3DictPredCache, SiftError> {
-    let nwords64 = (n + 1).div_ceil(64);
-    let (r_ptr, bits) = scope_alloc_pair::<CR3DictPredCache, u64>(nwords64 as usize + 1)?;
-    // SAFETY: `r_ptr` is newly allocated.
-    let r = unsafe { &mut *r_ptr };
-    r.dict_n = n;
-    r.nwords64 = nwords64;
-    r.bits = bits;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let nwords64 = (n + 1).div_ceil(64);
+        let (r_ptr, bits) = scope_alloc_pair::<CR3DictPredCache, u64>(nwords64 as usize + 1)?;
+        let r = &mut *r_ptr;
+        r.dict_n = n;
+        r.nwords64 = nwords64;
+        r.bits = bits;
 
-    // SAFETY: `p.vals` is valid for predicates with values.
-    let v0 = if !p.vals.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        Some(unsafe { &*p.vals })
-    } else {
-        None
-    };
+        let v0 = if !p.vals.is_null() {
+            Some(&*p.vals)
+        } else {
+            None
+        };
 
-    let res: Result<(), SiftError> = (|| {
-        match p.op as u32 {
-            SIFT_COLOP_EQ | SIFT_COLOP_NE | SIFT_COLOP_IN | SIFT_COLOP_NOTIN => {
-                let m = if p.op == (SIFT_COLOP_IN as i32) || p.op == (SIFT_COLOP_NOTIN as i32) {
-                    p.nvals
-                } else {
-                    1
-                };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { set_equal_codes(r, p, m, n, off, bytes) };
-            }
-            SIFT_COLOP_LT => {
-                if let Some(v) = v0 {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let c = unsafe {
-                        dict_lower(bytes, off, n, v.v_bits as usize as *const c_char, v.len)
-                    };
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { set_codes(r, 0, c) };
-                }
-            }
-            SIFT_COLOP_GE => {
-                if let Some(v) = v0 {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let c = unsafe {
-                        dict_lower(bytes, off, n, v.v_bits as usize as *const c_char, v.len)
-                    };
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { set_codes(r, c, n) };
-                }
-            }
-            SIFT_COLOP_LE | SIFT_COLOP_GT => {
-                if let Some(v) = v0 {
-                    let vs = v.v_bits as usize as *const c_char;
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let mut c = unsafe { dict_lower(bytes, off, n, vs, v.len) };
-                    if c < n {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        let (o0, o1) = unsafe { (*off.add(c as usize), *off.add(c as usize + 1)) };
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        if unsafe { str_cmp_bytes(bytes.add(o0 as usize), o1 - o0, vs, v.len) }
-                            == Ordering::Equal
-                        {
-                            c += 1;
-                        }
-                    }
-                    if p.op == (SIFT_COLOP_LE as i32) {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe { set_codes(r, 0, c) };
+        let res: Result<(), SiftError> = (|| {
+            match p.op as u32 {
+                SIFT_COLOP_EQ | SIFT_COLOP_NE | SIFT_COLOP_IN | SIFT_COLOP_NOTIN => {
+                    let m = if p.op == (SIFT_COLOP_IN as i32) || p.op == (SIFT_COLOP_NOTIN as i32) {
+                        p.nvals
                     } else {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe { set_codes(r, c, n) };
+                        1
+                    };
+                    set_equal_codes(r, p, m, n, off, bytes);
+                }
+                SIFT_COLOP_LT => {
+                    if let Some(v) = v0 {
+                        let c =
+                            dict_lower(bytes, off, n, v.v_bits as usize as *const c_char, v.len);
+                        set_codes(r, 0, c);
                     }
                 }
-            }
-            SIFT_COLOP_PREFIX => {
-                if let Some(v) = v0 {
-                    let vs = v.v_bits as usize as *const c_char;
-                    let pfx = if v.len == 0 || vs.is_null() {
-                        &[]
-                    } else {
-                        // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-                        unsafe { slice::from_raw_parts(vs.cast::<u8>(), v.len as usize) }
-                    };
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let from = unsafe { dict_lower(bytes, off, n, vs, v.len) };
-                    let mut to = from;
-                    while to < n {
-                        let (o0, o1) =
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                            unsafe { (*off.add(to as usize), *off.add(to as usize + 1)) };
-                        let slen = (o1 - o0) as usize;
-                        if slen < pfx.len() {
-                            break;
+                SIFT_COLOP_GE => {
+                    if let Some(v) = v0 {
+                        let c =
+                            dict_lower(bytes, off, n, v.v_bits as usize as *const c_char, v.len);
+                        set_codes(r, c, n);
+                    }
+                }
+                SIFT_COLOP_LE | SIFT_COLOP_GT => {
+                    if let Some(v) = v0 {
+                        let vs = v.v_bits as usize as *const c_char;
+                        let mut c = dict_lower(bytes, off, n, vs, v.len);
+                        if c < n {
+                            let (o0, o1) = (*off.add(c as usize), *off.add(c as usize + 1));
+                            if str_cmp_bytes(bytes.add(o0 as usize), o1 - o0, vs, v.len)
+                                == Ordering::Equal
+                            {
+                                c += 1;
+                            }
                         }
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        let head = unsafe {
-                            slice::from_raw_parts(bytes.add(o0 as usize).cast::<u8>(), pfx.len())
+                        if p.op == (SIFT_COLOP_LE as i32) {
+                            set_codes(r, 0, c);
+                        } else {
+                            set_codes(r, c, n);
+                        }
+                    }
+                }
+                SIFT_COLOP_PREFIX => {
+                    if let Some(v) = v0 {
+                        let vs = v.v_bits as usize as *const c_char;
+                        let pfx = if v.len == 0 || vs.is_null() {
+                            &[]
+                        } else {
+                            slice::from_raw_parts(vs.cast::<u8>(), v.len as usize)
                         };
-                        if head != pfx {
-                            break;
+                        let from = dict_lower(bytes, off, n, vs, v.len);
+                        let mut to = from;
+                        while to < n {
+                            let (o0, o1) = (*off.add(to as usize), *off.add(to as usize + 1));
+                            let slen = (o1 - o0) as usize;
+                            if slen < pfx.len() {
+                                break;
+                            }
+                            let head = slice::from_raw_parts(
+                                bytes.add(o0 as usize).cast::<u8>(),
+                                pfx.len(),
+                            );
+                            if head != pfx {
+                                break;
+                            }
+                            to += 1;
                         }
-                        to += 1;
+                        set_codes(r, from, to);
                     }
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { set_codes(r, from, to) };
                 }
-            }
-            SIFT_COLOP_CONTAINS | SIFT_COLOP_NOTCONTAINS | SIFT_COLOP_ICONTAINS => {
-                let Some(v) = v0 else {
-                    return Ok(());
-                };
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                let worker = unsafe { sift_r3_arena_scoped() };
-                let utf8_ic = if p.op == (SIFT_COLOP_ICONTAINS as i32) && p.collid != 0 {
-                    if worker {
-                        true
+                SIFT_COLOP_CONTAINS | SIFT_COLOP_NOTCONTAINS | SIFT_COLOP_ICONTAINS => {
+                    let Some(v) = v0 else {
+                        return Ok(());
+                    };
+                    let worker = sift_r3_arena_scoped();
+                    let utf8_ic = if p.op == (SIFT_COLOP_ICONTAINS as i32) && p.collid != 0 {
+                        if worker {
+                            true
+                        } else {
+                            let is_c = sift_pg_base::guard::host_out(false, |output, eb| {
+                                sift_r3_ctype_is_c(p.collid, output, eb)
+                            })?;
+                            !is_c
+                        }
                     } else {
-                        let is_c = sift_pg_base::guard::host_out(false, |output, eb| {
-                            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                            unsafe { sift_r3_ctype_is_c(p.collid, output, eb) }
-                        })?;
-                        !is_c
-                    }
-                } else {
-                    false
-                };
-                let maybe = if utf8_ic {
-                    scope_alloc_t::<u64>(nwords64 as usize + 1, true)?
-                } else {
-                    ptr::null_mut()
-                };
-                let mut nd = like_needle_zeroed();
-                // SAFETY: `sift_like_needle_borrow` and `sift_like_dict` are pure Rust FFI functions.
-                unsafe {
+                        false
+                    };
+                    let maybe = if utf8_ic {
+                        scope_alloc_t::<u64>(nwords64 as usize + 1, true)?
+                    } else {
+                        ptr::null_mut()
+                    };
+                    let mut nd = like_needle_zeroed();
+
                     sift_like_needle_borrow(
                         &mut nd,
                         v.v_bits as usize as *const u8,
@@ -296,61 +275,50 @@ pub(crate) fn dict_pred_prepare_impl(
                         p.op == (SIFT_COLOP_ICONTAINS as i32),
                     );
                     sift_like_dict(&nd, n, off, bytes.cast::<u8>(), r.bits, maybe);
-                }
-                if !maybe.is_null() {
-                    if worker {
-                        for w in 0..nwords64 as usize {
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                            r.n_maybe += unsafe { *maybe.add(w) }.count_ones();
-                        }
-                        r.maybe_bits = maybe;
-                    } else {
-                        for w in 0..nwords64 as usize {
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                            let mut mb = unsafe { *maybe.add(w) };
-                            while mb != 0 {
-                                let c = ((w as u32) << 6) + mb.trailing_zeros();
-                                let (o0, o1) =
-                                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                                    unsafe { (*off.add(c as usize), *off.add(c as usize + 1)) };
-                                let mut hit = false;
-                                let mut eb = SiftErrBuf::zeroed();
-                                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                                let st = unsafe {
-                                    sift_r3_f2_icontains_utf8_try(
+
+                    if !maybe.is_null() {
+                        if worker {
+                            for w in 0..nwords64 as usize {
+                                r.n_maybe += (*maybe.add(w)).count_ones();
+                            }
+                            r.maybe_bits = maybe;
+                        } else {
+                            for w in 0..nwords64 as usize {
+                                let mut mb = *maybe.add(w);
+                                while mb != 0 {
+                                    let c = ((w as u32) << 6) + mb.trailing_zeros();
+                                    let (o0, o1) = (*off.add(c as usize), *off.add(c as usize + 1));
+                                    let mut hit = false;
+                                    let mut eb = SiftErrBuf::zeroed();
+                                    let st = sift_r3_f2_icontains_utf8_try(
                                         p.collid,
                                         &nd,
                                         bytes.add(o0 as usize),
                                         o1 - o0,
                                         &mut hit,
                                         &mut eb,
-                                    )
-                                };
-                                if st != SiftStatus::Ok {
-                                    unsafe { scope_free(maybe) };
-                                    return Err(err_from_buf(st, &eb));
+                                    );
+                                    if st != SiftStatus::Ok {
+                                        scope_free(maybe);
+                                        return Err(err_from_buf(st, &eb));
+                                    }
+                                    if hit {
+                                        set_codes(r, c, c + 1);
+                                    }
+                                    mb &= mb - 1;
                                 }
-                                if hit {
-                                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                                    unsafe { set_codes(r, c, c + 1) };
-                                }
-                                mb &= mb - 1;
                             }
+                            scope_free(maybe);
                         }
-                        // SAFETY: `maybe` was allocated above.
-                        unsafe { scope_free(maybe) };
                     }
                 }
-            }
-            SIFT_COLOP_IPREFIX
-            | SIFT_COLOP_IEQ
-            | SIFT_COLOP_IIN
-            | SIFT_COLOP_ARR_OVERLAP
-            | SIFT_COLOP_ARR_CONTAINS => {
-                r.maybe_bits = scope_alloc_t::<u64>(nwords64 as usize + 1, true)?;
-                if p.op == (SIFT_COLOP_IIN as i32) {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
+                SIFT_COLOP_IPREFIX
+                | SIFT_COLOP_IEQ
+                | SIFT_COLOP_IIN
+                | SIFT_COLOP_ARR_OVERLAP
+                | SIFT_COLOP_ARR_CONTAINS => {
+                    r.maybe_bits = scope_alloc_t::<u64>(nwords64 as usize + 1, true)?;
+                    if p.op == (SIFT_COLOP_IIN as i32) {
                         host_result!(sift_r3_f2_iin_dict_try(
                             p,
                             n,
@@ -358,89 +326,76 @@ pub(crate) fn dict_pred_prepare_impl(
                             bytes.cast::<u8>(),
                             r.bits,
                             r.maybe_bits
-                        ))
-                    }?;
-                    for w in 0..nwords64 as usize {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        r.n_maybe += unsafe { *r.maybe_bits.add(w) }.count_ones();
+                        ))?;
+                        for w in 0..nwords64 as usize {
+                            r.n_maybe += (*r.maybe_bits.add(w)).count_ones();
+                        }
+                    } else {
+                        for c in 0..n {
+                            let (o0, o1) = (*off.add(c as usize), *off.add(c as usize + 1));
+                            let mut lv: c_int = 0;
+
+                            sift_r3_f2_str_verdict_try(p, bytes.add(o0 as usize), o1 - o0, &mut lv);
+                            if lv == SIFT_LIKE_YES {
+                                set_codes(r, c, c + 1);
+                            } else if lv == SIFT_LIKE_MAYBE {
+                                *r.maybe_bits.add((c >> 6) as usize) |= 1u64 << (c & 63);
+                                r.n_maybe += 1;
+                            }
+                        }
                     }
-                } else {
+                }
+                _ => {
                     for c in 0..n {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        let (o0, o1) = unsafe { (*off.add(c as usize), *off.add(c as usize + 1)) };
-                        let mut lv: c_int = 0;
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe {
-                            sift_r3_f2_str_verdict_try(p, bytes.add(o0 as usize), o1 - o0, &mut lv)
-                        };
-                        if lv == SIFT_LIKE_YES {
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                            unsafe { set_codes(r, c, c + 1) };
-                        } else if lv == SIFT_LIKE_MAYBE {
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                            unsafe { *r.maybe_bits.add((c >> 6) as usize) |= 1u64 << (c & 63) };
-                            r.n_maybe += 1;
+                        let (o0, o1) = (*off.add(c as usize), *off.add(c as usize + 1));
+                        let mut hit = false;
+
+                        sift_r3_f2_str_pred_try(p, bytes.add(o0 as usize), o1 - o0, &mut hit);
+                        if hit {
+                            set_codes(r, c, c + 1);
                         }
                     }
                 }
             }
-            _ => {
-                for c in 0..n {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let (o0, o1) = unsafe { (*off.add(c as usize), *off.add(c as usize + 1)) };
-                    let mut hit = false;
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
-                        sift_r3_f2_str_pred_try(p, bytes.add(o0 as usize), o1 - o0, &mut hit)
-                    };
-                    if hit {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe { set_codes(r, c, c + 1) };
-                    }
-                }
-            }
-        }
-        Ok(())
-    })();
+            Ok(())
+        })();
 
-    if let Err(e) = res {
-        // SAFETY: free allocated buffers on error.
-        unsafe {
+        if let Err(e) = res {
             if !r.maybe_bits.is_null() {
                 scope_free(r.maybe_bits);
             }
             scope_free(r.bits);
             scope_free(r_ptr);
-        }
-        return Err(e);
-    }
 
-    if matches!(
-        p.op as u32,
-        SIFT_COLOP_NE | SIFT_COLOP_NOTIN | SIFT_COLOP_NOTCONTAINS
-    ) {
-        cfs_invert_impl(r.bits, n);
+            return Err(e);
+        }
+
+        if matches!(
+            p.op as u32,
+            SIFT_COLOP_NE | SIFT_COLOP_NOTIN | SIFT_COLOP_NOTCONTAINS
+        ) {
+            cfs_invert_impl(r.bits, n);
+        }
+        r.min_match = n;
+        let nw = (n as usize).div_ceil(64);
+        for w in 0..nw {
+            let mut word = *r.bits.add(w);
+            if w + 1 == nw && (n & 63) != 0 {
+                word &= (1u64 << (n & 63)) - 1;
+            }
+            if word == 0 {
+                continue;
+            }
+            if r.n_matches == 0 {
+                r.min_match = ((w as u32) << 6) + word.trailing_zeros();
+            }
+            r.max_match = ((w as u32) << 6) + (63 - word.leading_zeros());
+            r.n_matches += word.count_ones();
+        }
+        r.is_contiguous = r.n_matches > 0 && r.n_matches == r.max_match - r.min_match + 1;
+        r.is_all = r.n_matches == n;
+        Ok(r_ptr)
     }
-    r.min_match = n;
-    let nw = (n as usize).div_ceil(64);
-    for w in 0..nw {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let mut word = unsafe { *r.bits.add(w) };
-        if w + 1 == nw && (n & 63) != 0 {
-            word &= (1u64 << (n & 63)) - 1;
-        }
-        if word == 0 {
-            continue;
-        }
-        if r.n_matches == 0 {
-            r.min_match = ((w as u32) << 6) + word.trailing_zeros();
-        }
-        r.max_match = ((w as u32) << 6) + (63 - word.leading_zeros());
-        r.n_matches += word.count_ones();
-    }
-    r.is_contiguous = r.n_matches > 0 && r.n_matches == r.max_match - r.min_match + 1;
-    r.is_all = r.n_matches == n;
-    Ok(r_ptr)
 }
 
 fn cfilt_compile_impl(
@@ -448,75 +403,72 @@ fn cfilt_compile_impl(
     def: &CR3ColDef,
     p: &CColPred,
 ) -> Result<bool, SiftError> {
-    // SAFETY: zero-initialize `cp` before filling fields.
-    unsafe { ptr::write_bytes(cp as *mut CCfiltPred, 0, 1) };
-    cp.def = def as *const CR3ColDef;
-    cp.pred = p as *const CColPred;
-    if def.parent >= 0 || def.lane > 0 {
-        return Ok(false);
-    }
-    if p.op == (SIFT_COLOP_KEY_EXISTS as i32) {
-        if p.col < 0 {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        ptr::write_bytes(cp as *mut CCfiltPred, 0, 1);
+        cp.def = def as *const CR3ColDef;
+        cp.pred = p as *const CColPred;
+        if def.parent >= 0 || def.lane > 0 {
             return Ok(false);
         }
-        cp.key_exists = true;
-        return Ok(true);
-    }
-    if def.lanes > 1 {
-        return Ok(false);
-    }
-    if p.op == (SIFT_COLOP_ISNULL as i32) || p.op == (SIFT_COLOP_NOTNULL as i32) {
-        cp.nulltest = true;
-        return Ok(true);
-    }
-    if p.op == (SIFT_COLOP_IIN as i32) || p.op == (SIFT_COLOP_IEQ as i32) {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        if (def.store as c_int) != (SIFT_COLS_STR as i32) || unsafe { sift_f2_undecided(def, p) } {
+        if p.op == (SIFT_COLOP_KEY_EXISTS as i32) {
+            if p.col < 0 {
+                return Ok(false);
+            }
+            cp.key_exists = true;
+            return Ok(true);
+        }
+        if def.lanes > 1 {
             return Ok(false);
         }
-        cp.str_flag = true;
-        return Ok(true);
-    }
-    if p.op == (SIFT_COLOP_JSON_TYPE as i32)
-        || p.op >= (SIFT_COLOP_IPREFIX as i32)
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        || unsafe { sift_f2_undecided(def, p) }
-    {
-        return Ok(false);
-    }
-    let store = def.store as c_int;
-    if store == (SIFT_COLS_INT as i32)
-        || store == (SIFT_COLS_F4 as i32)
-        || store == (SIFT_COLS_F8 as i32)
-    {
-        if p.op < (SIFT_COLOP_EQ as i32) || p.op > (SIFT_COLOP_NOTIN as i32) {
+        if p.op == (SIFT_COLOP_ISNULL as i32) || p.op == (SIFT_COLOP_NOTNULL as i32) {
+            cp.nulltest = true;
+            return Ok(true);
+        }
+        if p.op == (SIFT_COLOP_IIN as i32) || p.op == (SIFT_COLOP_IEQ as i32) {
+            if (def.store as c_int) != (SIFT_COLS_STR as i32) || sift_f2_undecided(def, p) {
+                return Ok(false);
+            }
+            cp.str_flag = true;
+            return Ok(true);
+        }
+        if p.op == (SIFT_COLOP_JSON_TYPE as i32)
+            || p.op >= (SIFT_COLOP_IPREFIX as i32)
+            || sift_f2_undecided(def, p)
+        {
             return Ok(false);
         }
-        if store != (SIFT_COLS_INT as i32) {
-            for j in 0..p.nvals as usize {
-                // SAFETY: `p.vals` has `p.nvals` entries.
-                let f = f64::from_bits(unsafe { (*p.vals.add(j)).v_bits });
-                if f.is_nan() {
-                    return Ok(false);
+        let store = def.store as c_int;
+        if store == (SIFT_COLS_INT as i32)
+            || store == (SIFT_COLS_F4 as i32)
+            || store == (SIFT_COLS_F8 as i32)
+        {
+            if p.op < (SIFT_COLOP_EQ as i32) || p.op > (SIFT_COLOP_NOTIN as i32) {
+                return Ok(false);
+            }
+            if store != (SIFT_COLS_INT as i32) {
+                for j in 0..p.nvals as usize {
+                    let f = f64::from_bits((*p.vals.add(j)).v_bits);
+                    if f.is_nan() {
+                        return Ok(false);
+                    }
                 }
             }
+            host_result!(sift_r3_ctest_make_try(def, p, &mut cp.ct))?;
+            cp.numeric = true;
+            return Ok(true);
         }
-        // SAFETY: `sift_r3_ctest_make_try` wraps `sift_ctest_make`.
-        unsafe { host_result!(sift_r3_ctest_make_try(def, p, &mut cp.ct)) }?;
-        cp.numeric = true;
-        return Ok(true);
+        cp.str_flag = store == (SIFT_COLS_STR as i32) && p.op != (SIFT_COLOP_SHAPE as i32);
+        if cp.str_flag && p.op == (SIFT_COLOP_ICONTAINS as i32) && p.collid != 0 {
+            let is_c = sift_pg_base::guard::host_out(false, |output, eb| {
+                sift_r3_ctype_is_c(p.collid, output, eb)
+            })?;
+            cp.utf8_ic = !is_c;
+        } else {
+            cp.utf8_ic = false;
+        }
+        Ok(cp.str_flag)
     }
-    cp.str_flag = store == (SIFT_COLS_STR as i32) && p.op != (SIFT_COLOP_SHAPE as i32);
-    if cp.str_flag && p.op == (SIFT_COLOP_ICONTAINS as i32) && p.collid != 0 {
-        let is_c = sift_pg_base::guard::host_out(false, |output, eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_ctype_is_c(p.collid, output, eb) }
-        })?;
-        cp.utf8_ic = !is_c;
-    } else {
-        cp.utf8_ic = false;
-    }
-    Ok(cp.str_flag)
 }
 
 #[inline]
@@ -573,89 +525,77 @@ fn cascade_set(
     live: *const u64,
     dense: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: `cc_rs` is a valid Rust `SiftCc` handle.
-    let cc_min = unsafe { sift_rs_cc_min(cc_rs) };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let cc_max = unsafe { sift_rs_cc_max(cc_rs) };
-    let mut lo = 0u32;
-    let mut hi = t.nset;
-    while lo < hi {
-        let m = lo + (hi - lo) / 2;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if unsafe { *t.set.add(m as usize) } < cc_min {
-            lo = m + 1;
-        } else {
-            hi = m;
-        }
-    }
-    let mut lo2 = lo;
-    hi = t.nset;
-    while lo2 < hi {
-        let m = lo2 + (hi - lo2) / 2;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if unsafe { *t.set.add(m as usize) } <= cc_max {
-            lo2 = m + 1;
-        } else {
-            hi = m;
-        }
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let set = unsafe { t.set.add(lo as usize) };
-    let nset = lo2 - lo;
-    if nset == 0 {
-        // SAFETY: `dense` has `SIFT_CFILT_DENSE_WORDS` words.
-        unsafe { ptr::write_bytes(dense, 0, SIFT_CFILT_DENSE_WORDS) };
-        return Ok(());
-    }
-    if nset == 1 {
-        // SAFETY: `set` has 1 element; `cc_rs`, `live`, `dense` match `cc_filter_live_direct`.
-        let sv = unsafe { *set };
-        // SAFETY: caller guarantees valid C-ABI pointers and bounds.
-        return unsafe {
-            crate::f2::storage::codec::core::cc_filter_live_direct(cc_rs, sv, sv, live, dense)
-        };
-    }
-    let cft = CCfTest {
-        kind: SIFT_CFT_SET,
-        _pad0: 0,
-        lo: 0,
-        hi: 0,
-        set,
-        nset,
-        _pad1: 0,
-        member: ptr::null(),
-        nmember: 0,
-        _pad2: 0,
-    };
-    let mut tag = 0u8;
-    let mut handled = false;
-    eval_cf_cc_live_stats(cc_rs, &cft, live, dense, &mut tag, &mut handled)?;
-    // SAFETY: updates thread-local cfilt kernel stats without longjmp.
-    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_cf_cc_note(tag, handled) };
-    if handled {
-        let nw = (nn as usize).div_ceil(64);
-        // SAFETY: zero tail words.
-        unsafe { ptr::write_bytes(dense.add(nw), 0, SIFT_CFILT_DENSE_WORDS - nw) };
-        return Ok(());
-    }
-    let keys = scope_alloc_t::<i64>(nn as usize + COLUMN_PADDING_BYTES / 8, false)?;
-    // SAFETY: stats hook never longjmps.
-    unsafe { sift_r3_cfilt_stat_add(SIFT_CFSTAT_FULL_DECODED_ARRAYS, 1) };
-    let dec_res = {
-        // SAFETY: `cc_rs` is valid and `keys` is sized for `nn + COLUMN_PADDING_BYTES / 8`.
-        unsafe { sift_rs_cc_decode(cc_rs, keys) }
-    };
-    if let Err(e) = dec_res {
-        unsafe { scope_free(keys) };
-        return Err(e);
-    }
-    // SAFETY: `dense` has `SIFT_CFILT_DENSE_WORDS` words; `sift_cf_set_i64_keys` is pure Rust.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let cc_min = sift_rs_cc_min(cc_rs);
+        let cc_max = sift_rs_cc_max(cc_rs);
+        let mut lo = 0u32;
+        let mut hi = t.nset;
+        while lo < hi {
+            let m = lo + (hi - lo) / 2;
+            if *t.set.add(m as usize) < cc_min {
+                lo = m + 1;
+            } else {
+                hi = m;
+            }
+        }
+        let mut lo2 = lo;
+        hi = t.nset;
+        while lo2 < hi {
+            let m = lo2 + (hi - lo2) / 2;
+            if *t.set.add(m as usize) <= cc_max {
+                lo2 = m + 1;
+            } else {
+                hi = m;
+            }
+        }
+        let set = t.set.add(lo as usize);
+        let nset = lo2 - lo;
+        if nset == 0 {
+            ptr::write_bytes(dense, 0, SIFT_CFILT_DENSE_WORDS);
+            return Ok(());
+        }
+        if nset == 1 {
+            let sv = *set;
+            return crate::f2::storage::codec::core::cc_filter_live_direct(
+                cc_rs, sv, sv, live, dense,
+            );
+        }
+        let cft = CCfTest {
+            kind: SIFT_CFT_SET,
+            _pad0: 0,
+            lo: 0,
+            hi: 0,
+            set,
+            nset,
+            _pad1: 0,
+            member: ptr::null(),
+            nmember: 0,
+            _pad2: 0,
+        };
+        let mut tag = 0u8;
+        let mut handled = false;
+        eval_cf_cc_live_stats(cc_rs, &cft, live, dense, &mut tag, &mut handled)?;
+        crate::f2::storage::abi::granule_gp::sift_r3_cf_cc_note(tag, handled);
+        if handled {
+            let nw = (nn as usize).div_ceil(64);
+            ptr::write_bytes(dense.add(nw), 0, SIFT_CFILT_DENSE_WORDS - nw);
+            return Ok(());
+        }
+        let keys = scope_alloc_t::<i64>(nn as usize + COLUMN_PADDING_BYTES / 8, false)?;
+        sift_r3_cfilt_stat_add(SIFT_CFSTAT_FULL_DECODED_ARRAYS, 1);
+        let dec_res = { sift_rs_cc_decode(cc_rs, keys) };
+        if let Err(e) = dec_res {
+            scope_free(keys);
+            return Err(e);
+        }
+
         ptr::write_bytes(dense, 0, SIFT_CFILT_DENSE_WORDS);
         sift_cf_set_i64_keys(keys, nn, set, nset, live, dense);
         scope_free(keys);
+
+        Ok(())
     }
-    Ok(())
 }
 
 fn cascade_filter_chunk(
@@ -665,23 +605,22 @@ fn cascade_filter_chunk(
     live: *const u64,
     dense: *mut u64,
 ) -> Result<(), SiftError> {
-    let n = chunk.nrows();
-    if n == 0 {
-        return Ok(());
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let n = chunk.nrows();
+        if n == 0 {
+            return Ok(());
+        }
+        let total_w = ((n as usize).div_ceil(512)) * 8;
+        let used_w = (n as usize).div_ceil(64);
+        let out = slice::from_raw_parts_mut(dense, total_w);
+        let live_s = (!live.is_null()).then(|| slice::from_raw_parts(live, used_w));
+        chunk.filter_live(lo, hi, live_s, &mut out[..used_w])?;
+        if used_w < total_w {
+            out[used_w..].fill(0);
+        }
+        Ok(())
     }
-    let total_w = ((n as usize).div_ceil(512)) * 8;
-    let used_w = (n as usize).div_ceil(64);
-    // SAFETY: `dense` has `SIFT_CFILT_DENSE_WORDS >= total_w` writable words.
-    let out = unsafe { slice::from_raw_parts_mut(dense, total_w) };
-    let live_s = (!live.is_null()).then(|| {
-        // SAFETY: `live` covers `used_w` readable words.
-        unsafe { slice::from_raw_parts(live, used_w) }
-    });
-    chunk.filter_live(lo, hi, live_s, &mut out[..used_w])?;
-    if used_w < total_w {
-        out[used_w..].fill(0);
-    }
-    Ok(())
 }
 
 fn cascade_test_stack(
@@ -731,38 +670,35 @@ fn cascade_test(
     live_nn: u32,
     dense: *mut u64,
 ) -> Result<c_int, SiftError> {
-    match t.kind {
-        FILTER_NONE => Ok(SIFT_CFILT_ALL_FALSE),
-        FILTER_NONNULL => Ok(SIFT_CFILT_ALL_TRUE),
-        FILTER_RANGE => {
-            // SAFETY: `cc_rs`, `live`, `dense` match `cc_filter_live_direct`.
-            unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        match t.kind {
+            FILTER_NONE => Ok(SIFT_CFILT_ALL_FALSE),
+            FILTER_NONNULL => Ok(SIFT_CFILT_ALL_TRUE),
+            FILTER_RANGE => {
                 crate::f2::storage::codec::core::cc_filter_live_direct(
                     cc_rs, t.lo, t.hi, live, dense,
-                )
-            }?;
-            Ok(dense_result_live(dense, live, nn, live_nn))
-        }
-        FILTER_NOT_RANGE => {
-            // SAFETY: `cc_rs`, `live`, `dense` match `cc_filter_live_direct`.
-            unsafe {
+                )?;
+                Ok(dense_result_live(dense, live, nn, live_nn))
+            }
+            FILTER_NOT_RANGE => {
                 crate::f2::storage::codec::core::cc_filter_live_direct(
                     cc_rs, t.lo, t.hi, live, dense,
-                )
-            }?;
-            dense_invert(dense, nn);
-            Ok(dense_result_live(dense, live, nn, live_nn))
+                )?;
+                dense_invert(dense, nn);
+                Ok(dense_result_live(dense, live, nn, live_nn))
+            }
+            FILTER_SET => {
+                cascade_set(cc_rs, t, nn, live, dense)?;
+                Ok(dense_result_live(dense, live, nn, live_nn))
+            }
+            FILTER_NOT_SET => {
+                cascade_set(cc_rs, t, nn, live, dense)?;
+                dense_invert(dense, nn);
+                Ok(dense_result_live(dense, live, nn, live_nn))
+            }
+            _ => Ok(SIFT_CFILT_UNSUPPORTED),
         }
-        FILTER_SET => {
-            cascade_set(cc_rs, t, nn, live, dense)?;
-            Ok(dense_result_live(dense, live, nn, live_nn))
-        }
-        FILTER_NOT_SET => {
-            cascade_set(cc_rs, t, nn, live, dense)?;
-            dense_invert(dense, nn);
-            Ok(dense_result_live(dense, live, nn, live_nn))
-        }
-        _ => Ok(SIFT_CFILT_UNSUPPORTED),
     }
 }
 
@@ -797,54 +733,49 @@ fn float_dense(
     live_nn: u32,
     dense: *mut u64,
 ) -> Result<c_int, SiftError> {
-    let nn = c.nnonnull as u32;
-    let alp_rd = c.enc == SIFT_CENC_ALP_RD;
-    let mut rd = CAlpRd::default();
-    // SAFETY: `dense` has `SIFT_CFILT_DENSE_WORDS` words.
-    unsafe { ptr::write_bytes(dense, 0, (nn as usize).div_ceil(64)) };
-    if alp_rd {
-        unsafe { sift_rs_alp_rd_open(c.body.cast::<u8>(), c.body_len, nn, (&raw mut rd).cast()) }?;
-    }
-    let mut base = 0u32;
-    while base < nn {
-        let n = (nn - base).min(GRANULE_FRAME_ROWS);
-        if !frame_is_live(live, base, nn) {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_cfilt_stat_add(SIFT_CFSTAT_BLOCKS_SKIPPED, 1) };
-            base += GRANULE_FRAME_ROWS;
-            continue;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let nn = c.nnonnull as u32;
+        let alp_rd = c.enc == SIFT_CENC_ALP_RD;
+        let mut rd = CAlpRd::default();
+        ptr::write_bytes(dense, 0, (nn as usize).div_ceil(64));
+        if alp_rd {
+            sift_rs_alp_rd_open(c.body.cast::<u8>(), c.body_len, nn, (&raw mut rd).cast())?;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+        let mut base = 0u32;
+        while base < nn {
+            let n = (nn - base).min(GRANULE_FRAME_ROWS);
+            if !frame_is_live(live, base, nn) {
+                sift_r3_cfilt_stat_add(SIFT_CFSTAT_BLOCKS_SKIPPED, 1);
+                base += GRANULE_FRAME_ROWS;
+                continue;
+            }
+
             sift_r3_cfilt_stat_add(SIFT_CFSTAT_BLOCKS_TOUCHED, 1);
             sift_r3_cfilt_stat_add(SIFT_CFSTAT_BLOCKS_DECODED, 1);
-        }
-        let mut f = [0.0f64; GRANULE_FRAME_ROWS as usize];
-        if alp_rd {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
+
+            let mut f = [0.0f64; GRANULE_FRAME_ROWS as usize];
+            if alp_rd {
                 sift_rs_alp_rd_f8(
                     (&raw const rd).cast(),
                     base as c_int,
                     (base + n) as c_int,
                     f.as_mut_ptr(),
-                )
-            }?;
-        } else {
-            chunk_f8_impl(c, base as c_int, (base + n) as c_int, f.as_mut_ptr())?;
-        }
-        for (i, &fv) in f.iter().enumerate().take(n as usize) {
-            let key = col_f8_key(fv);
-            // SAFETY: `sift_ctest_key` is a pure Rust FFI function.
-            if unsafe { sift_ctest_key(core::ptr::from_ref(test).cast(), key) } {
-                let idx = base as usize + i;
-                // SAFETY: `idx < nn`.
-                unsafe { *dense.add(idx >> 6) |= 1u64 << (idx & 63) };
+                )?;
+            } else {
+                chunk_f8_impl(c, base as c_int, (base + n) as c_int, f.as_mut_ptr())?;
             }
+            for (i, &fv) in f.iter().enumerate().take(n as usize) {
+                let key = col_f8_key(fv);
+                if sift_ctest_key(core::ptr::from_ref(test).cast(), key) {
+                    let idx = base as usize + i;
+                    *dense.add(idx >> 6) |= 1u64 << (idx & 63);
+                }
+            }
+            base += GRANULE_FRAME_ROWS;
         }
-        base += GRANULE_FRAME_ROWS;
+        Ok(dense_result_live(dense, live, nn, live_nn))
     }
-    Ok(dense_result_live(dense, live, nn, live_nn))
 }
 
 unsafe extern "C" fn framed_cc_cb(

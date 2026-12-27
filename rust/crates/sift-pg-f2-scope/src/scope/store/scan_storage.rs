@@ -95,27 +95,26 @@ pub(crate) unsafe fn sift_rs_f2b_storage_open(
     flags: u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let sref = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-        // SAFETY: resolves scope ref.
-        unsafe { sift_f2b_hook_storage_ref_run(storage, ptr::null(), ord, output, eb) }
-    })?;
-    if sref.is_null() {
-        *ok_out = false;
-        return Ok(());
-    }
-    // SAFETY: `storage` is valid.
-    let summaries = unsafe { (*storage).summaries };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        // SAFETY: opens scope ref into `meta`.
+        let sref = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+            sift_f2b_hook_storage_ref_run(storage, ptr::null(), ord, output, eb)
+        })?;
+        if sref.is_null() {
+            *ok_out = false;
+            return Ok(());
+        }
+        let summaries = (*storage).summaries;
+
         sift_pg_base::host_result!(sift_f2b_hook_storage_open_ref(
             summaries.cast(),
             sref,
             meta,
             flags
-        ))
-    }?;
-    *ok_out = true;
-    Ok(())
+        ))?;
+        *ok_out = true;
+        Ok(())
+    }
 }
 
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
@@ -130,10 +129,10 @@ pub(crate) unsafe fn sift_rs_f2b_storage_publish(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `storage` is valid.
-    let summaries = unsafe { (*storage).summaries };
-    // SAFETY: commits 1 scope ref via CAS.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let summaries = (*storage).summaries;
+
         crate::guard::run_ffi(err, || {
             sift_rs_f2b_commit_scopes_cas(summaries.cast(), sref, expected, 1, ok_out)
         })
@@ -151,30 +150,29 @@ pub(crate) unsafe fn sift_rs_f2b_expect_refs(
     nscope: i32,
     out: &mut *mut CSiftManifestScopeRef,
 ) -> Result<(), sift_host::SiftError> {
-    let mut old = ptr::null_mut();
-    let n = sift_pg_base::guard::host_out(0i32, |output, eb| {
-        // SAFETY: reads current manifest scope refs.
-        unsafe { sift_f2b_hook_read_manifest_scopes(rel, &mut old, output, eb) }
-    })?;
-    let alloc_n = nscope.max(1) as usize;
-    let cur = host_palloc(alloc_n * size_of::<CSiftManifestScopeRef>(), true)?
-        as *mut CSiftManifestScopeRef;
-    for s in 0..(nscope.max(0) as usize) {
-        // SAFETY: `s < alloc_n`.
-        unsafe { (*cur.add(s)).scope_ord = s as u16 };
-    }
-    for &entry in unsafe { sift_pg_base::guard::opt_slice(old, n.max(0) as usize) } {
-        if i32::from(entry.scope_ord) < nscope {
-            // SAFETY: `entry.scope_ord < nscope`.
-            unsafe { *cur.add(usize::from(entry.scope_ord)) = entry };
-        }
-    }
-    // SAFETY: frees `old` if non-null and writes output.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut old = ptr::null_mut();
+        let n = sift_pg_base::guard::host_out(0i32, |output, eb| {
+            sift_f2b_hook_read_manifest_scopes(rel, &mut old, output, eb)
+        })?;
+        let alloc_n = nscope.max(1) as usize;
+        let cur = host_palloc(alloc_n * size_of::<CSiftManifestScopeRef>(), true)?
+            as *mut CSiftManifestScopeRef;
+        for s in 0..(nscope.max(0) as usize) {
+            (*cur.add(s)).scope_ord = s as u16;
+        }
+        for &entry in sift_pg_base::guard::opt_slice(old, n.max(0) as usize) {
+            if i32::from(entry.scope_ord) < nscope {
+                *cur.add(usize::from(entry.scope_ord)) = entry;
+            }
+        }
+
         host_pfree(old as *mut c_void);
         *out = cur;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Replaces `sift_f2s_commit_scopes` (`src/col/f2/scope/storage.c`).
@@ -231,13 +229,13 @@ pub(crate) unsafe fn sift_rs_f2b_commit_scopes_cas(
     nrefs: i32,
     applied_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    if nrefs == 0 {
-        // SAFETY: writes output.
-        unsafe { *applied_out = true };
-        return Ok(());
-    }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        // SAFETY: performs CAS directory commit with rollback cleanup.
+        if nrefs == 0 {
+            *applied_out = true;
+            return Ok(());
+        }
+
         sift_pg_base::host_result!(sift_f2b_hook_commit_scopes_cas_run(
             rel,
             refs,

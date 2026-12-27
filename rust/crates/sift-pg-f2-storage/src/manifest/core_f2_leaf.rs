@@ -427,12 +427,12 @@ pub(crate) unsafe fn sift_lru_release(owner: *mut c_void) {
 
 #[inline]
 pub unsafe fn sift_f24_ext_write_allowed() -> bool {
-    (unsafe { cf2_env_flags().n0 } & 128) != 0
+    (cf2_env_flags().n0 & 128) != 0
 }
 
 #[inline]
-pub(crate) unsafe fn is_parallel_worker() -> bool {
-    (unsafe { cf2_env_flags().n0 } & 64) != 0
+pub(crate) fn is_parallel_worker() -> bool {
+    (cf2_env_flags().n0 & 64) != 0
 }
 
 #[inline]
@@ -479,7 +479,7 @@ pub(crate) unsafe fn cf2_rel_flags(rel: *mut HostRel) -> PeekRelation {
 }
 
 #[inline]
-pub(crate) unsafe fn cf2_env_flags() -> PeekEnvironment {
+pub(crate) fn cf2_env_flags() -> PeekEnvironment {
     let mut a = PeekEnvironment::default();
     unsafe { a.read() };
     a

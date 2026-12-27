@@ -237,52 +237,52 @@ pub unsafe extern "C" fn sift_keymap_open(
     att: i16,
     write: bool,
 ) -> *mut CSiftKeyMap {
-    let mut out = ptr::null_mut();
-    crate::plan::bridge::pg_common::pg_call(|| {
-        let mut a = planner_pg::KeystoreFind::default();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut out = ptr::null_mut();
+        crate::plan::bridge::pg_common::pg_call(|| {
+            let mut a = planner_pg::KeystoreFind::default();
 
-        a.number1 = i64::from(att);
-        a.arg0 = rel;
-        a.value3 = 1;
-        a.execute()?;
-        let (store, typid, coll) = (a.value0 as u32, a.value1 as u32, a.value2 as u32);
-        if !sift_keymap_type(typid) {
-            return Ok(());
-        }
-        if store == 0 {
-            // SAFETY: PG catalog strings are valid NUL-terminated.
-            let an = unsafe { CStr::from_ptr(a.arg1.cast()) }.to_string_lossy();
-            let rn = unsafe { CStr::from_ptr(a.arg2.cast()) }.to_string_lossy();
-            return Err(err_sqlstate(
-                b"42704",
-                format!(
-                    "column \"{an}\" of \"{rn}\" has no scope key store for the codes of a scope key"
-                ),
-                "",
-                "REINDEX the scope index that declares it.",
-            ));
-        }
-        let m = pg_alloc_cur(size_of::<CSiftKeyMap>(), true)?.cast::<CSiftKeyMap>();
-        // SAFETY: `m` is freshly allocated.
-        let km = unsafe { &mut *m };
-        km.cx = cur_mcxt().cast();
-        km.store = store;
-        km.typid = typid;
-        km.collation = coll;
-        km.write = write;
-        // SAFETY: `pol` is sized >= `sizeof(SiftCcPolicy)`.
-        unsafe { sift_cc_policy_default(km.pol.as_mut_ptr().cast()) };
-        let vs = km_store_open(km)?;
-        let mut ra = planner_pg::KeystoreRefresh::default();
+            a.number1 = i64::from(att);
+            a.arg0 = rel;
+            a.value3 = 1;
+            a.execute()?;
+            let (store, typid, coll) = (a.value0 as u32, a.value1 as u32, a.value2 as u32);
+            if !sift_keymap_type(typid) {
+                return Ok(());
+            }
+            if store == 0 {
+                let an = CStr::from_ptr(a.arg1.cast()).to_string_lossy();
+                let rn = CStr::from_ptr(a.arg2.cast()).to_string_lossy();
+                return Err(err_sqlstate(
+                    b"42704",
+                    format!(
+                        "column \"{an}\" of \"{rn}\" has no scope key store for the codes of a scope key"
+                    ),
+                    "",
+                    "REINDEX the scope index that declares it.",
+                ));
+            }
+            let m = pg_alloc_cur(size_of::<CSiftKeyMap>(), true)?.cast::<CSiftKeyMap>();
+            let km = &mut *m;
+            km.cx = cur_mcxt().cast();
+            km.store = store;
+            km.typid = typid;
+            km.collation = coll;
+            km.write = write;
+            sift_cc_policy_default(km.pol.as_mut_ptr().cast());
+            let vs = km_store_open(km)?;
+            let mut ra = planner_pg::KeystoreRefresh::default();
 
-        ra.arg0 = vs;
-        let r = ra.execute();
-        km_store_close(km, vs)?;
-        r?;
-        out = m;
-        Ok(())
-    });
-    out
+            ra.arg0 = vs;
+            let r = ra.execute();
+            km_store_close(km, vs)?;
+            r?;
+            out = m;
+            Ok(())
+        });
+        out
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -323,13 +323,10 @@ pub unsafe extern "C" fn sift_keymap_forget(m: *mut CSiftKeyMap) {
 }
 
 pub unsafe fn sift_keymap_transient_n(m: *const CSiftKeyMap) -> u32 {
-    // SAFETY: `m` is valid.
-    let ex = unsafe { (*m).extra };
-    if ex.is_null() {
-        0
-    } else {
-        // SAFETY: `ex` is a valid `SiftCDict`.
-        unsafe { (*ex).n }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ex = (*m).extra;
+        if ex.is_null() { 0 } else { (*ex).n }
     }
 }
 
@@ -370,63 +367,100 @@ pub unsafe extern "C" fn sift_keymap_collect_end(
     m: *mut CSiftKeyMap,
     keep_codes: bool,
 ) -> *mut u32 {
-    let mut out = ptr::null_mut();
-    crate::plan::bridge::pg_common::pg_call(|| {
-        // SAFETY: `m` is valid.
-        let km = unsafe { &mut *m };
-        if km.store == 0 {
-            return Ok(());
-        }
-        let batch = km.pending;
-        // SAFETY: `batch` is a valid `SiftCDict`.
-        let (bn, bmcxt) = unsafe { ((*batch).n, (*batch).mcxt) };
-        let codes = if bn > 0 {
-            pg_alloc_in(
-                if keep_codes { cur_mcxt() } else { bmcxt },
-                (bn as usize) * size_of::<u32>(),
-                false,
-            )?
-            .cast::<u32>()
-        } else {
-            ptr::null_mut()
-        };
-        km_intern_batch(km, batch.cast(), codes)?;
-        km.pending = ptr::null_mut();
-        // SAFETY: `bmcxt` is valid.
-        unsafe { pg_mcxt_delete(bmcxt) };
-        if keep_codes {
-            out = codes;
-        }
-        Ok(())
-    });
-    out
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut out = ptr::null_mut();
+        crate::plan::bridge::pg_common::pg_call(|| {
+            let km = &mut *m;
+            if km.store == 0 {
+                return Ok(());
+            }
+            let batch = km.pending;
+            let (bn, bmcxt) = ((*batch).n, (*batch).mcxt);
+            let codes = if bn > 0 {
+                pg_alloc_in(
+                    if keep_codes { cur_mcxt() } else { bmcxt },
+                    (bn as usize) * size_of::<u32>(),
+                    false,
+                )?
+                .cast::<u32>()
+            } else {
+                ptr::null_mut()
+            };
+            km_intern_batch(km, batch.cast(), codes)?;
+            km.pending = ptr::null_mut();
+            pg_mcxt_delete(bmcxt);
+            if keep_codes {
+                out = codes;
+            }
+            Ok(())
+        });
+        out
+    }
 }
 
 fn km_code_bytes(m: &mut CSiftKeyMap, s: *const c_char, len: u32) -> Result<i64, SiftError> {
-    let mut c = -1i64;
-    if m.store != 0 {
-        let vs = km_store_open(m)?;
-        let mut fa = planner_pg::KeystoreFindCode::default();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut c = -1i64;
+        if m.store != 0 {
+            let vs = km_store_open(m)?;
+            let mut fa = planner_pg::KeystoreFindCode::default();
 
-        fa.arg0 = vs;
-        fa.arg1 = s.cast_mut().cast();
-        fa.value0 = u64::from(len);
-        fa.execute()?;
-        c = fa.value0 as i64;
-        if c < 0 && m.pending.is_null() {
-            let mut ra = planner_pg::KeystoreRefresh::default();
-
-            ra.arg0 = vs;
-            let _ = ra.execute()?;
+            fa.arg0 = vs;
+            fa.arg1 = s.cast_mut().cast();
             fa.value0 = u64::from(len);
             fa.execute()?;
             c = fa.value0 as i64;
+            if c < 0 && m.pending.is_null() {
+                let mut ra = planner_pg::KeystoreRefresh::default();
+
+                ra.arg0 = vs;
+                let _ = ra.execute()?;
+                fa.value0 = u64::from(len);
+                fa.execute()?;
+                c = fa.value0 as i64;
+            }
+            km_store_close(m, vs)?;
+            if c < 0 && !m.pending.is_null() {
+                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                let id = sift_rs_cdict_intern(m.pending.cast(), s, len, &mut eb);
+                if id == u32::MAX && eb.status != sift_abi::SiftStatus::Ok as u32 {
+                    return Err(crate::guard::err_from_buf(
+                        sift_abi::SiftStatus::from_u32(eb.status),
+                        &eb,
+                    ));
+                }
+                c = -1 - i64::from(id);
+            } else if c < 0 && m.write {
+                let one = sift_cdict_create(cur_mcxt());
+                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                let id = sift_rs_cdict_intern(one, s, len, &mut eb);
+                if id == u32::MAX && eb.status != sift_abi::SiftStatus::Ok as u32 {
+                    return Err(crate::guard::err_from_buf(
+                        sift_abi::SiftStatus::from_u32(eb.status),
+                        &eb,
+                    ));
+                }
+                let mut nc = 0u32;
+                km_intern_batch(m, one, &mut nc)?;
+                c = i64::from(nc);
+            }
         }
-        km_store_close(m, vs)?;
-        if c < 0 && !m.pending.is_null() {
+        if c < 0 && m.pending.is_null() {
+            if m.extra_cx.is_null() {
+                let mut ca = planner_pg::MemAllocsetCreate::default();
+
+                ca.arg0 = m.cx;
+                ca.arg2 = c"sift keymap transient codes".as_ptr().cast_mut().cast();
+                ca.execute()?;
+                m.extra_cx = ca.value0 as usize as *mut sift_abi::HostMemCtx;
+            }
+            if m.extra.is_null() {
+                m.extra = sift_cdict_create(m.extra_cx).cast();
+            }
             let mut eb = sift_abi::SiftErrBuf::zeroed();
-            // SAFETY: `pending`, `s`, `len` are valid.
-            let id = unsafe { sift_rs_cdict_intern(m.pending.cast(), s, len, &mut eb) };
+            let id = sift_rs_cdict_intern(m.extra.cast(), s, len, &mut eb);
             if id == u32::MAX && eb.status != sift_abi::SiftStatus::Ok as u32 {
                 return Err(crate::guard::err_from_buf(
                     sift_abi::SiftStatus::from_u32(eb.status),
@@ -434,66 +468,25 @@ fn km_code_bytes(m: &mut CSiftKeyMap, s: *const c_char, len: u32) -> Result<i64,
                 ));
             }
             c = -1 - i64::from(id);
-        } else if c < 0 && m.write {
-            // SAFETY: `cur_mcxt()` is valid.
-            let one = unsafe { sift_cdict_create(cur_mcxt()) };
-            let mut eb = sift_abi::SiftErrBuf::zeroed();
-            // SAFETY: `one`, `s`, `len` are valid.
-            let id = unsafe { sift_rs_cdict_intern(one, s, len, &mut eb) };
-            if id == u32::MAX && eb.status != sift_abi::SiftStatus::Ok as u32 {
-                return Err(crate::guard::err_from_buf(
-                    sift_abi::SiftStatus::from_u32(eb.status),
-                    &eb,
-                ));
-            }
-            let mut nc = 0u32;
-            km_intern_batch(m, one, &mut nc)?;
-            c = i64::from(nc);
         }
+        Ok(c)
     }
-    if c < 0 && m.pending.is_null() {
-        if m.extra_cx.is_null() {
-            let mut ca = planner_pg::MemAllocsetCreate::default();
-
-            ca.arg0 = m.cx;
-            ca.arg2 = c"sift keymap transient codes".as_ptr().cast_mut().cast();
-            ca.execute()?;
-            m.extra_cx = ca.value0 as usize as *mut sift_abi::HostMemCtx;
-        }
-        if m.extra.is_null() {
-            // SAFETY: `extra_cx` is valid.
-            m.extra = unsafe { sift_cdict_create(m.extra_cx) }.cast();
-        }
-        let mut eb = sift_abi::SiftErrBuf::zeroed();
-        // SAFETY: `extra`, `s`, `len` are valid.
-        let id = unsafe { sift_rs_cdict_intern(m.extra.cast(), s, len, &mut eb) };
-        if id == u32::MAX && eb.status != sift_abi::SiftStatus::Ok as u32 {
-            return Err(crate::guard::err_from_buf(
-                sift_abi::SiftStatus::from_u32(eb.status),
-                &eb,
-            ));
-        }
-        c = -1 - i64::from(id);
-    }
-    Ok(c)
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_code(m: *mut CSiftKeyMap, d: usize, code: *mut i64) -> bool {
-    crate::plan::bridge::pg_common::pg_call(|| {
-        // SAFETY: `m` is valid.
-        let km = unsafe { &mut *m };
-        let (s, len, owned) = km_value_bytes(km.typid, d)?;
-        let res = km_code_bytes(km, s, len);
-        if !owned.is_null() {
-            // SAFETY: `owned` is a detoasted copy.
-            unsafe { sift_host_free(owned) };
-        }
-        // SAFETY: `code` is writable.
-        unsafe { *code = res? };
-        Ok(())
-    });
-    true
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        crate::plan::bridge::pg_common::pg_call(|| {
+            let km = &mut *m;
+            let (s, len, owned) = km_value_bytes(km.typid, d)?;
+            let res = km_code_bytes(km, s, len);
+            sift_pg_base::guard::free_opt(owned);
+            *code = res?;
+            Ok(())
+        });
+        true
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -548,31 +541,30 @@ pub unsafe extern "C" fn sift_keymap_bytes(
 }
 
 pub unsafe extern "C" fn sift_keymap_member_hash(m: *mut CSiftKeyMap, code: i64) -> u64 {
-    if code < 0 {
-        let mut len = 0u32;
-        // SAFETY: `m` is valid.
-        let s = unsafe { sift_keymap_bytes(m, code, &mut len) };
-        // SAFETY: `s` holds `len` bytes.
-        return unsafe { sift_member_hash_bytes(s, len) };
-    }
-    let mut h = 0u64;
-    crate::plan::bridge::pg_common::pg_call(|| {
-        // SAFETY: `m` is valid.
-        let km = unsafe { &*m };
-        let vs = km_store_open(km)?;
-        let mut sa = planner_pg::KeystoreString::default();
-
-        sa.arg0 = vs;
-        sa.value0 = code as u32 as u64;
-        let res = sa.execute();
-        if res.is_ok() {
-            // SAFETY: `sa.arg1` holds `sa.value1` bytes while `vs` is open.
-            h = unsafe { sift_member_hash_bytes(sa.arg1.cast(), sa.value1 as u32) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if code < 0 {
+            let mut len = 0u32;
+            let s = sift_keymap_bytes(m, code, &mut len);
+            return sift_member_hash_bytes(s, len);
         }
-        km_store_close(km, vs)?;
-        res
-    });
-    h
+        let mut h = 0u64;
+        crate::plan::bridge::pg_common::pg_call(|| {
+            let km = &*m;
+            let vs = km_store_open(km)?;
+            let mut sa = planner_pg::KeystoreString::default();
+
+            sa.arg0 = vs;
+            sa.value0 = code as u32 as u64;
+            let res = sa.execute();
+            if res.is_ok() {
+                h = sift_member_hash_bytes(sa.arg1.cast(), sa.value1 as u32);
+            }
+            km_store_close(km, vs)?;
+            res
+        });
+        h
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -582,17 +574,17 @@ pub unsafe extern "C" fn sift_keymap_find_bytes(
     len: u32,
     code: *mut i64,
 ) -> bool {
-    // SAFETY: `m` is valid.
-    let ex = unsafe { (*m).extra };
-    // SAFETY: `ex` is valid when non-null.
-    let i = if ex.is_null() {
-        -1i64
-    } else {
-        i64::from(unsafe { sift_cdict_find(ex.cast(), s, len) })
-    };
-    // SAFETY: `code` is writable.
-    unsafe { *code = -1 - i };
-    i >= 0
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ex = (*m).extra;
+        let i = if ex.is_null() {
+            -1i64
+        } else {
+            i64::from(sift_cdict_find(ex.cast(), s, len))
+        };
+        *code = -1 - i;
+        i >= 0
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -605,44 +597,40 @@ pub unsafe extern "C" fn sift_keymap_batch_codes(
     intern: bool,
     out: *mut i64,
 ) {
-    crate::plan::bridge::pg_common::pg_call(|| {
-        // SAFETY: `m` and `dict` are valid.
-        let (km, dn) = unsafe { (&mut *m, (*dict).n as usize) };
-        let none = i64::MIN + 1;
-        let mut memo = vec![none; dn.max(1)];
-        for r in 0..(nrows as usize) {
-            // SAFETY: `out` has `nrows` entries.
-            unsafe { *out.add(r) = i64::MIN };
-            if !nulls.is_null() {
-                // SAFETY: `nulls` covers `r`.
-                let w = unsafe { *nulls.add(r >> 6) };
-                if ((w >> (r & 63)) & 1) != 0 {
-                    continue;
-                }
-            }
-            // SAFETY: `key` has `nrows` entries.
-            let k = unsafe { *key.add(r) } as usize;
-            if memo[k] == none {
-                let mut len = 0u32;
-                // SAFETY: `dict` holds key `k`.
-                let s = unsafe { sift_cdict_str(dict.cast(), k as u32, &mut len) };
-                if intern {
-                    memo[k] = km_code_bytes(km, s, len)?;
-                } else {
-                    let mut c = 0i64;
-                    // SAFETY: `km` and `s` are valid.
-                    if unsafe { sift_keymap_find_bytes(km, s, len, &mut c) } {
-                        memo[k] = c;
-                    } else {
-                        memo[k] = i64::MIN;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        crate::plan::bridge::pg_common::pg_call(|| {
+            let (km, dn) = (&mut *m, (*dict).n as usize);
+            let none = i64::MIN + 1;
+            let mut memo = vec![none; dn.max(1)];
+            for r in 0..(nrows as usize) {
+                *out.add(r) = i64::MIN;
+                if !nulls.is_null() {
+                    let w = *nulls.add(r >> 6);
+                    if ((w >> (r & 63)) & 1) != 0 {
+                        continue;
                     }
                 }
+                let k = (*key.add(r)) as usize;
+                if memo[k] == none {
+                    let mut len = 0u32;
+                    let s = sift_cdict_str(dict.cast(), k as u32, &mut len);
+                    if intern {
+                        memo[k] = km_code_bytes(km, s, len)?;
+                    } else {
+                        let mut c = 0i64;
+                        if sift_keymap_find_bytes(km, s, len, &mut c) {
+                            memo[k] = c;
+                        } else {
+                            memo[k] = i64::MIN;
+                        }
+                    }
+                }
+                *out.add(r) = memo[k];
             }
-            // SAFETY: `out` has `nrows` entries.
-            unsafe { *out.add(r) = memo[k] };
-        }
-        Ok(())
-    });
+            Ok(())
+        });
+    }
 }
 
 #[unsafe(no_mangle)]

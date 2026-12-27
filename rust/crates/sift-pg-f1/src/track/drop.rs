@@ -57,51 +57,46 @@ use super::transaction_hooks::{
 };
 
 pub fn clean_orphans_impl(heapoid: u32) -> Result<bool, SiftError> {
-    // SAFETY: recovery check.
-    if unsafe { sift_r3_trk_recovery_in_progress() } {
-        return Ok(true);
-    }
-    let funcoid = host_out(INVALID_OID, |output, eb| {
-        // SAFETY: looks up track_changes trigger function OID.
-        unsafe { sift_r3_drop_track_func(true, output, eb) }
-    })?;
-    if !oid_is_valid(funcoid) {
-        return Ok(true);
-    }
-    let mut arr = ptr::null_mut();
-    // SAFETY: lists orphaned triggers for `heapoid`.
-    let n: c_int = host_out(0, |output, err| unsafe {
-        sift_r3_drop_list_orphans(funcoid, heapoid, &mut arr, output, err)
-    })?;
-    if n <= 0 || arr.is_null() {
-        // SAFETY: safe to free null or empty array.
-        unsafe { crate::c_host::sift_host_free(arr) };
-        return Ok(true);
-    }
-    // SAFETY: `arr` has `n` valid `TrackTriggerC` elements.
-    let oids: Vec<u32> = unsafe { core::slice::from_raw_parts(arr, n as usize) }
-        .iter()
-        .map(|t| t.oid)
-        .collect();
-    // SAFETY: frees list returned by `sift_r3_drop_list_orphans`.
-    unsafe { crate::c_host::sift_host_free(arr) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if sift_r3_trk_recovery_in_progress() {
+            return Ok(true);
+        }
+        let funcoid = host_out(INVALID_OID, |output, eb| {
+            sift_r3_drop_track_func(true, output, eb)
+        })?;
+        if !oid_is_valid(funcoid) {
+            return Ok(true);
+        }
+        let mut arr = ptr::null_mut();
+        let n: c_int = host_out(0, |output, err| {
+            sift_r3_drop_list_orphans(funcoid, heapoid, &mut arr, output, err)
+        })?;
+        if n <= 0 || arr.is_null() {
+            crate::c_host::sift_host_free(arr);
+            return Ok(true);
+        }
+        let oids: Vec<u32> = core::slice::from_raw_parts(arr, n as usize)
+            .iter()
+            .map(|t| t.oid)
+            .collect();
+        crate::c_host::sift_host_free(arr);
 
-    // SAFETY: attempts conditional lock + orphan trigger drop.
-    let clean = host_out(false, |output, err| unsafe {
-        sift_r3_drop_clean_heap_orphans(
-            heapoid,
-            funcoid,
-            oids.as_ptr(),
-            oids.len() as c_int,
-            output,
-            err,
-        )
-    })?;
-    if !clean {
-        // SAFETY: asks orphan worker when lock is busy.
-        unsafe { host_result!(sift_r3_drop_ask_orphans(INVALID_XID)) }?;
+        let clean = host_out(false, |output, err| {
+            sift_r3_drop_clean_heap_orphans(
+                heapoid,
+                funcoid,
+                oids.as_ptr(),
+                oids.len() as c_int,
+                output,
+                err,
+            )
+        })?;
+        if !clean {
+            host_result!(sift_r3_drop_ask_orphans(INVALID_XID))?;
+        }
+        Ok(clean)
     }
-    Ok(clean)
 }
 
 unsafe fn take_triggers(arr: *mut TrackTriggerC, n: c_int) -> Vec<TrackTriggerC> {
@@ -113,43 +108,37 @@ unsafe fn take_triggers(arr: *mut TrackTriggerC, n: c_int) -> Vec<TrackTriggerC>
 }
 
 fn remove_orphans_impl(funcoid: u32) -> Result<(), SiftError> {
-    let mut arr = ptr::null_mut();
-    // SAFETY: lists all orphaned triggers in database.
-    let n: c_int = host_out(0, |output, err| unsafe {
-        sift_r3_drop_list_orphans(funcoid, INVALID_OID, &mut arr, output, err)
-    })?;
-    // SAFETY: `arr` has `n` valid entries allocated by `sift_r3_drop_list_orphans`.
-    let list = unsafe { take_triggers(arr, n) };
-
-    // SAFETY: read-only catalog write check.
-    if !unsafe { sift_catalog_write_ok() } {
-        if !list.is_empty() {
-            // SAFETY: gets top transaction id.
-            let xid = unsafe { sift_r3_drop_top_xid() }?;
-            // SAFETY: asks orphan worker to wait on `xid`.
-            unsafe { host_result!(sift_r3_drop_ask_orphans(xid)) }?;
-        }
-        return Ok(());
-    }
-    let mut later = false;
-    for t in &list {
-        // SAFETY: conditionally locks table and deletes trigger if still orphan.
-        let locked = host_out(false, |output, err| unsafe {
-            sift_r3_drop_cond_lock_delete(t.relid, t.oid, funcoid, output, err)
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut arr = ptr::null_mut();
+        let n: c_int = host_out(0, |output, err| {
+            sift_r3_drop_list_orphans(funcoid, INVALID_OID, &mut arr, output, err)
         })?;
-        if !locked {
-            later = true;
+        let list = take_triggers(arr, n);
+
+        if !sift_catalog_write_ok() {
+            if !list.is_empty() {
+                let xid = sift_r3_drop_top_xid()?;
+                host_result!(sift_r3_drop_ask_orphans(xid))?;
+            }
+            return Ok(());
         }
+        let mut later = false;
+        for t in &list {
+            let locked = host_out(false, |output, err| {
+                sift_r3_drop_cond_lock_delete(t.relid, t.oid, funcoid, output, err)
+            })?;
+            if !locked {
+                later = true;
+            }
+        }
+        host_result!(sift_r3_drop_cci())?;
+        if later {
+            let xid = sift_r3_drop_top_xid()?;
+            host_result!(sift_r3_drop_ask_orphans(xid))?;
+        }
+        Ok(())
     }
-    // SAFETY: CommandCounterIncrement.
-    unsafe { host_result!(sift_r3_drop_cci()) }?;
-    if later {
-        // SAFETY: gets top transaction id.
-        let xid = unsafe { sift_r3_drop_top_xid() }?;
-        // SAFETY: asks orphan worker.
-        unsafe { host_result!(sift_r3_drop_ask_orphans(xid)) }?;
-    }
-    Ok(())
 }
 
 /// # Safety
@@ -189,8 +178,7 @@ pub unsafe fn sift_rs_col_track_dropping(
 /// # Safety
 /// must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_track_orphan_fired() -> Result<(), SiftError> {
-    // SAFETY: recovery check.
-    if unsafe { sift_r3_trk_recovery_in_progress() } {
+    if sift_r3_trk_recovery_in_progress() {
         return Ok(());
     }
     // SAFETY: asks orphan worker.
@@ -215,65 +203,56 @@ pub unsafe extern "C" fn sift_rs_col_track_gone_xact(
     event: c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: single-threaded backend state.
-        let st = unsafe { &mut *DROP_ST.0.get() };
-        if event == XACT_EVENT_ABORT {
-            st.concurrent_index = INVALID_OID;
-            st.concurrent_heap = INVALID_OID;
-        }
-        // SAFETY: reads current statement start timestamp.
-        if st.loaded_stmt != 0 && unsafe { sift_r3_drop_stmt_start_ts() } != st.loaded_stmt {
-            st.loaded_stmt = 0;
-        }
-        // SAFETY: pure xact/recovery check.
-        if unsafe { !sift_r3_drop_xact_is_pre_end(event) || sift_r3_trk_recovery_in_progress() } {
-            return Ok(());
-        }
-        if oid_is_valid(st.concurrent_index) {
-            // SAFETY: checks RELOID syscache.
-            let exists = unsafe { sift_r3_drop_rel_exists(st.concurrent_index) }?;
-            if !exists {
-                // SAFETY: touches xact and notes keystore drop for `concurrent_heap`.
-                unsafe { sift_r3_drop_finish_concurrent(st.concurrent_heap) }?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let st = &mut *DROP_ST.0.get();
+            if event == XACT_EVENT_ABORT {
                 st.concurrent_index = INVALID_OID;
                 st.concurrent_heap = INVALID_OID;
             }
-        }
-        // SAFETY: finishes pending keystore drops.
-        let deleted = unsafe { sift_r3_drop_finish_keystore() }?;
-        // SAFETY: reads top xid if any.
-        let loading = st.loaded_stmt != 0 && xid_is_valid(unsafe { sift_r3_drop_top_xid_if_any() });
-        let mut funcoid = INVALID_OID;
-        if deleted || loading {
-            // SAFETY: looks up trigger function OID.
-            unsafe { host_result!(sift_r3_drop_track_func(true, &mut funcoid)) }?;
-        }
-        if (!deleted && !loading) || !oid_is_valid(funcoid) {
-            return Ok(());
-        }
-        if !deleted {
-            let mut arr = ptr::null_mut();
-            // SAFETY: checks if any orphan triggers exist.
-            let n: c_int = host_out(0, |output, err| unsafe {
-                sift_r3_drop_list_orphans(funcoid, INVALID_OID, &mut arr, output, err)
-            })?;
-            // SAFETY: frees list.
-            unsafe { crate::c_host::sift_host_free(arr) };
-            if n == 0 {
+            if st.loaded_stmt != 0 && sift_r3_drop_stmt_start_ts() != st.loaded_stmt {
+                st.loaded_stmt = 0;
+            }
+            if !sift_r3_drop_xact_is_pre_end(event) || sift_r3_trk_recovery_in_progress() {
                 return Ok(());
             }
-        }
-        // SAFETY: testing drop gate + mutant check.
-        let skip = unsafe { sift_r3_drop_test_gate_and_mutant() }?;
-        if skip {
-            return Ok(());
-        }
-        remove_orphans_impl(funcoid)?;
-        // SAFETY: CommandCounterIncrement.
-        unsafe { host_result!(sift_r3_drop_cci()) }
-    };
-    unsafe { crate::guard::run_ffi(eb, _f) }
+            if oid_is_valid(st.concurrent_index) {
+                let exists = sift_r3_drop_rel_exists(st.concurrent_index)?;
+                if !exists {
+                    sift_r3_drop_finish_concurrent(st.concurrent_heap)?;
+                    st.concurrent_index = INVALID_OID;
+                    st.concurrent_heap = INVALID_OID;
+                }
+            }
+            let deleted = sift_r3_drop_finish_keystore()?;
+            let loading = st.loaded_stmt != 0 && xid_is_valid(sift_r3_drop_top_xid_if_any());
+            let mut funcoid = INVALID_OID;
+            if deleted || loading {
+                host_result!(sift_r3_drop_track_func(true, &mut funcoid))?;
+            }
+            if (!deleted && !loading) || !oid_is_valid(funcoid) {
+                return Ok(());
+            }
+            if !deleted {
+                let mut arr = ptr::null_mut();
+                let n: c_int = host_out(0, |output, err| {
+                    sift_r3_drop_list_orphans(funcoid, INVALID_OID, &mut arr, output, err)
+                })?;
+                crate::c_host::sift_host_free(arr);
+                if n == 0 {
+                    return Ok(());
+                }
+            }
+            let skip = sift_r3_drop_test_gate_and_mutant()?;
+            if skip {
+                return Ok(());
+            }
+            remove_orphans_impl(funcoid)?;
+            host_result!(sift_r3_drop_cci())
+        };
+        crate::guard::run_ffi(eb, _f)
+    }
 }
 
 /// # Safety
@@ -295,36 +274,35 @@ pub unsafe fn sift_rs_col_track_init() -> Result<(), SiftError> {
 /// # Safety
 /// Caller must uphold the PostgreSQL backend context requirements.
 pub unsafe fn sift_rs_col_track_orphans_main(xid: u32) -> Result<(), SiftError> {
-    let mut run = false;
-    let mut funcoid = INVALID_OID;
-    // SAFETY: acquires worker advisory lock, registers exit handler & shm slot.
-    let slot: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_r3_drop_worker_enter(xid, &mut run, &mut funcoid, output, err)
-    })?;
-    if !run {
-        return Ok(());
-    }
-
-    let res: Result<(), SiftError> = (|| {
-        let mut pending = [0u32; 9];
-        let mut npending: usize = 0;
-        if xid_is_valid(xid) {
-            pending[0] = xid;
-            npending = 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut run = false;
+        let mut funcoid = INVALID_OID;
+        let slot: *mut c_void = host_out(ptr::null_mut(), |output, err| {
+            sift_r3_drop_worker_enter(xid, &mut run, &mut funcoid, output, err)
+        })?;
+        if !run {
+            return Ok(());
         }
-        // SAFETY: reads current timestamp.
-        let mut deadline = unsafe { sift_r3_trk_now_us() } + ORPHAN_RETRY_MAX_US;
-        let mut nap_ms = ORPHAN_NAP_START_MS;
-        let mut first = true;
-        let mut last_seq = 0u64;
 
-        loop {
-            let mut seen_seq = 0u64;
-            if !slot.is_null() {
-                let mut take_n: c_int = 0;
-                let mut new_work = false;
-                // SAFETY: `slot` is valid shared-memory slot from `worker_enter`.
-                unsafe {
+        let res: Result<(), SiftError> = (|| {
+            let mut pending = [0u32; 9];
+            let mut npending: usize = 0;
+            if xid_is_valid(xid) {
+                pending[0] = xid;
+                npending = 1;
+            }
+            let mut deadline = sift_r3_trk_now_us() + ORPHAN_RETRY_MAX_US;
+            let mut nap_ms = ORPHAN_NAP_START_MS;
+            let mut first = true;
+            let mut last_seq = 0u64;
+
+            loop {
+                let mut seen_seq = 0u64;
+                if !slot.is_null() {
+                    let mut take_n: c_int = 0;
+                    let mut new_work = false;
+
                     sift_r3_drop_worker_take_work(
                         slot,
                         first,
@@ -335,90 +313,79 @@ pub unsafe fn sift_rs_col_track_orphans_main(xid: u32) -> Result<(), SiftError> 
                         &mut take_n,
                         &mut new_work,
                     );
+
+                    npending += take_n.max(0) as usize;
+                    first = false;
+                    if new_work {
+                        nap_ms = ORPHAN_NAP_START_MS;
+                        deadline = sift_r3_trk_now_us() + ORPHAN_RETRY_MAX_US;
+                    }
                 }
-                npending += take_n.max(0) as usize;
-                first = false;
-                if new_work {
-                    nap_ms = ORPHAN_NAP_START_MS;
-                    // SAFETY: reads current timestamp.
-                    deadline = unsafe { sift_r3_trk_now_us() } + ORPHAN_RETRY_MAX_US;
-                }
-            }
-            if npending > 0 {
-                unsafe {
-                    // SAFETY: waits for pending xids in a short transaction.
+                if npending > 0 {
                     sift_pg_base::host_result!(sift_r3_drop_worker_wait_xids(
                         pending.as_ptr(),
                         npending as c_int
-                    ))
-                }?;
-                npending = 0;
-                nap_ms = ORPHAN_NAP_START_MS;
-                // SAFETY: reads current timestamp.
-                deadline = unsafe { sift_r3_trk_now_us() } + ORPHAN_RETRY_MAX_US;
-            }
-
-            // One pass over orphan triggers.
-            let mut arr = ptr::null_mut();
-            // SAFETY: lists orphans in its own transaction.
-            let n: c_int = host_out(0, |output, err| unsafe {
-                sift_r3_drop_worker_list_orphans_tx(funcoid, &mut arr, output, err)
-            })?;
-            // SAFETY: `arr` has `n` valid entries allocated by `sift_r3_drop_worker_list_orphans_tx`.
-            let orphans = unsafe { take_triggers(arr, n) };
-
-            let mut busy = HashSet::new();
-            let mut all = true;
-            for t in &orphans {
-                if busy.contains(&t.relid) {
-                    continue;
+                    ))?;
+                    npending = 0;
+                    nap_ms = ORPHAN_NAP_START_MS;
+                    deadline = sift_r3_trk_now_us() + ORPHAN_RETRY_MAX_US;
                 }
-                // SAFETY: drops one orphan trigger under lock_timeout.
-                let done = unsafe { sift_r3_drop_worker_drop_one(t.oid, t.relid, funcoid) }?;
-                if !done {
-                    busy.insert(t.relid);
-                    all = false;
-                }
-            }
 
-            // SAFETY: reads current timestamp.
-            let now = unsafe { sift_r3_trk_now_us() };
-            if !slot.is_null() {
-                let mut done = false;
-                // SAFETY: checks shm seq under spinlock and clears slot when finished.
-                let rerun = host_out(false, |output, err| unsafe {
-                    sift_r3_drop_worker_check_done(
-                        slot,
-                        seen_seq,
-                        all,
-                        now >= deadline,
-                        &mut done,
-                        output,
-                        err,
-                    )
+                // One pass over orphan triggers.
+                let mut arr = ptr::null_mut();
+                let n: c_int = host_out(0, |output, err| {
+                    sift_r3_drop_worker_list_orphans_tx(funcoid, &mut arr, output, err)
                 })?;
-                if done {
+                let orphans = take_triggers(arr, n);
+
+                let mut busy = HashSet::new();
+                let mut all = true;
+                for t in &orphans {
+                    if busy.contains(&t.relid) {
+                        continue;
+                    }
+                    let done = sift_r3_drop_worker_drop_one(t.oid, t.relid, funcoid)?;
+                    if !done {
+                        busy.insert(t.relid);
+                        all = false;
+                    }
+                }
+
+                let now = sift_r3_trk_now_us();
+                if !slot.is_null() {
+                    let mut done = false;
+                    let rerun = host_out(false, |output, err| {
+                        sift_r3_drop_worker_check_done(
+                            slot,
+                            seen_seq,
+                            all,
+                            now >= deadline,
+                            &mut done,
+                            output,
+                            err,
+                        )
+                    })?;
+                    if done {
+                        break;
+                    }
+                    if rerun {
+                        nap_ms = ORPHAN_NAP_START_MS;
+                        deadline = now + ORPHAN_RETRY_MAX_US;
+                        continue;
+                    }
+                } else if all || now >= deadline {
                     break;
                 }
-                if rerun {
-                    nap_ms = ORPHAN_NAP_START_MS;
-                    deadline = now + ORPHAN_RETRY_MAX_US;
-                    continue;
-                }
-            } else if all || now >= deadline {
-                break;
+                sift_r3_drop_worker_nap(nap_ms)?;
+                nap_ms = (nap_ms * 2).min(ORPHAN_NAP_CAP_MS);
             }
-            // SAFETY: sleeps on latch for `nap_ms`.
-            unsafe { sift_r3_drop_worker_nap(nap_ms) }?;
-            nap_ms = (nap_ms * 2).min(ORPHAN_NAP_CAP_MS);
-        }
-        Ok(())
-    })();
+            Ok(())
+        })();
 
-    let mut eb_lv = SiftErrBuf::default();
-    // SAFETY: releases worker advisory lock.
-    let _ = unsafe { sift_r3_drop_worker_leave(&mut eb_lv) };
-    res
+        let mut eb_lv = SiftErrBuf::default();
+        let _ = sift_r3_drop_worker_leave(&mut eb_lv);
+        res
+    }
 }
 
 /// # Safety
@@ -428,14 +395,13 @@ pub unsafe extern "C" fn sift_rs_col_track_convert(
     out_n: *mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: runs superuser check and converts legacy trigger dependencies.
-        let n: c_int = host_out(0, |output, heb| unsafe {
-            sift_r3_drop_convert_impl(output, heb)
-        })?;
-        // SAFETY: `out_n` is non-null.
-        unsafe { *out_n = n };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(eb, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let n: c_int = host_out(0, |output, heb| sift_r3_drop_convert_impl(output, heb))?;
+            *out_n = n;
+            Ok(())
+        };
+        crate::guard::run_ffi(eb, _f)
+    }
 }

@@ -93,34 +93,34 @@ pub(crate) unsafe fn sift_rs_f1_report_fallback(
 /// # Safety
 /// Caller upholds the pointer contract of `sift_maint_truncate`.
 pub unsafe fn sift_rs_f1_maint_truncate(index: *mut HostRel, elevel: i32) -> Result<(), SiftError> {
-    // SAFETY: checks whether XID can be assigned.
-    if unsafe { sift_xid_unassignable() } {
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if sift_xid_unassignable() {
+            return Ok(());
+        }
+        if online_cut_wanted(index) {
+            let _ = online_cut(index, elevel)?;
+            return Ok(());
+        }
+        let mut tail = 0u32;
+        sift_f1s_store_tail_blocks_try(index, &mut tail)?;
+        let nb = rel_nblocks(index)?;
+        if tail == 0 || (tail < TRUNCATE_MIN_BLOCKS && tail < nb / TRUNCATE_FRACTION) {
+            return Ok(());
+        }
+        let held = lock_for_cut(index, c"index".as_ptr(), elevel)?;
+        if held == 0 {
+            return Ok(());
+        }
+        let mut freed = 0u32;
+        let result = sift_f1s_store_truncate_try(index, &mut freed);
+        sift_f1s_unlock_rel(index, held);
+        result?;
+        if freed > 0 {
+            sift_cut_say_truncated(index, c"index".as_ptr(), elevel, freed, false);
+        }
+        Ok(())
     }
-    if online_cut_wanted(index) {
-        let _ = online_cut(index, elevel)?;
-        return Ok(());
-    }
-    // SAFETY: queries tail blocks.
-    let mut tail = 0u32;
-    unsafe { sift_f1s_store_tail_blocks_try(index, &mut tail) }?;
-    let nb = rel_nblocks(index)?;
-    if tail == 0 || (tail < TRUNCATE_MIN_BLOCKS && tail < nb / TRUNCATE_FRACTION) {
-        return Ok(());
-    }
-    let held = lock_for_cut(index, c"index".as_ptr(), elevel)?;
-    if held == 0 {
-        return Ok(());
-    }
-    let mut freed = 0u32;
-    // SAFETY: truncates file under `held` lock.
-    let result = unsafe { sift_f1s_store_truncate_try(index, &mut freed) };
-    sift_f1s_unlock_rel(index, held);
-    result?;
-    if freed > 0 {
-        sift_cut_say_truncated(index, c"index".as_ptr(), elevel, freed, false);
-    }
-    Ok(())
 }
 
 /// # Safety
@@ -130,25 +130,25 @@ pub(crate) unsafe fn sift_rs_f1_shrink_target(
     movable_out: *mut i64,
     keep_out: *mut u32,
 ) -> Result<(), SiftError> {
-    let dir = crate::store::space::dir_read_snap(rel)?;
-    let hwm = dir.hwm;
-    let mut l = ptr::null_mut();
-    // SAFETY: computes shrink layout while `dir.snap` is alive.
-    unsafe { sift_rs_f1_shrink_layout(rel, dir.snap.cast(), &mut l) }?;
-    drop(dir);
-    let keep = shrink_fit(l, hwm);
-    // SAFETY: computes movable blocks above `keep` and frees layout.
-    let mov = unsafe {
-        let m = sift_store_shrink_above(l, keep);
-        sift_store_shrink_layout_free(l);
-        m
-    };
-    // SAFETY: output pointers are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let dir = crate::store::space::dir_read_snap(rel)?;
+        let hwm = dir.hwm;
+        let mut l = ptr::null_mut();
+        sift_rs_f1_shrink_layout(rel, dir.snap.cast(), &mut l)?;
+        drop(dir);
+        let keep = shrink_fit(l, hwm);
+        let mov = {
+            let m = sift_store_shrink_above(l, keep);
+            sift_store_shrink_layout_free(l);
+            m
+        };
+
         *movable_out = mov;
         *keep_out = keep;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -195,76 +195,75 @@ pub(crate) unsafe fn sift_rs_f1_maint_shrink(
     elevel: i32,
     total_out: *mut u64,
 ) -> Result<(), SiftError> {
-    if !online_cut_wanted(rel) {
-        // SAFETY: `total_out` is writable.
-        unsafe { *total_out = 0 };
-        return Ok(());
-    }
-    let nb = rel_nblocks(rel)?;
-    let cap = sift_vacuum_rewrite_cap();
-    let mut budget = (u64::from(nb) * (SIFT_BLCKSZ as u64) / SHRINK_SHARE).min(cap);
-    let mut total = 0u64;
-    while budget > 0 {
-        let dir = crate::store::space::dir_read_snap(rel)?;
-        if dir.backoff {
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !online_cut_wanted(rel) {
+            *total_out = 0;
+            return Ok(());
         }
-        let hwm = dir.hwm;
-        let keep_res = shrink_keep(rel, dir.snap.cast(), hwm);
-        let (segs_vec, chain_vec) = (dir.segs.clone(), dir.chain.clone());
-        drop(dir);
-        let keep = keep_res?;
-        if keep >= hwm {
-            break;
-        }
-        let mut cands: Vec<(u64, u32)> = Vec::new();
-        for s in &segs_vec {
-            if s.kind != SiftSegKind::Immutable as u8 {
-                continue;
-            }
-            let (ext, raw, _) = seg_extents(rel, s)?;
-            // SAFETY: frees PG extent array.
-            unsafe { crate::common::pg_free(raw) };
-            let end = ext.iter().map(|e| e.start + e.nblocks).max().unwrap_or(0);
-            if end > keep {
-                cands.push((s.generation, end));
-            }
-        }
-        cands.sort_unstable_by_key(|b| core::cmp::Reverse(b.1));
-        let mut moved = 0u64;
-        for (g, _) in cands {
-            let Some(e) = segs_vec.iter().find(|x| x.generation == g) else {
-                break;
-            };
-            let mut done = false;
-            // SAFETY: executes shrink step under SIFT_HOST_TRY.
-            let written = host_out(0u64, |output, err| unsafe {
-                sift_f1s_run_shrink_step_try(rel, e, keep, budget, &mut done, output, err)
-            })?;
-            if !done {
+        let nb = rel_nblocks(rel)?;
+        let cap = sift_vacuum_rewrite_cap();
+        let mut budget = (u64::from(nb) * (SIFT_BLCKSZ as u64) / SHRINK_SHARE).min(cap);
+        let mut total = 0u64;
+        while budget > 0 {
+            let dir = crate::store::space::dir_read_snap(rel)?;
+            if dir.backoff {
                 break;
             }
-            moved = written;
-            if moved > 0 {
+            let hwm = dir.hwm;
+            let keep_res = shrink_keep(rel, dir.snap.cast(), hwm);
+            let (segs_vec, chain_vec) = (dir.segs.clone(), dir.chain.clone());
+            drop(dir);
+            let keep = keep_res?;
+            if keep >= hwm {
                 break;
             }
+            let mut cands: Vec<(u64, u32)> = Vec::new();
+            for s in &segs_vec {
+                if s.kind != SiftSegKind::Immutable as u8 {
+                    continue;
+                }
+                let (ext, raw, _) = seg_extents(rel, s)?;
+                crate::common::pg_free(raw);
+                let end = ext.iter().map(|e| e.start + e.nblocks).max().unwrap_or(0);
+                if end > keep {
+                    cands.push((s.generation, end));
+                }
+            }
+            cands.sort_unstable_by_key(|b| core::cmp::Reverse(b.1));
+            let mut moved = 0u64;
+            for (g, _) in cands {
+                let Some(e) = segs_vec.iter().find(|x| x.generation == g) else {
+                    break;
+                };
+                let mut done = false;
+                let written = host_out(0u64, |output, err| {
+                    sift_f1s_run_shrink_step_try(rel, e, keep, budget, &mut done, output, err)
+                })?;
+                if !done {
+                    break;
+                }
+                moved = written;
+                if moved > 0 {
+                    break;
+                }
+            }
+            if moved == 0 {
+                moved = shrink_chain(rel, &chain_vec, keep)?;
+            }
+            if moved == 0 {
+                break;
+            }
+            budget = budget.saturating_sub(moved);
+            total += moved;
+            sift_pg_base::host_result!(sift_f1s_check_interrupts_try())?;
         }
-        if moved == 0 {
-            moved = shrink_chain(rel, &chain_vec, keep)?;
+        if total > 0 {
+            sift_cut_say_relocated(rel, elevel, total);
         }
-        if moved == 0 {
-            break;
-        }
-        budget = budget.saturating_sub(moved);
-        total += moved;
-        sift_pg_base::host_result!(sift_f1s_check_interrupts_try())?;
+        *total_out = total;
+        Ok(())
     }
-    if total > 0 {
-        sift_cut_say_relocated(rel, elevel, total);
-    }
-    // SAFETY: `total_out` is writable.
-    unsafe { *total_out = total };
-    Ok(())
 }
 
 /// # Safety

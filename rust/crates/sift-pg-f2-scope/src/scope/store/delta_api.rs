@@ -74,9 +74,7 @@ pub(crate) unsafe fn sift_f2s_rowset_run_sink(
     k: *mut CSiftF2sSink,
 ) {
     // SAFETY: invokes Rust FFI via `pg_rs_call`.
-    unsafe {
-        crate::pg_result(ptr::null_mut(), || sift_rs_f2b_rowset_run_sink(a, r, sp, k));
-    }
+    unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_rowset_run_sink(a, r, sp, k)) };
 }
 
 /// Sinks all rowset runs for a scope key (`sift_f2s_rowset_sink`).

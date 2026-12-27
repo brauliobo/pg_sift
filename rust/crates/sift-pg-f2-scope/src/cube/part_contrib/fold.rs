@@ -212,41 +212,38 @@ pub unsafe fn sift_rs_f2a_sbld_part_switch(
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads `SiftScopeBuild` partition fields.
-    let SbldPcontribInfo {
-        has_part_ids,
-        l1_full_shape,
-        cur_part_id,
-        cur_part_gen,
-        ..
-    } = unsafe { sbld_pcontrib_info(b) };
-    // SAFETY: `k` is valid.
-    let kr = unsafe { &mut *k };
-    if l1_full_shape && cur_part_gen != 0 {
-        if kr.open_part_gen != 0 && kr.open_part_gen != cur_part_gen {
-            // SAFETY: flushes open L1 node.
-            crate::try_status!(unsafe { sift_rs_f2a_sbld_flush_l1(b, k, false, err) });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let SbldPcontribInfo {
+            has_part_ids,
+            l1_full_shape,
+            cur_part_id,
+            cur_part_gen,
+            ..
+        } = sbld_pcontrib_info(b);
+        let kr = &mut *k;
+        if l1_full_shape && cur_part_gen != 0 {
+            if kr.open_part_gen != 0 && kr.open_part_gen != cur_part_gen {
+                crate::try_status!(sift_rs_f2a_sbld_flush_l1(b, k, false, err));
+            }
+            kr.open_part_gen = cur_part_gen;
         }
-        kr.open_part_gen = cur_part_gen;
-    }
-    if !has_part_ids || cur_part_id == 0 {
-        return SiftStatus::Ok;
-    }
-    if kr.open_part_id == 0 {
+        if !has_part_ids || cur_part_id == 0 {
+            return SiftStatus::Ok;
+        }
+        if kr.open_part_id == 0 {
+            kr.open_part_id = cur_part_id;
+            return SiftStatus::Ok;
+        }
+        if kr.open_part_id == cur_part_id {
+            return SiftStatus::Ok;
+        }
+        sift_f2a_sbld_pcontrib_set_ready(b, true, false, false);
+        crate::try_status!(sift_rs_f2a_sbld_flush_l1(b, k, false, err));
+        crate::try_status!(sift_rs_f2a_sbld_pcontrib_flush_key(b, k, err));
         kr.open_part_id = cur_part_id;
-        return SiftStatus::Ok;
+        SiftStatus::Ok
     }
-    if kr.open_part_id == cur_part_id {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: marks `b->multi_part_ids = true`.
-    unsafe { sift_f2a_sbld_pcontrib_set_ready(b, true, false, false) };
-    // SAFETY: flushes open L1 node.
-    crate::try_status!(unsafe { sift_rs_f2a_sbld_flush_l1(b, k, false, err) });
-    // SAFETY: flushes partition contribution for old partition.
-    crate::try_status!(unsafe { sift_rs_f2a_sbld_pcontrib_flush_key(b, k, err) });
-    kr.open_part_id = cur_part_id;
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_sbld_pcontrib_prepare`.
@@ -259,79 +256,70 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
     pool_limit: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: zeroes `out_pcw`.
-    unsafe { ptr::write_bytes(out_pcw, 0, 1) };
-    // SAFETY: reads `SiftScopeBuild` pcontrib state.
-    let SbldPcontribInfo {
-        shape,
-        time_leaf,
-        flags,
-        run_cx,
-        acc_cx,
-        pool_budget,
-        pcw,
-        pcw_sec,
-        pcw_hdr,
-        nruns,
-        nactive,
-        keys,
-        ..
-    } = unsafe { sbld_pcontrib_info(b) };
-    // SAFETY: `pcw` is valid.
-    if !unsafe { (*pcw).inited } {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_pcontrib(10) };
-    if nruns == 0 {
-        // SAFETY: switches into `acc_cx`.
-        let old_cx = unsafe { sift_f2a_mcxt_switch(acc_cx) };
-        let mut status = SiftStatus::Ok;
-        for &k in unsafe { sift_pg_base::guard::opt_slice(keys, nactive as usize) } {
-            // SAFETY: `k` is valid.
-            let kr = unsafe { &*k };
-            if !kr.pcontrib_flushed {
-                continue;
-            }
-            if kr.nrefs > 0 {
-                // SAFETY: flushes open L1 node.
-                status = unsafe { sift_rs_f2a_sbld_flush_l1(b, k, true, err) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        ptr::write_bytes(out_pcw, 0, 1);
+        let SbldPcontribInfo {
+            shape,
+            time_leaf,
+            flags,
+            run_cx,
+            acc_cx,
+            pool_budget,
+            pcw,
+            pcw_sec,
+            pcw_hdr,
+            nruns,
+            nactive,
+            keys,
+            ..
+        } = sbld_pcontrib_info(b);
+        if !(*pcw).inited {
+            return SiftStatus::Ok;
+        }
+        sift_f2a_phase_visit_pcontrib(10);
+        if nruns == 0 {
+            let old_cx = sift_f2a_mcxt_switch(acc_cx);
+            let mut status = SiftStatus::Ok;
+            for &k in sift_pg_base::guard::opt_slice(keys, nactive as usize) {
+                let kr = &*k;
+                if !kr.pcontrib_flushed {
+                    continue;
+                }
+                if kr.nrefs > 0 {
+                    status = sift_rs_f2a_sbld_flush_l1(b, k, true, err);
+                    if !status.is_ok() {
+                        break;
+                    }
+                }
+                status = sift_rs_f2a_sbld_pcontrib_flush_key(b, k, err);
                 if !status.is_ok() {
                     break;
                 }
             }
-            // SAFETY: flushes final partition contribution.
-            status = unsafe { sift_rs_f2a_sbld_pcontrib_flush_key(b, k, err) };
-            if !status.is_ok() {
-                break;
-            }
+            sift_f2a_mcxt_switch(old_cx);
+            crate::try_status!(status);
         }
-        // SAFETY: restores context.
-        unsafe { sift_f2a_mcxt_switch(old_cx) };
-        crate::try_status!(status);
+        let has_time = time_leaf >= 0;
+        let dual = (flags & SIFT_SMETA_DUAL_EXCL) != 0;
+        crate::try_status!(sift_rs_f2a_pcw_finish(
+            pcw, shape, has_time, dual, false, pcw_sec, err
+        ));
+        let mut ready = false;
+        crate::try_status!(sift_rs_f2a_pcontrib_read_hdr(
+            pcw_sec, pcw_hdr, &mut ready, err
+        ));
+        sift_f2a_sbld_pcontrib_set_ready(b, false, true, ready);
+        if ready {
+            let plim = if sift_f2a_temp_file_limit() == 0 {
+                pool_limit
+            } else {
+                pool_limit.min(u64::from(SIFT_SCOPE_SPILL_BLK))
+            };
+            return sift_rs_f2a_pcw_init_budget(out_pcw, run_cx, plim, pool_budget, err);
+        }
+        SiftStatus::Ok
     }
-    let has_time = time_leaf >= 0;
-    let dual = (flags & SIFT_SMETA_DUAL_EXCL) != 0;
-    // SAFETY: finishes `b->pcw`.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_pcw_finish(pcw, shape, has_time, dual, false, pcw_sec, err)
-    });
-    let mut ready = false;
-    // SAFETY: reads finished header.
-    crate::try_status!(unsafe { sift_rs_f2a_pcontrib_read_hdr(pcw_sec, pcw_hdr, &mut ready, err) });
-    // SAFETY: updates `b->pcw_ready`.
-    unsafe { sift_f2a_sbld_pcontrib_set_ready(b, false, true, ready) };
-    if ready {
-        // SAFETY: checks `temp_file_limit`.
-        let plim = if unsafe { sift_f2a_temp_file_limit() } == 0 {
-            pool_limit
-        } else {
-            pool_limit.min(u64::from(SIFT_SCOPE_SPILL_BLK))
-        };
-        // SAFETY: initializes `out_pcw`.
-        return unsafe { sift_rs_f2a_pcw_init_budget(out_pcw, run_cx, plim, pool_budget, err) };
-    }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_pcontrib_merge_sources`.
@@ -345,17 +333,16 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
     out_sec: &mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: zeroes `*out_sec`.
-    unsafe { ptr::write_bytes(out_sec, 0, 1) };
-    let mut nsrc = 0u32;
-    let mut metas: *const *const SiftScopeMetaC = ptr::null();
-    let mut shape = SiftScopeShapeC::default();
-    let mut time_leaf = -1i16;
-    let mut has_multi = false;
-    let mut pool_budget = ptr::null_mut();
-    // SAFETY: reads merge job metadata.
-    crate::try_status!(unsafe {
-        sift_f2a_merge_job_pcontrib_info(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        ptr::write_bytes(out_sec, 0, 1);
+        let mut nsrc = 0u32;
+        let mut metas: *const *const SiftScopeMetaC = ptr::null();
+        let mut shape = SiftScopeShapeC::default();
+        let mut time_leaf = -1i16;
+        let mut has_multi = false;
+        let mut pool_budget = ptr::null_mut();
+        crate::try_status!(sift_f2a_merge_job_pcontrib_info(
             job.cast(),
             &mut nsrc,
             &mut metas,
@@ -364,98 +351,79 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
             &mut has_multi,
             &mut pool_budget,
             err,
-        )
-    });
-    if nsrc == 0 {
-        // SAFETY: frees temporary metas array if allocated.
-        unsafe { pfree(metas.cast_mut()) };
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `metas[0]` is valid.
-    let m0_flags = unsafe { (*(*metas)).hdr.flags };
-    if (m0_flags & SIFT_SMETA_L1_MEAS_ONLY) == 0 || !shape_needs_pcontrib(shape) || !has_multi {
-        // SAFETY: frees temporary metas array.
-        unsafe { pfree(metas.cast_mut()) };
-        return SiftStatus::Ok;
-    }
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_pcontrib(11) };
+        ));
+        if nsrc == 0 {
+            pfree(metas.cast_mut());
+            return SiftStatus::Ok;
+        }
+        let m0_flags = (*(*metas)).hdr.flags;
+        if (m0_flags & SIFT_SMETA_L1_MEAS_ONLY) == 0 || !shape_needs_pcontrib(shape) || !has_multi {
+            pfree(metas.cast_mut());
+            return SiftStatus::Ok;
+        }
+        sift_f2a_phase_visit_pcontrib(11);
 
-    let has_time = time_leaf >= 0;
-    let dual = (m0_flags & SIFT_SMETA_DUAL_EXCL) != 0;
-    let ns = nsrc as usize;
-    let mut total_keys = 0u64;
-    let mut pos = vec![0u32; ns];
-    let mut curs: Vec<SiftPcontribCursorC> = vec![SiftPcontribCursorC::default(); ns];
-    #[allow(clippy::needless_range_loop)]
-    for s in 0..ns {
-        // SAFETY: `s < ns`.
-        let ms = unsafe { *metas.add(s) };
-        // SAFETY: `ms` is valid.
-        total_keys += u64::from(unsafe { (*ms).hdr.nkeys });
-        // SAFETY: initializes cursor `s`.
-        let st = unsafe { sift_rs_f2a_pcontrib_cursor_init(&mut curs[s], ms, err) };
+        let has_time = time_leaf >= 0;
+        let dual = (m0_flags & SIFT_SMETA_DUAL_EXCL) != 0;
+        let ns = nsrc as usize;
+        let mut total_keys = 0u64;
+        let mut pos = vec![0u32; ns];
+        let mut curs: Vec<SiftPcontribCursorC> = vec![SiftPcontribCursorC::default(); ns];
+        #[allow(clippy::needless_range_loop)]
+        for s in 0..ns {
+            let ms = *metas.add(s);
+            total_keys += u64::from((*ms).hdr.nkeys);
+            let st = sift_rs_f2a_pcontrib_cursor_init(&mut curs[s], ms, err);
+            if !st.is_ok() {
+                pfree(metas.cast_mut());
+                return st;
+            }
+        }
+
+        let mcxt = sift_host_current_mcxt();
+        let st = sift_rs_f2a_pcw_init_budget(pcw, mcxt, pool_limit, pool_budget, err);
         if !st.is_ok() {
-            // SAFETY: frees metas array.
-            unsafe { pfree(metas.cast_mut()) };
+            pfree(metas.cast_mut());
             return st;
         }
-    }
 
-    let mcxt = sift_host_current_mcxt();
-    // SAFETY: initializes `pcw`.
-    let st = unsafe { sift_rs_f2a_pcw_init_budget(pcw, mcxt, pool_limit, pool_budget, err) };
-    if !st.is_ok() {
-        // SAFETY: frees metas array.
-        unsafe { pfree(metas.cast_mut()) };
-        return st;
-    }
-
-    let sources = unsafe { sift_pg_base::guard::opt_slice(metas, ns) };
-    let mut dst_ord = 0u32;
-    let mut status = SiftStatus::Ok;
-    for _step in 0..total_keys {
-        let mut have = false;
-        let mut min_key = 0i64;
-        #[allow(clippy::needless_range_loop)]
-        // SAFETY: `metas` covers the input range.
-        for (s, &ms) in sources.iter().enumerate() {
-            // SAFETY: `ms` is valid.
-            if pos[s] >= unsafe { (*ms).hdr.nkeys } {
-                continue;
+        let sources = sift_pg_base::guard::opt_slice(metas, ns);
+        let mut dst_ord = 0u32;
+        let mut status = SiftStatus::Ok;
+        for _step in 0..total_keys {
+            let mut have = false;
+            let mut min_key = 0i64;
+            #[allow(clippy::needless_range_loop)]
+            for (s, &ms) in sources.iter().enumerate() {
+                if pos[s] >= (*ms).hdr.nkeys {
+                    continue;
+                }
+                let mut r = SiftScopeL2RootC::default();
+                status = sift_f2a_scope_root_at(ms, pos[s], &mut r, err);
+                if !status.is_ok() {
+                    break;
+                }
+                if !have || r.scope_key < min_key {
+                    min_key = r.scope_key;
+                    have = true;
+                }
             }
-            let mut r = SiftScopeL2RootC::default();
-            // SAFETY: reads root `pos[s]`.
-            status = unsafe { sift_f2a_scope_root_at(ms, pos[s], &mut r, err) };
-            if !status.is_ok() {
+            if !status.is_ok() || !have {
                 break;
             }
-            if !have || r.scope_key < min_key {
-                min_key = r.scope_key;
-                have = true;
-            }
-        }
-        if !status.is_ok() || !have {
-            break;
-        }
-        // SAFETY: `metas` covers the input range.
-        for (s, &ms) in sources.iter().enumerate() {
-            // SAFETY: `ms` is valid.
-            if pos[s] >= unsafe { (*ms).hdr.nkeys } {
-                continue;
-            }
-            let mut rbuf = SiftScopeL2RootC::default();
-            // SAFETY: reads root `pos[s]`.
-            status = unsafe { sift_f2a_scope_root_at(ms, pos[s], &mut rbuf, err) };
-            if !status.is_ok() {
-                break;
-            }
-            if rbuf.scope_key == min_key {
-                let ord = pos[s];
-                pos[s] += 1;
-                // SAFETY: copies filtered key contributions.
-                status = unsafe {
-                    sift_rs_f2a_pcw_copy_key_filtered(
+            for (s, &ms) in sources.iter().enumerate() {
+                if pos[s] >= (*ms).hdr.nkeys {
+                    continue;
+                }
+                let mut rbuf = SiftScopeL2RootC::default();
+                status = sift_f2a_scope_root_at(ms, pos[s], &mut rbuf, err);
+                if !status.is_ok() {
+                    break;
+                }
+                if rbuf.scope_key == min_key {
+                    let ord = pos[s];
+                    pos[s] += 1;
+                    status = sift_rs_f2a_pcw_copy_key_filtered(
                         pcw,
                         dst_ord,
                         ms,
@@ -466,23 +434,21 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
                         &mut curs[s],
                         false,
                         err,
-                    )
-                };
-                if !status.is_ok() {
-                    break;
+                    );
+                    if !status.is_ok() {
+                        break;
+                    }
                 }
             }
+            if !status.is_ok() {
+                break;
+            }
+            dst_ord += 1;
         }
-        if !status.is_ok() {
-            break;
-        }
-        dst_ord += 1;
+        pfree(metas.cast_mut());
+        crate::try_status!(status);
+        sift_rs_f2a_pcw_finish(pcw, shape, has_time, dual, true, out_sec, err)
     }
-    // SAFETY: frees temporary metas array.
-    unsafe { pfree(metas.cast_mut()) };
-    crate::try_status!(status);
-    // SAFETY: finishes `pcw`.
-    unsafe { sift_rs_f2a_pcw_finish(pcw, shape, has_time, dual, true, out_sec, err) }
 }
 
 /// C-ABI export for `sift_refresh_all_parts_dirty`.
@@ -490,25 +456,25 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
 /// # Safety
 /// `job` must be valid.
 pub unsafe fn sift_refresh_all_parts_dirty(job: *const crate::cube::abi::RustRefreshJob) -> bool {
-    struct DirtyPartsInfo {
-        parts: *const SiftScopePartMapEntryC,
-        part_ids: *const u64,
-        nparts: u32,
-        dirty_part_ids: *const u64,
-        ndirty_part_ids: u32,
-    }
-    // SAFETY: POD/pointer fields initialized by `sift_f2a_refresh_job_dirty_parts_info`.
-    let mut info: DirtyPartsInfo = unsafe { core::mem::zeroed() };
-    {
-        let DirtyPartsInfo {
-            parts,
-            part_ids,
-            nparts,
-            dirty_part_ids,
-            ndirty_part_ids,
-        } = &mut info;
-        // SAFETY: reads refresh job partition fields.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        struct DirtyPartsInfo {
+            parts: *const SiftScopePartMapEntryC,
+            part_ids: *const u64,
+            nparts: u32,
+            dirty_part_ids: *const u64,
+            ndirty_part_ids: u32,
+        }
+        let mut info: DirtyPartsInfo = core::mem::zeroed();
+        {
+            let DirtyPartsInfo {
+                parts,
+                part_ids,
+                nparts,
+                dirty_part_ids,
+                ndirty_part_ids,
+            } = &mut info;
+
             sift_f2a_refresh_job_dirty_parts_info(
                 job,
                 parts,
@@ -518,33 +484,30 @@ pub unsafe fn sift_refresh_all_parts_dirty(job: *const crate::cube::abi::RustRef
                 ndirty_part_ids,
             );
         }
-    }
-    let DirtyPartsInfo {
-        parts,
-        part_ids,
-        nparts,
-        dirty_part_ids,
-        ndirty_part_ids,
-    } = info;
-    if part_ids.is_null() {
-        return true;
-    }
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_pcontrib(12) };
-    for i in 0..(nparts as usize) {
-        // SAFETY: `i < nparts`.
-        let (pgen, pid) = unsafe { ((*parts.add(i)).part_gen, *part_ids.add(i)) };
-        let dirty = if pgen != 0 {
-            // SAFETY: checks whether `pid` is in `dirty_part_ids`.
-            unsafe { sift_u64_in_sorted(dirty_part_ids, ndirty_part_ids, pid) }
-        } else {
-            true
-        };
-        if !dirty {
-            return false;
+        let DirtyPartsInfo {
+            parts,
+            part_ids,
+            nparts,
+            dirty_part_ids,
+            ndirty_part_ids,
+        } = info;
+        if part_ids.is_null() {
+            return true;
         }
+        sift_f2a_phase_visit_pcontrib(12);
+        for i in 0..(nparts as usize) {
+            let (pgen, pid) = ((*parts.add(i)).part_gen, *part_ids.add(i));
+            let dirty = if pgen != 0 {
+                sift_u64_in_sorted(dirty_part_ids, ndirty_part_ids, pid)
+            } else {
+                true
+            };
+            if !dirty {
+                return false;
+            }
+        }
+        true
     }
-    true
 }
 
 /// FFI entrypoint for `sift_plan_drops_part_local`.
@@ -559,81 +522,70 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `ok_out` and `p` are valid.
-    let pr = unsafe {
-        *ok_out = false;
-        &mut *p
-    };
-    if !is_part_aligned(old) || pr.old.is_null() {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `pr.old` is non-null.
-    let (l1_first, l1_count) = unsafe { ((*pr.old).l1_first, (*pr.old).l1_count) };
-    if l1_count == 0 {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_pcontrib(13) };
-
-    let n = l1_count as usize;
-    let mut node_pids = vec![0u64; n];
-    let mut dparts: Vec<u64> = Vec::with_capacity(n);
-    for i in 0..l1_count {
-        let mut nd = SiftScopeL1NodeC::default();
-        // SAFETY: reads L1 node.
-        crate::try_status!(unsafe { sift_f2a_scope_node_at(old, l1_first + i, &mut nd, err) });
-        let mut pid = 0u64;
-        // SAFETY: resolves partition id of node.
-        crate::try_status!(unsafe { sift_rs_f2a_scope_node_part_id(old, &nd, &mut pid, err) });
-        if pid == 0 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pr = {
+            *ok_out = false;
+            &mut *p
+        };
+        if !is_part_aligned(old) || pr.old.is_null() {
             return SiftStatus::Ok;
         }
-        node_pids[i as usize] = pid;
-        // SAFETY: `i < l1_count`.
-        let dn = unsafe { *pr.dirty_node.add(i as usize) };
-        let dr = !pr.dirty_refs.is_null() && {
-            // SAFETY: `i < l1_count`.
-            unsafe { *pr.dirty_refs.add(i as usize) != 0 }
-        };
-        if dn || dr {
-            dparts.push(pid);
+        let (l1_first, l1_count) = ((*pr.old).l1_first, (*pr.old).l1_count);
+        if l1_count == 0 {
+            return SiftStatus::Ok;
         }
-    }
-    if dparts.is_empty() {
-        return SiftStatus::Ok;
-    }
-    dparts.sort_unstable();
-    dparts.dedup();
-    let mut ncold = 0u32;
-    for &pid in &node_pids {
-        if dparts.binary_search(&pid).is_err() {
-            ncold += 1;
-        }
-    }
-    if ncold == 0 && !force_local {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `old` is valid.
-    let old_flags = unsafe { (*old).hdr.flags };
-    if (old_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 && ncold > 0 {
-        #[cfg(feature = "testing")]
-        {
-            if sift_test_scope_fail_cold_contrib.load(core::sync::atomic::Ordering::Relaxed) {
+        sift_f2a_phase_visit_pcontrib(13);
+
+        let n = l1_count as usize;
+        let mut node_pids = vec![0u64; n];
+        let mut dparts: Vec<u64> = Vec::with_capacity(n);
+        for i in 0..l1_count {
+            let mut nd = SiftScopeL1NodeC::default();
+            crate::try_status!(sift_f2a_scope_node_at(old, l1_first + i, &mut nd, err));
+            let mut pid = 0u64;
+            crate::try_status!(sift_rs_f2a_scope_node_part_id(old, &nd, &mut pid, err));
+            if pid == 0 {
                 return SiftStatus::Ok;
             }
+            node_pids[i as usize] = pid;
+            let dn = *pr.dirty_node.add(i as usize);
+            let dr = !pr.dirty_refs.is_null() && { *pr.dirty_refs.add(i as usize) != 0 };
+            if dn || dr {
+                dparts.push(pid);
+            }
         }
-        let mut shape = SiftScopeShapeC::default();
-        let mut sflags = 0u32;
-        // SAFETY: reads `spec->shape`.
-        unsafe { sift_f2a_spec_join_info(spec, &mut shape, &mut sflags) };
-        let mut kc = ptr::null_mut();
-        let mut km = ptr::null_mut();
-        let mut kd = ptr::null_mut();
-        let mut ke = ptr::null_mut();
-        let mut cok = false;
-        // SAFETY: loads cold partition contributions.
-        let st = unsafe {
-            sift_rs_f2a_pcontrib_load_cold(
+        if dparts.is_empty() {
+            return SiftStatus::Ok;
+        }
+        dparts.sort_unstable();
+        dparts.dedup();
+        let mut ncold = 0u32;
+        for &pid in &node_pids {
+            if dparts.binary_search(&pid).is_err() {
+                ncold += 1;
+            }
+        }
+        if ncold == 0 && !force_local {
+            return SiftStatus::Ok;
+        }
+        let old_flags = (*old).hdr.flags;
+        if (old_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 && ncold > 0 {
+            #[cfg(feature = "testing")]
+            {
+                if sift_test_scope_fail_cold_contrib.load(core::sync::atomic::Ordering::Relaxed) {
+                    return SiftStatus::Ok;
+                }
+            }
+            let mut shape = SiftScopeShapeC::default();
+            let mut sflags = 0u32;
+            sift_f2a_spec_join_info(spec, &mut shape, &mut sflags);
+            let mut kc = ptr::null_mut();
+            let mut km = ptr::null_mut();
+            let mut kd = ptr::null_mut();
+            let mut ke = ptr::null_mut();
+            let mut cok = false;
+            let st = sift_rs_f2a_pcontrib_load_cold(
                 old,
                 pr.old,
                 pr.old_ord,
@@ -646,11 +598,8 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
                 &mut ke,
                 &mut cok,
                 err,
-            )
-        };
-        if !st.is_ok() || !cok {
-            // SAFETY: frees partial cold tables on failure.
-            unsafe {
+            );
+            if !st.is_ok() || !cok {
                 if !kc.is_null() {
                     sift_scube_free(kc);
                     pfree(kc);
@@ -666,33 +615,28 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
                 if !ke.is_null() {
                     sift_pcontrib_free_excl(&mut ke);
                 }
-            }
-            return st;
-        }
-        pr.kept_cube = kc;
-        pr.kept_months = km;
-        pr.kept_days = kd;
-        pr.kept_excl = ke;
-    }
 
-    for (i, &pid) in node_pids.iter().enumerate() {
-        if dparts.binary_search(&pid).is_ok() {
-            // SAFETY: marks node dirty.
-            unsafe {
+                return st;
+            }
+            pr.kept_cube = kc;
+            pr.kept_months = km;
+            pr.kept_days = kd;
+            pr.kept_excl = ke;
+        }
+
+        for (i, &pid) in node_pids.iter().enumerate() {
+            if dparts.binary_search(&pid).is_ok() {
                 *pr.dirty_node.add(i) = true;
                 if !pr.dirty_refs.is_null() {
                     *pr.dirty_refs.add(i) = 0;
                 }
             }
         }
+        let rp = palloc(dparts.len() * size_of::<u64>(), false).cast::<u64>();
+        sift_pg_base::guard::write_slice(rp, dparts.as_ref());
+        pr.rebuilt_parts = rp;
+        pr.nrebuilt_parts = dparts.len() as u32;
+        *ok_out = true;
+        SiftStatus::Ok
     }
-    // SAFETY: allocates PG-owned `rebuilt_parts` array.
-    let rp = unsafe { palloc(dparts.len() * size_of::<u64>(), false) }.cast::<u64>();
-    // SAFETY: copies sorted unique dirty part ids.
-    unsafe { sift_pg_base::guard::write_slice(rp, dparts.as_ref()) };
-    pr.rebuilt_parts = rp;
-    pr.nrebuilt_parts = dparts.len() as u32;
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = true };
-    SiftStatus::Ok
 }

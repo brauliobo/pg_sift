@@ -36,7 +36,7 @@ struct TestBuildReq {
     runs_out: *mut u32,
 }
 
-unsafe fn sift_f2a_test_build_object(req: &mut TestBuildReq, err: &mut SiftErrBuf) -> SiftStatus {
+fn sift_f2a_test_build_object(req: &mut TestBuildReq, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let r = &*req;
         let mut spec: crate::f2::cube::abi::SiftScopeBuildSpecC =
@@ -199,28 +199,28 @@ impl SynthWorld {
 }
 
 unsafe extern "C" fn synth_head(arg: *mut c_void, gidx: u32, out: *mut SiftScopeGranHeadC) {
-    // SAFETY: `arg` points to a live `SynthWorld`, `out` is writable.
-    let w = unsafe { &*arg.cast::<SynthWorld>() };
-    let g = &w.grans[gidx as usize];
-    // SAFETY: POD zeroed init.
-    let mut h: SiftScopeGranHeadC = unsafe { MaybeUninit::zeroed().assume_init() };
-    h.nrows = g.member.len() as u32;
-    h.member = SiftScopeZoneC {
-        min: g.m_min,
-        max: g.m_max,
-        nnull: 0,
-        has_min_max: true,
-        pad1: [0; 3],
-    };
-    h.time = SiftScopeZoneC {
-        min: g.t_min,
-        max: g.t_max,
-        nnull: 0,
-        has_min_max: true,
-        pad1: [0; 3],
-    };
-    // SAFETY: writes initialized header.
-    unsafe { *out = h };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let w = &*arg.cast::<SynthWorld>();
+        let g = &w.grans[gidx as usize];
+        let mut h: SiftScopeGranHeadC = MaybeUninit::zeroed().assume_init();
+        h.nrows = g.member.len() as u32;
+        h.member = SiftScopeZoneC {
+            min: g.m_min,
+            max: g.m_max,
+            nnull: 0,
+            has_min_max: true,
+            pad1: [0; 3],
+        };
+        h.time = SiftScopeZoneC {
+            min: g.t_min,
+            max: g.t_max,
+            nnull: 0,
+            has_min_max: true,
+            pad1: [0; 3],
+        };
+        *out = h;
+    }
 }
 
 unsafe extern "C" fn synth_rows(
@@ -229,18 +229,17 @@ unsafe extern "C" fn synth_rows(
     out: *mut SiftScopeRowsC,
     map_out: *mut *const c_void,
 ) {
-    // SAFETY: `arg` points to a live `SynthWorld`, `out` is writable.
-    let w = unsafe { &*arg.cast::<SynthWorld>() };
-    let g = &w.grans[gidx as usize];
-    // SAFETY: POD zeroed init.
-    let mut r: SiftScopeRowsC = unsafe { MaybeUninit::zeroed().assume_init() };
-    r.n = g.member.len() as u32;
-    r.member = g.member.as_ptr();
-    r.time = g.time.as_ptr();
-    r.dim[0] = g.dim0.as_ptr();
-    r.meas[0] = g.meas0.as_ptr();
-    // SAFETY: writes rows descriptor and null dict map.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let w = &*arg.cast::<SynthWorld>();
+        let g = &w.grans[gidx as usize];
+        let mut r: SiftScopeRowsC = MaybeUninit::zeroed().assume_init();
+        r.n = g.member.len() as u32;
+        r.member = g.member.as_ptr();
+        r.time = g.time.as_ptr();
+        r.dim[0] = g.dim0.as_ptr();
+        r.meas[0] = g.meas0.as_ptr();
+
         *out = r;
         if !map_out.is_null() {
             *map_out = ptr::null();
@@ -248,131 +247,113 @@ unsafe extern "C" fn synth_rows(
     }
 }
 
-unsafe fn build_and_verify(
+fn build_and_verify(
     w: &mut SynthWorld,
     t: &mut TCheck,
     mem_budget: usize,
     flags: u32,
 ) -> (u64, u64, u64, u64, u32) {
-    let mut eb = SiftErrBuf::zeroed();
-    let n = w.pairs.len();
-    // SAFETY: allocates PG copy of pairs for `sift_spm_build`.
-    let pg_pairs = unsafe { palloc(n * core::mem::size_of::<SiftScopeMemberKeyC>(), false) }
-        .cast::<SiftScopeMemberKeyC>();
-    // SAFETY: copies pairs into PG memory.
-    unsafe { ptr::copy_nonoverlapping(w.pairs.as_ptr(), pg_pairs, n) };
-    // SAFETY: builds pairmap.
-    let pm = unsafe { crate::f2::cube::pairmap::sift_spm_build(pg_pairs, n as u64, false) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let n = w.pairs.len();
+        let pg_pairs = palloc(n * core::mem::size_of::<SiftScopeMemberKeyC>(), false)
+            .cast::<SiftScopeMemberKeyC>();
+        ptr::copy_nonoverlapping(w.pairs.as_ptr(), pg_pairs, n);
+        let pm = crate::f2::cube::pairmap::sift_spm_build(pg_pairs, n as u64, false);
 
-    // SAFETY: POD zeroed init.
-    let mut shape: SiftScopeShapeC = unsafe { MaybeUninit::zeroed().assume_init() };
-    shape.nmeas = 1;
-    shape.ndims = 1;
-    // SAFETY: allocates output buffer.
-    let mut out_buf = unsafe { stringinfo_new(4096) };
-    let (mut evictions, mut l1_flushes, mut spilled_keys, mut peak_bytes, mut runs) =
-        (0u64, 0u64, 0u64, 0u64, 0u32);
-    let mut req = TestBuildReq {
-        shape,
-        flags,
-        mem_budget,
-        pool_limit: 4096,
-        time_leaf: 0,
-        nparts: w.nparts,
-        granules_per_part: w.g_per_part,
-        pm,
-        arg: core::ptr::from_mut(w).cast(),
-        head_fn: synth_head,
-        rows_fn: synth_rows,
-        out_buf: &raw mut out_buf,
-        evictions_out: &raw mut evictions,
-        l1_flushes_out: &raw mut l1_flushes,
-        spilled_keys_out: &raw mut spilled_keys,
-        peak_bytes_out: &raw mut peak_bytes,
-        runs_out: &raw mut runs,
-    };
-    // SAFETY: builds scope object via C spec wrapper -> Rust build engine.
-    let st = unsafe { sift_f2a_test_build_object(&mut req, &mut eb) };
-    t.chk(
-        st == SiftStatus::Ok && out_buf.len > 0,
-        "world build failed",
-    );
+        let mut shape: SiftScopeShapeC = MaybeUninit::zeroed().assume_init();
+        shape.nmeas = 1;
+        shape.ndims = 1;
+        let mut out_buf = stringinfo_new(4096);
+        let (mut evictions, mut l1_flushes, mut spilled_keys, mut peak_bytes, mut runs) =
+            (0u64, 0u64, 0u64, 0u64, 0u32);
+        let mut req = TestBuildReq {
+            shape,
+            flags,
+            mem_budget,
+            pool_limit: 4096,
+            time_leaf: 0,
+            nparts: w.nparts,
+            granules_per_part: w.g_per_part,
+            pm,
+            arg: core::ptr::from_mut(w).cast(),
+            head_fn: synth_head,
+            rows_fn: synth_rows,
+            out_buf: &raw mut out_buf,
+            evictions_out: &raw mut evictions,
+            l1_flushes_out: &raw mut l1_flushes,
+            spilled_keys_out: &raw mut spilled_keys,
+            peak_bytes_out: &raw mut peak_bytes,
+            runs_out: &raw mut runs,
+        };
+        let st = sift_f2a_test_build_object(&mut req, &mut eb);
+        t.chk(
+            st == SiftStatus::Ok && out_buf.len > 0,
+            "world build failed",
+        );
 
-    if st == SiftStatus::Ok && out_buf.len > 0 {
-        // SAFETY: POD zeroed init.
-        let mut meta: SiftScopeMetaC = unsafe { MaybeUninit::zeroed().assume_init() };
-        let mut obj_sec = empty_section();
-        obj_sec.p = out_buf.data.cast_const();
-        obj_sec.len = out_buf.len as u64;
-        let mut ok_open = false;
-        // SAFETY: opens serialized scope object.
-        let st_o = unsafe {
-            crate::f2::cube::object::meta::sift_rs_f2a_scope_meta_open_range(
+        if st == SiftStatus::Ok && out_buf.len > 0 {
+            let mut meta: SiftScopeMetaC = MaybeUninit::zeroed().assume_init();
+            let mut obj_sec = empty_section();
+            obj_sec.p = out_buf.data.cast_const();
+            obj_sec.len = out_buf.len as u64;
+            let mut ok_open = false;
+            let st_o = crate::f2::cube::object::meta::sift_rs_f2a_scope_meta_open_range(
                 &mut meta,
                 &obj_sec,
                 0,
                 &mut ok_open,
                 &mut eb,
-            )
-        };
-        t.chk(st_o == SiftStatus::Ok && ok_open, "world meta open");
-        if ok_open {
-            for (k, exp_cnt, exp_sum) in w.key_totals() {
-                // SAFETY: POD zeroed init.
-                let mut root: SiftScopeL2RootC = unsafe { MaybeUninit::zeroed().assume_init() };
-                let mut ptr_out = ptr::null();
-                // SAFETY: looks up L2 root for key `k`.
-                let st_f = unsafe {
-                    crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
+            );
+            t.chk(st_o == SiftStatus::Ok && ok_open, "world meta open");
+            if ok_open {
+                for (k, exp_cnt, exp_sum) in w.key_totals() {
+                    let mut root: SiftScopeL2RootC = MaybeUninit::zeroed().assume_init();
+                    let mut ptr_out = ptr::null();
+                    let st_f = crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
                         &meta,
                         k,
                         &mut root,
                         ptr::null_mut(),
                         &mut ptr_out,
                         &mut eb,
-                    )
-                };
-                t.chk(
-                    st_f == SiftStatus::Ok && !ptr_out.is_null(),
-                    "world l2_find",
-                );
-                if !ptr_out.is_null() {
-                    // SAFETY: POD zeroed init.
-                    let mut acc: SiftScopeCubeAccC = unsafe { MaybeUninit::zeroed().assume_init() };
-                    let mut ok_c = false;
-                    // SAFETY: reads key cube for `k`.
-                    let st_c = unsafe {
-                        crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube(
+                    );
+                    t.chk(
+                        st_f == SiftStatus::Ok && !ptr_out.is_null(),
+                        "world l2_find",
+                    );
+                    if !ptr_out.is_null() {
+                        let mut acc: SiftScopeCubeAccC = MaybeUninit::zeroed().assume_init();
+                        let mut ok_c = false;
+                        let st_c = crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube(
                             &meta,
                             ptr_out,
                             crate::f2::cube::abi::SIFT_SCOPE_NO_MONTH,
                             &mut acc,
                             &mut ok_c,
                             &mut eb,
-                        )
-                    };
-                    // SAFETY: `acc.leaf` is valid when `ok_c` is true.
-                    let sum_ok = ok_c
-                        && !acc.leaf.is_null()
-                        && unsafe { (*acc.leaf).sum.lo as i64 == exp_sum };
-                    t.chk(
-                        st_c == SiftStatus::Ok && acc.row_count == exp_cnt && sum_ok,
-                        "world key cube parity",
-                    );
+                        );
+                        let sum_ok =
+                            ok_c && !acc.leaf.is_null() && (*acc.leaf).sum.lo as i64 == exp_sum;
+                        t.chk(
+                            st_c == SiftStatus::Ok && acc.row_count == exp_cnt && sum_ok,
+                            "world key cube parity",
+                        );
+                    }
+                }
+                {
+                    let _ =
+                        crate::f2::cube::object::sift_rs_f2a_scope_meta_close(&mut meta, &mut eb);
                 }
             }
-            // SAFETY: closes metadata.
-            unsafe {
-                let _ = crate::f2::cube::object::sift_rs_f2a_scope_meta_close(&mut meta, &mut eb);
-            }
         }
+        {
+            pfree(out_buf.data);
+            let _ = crate::f2::cube::pairmap::sift_rs_f2a_spm_free(pm, &mut eb);
+        }
+        (evictions, l1_flushes, spilled_keys, peak_bytes, runs)
     }
-    // SAFETY: frees output buffer and pairmap.
-    unsafe {
-        pfree(out_buf.data);
-        let _ = crate::f2::cube::pairmap::sift_rs_f2a_spm_free(pm, &mut eb);
-    }
-    (evictions, l1_flushes, spilled_keys, peak_bytes, runs)
 }
 
 struct WorldCase {
@@ -471,12 +452,11 @@ const WORLD_CASES: &[WorldCase] = &[
 
 /// Runs synthetic world-based scenarios (`lookup`, `spill`, `evict`, `spans`,
 /// `delta`, `merge`, `refresh`, `compact_em`, `stream_merge`).
-pub(super) unsafe fn run_world_scenario(scenario: &str, t: &mut TCheck) {
+pub(super) fn run_world_scenario(scenario: &str, t: &mut TCheck) {
     if let Some(c) = WORLD_CASES.iter().find(|c| c.name == scenario) {
         let mut w = SynthWorld::generate(t, c.nmembers, c.nkeys, c.nparts, c.g_per_part);
         for &budget in c.budgets {
-            // SAFETY: builds and checks full key parity for this budget and flag set.
-            unsafe { build_and_verify(&mut w, t, budget, c.flags) };
+            build_and_verify(&mut w, t, budget, c.flags);
         }
         t.outl(c.outl);
         return;

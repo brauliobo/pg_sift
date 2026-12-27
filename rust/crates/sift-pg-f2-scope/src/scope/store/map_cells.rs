@@ -71,12 +71,12 @@ pub unsafe fn sift_rs_f2b_map_strings(
     p: *mut crate::scope::store::structs::CScopeParts,
     out: &mut *const CMapDispatch,
 ) -> Result<(), sift_host::SiftError> {
-    let mut existing = ptr::null();
-    let mut n = 0i32;
-    let mut entries = ptr::null();
-    let alloc = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-        // SAFETY: returns cached `map_strings` or allocates zeroed `MapDispatch`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut existing = ptr::null();
+        let mut n = 0i32;
+        let mut entries = ptr::null();
+        let alloc = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_f2b_hook_map_strings_get_or_init(
                 p,
                 &mut existing,
@@ -85,24 +85,21 @@ pub unsafe fn sift_rs_f2b_map_strings(
                 output,
                 eb,
             )
+        })?;
+        if !existing.is_null() {
+            *out = existing;
+            return Ok(());
         }
-    })?;
-    if !existing.is_null() {
-        *out = existing;
-        return Ok(());
-    }
-    // SAFETY: `alloc` is valid and `entries` has `n` entries.
-    let md = unsafe { &mut *alloc };
-    for m in unsafe { sift_pg_base::guard::opt_slice(entries, n.max(0) as usize) } {
-        let key_len = m.key.iter().position(|&b| b == 0).unwrap_or(m.key.len());
-        // SAFETY: hashes key bytes via PG `hash_bytes`.
-        let b =
-            unsafe { sift_f2b_hook_string_bucket(m.key.as_ptr() as *const c_char, key_len as u32) }
+        let md = &mut *alloc;
+        for m in sift_pg_base::guard::opt_slice(entries, n.max(0) as usize) {
+            let key_len = m.key.iter().position(|&b| b == 0).unwrap_or(m.key.len());
+            let b = sift_f2b_hook_string_bucket(m.key.as_ptr() as *const c_char, key_len as u32)
                 as usize;
-        md.bucket[b].set(u32::from(m.slot));
+            md.bucket[b].set(u32::from(m.slot));
+        }
+        *out = alloc as *const CMapDispatch;
+        Ok(())
     }
-    *out = alloc as *const CMapDispatch;
-    Ok(())
 }
 
 /// Replaces `sift_f2s_map_part_code` (`src/col/f2/scope/map_dispatch.c`).
@@ -116,22 +113,20 @@ pub unsafe fn sift_rs_f2b_map_part_code(
     key_leaf: i32,
     code_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `m` is valid.
-    let slot = unsafe { (*m).slot };
-    let mut known = false;
-    let mut code = -1i32;
-    // SAFETY: reads cached map code on `s`.
-    unsafe { sift_f2b_hook_map_part_code_get(s.cast(), slot, &mut known, &mut code) };
-    if !known {
-        unsafe {
-            // SAFETY: loads part dict and caches code + bucket.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let slot = (*m).slot;
+        let mut known = false;
+        let mut code = -1i32;
+        sift_f2b_hook_map_part_code_get(s.cast(), slot, &mut known, &mut code);
+        if !known {
             sift_pg_base::host_result!(sift_f2b_hook_map_part_dict_code(
                 p, s, m, key_leaf, &mut code
-            ))
-        }?;
+            ))?;
+        }
+        *code_out = code;
+        Ok(())
     }
-    *code_out = code;
-    Ok(())
 }
 
 /// Replaces `sift_f2s_map_local_codes` (`src/col/f2/scope/map_dispatch.c`).
@@ -144,17 +139,17 @@ pub unsafe fn sift_f2s_map_local_codes(
     proj: *mut CSiftMapProjection,
     slots: CSiftMeasMask,
 ) {
-    for j in slots.iter() {
-        // SAFETY: `j` is a valid projection index.
-        let pr = unsafe { &mut *proj.add(j as usize) };
-        // SAFETY: `pr.m` is valid.
-        let key_ptr = unsafe { (*pr.m).key.as_ptr() as *const c_char };
-        // SAFETY: pure binary search on granule dict.
-        let code = unsafe { sift_scope_dict_code(gd.n, gd.off, gd.bytes, key_ptr) };
-        pr.code = code;
-        if code >= 0 {
-            let bucket = (code as u32) % (2 * SIFT_SCOPE_MEAS_CAP as u32);
-            md.bucket[bucket as usize].set(j);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        for j in slots.iter() {
+            let pr = &mut *proj.add(j as usize);
+            let key_ptr = { (*pr.m).key.as_ptr() as *const c_char };
+            let code = sift_scope_dict_code(gd.n, gd.off, gd.bytes, key_ptr);
+            pr.code = code;
+            if code >= 0 {
+                let bucket = (code as u32) % (2 * SIFT_SCOPE_MEAS_CAP as u32);
+                md.bucket[bucket as usize].set(j);
+            }
         }
     }
 }
@@ -172,23 +167,22 @@ pub unsafe fn sift_rs_f2b_map_accum_cells(
     inexact: *mut bool,
     covered_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: reads `pp->hdr.ngranules`.
-    let ngran = unsafe { sift_f2b_hook_preagg_ngranules(pp) };
-    let mut covered = false;
-    for g in 0..ngran {
-        crate::pg::check_interrupts()?;
-        let has_cells = sift_pg_base::guard::host_out(false, |output, eb| {
-            // SAFETY: reads preagg granule `g` and accumulates cell counts.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ngran = sift_f2b_hook_preagg_ngranules(pp);
+        let mut covered = false;
+        for g in 0..ngran {
+            crate::pg::check_interrupts()?;
+            let has_cells = sift_pg_base::guard::host_out(false, |output, eb| {
                 sift_f2b_hook_preagg_gran_step(
                     rel, pp, cube, g, dict_n, counts, inexact, output, eb,
                 )
-            }
-        })?;
-        covered |= has_cells;
+            })?;
+            covered |= has_cells;
+        }
+        *covered_out = covered;
+        Ok(())
     }
-    *covered_out = covered;
-    Ok(())
 }
 
 /* ---- 2. cells.c ---- */
@@ -210,10 +204,10 @@ pub unsafe fn sift_rs_f2b_granule_cells(
     cells: *mut CSiftF2ScopeCell,
     out_cx: *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    let mut v_buf = [0u64; 32]; // SiftGranuleView <= 256 bytes
-    let gnrows = sift_pg_base::guard::host_out(0i32, |gnrows, eb| {
-        // SAFETY: opens granule view for requested leaves.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut v_buf = [0u64; 32]; // SiftGranuleView <= 256 bytes
+        let gnrows = sift_pg_base::guard::host_out(0i32, |gnrows, eb| {
             sift_f2b_hook_granule_open_for_cells(
                 p,
                 s,
@@ -224,34 +218,31 @@ pub unsafe fn sift_rs_f2b_granule_cells(
                 v_buf.as_mut_ptr() as *mut c_void,
                 eb,
             )
-        }
-    })?;
-    let n = gnrows.max(0) as usize;
-    let mut iv: Vec<i64> = Vec::new();
-    let mut fv: Vec<f64> = Vec::new();
-    let mut sv: Vec<CSiftStrCell> = Vec::new();
-    let mut nl: Vec<bool> = vec![false; n.max(1)];
-    let mut tag: Vec<u8> = vec![0u8; n.max(1)];
-    for (j, &leaf) in unsafe { sift_pg_base::guard::opt_slice(leaves, nleaves.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        let kind = sift_pg_base::guard::host_out(0i32, |output, eb| {
-            // SAFETY: reads column store kind.
-            unsafe { sift_f2b_hook_leaf_store_kind(p.cast(), leaf, output, eb) }
         })?;
-        let is_int = kind == i32::from(SIFT_COLS_INT);
-        let is_flt = kind == i32::from(SIFT_COLS_F4) || kind == i32::from(SIFT_COLS_F8);
-        let is_str = kind == i32::from(SIFT_COLS_STR);
-        if is_int {
-            iv.resize(n.max(1), 0);
-        } else if is_flt {
-            fv.resize(n.max(1), 0.0);
-        } else {
-            sv.resize(n.max(1), CSiftStrCell::default());
-        }
-        // SAFETY: decodes column values and tags into scratch buffers.
-        unsafe {
+        let n = gnrows.max(0) as usize;
+        let mut iv: Vec<i64> = Vec::new();
+        let mut fv: Vec<f64> = Vec::new();
+        let mut sv: Vec<CSiftStrCell> = Vec::new();
+        let mut nl: Vec<bool> = vec![false; n.max(1)];
+        let mut tag: Vec<u8> = vec![0u8; n.max(1)];
+        for (j, &leaf) in sift_pg_base::guard::opt_slice(leaves, nleaves.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
+            let kind = sift_pg_base::guard::host_out(0i32, |output, eb| {
+                sift_f2b_hook_leaf_store_kind(p.cast(), leaf, output, eb)
+            })?;
+            let is_int = kind == i32::from(SIFT_COLS_INT);
+            let is_flt = kind == i32::from(SIFT_COLS_F4) || kind == i32::from(SIFT_COLS_F8);
+            let is_str = kind == i32::from(SIFT_COLS_STR);
+            if is_int {
+                iv.resize(n.max(1), 0);
+            } else if is_flt {
+                fv.resize(n.max(1), 0.0);
+            } else {
+                sv.resize(n.max(1), CSiftStrCell::default());
+            }
+
             host_result!(sift_f2b_hook_granule_decode_col(
                 v_buf.as_ptr() as *const c_void,
                 leaf,
@@ -273,45 +264,39 @@ pub unsafe fn sift_rs_f2b_granule_cells(
                 },
                 nl.as_mut_ptr(),
                 tag.as_mut_ptr()
-            ))
-        }?;
-        for &row_ptr in unsafe { sift_pg_base::guard::opt_slice(rows, nrows.max(0) as usize) } {
-            // SAFETY: `row_ptr` points within `base`.
-            let r = unsafe { (*row_ptr).row_ord as usize };
-            // SAFETY: computes row offset relative to `base`.
-            let row_idx = unsafe { row_ptr.offset_from(base) as usize };
-            // SAFETY: writes cell `(row_idx, j)`.
-            let c = unsafe { &mut *cells.add(row_idx * (nleaves as usize) + j) };
-            let isnull = if is_str { sv[r].isnull } else { nl[r] };
-            *c = CSiftF2ScopeCell {
-                i: 0,
-                f: 0.0,
-                s: ptr::null(),
-                len: 0,
-                isnull,
-                tag: tag[r],
-                pad: [0; 2],
-            };
-            if isnull {
-                continue;
-            }
-            if is_int {
-                c.i = iv[r];
-            } else if is_flt {
-                c.f = fv[r];
-            } else {
-                let copy = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                    // SAFETY: copies string into `out_cx`.
-                    unsafe {
+            ))?;
+            for &row_ptr in sift_pg_base::guard::opt_slice(rows, nrows.max(0) as usize) {
+                let r = (*row_ptr).row_ord as usize;
+                let row_idx = row_ptr.offset_from(base) as usize;
+                let c = &mut *cells.add(row_idx * (nleaves as usize) + j);
+                let isnull = if is_str { sv[r].isnull } else { nl[r] };
+                *c = CSiftF2ScopeCell {
+                    i: 0,
+                    f: 0.0,
+                    s: ptr::null(),
+                    len: 0,
+                    isnull,
+                    tag: tag[r],
+                    pad: [0; 2],
+                };
+                if isnull {
+                    continue;
+                }
+                if is_int {
+                    c.i = iv[r];
+                } else if is_flt {
+                    c.f = fv[r];
+                } else {
+                    let copy = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
                         sift_f2b_hook_copy_cstr_in(out_cx, sv[r].p.cast(), sv[r].len, output, eb)
-                    }
-                })?;
-                c.s = copy;
-                c.len = sv[r].len;
+                    })?;
+                    c.s = copy;
+                    c.len = sv[r].len;
+                }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Replaces `sift_f2_scope_cells` (`src/col/f2/scope/cells.c`).
@@ -326,34 +311,27 @@ pub unsafe fn sift_rs_f2b_scope_cells(
     nleaves: i32,
     cells: *mut CSiftF2ScopeCell,
 ) -> Result<(), sift_host::SiftError> {
-    let n = nrows.max(0) as usize;
-    let mut order: Vec<*const CSiftScopeNewest> = Vec::with_capacity(n);
-    for k in 0..n {
-        // SAFETY: `k < n`.
-        order.push(unsafe { rows.add(k) });
-    }
-    order.sort_by_key(|&ptr| {
-        // SAFETY: `ptr` points into `rows[0..n]`.
-        unsafe { (*ptr).gidx }
-    });
-    let (cx, out_cx) = super::create_temp_allocset(c"sift scope row cells")?;
-    let mut res = Ok(());
-    let mut k = 0usize;
-    while k < n {
-        // SAFETY: `order[k]` is valid.
-        let gidx = unsafe { (*order[k]).gidx };
-        let mut e = k + 1;
-        while e < n {
-            // SAFETY: `order[e]` is valid.
-            if unsafe { (*order[e]).gidx } != gidx {
-                break;
-            }
-            e += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = nrows.max(0) as usize;
+        let mut order: Vec<*const CSiftScopeNewest> = Vec::with_capacity(n);
+        for k in 0..n {
+            order.push(rows.add(k));
         }
-        // SAFETY: runs `sift_f2s_granule_cells` for group `k..e` inside `cx`.
-        let r2 = unsafe {
-            // SAFETY: runs group cell decoding inside `SIFT_HOST_TRY`.
-            sift_pg_base::host_result!(sift_f2b_hook_scope_cells_run_group(
+        order.sort_by_key(|&ptr| (*ptr).gidx);
+        let (cx, out_cx) = super::create_temp_allocset(c"sift scope row cells")?;
+        let mut res = Ok(());
+        let mut k = 0usize;
+        while k < n {
+            let gidx = (*order[k]).gidx;
+            let mut e = k + 1;
+            while e < n {
+                if (*order[e]).gidx != gidx {
+                    break;
+                }
+                e += 1;
+            }
+            let r2 = sift_pg_base::host_result!(sift_f2b_hook_scope_cells_run_group(
                 sc.cast(),
                 cx,
                 out_cx,
@@ -363,16 +341,15 @@ pub unsafe fn sift_rs_f2b_scope_cells(
                 leaves,
                 nleaves,
                 cells
-            ))
-        };
-        if r2.is_err() {
-            res = r2;
-            break;
+            ));
+            if r2.is_err() {
+                res = r2;
+                break;
+            }
+            k = e;
         }
-        k = e;
+        let mut eb = SiftErrBuf::uninit_header();
+        let _ = sift_host_pg_mcxt_delete(cx, eb.as_mut_ptr());
+        res
     }
-    let mut eb = SiftErrBuf::uninit_header();
-    // SAFETY: deletes temporary context via canonical `SIFT_HOST_TRY` wrapper.
-    let _ = unsafe { sift_host_pg_mcxt_delete(cx, eb.as_mut_ptr()) };
-    res
 }

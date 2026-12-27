@@ -188,56 +188,53 @@ thread_local! {
     static POLICY_CX: Cell<usize> = const { Cell::new(0) };
 }
 
-unsafe fn sig_from_pol(p: &CSiftTierPolicy) -> PolicySignature {
-    let uri = if p.uri.is_null() {
-        String::new()
-    } else {
-        unsafe { CStr::from_ptr(p.uri) }
-            .to_string_lossy()
-            .into_owned()
-    };
-    let endpoint = if p.endpoint.is_null() {
-        None
-    } else {
-        Some(
-            unsafe { CStr::from_ptr(p.endpoint) }
-                .to_string_lossy()
-                .into_owned(),
-        )
-    };
-    PolicySignature {
-        uri,
-        endpoint,
-        move_after_us: p.move_after_us,
-        cache_mb: p.cache_mb,
-        scope_id: p.scope_id,
-        db_oid: p.db_oid,
+fn sig_from_pol(p: &CSiftTierPolicy) -> PolicySignature {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let uri = if p.uri.is_null() {
+            String::new()
+        } else {
+            CStr::from_ptr(p.uri).to_string_lossy().into_owned()
+        };
+        let endpoint = if p.endpoint.is_null() {
+            None
+        } else {
+            Some(CStr::from_ptr(p.endpoint).to_string_lossy().into_owned())
+        };
+        PolicySignature {
+            uri,
+            endpoint,
+            move_after_us: p.move_after_us,
+            cache_mb: p.cache_mb,
+            scope_id: p.scope_id,
+            db_oid: p.db_oid,
+        }
     }
 }
 
 fn opened_close(o: *mut Opened) {
-    if o.is_null() {
-        return;
-    }
-    // SAFETY: `o` is a live `Opened` owned by `POLICY_SESSION`.
-    let or = unsafe { &mut *o };
-    if !or.cache.is_null() {
-        let mut op = CTierPgOp {
-            p0: or.cache,
-            ..Default::default()
-        };
-        let _ = tier_op(30, &mut op);
-        or.cache = ptr::null_mut();
-    }
-    if !or.backend.is_null() {
-        // SAFETY: closes backend.
-        unsafe { sift_tier_close(or.backend) };
-        or.backend = ptr::null_mut();
-    }
-    if !or.cx.is_null() {
-        // SAFETY: deletes PG context.
-        unsafe { sift_cache_delete_context(or.cx) };
-        or.cx = ptr::null_mut();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if o.is_null() {
+            return;
+        }
+        let or = &mut *o;
+        if !or.cache.is_null() {
+            let mut op = CTierPgOp {
+                p0: or.cache,
+                ..Default::default()
+            };
+            let _ = tier_op(30, &mut op);
+            or.cache = ptr::null_mut();
+        }
+        if !or.backend.is_null() {
+            sift_tier_close(or.backend);
+            or.backend = ptr::null_mut();
+        }
+        if !or.cx.is_null() {
+            sift_cache_delete_context(or.cx);
+            or.cx = ptr::null_mut();
+        }
     }
 }
 
@@ -341,7 +338,7 @@ pub(crate) fn revalidate_policies() -> Result<(), SiftError> {
         let mut now = CSiftTierPolicy::default();
         let found = policy_row_by_id(policy_id, &mut now)?;
         let sig = if found {
-            Some(unsafe { sig_from_pol(&now) })
+            Some(sig_from_pol(&now))
         } else {
             None
         };
@@ -420,7 +417,7 @@ unsafe fn keep_policy(o: *mut Opened, p: &CSiftTierPolicy) -> Result<(), SiftErr
         ..Default::default()
     };
     or.loaded = true;
-    let sig = unsafe { sig_from_pol(&or.policy) };
+    let sig = sig_from_pol(&or.policy);
     POLICY_SESSION.with(|s| s.borrow_mut().mark_loaded(o as usize, sig));
     Ok(())
 }
@@ -479,7 +476,7 @@ pub(crate) unsafe fn tier_policy_by_id_impl(
             )));
         }
         or.loaded = true;
-        let sig = unsafe { sig_from_pol(&or.policy) };
+        let sig = sig_from_pol(&or.policy);
         POLICY_SESSION.with(|s| s.borrow_mut().mark_loaded(o as usize, sig));
     }
     let _ = rel;

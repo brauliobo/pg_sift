@@ -423,32 +423,32 @@ pub unsafe fn sift_rs_vexpr_filter_prep(
     out: *mut u64,
     need_count: bool,
 ) -> u16 {
-    let words = (n as usize).div_ceil(64).min(VEC_WORDS);
-    let same = !src_mask.is_null() && src_mask == out.cast_const();
-    let mut buf = [0u64; VEC_WORDS];
-    // SAFETY: `out` covers `VEC_WORDS` writable `u64`s.
-    let out_s = unsafe { opt_slice_mut(out, VEC_WORDS) };
-    if same && out_s.len() == VEC_WORDS {
-        buf[..words].copy_from_slice(&out_s[..words]);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let words = (n as usize).div_ceil(64).min(VEC_WORDS);
+        let same = !src_mask.is_null() && src_mask == out.cast_const();
+        let mut buf = [0u64; VEC_WORDS];
+        let out_s = opt_slice_mut(out, VEC_WORDS);
+        if same && out_s.len() == VEC_WORDS {
+            buf[..words].copy_from_slice(&out_s[..words]);
+        }
+        let src_opt = if src_mask.is_null() {
+            None
+        } else if same {
+            Some(&buf[..words])
+        } else {
+            Some(opt_slice(src_mask, words))
+        };
+        let mut dst = [0u64; VEC_WORDS];
+        if same {
+            dst[..words].copy_from_slice(&buf[..words]);
+        }
+        let left = prep_filter_mask(src_opt, same, n, &mut dst, need_count);
+        if out_s.len() == VEC_WORDS {
+            out_s.copy_from_slice(&dst);
+        }
+        left
     }
-    // SAFETY: `src_mask` covers `words` readable `u64`s when non-null.
-    let src_opt = if src_mask.is_null() {
-        None
-    } else if same {
-        Some(&buf[..words])
-    } else {
-        // SAFETY: `src_mask` is non-null and covers `words` readable `u64`s.
-        Some(unsafe { opt_slice(src_mask, words) })
-    };
-    let mut dst = [0u64; VEC_WORDS];
-    if same {
-        dst[..words].copy_from_slice(&buf[..words]);
-    }
-    let left = prep_filter_mask(src_opt, same, n, &mut dst, need_count);
-    if out_s.len() == VEC_WORDS {
-        out_s.copy_from_slice(&dst);
-    }
-    left
 }
 
 /// Entrypoint for `sift_agg_vexpr_compile` (`src/agg/vexpr.c`).
@@ -695,16 +695,14 @@ pub unsafe extern "C" fn sift_agg_vexpr_filter(
     b: *const CSiftAggBatchFull,
     out: *mut u64,
 ) -> u16 {
-    // SAFETY: `b` is non-null; `quals` is checked before dereference.
-    let br = unsafe { &*b };
-    let q_opt = unsafe { quals.cast::<string_lowering::CSiftAggVexprFull>().as_ref() };
-    let has_prog = q_opt.is_some_and(|q| q.prog.n_ops > 0);
-    // SAFETY: prepares active mask bitmap.
-    let mut left = unsafe { sift_rs_vexpr_filter_prep(br.mask, br.n, out, !has_prog) };
-    if let Some(q) = q_opt {
-        if has_prog {
-            // SAFETY: invokes `sift_vexpr_filter` inside `tgv_pg_rs_call` with zero live `Drop` locals.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let br = &*b;
+        let q_opt = quals.cast::<string_lowering::CSiftAggVexprFull>().as_ref();
+        let has_prog = q_opt.is_some_and(|q| q.prog.n_ops > 0);
+        let mut left = sift_rs_vexpr_filter_prep(br.mask, br.n, out, !has_prog);
+        if let Some(q) = q_opt {
+            if has_prog {
                 tgv_pg_rs_call(ptr::null_mut(), |eb| {
                     let mut io = CTgvIo::default();
                     io.p[0] = ctx;
@@ -720,13 +718,12 @@ pub unsafe extern "C" fn sift_agg_vexpr_filter(
                     st
                 });
             }
+            let nin = (q.ninsets.max(0) as usize).min(4);
+            for i in 0..nin {
+                let slot = q.inset[i].slot as usize;
+                left = sift_agg_inset_filter(&q.inset[i], br.col.add(slot), br.n, out, left);
+            }
         }
-        let nin = (q.ninsets.max(0) as usize).min(4);
-        for i in 0..nin {
-            let slot = q.inset[i].slot as usize;
-            // SAFETY: `br.col` covers `slot` and `q.inset[i]` is valid.
-            left = unsafe { sift_agg_inset_filter(&q.inset[i], br.col.add(slot), br.n, out, left) };
-        }
+        left
     }
-    left
 }

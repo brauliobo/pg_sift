@@ -205,7 +205,7 @@ unsafe fn stage_members(
     mut ids: &[i64],
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    unsafe { f2s_pg_phase_visit(PV_TWO_STAGE) };
+    f2s_pg_phase_visit(PV_TWO_STAGE);
     let hdr_sz = offset_of!(TwoEmitGroupC, cnt);
     while !ids.is_empty() {
         let take = ids.len().min(SIFT_VEC_LEN);
@@ -250,13 +250,14 @@ unsafe fn collect_dim_groups(
     month_bucket: i32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    unsafe { f2s_pg_phase_visit(PV_TWO_DIM) };
-    let mut sd = ptr::null();
-    let mut nk = 0u32;
-    let mut rdims = [0u8; 4];
-    let mut dim_slot = [-1i32; SIFT_SCOPE_DIMS_CAP];
-    if !unsafe {
-        sift_f2_scope_select_dim(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        f2s_pg_phase_visit(PV_TWO_DIM);
+        let mut sd = ptr::null();
+        let mut nk = 0u32;
+        let mut rdims = [0u8; 4];
+        let mut dim_slot = [-1i32; SIFT_SCOPE_DIMS_CAP];
+        if !sift_f2_scope_select_dim(
             c,
             -1,
             tp.dim_mask,
@@ -264,52 +265,46 @@ unsafe fn collect_dim_groups(
             &mut nk,
             rdims.as_mut_ptr(),
             dim_slot.as_mut_ptr(),
-        )
-    } {
-        return Ok(false);
-    }
-    let avg_slot = unsafe { (*tp.lm).avg_slot };
-    if tp.need_bins
-        && (!c.shape.dim_bins
-            || !mm_test(c.shape.bin_meas, u32::from(avg_slot))
-            || (unsafe { (*c.leaf.add(usize::from(avg_slot))).zflags } & SIFT_SLA_BINS) == 0)
-    {
-        return Ok(false);
-    }
-    let ng_in = unsafe { (*sd).ngroups };
-    let raw_half = crate::host::sift_mem_raw_bytes(0) / 2;
-    let cap_lim = raw_half.min(0x3fff_ffff) / (size_of::<TwoEmitGroupC>() + 5 * size_of::<u32>());
-    if (ng_in as usize) > cap_lim {
-        return Ok(false);
-    }
-    let desc = make_collect_desc(tp, period_row, month_bucket);
-    let mut flts: Vec<TwoScopeDimFilterC> = Vec::with_capacity(tp.dflt.len());
-    for df in &tp.dflt {
-        let pr = unsafe { &*tp.preds.add(df.pred_idx) };
-        flts.push(TwoScopeDimFilterC {
-            dim: df.dim,
-            op: pr.op,
-            is_str: df.is_str,
-            ival: if pr.nvals > 0 {
-                unsafe { (*pr.vals).v.i }
-            } else {
-                0
-            },
-            str_code: df.str_code,
-            str_missing: df.str_missing,
-            set_vals: df.set.vals,
-            set_n: df.set.n,
-            set_has_null: df.set.has_null,
-            set_missing: df.set.missing,
-            set_empty: df.set.empty,
-        });
-    }
-    let mut groups: Vec<TwoEmitGroupC> =
-        vec![unsafe { core::mem::zeroed() }; (ng_in as usize).max(1)];
-    let mut ngroups = 0u32;
-    let mut handle = ptr::null_mut();
-    let ok_col = unsafe {
-        sift_rs_two_scope_collect_dim_groups(
+        ) {
+            return Ok(false);
+        }
+        let avg_slot = (*tp.lm).avg_slot;
+        if tp.need_bins
+            && (!c.shape.dim_bins
+                || !mm_test(c.shape.bin_meas, u32::from(avg_slot))
+                || ((*c.leaf.add(usize::from(avg_slot))).zflags & SIFT_SLA_BINS) == 0)
+        {
+            return Ok(false);
+        }
+        let ng_in = (*sd).ngroups;
+        let raw_half = crate::host::sift_mem_raw_bytes(0) / 2;
+        let cap_lim =
+            raw_half.min(0x3fff_ffff) / (size_of::<TwoEmitGroupC>() + 5 * size_of::<u32>());
+        if (ng_in as usize) > cap_lim {
+            return Ok(false);
+        }
+        let desc = make_collect_desc(tp, period_row, month_bucket);
+        let mut flts: Vec<TwoScopeDimFilterC> = Vec::with_capacity(tp.dflt.len());
+        for df in &tp.dflt {
+            let pr = &*tp.preds.add(df.pred_idx);
+            flts.push(TwoScopeDimFilterC {
+                dim: df.dim,
+                op: pr.op,
+                is_str: df.is_str,
+                ival: if pr.nvals > 0 { (*pr.vals).v.i } else { 0 },
+                str_code: df.str_code,
+                str_missing: df.str_missing,
+                set_vals: df.set.vals,
+                set_n: df.set.n,
+                set_has_null: df.set.has_null,
+                set_missing: df.set.missing,
+                set_empty: df.set.empty,
+            });
+        }
+        let mut groups: Vec<TwoEmitGroupC> = vec![core::mem::zeroed(); (ng_in as usize).max(1)];
+        let mut ngroups = 0u32;
+        let mut handle = ptr::null_mut();
+        let ok_col = sift_rs_two_scope_collect_dim_groups(
             c,
             sd,
             nk,
@@ -324,46 +319,42 @@ unsafe fn collect_dim_groups(
             } else {
                 ptr::null_mut()
             },
-        )
-    };
-    if !ok_col {
-        unsafe { sift_rs_two_scope_collector_drop(handle.cast()) };
-        return Ok(false);
-    }
-    let ng = ngroups as usize;
-    if ng > 0 {
-        let gb = unsafe {
-            slice::from_raw_parts(
+        );
+        if !ok_col {
+            sift_rs_two_scope_collector_drop(handle.cast());
+            return Ok(false);
+        }
+        let ng = ngroups as usize;
+        if ng > 0 {
+            let gb = slice::from_raw_parts(
                 groups.as_ptr().cast::<u8>(),
                 ng * size_of::<TwoEmitGroupC>(),
-            )
+            );
+            if let Err(s) = tp.stage.write_bytes(gb, err) {
+                sift_rs_two_scope_collector_drop(handle.cast());
+                return Err(s);
+            }
+        }
+        if !tp.need_dist_ent || ng == 0 {
+            sift_rs_two_scope_collector_drop(handle.cast());
+            return Ok(true);
+        }
+        let Some((mo_lo, mo_hi)) = ent_month_fallback_ok(sc, c, spans) else {
+            sift_rs_two_scope_collector_drop(handle.cast());
+            return Ok(false);
         };
-        if let Err(s) = unsafe { tp.stage.write_bytes(gb, err) } {
-            unsafe { sift_rs_two_scope_collector_drop(handle.cast()) };
-            return Err(s);
-        }
-    }
-    if !tp.need_dist_ent || ng == 0 {
-        unsafe { sift_rs_two_scope_collector_drop(handle.cast()) };
-        return Ok(true);
-    }
-    let Some((mo_lo, mo_hi)) = (unsafe { ent_month_fallback_ok(sc, c, spans) }) else {
-        unsafe { sift_rs_two_scope_collector_drop(handle.cast()) };
-        return Ok(false);
-    };
-    let sv = unsafe { scope_view(sc) };
-    let mut nent = 0u32;
-    let ids_p = unsafe { scube_dset_ids(c, 0, &mut nent) };
-    let ids = unsafe { crate::guard::opt_slice(ids_p, nent as usize) };
-    let mut ret = Ok(true);
-    for (ei, &eid) in ids.iter().enumerate() {
-        if let Err(s) = check_interrupts(err) {
-            ret = Err(s);
-            break;
-        }
-        let mut ec = SiftScopeCubeAccC::default();
-        let got = match unsafe {
-            scope_entity_month_cube(
+        let sv = scope_view(sc);
+        let mut nent = 0u32;
+        let ids_p = scube_dset_ids(c, 0, &mut nent);
+        let ids = crate::guard::opt_slice(ids_p, nent as usize);
+        let mut ret = Ok(true);
+        for (ei, &eid) in ids.iter().enumerate() {
+            if let Err(s) = check_interrupts(err) {
+                ret = Err(s);
+                break;
+            }
+            let mut ec = SiftScopeCubeAccC::default();
+            let got = match scope_entity_month_cube(
                 sv.meta,
                 eid,
                 mo_lo,
@@ -373,23 +364,21 @@ unsafe fn collect_dim_groups(
                 c.shape,
                 &mut ec,
                 err,
-            )
-        } {
-            Ok(g) => g,
-            Err(s) => {
-                ret = Err(s);
-                break;
+            ) {
+                Ok(g) => g,
+                Err(s) => {
+                    ret = Err(s);
+                    break;
+                }
+            };
+            if !got {
+                continue;
             }
-        };
-        if !got {
-            continue;
-        }
-        let mut esd = ptr::null();
-        let mut enk = 0u32;
-        let mut erdims = [0u8; 4];
-        let mut edim_slot = [-1i32; SIFT_SCOPE_DIMS_CAP];
-        if !unsafe {
-            sift_f2_scope_select_dim(
+            let mut esd = ptr::null();
+            let mut enk = 0u32;
+            let mut erdims = [0u8; 4];
+            let mut edim_slot = [-1i32; SIFT_SCOPE_DIMS_CAP];
+            if !sift_f2_scope_select_dim(
                 &ec,
                 -1,
                 tp.dim_mask,
@@ -397,20 +386,18 @@ unsafe fn collect_dim_groups(
                 &mut enk,
                 erdims.as_mut_ptr(),
                 edim_slot.as_mut_ptr(),
-            )
-        } || (unsafe { (*ec.leaf.add(usize::from(avg_slot))).zflags }
-            & sift_f2_cube::shape::SIFT_SLA_SKIP)
-            != 0
-        {
-            unsafe { scube_free(&mut ec) };
-            ret = Ok(false);
-            break;
-        }
-        let eng = unsafe { (*esd).ngroups };
-        let mut matched = vec![0u32; (eng as usize).max(1)];
-        let mut nmatched = 0u32;
-        let mok = unsafe {
-            sift_rs_two_scope_ent_month_match(
+            ) || ((*ec.leaf.add(usize::from(avg_slot))).zflags
+                & sift_f2_cube::shape::SIFT_SLA_SKIP)
+                != 0
+            {
+                scube_free(&mut ec);
+                ret = Ok(false);
+                break;
+            }
+            let eng = (*esd).ngroups;
+            let mut matched = vec![0u32; (eng as usize).max(1)];
+            let mut nmatched = 0u32;
+            let mok = sift_rs_two_scope_ent_month_match(
                 handle.cast(),
                 &ec,
                 esd,
@@ -422,25 +409,25 @@ unsafe fn collect_dim_groups(
                 (ei + 1) as u32,
                 matched.as_mut_ptr(),
                 &mut nmatched,
-            )
-        };
-        unsafe { scube_free(&mut ec) };
-        if !mok {
-            ret = Ok(false);
-            break;
-        }
-        for &mi in &matched[..(nmatched as usize)] {
-            if let Err(s) = unsafe { stage_members(tp, &mut groups[mi as usize], &[eid], err) } {
-                ret = Err(s);
+            );
+            scube_free(&mut ec);
+            if !mok {
+                ret = Ok(false);
+                break;
+            }
+            for &mi in &matched[..(nmatched as usize)] {
+                if let Err(s) = stage_members(tp, &mut groups[mi as usize], &[eid], err) {
+                    ret = Err(s);
+                    break;
+                }
+            }
+            if ret.is_err() {
                 break;
             }
         }
-        if ret.is_err() {
-            break;
-        }
+        sift_rs_two_scope_collector_drop(handle.cast());
+        ret
     }
-    unsafe { sift_rs_two_scope_collector_drop(handle.cast()) };
-    ret
 }
 
 unsafe fn collect_flat_group(
@@ -452,7 +439,7 @@ unsafe fn collect_flat_group(
     month_bucket: i32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    unsafe { f2s_pg_phase_visit(PV_TWO_FLAT) };
+    f2s_pg_phase_visit(PV_TWO_FLAT);
     let desc = make_collect_desc(tp, period_row, month_bucket);
     let sv = unsafe { scope_view(sc) };
     let mut g: TwoEmitGroupC = unsafe { core::mem::zeroed() };
@@ -526,7 +513,7 @@ unsafe fn collect_span_cube(
     month_bucket: i32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    unsafe { f2s_pg_phase_visit(PV_TWO_SPAN) };
+    f2s_pg_phase_visit(PV_TWO_SPAN);
     let desc = make_collect_desc(tp, period_row, month_bucket);
     unsafe { pg_mcxt_reset(tp.scratch) };
     let mut acc = SiftScopeCubeAccC::default();
@@ -604,7 +591,7 @@ pub(super) unsafe fn collect_period(
     period_row: u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    unsafe { f2s_pg_phase_visit(PV_TWO_PERIOD) };
+    f2s_pg_phase_visit(PV_TWO_PERIOD);
     if !tp.has_month_key {
         return unsafe { collect_span_cube(tp, sc, root, key, q, spans, period_row, 0, err) };
     }

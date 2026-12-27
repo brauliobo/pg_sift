@@ -82,7 +82,7 @@ pub unsafe extern "C" fn wbuf_cursor_set(c: *mut PageCursorC, page: *mut u8) {
     }
 }
 
-pub(crate) unsafe fn wbuf_rec_at_impl(
+pub(crate) fn wbuf_rec_at_impl(
     c: &PageCursorC,
     size: &mut usize,
 ) -> Result<*const SiftColRecHeadC, SiftError> {
@@ -146,51 +146,51 @@ const fn value_jnull(v: &SiftColValueC) -> bool {
     v.isnull && !v.overflow && v.tag == SIFT_COLTAG_JNULL
 }
 
-pub(crate) unsafe fn encode_row_vec(
+pub(crate) fn encode_row_vec(
     out: &mut Vec<u8>,
     schema: &SiftColSchema,
     row: &SiftColRowC,
 ) -> (u32, u32) {
-    let mut ovf: u32 = 0;
-    let mut jnull: u32 = 0;
-    let ncols = schema.ncols as usize;
-    for id in 0..ncols {
-        // SAFETY: `schema.cols[id]` and `row.val[id]` are valid.
-        let (def, val) = unsafe { (&*schema.cols.add(id), &*row.val.add(id)) };
-        if def.parent < 0 {
-            put_value(out, def, val);
-            if val.overflow {
-                ovf |= col_ovf_bit(id as c_int);
-            }
-            if value_jnull(val) {
-                jnull |= col_ovf_bit(id as c_int);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ovf: u32 = 0;
+        let mut jnull: u32 = 0;
+        let ncols = schema.ncols as usize;
+        for id in 0..ncols {
+            let (def, val) = (&*schema.cols.add(id), &*row.val.add(id));
+            if def.parent < 0 {
+                put_value(out, def, val);
+                if val.overflow {
+                    ovf |= col_ovf_bit(id as c_int);
+                }
+                if value_jnull(val) {
+                    jnull |= col_ovf_bit(id as c_int);
+                }
             }
         }
-    }
-    for (id, def) in unsafe { sift_pg_base::guard::opt_slice(schema.cols, ncols) }
-        .iter()
-        .enumerate()
-    {
-        if def.parent >= 0 {
-            // SAFETY: `def.parent` indexes `row.val`.
-            let pv = unsafe { &*row.val.add(def.parent as usize) };
-            let n = if pv.isnull { 0usize } else { pv.v };
-            if n > 0 {
-                // SAFETY: `row.elem[id]` holds `n` `SiftColValueC` entries.
-                let elems = unsafe { *row.elem.add(id) };
-                for ev in unsafe { sift_pg_base::guard::opt_slice(elems, n) } {
-                    put_value(out, def, ev);
-                    if ev.overflow {
-                        ovf |= col_ovf_bit(id as c_int);
-                    }
-                    if value_jnull(ev) {
-                        jnull |= col_ovf_bit(id as c_int);
+        for (id, def) in sift_pg_base::guard::opt_slice(schema.cols, ncols)
+            .iter()
+            .enumerate()
+        {
+            if def.parent >= 0 {
+                let pv = &*row.val.add(def.parent as usize);
+                let n = if pv.isnull { 0usize } else { pv.v };
+                if n > 0 {
+                    let elems = *row.elem.add(id);
+                    for ev in sift_pg_base::guard::opt_slice(elems, n) {
+                        put_value(out, def, ev);
+                        if ev.overflow {
+                            ovf |= col_ovf_bit(id as c_int);
+                        }
+                        if value_jnull(ev) {
+                            jnull |= col_ovf_bit(id as c_int);
+                        }
                     }
                 }
             }
         }
+        (ovf, jnull)
     }
-    (ovf, jnull)
 }
 
 /// C-ABI FFI entrypoint for `wbuf_encode_row`.
@@ -204,23 +204,22 @@ pub unsafe fn sift_rs_wbuf_encode_row(
     jnull: *mut u32,
     out: *mut u32,
 ) -> Result<(), SiftError> {
-    let mut tmp = Vec::<u8>::with_capacity(128);
-    // SAFETY: `schema` and `row` are valid.
-    let (ovf, jn) = unsafe { encode_row_vec(&mut tmp, &*schema, &*row) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        // SAFETY: appends encoded bytes to PG `StringInfo`.
+        let mut tmp = Vec::<u8>::with_capacity(128);
+        let (ovf, jn) = encode_row_vec(&mut tmp, &*schema, &*row);
+
         sift_pg_base::host_result!(sift_host_stringinfo_append(
             buf.cast(),
             tmp.as_ptr(),
             tmp.len()
-        ))
-    }?;
-    // SAFETY: `jnull` and `out` are valid.
-    unsafe {
+        ))?;
+
         *jnull = jn;
         *out = ovf;
+
+        Ok(())
     }
-    Ok(())
 }
 
 pub(crate) unsafe fn wbuf_ref_to_arena_impl(
@@ -231,16 +230,14 @@ pub(crate) unsafe fn wbuf_ref_to_arena_impl(
     len: &mut usize,
     flags: &mut u16,
 ) -> Result<bool, SiftError> {
-    if (*flags & SIFT_COLR_REF) == 0 {
-        return Ok(false);
-    }
-    // SAFETY: `payload` begins with a 4-byte `TransactionId` when `SIFT_COLR_REF` is set.
-    let xmin = unsafe { ptr::read_unaligned(payload as *const u32) };
-    // SAFETY: `index` is valid.
-    let limit = (unsafe { wbuf_limit_pages(index) } as usize) * BLCKSZ;
-    // SAFETY: `payload + 4` holds `*len - 4` bytes.
-    let put = unsafe {
-        wbuf_arena_put_impl(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if (*flags & SIFT_COLR_REF) == 0 {
+            return Ok(false);
+        }
+        let xmin = ptr::read_unaligned(payload as *const u32);
+        let limit = (wbuf_limit_pages(index) as usize) * BLCKSZ;
+        let put = wbuf_arena_put_impl(
             index,
             seg_gen,
             tid,
@@ -248,14 +245,14 @@ pub(crate) unsafe fn wbuf_ref_to_arena_impl(
             payload.add(size_of::<u32>()),
             *len - size_of::<u32>(),
             limit,
-        )?
-    };
-    if put == ARENA_NOT_STORED {
-        *flags &= !SIFT_COLR_REF;
-    } else {
-        *len = size_of::<u32>();
+        )?;
+        if put == ARENA_NOT_STORED {
+            *flags &= !SIFT_COLR_REF;
+        } else {
+            *len = size_of::<u32>();
+        }
+        Ok(put == ARENA_FULL)
     }
-    Ok(put == ARENA_FULL)
 }
 
 fn page_note_key(h: &mut SiftColPageHeadC, key: &WbufKeyC) {
@@ -427,21 +424,20 @@ pub(crate) unsafe fn wbuf_refresh_impl(
     schema: &SiftColSchema,
     h: &mut SiftCWbufHintC,
 ) -> Result<(), SiftError> {
-    // SAFETY: `index` is valid.
-    let format = unsafe { wbuf_new_format(index) };
-    // SAFETY: refreshes active lane via `SIFT_HOST_TRY`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let format = wbuf_new_format(index);
+
         sift_pg_base::host_result!(lane_refresh_try(
             index,
             schema.hash,
             wbuf_hs(format),
             format,
             h
-        ))
-    }?;
-    // SAFETY: records buffer written by this backend.
-    unsafe { wbuf_note_written_impl(index, h.seg_gen) };
-    Ok(())
+        ))?;
+        wbuf_note_written_impl(index, h.seg_gen);
+        Ok(())
+    }
 }
 
 unsafe fn skip_value(def: &SiftColDef, p: *const u8) -> *const u8 {
@@ -479,44 +475,39 @@ pub unsafe extern "C" fn wbuf_payload_key(
     _len: usize,
     key: *mut WbufKeyC,
 ) {
-    // SAFETY: `key` is valid writable memory.
-    let k = unsafe { &mut *key };
-    *k = WbufKeyC {
-        leaf,
-        has: false,
-        unknown: false,
-        v: 0,
-    };
-    if leaf < 0 {
-        k.unknown = true;
-        return;
-    }
-    // SAFETY: `payload` is valid; skips 4-byte xmin prefix when flagged.
-    let mut p = unsafe {
-        (payload as *const u8).add(if (flags & SIFT_COLR_XMIN) != 0 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let k = &mut *key;
+        *k = WbufKeyC {
+            leaf,
+            has: false,
+            unknown: false,
+            v: 0,
+        };
+        if leaf < 0 {
+            k.unknown = true;
+            return;
+        }
+        let mut p = (payload as *const u8).add(if (flags & SIFT_COLR_XMIN) != 0 {
             size_of::<u32>()
         } else {
             0
-        })
-    };
-    // SAFETY: `schema` is valid and `leaf < schema.ncols`.
-    let cols = unsafe { (*schema).cols };
-    for def in unsafe { sift_pg_base::guard::opt_slice(cols, leaf as usize) } {
-        if def.parent < 0 {
-            // SAFETY: `p` stays within encoded row payload.
-            p = unsafe { skip_value(def, p) };
+        });
+        let cols = (*schema).cols;
+        for def in sift_pg_base::guard::opt_slice(cols, leaf as usize) {
+            if def.parent < 0 {
+                p = skip_value(def, p);
+            }
         }
-    }
-    // SAFETY: `p` points to flag byte of `leaf`.
-    let flag = unsafe { *p };
-    if (flag & COLV_NULL) != 0 {
-        k.unknown = (flag & COLV_OVERFLOW) != 0;
-        return;
-    }
-    // SAFETY: `p + 1` holds zigzag varint for integer key leaf.
-    if let Some((_, x)) = unsafe { get_varint64_n(p.add(1), p.add(11)) } {
-        k.has = true;
-        k.v = unzigzag(x);
+        let flag = *p;
+        if (flag & COLV_NULL) != 0 {
+            k.unknown = (flag & COLV_OVERFLOW) != 0;
+            return;
+        }
+        if let Some((_, x)) = get_varint64_n(p.add(1), p.add(11)) {
+            k.has = true;
+            k.v = unzigzag(x);
+        }
     }
 }
 
@@ -550,25 +541,25 @@ pub(super) unsafe fn lock_lane_tail_ref(
     lane: &mut c_int,
     tailbuf: &mut c_int,
 ) -> Result<bool, SiftError> {
-    if has_ref {
-        // SAFETY: flags REFBUF format on directory entry.
-        unsafe { wbuf_flag_ref_impl(index, href)? };
-    }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        // SAFETY: locks lane tail buffer via `SIFT_HOST_TRY`.
+        if has_ref {
+            wbuf_flag_ref_impl(index, href)?;
+        }
+
         sift_pg_base::host_result!(lane_lock_tail_try(
             index,
             href.seg_gen,
             href.tail.as_ptr(),
             lane,
             tailbuf
-        ))
-    }?;
-    if *tailbuf != 0 {
-        return Ok(true);
+        ))?;
+        if *tailbuf != 0 {
+            return Ok(true);
+        }
+        href.seg_gen = 0;
+        Ok(false)
     }
-    href.seg_gen = 0;
-    Ok(false)
 }
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_append`.
@@ -585,70 +576,57 @@ pub unsafe fn sift_rs_cwbuf_append(
     is_ref: bool,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    let mut flags = wbuf_rec_flags(xmin, is_ref);
-    let mut buf = Vec::<u8>::with_capacity(128);
-    if xmin != INVALID_XID {
-        buf.extend_from_slice(&xmin.to_ne_bytes());
-    }
-    // SAFETY: `schema` and `row` are valid.
-    let (ovf, jnull) = unsafe { encode_row_vec(&mut buf, &*schema, &*row) };
-    let mut len = buf.len();
-    let mut key = WbufKeyC {
-        leaf: -1,
-        has: false,
-        unknown: false,
-        v: 0,
-    };
-    // SAFETY: `index` and `schema` are valid.
-    let kleaf = unsafe { sift_cwbuf_key_leaf(index) };
-    // SAFETY: `buf` holds the encoded payload.
-    unsafe { wbuf_payload_key(schema, kleaf, flags, buf.as_ptr().cast(), len, &mut key) };
-    // SAFETY: `h` is valid.
-    let href = unsafe { &mut *h };
-    let mut lane: c_int = 0;
-    let mut tailbuf: c_int = 0;
-    loop {
-        if href.seg_gen == 0 {
-            // SAFETY: refreshes active write buffer.
-            unsafe { wbuf_refresh_impl(index, &*schema, href)? };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut flags = wbuf_rec_flags(xmin, is_ref);
+        let mut buf = Vec::<u8>::with_capacity(128);
+        if xmin != INVALID_XID {
+            buf.extend_from_slice(&xmin.to_ne_bytes());
         }
-        // SAFETY: flags overflow/jnull bits on directory entry.
-        unsafe { wbuf_flag_overflow_impl(index, href, ovf, jnull)? };
-        // SAFETY: flags REFBUF if needed and locks lane tail buffer.
-        if unsafe {
-            lock_lane_tail_ref(
+        let (ovf, jnull) = encode_row_vec(&mut buf, &*schema, &*row);
+        let mut len = buf.len();
+        let mut key = WbufKeyC {
+            leaf: -1,
+            has: false,
+            unknown: false,
+            v: 0,
+        };
+        let kleaf = sift_cwbuf_key_leaf(index);
+        wbuf_payload_key(schema, kleaf, flags, buf.as_ptr().cast(), len, &mut key);
+        let href = &mut *h;
+        let mut lane: c_int = 0;
+        let mut tailbuf: c_int = 0;
+        loop {
+            if href.seg_gen == 0 {
+                wbuf_refresh_impl(index, &*schema, href)?;
+            }
+            wbuf_flag_overflow_impl(index, href, ovf, jnull)?;
+            if lock_lane_tail_ref(
                 index,
                 href,
                 (flags & SIFT_COLR_REF) != 0,
                 &mut lane,
                 &mut tailbuf,
-            )?
-        } {
-            break;
+            )? {
+                break;
+            }
         }
-    }
-    // SAFETY: `row` is valid.
-    let tid = unsafe { (*row).tid };
-    // SAFETY: puts REF payload to shared arena if applicable.
-    let mut crossed = unsafe {
-        wbuf_ref_to_arena_impl(
+        let tid = (*row).tid;
+        let mut crossed = wbuf_ref_to_arena_impl(
             index,
             href.seg_gen,
             &tid,
             buf.as_ptr(),
             &mut len,
             &mut flags,
-        )?
-    };
-    let key_ptr = if href.format >= SIFT_COL_FORMAT_WBUFKEY as u16 {
-        &key as *const WbufKeyC
-    } else {
-        ptr::null()
-    };
-    let mut tail: u32 = 0;
-    // SAFETY: writes row pieces to lane tail.
-    crossed |= unsafe {
-        wbuf_write_row_impl(
+        )?;
+        let key_ptr = if href.format >= SIFT_COL_FORMAT_WBUFKEY as u16 {
+            &key as *const WbufKeyC
+        } else {
+            ptr::null()
+        };
+        let mut tail: u32 = 0;
+        crossed |= wbuf_write_row_impl(
             index,
             href,
             lane,
@@ -659,10 +637,9 @@ pub unsafe fn sift_rs_cwbuf_append(
             len,
             key_ptr,
             &mut tail,
-        )?
-    };
-    href.tail[lane as usize] = tail;
-    // SAFETY: `out` is valid.
-    unsafe { *out = crossed };
-    Ok(())
+        )?;
+        href.tail[lane as usize] = tail;
+        *out = crossed;
+        Ok(())
+    }
 }

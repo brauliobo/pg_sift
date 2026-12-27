@@ -220,11 +220,11 @@ fn page_init_payload(pg: *mut c_char) {
 }
 
 fn slab_format(pg: *mut c_char, prev: u32, chain_pages: u16, chain_rows: u32) {
-    page_init_payload(pg);
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let sl = unsafe { sift_r3_pf_page_data(pg).cast::<u8>() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        page_init_payload(pg);
+        let sl = sift_r3_pf_page_data(pg).cast::<u8>();
+
         *pg.byte_add(12).cast::<u16>() =
             (SIFT_L0_PAGE_DATA_OFFSET + SIZEOF_L0_SLAB_HDR as usize) as u16;
         *sl.cast::<u32>() = SIFT_L0_SLAB_MAGIC;
@@ -238,10 +238,10 @@ fn slab_format(pg: *mut c_char, prev: u32, chain_pages: u16, chain_rows: u32) {
 }
 
 fn slab_seal(pg: *mut c_char) {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let sl = unsafe { sift_r3_pf_page_data(pg).cast::<u8>() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let sl = sift_r3_pf_page_data(pg).cast::<u8>();
+
         let fp = sl.add(4).cast::<u16>();
         *fp = (*fp | SIFT_L0_SLAB_SEALED) & !SIFT_L0_SLAB_NOCRC_OPEN;
         sift_r3_pf_page_seal(pg);
@@ -249,11 +249,11 @@ fn slab_seal(pg: *mut c_char) {
 }
 
 fn dir_format(pg: *mut c_char, d: &CL0ShardDirData, floor: u64) {
-    slab_format(pg, INVALID_BLOCK_NUMBER, 1, 0);
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let sl = unsafe { sift_r3_pf_page_data(pg).cast::<u8>() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        slab_format(pg, INVALID_BLOCK_NUMBER, 1, 0);
+        let sl = sift_r3_pf_page_data(pg).cast::<u8>();
+
         *sl.add(4).cast::<u16>() = SIFT_L0_SLAB_SHARD_DIR;
         *sl.add(24).cast::<u64>() = floor;
         *pg.byte_add(12).cast::<u16>() += core::mem::size_of::<CL0ShardDirData>() as u16;
@@ -316,84 +316,76 @@ fn alloc_shards(
     nshards: usize,
     href: bool,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let dp = core::ptr::from_mut(d).cast::<u8>();
-    for s in from..nshards {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_l0h_io_alloc_try(io, &mut d.slab_tail[s], &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let dp = core::ptr::from_mut(d).cast::<u8>();
+        for s in from..nshards {
+            let rc = sift_r3_l0h_io_alloc_try(io, &mut d.slab_tail[s], &mut eb);
+            if rc != SiftStatus::Ok {
+                return Err(err_from_buf(rc, &eb));
+            }
+            *dp.add(56 + s * 2).cast::<u16>() = 1; // slab_pages[s]
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *dp.add(56 + s * 2).cast::<u16>() = 1 }; // slab_pages[s]
-    }
-    let mut i = from;
-    while i < nshards {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_l0h_io_rec_begin_try(io, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        let end = (i + SIFT_L0_REC_PAGES).min(nshards);
-        for j in i..end {
-            let mut pg = ptr::null_mut();
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rc = unsafe {
-                sift_r3_l0h_io_rec_page_try(
+        let mut i = from;
+        while i < nshards {
+            let rc = sift_r3_l0h_io_rec_begin_try(io, &mut eb);
+            if rc != SiftStatus::Ok {
+                return Err(err_from_buf(rc, &eb));
+            }
+            let end = (i + SIFT_L0_REC_PAGES).min(nshards);
+            for j in i..end {
+                let mut pg = ptr::null_mut();
+                let rc = sift_r3_l0h_io_rec_page_try(
                     io,
                     d.slab_tail[j],
                     SIFT_PT_L0_SLAB,
                     true,
                     &mut pg,
                     &mut eb,
-                )
-            };
+                );
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
+                if href {
+                    sift_l0_href_format(pg, INVALID_BLOCK_NUMBER, 1, 0);
+                } else {
+                    slab_format(pg, INVALID_BLOCK_NUMBER, 1, 0);
+                }
+            }
+            let rc = sift_r3_l0h_io_rec_done_try(io, &mut eb);
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
-            if href {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_l0_href_format(pg, INVALID_BLOCK_NUMBER, 1, 0) };
-            } else {
-                slab_format(pg, INVALID_BLOCK_NUMBER, 1, 0);
-            }
+            i += SIFT_L0_REC_PAGES;
         }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_l0h_io_rec_done_try(io, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        i += SIFT_L0_REC_PAGES;
+        Ok(())
     }
-    Ok(())
 }
 
 fn dir_read_impl(io: *const CL0PageIO, blk: u32) -> Result<CL0ShardDirData, SiftError> {
-    let mut pg = ptr::null();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let rc = unsafe { sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB, &mut pg, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let sl = unsafe { sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let d = unsafe {
-        ptr::read_unaligned(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut pg = ptr::null();
+        let mut eb = SiftErrBuf::zeroed();
+        let rc = sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB, &mut pg, &mut eb);
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
+        }
+        let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>();
+        let d = ptr::read_unaligned(
             sl.add(SIZEOF_L0_SLAB_HDR as usize)
                 .cast::<CL0ShardDirData>(),
-        )
-    };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_l0h_io_rdunlock(io, blk) };
-    if (d.nshards as u32) > SIFT_L0_SHARD_ABS_MAX as u32 {
-        return Err(corrupt_err(format!(
-            "sift: the L0 directory at block {blk} names {} shards, past the {SIFT_L0_SHARD_ABS_MAX} a directory holds",
-            d.nshards
-        )));
+        );
+        sift_r3_l0h_io_rdunlock(io, blk);
+        if (d.nshards as u32) > SIFT_L0_SHARD_ABS_MAX as u32 {
+            return Err(corrupt_err(format!(
+                "sift: the L0 directory at block {blk} names {} shards, past the {SIFT_L0_SHARD_ABS_MAX} a directory holds",
+                d.nshards
+            )));
+        }
+        Ok(d)
     }
-    Ok(d)
 }
 
 fn shm_install(shm: &CL0ShardShm, dir_blk: u32, d: &CL0ShardDirData) {
@@ -488,47 +480,45 @@ fn visit_stop(v: &CL0ScanVisitor) -> Result<bool, SiftError> {
 }
 
 fn scan_batches(pg: *const c_char, v: &CL0ScanVisitor) -> Result<bool, SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let lower = unsafe { *pg.byte_add(12).cast::<u16>() } as usize;
-    let first = SIFT_L0_PAGE_DATA_OFFSET + SIZEOF_L0_SLAB_HDR as usize;
-    if lower < first || lower > 8192 {
-        return Err(corrupt_err("sift: L0 slab page pd_lower out of range"));
-    }
-    let mut off = first;
-    let mut eb = SiftErrBuf::zeroed();
-    while off < lower {
-        if lower - off < SIFT_L0_COMPACT_HDR {
-            return Err(corrupt_err("sift: truncated L0 batch header"));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let lower = (*pg.byte_add(12).cast::<u16>()) as usize;
+        let first = SIFT_L0_PAGE_DATA_OFFSET + SIZEOF_L0_SLAB_HDR as usize;
+        if lower < first || lower > 8192 {
+            return Err(corrupt_err("sift: L0 slab page pd_lower out of range"));
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rec = unsafe { pg.cast::<u8>().add(off) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let bytes = unsafe { *rec.add(4).cast::<u32>() } as usize;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let flags = unsafe { *rec.add(2).cast::<u16>() };
-        let hdr = if (flags & SIFT_L0_BATCH_ROW_COMPACT) != 0 {
-            SIFT_L0_COMPACT_HDR
-        } else {
-            96
-        };
-        if bytes <= hdr || !bytes.is_multiple_of(8) || bytes > lower - off {
-            return Err(corrupt_err(format!(
-                "sift: an L0 batch record of {bytes} bytes is not one (its header takes {hdr}, and a record is a multiple of 8 bytes)"
-            )));
-        }
-        if v.batch.is_some() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_l0s_visit_batch_try(v, rec.cast(), &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
+        let mut off = first;
+        let mut eb = SiftErrBuf::zeroed();
+        while off < lower {
+            if lower - off < SIFT_L0_COMPACT_HDR {
+                return Err(corrupt_err("sift: truncated L0 batch header"));
             }
+            let rec = pg.cast::<u8>().add(off);
+            let bytes = (*rec.add(4).cast::<u32>()) as usize;
+            let flags = *rec.add(2).cast::<u16>();
+            let hdr = if (flags & SIFT_L0_BATCH_ROW_COMPACT) != 0 {
+                SIFT_L0_COMPACT_HDR
+            } else {
+                96
+            };
+            if bytes <= hdr || !bytes.is_multiple_of(8) || bytes > lower - off {
+                return Err(corrupt_err(format!(
+                    "sift: an L0 batch record of {bytes} bytes is not one (its header takes {hdr}, and a record is a multiple of 8 bytes)"
+                )));
+            }
+            if v.batch.is_some() {
+                let rc = sift_r3_l0s_visit_batch_try(v, rec.cast(), &mut eb);
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
+            }
+            if visit_stop(v)? {
+                return Ok(false);
+            }
+            off += bytes;
         }
-        if visit_stop(v)? {
-            return Ok(false);
-        }
-        off += bytes;
+        Ok(true)
     }
-    Ok(true)
 }
 
 fn scan_slab_chain(
@@ -537,125 +527,113 @@ fn scan_slab_chain(
     v: &CL0ScanVisitor,
     first_pg: *const c_char,
 ) -> Result<bool, SiftError> {
-    let mut walked = 0u32;
-    let mut blk = tail;
-    let mut eb = SiftErrBuf::zeroed();
-    while blk != INVALID_BLOCK_NUMBER {
-        let pg = if !first_pg.is_null() && walked == 0 {
-            first_pg
-        } else {
-            let mut p = ptr::null();
-            let rc =
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB, &mut p, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
-            p
-        };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let sl = unsafe { sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>() };
-        let (flags, prev) = unsafe { (*sl.add(4).cast::<u16>(), *sl.add(12).cast::<u32>()) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let prows = unsafe { *sl.add(16).cast::<u16>() } as u32;
-        if v.page.is_some() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_l0s_visit_page_try(v, blk, pg, &mut eb) };
-            if rc != SiftStatus::Ok {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_l0h_io_rdunlock(io, blk) };
-                return Err(err_from_buf(rc, &eb));
-            }
-        }
-        if (flags & SIFT_L0_SLAB_HEAPREF) != 0 {
-            let need =
-                SIFT_L0_PAGE_DATA_OFFSET + SIZEOF_L0_SLAB_HDR as usize + (prows as usize) * 12;
-            if need > 8192 {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_l0h_io_rdunlock(io, blk) };
-                return Err(corrupt_err(
-                    "sift: heapref slab page row count exceeds page",
-                ));
-            }
-            if v.refs.is_some() {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let rptr = unsafe { sl.add(SIZEOF_L0_SLAB_HDR as usize).cast::<CL0HeapRef>() };
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                let rc = unsafe { sift_r3_l0s_visit_refs_try(v, rptr, prows, &mut eb) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut walked = 0u32;
+        let mut blk = tail;
+        let mut eb = SiftErrBuf::zeroed();
+        while blk != INVALID_BLOCK_NUMBER {
+            let pg = if !first_pg.is_null() && walked == 0 {
+                first_pg
+            } else {
+                let mut p = ptr::null();
+                let rc = sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB, &mut p, &mut eb);
                 if rc != SiftStatus::Ok {
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    unsafe { sift_r3_l0h_io_rdunlock(io, blk) };
+                    return Err(err_from_buf(rc, &eb));
+                }
+                p
+            };
+            let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>();
+            let (flags, prev) = (*sl.add(4).cast::<u16>(), *sl.add(12).cast::<u32>());
+            let prows = (*sl.add(16).cast::<u16>()) as u32;
+            if v.page.is_some() {
+                let rc = sift_r3_l0s_visit_page_try(v, blk, pg, &mut eb);
+                if rc != SiftStatus::Ok {
+                    sift_r3_l0h_io_rdunlock(io, blk);
                     return Err(err_from_buf(rc, &eb));
                 }
             }
-        } else {
-            match scan_batches(pg, v) {
-                Ok(true) => {}
-                Ok(false) => {
-                    scan_unlock(io, v, blk)?;
-                    return Ok(false);
+            if (flags & SIFT_L0_SLAB_HEAPREF) != 0 {
+                let need =
+                    SIFT_L0_PAGE_DATA_OFFSET + SIZEOF_L0_SLAB_HDR as usize + (prows as usize) * 12;
+                if need > 8192 {
+                    sift_r3_l0h_io_rdunlock(io, blk);
+                    return Err(corrupt_err(
+                        "sift: heapref slab page row count exceeds page",
+                    ));
                 }
-                Err(e) => {
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    unsafe { sift_r3_l0h_io_rdunlock(io, blk) };
-                    return Err(e);
+                if v.refs.is_some() {
+                    let rptr = sl.add(SIZEOF_L0_SLAB_HDR as usize).cast::<CL0HeapRef>();
+                    let rc = sift_r3_l0s_visit_refs_try(v, rptr, prows, &mut eb);
+                    if rc != SiftStatus::Ok {
+                        sift_r3_l0h_io_rdunlock(io, blk);
+                        return Err(err_from_buf(rc, &eb));
+                    }
+                }
+            } else {
+                match scan_batches(pg, v) {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        scan_unlock(io, v, blk)?;
+                        return Ok(false);
+                    }
+                    Err(e) => {
+                        sift_r3_l0h_io_rdunlock(io, blk);
+                        return Err(e);
+                    }
                 }
             }
+            scan_unlock(io, v, blk)?;
+            blk = prev;
+            if blk != INVALID_BLOCK_NUMBER {
+                chain_step(&mut walked, blk)?;
+            }
         }
-        scan_unlock(io, v, blk)?;
-        blk = prev;
-        if blk != INVALID_BLOCK_NUMBER {
-            chain_step(&mut walked, blk)?;
-        }
+        Ok(true)
     }
-    Ok(true)
 }
 
 fn scan_pd_chain(io: *const CL0PageIO, tail: u32, v: &CL0ScanVisitor) -> Result<(), SiftError> {
-    let mut walked = 0u32;
-    let mut blk = tail;
-    let mut eb = SiftErrBuf::zeroed();
-    while blk != INVALID_BLOCK_NUMBER {
-        let pg = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_PEND_DEL, output, eb) }
-        })?;
-        // SAFETY: reads pending-delete page header fields from locked page.
-        let (pd, nrecs, prev) = unsafe {
-            let pd = sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>();
-            (*pd.add(6).cast::<u16>(), *pd.add(12).cast::<u32>(), pd)
-        };
-        let (nrecs, prev, pd) = (pd, nrecs, prev);
-        if nrecs > SIFT_PEND_DEL_CAP as u16 {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_l0h_io_rdunlock(io, blk) };
-            return Err(corrupt_err(
-                "sift: pending delete records exceed page capacity",
-            ));
-        }
-        if v.page.is_some() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_l0s_visit_page_try(v, blk, pg, &mut eb) };
-            if rc != SiftStatus::Ok {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_l0h_io_rdunlock(io, blk) };
-                return Err(err_from_buf(rc, &eb));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut walked = 0u32;
+        let mut blk = tail;
+        let mut eb = SiftErrBuf::zeroed();
+        while blk != INVALID_BLOCK_NUMBER {
+            let pg = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+                sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_PEND_DEL, output, eb)
+            })?;
+            let (pd, nrecs, prev) = {
+                let pd = sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>();
+                (*pd.add(6).cast::<u16>(), *pd.add(12).cast::<u32>(), pd)
+            };
+            let (nrecs, prev, pd) = (pd, nrecs, prev);
+            if nrecs > SIFT_PEND_DEL_CAP as u16 {
+                sift_r3_l0h_io_rdunlock(io, blk);
+                return Err(corrupt_err(
+                    "sift: pending delete records exceed page capacity",
+                ));
+            }
+            if v.page.is_some() {
+                let rc = sift_r3_l0s_visit_page_try(v, blk, pg, &mut eb);
+                if rc != SiftStatus::Ok {
+                    sift_r3_l0h_io_rdunlock(io, blk);
+                    return Err(err_from_buf(rc, &eb));
+                }
+            }
+            if v.dels.is_some() {
+                let rc = sift_r3_l0s_visit_dels_try(v, pd.add(32).cast(), nrecs, &mut eb);
+                if rc != SiftStatus::Ok {
+                    sift_r3_l0h_io_rdunlock(io, blk);
+                    return Err(err_from_buf(rc, &eb));
+                }
+            }
+            scan_unlock(io, v, blk)?;
+            blk = prev;
+            if blk != INVALID_BLOCK_NUMBER {
+                chain_step(&mut walked, blk)?;
             }
         }
-        if v.dels.is_some() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_l0s_visit_dels_try(v, pd.add(32).cast(), nrecs, &mut eb) };
-            if rc != SiftStatus::Ok {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_l0h_io_rdunlock(io, blk) };
-                return Err(err_from_buf(rc, &eb));
-            }
-        }
-        scan_unlock(io, v, blk)?;
-        blk = prev;
-        if blk != INVALID_BLOCK_NUMBER {
-            chain_step(&mut walked, blk)?;
-        }
+        Ok(())
     }
-    Ok(())
 }

@@ -94,36 +94,31 @@ pub unsafe fn sift_rs_col_delta_fold_gens(
     ngens: c_int,
     out_ngens: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let mut rank = core::ptr::null_mut();
-    let mut nrank: c_int = 0;
-    // SAFETY: collects per-part fold densities directly in Rust.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut rank = core::ptr::null_mut();
+        let mut nrank: c_int = 0;
+
         cdfo_fold_gens_collect_rs(
             rel, entry, parts, nparts, horizon, fold_short, &mut rank, &mut nrank,
-        )
-    }?;
-    let mut cur_n = ngens;
-    if !rank.is_null() && nrank > 0 {
-        // SAFETY: sorts `rank[0..nrank)` by patch density.
-        unsafe { sift_rs_cdfo_sort_density(rank, nrank) };
-        // SAFETY: `rank` has `nrank` entries.
-        let slice = unsafe { core::slice::from_raw_parts(rank, nrank as usize) };
-        let mut listed: std::collections::HashSet<u64> = std::collections::HashSet::new();
-        for k in 0..ngens.max(0) {
-            // SAFETY: `gens` has `ngens` entries.
-            listed.insert(unsafe { *gens.add(k as usize) });
-        }
-        for d in slice {
-            if (d.patches != 0 || d.remaps != 0) && listed.insert(d.part_gen) {
-                // SAFETY: `gens` has capacity for existing + `nparts`.
-                unsafe { *gens.add(cur_n as usize) = d.part_gen };
-                cur_n += 1;
+        )?;
+        let mut cur_n = ngens;
+        if !rank.is_null() && nrank > 0 {
+            sift_rs_cdfo_sort_density(rank, nrank);
+            let slice = core::slice::from_raw_parts(rank, nrank as usize);
+            let mut listed: std::collections::HashSet<u64> = std::collections::HashSet::new();
+            for k in 0..ngens.max(0) {
+                listed.insert(*gens.add(k as usize));
             }
+            for d in slice {
+                if (d.patches != 0 || d.remaps != 0) && listed.insert(d.part_gen) {
+                    *gens.add(cur_n as usize) = d.part_gen;
+                    cur_n += 1;
+                }
+            }
+            crate::c_host::sift_host_free(rank);
         }
-        // SAFETY: frees temporary PG array.
-        unsafe { crate::c_host::sift_host_free(rank) };
+        *out_ngens = cur_n;
+        Ok(())
     }
-    // SAFETY: caller provides writable `out_ngens`.
-    unsafe { *out_ngens = cur_n };
-    Ok(())
 }

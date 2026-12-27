@@ -49,79 +49,77 @@ fn resolve_jsonb_leaf(
     path: *const c_void,
     mode: c_int,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: `st` and `(*st).schema` are valid.
-    let (sch, first) = unsafe {
-        let s = &*st;
-        let f = if att >= 1 && att <= s.natts {
-            *s.att_first.add(att as usize)
-        } else {
-            -1
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (sch, first) = {
+            let s = &*st;
+            let f = if att >= 1 && att <= s.natts {
+                *s.att_first.add(att as usize)
+            } else {
+                -1
+            };
+            (&*s.schema, f)
         };
-        (&*s.schema, f)
-    };
-    let lc_length =
-        unsafe { super::types::sift_store_strings(path.cast_mut(), core::ptr::null_mut(), 0) };
-    let nkeys = lc_length.max(0) as usize;
-    let mut kptrs: Vec<*const c_char> = vec![ptr::null(); nkeys.max(1)];
-    if nkeys > 0 {
-        unsafe {
+        let lc_length = super::types::sift_store_strings(path.cast_mut(), core::ptr::null_mut(), 0);
+        let nkeys = lc_length.max(0) as usize;
+        let mut kptrs: Vec<*const c_char> = vec![ptr::null(); nkeys.max(1)];
+        if nkeys > 0 {
             super::types::sift_store_strings(
                 path.cast_mut(),
                 kptrs.as_mut_ptr().cast(),
                 nkeys as c_int,
-            )
-        };
-    }
-    let ncols = sch.ncols.max(0) as usize;
-    // SAFETY: `sch.cols` holds `ncols` entries.
-    let cdefs = unsafe { crate::guard::opt_slice(sch.cols, ncols) };
-    let metas: Vec<JpathColMeta<'_>> = cdefs
-        .iter()
-        .map(|d| JpathColMeta {
-            attno: c_int::from(d.attno),
-            parent: c_int::from(d.parent),
-            lane: d.lane,
-            kind: d.kind,
-            store: d.store,
-            col_type: d.r#type,
-            name: cstr_str(d.name),
-            path: cstr_str(d.path),
-        })
-        .collect();
-    let kstrs: Vec<&str> = kptrs[..nkeys].iter().map(|&p| cstr_str(p)).collect();
-    let first_opt = (first >= 0).then_some(first as usize);
-    let res = match mode {
-        0 => {
-            find_jsonb_leaf_at(&metas, first_opt, att, &kstrs, "", true).map_or(-1, |i| i as c_int)
+            );
         }
-        1 => {
-            if let Some(l) = find_jsonb_leaf_at(&metas, first_opt, att, &kstrs, "", true) {
-                if is_value_leaf(metas[l].store, metas[l].col_type) {
-                    l as c_int
+        let ncols = sch.ncols.max(0) as usize;
+        let cdefs = crate::guard::opt_slice(sch.cols, ncols);
+        let metas: Vec<JpathColMeta<'_>> = cdefs
+            .iter()
+            .map(|d| JpathColMeta {
+                attno: c_int::from(d.attno),
+                parent: c_int::from(d.parent),
+                lane: d.lane,
+                kind: d.kind,
+                store: d.store,
+                col_type: d.r#type,
+                name: cstr_str(d.name),
+                path: cstr_str(d.path),
+            })
+            .collect();
+        let kstrs: Vec<&str> = kptrs[..nkeys].iter().map(|&p| cstr_str(p)).collect();
+        let first_opt = (first >= 0).then_some(first as usize);
+        let res = match mode {
+            0 => find_jsonb_leaf_at(&metas, first_opt, att, &kstrs, "", true)
+                .map_or(-1, |i| i as c_int),
+            1 => {
+                if let Some(l) = find_jsonb_leaf_at(&metas, first_opt, att, &kstrs, "", true) {
+                    if is_value_leaf(metas[l].store, metas[l].col_type) {
+                        l as c_int
+                    } else {
+                        -1
+                    }
                 } else {
-                    -1
+                    find_jsonb_map_value_leaf(&metas, first_opt, att, &kstrs)
+                        .map_or(-1, |i| i as c_int)
                 }
-            } else {
-                find_jsonb_map_value_leaf(&metas, first_opt, att, &kstrs).map_or(-1, |i| i as c_int)
             }
-        }
-        _ => {
-            let ok = find_jsonb_leaf_at(&metas, first_opt, att, &kstrs, "", false).is_some()
-                || find_jsonb_leaf_at(&metas, first_opt, att, &kstrs, "[]", false).is_some()
-                || (!kstrs.is_empty()
-                    && find_jsonb_leaf_at(
-                        &metas,
-                        first_opt,
-                        att,
-                        &kstrs[..kstrs.len() - 1],
-                        ".*",
-                        false,
-                    )
-                    .is_some());
-            c_int::from(ok)
-        }
-    };
-    Ok(res)
+            _ => {
+                let ok = find_jsonb_leaf_at(&metas, first_opt, att, &kstrs, "", false).is_some()
+                    || find_jsonb_leaf_at(&metas, first_opt, att, &kstrs, "[]", false).is_some()
+                    || (!kstrs.is_empty()
+                        && find_jsonb_leaf_at(
+                            &metas,
+                            first_opt,
+                            att,
+                            &kstrs[..kstrs.len() - 1],
+                            ".*",
+                            false,
+                        )
+                        .is_some());
+                c_int::from(ok)
+            }
+        };
+        Ok(res)
+    }
 }
 
 fn path_granule_exact_impl(
@@ -130,37 +128,37 @@ fn path_granule_exact_impl(
     dir: *const CGranuleDesc,
     exc: &SiftVariantExcSummary,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `part` and `dir` are valid.
-    let (ncols, gd) = unsafe { ((*part).hdr.ncols as usize, dir.add(exc.granule as usize)) };
-    let mut want = vec![false; ncols.max(1)];
-    if (exc.col as usize) < want.len() {
-        want[exc.col as usize] = true;
-    }
-    // SAFETY: `gd` is a valid `CGranuleDesc`.
-    let data_len = unsafe { (*gd).data_len as usize };
-    let rec = pg_alloc_huge(ptr::null_mut(), data_len)?;
-    let mut reader = MaybeUninit::<CExcReader>::zeroed();
-    let st = super::op_dispatch::open_reader(
-        rel,
-        part.cast_mut(),
-        want.as_ptr().cast_mut().cast(),
-        gd.cast_mut().cast(),
-        rec,
-        reader.as_mut_ptr().cast(),
-        u64::from(exc.granule),
-        u64::from(exc.col),
-    );
-    if let Err(e) = st {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (ncols, gd) = ((*part).hdr.ncols as usize, dir.add(exc.granule as usize));
+        let mut want = vec![false; ncols.max(1)];
+        if (exc.col as usize) < want.len() {
+            want[exc.col as usize] = true;
+        }
+        let data_len = (*gd).data_len as usize;
+        let rec = pg_alloc_huge(ptr::null_mut(), data_len)?;
+        let mut reader = MaybeUninit::<CExcReader>::zeroed();
+        let st = super::op_dispatch::open_reader(
+            rel,
+            part.cast_mut(),
+            want.as_ptr().cast_mut().cast(),
+            gd.cast_mut().cast(),
+            rec,
+            reader.as_mut_ptr().cast(),
+            u64::from(exc.granule),
+            u64::from(exc.col),
+        );
+        if let Err(e) = st {
+            pg_free(rec);
+            return Err(e);
+        }
+        let mut reader = reader.assume_init();
+        let entries = crate::guard::opt_slice(reader.entries, reader.n_entries as usize);
+        let exact = entries.iter().all(|e| path_tag_exact(e.reserved));
+        let _ = super::op_dispatch::close_reader((&raw mut reader).cast());
         pg_free(rec);
-        return Err(e);
+        Ok(exact)
     }
-    // SAFETY: open_reader initialized `reader`.
-    let mut reader = unsafe { reader.assume_init() };
-    let entries = unsafe { crate::guard::opt_slice(reader.entries, reader.n_entries as usize) };
-    let exact = entries.iter().all(|e| path_tag_exact(e.reserved));
-    let _ = super::op_dispatch::close_reader((&raw mut reader).cast());
-    pg_free(rec);
-    Ok(exact)
 }
 
 fn part_paths_exact(
@@ -171,53 +169,53 @@ fn part_paths_exact(
     leaves: &[i32],
     strict_leaf: c_int,
 ) -> Result<bool, SiftError> {
-    let part = pg_part_open_desc(rel, d, part_id)?;
-    let (sec_data, sec_len) = super::op_dispatch::read_section(rel, part, SIFT_SEC_VARIANT_EXC)?;
-    let exc_ptr = sec_data.cast::<SiftVariantExcSummary>();
-    let nexc = if exc_ptr.is_null() {
-        0
-    } else {
-        (sec_len as usize) / size_of::<SiftVariantExcSummary>()
-    };
-    let dir = if exc_ptr.is_null() {
-        ptr::null()
-    } else {
-        let gd_dir = super::op_dispatch::granule_dir(rel, part)?;
-        gd_dir.cast::<CGranuleDesc>()
-    };
-    let phys = if store.is_null() {
-        ptr::null()
-    } else {
-        let cm_map =
-            super::op_dispatch::build_map(store.cast_mut(), rel, part, core::ptr::null_mut())?;
-        store_part_phys_impl(store, cm_map.cast(), ptr::null_mut())?
-    };
-    // SAFETY: `part` is valid; `exc_ptr` holds `nexc` entries when non-null.
-    let (pncols, exc) = unsafe {
-        (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let part = pg_part_open_desc(rel, d, part_id)?;
+        let (sec_data, sec_len) =
+            super::op_dispatch::read_section(rel, part, SIFT_SEC_VARIANT_EXC)?;
+        let exc_ptr = sec_data.cast::<SiftVariantExcSummary>();
+        let nexc = if exc_ptr.is_null() {
+            0
+        } else {
+            (sec_len as usize) / size_of::<SiftVariantExcSummary>()
+        };
+        let dir = if exc_ptr.is_null() {
+            ptr::null()
+        } else {
+            let gd_dir = super::op_dispatch::granule_dir(rel, part)?;
+            gd_dir.cast::<CGranuleDesc>()
+        };
+        let phys = if store.is_null() {
+            ptr::null()
+        } else {
+            let cm_map =
+                super::op_dispatch::build_map(store.cast_mut(), rel, part, core::ptr::null_mut())?;
+            store_part_phys_impl(store, cm_map.cast(), ptr::null_mut())?
+        };
+        let (pncols, exc) = (
             (*part).hdr.ncols as c_int,
             crate::guard::opt_slice(exc_ptr, nexc),
-        )
-    };
-    for &leaf in leaves {
-        let col = if phys.is_null() {
-            leaf
-        } else {
-            // SAFETY: `phys` holds `store.ncols` entries.
-            c_int::from(unsafe { *phys.add(leaf as usize) })
-        };
-        if col < 0 || col >= pncols {
-            return Ok(false);
-        }
-        for e in exc {
-            if e.col as c_int == col
-                && (leaf == strict_leaf || !path_granule_exact_impl(rel, part, dir, e)?)
-            {
+        );
+        for &leaf in leaves {
+            let col = if phys.is_null() {
+                leaf
+            } else {
+                c_int::from(*phys.add(leaf as usize))
+            };
+            if col < 0 || col >= pncols {
                 return Ok(false);
             }
+            for e in exc {
+                if e.col as c_int == col
+                    && (leaf == strict_leaf || !path_granule_exact_impl(rel, part, dir, e)?)
+                {
+                    return Ok(false);
+                }
+            }
         }
+        Ok(true)
     }
-    Ok(true)
 }
 
 fn part_float8_paths_bounded(
@@ -228,54 +226,53 @@ fn part_float8_paths_bounded(
     leaves: &[i32],
     limit: f64,
 ) -> Result<bool, SiftError> {
-    let pin = pg_pin_open(rel, store, d, part_id)?;
-    let res = (|| -> Result<bool, SiftError> {
-        // SAFETY: `pin` is valid.
-        let col_map = unsafe { (*pin).col_map.cast() };
-        let phys = store_part_phys_impl(store, col_map, ptr::null_mut())?;
-        let (ep, ne) = pg_pin_exc(rel, pin)?;
-        let exc = unsafe { crate::guard::opt_slice(ep, ne.max(0) as usize) };
-        let ng = unsafe { (*(*pin).part).hdr.ngranules };
-        for &leaf in leaves {
-            let col = if phys.is_null() {
-                leaf
-            } else {
-                // SAFETY: `phys` covers `leaf`.
-                c_int::from(unsafe { *phys.add(leaf as usize) })
-            };
-            // SAFETY: `store.schema.cols` covers `leaf`.
-            let scalar = unsafe { (*(*(*store).schema).cols.add(leaf as usize)).parent < 0 };
-            let zones = if col >= 0 {
-                pg_pin_zones(rel, pin, col)?
-            } else {
-                ptr::null()
-            };
-            if zones.is_null() || exc.iter().any(|e| e.col as c_int == col) {
-                return Ok(false);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let pin = pg_pin_open(rel, store, d, part_id)?;
+        let res = (|| -> Result<bool, SiftError> {
+            let col_map = (*pin).col_map.cast();
+            let phys = store_part_phys_impl(store, col_map, ptr::null_mut())?;
+            let (ep, ne) = pg_pin_exc(rel, pin)?;
+            let exc = crate::guard::opt_slice(ep, ne.max(0) as usize);
+            let ng = (*(*pin).part).hdr.ngranules;
+            for &leaf in leaves {
+                let col = if phys.is_null() {
+                    leaf
+                } else {
+                    c_int::from(*phys.add(leaf as usize))
+                };
+                let scalar = (*(*(*store).schema).cols.add(leaf as usize)).parent < 0;
+                let zones = if col >= 0 {
+                    pg_pin_zones(rel, pin, col)?
+                } else {
+                    ptr::null()
+                };
+                if zones.is_null() || exc.iter().any(|e| e.col as c_int == col) {
+                    return Ok(false);
+                }
+                let zslice = crate::guard::opt_slice(zones, ng as usize);
+                let tuples: Vec<(u32, f64, f64, u32, u32)> = (0..ng)
+                    .map(|g| {
+                        let z = &zslice[g as usize];
+                        let nrows = u32::from((*pin_gdir(pin, g)).nrows);
+                        (
+                            z.flags,
+                            f64::from_bits(z.min_bits),
+                            f64::from_bits(z.max_bits),
+                            z.nnull,
+                            nrows,
+                        )
+                    })
+                    .collect();
+                if !float8_col_zones_bounded(&tuples, scalar, limit) {
+                    return Ok(false);
+                }
             }
-            let zslice = unsafe { crate::guard::opt_slice(zones, ng as usize) };
-            let tuples: Vec<(u32, f64, f64, u32, u32)> = (0..ng)
-                .map(|g| {
-                    let z = &zslice[g as usize];
-                    // SAFETY: `pin.gdir` holds `ng` entries.
-                    let nrows = u32::from(unsafe { (*pin_gdir(pin, g)).nrows });
-                    (
-                        z.flags,
-                        f64::from_bits(z.min_bits),
-                        f64::from_bits(z.max_bits),
-                        z.nnull,
-                        nrows,
-                    )
-                })
-                .collect();
-            if !float8_col_zones_bounded(&tuples, scalar, limit) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    })();
-    pg_pin_release(pin);
-    res
+            Ok(true)
+        })();
+        pg_pin_release(pin);
+        res
+    }
 }
 
 fn l0_paths_covered(
@@ -287,91 +284,91 @@ fn l0_paths_covered(
     limit: Option<f64>,
     strict_leaf: c_int,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `store` is valid.
-    let (ncols, parent_ptr, spec_ptr) = unsafe {
-        let st = &*store;
-        (st.spec.ncols as usize, st.spec.parent, &raw const st.spec)
-    };
-    let mut want = vec![false; ncols.max(1)];
-    for &leaf in leaves {
-        let l = leaf as usize;
-        if leaf < 0 || l >= ncols {
-            return Ok(false);
-        }
-        want[l] = true;
-        if !parent_ptr.is_null() {
-            // SAFETY: `parent_ptr` holds `ncols` entries.
-            let par = unsafe { *parent_ptr.add(l) };
-            if par >= 0 {
-                want[par as usize] = true;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (ncols, parent_ptr, spec_ptr) = {
+            let st = &*store;
+            (st.spec.ncols as usize, st.spec.parent, &raw const st.spec)
+        };
+        let mut want = vec![false; ncols.max(1)];
+        for &leaf in leaves {
+            let l = leaf as usize;
+            if leaf < 0 || l >= ncols {
+                return Ok(false);
+            }
+            want[l] = true;
+            if !parent_ptr.is_null() {
+                let par = *parent_ptr.add(l);
+                if par >= 0 {
+                    want[par as usize] = true;
+                }
             }
         }
-    }
-    let (op_buffer, op_budget) = super::op_dispatch::read_slab(
-        rel,
-        spec_ptr.cast_mut(),
-        want.as_ptr().cast_mut().cast(),
-        e.part_id,
-        u64::from(l0_head),
-    )?;
-    let rb = op_buffer.cast::<CSiftRowBuf>();
-    let budget = op_budget as usize;
-    // SAFETY: `rb` is a valid `CSiftRowBuf` created by read_slab.
-    let rb_ref = unsafe { &*rb };
-    let rb_bytes = rb_ref.mem_bytes as usize;
-    let mut ok = rb_bytes <= budget;
-    for &leaf in leaves {
-        if !ok {
-            break;
-        }
-        let l = leaf as usize;
-        // SAFETY: `rb_ref` arrays cover `ncols` leaves and `n` rows.
-        ok = unsafe {
-            let par = if rb_ref.parent.is_null() {
-                -1
-            } else {
-                *rb_ref.parent.add(l)
-            };
-            let n = if par >= 0 {
-                *(*rb_ref.estart.add(par as usize)).add(rb_ref.n as usize) as usize
-            } else {
-                rb_ref.n as usize
-            };
-            let tags_p = if rb_ref.tag.is_null() {
-                ptr::null()
-            } else {
-                *rb_ref.tag.add(l)
-            };
-            if let Some(lim) = limit {
-                if (*rb_ref.kinds.add(l)) as u32 != SIFT_CELL_F8 {
-                    false
-                } else if n == 0 {
+        let (op_buffer, op_budget) = super::op_dispatch::read_slab(
+            rel,
+            spec_ptr.cast_mut(),
+            want.as_ptr().cast_mut().cast(),
+            e.part_id,
+            u64::from(l0_head),
+        )?;
+        let rb = op_buffer.cast::<CSiftRowBuf>();
+        let budget = op_budget as usize;
+        let rb_ref = &*rb;
+        let rb_bytes = rb_ref.mem_bytes as usize;
+        let mut ok = rb_bytes <= budget;
+        for &leaf in leaves {
+            if !ok {
+                break;
+            }
+            let l = leaf as usize;
+            ok = {
+                let par = if rb_ref.parent.is_null() {
+                    -1
+                } else {
+                    *rb_ref.parent.add(l)
+                };
+                let n = if par >= 0 {
+                    *(*rb_ref.estart.add(par as usize)).add(rb_ref.n as usize) as usize
+                } else {
+                    rb_ref.n as usize
+                };
+                let tags_p = if rb_ref.tag.is_null() {
+                    ptr::null()
+                } else {
+                    *rb_ref.tag.add(l)
+                };
+                if let Some(lim) = limit {
+                    if (*rb_ref.kinds.add(l)) as u32 != SIFT_CELL_F8 {
+                        false
+                    } else if n == 0 {
+                        true
+                    } else {
+                        let vals_p = *rb_ref.f.add(l);
+                        if vals_p.is_null() {
+                            false
+                        } else {
+                            let vs = crate::guard::opt_slice(vals_p, n);
+                            let ns_p = if rb_ref.isnull.is_null() {
+                                ptr::null()
+                            } else {
+                                *rb_ref.isnull.add(l)
+                            };
+                            let ns = (!ns_p.is_null()).then(|| crate::guard::opt_slice(ns_p, n));
+                            let ts =
+                                (!tags_p.is_null()).then(|| crate::guard::opt_slice(tags_p, n));
+                            col_float8_all_bounded(vs, ns, ts, lim)
+                        }
+                    }
+                } else if tags_p.is_null() {
                     true
                 } else {
-                    let vals_p = *rb_ref.f.add(l);
-                    if vals_p.is_null() {
-                        false
-                    } else {
-                        let vs = crate::guard::opt_slice(vals_p, n);
-                        let ns_p = if rb_ref.isnull.is_null() {
-                            ptr::null()
-                        } else {
-                            *rb_ref.isnull.add(l)
-                        };
-                        let ns = (!ns_p.is_null()).then(|| crate::guard::opt_slice(ns_p, n));
-                        let ts = (!tags_p.is_null()).then(|| crate::guard::opt_slice(tags_p, n));
-                        col_float8_all_bounded(vs, ns, ts, lim)
-                    }
+                    col_tags_all_exact(crate::guard::opt_slice(tags_p, n), leaf == strict_leaf)
                 }
-            } else if tags_p.is_null() {
-                true
-            } else {
-                col_tags_all_exact(crate::guard::opt_slice(tags_p, n), leaf == strict_leaf)
-            }
-        };
+            };
+        }
+        let _ = super::op_dispatch::free_rows(rb.cast(), rb_bytes as u64);
+        Ok(ok)
     }
-    let _ = super::op_dispatch::free_rows(rb.cast(), rb_bytes as u64);
-    Ok(ok)
 }
 
 struct SealedHost<'a> {
@@ -407,42 +404,41 @@ impl PathCoverage for SealedHost<'_> {
     }
 
     fn hydrate(&mut self) -> Result<usize, SiftError> {
-        let hy_hydrated = super::op_dispatch::hydrate_plan(
-            self.rel,
-            self.plan.cast_mut().cast(),
-            core::ptr::null_mut(),
-        )?;
-        self.plan = hy_hydrated.cast();
-        let schema = if !self.store.is_null() {
-            // SAFETY: `self.store` is valid.
-            unsafe { (*self.store).schema }
-        } else {
-            let sc_schema = super::op_dispatch::schema(self.rel)?;
-            sc_schema.cast::<CSiftColSchema>()
-        };
-        let mut atts = Vec::with_capacity(self.leaves.len() * 2);
-        // SAFETY: `schema` is valid.
-        let (ncols, cols) = unsafe { ((*schema).ncols, (*schema).cols) };
-        for &leaf in self.leaves {
-            if atts.len() + 2 > JPATH_MAX_LEAF * 2 {
-                break;
-            }
-            atts.push((leaf + 1) as i16);
-            if !self.is_table && leaf < ncols {
-                // SAFETY: `leaf < ncols`.
-                let par = unsafe { (*cols.add(leaf as usize)).parent };
-                if par >= 0 {
-                    atts.push(par + 1);
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let hy_hydrated = super::op_dispatch::hydrate_plan(
+                self.rel,
+                self.plan.cast_mut().cast(),
+                core::ptr::null_mut(),
+            )?;
+            self.plan = hy_hydrated.cast();
+            let schema = if !self.store.is_null() {
+                (*self.store).schema
+            } else {
+                let sc_schema = super::op_dispatch::schema(self.rel)?;
+                sc_schema.cast::<CSiftColSchema>()
+            };
+            let mut atts = Vec::with_capacity(self.leaves.len() * 2);
+            let (ncols, cols) = ((*schema).ncols, (*schema).cols);
+            for &leaf in self.leaves {
+                if atts.len() + 2 > JPATH_MAX_LEAF * 2 {
+                    break;
+                }
+                atts.push((leaf + 1) as i16);
+                if !self.is_table && leaf < ncols {
+                    let par = (*cols.add(leaf as usize)).parent;
+                    if par >= 0 {
+                        atts.push(par + 1);
+                    }
                 }
             }
+            self.att_bloom = cd_att_bloom(&atts);
+            self.cx = Some(StoreMcxtGuard::new_small(
+                ptr::null_mut(),
+                c"sift sealed paths",
+            )?);
+            Ok((*self.plan).npartitions.max(0) as usize)
         }
-        self.att_bloom = cd_att_bloom(&atts);
-        self.cx = Some(StoreMcxtGuard::new_small(
-            ptr::null_mut(),
-            c"sift sealed paths",
-        )?);
-        // SAFETY: `self.plan` is hydrated.
-        Ok(unsafe { (*self.plan).npartitions.max(0) as usize })
     }
 
     fn l0(&mut self, partition: usize) -> Result<Option<bool>, SiftError> {

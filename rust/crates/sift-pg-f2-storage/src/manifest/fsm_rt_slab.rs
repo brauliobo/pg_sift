@@ -138,7 +138,7 @@ fn claim_slab_record(c: &mut CFsmCtx, split: bool) -> Result<u32, SiftError> {
     } else {
         e.start = unsafe { sift_fsm_high_water(c) };
         high_water_check_inner(e.start, nblocks)?;
-        unsafe { set_high_water_inner(c, &mut x.raw, e.start + nblocks)? };
+        set_high_water_inner(c, &mut x.raw, e.start + nblocks)?;
     }
     unsafe { sift_f2_pg_point_try(c"sift-fsm-claim-slab".as_ptr()) }?;
     let mut d = unsafe { dir_read_inner(c.rel, root, &mut x.raw)? };
@@ -155,7 +155,7 @@ fn claim_slab_record(c: &mut CFsmCtx, split: bool) -> Result<u32, SiftError> {
             release_mvcc_in_inner(c.rel, &mut x.raw, root, &[rest], 0)?;
         }
         if emptied != INVALID_BLOCK_NUMBER && unsafe { sift_fsm_dir_fits(&d, emptied) } {
-            unsafe { dir_put_inner(&mut d, emptied)? };
+            dir_put_inner(&mut d, emptied)?;
             emptied = INVALID_BLOCK_NUMBER;
         }
         Ok(Some(emptied))
@@ -348,8 +348,8 @@ pub(crate) fn alloc_meta_batch_inner(
     }
     let mut lo = 0u32;
     let mut mask = 0u32;
-    unsafe { sift_fsm_slab_take_window(rel, &mut x.raw, root, limit, &mut lo, &mut mask) };
     unsafe {
+        sift_fsm_slab_take_window(rel, &mut x.raw, root, limit, &mut lo, &mut mask);
         let m = fsm_meta_mut(root);
         m.pool_lo = lo;
         m.pool_mask = mask;

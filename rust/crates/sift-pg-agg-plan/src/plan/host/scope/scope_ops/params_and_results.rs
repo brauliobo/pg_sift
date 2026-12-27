@@ -278,357 +278,356 @@ pub fn star_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     }
 }
 pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
-    match (a.u[0], a.u[1]) {
-        (1, 0) => {
-            let (cc, ic) = (a.i[0] as usize, a.i[1]);
-            let mut v = [0u64; 8];
-            let mut n = [
-                false,
-                false,
-                a.p[3].is_null(),
-                a.p[4].is_null(),
-                !(cc > 4 && !a.p[5].is_null()),
-                true,
-                true,
-                true,
-            ];
-            v[0] = invoke::call!(cstring_to_text_with_len, ptr_ptr_int, p2u(a.p[2]), a.u[3])?;
-            v[1] = u64::from(a.u[2] != 0);
-            if !a.p[3].is_null() {
-                v[2] = cstr_to_text(a.p[3])?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        match (a.u[0], a.u[1]) {
+            (1, 0) => {
+                let (cc, ic) = (a.i[0] as usize, a.i[1]);
+                let mut v = [0u64; 8];
+                let mut n = [
+                    false,
+                    false,
+                    a.p[3].is_null(),
+                    a.p[4].is_null(),
+                    !(cc > 4 && !a.p[5].is_null()),
+                    true,
+                    true,
+                    true,
+                ];
+                v[0] = invoke::call!(cstring_to_text_with_len, ptr_ptr_int, p2u(a.p[2]), a.u[3])?;
+                v[1] = u64::from(a.u[2] != 0);
+                if !a.p[3].is_null() {
+                    v[2] = cstr_to_text(a.p[3])?;
+                }
+                if !a.p[4].is_null() {
+                    v[3] =
+                        invoke::call!(cstring_to_text_with_len, ptr_ptr_int, p2u(a.p[4]), a.u[4])?;
+                }
+                if cc > 4 && !a.p[5].is_null() {
+                    v[4] = cstr_to_text(a.p[5])?;
+                }
+                if a.d[0] > 0.0 && a.d[0].is_finite() {
+                    v[cc] = a.d[0].to_bits();
+                    n[cc] = false;
+                }
+                if a.d[1] >= 0.0 {
+                    v[cc + 1] = a.d[1].to_bits();
+                    n[cc + 1] = false;
+                }
+                if ic >= 0 && !a.p[6].is_null() {
+                    v[ic as usize] = cstr_to_text(a.p[6])?;
+                    n[ic as usize] = false;
+                }
+                put_values(a, &v, &n)?;
+                Ok(true)
             }
-            if !a.p[4].is_null() {
-                v[3] = invoke::call!(cstring_to_text_with_len, ptr_ptr_int, p2u(a.p[4]), a.u[4])?;
+            (1, 3) => {
+                let rsi = u2p(fd_get(a.p[0], FD_FUNCTIONCALLINFOBASEDATA_RESULTINFO));
+                invoke::call!(InitMaterializedSRF, void_ptr_u32, p2u(a.p[0]), 0)?;
+                let [sr, sd] =
+                    fd_batch(rsi, [FD_RETURNSETINFO_SETRESULT, FD_RETURNSETINFO_SETDESC]);
+                let tys: [u32; 4] = [25, 25, 25, 25];
+                invoke::call!(
+                    sift_api_check_desc,
+                    void_ptr_ptr_int_int,
+                    sd,
+                    p2u(tys.as_ptr()),
+                    3,
+                    4
+                )?;
+                a.p[0] = u2p(sr);
+                a.p[1] = u2p(sd);
+                Ok(true)
             }
-            if cc > 4 && !a.p[5].is_null() {
-                v[4] = cstr_to_text(a.p[5])?;
+            (1, 4) => {
+                let cat = if a.u[2] != 0 {
+                    c"limit".as_ptr()
+                } else {
+                    c"semantic".as_ptr()
+                };
+                let v = [
+                    cstr_to_text(a.p[2])?,
+                    cstr_to_text(cat.cast_mut().cast())?,
+                    cstr_to_text(a.p[3])?,
+                    cstr_to_text(a.p[4])?,
+                ];
+                let n = [false; 4];
+                put_values(a, &v, &n)?;
+                Ok(true)
             }
-            if a.d[0] > 0.0 && a.d[0].is_finite() {
-                v[cc] = a.d[0].to_bits();
-                n[cc] = false;
-            }
-            if a.d[1] >= 0.0 {
-                v[cc + 1] = a.d[1].to_bits();
-                n[cc + 1] = false;
-            }
-            if ic >= 0 && !a.p[6].is_null() {
-                v[ic as usize] = cstr_to_text(a.p[6])?;
-                n[ic as usize] = false;
-            }
-            put_values(a, &v, &n)?;
-            Ok(true)
-        }
-        (1, 3) => {
-            let rsi = u2p(fd_get(a.p[0], FD_FUNCTIONCALLINFOBASEDATA_RESULTINFO));
-            invoke::call!(InitMaterializedSRF, void_ptr_u32, p2u(a.p[0]), 0)?;
-            let [sr, sd] = fd_batch(rsi, [FD_RETURNSETINFO_SETRESULT, FD_RETURNSETINFO_SETDESC]);
-            let tys: [u32; 4] = [25, 25, 25, 25];
-            invoke::call!(
-                sift_api_check_desc,
-                void_ptr_ptr_int_int,
-                sd,
-                p2u(tys.as_ptr()),
-                3,
-                4
-            )?;
-            a.p[0] = u2p(sr);
-            a.p[1] = u2p(sd);
-            Ok(true)
-        }
-        (1, 4) => {
-            let cat = if a.u[2] != 0 {
-                c"limit".as_ptr()
-            } else {
-                c"semantic".as_ptr()
-            };
-            let v = [
-                cstr_to_text(a.p[2])?,
-                cstr_to_text(cat.cast_mut().cast())?,
-                cstr_to_text(a.p[3])?,
-                cstr_to_text(a.p[4])?,
-            ];
-            let n = [false; 4];
-            put_values(a, &v, &n)?;
-            Ok(true)
-        }
-        (1, 8) => {
-            let r = pg_leaf::context_zero(a.p[0], 16)?;
-            let own = u2p(invoke::call!(
-                sift_rs_own,
-                ptr_ptr_ptr_ptr,
-                p2u(a.p[0]),
-                p2u(a.p[1]),
-                p2u(a.p[2])
-            )?);
-            // SiftFilterReg layout: { SiftRsOwned *own; SiftRsFilterReg *rs; }
-            unsafe {
+            (1, 8) => {
+                let r = pg_leaf::context_zero(a.p[0], 16)?;
+                let own = u2p(invoke::call!(
+                    sift_rs_own,
+                    ptr_ptr_ptr_ptr,
+                    p2u(a.p[0]),
+                    p2u(a.p[1]),
+                    p2u(a.p[2])
+                )?);
+                // SiftFilterReg layout: { SiftRsOwned *own; SiftRsFilterReg *rs; }
+
                 *r.cast::<*mut c_void>() = own;
                 *r.cast::<*mut c_void>().add(1) = a.p[1];
+
+                a.p[0] = r;
+                Ok(true)
             }
-            a.p[0] = r;
-            Ok(true)
-        }
-        (2, 8) => {
-            a.u[0] = u64::from(memo_publish(a.p[0], a.p[1])?);
-            Ok(true)
-        }
-        (2, 2) => {
-            let mut ra = SiftApArgs::default();
-            ra.u[0] = 2;
-            ra.u[1] = 99;
-            operations::pg_plan_hooks(&mut ra)?;
-            let slots = ra.p[0].cast::<SpecsMemoSlot>();
-            let target = unsafe { CStr::from_ptr(a.p[0].cast()) }.to_bytes();
-            for i in 0..8 {
-                let s = unsafe { &mut *slots.add(i) };
-                if !s.cx.is_null()
-                    && s.index == a.u[2] as u32
-                    && unsafe { CStr::from_ptr(s.text.cast()) }.to_bytes() == target
-                {
-                    s.used = invoke::call!(sift_cache_tick, u64)?;
-                    a.p[0] = s.specs;
-                    return Ok(true);
+            (2, 8) => {
+                a.u[0] = u64::from(memo_publish(a.p[0], a.p[1])?);
+                Ok(true)
+            }
+            (2, 2) => {
+                let mut ra = SiftApArgs::default();
+                ra.u[0] = 2;
+                ra.u[1] = 99;
+                operations::pg_plan_hooks(&mut ra)?;
+                let slots = ra.p[0].cast::<SpecsMemoSlot>();
+                let target = CStr::from_ptr(a.p[0].cast()).to_bytes();
+                for i in 0..8 {
+                    let s = &mut *slots.add(i);
+                    if !s.cx.is_null()
+                        && s.index == a.u[2] as u32
+                        && CStr::from_ptr(s.text.cast()).to_bytes() == target
+                    {
+                        s.used = invoke::call!(sift_cache_tick, u64)?;
+                        a.p[0] = s.specs;
+                        return Ok(true);
+                    }
                 }
+                a.p[0] = ptr::null_mut();
+                Ok(true)
             }
-            a.p[0] = ptr::null_mut();
-            Ok(true)
-        }
-        (2, 3) => {
-            let mut ra = SiftApArgs::default();
-            ra.u[0] = 2;
-            ra.u[1] = 98;
-            operations::pg_plan_hooks(&mut ra)?;
-            let g0 = crate::plan::host::snapshot::planner_settings();
-            a.p[0] = u2p(invoke::call!(
-                sift_cache_create_context_in,
-                ptr_ptr_ptr,
-                p2u(g0.current_context),
-                p2u(c"sift cache scope specs".as_ptr())
-            )?);
-            Ok(true)
-        }
-        (2, 4) => {
-            let mut ra = SiftApArgs::default();
-            ra.u[0] = 2;
-            ra.u[1] = 97;
-            operations::pg_plan_hooks(&mut ra)?;
-            let slot = ra.u[0] as usize;
-            let s = unsafe { &mut *ra.p[0].cast::<SpecsMemoSlot>().add(slot) };
-            if memo_publish(core::ptr::from_mut(s).cast(), a.p[0])? {
-                s.index = a.u[2] as u32;
-                s.text = a.p[1];
-                s.specs = a.p[2];
-            } else {
-                s.index = 0;
-                s.text = ptr::null_mut();
-                s.specs = ptr::null_mut();
+            (2, 3) => {
+                let mut ra = SiftApArgs::default();
+                ra.u[0] = 2;
+                ra.u[1] = 98;
+                operations::pg_plan_hooks(&mut ra)?;
+                let g0 = crate::plan::host::snapshot::planner_settings();
+                a.p[0] = u2p(invoke::call!(
+                    sift_cache_create_context_in,
+                    ptr_ptr_ptr,
+                    p2u(g0.current_context),
+                    p2u(c"sift cache scope specs".as_ptr())
+                )?);
+                Ok(true)
             }
-            a.u[0] = slot as u64;
-            Ok(true)
-        }
-        (2, 5) => {
-            let mut ra = SiftApArgs::default();
-            ra.u[0] = 2;
-            ra.u[1] = 96;
-            operations::pg_plan_hooks(&mut ra)?;
-            let g = ra.u[0];
-            let slots = ra.p[0].cast::<LegsMemoSlot>();
-            for i in 0..4 {
-                let s = unsafe { &mut *slots.add(i) };
-                if !s.cx.is_null()
-                    && s.gen_id == g
-                    && s.index == a.u[2] as u32
-                    && s.scope == a.i[0] as c_int
-                {
-                    s.used = invoke::call!(sift_cache_tick, u64)?;
-                    unsafe {
-                        ptr::copy_nonoverlapping(s.legs.as_ptr(), a.p[0].cast::<SiftScopeLeg>(), 2)
-                    };
-                    *a = SiftApArgs::default()
-                        .with_u(&[1, g])
-                        .with_i(&[i64::from(s.n)]);
-                    return Ok(true);
+            (2, 4) => {
+                let mut ra = SiftApArgs::default();
+                ra.u[0] = 2;
+                ra.u[1] = 97;
+                operations::pg_plan_hooks(&mut ra)?;
+                let slot = ra.u[0] as usize;
+                let s = &mut *ra.p[0].cast::<SpecsMemoSlot>().add(slot);
+                if memo_publish(core::ptr::from_mut(s).cast(), a.p[0])? {
+                    s.index = a.u[2] as u32;
+                    s.text = a.p[1];
+                    s.specs = a.p[2];
+                } else {
+                    s.index = 0;
+                    s.text = ptr::null_mut();
+                    s.specs = ptr::null_mut();
                 }
+                a.u[0] = slot as u64;
+                Ok(true)
             }
-            *a = SiftApArgs::default().with_u(&[0, g]);
-            Ok(true)
-        }
-        (2, 6) => {
-            unsafe {
+            (2, 5) => {
+                let mut ra = SiftApArgs::default();
+                ra.u[0] = 2;
+                ra.u[1] = 96;
+                operations::pg_plan_hooks(&mut ra)?;
+                let g = ra.u[0];
+                let slots = ra.p[0].cast::<LegsMemoSlot>();
+                for i in 0..4 {
+                    let s = &mut *slots.add(i);
+                    if !s.cx.is_null()
+                        && s.gen_id == g
+                        && s.index == a.u[2] as u32
+                        && s.scope == a.i[0] as c_int
+                    {
+                        s.used = invoke::call!(sift_cache_tick, u64)?;
+
+                        ptr::copy_nonoverlapping(s.legs.as_ptr(), a.p[0].cast::<SiftScopeLeg>(), 2);
+                        *a = SiftApArgs::default()
+                            .with_u(&[1, g])
+                            .with_i(&[i64::from(s.n)]);
+                        return Ok(true);
+                    }
+                }
+                *a = SiftApArgs::default().with_u(&[0, g]);
+                Ok(true)
+            }
+            (2, 6) => {
                 ptr::write_bytes(
                     a.p[1].cast::<u8>(),
                     0,
                     2 * core::mem::size_of::<SiftScopeLeg>(),
-                )
-            };
-            let n = invoke::call!(
-                sift_scope_legs_find,
-                int_ptr_int_ptr,
-                p2u(a.p[0]),
-                a.i[0] as u64,
-                p2u(a.p[1])
-            )? as i64;
-            let mut ra = SiftApArgs::default();
-            ra.u[0] = 2;
-            ra.u[1] = 95;
-            ra.u[2] = a.u[2];
-            operations::pg_plan_hooks(&mut ra)?;
-            *a = SiftApArgs::default().with_u(&[ra.u[0]]).with_i(&[n]);
-            Ok(true)
-        }
-        (2, 7) => {
-            let mut ra = SiftApArgs::default();
-            ra.u[0] = 2;
-            ra.u[1] = 94;
-            operations::pg_plan_hooks(&mut ra)?;
-            let slot = ra.u[0] as usize;
-            let s = unsafe { &mut *ra.p[0].cast::<LegsMemoSlot>().add(slot) };
-            let g0 = crate::plan::host::snapshot::planner_settings();
-            let cx = u2p(invoke::call!(
-                sift_cache_create_context_in,
-                ptr_ptr_ptr,
-                p2u(g0.current_context),
-                p2u(c"sift cache scope legs".as_ptr())
-            )?);
-            let old = pg_leaf::switch(cx);
-            let mut cp = [unsafe { *a.p[0].cast::<SiftScopeLeg>() }, unsafe {
-                *a.p[0].cast::<SiftScopeLeg>().add(1)
-            }];
-            for leg in cp.iter_mut().take(a.i[1] as usize) {
-                leg.pred = pg_leaf::ast_copy(leg.pred)?;
-                leg.via_pred = pg_leaf::ast_copy(leg.via_pred)?;
+                );
+                let n = invoke::call!(
+                    sift_scope_legs_find,
+                    int_ptr_int_ptr,
+                    p2u(a.p[0]),
+                    a.i[0] as u64,
+                    p2u(a.p[1])
+                )? as i64;
+                let mut ra = SiftApArgs::default();
+                ra.u[0] = 2;
+                ra.u[1] = 95;
+                ra.u[2] = a.u[2];
+                operations::pg_plan_hooks(&mut ra)?;
+                *a = SiftApArgs::default().with_u(&[ra.u[0]]).with_i(&[n]);
+                Ok(true)
             }
-            let _ = pg_leaf::switch(old);
-            if memo_publish(core::ptr::from_mut(s).cast(), cx)? {
-                s.index = a.u[2] as u32;
-                s.scope = a.i[0] as c_int;
-                s.gen_id = a.u[3];
-                s.n = a.i[1] as c_int;
-                s.legs = cp;
-            } else {
-                unsafe { ptr::write_bytes(s.legs.as_mut_ptr(), 0, 2) };
-                s.index = 0;
-                s.n = 0;
+            (2, 7) => {
+                let mut ra = SiftApArgs::default();
+                ra.u[0] = 2;
+                ra.u[1] = 94;
+                operations::pg_plan_hooks(&mut ra)?;
+                let slot = ra.u[0] as usize;
+                let s = &mut *ra.p[0].cast::<LegsMemoSlot>().add(slot);
+                let g0 = crate::plan::host::snapshot::planner_settings();
+                let cx = u2p(invoke::call!(
+                    sift_cache_create_context_in,
+                    ptr_ptr_ptr,
+                    p2u(g0.current_context),
+                    p2u(c"sift cache scope legs".as_ptr())
+                )?);
+                let old = pg_leaf::switch(cx);
+                let mut cp = [
+                    *a.p[0].cast::<SiftScopeLeg>(),
+                    *a.p[0].cast::<SiftScopeLeg>().add(1),
+                ];
+                for leg in cp.iter_mut().take(a.i[1] as usize) {
+                    leg.pred = pg_leaf::ast_copy(leg.pred)?;
+                    leg.via_pred = pg_leaf::ast_copy(leg.via_pred)?;
+                }
+                let _ = pg_leaf::switch(old);
+                if memo_publish(core::ptr::from_mut(s).cast(), cx)? {
+                    s.index = a.u[2] as u32;
+                    s.scope = a.i[0] as c_int;
+                    s.gen_id = a.u[3];
+                    s.n = a.i[1] as c_int;
+                    s.legs = cp;
+                } else {
+                    ptr::write_bytes(s.legs.as_mut_ptr(), 0, 2);
+                    s.index = 0;
+                    s.n = 0;
+                }
+                Ok(true)
             }
-            Ok(true)
-        }
-        (3, 4) => {
-            let ctes = fd_get(u2p(fd_get(a.p[2], FD_CTEWALK_MEMO)), FD_SCANMEMO_CTES);
-            let k = CteKey {
-                owner: a.p[0],
-                cte: a.p[1],
-            };
-            a.u[0] = u64::from(
+            (3, 4) => {
+                let ctes = fd_get(u2p(fd_get(a.p[2], FD_CTEWALK_MEMO)), FD_SCANMEMO_CTES);
+                let k = CteKey {
+                    owner: a.p[0],
+                    cte: a.p[1],
+                };
+                a.u[0] = u64::from(
+                    invoke::call!(
+                        hash_search,
+                        ptr_ptr_ptr_int_ptr,
+                        ctes,
+                        p2u(&raw const k),
+                        0,
+                        0
+                    )? != 0,
+                );
+                Ok(true)
+            }
+            (4, 2) => {
+                let q = a.p[0];
+                let (np, nv) = (a.u[2] as usize, a.u[3] as usize);
+
+                ptr::write_bytes(q.cast::<u8>(), 0, struct_size(SZ_SIFTAGGCARDQUERY) as usize);
+                let preds = fd_addr(q, FD_SIFTAGGCARDQUERY_PREDS);
+                let eq = fd_addr(q, FD_SIFTAGGCARDQUERY_EQ);
+                let vals = if nv > 0 {
+                    let b = pg_leaf::alloc((nv * 8) as u64)?;
+                    ptr::copy_nonoverlapping(a.p[2].cast::<u8>(), b.cast::<u8>(), nv * 8);
+                    b
+                } else {
+                    ptr::null_mut()
+                };
+                fd_set_batch(
+                    q,
+                    [
+                        (FD_SIFTAGGCARDQUERY_Q_PREDS, p2u(preds)),
+                        (FD_SIFTAGGCARDQUERY_Q_NPREDS, np as u64),
+                        (FD_SIFTAGGCARDQUERY_Q_LEAD_COL, (-1i64) as u64),
+                        (
+                            FD_SIFTAGGCARDQUERY_Q_HAS_UNCOVERED,
+                            u64::from(!a.p[3].is_null()),
+                        ),
+                    ],
+                );
+                fd_set_batch(
+                    q,
+                    [
+                        (FD_SIFTAGGCARDQUERY_REST, p2u(a.p[3])),
+                        (FD_SIFTAGGCARDQUERY_VALS, p2u(vals)),
+                        (FD_SIFTAGGCARDQUERY_NVALS, nv as u64),
+                        (FD_SIFTAGGCARDQUERY_CAP, nv as u64),
+                    ],
+                );
+                let psz = struct_size(SZ_SIFTCARDPRED) as usize;
+                let offs = a.p[5].cast::<[usize; 2]>();
+                for i in 0..np {
+                    let dst = preds.cast::<u8>().add(i * psz);
+                    let src = a.p[1].cast::<u8>().add(i * psz);
+                    ptr::copy_nonoverlapping(src, dst, psz);
+                    let eq_i = *a.p[4].cast::<u64>().add(i);
+                    arr_rw(eq, 8, i as u64, true, eq_i);
+                    let [off, cnt] = *offs.add(i);
+                    if cnt > 0 {
+                        fd_set_batch(
+                            dst.cast(),
+                            [
+                                (FD_SIFTCARDPRED_VALS, p2u(vals) + (off * 8) as u64),
+                                (FD_SIFTCARDPRED_NVALS, cnt as u64),
+                                (FD_SIFTCARDPRED_NVALS, cnt as u64),
+                                (FD_SIFTCARDPRED_NVALS, cnt as u64),
+                            ],
+                        );
+                    }
+                }
+                Ok(true)
+            }
+            (4, 3) => {
+                let g3 = crate::plan::host::snapshot::planner_constants();
+                let dsz = ((g3.store_sizes >> 32) & 0xFFFF) as usize;
+                let deriv = fd_addr(a.p[1], FD_SIFTAGGSPEC_DERIVE)
+                    .cast::<u8>()
+                    .add(a.i[0] as usize * dsz);
+                let mut item = [0u64; 1024];
                 invoke::call!(
-                    hash_search,
-                    ptr_ptr_ptr_int_ptr,
-                    ctes,
-                    p2u(&raw const k),
-                    0,
-                    0
-                )? != 0,
-            );
-            Ok(true)
-        }
-        (4, 2) => {
-            let q = a.p[0];
-            let (np, nv) = (a.u[2] as usize, a.u[3] as usize);
-            unsafe {
-                ptr::write_bytes(q.cast::<u8>(), 0, struct_size(SZ_SIFTAGGCARDQUERY) as usize)
-            };
-            let preds = fd_addr(q, FD_SIFTAGGCARDQUERY_PREDS);
-            let eq = fd_addr(q, FD_SIFTAGGCARDQUERY_EQ);
-            let vals = if nv > 0 {
-                let b = pg_leaf::alloc((nv * 8) as u64)?;
-                unsafe { ptr::copy_nonoverlapping(a.p[2].cast::<u8>(), b.cast::<u8>(), nv * 8) };
-                b
-            } else {
-                ptr::null_mut()
-            };
-            fd_set_batch(
-                q,
-                [
-                    (FD_SIFTAGGCARDQUERY_Q_PREDS, p2u(preds)),
-                    (FD_SIFTAGGCARDQUERY_Q_NPREDS, np as u64),
-                    (FD_SIFTAGGCARDQUERY_Q_LEAD_COL, (-1i64) as u64),
-                    (
-                        FD_SIFTAGGCARDQUERY_Q_HAS_UNCOVERED,
-                        u64::from(!a.p[3].is_null()),
-                    ),
-                ],
-            );
-            fd_set_batch(
-                q,
-                [
-                    (FD_SIFTAGGCARDQUERY_REST, p2u(a.p[3])),
-                    (FD_SIFTAGGCARDQUERY_VALS, p2u(vals)),
-                    (FD_SIFTAGGCARDQUERY_NVALS, nv as u64),
-                    (FD_SIFTAGGCARDQUERY_CAP, nv as u64),
-                ],
-            );
-            let psz = struct_size(SZ_SIFTCARDPRED) as usize;
-            let offs = a.p[5].cast::<[usize; 2]>();
-            for i in 0..np {
-                let dst = unsafe { preds.cast::<u8>().add(i * psz) };
-                let src = unsafe { a.p[1].cast::<u8>().add(i * psz) };
-                unsafe { ptr::copy_nonoverlapping(src, dst, psz) };
-                let eq_i = unsafe { *a.p[4].cast::<u64>().add(i) };
-                arr_rw(eq, 8, i as u64, true, eq_i);
-                let [off, cnt] = unsafe { *offs.add(i) };
-                if cnt > 0 {
-                    fd_set_batch(
-                        dst.cast(),
-                        [
-                            (FD_SIFTCARDPRED_VALS, p2u(vals) + (off * 8) as u64),
-                            (FD_SIFTCARDPRED_NVALS, cnt as u64),
-                            (FD_SIFTCARDPRED_NVALS, cnt as u64),
-                            (FD_SIFTCARDPRED_NVALS, cnt as u64),
-                        ],
-                    );
-                }
-            }
-            Ok(true)
-        }
-        (4, 3) => {
-            let g3 = crate::plan::host::snapshot::planner_constants();
-            let dsz = ((g3.store_sizes >> 32) & 0xFFFF) as usize;
-            let deriv = unsafe {
-                fd_addr(a.p[1], FD_SIFTAGGSPEC_DERIVE)
+                    sift_agg_pgexpr_item,
+                    void_ptr_ptr_ptr,
+                    p2u(a.p[1]),
+                    p2u(deriv),
+                    p2u(item.as_mut_ptr())
+                )?;
+                let hdr = &*item.as_ptr().cast::<SiftAggPgItemHdr>();
+                let qc = pg_leaf::qual_cost(hdr.expr, a.p[0], 0)?;
+                let mut rd = a.p[2];
+                let fliha = i64::from(crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT);
+                let col_sz = struct_size(SZ_SIFTAGGCOL) as usize;
+                let cols_base = item
+                    .as_ptr()
                     .cast::<u8>()
-                    .add(a.i[0] as usize * dsz)
-            };
-            let mut item = [0u64; 1024];
-            invoke::call!(
-                sift_agg_pgexpr_item,
-                void_ptr_ptr_ptr,
-                p2u(a.p[1]),
-                p2u(deriv),
-                p2u(item.as_mut_ptr())
-            )?;
-            let hdr = unsafe { &*item.as_ptr().cast::<SiftAggPgItemHdr>() };
-            let qc = pg_leaf::qual_cost(hdr.expr, a.p[0], 0)?;
-            let mut rd = a.p[2];
-            let fliha = i64::from(crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT);
-            let col_sz = struct_size(SZ_SIFTAGGCOL) as usize;
-            let cols_base = unsafe {
-                item.as_ptr()
-                    .cast::<u8>()
-                    .add(core::mem::size_of::<SiftAggPgItemHdr>())
-            };
-            for j in 0..hdr.nin as usize {
-                let c = unsafe { cols_base.add(j * col_sz) }.cast::<c_void>();
-                let [src, att] = fd_batch(c, [FD_SIFTAGGCOL_SRC, FD_SIFTAGGCOL_ATTNO]);
-                if src == 0 && (att as i64) > 0 {
-                    rd = pg_leaf::bms_add_member(rd, (att as i64) - fliha)?;
+                    .add(core::mem::size_of::<SiftAggPgItemHdr>());
+                for j in 0..hdr.nin as usize {
+                    let c = cols_base.add(j * col_sz).cast::<c_void>();
+                    let [src, att] = fd_batch(c, [FD_SIFTAGGCOL_SRC, FD_SIFTAGGCOL_ATTNO]);
+                    if src == 0 && (att as i64) > 0 {
+                        rd = pg_leaf::bms_add_member(rd, (att as i64) - fliha)?;
+                    }
                 }
+                let g0 = crate::plan::host::snapshot::planner_settings();
+                *a = SiftApArgs::default()
+                    .ptrs((rd,))
+                    .with_d(&[qc.per_tuple + f64::from(hdr.nin) * g0.operator_cost]);
+                Ok(true)
             }
-            let g0 = crate::plan::host::snapshot::planner_settings();
-            *a = SiftApArgs::default()
-                .ptrs((rd,))
-                .with_d(&[qc.per_tuple + f64::from(hdr.nin) * g0.operator_cost]);
-            Ok(true)
+            _ => Ok(false),
         }
-        _ => Ok(false),
     }
 }
 

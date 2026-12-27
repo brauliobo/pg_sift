@@ -134,9 +134,11 @@ unsafe fn colp_finish_part(
 ) -> Result<(), SiftError> {
     unsafe { pg_wt_finish(wt)? };
     let indexed = b.indexed;
-    let mut r = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 5, i32s_2: 3, p0: gate, f64s_0: reltuples, f64s_1: indexed);
-    unsafe { r.try_call()? };
-    unsafe { colb_free(b) };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let _r = unsafe {
+        pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 5, i32s_2: 3, p0: gate, f64s_0: reltuples, f64s_1: indexed).try_run()?
+    };
+    colb_free(b);
     Ok(())
 }
 
@@ -149,8 +151,9 @@ unsafe fn participate(
     info: *mut PgIndexInfo,
     snapshot: *mut HostSnap,
 ) -> Result<(), SiftError> {
-    let mut rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0: sh);
-    unsafe { rs.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rs =
+        unsafe { pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0: sh).try_run()? };
     let (nblocks, nsbs, budget, segcap, nlaunched, is_conc) = (
         rs.u32s_0,
         rs.u32s_1,
@@ -192,11 +195,13 @@ unsafe fn participate(
                 .map(|()| 0.0);
             }
             reltuples += unsafe { colb_scan_sb(&mut b, heap, info, snapshot, sb, nblocks)? };
-            let mut rf = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 2, p0: next_p);
-            unsafe { rf.try_call()? };
+            // SAFETY: caller upholds PG leaf call invariants.
+            let rf = unsafe {
+                pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 2, p0: next_p).try_run()?
+            };
             sb = rf.u32s_0;
         }
-        let ns = unsafe { colb_end(&mut b)? };
+        let ns = colb_end(&mut b)?;
         unsafe { *part_nsegs = ns };
         Ok(reltuples)
     })();
@@ -210,13 +215,16 @@ unsafe fn merge_slices(
     out: *mut SiftSegEntry,
     index: *mut HostRel,
 ) -> Result<(), SiftError> {
-    let mut rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 1, p0: sh);
-    unsafe { rs.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rs =
+        unsafe { pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 1, p0: sh).try_run()? };
     let (n, nslices, npart, nmax) = (rs.i32s_3, rs.i32s_4, rs.i32s_5, rs.u64s_0 as c_int);
     let (next_p, in_p) = (rs.p1, rs.p2);
     loop {
-        let mut rf = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 2, p0: next_p);
-        unsafe { rf.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let rf = unsafe {
+            pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 2, p0: next_p).try_run()?
+        };
         let i = rf.u32s_0;
         if i >= nslices as u32 {
             break;
@@ -237,26 +245,30 @@ unsafe fn colp_merge_impl(
     start: i64,
     partitions: bool,
 ) -> Result<bool, SiftError> {
-    let mut rent = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 0, b0: false);
-    unsafe { rent.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rent = unsafe { pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 0, b0: false).try_run()? };
     let ldr = rent.p0;
     let rwb = unsafe { pg::col_merge_writer_budget(nworkers + 1) }?;
     let nmax = unsafe {
         sift_rs_col_merge_slice_room(in_segs, n, rwb, nslices, SIFT_DIR_WIDE_MAX_I32 as u64)
     };
-    let mut rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7);
-    unsafe { rsz.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rsz = unsafe { pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()? };
     let sh_sz = rsz.u64s_2 as usize + (n as usize) * size_of::<SiftSegEntry>();
     let out_sz = (nslices as usize) * (nmax as usize) * size_of::<SiftSegEntry>();
-    let mut rsup = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 1, p0: ldr, p1: c"sift_col_merge_worker".as_ptr().cast_mut(), i32s_2: nworkers, u64s_0: sh_sz as u64, u64s_1: out_sz as u64, b1: false);
-    unsafe { rsup.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rsup = unsafe {
+        pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 1, p0: ldr, p1: c"sift_col_merge_worker".as_ptr().cast_mut(), i32s_2: nworkers, u64s_0: sh_sz as u64, u64s_1: out_sz as u64, b1: false).try_run()?
+    };
     if !rsup.b0 {
         return Ok(false);
     }
     let (sh, out) = (rsup.p3, rsup.p4.cast::<SiftSegEntry>());
     let im = unsafe { rel_meta_info(index)? };
-    let mut rinit = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 1, p0: sh, u32s_0: im.oid, i32s_3: n, i32s_4: nslices, i32s_5: nworkers + 1, u64s_0: nmax as u64, b0: true);
-    unsafe { rinit.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rinit = unsafe {
+        pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 1, p0: sh, u32s_0: im.oid, i32s_3: n, i32s_4: nslices, i32s_5: nworkers + 1, u64s_0: nmax as u64, b0: true).try_run()?
+    };
     let (next_p, in_dst) = (rinit.p1, rinit.p2.cast::<SiftSegEntry>());
     let mut rna = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 0, p0: next_p, u32s_0: 0);
     unsafe {
@@ -271,8 +283,9 @@ unsafe fn colp_merge_impl(
         return Ok(false);
     }
     unsafe { merge_slices(sh, out, index)? };
-    let mut rw = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: true);
-    unsafe { rw.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let _rw =
+        unsafe { pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: true).try_run()? };
     let made = unsafe { palloc_cur(out_sz.max(1), false)? }.cast::<SiftSegEntry>();
     let mut nout = 0i32;
     for i in 0..(nslices as usize * nmax as usize) {
@@ -282,8 +295,9 @@ unsafe fn colp_merge_impl(
             nout += 1;
         }
     }
-    let mut rend = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: false);
-    unsafe { rend.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let _rend =
+        unsafe { pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: false).try_run()? };
 
     unsafe {
         pg::col_merge_switch(
@@ -316,8 +330,9 @@ pub(crate) unsafe fn sift_colp_build_impl(
     if cr.key_cut && !par_always {
         return Ok(ptr::null_mut());
     }
-    let mut rpw = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 4, p0: heap);
-    unsafe { rpw.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rpw =
+        unsafe { pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 4, p0: heap).try_run()? };
     if rpw.i32s_3 < 0 {
         let limit = unsafe { f1_limit_get(c"par_build_rows".as_ptr(), PAR_BUILD_ROWS) };
         let rest = unsafe { pg::scan_table_relation_estimate_size(heap) }?;
@@ -338,22 +353,24 @@ pub(crate) unsafe fn sift_colp_build_impl(
     if nworkers < 1 {
         return Ok(ptr::null_mut());
     }
-    let mut rent = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 0, b0: is_conc);
-    unsafe { rent.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rent = unsafe { pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 0, b0: is_conc).try_run()? };
     let ldr = rent.p0;
     let nblocks = unsafe { pg_rel_nblocks(heap)? };
     let nsbs = ((u64::from(nblocks) + u64::from(SIFT_SB_PAGES) - 1) >> SIFT_SB_SHIFT) as u32;
     let segcap = unsafe { sift_rs_colb_segs_bound(index, nsbs) };
-    let mut rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7);
-    unsafe { rsz.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rsz = unsafe { pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()? };
     let parts_sz = colp_part_size(segcap) * (nworkers as usize + 1);
     let rsup = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 1, p0: ldr, p1: c"sift_col_build_worker".as_ptr().cast_mut(), i32s_2: nworkers, u64s_0: rsz.u64s_1, u64s_1: parts_sz as u64, b1: is_conc);
-    let Some((sh, parts, ldr_snap)) = (unsafe { setup_build(rsup)? }) else {
+    let Some((sh, parts, ldr_snap)) = setup_build(rsup)? else {
         return Ok(ptr::null_mut());
     };
     let im = unsafe { rel_meta_info(index)? };
-    let mut rinit = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0: sh, u32s_0: im.indrelid, u32s_1: im.oid, u32s_2: nblocks, u32s_3: nsbs, i32s_3: nworkers + 1, i32s_4: segcap, u64s_0: unsafe { sift_rs_colb_budget(nworkers + 1) } as u64, b0: true, b1: is_conc);
-    unsafe { rinit.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rinit = unsafe {
+        pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0: sh, u32s_0: im.indrelid, u32s_1: im.oid, u32s_2: nblocks, u32s_3: nsbs, i32s_3: nworkers + 1, i32s_4: segcap, u64s_0:  sift_rs_colb_budget(nworkers + 1)  as u64, b0: true, b1: is_conc).try_run()?
+    };
     let (next_p, scan_p, gate_p) = (rinit.p1, rinit.p2, rinit.p3);
     unsafe {
         colp_gate_init(gate_p)?;
@@ -392,15 +409,13 @@ pub(crate) unsafe fn sift_colp_build_impl(
     let mut rset = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0: sh, u32s_2: gap, u32s_3: gapn, i32s_3: nlaunched, u64s_0: eff_budget as u64, b2: true);
     unsafe {
         rset.try_call()?;
-        let mut rnw = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 1, p0: next_p, u32s_0: (nlaunched + 1) as u32);
-        rnw.try_call()?;
+        let _rnw = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 1, p0: next_p, u32s_0: (nlaunched + 1) as u32).try_run()?;
         colp_gate_open(gate_p)?;
         pg_build_heap_total(heap)?;
         pg_progress_update(PROGRESS_SCAN_BLOCKS_TOTAL, i64::from(nblocks));
         pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_SCAN);
         participate(sh, parts, nlaunched, heap, index, info, ldr_snap.cast())?;
-        let mut rw = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: true);
-        rw.try_call()?;
+        let _rw = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: true).try_run()?;
         colb_scan_report(index, scan_p)?;
         pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_WRITE);
         pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_WRITE)?;
@@ -412,12 +427,13 @@ pub(crate) unsafe fn sift_colp_build_impl(
     };
     let (segs, nsegs) = unsafe { colp_collect(parts, segcap, nlaunched + 1)? };
     let nmerge = if is_conc { 0 } else { nlaunched };
-    let mut rend = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: false);
-    unsafe { rend.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let _rend =
+        unsafe { pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: false).try_run()? };
     let stamped = !is_conc && unsafe { sift_col_track_on(index) };
     unsafe { sift_rs_colb_publish(index, segs, nsegs, stamped) }?;
     unsafe { sift_rs_col_build_merge(index, gap, gapn, nmerge) }?;
-    unsafe { build_result(heap_tuples, index_tuples) }
+    build_result(heap_tuples, index_tuples)
 }
 
 /// Public C entrypoint `sift_colp_merge`.
@@ -456,8 +472,8 @@ pub unsafe extern "C" fn sift_rs_col_merge_worker(_seg: *mut c_void, toc: *mut c
 pub unsafe extern "C" fn sift_rs_col_build_worker(_seg: *mut c_void, toc: *mut c_void) {
     unsafe {
         run_worker(toc, |rwb| {
-            let mut rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0: rwb.p2);
-            rs.try_call()?;
+            let rs =
+                pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0: rwb.p2).try_run()?;
             colp_gate_await(rs.p3)?;
             pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_SCAN)?;
             participate(
@@ -474,8 +490,9 @@ pub unsafe extern "C" fn sift_rs_col_build_worker(_seg: *mut c_void, toc: *mut c
 }
 
 unsafe fn bt_range_of(sh: *mut c_void, i: u32) -> Result<BtRange, SiftError> {
-    let mut rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0: sh);
-    unsafe { rs.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rs =
+        unsafe { pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0: sh).try_run()? };
     let nbound = rs.u64s_2 as u32;
     let ubase = rs.p4.cast::<u32>();
     let mut p = rs.p5;
@@ -521,8 +538,9 @@ pub(crate) unsafe fn bt_participate(
     info: *mut PgIndexInfo,
     snap: *mut HostSnap,
 ) -> Result<(), SiftError> {
-    let mut rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0: sh);
-    unsafe { rs.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rs =
+        unsafe { pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0: sh).try_run()? };
     let (btree, budget, segcap, nslots, nranges) = (
         rs.u32s_2,
         rs.u64s_0 as usize,
@@ -540,8 +558,10 @@ pub(crate) unsafe fn bt_participate(
         unsafe { colb_scan_watch(scan_p) };
         let mut reltuples = 0.0f64;
         loop {
-            let mut rf = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 2, p0: next_p);
-            unsafe { rf.try_call()? };
+            // SAFETY: caller upholds PG leaf call invariants.
+            let rf = unsafe {
+                pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 2, p0: next_p).try_run()?
+            };
             let i = rf.u32s_0;
             if i >= nranges {
                 break;
@@ -550,7 +570,7 @@ pub(crate) unsafe fn bt_participate(
             reltuples += unsafe { colb_btree_scan(&mut b, heap, info, snap, btree, Some(&rg))? };
             unsafe { pg_mem_assert_within(&mut mt)? };
         }
-        let ns = unsafe { colb_end(&mut b)? };
+        let ns = colb_end(&mut b)?;
         unsafe { *part_nsegs = ns };
         Ok(reltuples)
     })();
@@ -599,7 +619,7 @@ pub(crate) unsafe fn colb_btree_build_par(
     let sh_sz = rsz.u64s_0 as usize + kb;
     let parts_sz = colp_part_size(segcap) * (nworkers as usize + 1);
     let rsup = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 1, p0: ldr, p1: c"sift_col_btree_worker".as_ptr().cast_mut(), p2: snap, i32s_2: nworkers, u64s_0: sh_sz as u64, u64s_1: parts_sz as u64, b1: true);
-    let Some((sh, parts, ldr_snap)) = (unsafe { setup_build(rsup)? }) else {
+    let Some((sh, parts, ldr_snap)) = setup_build(rsup)? else {
         return Ok(ptr::null_mut());
     };
     let hm = unsafe { rel_meta_info(heap)? };
@@ -651,15 +671,15 @@ pub(crate) unsafe fn colb_btree_build_par(
     unsafe { rend.try_call()? };
     let stamped = !is_conc && unsafe { sift_col_track_on(index) };
     unsafe { sift_rs_colb_publish(index, segs, nsegs, stamped) }?;
-    unsafe { build_result(heap_tuples, index_tuples) }
+    build_result(heap_tuples, index_tuples)
 }
 
 pub(crate) unsafe fn sift_r3_bld_btree_worker_exec(
     _seg: *mut c_void,
     toc: *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7);
-    unsafe { rsz.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rsz = unsafe { pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()? };
     let mut wbuf = vec![0u8; rsz.u64s_3 as usize];
     let mut rwb =
         pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 4, p0: wbuf.as_mut_ptr(), p1: toc, b0: true);
@@ -673,8 +693,9 @@ pub(crate) unsafe fn sift_r3_bld_btree_worker_exec(
         rwb.p7,
         rwb.i32s_2,
     );
-    let mut rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0: sh);
-    unsafe { rs.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rs =
+        unsafe { pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0: sh).try_run()? };
     unsafe {
         colp_gate_await(rs.p3)?;
         bt_participate(
@@ -699,11 +720,9 @@ unsafe fn run_worker(
 ) {
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let mut rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7);
-            rsz.try_call()?;
+            let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
             let mut wbuf = vec![0u8; rsz.u64s_3 as usize];
-            let mut rwb = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 4, p0: wbuf.as_mut_ptr(), p1: toc, b0: true);
-            rwb.try_call()?;
+            let rwb = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 4, p0: wbuf.as_mut_ptr(), p1: toc, b0: true).try_run()?;
             work(&rwb)?;
             let mut rwe =
                 pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 4, p0: wbuf.as_mut_ptr(), b0: false);
@@ -712,7 +731,7 @@ unsafe fn run_worker(
     }
 }
 
-unsafe fn setup_build(
+fn setup_build(
     mut rsup: ParallelWorker,
 ) -> Result<Option<(*mut c_void, *mut u8, *mut c_void)>, SiftError> {
     unsafe { rsup.try_call()? };
@@ -735,7 +754,7 @@ unsafe fn launch_build(
     Ok(Some(nlaunched))
 }
 
-unsafe fn build_result(heap_tuples: f64, index_tuples: f64) -> Result<*mut c_void, SiftError> {
+fn build_result(heap_tuples: f64, index_tuples: f64) -> Result<*mut c_void, SiftError> {
     let rres = unsafe { pg::build_alloc(heap_tuples, index_tuples) }?;
     Ok(rres)
 }

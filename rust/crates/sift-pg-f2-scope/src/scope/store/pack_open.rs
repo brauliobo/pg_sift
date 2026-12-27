@@ -23,25 +23,25 @@ pub(crate) unsafe fn sift_f2_scope_ref(
     plan: *const c_void,
     ord: i32,
 ) -> *const CSiftManifestScopeRef {
-    if plan.is_null() {
-        return ptr::null();
-    }
-    let mut scopes_ptr = ptr::null();
-    let mut nscopes = 0i32;
-    // SAFETY: reads `plan->scopes` and `plan->nscopes`.
-    unsafe { sift_f2b_hook_plan_scopes(plan, &mut scopes_ptr, &mut nscopes) };
-    if scopes_ptr.is_null() || nscopes <= 0 {
-        return ptr::null();
-    }
-    // SAFETY: `scopes_ptr` holds `nscopes` valid `SiftManifestScopeRef` entries.
-    let scopes = unsafe { slice::from_raw_parts(scopes_ptr, nscopes as usize) };
-    for (i, s) in scopes.iter().enumerate() {
-        if i32::from(s.scope_ord) == ord && (s.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
-            // SAFETY: `i < nscopes`.
-            return unsafe { scopes_ptr.add(i) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if plan.is_null() {
+            return ptr::null();
         }
+        let mut scopes_ptr = ptr::null();
+        let mut nscopes = 0i32;
+        sift_f2b_hook_plan_scopes(plan, &mut scopes_ptr, &mut nscopes);
+        if scopes_ptr.is_null() || nscopes <= 0 {
+            return ptr::null();
+        }
+        let scopes = slice::from_raw_parts(scopes_ptr, nscopes as usize);
+        for (i, s) in scopes.iter().enumerate() {
+            if i32::from(s.scope_ord) == ord && (s.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
+                return scopes_ptr.add(i);
+            }
+        }
+        ptr::null()
     }
-    ptr::null()
 }
 
 /// Replaces `sift_f2_scope_file_seek` (`src/col/f2/scope/pack.c`).

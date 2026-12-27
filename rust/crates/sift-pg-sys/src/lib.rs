@@ -64,13 +64,13 @@ pub unsafe fn pg_tupdesc_attr(
     desc: *const TupleDescData,
     index: usize,
 ) -> Option<*const SiftAttribute> {
-    // SAFETY: The caller supplies a live descriptor.
-    if index >= unsafe { pg_tupdesc_natts(desc) } as usize {
-        return None;
-    }
-    let layout = pg_layout();
-    // SAFETY: PG 17 stores full attributes here, PG 18+ stores compact attributes.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if index >= pg_tupdesc_natts(desc) as usize {
+            return None;
+        }
+        let layout = pg_layout();
+
         Some(
             desc.byte_add(layout.attrs_offset + index * layout.size_siftattribute)
                 .cast(),

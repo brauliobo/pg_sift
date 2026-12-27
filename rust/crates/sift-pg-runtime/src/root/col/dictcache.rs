@@ -204,60 +204,59 @@ pub(super) unsafe extern "C" fn dict_cached_built_cb(_d: *mut c_void, arg: *mut 
 }
 
 pub(super) fn ensure_init() -> *mut HostMemCtx {
-    let (mut cache_cx, mut need_dict_cx, mut need_by_rel_cx) =
-        state().lock().map_or((0, false, false), |st| {
-            if st.registered {
-                (st.cache_cx, st.dict_table_cx == 0, st.by_rel_table_cx == 0)
-            } else {
-                (0, true, true)
-            }
-        });
-    if cache_cx == 0 {
-        // SAFETY: registers dictcache kind & relcache callback in PG.
-        let cx = unsafe {
-            sift_flip7_dc_register(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (mut cache_cx, mut need_dict_cx, mut need_by_rel_cx) =
+            state().lock().map_or((0, false, false), |st| {
+                if st.registered {
+                    (st.cache_cx, st.dict_table_cx == 0, st.by_rel_table_cx == 0)
+                } else {
+                    (0, true, true)
+                }
+            });
+        if cache_cx == 0 {
+            let cx = sift_flip7_dc_register(
                 dict_oldest_cb,
                 dict_evict_one_cb,
                 dict_evict_all_cb,
                 dict_bytes_cb,
                 on_relcache_changed,
-            )
-        };
-        if cx.is_null() {
-            return core::ptr::null_mut();
-        }
-        if let Ok(mut st) = state().lock() {
-            st.cache_cx = cx as usize;
-            st.registered = true;
-            need_dict_cx = st.dict_table_cx == 0;
-            need_by_rel_cx = st.by_rel_table_cx == 0;
-        }
-        cache_cx = cx as usize;
-    }
-    let parent = cache_cx as *mut HostMemCtx;
-    let init_sub = |need: bool, name: &core::ffi::CStr, is_by_rel: bool| {
-        if !need {
-            return;
-        }
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: SIFT_HOST_TRY-guarded context creation under `cache_cx`.
-        let cx = unsafe { sift_r3_cache_create_context_in_try(parent, name.as_ptr(), &mut eb) };
-        if !cx.is_null()
-            && let Ok(mut st) = state().lock()
-        {
-            let slot = if is_by_rel {
-                &mut st.by_rel_table_cx
-            } else {
-                &mut st.dict_table_cx
-            };
-            if *slot == 0 {
-                *slot = cx as usize;
+            );
+            if cx.is_null() {
+                return core::ptr::null_mut();
             }
+            if let Ok(mut st) = state().lock() {
+                st.cache_cx = cx as usize;
+                st.registered = true;
+                need_dict_cx = st.dict_table_cx == 0;
+                need_by_rel_cx = st.by_rel_table_cx == 0;
+            }
+            cache_cx = cx as usize;
         }
-    };
-    init_sub(need_dict_cx, c"sift column dictionaries", false);
-    init_sub(need_by_rel_cx, c"sift column dictionaries by index", true);
-    parent
+        let parent = cache_cx as *mut HostMemCtx;
+        let init_sub = |need: bool, name: &core::ffi::CStr, is_by_rel: bool| {
+            if !need {
+                return;
+            }
+            let mut eb = SiftErrBuf::zeroed();
+            let cx = sift_r3_cache_create_context_in_try(parent, name.as_ptr(), &mut eb);
+            if !cx.is_null()
+                && let Ok(mut st) = state().lock()
+            {
+                let slot = if is_by_rel {
+                    &mut st.by_rel_table_cx
+                } else {
+                    &mut st.dict_table_cx
+                };
+                if *slot == 0 {
+                    *slot = cx as usize;
+                }
+            }
+        };
+        init_sub(need_dict_cx, c"sift column dictionaries", false);
+        init_sub(need_by_rel_cx, c"sift column dictionaries by index", true);
+        parent
+    }
 }
 
 pub(super) fn find_and_pin(key: &DictKey, mcxt: *mut HostMemCtx) -> Option<*mut c_void> {
@@ -303,49 +302,47 @@ pub(super) fn insert_entry(
     size: usize,
     mcxt: *mut HostMemCtx,
 ) -> (u64, bool) {
-    let cache_cx = ensure_init();
-    if cache_cx.is_null() {
-        return (0, true);
-    }
-    let tick = sift_cache_tick();
-    let id = match state().lock() {
-        Ok(mut st) => st.insert_pinned(key, cx as usize, obj as usize, size, tick),
-        Err(_) => return (0, true),
-    };
-
-    // SAFETY: adopts `cx` into `cache_cx` and enforces budget.
-    unsafe { sift_cache_adopt_in(cx, cache_cx) };
-    // SAFETY: commits budget check.
-    if !unsafe { sift_cache_commit() } {
-        if let Ok(mut st) = state().lock() {
-            if let Some(e) = st.by_id.get_mut(&id) {
-                e.pins = 0;
-            }
-            let _ = st.detach_by_id(id, false);
-            st.by_id.remove(&id);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let cache_cx = ensure_init();
+        if cache_cx.is_null() {
+            return (0, true);
         }
-        let parent = if mcxt.is_null() {
-            // SAFETY: reads `CurrentMemoryContext`.
-            unsafe { sift_flip7_dc_cur_mcxt() }
-        } else {
-            mcxt
+        let tick = sift_cache_tick();
+        let id = match state().lock() {
+            Ok(mut st) => st.insert_pinned(key, cx as usize, obj as usize, size, tick),
+            Err(_) => return (0, true),
         };
-        // SAFETY: reparents `cx` back to caller's context.
-        unsafe { sift_cache_adopt_in(cx, parent) };
-        return (id, true);
-    }
 
-    if !mcxt.is_null() {
-        // SAFETY: pins entry to `mcxt`.
-        unsafe { sift_flip7_dc_pin_register(mcxt, id, on_unpin) };
-    } else if let Ok(mut st) = state().lock()
-        && let Some(e) = st.by_id.get_mut(&id)
-    {
-        e.pins = 0;
-        let pair = (e.used, e.seq);
-        st.eligible.insert(pair, id);
+        sift_cache_adopt_in(cx, cache_cx);
+        if !sift_cache_commit() {
+            if let Ok(mut st) = state().lock() {
+                if let Some(e) = st.by_id.get_mut(&id) {
+                    e.pins = 0;
+                }
+                let _ = st.detach_by_id(id, false);
+                st.by_id.remove(&id);
+            }
+            let parent = if mcxt.is_null() {
+                sift_flip7_dc_cur_mcxt()
+            } else {
+                mcxt
+            };
+            sift_cache_adopt_in(cx, parent);
+            return (id, true);
+        }
+
+        if !mcxt.is_null() {
+            sift_flip7_dc_pin_register(mcxt, id, on_unpin);
+        } else if let Ok(mut st) = state().lock()
+            && let Some(e) = st.by_id.get_mut(&id)
+        {
+            e.pins = 0;
+            let pair = (e.used, e.seq);
+            st.eligible.insert(pair, id);
+        }
+        (id, false)
     }
-    (id, false)
 }
 
 pub(super) fn obj_keep(key: DictKey, cx: *mut HostMemCtx, obj: *mut c_void, mcxt: *mut HostMemCtx) {

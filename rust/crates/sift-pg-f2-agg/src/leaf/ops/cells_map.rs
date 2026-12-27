@@ -211,54 +211,54 @@ pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
     acc_out: &mut *mut CAggAcc,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a0 = leaf::preaggregate_pg::Spec {
-        arg0: pa,
-        ..Default::default()
-    };
-    unsafe { a0.call(err) };
-    let mut a2 = leaf::preaggregate_pg::Vec::new(pa);
-    unsafe { a2.call(err) };
-    let fold_cap = a0.index3 as u32;
-    let mut fold_cells: *mut c_int = a2.arg6.cast();
-    let mut fold_acc: *mut CAggAcc = a2.arg7.cast();
-    if need > fold_cap {
-        let owner = unsafe { pg_chunk_cx(pa) };
-        let ncap = need.max(fold_cap.saturating_mul(2));
-        let nc =
-            unsafe { pg_mcxt_alloc(owner, (ncap as usize) * size_of::<c_int>(), 0, false, err) };
-        let na = unsafe {
-            pg_mcxt_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut a0 = leaf::preaggregate_pg::Spec {
+            arg0: pa,
+            ..Default::default()
+        };
+        a0.call(err);
+        let mut a2 = leaf::preaggregate_pg::Vec::new(pa);
+        a2.call(err);
+        let fold_cap = a0.index3 as u32;
+        let mut fold_cells: *mut c_int = a2.arg6.cast();
+        let mut fold_acc: *mut CAggAcc = a2.arg7.cast();
+        if need > fold_cap {
+            let owner = pg_chunk_cx(pa);
+            let ncap = need.max(fold_cap.saturating_mul(2));
+            let nc = pg_mcxt_alloc(owner, (ncap as usize) * size_of::<c_int>(), 0, false, err);
+            let na = pg_mcxt_alloc(
                 owner,
                 (ncap as usize) * (naggs.max(1) as usize) * size_of::<CAggAcc>(),
                 0,
                 false,
                 err,
-            )
-        };
-        if nc.is_null() || na.is_null() {
-            return false;
-        }
-        unsafe {
+            );
+            if nc.is_null() || na.is_null() {
+                return false;
+            }
+
             pg_pfree(fold_cells.cast());
             pg_pfree(fold_acc.cast());
+
+            fold_cells = nc.cast();
+            fold_acc = na.cast();
+            let mut st = F2AggLeafArgs::ws(0, 4).ws_arr([0, ncap]).ptrs((
+                pa,
+                ptr::null_mut::<core::ffi::c_void>(),
+                nc,
+                na,
+            ));
+            call_b(106, &mut st, err);
+            let mut rs = F2AggLeafArgs::ws(4, 0);
+            rs.s[0] = 6; // fold_scratch_allocs
+            rs.u[0] = 1;
+            call_a(A_STAT_PHASE, &mut rs, ptr::null_mut());
         }
-        fold_cells = nc.cast();
-        fold_acc = na.cast();
-        let mut st = F2AggLeafArgs::ws(0, 4).ws_arr([0, ncap]).ptrs((
-            pa,
-            ptr::null_mut::<core::ffi::c_void>(),
-            nc,
-            na,
-        ));
-        unsafe { call_b(106, &mut st, err) };
-        let mut rs = F2AggLeafArgs::ws(4, 0);
-        rs.s[0] = 6; // fold_scratch_allocs
-        rs.u[0] = 1;
-        unsafe { call_a(A_STAT_PHASE, &mut rs, ptr::null_mut()) };
+        *cells_out = fold_cells;
+        *acc_out = fold_acc;
+        true
     }
-    *cells_out = fold_cells;
-    *acc_out = fold_acc;
-    true
 }
 
 pub(crate) unsafe fn sift_f2e_pg_cells_scope_mult_scale<G>(
@@ -383,27 +383,27 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
     pb_p: *mut c_void,
     parent_out: &mut c_int,
 ) -> bool {
-    let sp = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
-    let oa = unsafe { leaf::preaggregate_pg::Rel1064::new(4, o.cast_mut().cast()).query() };
-    let sc = unsafe { &*oa.arg5.cast::<SiftColSchema>() };
-    let cols: *const SiftColDef = sc.cols;
-    let mut parent = -1i32;
-    // SAFETY: `sp.agg` covers the input range.
-    for (j, ac) in unsafe { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs as usize) }
-        .iter()
-        .enumerate()
-    {
-        if ac.kind == SAGG_COUNT_STAR {
-            continue;
-        }
-        let al = unsafe { *agg_leaf.add(j) };
-        let p = if al < 0 {
-            -1
-        } else {
-            i32::from(unsafe { (*cols.add(al as usize)).parent })
-        };
-        let aj = unsafe {
-            leaf::preaggregate_pg::AggClass {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sp = &*spec_p.cast::<CSiftAggSpec>();
+        let oa = leaf::preaggregate_pg::Rel1064::new(4, o.cast_mut().cast()).query();
+        let sc = &*oa.arg5.cast::<SiftColSchema>();
+        let cols: *const SiftColDef = sc.cols;
+        let mut parent = -1i32;
+        for (j, ac) in sift_pg_base::guard::opt_slice(sp.agg, sp.naggs as usize)
+            .iter()
+            .enumerate()
+        {
+            if ac.kind == SAGG_COUNT_STAR {
+                continue;
+            }
+            let al = *agg_leaf.add(j);
+            let p = if al < 0 {
+                -1
+            } else {
+                i32::from((*cols.add(al as usize)).parent)
+            };
+            let aj = leaf::preaggregate_pg::AggClass {
                 index0: 3,
                 index1: j as c_int,
                 arg0: (ptr::null_mut::<core::ffi::c_void>()),
@@ -411,30 +411,30 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
                 arg2: spec_p.cast_mut(),
                 ..Default::default()
             }
-            .query()
-        };
-        if ac.arg.jmember == 0 || p < 0 || (parent >= 0 && p != parent) || aj.oid1 != ASRC_MEAS {
-            return false;
-        }
-        parent = p;
-        let mp = unsafe {
-            leaf::preaggregate_pg::AggMemberPath::new(i32::from(ac.arg.jmember), spec_p.cast_mut())
-                .query()
-        };
-        let path = mp.arg0;
-        let plen = unsafe { pg_list_len(path.cast()) };
-        let last = unsafe { pg_list_nth(path.cast(), plen - 1) };
-        let sv = unsafe { leaf::primitives_pg::StrVal::new(last).query() };
-        let _sm = unsafe {
-            F2AggLeafArgs::default()
+            .query();
+            if ac.arg.jmember == 0 || p < 0 || (parent >= 0 && p != parent) || aj.oid1 != ASRC_MEAS
+            {
+                return false;
+            }
+            parent = p;
+            let mp = leaf::preaggregate_pg::AggMemberPath::new(
+                i32::from(ac.arg.jmember),
+                spec_p.cast_mut(),
+            )
+            .query();
+            let path = mp.arg0;
+            let plen = pg_list_len(path.cast());
+            let last = pg_list_nth(path.cast(), plen - 1);
+            let sv = leaf::primitives_pg::StrVal::new(last).query();
+            let _sm = F2AggLeafArgs::default()
                 .ss_arr([7, j as c_int])
                 .ptrs((ptr::null_mut::<core::ffi::c_void>(), pb_p, sv.arg0))
-                .qb(106)
-        };
-        unsafe { pg_list_free(path.cast()) };
+                .qb(106);
+            pg_list_free(path.cast());
+        }
+        *parent_out = parent;
+        true
     }
-    *parent_out = parent;
-    true
 }
 
 pub(crate) unsafe fn sift_f2e_pg_pb_set_map_dim(pb: *mut c_void, dim: c_int) {

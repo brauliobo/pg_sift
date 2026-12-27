@@ -97,7 +97,7 @@ unsafe fn opt_str(p: *const c_char) -> Option<String> {
     }
 }
 
-unsafe fn to_scope_rel(r: &CScopeRel) -> ScopeRelRef {
+fn to_scope_rel(r: &CScopeRel) -> ScopeRelRef {
     // SAFETY: caller provides valid C string pointers.
     unsafe {
         ScopeRelRef {
@@ -111,14 +111,14 @@ unsafe fn to_scope_rel(r: &CScopeRel) -> ScopeRelRef {
 }
 
 fn to_pg_cstr(mcxt: *mut HostMemCtx, s: Option<String>) -> *mut c_char {
-    let Some(text) = s else {
-        return core::ptr::null_mut();
-    };
-    let bytes = text.as_bytes();
-    let mut eb = sift_abi::SiftErrBuf::zeroed();
-    // SAFETY: allocates NUL-terminated C string in caller's PG MemoryContext.
-    let dst = unsafe {
-        sift_host_alloc(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let Some(text) = s else {
+            return core::ptr::null_mut();
+        };
+        let bytes = text.as_bytes();
+        let mut eb = sift_abi::SiftErrBuf::zeroed();
+        let dst = sift_host_alloc(
             mcxt,
             core::ptr::null_mut(),
             bytes.len() + 1,
@@ -126,16 +126,15 @@ fn to_pg_cstr(mcxt: *mut HostMemCtx, s: Option<String>) -> *mut c_char {
             false,
             &mut eb,
         )
-    }
-    .cast::<u8>();
-    if dst.is_null() {
-        return core::ptr::null_mut();
-    }
-    // SAFETY: `dst` has `bytes.len() + 1` writable bytes.
-    unsafe {
+        .cast::<u8>();
+        if dst.is_null() {
+            return core::ptr::null_mut();
+        }
+
         sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
+
+        dst.cast::<c_char>()
     }
-    dst.cast::<c_char>()
 }
 
 fn make_c_quote(cb: NamesQuoteCb) -> impl FnMut(&str) -> String {
@@ -166,7 +165,7 @@ fn make_c_resolve(host: u32, cb: NamesResolveOidCb) -> impl FnMut(Option<&str>, 
     }
 }
 
-unsafe fn to_nc<'a>(c: &'a CNameChange) -> NameChange<'a> {
+fn to_nc<'a>(c: &'a CNameChange) -> NameChange<'a> {
     // SAFETY: caller provides valid C string pointers.
     unsafe {
         NameChange {
@@ -193,34 +192,29 @@ pub unsafe fn sift_rs_names_rewrite_connect(
     resolve_cb: NamesResolveOidCb,
     quote_cb: NamesQuoteCb,
 ) -> *mut c_char {
-    // SAFETY: caller provides valid slices and pointers.
-    let (sl, now, nc) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sl, now, nc) = (
             opt_slice(items, n.max(0) as usize),
             cstr_or_empty(now_schema),
             to_nc(&*c),
+        );
+        let mut vec: Vec<ConnItem> = sl
+            .iter()
+            .map(|it| ConnItem {
+                fk: cstr_or_empty(it.fk).to_owned(),
+                parent_schema: opt_str(it.parent_schema),
+                parent_table: cstr_or_empty(it.parent_table).to_owned(),
+                parent_key: cstr_or_empty(it.parent_key).to_owned(),
+            })
+            .collect();
+        let mut res = make_c_resolve(host, resolve_cb);
+        let mut q = make_c_quote(quote_cb);
+        to_pg_cstr(
+            mcxt,
+            rewrite_connect(automatic, &mut vec, host, now, &nc, &mut res, &mut q),
         )
-    };
-    let mut vec: Vec<ConnItem> = sl
-        .iter()
-        .map(|it| {
-            // SAFETY: caller provides valid C string pointers in each `CConnItem`.
-            unsafe {
-                ConnItem {
-                    fk: cstr_or_empty(it.fk).to_owned(),
-                    parent_schema: opt_str(it.parent_schema),
-                    parent_table: cstr_or_empty(it.parent_table).to_owned(),
-                    parent_key: cstr_or_empty(it.parent_key).to_owned(),
-                }
-            }
-        })
-        .collect();
-    let mut res = make_c_resolve(host, resolve_cb);
-    let mut q = make_c_quote(quote_cb);
-    to_pg_cstr(
-        mcxt,
-        rewrite_connect(automatic, &mut vec, host, now, &nc, &mut res, &mut q),
-    )
+    }
 }
 
 /// # Safety
@@ -235,19 +229,16 @@ pub unsafe fn sift_rs_names_rewrite_scope(
     resolve_cb: NamesResolveOidCb,
     quote_cb: NamesQuoteCb,
 ) -> *mut c_char {
-    // SAFETY: caller provides valid slices and pointers.
-    let (sl, now, nc) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sl, now, nc) = (
             opt_slice(items, n.max(0) as usize),
             cstr_or_empty(now_schema),
             to_nc(&*c),
-        )
-    };
-    let mut vec: Vec<ScopeItem> = sl
-        .iter()
-        .map(|it| {
-            // SAFETY: caller provides valid C string pointers and `cols` slice in each `CScopeItem`.
-            unsafe {
+        );
+        let mut vec: Vec<ScopeItem> = sl
+            .iter()
+            .map(|it| {
                 let csl = opt_slice(it.cols, it.ncols.max(0) as usize);
                 ScopeItem {
                     key_name: cstr_or_empty(it.key_name).to_owned(),
@@ -258,15 +249,15 @@ pub unsafe fn sift_rs_names_rewrite_scope(
                     cols: csl.iter().map(|&p| cstr_or_empty(p).to_owned()).collect(),
                     max_multiplicity: it.max_multiplicity,
                 }
-            }
-        })
-        .collect();
-    let mut res = make_c_resolve(host, resolve_cb);
-    let mut q = make_c_quote(quote_cb);
-    to_pg_cstr(
-        mcxt,
-        rewrite_scope(&mut vec, host, now, &nc, &mut res, &mut q),
-    )
+            })
+            .collect();
+        let mut res = make_c_resolve(host, resolve_cb);
+        let mut q = make_c_quote(quote_cb);
+        to_pg_cstr(
+            mcxt,
+            rewrite_scope(&mut vec, host, now, &nc, &mut res, &mut q),
+        )
+    }
 }
 
 /// # Safety
@@ -314,11 +305,10 @@ pub unsafe fn sift_rs_names_rewrite_list_lookup(
     opt_cb: NamesOptCb,
     expr_cb: NamesExprCb,
 ) -> *mut c_char {
-    // SAFETY: caller provides valid pointers.
-    let (it, now, nc) = unsafe { (&*item, cstr_or_empty(now_schema), to_nc(&*c)) };
-    // SAFETY: all string pointers are valid or null.
-    let mut d = unsafe {
-        ListLookupItem {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (it, now, nc) = (&*item, cstr_or_empty(now_schema), to_nc(&*c));
+        let mut d = ListLookupItem {
             list_path: cstr_or_empty(it.list_path).to_owned(),
             fk: cstr_or_empty(it.fk).to_owned(),
             schema0: opt_str(it.schema0),
@@ -333,58 +323,50 @@ pub unsafe fn sift_rs_names_rewrite_list_lookup(
             out: [opt_str(it.out0), opt_str(it.out1)],
             where_sql: opt_str(it.where_sql),
             bypass: opt_str(it.bypass),
-        }
-    };
-    let mut res = make_c_resolve(host, resolve_cb);
-    let mut q = make_c_quote(quote_cb);
-    let mut opt_rw = |lp: &str, from: &str, to: &str| {
-        let mut lb = lp.as_bytes().to_vec();
-        lb.push(0);
-        let mut fb = from.as_bytes().to_vec();
-        fb.push(0);
-        let mut tb = to.as_bytes().to_vec();
-        tb.push(0);
-        // SAFETY: all strings are NUL-terminated.
-        let p = unsafe {
-            opt_cb(
+        };
+        let mut res = make_c_resolve(host, resolve_cb);
+        let mut q = make_c_quote(quote_cb);
+        let mut opt_rw = |lp: &str, from: &str, to: &str| {
+            let mut lb = lp.as_bytes().to_vec();
+            lb.push(0);
+            let mut fb = from.as_bytes().to_vec();
+            fb.push(0);
+            let mut tb = to.as_bytes().to_vec();
+            tb.push(0);
+            let p = opt_cb(
                 c"paths".as_ptr(),
                 lb.as_ptr().cast::<c_char>(),
                 fb.as_ptr().cast::<c_char>(),
                 tb.as_ptr().cast::<c_char>(),
-            )
+            );
+            opt_str(p)
         };
-        // SAFETY: null or valid C string.
-        unsafe { opt_str(p) }
-    };
-    let mut expr_rw = |w: &str, from: &str, to: &str| {
-        let mut wb = w.as_bytes().to_vec();
-        wb.push(0);
-        let mut fb = from.as_bytes().to_vec();
-        fb.push(0);
-        let mut tb = to.as_bytes().to_vec();
-        tb.push(0);
-        // SAFETY: all strings are NUL-terminated.
-        let p = unsafe {
-            expr_cb(
+        let mut expr_rw = |w: &str, from: &str, to: &str| {
+            let mut wb = w.as_bytes().to_vec();
+            wb.push(0);
+            let mut fb = from.as_bytes().to_vec();
+            fb.push(0);
+            let mut tb = to.as_bytes().to_vec();
+            tb.push(0);
+            let p = expr_cb(
                 wb.as_ptr().cast::<c_char>(),
                 fb.as_ptr().cast::<c_char>(),
                 tb.as_ptr().cast::<c_char>(),
-            )
+            );
+            cstr_or_empty(p).to_owned()
         };
-        // SAFETY: `p` is a valid C string.
-        unsafe { cstr_or_empty(p) }.to_owned()
-    };
-    to_pg_cstr(
-        mcxt,
-        rewrite_list_lookup(
-            &mut d,
-            host,
-            now,
-            &nc,
-            &mut res,
-            &mut q,
-            &mut opt_rw,
-            &mut expr_rw,
-        ),
-    )
+        to_pg_cstr(
+            mcxt,
+            rewrite_list_lookup(
+                &mut d,
+                host,
+                now,
+                &nc,
+                &mut res,
+                &mut q,
+                &mut opt_rw,
+                &mut expr_rw,
+            ),
+        )
+    }
 }

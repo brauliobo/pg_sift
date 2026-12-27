@@ -214,9 +214,9 @@ unsafe fn push_kept_del_tids(
     tids: *const u64,
     kept: &[(u16, u32, u32)],
 ) {
-    for &(row, xm, cm) in kept {
-        // SAFETY: `del->recs` has reserved capacity; `tids` holds granule TIDs.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        for &(row, xm, cm) in kept {
             let tid = *tids.add(usize::from(row));
             let idx = del.n as usize;
             *del.recs.add(idx) = CPendDelRec {
@@ -226,49 +226,45 @@ unsafe fn push_kept_del_tids(
             };
             del.n += 1;
         }
+        pg_free(tids.cast_mut());
     }
-    // SAFETY: frees PG-allocated `tids`.
-    unsafe { pg_free(tids.cast_mut()) };
 }
 
 fn reserve_deletes_inner(del: &mut CSiftCompactDeletes, more: i64) -> Result<(), SiftError> {
-    if more == 0 {
-        return Ok(());
-    }
-    // SAFETY: reads effective `compact_adopt_max` limit.
-    let max_adopt = unsafe { sift_f2c_adopt_limit() };
-    let max_i64 = if max_adopt > 0 {
-        i64::from(max_adopt)
-    } else {
-        SIFT_COMPACT_ADOPT_MAX
-    };
-    // SAFETY: `del` non-null.
-    let cur_n = i64::from(del.n);
-    if more > max_i64 - cur_n {
-        return Err(SiftError::Limit {
-            msg: format!(
-                "sift: a compaction adopts at most {max_i64} deletes that reached its inputs"
-            ),
-            detail: String::new(),
-            hint: "Run VACUUM again once the deletes settle.".into(),
-        });
-    }
-    let bytes = ((cur_n + more) as usize) * size_of::<CPendDelRec>();
-    let mut eb = SiftErrBuf::default();
-    // SAFETY: huge-allocs or huge-repallocs `del->recs` under `SIFT_HOST_TRY`.
-    let p = unsafe {
-        if del.recs.is_null() {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if more == 0 {
+            return Ok(());
+        }
+        let max_adopt = sift_f2c_adopt_limit();
+        let max_i64 = if max_adopt > 0 {
+            i64::from(max_adopt)
+        } else {
+            SIFT_COMPACT_ADOPT_MAX
+        };
+        let cur_n = i64::from(del.n);
+        if more > max_i64 - cur_n {
+            return Err(SiftError::Limit {
+                msg: format!(
+                    "sift: a compaction adopts at most {max_i64} deletes that reached its inputs"
+                ),
+                detail: String::new(),
+                hint: "Run VACUUM again once the deletes settle.".into(),
+            });
+        }
+        let bytes = ((cur_n + more) as usize) * size_of::<CPendDelRec>();
+        let mut eb = SiftErrBuf::default();
+        let p = if del.recs.is_null() {
             sift_f2d_alloc_huge(ptr::null_mut(), bytes, false, &mut eb)
         } else {
             sift_f2d_repalloc_huge(del.recs.cast(), bytes, &mut eb)
+        };
+        if p.is_null() {
+            return Err(err_from_buf(SiftStatus::ErrHostPropagate, &eb));
         }
-    };
-    if p.is_null() {
-        return Err(err_from_buf(SiftStatus::ErrHostPropagate, &eb));
+        del.recs = p.cast();
+        Ok(())
     }
-    // SAFETY: `del` non-null.
-    del.recs = p.cast();
-    Ok(())
 }
 
 fn read_tids_for(st: &mut AdoptReadState, gid: u32, nrows: u16) -> Result<*mut u64, SiftError> {

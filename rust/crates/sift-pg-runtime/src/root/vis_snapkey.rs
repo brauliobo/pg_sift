@@ -71,29 +71,29 @@ pub unsafe extern "C" fn sift_snap_vis_copy(
     snap: *const sift_abi::HostSnap,
     xids: *mut u32,
 ) -> SiftSnapVisKey {
-    let mut f = PgSnapFields::default();
-    if !snap.is_null() {
-        // SAFETY: reads `SnapshotData` fields without longjmp.
-        unsafe { pg_snap_read(snap, &mut f) };
-    }
-    let nsub = snap_nsub(&f);
-    if f.xcnt > 0 && !xids.is_null() && !f.xip.is_null() {
-        // SAFETY: `xids` has room for `xcnt + nsub` XIDs and `f.xip` holds `xcnt` XIDs.
-        unsafe { ptr::copy_nonoverlapping(f.xip, xids, f.xcnt as usize) };
-    }
-    if nsub > 0 && !xids.is_null() && !f.subxip.is_null() {
-        // SAFETY: `xids.add(xcnt)` has room for `nsub` XIDs and `f.subxip` holds `nsub` XIDs.
-        unsafe { ptr::copy_nonoverlapping(f.subxip, xids.add(f.xcnt as usize), nsub as usize) };
-    }
-    SiftSnapVisKey {
-        mvcc: f.mvcc,
-        xmin: f.xmin,
-        xmax: f.xmax,
-        xcnt: f.xcnt,
-        nsub,
-        suboverflowed: f.suboverflowed,
-        recovery: f.recovery,
-        xids,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut f = PgSnapFields::default();
+        if !snap.is_null() {
+            pg_snap_read(snap, &mut f);
+        }
+        let nsub = snap_nsub(&f);
+        if f.xcnt > 0 && !xids.is_null() && !f.xip.is_null() {
+            ptr::copy_nonoverlapping(f.xip, xids, f.xcnt as usize);
+        }
+        if nsub > 0 && !xids.is_null() && !f.subxip.is_null() {
+            ptr::copy_nonoverlapping(f.subxip, xids.add(f.xcnt as usize), nsub as usize);
+        }
+        SiftSnapVisKey {
+            mvcc: f.mvcc,
+            xmin: f.xmin,
+            xmax: f.xmax,
+            xcnt: f.xcnt,
+            nsub,
+            suboverflowed: f.suboverflowed,
+            recovery: f.recovery,
+            xids,
+        }
     }
 }
 
@@ -105,29 +105,28 @@ pub unsafe extern "C" fn sift_snap_vis_equal(
     k: *const SiftSnapVisKey,
     snap: *const sift_abi::HostSnap,
 ) -> bool {
-    if k.is_null() || snap.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees `k` is readable.
-    let key = unsafe { &*k };
-    if !key.mvcc {
-        return false;
-    }
-    let mut f = PgSnapFields::default();
-    // SAFETY: reads `SnapshotData` fields without longjmp.
-    unsafe { pg_snap_read(snap, &mut f) };
-    if !f.mvcc
-        || key.xmin != f.xmin
-        || key.xmax != f.xmax
-        || key.xcnt != f.xcnt
-        || key.nsub != snap_nsub(&f)
-        || key.suboverflowed != f.suboverflowed
-        || key.recovery != f.recovery
-    {
-        return false;
-    }
-    // SAFETY: `key.xids` holds `xcnt + nsub` XIDs; `f.xip` holds `xcnt` and `f.subxip` holds `nsub`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if k.is_null() || snap.is_null() {
+            return false;
+        }
+        let key = &*k;
+        if !key.mvcc {
+            return false;
+        }
+        let mut f = PgSnapFields::default();
+        pg_snap_read(snap, &mut f);
+        if !f.mvcc
+            || key.xmin != f.xmin
+            || key.xmax != f.xmax
+            || key.xcnt != f.xcnt
+            || key.nsub != snap_nsub(&f)
+            || key.suboverflowed != f.suboverflowed
+            || key.recovery != f.recovery
+        {
+            return false;
+        }
+
         same_xids(key.xids, f.xip, key.xcnt)
             && (key.nsub == 0 || same_xids(key.xids.add(key.xcnt as usize), f.subxip, key.nsub))
     }

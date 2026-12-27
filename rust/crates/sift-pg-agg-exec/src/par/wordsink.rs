@@ -69,105 +69,100 @@ pub unsafe extern "C" fn sift_par_word_shape(
     attr_text: bool,
     sh_raw: *mut c_void,
 ) -> bool {
-    // SAFETY: caller guarantees `sp_raw` and `sh_raw` point to valid structs.
-    let (sp, sh) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sp, sh) = (
             &*sp_raw.cast::<CSiftAggSpec>(),
             &mut *sh_raw.cast::<CSiftParWordShape>(),
-        )
-    };
-    let eligible = !sp.is_table
-        && sp.nparts == 0
-        && !sp.rows
-        && sp.nsets == 0
-        && sp.nbins == 0
-        && sp.nderive == 0
-        && sp.nfilters == 0
-        && sp.lock_k == 0
-        && !sp.affine
-        && sp.jsonqual.is_null()
-        && sp.vqual.is_null()
-        && sp.text_indexoid == 0
-        && sp.topk == 0;
-    if !eligible {
-        return false;
-    }
-    let naggs = sp.naggs;
-    let nkeys = sp.nkeys;
-    // SAFETY: reads `par_group_keys` limit.
-    let max_keys =
-        unsafe { sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) }
-            as i32;
-    if !(1..=(SIFT_PAR_WORD_AGGS as i32)).contains(&naggs) || nkeys > max_keys {
-        return false;
-    }
-    // SAFETY: zeroes `sh` (size 632).
-    unsafe { ptr::write_bytes(sh_raw.cast::<CSiftParWordShape>(), 0, 1) };
-    sh.nk = nkeys;
+        );
+        let eligible = !sp.is_table
+            && sp.nparts == 0
+            && !sp.rows
+            && sp.nsets == 0
+            && sp.nbins == 0
+            && sp.nderive == 0
+            && sp.nfilters == 0
+            && sp.lock_k == 0
+            && !sp.affine
+            && sp.jsonqual.is_null()
+            && sp.vqual.is_null()
+            && sp.text_indexoid == 0
+            && sp.topk == 0;
+        if !eligible {
+            return false;
+        }
+        let naggs = sp.naggs;
+        let nkeys = sp.nkeys;
+        let max_keys =
+            sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) as i32;
+        if !(1..=(SIFT_PAR_WORD_AGGS as i32)).contains(&naggs) || nkeys > max_keys {
+            return false;
+        }
+        ptr::write_bytes(sh_raw.cast::<CSiftParWordShape>(), 0, 1);
+        sh.nk = nkeys;
 
-    let mut strs = 0u32;
-    for (i, c) in unsafe { sift_pg_base::guard::opt_slice(sp.key, nkeys as usize) }
-        .iter()
-        .enumerate()
-    {
-        if !plain_col(c, via) {
-            return false;
+        let mut strs = 0u32;
+        for (i, c) in sift_pg_base::guard::opt_slice(sp.key, nkeys as usize)
+            .iter()
+            .enumerate()
+        {
+            if !plain_col(c, via) {
+                return false;
+            }
+            let cls = agg_class_of_oid(c.typid);
+            if cls == SAGG_C_TEXT && (c.src == via || attr_text) {
+                strs |= 1u32 << i;
+            } else if cls != SAGG_C_I32 && cls != SAGG_C_I64 {
+                return false;
+            }
         }
-        let cls = agg_class_of_oid(c.typid);
-        if cls == SAGG_C_TEXT && (c.src == via || attr_text) {
-            strs |= 1u32 << i;
-        } else if cls != SAGG_C_I32 && cls != SAGG_C_I64 {
-            return false;
-        }
-    }
-    sh.gs.strs = strs;
+        sh.gs.strs = strs;
 
-    // SAFETY: reads `par_group_sums` limit.
-    let max_sum =
-        unsafe { sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) }
-            as i32;
-    let mut nsum = 0i32;
-    for (j, a) in unsafe { sift_pg_base::guard::opt_slice(sp.agg, naggs as usize) }
-        .iter()
-        .enumerate()
-    {
-        sh.n_slot[j] = -1;
-        sh.v_slot[j] = -1;
-        if a.fclause != 0 || a.nxcols != 0 {
-            return false;
-        }
-        if a.kind == SAGG_COUNT_STAR {
-            continue;
-        }
-        let sums = a.kind == SAGG_SUM || a.kind == SAGG_AVG;
-        if !plain_col(&a.arg, via) || nsum + i32::from(sums) + 1 > max_sum {
-            return false;
-        }
-        let typid = a.arg.typid;
-        if a.kind != SAGG_COUNT && !(sums && (typid == INT2OID || typid == INT4OID)) {
-            return false;
-        }
-        sh.slot[nsum as usize] = CSiftParWordSlot {
-            agg: j as i32,
-            valid: true,
-            _pad0: [0; 3],
-        };
-        sh.n_slot[j] = nsum as i8;
-        nsum += 1;
-        if sums {
+        let max_sum =
+            sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
+        let mut nsum = 0i32;
+        for (j, a) in sift_pg_base::guard::opt_slice(sp.agg, naggs as usize)
+            .iter()
+            .enumerate()
+        {
+            sh.n_slot[j] = -1;
+            sh.v_slot[j] = -1;
+            if a.fclause != 0 || a.nxcols != 0 {
+                return false;
+            }
+            if a.kind == SAGG_COUNT_STAR {
+                continue;
+            }
+            let sums = a.kind == SAGG_SUM || a.kind == SAGG_AVG;
+            if !plain_col(&a.arg, via) || nsum + i32::from(sums) + 1 > max_sum {
+                return false;
+            }
+            let typid = a.arg.typid;
+            if a.kind != SAGG_COUNT && !(sums && (typid == INT2OID || typid == INT4OID)) {
+                return false;
+            }
             sh.slot[nsum as usize] = CSiftParWordSlot {
                 agg: j as i32,
-                valid: false,
+                valid: true,
                 _pad0: [0; 3],
             };
-            sh.v_slot[j] = nsum as i8;
+            sh.n_slot[j] = nsum as i8;
             nsum += 1;
+            if sums {
+                sh.slot[nsum as usize] = CSiftParWordSlot {
+                    agg: j as i32,
+                    valid: false,
+                    _pad0: [0; 3],
+                };
+                sh.v_slot[j] = nsum as i8;
+                nsum += 1;
+            }
         }
+        sh.nsum = nsum;
+        sh.gs.nk = nkeys.max(1) as u8;
+        sh.gs.nsum = nsum as u8;
+        true
     }
-    sh.nsum = nsum;
-    sh.gs.nk = nkeys.max(1) as u8;
-    sh.gs.nsum = nsum as u8;
-    true
 }
 
 /// Pure Rust `SiftParWords` sink state.
@@ -286,92 +281,83 @@ pub unsafe fn sift_rs_par_words_sink(
     keyvec: *const *mut CSiftVec,
     argvec: *const *mut CSiftVec,
 ) {
-    // SAFETY: `arg` and `bs` are valid.
-    let w = unsafe { &mut *arg.cast::<RsParWords>() };
-    if w.serial || w.full {
-        return;
-    }
-    // SAFETY: reads `bs`.
-    let sel = unsafe { &*bs };
-    if w.n + usize::from(sel.n_active) > w.cap {
-        w.full = true;
-        return;
-    }
-    let n_words = usize::from(sel.n_raw).div_ceil(64);
-    for word_i in 0..n_words {
-        let mut bits = sel.mask[word_i];
-        if word_i + 1 == n_words && (sel.n_raw & 63) != 0 {
-            bits &= (1u64 << (sel.n_raw & 63)) - 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let w = &mut *arg.cast::<RsParWords>();
+        if w.serial || w.full {
+            return;
         }
-        while bits != 0 {
-            let r = (word_i << 6) + bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            let idx = w.n;
-            if w.nk == 0 {
-                w.key[0][idx] = 0;
+        let sel = &*bs;
+        if w.n + usize::from(sel.n_active) > w.cap {
+            w.full = true;
+            return;
+        }
+        let n_words = usize::from(sel.n_raw).div_ceil(64);
+        for word_i in 0..n_words {
+            let mut bits = sel.mask[word_i];
+            if word_i + 1 == n_words && (sel.n_raw & 63) != 0 {
+                bits &= (1u64 << (sel.n_raw & 63)) - 1;
             }
-            for j in 0..w.nk {
-                // SAFETY: `keyvec[j]` is valid.
-                let v = unsafe { &*(*keyvec.add(j)) };
-                if ((w.strs >> j) & 1) != 0 {
-                    // SAFETY: checks validity and reads string view.
-                    if !unsafe { vec_is_valid(v, r) } {
-                        w.str_ref[j][idx] = CSiftStrRef {
-                            p: ptr::null(),
-                            len: SIFT_STR_NULL,
-                        };
-                    } else {
-                        // SAFETY: `v.data` holds `CSiftStrView`.
-                        let sv = unsafe { &*v.data.cast::<CSiftStrView>().add(r) };
-                        // SAFETY: `sv.as_bytes()` is valid.
-                        let bytes = unsafe { sv.as_bytes() };
-                        if bytes.len() <= INLINE_BYTES {
-                            let off = idx * INLINE_BYTES;
-                            w.inl[j][off..off + bytes.len()].copy_from_slice(bytes);
-                            // SAFETY: points inside stable `w.inl[j]` backing Vec.
-                            let ptr_in = unsafe { w.inl[j].as_ptr().add(off) };
+            while bits != 0 {
+                let r = (word_i << 6) + bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let idx = w.n;
+                if w.nk == 0 {
+                    w.key[0][idx] = 0;
+                }
+                for j in 0..w.nk {
+                    let v = &*(*keyvec.add(j));
+                    if ((w.strs >> j) & 1) != 0 {
+                        if !vec_is_valid(v, r) {
                             w.str_ref[j][idx] = CSiftStrRef {
-                                p: ptr_in,
-                                len: sv.len,
+                                p: ptr::null(),
+                                len: SIFT_STR_NULL,
                             };
                         } else {
-                            w.str_ref[j][idx] = CSiftStrRef {
-                                p: bytes.as_ptr(),
-                                len: sv.len,
-                            };
+                            let sv = &*v.data.cast::<CSiftStrView>().add(r);
+                            let bytes = sv.as_bytes();
+                            if bytes.len() <= INLINE_BYTES {
+                                let off = idx * INLINE_BYTES;
+                                w.inl[j][off..off + bytes.len()].copy_from_slice(bytes);
+                                let ptr_in = w.inl[j].as_ptr().add(off);
+                                w.str_ref[j][idx] = CSiftStrRef {
+                                    p: ptr_in,
+                                    len: sv.len,
+                                };
+                            } else {
+                                w.str_ref[j][idx] = CSiftStrRef {
+                                    p: bytes.as_ptr(),
+                                    len: sv.len,
+                                };
+                            }
                         }
-                    }
-                } else {
-                    // SAFETY: checks validity and reads `i64`.
-                    let valid = unsafe { vec_is_valid(v, r) };
-                    let word = if valid {
-                        // SAFETY: `v.data` holds `i64`s.
-                        (unsafe { *v.data.cast::<i64>().add(r) } as u64) ^ SIGN_FLIP
                     } else {
-                        NULL_WORD
-                    };
-                    if valid && word == NULL_WORD {
-                        w.serial = true;
-                        return;
+                        let valid = vec_is_valid(v, r);
+                        let word = if valid {
+                            ((*v.data.cast::<i64>().add(r)) as u64) ^ SIGN_FLIP
+                        } else {
+                            NULL_WORD
+                        };
+                        if valid && word == NULL_WORD {
+                            w.serial = true;
+                            return;
+                        }
+                        w.key[j][idx] = word;
                     }
-                    w.key[j][idx] = word;
                 }
+                for m in 0..w.nsum {
+                    let v = &*(*argvec.add(w.slot_agg[m]));
+                    let valid = vec_is_valid(v, r);
+                    w.sum[m][idx] = if w.slot_valid[m] {
+                        u64::from(valid)
+                    } else if valid {
+                        *v.data.cast::<i64>().add(r) as u64
+                    } else {
+                        0
+                    };
+                }
+                w.n += 1;
             }
-            for m in 0..w.nsum {
-                // SAFETY: `argvec[slot_agg[m]]` is valid.
-                let v = unsafe { &*(*argvec.add(w.slot_agg[m])) };
-                // SAFETY: checks validity.
-                let valid = unsafe { vec_is_valid(v, r) };
-                w.sum[m][idx] = if w.slot_valid[m] {
-                    u64::from(valid)
-                } else if valid {
-                    // SAFETY: `v.data` holds `i64`s.
-                    unsafe { *v.data.cast::<i64>().add(r) as u64 }
-                } else {
-                    0
-                };
-            }
-            w.n += 1;
         }
     }
 }
@@ -391,11 +377,10 @@ pub unsafe fn sift_rs_par_words_halted(p: *const c_void) -> bool {
 /// # Safety
 /// `p` and `err` must be valid pointers.
 pub unsafe fn sift_rs_par_words_refused(p: *const c_void, err: *mut c_void) -> bool {
-    // SAFETY: `p` is valid.
-    let w = unsafe { &*p.cast::<RsParWords>() };
-    if w.serial {
-        // SAFETY: fills `SiftErr`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let w = &*p.cast::<RsParWords>();
+        if w.serial {
             sift_err_fill(
                 err.cast(),
                 SIFT_ERR_SERIAL,
@@ -403,12 +388,10 @@ pub unsafe fn sift_rs_par_words_refused(p: *const c_void, err: *mut c_void) -> b
                 0,
                 c"the NULL key word is the scan's".as_ptr(),
             );
+
+            return true;
         }
-        return true;
-    }
-    if w.full {
-        // SAFETY: fills `SiftErr`.
-        unsafe {
+        if w.full {
             sift_err_fill(
                 err.cast(),
                 SIFT_ERR_ARENA_FULL,
@@ -416,10 +399,11 @@ pub unsafe fn sift_rs_par_words_refused(p: *const c_void, err: *mut c_void) -> b
                 0,
                 c"the pairs of the item are more than the sink holds".as_ptr(),
             );
+
+            return true;
         }
-        return true;
+        false
     }
-    false
 }
 
 /// Exports pointers to the accumulated batch arrays (`sift_par_words_out`).

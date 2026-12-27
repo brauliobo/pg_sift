@@ -57,7 +57,7 @@ pub unsafe extern "C" fn group_call_may_overflow(a_raw: *const c_void) -> bool {
 }
 
 #[inline]
-unsafe fn state_may_overflow(a: &CSiftAggCall, acc: &CAggAcc) -> bool {
+fn state_may_overflow(a: &CSiftAggCall, acc: &CAggAcc) -> bool {
     // SAFETY: `a` is valid.
     if !unsafe { group_call_may_overflow(ptr::from_ref(a).cast()) } {
         return false;
@@ -112,50 +112,48 @@ pub unsafe extern "C" fn sift_rs_wide_acc_decimal(
     scale: c_int,
     out_buf: *mut c_char,
 ) {
-    // SAFETY: `acc` is valid.
-    let a = unsafe { &*acc };
-    let neg = a.aux < 0;
-    let mut m = [a.v0, a.v1 as u64, a.aux as u64];
-    if neg {
-        m[0] = m[0].wrapping_neg();
-        let c0 = u64::from(m[0] == 0);
-        m[1] = (!m[1]).wrapping_add(c0);
-        let c1 = u64::from(m[0] == 0 && m[1] == 0);
-        m[2] = (!m[2]).wrapping_add(c1);
-    }
-    let mut rev = [0u8; 72];
-    let mut n = 0usize;
-    loop {
-        let mut rem = 0u128;
-        for limb in m.iter_mut().rev() {
-            let cur = (rem << 64) | u128::from(*limb);
-            *limb = (cur / 10) as u64;
-            rem = cur % 10;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let a = &*acc;
+        let neg = a.aux < 0;
+        let mut m = [a.v0, a.v1 as u64, a.aux as u64];
+        if neg {
+            m[0] = m[0].wrapping_neg();
+            let c0 = u64::from(m[0] == 0);
+            m[1] = (!m[1]).wrapping_add(c0);
+            let c1 = u64::from(m[0] == 0 && m[1] == 0);
+            m[2] = (!m[2]).wrapping_add(c1);
         }
-        rev[n] = b'0' + (rem as u8);
-        n += 1;
-        if (m[0] | m[1] | m[2]) == 0 && (n as i32) > scale {
-            break;
+        let mut rev = [0u8; 72];
+        let mut n = 0usize;
+        loop {
+            let mut rem = 0u128;
+            for limb in m.iter_mut().rev() {
+                let cur = (rem << 64) | u128::from(*limb);
+                *limb = (cur / 10) as u64;
+                rem = cur % 10;
+            }
+            rev[n] = b'0' + (rem as u8);
+            n += 1;
+            if (m[0] | m[1] | m[2]) == 0 && (n as i32) > scale {
+                break;
+            }
         }
-    }
-    let mut len = 0usize;
-    if neg {
-        // SAFETY: `out_buf` has at least 96 writable bytes.
-        unsafe { *out_buf.add(len) = b'-' as c_char };
-        len += 1;
-    }
-    for i in (0..n).rev() {
-        // SAFETY: `out_buf` has at least 96 writable bytes.
-        unsafe { *out_buf.add(len) = rev[i] as c_char };
-        len += 1;
-        if (i as c_int) == scale && scale > 0 {
-            // SAFETY: `out_buf` has at least 96 writable bytes.
-            unsafe { *out_buf.add(len) = b'.' as c_char };
+        let mut len = 0usize;
+        if neg {
+            *out_buf.add(len) = b'-' as c_char;
             len += 1;
         }
+        for i in (0..n).rev() {
+            *out_buf.add(len) = rev[i] as c_char;
+            len += 1;
+            if (i as c_int) == scale && scale > 0 {
+                *out_buf.add(len) = b'.' as c_char;
+                len += 1;
+            }
+        }
+        *out_buf.add(len) = 0;
     }
-    // SAFETY: writes NUL terminator.
-    unsafe { *out_buf.add(len) = 0 };
 }
 
 /// Computes `GROUPING(...)` bitmask integer value (`sift_rs_grouping_value`).
@@ -210,36 +208,32 @@ pub unsafe extern "C" fn sift_rs_group_decode_keys(
     want: u32,
     cols_out: *mut CGroupKeyCol,
 ) -> usize {
-    // SAFETY: caller guarantees `g_raw`, `set_raw`, `g->spec`, and `s` are valid.
-    let (spec, set, slot) = unsafe {
-        let g = &*g_raw.cast::<CSiftAggGroup>();
-        (&*g.spec, &*set_raw.cast::<CAggSet>(), &*s)
-    };
-    let keys = spec.key;
-    let packed = set.packed;
-    let wide = set.wide;
-    let nk = set.nk as usize;
-    let mut out_n = 0usize;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (spec, set, slot) = {
+            let g = &*g_raw.cast::<CSiftAggGroup>();
+            (&*g.spec, &*set_raw.cast::<CAggSet>(), &*s)
+        };
+        let keys = spec.key;
+        let packed = set.packed;
+        let wide = set.wide;
+        let nk = set.nk as usize;
+        let mut out_n = 0usize;
 
-    if packed {
-        for (i, &k) in set.kidx[..nk].iter().enumerate() {
-            if ((want >> (k as u32)) & 1) == 0 {
-                continue;
-            }
-            let mut x = 0i64;
-            // SAFETY: unpacks key `i`.
-            let valid = unsafe {
-                sift_pack_get(
+        if packed {
+            for (i, &k) in set.kidx[..nk].iter().enumerate() {
+                if ((want >> (k as u32)) & 1) == 0 {
+                    continue;
+                }
+                let mut x = 0i64;
+                let valid = sift_pack_get(
                     &set.pack,
                     ptr::from_ref(&slot.key).cast(),
                     i as c_int,
                     &mut x,
-                )
-            };
-            // SAFETY: reads `spec->key[k].typid`.
-            let typid = unsafe { (*keys.add(k as usize)).typid };
-            // SAFETY: writes `cols_out[out_n]`.
-            unsafe {
+                );
+                let typid = (*keys.add(k as usize)).typid;
+
                 *cols_out.add(out_n) = CGroupKeyCol {
                     kidx: k,
                     is_null: !valid,
@@ -250,19 +244,17 @@ pub unsafe extern "C" fn sift_rs_group_decode_keys(
                     ival: x,
                     sptr: ptr::null(),
                 };
-            }
-            out_n += 1;
-        }
-        return out_n;
-    }
 
-    if !wide {
-        let k = set.kidx[0];
-        // SAFETY: reads `spec->key[k].typid`.
-        let typid = unsafe { (*keys.add(k as usize)).typid };
-        let is_null = slot.key[1] != 0;
-        // SAFETY: writes `cols_out[0]`.
-        unsafe {
+                out_n += 1;
+            }
+            return out_n;
+        }
+
+        if !wide {
+            let k = set.kidx[0];
+            let typid = (*keys.add(k as usize)).typid;
+            let is_null = slot.key[1] != 0;
+
             *cols_out = CGroupKeyCol {
                 kidx: k,
                 is_null,
@@ -273,23 +265,19 @@ pub unsafe extern "C" fn sift_rs_group_decode_keys(
                 ival: slot.key[0] as i64,
                 sptr: ptr::null(),
             };
-        }
-        return 1;
-    }
 
-    let _ = ht;
-    // SAFETY: `slot.key[0]` points to `{ len: u32, bytes: [u8] }`.
-    let mut p = unsafe { (slot.key[0] as usize as *const u8).add(4) };
-    let key_nulls = slot.key[1];
-    for (i, &k) in set.kidx[..nk].iter().enumerate() {
-        // SAFETY: reads `spec->key[k].typid`.
-        let typid = unsafe { (*keys.add(k as usize)).typid };
-        let is_null = ((key_nulls >> i) & 1) != 0;
-        let wanted = ((want >> (k as u32)) & 1) != 0;
-        if is_null {
-            if wanted {
-                // SAFETY: writes NULL key entry.
-                unsafe {
+            return 1;
+        }
+
+        let _ = ht;
+        let mut p = (slot.key[0] as usize as *const u8).add(4);
+        let key_nulls = slot.key[1];
+        for (i, &k) in set.kidx[..nk].iter().enumerate() {
+            let typid = (*keys.add(k as usize)).typid;
+            let is_null = ((key_nulls >> i) & 1) != 0;
+            let wanted = ((want >> (k as u32)) & 1) != 0;
+            if is_null {
+                if wanted {
                     *cols_out.add(out_n) = CGroupKeyCol {
                         kidx: k,
                         is_null: true,
@@ -300,21 +288,16 @@ pub unsafe extern "C" fn sift_rs_group_decode_keys(
                         ival: 0,
                         sptr: ptr::null(),
                     };
+
+                    out_n += 1;
                 }
-                out_n += 1;
+                continue;
             }
-            continue;
-        }
-        if agg_class_of_oid(typid) == SAGG_C_TEXT {
-            // SAFETY: reads 4-byte length prefix and advances `p`.
-            let slen = u32::from_ne_bytes(unsafe { *(p.cast::<[u8; 4]>()) });
-            // SAFETY: string payload starts at `p + 4`.
-            let sptr = unsafe { p.add(4) };
-            // SAFETY: advances past string payload.
-            p = unsafe { p.add(4 + slen as usize) };
-            if wanted {
-                // SAFETY: writes text key entry.
-                unsafe {
+            if agg_class_of_oid(typid) == SAGG_C_TEXT {
+                let slen = u32::from_ne_bytes(*(p.cast::<[u8; 4]>()));
+                let sptr = p.add(4);
+                p = p.add(4 + slen as usize);
+                if wanted {
                     *cols_out.add(out_n) = CGroupKeyCol {
                         kidx: k,
                         is_null: false,
@@ -325,17 +308,13 @@ pub unsafe extern "C" fn sift_rs_group_decode_keys(
                         ival: 0,
                         sptr: sptr.cast(),
                     };
+
+                    out_n += 1;
                 }
-                out_n += 1;
-            }
-        } else {
-            // SAFETY: reads 8-byte integer value and advances `p`.
-            let x = i64::from_ne_bytes(unsafe { *(p.cast::<[u8; 8]>()) });
-            // SAFETY: advances past 8-byte integer.
-            p = unsafe { p.add(8) };
-            if wanted {
-                // SAFETY: writes integer key entry.
-                unsafe {
+            } else {
+                let x = i64::from_ne_bytes(*(p.cast::<[u8; 8]>()));
+                p = p.add(8);
+                if wanted {
                     *cols_out.add(out_n) = CGroupKeyCol {
                         kidx: k,
                         is_null: false,
@@ -346,10 +325,11 @@ pub unsafe extern "C" fn sift_rs_group_decode_keys(
                         ival: x,
                         sptr: ptr::null(),
                     };
+
+                    out_n += 1;
                 }
-                out_n += 1;
             }
         }
+        out_n
     }
-    out_n
 }

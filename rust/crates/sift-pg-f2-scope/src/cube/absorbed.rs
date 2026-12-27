@@ -178,11 +178,12 @@ unsafe fn read_deltas(
     out: &mut SiftScopeAbsorbedC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut h = SiftScopeAbsorbedDeltasHdrC::default();
-    let hdr_sz = size_of::<SiftScopeAbsorbedDeltasHdrC>() as u64;
-    let parts_at = at + hdr_sz;
-    // SAFETY: records phase visit and reads header bytes via `SIFT_HOST_TRY`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut h = SiftScopeAbsorbedDeltasHdrC::default();
+        let hdr_sz = size_of::<SiftScopeAbsorbedDeltasHdrC>() as u64;
+        let parts_at = at + hdr_sz;
+
         sift_f2a_phase_visit_row_delta(15);
         if slen >= parts_at {
             crate::try_status!(sift_f2a_bytes_read(
@@ -193,30 +194,29 @@ unsafe fn read_deltas(
                 err
             ));
         }
-    }
-    let delta_bytes = u64::from(h.nparts) * (size_of::<SiftScopeAbsorbedDeltaC>() as u64);
-    let cell_bytes = h
-        .ncells
-        .saturating_mul(size_of::<SiftScopeAbsorbedCellC>() as u64);
-    if h.magic != SIFT_SCOPE_ABSORBED_DELTAS_MAGIC
-        || h.seen == 0
-        || h.ncells > slen
-        || slen
-            != parts_at
-                .saturating_add(delta_bytes)
-                .saturating_add(cell_bytes)
-    {
-        return set_err(
-            err,
-            SiftStatus::ErrCorruptIndex,
-            "corrupt scope object: absorbed column deltas section",
-        );
-    }
-    out.seen = h.seen;
-    out.ndeltas = h.nparts;
-    out.ncells = h.ncells;
-    // SAFETY: allocates/reads deltas + cells and validates them in safe Rust.
-    unsafe {
+
+        let delta_bytes = u64::from(h.nparts) * (size_of::<SiftScopeAbsorbedDeltaC>() as u64);
+        let cell_bytes = h
+            .ncells
+            .saturating_mul(size_of::<SiftScopeAbsorbedCellC>() as u64);
+        if h.magic != SIFT_SCOPE_ABSORBED_DELTAS_MAGIC
+            || h.seen == 0
+            || h.ncells > slen
+            || slen
+                != parts_at
+                    .saturating_add(delta_bytes)
+                    .saturating_add(cell_bytes)
+        {
+            return set_err(
+                err,
+                SiftStatus::ErrCorruptIndex,
+                "corrupt scope object: absorbed column deltas section",
+            );
+        }
+        out.seen = h.seen;
+        out.ndeltas = h.nparts;
+        out.ncells = h.ncells;
+
         read_and_validate_pair(
             sec,
             parts_at,
@@ -225,7 +225,6 @@ unsafe fn read_deltas(
             err,
             |deltas_sl, cells_sl| {
                 validate_absorbed_deltas(deltas_sl, cells_sl, || {
-                    // SAFETY: records phase visit.
                     sift_f2a_phase_visit_row_delta(14);
                 })
             },
@@ -290,51 +289,50 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_read(
     out: *mut SiftScopeAbsorbedC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut h = SiftScopeAbsorbedHdrC::default();
-    let hdr_sz = size_of::<SiftScopeAbsorbedHdrC>() as u64;
-    // SAFETY: zeroes `*out`, queries section len, and reads header.
-    let (or, slen) = unsafe {
-        sift_f2a_phase_visit_row_delta(18);
-        ptr::write_bytes(out, 0, 1);
-        let or = &mut *out;
-        let slen = sift_f2a_section_len(sec);
-        if slen == 0 {
-            return SiftStatus::Ok;
-        }
-        crate::try_status!(sift_f2a_bytes_read(
-            sec,
-            0,
-            slen.min(hdr_sz),
-            ptr::from_mut(&mut h).cast::<c_void>(),
-            err,
-        ));
-        (or, slen)
-    };
-    let ent_bytes = u64::from(h.nentries) * (size_of::<SiftScopeAbsorbedEntC>() as u64);
-    let row_bytes = h.nrows.saturating_mul(size_of::<u16>() as u64);
-    let body = hdr_sz.saturating_add(ent_bytes).saturating_add(row_bytes);
-    let deltas_hdr_sz = size_of::<SiftScopeAbsorbedDeltasHdrC>() as u64;
-    if slen < hdr_sz
-        || h.magic != SIFT_SCOPE_ABSORBED_MAGIC
-        || h.nrows < u64::from(h.nentries)
-        || h.nrows > u64::from(h.nentries) * (SIFT_GRANULE_ROWS as u64)
-        || slen < body
-        || (h.nentries == 0 && slen < align8_u64(body) + deltas_hdr_sz)
-    {
-        return set_err(
-            err,
-            SiftStatus::ErrCorruptIndex,
-            "corrupt scope object: absorbed rows section",
-        );
-    }
-    if slen >= align8_u64(body) + 8 {
-        // SAFETY: reads trailing deltas sub-section.
-        crate::try_status!(unsafe { read_deltas(sec, slen, align8_u64(body), or, err) });
-    }
-    or.nentries = h.nentries;
-    or.nrows = h.nrows;
-    // SAFETY: allocates/reads entries + rows and validates them in safe Rust.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut h = SiftScopeAbsorbedHdrC::default();
+        let hdr_sz = size_of::<SiftScopeAbsorbedHdrC>() as u64;
+        let (or, slen) = {
+            sift_f2a_phase_visit_row_delta(18);
+            ptr::write_bytes(out, 0, 1);
+            let or = &mut *out;
+            let slen = sift_f2a_section_len(sec);
+            if slen == 0 {
+                return SiftStatus::Ok;
+            }
+            crate::try_status!(sift_f2a_bytes_read(
+                sec,
+                0,
+                slen.min(hdr_sz),
+                ptr::from_mut(&mut h).cast::<c_void>(),
+                err,
+            ));
+            (or, slen)
+        };
+        let ent_bytes = u64::from(h.nentries) * (size_of::<SiftScopeAbsorbedEntC>() as u64);
+        let row_bytes = h.nrows.saturating_mul(size_of::<u16>() as u64);
+        let body = hdr_sz.saturating_add(ent_bytes).saturating_add(row_bytes);
+        let deltas_hdr_sz = size_of::<SiftScopeAbsorbedDeltasHdrC>() as u64;
+        if slen < hdr_sz
+            || h.magic != SIFT_SCOPE_ABSORBED_MAGIC
+            || h.nrows < u64::from(h.nentries)
+            || h.nrows > u64::from(h.nentries) * (SIFT_GRANULE_ROWS as u64)
+            || slen < body
+            || (h.nentries == 0 && slen < align8_u64(body) + deltas_hdr_sz)
+        {
+            return set_err(
+                err,
+                SiftStatus::ErrCorruptIndex,
+                "corrupt scope object: absorbed rows section",
+            );
+        }
+        if slen >= align8_u64(body) + 8 {
+            crate::try_status!(read_deltas(sec, slen, align8_u64(body), or, err));
+        }
+        or.nentries = h.nentries;
+        or.nrows = h.nrows;
+
         read_and_validate_pair(
             sec,
             hdr_sz,

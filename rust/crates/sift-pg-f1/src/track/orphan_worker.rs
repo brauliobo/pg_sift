@@ -32,7 +32,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_take_work(
     out_nxids: &mut c_int,
     out_new_work: &mut bool,
 ) {
-    let shm = unsafe { orphan_shm_ptr() };
+    let shm = orphan_shm_ptr();
     let slot = slot_p.cast::<OrphanDbSlotC>();
     unsafe { orphan_spin(shm, true) };
     let sr = unsafe { &mut *slot };
@@ -92,7 +92,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_list_orphans_tx(
     st
 }
 
-pub(crate) unsafe fn sift_r3_drop_worker_drop_one(
+pub(crate) fn sift_r3_drop_worker_drop_one(
     trig_oid: u32,
     relid: u32,
     funcoid: u32,
@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_check_done(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::try_status!(unsafe { pg::raw::reset_latch(eb).0 });
-    let shm = unsafe { orphan_shm_ptr() };
+    let shm = orphan_shm_ptr();
     let slot = slot_p.cast::<OrphanDbSlotC>();
     unsafe { orphan_spin(shm, true) };
     let sr = unsafe { &mut *slot };
@@ -127,19 +127,19 @@ pub(crate) unsafe fn sift_r3_drop_worker_check_done(
         unsafe { pg::worker_slot(false, -1) };
         done = true;
     }
-    unsafe { orphan_spin(shm, false) };
     unsafe {
+        orphan_spin(shm, false);
         *out_rerun = rerun;
         *out_done = done;
     }
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn sift_r3_drop_worker_nap(nap_ms: c_int) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_r3_drop_worker_nap(nap_ms: c_int) -> Result<(), sift_host::SiftError> {
     unsafe { pg::worker_nap(i64::from(nap_ms)) }
 }
 
-pub(crate) unsafe fn sift_r3_drop_worker_leave(eb: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn sift_r3_drop_worker_leave(eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::lock_release(eb).0 }
 }
 

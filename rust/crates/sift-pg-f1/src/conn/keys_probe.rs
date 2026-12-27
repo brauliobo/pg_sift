@@ -123,105 +123,97 @@ pub unsafe fn sift_rs_conn_keyset_load(
     limit: usize,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut st = KeyStats {
-        rows: 0,
-        lo: 0,
-        hi: 0,
-    };
-    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_scan_keys`.
+        let mut st = KeyStats {
+            rows: 0,
+            lo: 0,
+            hi: 0,
+        };
+        let mut eb = SiftErrBuf::zeroed();
+
         sift_pg_base::host_result!(sift_r3_conn_scan_keys(
             parent,
             key,
             snap,
             count_key_cb,
             (&raw mut st).cast()
-        ))
-    }?;
-    let range = if st.rows == 0 {
-        0
-    } else {
-        (st.hi as u64).wrapping_sub(st.lo as u64)
-    };
-    let dense = st.rows > 0 && range < KEYS_DENSE_SLOTS.saturating_mul(st.rows);
-    let bytes = if dense {
-        let slots = range + 1;
-        slots.div_ceil(64) * 8
-    } else {
-        st.rows.saturating_mul(9)
-    };
-    if bytes > (limit as u64) {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
-        unsafe { *out = ptr::null_mut() };
-        return Ok(());
-    }
-    let data = if dense {
-        let slots = range + 1;
-        let words = slots.div_ceil(64) as usize;
-        let mut df = DenseFill {
-            lo: st.lo,
-            words,
-            bits: vec![0u64; words],
-            twice: Vec::new(),
+        ))?;
+        let range = if st.rows == 0 {
+            0
+        } else {
+            (st.hi as u64).wrapping_sub(st.lo as u64)
         };
-        unsafe {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_scan_keys`.
+        let dense = st.rows > 0 && range < KEYS_DENSE_SLOTS.saturating_mul(st.rows);
+        let bytes = if dense {
+            let slots = range + 1;
+            slots.div_ceil(64) * 8
+        } else {
+            st.rows.saturating_mul(9)
+        };
+        if bytes > (limit as u64) {
+            *out = ptr::null_mut();
+            return Ok(());
+        }
+        let data = if dense {
+            let slots = range + 1;
+            let words = slots.div_ceil(64) as usize;
+            let mut df = DenseFill {
+                lo: st.lo,
+                words,
+                bits: vec![0u64; words],
+                twice: Vec::new(),
+            };
+
             sift_pg_base::host_result!(sift_r3_conn_scan_keys(
                 parent,
                 key,
                 snap,
                 set_bit_cb,
                 (&raw mut df).cast()
-            ))
-        }?;
-        KeySetData::Dense {
-            lo: st.lo,
-            slots,
-            bits: df.bits,
-            twice: df.twice,
-        }
-    } else {
-        let mut keys: Vec<i64> = Vec::with_capacity(st.rows as usize);
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_scan_keys`.
-        unsafe {
+            ))?;
+            KeySetData::Dense {
+                lo: st.lo,
+                slots,
+                bits: df.bits,
+                twice: df.twice,
+            }
+        } else {
+            let mut keys: Vec<i64> = Vec::with_capacity(st.rows as usize);
+
             host_result!(sift_r3_conn_scan_keys(
                 parent,
                 key,
                 snap,
                 add_key_cb,
                 (&mut keys as *mut Vec<i64>).cast()
-            ))
-        }?;
-        keys.sort_unstable();
-        let mut uniq: Vec<i64> = Vec::with_capacity(keys.len());
-        let mut again: Vec<bool> = Vec::with_capacity(keys.len());
-        for k in keys {
-            if let Some(&last) = uniq.last()
-                && last == k
-            {
-                if let Some(flag) = again.last_mut() {
-                    *flag = true;
+            ))?;
+            keys.sort_unstable();
+            let mut uniq: Vec<i64> = Vec::with_capacity(keys.len());
+            let mut again: Vec<bool> = Vec::with_capacity(keys.len());
+            for k in keys {
+                if let Some(&last) = uniq.last()
+                    && last == k
+                {
+                    if let Some(flag) = again.last_mut() {
+                        *flag = true;
+                    }
+                } else {
+                    uniq.push(k);
+                    again.push(false);
                 }
-            } else {
-                uniq.push(k);
-                again.push(false);
             }
+            KeySetData::Sorted { keys: uniq, again }
+        };
+        let boxed = Box::into_raw(Box::new(KeySetState { data }));
+        let reg_st = sift_r3_conn_register_drop(cx, boxed.cast(), drop_keyset_state, &mut eb);
+        if reg_st != SiftStatus::Ok {
+            drop(Box::from_raw(boxed));
+            check_host_st(reg_st, &eb)?;
         }
-        KeySetData::Sorted { keys: uniq, again }
-    };
-    let boxed = Box::into_raw(Box::new(KeySetState { data }));
-    let reg_st =
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_register_drop`.
-            unsafe { sift_r3_conn_register_drop(cx, boxed.cast(), drop_keyset_state, &mut eb) };
-    if reg_st != SiftStatus::Ok {
-        // SAFETY: Pointer was allocated by `Box::into_raw` and is uniquely owned here.
-        unsafe { drop(Box::from_raw(boxed)) };
-        check_host_st(reg_st, &eb)?;
+        *out = boxed.cast();
+        Ok(())
     }
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = boxed.cast() };
-    Ok(())
 }
 
 /// Pure C-ABI export for `sift_conn_keyset_has_one`.
@@ -271,21 +263,21 @@ pub unsafe fn sift_rs_probe_seen_new(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let map = Box::into_raw(Box::new(HashMap::<i64, bool>::with_capacity(1024)));
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_register_drop`.
-        let st = unsafe { sift_r3_conn_register_drop(cx, map.cast(), drop_probe_seen, &mut eb) };
-        if st != SiftStatus::Ok {
-            // SAFETY: Pointer was allocated by `Box::into_raw` and is uniquely owned here.
-            unsafe { drop(Box::from_raw(map)) };
-            check_host_st(st, &eb)?;
-        }
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = map.cast() };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let map = Box::into_raw(Box::new(HashMap::<i64, bool>::with_capacity(1024)));
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_r3_conn_register_drop(cx, map.cast(), drop_probe_seen, &mut eb);
+            if st != SiftStatus::Ok {
+                drop(Box::from_raw(map));
+                check_host_st(st, &eb)?;
+            }
+            *out = map.cast();
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// Runs `sift_conn_probe_batch` loop using Rust `HashMap<i64, bool>` memoization.
@@ -303,38 +295,35 @@ pub unsafe fn sift_rs_conn_probe_batch_loop(
     one: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `seen_ptr.cast` is valid and properly aligned per caller contract.
-        let seen = unsafe { &mut *seen_ptr.cast::<HashMap<i64, bool>>() };
-        for row in 0..nrows {
-            let is_null = !nulls.is_null()
-                // SAFETY: `nulls.add` is valid and within bounds per caller contract.
-                && unsafe { (*nulls.add((row / 64) as usize) >> (row % 64)) & 1 } != 0;
-            if is_null {
-                // SAFETY: `one.add` is valid and within bounds per caller contract.
-                unsafe { *one.add(row as usize) = false };
-                continue;
-            }
-            // SAFETY: `keys.add` is valid and within bounds per caller contract.
-            let key = unsafe { *keys.add(row as usize) };
-            let ans = if let Some(&cached) = seen.get(&key) {
-                cached
-            } else {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_probe_seen_one`.
-                let found = host_out(false, |output, err| unsafe {
-                    sift_r3_conn_probe_seen_one(probe, scan, key, output, err)
-                })?;
-                if seen.len() >= PROBE_SEEN_MAX {
-                    seen.clear();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let seen = &mut *seen_ptr.cast::<HashMap<i64, bool>>();
+            for row in 0..nrows {
+                let is_null =
+                    !nulls.is_null() && (*nulls.add((row / 64) as usize) >> (row % 64)) & 1 != 0;
+                if is_null {
+                    *one.add(row as usize) = false;
+                    continue;
                 }
-                seen.insert(key, found);
-                found
-            };
-            // SAFETY: `one.add` is valid and within bounds per caller contract.
-            unsafe { *one.add(row as usize) = ans };
-        }
-        let _ = c_int::default();
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+                let key = *keys.add(row as usize);
+                let ans = if let Some(&cached) = seen.get(&key) {
+                    cached
+                } else {
+                    let found = host_out(false, |output, err| {
+                        sift_r3_conn_probe_seen_one(probe, scan, key, output, err)
+                    })?;
+                    if seen.len() >= PROBE_SEEN_MAX {
+                        seen.clear();
+                    }
+                    seen.insert(key, found);
+                    found
+                };
+                *one.add(row as usize) = ans;
+            }
+            let _ = c_int::default();
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }

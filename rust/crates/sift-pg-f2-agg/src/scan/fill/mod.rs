@@ -88,7 +88,7 @@ unsafe fn fill_typed_vec<T: Copy>(
 }
 
 #[inline]
-pub(crate) unsafe fn text_view_at(cv: &CColView, row: usize, table: bool) -> CSiftStrView {
+pub(crate) fn text_view_at(cv: &CColView, row: usize, table: bool) -> CSiftStrView {
     // SAFETY: `row` is within the granule view bounds.
     unsafe {
         if *cv.isnull.add(row) {
@@ -152,7 +152,7 @@ pub unsafe extern "C" fn sift_f2_agg_dict_leaves(s: *const CAggScan) -> *mut boo
 }
 
 #[inline]
-unsafe fn is_exception(cv: &CColView, r: usize) -> bool {
+fn is_exception(cv: &CColView, r: usize) -> bool {
     // SAFETY: `r` is within `cv` bounds.
     unsafe {
         *cv.isnull.add(r)
@@ -395,7 +395,7 @@ unsafe fn fill_col_impl(
     }
 }
 
-unsafe fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) {
+fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) {
     // SAFETY: `c.vec.data` is allocated and `cv` slices cover `off..off+n`.
     unsafe {
         if c.cls == SAGG_C_BOOL {
@@ -455,7 +455,7 @@ unsafe fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) {
 }
 
 #[inline]
-unsafe fn cast_rows_ptr(s: &CAggScan, c: &CAggCol, r: &CAggRaises) -> *const u64 {
+fn cast_rows_ptr(s: &CAggScan, c: &CAggCol, r: &CAggRaises) -> *const u64 {
     // SAFETY: `s` and `c` are valid.
     if s.bq.is_null() || unsafe { sift_pg_sf_quals_read(s, c) } {
         r.uncast.mask.as_ptr()
@@ -497,22 +497,20 @@ pub(crate) unsafe fn raise_at_impl(
     i: c_int,
     err: *mut SiftErrBuf,
 ) {
-    if s.is_null() || r.is_null() || i < 0 {
-        return;
-    }
-    // SAFETY: `s` and `r` checked non-null.
-    let (sr, ncols) = unsafe { (&*s, (*s).ncols.max(0) as usize) };
-    if let Some(k) = find_first_raising_col(ncols, i as usize, |k, ri| {
-        // SAFETY: `k < ncols`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || r.is_null() || i < 0 {
+            return;
+        }
+        let (sr, ncols) = (&*s, (*s).ncols.max(0) as usize);
+        if let Some(k) = find_first_raising_col(ncols, i as usize, |k, ri| {
             let c = &*sr.cols.add(k);
             let is_w = !sr.bq.is_null() && sift_pg_sf_quals_read(sr, c);
             let raises = col_raises_impl(sr, r, k as c_int, ri as c_int);
             (is_w, raises)
+        }) {
+            raise_row_impl(s, sr.cols.add(k), views, tid, off + i, err);
         }
-    }) {
-        // SAFETY: `raise_row_impl` is guarded by `SIFT_HOST_TRY`.
-        unsafe { raise_row_impl(s, sr.cols.add(k), views, tid, off + i, err) };
     }
 }
 

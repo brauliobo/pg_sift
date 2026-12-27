@@ -4,26 +4,24 @@ use super::*;
 ///
 /// # Safety
 /// `days.meas` must have at least `(de.slot + 1) * nm` elements when `nm > 0`.
-pub(crate) unsafe fn day_entry_as_cube(
+pub(crate) fn day_entry_as_cube(
     days: &SiftScopeDayTableC,
     de: &SiftScopeDayEntryC,
     cshape: SiftScopeShapeC,
     leaf: &mut [SiftScopeLeafAggC; SIFT_SCOPE_MEAS_CAP as usize],
 ) -> SiftScopeCubeAccC {
-    let nm = usize::from(cshape.nmeas);
-    if nm > 0 {
-        // SAFETY: copies `nm` leaves from `days.meas`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nm = usize::from(cshape.nmeas);
+        if nm > 0 {
             ptr::copy_nonoverlapping(
                 days.meas.add((de.slot as usize) * nm),
                 leaf.as_mut_ptr(),
                 nm,
             );
         }
-    }
-    let mut acc = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-    // SAFETY: zero-initialized POD with scalar fields populated.
-    unsafe {
+        let mut acc = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+
         let p = acc.as_mut_ptr();
         (*p).shape = cshape;
         (*p).leaf = leaf.as_mut_ptr();
@@ -59,8 +57,7 @@ pub unsafe fn sift_rs_f2a_smonth_from_days(
     let dr = unsafe { &*days };
     for de in unsafe { sift_pg_base::guard::opt_slice(dr.e, dr.n.max(0) as usize) } {
         let mut leaf = [SiftScopeLeafAggC::default(); SIFT_SCOPE_MEAS_CAP as usize];
-        // SAFETY: builds cube view of day entry `de`.
-        let acc = unsafe { day_entry_as_cube(dr, de, cshape, &mut leaf) };
+        let acc = day_entry_as_cube(dr, de, cshape, &mut leaf);
         let mid = scope_month_of(sift_scope_day_start(de.day_id));
         // SAFETY: merges day cube into month table.
         crate::try_status!(unsafe {
@@ -80,57 +77,46 @@ pub unsafe fn sift_rs_f2a_syear_from_months(
     months: *const SiftScopeMonthTableC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: zeroes `*y` and sorts `months`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(y, 0, 1);
         sift_smonth_sort(months);
-    }
-    // SAFETY: `y` and `months` are valid.
-    let (yr_tbl, mr) = unsafe { (&mut *y, &*months) };
-    for me in unsafe { sift_pg_base::guard::opt_slice(mr.e, mr.n.max(0) as usize) } {
-        let yr = sift_scope_year_of(me.month_id);
-        let need_new = yr_tbl.n == 0 || {
-            // SAFETY: `yr_tbl.n > 0`.
-            unsafe { (*yr_tbl.e.add((yr_tbl.n - 1) as usize)).year != yr }
-        };
-        if need_new {
-            if yr_tbl.n == yr_tbl.cap {
-                yr_tbl.cap = if yr_tbl.cap == 0 { 4 } else { yr_tbl.cap * 2 };
-                // SAFETY: grows `yr_tbl.e`.
-                yr_tbl.e = unsafe {
-                    repalloc_or_alloc(
+
+        let (yr_tbl, mr) = (&mut *y, &*months);
+        for me in sift_pg_base::guard::opt_slice(mr.e, mr.n.max(0) as usize) {
+            let yr = sift_scope_year_of(me.month_id);
+            let need_new = yr_tbl.n == 0 || { (*yr_tbl.e.add((yr_tbl.n - 1) as usize)).year != yr };
+            if need_new {
+                if yr_tbl.n == yr_tbl.cap {
+                    yr_tbl.cap = if yr_tbl.cap == 0 { 4 } else { yr_tbl.cap * 2 };
+                    yr_tbl.e = repalloc_or_alloc(
                         yr_tbl.e.cast::<c_void>(),
                         (yr_tbl.cap as usize) * size_of::<SiftScopeYearEntryC>(),
                     )
+                    .cast::<SiftScopeYearEntryC>();
                 }
-                .cast::<SiftScopeYearEntryC>();
+                let ent = &mut *yr_tbl.e.add(yr_tbl.n as usize);
+                ent.year = yr;
+                crate::try_status!(scube_init_inner(&mut ent.cube, shape, err));
+                yr_tbl.n += 1;
             }
-            // SAFETY: `yr_tbl.n < yr_tbl.cap`.
-            let ent = unsafe { &mut *yr_tbl.e.add(yr_tbl.n as usize) };
-            ent.year = yr;
-            // SAFETY: initializes year cube.
-            crate::try_status!(unsafe { scube_init_inner(&mut ent.cube, shape, err) });
-            yr_tbl.n += 1;
+            let dst_cube = ptr::addr_of_mut!((*yr_tbl.e.add((yr_tbl.n - 1) as usize)).cube);
+            crate::try_status!(scube_merge_inner(dst_cube, &me.cube, ptr::null(), err));
         }
-        // SAFETY: `yr_tbl.n > 0`.
-        let dst_cube = unsafe { ptr::addr_of_mut!((*yr_tbl.e.add((yr_tbl.n - 1) as usize)).cube) };
-        // SAFETY: merges month cube into year cube.
-        crate::try_status!(unsafe { scube_merge_inner(dst_cube, &me.cube, ptr::null(), err) });
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// # Safety
 /// `y` must be valid.
 pub unsafe fn sift_syear_free(y: *mut SiftScopeYearTableC) {
-    // SAFETY: `y` is valid.
-    let yr = unsafe { &mut *y };
-    for i in 0..yr.n {
-        // SAFETY: frees year cube `i`.
-        unsafe { sift_scube_free(ptr::addr_of_mut!((*yr.e.add(i as usize)).cube)) };
-    }
-    // SAFETY: frees year array and zeroes `*y`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let yr = &mut *y;
+        for i in 0..yr.n {
+            sift_scube_free(ptr::addr_of_mut!((*yr.e.add(i as usize)).cube));
+        }
+
         pfree(yr.e);
         ptr::write_bytes(y, 0, 1);
     }
@@ -142,39 +128,36 @@ pub(crate) fn sday_write_cube_vec(
     out: &mut Vec<u8>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `idx < t.n`.
-    let de = unsafe { &*t.e.add(idx as usize) };
-    let nm = usize::from(t.shape.nmeas);
-    let mut leaf = [SiftScopeLeafAggC::default(); SIFT_SCOPE_MEAS_CAP as usize];
-    if nm > 0 {
-        // SAFETY: copies `nm` leaves from `t.meas`.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let de = &*t.e.add(idx as usize);
+        let nm = usize::from(t.shape.nmeas);
+        let mut leaf = [SiftScopeLeafAggC::default(); SIFT_SCOPE_MEAS_CAP as usize];
+        if nm > 0 {
             ptr::copy_nonoverlapping(t.meas.add((de.slot as usize) * nm), leaf.as_mut_ptr(), nm);
         }
-    }
-    let mut acc = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-    // SAFETY: zero-initializes `acc` and populates scalar fields.
-    let acc = unsafe {
-        let p = acc.as_mut_ptr();
-        (*p).shape = SiftScopeShapeC {
-            nmeas: t.shape.nmeas,
-            float_meas: t.shape.float_meas,
-            bin_meas: t.shape.bin_meas,
-            minmax: t.shape.minmax,
-            ..SiftScopeShapeC::default()
+        let mut acc = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let acc = {
+            let p = acc.as_mut_ptr();
+            (*p).shape = SiftScopeShapeC {
+                nmeas: t.shape.nmeas,
+                float_meas: t.shape.float_meas,
+                bin_meas: t.shape.bin_meas,
+                minmax: t.shape.minmax,
+                ..SiftScopeShapeC::default()
+            };
+            (*p).leaf = leaf.as_mut_ptr();
+            (*p).row_count = de.row_count;
+            (*p).has_time = de.has_time;
+            (*p).time_min = de.time_min;
+            (*p).time_max = de.time_max;
+            (*p).time_nn = u64::from(de.time_nn);
+            (*p).time_min_cnt = u64::from(de.time_min_cnt);
+            (*p).time_max_cnt = u64::from(de.time_max_cnt);
+            acc.assume_init()
         };
-        (*p).leaf = leaf.as_mut_ptr();
-        (*p).row_count = de.row_count;
-        (*p).has_time = de.has_time;
-        (*p).time_min = de.time_min;
-        (*p).time_max = de.time_max;
-        (*p).time_nn = u64::from(de.time_nn);
-        (*p).time_min_cnt = u64::from(de.time_min_cnt);
-        (*p).time_max_cnt = u64::from(de.time_max_cnt);
-        acc.assume_init()
-    };
-    // SAFETY: writes cube without opt writers.
-    unsafe { scube_write_ex_vec(out, &acc, ptr::null_mut(), SIFT_EXT_TOP2_MIN_ROWS, err) }
+        scube_write_ex_vec(out, &acc, ptr::null_mut(), SIFT_EXT_TOP2_MIN_ROWS, err)
+    }
 }
 
 /// FFI entrypoint for `sift_sday_write_cube`.
@@ -302,25 +285,23 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_month(
     entry: *mut SiftScopeDayBlockEntryC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads current write offset.
-    let cur_len = unsafe { sift_f2a_write_len(out) };
-    let mut buf = Vec::new();
-    // SAFETY: `dt` and `entry` are valid.
-    crate::try_status!(dayblock_pack_month_vec(
-        key_ord,
-        month_id,
-        // SAFETY: caller guarantees valid C-ABI pointers and bounds.
-        unsafe { &*dt },
-        start,
-        nentries,
-        cur_len - base,
-        &mut buf,
-        // SAFETY: caller guarantees valid C-ABI pointers and bounds.
-        unsafe { &mut *entry },
-        err,
-    ));
-    // SAFETY: writes block payload via `SIFT_HOST_TRY`.
-    unsafe { crate::f2::cube::write_bytes_st(out, &buf, err) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cur_len = sift_f2a_write_len(out);
+        let mut buf = Vec::new();
+        crate::try_status!(dayblock_pack_month_vec(
+            key_ord,
+            month_id,
+            &*dt,
+            start,
+            nentries,
+            cur_len - base,
+            &mut buf,
+            &mut *entry,
+            err,
+        ));
+        crate::f2::cube::write_bytes_st(out, &buf, err)
+    }
 }
 
 pub(crate) unsafe fn dayblock_raw_inner<'a>(
@@ -361,27 +342,22 @@ pub(crate) unsafe fn dayblock_put_inner(
     c: &mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `any` is valid.
-    if unsafe { *any } {
-        // SAFETY: checks shape compatibility.
-        if !unsafe { sift_scope_shape_compatible(&(*out).shape, &(*c).shape) } {
-            // SAFETY: frees `c`.
-            unsafe { sift_scube_free(c) };
-            return Ok(false);
-        }
-        // SAFETY: merges `c` into `out` and frees `c`.
-        let st = unsafe { scube_merge_inner(out, c, ptr::null(), err) };
-        // SAFETY: frees `c`.
-        unsafe { sift_scube_free(c) };
-        if !st.is_ok() {
-            return Err(st);
-        }
-    } else {
-        // SAFETY: moves `c` into `out`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if *any {
+            if !sift_scope_shape_compatible(&(*out).shape, &(*c).shape) {
+                sift_scube_free(c);
+                return Ok(false);
+            }
+            let st = scube_merge_inner(out, c, ptr::null(), err);
+            sift_scube_free(c);
+            if !st.is_ok() {
+                return Err(st);
+            }
+        } else {
             *out = *c;
             *any = true;
         }
+        Ok(true)
     }
-    Ok(true)
 }

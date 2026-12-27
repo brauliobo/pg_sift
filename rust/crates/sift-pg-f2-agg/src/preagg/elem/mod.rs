@@ -227,7 +227,7 @@ const fn pag_dist_integer(mode: u8) -> bool {
 use crate::preagg::dist::zone_has_int_range;
 
 #[inline]
-pub(crate) unsafe fn def_has_kinds(d: &SiftColDef) -> bool {
+pub(crate) fn def_has_kinds(d: &SiftColDef) -> bool {
     if d.store == SIFT_COLS_VAR || d.lane != 0 || (d.flags & SIFT_COLD_DERIVED) != 0 {
         return false;
     }

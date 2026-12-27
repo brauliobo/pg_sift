@@ -61,7 +61,7 @@ pub(crate) unsafe fn scan_emit_impl(
 ) -> Result<(), SiftError> {
     let info = unsafe { CScanPgInfo::load(s) };
     let maybe = v == V_MAYBE as i32 || info.flag(FLG_RECHECK_ALL);
-    unsafe { sift_scan_pg_stat(if maybe { STAT_RECHECK } else { STAT_EXACT }, 1) };
+    sift_scan_pg_stat(if maybe { STAT_RECHECK } else { STAT_EXACT }, 1);
     let mut op = CScanOp {
         s,
         schema,

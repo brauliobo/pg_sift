@@ -60,41 +60,34 @@ pub unsafe extern "C" fn sift_batch_mask_copy(dst: *mut u64, bs: *const CSiftBat
 /// # Safety
 /// `cx` must be null or a valid host `MemoryContext`. `0 <= nfilters <= 64`.
 pub unsafe fn sift_fmasks_create(cx: *mut HostMemCtx, nfilters: c_int) -> *mut CSiftFilterMasks {
-    let nf = nfilters.clamp(0, PIVOT_MAX_FILTERS as c_int);
-    // SAFETY: allocates in host MemoryContext via `SIFT_HOST_TRY`.
-    let m = unsafe { host_alloc_in(cx, size_of::<CSiftFilterMasks>(), 8, true) }
-        .cast::<CSiftFilterMasks>();
-    if m.is_null() {
-        return ptr::null_mut();
-    }
-    let slots = usize::try_from(nf.max(1)).unwrap_or(1);
-    let bits_bytes = size_of::<u64>() * VEC_WORDS * slots;
-    let rows_bytes = size_of::<u64>() * VEC_LEN;
-    // SAFETY: allocates buffers in the same `MemoryContext` `cx`.
-    let bits = unsafe { host_alloc_in(cx, bits_bytes, 8, false) }.cast::<u64>();
-    // SAFETY: allocates rows buffer in the same `MemoryContext` `cx`.
-    let rows = unsafe { host_alloc_in(cx, rows_bytes, 8, false) }.cast::<u64>();
-    if bits.is_null() || rows.is_null() {
-        // SAFETY: freeing partially allocated host pointers.
-        unsafe {
-            if !bits.is_null() {
-                sift_host_free(bits);
-            }
-            if !rows.is_null() {
-                sift_host_free(rows);
-            }
-            sift_host_free(m);
-        }
-        return ptr::null_mut();
-    }
-    // SAFETY: `m` is freshly allocated and exclusively owned.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let nf = nfilters.clamp(0, PIVOT_MAX_FILTERS as c_int);
+        let m =
+            host_alloc_in(cx, size_of::<CSiftFilterMasks>(), 8, true).cast::<CSiftFilterMasks>();
+        if m.is_null() {
+            return ptr::null_mut();
+        }
+        let slots = usize::try_from(nf.max(1)).unwrap_or(1);
+        let bits_bytes = size_of::<u64>() * VEC_WORDS * slots;
+        let rows_bytes = size_of::<u64>() * VEC_LEN;
+        let bits = host_alloc_in(cx, bits_bytes, 8, false).cast::<u64>();
+        let rows = host_alloc_in(cx, rows_bytes, 8, false).cast::<u64>();
+        if bits.is_null() || rows.is_null() {
+            sift_pg_base::guard::free_opt(bits);
+            sift_pg_base::guard::free_opt(rows);
+            sift_host_free(m);
+
+            return ptr::null_mut();
+        }
+
         (*m).cx = cx;
         (*m).nfilters = nf;
         (*m).bits = bits;
         (*m).rows = rows;
+
+        m
     }
-    m
 }
 
 /// Prepares `m` before C evaluates each `SiftPivotEval` callback (avoiding `longjmp` through Rust).
@@ -108,26 +101,19 @@ pub unsafe extern "C" fn sift_fmasks_eval_begin(
     active_out: *mut *const u64,
     bits_out: *mut *mut u64,
 ) {
-    if m.is_null() || bs.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid pointers.
-    let fm = unsafe { &mut *m };
-    // SAFETY: caller guarantees valid pointer.
-    fm.n_raw = unsafe { (*bs).n_raw };
-    // SAFETY: `fm.active` has `VEC_WORDS` writable u64s.
-    unsafe { sift_batch_mask_copy(fm.active.as_mut_ptr(), bs) };
-    if !nfilters_out.is_null() {
-        // SAFETY: `nfilters_out` is a valid writable pointer.
-        unsafe { *nfilters_out = fm.nfilters };
-    }
-    if !active_out.is_null() {
-        // SAFETY: `active_out` is a valid writable pointer.
-        unsafe { *active_out = fm.active.as_ptr() };
-    }
-    if !bits_out.is_null() {
-        // SAFETY: `bits_out` is a valid writable pointer.
-        unsafe { *bits_out = fm.bits };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if m.is_null() || bs.is_null() {
+            return;
+        }
+        let fm = &mut *m;
+        fm.n_raw = (*bs).n_raw;
+        sift_batch_mask_copy(fm.active.as_mut_ptr(), bs);
+        sift_pg_base::guard::write_opt(nfilters_out, fm.nfilters);
+        if !active_out.is_null() {
+            *active_out = fm.active.as_ptr();
+        }
+        sift_pg_base::guard::write_opt(bits_out, fm.bits);
     }
 }
 
@@ -150,51 +136,45 @@ pub unsafe extern "C" fn sift_fmasks_eval_end(m: *mut CSiftFilterMasks) {
 /// # Safety
 /// `m` and `bs` must be valid pointers.
 pub unsafe extern "C" fn sift_fmasks_slice(m: *mut CSiftFilterMasks, bs: *const CSiftBatchSel) {
-    if m.is_null() || bs.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid pointers.
-    let fm = unsafe { &mut *m };
-    // SAFETY: caller guarantees valid pointer.
-    fm.n_raw = unsafe { (*bs).n_raw };
-    // SAFETY: `fm.active` has `VEC_WORDS` writable u64s.
-    let words = unsafe { sift_batch_mask_copy(fm.active.as_mut_ptr(), bs) } as usize;
-    let slots = usize::try_from(fm.nfilters.max(1)).unwrap_or(1);
-    let total_words = VEC_WORDS * slots;
-    if !fm.sliced {
-        if fm.base_bits.is_null() {
-            let nbytes = size_of::<u64>() * total_words;
-            // SAFETY: allocates `base_bits` in `fm.cx` via `SIFT_HOST_TRY`.
-            fm.base_bits = unsafe { host_alloc_in(fm.cx, nbytes, 8, false) }.cast::<u64>();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if m.is_null() || bs.is_null() {
+            return;
+        }
+        let fm = &mut *m;
+        fm.n_raw = (*bs).n_raw;
+        let words = sift_batch_mask_copy(fm.active.as_mut_ptr(), bs) as usize;
+        let slots = usize::try_from(fm.nfilters.max(1)).unwrap_or(1);
+        let total_words = VEC_WORDS * slots;
+        if !fm.sliced {
             if fm.base_bits.is_null() {
-                return;
+                let nbytes = size_of::<u64>() * total_words;
+                fm.base_bits = host_alloc_in(fm.cx, nbytes, 8, false).cast::<u64>();
+                if fm.base_bits.is_null() {
+                    return;
+                }
             }
-        }
-        // SAFETY: `fm.bits` and `fm.base_bits` are disjoint allocations of `total_words` u64s.
-        unsafe {
+
             ptr::copy_nonoverlapping(fm.bits, fm.base_bits, total_words);
+
+            fm.sliced = true;
         }
-        fm.sliced = true;
-    }
-    let nf = usize::try_from(fm.nfilters.max(0)).unwrap_or(0);
-    for f in 0..nf {
-        let off = f * VEC_WORDS;
-        // SAFETY: `off + VEC_WORDS <= total_words`.
-        // SAFETY: `off + VEC_WORDS <= total_words`, disjoint from `base_bits`.
-        let (src, dst) = unsafe {
-            (
+        let nf = usize::try_from(fm.nfilters.max(0)).unwrap_or(0);
+        for f in 0..nf {
+            let off = f * VEC_WORDS;
+            let (src, dst) = (
                 slice::from_raw_parts(fm.base_bits.add(off), VEC_WORDS),
                 slice::from_raw_parts_mut(fm.bits.add(off), VEC_WORDS),
-            )
-        };
-        for w in 0..words {
-            dst[w] = src[w] & fm.active[w];
+            );
+            for w in 0..words {
+                dst[w] = src[w] & fm.active[w];
+            }
+            if words < VEC_WORDS {
+                dst[words..VEC_WORDS].fill(0);
+            }
         }
-        if words < VEC_WORDS {
-            dst[words..VEC_WORDS].fill(0);
-        }
+        fm.rows_valid = false;
     }
-    fm.rows_valid = false;
 }
 
 /// Returns the bitmap slice for clause `f`.
@@ -215,30 +195,29 @@ pub unsafe extern "C" fn sift_fmasks_bits(m: *const CSiftFilterMasks, f: c_int) 
 /// # Safety
 /// `m` must be a valid writable pointer.
 pub unsafe fn sift_fmasks_rows(m: *mut CSiftFilterMasks) -> *const u64 {
-    if m.is_null() {
-        return ptr::null();
-    }
-    // SAFETY: caller guarantees `m` is valid.
-    let fm = unsafe { &mut *m };
-    if !fm.rows_valid {
-        let n_raw = usize::from(fm.n_raw).min(VEC_LEN);
-        let words = n_raw.div_ceil(64);
-        let nf = usize::try_from(fm.nfilters.max(0)).unwrap_or(0);
-        for w in 0..words {
-            let mut blk = [0u64; 64];
-            for (f, slot) in blk.iter_mut().enumerate().take(nf.min(64)) {
-                // SAFETY: `f * VEC_WORDS + w` is within `fm.bits`.
-                *slot = unsafe { *fm.bits.add(f * VEC_WORDS + w) };
-            }
-            pivot_transpose64(&mut blk);
-            // SAFETY: `w * 64 + 64 <= VEC_LEN` within `fm.rows`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if m.is_null() {
+            return ptr::null();
+        }
+        let fm = &mut *m;
+        if !fm.rows_valid {
+            let n_raw = usize::from(fm.n_raw).min(VEC_LEN);
+            let words = n_raw.div_ceil(64);
+            let nf = usize::try_from(fm.nfilters.max(0)).unwrap_or(0);
+            for w in 0..words {
+                let mut blk = [0u64; 64];
+                for (f, slot) in blk.iter_mut().enumerate().take(nf.min(64)) {
+                    *slot = *fm.bits.add(f * VEC_WORDS + w);
+                }
+                pivot_transpose64(&mut blk);
+
                 ptr::copy_nonoverlapping(blk.as_ptr(), fm.rows.add(w * 64), 64);
             }
+            fm.rows_valid = true;
         }
-        fm.rows_valid = true;
+        fm.rows
     }
-    fm.rows
 }
 
 /// Computes the union of rows matching any clause in `clauses` intersected with `bs`.
@@ -251,37 +230,36 @@ pub unsafe fn sift_fmasks_union_rows(
     bs: *const CSiftBatchSel,
     out: *mut CSiftBatchSel,
 ) {
-    if m.is_null() || bs.is_null() || out.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid pointers.
-    // SAFETY: caller guarantees valid writable pointer.
-    let (bs_ref, dst) = unsafe { (&*bs, &mut *out) };
-    let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
-    let words = n_raw.div_ceil(64);
-    dst.mask.fill(0);
-    let mut c = clauses;
-    while c != 0 {
-        let f = c.trailing_zeros() as c_int;
-        c &= c - 1;
-        // SAFETY: `f` is a valid clause index in `m`.
-        let bits = unsafe { sift_fmasks_bits(m, f) };
-        if bits.is_null() {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if m.is_null() || bs.is_null() || out.is_null() {
+            return;
         }
+        let (bs_ref, dst) = (&*bs, &mut *out);
+        let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
+        let words = n_raw.div_ceil(64);
+        dst.mask.fill(0);
+        let mut c = clauses;
+        while c != 0 {
+            let f = c.trailing_zeros() as c_int;
+            c &= c - 1;
+            let bits = sift_fmasks_bits(m, f);
+            if bits.is_null() {
+                continue;
+            }
+            for w in 0..words {
+                dst.mask[w] |= (*bits.add(w)) & bs_ref.mask[w];
+            }
+        }
+        let mut active = 0u32;
         for w in 0..words {
-            // SAFETY: `w < VEC_WORDS` within `bits`.
-            dst.mask[w] |= unsafe { *bits.add(w) } & bs_ref.mask[w];
+            active += dst.mask[w].count_ones();
         }
+        dst.n_active = active as u16;
+        dst.n_raw = bs_ref.n_raw;
+        dst.all_active = dst.n_active == dst.n_raw;
+        dst.has_sel = false;
     }
-    let mut active = 0u32;
-    for w in 0..words {
-        active += dst.mask[w].count_ones();
-    }
-    dst.n_active = active as u16;
-    dst.n_raw = bs_ref.n_raw;
-    dst.all_active = dst.n_active == dst.n_raw;
-    dst.has_sel = false;
 }
 
 /// Frees `SiftFilterMasks` and its host-allocated buffers.
@@ -300,9 +278,7 @@ pub unsafe extern "C" fn sift_fmasks_free(m: *mut CSiftFilterMasks) {
             (*m).rows.cast::<core::ffi::c_void>(),
             m.cast::<core::ffi::c_void>(),
         ] {
-            if !p.is_null() {
-                sift_host_free(p);
-            }
+            sift_pg_base::guard::free_opt(p);
         }
     }
 }

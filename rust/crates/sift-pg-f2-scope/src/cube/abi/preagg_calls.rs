@@ -472,28 +472,25 @@ pub(crate) unsafe fn sift_f2a_scope_l2_find(
     found_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ptr_out = core::ptr::null();
-    // SAFETY: delegates directly to `sift_rs_f2a_scope_l2_find_ord` in Rust.
-    let st = unsafe {
-        crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ptr_out = core::ptr::null();
+        let st = crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
             meta,
             key,
             out,
             core::ptr::null_mut(),
             &mut ptr_out,
             err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        // SAFETY: `found_out` and `out` are valid caller pointers.
-        unsafe {
+        );
+        if st == SiftStatus::Ok {
             *found_out = !ptr_out.is_null();
             if !ptr_out.is_null() && ptr_out != out.cast_const() {
                 core::ptr::copy_nonoverlapping(ptr_out, out, 1);
             }
         }
+        st
     }
-    st
 }
 
 #[inline]
@@ -519,9 +516,7 @@ pub(crate) unsafe fn sift_f2a_scpool_section(
     out: *mut SiftScopeSectionC,
 ) {
     // SAFETY: delegates directly to `sift_scpool_section` in Rust.
-    unsafe {
-        *out = crate::f2::cube::pool::sort::sift_scpool_section(p);
-    }
+    unsafe { *out = crate::f2::cube::pool::sort::sift_scpool_section(p) };
 }
 
 #[inline]

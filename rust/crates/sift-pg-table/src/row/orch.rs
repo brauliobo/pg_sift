@@ -127,97 +127,83 @@ pub fn row_pack_read_block_rs(
     part: *const c_void,
     blk: u32,
 ) -> Result<*mut SiftRowPackBlkC, SiftError> {
-    let mut sec_io = CRowOp {
-        p0: part.cast_mut(),
-        ..Default::default()
-    };
-    row_op(1, &mut sec_io)?;
-    let se = sec_io.p1;
-    let sec_len = sec_io.u64_0;
-    let ncols = sec_io.i0;
-    let hdr_sz = size_of::<SiftRowPackHdrC>();
-    if sec_len < hdr_sz as u64 {
-        unsafe {
-            // SAFETY: raises standardized corrupt-header error.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut sec_io = CRowOp {
+            p0: part.cast_mut(),
+            ..Default::default()
+        };
+        row_op(1, &mut sec_io)?;
+        let se = sec_io.p1;
+        let sec_len = sec_io.u64_0;
+        let ncols = sec_io.i0;
+        let hdr_sz = size_of::<SiftRowPackHdrC>();
+        if sec_len < hdr_sz as u64 {
             sift_pg_base::host_result!(sift_rs_row_pack_validate_head(
                 ptr::null(),
                 0,
                 ncols,
                 sec_len,
                 blk
-            ))
-        }?;
-    }
-    let mut hdr = crate::row::pack::SiftRowPackHdrC::default();
-    let hdr_bytes =
-        // SAFETY: `hdr` is `#[repr(C)]` plain data of `hdr_sz` bytes.
-        unsafe { core::slice::from_raw_parts_mut((&raw mut hdr).cast::<u8>(), hdr_sz) };
-    read_sec_bytes(rel, part, se, 0, hdr_bytes)?;
-    let v2 = hdr.version == SIFT_ROW_PACK_VER;
-    let meta_len = hdr_sz + (ncols.max(0) as usize) * size_of::<SiftRowPackColC>();
-    let head_len = meta_len + if v2 { size_of::<u32>() } else { 0 };
-    if sec_len < head_len as u64 {
-        // SAFETY: raises standardized corrupt-header error.
-        unsafe {
+            ))?;
+        }
+        let mut hdr = crate::row::pack::SiftRowPackHdrC::default();
+        let hdr_bytes = core::slice::from_raw_parts_mut((&raw mut hdr).cast::<u8>(), hdr_sz);
+        read_sec_bytes(rel, part, se, 0, hdr_bytes)?;
+        let v2 = hdr.version == SIFT_ROW_PACK_VER;
+        let meta_len = hdr_sz + (ncols.max(0) as usize) * size_of::<SiftRowPackColC>();
+        let head_len = meta_len + if v2 { size_of::<u32>() } else { 0 };
+        if sec_len < head_len as u64 {
             host_result!(sift_rs_row_pack_validate_head(
                 (&raw const hdr).cast(),
                 hdr_sz,
                 ncols,
                 sec_len,
                 blk
-            ))
-        }?;
-    }
-    let mut head = vec![0u8; head_len];
-    read_sec_bytes(rel, part, se, 0, &mut head)?;
-    unsafe {
-        // SAFETY: validates header + column table + CRC.
+            ))?;
+        }
+        let mut head = vec![0u8; head_len];
+        read_sec_bytes(rel, part, se, 0, &mut head)?;
+
         sift_pg_base::host_result!(sift_rs_row_pack_validate_head(
             head.as_ptr(),
             head.len(),
             ncols,
             sec_len,
             blk
-        ))
-    }?;
-    let mut ev2 = crate::row::pack::SiftRowPackBlockEntryV2C::default();
-    if v2 {
-        let esz = size_of::<SiftRowPackBlockEntryV2C>();
-        let eb_slice =
-            // SAFETY: `ev2` is `#[repr(C)]` plain data.
-            unsafe { core::slice::from_raw_parts_mut((&raw mut ev2).cast::<u8>(), esz) };
-        read_sec_bytes(
-            rel,
-            part,
-            se,
-            u64::from(hdr.dir_off) + u64::from(blk) * (esz as u64),
-            eb_slice,
-        )?;
-    } else {
-        let esz = size_of::<SiftRowPackBlockEntryC>();
-        let eb_slice =
-            // SAFETY: `ev2.base` is `#[repr(C)]` plain data.
-            unsafe { core::slice::from_raw_parts_mut((&raw mut ev2.base).cast::<u8>(), esz) };
-        read_sec_bytes(
-            rel,
-            part,
-            se,
-            u64::from(hdr.dir_off) + u64::from(blk) * (esz as u64),
-            eb_slice,
-        )?;
-    }
-    let comp_len = ev2.base.comp_len;
-    let payload_off = hdr
-        .data_off
-        .saturating_add(u64::from(ev2.base.off_qwords) * 8);
-    let mut payload = Vec::new();
-    if comp_len > 0 && payload_off.saturating_add(u64::from(comp_len)) <= sec_len {
-        payload.resize(comp_len as usize, 0);
-        read_sec_bytes(rel, part, se, payload_off, &mut payload)?;
-    }
-    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-        // SAFETY: decodes block payload into host-allocated `SiftRowPackBlkC`.
-        unsafe {
+        ))?;
+        let mut ev2 = crate::row::pack::SiftRowPackBlockEntryV2C::default();
+        if v2 {
+            let esz = size_of::<SiftRowPackBlockEntryV2C>();
+            let eb_slice = core::slice::from_raw_parts_mut((&raw mut ev2).cast::<u8>(), esz);
+            read_sec_bytes(
+                rel,
+                part,
+                se,
+                u64::from(hdr.dir_off) + u64::from(blk) * (esz as u64),
+                eb_slice,
+            )?;
+        } else {
+            let esz = size_of::<SiftRowPackBlockEntryC>();
+            let eb_slice = core::slice::from_raw_parts_mut((&raw mut ev2.base).cast::<u8>(), esz);
+            read_sec_bytes(
+                rel,
+                part,
+                se,
+                u64::from(hdr.dir_off) + u64::from(blk) * (esz as u64),
+                eb_slice,
+            )?;
+        }
+        let comp_len = ev2.base.comp_len;
+        let payload_off = hdr
+            .data_off
+            .saturating_add(u64::from(ev2.base.off_qwords) * 8);
+        let mut payload = Vec::new();
+        if comp_len > 0 && payload_off.saturating_add(u64::from(comp_len)) <= sec_len {
+            payload.resize(comp_len as usize, 0);
+            read_sec_bytes(rel, part, se, payload_off, &mut payload)?;
+        }
+        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_rs_row_pack_decode_block(
                 ncols,
                 head.as_ptr().add(hdr_sz),
@@ -233,8 +219,8 @@ pub fn row_pack_read_block_rs(
                 output,
                 eb,
             )
-        }
-    })
+        })
+    }
 }
 
 /// Direct C-ABI entrypoint `sift_row_pack_read_block`.

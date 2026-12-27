@@ -17,7 +17,7 @@ use crate::win::stream_abi::CSiftWindowSpec;
 
 use crate::unnest::leaf::CSiftAggWindowSpec;
 
-unsafe fn rows_held(spec: &CSiftAggWindowSpec, rows: f64) -> f64 {
+fn rows_held(spec: &CSiftAggWindowSpec, rows: f64) -> f64 {
     if !spec.win.topk.active {
         return rows;
     }
@@ -40,23 +40,21 @@ pub unsafe fn sift_agg_window_whole_fits(
     in_raw: *const c_void,
     rows: f64,
 ) -> bool {
-    // SAFETY: caller guarantees `spec_raw` and `in_raw` point to valid structs.
-    let (spec, inp) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (spec, inp) = (
             &*spec_raw.cast::<CSiftAggWindowSpec>(),
             &*in_raw.cast::<CSiftAggInput>(),
-        )
-    };
-    let mut row_bytes = size_of::<u64>() as f64;
-    for c in 0..inp.ncols.max(0) as usize {
-        let ty = inp.col[c].r#type;
-        row_bytes += (sift_win_ps_elem_size(ty) + 1) as f64;
+        );
+        let mut row_bytes = size_of::<u64>() as f64;
+        for c in 0..inp.ncols.max(0) as usize {
+            let ty = inp.col[c].r#type;
+            row_bytes += (sift_win_ps_elem_size(ty) + 1) as f64;
+        }
+        let held = rows_held(spec, rows);
+        let wm = work_mem;
+        held * row_bytes <= f64::from(wm) * 1024.0 / 4.0
     }
-    // SAFETY: `spec` is valid.
-    let held = unsafe { rows_held(spec, rows) };
-    // SAFETY: reads PG GUC `work_mem`.
-    let wm = unsafe { work_mem };
-    held * row_bytes <= f64::from(wm) * 1024.0 / 4.0
 }
 
 /// Estimates sort cost for a whole-input unpartitioned window (`sift_agg_window_whole_cost`).
@@ -64,14 +62,14 @@ pub unsafe fn sift_agg_window_whole_fits(
 /// # Safety
 /// `spec_raw` must be a valid pointer.
 pub unsafe fn sift_agg_window_whole_cost(spec_raw: *const c_void, rows: f64) -> f64 {
-    // SAFETY: caller guarantees `spec_raw` points to a valid `SiftAggWindowSpec`.
-    let spec = unsafe { &*spec_raw.cast::<CSiftAggWindowSpec>() };
-    // SAFETY: `spec` is valid.
-    let held = unsafe { rows_held(spec, rows) }.max(2.0);
-    let n_ord = spec.win.n_ord.max(1);
-    // SAFETY: reads PG GUC `cpu_operator_cost`.
-    let op_cost = unsafe { cpu_operator_cost };
-    2.0 * op_cost * rows * held.log2() * f64::from(n_ord)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let spec = &*spec_raw.cast::<CSiftAggWindowSpec>();
+        let held = rows_held(spec, rows).max(2.0);
+        let n_ord = spec.win.n_ord.max(1);
+        let op_cost = cpu_operator_cost;
+        2.0 * op_cost * rows * held.log2() * f64::from(n_ord)
+    }
 }
 
 const _: () = {

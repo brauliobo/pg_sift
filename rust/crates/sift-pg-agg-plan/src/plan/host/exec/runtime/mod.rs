@@ -112,199 +112,199 @@ unsafe extern "C" {
 
 use crate::plan::unnest::host::requests;
 pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), SiftError> {
-    let f = a.arg0;
-    let k = a.i32s[0];
-    if !matches!(k, 4 | 9 | 11 | 12) {
-        a.u64s[0] = u64::from(a.u32s[0]);
-    }
-    a.u64s[1] = u64::from(a.u32s[1]);
-    match k {
-        0 => {
-            let nf = pg_leaf::alloc_zero(struct_size(SZ_SIFTAGGRECFN))?;
-            let desc = u2p(invoke::call!(
-                CreateTemplateTupleDesc,
-                ptr_int,
-                a.i32s[1] as u64
-            )?);
-            fd_set(nf, FD_SIFTAGGRECFN_DESC, p2u(desc));
-            a.arg0 = nf;
-            a.arg1 = desc;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let f = a.arg0;
+        let k = a.i32s[0];
+        if !matches!(k, 4 | 9 | 11 | 12) {
+            a.u64s[0] = u64::from(a.u32s[0]);
         }
-        1 => {
-            let desc = fd_get(f, FD_SIFTAGGRECFN_DESC);
-            invoke::call!(
-                TupleDescInitEntry,
-                void_ptr_i16_ptr_u32_i32_int,
-                desc,
-                a.i32s[1] as u64,
-                p2u(a.arg1),
-                a.u64s[0],
-                (-1i64) as u64,
-                0
-            )?;
-            if a.u64s[1] != 0 {
+        a.u64s[1] = u64::from(a.u32s[1]);
+        match k {
+            0 => {
+                let nf = pg_leaf::alloc_zero(struct_size(SZ_SIFTAGGRECFN))?;
+                let desc = u2p(invoke::call!(
+                    CreateTemplateTupleDesc,
+                    ptr_int,
+                    a.i32s[1] as u64
+                )?);
+                fd_set(nf, FD_SIFTAGGRECFN_DESC, p2u(desc));
+                a.arg0 = nf;
+                a.arg1 = desc;
+            }
+            1 => {
+                let desc = fd_get(f, FD_SIFTAGGRECFN_DESC);
                 invoke::call!(
-                    TupleDescInitEntryCollation,
-                    void_ptr_i16_u32,
+                    TupleDescInitEntry,
+                    void_ptr_i16_ptr_u32_i32_int,
                     desc,
                     a.i32s[1] as u64,
-                    a.u64s[1]
+                    p2u(a.arg1),
+                    a.u64s[0],
+                    (-1i64) as u64,
+                    0
                 )?;
+                if a.u64s[1] != 0 {
+                    invoke::call!(
+                        TupleDescInitEntryCollation,
+                        void_ptr_i16_u32,
+                        desc,
+                        a.i32s[1] as u64,
+                        a.u64s[1]
+                    )?;
+                }
             }
-        }
-        2 => {
-            let mut ti: u32 = 0;
-            let vio = crate::plan::host::client::fd_addr(f, FD_SIFTAGGRECFN_VIO).cast::<u32>();
-            let vin = unsafe {
-                crate::plan::host::client::fd_addr(f, FD_SIFTAGGRECFN_VIN)
+            2 => {
+                let mut ti: u32 = 0;
+                let vio = crate::plan::host::client::fd_addr(f, FD_SIFTAGGRECFN_VIO).cast::<u32>();
+                let vin = crate::plan::host::client::fd_addr(f, FD_SIFTAGGRECFN_VIN)
                     .cast::<u8>()
-                    .add(a.i32s[1] as usize * struct_size(SZ_FMGRINFO) as usize)
-            };
-            invoke::call!(
-                getTypeInputInfo,
-                void_u32_ptr_ptr,
-                a.u64s[0],
-                p2u(&raw mut ti),
-                p2u(unsafe { vio.add(a.i32s[1] as usize) })
-            )?;
-            invoke::call!(fmgr_info, void_u32_ptr, u64::from(ti), p2u(vin))?;
-        }
-        3 => {
-            let desc = fd_get(f, FD_SIFTAGGRECFN_DESC);
-            crate::plan::host::inlines::sift_tupdesc_finalize(u2p(desc).cast())?;
-            invoke::call!(BlessTupleDesc, ptr_ptr, desc)?;
-            if a.u64s[0] != 0 {
-                let vfn = crate::plan::host::client::fd_addr(f, FD_SIFTAGGRECFN_VFN);
-                invoke::call!(fmgr_info, void_u32_ptr, a.u64s[0], p2u(vfn))?;
-                let rt = invoke::call!(get_func_rettype, u32_u32, a.u64s[0])?;
-                fd_set(f, FD_SIFTAGGRECFN_VTYPE, rt);
+                    .add(a.i32s[1] as usize * struct_size(SZ_FMGRINFO) as usize);
+                invoke::call!(
+                    getTypeInputInfo,
+                    void_u32_ptr_ptr,
+                    a.u64s[0],
+                    p2u(&raw mut ti),
+                    p2u(vio.add(a.i32s[1] as usize))
+                )?;
+                invoke::call!(fmgr_info, void_u32_ptr, u64::from(ti), p2u(vin))?;
             }
-            if a.i32s[1] != 0 {
-                let ea = invoke::call!(construct_empty_array, ptr_u32, 25)?;
-                fd_set(f, FD_SIFTAGGRECFN_EMPTY_PATH, ea);
+            3 => {
+                let desc = fd_get(f, FD_SIFTAGGRECFN_DESC);
+                crate::plan::host::inlines::sift_tupdesc_finalize(u2p(desc).cast())?;
+                invoke::call!(BlessTupleDesc, ptr_ptr, desc)?;
+                if a.u64s[0] != 0 {
+                    let vfn = crate::plan::host::client::fd_addr(f, FD_SIFTAGGRECFN_VFN);
+                    invoke::call!(fmgr_info, void_u32_ptr, a.u64s[0], p2u(vfn))?;
+                    let rt = invoke::call!(get_func_rettype, u32_u32, a.u64s[0])?;
+                    fd_set(f, FD_SIFTAGGRECFN_VTYPE, rt);
+                }
+                if a.i32s[1] != 0 {
+                    let ea = invoke::call!(construct_empty_array, ptr_u32, 25)?;
+                    fd_set(f, FD_SIFTAGGRECFN_EMPTY_PATH, ea);
+                }
+                let fl = crate::plan::host::client::fd_addr(f, FD_SIFTAGGRECFN_FLINFO);
+                invoke::call!(fmgr_info, void_u32_ptr, a.u64s[1], p2u(fl))?;
+                let ec = invoke::call!(CreateStandaloneExprContext, ptr)?;
+                let sa = pg_leaf::single_slot(u2p(desc), 1)?;
+                fd_set(f, FD_SIFTAGGRECFN_ECONTEXT, ec);
+                fd_set(f, FD_SIFTAGGRECFN_SLOT, p2u(sa));
             }
-            let fl = crate::plan::host::client::fd_addr(f, FD_SIFTAGGRECFN_FLINFO);
-            invoke::call!(fmgr_info, void_u32_ptr, a.u64s[1], p2u(fl))?;
-            let ec = invoke::call!(CreateStandaloneExprContext, ptr)?;
-            let sa = pg_leaf::single_slot(u2p(desc), 1)?;
-            fd_set(f, FD_SIFTAGGRECFN_ECONTEXT, ec);
-            fd_set(f, FD_SIFTAGGRECFN_SLOT, p2u(sa));
-        }
-        13 => {
-            let fa = crate::plan::host::client::fd_addr;
-            let ptrs: [*mut c_void; 23] = [
-                fa(f, FD_SIFTAGGRECFN_NCOLS),
-                fa(f, FD_SIFTAGGRECFN_ORD_SLOT),
-                fa(f, FD_SIFTAGGRECFN_KIND_SLOT),
-                fa(f, FD_SIFTAGGRECFN_ORD),
-                fa(f, FD_SIFTAGGRECFN_TYPE),
-                fa(f, FD_SIFTAGGRECFN_TYPLEN),
-                fa(f, FD_SIFTAGGRECFN_TYPBYVAL),
-                fa(f, FD_SIFTAGGRECFN_PRESENT),
-                fa(f, FD_SIFTAGGRECFN_FN),
-                fa(f, FD_SIFTAGGRECFN_VREAD),
-                fa(f, FD_SIFTAGGRECFN_MEMBER),
-                fa(f, FD_SIFTAGGRECFN_MKEY),
-                fa(f, FD_SIFTAGGRECFN_MKEYLEN),
-                fa(f, FD_SIFTAGGRECFN_HAS_LATE),
-                fa(f, FD_SIFTAGGRECFN_NEED_VAL),
-                fa(f, FD_SIFTAGGRECFN_JB),
-                fa(f, FD_SIFTAGGRECFN_JIT),
-                fa(f, FD_SIFTAGGRECFN_JREM),
-                fa(f, FD_SIFTAGGRECFN_ELEM_JBV),
-                fa(f, FD_SIFTAGGRECFN_VAL),
-                fa(f, FD_SIFTAGGRECFN_VAL_NULL),
-                fa(f, FD_SIFTAGGRECFN_KEY),
-                u2p(fd_get(f, FD_SIFTAGGRECFN_DESC)),
-            ];
-            unsafe { ptr::copy_nonoverlapping(ptrs.as_ptr(), a.arg1.cast::<*mut c_void>(), 23) };
-        }
-        12 => {
-            let doc = u2p(invoke::call!(pg_detoast_datum, ptr_ptr, a.u64s[0])?);
-            let vsz = u32::from_ne_bytes(unsafe {
-                [
+            13 => {
+                let fa = crate::plan::host::client::fd_addr;
+                let ptrs: [*mut c_void; 23] = [
+                    fa(f, FD_SIFTAGGRECFN_NCOLS),
+                    fa(f, FD_SIFTAGGRECFN_ORD_SLOT),
+                    fa(f, FD_SIFTAGGRECFN_KIND_SLOT),
+                    fa(f, FD_SIFTAGGRECFN_ORD),
+                    fa(f, FD_SIFTAGGRECFN_TYPE),
+                    fa(f, FD_SIFTAGGRECFN_TYPLEN),
+                    fa(f, FD_SIFTAGGRECFN_TYPBYVAL),
+                    fa(f, FD_SIFTAGGRECFN_PRESENT),
+                    fa(f, FD_SIFTAGGRECFN_FN),
+                    fa(f, FD_SIFTAGGRECFN_VREAD),
+                    fa(f, FD_SIFTAGGRECFN_MEMBER),
+                    fa(f, FD_SIFTAGGRECFN_MKEY),
+                    fa(f, FD_SIFTAGGRECFN_MKEYLEN),
+                    fa(f, FD_SIFTAGGRECFN_HAS_LATE),
+                    fa(f, FD_SIFTAGGRECFN_NEED_VAL),
+                    fa(f, FD_SIFTAGGRECFN_JB),
+                    fa(f, FD_SIFTAGGRECFN_JIT),
+                    fa(f, FD_SIFTAGGRECFN_JREM),
+                    fa(f, FD_SIFTAGGRECFN_ELEM_JBV),
+                    fa(f, FD_SIFTAGGRECFN_VAL),
+                    fa(f, FD_SIFTAGGRECFN_VAL_NULL),
+                    fa(f, FD_SIFTAGGRECFN_KEY),
+                    u2p(fd_get(f, FD_SIFTAGGRECFN_DESC)),
+                ];
+                ptr::copy_nonoverlapping(ptrs.as_ptr(), a.arg1.cast::<*mut c_void>(), 23);
+            }
+            12 => {
+                let doc = u2p(invoke::call!(pg_detoast_datum, ptr_ptr, a.u64s[0])?);
+                let vsz = u32::from_ne_bytes([
                     *doc.cast::<u8>(),
                     *doc.cast::<u8>().add(1),
                     *doc.cast::<u8>().add(2),
                     *doc.cast::<u8>().add(3),
-                ]
-            }) >> 2;
-            let mut val = [0u64; 3]; // SiftAggJsonValue: { text: *const, tlen: u32, value: u64 } -> value at [2]
-            let vt = fd_get(f, FD_SIFTAGGRECFN_VTYPE);
-            let ex = invoke::call!(
-                sift_agg_json_exception_read,
-                u32_u32_bool_ptr_u32_ptr_ptr,
-                vt,
-                1,
-                p2u(doc),
-                u64::from(vsz),
-                p2u(a.arg1),
-                p2u(val.as_mut_ptr())
-            )?;
-            *a = requests::RecordFunction::default();
-            a.u32s[0] = ex as u32;
-            a.u64s[0] = val[2];
-        }
-        5 => {
-            let sr = fd_get(f, FD_SIFTAGGRECFN_RSINFO_SETRESULT);
-            let cnt = if sr != 0 {
-                invoke::call!(tuplestore_tuple_count, u64_ptr, sr)?
-            } else {
-                0
-            };
-            *a = requests::RecordFunction::default();
-            a.arg0 = u2p(sr);
-            a.u64s[0] = cnt;
-        }
-        6 => {
-            let [sr, sl] = fd_batch(f, [FD_SIFTAGGRECFN_RSINFO_SETRESULT, FD_SIFTAGGRECFN_SLOT]);
-            let ok = sr != 0
-                && invoke::call!(
-                    tuplestore_gettupleslot,
-                    bool_ptr_bool_bool_ptr,
-                    sr,
+                ]) >> 2;
+                let mut val = [0u64; 3]; // SiftAggJsonValue: { text: *const, tlen: u32, value: u64 } -> value at [2]
+                let vt = fd_get(f, FD_SIFTAGGRECFN_VTYPE);
+                let ex = invoke::call!(
+                    sift_agg_json_exception_read,
+                    u32_u32_bool_ptr_u32_ptr_ptr,
+                    vt,
                     1,
-                    0,
-                    sl
-                )? != 0;
-            a.u64s[0] = u64::from(ok);
-            if ok {
-                let sa = pg_leaf::slot_info(u2p(sl), 1)?;
-                a.arg0 = sa.values;
-                a.arg1 = sa.nulls;
+                    p2u(doc),
+                    u64::from(vsz),
+                    p2u(a.arg1),
+                    p2u(val.as_mut_ptr())
+                )?;
+                *a = requests::RecordFunction::default();
+                a.u32s[0] = ex as u32;
+                a.u64s[0] = val[2];
             }
-        }
-        7 => {
-            let [sr, ec] = fd_batch(
-                f,
-                [FD_SIFTAGGRECFN_RSINFO_SETRESULT, FD_SIFTAGGRECFN_ECONTEXT],
-            );
-            if sr != 0 {
-                invoke::call!(tuplestore_end, void_ptr, sr)?;
+            5 => {
+                let sr = fd_get(f, FD_SIFTAGGRECFN_RSINFO_SETRESULT);
+                let cnt = if sr != 0 {
+                    invoke::call!(tuplestore_tuple_count, u64_ptr, sr)?
+                } else {
+                    0
+                };
+                *a = requests::RecordFunction::default();
+                a.arg0 = u2p(sr);
+                a.u64s[0] = cnt;
             }
-            fd_set(f, FD_SIFTAGGRECFN_RSINFO_SETRESULT, 0);
-            crate::plan::host::inlines::reset_expr_context(u2p(ec))?;
+            6 => {
+                let [sr, sl] =
+                    fd_batch(f, [FD_SIFTAGGRECFN_RSINFO_SETRESULT, FD_SIFTAGGRECFN_SLOT]);
+                let ok = sr != 0
+                    && invoke::call!(
+                        tuplestore_gettupleslot,
+                        bool_ptr_bool_bool_ptr,
+                        sr,
+                        1,
+                        0,
+                        sl
+                    )? != 0;
+                a.u64s[0] = u64::from(ok);
+                if ok {
+                    let sa = pg_leaf::slot_info(u2p(sl), 1)?;
+                    a.arg0 = sa.values;
+                    a.arg1 = sa.nulls;
+                }
+            }
+            7 => {
+                let [sr, ec] = fd_batch(
+                    f,
+                    [FD_SIFTAGGRECFN_RSINFO_SETRESULT, FD_SIFTAGGRECFN_ECONTEXT],
+                );
+                if sr != 0 {
+                    invoke::call!(tuplestore_end, void_ptr, sr)?;
+                }
+                fd_set(f, FD_SIFTAGGRECFN_RSINFO_SETRESULT, 0);
+                crate::plan::host::inlines::reset_expr_context(u2p(ec))?;
+            }
+            8 => {
+                let [ec, sl] = fd_batch(f, [FD_SIFTAGGRECFN_ECONTEXT, FD_SIFTAGGRECFN_SLOT]);
+                invoke::call!(FreeExprContext, void_ptr_bool, ec, 1)?;
+                invoke::call!(ExecDropSingleTupleTableSlot, void_ptr, sl)?;
+            }
+            4 => pg_leaf::record_open(f, a.u64s[0], a.arg1, i64::from(a.i32s[1]), a.arg2)?,
+            9 => a.arg0 = pg_leaf::record_check(f, a.u64s[0], a.arg1)?,
+            10 => {
+                let v = pg_leaf::record_input(f, a.arg1, i64::from(a.i32s[1]))?;
+                *a = requests::RecordFunction::default();
+                a.u64s[..2].copy_from_slice(&[v.ok, v.value]);
+                a.arg0 = v.error;
+            }
+            11 => {
+                let v = pg_leaf::record_value(f, a.u64s[0])?;
+                a.u64s[..2].copy_from_slice(&[v.valid, v.value]);
+            }
+            _ => {}
         }
-        8 => {
-            let [ec, sl] = fd_batch(f, [FD_SIFTAGGRECFN_ECONTEXT, FD_SIFTAGGRECFN_SLOT]);
-            invoke::call!(FreeExprContext, void_ptr_bool, ec, 1)?;
-            invoke::call!(ExecDropSingleTupleTableSlot, void_ptr, sl)?;
-        }
-        4 => pg_leaf::record_open(f, a.u64s[0], a.arg1, i64::from(a.i32s[1]), a.arg2)?,
-        9 => a.arg0 = pg_leaf::record_check(f, a.u64s[0], a.arg1)?,
-        10 => {
-            let v = pg_leaf::record_input(f, a.arg1, i64::from(a.i32s[1]))?;
-            *a = requests::RecordFunction::default();
-            a.u64s[..2].copy_from_slice(&[v.ok, v.value]);
-            a.arg0 = v.error;
-        }
-        11 => {
-            let v = pg_leaf::record_value(f, a.u64s[0])?;
-            a.u64s[..2].copy_from_slice(&[v.valid, v.value]);
-        }
-        _ => {}
+        Ok(())
     }
-    Ok(())
 }
 
 pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError> {

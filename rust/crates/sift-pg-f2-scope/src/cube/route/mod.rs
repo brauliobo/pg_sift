@@ -55,20 +55,18 @@ pub unsafe fn sift_rs_f2a_homes_init(
     budget: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: allocates runs buffer in `mcxt`.
-    let runs = unsafe {
-        palloc_in(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let runs = palloc_in(
             mcxt,
             size_of::<SiftEntHomeC>() << SIFT_GRANULE_ROW_BITS,
             false,
         )
+        .cast::<SiftEntHomeC>();
+        let sr = &mut *s;
+        sr.runs = runs;
+        sift_f2a_scsort_init_route(sr.parts.as_mut_ptr().cast::<c_void>(), mcxt, budget, err)
     }
-    .cast::<SiftEntHomeC>();
-    // SAFETY: `s` is valid.
-    let sr = unsafe { &mut *s };
-    sr.runs = runs;
-    // SAFETY: initializes embedded `SiftScopeSort`.
-    unsafe { sift_f2a_scsort_init_route(sr.parts.as_mut_ptr().cast::<c_void>(), mcxt, budget, err) }
 }
 
 /// FFI entrypoint for `sift_homes_runs`.
@@ -83,39 +81,38 @@ pub unsafe fn sift_rs_f2a_homes_runs(
     caller: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `s` and `h` are valid.
-    let (sr, hr) = unsafe { (&mut *s, &*h) };
-    if hr.member.has_min_max
-        && hr.member.nnull == 0
-        && hr.member.min == hr.member.max
-        && hr.has_key_zone
-        && hr.key.nnull == 0
-        && hr.key.min == hr.key.max
-    {
-        // SAFETY: `sr.runs` has space for at least 1 entry.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sr, hr) = (&mut *s, &*h);
+        if hr.member.has_min_max
+            && hr.member.nnull == 0
+            && hr.member.min == hr.member.max
+            && hr.has_key_zone
+            && hr.key.nnull == 0
+            && hr.key.min == hr.key.max
+        {
             *sr.runs = SiftEntHomeC {
                 entity_id: hr.member.min,
                 home: hr.key.min,
             };
+
+            sr.nruns = 1;
+            return SiftStatus::Ok;
         }
-        sr.nruns = 1;
-        return SiftStatus::Ok;
+        let mut nruns = 0u32;
+        crate::try_status!(sift_f2a_gran_source_runs(
+            src, gidx, sr.runs, caller, &mut nruns, err
+        ));
+        sr.nruns = nruns;
+        if sr.nruns > hr.nrows {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope build: entity runs exceed granule row count",
+            );
+        }
+        SiftStatus::Ok
     }
-    let mut nruns = 0u32;
-    // SAFETY: calls `src->runs` inside `SIFT_HOST_TRY` in `caller` context.
-    crate::try_status!(unsafe {
-        sift_f2a_gran_source_runs(src, gidx, sr.runs, caller, &mut nruns, err)
-    });
-    sr.nruns = nruns;
-    if sr.nruns > hr.nrows {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope build: entity runs exceed granule row count",
-        );
-    }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_homes_keep_part`.
@@ -127,27 +124,26 @@ pub unsafe fn sift_rs_f2a_homes_keep_part(
     part_gen: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit and borrows `s`.
-    let sr = unsafe {
-        crate::f2::cube::abi::sift_f2a_bld_phase_visit(8);
-        &mut *s
-    };
-    for &r in unsafe { sift_pg_base::guard::opt_slice(sr.runs, sr.nruns.max(0) as usize) } {
-        let rec = SiftEntRoutePartRecC {
-            entity_id: r.entity_id,
-            home: r.home,
-            part_gen,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sr = {
+            crate::f2::cube::abi::sift_f2a_bld_phase_visit(8);
+            &mut *s
         };
-        // SAFETY: puts record into sort buffer via `SIFT_HOST_TRY`.
-        crate::try_status!(unsafe {
-            sift_f2a_scsort_put(
+        for &r in sift_pg_base::guard::opt_slice(sr.runs, sr.nruns.max(0) as usize) {
+            let rec = SiftEntRoutePartRecC {
+                entity_id: r.entity_id,
+                home: r.home,
+                part_gen,
+            };
+            crate::try_status!(sift_f2a_scsort_put(
                 sr.parts.as_mut_ptr().cast::<c_void>(),
                 ptr::from_ref(&rec).cast::<c_void>(),
                 err,
-            )
-        });
+            ));
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_homes_fit`.
@@ -161,36 +157,35 @@ pub unsafe fn sift_rs_f2a_homes_fit(
     fit_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `s` is valid.
-    let sr = unsafe { &*s };
-    let mut fit = 0u32;
-    for i in 0..sr.nruns {
-        // SAFETY: `i < sr.nruns`.
-        let ent = unsafe { (*sr.runs.add(i as usize)).entity_id };
-        let mut it = crate::f2::cube::empty_owners();
-        // SAFETY: looks up owners of `ent`.
-        crate::try_status!(unsafe { spm_owners_res(pm, ent, &mut it, err) });
-        let mut has = false;
-        loop {
-            let mut key = 0u32;
-            let mut more = false;
-            // SAFETY: advances iterator.
-            crate::try_status!(unsafe { spm_next_res(&mut it, &mut key, &mut more, err) });
-            if !more {
-                break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sr = &*s;
+        let mut fit = 0u32;
+        for i in 0..sr.nruns {
+            let ent = (*sr.runs.add(i as usize)).entity_id;
+            let mut it = crate::f2::cube::empty_owners();
+            crate::try_status!(spm_owners_res(pm, ent, &mut it, err));
+            let mut has = false;
+            loop {
+                let mut key = 0u32;
+                let mut more = false;
+                crate::try_status!(spm_next_res(&mut it, &mut key, &mut more, err));
+                if !more {
+                    break;
+                }
+                if key == ord {
+                    has = true;
+                } else {
+                    fit |= SIFT_HOMES_OTHER;
+                }
             }
-            if key == ord {
-                has = true;
-            } else {
-                fit |= SIFT_HOMES_OTHER;
+            if !has && ord != u32::MAX {
+                fit |= SIFT_HOMES_LACK;
             }
         }
-        if !has && ord != u32::MAX {
-            fit |= SIFT_HOMES_LACK;
-        }
+        *fit_out = fit;
+        SiftStatus::Ok
     }
-    *fit_out = fit;
-    SiftStatus::Ok
 }
 
 pub(crate) fn sift_ent_route_base_len(hr: &SiftEntRouteHeaderC) -> u64 {
@@ -302,46 +297,46 @@ pub(crate) unsafe fn route_member_inner(
     out: &mut SiftScopeMemberSpanC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads ref word.
-    let ref_w = match unsafe { get_u32(v.s, v.refs, at, err) } {
-        Ok(w) => w,
-        Err(st) => return st,
-    };
-    let mut first = v.refs / 4 + u64::from(at);
-    let mut count = 1u32;
-    if (ref_w & SIFT_ENT_ROUTE_MULTI) != 0 {
-        let mut off = ref_w & !SIFT_ENT_ROUTE_MULTI;
-        if off >= v.h.noverflow {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "scope route: a reference outside the overflow pool",
-            );
-        }
-        // SAFETY: reads overflow count.
-        count = match unsafe { get_u32(v.s, v.over, off, err) } {
-            Ok(c) => c,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ref_w = match get_u32(v.s, v.refs, at, err) {
+            Ok(w) => w,
             Err(st) => return st,
         };
-        off += 1;
-        if count <= 1 || u64::from(off) + u64::from(count) > u64::from(v.h.noverflow) {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "scope route: an overflow record that does not fit the pool",
-            );
+        let mut first = v.refs / 4 + u64::from(at);
+        let mut count = 1u32;
+        if (ref_w & SIFT_ENT_ROUTE_MULTI) != 0 {
+            let mut off = ref_w & !SIFT_ENT_ROUTE_MULTI;
+            if off >= v.h.noverflow {
+                return set_err(
+                    err,
+                    SiftStatus::ErrInvariant,
+                    "scope route: a reference outside the overflow pool",
+                );
+            }
+            count = match get_u32(v.s, v.over, off, err) {
+                Ok(c) => c,
+                Err(st) => return st,
+            };
+            off += 1;
+            if count <= 1 || u64::from(off) + u64::from(count) > u64::from(v.h.noverflow) {
+                return set_err(
+                    err,
+                    SiftStatus::ErrInvariant,
+                    "scope route: an overflow record that does not fit the pool",
+                );
+            }
+            first = v.over / 4 + u64::from(off);
         }
-        first = v.over / 4 + u64::from(off);
+        let id = match get_i64(v.s, v.ids, at, err) {
+            Ok(val) => val,
+            Err(st) => return st,
+        };
+        *out = SiftScopeMemberSpanC {
+            id,
+            first,
+            end: first + u64::from(count),
+        };
+        SiftStatus::Ok
     }
-    // SAFETY: reads entity id.
-    let id = match unsafe { get_i64(v.s, v.ids, at, err) } {
-        Ok(val) => val,
-        Err(st) => return st,
-    };
-    *out = SiftScopeMemberSpanC {
-        id,
-        first,
-        end: first + u64::from(count),
-    };
-    SiftStatus::Ok
 }

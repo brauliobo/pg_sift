@@ -111,12 +111,12 @@ pub unsafe fn sift_r3_gb_part_read_bytes_no_page_try(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `part` is a valid `CSiftPart`; clear `read_page` on local copy.
-    let mut pcopy = unsafe { *part };
-    pcopy.read_page = core::ptr::null_mut();
-    pcopy.read_page_mask = 0;
-    // SAFETY: direct Rust call to `sift_r3_part_read_bytes`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut pcopy = *part;
+        pcopy.read_page = core::ptr::null_mut();
+        pcopy.read_page_mask = 0;
+
         crate::guard::run_ffi(err, || {
             crate::f2::storage::part::base::read::sift_r3_part_read_bytes(
                 rel,
@@ -143,12 +143,12 @@ pub unsafe fn sift_r3_gb_part_read_ranges_no_page_try(
     mode: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `part` is a valid `CSiftPart`; clear `read_page` on local copy.
-    let mut pcopy = unsafe { *part };
-    pcopy.read_page = core::ptr::null_mut();
-    pcopy.read_page_mask = 0;
-    // SAFETY: direct Rust call to `sift_r3_part_read_ranges`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut pcopy = *part;
+        pcopy.read_page = core::ptr::null_mut();
+        pcopy.read_page_mask = 0;
+
         crate::f2::storage::part::base::read::sift_r3_part_read_ranges(
             rel,
             (&raw const pcopy),

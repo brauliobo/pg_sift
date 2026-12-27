@@ -53,7 +53,7 @@ unsafe extern "C" {
 }
 
 #[inline]
-unsafe fn check_interrupts() -> Result<(), SiftError> {
+fn check_interrupts() -> Result<(), SiftError> {
     // SAFETY: reads PG's volatile interrupt flag and invokes `ProcessInterrupts` under `c_try`.
     unsafe {
         if core::ptr::read_volatile(&raw const InterruptPending) != 0 {

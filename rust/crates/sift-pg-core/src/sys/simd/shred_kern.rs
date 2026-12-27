@@ -74,12 +74,12 @@ pub unsafe fn minmax_sc<T: Copy + PartialOrd>(
     min: *mut T,
     max: *mut T,
 ) -> bool {
-    let mut found = false;
-    let mut lo = init;
-    let mut hi = init;
-    if n > 0 {
-        // SAFETY: caller guarantees `state` and `val` hold `n` elements.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut found = false;
+        let mut lo = init;
+        let mut hi = init;
+        if n > 0 {
             let st = slice::from_raw_parts(state, n as usize);
             let vs = slice::from_raw_parts(val, n as usize);
             for i in 0..(n as usize) {
@@ -96,15 +96,12 @@ pub unsafe fn minmax_sc<T: Copy + PartialOrd>(
                 found = true;
             }
         }
-    }
-    if found {
-        // SAFETY: caller guarantees `min` and `max` are writable.
-        unsafe {
+        if found {
             *min = lo;
             *max = hi;
         }
+        found
     }
-    found
 }
 
 unsafe extern "C" fn minmax_i64_sc(

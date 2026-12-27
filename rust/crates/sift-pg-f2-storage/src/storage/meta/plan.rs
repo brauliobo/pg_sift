@@ -150,14 +150,14 @@ unsafe fn sift_f2d_meta_set_common(m: *mut u8, minor: u16, compat: u64) {
 }
 #[inline]
 unsafe fn sift_f2d_meta_inline_ptr(page: *const u8, n_out: &mut c_int) -> *const u8 {
-    let m = unsafe { &*page.add(PAGE_DATA_OFF).cast::<SiftColMetaPageData>() };
-    let ih = unsafe {
-        &*page
-            .add(PAGE_DATA_OFF + usize::from(m.inline_off))
-            .cast::<SiftMetaInlineHeader>()
-    };
-    *n_out = c_int::from(ih.n_inline_parts);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let m = &*page.add(PAGE_DATA_OFF).cast::<SiftColMetaPageData>();
+        let ih = &*page
+            .add(PAGE_DATA_OFF + usize::from(m.inline_off))
+            .cast::<SiftMetaInlineHeader>();
+        *n_out = c_int::from(ih.n_inline_parts);
+
         (ih as *const SiftMetaInlineHeader)
             .cast::<u8>()
             .add(ih.parts_off as usize)
@@ -175,88 +175,79 @@ fn sift_f2d_struct_read_active() -> bool {
 /// # Safety
 /// `locator` and `page` are valid pointers.
 pub unsafe fn sift_col_meta_plan_put_page(locator: *const CRelFileLocator, page: *const u8) {
-    if locator.is_null() || page.is_null() {
-        return;
-    }
-    // SAFETY: `locator` is readable.
-    let loc = unsafe { *locator };
-    META_PLAN.with(|cell| {
-        let mut cache = cell.borrow_mut();
-        if cache.depth <= 0 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if locator.is_null() || page.is_null() {
             return;
         }
-        // SAFETY: `SiftColMetaPageData` starts at `page + PAGE_DATA_OFF`.
-        let m = unsafe { page.add(PAGE_DATA_OFF) };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let base_end = unsafe { sift_f2d_meta_base_size(m) };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let struct_size = usize::from(unsafe { sift_f2d_meta_struct_size(m) });
-        let mut major = 0u16;
-        let mut minor = 0u16;
-        let mut compat = 0u64;
-        // SAFETY: reads `m->common` fields.
-        unsafe { sift_f2d_meta_common_fields(m, &mut major, &mut minor, &mut compat) };
-        // SAFETY: verified offsets into `SiftColMetaPageData`.
-        let state_flags = unsafe { ptr::read_unaligned(m.add(36).cast::<u32>()) };
-        // SAFETY: verified offset of `SiftColMetaPageData.inline_len`.
-        let inline_len = usize::from(unsafe { ptr::read_unaligned(m.add(238).cast::<u16>()) });
+        let loc = *locator;
+        META_PLAN.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            if cache.depth <= 0 {
+                return;
+            }
+            let m = page.add(PAGE_DATA_OFF);
+            let base_end = sift_f2d_meta_base_size(m);
+            let struct_size = usize::from(sift_f2d_meta_struct_size(m));
+            let mut major = 0u16;
+            let mut minor = 0u16;
+            let mut compat = 0u64;
+            sift_f2d_meta_common_fields(m, &mut major, &mut minor, &mut compat);
+            let state_flags = ptr::read_unaligned(m.add(36).cast::<u32>());
+            let inline_len = usize::from(ptr::read_unaligned(m.add(238).cast::<u16>()));
 
-        let slot = cache.slot_mut(loc);
-        slot.has_meta = true;
-        // SAFETY: copies 432-byte `SiftColMetaPageData`.
-        unsafe { ptr::copy_nonoverlapping(m, slot.meta.as_mut_ptr(), META_SIZE) };
-        slot.has_peek = true;
-        slot.peek = CMetaPeek {
-            status: SIFT_FMT_KNOWN,
-            major,
-            minor,
-            flags: if (state_flags & SIFT_F2_META_PREFIX_QUARANTINED) != 0 {
-                SIFT_META_QUARANTINED
+            let slot = cache.slot_mut(loc);
+            slot.has_meta = true;
+            ptr::copy_nonoverlapping(m, slot.meta.as_mut_ptr(), META_SIZE);
+            slot.has_peek = true;
+            slot.peek = CMetaPeek {
+                status: SIFT_FMT_KNOWN,
+                major,
+                minor,
+                flags: if (state_flags & SIFT_F2_META_PREFIX_QUARANTINED) != 0 {
+                    SIFT_META_QUARANTINED
+                } else {
+                    0
+                },
+                magic: 0,
+                used: 0,
+            };
+            slot.has_tail = false;
+            slot.tail_len = 0;
+            if struct_size > base_end {
+                let avail = struct_size - base_end;
+                if avail <= SIFT_PAGE_PAYLOAD {
+                    slot.tail.resize(avail, 0);
+                    ptr::copy_nonoverlapping(m.add(base_end), slot.tail.as_mut_ptr(), avail);
+                    slot.tail_len = avail;
+                    slot.has_tail = true;
+                }
             } else {
-                0
-            },
-            magic: 0,
-            used: 0,
-        };
-        slot.has_tail = false;
-        slot.tail_len = 0;
-        if struct_size > base_end {
-            let avail = struct_size - base_end;
-            if avail <= SIFT_PAGE_PAYLOAD {
-                slot.tail.resize(avail, 0);
-                // SAFETY: `base_end + avail <= SIFT_PAGE_PAYLOAD`.
-                unsafe { ptr::copy_nonoverlapping(m.add(base_end), slot.tail.as_mut_ptr(), avail) };
-                slot.tail_len = avail;
+                slot.tail_len = 0;
                 slot.has_tail = true;
             }
-        } else {
-            slot.tail_len = 0;
-            slot.has_tail = true;
-        }
-        slot.has_inline = false;
-        slot.n_inline = 0;
-        if inline_len != 0 {
-            let mut ni_i32: c_int = 0;
-            // SAFETY: reads inline partition pointer and count from meta page.
-            let ents_ptr = unsafe { sift_f2d_meta_inline_ptr(page, &mut ni_i32) };
-            if ni_i32 >= 0 && (ni_i32 as usize) <= INLINE_MAX_PARTS {
-                let ni = ni_i32 as usize;
-                if ni > 0 && !ents_ptr.is_null() {
-                    let bytes = ni * PART_ENTRY_SIZE;
-                    slot.inline_ents.resize(bytes, 0);
-                    // SAFETY: `ents_ptr` holds `ni` `SiftPartitionEntry` structs.
-                    unsafe {
-                        ptr::copy_nonoverlapping(ents_ptr, slot.inline_ents.as_mut_ptr(), bytes)
-                    };
+            slot.has_inline = false;
+            slot.n_inline = 0;
+            if inline_len != 0 {
+                let mut ni_i32: c_int = 0;
+                let ents_ptr = sift_f2d_meta_inline_ptr(page, &mut ni_i32);
+                if ni_i32 >= 0 && (ni_i32 as usize) <= INLINE_MAX_PARTS {
+                    let ni = ni_i32 as usize;
+                    if ni > 0 && !ents_ptr.is_null() {
+                        let bytes = ni * PART_ENTRY_SIZE;
+                        slot.inline_ents.resize(bytes, 0);
+
+                        ptr::copy_nonoverlapping(ents_ptr, slot.inline_ents.as_mut_ptr(), bytes);
+                    }
+                    slot.n_inline = ni;
+                    slot.has_inline = true;
                 }
-                slot.n_inline = ni;
+            } else {
+                slot.n_inline = 0;
                 slot.has_inline = true;
             }
-        } else {
-            slot.n_inline = 0;
-            slot.has_inline = true;
-        }
-    });
+        });
+    }
 }
 
 unsafe fn with_meta_plan_slot(
@@ -317,9 +308,7 @@ pub unsafe fn sift_col_meta_plan_get_inline(
             if !slot.has_meta || !slot.has_inline {
                 return false;
             }
-            if !n.is_null() {
-                *n = slot.n_inline as c_int;
-            }
+            sift_pg_base::guard::write_opt(n, slot.n_inline as c_int);
             if !inline_entries.is_null() {
                 if slot.n_inline > 0 {
                     let bytes = slot.n_inline * PART_ENTRY_SIZE;
@@ -506,69 +495,51 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
     tail_len_out: *mut usize,
     meta_out: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    if !inline_entries.is_null() {
-        // SAFETY: `inline_entries` is writable.
-        unsafe { *inline_entries = ptr::null_mut() };
-    }
-    if !n.is_null() {
-        // SAFETY: `n` is writable.
-        unsafe { *n = 0 };
-    }
-    if !tail_len_out.is_null() {
-        // SAFETY: `tail_len_out` is writable.
-        unsafe { *tail_len_out = 0 };
-    }
-    if !sift_f2d_struct_read_active() {
-        let mut loc = CRelFileLocator::default();
-        // SAFETY: reads `rel->rd_locator`.
-        unsafe { sift_f2d_rel_locator(rel, &mut loc) };
-        let hit = META_PLAN.with(|cell| {
-            let cache = cell.borrow();
-            if cache.depth <= 0 {
-                return false;
-            }
-            let Some(slot) = cache.find(loc) else {
-                return false;
-            };
-            if !slot.has_meta
-                || !slot.has_tail
-                || (!inline_entries.is_null() && !slot.has_inline)
-                || slot.tail_len > tail_cap
-            {
-                return false;
-            }
-            if !tail_buf.is_null() && slot.tail_len > 0 {
-                // SAFETY: `slot.tail_len <= tail_cap`.
-                unsafe { ptr::copy_nonoverlapping(slot.tail.as_ptr(), tail_buf, slot.tail_len) };
-            }
-            if !tail_len_out.is_null() {
-                // SAFETY: `tail_len_out` is writable.
-                unsafe { *tail_len_out = slot.tail_len };
-            }
-            if !n.is_null() {
-                // SAFETY: `n` is writable.
-                unsafe { *n = slot.n_inline as c_int };
-            }
-            if !inline_entries.is_null() && slot.n_inline > 0 {
-                let bytes = slot.n_inline * PART_ENTRY_SIZE;
-                // SAFETY: allocates inline entries in CurrentMemoryContext.
-                let buf = unsafe { pg_alloc(ptr::null_mut(), bytes, false) };
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !inline_entries.is_null() {
+            *inline_entries = ptr::null_mut();
+        }
+        sift_pg_base::guard::write_opt(n, 0);
+        sift_pg_base::guard::write_opt(tail_len_out, 0);
+        if !sift_f2d_struct_read_active() {
+            let mut loc = CRelFileLocator::default();
+            sift_f2d_rel_locator(rel, &mut loc);
+            let hit = META_PLAN.with(|cell| {
+                let cache = cell.borrow();
+                if cache.depth <= 0 {
+                    return false;
+                }
+                let Some(slot) = cache.find(loc) else {
+                    return false;
+                };
+                if !slot.has_meta
+                    || !slot.has_tail
+                    || (!inline_entries.is_null() && !slot.has_inline)
+                    || slot.tail_len > tail_cap
+                {
+                    return false;
+                }
+                if !tail_buf.is_null() && slot.tail_len > 0 {
+                    ptr::copy_nonoverlapping(slot.tail.as_ptr(), tail_buf, slot.tail_len);
+                }
+                sift_pg_base::guard::write_opt(tail_len_out, slot.tail_len);
+                sift_pg_base::guard::write_opt(n, slot.n_inline as c_int);
+                if !inline_entries.is_null() && slot.n_inline > 0 {
+                    let bytes = slot.n_inline * PART_ENTRY_SIZE;
+                    let buf = pg_alloc(ptr::null_mut(), bytes, false);
+
                     ptr::copy_nonoverlapping(slot.inline_ents.as_ptr(), buf, bytes);
                     *inline_entries = buf.cast::<c_void>();
                 }
+                ptr::copy_nonoverlapping(slot.meta.as_ptr(), meta_out, META_SIZE);
+                true
+            });
+            if hit {
+                return Ok(());
             }
-            // SAFETY: copies cached 432-byte `SiftColMetaPageData`.
-            unsafe { ptr::copy_nonoverlapping(slot.meta.as_ptr(), meta_out, META_SIZE) };
-            true
-        });
-        if hit {
-            return Ok(());
         }
-    }
-    // SAFETY: performs uncached block-0 read under SIFT_HOST_TRY and populates cache.
-    unsafe {
+
         sift_f2d_meta_read_tail_inline_uncached_try(
             rel,
             inline_entries,
@@ -577,9 +548,9 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
             tail_cap,
             tail_len_out,
             meta_out,
-        )
-    }?;
-    Ok(())
+        )?;
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -594,56 +565,47 @@ pub unsafe extern "C" fn sift_col_meta_tail_apply(
     crc_off: usize,
     crc_from: usize,
 ) {
-    // SAFETY: `SiftColMetaPageData` starts at `page + PAGE_DATA_OFF`.
-    let m = unsafe { page.add(PAGE_DATA_OFF) };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let base_end = unsafe { sift_f2d_meta_base_size(m) };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let prev_size = usize::from(unsafe { sift_f2d_meta_struct_size(m) });
-    let mut major = 0u16;
-    let mut minor = 0u16;
-    let mut compat = 0u64;
-    // SAFETY: reads `m->common` fields.
-    unsafe { sift_f2d_meta_common_fields(m, &mut major, &mut minor, &mut compat) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let m = page.add(PAGE_DATA_OFF);
+        let base_end = sift_f2d_meta_base_size(m);
+        let prev_size = usize::from(sift_f2d_meta_struct_size(m));
+        let mut major = 0u16;
+        let mut minor = 0u16;
+        let mut compat = 0u64;
+        sift_f2d_meta_common_fields(m, &mut major, &mut minor, &mut compat);
 
-    if !wire.is_null() && syn_bytes > 0 && base_end + syn_bytes <= SIFT_PAGE_PAYLOAD {
-        if crc_from > 0 && syn_bytes >= crc_from {
-            // SAFETY: computes CRC32C over `wire[crc_from..syn_bytes]`.
-            let crc =
-                crc32c(unsafe { slice::from_raw_parts(wire.add(crc_from), syn_bytes - crc_from) });
-            // SAFETY: writes CRC32C at `wire + crc_off`.
-            unsafe { ptr::write_unaligned(wire.add(crc_off).cast::<u32>(), crc) };
-        }
-        // SAFETY: copies tail synopsis into page payload.
-        unsafe { ptr::copy_nonoverlapping(wire, m.add(base_end), syn_bytes) };
-        if prev_size > base_end + syn_bytes {
-            // SAFETY: zeroes trailing stale tail bytes.
-            unsafe {
+        if !wire.is_null() && syn_bytes > 0 && base_end + syn_bytes <= SIFT_PAGE_PAYLOAD {
+            if crc_from > 0 && syn_bytes >= crc_from {
+                let crc = crc32c(slice::from_raw_parts(
+                    wire.add(crc_from),
+                    syn_bytes - crc_from,
+                ));
+                ptr::write_unaligned(wire.add(crc_off).cast::<u32>(), crc);
+            }
+            ptr::copy_nonoverlapping(wire, m.add(base_end), syn_bytes);
+            if prev_size > base_end + syn_bytes {
                 ptr::write_bytes(
                     m.add(base_end + syn_bytes),
                     0,
                     prev_size - (base_end + syn_bytes),
-                )
-            };
-        }
-        compat = (compat & !clear_mask) | set_flag;
-        if set_flag == SIFT_F24_PLANNER_COST_SYNOPSIS && minor < SIFT_F2_FMT_2_4 {
-            minor = SIFT_F2_FMT_2_4;
-        }
-        // SAFETY: updates common fields and seals page.
-        unsafe {
+                );
+            }
+            compat = (compat & !clear_mask) | set_flag;
+            if set_flag == SIFT_F24_PLANNER_COST_SYNOPSIS && minor < SIFT_F2_FMT_2_4 {
+                minor = SIFT_F2_FMT_2_4;
+            }
+
             sift_f2d_meta_set_common(m, minor, compat);
             sift_f2d_meta_seal(page, base_end + syn_bytes);
+
+            return;
         }
-        return;
-    }
-    compat &= !set_flag;
-    if prev_size > base_end {
-        // SAFETY: zeroes removed tail bytes.
-        unsafe { ptr::write_bytes(m.add(base_end), 0, prev_size - base_end) };
-    }
-    // SAFETY: updates common fields and seals page.
-    unsafe {
+        compat &= !set_flag;
+        if prev_size > base_end {
+            ptr::write_bytes(m.add(base_end), 0, prev_size - base_end);
+        }
+
         sift_f2d_meta_set_common(m, minor, compat);
         sift_f2d_meta_seal(page, base_end);
     }

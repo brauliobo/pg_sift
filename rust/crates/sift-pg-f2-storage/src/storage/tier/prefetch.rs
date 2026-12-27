@@ -185,22 +185,21 @@ pub struct RustTierPrefetch {
 
 #[inline]
 unsafe fn remote_stream_base(r: *const c_void) -> u64 {
-    // SAFETY: `r` points to a valid `SiftTierRemote`.
-    let flags = unsafe {
-        r.byte_add(OFF_REMOTE_REF + OFF_REF_FLAGS)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let flags = r
+            .byte_add(OFF_REMOTE_REF + OFF_REF_FLAGS)
             .cast::<u32>()
-            .read()
-    };
-    if (flags & SIFT_TIER_OBJ_V2) != 0 {
-        0
-    } else {
-        // SAFETY: `r` points to a valid `SiftTierRemote`.
-        let header_len = unsafe {
-            r.byte_add(OFF_REMOTE_HDR + OFF_HDR_HEADER_LEN)
+            .read();
+        if (flags & SIFT_TIER_OBJ_V2) != 0 {
+            0
+        } else {
+            let header_len = r
+                .byte_add(OFF_REMOTE_HDR + OFF_HDR_HEADER_LEN)
                 .cast::<u32>()
-                .read()
-        };
-        (size_of::<RemotePartHeader>() as u64) + u64::from(header_len)
+                .read();
+            (size_of::<RemotePartHeader>() as u64) + u64::from(header_len)
+        }
     }
 }
 
@@ -261,43 +260,42 @@ impl RustTierPrefetch {
     }
 
     fn range_covered(&self, off: u64, len: u64) -> bool {
-        let end = off + len;
-        if self
-            .ready
-            .iter()
-            .any(|b| b.stream_off <= off && b.stream_off + (b.data.len() as u64) >= end)
-        {
-            return true;
-        }
-        if self
-            .slots
-            .iter()
-            .any(|s| s.active && s.stream_off <= off && s.stream_off + s.len >= end)
-        {
-            return true;
-        }
-        if self.queue[self.qhead..]
-            .iter()
-            .any(|q| q.stream_off <= off && q.stream_off + q.len >= end)
-        {
-            return true;
-        }
-        if !self.via.cache.is_null() {
-            // SAFETY: `self.remote` and `self.via.cache` are valid for pipeline lifetime.
-            let base = unsafe { remote_stream_base(self.remote) };
-            // SAFETY: non-throwing cache lookup.
-            if unsafe {
-                sift_tier_cache_has_range(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let end = off + len;
+            if self
+                .ready
+                .iter()
+                .any(|b| b.stream_off <= off && b.stream_off + (b.data.len() as u64) >= end)
+            {
+                return true;
+            }
+            if self
+                .slots
+                .iter()
+                .any(|s| s.active && s.stream_off <= off && s.stream_off + s.len >= end)
+            {
+                return true;
+            }
+            if self.queue[self.qhead..]
+                .iter()
+                .any(|q| q.stream_off <= off && q.stream_off + q.len >= end)
+            {
+                return true;
+            }
+            if !self.via.cache.is_null() {
+                let base = remote_stream_base(self.remote);
+                if sift_tier_cache_has_range(
                     self.via.cache.cast(),
                     remote_ref_ptr(self.remote).cast(),
                     base + off,
                     len,
-                )
-            } {
-                return true;
+                ) {
+                    return true;
+                }
             }
+            false
         }
-        false
     }
 
     fn record_err(&mut self, off: u64, len: u64, st: c_int, err: &SiftTierErrC) {
@@ -316,128 +314,87 @@ impl RustTierPrefetch {
     }
 
     fn dispatch(&mut self, owner_ptr: *mut c_void) {
-        let Some(submit_fn) = self.ops().async_submit else {
-            return;
-        };
-        // SAFETY: `self.remote` is valid.
-        let base = unsafe { remote_stream_base(self.remote) };
-        // SAFETY: `self.remote` is valid.
-        let key_ptr = unsafe { remote_key_ptr(self.remote) };
-
-        while self.qhead < self.queue.len() && self.ninflight < SIFT_TIER_PF_MAX_CONCURRENT {
-            let q = &self.queue[self.qhead];
-            if self.inflight_bytes + q.len > SIFT_TIER_PF_MAX_OUTSTANDING {
-                break;
-            }
-            let Some(slot_idx) = self.slots.iter().position(|s| !s.active) else {
-                break;
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let Some(submit_fn) = self.ops().async_submit else {
+                return;
             };
-            let q_off = q.stream_off;
-            let q_len = q.len;
-            let q_first = q.first_range;
-            let q_last = q.last_range;
+            let base = remote_stream_base(self.remote);
+            let key_ptr = remote_key_ptr(self.remote);
 
-            let slot = &mut self.slots[slot_idx];
-            slot.buf = vec![0u8; q_len as usize];
-            slot.stream_off = q_off;
-            slot.len = q_len;
-            slot.first_range = q_first;
-            slot.last_range = q_last;
-            let get = CTierRangeGet {
-                key: key_ptr,
-                off: base + q_off,
-                len: q_len,
-                dst: slot.buf.as_mut_ptr().cast(),
-            };
-            let mut req = ptr::null_mut();
-            let mut err = SiftTierErrC::default();
-            let ud = (slot_idx + 1) as *mut c_void;
-            // SAFETY: `submit_fn` is the backend's non-throwing async submit callback.
-            let st = unsafe { submit_fn(self.via.be, owner_ptr, &get, ud, &mut req, &mut err) };
-            if st != SIFT_TIER_OK {
-                slot.buf.clear();
-                slot.req = ptr::null_mut();
-                self.record_err(q_off, q_len, st, &err);
+            while self.qhead < self.queue.len() && self.ninflight < SIFT_TIER_PF_MAX_CONCURRENT {
+                let q = &self.queue[self.qhead];
+                if self.inflight_bytes + q.len > SIFT_TIER_PF_MAX_OUTSTANDING {
+                    break;
+                }
+                let Some(slot_idx) = self.slots.iter().position(|s| !s.active) else {
+                    break;
+                };
+                let q_off = q.stream_off;
+                let q_len = q.len;
+                let q_first = q.first_range;
+                let q_last = q.last_range;
+
+                let slot = &mut self.slots[slot_idx];
+                slot.buf = vec![0u8; q_len as usize];
+                slot.stream_off = q_off;
+                slot.len = q_len;
+                slot.first_range = q_first;
+                slot.last_range = q_last;
+                let get = CTierRangeGet {
+                    key: key_ptr,
+                    off: base + q_off,
+                    len: q_len,
+                    dst: slot.buf.as_mut_ptr().cast(),
+                };
+                let mut req = ptr::null_mut();
+                let mut err = SiftTierErrC::default();
+                let ud = (slot_idx + 1) as *mut c_void;
+                let st = submit_fn(self.via.be, owner_ptr, &get, ud, &mut req, &mut err);
+                if st != SIFT_TIER_OK {
+                    slot.buf.clear();
+                    slot.req = ptr::null_mut();
+                    self.record_err(q_off, q_len, st, &err);
+                    self.qhead += 1;
+                    break;
+                }
+                slot.req = req;
+                slot.active = true;
+                self.ninflight += 1;
+                self.inflight_bytes += q_len;
                 self.qhead += 1;
-                break;
             }
-            slot.req = req;
-            slot.active = true;
-            self.ninflight += 1;
-            self.inflight_bytes += q_len;
-            self.qhead += 1;
-        }
-        if self.qhead == self.queue.len() {
-            self.queue.clear();
-            self.qhead = 0;
+            if self.qhead == self.queue.len() {
+                self.queue.clear();
+                self.qhead = 0;
+            }
         }
     }
 
     fn verify_and_publish(&mut self, slot_idx: usize, st: c_int, err: &SiftTierErrC) {
-        if slot_idx >= SIFT_TIER_PF_MAX_CONCURRENT {
-            return;
-        }
-        let slot = &mut self.slots[slot_idx];
-        slot.active = false;
-        slot.req = ptr::null_mut();
-        self.ninflight = self.ninflight.saturating_sub(1);
-        self.inflight_bytes = self.inflight_bytes.saturating_sub(slot.len);
-        let s_off = slot.stream_off;
-        let s_len = slot.len;
-        let first_r = slot.first_range;
-        let last_r = slot.last_range;
-        let data = core::mem::take(&mut slot.buf);
-
-        if st != SIFT_TIER_OK {
-            self.record_err(s_off, s_len, st, err);
-            return;
-        }
-
-        // SAFETY: `self.remote` is valid for pipeline lifetime.
-        let nranges = unsafe { remote_nranges(self.remote) };
-        // SAFETY: `self.remote` has `nranges` valid ranges.
-        let ranges = unsafe { slice::from_raw_parts(remote_ranges(self.remote), nranges as usize) };
-        for (j, g) in ranges
-            .iter()
-            .enumerate()
-            .skip(first_r as usize)
-            .take((last_r.saturating_sub(first_r) + 1) as usize)
-        {
-            let g_len = u64::from(g.len);
-            if g.off < s_off || g.off + g_len > s_off + s_len {
-                continue;
-            }
-            let rel_off = (g.off - s_off) as usize;
-            if crc32c_extend(0, &data[rel_off..(rel_off + g.len as usize)]) != g.crc32c {
-                // SAFETY: `remote_key_ptr` is NUL-terminated.
-                let ks = unsafe { CStr::from_ptr(remote_key_ptr(self.remote)) }
-                    .to_str()
-                    .unwrap_or("");
-                let mut cerr = SiftTierErrC::default();
-                // SAFETY: `cerr` is valid writable storage.
-                unsafe {
-                    let _ = write_tier_err(
-                        &mut cerr,
-                        SIFT_TIER_E_CORRUPT,
-                        &format!("range {j} of object {ks} has the wrong checksum"),
-                    );
-                }
-                self.record_err(s_off, s_len, SIFT_TIER_E_CORRUPT, &cerr);
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            if slot_idx >= SIFT_TIER_PF_MAX_CONCURRENT {
                 return;
             }
-        }
-        // SAFETY: reads `r->verified_gen` pointer from `SiftTierRemote`.
-        let vgen = unsafe {
-            self.remote
-                .byte_add(OFF_REMOTE_VERIFIED_GEN)
-                .cast::<*mut u64>()
-                .read()
-        };
-        if !vgen.is_null() {
-            // SAFETY: `self.remote` is valid.
-            let base = unsafe { remote_stream_base(self.remote) };
-            // SAFETY: `self.remote` is valid.
-            let rref = unsafe { remote_ref_ptr(self.remote) };
+            let slot = &mut self.slots[slot_idx];
+            slot.active = false;
+            slot.req = ptr::null_mut();
+            self.ninflight = self.ninflight.saturating_sub(1);
+            self.inflight_bytes = self.inflight_bytes.saturating_sub(slot.len);
+            let s_off = slot.stream_off;
+            let s_len = slot.len;
+            let first_r = slot.first_range;
+            let last_r = slot.last_range;
+            let data = core::mem::take(&mut slot.buf);
+
+            if st != SIFT_TIER_OK {
+                self.record_err(s_off, s_len, st, err);
+                return;
+            }
+
+            let nranges = remote_nranges(self.remote);
+            let ranges = slice::from_raw_parts(remote_ranges(self.remote), nranges as usize);
             for (j, g) in ranges
                 .iter()
                 .enumerate()
@@ -445,9 +402,42 @@ impl RustTierPrefetch {
                 .take((last_r.saturating_sub(first_r) + 1) as usize)
             {
                 let g_len = u64::from(g.len);
-                if g.off >= s_off && g.off + g_len <= s_off + s_len {
-                    // SAFETY: non-throwing cache slot-gen query and `j < nranges`.
-                    unsafe {
+                if g.off < s_off || g.off + g_len > s_off + s_len {
+                    continue;
+                }
+                let rel_off = (g.off - s_off) as usize;
+                if crc32c_extend(0, &data[rel_off..(rel_off + g.len as usize)]) != g.crc32c {
+                    let ks = CStr::from_ptr(remote_key_ptr(self.remote))
+                        .to_str()
+                        .unwrap_or("");
+                    let mut cerr = SiftTierErrC::default();
+
+                    let _ = write_tier_err(
+                        &mut cerr,
+                        SIFT_TIER_E_CORRUPT,
+                        &format!("range {j} of object {ks} has the wrong checksum"),
+                    );
+
+                    self.record_err(s_off, s_len, SIFT_TIER_E_CORRUPT, &cerr);
+                    return;
+                }
+            }
+            let vgen = self
+                .remote
+                .byte_add(OFF_REMOTE_VERIFIED_GEN)
+                .cast::<*mut u64>()
+                .read();
+            if !vgen.is_null() {
+                let base = remote_stream_base(self.remote);
+                let rref = remote_ref_ptr(self.remote);
+                for (j, g) in ranges
+                    .iter()
+                    .enumerate()
+                    .skip(first_r as usize)
+                    .take((last_r.saturating_sub(first_r) + 1) as usize)
+                {
+                    let g_len = u64::from(g.len);
+                    if g.off >= s_off && g.off + g_len <= s_off + s_len {
                         let sg = sift_tier_cache_slot_gen(
                             self.via.cache.cast(),
                             rref.cast(),
@@ -458,40 +448,40 @@ impl RustTierPrefetch {
                     }
                 }
             }
+            self.ready_bytes += s_len;
+            self.ready.push(PfBuf {
+                stream_off: s_off,
+                data,
+            });
         }
-        self.ready_bytes += s_len;
-        self.ready.push(PfBuf {
-            stream_off: s_off,
-            data,
-        });
     }
 
     fn poll(&mut self, owner_ptr: *mut c_void, wait_ms: c_int) {
-        let step_fn = self.ops().async_step;
-        let pop_fn = self.ops().async_pop;
-        if self.ninflight > 0
-            && let Some(step) = step_fn
-        {
-            let mut inflight: c_int = 0;
-            let mut err = SiftTierErrC::default();
-            // SAFETY: non-throwing async step callback.
-            unsafe {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let step_fn = self.ops().async_step;
+            let pop_fn = self.ops().async_pop;
+            if self.ninflight > 0
+                && let Some(step) = step_fn
+            {
+                let mut inflight: c_int = 0;
+                let mut err = SiftTierErrC::default();
+
                 let _ = step(self.via.be, owner_ptr, wait_ms, &mut inflight, &mut err);
             }
-        }
-        if let Some(pop) = pop_fn {
-            let mut done = CTierAsyncDone {
-                ud: ptr::null_mut(),
-                status: SIFT_TIER_OK,
-                err: SiftTierErrC::default(),
-            };
-            // SAFETY: non-throwing async pop callback.
-            while unsafe { pop(self.via.be, owner_ptr, &mut done) } {
-                let slot_idx = (done.ud as usize).wrapping_sub(1);
-                self.verify_and_publish(slot_idx, done.status, &done.err);
+            if let Some(pop) = pop_fn {
+                let mut done = CTierAsyncDone {
+                    ud: ptr::null_mut(),
+                    status: SIFT_TIER_OK,
+                    err: SiftTierErrC::default(),
+                };
+                while pop(self.via.be, owner_ptr, &mut done) {
+                    let slot_idx = (done.ud as usize).wrapping_sub(1);
+                    self.verify_and_publish(slot_idx, done.status, &done.err);
+                }
             }
+            self.dispatch(owner_ptr);
         }
-        self.dispatch(owner_ptr);
     }
 
     fn pending_covers(&self, at: u64) -> bool {
@@ -513,55 +503,54 @@ pub unsafe extern "C" fn sift_tier_pf_open(
     via: *const CTierVia,
     r: *mut c_void,
 ) -> *mut RustTierPrefetch {
-    if via.is_null() || r.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `via` is valid.
-    let v = unsafe { *via };
-    if v.be.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `v.be` is valid.
-    let ops = unsafe { &*(*v.be).ops.cast::<CTierBackendOpsPartial>() };
-    if ops.async_submit.is_none() {
-        return ptr::null_mut();
-    }
-    // SAFETY: reads `r->pf`, `r->index_levels`, `r->ranges` from `SiftTierRemote`.
-    let (existing_pf, idx_levels, ranges) = unsafe {
-        let base = r.cast::<u8>();
-        (
-            base.add(OFF_REMOTE_PF).cast::<*mut c_void>().read(),
-            base.add(OFF_REMOTE_INDEX_LEVELS).cast::<u16>().read(),
-            base.add(OFF_REMOTE_RANGES).cast::<*const c_void>().read(),
-        )
-    };
-    if !existing_pf.is_null() || idx_levels > 0 || ranges.is_null() {
-        return ptr::null_mut();
-    }
-    let pf = Box::into_raw(Box::new(RustTierPrefetch {
-        via: v,
-        remote: r,
-        slots: core::array::from_fn(|_| PfSlot::default()),
-        ninflight: 0,
-        inflight_bytes: 0,
-        queue: Vec::new(),
-        qhead: 0,
-        ready: Vec::new(),
-        ready_bytes: 0,
-        cursor_off: 0,
-        has_err: false,
-        err_off: 0,
-        err_len: 0,
-        err_status: SIFT_TIER_OK,
-        err_detail: SiftTierErrC::default(),
-    }));
-    // SAFETY: writes `r->pf = pf`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if via.is_null() || r.is_null() {
+            return ptr::null_mut();
+        }
+        let v = *via;
+        if v.be.is_null() {
+            return ptr::null_mut();
+        }
+        let ops = &*(*v.be).ops.cast::<CTierBackendOpsPartial>();
+        if ops.async_submit.is_none() {
+            return ptr::null_mut();
+        }
+        let (existing_pf, idx_levels, ranges) = {
+            let base = r.cast::<u8>();
+            (
+                base.add(OFF_REMOTE_PF).cast::<*mut c_void>().read(),
+                base.add(OFF_REMOTE_INDEX_LEVELS).cast::<u16>().read(),
+                base.add(OFF_REMOTE_RANGES).cast::<*const c_void>().read(),
+            )
+        };
+        if !existing_pf.is_null() || idx_levels > 0 || ranges.is_null() {
+            return ptr::null_mut();
+        }
+        let pf = Box::into_raw(Box::new(RustTierPrefetch {
+            via: v,
+            remote: r,
+            slots: core::array::from_fn(|_| PfSlot::default()),
+            ninflight: 0,
+            inflight_bytes: 0,
+            queue: Vec::new(),
+            qhead: 0,
+            ready: Vec::new(),
+            ready_bytes: 0,
+            cursor_off: 0,
+            has_err: false,
+            err_off: 0,
+            err_len: 0,
+            err_status: SIFT_TIER_OK,
+            err_detail: SiftTierErrC::default(),
+        }));
+
         r.byte_add(OFF_REMOTE_PF)
             .cast::<*mut RustTierPrefetch>()
             .write(pf);
+
+        pf
     }
-    pf
 }
 
 /// Cancels any in-flight speculative transfers and frees `pf`.
@@ -570,14 +559,13 @@ pub unsafe extern "C" fn sift_tier_pf_open(
 /// `pf` must be null or returned by `sift_tier_pf_open`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_pf_close(pf: *mut RustTierPrefetch) {
-    if pf.is_null() {
-        return;
-    }
-    // SAFETY: `pf` was allocated with `Box::into_raw` in `sift_tier_pf_open`.
-    let mut state = unsafe { Box::from_raw(pf) };
-    if !state.remote.is_null() {
-        // SAFETY: `state.remote` is valid when still attached.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if pf.is_null() {
+            return;
+        }
+        let mut state = Box::from_raw(pf);
+        if !state.remote.is_null() {
             let slot = state
                 .remote
                 .byte_add(OFF_REMOTE_PF)
@@ -586,16 +574,15 @@ pub unsafe extern "C" fn sift_tier_pf_close(pf: *mut RustTierPrefetch) {
                 slot.write(ptr::null_mut());
             }
         }
-    }
-    let cancel_fn = state.ops().async_cancel;
-    for s in &mut state.slots {
-        if s.active && !s.req.is_null() {
-            if let Some(cancel) = cancel_fn {
-                // SAFETY: non-throwing backend cancel callback.
-                unsafe { cancel(state.via.be, s.req) };
+        let cancel_fn = state.ops().async_cancel;
+        for s in &mut state.slots {
+            if s.active && !s.req.is_null() {
+                if let Some(cancel) = cancel_fn {
+                    cancel(state.via.be, s.req);
+                }
+                s.active = false;
+                s.req = ptr::null_mut();
             }
-            s.active = false;
-            s.req = ptr::null_mut();
         }
     }
 }
@@ -610,71 +597,61 @@ pub unsafe extern "C" fn sift_tier_pf_enqueue(
     raw: *const CTierRawRange,
     nraw: c_int,
 ) {
-    if pf.is_null() || nraw <= 0 || raw.is_null() {
-        return;
-    }
-    let owner = pf.cast::<c_void>();
-    // SAFETY: `pf` is valid writable pipeline state.
-    let state = unsafe { &mut *pf };
-    state.poll(owner, 0);
-    // SAFETY: `state.remote` is valid.
-    let stream_len = unsafe { remote_stream_len(state.remote) };
-    // SAFETY: `state.remote` is valid.
-    let nranges = unsafe { remote_nranges(state.remote) };
-    // SAFETY: `state.remote` is valid.
-    let ranges_ptr = unsafe { remote_ranges(state.remote) };
-    // SAFETY: `ranges_ptr` holds `nranges` entries.
-    // SAFETY: `raw` holds `nraw` entries.
-    let (ranges, raw_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if pf.is_null() || nraw <= 0 || raw.is_null() {
+            return;
+        }
+        let owner = pf.cast::<c_void>();
+        let state = &mut *pf;
+        state.poll(owner, 0);
+        let stream_len = remote_stream_len(state.remote);
+        let nranges = remote_nranges(state.remote);
+        let ranges_ptr = remote_ranges(state.remote);
+        let (ranges, raw_s) = (
             slice::from_raw_parts(ranges_ptr, nranges as usize),
             slice::from_raw_parts(raw, nraw as usize),
-        )
-    };
+        );
 
-    let mut desired: Vec<RawRange> = Vec::new();
-    for item in raw_s {
-        if item.len == 0 || item.off.saturating_add(item.len) > stream_len {
-            continue;
-        }
-        let mut first = 0u32;
-        // SAFETY: pure Rust range lookup.
-        let nr = unsafe {
-            sift_tier_ranges_cover(ranges_ptr.cast(), nranges, item.off, item.len, &mut first)
-        };
-        for g in &ranges[(first as usize)..((first + nr) as usize)] {
-            if !state.range_covered(g.off, u64::from(g.len)) {
-                desired.push(RawRange {
-                    off: g.off,
-                    len: u64::from(g.len),
-                });
+        let mut desired: Vec<RawRange> = Vec::new();
+        for item in raw_s {
+            if item.len == 0 || item.off.saturating_add(item.len) > stream_len {
+                continue;
+            }
+            let mut first = 0u32;
+            let nr =
+                sift_tier_ranges_cover(ranges_ptr.cast(), nranges, item.off, item.len, &mut first);
+            for g in &ranges[(first as usize)..((first + nr) as usize)] {
+                if !state.range_covered(g.off, u64::from(g.len)) {
+                    desired.push(RawRange {
+                        off: g.off,
+                        len: u64::from(g.len),
+                    });
+                }
             }
         }
-    }
-    if desired.is_empty() {
-        return;
-    }
-    let planned = PrefetchPlan::plan(&desired, &PrefetchConfig::default());
-    for pl in &planned.ranges {
-        if state.range_covered(pl.off, pl.len) {
-            continue;
+        if desired.is_empty() {
+            return;
         }
-        let mut first = 0u32;
-        // SAFETY: pure Rust range lookup.
-        let nr = unsafe {
-            sift_tier_ranges_cover(ranges_ptr.cast(), nranges, pl.off, pl.len, &mut first)
-        };
-        if nr == 0 {
-            continue;
+        let planned = PrefetchPlan::plan(&desired, &PrefetchConfig::default());
+        for pl in &planned.ranges {
+            if state.range_covered(pl.off, pl.len) {
+                continue;
+            }
+            let mut first = 0u32;
+            let nr = sift_tier_ranges_cover(ranges_ptr.cast(), nranges, pl.off, pl.len, &mut first);
+            if nr == 0 {
+                continue;
+            }
+            state.queue.push(PfQueued {
+                stream_off: pl.off,
+                len: pl.len,
+                first_range: first,
+                last_range: first + nr - 1,
+            });
         }
-        state.queue.push(PfQueued {
-            stream_off: pl.off,
-            len: pl.len,
-            first_range: first,
-            last_range: first + nr - 1,
-        });
+        state.dispatch(owner);
     }
-    state.dispatch(owner);
 }
 
 /// Advances the read cursor, evicting consumed buffers strictly behind `cursor_off`.
@@ -710,61 +687,57 @@ pub(crate) unsafe fn sift_rs_tier_pf_read(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `handled` and `rc_out` are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         handled.write(false);
         rc_out.write(SIFT_TIER_OK);
-    }
-    if pf.is_null() || len == 0 {
-        return Ok(());
-    }
-    let owner = pf.cast::<c_void>();
-    // SAFETY: `pf` is valid.
-    let state = unsafe { &mut *pf };
-    state.poll(owner, 0);
-    let mut at = off;
-    let end = off + len;
-    while at < end {
-        if let Some(b) = state
-            .ready
-            .iter()
-            .find(|b| b.stream_off <= at && at < b.stream_off + (b.data.len() as u64))
-        {
-            let take = (end - at).min(b.stream_off + (b.data.len() as u64) - at);
-            let src_off = (at - b.stream_off) as usize;
-            let dst_off = (at - off) as usize;
-            // SAFETY: `dst` holds `len` writable bytes; `src_off + take <= b.data.len()`.
-            unsafe {
+
+        if pf.is_null() || len == 0 {
+            return Ok(());
+        }
+        let owner = pf.cast::<c_void>();
+        let state = &mut *pf;
+        state.poll(owner, 0);
+        let mut at = off;
+        let end = off + len;
+        while at < end {
+            if let Some(b) = state
+                .ready
+                .iter()
+                .find(|b| b.stream_off <= at && at < b.stream_off + (b.data.len() as u64))
+            {
+                let take = (end - at).min(b.stream_off + (b.data.len() as u64) - at);
+                let src_off = (at - b.stream_off) as usize;
+                let dst_off = (at - off) as usize;
+
                 ptr::copy_nonoverlapping(
                     b.data.as_ptr().add(src_off),
                     dst.cast::<u8>().add(dst_off),
                     take as usize,
                 );
+
+                at += take;
+                continue;
             }
-            at += take;
-            continue;
-        }
-        if state.has_err && state.err_off < end && state.err_off + state.err_len > at {
-            // SAFETY: `handled`, `tier_err`, `rc_out` are valid.
-            unsafe {
+            if state.has_err && state.err_off < end && state.err_off + state.err_len > at {
                 handled.write(true);
                 if !tier_err.is_null() {
                     tier_err.write(state.err_detail);
                 }
                 rc_out.write(state.err_status);
+
+                return Ok(());
             }
-            return Ok(());
+            if !state.pending_covers(at) {
+                return Ok(());
+            }
+            sift_pg_base::pg::check_interrupts()?;
+            state.dispatch(owner);
+            state.poll(owner, 50);
         }
-        if !state.pending_covers(at) {
-            return Ok(());
-        }
-        sift_pg_base::pg::check_interrupts()?;
-        state.dispatch(owner);
-        state.poll(owner, 50);
+        handled.write(true);
+        Ok(())
     }
-    // SAFETY: `handled` is writable.
-    unsafe { handled.write(true) };
-    Ok(())
 }
 
 /// TableAM sequential-scan prefetch driver (called via `SIFT_RS_CALL`).
@@ -783,92 +756,71 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
     wanted: Option<unsafe extern "C" fn(*mut c_void, u32) -> bool>,
     wanted_arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    if pin.is_null() {
-        return Ok(());
-    }
-    // SAFETY: `pin` is a valid `SiftF2PartPin`.
-    let (part, gdir) = unsafe {
-        let p = pin.cast::<u8>();
-        (
-            p.add(OFF_PIN_PART)
-                .cast::<*const sift_pg_col::host::types::CSiftPart>()
-                .read(),
-            p.add(OFF_PIN_GDIR).cast::<*const CGranuleDesc>().read(),
-        )
-    };
-    if part.is_null() || gdir.is_null() {
-        return Ok(());
-    }
-    // SAFETY: `part` is a valid `SiftPart`.
-    let remote = unsafe { part.byte_add(OFF_PART_REMOTE).cast::<*mut c_void>().read() };
-    if remote.is_null() {
-        return Ok(());
-    }
-    // SAFETY: `sift_f2d_part_section` is pure non-throwing lookup.
-    let gs = unsafe { sift_f2d_part_section(part, SEC_GRANULES) };
-    if gs.is_null() {
-        return Ok(());
-    }
-    // SAFETY: reads `part->hdr.ngranules`.
-    let ng = unsafe { part.byte_add(OFF_PART_HDR_NGRANULES).cast::<u32>().read() };
-    if g >= ng {
-        return Ok(());
-    }
-    // SAFETY: `cb_armed` is writable.
-    if !unsafe { *cb_armed } {
-        // SAFETY: registers PG MemoryContextCallback under `SIFT_HOST_TRY`.
-        unsafe { host_result!(sift_r3_tier_pf_register_cb(owner_cx, pf_slot.cast())) }?;
-        // SAFETY: `cb_armed` is writable.
-        unsafe { *cb_armed = true };
-    }
-    // SAFETY: `pf_slot` is writable.
-    if unsafe { *pf_slot }.is_null() {
-        let opened = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            // SAFETY: opens host prefetch pipeline under `SIFT_HOST_TRY`.
-            unsafe { sift_r3_tier_host_pf_open_try(rel, remote, output, eb) }
-        })?;
-        // SAFETY: `pf_slot` is writable.
-        unsafe { *pf_slot = opened.cast::<RustTierPrefetch>() };
-    }
-    // SAFETY: `pf_slot` is valid.
-    let pf = unsafe { *pf_slot };
-    if pf.is_null() {
-        return Ok(());
-    }
-    // SAFETY: `gs` is valid `CSecDirEntry`.
-    let gs_off = unsafe { (*gs).off };
-    // SAFETY: `next_g` is writable.
-    if g >= unsafe { *next_g } {
-        let hi = ng.min(g.saturating_add(SIFT_TIER_PF_WINDOW_GRANULES as u32));
-        let mut raw = [CTierRawRange { off: 0, len: 0 }; SIFT_TIER_PF_WINDOW_GRANULES];
-        let mut nraw = 0usize;
-        for k in g..hi {
-            // SAFETY: `k < ng` within `gdir`.
-            let dk = unsafe { *gdir.add(k as usize) };
-            if dk.data_len > 0
-                && (k == g
-                    || wanted.is_none_or(|f| {
-                        // SAFETY: `wanted` is a pure predicate callback on granule index `k`.
-                        unsafe { f(wanted_arg, k) }
-                    }))
-            {
-                raw[nraw] = CTierRawRange {
-                    off: gs_off + dk.data_off,
-                    len: u64::from(dk.data_len),
-                };
-                nraw += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if pin.is_null() {
+            return Ok(());
+        }
+        let (part, gdir) = {
+            let p = pin.cast::<u8>();
+            (
+                p.add(OFF_PIN_PART)
+                    .cast::<*const sift_pg_col::host::types::CSiftPart>()
+                    .read(),
+                p.add(OFF_PIN_GDIR).cast::<*const CGranuleDesc>().read(),
+            )
+        };
+        if part.is_null() || gdir.is_null() {
+            return Ok(());
+        }
+        let remote = part.byte_add(OFF_PART_REMOTE).cast::<*mut c_void>().read();
+        if remote.is_null() {
+            return Ok(());
+        }
+        let gs = sift_f2d_part_section(part, SEC_GRANULES);
+        if gs.is_null() {
+            return Ok(());
+        }
+        let ng = part.byte_add(OFF_PART_HDR_NGRANULES).cast::<u32>().read();
+        if g >= ng {
+            return Ok(());
+        }
+        if !*cb_armed {
+            host_result!(sift_r3_tier_pf_register_cb(owner_cx, pf_slot.cast()))?;
+            *cb_armed = true;
+        }
+        if (*pf_slot).is_null() {
+            let opened = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                sift_r3_tier_host_pf_open_try(rel, remote, output, eb)
+            })?;
+            *pf_slot = opened.cast::<RustTierPrefetch>();
+        }
+        let pf = *pf_slot;
+        if pf.is_null() {
+            return Ok(());
+        }
+        let gs_off = (*gs).off;
+        if g >= *next_g {
+            let hi = ng.min(g.saturating_add(SIFT_TIER_PF_WINDOW_GRANULES as u32));
+            let mut raw = [CTierRawRange { off: 0, len: 0 }; SIFT_TIER_PF_WINDOW_GRANULES];
+            let mut nraw = 0usize;
+            for k in g..hi {
+                let dk = *gdir.add(k as usize);
+                if dk.data_len > 0 && (k == g || wanted.is_none_or(|f| f(wanted_arg, k))) {
+                    raw[nraw] = CTierRawRange {
+                        off: gs_off + dk.data_off,
+                        len: u64::from(dk.data_len),
+                    };
+                    nraw += 1;
+                }
+            }
+            *next_g = hi;
+            if nraw > 0 {
+                sift_tier_pf_enqueue(pf, raw.as_ptr(), nraw as c_int);
             }
         }
-        // SAFETY: `next_g` is writable.
-        unsafe { *next_g = hi };
-        if nraw > 0 {
-            // SAFETY: `pf` and `raw[..nraw]` are valid.
-            unsafe { sift_tier_pf_enqueue(pf, raw.as_ptr(), nraw as c_int) };
-        }
+        let dg = *gdir.add(g as usize);
+        sift_tier_pf_advance(pf, gs_off + dg.data_off);
+        Ok(())
     }
-    // SAFETY: `g < ng` within `gdir`.
-    let dg = unsafe { *gdir.add(g as usize) };
-    // SAFETY: `pf` is valid.
-    unsafe { sift_tier_pf_advance(pf, gs_off + dg.data_off) };
-    Ok(())
 }

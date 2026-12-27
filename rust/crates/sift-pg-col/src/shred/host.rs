@@ -337,54 +337,52 @@ pub unsafe fn sift_r3_jb_get_key(
     found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *found_out = false;
-    let hdr = unsafe { *cont.cast::<u32>() };
-    if (hdr & JB_FOBJECT) != 0 {
-        let n = hdr & JB_CMASK;
-        if n == 0 {
-            return SiftStatus::Ok;
-        }
-        let ch = unsafe { cont.cast::<u32>().add(1) };
-        let data = unsafe { ch.add((2 * n) as usize).cast::<u8>() };
-        let (mut lo, mut hi) = (0u32, n);
-        let kslice = unsafe { core::slice::from_raw_parts(key.cast::<u8>(), len as usize) };
-        while lo < hi {
-            let mid = lo + ((hi - lo) >> 1);
-            let je = unsafe { *ch.add(mid as usize) };
-            let off = unsafe { fast_jb_off(ch, mid) };
-            let kl = if (je & JENTRY_HAS_OFF) != 0 {
-                (je & JENTRY_OFFLENMASK).wrapping_sub(off)
-            } else {
-                je & JENTRY_OFFLENMASK
-            };
-            let cmp = if kl != len as u32 {
-                kl.cmp(&(len as u32))
-            } else {
-                unsafe { core::slice::from_raw_parts(data.add(off as usize), len as usize) }
-                    .cmp(kslice)
-            };
-            match cmp {
-                core::cmp::Ordering::Equal => {
-                    let voff = unsafe { fast_jb_off(ch, n + mid) };
-                    if unsafe {
-                        fast_jb_fill(*ch.add((n + mid) as usize), data, voff, jbv_buf, out)
-                    } {
-                        *found_out = true;
-                        return SiftStatus::Ok;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *found_out = false;
+        let hdr = *cont.cast::<u32>();
+        if (hdr & JB_FOBJECT) != 0 {
+            let n = hdr & JB_CMASK;
+            if n == 0 {
+                return SiftStatus::Ok;
+            }
+            let ch = cont.cast::<u32>().add(1);
+            let data = ch.add((2 * n) as usize).cast::<u8>();
+            let (mut lo, mut hi) = (0u32, n);
+            let kslice = core::slice::from_raw_parts(key.cast::<u8>(), len as usize);
+            while lo < hi {
+                let mid = lo + ((hi - lo) >> 1);
+                let je = *ch.add(mid as usize);
+                let off = fast_jb_off(ch, mid);
+                let kl = if (je & JENTRY_HAS_OFF) != 0 {
+                    (je & JENTRY_OFFLENMASK).wrapping_sub(off)
+                } else {
+                    je & JENTRY_OFFLENMASK
+                };
+                let cmp = if kl != len as u32 {
+                    kl.cmp(&(len as u32))
+                } else {
+                    core::slice::from_raw_parts(data.add(off as usize), len as usize).cmp(kslice)
+                };
+                match cmp {
+                    core::cmp::Ordering::Equal => {
+                        let voff = fast_jb_off(ch, n + mid);
+                        if fast_jb_fill(*ch.add((n + mid) as usize), data, voff, jbv_buf, out) {
+                            *found_out = true;
+                            return SiftStatus::Ok;
+                        }
+                        break;
                     }
-                    break;
+                    core::cmp::Ordering::Less => lo = mid + 1,
+                    core::cmp::Ordering::Greater => hi = mid,
                 }
-                core::cmp::Ordering::Less => lo = mid + 1,
-                core::cmp::Ordering::Greater => hi = mid,
+            }
+            if lo >= hi {
+                return SiftStatus::Ok;
             }
         }
-        if lo >= hi {
-            return SiftStatus::Ok;
-        }
-    }
-    let mut c_res: bool = false;
-    let st = unsafe {
-        values::sift_cm_jb_get_key(
+        let mut c_res: bool = false;
+        let st = values::sift_cm_jb_get_key(
             cont as *mut c_void,
             key as *mut c_void,
             len as i64,
@@ -392,12 +390,12 @@ pub unsafe fn sift_r3_jb_get_key(
             out.cast(),
             &mut c_res,
             err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        *found_out = c_res;
+        );
+        if st == SiftStatus::Ok {
+            *found_out = c_res;
+        }
+        st
     }
-    st
 }
 
 pub unsafe fn sift_r3_jb_iter_init(
@@ -405,57 +403,55 @@ pub unsafe fn sift_r3_jb_iter_init(
     it_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *it_out = ptr::null_mut();
-    let hdr = unsafe { *cont.cast::<u32>() };
-    let is_obj = (hdr & JB_FOBJECT) != 0;
-    let is_arr = (hdr & JB_FARRAY) != 0;
-    if is_obj || is_arr {
-        let pooled = FAST_JB_BUSY.with(|busy| {
-            let fm = !busy.get();
-            if fm == 0 {
-                return ptr::null_mut();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *it_out = ptr::null_mut();
+        let hdr = *cont.cast::<u32>();
+        let is_obj = (hdr & JB_FOBJECT) != 0;
+        let is_arr = (hdr & JB_FARRAY) != 0;
+        if is_obj || is_arr {
+            let pooled = FAST_JB_BUSY.with(|busy| {
+                let fm = !busy.get();
+                if fm == 0 {
+                    return ptr::null_mut();
+                }
+                let slot = fm.trailing_zeros() as usize;
+                busy.set(busy.get() | (1u32 << slot));
+                FAST_JB_POOL.with(|pool| {
+                    let fi = &mut (*pool.get())[slot];
+                    let n = hdr & JB_CMASK;
+                    let ch = cont.cast::<u32>().add(1);
+                    *fi = FastJbIter {
+                        children: ch,
+                        data: ch
+                            .add((if is_obj { 2 * n } else { n }) as usize)
+                            .cast::<u8>(),
+                        n,
+                        idx: 0,
+                        key_off: 0,
+                        val_off: if is_obj { fast_jb_off(ch, n) } else { 0 },
+                        state: if is_obj {
+                            JBI_OBJECT_START
+                        } else {
+                            JBI_ARRAY_START
+                        },
+                        is_scalar: !is_obj && (hdr & JB_FSCALAR) != 0,
+                    };
+                    core::ptr::from_mut(fi).cast::<c_void>()
+                })
+            });
+            if !pooled.is_null() {
+                *it_out = pooled;
+                return SiftStatus::Ok;
             }
-            let slot = fm.trailing_zeros() as usize;
-            busy.set(busy.get() | (1u32 << slot));
-            FAST_JB_POOL.with(|pool| {
-                let fi = unsafe { &mut (*pool.get())[slot] };
-                let n = hdr & JB_CMASK;
-                let ch = unsafe { cont.cast::<u32>().add(1) };
-                *fi = FastJbIter {
-                    children: ch,
-                    data: unsafe {
-                        ch.add((if is_obj { 2 * n } else { n }) as usize)
-                            .cast::<u8>()
-                    },
-                    n,
-                    idx: 0,
-                    key_off: 0,
-                    val_off: if is_obj {
-                        unsafe { fast_jb_off(ch, n) }
-                    } else {
-                        0
-                    },
-                    state: if is_obj {
-                        JBI_OBJECT_START
-                    } else {
-                        JBI_ARRAY_START
-                    },
-                    is_scalar: !is_obj && (hdr & JB_FSCALAR) != 0,
-                };
-                core::ptr::from_mut(fi).cast::<c_void>()
-            })
-        });
-        if !pooled.is_null() {
-            *it_out = pooled;
-            return SiftStatus::Ok;
         }
+        let mut c_res = ptr::null_mut();
+        let st = values::sift_cm_jb_iter_init(cont as *mut c_void, &mut c_res, err);
+        if st == SiftStatus::Ok {
+            *it_out = c_res;
+        }
+        st
     }
-    let mut c_res = ptr::null_mut();
-    let st = unsafe { values::sift_cm_jb_iter_init(cont as *mut c_void, &mut c_res, err) };
-    if st == SiftStatus::Ok {
-        *it_out = c_res;
-    }
-    st
 }
 
 #[inline]

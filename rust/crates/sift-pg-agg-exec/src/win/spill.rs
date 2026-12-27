@@ -72,10 +72,8 @@ pub unsafe fn sift_rs_win_spill_codec_new(
             can_raw_keys,
         )
     };
-    if !raw_keys_out.is_null() {
-        // SAFETY: `raw_keys_out` is writable.
-        unsafe { *raw_keys_out = codec.raw_keys };
-    }
+    // SAFETY: caller guarantees `raw_keys_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(raw_keys_out, codec.raw_keys) };
     Box::into_raw(Box::new(codec))
 }
 

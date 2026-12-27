@@ -157,68 +157,68 @@ struct ColScanStateRs {
 // 2. Sift Column Scan (`src/agg/col_scan.c`) — loops & state in Rust
 // ============================================================================
 
-unsafe fn col_scan_add_attr_rs(
+fn col_scan_add_attr_rs(
     in_data: &mut CSiftAggInput,
     relid: u32,
     heapoid: u32,
     att: i16,
 ) -> Result<c_int, SiftError> {
-    let mut a = SiftCoreBArgs {
-        u0: u64::from(heapoid),
-        i0: i64::from(att),
-        b0: false,
-        ..SiftCoreBArgs::default()
-    };
-    cb_scan(SCAN_OP_COL_ADD_ATTR_LEAF, &mut a)?;
-    // u0 = typid, i0 = typmod, u1 = collid
-    let typid = a.u0 as u32;
-    let typmod = a.i0 as i32;
-    let collid = a.u1 as u32;
-    if typid == NUMERICOID {
-        let mut pos: c_int = -1;
-        for i in 0..(in_data.nkeys.max(0) as usize) {
-            if in_data.keys[i] == att {
-                pos = i as c_int;
-                break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut a = SiftCoreBArgs {
+            u0: u64::from(heapoid),
+            i0: i64::from(att),
+            b0: false,
+            ..SiftCoreBArgs::default()
+        };
+        cb_scan(SCAN_OP_COL_ADD_ATTR_LEAF, &mut a)?;
+        // u0 = typid, i0 = typmod, u1 = collid
+        let typid = a.u0 as u32;
+        let typmod = a.i0 as i32;
+        let collid = a.u1 as u32;
+        if typid == NUMERICOID {
+            let mut pos: c_int = -1;
+            for i in 0..(in_data.nkeys.max(0) as usize) {
+                if in_data.keys[i] == att {
+                    pos = i as c_int;
+                    break;
+                }
             }
-        }
-        if pos < 0 {
-            return Ok(-1);
-        }
-        let target_att = (pos + 1) as i16;
-        let ncols = in_data.ncols.max(0) as usize;
-        for k in 0..ncols {
-            if in_data.col[k].attno == target_att {
-                return Ok(k as c_int);
+            if pos < 0 {
+                return Ok(-1);
             }
-        }
-        if ncols == SIFT_AGG_MAX_COLS
-            || !unsafe {
-                sift_agg_input_holds(
+            let target_att = (pos + 1) as i16;
+            let ncols = in_data.ncols.max(0) as usize;
+            for k in 0..ncols {
+                if in_data.col[k].attno == target_att {
+                    return Ok(k as c_int);
+                }
+            }
+            if ncols == SIFT_AGG_MAX_COLS
+                || !sift_agg_input_holds(
                     core::ptr::from_mut(in_data).cast(),
                     c_int::from(target_att),
                     SAGG_C_DATUM,
                 )
+            {
+                return Ok(-1);
             }
-        {
-            return Ok(-1);
+            in_data.col[ncols] = crate::shared::plan_abi_unnest::CSiftAggInCol {
+                attno: target_att,
+                typid,
+                r#type: SVEC_DATUM,
+                scale: SIFT_AGG_SCALE_DATUM as i16,
+                prec: 0,
+                path: ptr::null(),
+                numeric_match: ptr::null(),
+                jsonb_cast: false,
+                jint: false,
+            };
+            in_data.ncols += 1;
+            return Ok(ncols as c_int);
         }
-        in_data.col[ncols] = crate::shared::plan_abi_unnest::CSiftAggInCol {
-            attno: target_att,
-            typid,
-            r#type: SVEC_DATUM,
-            scale: SIFT_AGG_SCALE_DATUM as i16,
-            prec: 0,
-            path: ptr::null(),
-            numeric_match: ptr::null(),
-            jsonb_cast: false,
-            jint: false,
-        };
-        in_data.ncols += 1;
-        return Ok(ncols as c_int);
+        c_try(|| sift_scan_pg_value(in_data, relid, att, typid, typmod, collid))
     }
-    // SAFETY: in_data belongs to the scan and att is a relation attribute.
-    unsafe { c_try(|| sift_scan_pg_value(in_data, relid, att, typid, typmod, collid)) }
 }
 
 unsafe fn col_scan_add_bq_cols_rs(
@@ -236,7 +236,7 @@ unsafe fn col_scan_add_bq_cols_rs(
     let mut x = pg_bms_next(attrs.cast(), -1)?;
     while x >= 0 {
         let att = (x + FIRST_LOW_INVALID_HEAP_ATT) as i16;
-        if att <= 0 || unsafe { col_scan_add_attr_rs(in_data, relid, heapoid, att)? } < 0 {
+        if att <= 0 || col_scan_add_attr_rs(in_data, relid, heapoid, att)? < 0 {
             return Ok(false);
         }
         x = pg_bms_next(attrs.cast(), x)?;
@@ -244,7 +244,7 @@ unsafe fn col_scan_add_bq_cols_rs(
     Ok(true)
 }
 
-unsafe fn col_scan_covered_rs(
+fn col_scan_covered_rs(
     in_data: &mut CSiftAggInput,
     relid: u32,
     heapoid: u32,
@@ -253,7 +253,7 @@ unsafe fn col_scan_covered_rs(
 ) -> Result<bool, SiftError> {
     let mut with = *in_data;
     for (i, &att) in atts.iter().enumerate() {
-        let sl = unsafe { col_scan_add_attr_rs(&mut with, relid, heapoid, att)? };
+        let sl = col_scan_add_attr_rs(&mut with, relid, heapoid, att)?;
         if sl < 0 {
             return Ok(false);
         }
@@ -506,22 +506,22 @@ pub unsafe extern "C" fn sift_col_scan_begin_rs(
 }
 
 unsafe fn col_scan_run_rs(ss: *mut c_void, st: &mut ColScanStateRs) -> Result<(), SiftError> {
-    let mut b = PgAstBridge;
-    let priv_p = st.priv_list as usize as u64;
-    let ints = b.list_nth(priv_p, 0)?;
-    let indexoid = b.list_nth_int(ints, 0)? as u32;
-    let scanrelid = b.list_nth_int(ints, 1)? as u32;
-    let cover = b.list_nth_int(ints, 2)? != 0;
-    let vexpr_clauses = b.list_nth(priv_p, 1)? as usize as *mut c_void;
-    let raw_bq = b.list_nth(priv_p, 2)? as usize as *mut c_void;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut b = PgAstBridge;
+        let priv_p = st.priv_list as usize as u64;
+        let ints = b.list_nth(priv_p, 0)?;
+        let indexoid = b.list_nth_int(ints, 0)? as u32;
+        let scanrelid = b.list_nth_int(ints, 1)? as u32;
+        let cover = b.list_nth_int(ints, 2)? != 0;
+        let vexpr_clauses = b.list_nth(priv_p, 1)? as usize as *mut c_void;
+        let raw_bq = b.list_nth(priv_p, 2)? as usize as *mut c_void;
 
-    let mut in_data: CSiftAggInput = unsafe { core::mem::zeroed() };
-    let mut bq_clauses = ptr::null_mut();
-    let mut vexpr_ptr = ptr::null_mut();
-    let mut heapoid = 0;
-    // SAFETY: The scan owns the input and both compiled clause lists.
-    st.cx = unsafe {
-        c_try(|| {
+        let mut in_data: CSiftAggInput = core::mem::zeroed();
+        let mut bq_clauses = ptr::null_mut();
+        let mut vexpr_ptr = ptr::null_mut();
+        let mut heapoid = 0;
+        st.cx = c_try(|| {
             sift_scan_pg_open(
                 ss,
                 &mut in_data,
@@ -533,30 +533,28 @@ unsafe fn col_scan_run_rs(ss: *mut c_void, st: &mut ColScanStateRs) -> Result<()
                 &mut vexpr_ptr,
                 &mut heapoid,
             )
-        })?
-    };
-    if !bq_clauses.is_null()
-        && !unsafe { col_scan_add_bq_cols_rs(&mut in_data, scanrelid, heapoid, bq_clauses)? }
-    {
-        return Err(SiftError::Invariant {
-            msg: format!("columnar scan batch qual columns of index {indexoid} missing"),
-        });
-    }
-    if cover {
-        let nattrs = st.nattrs.max(0) as usize;
-        st.slots = unsafe { pg_alloc_in::<c_int>(st.cx, nattrs.max(1), 0, false)? };
-        st.cols = unsafe { pg_alloc_in::<CSiftAggInCol>(st.cx, nattrs.max(1), 0, false)? };
-        let atts = unsafe { crate::guard::opt_slice(st.attnos, nattrs) };
-        let slots = unsafe { crate::guard::opt_slice_mut(st.slots, nattrs) };
-        if !unsafe { col_scan_covered_rs(&mut in_data, scanrelid, heapoid, atts, slots)? } {
+        })?;
+        if !bq_clauses.is_null()
+            && !col_scan_add_bq_cols_rs(&mut in_data, scanrelid, heapoid, bq_clauses)?
+        {
             return Err(SiftError::Invariant {
-                msg: format!("index {indexoid} does not cover columnar scan outputs"),
+                msg: format!("columnar scan batch qual columns of index {indexoid} missing"),
             });
         }
-        for (i, &sl) in slots.iter().enumerate() {
-            let ic = in_data.col[sl as usize];
-            // SAFETY: `CSiftAggInCol` fields are identical across both mirrors.
-            unsafe {
+        if cover {
+            let nattrs = st.nattrs.max(0) as usize;
+            st.slots = pg_alloc_in::<c_int>(st.cx, nattrs.max(1), 0, false)?;
+            st.cols = pg_alloc_in::<CSiftAggInCol>(st.cx, nattrs.max(1), 0, false)?;
+            let atts = crate::guard::opt_slice(st.attnos, nattrs);
+            let slots = crate::guard::opt_slice_mut(st.slots, nattrs);
+            if !col_scan_covered_rs(&mut in_data, scanrelid, heapoid, atts, slots)? {
+                return Err(SiftError::Invariant {
+                    msg: format!("index {indexoid} does not cover columnar scan outputs"),
+                });
+            }
+            for (i, &sl) in slots.iter().enumerate() {
+                let ic = in_data.col[sl as usize];
+
                 *st.cols.add(i) = CSiftAggInCol {
                     attno: ic.attno,
                     typid: ic.typid,
@@ -570,25 +568,25 @@ unsafe fn col_scan_run_rs(ss: *mut c_void, st: &mut ColScanStateRs) -> Result<()
                 };
             }
         }
+        st.in_data = in_data;
+        let mut oa2 = SiftCoreBArgs {
+            p0: ss,
+            p1: (&raw mut st.in_data).cast::<c_void>(),
+            p2: vexpr_ptr,
+            p3: bq_clauses,
+            p4: core::ptr::from_mut(st).cast::<c_void>(),
+            u0: col_scan_held_col_rs as *const () as usize as u64,
+            u1: st.cx as usize as u64,
+            b0: true,
+            ..SiftCoreBArgs::default()
+        };
+        cb_scan(SCAN_OP_COL_OPEN_RUN, &mut oa2)?;
+        st.src = oa2.p0;
+        st.sel = oa2.p1.cast::<CSiftBatchSel>();
+        st.bq = oa2.p2;
+        st.ran = true;
+        Ok(())
     }
-    st.in_data = in_data;
-    let mut oa2 = SiftCoreBArgs {
-        p0: ss,
-        p1: (&raw mut st.in_data).cast::<c_void>(),
-        p2: vexpr_ptr,
-        p3: bq_clauses,
-        p4: core::ptr::from_mut(st).cast::<c_void>(),
-        u0: col_scan_held_col_rs as *const () as usize as u64,
-        u1: st.cx as usize as u64,
-        b0: true,
-        ..SiftCoreBArgs::default()
-    };
-    cb_scan(SCAN_OP_COL_OPEN_RUN, &mut oa2)?;
-    st.src = oa2.p0;
-    st.sel = oa2.p1.cast::<CSiftBatchSel>();
-    st.bq = oa2.p2;
-    st.ran = true;
-    Ok(())
 }
 
 #[repr(C)]

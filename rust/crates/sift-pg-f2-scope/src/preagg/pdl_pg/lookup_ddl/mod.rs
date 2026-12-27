@@ -74,11 +74,13 @@ pub(crate) fn list_lookup_parse_rs(
     p: *const c_char,
     unnest: *const c_char,
 ) -> Result<*mut c_void, SiftError> {
-    let d = palloc_pg(size_of::<CListLookupDecl>(), true)?.cast::<CListLookupDecl>();
-    let mut where_tail = ptr::null_mut();
-    let mut expected = ptr::null();
-    let mut rc = 0i32;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let d = palloc_pg(size_of::<CListLookupDecl>(), true)?.cast::<CListLookupDecl>();
+        let mut where_tail = ptr::null_mut();
+        let mut expected = ptr::null();
+        let mut rc = 0i32;
+
         crate::host::sift_rs_lookup_decl_parse(
             p,
             unnest,
@@ -86,64 +88,58 @@ pub(crate) fn list_lookup_parse_rs(
             &mut where_tail,
             &mut expected,
             &mut rc,
-        )
-    }?;
-    if rc == 1 {
-        ereport_err(
-            PDL_ERR_INVALID_PARAM,
-            unsafe { cstr_to_str(expected) },
-            None,
-            None,
         )?;
-    }
-    if rc != 0 {
-        syntax_error(unsafe { cstr_to_str(expected) })?;
-    }
-    if !where_tail.is_null() {
-        let rw = sift_pdl_pg_parse_where(where_tail.cast())?;
-        unsafe { (*d).where_sql = rw.0.cast() };
-        if rw.2 == 0 {
-            syntax_error("a WHERE expression")?;
+        if rc == 1 {
+            ereport_err(PDL_ERR_INVALID_PARAM, cstr_to_str(expected), None, None)?;
         }
-        let mut wp: *const u8 = rw.1.cast();
-        let skip_ws = |mut q: *const u8| -> *const u8 {
-            unsafe {
+        if rc != 0 {
+            syntax_error(cstr_to_str(expected))?;
+        }
+        if !where_tail.is_null() {
+            let rw = sift_pdl_pg_parse_where(where_tail.cast())?;
+            (*d).where_sql = rw.0.cast();
+            if rw.2 == 0 {
+                syntax_error("a WHERE expression")?;
+            }
+            let mut wp: *const u8 = rw.1.cast();
+            let skip_ws = |mut q: *const u8| -> *const u8 {
                 while matches!(*q, b' ' | b'\t' | b'\n' | b'\r' | 0x0c | 0x0b) {
                     q = q.add(1);
                 }
-            }
-            q
-        };
-        wp = skip_ws(wp);
-        let is_bypass = unsafe {
-            let mut m = true;
-            for (k, &b) in b"bypass".iter().enumerate() {
-                if *wp.add(k) != b {
-                    m = false;
-                    break;
+
+                q
+            };
+            wp = skip_ws(wp);
+            let is_bypass = {
+                let mut m = true;
+                for (k, &b) in b"bypass".iter().enumerate() {
+                    if *wp.add(k) != b {
+                        m = false;
+                        break;
+                    }
+                }
+                m && (*wp.add(6)).is_ascii_whitespace()
+            };
+            if is_bypass {
+                wp = skip_ws(wp.add(6));
+                let id = sift_pdl_pg_ident_take(
+                    wp.cast_mut().cast(),
+                    c" \t\n\r\x0c\x0b".as_ptr().cast_mut().cast(),
+                )?;
+                wp = id.0.cast();
+                let byp = id.1.cast::<c_char>();
+                (*d).bypass = byp;
+                if byp.is_null() || *byp == 0 {
+                    syntax_error("a name")?;
                 }
             }
-            m && (*wp.add(6)).is_ascii_whitespace()
-        };
-        if is_bypass {
-            wp = skip_ws(unsafe { wp.add(6) });
-            let id = sift_pdl_pg_ident_take(
-                wp.cast_mut().cast(),
-                c" \t\n\r\x0c\x0b".as_ptr().cast_mut().cast(),
-            )?;
-            wp = id.0.cast();
-            let byp = id.1.cast::<c_char>();
-            unsafe { (*d).bypass = byp };
-            if byp.is_null() || unsafe { *byp == 0 } {
-                syntax_error("a name")?;
+            wp = skip_ws(wp);
+            if *wp != 0 {
+                syntax_error("the end of the declaration")?;
             }
         }
-        wp = skip_ws(wp);
-        if unsafe { *wp != 0 } {
-            syntax_error("the end of the declaration")?;
-        }
+        Ok(d.cast())
     }
-    Ok(d.cast())
 }
 
 pub(crate) fn list_lookup_source_rs(

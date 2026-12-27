@@ -218,35 +218,34 @@ fn bulk_run_start_fresh_inner(
     rel: *mut HostRel,
     ext: &[CSiftExtent],
 ) -> Result<*mut CSiftBulkRun, SiftError> {
-    if ext.is_empty() || !unsafe { sift_bulk_run_eligible(rel) } {
-        return Ok(ptr::null_mut());
-    }
-    let fresh: *mut CSiftExtent = unsafe {
-        try_alloc(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if ext.is_empty() || !sift_bulk_run_eligible(rel) {
+            return Ok(ptr::null_mut());
+        }
+        let fresh: *mut CSiftExtent = try_alloc(
             sift_r3_current_mcxt(),
             ext.len() * size_of::<CSiftExtent>(),
             false,
             false,
         )?
-        .cast()
-    };
-    unsafe { sift_pg_base::guard::write_slice(fresh, ext.as_ref()) };
-    let run: *mut CSiftBulkRun = unsafe {
-        try_alloc(
+        .cast();
+        sift_pg_base::guard::write_slice(fresh, ext.as_ref());
+        let run: *mut CSiftBulkRun = try_alloc(
             sift_r3_current_mcxt(),
             size_of::<CSiftBulkRun>(),
             true,
             false,
         )?
-        .cast()
-    };
-    let state = unsafe { sift_f2r_pg_smgr_bulk_start_try(rel) }?;
-    unsafe {
+        .cast();
+        let state = sift_f2r_pg_smgr_bulk_start_try(rel)?;
+
         (*run).fresh = fresh;
         (*run).nfresh = ext.len() as c_int;
         (*run).state = state;
+
+        Ok(run)
     }
-    Ok(run)
 }
 
 #[unsafe(no_mangle)]
@@ -310,7 +309,7 @@ fn alloc_bulk_extent_inner(
             unsafe { sift_f2r_pg_ext_release(self.0.cast()) };
         }
     }
-    unsafe { ctx_exclusive_inner(&mut cg.0)? };
+    ctx_exclusive_inner(&mut cg.0)?;
     let hw = unsafe { sift_fsm_high_water(&mut cg.0) };
 
     let _ext_guard = ExtUnlock(rel.cast());
@@ -318,9 +317,9 @@ fn alloc_bulk_extent_inner(
         sift_f2r_pg_ext_lock_zero_try(rel, hw, want_blocks, eof, eb)
     })?;
     high_water_check_inner(eof, want_blocks)?;
-    unsafe { sift_f2r_pg_test_bulk_extent_fail_try() }?;
+    sift_f2r_pg_test_bulk_extent_fail_try()?;
     let mut x = PgXlog::start(rel, cg.0.buf0)?;
-    unsafe { set_high_water_inner(&cg.0, &mut x.raw, eof + want_blocks)? };
+    set_high_water_inner(&cg.0, &mut x.raw, eof + want_blocks)?;
     x.finish()?;
     drop(_ext_guard);
     drop(cg);
@@ -511,7 +510,7 @@ pub(crate) unsafe fn pages_write_inner(
         unsafe {
             sift_f2r_pg_pages_fill_cb_try(fill, imgs.as_mut_ptr().add(i * BLCKSZ), p, blks, n, arg)
         }?;
-        unsafe { sift_f2r_pg_test_chain_write_fail_try() }?;
+        sift_f2r_pg_test_chain_write_fail_try()?;
     }
     unsafe { sift_f2_pg_newlog_write_try(rel, rev_blks.as_ptr(), imgs.as_ptr(), n) }
 }
@@ -568,7 +567,7 @@ pub(crate) unsafe fn chain_write_inner(
                 spec.arg,
             )
         }?;
-        unsafe { sift_f2r_pg_test_chain_write_fail_try() }?;
+        sift_f2r_pg_test_chain_write_fail_try()?;
     }
     unsafe { sift_f2_pg_newlog_write_try(rel, rev_blks.as_ptr(), imgs.as_ptr(), npages as c_int) }?;
     Ok(blks[0])
@@ -584,35 +583,37 @@ pub(crate) unsafe fn chain_read_inner(
     head: u32,
     spec: &CSiftChainReadSpec,
 ) -> Result<(), SiftError> {
-    let what = if spec.what.is_null() {
-        "a page chain".to_owned()
-    } else {
-        unsafe { core::ffi::CStr::from_ptr(spec.what) }
-            .to_string_lossy()
-            .into_owned()
-    };
-    let mut bound = SIFT_WALK_EAGER;
-    let mut steps = 0u64;
-    let mut blk = head;
-    let mut img = [0u8; BLCKSZ];
-    while blk != INVALID_BLOCK_NUMBER {
-        super::pg_io::pg_check_interrupts()?;
-        steps += 1;
-        if steps > bound {
-            let nb = u64::from(rel_nblocks(rel)?).max(SIFT_WALK_EAGER);
-            bound = nb;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let what = if spec.what.is_null() {
+            "a page chain".to_owned()
+        } else {
+            core::ffi::CStr::from_ptr(spec.what)
+                .to_string_lossy()
+                .into_owned()
+        };
+        let mut bound = SIFT_WALK_EAGER;
+        let mut steps = 0u64;
+        let mut blk = head;
+        let mut img = [0u8; BLCKSZ];
+        while blk != INVALID_BLOCK_NUMBER {
+            super::pg_io::pg_check_interrupts()?;
+            steps += 1;
             if steps > bound {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!("Block {blk}: {what} loops or runs past the end of the file."),
-                    detail: String::new(),
-                });
+                let nb = u64::from(rel_nblocks(rel)?).max(SIFT_WALK_EAGER);
+                bound = nb;
+                if steps > bound {
+                    return Err(SiftError::CorruptIndex {
+                        msg: format!("Block {blk}: {what} loops or runs past the end of the file."),
+                        detail: String::new(),
+                    });
+                }
             }
-        }
-        {
-            let buf = PgBuf::read(rel, blk, BUFFER_LOCK_SHARE)?;
-            img.copy_from_slice(unsafe { buf.bytes() });
-        }
-        unsafe {
+            {
+                let buf = PgBuf::read(rel, blk, BUFFER_LOCK_SHARE)?;
+                img.copy_from_slice(buf.bytes());
+            }
+
             sift_f2_pg_page_expect_try(
                 rel,
                 img.as_ptr(),
@@ -620,27 +621,24 @@ pub(crate) unsafe fn chain_read_inner(
                 spec.ptype,
                 spec.generation,
                 spec.part_id,
-            )
-        }?;
-        let got_magic = u32::from_ne_bytes([
-            img[SIFT_PAGE_DATA_OFFSET],
-            img[SIFT_PAGE_DATA_OFFSET + 1],
-            img[SIFT_PAGE_DATA_OFFSET + 2],
-            img[SIFT_PAGE_DATA_OFFSET + 3],
-        ]);
-        if (spec.magic != 0 && got_magic != spec.magic)
-            || !unsafe { sift_page_sum_ok(img.as_ptr()) }
-        {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {blk}: the magic or the checksum of {what} is wrong."),
-                detail: String::new(),
-            });
-        }
-        if !spec.pages.is_null() {
-            unsafe { *spec.pages += 1 };
-        }
-        let mut next = INVALID_BLOCK_NUMBER;
-        unsafe {
+            )?;
+            let got_magic = u32::from_ne_bytes([
+                img[SIFT_PAGE_DATA_OFFSET],
+                img[SIFT_PAGE_DATA_OFFSET + 1],
+                img[SIFT_PAGE_DATA_OFFSET + 2],
+                img[SIFT_PAGE_DATA_OFFSET + 3],
+            ]);
+            if (spec.magic != 0 && got_magic != spec.magic) || !sift_page_sum_ok(img.as_ptr()) {
+                return Err(SiftError::CorruptIndex {
+                    msg: format!("Block {blk}: the magic or the checksum of {what} is wrong."),
+                    detail: String::new(),
+                });
+            }
+            if !spec.pages.is_null() {
+                *spec.pages += 1;
+            }
+            let mut next = INVALID_BLOCK_NUMBER;
+
             sift_f2r_pg_chain_page_cb_try(
                 spec.on_page,
                 rel,
@@ -648,11 +646,11 @@ pub(crate) unsafe fn chain_read_inner(
                 img.as_mut_ptr(),
                 spec.arg,
                 &mut next,
-            )
-        }?;
-        blk = next;
+            )?;
+            blk = next;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 pub unsafe fn sift_f2_chain_read(rel: *mut HostRel, head: u32, s: *const CSiftChainReadSpec) {

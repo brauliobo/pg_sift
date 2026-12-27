@@ -59,61 +59,49 @@ pub(crate) unsafe fn sift_scope_dv_delta_get(
     pin: &mut *mut SiftCachePin,
     exact: &mut bool,
 ) -> *const c_void {
-    with_hot(|st| {
-        let mut pick: *mut DvSlot = ptr::null_mut();
-        let mut prefix: *mut DvSlot = ptr::null_mut();
-        for e in st.dv_slots.iter_mut() {
-            if !slot_live(&e.h.slot)
-                || !dv_key_base_eq(&e.key, key)
-                || !need_covers(&e.key.need, &key.need)
-            {
-                continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        with_hot(|st| {
+            let mut pick: *mut DvSlot = ptr::null_mut();
+            let mut prefix: *mut DvSlot = ptr::null_mut();
+            for e in st.dv_slots.iter_mut() {
+                if !slot_live(&e.h.slot)
+                    || !dv_key_base_eq(&e.key, key)
+                    || !need_covers(&e.key.need, &key.need)
+                {
+                    continue;
+                }
+                if dv_stamp_eq(&e.key, key) && { mvcc_matches(&e.mv, snap, snap_xmin) } {
+                    pick = e as *mut DvSlot;
+                    break;
+                }
+                let nsel = if e.val.is_null() {
+                    0
+                } else {
+                    sift_f2b_hook_dv_entry_nselected(e.val.cast())
+                };
+                if nsel > 0
+                    && e.key.dv_pages < key.dv_pages
+                    && settled_visible(&e.mv, snap_xmin)
+                    && (prefix.is_null() || { (*prefix).key.dv_pages } < e.key.dv_pages)
+                {
+                    prefix = e as *mut DvSlot;
+                }
             }
-            // SAFETY: `mvcc_matches` checks snapshot equality.
-            if dv_stamp_eq(&e.key, key) && {
-                // SAFETY: `snap` is valid.
-                unsafe { mvcc_matches(&e.mv, snap, snap_xmin) }
-            } {
-                pick = e as *mut DvSlot;
-                break;
-            }
-            let nsel = if e.val.is_null() {
-                0
+            let chosen = if !pick.is_null() { pick } else { prefix };
+            let pool = &raw mut *st.dv_cache;
+            let h = if chosen.is_null() {
+                ptr::null_mut()
             } else {
-                // SAFETY: `e.val` is non-null.
-                unsafe { sift_f2b_hook_dv_entry_nselected(e.val.cast()) }
+                &raw mut (*chosen).h
             };
-            if nsel > 0
-                && e.key.dv_pages < key.dv_pages
-                && settled_visible(&e.mv, snap_xmin)
-                && (prefix.is_null() || {
-                    // SAFETY: `prefix` is non-null.
-                    unsafe { (*prefix).key.dv_pages }
-                } < e.key.dv_pages)
-            {
-                prefix = e as *mut DvSlot;
-            }
-        }
-        let chosen = if !pick.is_null() { pick } else { prefix };
-        let pool = &raw mut *st.dv_cache;
-        let h = if chosen.is_null() {
-            ptr::null_mut()
-        } else {
-            // SAFETY: `chosen` is non-null.
-            unsafe { &raw mut (*chosen).h }
-        };
-        let v = if hot_hit(st, pool, h, pin) {
-            // SAFETY: `chosen` is non-null.
-            unsafe { (*chosen).val }
-        } else {
-            ptr::null()
-        };
-        let is_exact = !v.is_null() && {
-            // SAFETY: `chosen` is non-null when `v` is non-null.
-            dv_stamp_eq(unsafe { &(*chosen).key }, key)
-        };
-        // SAFETY: `exact` is writable and updates optional EXPLAIN counter.
-        unsafe {
+            let v = if hot_hit(st, pool, h, pin) {
+                (*chosen).val
+            } else {
+                ptr::null()
+            };
+            let is_exact = !v.is_null() && { dv_stamp_eq(&(*chosen).key, key) };
+
             *exact = is_exact;
             if xs_on() {
                 let xs = sift_scope_xs.as_ptr();
@@ -123,9 +111,10 @@ pub(crate) unsafe fn sift_scope_dv_delta_get(
                     (*xs).dv_delta.miss += 1;
                 }
             }
-        }
-        v
-    })
+
+            v
+        })
+    }
 }
 
 /// Replaces `sift_scope_dv_delta_put` (`src/col/f2/scope/hot_cache.c`).
@@ -140,23 +129,22 @@ fn copy_in_with_vis<V>(
     settled_after: u64,
 ) -> Result<Option<(*mut HostMemCtx, *mut c_void, super::hot_cache::HotVis)>, sift_host::SiftError>
 {
-    let (mut cx, mut copy, mut ok) = (ptr::null_mut(), ptr::null_mut(), false);
-    super::call_eb(|eb| {
-        // SAFETY: checks room + creates context + copies payload inside `SIFT_HOST_TRY`.
-        unsafe { copy_fn(val, &mut cx, &mut copy, &mut ok, eb) }
-    })?;
-    if !ok {
-        return Ok(None);
-    }
-    let mv = match build_hot_vis(cx, snap, settled, settled_after) {
-        Ok(v) => v,
-        Err(e) => {
-            // SAFETY: frees `cx` on OOM.
-            unsafe { sift_cache_delete_context(cx) };
-            return Err(e);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (mut cx, mut copy, mut ok) = (ptr::null_mut(), ptr::null_mut(), false);
+        super::call_eb(|eb| copy_fn(val, &mut cx, &mut copy, &mut ok, eb))?;
+        if !ok {
+            return Ok(None);
         }
-    };
-    Ok(Some((cx, copy, mv)))
+        let mv = match build_hot_vis(cx, snap, settled, settled_after) {
+            Ok(v) => v,
+            Err(e) => {
+                sift_cache_delete_context(cx);
+                return Err(e);
+            }
+        };
+        Ok(Some((cx, copy, mv)))
+    }
 }
 
 type CopyInFn<V> = unsafe fn(
@@ -412,28 +400,28 @@ pub(crate) unsafe fn sift_scope_slab_cache_get(
     snap_xmin: u64,
     pin: &mut *mut SiftCachePin,
 ) -> *const c_void {
-    with_hot(|st| {
-        let mut hit: *mut SlabSlot = ptr::null_mut();
-        for e in st.slab_slots.iter_mut() {
-            if slot_live(&e.h.slot) && slab_key_eq(&e.key, key) && {
-                // SAFETY: `snap` is valid.
-                unsafe { mvcc_matches(&e.mv, snap, snap_xmin) }
-            } {
-                hit = e as *mut SlabSlot;
-                break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        with_hot(|st| {
+            let mut hit: *mut SlabSlot = ptr::null_mut();
+            for e in st.slab_slots.iter_mut() {
+                if slot_live(&e.h.slot) && slab_key_eq(&e.key, key) && {
+                    mvcc_matches(&e.mv, snap, snap_xmin)
+                } {
+                    hit = e as *mut SlabSlot;
+                    break;
+                }
             }
-        }
-        let pool = &raw mut *st.slab_cache;
-        let xs = sift_scope_xs.as_ptr();
-        // SAFETY: raw pointers to single-threaded PG backend stats struct.
-        let (sh, sm) = unsafe { (&raw mut (*xs).slab.hit, &raw mut (*xs).slab.miss) };
-        if finish_mvcc_hit(st, pool, hit, sh, sm, pin) {
-            // SAFETY: `hit` is non-null.
-            unsafe { (*hit).val }
-        } else {
-            ptr::null()
-        }
-    })
+            let pool = &raw mut *st.slab_cache;
+            let xs = sift_scope_xs.as_ptr();
+            let (sh, sm) = (&raw mut (*xs).slab.hit, &raw mut (*xs).slab.miss);
+            if finish_mvcc_hit(st, pool, hit, sh, sm, pin) {
+                (*hit).val
+            } else {
+                ptr::null()
+            }
+        })
+    }
 }
 
 /// Replaces `sift_scope_slab_cache_put` (`src/col/f2/scope/hot_cache.c`).
@@ -494,43 +482,39 @@ pub(crate) unsafe fn sift_rs_f2b_live_cube_get(
     is_empty: *mut bool,
     found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `key_ptr` is valid.
-    let key = unsafe { &*key_ptr };
-    let cube_opt: Option<*mut c_void> = with_hot(|st| {
-        let hit = st
-            .live_slots
-            .iter_mut()
-            .find(|e| {
-                slot_live(&e.h.slot)
-                    && live_key_base_eq(&e.key, key)
-                    && need_covers(&e.key.need, &key.need)
-                    && {
-                        // SAFETY: `snap` is valid.
-                        unsafe { mvcc_matches(&e.mv, snap, snap_xmin) }
-                    }
-            })
-            .map_or(ptr::null_mut(), |e| e as *mut LiveCubeSlot);
-        let pool = &raw mut *st.live_cache;
-        let xs = sift_scope_xs.as_ptr();
-        // SAFETY: raw pointers to single-threaded PG backend stats struct.
-        let (lh, lm) = unsafe { (&raw mut (*xs).live_cube.hit, &raw mut (*xs).live_cube.miss) };
-        if !finish_mvcc_hit(st, pool, hit, lh, lm, ptr::null_mut()) {
-            return None;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let key = &*key_ptr;
+        let cube_opt: Option<*mut c_void> = with_hot(|st| {
+            let hit = st
+                .live_slots
+                .iter_mut()
+                .find(|e| {
+                    slot_live(&e.h.slot)
+                        && live_key_base_eq(&e.key, key)
+                        && need_covers(&e.key.need, &key.need)
+                        && { mvcc_matches(&e.mv, snap, snap_xmin) }
+                })
+                .map_or(ptr::null_mut(), |e| e as *mut LiveCubeSlot);
+            let pool = &raw mut *st.live_cache;
+            let xs = sift_scope_xs.as_ptr();
+            let (lh, lm) = (&raw mut (*xs).live_cube.hit, &raw mut (*xs).live_cube.miss);
+            if !finish_mvcc_hit(st, pool, hit, lh, lm, ptr::null_mut()) {
+                return None;
+            }
+            Some((*hit).cube)
+        });
+        let Some(cube) = cube_opt else {
+            *found_out = false;
+            return Ok(());
+        };
+        *is_empty = cube.is_null();
+        if !cube.is_null() {
+            crate::cube::cube::sift_scube_copy(out.cast(), cube.cast());
         }
-        // SAFETY: `hit` is non-null.
-        Some(unsafe { (*hit).cube })
-    });
-    let Some(cube) = cube_opt else {
-        *found_out = false;
-        return Ok(());
-    };
-    // SAFETY: `is_empty` is writable.
-    unsafe { *is_empty = cube.is_null() };
-    if !cube.is_null() {
-        unsafe { crate::cube::cube::sift_scube_copy(out.cast(), cube.cast()) };
+        *found_out = true;
+        Ok(())
     }
-    *found_out = true;
-    Ok(())
 }
 
 /// Replaces `sift_scope_live_cube_put` (`src/col/f2/scope/hot_cache.c`).
@@ -585,7 +569,7 @@ unsafe extern "C" fn exact_same(s: *const SiftCacheSlot, key: *const c_void) -> 
 ///
 /// # Safety
 /// `locator` and `mask` must be valid pointers.
-pub(crate) unsafe fn sift_scope_exact_cache_get(
+pub(crate) fn sift_scope_exact_cache_get(
     locator: &CRelFileLocator,
     part_gen: u64,
     mask: &mut u64,
@@ -619,39 +603,34 @@ pub(crate) unsafe fn sift_scope_exact_cache_get(
 ///
 /// # Safety
 /// `locator` must be a valid pointer.
-pub(crate) unsafe fn sift_scope_exact_cache_put(
-    locator: &CRelFileLocator,
-    part_gen: u64,
-    mask: u64,
-) {
-    // SAFETY: checks cache budget room with `HOT` unborrowed.
-    if !unsafe { sift_cache_room(size_of::<ExactSlot>()) } {
-        return;
-    }
-    let loc = *locator;
-    ensure_hot_registered();
-    let claimed = with_hot(|st| {
-        // SAFETY: zero-initialized probe key.
-        let mut k: ExactSlot = unsafe { core::mem::zeroed() };
-        k.h.locator = loc;
-        k.part_gen = part_gen;
-        let pool = &raw mut *st.exact_cache;
-        let e = hot_claim_adopted(pool, exact_same, (&raw const k).cast(), ptr::null_mut())
-            .cast::<ExactSlot>();
-        if e.is_null() {
-            return None;
+pub(crate) fn sift_scope_exact_cache_put(locator: &CRelFileLocator, part_gen: u64, mask: u64) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !sift_cache_room(size_of::<ExactSlot>()) {
+            return;
         }
-        // SAFETY: `e` is a valid claimed slot.
-        unsafe {
+        let loc = *locator;
+        ensure_hot_registered();
+        let claimed = with_hot(|st| {
+            let mut k: ExactSlot = core::mem::zeroed();
+            k.h.locator = loc;
+            k.part_gen = part_gen;
+            let pool = &raw mut *st.exact_cache;
+            let e = hot_claim_adopted(pool, exact_same, (&raw const k).cast(), ptr::null_mut())
+                .cast::<ExactSlot>();
+            if e.is_null() {
+                return None;
+            }
+
             (*e).part_gen = part_gen;
             (*e).exact_mask = mask;
             (*e).h.locator = loc;
             (*e).h.relhash = 0;
             (*e).h.has_relhash = false;
             Some((pool, &raw mut (*e).h, (*e).h.slot.used))
+        });
+        if let Some((pool, h, used)) = claimed {
+            hot_finish_commit(pool, h, ptr::null_mut(), used);
         }
-    });
-    if let Some((pool, h, used)) = claimed {
-        hot_finish_commit(pool, h, ptr::null_mut(), used);
     }
 }

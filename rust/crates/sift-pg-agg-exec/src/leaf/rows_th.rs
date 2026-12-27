@@ -335,7 +335,7 @@ pub unsafe fn sift_r3_th_finish_eval(h: *mut CTwoHash) {
     unsafe { leaf_q(LQ_TH_FINISH_EVAL, h.cast(), ptr::null(), 0) };
 }
 
-pub(crate) unsafe fn spine_rows_equal(
+pub(crate) fn spine_rows_equal(
     hash: &CTwoHash,
     left: &HashRow,
     right: &HashRow,

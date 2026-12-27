@@ -383,7 +383,7 @@ pub unsafe extern "C" fn sift_maint_snapshot(
     }
 }
 
-unsafe fn clear_job_err_locked(v: &CMaintFullView, db: u32, rel: u32, kind: u32) {
+fn clear_job_err_locked(v: &CMaintFullView, db: u32, rel: u32, kind: u32) {
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let errs = slice::from_raw_parts_mut(v.job_errs, SIFT_MAINT_JOB_ERRS);

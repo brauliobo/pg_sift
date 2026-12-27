@@ -84,9 +84,10 @@ unsafe fn plan_base_impact(
     out: *mut CSiftScopeImpactPlan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (mut delta_only, mut bloom) = (false, 0u64);
-    crate::try_status!(unsafe {
-        sift_pg_cur_delta_and_bloom(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (mut delta_only, mut bloom) = (false, 0u64);
+        crate::try_status!(sift_pg_cur_delta_and_bloom(
             base,
             index,
             core::ptr::from_ref(meta).cast(),
@@ -94,37 +95,33 @@ unsafe fn plan_base_impact(
             &mut delta_only,
             &mut bloom,
             err,
-        )
-    });
-    if delta_only {
-        unsafe { (*out).delta_only_exempt = true };
-        return SiftStatus::Ok;
-    }
-    crate::try_status!(unsafe { sift_pg_plan_ensure_inputs(base, &mut plan_ptr, err) });
-    let plan = unsafe { &*plan_ptr.cast::<PlanSnapshotPrefixC>() };
-    let mr = ManifestReadC {
-        entries: plan.partitions,
-        n: plan.npartitions,
-        pad: 0,
-        version: plan.manifest_version,
-    };
-    let mut diff: CSiftF2PartDiff = unsafe { core::mem::zeroed() };
-    crate::try_status!(unsafe {
-        sift_rs_f2b_diff_parts_with_mode(
+        ));
+        if delta_only {
+            (*out).delta_only_exempt = true;
+            return SiftStatus::Ok;
+        }
+        crate::try_status!(sift_pg_plan_ensure_inputs(base, &mut plan_ptr, err));
+        let plan = &*plan_ptr.cast::<PlanSnapshotPrefixC>();
+        let mr = ManifestReadC {
+            entries: plan.partitions,
+            n: plan.npartitions,
+            pad: 0,
+            version: plan.manifest_version,
+        };
+        let mut diff: CSiftF2PartDiff = core::mem::zeroed();
+        crate::try_status!(sift_rs_f2b_diff_parts_with_mode(
             base.cast(),
             core::ptr::from_ref(meta),
             (&raw const mr).cast(),
             true,
             &mut diff,
             err,
-        )
-    });
-    let mut have_handoff = false;
-    let mut extra_gens = ptr::null_mut();
-    let mut nextra = 0u32;
-    if diff.nretired > 0 {
-        let st = unsafe {
-            sift_pg_cur_lineage_handoff_extra(
+        ));
+        let mut have_handoff = false;
+        let mut extra_gens = ptr::null_mut();
+        let mut nextra = 0u32;
+        if diff.nretired > 0 {
+            let st = sift_pg_cur_lineage_handoff_extra(
                 base,
                 core::ptr::from_ref(meta).cast(),
                 &diff,
@@ -133,89 +130,87 @@ unsafe fn plan_base_impact(
                 &mut extra_gens,
                 &mut nextra,
                 err,
-            )
-        };
-        if st != SiftStatus::Ok {
-            if !diff.retired.is_null() {
-                unsafe { sift_host_free(diff.retired) };
-            }
-            if !diff.added.is_null() {
-                unsafe { sift_host_free(diff.added) };
-            }
-            return st;
-        }
-        if have_handoff {
-            unsafe { (*out).can_handoff = true };
-        }
-    }
-    let nadded = diff.nadded as usize;
-    let mut dirty_part_ids: HashSet<u64> = HashSet::with_capacity(nadded.max(4));
-    let mut all_g: Vec<u64> = Vec::with_capacity(nadded);
-    for np in unsafe { sift_pg_base::guard::opt_slice(diff.added, nadded) } {
-        all_g.push(np.part_gen);
-        dirty_part_ids.insert(np.part_id);
-    }
-    let dirty_g: Vec<u64> = if have_handoff {
-        if nextra > 0 && !extra_gens.is_null() {
-            let v = unsafe { core::slice::from_raw_parts(extra_gens, nextra as usize) }.to_vec();
-            unsafe { sift_host_free(extra_gens) };
-            v
-        } else {
-            Vec::new()
-        }
-    } else {
-        all_g.clone()
-    };
-    let mut any_cd = false;
-    let mut pinfos: Vec<ImpactPartInfoC> = Vec::new();
-    let nparts = plan.npartitions.max(0) as usize;
-    for i in 0..nparts {
-        let has_cd = !plan.tails.is_null() && unsafe { (*plan.tails.add(i)).has_col_delta };
-        any_cd |= has_cd;
-        let pe = unsafe { &*plan.partitions.add(i) };
-        if pe.total_dead == 0
-            && pe.manifest_gen <= meta.hdr.max_part_gen
-            && !dirty_part_ids.contains(&pe.part_id)
-        {
-            continue;
-        }
-        let pl = unsafe { &*plan.partlists.add(i) };
-        for j in 0..(pl.nparts.max(0) as usize) {
-            let mut pd = unsafe { *pl.parts.add(j) };
-            let ng = pd.ngranules.max(1);
-            if !part_at_watermark(&pd, meta.hdr.flags) {
-                continue;
-            }
-            let mut dg = 0u32;
-            let st = unsafe { sift_pg_dv_refresh_dirty(base, &mut pd, ng, &mut dg, err) };
+            );
             if st != SiftStatus::Ok {
                 if !diff.retired.is_null() {
-                    unsafe { sift_host_free(diff.retired) };
+                    sift_host_free(diff.retired);
                 }
                 if !diff.added.is_null() {
-                    unsafe { sift_host_free(diff.added) };
+                    sift_host_free(diff.added);
                 }
                 return st;
             }
-            pinfos.push(ImpactPartInfoC {
-                part_gen: pd.part_gen,
-                ngranules: ng,
-                dirty_granules: dg,
-                nrows: pd.nrows,
-                ndead: pd.ndead,
-                nbytes: pd.nbytes,
-                has_col_delta: has_cd,
-                pad: [0; 7],
-            });
+            if have_handoff {
+                (*out).can_handoff = true;
+            }
         }
-    }
-    let ledger_first_nbytes = if ledger.n > 0 && !ledger.records.is_null() {
-        unsafe { (*ledger.records).part.nbytes }
-    } else {
-        0
-    };
-    // SAFETY: calls pure-Rust `sift_rs_f2b_impact_base`.
-    unsafe {
+        let nadded = diff.nadded as usize;
+        let mut dirty_part_ids: HashSet<u64> = HashSet::with_capacity(nadded.max(4));
+        let mut all_g: Vec<u64> = Vec::with_capacity(nadded);
+        for np in sift_pg_base::guard::opt_slice(diff.added, nadded) {
+            all_g.push(np.part_gen);
+            dirty_part_ids.insert(np.part_id);
+        }
+        let dirty_g: Vec<u64> = if have_handoff {
+            if nextra > 0 && !extra_gens.is_null() {
+                let v = core::slice::from_raw_parts(extra_gens, nextra as usize).to_vec();
+                sift_host_free(extra_gens);
+                v
+            } else {
+                Vec::new()
+            }
+        } else {
+            all_g.clone()
+        };
+        let mut any_cd = false;
+        let mut pinfos: Vec<ImpactPartInfoC> = Vec::new();
+        let nparts = plan.npartitions.max(0) as usize;
+        for i in 0..nparts {
+            let has_cd = !plan.tails.is_null() && (*plan.tails.add(i)).has_col_delta;
+            any_cd |= has_cd;
+            let pe = &*plan.partitions.add(i);
+            if pe.total_dead == 0
+                && pe.manifest_gen <= meta.hdr.max_part_gen
+                && !dirty_part_ids.contains(&pe.part_id)
+            {
+                continue;
+            }
+            let pl = &*plan.partlists.add(i);
+            for j in 0..(pl.nparts.max(0) as usize) {
+                let mut pd = *pl.parts.add(j);
+                let ng = pd.ngranules.max(1);
+                if !part_at_watermark(&pd, meta.hdr.flags) {
+                    continue;
+                }
+                let mut dg = 0u32;
+                let st = sift_pg_dv_refresh_dirty(base, &mut pd, ng, &mut dg, err);
+                if st != SiftStatus::Ok {
+                    if !diff.retired.is_null() {
+                        sift_host_free(diff.retired);
+                    }
+                    if !diff.added.is_null() {
+                        sift_host_free(diff.added);
+                    }
+                    return st;
+                }
+                pinfos.push(ImpactPartInfoC {
+                    part_gen: pd.part_gen,
+                    ngranules: ng,
+                    dirty_granules: dg,
+                    nrows: pd.nrows,
+                    ndead: pd.ndead,
+                    nbytes: pd.nbytes,
+                    has_col_delta: has_cd,
+                    pad: [0; 7],
+                });
+            }
+        }
+        let ledger_first_nbytes = if ledger.n > 0 && !ledger.records.is_null() {
+            (*ledger.records).part.nbytes
+        } else {
+            0
+        };
+
         sift_rs_f2b_impact_base(
             all_g.as_ptr(),
             all_g.len() as u32,
@@ -231,14 +226,15 @@ unsafe fn plan_base_impact(
             ledger_first_nbytes,
             out,
         );
+
+        if !diff.retired.is_null() {
+            sift_host_free(diff.retired);
+        }
+        if !diff.added.is_null() {
+            sift_host_free(diff.added);
+        }
+        SiftStatus::Ok
     }
-    if !diff.retired.is_null() {
-        unsafe { sift_host_free(diff.retired) };
-    }
-    if !diff.added.is_null() {
-        unsafe { sift_host_free(diff.added) };
-    }
-    SiftStatus::Ok
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -252,40 +248,43 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ok_out = false;
         ptr::write_bytes(out, 0, 1);
-    }
-    if base.is_null() || ledger_ptr.is_null() {
-        return SiftStatus::Ok;
-    }
-    let ledger = unsafe { &*ledger_ptr.cast::<SiftDerivedLedger>() };
-    if ledger.n <= 0
-        || ledger.header.derived_state != SIFT_DERIVED_READY
-        || ledger.records.is_null()
-    {
-        return SiftStatus::Ok;
-    }
-    let first = unsafe { &*ledger.records };
-    let mut meta = match unsafe {
-        super::dj_rt::open_desc_lazy(index, first.part.header_blk, first.part.part_gen, err)
-    } {
-        Ok(m) => m,
-        Err(st) => return st,
-    };
-    let mut status = SiftStatus::Ok;
-    if unsafe { sift_pg_col_meta_manifest_version(base.cast()) }
-        > ledger.header.synced_base_manifest_version
-    {
-        status = unsafe { plan_base_impact(base, index, ledger, plan, &meta, out, err) };
-    }
-    if status == SiftStatus::Ok {
-        let (mut busy, mut have_snap, mut got_edits) = (false, false, false);
-        let mut keys_ptr = ptr::null_mut();
-        let mut nkeys = 0u32;
-        let mut edits = ptr::null_mut();
-        status = unsafe {
-            sift_pg_cur_lock_and_edits(
+
+        if base.is_null() || ledger_ptr.is_null() {
+            return SiftStatus::Ok;
+        }
+        let ledger = &*ledger_ptr.cast::<SiftDerivedLedger>();
+        if ledger.n <= 0
+            || ledger.header.derived_state != SIFT_DERIVED_READY
+            || ledger.records.is_null()
+        {
+            return SiftStatus::Ok;
+        }
+        let first = &*ledger.records;
+        let mut meta = match super::dj_rt::open_desc_lazy(
+            index,
+            first.part.header_blk,
+            first.part.part_gen,
+            err,
+        ) {
+            Ok(m) => m,
+            Err(st) => return st,
+        };
+        let mut status = SiftStatus::Ok;
+        if sift_pg_col_meta_manifest_version(base.cast())
+            > ledger.header.synced_base_manifest_version
+        {
+            status = plan_base_impact(base, index, ledger, plan, &meta, out, err);
+        }
+        if status == SiftStatus::Ok {
+            let (mut busy, mut have_snap, mut got_edits) = (false, false, false);
+            let mut keys_ptr = ptr::null_mut();
+            let mut nkeys = 0u32;
+            let mut edits = ptr::null_mut();
+            status = sift_pg_cur_lock_and_edits(
                 index,
                 (&raw const meta).cast(),
                 SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
@@ -296,20 +295,18 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                 &mut nkeys,
                 &mut edits,
                 err,
-            )
-        };
-        if status == SiftStatus::Ok {
-            if busy {
-                unsafe { (*out).pairs_lock_busy = true };
-            } else if have_snap {
-                let ocr = meta.chunk_reader.cast::<CScopeChunkReader>();
-                let ocr_nchunks = if ocr.is_null() {
-                    0u32
-                } else {
-                    u32::from(unsafe { (*ocr).hdr.nchunks })
-                };
-                if !got_edits {
-                    unsafe {
+            );
+            if status == SiftStatus::Ok {
+                if busy {
+                    (*out).pairs_lock_busy = true;
+                } else if have_snap {
+                    let ocr = meta.chunk_reader.cast::<CScopeChunkReader>();
+                    let ocr_nchunks = if ocr.is_null() {
+                        0u32
+                    } else {
+                        u32::from((*ocr).hdr.nchunks)
+                    };
+                    if !got_edits {
                         sift_rs_f2b_impact_pair(
                             out,
                             0,
@@ -322,14 +319,12 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                             ledger.header.total_linked_rows,
                             ledger.header.total_derived_bytes,
                         );
-                    }
-                } else if nkeys > 0 {
-                    if !edits.is_null() && unsafe { sift_scope_member_keys_exact(&meta) } {
-                        let nm = unsafe { sift_f2s_sorted_members(keys_ptr, nkeys) };
-                        let mut dirty = ptr::null_mut();
-                        let mut nd = 0u32;
-                        status = unsafe {
-                            sift_pg_scope_dirty_fast(
+                    } else if nkeys > 0 {
+                        if !edits.is_null() && sift_scope_member_keys_exact(&meta) {
+                            let nm = sift_f2s_sorted_members(keys_ptr, nkeys);
+                            let mut dirty = ptr::null_mut();
+                            let mut nd = 0u32;
+                            status = sift_pg_scope_dirty_fast(
                                 (&raw const meta).cast(),
                                 edits,
                                 keys_ptr,
@@ -337,12 +332,10 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                                 &mut dirty,
                                 &mut nd,
                                 err,
-                            )
-                        };
-                        if status == SiftStatus::Ok {
-                            let mut est_b = 0u64;
-                            let dc = if !ocr.is_null() {
-                                unsafe {
+                            );
+                            if status == SiftStatus::Ok {
+                                let mut est_b = 0u64;
+                                let dc = if !ocr.is_null() {
                                     sift_f2s_mark_dirty_chunks(
                                         ocr.cast(),
                                         ptr::null(),
@@ -351,11 +344,10 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                                         ptr::null_mut(),
                                         &mut est_b,
                                     )
-                                }
-                            } else {
-                                0
-                            };
-                            unsafe {
+                                } else {
+                                    0
+                                };
+
                                 sift_rs_f2b_impact_pair(
                                     out,
                                     if !ocr.is_null() { 1 } else { 2 },
@@ -369,12 +361,8 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                                     ledger.header.total_derived_bytes,
                                 );
                             }
-                        }
-                        if !dirty.is_null() {
-                            unsafe { sift_host_free(dirty) };
-                        }
-                    } else {
-                        unsafe {
+                            sift_pg_base::guard::free_opt(dirty);
+                        } else {
                             sift_rs_f2b_impact_pair(
                                 out,
                                 3,
@@ -389,26 +377,24 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                             );
                         }
                     }
-                }
-                if !keys_ptr.is_null() {
-                    unsafe { sift_host_free(keys_ptr) };
-                }
-                if !edits.is_null() {
-                    let _ = unsafe { sift_rs_f2a_spm_free(edits, err) };
+                    sift_pg_base::guard::free_opt(keys_ptr);
+                    if !edits.is_null() {
+                        let _ = sift_rs_f2a_spm_free(edits, err);
+                    }
                 }
             }
         }
-    }
-    let st_close = unsafe { sift_rs_f2a_scope_meta_close(&mut meta, err) };
-    if status != SiftStatus::Ok {
-        return status;
-    }
-    if st_close != SiftStatus::Ok {
-        return st_close;
-    }
-    unsafe {
+        let st_close = sift_rs_f2a_scope_meta_close(&mut meta, err);
+        if status != SiftStatus::Ok {
+            return status;
+        }
+        if st_close != SiftStatus::Ok {
+            return st_close;
+        }
+
         (*out).valid = true;
         *ok_out = true;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }

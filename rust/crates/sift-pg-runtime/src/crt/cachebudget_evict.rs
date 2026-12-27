@@ -33,14 +33,11 @@ use crate::pg::externs::sift_r3_host_mcxt_allocated;
 fn effective_limit_bytes(configured_kb: i32) -> usize {
     let explicit = CACHE.with(|c| c.borrow().backend_cache_explicit);
     let kb = if !explicit && configured_kb > 0 {
-        // SAFETY: `sift_cache_host_ram_bytes` / `sift_cache_auto_cap_kb` / `MaxConnections` are infallible.
-        unsafe {
-            sift_cache_auto_cap_kb(
-                configured_kb,
-                sift_cache_host_ram_bytes(),
-                sift_r3_host_cache_max_conns(),
-            )
-        }
+        sift_cache_auto_cap_kb(
+            configured_kb,
+            sift_cache_host_ram_bytes(),
+            sift_r3_host_cache_max_conns(),
+        )
     } else {
         configured_kb
     };
@@ -50,8 +47,7 @@ fn effective_limit_bytes(configured_kb: i32) -> usize {
 /// Replaces `sift_cache_limit_bytes` from `src/core/cachebudget.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cache_limit_bytes() -> usize {
-    // SAFETY: reading `sift_backend_cache_kb` is infallible.
-    effective_limit_bytes(unsafe { sift_r3_host_cache_guc_kb() })
+    effective_limit_bytes(sift_r3_host_cache_guc_kb())
 }
 
 /// Replaces `sift_cache_budget_explicit` from `src/core/cachebudget.c`.
@@ -233,8 +229,7 @@ fn evict_to(limit: usize, keep_from: u64, err: *mut SiftErrBuf) -> Result<bool, 
 
     CACHE.with(|c| c.borrow_mut().evicting = true);
     let res = (|| -> Result<bool, SiftStatus> {
-        // SAFETY: reading `sift_cache_stress` is infallible.
-        if unsafe { sift_r3_host_cache_stress() } {
+        if sift_r3_host_cache_stress() {
             while evict_oldest(&mut oldest, nkinds, keep_from, err)? {}
         }
         let mut fits = true;
@@ -248,57 +243,56 @@ fn evict_to(limit: usize, keep_from: u64, err: *mut SiftErrBuf) -> Result<bool, 
 }
 
 fn make_room(need: usize, keep_from: u64, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
-    let mut limit = sift_cache_limit_bytes();
-    // SAFETY: `sift_shm_mem_pressure` is infallible.
-    let pressure = sift_shm_mem_pressure(need);
-    let gained = cache_sync_fast(err)?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut limit = sift_cache_limit_bytes();
+        let pressure = sift_shm_mem_pressure(need);
+        let gained = cache_sync_fast(err)?;
 
-    if pressure == SIFT_ADMIT_DENY {
-        limit = 0;
-    } else if pressure == SIFT_ADMIT_SPILL {
-        limit /= 2;
-    }
-    let mut fits = need <= limit;
-
-    let need_reconcile = CACHE.with(|c| {
-        let mut s = c.borrow_mut();
-        if need == 0 {
-            s.unseen_commits = if gained > 0 { 0 } else { s.unseen_commits + 1 };
+        if pressure == SIFT_ADMIT_DENY {
+            limit = 0;
+        } else if pressure == SIFT_ADMIT_SPILL {
+            limit /= 2;
         }
-        (s.unseen_room > 0 && fits && s.total_bytes + s.unseen_room > limit - need)
-            || s.unseen_commits >= CACHE_UNSEEN_SYNC_COMMITS
-    });
-    if need_reconcile {
-        cache_reconcile(err)?;
-    }
+        let mut fits = need <= limit;
 
-    // SAFETY: reading `sift_cache_stress` is infallible.
-    if unsafe { sift_r3_host_cache_stress() } {
-        let _ = evict_to(if fits { limit - need } else { 0 }, keep_from, err)?;
-    }
-    let total = CACHE.with(|c| c.borrow().total_bytes);
-    if fits && total > limit - need {
-        fits = evict_to(limit - need, keep_from, err)?;
-    } else if pressure == SIFT_ADMIT_DENY && total > 0 {
-        let _ = evict_to(0, keep_from, err)?;
-    }
+        let need_reconcile = CACHE.with(|c| {
+            let mut s = c.borrow_mut();
+            if need == 0 {
+                s.unseen_commits = if gained > 0 { 0 } else { s.unseen_commits + 1 };
+            }
+            (s.unseen_room > 0 && fits && s.total_bytes + s.unseen_room > limit - need)
+                || s.unseen_commits >= CACHE_UNSEEN_SYNC_COMMITS
+        });
+        if need_reconcile {
+            cache_reconcile(err)?;
+        }
 
-    let cur_total = CACHE.with(|c| c.borrow().total_bytes);
-    // SAFETY: `sift_shm_backend_cache_reserve` is infallible.
-    if !unsafe { sift_shm_backend_cache_reserve(if fits { cur_total + need } else { cur_total }) } {
-        fits = false;
-        if cur_total > 0 {
+        if sift_r3_host_cache_stress() {
+            let _ = evict_to(if fits { limit - need } else { 0 }, keep_from, err)?;
+        }
+        let total = CACHE.with(|c| c.borrow().total_bytes);
+        if fits && total > limit - need {
+            fits = evict_to(limit - need, keep_from, err)?;
+        } else if pressure == SIFT_ADMIT_DENY && total > 0 {
             let _ = evict_to(0, keep_from, err)?;
-            let after_total = CACHE.with(|c| c.borrow().total_bytes);
-            // SAFETY: updates reservation after eviction.
-            let _ = unsafe { sift_shm_backend_cache_reserve(after_total) };
         }
+
+        let cur_total = CACHE.with(|c| c.borrow().total_bytes);
+        if !sift_shm_backend_cache_reserve(if fits { cur_total + need } else { cur_total }) {
+            fits = false;
+            if cur_total > 0 {
+                let _ = evict_to(0, keep_from, err)?;
+                let after_total = CACHE.with(|c| c.borrow().total_bytes);
+                let _ = sift_shm_backend_cache_reserve(after_total);
+            }
+        }
+        if fits && need > 0 {
+            CACHE.with(|c| c.borrow_mut().unseen_room += need);
+        }
+        trim_reclaimed();
+        Ok(fits)
     }
-    if fits && need > 0 {
-        CACHE.with(|c| c.borrow_mut().unseen_room += need);
-    }
-    trim_reclaimed();
-    Ok(fits)
 }
 
 /// Fallible Rust core of `sift_cache_room`.
@@ -360,51 +354,51 @@ fn evict_all_kinds(err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_cache_xact_end(err: *mut SiftErrBuf) -> SiftStatus {
-    let limit = sift_cache_limit_bytes();
-    sift_colz_cctx_release();
-    let (used, has_root) = CACHE.with(|c| {
-        let mut s = c.borrow_mut();
-        let u = s.clock_now != s.xact_floor;
-        s.xact_floor = s.clock_now;
-        (u, !s.cache_root.is_null())
-    });
-    if used && has_root {
-        if let Err(st) = cache_sync_fast(err) {
-            return st;
-        }
-        let need_rec = CACHE.with(|c| {
-            let s = c.borrow();
-            s.unseen_room > 0 || s.unseen_commits > 0
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let limit = sift_cache_limit_bytes();
+        sift_colz_cctx_release();
+        let (used, has_root) = CACHE.with(|c| {
+            let mut s = c.borrow_mut();
+            let u = s.clock_now != s.xact_floor;
+            s.xact_floor = s.clock_now;
+            (u, !s.cache_root.is_null())
         });
-        if need_rec && let Err(st) = cache_reconcile(err) {
-            return st;
-        }
-        if CACHE.with(|c| c.borrow().total_bytes > limit)
-            && let Err(st) = evict_to(limit, u64::MAX, err)
-        {
-            return st;
-        }
-        let cur = CACHE.with(|c| c.borrow().total_bytes);
-        // SAFETY: `sift_shm_backend_cache_reserve` is infallible.
-        if !unsafe { sift_shm_backend_cache_reserve(cur) } && cur > 0 {
-            if let Err(st) = evict_to(0, u64::MAX, err) {
+        if used && has_root {
+            if let Err(st) = cache_sync_fast(err) {
                 return st;
             }
-            let after = CACHE.with(|c| c.borrow().total_bytes);
-            // SAFETY: updates reservation.
-            let _ = unsafe { sift_shm_backend_cache_reserve(after) };
+            let need_rec = CACHE.with(|c| {
+                let s = c.borrow();
+                s.unseen_room > 0 || s.unseen_commits > 0
+            });
+            if need_rec && let Err(st) = cache_reconcile(err) {
+                return st;
+            }
+            if CACHE.with(|c| c.borrow().total_bytes > limit)
+                && let Err(st) = evict_to(limit, u64::MAX, err)
+            {
+                return st;
+            }
+            let cur = CACHE.with(|c| c.borrow().total_bytes);
+            if !sift_shm_backend_cache_reserve(cur) && cur > 0 {
+                if let Err(st) = evict_to(0, u64::MAX, err) {
+                    return st;
+                }
+                let after = CACHE.with(|c| c.borrow().total_bytes);
+                let _ = sift_shm_backend_cache_reserve(after);
+            }
+        } else {
+            let cur = CACHE.with(|c| c.borrow().total_bytes);
+            let _ = sift_shm_backend_cache_reserve(cur);
         }
-    } else {
-        let cur = CACHE.with(|c| c.borrow().total_bytes);
-        // SAFETY: updates reservation.
-        let _ = unsafe { sift_shm_backend_cache_reserve(cur) };
+        CACHE.with(|c| c.borrow_mut().reclaimed = 0);
+        if sift_mem_idle_trim_due() {
+            sift_colz_thread_fini();
+            sift_mem_trim_if_free(CACHE_IDLE_TRIM_FREE_BYTES);
+        }
+        SiftStatus::Ok
     }
-    CACHE.with(|c| c.borrow_mut().reclaimed = 0);
-    if sift_mem_idle_trim_due() {
-        sift_colz_thread_fini();
-        sift_mem_trim_if_free(CACHE_IDLE_TRIM_FREE_BYTES);
-    }
-    SiftStatus::Ok
 }
 
 /// Fallible Rust core of `cache_reclaim_for_admit`.

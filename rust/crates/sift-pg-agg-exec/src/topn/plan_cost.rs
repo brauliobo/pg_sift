@@ -45,7 +45,7 @@ use crate::vexpr::host::sift_agg_col_order_ok;
 
 use crate::topn::plan::*;
 
-unsafe fn leading_key_clustered(p: &TopNPlan) -> Result<f64, SiftError> {
+fn leading_key_clustered(p: &TopNPlan) -> Result<f64, SiftError> {
     let att = i32::from(p.spec.key[0].attno);
     // SAFETY: checks sorted_by or falls back to `sift_agg_var_clustered`.
     unsafe {
@@ -60,7 +60,7 @@ unsafe fn leading_key_clustered(p: &TopNPlan) -> Result<f64, SiftError> {
     }
 }
 
-unsafe fn keyexprs(spec: &CSiftAggTopNSpec) -> Result<*mut c_void, SiftError> {
+fn keyexprs(spec: &CSiftAggTopNSpec) -> Result<*mut c_void, SiftError> {
     let mut l: *mut c_void = ptr::null_mut();
     for k in 0..(spec.nkeys as usize) {
         if !spec.keyexpr[k].is_null() {
@@ -71,7 +71,7 @@ unsafe fn keyexprs(spec: &CSiftAggTopNSpec) -> Result<*mut c_void, SiftError> {
     Ok(l)
 }
 
-unsafe fn index_walk_rows(p: &TopNPlan, k: f64, allow_quals: bool) -> Result<f64, SiftError> {
+fn index_walk_rows(p: &TopNPlan, k: f64, allow_quals: bool) -> Result<f64, SiftError> {
     // SAFETY: queries `order->walk_rows` if available.
     unsafe {
         let order = if p.spec.is_table {
@@ -114,7 +114,7 @@ unsafe fn index_walk_rows(p: &TopNPlan, k: f64, allow_quals: bool) -> Result<f64
     }
 }
 
-unsafe fn index_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError> {
+fn index_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError> {
     // SAFETY: computes tournament path cost matching `index_total`.
     unsafe {
         let rf = node_fields(17, p.rel)?;
@@ -189,7 +189,7 @@ unsafe fn index_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError>
     }
 }
 
-unsafe fn rows_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError> {
+fn rows_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError> {
     // SAFETY: computes blocksort fallback Top-N path cost.
     unsafe {
         let rf = node_fields(17, p.rel)?;
@@ -339,7 +339,7 @@ pub unsafe fn sift_agg_topn_spec_unpack(l: *const PgList) -> *mut CSiftAggTopNSp
     }
 }
 
-unsafe fn topn_add_path(p: &mut TopNPlan) -> Result<(), SiftError> {
+fn topn_add_path(p: &mut TopNPlan) -> Result<(), SiftError> {
     // SAFETY: prices and registers Sift Top-N CustomPath.
     unsafe {
         let rf = node_fields(17, p.rel)?;

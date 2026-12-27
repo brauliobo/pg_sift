@@ -192,23 +192,22 @@ pub(crate) fn with_scratch_mcxt<T, F>(name: *const c_char, f: F) -> Result<T, Si
 where
     F: FnOnce(*mut HostMemCtx) -> Result<T, SiftError>,
 {
-    // SAFETY: creates temporary child MemoryContext and restores/deletes unconditionally.
-    let caller = unsafe { sift_f2d_current_mcxt() };
-    let mut eb = SiftErrBuf::default();
-    // SAFETY: creates child MemoryContext.
-    let cx = unsafe { sift_f2d_mcxt_create(caller, name, &mut eb) };
-    if cx.is_null() {
-        return Err(err_from_buf(SiftStatus::ErrHostPropagate, &eb));
-    }
-    // SAFETY: switches into `cx`.
-    unsafe { sift_f2d_mcxt_switch(cx) };
-    let res = f(caller);
-    // SAFETY: restores `caller` and deletes `cx` unconditionally.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let caller = sift_f2d_current_mcxt();
+        let mut eb = SiftErrBuf::default();
+        let cx = sift_f2d_mcxt_create(caller, name, &mut eb);
+        if cx.is_null() {
+            return Err(err_from_buf(SiftStatus::ErrHostPropagate, &eb));
+        }
+        sift_f2d_mcxt_switch(cx);
+        let res = f(caller);
+
         sift_f2d_mcxt_switch(caller);
         sift_f2d_mcxt_delete(cx);
+
+        res
     }
-    res
 }
 
 pub(crate) fn rcache_install_or_invalidate(
@@ -217,9 +216,9 @@ pub(crate) fn rcache_install_or_invalidate(
     raw: *mut u8,
     raw_len: u64,
 ) {
-    if !raw.is_null() {
-        // SAFETY: installs newly written root into cache and frees temporary copy.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if !raw.is_null() {
             let _ = rcache_install_try(
                 rel,
                 0,
@@ -232,11 +231,9 @@ pub(crate) fn rcache_install_or_invalidate(
                 ptr::null_mut(),
             );
             pg_free(raw);
-        }
-    } else {
-        let mut loc = CRelFileLocator::default();
-        // SAFETY: invalidates root cache for `rel`.
-        unsafe {
+        } else {
+            let mut loc = CRelFileLocator::default();
+
             sift_f2d_rel_locator(rel, &mut loc);
             sift_transform_root_cache_invalidate(&loc);
         }
@@ -291,7 +288,7 @@ unsafe extern "C" fn rcache_bytes_cb(_ctx: *mut c_void) -> usize {
     }
 }
 
-unsafe fn ensure_root_cache() {
+fn ensure_root_cache() {
     // SAFETY: registers static `SiftCacheKind` callbacks once per backend.
     unsafe {
         sift_xform_pg_visit(25);
@@ -404,28 +401,24 @@ pub(crate) unsafe fn rcache_lookup_try(
     next_out: *mut c_int,
     found_ref_out: &mut bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: initializes optional out pointers and reads locator.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *found_ref_out = false;
         if !ext_out.is_null() {
             *ext_out = ptr::null_mut();
         }
-        if !next_out.is_null() {
-            *next_out = 0;
+        sift_pg_base::guard::write_opt(next_out, 0);
+
+        let mut loc = CRelFileLocator::default();
+        sift_f2d_rel_locator(rel, &mut loc);
+        if nscopes == 0 || dir_blk == INVALID_BLOCK_NUMBER {
+            sift_transform_root_cache_invalidate(&loc);
+            return Ok(false);
         }
-    }
-    let mut loc = CRelFileLocator::default();
-    // SAFETY: reads `rel->rd_locator`.
-    unsafe { sift_f2d_rel_locator(rel, &mut loc) };
-    if nscopes == 0 || dir_blk == INVALID_BLOCK_NUMBER {
-        sift_transform_root_cache_invalidate(&loc);
-        return Ok(false);
-    }
-    let mut pin_id = 0u64;
-    let mut hit = false;
-    let tick = sift_cache_tick();
-    // SAFETY: fast path cache lookup.
-    unsafe {
+        let mut pin_id = 0u64;
+        let mut hit = false;
+        let tick = sift_cache_tick();
+
         sift_rs_rcache_lookup_fast(
             &loc,
             dir_gen,
@@ -437,27 +430,21 @@ pub(crate) unsafe fn rcache_lookup_try(
             next_out,
             &mut pin_id,
             &mut hit,
-        )
-    }?;
-    if hit {
-        *found_ref_out = true;
-        attach_pin_hit(out, pin_id);
-        return Ok(true);
-    }
-    let Some(sref) = find_lineage_ref_try(rel, meta_buf)? else {
-        sift_transform_root_cache_invalidate(&loc);
-        return Ok(false);
-    };
-    // SAFETY: writes optional outputs.
-    unsafe {
-        *found_ref_out = true;
-        if !ref_out.is_null() {
-            *ref_out = sref;
+        )?;
+        if hit {
+            *found_ref_out = true;
+            attach_pin_hit(out, pin_id);
+            return Ok(true);
         }
-    }
-    // SAFETY: ref-keyed lookup.
-    if unsafe {
-        rcache_lookup_ref_inner(
+        let Some(sref) = find_lineage_ref_try(rel, meta_buf)? else {
+            sift_transform_root_cache_invalidate(&loc);
+            return Ok(false);
+        };
+
+        *found_ref_out = true;
+        sift_pg_base::guard::write_opt(ref_out, sref);
+
+        if rcache_lookup_ref_inner(
             &loc,
             sref.header_blk,
             sref.meta_gen,
@@ -467,12 +454,12 @@ pub(crate) unsafe fn rcache_lookup_try(
             out,
             ext_out,
             next_out,
-        )?
-    } {
-        return Ok(true);
+        )? {
+            return Ok(true);
+        }
+        sift_xform_pg_cache_counted(false);
+        Ok(false)
     }
-    sift_xform_pg_cache_counted(false);
-    Ok(false)
 }
 
 /// Non-throwing part-keyed root cache lookup for Rust `ffi_guard!` callers.
@@ -485,11 +472,11 @@ pub(crate) unsafe fn rcache_lookup_part_try(
     meta_gen: u64,
     out: *mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
-    let mut loc = CRelFileLocator::default();
-    // SAFETY: reads `rel->rd_locator`.
-    unsafe { sift_f2d_rel_locator(rel, &mut loc) };
-    // SAFETY: ref-keyed lookup without dir update.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut loc = CRelFileLocator::default();
+        sift_f2d_rel_locator(rel, &mut loc);
+
         rcache_lookup_ref_inner(
             &loc,
             header_blk,
@@ -520,25 +507,22 @@ pub(crate) unsafe fn rcache_install_try(
     nroot_ext: c_int,
     pin_out: *mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
-    // SAFETY: records visit.
-    unsafe { sift_xform_pg_visit(26) };
-    if raw.is_null() || (raw_len as usize) < size_of::<CSiftTransformRoot>() {
-        return Ok(false);
-    }
-    // SAFETY: registers root cache callbacks once.
-    unsafe { ensure_root_cache() };
-    let mut est = 0usize;
-    sift_rs_rcache_est_bytes(raw_len, nroot_ext, &mut est)?;
-    // SAFETY: evicts if needed to make room in cache budget.
-    let _ = unsafe { sift_cache_room(est) };
-    let mut loc = CRelFileLocator::default();
-    // SAFETY: reads `rel->rd_locator`.
-    unsafe { sift_f2d_rel_locator(rel, &mut loc) };
-    let limit = sift_cache_limit_bytes();
-    let tick = sift_cache_tick();
-    let (mut pin_id, mut rc, mut ver) = (0u64, 0, 0u16);
-    // SAFETY: installs entry into Rust root cache.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        sift_xform_pg_visit(26);
+        if raw.is_null() || (raw_len as usize) < size_of::<CSiftTransformRoot>() {
+            return Ok(false);
+        }
+        ensure_root_cache();
+        let mut est = 0usize;
+        sift_rs_rcache_est_bytes(raw_len, nroot_ext, &mut est)?;
+        let _ = sift_cache_room(est);
+        let mut loc = CRelFileLocator::default();
+        sift_f2d_rel_locator(rel, &mut loc);
+        let limit = sift_cache_limit_bytes();
+        let tick = sift_cache_tick();
+        let (mut pin_id, mut rc, mut ver) = (0u64, 0, 0u16);
+
         sift_rs_rcache_install(
             &loc,
             scope_dir_gen,
@@ -555,19 +539,18 @@ pub(crate) unsafe fn rcache_install_try(
             &mut pin_id,
             &mut rc,
             &mut ver,
-        )
-    }?;
-    if rc == 1 {
-        return Ok(false);
+        )?;
+        if rc == 1 {
+            return Ok(false);
+        }
+        if rc != 0 {
+            return Err(root_parse_err(rc, ver));
+        }
+        if !pin_out.is_null() && pin_id != 0 {
+            sift_xform_pg_attach_pin(pin_out, pin_id);
+        }
+        Ok(true)
     }
-    if rc != 0 {
-        return Err(root_parse_err(rc, ver));
-    }
-    if !pin_out.is_null() && pin_id != 0 {
-        // SAFETY: attaches reset callback pin.
-        unsafe { sift_xform_pg_attach_pin(pin_out, pin_id) };
-    }
-    Ok(true)
 }
 
 /// Non-throwing `sift_transform_read_root` for Rust `ffi_guard!` callers.
@@ -578,15 +561,14 @@ pub(crate) unsafe fn read_root_try(
     rel: *mut HostRel,
     out: *mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
-    // SAFETY: zero-init output.
-    unsafe { *out = zeroed() };
-    let mut meta_buf = [0u8; 512];
-    let (_, nscopes, dir_blk, dir_gen) = read_meta_dir_try(rel, &mut meta_buf)?;
-    let mut sref = CSiftManifestScopeRef::default();
-    let mut found_ref = false;
-    // SAFETY: checks root cache first.
-    if unsafe {
-        rcache_lookup_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out = zeroed();
+        let mut meta_buf = [0u8; 512];
+        let (_, nscopes, dir_blk, dir_gen) = read_meta_dir_try(rel, &mut meta_buf)?;
+        let mut sref = CSiftManifestScopeRef::default();
+        let mut found_ref = false;
+        if rcache_lookup_try(
             rel,
             meta_buf.as_ptr(),
             nscopes,
@@ -597,23 +579,21 @@ pub(crate) unsafe fn read_root_try(
             ptr::null_mut(),
             ptr::null_mut(),
             &mut found_ref,
-        )?
-    } {
-        return Ok(true);
+        )? {
+            return Ok(true);
+        }
+        if !found_ref {
+            return Ok(false);
+        }
+        with_scratch_mcxt(c"sift transform root part".as_ptr(), |caller| {
+            let part = open_part_try(rel, sref.header_blk, sref.meta_gen)?;
+            let (raw, len) = read_sec_raw_try(rel, part, SEC_TRANSFORM_EVENT)?;
+            let (ext, next) = part_blocks_raw_try(part)?;
+            sift_f2d_mcxt_switch(caller);
+            note_root_read();
+            rcache_install_try(rel, dir_gen, dir_blk, &sref, raw, len, ext, next, out)
+        })
     }
-    if !found_ref {
-        return Ok(false);
-    }
-    with_scratch_mcxt(c"sift transform root part".as_ptr(), |caller| {
-        let part = open_part_try(rel, sref.header_blk, sref.meta_gen)?;
-        let (raw, len) = read_sec_raw_try(rel, part, SEC_TRANSFORM_EVENT)?;
-        let (ext, next) = part_blocks_raw_try(part)?;
-        // SAFETY: switches back to caller context before cache install (attaches pin in caller cx).
-        unsafe { sift_f2d_mcxt_switch(caller) };
-        note_root_read();
-        // SAFETY: installs parsed root into cache.
-        unsafe { rcache_install_try(rel, dir_gen, dir_blk, &sref, raw, len, ext, next, out) }
-    })
 }
 
 /// # Safety

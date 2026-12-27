@@ -96,13 +96,13 @@ pub unsafe extern "C" fn advice_qual_mut(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    if n.is_null() {
-        return ptr::null_mut();
-    }
-    let mut out = n;
-    // SAFETY: `err` and `st` are valid writable pointers from `ap_walk_mut_op`.
-    let rc = unsafe {
-        crate::guard::run_ffi(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n.is_null() {
+            return ptr::null_mut();
+        }
+        let mut out = n;
+        let rc = crate::guard::run_ffi(err, || {
             let q = &mut *ctx.cast::<AdviceCtx>();
             let tg = node_tags(n, false).1;
             if tg == 6 {
@@ -133,12 +133,12 @@ pub unsafe extern "C" fn advice_qual_mut(
             }
             out = pg_leaf::mutate_expr(n, advice_qual_mut as *mut c_void, ctx)?;
             Ok(())
-        })
-    };
-    if rc != SiftStatus::Ok {
-        unsafe { *st = rc };
+        });
+        if rc != SiftStatus::Ok {
+            *st = rc;
+        }
+        out
     }
-    out
 }
 
 pub fn members_flags(p: *mut c_void, ok: bool) -> Result<u64, SiftError> {

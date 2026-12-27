@@ -25,7 +25,7 @@ pub fn cstr_of(s: &str) -> CString {
     CString::new(s).unwrap_or_else(|_| CString::new(s.replace('\0', "")).unwrap_or_default())
 }
 
-unsafe fn pg_emit_msg(
+fn pg_emit_msg(
     is_error: bool,
     code: u32,
     msg: &str,
@@ -40,12 +40,12 @@ unsafe fn pg_emit_msg(
     unsafe { r.try_call() }
 }
 
-pub(crate) unsafe fn pg_notice(
+pub(crate) fn pg_notice(
     msg: &str,
     detail: Option<&str>,
     hint: Option<&str>,
 ) -> Result<(), SiftError> {
-    unsafe { pg_emit_msg(false, 0, msg, detail, hint) }
+    pg_emit_msg(false, 0, msg, detail, hint)
 }
 
 pub unsafe fn pg_error(
@@ -54,7 +54,7 @@ pub unsafe fn pg_error(
     detail: Option<&str>,
     hint: Option<&str>,
 ) -> Result<(), SiftError> {
-    unsafe { pg_emit_msg(true, code, msg, detail, hint) }
+    pg_emit_msg(true, code, msg, detail, hint)
 }
 
 pub(crate) unsafe fn pg_corrupt(index: *mut HostRel, msg: &str) -> Result<(), SiftError> {
@@ -99,9 +99,8 @@ pub struct RelMetaInfo {
 }
 
 pub unsafe fn rel_meta_info(rel: *mut HostRel) -> Result<RelMetaInfo, SiftError> {
-    let mut r = pg_leaf!(RootRelation; p0: rel);
-    // SAFETY: `rel` is a valid open `Relation`.
-    unsafe { r.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r = unsafe { pg_leaf!(RootRelation; p0: rel).try_run()? };
     Ok(RelMetaInfo {
         oid: r.u32s_0,
         relnum: r.u32s_1,
@@ -126,7 +125,7 @@ pub unsafe fn rel_meta_info(rel: *mut HostRel) -> Result<RelMetaInfo, SiftError>
     })
 }
 
-pub(crate) unsafe fn rel_exists(oid: u32) -> bool {
+pub(crate) fn rel_exists(oid: u32) -> bool {
     let mut r = pg_leaf!(RootPredicate; i32s_0: 0, u32s_0: oid);
     // SAFETY: read-only syscache existence probe.
     unsafe {
@@ -221,8 +220,7 @@ pub(crate) unsafe fn f1_log_string_overflow_rs(
         "sift_col: leaf {id} (attribute {attno}{sep}{p_str}) holds strings over {budget} bytes; the rest stay in the heap"
     );
     let hint = "Index an expression that keeps the part of the value that is used, such as left(column, 255).";
-    // SAFETY: emits PG NOTICE under `SIFT_HOST_TRY`.
-    let _ = unsafe { pg_notice(&msg, None, Some(hint)) };
+    let _ = pg_notice(&msg, None, Some(hint));
 }
 
 pub unsafe fn cur_mcxt() -> *mut HostMemCtx {
@@ -284,14 +282,14 @@ pub(crate) unsafe fn mcxt_allocated(cx: *mut HostMemCtx, recurse: bool) -> i64 {
     r.i64s_0
 }
 
-pub(crate) unsafe fn xid_op(which: i32) -> Result<u32, SiftError> {
+pub(crate) fn xid_op(which: i32) -> Result<u32, SiftError> {
     let mut r = pg_leaf!(RootCommand; i32s_0: which);
     // SAFETY: calls PG xid/cid leaf under `SIFT_HOST_TRY`.
     unsafe { r.try_call()? };
     Ok(r.u32s_0)
 }
 
-pub(crate) unsafe fn xid_is_current(xid: u32) -> bool {
+pub(crate) fn xid_is_current(xid: u32) -> bool {
     let mut r = pg_leaf!(RootCommand; i32s_0: 5, u32s_0: xid);
     // SAFETY: pure PG transaction-id predicate.
     unsafe {
@@ -346,7 +344,7 @@ pub(crate) unsafe fn list_free(lst: *mut PgList) {
     }
 }
 
-pub(crate) unsafe fn test_flag(which: i32) -> bool {
+pub(crate) fn test_flag(which: i32) -> bool {
     let mut r = pg_leaf!(RootPage; i32s_0: 12, i32s_2: which);
     // SAFETY: reads static testing bool flag.
     unsafe {
@@ -418,9 +416,8 @@ pub unsafe fn pfree<T>(p: *mut T) {
 }
 
 pub(crate) unsafe fn pstrdup(s: *const c_char) -> Result<*mut c_char, SiftError> {
-    let mut r = pg_leaf!(RootMemory; i32s_0: 3, p0: s.cast_mut(), b0: true);
-    // SAFETY: invokes `pstrdup` under `SIFT_HOST_TRY`.
-    unsafe { r.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r = unsafe { pg_leaf!(RootMemory; i32s_0: 3, p0: s.cast_mut(), b0: true).try_run()? };
     Ok(r.p2.cast())
 }
 
@@ -475,10 +472,10 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb_try(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: dispatches to Cluster 3 Rust implementations with `SiftError` propagation.
-        let val = unsafe {
-            match id {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let val = match id {
                 0 => {
                     super::am::batch_xact_impl(u as c_int)?;
                     0
@@ -534,19 +531,17 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb_try(
                     0
                 }
                 _ => 0,
-            }
+            };
+            sift_pg_base::guard::write_opt(out, val);
+            Ok(())
         };
-        if !out.is_null() {
-            // SAFETY: `out` is valid.
-            unsafe { *out = val };
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
-pub(crate) unsafe fn attribute_name(oid: u32, att: i16) -> Result<*mut c_void, SiftError> {
-    let mut req = pg_leaf!(RootFormat; i32s_0: 1, u32s_0: oid, i32s_2: i32::from(att));
-    unsafe { req.try_call()? };
+pub(crate) fn attribute_name(oid: u32, att: i16) -> Result<*mut c_void, SiftError> {
+    // SAFETY: caller upholds PG leaf call invariants.
+    let req =
+        unsafe { pg_leaf!(RootFormat; i32s_0: 1, u32s_0: oid, i32s_2: i32::from(att)).try_run()? };
     Ok(req.p1)
 }

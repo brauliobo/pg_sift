@@ -786,9 +786,7 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
             *blk_io = tid.block();
             *off_io = tid.ip_posid;
             *ok_out = ok;
-            if !doc_out.is_null() {
-                *doc_out = doc;
-            }
+            sift_pg_base::guard::write_opt(doc_out, doc);
         })
     }
 }

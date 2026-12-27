@@ -379,7 +379,7 @@ fn set_desc(c: &SiftVkChunk, woff: u32, vw: u32) -> [u32; 8] {
     ]
 }
 
-unsafe fn stage_chunk(
+fn stage_chunk(
     vk: &mut SiftVk,
     slot_idx: usize,
     c: &SiftVkChunk,
@@ -559,7 +559,7 @@ fn mark_undo(vk: &mut SiftVk, slot_idx: usize, b: &mut Batch, m: &Mark) {
     b.bytes_lz4 = m.bytes_lz4;
 }
 
-unsafe fn fill_row(
+fn fill_row(
     vk: &mut SiftVk,
     slot_idx: usize,
     g: &SiftVkGranule,
@@ -581,8 +581,7 @@ unsafe fn fill_row(
             b.chunks_resident += 1;
         } else if chunk.bytes.is_null() {
             return BuildStatus::NeedBytes;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        } else if !unsafe { stage_chunk(vk, slot_idx, chunk, slot, b) } {
+        } else if !stage_chunk(vk, slot_idx, chunk, slot, b) {
             return BuildStatus::NoRoom;
         }
     }
@@ -617,32 +616,33 @@ pub unsafe fn batch_build(
     g1: u32,
     b: &mut Batch,
 ) -> BuildStatus {
-    let nc = job.ncols;
-    let gmax = batch_gmax(job, p, g1 - g0);
-    let gt_w = SIFT_VK_J_HDR_WORDS;
-    let dt_w = gt_w + gmax * 4;
-    let op_w = dt_w + gmax * nc * 8;
-    let pool_w = op_w + job.nops * SIFT_VK_OP_WORDS as u32;
-    let dead_w = pool_w + job.npool;
-    let cap = (CTL_CAP / 4) as u32;
-    let t0 = now_ms();
-
-    *b = Batch {
-        slot_idx,
-        g0,
-        id: vk.batch,
-        ..Batch::default()
-    };
-    vk.slot[slot_idx].up = 0;
-    vk.slot[slot_idx].unw = 0;
-    vk.slot[slot_idx].pend.clear();
-    if gmax == 0 {
-        write_cstr(&mut vk.err, "the control words of the batch do not fit");
-        return BuildStatus::Fail;
-    }
-    let ctl_ptr = vk.slot[slot_idx].ctl.map.cast::<u32>();
-    // SAFETY: `ctl_ptr` points to mapped `CTL_CAP` buffer.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let nc = job.ncols;
+        let gmax = batch_gmax(job, p, g1 - g0);
+        let gt_w = SIFT_VK_J_HDR_WORDS;
+        let dt_w = gt_w + gmax * 4;
+        let op_w = dt_w + gmax * nc * 8;
+        let pool_w = op_w + job.nops * SIFT_VK_OP_WORDS as u32;
+        let dead_w = pool_w + job.npool;
+        let cap = (CTL_CAP / 4) as u32;
+        let t0 = now_ms();
+
+        *b = Batch {
+            slot_idx,
+            g0,
+            id: vk.batch,
+            ..Batch::default()
+        };
+        vk.slot[slot_idx].up = 0;
+        vk.slot[slot_idx].unw = 0;
+        vk.slot[slot_idx].pend.clear();
+        if gmax == 0 {
+            write_cstr(&mut vk.err, "the control words of the batch do not fit");
+            return BuildStatus::Fail;
+        }
+        let ctl_ptr = vk.slot[slot_idx].ctl.map.cast::<u32>();
+
         if job.nops > 0 {
             ptr::copy_nonoverlapping(
                 job.ops,
@@ -653,102 +653,95 @@ pub unsafe fn batch_build(
         if job.npool > 0 {
             ptr::copy_nonoverlapping(job.pool, ctl_ptr.add(pool_w as usize), job.npool as usize);
         }
-    }
-    if let Some(tidx) = p.tab {
-        tab_touch(vk, tidx);
-    }
-    let mut ndead = 0u32;
-    let mut ng = 0u32;
-    for i in 0..gmax {
-        // SAFETY: `g0 + i < job.ngran`.
-        let g = unsafe { &*job.gran.add((g0 + i) as usize) };
-        if !g.dead.is_null() && dead_w + (ndead + 1) * 256 > cap {
-            break;
+
+        if let Some(tidx) = p.tab {
+            tab_touch(vk, tidx);
         }
-        if p.tab.is_none() {
-            let mark = Mark {
-                up: vk.slot[slot_idx].up,
-                unw: vk.slot[slot_idx].unw,
-                bytes_up: b.bytes_uploaded,
-                bytes_lz4: b.bytes_lz4,
-                jobs: b.njobs,
-                pend: vk.slot[slot_idx].pend.len(),
-                resident: b.chunks_resident,
-                uploaded: b.chunks_uploaded,
-            };
-            let mut row = [[0u32; 8]; SIFT_VK_MAXCOLS];
-            // SAFETY: `g` is a valid granule reference.
-            let fs = unsafe { fill_row(vk, slot_idx, g, nc as usize, &mut row, b) };
-            if fs != BuildStatus::Ok {
-                mark_undo(vk, slot_idx, b, &mark);
-            }
-            if fs == BuildStatus::NeedBytes {
-                return fs;
-            }
-            if fs != BuildStatus::Ok {
+        let mut ndead = 0u32;
+        let mut ng = 0u32;
+        for i in 0..gmax {
+            let g = &*job.gran.add((g0 + i) as usize);
+            if !g.dead.is_null() && dead_w + (ndead + 1) * 256 > cap {
                 break;
             }
-            let flat: &[u32] =
-                // SAFETY: `[[u32; 8]; 16]` has contiguous `u32` layout.
-                unsafe { core::slice::from_raw_parts(row.as_ptr().cast::<u32>(), nc as usize * 8) };
-            // SAFETY: within mapped `ctl` buffer.
-            unsafe {
+            if p.tab.is_none() {
+                let mark = Mark {
+                    up: vk.slot[slot_idx].up,
+                    unw: vk.slot[slot_idx].unw,
+                    bytes_up: b.bytes_uploaded,
+                    bytes_lz4: b.bytes_lz4,
+                    jobs: b.njobs,
+                    pend: vk.slot[slot_idx].pend.len(),
+                    resident: b.chunks_resident,
+                    uploaded: b.chunks_uploaded,
+                };
+                let mut row = [[0u32; 8]; SIFT_VK_MAXCOLS];
+                let fs = fill_row(vk, slot_idx, g, nc as usize, &mut row, b);
+                if fs != BuildStatus::Ok {
+                    mark_undo(vk, slot_idx, b, &mark);
+                }
+                if fs == BuildStatus::NeedBytes {
+                    return fs;
+                }
+                if fs != BuildStatus::Ok {
+                    break;
+                }
+                let flat: &[u32] =
+                    core::slice::from_raw_parts(row.as_ptr().cast::<u32>(), nc as usize * 8);
+
                 ptr::copy_nonoverlapping(
                     flat.as_ptr(),
                     ctl_ptr.add(dt_w as usize + i as usize * nc as usize * 8),
                     flat.len(),
                 );
+
+                if !p.tab_host.is_empty() {
+                    let dst_off = ((g0 + i) as usize) * nc as usize * 8;
+                    p.tab_host[dst_off..dst_off + flat.len()].copy_from_slice(flat);
+                }
             }
-            if !p.tab_host.is_empty() {
-                let dst_off = ((g0 + i) as usize) * nc as usize * 8;
-                p.tab_host[dst_off..dst_off + flat.len()].copy_from_slice(flat);
-            }
-        }
-        let dead_off = if !g.dead.is_null() {
-            // SAFETY: `g.dead` holds 256 u32s (1024 bytes).
-            unsafe {
+            let dead_off = if !g.dead.is_null() {
                 ptr::copy_nonoverlapping(
                     g.dead,
                     ctl_ptr.add(dead_w as usize + ndead as usize * 256),
                     256,
                 );
-            }
-            let off = ndead * 256;
-            ndead += 1;
-            off
-        } else {
-            SIFT_VK_DC_ALL_VALID
-        };
-        // SAFETY: `gt_w + i * 4` is within mapped `ctl` buffer.
-        unsafe {
+
+                let off = ndead * 256;
+                ndead += 1;
+                off
+            } else {
+                SIFT_VK_DC_ALL_VALID
+            };
+
             let gt = ctl_ptr.add(gt_w as usize + i as usize * 4);
             *gt = g.nrows;
             *gt.add(1) = dead_off;
             *gt.add(2) = g.id;
             *gt.add(3) = 0;
+
+            ng += 1;
         }
-        ng += 1;
+        if ng == 0 {
+            write_cstr(
+                &mut vk.err,
+                "a granule of the job does not fit the cache or the staging area of the device",
+            );
+            return BuildStatus::NoRoom;
+        }
+        b.ng = ng;
+        if let Some(tidx) = p.tab {
+            b.tab_buf = vk.tab[tidx].buf.b;
+            b.tab_src = u64::from(g0) * u64::from(nc) * 32;
+            b.tab_dst = u64::from(dt_w) * 4;
+            b.tab_bytes = u64::from(ng) * u64::from(nc) * 32;
+            b.chunks_resident = ng * nc;
+        }
+        let hdr = core::slice::from_raw_parts_mut(ctl_ptr, SIFT_VK_J_HDR_WORDS as usize);
+        fill_header(job, p, hdr, ng, gt_w, dt_w, op_w, pool_w, dead_w);
+        b.stage_ms = now_ms() - t0;
+        BuildStatus::Ok
     }
-    if ng == 0 {
-        write_cstr(
-            &mut vk.err,
-            "a granule of the job does not fit the cache or the staging area of the device",
-        );
-        return BuildStatus::NoRoom;
-    }
-    b.ng = ng;
-    if let Some(tidx) = p.tab {
-        b.tab_buf = vk.tab[tidx].buf.b;
-        b.tab_src = u64::from(g0) * u64::from(nc) * 32;
-        b.tab_dst = u64::from(dt_w) * 4;
-        b.tab_bytes = u64::from(ng) * u64::from(nc) * 32;
-        b.chunks_resident = ng * nc;
-    }
-    // SAFETY: `ctl_ptr` holds `SIFT_VK_J_HDR_WORDS` writable u32s.
-    let hdr = unsafe { core::slice::from_raw_parts_mut(ctl_ptr, SIFT_VK_J_HDR_WORDS as usize) };
-    fill_header(job, p, hdr, ng, gt_w, dt_w, op_w, pool_w, dead_w);
-    b.stage_ms = now_ms() - t0;
-    BuildStatus::Ok
 }
 
 pub fn slot_abandon(vk: &mut SiftVk, slot_idx: usize) {

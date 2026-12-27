@@ -292,89 +292,88 @@ unsafe fn run_named_parts(
     meta: *const c_void,
     missing_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut nparts_cnt = 0u32;
-    let mut ngens = 0u32;
-    let mut nnamed = 0u32;
-    // SAFETY: `plan` and `meta` are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut nparts_cnt = 0u32;
+        let mut ngens = 0u32;
+        let mut nnamed = 0u32;
+
         sift_f2b_np_plan_counts(
             plan.cast(),
             meta.cast(),
             &mut nparts_cnt,
             &mut ngens,
             &mut nnamed,
-        )
-    };
-    let mut cparts = vec![
-        CPlanPartition {
-            part_id: 0,
-            nparts: 0,
-            has_col_delta: false,
+        );
+        let mut cparts = vec![
+            CPlanPartition {
+                part_id: 0,
+                nparts: 0,
+                has_col_delta: false,
+            };
+            nparts_cnt as usize
+        ];
+        let mut gens = vec![0u64; ngens as usize];
+        let mut named = vec![0u64; nnamed as usize];
+        let mut time_dirty = false;
+        NamedPartsHostState::call(|eb| {
+            sift_f2b_np_fill_inputs(
+                p.cast(),
+                plan.cast(),
+                meta.cast(),
+                cparts.as_mut_ptr(),
+                gens.as_mut_ptr(),
+                named.as_mut_ptr(),
+                &mut time_dirty,
+                eb,
+            )
+        })?;
+        let partitions: Vec<PlanPartition> = cparts
+            .iter()
+            .map(|cp| PlanPartition {
+                part_id: cp.part_id,
+                nparts: cp.nparts,
+                has_col_delta: cp.has_col_delta,
+            })
+            .collect();
+        let mut state = NamedPartsHostState {
+            p,
+            plan,
+            meta,
+            retired: Vec::new(),
+            dead_indexes: Vec::new(),
+            dead: CBridgeDeletes {
+                tids: ptr::null_mut(),
+                n: 0,
+                cap: 0,
+            },
+            mask: CScopeReadMask {
+                n: 0,
+                _pad0: 0,
+                want: ptr::null_mut(),
+                kept: 0,
+            },
+            mask_ready: false,
+            can_prune: false,
+            time_dirty,
+            pinned: false,
         };
-        nparts_cnt as usize
-    ];
-    let mut gens = vec![0u64; ngens as usize];
-    let mut named = vec![0u64; nnamed as usize];
-    let mut time_dirty = false;
-    // SAFETY: buffers match counts returned by `sift_f2b_np_plan_counts`.
-    NamedPartsHostState::call(|eb| unsafe {
-        sift_f2b_np_fill_inputs(
-            p.cast(),
-            plan.cast(),
-            meta.cast(),
-            cparts.as_mut_ptr(),
-            gens.as_mut_ptr(),
-            named.as_mut_ptr(),
-            &mut time_dirty,
-            eb,
-        )
-    })?;
-    let partitions: Vec<PlanPartition> = cparts
-        .iter()
-        .map(|cp| PlanPartition {
-            part_id: cp.part_id,
-            nparts: cp.nparts,
-            has_col_delta: cp.has_col_delta,
-        })
-        .collect();
-    let mut state = NamedPartsHostState {
-        p,
-        plan,
-        meta,
-        retired: Vec::new(),
-        dead_indexes: Vec::new(),
-        dead: CBridgeDeletes {
-            tids: ptr::null_mut(),
-            n: 0,
-            cap: 0,
-        },
-        mask: CScopeReadMask {
-            n: 0,
-            _pad0: 0,
-            want: ptr::null_mut(),
-            kept: 0,
-        },
-        mask_ready: false,
-        can_prune: false,
-        time_dirty,
-        pinned: false,
-    };
-    let r = resolve_named_parts(&mut state, &partitions, &gens, &named)?;
-    // SAFETY: finalizes slot sort, bridge unpin, and PG frees.
-    NamedPartsHostState::call(|eb| unsafe {
-        sift_f2b_np_finish(
-            p.cast(),
-            r.missing,
-            r.skipped,
-            r.bridged,
-            state.pinned,
-            state.mask.want,
-            &mut state.dead,
-            eb,
-        )
-    })?;
-    *missing_out = r.missing;
-    Ok(())
+        let r = resolve_named_parts(&mut state, &partitions, &gens, &named)?;
+        NamedPartsHostState::call(|eb| {
+            sift_f2b_np_finish(
+                p.cast(),
+                r.missing,
+                r.skipped,
+                r.bridged,
+                state.pinned,
+                state.mask.want,
+                &mut state.dead,
+                eb,
+            )
+        })?;
+        *missing_out = r.missing;
+        Ok(())
+    }
 }
 
 /// Resolves the parts named by a scope summary (`sift_f2s_named_parts`).
@@ -386,17 +385,17 @@ pub(crate) unsafe fn sift_f2s_named_parts(
     plan: *const c_void,
     m: *const c_void,
 ) -> u64 {
-    let mut missing = 0u64;
-    // SAFETY: reads `p->rel` and runs `run_named_parts` under `pg_rs_call`.
-    let rel = if p.is_null() {
-        ptr::null_mut()
-    } else {
-        // SAFETY: caller guarantees valid C-ABI pointers and bounds.
-        unsafe { (*p.cast::<ScopePartsRelHead>()).rel }
-    };
-    // SAFETY: caller guarantees valid C-ABI pointers and bounds.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut missing = 0u64;
+        let rel = if p.is_null() {
+            ptr::null_mut()
+        } else {
+            (*p.cast::<ScopePartsRelHead>()).rel
+        };
+
         crate::pg_result(rel, || run_named_parts(p, plan, m, &mut missing));
+
+        missing
     }
-    missing
 }

@@ -74,46 +74,40 @@ pub struct SiftGpuConn {
 }
 
 unsafe fn register_worker(shm: *mut CSiftGpuShm, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
-    let mut extra = WorkerExtra {
-        cache_mb: unsafe { sift_gpu_cache_mb as u32 },
-        software: unsafe { sift_gpu_mode == SIFT_GPU_ON },
-        device: [0; 64],
-    };
-    // SAFETY: copies `sift_gpu_device` GUC into `extra.device`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut extra = WorkerExtra {
+            cache_mb: sift_gpu_cache_mb as u32,
+            software: sift_gpu_mode == SIFT_GPU_ON,
+            device: [0; 64],
+        };
+
         copy_cstr(
             extra.device.as_mut_ptr(),
             extra.device.len(),
             sift_gpu_device,
-        )
-    };
-    let mut io = CTgvIo::default()
-        .ptrs(((&raw const extra).cast_mut(),))
-        .unsigned(&[size_of::<WorkerExtra>() as u64]);
-    // SAFETY: registers dynamic background worker under `SIFT_HOST_TRY`.
-    let st = unsafe {
-        crate::shared::externs::sift_gpu_pg_register(io.p[0], io.u[0], &raw mut io.b[0], err)
-    };
-    if st != SiftStatus::Ok {
-        // SAFETY: abandons worker startup on PG error.
-        unsafe {
+        );
+        let mut io = CTgvIo::default()
+            .ptrs(((&raw const extra).cast_mut(),))
+            .unsigned(&[size_of::<WorkerExtra>() as u64]);
+        let st =
+            crate::shared::externs::sift_gpu_pg_register(io.p[0], io.u[0], &raw mut io.b[0], err);
+        if st != SiftStatus::Ok {
             let _ = sift_rs_gpu_worker_abandon_start(shm);
+
+            return Err(st);
         }
-        return Err(st);
-    }
-    let [started_value, ..] = io.b;
-    let started = started_value;
-    if !started && unsafe { sift_rs_gpu_worker_abandon_start(shm) } {
-        // SAFETY: records startup failure message in DSM.
-        unsafe {
+        let [started_value, ..] = io.b;
+        let started = started_value;
+        if !started && sift_rs_gpu_worker_abandon_start(shm) {
             write_cstr(
                 (*shm).last_error.as_mut_ptr(),
                 (*shm).last_error.len(),
                 b"no background worker could be started (max_worker_processes)",
             );
         }
+        Ok(started)
     }
-    Ok(started)
 }
 
 unsafe fn ensure_worker(
@@ -121,75 +115,70 @@ unsafe fn ensure_worker(
     why: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut waited = 0;
-    loop {
-        // SAFETY: advances worker state machine.
-        let act = unsafe { sift_rs_gpu_ensure_worker_step(shm, now_us() as u64, waited) };
-        if act == 0 {
-            return Ok(true);
-        }
-        if act == 1 {
-            // SAFETY: returns last error from DSM.
-            *why = unsafe { (*shm).last_error.as_ptr() };
-            return Ok(false);
-        }
-        if act == 2 {
-            // SAFETY: attempts to spawn background worker.
-            if !unsafe { register_worker(shm, err) }? {
-                // SAFETY: returns last error from DSM.
-                *why = unsafe { (*shm).last_error.as_ptr() };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut waited = 0;
+        loop {
+            let act = sift_rs_gpu_ensure_worker_step(shm, now_us() as u64, waited);
+            if act == 0 {
+                return Ok(true);
+            }
+            if act == 1 {
+                *why = (*shm).last_error.as_ptr();
                 return Ok(false);
             }
-            continue;
+            if act == 2 {
+                if !register_worker(shm, err)? {
+                    *why = (*shm).last_error.as_ptr();
+                    return Ok(false);
+                }
+                continue;
+            }
+            if act == 4 {
+                break;
+            }
+            let wio = CTgvIo::default().integers(&[2, i64::from(WAIT_SLICE_MS)]);
+            let st = crate::shared::externs::sift_gpu_pg_wait_reset(wio.i[1], err);
+            if st != SiftStatus::Ok {
+                return Err(st);
+            }
+            let ic = sift_host_check_interrupts(err);
+            if ic != SiftStatus::Ok {
+                return Err(ic);
+            }
+            waited += WAIT_SLICE_MS;
         }
-        if act == 4 {
-            break;
-        }
-        let wio = CTgvIo::default().integers(&[2, i64::from(WAIT_SLICE_MS)]);
-        // SAFETY: waits for worker latch.
-        let st = unsafe { crate::shared::externs::sift_gpu_pg_wait_reset(wio.i[1], err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
-        // SAFETY: checks interrupts.
-        let ic = unsafe { sift_host_check_interrupts(err) };
-        if ic != SiftStatus::Ok {
-            return Err(ic);
-        }
-        waited += WAIT_SLICE_MS;
-    }
-    // SAFETY: abandons timed-out startup.
-    unsafe {
+
         let _ = sift_rs_gpu_worker_abandon_start(shm);
         *why = if (*shm).last_error[0] != 0 {
             (*shm).last_error.as_ptr()
         } else {
             c"the GPU worker did not start in time".as_ptr()
         };
+
+        Ok(false)
     }
-    Ok(false)
 }
 
 unsafe fn host_has_device(why: &mut *const c_char) -> bool {
-    HOST_PROBE.with(|cell| {
-        let mut h = cell.borrow_mut();
-        // SAFETY: reads `sift_gpu_device` GUC string.
-        let dev_bytes = if unsafe { sift_gpu_device }.is_null() {
-            &b""[..]
-        } else {
-            unsafe { CStr::from_ptr(sift_gpu_device) }.to_bytes()
-        };
-        let cur_len = h
-            .device
-            .iter()
-            .position(|&b| b == 0)
-            .unwrap_or(h.device.len());
-        if !h.probed || &h.device[..cur_len] != dev_bytes {
-            let mut devs: [SiftVkDevInfo; 16] = unsafe { core::mem::zeroed() };
-            let mut chosen: c_int = -1;
-            // SAFETY: enumerates Vulkan devices.
-            let n = unsafe {
-                sift_vk_list_devices(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        HOST_PROBE.with(|cell| {
+            let mut h = cell.borrow_mut();
+            let dev_bytes = if sift_gpu_device.is_null() {
+                &b""[..]
+            } else {
+                CStr::from_ptr(sift_gpu_device).to_bytes()
+            };
+            let cur_len = h
+                .device
+                .iter()
+                .position(|&b| b == 0)
+                .unwrap_or(h.device.len());
+            if !h.probed || &h.device[..cur_len] != dev_bytes {
+                let mut devs: [SiftVkDevInfo; 16] = core::mem::zeroed();
+                let mut chosen: c_int = -1;
+                let n = sift_vk_list_devices(
                     devs.as_mut_ptr(),
                     devs.len() as c_int,
                     &mut chosen,
@@ -197,27 +186,24 @@ unsafe fn host_has_device(why: &mut *const c_char) -> bool {
                     false,
                     h.why.as_mut_ptr(),
                     h.why.len(),
-                )
-            };
-            if n >= 0 && chosen < 0 {
-                // SAFETY: writes reason into `h.why`.
-                unsafe {
+                );
+                if n >= 0 && chosen < 0 {
                     write_cstr(
                         h.why.as_mut_ptr(),
                         h.why.len(),
                         b"no Vulkan device that sift.gpu = auto may use",
                     );
                 }
+                h.found = chosen >= 0;
+                h.probed = true;
+                h.device.fill(0);
+                let cn = dev_bytes.len().min(h.device.len() - 1);
+                h.device[..cn].copy_from_slice(&dev_bytes[..cn]);
             }
-            h.found = chosen >= 0;
-            h.probed = true;
-            h.device.fill(0);
-            let cn = dev_bytes.len().min(h.device.len() - 1);
-            h.device[..cn].copy_from_slice(&dev_bytes[..cn]);
-        }
-        *why = h.why.as_ptr();
-        h.found
-    })
+            *why = h.why.as_ptr();
+            h.found
+        })
+    }
 }
 
 pub unsafe fn gpu_conn_open(
@@ -225,64 +211,57 @@ pub unsafe fn gpu_conn_open(
     why: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> Result<*mut SiftGpuConn, SiftStatus> {
-    // SAFETY: checks compile-time Vulkan flag.
-    if !unsafe { sift_tgv_gpu_built() } {
-        *why = c"this build has no Vulkan support (build with VULKAN=1)".as_ptr();
-        return Ok(ptr::null_mut());
-    }
-    // SAFETY: checks auto mode pre-probe.
-    if unsafe { sift_gpu_mode == SIFT_GPU_AUTO } {
-        let mut fio = CTgvIo::default();
-        // SAFETY: checks whether GPU DSM already exists.
-        let st = unsafe { crate::shared::externs::sift_gpu_pg_find(&raw mut fio.p[0], err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
-        let [device_value, ..] = fio.p;
-        if device_value.is_null() && !unsafe { host_has_device(why) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !sift_tgv_gpu_built() {
+            *why = c"this build has no Vulkan support (build with VULKAN=1)".as_ptr();
             return Ok(ptr::null_mut());
         }
-    }
-    // SAFETY: attaches or creates DSM.
-    let shm = unsafe { attach_shm(err) }?;
-    let mut conn = Box::new(SiftGpuConn {
-        shm: ptr::null_mut(),
-        vk: ptr::null_mut(),
-        caps: unsafe { core::mem::zeroed() },
-        error: [0; 200],
-        rcx: ptr::null_mut(),
-    });
-    if !shm.is_null() && unsafe { ensure_worker(shm, why, err) }? {
-        conn.shm = shm;
-        // SAFETY: reads published device caps from DSM.
-        unsafe { sift_rs_gpu_caps_read(shm, &mut conn.caps) };
-    } else if allow_local {
-        // SAFETY: opens per-backend local Vulkan device.
-        let vk = unsafe { sift_gpu_local_open(why) };
-        if vk.is_null() {
+        if sift_gpu_mode == SIFT_GPU_AUTO {
+            let mut fio = CTgvIo::default();
+            let st = crate::shared::externs::sift_gpu_pg_find(&raw mut fio.p[0], err);
+            if st != SiftStatus::Ok {
+                return Err(st);
+            }
+            let [device_value, ..] = fio.p;
+            if device_value.is_null() && !host_has_device(why) {
+                return Ok(ptr::null_mut());
+            }
+        }
+        let shm = attach_shm(err)?;
+        let mut conn = Box::new(SiftGpuConn {
+            shm: ptr::null_mut(),
+            vk: ptr::null_mut(),
+            caps: core::mem::zeroed(),
+            error: [0; 200],
+            rcx: ptr::null_mut(),
+        });
+        if !shm.is_null() && ensure_worker(shm, why, err)? {
+            conn.shm = shm;
+            sift_rs_gpu_caps_read(shm, &mut conn.caps);
+        } else if allow_local {
+            let vk = sift_gpu_local_open(why);
+            if vk.is_null() {
+                return Ok(ptr::null_mut());
+            }
+            conn.vk = vk;
+            conn.caps = *sift_vk_caps(vk).cast::<CSiftVkCaps>();
+        } else {
             return Ok(ptr::null_mut());
         }
-        conn.vk = vk;
-        // SAFETY: copies device caps.
-        conn.caps = unsafe { *sift_vk_caps(vk).cast::<CSiftVkCaps>() };
-    } else {
-        return Ok(ptr::null_mut());
-    }
-    let mut context = core::ptr::null_mut();
-    // SAFETY: creates result memory context.
-    let st = unsafe {
-        sift_apc_rank_cxt_new(
+        let mut context = core::ptr::null_mut();
+        let st = sift_apc_rank_cxt_new(
             ptr::null_mut(),
             c"sift gpu result".as_ptr(),
             &mut context,
             err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
+        );
+        if st != SiftStatus::Ok {
+            return Err(st);
+        }
+        conn.rcx = context.cast::<HostMemCtx>();
+        Ok(Box::into_raw(conn))
     }
-    conn.rcx = context.cast::<HostMemCtx>();
-    Ok(Box::into_raw(conn))
 }
 
 pub unsafe fn gpu_conn_close(c: *mut SiftGpuConn) {
@@ -385,10 +364,10 @@ unsafe fn submit_or_abandon(
     c: &mut SiftGpuConn,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut ok = false;
-    // SAFETY: submits job/request to worker; abandons slot on any error.
-    let st = if job.is_null() {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ok = false;
+        let st = if job.is_null() {
             sift_rs_gpu_submit(
                 shm,
                 slot_idx,
@@ -398,9 +377,7 @@ unsafe fn submit_or_abandon(
                 &mut ok,
                 err,
             )
-        }
-    } else {
-        unsafe {
+        } else {
             sift_rs_gpu_submit_paged(
                 shm,
                 slot_idx,
@@ -411,14 +388,13 @@ unsafe fn submit_or_abandon(
                 &mut ok,
                 err,
             )
+        };
+        if st != SiftStatus::Ok {
+            sift_gpu_slot_abandon(shm, s, gen_id);
+            return Err(st);
         }
-    };
-    if st != SiftStatus::Ok {
-        // SAFETY: abandons claimed slot on failure.
-        unsafe { sift_gpu_slot_abandon(shm, s, gen_id) };
-        return Err(st);
+        Ok(ok)
     }
-    Ok(ok)
 }
 
 unsafe fn remote_run_impl(
@@ -429,24 +405,23 @@ unsafe fn remote_run_impl(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    let shm = c.shm;
-    let mut gen_id = 0u32;
-    let mut slot_idx = -1;
-    // SAFETY: zeroes result before claiming slot.
-    unsafe { ptr::write_bytes(res, 0, 1) };
-    let Some((s, stage)) =
-        (unsafe { claim_and_fill_slot(shm, SIFT_GPU_REQ_RUN, &mut gen_id, &mut slot_idx, err) })?
-    else {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let shm = c.shm;
+        let mut gen_id = 0u32;
+        let mut slot_idx = -1;
+        ptr::write_bytes(res, 0, 1);
+        let Some((s, stage)) =
+            (claim_and_fill_slot(shm, SIFT_GPU_REQ_RUN, &mut gen_id, &mut slot_idx, err))?
+        else {
             write_cstr(
                 c.error.as_mut_ptr(),
                 c.error.len(),
                 b"every slot of the GPU worker is busy",
-            )
+            );
+            return Ok(SIFT_VK_FAIL);
         };
-        return Ok(SIFT_VK_FAIL);
-    };
-    unsafe {
+
         sift_gpu_wire_layout(&mut (*s).job, job);
         if (*s).job.wire_bytes > MAX_ALLOC_SIZE as u64 {
             write_cstr(
@@ -457,41 +432,33 @@ unsafe fn remote_run_impl(
             sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_FREE);
             return Ok(SIFT_VK_FAIL);
         }
-    }
-    let mut answered = unsafe { submit_or_abandon(shm, s, slot_idx, gen_id, job, c, err) }?;
-    let mut vk_st = SIFT_VK_LOST;
-    if answered {
-        // SAFETY: resets per-result memory context.
-        unsafe { mcxt_reset(c.rcx.cast()) };
-        // SAFETY: inspects worker result status.
-        let s_st = unsafe { (*s).status };
-        if status_has_data(s_st) {
-            // SAFETY: checks host memory budget.
-            let fits = unsafe {
-                sift_rs_gpu_result_fits_budget(
+
+        let mut answered = submit_or_abandon(shm, s, slot_idx, gen_id, job, c, err)?;
+        let mut vk_st = SIFT_VK_LOST;
+        if answered {
+            mcxt_reset(c.rcx.cast());
+            let s_st = (*s).status;
+            if status_has_data(s_st) {
+                let fits = sift_rs_gpu_result_fits_budget(
                     sink.is_some(),
                     (*job).host_budget,
                     (*s).acc_bytes,
                     (*s).cand_bytes,
                     (*s).res.retry_words,
-                )
-            };
-            if !fits {
-                vk_st = SIFT_VK_FAIL;
-                // SAFETY: writes budget error.
-                unsafe {
+                );
+                if !fits {
+                    vk_st = SIFT_VK_FAIL;
+
                     write_cstr(
                         c.error.as_mut_ptr(),
                         c.error.len(),
                         b"the device result exceeds the host memory budget",
                     );
-                }
-                answered = false;
-            } else if let Some(sink_fn) = sink {
-                let mut ok = false;
-                // SAFETY: streams result from worker slot.
-                let st_str = unsafe {
-                    sift_rs_gpu_slot_stream(
+
+                    answered = false;
+                } else if let Some(sink_fn) = sink {
+                    let mut ok = false;
+                    let st_str = sift_rs_gpu_slot_stream(
                         shm,
                         s,
                         gen_id,
@@ -501,19 +468,15 @@ unsafe fn remote_run_impl(
                         arg,
                         &mut ok,
                         err,
-                    )
-                };
-                if st_str != SiftStatus::Ok {
-                    // SAFETY: abandons slot on stream error.
-                    unsafe { sift_gpu_slot_abandon(shm, s, gen_id) };
-                    return Err(st_str);
-                }
-                answered = ok;
-            } else {
-                let mut ok = false;
-                // SAFETY: reads result into `c.rcx`.
-                let st_res = unsafe {
-                    sift_rs_gpu_slot_result(
+                    );
+                    if st_str != SiftStatus::Ok {
+                        sift_gpu_slot_abandon(shm, s, gen_id);
+                        return Err(st_str);
+                    }
+                    answered = ok;
+                } else {
+                    let mut ok = false;
+                    let st_res = sift_rs_gpu_slot_result(
                         shm,
                         s,
                         gen_id,
@@ -522,39 +485,31 @@ unsafe fn remote_run_impl(
                         res,
                         &mut ok,
                         err,
-                    )
-                };
-                if st_res != SiftStatus::Ok {
-                    // SAFETY: abandons slot on result read error.
-                    unsafe { sift_gpu_slot_abandon(shm, s, gen_id) };
-                    return Err(st_res);
+                    );
+                    if st_res != SiftStatus::Ok {
+                        sift_gpu_slot_abandon(shm, s, gen_id);
+                        return Err(st_res);
+                    }
+                    answered = ok;
                 }
-                answered = ok;
-            }
-        } else {
-            // SAFETY: copies header-only result.
-            unsafe {
+            } else {
                 *res = (*s).res;
                 (*res).acc = ptr::null_mut();
                 (*res).cand = ptr::null_mut();
                 (*res).retry = ptr::null_mut();
             }
         }
-    }
-    if answered {
-        // SAFETY: finishes slot and copies error message when status has no data.
-        unsafe {
+        if answered {
             vk_st = (*s).status;
             if !status_has_data(vk_st) {
                 copy_cstr(c.error.as_mut_ptr(), c.error.len(), (*s).error.as_ptr());
             }
             sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_FREE);
+        } else {
+            sift_gpu_slot_abandon(shm, s, gen_id);
         }
-    } else {
-        // SAFETY: abandons slot.
-        unsafe { sift_gpu_slot_abandon(shm, s, gen_id) };
+        Ok(vk_st)
     }
-    Ok(vk_st)
 }
 
 pub unsafe fn gpu_conn_run_stream(
@@ -565,38 +520,34 @@ pub unsafe fn gpu_conn_run_stream(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    // SAFETY: `c` is valid.
-    let cr = unsafe { &mut *c };
-    if !cr.shm.is_null() {
-        // SAFETY: dispatches remote job via DSM worker.
-        return unsafe { remote_run_impl(cr, job, res, sink, arg, err) };
-    }
-    // SAFETY: runs local Vulkan job directly.
-    let st = unsafe {
-        sift_vk_run(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cr = &mut *c;
+        if !cr.shm.is_null() {
+            return remote_run_impl(cr, job, res, sink, arg, err);
+        }
+        let st = sift_vk_run(
             cr.vk,
             job.cast::<SiftVkJob>(),
             Some(query_cancelled),
             res.cast::<SiftVkResult>(),
-        )
-    };
-    if st == SIFT_VK_CANCELLED {
-        // SAFETY: propagates PG query cancel.
-        let ic = unsafe { sift_host_check_interrupts(err) };
-        if ic != SiftStatus::Ok {
-            return Err(ic);
+        );
+        if st == SIFT_VK_CANCELLED {
+            let ic = sift_host_check_interrupts(err);
+            if ic != SiftStatus::Ok {
+                return Err(ic);
+            }
         }
-    }
-    if let Some(sink_fn) = sink
-        && status_has_data(st)
-    {
-        // SAFETY: feeds local Vulkan result into stream sink.
-        let fs = unsafe { sift_rs_gpu_result_feed(job, res, sink_fn, arg, err) };
-        if fs != SiftStatus::Ok {
-            return Err(fs);
+        if let Some(sink_fn) = sink
+            && status_has_data(st)
+        {
+            let fs = sift_rs_gpu_result_feed(job, res, sink_fn, arg, err);
+            if fs != SiftStatus::Ok {
+                return Err(fs);
+            }
         }
+        Ok(st)
     }
-    Ok(st)
 }
 
 unsafe fn resident_remote(
@@ -607,18 +558,18 @@ unsafe fn resident_remote(
     out: *mut u8,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let shm = c.shm;
-    // SAFETY: zeroes output residency flags.
-    unsafe { ptr::write_bytes(out, 0, m as usize) };
-    let mut gen_id = 0u32;
-    let mut slot_idx = -1;
-    let Some((s, stage)) = (unsafe {
-        claim_and_fill_slot(shm, SIFT_GPU_REQ_RESIDENT, &mut gen_id, &mut slot_idx, err)
-    })?
-    else {
-        return Ok(());
-    };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let shm = c.shm;
+        ptr::write_bytes(out, 0, m as usize);
+        let mut gen_id = 0u32;
+        let mut slot_idx = -1;
+        let Some((s, stage)) =
+            (claim_and_fill_slot(shm, SIFT_GPU_REQ_RESIDENT, &mut gen_id, &mut slot_idx, err))?
+        else {
+            return Ok(());
+        };
+
         (*s).nkeys = m;
         (*s).tables = tables;
         ptr::copy_nonoverlapping(
@@ -626,19 +577,17 @@ unsafe fn resident_remote(
             stage.cast::<u8>(),
             (m as usize) * size_of::<SiftVkKey>(),
         );
-    }
-    let ok = unsafe { submit_or_abandon(shm, s, slot_idx, gen_id, ptr::null(), c, err) }?;
-    if ok {
-        // SAFETY: copies residency response and frees slot.
-        unsafe {
+
+        let ok = submit_or_abandon(shm, s, slot_idx, gen_id, ptr::null(), c, err)?;
+        if ok {
             if (*s).status == SIFT_VK_OK {
                 let off = sift_rs_gpu_resident_out_off(m, size_of::<SiftVkKey>());
                 ptr::copy_nonoverlapping(stage.cast::<u8>().add(off), out, m as usize);
             }
             sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_FREE);
         }
+        Ok(())
     }
-    Ok(())
 }
 
 pub unsafe fn gpu_conn_resident(
@@ -649,18 +598,17 @@ pub unsafe fn gpu_conn_resident(
     resident: *mut u8,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let per = sift_rs_gpu_resident_batch_cap(size_of::<SiftVkKey>());
-    // SAFETY: `c` is valid.
-    let cr = unsafe { &mut *c };
-    if cr.shm.is_null() && !unsafe { sift_vk_fit_cache(cr.vk, tables) } {
-        return Ok(());
-    }
-    let mut from = 0u32;
-    while from < n {
-        let take = per.min(n - from);
-        if !cr.shm.is_null() {
-            // SAFETY: queries residency batch via DSM worker.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let per = sift_rs_gpu_resident_batch_cap(size_of::<SiftVkKey>());
+        let cr = &mut *c;
+        if cr.shm.is_null() && !sift_vk_fit_cache(cr.vk, tables) {
+            return Ok(());
+        }
+        let mut from = 0u32;
+        while from < n {
+            let take = per.min(n - from);
+            if !cr.shm.is_null() {
                 resident_remote(
                     cr,
                     tables,
@@ -668,11 +616,8 @@ pub unsafe fn gpu_conn_resident(
                     take,
                     resident.add(from as usize),
                     err,
-                )
-            }?;
-        } else {
-            // SAFETY: queries residency batch directly on local Vulkan device.
-            unsafe {
+                )?;
+            } else {
                 sift_vk_resident_batch(
                     cr.vk,
                     keys.add(from as usize)
@@ -680,9 +625,9 @@ pub unsafe fn gpu_conn_resident(
                     take,
                     resident.add(from as usize),
                 );
-            };
+            }
+            from += per;
         }
-        from += per;
+        Ok(())
     }
-    Ok(())
 }

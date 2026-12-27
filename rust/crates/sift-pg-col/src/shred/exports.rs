@@ -174,9 +174,7 @@ pub unsafe extern "C" fn sift_shred_target(sh: *const CSiftShred, id: *mut c_int
 /// `sh` must be a valid `SiftShred`.
 pub unsafe fn sift_shred_in_row(sh: *mut CSiftShred) {
     // SAFETY: caller guarantees valid `sh`.
-    unsafe {
-        (*sh).docdepth = 1;
-    }
+    unsafe { (*sh).docdepth = 1 };
 }
 
 /// # Safety
@@ -293,10 +291,8 @@ pub unsafe fn sift_rs_shred_held_int(payload: *const c_char, len: u32, out: *mut
     let bytes = unsafe { slice::from_raw_parts(payload.cast::<u8>(), ulen) };
     match rs_shred_held_int(Some(bytes)) {
         Ok(Some(v)) => {
-            if !out.is_null() {
-                // SAFETY: caller guarantees `out` is writable.
-                unsafe { *out = v };
-            }
+            // SAFETY: caller guarantees `out` is writable when non-null.
+            unsafe { sift_pg_base::guard::write_opt(out, v) };
             1
         }
         Ok(None) => 0,

@@ -77,7 +77,7 @@ struct SiftAggSweep {
 }
 
 #[inline]
-unsafe fn par_ref_at(plan: &CSiftParPlan, r: u32) -> *const CSiftParPartHdr {
+fn par_ref_at(plan: &CSiftParPlan, r: u32) -> *const CSiftParPartHdr {
     // SAFETY: `plan.refs` holds `plan.nrefs` elements of stride `plan.ref_bytes`.
     unsafe { plan.refs.byte_add(r as usize * plan.ref_bytes).cast() }
 }
@@ -298,7 +298,7 @@ unsafe extern "C" fn sweep_route(
     }
 }
 
-unsafe fn sweep_band_free(w: &mut SiftAggSweep, b: u32) -> Result<(), SiftError> {
+fn sweep_band_free(w: &mut SiftAggSweep, b: u32) -> Result<(), SiftError> {
     // SAFETY: `w` is valid and `w.band[b]` is non-null.
     unsafe {
         let g = *w.band.add(b as usize);

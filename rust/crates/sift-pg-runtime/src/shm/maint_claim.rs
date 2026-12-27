@@ -52,7 +52,7 @@ pub(crate) unsafe extern "C" fn sift_maint_worker_for(
     }
 }
 
-pub(crate) unsafe fn pool_counts(v: &CMaintFullView) -> (i32, i32) {
+pub(crate) fn pool_counts(v: &CMaintFullView) -> (i32, i32) {
     // SAFETY: caller holds `m->lock`.
     unsafe {
         let workers = slice::from_raw_parts(v.worker, MAX_WORKERS);
@@ -72,18 +72,16 @@ pub(crate) unsafe fn pool_counts(v: &CMaintFullView) -> (i32, i32) {
     }
 }
 
-pub(crate) unsafe fn workers_taken(v: &CMaintFullView) -> i32 {
-    // SAFETY: caller holds `m->lock`.
-    let (f, h) = unsafe { pool_counts(v) };
+pub(crate) fn workers_taken(v: &CMaintFullView) -> i32 {
+    let (f, h) = pool_counts(v);
     f + h
 }
 
-pub(crate) unsafe fn pool_has_slot(v: &CMaintFullView, limit: i32, pool: u8) -> bool {
+pub(crate) fn pool_has_slot(v: &CMaintFullView, limit: i32, pool: u8) -> bool {
     if limit <= 0 {
         return false;
     }
-    // SAFETY: caller holds `m->lock`.
-    let (fast, heavy) = unsafe { pool_counts(v) };
+    let (fast, heavy) = pool_counts(v);
     if fast + heavy >= limit {
         return false;
     }
@@ -102,7 +100,7 @@ pub(crate) unsafe fn can_borrow_fast(
     limit >= 2 && fast_reserve(limit) > 0 && !unsafe { sift_maint_has_due_p0(m, 0, now) }
 }
 
-pub(crate) unsafe fn slot_is_derived_incr(v: &CMaintFullView, s: &CMaintSlot) -> bool {
+pub(crate) fn slot_is_derived_incr(v: &CMaintFullView, s: &CMaintSlot) -> bool {
     if u32::from(s.kind) != SIFT_MK_DERIVED_REFRESH {
         return false;
     }
@@ -145,7 +143,7 @@ pub(crate) unsafe fn kick_pool(
     pool
 }
 
-pub(crate) unsafe fn cold_claims(v: &CMaintFullView) -> u32 {
+pub(crate) fn cold_claims(v: &CMaintFullView) -> u32 {
     // SAFETY: caller holds `m->lock`.
     unsafe {
         let nc = *v.nclaimed as usize;

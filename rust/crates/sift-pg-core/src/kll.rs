@@ -74,37 +74,35 @@ pub(crate) unsafe fn kll_alloc_in(cxt: *mut HostMemCtx, bytes: usize, align: usi
     unsafe { sift_host_alloc(cxt, ptr::null_mut(), bytes, align, false, &mut eb) }
 }
 
-unsafe fn kll_regrow(s: &mut SiftKll, new_cap: u32) {
-    let bytes = (new_cap as usize) * core::mem::size_of::<f64>();
-    // SAFETY: allocates `new_cap` doubles in `s.cxt`.
-    let p = unsafe { kll_alloc_in(s.cxt, bytes, 8).cast::<f64>() };
-    if p.is_null() {
-        return;
-    }
-    let used = (s.lvl[usize::from(s.nlevels)] - s.lvl[0]) as usize;
-    let delta = new_cap - s.cap;
-    if used > 0 {
-        // SAFETY: `s.items + lvl[0]` holds `used` doubles; `p + new_cap - used` is disjoint.
-        unsafe {
+fn kll_regrow(s: &mut SiftKll, new_cap: u32) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let bytes = (new_cap as usize) * core::mem::size_of::<f64>();
+        let p = kll_alloc_in(s.cxt, bytes, 8).cast::<f64>();
+        if p.is_null() {
+            return;
+        }
+        let used = (s.lvl[usize::from(s.nlevels)] - s.lvl[0]) as usize;
+        let delta = new_cap - s.cap;
+        if used > 0 {
             ptr::copy_nonoverlapping(
                 s.items.add(s.lvl[0] as usize),
                 p.add(new_cap as usize - used),
                 used,
             );
         }
-    }
-    if !s.items.is_null() {
-        // SAFETY: `s.items` was allocated via `sift_host_alloc`.
-        unsafe { sift_host_free(s.items) };
-    }
-    s.items = p;
-    s.cap = new_cap;
-    for h in 0..=usize::from(s.nlevels) {
-        s.lvl[h] += delta;
+        if !s.items.is_null() {
+            sift_host_free(s.items);
+        }
+        s.items = p;
+        s.cap = new_cap;
+        for h in 0..=usize::from(s.nlevels) {
+            s.lvl[h] += delta;
+        }
     }
 }
 
-unsafe fn kll_scratch(s: &mut SiftKll, n: u32) -> *mut f64 {
+fn kll_scratch(s: &mut SiftKll, n: u32) -> *mut f64 {
     if n > s.tmp_cap {
         let new_cap = n + n / 2 + 16;
         let bytes = (new_cap as usize) * core::mem::size_of::<f64>();
@@ -135,31 +133,30 @@ fn kll_level_to_compact(s: &SiftKll) -> Option<usize> {
     (0..top).find(|&h| s.lvl[h + 1] - s.lvl[h] >= by_depth[nlevels - 1 - h])
 }
 
-unsafe fn kll_compact_level(s: &mut SiftKll, h: usize) {
-    let lo = s.lvl[h] as usize;
-    let sz = (s.lvl[h + 1] - s.lvl[h]) as usize;
-    let left = sz & 1;
-    let count = sz >> 1;
-    let par = ((s.parity_bits >> h) & 1) as usize;
-    s.parity_bits ^= 1u64 << h;
-    if h == 0 && !s.l0_sorted && sz > 1 {
-        // SAFETY: `s.items[lo..lo+sz]` is initialized and within `s.cap`.
-        let l0 = unsafe { slice::from_raw_parts_mut(s.items.add(lo), sz) };
-        l0.sort_unstable_by(f64::total_cmp);
-    }
-    if h + 1 == usize::from(s.nlevels) {
-        s.nlevels += 1;
-        s.lvl[usize::from(s.nlevels)] = s.lvl[h + 1];
-        s.tcap = kll_total_cap(u32::from(s.k), usize::from(s.nlevels));
-    }
-    // SAFETY: allocates scratch buffer of at least `count` doubles in `s.cxt`.
-    let picks = unsafe { kll_scratch(s, count as u32) };
-    if picks.is_null() {
-        return;
-    }
-    let it = s.items;
-    // SAFETY: all level offsets `lvl[0..=nlevels]` lie within `0..=s.cap`.
+fn kll_compact_level(s: &mut SiftKll, h: usize) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let lo = s.lvl[h] as usize;
+        let sz = (s.lvl[h + 1] - s.lvl[h]) as usize;
+        let left = sz & 1;
+        let count = sz >> 1;
+        let par = ((s.parity_bits >> h) & 1) as usize;
+        s.parity_bits ^= 1u64 << h;
+        if h == 0 && !s.l0_sorted && sz > 1 {
+            let l0 = slice::from_raw_parts_mut(s.items.add(lo), sz);
+            l0.sort_unstable_by(f64::total_cmp);
+        }
+        if h + 1 == usize::from(s.nlevels) {
+            s.nlevels += 1;
+            s.lvl[usize::from(s.nlevels)] = s.lvl[h + 1];
+            s.tcap = kll_total_cap(u32::from(s.k), usize::from(s.nlevels));
+        }
+        let picks = kll_scratch(s, count as u32);
+        if picks.is_null() {
+            return;
+        }
+        let it = s.items;
+
         let keep = if left != 0 { *it.add(lo) } else { 0.0 };
         let src = it.add(lo + left + par);
         for j in 0..count {
@@ -191,23 +188,23 @@ unsafe fn kll_compact_level(s: &mut SiftKll, h: usize) {
         if left != 0 {
             *it.add(lo + count) = keep;
         }
-    }
-    for i in 0..=h {
-        s.lvl[i] += count as u32;
-    }
-    s.lvl[h + 1] = (lo + count + left) as u32;
-    if h == 0 {
-        s.l0_sorted = true;
+
+        for i in 0..=h {
+            s.lvl[i] += count as u32;
+        }
+        s.lvl[h + 1] = (lo + count + left) as u32;
+        if h == 0 {
+            s.l0_sorted = true;
+        }
     }
 }
 
-unsafe fn kll_compress(s: &mut SiftKll) {
+fn kll_compress(s: &mut SiftKll) {
     while s.lvl[usize::from(s.nlevels)] - s.lvl[0] >= s.tcap {
         let Some(h) = kll_level_to_compact(s) else {
             break;
         };
-        // SAFETY: `h < s.nlevels` and `s` is initialized.
-        unsafe { kll_compact_level(s, h) };
+        kll_compact_level(s, h);
     }
 }
 
@@ -325,83 +322,80 @@ pub unsafe extern "C" fn sift_kll_weight(s: *const SiftKll) -> u64 {
 /// `s` must point to an initialized `SiftKll`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_add(s: *mut SiftKll, mut v: f64) -> bool {
-    if s.is_null() || v.is_nan() {
-        return false;
-    }
-    if v == 0.0 {
-        v = 0.0;
-    }
-    // SAFETY: caller guarantees valid mutable `s`.
-    let sk = unsafe { &mut *s };
-    if sk.lvl[0] == 0 {
-        let new_cap = if sk.cap < 32 { 64 } else { sk.cap * 2 };
-        // SAFETY: grows `sk.items` in `sk.cxt`.
-        unsafe { kll_regrow(sk, new_cap) };
-        if sk.lvl[0] == 0 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || v.is_nan() {
             return false;
         }
+        if v == 0.0 {
+            v = 0.0;
+        }
+        let sk = &mut *s;
+        if sk.lvl[0] == 0 {
+            let new_cap = if sk.cap < 32 { 64 } else { sk.cap * 2 };
+            kll_regrow(sk, new_cap);
+            if sk.lvl[0] == 0 {
+                return false;
+            }
+        }
+        if sk.n == 0 {
+            sk.min = v;
+            sk.max = v;
+        } else if v < sk.min {
+            sk.min = v;
+        } else if v > sk.max {
+            sk.max = v;
+        }
+        let l0_empty = sk.lvl[1] == sk.lvl[0];
+        let top_ok = l0_empty || v <= *sk.items.add(sk.lvl[0] as usize);
+        sk.l0_sorted = sk.l0_sorted && top_ok;
+        sk.lvl[0] -= 1;
+        *sk.items.add(sk.lvl[0] as usize) = v;
+        sk.n += 1;
+        if sk.lvl[usize::from(sk.nlevels)] - sk.lvl[0] >= sk.tcap {
+            kll_compress(sk);
+        }
+        true
     }
-    if sk.n == 0 {
-        sk.min = v;
-        sk.max = v;
-    } else if v < sk.min {
-        sk.min = v;
-    } else if v > sk.max {
-        sk.max = v;
-    }
-    let l0_empty = sk.lvl[1] == sk.lvl[0];
-    // SAFETY: when `!l0_empty`, `sk.lvl[0] < sk.cap` is an initialized element.
-    let top_ok = l0_empty || v <= unsafe { *sk.items.add(sk.lvl[0] as usize) };
-    sk.l0_sorted = sk.l0_sorted && top_ok;
-    sk.lvl[0] -= 1;
-    // SAFETY: `sk.lvl[0] < sk.cap` after decrement.
-    unsafe { *sk.items.add(sk.lvl[0] as usize) = v };
-    sk.n += 1;
-    if sk.lvl[usize::from(sk.nlevels)] - sk.lvl[0] >= sk.tcap {
-        // SAFETY: `sk` is valid and initialized.
-        unsafe { kll_compress(sk) };
-    }
-    true
 }
 
 /// # Safety
 /// `dst` and `src` must point to initialized `SiftKll` structs (may not alias).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_merge(dst: *mut SiftKll, src: *const SiftKll) {
-    if dst.is_null() || src.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid initialized `dst` and `src`.
-    let (d, s) = unsafe { (&mut *dst, &*src) };
-    if s.n == 0 {
-        return;
-    }
-    let nl = usize::from(d.nlevels.max(s.nlevels));
-    let d_sz = d.lvl[usize::from(d.nlevels)] - d.lvl[0];
-    let s_sz = s.lvl[usize::from(s.nlevels)] - s.lvl[0];
-    let total = d_sz + s_sz;
-    let new_cap = total + 32;
-    let bytes = (new_cap as usize) * core::mem::size_of::<f64>();
-    // SAFETY: allocates merged items buffer in `d.cxt`.
-    let p = unsafe { kll_alloc_in(d.cxt, bytes, 8).cast::<f64>() };
-    if p.is_null() {
-        return;
-    }
-    let mut lvl = [0u32; KLL_MAX_LEVELS + 1];
-    lvl[0] = new_cap - total;
-    for h in 0..nl {
-        let da = if h < usize::from(d.nlevels) {
-            (d.lvl[h + 1] - d.lvl[h]) as usize
-        } else {
-            0
-        };
-        let sa = if h < usize::from(s.nlevels) {
-            (s.lvl[h + 1] - s.lvl[h]) as usize
-        } else {
-            0
-        };
-        // SAFETY: level offsets are within `d.cap` / `s.cap`, and `p` holds `new_cap` doubles.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if dst.is_null() || src.is_null() {
+            return;
+        }
+        let (d, s) = (&mut *dst, &*src);
+        if s.n == 0 {
+            return;
+        }
+        let nl = usize::from(d.nlevels.max(s.nlevels));
+        let d_sz = d.lvl[usize::from(d.nlevels)] - d.lvl[0];
+        let s_sz = s.lvl[usize::from(s.nlevels)] - s.lvl[0];
+        let total = d_sz + s_sz;
+        let new_cap = total + 32;
+        let bytes = (new_cap as usize) * core::mem::size_of::<f64>();
+        let p = kll_alloc_in(d.cxt, bytes, 8).cast::<f64>();
+        if p.is_null() {
+            return;
+        }
+        let mut lvl = [0u32; KLL_MAX_LEVELS + 1];
+        lvl[0] = new_cap - total;
+        for h in 0..nl {
+            let da = if h < usize::from(d.nlevels) {
+                (d.lvl[h + 1] - d.lvl[h]) as usize
+            } else {
+                0
+            };
+            let sa = if h < usize::from(s.nlevels) {
+                (s.lvl[h + 1] - s.lvl[h]) as usize
+            } else {
+                0
+            };
+
             let out_base = p.add(lvl[h] as usize);
             if h == 0 {
                 if da > 0 {
@@ -436,40 +430,38 @@ pub unsafe extern "C" fn sift_kll_merge(dst: *mut SiftKll, src: *const SiftKll) 
                     w += 1;
                 }
             }
+
+            lvl[h + 1] = lvl[h] + (da + sa) as u32;
         }
-        lvl[h + 1] = lvl[h] + (da + sa) as u32;
-    }
-    let d_l0_empty = d.lvl[1] == d.lvl[0];
-    let s_l0_empty = s.lvl[1] == s.lvl[0];
-    // SAFETY: when non-empty, `d.lvl[1] - 1` and `s.lvl[0]` are valid initialized elements.
-    let join_sorted = d_l0_empty
-        || s_l0_empty
-        || unsafe { *d.items.add((d.lvl[1] - 1) as usize) <= *s.items.add(s.lvl[0] as usize) };
-    d.l0_sorted = d.l0_sorted && s.l0_sorted && join_sorted;
-    if !d.items.is_null() {
-        // SAFETY: `d.items` was allocated in `d.cxt`.
-        unsafe { sift_host_free(d.items) };
-    }
-    d.items = p;
-    d.cap = new_cap;
-    d.lvl[..=nl].copy_from_slice(&lvl[..=nl]);
-    if d.n == 0 {
-        d.min = s.min;
-        d.max = s.max;
-    } else {
-        if s.min < d.min {
+        let d_l0_empty = d.lvl[1] == d.lvl[0];
+        let s_l0_empty = s.lvl[1] == s.lvl[0];
+        let join_sorted = d_l0_empty
+            || s_l0_empty
+            || *d.items.add((d.lvl[1] - 1) as usize) <= *s.items.add(s.lvl[0] as usize);
+        d.l0_sorted = d.l0_sorted && s.l0_sorted && join_sorted;
+        if !d.items.is_null() {
+            sift_host_free(d.items);
+        }
+        d.items = p;
+        d.cap = new_cap;
+        d.lvl[..=nl].copy_from_slice(&lvl[..=nl]);
+        if d.n == 0 {
             d.min = s.min;
-        }
-        if s.max > d.max {
             d.max = s.max;
+        } else {
+            if s.min < d.min {
+                d.min = s.min;
+            }
+            if s.max > d.max {
+                d.max = s.max;
+            }
         }
+        d.k = d.k.max(s.k);
+        d.n += s.n;
+        d.nlevels = nl as u8;
+        d.tcap = kll_total_cap(u32::from(d.k), nl);
+        kll_compress(d);
     }
-    d.k = d.k.max(s.k);
-    d.n += s.n;
-    d.nlevels = nl as u8;
-    d.tcap = kll_total_cap(u32::from(d.k), nl);
-    // SAFETY: `d` is valid and initialized.
-    unsafe { kll_compress(d) };
 }
 
 /// # Safety

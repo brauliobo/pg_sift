@@ -82,7 +82,7 @@ fn scale_cube_stats(
     }
 }
 
-unsafe fn stored_equiv(
+fn stored_equiv(
     spec: &CSiftAggSpec,
     cube: &CSiftPreaggCubeDesc,
     cells: f64,

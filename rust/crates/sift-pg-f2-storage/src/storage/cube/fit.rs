@@ -163,41 +163,41 @@ pub unsafe fn sift_tstride_build(
     nrows: u32,
     out: *mut SiftTimeStrideC,
 ) -> u32 {
-    if nrows == 0 || out.is_null() {
-        return 0;
-    }
-    let ns = nrows.div_ceil(SIFT_TSTRIDE_ROWS as u32);
-    // SAFETY: `time` holds `nrows` entries when `nrows > 0`.
-    let times = unsafe { slice::from_raw_parts(time, nrows as usize) };
-    let nulls = if time_null.is_null() {
-        None
-    } else {
-        // SAFETY: `time_null` holds `nrows` entries.
-        Some(unsafe { slice::from_raw_parts(time_null, nrows as usize) })
-    };
-    for s in 0..ns {
-        let mut t = SiftTimeStrideC {
-            time_min: i64::MAX,
-            time_max: i64::MIN,
-        };
-        let start = (s * SIFT_TSTRIDE_ROWS as u32) as usize;
-        let end = (nrows as usize).min(((s + 1) * SIFT_TSTRIDE_ROWS as u32) as usize);
-        for i in start..end {
-            if nulls.is_some_and(|n| n[i] != 0) {
-                continue;
-            }
-            let v = times[i];
-            if v < t.time_min {
-                t.time_min = v;
-            }
-            if v > t.time_max {
-                t.time_max = v;
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if nrows == 0 || out.is_null() {
+            return 0;
         }
-        // SAFETY: `out` holds `ns` entries.
-        unsafe { ptr::write(out.add(s as usize), t) };
+        let ns = nrows.div_ceil(SIFT_TSTRIDE_ROWS as u32);
+        let times = slice::from_raw_parts(time, nrows as usize);
+        let nulls = if time_null.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(time_null, nrows as usize))
+        };
+        for s in 0..ns {
+            let mut t = SiftTimeStrideC {
+                time_min: i64::MAX,
+                time_max: i64::MIN,
+            };
+            let start = (s * SIFT_TSTRIDE_ROWS as u32) as usize;
+            let end = (nrows as usize).min(((s + 1) * SIFT_TSTRIDE_ROWS as u32) as usize);
+            for i in start..end {
+                if nulls.is_some_and(|n| n[i] != 0) {
+                    continue;
+                }
+                let v = times[i];
+                if v < t.time_min {
+                    t.time_min = v;
+                }
+                if v > t.time_max {
+                    t.time_max = v;
+                }
+            }
+            ptr::write(out.add(s as usize), t);
+        }
+        ns
     }
-    ns
 }
 
 #[cfg(feature = "host-pg")]
@@ -276,40 +276,39 @@ pub unsafe extern "C" fn sift_tstride_write(
     nstrides: *const u32,
     strides: *const *const SiftTimeStrideC,
 ) {
-    if out.is_null() {
-        return;
-    }
-    let ng = ngranules as usize;
-    let mut body: Vec<u8> = Vec::new();
-    let mut offs: Vec<u32> = Vec::with_capacity(ng + 1);
-    for g in 0..ng {
-        offs.push(body.len() as u32);
-        // SAFETY: `nstrides` and `strides` hold `ng` entries.
-        let ns = unsafe { *nstrides.add(g) };
-        if ns > 0 {
-            // SAFETY: `strides[g]` holds `ns` entries.
-            let st_slice = unsafe { slice::from_raw_parts(*strides.add(g), ns as usize) };
-            encode_tstride_block(&mut body, st_slice);
-        }
-    }
-    let data_len = body.len() as u32;
-    offs.push(data_len);
-
-    let mut sec = Vec::with_capacity(8 + offs.len() * 4 + body.len() + 16);
-    sec.extend_from_slice(&ngranules.to_le_bytes());
-    sec.extend_from_slice(&data_len.to_le_bytes());
-    for o in offs {
-        sec.extend_from_slice(&o.to_le_bytes());
-    }
-    while sec.len() % 8 != 0 {
-        sec.push(0);
-    }
-    sec.extend_from_slice(&body);
-    while sec.len() % 8 != 0 {
-        sec.push(0);
-    }
-    // SAFETY: appends assembled section bytes into PG `StringInfo`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if out.is_null() {
+            return;
+        }
+        let ng = ngranules as usize;
+        let mut body: Vec<u8> = Vec::new();
+        let mut offs: Vec<u32> = Vec::with_capacity(ng + 1);
+        for g in 0..ng {
+            offs.push(body.len() as u32);
+            let ns = *nstrides.add(g);
+            if ns > 0 {
+                let st_slice = slice::from_raw_parts(*strides.add(g), ns as usize);
+                encode_tstride_block(&mut body, st_slice);
+            }
+        }
+        let data_len = body.len() as u32;
+        offs.push(data_len);
+
+        let mut sec = Vec::with_capacity(8 + offs.len() * 4 + body.len() + 16);
+        sec.extend_from_slice(&ngranules.to_le_bytes());
+        sec.extend_from_slice(&data_len.to_le_bytes());
+        for o in offs {
+            sec.extend_from_slice(&o.to_le_bytes());
+        }
+        while sec.len() % 8 != 0 {
+            sec.push(0);
+        }
+        sec.extend_from_slice(&body);
+        while sec.len() % 8 != 0 {
+            sec.push(0);
+        }
+
         crate::pg::externs::appendBinaryStringInfo(
             out.cast(),
             sec.as_ptr().cast(),
@@ -402,38 +401,37 @@ pub unsafe extern "C" fn sift_tstride_read(
     out: *mut SiftTimeStrideC,
     n: *mut u32,
 ) -> bool {
-    if p.is_null() || out.is_null() || n.is_null() || len < 8 {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if p.is_null() || out.is_null() || n.is_null() || len < 8 {
+            return false;
+        }
+        let bytes = slice::from_raw_parts(p.cast::<u8>(), len as usize);
+        let ng = u32::from_le_bytes(bytes[0..4].try_into().unwrap_or([0; 4]));
+        let data_len = u32::from_le_bytes(bytes[4..8].try_into().unwrap_or([0; 4]));
+        let data_off = (8u64 + (u64::from(ng) + 1) * 4).div_ceil(8) * 8;
+        let aligned_data = u64::from(data_len).div_ceil(8) * 8;
+        if gidx >= ng || len != data_off.saturating_add(aligned_data) {
+            return false;
+        }
+        let off_a = 8 + (gidx as usize) * 4;
+        let off_b = off_a + 4;
+        let a = u32::from_le_bytes(bytes[off_a..off_a + 4].try_into().unwrap_or([0; 4]));
+        let b = u32::from_le_bytes(bytes[off_b..off_b + 4].try_into().unwrap_or([0; 4]));
+        if a > b || b > data_len {
+            return false;
+        }
+        *n = 0;
+        if a == b {
+            return true;
+        }
+        let out_slice = slice::from_raw_parts_mut(out, SIFT_GRANULE_STRIDES);
+        let start = (data_off as usize) + (a as usize);
+        let end = (data_off as usize) + (b as usize);
+        let Some(got) = decode_tstride_block(&bytes[start..end], out_slice) else {
+            return false;
+        };
+        *n = got;
+        true
     }
-    // SAFETY: `p` is readable for `len` bytes.
-    let bytes = unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) };
-    let ng = u32::from_le_bytes(bytes[0..4].try_into().unwrap_or([0; 4]));
-    let data_len = u32::from_le_bytes(bytes[4..8].try_into().unwrap_or([0; 4]));
-    let data_off = (8u64 + (u64::from(ng) + 1) * 4).div_ceil(8) * 8;
-    let aligned_data = u64::from(data_len).div_ceil(8) * 8;
-    if gidx >= ng || len != data_off.saturating_add(aligned_data) {
-        return false;
-    }
-    let off_a = 8 + (gidx as usize) * 4;
-    let off_b = off_a + 4;
-    let a = u32::from_le_bytes(bytes[off_a..off_a + 4].try_into().unwrap_or([0; 4]));
-    let b = u32::from_le_bytes(bytes[off_b..off_b + 4].try_into().unwrap_or([0; 4]));
-    if a > b || b > data_len {
-        return false;
-    }
-    // SAFETY: `n` is valid writable u32.
-    unsafe { *n = 0 };
-    if a == b {
-        return true;
-    }
-    // SAFETY: `out` holds `SIFT_GRANULE_STRIDES` writable entries.
-    let out_slice = unsafe { slice::from_raw_parts_mut(out, SIFT_GRANULE_STRIDES) };
-    let start = (data_off as usize) + (a as usize);
-    let end = (data_off as usize) + (b as usize);
-    let Some(got) = decode_tstride_block(&bytes[start..end], out_slice) else {
-        return false;
-    };
-    // SAFETY: `n` is valid writable u32.
-    unsafe { *n = got };
-    true
 }

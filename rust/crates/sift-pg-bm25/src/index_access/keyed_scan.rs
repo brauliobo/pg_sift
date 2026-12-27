@@ -338,7 +338,7 @@ pub(crate) fn keyed_search(ss: &mut CScanState) -> Result<(), SiftError> {
     keyed_close(ss)?;
     let row_bytes = bm25a_cscan_keyed_row_bytes(ss.info.nkeys);
     let need = (ss.keyed.kheld.max(0) as usize).saturating_mul(row_bytes);
-    let wm = unsafe { bm25a_work_mem_kb() };
+    let wm = bm25a_work_mem_kb();
     unsafe {
         host_result!(bm25a_budget_check_try(
             need,

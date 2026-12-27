@@ -128,9 +128,7 @@ pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
         unsafe { sift_pg_base::guard::run_ffi(eb, _f) }
     };
     // SAFETY: runs `f` under `ffi_guard!`, dropping all locals before any PG raise.
-    unsafe {
-        sift_pg_f2_storage::storage::common::pg_rs_call(ptr::null_mut(), body);
-    }
+    unsafe { sift_pg_f2_storage::storage::common::pg_rs_call(ptr::null_mut(), body) };
 }
 
 pub(crate) fn leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {

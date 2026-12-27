@@ -28,8 +28,7 @@ unsafe fn publish_opt_converted<S, T: Copy + From<S>>(
         return SIFT_TIER_OK;
     }
     let converted: Vec<T> = src.into_iter().map(T::from).collect();
-    // SAFETY: allocates in `CurrentMemoryContext`.
-    let out = unsafe { host_palloc_slice(&converted) };
+    let out = host_palloc_slice(&converted);
     if out.is_null() {
         // SAFETY: `err` is null or valid.
         return unsafe { write_tier_err(err, SIFT_TIER_E_ARG, "out of memory") };
@@ -46,26 +45,22 @@ pub unsafe fn sift_tier_obj_parse_header(
     hdr: *mut SiftRemotePartHeaderC,
     err: *mut SiftTierErrC,
 ) -> i32 {
-    if buf.is_null() || hdr.is_null() {
-        // SAFETY: `err` is null or valid.
-        return unsafe { write_tier_err(err, SIFT_TIER_E_ARG, "null header buffer") };
-    }
-    // SAFETY: `buf` holds at least 64 readable bytes.
-    let raw = unsafe { slice::from_raw_parts(buf.cast::<u8>(), RemotePartHeader::WIRE_SIZE) };
-    // Always populate `hdr` with raw fields just like C `memcpy(hdr, buf, sizeof(*hdr))`.
-    // SAFETY: `hdr` is valid writable storage.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        ptr::copy_nonoverlapping(raw.as_ptr(), hdr.cast::<u8>(), RemotePartHeader::WIRE_SIZE);
-    }
-    match parse_header(raw) {
-        Ok(parsed) => {
-            // SAFETY: `hdr` is valid writable storage.
-            unsafe { ptr::write(hdr, SiftRemotePartHeaderC::from(parsed)) };
-            SIFT_TIER_OK
+        if buf.is_null() || hdr.is_null() {
+            return write_tier_err(err, SIFT_TIER_E_ARG, "null header buffer");
         }
-        Err(e) => {
-            // SAFETY: `err` is null or valid.
-            unsafe { write_tier_err(err, map_tier_status(e.status), &e.msg) }
+        let raw = slice::from_raw_parts(buf.cast::<u8>(), RemotePartHeader::WIRE_SIZE);
+        // Always populate `hdr` with raw fields just like C `memcpy(hdr, buf, sizeof(*hdr))`.
+
+        ptr::copy_nonoverlapping(raw.as_ptr(), hdr.cast::<u8>(), RemotePartHeader::WIRE_SIZE);
+
+        match parse_header(raw) {
+            Ok(parsed) => {
+                ptr::write(hdr, SiftRemotePartHeaderC::from(parsed));
+                SIFT_TIER_OK
+            }
+            Err(e) => write_tier_err(err, map_tier_status(e.status), &e.msg),
         }
     }
 }
@@ -78,36 +73,30 @@ pub unsafe fn sift_tier_obj_parse_tail(
     ranges: *mut *mut SiftRemoteRangeC,
     err: *mut SiftTierErrC,
 ) -> i32 {
-    if tail.is_null() || ranges.is_null() {
-        // SAFETY: `err` is null or valid.
-        return unsafe { write_tier_err(err, SIFT_TIER_E_ARG, "null tail argument") };
-    }
-    let h = RemotePartHeader::from(&*hdr);
-    let tail_len = (h.nranges as usize) * RemoteRange::WIRE_SIZE + RemoteFooter::WIRE_SIZE;
-    // SAFETY: `tail` is readable for `tail_len` bytes.
-    let tail_bytes = unsafe { slice::from_raw_parts(tail.cast::<u8>(), tail_len) };
-    // SAFETY: initializes `*ranges = NULL`.
-    unsafe { *ranges = ptr::null_mut() };
-    match parse_base_tail(&h, tail_bytes) {
-        Ok(parsed) => {
-            if parsed.is_empty() {
-                return SIFT_TIER_OK;
-            }
-            let converted: Vec<SiftRemoteRangeC> =
-                parsed.into_iter().map(SiftRemoteRangeC::from).collect();
-            // SAFETY: allocates output ranges in `CurrentMemoryContext`.
-            let out = unsafe { host_palloc_slice(&converted) };
-            if out.is_null() {
-                // SAFETY: `err` is null or valid.
-                return unsafe { write_tier_err(err, SIFT_TIER_E_ARG, "out of memory") };
-            }
-            // SAFETY: `ranges` is valid writable pointer.
-            unsafe { *ranges = out };
-            SIFT_TIER_OK
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if tail.is_null() || ranges.is_null() {
+            return write_tier_err(err, SIFT_TIER_E_ARG, "null tail argument");
         }
-        Err(e) => {
-            // SAFETY: `err` is null or valid.
-            unsafe { write_tier_err(err, map_tier_status(e.status), &e.msg) }
+        let h = RemotePartHeader::from(&*hdr);
+        let tail_len = (h.nranges as usize) * RemoteRange::WIRE_SIZE + RemoteFooter::WIRE_SIZE;
+        let tail_bytes = slice::from_raw_parts(tail.cast::<u8>(), tail_len);
+        *ranges = ptr::null_mut();
+        match parse_base_tail(&h, tail_bytes) {
+            Ok(parsed) => {
+                if parsed.is_empty() {
+                    return SIFT_TIER_OK;
+                }
+                let converted: Vec<SiftRemoteRangeC> =
+                    parsed.into_iter().map(SiftRemoteRangeC::from).collect();
+                let out = host_palloc_slice(&converted);
+                if out.is_null() {
+                    return write_tier_err(err, SIFT_TIER_E_ARG, "out of memory");
+                }
+                *ranges = out;
+                SIFT_TIER_OK
+            }
+            Err(e) => write_tier_err(err, map_tier_status(e.status), &e.msg),
         }
     }
 }
@@ -125,7 +114,7 @@ pub unsafe fn sift_tier_obj_parse_v2_root(
     root_entries: *mut *mut SiftRemoteIdxEntryC,
     err: *mut SiftTierErrC,
 ) -> i32 {
-    // SAFETY: zero output pointers when non-null.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !image.is_null() {
             *image = ptr::null_mut();
@@ -136,32 +125,24 @@ pub unsafe fn sift_tier_obj_parse_v2_root(
         if !root_entries.is_null() {
             *root_entries = ptr::null_mut();
         }
-    }
-    if buf.is_null() || ref_p.is_null() || hdr.is_null() || image.is_null() || rmeta.is_null() {
-        // SAFETY: `err` is null or valid.
-        return unsafe { write_tier_err(err, SIFT_TIER_E_ARG, "null v2 root argument") };
-    }
-    // SAFETY: `buf` is readable for `len` bytes; `ref_p` is valid.
-    let (raw, wire_ref) = unsafe {
-        (
+
+        if buf.is_null() || ref_p.is_null() || hdr.is_null() || image.is_null() || rmeta.is_null() {
+            return write_tier_err(err, SIFT_TIER_E_ARG, "null v2 root argument");
+        }
+        let (raw, wire_ref) = (
             slice::from_raw_parts(buf.cast::<u8>(), len as usize),
             (*ref_p).to_wire(),
-        )
-    };
-    let parsed = match parse_v2_root(raw, &wire_ref) {
-        Ok(r) => r,
-        Err(e) => {
-            // SAFETY: `err` is null or valid.
-            return unsafe { write_tier_err(err, map_tier_status(e.status), &e.msg) };
-        }
-    };
-    // SAFETY: `hdr` and `rmeta` are valid writable storage.
-    unsafe {
+        );
+        let parsed = match parse_v2_root(raw, &wire_ref) {
+            Ok(r) => r,
+            Err(e) => {
+                return write_tier_err(err, map_tier_status(e.status), &e.msg);
+            }
+        };
+
         ptr::write(hdr, SiftRemotePartHeaderC::from(parsed.header));
         ptr::write(rmeta, SiftRemoteRootMetaC::from(parsed.root_meta));
-    }
-    // SAFETY: publishes inline ranges and root entries into caller outputs.
-    unsafe {
+
         let st = publish_opt_converted(parsed.inline_ranges, inline_ranges, err);
         if st != SIFT_TIER_OK {
             return st;
@@ -170,16 +151,14 @@ pub unsafe fn sift_tier_obj_parse_v2_root(
         if st != SIFT_TIER_OK {
             return st;
         }
+
+        let img_ptr = host_palloc_copy(&parsed.image);
+        if img_ptr.is_null() {
+            return write_tier_err(err, SIFT_TIER_E_ARG, "out of memory");
+        }
+        *image = img_ptr;
+        SIFT_TIER_OK
     }
-    // SAFETY: allocates `image` copy in `CurrentMemoryContext`.
-    let img_ptr = unsafe { host_palloc_copy(&parsed.image) };
-    if img_ptr.is_null() {
-        // SAFETY: `err` is null or valid.
-        return unsafe { write_tier_err(err, SIFT_TIER_E_ARG, "out of memory") };
-    }
-    // SAFETY: `image` is valid writable pointer.
-    unsafe { *image = img_ptr };
-    SIFT_TIER_OK
 }
 
 unsafe fn publish_idx_items<S, T: Copy + From<S>>(
@@ -214,35 +193,25 @@ pub unsafe fn sift_tier_obj_parse_v2_idx_block(
     items_out: *mut *mut c_void,
     err: *mut SiftTierErrC,
 ) -> i32 {
-    // SAFETY: initialize output pointers when non-null.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        if !nentries.is_null() {
-            *nentries = 0;
-        }
+        sift_pg_base::guard::write_opt(nentries, 0);
         if !items_out.is_null() {
             *items_out = ptr::null_mut();
         }
-    }
-    if buf.is_null() || nentries.is_null() || items_out.is_null() {
-        // SAFETY: `err` is null or valid.
-        return unsafe { write_tier_err(err, SIFT_TIER_E_ARG, "null v2 idx block argument") };
-    }
-    // SAFETY: `buf` is readable for `len` bytes.
-    let raw = unsafe { slice::from_raw_parts(buf.cast::<u8>(), len as usize) };
-    match parse_v2_idx_block(raw, expected_level, expected_crc, stream_len) {
-        Ok(ParsedV2IdxBlock::Leaf(ranges)) => {
-            // SAFETY: allocates converted leaf ranges in `CurrentMemoryContext`.
-            unsafe { publish_idx_items::<_, SiftRemoteRangeC>(ranges, nentries, items_out, err) }
+
+        if buf.is_null() || nentries.is_null() || items_out.is_null() {
+            return write_tier_err(err, SIFT_TIER_E_ARG, "null v2 idx block argument");
         }
-        Ok(ParsedV2IdxBlock::Interior(entries)) => {
-            // SAFETY: allocates converted interior entries in `CurrentMemoryContext`.
-            unsafe {
+        let raw = slice::from_raw_parts(buf.cast::<u8>(), len as usize);
+        match parse_v2_idx_block(raw, expected_level, expected_crc, stream_len) {
+            Ok(ParsedV2IdxBlock::Leaf(ranges)) => {
+                publish_idx_items::<_, SiftRemoteRangeC>(ranges, nentries, items_out, err)
+            }
+            Ok(ParsedV2IdxBlock::Interior(entries)) => {
                 publish_idx_items::<_, SiftRemoteIdxEntryC>(entries, nentries, items_out, err)
             }
-        }
-        Err(e) => {
-            // SAFETY: `err` is null or valid.
-            unsafe { write_tier_err(err, map_tier_status(e.status), &e.msg) }
+            Err(e) => write_tier_err(err, map_tier_status(e.status), &e.msg),
         }
     }
 }

@@ -30,73 +30,71 @@ pub unsafe fn sift_r3_pred_key_value_try(
     out_v: *mut SiftColValue,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { ptr::write_bytes(out_v, 0, 1) };
-    let v = unsafe { &mut *out_v };
-    match argtype {
-        INT2OID => v.v.i = d as i16 as i64,
-        INT4OID | DATEOID => v.v.i = d as i32 as i64,
-        INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => v.v.i = d as i64,
-        BOOLOID => v.v.i = ((d & 0xff) != 0) as i64,
-        FLOAT4OID => v.v.f = sift_pg_base::pg::float4::wide(f32::from_bits(d as u32)),
-        FLOAT8OID => v.v.f = f64::from_bits(d as u64),
-        TEXTOID | VARCHAROID | BYTEAOID => {
-            let mut c_i1: i64 = 0;
-            let mut c_p0 = ptr::null_mut();
-            crate::try_status!(unsafe {
-                access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, err)
-            });
-            v.v.s = c_p0.cast();
-            v.len = c_i1 as u32;
-        }
-        BPCHAROID => {
-            let mut c_i1: i64 = 0;
-            let mut c_p0 = ptr::null_mut();
-            crate::try_status!(unsafe {
-                access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, err)
-            });
-            let mut s: *const c_char = c_p0.cast();
-            let mut len = unsafe { sift_rs_col_bpchar_trimmed_len(s, c_i1 as c_int) };
-            let mut mc_res: i64 = 0;
-            crate::try_status!(unsafe {
-                access::sift_cm_text_length(s as *mut c_void, len as i64, &mut mc_res, err)
-            });
-            let pad = sift_rs_col_bpchar_pad_spaces(typmod, mc_res as c_int);
-            if pad > 0 {
-                let mut buf = ptr::null_mut();
-                crate::try_status!(unsafe {
-                    sift_cpg_palloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        ptr::write_bytes(out_v, 0, 1);
+        let v = &mut *out_v;
+        match argtype {
+            INT2OID => v.v.i = d as i16 as i64,
+            INT4OID | DATEOID => v.v.i = d as i32 as i64,
+            INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => v.v.i = d as i64,
+            BOOLOID => v.v.i = ((d & 0xff) != 0) as i64,
+            FLOAT4OID => v.v.f = sift_pg_base::pg::float4::wide(f32::from_bits(d as u32)),
+            FLOAT8OID => v.v.f = f64::from_bits(d as u64),
+            TEXTOID | VARCHAROID | BYTEAOID => {
+                let mut c_i1: i64 = 0;
+                let mut c_p0 = ptr::null_mut();
+                crate::try_status!(access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, err));
+                v.v.s = c_p0.cast();
+                v.len = c_i1 as u32;
+            }
+            BPCHAROID => {
+                let mut c_i1: i64 = 0;
+                let mut c_p0 = ptr::null_mut();
+                crate::try_status!(access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, err));
+                let mut s: *const c_char = c_p0.cast();
+                let mut len = sift_rs_col_bpchar_trimmed_len(s, c_i1 as c_int);
+                let mut mc_res: i64 = 0;
+                crate::try_status!(access::sift_cm_text_length(
+                    s as *mut c_void,
+                    len as i64,
+                    &mut mc_res,
+                    err
+                ));
+                let pad = sift_rs_col_bpchar_pad_spaces(typmod, mc_res as c_int);
+                if pad > 0 {
+                    let mut buf = ptr::null_mut();
+                    crate::try_status!(sift_cpg_palloc(
                         sift_cpg_mcxt_current().cast(),
                         (len + pad) as usize,
                         false,
                         &mut buf,
                         err,
-                    )
-                });
-                unsafe {
+                    ));
+
                     ptr::copy_nonoverlapping(s.cast::<u8>(), buf.cast::<u8>(), len as usize);
                     ptr::write_bytes(buf.cast::<u8>().add(len as usize), b' ', pad as usize);
+
+                    s = buf.cast();
+                    len += pad;
                 }
-                s = buf.cast();
-                len += pad;
+                v.v.s = s;
+                v.len = len as u32;
             }
-            v.v.s = s;
-            v.len = len as u32;
+            UUIDOID => {
+                v.v.s = d as *const c_char;
+                v.len = 16;
+            }
+            _ => {
+                let msg = std::ffi::CString::new(std::format!(
+                    "sift_col: no scan on a key of type {argtype}"
+                ))
+                .unwrap();
+                return sift_r3_raise_err_try(0, msg.as_ptr(), ptr::null(), ptr::null(), err);
+            }
         }
-        UUIDOID => {
-            v.v.s = d as *const c_char;
-            v.len = 16;
-        }
-        _ => {
-            let msg = std::ffi::CString::new(std::format!(
-                "sift_col: no scan on a key of type {argtype}"
-            ))
-            .unwrap();
-            return unsafe {
-                sift_r3_raise_err_try(0, msg.as_ptr(), ptr::null(), ptr::null(), err)
-            };
-        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub unsafe fn sift_r3_pred_numeric_fits_try(
@@ -150,19 +148,18 @@ pub unsafe fn sift_r3_pred_shape_test_try(
     out_test: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut buf = ptr::null_mut();
-    crate::try_status!(unsafe {
-        sift_cpg_palloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut buf = ptr::null_mut();
+        crate::try_status!(sift_cpg_palloc(
             sift_cpg_mcxt_current().cast(),
             core::mem::size_of::<SiftColWTest>(),
             false,
             &mut buf,
             err,
-        )
-    });
-    let nul = false;
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
+        ));
+        let nul = false;
+        let st = crate::guard::run_ffi(err, || {
             crate::host::f1::sift_rs_colw_test(
                 def,
                 coltype,
@@ -173,12 +170,12 @@ pub unsafe fn sift_r3_pred_shape_test_try(
                 sift_cpg_mcxt_current(),
                 buf.cast(),
             )
-        })
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *out_test = buf.cast() };
+        });
+        if st == SiftStatus::Ok {
+            *out_test = buf.cast();
+        }
+        st
     }
-    st
 }
 
 pub unsafe fn sift_r3_pred_text_datum_bytes_try(
@@ -207,72 +204,69 @@ pub unsafe fn sift_r3_pred_or_consts_try(
     out_var: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c_b0: bool = false;
-    let mut c_p2 = ptr::null_mut();
-    let mut c_u0: u64 = 0;
-    let mut c_u1: u64 = 0;
-    crate::try_status!(unsafe {
-        access::sift_cm_or_constant(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut c_b0: bool = false;
+        let mut c_p2 = ptr::null_mut();
+        let mut c_u0: u64 = 0;
+        let mut c_u1: u64 = 0;
+        crate::try_status!(access::sift_cm_or_constant(
             q as *mut c_void,
             &mut c_p2,
             &mut c_b0,
             &mut c_u0,
             &mut c_u1,
             err,
-        )
-    });
-    if c_p2.is_null() {
-        unsafe { *out_var = ptr::null() };
-        return SiftStatus::Ok;
-    }
-    unsafe {
+        ));
+        if c_p2.is_null() {
+            *out_var = ptr::null();
+            return SiftStatus::Ok;
+        }
+
         *opno = c_u0 as u32;
         *out_var = c_p2;
-    }
-    if c_b0 {
-        let mut p = ptr::null_mut();
-        crate::try_status!(unsafe {
-            sift_cpg_palloc(
+
+        if c_b0 {
+            let mut p = ptr::null_mut();
+            crate::try_status!(sift_cpg_palloc(
                 sift_cpg_mcxt_current().cast(),
                 core::mem::size_of::<usize>(),
                 false,
                 &mut p,
                 err,
-            )
-        });
-        unsafe {
+            ));
+
             *p.cast::<usize>() = c_u1 as usize;
             *vals = p.cast();
             *nvals = 1;
+
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    let mut elemtype = 0u32;
-    let mut el = ptr::null_mut();
-    let mut nl = ptr::null_mut();
-    let mut n = 0;
-    crate::try_status!(unsafe {
-        sift_r3_pred_deconstruct_array_try(
+        let mut elemtype = 0u32;
+        let mut el = ptr::null_mut();
+        let mut nl = ptr::null_mut();
+        let mut n = 0;
+        crate::try_status!(sift_r3_pred_deconstruct_array_try(
             c_u1 as usize,
             &mut elemtype,
             &mut el,
             &mut nl,
             &mut n,
             err,
-        )
-    });
-    let mut out_n = 0usize;
-    for i in 0..n as usize {
-        if !unsafe { *nl.add(i) } {
-            unsafe { *el.add(out_n) = *el.add(i) };
-            out_n += 1;
+        ));
+        let mut out_n = 0usize;
+        for i in 0..n as usize {
+            if !*nl.add(i) {
+                *el.add(out_n) = *el.add(i);
+                out_n += 1;
+            }
         }
-    }
-    unsafe {
+
         *vals = el;
         *nvals = out_n as c_int;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub unsafe fn sift_r3_pred_key_leaf_try(

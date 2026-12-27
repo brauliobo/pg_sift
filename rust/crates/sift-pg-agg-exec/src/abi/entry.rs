@@ -594,9 +594,7 @@ pub unsafe extern "C" fn sift_agg_tid_mask(
 }
 
 pub unsafe fn sift_wide_batch_init(wb: *mut CSiftWideBatch, cx: *mut HostMemCtx, rows: u16) {
-    unsafe {
-        crate::common::pg_run_void(|| wide_batch_init(wb, cx, rows));
-    }
+    unsafe { crate::common::pg_run_void(|| wide_batch_init(wb, cx, rows)) };
 }
 
 pub unsafe fn sift_wide_batch_build(
@@ -607,9 +605,7 @@ pub unsafe fn sift_wide_batch_build(
     sl: *const u16,
     n: u16,
 ) {
-    unsafe {
-        crate::common::pg_run_void(|| wide_batch_build(wb, ki, nk, kv, sl, n));
-    }
+    unsafe { crate::common::pg_run_void(|| wide_batch_build(wb, ki, nk, kv, sl, n)) };
 }
 
 pub unsafe fn sift_wide_batch_upsert(
@@ -618,9 +614,7 @@ pub unsafe fn sift_wide_batch_upsert(
     n: u16,
     sl: *mut *mut CSiftAggSlot64,
 ) {
-    unsafe {
-        crate::common::pg_run_void(|| wide_batch_upsert(ht, wb, n, sl));
-    }
+    unsafe { crate::common::pg_run_void(|| wide_batch_upsert(ht, wb, n, sl)) };
 }
 
 pub unsafe fn sift_wide_dict_upsert(
@@ -652,9 +646,7 @@ pub unsafe fn sift_str_batch_upsert(
     h: *mut u64,
     s: *mut *mut CSiftAggSlot64,
 ) {
-    unsafe {
-        crate::common::pg_run_void(|| str_batch_upsert(ht, kv, sl, n, h, s));
-    }
+    unsafe { crate::common::pg_run_void(|| str_batch_upsert(ht, kv, sl, n, h, s)) };
 }
 
 pub unsafe fn group_sets_settle(g: *mut CSiftAggGroup) {

@@ -46,7 +46,7 @@ fn sift_col_def_value_lanes_rs(d: &CColDef) -> usize {
 }
 
 #[inline]
-unsafe fn f2as_leaf_val_rs(cv: &CColView, r: usize) -> CColValue {
+fn f2as_leaf_val_rs(cv: &CColView, r: usize) -> CColValue {
     let mut v = MaybeUninit::<CColValue>::zeroed();
     let p = v.as_mut_ptr().cast::<c_void>();
     unsafe {
@@ -87,22 +87,22 @@ unsafe fn f2_num_exc_datum_err(
     d: &mut usize,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let hr = unsafe { &*cv };
-    if def.r#type != SIFT_COLT_NUMERIC
-        || hr.tag.is_null()
-        || unsafe { *hr.tag.add(r as usize) } == 0
-    {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let hr = &*cv;
+        if def.r#type != SIFT_COLT_NUMERIC || hr.tag.is_null() || *hr.tag.add(r as usize) == 0 {
+            return false;
+        }
+        let old = f2_mcxt_switch(cx);
+        let mut req = SiftF2AsPgReq::default().i(1, r).p(0, cv.cast_mut());
+        let st = sift_f2as_numeric_exception(&mut req, err);
+        let _ = f2_mcxt_switch(old);
+        if st != SiftStatus::Ok {
+            return false;
+        }
+        *d = req.u64s[0] as usize;
+        true
     }
-    let old = unsafe { f2_mcxt_switch(cx) };
-    let mut req = SiftF2AsPgReq::default().i(1, r).p(0, cv.cast_mut());
-    let st = unsafe { sift_f2as_numeric_exception(&mut req, err) };
-    let _ = unsafe { f2_mcxt_switch(old) };
-    if st != SiftStatus::Ok {
-        return false;
-    }
-    *d = req.u64s[0] as usize;
-    true
 }
 
 #[inline]
@@ -154,26 +154,27 @@ unsafe fn f2_table_datum_err(
     d: *mut usize,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let c = unsafe { &*cv };
-    let ru = r as usize;
-    if unsafe { *c.isnull.add(ru) } {
-        return unsafe { f2_num_exc_datum_err(&*(def), cv, r, cx, &mut *(d), err) };
-    }
-    if c.kind == SIFT_CELL_INT {
-        let iv = unsafe { *c.i.add(ru) };
-        if unsafe { (*def).r#type } == SIFT_COLT_NUMERIC {
-            let old = unsafe { f2_mcxt_switch(cx) };
-            let mut req = SiftF2AsPgReq::default()
-                .i(1, i32::from(unsafe { (*def).scale }))
-                .i64v(0, iv);
-            let st = unsafe { sift_f2as_key_numeric(&mut req, err) };
-            let _ = unsafe { f2_mcxt_switch(old) };
-            if st != SiftStatus::Ok {
-                return false;
-            }
-            unsafe { *d = req.u64s[0] as usize };
-        } else {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let c = &*cv;
+        let ru = r as usize;
+        if *c.isnull.add(ru) {
+            return f2_num_exc_datum_err(&*(def), cv, r, cx, &mut *(d), err);
+        }
+        if c.kind == SIFT_CELL_INT {
+            let iv = *c.i.add(ru);
+            if { (*def).r#type } == SIFT_COLT_NUMERIC {
+                let old = f2_mcxt_switch(cx);
+                let mut req = SiftF2AsPgReq::default()
+                    .i(1, i32::from((*def).scale))
+                    .i64v(0, iv);
+                let st = sift_f2as_key_numeric(&mut req, err);
+                let _ = f2_mcxt_switch(old);
+                if st != SiftStatus::Ok {
+                    return false;
+                }
+                *d = req.u64s[0] as usize;
+            } else {
                 *d = match typlen {
                     1 => (iv as u8) as usize,
                     2 => (iv as u16) as usize,
@@ -181,40 +182,38 @@ unsafe fn f2_table_datum_err(
                     _ => iv as usize,
                 };
             }
-        }
-    } else if c.kind == SIFT_CELL_F8 {
-        let fv = unsafe { *c.f.add(ru) };
-        unsafe {
+        } else if c.kind == SIFT_CELL_F8 {
+            let fv = *c.f.add(ru);
+
             *d = if typid == FLOAT4OID {
                 f4_to_datum(fv)
             } else {
                 fv.to_bits() as usize
             };
-        }
-    } else if bare && (c.tag.is_null() || unsafe { *c.tag.add(ru) } != SIFT_COLTAG_WIDE_BLOB) {
-        let mut req = SiftF2AsPgReq::default()
-            .u(0, typid)
-            .p(0, unsafe { *c.s.add(ru) }.cast_mut())
-            .u(1, unsafe { *c.slen.add(ru) })
-            .p(1, cx);
-        if unsafe { sift_f2as_bare_datum(&mut req, err) } != SiftStatus::Ok {
-            return false;
-        }
-        unsafe { *d = req.u64s[0] as usize };
-    } else {
-        let slen = unsafe { *c.slen.add(ru) } as usize;
-        let dst = unsafe { f2_palloc_in(cx, slen, false, err) };
-        if crate::common::err_failed(err) {
-            return false;
-        }
-        unsafe {
+        } else if bare && (c.tag.is_null() || *c.tag.add(ru) != SIFT_COLTAG_WIDE_BLOB) {
+            let mut req = SiftF2AsPgReq::default()
+                .u(0, typid)
+                .p(0, (*c.s.add(ru)).cast_mut())
+                .u(1, *c.slen.add(ru))
+                .p(1, cx);
+            if sift_f2as_bare_datum(&mut req, err) != SiftStatus::Ok {
+                return false;
+            }
+            *d = req.u64s[0] as usize;
+        } else {
+            let slen = (*c.slen.add(ru)) as usize;
+            let dst = f2_palloc_in(cx, slen, false, err);
+            if crate::common::err_failed(err) {
+                return false;
+            }
+
             if slen > 0 {
                 ptr::copy_nonoverlapping((*c.s.add(ru)).cast::<u8>(), dst.cast::<u8>(), slen);
             }
             *d = dst as usize;
         }
+        true
     }
-    true
 }
 
 #[unsafe(no_mangle)]
@@ -327,30 +326,30 @@ struct F2AsHybridArg {
 }
 
 pub(crate) unsafe fn f2as_hybrid_sink_rs(arg: *mut c_void, b_p: *mut c_void) {
-    let (a, b) = unsafe { (&mut *arg.cast::<F2AsHybridArg>(), &*b_p.cast::<CF2Batch>()) };
-    let mut hb = [0u8; 80]; // SiftHybridBatch == 80 bytes
-    let hbp = hb.as_mut_ptr().cast::<c_void>();
-    if a.table {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (a, b) = (&mut *arg.cast::<F2AsHybridArg>(), &*b_p.cast::<CF2Batch>());
+        let mut hb = [0u8; 80]; // SiftHybridBatch == 80 bytes
+        let hbp = hb.as_mut_ptr().cast::<c_void>();
+        if a.table {
             wr_off(hbp, 0, b.tid);
             wr_off(hbp, 8, b.live);
             wr_off(hbp, 32, b.n);
             wr_off(hbp, 44, true); // exact_vis
             wr_off(hbp, 64, b.views);
             (a.sink)(a.arg, hbp);
+
+            return;
         }
-        return;
-    }
-    let words = ((b.n.max(0) as usize) + 63) / 64;
-    let mut eb = SiftErrBuf::zeroed();
-    let any =
-        unsafe { f2_palloc_in(ptr::null_mut(), words.max(1) * 8, false, &mut eb) }.cast::<u64>();
-    if crate::common::err_failed(&eb) {
-        unsafe { pg_rs_call(ptr::null_mut(), |_| crate::common::err_status(&eb)) };
-        return;
-    }
-    let mut vr = SiftF2AsPgReq::sub(8).ptrs((a.vis.as_mut_ptr(), b.part.cast_mut()));
-    unsafe {
+        let words = ((b.n.max(0) as usize) + 63) / 64;
+        let mut eb = SiftErrBuf::zeroed();
+        let any = f2_palloc_in(ptr::null_mut(), words.max(1) * 8, false, &mut eb).cast::<u64>();
+        if crate::common::err_failed(&eb) {
+            pg_rs_call(ptr::null_mut(), |_| crate::common::err_status(&eb));
+            return;
+        }
+        let mut vr = SiftF2AsPgReq::sub(8).ptrs((a.vis.as_mut_ptr(), b.part.cast_mut()));
+
         pg_rs_call(ptr::null_mut(), |e| f2_op_err(10, &mut vr, e));
         for w in 0..words {
             *any.add(w) = *b.live.add(w) | *b.maybe.add(w);
@@ -393,7 +392,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
         _pad: [0; 7],
         vis: [0; 19],
     };
-    let cbs = unsafe { cbs_main() };
+    let cbs = cbs_main();
     let hybrid_cb = cbs[5]; // f2as_hybrid_sink_cb
     if a.table {
         let q: *const c_void = unsafe { rd_off(s, 112) };

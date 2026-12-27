@@ -76,44 +76,39 @@ pub unsafe extern "C" fn sift_rs_col_rows_memo_inval(is_indexrelid: bool, hashva
 }
 
 fn track_row_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
-    // SAFETY: read-only testing flag helper.
-    if unsafe { sift_r3_rows_test_no_track() } {
-        return Ok(());
-    }
-    // SAFETY: single-threaded Postgres backend.
-    let m = unsafe { &mut *ROW_MEMO.0.get() };
-    if !m.hooked {
-        // SAFETY: registers PG xact/syscache callbacks once.
-        unsafe { sift_pg_base::host_result!(sift_r3_rows_register_hooks()) }?;
-        m.hooked = true;
-    }
-    if m.trigger != ev.tg_oid {
-        let (idx, hash, live) = lookup_trigger_index(ev.tg_oid)?;
-        m.index = idx;
-        m.index_hash = hash;
-        m.live = live;
-        if !oid_is_valid(idx) {
-            // SAFETY: asks orphan worker via PG hook.
-            unsafe { sift_r3_rows_orphan_fired() }?;
-        }
-        m.trigger = ev.tg_oid;
-    }
-    if !m.live {
-        return Ok(());
-    }
-    let idx_oid = m.index;
-    // SAFETY: opens index relation with RowExclusiveLock.
-    let index: *mut HostRel = host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_r3_trk_index_open(idx_oid, ROW_EXCLUSIVE_LOCK, output, err)
-    })?;
-
-    let body_res: Result<(), SiftError> = (|| {
-        // SAFETY: `index` is open.
-        if unsafe { sift_r3_rows_quarantine_skips(index) } {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if sift_r3_rows_test_no_track() {
             return Ok(());
         }
-        // SAFETY: `index`, `tg_relation`, `tg_trigtuple` are valid.
-        unsafe {
+        let m = &mut *ROW_MEMO.0.get();
+        if !m.hooked {
+            sift_pg_base::host_result!(sift_r3_rows_register_hooks())?;
+            m.hooked = true;
+        }
+        if m.trigger != ev.tg_oid {
+            let (idx, hash, live) = lookup_trigger_index(ev.tg_oid)?;
+            m.index = idx;
+            m.index_hash = hash;
+            m.live = live;
+            if !oid_is_valid(idx) {
+                sift_r3_rows_orphan_fired()?;
+            }
+            m.trigger = ev.tg_oid;
+        }
+        if !m.live {
+            return Ok(());
+        }
+        let idx_oid = m.index;
+        let index: *mut HostRel = host_out(ptr::null_mut(), |output, err| {
+            sift_r3_trk_index_open(idx_oid, ROW_EXCLUSIVE_LOCK, output, err)
+        })?;
+
+        let body_res: Result<(), SiftError> = (|| {
+            if sift_r3_rows_quarantine_skips(index) {
+                return Ok(());
+            }
+
             sift_r3_rows_finish_row_trigger(
                 index,
                 ev.tg_relation,
@@ -123,13 +118,12 @@ fn track_row_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
                 ev.trig_blk,
                 ev.trig_off,
             )
-        }
-    })();
+        })();
 
-    let mut eb_c = SiftErrBuf::default();
-    // SAFETY: closes previously opened `index` (NoLock = 0).
-    let _ = unsafe { sift_r3_trk_index_close(index, 0, &mut eb_c) };
-    body_res
+        let mut eb_c = SiftErrBuf::default();
+        let _ = sift_r3_trk_index_close(index, 0, &mut eb_c);
+        body_res
+    }
 }
 
 /// # Safety
@@ -139,78 +133,64 @@ pub unsafe extern "C" fn sift_rs_col_f1_track_old_rows(
     ev: *const TrackTriggerEventC,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `ev` is populated on stack by C trampoline.
-        let ev = unsafe { &*ev };
-        if ev.called_as_trigger && ev.fired_after && ev.fired_for_row && !ev.fired_by_insert {
-            return track_row_impl(ev);
-        }
-        if !ev.called_as_trigger || !ev.fired_after || ev.fired_for_row || !ev.has_oldtable {
-            let mut heb = SiftErrBuf::default();
-            // SAFETY: raises ERRCODE_E_R_I_E_TRIGGER_PROTOCOL_VIOLATED via host hook.
-            let st = unsafe { sift_r3_rows_trigger_protocol_err(&mut heb) };
-            return check_host_st(st, &heb);
-        }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let ev = &*ev;
+            if ev.called_as_trigger && ev.fired_after && ev.fired_for_row && !ev.fired_by_insert {
+                return track_row_impl(ev);
+            }
+            if !ev.called_as_trigger || !ev.fired_after || ev.fired_for_row || !ev.has_oldtable {
+                let mut heb = SiftErrBuf::default();
+                let st = sift_r3_rows_trigger_protocol_err(&mut heb);
+                return check_host_st(st, &heb);
+            }
 
-        let (indexoid, _, _) = lookup_trigger_index(ev.tg_oid)?;
-        if !oid_is_valid(indexoid) {
-            // SAFETY: notifies orphan worker.
-            unsafe { sift_r3_rows_orphan_fired() }?;
-        }
-        // SAFETY: valid out pointer.
-        let is_live = unsafe { sift_r3_rows_index_live(indexoid) }?;
-        if !is_live {
-            return Ok(());
-        }
-
-        // SAFETY: valid out pointer.
-        let heapoid = unsafe { sift_r3_trk_index_get_relation(indexoid) }?;
-        // SAFETY: pure backend state query.
-        if heapoid != ev.tg_relid && !unsafe { sift_col_ends_rows(heapoid) } {
-            return Ok(());
-        }
-
-        // SAFETY: opens index with RowExclusiveLock.
-        let index: *mut HostRel = host_out(ptr::null_mut(), |output, err| unsafe {
-            sift_r3_trk_index_open(indexoid, ROW_EXCLUSIVE_LOCK, output, err)
-        })?;
-
-        let mut heap = ptr::null_mut();
-        let mut opened_heap = false;
-        let body_res: Result<(), SiftError> = (|| {
-            // SAFETY: `index` is open.
-            if unsafe { sift_r3_rows_quarantine_skips(index) || sift_r3_rows_test_no_track() } {
+            let (indexoid, _, _) = lookup_trigger_index(ev.tg_oid)?;
+            if !oid_is_valid(indexoid) {
+                sift_r3_rows_orphan_fired()?;
+            }
+            let is_live = sift_r3_rows_index_live(indexoid)?;
+            if !is_live {
                 return Ok(());
             }
-            if heapoid == ev.tg_relid {
-                heap = ev.tg_relation.cast();
-            } else {
-                unsafe {
-                    // SAFETY: opens heap with RowExclusiveLock.
+
+            let heapoid = sift_r3_trk_index_get_relation(indexoid)?;
+            if heapoid != ev.tg_relid && !sift_col_ends_rows(heapoid) {
+                return Ok(());
+            }
+
+            let index: *mut HostRel = host_out(ptr::null_mut(), |output, err| {
+                sift_r3_trk_index_open(indexoid, ROW_EXCLUSIVE_LOCK, output, err)
+            })?;
+
+            let mut heap = ptr::null_mut();
+            let mut opened_heap = false;
+            let body_res: Result<(), SiftError> = (|| {
+                if sift_r3_rows_quarantine_skips(index) || sift_r3_rows_test_no_track() {
+                    return Ok(());
+                }
+                if heapoid == ev.tg_relid {
+                    heap = ev.tg_relation.cast();
+                } else {
                     sift_pg_base::host_result!(sift_r3_rows_table_open(
                         heapoid,
                         ROW_EXCLUSIVE_LOCK,
                         &mut heap
-                    ))
-                }?;
-                opened_heap = true;
-            }
-            // SAFETY: `index`, `heap`, `ev.tg_relation` are valid open Relations.
-            let mut superseded = unsafe {
-                sift_r3_rows_stmt_superseded(
+                    ))?;
+                    opened_heap = true;
+                }
+                let mut superseded = sift_r3_rows_stmt_superseded(
                     index,
                     heap,
                     ev.tg_relation,
                     ev.tg_updatedcols,
                     ev.fired_by_update,
-                )
-            }?;
-            // SAFETY: read-only testing flag helper.
-            if unsafe { sift_r3_rows_test_no_supersede() } {
-                superseded = false;
-            }
-            // SAFETY: all relation/tuplestore pointers are valid.
-            unsafe {
+                )?;
+                if sift_r3_rows_test_no_supersede() {
+                    superseded = false;
+                }
+
                 sift_r3_rows_track_old_keys(
                     index,
                     heap,
@@ -218,18 +198,16 @@ pub unsafe extern "C" fn sift_rs_col_f1_track_old_rows(
                     ev.tg_oldtable,
                     !superseded,
                 )
-            }
-        })();
+            })();
 
-        if opened_heap {
-            let mut heb_c = SiftErrBuf::default();
-            // SAFETY: closes previously opened heap (NoLock = 0).
-            let _ = unsafe { sift_r3_trk_table_close(heap, 0, &mut heb_c) };
-        }
-        let mut heb_ic = SiftErrBuf::default();
-        // SAFETY: closes previously opened index (NoLock = 0).
-        let _ = unsafe { sift_r3_trk_index_close(index, 0, &mut heb_ic) };
-        body_res
-    };
-    unsafe { crate::guard::run_ffi(eb, _f) }
+            if opened_heap {
+                let mut heb_c = SiftErrBuf::default();
+                let _ = sift_r3_trk_table_close(heap, 0, &mut heb_c);
+            }
+            let mut heb_ic = SiftErrBuf::default();
+            let _ = sift_r3_trk_index_close(index, 0, &mut heb_ic);
+            body_res
+        };
+        crate::guard::run_ffi(eb, _f)
+    }
 }

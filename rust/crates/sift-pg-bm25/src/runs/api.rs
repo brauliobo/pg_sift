@@ -10,7 +10,7 @@ use crate::host::pg_raise_err;
 use super::{CRunReader, sift_rs_r3_runs_post_read};
 
 #[inline]
-unsafe fn raise_if_err(st: SiftStatus, eb: &SiftErrBuf) {
+fn raise_if_err(st: SiftStatus, eb: &SiftErrBuf) {
     if st != SiftStatus::Ok {
         // SAFETY: no Rust `Drop` values are live on this stack frame; `pg_raise_err` diverges.
         unsafe { pg_raise_err(st, eb) };
@@ -22,12 +22,12 @@ unsafe fn raise_if_err(st: SiftStatus, eb: &SiftErrBuf) {
 /// # Safety
 /// `arg` must be a valid `CRunReader`; `dst` must hold `cap` writable bytes.
 pub unsafe extern "C" fn runs_post_read(arg: *mut c_void, dst: *mut u8, cap: usize) -> usize {
-    let mut n = 0usize;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: caller provides valid pointers.
-    let st =
-        unsafe { sift_rs_r3_runs_post_read(arg.cast::<CRunReader>(), dst, cap, &mut n, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { raise_if_err(st, &eb) };
-    n
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut n = 0usize;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_rs_r3_runs_post_read(arg.cast::<CRunReader>(), dst, cap, &mut n, &mut eb);
+        raise_if_err(st, &eb);
+        n
+    }
 }

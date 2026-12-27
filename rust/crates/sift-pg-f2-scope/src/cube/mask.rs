@@ -156,7 +156,7 @@ unsafe fn mark_changed(
     SiftStatus::Ok
 }
 
-unsafe fn alloc_mask<'a>(total_granules: u64, out: &mut SiftScopeReadMaskC) -> &'a mut [u64] {
+fn alloc_mask<'a>(total_granules: u64, out: &mut SiftScopeReadMaskC) -> &'a mut [u64] {
     let nw = rmask_words(total_granules);
     // SAFETY: allocates zeroed bitset words in `CurrentMemoryContext`.
     unsafe {
@@ -232,33 +232,29 @@ pub unsafe fn sift_rs_f2a_scope_rmask_build(
     out: *mut SiftScopeReadMaskC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: prepares read mask and borrows caller span and slices.
-    let ((or, words, meta_nkeys, nparts), sp, ksl, csl) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ((or, words, meta_nkeys, nparts), sp, ksl, csl) = (
             prepare_rmask(m, out),
             to_span(&*span),
             opt_i64_slice(keys, nkeys),
             opt_i64_slice(changed, nchanged),
-        )
-    };
-    if !ksl.is_empty() {
-        // SAFETY: marks specified keys.
-        crate::try_status!(unsafe { mark_keys(m, ksl, sp, words, err) });
-    } else {
-        for i in 0..meta_nkeys {
-            let mut root = SiftScopeL2RootC::default();
-            // SAFETY: reads root `i` and marks its granules.
-            crate::try_status!(unsafe { sift_f2a_scope_root_at(m, i, &mut root, err) });
-            // SAFETY: marks granules for `root`.
-            crate::try_status!(unsafe { mark_key(m, &root, sp, words, err) });
+        );
+        if !ksl.is_empty() {
+            crate::try_status!(mark_keys(m, ksl, sp, words, err));
+        } else {
+            for i in 0..meta_nkeys {
+                let mut root = SiftScopeL2RootC::default();
+                crate::try_status!(sift_f2a_scope_root_at(m, i, &mut root, err));
+                crate::try_status!(mark_key(m, &root, sp, words, err));
+            }
         }
+        if !csl.is_empty() {
+            crate::try_status!(mark_changed(m, nparts, csl, src, sp, words, err));
+        }
+        or.kept += rmask_count_ones(words, or.n);
+        SiftStatus::Ok
     }
-    if !csl.is_empty() {
-        // SAFETY: marks granules overlapping changed members.
-        crate::try_status!(unsafe { mark_changed(m, nparts, csl, src, sp, words, err) });
-    }
-    or.kept += rmask_count_ones(words, or.n);
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_scope_rmask_members`.
@@ -276,30 +272,28 @@ pub unsafe fn sift_rs_f2a_scope_rmask_members(
     out: *mut SiftScopeReadMaskC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let all = ScopeTimeSpan {
-        all: true,
-        hi_open: true,
-        lo: i64::MIN,
-        hi: 0,
-    };
-    // SAFETY: prepares read mask and borrows caller slices.
-    let ((or, words, _meta_nkeys, nparts), ksl, msl) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let all = ScopeTimeSpan {
+            all: true,
+            hi_open: true,
+            lo: i64::MIN,
+            hi: 0,
+        };
+        let ((or, words, _meta_nkeys, nparts), ksl, msl) = (
             prepare_rmask(m, out),
             opt_i64_slice(keys, nkeys),
             opt_i64_slice(members, nmembers),
-        )
-    };
-    if !ksl.is_empty() {
-        // SAFETY: marks specified keys.
-        crate::try_status!(unsafe { mark_keys(m, ksl, all, words, err) });
+        );
+        if !ksl.is_empty() {
+            crate::try_status!(mark_keys(m, ksl, all, words, err));
+        }
+        if !msl.is_empty() {
+            crate::try_status!(mark_changed(m, nparts, msl, src, all, words, err));
+        }
+        or.kept += rmask_count_ones(words, or.n);
+        SiftStatus::Ok
     }
-    if !msl.is_empty() {
-        // SAFETY: marks granules overlapping `members`.
-        crate::try_status!(unsafe { mark_changed(m, nparts, msl, src, all, words, err) });
-    }
-    or.kept += rmask_count_ones(words, or.n);
-    SiftStatus::Ok
 }
 
 /// # Safety

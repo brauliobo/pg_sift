@@ -169,29 +169,27 @@ pub(crate) unsafe fn sift_f2s_refresh_budget_prepare(
     root_cx: *mut HostMemCtx,
     total_budget: u64,
 ) {
-    // SAFETY: reads `temp_file_limit` and `MemoryContextMemAllocated`.
-    let (tfl, resident, obj_cap) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (tfl, resident, obj_cap) = (
             sift_f2b_hook_temp_file_limit(),
             sift_f2b_hook_mcxt_allocated(root_cx as *mut HostMemCtx),
             sift_f2s_obj_limit(),
-        )
-    };
-    let soft_total = if tfl == 0 {
-        total_budget
-    } else {
-        (total_budget.saturating_mul(SIFT_MEM_SOFT_PCT)) / 100
-    };
-    let remaining = total_budget.saturating_sub(resident);
-    let min_work = total_budget.min((total_budget / 8).max((BLCKSZ as u64) * 16));
-    let work = remaining.max(min_work);
-    let share = if tfl == 0 {
-        work
-    } else {
-        (work / 8).max((BLCKSZ as u64) * 2)
-    };
-    // SAFETY: writes initialized budget struct.
-    unsafe {
+        );
+        let soft_total = if tfl == 0 {
+            total_budget
+        } else {
+            (total_budget.saturating_mul(SIFT_MEM_SOFT_PCT)) / 100
+        };
+        let remaining = total_budget.saturating_sub(resident);
+        let min_work = total_budget.min((total_budget / 8).max((BLCKSZ as u64) * 16));
+        let work = remaining.max(min_work);
+        let share = if tfl == 0 {
+            work
+        } else {
+            (work / 8).max((BLCKSZ as u64) * 2)
+        };
+
         *rb = CSiftScopeRefreshBudget {
             root_cx,
             total_budget,
@@ -216,31 +214,28 @@ pub(crate) unsafe fn sift_f2s_refresh_budget_bind(
     rb: *mut CSiftScopeRefreshBudget,
     spec: *mut c_void,
 ) {
-    // SAFETY: `rb` is valid.
-    let b = unsafe { &mut *rb };
-    let total_budget = b.total_budget;
-    // SAFETY: reads PG memory stats and limits.
-    let (tfl, cx_live, obj_cap) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let b = &mut *rb;
+        let total_budget = b.total_budget;
+        let (tfl, cx_live, obj_cap) = (
             sift_f2b_hook_temp_file_limit(),
             sift_f2b_hook_mcxt_allocated(b.root_cx as *mut HostMemCtx),
             sift_f2s_obj_limit(),
-        )
-    };
-    let resident = b.pool_budget.used.max(cx_live);
-    let remaining = total_budget.saturating_sub(resident);
-    let min_work = total_budget.min((total_budget / 8).max((BLCKSZ as u64) * 16));
-    let work = remaining.max(min_work);
-    let share = if tfl == 0 {
-        work
-    } else {
-        (work / 8).max((BLCKSZ as u64) * 2)
-    };
-    b.resident_bytes = resident;
-    b.remaining_bytes = remaining;
-    b.pool_limit = obj_cap.min(share);
-    // SAFETY: binds computed fields onto `SiftScopeBuildSpec`.
-    unsafe {
+        );
+        let resident = b.pool_budget.used.max(cx_live);
+        let remaining = total_budget.saturating_sub(resident);
+        let min_work = total_budget.min((total_budget / 8).max((BLCKSZ as u64) * 16));
+        let work = remaining.max(min_work);
+        let share = if tfl == 0 {
+            work
+        } else {
+            (work / 8).max((BLCKSZ as u64) * 2)
+        };
+        b.resident_bytes = resident;
+        b.remaining_bytes = remaining;
+        b.pool_limit = obj_cap.min(share);
+
         sift_f2b_hook_budget_bind_spec(
             spec.cast(),
             work,
@@ -274,28 +269,28 @@ pub(crate) unsafe fn sift_f2s_refresh_budget_init(
 /// # Safety
 /// `rb` may be null or a valid `SiftScopeRefreshBudget` pointer.
 pub(crate) unsafe fn sift_f2s_refresh_member_cap(rb: *const CSiftScopeRefreshBudget) -> u32 {
-    let mut base_raw = 0u64;
-    sift_f2b_hook_budget_member_cap_env(&mut base_raw);
-    let base_cap = base_raw.min((MAX_ALLOC_SIZE as u64) / 64);
-    let val = if rb.is_null() {
-        base_cap
-    } else {
-        // SAFETY: `rb` is non-null.
-        let b = unsafe { &*rb };
-        if b.root_cx.is_null() || b.total_budget == 0 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut base_raw = 0u64;
+        sift_f2b_hook_budget_member_cap_env(&mut base_raw);
+        let base_cap = base_raw.min((MAX_ALLOC_SIZE as u64) / 64);
+        let val = if rb.is_null() {
             base_cap
         } else {
-            // SAFETY: reads live allocated bytes.
-            let live = b
-                .pool_budget
-                .used
-                .max(unsafe { sift_f2b_hook_mcxt_allocated(b.root_cx as *mut HostMemCtx) });
-            let avail = b.total_budget.saturating_sub(live);
-            base_cap.min((avail / 64).max(64))
-        }
-    };
-    // SAFETY: applies configured testing/runtime limit override.
-    unsafe { sift_f2b_hook_budget_limit_or_members(val) as u32 }
+            let b = &*rb;
+            if b.root_cx.is_null() || b.total_budget == 0 {
+                base_cap
+            } else {
+                let live = b
+                    .pool_budget
+                    .used
+                    .max(sift_f2b_hook_mcxt_allocated(b.root_cx as *mut HostMemCtx));
+                let avail = b.total_budget.saturating_sub(live);
+                base_cap.min((avail / 64).max(64))
+            }
+        };
+        sift_f2b_hook_budget_limit_or_members(val) as u32
+    }
 }
 
 /// Replaces `sift_f2s_refresh_pair_cap` (`src/col/f2/scope/budget.c`).
@@ -329,10 +324,10 @@ pub(crate) unsafe fn sift_rs_f2b_refresh_budget_attach(
     rb: *mut CSiftScopeRefreshBudget,
     obj: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `rb` is valid.
-    let b = unsafe { &mut *rb };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        // SAFETY: initializes object output and attaches pool budget.
+        let b = &mut *rb;
+
         sift_pg_base::host_result!(sift_f2b_hook_budget_attach(
             obj,
             b.pool_limit,
@@ -346,33 +341,33 @@ pub(crate) unsafe fn sift_rs_f2b_refresh_budget_attach(
 /// # Safety
 /// `diff` must be a valid `SiftF2PartDiff` pointer.
 pub(crate) unsafe fn sift_f2s_refresh_cap_diff(diff: *mut CSiftF2PartDiff, cap: u64) -> bool {
-    // SAFETY: `diff` is valid.
-    let d = unsafe { &mut *diff };
-    let min_take = d.min_added.max(1);
-    if cap == 0 || d.nadded <= min_take || d.added_bytes.is_null() {
-        return false;
-    }
-    let mut take = 0u32;
-    let mut bytes = 0u64;
-    for i in 0..d.nadded {
-        // SAFETY: `i < d.nadded`.
-        let pb = unsafe { *d.added_bytes.add(i as usize) }.max(BLCKSZ as u64);
-        if take >= min_take && bytes.saturating_add(pb) > cap {
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let d = &mut *diff;
+        let min_take = d.min_added.max(1);
+        if cap == 0 || d.nadded <= min_take || d.added_bytes.is_null() {
+            return false;
         }
-        bytes = bytes.saturating_add(pb);
-        take += 1;
+        let mut take = 0u32;
+        let mut bytes = 0u64;
+        for i in 0..d.nadded {
+            let pb = (*d.added_bytes.add(i as usize)).max(BLCKSZ as u64);
+            if take >= min_take && bytes.saturating_add(pb) > cap {
+                break;
+            }
+            bytes = bytes.saturating_add(pb);
+            take += 1;
+        }
+        if take >= d.nadded {
+            return false;
+        }
+        d.nadded = take;
+        d.nbridged = 0;
+        d.bridged_rows = 0;
+        d.partial = true;
+        sift_f2b_hook_budget_log_slice(take, 0, bytes, cap, false);
+        true
     }
-    if take >= d.nadded {
-        return false;
-    }
-    d.nadded = take;
-    d.nbridged = 0;
-    d.bridged_rows = 0;
-    d.partial = true;
-    // SAFETY: optional debug log under `SIFT_TESTING`.
-    unsafe { sift_f2b_hook_budget_log_slice(take, 0, bytes, cap, false) };
-    true
 }
 
 /// Replaces `sift_f2s_refresh_hold_after` (`src/col/f2/scope/budget.c`).
@@ -383,29 +378,28 @@ pub(crate) unsafe fn sift_f2s_refresh_hold_after(
     diff: *mut CSiftF2PartDiff,
     frontier: u64,
 ) -> bool {
-    // SAFETY: `diff` is valid.
-    let d = unsafe { &mut *diff };
-    if frontier == 0 || d.nretired > 0 {
-        return false;
-    }
-    let mut kept = 0u32;
-    for i in 0..d.nadded {
-        // SAFETY: `i < d.nadded`.
-        let entry = unsafe { *d.added.add(i as usize) };
-        if entry.part_gen <= frontier {
-            // SAFETY: `kept <= i < d.nadded`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let d = &mut *diff;
+        if frontier == 0 || d.nretired > 0 {
+            return false;
+        }
+        let mut kept = 0u32;
+        for i in 0..d.nadded {
+            let entry = *d.added.add(i as usize);
+            if entry.part_gen <= frontier {
                 *d.added_bytes.add(kept as usize) = *d.added_bytes.add(i as usize);
                 *d.added.add(kept as usize) = entry;
+
+                kept += 1;
             }
-            kept += 1;
         }
+        if kept == d.nadded {
+            return false;
+        }
+        d.nadded = kept;
+        true
     }
-    if kept == d.nadded {
-        return false;
-    }
-    d.nadded = kept;
-    true
 }
 
 /// Replaces `sift_f2s_input_slice_budget` (`src/col/f2/scope/budget.c`).
@@ -422,19 +416,16 @@ pub(crate) unsafe fn sift_rs_f2b_input_slice_budget(
     total_out: *mut u32,
     out_ptr: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: initializes output flags.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *partial_out = false;
-        if !total_out.is_null() {
-            *total_out = 0;
-        }
+        sift_pg_base::guard::write_opt(total_out, 0);
         *out_ptr = ptr::null_mut();
-    }
-    if cap == 0 {
-        return Ok(());
-    }
-    // SAFETY: slices `SiftScopeInput` prefix within budget `cap`.
-    unsafe {
+
+        if cap == 0 {
+            return Ok(());
+        }
+
         host_result!(sift_f2b_hook_input_slice_budget_run(
             rel,
             full,

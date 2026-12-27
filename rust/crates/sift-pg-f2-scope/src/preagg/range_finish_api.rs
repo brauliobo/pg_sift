@@ -233,33 +233,32 @@ pub(crate) unsafe fn sift_preagg_merge_ranges(
     arg: *const c_void,
     len: &mut u64,
 ) -> *mut c_void {
-    let info = unsafe { read_spec_info(spec) };
-    let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32
-        || (n > 0
-            // SAFETY: `n > 0` guarantees `ranges[0]` is readable.
-            && (unsafe { (*ranges).flags } & SIFT_DERIVED_PART_PARTIALS) != 0);
-    let inputs = RangeInputs {
-        index,
-        ranges,
-        read,
-        arg,
-        ncols: info.ncols,
-    };
-    let mut ng = if by_granule { 0u64 } else { 1u64 };
-    let mut flags = 0u32;
-    for r in unsafe { sift_pg_base::guard::opt_slice(ranges, n.max(0) as usize) } {
-        flags |= r.format_flags;
-        if by_granule {
-            ng += u64::from(r.ngranules);
-        }
-    }
-    let out_gran = if by_granule {
-        SIFT_PREAGG_GRANULE as i32
-    } else {
-        info.granularity
-    };
-    // SAFETY: zero live `Drop` locals; delegates to `sift_preagg_merge_inputs`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let info = read_spec_info(spec);
+        let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32
+            || (n > 0 && ((*ranges).flags & SIFT_DERIVED_PART_PARTIALS) != 0);
+        let inputs = RangeInputs {
+            index,
+            ranges,
+            read,
+            arg,
+            ncols: info.ncols,
+        };
+        let mut ng = if by_granule { 0u64 } else { 1u64 };
+        let mut flags = 0u32;
+        for r in sift_pg_base::guard::opt_slice(ranges, n.max(0) as usize) {
+            flags |= r.format_flags;
+            if by_granule {
+                ng += u64::from(r.ngranules);
+            }
+        }
+        let out_gran = if by_granule {
+            SIFT_PREAGG_GRANULE as i32
+        } else {
+            info.granularity
+        };
+
         sift_preagg_merge_inputs(
             read_range_cb,
             (&raw const inputs).cast::<c_void>(),
@@ -282,50 +281,49 @@ unsafe fn write_one_range(
     partials: CSecInput,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32;
-    // SAFETY: `build` is valid.
-    let gran_links = unsafe { (*build).ledger.header.link_mode } == SIFT_DERIVED_GRANULE_LINKS;
-    let batch_dv = by_granule || (gran_links && (!partials.data.is_null() || part.ngranules == 1));
-    // SAFETY: zeroed POD struct `SiftDerivedRecord`.
-    let mut record: SiftDerivedRecord = unsafe { MaybeUninit::zeroed().assume_init() };
-    record.link.src_gen = part.part_gen;
-    record.link.flags = range.flags
-        | if batch_dv && !data.is_null() {
-            SIFT_DERIVED_BATCH_DV
-        } else {
-            0
-        };
-    record.part.ngranules = range.ngranules;
-    record.granule = range.first;
-    if !data.is_null() {
-        let sections = [
-            CSecInput {
-                tag: SEC_PREAGG,
-                flags: 0,
-                data,
-                len: range.len,
-                // SAFETY: caller guarantees valid C-ABI pointers and bounds.
-                ..unsafe { MaybeUninit::zeroed().assume_init() }
-            },
-            partials,
-        ];
-        let mut part_in = CPartIn {
-            part_id: SIFT_DERIVED_PART_ID,
-            level: u16::from(part.level),
-            ncols: info.ncols as u16,
-            nrows: range.rows,
-            ngranules: range.ngranules,
-            granule_rows: range.granule_rows,
-            inline_extent_cap: -1,
-            sections: sections.as_ptr(),
-            nsections: if partials.data.is_null() { 1 } else { 2 },
-            ..CPartIn::default()
-        };
-        // SAFETY: zero live `Drop` locals; calls C payload writer.
-        unsafe { sift_preagg_write_payload(index, &mut part_in, &mut record, build) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32;
+        let gran_links = (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
+        let batch_dv =
+            by_granule || (gran_links && (!partials.data.is_null() || part.ngranules == 1));
+        let mut record: SiftDerivedRecord = MaybeUninit::zeroed().assume_init();
+        record.link.src_gen = part.part_gen;
+        record.link.flags = range.flags
+            | if batch_dv && !data.is_null() {
+                SIFT_DERIVED_BATCH_DV
+            } else {
+                0
+            };
+        record.part.ngranules = range.ngranules;
+        record.granule = range.first;
+        if !data.is_null() {
+            let sections = [
+                CSecInput {
+                    tag: SEC_PREAGG,
+                    flags: 0,
+                    data,
+                    len: range.len,
+                    ..MaybeUninit::zeroed().assume_init()
+                },
+                partials,
+            ];
+            let mut part_in = CPartIn {
+                part_id: SIFT_DERIVED_PART_ID,
+                level: u16::from(part.level),
+                ncols: info.ncols as u16,
+                nrows: range.rows,
+                ngranules: range.ngranules,
+                granule_rows: range.granule_rows,
+                inline_extent_cap: -1,
+                sections: sections.as_ptr(),
+                nsections: if partials.data.is_null() { 1 } else { 2 },
+                ..CPartIn::default()
+            };
+            sift_preagg_write_payload(index, &mut part_in, &mut record, build);
+        }
+        sift_derived_append(build.cast(), &record);
     }
-    // SAFETY: zero live `Drop` locals; appends record to derived ledger.
-    unsafe { sift_derived_append(build.cast(), &record) };
 }
 
 /// Writes merged or per-range preagg payloads (`sift_preagg_write_ranges`).
@@ -343,19 +341,17 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
     arg: *const c_void,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: reads `SiftPreaggIndexSpec` fields, `source`, and `ranges[0]`.
-    let (info, part, link_mode, first_gran_rows) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (info, part, link_mode, first_gran_rows) = (
             read_spec_info(spec),
             &(*source).part,
             (*build).ledger.header.link_mode,
             (*ranges).granule_rows,
-        )
-    };
-    let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32;
-    let mut wp = SiftWriteRangesPlanC::default();
-    // SAFETY: calls Rust planner via `pg_rs_call`.
-    unsafe {
+        );
+        let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32;
+        let mut wp = SiftWriteRangesPlanC::default();
+
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_plan_write_ranges(
                 info.granularity as u8,
@@ -366,20 +362,17 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
                 &mut wp,
             )
         });
-    }
-    let mut whole = SiftPreaggRangeC {
-        granule_rows: first_gran_rows,
-        rows: part.nrows,
-        ngranules: wp.whole_ngranules,
-        flags: wp.whole_flags,
-        ..SiftPreaggRangeC::default()
-    };
-    // SAFETY: zeroed POD `CSecInput`.
-    let mut partials: CSecInput = unsafe { MaybeUninit::zeroed().assume_init() };
-    let mut data: *const c_void = ptr::null();
-    if wp.should_merge {
-        // SAFETY: zero live `Drop` locals; merges ranges and optionally rolls up partials.
-        unsafe {
+
+        let mut whole = SiftPreaggRangeC {
+            granule_rows: first_gran_rows,
+            rows: part.nrows,
+            ngranules: wp.whole_ngranules,
+            flags: wp.whole_flags,
+            ..SiftPreaggRangeC::default()
+        };
+        let mut partials: CSecInput = MaybeUninit::zeroed().assume_init();
+        let mut data: *const c_void = ptr::null();
+        if wp.should_merge {
             data = sift_preagg_merge_ranges(index, spec, ranges, n, read, arg, &mut whole.len);
             if wp.part_partials && !data.is_null() {
                 partials.tag = SEC_PREAGG_ROLLUP;
@@ -402,17 +395,12 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
                 }
             }
         }
-    }
-    if !data.is_null() || !by_granule {
-        // SAFETY: zero live `Drop` locals.
-        unsafe { write_one_range(index, part, &info, whole, data, partials, build) };
-    } else {
-        for i in 0..n.max(0) {
-            // SAFETY: `i < n` within `ranges`.
-            let r = unsafe { *ranges.add(i as usize) };
-            if r.len != 0 {
-                // SAFETY: zero live `Drop` locals.
-                unsafe {
+        if !data.is_null() || !by_granule {
+            write_one_range(index, part, &info, whole, data, partials, build);
+        } else {
+            for i in 0..n.max(0) {
+                let r = *ranges.add(i as usize);
+                if r.len != 0 {
                     let empty: CSecInput = MaybeUninit::zeroed().assume_init();
                     write_one_range(index, part, &info, r, read(arg, i), empty, build);
                 }

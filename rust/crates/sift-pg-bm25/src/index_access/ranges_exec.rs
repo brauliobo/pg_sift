@@ -133,8 +133,7 @@ pub(crate) unsafe fn rng_field(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `bm25a_leaf_ranges(11, ...)` is a `SIFT_HOST_TRY`-guarded leaf.
     let st = unsafe { bm25a_leaf_ranges(11, &mut a, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_st(st, &eb) };
+    check_st(st, &eb);
     a
 }
 
@@ -146,7 +145,7 @@ pub(crate) unsafe fn build_storage(shared: *const c_void) -> BuildStorage {
 }
 
 #[inline]
-unsafe fn queue_call<T: Copy + Default>(mut call: impl FnMut() -> T) -> T {
+fn queue_call<T: Copy + Default>(mut call: impl FnMut() -> T) -> T {
     let mut result = T::default();
     unsafe { crate::query_api::checked_call(|err| guarded_status(err, || result = call())) };
     result
@@ -157,8 +156,7 @@ unsafe fn rwait_checked(sh: *mut c_void, kind: c_int, arg: c_int) {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `bm25a_ranges_wait_try` is `SIFT_HOST_TRY`-guarded.
     let st = unsafe { bm25a_ranges_wait_try(sh, kind, arg, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_st(st, &eb) };
+    check_st(st, &eb);
 }
 
 struct RangeSend {
@@ -173,7 +171,7 @@ struct RangeRecv {
     at: *const u8,
 }
 
-unsafe fn rsend_flush(s: &mut RangeSend) {
+fn rsend_flush(s: &mut RangeSend) {
     // SAFETY: sends buffered bytes over `shm_mq` via guarded C leaf.
     unsafe { queue_call(|| send_range(s.mq, &s.buf[..s.used])) };
     s.used = 0;

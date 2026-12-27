@@ -183,25 +183,24 @@ pub unsafe fn mf_find_entry(
     part_id: u64,
     key_lo: *const u8,
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {
-    // SAFETY: `CSiftPartitionEntry` is POD.
-    let mut entry: CSiftPartitionEntry = unsafe { zeroed() };
-    let mut found = false;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_r3_del_manifest_find_entry_try` uses `SIFT_HOST_TRY`.
-    let st = unsafe {
-        sift_r3_del_manifest_find_entry_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut entry: CSiftPartitionEntry = zeroed();
+        let mut found = false;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_r3_del_manifest_find_entry_try(
             rel,
             part_id,
             key_lo,
             (&raw mut entry).cast(),
             &mut found,
             &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
+        );
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        Ok(found.then_some(entry))
     }
-    Ok(found.then_some(entry))
 }
 
 /// Invokes `sift_vacuum_delay_point()` under `SIFT_HOST_TRY`.

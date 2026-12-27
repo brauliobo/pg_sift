@@ -349,7 +349,7 @@ pub unsafe fn cdc_decode_col_attnums(rec: *const u8, rec_bytes: u16, ncols: u8, 
 }
 
 pub unsafe fn cdc_decode_move_tid(buf: *const u8, h: *const CSiftColDeltaEntryHdr) -> u64 {
-    let mut mv: CSiftColDeltaMove = unsafe { zeroed() };
+    let mut mv: CSiftColDeltaMove = CSiftColDeltaMove::default();
     if unsafe { sift_col_delta_decode_move(ptr::null(), buf, h.cast(), &mut mv) } {
         mv.new_tid
     } else {
@@ -428,65 +428,63 @@ pub unsafe fn sift_col_delta_fold_apply(
     old_ref: &mut *const c_char,
     old_ref_len: &mut u32,
 ) -> bool {
-    let rb = unsafe { &mut *rb_p };
-    let l = leaf as usize;
-    let r = usize::from(p.row_ordinal);
-    let mut replaced_wide = false;
-    let tag_col = unsafe { *rb.tag.add(l) };
-    if unsafe { *tag_col.add(r) } == SIFT_COLTAG_WIDE_BLOB && !rb.xpay.is_null() {
-        let xp = unsafe { *rb.xpay.add(l) };
-        if !xp.is_null() && !unsafe { *xp.add(r) }.is_null() {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rb = &mut *rb_p;
+        let l = leaf as usize;
+        let r = usize::from(p.row_ordinal);
+        let mut replaced_wide = false;
+        let tag_col = *rb.tag.add(l);
+        if *tag_col.add(r) == SIFT_COLTAG_WIDE_BLOB && !rb.xpay.is_null() {
+            let xp = *rb.xpay.add(l);
+            if !xp.is_null() && !(*xp.add(r)).is_null() {
                 *old_ref = *xp.add(r);
                 *old_ref_len = *(*rb.xplen.add(l)).add(r);
                 *xp.add(r) = ptr::null_mut();
                 *(*rb.xplen.add(l)).add(r) = 0;
+
+                replaced_wide = true;
             }
-            replaced_wide = true;
         }
-    }
-    let is_null = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
-    unsafe {
+        let is_null = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
+
         *tag_col.add(r) = if (p.flags & SIFT_CDCOL_HAS_TAG) != 0 {
             p.tag
         } else {
             0
         };
         *(*rb.isnull.add(l)).add(r) = is_null;
-    }
-    let k = unsafe { *rb.kinds.add(l) };
-    if k == SIFT_CELL_INT as c_int {
-        unsafe { *(*rb.i.add(l)).add(r) = if is_null { 0 } else { p.val_bits as i64 } };
-    } else if k == SIFT_CELL_F8 as c_int {
-        unsafe {
+
+        let k = *rb.kinds.add(l);
+        if k == SIFT_CELL_INT as c_int {
+            *(*rb.i.add(l)).add(r) = if is_null { 0 } else { p.val_bits as i64 };
+        } else if k == SIFT_CELL_F8 as c_int {
             *(*rb.f.add(l)).add(r) = if is_null {
                 0.0
             } else {
                 f64::from_bits(p.val_bits)
-            }
-        };
-    } else {
-        let mut copy: *mut c_char = ptr::null_mut();
-        if !is_null {
-            let mut eb = SiftErrBuf::zeroed();
-            let sz = usize::from(p.vlen) + 1;
-            let mem =
-                unsafe { sift_host_alloc(rb.cx.cast(), ptr::null_mut(), sz, 1, false, &mut eb) };
-            if !mem.is_null() {
-                let mem_u8 = mem.cast::<u8>();
-                unsafe {
+            };
+        } else {
+            let mut copy: *mut c_char = ptr::null_mut();
+            if !is_null {
+                let mut eb = SiftErrBuf::zeroed();
+                let sz = usize::from(p.vlen) + 1;
+                let mem = sift_host_alloc(rb.cx.cast(), ptr::null_mut(), sz, 1, false, &mut eb);
+                if !mem.is_null() {
+                    let mem_u8 = mem.cast::<u8>();
+
                     ptr::copy_nonoverlapping(p.val_bits as *const u8, mem_u8, usize::from(p.vlen));
                     *mem_u8.add(usize::from(p.vlen)) = 0;
+
+                    copy = mem.cast();
                 }
-                copy = mem.cast();
             }
-        }
-        unsafe {
+
             *(*rb.s.add(l)).add(r) = copy;
             *(*rb.slen.add(l)).add(r) = if is_null { 0 } else { u32::from(p.vlen) };
         }
+        replaced_wide
     }
-    replaced_wide
 }
 
 /* ---- XLog helpers (non-WAL part) ---- */
@@ -574,8 +572,10 @@ pub unsafe extern "C" fn sift_col_delta_horizon_status(
         next_u64
     };
     let val = crate::pg_leaf::lock::xid_fxid_at(base, xid);
-    unsafe { *fxid = CFullTransactionId { value: val } };
-    unsafe { sift_xid_horizon_status(hc, xid) }
+    unsafe {
+        *fxid = CFullTransactionId { value: val };
+        sift_xid_horizon_status(hc, xid)
+    }
 }
 
 pub unsafe fn sift_col_delta_view_tail(
@@ -695,30 +695,26 @@ pub unsafe fn sift_col_delta_watch_read_safe(
     arg: *mut c_void,
     r: *mut CSiftColDeltaWatchRead,
 ) -> bool {
-    let (anc, pid) = unsafe { (&*a, (*e).part_id) };
-    if (anc.flags & SIFT_CDLA_INDEXED_DIR) == 0 || part_change_held(rel, pid) {
-        return unsafe {
-            sift_col_delta_watch_read(rel, e.cast(), a, ptr::null(), 0, w, pr, v, arg, r)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (anc, pid) = (&*a, (*e).part_id);
+        if (anc.flags & SIFT_CDLA_INDEXED_DIR) == 0 || part_change_held(rel, pid) {
+            return sift_col_delta_watch_read(rel, e.cast(), a, ptr::null(), 0, w, pr, v, arg, r);
+        }
+        let Ok(_g) = crate::types::StructReadGuard::begin(rel) else {
+            return false;
         };
+        let mut tv: CSiftPartTailView = zeroed();
+        let pg = if !pr.is_null() { (*pr).part_gen } else { 0 };
+        if !sift_part_tail_read_chain(rel, e.cast(), 0, pg, ptr::from_mut(&mut tv)) {
+            return false;
+        }
+        let t_anc: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&tv.col_delta).cast());
+        tv.has_col_delta
+            && t_anc.delta_head_blkno == anc.delta_head_blkno
+            && t_anc.npages >= anc.npages
+            && sift_col_delta_watch_read(rel, e.cast(), a, ptr::null(), 0, w, pr, v, arg, r)
     }
-    let Ok(_g) = crate::types::StructReadGuard::begin(rel) else {
-        return false;
-    };
-    let mut tv: CSiftPartTailView = unsafe { zeroed() };
-    let pg = if !pr.is_null() {
-        unsafe { (*pr).part_gen }
-    } else {
-        0
-    };
-    if !unsafe { sift_part_tail_read_chain(rel, e.cast(), 0, pg, ptr::from_mut(&mut tv)) } {
-        return false;
-    }
-    let t_anc: CSiftColDeltaAnchor =
-        unsafe { core::ptr::read(ptr::from_ref(&tv.col_delta).cast()) };
-    tv.has_col_delta
-        && t_anc.delta_head_blkno == anc.delta_head_blkno
-        && t_anc.npages >= anc.npages
-        && unsafe { sift_col_delta_watch_read(rel, e.cast(), a, ptr::null(), 0, w, pr, v, arg, r) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -733,19 +729,20 @@ pub unsafe fn sift_col_delta_load_chain_view(
     wo: *mut *const c_char,
     ro: *mut bool,
 ) -> bool {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *wo = ptr::null();
         *ro = false;
-    }
-    let tv = unsafe { &*tv_p };
-    if !tv.has_col_delta {
-        return false;
-    }
-    let anc: CSiftColDeltaAnchor = unsafe { core::ptr::read(ptr::from_ref(&tv.col_delta).cast()) };
-    let why: *const c_char = if (anc.flags & SIFT_CDLA_INDEXED_DIR) != 0 && !tv.cd_entries.is_null()
-    {
-        if tv.cd_cov_complete {
-            unsafe {
+
+        let tv = &*tv_p;
+        if !tv.has_col_delta {
+            return false;
+        }
+        let anc: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&tv.col_delta).cast());
+        let why: *const c_char = if (anc.flags & SIFT_CDLA_INDEXED_DIR) != 0
+            && !tv.cd_entries.is_null()
+        {
+            if tv.cd_cov_complete {
                 sift_cddir_read_entries_cov(
                     tv.cd_entries.cast(),
                     tv.ncd_entries,
@@ -755,30 +752,23 @@ pub unsafe fn sift_col_delta_load_chain_view(
                     pr,
                     c,
                 )
+            } else {
+                sift_cddir_read_entries(tv.cd_entries.cast(), tv.ncd_entries, r, pr, c)
             }
+        } else if (anc.flags & SIFT_CDLA_INDEXED_DIR) != 0 && !part_change_held(rel, (*e).part_id) {
+            let Ok(_g) = crate::types::StructReadGuard::begin(rel) else {
+                return true;
+            };
+
+            sift_col_delta_chain_read_pruned(ptr::from_ref(&anc).cast(), r.cast(), pr.cast(), c)
         } else {
-            unsafe { sift_cddir_read_entries(tv.cd_entries.cast(), tv.ncd_entries, r, pr, c) }
-        }
-    } else if (anc.flags & SIFT_CDLA_INDEXED_DIR) != 0
-        && !part_change_held(rel, unsafe { (*e).part_id })
-    {
-        let Ok(_g) = crate::types::StructReadGuard::begin(rel) else {
-            return true;
+            sift_col_delta_chain_read_pruned(ptr::from_ref(&anc).cast(), r.cast(), pr.cast(), c)
         };
-        unsafe {
-            sift_col_delta_chain_read_pruned(ptr::from_ref(&anc).cast(), r.cast(), pr.cast(), c)
-        }
-    } else {
-        unsafe {
-            sift_col_delta_chain_read_pruned(ptr::from_ref(&anc).cast(), r.cast(), pr.cast(), c)
-        }
-    };
-    if !why.is_null() {
-        unsafe {
+        if !why.is_null() {
             *wo = why;
             let stamp = cd_anchor_stamp(&anc);
             *ro = sift_standby_recycled(rel, anc.delta_head_blkno, stamp, smv);
         }
+        true
     }
-    true
 }

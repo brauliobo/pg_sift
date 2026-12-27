@@ -127,25 +127,24 @@ pub(crate) unsafe fn sift_rs_par_collect_slot_outputs(
     out_ptr: *mut *mut CSiftPartDesc,
     nout_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    if out_ptr.is_null() || nout_out.is_null() {
-        return Err(invalid_err("null collect_slot_outputs arg"));
-    }
-    let mut all: Vec<CSiftPartDesc> = Vec::new();
-    for s in 0..(nshares as usize) {
-        // SAFETY: `slots_base + s * slot_stride` is a valid `CompactSlot`.
-        let slot_p = unsafe { slots_base.add(s * slot_stride) };
-        // SAFETY: `nout_off` points to `uint32 nout`.
-        let cnt = unsafe { *slot_p.add(nout_off).cast::<u32>() } as usize;
-        if cnt > 0 {
-            // SAFETY: `out_off` points to `CSiftPartDesc out[cnt]`.
-            let parts = unsafe { opt_slice(slot_p.add(out_off).cast::<CSiftPartDesc>(), cnt) };
-            all.extend_from_slice(parts);
-        }
-    }
-    // SAFETY: allocates output array in PG MemoryContext and writes out params.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if out_ptr.is_null() || nout_out.is_null() {
+            return Err(invalid_err("null collect_slot_outputs arg"));
+        }
+        let mut all: Vec<CSiftPartDesc> = Vec::new();
+        for s in 0..(nshares as usize) {
+            let slot_p = slots_base.add(s * slot_stride);
+            let cnt = (*slot_p.add(nout_off).cast::<u32>()) as usize;
+            if cnt > 0 {
+                let parts = opt_slice(slot_p.add(out_off).cast::<CSiftPartDesc>(), cnt);
+                all.extend_from_slice(parts);
+            }
+        }
+
         *out_ptr = pg_dup_array(&all)?;
         *nout_out = all.len() as c_int;
+
+        Ok(())
     }
-    Ok(())
 }

@@ -556,9 +556,7 @@ pub unsafe fn sift_rs_preagg_cd_build_entries(
             };
         }
         *out_count = planned.len() as u32;
-        if !out_has_delta.is_null() {
-            *out_has_delta = has_delta;
-        }
+        sift_pg_base::guard::write_opt(out_has_delta, has_delta);
     }
     Ok(())
 }

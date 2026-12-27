@@ -134,9 +134,7 @@ pub unsafe fn sift_f2d_ensure_gstate_compat_try(
     let st = unsafe {
         crate::f2::storage::build::pruning_hooks::read_col_meta_page(rel, &mut meta, err)
     };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     if meta.common.format_minor < SIFT_F2_FMT_2_3
         || (meta.common.compat_flags & SIFT_F23_GRANULE_STATE) == 0
     {
@@ -163,9 +161,7 @@ pub unsafe fn sift_f2d_meta_read_f2(
     let st = unsafe {
         crate::f2::storage::build::pruning_hooks::read_col_meta_page(rel, &mut meta, err)
     };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     unsafe {
         *is_f2 = true;
         *fmt_minor = meta.common.format_minor;
@@ -179,7 +175,7 @@ unsafe extern "C" {
     static sift_format_write_ceiling: c_int;
 }
 #[inline]
-unsafe fn sift_f2d_write_ceiling() -> c_int {
+fn sift_f2d_write_ceiling() -> c_int {
     unsafe { sift_format_write_ceiling }
 }
 
@@ -193,25 +189,26 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
     flags_out: &mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *tag_mask_out = 0;
-    *flags_out = 1;
-    let p = unsafe { &*part };
-    if gdir.is_null() || g >= p.hdr.ngranules || col < 0 || col >= c_int::from(p.hdr.ncols) {
-        *tag_mask_out = 1u16 << SIFT_COLTAG_UNKNOWN;
-        return SiftStatus::Ok;
-    }
-    let gd = unsafe { gdir.add(g as usize) };
-    let ncols = usize::from(p.hdr.ncols).max(1);
-    let mut want = vec![false; ncols];
-    want[col as usize] = true;
-    let rec = unsafe { sift_f2d_alloc_huge(ptr::null_mut(), (*gd).data_len as usize, false, err) };
-    if rec.is_null() {
-        return SiftStatus::ErrOom;
-    }
-    let mut v: CGranuleView = unsafe { zeroed() };
-    let mut er: CExcReader = unsafe { zeroed() };
-    let mut st = unsafe {
-        crate::guard::run_ffi(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *tag_mask_out = 0;
+        *flags_out = 1;
+        let p = &*part;
+        if gdir.is_null() || g >= p.hdr.ngranules || col < 0 || col >= c_int::from(p.hdr.ncols) {
+            *tag_mask_out = 1u16 << SIFT_COLTAG_UNKNOWN;
+            return SiftStatus::Ok;
+        }
+        let gd = gdir.add(g as usize);
+        let ncols = usize::from(p.hdr.ncols).max(1);
+        let mut want = vec![false; ncols];
+        want[col as usize] = true;
+        let rec = sift_f2d_alloc_huge(ptr::null_mut(), (*gd).data_len as usize, false, err);
+        if rec.is_null() {
+            return SiftStatus::ErrOom;
+        }
+        let mut v: CGranuleView = zeroed();
+        let mut er: CExcReader = zeroed();
+        let mut st = crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
                 rel,
                 part,
@@ -220,11 +217,9 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
                 gd,
                 rec.cast(),
             )
-        })
-    };
-    if st == SiftStatus::Ok {
-        st = unsafe {
-            crate::guard::run_ffi(err, || {
+        });
+        if st == SiftStatus::Ok {
+            st = crate::guard::run_ffi(err, || {
                 crate::f2::storage::granule::core::sift_rs_granule_open_part(
                     rel,
                     part,
@@ -233,51 +228,49 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
                     gd,
                     &mut v,
                 )
-            })
-        };
-    }
-    if st == SiftStatus::Ok {
-        st = unsafe {
-            crate::guard::run_ffi(err, || {
+            });
+        }
+        if st == SiftStatus::Ok {
+            st = crate::guard::run_ffi(err, || {
                 crate::f2::storage::granule::core::sift_rs_exc_reader_open(&v, col, &mut er)
-            })
-        };
-    }
-    if st != SiftStatus::Ok {
-        unsafe { crate::c_host::sift_host_free(rec) };
-        return st;
-    }
-    let mut mask = 0u16;
-    let mut flags = 1u8;
-    if er.entries.is_null() || er.n_entries == 0 {
-        mask |= 1u16 << SIFT_COLTAG_UNKNOWN;
-    } else {
-        for i in 0..er.n_entries as usize {
-            let e = unsafe { &*er.entries.add(i) };
-            let t = e.reserved;
-            if t == SIFT_COLTAG_WIDE_BLOB {
-                flags |= 1u8 << 1;
-            } else if t == 0 || t == SIFT_COLTAG_UNSURE || t > SIFT_COLTAG_ROOTKEY {
-                mask |= 1u16 << SIFT_COLTAG_UNKNOWN;
-            } else {
-                mask |= 1u16 << t;
-                if t == SIFT_COLTAG_STRING {
-                    let next_off = unsafe { (*er.entries.add(i + 1)).payload_off };
-                    let plen = next_off.wrapping_sub(e.payload_off);
-                    if plen > 0 && plen <= SIFT_SHRED_DEFAULT_TEXT {
-                        flags |= 1u8 << 2;
+            });
+        }
+        if st != SiftStatus::Ok {
+            crate::c_host::sift_host_free(rec);
+            return st;
+        }
+        let mut mask = 0u16;
+        let mut flags = 1u8;
+        if er.entries.is_null() || er.n_entries == 0 {
+            mask |= 1u16 << SIFT_COLTAG_UNKNOWN;
+        } else {
+            for i in 0..er.n_entries as usize {
+                let e = &*er.entries.add(i);
+                let t = e.reserved;
+                if t == SIFT_COLTAG_WIDE_BLOB {
+                    flags |= 1u8 << 1;
+                } else if t == 0 || t == SIFT_COLTAG_UNSURE || t > SIFT_COLTAG_ROOTKEY {
+                    mask |= 1u16 << SIFT_COLTAG_UNKNOWN;
+                } else {
+                    mask |= 1u16 << t;
+                    if t == SIFT_COLTAG_STRING {
+                        let next_off = (*er.entries.add(i + 1)).payload_off;
+                        let plen = next_off.wrapping_sub(e.payload_off);
+                        if plen > 0 && plen <= SIFT_SHRED_DEFAULT_TEXT {
+                            flags |= 1u8 << 2;
+                        }
                     }
                 }
             }
         }
-    }
-    unsafe {
+
         crate::f2::storage::granule::core::sift_exc_reader_close(&mut er);
         crate::c_host::sift_host_free(rec);
         *tag_mask_out = mask;
         *flags_out = flags;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub unsafe fn sift_f2d_pin_open_scan_try(
@@ -290,9 +283,7 @@ pub unsafe fn sift_f2d_pin_open_scan_try(
     unsafe { *out_pin = ptr::null_mut() };
     let mut store = ptr::null();
     let st = unsafe { sift_f2d_store_open_try(rel, &mut store, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let mut pin = ptr::null_mut();
     let st = unsafe {
         crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open(
@@ -305,9 +296,7 @@ pub unsafe fn sift_f2d_pin_open_scan_try(
             err,
         )
     };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     unsafe {
         crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_mark_scan(pin);
         *out_pin = pin;
@@ -350,22 +339,20 @@ pub unsafe fn sift_f2d_daymask_open_into(
     cx: *mut HostMemCtx,
     out_ptr: &mut *mut c_void,
 ) {
-    *out_ptr = ptr::null_mut();
-    let mut dm: crate::f2::storage::meta::daymask::SiftDaymaskC = unsafe { zeroed() };
-    let err_msg = unsafe {
-        crate::f2::storage::meta::daymask::sift_daymask_open(kept, len, ngranules, &mut dm)
-    };
-    if err_msg.is_null() {
-        let copy = unsafe {
-            pg_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out_ptr = ptr::null_mut();
+        let mut dm: crate::f2::storage::meta::daymask::SiftDaymaskC = zeroed();
+        let err_msg =
+            crate::f2::storage::meta::daymask::sift_daymask_open(kept, len, ngranules, &mut dm);
+        if err_msg.is_null() {
+            let copy = pg_alloc(
                 cx,
                 core::mem::size_of::<crate::f2::storage::meta::daymask::SiftDaymaskC>(),
                 false,
             )
-            .cast::<crate::f2::storage::meta::daymask::SiftDaymaskC>()
-        };
-        if !copy.is_null() {
-            unsafe {
+            .cast::<crate::f2::storage::meta::daymask::SiftDaymaskC>();
+            if !copy.is_null() {
                 *copy = dm;
                 *out_ptr = copy.cast();
             }
@@ -470,9 +457,7 @@ pub unsafe fn sift_f2d_strinfo_append_zeros_try(
         let take = rem.min(ZEROS.len());
         let st =
             unsafe { crate::c_host::sift_host_stringinfo_append(out, ZEROS.as_ptr(), take, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         rem -= take;
     }
     SiftStatus::Ok
@@ -576,9 +561,7 @@ pub unsafe fn sift_f2d_row_key_prefix_next(
             err,
         )
     };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     if unsafe { *lo_out } != 0 {
         let mut prefix: SiftBound = unsafe { zeroed() };
         let mut next: SiftBound = unsafe { zeroed() };
@@ -709,44 +692,39 @@ pub unsafe fn sift_f2d_elem_dict_none_try(
     none_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::f2::consts::SIFT_DICT_KIND_STR;
-    const SIFT_COLOP_EXT_MIN: i32 = 100;
-    unsafe { *none_out = false };
-    let p = unsafe { &*pred };
-    let mut d = ptr::null();
-    let st = unsafe {
-        crate::f2::storage::granule::part::read_exports::sift_r3_part_dict_load(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        use crate::f2::consts::SIFT_DICT_KIND_STR;
+        const SIFT_COLOP_EXT_MIN: i32 = 100;
+        *none_out = false;
+        let p = &*pred;
+        let mut d = ptr::null();
+        let st = crate::f2::storage::granule::part::read_exports::sift_r3_part_dict_load(
             index,
             part,
             p.col,
             SIFT_DICT_KIND_STR,
             &mut d,
             err,
-        )
-    };
-    if st != SiftStatus::Ok || d.is_null() {
-        return st;
-    }
-    if p.op >= SIFT_COLOP_EXT_MIN
-        || unsafe { crate::host::sift_f2_collation_undecided(pred.cast()) }
-    {
-        return SiftStatus::Ok;
-    }
-    let dr = unsafe { &*d };
-    let mut dc = ptr::null_mut();
-    let st = unsafe {
-        crate::f2::storage::granule::filter::sift_r3_dict_pred_prepare(
+        );
+        if st != SiftStatus::Ok || d.is_null() {
+            return st;
+        }
+        if p.op >= SIFT_COLOP_EXT_MIN || crate::host::sift_f2_collation_undecided(pred.cast()) {
+            return SiftStatus::Ok;
+        }
+        let dr = &*d;
+        let mut dc = ptr::null_mut();
+        let st = crate::f2::storage::granule::filter::sift_r3_dict_pred_prepare(
             pred, dr.n, dr.off, dr.bytes, &mut dc, err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return st;
+        );
+        sift_pg_base::try_status!(st);
+        if !dc.is_null() {
+            let dcr = &*dc;
+            *none_out = dcr.n_matches + dcr.n_maybe == 0;
+        }
+        SiftStatus::Ok
     }
-    if !dc.is_null() {
-        let dcr = unsafe { &*dc };
-        unsafe { *none_out = dcr.n_matches + dcr.n_maybe == 0 };
-    }
-    SiftStatus::Ok
 }
 
 #[inline]

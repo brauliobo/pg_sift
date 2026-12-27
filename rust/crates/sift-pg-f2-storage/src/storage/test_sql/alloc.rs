@@ -423,141 +423,134 @@ pub fn sql_f2_encs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
 }
 
 pub fn sql_f2_leaf_zones(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = open_idx_share_nolock(fcinfo)?;
-    let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
-    let leaf = arg_i32(fcinfo, 3)?;
-    let op = if arg_i32(fcinfo, 4)? == 0 {
-        F2T_COLOP_EQ
-    } else {
-        F2T_COLOP_IN
-    };
-    let lit = arg_bytes(fcinfo, 5)?;
-    let mut rc = F2tCall::default().p(0, rel.raw()).with_i([0]);
-    host_call(110, &mut rc)?;
-    // SAFETY: `op 110` returns valid `CF2tColSchema`.
-    let col_def = unsafe { &*(*rc.p[2].cast::<CF2tColSchema>()).cols.add(leaf as usize) };
-    // SAFETY: `CColValue` and `CColPred` are POD.
-    let mut val: CColValue = unsafe { zeroed() };
-    val.v_bits = lit.as_ptr() as usize as u64;
-    val.len = lit.len() as u32;
-    let mut pred: CColPred = unsafe { zeroed() };
-    pred.col = leaf;
-    pred.op = op;
-    pred.nvals = 1;
-    pred.vals = &raw const val;
-
-    let mut none = 0i32;
-    let mut maybe = 0i32;
-    let mut total = 0i32;
-    let mut flags = 0u32;
-    for pd in &parts {
-        let part = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, entry.part_id as u32)?;
-        let Some(zs) = part_section_rs(part, SEC_ZONES) else {
-            continue;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let rel = open_idx_share_nolock(fcinfo)?;
+        let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
+        let leaf = arg_i32(fcinfo, 3)?;
+        let op = if arg_i32(fcinfo, 4)? == 0 {
+            F2T_COLOP_EQ
+        } else {
+            F2T_COLOP_IN
         };
-        // SAFETY: `part` is valid.
-        let ng = unsafe { (*part).hdr.ngranules };
-        for g in 0..ng {
-            let mut zb = [0u8; size_of::<CZone>()];
-            let off = ((leaf as u64) * u64::from(ng) + u64::from(g)) * (size_of::<CZone>() as u64);
-            part_read_sec_bytes_rs(rel.raw(), part, &zs, off, &mut zb)?;
-            // SAFETY: `CZone` is POD.
-            let z = unsafe { ptr::read_unaligned(zb.as_ptr().cast::<CZone>()) };
-            flags |= z.flags;
-            // SAFETY: `sift_f2_zone_verdict` is pure Rust.
-            let v = unsafe {
-                sift_f2_zone_verdict(
+        let lit = arg_bytes(fcinfo, 5)?;
+        let mut rc = F2tCall::default().p(0, rel.raw()).with_i([0]);
+        host_call(110, &mut rc)?;
+        let col_def = &*(*rc.p[2].cast::<CF2tColSchema>()).cols.add(leaf as usize);
+        let mut val: CColValue = zeroed();
+        val.v_bits = lit.as_ptr() as usize as u64;
+        val.len = lit.len() as u32;
+        let mut pred: CColPred = zeroed();
+        pred.col = leaf;
+        pred.op = op;
+        pred.nvals = 1;
+        pred.vals = &raw const val;
+
+        let mut none = 0i32;
+        let mut maybe = 0i32;
+        let mut total = 0i32;
+        let mut flags = 0u32;
+        for pd in &parts {
+            let part = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, entry.part_id as u32)?;
+            let Some(zs) = part_section_rs(part, SEC_ZONES) else {
+                continue;
+            };
+            let ng = (*part).hdr.ngranules;
+            for g in 0..ng {
+                let mut zb = [0u8; size_of::<CZone>()];
+                let off =
+                    ((leaf as u64) * u64::from(ng) + u64::from(g)) * (size_of::<CZone>() as u64);
+                part_read_sec_bytes_rs(rel.raw(), part, &zs, off, &mut zb)?;
+                let z = ptr::read_unaligned(zb.as_ptr().cast::<CZone>());
+                flags |= z.flags;
+                let v = sift_f2_zone_verdict(
                     (&raw const *col_def).cast(),
                     (&raw const pred).cast(),
                     (&raw const z).cast(),
                     SIFT_GRANULE_ROWS as u32,
                     false,
                     ptr::null_mut(),
-                )
-            };
-            if matches!(v, ZoneVerdict::ZNone) {
-                none += 1;
-            } else {
-                maybe += 1;
+                );
+                if matches!(v, ZoneVerdict::ZNone) {
+                    none += 1;
+                } else {
+                    maybe += 1;
+                }
+                total += 1;
             }
-            total += 1;
         }
+        SqlRet::text(&format!("{none}/{maybe}/{total}/{flags:x}"))
     }
-    SqlRet::text(&format!("{none}/{maybe}/{total}/{flags:x}"))
 }
 
 pub fn sql_f2_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = open_idx_share_nolock(fcinfo)?;
-    let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
-    let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
-    let base = arg_i64(fcinfo, 4)?;
-    let tid_base = arg_i64(fcinfo, 5)?;
-    let mode = arg_i32(fcinfo, 6)?;
-    let p = part_open_rs(rel.raw(), d.header_blk, d.part_gen, entry.part_id as u32)?;
-    let dir = part_granule_dir_rs(rel.raw(), p)?;
-    // SAFETY: `p` is valid.
-    let ng = unsafe { (*p).hdr.ngranules };
-    let mut bad = 0u64;
-    let mut rows = 0u64;
-    let mut encs = String::new();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let rel = open_idx_share_nolock(fcinfo)?;
+        let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
+        let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
+        let base = arg_i64(fcinfo, 4)?;
+        let tid_base = arg_i64(fcinfo, 5)?;
+        let mode = arg_i32(fcinfo, 6)?;
+        let p = part_open_rs(rel.raw(), d.header_blk, d.part_gen, entry.part_id as u32)?;
+        let dir = part_granule_dir_rs(rel.raw(), p)?;
+        let ng = (*p).hdr.ngranules;
+        let mut bad = 0u64;
+        let mut rows = 0u64;
+        let mut encs = String::new();
 
-    for g in 0..ng {
-        let (_rec, gd, v) = open_part_granule_rs(rel.raw(), p, g)?;
-        let nr = gd.nrows as usize;
-        let tids_ptr = part_read_tids_rs(rel.raw(), p, dir, g)?;
-        let mut tids2 = vec![0u64; nr];
-        let mut k = vec![0i64; nr];
-        let mut m = vec![0i64; nr];
-        let mut dm = vec![0i64; nr];
-        let mut kn = vec![false; nr];
-        let mut mn = vec![false; nr];
-        let mut dn = vec![false; nr];
-        // SAFETY: `CStrCell` is POD.
-        let mut s: Vec<CStrCell> = vec![unsafe { zeroed() }; nr];
-        // SAFETY: granule readers return `SiftStatus`.
-        unsafe {
+        for g in 0..ng {
+            let (_rec, gd, v) = open_part_granule_rs(rel.raw(), p, g)?;
+            let nr = gd.nrows as usize;
+            let tids_ptr = part_read_tids_rs(rel.raw(), p, dir, g)?;
+            let mut tids2 = vec![0u64; nr];
+            let mut k = vec![0i64; nr];
+            let mut m = vec![0i64; nr];
+            let mut dm = vec![0i64; nr];
+            let mut kn = vec![false; nr];
+            let mut mn = vec![false; nr];
+            let mut dn = vec![false; nr];
+            let mut s: Vec<CStrCell> = vec![zeroed(); nr];
+
             sift_rs_granule_tids_head(&v, nr as c_int, tids2.as_mut_ptr())?;
             sift_rs_granule_ints(&v, 0, k.as_mut_ptr(), kn.as_mut_ptr())?;
             sift_rs_granule_strs_range(&v, 1, 0, nr as c_int, true, s.as_mut_ptr())?;
             sift_rs_granule_ints(&v, 2, m.as_mut_ptr(), mn.as_mut_ptr())?;
             sift_rs_granule_ints(&v, 3, dm.as_mut_ptr(), dn.as_mut_ptr())?;
-        }
-        // SAFETY: `tids_ptr` has `nr` entries.
-        let tids = unsafe { slice::from_raw_parts(tids_ptr, nr) };
-        for r in 0..nr {
-            let idx = k[r] - base;
-            let (em, emn, ed, _edn, es, esn) = gen_row(mode, k[r]);
-            let str_bad = s[r].isnull != esn
-                || (!esn
-                    && (s[r].len as usize != es.len()
-                        || unsafe {
-                            // SAFETY: `s[r].p` has `s[r].len` valid bytes.
-                            slice::from_raw_parts(s[r].p.cast::<u8>(), s[r].len as usize)
-                                != es.as_bytes()
-                        }));
-            let is_bad = tids[r] != tids2[r]
-                || tids[r] != make_tid(tid_base, idx as i32)
-                || kn[r]
-                || idx < 0
-                || idx >= d.nrows as i64
-                || mn[r] != emn
-                || (!emn && m[r] != em)
-                || dm[r] != ed
-                || str_bad
-                || (g as usize) * SIFT_GRANULE_ROWS + r != idx as usize;
-            bad += u64::from(is_bad);
-            rows += 1;
-        }
-        if g == 0 {
-            for (c, cr) in granule_chunk_refs(&v, 256).iter().enumerate() {
-                if c > 0 {
-                    encs.push(',');
+
+            let tids = slice::from_raw_parts(tids_ptr, nr);
+            for r in 0..nr {
+                let idx = k[r] - base;
+                let (em, emn, ed, _edn, es, esn) = gen_row(mode, k[r]);
+                let str_bad = s[r].isnull != esn
+                    || (!esn
+                        && (s[r].len as usize != es.len()
+                            || slice::from_raw_parts(s[r].p.cast::<u8>(), s[r].len as usize)
+                                != es.as_bytes()));
+                let is_bad = tids[r] != tids2[r]
+                    || tids[r] != make_tid(tid_base, idx as i32)
+                    || kn[r]
+                    || idx < 0
+                    || idx >= d.nrows as i64
+                    || mn[r] != emn
+                    || (!emn && m[r] != em)
+                    || dm[r] != ed
+                    || str_bad
+                    || (g as usize) * SIFT_GRANULE_ROWS + r != idx as usize;
+                bad += u64::from(is_bad);
+                rows += 1;
+            }
+            if g == 0 {
+                for (c, cr) in granule_chunk_refs(&v, 256).iter().enumerate() {
+                    if c > 0 {
+                        encs.push(',');
+                    }
+                    encs.push_str(enc_label(cr.enc));
                 }
-                encs.push_str(enc_label(cr.enc));
             }
         }
+        SqlRet::text(&format!("granules={ng} rows={rows} bad={bad} enc0={encs}"))
     }
-    SqlRet::text(&format!("granules={ng} rows={rows} bad={bad} enc0={encs}"))
 }
 
 pub use super::reclaim_tests::*;

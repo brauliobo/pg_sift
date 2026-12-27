@@ -57,7 +57,7 @@ struct F2FacetState {
 
 impl F2FacetState {
     fn flush_counts(&mut self, last: bool) -> Result<(), SiftError> {
-        unsafe { bm25a_phase_visit(VISIT_FLUSH_COUNTS) };
+        bm25a_phase_visit(VISIT_FLUSH_COUNTS);
         if self.reduce.is_none() {
             self.reduce = Some(FacetReduceState::begin(
                 self.mcxt,
@@ -203,8 +203,8 @@ pub(crate) fn try_f2_facets(
     nulls: bool,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<bool, SiftError> {
-    if unsafe { bm25a_format_version() } < c_int::from(SIFT_F2_FMT_2_1) {
-        unsafe { bm25a_facet_stat_inc(STAT_F2_FALLBACKS, 1) };
+    if bm25a_format_version() < c_int::from(SIFT_F2_FMT_2_1) {
+        bm25a_facet_stat_inc(STAT_F2_FALLBACKS, 1);
         return Ok(false);
     }
 
@@ -225,13 +225,13 @@ pub(crate) fn try_f2_facets(
         },
     )?;
     if !ok {
-        unsafe { bm25a_facet_stat_inc(STAT_F2_FALLBACKS, 1) };
+        bm25a_facet_stat_inc(STAT_F2_FALLBACKS, 1);
         return Ok(false);
     }
 
     let chunkcx = super::create_child_mcxt(mcxt, c"sift f2 facet chunk", true)?;
-    let wm = unsafe { bm25a_work_mem_kb() }.max(0) as usize;
-    let chunk_sbs = unsafe { bm25a_limit(LIMIT_FACET_CHUNK_SBS, u64::from(u32::MAX)) } as u32;
+    let wm = bm25a_work_mem_kb().max(0) as usize;
+    let chunk_sbs = bm25a_limit(LIMIT_FACET_CHUNK_SBS, u64::from(u32::MAX)) as u32;
     let mut st = F2FacetState {
         mcxt,
         rsinfo,
@@ -357,10 +357,8 @@ pub(crate) fn try_f2_facets(
                 let st_mut = unsafe { &mut *st_ptr };
                 st_mut.total += ntids as i64;
                 if ntids > 0 {
-                    unsafe {
-                        bm25a_facet_stat_inc(STAT_F2_CHUNKS, 1);
-                        bm25a_facet_stat_inc(STAT_F2_SBS, u64::from(st_mut.nsbs));
-                    }
+                    bm25a_facet_stat_inc(STAT_F2_CHUNKS, 1);
+                    bm25a_facet_stat_inc(STAT_F2_SBS, u64::from(st_mut.nsbs));
                 }
                 Ok(())
             });
@@ -389,6 +387,6 @@ pub(crate) fn try_f2_facets(
         unsafe { bm25a_index_close(col_idx.cast(), false) };
     }
     run_res?;
-    unsafe { bm25a_facet_stat_inc(STAT_F2_HITS, 1) };
+    bm25a_facet_stat_inc(STAT_F2_HITS, 1);
     Ok(true)
 }

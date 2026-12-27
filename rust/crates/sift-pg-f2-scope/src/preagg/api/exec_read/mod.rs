@@ -215,9 +215,7 @@ unsafe fn sift_granule_strs_range(
     n: c_int,
     out: *mut CStrCell,
 ) {
-    unsafe {
-        crate::host::sift_granule_strs_range(v.cast(), phys, from, n, out.cast());
-    }
+    unsafe { crate::host::sift_granule_strs_range(v.cast(), phys, from, n, out.cast()) };
 }
 
 #[inline]
@@ -377,9 +375,7 @@ pub(super) unsafe fn cd_granule_digest_exec(
             sift_granule_state_digest_col_patch((&raw mut cols).cast(), &mut ncols, &mut cap, p);
         }
         if !any {
-            if !cols.is_null() {
-                sift_host_free(cols);
-            }
+            sift_pg_base::guard::free_opt(cols);
             return SiftPreaggCdDigestC::default();
         }
         let mut h0 = 0u64;

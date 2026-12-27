@@ -384,20 +384,20 @@ pub unsafe fn register_box_drop<T>(
     raw: *mut T,
     drop_fn: unsafe extern "C" fn(*mut c_void),
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    let mut slot = core::ptr::null_mut();
-    let res = unsafe {
-        sift_pg_base::host_result!(sift_cpg_mcxt_register_drop(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut slot = core::ptr::null_mut();
+        let res = sift_pg_base::host_result!(sift_cpg_mcxt_register_drop(
             cx,
             raw.cast(),
             drop_fn,
             &mut slot
-        ))
-    };
-    if res.is_err() {
-        // SAFETY: registration failed so PG will never invoke `drop_fn`; reclaim box now.
-        unsafe { drop(Box::from_raw(raw)) };
+        ));
+        if res.is_err() {
+            drop(Box::from_raw(raw));
+        }
+        res.map(|()| slot)
     }
-    res.map(|()| slot)
 }
 
 pub(crate) unsafe fn init_srf(

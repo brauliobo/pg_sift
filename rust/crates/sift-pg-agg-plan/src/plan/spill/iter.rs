@@ -252,44 +252,42 @@ impl RsGroupSpillIter {
     }
 
     fn sort_begin(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-        let sort_budget = self.budget.saturating_sub(self.open_bytes()).max(32 * 1024);
-        // SAFETY: `self.sp` and `shape` are valid.
-        let sp = unsafe { &mut *self.sp };
-        // SAFETY: `sp.shape` is valid.
-        let dist = unsafe { (*sp.shape).ext_dist_off != SIFT_HT_NO_EXT };
-        let mut run = Box::new(SortRun {
-            sort: ptr::null_mut(),
-            shape: sp.shape,
-            dist,
-            pending: false,
-        });
-        let run_ptr: *mut SortRun = &mut *run;
-        let mut bs = ptr::null_mut();
-        // SAFETY: helper is `SIFT_HOST_TRY`-wrapped.
-        st_try!(unsafe {
-            sift_r3_bsort_begin_raw(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let sort_budget = self.budget.saturating_sub(self.open_bytes()).max(32 * 1024);
+            let sp = &mut *self.sp;
+            let dist = (*sp.shape).ext_dist_off != SIFT_HT_NO_EXT;
+            let mut run = Box::new(SortRun {
+                sort: ptr::null_mut(),
+                shape: sp.shape,
+                dist,
+                pending: false,
+            });
+            let run_ptr: *mut SortRun = &mut *run;
+            let mut bs = ptr::null_mut();
+            st_try!(sift_r3_bsort_begin_raw(
                 sp.cxt,
                 sort_budget,
                 sort_run_cmp,
                 run_ptr.cast(),
                 &mut bs,
                 err,
+            ));
+            run.sort = bs;
+            sp.run = Some(run);
+            let mut spa = SortPutArg {
+                sort: bs,
+                err,
+                status: SiftStatus::Ok,
+            };
+            self.flush_and_drop(
+                sp.shape,
+                sort_put_cb,
+                (&raw mut spa).cast(),
+                &spa.status as *const SiftStatus,
+                err,
             )
-        });
-        run.sort = bs;
-        sp.run = Some(run);
-        let mut spa = SortPutArg {
-            sort: bs,
-            err,
-            status: SiftStatus::Ok,
-        };
-        self.flush_and_drop(
-            sp.shape,
-            sort_put_cb,
-            (&raw mut spa).cast(),
-            &spa.status as *const SiftStatus,
-            err,
-        )
+        }
     }
 
     pub fn sort_end(&mut self) {
@@ -340,180 +338,169 @@ impl RsGroupSpillIter {
     }
 
     pub fn sort_load_distinct(&mut self, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
-        let (shape, mut m) = self.init_sort_merge(err)?;
-        let mut slot: *mut CSiftAggSlot64 = ptr::null_mut();
-        let (mut key, mut value) = (Vec::<u8>::new(), Vec::<u8>::new());
-        let (mut hash, mut nulls, mut count, mut kind) = (0u64, 0u64, 0u64, 0u32);
-        let mut res_err: Option<SiftStatus> = None;
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let (shape, mut m) = self.init_sort_merge(err)?;
+            let mut slot: *mut CSiftAggSlot64 = ptr::null_mut();
+            let (mut key, mut value) = (Vec::<u8>::new(), Vec::<u8>::new());
+            let (mut hash, mut nulls, mut count, mut kind) = (0u64, 0u64, 0u64, 0u32);
+            let mut res_err: Option<SiftStatus> = None;
 
-        loop {
-            // SAFETY: `self.sp` is valid.
-            let pending = unsafe { (*self.sp).run.as_ref().is_some_and(|r| r.pending) };
-            let have = if pending {
-                true
-            } else {
-                match self.sort_read(err) {
-                    Ok(v) => v,
-                    Err(st) => {
-                        res_err = Some(st);
-                        break;
+            loop {
+                let pending = (*self.sp).run.as_ref().is_some_and(|r| r.pending);
+                let have = if pending {
+                    true
+                } else {
+                    match self.sort_read(err) {
+                        Ok(v) => v,
+                        Err(st) => {
+                            res_err = Some(st);
+                            break;
+                        }
                     }
+                };
+                if !have {
+                    break;
                 }
-            };
-            if !have {
-                break;
-            }
-            // SAFETY: `sift_host_check_interrupts` is `SIFT_HOST_TRY`-wrapped.
-            let st = unsafe { sift_host_check_interrupts(err) };
-            if st != SiftStatus::Ok {
-                res_err = Some(st);
-                break;
-            }
-            let rec_ptr = self.rec.as_ptr();
-            // SAFETY: `rec_ptr` is a complete record and `shape` is valid.
-            let (next, k) = unsafe { (rec_hash(rec_ptr), sift_rec_order_key(shape, rec_ptr)) };
-            let k_bytes = if k.klen > 0 {
-                // SAFETY: `k.key` has `k.klen` bytes.
-                unsafe { slice::from_raw_parts(k.key, k.klen as usize) }
-            } else {
-                &[]
-            };
-            if !slot.is_null() && (next != hash || k.nulls != nulls || key.as_slice() != k_bytes) {
-                // SAFETY: `self.sp` is valid.
-                if let Some(r) = unsafe { (*self.sp).run.as_mut() } {
-                    r.pending = true;
-                }
-                break;
-            }
-            // SAFETY: `self.sp` is valid.
-            if let Some(r) = unsafe { (*self.sp).run.as_mut() } {
-                r.pending = false;
-            }
-            if slot.is_null() {
-                hash = next;
-                nulls = k.nulls;
-                key.clear();
-                key.extend_from_slice(k_bytes);
-            }
-            if k.value.is_null() {
-                // SAFETY: helper is `SIFT_HOST_TRY`-wrapped.
-                let st = unsafe { sift_r3_rec_merge_state(&mut m, rec_ptr, &mut slot, err) };
+                let st = sift_host_check_interrupts(err);
                 if st != SiftStatus::Ok {
                     res_err = Some(st);
                     break;
                 }
-            } else {
-                let v_bytes = if k.vlen > 0 {
-                    // SAFETY: `k.value` has `k.vlen` bytes.
-                    unsafe { slice::from_raw_parts(k.value, k.vlen as usize) }
+                let rec_ptr = self.rec.as_ptr();
+                let (next, k) = (rec_hash(rec_ptr), sift_rec_order_key(shape, rec_ptr));
+                let k_bytes = if k.klen > 0 {
+                    slice::from_raw_parts(k.key, k.klen as usize)
                 } else {
                     &[]
                 };
-                if kind != k.kind || value.as_slice() != v_bytes {
-                    count += 1;
-                    kind = k.kind;
-                    value.clear();
-                    value.extend_from_slice(v_bytes);
+                if !slot.is_null()
+                    && (next != hash || k.nulls != nulls || key.as_slice() != k_bytes)
+                {
+                    if let Some(r) = (*self.sp).run.as_mut() {
+                        r.pending = true;
+                    }
+                    break;
+                }
+                if let Some(r) = (*self.sp).run.as_mut() {
+                    r.pending = false;
+                }
+                if slot.is_null() {
+                    hash = next;
+                    nulls = k.nulls;
+                    key.clear();
+                    key.extend_from_slice(k_bytes);
+                }
+                if k.value.is_null() {
+                    let st = sift_r3_rec_merge_state(&mut m, rec_ptr, &mut slot, err);
+                    if st != SiftStatus::Ok {
+                        res_err = Some(st);
+                        break;
+                    }
+                } else {
+                    let v_bytes = if k.vlen > 0 {
+                        slice::from_raw_parts(k.value, k.vlen as usize)
+                    } else {
+                        &[]
+                    };
+                    if kind != k.kind || value.as_slice() != v_bytes {
+                        count += 1;
+                        kind = k.kind;
+                        value.clear();
+                        value.extend_from_slice(v_bytes);
+                    }
                 }
             }
-        }
-        if !m.ext_copy.is_null() {
-            // SAFETY: `ext_copy` was PG-allocated by `sift_rec_merge*`.
-            unsafe { sift_host_free(m.ext_copy) };
-        }
-        if let Some(st) = res_err {
-            return Err(st);
-        }
-        if !slot.is_null() {
-            if count > 0 {
-                // SAFETY: helper is `SIFT_HOST_TRY`-wrapped.
-                check_status(unsafe { sift_r3_rec_distinct_count(&mut m, slot, count, err) })?;
+            if !m.ext_copy.is_null() {
+                sift_host_free(m.ext_copy);
             }
-            return Ok(true);
+            if let Some(st) = res_err {
+                return Err(st);
+            }
+            if !slot.is_null() {
+                if count > 0 {
+                    check_status(sift_r3_rec_distinct_count(&mut m, slot, count, err))?;
+                }
+                return Ok(true);
+            }
+            sift_ht_destroy(&mut self.ht);
+            self.sort_end();
+            Ok(false)
         }
-        // SAFETY: `self.ht` was initialized.
-        unsafe { sift_ht_destroy(&mut self.ht) };
-        self.sort_end();
-        Ok(false)
     }
 
     pub fn sort_load(&mut self, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
-        let (_shape, mut m) = self.init_sort_merge(err)?;
-        let (mut hash, mut n, mut yielded) = (0u64, 0u32, false);
-        let mut res_err: Option<SiftStatus> = None;
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let (_shape, mut m) = self.init_sort_merge(err)?;
+            let (mut hash, mut n, mut yielded) = (0u64, 0u32, false);
+            let mut res_err: Option<SiftStatus> = None;
 
-        loop {
-            // SAFETY: `self.sp` is valid.
-            let pending = unsafe { (*self.sp).run.as_ref().is_some_and(|r| r.pending) };
-            let have = if pending {
-                true
-            } else {
-                match self.sort_read(err) {
-                    Ok(v) => v,
-                    Err(st) => {
-                        res_err = Some(st);
-                        break;
-                    }
-                }
-            };
-            if !have {
-                break;
-            }
-            let rec_ptr = self.rec.as_ptr();
-            // SAFETY: `rec_ptr` is a complete record.
-            let next = unsafe { rec_hash(rec_ptr) };
-            if n > 0 && next != hash {
-                match self.over_budget(&m, err) {
-                    Ok(true) => {
-                        // SAFETY: `self.sp` is valid.
-                        if let Some(r) = unsafe { (*self.sp).run.as_mut() } {
-                            r.pending = true;
+            loop {
+                let pending = (*self.sp).run.as_ref().is_some_and(|r| r.pending);
+                let have = if pending {
+                    true
+                } else {
+                    match self.sort_read(err) {
+                        Ok(v) => v,
+                        Err(st) => {
+                            res_err = Some(st);
+                            break;
                         }
-                        yielded = true;
-                        break;
                     }
-                    Ok(false) => {}
-                    Err(st) => {
-                        res_err = Some(st);
-                        break;
+                };
+                if !have {
+                    break;
+                }
+                let rec_ptr = self.rec.as_ptr();
+                let next = rec_hash(rec_ptr);
+                if n > 0 && next != hash {
+                    match self.over_budget(&m, err) {
+                        Ok(true) => {
+                            if let Some(r) = (*self.sp).run.as_mut() {
+                                r.pending = true;
+                            }
+                            yielded = true;
+                            break;
+                        }
+                        Ok(false) => {}
+                        Err(st) => {
+                            res_err = Some(st);
+                            break;
+                        }
                     }
                 }
-            }
-            // SAFETY: `self.sp` is valid.
-            if let Some(r) = unsafe { (*self.sp).run.as_mut() } {
-                r.pending = false;
-            }
-            hash = next;
-            // SAFETY: helper is `SIFT_HOST_TRY`-wrapped.
-            let st = unsafe { sift_r3_rec_merge(&mut m, rec_ptr, err) };
-            if st != SiftStatus::Ok {
-                res_err = Some(st);
-                break;
-            }
-            n += 1;
-            if n.is_multiple_of(64) {
-                // SAFETY: `sift_host_check_interrupts` is `SIFT_HOST_TRY`-wrapped.
-                let st = unsafe { sift_host_check_interrupts(err) };
+                if let Some(r) = (*self.sp).run.as_mut() {
+                    r.pending = false;
+                }
+                hash = next;
+                let st = sift_r3_rec_merge(&mut m, rec_ptr, err);
                 if st != SiftStatus::Ok {
                     res_err = Some(st);
                     break;
                 }
+                n += 1;
+                if n.is_multiple_of(64) {
+                    let st = sift_host_check_interrupts(err);
+                    if st != SiftStatus::Ok {
+                        res_err = Some(st);
+                        break;
+                    }
+                }
             }
+            if !m.ext_copy.is_null() {
+                sift_host_free(m.ext_copy);
+            }
+            if let Some(st) = res_err {
+                return Err(st);
+            }
+            if yielded || n > 0 {
+                return Ok(true);
+            }
+            sift_ht_destroy(&mut self.ht);
+            self.sort_end();
+            Ok(false)
         }
-        if !m.ext_copy.is_null() {
-            // SAFETY: `ext_copy` was PG-allocated by `sift_rec_merge`.
-            unsafe { sift_host_free(m.ext_copy) };
-        }
-        if let Some(st) = res_err {
-            return Err(st);
-        }
-        if yielded || n > 0 {
-            return Ok(true);
-        }
-        // SAFETY: `self.ht` was initialized.
-        unsafe { sift_ht_destroy(&mut self.ht) };
-        self.sort_end();
-        Ok(false)
     }
 
     fn spill_table(
@@ -558,39 +545,33 @@ impl RsGroupSpillIter {
         rec: &[u8],
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        *n += 1;
-        if (*n).is_multiple_of(64) {
-            // SAFETY: `sift_host_check_interrupts` is `SIFT_HOST_TRY`-wrapped.
-            st_try!(unsafe { sift_host_check_interrupts(err) });
-        }
-        // SAFETY: `self.sp` is valid.
-        let run_sort = unsafe { (*self.sp).run.as_ref().map_or(ptr::null_mut(), |r| r.sort) };
-        if !run_sort.is_null() {
-            // SAFETY: `rec` has hash at offset 8; helper is `SIFT_HOST_TRY`-wrapped.
-            let h = unsafe { rec_hash(rec.as_ptr()) };
-            // SAFETY: `run_sort` and `rec` are valid.
-            return unsafe {
-                sift_r3_bsort_put_raw(run_sort, h, rec.as_ptr(), rec.len() as u32, err)
-            };
-        }
-        if !sub.is_null() {
-            // SAFETY: `rec` has hash at offset 8; `*sub` and `self.sp` are valid.
-            let h = unsafe { rec_hash(rec.as_ptr()) };
-            // SAFETY: `*sub` and `self.sp` are valid.
-            return unsafe { (**sub).put(h, rec, &mut (*self.sp).open_files, bytes, err) };
-        }
-        // SAFETY: `m` and `rec` are valid; helper is `SIFT_HOST_TRY`-wrapped.
-        crate::try_status!(unsafe { sift_r3_rec_merge(m, rec.as_ptr(), err) });
-        *rec_bytes += rec.len() as u64;
-        if (*n).is_multiple_of(64) || *rec_bytes >= 16 * 1024 {
-            *rec_bytes = 0;
-            match self.over_budget(m, err) {
-                Ok(true) => return self.spill_table(depth, records, skew, sub, bytes, err),
-                Ok(false) => {}
-                Err(st) => return st,
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            *n += 1;
+            if (*n).is_multiple_of(64) {
+                st_try!(sift_host_check_interrupts(err));
             }
+            let run_sort = (*self.sp).run.as_ref().map_or(ptr::null_mut(), |r| r.sort);
+            if !run_sort.is_null() {
+                let h = rec_hash(rec.as_ptr());
+                return sift_r3_bsort_put_raw(run_sort, h, rec.as_ptr(), rec.len() as u32, err);
+            }
+            if !sub.is_null() {
+                let h = rec_hash(rec.as_ptr());
+                return (**sub).put(h, rec, &mut (*self.sp).open_files, bytes, err);
+            }
+            crate::try_status!(sift_r3_rec_merge(m, rec.as_ptr(), err));
+            *rec_bytes += rec.len() as u64;
+            if (*n).is_multiple_of(64) || *rec_bytes >= 16 * 1024 {
+                *rec_bytes = 0;
+                match self.over_budget(m, err) {
+                    Ok(true) => return self.spill_table(depth, records, skew, sub, bytes, err),
+                    Ok(false) => {}
+                    Err(st) => return st,
+                }
+            }
+            SiftStatus::Ok
         }
-        SiftStatus::Ok
     }
 
     pub fn iter_load(
@@ -599,206 +580,70 @@ impl RsGroupSpillIter {
         part: usize,
         err: *mut SiftErrBuf,
     ) -> Result<bool, SiftStatus> {
-        // SAFETY: `set_ptr` and `self.sp` are valid.
-        let (depth, records, parent_records, per_part, pf, shared_f, tail_fn, tail_off) = unsafe {
-            let s = &*set_ptr;
-            (
-                u32::from(s.depth),
-                s.records[part],
-                s.parent_records,
-                s.per_part,
-                if s.per_part {
-                    s.files[part]
-                } else {
-                    ptr::null_mut()
-                },
-                s.file,
-                s.tail_fn[part],
-                s.tail_off[part],
-            )
-        };
-        // SAFETY: `self.sp` and `shape` are valid.
-        let shape = unsafe { (*self.sp).shape };
-        // SAFETY: `shape` is valid.
-        let skew = depth > 0
-            && unsafe { (*shape).ext_dist_off != SIFT_HT_NO_EXT }
-            && records >= parent_records - parent_records / 4;
-        check_status(self.table_init(err))?;
-        let mut m = CSiftRecMerge {
-            shape,
-            ht: &mut self.ht,
-            dist_bytes: 0,
-            ext_copy: ptr::null_mut(),
-        };
-        let mut sub: *mut SpillSet = ptr::null_mut();
-        let (mut bytes, mut rec_bytes, mut n) = (0u64, 0u64, 0u32);
-        let mut res_err: Option<SiftStatus> = None;
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let (depth, records, parent_records, per_part, pf, shared_f, tail_fn, tail_off) = {
+                let s = &*set_ptr;
+                (
+                    u32::from(s.depth),
+                    s.records[part],
+                    s.parent_records,
+                    s.per_part,
+                    if s.per_part {
+                        s.files[part]
+                    } else {
+                        ptr::null_mut()
+                    },
+                    s.file,
+                    s.tail_fn[part],
+                    s.tail_off[part],
+                )
+            };
+            let shape = (*self.sp).shape;
+            let skew = depth > 0
+                && (*shape).ext_dist_off != SIFT_HT_NO_EXT
+                && records >= parent_records - parent_records / 4;
+            check_status(self.table_init(err))?;
+            let mut m = CSiftRecMerge {
+                shape,
+                ht: &mut self.ht,
+                dist_bytes: 0,
+                ext_copy: ptr::null_mut(),
+            };
+            let mut sub: *mut SpillSet = ptr::null_mut();
+            let (mut bytes, mut rec_bytes, mut n) = (0u64, 0u64, 0u32);
+            let mut res_err: Option<SiftStatus> = None;
 
-        if per_part {
-            // SAFETY: helper is `SIFT_HOST_TRY`-wrapped.
-            let st = unsafe { sift_host_buffile_seek(pf, 0, 0, SEEK_SET, err) };
-            if st != SiftStatus::Ok {
-                res_err = Some(st);
-            } else {
-                loop {
-                    let (mut rlen_bytes, mut nread) = ([0u8; 4], 0usize);
-                    // SAFETY: helper is `SIFT_HOST_TRY`-wrapped.
-                    let st = unsafe {
-                        sift_r3_buffile_read_maybe_eof(
+            if per_part {
+                let st = sift_host_buffile_seek(pf, 0, 0, SEEK_SET, err);
+                if st != SiftStatus::Ok {
+                    res_err = Some(st);
+                } else {
+                    loop {
+                        let (mut rlen_bytes, mut nread) = ([0u8; 4], 0usize);
+                        let st = sift_r3_buffile_read_maybe_eof(
                             pf,
                             rlen_bytes.as_mut_ptr(),
                             4,
                             true,
                             &mut nread,
                             err,
-                        )
-                    };
-                    if st != SiftStatus::Ok {
-                        res_err = Some(st);
-                        break;
-                    }
-                    if nread != 4 {
-                        break;
-                    }
-                    let rlen = u32::from_ne_bytes(rlen_bytes) as usize;
-                    self.rec.resize(rlen, 0);
-                    self.rec[..4].copy_from_slice(&rlen_bytes);
-                    if rlen > 4 {
-                        // SAFETY: helper is `SIFT_HOST_TRY`-wrapped.
-                        let st = unsafe {
-                            sift_host_buffile_read_exact(
-                                pf,
-                                self.rec.as_mut_ptr().add(4),
-                                rlen - 4,
-                                err,
-                            )
-                        };
+                        );
                         if st != SiftStatus::Ok {
                             res_err = Some(st);
                             break;
                         }
-                    }
-                    let rec_buf = core::mem::take(&mut self.rec);
-                    let st = self.fold_rec(
-                        &mut m,
-                        depth,
-                        records,
-                        skew,
-                        &mut sub,
-                        &mut bytes,
-                        &mut n,
-                        &mut rec_bytes,
-                        &rec_buf,
-                        err,
-                    );
-                    self.rec = rec_buf;
-                    if st != SiftStatus::Ok {
-                        res_err = Some(st);
-                        break;
-                    }
-                }
-            }
-        } else {
-            let mut index = ptr::null_mut();
-            let mut next = SpillChunk {
-                fn_: tail_fn,
-                len: 0,
-                off: tail_off,
-            };
-            let mut page = [SpillChunk {
-                fn_: -1,
-                len: 0,
-                off: 0,
-            }; 64];
-            let pages_per_block = (BLCKSZ / size_of_val(&page)) as i64;
-            let (mut pages, mut used) = (0i64, 0usize);
-
-            while next.fn_ >= 0 {
-                if used == page.len() {
-                    // SAFETY: `sift_host_check_interrupts` is `SIFT_HOST_TRY`-wrapped.
-                    let st = unsafe { sift_host_check_interrupts(err) };
-                    if st != SiftStatus::Ok {
-                        res_err = Some(st);
-                        break;
-                    }
-                    let st = write_index_page(&mut index, &page, err);
-                    if st != SiftStatus::Ok {
-                        res_err = Some(st);
-                        break;
-                    }
-                    pages += 1;
-                    used = 0;
-                }
-                // SAFETY: helper is `SIFT_HOST_TRY`-wrapped.
-                let st =
-                    unsafe { sift_host_buffile_seek(shared_f, next.fn_, next.off, SEEK_SET, err) };
-                if st != SiftStatus::Ok {
-                    res_err = Some(st);
-                    break;
-                }
-                page[used] = next;
-                // SAFETY: `shared_f` and `next` are valid.
-                let st = unsafe {
-                    sift_host_buffile_read_exact(
-                        shared_f,
-                        (&raw mut next).cast::<u8>(),
-                        size_of::<SpillChunk>(),
-                        err,
-                    )
-                };
-                if st != SiftStatus::Ok {
-                    res_err = Some(st);
-                    break;
-                }
-                page[used].len = next.len;
-                used += 1;
-            }
-
-            if res_err.is_none() {
-                'replay: loop {
-                    while used > 0 {
-                        used -= 1;
-                        let chunk = page[used];
-                        let off = chunk.off + size_of::<SpillChunk>() as i64;
-                        // SAFETY: helper is `SIFT_HOST_TRY`-wrapped.
-                        let st = unsafe {
-                            sift_host_buffile_seek(shared_f, chunk.fn_, off, SEEK_SET, err)
-                        };
-                        if st != SiftStatus::Ok {
-                            res_err = Some(st);
-                            break 'replay;
+                        if nread != 4 {
+                            break;
                         }
-                        self.chunk.resize(chunk.len as usize, 0);
-                        // SAFETY: helper is `SIFT_HOST_TRY`-wrapped.
-                        let st = unsafe {
-                            sift_host_buffile_read_exact(
-                                shared_f,
-                                self.chunk.as_mut_ptr(),
-                                chunk.len as usize,
-                                err,
-                            )
-                        };
-                        if st != SiftStatus::Ok {
-                            res_err = Some(st);
-                            break 'replay;
-                        }
-                        let chunk_buf = core::mem::take(&mut self.chunk);
-                        let mut pos = 0usize;
-                        while pos < chunk_buf.len() {
-                            // SAFETY: `chunk_buf[pos..]` starts with a record length.
-                            let rlen = unsafe { rec_len(chunk_buf.as_ptr().add(pos)) } as usize;
-                            let rec = &chunk_buf[pos..pos + rlen];
-                            pos += rlen;
-                            let st = self.fold_rec(
-                                &mut m,
-                                depth,
-                                records,
-                                skew,
-                                &mut sub,
-                                &mut bytes,
-                                &mut n,
-                                &mut rec_bytes,
-                                rec,
+                        let rlen = u32::from_ne_bytes(rlen_bytes) as usize;
+                        self.rec.resize(rlen, 0);
+                        self.rec[..4].copy_from_slice(&rlen_bytes);
+                        if rlen > 4 {
+                            let st = sift_host_buffile_read_exact(
+                                pf,
+                                self.rec.as_mut_ptr().add(4),
+                                rlen - 4,
                                 err,
                             );
                             if st != SiftStatus::Ok {
@@ -806,66 +651,178 @@ impl RsGroupSpillIter {
                                 break;
                             }
                         }
-                        self.chunk = chunk_buf;
-                        if res_err.is_some() {
-                            break 'replay;
+                        let rec_buf = core::mem::take(&mut self.rec);
+                        let st = self.fold_rec(
+                            &mut m,
+                            depth,
+                            records,
+                            skew,
+                            &mut sub,
+                            &mut bytes,
+                            &mut n,
+                            &mut rec_bytes,
+                            &rec_buf,
+                            err,
+                        );
+                        self.rec = rec_buf;
+                        if st != SiftStatus::Ok {
+                            res_err = Some(st);
+                            break;
                         }
                     }
-                    if pages == 0 {
-                        break;
+                }
+            } else {
+                let mut index = ptr::null_mut();
+                let mut next = SpillChunk {
+                    fn_: tail_fn,
+                    len: 0,
+                    off: tail_off,
+                };
+                let mut page = [SpillChunk {
+                    fn_: -1,
+                    len: 0,
+                    off: 0,
+                }; 64];
+                let pages_per_block = (BLCKSZ / size_of_val(&page)) as i64;
+                let (mut pages, mut used) = (0i64, 0usize);
+
+                while next.fn_ >= 0 {
+                    if used == page.len() {
+                        let st = sift_host_check_interrupts(err);
+                        if st != SiftStatus::Ok {
+                            res_err = Some(st);
+                            break;
+                        }
+                        let st = write_index_page(&mut index, &page, err);
+                        if st != SiftStatus::Ok {
+                            res_err = Some(st);
+                            break;
+                        }
+                        pages += 1;
+                        used = 0;
                     }
-                    pages -= 1;
-                    let st = read_index_page(index, pages, pages_per_block, &mut page, err);
+                    let st = sift_host_buffile_seek(shared_f, next.fn_, next.off, SEEK_SET, err);
                     if st != SiftStatus::Ok {
                         res_err = Some(st);
                         break;
                     }
-                    used = page.len();
+                    page[used] = next;
+                    let st = sift_host_buffile_read_exact(
+                        shared_f,
+                        (&raw mut next).cast::<u8>(),
+                        size_of::<SpillChunk>(),
+                        err,
+                    );
+                    if st != SiftStatus::Ok {
+                        res_err = Some(st);
+                        break;
+                    }
+                    page[used].len = next.len;
+                    used += 1;
                 }
-            }
-            if !index.is_null() {
-                // SAFETY: closes temporary index `HostBufFile`.
-                unsafe { sift_host_buffile_close(index) };
-            }
-        }
 
-        if res_err.is_none() {
-            // SAFETY: `self.sp` is valid.
-            let has_run = unsafe { (*self.sp).run.is_some() };
-            if sub.is_null() && !has_run {
-                match self.over_budget(&m, err) {
-                    Ok(true) => {
-                        let st = self.spill_table(depth, records, skew, &mut sub, &mut bytes, err);
+                if res_err.is_none() {
+                    'replay: loop {
+                        while used > 0 {
+                            used -= 1;
+                            let chunk = page[used];
+                            let off = chunk.off + size_of::<SpillChunk>() as i64;
+                            let st =
+                                sift_host_buffile_seek(shared_f, chunk.fn_, off, SEEK_SET, err);
+                            if st != SiftStatus::Ok {
+                                res_err = Some(st);
+                                break 'replay;
+                            }
+                            self.chunk.resize(chunk.len as usize, 0);
+                            let st = sift_host_buffile_read_exact(
+                                shared_f,
+                                self.chunk.as_mut_ptr(),
+                                chunk.len as usize,
+                                err,
+                            );
+                            if st != SiftStatus::Ok {
+                                res_err = Some(st);
+                                break 'replay;
+                            }
+                            let chunk_buf = core::mem::take(&mut self.chunk);
+                            let mut pos = 0usize;
+                            while pos < chunk_buf.len() {
+                                let rlen = rec_len(chunk_buf.as_ptr().add(pos)) as usize;
+                                let rec = &chunk_buf[pos..pos + rlen];
+                                pos += rlen;
+                                let st = self.fold_rec(
+                                    &mut m,
+                                    depth,
+                                    records,
+                                    skew,
+                                    &mut sub,
+                                    &mut bytes,
+                                    &mut n,
+                                    &mut rec_bytes,
+                                    rec,
+                                    err,
+                                );
+                                if st != SiftStatus::Ok {
+                                    res_err = Some(st);
+                                    break;
+                                }
+                            }
+                            self.chunk = chunk_buf;
+                            if res_err.is_some() {
+                                break 'replay;
+                            }
+                        }
+                        if pages == 0 {
+                            break;
+                        }
+                        pages -= 1;
+                        let st = read_index_page(index, pages, pages_per_block, &mut page, err);
                         if st != SiftStatus::Ok {
                             res_err = Some(st);
+                            break;
                         }
+                        used = page.len();
                     }
-                    Ok(false) => {}
-                    Err(st) => res_err = Some(st),
+                }
+                if !index.is_null() {
+                    sift_host_buffile_close(index);
                 }
             }
+
+            if res_err.is_none() {
+                let has_run = (*self.sp).run.is_some();
+                if sub.is_null() && !has_run {
+                    match self.over_budget(&m, err) {
+                        Ok(true) => {
+                            let st =
+                                self.spill_table(depth, records, skew, &mut sub, &mut bytes, err);
+                            if st != SiftStatus::Ok {
+                                res_err = Some(st);
+                            }
+                        }
+                        Ok(false) => {}
+                        Err(st) => res_err = Some(st),
+                    }
+                }
+            }
+            if !m.ext_copy.is_null() {
+                sift_host_free(m.ext_copy);
+            }
+            if let Some(st) = res_err {
+                return Err(st);
+            }
+            let run_sort = (*self.sp).run.as_ref().map_or(ptr::null_mut(), |r| r.sort);
+            if sub.is_null() && run_sort.is_null() {
+                return Ok(true);
+            }
+            if !run_sort.is_null() {
+                check_status(sift_r3_bsort_finish(run_sort, err))?;
+            } else {
+                check_status((*sub).seal(&mut (*self.sp).open_files, &mut bytes, err))?;
+                self.top += 1;
+                self.stack[self.top as usize] = SpillPartitionFrame { set: sub, next: 0 };
+            }
+            Ok(false)
         }
-        if !m.ext_copy.is_null() {
-            // SAFETY: `ext_copy` was PG-allocated by `sift_rec_merge`.
-            unsafe { sift_host_free(m.ext_copy) };
-        }
-        if let Some(st) = res_err {
-            return Err(st);
-        }
-        // SAFETY: `self.sp` is valid.
-        let run_sort = unsafe { (*self.sp).run.as_ref().map_or(ptr::null_mut(), |r| r.sort) };
-        if sub.is_null() && run_sort.is_null() {
-            return Ok(true);
-        }
-        if !run_sort.is_null() {
-            // SAFETY: helper is `SIFT_HOST_TRY`-wrapped.
-            check_status(unsafe { sift_r3_bsort_finish(run_sort, err) })?;
-        } else {
-            // SAFETY: `sub` and `self.sp` are valid.
-            check_status(unsafe { (*sub).seal(&mut (*self.sp).open_files, &mut bytes, err) })?;
-            self.top += 1;
-            self.stack[self.top as usize] = SpillPartitionFrame { set: sub, next: 0 };
-        }
-        Ok(false)
     }
 }

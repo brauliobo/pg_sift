@@ -127,27 +127,27 @@ pub(super) fn list_len(list: Option<&str>) -> usize {
 }
 
 pub(crate) unsafe fn arrays_open(index: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
-    let opt = unsafe {
-        get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index))
-    };
-    let gopt = unsafe {
-        get_opt_string(crate::col::am::tramps::sift_col_options_order_array_group(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let opt =
+            get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index));
+        let gopt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_group(
             index,
         ))
-    }
-    .unwrap_or_default();
-    if let Some(ref o) = opt {
-        let (_, auto_o) = auto_list_body(o);
-        if !auto_o {
-            return Ok(false);
+        .unwrap_or_default();
+        if let Some(ref o) = opt {
+            let (_, auto_o) = auto_list_body(o);
+            if !auto_o {
+                return Ok(false);
+            }
         }
+        let (_, auto_g) = auto_list_body(&gopt);
+        Ok(
+            sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
+                >= i32::from(SIFT_COL_FORMAT_PRESENCE)
+                && (gopt.is_empty() || auto_g || gopt == "off"),
+        )
     }
-    let (_, auto_g) = auto_list_body(&gopt);
-    Ok(
-        sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
-            >= i32::from(SIFT_COL_FORMAT_PRESENCE)
-            && (gopt.is_empty() || auto_g || gopt == "off"),
-    )
 }
 
 pub(crate) unsafe fn auto_gorder_impl(
@@ -155,10 +155,11 @@ pub(crate) unsafe fn auto_gorder_impl(
     index: *mut sift_abi::HostRel,
     layout: bool,
 ) -> Result<(), SiftError> {
-    let (mut ko_auto, mut kc_auto, mut dl_auto, mut rk_on, mut arrlen, mut has_scope) =
-        (false, false, false, false, 0, false);
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_opt_flags`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (mut ko_auto, mut kc_auto, mut dl_auto, mut rk_on, mut arrlen, mut has_scope) =
+            (false, false, false, false, 0, false);
+
         sift_r3_kc_opt_flags(
             index,
             &mut ko_auto,
@@ -168,26 +169,21 @@ pub(crate) unsafe fn auto_gorder_impl(
             &mut arrlen,
             &mut has_scope,
         );
-    }
-    if layout && ko_auto {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
-        unsafe { set_opt(index, c"key_order", None)? };
-    }
-    let opt = unsafe {
-        get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index))
-    };
-    let gopt = unsafe {
-        get_opt_string(crate::col::am::tramps::sift_col_options_order_array_group(
+
+        if layout && ko_auto {
+            set_opt(index, c"key_order", None)?;
+        }
+        let opt =
+            get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index));
+        let gopt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_group(
             index,
         ))
-    }
-    .unwrap_or_default();
-    let ko = unsafe { get_opt_string(crate::col::am::tramps::sift_col_options_key_order(index)) }
         .unwrap_or_default();
-    let kc = unsafe { get_opt_string(crate::col::am::tramps::sift_col_options_key_cut(index)) }
-        .unwrap_or_default();
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_opt_flags`.
-    unsafe {
+        let ko = get_opt_string(crate::col::am::tramps::sift_col_options_key_order(index))
+            .unwrap_or_default();
+        let kc = get_opt_string(crate::col::am::tramps::sift_col_options_key_cut(index))
+            .unwrap_or_default();
+
         sift_r3_kc_opt_flags(
             index,
             &mut ko_auto,
@@ -197,454 +193,414 @@ pub(crate) unsafe fn auto_gorder_impl(
             &mut arrlen,
             &mut has_scope,
         );
-    }
-    let keyorder = layout && ko.is_empty() && gopt != "off" && (kc_auto || kc == "off");
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `arrays_open`.
-    if !unsafe { arrays_open(index)? } {
-        return Ok(());
-    }
-    let (_, gauto) = auto_list_body(&gopt);
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_analyze_if_unknown`.
-    unsafe { host_result!(sift_r3_kc_analyze_if_unknown(heap, index)) }?;
-    let rows = crate::common::host_out(0.0f64, |out, eb| unsafe {
-        sift_r3_kc_heap_rows(heap, out, eb)
-    })?;
-    if rows < GORD_AUTO_ROWS {
-        return Ok(());
-    }
-    let est_idx = crate::common::host_out(0.0f64, |out, eb| unsafe {
-        sift_r3_kc_est_index_bytes(heap, index, out, eb)
-    })?;
-    let index_bytes = est_idx + GORD_ROW_OVERHEAD;
-    let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
-    // SAFETY: `rel.schema` is valid and non-null per caller contract.
-    let ncols = unsafe { (*rel.schema).ncols as usize };
 
-    let mut cand: Vec<GordCand> = Vec::new();
-    for c in 0..ncols {
-        // SAFETY: `rel.schema` is valid and non-null per caller contract.
-        let d = unsafe { &*(*rel.schema).cols.add(c) };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_heap_attno`.
-        let hatt = unsafe { sift_r3_kc_heap_attno(index, d) };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_leaf_text`.
-        let text = unsafe { sift_cgord_leaf_text(d) };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_leaf_ok`.
-        let leaf_ok = unsafe { sift_cgord_leaf_ok(rel.schema, d) };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_leaf_numeric`.
-        let leaf_num = unsafe { sift_cgord_leaf_numeric(rel.schema, d) };
-        if d.parent >= 0 || hatt == 0 || !(text || leaf_ok || leaf_num) {
-            continue;
+        let keyorder = layout && ko.is_empty() && gopt != "off" && (kc_auto || kc == "off");
+        if !arrays_open(index)? {
+            return Ok(());
         }
-        let mut cut = false;
-        for k in 0..(rel.ncut as usize) {
-            cut |= rel.cut[k] == (c as c_int);
+        let (_, gauto) = auto_list_body(&gopt);
+        host_result!(sift_r3_kc_analyze_if_unknown(heap, index))?;
+        let rows = crate::common::host_out(0.0f64, |out, eb| sift_r3_kc_heap_rows(heap, out, eb))?;
+        if rows < GORD_AUTO_ROWS {
+            return Ok(());
         }
-        cut = cut && rel.key_cut;
-        // SAFETY: queries column stats for `hatt`.
-        let Some((ndistinct, mut cr, width)) = (unsafe { super::kc_col_stats(heap, hatt)? }) else {
-            continue;
-        };
-        if text && width > GORD_TEXT_WIDTH {
-            continue;
-        }
-        let point = if !cut && cr >= GORD_AUTO_CORR {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `point_key_impl`.
-            if let Some(pcr) = unsafe { point_key_impl(heap, index, rel.schema, d)? } {
-                cr = pcr;
-                true
-            } else {
-                false
-            }
-        } else {
-            false
-        };
-        let nofit = (cut || cr >= GORD_AUTO_CORR) && !point;
-        let ties = !nofit && ndistinct < GORD_AUTO_DISTINCT;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_leaf_time`.
-        let is_time = unsafe { sift_cgord_leaf_time(d) };
-        if ((ties || nofit) && (text || !is_time || ndistinct < 2.0)) || (nofit && !leaf_ok) {
-            continue;
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_col_nullfrac`.
-        let nullfrac = unsafe { sift_r3_kc_col_nullfrac(heap, hatt) }?;
-        let mut gc = GordCand {
-            leaf: c,
-            time: is_time,
-            text,
-            ties,
-            nofit,
-            grouped: leaf_ok && !point,
-            point,
-            corr: cr,
-            bytes: 0.0,
-            write: 0.0,
-            benefit: 0.0,
-            nullfrac,
-        };
-        if ties {
-            let group = rows * nullfrac.max((1.0 - nullfrac) / ndistinct);
-            gc.bytes = GORD_TIES_BYTES;
-            gc.write = GORD_TIES_WRITE * 7.0 / f64::from(rel.indnatts);
-            gc.benefit = (GORD_TIES_SPEEDUP * rows / (GORD_TIES_OFFSET + group)).max(1.0);
-        }
-        if text {
-            let distinct = (ndistinct / rows.max(1.0)).min(1.0);
-            let w_clamped = f64::from(width.min(255));
-            let nd_u32 = ndistinct.min(f64::from(u32::MAX)) as u32;
-            let parsed = sift_cdict_parsed_bytes((ndistinct * w_clamped) as usize, nd_u32) as f64;
-            let budget = (sift_cdict_cache_budget() as f64) * CDICT_CODES_PCT / 100.0;
-            if parsed > budget {
-                gc.bytes = 4.4 + w_clamped * distinct * 0.9;
-            } else {
-                gc.bytes =
-                    4.4 + distinct * (f64::from(cdict_perm_bits(nd_u32)) / 8.0 + w_clamped * 0.1);
-            }
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_text_loc_cmp`.
-            let is_loc = unsafe { sift_r3_kc_text_loc_cmp(index, d.attno) }?;
-            gc.write = (if is_loc {
-                GORD_TEXT_WRITE_LOC
-            } else {
-                GORD_TEXT_WRITE_C
-            }) * 4.0
-                / f64::from(rel.indnatts);
-        }
-        cand.push(gc);
-    }
+        let est_idx = crate::common::host_out(0.0f64, |out, eb| {
+            sift_r3_kc_est_index_bytes(heap, index, out, eb)
+        })?;
+        let index_bytes = est_idx + GORD_ROW_OVERHEAD;
+        let rel = crate::leaf::pg::keycols_info(index)?;
+        let ncols = (*rel.schema).ncols as usize;
 
-    cand.sort_unstable_by(|x, y| {
-        y.time
-            .cmp(&x.time)
-            .then_with(|| y.text.cmp(&x.text))
-            .then_with(|| {
-                if x.text {
-                    x.leaf.cmp(&y.leaf)
-                } else {
-                    ((x.corr * 10.0) as i32)
-                        .cmp(&((y.corr * 10.0) as i32))
-                        .then_with(|| x.leaf.cmp(&y.leaf))
-                }
-            })
-    });
-
-    let mut fit = vec![false; cand.len()];
-    let mut gsel = vec![false; cand.len()];
-    let mut timepick = false;
-    for (i, c) in cand.iter().enumerate() {
-        fit[i] = if c.nofit {
-            false
-        } else if c.text {
-            let b = GORD_TEXT_SPEEDUP.log2() / 1.05f64.log2();
-            let cost = c.bytes / index_bytes * 100.0 / 3.0 + c.write / 5.0;
-            b > cost
-        } else if c.ties {
-            let b = c.benefit.log2() / 1.05f64.log2();
-            let cost = c.bytes / index_bytes * 100.0 / 3.0 + c.write / 5.0;
-            b > cost
-        } else {
-            true
-        };
-        timepick |= c.grouped && (fit[i] || c.time);
-    }
-
-    let mut grp: Option<usize> = None;
-    let mut gdist = 0.0f64;
-    let mut gdepth = 0.0f64;
-    if timepick
-        && sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
-            >= i32::from(SIFT_COL_FORMAT_PRESENCE)
-        && gopt != "off"
-    {
+        let mut cand: Vec<GordCand> = Vec::new();
         for c in 0..ncols {
-            // SAFETY: `rel.schema` is valid and non-null per caller contract.
-            let d = unsafe { &*(*rel.schema).cols.add(c) };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_heap_attno`.
-            let hatt = unsafe { sift_r3_kc_heap_attno(index, d) };
-            if d.parent >= 0
-                || hatt == 0
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_leaf_ok`.
-                || !unsafe { sift_cgord_leaf_ok(rel.schema, d) }
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_leaf_time`.
-                || unsafe { sift_cgord_leaf_time(d) }
-            {
+            let d = &*(*rel.schema).cols.add(c);
+            let hatt = sift_r3_kc_heap_attno(index, d);
+            let text = sift_cgord_leaf_text(d);
+            let leaf_ok = sift_cgord_leaf_ok(rel.schema, d);
+            let leaf_num = sift_cgord_leaf_numeric(rel.schema, d);
+            if d.parent >= 0 || hatt == 0 || !(text || leaf_ok || leaf_num) {
                 continue;
             }
             let mut cut = false;
             for k in 0..(rel.ncut as usize) {
                 cut |= rel.cut[k] == (c as c_int);
             }
-            if cut {
-                continue;
-            }
-            // SAFETY: queries column stats for `hatt`.
-            let Some((ndistinct, cr, _width)) = (unsafe { super::kc_col_stats(heap, hatt)? })
-            else {
+            cut = cut && rel.key_cut;
+            let Some((ndistinct, mut cr, width)) = super::kc_col_stats(heap, hatt)? else {
                 continue;
             };
-            if cr >= GORD_AUTO_CORR
-                || ndistinct < GORD_GROUP_DISTINCT
-                || rows / ndistinct < GORD_GROUP_DEPTH
-            {
+            if text && width > GORD_TEXT_WIDTH {
                 continue;
             }
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
-            let name = unsafe { cstr_to_str(sift_r3_kc_leaf_name(index, d.attno)) };
-            let mut bt_oid = 0u32;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_group_btree`.
-            host_out(ptr::null(), |output, err| unsafe {
-                sift_r3_kc_group_btree(heap, index, hatt, &mut bt_oid, output, err)
-            })?;
-            let asked = group_named(&gopt, name) || bt_oid != 0;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `is_entity_impl`.
-            if !asked && !unsafe { is_entity_impl(heap, hatt, name)? } {
+            let point = if !cut && cr >= GORD_AUTO_CORR {
+                if let Some(pcr) = point_key_impl(heap, index, rel.schema, d)? {
+                    cr = pcr;
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            let nofit = (cut || cr >= GORD_AUTO_CORR) && !point;
+            let ties = !nofit && ndistinct < GORD_AUTO_DISTINCT;
+            let is_time = sift_cgord_leaf_time(d);
+            if ((ties || nofit) && (text || !is_time || ndistinct < 2.0)) || (nofit && !leaf_ok) {
                 continue;
             }
-            let depth = rows / ndistinct;
-            let score = if asked { ndistinct + rows } else { ndistinct };
-            if score > gdist {
-                gdist = score;
-                gdepth = depth;
-                grp = Some(c);
+            let nullfrac = sift_r3_kc_col_nullfrac(heap, hatt)?;
+            let mut gc = GordCand {
+                leaf: c,
+                time: is_time,
+                text,
+                ties,
+                nofit,
+                grouped: leaf_ok && !point,
+                point,
+                corr: cr,
+                bytes: 0.0,
+                write: 0.0,
+                benefit: 0.0,
+                nullfrac,
+            };
+            if ties {
+                let group = rows * nullfrac.max((1.0 - nullfrac) / ndistinct);
+                gc.bytes = GORD_TIES_BYTES;
+                gc.write = GORD_TIES_WRITE * 7.0 / f64::from(rel.indnatts);
+                gc.benefit = (GORD_TIES_SPEEDUP * rows / (GORD_TIES_OFFSET + group)).max(1.0);
             }
+            if text {
+                let distinct = (ndistinct / rows.max(1.0)).min(1.0);
+                let w_clamped = f64::from(width.min(255));
+                let nd_u32 = ndistinct.min(f64::from(u32::MAX)) as u32;
+                let parsed =
+                    sift_cdict_parsed_bytes((ndistinct * w_clamped) as usize, nd_u32) as f64;
+                let budget = (sift_cdict_cache_budget() as f64) * CDICT_CODES_PCT / 100.0;
+                if parsed > budget {
+                    gc.bytes = 4.4 + w_clamped * distinct * 0.9;
+                } else {
+                    gc.bytes = 4.4
+                        + distinct * (f64::from(cdict_perm_bits(nd_u32)) / 8.0 + w_clamped * 0.1);
+                }
+                let is_loc = sift_r3_kc_text_loc_cmp(index, d.attno)?;
+                gc.write = (if is_loc {
+                    GORD_TEXT_WRITE_LOC
+                } else {
+                    GORD_TEXT_WRITE_C
+                }) * 4.0
+                    / f64::from(rel.indnatts);
+            }
+            cand.push(gc);
         }
-    }
 
-    if let Some(g) = grp {
-        let mut bytes = 0.0f64;
-        let mut ngrouped = 0usize;
+        cand.sort_unstable_by(|x, y| {
+            y.time
+                .cmp(&x.time)
+                .then_with(|| y.text.cmp(&x.text))
+                .then_with(|| {
+                    if x.text {
+                        x.leaf.cmp(&y.leaf)
+                    } else {
+                        ((x.corr * 10.0) as i32)
+                            .cmp(&((y.corr * 10.0) as i32))
+                            .then_with(|| x.leaf.cmp(&y.leaf))
+                    }
+                })
+        });
+
+        let mut fit = vec![false; cand.len()];
+        let mut gsel = vec![false; cand.len()];
+        let mut timepick = false;
         for (i, c) in cand.iter().enumerate() {
-            if c.leaf == g && fit[i] {
-                bytes -= GORD_ENDS_BYTES;
-            }
+            fit[i] = if c.nofit {
+                false
+            } else if c.text {
+                let b = GORD_TEXT_SPEEDUP.log2() / 1.05f64.log2();
+                let cost = c.bytes / index_bytes * 100.0 / 3.0 + c.write / 5.0;
+                b > cost
+            } else if c.ties {
+                let b = c.benefit.log2() / 1.05f64.log2();
+                let cost = c.bytes / index_bytes * 100.0 / 3.0 + c.write / 5.0;
+                b > cost
+            } else {
+                true
+            };
+            timepick |= c.grouped && (fit[i] || c.time);
         }
-        for pass in 0..2 {
-            for (i, c) in cand.iter().enumerate() {
-                if c.leaf == g
-                    || !c.grouped
-                    || !(fit[i] || c.time)
-                    || c.time != (pass == 0)
-                    || ngrouped >= SIFT_CGORD_ENDS_LEAVES
+
+        let mut grp: Option<usize> = None;
+        let mut gdist = 0.0f64;
+        let mut gdepth = 0.0f64;
+        if timepick
+            && sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
+                >= i32::from(SIFT_COL_FORMAT_PRESENCE)
+            && gopt != "off"
+        {
+            for c in 0..ncols {
+                let d = &*(*rel.schema).cols.add(c);
+                let hatt = sift_r3_kc_heap_attno(index, d);
+                if d.parent >= 0
+                    || hatt == 0
+                    || !sift_cgord_leaf_ok(rel.schema, d)
+                    || sift_cgord_leaf_time(d)
                 {
                     continue;
                 }
-                let more = bytes
-                    + GORD_GROUP_BYTES
-                    + gord_table_row_bytes(rows, rows / gdepth.max(1.0), c.nullfrac);
-                if GORD_GROUP_SPEEDUP.log2() / 1.05f64.log2()
-                    > more / index_bytes * 100.0 / 3.0 + GORD_GROUP_WRITE / 5.0
-                {
-                    bytes = more;
-                    ngrouped += 1;
-                    gsel[i] = true;
-                }
-            }
-        }
-        if ngrouped == 0 {
-            grp = None;
-        }
-    }
-
-    let mut tkey: Option<usize> = None;
-    let mut egrp: Option<usize> = None;
-    if keyorder {
-        let oldgrp = grp;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `scope_key_impl`.
-        let scope = unsafe { scope_key_impl(heap, index, false)? };
-        let mut ctime: Option<usize> = None;
-        let mut cnd = 0.0f64;
-        let mut best = 0.0f64;
-        let mut ecut = false;
-        let mut eclus = false;
-        for c in 0..ncols {
-            // SAFETY: `rel.schema` is valid and non-null per caller contract.
-            let d = unsafe { &*(*rel.schema).cols.add(c) };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_heap_attno`.
-            let hatt = unsafe { sift_r3_kc_heap_attno(index, d) };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_leaf_ok`.
-            if d.parent >= 0 || hatt == 0 || !unsafe { sift_cgord_leaf_ok(rel.schema, d) } {
-                continue;
-            }
-            let mut cut = false;
-            if rel.key_cut {
+                let mut cut = false;
                 for k in 0..(rel.ncut as usize) {
                     cut |= rel.cut[k] == (c as c_int);
                 }
-            }
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_leaf_time`.
-            let is_time = unsafe { sift_cgord_leaf_time(d) };
-            if cut && is_time {
-                ctime = Some(c);
-                // SAFETY: queries column stats for `hatt`.
-                cnd = unsafe { super::kc_col_stats(heap, hatt)? }.map_or(0.0, |(v, _, _)| v);
-            }
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
-            let name = unsafe { cstr_to_str(sift_r3_kc_leaf_name(index, d.attno)) };
-            let scoped = scope.as_deref() == Some(name);
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `is_entity_impl`.
-            if is_time || !(scoped || unsafe { is_entity_impl(heap, hatt, name)? }) {
-                continue;
-            }
-            // SAFETY: queries column stats for `hatt`.
-            let Some((nd, cr, _w)) = (unsafe { super::kc_col_stats(heap, hatt)? }) else {
-                continue;
-            };
-            if nd < GORD_KEYORDER_ENTITIES || rows / nd < GORD_GROUP_DEPTH {
-                continue;
-            }
-            let score = nd + if cut || scoped { 1e12 } else { 0.0 };
-            if score > best {
-                best = score;
-                egrp = Some(c);
-                ecut = cut;
-                eclus = cr >= GORD_AUTO_CORR;
-                gdepth = rows / nd;
-            }
-        }
-        let timecut = ctime.is_some();
-        if ctime.is_none() && egrp.is_some() {
-            for c in &cand {
-                if c.time && c.grouped {
-                    ctime = Some(c.leaf);
-                    break;
+                if cut {
+                    continue;
+                }
+                let Some((ndistinct, cr, _width)) = super::kc_col_stats(heap, hatt)? else {
+                    continue;
+                };
+                if cr >= GORD_AUTO_CORR
+                    || ndistinct < GORD_GROUP_DISTINCT
+                    || rows / ndistinct < GORD_GROUP_DEPTH
+                {
+                    continue;
+                }
+                let name = cstr_to_str(sift_r3_kc_leaf_name(index, d.attno));
+                let mut bt_oid = 0u32;
+                host_out(ptr::null(), |output, err| {
+                    sift_r3_kc_group_btree(heap, index, hatt, &mut bt_oid, output, err)
+                })?;
+                let asked = group_named(&gopt, name) || bt_oid != 0;
+                if !asked && !is_entity_impl(heap, hatt, name)? {
+                    continue;
+                }
+                let depth = rows / ndistinct;
+                let score = if asked { ndistinct + rows } else { ndistinct };
+                if score > gdist {
+                    gdist = score;
+                    gdepth = depth;
+                    grp = Some(c);
                 }
             }
         }
-        tkey = ctime;
-        if egrp.is_some() && !ecut && !eclus && (oldgrp.is_none() || (timecut && oldgrp != egrp)) {
-            tkey = None;
-        }
-        if egrp.is_none() && cnd < GORD_AUTO_DISTINCT {
-            tkey = None;
-        }
-        if let (Some(tk), Some(_)) = (tkey, egrp) {
-            let mut bytes = GORD_GROUP_BYTES;
-            let mut knull = 0.0f64;
+
+        if let Some(g) = grp {
+            let mut bytes = 0.0f64;
+            let mut ngrouped = 0usize;
             for (i, c) in cand.iter().enumerate() {
-                if c.leaf == tk {
-                    knull = c.nullfrac;
-                }
-                if fit[i] && !c.text && !c.point {
+                if c.leaf == g && fit[i] {
                     bytes -= GORD_ENDS_BYTES;
                 }
             }
-            bytes += gord_table_row_bytes(rows, rows / gdepth.max(1.0), knull);
-            if GORD_GROUP_SPEEDUP.log2() / 1.05f64.log2()
-                <= bytes / index_bytes * 100.0 / 3.0 + GORD_GROUP_WRITE / 5.0
+            for pass in 0..2 {
+                for (i, c) in cand.iter().enumerate() {
+                    if c.leaf == g
+                        || !c.grouped
+                        || !(fit[i] || c.time)
+                        || c.time != (pass == 0)
+                        || ngrouped >= SIFT_CGORD_ENDS_LEAVES
+                    {
+                        continue;
+                    }
+                    let more = bytes
+                        + GORD_GROUP_BYTES
+                        + gord_table_row_bytes(rows, rows / gdepth.max(1.0), c.nullfrac);
+                    if GORD_GROUP_SPEEDUP.log2() / 1.05f64.log2()
+                        > more / index_bytes * 100.0 / 3.0 + GORD_GROUP_WRITE / 5.0
+                    {
+                        bytes = more;
+                        ngrouped += 1;
+                        gsel[i] = true;
+                    }
+                }
+            }
+            if ngrouped == 0 {
+                grp = None;
+            }
+        }
+
+        let mut tkey: Option<usize> = None;
+        let mut egrp: Option<usize> = None;
+        if keyorder {
+            let oldgrp = grp;
+            let scope = scope_key_impl(heap, index, false)?;
+            let mut ctime: Option<usize> = None;
+            let mut cnd = 0.0f64;
+            let mut best = 0.0f64;
+            let mut ecut = false;
+            let mut eclus = false;
+            for c in 0..ncols {
+                let d = &*(*rel.schema).cols.add(c);
+                let hatt = sift_r3_kc_heap_attno(index, d);
+                if d.parent >= 0 || hatt == 0 || !sift_cgord_leaf_ok(rel.schema, d) {
+                    continue;
+                }
+                let mut cut = false;
+                if rel.key_cut {
+                    for k in 0..(rel.ncut as usize) {
+                        cut |= rel.cut[k] == (c as c_int);
+                    }
+                }
+                let is_time = sift_cgord_leaf_time(d);
+                if cut && is_time {
+                    ctime = Some(c);
+                    cnd = super::kc_col_stats(heap, hatt)?.map_or(0.0, |(v, _, _)| v);
+                }
+                let name = cstr_to_str(sift_r3_kc_leaf_name(index, d.attno));
+                let scoped = scope.as_deref() == Some(name);
+                if is_time || !(scoped || is_entity_impl(heap, hatt, name)?) {
+                    continue;
+                }
+                let Some((nd, cr, _w)) = super::kc_col_stats(heap, hatt)? else {
+                    continue;
+                };
+                if nd < GORD_KEYORDER_ENTITIES || rows / nd < GORD_GROUP_DEPTH {
+                    continue;
+                }
+                let score = nd + if cut || scoped { 1e12 } else { 0.0 };
+                if score > best {
+                    best = score;
+                    egrp = Some(c);
+                    ecut = cut;
+                    eclus = cr >= GORD_AUTO_CORR;
+                    gdepth = rows / nd;
+                }
+            }
+            let timecut = ctime.is_some();
+            if ctime.is_none() && egrp.is_some() {
+                for c in &cand {
+                    if c.time && c.grouped {
+                        ctime = Some(c.leaf);
+                        break;
+                    }
+                }
+            }
+            tkey = ctime;
+            if egrp.is_some()
+                && !ecut
+                && !eclus
+                && (oldgrp.is_none() || (timecut && oldgrp != egrp))
             {
                 tkey = None;
             }
+            if egrp.is_none() && cnd < GORD_AUTO_DISTINCT {
+                tkey = None;
+            }
+            if let (Some(tk), Some(_)) = (tkey, egrp) {
+                let mut bytes = GORD_GROUP_BYTES;
+                let mut knull = 0.0f64;
+                for (i, c) in cand.iter().enumerate() {
+                    if c.leaf == tk {
+                        knull = c.nullfrac;
+                    }
+                    if fit[i] && !c.text && !c.point {
+                        bytes -= GORD_ENDS_BYTES;
+                    }
+                }
+                bytes += gord_table_row_bytes(rows, rows / gdepth.max(1.0), knull);
+                if GORD_GROUP_SPEEDUP.log2() / 1.05f64.log2()
+                    <= bytes / index_bytes * 100.0 / 3.0 + GORD_GROUP_WRITE / 5.0
+                {
+                    tkey = None;
+                }
+            }
         }
-    }
 
-    if let Some(tk) = tkey {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
-        let tk_name = unsafe {
-            let d = &*(*rel.schema).cols.add(tk);
-            cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
-        };
-        let v = if let Some(g) = egrp {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
-            let g_name = unsafe {
+        if let Some(tk) = tkey {
+            let tk_name = {
+                let d = &*(*rel.schema).cols.add(tk);
+                cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
+            };
+            let v = if let Some(g) = egrp {
+                let g_name = {
+                    let d = &*(*rel.schema).cols.add(g);
+                    cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
+                };
+                format!("auto: {g_name}, {tk_name}")
+            } else {
+                format!("auto: {tk_name}")
+            };
+            if opt.is_some() {
+                set_opt(index, c"order_array_columns", None)?;
+            }
+            if !gopt.is_empty() {
+                set_opt(index, c"order_array_group", None)?;
+            }
+            return set_opt(index, c"key_order", Some(&v));
+        }
+
+        let mut pick: Vec<usize> = Vec::new();
+        let mut gonly: Vec<bool> = Vec::new();
+        let mut ntext = 0usize;
+        let mut nends = 0usize;
+        for (i, c) in cand.iter().enumerate() {
+            let include = fit[i] || (grp.is_some() && c.time && c.grouped && gsel[i]);
+            let room = if c.text {
+                ntext < GORD_AUTO_MAX
+            } else {
+                nends < SIFT_CGORD_ENDS_LEAVES
+            };
+            if include && grp != Some(c.leaf) && room {
+                pick.push(c.leaf);
+                gonly.push(!fit[i]);
+                if c.text {
+                    ntext += 1;
+                } else {
+                    nends += 1;
+                }
+            }
+        }
+        if let Some(g) = grp {
+            let g_name = {
                 let d = &*(*rel.schema).cols.add(g);
                 cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
             };
-            format!("auto: {g_name}, {tk_name}")
-        } else {
-            format!("auto: {tk_name}")
-        };
-        if opt.is_some() {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
-            unsafe { set_opt(index, c"order_array_columns", None)? };
-        }
-        if !gopt.is_empty() {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
-            unsafe { set_opt(index, c"order_array_group", None)? };
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
-        return unsafe { set_opt(index, c"key_order", Some(&v)) };
-    }
-
-    let mut pick: Vec<usize> = Vec::new();
-    let mut gonly: Vec<bool> = Vec::new();
-    let mut ntext = 0usize;
-    let mut nends = 0usize;
-    for (i, c) in cand.iter().enumerate() {
-        let include = fit[i] || (grp.is_some() && c.time && c.grouped && gsel[i]);
-        let room = if c.text {
-            ntext < GORD_AUTO_MAX
-        } else {
-            nends < SIFT_CGORD_ENDS_LEAVES
-        };
-        if include && grp != Some(c.leaf) && room {
-            pick.push(c.leaf);
-            gonly.push(!fit[i]);
-            if c.text {
-                ntext += 1;
-            } else {
-                nends += 1;
-            }
-        }
-    }
-    if let Some(g) = grp {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
-        let g_name = unsafe {
-            let d = &*(*rel.schema).cols.add(g);
-            cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
-        };
-        let mut v = format!("auto: {g_name}");
-        for (&lf, &go) in pick.iter().zip(gonly.iter()) {
-            if go {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
-                let nm = unsafe {
-                    let d = &*(*rel.schema).cols.add(lf);
-                    cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
-                };
-                v.push_str(&format!(", {nm}"));
-            }
-        }
-        v.push(';');
-        let mut n = 0usize;
-        for (i, c) in cand.iter().enumerate() {
-            if gsel[i] && fit[i] && c.leaf != g {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
-                let nm = unsafe {
-                    let d = &*(*rel.schema).cols.add(c.leaf);
-                    cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
-                };
-                if n > 0 {
-                    v.push(',');
+            let mut v = format!("auto: {g_name}");
+            for (&lf, &go) in pick.iter().zip(gonly.iter()) {
+                if go {
+                    let nm = {
+                        let d = &*(*rel.schema).cols.add(lf);
+                        cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
+                    };
+                    v.push_str(&format!(", {nm}"));
                 }
-                v.push_str(&format!(" {nm}"));
-                n += 1;
             }
+            v.push(';');
+            let mut n = 0usize;
+            for (i, c) in cand.iter().enumerate() {
+                if gsel[i] && fit[i] && c.leaf != g {
+                    let nm = {
+                        let d = &*(*rel.schema).cols.add(c.leaf);
+                        cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
+                    };
+                    if n > 0 {
+                        v.push(',');
+                    }
+                    v.push_str(&format!(" {nm}"));
+                    n += 1;
+                }
+            }
+            set_opt(index, c"order_array_group", Some(&v))?;
+        } else if gauto {
+            set_opt(index, c"order_array_group", Some("auto"))?;
         }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
-        unsafe { set_opt(index, c"order_array_group", Some(&v))? };
-    } else if gauto {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
-        unsafe { set_opt(index, c"order_array_group", Some("auto"))? };
-    }
-    if pick.is_empty() {
-        if opt.is_some() {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
-            unsafe { set_opt(index, c"order_array_columns", Some("auto"))? };
+        if pick.is_empty() {
+            if opt.is_some() {
+                set_opt(index, c"order_array_columns", Some("auto"))?;
+            }
+            return Ok(());
         }
-        return Ok(());
-    }
-    pick.sort_unstable();
-    let mut v = String::from("auto: ");
-    for (i, &lf) in pick.iter().enumerate() {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
-        let nm = unsafe {
-            let d = &*(*rel.schema).cols.add(lf);
-            cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
-        };
-        if i > 0 {
-            v.push_str(", ");
+        pick.sort_unstable();
+        let mut v = String::from("auto: ");
+        for (i, &lf) in pick.iter().enumerate() {
+            let nm = {
+                let d = &*(*rel.schema).cols.add(lf);
+                cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
+            };
+            if i > 0 {
+                v.push_str(", ");
+            }
+            v.push_str(nm);
         }
-        v.push_str(nm);
+        set_opt(index, c"order_array_columns", Some(&v))
     }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
-    unsafe { set_opt(index, c"order_array_columns", Some(&v)) }
 }
 
 pub use super::point_auto::*;

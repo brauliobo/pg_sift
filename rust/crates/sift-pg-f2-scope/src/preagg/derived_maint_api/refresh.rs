@@ -92,7 +92,6 @@ use core::sync::atomic::AtomicBool;
 use sift_f2_derived::orchestrate::SiftDerivedRun;
 use sift_f2_derived::record::is_synthetic_gen;
 
-use crate::c_host::sift_host_free;
 use crate::host::host_alloc_bytes;
 use crate::host::sift_rs_derived_apply_carried_disp;
 use crate::shared::CDerivedListBuildView;
@@ -582,9 +581,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
             derived_report_telemetry(&dplan, build, defer_reasons);
         }
         sift_derived_dirty_plan_free(&mut dplan);
-        if !parts.is_null() {
-            sift_host_free(parts);
-        }
+        sift_pg_base::guard::free_opt(parts);
         let out_p = (*build).ledger.output.cast::<CDerivedOutput>();
         if !out_p.is_null() {
             sift_spool_rewind((*out_p).records);
@@ -672,14 +669,10 @@ pub(super) unsafe extern "C" fn checked_epochs_cb(
             &mut cd_parts,
             &mut ncd,
         ) {
-            if !cd_parts.is_null() {
-                sift_host_free(cd_parts);
-            }
+            sift_pg_base::guard::free_opt(cd_parts);
             return false;
         }
-        if !cd_parts.is_null() {
-            sift_host_free(cd_parts);
-        }
+        sift_pg_base::guard::free_opt(cd_parts);
         sift_host_derived_capture_epochs_pg(
             base_rel,
             plan.cast(),
@@ -722,9 +715,7 @@ pub(super) unsafe extern "C" fn unchanged_sources_cb(
             &mut ncd,
         );
         if nparts < 0 {
-            if !cd_parts.is_null() {
-                sift_host_free(cd_parts);
-            }
+            sift_pg_base::guard::free_opt(cd_parts);
             return ptr::null_mut();
         }
         let fcount = (*fresh).validated.count;
@@ -746,12 +737,8 @@ pub(super) unsafe extern "C" fn unchanged_sources_cb(
             });
         }
         let set = sift_host_derived_u64set_from_array(kept, nkept);
-        if !kept.is_null() {
-            sift_host_free(kept);
-        }
-        if !cd_parts.is_null() {
-            sift_host_free(cd_parts);
-        }
+        sift_pg_base::guard::free_opt(kept);
+        sift_pg_base::guard::free_opt(cd_parts);
         set
     }
 }

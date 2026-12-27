@@ -188,25 +188,21 @@ unsafe fn spec_nvec(spec: &CSiftAggSpec) -> usize {
 }
 
 #[inline]
-unsafe fn spec_fvec(spec: &CSiftAggSpec) -> usize {
+fn spec_fvec(spec: &CSiftAggSpec) -> usize {
     unsafe { spec_nvec(spec) - spec.nfcols.max(0) as usize }
 }
 
 #[inline]
 pub unsafe fn bind_batch_vecs(p: &mut CSiftAggPipe, b: &mut CSiftAggPipeBatch) {
-    // SAFETY: `p.spec` is valid.
-    let sp = unsafe { &*p.spec };
-    let nkeys = sp.nkeys.max(0) as usize;
-    for i in 0..nkeys {
-        // SAFETY: `keyvec`, `key_slot`, and `b.vec` are sized to spec.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sp = &*p.spec;
+        let nkeys = sp.nkeys.max(0) as usize;
+        for i in 0..nkeys {
             *p.keyvec.add(i) = b.vec.add(*p.key_slot.add(i) as usize);
         }
-    }
-    let nvec = unsafe { spec_nvec(sp) };
-    for j in 0..nvec {
-        // SAFETY: `argvec`, `arg_slot`, and `b.vec` are sized to spec.
-        unsafe {
+        let nvec = spec_nvec(sp);
+        for j in 0..nvec {
             let sl = *p.arg_slot.add(j);
             *p.argvec.add(j) = if sl < 0 {
                 ptr::null_mut()
@@ -232,7 +228,7 @@ pub unsafe fn pipe_call_sink_rs(p: *mut CSiftAggPipe, b: *mut CSiftAggPipeBatch)
     }
 }
 
-unsafe fn init_null_joined_vec(
+fn init_null_joined_vec(
     p: &CSiftAggPipe,
     b: &mut CSiftAggPipeBatch,
     bs: &CSiftBatchSel,

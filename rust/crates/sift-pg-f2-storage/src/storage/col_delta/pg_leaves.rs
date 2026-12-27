@@ -285,27 +285,23 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
     why_out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *loaded = false;
         *recycled = false;
         *why_out = ptr::null();
         ptr::write_bytes(chain, 0, 1);
-    }
-    if with_struct_read {
-        let mut read: crate::f2::manifest::mf_io::CSiftStructRead = unsafe { zeroed() };
-        let rp = &raw mut read;
-        let st_beg = unsafe {
-            pg_try_into_err(err, move || {
+
+        if with_struct_read {
+            let mut read: crate::f2::manifest::mf_io::CSiftStructRead = zeroed();
+            let rp = &raw mut read;
+            let st_beg = pg_try_into_err(err, move || {
                 crate::f2::manifest::mf_rt_read::sift_struct_read_begin(rel, rp);
-            })
-        };
-        if st_beg != SiftStatus::Ok {
-            return st_beg;
-        }
-        let mut moved = false;
-        let moved_p = &raw mut moved;
-        let st = unsafe {
-            pg_try_into_err(err, move || {
+            });
+            sift_pg_base::try_status!(st_beg);
+            let mut moved = false;
+            let moved_p = &raw mut moved;
+            let st = pg_try_into_err(err, move || {
                 let mut disk = CSiftColDeltaDiskReader {
                     rel,
                     part_id: (*e).part_id as u32,
@@ -327,20 +323,17 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
                 *loaded = sift_col_delta_load_chain_view(
                     rel, e, &local_tv, &reader, prune, ver, chain, why_out, recycled,
                 );
-            })
-        };
-        unsafe {
+            });
+
             crate::f2::manifest::mf_rt_read::sift_struct_read_end(&mut read);
+
+            sift_pg_base::try_status!(st);
+            if moved {
+                return super::sift_cd_pg_serial_err_try(rel, false, (*e).part_id, err);
+            }
+            return SiftStatus::Ok;
         }
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        if moved {
-            return unsafe { super::sift_cd_pg_serial_err_try(rel, false, (*e).part_id, err) };
-        }
-        return SiftStatus::Ok;
-    }
-    unsafe {
+
         pg_try_into_err(err, move || {
             if tv.is_null() {
                 *loaded = ((*e).flags & CD_PARTENTRY_HAS_COL_DELTA) != 0
@@ -535,11 +528,12 @@ pub(crate) unsafe fn sift_cd_pg_stage_upd_prep_try(
     store_out: *mut *mut CSiftF2Store,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *skip_out = false };
-    let mut index = ptr::null_mut();
-    let mut all_keys = false;
-    let st = unsafe {
-        sift_cd_pg_upd_tuple_info(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *skip_out = false;
+        let mut index = ptr::null_mut();
+        let mut all_keys = false;
+        let st = sift_cd_pg_upd_tuple_info(
             env,
             oldt,
             newt,
@@ -550,13 +544,10 @@ pub(crate) unsafe fn sift_cd_pg_stage_upd_prep_try(
             cmax_out,
             is_sub_out,
             err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let ntid = unsafe { *new_tid_out };
-    unsafe {
+        );
+        sift_pg_base::try_status!(st);
+        let ntid = *new_tid_out;
+
         pg_try_into_err(err, move || {
             *store_out = crate::f2::storage::store::sift_f2_store_open(index.cast());
             if !queued {
@@ -723,9 +714,7 @@ pub(crate) unsafe fn sift_cd_pg_slab_visit_try(
             }
         })
     };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     if bad_batch {
         let msg = std::ffi::CString::new(format!(
             "Block {blk}: slab batch exceeds the micro-batch size."

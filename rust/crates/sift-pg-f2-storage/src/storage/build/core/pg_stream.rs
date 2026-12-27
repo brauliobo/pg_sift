@@ -251,9 +251,7 @@ pub unsafe fn sift_r3_bs_preagg_begin_try(
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([4, 6]).p(0, rel);
     let st = unsafe { bl_op(1, &mut r, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let mut p = unsafe { *plan.cast::<SiftPreaggPlan>() };
     p.extrema_counts = r.i32s[2] != 0;
     unsafe { *out = sift_preagg_v2_begin(&p, pa_cap, ptr::null_mut()).cast() };
@@ -326,9 +324,7 @@ pub unsafe extern "C" fn sift_r3_bs_derived_finish_try(
     r.u32s[0] = ng;
     let st = unsafe { bl_op(1, &mut r, err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            (*len_out, *out) = (r.u64s[0], r.p[1]);
-        }
+        unsafe { (*len_out, *out) = (r.u64s[0], r.p[1]) };
     }
     st
 }

@@ -172,50 +172,46 @@ fn join_tid_hash(
     nrows: u64,
     len: &mut u64,
 ) -> Result<*mut c_char, SiftError> {
-    let mut b = unsafe { core::mem::zeroed::<CTidHashBuild>() };
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let rc = unsafe { sift_r3_gpw_tid_hash_begin_try(&mut b, nrows, ng, len, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
-    // SAFETY: `src` covers the input range.
-    for (i, &p) in unsafe { sift_pg_base::guard::opt_slice(src, n as usize) }
-        .iter()
-        .enumerate()
-    {
-        let mut pdir = ptr::null_mut();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_gpw_part_granule_dir_try(rel, p, &mut pdir, &mut eb) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut b = core::mem::zeroed::<CTidHashBuild>();
+        let mut eb = SiftErrBuf::zeroed();
+        let rc = sift_r3_gpw_tid_hash_begin_try(&mut b, nrows, ng, len, &mut eb);
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
         }
-        let png = part_ngranules(p);
-        for g in 0..png {
-            let mut tids = ptr::null_mut();
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_gpw_part_read_tids_try(rel, p, pdir, g, &mut tids, &mut eb) };
+        for (i, &p) in sift_pg_base::guard::opt_slice(src, n as usize)
+            .iter()
+            .enumerate()
+        {
+            let mut pdir = ptr::null_mut();
+            let rc = sift_r3_gpw_part_granule_dir_try(rel, p, &mut pdir, &mut eb);
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let nr = gd_nrows(unsafe { dir.add((*first.add(i) + g) as usize) });
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_gpw_tid_hash_add_try(&mut b, tids, nr, &mut eb) };
-            unsafe { scope_free(tids) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
+            let png = part_ngranules(p);
+            for g in 0..png {
+                let mut tids = ptr::null_mut();
+                let rc = sift_r3_gpw_part_read_tids_try(rel, p, pdir, g, &mut tids, &mut eb);
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
+                let nr = gd_nrows(dir.add((*first.add(i) + g) as usize));
+                let rc = sift_r3_gpw_tid_hash_add_try(&mut b, tids, nr, &mut eb);
+                scope_free(tids);
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
             }
+            scope_free(pdir);
         }
-        unsafe { scope_free(pdir) };
+        let mut out = ptr::null_mut();
+        let rc = sift_r3_gpw_tid_hash_end_try(&mut b, dir, ng, &mut out, &mut eb);
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
+        }
+        Ok(out)
     }
-    let mut out = ptr::null_mut();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let rc = unsafe { sift_r3_gpw_tid_hash_end_try(&mut b, dir, ng, &mut out, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
-    Ok(out)
 }
 
 /// # Safety
@@ -227,92 +223,80 @@ pub(crate) unsafe fn sift_r3_parts_joinable(
     freeze: bool,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    const SHARED_SECTIONS: [u16; 2] = [SEC_SCHEMA, SEC_DICTS];
-    const NEVER: [u16; 9] = [
-        SEC_VERS,
-        SEC_PREAGG_SUPER,
-        SEC_PREAGG_ROLLUP,
-        SEC_PREAGG_EXCEPT,
-        SEC_SETS,
-        SEC_HLL,
-        SEC_KTAB,
-        SEC_RUNS,
-        SEC_ROW_PACK,
-    ];
-    let mut base = [ptr::null_mut::<c_void>(); 2];
-    let mut blen = [0u64; 2];
-    let mut ok = true;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let s0 = unsafe { *src };
-    if n > 1 {
-        for t in 0..SHARED_SECTIONS.len() {
-            base[t] = read_sec(rel, s0, SHARED_SECTIONS[t], &mut blen[t])?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        const SHARED_SECTIONS: [u16; 2] = [SEC_SCHEMA, SEC_DICTS];
+        const NEVER: [u16; 9] = [
+            SEC_VERS,
+            SEC_PREAGG_SUPER,
+            SEC_PREAGG_ROLLUP,
+            SEC_PREAGG_EXCEPT,
+            SEC_SETS,
+            SEC_HLL,
+            SEC_KTAB,
+            SEC_RUNS,
+            SEC_ROW_PACK,
+        ];
+        let mut base = [ptr::null_mut::<c_void>(); 2];
+        let mut blen = [0u64; 2];
+        let mut ok = true;
+        let s0 = *src;
+        if n > 1 {
+            for t in 0..SHARED_SECTIONS.len() {
+                base[t] = read_sec(rel, s0, SHARED_SECTIONS[t], &mut blen[t])?;
+            }
         }
-    }
-    for i in 0..n as usize {
-        if !ok {
-            break;
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let si = unsafe { *src.add(i) };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let s0_ts = !unsafe { sift_part_section(s0, SEC_GRANULE_TSTRIDE) }.is_null();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let si_ts = !unsafe { sift_part_section(si, SEC_GRANULE_TSTRIDE) }.is_null();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let s0_pa = !unsafe { sift_part_section(s0, SEC_PREAGG) }.is_null();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let si_pa = !unsafe { sift_part_section(si, SEC_PREAGG) }.is_null();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let s0_kll = !unsafe { sift_part_section(s0, SEC_KLL) }.is_null();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let si_kll = !unsafe { sift_part_section(si, SEC_KLL) }.is_null();
-        if part_ncols(si) != part_ncols(s0)
-            || (!freeze && (part_flags(si) & SIFT_PART_FLAG_UNFROZEN) != 0)
-            || si_ts != s0_ts
-            || si_pa != s0_pa
-            || si_kll != s0_kll
-        {
-            ok = false;
-        }
-        for &tag in &NEVER {
+        for i in 0..n as usize {
             if !ok {
                 break;
             }
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            ok = unsafe { sift_part_section(si, tag) }.is_null();
-        }
-        if ok && i > 0 {
-            for t in 0..SHARED_SECTIONS.len() {
+            let si = *src.add(i);
+            let s0_ts = !sift_part_section(s0, SEC_GRANULE_TSTRIDE).is_null();
+            let si_ts = !sift_part_section(si, SEC_GRANULE_TSTRIDE).is_null();
+            let s0_pa = !sift_part_section(s0, SEC_PREAGG).is_null();
+            let si_pa = !sift_part_section(si, SEC_PREAGG).is_null();
+            let s0_kll = !sift_part_section(s0, SEC_KLL).is_null();
+            let si_kll = !sift_part_section(si, SEC_KLL).is_null();
+            if part_ncols(si) != part_ncols(s0)
+                || (!freeze && (part_flags(si) & SIFT_PART_FLAG_UNFROZEN) != 0)
+                || si_ts != s0_ts
+                || si_pa != s0_pa
+                || si_kll != s0_kll
+            {
+                ok = false;
+            }
+            for &tag in &NEVER {
                 if !ok {
                     break;
                 }
-                let mut b = 0u64;
-                let y = read_sec(rel, si, SHARED_SECTIONS[t], &mut b)?;
-                ok = base[t].is_null() == y.is_null()
-                    && blen[t] == b
-                    && (y.is_null()
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                            || unsafe {
-                                core::slice::from_raw_parts(base[t].cast::<u8>(), b as usize)
-                                    == core::slice::from_raw_parts(y.cast::<u8>(), b as usize)
-                            });
-                if !y.is_null() {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { scope_free(y) };
+                ok = sift_part_section(si, tag).is_null();
+            }
+            if ok && i > 0 {
+                for t in 0..SHARED_SECTIONS.len() {
+                    if !ok {
+                        break;
+                    }
+                    let mut b = 0u64;
+                    let y = read_sec(rel, si, SHARED_SECTIONS[t], &mut b)?;
+                    ok = base[t].is_null() == y.is_null()
+                        && blen[t] == b
+                        && (y.is_null()
+                            || core::slice::from_raw_parts(base[t].cast::<u8>(), b as usize)
+                                == core::slice::from_raw_parts(y.cast::<u8>(), b as usize));
+                    if !y.is_null() {
+                        scope_free(y);
+                    }
                 }
             }
         }
-    }
-    for p in base {
-        if !p.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { scope_free(p) };
+        for p in base {
+            if !p.is_null() {
+                scope_free(p);
+            }
         }
+        *out = ok;
+        Ok(())
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = ok };
-    Ok(())
 }
 
 /// # Safety
@@ -325,69 +309,60 @@ pub unsafe extern "C" fn sift_r3_join_fill(
     mut out: *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let f = unsafe { &mut *arg.cast::<JoinFill>() };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if off < unsafe { (*f.dir.add(f.at as usize)).data_off } {
-            if !f.rec.is_null() {
-                unsafe { scope_free(f.rec) };
-            }
-            f.rec = ptr::null_mut();
-            f.at = 0;
-            f.part_idx = 0;
-        }
-        let mut eb = SiftErrBuf::zeroed();
-        while n > 0 {
-            while f.at + 1 < f.ng {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let d_at = unsafe { f.dir.add(f.at as usize) };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let end_at = unsafe { (*d_at).data_off } + typealign8(gd_data_len(d_at) as u64);
-                if end_at <= off {
-                    f.at += 1;
-                    if !f.rec.is_null() {
-                        unsafe { scope_free(f.rec) };
-                        f.rec = ptr::null_mut();
-                    }
-                } else {
-                    break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let f = &mut *arg.cast::<JoinFill>();
+            if off < (*f.dir.add(f.at as usize)).data_off {
+                if !f.rec.is_null() {
+                    scope_free(f.rec);
                 }
+                f.rec = ptr::null_mut();
+                f.at = 0;
+                f.part_idx = 0;
             }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let d_at = unsafe { f.dir.add(f.at as usize) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let doff = unsafe { (*d_at).data_off };
-            let dlen = gd_data_len(d_at) as u64;
-            let end = doff + typealign8(dlen);
-            let take = n.min(end - off);
-            if off < doff + dlen {
-                let in_rec = off - doff;
-                let real = take.min(dlen - in_rec);
-                if f.rec.is_null() {
-                    let mut gd = CGranuleDesc::default();
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    while unsafe { *f.first.add(f.part_idx as usize + 1) } <= f.at {
-                        f.part_idx += 1;
+            let mut eb = SiftErrBuf::zeroed();
+            while n > 0 {
+                while f.at + 1 < f.ng {
+                    let d_at = f.dir.add(f.at as usize);
+                    let end_at = (*d_at).data_off + typealign8(gd_data_len(d_at) as u64);
+                    if end_at <= off {
+                        f.at += 1;
+                        if !f.rec.is_null() {
+                            scope_free(f.rec);
+                            f.rec = ptr::null_mut();
+                        }
+                    } else {
+                        break;
                     }
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let rc = unsafe {
-                        sift_r3_gpw_part_read_granule_try(
+                }
+                let d_at = f.dir.add(f.at as usize);
+                let doff = (*d_at).data_off;
+                let dlen = gd_data_len(d_at) as u64;
+                let end = doff + typealign8(dlen);
+                let take = n.min(end - off);
+                if off < doff + dlen {
+                    let in_rec = off - doff;
+                    let real = take.min(dlen - in_rec);
+                    if f.rec.is_null() {
+                        let mut gd = CGranuleDesc::default();
+                        while *f.first.add(f.part_idx as usize + 1) <= f.at {
+                            f.part_idx += 1;
+                        }
+                        let rc = sift_r3_gpw_part_read_granule_try(
                             f.rel,
                             *f.src.add(f.part_idx as usize),
                             f.at - *f.first.add(f.part_idx as usize),
                             &mut gd,
                             &mut f.rec,
                             &mut eb,
-                        )
-                    };
-                    if rc != SiftStatus::Ok {
-                        return Err(err_from_buf(rc, &eb));
+                        );
+                        if rc != SiftStatus::Ok {
+                            return Err(err_from_buf(rc, &eb));
+                        }
+                        f.held_max = f.held_max.max(gd_data_len(&gd) as u64);
                     }
-                    f.held_max = f.held_max.max(gd_data_len(&gd) as u64);
-                }
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
+
                     ptr::copy_nonoverlapping(
                         f.rec.add(in_rec as usize).cast::<u8>(),
                         out.cast::<u8>(),
@@ -398,17 +373,15 @@ pub unsafe extern "C" fn sift_r3_join_fill(
                         0,
                         (take - real) as usize,
                     );
+                } else {
+                    ptr::write_bytes(out.cast::<u8>(), 0, take as usize);
                 }
-            } else {
-                // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-                unsafe { ptr::write_bytes(out.cast::<u8>(), 0, take as usize) };
+                out = out.add(take as usize);
+                off += take;
+                n -= take;
             }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            out = unsafe { out.add(take as usize) };
-            off += take;
-            n -= take;
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }

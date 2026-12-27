@@ -39,28 +39,26 @@ pub unsafe fn sift_names_list_option(
     from: *const c_char,
     to: *const c_char,
 ) -> *mut c_char {
-    if option.is_null() || text.is_null() || from.is_null() || to.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: caller passes valid NUL-terminated C strings.
-    let (opt, txt, f, t) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if option.is_null() || text.is_null() || from.is_null() || to.is_null() {
+            return ptr::null_mut();
+        }
+        let (opt, txt, f, t) = (
             CStr::from_ptr(option).to_str().unwrap_or(""),
             CStr::from_ptr(text).to_bytes(),
             CStr::from_ptr(from).to_bytes(),
             CStr::from_ptr(to).to_bytes(),
-        )
-    };
-    let Some(r) = find_option_ref(opt, None) else {
-        return ptr::null_mut();
-    };
-    if !is_list_mode(r.mode) {
-        return ptr::null_mut();
+        );
+        let Some(r) = find_option_ref(opt, None) else {
+            return ptr::null_mut();
+        };
+        if !is_list_mode(r.mode) {
+            return ptr::null_mut();
+        }
+        rewrite_names(txt, r.mode, r.auto_prefix, f, t, pg_quote_ident)
+            .map_or(ptr::null_mut(), |v| host_strdup_bytes(ptr::null_mut(), &v))
     }
-    rewrite_names(txt, r.mode, r.auto_prefix, f, t, pg_quote_ident)
-        .map_or(ptr::null_mut(), |v| unsafe {
-            host_strdup_bytes(ptr::null_mut(), &v)
-        })
 }
 
 /// Rewrites `text` for option `option` (scoped by optional `amname`) under name change `c`.
@@ -74,12 +72,12 @@ pub unsafe extern "C" fn sift_rs_names_rewrite_option_for_am(
     host: u32,
     c: *const SiftNameChange,
 ) -> *mut c_char {
-    if option.is_null() || text.is_null() || c.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `option` and `c` are valid; `amname` is null or NUL-terminated.
-    let (opt, am, ch) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if option.is_null() || text.is_null() || c.is_null() {
+            return ptr::null_mut();
+        }
+        let (opt, am, ch) = (
             CStr::from_ptr(option).to_str().unwrap_or(""),
             if amname.is_null() {
                 None
@@ -87,40 +85,31 @@ pub unsafe extern "C" fn sift_rs_names_rewrite_option_for_am(
                 CStr::from_ptr(amname).to_str().ok()
             },
             &*c,
-        )
-    };
-    let Some(r) = find_option_ref(opt, am) else {
-        return ptr::null_mut();
-    };
-    match r.mode {
-        // SAFETY: structured rewriters delegate to PG parser hooks wrapped in `PG_TRY`.
-        NamesMode::Connect => unsafe { sift_flip7_names_connect_text(text, host, c) },
-        // SAFETY: structured rewriters delegate to PG parser hooks wrapped in `PG_TRY`.
-        NamesMode::Scope => unsafe { sift_flip7_names_scope_text(text, host, c) },
-        // SAFETY: structured rewriters delegate to PG parser hooks wrapped in `PG_TRY`.
-        NamesMode::Pairs => unsafe { sift_flip7_names_pairs_text(text, host, c) },
-        // SAFETY: structured rewriters delegate to PG parser hooks wrapped in `PG_TRY`.
-        NamesMode::ListLookup => unsafe { sift_flip7_names_list_lookup_text(text, host, c) },
-        _ => {
-            if ch.kind == SiftNameKind::Column
-                && host == ch.relid
-                && !ch.from.is_null()
-                && !ch.to.is_null()
-            {
-                // SAFETY: valid NUL-terminated strings.
-                let (txt, f, t) = unsafe {
-                    (
+        );
+        let Some(r) = find_option_ref(opt, am) else {
+            return ptr::null_mut();
+        };
+        match r.mode {
+            NamesMode::Connect => sift_flip7_names_connect_text(text, host, c),
+            NamesMode::Scope => sift_flip7_names_scope_text(text, host, c),
+            NamesMode::Pairs => sift_flip7_names_pairs_text(text, host, c),
+            NamesMode::ListLookup => sift_flip7_names_list_lookup_text(text, host, c),
+            _ => {
+                if ch.kind == SiftNameKind::Column
+                    && host == ch.relid
+                    && !ch.from.is_null()
+                    && !ch.to.is_null()
+                {
+                    let (txt, f, t) = (
                         CStr::from_ptr(text).to_bytes(),
                         CStr::from_ptr(ch.from).to_bytes(),
                         CStr::from_ptr(ch.to).to_bytes(),
-                    )
-                };
-                rewrite_names(txt, r.mode, r.auto_prefix, f, t, pg_quote_ident)
-                    .map_or(ptr::null_mut(), |v| unsafe {
-                        host_strdup_bytes(ptr::null_mut(), &v)
-                    })
-            } else {
-                ptr::null_mut()
+                    );
+                    rewrite_names(txt, r.mode, r.auto_prefix, f, t, pg_quote_ident)
+                        .map_or(ptr::null_mut(), |v| host_strdup_bytes(ptr::null_mut(), &v))
+                } else {
+                    ptr::null_mut()
+                }
             }
         }
     }

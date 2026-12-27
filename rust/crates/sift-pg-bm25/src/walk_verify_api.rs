@@ -29,7 +29,7 @@ use crate::walk_post::sift_rs_walk_verify_live_legacy;
 
 use crate::consts::SIFT_LIVE2_BOUNDS_MAX;
 
-pub(super) unsafe fn verify_live(w: &mut Walk) {
+pub(super) fn verify_live(w: &mut Walk) {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: verifies format-1 legacy liveness run.
     unsafe {
@@ -124,7 +124,7 @@ pub(super) unsafe fn verify_live(w: &mut Walk) {
     }
 }
 
-pub(super) unsafe fn verify_live2(w: &mut Walk) {
+pub(super) fn verify_live2(w: &mut Walk) {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: verifies format >= 2 live2 rows, dirty bitmap, and persisted bound overrides.
     unsafe {
@@ -297,7 +297,7 @@ pub(super) unsafe fn verify_live2(w: &mut Walk) {
     }
 }
 
-pub(super) unsafe fn verify_dead2(w: &mut Walk) {
+pub(super) fn verify_dead2(w: &mut Walk) {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: verifies dead-posting counts per term slot in live2 table.
     unsafe {

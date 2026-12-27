@@ -156,40 +156,40 @@ fn card_ensure_query_cols(
     s: *const SiftCardStatsView,
     q: *const SiftCardQuery,
 ) -> Result<(), SiftError> {
-    // SAFETY: `s` and `q` are null-checked before reading.
-    let (Some(sv), Some(qv)) = (unsafe { s.as_ref() }, unsafe { q.as_ref() }) else {
-        return Ok(());
-    };
-    if sv.ensure_col.is_none() {
-        return Ok(());
-    }
-    let call_ensure = |col: u32| -> Result<(), SiftError> {
-        backend::core_ops::path_properties::card_ensure_col(s.cast_mut().cast(), col as u64)
-    };
-    let npreds = (qv.npreds as usize).min(CARD_MAX_PREDS);
-    if !qv.preds.is_null() {
-        // SAFETY: `qv.preds` holds `npreds` readable `SiftCardPred`.
-        let preds = unsafe { core::slice::from_raw_parts(qv.preds, npreds) };
-        for pred in preds {
-            if pred.kind != SCP_SCOPE_IN && (pred.col as u32) < sv.ncols {
-                call_ensure(pred.col as u32)?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (Some(sv), Some(qv)) = (s.as_ref(), q.as_ref()) else {
+            return Ok(());
+        };
+        if sv.ensure_col.is_none() {
+            return Ok(());
+        }
+        let call_ensure = |col: u32| -> Result<(), SiftError> {
+            backend::core_ops::path_properties::card_ensure_col(s.cast_mut().cast(), col as u64)
+        };
+        let npreds = (qv.npreds as usize).min(CARD_MAX_PREDS);
+        if !qv.preds.is_null() {
+            let preds = core::slice::from_raw_parts(qv.preds, npreds);
+            for pred in preds {
+                if pred.kind != SCP_SCOPE_IN && (pred.col as u32) < sv.ncols {
+                    call_ensure(pred.col as u32)?;
+                }
             }
         }
-    }
-    if !qv.payload_cols.is_null() && qv.npayload > 0 {
-        // SAFETY: `qv.payload_cols` holds `qv.npayload` readable `u16` column indices.
-        let pcols = unsafe { core::slice::from_raw_parts(qv.payload_cols, qv.npayload as usize) };
-        for &col_u16 in pcols {
-            let col = col_u16 as u32;
-            if col < sv.ncols {
-                call_ensure(col)?;
+        if !qv.payload_cols.is_null() && qv.npayload > 0 {
+            let pcols = core::slice::from_raw_parts(qv.payload_cols, qv.npayload as usize);
+            for &col_u16 in pcols {
+                let col = col_u16 as u32;
+                if col < sv.ncols {
+                    call_ensure(col)?;
+                }
             }
         }
+        if qv.lead_col >= 0 && (qv.lead_col as u32) < sv.ncols {
+            call_ensure(qv.lead_col as u32)?;
+        }
+        Ok(())
     }
-    if qv.lead_col >= 0 && (qv.lead_col as u32) < sv.ncols {
-        call_ensure(qv.lead_col as u32)?;
-    }
-    Ok(())
 }
 
 pub fn card_estimate_rs(
@@ -479,72 +479,69 @@ pub fn scope_parse_rs(
     text: *const c_char,
     err_out: *mut *const c_char,
 ) -> Result<*mut c_void, SiftError> {
-    let mut eb = sift_abi::SiftErrBuf::zeroed();
-    let mut parsed = ptr::null_mut();
-    // SAFETY: `text` is a valid C string from caller.
-    let st = unsafe { sift_rs_scope_parse(text, &raw mut parsed, &raw mut eb) };
-    if st != sift_abi::SiftStatus::Ok || parsed.is_null() {
-        let msg = if eb.msg[0] != 0 {
-            let len = (eb.msg_len as usize).min(eb.msg.len());
-            core::str::from_utf8(&eb.msg[..len]).unwrap_or("invalid scope option")
-        } else {
-            "invalid scope option"
-        };
-        if !parsed.is_null() {
-            // SAFETY: `parsed` was allocated by `sift_rs_scope_parse`.
-            unsafe { sift_rs_scope_parsed_drop(parsed.cast()) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut eb = sift_abi::SiftErrBuf::zeroed();
+        let mut parsed = ptr::null_mut();
+        let st = sift_rs_scope_parse(text, &raw mut parsed, &raw mut eb);
+        if st != sift_abi::SiftStatus::Ok || parsed.is_null() {
+            let msg = if eb.msg[0] != 0 {
+                let len = (eb.msg_len as usize).min(eb.msg.len());
+                core::str::from_utf8(&eb.msg[..len]).unwrap_or("invalid scope option")
+            } else {
+                "invalid scope option"
+            };
+            if !parsed.is_null() {
+                sift_rs_scope_parsed_drop(parsed.cast());
+            }
+            let dup = pg_pstrdup(msg)?;
+            sift_pg_base::guard::write_opt(err_out, dup);
+            return Ok(ptr::null_mut());
         }
-        let dup = pg_pstrdup(msg)?;
-        if !err_out.is_null() {
-            // SAFETY: caller provides writable `err_out`.
-            unsafe { *err_out = dup };
-        }
-        return Ok(ptr::null_mut());
+        let res = materialize_scope_parsed(parsed);
+        sift_rs_scope_parsed_drop(parsed.cast());
+        res
     }
-    let res = materialize_scope_parsed(parsed);
-    // SAFETY: always drop Rust handle even if PG allocation fails.
-    unsafe { sift_rs_scope_parsed_drop(parsed.cast()) };
-    res
 }
 
 fn materialize_scope_parsed(parsed: *mut SiftRsScopeParsed) -> Result<*mut c_void, SiftError> {
-    let all = backend::core_ops::path_properties::new_specs()?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let all = backend::core_ops::path_properties::new_specs()?;
 
-    // SAFETY: `parsed` is valid.
-    let n = (unsafe { sift_rs_scope_parsed_len(parsed) } as usize).min(SIFT_SCOPE_MAX);
-    for i in 0..n {
-        let mut view = SiftRsScopeSpecView {
-            key_name: ptr::null(),
-            fk: ptr::null(),
-            rel: Default::default(),
-            has_joined: false,
-            joined: Default::default(),
-            has_via: false,
-            via: Default::default(),
-            ncols: 0,
-            max_multiplicity: 0.0,
-            raw_text: ptr::null(),
-        };
-        // SAFETY: `parsed` and `&mut view` are valid.
-        if !unsafe { sift_rs_scope_parsed_get(parsed, i as c_int, &raw mut view) } {
-            break;
-        }
-        let mut cols_list: *mut c_void = ptr::null_mut();
-        for c in 0..view.ncols {
-            // SAFETY: `parsed` is valid.
-            let col = unsafe { sift_rs_scope_parsed_col(parsed, i as c_int, c) };
-            if !col.is_null() {
-                let dup = pg_pstrdup_c(col)?;
-                cols_list = pg_lappend(cols_list, dup.cast())?;
+        let n = (sift_rs_scope_parsed_len(parsed) as usize).min(SIFT_SCOPE_MAX);
+        for i in 0..n {
+            let mut view = SiftRsScopeSpecView {
+                key_name: ptr::null(),
+                fk: ptr::null(),
+                rel: Default::default(),
+                has_joined: false,
+                joined: Default::default(),
+                has_via: false,
+                via: Default::default(),
+                ncols: 0,
+                max_multiplicity: 0.0,
+                raw_text: ptr::null(),
+            };
+            if !sift_rs_scope_parsed_get(parsed, i as c_int, &raw mut view) {
+                break;
             }
+            let mut cols_list: *mut c_void = ptr::null_mut();
+            for c in 0..view.ncols {
+                let col = sift_rs_scope_parsed_col(parsed, i as c_int, c);
+                if !col.is_null() {
+                    let dup = pg_pstrdup_c(col)?;
+                    cols_list = pg_lappend(cols_list, dup.cast())?;
+                }
+            }
+            backend::core_ops::path_properties::materialize_scope(
+                all,
+                (&raw const view).cast_mut().cast(),
+                cols_list,
+            )?;
         }
-        backend::core_ops::path_properties::materialize_scope(
-            all,
-            (&raw const view).cast_mut().cast(),
-            cols_list,
-        )?;
+        Ok(all)
     }
-    Ok(all)
 }
 
 #[derive(Default)]

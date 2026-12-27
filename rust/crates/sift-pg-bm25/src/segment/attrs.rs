@@ -226,7 +226,7 @@ fn zone_fails(t: &CSiftAttrTest, lo: i64, hi: i64) -> bool {
 /// `a.row[pg]` must be valid for `a.nslots[pg]` entries.
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn attr_block_get(a: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8, i64) {
+pub(crate) fn attr_block_get(a: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8, i64) {
     let row = a.row[pg];
     let nslots = a.nslots[pg];
     if row.is_null() || slot < 0 || slot >= nslots || a.norows {

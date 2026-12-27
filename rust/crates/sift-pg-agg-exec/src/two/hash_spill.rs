@@ -143,9 +143,7 @@ unsafe fn repartition_stream(
     // SAFETY: rewinds `src_sp[p]` and distributes records into `dst_sp`.
     unsafe {
         let st = sift_r3_th_spill_rewind(src_sp, p, err);
-        if !st.is_ok() {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         loop {
             let (hash, len) = match spill_next_rec(src_sp, p, buf, cap, err) {
                 Ok(Some(v)) => v,
@@ -189,9 +187,7 @@ unsafe fn emit_unmatched_spilled(
     // SAFETY: rewinds and streams unmatched spine rows through `emit`.
     unsafe {
         let st = sift_r3_th_spill_rewind(sp, p, err);
-        if !st.is_ok() {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         loop {
             match spill_next_rec(sp, p, &mut h.buf, &mut h.buf_cap, err) {
                 Ok(Some(_)) => {}
@@ -238,9 +234,7 @@ unsafe fn join_spilled_part_chunks(
                 break;
             }
             let st = sift_r3_th_spill_rewind(cell_sp, p, err);
-            if !st.is_ok() {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             loop {
                 match spill_next_rec(cell_sp, p, &mut h.cell_buf, &mut h.cell_cap, err) {
                     Ok(Some(_)) => {}

@@ -17,20 +17,17 @@ pub unsafe extern "C" fn sift_stage_del_hash_find(
     dh: *const CStageDelHash,
     tid: u64,
 ) -> *const CPendDelRec {
-    // SAFETY: `dh` is null-checked via `as_ref`; `slots` holds `mask + 1` entries.
-    let Some(dh) = (unsafe { dh.as_ref() }) else {
-        return ptr::null();
-    };
-    // SAFETY: `dh.slots` holds `dh.mask + 1` entries.
-    let slots = unsafe { raw_slice(dh.slots, dh.mask + 1) };
-    let found = stage_del_hash_probe(slots, dh.mask, tid, |idx| {
-        // SAFETY: `idx` came from a valid 1-based slot index into `dh.ended`.
-        unsafe { (*dh.ended.add(idx)).tid }
-    });
-    match found {
-        // SAFETY: `idx` is in bounds of `dh.ended`.
-        Some(idx) => unsafe { dh.ended.add(idx) },
-        None => ptr::null(),
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(dh) = dh.as_ref() else {
+            return ptr::null();
+        };
+        let slots = raw_slice(dh.slots, dh.mask + 1);
+        let found = stage_del_hash_probe(slots, dh.mask, tid, |idx| (*dh.ended.add(idx)).tid);
+        match found {
+            Some(idx) => dh.ended.add(idx),
+            None => ptr::null(),
+        }
     }
 }
 
@@ -75,13 +72,12 @@ pub unsafe fn sift_r3_stage_append_slice_perm(
     out: *mut CStringInfoData,
     raw_len_out: *mut usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid `rb`, `out`, and `raw_len_out`.
-    let l = append_slice_perm_impl(unsafe { &*rb }, perm, lo, hi, dels, ndels, unsafe {
-        &mut *out
-    })?;
-    // SAFETY: `raw_len_out` is valid and writable.
-    unsafe { *raw_len_out = l };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let l = append_slice_perm_impl(&*rb, perm, lo, hi, dels, ndels, &mut *out)?;
+        *raw_len_out = l;
+        Ok(())
+    }
 }
 
 /// # Safety

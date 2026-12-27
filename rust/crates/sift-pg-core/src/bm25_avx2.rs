@@ -350,7 +350,7 @@ unsafe extern "C" fn bm25_om_scan_avx2(
 }
 
 #[inline(always)]
-unsafe fn hmax_u8_256(v: __m256i) -> u8 {
+fn hmax_u8_256(v: __m256i) -> u8 {
     // SAFETY: called inside `#[target_feature(enable = "avx2")]`.
     unsafe {
         let m = _mm_max_epu8(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));

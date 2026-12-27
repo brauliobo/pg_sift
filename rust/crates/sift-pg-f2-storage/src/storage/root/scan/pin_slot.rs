@@ -190,50 +190,49 @@ pub unsafe extern "C" fn sift_pin_slot_filter_a(
     active: *mut u64,
     nactive: *mut u32,
 ) -> bool {
-    let s = unsafe { &*sl.cast::<CPinSlot>() };
-    let n = s.nrows as usize;
-    let words = n.div_ceil(64);
-    // SAFETY: `active` holds `SIFT_PIN_ACTIVE_WORDS` writable `u64`s.
-    let act = unsafe { slice::from_raw_parts_mut(active, SIFT_PIN_ACTIVE_WORDS) };
-    act.fill(0);
-    for w in act.iter_mut().take(n / 64) {
-        *w = u64::MAX;
-    }
-    if (n & 63) != 0 {
-        act[n / 64] = (1u64 << (n & 63)) - 1;
-    }
-    let mut count = if s.any_dead {
-        let mut c = 0u32;
-        for w in 0..words {
-            act[w] &= !s.dead[w];
-            c += act[w].count_ones();
-        }
-        c
-    } else {
-        n as u32
-    };
-    if count == 0 {
-        unsafe { *nactive = 0 };
-        return true;
-    }
-    let mut npreds: c_int = 0;
-    let mut cf_base = ptr::null();
-    let mut cf_stride = 0usize;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        sift_f2s3_pin_slot_part_preds(s.part.cast(), &mut npreds, &mut cf_base, &mut cf_stride)
-    };
-    for k in 0..usize::try_from(npreds).unwrap_or(0) {
+        let s = &*sl.cast::<CPinSlot>();
+        let n = s.nrows as usize;
+        let words = n.div_ceil(64);
+        let act = slice::from_raw_parts_mut(active, SIFT_PIN_ACTIVE_WORDS);
+        act.fill(0);
+        for w in act.iter_mut().take(n / 64) {
+            *w = u64::MAX;
+        }
+        if (n & 63) != 0 {
+            act[n / 64] = (1u64 << (n & 63)) - 1;
+        }
+        let mut count = if s.any_dead {
+            let mut c = 0u32;
+            for w in 0..words {
+                act[w] &= !s.dead[w];
+                c += act[w].count_ones();
+            }
+            c
+        } else {
+            n as u32
+        };
         if count == 0 {
-            break;
+            *nactive = 0;
+            return true;
         }
-        if !s.decided.is_null() && unsafe { *s.decided.add(k) } {
-            continue;
-        }
-        let mut mask = [0u64; SIFT_PIN_ACTIVE_WORDS];
-        let mut res: c_int = 0;
-        let cf_k = unsafe { cf_base.byte_add(k * cf_stride).cast() };
-        let ok = unsafe {
-            sift_granule_filter_compressed_live_a(
+        let mut npreds: c_int = 0;
+        let mut cf_base = ptr::null();
+        let mut cf_stride = 0usize;
+
+        sift_f2s3_pin_slot_part_preds(s.part.cast(), &mut npreds, &mut cf_base, &mut cf_stride);
+        for k in 0..usize::try_from(npreds).unwrap_or(0) {
+            if count == 0 {
+                break;
+            }
+            if !s.decided.is_null() && *s.decided.add(k) {
+                continue;
+            }
+            let mut mask = [0u64; SIFT_PIN_ACTIVE_WORDS];
+            let mut res: c_int = 0;
+            let cf_k = cf_base.byte_add(k * cf_stride).cast();
+            let ok = sift_granule_filter_compressed_live_a(
                 a.cast(),
                 err.cast(),
                 memo.cast(),
@@ -242,29 +241,29 @@ pub unsafe extern "C" fn sift_pin_slot_filter_a(
                 active,
                 mask.as_mut_ptr(),
                 &mut res,
-            )
-        };
-        if !ok {
-            return false;
-        }
-        if res == SIFT_CFILT_UNSUPPORTED {
-            unsafe { sift_f2s3_pin_slot_err_serial(err, k as c_int) };
-            return false;
-        }
-        if res == SIFT_CFILT_ALL_FALSE {
-            act[..words].fill(0);
-            count = 0;
-            break;
-        }
-        if res == SIFT_CFILT_BITS {
-            count = unsafe { sift_f2s3_pin_slot_mask_and(active, mask.as_ptr(), s.nrows) };
-            if count == 0 {
+            );
+            if !ok {
+                return false;
+            }
+            if res == SIFT_CFILT_UNSUPPORTED {
+                sift_f2s3_pin_slot_err_serial(err, k as c_int);
+                return false;
+            }
+            if res == SIFT_CFILT_ALL_FALSE {
+                act[..words].fill(0);
+                count = 0;
                 break;
             }
+            if res == SIFT_CFILT_BITS {
+                count = sift_f2s3_pin_slot_mask_and(active, mask.as_ptr(), s.nrows);
+                if count == 0 {
+                    break;
+                }
+            }
         }
+        *nactive = count;
+        true
     }
-    unsafe { *nactive = count };
-    true
 }
 
 #[allow(clippy::too_many_arguments)]

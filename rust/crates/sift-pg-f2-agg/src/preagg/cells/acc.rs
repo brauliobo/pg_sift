@@ -22,7 +22,7 @@ use super::*;
 use sift_abi::{HostPreaggBlock, SiftErrBuf};
 
 #[inline]
-unsafe fn float_meas_input(pm: &CSiftPreaggMeasure) -> FloatMeasInput {
+fn float_meas_input(pm: &CSiftPreaggMeasure) -> FloatMeasInput {
     // SAFETY: caller guarantees `pm` holds float measure union variant.
     let f = unsafe { pm.u.f };
     FloatMeasInput {
@@ -36,32 +36,31 @@ unsafe fn float_meas_input(pm: &CSiftPreaggMeasure) -> FloatMeasInput {
 }
 
 #[inline]
-unsafe fn float_sum_lost(agg_kind: u32, is_float: bool, pm: &CSiftPreaggMeasure) -> bool {
+fn float_sum_lost(agg_kind: u32, is_float: bool, pm: &CSiftPreaggMeasure) -> bool {
     if !is_float {
         return false;
     }
-    // SAFETY: `is_float` is true.
-    float_sum_overflowed(agg_kind, true, unsafe { float_meas_input(pm) })
+    float_sum_overflowed(agg_kind, true, float_meas_input(pm))
 }
 
 #[inline]
 unsafe fn write_meas_result(res: MeasAccResult, out: *mut CAggAcc) -> bool {
-    match res {
-        MeasAccResult::Direct { n, v0, v1 } => {
-            // SAFETY: `out` is valid writable memory.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match res {
+            MeasAccResult::Direct { n, v0, v1 } => {
                 (*out).n = n;
                 (*out).v0 = v0;
                 (*out).v1 = v1;
+
+                true
             }
-            true
+            MeasAccResult::FloatSum { hi, lo, n } => {
+                sift_f2e_pg_cells_f64_sum_acc(hi, lo, n, out);
+                true
+            }
+            MeasAccResult::Overflow => false,
         }
-        MeasAccResult::FloatSum { hi, lo, n } => {
-            // SAFETY: `out` is valid writable memory.
-            unsafe { sift_f2e_pg_cells_f64_sum_acc(hi, lo, n, out) };
-            true
-        }
-        MeasAccResult::Overflow => false,
     }
 }
 
@@ -71,36 +70,33 @@ unsafe fn try_meas_acc_inner(
     pm: &CSiftPreaggMeasure,
     out: *mut CAggAcc,
 ) -> bool {
-    let res = if !is_float {
-        // SAFETY: integer measure union variant.
-        let im = unsafe { pm.u.i };
-        try_int_meas_acc(
-            kind,
-            IntMeasInput {
-                count_nonnull: pm.count_nonnull,
-                sum_lo: im.sum_lo,
-                sum_hi: im.sum_hi,
-                min_i: im.min_i,
-                max_i: im.max_i,
-            },
-        )
-    } else {
-        // SAFETY: float measure union variant.
-        let fm = unsafe { float_meas_input(pm) };
-        let nan_val = if kind == SAGG_AVG {
-            // SAFETY: float measure NaN extraction.
-            unsafe { pm_nan_avg(pm) }
-        } else if kind == SAGG_SUM {
-            // SAFETY: float measure NaN extraction.
-            unsafe { pm_nan_sum(pm) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let res = if !is_float {
+            let im = pm.u.i;
+            try_int_meas_acc(
+                kind,
+                IntMeasInput {
+                    count_nonnull: pm.count_nonnull,
+                    sum_lo: im.sum_lo,
+                    sum_hi: im.sum_hi,
+                    min_i: im.min_i,
+                    max_i: im.max_i,
+                },
+            )
         } else {
-            // SAFETY: float measure NaN extraction.
-            unsafe { pm_nan(pm) }
+            let fm = float_meas_input(pm);
+            let nan_val = if kind == SAGG_AVG {
+                pm_nan_avg(pm)
+            } else if kind == SAGG_SUM {
+                pm_nan_sum(pm)
+            } else {
+                pm_nan(pm)
+            };
+            try_float_meas_acc(kind, fm, nan_val, f8_inf_nan())
         };
-        try_float_meas_acc(kind, fm, nan_val, f8_inf_nan())
-    };
-    // SAFETY: `out` is valid.
-    unsafe { write_meas_result(res, out) }
+        write_meas_result(res, out)
+    }
 }
 
 /// Convert a `SiftPreaggMeasure` into an `AggAcc`; returns false on float sum overflow.
@@ -133,117 +129,101 @@ pub(super) unsafe fn cell_acc(
     naggs: c_int,
     out: *mut CAggAcc,
 ) -> bool {
-    // SAFETY: `grp` is valid.
-    let gr = unsafe { &*grp };
-    for j in 0..naggs {
-        let mut ai = CCellsAggInfo::default();
-        // SAFETY: `j < naggs`.
-        let dst = unsafe {
-            sift_f2e_pg_cells_agg_info(pa, pb, j, &mut ai);
-            let dst = out.add(j as usize);
-            *dst = CAggAcc::default();
-            dst
-        };
-        let is_float = ai.arg_class == SAGG_C_F64;
-        match ai.src {
-            ASRC_ROWS => {
-                // SAFETY: `dst` is valid.
-                unsafe { (*dst).n = gr.row_count as i64 };
-            }
-            ASRC_DIM => {
-                let d = ai.idx as usize;
-                let nonnull = if cd.dim_kind[d] == SIFT_PDIM_NULLFLAG {
-                    gr.keys[d] != 0
-                } else {
-                    ((gr.dim_null_mask >> (d as u32)) & 1) == 0
-                };
-                let res = dim_key_meas_acc(ai.agg_kind, gr.keys[d], gr.row_count, nonnull);
-                // SAFETY: `dst` is valid writable memory.
-                if !unsafe { write_meas_result(res, dst) } {
-                    return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let gr = &*grp;
+        for j in 0..naggs {
+            let mut ai = CCellsAggInfo::default();
+            let dst = {
+                sift_f2e_pg_cells_agg_info(pa, pb, j, &mut ai);
+                let dst = out.add(j as usize);
+                *dst = CAggAcc::default();
+                dst
+            };
+            let is_float = ai.arg_class == SAGG_C_F64;
+            match ai.src {
+                ASRC_ROWS => {
+                    (*dst).n = gr.row_count as i64;
                 }
-            }
-            ASRC_MEAS => {
-                // SAFETY: `ai.idx < cd.nmeasures`.
-                let pm = unsafe { &*pag_measure(grp, ai.idx) };
-                if ai.linear {
-                    // SAFETY: computes linear transform accumulator.
-                    if !unsafe { sift_f2e_pg_cells_line_acc(pb, j, pm, dst) } {
-                        return false;
-                    }
-                } else {
-                    // SAFETY: checks float sum overflow before converting.
-                    if unsafe { float_sum_lost(ai.agg_kind, is_float, pm) } {
-                        return false;
-                    }
-                    // SAFETY: converts measure to accumulator.
-                    if !unsafe { try_meas_acc_inner(ai.agg_kind, is_float, pm, dst) } {
+                ASRC_DIM => {
+                    let d = ai.idx as usize;
+                    let nonnull = if cd.dim_kind[d] == SIFT_PDIM_NULLFLAG {
+                        gr.keys[d] != 0
+                    } else {
+                        ((gr.dim_null_mask >> (d as u32)) & 1) == 0
+                    };
+                    let res = dim_key_meas_acc(ai.agg_kind, gr.keys[d], gr.row_count, nonnull);
+                    if !write_meas_result(res, dst) {
                         return false;
                     }
                 }
-            }
-            ASRC_HLL => {
-                // SAFETY: `ai.idx < cd.nsketches`.
-                let sk_ref = unsafe { &*pag_sketch(cd, grp, ai.idx) };
-                if sk_ref.len != 0 {
-                    // SAFETY: merges HLL sketch blob.
-                    if !unsafe {
-                        sift_f2e_pg_cells_hll_acc(
+                ASRC_MEAS => {
+                    let pm = &*pag_measure(grp, ai.idx);
+                    if ai.linear {
+                        if !sift_f2e_pg_cells_line_acc(pb, j, pm, dst) {
+                            return false;
+                        }
+                    } else {
+                        if float_sum_lost(ai.agg_kind, is_float, pm) {
+                            return false;
+                        }
+                        if !try_meas_acc_inner(ai.agg_kind, is_float, pm, dst) {
+                            return false;
+                        }
+                    }
+                }
+                ASRC_HLL => {
+                    let sk_ref = &*pag_sketch(cd, grp, ai.idx);
+                    if sk_ref.len != 0 {
+                        if !sift_f2e_pg_cells_hll_acc(
                             pb,
                             gran,
                             ai.idx,
                             sk_ref,
                             dst,
                             SiftErrBuf::uninit_header().as_mut_ptr(),
-                        )
-                    } {
-                        return false;
+                        ) {
+                            return false;
+                        }
+                        (*dst).n = AGGGEN_INIT;
                     }
-                    // SAFETY: ensures `AGGGEN_INIT` is set.
-                    unsafe { (*dst).n = AGGGEN_INIT };
                 }
-            }
-            ASRC_COND_STREAM => {
-                let mut rc = 0u64;
-                let mut meas = CSiftPreaggMeasure {
-                    count_nonnull: 0,
-                    flags: 0,
-                    scale_or_special: 0,
-                    u: CSiftPreaggMeasureU {
-                        i: CSiftPreaggMeasI::default(),
-                    },
-                };
-                // SAFETY: looks up conditional stream entry.
-                let found = unsafe {
-                    sift_f2e_pg_cells_cond_lookup(
+                ASRC_COND_STREAM => {
+                    let mut rc = 0u64;
+                    let mut meas = CSiftPreaggMeasure {
+                        count_nonnull: 0,
+                        flags: 0,
+                        scale_or_special: 0,
+                        u: CSiftPreaggMeasureU {
+                            i: CSiftPreaggMeasI::default(),
+                        },
+                    };
+                    let found = sift_f2e_pg_cells_cond_lookup(
                         pb,
                         granule,
                         cell_idx,
                         ai.idx as u16,
                         &mut rc,
                         &mut meas,
-                    )
-                };
-                if found {
-                    if ai.agg_kind == SAGG_COUNT_STAR {
-                        // SAFETY: `dst` is valid.
-                        unsafe { (*dst).n = rc as i64 };
-                    } else {
-                        // SAFETY: checks float overflow and converts.
-                        if unsafe { float_sum_lost(ai.agg_kind, is_float, &meas) } {
-                            return false;
-                        }
-                        // SAFETY: converts conditional measure.
-                        if !unsafe { try_meas_acc_inner(ai.agg_kind, is_float, &meas, dst) } {
-                            return false;
+                    );
+                    if found {
+                        if ai.agg_kind == SAGG_COUNT_STAR {
+                            (*dst).n = rc as i64;
+                        } else {
+                            if float_sum_lost(ai.agg_kind, is_float, &meas) {
+                                return false;
+                            }
+                            if !try_meas_acc_inner(ai.agg_kind, is_float, &meas, dst) {
+                                return false;
+                            }
                         }
                     }
                 }
+                _ => {}
             }
-            _ => {}
         }
+        true
     }
-    true
 }
 
 #[inline]
@@ -429,31 +409,25 @@ pub unsafe extern "C" fn sift_agg_preagg_merge_cells(
     ncells: c_int,
     acc: *const CAggAcc,
 ) {
-    let mut v = CPreaggCellsView::default();
-    // SAFETY: extracts view.
-    unsafe { sift_f2e_pg_cells_view(pa, pb, gran, &mut v) };
-    // SAFETY: `v.cd` is valid.
-    let cd = unsafe { &*v.cd };
-    // SAFETY: resets key batch.
-    unsafe { kb_reset(&v, pb) };
-    for i in 0..ncells {
-        // SAFETY: `i < ncells`.
-        let ci = unsafe { *cells.add(i as usize) };
-        if ci >= 0 {
-            // SAFETY: `ci` is a valid cell index.
-            let grp = unsafe { pag_group(cd, v.gran_cells, ci as u32) };
-            // SAFETY: populates key batch row.
-            unsafe { kb_put(pa, pb, &v, cd, grp) };
-        } else {
-            // SAFETY: increments `kb->n`.
-            unsafe { *v.kb_n += 1 };
-        }
-        // SAFETY: reads `kb->n`.
-        let kbn = unsafe { *v.kb_n };
-        if kbn == (VEC_LEN as c_int) || i == ncells - 1 {
-            let start = ((i + 1 - kbn) as usize) * (v.naggs as usize);
-            // SAFETY: `start` is within `acc`.
-            unsafe { cells_flush(pa, pb, &v, acc.add(start)) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut v = CPreaggCellsView::default();
+        sift_f2e_pg_cells_view(pa, pb, gran, &mut v);
+        let cd = &*v.cd;
+        kb_reset(&v, pb);
+        for i in 0..ncells {
+            let ci = *cells.add(i as usize);
+            if ci >= 0 {
+                let grp = pag_group(cd, v.gran_cells, ci as u32);
+                kb_put(pa, pb, &v, cd, grp);
+            } else {
+                *v.kb_n += 1;
+            }
+            let kbn = *v.kb_n;
+            if kbn == (VEC_LEN as c_int) || i == ncells - 1 {
+                let start = ((i + 1 - kbn) as usize) * (v.naggs as usize);
+                cells_flush(pa, pb, &v, acc.add(start));
+            }
         }
     }
 }
@@ -472,83 +446,72 @@ pub(super) unsafe fn read_dist(
     ncells: c_int,
     j: c_int,
 ) -> Option<DistSetVec> {
-    let mut ai = CCellsAggInfo::default();
-    // SAFETY: `j < v.naggs`.
-    unsafe { sift_f2e_pg_cells_agg_info(pa, pb, j, &mut ai) };
-    let nc = ncells.max(0) as usize;
-    let mut vals = Vec::with_capacity(nc);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ai = CCellsAggInfo::default();
+        sift_f2e_pg_cells_agg_info(pa, pb, j, &mut ai);
+        let nc = ncells.max(0) as usize;
+        let mut vals = Vec::with_capacity(nc);
 
-    if ai.src == ASRC_DIM_DIST {
-        let d = ai.idx as usize;
-        for i in 0..nc {
-            // SAFETY: `i < nc`.
-            let ci = unsafe { *cells.add(i) } as u32;
-            // SAFETY: `ci` is a valid cell index.
-            let gr = unsafe { &*pag_group(cd, v.gran_cells, ci) };
-            if ((gr.dim_null_mask >> (d as u32)) & 1) != 0 {
-                vals.push(Vec::new());
-            } else {
-                vals.push(vec![gr.keys[d]]);
+        if ai.src == ASRC_DIM_DIST {
+            let d = ai.idx as usize;
+            for i in 0..nc {
+                let ci = (*cells.add(i)) as u32;
+                let gr = &*pag_group(cd, v.gran_cells, ci);
+                if ((gr.dim_null_mask >> (d as u32)) & 1) != 0 {
+                    vals.push(Vec::new());
+                } else {
+                    vals.push(vec![gr.keys[d]]);
+                }
             }
+            return Some(DistSetVec { vals });
         }
-        return Some(DistSetVec { vals });
-    }
 
-    let by_dict = preagg_dict_dim(ai.dist_kind);
-    let mut refs: Vec<*const CSiftPreaggDistRef> = Vec::with_capacity(nc.max(1));
-    let mut payloads: Vec<*const u8> = vec![ptr::null(); nc.max(1)];
-    for i in 0..nc {
-        // SAFETY: `i < nc`.
-        let ci = unsafe { *cells.add(i) } as u32;
-        // SAFETY: `ci` is a valid cell index.
-        let grp = unsafe { pag_group(cd, v.gran_cells, ci) };
-        // SAFETY: `ai.idx` is a valid distinct slot.
-        let r = unsafe { pag_dist(cd, grp, ai.idx) };
-        // SAFETY: `r` is valid.
-        let mode = unsafe { (*r).mode } & SIFT_PDIST_MODE_MASK;
-        if mode == SIFT_PDIST_OVERFLOW
-            || (mode != SIFT_PDIST_EMPTY && pag_dist_integer(mode) == by_dict)
-        {
-            return None;
+        let by_dict = preagg_dict_dim(ai.dist_kind);
+        let mut refs: Vec<*const CSiftPreaggDistRef> = Vec::with_capacity(nc.max(1));
+        let mut payloads: Vec<*const u8> = vec![ptr::null(); nc.max(1)];
+        for i in 0..nc {
+            let ci = (*cells.add(i)) as u32;
+            let grp = pag_group(cd, v.gran_cells, ci);
+            let r = pag_dist(cd, grp, ai.idx);
+            let mode = (*r).mode & SIFT_PDIST_MODE_MASK;
+            if mode == SIFT_PDIST_OVERFLOW
+                || (mode != SIFT_PDIST_EMPTY && pag_dist_integer(mode) == by_dict)
+            {
+                return None;
+            }
+            refs.push(r);
         }
-        refs.push(r);
-    }
-    if nc > 0 {
-        // SAFETY: batch-reads distinct payloads.
-        if !unsafe {
-            sift_f2e_pg_cells_dist_batch_read(
+        if nc > 0 {
+            if !sift_f2e_pg_cells_dist_batch_read(
                 gran,
                 refs.as_ptr(),
                 ncells,
                 payloads.as_mut_ptr(),
                 SiftErrBuf::uninit_header().as_mut_ptr(),
-            )
-        } {
-            return None;
+            ) {
+                return None;
+            }
         }
-    }
-    for i in 0..nc {
-        // SAFETY: decodes distinct values into `v.scratch`.
-        let n = unsafe {
-            sift_preagg_dist_values(
+        for i in 0..nc {
+            let n = sift_preagg_dist_values(
                 (refs[i]).cast(),
                 payloads[i],
                 v.scratch,
                 SIFT_PAG_DIST_BM_BITS as u32,
-            )
-        };
-        if n > SIFT_PAG_DIST_BM_BITS as u32 {
-            return None;
+            );
+            if n > SIFT_PAG_DIST_BM_BITS as u32 {
+                return None;
+            }
+            if n > 0 {
+                let sl = core::slice::from_raw_parts(v.scratch, n as usize);
+                vals.push(sl.to_vec());
+            } else {
+                vals.push(Vec::new());
+            }
         }
-        if n > 0 {
-            // SAFETY: `v.scratch` holds `n` initialized i64s.
-            let sl = unsafe { core::slice::from_raw_parts(v.scratch, n as usize) };
-            vals.push(sl.to_vec());
-        } else {
-            vals.push(Vec::new());
-        }
+        Some(DistSetVec { vals })
     }
-    Some(DistSetVec { vals })
 }
 
 #[inline]
@@ -610,25 +573,23 @@ pub(super) unsafe fn merge_dist(
     j: c_int,
     sets: &DistSetVec,
 ) {
-    let mut ai = CCellsAggInfo::default();
-    // SAFETY: `j < v.naggs`.
-    unsafe { sift_f2e_pg_cells_agg_info(pa, pb, j, &mut ai) };
-    let kd = if ai.src == ASRC_DIM_DIST {
-        // SAFETY: `ai.idx` is a valid dim index.
-        unsafe { v.dict.add(ai.idx as usize) }
-    } else {
-        // SAFETY: `j < v.naggs`.
-        unsafe { v.dist_dict.add(j as usize) }
-    };
-    let dtype = if ai.arg_typid == UUIDOID {
-        SVEC_UUID
-    } else if preagg_dict_dim(ai.dist_kind) {
-        SVEC_STRVIEW
-    } else {
-        SVEC_I64
-    };
-    // SAFETY: initializes `dvec` and resets `kb`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut ai = CCellsAggInfo::default();
+        sift_f2e_pg_cells_agg_info(pa, pb, j, &mut ai);
+        let kd = if ai.src == ASRC_DIM_DIST {
+            v.dict.add(ai.idx as usize)
+        } else {
+            v.dist_dict.add(j as usize)
+        };
+        let dtype = if ai.arg_typid == UUIDOID {
+            SVEC_UUID
+        } else if preagg_dict_dim(ai.dist_kind) {
+            SVEC_STRVIEW
+        } else {
+            SVEC_I64
+        };
+
         *v.dvec = crate::common::make_sift_vec(
             v.ddata,
             ptr::null_mut(),
@@ -639,33 +600,23 @@ pub(super) unsafe fn merge_dist(
             ptr::null(),
         );
         kb_reset(v, pb);
-    }
-    for i in 0..(ncells as usize) {
-        // SAFETY: interrupt check.
-        if unsafe { sift_pg_base::c_host::sift_host_interrupt_pending() } {
-            // SAFETY: caller guarantees valid C-ABI pointers and bounds.
-            let _ = unsafe {
-                sift_pg_base::c_host::sift_host_check_interrupts(
+
+        for i in 0..(ncells as usize) {
+            if sift_pg_base::c_host::sift_host_interrupt_pending() {
+                let _ = sift_pg_base::c_host::sift_host_check_interrupts(
                     sift_abi::SiftErrBuf::uninit_header().as_mut_ptr(),
-                )
-            };
-        }
-        // SAFETY: `i < ncells`.
-        let ci = unsafe { *cells.add(i) } as u32;
-        // SAFETY: `ci` is a valid cell index.
-        let grp = unsafe { pag_group(cd, v.gran_cells, ci) };
-        for &val in &sets.vals[i] {
-            // SAFETY: writes value and flushes when full.
-            unsafe {
+                );
+            }
+            let ci = (*cells.add(i)) as u32;
+            let grp = pag_group(cd, v.gran_cells, ci);
+            for &val in &sets.vals[i] {
                 dist_put_val(pa, pb, v, cd, kd, ai.dist_kind, val, grp);
                 if *v.kb_n == (VEC_LEN as c_int) {
                     dist_flush(pa, pb, v, j);
                 }
             }
         }
-    }
-    // SAFETY: flushes tail.
-    unsafe {
+
         if *v.kb_n > 0 {
             dist_flush(pa, pb, v, j);
         }

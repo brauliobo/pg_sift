@@ -203,20 +203,18 @@ unsafe fn parse_pag_sec_hdr<'a>(
     pag_len: u64,
     len_out: *mut u64,
 ) -> Option<(&'a [u8], WireLayout, SiftPreaggSecHdr)> {
-    if !len_out.is_null() {
-        // SAFETY: `len_out` is writable.
-        unsafe { *len_out = 0 };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_pg_base::guard::write_opt(len_out, 0);
+        if pag_sec.is_null() || (pag_len as usize) < size_of::<SiftPreaggSecHdr>() {
+            return None;
+        }
+        let len = usize::try_from(pag_len).ok()?;
+        let raw = slice::from_raw_parts(pag_sec.cast::<u8>(), len);
+        let layout = detect_wire_layout(raw).ok()?;
+        let hdr: SiftPreaggSecHdr = super::read_pod(raw.as_ptr());
+        Some((raw, layout, hdr))
     }
-    if pag_sec.is_null() || (pag_len as usize) < size_of::<SiftPreaggSecHdr>() {
-        return None;
-    }
-    let len = usize::try_from(pag_len).ok()?;
-    // SAFETY: `pag_sec` holds `len` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(pag_sec.cast::<u8>(), len) };
-    let layout = detect_wire_layout(raw).ok()?;
-    // SAFETY: `raw.len() >= size_of::<SiftPreaggSecHdr>()`.
-    let hdr: SiftPreaggSecHdr = unsafe { super::read_pod(raw.as_ptr()) };
-    Some((raw, layout, hdr))
 }
 
 /// Serializes `SEC_PREAGG_CELL_COUNTS` from a complete `SEC_PREAGG` buffer.
@@ -228,86 +226,80 @@ pub(crate) unsafe extern "C" fn sift_preagg_cell_counts_serialize(
     pag_len: u64,
     len_out: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: `pag_sec` holds `pag_len` readable bytes when non-null.
-    let Some((raw, layout, hdr)) = (unsafe { parse_pag_sec_hdr(pag_sec, pag_len, len_out) }) else {
-        return ptr::null_mut();
-    };
-    let len = raw.len();
-    if hdr.ngranules == 0 {
-        return ptr::null_mut();
-    }
-    let nc = usize::from(hdr.ncubes);
-    let ng = hdr.ngranules as usize;
-    let cd_size = layout.cube_desc_wire_size();
-    let Some(cd_end) = (hdr.cubes_off as usize).checked_add(nc.saturating_mul(cd_size)) else {
-        return ptr::null_mut();
-    };
-    if cd_end > len {
-        return ptr::null_mut();
-    }
-    let nentries = nc.saturating_mul(ng);
-    let total_bytes = size_of::<SiftPreaggCellCountsHdr>()
-        .saturating_add(nentries.saturating_mul(size_of::<SiftPreaggGranCount>()));
-    if total_bytes > 0x3fff_ffff {
-        return ptr::null_mut();
-    }
-    let mut out = Vec::with_capacity(total_bytes);
-    let cc_hdr = SiftPreaggCellCountsHdr {
-        magic: SIFT_PAG_CELL_COUNTS_MAGIC,
-        version: SIFT_PAG_CELL_COUNTS_VERSION,
-        ncubes: hdr.ncubes,
-        ngranules: hdr.ngranules,
-        flags: 0,
-    };
-    // SAFETY: `cc_hdr` is a POD `#[repr(C)]` struct.
-    out.extend_from_slice(unsafe {
-        slice::from_raw_parts(
-            (&raw const cc_hdr).cast::<u8>(),
-            size_of::<SiftPreaggCellCountsHdr>(),
-        )
-    });
-
-    let dir_bytes = (ng + 1) * 4;
-    for k in 0..nc {
-        let off = (hdr.cubes_off as usize) + k * cd_size;
-        let Ok(r_cd) = PreaggCubeDesc::decode(layout, &raw[off..off + cd_size]) else {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some((raw, layout, hdr)) = parse_pag_sec_hdr(pag_sec, pag_len, len_out) else {
             return ptr::null_mut();
         };
-        let gd = r_cd.gran_dir_off as usize;
-        if gd > len || dir_bytes > len - gd {
+        let len = raw.len();
+        if hdr.ngranules == 0 {
             return ptr::null_mut();
         }
-        for g in 0..ng {
-            let p0 = gd + g * 4;
-            let s0 = u32::from_le_bytes([raw[p0], raw[p0 + 1], raw[p0 + 2], raw[p0 + 3]]);
-            let s1 = u32::from_le_bytes([raw[p0 + 4], raw[p0 + 5], raw[p0 + 6], raw[p0 + 7]]);
-            let Ok(gc) = gran_cell_count(&r_cd, layout, raw, [s0, s1]) else {
+        let nc = usize::from(hdr.ncubes);
+        let ng = hdr.ngranules as usize;
+        let cd_size = layout.cube_desc_wire_size();
+        let Some(cd_end) = (hdr.cubes_off as usize).checked_add(nc.saturating_mul(cd_size)) else {
+            return ptr::null_mut();
+        };
+        if cd_end > len {
+            return ptr::null_mut();
+        }
+        let nentries = nc.saturating_mul(ng);
+        let total_bytes = size_of::<SiftPreaggCellCountsHdr>()
+            .saturating_add(nentries.saturating_mul(size_of::<SiftPreaggGranCount>()));
+        if total_bytes > 0x3fff_ffff {
+            return ptr::null_mut();
+        }
+        let mut out = Vec::with_capacity(total_bytes);
+        let cc_hdr = SiftPreaggCellCountsHdr {
+            magic: SIFT_PAG_CELL_COUNTS_MAGIC,
+            version: SIFT_PAG_CELL_COUNTS_VERSION,
+            ncubes: hdr.ncubes,
+            ngranules: hdr.ngranules,
+            flags: 0,
+        };
+        out.extend_from_slice(slice::from_raw_parts(
+            (&raw const cc_hdr).cast::<u8>(),
+            size_of::<SiftPreaggCellCountsHdr>(),
+        ));
+
+        let dir_bytes = (ng + 1) * 4;
+        for k in 0..nc {
+            let off = (hdr.cubes_off as usize) + k * cd_size;
+            let Ok(r_cd) = PreaggCubeDesc::decode(layout, &raw[off..off + cd_size]) else {
                 return ptr::null_mut();
             };
-            let c_gc = SiftPreaggGranCount {
-                ncells: gc.ncells,
-                min_block_cells: gc.min_block_cells,
-                prunable_dim_mask: gc.prunable_dim_mask,
-            };
-            // SAFETY: `c_gc` is a POD `#[repr(C)]` struct.
-            out.extend_from_slice(unsafe {
-                slice::from_raw_parts(
+            let gd = r_cd.gran_dir_off as usize;
+            if gd > len || dir_bytes > len - gd {
+                return ptr::null_mut();
+            }
+            for g in 0..ng {
+                let p0 = gd + g * 4;
+                let s0 = u32::from_le_bytes([raw[p0], raw[p0 + 1], raw[p0 + 2], raw[p0 + 3]]);
+                let s1 = u32::from_le_bytes([raw[p0 + 4], raw[p0 + 5], raw[p0 + 6], raw[p0 + 7]]);
+                let Ok(gc) = gran_cell_count(&r_cd, layout, raw, [s0, s1]) else {
+                    return ptr::null_mut();
+                };
+                let c_gc = SiftPreaggGranCount {
+                    ncells: gc.ncells,
+                    min_block_cells: gc.min_block_cells,
+                    prunable_dim_mask: gc.prunable_dim_mask,
+                };
+                out.extend_from_slice(slice::from_raw_parts(
                     (&raw const c_gc).cast::<u8>(),
                     size_of::<SiftPreaggGranCount>(),
-                )
-            });
+                ));
+            }
         }
+        let dst = host_alloc_copy(&out);
+        if dst.is_null() {
+            return ptr::null_mut();
+        }
+        if !len_out.is_null() {
+            *len_out = out.len() as u64;
+        }
+        dst.cast::<c_void>()
     }
-    // SAFETY: active PG memory context.
-    let dst = unsafe { host_alloc_copy(&out) };
-    if dst.is_null() {
-        return ptr::null_mut();
-    }
-    if !len_out.is_null() {
-        // SAFETY: `len_out` is writable.
-        unsafe { *len_out = out.len() as u64 };
-    }
-    dst.cast::<c_void>()
 }
 
 /// Validates a `SEC_PREAGG_CELL_COUNTS` payload, optionally cross-checking against `pag_sec`.
@@ -455,119 +447,113 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
     member_rows: u64,
     len_out: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: `pag_sec` holds `pag_len` readable bytes when non-null.
-    let Some((raw, layout, hdr)) = (unsafe { parse_pag_sec_hdr(pag_sec, pag_len, len_out) }) else {
-        return ptr::null_mut();
-    };
-    let len = raw.len();
-    if hdr.magic != SIFT_PREAGG_MAGIC
-        || hdr.ncubes < 1
-        || usize::from(hdr.ncubes) > SIFT_PREAGG_MAX_CUBES
-    {
-        return ptr::null_mut();
-    }
-    let nc = usize::from(hdr.ncubes);
-    let ng = hdr.ngranules as usize;
-    let cd_size = layout.cube_desc_wire_size();
-    let dist_bytes = if hdr.dist_off > 0 && hdr.dist_off < pag_len {
-        pag_len - hdr.dist_off
-    } else {
-        0
-    };
-
-    let mut r_cds = Vec::with_capacity(nc);
-    let mut total_dist_cubes = 0u64;
-    for k in 0..nc {
-        let cd_off = (hdr.cubes_off as usize) + k * cd_size;
-        if cd_off + cd_size > len {
-            return ptr::null_mut();
-        }
-        let Ok(rcd) = PreaggCubeDesc::decode(layout, &raw[cd_off..cd_off + cd_size]) else {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some((raw, layout, hdr)) = parse_pag_sec_hdr(pag_sec, pag_len, len_out) else {
             return ptr::null_mut();
         };
-        if rcd.ndistinct > 0 || rcd.nsketches > 0 {
-            total_dist_cubes += 1;
+        let len = raw.len();
+        if hdr.magic != SIFT_PREAGG_MAGIC
+            || hdr.ncubes < 1
+            || usize::from(hdr.ncubes) > SIFT_PREAGG_MAX_CUBES
+        {
+            return ptr::null_mut();
         }
-        r_cds.push(rcd);
-    }
-
-    let total_bytes = size_of::<SiftPreaggFamilyMetaHdr>() + nc * size_of::<SiftPreaggCubeMeta>();
-    // SAFETY: active PG memory context.
-    let buf = unsafe { host_alloc_bytes(total_bytes, true) };
-    if buf.is_null() {
-        return ptr::null_mut();
-    }
-    let mhdr = SiftPreaggFamilyMetaHdr {
-        magic: SIFT_PAG_FAMILY_META_MAGIC,
-        version: SIFT_PAG_FAMILY_META_VERSION,
-        ncubes: hdr.ncubes,
-        grain,
-        pad0: 0,
-        ncond_preds,
-        flags: hdr.flags,
-        predicate_hash,
-        total_stream_bytes: pag_len,
-    };
-    // SAFETY: `buf` holds header + `nc` `SiftPreaggCubeMeta` entries.
-    let cubes_out: &mut [SiftPreaggCubeMeta] = unsafe { super::write_pod_and_tail(buf, &mhdr, nc) };
-
-    for (k, rcd) in r_cds.iter().enumerate() {
-        let ccd = rust_cd_to_c(rcd);
-        let (cell_count, cells_bytes) =
-            sift_f2_preagg::wire::cube::cube_dir_totals(rcd, layout, raw, ng as u32);
-        let dist_share = if (rcd.ndistinct > 0 || rcd.nsketches > 0) && total_dist_cubes > 0 {
-            dist_bytes / total_dist_cubes
+        let nc = usize::from(hdr.ncubes);
+        let ng = hdr.ngranules as usize;
+        let cd_size = layout.cube_desc_wire_size();
+        let dist_bytes = if hdr.dist_off > 0 && hdr.dist_off < pag_len {
+            pag_len - hdr.dist_off
         } else {
             0
         };
-        let stream_bytes = align8(((ng as u64) + 1) * 4)
-            + u64::from(rcd.nsketches) * (size_of::<SiftPreaggSketchSpec>() as u64)
-            + cells_bytes
-            + dist_share;
-        let elem_count = if !cube_elems.is_null() {
-            // SAFETY: `cube_elems` holds `nc` u64s.
-            unsafe { *cube_elems.add(k) }
-        } else {
-            0
-        };
-        // SAFETY: `&ccd` is valid.
-        let cal_transforms = unsafe { sift_preagg_cube_cal_transforms(&ccd) };
-        // SAFETY: `&ccd` is valid.
-        let state_caps = unsafe { sift_preagg_cube_state_caps(&ccd, hdr.flags, ncond_preds) };
-        // SAFETY: `&ccd` is valid.
-        let dims_hash = unsafe { sift_preagg_cube_dims_hash(&ccd) };
 
-        cubes_out[k] = SiftPreaggCubeMeta {
-            cube_idx: k as u8,
-            ndims: rcd.ndims,
-            nmeasures: rcd.nmeasures,
-            ndistinct: rcd.ndistinct,
-            nsketches: rcd.nsketches,
-            cube_flags: rcd.flags,
-            cal_transforms,
-            dict_domains: cube_dict_domains(&ccd, dict_domains),
-            ncond_streams: ncond_preds,
-            state_caps,
-            dims_hash,
+        let mut r_cds = Vec::with_capacity(nc);
+        let mut total_dist_cubes = 0u64;
+        for k in 0..nc {
+            let cd_off = (hdr.cubes_off as usize) + k * cd_size;
+            if cd_off + cd_size > len {
+                return ptr::null_mut();
+            }
+            let Ok(rcd) = PreaggCubeDesc::decode(layout, &raw[cd_off..cd_off + cd_size]) else {
+                return ptr::null_mut();
+            };
+            if rcd.ndistinct > 0 || rcd.nsketches > 0 {
+                total_dist_cubes += 1;
+            }
+            r_cds.push(rcd);
+        }
+
+        let total_bytes =
+            size_of::<SiftPreaggFamilyMetaHdr>() + nc * size_of::<SiftPreaggCubeMeta>();
+        let buf = host_alloc_bytes(total_bytes, true);
+        if buf.is_null() {
+            return ptr::null_mut();
+        }
+        let mhdr = SiftPreaggFamilyMetaHdr {
+            magic: SIFT_PAG_FAMILY_META_MAGIC,
+            version: SIFT_PAG_FAMILY_META_VERSION,
+            ncubes: hdr.ncubes,
+            grain,
+            pad0: 0,
+            ncond_preds,
+            flags: hdr.flags,
             predicate_hash,
-            cell_count,
-            stream_bytes,
-            block_count: stream_bytes.div_ceil(BLCKSZ as u64) as u32,
-            avg_cells_per_gran: if hdr.ngranules > 0 {
-                cell_count.div_ceil(u64::from(hdr.ngranules)) as u32
+            total_stream_bytes: pag_len,
+        };
+        let cubes_out: &mut [SiftPreaggCubeMeta] = super::write_pod_and_tail(buf, &mhdr, nc);
+
+        for (k, rcd) in r_cds.iter().enumerate() {
+            let ccd = rust_cd_to_c(rcd);
+            let (cell_count, cells_bytes) =
+                sift_f2_preagg::wire::cube::cube_dir_totals(rcd, layout, raw, ng as u32);
+            let dist_share = if (rcd.ndistinct > 0 || rcd.nsketches > 0) && total_dist_cubes > 0 {
+                dist_bytes / total_dist_cubes
             } else {
                 0
-            },
-            elem_count,
-            member_row_count: if elem_count > 0 { member_rows } else { 0 },
-        };
-    }
+            };
+            let stream_bytes = align8(((ng as u64) + 1) * 4)
+                + u64::from(rcd.nsketches) * (size_of::<SiftPreaggSketchSpec>() as u64)
+                + cells_bytes
+                + dist_share;
+            let elem_count = if !cube_elems.is_null() {
+                *cube_elems.add(k)
+            } else {
+                0
+            };
+            let cal_transforms = sift_preagg_cube_cal_transforms(&ccd);
+            let state_caps = sift_preagg_cube_state_caps(&ccd, hdr.flags, ncond_preds);
+            let dims_hash = sift_preagg_cube_dims_hash(&ccd);
 
-    if !len_out.is_null() {
-        // SAFETY: `len_out` is writable.
-        unsafe { *len_out = total_bytes as u64 };
+            cubes_out[k] = SiftPreaggCubeMeta {
+                cube_idx: k as u8,
+                ndims: rcd.ndims,
+                nmeasures: rcd.nmeasures,
+                ndistinct: rcd.ndistinct,
+                nsketches: rcd.nsketches,
+                cube_flags: rcd.flags,
+                cal_transforms,
+                dict_domains: cube_dict_domains(&ccd, dict_domains),
+                ncond_streams: ncond_preds,
+                state_caps,
+                dims_hash,
+                predicate_hash,
+                cell_count,
+                stream_bytes,
+                block_count: stream_bytes.div_ceil(BLCKSZ as u64) as u32,
+                avg_cells_per_gran: if hdr.ngranules > 0 {
+                    cell_count.div_ceil(u64::from(hdr.ngranules)) as u32
+                } else {
+                    0
+                },
+                elem_count,
+                member_row_count: if elem_count > 0 { member_rows } else { 0 },
+            };
+        }
+
+        sift_pg_base::guard::write_opt(len_out, total_bytes as u64);
+        buf.cast::<c_void>()
     }
-    buf.cast::<c_void>()
 }
 
 /// Decodes a `SEC_PREAGG_FAMILY_META` v1 or v2 buffer into `out`.
@@ -580,47 +566,44 @@ pub unsafe extern "C" fn sift_preagg_family_meta_decode(
     len: u64,
     out: *mut SiftPreaggFamilyMeta,
 ) -> bool {
-    if out.is_null() {
-        return false;
-    }
-    // SAFETY: `out` is writable per caller contract.
-    unsafe { ptr::write_bytes(out, 0, 1) };
-    // SAFETY: `raw` holds `len` readable bytes when non-null.
-    let Some(hdr) = (unsafe { super::read_sec_pod::<SiftPreaggFamilyMetaHdr>(raw, len) }) else {
-        return false;
-    };
-    if hdr.magic != SIFT_PAG_FAMILY_META_MAGIC
-        || hdr.ncubes < 1
-        || usize::from(hdr.ncubes) > SIFT_PREAGG_MAX_CUBES
-    {
-        return false;
-    }
-    let cube_size = if hdr.version == SIFT_PAG_FAMILY_META_VERSION {
-        size_of::<SiftPreaggCubeMeta>()
-    } else if hdr.version == SIFT_PAG_FAMILY_META_VERSION_1 {
-        SIFT_PAG_CUBE_META_VER1_SIZE
-    } else {
-        return false;
-    };
-    let need = size_of::<SiftPreaggFamilyMetaHdr>() + usize::from(hdr.ncubes) * cube_size;
-    if (len as usize) < need {
-        return false;
-    }
-    // SAFETY: `out` is writable.
-    let dst = unsafe { &mut *out };
-    dst.hdr = hdr;
-    let src_base = raw.cast::<u8>();
-    for k in 0..usize::from(hdr.ncubes) {
-        // SAFETY: `need <= len` guarantees `k * cube_size` lies within `raw`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out.is_null() {
+            return false;
+        }
+        ptr::write_bytes(out, 0, 1);
+        let Some(hdr) = super::read_sec_pod::<SiftPreaggFamilyMetaHdr>(raw, len) else {
+            return false;
+        };
+        if hdr.magic != SIFT_PAG_FAMILY_META_MAGIC
+            || hdr.ncubes < 1
+            || usize::from(hdr.ncubes) > SIFT_PREAGG_MAX_CUBES
+        {
+            return false;
+        }
+        let cube_size = if hdr.version == SIFT_PAG_FAMILY_META_VERSION {
+            size_of::<SiftPreaggCubeMeta>()
+        } else if hdr.version == SIFT_PAG_FAMILY_META_VERSION_1 {
+            SIFT_PAG_CUBE_META_VER1_SIZE
+        } else {
+            return false;
+        };
+        let need = size_of::<SiftPreaggFamilyMetaHdr>() + usize::from(hdr.ncubes) * cube_size;
+        if (len as usize) < need {
+            return false;
+        }
+        let dst = &mut *out;
+        dst.hdr = hdr;
+        let src_base = raw.cast::<u8>();
+        for k in 0..usize::from(hdr.ncubes) {
             ptr::copy_nonoverlapping(
                 src_base.add(size_of::<SiftPreaggFamilyMetaHdr>() + k * cube_size),
                 (&raw mut dst.cube[k]).cast::<u8>(),
                 cube_size,
             );
         }
+        true
     }
-    true
 }
 
 /// Synthesizes `SiftPreaggFamilyMeta` from an opened legacy `SiftPreaggPart`.
@@ -634,77 +617,74 @@ pub unsafe fn sift_preagg_family_meta_synth(
     predicate_hash: u64,
     out: *mut SiftPreaggFamilyMeta,
 ) {
-    if out.is_null() {
-        return;
-    }
-    // SAFETY: `out` is writable.
-    unsafe { ptr::write_bytes(out, 0, 1) };
-    // SAFETY: `pp` is null or valid.
-    let Some(p) = (unsafe { pp.as_ref() }) else {
-        return;
-    };
-    let ncubes = p.hdr.ncubes;
-    if ncubes < 1 || usize::from(ncubes) > SIFT_PREAGG_MAX_CUBES {
-        return;
-    }
-    let layout = c_layout_to_rust(p.wire_layout).unwrap_or(WireLayout::Compact);
-    // SAFETY: `out` is writable.
-    let dst = unsafe { &mut *out };
-    dst.hdr = SiftPreaggFamilyMetaHdr {
-        magic: SIFT_PAG_FAMILY_META_MAGIC,
-        version: SIFT_PAG_FAMILY_META_VERSION,
-        ncubes,
-        grain,
-        pad0: 0,
-        ncond_preds: 0,
-        flags: p.hdr.flags,
-        predicate_hash,
-        total_stream_bytes: p.sec_len,
-    };
-    for k in 0..usize::from(ncubes) {
-        let cd = &p.cube[k];
-        let next_off = if k + 1 < usize::from(ncubes) {
-            u64::from(p.cube[k + 1].gran_dir_off)
-        } else if p.hdr.dist_off > 0 {
-            p.hdr.dist_off
-        } else {
-            p.sec_len
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out.is_null() {
+            return;
+        }
+        ptr::write_bytes(out, 0, 1);
+        let Some(p) = pp.as_ref() else {
+            return;
         };
-        let stream_bytes = next_off.saturating_sub(u64::from(cd.gran_dir_off));
-        let cells_bytes = next_off.saturating_sub(cd.cells_off);
-        let wsize = cd.to_rust().wire_cell_size(layout) as u64;
-        let cells = cells_bytes.checked_div(wsize).unwrap_or(0);
-        // SAFETY: `cd` is valid.
-        let cal_transforms = unsafe { sift_preagg_cube_cal_transforms(cd) };
-        // SAFETY: `cd` is valid.
-        let state_caps = unsafe { sift_preagg_cube_state_caps(cd, p.hdr.flags, 0) };
-        // SAFETY: `cd` is valid.
-        let dims_hash = unsafe { sift_preagg_cube_dims_hash(cd) };
-
-        dst.cube[k] = SiftPreaggCubeMeta {
-            cube_idx: k as u8,
-            ndims: cd.ndims,
-            nmeasures: cd.nmeasures,
-            ndistinct: cd.ndistinct,
-            nsketches: cd.nsketches,
-            cube_flags: cd.flags,
-            cal_transforms,
-            dict_domains: cube_dict_domains(cd, dict_domains),
-            ncond_streams: 0,
-            state_caps,
-            dims_hash,
+        let ncubes = p.hdr.ncubes;
+        if ncubes < 1 || usize::from(ncubes) > SIFT_PREAGG_MAX_CUBES {
+            return;
+        }
+        let layout = c_layout_to_rust(p.wire_layout).unwrap_or(WireLayout::Compact);
+        let dst = &mut *out;
+        dst.hdr = SiftPreaggFamilyMetaHdr {
+            magic: SIFT_PAG_FAMILY_META_MAGIC,
+            version: SIFT_PAG_FAMILY_META_VERSION,
+            ncubes,
+            grain,
+            pad0: 0,
+            ncond_preds: 0,
+            flags: p.hdr.flags,
             predicate_hash,
-            cell_count: cells,
-            stream_bytes,
-            block_count: stream_bytes.div_ceil(BLCKSZ as u64) as u32,
-            avg_cells_per_gran: if p.hdr.ngranules > 0 {
-                cells.div_ceil(u64::from(p.hdr.ngranules)) as u32
-            } else {
-                0
-            },
-            elem_count: 0,
-            member_row_count: 0,
+            total_stream_bytes: p.sec_len,
         };
+        for k in 0..usize::from(ncubes) {
+            let cd = &p.cube[k];
+            let next_off = if k + 1 < usize::from(ncubes) {
+                u64::from(p.cube[k + 1].gran_dir_off)
+            } else if p.hdr.dist_off > 0 {
+                p.hdr.dist_off
+            } else {
+                p.sec_len
+            };
+            let stream_bytes = next_off.saturating_sub(u64::from(cd.gran_dir_off));
+            let cells_bytes = next_off.saturating_sub(cd.cells_off);
+            let wsize = cd.to_rust().wire_cell_size(layout) as u64;
+            let cells = cells_bytes.checked_div(wsize).unwrap_or(0);
+            let cal_transforms = sift_preagg_cube_cal_transforms(cd);
+            let state_caps = sift_preagg_cube_state_caps(cd, p.hdr.flags, 0);
+            let dims_hash = sift_preagg_cube_dims_hash(cd);
+
+            dst.cube[k] = SiftPreaggCubeMeta {
+                cube_idx: k as u8,
+                ndims: cd.ndims,
+                nmeasures: cd.nmeasures,
+                ndistinct: cd.ndistinct,
+                nsketches: cd.nsketches,
+                cube_flags: cd.flags,
+                cal_transforms,
+                dict_domains: cube_dict_domains(cd, dict_domains),
+                ncond_streams: 0,
+                state_caps,
+                dims_hash,
+                predicate_hash,
+                cell_count: cells,
+                stream_bytes,
+                block_count: stream_bytes.div_ceil(BLCKSZ as u64) as u32,
+                avg_cells_per_gran: if p.hdr.ngranules > 0 {
+                    cells.div_ceil(u64::from(p.hdr.ngranules)) as u32
+                } else {
+                    0
+                },
+                elem_count: 0,
+                member_row_count: 0,
+            };
+        }
     }
 }
 

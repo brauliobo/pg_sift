@@ -450,12 +450,8 @@ pub unsafe fn sift_agg_affine_of(
         run_pg(0u64, || {
             let (v, d, t) = affine_of_impl(p2u(e))?;
             if v != 0 {
-                if !delta.is_null() {
-                    *delta = d;
-                }
-                if !typid.is_null() {
-                    *typid = t;
-                }
+                sift_pg_base::guard::write_opt(delta, d);
+                sift_pg_base::guard::write_opt(typid, t);
             }
             Ok(v)
         })
@@ -474,12 +470,8 @@ pub unsafe fn sift_agg_date_trunc_bin(
         run_pg(false, || {
             let (ok, us, ds) = date_trunc_bin_impl(p2u(rs), p2u(e), src)?;
             if ok {
-                if !stride_us.is_null() {
-                    *stride_us = us;
-                }
-                if !date_source.is_null() {
-                    *date_source = ds;
-                }
+                sift_pg_base::guard::write_opt(stride_us, us);
+                sift_pg_base::guard::write_opt(date_source, ds);
             }
             Ok(ok)
         })

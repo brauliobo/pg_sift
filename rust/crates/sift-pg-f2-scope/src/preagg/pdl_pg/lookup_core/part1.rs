@@ -58,7 +58,7 @@ pub(crate) fn derived_cache_prepare_view_rs(
         let rs = sift_pdl_pg_register_snapshot(snap)?;
         view.snapshot = rs.cast();
         view.owns_snapshot = true;
-        view.header = unsafe { crate::f2::preagg::common::pod_cast(derived_header(r, &view)) };
+        view.header = crate::f2::preagg::common::pod_cast(derived_header(r, &view));
         view.probe = derived_lookup_plan_rs(r, snap, cx, &mut view.probe_bytes, &mut view.status)?;
         if !entity.is_null() {
             unsafe { *(view.stamps_raw.as_mut_ptr().add(8).cast::<u32>()) = rel_oid(entity) };
@@ -149,8 +149,10 @@ pub(crate) fn derived_cache_open_rs(
             &local
         } else if !view_in.is_null() {
             let rs = sift_pdl_pg_register_snapshot(unsafe { (*view_in).snapshot })?;
-            unsafe { (*c).snap = rs.cast() };
-            unsafe { &*view_in }
+            unsafe {
+                (*c).snap = rs.cast();
+                &*view_in
+            }
         } else {
             local = derived_cache_prepare_view_rs(r, cx)?;
             unsafe { (*c).snap = local.snapshot };

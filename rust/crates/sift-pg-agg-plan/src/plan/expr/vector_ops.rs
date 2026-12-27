@@ -36,7 +36,7 @@ unsafe extern "C" {
 }
 
 #[inline]
-unsafe fn vec_valid_opt(v: &CSiftVec, nw: usize) -> Option<&[u64]> {
+fn vec_valid_opt(v: &CSiftVec, nw: usize) -> Option<&[u64]> {
     if v.all_valid || v.valid.is_null() {
         None
     } else {
@@ -58,48 +58,45 @@ fn note_fail(f: &mut CVexprFail, row: i32, kind: u8) {
 /// # Safety
 /// `d` and `src` must be valid `CSiftVec` pointers for `n` rows.
 pub unsafe fn vx_ext_load_str_col(d: *mut CSiftVec, src: *const CSiftVec, n: u16) {
-    // SAFETY: `d` and `src` are valid; buffers cover `n` rows and `nw` words.
-    let (dst, s) = unsafe { (&mut *d, &*src) };
-    let nw = words_for_rows(n);
-    let tail = tail_mask_u16(n);
-    // SAFETY: `dst.data` holds `n` writable `CSiftStrView` slots.
-    let out = unsafe { opt_slice_mut(dst.data.cast::<CSiftStrView>(), n as usize) };
-    dst.all_valid = s.all_valid;
-    if s.all_valid {
-        dst.valid = ptr::null_mut();
-    } else {
-        // SAFETY: `dst.valid` and `s.valid` cover `nw` words.
-        let (dv, sv) = unsafe { (opt_slice_mut(dst.valid, nw), opt_slice(s.valid, nw)) };
-        copy_valid_masked(dv, sv, n);
-    }
-    if s.r#type == SVEC_DICT32 || !s.dict.is_null() {
-        // SAFETY: `s.dict`, `s.data`, and validity words cover `n` rows.
-        let (dict, codes, s_valid) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (dst, s) = (&mut *d, &*src);
+        let nw = words_for_rows(n);
+        let tail = tail_mask_u16(n);
+        let out = opt_slice_mut(dst.data.cast::<CSiftStrView>(), n as usize);
+        dst.all_valid = s.all_valid;
+        if s.all_valid {
+            dst.valid = ptr::null_mut();
+        } else {
+            let (dv, sv) = (opt_slice_mut(dst.valid, nw), opt_slice(s.valid, nw));
+            copy_valid_masked(dv, sv, n);
+        }
+        if s.r#type == SVEC_DICT32 || !s.dict.is_null() {
+            let (dict, codes, s_valid) = (
                 &*s.dict.cast::<CSiftGranuleDict>(),
                 opt_slice(s.data.cast::<u32>(), n as usize),
                 vec_valid_opt(s, nw),
-            )
-        };
-        for w in 0..nw {
-            let mut m = valid_word(s_valid, w, nw, tail);
-            while m != 0 {
-                let row = 64 * w + m.trailing_zeros() as usize;
-                m &= m - 1;
-                let c = codes[row] as usize;
-                // SAFETY: `dict.off` covers `c + 1` and `dict.bytes` covers `off0..off1`.
-                unsafe {
-                    let off0 = *dict.off.add(c) as usize;
-                    let off1 = *dict.off.add(c + 1) as usize;
-                    out[row] =
-                        sift_vx_strview(dict.bytes.add(off0).cast::<u8>(), (off1 - off0) as u32);
+            );
+            for w in 0..nw {
+                let mut m = valid_word(s_valid, w, nw, tail);
+                while m != 0 {
+                    let row = 64 * w + m.trailing_zeros() as usize;
+                    m &= m - 1;
+                    let c = codes[row] as usize;
+                    {
+                        let off0 = *dict.off.add(c) as usize;
+                        let off1 = *dict.off.add(c + 1) as usize;
+                        out[row] = sift_vx_strview(
+                            dict.bytes.add(off0).cast::<u8>(),
+                            (off1 - off0) as u32,
+                        );
+                    }
                 }
             }
+        } else if n > 0 {
+            let src_views = opt_slice(s.data.cast::<CSiftStrView>(), n as usize);
+            out.copy_from_slice(src_views);
         }
-    } else if n > 0 {
-        // SAFETY: `s.data` holds `n` readable `CSiftStrView` items.
-        let src_views = unsafe { opt_slice(s.data.cast::<CSiftStrView>(), n as usize) };
-        out.copy_from_slice(src_views);
     }
 }
 
@@ -229,60 +226,59 @@ pub unsafe fn sift_rs_vx_cmp_str_byte(
     n: u16,
     true_out: *mut u64,
 ) {
-    let nw = words_for_rows(n);
-    let tail = tail_mask_u16(n);
-    let n_u = n as usize;
-    // SAFETY: `a`, `act`, `true_out`, and `b` or `bc` are valid for `n` rows / `nw` words.
-    let (av_vec, av, a_valid, bv, b_valid, bc_bytes, act_s, out_s) = unsafe {
-        let av_v = &*a;
-        let av_s = opt_slice(av_v.data.cast::<CSiftStrView>(), n_u);
-        let a_val = vec_valid_opt(av_v, nw);
-        let (bv_s, b_val) = if bk {
-            (&[][..], None)
-        } else {
-            let bv_v = &*b;
-            (
-                opt_slice(bv_v.data.cast::<CSiftStrView>(), n_u),
-                vec_valid_opt(bv_v, nw),
-            )
-        };
-        let bc_b = if bk { (*bc).as_bytes() } else { &[] };
-        (
-            av_v,
-            av_s,
-            a_val,
-            bv_s,
-            b_val,
-            bc_b,
-            opt_slice(act, nw),
-            opt_slice_mut(true_out, nw),
-        )
-    };
-    let _ = av_vec;
-
-    for w in 0..nw {
-        let mut rows = act_s[w]
-            & valid_word(a_valid, w, nw, tail)
-            & if bk {
-                !0u64
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nw = words_for_rows(n);
+        let tail = tail_mask_u16(n);
+        let n_u = n as usize;
+        let (av_vec, av, a_valid, bv, b_valid, bc_bytes, act_s, out_s) = {
+            let av_v = &*a;
+            let av_s = opt_slice(av_v.data.cast::<CSiftStrView>(), n_u);
+            let a_val = vec_valid_opt(av_v, nw);
+            let (bv_s, b_val) = if bk {
+                (&[][..], None)
             } else {
-                valid_word(b_valid, w, nw, tail)
-            };
-        let mut res = 0u64;
-        while rows != 0 {
-            let bit = rows.trailing_zeros() as usize;
-            rows &= rows - 1;
-            let row = 64 * w + bit;
-            // SAFETY: `av[row]` (and `bv[row]` when `!bk`) hold valid string bytes.
-            let (ab, bb) = unsafe {
+                let bv_v = &*b;
                 (
-                    av[row].as_bytes(),
-                    if bk { bc_bytes } else { bv[row].as_bytes() },
+                    opt_slice(bv_v.data.cast::<CSiftStrView>(), n_u),
+                    vec_valid_opt(bv_v, nw),
                 )
             };
-            res |= u64::from(cmp_bytes_with_op(ab, bb, cmp)) << bit;
+            let bc_b = if bk { (*bc).as_bytes() } else { &[] };
+            (
+                av_v,
+                av_s,
+                a_val,
+                bv_s,
+                b_val,
+                bc_b,
+                opt_slice(act, nw),
+                opt_slice_mut(true_out, nw),
+            )
+        };
+        let _ = av_vec;
+
+        for w in 0..nw {
+            let mut rows = act_s[w]
+                & valid_word(a_valid, w, nw, tail)
+                & if bk {
+                    !0u64
+                } else {
+                    valid_word(b_valid, w, nw, tail)
+                };
+            let mut res = 0u64;
+            while rows != 0 {
+                let bit = rows.trailing_zeros() as usize;
+                rows &= rows - 1;
+                let row = 64 * w + bit;
+                let (ab, bb) = (
+                    av[row].as_bytes(),
+                    if bk { bc_bytes } else { bv[row].as_bytes() },
+                );
+                res |= u64::from(cmp_bytes_with_op(ab, bb, cmp)) << bit;
+            }
+            out_s[w] = res;
         }
-        out_s[w] = res;
     }
 }
 
@@ -301,11 +297,11 @@ pub unsafe fn sift_rs_vx_str_substr(
     n: u16,
     f: *mut CVexprFail,
 ) {
-    let nw = words_for_rows(n);
-    let n_u = n as usize;
-    // SAFETY: input/output vectors, `chk`, and `f` are valid for `n` rows / `nw` words.
-    let (inp, st, ln, out, chk_s, fail) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nw = words_for_rows(n);
+        let n_u = n as usize;
+        let (inp, st, ln, out, chk_s, fail) = (
             opt_slice(a.data.cast::<CSiftStrView>(), n_u),
             opt_slice(start.data.cast::<i32>(), n_u),
             if has_cnt {
@@ -316,67 +312,62 @@ pub unsafe fn sift_rs_vx_str_substr(
             opt_slice_mut((*d).data.cast::<CSiftStrView>(), n_u),
             opt_slice(chk, nw),
             &mut *f,
-        )
-    };
-    let empty_sv = CSiftStrView::empty();
+        );
+        let empty_sv = CSiftStrView::empty();
 
-    for (w, &mask_word) in chk_s.iter().enumerate() {
-        let mut m = mask_word;
-        while m != 0 {
-            let row = 64 * w + m.trailing_zeros() as usize;
-            m &= m - 1;
-            fail.at = row as i32;
-            // SAFETY: `inp[row]` holds valid string bytes.
-            let bytes = unsafe { inp[row].as_bytes() };
-            let slen = bytes.len() as u32;
-            let s_pos = i64::from(st[row]);
-            let l_len = if has_cnt { i64::from(ln[row]) } else { 0 };
-            let (s1, take) = match plan_substr(s_pos, l_len, has_cnt) {
-                SubstrPlan::NegLenError => {
-                    note_fail(fail, row as i32, E_SUBSTR);
-                    out[row] = empty_sv;
-                    continue;
-                }
-                SubstrPlan::Empty => {
-                    out[row] = empty_sv;
-                    continue;
-                }
-                SubstrPlan::Slice { s1, take } => (s1, take),
-            };
-
-            let sub: &[u8] = if !has_high_byte(bytes) {
-                let (bstart, blen) = substr_ascii_slice(slen, s1, take, has_cnt);
-                &bytes[bstart..bstart + blen]
-            } else {
-                let mut pos = 0u32;
-                let mut skip = s1 - 1;
-                while skip > 0 && pos < slen {
-                    // SAFETY: `pg_mblen` reads valid byte at `pos < slen`.
-                    let step = (unsafe { pg_mblen(bytes[pos as usize..].as_ptr().cast()) } as u32)
-                        .min(slen - pos);
-                    pos += step;
-                    skip -= 1;
-                }
-                if pos >= slen {
-                    &[]
-                } else if !has_cnt {
-                    &bytes[pos as usize..]
-                } else {
-                    let mut end = pos;
-                    let mut left = take;
-                    while left > 0 && end < slen {
-                        // SAFETY: `pg_mblen` reads valid byte at `end < slen`.
-                        let step = (unsafe { pg_mblen(bytes[end as usize..].as_ptr().cast()) }
-                            as u32)
-                            .min(slen - end);
-                        end += step;
-                        left -= 1;
+        for (w, &mask_word) in chk_s.iter().enumerate() {
+            let mut m = mask_word;
+            while m != 0 {
+                let row = 64 * w + m.trailing_zeros() as usize;
+                m &= m - 1;
+                fail.at = row as i32;
+                let bytes = inp[row].as_bytes();
+                let slen = bytes.len() as u32;
+                let s_pos = i64::from(st[row]);
+                let l_len = if has_cnt { i64::from(ln[row]) } else { 0 };
+                let (s1, take) = match plan_substr(s_pos, l_len, has_cnt) {
+                    SubstrPlan::NegLenError => {
+                        note_fail(fail, row as i32, E_SUBSTR);
+                        out[row] = empty_sv;
+                        continue;
                     }
-                    &bytes[pos as usize..end as usize]
-                }
-            };
-            // SAFETY: `sub` is a valid subslice of `bytes`.
-            out[row] = unsafe { sift_vx_strview(sub.as_ptr(), sub.len() as u32) };
+                    SubstrPlan::Empty => {
+                        out[row] = empty_sv;
+                        continue;
+                    }
+                    SubstrPlan::Slice { s1, take } => (s1, take),
+                };
+
+                let sub: &[u8] = if !has_high_byte(bytes) {
+                    let (bstart, blen) = substr_ascii_slice(slen, s1, take, has_cnt);
+                    &bytes[bstart..bstart + blen]
+                } else {
+                    let mut pos = 0u32;
+                    let mut skip = s1 - 1;
+                    while skip > 0 && pos < slen {
+                        let step = (pg_mblen(bytes[pos as usize..].as_ptr().cast()) as u32)
+                            .min(slen - pos);
+                        pos += step;
+                        skip -= 1;
+                    }
+                    if pos >= slen {
+                        &[]
+                    } else if !has_cnt {
+                        &bytes[pos as usize..]
+                    } else {
+                        let mut end = pos;
+                        let mut left = take;
+                        while left > 0 && end < slen {
+                            let step = (pg_mblen(bytes[end as usize..].as_ptr().cast()) as u32)
+                                .min(slen - end);
+                            end += step;
+                            left -= 1;
+                        }
+                        &bytes[pos as usize..end as usize]
+                    }
+                };
+                out[row] = sift_vx_strview(sub.as_ptr(), sub.len() as u32);
+            }
         }
     }
 }
@@ -416,27 +407,26 @@ pub unsafe extern "C" fn sift_rs_vx_concat_valid(
     strict: bool,
     n: u16,
 ) {
-    // SAFETY: `d`, `a`, `b` are valid.
-    let (dst, av, bv) = unsafe { (&mut *d, &*a, &*b) };
-    if strict {
-        dst.all_valid = av.all_valid && bv.all_valid;
-        if dst.all_valid {
-            dst.valid = ptr::null_mut();
-        } else {
-            let nw = words_for_rows(n);
-            // SAFETY: validity arrays cover `nw` words.
-            let (a_val, b_val, d_val) = unsafe {
-                (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (dst, av, bv) = (&mut *d, &*a, &*b);
+        if strict {
+            dst.all_valid = av.all_valid && bv.all_valid;
+            if dst.all_valid {
+                dst.valid = ptr::null_mut();
+            } else {
+                let nw = words_for_rows(n);
+                let (a_val, b_val, d_val) = (
                     vec_valid_opt(av, nw),
                     vec_valid_opt(bv, nw),
                     opt_slice_mut(dst.valid, nw),
-                )
-            };
-            concat_strict_valid(a_val, b_val, d_val, n);
+                );
+                concat_strict_valid(a_val, b_val, d_val, n);
+            }
+        } else {
+            dst.all_valid = true;
+            dst.valid = ptr::null_mut();
         }
-    } else {
-        dst.all_valid = true;
-        dst.valid = ptr::null_mut();
     }
 }
 

@@ -108,7 +108,7 @@ unsafe fn f2as_excl_add_part_units(
             unsafe { ptr_off_mut(s, 384) },
             unsafe { ptr_off_mut(s, 2200) },
             sp_p,
-            unsafe { f2_cur_mcxt() },
+            f2_cur_mcxt(),
         ));
         let st = unsafe { f2_op_err(8, &mut gsr, err) };
         let mut ur = SiftF2AsPgReq::sub(5).p(0, pin);
@@ -342,7 +342,7 @@ pub unsafe fn sift_r3_pg_store_par_stream(
     err: *mut SiftErrBuf,
 ) -> usize {
     let o: *const c_void = unsafe { rd_off(s, 0) };
-    let cbs = unsafe { cbs_main() };
+    let cbs = cbs_main();
     let mut r = SiftF2AsPgReq::sub(11).u64v(0, bytes as u64).ptrs((
         unsafe { rd_off::<*mut HostRel>(o, 0) },
         unsafe { rd_off::<*mut c_void>(o, 16) },
@@ -365,44 +365,44 @@ unsafe fn f2as_excl_fill_preds(
     q: *mut c_void,
     err: *mut SiftErrBuf,
 ) {
-    let mut rr = SiftF2AsPgReq::sub(3).p(0, rel);
-    if unsafe { f2_op_err(2, &mut rr, err) } != SiftStatus::Ok {
-        return;
-    }
-    let schema: *const CSiftColSchema = unsafe { rd_off(store, 136) };
-    let mut ck = CColKeys {
-        defs: unsafe { (*schema).cols.cast() },
-        ndefs: unsafe { (*schema).ncols },
-        first: unsafe { rd_off(store, 192) },
-        idesc: rr.p[1],
-        bare_bytea: unsafe { rd_off(store, 275) },
-        whole_jsonb: true,
-        infix: false,
-        key_leaf: None,
-        key_leaf_arg: ptr::null(),
-        recheck: false,
-    };
-    let nkeys: c_int = unsafe { rd_off(q, 8) };
-    let preds = unsafe {
-        f2_palloc_in(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut rr = SiftF2AsPgReq::sub(3).p(0, rel);
+        if f2_op_err(2, &mut rr, err) != SiftStatus::Ok {
+            return;
+        }
+        let schema: *const CSiftColSchema = rd_off(store, 136);
+        let mut ck = CColKeys {
+            defs: (*schema).cols.cast(),
+            ndefs: (*schema).ncols,
+            first: rd_off(store, 192),
+            idesc: rr.p[1],
+            bare_bytea: rd_off(store, 275),
+            whole_jsonb: true,
+            infix: false,
+            key_leaf: None,
+            key_leaf_arg: ptr::null(),
+            recheck: false,
+        };
+        let nkeys: c_int = rd_off(q, 8);
+        let preds = f2_palloc_in(
             ptr::null_mut(),
             (nkeys.max(0) as usize * 5).max(1) * 32,
             false,
             err,
-        )
-    };
-    if crate::common::err_failed(err) {
-        return;
-    }
-    let mut kp = SiftF2AsPgReq::default()
-        .i(1, nkeys)
-        .p(0, unsafe { rd_off::<*mut c_void>(q, 0) })
-        .p(1, preds)
-        .p(2, (&raw mut ck));
-    if unsafe { sift_f2as_col_preds(&mut kp, err) } != SiftStatus::Ok {
-        return;
-    }
-    unsafe {
+        );
+        if crate::common::err_failed(err) {
+            return;
+        }
+        let mut kp = SiftF2AsPgReq::default()
+            .i(1, nkeys)
+            .p(0, rd_off::<*mut c_void>(q, 0))
+            .p(1, preds)
+            .p(2, (&raw mut ck));
+        if sift_f2as_col_preds(&mut kp, err) != SiftStatus::Ok {
+            return;
+        }
+
         wr_off(q, 16, preds);
         wr_off(q, 28, kp.b[0]);
         wr_off(q, 29, kp.b[1]);
@@ -604,56 +604,56 @@ pub unsafe fn sift_r3_pg_store_bind_quals(
     econtext: *mut sift_abi::PgExprContext,
     err: *mut SiftErrBuf,
 ) {
-    let qcx: *mut HostMemCtx = unsafe { rd_off(q, 32) };
-    unsafe { MemoryContextReset(qcx) };
-    let mut ecr = SiftF2AsPgReq::default().b(0, false).p(0, econtext);
-    if unsafe { sift_f2as_reset_context(&mut ecr, err) } != SiftStatus::Ok {
-        return;
-    }
-    let old = unsafe { f2_mcxt_switch(qcx) };
-    let nrt: c_int = unsafe { rd_off(q, 40) };
-    let rt_arr: *const u8 = unsafe { rd_off(q, 48) };
-    let keys: *mut u8 = unsafe { rd_off(q, 0) };
-    for i in 0..nrt.max(0) as usize {
-        let rt = unsafe { rt_arr.add(i * 24).cast::<c_void>() };
-        let kidx: c_int = unsafe { rd_off(rt, 0) };
-        let expr: *mut sift_abi::PgNode = unsafe { rd_off(rt, 8) };
-        let typ: u32 = unsafe { rd_off(rt, 16) };
-        let mut ev = SiftF2AsPgReq::default()
-            .b(1, true)
-            .p(0, expr)
-            .p(1, econtext);
-        let mut ty = SiftF2AsPgReq::default().u(0, typ);
-        if unsafe { sift_f2as_eval_expr(&mut ev, err) } != SiftStatus::Ok
-            || unsafe { sift_f2as_type_layout(&mut ty, err) } != SiftStatus::Ok
-        {
-            let _ = unsafe { f2_mcxt_switch(old) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let qcx: *mut HostMemCtx = rd_off(q, 32);
+        MemoryContextReset(qcx);
+        let mut ecr = SiftF2AsPgReq::default().b(0, false).p(0, econtext);
+        if sift_f2as_reset_context(&mut ecr, err) != SiftStatus::Ok {
             return;
         }
-        let sk = unsafe { keys.add(kidx as usize * 72).cast::<c_void>() };
-        let cur_fl: c_int = unsafe { rd_off(sk, 0) };
-        if ev.b[0] {
-            unsafe {
-                wr_off(sk, 64, 0u64);
-                wr_off(sk, 0, cur_fl | SK_ISNULL);
-            }
-        } else {
-            let mut dc = SiftF2AsPgReq::default()
-                .u64v(0, ev.u64s[0])
-                .b(0, ty.b[0])
-                .i(1, ty.i32s[1]);
-            if unsafe { sift_f2as_copy_datum(&mut dc, err) } != SiftStatus::Ok {
-                let _ = unsafe { f2_mcxt_switch(old) };
+        let old = f2_mcxt_switch(qcx);
+        let nrt: c_int = rd_off(q, 40);
+        let rt_arr: *const u8 = rd_off(q, 48);
+        let keys: *mut u8 = rd_off(q, 0);
+        for i in 0..nrt.max(0) as usize {
+            let rt = rt_arr.add(i * 24).cast::<c_void>();
+            let kidx: c_int = rd_off(rt, 0);
+            let expr: *mut sift_abi::PgNode = rd_off(rt, 8);
+            let typ: u32 = rd_off(rt, 16);
+            let mut ev = SiftF2AsPgReq::default()
+                .b(1, true)
+                .p(0, expr)
+                .p(1, econtext);
+            let mut ty = SiftF2AsPgReq::default().u(0, typ);
+            if sift_f2as_eval_expr(&mut ev, err) != SiftStatus::Ok
+                || sift_f2as_type_layout(&mut ty, err) != SiftStatus::Ok
+            {
+                let _ = f2_mcxt_switch(old);
                 return;
             }
-            unsafe {
+            let sk = keys.add(kidx as usize * 72).cast::<c_void>();
+            let cur_fl: c_int = rd_off(sk, 0);
+            if ev.b[0] {
+                wr_off(sk, 64, 0u64);
+                wr_off(sk, 0, cur_fl | SK_ISNULL);
+            } else {
+                let mut dc = SiftF2AsPgReq::default()
+                    .u64v(0, ev.u64s[0])
+                    .b(0, ty.b[0])
+                    .i(1, ty.i32s[1]);
+                if sift_f2as_copy_datum(&mut dc, err) != SiftStatus::Ok {
+                    let _ = f2_mcxt_switch(old);
+                    return;
+                }
+
                 wr_off(sk, 64, dc.u64s[1]);
                 wr_off(sk, 0, cur_fl & !SK_ISNULL);
             }
         }
-    }
-    unsafe {
-        f2as_excl_fill_preds(rel, store, q.cast(), err);
-        let _ = f2_mcxt_switch(old);
+        {
+            f2as_excl_fill_preds(rel, store, q.cast(), err);
+            let _ = f2_mcxt_switch(old);
+        }
     }
 }

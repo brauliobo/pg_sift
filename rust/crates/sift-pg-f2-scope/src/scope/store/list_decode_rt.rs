@@ -552,44 +552,45 @@ pub(crate) unsafe fn sift_f2s_list_slab(
     value: *mut i64,
     isnull: *mut u8,
 ) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *value = 0;
         *isnull = 1;
-    }
-    let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    if sc.list_meas.is_null() {
-        return;
-    }
-    let lists = unsafe { &*sc.list_meas.cast::<CSiftScopeListMeasures>() };
-    let (mut ei, mut enum_idx, mut kind) = (-1i32, -1i32, 0u8);
-    if !unsafe { sift_rs_f2b_list_find_slot(lists, m as u16, &mut ei, &mut kind, &mut enum_idx) } {
-        return;
-    }
-    let lm = &lists.entry[ei as usize];
-    let pl = usize::from(lm.parent_leaf);
-    let vl = usize::from(lm.val_leaf);
-    let rb = unsafe { &*rb_ptr };
-    let r = row as usize;
-    let ptag_nz = !rb.tag.is_null() && {
-        let tp = unsafe { *rb.tag.add(pl) };
-        !tp.is_null() && unsafe { *tp.add(r) } != 0
-    };
-    if !unsafe { sift_pg_rowbuf_is_group(rb_ptr.cast(), pl as i32) } || ptag_nz {
-        unsafe { *isnull = SIFT_MEAS_ASIDE };
-        return;
-    }
-    let store = unsafe { &*p.store.cast::<CF2Store>() };
-    let (vstore, es) = unsafe { ((*(*store.schema).cols.add(vl)).store, *rb.estart.add(pl)) };
-    let en = if enum_idx >= 0 {
-        Some(&lm.enums[enum_idx as usize])
-    } else {
-        None
-    };
-    let (etags, enull, es_p, eslen, eval, evlen) = if let Some(e) = en {
-        let el = usize::from(e.leaf);
-        let len = e.val.iter().position(|&b| b == 0).unwrap_or(e.val.len()) as u32;
-        unsafe {
+
+        let p = &*p_ptr;
+        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        if sc.list_meas.is_null() {
+            return;
+        }
+        let lists = &*sc.list_meas.cast::<CSiftScopeListMeasures>();
+        let (mut ei, mut enum_idx, mut kind) = (-1i32, -1i32, 0u8);
+        if !sift_rs_f2b_list_find_slot(lists, m as u16, &mut ei, &mut kind, &mut enum_idx) {
+            return;
+        }
+        let lm = &lists.entry[ei as usize];
+        let pl = usize::from(lm.parent_leaf);
+        let vl = usize::from(lm.val_leaf);
+        let rb = &*rb_ptr;
+        let r = row as usize;
+        let ptag_nz = !rb.tag.is_null() && {
+            let tp = *rb.tag.add(pl);
+            !tp.is_null() && *tp.add(r) != 0
+        };
+        if !sift_pg_rowbuf_is_group(rb_ptr.cast(), pl as i32) || ptag_nz {
+            *isnull = SIFT_MEAS_ASIDE;
+            return;
+        }
+        let store = &*p.store.cast::<CF2Store>();
+        let (vstore, es) = ((*(*store.schema).cols.add(vl)).store, *rb.estart.add(pl));
+        let en = if enum_idx >= 0 {
+            Some(&lm.enums[enum_idx as usize])
+        } else {
+            None
+        };
+        let (etags, enull, es_p, eslen, eval, evlen) = if let Some(e) = en {
+            let el = usize::from(e.leaf);
+            let len = e.val.iter().position(|&b| b == 0).unwrap_or(e.val.len()) as u32;
+
             (
                 if !rb.tag.is_null() {
                     (*rb.tag.add(el)).cast_const()
@@ -602,18 +603,17 @@ pub(crate) unsafe fn sift_f2s_list_slab(
                 e.val.as_ptr().cast::<c_char>(),
                 len,
             )
-        }
-    } else {
-        (
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-            0,
-        )
-    };
-    unsafe {
+        } else {
+            (
+                ptr::null(),
+                ptr::null(),
+                ptr::null(),
+                ptr::null(),
+                ptr::null(),
+                0,
+            )
+        };
+
         sift_rs_f2b_list_slab_row(
             *es.add(r),
             *es.add(r + 1),

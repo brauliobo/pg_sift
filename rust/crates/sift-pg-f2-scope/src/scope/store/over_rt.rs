@@ -11,7 +11,6 @@ use core::ptr;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_REMOTE};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeReadMaskC};
 use crate::f2::cube::cube::sift_scube_free;
 use crate::f2::cube::mask::sift_rmask_want_span;
@@ -143,9 +142,7 @@ pub(super) unsafe fn slot_px(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) ->
                     let old = sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr));
                     let rs = sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx, eb);
                     let _ = sift_pg_mcxt_switch(old);
-                    if !dead.is_null() {
-                        sift_host_free(dead);
-                    }
+                    sift_pg_base::guard::free_opt(dead);
                     rs
                 });
                 *px_part.add(k) = idx;
@@ -290,20 +287,20 @@ pub(crate) unsafe fn sift_f2s_rowset_append(
     i: u32,
     row: u32,
 ) {
-    let (a, r) = unsafe { (&*a_ptr, &*r_ptr) };
-    if unsafe { *r.member_null.add(i as usize) } != 0 {
-        return;
-    }
-    if !a.only_keys.is_null() {
-        let okp = a.only_keys;
-        if !unsafe {
-            sift_f2s_owns_any(okp, *r.member.add(i as usize), (*okp).fkeys, (*okp).nfkeys)
-        } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (a, r) = (&*a_ptr, &*r_ptr);
+        if *r.member_null.add(i as usize) != 0 {
             return;
         }
-    }
-    let sc = unsafe { &*a.sc };
-    unsafe {
+        if !a.only_keys.is_null() {
+            let okp = a.only_keys;
+            if !sift_f2s_owns_any(okp, *r.member.add(i as usize), (*okp).fkeys, (*okp).nfkeys) {
+                return;
+            }
+        }
+        let sc = &*a.sc;
+
         sift_rs_f2b_rowset_put_rows(
             a_ptr.cast(),
             r_ptr.cast(),
@@ -341,29 +338,30 @@ pub(crate) unsafe fn sift_f2s_added_rows(
     rows: *const u16,
     n: u32,
 ) {
-    Phase::AddedRows.visit();
-    let (a, p) = unsafe { (&mut *a_ptr, &*p_ptr) };
-    let (sc, rb) = unsafe { (&*a.sc, &*rb_ptr) };
-    unsafe { sift_f2s_rowset_room(a_ptr, n) };
-    if !sc.mem.is_null() {
-        unsafe { sift_f2s_mem_hold(sc.mem.cast()) };
-    }
-    let rb_xmin = unsafe { *rb_ptr.byte_add(32).cast::<*const u32>() };
-    let rb_cmin = unsafe { *rb_ptr.byte_add(40).cast::<*const u32>() };
-    let rb_tid = unsafe { *rb_ptr.byte_add(24).cast::<*const u64>() };
-    let xc = unsafe { parts_field::<c_void>(p_ptr, OFF_PARTS_XC) };
-    let bm = unsafe { base_measures_of(sc) }.max(0) as usize;
-    let float_mm = CSiftMeasMask {
-        w: sc.shape.float_meas.w,
-    };
-    for i in 0..n as usize {
-        let r = if !rows.is_null() {
-            usize::from(unsafe { *rows.add(i) })
-        } else {
-            i
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        Phase::AddedRows.visit();
+        let (a, p) = (&mut *a_ptr, &*p_ptr);
+        let (sc, rb) = (&*a.sc, &*rb_ptr);
+        sift_f2s_rowset_room(a_ptr, n);
+        if !sc.mem.is_null() {
+            sift_f2s_mem_hold(sc.mem.cast());
+        }
+        let rb_xmin = { *rb_ptr.byte_add(32).cast::<*const u32>() };
+        let rb_cmin = { *rb_ptr.byte_add(40).cast::<*const u32>() };
+        let rb_tid = { *rb_ptr.byte_add(24).cast::<*const u64>() };
+        let xc = parts_field::<c_void>(p_ptr, OFF_PARTS_XC);
+        let bm = base_measures_of(sc).max(0) as usize;
+        let float_mm = CSiftMeasMask {
+            w: sc.shape.float_meas.w,
         };
-        let in_span = unsafe {
-            sift_rs_f2b_slab_row_in_span(
+        for i in 0..n as usize {
+            let r = if !rows.is_null() {
+                usize::from(*rows.add(i))
+            } else {
+                i
+            };
+            let in_span = sift_rs_f2b_slab_row_in_span(
                 p.added_span,
                 sc.time_leaf >= 0,
                 if sc.time_leaf >= 0 {
@@ -377,35 +375,33 @@ pub(crate) unsafe fn sift_f2s_added_rows(
                     0
                 },
                 sc.time_unit,
-            )
-        };
-        if !in_span {
-            continue;
-        }
-        if rows.is_null()
-            && !unsafe { sift_pg_w5a_vis_inserted_cached(xc, *rb_xmin.add(r), *rb_cmin.add(r)) }
-        {
-            continue;
-        }
-        if !px.is_null() && unsafe { sift_pg_w5a_pdel_idx_has(px, *rb_tid.add(r)) } {
-            continue;
-        }
-        if p.excl_leaf >= 0 && !unsafe { *(*rb.isnull.add(p.excl_leaf as usize)).add(r) } {
-            continue;
-        }
-        let mut member = 0i64;
-        if !unsafe { sift_f2s_mem_slab(a.sc.cast(), rb_ptr.cast(), r as i32, &mut member) } {
-            continue;
-        }
-        if !a.only_keys.is_null() && !unsafe { sift_f2s_owns_any(p_ptr, member, p.fkeys, p.nfkeys) }
-        {
-            continue;
-        }
-        if !unsafe { sift_f2s_predicate_slab(p_ptr.cast(), rb_ptr.cast(), r as i32) } {
-            continue;
-        }
-        let k = a.n as usize;
-        unsafe {
+            );
+            if !in_span {
+                continue;
+            }
+            if rows.is_null()
+                && !sift_pg_w5a_vis_inserted_cached(xc, *rb_xmin.add(r), *rb_cmin.add(r))
+            {
+                continue;
+            }
+            if !px.is_null() && sift_pg_w5a_pdel_idx_has(px, *rb_tid.add(r)) {
+                continue;
+            }
+            if p.excl_leaf >= 0 && !*(*rb.isnull.add(p.excl_leaf as usize)).add(r) {
+                continue;
+            }
+            let mut member = 0i64;
+            if !sift_f2s_mem_slab(a.sc.cast(), rb_ptr.cast(), r as i32, &mut member) {
+                continue;
+            }
+            if !a.only_keys.is_null() && !sift_f2s_owns_any(p_ptr, member, p.fkeys, p.nfkeys) {
+                continue;
+            }
+            if !sift_f2s_predicate_slab(p_ptr.cast(), rb_ptr.cast(), r as i32) {
+                continue;
+            }
+            let k = a.n as usize;
+
             *a.member.add(k) = member;
             *a.src.add(k) = buf;
             *a.g.add(k) = g;
@@ -467,11 +463,12 @@ pub(crate) unsafe fn sift_f2s_added_rows(
                 };
                 *a.meas_null[m].add(k) = sift_f2s_slab_meas_null(rb_ptr, leaf as i32, r as i32);
             }
+
+            a.n += 1;
         }
-        a.n += 1;
-    }
-    if !sc.mem.is_null() {
-        unsafe { sift_f2s_mem_release(sc.mem.cast()) };
+        if !sc.mem.is_null() {
+            sift_f2s_mem_release(sc.mem.cast());
+        }
     }
 }
 
@@ -620,9 +617,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_added_months(
                 &mut n,
             )
         });
-        if !runs.is_null() {
-            sift_host_free(runs);
-        }
+        sift_pg_base::guard::free_opt(runs);
         *months = all;
     }
     n

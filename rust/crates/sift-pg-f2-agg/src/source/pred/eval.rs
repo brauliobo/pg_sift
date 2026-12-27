@@ -20,16 +20,16 @@ use crate::map::month_day::pred_is_bound as col_pred_is_bound;
 /// # Safety
 /// `p` must be a valid `SiftColPred` pointer.
 pub unsafe extern "C" fn sift_f2_collation_undecided(p: *const SiftColPred) -> bool {
-    if p.is_null() {
-        return false;
-    }
-    // SAFETY: `p` is non-null.
-    let pr = unsafe { &*p };
-    if pr.collid == 0 {
-        return false;
-    }
-    // SAFETY: PG_TRY-guarded collation hooks.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if p.is_null() {
+            return false;
+        }
+        let pr = &*p;
+        if pr.collid == 0 {
+            return false;
+        }
+
         !sift_f2e_pg_collation_deterministic(pr.collid, SiftErrBuf::uninit_header().as_mut_ptr())
             || (col_pred_is_bound(pr.op) && !sift_f2e_pg_collate_is_c(pr.collid))
     }
@@ -55,7 +55,7 @@ pub unsafe fn sift_f2_leaf_type(d: *const SiftColDef) -> u8 {
 }
 
 #[inline]
-unsafe fn json_type(d: &SiftColDef, isnull: bool, tag: u8) -> u8 {
+fn json_type(d: &SiftColDef, isnull: bool, tag: u8) -> u8 {
     if !isnull {
         if tag != 0 {
             tag
@@ -79,15 +79,13 @@ unsafe fn str_verdict_in(
     s: *const c_char,
     len: u32,
 ) -> u32 {
-    // SAFETY: `p` is non-null.
-    let pr = unsafe { &*p };
-    match pr.op {
-        SIFT_COLOP_IPREFIX | SIFT_COLOP_IEQ => {
-            // SAFETY: `pr.vals` holds at least 2 entries for `IPREFIX`/`IEQ`.
-            // SAFETY: `pr.vals[1]` carries the `has_ik` flag.
-            let (v0, v1) = unsafe { (&*pr.vals, &*pr.vals.add(1)) };
-            // SAFETY: `s` and `v0.v.s` are valid string pointers.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pr = &*p;
+        match pr.op {
+            SIFT_COLOP_IPREFIX | SIFT_COLOP_IEQ => {
+                let (v0, v1) = (&*pr.vals, &*pr.vals.add(1));
+
                 sift_f2_iprefix_test(
                     s,
                     len,
@@ -97,39 +95,30 @@ unsafe fn str_verdict_in(
                     v1.v.i != 0,
                 )
             }
-        }
-        SIFT_COLOP_IIN => {
-            if !ps.is_null() {
-                // SAFETY: `ps` is non-null.
-                let psr = unsafe { &mut *ps };
-                if psr.iin.is_null() {
-                    // SAFETY: allocates `SiftIinSet` directly in `psr.cx` without context switching.
-                    psr.iin = unsafe { iin_set_new_in(psr.cx, p) };
+            SIFT_COLOP_IIN => {
+                if !ps.is_null() {
+                    let psr = &mut *ps;
+                    if psr.iin.is_null() {
+                        psr.iin = iin_set_new_in(psr.cx, p);
+                    }
+                    sift_f2_iin_test(psr.iin, s, len)
+                } else {
+                    let set = sift_f2_iin_set_new(p);
+                    let v = sift_f2_iin_test(set, s, len);
+                    sift_f2_iin_set_free(set);
+                    v
                 }
-                // SAFETY: `psr.iin` and `s` are valid.
-                unsafe { sift_f2_iin_test(psr.iin, s, len) }
-            } else {
-                // SAFETY: builds temporary `SiftIinSet`, tests, and frees it.
-                let set = unsafe { sift_f2_iin_set_new(p) };
-                // SAFETY: `set` and `s` are valid.
-                let v = unsafe { sift_f2_iin_test(set, s, len) };
-                // SAFETY: frees temporary `set`.
-                unsafe { sift_f2_iin_set_free(set) };
-                v
             }
-        }
-        SIFT_COLOP_ARR_OVERLAP | SIFT_COLOP_ARR_CONTAINS => {
-            // SAFETY: `pr.vals[0].v.s` holds a `*mut CSiftArrQuery`.
-            let aq = unsafe { (*pr.vals).v.s }.cast_mut().cast::<CSiftArrQuery>();
-            // SAFETY: `aq` and `s` are valid.
-            unsafe { sift_f2_arr_match(aq, s.cast::<u8>(), len, pr.op == SIFT_COLOP_ARR_CONTAINS) }
-        }
-        _ => {
-            // SAFETY: `ps`, `p`, and `s` are valid.
-            if unsafe { sift_f2_str_pred_in(ps, p, s, len) } {
-                SIFT_LIKE_YES
-            } else {
-                SIFT_LIKE_NO
+            SIFT_COLOP_ARR_OVERLAP | SIFT_COLOP_ARR_CONTAINS => {
+                let aq = (*pr.vals).v.s.cast_mut().cast::<CSiftArrQuery>();
+                sift_f2_arr_match(aq, s.cast::<u8>(), len, pr.op == SIFT_COLOP_ARR_CONTAINS)
+            }
+            _ => {
+                if sift_f2_str_pred_in(ps, p, s, len) {
+                    SIFT_LIKE_YES
+                } else {
+                    SIFT_LIKE_NO
+                }
             }
         }
     }
@@ -182,80 +171,72 @@ const fn f2_card_lane(d: &SiftColDef) -> bool {
     d.col_type == SIFT_COLT_VARLENA && d.lane == 1 && (d.flags & SIFT_COLD_SHAPE) == 0
 }
 
-unsafe fn ext_decided(d: &SiftColDef, p: &SiftColPred) -> bool {
-    if p.op == SIFT_COLOP_ARR_OVERLAP || p.op == SIFT_COLOP_ARR_CONTAINS {
-        if !col_def_array_image(d) {
-            return false;
-        }
-        // SAFETY: PG_TRY-guarded collation hook.
-        return p.collid == 0
-            || unsafe {
-                sift_f2e_pg_collation_deterministic(
+fn ext_decided(d: &SiftColDef, p: &SiftColPred) -> bool {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if p.op == SIFT_COLOP_ARR_OVERLAP || p.op == SIFT_COLOP_ARR_CONTAINS {
+            if !col_def_array_image(d) {
+                return false;
+            }
+            return p.collid == 0
+                || sift_f2e_pg_collation_deterministic(
                     p.collid,
                     SiftErrBuf::uninit_header().as_mut_ptr(),
-                )
-            };
-    }
-    if p.op == SIFT_COLOP_IIN {
-        if d.store != SIFT_COLS_STR || d.lanes > 1 || d.lane != 0 {
-            return false;
+                );
         }
-        if p.collid != 0 {
-            // SAFETY: PG_TRY-guarded collation hooks.
-            let ok = unsafe {
-                sift_f2e_pg_collation_deterministic(
+        if p.op == SIFT_COLOP_IIN {
+            if d.store != SIFT_COLS_STR || d.lanes > 1 || d.lane != 0 {
+                return false;
+            }
+            if p.collid != 0 {
+                let ok = sift_f2e_pg_collation_deterministic(
                     p.collid,
                     SiftErrBuf::uninit_header().as_mut_ptr(),
                 ) && sift_f2e_pg_collation_ascii_lower(
                     p.collid,
                     SiftErrBuf::uninit_header().as_mut_ptr(),
-                )
-            };
-            if !ok {
-                return false;
+                );
+                if !ok {
+                    return false;
+                }
             }
-        }
-        if p.nvals > 0 && !p.vals.is_null() {
-            // SAFETY: `p.vals` holds `p.nvals` entries.
-            let vals = unsafe { slice::from_raw_parts(p.vals, p.nvals as usize) };
-            for vj in vals {
-                if !vj.isnull && vj.len > 0 {
-                    // SAFETY: `vj.v.s` is valid for `vj.len` bytes.
-                    if unsafe { sift_like_has_high(vj.v.s.cast::<u8>(), vj.len as usize) } {
-                        return false;
+            if p.nvals > 0 && !p.vals.is_null() {
+                let vals = slice::from_raw_parts(p.vals, p.nvals as usize);
+                for vj in vals {
+                    if !vj.isnull && vj.len > 0 {
+                        if sift_like_has_high(vj.v.s.cast::<u8>(), vj.len as usize) {
+                            return false;
+                        }
                     }
                 }
             }
+            return true;
         }
-        return true;
-    }
-    if d.store != SIFT_COLS_STR || d.lanes > 1 || d.lane != 0 || p.collid == 0 {
-        return false;
-    }
-    // SAFETY: PG_TRY-guarded collation hooks and `p.vals[0]`.
-    unsafe {
+        if d.store != SIFT_COLS_STR || d.lanes > 1 || d.lane != 0 || p.collid == 0 {
+            return false;
+        }
+
         sift_f2e_pg_collation_deterministic(p.collid, SiftErrBuf::uninit_header().as_mut_ptr())
             && sift_f2e_pg_collation_ascii_lower(p.collid, SiftErrBuf::uninit_header().as_mut_ptr())
             && !sift_like_has_high((*p.vals).v.s.cast::<u8>(), (*p.vals).len as usize)
     }
 }
 
-unsafe fn icontains_undecided(p: &SiftColPred) -> bool {
-    // SAFETY: PG_TRY-guarded collation hooks.
-    if p.collid == 0
-        // SAFETY: caller guarantees valid C-ABI pointers and bounds.
-        || !unsafe {
-            sift_f2e_pg_collation_deterministic(p.collid, SiftErrBuf::uninit_header().as_mut_ptr())
-        }
-    {
-        return true;
-    }
-    // SAFETY: PG_TRY-guarded collation hook.
-    if unsafe { sift_f2e_pg_ctype_is_c(p.collid, SiftErrBuf::uninit_header().as_mut_ptr()) } {
-        return false;
-    }
-    // SAFETY: PG_TRY-guarded collation hook and `p.vals[0]`.
+fn icontains_undecided(p: &SiftColPred) -> bool {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if p.collid == 0
+            || !sift_f2e_pg_collation_deterministic(
+                p.collid,
+                SiftErrBuf::uninit_header().as_mut_ptr(),
+            )
+        {
+            return true;
+        }
+        if sift_f2e_pg_ctype_is_c(p.collid, SiftErrBuf::uninit_header().as_mut_ptr()) {
+            return false;
+        }
+
         !sift_f2e_pg_collation_ascii_lower(p.collid, SiftErrBuf::uninit_header().as_mut_ptr())
             || sift_like_has_high((*p.vals).v.s.cast::<u8>(), (*p.vals).len as usize)
     }
@@ -266,45 +247,42 @@ unsafe fn icontains_undecided(p: &SiftColPred) -> bool {
 /// # Safety
 /// `d` and `p` must be valid pointers (and if `d.lane > 0`, `d` must belong to a schema array).
 pub unsafe extern "C" fn sift_f2_undecided(d: *const SiftColDef, p: *const SiftColPred) -> bool {
-    if d.is_null() || p.is_null() {
-        return true;
-    }
-    // SAFETY: `d` is valid in its schema array.
-    if unsafe { col_def_net_lane(d) } {
-        return false;
-    }
-    // SAFETY: `d` and `p` are valid.
-    // SAFETY: `p` is valid.
-    let (dr, pr) = unsafe { (&*d, &*p) };
-    if pr.op >= SIFT_COLOP_IPREFIX {
-        // SAFETY: `dr` and `pr` are valid.
-        return !unsafe { ext_decided(dr, pr) };
-    }
-    if dr.col_type == SIFT_COLT_OTHER {
-        return pr.op != SIFT_COLOP_ISNULL && pr.op != SIFT_COLOP_NOTNULL;
-    }
-    if dr.lanes > 1
-        || (dr.lane > 0 && !f2_card_lane(dr))
-        || (dr.flags & SIFT_COLD_LOSSY) != 0
-        || dr.col_type == SIFT_COLT_VARLENA
-        || dr.col_type == SIFT_COLT_TIMETZ
-        || pr.op == SIFT_COLOP_SHAPE
-    {
-        return true;
-    }
-    if pr.op == SIFT_COLOP_ICONTAINS {
-        // SAFETY: `pr` is valid.
-        if unsafe { icontains_undecided(pr) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if d.is_null() || p.is_null() {
             return true;
         }
-    }
-    if dr.store == SIFT_COLS_STR {
-        // SAFETY: `p` is valid.
-        if unsafe { sift_f2_collation_undecided(p) } {
+        if col_def_net_lane(d) {
+            return false;
+        }
+        let (dr, pr) = (&*d, &*p);
+        if pr.op >= SIFT_COLOP_IPREFIX {
+            return !ext_decided(dr, pr);
+        }
+        if dr.col_type == SIFT_COLT_OTHER {
+            return pr.op != SIFT_COLOP_ISNULL && pr.op != SIFT_COLOP_NOTNULL;
+        }
+        if dr.lanes > 1
+            || (dr.lane > 0 && !f2_card_lane(dr))
+            || (dr.flags & SIFT_COLD_LOSSY) != 0
+            || dr.col_type == SIFT_COLT_VARLENA
+            || dr.col_type == SIFT_COLT_TIMETZ
+            || pr.op == SIFT_COLOP_SHAPE
+        {
             return true;
         }
+        if pr.op == SIFT_COLOP_ICONTAINS {
+            if icontains_undecided(pr) {
+                return true;
+            }
+        }
+        if dr.store == SIFT_COLS_STR {
+            if sift_f2_collation_undecided(p) {
+                return true;
+            }
+        }
+        false
     }
-    false
 }
 
 #[inline]
@@ -317,111 +295,96 @@ const fn numeric_nan_verdict(op: u32) -> u32 {
 }
 
 unsafe fn lane_row(p: *const SiftColPred, cv: &CColView, r: usize) -> u32 {
-    // SAFETY: `r` is within the batch of `cv`.
-    if unsafe { *cv.isnull.add(r) } {
-        if !cv.tag.is_null() {
-            // SAFETY: `r` is within `cv.tag`.
-            if unsafe { *cv.tag.add(r) } != 0 {
-                return V_MAYBE;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if *cv.isnull.add(r) {
+            if !cv.tag.is_null() {
+                if *cv.tag.add(r) != 0 {
+                    return V_MAYBE;
+                }
             }
+            return V_NO;
         }
-        return V_NO;
-    }
-    // SAFETY: `p` is valid.
-    let pr = unsafe { &*p };
-    if pr.op == SIFT_COLOP_NOTNULL {
-        return V_YES;
-    }
-    // SAFETY: `cv.i` holds row `r`.
-    let rv = unsafe { *cv.i.add(r) };
-    if pr.op == SIFT_COLOP_IN {
-        // SAFETY: `p` is valid.
-        return if unsafe { sift_f2_in_i64(ptr::null_mut(), p, rv) } {
-            V_YES
-        } else {
-            V_NO
+        let pr = &*p;
+        if pr.op == SIFT_COLOP_NOTNULL {
+            return V_YES;
+        }
+        let rv = *cv.i.add(r);
+        if pr.op == SIFT_COLOP_IN {
+            return if sift_f2_in_i64(ptr::null_mut(), p, rv) {
+                V_YES
+            } else {
+                V_NO
+            };
+        }
+        let c = (*pr.vals).v.i;
+        let ord = match rv.cmp(&c) {
+            Ordering::Less => -1,
+            Ordering::Equal => 0,
+            Ordering::Greater => 1,
         };
+        if cmp_op(pr.op, ord) { V_YES } else { V_NO }
     }
-    // SAFETY: `pr.vals[0]` holds integer constant.
-    let c = unsafe { (*pr.vals).v.i };
-    let ord = match rv.cmp(&c) {
-        Ordering::Less => -1,
-        Ordering::Equal => 0,
-        Ordering::Greater => 1,
-    };
-    if cmp_op(pr.op, ord) { V_YES } else { V_NO }
 }
 
 unsafe fn shape_row(p: &SiftColPred, cv: *const CColView, r: usize) -> u32 {
-    // SAFETY: `p.vals[0].v.s` points to `CSiftColWTest`.
-    let t = unsafe { (*p.vals).v.s }.cast::<CSiftColWTest>();
-    let mut alt: [*const SiftColPred; 2] = [ptr::null(); 2];
-    let mut npred: [c_int; 2] = [0; 2];
-    // SAFETY: `sift_colw_alts` fills `alt` and `npred`.
-    let nalt = unsafe {
-        (crate::host().sift_colw_alts)(t.cast(), alt.as_mut_ptr().cast(), npred.as_mut_ptr())
-    };
-    for a in 0..nalt.max(0) as usize {
-        let np = npred[a].max(0) as usize;
-        let mut k = 0usize;
-        while k < np {
-            // SAFETY: `alt[a]` holds `np` predicates.
-            let pk = unsafe { alt[a].add(k) };
-            // SAFETY: lane offset `(*pk).col - p.col` is within `cv`.
-            let lane_cv = unsafe { &*cv.offset(((*pk).col - p.col) as isize) };
-            // SAFETY: `pk` and `lane_cv` are valid.
-            if unsafe { lane_row(pk, lane_cv, r) } == V_NO {
-                break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let t = (*p.vals).v.s.cast::<CSiftColWTest>();
+        let mut alt: [*const SiftColPred; 2] = [ptr::null(); 2];
+        let mut npred: [c_int; 2] = [0; 2];
+        let nalt =
+            (crate::host().sift_colw_alts)(t.cast(), alt.as_mut_ptr().cast(), npred.as_mut_ptr());
+        for a in 0..nalt.max(0) as usize {
+            let np = npred[a].max(0) as usize;
+            let mut k = 0usize;
+            while k < np {
+                let pk = alt[a].add(k);
+                let lane_cv = &*cv.offset(((*pk).col - p.col) as isize);
+                if lane_row(pk, lane_cv, r) == V_NO {
+                    break;
+                }
+                k += 1;
             }
-            k += 1;
+            if k == np {
+                return V_MAYBE;
+            }
         }
-        if k == np {
-            return V_MAYBE;
+        if nalt > 0 || (*t).verdict == SIFT_COLW_NONE as u32 {
+            V_NO
+        } else {
+            V_MAYBE
         }
-    }
-    // SAFETY: `t` is valid.
-    if nalt > 0 || unsafe { (*t).verdict == SIFT_COLW_NONE as u32 } {
-        V_NO
-    } else {
-        V_MAYBE
     }
 }
 
 unsafe fn str_row(p: *const SiftColPred, ps: *mut CSiftPredSet, cv: &CColView, r: usize) -> u32 {
-    // SAFETY: `cv.tag` (if non-null) has entry `r`.
-    let wide = !cv.tag.is_null() && unsafe { *cv.tag.add(r) == SIFT_COLTAG_WIDE_BLOB };
-    let (s, len) = if !cv.dcode.is_null() {
-        // SAFETY: `cv.dcode` and `cv.dict` are valid.
-        let code = unsafe { *cv.dcode.add(r) } as usize;
-        // SAFETY: `cv.dict` is non-null when `cv.dcode` is non-null.
-        let dict = unsafe { &*cv.dict };
-        // SAFETY: `code + 1 <= dict.n` within `dict.off`.
-        let (start, end) = unsafe { (*dict.off.add(code), *dict.off.add(code + 1)) };
-        // SAFETY: `dict.bytes` covers `start..end`.
-        (unsafe { dict.bytes.add(start as usize) }, end - start)
-    } else if wide {
-        // SAFETY: `cv.s[r]` holds a detoasted varlena datum.
-        let raw = unsafe { *cv.s.add(r) };
-        let mut vlen = 0u32;
-        // SAFETY: pure pointer-arithmetic C helper for PG `VARDATA_ANY`/`VARSIZE_ANY_EXHDR`.
-        let data = unsafe { sift_f2e_pg_varlena_bytes(raw, &mut vlen) };
-        (data, vlen)
-    } else {
-        // SAFETY: `cv.s` and `cv.slen` hold row `r`.
-        (unsafe { *cv.s.add(r) }, unsafe { *cv.slen.add(r) })
-    };
-    // SAFETY: `p` is valid.
-    let op = unsafe { (*p).op };
-    if op == SIFT_COLOP_IN || op == SIFT_COLOP_NOTIN {
-        // SAFETY: `ps`, `p`, and `s` are valid.
-        return if unsafe { sift_f2_str_pred_in(ps, p, s, len) } {
-            V_YES
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let wide = !cv.tag.is_null() && *cv.tag.add(r) == SIFT_COLTAG_WIDE_BLOB;
+        let (s, len) = if !cv.dcode.is_null() {
+            let code = (*cv.dcode.add(r)) as usize;
+            let dict = &*cv.dict;
+            let (start, end) = (*dict.off.add(code), *dict.off.add(code + 1));
+            (dict.bytes.add(start as usize), end - start)
+        } else if wide {
+            let raw = *cv.s.add(r);
+            let mut vlen = 0u32;
+            let data = sift_f2e_pg_varlena_bytes(raw, &mut vlen);
+            (data, vlen)
         } else {
-            V_NO
+            (*cv.s.add(r), *cv.slen.add(r))
         };
+        let op = (*p).op;
+        if op == SIFT_COLOP_IN || op == SIFT_COLOP_NOTIN {
+            return if sift_f2_str_pred_in(ps, p, s, len) {
+                V_YES
+            } else {
+                V_NO
+            };
+        }
+        str_verdict_in(ps, p, s, len)
     }
-    // SAFETY: `ps`, `p`, and `s` are valid.
-    unsafe { str_verdict_in(ps, p, s, len) }
 }
 
 /// Evaluates predicate `p` on row `r` of `cv` (`sift_f2_pred_row`).
@@ -435,100 +398,83 @@ pub unsafe extern "C" fn sift_f2_pred_row(
     cv: *const CColView,
     r: c_int,
 ) -> u32 {
-    if d.is_null() || p.is_null() || cv.is_null() || r < 0 {
-        return V_MAYBE;
-    }
-    let idx = r as usize;
-    // SAFETY: `d`, `p`, and `cv` are non-null and valid.
-    // SAFETY: `p` is valid.
-    // SAFETY: `cv` is valid.
-    let (dr, pr, cvr) = unsafe { (&*d, &*p, &*cv) };
-
-    if pr.op == SIFT_COLOP_KEY_EXISTS {
-        // SAFETY: `cvr.keyp` holds row `idx`.
-        return if unsafe { *cvr.keyp.add(idx) } {
-            V_YES
-        } else {
-            V_NO
-        };
-    }
-    // SAFETY: `cvr.isnull` holds row `idx`.
-    let isnull = unsafe { *cvr.isnull.add(idx) };
-    let tag = if cvr.tag.is_null() {
-        0
-    } else {
-        // SAFETY: `cvr.tag` holds row `idx`.
-        unsafe { *cvr.tag.add(idx) }
-    };
-    if pr.op == SIFT_COLOP_JSON_TYPE {
-        // SAFETY: `dr` is valid.
-        let jtype = unsafe { json_type(dr, isnull, tag) };
-        if jtype == SIFT_COLTAG_UNSURE {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if d.is_null() || p.is_null() || cv.is_null() || r < 0 {
             return V_MAYBE;
         }
-        // SAFETY: `pr.vals[0].v.i` holds the JSON type bitmask.
-        let mask = unsafe { (*pr.vals).v.i };
-        return if ((mask >> jtype) & 1) != 0 {
-            V_YES
-        } else {
-            V_NO
-        };
-    }
-    if isnull && tag == SIFT_COLTAG_UNSURE && dr.col_type == SIFT_COLT_NUMERIC {
-        return numeric_nan_verdict(pr.op);
-    }
-    if isnull && tag != 0 {
-        return if pr.exc_pass { V_YES } else { V_MAYBE };
-    }
-    if pr.op == SIFT_COLOP_ISNULL {
-        return if isnull { V_YES } else { V_NO };
-    }
-    if pr.op == SIFT_COLOP_NOTNULL {
-        return if isnull { V_NO } else { V_YES };
-    }
-    if isnull {
-        return V_NO;
-    }
-    if pr.op == SIFT_COLOP_SHAPE {
-        // SAFETY: `pr` and `cv` (including trailing lanes) are valid.
-        return unsafe { shape_row(pr, cv, idx) };
-    }
-    // SAFETY: `d` and `p` are valid.
-    if unsafe { sift_f2_undecided(d, p) } {
-        return V_MAYBE;
-    }
-    if cvr.kind == SIFT_CELL_STR {
-        // SAFETY: `p`, `ps`, `cvr` are valid.
-        return unsafe { str_row(p, ps, cvr, idx) };
-    }
-    if pr.op == SIFT_COLOP_IN || pr.op == SIFT_COLOP_NOTIN {
-        let hit = if cvr.kind == SIFT_CELL_INT {
-            // SAFETY: `cvr.i` holds row `idx`.
-            unsafe { sift_f2_in_i64(ps, p, *cvr.i.add(idx)) }
-        } else {
-            // SAFETY: `cvr.f` holds row `idx`.
-            unsafe { sift_f2_in_f8(ps, p, *cvr.f.add(idx)) }
-        };
-        return if hit == (pr.op == SIFT_COLOP_IN) {
-            V_YES
-        } else {
-            V_NO
-        };
-    }
-    let ord = if cvr.kind == SIFT_CELL_INT {
-        // SAFETY: `cvr.i[idx]` is valid.
-        // SAFETY: `pr.vals[0].v.i` is valid.
-        let (rv, cv0) = unsafe { (*cvr.i.add(idx), (*pr.vals).v.i) };
-        match rv.cmp(&cv0) {
-            Ordering::Less => -1,
-            Ordering::Equal => 0,
-            Ordering::Greater => 1,
+        let idx = r as usize;
+        let (dr, pr, cvr) = (&*d, &*p, &*cv);
+
+        if pr.op == SIFT_COLOP_KEY_EXISTS {
+            return if *cvr.keyp.add(idx) { V_YES } else { V_NO };
         }
-    } else {
-        // SAFETY: `cvr.f[idx]` and `pr.vals[0].v.f` are valid.
-        pg_f8_cmp(unsafe { *cvr.f.add(idx) }, unsafe { (*pr.vals).v.f })
-    };
-    if cmp_op(pr.op, ord) { V_YES } else { V_NO }
+        let isnull = *cvr.isnull.add(idx);
+        let tag = if cvr.tag.is_null() {
+            0
+        } else {
+            *cvr.tag.add(idx)
+        };
+        if pr.op == SIFT_COLOP_JSON_TYPE {
+            let jtype = json_type(dr, isnull, tag);
+            if jtype == SIFT_COLTAG_UNSURE {
+                return V_MAYBE;
+            }
+            let mask = (*pr.vals).v.i;
+            return if ((mask >> jtype) & 1) != 0 {
+                V_YES
+            } else {
+                V_NO
+            };
+        }
+        if isnull && tag == SIFT_COLTAG_UNSURE && dr.col_type == SIFT_COLT_NUMERIC {
+            return numeric_nan_verdict(pr.op);
+        }
+        if isnull && tag != 0 {
+            return if pr.exc_pass { V_YES } else { V_MAYBE };
+        }
+        if pr.op == SIFT_COLOP_ISNULL {
+            return if isnull { V_YES } else { V_NO };
+        }
+        if pr.op == SIFT_COLOP_NOTNULL {
+            return if isnull { V_NO } else { V_YES };
+        }
+        if isnull {
+            return V_NO;
+        }
+        if pr.op == SIFT_COLOP_SHAPE {
+            return shape_row(pr, cv, idx);
+        }
+        if sift_f2_undecided(d, p) {
+            return V_MAYBE;
+        }
+        if cvr.kind == SIFT_CELL_STR {
+            return str_row(p, ps, cvr, idx);
+        }
+        if pr.op == SIFT_COLOP_IN || pr.op == SIFT_COLOP_NOTIN {
+            let hit = if cvr.kind == SIFT_CELL_INT {
+                sift_f2_in_i64(ps, p, *cvr.i.add(idx))
+            } else {
+                sift_f2_in_f8(ps, p, *cvr.f.add(idx))
+            };
+            return if hit == (pr.op == SIFT_COLOP_IN) {
+                V_YES
+            } else {
+                V_NO
+            };
+        }
+        let ord = if cvr.kind == SIFT_CELL_INT {
+            let (rv, cv0) = (*cvr.i.add(idx), (*pr.vals).v.i);
+            match rv.cmp(&cv0) {
+                Ordering::Less => -1,
+                Ordering::Equal => 0,
+                Ordering::Greater => 1,
+            }
+        } else {
+            pg_f8_cmp(*cvr.f.add(idx), (*pr.vals).v.f)
+        };
+        if cmp_op(pr.op, ord) { V_YES } else { V_NO }
+    }
 }
 
 /// Fast-path integer comparison filter clearing rejected bits in `sel` (`sift_f2_pred_int_refuse`).
@@ -542,53 +488,48 @@ pub unsafe extern "C" fn sift_f2_pred_int_refuse(
     n: c_int,
     sel: *mut u64,
 ) -> bool {
-    if d.is_null() || p.is_null() || cv.is_null() || sel.is_null() {
-        return false;
-    }
-    // SAFETY: `p` and `cv` are valid.
-    // SAFETY: `cv` is valid.
-    let (pr, cvr) = unsafe { (&*p, &*cv) };
-    if cvr.kind != SIFT_CELL_INT
-        || !cvr.tag.is_null()
-        || pr.op < SIFT_COLOP_EQ
-        || pr.op > SIFT_COLOP_GE
-    {
-        return false;
-    }
-    // SAFETY: `d` and `p` are valid.
-    if unsafe { sift_f2_undecided(d, p) } {
-        return false;
-    }
-    // SAFETY: `pr.vals[0]` holds integer constant.
-    let c = unsafe { (*pr.vals).v.i };
-    let nwords = (n.max(0) as usize).div_ceil(64);
-    for w in 0..nwords {
-        // SAFETY: `w < nwords` within `sel`.
-        let mut bits = unsafe { *sel.add(w) };
-        while bits != 0 {
-            let bit = bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            let r = (w << 6) + bit;
-            // SAFETY: `r < n` within `cvr.isnull` and `cvr.i`.
-            let isnull = unsafe { *cvr.isnull.add(r) };
-            let ord = if isnull {
-                0
-            } else {
-                // SAFETY: `r < n` within `cvr.i`.
-                let rv = unsafe { *cvr.i.add(r) };
-                match rv.cmp(&c) {
-                    Ordering::Less => -1,
-                    Ordering::Equal => 0,
-                    Ordering::Greater => 1,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if d.is_null() || p.is_null() || cv.is_null() || sel.is_null() {
+            return false;
+        }
+        let (pr, cvr) = (&*p, &*cv);
+        if cvr.kind != SIFT_CELL_INT
+            || !cvr.tag.is_null()
+            || pr.op < SIFT_COLOP_EQ
+            || pr.op > SIFT_COLOP_GE
+        {
+            return false;
+        }
+        if sift_f2_undecided(d, p) {
+            return false;
+        }
+        let c = (*pr.vals).v.i;
+        let nwords = (n.max(0) as usize).div_ceil(64);
+        for w in 0..nwords {
+            let mut bits = *sel.add(w);
+            while bits != 0 {
+                let bit = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let r = (w << 6) + bit;
+                let isnull = *cvr.isnull.add(r);
+                let ord = if isnull {
+                    0
+                } else {
+                    let rv = *cvr.i.add(r);
+                    match rv.cmp(&c) {
+                        Ordering::Less => -1,
+                        Ordering::Equal => 0,
+                        Ordering::Greater => 1,
+                    }
+                };
+                if isnull || !cmp_op(pr.op, ord) {
+                    *sel.add(w) &= !(1u64 << bit);
                 }
-            };
-            if isnull || !cmp_op(pr.op, ord) {
-                // SAFETY: `w < nwords` within `sel`.
-                unsafe { *sel.add(w) &= !(1u64 << bit) };
             }
         }
+        true
     }
-    true
 }
 
 /// Clears bits in `sel` for rows where `sift_f2_pred_row` returns `V_NO` (`sift_f2_pred_refuse`).
@@ -603,25 +544,24 @@ pub unsafe extern "C" fn sift_f2_pred_refuse(
     n: c_int,
     sel: *mut u64,
 ) {
-    // SAFETY: delegates fast path to `sift_f2_pred_int_refuse`.
-    if unsafe { sift_f2_pred_int_refuse(d, p, cv, n, sel) } {
-        return;
-    }
-    if sel.is_null() {
-        return;
-    }
-    let nwords = (n.max(0) as usize).div_ceil(64);
-    for w in 0..nwords {
-        // SAFETY: `w < nwords` within `sel`.
-        let mut bits = unsafe { *sel.add(w) };
-        while bits != 0 {
-            let bit = bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            let r = ((w << 6) + bit) as c_int;
-            // SAFETY: `d`, `p`, `ps`, `cv` are valid for row `r`.
-            if unsafe { sift_f2_pred_row(d, p, ps, cv, r) } == V_NO {
-                // SAFETY: `w < nwords` within `sel`.
-                unsafe { *sel.add(w) &= !(1u64 << bit) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if sift_f2_pred_int_refuse(d, p, cv, n, sel) {
+            return;
+        }
+        if sel.is_null() {
+            return;
+        }
+        let nwords = (n.max(0) as usize).div_ceil(64);
+        for w in 0..nwords {
+            let mut bits = *sel.add(w);
+            while bits != 0 {
+                let bit = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let r = ((w << 6) + bit) as c_int;
+                if sift_f2_pred_row(d, p, ps, cv, r) == V_NO {
+                    *sel.add(w) &= !(1u64 << bit);
+                }
             }
         }
     }
@@ -637,40 +577,39 @@ pub unsafe extern "C" fn sift_f2_net_lane_preds(
     preds: *mut SiftColPred,
     n: c_int,
 ) -> c_int {
-    if defs.is_null() || preds.is_null() || n <= 0 {
-        return n;
-    }
-    let mut out = n;
-    for i in 0..n as usize {
-        // SAFETY: `i < n` within `preds`.
-        let pi = unsafe { &*preds.add(i) };
-        if pi.op != SIFT_COLOP_SHAPE {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if defs.is_null() || preds.is_null() || n <= 0 {
+            return n;
         }
-        // SAFETY: `pi.col` indexes `defs`.
-        let def = unsafe { &*defs.add(pi.col as usize) };
-        if col_def_shape(def) != SIFT_COL_SHAPE_INET {
-            continue;
-        }
-        let mut alt: [*const SiftColPred; 2] = [ptr::null(); 2];
-        let mut npred: [c_int; 2] = [0; 2];
-        // SAFETY: `pi.vals[0].v.s` points to `CSiftColWTest`.
-        let wt = unsafe { (*pi.vals).v.s }.cast::<CSiftColWTest>();
-        // SAFETY: `sift_colw_alts` fills `alt` and `npred`.
-        if unsafe {
-            (crate::host().sift_colw_alts)(wt.cast(), alt.as_mut_ptr().cast(), npred.as_mut_ptr())
-        } != 1
-        {
-            continue;
-        }
-        let add = npred[0].max(0) as usize;
-        if add > 0 && !alt[0].is_null() {
-            // SAFETY: caller reserves `SIFT_COL_SHAPE_PREDS` slots per shape predicate after `n`.
-            unsafe {
-                ptr::copy_nonoverlapping(alt[0], preds.add(out as usize), add);
+        let mut out = n;
+        for i in 0..n as usize {
+            let pi = &*preds.add(i);
+            if pi.op != SIFT_COLOP_SHAPE {
+                continue;
             }
-            out += add as c_int;
+            let def = &*defs.add(pi.col as usize);
+            if col_def_shape(def) != SIFT_COL_SHAPE_INET {
+                continue;
+            }
+            let mut alt: [*const SiftColPred; 2] = [ptr::null(); 2];
+            let mut npred: [c_int; 2] = [0; 2];
+            let wt = (*pi.vals).v.s.cast::<CSiftColWTest>();
+            if (crate::host().sift_colw_alts)(
+                wt.cast(),
+                alt.as_mut_ptr().cast(),
+                npred.as_mut_ptr(),
+            ) != 1
+            {
+                continue;
+            }
+            let add = npred[0].max(0) as usize;
+            if add > 0 && !alt[0].is_null() {
+                ptr::copy_nonoverlapping(alt[0], preds.add(out as usize), add);
+
+                out += add as c_int;
+            }
         }
+        out
     }
-    out
 }

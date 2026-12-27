@@ -119,9 +119,9 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
     out: *mut CSiftScopeMergeSrc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: initializes `out`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
             *out = CSiftScopeMergeSrc {
                 meta: m,
                 gidx_shift: 0,
@@ -130,77 +130,66 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
                 npart_gidx_map: 0,
                 pad1: 0,
             };
-        }
-        let mut np = 0u32;
-        // SAFETY: reads `m->hdr.nparts`.
-        unsafe { sift_f2b_hook_meta_nparts_part_at(m, &mut np) };
-        if np == 0 {
-            return Ok(());
-        }
-        let mut map: Vec<CSiftPartGidxMap> = Vec::with_capacity(np as usize);
-        let mut shift0 = 0u32;
-        let mut contig = true;
-        for j in 0..np {
-            let e =
-                sift_pg_base::guard::host_out(CSiftScopePartMapEntry::default(), |output, eb| {
-                    // SAFETY: reads part map entry `j`.
-                    unsafe { sift_f2b_hook_meta_part_at(m, j, output, eb) }
-                })?;
-            let mut idx = 0u32;
-            // SAFETY: looks up `e.part_gen` in `gm`.
-            let found = e.part_gen != 0
-                && unsafe { sift_f2b_hook_gen_map_find(gm, e.part_gen, &mut idx) }
-                && idx < nparts;
-            if !found {
-                return unsafe {
-                    // SAFETY: raises `SIFT_INVARIANT`.
-                    sift_pg_base::host_result!(sift_f2b_hook_fuse_part_missing_inv(
+
+            let mut np = 0u32;
+            sift_f2b_hook_meta_nparts_part_at(m, &mut np);
+            if np == 0 {
+                return Ok(());
+            }
+            let mut map: Vec<CSiftPartGidxMap> = Vec::with_capacity(np as usize);
+            let mut shift0 = 0u32;
+            let mut contig = true;
+            for j in 0..np {
+                let e = sift_pg_base::guard::host_out(
+                    CSiftScopePartMapEntry::default(),
+                    |output, eb| sift_f2b_hook_meta_part_at(m, j, output, eb),
+                )?;
+                let mut idx = 0u32;
+                let found = e.part_gen != 0
+                    && sift_f2b_hook_gen_map_find(gm, e.part_gen, &mut idx)
+                    && idx < nparts;
+                if !found {
+                    return sift_pg_base::host_result!(sift_f2b_hook_fuse_part_missing_inv(
                         e.part_gen,
                         e.ngranules
-                    ))
-                };
-            }
-            // SAFETY: `idx < nparts`.
-            let pe = unsafe { *parts.add(idx as usize) };
-            if pe.ngranules != e.ngranules {
-                return unsafe {
-                    // SAFETY: raises `SIFT_INVARIANT`.
-                    sift_pg_base::host_result!(sift_f2b_hook_fuse_part_missing_inv(
+                    ));
+                }
+                let pe = *parts.add(idx as usize);
+                if pe.ngranules != e.ngranules {
+                    return sift_pg_base::host_result!(sift_f2b_hook_fuse_part_missing_inv(
                         e.part_gen,
                         e.ngranules
-                    ))
-                };
+                    ));
+                }
+                map.push(CSiftPartGidxMap {
+                    local_base: e.base_granule_idx,
+                    ngranules: e.ngranules,
+                    global_base: pe.base_granule_idx,
+                });
+                if pe.base_granule_idx < e.base_granule_idx {
+                    contig = false;
+                } else if j == 0 {
+                    shift0 = pe.base_granule_idx - e.base_granule_idx;
+                } else if pe.base_granule_idx - e.base_granule_idx != shift0 {
+                    contig = false;
+                }
             }
-            map.push(CSiftPartGidxMap {
-                local_base: e.base_granule_idx,
-                ngranules: e.ngranules,
-                global_base: pe.base_granule_idx,
-            });
-            if pe.base_granule_idx < e.base_granule_idx {
-                contig = false;
-            } else if j == 0 {
-                shift0 = pe.base_granule_idx - e.base_granule_idx;
-            } else if pe.base_granule_idx - e.base_granule_idx != shift0 {
-                contig = false;
+            if contig {
+                (*out).gidx_shift = shift0;
+            } else {
+                map.sort_unstable_by_key(|x| x.local_base);
+                let pg_map = host_palloc(map.len() * size_of::<CSiftPartGidxMap>(), false)?
+                    as *mut CSiftPartGidxMap;
+                {
+                    sift_pg_base::guard::write_slice(pg_map, map.as_ref());
+                    (*out).part_gidx_map = pg_map as *const CSiftPartGidxMap;
+                    (*out).npart_gidx_map = np;
+                }
             }
-        }
-        if contig {
-            // SAFETY: writes contiguous shift.
-            unsafe { (*out).gidx_shift = shift0 };
-        } else {
-            map.sort_unstable_by_key(|x| x.local_base);
-            let pg_map = host_palloc(map.len() * size_of::<CSiftPartGidxMap>(), false)?
-                as *mut CSiftPartGidxMap;
-            // SAFETY: copies sorted map into PG allocation.
-            unsafe {
-                sift_pg_base::guard::write_slice(pg_map, map.as_ref());
-                (*out).part_gidx_map = pg_map as *const CSiftPartGidxMap;
-                (*out).npart_gidx_map = np;
-            }
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 pub(crate) use super::fuse_rt::sift_f2b_hook_fuse_srcs_open_run as sift_rs_f2b_fuse_srcs_open;

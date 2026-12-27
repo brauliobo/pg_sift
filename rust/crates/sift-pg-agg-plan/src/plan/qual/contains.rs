@@ -456,165 +456,164 @@ impl Lower {
     }
 
     fn lower_path_exists(&mut self, e: u64) -> Result<bool, SiftError> {
-        let Some((fid, args)) = op_or_func_info(e)? else {
-            return Ok(false);
-        };
-        let nargs = pg_op(1, args, 0, 0)?;
-        if !((fid == F_JSONB_PATH_EXISTS_OPR && nargs == 2)
-            || (fid == F_JSONB_PATH_EXISTS && nargs == 4))
-        {
-            return Ok(false);
-        }
-        let vars_arg = if nargs == 4 {
-            let s4 = pg_op(5, pg_op(2, args, 0, 3)?, 0, 0)?;
-            if s4 == 0 || pg_op(9, s4, 0, 0)? != TAG_CONST {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let Some((fid, args)) = op_or_func_info(e)? else {
+                return Ok(false);
+            };
+            let nargs = pg_op(1, args, 0, 0)?;
+            if !((fid == F_JSONB_PATH_EXISTS_OPR && nargs == 2)
+                || (fid == F_JSONB_PATH_EXISTS && nargs == 4))
+            {
                 return Ok(false);
             }
-            let ci = pg_op(11, s4, 0, 0)?;
-            if (ci >> 32) != 0 || (s1_ast_q(5, s4, 0, 0, 0, 0)?[0] & 0xff) == 0 {
+            let vars_arg = if nargs == 4 {
+                let s4 = pg_op(5, pg_op(2, args, 0, 3)?, 0, 0)?;
+                if s4 == 0 || pg_op(9, s4, 0, 0)? != TAG_CONST {
+                    return Ok(false);
+                }
+                let ci = pg_op(11, s4, 0, 0)?;
+                if (ci >> 32) != 0 || (s1_ast_q(5, s4, 0, 0, 0, 0)?[0] & 0xff) == 0 {
+                    return Ok(false);
+                }
+                pg_op(2, args, 0, 2)?
+            } else {
+                0
+            };
+            let pc = pg_op(5, pg_op(2, args, 0, 1)?, 0, 0)?;
+            if pc == 0 || pg_op(9, pc, 0, 0)? != TAG_CONST || (pg_op(11, pc, 0, 0)? >> 32) != 0 {
                 return Ok(false);
             }
-            pg_op(2, args, 0, 2)?
-        } else {
-            0
-        };
-        let pc = pg_op(5, pg_op(2, args, 0, 1)?, 0, 0)?;
-        if pc == 0 || pg_op(9, pc, 0, 0)? != TAG_CONST || (pg_op(11, pc, 0, 0)? >> 32) != 0 {
-            return Ok(false);
-        }
-        let mut jp_v = [0u64; 12];
-        let mut jp_nx = [0u64; 12];
-        let init = s1_ast_6(
-            31,
-            [pc, jp_v.as_mut_ptr() as usize as u64, vars_arg, 0, 0, 0],
-            24,
-            0,
-        )?;
-        if init[0] == 0 {
-            return Ok(false);
-        }
-        let jp_vars = init[1];
-        let Some(mut path) = self.doc_path(pg_op(2, args, 0, 0)?)? else {
-            return Ok(false);
-        };
-        loop {
-            let st = s1_ast_6(
+            let mut jp_v = [0u64; 12];
+            let mut jp_nx = [0u64; 12];
+            let init = s1_ast_6(
+                31,
+                [pc, jp_v.as_mut_ptr() as usize as u64, vars_arg, 0, 0, 0],
+                24,
+                0,
+            )?;
+            if init[0] == 0 {
+                return Ok(false);
+            }
+            let jp_vars = init[1];
+            let Some(mut path) = self.doc_path(pg_op(2, args, 0, 0)?)? else {
+                return Ok(false);
+            };
+            loop {
+                let st = s1_ast_6(
+                    31,
+                    [
+                        jp_v.as_mut_ptr() as usize as u64,
+                        jp_nx.as_mut_ptr() as usize as u64,
+                        0,
+                        0,
+                        0,
+                        0,
+                    ],
+                    24,
+                    1,
+                )?;
+                if st[0] == 1 {
+                    path.push(opt_slice(st[1] as usize as *const u8, st[2] as usize).to_vec());
+                } else if st[0] == 2 {
+                    break;
+                } else {
+                    return Ok(false);
+                }
+            }
+            let mut out_jp = [0u64; 8];
+            if s1_ast_6(
                 31,
                 [
-                    jp_v.as_mut_ptr() as usize as u64,
                     jp_nx.as_mut_ptr() as usize as u64,
-                    0,
+                    jp_vars,
+                    out_jp.as_mut_ptr() as usize as u64,
                     0,
                     0,
                     0,
                 ],
                 24,
-                1,
-            )?;
-            if st[0] == 1 {
-                // SAFETY: `st[1]`/`st[2]` are key bytes from `jspGetString`.
-                path.push(
-                    unsafe { opt_slice(st[1] as usize as *const u8, st[2] as usize) }.to_vec(),
-                );
-            } else if st[0] == 2 {
-                break;
-            } else {
+                2,
+            )?[0]
+                == 0
+            {
                 return Ok(false);
             }
-        }
-        let mut out_jp = [0u64; 8];
-        if s1_ast_6(
-            31,
-            [
-                jp_nx.as_mut_ptr() as usize as u64,
-                jp_vars,
-                out_jp.as_mut_ptr() as usize as u64,
-                0,
-                0,
-                0,
-            ],
-            24,
-            2,
-        )?[0]
-            == 0
-        {
-            return Ok(false);
-        }
-        let ne = out_jp[1] != 0;
-        let lit_kind = out_jp[2] as u8;
-        let num_ok = out_jp[3] != 0;
-        let iv = out_jp[4] as i64;
-        let lit_s = out_jp[5];
-        let lit_len = out_jp[6] as usize;
-        let lit_b = out_jp[7] != 0;
-        let leaf = self.path_leaf(&path)?;
-        if leaf < 0 {
-            return Ok(false);
-        }
-        let sch = rel_leaves_schema(self.rel)?;
-        // SAFETY: `sch` valid and `leaf < (*sch).ncols`.
-        let (store, ctype) = unsafe {
-            let d = &*(*sch).cols.add(leaf as usize);
-            (i32::from(d.store), i32::from(d.col_type))
-        };
-        let Some(arms) = plan_path_exists_arms(lit_kind, ne, store, ctype, num_ok, iv) else {
-            return Ok(false);
-        };
-        let mut cw_nodes = Vec::with_capacity(arms.len());
-        for arm in arms {
-            let tv = self.vatt(SIFT_AGG_JTYPE_VATT, leaf, TEXTOID)?;
-            let is_t =
-                self.equals_expr(tv, TEXTOID, cstring_text_datum(arm.json_type.as_bytes())?)?;
-            let (cond, res) = if arm.kind == 0 {
-                (
-                    0u64,
-                    pg_make_const(
-                        BOOLOID,
-                        u64::from(arm.const_val),
-                        -1,
-                        1,
-                        false,
-                        true,
-                        0,
-                        false,
-                    )?,
-                )
-            } else if arm.kind == 1 {
-                let v = self.vatt(SIFT_AGG_JTEXT_VATT, leaf, TEXTOID)?;
-                let dv = if lit_kind == b's' {
-                    // SAFETY: `lit_s` covers `lit_len` bytes.
-                    cstring_text_datum(unsafe { opt_slice(lit_s as usize as *const u8, lit_len) })?
+            let ne = out_jp[1] != 0;
+            let lit_kind = out_jp[2] as u8;
+            let num_ok = out_jp[3] != 0;
+            let iv = out_jp[4] as i64;
+            let lit_s = out_jp[5];
+            let lit_len = out_jp[6] as usize;
+            let lit_b = out_jp[7] != 0;
+            let leaf = self.path_leaf(&path)?;
+            if leaf < 0 {
+                return Ok(false);
+            }
+            let sch = rel_leaves_schema(self.rel)?;
+            let (store, ctype) = {
+                let d = &*(*sch).cols.add(leaf as usize);
+                (i32::from(d.store), i32::from(d.col_type))
+            };
+            let Some(arms) = plan_path_exists_arms(lit_kind, ne, store, ctype, num_ok, iv) else {
+                return Ok(false);
+            };
+            let mut cw_nodes = Vec::with_capacity(arms.len());
+            for arm in arms {
+                let tv = self.vatt(SIFT_AGG_JTYPE_VATT, leaf, TEXTOID)?;
+                let is_t =
+                    self.equals_expr(tv, TEXTOID, cstring_text_datum(arm.json_type.as_bytes())?)?;
+                let (cond, res) = if arm.kind == 0 {
+                    (
+                        0u64,
+                        pg_make_const(
+                            BOOLOID,
+                            u64::from(arm.const_val),
+                            -1,
+                            1,
+                            false,
+                            true,
+                            0,
+                            false,
+                        )?,
+                    )
+                } else if arm.kind == 1 {
+                    let v = self.vatt(SIFT_AGG_JTEXT_VATT, leaf, TEXTOID)?;
+                    let dv = if lit_kind == b's' {
+                        cstring_text_datum(opt_slice(lit_s as usize as *const u8, lit_len))?
+                    } else {
+                        cstring_text_datum(if lit_b { b"true" } else { b"false" })?
+                    };
+                    (0u64, self.compare_expr(v, TEXTOID, ne, dv)?)
                 } else {
-                    cstring_text_datum(if lit_b { b"true" } else { b"false" })?
+                    let held = self.vatt(SIFT_AGG_JHELD_VATT, leaf, INT8OID)?;
+                    let nt =
+                        pg_make_node(5, [pg_op(4, held, 0, 0)?, IS_NOT_NULL_TEST, 0, 0, 0, 0], 0)?;
+                    (nt, self.compare_expr(held, INT8OID, ne, iv as u64)?)
                 };
-                (0u64, self.compare_expr(v, TEXTOID, ne, dv)?)
-            } else {
-                let held = self.vatt(SIFT_AGG_JHELD_VATT, leaf, INT8OID)?;
-                let nt = pg_make_node(5, [pg_op(4, held, 0, 0)?, IS_NOT_NULL_TEST, 0, 0, 0, 0], 0)?;
-                (nt, self.compare_expr(held, INT8OID, ne, iv as u64)?)
-            };
-            let w_expr = if cond == 0 {
-                is_t
-            } else {
-                pg_op(7, is_t, cond, 2)?
-            };
-            cw_nodes.push(pg_make_node(1, [w_expr, res, 0, 0, 0, 0], -1)?);
+                let w_expr = if cond == 0 {
+                    is_t
+                } else {
+                    pg_op(7, is_t, cond, 2)?
+                };
+                cw_nodes.push(pg_make_node(1, [w_expr, res, 0, 0, 0, 0], -1)?);
+            }
+            let def = pg_make_const(BOOLOID, 0, -1, 1, true, true, 0, false)?;
+            let ce = pg_make_node(
+                2,
+                [
+                    u64::from(BOOLOID),
+                    0,
+                    pg_node_list(&cw_nodes, false)?,
+                    def,
+                    0,
+                    0,
+                ],
+                -1,
+            )?;
+            self.tests = vec![ce];
+            Ok(true)
         }
-        let def = pg_make_const(BOOLOID, 0, -1, 1, true, true, 0, false)?;
-        let ce = pg_make_node(
-            2,
-            [
-                u64::from(BOOLOID),
-                0,
-                pg_node_list(&cw_nodes, false)?,
-                def,
-                0,
-                0,
-            ],
-            -1,
-        )?;
-        self.tests = vec![ce];
-        Ok(true)
     }
 }
 

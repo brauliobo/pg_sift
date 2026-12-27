@@ -311,32 +311,32 @@ pub unsafe extern "C" fn sift_sip_probe_granule(
     zmax: i64,
     st: *mut CSiftSipStats,
 ) -> bool {
-    // SAFETY: null-checked; caller guarantees valid `sip`.
-    let Some(f) = (unsafe { sip.as_ref() }) else {
-        return true;
-    };
-    let flags = f.state_flags.load(Ordering::Acquire);
-    // SAFETY: `sip` has `f.n_blocks` SBBF blocks.
-    let blocks = unsafe { sip_blocks_slice(sip, f.n_blocks) };
-    let Some(keep) = sip_probe_granule_eval(
-        flags,
-        f.hash_only.load(Ordering::Relaxed),
-        f.min_key.load(Ordering::Relaxed),
-        f.max_key.load(Ordering::Relaxed),
-        &f.exact_keys[..usize::from(f.n_exact)],
-        blocks,
-        f.n_blocks,
-        zmin,
-        zmax,
-    ) else {
-        return true;
-    };
-    // SAFETY: `st` is null-checked before writing.
-    if let Some(s) = unsafe { st.as_mut() } {
-        s.granules_probed += 1;
-        s.granules_pruned += u64::from(!keep);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(f) = sip.as_ref() else {
+            return true;
+        };
+        let flags = f.state_flags.load(Ordering::Acquire);
+        let blocks = sip_blocks_slice(sip, f.n_blocks);
+        let Some(keep) = sip_probe_granule_eval(
+            flags,
+            f.hash_only.load(Ordering::Relaxed),
+            f.min_key.load(Ordering::Relaxed),
+            f.max_key.load(Ordering::Relaxed),
+            &f.exact_keys[..usize::from(f.n_exact)],
+            blocks,
+            f.n_blocks,
+            zmin,
+            zmax,
+        ) else {
+            return true;
+        };
+        if let Some(s) = st.as_mut() {
+            s.granules_probed += 1;
+            s.granules_pruned += u64::from(!keep);
+        }
+        keep
     }
-    keep
 }
 
 #[inline]
@@ -359,98 +359,90 @@ pub unsafe extern "C" fn sift_sip_probe_vec(
     io_mask: *mut u64,
     st: *mut CSiftSipStats,
 ) -> u16 {
-    // SAFETY: null-checked pointers; caller guarantees `io_mask` covers `nw` words and `keys.data` covers `n` items.
-    let (Some(f), Some(kv), st_opt) = (unsafe { sip.as_ref() }, unsafe { keys.as_ref() }, unsafe {
-        st.as_mut()
-    }) else {
-        return 0;
-    };
-    if io_mask.is_null() {
-        return 0;
-    }
-    let n = usize::from(kv.len).min(VEC_LEN);
-    let nw = n.div_ceil(64);
-    // SAFETY: `io_mask` holds `nw` writable words; `kv.valid` holds `nw` readable words when non-null.
-    let (mask, rows_in) = unsafe {
-        let mask = opt_slice_mut(io_mask, nw);
-        let ri = if !kv.all_valid && !kv.valid.is_null() {
-            sip_mask_and_valid(mask, opt_slice(kv.valid, nw))
-        } else {
-            sip_mask_popcount(mask)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(f), Some(kv), st_opt) = (sip.as_ref(), keys.as_ref(), st.as_mut()) else {
+            return 0;
         };
-        (mask, ri)
-    };
+        if io_mask.is_null() {
+            return 0;
+        }
+        let n = usize::from(kv.len).min(VEC_LEN);
+        let nw = n.div_ceil(64);
+        let (mask, rows_in) = {
+            let mask = opt_slice_mut(io_mask, nw);
+            let ri = if !kv.all_valid && !kv.valid.is_null() {
+                sip_mask_and_valid(mask, opt_slice(kv.valid, nw))
+            } else {
+                sip_mask_popcount(mask)
+            };
+            (mask, ri)
+        };
 
-    let flags = f.state_flags.load(Ordering::Acquire);
-    if (flags & SIP_FLAG_READY) == 0 {
-        return record_rows(st_opt, rows_in, rows_in);
-    }
-    if (flags & SIP_FLAG_EMPTY) != 0 {
-        mask.fill(0);
-        return record_rows(st_opt, rows_in, 0);
-    }
-
-    // SAFETY: `sip` holds `f.n_blocks` SBBF blocks.
-    let blocks = unsafe { sip_blocks_slice(sip, f.n_blocks) };
-
-    if kv.r#type == SVEC_STRVIEW || kv.r#type == SVEC_DATUM {
-        if (flags & SIP_FLAG_HAS_BLOOM) == 0 {
+        let flags = f.state_flags.load(Ordering::Acquire);
+        if (flags & SIP_FLAG_READY) == 0 {
             return record_rows(st_opt, rows_in, rows_in);
         }
-        let left = if kv.r#type == SVEC_STRVIEW {
-            // SAFETY: `kv.data` holds `n` readable `CSiftStrView` elements.
-            let svs = unsafe { opt_slice(kv.data.cast::<CSiftStrView>(), n) };
-            sip_filter_bits(mask, n, |r| {
-                // SAFETY: row `r` is valid so `svs[r]` holds valid bytes.
-                let h = hash1(hash_lenpfx(unsafe { svs[r].as_bytes() }));
-                sbbf_probe_words(blocks, f.n_blocks, h)
-            })
-        } else {
-            // SAFETY: `kv.data` holds `n` readable `usize` PG UUID datum pointers.
-            let datums = unsafe { opt_slice(kv.data.cast::<usize>(), n) };
-            sip_filter_bits(mask, n, |r| {
-                let uuid_ptr = datums[r] as *const u8;
-                // SAFETY: valid non-null PG UUID datum holds `UUID_LEN` readable bytes.
-                let h = hash_bytes(unsafe { opt_slice(uuid_ptr, UUID_LEN) });
-                sbbf_probe_words(blocks, f.n_blocks, h)
-            })
-        };
-        return record_rows(st_opt, rows_in, left);
-    }
+        if (flags & SIP_FLAG_EMPTY) != 0 {
+            mask.fill(0);
+            return record_rows(st_opt, rows_in, 0);
+        }
 
-    let min_key = f.min_key.load(Ordering::Relaxed);
-    let max_key = f.max_key.load(Ordering::Relaxed);
-    let exact = &f.exact_keys[..usize::from(f.n_exact)];
-    let left = if kv.r#type == SVEC_I32 {
-        // SAFETY: `kv.data` holds `n` readable `i32`s.
-        let xs = unsafe { opt_slice(kv.data.cast::<i32>(), n) };
-        sip_probe_ints_mask(
-            flags,
-            min_key,
-            max_key,
-            exact,
-            blocks,
-            f.n_blocks,
-            mask,
-            n,
-            |r| i64::from(xs[r]),
-        )
-    } else {
-        // SAFETY: `kv.data` holds `n` readable `i64`s.
-        let xs = unsafe { opt_slice(kv.data.cast::<i64>(), n) };
-        sip_probe_ints_mask(
-            flags,
-            min_key,
-            max_key,
-            exact,
-            blocks,
-            f.n_blocks,
-            mask,
-            n,
-            |r| xs[r],
-        )
-    };
-    record_rows(st_opt, rows_in, left)
+        let blocks = sip_blocks_slice(sip, f.n_blocks);
+
+        if kv.r#type == SVEC_STRVIEW || kv.r#type == SVEC_DATUM {
+            if (flags & SIP_FLAG_HAS_BLOOM) == 0 {
+                return record_rows(st_opt, rows_in, rows_in);
+            }
+            let left = if kv.r#type == SVEC_STRVIEW {
+                let svs = opt_slice(kv.data.cast::<CSiftStrView>(), n);
+                sip_filter_bits(mask, n, |r| {
+                    let h = hash1(hash_lenpfx(svs[r].as_bytes()));
+                    sbbf_probe_words(blocks, f.n_blocks, h)
+                })
+            } else {
+                let datums = opt_slice(kv.data.cast::<usize>(), n);
+                sip_filter_bits(mask, n, |r| {
+                    let uuid_ptr = datums[r] as *const u8;
+                    let h = hash_bytes(opt_slice(uuid_ptr, UUID_LEN));
+                    sbbf_probe_words(blocks, f.n_blocks, h)
+                })
+            };
+            return record_rows(st_opt, rows_in, left);
+        }
+
+        let min_key = f.min_key.load(Ordering::Relaxed);
+        let max_key = f.max_key.load(Ordering::Relaxed);
+        let exact = &f.exact_keys[..usize::from(f.n_exact)];
+        let left = if kv.r#type == SVEC_I32 {
+            let xs = opt_slice(kv.data.cast::<i32>(), n);
+            sip_probe_ints_mask(
+                flags,
+                min_key,
+                max_key,
+                exact,
+                blocks,
+                f.n_blocks,
+                mask,
+                n,
+                |r| i64::from(xs[r]),
+            )
+        } else {
+            let xs = opt_slice(kv.data.cast::<i64>(), n);
+            sip_probe_ints_mask(
+                flags,
+                min_key,
+                max_key,
+                exact,
+                blocks,
+                f.n_blocks,
+                mask,
+                n,
+                |r| xs[r],
+            )
+        };
+        record_rows(st_opt, rows_in, left)
+    }
 }
 
 #[inline]
@@ -472,41 +464,40 @@ pub unsafe extern "C" fn sift_sip_probe_vec_adapt(
     keys: *const CSiftVec,
     io_mask: *mut u64,
 ) -> u16 {
-    // SAFETY: null-checked pointers.
-    let Some(st) = (unsafe { ps.as_mut() }) else {
-        return 0;
-    };
-    if sip.is_null() || keys.is_null() || io_mask.is_null() {
-        return 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(st) = ps.as_mut() else {
+            return 0;
+        };
+        if sip.is_null() || keys.is_null() || io_mask.is_null() {
+            return 0;
+        }
+        let rows_in = {
+            let n = usize::from((*keys).len).min(VEC_LEN);
+            sip_mask_popcount(opt_slice(io_mask, n.div_ceil(64)))
+        };
+        if st.vec_disabled && !st.reprobing {
+            return rows_in;
+        }
+        let left = sift_sip_probe_vec(sip, keys, io_mask, &mut st.stats);
+        if sip_adapt_update_batch(
+            rows_in,
+            left,
+            &mut st.ewma_hit_rate,
+            &mut st.batches_probed,
+            st.reprobing,
+            &mut st.reprobe_in,
+            &mut st.reprobe_out,
+            &mut st.vec_disabled,
+            &mut st.granules_skipped_probe,
+            &mut st.auto_disables,
+            SIP_ADAPT_WARMUP_BATCHES,
+            SIP_DISABLE_HIT_RATE,
+        ) {
+            set_adapt_op_disabled(st.op, true);
+        }
+        left
     }
-    // SAFETY: `keys` is valid and `io_mask` covers `nw` words.
-    let rows_in = unsafe {
-        let n = usize::from((*keys).len).min(VEC_LEN);
-        sip_mask_popcount(opt_slice(io_mask, n.div_ceil(64)))
-    };
-    if st.vec_disabled && !st.reprobing {
-        return rows_in;
-    }
-    // SAFETY: forwards valid pointers; `&mut st.stats` does not alias `sip`, `keys`, or `io_mask`.
-    let left = unsafe { sift_sip_probe_vec(sip, keys, io_mask, &mut st.stats) };
-    if sip_adapt_update_batch(
-        rows_in,
-        left,
-        &mut st.ewma_hit_rate,
-        &mut st.batches_probed,
-        st.reprobing,
-        &mut st.reprobe_in,
-        &mut st.reprobe_out,
-        &mut st.vec_disabled,
-        &mut st.granules_skipped_probe,
-        &mut st.auto_disables,
-        SIP_ADAPT_WARMUP_BATCHES,
-        SIP_DISABLE_HIT_RATE,
-    ) {
-        // SAFETY: `st.op` is null-checked inside helper.
-        unsafe { set_adapt_op_disabled(st.op, true) };
-    }
-    left
 }
 
 /// Updates adaptive SIP state at granule end (`sift_sip_adapt_granule_end`).

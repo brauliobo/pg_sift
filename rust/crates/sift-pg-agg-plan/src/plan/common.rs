@@ -63,37 +63,36 @@ pub unsafe fn host_regrow_in<T>(
     need: u32,
     first_cap: u32,
 ) {
-    if need <= *cap {
-        return;
-    }
-    let mut ncap = if *cap != 0 {
-        cap.saturating_mul(2)
-    } else {
-        first_cap
-    };
-    while ncap < need {
-        ncap = ncap.saturating_mul(2);
-    }
-    let bytes = (ncap as usize) * size_of::<T>();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_host_alloc` allocates in `cxt` wrapped in `SIFT_HOST_TRY`.
-    let raw =
-        unsafe { sift_host_alloc(cxt, ptr::null_mut(), bytes, align_of::<T>(), false, &mut eb) }
-            .cast::<T>();
-    if raw.is_null() {
-        return;
-    }
-    let old = *buf;
-    if !old.is_null() {
-        if len > 0 {
-            // SAFETY: `old` holds `len <= *cap < ncap` initialized elements.
-            unsafe { ptr::copy_nonoverlapping(old, raw, len as usize) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if need <= *cap {
+            return;
         }
-        // SAFETY: `old` was allocated by `sift_host_alloc`.
-        unsafe { sift_host_free(old) };
+        let mut ncap = if *cap != 0 {
+            cap.saturating_mul(2)
+        } else {
+            first_cap
+        };
+        while ncap < need {
+            ncap = ncap.saturating_mul(2);
+        }
+        let bytes = (ncap as usize) * size_of::<T>();
+        let mut eb = SiftErrBuf::zeroed();
+        let raw = sift_host_alloc(cxt, ptr::null_mut(), bytes, align_of::<T>(), false, &mut eb)
+            .cast::<T>();
+        if raw.is_null() {
+            return;
+        }
+        let old = *buf;
+        if !old.is_null() {
+            if len > 0 {
+                ptr::copy_nonoverlapping(old, raw, len as usize);
+            }
+            sift_host_free(old);
+        }
+        *buf = raw;
+        *cap = ncap;
     }
-    *buf = raw;
-    *cap = ncap;
 }
 
 /// Runs a fallible Rust body from an exported `extern "C"` entrypoint with
@@ -107,9 +106,7 @@ where
     let body = |eb| unsafe { crate::guard::run_ffi(eb, || f()) };
     // SAFETY: `f` runs inside `ffi_guard!` and drops all Rust locals before
     // `pg_rs_call` invokes `sift_pg_raise_status` on any non-Ok status.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), body);
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), body) };
 }
 
 /// Runs a fallible Rust body returning a `Copy` (no-`Drop`) value from an
@@ -129,9 +126,7 @@ where
     };
     // SAFETY: `out` is `Copy` (no `Drop`); `f` drops all Rust locals before
     // `pg_rs_call` raises on any non-Ok status.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), body);
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), body) };
     out
 }
 

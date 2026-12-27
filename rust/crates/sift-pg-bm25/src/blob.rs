@@ -55,20 +55,18 @@ pub unsafe extern "C" fn sift_blob_kind(blob: *const u8) -> c_int {
 /// # Safety
 /// `blob` must point to a valid padded blob; `err_out` must be writable.
 pub unsafe extern "C" fn sift_rs_blob_n(blob: *const u8, err_out: *mut *const c_char) -> u32 {
-    // SAFETY: `err_out` is writable.
-    unsafe { *err_out = ptr::null() };
-    // SAFETY: caller guarantees `blob` is readable.
-    if unsafe { sift_blob_kind(blob) } == SIFT_GROUPED {
-        // SAFETY: GROUPED header has count at bytes 4..8.
-        return unsafe { ld32(blob.add(4)) };
-    }
-    // SAFETY: LIST count varint starts at byte 2 and blob is padded with zeros.
-    match unsafe { get_varint_padded(blob.add(2)) } {
-        Ok((n, _)) => n as u32,
-        Err(msg) => {
-            // SAFETY: `err_out` is writable.
-            unsafe { *err_out = msg };
-            0
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *err_out = ptr::null();
+        if sift_blob_kind(blob) == SIFT_GROUPED {
+            return ld32(blob.add(4));
+        }
+        match get_varint_padded(blob.add(2)) {
+            Ok((n, _)) => n as u32,
+            Err(msg) => {
+                *err_out = msg;
+                0
+            }
         }
     }
 }
@@ -103,35 +101,33 @@ pub unsafe extern "C" fn sift_encode(
     o: *const SiftEncOpts,
     out: *mut u8,
 ) -> usize {
-    let opts = if o.is_null() {
-        SiftEncOpts::default()
-    } else {
-        // SAFETY: `o` is non-null and points to a valid `SiftEncOpts`.
-        unsafe { *o }
-    };
-    let enc_opts = encode_opts_from_c(opts);
-    let nu = n as usize;
-    // SAFETY: caller guarantees `t[..nu]` is readable.
-    let tids = unsafe { crate::guard::opt_slice(t, nu) };
-    let tf_slice = if tf.is_null() {
-        None
-    } else {
-        // SAFETY: caller guarantees `tf[..nu]` is readable when non-null.
-        Some(unsafe { slice::from_raw_parts(tf, nu) })
-    };
-    if out.is_null() {
-        return encode_blob_size(tids, tf_slice, &enc_opts);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let opts = if o.is_null() {
+            SiftEncOpts::default()
+        } else {
+            *o
+        };
+        let enc_opts = encode_opts_from_c(opts);
+        let nu = n as usize;
+        let tids = crate::guard::opt_slice(t, nu);
+        let tf_slice = if tf.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(tf, nu))
+        };
+        if out.is_null() {
+            return encode_blob_size(tids, tf_slice, &enc_opts);
+        }
+        let ub_slice = if ub.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(ub, nu))
+        };
+        let encoded = encode_blob(tids, tf_slice, ub_slice, &enc_opts);
+        slice::from_raw_parts_mut(out, encoded.len()).copy_from_slice(&encoded);
+        encoded.len()
     }
-    let ub_slice = if ub.is_null() {
-        None
-    } else {
-        // SAFETY: caller guarantees `ub[..nu]` is readable when non-null.
-        Some(unsafe { slice::from_raw_parts(ub, nu) })
-    };
-    let encoded = encode_blob(tids, tf_slice, ub_slice, &enc_opts);
-    // SAFETY: caller guarantees `out` has room for `encoded.len()` bytes.
-    unsafe { slice::from_raw_parts_mut(out, encoded.len()) }.copy_from_slice(&encoded);
-    encoded.len()
 }
 
 /// Encodes `t[..n]` as a LIST blob.

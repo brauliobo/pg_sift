@@ -66,8 +66,8 @@ thread_local! {
 }
 
 #[inline]
-unsafe fn ledger_get() -> *mut CAdmitLedger {
-    unsafe { (super::leaf_queries::shm_ledger_get() as usize as *mut core::ffi::c_void).cast() }
+fn ledger_get() -> *mut CAdmitLedger {
+    (super::leaf_queries::shm_ledger_get() as usize as *mut core::ffi::c_void).cast()
 }
 
 #[inline]
@@ -82,9 +82,7 @@ fn ensure_exit_hook() {
         }
     });
     if let Some(g) = need {
-        unsafe {
-            super::leaf_queries::shm_ensure_exit(i64::from(g));
-        }
+        super::leaf_queries::shm_ensure_exit(i64::from(g));
     }
 }
 
@@ -105,9 +103,7 @@ pub extern "C" fn sift_shm_exit_after_connect() {
         }
     });
     if let Some(g) = next {
-        unsafe {
-            super::leaf_queries::shm_exit_after_conn(i64::from(g));
-        }
+        super::leaf_queries::shm_exit_after_conn(i64::from(g));
     }
 }
 
@@ -163,8 +159,8 @@ pub unsafe extern "C" fn sift_shm_register_dsa_exit(func: PgOnExitCb, arg: usize
     });
 }
 
-unsafe fn return_credits(include_cache: bool) {
-    let l = unsafe { ledger_get() };
+fn return_credits(include_cache: bool) {
+    let l = ledger_get();
     if l.is_null() {
         return;
     }
@@ -195,10 +191,10 @@ unsafe fn return_credits(include_cache: bool) {
 }
 
 unsafe extern "C" fn return_credits_exit_cb(_code: c_int, arg: usize) {
-    unsafe { return_credits(arg != 0) };
+    return_credits(arg != 0);
 }
 
-pub(crate) unsafe fn sift_crt_shm_before_exit_dispatch(code: c_int, gen_arg: c_int) {
+pub(crate) fn sift_crt_shm_before_exit_dispatch(code: c_int, gen_arg: c_int) {
     let expected = BUDGET.with(|c| c.borrow().exit_gen);
     if gen_arg != expected {
         return;
@@ -226,15 +222,15 @@ pub(crate) unsafe fn sift_crt_shm_before_exit_dispatch(code: c_int, gen_arg: c_i
             unsafe { (cb.func)(code, cb.arg) };
         }
     }
-    unsafe { return_credits(true) };
+    return_credits(true);
 }
 
-pub(crate) unsafe fn sift_crt_shm_budget_xact_end() {
+pub(crate) fn sift_crt_shm_budget_xact_end() {
     let lim = sift_shm_server_memory_limit();
-    unsafe { return_credits(lim == 0) };
+    return_credits(lim == 0);
 }
 
-pub(crate) unsafe fn sift_crt_shm_max_mem_assign(newval: c_int) {
+pub(crate) fn sift_crt_shm_max_mem_assign(newval: c_int) {
     let new_limit = sift_rs_admit_limit_bytes(newval);
     let (local_cache, reclaim) = BUDGET.with(|c| {
         let s = c.borrow();
@@ -243,7 +239,7 @@ pub(crate) unsafe fn sift_crt_shm_max_mem_assign(newval: c_int) {
     if local_cache == 0 {
         return;
     }
-    let l = unsafe { ledger_get() };
+    let l = ledger_get();
     if new_limit == 0 {
         if !l.is_null() {
             unsafe {
@@ -269,7 +265,7 @@ pub(crate) unsafe fn sift_crt_shm_max_mem_assign(newval: c_int) {
 }
 
 pub unsafe fn sift_shm_budget_define_gucs() {
-    unsafe { super::leaf_op_par::init_shm_budget() };
+    super::leaf_op_par::init_shm_budget();
 }
 
 #[unsafe(no_mangle)]
@@ -280,7 +276,7 @@ pub extern "C" fn sift_shm_server_memory_limit() -> usize {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_shm_server_memory_used() -> usize {
-    let l = unsafe { ledger_get() };
+    let l = ledger_get();
     if l.is_null() {
         0
     } else {
@@ -294,7 +290,7 @@ pub extern "C" fn sift_shm_mem_pressure(extra: usize) -> c_int {
     if limit == 0 {
         return 0; // SIFT_ADMIT_OK
     }
-    if unsafe { ledger_get() }.is_null() {
+    if ledger_get().is_null() {
         return 2; // SIFT_ADMIT_DENY
     }
     c_int::from(sift_rs_admit_pressure(
@@ -304,27 +300,27 @@ pub extern "C" fn sift_shm_mem_pressure(extra: usize) -> c_int {
     ))
 }
 
-unsafe fn reserve_bytes(bytes: usize, limit: usize, count_denial: bool) -> bool {
-    let l = unsafe { ledger_get() };
-    if l.is_null() {
-        return false;
-    }
-    let need_reg = BUDGET.with(|c| {
-        let mut s = c.borrow_mut();
-        if !s.exit_registered {
-            s.exit_registered = true;
-            true
-        } else {
-            false
+fn reserve_bytes(bytes: usize, limit: usize, count_denial: bool) -> bool {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let l = ledger_get();
+        if l.is_null() {
+            return false;
         }
-    });
-    if need_reg {
-        unsafe {
+        let need_reg = BUDGET.with(|c| {
+            let mut s = c.borrow_mut();
+            if !s.exit_registered {
+                s.exit_registered = true;
+                true
+            } else {
+                false
+            }
+        });
+        if need_reg {
             sift_shm_register_before_exit(return_credits_exit_cb, 1);
             super::leaf_queries::shm_budget_reg_xact();
         }
-    }
-    unsafe {
+
         super::runtime::sift_r3_host_xact_touch();
         super::leaf_q::phase_visit(29); // take_bytes_visits
         sift_rs_admit_take_bytes(
@@ -355,13 +351,13 @@ pub unsafe extern "C" fn sift_shm_mem_admit(bytes: usize) -> bool {
     if let Some(rc) = reclaim
         && local_cache > 0
     {
-        if !unsafe { reserve_bytes(bytes, limit, false) } {
+        if !reserve_bytes(bytes, limit, false) {
             unsafe { rc() };
-            if !unsafe { reserve_bytes(bytes, limit, true) } {
+            if !reserve_bytes(bytes, limit, true) {
                 return false;
             }
         }
-    } else if !unsafe { reserve_bytes(bytes, limit, true) } {
+    } else if !reserve_bytes(bytes, limit, true) {
         return false;
     }
     BUDGET.with(|c| c.borrow_mut().local_admitted += bytes as i64);
@@ -388,7 +384,7 @@ pub unsafe extern "C" fn sift_shm_mem_release(bytes: usize) {
     if admitted <= 0 {
         return;
     }
-    let l = unsafe { ledger_get() };
+    let l = ledger_get();
     if l.is_null() {
         return;
     }
@@ -403,11 +399,11 @@ pub unsafe fn sift_shm_backend_cache_reserve(mut bytes: usize) -> bool {
         bytes = 0;
     }
     let cur = BUDGET.with(|c| c.borrow().local_backend_cache);
-    if bytes > cur && !unsafe { reserve_bytes(bytes - cur, limit, true) } {
+    if bytes > cur && !reserve_bytes(bytes - cur, limit, true) {
         return false;
     }
     if bytes < cur {
-        let l = unsafe { ledger_get() };
+        let l = ledger_get();
         if !l.is_null() {
             unsafe {
                 sift_rs_admit_sub_sat(

@@ -132,8 +132,7 @@ pub unsafe extern "C" fn sift_xid_horizon_status(c: *mut CXidHorizonCache, xid: 
     let c = unsafe { &mut *c };
     let idx = slot_of(&mut c.slots, xid);
     if c.slots[idx].xid != xid {
-        // SAFETY: host helper queries TransactionIdIsInProgress / TransactionIdDidCommit.
-        let status = unsafe { sift_r3_host_xid_foreign_status(xid) };
+        let status = sift_r3_host_xid_foreign_status(xid);
         let st = if status == SIFT_XSTAT_RUNNING {
             SIFT_H_RUNNING
         } else if status == SIFT_XSTAT_COMMITTED {

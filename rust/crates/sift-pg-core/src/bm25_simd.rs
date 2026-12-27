@@ -183,18 +183,18 @@ pub(crate) unsafe fn st8(p: *mut u8, x: u64) {
 
 #[inline(always)]
 pub(crate) unsafe fn ld_upto8(p: *const u8, end: *const u8) -> u64 {
-    // SAFETY: caller guarantees `p <= end` in the same allocation.
-    let avail = unsafe { end.offset_from(p) };
-    if avail >= 8 {
-        // SAFETY: `avail >= 8`.
-        return unsafe { ld8(p) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let avail = end.offset_from(p);
+        if avail >= 8 {
+            return ld8(p);
+        }
+        let mut buf = [0u8; 8];
+        if avail > 0 {
+            ptr::copy_nonoverlapping(p, buf.as_mut_ptr(), avail as usize);
+        }
+        u64::from_le_bytes(buf)
     }
-    let mut buf = [0u8; 8];
-    if avail > 0 {
-        // SAFETY: `0 < avail < 8`, `p` readable for `avail` bytes.
-        unsafe { ptr::copy_nonoverlapping(p, buf.as_mut_ptr(), avail as usize) };
-    }
-    u64::from_le_bytes(buf)
 }
 
 #[inline(always)]
@@ -366,22 +366,21 @@ pub(crate) unsafe fn grp_and2_inline<F>(
 ) where
     F: FnMut(*mut u8, *const u8, *const u8, u32) -> bool,
 {
-    // SAFETY: caller guarantees valid `a`, `b`, and optional 4-word `m`.
-    let (gid, wa, wb, a_pages, b_pages, a_off, b_off) = unsafe { grp_pair_meta(a, b) };
-    // SAFETY: caller guarantees `m` is null or 4 readable u64s.
-    let mask_words = unsafe { load_mask4(m) };
-    let w = wa.min(wb);
-    let mut pages = [0u64; 4];
-    let (mut ra, mut rb, mut k) = (0u32, 0u32, 0u32);
-    for j in 0..4usize {
-        let (pa, pb) = (a_pages[j], b_pages[j]);
-        let mut mm = pa & pb & mask_words[j];
-        while mm != 0 {
-            let bit = mm & mm.wrapping_neg();
-            let ia = ra + (pa & (bit - 1)).count_ones();
-            let ib = rb + (pb & (bit - 1)).count_ones();
-            // SAFETY: `ia`/`ib` are valid page indices in `a_off`/`b_off`; `k <= ia`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (gid, wa, wb, a_pages, b_pages, a_off, b_off) = grp_pair_meta(a, b);
+        let mask_words = load_mask4(m);
+        let w = wa.min(wb);
+        let mut pages = [0u64; 4];
+        let (mut ra, mut rb, mut k) = (0u32, 0u32, 0u32);
+        for j in 0..4usize {
+            let (pa, pb) = (a_pages[j], b_pages[j]);
+            let mut mm = pa & pb & mask_words[j];
+            while mm != 0 {
+                let bit = mm & mm.wrapping_neg();
+                let ia = ra + (pa & (bit - 1)).count_ones();
+                let ib = rb + (pb & (bit - 1)).count_ones();
+
                 let xa = a_off.add((ia as usize) * (wa as usize));
                 let xb = b_off.add((ib as usize) * (wb as usize));
                 let dst = buf.add((k as usize) * (w as usize));
@@ -398,14 +397,14 @@ pub(crate) unsafe fn grp_and2_inline<F>(
                     k += 1;
                     pages[j] |= bit;
                 }
+
+                mm &= mm - 1;
             }
-            mm &= mm - 1;
+            ra += pa.count_ones();
+            rb += pb.count_ones();
         }
-        ra += pa.count_ones();
-        rb += pb.count_ones();
+        grp_set(o, gid, w, pages, buf);
     }
-    // SAFETY: `o` is valid writable `SiftGrp`.
-    unsafe { grp_set(o, gid, w, pages, buf) };
 }
 
 #[inline(always)]
@@ -418,19 +417,19 @@ pub(crate) unsafe fn grp_or2_inline<F>(
 ) where
     F: FnMut(*mut u8, *const u8, u32, *const u8, u32, u32),
 {
-    // SAFETY: caller guarantees valid `a` and `b`.
-    let (gid, wa, wb, a_pages, b_pages, a_off, b_off) = unsafe { grp_pair_meta(a, b) };
-    let w = wa.max(wb);
-    let mut pages = [0u64; 4];
-    let (mut ia, mut ib, mut k) = (0u32, 0u32, 0u32);
-    for j in 0..4usize {
-        let (pa, pb) = (a_pages[j], b_pages[j]);
-        pages[j] = pa | pb;
-        let mut mm = pa | pb;
-        while mm != 0 {
-            let bit = mm & mm.wrapping_neg();
-            // SAFETY: `ia`/`ib`/`k` stay within `a_off`/`b_off`/`buf`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (gid, wa, wb, a_pages, b_pages, a_off, b_off) = grp_pair_meta(a, b);
+        let w = wa.max(wb);
+        let mut pages = [0u64; 4];
+        let (mut ia, mut ib, mut k) = (0u32, 0u32, 0u32);
+        for j in 0..4usize {
+            let (pa, pb) = (a_pages[j], b_pages[j]);
+            pages[j] = pa | pb;
+            let mut mm = pa | pb;
+            while mm != 0 {
+                let bit = mm & mm.wrapping_neg();
+
                 let xa = if (pa & bit) != 0 {
                     let p = a_off.add((ia as usize) * (wa as usize));
                     ia += 1;
@@ -453,13 +452,13 @@ pub(crate) unsafe fn grp_or2_inline<F>(
                 } else {
                     or_wide(dst, xa, wa, xb, wb, w);
                 }
+
+                k += 1;
+                mm &= mm - 1;
             }
-            k += 1;
-            mm &= mm - 1;
         }
+        grp_set(o, gid, w, pages, buf);
     }
-    // SAFETY: `o` is valid writable `SiftGrp`.
-    unsafe { grp_set(o, gid, w, pages, buf) };
 }
 
 #[inline(always)]
@@ -472,18 +471,18 @@ pub(crate) unsafe fn grp_andnot_inline<F>(
 ) where
     F: FnMut(*mut u8, *const u8, *const u8, u32, u32) -> bool,
 {
-    // SAFETY: caller guarantees valid `a` and `b`.
-    let (gid, w, wb, a_pages, b_pages, a_off, b_off) = unsafe { grp_pair_meta(a, b) };
-    let wm = w.min(wb);
-    let mut pages = [0u64; 4];
-    let (mut ia, mut rb, mut k) = (0u32, 0u32, 0u32);
-    for j in 0..4usize {
-        let (pa, pb) = (a_pages[j], b_pages[j]);
-        let mut mm = pa;
-        while mm != 0 {
-            let bit = mm & mm.wrapping_neg();
-            // SAFETY: `ia`/`rb`/`k` stay within `a_off`/`b_off`/`buf`; `k <= ia`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (gid, w, wb, a_pages, b_pages, a_off, b_off) = grp_pair_meta(a, b);
+        let wm = w.min(wb);
+        let mut pages = [0u64; 4];
+        let (mut ia, mut rb, mut k) = (0u32, 0u32, 0u32);
+        for j in 0..4usize {
+            let (pa, pb) = (a_pages[j], b_pages[j]);
+            let mut mm = pa;
+            while mm != 0 {
+                let bit = mm & mm.wrapping_neg();
+
                 let xa = a_off.add((ia as usize) * (w as usize));
                 let xb = if (pb & bit) != 0 {
                     let ib = rb + (pb & (bit - 1)).count_ones();
@@ -506,14 +505,14 @@ pub(crate) unsafe fn grp_andnot_inline<F>(
                     k += 1;
                     pages[j] |= bit;
                 }
+
+                ia += 1;
+                mm &= mm - 1;
             }
-            ia += 1;
-            mm &= mm - 1;
+            rb += pb.count_ones();
         }
-        rb += pb.count_ones();
+        grp_set(o, gid, w, pages, buf);
     }
-    // SAFETY: `o` is valid writable `SiftGrp`.
-    unsafe { grp_set(o, gid, w, pages, buf) };
 }
 
 #[inline(always)]
@@ -557,41 +556,38 @@ pub(crate) unsafe fn grp_count_mask_inline<P>(
 where
     P: FnMut(*const u8, usize) -> u64,
 {
-    // SAFETY: caller guarantees valid `g` and optional 4-word `m`.
-    let grp = unsafe { &*g };
-    // SAFETY: caller guarantees `m` is null or 4 readable u64s.
-    let mw = unsafe { load_mask4(m) };
-    let w = grp.w;
-    let (mut c, mut r) = (0u64, 0u32);
-    for (j, &mj) in mw.iter().enumerate() {
-        let p = grp.pages[j];
-        let mm = p & mj;
-        let pc_p = p.count_ones();
-        if mm == p {
-            // SAFETY: `grp.off` covers `(r + pc_p) * w` bytes.
-            c += popcount_fn(
-                unsafe { grp.off.add((r as usize) * (w as usize)) },
-                (pc_p as usize) * (w as usize),
-            );
-        } else {
-            let mut rem = mm;
-            while rem != 0 {
-                let idx = r + (p & ((rem & rem.wrapping_neg()) - 1)).count_ones();
-                // SAFETY: `idx` is a valid page index in `grp.off`.
-                let ptr_row = unsafe { grp.off.add((idx as usize) * (w as usize)) };
-                c += if w <= 8 {
-                    // SAFETY: `ptr_row` readable for `w` bytes.
-                    u64::from(unsafe { ldn(ptr_row, w) }.count_ones())
-                } else {
-                    // SAFETY: `ptr_row` readable for `w` bytes.
-                    unsafe { popcount_words_inline(ptr_row, w as usize) }
-                };
-                rem &= rem - 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let grp = &*g;
+        let mw = load_mask4(m);
+        let w = grp.w;
+        let (mut c, mut r) = (0u64, 0u32);
+        for (j, &mj) in mw.iter().enumerate() {
+            let p = grp.pages[j];
+            let mm = p & mj;
+            let pc_p = p.count_ones();
+            if mm == p {
+                c += popcount_fn(
+                    grp.off.add((r as usize) * (w as usize)),
+                    (pc_p as usize) * (w as usize),
+                );
+            } else {
+                let mut rem = mm;
+                while rem != 0 {
+                    let idx = r + (p & ((rem & rem.wrapping_neg()) - 1)).count_ones();
+                    let ptr_row = grp.off.add((idx as usize) * (w as usize));
+                    c += if w <= 8 {
+                        u64::from(ldn(ptr_row, w).count_ones())
+                    } else {
+                        popcount_words_inline(ptr_row, w as usize)
+                    };
+                    rem &= rem - 1;
+                }
             }
+            r += pc_p;
         }
-        r += pc_p;
+        c
     }
-    c
 }
 
 #[inline(always)]
@@ -619,52 +615,47 @@ unsafe fn emit_tids_inline(x: *const u8, w: u32, blk: u64, out: *mut u64) -> u32
 
 #[inline(always)]
 pub(crate) unsafe fn grp_tids_inline(g: *const SiftGrp, m: *const u64, out: *mut u64) -> u32 {
-    // SAFETY: caller guarantees valid `g`, optional 4-word `m`, and writable `out`.
-    let grp = unsafe { &*g };
-    // SAFETY: caller guarantees `m` is null or 4 readable u64s.
-    let mw = unsafe { load_mask4(m) };
-    let w = grp.w;
-    let gbase = u64::from(grp.gid) << (SIFT_GROUP_SHIFT + 16);
-    let (mut r, mut n) = (0u32, 0u32);
-    for (j, &mj) in mw.iter().enumerate() {
-        let p = grp.pages[j];
-        let mm = p & mj;
-        if mm == p {
-            let mut rem = mm;
-            while rem != 0 {
-                let blk = gbase | (u64::from((j as u32) * 64 + rem.trailing_zeros()) << 16);
-                // SAFETY: `r` is a valid page index in `grp.off`; `out.add(n)` is writable.
-                n += unsafe {
-                    emit_tids_inline(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let grp = &*g;
+        let mw = load_mask4(m);
+        let w = grp.w;
+        let gbase = u64::from(grp.gid) << (SIFT_GROUP_SHIFT + 16);
+        let (mut r, mut n) = (0u32, 0u32);
+        for (j, &mj) in mw.iter().enumerate() {
+            let p = grp.pages[j];
+            let mm = p & mj;
+            if mm == p {
+                let mut rem = mm;
+                while rem != 0 {
+                    let blk = gbase | (u64::from((j as u32) * 64 + rem.trailing_zeros()) << 16);
+                    n += emit_tids_inline(
                         grp.off.add((r as usize) * (w as usize)),
                         w,
                         blk,
                         out.add(n as usize),
-                    )
-                };
-                r += 1;
-                rem &= rem - 1;
-            }
-        } else {
-            let mut rem = mm;
-            while rem != 0 {
-                let idx = r + (p & ((rem & rem.wrapping_neg()) - 1)).count_ones();
-                let blk = gbase | (u64::from((j as u32) * 64 + rem.trailing_zeros()) << 16);
-                // SAFETY: `idx` is a valid page index in `grp.off`; `out.add(n)` is writable.
-                n += unsafe {
-                    emit_tids_inline(
+                    );
+                    r += 1;
+                    rem &= rem - 1;
+                }
+            } else {
+                let mut rem = mm;
+                while rem != 0 {
+                    let idx = r + (p & ((rem & rem.wrapping_neg()) - 1)).count_ones();
+                    let blk = gbase | (u64::from((j as u32) * 64 + rem.trailing_zeros()) << 16);
+                    n += emit_tids_inline(
                         grp.off.add((idx as usize) * (w as usize)),
                         w,
                         blk,
                         out.add(n as usize),
-                    )
-                };
-                rem &= rem - 1;
+                    );
+                    rem &= rem - 1;
+                }
+                r += p.count_ones();
             }
-            r += p.count_ones();
         }
+        n
     }
-    n
 }
 
 #[inline(always)]
@@ -739,32 +730,31 @@ pub(crate) unsafe fn ef_rank_inline(
     h: u64,
     pos: *mut u64,
 ) -> u64 {
-    // SAFETY: caller guarantees `highs <= end` within one allocation and writable `pos`.
-    let bytes = unsafe { end.offset_from(highs) } as usize;
-    let nw = bytes.div_ceil(8);
-    let (mut zeros, mut ones) = (0u64, 0u64);
-    for wi in 0..nw {
-        // SAFETY: `highs.add(8 * wi) <= end`.
-        let w = unsafe { ld_upto8(highs.add(8 * wi), end) };
-        let mut z = !w;
-        let nz = u64::from(z.count_ones());
-        if zeros + nz >= h {
-            let mut r = h - zeros;
-            while r > 1 {
-                z &= z - 1;
-                r -= 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let bytes = end.offset_from(highs) as usize;
+        let nw = bytes.div_ceil(8);
+        let (mut zeros, mut ones) = (0u64, 0u64);
+        for wi in 0..nw {
+            let w = ld_upto8(highs.add(8 * wi), end);
+            let mut z = !w;
+            let nz = u64::from(z.count_ones());
+            if zeros + nz >= h {
+                let mut r = h - zeros;
+                while r > 1 {
+                    z &= z - 1;
+                    r -= 1;
+                }
+                let bit = z.trailing_zeros();
+                *pos = 64 * (wi as u64) + u64::from(bit);
+                return ones + u64::from((w & ((1u64 << bit) - 1)).count_ones());
             }
-            let bit = z.trailing_zeros();
-            // SAFETY: `pos` is valid writable u64.
-            unsafe { *pos = 64 * (wi as u64) + u64::from(bit) };
-            return ones + u64::from((w & ((1u64 << bit) - 1)).count_ones());
+            zeros += nz;
+            ones += 64 - nz;
         }
-        zeros += nz;
-        ones += 64 - nz;
+        *pos = 64 * (nw as u64);
+        ones
     }
-    // SAFETY: `pos` is valid writable u64.
-    unsafe { *pos = 64 * (nw as u64) };
-    ones
 }
 
 #[macro_export]

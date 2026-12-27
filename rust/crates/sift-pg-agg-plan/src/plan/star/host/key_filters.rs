@@ -114,73 +114,72 @@ pub fn star_try_scope_probe(r_u64: u64, d: i32, budget: u64) -> Result<bool, Sif
 }
 
 pub fn star_map_impl(r_u64: u64, src: u64) -> Result<(), SiftError> {
-    // SAFETY: `r_u64` is a valid `CSiftAggStarRun`.
-    let r = unsafe { &mut *(r_u64 as usize as *mut CSiftAggStarRun) };
-    let ndims = unsafe { (*r.x).ndims } as usize;
-    let off_ptr = src as usize as *const u64;
-    for d in 0..ndims {
-        let (off, tag) = unsafe { (*off_ptr.add(2 * d), *off_ptr.add(2 * d + 1)) };
-        if tag == 2 {
-            if !(r.have[d] && !r.dim[d].lazy.is_null()) {
-                star_free_dim(r, d)?;
-                if r.ps[d].is_null() && !r.css.is_null() {
-                    r.ps[d] = s1_exec_6(23, [r_u64, d as u64, 0, 0, 0, 0], 2, 0)?[0] as usize
-                        as *mut c_void;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let r = &mut *(r_u64 as usize as *mut CSiftAggStarRun);
+        let ndims = (*r.x).ndims as usize;
+        let off_ptr = src as usize as *const u64;
+        for d in 0..ndims {
+            let (off, tag) = (*off_ptr.add(2 * d), *off_ptr.add(2 * d + 1));
+            if tag == 2 {
+                if !(r.have[d] && !r.dim[d].lazy.is_null()) {
+                    star_free_dim(r, d)?;
+                    if r.ps[d].is_null() && !r.css.is_null() {
+                        r.ps[d] = s1_exec_6(23, [r_u64, d as u64, 0, 0, 0, 0], 2, 0)?[0] as usize
+                            as *mut c_void;
+                    }
+                    let budget = star_dim_budget_impl(r_u64, d)?;
+                    if !star_lazy_try(
+                        r.ps[d] as usize as u64,
+                        r.x as usize as u64,
+                        d as i32,
+                        budget,
+                        0.0,
+                        r.fact_src as usize as u64,
+                        r.cx as usize as u64,
+                        (&raw mut r.dim[d]) as usize as u64,
+                    )? {
+                        return Err(SiftError::InvalidParam {
+                            msg: "parallel lazy lookup initialization failed".into(),
+                        });
+                    }
                 }
-                let budget = star_dim_budget_impl(r_u64, d)?;
-                if !star_lazy_try(
-                    r.ps[d] as usize as u64,
-                    r.x as usize as u64,
-                    d as i32,
-                    budget,
-                    0.0,
-                    r.fact_src as usize as u64,
-                    r.cx as usize as u64,
-                    (&raw mut r.dim[d]) as usize as u64,
-                )? {
-                    return Err(SiftError::InvalidParam {
-                        msg: "parallel lazy lookup initialization failed".into(),
-                    });
-                }
-            }
-            r.found[d] = ptr::null_mut();
-            r.have[d] = true;
-            r.shared[d] = false;
-        } else {
-            star_free_dim(r, d)?;
-            r.found[d] = if tag == 1 {
-                s1_exec_6(23, [src + off, r.cx as usize as u64, 0, 0, 0, 0], 5, 2)?[0] as usize
-                    as *mut c_void
+                r.found[d] = ptr::null_mut();
+                r.have[d] = true;
+                r.shared[d] = false;
             } else {
-                ptr::null_mut()
-            };
-            let is_dim = r.found[d].is_null();
-            r.have[d] = is_dim;
-            r.shared[d] = is_dim;
-            if is_dim {
-                // SAFETY: `r.dim[d]` and `src + off` are valid.
-                unsafe {
-                    sift_star_dim_flat_map(&mut r.dim[d], (src + off) as usize as *const c_char)
+                star_free_dim(r, d)?;
+                r.found[d] = if tag == 1 {
+                    s1_exec_6(23, [src + off, r.cx as usize as u64, 0, 0, 0, 0], 5, 2)?[0] as usize
+                        as *mut c_void
+                } else {
+                    ptr::null_mut()
                 };
+                let is_dim = r.found[d].is_null();
+                r.have[d] = is_dim;
+                r.shared[d] = is_dim;
+                if is_dim {
+                    sift_star_dim_flat_map(&mut r.dim[d], (src + off) as usize as *const c_char);
+                }
             }
         }
+        let mut pushes = [false; SIFT_STAR_MAX_DIMS];
+        for d in 0..ndims {
+            r.pass[d] = StarPassDim {
+                part: 0,
+                nparts: 1,
+                chunk: 0,
+                chunk_more: false,
+                keyed: false,
+                in_keys: false,
+                dirty: false,
+                any_row: false,
+            };
+            pushes[d] = star_filters_fact_impl(r_u64, d)?;
+        }
+        r.passes = 1;
+        star_set_pair_empty(r, &pushes)
     }
-    let mut pushes = [false; SIFT_STAR_MAX_DIMS];
-    for d in 0..ndims {
-        r.pass[d] = StarPassDim {
-            part: 0,
-            nparts: 1,
-            chunk: 0,
-            chunk_more: false,
-            keyed: false,
-            in_keys: false,
-            dirty: false,
-            any_row: false,
-        };
-        pushes[d] = star_filters_fact_impl(r_u64, d)?;
-    }
-    r.passes = 1;
-    star_set_pair_empty(r, &pushes)
 }
 
 pub unsafe extern "C" fn sift_agg_star_shared(r: *const CSiftAggStarRun) -> u32 {

@@ -88,42 +88,39 @@ pub(crate) unsafe fn sift_rs_alp_put_bytes(
     out_len: &mut usize,
     out_cap: &mut usize,
 ) {
-    let mut out = Vec::with_capacity(8 + blob_len + 8 + (npatch as usize) * 12);
-    out.extend_from_slice(&(blob_len as u32).to_le_bytes());
-    out.extend_from_slice(&npatch.to_le_bytes());
-    if blob_len > 0 && !blob.is_null() {
-        // SAFETY: caller guarantees `blob` holds `blob_len` readable bytes.
-        out.extend_from_slice(unsafe { slice::from_raw_parts(blob, blob_len) });
-    }
-    while (out.len() & 7) != 0 {
-        out.push(0);
-    }
-    if npatch > 0 && nn > 0 && !vals.is_null() && !keys.is_null() {
-        let n = nn as usize;
-        // SAFETY: caller guarantees `vals` and `keys` hold `n` readable elements.
-        // SAFETY: caller guarantees `keys` holds `n` readable elements.
-        let (vs, ks) = unsafe {
-            (
-                slice::from_raw_parts(vals, n),
-                slice::from_raw_parts(keys, n),
-            )
-        };
-        for i in 0..n {
-            if alp_patched(vs[i], ks[i]) {
-                out.extend_from_slice(&(i as u32).to_le_bytes());
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut out = Vec::with_capacity(8 + blob_len + 8 + (npatch as usize) * 12);
+        out.extend_from_slice(&(blob_len as u32).to_le_bytes());
+        out.extend_from_slice(&npatch.to_le_bytes());
+        if blob_len > 0 && !blob.is_null() {
+            out.extend_from_slice(slice::from_raw_parts(blob, blob_len));
         }
         while (out.len() & 7) != 0 {
             out.push(0);
         }
-        for i in 0..n {
-            if alp_patched(vs[i], ks[i]) {
-                out.extend_from_slice(&vs[i].to_le_bytes());
+        if npatch > 0 && nn > 0 && !vals.is_null() && !keys.is_null() {
+            let n = nn as usize;
+            let (vs, ks) = (
+                slice::from_raw_parts(vals, n),
+                slice::from_raw_parts(keys, n),
+            );
+            for i in 0..n {
+                if alp_patched(vs[i], ks[i]) {
+                    out.extend_from_slice(&(i as u32).to_le_bytes());
+                }
+            }
+            while (out.len() & 7) != 0 {
+                out.push(0);
+            }
+            for i in 0..n {
+                if alp_patched(vs[i], ks[i]) {
+                    out.extend_from_slice(&vs[i].to_le_bytes());
+                }
             }
         }
+        export_vec_buf(out, out_ptr, out_len, out_cap);
     }
-    // SAFETY: caller guarantees `out_*` are writable.
-    unsafe { export_vec_buf(out, out_ptr, out_len, out_cap) };
 }
 
 /// Decodes contiguous range `[k0, k0 + n)` of an ALP chunk (`sift_alp_f8`).
@@ -203,33 +200,30 @@ pub(crate) unsafe fn sift_rs_alp_rd_open(
     nnonnull: u32,
     rd: *mut CSiftAlpRd,
 ) -> Result<(), SiftError> {
-    if body.is_null() || rd.is_null() {
-        return Err(corrupt_data("null ALP-RD chunk body or output"));
-    }
-    // SAFETY: caller guarantees `body` holds `body_len` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(body, body_len as usize) };
-    let _opened = AlpRd::open(raw, nnonnull)?;
-    let head = 24usize;
-    let lb = raw[0];
-    let nd = raw[1];
-    let tz = raw[2];
-    let rb = 64u8 - lb - tz;
-    let n_exc = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]);
-    let clen = (((u64::from(nnonnull) * 3).div_ceil(8)) + 7) & !7;
-    let rlen = (((u64::from(nnonnull) * u64::from(rb)).div_ceil(8)) + 7) & !7;
-    let mut dict = [0u16; 8];
-    for (i, slot) in dict.iter_mut().enumerate() {
-        let off = 8 + i * 2;
-        *slot = u16::from_le_bytes([raw[off], raw[off + 1]]);
-    }
-    // SAFETY: `AlpRd::open` validated `head + clen + rlen + elen <= body_len`.
-    let codes = unsafe { body.add(head) };
-    // SAFETY: validated offset inside `body`.
-    let rights = unsafe { codes.add(clen as usize) };
-    // SAFETY: validated offset inside `body`.
-    let exc = unsafe { rights.add(rlen as usize) };
-    // SAFETY: caller guarantees `rd` is writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if body.is_null() || rd.is_null() {
+            return Err(corrupt_data("null ALP-RD chunk body or output"));
+        }
+        let raw = slice::from_raw_parts(body, body_len as usize);
+        let _opened = AlpRd::open(raw, nnonnull)?;
+        let head = 24usize;
+        let lb = raw[0];
+        let nd = raw[1];
+        let tz = raw[2];
+        let rb = 64u8 - lb - tz;
+        let n_exc = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]);
+        let clen = (((u64::from(nnonnull) * 3).div_ceil(8)) + 7) & !7;
+        let rlen = (((u64::from(nnonnull) * u64::from(rb)).div_ceil(8)) + 7) & !7;
+        let mut dict = [0u16; 8];
+        for (i, slot) in dict.iter_mut().enumerate() {
+            let off = 8 + i * 2;
+            *slot = u16::from_le_bytes([raw[off], raw[off + 1]]);
+        }
+        let codes = body.add(head);
+        let rights = codes.add(clen as usize);
+        let exc = rights.add(rlen as usize);
+
         ptr::write(
             rd,
             CSiftAlpRd {
@@ -246,11 +240,12 @@ pub(crate) unsafe fn sift_rs_alp_rd_open(
                 dict,
             },
         );
+
+        Ok(())
     }
-    Ok(())
 }
 
-unsafe fn alprd_reconstruct<'a>(rd: &'a CSiftAlpRd) -> Result<AlpRd<'a>, SiftError> {
+fn alprd_reconstruct<'a>(rd: &'a CSiftAlpRd) -> Result<AlpRd<'a>, SiftError> {
     if rd.codes.is_null() {
         return Err(corrupt_data("null ALP-RD codes pointer"));
     }

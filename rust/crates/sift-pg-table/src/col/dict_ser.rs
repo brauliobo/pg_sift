@@ -216,37 +216,36 @@ pub unsafe extern "C" fn sift_cdict_hash(s: *const c_char, len: u32) -> u64 {
 /// # Safety
 /// `d` must be valid; `sig` must have `ceil(d.n / 64) * ((1 << lg) / 8)` writable bytes.
 pub unsafe extern "C" fn sift_cdict_tsig_fill(d: *const SiftCDictC, lg: u32, sig: *mut u8) {
-    if d.is_null() || sig.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid `d`.
-    let dr = unsafe { &*d };
-    let nblk = (dr.n as usize).div_ceil(DICT_BLOCK);
-    let bytes = (1usize << lg) / 8;
-    let total = nblk * bytes;
-    if total == 0 {
-        return;
-    }
-    // SAFETY: `sig` has `total` writable bytes.
-    let out = unsafe { core::slice::from_raw_parts_mut(sig, total) };
-    out.fill(0);
-    for c in 0..(dr.n as usize) {
-        let blk_base = (c / DICT_BLOCK) * bytes;
-        // SAFETY: `dr.off` has `dr.n + 1` entries into `dr.bytes`.
-        let (o0, o1) = unsafe { (*dr.off.add(c) as usize, *dr.off.add(c + 1) as usize) };
-        if o1 - o0 < 3 {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if d.is_null() || sig.is_null() {
+            return;
         }
-        // SAFETY: `dr.bytes[o0..o1]` is readable.
-        let s = unsafe { core::slice::from_raw_parts(dr.bytes.add(o0), o1 - o0) };
-        for w in s.windows(3) {
-            let bit = tsig_bit(w[0], w[1], w[2], lg) as usize;
-            out[blk_base + (bit >> 3)] |= 1u8 << (bit & 7);
+        let dr = &*d;
+        let nblk = (dr.n as usize).div_ceil(DICT_BLOCK);
+        let bytes = (1usize << lg) / 8;
+        let total = nblk * bytes;
+        if total == 0 {
+            return;
+        }
+        let out = core::slice::from_raw_parts_mut(sig, total);
+        out.fill(0);
+        for c in 0..(dr.n as usize) {
+            let blk_base = (c / DICT_BLOCK) * bytes;
+            let (o0, o1) = (*dr.off.add(c) as usize, *dr.off.add(c + 1) as usize);
+            if o1 - o0 < 3 {
+                continue;
+            }
+            let s = core::slice::from_raw_parts(dr.bytes.add(o0), o1 - o0);
+            for w in s.windows(3) {
+                let bit = tsig_bit(w[0], w[1], w[2], lg) as usize;
+                out[blk_base + (bit >> 3)] |= 1u8 << (bit & 7);
+            }
         }
     }
 }
 
-unsafe fn tsig_lg(d: &SiftCDictC, nblk: usize) -> u32 {
+fn tsig_lg(d: &SiftCDictC, nblk: usize) -> u32 {
     let ns = nblk.min(16);
     if ns == 0 {
         return DICT_TSIG_LO_LG;
@@ -288,60 +287,60 @@ unsafe fn tsig_lg(d: &SiftCDictC, nblk: usize) -> u32 {
     lg
 }
 
-unsafe fn append_counts(d: &SiftCDictC, out: &mut Vec<u8>) {
-    let nb = count_nb(d.n) as usize;
-    let mut rec = vec![0u32; (nb + 1) * 2];
-    let mut cmin = vec![0u8; nb.div_ceil(4) * 4];
-    let mut data: Vec<u8> = Vec::new();
-    let mut cum = 0u32;
+fn append_counts(d: &SiftCDictC, out: &mut Vec<u8>) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nb = count_nb(d.n) as usize;
+        let mut rec = vec![0u32; (nb + 1) * 2];
+        let mut cmin = vec![0u8; nb.div_ceil(4) * 4];
+        let mut data: Vec<u8> = Vec::new();
+        let mut cum = 0u32;
 
-    for b in 0..nb {
-        let lo = b * DICT_BLOCK;
-        let cnt = DICT_BLOCK.min(d.n as usize - lo);
-        let mut least = u32::MAX;
-        let mut most = 0u32;
-        for i in 0..cnt {
-            // SAFETY: `d.sorted` and `d.rows` have `d.n` entries.
-            let r = unsafe { *d.rows.add(*d.sorted.add(lo + i) as usize) };
-            least = least.min(r);
-        }
-        cmin[b] = least.min(255) as u8;
-        for i in 0..cnt {
-            // SAFETY: `d.sorted` and `d.rows` have `d.n` entries.
-            let r = unsafe { *d.rows.add(*d.sorted.add(lo + i) as usize) };
-            most = most.max(r - u32::from(cmin[b]));
-        }
-        let mut w = 0u32;
-        while (most >> w) != 0 {
-            w += 1;
-        }
-        rec[2 * b] = cum;
-        rec[2 * b + 1] = data.len() as u32;
-        let at = data.len();
-        data.resize(at + DICT_BLOCK * (w as usize) / 8, 0);
-        for i in 0..cnt {
-            // SAFETY: `d.sorted` and `d.rows` have `d.n` entries.
-            let r = unsafe { *d.rows.add(*d.sorted.add(lo + i) as usize) };
-            let x = r - u32::from(cmin[b]);
-            cum += r;
-            for k in 0..(w as usize) {
-                if ((x >> k) & 1) != 0 {
-                    let bit = i * (w as usize) + k;
-                    data[at + bit / 8] |= 1u8 << (bit % 8);
+        for b in 0..nb {
+            let lo = b * DICT_BLOCK;
+            let cnt = DICT_BLOCK.min(d.n as usize - lo);
+            let mut least = u32::MAX;
+            let mut most = 0u32;
+            for i in 0..cnt {
+                let r = *d.rows.add(*d.sorted.add(lo + i) as usize);
+                least = least.min(r);
+            }
+            cmin[b] = least.min(255) as u8;
+            for i in 0..cnt {
+                let r = *d.rows.add(*d.sorted.add(lo + i) as usize);
+                most = most.max(r - u32::from(cmin[b]));
+            }
+            let mut w = 0u32;
+            while (most >> w) != 0 {
+                w += 1;
+            }
+            rec[2 * b] = cum;
+            rec[2 * b + 1] = data.len() as u32;
+            let at = data.len();
+            data.resize(at + DICT_BLOCK * (w as usize) / 8, 0);
+            for i in 0..cnt {
+                let r = *d.rows.add(*d.sorted.add(lo + i) as usize);
+                let x = r - u32::from(cmin[b]);
+                cum += r;
+                for k in 0..(w as usize) {
+                    if ((x >> k) & 1) != 0 {
+                        let bit = i * (w as usize) + k;
+                        data[at + bit / 8] |= 1u8 << (bit % 8);
+                    }
                 }
             }
         }
+        rec[2 * nb] = cum;
+        rec[2 * nb + 1] = data.len() as u32;
+        for &v in &rec {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend_from_slice(&cmin);
+        out.extend_from_slice(&data);
     }
-    rec[2 * nb] = cum;
-    rec[2 * nb + 1] = data.len() as u32;
-    for &v in &rec {
-        out.extend_from_slice(&v.to_le_bytes());
-    }
-    out.extend_from_slice(&cmin);
-    out.extend_from_slice(&data);
 }
 
-unsafe fn append_hash(d: &SiftCDictC, out: &mut Vec<u8>) {
+fn append_hash(d: &SiftCDictC, out: &mut Vec<u8>) {
     let ns = hash_slots(d.n);
     let cb = hash_cb(d.n);
     let mut slot = vec![0u32; ns as usize];
@@ -361,7 +360,7 @@ unsafe fn append_hash(d: &SiftCDictC, out: &mut Vec<u8>) {
     }
 }
 
-unsafe fn detect_fixed_len(d: &SiftCDictC) -> u32 {
+fn detect_fixed_len(d: &SiftCDictC) -> u32 {
     if d.n == 0 {
         return 0;
     }
@@ -379,7 +378,7 @@ unsafe fn detect_fixed_len(d: &SiftCDictC) -> u32 {
     fixed
 }
 
-unsafe fn pack_dict_block(
+fn pack_dict_block(
     d: &SiftCDictC,
     fixed: u32,
     lo: usize,
@@ -388,28 +387,25 @@ unsafe fn pack_dict_block(
     zip: bool,
     zbuf: &mut [u8],
 ) -> (usize, usize) {
-    let mut rawlen = 0usize;
-    if fixed == 0 {
-        for i in 0..cnt {
-            // SAFETY: `lo + i < d.n`.
-            raw[rawlen] = unsafe { cdict_len(d, (lo + i) as u32) } as u8;
-            rawlen += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut rawlen = 0usize;
+        if fixed == 0 {
+            for i in 0..cnt {
+                raw[rawlen] = cdict_len(d, (lo + i) as u32) as u8;
+                rawlen += 1;
+            }
         }
-    }
-    // SAFETY: `d.off[lo..=lo + cnt]` within `d.bytes`.
-    let (b0, b1) = unsafe { (*d.off.add(lo) as usize, *d.off.add(lo + cnt) as usize) };
-    let slen = b1 - b0;
-    if slen > 0 {
-        // SAFETY: `d.bytes[b0..b1]` is readable.
-        unsafe { ptr::copy_nonoverlapping(d.bytes.add(b0), raw.as_mut_ptr().add(rawlen), slen) };
-        rawlen += slen;
-    }
-    let mut clen = 0usize;
-    if zip {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `raw` and `zbuf` are valid disjoint buffers.
-        let st = unsafe {
-            sift_host_zstd_compress(
+        let (b0, b1) = (*d.off.add(lo) as usize, *d.off.add(lo + cnt) as usize);
+        let slen = b1 - b0;
+        if slen > 0 {
+            ptr::copy_nonoverlapping(d.bytes.add(b0), raw.as_mut_ptr().add(rawlen), slen);
+            rawlen += slen;
+        }
+        let mut clen = 0usize;
+        if zip {
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_host_zstd_compress(
                 raw.as_ptr(),
                 rawlen,
                 1,
@@ -417,13 +413,13 @@ unsafe fn pack_dict_block(
                 zbuf.len(),
                 &mut clen,
                 &mut eb,
-            )
-        };
-        if !st.is_ok() {
-            clen = 0;
+            );
+            if !st.is_ok() {
+                clen = 0;
+            }
         }
+        (rawlen, clen)
     }
-    (rawlen, clen)
 }
 
 unsafe fn serialize_blocks(
@@ -432,176 +428,160 @@ unsafe fn serialize_blocks(
     mut form: u32,
     out: *mut c_void,
 ) {
-    let n = d.n as usize;
-    // SAFETY: `d` is valid.
-    let fixed = unsafe { detect_fixed_len(d) };
-    if form == DICT_LOOKUP && d.sorted.is_null() {
-        // SAFETY: `d` is valid.
-        unsafe { cdict_sort(d) };
-    }
-    let rust_pol = policy_from_c(pol);
-    // SAFETY: pure availability queries.
-    let zstd_ok = unsafe { sift_host_colz_available(SIFT_CC_ALG_ZSTD) };
-    // SAFETY: pure availability queries.
-    let lz4_ok = unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) };
-    let zip = !pol.is_null() && rust_pol.mode != CcMode::None && zstd_ok;
-    let fast =
-        zip && d.scan && rust_pol.mode == CcMode::Auto && rust_pol.alg == CcAlg::Auto && lz4_ok;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = d.n as usize;
+        let fixed = detect_fixed_len(d);
+        if form == DICT_LOOKUP && d.sorted.is_null() {
+            cdict_sort(d);
+        }
+        let rust_pol = policy_from_c(pol);
+        let zstd_ok = sift_host_colz_available(SIFT_CC_ALG_ZSTD);
+        let lz4_ok = sift_host_colz_available(SIFT_CC_ALG_LZ4);
+        let zip = !pol.is_null() && rust_pol.mode != CcMode::None && zstd_ok;
+        let fast =
+            zip && d.scan && rust_pol.mode == CcMode::Auto && rust_pol.alg == CcAlg::Auto && lz4_ok;
 
-    if form == DICT_LOOKUP && !d.rows.is_null() {
-        form = DICT_LOOKUP_COUNT;
-    }
-    if d.hashed && matches!(form, DICT_LOOKUP | DICT_LOOKUP_COUNT | DICT_BLOCKS) {
-        form |= DICT_HASHED;
-    }
-    if d.packperm && matches!(form & !DICT_FLAGS, DICT_LOOKUP | DICT_LOOKUP_COUNT) {
-        form |= DICT_PERM_PACKED;
-    }
+        if form == DICT_LOOKUP && !d.rows.is_null() {
+            form = DICT_LOOKUP_COUNT;
+        }
+        if d.hashed && matches!(form, DICT_LOOKUP | DICT_LOOKUP_COUNT | DICT_BLOCKS) {
+            form |= DICT_HASHED;
+        }
+        if d.packperm && matches!(form & !DICT_FLAGS, DICT_LOOKUP | DICT_LOOKUP_COUNT) {
+            form |= DICT_PERM_PACKED;
+        }
 
-    let nblk = n.div_ceil(DICT_BLOCK);
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&form.to_le_bytes());
-    buf.extend_from_slice(&d.n.to_le_bytes());
-    buf.extend_from_slice(&fixed.to_le_bytes());
-    buf.extend_from_slice(&(d.nbytes as u32).to_le_bytes());
-    let tab_off = buf.len();
-    buf.resize(tab_off + (nblk + 1) * 4, 0);
+        let nblk = n.div_ceil(DICT_BLOCK);
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&form.to_le_bytes());
+        buf.extend_from_slice(&d.n.to_le_bytes());
+        buf.extend_from_slice(&fixed.to_le_bytes());
+        buf.extend_from_slice(&(d.nbytes as u32).to_le_bytes());
+        let tab_off = buf.len();
+        buf.resize(tab_off + (nblk + 1) * 4, 0);
 
-    let mut boff = vec![0u32; nblk + 1];
-    let mut raw = vec![0u8; DICT_BLOCK_RAW_MAX];
-    let zcap = if zip {
-        // SAFETY: pure bound calculation.
-        unsafe { sift_host_colz_bound(SIFT_CC_ALG_ZSTD, DICT_BLOCK_RAW_MAX) }
-    } else {
-        0
-    };
-    let lcap = if fast {
-        // SAFETY: pure bound calculation.
-        unsafe { sift_host_colz_bound(SIFT_CC_ALG_LZ4, DICT_BLOCK_RAW_MAX) }
-    } else {
-        0
-    };
-    let mut zbuf = vec![0u8; zcap];
-    let mut lbuf = vec![0u8; lcap];
-    let mut chosen = SiftCcScanSumC::default();
-    let mut kept = SiftCcScanSumC::default();
+        let mut boff = vec![0u32; nblk + 1];
+        let mut raw = vec![0u8; DICT_BLOCK_RAW_MAX];
+        let zcap = if zip {
+            sift_host_colz_bound(SIFT_CC_ALG_ZSTD, DICT_BLOCK_RAW_MAX)
+        } else {
+            0
+        };
+        let lcap = if fast {
+            sift_host_colz_bound(SIFT_CC_ALG_LZ4, DICT_BLOCK_RAW_MAX)
+        } else {
+            0
+        };
+        let mut zbuf = vec![0u8; zcap];
+        let mut lbuf = vec![0u8; lcap];
+        let mut chosen = SiftCcScanSumC::default();
+        let mut kept = SiftCcScanSumC::default();
 
-    for b in 0..nblk {
-        let lo = b * DICT_BLOCK;
-        let cnt = DICT_BLOCK.min(n - lo);
-        // SAFETY: `d` is valid.
-        let (rawlen, clen) =
-            unsafe { pack_dict_block(d, fixed, lo, cnt, &mut raw, zip, &mut zbuf) };
-        let mut hdr = [0u8, 0, rawlen as u8, (rawlen >> 8) as u8];
-        let mut wrote_lz4 = false;
-        if fast && clen > 0 && clen < rawlen {
-            let mut llen = 0usize;
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: `raw` and `lbuf` are valid disjoint buffers.
-            let st = unsafe {
-                sift_host_lz4_compress(
+        for b in 0..nblk {
+            let lo = b * DICT_BLOCK;
+            let cnt = DICT_BLOCK.min(n - lo);
+            let (rawlen, clen) = pack_dict_block(d, fixed, lo, cnt, &mut raw, zip, &mut zbuf);
+            let mut hdr = [0u8, 0, rawlen as u8, (rawlen >> 8) as u8];
+            let mut wrote_lz4 = false;
+            if fast && clen > 0 && clen < rawlen {
+                let mut llen = 0usize;
+                let mut eb = SiftErrBuf::zeroed();
+                let st = sift_host_lz4_compress(
                     raw.as_ptr(),
                     rawlen,
                     lbuf.as_mut_ptr(),
                     lcap,
                     &mut llen,
                     &mut eb,
-                )
-            };
-            if !st.is_ok() {
-                llen = 0;
+                );
+                if !st.is_ok() {
+                    llen = 0;
+                }
+                if scan_lz4(clen, llen, rawlen) {
+                    chosen.n += 1;
+                    chosen.raw += rawlen as f64;
+                    chosen.z += clen as f64;
+                    chosen.l += llen as f64;
+                    hdr[0] = SIFT_CC_ALG_LZ4;
+                    buf.extend_from_slice(&hdr);
+                    buf.extend_from_slice(&lbuf[..llen]);
+                    d.lz4_blocks = true;
+                    wrote_lz4 = true;
+                } else {
+                    kept.n += 1;
+                    kept.raw += rawlen as f64;
+                    kept.z += clen as f64;
+                    kept.l += llen as f64;
+                }
             }
-            if scan_lz4(clen, llen, rawlen) {
-                chosen.n += 1;
-                chosen.raw += rawlen as f64;
-                chosen.z += clen as f64;
-                chosen.l += llen as f64;
-                hdr[0] = SIFT_CC_ALG_LZ4;
-                buf.extend_from_slice(&hdr);
-                buf.extend_from_slice(&lbuf[..llen]);
-                d.lz4_blocks = true;
-                wrote_lz4 = true;
-            } else {
-                kept.n += 1;
-                kept.raw += rawlen as f64;
-                kept.z += clen as f64;
-                kept.l += llen as f64;
+            if !wrote_lz4 {
+                if clen > 0 && clen < rawlen {
+                    hdr[0] = SIFT_CC_ALG_ZSTD;
+                    buf.extend_from_slice(&hdr);
+                    buf.extend_from_slice(&zbuf[..clen]);
+                } else {
+                    buf.extend_from_slice(&hdr);
+                    buf.extend_from_slice(&raw[..rawlen]);
+                }
             }
+            boff[b + 1] = (buf.len() - tab_off - (nblk + 1) * 4) as u32;
         }
-        if !wrote_lz4 {
-            if clen > 0 && clen < rawlen {
-                hdr[0] = SIFT_CC_ALG_ZSTD;
-                buf.extend_from_slice(&hdr);
-                buf.extend_from_slice(&zbuf[..clen]);
-            } else {
-                buf.extend_from_slice(&hdr);
-                buf.extend_from_slice(&raw[..rawlen]);
-            }
+        for (i, &o) in boff.iter().enumerate() {
+            let p = tab_off + i * 4;
+            buf[p..p + 4].copy_from_slice(&o.to_le_bytes());
         }
-        boff[b + 1] = (buf.len() - tab_off - (nblk + 1) * 4) as u32;
-    }
-    for (i, &o) in boff.iter().enumerate() {
-        let p = tab_off + i * 4;
-        buf[p..p + 4].copy_from_slice(&o.to_le_bytes());
-    }
 
-    let base_form = form & !DICT_FLAGS;
-    if base_form == DICT_LOOKUP || base_form == DICT_LOOKUP_COUNT {
-        while buf.len() % 4 != 0 {
-            buf.push(0);
-        }
-        // SAFETY: `d.sorted` has `n` entries.
-        let sorted = unsafe { core::slice::from_raw_parts(d.sorted, n) };
-        if (form & DICT_PERM_PACKED) != 0 {
-            pack_u32_bits(&mut buf, sorted, perm_bits(d.n));
+        let base_form = form & !DICT_FLAGS;
+        if base_form == DICT_LOOKUP || base_form == DICT_LOOKUP_COUNT {
             while buf.len() % 4 != 0 {
                 buf.push(0);
             }
-        } else {
-            for &code in sorted {
-                buf.extend_from_slice(&code.to_le_bytes());
+            let sorted = core::slice::from_raw_parts(d.sorted, n);
+            if (form & DICT_PERM_PACKED) != 0 {
+                pack_u32_bits(&mut buf, sorted, perm_bits(d.n));
+                while buf.len() % 4 != 0 {
+                    buf.push(0);
+                }
+            } else {
+                for &code in sorted {
+                    buf.extend_from_slice(&code.to_le_bytes());
+                }
             }
+            if base_form == DICT_LOOKUP_COUNT {
+                append_counts(d, &mut buf);
+            }
+            if (form & DICT_HASHED) != 0 {
+                append_hash(d, &mut buf);
+            }
+        } else if form == (DICT_BLOCKS | DICT_HASHED) {
+            while buf.len() % 4 != 0 {
+                buf.push(0);
+            }
+            append_hash(d, &mut buf);
         }
-        if base_form == DICT_LOOKUP_COUNT {
-            // SAFETY: `d.rows` and `d.sorted` are valid.
-            unsafe { append_counts(d, &mut buf) };
-        }
-        if (form & DICT_HASHED) != 0 {
-            // SAFETY: `d` is valid.
-            unsafe { append_hash(d, &mut buf) };
-        }
-    } else if form == (DICT_BLOCKS | DICT_HASHED) {
-        while buf.len() % 4 != 0 {
-            buf.push(0);
-        }
-        // SAFETY: `d` is valid.
-        unsafe { append_hash(d, &mut buf) };
-    }
 
-    if fast
-        && d.leaf1 > 0
-        && let Some(hook) = load_cenc_scan_hook()
-    {
-        // SAFETY: invokes C telemetry hook.
-        unsafe { hook(d.leaf1 - 1, SIFT_SCAN_DICT, &chosen, &kept) };
-    }
-    if d.tsig {
-        // SAFETY: `d` is valid.
-        let lg = unsafe { tsig_lg(d, nblk) };
-        let sig_bytes = nblk * ((1usize << lg) / 8);
-        let mut sig = vec![0u8; sig_bytes];
-        // SAFETY: `sig` has exact size for `sift_cdict_tsig_fill`.
-        unsafe { sift_cdict_tsig_fill(d, lg, sig.as_mut_ptr()) };
-        while buf.len() % 8 != 0 {
-            buf.push(0);
+        if fast
+            && d.leaf1 > 0
+            && let Some(hook) = load_cenc_scan_hook()
+        {
+            hook(d.leaf1 - 1, SIFT_SCAN_DICT, &chosen, &kept);
         }
-        buf.extend_from_slice(&DICT_TSIG_MAGIC.to_le_bytes());
-        buf.extend_from_slice(&lg.to_le_bytes());
-        buf.extend_from_slice(&sig);
-    }
+        if d.tsig {
+            let lg = tsig_lg(d, nblk);
+            let sig_bytes = nblk * ((1usize << lg) / 8);
+            let mut sig = vec![0u8; sig_bytes];
+            sift_cdict_tsig_fill(d, lg, sig.as_mut_ptr());
+            while buf.len() % 8 != 0 {
+                buf.push(0);
+            }
+            buf.extend_from_slice(&DICT_TSIG_MAGIC.to_le_bytes());
+            buf.extend_from_slice(&lg.to_le_bytes());
+            buf.extend_from_slice(&sig);
+        }
 
-    // SAFETY: `out` is a valid `StringInfo`.
-    let _ = unsafe { si_append(out, &buf) };
+        let _ = si_append(out, &buf);
+    }
 }
 
 /// # Safety
@@ -611,71 +591,65 @@ pub unsafe extern "C" fn sift_cdict_blocks_extra(
     pol: *const SiftCcPolicyC,
     compact_bytes: *mut usize,
 ) -> usize {
-    if d.is_null() || compact_bytes.is_null() {
-        return 0;
-    }
-    // SAFETY: caller guarantees valid `d`.
-    let dr = unsafe { &*d };
-    let n = dr.n as usize;
-    let nblk = n.div_ceil(DICT_BLOCK);
-    let ns = nblk.min(BLOCKS_SAMPLE);
-    // SAFETY: `dr` is valid.
-    let fixed = unsafe { detect_fixed_len(dr) };
-    let rust_pol = policy_from_c(pol);
-    // SAFETY: pure availability check.
-    let zstd_avail = unsafe { sift_host_colz_available(SIFT_CC_ALG_ZSTD) };
-    let zip = !pol.is_null() && rust_pol.mode != CcMode::None && zstd_avail;
-    let zcap = if zip {
-        // SAFETY: pure bound calculation.
-        unsafe { sift_host_colz_bound(SIFT_CC_ALG_ZSTD, DICT_BLOCK_RAW_MAX) }
-    } else {
-        0
-    };
-    let mut raw = vec![0u8; DICT_BLOCK_RAW_MAX];
-    let mut zbuf = vec![0u8; zcap];
-    let mut blocks = 0usize;
-
-    for k in 0..ns {
-        let lo = (k * nblk / ns) * DICT_BLOCK;
-        let cnt = DICT_BLOCK.min(n - lo);
-        // SAFETY: `dr` is valid.
-        let (rawlen, clen) =
-            unsafe { pack_dict_block(dr, fixed, lo, cnt, &mut raw, zip, &mut zbuf) };
-        blocks += 4
-            + DICT_BLOCK_HEAD
-            + if clen > 0 && clen < rawlen {
-                clen
-            } else {
-                rawlen
-            };
-    }
-
-    let mut pn = 0usize;
-    // SAFETY: `dr.off` has `n + 1` entries.
-    let offs = unsafe { core::slice::from_raw_parts(dr.off, n + 1) };
-    while pn < n && (offs[pn] as usize) < COMPACT_SAMPLE {
-        pn += 1;
-    }
-    let plain = 4 * (pn + 1) + (offs[pn] as usize);
-    let mut compact = plain;
-    if zip && plain >= SIFT_CC_MIN_WRAP {
-        // SAFETY: `dr.bytes` readable for `dr.nbytes`.
-        let bytes = unsafe { opt_slice(dr.bytes, dr.nbytes) };
-        let mut enc = Vec::new();
-        if encode_strs(&mut enc, &offs[..=pn], bytes, &rust_pol, None, &CAbiHost).is_ok() {
-            compact = compact.min(enc.len());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if d.is_null() || compact_bytes.is_null() {
+            return 0;
         }
+        let dr = &*d;
+        let n = dr.n as usize;
+        let nblk = n.div_ceil(DICT_BLOCK);
+        let ns = nblk.min(BLOCKS_SAMPLE);
+        let fixed = detect_fixed_len(dr);
+        let rust_pol = policy_from_c(pol);
+        let zstd_avail = sift_host_colz_available(SIFT_CC_ALG_ZSTD);
+        let zip = !pol.is_null() && rust_pol.mode != CcMode::None && zstd_avail;
+        let zcap = if zip {
+            sift_host_colz_bound(SIFT_CC_ALG_ZSTD, DICT_BLOCK_RAW_MAX)
+        } else {
+            0
+        };
+        let mut raw = vec![0u8; DICT_BLOCK_RAW_MAX];
+        let mut zbuf = vec![0u8; zcap];
+        let mut blocks = 0usize;
+
+        for k in 0..ns {
+            let lo = (k * nblk / ns) * DICT_BLOCK;
+            let cnt = DICT_BLOCK.min(n - lo);
+            let (rawlen, clen) = pack_dict_block(dr, fixed, lo, cnt, &mut raw, zip, &mut zbuf);
+            blocks += 4
+                + DICT_BLOCK_HEAD
+                + if clen > 0 && clen < rawlen {
+                    clen
+                } else {
+                    rawlen
+                };
+        }
+
+        let mut pn = 0usize;
+        let offs = core::slice::from_raw_parts(dr.off, n + 1);
+        while pn < n && (offs[pn] as usize) < COMPACT_SAMPLE {
+            pn += 1;
+        }
+        let plain = 4 * (pn + 1) + (offs[pn] as usize);
+        let mut compact = plain;
+        if zip && plain >= SIFT_CC_MIN_WRAP {
+            let bytes = opt_slice(dr.bytes, dr.nbytes);
+            let mut enc = Vec::new();
+            if encode_strs(&mut enc, &offs[..=pn], bytes, &rust_pol, None, &CAbiHost).is_ok() {
+                compact = compact.min(enc.len());
+            }
+        }
+        let denom = (offs[pn] as usize).max(1) as f64;
+        let compact_est = ((compact as f64) * (dr.nbytes as f64) / denom) as usize;
+        let blocks_est = if ns > 0 {
+            ((blocks as f64) * (nblk as f64) / (ns as f64)) as usize
+        } else {
+            0
+        };
+        *compact_bytes = compact_est;
+        blocks_est.saturating_sub(compact_est)
     }
-    let denom = (offs[pn] as usize).max(1) as f64;
-    let compact_est = ((compact as f64) * (dr.nbytes as f64) / denom) as usize;
-    let blocks_est = if ns > 0 {
-        ((blocks as f64) * (nblk as f64) / (ns as f64)) as usize
-    } else {
-        0
-    };
-    // SAFETY: `compact_bytes` is valid writable.
-    unsafe { *compact_bytes = compact_est };
-    blocks_est.saturating_sub(compact_est)
 }
 
 /// # Safety
@@ -687,74 +661,67 @@ pub unsafe extern "C" fn sift_cdict_serialize(
     blocks: u32,
     out: *mut c_void,
 ) {
-    if d.is_null() || out.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid `d`.
-    let dr = unsafe { &mut *d };
-    if blocks != 0 && dr.n > 0 {
-        // SAFETY: `dr`, `pol`, `out` are valid.
-        unsafe { serialize_blocks(dr, pol, blocks, out) };
-        return;
-    }
-    let n = dr.n as usize;
-    let plain = 4 * (n + 1) + dr.nbytes;
-    let mut form = DICT_PLAIN;
-    let mut encoded: Vec<u8> = Vec::new();
-    let rust_pol = policy_from_c(pol);
-    if !pol.is_null()
-        && rust_pol.mode != CcMode::None
-        && dr.n <= SIFT_CC_MAXROWS
-        && plain >= SIFT_CC_MIN_WRAP
-    {
-        // SAFETY: `dr.off` has `n + 1` entries and `dr.bytes` has `dr.nbytes` bytes.
-        // SAFETY: `dr.bytes` readable for `dr.nbytes`.
-        let (offs, bytes) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if d.is_null() || out.is_null() {
+            return;
+        }
+        let dr = &mut *d;
+        if blocks != 0 && dr.n > 0 {
+            serialize_blocks(dr, pol, blocks, out);
+            return;
+        }
+        let n = dr.n as usize;
+        let plain = 4 * (n + 1) + dr.nbytes;
+        let mut form = DICT_PLAIN;
+        let mut encoded: Vec<u8> = Vec::new();
+        let rust_pol = policy_from_c(pol);
+        if !pol.is_null()
+            && rust_pol.mode != CcMode::None
+            && dr.n <= SIFT_CC_MAXROWS
+            && plain >= SIFT_CC_MIN_WRAP
+        {
+            let (offs, bytes) = (
                 core::slice::from_raw_parts(dr.off, n + 1),
                 opt_slice(dr.bytes, dr.nbytes),
-            )
-        };
-        let mut scan = CcScan::default();
-        let scan_opt = if dr.scan { Some(&mut scan) } else { None };
-        if encode_strs(&mut encoded, offs, bytes, &rust_pol, scan_opt, &CAbiHost).is_ok() {
-            if dr.scan
-                && scan.seen
-                && dr.leaf1 > 0
-                && let Some(hook) = load_cenc_scan_hook()
-            {
-                let mut chosen = SiftCcScanSumC::default();
-                let mut kept = SiftCcScanSumC::default();
-                let target = if scan.lz4 { &mut chosen } else { &mut kept };
-                target.n += 1;
-                target.raw += scan.raw;
-                target.z += scan.z;
-                target.l += scan.l;
-                // SAFETY: invokes C telemetry hook.
-                unsafe { hook(dr.leaf1 - 1, SIFT_SCAN_DICT, &chosen, &kept) };
-            }
-            if encoded.len() < plain {
-                form = DICT_STRS;
+            );
+            let mut scan = CcScan::default();
+            let scan_opt = if dr.scan { Some(&mut scan) } else { None };
+            if encode_strs(&mut encoded, offs, bytes, &rust_pol, scan_opt, &CAbiHost).is_ok() {
+                if dr.scan
+                    && scan.seen
+                    && dr.leaf1 > 0
+                    && let Some(hook) = load_cenc_scan_hook()
+                {
+                    let mut chosen = SiftCcScanSumC::default();
+                    let mut kept = SiftCcScanSumC::default();
+                    let target = if scan.lz4 { &mut chosen } else { &mut kept };
+                    target.n += 1;
+                    target.raw += scan.raw;
+                    target.z += scan.z;
+                    target.l += scan.l;
+                    hook(dr.leaf1 - 1, SIFT_SCAN_DICT, &chosen, &kept);
+                }
+                if encoded.len() < plain {
+                    form = DICT_STRS;
+                }
             }
         }
-    }
 
-    let mut hdr = [0u8; 8];
-    hdr[0..4].copy_from_slice(&form.to_le_bytes());
-    hdr[4..8].copy_from_slice(&dr.n.to_le_bytes());
-    // SAFETY: `out` is a valid `StringInfo`.
-    let _ = unsafe { si_append(out, &hdr) };
-    if form == DICT_STRS {
-        // SAFETY: `out` is a valid `StringInfo`.
-        let _ = unsafe { si_append(out, &encoded) };
-    } else {
-        // SAFETY: `dr.off` has `n + 1` u32s and `dr.bytes` has `dr.nbytes` bytes.
-        unsafe {
-            let off_bytes = core::slice::from_raw_parts(dr.off.cast::<u8>(), (n + 1) * 4);
-            let _ = si_append(out, off_bytes);
-            if dr.nbytes > 0 && !dr.bytes.is_null() {
-                let b = core::slice::from_raw_parts(dr.bytes, dr.nbytes);
-                let _ = si_append(out, b);
+        let mut hdr = [0u8; 8];
+        hdr[0..4].copy_from_slice(&form.to_le_bytes());
+        hdr[4..8].copy_from_slice(&dr.n.to_le_bytes());
+        let _ = si_append(out, &hdr);
+        if form == DICT_STRS {
+            let _ = si_append(out, &encoded);
+        } else {
+            {
+                let off_bytes = core::slice::from_raw_parts(dr.off.cast::<u8>(), (n + 1) * 4);
+                let _ = si_append(out, off_bytes);
+                if dr.nbytes > 0 && !dr.bytes.is_null() {
+                    let b = core::slice::from_raw_parts(dr.bytes, dr.nbytes);
+                    let _ = si_append(out, b);
+                }
             }
         }
     }

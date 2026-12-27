@@ -48,19 +48,19 @@ fn describe_into(relid: u32, buf: &mut [c_char]) -> *const c_char {
 
 #[inline(never)]
 unsafe fn run_errctx_cb(arg: *mut c_void, _diag_marker: u8) {
-    // SAFETY: `arg` points to a live `CErrCtx` on the stack; black_box keeps normal vs diagnostic callbacks distinct under ICF.
-    let _ = core::hint::black_box(_diag_marker);
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ctx = unsafe { &*arg.cast::<CErrCtx>() };
-    let mut tmp: [c_char; SIFT_ERRCTX_NAME_LEN] = [0; SIFT_ERRCTX_NAME_LEN];
-    let (what, name_ptr) = if ctx.name[0] != 0 {
-        (ctx.what, ctx.name.as_ptr())
-    } else {
-        let w = describe_into(ctx.relid, &mut tmp);
-        (w, tmp.as_ptr())
-    };
-    // SAFETY: `errcontext(...)` in C host formats into PostgreSQL ErrorData.
-    unsafe { sift_r3_host_errctx_report(what, name_ptr, ctx.segmented, ctx.segment) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _ = core::hint::black_box(_diag_marker);
+        let ctx = &*arg.cast::<CErrCtx>();
+        let mut tmp: [c_char; SIFT_ERRCTX_NAME_LEN] = [0; SIFT_ERRCTX_NAME_LEN];
+        let (what, name_ptr) = if ctx.name[0] != 0 {
+            (ctx.what, ctx.name.as_ptr())
+        } else {
+            let w = describe_into(ctx.relid, &mut tmp);
+            (w, tmp.as_ptr())
+        };
+        sift_r3_host_errctx_report(what, name_ptr, ctx.segmented, ctx.segment);
+    }
 }
 
 #[inline(never)]
@@ -149,28 +149,26 @@ pub unsafe extern "C" fn sift_errctx_push_diagnostic(ctx: *mut CErrCtx, relid: u
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_errctx_scope(relid: *mut u32, diagnostic: *mut bool) -> bool {
-    let mut found = false;
-    let mut diag = false;
-    // SAFETY: walks PostgreSQL `error_context_stack`.
-    let mut cb = unsafe { sift_r3_host_errctx_stack_get() };
-    while !cb.is_null() {
-        let (ours, is_diag) = is_our_cb(unsafe { &*(cb) });
-        if ours {
-            // SAFETY: `arg` is `CErrCtx` when callback matches ours.
-            let ctx = unsafe { &*(*cb).arg.cast::<CErrCtx>() };
-            if !found {
-                // SAFETY: `relid` is writable.
-                unsafe { *relid = ctx.relid };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut found = false;
+        let mut diag = false;
+        let mut cb = sift_r3_host_errctx_stack_get();
+        while !cb.is_null() {
+            let (ours, is_diag) = is_our_cb(&*(cb));
+            if ours {
+                let ctx = &*(*cb).arg.cast::<CErrCtx>();
+                if !found {
+                    *relid = ctx.relid;
+                }
+                found = true;
+                diag |= is_diag;
             }
-            found = true;
-            diag |= is_diag;
+            cb = (*cb).previous;
         }
-        // SAFETY: advances along valid linked list.
-        cb = unsafe { (*cb).previous };
+        *diagnostic = diag;
+        found
     }
-    // SAFETY: `diagnostic` is writable.
-    unsafe { *diagnostic = diag };
-    found
 }
 
 /// Replaces `sift_errctx_freeze` from `src/core/errctx.c`.
@@ -179,20 +177,20 @@ pub unsafe fn sift_errctx_scope(relid: *mut u32, diagnostic: *mut bool) -> bool 
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_errctx_freeze(owner: *const c_void) {
-    // SAFETY: walks PostgreSQL `error_context_stack`.
-    let mut cb = unsafe { sift_r3_host_errctx_stack_get() };
-    while !cb.is_null() {
-        let (ours, _) = is_our_cb(unsafe { &*(cb) });
-        if ours {
-            // SAFETY: `arg` is mutable `CErrCtx`.
-            let ctx = unsafe { &mut *(*cb).arg.cast::<CErrCtx>() };
-            if ctx.name[0] == 0 {
-                ctx.what = describe_into(ctx.relid, &mut ctx.name);
-                ctx.owner = owner;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut cb = sift_r3_host_errctx_stack_get();
+        while !cb.is_null() {
+            let (ours, _) = is_our_cb(&*(cb));
+            if ours {
+                let ctx = &mut *(*cb).arg.cast::<CErrCtx>();
+                if ctx.name[0] == 0 {
+                    ctx.what = describe_into(ctx.relid, &mut ctx.name);
+                    ctx.owner = owner;
+                }
             }
+            cb = (*cb).previous;
         }
-        // SAFETY: advances along linked list.
-        cb = unsafe { (*cb).previous };
     }
 }
 
@@ -202,21 +200,21 @@ pub unsafe extern "C" fn sift_errctx_freeze(owner: *const c_void) {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_errctx_frozen_name(relid: u32) -> *const c_char {
-    // SAFETY: walks PostgreSQL `error_context_stack`.
-    let mut cb = unsafe { sift_r3_host_errctx_stack_get() };
-    while !cb.is_null() {
-        let (ours, _) = is_our_cb(unsafe { &*(cb) });
-        if ours {
-            // SAFETY: `arg` is `CErrCtx`.
-            let ctx = unsafe { &*(*cb).arg.cast::<CErrCtx>() };
-            if ctx.name[0] != 0 && ctx.relid == relid {
-                return ctx.name.as_ptr();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut cb = sift_r3_host_errctx_stack_get();
+        while !cb.is_null() {
+            let (ours, _) = is_our_cb(&*(cb));
+            if ours {
+                let ctx = &*(*cb).arg.cast::<CErrCtx>();
+                if ctx.name[0] != 0 && ctx.relid == relid {
+                    return ctx.name.as_ptr();
+                }
             }
+            cb = (*cb).previous;
         }
-        // SAFETY: advances along linked list.
-        cb = unsafe { (*cb).previous };
+        core::ptr::null()
     }
-    core::ptr::null()
 }
 
 /// Replaces `sift_errctx_thaw` from `src/core/errctx.c`.
@@ -225,20 +223,20 @@ pub unsafe extern "C" fn sift_errctx_frozen_name(relid: u32) -> *const c_char {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_errctx_thaw(owner: *const c_void) {
-    // SAFETY: walks PostgreSQL `error_context_stack`.
-    let mut cb = unsafe { sift_r3_host_errctx_stack_get() };
-    while !cb.is_null() {
-        let (ours, _) = is_our_cb(unsafe { &*(cb) });
-        if ours {
-            // SAFETY: `arg` is mutable `CErrCtx`.
-            let ctx = unsafe { &mut *(*cb).arg.cast::<CErrCtx>() };
-            if ctx.owner == owner {
-                ctx.name[0] = 0;
-                ctx.owner = core::ptr::null();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut cb = sift_r3_host_errctx_stack_get();
+        while !cb.is_null() {
+            let (ours, _) = is_our_cb(&*(cb));
+            if ours {
+                let ctx = &mut *(*cb).arg.cast::<CErrCtx>();
+                if ctx.owner == owner {
+                    ctx.name[0] = 0;
+                    ctx.owner = core::ptr::null();
+                }
             }
+            cb = (*cb).previous;
         }
-        // SAFETY: advances along linked list.
-        cb = unsafe { (*cb).previous };
     }
 }
 
@@ -288,14 +286,14 @@ pub unsafe extern "C" fn sift_rs_r3_extension_lock(
     rel: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: prepares then acquires relation extension lock inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_rs_r3_extension_prepare(rel, err) });
-    // SAFETY: acquires relation extension lock.
-    st_try!(unsafe { sift_r3_host_lock_rel_ext(rel, err) });
-    // SAFETY: reads `rel->rd_lockInfo.lockRelId`.
-    let lr = unsafe { sift_r3_host_rel_lock_id(rel) };
-    LAST_EXTENSION.with(|c| c.set(lr));
-    SiftStatus::Ok
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        st_try!(sift_rs_r3_extension_prepare(rel, err));
+        st_try!(sift_r3_host_lock_rel_ext(rel, err));
+        let lr = sift_r3_host_rel_lock_id(rel);
+        LAST_EXTENSION.with(|c| c.set(lr));
+        SiftStatus::Ok
+    }
 }
 
 /// Replaces `sift_extension_held` from `src/core/extlock.c`.
@@ -311,8 +309,7 @@ pub(crate) unsafe fn sift_extension_held(rel: *mut HostRel) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_extension_any_held() -> bool {
     let last = LAST_EXTENSION.with(Cell::get);
-    // SAFETY: `LockHeldByMe` is infallible.
-    last.rel_id != INVALID_OID && unsafe { sift_r3_host_ext_held(last) }
+    last.rel_id != INVALID_OID && sift_r3_host_ext_held(last)
 }
 
 /// Replaces `sift_extension_unlock` from `src/core/extlock.c`.
@@ -356,16 +353,15 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_extend_zeroed_to_bas(
     out_buf: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: checks test disk-full knob inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_r3_host_test_disk_full(nblocks, err) });
-    let owner = (&raw const EXTEND_OWNER_MARKER).cast::<c_void>();
-    // SAFETY: freezes errctx around `ExtendBufferedRelTo`, always thaws on exit.
-    unsafe { sift_errctx_freeze(owner) };
-    // SAFETY: `ExtendBufferedRelTo` wrapped in `SIFT_HOST_TRY`.
-    let st = unsafe { sift_r3_host_extend_zeroed_to_bas(rel, nblocks, bas, out_buf, err) };
-    // SAFETY: always thaws errctx.
-    unsafe { sift_errctx_thaw(owner) };
-    st
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        st_try!(sift_r3_host_test_disk_full(nblocks, err));
+        let owner = (&raw const EXTEND_OWNER_MARKER).cast::<c_void>();
+        sift_errctx_freeze(owner);
+        let st = sift_r3_host_extend_zeroed_to_bas(rel, nblocks, bas, out_buf, err);
+        sift_errctx_thaw(owner);
+        st
+    }
 }
 
 /// Fallible Rust core of `sift_extend_zeroed_to`.
@@ -396,18 +392,18 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_extend_zeroed_locked_to(
     out_eof: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: checks test disk-full knob.
-    st_try!(unsafe { sift_r3_host_test_disk_full(nblocks, err) });
-    while eof < nblocks {
-        let want = (nblocks - eof).min(64);
-        let mut got = 0u32;
-        // SAFETY: `ExtendBufferedRelBy` + `ReleaseBuffer` wrapped in `SIFT_HOST_TRY`.
-        st_try!(unsafe { sift_r3_host_extend_by_batch(rel, want, &mut got, err) });
-        eof += got;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        st_try!(sift_r3_host_test_disk_full(nblocks, err));
+        while eof < nblocks {
+            let want = (nblocks - eof).min(64);
+            let mut got = 0u32;
+            st_try!(sift_r3_host_extend_by_batch(rel, want, &mut got, err));
+            eof += got;
+        }
+        *out_eof = eof;
+        SiftStatus::Ok
     }
-    // SAFETY: `out_eof` is writable.
-    unsafe { *out_eof = eof };
-    SiftStatus::Ok
 }
 
 /* ---- check.c & subxact.c ---- */
@@ -428,45 +424,45 @@ pub unsafe extern "C" fn sift_rs_r3_check_step(
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_r3_host_check_interrupts(err) });
-    if ck.is_null() {
-        // SAFETY: runs step directly inside `SIFT_HOST_TRY`.
-        let st = unsafe { sift_r3_host_check_run_direct(step, arg, err) };
-        if st == SiftStatus::Ok {
-            // SAFETY: `out_ok` is writable.
-            unsafe { *out_ok = true };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        st_try!(sift_r3_host_check_interrupts(err));
+        if ck.is_null() {
+            let st = sift_r3_host_check_run_direct(step, arg, err);
+            if st == SiftStatus::Ok {
+                *out_ok = true;
+            }
+            return st;
         }
-        return st;
+        let c = &mut *ck;
+        if c.nproblems >= c.max_problems {
+            *out_ok = false;
+            return SiftStatus::Ok;
+        }
+        let mut edata = core::ptr::null_mut();
+        let mut sqlerrcode: i32 = 0;
+        st_try!(sift_r3_host_check_run_subxact(
+            step,
+            arg,
+            c.cx.cast(),
+            &mut edata,
+            &mut sqlerrcode,
+            err
+        ));
+        if edata.is_null() {
+            *out_ok = true;
+            return SiftStatus::Ok;
+        }
+        if !sift_r3_host_check_is_problem(sqlerrcode) {
+            return sift_r3_host_check_rethrow_edata(edata, err);
+        }
+        st_try!(sift_r3_host_check_put_problem_and_free(
+            ck, segment, edata, err
+        ));
+        c.nproblems += 1;
+        *out_ok = false;
+        SiftStatus::Ok
     }
-    // SAFETY: `ck` is non-null.
-    let c = unsafe { &mut *ck };
-    if c.nproblems >= c.max_problems {
-        // SAFETY: `out_ok` is writable.
-        unsafe { *out_ok = false };
-        return SiftStatus::Ok;
-    }
-    let mut edata = core::ptr::null_mut();
-    let mut sqlerrcode: i32 = 0;
-    // SAFETY: runs step inside internal subtransaction.
-    st_try!(unsafe {
-        sift_r3_host_check_run_subxact(step, arg, c.cx.cast(), &mut edata, &mut sqlerrcode, err)
-    });
-    if edata.is_null() {
-        // SAFETY: `out_ok` is writable.
-        unsafe { *out_ok = true };
-        return SiftStatus::Ok;
-    }
-    if !sift_r3_host_check_is_problem(sqlerrcode) {
-        // SAFETY: stashes/rethrows non-corruption ErrorData via `SIFT_HOST_TRY`.
-        return unsafe { sift_r3_host_check_rethrow_edata(edata, err) };
-    }
-    // SAFETY: appends problem row to tuplestore and frees `edata`.
-    st_try!(unsafe { sift_r3_host_check_put_problem_and_free(ck, segment, edata, err) });
-    c.nproblems += 1;
-    // SAFETY: `out_ok` is writable.
-    unsafe { *out_ok = false };
-    SiftStatus::Ok
 }
 
 /// Fallible Rust core of `sift_check_relation`.

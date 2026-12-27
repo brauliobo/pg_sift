@@ -318,144 +318,133 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
     active: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    'body: {
-        let active = unsafe {
-            sift_pg_base::guard::opt_slice_mut(active, (nrows.max(0) as usize).div_ceil(64))
-        };
-        let km = unsafe { rd_off::<*const c_void>(pp, OFF_PP_SUB_KM) };
-        let has_sub = !km.is_null() && unsafe { rd_off::<bool>(km, OFF_KM_HAS_SUB) };
-        let (sub_plan, exc, nexc, patch) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        'body: {
+            let active =
+                sift_pg_base::guard::opt_slice_mut(active, (nrows.max(0) as usize).div_ceil(64));
+            let km = { rd_off::<*const c_void>(pp, OFF_PP_SUB_KM) };
+            let has_sub = !km.is_null() && rd_off::<bool>(km, OFF_KM_HAS_SUB);
+            let (sub_plan, exc, nexc, patch) = (
                 rd_off::<*const c_void>(pp, OFF_PP_SUB_PLAN),
                 rd_off::<*const c_void>(pp, OFF_PP_EXC),
                 rd_off::<c_int>(pp, OFF_PP_NEXC),
                 rd_off::<*const c_void>(pp, OFF_PP_PATCH),
-            )
-        };
-        let npatch = unsafe { rd_off::<c_int>(pp, OFF_PP_NPATCH) };
-        let mut key_ok_init = has_sub && !sub_plan.is_null();
-        if key_ok_init {
-            let f = unsafe { sift_f2as_pg_f2_rel(rel, err) };
-            if err_failed(err) || f.is_null() {
-                break 'body;
-            }
-            let km_nkey = c_int::from(unsafe { rd_off::<u8>(km, OFF_KM_NKEY) });
-            let lim = unsafe { (*f).nkey }.min(km_nkey).max(0) as usize;
-            for k in 0..lim {
-                let kc = c_int::from(unsafe { (*f).key_cols[k] });
-                if unsafe {
-                    sift_f2_exc_has(patch.cast(), npatch, g, kc)
+            );
+            let npatch = rd_off::<c_int>(pp, OFF_PP_NPATCH);
+            let mut key_ok_init = has_sub && !sub_plan.is_null();
+            if key_ok_init {
+                let f = sift_f2as_pg_f2_rel(rel, err);
+                if err_failed(err) || f.is_null() {
+                    break 'body;
+                }
+                let km_nkey = c_int::from(rd_off::<u8>(km, OFF_KM_NKEY));
+                let lim = (*f).nkey.min(km_nkey).max(0) as usize;
+                for k in 0..lim {
+                    let kc = c_int::from((*f).key_cols[k]);
+                    if sift_f2_exc_has(patch.cast(), npatch, g, kc)
                         || sift_f2_exc_has(exc.cast(), nexc, g, kc)
-                } {
-                    key_ok_init = false;
-                    break;
+                    {
+                        key_ok_init = false;
+                        break;
+                    }
                 }
             }
-        }
-        let mv = CStrideMaskView {
-            sub_km: if has_sub { km } else { ptr::null() },
-            sub_plan,
-            sub_time_use: unsafe { rd_off(pp, OFF_PP_SUB_TIME_USE) },
-            sub_time_col: if !km.is_null() {
-                unsafe { rd_off(km, OFF_KM_SUB_TIME_COL) }
-            } else {
-                0
-            },
-            sub_time_lo: unsafe { rd_off(pp, OFF_PP_SUB_TIME_LO) },
-            sub_time_hi: unsafe { rd_off(pp, OFF_PP_SUB_TIME_HI) },
-            key_ok_init,
-            sub_key_bytes: if !km.is_null() {
-                unsafe { rd_off(km, OFF_KM_KEY_BYTES) }
-            } else {
-                0
-            },
-            stride_zones: unsafe { rd_off(pp, OFF_PP_STRIDE_ZONES) },
-            stride_leaf: unsafe { rd_off(pp, OFF_PP_STRIDE_LEAF) },
-            stride_lo: unsafe { rd_off(pp, OFF_PP_STRIDE_LO) },
-            stride_hi: unsafe { rd_off(pp, OFF_PP_STRIDE_HI) },
-            exc,
-            nexc,
-            patch,
-            npatch,
-        };
+            let mv = CStrideMaskView {
+                sub_km: if has_sub { km } else { ptr::null() },
+                sub_plan,
+                sub_time_use: rd_off(pp, OFF_PP_SUB_TIME_USE),
+                sub_time_col: if !km.is_null() {
+                    rd_off(km, OFF_KM_SUB_TIME_COL)
+                } else {
+                    0
+                },
+                sub_time_lo: rd_off(pp, OFF_PP_SUB_TIME_LO),
+                sub_time_hi: rd_off(pp, OFF_PP_SUB_TIME_HI),
+                key_ok_init,
+                sub_key_bytes: if !km.is_null() {
+                    rd_off(km, OFF_KM_KEY_BYTES)
+                } else {
+                    0
+                },
+                stride_zones: rd_off(pp, OFF_PP_STRIDE_ZONES),
+                stride_leaf: rd_off(pp, OFF_PP_STRIDE_LEAF),
+                stride_lo: rd_off(pp, OFF_PP_STRIDE_LO),
+                stride_hi: rd_off(pp, OFF_PP_STRIDE_HI),
+                exc,
+                nexc,
+                patch,
+                npatch,
+            };
 
-        if !mv.sub_km.is_null() && (!mv.sub_plan.is_null() || mv.sub_time_use) {
-            let key_ok = mv.key_ok_init;
-            let time_ok = mv.sub_time_use && mv.sub_time_col > 0 && {
-                let tc = i32::from(mv.sub_time_col) - 1;
-                unsafe {
+            if !mv.sub_km.is_null() && (!mv.sub_plan.is_null() || mv.sub_time_use) {
+                let key_ok = mv.key_ok_init;
+                let time_ok = mv.sub_time_use && mv.sub_time_col > 0 && {
+                    let tc = i32::from(mv.sub_time_col) - 1;
+
                     !sift_f2_exc_has(mv.patch.cast(), mv.npatch, g, tc)
                         && !sift_f2_exc_has(mv.exc.cast(), mv.nexc, g, tc)
-                }
-            };
-            let nf = unsafe { sift_f2as_pg_stride_sub_count(mv.sub_km, g) };
-            let expected_nf = (nrows.max(0) as u32).div_ceil(SIFT_KEY_SUBGRAN_ROWS);
-            if (key_ok || time_ok) && nf == expected_nf {
-                for (i, words) in active
-                    .chunks_mut(SIFT_KEY_SUBGRAN_ROWS as usize / 64)
-                    .enumerate()
-                {
-                    let i = i as u32;
-                    let mut keep = true;
-                    if key_ok {
-                        // SAFETY: pure key-plan subgranule overlap check.
-                        keep = unsafe {
-                            sift_f2as_pg_stride_sub_overlaps(
+                };
+                let nf = sift_f2as_pg_stride_sub_count(mv.sub_km, g);
+                let expected_nf = (nrows.max(0) as u32).div_ceil(SIFT_KEY_SUBGRAN_ROWS);
+                if (key_ok || time_ok) && nf == expected_nf {
+                    for (i, words) in active
+                        .chunks_mut(SIFT_KEY_SUBGRAN_ROWS as usize / 64)
+                        .enumerate()
+                    {
+                        let i = i as u32;
+                        let mut keep = true;
+                        if key_ok {
+                            keep = sift_f2as_pg_stride_sub_overlaps(
                                 mv.sub_plan,
                                 mv.sub_km,
                                 g,
                                 i,
                                 mv.sub_key_bytes,
-                            )
-                        };
-                    }
-                    if keep && time_ok {
-                        let mut tmin = 0i64;
-                        let mut tmax = 0i64;
-                        // SAFETY: reads subgranule time bounds.
-                        let has_t = unsafe {
-                            sift_f2as_pg_stride_sub_time(mv.sub_km, g, i, &mut tmin, &mut tmax)
-                        };
-                        let meets = time_meets(tmin, tmax, mv.sub_time_lo, mv.sub_time_hi);
-                        if has_t && (tmin > tmax || !meets) {
-                            keep = false;
+                            );
                         }
-                    }
-                    if !keep {
-                        unsafe { sift_f2as_pg_stat_add(1, clear_active(words)) };
+                        if keep && time_ok {
+                            let mut tmin = 0i64;
+                            let mut tmax = 0i64;
+                            let has_t =
+                                sift_f2as_pg_stride_sub_time(mv.sub_km, g, i, &mut tmin, &mut tmax);
+                            let meets = time_meets(tmin, tmax, mv.sub_time_lo, mv.sub_time_hi);
+                            if has_t && (tmin > tmax || !meets) {
+                                keep = false;
+                            }
+                        }
+                        if !keep {
+                            sift_f2as_pg_stat_add(1, clear_active(words));
+                        }
                     }
                 }
             }
-        }
 
-        // SAFETY: checks exception summary for `stride_leaf`.
-        let stride_exc = unsafe { sift_f2_exc_has(mv.exc.cast(), mv.nexc, g, mv.stride_leaf) };
-        if mv.stride_zones.is_null() || stride_exc {
-            break 'body;
-        }
-        // SAFETY: `g` indexes `mv.stride_zones`.
-        let z = unsafe { &*mv.stride_zones.add(g as usize) };
-        if (z.min_bits as i64) >= mv.stride_lo && (z.max_bits as i64) <= mv.stride_hi {
-            break 'body;
-        }
-        let mut n = 0i32;
-        // SAFETY: guarded `sift_part_read_tstride` + corruption check hook.
-        let strides = unsafe { sift_f2as_pg_stride_read_tstride(rel, part, g, nrows, &mut n, err) };
-        if err_failed(err) || strides.is_null() {
-            break 'body;
-        }
-        for (st, words) in unsafe { sift_pg_base::guard::opt_slice(strides, n.max(0) as usize) }
-            .iter()
-            .zip(active.chunks_mut(SIFT_TSTRIDE_ROWS as usize / 64))
-        {
-            if !time_meets(st.time_min, st.time_max, mv.stride_lo, mv.stride_hi) {
-                unsafe { sift_f2as_pg_stat_add(1, clear_active(words)) };
+            let stride_exc = sift_f2_exc_has(mv.exc.cast(), mv.nexc, g, mv.stride_leaf);
+            if mv.stride_zones.is_null() || stride_exc {
+                break 'body;
             }
-        }
-        // SAFETY: frees host-allocated `strides`.
-        unsafe { host_free_ptr(strides) };
-    };
-    err_status(err)
+            let z = &*mv.stride_zones.add(g as usize);
+            if (z.min_bits as i64) >= mv.stride_lo && (z.max_bits as i64) <= mv.stride_hi {
+                break 'body;
+            }
+            let mut n = 0i32;
+            let strides = sift_f2as_pg_stride_read_tstride(rel, part, g, nrows, &mut n, err);
+            if err_failed(err) || strides.is_null() {
+                break 'body;
+            }
+            for (st, words) in sift_pg_base::guard::opt_slice(strides, n.max(0) as usize)
+                .iter()
+                .zip(active.chunks_mut(SIFT_TSTRIDE_ROWS as usize / 64))
+            {
+                if !time_meets(st.time_min, st.time_max, mv.stride_lo, mv.stride_hi) {
+                    sift_f2as_pg_stat_add(1, clear_active(words));
+                }
+            }
+            host_free_ptr(strides);
+        };
+        err_status(err)
+    }
 }
 
 /// Rust worker behind `sift_f2_scan_point` (`stride.c`).
@@ -472,42 +461,41 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_point(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res: *mut c_void = (|| -> *mut c_void {
-        let npreds = unsafe { rd_off::<c_int>(s, OFF_S_NPRED) };
-        if npreds <= 0 || patched {
-            return ptr::null_mut();
-        }
-        let pin_p = pin.cast::<CSiftF2PartPin>();
-        let (router, part) = unsafe { (rd_off::<*const c_void>(s, OFF_S_ROUTER), (*pin_p).part) };
-        if !router.is_null()
-            && unsafe {
-                sift_scope_router_sparse(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _res: *mut c_void = (|| -> *mut c_void {
+            let npreds = rd_off::<c_int>(s, OFF_S_NPRED);
+            if npreds <= 0 || patched {
+                return ptr::null_mut();
+            }
+            let pin_p = pin.cast::<CSiftF2PartPin>();
+            let (router, part) = (rd_off::<*const c_void>(s, OFF_S_ROUTER), (*pin_p).part);
+            if !router.is_null()
+                && sift_scope_router_sparse(
                     router.cast(),
                     (*pin_p).desc.part_gen,
                     (*part).hdr.ngranules,
                 )
+            {
+                return ptr::null_mut();
             }
-        {
-            return ptr::null_mut();
-        }
-        let pd = unsafe { sift_f2as_pg_pin_aux(rel, pin_p, 5, 0, err) };
-        if err_failed(err) || pd.is_null() {
-            return ptr::null_mut();
-        }
-        let preds = unsafe { rd_off::<*const c_void>(s, OFF_S_PREDS) };
-        if unsafe {
-            sift_f2as_pg_point_dir_cands(rel, part, pd, schema.cast(), preds, npreds, cands, err)
-        } {
-            cands
-        } else {
-            ptr::null_mut()
-        }
-    })();
-    // SAFETY: caller provides a valid writable `out` pointer (or null).
-    unsafe { finish_out(out, err, _res) }
+            let pd = sift_f2as_pg_pin_aux(rel, pin_p, 5, 0, err);
+            if err_failed(err) || pd.is_null() {
+                return ptr::null_mut();
+            }
+            let preds = { rd_off::<*const c_void>(s, OFF_S_PREDS) };
+            if sift_f2as_pg_point_dir_cands(rel, part, pd, schema.cast(), preds, npreds, cands, err)
+            {
+                cands
+            } else {
+                ptr::null_mut()
+            }
+        })();
+        finish_out(out, err, _res)
+    }
 }
 
-unsafe fn part_desc_bound(
+fn part_desc_bound(
     lead_key: bool,
     sort_flag0: u32,
     time_slot: i32,
@@ -567,23 +555,23 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_walk_units_frontier(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    'body: {
-        let mut wv = CFrontierWalkView {
-            bound: ptr::null(),
-            bleaf: -1,
-            lead_key: false,
-            sort_flag0: 0,
-            time_slot: -1,
-            npartitions: 0,
-            first: 0,
-            manifest_ver: 0,
-            staged_px: ptr::null(),
-            tails: ptr::null(),
-            plan_hydrated: plan,
-        };
-        // SAFETY: guarded walk setup (hydrates tails and counts total parts).
-        let total_parts = unsafe {
-            sift_f2as_pg_frontier_walk_begin(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        'body: {
+            let mut wv = CFrontierWalkView {
+                bound: ptr::null(),
+                bleaf: -1,
+                lead_key: false,
+                sort_flag0: 0,
+                time_slot: -1,
+                npartitions: 0,
+                first: 0,
+                manifest_ver: 0,
+                staged_px: ptr::null(),
+                tails: ptr::null(),
+                plan_hydrated: plan,
+            };
+            let total_parts = sift_f2as_pg_frontier_walk_begin(
                 rel,
                 s,
                 plan,
@@ -591,26 +579,21 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_walk_units_frontier(
                 nstaged,
                 ptr::from_mut(&mut wv).cast(),
                 err,
-            )
-        };
-        if err_failed(err) || wv.bound.is_null() {
-            break 'body;
-        }
-        // SAFETY: `wv.bound` is live across the scan.
-        let read_bound = || unsafe { (*wv.bound).to_frontier() };
-        let mut cands: Vec<FrontierPart> = Vec::with_capacity(total_parts.max(0) as usize);
-
-        for pi in wv.first..wv.npartitions {
-            // SAFETY: interrupt check.
-            unsafe { sift_host_check_interrupts(err) };
-            if err_failed(err) {
+            );
+            if err_failed(err) || wv.bound.is_null() {
                 break 'body;
             }
-            let mut nparts = 0i32;
-            let mut pinfo: *mut CFrontierPartInfo = ptr::null_mut();
-            // SAFETY: evaluates partition overlap, runs L0 slab if wanted, returns part metadata.
-            let status = unsafe {
-                sift_f2as_pg_frontier_partition_step(
+            let read_bound = || (*wv.bound).to_frontier();
+            let mut cands: Vec<FrontierPart> = Vec::with_capacity(total_parts.max(0) as usize);
+
+            for pi in wv.first..wv.npartitions {
+                sift_host_check_interrupts(err);
+                if err_failed(err) {
+                    break 'body;
+                }
+                let mut nparts = 0i32;
+                let mut pinfo: *mut CFrontierPartInfo = ptr::null_mut();
+                let status = sift_f2as_pg_frontier_partition_step(
                     rel,
                     s,
                     wv.plan_hydrated,
@@ -623,190 +606,182 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_walk_units_frontier(
                     &mut nparts,
                     ptr::from_mut(&mut pinfo).cast(),
                     err,
-                )
-            };
-            if err_failed(err) || status < 0 {
-                if !pinfo.is_null() {
-                    // SAFETY: frees temporary array.
-                    unsafe { host_free_ptr(pinfo) };
-                }
-                if err_failed(err) {
-                    break 'body;
-                }
-                break;
-            }
-            if status == 0 {
-                continue;
-            }
-            for pj in 0..nparts.max(0) {
-                // SAFETY: `pj < nparts`.
-                let info = unsafe { &*pinfo.add(pj as usize) };
-                if !info.wanted || !info.in_time {
-                    continue;
-                }
-                let b = read_bound();
-                // SAFETY: `info.desc` is valid.
-                let desc = unsafe { &*info.desc };
-                // SAFETY: computes conservative descriptor bound for part `pj`.
-                let bound_val =
-                    unsafe { part_desc_bound(wv.lead_key, wv.sort_flag0, wv.time_slot, info, b) };
-                if let Some(best_val) = bound_val {
-                    if b.excludes_val(best_val) {
-                        // SAFETY: updates zone-pruned stats.
-                        unsafe { frontier_note_pruned(s, desc.ngranules) };
-                        continue;
+                );
+                if err_failed(err) || status < 0 {
+                    if !pinfo.is_null() {
+                        host_free_ptr(pinfo);
                     }
-                    cands.push(FrontierPart {
-                        pi,
-                        pj,
-                        known: true,
-                        best_val,
-                        rank: b.rank_for(best_val),
-                    });
-                } else {
-                    cands.push(FrontierPart {
-                        pi,
-                        pj,
-                        known: false,
-                        best_val: 0,
-                        rank: i64::MIN,
-                    });
-                }
-            }
-            if !pinfo.is_null() {
-                // SAFETY: frees temporary partition part info array.
-                unsafe { host_free_ptr(pinfo) };
-            }
-        }
-
-        if cands.len() > 1 {
-            for cand in &mut cands {
-                if !cand.known {
-                    let mut best_val = 0i64;
-                    // SAFETY: guarded zone-bound lookup for parts without descriptor bounds.
-                    let ok = (|| -> bool {
-                        let pl = wv.plan_hydrated;
-                        let tv_arr =
-                            unsafe { rd_off::<*const CSiftPartTailView>(pl, OFF_PLAN_TAILS) };
-                        if unsafe { (*tv_arr.add(cand.pi as usize)).has_col_delta } {
-                            return false;
-                        }
-                        let e_arr = unsafe {
-                            rd_off::<*const CSiftPartitionEntry>(pl, OFF_PLAN_PARTITIONS)
-                        };
-                        let l_arr =
-                            unsafe { rd_off::<*const CSiftPlanPartList>(pl, OFF_PLAN_PARTLISTS) };
-                        let e = unsafe { e_arr.add(cand.pi as usize) };
-                        let d =
-                            unsafe { (*l_arr.add(cand.pi as usize)).parts.add(cand.pj as usize) };
-                        let pin = unsafe {
-                            sift_f2as_pg_pin_open(rel, d, (*e).part_id as u32, true, true, err)
-                        };
-                        if err_failed(err) || pin.is_null() {
-                            return false;
-                        }
-                        let zones =
-                            unsafe { sift_f2as_pg_pin_aux(rel, pin, 3, wv.bleaf as u32, err) }
-                                .cast::<SiftZone>();
-                        let mut nexc = 0i32;
-                        let exc = if !err_failed(err) {
-                            unsafe { sift_f2as_pg_pin_exc(rel, pin, &mut nexc, err) }
-                        } else {
-                            ptr::null()
-                        };
-                        let (ng, b_ref) = unsafe { ((*(*pin).part).hdr.ngranules, &*wv.bound) };
-                        let mut good = !err_failed(err) && !zones.is_null() && ng > 0;
-                        let mut best = if b_ref.desc { i64::MIN } else { i64::MAX };
-                        for g in 0..ng {
-                            if !good {
-                                break;
-                            }
-                            let zg = unsafe { &*zones.add(g as usize) };
-                            if unsafe {
-                                sift_f2_exc_has(exc.cast::<CVariantExcSummary>(), nexc, g, wv.bleaf)
-                            } {
-                                good = false;
-                                break;
-                            }
-                            if let Some((zlo, zhi)) = zone_ordered_range(zg, b_ref.nulls_first) {
-                                best = if b_ref.desc {
-                                    best.max(zhi)
-                                } else {
-                                    best.min(zlo)
-                                };
-                            } else {
-                                good = false;
-                                break;
-                            }
-                        }
-                        unsafe { sift_f2as_pg_pin_unhold(pin, err) };
-                        if !err_failed(err) && good {
-                            best_val = best;
-                            true
-                        } else {
-                            false
-                        }
-                    })();
                     if err_failed(err) {
                         break 'body;
                     }
-                    if ok {
-                        let b = read_bound();
-                        cand.known = true;
-                        cand.best_val = best_val;
-                        cand.rank = b.rank_for(best_val);
+                    break;
+                }
+                if status == 0 {
+                    continue;
+                }
+                for pj in 0..nparts.max(0) {
+                    let info = &*pinfo.add(pj as usize);
+                    if !info.wanted || !info.in_time {
+                        continue;
+                    }
+                    let b = read_bound();
+                    let desc = &*info.desc;
+                    let bound_val =
+                        part_desc_bound(wv.lead_key, wv.sort_flag0, wv.time_slot, info, b);
+                    if let Some(best_val) = bound_val {
+                        if b.excludes_val(best_val) {
+                            frontier_note_pruned(s, desc.ngranules);
+                            continue;
+                        }
+                        cands.push(FrontierPart {
+                            pi,
+                            pj,
+                            known: true,
+                            best_val,
+                            rank: b.rank_for(best_val),
+                        });
+                    } else {
+                        cands.push(FrontierPart {
+                            pi,
+                            pj,
+                            known: false,
+                            best_val: 0,
+                            rank: i64::MIN,
+                        });
                     }
                 }
-            }
-            sort_frontier_parts(&mut cands);
-        }
-
-        for k in 0..cands.len() {
-            // SAFETY: interrupt check.
-            unsafe { sift_host_check_interrupts(err) };
-            if err_failed(err) {
-                break 'body;
-            }
-            let b = read_bound();
-            if cands[k].known && b.excludes_val(cands[k].best_val) {
-                for rest in &cands[k..] {
-                    // SAFETY: reads remaining pruned granule counts.
-                    let ng = unsafe { frontier_part_ngranules(wv.plan_hydrated, rest.pi, rest.pj) };
-                    unsafe { frontier_note_pruned(s, ng) };
+                if !pinfo.is_null() {
+                    host_free_ptr(pinfo);
                 }
-                break;
             }
-            let pl = wv.plan_hydrated;
-            let e_arr = unsafe { rd_off::<*const CSiftPartitionEntry>(pl, OFF_PLAN_PARTITIONS) };
-            let l_arr = unsafe { rd_off::<*const CSiftPlanPartList>(pl, OFF_PLAN_PARTLISTS) };
-            let e = unsafe { e_arr.add(cands[k].pi as usize) };
-            let tv = unsafe {
-                wv.tails
+
+            if cands.len() > 1 {
+                for cand in &mut cands {
+                    if !cand.known {
+                        let mut best_val = 0i64;
+                        let ok = (|| -> bool {
+                            let pl = wv.plan_hydrated;
+                            let tv_arr = { rd_off::<*const CSiftPartTailView>(pl, OFF_PLAN_TAILS) };
+                            if (*tv_arr.add(cand.pi as usize)).has_col_delta {
+                                return false;
+                            }
+                            let e_arr =
+                                { rd_off::<*const CSiftPartitionEntry>(pl, OFF_PLAN_PARTITIONS) };
+                            let l_arr =
+                                { rd_off::<*const CSiftPlanPartList>(pl, OFF_PLAN_PARTLISTS) };
+                            let e = e_arr.add(cand.pi as usize);
+                            let d = (*l_arr.add(cand.pi as usize)).parts.add(cand.pj as usize);
+                            let pin =
+                                sift_f2as_pg_pin_open(rel, d, (*e).part_id as u32, true, true, err);
+                            if err_failed(err) || pin.is_null() {
+                                return false;
+                            }
+                            let zones = sift_f2as_pg_pin_aux(rel, pin, 3, wv.bleaf as u32, err)
+                                .cast::<SiftZone>();
+                            let mut nexc = 0i32;
+                            let exc = if !err_failed(err) {
+                                sift_f2as_pg_pin_exc(rel, pin, &mut nexc, err)
+                            } else {
+                                ptr::null()
+                            };
+                            let (ng, b_ref) = ((*(*pin).part).hdr.ngranules, &*wv.bound);
+                            let mut good = !err_failed(err) && !zones.is_null() && ng > 0;
+                            let mut best = if b_ref.desc { i64::MIN } else { i64::MAX };
+                            for g in 0..ng {
+                                if !good {
+                                    break;
+                                }
+                                let zg = &*zones.add(g as usize);
+                                if sift_f2_exc_has(
+                                    exc.cast::<CVariantExcSummary>(),
+                                    nexc,
+                                    g,
+                                    wv.bleaf,
+                                ) {
+                                    good = false;
+                                    break;
+                                }
+                                if let Some((zlo, zhi)) = zone_ordered_range(zg, b_ref.nulls_first)
+                                {
+                                    best = if b_ref.desc {
+                                        best.max(zhi)
+                                    } else {
+                                        best.min(zlo)
+                                    };
+                                } else {
+                                    good = false;
+                                    break;
+                                }
+                            }
+                            sift_f2as_pg_pin_unhold(pin, err);
+                            if !err_failed(err) && good {
+                                best_val = best;
+                                true
+                            } else {
+                                false
+                            }
+                        })();
+                        if err_failed(err) {
+                            break 'body;
+                        }
+                        if ok {
+                            let b = read_bound();
+                            cand.known = true;
+                            cand.best_val = best_val;
+                            cand.rank = b.rank_for(best_val);
+                        }
+                    }
+                }
+                sort_frontier_parts(&mut cands);
+            }
+
+            for k in 0..cands.len() {
+                sift_host_check_interrupts(err);
+                if err_failed(err) {
+                    break 'body;
+                }
+                let b = read_bound();
+                if cands[k].known && b.excludes_val(cands[k].best_val) {
+                    for rest in &cands[k..] {
+                        let ng = frontier_part_ngranules(wv.plan_hydrated, rest.pi, rest.pj);
+                        frontier_note_pruned(s, ng);
+                    }
+                    break;
+                }
+                let pl = wv.plan_hydrated;
+                let e_arr = { rd_off::<*const CSiftPartitionEntry>(pl, OFF_PLAN_PARTITIONS) };
+                let l_arr = { rd_off::<*const CSiftPlanPartList>(pl, OFF_PLAN_PARTLISTS) };
+                let e = e_arr.add(cands[k].pi as usize);
+                let tv = wv
+                    .tails
                     .cast::<CSiftPartTailView>()
-                    .add(cands[k].pi as usize)
-            };
-            let d = unsafe {
-                (*l_arr.add(cands[k].pi as usize))
+                    .add(cands[k].pi as usize);
+                let d = (*l_arr.add(cands[k].pi as usize))
                     .parts
-                    .add(cands[k].pj as usize)
-            };
-            let mver = unsafe { rd_off::<u64>(pl, OFF_PLAN_MVER) };
-            let px = unsafe {
-                sift_f2as_pg_pending_head(rel, (*e).part_id, (*tv).pd_head, snap, wv.staged_px, err)
-            };
-            if err_failed(err) {
-                break 'body;
-            }
-            unsafe {
+                    .add(cands[k].pj as usize);
+                let mver = rd_off::<u64>(pl, OFF_PLAN_MVER);
+                let px = sift_f2as_pg_pending_head(
+                    rel,
+                    (*e).part_id,
+                    (*tv).pd_head,
+                    snap,
+                    wv.staged_px,
+                    err,
+                );
+                if err_failed(err) {
+                    break 'body;
+                }
+
                 sift_f2as_pg_frontier_unit_call(fn_cb, s, rel, e, d, px, tv, mver, arg, err);
                 if !px.is_null() {
                     sift_pdel_idx_release(px.cast(), wv.staged_px.cast());
                 }
+
+                if err_failed(err) {
+                    break 'body;
+                }
             }
-            if err_failed(err) {
-                break 'body;
-            }
-        }
-    };
-    err_status(err)
+        };
+        err_status(err)
+    }
 }

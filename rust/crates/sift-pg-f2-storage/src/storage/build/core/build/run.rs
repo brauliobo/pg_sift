@@ -55,7 +55,7 @@ pub(super) unsafe fn write_part_rb(
     }
 }
 
-pub(super) unsafe fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
+pub(super) fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
     // SAFETY: `b` is valid.
     unsafe {
         if (**b_rb(b)).n == 0 {
@@ -124,7 +124,7 @@ pub(super) unsafe fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
     }
 }
 
-pub(super) unsafe fn add_ended(b: CBuildPtr, del: CPendDelRec) -> Result<(), SiftError> {
+pub(super) fn add_ended(b: CBuildPtr, del: CPendDelRec) -> Result<(), SiftError> {
     // SAFETY: `b` is valid.
     unsafe {
         if *b_nended(b) == *b_capended(b) {
@@ -151,7 +151,7 @@ pub(super) unsafe fn add_ended(b: CBuildPtr, del: CPendDelRec) -> Result<(), Sif
     }
 }
 
-pub(super) unsafe fn flush_stage_work(b: CBuildPtr) -> Result<(), SiftError> {
+pub(super) fn flush_stage_work(b: CBuildPtr) -> Result<(), SiftError> {
     // SAFETY: `b` and `b.stage` are valid.
     unsafe {
         let rb = *b_rb(b);
@@ -212,8 +212,7 @@ pub(super) fn build_target_parts(
     if max_parts < 2 {
         return 1;
     }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let grows = unsafe { sift_r3_bs_granule_rows() } as f64;
+    let grows = sift_r3_bs_granule_rows() as f64;
     let mut target = (est_comp_bytes / part_target)
         .ceil()
         .max(2.0)

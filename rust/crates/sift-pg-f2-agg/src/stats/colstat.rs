@@ -379,34 +379,31 @@ unsafe extern "C" fn stat_evict_one(_ctx: *mut c_void) -> bool {
     true
 }
 
-unsafe fn stat_slot(rel: &CRelFileLocator, part_gen: u64, leaf: c_int) -> *mut StatEnt {
-    let slot_idx = stat_slot_index(rel.rel_number, part_gen, leaf);
-    let mut base = STAT_SLOTS_PTR.load(Ordering::Relaxed);
-    if base.is_null() {
-        let mut cx = ptr::null_mut();
-        // SAFETY: allocates `STAT_SLOTS * sizeof(StatEnt)` inside PG cache context.
-        let p = unsafe {
-            sift_f2e_pg_colstat_alloc_slots(
+fn stat_slot(rel: &CRelFileLocator, part_gen: u64, leaf: c_int) -> *mut StatEnt {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let slot_idx = stat_slot_index(rel.rel_number, part_gen, leaf);
+        let mut base = STAT_SLOTS_PTR.load(Ordering::Relaxed);
+        if base.is_null() {
+            let mut cx = ptr::null_mut();
+            let p = sift_f2e_pg_colstat_alloc_slots(
                 STAT_SLOTS * size_of::<StatEnt>(),
                 &mut cx,
                 SiftErrBuf::uninit_header().as_mut_ptr(),
-            )
-        };
-        if p.is_null() {
-            return ptr::null_mut();
+            );
+            if p.is_null() {
+                return ptr::null_mut();
+            }
+            base = p.cast::<StatEnt>();
+            STAT_CX.store(cx, Ordering::Relaxed);
+            STAT_SLOTS_PTR.store(base, Ordering::Relaxed);
+            if !STAT_REGISTERED.swap(true, Ordering::Relaxed) {
+                sift_f2e_pg_colstat_register_cache(stat_oldest, stat_evict_one);
+            }
         }
-        base = p.cast::<StatEnt>();
-        STAT_CX.store(cx, Ordering::Relaxed);
-        STAT_SLOTS_PTR.store(base, Ordering::Relaxed);
-        if !STAT_REGISTERED.swap(true, Ordering::Relaxed) {
-            // SAFETY: registers static callbacks with PG cache registry.
-            unsafe { sift_f2e_pg_colstat_register_cache(stat_oldest, stat_evict_one) };
-        }
+        STAT_TICK.store((crate::host().sift_cache_tick)(), Ordering::Relaxed);
+        base.add(slot_idx)
     }
-    // SAFETY: calls `(crate::host().sift_cache_tick)()`.
-    STAT_TICK.store((crate::host().sift_cache_tick)(), Ordering::Relaxed);
-    // SAFETY: `slot_idx < STAT_SLOTS`.
-    unsafe { base.add(slot_idx) }
 }
 
 #[inline]
@@ -519,54 +516,49 @@ pub(crate) unsafe fn colstat_begin_impl(
 }
 
 unsafe fn fold_totals(cs: &AggColStat, nrows: u64, tot: *const ColTotals) {
-    let naggs = cs.naggs.max(0) as usize;
-    let nleaf = cs.nleaf.max(0) as usize;
-    // SAFETY: slices match `naggs` and `nleaf`.
-    let (kinds, ats, tots) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let naggs = cs.naggs.max(0) as usize;
+        let nleaf = cs.nleaf.max(0) as usize;
+        let (kinds, ats, tots) = (
             slice_from_raw_opt(cs.agg_kinds.cast_const(), naggs),
             slice_from_raw_opt(cs.at.cast_const(), naggs),
             slice_from_raw_opt(tot, nleaf),
-        )
-    };
-    for j in 0..naggs {
-        let t_opt = (ats[j] >= 0).then(|| {
-            let t = tots[ats[j] as usize];
-            ColTotalsAcc {
-                nn: t.nn,
-                sum_lo: t.sum_lo,
-                sum_hi: t.sum_hi,
-                min: t.min,
-                max: t.max,
-            }
-        });
-        let (n, v0, v1) = ColTotalsAcc::to_acc_fields(t_opt, kinds[j], nrows);
-        let acc = CAggAcc { n, v0, v1, aux: 0 };
-        // SAFETY: combines into `cs.group->set[0].plain[j]`.
-        unsafe { sift_f2e_pg_colstat_combine_acc(cs.spec, cs.group, j as c_int, &acc) };
+        );
+        for j in 0..naggs {
+            let t_opt = (ats[j] >= 0).then(|| {
+                let t = tots[ats[j] as usize];
+                ColTotalsAcc {
+                    nn: t.nn,
+                    sum_lo: t.sum_lo,
+                    sum_hi: t.sum_hi,
+                    min: t.min,
+                    max: t.max,
+                }
+            });
+            let (n, v0, v1) = ColTotalsAcc::to_acc_fields(t_opt, kinds[j], nrows);
+            let acc = CAggAcc { n, v0, v1, aux: 0 };
+            sift_f2e_pg_colstat_combine_acc(cs.spec, cs.group, j as c_int, &acc);
+        }
     }
 }
 
-unsafe fn keep_part(cs: &mut AggColStat) {
-    if !cs.whole {
-        return;
-    }
-    // SAFETY: `cs.tot` has `cs.nleaf` entries.
-    unsafe { fold_totals(cs, cs.rows, cs.tot) };
-    if cs.rows != cs.part_nrows {
-        return;
-    }
-    let nleaf = cs.nleaf.max(0) as usize;
-    // SAFETY: `cs.leaf` and `cs.tot` cover `nleaf` entries.
-    let (leaves, tots) = unsafe {
-        (
+fn keep_part(cs: &mut AggColStat) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !cs.whole {
+            return;
+        }
+        fold_totals(cs, cs.rows, cs.tot);
+        if cs.rows != cs.part_nrows {
+            return;
+        }
+        let nleaf = cs.nleaf.max(0) as usize;
+        let (leaves, tots) = (
             slice_from_raw_opt(cs.leaf.cast_const(), nleaf),
             slice_from_raw_opt(cs.tot.cast_const(), nleaf),
-        )
-    };
-    for (&lf, &tot) in leaves.iter().zip(tots.iter()) {
-        // SAFETY: accesses backend cache slot and updates it.
-        unsafe {
+        );
+        for (&lf, &tot) in leaves.iter().zip(tots.iter()) {
             let e = stat_slot(&cs.rel, cs.part_gen, lf);
             if e.is_null() {
                 return;
@@ -581,9 +573,7 @@ unsafe fn keep_part(cs: &mut AggColStat) {
                 tot,
             };
         }
-    }
-    // SAFETY: checks backend cache budget and evicts on overflow.
-    unsafe {
+
         if !sift_f2e_pg_colstat_cache_commit() {
             let _ = stat_evict_one(ptr::null_mut());
         }
@@ -599,38 +589,34 @@ pub(crate) unsafe fn colstat_offer_impl(
     d: *const c_void,
     whole: bool,
 ) -> bool {
-    // SAFETY: `cs` and `d` are valid.
-    let cs = unsafe { &mut *cs };
-    // SAFETY: `d` is a valid `SiftPartDesc`; flushes previous part if any.
-    let pi = unsafe {
-        let pd = &*d.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc>();
-        keep_part(cs);
-        ColstatPartInfo {
-            part_gen: pd.part_gen,
-            nrows: pd.nrows,
-            header_blk: pd.header_blk,
-            tid_min: pd.tid_min,
-            tid_max: pd.tid_max,
-        }
-    };
-    cs.whole = false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cs = &mut *cs;
+        let pi = {
+            let pd = &*d.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc>();
+            keep_part(cs);
+            ColstatPartInfo {
+                part_gen: pd.part_gen,
+                nrows: pd.nrows,
+                header_blk: pd.header_blk,
+                tid_min: pd.tid_min,
+                tid_max: pd.tid_max,
+            }
+        };
+        cs.whole = false;
 
-    let nleaf = cs.nleaf.max(0) as usize;
-    // SAFETY: `cs.leaf`, `cs.known`, and `cs.tot` cover `nleaf` entries.
-    let (leaves, knowns, tots) = unsafe {
-        (
+        let nleaf = cs.nleaf.max(0) as usize;
+        let (leaves, knowns, tots) = (
             slice_from_raw_opt(cs.leaf.cast_const(), nleaf),
             slice_from_raw_mut_opt(cs.known, nleaf),
             slice_from_raw_mut_opt(cs.tot, nleaf),
-        )
-    };
-    let mut known = whole;
-    for (&lf, known_slot) in leaves.iter().zip(knowns.iter_mut()) {
-        if !known {
-            break;
-        }
-        // SAFETY: probes cache slot and refreshes LRU tick on hit.
-        unsafe {
+        );
+        let mut known = whole;
+        for (&lf, known_slot) in leaves.iter().zip(knowns.iter_mut()) {
+            if !known {
+                break;
+            }
+
             let e = stat_slot(&cs.rel, pi.part_gen, lf);
             if e.is_null() {
                 known = false;
@@ -643,28 +629,27 @@ pub(crate) unsafe fn colstat_offer_impl(
                 *known_slot = er.tot;
             }
         }
+        if known {
+            fold_totals(cs, pi.nrows, cs.known);
+            return true;
+        }
+        cs.part_gen = pi.part_gen;
+        cs.part_nrows = pi.nrows;
+        cs.part_header_blk = pi.header_blk;
+        cs.whole = whole;
+        cs.rows = 0;
+        let empty = ColTotalsAcc::empty();
+        for t in tots {
+            *t = ColTotals {
+                nn: empty.nn,
+                sum_lo: empty.sum_lo,
+                sum_hi: empty.sum_hi,
+                min: empty.min,
+                max: empty.max,
+            };
+        }
+        false
     }
-    if known {
-        // SAFETY: `cs.known` holds cached totals.
-        unsafe { fold_totals(cs, pi.nrows, cs.known) };
-        return true;
-    }
-    cs.part_gen = pi.part_gen;
-    cs.part_nrows = pi.nrows;
-    cs.part_header_blk = pi.header_blk;
-    cs.whole = whole;
-    cs.rows = 0;
-    let empty = ColTotalsAcc::empty();
-    for t in tots {
-        *t = ColTotals {
-            nn: empty.nn,
-            sum_lo: empty.sum_lo,
-            sum_hi: empty.sum_hi,
-            min: empty.min,
-            max: empty.max,
-        };
-    }
-    false
 }
 
 /// Accumulate live integer values from batch `b` into `cs`; returns live count or `u64::MAX`.
@@ -672,65 +657,62 @@ pub(crate) unsafe fn colstat_offer_impl(
 /// # Safety
 /// `cs` and `b` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_colstat_note(cs: *mut AggColStat, b: *const c_void) -> u64 {
-    // SAFETY: `cs` is valid.
-    let cs = unsafe { &mut *cs };
-    if !cs.whole {
-        return u64::MAX;
-    }
-    let mut part_gen = 0u64;
-    let mut has_part = false;
-    let mut n: c_int = 0;
-    let mut live_ptr = ptr::null();
-    // SAFETY: `b` is valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let cs = &mut *cs;
+        if !cs.whole {
+            return u64::MAX;
+        }
+        let mut part_gen = 0u64;
+        let mut has_part = false;
+        let mut n: c_int = 0;
+        let mut live_ptr = ptr::null();
+
         sift_f2e_pg_colstat_batch_info(b, &mut part_gen, &mut has_part, &mut n, &mut live_ptr);
-    }
-    if !has_part || part_gen != cs.part_gen {
-        return u64::MAX;
-    }
-    let n_usize = n.max(0) as usize;
-    let words = n_usize.div_ceil(64);
-    // SAFETY: `live_ptr` covers `words` u64s; `cs.leaf` and `cs.tot` cover `cs.nleaf` entries.
-    let (live_sl, leaves, tots) = unsafe {
-        (
+
+        if !has_part || part_gen != cs.part_gen {
+            return u64::MAX;
+        }
+        let n_usize = n.max(0) as usize;
+        let words = n_usize.div_ceil(64);
+        let (live_sl, leaves, tots) = (
             slice_from_raw_opt(live_ptr, words),
             slice_from_raw_opt(cs.leaf.cast_const(), cs.nleaf.max(0) as usize),
             slice_from_raw_mut_opt(cs.tot, cs.nleaf.max(0) as usize),
-        )
-    };
-    let live = count_live_words(live_sl, n_usize);
-    cs.rows += live;
-    for (&lf, tk) in leaves.iter().zip(tots.iter_mut()) {
-        let mut ints = ptr::null();
-        let mut isnull = ptr::null();
-        // SAFETY: extracts `b->views[lf]` with `n_usize` rows.
-        let (x_sl, nl_sl) = unsafe {
-            sift_f2e_pg_colstat_batch_leaf_view(b, lf, &mut ints, &mut isnull);
-            (
-                slice_from_raw_opt(ints, n_usize),
-                slice_from_raw_opt(isnull, n_usize),
-            )
-        };
-        let mut acc = ColTotalsAcc {
-            nn: tk.nn,
-            sum_lo: tk.sum_lo,
-            sum_hi: tk.sum_hi,
-            min: tk.min,
-            max: tk.max,
-        };
-        let mut off = 0usize;
-        while off < n_usize {
-            let chunk = SIFT_VEC_LEN.min(n_usize - off);
-            acc.accumulate_slice(x_sl, nl_sl, live_sl, off, chunk);
-            off += SIFT_VEC_LEN;
+        );
+        let live = count_live_words(live_sl, n_usize);
+        cs.rows += live;
+        for (&lf, tk) in leaves.iter().zip(tots.iter_mut()) {
+            let mut ints = ptr::null();
+            let mut isnull = ptr::null();
+            let (x_sl, nl_sl) = {
+                sift_f2e_pg_colstat_batch_leaf_view(b, lf, &mut ints, &mut isnull);
+                (
+                    slice_from_raw_opt(ints, n_usize),
+                    slice_from_raw_opt(isnull, n_usize),
+                )
+            };
+            let mut acc = ColTotalsAcc {
+                nn: tk.nn,
+                sum_lo: tk.sum_lo,
+                sum_hi: tk.sum_hi,
+                min: tk.min,
+                max: tk.max,
+            };
+            let mut off = 0usize;
+            while off < n_usize {
+                let chunk = SIFT_VEC_LEN.min(n_usize - off);
+                acc.accumulate_slice(x_sl, nl_sl, live_sl, off, chunk);
+                off += SIFT_VEC_LEN;
+            }
+            tk.nn = acc.nn;
+            tk.sum_lo = acc.sum_lo;
+            tk.sum_hi = acc.sum_hi;
+            tk.min = acc.min;
+            tk.max = acc.max;
         }
-        tk.nn = acc.nn;
-        tk.sum_lo = acc.sum_lo;
-        tk.sum_hi = acc.sum_hi;
-        tk.min = acc.min;
-        tk.max = acc.max;
+        live
     }
-    live
 }
 
 /// Flush and finish the column-totals collector.
@@ -740,7 +722,6 @@ pub unsafe extern "C" fn sift_agg_colstat_note(cs: *mut AggColStat, b: *const c_
 pub(crate) unsafe fn colstat_end_impl(cs: *mut AggColStat) {
     // SAFETY: `cs` is valid.
     let cs = unsafe { &mut *cs };
-    // SAFETY: flushes final part if any.
-    unsafe { keep_part(cs) };
+    keep_part(cs);
     cs.whole = false;
 }

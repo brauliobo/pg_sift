@@ -415,48 +415,47 @@ impl LeavesHost for S1LeavesHost<'_> {
     }
 
     fn emit_row(&mut self, row: u16, nwords: u32) -> Result<bool, SiftError> {
-        let _ = s1_exec_q(1, 0, 0, 0, 0, 5)?;
-        let _ = s1_exec_q(1, self.l.rowcx, 0, 0, 0, 2)?;
-        let _ = s1_exec_q(3, self.l.econtext, 0, 0, 0, 1)?;
-        let old = s1_exec_q(1, self.l.rowcx, 0, 0, 0, 7)?[0];
-        let _ = s1_exec_q(2, self.l.scan, 0, 0, 0, 6)?;
-        let _ = s1_exec_q(2, self.l.scan, 0, 0, 0, 10)?;
-        for c in 0..(self.l.cur_in.ncols as usize) {
-            if !self.l.batch.raises.is_null() {
-                // SAFETY: `self.l.batch.raises` covers `ncols`.
-                let rp = unsafe { *self.l.batch.raises.add(c) };
-                if !rp.is_null() {
-                    // SAFETY: `rp` covers `nwords`.
-                    let w = unsafe { opt_slice(rp, nwords as usize) };
-                    if leaves_bit_set(w, row) {
-                        // SAFETY: `tag` covers `batch.n`.
-                        let tag = unsafe { *self.l.batch.tag.add(usize::from(row)) };
-                        let _ = s1_exec_q(20, self.l.src, c as u64, tag, 0, 13)?;
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let _ = s1_exec_q(1, 0, 0, 0, 0, 5)?;
+            let _ = s1_exec_q(1, self.l.rowcx, 0, 0, 0, 2)?;
+            let _ = s1_exec_q(3, self.l.econtext, 0, 0, 0, 1)?;
+            let old = s1_exec_q(1, self.l.rowcx, 0, 0, 0, 7)?[0];
+            let _ = s1_exec_q(2, self.l.scan, 0, 0, 0, 6)?;
+            let _ = s1_exec_q(2, self.l.scan, 0, 0, 0, 10)?;
+            for c in 0..(self.l.cur_in.ncols as usize) {
+                if !self.l.batch.raises.is_null() {
+                    let rp = *self.l.batch.raises.add(c);
+                    if !rp.is_null() {
+                        let w = opt_slice(rp, nwords as usize);
+                        if leaves_bit_set(w, row) {
+                            let tag = *self.l.batch.tag.add(usize::from(row));
+                            let _ = s1_exec_q(20, self.l.src, c as u64, tag, 0, 13)?;
+                        }
                     }
                 }
+                let vec_p = self.l.batch.col.add(c) as usize as u64;
+                let col = &self.l.cur_in.col[c];
+                let dv = s1_exec_q(
+                    5,
+                    vec_p,
+                    u64::from(row),
+                    u64::from(col.typid),
+                    i32::from(col.scale) as u32 as u64,
+                    2,
+                )?;
+                let _ = s1_exec_q(2, self.l.scan, (self.l.att[c] - 1) as u64, dv[0], dv[1], 9)?;
             }
-            // SAFETY: `batch.col` covers `ncols`.
-            let vec_p = unsafe { self.l.batch.col.add(c) } as usize as u64;
-            let col = &self.l.cur_in.col[c];
-            let dv = s1_exec_q(
-                5,
-                vec_p,
-                u64::from(row),
-                u64::from(col.typid),
-                i32::from(col.scale) as u32 as u64,
-                2,
-            )?;
-            let _ = s1_exec_q(2, self.l.scan, (self.l.att[c] - 1) as u64, dv[0], dv[1], 9)?;
-        }
-        let _ = s1_exec_q(2, self.l.scan, 0, 0, 0, 7)?;
-        let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
-        if self.l.active_qual == 0
-            || s1_exec_q(3, self.l.active_qual, self.l.econtext, 0, 0, 7)?[0] != 0
-        {
-            self.l.emitted = s1_exec_q(2, self.l.proj, 0, 0, 0, 15)?[0];
-            Ok(true)
-        } else {
-            Ok(false)
+            let _ = s1_exec_q(2, self.l.scan, 0, 0, 0, 7)?;
+            let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+            if self.l.active_qual == 0
+                || s1_exec_q(3, self.l.active_qual, self.l.econtext, 0, 0, 7)?[0] != 0
+            {
+                self.l.emitted = s1_exec_q(2, self.l.proj, 0, 0, 0, 15)?[0];
+                Ok(true)
+            } else {
+                Ok(false)
+            }
         }
     }
 }

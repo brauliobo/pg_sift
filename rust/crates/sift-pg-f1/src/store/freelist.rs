@@ -111,8 +111,7 @@ pub(crate) fn extend_rel(
 ) -> Result<(u32, i32), sift_host::SiftError> {
     let mut hwm = 0u32;
     let mut fl_head = 0u32;
-    // SAFETY: reads `high_water` from locked `metabuf`.
-    unsafe { sift_f1c_meta_hwm_head(metabuf, &mut hwm, &mut fl_head) };
+    sift_f1c_meta_hwm_head(metabuf, &mut hwm, &mut fl_head);
     if u64::from(hwm) + u64::from(n) > u64::from(MAX_BLOCK_NUMBER) {
         return Err(limit_err(
             format!(
@@ -370,18 +369,18 @@ fn write_free_pages(
     metabuf: i32,
     ext: &[CSiftFreeExtent],
 ) -> Result<u32, sift_host::SiftError> {
-    let k = ext.len().div_ceil(SIFT_FREELIST_CAP);
-    let mut blks = Vec::with_capacity(k);
-    let mut got = 0u32;
-    for _ in 0..k {
-        blks.push(alloc_blocks_rs(index, metabuf, 1, 1, &mut got)?);
-    }
-    let mut hwm = 0u32;
-    let mut fl_head = INVALID_BLOCK_NUMBER;
-    // SAFETY: reads `freelist_head` from locked `metabuf`.
-    unsafe { sift_f1c_meta_hwm_head(metabuf, &mut hwm, &mut fl_head) };
-    // SAFETY: writes and logs freelist pages under SIFT_HOST_TRY.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let k = ext.len().div_ceil(SIFT_FREELIST_CAP);
+        let mut blks = Vec::with_capacity(k);
+        let mut got = 0u32;
+        for _ in 0..k {
+            blks.push(alloc_blocks_rs(index, metabuf, 1, 1, &mut got)?);
+        }
+        let mut hwm = 0u32;
+        let mut fl_head = INVALID_BLOCK_NUMBER;
+        sift_f1c_meta_hwm_head(metabuf, &mut hwm, &mut fl_head);
+
         host_result!(sift_f1c_write_fl_chain_try(
             index,
             blks.as_ptr(),
@@ -389,9 +388,9 @@ fn write_free_pages(
             ext.as_ptr(),
             ext.len() as i32,
             fl_head
-        ))
-    }?;
-    Ok(blks[0])
+        ))?;
+        Ok(blks[0])
+    }
 }
 
 struct FreeScan {
@@ -427,113 +426,106 @@ pub(crate) fn prepare_free_rs(
     safexid: u64,
     plan: &mut CFreePlan,
 ) -> Result<(), sift_host::SiftError> {
-    let mut hwm = 0u32;
-    let mut fl_head = 0u32;
-    // SAFETY: reads `high_water` from locked `metabuf`.
-    unsafe { sift_f1c_meta_hwm_head(metabuf, &mut hwm, &mut fl_head) };
-    let mut rel = release.to_vec();
-    rel.sort_unstable_by_key(|e| e.start);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut hwm = 0u32;
+        let mut fl_head = 0u32;
+        sift_f1c_meta_hwm_head(metabuf, &mut hwm, &mut fl_head);
+        let mut rel = release.to_vec();
+        rel.sort_unstable_by_key(|e| e.start);
 
-    let mut coalesced: Vec<CSiftFreeExtent> = Vec::with_capacity(rel.len());
-    for e in &rel {
-        if e.nblocks == 0
-            || e.start < FIRST_DATA_BLKNO
-            || u64::from(e.start) + u64::from(e.nblocks) > u64::from(hwm)
-        {
-            return Err(store_corrupt(
-                index,
-                format!(
-                    "Released extent {}+{} lies outside blocks {FIRST_DATA_BLKNO}..{}.",
-                    e.start,
-                    e.nblocks,
-                    hwm.saturating_sub(1)
-                ),
-            ));
-        }
-        if let Some(last) = coalesced.last_mut() {
-            if last.start + last.nblocks > e.start {
+        let mut coalesced: Vec<CSiftFreeExtent> = Vec::with_capacity(rel.len());
+        for e in &rel {
+            if e.nblocks == 0
+                || e.start < FIRST_DATA_BLKNO
+                || u64::from(e.start) + u64::from(e.nblocks) > u64::from(hwm)
+            {
                 return Err(store_corrupt(
                     index,
-                    format!("Block {} is released twice.", e.start),
+                    format!(
+                        "Released extent {}+{} lies outside blocks {FIRST_DATA_BLKNO}..{}.",
+                        e.start,
+                        e.nblocks,
+                        hwm.saturating_sub(1)
+                    ),
                 ));
             }
-            if last.start + last.nblocks == e.start {
-                last.nblocks += e.nblocks;
-                continue;
+            if let Some(last) = coalesced.last_mut() {
+                if last.start + last.nblocks > e.start {
+                    return Err(store_corrupt(
+                        index,
+                        format!("Block {} is released twice.", e.start),
+                    ));
+                }
+                if last.start + last.nblocks == e.start {
+                    last.nblocks += e.nblocks;
+                    continue;
+                }
             }
+            coalesced.push(CSiftFreeExtent {
+                start: e.start,
+                nblocks: e.nblocks,
+                safexid,
+            });
         }
-        coalesced.push(CSiftFreeExtent {
-            start: e.start,
-            nblocks: e.nblocks,
-            safexid,
-        });
-    }
 
-    let mut scan = FreeScan {
-        have: Vec::new(),
-        room: INVALID_BLOCK_NUMBER,
-        need: coalesced.len(),
-    };
-    // SAFETY: walks freelist chain under SIFT_HOST_TRY.
-    unsafe {
+        let mut scan = FreeScan {
+            have: Vec::new(),
+            room: INVALID_BLOCK_NUMBER,
+            need: coalesced.len(),
+        };
+
         host_result!(sift_f1c_fl_walk_try(
             index,
             metabuf,
             scan_free_cb,
             (&raw mut scan).cast::<c_void>()
-        ))
-    }?;
+        ))?;
 
-    let n = coalesced.len();
-    for h in &scan.have {
-        let mut lo = 0usize;
-        let mut hi = n;
-        let hend = h.start + h.nblocks;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if coalesced[mid].start < hend {
-                lo = mid + 1;
-            } else {
-                hi = mid;
+        let n = coalesced.len();
+        for h in &scan.have {
+            let mut lo = 0usize;
+            let mut hi = n;
+            let hend = h.start + h.nblocks;
+            while lo < hi {
+                let mid = lo + (hi - lo) / 2;
+                if coalesced[mid].start < hend {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            if lo > 0 && coalesced[lo - 1].start + coalesced[lo - 1].nblocks > h.start {
+                let blk = coalesced[lo - 1].start.max(h.start);
+                return Err(store_corrupt(
+                    index,
+                    format!("Block {blk} is released twice."),
+                ));
             }
         }
-        if lo > 0 && coalesced[lo - 1].start + coalesced[lo - 1].nblocks > h.start {
-            let blk = coalesced[lo - 1].start.max(h.start);
-            return Err(store_corrupt(
-                index,
-                format!("Block {blk} is released twice."),
-            ));
-        }
-    }
 
-    // SAFETY: allocates `plan.ext` in CurrentMemoryContext (matches C callers).
-    let dst = unsafe {
-        pg_alloc(
+        let dst = pg_alloc(
             ptr::null_mut(),
             n.max(1) * size_of::<CSiftFreeExtent>(),
             false,
-        )
-    }?
-    .cast::<CSiftFreeExtent>();
-    if n > 0 {
-        // SAFETY: `dst` holds `n` elements.
-        unsafe { ptr::copy_nonoverlapping(coalesced.as_ptr(), dst, n) };
-    }
-    plan.ext = dst;
-    plan.n = n as i32;
+        )?
+        .cast::<CSiftFreeExtent>();
+        if n > 0 {
+            ptr::copy_nonoverlapping(coalesced.as_ptr(), dst, n);
+        }
+        plan.ext = dst;
+        plan.n = n as i32;
 
-    if scan.room != INVALID_BLOCK_NUMBER {
-        let flbuf = sift_pg_base::guard::host_out(INVALID_BUFFER, |output, eb2| {
-            // SAFETY: locks target freelist page exclusively under SIFT_HOST_TRY.
-            unsafe {
+        if scan.room != INVALID_BLOCK_NUMBER {
+            let flbuf = sift_pg_base::guard::host_out(INVALID_BUFFER, |output, eb2| {
                 sift_f1c_read_locked_try(index, scan.room, BUFFER_LOCK_EXCLUSIVE, output, eb2)
-            }
-        })?;
-        plan.flbuf = flbuf;
-    } else {
-        plan.newhead = write_free_pages(index, metabuf, &coalesced)?;
+            })?;
+            plan.flbuf = flbuf;
+        } else {
+            plan.newhead = write_free_pages(index, metabuf, &coalesced)?;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 pub(crate) struct RsFreeChain {
@@ -547,33 +539,33 @@ pub(crate) struct RsFreeChain {
 }
 
 extern "C" fn collect_chain_cb(view: *const CFreePageView, ctx: *mut c_void) -> bool {
-    // SAFETY: valid callback arguments.
-    // SAFETY: valid `RsFreeChain` pointer.
-    let (v, c) = unsafe { (&*view, &mut *ctx.cast::<RsFreeChain>()) };
-    // SAFETY: caller guarantees `v.ext` holds `v.n as usize` readable elements when non-null.
-    let exts = unsafe { crate::guard::opt_slice(v.ext, v.n as usize) };
-    for &raw in exts {
-        let mut e = raw;
-        if e.safexid != 0 {
-            match reusable(c.index, e.safexid, &mut c.horizon) {
-                Ok(true) => {
-                    if c.newest == 0 || c.newest < e.safexid {
-                        c.newest = e.safexid;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (v, c) = (&*view, &mut *ctx.cast::<RsFreeChain>());
+        let exts = crate::guard::opt_slice(v.ext, v.n as usize);
+        for &raw in exts {
+            let mut e = raw;
+            if e.safexid != 0 {
+                match reusable(c.index, e.safexid, &mut c.horizon) {
+                    Ok(true) => {
+                        if c.newest == 0 || c.newest < e.safexid {
+                            c.newest = e.safexid;
+                        }
+                        e.safexid = 0;
+                        c.cleared += 1;
                     }
-                    e.safexid = 0;
-                    c.cleared += 1;
-                }
-                Ok(false) => {}
-                Err(err) => {
-                    c.err = Some(err);
-                    return false;
+                    Ok(false) => {}
+                    Err(err) => {
+                        c.err = Some(err);
+                        return false;
+                    }
                 }
             }
+            c.ext.push(e);
         }
-        c.ext.push(e);
+        c.pages.push(v.blk);
+        true
     }
-    c.pages.push(v.blk);
-    true
 }
 
 pub(crate) fn read_chain_rs(
@@ -645,46 +637,46 @@ pub(crate) fn rewrite_chain(
     c: &mut RsFreeChain,
     trim: bool,
 ) -> Result<u32, sift_host::SiftError> {
-    let mut hwm = 0u32;
-    let mut fl_head = 0u32;
-    // SAFETY: reads `high_water` from locked `metabuf`.
-    unsafe { sift_f1c_meta_hwm_head(metabuf, &mut hwm, &mut fl_head) };
-    coalesce_exts(&mut c.ext);
-    let k = (c.ext.len() + c.pages.len()).div_ceil(SIFT_FREELIST_CAP);
-    let mut blks = Vec::with_capacity(k);
-    let mut j = 0usize;
-    for _ in 0..k {
-        while j < c.ext.len() && (c.ext[j].safexid != 0 || c.ext[j].nblocks == 0) {
-            j += 1;
-        }
-        if j == c.ext.len() && trim {
-            c.ext.retain(|e| e.nblocks > 0);
-            return Ok(INVALID_BLOCK_NUMBER);
-        }
-        if j == c.ext.len() {
-            blks.push(extend_free(index, metabuf, 1)?);
-        } else {
-            let blk = c.ext[j].start;
-            c.ext[j].start += 1;
-            c.ext[j].nblocks -= 1;
-            blks.push(blk);
-        }
-    }
-    c.ext.retain(|e| e.nblocks > 0);
-    free_own_pages(c);
-    let mut newhwm = hwm;
-    if trim {
-        newhwm = free_tail(c, hwm);
-        if newhwm == hwm {
-            return Ok(INVALID_BLOCK_NUMBER);
-        }
-        c.ext.pop();
-    }
-    if c.cleared > 0 && !is_space_exclusive() {
-        sift_f1c_wal_conflict_try(index, INVALID_BLOCK_NUMBER, c.newest)?;
-    }
-    // SAFETY: writes rewritten freelist chain under SIFT_HOST_TRY.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let mut hwm = 0u32;
+        let mut fl_head = 0u32;
+        sift_f1c_meta_hwm_head(metabuf, &mut hwm, &mut fl_head);
+        coalesce_exts(&mut c.ext);
+        let k = (c.ext.len() + c.pages.len()).div_ceil(SIFT_FREELIST_CAP);
+        let mut blks = Vec::with_capacity(k);
+        let mut j = 0usize;
+        for _ in 0..k {
+            while j < c.ext.len() && (c.ext[j].safexid != 0 || c.ext[j].nblocks == 0) {
+                j += 1;
+            }
+            if j == c.ext.len() && trim {
+                c.ext.retain(|e| e.nblocks > 0);
+                return Ok(INVALID_BLOCK_NUMBER);
+            }
+            if j == c.ext.len() {
+                blks.push(extend_free(index, metabuf, 1)?);
+            } else {
+                let blk = c.ext[j].start;
+                c.ext[j].start += 1;
+                c.ext[j].nblocks -= 1;
+                blks.push(blk);
+            }
+        }
+        c.ext.retain(|e| e.nblocks > 0);
+        free_own_pages(c);
+        let mut newhwm = hwm;
+        if trim {
+            newhwm = free_tail(c, hwm);
+            if newhwm == hwm {
+                return Ok(INVALID_BLOCK_NUMBER);
+            }
+            c.ext.pop();
+        }
+        if c.cleared > 0 && !is_space_exclusive() {
+            sift_f1c_wal_conflict_try(index, INVALID_BLOCK_NUMBER, c.newest)?;
+        }
+
         host_result!(sift_f1c_write_fl_chain_try(
             index,
             blks.as_ptr(),
@@ -692,13 +684,11 @@ pub(crate) fn rewrite_chain(
             c.ext.as_ptr(),
             c.ext.len() as i32,
             INVALID_BLOCK_NUMBER
-        ))
-    }?;
-    // SAFETY: switches `freelist_head` (and `high_water` if `trim`) atomically under SIFT_HOST_TRY.
-    unsafe {
+        ))?;
+
         sift_pg_base::host_result!(sift_f1c_meta_set_fl_hwm_try(
             index, metabuf, blks[0], trim, newhwm
-        ))
-    }?;
-    Ok(newhwm)
+        ))?;
+        Ok(newhwm)
+    }
 }

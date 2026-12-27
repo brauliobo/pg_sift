@@ -165,13 +165,15 @@ pub(crate) unsafe fn sift_f2s3_trk_unchanged_take_rs(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_note_unchanged(index: *mut HostRel, new_tid: *const c_void) {
-    let mut on = false;
-    let mut loc = CRelFileLocator::default();
-    let mut tid = 0u64;
-    let mut subid = 0u32;
-    let mut cid = 0u32;
-    let mut work_mem_kb = 0usize;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut on = false;
+        let mut loc = CRelFileLocator::default();
+        let mut tid = 0u64;
+        let mut subid = 0u32;
+        let mut cid = 0u32;
+        let mut work_mem_kb = 0usize;
+
         sift_f2s3_trk_note_info(
             index,
             new_tid,
@@ -182,37 +184,35 @@ pub unsafe extern "C" fn sift_f2_track_note_unchanged(index: *mut HostRel, new_t
             &mut cid,
             &mut work_mem_kb,
         );
-    }
-    if !on {
-        return;
-    }
-    let (mut table, registered) = TRACK.with(|c| {
-        let st = c.borrow();
-        (st.unchanged, st.unchanged_reg)
-    });
-    if !registered {
-        unsafe { sift_f2s3_trk_reg_xact_cbs(unchanged_xact_end_cb, unchanged_subxact_abort_cb) };
-        TRACK.with(|c| c.borrow_mut().unchanged_reg = true);
-    }
-    if !table.initialized() {
-        table = unsafe {
-            PgHash::create::<UnchangedKey, UnchangedNote>(
+
+        if !on {
+            return;
+        }
+        let (mut table, registered) = TRACK.with(|c| {
+            let st = c.borrow();
+            (st.unchanged, st.unchanged_reg)
+        });
+        if !registered {
+            sift_f2s3_trk_reg_xact_cbs(unchanged_xact_end_cb, unchanged_subxact_abort_cb);
+            TRACK.with(|c| c.borrow_mut().unchanged_reg = true);
+        }
+        if !table.initialized() {
+            table = PgHash::create::<UnchangedKey, UnchangedNote>(
                 sift_pg_base::pg::externs::TopTransactionContext,
                 c"sift_col indexUnchanged notes",
-            )
+            );
+            TRACK.with(|c| c.borrow_mut().unchanged = table);
+        }
+        if table.len() >= work_mem_kb.saturating_mul(UNCHANGED_NOTES_PER_KB) {
+            return;
+        }
+        let key = UnchangedKey {
+            spc_oid: loc.spc_oid,
+            db_oid: loc.db_oid,
+            rel_number: loc.rel_number,
+            tid: [tid as u32, (tid >> 32) as u32],
         };
-        TRACK.with(|c| c.borrow_mut().unchanged = table);
-    }
-    if unsafe { table.len() } >= work_mem_kb.saturating_mul(UNCHANGED_NOTES_PER_KB) {
-        return;
-    }
-    let key = UnchangedKey {
-        spc_oid: loc.spc_oid,
-        db_oid: loc.db_oid,
-        rel_number: loc.rel_number,
-        tid: [tid as u32, (tid >> 32) as u32],
-    };
-    unsafe {
+
         let note = table.enter(&key).cast::<UnchangedNote>();
         (*note).cid = cid;
         (*note).subid = subid;
@@ -317,7 +317,7 @@ unsafe fn trigger_state(
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
-    if unsafe { sift_f2s3_trk_catmemo_valid(g) } {
+    if sift_f2s3_trk_catmemo_valid(g) {
         TRACK.with(|c| {
             let mut st = c.borrow_mut();
             let slot = sift_pg_col::datum_cache::memo_slot(
@@ -338,13 +338,14 @@ unsafe fn trigger_state(
 }
 
 unsafe fn track_seal_ask(index: *mut HostRel, heap: *mut HostRel) -> Result<(), SiftError> {
-    let mut idx_oid = 0u32;
-    let mut now = 0i64;
-    let mut nap_us = 0i64;
-    let mut eligible = false;
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_f2s3_trk_seal_ask_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut idx_oid = 0u32;
+        let mut now = 0i64;
+        let mut nap_us = 0i64;
+        let mut eligible = false;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_f2s3_trk_seal_ask_try(
             index,
             heap,
             &mut idx_oid,
@@ -353,29 +354,27 @@ unsafe fn track_seal_ask(index: *mut HostRel, heap: *mut HostRel) -> Result<(), 
             &mut eligible,
             false,
             &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    if !eligible {
-        return Ok(());
-    }
-    let skip = TRACK.with(|c| {
-        let mut st = c.borrow_mut();
-        if st.asked_oid == idx_oid && now - st.asked_at < nap_us {
-            true
-        } else {
-            st.asked_oid = idx_oid;
-            st.asked_at = now;
-            false
+        );
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
         }
-    });
-    if skip {
-        return Ok(());
-    }
-    let st = unsafe {
-        sift_f2s3_trk_seal_ask_try(
+        if !eligible {
+            return Ok(());
+        }
+        let skip = TRACK.with(|c| {
+            let mut st = c.borrow_mut();
+            if st.asked_oid == idx_oid && now - st.asked_at < nap_us {
+                true
+            } else {
+                st.asked_oid = idx_oid;
+                st.asked_at = now;
+                false
+            }
+        });
+        if skip {
+            return Ok(());
+        }
+        let st = sift_f2s3_trk_seal_ask_try(
             index,
             heap,
             &mut idx_oid,
@@ -384,12 +383,12 @@ unsafe fn track_seal_ask(index: *mut HostRel, heap: *mut HostRel) -> Result<(), 
             &mut eligible,
             true,
             &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
+        );
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 pub(crate) unsafe fn track_readiness_ver(
@@ -399,65 +398,65 @@ pub(crate) unsafe fn track_readiness_ver(
     manifest_ver: *mut u64,
     have_ver: *mut bool,
 ) -> Result<c_int, SiftError> {
-    let mut info = CTrackReadinessInfo::default();
-    unsafe { sift_f2s3_trk_readiness_info_try(index, heap, snap, &mut info) }?;
-    if info.serializable {
-        return Ok(SIFT_SCOPE_SERIALIZABLE);
-    }
-    if !info.snap_mvcc {
-        return Ok(SIFT_SCOPE_SNAPSHOT);
-    }
-    if !info.meta_ok {
-        return Ok(SIFT_SCOPE_TRACKING_UNSEALED);
-    }
-    if !manifest_ver.is_null() {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut info = CTrackReadinessInfo::default();
+        sift_f2s3_trk_readiness_info_try(index, heap, snap, &mut info)?;
+        if info.serializable {
+            return Ok(SIFT_SCOPE_SERIALIZABLE);
+        }
+        if !info.snap_mvcc {
+            return Ok(SIFT_SCOPE_SNAPSHOT);
+        }
+        if !info.meta_ok {
+            return Ok(SIFT_SCOPE_TRACKING_UNSEALED);
+        }
+        if !manifest_ver.is_null() {
             *manifest_ver = info.manifest_version;
             *have_ver = true;
         }
-    }
-    let (whole, witness) = if info.indisvalid {
-        unsafe { trigger_state(heap, index)? }
-    } else {
-        (false, CTrackWitness::default())
-    };
-    if !info.indisvalid || !whole || witness.id != info.track_witness {
-        unsafe { track_seal_ask(index, heap)? };
-        return Ok(SIFT_SCOPE_TRACKING_UNSEALED);
-    }
-    let _ = SIFT_META_FLAG_QUARANTINED;
-    if (info.state_flags & SIFT_META_FLAG_DELETES_HEARD) == 0 {
-        if info.inline_seal
-            && (info.state_flags & SIFT_META_FLAG_TRACK_PROBED) != 0
-            && info.can_inline_try
-            && info.xid_ended_before
-            && !info.after_trig_pending
-            && !info.index_out
-        {
-            let mut ok = false;
-            unsafe {
-                sift_f2s3_trk_inline_seal_try(index, heap, witness, info.track_xid, &mut ok)
-            }?;
-            return Ok(if ok {
-                SIFT_SCOPE_READY
-            } else {
-                SIFT_SCOPE_TRACKING_UNSEALED
-            });
+        let (whole, witness) = if info.indisvalid {
+            trigger_state(heap, index)?
+        } else {
+            (false, CTrackWitness::default())
+        };
+        if !info.indisvalid || !whole || witness.id != info.track_witness {
+            track_seal_ask(index, heap)?;
+            return Ok(SIFT_SCOPE_TRACKING_UNSEALED);
         }
-        unsafe { track_seal_ask(index, heap)? };
-        return Ok(SIFT_SCOPE_TRACKING_UNSEALED);
+        let _ = SIFT_META_FLAG_QUARANTINED;
+        if (info.state_flags & SIFT_META_FLAG_DELETES_HEARD) == 0 {
+            if info.inline_seal
+                && (info.state_flags & SIFT_META_FLAG_TRACK_PROBED) != 0
+                && info.can_inline_try
+                && info.xid_ended_before
+                && !info.after_trig_pending
+                && !info.index_out
+            {
+                let mut ok = false;
+
+                sift_f2s3_trk_inline_seal_try(index, heap, witness, info.track_xid, &mut ok)?;
+                return Ok(if ok {
+                    SIFT_SCOPE_READY
+                } else {
+                    SIFT_SCOPE_TRACKING_UNSEALED
+                });
+            }
+            track_seal_ask(index, heap)?;
+            return Ok(SIFT_SCOPE_TRACKING_UNSEALED);
+        }
+        if info.index_out {
+            return Ok(SIFT_SCOPE_STALE);
+        }
+        if !info.xid_ended_before {
+            return Ok(SIFT_SCOPE_SNAPSHOT);
+        }
+        Ok(if info.after_trig_pending {
+            SIFT_SCOPE_STAGED
+        } else {
+            SIFT_SCOPE_READY
+        })
     }
-    if info.index_out {
-        return Ok(SIFT_SCOPE_STALE);
-    }
-    if !info.xid_ended_before {
-        return Ok(SIFT_SCOPE_SNAPSHOT);
-    }
-    Ok(if info.after_trig_pending {
-        SIFT_SCOPE_STAGED
-    } else {
-        SIFT_SCOPE_READY
-    })
 }
 
 #[unsafe(no_mangle)]

@@ -121,53 +121,52 @@ pub unsafe fn sift_rs_key_order_parse(
     table: bool,
     syntax_err_out: *mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller guarantees `text` is a valid C string and output pointers are writable.
-    let bytes = unsafe {
-        *n_out = 0;
-        *syntax_err_out = ptr::null();
-        cstr_bytes(text)
-    };
-    let max_cols = opt_limit(
-        if table {
-            c"tbl_key_order_cols"
-        } else {
-            c"key_order_cols"
-        },
-        SIFT_KEY_ORDER_MAX as i64,
-    ) as usize;
-    let mut count = 0usize;
-    let mut pos = 0usize;
-
-    loop {
-        let start = pos;
-        let mut quoted = false;
-        while pos < bytes.len() && (quoted || bytes[pos] != b',') {
-            if bytes[pos] == b'"' {
-                quoted = !quoted;
-            }
-            pos += 1;
-        }
-        if count >= max_cols {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let bytes = {
+            *n_out = 0;
+            *syntax_err_out = ptr::null();
+            cstr_bytes(text)
+        };
+        let max_cols = opt_limit(
             if table {
+                c"tbl_key_order_cols"
+            } else {
+                c"key_order_cols"
+            },
+            SIFT_KEY_ORDER_MAX as i64,
+        ) as usize;
+        let mut count = 0usize;
+        let mut pos = 0usize;
+
+        loop {
+            let start = pos;
+            let mut quoted = false;
+            while pos < bytes.len() && (quoted || bytes[pos] != b',') {
+                if bytes[pos] == b'"' {
+                    quoted = !quoted;
+                }
+                pos += 1;
+            }
+            if count >= max_cols {
+                if table {
+                    return Err(SiftError::Limit {
+                        msg: format!("key_order names more than {max_cols} columns"),
+                        detail: String::new(),
+                        hint: format!("Name at most {max_cols} columns in key_order."),
+                    });
+                }
                 return Err(SiftError::Limit {
-                    msg: format!("key_order names more than {max_cols} columns"),
-                    detail: String::new(),
-                    hint: format!("Name at most {max_cols} columns in key_order."),
+                    msg: format!("key_order lists more than {max_cols} columns"),
+                    detail: format!("SIFT_KEY_ORDER_MAX is {max_cols}."),
+                    hint: String::new(),
                 });
             }
-            return Err(SiftError::Limit {
-                msg: format!("key_order lists more than {max_cols} columns"),
-                detail: format!("SIFT_KEY_ORDER_MAX is {max_cols}."),
-                hint: String::new(),
-            });
-        }
-        let Some((name, flags)) = parse_key_order_item(&bytes[start..pos], table)? else {
-            // SAFETY: caller guarantees `syntax_err_out` is writable.
-            unsafe { *syntax_err_out = KEY_ORDER_SYNTAX.as_ptr() };
-            return Ok(());
-        };
-        // SAFETY: allocates NUL-terminated string in `CurrentMemoryContext`; `count < max_cols` and `n_out` is writable.
-        unsafe {
+            let Some((name, flags)) = parse_key_order_item(&bytes[start..pos], table)? else {
+                *syntax_err_out = KEY_ORDER_SYNTAX.as_ptr();
+                return Ok(());
+            };
+
             let c_name = host_strdup_bytes(ptr::null_mut(), name.as_bytes());
             *items.add(count) = CSiftKeyOrderItem {
                 name: c_name,
@@ -175,11 +174,12 @@ pub unsafe fn sift_rs_key_order_parse(
             };
             count += 1;
             *n_out = count as c_int;
+
+            if pos >= bytes.len() {
+                return Ok(());
+            }
+            pos += 1;
         }
-        if pos >= bytes.len() {
-            return Ok(());
-        }
-        pos += 1;
     }
 }
 

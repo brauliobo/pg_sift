@@ -359,9 +359,7 @@ pub(crate) unsafe fn sift_rs_f1_gnav_step(
         1 => st.step_next(&mut host)?,
         _ => st.step_prev(&mut host)?,
     };
-    if !found_out.is_null() {
-        // SAFETY: writable pointer.
-        unsafe { *found_out = found };
-    }
+    // SAFETY: caller guarantees `found_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(found_out, found) };
     Ok(())
 }

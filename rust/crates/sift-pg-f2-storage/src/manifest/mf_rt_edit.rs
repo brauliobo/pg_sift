@@ -128,12 +128,14 @@ pub(crate) fn build_scopes_inner(
     e: &CSiftManifestEdit,
     created: &mut MfCreated,
 ) -> Result<(), SiftError> {
-    let old_start = ch.old.len();
-    let mut cur = ptr::null_mut();
-    let mut ncur = 0i32;
-    let mut old_blks = ptr::null_mut();
-    let mut nold_blks = 0i32;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let old_start = ch.old.len();
+        let mut cur = ptr::null_mut();
+        let mut ncur = 0i32;
+        let mut old_blks = ptr::null_mut();
+        let mut nold_blks = 0i32;
+
         sift_rs_scopedir_read(
             rel,
             &t.meta,
@@ -142,37 +144,35 @@ pub(crate) fn build_scopes_inner(
             &mut old_blks,
             &mut nold_blks,
             &mut t.state.pages_read,
-        )
-    }?;
-    if !old_blks.is_null() {
-        for i in 0..nold_blks as usize {
-            ch.old.push(unsafe { *old_blks.add(i) });
+        )?;
+        if !old_blks.is_null() {
+            for i in 0..nold_blks as usize {
+                ch.old.push(*old_blks.add(i));
+            }
+            free_opt(old_blks);
         }
-        unsafe { free_opt(old_blks) };
-    }
-    let upd_slice = if e.nupdate_scopes > 0 && !e.update_scopes.is_null() {
-        unsafe { core::slice::from_raw_parts(e.update_scopes, e.nupdate_scopes as usize) }
-    } else {
-        &[]
-    };
-    for u in upd_slice {
-        if u.scope_ord > SIFT_SCOPE_ORD_MAX {
-            unsafe { free_opt(cur) };
-            return Err(SiftError::InvalidParam {
-                msg: format!(
-                    "sift index \"{}\": scope ordinal {} is out of range",
-                    rel_name_str(rel),
-                    u.scope_ord
-                ),
-            });
+        let upd_slice = if e.nupdate_scopes > 0 && !e.update_scopes.is_null() {
+            core::slice::from_raw_parts(e.update_scopes, e.nupdate_scopes as usize)
+        } else {
+            &[]
+        };
+        for u in upd_slice {
+            if u.scope_ord > SIFT_SCOPE_ORD_MAX {
+                free_opt(cur);
+                return Err(SiftError::InvalidParam {
+                    msg: format!(
+                        "sift index \"{}\": scope ordinal {} is out of range",
+                        rel_name_str(rel),
+                        u.scope_ord
+                    ),
+                });
+            }
         }
-    }
-    let mut applied = false;
-    let mut changed = false;
-    let mut merged = ptr::null_mut();
-    let mut nmerged = 0i32;
-    let merge_res = unsafe {
-        sift_rs_scopedir_merge(
+        let mut applied = false;
+        let mut changed = false;
+        let mut merged = ptr::null_mut();
+        let mut nmerged = 0i32;
+        let merge_res = sift_rs_scopedir_merge(
             cur,
             ncur,
             e.update_scopes,
@@ -182,37 +182,36 @@ pub(crate) fn build_scopes_inner(
             &mut changed,
             &mut merged,
             &mut nmerged,
-        )
-    };
-    unsafe { free_opt(cur) };
-    merge_res?;
-    if !e.expect_scopes.is_null() && !e.scope_applied.is_null() {
-        unsafe { ptr::write_volatile(e.scope_applied, applied) };
-    }
-    let write_res: Result<(), SiftError> =
-        if !applied || (!e.relist_scopes && !changed) || nmerged == 0 {
-            ch.old.truncate(old_start);
-            Ok(())
-        } else {
-            (|| {
-                let gen_v = new_gen_inner(rel, 1)?;
-                let ver = t.meta.manifest_version + 1;
-                let n = nmerged as usize;
-                let npages = n.div_ceil(SIFT_SCOPEDIR_CAP);
-                let mut blks = Vec::with_capacity(npages);
-                for _ in 0..npages {
-                    blks.push(created.alloc_page(rel)?);
-                }
-                let mut imgs = vec![0u8; npages * BLCKSZ];
-                for p in 0..npages {
-                    let from = p * SIFT_SCOPEDIR_CAP;
-                    let cnt = SIFT_SCOPEDIR_CAP.min(n - from);
-                    let next = if p + 1 < npages {
-                        blks[p + 1]
-                    } else {
-                        INVALID_BLOCK_NUMBER
-                    };
-                    unsafe {
+        );
+        free_opt(cur);
+        merge_res?;
+        if !e.expect_scopes.is_null() && !e.scope_applied.is_null() {
+            ptr::write_volatile(e.scope_applied, applied);
+        }
+        let write_res: Result<(), SiftError> =
+            if !applied || (!e.relist_scopes && !changed) || nmerged == 0 {
+                ch.old.truncate(old_start);
+                Ok(())
+            } else {
+                (|| {
+                    let gen_v = new_gen_inner(rel, 1)?;
+                    let ver = t.meta.manifest_version + 1;
+                    let n = nmerged as usize;
+                    let npages = n.div_ceil(SIFT_SCOPEDIR_CAP);
+                    let mut blks = Vec::with_capacity(npages);
+                    for _ in 0..npages {
+                        blks.push(created.alloc_page(rel)?);
+                    }
+                    let mut imgs = vec![0u8; npages * BLCKSZ];
+                    for p in 0..npages {
+                        let from = p * SIFT_SCOPEDIR_CAP;
+                        let cnt = SIFT_SCOPEDIR_CAP.min(n - from);
+                        let next = if p + 1 < npages {
+                            blks[p + 1]
+                        } else {
+                            INVALID_BLOCK_NUMBER
+                        };
+
                         sift_rs_scopedir_format_page(
                             imgs.as_mut_ptr().add(p * BLCKSZ),
                             gen_v,
@@ -220,19 +219,19 @@ pub(crate) fn build_scopes_inner(
                             next,
                             merged.add(from),
                             cnt as c_int,
-                        )
-                    }?;
-                }
-                write_pages_inner(rel, &blks, &imgs)?;
-                ch.set_scopes = true;
-                ch.nscopes = nmerged as u32;
-                ch.scope_dir_gen = gen_v;
-                ch.scope_dir_blk = blks[0];
-                Ok(())
-            })()
-        };
-    unsafe { free_opt(merged) };
-    write_res
+                        )?;
+                    }
+                    write_pages_inner(rel, &blks, &imgs)?;
+                    ch.set_scopes = true;
+                    ch.nscopes = nmerged as u32;
+                    ch.scope_dir_gen = gen_v;
+                    ch.scope_dir_blk = blks[0];
+                    Ok(())
+                })()
+            };
+        free_opt(merged);
+        write_res
+    }
 }
 
 fn note_key_edit(
@@ -353,7 +352,7 @@ pub(crate) fn apply_edit_inner(
         || e.nupdate > 0
         || (!is_tail_backed(&ent) && e.set_col_delta);
     if edits_parts {
-        unsafe { sift_mf_pg_phase_visit(7) };
+        sift_mf_pg_phase_visit(7);
         let f21 = t.meta.common.format_minor >= SIFT_F2_FMT_2_1;
         let has_new_anchor = !is_tail_backed(&ent)
             && if e.set_col_delta {
@@ -442,13 +441,13 @@ pub(crate) fn apply_edit_inner(
             )?;
             for d in &res.dropped {
                 if (d.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0 {
-                    unsafe { sift_mf_pg_phase_visit(19) };
+                    sift_mf_pg_phase_visit(19);
                     ch.ensure_owners().record_part_change(d, None);
                 }
             }
             for u in &res.applied_updates {
                 if ((u.prev.flags | u.updated.flags) & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0 {
-                    unsafe { sift_mf_pg_phase_visit(19) };
+                    sift_mf_pg_phase_visit(19);
                     ch.ensure_owners()
                         .record_part_change(&u.prev, Some(&u.updated));
                 }

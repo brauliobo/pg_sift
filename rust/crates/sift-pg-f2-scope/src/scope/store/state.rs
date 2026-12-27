@@ -184,20 +184,19 @@ pub(crate) unsafe fn sift_rs_f2b_gen_map_find(
     gen_val: u64,
     val_out: *mut u32,
 ) -> bool {
-    let cap = (mask as usize) + 1;
-    // SAFETY: `gens` and `vals` span `cap` elements.
-    let (gs, vs) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cap = (mask as usize) + 1;
+        let (gs, vs) = (
             slice::from_raw_parts(gens, cap),
             slice::from_raw_parts(vals, cap),
-        )
-    };
-    if let Some(v) = gen_map_find(gs, vs, mask, gen_val) {
-        // SAFETY: `val_out` is valid.
-        unsafe { *val_out = v };
-        true
-    } else {
-        false
+        );
+        if let Some(v) = gen_map_find(gs, vs, mask, gen_val) {
+            *val_out = v;
+            true
+        } else {
+            false
+        }
     }
 }
 

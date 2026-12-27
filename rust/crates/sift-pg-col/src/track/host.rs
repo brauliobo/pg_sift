@@ -92,24 +92,23 @@ pub unsafe fn sift_r3_th_alloc_want(
     out_want: *mut *mut CHearWant,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out_want = ptr::null_mut() };
-    let mut p = ptr::null_mut();
-    let st = unsafe {
-        sift_cpg_palloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out_want = ptr::null_mut();
+        let mut p = ptr::null_mut();
+        let st = sift_cpg_palloc(
             sift_cpg_mcxt_current().cast(),
             core::mem::size_of::<CHearWant>(),
             false,
             &mut p,
             err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe {
+        );
+        if st == SiftStatus::Ok {
             *p.cast::<CHearWant>() = CHearWant { relid, events };
             *out_want = p.cast();
         }
+        st
     }
-    st
 }
 
 pub unsafe fn sift_r3_th_tracks_addresses(
@@ -219,11 +218,12 @@ pub unsafe fn sift_r3_th_depend_index(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = 0 };
-    let mut arr = ptr::null_mut();
-    let mut n = 0;
-    crate::try_status!(unsafe {
-        crate::ks_host::sift_ks_scan_dependencies(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out = 0;
+        let mut arr = ptr::null_mut();
+        let mut n = 0;
+        crate::try_status!(crate::ks_host::sift_ks_scan_dependencies(
             2620,
             trigger,
             !legacy,
@@ -233,21 +233,20 @@ pub unsafe fn sift_r3_th_depend_index(
             &mut arr,
             &mut n,
             err,
-        )
-    });
-    // SAFETY: `arr` covers the input range.
-    for &oid in unsafe { sift_pg_base::guard::opt_slice(arr, n as usize) } {
-        let mut qk = crate::ks_host::KsRelation::default();
-        crate::try_status!(unsafe { crate::ks_host::sift_ks_relation(oid, &mut qk, err) });
-        if qk.found && qk.kind == b'i' {
-            unsafe { *out = oid };
-            break;
+        ));
+        for &oid in sift_pg_base::guard::opt_slice(arr, n as usize) {
+            let mut qk = crate::ks_host::KsRelation::default();
+            crate::try_status!(crate::ks_host::sift_ks_relation(oid, &mut qk, err));
+            if qk.found && qk.kind == b'i' {
+                *out = oid;
+                break;
+            }
         }
+        if !arr.is_null() {
+            crate::am::relation_access::sift_cpg_pfree(arr.cast());
+        }
+        SiftStatus::Ok
     }
-    if !arr.is_null() {
-        unsafe { crate::am::relation_access::sift_cpg_pfree(arr.cast()) };
-    }
-    SiftStatus::Ok
 }
 
 pub unsafe fn sift_r3_th_ric_find_origin(
@@ -259,81 +258,74 @@ pub unsafe fn sift_r3_th_ric_find_origin(
     register_cleanup: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *origin_out = 0;
-    let mut c_res: u64 = 0;
-    let st =
-        unsafe { access::sift_cm_reindex_heap(u64::from(copy), u64::from(am), &mut c_res, err) };
-    if st != SiftStatus::Ok || c_res == 0 {
-        return st;
-    }
-    let heap_oid = c_res as u32;
-    let mut hrel = ptr::null_mut();
-    let st = unsafe { sift_cpg_table_open(heap_oid, ACCESS_SHARE_LOCK, &mut hrel, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let res = unsafe { crate::common::rel_index_oids(hrel, err) };
-    unsafe { crate::am::relation_access::sift_cpg_table_close(hrel, ACCESS_SHARE_LOCK) };
-    let (oids, n) = match res {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let mut origin = 0u32;
-    let seen_slice = if !seen.is_null() && nseen > 0 {
-        unsafe { core::slice::from_raw_parts(seen, nseen as usize) }
-    } else {
-        &[]
-    };
-    let mut run_st = SiftStatus::Ok;
-    // SAFETY: `oids` covers the input range.
-    for &oid in unsafe { sift_pg_base::guard::opt_slice(oids, n) } {
-        if oid == copy || seen_slice.contains(&oid) {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *origin_out = 0;
+        let mut c_res: u64 = 0;
+        let st = access::sift_cm_reindex_heap(u64::from(copy), u64::from(am), &mut c_res, err);
+        if st != SiftStatus::Ok || c_res == 0 {
+            return st;
         }
-        let mut qk = crate::ks_host::KsRelation::default();
-        crate::try_status!(unsafe { crate::ks_host::sift_ks_relation(oid, &mut qk, err) });
-        if !qk.found || qk.am != am {
-            continue;
-        }
-        if !unsafe { access::sift_cm_writer_lock(u64::from(oid)) } {
-            continue;
-        }
-        if origin != 0 {
-            run_st = unsafe {
-                sift_r3_raise_err_try(
+        let heap_oid = c_res as u32;
+        let mut hrel = ptr::null_mut();
+        let st = sift_cpg_table_open(heap_oid, ACCESS_SHARE_LOCK, &mut hrel, err);
+        sift_pg_base::try_status!(st);
+        let res = crate::common::rel_index_oids(hrel, err);
+        crate::am::relation_access::sift_cpg_table_close(hrel, ACCESS_SHARE_LOCK);
+        let (oids, n) = match res {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        let mut origin = 0u32;
+        let seen_slice = if !seen.is_null() && nseen > 0 {
+            core::slice::from_raw_parts(seen, nseen as usize)
+        } else {
+            &[]
+        };
+        let mut run_st = SiftStatus::Ok;
+        for &oid in sift_pg_base::guard::opt_slice(oids, n) {
+            if oid == copy || seen_slice.contains(&oid) {
+                continue;
+            }
+            let mut qk = crate::ks_host::KsRelation::default();
+            crate::try_status!(crate::ks_host::sift_ks_relation(oid, &mut qk, err));
+            if !qk.found || qk.am != am {
+                continue;
+            }
+            if !access::sift_cm_writer_lock(u64::from(oid)) {
+                continue;
+            }
+            if origin != 0 {
+                run_st = sift_r3_raise_err_try(
                     0,
                     c"concurrent reindex copy has multiple sources".as_ptr(),
                     ptr::null(),
                     ptr::null(),
                     err,
-                )
-            };
-            break;
+                );
+                break;
+            }
+            origin = oid;
         }
-        origin = oid;
-    }
-    if !oids.is_null() {
-        unsafe { crate::am::relation_access::sift_cpg_pfree(oids.cast()) };
-    }
-    if run_st != SiftStatus::Ok {
-        return run_st;
-    }
-    if origin == 0 {
-        return unsafe {
-            sift_r3_raise_err_try(
+        if !oids.is_null() {
+            crate::am::relation_access::sift_cpg_pfree(oids.cast());
+        }
+        sift_pg_base::try_status!(run_st);
+        if origin == 0 {
+            return sift_r3_raise_err_try(
                 0,
                 c"concurrent reindex copy has no source".as_ptr(),
                 ptr::null(),
                 ptr::null(),
                 err,
-            )
-        };
+            );
+        }
+        if register_cleanup {
+            crate::try_status!(access::sift_cm_register_reset(err));
+        }
+        *origin_out = origin;
+        SiftStatus::Ok
     }
-    if register_cleanup {
-        crate::try_status!(unsafe { access::sift_cm_register_reset(err) });
-    }
-    *origin_out = origin;
-    SiftStatus::Ok
 }
 
 pub unsafe fn sift_r3_th_repack_origin_oid(index: *mut HostRel, out: *mut u32) {

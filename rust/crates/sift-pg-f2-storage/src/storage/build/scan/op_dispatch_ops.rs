@@ -678,7 +678,7 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
     }
 }
 
-unsafe fn walk_frontier(a: &CScanOp) {
+fn walk_frontier(a: &CScanOp) {
     unsafe {
         sift_f2_walk_units_frontier(
             a.rel,

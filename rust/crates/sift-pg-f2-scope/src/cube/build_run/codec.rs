@@ -8,7 +8,7 @@ unsafe fn len_open(out: *mut StringInfoDataC, at_out: &mut u32) {
     unsafe { strinfo_append(out, ptr::from_ref(&at).cast::<c_void>(), 4) };
 }
 
-unsafe fn len_close(out: &mut StringInfoDataC, at: u32) {
+fn len_close(out: &mut StringInfoDataC, at: u32) {
     // SAFETY: patches 4-byte length at `at`.
     unsafe {
         let len = (out.len as u32) - at - 4;
@@ -30,16 +30,16 @@ unsafe fn put_cube(
     c: *const SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut at = 0u32;
-    // SAFETY: dumps cube with length prefix.
-    unsafe { len_open(out, &mut at) };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let st = unsafe { sift_rs_f2a_scube_dump(out.cast::<c_void>(), c, err) };
-    if st.is_ok() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { len_close(&mut *(out), at) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut at = 0u32;
+        len_open(out, &mut at);
+        let st = sift_rs_f2a_scube_dump(out.cast::<c_void>(), c, err);
+        if st.is_ok() {
+            len_close(&mut *(out), at);
+        }
+        st
     }
-    st
 }
 
 /// FFI entrypoint for `sift_key_tables_put`.
@@ -53,28 +53,23 @@ pub unsafe fn sift_rs_f2a_key_tables_put(
     days: *const SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: serializes `all`, `months`, and `days`.
-    crate::try_status!(unsafe { put_cube(out, all, err) });
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let mr = unsafe { &*months };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { put_u32(out, mr.n) };
-    for entry in unsafe { sift_pg_base::guard::opt_slice(mr.e, mr.n as usize) } {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { put_u32(out, entry.month_id as u32) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        crate::try_status!(unsafe { put_cube(out, &entry.cube, err) });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        crate::try_status!(put_cube(out, all, err));
+        let mr = &*months;
+        put_u32(out, mr.n);
+        for entry in sift_pg_base::guard::opt_slice(mr.e, mr.n as usize) {
+            put_u32(out, entry.month_id as u32);
+            crate::try_status!(put_cube(out, &entry.cube, err));
+        }
+        let mut at = 0u32;
+        len_open(out, &mut at);
+        let st = sift_rs_f2a_l1_days_write(days, out.cast::<c_void>(), err);
+        if st.is_ok() {
+            len_close(&mut *(out), at);
+        }
+        st
     }
-    let mut at = 0u32;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { len_open(out, &mut at) };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let st = unsafe { sift_rs_f2a_l1_days_write(days, out.cast::<c_void>(), err) };
-    if st.is_ok() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { len_close(&mut *(out), at) };
-    }
-    st
 }
 
 unsafe fn put_rings(out: *mut StringInfoDataC, ring: *const SiftTopKHeapC, nrings: u32) {
@@ -97,11 +92,10 @@ unsafe fn put_rings(out: *mut StringInfoDataC, ring: *const SiftTopKHeapC, nring
 }
 
 unsafe fn put_mmap(out: *mut StringInfoDataC, mr: &SiftMonthMapAccC) {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { put_u32(out, mr.n) };
-    for entry in unsafe { sift_pg_base::guard::opt_slice(mr.e, mr.n as usize) } {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        put_u32(out, mr.n);
+        for entry in sift_pg_base::guard::opt_slice(mr.e, mr.n as usize) {
             put_u32(out, entry.month_id as u32);
             put_u32(out, entry.n);
             if entry.n > 0 {
@@ -180,23 +174,22 @@ pub(super) unsafe fn rd_bytes(
     n: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `r.p <= r.end`.
-    let rem = unsafe { r.end.offset_from(r.p) } as usize;
-    if rem < n {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope build: a damaged run record",
-        );
-    }
-    if n > 0 {
-        // SAFETY: `n <= rem`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rem = r.end.offset_from(r.p) as usize;
+        if rem < n {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope build: a damaged run record",
+            );
+        }
+        if n > 0 {
             ptr::copy_nonoverlapping(r.p, dst, n);
             r.p = r.p.add(n);
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 unsafe fn rd_u32(r: &mut RawRd, out: &mut u32, err: *mut SiftErrBuf) -> SiftStatus {
@@ -215,23 +208,23 @@ unsafe fn rd_blob(
     len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut len = 0u32;
-    // SAFETY: reads length prefix and validates remaining slice.
-    crate::try_status!(unsafe { rd_u32(r, &mut len, err) });
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let rem = unsafe { r.end.offset_from(r.p) } as usize;
-    if rem < len as usize {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope build: a damaged run record",
-        );
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut len = 0u32;
+        crate::try_status!(rd_u32(r, &mut len, err));
+        let rem = r.end.offset_from(r.p) as usize;
+        if rem < len as usize {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope build: a damaged run record",
+            );
+        }
+        *ptr_out = r.p.cast::<c_char>();
+        *len_out = len;
+        r.p = r.p.add(len as usize);
+        SiftStatus::Ok
     }
-    *ptr_out = r.p.cast::<c_char>();
-    *len_out = len;
-    // SAFETY: `len <= rem`.
-    r.p = unsafe { r.p.add(len as usize) };
-    SiftStatus::Ok
 }
 
 unsafe fn rd_and_merge_cube(
@@ -279,43 +272,37 @@ unsafe fn fold_tables(
     days: *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: folds `all`, `months`, and `days`.
-    crate::try_status!(unsafe { fold_cube(r, all, err) });
-    let mut nmonths = 0u32;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    crate::try_status!(unsafe { rd_u32(r, &mut nmonths, err) });
-    for _ in 0..nmonths {
-        let mut mo_u = 0u32;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        crate::try_status!(unsafe { rd_u32(r, &mut mo_u, err) });
-        // SAFETY: reads, undumps, and merges month cube into `months`.
-        crate::try_status!(unsafe {
-            rd_and_merge_cube(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        crate::try_status!(fold_cube(r, all, err));
+        let mut nmonths = 0u32;
+        crate::try_status!(rd_u32(r, &mut nmonths, err));
+        for _ in 0..nmonths {
+            let mut mo_u = 0u32;
+            crate::try_status!(rd_u32(r, &mut mo_u, err));
+            crate::try_status!(rd_and_merge_cube(
                 r,
                 "scope build: a damaged month cube in a run record",
                 err,
                 |c| {
-                    // SAFETY: merges month cube into `months`.
                     sift_rs_f2a_smonth_merge_cube(months, shape, mo_u as i32, c, ptr::null(), err)
                 },
-            )
-        });
+            ));
+        }
+        let mut p = ptr::null();
+        let mut len = 0u32;
+        crate::try_status!(rd_blob(r, &mut p, &mut len, err));
+        let mut ok = false;
+        crate::try_status!(sift_rs_f2a_l1_days_read(p, len, days, &mut ok, err));
+        if !ok {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope build: damaged days in a run record",
+            );
+        }
+        SiftStatus::Ok
     }
-    let mut p = ptr::null();
-    let mut len = 0u32;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    crate::try_status!(unsafe { rd_blob(r, &mut p, &mut len, err) });
-    let mut ok = false;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    crate::try_status!(unsafe { sift_rs_f2a_l1_days_read(p, len, days, &mut ok, err) });
-    if !ok {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope build: damaged days in a run record",
-        );
-    }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_key_tables_fold`.
@@ -351,43 +338,38 @@ unsafe fn fold_rings(
     k: &mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let nrings = unsafe { *v.nrings } as usize;
-    for q in 0..nrings {
-        let mut n = 0u32;
-        let mut dropped = 0u8;
-        let mut excl_bits = 0u64;
-        // SAFETY: reads ring header.
-        crate::try_status!(unsafe { rd_u32(r, &mut n, err) });
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        crate::try_status!(unsafe { rd_bytes(r, &mut dropped, 1, err) });
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        crate::try_status!(unsafe {
-            rd_bytes(r, ptr::from_mut(&mut excl_bits).cast::<u8>(), 8, err)
-        });
-        // SAFETY: `q < nrings`.
-        let rq = unsafe { k.ring.add(q) };
-        for i in 0..n {
-            let mut e = MaybeUninit::<SiftScopeNewestC>::zeroed();
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            crate::try_status!(unsafe {
-                rd_bytes(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nrings = (*v.nrings) as usize;
+        for q in 0..nrings {
+            let mut n = 0u32;
+            let mut dropped = 0u8;
+            let mut excl_bits = 0u64;
+            crate::try_status!(rd_u32(r, &mut n, err));
+            crate::try_status!(rd_bytes(r, &mut dropped, 1, err));
+            crate::try_status!(rd_bytes(
+                r,
+                ptr::from_mut(&mut excl_bits).cast::<u8>(),
+                8,
+                err
+            ));
+            let rq = k.ring.add(q);
+            for i in 0..n {
+                let mut e = MaybeUninit::<SiftScopeNewestC>::zeroed();
+                crate::try_status!(rd_bytes(
                     r,
                     e.as_mut_ptr().cast::<u8>(),
                     size_of::<SiftScopeNewestC>(),
                     err,
-                )
-            });
-            // SAFETY: initialized above.
-            let e = unsafe { e.assume_init() };
-            let is_excl = ((excl_bits >> i) & 1) != 0;
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_topk_offer_excl(rq, e.time, e.gidx, e.row_ord, is_excl) };
+                ));
+                let e = e.assume_init();
+                let is_excl = ((excl_bits >> i) & 1) != 0;
+                sift_topk_offer_excl(rq, e.time, e.gidx, e.row_ord, is_excl);
+            }
+            (*rq).dropped |= dropped != 0;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { (*rq).dropped |= dropped != 0 };
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 unsafe fn rd_u32_val(r: &mut RawRd, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> {
@@ -435,67 +417,57 @@ pub(super) unsafe fn fold_key_body(
     run_nodes_out: &mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let rn_len = u64::from(rk.nnodes) * (size_of::<NodeRecC>() as u64);
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let rem = unsafe { r.end.offset_from(r.p) } as u64;
-    if rn_len > rem {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope build: damaged nodes in run",
-        );
-    }
-    *run_nodes_out = SiftScopeSectionC {
-        p: r.p.cast::<c_char>(),
-        len: rn_len,
-        off: 0,
-        read: ptr::null(),
-        arg: ptr::null_mut(),
-    };
-    // SAFETY: `rn_len <= rem`.
-    r.p = unsafe { r.p.add(rn_len as usize) };
-    // SAFETY: folds included/excluded tables, rings, and monthmap.
-    let mut st = unsafe {
-        fold_tables(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rn_len = u64::from(rk.nnodes) * (size_of::<NodeRecC>() as u64);
+        let rem = r.end.offset_from(r.p) as u64;
+        if rn_len > rem {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope build: damaged nodes in run",
+            );
+        }
+        *run_nodes_out = SiftScopeSectionC {
+            p: r.p.cast::<c_char>(),
+            len: rn_len,
+            off: 0,
+            read: ptr::null(),
+            arg: ptr::null_mut(),
+        };
+        r.p = r.p.add(rn_len as usize);
+        let mut st = fold_tables(
             sp.shape,
             r,
             &mut (*k).l2_all,
             &mut (*k).l2_months,
             &mut (*k).l2_days,
             err,
-        )
-    };
-    if st.is_ok() && rk.has_excl {
-        // SAFETY: ensures excl tables allocated and folds them.
-        st = unsafe { sift_rs_f2a_sbld_ensure_excl(b, k, err) };
-        if st.is_ok() {
-            // SAFETY: `(*k).excl` is initialized by `sift_rs_f2a_sbld_ensure_excl`.
-            let ex = unsafe { &mut *(*k).excl };
-            // SAFETY: folds excluded tables.
-            st =
-                unsafe { fold_tables(sp.shape, r, &mut ex.all, &mut ex.months, &mut ex.days, err) };
-        }
-    }
-    crate::try_status!(st);
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    crate::try_status!(unsafe { fold_rings(v, r, &mut *(k), err) });
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let narr = unsafe { (*k).narrivals };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    crate::try_status!(unsafe { fold_mmap(r, k, narr, err) });
-    if r.p != r.end {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope build: a run record longer than its key",
         );
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
+        if st.is_ok() && rk.has_excl {
+            st = sift_rs_f2a_sbld_ensure_excl(b, k, err);
+            if st.is_ok() {
+                let ex = &mut *(*k).excl;
+                st = fold_tables(sp.shape, r, &mut ex.all, &mut ex.months, &mut ex.days, err);
+            }
+        }
+        crate::try_status!(st);
+        crate::try_status!(fold_rings(v, r, &mut *(k), err));
+        let narr = (*k).narrivals;
+        crate::try_status!(fold_mmap(r, k, narr, err));
+        if r.p != r.end {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope build: a run record longer than its key",
+            );
+        }
+
         (*k).member_total += rk.member_total;
         (*k).has_null_time |= rk.has_null_time;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(super) unsafe fn fold_key(
@@ -508,58 +480,49 @@ pub(super) unsafe fn fold_key(
     nodes: *mut SiftScopePoolC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit and reads `RawKey`.
-    unsafe { sift_f2a_bld_phase_visit(1) };
-    let mut rk = MaybeUninit::<RawKey>::zeroed();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    crate::try_status!(unsafe {
-        rd_bytes(r, rk.as_mut_ptr().cast::<u8>(), size_of::<RawKey>(), err)
-    });
-    // SAFETY: initialized above.
-    let rk = unsafe { rk.assume_init() };
-    let mut run_nodes = crate::f2::cube::empty_section();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    crate::try_status!(unsafe { fold_key_body(b, v, sp, k, r, &rk, &mut run_nodes, err) });
-    if rk.spill_file >= 0 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2a_bld_phase_visit(1);
+        let mut rk = MaybeUninit::<RawKey>::zeroed();
+        crate::try_status!(rd_bytes(
+            r,
+            rk.as_mut_ptr().cast::<u8>(),
+            size_of::<RawKey>(),
+            err
+        ));
+        let rk = rk.assume_init();
+        let mut run_nodes = crate::f2::cube::empty_section();
+        crate::try_status!(fold_key_body(b, v, sp, k, r, &rk, &mut run_nodes, err));
+        if rk.spill_file >= 0 {
             (*k).spill_file = rk.spill_file;
             (*k).spill_off = rk.spill_off;
             (*k).spill_arrival = rk.spill_arrival;
+
+            crate::try_status!(sift_rs_f2a_sbld_unspill(
+                b, k, l1_sec, &run_nodes, rk.nnodes, err
+            ));
         }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_sbld_unspill(b, k, l1_sec, &run_nodes, rk.nnodes, err)
-        });
-    }
-    if rk.l2_from_l1 {
-        crate::try_status!(
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_rs_f2a_sbld_l2_from_nodes(b, k, l1_sec, &run_nodes, rk.nnodes, err) }
-        );
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let narr = unsafe { (*k).narrivals };
-    for j in 0..rk.nnodes {
-        let mut node = MaybeUninit::<NodeRecC>::zeroed();
-        // SAFETY: C-ABI POD struct is valid when zero-initialized or initialized by FFI call.
-        crate::try_status!(unsafe { sbld_node_at(&run_nodes, j, node.assume_init_mut(), err) });
-        // SAFETY: initialized above.
-        let mut node = unsafe { node.assume_init() };
-        node.first_arrival += narr;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_scpool_append(
+        if rk.l2_from_l1 {
+            crate::try_status!(sift_rs_f2a_sbld_l2_from_nodes(
+                b, k, l1_sec, &run_nodes, rk.nnodes, err
+            ));
+        }
+        let narr = (*k).narrivals;
+        for j in 0..rk.nnodes {
+            let mut node = MaybeUninit::<NodeRecC>::zeroed();
+            crate::try_status!(sbld_node_at(&run_nodes, j, node.assume_init_mut(), err));
+            let mut node = node.assume_init();
+            node.first_arrival += narr;
+            crate::try_status!(sift_rs_f2a_scpool_append(
                 nodes,
                 ptr::from_ref(&node).cast::<c_void>(),
                 size_of::<NodeRecC>() as u64,
                 err,
-            )
-        });
+            ));
+        }
+        (*k).narrivals += rk.narrivals;
+        SiftStatus::Ok
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { (*k).narrivals += rk.narrivals };
-    SiftStatus::Ok
 }
 
 /* ---- Runs: write, cut, merge, raw iterator ---- */

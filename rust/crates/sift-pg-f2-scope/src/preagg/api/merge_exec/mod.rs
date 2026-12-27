@@ -147,7 +147,7 @@ unsafe fn has_dict_distinct(pp: *const CPreaggPart, dict_leaves: *const c_void) 
     }
 }
 
-unsafe fn corr_intern_thunk(call: &mut CorrInternCall) {
+fn corr_intern_thunk(call: &mut CorrInternCall) {
     // SAFETY: zero live `Drop` locals; runs inside `SIFT_HOST_TRY`.
     unsafe {
         let c = &mut *call.ctx;

@@ -206,7 +206,7 @@ fn ub_max(ub: &[f32; SIFT_BLKS_PER_SB]) -> f32 {
     ub.iter().copied().fold(0.0f32, f32::max)
 }
 
-unsafe fn leaf_required(p: &CSiftPlan, leaf: usize) -> bool {
+fn leaf_required(p: &CSiftPlan, leaf: usize) -> bool {
     // SAFETY: `p.root` is valid.
     unsafe {
         if (*p.root).kind != EN_AND {
@@ -223,7 +223,7 @@ unsafe fn leaf_required(p: &CSiftPlan, leaf: usize) -> bool {
     }
 }
 
-unsafe fn make_stream(p: &CSiftPlan, rs: &RankSeg, mode: c_int) -> UnitStream {
+fn make_stream(p: &CSiftPlan, rs: &RankSeg, mode: c_int) -> UnitStream {
     let mut cur = Vec::new();
     let mut seg_ub = 0.0f32;
     let mut seg_ub_d = 0.0f64;
@@ -313,7 +313,7 @@ unsafe fn unit_at(
     }
 }
 
-unsafe fn term_win_max_bound(t: &RkTerm, wi: u32) -> c_int {
+fn term_win_max_bound(t: &RkTerm, wi: u32) -> c_int {
     if t.gb.is_null() {
         // SAFETY: `t.pc` is valid.
         return unsafe { crate::posting_api::sift_post_window_max_bound(t.pc.cast(), wi) };
@@ -851,7 +851,7 @@ pub(crate) unsafe fn unit_stream_batch_rs(
     }
 }
 
-pub(crate) unsafe fn rank_par_seg_plan_rs(r: &Ranker) -> (i64, c_int) {
+pub(crate) fn rank_par_seg_plan_rs(r: &Ranker) -> (i64, c_int) {
     // SAFETY: `r.plan` and `r.par` are valid.
     unsafe {
         let nsegs = (*r.plan).nsegs;

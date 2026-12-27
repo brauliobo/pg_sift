@@ -206,7 +206,7 @@ pub(crate) unsafe fn sift_f2a_compact_note_rebuild(
     reason: *const c_char,
 ) {
     let mut a = super::SiftF2aPgArgs::new(&[9], &[stats.cast(), reason.cast_mut().cast()]);
-    unsafe { super::f2a_q(6, &mut a) };
+    super::f2a_q(6, &mut a);
 }
 
 #[inline]
@@ -284,33 +284,31 @@ pub(crate) unsafe fn sift_f2a_em_close_parts(
     a: *mut SiftEntityMonthAccC,
     close_file_fn: *const c_void,
 ) {
-    let unwind = close_file_fn == sift_f2a_buffile_close_unwind_slot as *const c_void;
-    let close_slot = |fp: *mut *mut c_void| {
-        // SAFETY: closes BufFile slot using normal or unwind closer.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let unwind = close_file_fn == sift_f2a_buffile_close_unwind_slot as *const c_void;
+        let close_slot = |fp: *mut *mut c_void| {
             if unwind {
                 sift_f2a_buffile_close_unwind_slot(fp);
             } else {
                 sift_f2a_buffile_close_slot(fp);
             }
+        };
+        let ar = &mut *a;
+        if ar.parted {
+            let np = (ar.nparts as usize).min(ar.parts.len());
+            for p in 0..np {
+                close_slot(ptr::addr_of_mut!(ar.parts[p].f));
+            }
+            ar.parted = false;
         }
-    };
-    // SAFETY: `a` points to a valid `SiftEntityMonthAccC`.
-    let ar = unsafe { &mut *a };
-    if ar.parted {
-        let np = (ar.nparts as usize).min(ar.parts.len());
-        for p in 0..np {
-            close_slot(ptr::addr_of_mut!(ar.parts[p].f));
+        if !ar.pend.is_null() {
+            for i in 0..ar.npend as usize {
+                close_slot(ptr::addr_of_mut!((*ar.pend.add(i)).f));
+            }
         }
-        ar.parted = false;
+        ar.npend = 0;
     }
-    if !ar.pend.is_null() {
-        for i in 0..ar.npend as usize {
-            // SAFETY: `ar.pend` has `ar.npend` valid entries.
-            close_slot(unsafe { ptr::addr_of_mut!((*ar.pend.add(i)).f) });
-        }
-    }
-    ar.npend = 0;
 }
 
 /// Extracts the array of `SiftScopeMetaC` pointers from a merge job in Rust.
@@ -321,25 +319,24 @@ pub(crate) unsafe fn sift_f2a_merge_job_em_metas(
     metas_out: *mut *const *const SiftScopeMetaC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `job` is a valid `SiftScopeMergeJobC`.
-    let jr = unsafe { &*job };
-    let n = jr.nsrc as usize;
-    let bytes = n.max(1) * core::mem::size_of::<*const SiftScopeMetaC>();
-    // SAFETY: allocates array in PG `CurrentMemoryContext`.
-    let arr = unsafe { palloc(bytes, false) }.cast::<*const SiftScopeMetaC>();
-    if arr.is_null() {
-        return set_err(err, SiftStatus::ErrOom, "palloc failed");
-    }
-    for i in 0..n {
-        // SAFETY: `jr.src` has `n` entries.
-        unsafe { *arr.add(i) = (*jr.src.add(i)).meta };
-    }
-    // SAFETY: writes outputs.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let jr = &*job;
+        let n = jr.nsrc as usize;
+        let bytes = n.max(1) * core::mem::size_of::<*const SiftScopeMetaC>();
+        let arr = palloc(bytes, false).cast::<*const SiftScopeMetaC>();
+        if arr.is_null() {
+            return set_err(err, SiftStatus::ErrOom, "palloc failed");
+        }
+        for i in 0..n {
+            *arr.add(i) = (*jr.src.add(i)).meta;
+        }
+
         *nsrc = jr.nsrc;
         *metas_out = arr.cast_const();
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Closes a `SiftPcwPools` pair (`blob_pool` and `entry_sort`) directly in Rust.
@@ -508,18 +505,18 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
     rebuilt_out: &mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
-    // SAFETY: snapshots `SiftRefreshJob` fields.
-    let j = unsafe {
-        sift_f2a_rjob_get(job, snap.as_mut_ptr());
-        snap.assume_init()
-    };
-    let mut bs_buf = [0u64; 512];
-    let mut scratch_out = crate::f2::cube::empty_write();
-    let mut use_scratch = false;
-    let mut out_write = ptr::null_mut();
-    // SAFETY: initializes local `SiftScopeBuildSpec` copy for subbuild.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
+        let j = {
+            sift_f2a_rjob_get(job, snap.as_mut_ptr());
+            snap.assume_init()
+        };
+        let mut bs_buf = [0u64; 512];
+        let mut scratch_out = crate::f2::cube::empty_write();
+        let mut use_scratch = false;
+        let mut out_write = ptr::null_mut();
+
         sift_f2a_rjob_subbuild_spec_init(
             job,
             slice_base,
@@ -529,65 +526,57 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
             &mut use_scratch,
             &mut out_write,
         );
-    }
-    if use_scratch {
-        // SAFETY: initializes scratch pool in current PG context.
-        crate::try_status!(unsafe {
-            crate::f2::cube::pool::sift_rs_f2a_scpool_init(
+
+        if use_scratch {
+            crate::try_status!(crate::f2::cube::pool::sift_rs_f2a_scpool_init(
                 scratch_pool,
                 ptr::null_mut(),
                 pool_inline,
                 err,
-            )
-        });
-        scratch_out.append = sift_f2a_scpool_write_cb_fn();
-        scratch_out.arg = scratch_pool.cast();
-        scratch_out.read = sift_f2a_scpool_read_fn();
-        out_write = &raw mut scratch_out;
-    }
-    let mut b = ptr::null_mut();
-    // SAFETY: begins subbuild directly in Rust.
-    crate::try_status!(unsafe {
-        crate::f2::cube::build::sift_rs_f2a_scope_build_begin(
+            ));
+            scratch_out.append = sift_f2a_scpool_write_cb_fn();
+            scratch_out.arg = scratch_pool.cast();
+            scratch_out.read = sift_f2a_scpool_read_fn();
+            out_write = &raw mut scratch_out;
+        }
+        let mut b = ptr::null_mut();
+        crate::try_status!(crate::f2::cube::build::sift_rs_f2a_scope_build_begin(
             bs_buf.as_ptr().cast(),
             j.sub,
             &mut b,
             err,
-        )
-    });
-    // SAFETY: seeds dictionary directly in Rust.
-    crate::try_status!(unsafe {
-        crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(b, j.old, err)
-    });
-    for o in 0..j.nparts as usize {
-        // SAFETY: iterates parts in base_order.
-        let i = unsafe { *j.base_order.add(o) as usize };
-        // SAFETY: reads part descriptor.
-        let pe = unsafe { *j.parts.add(i) };
-        let mut pb = 0u32;
-        // SAFETY: adds owned part directly in Rust.
-        crate::try_status!(unsafe {
-            add_part_owned_at(b, pe.part_gen, pe.ngranules, j.part_ids, i, &mut pb, err)
-        });
-        if pb != pe.base_granule_idx {
-            return set_err(
-                err,
-                SiftStatus::ErrCorruptIndex,
-                "scope refresh: part base granule mismatch",
-            );
-        }
-        if !j.part_phys_first.is_null() {
-            // SAFETY: sets physical-first granule index directly in Rust.
-            unsafe {
+        ));
+        crate::try_status!(crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(
+            b, j.old, err
+        ));
+        for o in 0..j.nparts as usize {
+            let i = *j.base_order.add(o) as usize;
+            let pe = *j.parts.add(i);
+            let mut pb = 0u32;
+            crate::try_status!(add_part_owned_at(
+                b,
+                pe.part_gen,
+                pe.ngranules,
+                j.part_ids,
+                i,
+                &mut pb,
+                err
+            ));
+            if pb != pe.base_granule_idx {
+                return set_err(
+                    err,
+                    SiftStatus::ErrCorruptIndex,
+                    "scope refresh: part base granule mismatch",
+                );
+            }
+            if !j.part_phys_first.is_null() {
                 crate::f2::cube::build::sift_rs_f2a_scope_build_set_last_phys_first(
                     b,
                     *j.part_phys_first.add(i),
                 );
             }
         }
-    }
-    // SAFETY: applies mask, runs pass list, and finishes subbuild directly in Rust.
-    unsafe {
+
         crate::f2::cube::build::sift_rs_f2a_scope_build_set_mask(b, mask);
         crate::try_status!(
             crate::f2::cube::build::pass::sift_rs_f2a_scope_build_pass_list(
@@ -610,8 +599,9 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
         sec.read = (*out_write).read;
         sec.arg = (*out_write).arg;
         *rebuilt_out = sec;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Orchestrates `sift_f2a_refresh_compact_rebuild` directly in Rust.
@@ -630,29 +620,28 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
     reason: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: checks deferred rebuild flag on `spec`.
-    if unsafe { sift_f2a_compact_check_defer(spec, stats, reason) } {
-        return SiftStatus::Ok;
-    }
-    let mut runs = Vec::with_capacity(nparts as usize);
-    let mut cur = 0u32;
-    for &pe in unsafe { sift_pg_base::guard::opt_slice(parts, nparts as usize) } {
-        if pe.part_gen == 0 {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if sift_f2a_compact_check_defer(spec, stats, reason) {
+            return SiftStatus::Ok;
         }
-        runs.push(F2aRemapRunC {
-            new_base: cur,
-            old_base: pe.base_granule_idx,
-            ngranules: pe.ngranules,
-        });
-        cur += pe.ngranules;
-    }
-    let mut bs_buf = [0u64; 512];
-    let mut rsrc_buf = [0u64; 32];
-    let mut mat = ptr::null_mut();
-    // SAFETY: initializes remapped `SiftScopeBuildSpec` and `SiftScopeGranSource` in C.
-    crate::try_status!(unsafe {
-        sift_f2a_compact_setup_spec(
+        let mut runs = Vec::with_capacity(nparts as usize);
+        let mut cur = 0u32;
+        for &pe in sift_pg_base::guard::opt_slice(parts, nparts as usize) {
+            if pe.part_gen == 0 {
+                continue;
+            }
+            runs.push(F2aRemapRunC {
+                new_base: cur,
+                old_base: pe.base_granule_idx,
+                ngranules: pe.ngranules,
+            });
+            cur += pe.ngranules;
+        }
+        let mut bs_buf = [0u64; 512];
+        let mut rsrc_buf = [0u64; 32];
+        let mut mat = ptr::null_mut();
+        crate::try_status!(sift_f2a_compact_setup_spec(
             old,
             spec,
             pm,
@@ -665,70 +654,62 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
             core::mem::size_of_val(&rsrc_buf),
             &mut mat,
             err,
-        )
-    });
-    let use_pm = if mat.is_null() { pm } else { mat };
-    let mut b = ptr::null_mut();
-    // SAFETY: runs compact rebuild directly in Rust.
-    crate::try_status!(unsafe {
-        crate::f2::cube::build::sift_rs_f2a_scope_build_begin(
+        ));
+        let use_pm = if mat.is_null() { pm } else { mat };
+        let mut b = ptr::null_mut();
+        crate::try_status!(crate::f2::cube::build::sift_rs_f2a_scope_build_begin(
             bs_buf.as_ptr().cast(),
             use_pm,
             &mut b,
             err,
-        )
-    });
-    // SAFETY: seeds dict directly in Rust.
-    crate::try_status!(unsafe {
-        crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(b, old, err)
-    });
-    for (i, &pe) in unsafe { sift_pg_base::guard::opt_slice(parts, nparts as usize) }
-        .iter()
-        .enumerate()
-    {
-        if pe.part_gen == 0 {
-            continue;
-        }
-        let mut pb = 0u32;
-        // SAFETY: adds part directly in Rust.
-        crate::try_status!(unsafe {
-            add_part_owned_at(b, pe.part_gen, pe.ngranules, part_ids, i, &mut pb, err)
-        });
-        if !part_phys_first.is_null() {
-            // SAFETY: sets physical-first directly in Rust.
-            unsafe {
+        ));
+        crate::try_status!(crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(
+            b, old, err
+        ));
+        for (i, &pe) in sift_pg_base::guard::opt_slice(parts, nparts as usize)
+            .iter()
+            .enumerate()
+        {
+            if pe.part_gen == 0 {
+                continue;
+            }
+            let mut pb = 0u32;
+            crate::try_status!(add_part_owned_at(
+                b,
+                pe.part_gen,
+                pe.ngranules,
+                part_ids,
+                i,
+                &mut pb,
+                err
+            ));
+            if !part_phys_first.is_null() {
                 crate::f2::cube::build::sift_rs_f2a_scope_build_set_last_phys_first(
                     b,
                     *part_phys_first.add(i),
                 );
             }
         }
-    }
-    // SAFETY: runs pass2 and finishes build directly in Rust.
-    crate::try_status!(unsafe {
-        crate::f2::cube::build::pass::sift_rs_f2a_scope_build_pass2(
+        crate::try_status!(crate::f2::cube::build::pass::sift_rs_f2a_scope_build_pass2(
             b,
             rsrc_buf.as_ptr().cast(),
             err,
-        )
-    });
-    // SAFETY: finishes build and cleans up materialized pairmap.
-    let st = unsafe {
-        crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(b, out, stats, err)
-    };
-    if !mat.is_null() {
-        // SAFETY: frees temporary materialized pairmap.
-        let _ = unsafe { crate::f2::cube::pairmap::sift_rs_f2a_spm_free(mat, err) };
+        ));
+        let st = crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(
+            b, out, stats, err,
+        );
+        if !mat.is_null() {
+            let _ = crate::f2::cube::pairmap::sift_rs_f2a_spm_free(mat, err);
+        }
+        if st == SiftStatus::Ok {
+            sift_f2a_compact_note_rebuild(stats, reason);
+        }
+        st
     }
-    if st == SiftStatus::Ok {
-        // SAFETY: records internal rebuild reason on stats under SIFT_TESTING.
-        unsafe { sift_f2a_compact_note_rebuild(stats, reason) };
-    }
-    st
 }
 
 #[inline]
-unsafe fn wire_get_var(cur: &mut WireCurC) -> u64 {
+fn wire_get_var(cur: &mut WireCurC) -> u64 {
     let mut val = 0u64;
     let mut shift = 0u32;
     while cur.p < cur.end {
@@ -758,97 +739,82 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
     out_len: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: initializes output slots.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out_buf = ptr::null_mut();
         *out_len = 0;
-    }
-    // SAFETY: reads writer and section headers.
-    let (wr, dlen) = unsafe { (&*w, (*dsec).len) };
-    let max_bytes = (dlen
-        .saturating_mul(4)
-        .saturating_add(u64::from(wr.nparts) * 1024))
-    .clamp(256u64 << 10, 32u64 << 20);
-    let mut rdep_h = ptr::null_mut();
-    // SAFETY: creates PG rdep builder.
-    crate::try_status!(unsafe { sift_f2a_rdep_begin(max_bytes, &mut rdep_h, err) });
-    let mut overflow = false;
-    for pi in 0..wr.nparts {
-        if overflow {
-            break;
-        }
-        // SAFETY: `wr.parts` has `wr.nparts` entries.
-        let p = unsafe { &*wr.parts.add(pi as usize) };
-        if (p.flags & SIFT_MPOST_PART_COARSE) != 0 || p.block_count == 0 {
-            continue;
-        }
-        for b in 0..p.block_count {
+
+        let (wr, dlen) = (&*w, (*dsec).len);
+        let max_bytes = (dlen
+            .saturating_mul(4)
+            .saturating_add(u64::from(wr.nparts) * 1024))
+        .clamp(256u64 << 10, 32u64 << 20);
+        let mut rdep_h = ptr::null_mut();
+        crate::try_status!(sift_f2a_rdep_begin(max_bytes, &mut rdep_h, err));
+        let mut overflow = false;
+        for pi in 0..wr.nparts {
             if overflow {
                 break;
             }
-            // SAFETY: `p.block_first + b < wr.nblocks`.
-            let blk = unsafe { &*wr.blocks.add((p.block_first + b) as usize) };
-            let mut owned = ptr::null_mut();
-            let mut raw = ptr::null();
-            // SAFETY: views block bytes from `dsec`.
-            let st_v = unsafe {
-                sift_f2a_bytes_view(
+            let p = &*wr.parts.add(pi as usize);
+            if (p.flags & SIFT_MPOST_PART_COARSE) != 0 || p.block_count == 0 {
+                continue;
+            }
+            for b in 0..p.block_count {
+                if overflow {
+                    break;
+                }
+                let blk = &*wr.blocks.add((p.block_first + b) as usize);
+                let mut owned = ptr::null_mut();
+                let mut raw = ptr::null();
+                let st_v = sift_f2a_bytes_view(
                     dsec,
                     blk.data_off,
                     u64::from(blk.data_len),
                     &mut owned,
                     &mut raw,
                     err,
-                )
-            };
-            if st_v != SiftStatus::Ok {
-                // SAFETY: cleans up rdep handle on error.
-                let mut tmp_p = ptr::null_mut();
-                let mut tmp_l = 0u64;
-                let mut ig = SiftErrBuf::zeroed();
-                let _ = unsafe { sift_f2a_rdep_finish(rdep_h, 0, &mut tmp_p, &mut tmp_l, &mut ig) };
-                return st_v;
-            }
-            let mut cur = WireCurC {
-                p: raw,
-                // SAFETY: `raw` spans `blk.data_len` bytes.
-                end: unsafe { raw.add(blk.data_len as usize) },
-                bad: false,
-            };
-            let mut cur_mem = blk.first_member;
-            for i in 0..blk.nmembers {
-                if cur.bad || overflow {
-                    break;
-                }
-                if i > 0 {
-                    // SAFETY: decodes varint delta.
-                    cur_mem =
-                        (cur_mem as u64).wrapping_add(unsafe { wire_get_var(&mut cur) }) as i64;
-                }
-                // SAFETY: adds member to PG rdep builder.
-                let st_a = unsafe { sift_f2a_rdep_add(rdep_h, cur_mem, pi, &mut overflow, err) };
-                if st_a != SiftStatus::Ok {
-                    // SAFETY: frees owned buffer on error.
-                    unsafe { pfree(owned) };
+                );
+                if st_v != SiftStatus::Ok {
                     let mut tmp_p = ptr::null_mut();
                     let mut tmp_l = 0u64;
                     let mut ig = SiftErrBuf::zeroed();
-                    let _ =
-                        unsafe { sift_f2a_rdep_finish(rdep_h, 0, &mut tmp_p, &mut tmp_l, &mut ig) };
-                    return st_a;
+                    let _ = sift_f2a_rdep_finish(rdep_h, 0, &mut tmp_p, &mut tmp_l, &mut ig);
+                    return st_v;
                 }
-                if !crate::f2::cube::mpost::serialize::sift_f2a_mpost_skip_gran_list(
-                    &mut cur, wr.use_v2,
-                ) {
-                    break;
+                let mut cur = WireCurC {
+                    p: raw,
+                    end: raw.add(blk.data_len as usize),
+                    bad: false,
+                };
+                let mut cur_mem = blk.first_member;
+                for i in 0..blk.nmembers {
+                    if cur.bad || overflow {
+                        break;
+                    }
+                    if i > 0 {
+                        cur_mem = (cur_mem as u64).wrapping_add(wire_get_var(&mut cur)) as i64;
+                    }
+                    let st_a = sift_f2a_rdep_add(rdep_h, cur_mem, pi, &mut overflow, err);
+                    if st_a != SiftStatus::Ok {
+                        pfree(owned);
+                        let mut tmp_p = ptr::null_mut();
+                        let mut tmp_l = 0u64;
+                        let mut ig = SiftErrBuf::zeroed();
+                        let _ = sift_f2a_rdep_finish(rdep_h, 0, &mut tmp_p, &mut tmp_l, &mut ig);
+                        return st_a;
+                    }
+                    if !crate::f2::cube::mpost::serialize::sift_f2a_mpost_skip_gran_list(
+                        &mut cur, wr.use_v2,
+                    ) {
+                        break;
+                    }
                 }
+                pfree(owned);
             }
-            // SAFETY: frees owned copy if allocated.
-            unsafe { pfree(owned) };
         }
+        sift_f2a_rdep_finish(rdep_h, wr.nparts, out_buf, out_len, err)
     }
-    // SAFETY: finishes and frees PG rdep builder.
-    unsafe { sift_f2a_rdep_finish(rdep_h, wr.nparts, out_buf, out_len, err) }
 }
 
 unsafe fn add_part_owned_at(
@@ -860,14 +826,14 @@ unsafe fn add_part_owned_at(
     base_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let pid = if part_ids.is_null() {
-        0
-    } else {
-        // SAFETY: `part_ids` has at least `idx + 1` entries when non-null.
-        unsafe { *part_ids.add(idx) }
-    };
-    // SAFETY: forwards to `sift_rs_f2a_scope_build_add_part_owned`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let pid = if part_ids.is_null() {
+            0
+        } else {
+            *part_ids.add(idx)
+        };
+
         crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(
             b, part_gen, ngranules, pid, base_out, err,
         )

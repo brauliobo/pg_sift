@@ -145,7 +145,7 @@ pub unsafe fn sift_r3_val_fill_vm_window_try(
                     .with_i32s([2, vm])
                     .with_u32s([(base + u64::from(bit)) as u32])
                     .p(0, heap);
-                unsafe { st_op_res(6, &mut vr)? };
+                st_op_res(6, &mut vr)?;
                 vm = vr.i32s[1];
                 if (vr.u32s[1] & sift_pg_sys::pg_layout().sift_validation_vm_flag) == 0 {
                     word |= 1u64 << bit;
@@ -368,9 +368,7 @@ pub unsafe fn sift_r3_val_mq_create_receivers_try(
     for w in 0..workers {
         let mut r = SiftF2BlReq::default().with_i32s([3, 1, w]).p(0, parts);
         let st = unsafe { bl_op(3, &mut r, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
     }
     SiftStatus::Ok
 }

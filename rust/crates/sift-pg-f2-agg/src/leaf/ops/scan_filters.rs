@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_pg_sf_bind_gates(
     true
 }
 
-pub(crate) unsafe fn sift_pg_sf_stat_op(kind: c_int, id: c_int, n: u64, mask: c_int) {
+pub(crate) fn sift_pg_sf_stat_op(kind: c_int, id: c_int, n: u64, mask: c_int) {
     let mut a = F2AggLeafArgs::default();
     a.w[0] = match kind {
         0 => 1,

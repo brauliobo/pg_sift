@@ -178,83 +178,83 @@ unsafe fn slc_scan_grp(
     ksn: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut pp = -1i32;
-    crate::try_status!(unsafe {
-        sift_pg_slot_phys_direct(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut pp = -1i32;
+        crate::try_status!(sift_pg_slot_phys_direct(
             p_ptr,
             s_ptr.cast(),
             i32::from(g.parent_leaf),
             false,
             &mut pp,
             err,
-        )
-    });
-    if pp < 0 {
-        unsafe { sift_rs_slc_builder_invalidate(lcb, gi) };
-        return SiftStatus::Ok;
-    }
-    let mut sp = [-1i32; SIFT_SLC_MAX_STR];
-    let mut vp = [-1i32; SIFT_SLC_MAX_VAL];
-    for (leaves, dst) in [
-        (&g.str_leaf[..usize::from(g.nstr)], &mut sp[..]),
-        (&g.val_leaf[..usize::from(g.nval)], &mut vp[..]),
-    ] {
-        for (j, &leaf) in leaves.iter().enumerate() {
-            // SAFETY: resolves leaf physical column index via `SIFT_HOST_TRY`.
-            crate::try_status!(unsafe {
-                sift_pg_slot_phys_direct(
+        ));
+        if pp < 0 {
+            sift_rs_slc_builder_invalidate(lcb, gi);
+            return SiftStatus::Ok;
+        }
+        let mut sp = [-1i32; SIFT_SLC_MAX_STR];
+        let mut vp = [-1i32; SIFT_SLC_MAX_VAL];
+        for (leaves, dst) in [
+            (&g.str_leaf[..usize::from(g.nstr)], &mut sp[..]),
+            (&g.val_leaf[..usize::from(g.nval)], &mut vp[..]),
+        ] {
+            for (j, &leaf) in leaves.iter().enumerate() {
+                crate::try_status!(sift_pg_slot_phys_direct(
                     p_ptr,
                     s_ptr.cast(),
                     i32::from(leaf),
                     false,
                     &mut dst[j],
                     err,
-                )
-            });
-            if dst[j] < 0 {
-                // SAFETY: marks group `gi` invalid in builder.
-                unsafe { sift_rs_slc_builder_invalidate(lcb, gi) };
-                return SiftStatus::Ok;
+                ));
+                if dst[j] < 0 {
+                    sift_rs_slc_builder_invalidate(lcb, gi);
+                    return SiftStatus::Ok;
+                }
             }
         }
-    }
-    let mut len = vec![0i64; nr.max(1)];
-    let mut ln = vec![false; nr.max(1)];
-    crate::try_status!(unsafe {
-        sift_pg_granule_ints(v, pp, len.as_mut_ptr(), ln.as_mut_ptr(), err)
-    });
-    let mut tok = false;
-    crate::try_status!(unsafe { sift_pg_granule_tags_exact(v, pp, nr as u32, &mut tok, err) });
-    if !tok {
-        unsafe { sift_rs_slc_builder_invalidate(lcb, gi) };
-        return SiftStatus::Ok;
-    }
-    let mut eoff = vec![0u32; nr + 1];
-    for r in 0..nr {
-        eoff[r + 1] = eoff[r] + if ln[r] { 0 } else { len[r] as u32 };
-    }
-    let ne = eoff[nr] as usize;
-    if ne == 0 {
-        return SiftStatus::Ok;
-    }
-    let mut sc_vecs: [Vec<CSiftStrCell>; SIFT_SLC_MAX_STR] = Default::default();
-    for j in 0..usize::from(g.nstr) {
-        sc_vecs[j] = vec![unsafe { core::mem::zeroed() }; ne];
-        crate::try_status!(unsafe { sift_pg_granule_strs(v, sp[j], sc_vecs[j].as_mut_ptr(), err) });
-        match unsafe { tags_exact_or_invalidate(v, sp[j], ne as u32, lcb, gi, err) } {
-            Ok(true) => {}
-            Ok(false) => return SiftStatus::Ok,
-            Err(e) => return e,
+        let mut len = vec![0i64; nr.max(1)];
+        let mut ln = vec![false; nr.max(1)];
+        crate::try_status!(sift_pg_granule_ints(
+            v,
+            pp,
+            len.as_mut_ptr(),
+            ln.as_mut_ptr(),
+            err
+        ));
+        let mut tok = false;
+        crate::try_status!(sift_pg_granule_tags_exact(v, pp, nr as u32, &mut tok, err));
+        if !tok {
+            sift_rs_slc_builder_invalidate(lcb, gi);
+            return SiftStatus::Ok;
         }
-    }
-    let mut vf_vecs: [Vec<f64>; SIFT_SLC_MAX_VAL] = Default::default();
-    let mut vi_vecs: [Vec<i64>; SIFT_SLC_MAX_VAL] = Default::default();
-    let mut vn_vecs: [Vec<bool>; SIFT_SLC_MAX_VAL] = Default::default();
-    for j in 0..usize::from(g.nval) {
-        vn_vecs[j] = vec![false; ne];
-        let rs = if g.val_is_float[j] != 0 {
-            vf_vecs[j] = vec![0.0f64; ne];
-            unsafe {
+        let mut eoff = vec![0u32; nr + 1];
+        for r in 0..nr {
+            eoff[r + 1] = eoff[r] + if ln[r] { 0 } else { len[r] as u32 };
+        }
+        let ne = eoff[nr] as usize;
+        if ne == 0 {
+            return SiftStatus::Ok;
+        }
+        let mut sc_vecs: [Vec<CSiftStrCell>; SIFT_SLC_MAX_STR] = Default::default();
+        for j in 0..usize::from(g.nstr) {
+            sc_vecs[j] = vec![core::mem::zeroed(); ne];
+            crate::try_status!(sift_pg_granule_strs(v, sp[j], sc_vecs[j].as_mut_ptr(), err));
+            match tags_exact_or_invalidate(v, sp[j], ne as u32, lcb, gi, err) {
+                Ok(true) => {}
+                Ok(false) => return SiftStatus::Ok,
+                Err(e) => return e,
+            }
+        }
+        let mut vf_vecs: [Vec<f64>; SIFT_SLC_MAX_VAL] = Default::default();
+        let mut vi_vecs: [Vec<i64>; SIFT_SLC_MAX_VAL] = Default::default();
+        let mut vn_vecs: [Vec<bool>; SIFT_SLC_MAX_VAL] = Default::default();
+        for j in 0..usize::from(g.nval) {
+            vn_vecs[j] = vec![false; ne];
+            let rs = if g.val_is_float[j] != 0 {
+                vf_vecs[j] = vec![0.0f64; ne];
+
                 sift_pg_granule_f8(
                     v,
                     vp[j],
@@ -262,10 +262,9 @@ unsafe fn slc_scan_grp(
                     vn_vecs[j].as_mut_ptr(),
                     err,
                 )
-            }
-        } else {
-            vi_vecs[j] = vec![0i64; ne];
-            unsafe {
+            } else {
+                vi_vecs[j] = vec![0i64; ne];
+
                 sift_pg_granule_ints(
                     v,
                     vp[j],
@@ -273,66 +272,63 @@ unsafe fn slc_scan_grp(
                     vn_vecs[j].as_mut_ptr(),
                     err,
                 )
+            };
+            if rs != SiftStatus::Ok {
+                return rs;
             }
-        };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
-        match unsafe { tags_exact_or_invalidate(v, vp[j], ne as u32, lcb, gi, err) } {
-            Ok(true) => {}
-            Ok(false) => return SiftStatus::Ok,
-            Err(e) => return e,
-        }
-    }
-    let p = unsafe { &*p_ptr };
-    let t_unit = unsafe { (*p.sc).time_unit };
-    for r in 0..nr {
-        let (e0, e1) = (eoff[r] as usize, eoff[r + 1] as usize);
-        if e0 == e1 || mn[r] || tn[r] || (!ex.is_null() && unsafe { *ex.add(r) } != 0) {
-            continue;
-        }
-        let mo = scope_month_of(scale_time(tm[r], t_unit));
-        let mut it: SiftScopeOwnersC = unsafe { core::mem::zeroed() };
-        crate::try_status!(unsafe { sift_rs_f2a_spm_owners(p.pm.cast(), mem[r], &mut it, err) });
-        let mut ord = 0u32;
-        loop {
-            let mut has_next = false;
-            crate::try_status!(unsafe {
-                sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has_next, err)
-            });
-            if !has_next {
-                break;
+            match tags_exact_or_invalidate(v, vp[j], ne as u32, lcb, gi, err) {
+                Ok(true) => {}
+                Ok(false) => return SiftStatus::Ok,
+                Err(e) => return e,
             }
-            if ksn > 1 && (ord % ksn) != ksid {
+        }
+        let p = &*p_ptr;
+        let t_unit = (*p.sc).time_unit;
+        for r in 0..nr {
+            let (e0, e1) = (eoff[r] as usize, eoff[r + 1] as usize);
+            if e0 == e1 || mn[r] || tn[r] || (!ex.is_null() && *ex.add(r) != 0) {
                 continue;
             }
-            let mut sk = 0i64;
-            crate::try_status!(unsafe { sift_rs_f2a_spm_key_of(p.pm.cast(), ord, &mut sk, err) });
-            for e in e0..e1 {
-                let mut sptr = [ptr::null::<c_char>(); SIFT_SLC_MAX_STR];
-                let mut slen = [0u32; SIFT_SLC_MAX_STR];
-                let mut snull = [false; SIFT_SLC_MAX_STR];
-                let mut vv = [0.0f64; SIFT_SLC_MAX_VAL];
-                let mut vnl = [false; SIFT_SLC_MAX_VAL];
-                for j in 0..usize::from(g.nstr) {
-                    let cell = sc_vecs[j][e];
-                    snull[j] = cell.isnull;
-                    if !cell.isnull {
-                        sptr[j] = cell.p;
-                        slen[j] = cell.len;
-                    }
+            let mo = scope_month_of(scale_time(tm[r], t_unit));
+            let mut it: SiftScopeOwnersC = core::mem::zeroed();
+            crate::try_status!(sift_rs_f2a_spm_owners(p.pm.cast(), mem[r], &mut it, err));
+            let mut ord = 0u32;
+            loop {
+                let mut has_next = false;
+                crate::try_status!(sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has_next, err));
+                if !has_next {
+                    break;
                 }
-                for j in 0..usize::from(g.nval) {
-                    vnl[j] = vn_vecs[j][e];
-                    if !vnl[j] {
-                        vv[j] = if g.val_is_float[j] != 0 {
-                            vf_vecs[j][e]
-                        } else {
-                            vi_vecs[j][e] as f64
-                        };
-                    }
+                if ksn > 1 && (ord % ksn) != ksid {
+                    continue;
                 }
-                unsafe {
+                let mut sk = 0i64;
+                crate::try_status!(sift_rs_f2a_spm_key_of(p.pm.cast(), ord, &mut sk, err));
+                for e in e0..e1 {
+                    let mut sptr = [ptr::null::<c_char>(); SIFT_SLC_MAX_STR];
+                    let mut slen = [0u32; SIFT_SLC_MAX_STR];
+                    let mut snull = [false; SIFT_SLC_MAX_STR];
+                    let mut vv = [0.0f64; SIFT_SLC_MAX_VAL];
+                    let mut vnl = [false; SIFT_SLC_MAX_VAL];
+                    for j in 0..usize::from(g.nstr) {
+                        let cell = sc_vecs[j][e];
+                        snull[j] = cell.isnull;
+                        if !cell.isnull {
+                            sptr[j] = cell.p;
+                            slen[j] = cell.len;
+                        }
+                    }
+                    for j in 0..usize::from(g.nval) {
+                        vnl[j] = vn_vecs[j][e];
+                        if !vnl[j] {
+                            vv[j] = if g.val_is_float[j] != 0 {
+                                vf_vecs[j][e]
+                            } else {
+                                vi_vecs[j][e] as f64
+                            };
+                        }
+                    }
+
                     sift_rs_slc_builder_add(
                         lcb,
                         gi,
@@ -347,8 +343,8 @@ unsafe fn slc_scan_grp(
                 }
             }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -363,117 +359,115 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
     buf: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let rs = unsafe { sift_pg_stringinfo_init(buf, err) };
-    if rs != SiftStatus::Ok || scan_ptr.is_null() || first >= end {
-        return rs;
-    }
-    let scan = unsafe { &*scan_ptr.cast::<CScopeCursor>() };
-    if scan.pm.is_null() {
-        return SiftStatus::Ok;
-    }
-    let mut groups = [CSiftScopeListCubeGroup::default(); SIFT_SLC_MAX_GROUPS];
-    let ng =
-        unsafe { sift_f2b_hook_list_cube_detect(scan.store, scan.cfg.cast(), groups.as_mut_ptr()) };
-    if ng == 0 {
-        return SiftStatus::Ok;
-    }
-    let lcb = unsafe { sift_rs_slc_builder_new(groups.as_ptr().cast::<CListCubeGroup>(), ng) };
-    let parent_cx = sift_host_current_mcxt();
-    let mut gcx = ptr::null_mut();
-    let rs = unsafe {
-        sift_pg_mcxt_create(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rs = sift_pg_stringinfo_init(buf, err);
+        if rs != SiftStatus::Ok || scan_ptr.is_null() || first >= end {
+            return rs;
+        }
+        let scan = &*scan_ptr.cast::<CScopeCursor>();
+        if scan.pm.is_null() {
+            return SiftStatus::Ok;
+        }
+        let mut groups = [CSiftScopeListCubeGroup::default(); SIFT_SLC_MAX_GROUPS];
+        let ng = sift_f2b_hook_list_cube_detect(scan.store, scan.cfg.cast(), groups.as_mut_ptr());
+        if ng == 0 {
+            return SiftStatus::Ok;
+        }
+        let lcb = sift_rs_slc_builder_new(groups.as_ptr().cast::<CListCubeGroup>(), ng);
+        let parent_cx = sift_host_current_mcxt();
+        let mut gcx = ptr::null_mut();
+        let rs = sift_pg_mcxt_create(
             parent_cx,
             c"sift scope list cube granule".as_ptr(),
             false,
             &mut gcx,
             err,
-        )
-    };
-    if rs != SiftStatus::Ok {
-        unsafe { sift_rs_slc_builder_drop(lcb) };
-        return rs;
-    }
-    let mut status = unsafe { sift_f2b_hook_cursor_begin_pass_run(scan_ptr, err) };
-    let mut i = 0u32;
-    if status == SiftStatus::Ok && first != 0 {
-        status = unsafe { sift_f2b_hook_cursor_find_run(scan_ptr.cast(), first, &mut i, err) };
-    }
-    let mut g = first;
-    let cfg = unsafe { &*scan.cfg.cast::<CScopeCfgFull>() };
-    while g < end && status == SiftStatus::Ok {
-        let mut p_ptr = ptr::null_mut();
-        status = unsafe { sift_f2b_hook_cursor_part_run(scan_ptr, i, &mut p_ptr, err) };
-        if status != SiftStatus::Ok {
-            break;
+        );
+        if rs != SiftStatus::Ok {
+            sift_rs_slc_builder_drop(lcb);
+            return rs;
         }
-        let p = unsafe { &mut *p_ptr };
-        let s_ptr = p.s.cast::<c_void>();
-        let s = unsafe { &mut *p.s };
-        let lim = end.min(s.base + s.ng);
-        let mut part_ptr = ptr::null_mut();
-        status = unsafe { sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part_ptr, err) };
-        if status != SiftStatus::Ok {
-            break;
+        let mut status = sift_f2b_hook_cursor_begin_pass_run(scan_ptr, err);
+        let mut i = 0u32;
+        if status == SiftStatus::Ok && first != 0 {
+            status = sift_f2b_hook_cursor_find_run(scan_ptr.cast(), first, &mut i, err);
         }
-        let (mut mp, mut tp, mut ep) = (-1i32, -1i32, -1i32);
-        status = unsafe {
-            sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), cfg.member_leaf, false, &mut mp, err)
-        };
-        if status == SiftStatus::Ok {
-            status = unsafe {
-                sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), cfg.time_leaf, false, &mut tp, err)
-            };
-        }
-        if status == SiftStatus::Ok && excl_leaf >= 0 {
-            status = unsafe {
-                sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), excl_leaf, false, &mut ep, err)
-            };
-        }
-        if status != SiftStatus::Ok {
-            break;
-        }
-        p.excl_leaf = excl_leaf;
-        s.end = lim - s.base;
-        if mp >= 0 && tp >= 0 {
-            let ncols = usize::from(unsafe { (*part_ptr).hdr.ncols });
-            for gi in (g - s.base)..(lim - s.base) {
-                status = unsafe { sift_host_check_interrupts(err) };
-                if status != SiftStatus::Ok {
-                    break;
-                }
-                let old = unsafe { sift_pg_mcxt_switch(gcx) };
-                let mut want = vec![false; ncols.max(1)];
-                want[mp as usize] = true;
-                want[tp as usize] = true;
-                if ep >= 0 {
-                    want[ep as usize] = true;
-                }
-                if !p.predicate.is_null() {
-                    status = unsafe {
-                        sift_f2b_hook_cfg_predicate_want(p_ptr, s_ptr, want.as_mut_ptr(), err)
-                    };
-                }
-                for grp in groups.iter().take(usize::from(ng)) {
+        let mut g = first;
+        let cfg = &*scan.cfg.cast::<CScopeCfgFull>();
+        while g < end && status == SiftStatus::Ok {
+            let mut p_ptr = ptr::null_mut();
+            status = sift_f2b_hook_cursor_part_run(scan_ptr, i, &mut p_ptr, err);
+            if status != SiftStatus::Ok {
+                break;
+            }
+            let p = &mut *p_ptr;
+            let s_ptr = p.s.cast::<c_void>();
+            let s = &mut *p.s;
+            let lim = end.min(s.base + s.ng);
+            let mut part_ptr = ptr::null_mut();
+            status = sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part_ptr, err);
+            if status != SiftStatus::Ok {
+                break;
+            }
+            let (mut mp, mut tp, mut ep) = (-1i32, -1i32, -1i32);
+            status =
+                sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), cfg.member_leaf, false, &mut mp, err);
+            if status == SiftStatus::Ok {
+                status = sift_pg_slot_phys_direct(
+                    p_ptr,
+                    s_ptr.cast(),
+                    cfg.time_leaf,
+                    false,
+                    &mut tp,
+                    err,
+                );
+            }
+            if status == SiftStatus::Ok && excl_leaf >= 0 {
+                status =
+                    sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), excl_leaf, false, &mut ep, err);
+            }
+            if status != SiftStatus::Ok {
+                break;
+            }
+            p.excl_leaf = excl_leaf;
+            s.end = lim - s.base;
+            if mp >= 0 && tp >= 0 {
+                let ncols = usize::from((*part_ptr).hdr.ncols);
+                for gi in (g - s.base)..(lim - s.base) {
+                    status = sift_host_check_interrupts(err);
+                    if status != SiftStatus::Ok {
+                        break;
+                    }
+                    let old = sift_pg_mcxt_switch(gcx);
+                    let mut want = vec![false; ncols.max(1)];
+                    want[mp as usize] = true;
+                    want[tp as usize] = true;
+                    if ep >= 0 {
+                        want[ep as usize] = true;
+                    }
+                    if !p.predicate.is_null() {
+                        status =
+                            sift_f2b_hook_cfg_predicate_want(p_ptr, s_ptr, want.as_mut_ptr(), err);
+                    }
+                    for grp in groups.iter().take(usize::from(ng)) {
+                        if status == SiftStatus::Ok {
+                            status = mark_want_leaf(p_ptr, s_ptr, grp.parent_leaf, &mut want, err);
+                        }
+                        for &lf in &grp.str_leaf[..usize::from(grp.nstr)] {
+                            if status == SiftStatus::Ok {
+                                status = mark_want_leaf(p_ptr, s_ptr, lf, &mut want, err);
+                            }
+                        }
+                        for &lf in &grp.val_leaf[..usize::from(grp.nval)] {
+                            if status == SiftStatus::Ok {
+                                status = mark_want_leaf(p_ptr, s_ptr, lf, &mut want, err);
+                            }
+                        }
+                    }
+                    let mut gv: CF2sGranView = core::mem::zeroed();
                     if status == SiftStatus::Ok {
-                        status = unsafe {
-                            mark_want_leaf(p_ptr, s_ptr, grp.parent_leaf, &mut want, err)
-                        };
-                    }
-                    for &lf in &grp.str_leaf[..usize::from(grp.nstr)] {
-                        if status == SiftStatus::Ok {
-                            status = unsafe { mark_want_leaf(p_ptr, s_ptr, lf, &mut want, err) };
-                        }
-                    }
-                    for &lf in &grp.val_leaf[..usize::from(grp.nval)] {
-                        if status == SiftStatus::Ok {
-                            status = unsafe { mark_want_leaf(p_ptr, s_ptr, lf, &mut want, err) };
-                        }
-                    }
-                }
-                let mut gv: CF2sGranView = unsafe { core::mem::zeroed() };
-                if status == SiftStatus::Ok {
-                    status = unsafe {
-                        sift_pg_view_open_project(
+                        status = sift_pg_view_open_project(
                             &mut gv,
                             p_ptr,
                             s_ptr,
@@ -482,39 +476,44 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                             mp,
                             ep,
                             err,
-                        )
-                    };
-                }
-                let nr = usize::from(gv.gd.nrows);
-                if status == SiftStatus::Ok && nr > 0 {
-                    let mut mem = vec![0i64; nr];
-                    let mut tm = vec![0i64; nr];
-                    let mut mn = vec![false; nr];
-                    let mut tn = vec![false; nr];
-                    let mut rows: SiftScopeRowsFullC = unsafe { core::mem::zeroed() };
-                    rows.n = nr as u32;
-                    status = unsafe {
-                        sift_pg_granule_ints(&gv.v, mp, mem.as_mut_ptr(), mn.as_mut_ptr(), err)
-                    };
-                    if status == SiftStatus::Ok {
-                        status = unsafe {
-                            sift_pg_granule_ints(&gv.v, tp, tm.as_mut_ptr(), tn.as_mut_ptr(), err)
-                        };
+                        );
                     }
-                    let mut ex_vec: Vec<u8> = Vec::new();
-                    if status == SiftStatus::Ok && ep >= 0 {
-                        let mut ev = vec![0i64; nr];
-                        let mut enl = vec![false; nr];
-                        status = unsafe {
-                            sift_pg_granule_ints(&gv.v, ep, ev.as_mut_ptr(), enl.as_mut_ptr(), err)
-                        };
+                    let nr = usize::from(gv.gd.nrows);
+                    if status == SiftStatus::Ok && nr > 0 {
+                        let mut mem = vec![0i64; nr];
+                        let mut tm = vec![0i64; nr];
+                        let mut mn = vec![false; nr];
+                        let mut tn = vec![false; nr];
+                        let mut rows: SiftScopeRowsFullC = core::mem::zeroed();
+                        rows.n = nr as u32;
+                        status =
+                            sift_pg_granule_ints(&gv.v, mp, mem.as_mut_ptr(), mn.as_mut_ptr(), err);
                         if status == SiftStatus::Ok {
-                            ex_vec.extend(enl.iter().map(|&n| u8::from(!n)));
-                            rows.excluded = ex_vec.as_mut_ptr();
+                            status = sift_pg_granule_ints(
+                                &gv.v,
+                                tp,
+                                tm.as_mut_ptr(),
+                                tn.as_mut_ptr(),
+                                err,
+                            );
                         }
-                    }
-                    if status == SiftStatus::Ok {
-                        unsafe {
+                        let mut ex_vec: Vec<u8> = Vec::new();
+                        if status == SiftStatus::Ok && ep >= 0 {
+                            let mut ev = vec![0i64; nr];
+                            let mut enl = vec![false; nr];
+                            status = sift_pg_granule_ints(
+                                &gv.v,
+                                ep,
+                                ev.as_mut_ptr(),
+                                enl.as_mut_ptr(),
+                                err,
+                            );
+                            if status == SiftStatus::Ok {
+                                ex_vec.extend(enl.iter().map(|&n| u8::from(!n)));
+                                rows.excluded = ex_vec.as_mut_ptr();
+                            }
+                        }
+                        if status == SiftStatus::Ok {
                             sift_f2s_exclude_absorbed(
                                 p_ptr,
                                 s_ptr,
@@ -523,11 +522,10 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                 nr as u32,
                                 (&raw mut rows).cast(),
                             );
-                        }
-                        let mut pass = true;
-                        if !p.predicate.is_null() {
-                            status = unsafe {
-                                sift_f2b_hook_cfg_predicate_filter(
+
+                            let mut pass = true;
+                            if !p.predicate.is_null() {
+                                status = sift_f2b_hook_cfg_predicate_filter(
                                     p_ptr,
                                     s_ptr,
                                     (&raw const gv.v).cast(),
@@ -535,13 +533,11 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                     (&raw mut rows).cast(),
                                     &mut pass,
                                     err,
-                                )
-                            };
-                        }
-                        if status == SiftStatus::Ok && pass {
-                            for (k_i, grp) in groups.iter().take(usize::from(ng)).enumerate() {
-                                status = unsafe {
-                                    slc_scan_grp(
+                                );
+                            }
+                            if status == SiftStatus::Ok && pass {
+                                for (k_i, grp) in groups.iter().take(usize::from(ng)).enumerate() {
+                                    status = slc_scan_grp(
                                         lcb,
                                         k_i as u8,
                                         grp,
@@ -557,33 +553,31 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                         ksid,
                                         ksn,
                                         err,
-                                    )
-                                };
-                                if status != SiftStatus::Ok {
-                                    break;
+                                    );
+                                    if status != SiftStatus::Ok {
+                                        break;
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                let _ = unsafe { sift_pg_mcxt_switch(old) };
-                let _ = unsafe { sift_host_pg_mcxt_reset(gcx, err) };
-                if status != SiftStatus::Ok {
-                    break;
+                    let _ = sift_pg_mcxt_switch(old);
+                    let _ = sift_host_pg_mcxt_reset(gcx, err);
+                    if status != SiftStatus::Ok {
+                        break;
+                    }
                 }
             }
+            g = lim;
+            i += 1;
         }
-        g = lim;
-        i += 1;
-    }
-    let _ = unsafe { sift_f2b_hook_cursor_close_run(scan_ptr.cast(), err) };
-    let _ = unsafe { sift_host_pg_mcxt_delete(gcx, err) };
-    if status == SiftStatus::Ok {
-        let mut wrote = false;
-        let mut out_ptr = ptr::null_mut();
-        let (mut out_len, mut out_cap) = (0usize, 0usize);
-        status = unsafe {
-            crate::guard::run_ffi(err, || {
+        let _ = sift_f2b_hook_cursor_close_run(scan_ptr.cast(), err);
+        let _ = sift_host_pg_mcxt_delete(gcx, err);
+        if status == SiftStatus::Ok {
+            let mut wrote = false;
+            let mut out_ptr = ptr::null_mut();
+            let (mut out_len, mut out_cap) = (0usize, 0usize);
+            status = crate::guard::run_ffi(err, || {
                 sift_rs_slc_builder_finish(
                     lcb,
                     &mut wrote,
@@ -591,21 +585,21 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                     &mut out_len,
                     &mut out_cap,
                 )
-            })
-        };
-        if status == SiftStatus::Ok && wrote {
-            status = unsafe { sift_pg_stringinfo_init_set(buf, out_ptr, out_len as i32, err) };
-            if status == SiftStatus::Ok {
-                let data_p = unsafe { *(buf.cast::<*const c_char>()) };
-                status = unsafe { sift_pg_build_set_list_cube(b, data_p, out_len as u64, err) };
+            });
+            if status == SiftStatus::Ok && wrote {
+                status = sift_pg_stringinfo_init_set(buf, out_ptr, out_len as i32, err);
+                if status == SiftStatus::Ok {
+                    let data_p = *(buf.cast::<*const c_char>());
+                    status = sift_pg_build_set_list_cube(b, data_p, out_len as u64, err);
+                }
+            }
+            if !out_ptr.is_null() {
+                drop(Vec::from_raw_parts(out_ptr, out_len, out_cap));
             }
         }
-        if !out_ptr.is_null() {
-            unsafe { drop(Vec::from_raw_parts(out_ptr, out_len, out_cap)) };
-        }
+        sift_rs_slc_builder_drop(lcb);
+        status
     }
-    unsafe { sift_rs_slc_builder_drop(lcb) };
-    status
 }
 
 pub(crate) unsafe fn sift_f2b_hook_list_cube_clean(sc_ptr: *const CScopeHandle) -> bool {

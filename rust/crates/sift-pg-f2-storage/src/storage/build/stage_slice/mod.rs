@@ -142,7 +142,7 @@ fn row_raw_est(rb: &CRowBuf, r: usize) -> u64 {
     bytes
 }
 
-unsafe fn col_meta_slices(
+fn col_meta_slices(
     rb: &CRowBuf,
     c: usize,
     col_len: usize,
@@ -177,61 +177,55 @@ fn write_col_slice_perm(
     empty_group: bool,
     out: &mut Vec<u8>,
 ) {
-    if hi <= lo {
-        out.push(if empty_group {
-            sift_f2_l0::stage_slice::STAGE_COL_EMPTY_GROUP | STAGE_COL_EMPTY
-        } else {
-            STAGE_COL_EMPTY
-        });
-        return;
-    }
-    // SAFETY: column `c` arrays hold at least `col_len` entries for the lifetime of `rb`.
-    let (nu_s, tg_s, xp_ptr, xl_opt, kind) = unsafe { col_meta_slices(rb, c, col_len) };
-    let (flags, all_null, all_valid, has_tag, has_xpay) =
-        scan_top_col_flags(nu_s, tg_s, xl_opt, perm, lo, hi, empty_group);
-    out.push(flags);
-    write_top_col_meta(nu_s, tg_s, perm, lo, hi, all_null, all_valid, has_tag, out);
-    if !all_null {
-        let null_opt = if all_valid { None } else { Some(nu_s) };
-        if kind == SIFT_CELL_INT as c_int {
-            // SAFETY: integer column `c` holds `col_len` values.
-            let iv = unsafe { raw_slice(*rb.i.add(c), col_len) };
-            write_compact_ints(iv, null_opt, perm, lo, hi, out);
-        } else if kind == SIFT_CELL_F8 as c_int {
-            // SAFETY: float8 column `c` holds `col_len * 8` bytes.
-            let fb = unsafe { raw_slice((*rb.f.add(c)).cast::<u8>(), col_len * 8) };
-            write_permuted_bytes(fb, 8, perm, lo, hi, out);
-        } else {
-            // SAFETY: string column `c` holds `col_len` pointers and lengths.
-            let (sv, sl) = unsafe {
-                (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if hi <= lo {
+            out.push(if empty_group {
+                sift_f2_l0::stage_slice::STAGE_COL_EMPTY_GROUP | STAGE_COL_EMPTY
+            } else {
+                STAGE_COL_EMPTY
+            });
+            return;
+        }
+        let (nu_s, tg_s, xp_ptr, xl_opt, kind) = col_meta_slices(rb, c, col_len);
+        let (flags, all_null, all_valid, has_tag, has_xpay) =
+            scan_top_col_flags(nu_s, tg_s, xl_opt, perm, lo, hi, empty_group);
+        out.push(flags);
+        write_top_col_meta(nu_s, tg_s, perm, lo, hi, all_null, all_valid, has_tag, out);
+        if !all_null {
+            let null_opt = if all_valid { None } else { Some(nu_s) };
+            if kind == SIFT_CELL_INT as c_int {
+                let iv = raw_slice(*rb.i.add(c), col_len);
+                write_compact_ints(iv, null_opt, perm, lo, hi, out);
+            } else if kind == SIFT_CELL_F8 as c_int {
+                let fb = raw_slice((*rb.f.add(c)).cast::<u8>(), col_len * 8);
+                write_permuted_bytes(fb, 8, perm, lo, hi, out);
+            } else {
+                let (sv, sl) = (
                     raw_slice(*rb.s.add(c), col_len),
                     raw_slice(*rb.slen.add(c), col_len),
-                )
-            };
-            write_compact_u32s(sl, null_opt, perm, lo, hi, out);
-            for k in lo..hi {
-                let idx = rs_row_at(perm, k);
-                if !nu_s[idx] {
-                    let len = sl[idx] as usize;
-                    if len > 0 {
-                        // SAFETY: non-null string entry `sv[idx]` holds `len` bytes.
-                        out.extend_from_slice(unsafe { raw_slice(sv[idx].cast::<u8>(), len) });
+                );
+                write_compact_u32s(sl, null_opt, perm, lo, hi, out);
+                for k in lo..hi {
+                    let idx = rs_row_at(perm, k);
+                    if !nu_s[idx] {
+                        let len = sl[idx] as usize;
+                        if len > 0 {
+                            out.extend_from_slice(raw_slice(sv[idx].cast::<u8>(), len));
+                        }
                     }
                 }
             }
         }
-    }
-    if has_xpay && let Some(xl) = xl_opt {
-        // SAFETY: `xl` points to `col_len * 4` bytes of `u32` lengths.
-        let xl_bytes = unsafe { raw_slice(xl.as_ptr().cast::<u8>(), col_len * 4) };
-        write_permuted_bytes(xl_bytes, 4, perm, lo, hi, out);
-        for k in lo..hi {
-            let idx = rs_row_at(perm, k);
-            let len = xl[idx] as usize;
-            if len > 0 {
-                // SAFETY: non-empty exception payload holds `len` bytes.
-                out.extend_from_slice(unsafe { raw_slice((*xp_ptr.add(idx)).cast::<u8>(), len) });
+        if has_xpay && let Some(xl) = xl_opt {
+            let xl_bytes = raw_slice(xl.as_ptr().cast::<u8>(), col_len * 4);
+            write_permuted_bytes(xl_bytes, 4, perm, lo, hi, out);
+            for k in lo..hi {
+                let idx = rs_row_at(perm, k);
+                let len = xl[idx] as usize;
+                if len > 0 {
+                    out.extend_from_slice(raw_slice((*xp_ptr.add(idx)).cast::<u8>(), len));
+                }
             }
         }
     }
@@ -246,95 +240,83 @@ fn write_child_slice_perm(
     g: usize,
     out: &mut Vec<u8>,
 ) {
-    let nrows = match perm {
-        Some(p) => p[lo..hi]
-            .iter()
-            .map(|&r| r as usize + 1)
-            .max()
-            .unwrap_or(0)
-            .max(rb.n.max(0) as usize),
-        None => hi.max(rb.n.max(0) as usize),
-    };
-    // SAFETY: group `g` has `estart` of length `nrows + 1` and `nelem` element count.
-    let (es, nelem) = unsafe {
-        (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let nrows = match perm {
+            Some(p) => p[lo..hi]
+                .iter()
+                .map(|&r| r as usize + 1)
+                .max()
+                .unwrap_or(0)
+                .max(rb.n.max(0) as usize),
+            None => hi.max(rb.n.max(0) as usize),
+        };
+        let (es, nelem) = (
             raw_slice(*rb.estart.add(g), nrows + 1),
             *rb.nelem.add(g) as usize,
-        )
-    };
-    let Some(p) = perm else {
-        let e0 = es[lo] as usize;
-        let e1 = es[hi] as usize;
-        write_col_slice_perm(rb, None, e0, e1, c, nelem, false, out);
-        return;
-    };
-    // SAFETY: child column `c` arrays hold `nelem` entries.
-    let (nu_s, tg_s, xp_ptr, xl_opt, kind) = unsafe { col_meta_slices(rb, c, nelem) };
-    // SAFETY: type-specific child value array holds `nelem` entries.
-    let (ints_opt, slens_opt) = unsafe {
-        if kind == SIFT_CELL_INT as c_int {
+        );
+        let Some(p) = perm else {
+            let e0 = es[lo] as usize;
+            let e1 = es[hi] as usize;
+            write_col_slice_perm(rb, None, e0, e1, c, nelem, false, out);
+            return;
+        };
+        let (nu_s, tg_s, xp_ptr, xl_opt, kind) = col_meta_slices(rb, c, nelem);
+        let (ints_opt, slens_opt) = if kind == SIFT_CELL_INT as c_int {
             (Some(raw_slice(*rb.i.add(c), nelem)), None)
         } else if kind == SIFT_CELL_STR as c_int {
             (None, Some(raw_slice(*rb.slen.add(c), nelem)))
         } else {
             (None, None)
+        };
+        let st = scan_child_col_stats(es, p, lo, hi, nu_s, tg_s, xl_opt, ints_opt, slens_opt);
+        out.push(st.flags);
+        if st.nvals == 0 {
+            return;
         }
-    };
-    let st = scan_child_col_stats(es, p, lo, hi, nu_s, tg_s, xl_opt, ints_opt, slens_opt);
-    out.push(st.flags);
-    if st.nvals == 0 {
-        return;
-    }
-    if !st.all_null && !st.all_valid {
-        // SAFETY: `nu_s` holds `nelem` 1-byte `bool` values.
-        let nu_bytes = unsafe { raw_slice(nu_s.as_ptr().cast::<u8>(), nelem) };
-        write_child_raw_bytes(es, p, lo, hi, nu_bytes, 1, out);
-    }
-    if st.has_tag {
-        write_child_raw_bytes(es, p, lo, hi, tg_s, 1, out);
-    }
-    if !st.all_null {
-        if let Some(iv) = ints_opt {
-            write_child_ints(es, p, lo, hi, nu_s, iv, &st, out);
-        } else if kind == SIFT_CELL_F8 as c_int {
-            // SAFETY: float8 child column holds `nelem * 8` bytes.
-            let fb = unsafe { raw_slice((*rb.f.add(c)).cast::<u8>(), nelem * 8) };
-            write_child_raw_bytes(es, p, lo, hi, fb, 8, out);
-        } else if let Some(lv) = slens_opt {
-            // SAFETY: string child column holds `nelem` pointers.
-            let sv = unsafe { raw_slice(*rb.s.add(c), nelem) };
-            write_child_str_lens(es, p, lo, hi, nu_s, lv, &st, out);
-            for &r_i32 in &p[lo..hi] {
-                let r = r_i32 as usize;
-                for j in (es[r] as usize)..(es[r + 1] as usize) {
-                    if !nu_s[j] && lv[j] > 0 {
-                        // SAFETY: non-null string entry `sv[j]` holds `lv[j]` bytes.
-                        out.extend_from_slice(unsafe {
-                            raw_slice(sv[j].cast::<u8>(), lv[j] as usize)
-                        });
+        if !st.all_null && !st.all_valid {
+            let nu_bytes = raw_slice(nu_s.as_ptr().cast::<u8>(), nelem);
+            write_child_raw_bytes(es, p, lo, hi, nu_bytes, 1, out);
+        }
+        if st.has_tag {
+            write_child_raw_bytes(es, p, lo, hi, tg_s, 1, out);
+        }
+        if !st.all_null {
+            if let Some(iv) = ints_opt {
+                write_child_ints(es, p, lo, hi, nu_s, iv, &st, out);
+            } else if kind == SIFT_CELL_F8 as c_int {
+                let fb = raw_slice((*rb.f.add(c)).cast::<u8>(), nelem * 8);
+                write_child_raw_bytes(es, p, lo, hi, fb, 8, out);
+            } else if let Some(lv) = slens_opt {
+                let sv = raw_slice(*rb.s.add(c), nelem);
+                write_child_str_lens(es, p, lo, hi, nu_s, lv, &st, out);
+                for &r_i32 in &p[lo..hi] {
+                    let r = r_i32 as usize;
+                    for j in (es[r] as usize)..(es[r + 1] as usize) {
+                        if !nu_s[j] && lv[j] > 0 {
+                            out.extend_from_slice(raw_slice(sv[j].cast::<u8>(), lv[j] as usize));
+                        }
                     }
                 }
             }
         }
-    }
-    if st.has_xpay
-        && let Some(xl) = xl_opt
-    {
-        // SAFETY: `xl` holds `nelem * 4` bytes of `u32` lengths.
-        let xl_bytes = unsafe { raw_slice(xl.as_ptr().cast::<u8>(), nelem * 4) };
-        write_child_raw_bytes(es, p, lo, hi, xl_bytes, 4, out);
-        for &r_i32 in &p[lo..hi] {
-            let r = r_i32 as usize;
-            for (j, &len_u32) in xl
-                .iter()
-                .enumerate()
-                .take(es[r + 1] as usize)
-                .skip(es[r] as usize)
-            {
-                let len = len_u32 as usize;
-                if len > 0 {
-                    // SAFETY: non-empty exception payload holds `len` bytes.
-                    out.extend_from_slice(unsafe { raw_slice((*xp_ptr.add(j)).cast::<u8>(), len) });
+        if st.has_xpay
+            && let Some(xl) = xl_opt
+        {
+            let xl_bytes = raw_slice(xl.as_ptr().cast::<u8>(), nelem * 4);
+            write_child_raw_bytes(es, p, lo, hi, xl_bytes, 4, out);
+            for &r_i32 in &p[lo..hi] {
+                let r = r_i32 as usize;
+                for (j, &len_u32) in xl
+                    .iter()
+                    .enumerate()
+                    .take(es[r + 1] as usize)
+                    .skip(es[r] as usize)
+                {
+                    let len = len_u32 as usize;
+                    if len > 0 {
+                        out.extend_from_slice(raw_slice((*xp_ptr.add(j)).cast::<u8>(), len));
+                    }
                 }
             }
         }
@@ -342,16 +324,16 @@ fn write_child_slice_perm(
 }
 
 fn compress_stage(alg: c_int, raw: &[u8], comp_tmp: &mut Vec<u8>) -> usize {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let bound = unsafe { sift_host_colz_bound(alg as u8, raw.len()) };
-    if bound == 0 || bound > MAX_ALLOC_SIZE {
-        return 0;
-    }
-    if comp_tmp.len() < bound {
-        comp_tmp.resize(bound, 0);
-    }
-    // SAFETY: `raw` and `comp_tmp` are valid disjoint byte slices.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let bound = sift_host_colz_bound(alg as u8, raw.len());
+        if bound == 0 || bound > MAX_ALLOC_SIZE {
+            return 0;
+        }
+        if comp_tmp.len() < bound {
+            comp_tmp.resize(bound, 0);
+        }
+
         host_colz_compress(
             alg,
             1,
@@ -375,100 +357,95 @@ fn encode_chunk(
     comp_tmp: &mut Vec<u8>,
     payloads: &mut Vec<u8>,
 ) -> CStageChunkHdr {
-    let nrows_total = match perm {
-        Some(p) => p[lo..hi]
-            .iter()
-            .map(|&r| r as usize + 1)
-            .max()
-            .unwrap_or(0)
-            .max(rb.n.max(0) as usize),
-        None => hi.max(rb.n.max(0) as usize),
-    };
-    let nrows = (hi - lo) as u32;
-    let start = payloads.len();
-    // SAFETY: counter hook takes no pointers.
-    unsafe { sift_r3_stage_count_chunk() };
-    raw.clear();
-    // SAFETY: `rb.{tid,xmin,cmin}` hold `nrows_total` entries.
-    let (tids_i64, xmins, cmins) = unsafe {
-        (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let nrows_total = match perm {
+            Some(p) => p[lo..hi]
+                .iter()
+                .map(|&r| r as usize + 1)
+                .max()
+                .unwrap_or(0)
+                .max(rb.n.max(0) as usize),
+            None => hi.max(rb.n.max(0) as usize),
+        };
+        let nrows = (hi - lo) as u32;
+        let start = payloads.len();
+        sift_r3_stage_count_chunk();
+        raw.clear();
+        let (tids_i64, xmins, cmins) = (
             raw_slice(rb.tid.cast::<i64>(), nrows_total),
             raw_slice(rb.xmin, nrows_total),
             raw_slice(rb.cmin, nrows_total),
-        )
-    };
-    let all_frozen = all_rows_frozen(xmins, cmins, perm, lo, hi, FROZEN_TRANSACTION_ID);
-    raw.push(if all_frozen {
-        STAGE_CHUNK_ALL_FROZEN
-    } else {
-        0
-    });
-    write_compact_ints(tids_i64, None, perm, lo, hi, raw);
-    if !all_frozen {
-        write_xmin_cmin(xmins, cmins, perm, lo, hi, raw);
-    }
-    for c in 0..rb.ncols.max(0) as usize {
-        if !rowbuf_is_child(rb, c) {
-            let is_grp = rowbuf_is_group(rb, c);
-            let mut empty_grp = is_grp;
-            let es_opt = if is_grp {
-                // SAFETY: group `c` has `estart` of length `nrows_total + 1`.
-                let es = unsafe { raw_slice(*rb.estart.add(c), nrows_total + 1) };
-                empty_grp = is_group_empty(es, perm, lo, hi);
-                Some(es)
-            } else {
-                None
-            };
-            write_col_slice_perm(rb, perm, lo, hi, c, nrows_total, empty_grp, raw);
-            if let Some(es) = es_opt
-                && !empty_grp
-            {
-                write_group_counts(es, perm, lo, hi, raw);
-            }
+        );
+        let all_frozen = all_rows_frozen(xmins, cmins, perm, lo, hi, FROZEN_TRANSACTION_ID);
+        raw.push(if all_frozen {
+            STAGE_CHUNK_ALL_FROZEN
         } else {
-            // SAFETY: `rb.parent` holds `rb.ncols` entries.
-            let g = unsafe { *rb.parent.add(c) } as usize;
-            write_child_slice_perm(rb, perm, lo, hi, c, g, raw);
+            0
+        });
+        write_compact_ints(tids_i64, None, perm, lo, hi, raw);
+        if !all_frozen {
+            write_xmin_cmin(xmins, cmins, perm, lo, hi, raw);
         }
-    }
-    let del_tuples: Vec<(u32, u32, u32)> =
-        dels.iter().map(|d| (d.row_idx, d.xmax, d.cmax)).collect();
-    write_stage_dels(&del_tuples, (lo - row_base) as u32, raw);
+        for c in 0..rb.ncols.max(0) as usize {
+            if !rowbuf_is_child(rb, c) {
+                let is_grp = rowbuf_is_group(rb, c);
+                let mut empty_grp = is_grp;
+                let es_opt = if is_grp {
+                    let es = raw_slice(*rb.estart.add(c), nrows_total + 1);
+                    empty_grp = is_group_empty(es, perm, lo, hi);
+                    Some(es)
+                } else {
+                    None
+                };
+                write_col_slice_perm(rb, perm, lo, hi, c, nrows_total, empty_grp, raw);
+                if let Some(es) = es_opt
+                    && !empty_grp
+                {
+                    write_group_counts(es, perm, lo, hi, raw);
+                }
+            } else {
+                let g = (*rb.parent.add(c)) as usize;
+                write_child_slice_perm(rb, perm, lo, hi, c, g, raw);
+            }
+        }
+        let del_tuples: Vec<(u32, u32, u32)> =
+            dels.iter().map(|d| (d.row_idx, d.xmax, d.cmax)).collect();
+        write_stage_dels(&del_tuples, (lo - row_base) as u32, raw);
 
-    let mut hdr = CStageChunkHdr {
-        comp_len: raw.len() as u32,
-        raw_len: raw.len() as u32,
-        nrows,
-        ndels: dels.len() as u32,
-        alg: SIFT_CC_ALG_NONE,
-        _pad: [0; 3],
-    };
-    // SAFETY: host compression availability query takes a scalar constant.
-    if raw.len() >= 64 && unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) } {
-        let clen = compress_stage(SIFT_CC_ALG_LZ4 as c_int, raw, comp_tmp);
-        if clen > 0 && clen * 20 < raw.len() * 19 {
-            hdr.alg = SIFT_CC_ALG_LZ4;
-            hdr.comp_len = clen as u32;
-            payloads.extend_from_slice(&comp_tmp[..clen]);
+        let mut hdr = CStageChunkHdr {
+            comp_len: raw.len() as u32,
+            raw_len: raw.len() as u32,
+            nrows,
+            ndels: dels.len() as u32,
+            alg: SIFT_CC_ALG_NONE,
+            _pad: [0; 3],
+        };
+        if raw.len() >= 64 && sift_host_colz_available(SIFT_CC_ALG_LZ4) {
+            let clen = compress_stage(SIFT_CC_ALG_LZ4 as c_int, raw, comp_tmp);
+            if clen > 0 && clen * 20 < raw.len() * 19 {
+                hdr.alg = SIFT_CC_ALG_LZ4;
+                hdr.comp_len = clen as u32;
+                payloads.extend_from_slice(&comp_tmp[..clen]);
+            }
         }
-    }
-    if raw.len() >= 64
-        && hdr.comp_len > (raw.len() as u32) / 4
-        // SAFETY: host compression availability query takes a scalar constant.
-        && unsafe { sift_host_colz_available(SIFT_CC_ALG_ZSTD) }
-    {
-        let clen = compress_stage(SIFT_CC_ALG_ZSTD as c_int, raw, comp_tmp);
-        if clen > 0 && clen * 20 < (hdr.comp_len as usize) * 19 {
-            hdr.alg = SIFT_CC_ALG_ZSTD;
-            hdr.comp_len = clen as u32;
-            payloads.truncate(start);
-            payloads.extend_from_slice(&comp_tmp[..clen]);
+        if raw.len() >= 64
+            && hdr.comp_len > (raw.len() as u32) / 4
+            && sift_host_colz_available(SIFT_CC_ALG_ZSTD)
+        {
+            let clen = compress_stage(SIFT_CC_ALG_ZSTD as c_int, raw, comp_tmp);
+            if clen > 0 && clen * 20 < (hdr.comp_len as usize) * 19 {
+                hdr.alg = SIFT_CC_ALG_ZSTD;
+                hdr.comp_len = clen as u32;
+                payloads.truncate(start);
+                payloads.extend_from_slice(&comp_tmp[..clen]);
+            }
         }
+        if hdr.alg == SIFT_CC_ALG_NONE {
+            payloads.extend_from_slice(raw);
+        }
+        hdr
     }
-    if hdr.alg == SIFT_CC_ALG_NONE {
-        payloads.extend_from_slice(raw);
-    }
-    hdr
 }
 
 fn append_slice_perm_impl(

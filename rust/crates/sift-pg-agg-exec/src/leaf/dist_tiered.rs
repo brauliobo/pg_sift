@@ -8,7 +8,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::abi::agg::CAggAcc;
 use crate::abi::vec::CSiftAggSlot64;
-use crate::c_host::{sift_host_free, sift_host_limit_get};
+use crate::c_host::sift_host_limit_get;
 use crate::distinct::fused_spill::{sift_rs_fused_spill_create, sift_rs_fused_spill_next_emit};
 use crate::distinct::key::{sift_dkey_free, sift_dkey_init, sift_dkey_reset};
 use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftBytes};
@@ -34,14 +34,12 @@ const SIFT_TIER_NAN_BIT: u64 = 0x8;
 const SIFT_TIER_CNT_SHIFT: u32 = 4;
 
 #[inline]
-unsafe fn tiered_tag(acc: &CAggAcc) -> u32 {
+fn tiered_tag(acc: &CAggAcc) -> u32 {
     ((acc.n as u64) & SIFT_TIER_TAG_MASK) as u32
 }
 
 pub unsafe fn sift_r3_dt_tiered_add_nan(acc: *mut CAggAcc) {
-    unsafe {
-        (*acc).n = (((*acc).n as u64) | SIFT_TIER_NAN_BIT) as i64;
-    }
+    unsafe { (*acc).n = (((*acc).n as u64) | SIFT_TIER_NAN_BIT) as i64 };
 }
 
 pub unsafe fn sift_r3_dt_tiered_try_inline(acc: *mut CAggAcc, val: u64) -> bool {
@@ -589,9 +587,7 @@ pub(crate) unsafe fn dt_fused_flush_to_dist(
                     fused_drain_spill_cb as *const () as *mut c_void
                 }
                 Err(st) => {
-                    if !by_gid.is_null() {
-                        sift_host_free(by_gid);
-                    }
+                    sift_pg_base::guard::free_opt(by_gid);
                     sift_dkey_free(&raw mut k);
                     return Err(st);
                 }
@@ -599,9 +595,7 @@ pub(crate) unsafe fn dt_fused_flush_to_dist(
         };
         let a = SiftAggLeafArgs::new(&[fd, cb, (&raw mut ctx).cast()], &[3], &[]);
         let st = a.dispatch(LOP_FUSED_OP).map(|_| ());
-        if !by_gid.is_null() {
-            sift_host_free(by_gid);
-        }
+        sift_pg_base::guard::free_opt(by_gid);
         sift_dkey_free(&raw mut k);
         group_dist_note_peak(g.cast());
         if !st.is_ok() { st } else { ctx.st }

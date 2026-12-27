@@ -70,69 +70,66 @@ pub unsafe extern "C" fn sift_datebin_batch_run(
     out: *mut i64,
     err_row: *mut u32,
 ) -> u32 {
-    // SAFETY: null-checked pointers supplied by caller.
-    let (Some(b_ref), Some(bs_ref), Some(iv)) =
-        (unsafe { b.as_ref() }, unsafe { bs.as_ref() }, unsafe {
-            in_vec.as_ref()
-        })
-    else {
-        return DateBinStatus::Ok as u32;
-    };
-    if out.is_null() {
-        return DateBinStatus::Ok as u32;
-    }
-    let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
-    let nw = n_raw.div_ceil(64);
-    // SAFETY: `iv.data`, `iv.valid` (when non-null), and `out` cover `n_raw` rows / `nw` words.
-    let (xs, valid, dst) = unsafe {
-        let xs = opt_slice(iv.data.cast::<i64>(), n_raw);
-        let valid = (!iv.all_valid && !iv.valid.is_null()).then(|| opt_slice(iv.valid, nw));
-        let dst = opt_slice_mut(out, n_raw);
-        (xs, valid, dst)
-    };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(b_ref), Some(bs_ref), Some(iv)) = (b.as_ref(), bs.as_ref(), in_vec.as_ref())
+        else {
+            return DateBinStatus::Ok as u32;
+        };
+        if out.is_null() {
+            return DateBinStatus::Ok as u32;
+        }
+        let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
+        let nw = n_raw.div_ceil(64);
+        let (xs, valid, dst) = {
+            let xs = opt_slice(iv.data.cast::<i64>(), n_raw);
+            let valid = (!iv.all_valid && !iv.valid.is_null()).then(|| opt_slice(iv.valid, nw));
+            let dst = opt_slice_mut(out, n_raw);
+            (xs, valid, dst)
+        };
 
-    let stride = b_ref.stride_us;
-    let res = if matches!(
-        stride,
-        DATEBIN_MONTH | DATEBIN_WEEK | DATEBIN_QUARTER | DATEBIN_YEAR
-    ) {
-        datebin_batch_calendar(
+        let stride = b_ref.stride_us;
+        let res = if matches!(
             stride,
-            bs_ref.n_raw,
-            bs_ref.n_active,
-            bs_ref.has_sel,
-            bs_ref.all_active,
-            &bs_ref.sel,
-            &bs_ref.mask,
-            xs,
-            valid,
-            dst,
-            calendar_trunc,
-        )
-    } else {
-        datebin_batch_fixed(
-            stride,
-            b_ref.origin,
-            bs_ref.n_raw,
-            bs_ref.n_active,
-            bs_ref.has_sel,
-            bs_ref.all_active,
-            &bs_ref.sel,
-            &bs_ref.mask,
-            xs,
-            valid,
-            dst,
-        )
-    };
+            DATEBIN_MONTH | DATEBIN_WEEK | DATEBIN_QUARTER | DATEBIN_YEAR
+        ) {
+            datebin_batch_calendar(
+                stride,
+                bs_ref.n_raw,
+                bs_ref.n_active,
+                bs_ref.has_sel,
+                bs_ref.all_active,
+                &bs_ref.sel,
+                &bs_ref.mask,
+                xs,
+                valid,
+                dst,
+                calendar_trunc,
+            )
+        } else {
+            datebin_batch_fixed(
+                stride,
+                b_ref.origin,
+                bs_ref.n_raw,
+                bs_ref.n_active,
+                bs_ref.has_sel,
+                bs_ref.all_active,
+                &bs_ref.sel,
+                &bs_ref.mask,
+                xs,
+                valid,
+                dst,
+            )
+        };
 
-    match res {
-        Ok(()) => DateBinStatus::Ok as u32,
-        Err((st, row)) => {
-            // SAFETY: `err_row` is null-checked before writing.
-            if let Some(er) = unsafe { err_row.as_mut() } {
-                *er = row;
+        match res {
+            Ok(()) => DateBinStatus::Ok as u32,
+            Err((st, row)) => {
+                if let Some(er) = err_row.as_mut() {
+                    *er = row;
+                }
+                st
             }
-            st
         }
     }
 }

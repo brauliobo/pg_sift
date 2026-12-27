@@ -65,8 +65,8 @@ fn dead_stat(_idx: usize) {
     #[cfg(feature = "testing")]
     // SAFETY: PG testing counter in single-threaded backend.
     unsafe {
-        sift_col_gdead_stat[_idx] += 1;
-    }
+        sift_col_gdead_stat[_idx] += 1
+    };
 }
 
 /// Cache eviction callback: oldest tick of cached dead-row lists.
@@ -118,70 +118,68 @@ pub extern "C" fn sift_rs_dead_evict_all() {
     }
 }
 
-unsafe fn dead_put(key: DeadUnitKey, stamp: u32, dead: &[u64]) -> Result<(), SiftError> {
-    let (parent_cx, old_cx) = {
+fn dead_put(key: DeadUnitKey, stamp: u32, dead: &[u64]) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (parent_cx, old_cx) = {
+            let mut guard = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(c) = guard.as_mut() {
+                let old = c.map.remove(&key).map(|e| {
+                    c.lru.remove(&(e.tick, key));
+                    e.cx
+                });
+                (c.cxt, old)
+            } else {
+                drop(guard);
+                let cxt = sift_r3_dead_cache_init()?;
+                let mut g2 = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+                let c = g2.get_or_insert_with(|| DeadCache {
+                    cxt,
+                    map: HashMap::new(),
+                    lru: BTreeMap::new(),
+                });
+                let old = c.map.remove(&key).map(|e| {
+                    c.lru.remove(&(e.tick, key));
+                    e.cx
+                });
+                (c.cxt, old)
+            }
+        };
+        if let Some(ocx) = old_cx {
+            sift_r3_cache_delete_context(ocx);
+        }
+        let need_bytes = std::mem::size_of_val(dead) + 4096;
+        if !sift_cache_room(need_bytes) {
+            return Ok(());
+        }
+        let mut cx = ptr::null_mut();
+        let dst: *mut u64 = host_out(ptr::null_mut(), |output, err| {
+            sift_r3_dead_entry_alloc(parent_cx, dead.len() as u32, &mut cx, output, err)
+        })?;
+        sift_pg_base::guard::write_slice(dst, dead.as_ref());
+        let tick = crate::host::sift_cache_tick();
         let mut guard = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(c) = guard.as_mut() {
-            let old = c.map.remove(&key).map(|e| {
-                c.lru.remove(&(e.tick, key));
-                e.cx
-            });
-            (c.cxt, old)
-        } else {
-            drop(guard);
-            // SAFETY: creates cache context and registers cache kind.
-            let cxt = unsafe { sift_r3_dead_cache_init() }?;
-            let mut g2 = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-            let c = g2.get_or_insert_with(|| DeadCache {
-                cxt,
-                map: HashMap::new(),
-                lru: BTreeMap::new(),
-            });
-            let old = c.map.remove(&key).map(|e| {
-                c.lru.remove(&(e.tick, key));
-                e.cx
-            });
-            (c.cxt, old)
+            c.lru.insert((tick, key), ());
+            c.map.insert(
+                key,
+                DeadEnt {
+                    stamp,
+                    n: dead.len() as u32,
+                    dead: dst,
+                    cx,
+                    tick,
+                },
+            );
         }
-    };
-    if let Some(ocx) = old_cx {
-        // SAFETY: `ocx` was owned by the evicted entry.
-        unsafe { sift_r3_cache_delete_context(ocx) };
+        Ok(())
     }
-    let need_bytes = std::mem::size_of_val(dead) + 4096;
-    // SAFETY: checks backend cache budget (may call eviction callbacks, so lock is NOT held).
-    if !unsafe { sift_cache_room(need_bytes) } {
-        return Ok(());
-    }
-    let mut cx = ptr::null_mut();
-    // SAFETY: allocates entry context and buffer under `parent_cx`.
-    let dst: *mut u64 = host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_r3_dead_entry_alloc(parent_cx, dead.len() as u32, &mut cx, output, err)
-    })?;
-    unsafe { sift_pg_base::guard::write_slice(dst, dead.as_ref()) };
-    let tick = crate::host::sift_cache_tick();
-    let mut guard = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(c) = guard.as_mut() {
-        c.lru.insert((tick, key), ());
-        c.map.insert(
-            key,
-            DeadEnt {
-                stamp,
-                n: dead.len() as u32,
-                dead: dst,
-                cx,
-                tick,
-            },
-        );
-    }
-    Ok(())
 }
 
 pub(crate) unsafe fn cseg_dead_fits_impl(seg: *mut SiftColSegmentC) -> Result<bool, SiftError> {
     // SAFETY: reads segment dead count.
     let ndead = unsafe { sift_r3_live_ndead(seg) }?;
-    // SAFETY: reads PG `work_mem` GUC.
-    let work_mem_kb = unsafe { sift_r3_work_mem_kb() };
+    let work_mem_kb = sift_r3_work_mem_kb();
     Ok(ndead.saturating_mul(size_of::<u64>() as u64) <= work_mem_kb.saturating_mul(1024))
 }
 
@@ -197,141 +195,121 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
     ndead: *mut u32,
     room: *mut u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: checks whether unit `u` is dirty.
-    let dirty = sift_pg_base::guard::result_out(false, |output| unsafe {
-        sift_r3_unit_dirty(seg, u, output)
-    })?;
-    if !dirty {
-        return Ok(true);
-    }
-    // SAFETY: reads segment dead count.
-    let ndead_seg = unsafe { sift_r3_live_ndead(seg) }?;
-    let stamp = ndead_seg as u32;
-    let mut db = 0u32;
-    let mut rel = 0u32;
-    // SAFETY: reads relation locator from `seg->index`.
-    unsafe { sift_r3_rel_locator(seg, &mut db, &mut rel) };
-    // SAFETY: `seg` is valid.
-    let key = DeadUnitKey {
-        db,
-        rel,
-        // SAFETY: `seg` is valid and non-null per caller contract.
-        seg_gen: unsafe { (*seg).entry.seg_gen },
-        unit: u,
-    };
-    // SAFETY: checks whether scan DV overlays unit `u`.
-    let scan_bound = unsafe { sift_r3_dv_has_unit(seg, u) };
-
-    let hit: Option<(*const u64, u32)> = if !scan_bound {
-        let mut guard = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        guard.as_mut().and_then(|c| {
-            let e = c.map.get_mut(&key)?;
-            if e.stamp != stamp {
-                return None;
-            }
-            c.lru.remove(&(e.tick, key));
-            e.tick = crate::host::sift_cache_tick();
-            c.lru.insert((e.tick, key), ());
-            Some((e.dead as *const u64, e.n))
-        })
-    } else {
-        None
-    };
-
-    let (cached_ptr, nd, ords, v_opt) = if let Some((ptr, n)) = hit {
-        (Some(ptr), n, Vec::new(), None)
-    } else {
-        // SAFETY: `SiftCUnitViewC` is a plain C struct initialized by `sift_r3_cseg_unit_view`.
-        let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
-        // SAFETY: reads unit view.
-        let ok = host_out(false, |output, err| unsafe {
-            sift_r3_cseg_unit_view(seg, u, &mut v, output, err)
-        })?;
-        if !ok {
-            return Ok(false);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let dirty =
+            sift_pg_base::guard::result_out(false, |output| sift_r3_unit_dirty(seg, u, output))?;
+        if !dirty {
+            return Ok(true);
         }
-        // SAFETY: `u < seg.nsb`.
-        let n = unsafe { (*(*seg).sbdir.add(u as usize)).nrows };
-        let nw = crate::seg::net::col_nwords(n).max(8);
-        let mut live = vec![0u64; nw];
-        // SAFETY: reads liveness bitmap for unit `u`.
-        unsafe { cseg_live_impl(seg, u, live.as_mut_ptr()) }?;
-        let mut ords = Vec::new();
-        let full_words = (n as usize) / 64;
-        let rem = (n as usize) % 64;
-        for (w, &lv) in live.iter().enumerate().take((n as usize).div_ceil(64)) {
-            let mask = if w == full_words {
-                if rem == 0 { 0 } else { (1u64 << rem) - 1 }
-            } else {
-                u64::MAX
-            };
-            let mut b = (!lv) & mask;
-            while b != 0 {
-                let tz = b.trailing_zeros();
-                ords.push((w as u32) * 64 + tz);
-                b &= b - 1;
-            }
-        }
-        (None, ords.len() as u32, ords, Some(v))
-    };
+        let ndead_seg = sift_r3_live_ndead(seg)?;
+        let stamp = ndead_seg as u32;
+        let mut db = 0u32;
+        let mut rel = 0u32;
+        sift_r3_rel_locator(seg, &mut db, &mut rel);
+        let key = DeadUnitKey {
+            db,
+            rel,
+            seg_gen: (*seg).entry.seg_gen,
+            unit: u,
+        };
+        let scan_bound = sift_r3_dv_has_unit(seg, u);
 
-    // SAFETY: `ndead`, `room`, `dead` are valid pointers.
-    // SAFETY: `room` is valid and within bounds per caller contract.
-    let (cur_ndead, cur_room) = unsafe { (*ndead, *room) };
-    if cur_ndead + nd > cur_room {
-        let new_room = cur_room.saturating_mul(2).max(cur_ndead + nd).max(1);
-        // SAFETY: grows `*dead` in `mcxt`.
-        unsafe {
+        let hit: Option<(*const u64, u32)> = if !scan_bound {
+            let mut guard = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+            guard.as_mut().and_then(|c| {
+                let e = c.map.get_mut(&key)?;
+                if e.stamp != stamp {
+                    return None;
+                }
+                c.lru.remove(&(e.tick, key));
+                e.tick = crate::host::sift_cache_tick();
+                c.lru.insert((e.tick, key), ());
+                Some((e.dead as *const u64, e.n))
+            })
+        } else {
+            None
+        };
+
+        let (cached_ptr, nd, ords, v_opt) = if let Some((ptr, n)) = hit {
+            (Some(ptr), n, Vec::new(), None)
+        } else {
+            let mut v: SiftCUnitViewC = core::mem::zeroed();
+            let ok = host_out(false, |output, err| {
+                sift_r3_cseg_unit_view(seg, u, &mut v, output, err)
+            })?;
+            if !ok {
+                return Ok(false);
+            }
+            let n = (*(*seg).sbdir.add(u as usize)).nrows;
+            let nw = crate::seg::net::col_nwords(n).max(8);
+            let mut live = vec![0u64; nw];
+            cseg_live_impl(seg, u, live.as_mut_ptr())?;
+            let mut ords = Vec::new();
+            let full_words = (n as usize) / 64;
+            let rem = (n as usize) % 64;
+            for (w, &lv) in live.iter().enumerate().take((n as usize).div_ceil(64)) {
+                let mask = if w == full_words {
+                    if rem == 0 { 0 } else { (1u64 << rem) - 1 }
+                } else {
+                    u64::MAX
+                };
+                let mut b = (!lv) & mask;
+                while b != 0 {
+                    let tz = b.trailing_zeros();
+                    ords.push((w as u32) * 64 + tz);
+                    b &= b - 1;
+                }
+            }
+            (None, ords.len() as u32, ords, Some(v))
+        };
+
+        let (cur_ndead, cur_room) = (*ndead, *room);
+        if cur_ndead + nd > cur_room {
+            let new_room = cur_room.saturating_mul(2).max(cur_ndead + nd).max(1);
+
             *dead = crate::common::regrow_huge_in(
                 mcxt,
                 (*dead).cast(),
                 (new_room as usize) * size_of::<u64>(),
             )?
             .cast();
+
+            *room = new_room;
         }
-        // SAFETY: `room` is valid.
-        unsafe { *room = new_room };
-    }
-    if let Some(src) = cached_ptr {
-        if nd > 0 {
-            // SAFETY: destination slice has room for `nd` u64s.
-            unsafe { ptr::copy_nonoverlapping(src, (*dead).add(cur_ndead as usize), nd as usize) };
-        }
-        dead_stat(0);
-    } else if let Some(v) = v_opt {
-        // SAFETY: `u < seg.nsb`.
-        let sb = if v.keyed {
-            0
-        } else {
-            // SAFETY: `seg` is valid and non-null per caller contract.
-            unsafe { (*(*seg).sbdir.add(u as usize)).id }
-        };
-        let dst = if nd > 0 {
-            // SAFETY: destination slice has room for `nd` u64s.
-            unsafe { (*dead).add(cur_ndead as usize) }
-        } else {
-            ptr::null_mut()
-        };
-        if nd > 0 {
-            // SAFETY: decodes row keys for dead ordinals into `dst`.
-            unsafe { host_result!(sift_r3_cunit_row_keys(&v, sb, ords.as_ptr(), nd, dst)) }?;
-        }
-        if !scan_bound {
-            let slice = if nd > 0 {
-                // SAFETY: `dst` has `nd` valid u64s.
-                unsafe { core::slice::from_raw_parts(dst, nd as usize) }
+        if let Some(src) = cached_ptr {
+            if nd > 0 {
+                ptr::copy_nonoverlapping(src, (*dead).add(cur_ndead as usize), nd as usize);
+            }
+            dead_stat(0);
+        } else if let Some(v) = v_opt {
+            let sb = if v.keyed {
+                0
             } else {
-                &[]
+                (*(*seg).sbdir.add(u as usize)).id
             };
-            // SAFETY: caches dead list for `(db, rel, gen, u)`.
-            unsafe { dead_put(key, stamp, slice)? };
+            let dst = if nd > 0 {
+                (*dead).add(cur_ndead as usize)
+            } else {
+                ptr::null_mut()
+            };
+            if nd > 0 {
+                host_result!(sift_r3_cunit_row_keys(&v, sb, ords.as_ptr(), nd, dst))?;
+            }
+            if !scan_bound {
+                let slice = if nd > 0 {
+                    core::slice::from_raw_parts(dst, nd as usize)
+                } else {
+                    &[]
+                };
+                dead_put(key, stamp, slice)?;
+            }
+            dead_stat(1);
         }
-        dead_stat(1);
+        *ndead = cur_ndead + nd;
+        let _ = host_alloc;
+        Ok(true)
     }
-    // SAFETY: updates `*ndead`.
-    unsafe { *ndead = cur_ndead + nd };
-    let _ = host_alloc;
-    Ok(true)
 }
 
 /// FFI entrypoint for `sift_cseg_dead_fits`.

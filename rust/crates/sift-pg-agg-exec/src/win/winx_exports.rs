@@ -142,86 +142,79 @@ pub(crate) enum Step<'a> {
 }
 
 pub(crate) unsafe fn step(w: &mut RsWinx) -> Result<Step<'_>, SiftError> {
-    let until = w.st.rows + 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let until = w.st.rows + 1;
 
-    while !w.eof && w.st.rows < until {
-        if w.need_int_check {
-            w.need_int_check = false;
-            return Ok(Step::CheckInterrupts);
-        }
-        if w.pos == w.batch.n {
-            return Ok(Step::NeedBatch);
-        }
-        let r = w.pos as usize;
-        if !w.batch.mask.is_null()
-            // SAFETY: `w.batch.mask` covers word `r >> 6`.
-            && ((unsafe { *w.batch.mask.add(r >> 6) } >> (r & 63)) & 1) == 0
-        {
+        while !w.eof && w.st.rows < until {
+            if w.need_int_check {
+                w.need_int_check = false;
+                return Ok(Step::CheckInterrupts);
+            }
+            if w.pos == w.batch.n {
+                return Ok(Step::NeedBatch);
+            }
+            let r = w.pos as usize;
+            if !w.batch.mask.is_null() && (((*w.batch.mask.add(r >> 6)) >> (r & 63)) & 1) == 0 {
+                w.pos += 1;
+                continue;
+            }
+            let new_part =
+                !w.have_prev || !RsWinx::keys_match(&w.batch_part[..w.n_part], &w.prev_part, r);
+            let new_peer = if new_part {
+                false
+            } else {
+                !RsWinx::keys_match(&w.batch_ord[..w.n_ord], &w.prev_ord, r)
+            };
+            if (new_part || new_peer) && !w.flush_one(until)? {
+                break;
+            }
+            if new_part {
+                while w.lcount > 0 && w.st.rows < until {
+                    w.lead_pop();
+                }
+                if w.lcount > 0 || w.st.rows == until {
+                    break;
+                }
+                w.new_partition();
+            } else if new_peer {
+                w.rank = w.part_idx + 1;
+                w.dense += 1;
+            }
+            w.have_prev = true;
+            if new_part {
+                RsWinx::read_keys(&w.batch_part[..w.n_part], &mut w.prev_part, r);
+            }
+            if new_part || new_peer {
+                RsWinx::read_keys(&w.batch_ord[..w.n_ord], &mut w.prev_ord, r);
+            }
+            let tag = if !w.batch.tag.is_null() {
+                *w.batch.tag.add(r)
+            } else {
+                w.st.rows_in
+            };
+            w.part_idx += 1;
+            w.st.rows_in += 1;
+            w.row_cells(r);
+            w.row_fold(r)?;
+            if w.range_frame {
+                w.pend_row(tag, w.part_idx)?;
+            } else {
+                w.emit_row(tag, w.part_idx, true, None)?;
+            }
             w.pos += 1;
-            continue;
         }
-        let new_part = !w.have_prev
-            // SAFETY: `w.batch_part` covers `r`.
-            || !unsafe { RsWinx::keys_match(&w.batch_part[..w.n_part], &w.prev_part, r) };
-        let new_peer = if new_part {
-            false
-        } else {
-            // SAFETY: `w.batch_ord` covers `r`.
-            !unsafe { RsWinx::keys_match(&w.batch_ord[..w.n_ord], &w.prev_ord, r) }
-        };
-        if (new_part || new_peer) && !w.flush_one(until)? {
-            break;
-        }
-        if new_part {
+
+        if w.eof && w.st.rows < until && w.flush_one(until)? {
             while w.lcount > 0 && w.st.rows < until {
                 w.lead_pop();
             }
-            if w.lcount > 0 || w.st.rows == until {
-                break;
-            }
-            w.new_partition();
-        } else if new_peer {
-            w.rank = w.part_idx + 1;
-            w.dense += 1;
         }
-        w.have_prev = true;
-        if new_part {
-            // SAFETY: reads partition keys at `r`.
-            unsafe { RsWinx::read_keys(&w.batch_part[..w.n_part], &mut w.prev_part, r) };
-        }
-        if new_part || new_peer {
-            // SAFETY: reads order keys at `r`.
-            unsafe { RsWinx::read_keys(&w.batch_ord[..w.n_ord], &mut w.prev_ord, r) };
-        }
-        let tag = if !w.batch.tag.is_null() {
-            // SAFETY: `w.batch.tag` covers `r`.
-            unsafe { *w.batch.tag.add(r) }
+        if w.emit_ready {
+            w.emit_ready = false;
+            Ok(Step::Emit(w.emit_tag, &w.emit_buf))
         } else {
-            w.st.rows_in
-        };
-        w.part_idx += 1;
-        w.st.rows_in += 1;
-        // SAFETY: extracts LAG/LEAD cells and folds row `r`.
-        unsafe { w.row_cells(r) };
-        // SAFETY: folds row `r`.
-        unsafe { w.row_fold(r)? };
-        if w.range_frame {
-            w.pend_row(tag, w.part_idx)?;
-        } else {
-            w.emit_row(tag, w.part_idx, true, None)?;
+            Ok(Step::Done)
         }
-        w.pos += 1;
-    }
-
-    if w.eof && w.st.rows < until && w.flush_one(until)? {
-        while w.lcount > 0 && w.st.rows < until {
-            w.lead_pop();
-        }
-    }
-    if w.emit_ready {
-        w.emit_ready = false;
-        Ok(Step::Emit(w.emit_tag, &w.emit_buf))
-    } else {
-        Ok(Step::Done)
     }
 }

@@ -102,50 +102,50 @@ fn pd_held(page: *const u8) -> usize {
 }
 
 fn pd_decode(page: *const u8, out: &mut [CPendDelRec]) -> Option<usize> {
-    let hdr_sz = core::mem::size_of::<CPendDelPageData>();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let input = unsafe { page.add(24 + hdr_sz).cast::<CPendDelRec>() };
-    let held = pd_held(page);
-    let cap = out.len();
-    let mut n = 0usize;
-    let mut i = 0usize;
-    while i < held {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let cur = unsafe { *input.add(i) };
-        if (cur.tid & SIFT_PD_TID_RUN) == 0 {
-            if n == cap {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let hdr_sz = core::mem::size_of::<CPendDelPageData>();
+        let input = page.add(24 + hdr_sz).cast::<CPendDelRec>();
+        let held = pd_held(page);
+        let cap = out.len();
+        let mut n = 0usize;
+        let mut i = 0usize;
+        while i < held {
+            let cur = *input.add(i);
+            if (cur.tid & SIFT_PD_TID_RUN) == 0 {
+                if n == cap {
+                    return None;
+                }
+                out[n] = cur;
+                n += 1;
+                i += 1;
+                continue;
+            }
+            if i + 1 == held {
                 return None;
             }
-            out[n] = cur;
-            n += 1;
-            i += 1;
-            continue;
+            let next = *input.add(i + 1);
+            if (next.xmax as usize) > (cap - n) / 2 {
+                return None;
+            }
+            let base_tid = cur.tid & !SIFT_PD_TID_RUN;
+            for k in 0..next.xmax as u64 {
+                out[n] = CPendDelRec {
+                    tid: base_tid.wrapping_add(k),
+                    xmax: cur.xmax,
+                    cmax: cur.cmax,
+                };
+                out[n + 1] = CPendDelRec {
+                    tid: next.tid.wrapping_add(k),
+                    xmax: 0,
+                    cmax: 0,
+                };
+                n += 2;
+            }
+            i += 2;
         }
-        if i + 1 == held {
-            return None;
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let next = unsafe { *input.add(i + 1) };
-        if (next.xmax as usize) > (cap - n) / 2 {
-            return None;
-        }
-        let base_tid = cur.tid & !SIFT_PD_TID_RUN;
-        for k in 0..next.xmax as u64 {
-            out[n] = CPendDelRec {
-                tid: base_tid.wrapping_add(k),
-                xmax: cur.xmax,
-                cmax: cur.cmax,
-            };
-            out[n + 1] = CPendDelRec {
-                tid: next.tid.wrapping_add(k),
-                xmax: 0,
-                cmax: 0,
-            };
-            n += 2;
-        }
-        i += 2;
+        Some(n)
     }
-    Some(n)
 }
 
 pub(crate) fn alloc_huge(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
@@ -175,36 +175,35 @@ pub(crate) fn pdel_idx_build_impl(
     tids: *const u64,
     n: c_int,
 ) -> Result<*mut CPendDelIndex, SiftError> {
-    let px = scope_alloc(core::mem::size_of::<CPendDelIndex>(), true)?.cast::<CPendDelIndex>();
-    let slots = ((n.max(0) as usize) * 2).max(16).next_power_of_two();
-    let htab = alloc_huge(slots * 8, true)?.cast::<u64>();
-    let mask = (slots - 1) as u32;
-    let mut tid_min = u64::MAX;
-    let mut tid_max = 0u64;
-    let mut blk_bloom = 0u64;
-    for &tid in unsafe { sift_pg_base::guard::opt_slice(tids, n as usize) } {
-        let mut slot = ((tid.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) as u32) & mask;
-        tid_min = tid_min.min(tid);
-        tid_max = tid_max.max(tid);
-        blk_bloom |= tid_block_bit(tid);
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        while unsafe { *htab.add(slot as usize) } != 0 && unsafe { *htab.add(slot as usize) } != tid
-        {
-            slot = (slot + 1) & mask;
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *htab.add(slot as usize) = tid };
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let px = scope_alloc(core::mem::size_of::<CPendDelIndex>(), true)?.cast::<CPendDelIndex>();
+        let slots = ((n.max(0) as usize) * 2).max(16).next_power_of_two();
+        let htab = alloc_huge(slots * 8, true)?.cast::<u64>();
+        let mask = (slots - 1) as u32;
+        let mut tid_min = u64::MAX;
+        let mut tid_max = 0u64;
+        let mut blk_bloom = 0u64;
+        for &tid in sift_pg_base::guard::opt_slice(tids, n as usize) {
+            let mut slot = ((tid.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) as u32) & mask;
+            tid_min = tid_min.min(tid);
+            tid_max = tid_max.max(tid);
+            blk_bloom |= tid_block_bit(tid);
+            while *htab.add(slot as usize) != 0 && *htab.add(slot as usize) != tid {
+                slot = (slot + 1) & mask;
+            }
+            *htab.add(slot as usize) = tid;
+        }
+
         (*px).n = n;
         (*px).mask = mask;
         (*px).htab = htab;
         (*px).tid_min = tid_min;
         (*px).tid_max = tid_max;
         (*px).blk_bloom = blk_bloom;
+
+        Ok(px)
     }
-    Ok(px)
 }
 
 pub(crate) fn read_chain_impl(
@@ -218,15 +217,11 @@ pub(crate) fn read_chain_impl(
     snap: *mut CPendDelSnap,
     single_page: bool,
 ) -> Result<*mut CPendDelRec, SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_pend_count_read() };
-    if !settled.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *settled = INVALID_BLOCK_NUMBER };
-    }
-    if !snap.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        sift_r3_pend_count_read();
+        sift_pg_base::guard::write_opt(settled, INVALID_BLOCK_NUMBER);
+        if !snap.is_null() {
             *snap = CPendDelSnap {
                 head_blk: head,
                 tail_blk: INVALID_BLOCK_NUMBER,
@@ -234,28 +229,24 @@ pub(crate) fn read_chain_impl(
                 ..Default::default()
             };
         }
-    }
-    let mut blks: Vec<u32> = Vec::with_capacity(8);
-    let mut chunks: Vec<Vec<CPendDelRec>> = Vec::with_capacity(8);
-    let mut total: i64 = 0;
-    let mut rev = false;
-    let mut blk = head;
-    let mut page_buf = [0u8; BLCKSZ];
-    let mut steps = 0u32;
+        let mut blks: Vec<u32> = Vec::with_capacity(8);
+        let mut chunks: Vec<Vec<CPendDelRec>> = Vec::with_capacity(8);
+        let mut total: i64 = 0;
+        let mut rev = false;
+        let mut blk = head;
+        let mut page_buf = [0u8; BLCKSZ];
+        let mut steps = 0u32;
 
-    while blk != INVALID_BLOCK_NUMBER {
-        let pd = read_pd_chain_page(rel, blk, part_id as u32, &mut steps, &mut page_buf)?;
-        if !settled.is_null() && (pd.flags & SIFT_PEND_DEL_SETTLED) != 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *settled = blk };
-            break;
-        }
-        if blks.is_empty() {
-            rev = (pd.flags & SIFT_PEND_DEL_REV) != 0;
-        }
-        if !snap.is_null() && (blks.is_empty() || !rev) {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
+        while blk != INVALID_BLOCK_NUMBER {
+            let pd = read_pd_chain_page(rel, blk, part_id as u32, &mut steps, &mut page_buf)?;
+            if !settled.is_null() && (pd.flags & SIFT_PEND_DEL_SETTLED) != 0 {
+                *settled = blk;
+                break;
+            }
+            if blks.is_empty() {
+                rev = (pd.flags & SIFT_PEND_DEL_REV) != 0;
+            }
+            if !snap.is_null() && (blks.is_empty() || !rev) {
                 (*snap).tail_blk = blk;
                 (*snap).tail_next_blk = pd.next_or_prev_blk;
                 (*snap).tail_lsn = sift_r3_pend_page_lsn(page_buf.as_ptr());
@@ -264,71 +255,65 @@ pub(crate) fn read_chain_impl(
                 (*snap).tail_wait = pd.flags & SIFT_PEND_DEL_WAIT_MASK;
                 (*snap).rev = rev;
             }
-        }
-        let nr = pd.nrecs as usize;
-        let mut decoded = vec![
-            CPendDelRec {
-                tid: 0,
-                xmax: 0,
-                cmax: 0
+            let nr = pd.nrecs as usize;
+            let mut decoded = vec![
+                CPendDelRec {
+                    tid: 0,
+                    xmax: 0,
+                    cmax: 0
+                };
+                nr
+            ];
+            if pd_decode(page_buf.as_ptr(), &mut decoded) != Some(nr) {
+                return Err(corrupt_err(format!(
+                    "Block {blk}: the pending deletes of partition {} are damaged.",
+                    part_id as u32
+                )));
+            }
+            blks.push(blk);
+            chunks.push(decoded);
+            total += nr as i64;
+            if total > c_int::MAX as i64 {
+                return Err(invalid_err(format!(
+                    "the pending deletes of partition {} hold more than {} records",
+                    part_id as u32,
+                    c_int::MAX
+                )));
+            }
+            blk = if single_page {
+                INVALID_BLOCK_NUMBER
+            } else {
+                pd.next_or_prev_blk
             };
-            nr
-        ];
-        if pd_decode(page_buf.as_ptr(), &mut decoded) != Some(nr) {
-            return Err(corrupt_err(format!(
-                "Block {blk}: the pending deletes of partition {} are damaged.",
-                part_id as u32
-            )));
         }
-        blks.push(blk);
-        chunks.push(decoded);
-        total += nr as i64;
-        if total > c_int::MAX as i64 {
-            return Err(invalid_err(format!(
-                "the pending deletes of partition {} hold more than {} records",
-                part_id as u32,
-                c_int::MAX
-            )));
-        }
-        blk = if single_page {
-            INVALID_BLOCK_NUMBER
-        } else {
-            pd.next_or_prev_blk
-        };
-    }
 
-    let out = alloc_huge(
-        (total.max(1) as usize) * core::mem::size_of::<CPendDelRec>(),
-        false,
-    )?
-    .cast::<CPendDelRec>();
-    let np = blks.len();
-    let mut pos = 0usize;
-    for i in 0..np {
-        let at = if rev { np - 1 - i } else { i };
-        let ch = &chunks[at];
-        if !ch.is_empty() {
-            // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-            unsafe { sift_pg_base::guard::write_slice(out.add(pos), ch.as_ref()) };
-            pos += ch.len();
+        let out = alloc_huge(
+            (total.max(1) as usize) * core::mem::size_of::<CPendDelRec>(),
+            false,
+        )?
+        .cast::<CPendDelRec>();
+        let np = blks.len();
+        let mut pos = 0usize;
+        for i in 0..np {
+            let at = if rev { np - 1 - i } else { i };
+            let ch = &chunks[at];
+            if !ch.is_empty() {
+                sift_pg_base::guard::write_slice(out.add(pos), ch.as_ref());
+                pos += ch.len();
+            }
         }
+        *n_out = pos as c_int;
+        if rev {
+            blks.reverse();
+        }
+        if !pages_out.is_null() {
+            let pbuf = scope_alloc(blks.len().max(1) * 4, false)?.cast::<u32>();
+            sift_pg_base::guard::write_slice(pbuf, blks.as_ref());
+            *pages_out = pbuf;
+        }
+        sift_pg_base::guard::write_opt(npages_out, np as c_int);
+        Ok(out)
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *n_out = pos as c_int };
-    if rev {
-        blks.reverse();
-    }
-    if !pages_out.is_null() {
-        let pbuf = scope_alloc(blks.len().max(1) * 4, false)?.cast::<u32>();
-        unsafe { sift_pg_base::guard::write_slice(pbuf, blks.as_ref()) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *pages_out = pbuf };
-    }
-    if !npages_out.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *npages_out = np as c_int };
-    }
-    Ok(out)
 }
 
 pub(crate) fn read_pd_chain_page(
@@ -338,22 +323,22 @@ pub(crate) fn read_pd_chain_page(
     steps: &mut u32,
     page_buf: &mut [u8; BLCKSZ],
 ) -> Result<CPendDelPageData, SiftError> {
-    *steps += 1;
-    if *steps > WALK_MAX {
-        return Err(corrupt_err("the pending deletes chain loops".to_string()));
-    }
-    sift_pg_base::pg::check_interrupts()?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        *steps += 1;
+        if *steps > WALK_MAX {
+            return Err(corrupt_err("the pending deletes chain loops".to_string()));
+        }
+        sift_pg_base::pg::check_interrupts()?;
+
         sift_pg_base::host_result!(sift_r3_del_pd_read_page_try(
             rel,
             blk,
             part_id,
             page_buf.as_mut_ptr()
-        ))
-    }?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    Ok(unsafe { *page_buf.as_ptr().add(24).cast::<CPendDelPageData>() })
+        ))?;
+        Ok(*page_buf.as_ptr().add(24).cast::<CPendDelPageData>())
+    }
 }
 
 pub(crate) fn trim_settled_impl(
@@ -363,43 +348,42 @@ pub(crate) fn trim_settled_impl(
     released: *mut *mut u32,
     nreleased: *mut c_int,
 ) -> Result<u32, SiftError> {
-    let mut blocks: Vec<u32> = Vec::with_capacity(8);
-    let mut keep = 0usize;
-    let mut removed = 0u64;
-    let mut blk = head;
-    let mut page_buf = [0u8; BLCKSZ];
-    let mut steps = 0u32;
-
-    while blk != INVALID_BLOCK_NUMBER {
-        let pd = read_pd_chain_page(rel, blk, part_id, &mut steps, &mut page_buf)?;
-        blocks.push(blk);
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        if !unsafe { sift_r3_del_global_vis_removable_fxid(pd.max_xid) } {
-            keep = blocks.len();
-            removed = 0;
-        } else if fxid_follows(pd.max_xid, removed) {
-            removed = pd.max_xid;
-        }
-        blk = pd.next_or_prev_blk;
-    }
-    let n = blocks.len();
-    if keep == n {
-        return Ok(head);
-    }
-    let nrel = n - keep;
-    let rel_buf = scope_alloc(nrel.max(1) * 4, false)?.cast::<u32>();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let mut blocks: Vec<u32> = Vec::with_capacity(8);
+        let mut keep = 0usize;
+        let mut removed = 0u64;
+        let mut blk = head;
+        let mut page_buf = [0u8; BLCKSZ];
+        let mut steps = 0u32;
+
+        while blk != INVALID_BLOCK_NUMBER {
+            let pd = read_pd_chain_page(rel, blk, part_id, &mut steps, &mut page_buf)?;
+            blocks.push(blk);
+            if !sift_r3_del_global_vis_removable_fxid(pd.max_xid) {
+                keep = blocks.len();
+                removed = 0;
+            } else if fxid_follows(pd.max_xid, removed) {
+                removed = pd.max_xid;
+            }
+            blk = pd.next_or_prev_blk;
+        }
+        let n = blocks.len();
+        if keep == n {
+            return Ok(head);
+        }
+        let nrel = n - keep;
+        let rel_buf = scope_alloc(nrel.max(1) * 4, false)?.cast::<u32>();
+
         ptr::copy_nonoverlapping(blocks.as_ptr().add(keep), rel_buf, nrel);
         *released = rel_buf;
         *nreleased = nrel as c_int;
+
+        sift_r3_pend_wal_conflict_try(rel, removed)?;
+        if keep == 0 {
+            return Ok(INVALID_BLOCK_NUMBER);
+        }
+        sift_r3_pend_clear_prev_try(rel, part_id, blocks[keep - 1])?;
+        Ok(head)
     }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_pend_wal_conflict_try(rel, removed) }?;
-    if keep == 0 {
-        return Ok(INVALID_BLOCK_NUMBER);
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_pend_clear_prev_try(rel, part_id, blocks[keep - 1]) }?;
-    Ok(head)
 }

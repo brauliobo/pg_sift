@@ -138,10 +138,8 @@ pub unsafe fn live_fill_page_rs(
     let lo = u64::from(page_idx) * (SIFT_PAGE_PAYLOAD as u64);
     let hi = (lo + (SIFT_PAGE_PAYLOAD as u64)).min(total);
     let used = (hi - lo) as usize;
-    if !used_out.is_null() {
-        // SAFETY: `used_out` is writable.
-        unsafe { *used_out = used as u32 };
-    }
+    // SAFETY: caller guarantees `used_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(used_out, used as u32) };
     if page_data.is_null() {
         return;
     }
@@ -278,25 +276,20 @@ pub unsafe extern "C" fn sift_rs_live2_region_check(
     len_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if h.is_null() {
-        return SiftStatus::ErrCorruptIndex;
-    }
-    let mut start = 0u64;
-    let mut len = 0u64;
-    // SAFETY: caller guarantees valid `h`.
-    let st = live2_region_check_rs(unsafe { &*h }, sbidx, reg0, reg1, &mut start, &mut len, err);
-    if st.is_ok() {
-        // SAFETY: output pointers are null or writable.
-        unsafe {
-            if !start_out.is_null() {
-                *start_out = start;
-            }
-            if !len_out.is_null() {
-                *len_out = len;
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if h.is_null() {
+            return SiftStatus::ErrCorruptIndex;
         }
+        let mut start = 0u64;
+        let mut len = 0u64;
+        let st = live2_region_check_rs(&*h, sbidx, reg0, reg1, &mut start, &mut len, err);
+        if st.is_ok() {
+            sift_pg_base::guard::write_opt(start_out, start);
+            sift_pg_base::guard::write_opt(len_out, len);
+        }
+        st
     }
-    st
 }
 
 pub fn live2_region_check_rs(

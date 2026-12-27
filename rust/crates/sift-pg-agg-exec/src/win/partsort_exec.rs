@@ -261,9 +261,7 @@ unsafe fn start_spill(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
         selected[0] = 1;
         let st = retain(ps, selected, err);
         sift_host_free(take);
-        if !st.is_ok() {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         if ps.cap > PS_MIN_CAP {
             return resize(ps, PS_MIN_CAP, err);
         }
@@ -272,23 +270,22 @@ unsafe fn start_spill(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
 }
 
 unsafe fn add_row(ps: &mut CPartSort, r: usize, err: *mut SiftErrBuf) -> SiftStatus {
-    if !ps.sp.is_null() {
-        // SAFETY: already spilling, forward directly.
-        return unsafe { put_batch_row(ps, r, err) };
-    }
-    let i = ps.n;
-    if i + 1 > ps.cap {
-        let mut cap = ps.cap.max(PS_MIN_CAP);
-        while cap < i + 1 {
-            cap *= 2;
-        }
-        // SAFETY: grows backing arrays.
-        crate::try_status!(unsafe { resize(ps, cap, err) });
-    }
-    let idx = i as usize;
-    let nc = ps.spec.ncols as usize;
-    // SAFETY: copies row `r` of input batch into column arrays at `idx`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if !ps.sp.is_null() {
+            return put_batch_row(ps, r, err);
+        }
+        let i = ps.n;
+        if i + 1 > ps.cap {
+            let mut cap = ps.cap.max(PS_MIN_CAP);
+            while cap < i + 1 {
+                cap *= 2;
+            }
+            crate::try_status!(resize(ps, cap, err));
+        }
+        let idx = i as usize;
+        let nc = ps.spec.ncols as usize;
+
         for (c, v) in sift_pg_base::guard::opt_slice(ps.ib.col, nc)
             .iter()
             .enumerate()
@@ -338,8 +335,9 @@ unsafe fn add_row(ps: &mut CPartSort, r: usize, err: *mut SiftErrBuf) -> SiftSta
         };
         ps.bytes += ps.row_bytes;
         ps.n += 1;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 unsafe fn sort_rows(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
@@ -434,54 +432,49 @@ unsafe fn fill_partition(
     got_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ps.n = 0;
-    ps.bytes = 0;
-    // SAFETY: releases previous partition strings.
-    unsafe { release_chunks(ps) };
-    loop {
-        // SAFETY: checks interrupts.
-        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-        if !ps.ib_live || ps.ipos >= ps.ib.n {
-            let mut got = false;
-            if !ps.eof {
-                // SAFETY: pulls next batch from upstream source via trampoline.
-                crate::try_status!(unsafe {
-                    sift_r3_ps_src_next(ps.in_src, &mut ps.ib, &mut got, err)
-                });
-            }
-            ps.ib_live = got;
-            ps.ipos = 0;
-            if !ps.ib_live {
-                ps.eof = true;
-                break;
-            }
-        }
-        while ps.ipos < ps.ib.n {
-            let r = usize::from(ps.ipos);
-            if !batch_active(&ps.ib, r) {
-                ps.ipos += 1;
-                continue;
-            }
-            if ps.n > 0 {
-                // SAFETY: compares partition keys of `r` with held row 0.
-                match unsafe { same_partition(ps, r, err) } {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        *got_out = true;
-                        return SiftStatus::Ok;
-                    }
-                    Err(st) => return st,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        ps.n = 0;
+        ps.bytes = 0;
+        release_chunks(ps);
+        loop {
+            crate::try_status!(sift_host_check_interrupts(err));
+            if !ps.ib_live || ps.ipos >= ps.ib.n {
+                let mut got = false;
+                if !ps.eof {
+                    crate::try_status!(sift_r3_ps_src_next(ps.in_src, &mut ps.ib, &mut got, err));
+                }
+                ps.ib_live = got;
+                ps.ipos = 0;
+                if !ps.ib_live {
+                    ps.eof = true;
+                    break;
                 }
             }
-            // SAFETY: buffers row `r`.
-            crate::try_status!(unsafe { add_row(ps, r, err) });
-            ps.ipos += 1;
-            // SAFETY: checks memory/keep limit.
-            crate::try_status!(unsafe { limit_partition(ps, err) });
+            while ps.ipos < ps.ib.n {
+                let r = usize::from(ps.ipos);
+                if !batch_active(&ps.ib, r) {
+                    ps.ipos += 1;
+                    continue;
+                }
+                if ps.n > 0 {
+                    match same_partition(ps, r, err) {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            *got_out = true;
+                            return SiftStatus::Ok;
+                        }
+                        Err(st) => return st,
+                    }
+                }
+                crate::try_status!(add_row(ps, r, err));
+                ps.ipos += 1;
+                crate::try_status!(limit_partition(ps, err));
+            }
         }
+        *got_out = ps.n > 0;
+        SiftStatus::Ok
     }
-    *got_out = ps.n > 0;
-    SiftStatus::Ok
 }
 
 unsafe fn peers_of(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
@@ -496,9 +489,7 @@ unsafe fn peers_of(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
             let peer_k = *ps.peer.add(k);
             for i in 0..n {
                 let st = sift_host_check_interrupts(err);
-                if !st.is_ok() {
-                    return st;
-                }
+                sift_pg_base::try_status!(st);
                 if i > 0 {
                     let a = *ps.perm.add(i - 1) as usize;
                     let b = *ps.perm.add(i) as usize;
@@ -526,7 +517,7 @@ unsafe fn peers_of(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
     SiftStatus::Ok
 }
 
-unsafe fn seal_column(ps: &mut CPartSort, c: usize, m: u16) {
+fn seal_column(ps: &mut CPartSort, c: usize, m: u16) {
     // SAFETY: builds `ovalid`/`onan` bitmaps and `ovec[c]` for `m` rows.
     unsafe {
         let valid = (&mut *ps
@@ -588,7 +579,7 @@ unsafe fn synthetic_column(ps: &mut CPartSort, slot: usize, m: u16, peers: *cons
     }
 }
 
-unsafe fn memory_batch(ps: &mut CPartSort) -> u16 {
+fn memory_batch(ps: &mut CPartSort) -> u16 {
     let m = (ps.n - ps.opos).min(VEC_LEN as u32) as u16;
     let nc = ps.spec.ncols as usize;
     let no = ps.spec.n_ord as usize;
@@ -670,63 +661,45 @@ pub unsafe extern "C" fn sift_rs_ps_next(
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `ps_ptr` is a live `CPartSort`.
-    let ps = unsafe { &mut *ps_ptr };
-    let m = loop {
-        if !ps.sp.is_null() {
-            let mut m = 0u16;
-            // SAFETY: reads batch from spill.
-            let st = unsafe { spill_batch(ps, &mut m, err) };
-            if !st.is_ok() {
-                return st;
-            }
-            if m > 0 {
-                break m;
-            }
-            // SAFETY: ends finished spill.
-            unsafe { sift_r3_ps_spill_end(ps.sp) };
-            ps.sp = ptr::null_mut();
-            ps.n = 0;
-            ps.opos = 0;
-        } else if ps.opos < ps.n {
-            // SAFETY: reads batch from memory.
-            break unsafe { memory_batch(ps) };
-        }
-        let mut has_part = false;
-        // SAFETY: fills next partition.
-        let st = unsafe { fill_partition(ps, &mut has_part, err) };
-        if !st.is_ok() {
-            return st;
-        }
-        if !has_part {
-            // SAFETY: `got_out` is valid.
-            unsafe { *got_out = false };
-            return SiftStatus::Ok;
-        }
-        if !ps.sp.is_null() {
-            // SAFETY: sorts spilled partition.
-            let st = unsafe { sift_r3_ps_spill_sort(ps.sp, err) };
-            if !st.is_ok() {
-                return st;
-            }
-        } else {
-            // SAFETY: sorts in-memory partition and computes peers.
-            let st = unsafe { sort_rows(ps, err) };
-            if !st.is_ok() {
-                return st;
-            }
-            // SAFETY: computes peers.
-            let st = unsafe { peers_of(ps, err) };
-            if !st.is_ok() {
-                return st;
-            }
-        }
-        ps.part_no += 1;
-        ps.opos = 0;
-    };
-    let part_slot = ps.spec.ncols as usize;
-    // SAFETY: populates synthetic partition column and output batch.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let ps = &mut *ps_ptr;
+        let m = loop {
+            if !ps.sp.is_null() {
+                let mut m = 0u16;
+                let st = spill_batch(ps, &mut m, err);
+                sift_pg_base::try_status!(st);
+                if m > 0 {
+                    break m;
+                }
+                sift_r3_ps_spill_end(ps.sp);
+                ps.sp = ptr::null_mut();
+                ps.n = 0;
+                ps.opos = 0;
+            } else if ps.opos < ps.n {
+                break memory_batch(ps);
+            }
+            let mut has_part = false;
+            let st = fill_partition(ps, &mut has_part, err);
+            sift_pg_base::try_status!(st);
+            if !has_part {
+                *got_out = false;
+                return SiftStatus::Ok;
+            }
+            if !ps.sp.is_null() {
+                let st = sift_r3_ps_spill_sort(ps.sp, err);
+                sift_pg_base::try_status!(st);
+            } else {
+                let st = sort_rows(ps, err);
+                sift_pg_base::try_status!(st);
+                let st = peers_of(ps, err);
+                sift_pg_base::try_status!(st);
+            }
+            ps.part_no += 1;
+            ps.opos = 0;
+        };
+        let part_slot = ps.spec.ncols as usize;
+
         synthetic_column(ps, part_slot, m, ptr::null());
         *out = CSiftAggBatch {
             n: m,
@@ -737,8 +710,9 @@ pub unsafe extern "C" fn sift_rs_ps_next(
             raises: ptr::null(),
         };
         *got_out = true;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Closes `PartSort` and frees all owned resources.

@@ -203,16 +203,16 @@ pub unsafe extern "C" fn sift_fsm_rehome_list_page(
     prev: u32,
     blk: u32,
 ) -> u32 {
-    let mut out = blk;
-    // SAFETY: `c` is a valid `FsmCtx`.
-    let rel = unsafe { (*c.cast::<CFsmCtx>()).rel };
-    // SAFETY: delegates through `pg_rs_call`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut out = blk;
+        let rel = (*c.cast::<CFsmCtx>()).rel;
+
         pg_result(rel, || {
             sift_rs_fsm_rehome_list_page(c, cls, prev, blk, &mut out)
-        })
-    };
-    out
+        });
+        out
+    }
 }
 
 /// Direct C-ABI export replacing `sift_fsm_rehome_lists`.

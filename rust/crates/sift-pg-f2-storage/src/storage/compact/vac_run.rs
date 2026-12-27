@@ -269,54 +269,53 @@ pub(crate) unsafe fn sift_rs_vac_run_compact_part(
     progress_inout: *mut bool,
     step_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `pctx` validated non-null.
-    let pc = unsafe { pctx.as_ref() }.ok_or_else(|| invalid_err("null pctx"))?;
-    if written_inout.is_null() || progress_inout.is_null() || step_out.is_null() {
-        return Err(invalid_err("null run_compact_part out"));
-    }
-    let ctx = VacCompactPartCtx {
-        budget: pc.budget,
-        spent: pc.spent,
-        output_budget: pc.output_budget,
-        horizon_u64: pc.horizon_u64,
-        l0_count: pc.l0_count,
-        l0_max: pc.l0_max,
-        mode: pc.mode,
-        compact_flags: pc.compact_flags,
-        all: pc.all,
-        l0_only: pc.l0_only,
-        keep_dead: pc.keep_dead,
-        paced: pc.paced,
-        paced_tier: pc.paced_tier,
-        is_autovac: pc.is_autovac,
-    };
-    // SAFETY: `groups` holds `ngroups` entries.
-    let cg = unsafe { opt_slice(groups, ngroups.max(0) as usize) };
-    let gs: Vec<VacGroupSummary> = cg
-        .iter()
-        .enumerate()
-        .map(|(index, g)| VacGroupSummary {
-            index,
-            n: g.n,
-            output_bytes: g.output_bytes,
-            is_join: g.is_join,
-            keep_level: g.keep_level,
-            runs_in_mode: g.runs_in_mode,
-            drains_l0: g.drains_l0,
-            is_l0_group: g.is_l0_group,
-        })
-        .collect();
-    // SAFETY: non-null inout pointers.
-    let (mut written, mut progress) = unsafe { (*written_inout, *progress_inout) };
-    let mut host = PgVcpHost { ctx: host_ctx };
-    let step = run_vac_compact_partition(&mut host, &ctx, &gs, &mut written, &mut progress)?;
-    // SAFETY: non-null output pointers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let pc = pctx.as_ref().ok_or_else(|| invalid_err("null pctx"))?;
+        if written_inout.is_null() || progress_inout.is_null() || step_out.is_null() {
+            return Err(invalid_err("null run_compact_part out"));
+        }
+        let ctx = VacCompactPartCtx {
+            budget: pc.budget,
+            spent: pc.spent,
+            output_budget: pc.output_budget,
+            horizon_u64: pc.horizon_u64,
+            l0_count: pc.l0_count,
+            l0_max: pc.l0_max,
+            mode: pc.mode,
+            compact_flags: pc.compact_flags,
+            all: pc.all,
+            l0_only: pc.l0_only,
+            keep_dead: pc.keep_dead,
+            paced: pc.paced,
+            paced_tier: pc.paced_tier,
+            is_autovac: pc.is_autovac,
+        };
+        let cg = opt_slice(groups, ngroups.max(0) as usize);
+        let gs: Vec<VacGroupSummary> = cg
+            .iter()
+            .enumerate()
+            .map(|(index, g)| VacGroupSummary {
+                index,
+                n: g.n,
+                output_bytes: g.output_bytes,
+                is_join: g.is_join,
+                keep_level: g.keep_level,
+                runs_in_mode: g.runs_in_mode,
+                drains_l0: g.drains_l0,
+                is_l0_group: g.is_l0_group,
+            })
+            .collect();
+        let (mut written, mut progress) = (*written_inout, *progress_inout);
+        let mut host = PgVcpHost { ctx: host_ctx };
+        let step = run_vac_compact_partition(&mut host, &ctx, &gs, &mut written, &mut progress)?;
+
         *written_inout = written;
         *progress_inout = progress;
         *step_out = step;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Runs `sift_f2_vac_fold_high_cd` (`run.c`).
@@ -740,71 +739,65 @@ pub(crate) unsafe fn sift_rs_vac_clean_and_reloc(
     out_b0: *mut bool,
     out_b1: *mut bool,
 ) -> Result<(), SiftError> {
-    if out_b0.is_null() {
-        return Err(invalid_err("null out_b0"));
-    }
-    match op {
-        0 => {
-            if clean.is_null() {
-                return Err(invalid_err("null clean"));
-            }
-            // SAFETY: `clean` non-null; `u_args` holds 15 u64s; `i_args` holds 1 i64.
-            let (c, u, i) = unsafe { (*clean, opt_slice(u_args, 15), opt_slice(i_args, 1)) };
-            let live = CleanStampCheck {
-                manifest_version: u[0],
-                next_gen: u[1],
-                scope_dir_gen: u[2],
-                tier_dir_gen: u[3],
-                state_flags: u[4] as u32,
-                npartitions: u[5] as u32,
-                high_water: u[6] as u32,
-                total_dead: u[7],
-                jrnl_blk: u[8] as u32,
-                failures_consec: u[9] as u32,
-                nblocks: u[10] as u32,
-                meta_free: u[11] as u32,
-                quarantine_blocks: u[12],
-                struct_pending_blocks: u[13],
-                reusable_blocks: u[14],
-                cut_at: i[0],
-            };
-            let ok = clean_stamp_matches(
-                &live,
-                c.manifest_version,
-                c.next_gen,
-                c.scope_dir_gen,
-                c.tier_dir_gen,
-                c.state_flags,
-                c.npartitions,
-                c.high_water,
-                c.meta_free,
-                c.reusable_blocks,
-                c.hot_cut,
-                c.has_hot_parts,
-                INVALID_BLOCK_NUMBER,
-            );
-            // SAFETY: `out_b0` non-null.
-            unsafe { *out_b0 = ok };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out_b0.is_null() {
+            return Err(invalid_err("null out_b0"));
         }
-        1 => {
-            // SAFETY: `entries` holds `nentries` entries.
-            let es = unsafe { opt_slice(entries, nentries.max(0) as usize) };
-            let infos: Vec<VacPartInfo> = es.iter().map(entry_to_info).collect();
-            match scan_clean_maint_entries(&infos, INVALID_BLOCK_NUMBER, hot_mask) {
-                Some(hot) => {
-                    // SAFETY: output pointers valid.
-                    unsafe {
-                        *out_b0 = true;
-                        if !out_b1.is_null() {
-                            *out_b1 = hot;
-                        }
-                    }
+        match op {
+            0 => {
+                if clean.is_null() {
+                    return Err(invalid_err("null clean"));
                 }
-                // SAFETY: `out_b0` non-null.
-                None => unsafe { *out_b0 = false },
+                let (c, u, i) = (*clean, opt_slice(u_args, 15), opt_slice(i_args, 1));
+                let live = CleanStampCheck {
+                    manifest_version: u[0],
+                    next_gen: u[1],
+                    scope_dir_gen: u[2],
+                    tier_dir_gen: u[3],
+                    state_flags: u[4] as u32,
+                    npartitions: u[5] as u32,
+                    high_water: u[6] as u32,
+                    total_dead: u[7],
+                    jrnl_blk: u[8] as u32,
+                    failures_consec: u[9] as u32,
+                    nblocks: u[10] as u32,
+                    meta_free: u[11] as u32,
+                    quarantine_blocks: u[12],
+                    struct_pending_blocks: u[13],
+                    reusable_blocks: u[14],
+                    cut_at: i[0],
+                };
+                let ok = clean_stamp_matches(
+                    &live,
+                    c.manifest_version,
+                    c.next_gen,
+                    c.scope_dir_gen,
+                    c.tier_dir_gen,
+                    c.state_flags,
+                    c.npartitions,
+                    c.high_water,
+                    c.meta_free,
+                    c.reusable_blocks,
+                    c.hot_cut,
+                    c.has_hot_parts,
+                    INVALID_BLOCK_NUMBER,
+                );
+                *out_b0 = ok;
             }
+            1 => {
+                let es = opt_slice(entries, nentries.max(0) as usize);
+                let infos: Vec<VacPartInfo> = es.iter().map(entry_to_info).collect();
+                match scan_clean_maint_entries(&infos, INVALID_BLOCK_NUMBER, hot_mask) {
+                    Some(hot) => {
+                        *out_b0 = true;
+                        sift_pg_base::guard::write_opt(out_b1, hot);
+                    }
+                    None => *out_b0 = false,
+                }
+            }
+            _ => return Err(invalid_err("bad vac_clean_and_reloc op")),
         }
-        _ => return Err(invalid_err("bad vac_clean_and_reloc op")),
+        Ok(())
     }
-    Ok(())
 }

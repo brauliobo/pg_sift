@@ -75,8 +75,8 @@ unsafe fn mem_assert_within_opt(t: *mut HostMemTracker) {
     #[cfg(feature = "testing")]
     // SAFETY: delegates to testing memory tracker check.
     unsafe {
-        crate::bm25_host::sift_mem_assert_within(t);
-    }
+        crate::bm25_host::sift_mem_assert_within(t)
+    };
     #[cfg(not(feature = "testing"))]
     let _ = t;
 }

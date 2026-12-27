@@ -191,8 +191,7 @@ impl RepackHost for PgRepackHost {
             RepackVisit::NewlogWrite => 6,
             RepackVisit::RootWrite => 7,
         };
-        // SAFETY: pure counter increment callback in C.
-        unsafe { sift_fsm_repack_phase_visit(code) };
+        sift_fsm_repack_phase_visit(code);
     }
 }
 
@@ -210,31 +209,31 @@ pub unsafe fn sift_rs_fsm_repack_lists(
     mode: u8,
     out_freed: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid `env` and `out_freed` pointers.
-    let (Some(env_ref), Some(freed_dst)) = (unsafe { env.as_ref() }, unsafe { out_freed.as_mut() })
-    else {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_fsm_repack_lists: null env or out_freed".to_owned(),
-        });
-    };
-    let host = PgRepackHost {
-        ctx,
-        rel,
-        standby_lag: env_ref.standby_lag,
-    };
-    let want_hw = !new_hw.is_null();
-    let (freed, hw) = repack_lists(
-        &host,
-        &RepackEnv::from(*env_ref),
-        want_hw,
-        RepackMode::from_u8(mode),
-    )?;
-    *freed_dst = freed;
-    // SAFETY: `new_hw` is writable when non-null.
-    if let Some(hw_dst) = unsafe { new_hw.as_mut() } {
-        *hw_dst = hw;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(env_ref), Some(freed_dst)) = (env.as_ref(), out_freed.as_mut()) else {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_rs_fsm_repack_lists: null env or out_freed".to_owned(),
+            });
+        };
+        let host = PgRepackHost {
+            ctx,
+            rel,
+            standby_lag: env_ref.standby_lag,
+        };
+        let want_hw = !new_hw.is_null();
+        let (freed, hw) = repack_lists(
+            &host,
+            &RepackEnv::from(*env_ref),
+            want_hw,
+            RepackMode::from_u8(mode),
+        )?;
+        *freed_dst = freed;
+        if let Some(hw_dst) = new_hw.as_mut() {
+            *hw_dst = hw;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Live `sift_fsm_walk_list` backed by `sift_f2_fsm::repack::walk_list_pages`.
@@ -365,34 +364,34 @@ pub unsafe fn sift_rs_fsm_eval_quarantine_head(
     eligible_cap: usize,
     out_conflict: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides a readable BLCKSZ page and writable `out_conflict`.
-    let (buf, conflict_dst) =
-        unsafe { page_ref_and_out(page, out_conflict, "sift_rs_fsm_eval_quarantine_head") }?;
-    let (elig, conflict) = eval_quarantine_head_eligible(
-        buf,
-        exclusive,
-        standby_horizon,
-        horizon,
-        lag,
-        vacuum_reading,
-        |start, nblocks, safexid| {
-            let packed = u64::from(start) | (u64::from(nblocks) << 32);
-            // SAFETY: `rel` is a valid `Relation`.
-            Ok(unsafe { repack_op_rs(core::ptr::null_mut(), rel, 1, packed, safexid)? } != 0)
-        },
-    )?;
-    // SAFETY: `eligible_out` has capacity `eligible_cap`.
-    let out_slice = unsafe { opt_slice_mut(eligible_out, eligible_cap) };
-    if elig.len() > out_slice.len() {
-        return Err(SiftError::Range {
-            msg: format!(
-                "sift_rs_fsm_eval_quarantine_head: {} > cap {}",
-                elig.len(),
-                out_slice.len()
-            ),
-        });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (buf, conflict_dst) =
+            page_ref_and_out(page, out_conflict, "sift_rs_fsm_eval_quarantine_head")?;
+        let (elig, conflict) = eval_quarantine_head_eligible(
+            buf,
+            exclusive,
+            standby_horizon,
+            horizon,
+            lag,
+            vacuum_reading,
+            |start, nblocks, safexid| {
+                let packed = u64::from(start) | (u64::from(nblocks) << 32);
+                Ok(repack_op_rs(core::ptr::null_mut(), rel, 1, packed, safexid)? != 0)
+            },
+        )?;
+        let out_slice = opt_slice_mut(eligible_out, eligible_cap);
+        if elig.len() > out_slice.len() {
+            return Err(SiftError::Range {
+                msg: format!(
+                    "sift_rs_fsm_eval_quarantine_head: {} > cap {}",
+                    elig.len(),
+                    out_slice.len()
+                ),
+            });
+        }
+        out_slice[..elig.len()].copy_from_slice(&elig);
+        *conflict_dst = conflict;
+        Ok(())
     }
-    out_slice[..elig.len()].copy_from_slice(&elig);
-    *conflict_dst = conflict;
-    Ok(())
 }

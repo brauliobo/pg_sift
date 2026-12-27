@@ -683,11 +683,11 @@ pub(crate) unsafe fn sift_vis_f2_granule_filter(
     nrows: u16,
     sel: *mut u64,
 ) -> u16 {
-    let mut left = 0u16;
-    // SAFETY: `v` is a valid `CSiftVis`.
-    let index = unsafe { (*v).index };
-    // SAFETY: delegates through `pg_rs_call`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut left = 0u16;
+        let index = (*v).index;
+
         pg_result(index, || {
             sift_rs_vis_f2_granule_filter(
                 v.cast(),
@@ -699,7 +699,7 @@ pub(crate) unsafe fn sift_vis_f2_granule_filter(
                 sel,
                 &mut left,
             )
-        })
-    };
-    left
+        });
+        left
+    }
 }

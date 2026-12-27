@@ -101,37 +101,33 @@ pub(crate) unsafe fn seg_dict_region(
     seg: *mut SiftColSegmentC,
     col: c_int,
 ) -> Result<(u64, u64), SiftError> {
-    // SAFETY: ensures `dict_end` is populated.
-    let _ = unsafe { seg_points_read_impl(seg)? };
-    // SAFETY: `seg`, `seg.hdr`, `seg.schema`, `seg.priv_ptr` are valid.
-    let s = unsafe { &*seg };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
-    // SAFETY: `s.schema` is valid and non-null per caller contract.
-    let (sec, ncols) = unsafe { (*seg_sec_ref(s, SIFT_SEC_DICT), (*s.schema).ncols as usize) };
-    // SAFETY: `s.priv_ptr` is valid and non-null per caller contract.
-    let mut next = unsafe { (*s.priv_ptr).dict_end };
-    let mut hdr = [0u32; 2];
-    // SAFETY: reads 8-byte DICTS header.
-    unsafe { seg_read_impl(seg, sec.off, 8, hdr.as_mut_ptr().cast())? };
-    if hdr[0] != DICTS_MAGIC || hdr[1] != (ncols as u32) {
-        return Err(seg_corrupt(format!(
-            "DICTS section starts with 0x{:08x}, {} leaves.",
-            hdr[0], hdr[1]
-        )));
-    }
-    let mut tab = [0u64; SIFT_COL_MAX_COLS];
-    // SAFETY: reads `ncols` u64 offsets.
-    unsafe { seg_read_impl(seg, sec.off + 8, ncols * 8, tab.as_mut_ptr().cast())? };
-    let off = tab[col as usize];
-    for &t in tab.iter().take(ncols) {
-        if t > off && t < next {
-            next = t;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _ = seg_points_read_impl(seg)?;
+        let s = &*seg;
+        let (sec, ncols) = (*seg_sec_ref(s, SIFT_SEC_DICT), (*s.schema).ncols as usize);
+        let mut next = (*s.priv_ptr).dict_end;
+        let mut hdr = [0u32; 2];
+        seg_read_impl(seg, sec.off, 8, hdr.as_mut_ptr().cast())?;
+        if hdr[0] != DICTS_MAGIC || hdr[1] != (ncols as u32) {
+            return Err(seg_corrupt(format!(
+                "DICTS section starts with 0x{:08x}, {} leaves.",
+                hdr[0], hdr[1]
+            )));
         }
+        let mut tab = [0u64; SIFT_COL_MAX_COLS];
+        seg_read_impl(seg, sec.off + 8, ncols * 8, tab.as_mut_ptr().cast())?;
+        let off = tab[col as usize];
+        for &t in tab.iter().take(ncols) {
+            if t > off && t < next {
+                next = t;
+            }
+        }
+        if off == 0 || off >= sec.len {
+            return Err(seg_corrupt(format!("Leaf {col} has no dictionary.")));
+        }
+        Ok((off, next - off))
     }
-    if off == 0 || off >= sec.len {
-        return Err(seg_corrupt(format!("Leaf {col} has no dictionary.")));
-    }
-    Ok((off, next - off))
 }
 
 pub(crate) unsafe fn dict_load_impl(
@@ -139,118 +135,96 @@ pub(crate) unsafe fn dict_load_impl(
     col: c_int,
     mcxt: *mut HostMemCtx,
 ) -> Result<*mut SiftCDictC, SiftError> {
-    // SAFETY: resolves dictionary stream span.
-    let (off, len) = unsafe { seg_dict_region(seg, col)? };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
-    let at = unsafe { seg_sec_ref(&*seg, SIFT_SEC_DICT).off } + off;
-    if len >= DICT_HEAD as u64 {
-        let mut head = [0u32; 2];
-        // SAFETY: reads 8-byte dictionary header.
-        unsafe { seg_read_impl(seg, at, 8, head.as_mut_ptr().cast())? };
-        if head[0] == DICT_REF {
-            let mut d = ptr::null_mut();
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_seg_dict_ref_load`.
-            unsafe { sift_rs_seg_dict_ref_load(seg, col, at, len, mcxt, &mut d) }?;
-            return Ok(d);
-        }
-        if head[0] == DICT_PLAIN && (len - DICT_HEAD as u64) / 4 > u64::from(head[1]) {
-            // SAFETY: allocates plain dictionary in `mcxt`.
-            let d = unsafe { sift_cdict_plain_begin(mcxt, head[1]) };
-            let off_bytes = (head[1] as usize + 1) * 4;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
-            unsafe { seg_read_impl(seg, at + DICT_HEAD as u64, off_bytes, (*d).off.cast())? };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_plain_bytes`.
-            if !unsafe {
-                sift_cdict_plain_bytes(d, mcxt, len - DICT_HEAD as u64 - (off_bytes as u64))
-            } {
-                return Err(seg_corrupt(format!(
-                    "The dictionary of leaf {col} is malformed."
-                )));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (off, len) = seg_dict_region(seg, col)?;
+        let at = seg_sec_ref(&*seg, SIFT_SEC_DICT).off + off;
+        if len >= DICT_HEAD as u64 {
+            let mut head = [0u32; 2];
+            seg_read_impl(seg, at, 8, head.as_mut_ptr().cast())?;
+            if head[0] == DICT_REF {
+                let mut d = ptr::null_mut();
+                sift_rs_seg_dict_ref_load(seg, col, at, len, mcxt, &mut d)?;
+                return Ok(d);
             }
-            // SAFETY: `d` is valid and non-null per caller contract.
-            let nbytes = unsafe { (*d).nbytes };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
-            unsafe {
+            if head[0] == DICT_PLAIN && (len - DICT_HEAD as u64) / 4 > u64::from(head[1]) {
+                let d = sift_cdict_plain_begin(mcxt, head[1]);
+                let off_bytes = (head[1] as usize + 1) * 4;
+                seg_read_impl(seg, at + DICT_HEAD as u64, off_bytes, (*d).off.cast())?;
+                if !sift_cdict_plain_bytes(d, mcxt, len - DICT_HEAD as u64 - (off_bytes as u64)) {
+                    return Err(seg_corrupt(format!(
+                        "The dictionary of leaf {col} is malformed."
+                    )));
+                }
+                let nbytes = (*d).nbytes;
+
                 seg_read_impl(
                     seg,
                     at + DICT_HEAD as u64 + (off_bytes as u64),
                     nbytes,
                     (*d).bytes,
-                )?
-            };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_plain_valid`.
-            if !unsafe { sift_cdict_plain_valid(d) } {
-                return Err(seg_corrupt(format!(
-                    "The dictionary of leaf {col} is malformed."
-                )));
+                )?;
+                if !sift_cdict_plain_valid(d) {
+                    return Err(seg_corrupt(format!(
+                        "The dictionary of leaf {col} is malformed."
+                    )));
+                }
+                return Ok(d);
             }
-            return Ok(d);
         }
+        let mut data = vec![0u8; len as usize];
+        seg_read_impl(seg, at, len as usize, data.as_mut_ptr())?;
+        let mut used = 0usize;
+        let mut eb = SiftErrBuf::zeroed();
+        let d = sift_rs_cdict_parse(mcxt, data.as_ptr().cast(), len as usize, &mut used, &mut eb);
+        if d.is_null() {
+            return Err(seg_corrupt(format!(
+                "The dictionary of leaf {col} is malformed."
+            )));
+        }
+        Ok(d)
     }
-    let mut data = vec![0u8; len as usize];
-    // SAFETY: reads full serialized dictionary bytes.
-    unsafe { seg_read_impl(seg, at, len as usize, data.as_mut_ptr())? };
-    let mut used = 0usize;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: parses dictionary into `mcxt`.
-    let d = unsafe {
-        sift_rs_cdict_parse(mcxt, data.as_ptr().cast(), len as usize, &mut used, &mut eb)
-    };
-    if d.is_null() {
-        return Err(seg_corrupt(format!(
-            "The dictionary of leaf {col} is malformed."
-        )));
-    }
-    Ok(d)
 }
 
 pub(crate) unsafe fn cseg_dict_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
 ) -> Result<*mut SiftCDictC, SiftError> {
-    // SAFETY: `seg`, `seg.schema`, `seg.priv_ptr` are valid.
-    let s = unsafe { &*seg };
-    // SAFETY: `s.schema` is valid and non-null per caller contract.
-    if unsafe { (*(*s.schema).cols.add(col as usize)).store } != SIFT_COLS_STR {
-        return Ok(ptr::null_mut());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*seg;
+        if (*(*s.schema).cols.add(col as usize)).store != SIFT_COLS_STR {
+            return Ok(ptr::null_mut());
+        }
+        let pv = &mut *s.priv_ptr;
+        let slot = pv.dict.add(col as usize);
+        if (*slot).is_null() {
+            let d = sift_r3_dict_cached(seg, col)?;
+            *slot = d;
+        }
+        Ok(*slot)
     }
-    // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
-    let pv = unsafe { &mut *s.priv_ptr };
-    // SAFETY: Caller guarantees raw pointer validity and FFI invariants.
-    let slot = unsafe { pv.dict.add(col as usize) };
-    // SAFETY: `slot` is valid and non-null per caller contract.
-    if unsafe { (*slot).is_null() } {
-        // SAFETY: loads via backend dict cache using C trampoline `dict_load`.
-        let d = unsafe { sift_r3_dict_cached(seg, col) }?;
-        // SAFETY: `slot` is valid and within bounds per caller contract.
-        unsafe { *slot = d };
-    }
-    // SAFETY: `slot` is valid and within bounds per caller contract.
-    Ok(unsafe { *slot })
 }
 
 pub(crate) unsafe fn cseg_dict_release_impl(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
-    // SAFETY: `seg`, `seg.schema`, `seg.priv_ptr` are valid.
-    let s = unsafe { &*seg };
-    // SAFETY: `s.schema` is valid and non-null per caller contract.
-    // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
-    let (ncols, pv) = unsafe { ((*s.schema).ncols as usize, &mut *s.priv_ptr) };
-    for col in 0..ncols {
-        // SAFETY: `pv.stream_cx.add` is valid and within bounds per caller contract.
-        let cx = unsafe { *pv.stream_cx.add(col) };
-        if !cx.is_null() {
-            // SAFETY: deletes stream dictionary memory context.
-            unsafe { host_mcxt_delete(cx) }?;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*seg;
+        let (ncols, pv) = ((*s.schema).ncols as usize, &mut *s.priv_ptr);
+        for col in 0..ncols {
+            let cx = *pv.stream_cx.add(col);
+            if !cx.is_null() {
+                host_mcxt_delete(cx)?;
+
                 *pv.stream_cx.add(col) = ptr::null_mut();
                 *pv.dict.add(col) = ptr::null_mut();
+
+                #[cfg(feature = "testing")]
+                sift_stream_dict_count(-1);
             }
-            #[cfg(feature = "testing")]
-            sift_stream_dict_count(-1);
         }
+        Ok(())
     }
-    Ok(())
 }
 
 pub(crate) unsafe fn look_code_str_impl(
@@ -259,63 +233,60 @@ pub(crate) unsafe fn look_code_str_impl(
     len_out: *mut u32,
     buf: *mut c_char,
 ) -> Result<*const c_char, SiftError> {
-    // SAFETY: `l` is valid.
-    let lr = unsafe { &mut *l };
-    if code >= lr.n {
-        return Err(seg_corrupt(format!(
-            "Code {code} is beyond the {} strings of the dictionary of leaf {}.",
-            lr.n, lr.col
-        )));
-    }
-    if lr.blocked {
-        let blk = code / (DICT_BLOCK as u32);
-        let i = (code % (DICT_BLOCK as u32)) as usize;
-        if lr.blkno != blk {
-            // SAFETY: decodes block `blk` into `l.blkraw/blkoff`.
-            unsafe { sift_rs_cseg_look_block(l, blk) }?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let lr = &mut *l;
+        if code >= lr.n {
+            return Err(seg_corrupt(format!(
+                "Code {code} is beyond the {} strings of the dictionary of leaf {}.",
+                lr.n, lr.col
+            )));
         }
-        let s0 = usize::from(lr.blkoff[i]);
-        let slen = usize::from(lr.blkoff[i + 1] - lr.blkoff[i]);
-        // SAFETY: `buf` has at least `SIFT_COL_DICT_MAX_ENTRY` bytes.
-        unsafe {
+        if lr.blocked {
+            let blk = code / (DICT_BLOCK as u32);
+            let i = (code % (DICT_BLOCK as u32)) as usize;
+            if lr.blkno != blk {
+                sift_rs_cseg_look_block(l, blk)?;
+            }
+            let s0 = usize::from(lr.blkoff[i]);
+            let slen = usize::from(lr.blkoff[i + 1] - lr.blkoff[i]);
+
             *len_out = slen as u32;
             ptr::copy_nonoverlapping(lr.blkraw.as_ptr().add(s0), buf.cast::<u8>(), slen);
+
+            return Ok(buf);
         }
-        return Ok(buf);
-    }
-    let (slen, at) = if lr.fixed != 0 {
-        (
-            lr.fixed,
-            lr.bytes_at + u64::from(code) * u64::from(lr.fixed),
-        )
-    } else {
-        let mut o = [0u32; 2];
-        // SAFETY: reads 2 u32 offsets.
-        unsafe {
+        let (slen, at) = if lr.fixed != 0 {
+            (
+                lr.fixed,
+                lr.bytes_at + u64::from(code) * u64::from(lr.fixed),
+            )
+        } else {
+            let mut o = [0u32; 2];
+
             seg_read_impl(
                 lr.seg,
                 lr.offs_at + u64::from(code) * 4,
                 8,
                 o.as_mut_ptr().cast(),
-            )?
+            )?;
+            if o[1] < o[0]
+                || o[1] > lr.nbytes
+                || ((o[1] - o[0]) as usize) > SIFT_COL_DICT_MAX_ENTRY as usize
+            {
+                return Err(seg_corrupt(format!(
+                    "The dictionary of leaf {} is malformed.",
+                    lr.col
+                )));
+            }
+            (o[1] - o[0], lr.bytes_at + u64::from(o[0]))
         };
-        if o[1] < o[0]
-            || o[1] > lr.nbytes
-            || ((o[1] - o[0]) as usize) > SIFT_COL_DICT_MAX_ENTRY as usize
-        {
-            return Err(seg_corrupt(format!(
-                "The dictionary of leaf {} is malformed.",
-                lr.col
-            )));
-        }
-        (o[1] - o[0], lr.bytes_at + u64::from(o[0]))
-    };
-    // SAFETY: reads `slen` bytes into `buf`.
-    unsafe {
+
         *len_out = slen;
         seg_read_impl(lr.seg, at, slen as usize, buf.cast::<u8>())?;
+
+        Ok(buf)
     }
-    Ok(buf)
 }
 
 pub(crate) unsafe fn cseg_dict_perm_read_impl(
@@ -324,34 +295,31 @@ pub(crate) unsafe fn cseg_dict_perm_read_impl(
     k: u32,
     codes: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: `l` is valid.
-    let lr = unsafe { &*l };
-    if lr.perm_bits == 0 {
-        // SAFETY: reads `k` u32 codes directly.
-        return unsafe {
-            seg_read_impl(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let lr = &*l;
+        if lr.perm_bits == 0 {
+            return seg_read_impl(
                 lr.seg,
                 lr.perm_at + u64::from(from) * 4,
                 (k as usize) * 4,
                 codes.cast(),
-            )
-        };
+            );
+        }
+        let bit = u64::from(from) * u64::from(lr.perm_bits);
+        let nb = ((bit & 7) + u64::from(k) * u64::from(lr.perm_bits)).div_ceil(8) as usize;
+        let mut buf = vec![0u8; nb];
+        seg_read_impl(lr.seg, lr.perm_at + (bit >> 3), nb, buf.as_mut_ptr())?;
+        let sh0 = (bit & 7) as usize;
+        let bits = lr.perm_bits;
+        for i in 0..(k as usize) {
+            *codes.add(i) = ckeyed_get(&buf, sh0 + i * (bits as usize), bits);
+        }
+        Ok(())
     }
-    let bit = u64::from(from) * u64::from(lr.perm_bits);
-    let nb = ((bit & 7) + u64::from(k) * u64::from(lr.perm_bits)).div_ceil(8) as usize;
-    let mut buf = vec![0u8; nb];
-    // SAFETY: reads packed perm bytes.
-    unsafe { seg_read_impl(lr.seg, lr.perm_at + (bit >> 3), nb, buf.as_mut_ptr())? };
-    let sh0 = (bit & 7) as usize;
-    let bits = lr.perm_bits;
-    for i in 0..(k as usize) {
-        // SAFETY: `codes` has `k` entries.
-        unsafe { *codes.add(i) = ckeyed_get(&buf, sh0 + i * (bits as usize), bits) };
-    }
-    Ok(())
 }
 
-unsafe fn seg_look_alloc(seg: &mut SiftColSegmentC) -> *mut DictLookC {
+fn seg_look_alloc(seg: &mut SiftColSegmentC) -> *mut DictLookC {
     // SAFETY: allocates `DictLookC` in `seg.mcxt` aligned to 128 bytes and zeroes prefix before `blkoff`.
     unsafe {
         let l: *mut DictLookC = host_alloc(seg.mcxt, size_of::<DictLookC>(), 128, false).cast();
@@ -430,131 +398,121 @@ unsafe fn look_at(
     len: u64,
     bisect: bool,
 ) -> Result<*mut DictLookC, SiftError> {
-    if len < DICT_HEAD as u64 {
-        return Err(seg_corrupt(format!(
-            "The dictionary of leaf {col} is malformed."
-        )));
-    }
-    let mut head = [0u32; 4];
-    // SAFETY: reads 8-byte header.
-    unsafe { seg_read_impl(seg, off, DICT_HEAD, head.as_mut_ptr().cast())? };
-    let hashed = (head[0] & DICT_HASHED) != 0;
-    let packed = (head[0] & DICT_PERM_PACKED) != 0;
-    head[0] &= !DICT_FLAGS;
-    if head[0] != DICT_LOOKUP
-        && head[0] != DICT_LOOKUP_COUNT
-        && head[0] != DICT_BLOCKS
-        && head[0] != DICT_PLAIN
-    {
-        return Ok(ptr::null_mut());
-    }
-    // SAFETY: allocates `DictLookC` in `seg.mcxt`.
-    let l = unsafe { seg_look_alloc(&mut *(seg)) };
-    // SAFETY: `l` is valid and properly aligned per caller contract.
-    let lr = unsafe { &mut *l };
-    lr.seg = seg;
-    lr.col = col;
-    lr.n = head[1];
-    if head[0] == DICT_PLAIN {
-        if len - (DICT_HEAD as u64) < (u64::from(lr.n) + 1) * 4 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if len < DICT_HEAD as u64 {
             return Err(seg_corrupt(format!(
                 "The dictionary of leaf {col} is malformed."
             )));
         }
-        lr.offs_at = off + DICT_HEAD as u64;
-        // SAFETY: reads `nbytes` from last offset entry.
-        unsafe {
+        let mut head = [0u32; 4];
+        seg_read_impl(seg, off, DICT_HEAD, head.as_mut_ptr().cast())?;
+        let hashed = (head[0] & DICT_HASHED) != 0;
+        let packed = (head[0] & DICT_PERM_PACKED) != 0;
+        head[0] &= !DICT_FLAGS;
+        if head[0] != DICT_LOOKUP
+            && head[0] != DICT_LOOKUP_COUNT
+            && head[0] != DICT_BLOCKS
+            && head[0] != DICT_PLAIN
+        {
+            return Ok(ptr::null_mut());
+        }
+        let l = seg_look_alloc(&mut *(seg));
+        let lr = &mut *l;
+        lr.seg = seg;
+        lr.col = col;
+        lr.n = head[1];
+        if head[0] == DICT_PLAIN {
+            if len - (DICT_HEAD as u64) < (u64::from(lr.n) + 1) * 4 {
+                return Err(seg_corrupt(format!(
+                    "The dictionary of leaf {col} is malformed."
+                )));
+            }
+            lr.offs_at = off + DICT_HEAD as u64;
+
             seg_read_impl(
                 seg,
                 lr.offs_at + u64::from(lr.n) * 4,
                 4,
                 (&raw mut lr.nbytes).cast(),
-            )?
-        };
-        lr.bytes_at = lr.offs_at + (u64::from(lr.n) + 1) * 4;
-        if len - DICT_HEAD as u64 - (u64::from(lr.n) + 1) * 4 < u64::from(lr.nbytes) {
-            return Err(seg_corrupt(format!(
-                "The dictionary of leaf {col} is malformed."
-            )));
-        }
-    } else {
-        if len < DICT_HEAD_LOOKUP as u64 {
-            return Err(seg_corrupt(format!(
-                "The dictionary of leaf {col} is malformed."
-            )));
-        }
-        // SAFETY: reads 16-byte lookup header.
-        unsafe { seg_read_impl(seg, off, DICT_HEAD_LOOKUP, head.as_mut_ptr().cast())? };
-        head[0] &= !DICT_FLAGS;
-        lr.fixed = head[2];
-        lr.nbytes = head[3];
-        lr.blocked = true;
-        lr.blkno = u32::MAX;
-        let nblk = u64::from(lr.n).div_ceil(DICT_BLOCK as u64);
-        lr.boff_at = off + DICT_HEAD_LOOKUP as u64;
-        lr.blk_at = lr.boff_at + (nblk + 1) * 4;
-        if lr.n == 0
-            || (lr.fixed as usize) > SIFT_COL_DICT_MAX_ENTRY as usize
-            || (lr.fixed != 0 && u64::from(lr.n) * u64::from(lr.fixed) != u64::from(lr.nbytes))
-            || lr.blk_at > off + len
-        {
-            return Err(seg_corrupt(format!(
-                "The dictionary of leaf {col} is malformed."
-            )));
-        }
-        let mut blen = 0u32;
-        // SAFETY: reads total block bytes length.
-        unsafe { seg_read_impl(seg, lr.boff_at + nblk * 4, 4, (&raw mut blen).cast())? };
-        lr.blk_len = u64::from(blen);
-        let mut end = lr.blk_at + lr.blk_len;
-        if head[0] == DICT_LOOKUP || head[0] == DICT_LOOKUP_COUNT {
-            lr.perm_at = (lr.blk_at + lr.blk_len).div_ceil(4) * 4;
-            lr.perm_bits = if packed { cdict_perm_bits(lr.n) } else { 0 };
-            let perm_len = cdict_perm_bytes(lr.n, lr.perm_bits);
-            if lr.perm_at + perm_len > off + len {
+            )?;
+            lr.bytes_at = lr.offs_at + (u64::from(lr.n) + 1) * 4;
+            if len - DICT_HEAD as u64 - (u64::from(lr.n) + 1) * 4 < u64::from(lr.nbytes) {
                 return Err(seg_corrupt(format!(
                     "The dictionary of leaf {col} is malformed."
                 )));
             }
-            end = lr.perm_at + perm_len;
-            let mut count_last = 0u32;
-            if head[0] == DICT_LOOKUP_COUNT {
-                lr.cum_at = lr.perm_at + perm_len;
-                let chead = dict_count_head(lr.n);
-                if lr.cum_at + chead > off + len {
+        } else {
+            if len < DICT_HEAD_LOOKUP as u64 {
+                return Err(seg_corrupt(format!(
+                    "The dictionary of leaf {col} is malformed."
+                )));
+            }
+            seg_read_impl(seg, off, DICT_HEAD_LOOKUP, head.as_mut_ptr().cast())?;
+            head[0] &= !DICT_FLAGS;
+            lr.fixed = head[2];
+            lr.nbytes = head[3];
+            lr.blocked = true;
+            lr.blkno = u32::MAX;
+            let nblk = u64::from(lr.n).div_ceil(DICT_BLOCK as u64);
+            lr.boff_at = off + DICT_HEAD_LOOKUP as u64;
+            lr.blk_at = lr.boff_at + (nblk + 1) * 4;
+            if lr.n == 0
+                || (lr.fixed as usize) > SIFT_COL_DICT_MAX_ENTRY as usize
+                || (lr.fixed != 0 && u64::from(lr.n) * u64::from(lr.fixed) != u64::from(lr.nbytes))
+                || lr.blk_at > off + len
+            {
+                return Err(seg_corrupt(format!(
+                    "The dictionary of leaf {col} is malformed."
+                )));
+            }
+            let mut blen = 0u32;
+            seg_read_impl(seg, lr.boff_at + nblk * 4, 4, (&raw mut blen).cast())?;
+            lr.blk_len = u64::from(blen);
+            let mut end = lr.blk_at + lr.blk_len;
+            if head[0] == DICT_LOOKUP || head[0] == DICT_LOOKUP_COUNT {
+                lr.perm_at = (lr.blk_at + lr.blk_len).div_ceil(4) * 4;
+                lr.perm_bits = if packed { cdict_perm_bits(lr.n) } else { 0 };
+                let perm_len = cdict_perm_bytes(lr.n, lr.perm_bits);
+                if lr.perm_at + perm_len > off + len {
                     return Err(seg_corrupt(format!(
                         "The dictionary of leaf {col} is malformed."
                     )));
                 }
-                // SAFETY: reads `last` packed count bytes.
-                unsafe {
+                end = lr.perm_at + perm_len;
+                let mut count_last = 0u32;
+                if head[0] == DICT_LOOKUP_COUNT {
+                    lr.cum_at = lr.perm_at + perm_len;
+                    let chead = dict_count_head(lr.n);
+                    if lr.cum_at + chead > off + len {
+                        return Err(seg_corrupt(format!(
+                            "The dictionary of leaf {col} is malformed."
+                        )));
+                    }
+
                     seg_read_impl(
                         seg,
                         lr.cum_at + 8 * u64::from(dict_count_nb(lr.n)) + 4,
                         4,
                         (&raw mut count_last).cast(),
-                    )?
-                };
-                if lr.cum_at + chead + u64::from(count_last) > off + len {
-                    return Err(seg_corrupt(format!(
-                        "The dictionary of leaf {col} is malformed."
-                    )));
+                    )?;
+                    if lr.cum_at + chead + u64::from(count_last) > off + len {
+                        return Err(seg_corrupt(format!(
+                            "The dictionary of leaf {col} is malformed."
+                        )));
+                    }
+                    end = lr.cum_at + chead + u64::from(count_last);
                 }
-                end = lr.cum_at + chead + u64::from(count_last);
-            }
-            let hash_at = if head[0] == DICT_LOOKUP_COUNT {
-                lr.cum_at + dict_count_head(lr.n) + u64::from(count_last)
-            } else {
-                lr.perm_at + perm_len
-            };
-            validate_dict_hash_and_sig(l, lr, hashed, hash_at, off, len, end, col, 0)?;
-            lr.searchable = true;
-            if bisect && lr.n >= BISECT_MIN && head_cached() {
-                // SAFETY: caches `DictLookHead` in backend bisect cache.
-                let bc: *mut SiftCBisectC = unsafe { sift_cseg_bisect(seg.cast(), col) }.cast();
-                if !bc.is_null() {
-                    // SAFETY: `bc` is valid and non-null per caller contract.
-                    unsafe {
+                let hash_at = if head[0] == DICT_LOOKUP_COUNT {
+                    lr.cum_at + dict_count_head(lr.n) + u64::from(count_last)
+                } else {
+                    lr.perm_at + perm_len
+                };
+                validate_dict_hash_and_sig(l, lr, hashed, hash_at, off, len, end, col, 0)?;
+                lr.searchable = true;
+                if bisect && lr.n >= BISECT_MIN && head_cached() {
+                    let bc: *mut SiftCBisectC = sift_cseg_bisect(seg.cast(), col).cast();
+                    if !bc.is_null() {
                         (*bc).head = DictLookHeadC {
                             n: lr.n,
                             fixed: lr.fixed,
@@ -575,37 +533,37 @@ unsafe fn look_at(
                             _pad2: 0,
                         };
                         (*bc).have_head = true;
+
+                        lr.bc = bc.cast();
                     }
-                    lr.bc = bc.cast();
                 }
+            } else if lr.blk_at + lr.blk_len > off + len {
+                return Err(seg_corrupt(format!(
+                    "The dictionary of leaf {col} is malformed."
+                )));
+            } else {
+                let hash_at = (lr.blk_at + lr.blk_len).div_ceil(4) * 4;
+                validate_dict_hash_and_sig(
+                    l,
+                    lr,
+                    hashed,
+                    hash_at,
+                    off,
+                    len,
+                    end,
+                    col,
+                    if hashed { 1 } else { 2 },
+                )?;
             }
-        } else if lr.blk_at + lr.blk_len > off + len {
-            return Err(seg_corrupt(format!(
-                "The dictionary of leaf {col} is malformed."
-            )));
-        } else {
-            let hash_at = (lr.blk_at + lr.blk_len).div_ceil(4) * 4;
-            validate_dict_hash_and_sig(
-                l,
-                lr,
-                hashed,
-                hash_at,
-                off,
-                len,
-                end,
-                col,
-                if hashed { 1 } else { 2 },
-            )?;
         }
+        if !lr.blocked {
+            // kind 3: plain (`NULL`, `NULL`, `str`)
+            sift_r3_set_dict_look(l, 3);
+            lr.stub.n = lr.n;
+            lr.stub.look = &lr.look;
+        }
+        Ok(l)
     }
-    if !lr.blocked {
-        // kind 3: plain (`NULL`, `NULL`, `str`)
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_set_dict_look`.
-        unsafe { sift_r3_set_dict_look(l, 3) };
-        lr.stub.n = lr.n;
-        lr.stub.look = &lr.look;
-    }
-    Ok(l)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -644,37 +602,28 @@ pub(crate) unsafe fn seg_dict_look_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
 ) -> Result<*mut DictLookC, SiftError> {
-    // SAFETY: `seg` and `seg.priv_ptr` are valid.
-    let pv = unsafe { &mut *(*seg).priv_ptr };
-    let c = col as usize;
-    // SAFETY: `pv.look_checked.add` is valid and within bounds per caller contract.
-    if unsafe { *pv.look_checked.add(c) } {
-        // SAFETY: `pv.look.add` is valid and within bounds per caller contract.
-        return Ok(unsafe { *pv.look.add(c) });
-    }
-    // SAFETY: `pv.look_checked.add` is valid and within bounds per caller contract.
-    unsafe { *pv.look_checked.add(c) = true };
-    if head_cached() {
-        // SAFETY: checks cached `DictLookHead`.
-        let bc: *mut SiftCBisectC = unsafe { sift_cseg_bisect_find(seg.cast(), col) }.cast();
-        // SAFETY: `bc` is valid and non-null per caller contract.
-        if !bc.is_null() && unsafe { (*bc).have_head } {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_from_head`.
-            let l = unsafe { look_from_head(seg, col, bc) };
-            // SAFETY: `pv.look.add` is valid and within bounds per caller contract.
-            unsafe { *pv.look.add(c) = l };
-            return Ok(l);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pv = &mut *(*seg).priv_ptr;
+        let c = col as usize;
+        if *pv.look_checked.add(c) {
+            return Ok(*pv.look.add(c));
         }
+        *pv.look_checked.add(c) = true;
+        if head_cached() {
+            let bc: *mut SiftCBisectC = sift_cseg_bisect_find(seg.cast(), col).cast();
+            if !bc.is_null() && (*bc).have_head {
+                let l = look_from_head(seg, col, bc);
+                *pv.look.add(c) = l;
+                return Ok(l);
+            }
+        }
+        let (off, len) = seg_dict_region(seg, col)?;
+        let sec_off = seg_sec_ref(&*seg, SIFT_SEC_DICT).off;
+        let l = look_at(seg, col, sec_off + off, len, true)?;
+        *pv.look.add(c) = l;
+        Ok(l)
     }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_dict_region`.
-    let (off, len) = unsafe { seg_dict_region(seg, col)? };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
-    let sec_off = unsafe { seg_sec_ref(&*seg, SIFT_SEC_DICT).off };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_at`.
-    let l = unsafe { look_at(seg, col, sec_off + off, len, true)? };
-    // SAFETY: `pv.look.add` is valid and within bounds per caller contract.
-    unsafe { *pv.look.add(c) = l };
-    Ok(l)
 }
 
 #[inline]

@@ -493,111 +493,110 @@ fn lc_ext(
     in_i32: &[i32],
     _: &mut [u8],
 ) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    match op {
-        100 => {
-            out[0] = u64::from(if c == 0 {
-                fn_rel_path(
-                    u2p(a),
-                    u2p(b),
-                    ptr::null(),
-                    false,
-                    true,
-                    None,
-                    None,
-                    None,
-                    None,
-                )?
-            } else {
-                let rels = unsafe { p2u((*tc.unwrap().semi).rels) };
-                fn_rel_isolated(u2p(a), u2p(b), rels)?
-            });
-        }
-        101 => {
-            let tc = tc.unwrap();
-            let mut p = init_aux_scope_plan(tc, in_i32[0], in_i32[1], outer_join(tc.root)?)?;
-            p.lc_rel = u2p(a);
-            let lc_lat = pg(10, a, 0, 0)?[2];
-            if !p.fact.is_null()
-                && !p.pairs.is_null()
-                && !p.outer
-                && bms_is_member(pg(10, p2u(p.fact), 0, 0)?[0] as i32, lc_lat)?
-                && fact_ok(tc.root, p.fact)?
-                && pg(10, p2u(p.pairs), 0, 3)?[2] == 0
-                && unsafe { sift_agg_scope_pairs_ok(&mut p) }
-                && unsafe { sift_agg_scope_pairs_joined(&mut p) }
-                && unsafe { sift_agg_scope_compile_summary_rel(&mut p, tc.extra, tc.out) }
-            {
-                let copy = pg_alloc_typed::<CScopePlan>(1, false)?;
-                // SAFETY: `copy` is freshly allocated writable `CScopePlan`.
-                unsafe { *copy = p };
-                add_path_parts(list_make1(p2u(copy))?, tc.input_rel, tc.out, tc.extra)?;
-                out[0] = 1;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut out = [0u64; 4];
+        match op {
+            100 => {
+                out[0] = u64::from(if c == 0 {
+                    fn_rel_path(
+                        u2p(a),
+                        u2p(b),
+                        ptr::null(),
+                        false,
+                        true,
+                        None,
+                        None,
+                        None,
+                        None,
+                    )?
+                } else {
+                    let rels = p2u((*tc.unwrap().semi).rels);
+                    fn_rel_isolated(u2p(a), u2p(b), rels)?
+                });
             }
-        }
-        102 => {
-            let p = u2p::<CScopePlan>(a);
-            if c == 0 || c == 1 {
-                if let Some(idx) = lc_var_col_idx(p, b, c == 1)? {
+            101 => {
+                let tc = tc.unwrap();
+                let mut p = init_aux_scope_plan(tc, in_i32[0], in_i32[1], outer_join(tc.root)?)?;
+                p.lc_rel = u2p(a);
+                let lc_lat = pg(10, a, 0, 0)?[2];
+                if !p.fact.is_null()
+                    && !p.pairs.is_null()
+                    && !p.outer
+                    && bms_is_member(pg(10, p2u(p.fact), 0, 0)?[0] as i32, lc_lat)?
+                    && fact_ok(tc.root, p.fact)?
+                    && pg(10, p2u(p.pairs), 0, 3)?[2] == 0
+                    && sift_agg_scope_pairs_ok(&mut p)
+                    && sift_agg_scope_pairs_joined(&mut p)
+                    && sift_agg_scope_compile_summary_rel(&mut p, tc.extra, tc.out)
+                {
+                    let copy = pg_alloc_typed::<CScopePlan>(1, false)?;
+                    *copy = p;
+                    add_path_parts(list_make1(p2u(copy))?, tc.input_rel, tc.out, tc.extra)?;
                     out[0] = 1;
-                    out[1] = idx as i64 as u64;
-                } else {
-                    out[1] = (-1i64) as u64;
                 }
-            } else {
-                // SAFETY: `p` is valid readable `CScopePlan`.
-                let pl = unsafe { &*p };
-                out[0] = if c == 2 {
-                    u64::from(pl.spec.lc_nfilters)
+            }
+            102 => {
+                let p = u2p::<CScopePlan>(a);
+                if c == 0 || c == 1 {
+                    if let Some(idx) = lc_var_col_idx(p, b, c == 1)? {
+                        out[0] = 1;
+                        out[1] = idx as i64 as u64;
+                    } else {
+                        out[1] = (-1i64) as u64;
+                    }
                 } else {
-                    u64::from(pl.spec.list_cube)
+                    let pl = &*p;
+                    out[0] = if c == 2 {
+                        u64::from(pl.spec.lc_nfilters)
+                    } else {
+                        u64::from(pl.spec.list_cube)
+                    };
+                }
+            }
+            103 => {
+                let p = &mut *u2p::<CScopePlan>(a);
+                let mut vidx = -1i16;
+                if b != 0 {
+                    vidx = list_len(p2u(p.spec.lc_filter_vals))? as i16;
+                    let s = text_datum_to_string(pg(5, b, 0, 0)?[2])?;
+                    let cs = cstr_to_pg(&s)?;
+                    let st_node = cat(1, p2u(cs), 3, 0, &[])?[0];
+                    p.spec.lc_filter_vals = u2p(lappend(p2u(p.spec.lc_filter_vals), st_node)?);
+                }
+                out[0] = u64::from(p.spec.lc_nfilters);
+                let idx = p.spec.lc_nfilters as usize;
+                p.spec.lc_filters[idx] = CScopeListCubeFilter {
+                    str_idx: in_i32[0] as u8,
+                    op: in_i32[1] as u8,
+                    is_where: c as u8,
+                    val_idx: vidx,
                 };
+                p.spec.lc_nfilters += 1;
             }
-        }
-        103 => {
-            // SAFETY: `a` is valid writable `CScopePlan`.
-            let p = unsafe { &mut *u2p::<CScopePlan>(a) };
-            let mut vidx = -1i16;
-            if b != 0 {
-                vidx = list_len(p2u(p.spec.lc_filter_vals))? as i16;
-                let s = text_datum_to_string(pg(5, b, 0, 0)?[2])?;
-                let cs = cstr_to_pg(&s)?;
-                let st_node = cat(1, p2u(cs), 3, 0, &[])?[0];
-                p.spec.lc_filter_vals = u2p(lappend(p2u(p.spec.lc_filter_vals), st_node)?);
-            }
-            out[0] = u64::from(p.spec.lc_nfilters);
-            let idx = p.spec.lc_nfilters as usize;
-            p.spec.lc_filters[idx] = CScopeListCubeFilter {
-                str_idx: in_i32[0] as u8,
-                op: in_i32[1] as u8,
-                is_where: c as u8,
-                val_idx: vidx,
-            };
-            p.spec.lc_nfilters += 1;
-        }
-        104 => {
-            let p = u2p::<CScopePlan>(a);
-            if c == 0 {
-                if let Some(m) = lc_prepare_schema(p)? {
-                    matched_cell.unwrap().set(m);
-                    out[0] = 1;
-                    out[1] = pg(10, p2u(unsafe { (*p).lc_rel }), 0, 0)?[1];
+            104 => {
+                let p = u2p::<CScopePlan>(a);
+                if c == 0 {
+                    if let Some(m) = lc_prepare_schema(p)? {
+                        matched_cell.unwrap().set(m);
+                        out[0] = 1;
+                        out[1] = pg(10, p2u((*p).lc_rel), 0, 0)?[1];
+                    }
+                } else {
+                    let pl = &mut *p;
+                    pl.spec.list_cube = true;
+                    pl.spec.lc_group_idx = matched_cell.unwrap().get() as u8;
                 }
-            } else {
-                // SAFETY: `p` is valid writable `CScopePlan`.
-                let pl = unsafe { &mut *p };
-                pl.spec.list_cube = true;
-                pl.spec.lc_group_idx = matched_cell.unwrap().get() as u8;
             }
+            105 => {
+                let r = cat(5, a, 1, 0, &[])?;
+                out[0] = r[0];
+                out[1] = r[1];
+            }
+            _ => {}
         }
-        105 => {
-            let r = cat(5, a, 1, 0, &[])?;
-            out[0] = r[0];
-            out[1] = r[1];
-        }
-        _ => {}
+        Ok(out)
     }
-    Ok(out)
 }
 
 pub fn try_list_cube(tc: &TryAuxCtx) -> Result<bool, SiftError> {

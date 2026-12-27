@@ -129,7 +129,7 @@ pub unsafe extern "C" fn sift_agg_par_shareable(sp: *const CSiftAggSpec) -> bool
     }
 }
 
-unsafe fn wts_size(w: &CSiftScopeWeights) -> Result<usize, SiftError> {
+fn wts_size(w: &CSiftScopeWeights) -> Result<usize, SiftError> {
     // SAFETY: computes DSM space required for `ScopeWtsHdr` + variable-length entries.
     unsafe {
         let n = (w.mask as usize) + 1;

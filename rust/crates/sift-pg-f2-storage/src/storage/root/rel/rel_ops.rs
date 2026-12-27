@@ -39,8 +39,7 @@ use super::prims::{
 };
 
 pub extern "C" fn sift_f2_max_leaves() -> c_int {
-    // SAFETY: reads configured limit.
-    unsafe { sift_f2s3_relops_max_leaves() }
+    sift_f2s3_relops_max_leaves()
 }
 
 /// # Safety
@@ -63,23 +62,24 @@ pub unsafe extern "C" fn sift_f2_init_rel(
 /// Called by PostgreSQL XactCallback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
-    let items = PENDING_HASHES.with(|c| {
-        let mut v = c.borrow_mut();
-        if v.is_empty() {
-            return None;
-        }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let items = PENDING_HASHES.with(|c| {
+            let mut v = c.borrow_mut();
+            if v.is_empty() {
+                return None;
+            }
+            if event == XACT_EVENT_PRE_PREPARE {
+                return Some(Vec::new());
+            }
+            Some(core::mem::take(&mut *v))
+        });
+        let Some(list) = items else {
+            return;
+        };
         if event == XACT_EVENT_PRE_PREPARE {
-            return Some(Vec::new());
-        }
-        Some(core::mem::take(&mut *v))
-    });
-    let Some(list) = items else {
-        return;
-    };
-    if event == XACT_EVENT_PRE_PREPARE {
-        PENDING_HASHES.with(|c| c.borrow_mut().clear());
-        // SAFETY: raises PG error cleanly with no live Rust locals.
-        unsafe {
+            PENDING_HASHES.with(|c| c.borrow_mut().clear());
+
             pg_rs_call(ptr::null_mut(), |eb| {
                 run_ffi(eb, || {
                     Err(unsupported_err(
@@ -88,12 +88,10 @@ pub unsafe extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
                     ))
                 })
             });
+
+            return;
         }
-        return;
-    }
-    if event == XACT_EVENT_PRE_COMMIT {
-        // SAFETY: writes pending schema hashes newest-first, deduplicating by index OID.
-        unsafe {
+        if event == XACT_EVENT_PRE_COMMIT {
             pg_rs_call(ptr::null_mut(), |eb| {
                 run_ffi(eb, || {
                     let mut done = Vec::new();

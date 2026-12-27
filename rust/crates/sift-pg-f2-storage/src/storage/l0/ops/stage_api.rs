@@ -35,9 +35,7 @@ pub unsafe extern "C" fn sift_stage_host_staged(
     bytes: u64,
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        pg_result(ptr::null_mut(), || sift_r3_stage_host_staged(st, bytes));
-    }
+    unsafe { pg_result(ptr::null_mut(), || sift_r3_stage_host_staged(st, bytes)) };
 }
 
 /// # Safety

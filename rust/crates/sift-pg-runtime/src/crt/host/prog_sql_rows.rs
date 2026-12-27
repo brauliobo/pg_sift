@@ -23,28 +23,27 @@ pub(crate) unsafe fn sift_crt_progress_rows(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: phase visit + SRF init + visit rows.
-    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressSqlRows as i32) };
-    let mut rsi = ptr::null_mut();
-    st_try!(unsafe {
-        super::return_value(&mut rsi, |result| {
-            pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
-        })
-    });
-    let mut ctx = LegacyCtx {
-        rsi,
-        err,
-        status: SiftStatus::Ok,
-    };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        sift_r3_host_phase_visit(PhaseVisit::ProgressSqlRows as i32);
+        let mut rsi = ptr::null_mut();
+        st_try!(super::return_value(&mut rsi, |result| {
+            pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
+        }));
+        let mut ctx = LegacyCtx {
+            rsi,
+            err,
+            status: SiftStatus::Ok,
+        };
+
         sift_progress_visit(
             Some(legacy_visit_cb),
             (&raw mut ctx).cast(),
             ptr::null_mut(),
             ptr::null_mut(),
-        )
-    };
-    ctx.status
+        );
+        ctx.status
+    }
 }
 
 #[cfg(feature = "testing")]
@@ -54,49 +53,44 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
     out_rejected: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut inputs = [0u64; 128];
-    let mut rel = ptr::null_mut();
-    st_try!(unsafe {
-        super::return_value(&mut rel, |result| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut inputs = [0u64; 128];
+        let mut rel = ptr::null_mut();
+        st_try!(super::return_value(&mut rel, |result| {
             pg::sift_crt_pg_progress_open(u64::from(relid), inputs.as_mut_ptr().cast(), result, err)
-        })
-    });
-    let st = (|| -> SiftStatus {
-        let phase_id = unsafe { super::pg::sift_crt_pg_agg_phase() as c_int };
-        let res_id = unsafe { super::pg::sift_crt_pg_agg_resource() as c_int };
-        if count < 0 || count > (PROGRESS_HISTORY as c_int) + 1 {
-            return unsafe {
-                set_pg_err(
+        }));
+        let st = (|| -> SiftStatus {
+            let phase_id = super::pg::sift_crt_pg_agg_phase() as c_int;
+            let res_id = super::pg::sift_crt_pg_agg_resource() as c_int;
+            if count < 0 || count > (PROGRESS_HISTORY as c_int) + 1 {
+                return set_pg_err(
                     err,
                     ERRCODE_INVALID_PARAM,
                     "invalid progress frame count",
                     None,
                     None,
-                )
-            };
-        }
-        let mut idle = false;
-        unsafe {
-            sift_progress_test_state(&mut idle, ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
-        };
-        if unsafe { sift_r3_host_prog_test_off() } || !idle {
-            return unsafe {
-                set_pg_err(
+                );
+            }
+            let mut idle = false;
+
+            sift_progress_test_state(&mut idle, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+            if sift_r3_host_prog_test_off() || !idle {
+                return set_pg_err(
                     err,
                     ERRCODE_OBJECT_NOT_IN_PREREQ as u32,
                     "progress reporting must be enabled and idle",
                     None,
                     Some("Turn off sift.test_progress_off and finish any active operation."),
-                )
-            };
-        }
-        let mut stale = CProgressHandle::default();
-        let mut cur = CProgressHandle::default();
-        let mut ordinal: c_int = 0;
-        let mut before = 0u64;
-        let mut seq = 0u64;
-        let phase_count = unsafe { sift_r3_host_prog_phase_count() };
-        unsafe {
+                );
+            }
+            let mut stale = CProgressHandle::default();
+            let mut cur = CProgressHandle::default();
+            let mut ordinal: c_int = 0;
+            let mut before = 0u64;
+            let mut seq = 0u64;
+            let phase_count = sift_r3_host_prog_phase_count();
+
             sift_progress_build(rel, rel, c"scan".as_ptr());
             sift_progress_test_state(
                 ptr::null_mut(),
@@ -141,12 +135,12 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
             sift_progress_build_rows(9);
             sift_progress_build_end();
             *out_rejected = rejected;
-        }
-        SiftStatus::Ok
-    })();
-    // SAFETY: closes relation with AccessShareLock.
-    unsafe {
+
+            SiftStatus::Ok
+        })();
+
         super::leaf_q::prog_close_rel(rel.cast());
+
+        st
     }
-    st
 }

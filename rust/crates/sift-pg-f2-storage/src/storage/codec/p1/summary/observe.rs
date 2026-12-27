@@ -6,243 +6,231 @@ pub(super) fn p1_summary_observe_rowbuf_impl(
     sum: &mut CP1WorkerSummary,
     rb: &CRowBuf,
 ) -> Result<(), SiftError> {
-    if rb.n == 0 {
-        return Ok(());
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let old = unsafe { sift_r3_mcxt_switch(sum.cx) };
-    let res: Result<(), SiftError> = (|| {
-        sum.total_rows += rb.n as u64;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let f = unsafe { &*sum.f };
-        for c in 0..rb.ncols as usize {
-            // SAFETY: `sum.cols` holds `rb.ncols` entries; `rb` column arrays hold `nv` entries.
-            let (cs, nv, isnull_opt, tag_opt, is_key_leaf) = unsafe {
-                let cs = &mut *sum.cols.add(c);
-                let nv = rowbuf_values(rb, c);
-                let nu_p = *rb.isnull.add(c);
-                let tg_p = if rb.tag.is_null() {
-                    ptr::null()
-                } else {
-                    *rb.tag.add(c)
-                };
-                let kl = !f.key_leaf.is_null() && *f.key_leaf.add(c);
-                (
-                    cs,
-                    nv,
-                    if nu_p.is_null() {
-                        None
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if rb.n == 0 {
+            return Ok(());
+        }
+        let old = sift_r3_mcxt_switch(sum.cx);
+        let res: Result<(), SiftError> = (|| {
+            sum.total_rows += rb.n as u64;
+            let f = &*sum.f;
+            for c in 0..rb.ncols as usize {
+                let (cs, nv, isnull_opt, tag_opt, is_key_leaf) = {
+                    let cs = &mut *sum.cols.add(c);
+                    let nv = rowbuf_values(rb, c);
+                    let nu_p = *rb.isnull.add(c);
+                    let tg_p = if rb.tag.is_null() {
+                        ptr::null()
                     } else {
-                        Some(raw_slice(nu_p, nv as usize))
-                    },
-                    if tg_p.is_null() {
-                        None
-                    } else {
-                        Some(raw_slice(tg_p, nv as usize))
-                    },
-                    kl,
-                )
-            };
-            if !cs.has_exc && tag_opt.is_some_and(tags_have_exc) {
-                cs.has_exc = true;
-            }
-            if is_key_leaf {
-                scan_key_presence(
-                    isnull_opt,
-                    tag_opt,
-                    nv as usize,
-                    &mut cs.any_key_present,
-                    &mut cs.any_key_absent,
-                );
-            }
-            if cs.kind == (SIFT_CELL_INT as u8) {
-                // SAFETY: integer column `c` holds `nv` `i64` entries.
-                let iv = unsafe { raw_slice(*rb.i.add(c), nv as usize) };
-                let mut non_null = cs.non_null_count;
-                let mut has_range = cs.has_int_range;
-                let mut imin = cs.int_min;
-                let mut imax = cs.int_max;
-                let mut hll = cs.distinct_est_hll;
-                observe_int_col(
-                    iv,
-                    isnull_opt,
-                    nv as usize,
-                    &mut non_null,
-                    &mut has_range,
-                    &mut imin,
-                    &mut imax,
-                    &mut hll,
-                    |v| {
-                        if !cs.int_overflow && cs.group1 == 0 {
-                            p1_int_seen_add(cs, v);
-                        }
-                    },
-                );
-                cs.non_null_count = non_null;
-                cs.has_int_range = has_range;
-                cs.int_min = imin;
-                cs.int_max = imax;
-                cs.distinct_est_hll = hll;
-            } else if cs.kind == (SIFT_CELL_F8 as u8) {
-                // SAFETY: float8 column `c` holds `nv` entries; `f8_samp` holds `sample_cap` entries.
-                let (fv, samp) = unsafe {
+                        *rb.tag.add(c)
+                    };
+                    let kl = !f.key_leaf.is_null() && *f.key_leaf.add(c);
                     (
+                        cs,
+                        nv,
+                        if nu_p.is_null() {
+                            None
+                        } else {
+                            Some(raw_slice(nu_p, nv as usize))
+                        },
+                        if tg_p.is_null() {
+                            None
+                        } else {
+                            Some(raw_slice(tg_p, nv as usize))
+                        },
+                        kl,
+                    )
+                };
+                if !cs.has_exc && tag_opt.is_some_and(tags_have_exc) {
+                    cs.has_exc = true;
+                }
+                if is_key_leaf {
+                    scan_key_presence(
+                        isnull_opt,
+                        tag_opt,
+                        nv as usize,
+                        &mut cs.any_key_present,
+                        &mut cs.any_key_absent,
+                    );
+                }
+                if cs.kind == (SIFT_CELL_INT as u8) {
+                    let iv = raw_slice(*rb.i.add(c), nv as usize);
+                    let mut non_null = cs.non_null_count;
+                    let mut has_range = cs.has_int_range;
+                    let mut imin = cs.int_min;
+                    let mut imax = cs.int_max;
+                    let mut hll = cs.distinct_est_hll;
+                    observe_int_col(
+                        iv,
+                        isnull_opt,
+                        nv as usize,
+                        &mut non_null,
+                        &mut has_range,
+                        &mut imin,
+                        &mut imax,
+                        &mut hll,
+                        |v| {
+                            if !cs.int_overflow && cs.group1 == 0 {
+                                p1_int_seen_add(cs, v);
+                            }
+                        },
+                    );
+                    cs.non_null_count = non_null;
+                    cs.has_int_range = has_range;
+                    cs.int_min = imin;
+                    cs.int_max = imax;
+                    cs.distinct_est_hll = hll;
+                } else if cs.kind == (SIFT_CELL_F8 as u8) {
+                    let (fv, samp) = (
                         raw_slice(*rb.f.add(c), nv as usize),
                         raw_slice_mut(cs.f8_samp, cs.sample_cap as usize),
-                    )
-                };
-                observe_f8_reservoir(
-                    fv,
-                    isnull_opt,
-                    nv as usize,
-                    samp,
-                    &mut cs.nsamples,
-                    cs.sample_cap,
-                    &mut cs.seen,
-                    &mut cs.non_null_count,
-                    &mut sum.prng_state,
-                );
-            } else {
-                // SAFETY: string column `c` holds `nv` pointers and lengths.
-                let (sv, slen) = unsafe {
-                    (
+                    );
+                    observe_f8_reservoir(
+                        fv,
+                        isnull_opt,
+                        nv as usize,
+                        samp,
+                        &mut cs.nsamples,
+                        cs.sample_cap,
+                        &mut cs.seen,
+                        &mut cs.non_null_count,
+                        &mut sum.prng_state,
+                    );
+                } else {
+                    let (sv, slen) = (
                         raw_slice(*rb.s.add(c), nv as usize),
                         raw_slice(*rb.slen.add(c), nv as usize),
-                    )
-                };
-                let mut track_dict = !cs.dict_overflow && cs.hint == SIFT_CHINT_AUTO;
-                let mut step = if track_dict { 1 } else { (nv / 64).max(1) };
-                let mut samp_mask = if cs.non_null_count > 65536 && cs.nsamples >= cs.sample_cap {
-                    1023u32
-                } else {
-                    15u32
-                };
-                let mut fast = [-1i32; P1_FAST_SLOTS];
-                let use_fast = track_dict && nv >= 32;
-                let mut last_id = -1i32;
-                let mut last_len = 0u32;
-                let mut last_off = 0u32;
-                let mut ddata = cs.dict_bytes.data;
-                let mut i = 0u32;
-                while i < nv {
-                    let iu = i as usize;
-                    if !isnull_opt.is_some_and(|nu| nu[iu]) {
-                        let s = sv[iu];
-                        let len = slen[iu];
-                        cs.non_null_count += step as u64;
-                        cs.total_str_bytes += (len as u64) * (step as u64);
-                        if track_dict {
-                            // SAFETY: `s` holds `len` readable bytes when `len > 0`.
-                            let s_sl = unsafe { raw_slice(s.cast::<u8>(), len as usize) };
-                            let hit_mru = last_id >= 0
-                                && last_len == len
-                                && (len == 0
-                                    // SAFETY: `ddata + last_off` holds `len` readable bytes.
-                                    || unsafe {
-                                        raw_slice(ddata.add(last_off as usize).cast::<u8>(), len as usize)
-                                    } == s_sl);
-                            if hit_mru {
-                                // SAFETY: `last_id < cs.dict_n`.
-                                unsafe { *cs.dict_freq.add(last_id as usize) += 1 };
-                            } else {
-                                let slot = if use_fast {
-                                    p1_fast_str_slot(s, len)
+                    );
+                    let mut track_dict = !cs.dict_overflow && cs.hint == SIFT_CHINT_AUTO;
+                    let mut step = if track_dict { 1 } else { (nv / 64).max(1) };
+                    let mut samp_mask = if cs.non_null_count > 65536 && cs.nsamples >= cs.sample_cap
+                    {
+                        1023u32
+                    } else {
+                        15u32
+                    };
+                    let mut fast = [-1i32; P1_FAST_SLOTS];
+                    let use_fast = track_dict && nv >= 32;
+                    let mut last_id = -1i32;
+                    let mut last_len = 0u32;
+                    let mut last_off = 0u32;
+                    let mut ddata = cs.dict_bytes.data;
+                    let mut i = 0u32;
+                    while i < nv {
+                        let iu = i as usize;
+                        if !isnull_opt.is_some_and(|nu| nu[iu]) {
+                            let s = sv[iu];
+                            let len = slen[iu];
+                            cs.non_null_count += step as u64;
+                            cs.total_str_bytes += (len as u64) * (step as u64);
+                            if track_dict {
+                                let s_sl = raw_slice(s.cast::<u8>(), len as usize);
+                                let hit_mru = last_id >= 0
+                                    && last_len == len
+                                    && (len == 0
+                                        || raw_slice(
+                                            ddata.add(last_off as usize).cast::<u8>(),
+                                            len as usize,
+                                        ) == s_sl);
+                                if hit_mru {
+                                    *cs.dict_freq.add(last_id as usize) += 1;
                                 } else {
-                                    0
-                                };
-                                let fid = if use_fast { fast[slot] } else { -1 };
-                                let hit_fast = fid >= 0
-                                    // SAFETY: `fid < cs.dict_n`.
-                                    && unsafe {
+                                    let slot = if use_fast {
+                                        p1_fast_str_slot(s, len)
+                                    } else {
+                                        0
+                                    };
+                                    let fid = if use_fast { fast[slot] } else { -1 };
+                                    let hit_fast = fid >= 0 && {
                                         let flen = *cs.dict_len.add(fid as usize);
                                         flen == len
-                                            && (len == 0
-                                                || raw_slice(
-                                                    ddata
-                                                        .add(*cs.dict_off.add(fid as usize) as usize)
-                                                        .cast::<u8>(),
-                                                    len as usize,
-                                                ) == s_sl)
+                                                && (len == 0
+                                                    || raw_slice(
+                                                        ddata
+                                                            .add(*cs.dict_off.add(fid as usize)
+                                                                as usize)
+                                                            .cast::<u8>(),
+                                                        len as usize,
+                                                    ) == s_sl)
                                     };
-                                if hit_fast {
-                                    // SAFETY: `fid < cs.dict_n`.
-                                    unsafe {
+                                    if hit_fast {
                                         *cs.dict_freq.add(fid as usize) += 1;
                                         last_id = fid;
                                         last_len = len;
                                         last_off = *cs.dict_off.add(fid as usize);
-                                    }
-                                } else {
-                                    // SAFETY: `s` holds `len` readable bytes.
-                                    let h = unsafe {
-                                        sift_host_hash_bytes(s.cast::<u8>(), len as usize)
-                                    };
-                                    let mut is_new = false;
-                                    let id =
-                                        dict_set_insert_id(cs, s, len, h, 1, Some(&mut is_new))?;
-                                    if is_new || cs.dict_overflow {
-                                        hll_add(
-                                            &mut cs.distinct_est_hll,
-                                            fmix64(((h as u64) << 32) | (len as u64)),
-                                        );
-                                    }
-                                    if cs.dict_overflow {
-                                        track_dict = false;
-                                        step = (nv / 64).max(1);
                                     } else {
-                                        ddata = cs.dict_bytes.data;
-                                        last_id = id;
-                                        last_len = len;
-                                        // SAFETY: `id < cs.dict_n`.
-                                        last_off = unsafe { *cs.dict_off.add(id as usize) };
-                                        if use_fast {
-                                            fast[slot] = id;
+                                        let h = sift_host_hash_bytes(s.cast::<u8>(), len as usize);
+                                        let mut is_new = false;
+                                        let id = dict_set_insert_id(
+                                            cs,
+                                            s,
+                                            len,
+                                            h,
+                                            1,
+                                            Some(&mut is_new),
+                                        )?;
+                                        if is_new || cs.dict_overflow {
+                                            hll_add(
+                                                &mut cs.distinct_est_hll,
+                                                fmix64(((h as u64) << 32) | (len as u64)),
+                                            );
+                                        }
+                                        if cs.dict_overflow {
+                                            track_dict = false;
+                                            step = (nv / 64).max(1);
+                                        } else {
+                                            ddata = cs.dict_bytes.data;
+                                            last_id = id;
+                                            last_len = len;
+                                            last_off = *cs.dict_off.add(id as usize);
+                                            if use_fast {
+                                                fast[slot] = id;
+                                            }
                                         }
                                     }
                                 }
+                            } else {
+                                let h = sift_host_hash_bytes(s.cast::<u8>(), len as usize);
+                                hll_add(
+                                    &mut cs.distinct_est_hll,
+                                    fmix64(((h as u64) << 32) | (len as u64)),
+                                );
                             }
-                        } else {
-                            // SAFETY: `s` holds `len` readable bytes.
-                            let h = unsafe { sift_host_hash_bytes(s.cast::<u8>(), len as usize) };
-                            hll_add(
-                                &mut cs.distinct_est_hll,
-                                fmix64(((h as u64) << 32) | (len as u64)),
-                            );
-                        }
-                        if cs.sample_cap > 0 && (step > 1 || (i & samp_mask) == 0) {
-                            let tg = tag_opt.map_or(0, |t| t[iu]);
-                            observe_str_sample(&mut sum.prng_state, cs, s, len, tg)?;
-                            if cs.non_null_count > 65536 && cs.nsamples >= cs.sample_cap {
-                                samp_mask = 1023;
+                            if cs.sample_cap > 0 && (step > 1 || (i & samp_mask) == 0) {
+                                let tg = tag_opt.map_or(0, |t| t[iu]);
+                                observe_str_sample(&mut sum.prng_state, cs, s, len, tg)?;
+                                if cs.non_null_count > 65536 && cs.nsamples >= cs.sample_cap {
+                                    samp_mask = 1023;
+                                }
                             }
                         }
+                        i += step;
                     }
-                    i += step;
                 }
             }
-        }
-        if !sum.preagg_rb.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let prb = unsafe { &mut *sum.preagg_rb };
-            if (prb.n as u32) < sum.preagg_cap && (prb.mem_bytes as usize) < sum.preagg_mem_cap {
-                let step = (rb.n / 64).max(1);
-                let mut r = 0;
-                while r < rb.n
-                    && (prb.n as u32) < sum.preagg_cap
-                    && (prb.mem_bytes as usize) < sum.preagg_mem_cap
+            if !sum.preagg_rb.is_null() {
+                let prb = &mut *sum.preagg_rb;
+                if (prb.n as u32) < sum.preagg_cap && (prb.mem_bytes as usize) < sum.preagg_mem_cap
                 {
-                    unsafe { sift_r3_rowbuf_copy_row(prb, rb, r, FROZEN_TRANSACTION_ID, 0, 0) }?;
-                    r += step;
+                    let step = (rb.n / 64).max(1);
+                    let mut r = 0;
+                    while r < rb.n
+                        && (prb.n as u32) < sum.preagg_cap
+                        && (prb.mem_bytes as usize) < sum.preagg_mem_cap
+                    {
+                        sift_r3_rowbuf_copy_row(prb, rb, r, FROZEN_TRANSACTION_ID, 0, 0)?;
+                        r += step;
+                    }
                 }
             }
-        }
-        Ok(())
-    })();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
+            Ok(())
+        })();
+
         let _ = sift_r3_mcxt_switch(old);
+
+        res
     }
-    res
 }
 
 pub(super) fn p1_summary_serialize_impl(
@@ -379,22 +367,19 @@ pub(crate) fn rd_u64(p: &mut *const u8, end: *const u8) -> Result<u64, SiftError
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_p1_summary_free(sum: *mut CP1WorkerSummary) {
-    if sum.is_null() {
-        return;
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let sum = unsafe { &mut *sum };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let mut freed = unsafe { sift_r3_p1_ctx_mem_allocated(sum.cx) };
-    if !sum.preagg_rb.is_null() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        freed += unsafe { sift_r3_p1_ctx_mem_allocated((*sum.preagg_rb).cx.cast()) };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_rowbuf_free(sum.preagg_rb) };
-        sum.preagg_rb = ptr::null_mut();
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if sum.is_null() {
+            return;
+        }
+        let sum = &mut *sum;
+        let mut freed = sift_r3_p1_ctx_mem_allocated(sum.cx);
+        if !sum.preagg_rb.is_null() {
+            freed += sift_r3_p1_ctx_mem_allocated((*sum.preagg_rb).cx.cast());
+            sift_rowbuf_free(sum.preagg_rb);
+            sum.preagg_rb = ptr::null_mut();
+        }
+
         sift_r3_rb_ctx_delete(sum.cx);
         sift_r3_p1_mem_release_os(freed);
     }

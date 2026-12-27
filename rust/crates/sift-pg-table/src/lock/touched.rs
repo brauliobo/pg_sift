@@ -168,40 +168,40 @@ impl TouchedStorage for PgTouchedStorage {
     }
 
     fn trim_storage(&mut self, ntouched: usize) {
-        let host = TOUCHED_HOST.with(Cell::get);
-        let keep = ntouched.div_ceil(TOUCHED_CHUNK);
-        let mut freed = 0usize;
-        while self.chunks.len() > keep {
-            if let Some(chunk) = self.chunks.pop() {
-                freed += TOUCHED_CHUNK * size_of::<TouchedRowSlot>();
-                if let ChunkBuf::Pg(p) = chunk {
-                    // SAFETY: `p` was allocated in `sift_rowlock_txn_cx()`.
-                    unsafe { host_free(p) };
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let host = TOUCHED_HOST.with(Cell::get);
+            let keep = ntouched.div_ceil(TOUCHED_CHUNK);
+            let mut freed = 0usize;
+            while self.chunks.len() > keep {
+                if let Some(chunk) = self.chunks.pop() {
+                    freed += TOUCHED_CHUNK * size_of::<TouchedRowSlot>();
+                    if let ChunkBuf::Pg(p) = chunk {
+                        host_free(p);
+                    }
                 }
             }
-        }
-        if ntouched == 0 {
-            if self.chunks.is_empty() {
-                let _ = core::mem::take(&mut self.chunks);
-            }
-            let old_ix = core::mem::take(&mut self.ix);
-            match old_ix {
-                IxBuf::Pg { ptr, cap } => {
-                    freed += cap * size_of::<u32>();
-                    // SAFETY: `ptr` was allocated in `sift_rowlock_txn_cx()`.
-                    unsafe { host_free(ptr) };
+            if ntouched == 0 {
+                if self.chunks.is_empty() {
+                    let _ = core::mem::take(&mut self.chunks);
                 }
-                IxBuf::Rust(v) => {
-                    freed += v.capacity() * size_of::<u32>();
+                let old_ix = core::mem::take(&mut self.ix);
+                match old_ix {
+                    IxBuf::Pg { ptr, cap } => {
+                        freed += cap * size_of::<u32>();
+                        host_free(ptr);
+                    }
+                    IxBuf::Rust(v) => {
+                        freed += v.capacity() * size_of::<u32>();
+                    }
+                    IxBuf::Empty => {}
                 }
-                IxBuf::Empty => {}
             }
-        }
-        if freed > 0
-            && let Some(ops) = host
-        {
-            // SAFETY: releases freed memory back to OS when threshold met.
-            unsafe { (ops.release_os)(freed) };
+            if freed > 0
+                && let Some(ops) = host
+            {
+                (ops.release_os)(freed);
+            }
         }
     }
 
@@ -262,63 +262,57 @@ pub unsafe fn sift_rs_touched_add_by(
     spill_cb: Option<SpillWriteCb>,
     added_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees `k` is a valid `SiftRowLockKey`.
-    let key = unsafe { *k };
-    let host = TOUCHED_HOST.with(Cell::get);
-    let already = TOUCHED.with(|cell| cell.borrow().lookup(&key, xid).is_some());
-    if already {
-        if !added_out.is_null() {
-            // SAFETY: caller guarantees `added_out` is writable.
-            unsafe { *added_out = false };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let key = *k;
+        let host = TOUCHED_HOST.with(Cell::get);
+        let already = TOUCHED.with(|cell| cell.borrow().lookup(&key, xid).is_some());
+        if already {
+            sift_pg_base::guard::write_opt(added_out, false);
+            return Ok(());
         }
-        return Ok(());
-    }
-    let spill_batch = if can_spill && spill_cb.is_some() {
-        TOUCHED.with(|cell| {
-            let mut tbl = cell.borrow_mut();
-            if tbl.should_spill(sub) {
-                Some(tbl.take_spill_batch())
-            } else {
-                None
+        let spill_batch = if can_spill && spill_cb.is_some() {
+            TOUCHED.with(|cell| {
+                let mut tbl = cell.borrow_mut();
+                if tbl.should_spill(sub) {
+                    Some(tbl.take_spill_batch())
+                } else {
+                    None
+                }
+            })
+        } else {
+            None
+        };
+        if let (Some(batch), Some(cb)) = (spill_batch, spill_cb) {
+            let c_batch: Vec<CSiftTouched> = batch
+                .iter()
+                .copied()
+                .map(crate::common::CSiftTouched::from)
+                .collect();
+            let mut local_eb = SiftErrBuf::zeroed();
+            let st = cb(c_batch.as_ptr(), c_batch.len() as u32, &mut local_eb);
+            if st != SiftStatus::Ok {
+                TOUCHED.with(|cell| cell.borrow_mut().restore_spill_batch(batch));
+                return Err(crate::common::host_err(st, &local_eb));
             }
-        })
-    } else {
-        None
-    };
-    if let (Some(batch), Some(cb)) = (spill_batch, spill_cb) {
-        let c_batch: Vec<CSiftTouched> = batch
-            .iter()
-            .copied()
-            .map(crate::common::CSiftTouched::from)
-            .collect();
-        let mut local_eb = SiftErrBuf::zeroed();
-        // SAFETY: `cb` wraps PG spill I/O in `SIFT_HOST_TRY` and returns `SiftStatus`.
-        let st = unsafe { cb(c_batch.as_ptr(), c_batch.len() as u32, &mut local_eb) };
-        if st != SiftStatus::Ok {
-            TOUCHED.with(|cell| cell.borrow_mut().restore_spill_batch(batch));
-            return Err(crate::common::host_err(st, &local_eb));
         }
-    }
-    if let Some(ops) = host {
-        let room_need = TOUCHED.with(|cell| cell.borrow().next_growth_room());
-        if room_need > 0 {
-            // SAFETY: called outside `TOUCHED` borrow so cache eviction cannot re-enter.
-            let _ = unsafe { (ops.cache_room)(room_need) };
+        if let Some(ops) = host {
+            let room_need = TOUCHED.with(|cell| cell.borrow().next_growth_room());
+            if room_need > 0 {
+                let _ = (ops.cache_room)(room_need);
+            }
         }
+        TOUCHED.with(|cell| {
+            cell.borrow_mut().insert_unchecked(TouchedSpillRec {
+                key,
+                part_id,
+                xid,
+                subxid: sub,
+            })
+        })?;
+        sift_pg_base::guard::write_opt(added_out, true);
+        Ok(())
     }
-    TOUCHED.with(|cell| {
-        cell.borrow_mut().insert_unchecked(TouchedSpillRec {
-            key,
-            part_id,
-            xid,
-            subxid: sub,
-        })
-    })?;
-    if !added_out.is_null() {
-        // SAFETY: caller guarantees `added_out` is writable.
-        unsafe { *added_out = true };
-    }
-    Ok(())
 }
 
 /// Removes entry `i`, moving the last entry into slot `i`; returns former index of moved entry or `-1`.

@@ -69,122 +69,113 @@ fn block_label(kind: i32) -> &'static str {
 }
 
 unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let mut held = false;
-    let mut skip: c_int = 0;
-    // SAFETY: `sift_f2s3_chk_blocks_lock_try` uses `SIFT_HOST_TRY`.
-    let st = unsafe { sift_f2s3_chk_blocks_lock_try(rel, &mut held, &mut skip, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    if skip != 0 {
-        let why = match skip {
-            1 => c"the server is a standby, whose replay writes the relation",
-            2 => c"another session is writing the relation",
-            _ => c"maintenance is running on the relation",
-        };
-        // SAFETY: valid static C strings.
-        unsafe {
-            sift_f2s3_chk_blocks_notice(rel, c"the owners of its blocks".as_ptr(), why.as_ptr());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let mut held = false;
+        let mut skip: c_int = 0;
+        let st = sift_f2s3_chk_blocks_lock_try(rel, &mut held, &mut skip, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
         }
-        return Ok(());
-    }
-    let _lock = BlocksLockGuard { rel, held };
+        if skip != 0 {
+            let why = match skip {
+                1 => c"the server is a standby, whose replay writes the relation",
+                2 => c"another session is writing the relation",
+                _ => c"maintenance is running on the relation",
+            };
 
-    let mut readonly = false;
-    let mut leaks = false;
-    let mut complete = false;
-    let mut high_water = 0u32;
-    // SAFETY: `sift_f2s3_chk_blocks_fsm_prep_try` uses `SIFT_HOST_TRY`.
-    let st = unsafe {
-        sift_f2s3_chk_blocks_fsm_prep_try(
+            sift_f2s3_chk_blocks_notice(rel, c"the owners of its blocks".as_ptr(), why.as_ptr());
+
+            return Ok(());
+        }
+        let _lock = BlocksLockGuard { rel, held };
+
+        let mut readonly = false;
+        let mut leaks = false;
+        let mut complete = false;
+        let mut high_water = 0u32;
+        let st = sift_f2s3_chk_blocks_fsm_prep_try(
             rel,
             &mut readonly,
             &mut leaks,
             &mut complete,
             &mut high_water,
             &mut eb,
-        )
-    };
-    check_eb(st, &eb)?;
-    if readonly {
-        // SAFETY: valid static C strings.
-        unsafe {
+        );
+        check_eb(st, &eb)?;
+        if readonly {
             sift_f2s3_chk_blocks_notice(
                 rel,
                 c"the blocks that nothing names".as_ptr(),
                 c"the transaction is read-only".as_ptr(),
             );
-        }
-    } else if !leaks {
-        // SAFETY: valid static C strings.
-        unsafe {
+        } else if !leaks {
             sift_f2s3_chk_blocks_notice(
                 rel,
                 c"the blocks that nothing names".as_ptr(),
                 c"the orphan sweep is still pending".as_ptr(),
             );
         }
-    }
 
-    let mut wc = WalkCollect {
-        high_water,
-        seq: 0,
-        claims: Vec::new(),
-        oob: None,
-    };
-    let meta = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
-    let mut walk = crate::f2::manifest::rt_walk::CSiftF2BlockWalk::new(
-        rel,
-        meta,
-        block_claim_collect_cb,
-        (&raw mut wc).cast(),
-    );
-    walk.strict = true;
-    walk.walk_free = true;
-    walk.emit_pool = true;
-    let _ = unsafe { crate::f2::manifest::rt_walk::walk_blocks_inner(&mut walk)? };
-    if let Some((kind, start, nblocks)) = wc.oob {
-        return Err(corrupt_err(format!(
-            "A {} at block {start} holds {nblocks} blocks and the index was allocated only up to block {high_water}.",
-            block_label(kind),
-        )));
-    }
-    // SAFETY: bumps test counter under SIFT_TESTING.
-    unsafe { sift_f2s3_chk_test_bump(4, 1) };
-    wc.claims.sort_unstable_by_key(|x| (x.0, x.1));
-
-    let mut end = 0i64;
-    let mut first = -1i64;
-    let mut missing = 0i64;
-    let mut prev_kind = 0i32;
-    for (start, _seq, seg_end, kind) in wc.claims {
-        if start < end {
+        let mut wc = WalkCollect {
+            high_water,
+            seq: 0,
+            claims: Vec::new(),
+            oob: None,
+        };
+        let meta = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
+        let mut walk = crate::f2::manifest::rt_walk::CSiftF2BlockWalk::new(
+            rel,
+            meta,
+            block_claim_collect_cb,
+            (&raw mut wc).cast(),
+        );
+        walk.strict = true;
+        walk.walk_free = true;
+        walk.emit_pool = true;
+        let _ = crate::f2::manifest::rt_walk::walk_blocks_inner(&mut walk)?;
+        if let Some((kind, start, nblocks)) = wc.oob {
             return Err(corrupt_err(format!(
-                "Block {start} is named twice: as a {} and as a {}.",
-                block_label(prev_kind),
+                "A {} at block {start} holds {nblocks} blocks and the index was allocated only up to block {high_water}.",
                 block_label(kind),
             )));
         }
-        if start > end && first < 0 {
+        sift_f2s3_chk_test_bump(4, 1);
+        wc.claims.sort_unstable_by_key(|x| (x.0, x.1));
+
+        let mut end = 0i64;
+        let mut first = -1i64;
+        let mut missing = 0i64;
+        let mut prev_kind = 0i32;
+        for (start, _seq, seg_end, kind) in wc.claims {
+            if start < end {
+                return Err(corrupt_err(format!(
+                    "Block {start} is named twice: as a {} and as a {}.",
+                    block_label(prev_kind),
+                    block_label(kind),
+                )));
+            }
+            if start > end && first < 0 {
+                first = end;
+            }
+            missing += start - end;
+            end = seg_end;
+            prev_kind = kind;
+        }
+        let hw = i64::from(high_water);
+        if end < hw && first < 0 {
             first = end;
         }
-        missing += start - end;
-        end = seg_end;
-        prev_kind = kind;
+        missing += hw - end;
+        if complete && missing > 0 {
+            return Err(corrupt_err(format!(
+                "{missing} blocks below the high-water mark are named by no part, list, chain or free list, the first is block {first}.",
+            )));
+        }
+        sift_mem_trim_os();
+        Ok(())
     }
-    let hw = i64::from(high_water);
-    if end < hw && first < 0 {
-        first = end;
-    }
-    missing += hw - end;
-    if complete && missing > 0 {
-        return Err(corrupt_err(format!(
-            "{missing} blocks below the high-water mark are named by no part, list, chain or free list, the first is block {first}.",
-        )));
-    }
-    sift_mem_trim_os();
-    Ok(())
 }
 
 /// # Safety
@@ -192,7 +183,5 @@ unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_check_blocks(rel: *mut HostRel) {
     // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
-    unsafe {
-        pg_rs_call(rel, |eb| run_ffi(eb, || check_blocks_impl(rel)));
-    }
+    unsafe { pg_rs_call(rel, |eb| run_ffi(eb, || check_blocks_impl(rel))) };
 }

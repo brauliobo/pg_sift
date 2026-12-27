@@ -103,10 +103,8 @@ pub unsafe extern "C" fn sift_rs_parse_iso_date(p: *const u8, len: c_int, out: *
     let Some(day) = parse_iso_date(s) else {
         return false;
     };
-    if !out.is_null() {
-        // SAFETY: `out` is writable.
-        unsafe { *out = day };
-    }
+    // SAFETY: caller guarantees `out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(out, day) };
     true
 }
 

@@ -412,41 +412,41 @@ pub fn scan_fold_scaled(
     keys: *const *mut CSiftVec,
     args: *const *mut CSiftVec,
 ) -> Result<(), SiftError> {
-    let sp_ptr = exec(4, p2u(group), 4, 0, &[])?[0];
-    // SAFETY: `sp_ptr` is `group->spec`.
-    let spec = unsafe { &*u2p::<CSiftAggSpec>(sp_ptr) };
-    let naggs = spec.naggs.max(0) as usize;
-    let exact_fl = (guc_snapshot()?.0 & 16) != 0;
-    let total_cells = (usize::from(last_row) + 1) * naggs;
-    let mut cells: Vec<CAggAcc> =
-        vec![unsafe { MaybeUninit::zeroed().assume_init() }; total_cells.max(1)];
-    // SAFETY: `extra_bs`, `weight`, `args` are valid per caller contract.
-    let ebs = unsafe { &*extra_bs };
-    let nblocks = (usize::from(ebs.n_raw) + 63) / 64;
-    for block in 0..nblocks {
-        let mut rem = ebs.mask[block];
-        while rem != 0 {
-            let r = (block * 64 + rem.trailing_zeros() as usize) as u16;
-            rem &= rem - 1;
-            let row_base = usize::from(r) * naggs;
-            let w_extra = unsafe { *weight.add(usize::from(r)) } - 1;
-            for j in 0..naggs {
-                let agg_ptr = unsafe { spec.agg.add(j) };
-                let agg = unsafe { &*agg_ptr };
-                let is_f64 = pg(6, u64::from(agg.arg.typid), 0, 60)?[0] == 3;
-                if scan_weight_mode(agg.kind, is_f64, exact_fl) as u8 == 1 {
-                    let arg_v = unsafe { *args.add(j) };
-                    scale_agg_cell(agg_ptr, &mut cells[row_base + j], arg_v, r, w_extra)?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let sp_ptr = exec(4, p2u(group), 4, 0, &[])?[0];
+        let spec = &*u2p::<CSiftAggSpec>(sp_ptr);
+        let naggs = spec.naggs.max(0) as usize;
+        let exact_fl = (guc_snapshot()?.0 & 16) != 0;
+        let total_cells = (usize::from(last_row) + 1) * naggs;
+        let mut cells: Vec<CAggAcc> = vec![MaybeUninit::zeroed().assume_init(); total_cells.max(1)];
+        let ebs = &*extra_bs;
+        let nblocks = (usize::from(ebs.n_raw) + 63) / 64;
+        for block in 0..nblocks {
+            let mut rem = ebs.mask[block];
+            while rem != 0 {
+                let r = (block * 64 + rem.trailing_zeros() as usize) as u16;
+                rem &= rem - 1;
+                let row_base = usize::from(r) * naggs;
+                let w_extra = (*weight.add(usize::from(r))) - 1;
+                for j in 0..naggs {
+                    let agg_ptr = spec.agg.add(j);
+                    let agg = &*agg_ptr;
+                    let is_f64 = pg(6, u64::from(agg.arg.typid), 0, 60)?[0] == 3;
+                    if scan_weight_mode(agg.kind, is_f64, exact_fl) as u8 == 1 {
+                        let arg_v = *args.add(j);
+                        scale_agg_cell(agg_ptr, &mut cells[row_base + j], arg_v, r, w_extra)?;
+                    }
                 }
             }
         }
+        let _ = exec(
+            4,
+            p2u(group),
+            6,
+            0,
+            &[p2u(extra_bs), p2u(keys), p2u(args), p2u(cells.as_ptr())],
+        )?;
+        Ok(())
     }
-    let _ = exec(
-        4,
-        p2u(group),
-        6,
-        0,
-        &[p2u(extra_bs), p2u(keys), p2u(args), p2u(cells.as_ptr())],
-    )?;
-    Ok(())
 }

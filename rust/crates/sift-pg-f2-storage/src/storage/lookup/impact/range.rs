@@ -8,7 +8,6 @@ use sift_f2_derived::lookup::{
 };
 use sift_f2_part::lookup_cache::{PlanPayloadCache, rdep_range_has_hit};
 
-use crate::c_host::sift_host_free;
 use crate::guard::opt_slice;
 use crate::host::SiftDerivedListPart;
 use crate::host::sift_lookup_rdep_dirty_granules;
@@ -134,9 +133,7 @@ pub(super) unsafe fn plan_payload_range(
             e.rdep_dirty_bm.extend_from_slice(bm_slice);
             e.rdep_entity_stamp = es;
             e.rdep_lookup_stamp = ls;
-            if !tmp_bm.is_null() {
-                sift_host_free(tmp_bm);
-            }
+            sift_pg_base::guard::free_opt(tmp_bm);
             if !dirty.is_null() {
                 let b_cost = u64::from((*dirty).entity_ids.n + (*dirty).map_hashes.n) * 64
                     + u64::from(nchanged) * 4;

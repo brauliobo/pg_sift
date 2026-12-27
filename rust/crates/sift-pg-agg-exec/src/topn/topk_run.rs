@@ -140,7 +140,7 @@ impl Cand {
 }
 
 #[inline]
-unsafe fn refresh_count_bar(r: &CSiftAggTopKRun, bar: &mut CountBar) {
+fn refresh_count_bar(r: &CSiftAggTopKRun, bar: &mut CountBar) {
     let mut worst = 0u64;
     let mut worst_null = false;
     // SAFETY: queries heap worst item 0.
@@ -153,7 +153,7 @@ unsafe fn refresh_count_bar(r: &CSiftAggTopKRun, bar: &mut CountBar) {
 }
 
 #[inline]
-unsafe fn count_loses_n(r: &CSiftAggTopKRun, bar: &CountBar, n: i64) -> bool {
+fn count_loses_n(r: &CSiftAggTopKRun, bar: &CountBar, n: i64) -> bool {
     // SAFETY: reads `ntopk` and `topk_ties` from `r.spec`.
     let only = unsafe {
         let spec = &*r.spec;

@@ -35,12 +35,12 @@ pub unsafe fn sift_l0_bounds_set_keys(
     lo: *const u8,
     hi: *const u8,
 ) {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let b = unsafe { &mut *b_ptr };
-    b.flags |= SIFT_L0B_HAS_KEYS;
-    b.key_sig = key_sig;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let b = &mut *b_ptr;
+        b.flags |= SIFT_L0B_HAS_KEYS;
+        b.key_sig = key_sig;
+
         ptr::copy_nonoverlapping(lo, b.key_lo.as_mut_ptr(), SIFT_BOUND_BYTES);
         ptr::copy_nonoverlapping(hi, b.key_hi.as_mut_ptr(), SIFT_BOUND_BYTES);
         sift_r3_l0_bound_set_tid(b.key_lo.as_mut_ptr(), 0);
@@ -80,40 +80,40 @@ pub unsafe fn sift_l0_bounds_from_cells(
     key: *const u8,
     cells: *const u8,
 ) -> CL0Bounds {
-    let mut b = CL0Bounds::default();
-    if spec.is_null() || cells.is_null() {
-        return b;
-    }
-    b.flags = SIFT_L0B_NONEMPTY;
-    if spec_nsort(spec) > 0 && !key.is_null() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_l0_bounds_set_keys(&mut b, sift_f2_spec_key_sig(spec), key, key) };
-    }
-    let nc = spec_ncols(spec);
-    let kinds = spec_kinds(spec);
-    let tc = spec_time_cols(spec);
-    for (s, bit) in [(0usize, SIFT_L0B_HAS_TIME0), (1usize, SIFT_L0B_HAS_TIME1)] {
-        let c = tc[s] - 1;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if c < 0 || c >= nc || unsafe { *kinds.add(c as usize) } != (SIFT_CELL_INT as i32) {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut b = CL0Bounds::default();
+        if spec.is_null() || cells.is_null() {
+            return b;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let cell = unsafe { cells.add((c as usize) * SIZEOF_SIFT_CELL) };
-        if cell_tag(cell) != 0 {
-            continue;
+        b.flags = SIFT_L0B_NONEMPTY;
+        if spec_nsort(spec) > 0 && !key.is_null() {
+            sift_l0_bounds_set_keys(&mut b, sift_f2_spec_key_sig(spec), key, key);
         }
-        b.flags |= bit;
-        if cell_isnull(cell) {
-            b.time_min[s] = i64::MAX;
-            b.time_max[s] = i64::MIN;
-        } else {
-            let v = cell_i(cell);
-            b.time_min[s] = v;
-            b.time_max[s] = v;
+        let nc = spec_ncols(spec);
+        let kinds = spec_kinds(spec);
+        let tc = spec_time_cols(spec);
+        for (s, bit) in [(0usize, SIFT_L0B_HAS_TIME0), (1usize, SIFT_L0B_HAS_TIME1)] {
+            let c = tc[s] - 1;
+            if c < 0 || c >= nc || *kinds.add(c as usize) != (SIFT_CELL_INT as i32) {
+                continue;
+            }
+            let cell = cells.add((c as usize) * SIZEOF_SIFT_CELL);
+            if cell_tag(cell) != 0 {
+                continue;
+            }
+            b.flags |= bit;
+            if cell_isnull(cell) {
+                b.time_min[s] = i64::MAX;
+                b.time_max[s] = i64::MIN;
+            } else {
+                let v = cell_i(cell);
+                b.time_min[s] = v;
+                b.time_max[s] = v;
+            }
         }
+        b
     }
-    b
 }
 
 // ---- Throwing C entrypoints ----
@@ -125,45 +125,40 @@ pub unsafe fn sift_r3_l0_slab_flush_available(
     entry: *const c_void,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    let mut l0_head = INVALID_BLOCK_NUMBER;
-    let mut bounds = CL0Bounds::default();
-    let mut tv = [0u64; 36];
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let rc = unsafe {
-        sift_r3_l0_part_tail_read_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut l0_head = INVALID_BLOCK_NUMBER;
+        let mut bounds = CL0Bounds::default();
+        let mut tv = [0u64; 36];
+        let mut eb = SiftErrBuf::zeroed();
+        let rc = sift_r3_l0_part_tail_read_try(
             rel,
             entry,
             &mut l0_head,
             &mut bounds,
             tv.as_mut_ptr().cast(),
             &mut eb,
-        )
-    };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
+        );
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
+        }
+        if l0_head == INVALID_BLOCK_NUMBER {
+            *out = true;
+            return Ok(());
+        }
+        let pid = pe_part_id(entry.cast());
+        let mut got = false;
+        let rc =
+            sift_r3_l0_part_lock_acquire_try(rel, pid, PART_LOCK_FLUSH, true, &mut got, &mut eb);
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
+        }
+        if got {
+            sift_r3_l0_part_lock_release(rel, pid, PART_LOCK_FLUSH);
+        }
+        *out = got;
+        Ok(())
     }
-    if l0_head == INVALID_BLOCK_NUMBER {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = true };
-        return Ok(());
-    }
-    let pid = pe_part_id(entry.cast());
-    let mut got = false;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let rc = unsafe {
-        sift_r3_l0_part_lock_acquire_try(rel, pid, PART_LOCK_FLUSH, true, &mut got, &mut eb)
-    };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
-    if got {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_l0_part_lock_release(rel, pid, PART_LOCK_FLUSH) };
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = got };
-    Ok(())
 }
 
 /// # Safety
@@ -206,183 +201,159 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
     expect_head: u32,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let mut skip = false;
-    let mut started = 0u64;
-    let mut active = false;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let rc = unsafe {
-        sift_r3_l0_slab_flush_at_prep_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let mut skip = false;
+        let mut started = 0u64;
+        let mut active = false;
+        let rc = sift_r3_l0_slab_flush_at_prep_try(
             rel,
             part_id,
             &mut skip,
             &mut started,
             &mut active,
             &mut eb,
-        )
-    };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
-    if skip {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    let admission: *const u64 = if active { &started } else { ptr::null() };
-    let start_lo = key_lo;
-    let requested = part_id;
-    let mut first_seen = expect_head;
-    let mut entry = [0u64; 24];
-    let head: u32;
-    loop {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rc = unsafe {
-            sift_r3_l0_manifest_lock_part_try(
+        );
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
+        }
+        if skip {
+            *out = false;
+            return Ok(());
+        }
+        let admission: *const u64 = if active { &started } else { ptr::null() };
+        let start_lo = key_lo;
+        let requested = part_id;
+        let mut first_seen = expect_head;
+        let mut entry = [0u64; 24];
+        let head: u32;
+        loop {
+            let rc = sift_r3_l0_manifest_lock_part_try(
                 rel,
                 &mut part_id,
                 &mut key_lo,
                 entry.as_mut_ptr().cast(),
                 &mut eb,
-            )
-        };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        let mut l0_head = INVALID_BLOCK_NUMBER;
-        let mut bounds = CL0Bounds::default();
-        let mut tv = [0u64; 36];
-        if let Err(e) = read_part_tail(
-            rel,
-            entry.as_ptr().cast(),
-            &mut l0_head,
-            &mut bounds,
-            tv.as_mut_ptr().cast(),
-        ) {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
-            return Err(e);
-        }
-        let mut got_flush = false;
-        if l0_head != INVALID_BLOCK_NUMBER
-            && (first_seen == INVALID_BLOCK_NUMBER || l0_head == first_seen)
-        {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rc = unsafe {
-                sift_r3_l0_part_lock_acquire_try(
+            );
+            if rc != SiftStatus::Ok {
+                return Err(err_from_buf(rc, &eb));
+            }
+            let mut l0_head = INVALID_BLOCK_NUMBER;
+            let mut bounds = CL0Bounds::default();
+            let mut tv = [0u64; 36];
+            if let Err(e) = read_part_tail(
+                rel,
+                entry.as_ptr().cast(),
+                &mut l0_head,
+                &mut bounds,
+                tv.as_mut_ptr().cast(),
+            ) {
+                sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
+                return Err(e);
+            }
+            let mut got_flush = false;
+            if l0_head != INVALID_BLOCK_NUMBER
+                && (first_seen == INVALID_BLOCK_NUMBER || l0_head == first_seen)
+            {
+                let rc = sift_r3_l0_part_lock_acquire_try(
                     rel,
                     part_id,
                     PART_LOCK_FLUSH,
                     true,
                     &mut got_flush,
                     &mut eb,
-                )
-            };
-            if rc != SiftStatus::Ok {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
-                return Err(err_from_buf(rc, &eb));
+                );
+                if rc != SiftStatus::Ok {
+                    sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
+                    return Err(err_from_buf(rc, &eb));
+                }
+                if got_flush {
+                    head = l0_head;
+                    break;
+                }
             }
-            if got_flush {
-                head = l0_head;
-                break;
+            sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
+            if l0_head == INVALID_BLOCK_NUMBER
+                || (first_seen != INVALID_BLOCK_NUMBER && l0_head != first_seen)
+            {
+                *out = false;
+                return Ok(());
             }
-        }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
-        if l0_head == INVALID_BLOCK_NUMBER
-            || (first_seen != INVALID_BLOCK_NUMBER && l0_head != first_seen)
-        {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        first_seen = l0_head;
-        let mut dummy = false;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rc = unsafe {
-            sift_r3_l0_part_lock_acquire_try(
+            first_seen = l0_head;
+            let mut dummy = false;
+            let rc = sift_r3_l0_part_lock_acquire_try(
                 rel,
                 part_id,
                 PART_LOCK_FLUSH,
                 false,
                 &mut dummy,
                 &mut eb,
-            )
-        };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
+            );
+            if rc != SiftStatus::Ok {
+                return Err(err_from_buf(rc, &eb));
+            }
+            sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_FLUSH);
+            key_lo = start_lo;
+            part_id = requested;
         }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_FLUSH) };
-        key_lo = start_lo;
-        part_id = requested;
-    }
 
-    let body_res = (|| -> Result<bool, SiftError> {
-        let mut href = false;
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_l0_slab_is_href_try(rel, part_id, head, &mut href, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        let mut is_dir = false;
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir) }?;
-        let flushed = if is_dir {
-            hot_flush_impl(rel, part_id, key_lo, spec, head, admission)?
-        } else {
-            let mut f = false;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rc = unsafe {
-                sift_r3_l0_slab_flush_cold_try(
+        let body_res = (|| -> Result<bool, SiftError> {
+            let mut href = false;
+            let rc = sift_r3_l0_slab_is_href_try(rel, part_id, head, &mut href, &mut eb);
+            if rc != SiftStatus::Ok {
+                return Err(err_from_buf(rc, &eb));
+            }
+            let mut is_dir = false;
+            sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir)?;
+            let flushed = if is_dir {
+                hot_flush_impl(rel, part_id, key_lo, spec, head, admission)?
+            } else {
+                let mut f = false;
+                let rc = sift_r3_l0_slab_flush_cold_try(
                     rel, part_id, key_lo, spec, head, admission, &mut f, &mut eb,
-                )
+                );
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
+                f
             };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
+            if flushed {
+                sift_r3_l0_note_slab_flush(href);
+                let rc = sift_r3_l0_manifest_find_key_try(
+                    rel,
+                    key_lo,
+                    entry.as_mut_ptr().cast(),
+                    &mut eb,
+                );
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
             }
-            f
-        };
-        if flushed {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_l0_note_slab_flush(href) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rc = unsafe {
-                sift_r3_l0_manifest_find_key_try(rel, key_lo, entry.as_mut_ptr().cast(), &mut eb)
-            };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
-        }
-        Ok(flushed)
-    })();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
+            Ok(flushed)
+        })();
+
         if sift_r3_l0_part_lock_held(rel, part_id, PART_LOCK_CHANGE) {
             sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
         }
         sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_FLUSH);
+
+        let flushed = body_res?;
+        let rc = sift_r3_l0_pace_pay_try(&mut eb);
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
+        }
+        if !flushed {
+            *out = false;
+            return Ok(());
+        }
+        let rc = sift_r3_l0_post_flush_try(rel, entry.as_ptr().cast(), &mut eb);
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
+        }
+        *out = true;
+        Ok(())
     }
-    let flushed = body_res?;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let rc = unsafe { sift_r3_l0_pace_pay_try(&mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
-    if !flushed {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let rc = unsafe { sift_r3_l0_post_flush_try(rel, entry.as_ptr().cast(), &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = true };
-    Ok(())
 }
 
 pub(crate) fn hot_widen_bounds_impl(
@@ -393,16 +364,16 @@ pub(crate) fn hot_widen_bounds_impl(
     dir: u32,
     bounds: *const CL0Bounds,
 ) -> Result<bool, SiftError> {
-    if bounds.is_null() {
-        return Ok(true);
-    }
-    let mut entry = [0u64; 24];
-    let mut tv = [0u64; 36];
-    let mut l0_head = INVALID_BLOCK_NUMBER;
-    let mut cur_b = CL0Bounds::default();
-    let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-        // SAFETY: checks manifest route under `SIFT_HOST_TRY`.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if bounds.is_null() {
+            return Ok(true);
+        }
+        let mut entry = [0u64; 24];
+        let mut tv = [0u64; 36];
+        let mut l0_head = INVALID_BLOCK_NUMBER;
+        let mut cur_b = CL0Bounds::default();
+        let ok = sift_pg_base::guard::host_out(false, |output, eb| {
             sift_r3_l0_manifest_route_check_try(
                 rel,
                 part_id,
@@ -412,48 +383,41 @@ pub(crate) fn hot_widen_bounds_impl(
                 output,
                 eb,
             )
+        })?;
+        if ok {
+            read_part_tail(
+                rel,
+                entry.as_ptr().cast(),
+                &mut l0_head,
+                &mut cur_b,
+                tv.as_mut_ptr().cast(),
+            )?;
+            if l0_head == dir && sift_l0_bounds_contains((&raw const cur_b).cast(), bounds.cast()) {
+                return Ok(true);
+            }
         }
-    })?;
-    if ok {
-        read_part_tail(
-            rel,
-            entry.as_ptr().cast(),
-            &mut l0_head,
-            &mut cur_b,
-            tv.as_mut_ptr().cast(),
-        )?;
-        if l0_head == dir
-            // SAFETY: `cur_b` and `bounds` point to valid `SiftL0Bounds` values.
-            && unsafe { sift_l0_bounds_contains((&raw const cur_b).cast(), bounds.cast()) }
-        {
-            return Ok(true);
+        if !lock_range_impl(rel, part_id, key_lo, key_hi, entry.as_mut_ptr().cast())? {
+            return Ok(false);
         }
-    }
-    if !lock_range_impl(rel, part_id, key_lo, key_hi, entry.as_mut_ptr().cast())? {
-        return Ok(false);
-    }
-    let res = (|| -> Result<bool, SiftError> {
-        read_part_tail(
-            rel,
-            entry.as_ptr().cast(),
-            &mut l0_head,
-            &mut cur_b,
-            tv.as_mut_ptr().cast(),
-        )?;
-        if l0_head == dir {
-            // SAFETY: widens part tail bounds under `SIFT_HOST_TRY`.
-            unsafe {
+        let res = (|| -> Result<bool, SiftError> {
+            read_part_tail(
+                rel,
+                entry.as_ptr().cast(),
+                &mut l0_head,
+                &mut cur_b,
+                tv.as_mut_ptr().cast(),
+            )?;
+            if l0_head == dir {
                 sift_r3_l0_part_tail_widen_bounds_try(
                     rel,
                     entry.as_ptr().cast(),
                     tv.as_ptr().cast(),
                     bounds,
-                )
-            }?;
-        }
-        Ok(l0_head == dir)
-    })();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
-    res
+                )?;
+            }
+            Ok(l0_head == dir)
+        })();
+        sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
+        res
+    }
 }

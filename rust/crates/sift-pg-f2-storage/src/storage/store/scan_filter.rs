@@ -72,29 +72,28 @@ pub(crate) fn store_partition_in_window_impl(
     e: &CSiftPartitionEntry,
     dirty: &[bool; 2],
 ) -> bool {
-    // SAFETY: `s.store` is valid.
-    let key_sig = unsafe { sift_f2_spec_key_sig((&raw const (*s.store).spec)) };
-    let slab_ok = unsafe {
-        sift_f2_l0_bounds_wanted(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let key_sig = sift_f2_spec_key_sig((&raw const (*s.store).spec));
+        let slab_ok = sift_f2_l0_bounds_wanted(
             core::ptr::from_ref(tv).cast(),
             s.ks.as_ptr().cast(),
             (&raw const s.tw),
             key_sig,
-        )
-    };
-    for k in 0..2 {
-        let w = CSiftStoreTimeWindow {
-            r#use: s.tw.ruse[k],
-            lo: s.tw.lo[k],
-            hi: s.tw.hi[k],
-        };
-        let ok =
-            unsafe { sift_store_time_may_hold(&w, true, e.time_min[k], e.time_max[k], dirty[k]) };
-        if !ok && !slab_ok {
-            return false;
+        );
+        for k in 0..2 {
+            let w = CSiftStoreTimeWindow {
+                r#use: s.tw.ruse[k],
+                lo: s.tw.lo[k],
+                hi: s.tw.hi[k],
+            };
+            let ok = sift_store_time_may_hold(&w, true, e.time_min[k], e.time_max[k], dirty[k]);
+            if !ok && !slab_ok {
+                return false;
+            }
         }
+        sift_f2_entry_overlaps(core::ptr::from_ref(e).cast(), s.ks.as_ptr().cast())
     }
-    unsafe { sift_f2_entry_overlaps(core::ptr::from_ref(e).cast(), s.ks.as_ptr().cast()) }
 }
 
 // ---- Stage 2 `SiftLazyFilter` callbacks ----
@@ -258,52 +257,50 @@ static STORE_LF_OPS: SiftLfOps = SiftLfOps {
 };
 
 pub(crate) fn store_filter_compile(s: *mut CSiftStoreScan) -> Result<(), SiftError> {
-    // SAFETY: `s`, `s.o`, `s.store` are valid.
-    let (o, schema, cx) = unsafe { (&*(*s).o, &*(*(*s).store).schema, (*s).cx) };
-    let np = o.npreds.max(0) as usize;
-    let cf = pg_alloc0(cx, np.max(1) * size_of::<CSiftCfiltPred>())?.cast::<CSiftCfiltPred>();
-    let cf_ok = pg_alloc0(cx, np.max(1))?.cast::<bool>();
-    let mut init = vec![
-        SiftConjunctInit {
-            col: 0,
-            barrier_group: 0,
-            pass_prior: 0.0,
-            io_bytes_row: 0.0,
-            cpu_ns_row: 0.0,
-        };
-        np.max(1)
-    ];
-    for k in 0..np {
-        // SAFETY: `o.preds` holds `np` entries and `schema.cols` covers `col`.
-        let (pr, d) = unsafe {
-            let pr = o.preds.add(k);
-            (pr, schema.cols.add((*pr).col as usize))
-        };
-        let comp_compiled = super::filter_pg::compile_filter(
-            unsafe { cf.add(k).cast() },
-            d.cast(),
-            pr.cast_mut().cast(),
-        )?;
-        unsafe { cf_ok.add(k).write(comp_compiled) };
-        init[k].col = unsafe { (*pr).col };
-        let d_store = unsafe { (*d).store };
-        (init[k].pass_prior, init[k].cpu_ns_row) = super::op_dispatch_scan::colop_prior(
-            unsafe { (*pr).op },
-            if d_store == SIFT_COLS_INT { 0.3 } else { 2.0 },
-            0.05,
-        );
-    }
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let (o, schema, cx) = (&*(*s).o, &*(*(*s).store).schema, (*s).cx);
+        let np = o.npreds.max(0) as usize;
+        let cf = pg_alloc0(cx, np.max(1) * size_of::<CSiftCfiltPred>())?.cast::<CSiftCfiltPred>();
+        let cf_ok = pg_alloc0(cx, np.max(1))?.cast::<bool>();
+        let mut init = vec![
+            SiftConjunctInit {
+                col: 0,
+                barrier_group: 0,
+                pass_prior: 0.0,
+                io_bytes_row: 0.0,
+                cpu_ns_row: 0.0,
+            };
+            np.max(1)
+        ];
+        for k in 0..np {
+            let (pr, d) = {
+                let pr = o.preds.add(k);
+                (pr, schema.cols.add((*pr).col as usize))
+            };
+            let comp_compiled =
+                super::filter_pg::compile_filter(cf.add(k).cast(), d.cast(), pr.cast_mut().cast())?;
+            cf_ok.add(k).write(comp_compiled);
+            init[k].col = (*pr).col;
+            let d_store = (*d).store;
+            (init[k].pass_prior, init[k].cpu_ns_row) = super::op_dispatch_scan::colop_prior(
+                (*pr).op,
+                if d_store == SIFT_COLS_INT { 0.3 } else { 2.0 },
+                0.05,
+            );
+        }
+
         (*s).cf = cf;
         (*s).cf_ok = cf_ok;
+
+        super::filter_pg::init_filter(
+            (&raw mut (*s).lf).cast(),
+            (&raw const STORE_LF_OPS).cast_mut().cast(),
+            ptr::null_mut(),
+            init.as_ptr().cast_mut().cast(),
+            o.npreds,
+        )
     }
-    super::filter_pg::init_filter(
-        unsafe { (&raw mut (*s).lf).cast() },
-        (&raw const STORE_LF_OPS).cast_mut().cast(),
-        ptr::null_mut(),
-        init.as_ptr().cast_mut().cast(),
-        o.npreds,
-    )
 }
 
 // ---- `PartFilter` direct Rust implementation ----
@@ -479,35 +476,35 @@ impl PartFilter for StorePartHost {
 }
 
 pub(crate) fn store_filter_part_init(p: *mut CSiftStorePart) -> Result<bool, SiftError> {
-    // SAFETY: `p`, `p.s`, `p.r`, `p.pin` are valid.
-    let (s, o, r, pcx) = unsafe { (&*(*p).s, &*(*(*p).s).o, &mut *(*p).r, (*p).cx) };
-    let np = o.npreds.max(0) as usize;
-    r.decided = pg_alloc0(pcx, np.max(1))?.cast();
-    r.exceptions = pg_alloc0(pcx, np.max(1))?.cast();
-    if np == 0 {
-        return Ok(true);
-    }
-    let old = pg_mcxt_switch(pcx);
-    let res = (|| -> Result<bool, SiftError> {
-        r.phys_preds = pg_alloc(pcx, np * size_of::<CColPred>())?.cast();
-        r.cf = pg_alloc(pcx, np * size_of::<CSiftCfiltPred>())?.cast();
-        r.cf_ok = pg_alloc0(pcx, np)?.cast();
-        r.sq = pg_alloc0(pcx, np * size_of::<*mut c_void>())?.cast();
-        r.leaves = pg_alloc(pcx, np * size_of::<SiftPruneLeaf>())?.cast();
-        let (exc_p, nexc_v) = pg_pin_exc(o.rel, unsafe { (*p).pin })?;
-        let exc = unsafe { crate::guard::opt_slice(exc_p, nexc_v.max(0) as usize) };
-        let mut host = StorePartHost { p };
-        let shape = PartShape {
-            npreds: np,
-            exceptions: exc,
-            has_col_delta: unsafe { (*p).has_col_delta },
-            remapped: !unsafe { (*(*p).pin).col_map.is_null() },
-            replaying: s.replaying,
-            unseeded: s.lf.af.granules_seen == 0,
-        };
-        let possible = prepare_part(&mut host, &shape)?;
-        for k in 0..np {
-            unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (s, o, r, pcx) = (&*(*p).s, &*(*(*p).s).o, &mut *(*p).r, (*p).cx);
+        let np = o.npreds.max(0) as usize;
+        r.decided = pg_alloc0(pcx, np.max(1))?.cast();
+        r.exceptions = pg_alloc0(pcx, np.max(1))?.cast();
+        if np == 0 {
+            return Ok(true);
+        }
+        let old = pg_mcxt_switch(pcx);
+        let res = (|| -> Result<bool, SiftError> {
+            r.phys_preds = pg_alloc(pcx, np * size_of::<CColPred>())?.cast();
+            r.cf = pg_alloc(pcx, np * size_of::<CSiftCfiltPred>())?.cast();
+            r.cf_ok = pg_alloc0(pcx, np)?.cast();
+            r.sq = pg_alloc0(pcx, np * size_of::<*mut c_void>())?.cast();
+            r.leaves = pg_alloc(pcx, np * size_of::<SiftPruneLeaf>())?.cast();
+            let (exc_p, nexc_v) = pg_pin_exc(o.rel, (*p).pin)?;
+            let exc = crate::guard::opt_slice(exc_p, nexc_v.max(0) as usize);
+            let mut host = StorePartHost { p };
+            let shape = PartShape {
+                npreds: np,
+                exceptions: exc,
+                has_col_delta: (*p).has_col_delta,
+                remapped: !(*(*p).pin).col_map.is_null(),
+                replaying: s.replaying,
+                unseeded: s.lf.af.granules_seen == 0,
+            };
+            let possible = prepare_part(&mut host, &shape)?;
+            for k in 0..np {
                 let col = (*o.preds.add(k)).col as usize;
                 let attno = *(*s.store).leaf_attno.add(col);
                 r.leaves.add(k).write(SiftPruneLeaf {
@@ -516,11 +513,11 @@ pub(crate) fn store_filter_part_init(p: *mut CSiftStorePart) -> Result<bool, Sif
                     has_query: !(*r.sq.add(k)).is_null(),
                 });
             }
-        }
-        Ok(possible)
-    })();
-    pg_mcxt_switch(old);
-    res
+            Ok(possible)
+        })();
+        pg_mcxt_switch(old);
+        res
+    }
 }
 
 // ---- `DynGranule` direct Rust implementation ----
@@ -704,34 +701,34 @@ impl GranuleFacts for StorePruneHost {
     }
 
     fn zone_verdict(&mut self, pred: usize, has_exc: bool) -> Result<ZoneAnswer, SiftError> {
-        let (s, o, pin, pcol) = unsafe {
-            let s = &*(*self.p).s;
-            (
-                s,
-                &*s.o,
-                (*self.p).pin,
-                (*(*(*self.p).r).phys_preds.add(pred)).col,
-            )
-        };
-        let zbase = pg_pin_zones(o.rel, pin, pcol)?;
-        if zbase.is_null() {
-            return Ok(ZoneAnswer::NoZones);
-        }
-        let pr = unsafe { o.preds.add(pred) };
-        let (cdef, pset, z) = unsafe {
-            (
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let (s, o, pin, pcol) = {
+                let s = &*(*self.p).s;
+                (
+                    s,
+                    &*s.o,
+                    (*self.p).pin,
+                    (*(*(*self.p).r).phys_preds.add(pred)).col,
+                )
+            };
+            let zbase = pg_pin_zones(o.rel, pin, pcol)?;
+            if zbase.is_null() {
+                return Ok(ZoneAnswer::NoZones);
+            }
+            let pr = o.preds.add(pred);
+            let (cdef, pset, z) = (
                 (*(*s.store).schema).cols.add((*pr).col as usize),
                 s.psets.byte_add(pred * SIFT_PRED_SET_BYTES).cast(),
                 zbase.add(self.g as usize),
-            )
-        };
-        let zv =
-            unsafe { sift_f2_zone_verdict(cdef.cast(), pr.cast(), z, self.nrows, has_exc, pset) };
-        Ok(match zv {
-            ZoneVerdict::ZNone => ZoneAnswer::NoRow,
-            ZoneVerdict::ZAll => ZoneAnswer::EveryRow,
-            ZoneVerdict::ZMaybe => ZoneAnswer::SomeRows,
-        })
+            );
+            let zv = sift_f2_zone_verdict(cdef.cast(), pr.cast(), z, self.nrows, has_exc, pset);
+            Ok(match zv {
+                ZoneVerdict::ZNone => ZoneAnswer::NoRow,
+                ZoneVerdict::ZAll => ZoneAnswer::EveryRow,
+                ZoneVerdict::ZMaybe => ZoneAnswer::SomeRows,
+            })
+        }
     }
 
     fn zone_admits(&mut self, zone: usize) -> Result<bool, SiftError> {

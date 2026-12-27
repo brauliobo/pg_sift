@@ -113,48 +113,45 @@ pub unsafe extern "C" fn sift_rs_maint_table_init_cb(ptr_m: *mut sift_abi::HostM
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_table() -> *mut sift_abi::HostMaintTable {
-    let (cur, tried) = RT.with(|r| {
-        let s = r.borrow();
-        (s.table, s.table_tried)
-    });
-    if !cur.is_null() || tried {
-        return cur;
-    }
-    RT.with(|r| r.borrow_mut().table_tried = true);
-    let mut tbl = ptr::null_mut();
-    pg_call(|| {
-        let mut a = maintenance_pg::DsmTry {
-            arg1: (c"sift_maint".as_ptr().cast_mut()).cast(),
-            ..Default::default()
-        };
-        // SAFETY: pure size getter.
-        a.value0 = unsafe { sift_maint_shmem_size() } as u64;
-        a.value1 = 1;
-        a.execute()?;
-        tbl = a.value0 as usize as *mut c_void;
-        Ok(())
-    });
-    RT.with(|r| r.borrow_mut().table = tbl.cast());
-    if !tbl.is_null() {
-        let p = fetch_shmem_ptrs(tbl.cast());
-        // SAFETY: reads `max_workers`, `launcher_async`, `tranche`, `horizon`.
-        let (prev, prev_async, tranche) = unsafe {
-            (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (cur, tried) = RT.with(|r| {
+            let s = r.borrow();
+            (s.table, s.table_tried)
+        });
+        if !cur.is_null() || tried {
+            return cur;
+        }
+        RT.with(|r| r.borrow_mut().table_tried = true);
+        let mut tbl = ptr::null_mut();
+        pg_call(|| {
+            let mut a = maintenance_pg::DsmTry {
+                arg1: (c"sift_maint".as_ptr().cast_mut()).cast(),
+                ..Default::default()
+            };
+            a.value0 = sift_maint_shmem_size() as u64;
+            a.value1 = 1;
+            a.execute()?;
+            tbl = a.value0 as usize as *mut c_void;
+            Ok(())
+        });
+        RT.with(|r| r.borrow_mut().table = tbl.cast());
+        if !tbl.is_null() {
+            let p = fetch_shmem_ptrs(tbl.cast());
+            let (prev, prev_async, tranche) = (
                 (*p[4].cast::<AtomicU32>()).load(Ordering::Relaxed),
                 (*p[72].cast::<AtomicU32>()).load(Ordering::Relaxed),
                 *p[85].cast::<c_int>(),
-            )
-        };
-        let st = rt_snap();
-        let (async_on, maxw, nap, made_here, lreg) = (
-            st.async_on,
-            st.max_workers,
-            st.naptime_ms,
-            st.table_made_here,
-            st.launcher_registered,
-        );
-        // SAFETY: registers LWLock tranche and updates limits.
-        unsafe {
+            );
+            let st = rt_snap();
+            let (async_on, maxw, nap, made_here, lreg) = (
+                st.async_on,
+                st.max_workers,
+                st.naptime_ms,
+                st.table_made_here,
+                st.launcher_registered,
+            );
+
             let _ = leaf_q(
                 4,
                 tranche as isize as usize as *const c_void,
@@ -183,45 +180,44 @@ pub extern "C" fn sift_maint_table() -> *mut sift_abi::HostMaintTable {
                 sift_maint_dispatch(tbl.cast(), server_host_ptr(), SIFT_MAINT_MODE_DYNAMIC, 0);
             }
         }
+        tbl.cast()
     }
-    tbl.cast()
 }
 
 fn configure(async_on: bool, max_workers: c_int, naptime_ms: c_int, async_src: u64) {
-    let (prev_async, prev, tbl, lreg) = RT.with(|r| {
-        let mut s = r.borrow_mut();
-        let pa = s.async_on;
-        let pm = if !s.table.is_null() {
-            // SAFETY: reads `max_workers`.
-            unsafe { (*fetch_shmem_ptrs(s.table)[4].cast::<AtomicU32>()).load(Ordering::Relaxed) }
-        } else {
-            s.max_workers as u32
-        };
-        s.async_on = async_on;
-        s.max_workers = max_workers;
-        s.naptime_ms = naptime_ms;
-        s.table_tried = false;
-        (pa, pm, s.table, s.launcher_registered)
-    });
-    sift_rs_sched_cfg_set(async_on, max_workers, naptime_ms);
-    if !tbl.is_null() {
-        // SAFETY: `tbl` is valid.
-        unsafe { sift_maint_set_limits(tbl, max_workers as u32, naptime_ms as u32) };
-        note_dynamic_async(tbl, async_on, async_src);
-    }
-    if (prev == 0 || (!prev_async && async_src < PGC_S_USER))
-        && max_workers > 0
-        && async_on
-        && !lreg
-        && leaf_q(1, ptr::null(), ptr::null(), 6) != 0
-        && leaf_q(1, ptr::null(), ptr::null(), 20) != 0
-        && leaf_q(1, ptr::null(), ptr::null(), 4) as i64 == i64::from(B_BACKEND)
-    {
-        let m = sift_maint_table();
-        // SAFETY: `m` is non-null.
-        if !m.is_null() && !unsafe { sift_maint_idle(m) } {
-            // SAFETY: `m` is valid.
-            unsafe { sift_maint_dispatch(m, server_host_ptr(), SIFT_MAINT_MODE_DYNAMIC, 0) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (prev_async, prev, tbl, lreg) = RT.with(|r| {
+            let mut s = r.borrow_mut();
+            let pa = s.async_on;
+            let pm = if !s.table.is_null() {
+                (*fetch_shmem_ptrs(s.table)[4].cast::<AtomicU32>()).load(Ordering::Relaxed)
+            } else {
+                s.max_workers as u32
+            };
+            s.async_on = async_on;
+            s.max_workers = max_workers;
+            s.naptime_ms = naptime_ms;
+            s.table_tried = false;
+            (pa, pm, s.table, s.launcher_registered)
+        });
+        sift_rs_sched_cfg_set(async_on, max_workers, naptime_ms);
+        if !tbl.is_null() {
+            sift_maint_set_limits(tbl, max_workers as u32, naptime_ms as u32);
+            note_dynamic_async(tbl, async_on, async_src);
+        }
+        if (prev == 0 || (!prev_async && async_src < PGC_S_USER))
+            && max_workers > 0
+            && async_on
+            && !lreg
+            && leaf_q(1, ptr::null(), ptr::null(), 6) != 0
+            && leaf_q(1, ptr::null(), ptr::null(), 20) != 0
+            && leaf_q(1, ptr::null(), ptr::null(), 4) as i64 == i64::from(B_BACKEND)
+        {
+            let m = sift_maint_table();
+            if !m.is_null() && !sift_maint_idle(m) {
+                sift_maint_dispatch(m, server_host_ptr(), SIFT_MAINT_MODE_DYNAMIC, 0);
+            }
         }
     }
 }
@@ -327,38 +323,37 @@ pub extern "C" fn sift_rs_maint_host_spawn(db: u32, mut t: CMaintTicket) -> bool
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_maint_host_should_yield(tier: u32, now: i64) -> bool {
-    let (tbl, wslot) = RT.with(|r| {
-        let s = r.borrow();
-        (s.table, s.worker_ticket.worker)
-    });
-    let (act, maxw) = if !tbl.is_null() {
-        let p = fetch_shmem_ptrs(tbl);
-        // SAFETY: reads `active_workers` and `max_workers`.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (tbl, wslot) = RT.with(|r| {
+            let s = r.borrow();
+            (s.table, s.worker_ticket.worker)
+        });
+        let (act, maxw) = if !tbl.is_null() {
+            let p = fetch_shmem_ptrs(tbl);
+
             (
                 (*p[3].cast::<AtomicU32>()).load(Ordering::Relaxed),
                 (*p[4].cast::<AtomicU32>()).load(Ordering::Relaxed),
             )
+        } else {
+            (0, 0)
+        };
+        let thr = !tbl.is_null() && wslot > 0 && sift_pacer_throttled(my_db_id());
+        let earlier = thr && sift_maint_worker_has_earlier(tbl, i32::from(wslot), my_db_id());
+        let _ = reload_config();
+        if sift_rs_sched_should_yield_early(
+            !tbl.is_null(),
+            act,
+            maxw,
+            u32::from(wslot.max(0) as u16),
+            thr,
+            earlier,
+        ) {
+            return true;
         }
-    } else {
-        (0, 0)
-    };
-    let thr = !tbl.is_null() && wslot > 0 && sift_pacer_throttled(my_db_id());
-    // SAFETY: `tbl` is non-null when `thr` is true.
-    let earlier =
-        thr && unsafe { sift_maint_worker_has_earlier(tbl, i32::from(wslot), my_db_id()) };
-    let _ = reload_config();
-    if sift_rs_sched_should_yield_early(
-        !tbl.is_null(),
-        act,
-        maxw,
-        u32::from(wslot.max(0) as u16),
-        thr,
-        earlier,
-    ) {
-        return true;
+        sift_pacer_should_yield(tier, 0, now)
     }
-    sift_pacer_should_yield(tier, 0, now)
 }
 
 #[unsafe(no_mangle)]

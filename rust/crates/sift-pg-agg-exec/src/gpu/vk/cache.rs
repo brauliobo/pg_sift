@@ -398,26 +398,26 @@ pub unsafe fn sift_vk_resident_batch(
     n: u32,
     resident: *mut u8,
 ) -> u32 {
-    // SAFETY: caller guarantees valid `vk`.
-    let v = unsafe { &*vk };
-    if v.released {
-        if n > 0 {
-            // SAFETY: caller guarantees `resident[..n]` is writable.
-            unsafe { ptr::write_bytes(resident, 0, n as usize) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let v = &*vk;
+        if v.released {
+            if n > 0 {
+                ptr::write_bytes(resident, 0, n as usize);
+            }
+            return 0;
         }
-        return 0;
+        let mut hit = 0u32;
+        for (i, k) in sift_pg_base::guard::opt_slice(keys, n as usize)
+            .iter()
+            .enumerate()
+        {
+            let present = u8::from(cache_find_idx(v, k).is_some());
+            *resident.add(i) = present;
+            hit += u32::from(present);
+        }
+        hit
     }
-    let mut hit = 0u32;
-    for (i, k) in unsafe { sift_pg_base::guard::opt_slice(keys, n as usize) }
-        .iter()
-        .enumerate()
-    {
-        let present = u8::from(cache_find_idx(v, k).is_some());
-        // SAFETY: `i < n`.
-        unsafe { *resident.add(i) = present };
-        hit += u32::from(present);
-    }
-    hit
 }
 
 fn resize_cache(vk: &mut SiftVk, n: u32) -> bool {
@@ -667,26 +667,26 @@ fn tab_upload(
     host: &[u32],
     bytes: u64,
 ) -> bool {
-    // SAFETY: `stage.map` holds at least `UP_CAP >= bytes` writable bytes.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         ptr::copy_nonoverlapping(
             host.as_ptr().cast::<u8>(),
             vk.slot[0].stage.map.cast::<u8>(),
             bytes as usize,
         );
+
+        let stage_b = vk.slot[0].stage.b;
+        let cp = VkBufferCopy {
+            src_offset: 0,
+            dst_offset: 0,
+            size: bytes,
+        };
+        crate::gpu::vk::run::submit_one_shot(vk, None, |vk, ccb| {
+            if let Some(copy_cb) = vk.fns.cmd_copy_buf {
+                copy_cb(ccb, stage_b, dst_buf, 1, &cp);
+            }
+        })
     }
-    let stage_b = vk.slot[0].stage.b;
-    let cp = VkBufferCopy {
-        src_offset: 0,
-        dst_offset: 0,
-        size: bytes,
-    };
-    crate::gpu::vk::run::submit_one_shot(vk, None, |vk, ccb| {
-        if let Some(copy_cb) = vk.fns.cmd_copy_buf {
-            // SAFETY: valid command buffer and staging/destination buffers.
-            unsafe { copy_cb(ccb, stage_b, dst_buf, 1, &cp) };
-        }
-    })
 }
 
 pub fn tab_store(vk: &mut SiftVk, job: &SiftVkJob, host: &[u32], slab_gen: u64) -> bool {

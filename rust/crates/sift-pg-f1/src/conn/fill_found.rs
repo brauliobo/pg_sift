@@ -26,8 +26,7 @@ unsafe extern "C" {
 }
 
 pub fn sift_fill_list_limit() -> usize {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_maint_work_mem_kb`.
-    (unsafe { sift_r3_scope_maint_work_mem_kb() }) * 1024 / 8
+    (sift_r3_scope_maint_work_mem_kb()) * 1024 / 8
 }
 
 /// Pure C-ABI export for `sift_conn_probe_cheaper_than`.
@@ -60,20 +59,17 @@ pub unsafe fn sift_rs_conn_stale_one(
     st: *const SiftConnStampC,
     stale_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `st` is valid and within bounds per caller contract.
-    let sr = unsafe { *st };
-    if sr.lineage != now_lineage {
-        // SAFETY: `stale_out` is valid and within bounds per caller contract.
-        unsafe { *stale_out = true };
-        return Ok(());
-    }
-    // SAFETY: `sift_col_connect_refresh_pct` is a single-threaded PostgreSQL backend global.
-    let pct = unsafe { sift_col_connect_refresh_pct };
-    let limit = rows * f64::from(pct) / 100.0;
-    let mut keys = SiftConnKeysC::default();
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `conn_changed_impl`, `null_mut`.
-    let why = unsafe {
-        conn_changed_impl(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sr = *st;
+        if sr.lineage != now_lineage {
+            *stale_out = true;
+            return Ok(());
+        }
+        let pct = sift_col_connect_refresh_pct;
+        let limit = rows * f64::from(pct) / 100.0;
+        let mut keys = SiftConnKeysC::default();
+        let why = conn_changed_impl(
             heap,
             pindex.cast(),
             &sr,
@@ -83,28 +79,24 @@ pub unsafe fn sift_rs_conn_stale_one(
             2,
             ptr::null_mut(),
             &mut keys,
-        )?
-    };
-    if why != SIFT_CONN_OK {
-        // SAFETY: `stale_out` is valid and within bounds per caller contract.
-        unsafe { *stale_out = true };
-        return Ok(());
+        )?;
+        if why != SIFT_CONN_OK {
+            *stale_out = true;
+            return Ok(());
+        }
+        let mut inserted = 0u64;
+        let ins = if (sr.reserved & SIFT_CONN_STAMP_CLEAN) == 0
+            && sift_r3_conn_stamp_inserted_since(&sr, horizon, &mut inserted)
+        {
+            inserted.saturating_sub(keys.nkept)
+        } else {
+            0
+        };
+        let changed = u64::from(keys.n) + ins;
+        sift_conn_keys_free(&mut keys);
+        *stale_out = (changed as f64) >= limit;
+        Ok(())
     }
-    let mut inserted = 0u64;
-    let ins = if (sr.reserved & SIFT_CONN_STAMP_CLEAN) == 0
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_stamp_inserted_since`.
-            && unsafe { sift_r3_conn_stamp_inserted_since(&sr, horizon, &mut inserted) }
-    {
-        inserted.saturating_sub(keys.nkept)
-    } else {
-        0
-    };
-    let changed = u64::from(keys.n) + ins;
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_conn_keys_free`.
-    unsafe { sift_conn_keys_free(&mut keys) };
-    // SAFETY: `stale_out` is valid and within bounds per caller contract.
-    unsafe { *stale_out = (changed as f64) >= limit };
-    Ok(())
 }
 
 /// # Safety
@@ -116,63 +108,54 @@ pub unsafe fn sift_rs_conn_found_proof(
     clean: *mut bool,
     why_out: *mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_col_dir_read`, `null`.
-    let dir: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_rs_col_dir_read(index, 0, false, ptr::null(), output, err)
-    })?;
-    // SAFETY: `oldest` is valid and within bounds per caller contract.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let dir: *mut c_void = host_out(ptr::null_mut(), |output, err| {
+            sift_rs_col_dir_read(index, 0, false, ptr::null(), output, err)
+        })?;
+
         *oldest = SiftConnStampC::default();
         *clean = true;
-    }
-    let mut nsegs: c_int = 0;
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_segs`.
-    let segs = unsafe { sift_r3_dir_segs(dir, &mut nsegs) };
-    let n = nsegs.max(0) as usize;
-    for i in 0..n {
-        let mut is_wbuf = false;
-        let mut rows = 0u64;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_wbuf_rows`.
-        unsafe { sift_r3_conn_wbuf_rows(index, segs.add(i), &mut is_wbuf, &mut rows) }?;
-        if is_wbuf && rows > 0 {
-            // SAFETY: `why_out` is valid and within bounds per caller contract.
-            unsafe { *why_out = c"write buffer".as_ptr() };
-            return Ok(());
+
+        let mut nsegs: c_int = 0;
+        let segs = sift_r3_dir_segs(dir, &mut nsegs);
+        let n = nsegs.max(0) as usize;
+        for i in 0..n {
+            let mut is_wbuf = false;
+            let mut rows = 0u64;
+            sift_r3_conn_wbuf_rows(index, segs.add(i), &mut is_wbuf, &mut rows)?;
+            if is_wbuf && rows > 0 {
+                *why_out = c"write buffer".as_ptr();
+                return Ok(());
+            }
         }
-    }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.
-    let cur = unsafe { sift_r3_mcxt_current() };
-    let mut old_st = SiftConnStampC::default();
-    let mut all_clean = true;
-    let mut why: *const c_char = ptr::null();
-    for e in unsafe { sift_pg_base::guard::opt_slice(segs, n) } {
-        if e.kind != SIFT_SEG_IMMUTABLE {
-            continue;
+        let cur = sift_r3_mcxt_current();
+        let mut old_st = SiftConnStampC::default();
+        let mut all_clean = true;
+        let mut why: *const c_char = ptr::null();
+        for e in sift_pg_base::guard::opt_slice(segs, n) {
+            if e.kind != SIFT_SEG_IMMUTABLE {
+                continue;
+            }
+            let seg: *mut SiftColSegmentC = cseg_open_impl(index, e, cur)?;
+            let st = if c < (*seg).nconn {
+                (*seg).conn[c as usize]
+            } else {
+                SiftConnStampC::default()
+            };
+            cseg_close_impl(seg)?;
+            all_clean &= (st.reserved & SIFT_CONN_STAMP_CLEAN) != 0;
+            if st.lineage == 0 {
+                why = c"segment without stamp".as_ptr();
+                break;
+            } else if old_st.lineage != 0 && old_st.lineage != st.lineage {
+                why = c"stamps of two journals".as_ptr();
+                break;
+            } else if old_st.lineage == 0 || (st.xmin.wrapping_sub(old_st.xmin) as i32) < 0 {
+                old_st = st;
+            }
         }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_open_impl`.
-        let seg: *mut SiftColSegmentC = unsafe { cseg_open_impl(index, e, cur)? };
-        // SAFETY: `seg` is valid and non-null per caller contract.
-        let st = if c < unsafe { (*seg).nconn } {
-            // SAFETY: `seg` is valid and non-null per caller contract.
-            unsafe { (*seg).conn[c as usize] }
-        } else {
-            SiftConnStampC::default()
-        };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_close_impl`.
-        unsafe { cseg_close_impl(seg)? };
-        all_clean &= (st.reserved & SIFT_CONN_STAMP_CLEAN) != 0;
-        if st.lineage == 0 {
-            why = c"segment without stamp".as_ptr();
-            break;
-        } else if old_st.lineage != 0 && old_st.lineage != st.lineage {
-            why = c"stamps of two journals".as_ptr();
-            break;
-        } else if old_st.lineage == 0 || (st.xmin.wrapping_sub(old_st.xmin) as i32) < 0 {
-            old_st = st;
-        }
-    }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null`.
-    unsafe {
+
         *oldest = old_st;
         *clean = all_clean;
         *why_out = if !why.is_null() {
@@ -182,6 +165,7 @@ pub unsafe fn sift_rs_conn_found_proof(
         } else {
             ptr::null()
         };
+
+        Ok(())
     }
-    Ok(())
 }

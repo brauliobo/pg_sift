@@ -206,110 +206,104 @@ pub unsafe fn sift_flip7_jsonb_shred_row_fill(
     rc: *mut c_void,
     text_out: &mut *const c_char,
 ) -> bool {
-    let old = unsafe { sift_cpg_mcxt_switch(mcxt) };
-    let sh = unsafe { &mut *sh_p.cast::<CSiftShred>() };
-    let saved_limits = sh.limits;
-    let saved_pay = sh.pay_fn;
-    *text_out = ptr::null();
-    if !rc.is_null() {
-        sh.limits.max_elems = saved_limits.max_elems.max(SIFT_SHRED_RECHECK_ELEMS);
-        sh.limits.max_bytes = saved_limits.max_bytes.max(SIFT_SHRED_RECHECK_BYTES);
-        sh.pay_fn = None;
-    }
-    let mut eb = SiftErrBuf::default();
-    let mut ok = true;
-    if !rc.is_null() {
-        unsafe { sift_shred_recheck_begin(rc.cast::<CSiftShredRecheck>()) };
-    }
-    if unsafe { crate::guard::run_ffi(&mut eb, || sift_rs_shred_begin(sh)) } != SiftStatus::Ok {
-        ok = false;
-    }
-    let mut entered = false;
-    if ok
-        && unsafe {
-            crate::guard::run_ffi(&mut eb, || sift_rs_shred_enter(sh, false, &mut entered))
-        } != SiftStatus::Ok
-    {
-        ok = false;
-    }
-    if ok {
-        unsafe { sift_shred_in_row(sh) };
-        for i in 0..natts as usize {
-            if unsafe { !*has_leaves.add(i) || *isnull.add(i) } {
-                continue;
-            }
-            let nm = unsafe { *names.add(i) };
-            let mut k = SIFT_SHRED_SKIP;
-            let nmlen = unsafe { core::ffi::CStr::from_ptr(nm) }.to_bytes().len() as c_int;
-            if unsafe {
-                crate::guard::run_ffi(&mut eb, || sift_rs_shred_key(sh, nm, nmlen, &mut k))
-            } != SiftStatus::Ok
-            {
-                ok = false;
-                break;
-            }
-            if k == SIFT_SHRED_SKIP {
-                continue;
-            }
-            sh.ev = ptr::null();
-            let dc_b0: bool = unsafe { *is_array.add(i) };
-            let mut dc_res = ptr::null_mut();
-            if unsafe {
-                values::sift_cm_jsonb_shred_row_fill(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let old = sift_cpg_mcxt_switch(mcxt);
+        let sh = &mut *sh_p.cast::<CSiftShred>();
+        let saved_limits = sh.limits;
+        let saved_pay = sh.pay_fn;
+        *text_out = ptr::null();
+        if !rc.is_null() {
+            sh.limits.max_elems = saved_limits.max_elems.max(SIFT_SHRED_RECHECK_ELEMS);
+            sh.limits.max_bytes = saved_limits.max_bytes.max(SIFT_SHRED_RECHECK_BYTES);
+            sh.pay_fn = None;
+        }
+        let mut eb = SiftErrBuf::default();
+        let mut ok = true;
+        if !rc.is_null() {
+            sift_shred_recheck_begin(rc.cast::<CSiftShredRecheck>());
+        }
+        if crate::guard::run_ffi(&mut eb, || sift_rs_shred_begin(sh)) != SiftStatus::Ok {
+            ok = false;
+        }
+        let mut entered = false;
+        if ok
+            && crate::guard::run_ffi(&mut eb, || sift_rs_shred_enter(sh, false, &mut entered))
+                != SiftStatus::Ok
+        {
+            ok = false;
+        }
+        if ok {
+            sift_shred_in_row(sh);
+            for i in 0..natts as usize {
+                if !*has_leaves.add(i) || *isnull.add(i) {
+                    continue;
+                }
+                let nm = *names.add(i);
+                let mut k = SIFT_SHRED_SKIP;
+                let nmlen = core::ffi::CStr::from_ptr(nm).to_bytes().len() as c_int;
+                if crate::guard::run_ffi(&mut eb, || sift_rs_shred_key(sh, nm, nmlen, &mut k))
+                    != SiftStatus::Ok
+                {
+                    ok = false;
+                    break;
+                }
+                if k == SIFT_SHRED_SKIP {
+                    continue;
+                }
+                sh.ev = ptr::null();
+                let dc_b0: bool = *is_array.add(i);
+                let mut dc_res = ptr::null_mut();
+                if values::sift_cm_jsonb_shred_row_fill(
                     dc_b0,
                     { *values.add(i) } as u64,
                     &mut dc_res,
                     &mut eb,
-                )
-            } != SiftStatus::Ok
-            {
-                ok = false;
-                break;
-            }
-            let st = if dc_b0 {
-                unsafe { sift_rs_shred_array(sh, dc_res, &mut eb) }
-            } else {
-                unsafe {
-                    crate::guard::run_ffi(&mut eb, || sift_rs_shred_value_rc(sh, dc_res, rc.cast()))
+                ) != SiftStatus::Ok
+                {
+                    ok = false;
+                    break;
                 }
-            };
-            if st != SiftStatus::Ok {
+                let st = if dc_b0 {
+                    sift_rs_shred_array(sh, dc_res, &mut eb)
+                } else {
+                    crate::guard::run_ffi(&mut eb, || sift_rs_shred_value_rc(sh, dc_res, rc.cast()))
+                };
+                if st != SiftStatus::Ok {
+                    ok = false;
+                    break;
+                }
+                if k == SIFT_SHRED_STOP {
+                    break;
+                }
+            }
+        }
+        if ok {
+            sift_shred_leave(sh);
+            if crate::guard::run_ffi(&mut eb, || sift_rs_shred_finish(sh)) != SiftStatus::Ok {
                 ok = false;
-                break;
-            }
-            if k == SIFT_SHRED_STOP {
-                break;
             }
         }
-    }
-    if ok {
-        unsafe { sift_shred_leave(sh) };
-        if unsafe { crate::guard::run_ffi(&mut eb, || sift_rs_shred_finish(sh)) } != SiftStatus::Ok
-        {
-            ok = false;
-        }
-    }
-    if ok && sh.doc.ntext > 0 {
-        let mut dst = ptr::null_mut();
-        if unsafe { sift_cpg_palloc(mcxt.cast(), sh.doc.ntext as usize, false, &mut dst, &mut eb) }
-            == SiftStatus::Ok
-        {
-            unsafe {
+        if ok && sh.doc.ntext > 0 {
+            let mut dst = ptr::null_mut();
+            if sift_cpg_palloc(mcxt.cast(), sh.doc.ntext as usize, false, &mut dst, &mut eb)
+                == SiftStatus::Ok
+            {
                 ptr::copy_nonoverlapping(
                     sh.doc.text.cast::<u8>(),
                     dst.cast::<u8>(),
                     sh.doc.ntext as usize,
                 );
                 *text_out = dst.cast();
+            } else {
+                ok = false;
             }
-        } else {
-            ok = false;
         }
+        sh.limits = saved_limits;
+        sh.pay_fn = saved_pay;
+        sift_cpg_mcxt_switch(old);
+        ok
     }
-    sh.limits = saved_limits;
-    sh.pay_fn = saved_pay;
-    unsafe { sift_cpg_mcxt_switch(old) };
-    ok
 }
 
 pub unsafe fn sift_flip7_jsonb_doc_slot(

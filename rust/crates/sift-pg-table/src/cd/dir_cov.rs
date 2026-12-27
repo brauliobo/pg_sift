@@ -384,15 +384,11 @@ pub unsafe extern "C" fn sift_rs_par_cdview_decode(
         let hdr_bytes = core::slice::from_raw_parts(p, size_of::<CSiftParCdViewHdr>());
         match dir_cov::par_cdview_decode_hdr(hdr_bytes) {
             Err(magic) => {
-                if !magic_out.is_null() {
-                    *magic_out = magic;
-                }
+                sift_pg_base::guard::write_opt(magic_out, magic);
                 false
             }
             Ok(layout) => {
-                if !magic_out.is_null() {
-                    *magic_out = dir_cov::SIFT_PAR_CDVIEW_MAGIC;
-                }
+                sift_pg_base::guard::write_opt(magic_out, dir_cov::SIFT_PAR_CDVIEW_MAGIC);
                 *entries_out = p.add(layout.entries_off).cast::<CSiftColDeltaDirEntry>();
                 *nentries_out = layout.nentries as c_int;
                 *cov_complete_out = layout.cov_complete;

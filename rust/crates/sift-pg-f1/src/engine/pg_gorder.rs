@@ -196,9 +196,11 @@ pub(super) unsafe fn int_leaf(
     Ok(-1)
 }
 
-pub(super) unsafe fn btree_strategy(opno: u32, typid: u32) -> Result<i32, SiftError> {
-    let mut r = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 1, u32s_0: opno, u32s_2: typid);
-    unsafe { r.try_call()? };
+pub(super) fn btree_strategy(opno: u32, typid: u32) -> Result<i32, SiftError> {
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r = unsafe {
+        pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 1, u32s_0: opno, u32s_2: typid).try_run()?
+    };
     let opf = r.u32s_1;
     let rs = unsafe { pg::get_op_opfamily_strategy(opno, opf) }?;
     Ok(rs as i32)
@@ -229,7 +231,7 @@ pub(super) unsafe fn cmp_clause(
     {
         return Ok(0);
     }
-    let strat = unsafe { btree_strategy(ni.1, vi.1)? };
+    let strat = btree_strategy(ni.1, vi.1)?;
     *att = vi.8 as i16;
     *val = key_of(ci.1, ci.6);
     Ok(if strat != 0 && swap {
@@ -264,7 +266,7 @@ pub(super) unsafe fn pin_values(
         return Ok(0);
     }
     let ret = unsafe { pg::get_element_type(ci.1) }?;
-    if ret != vi.1 || unsafe { btree_strategy(ni.1, vi.1)? } != BT_EQUAL {
+    if ret != vi.1 || btree_strategy(ni.1, vi.1)? != BT_EQUAL {
         return Ok(0);
     }
     let rd = unsafe { pg::datum_get_array_type_p(ci.6, true) }?;
@@ -284,7 +286,7 @@ pub(super) unsafe fn pin_values(
     Ok(nel)
 }
 
-pub(super) unsafe fn ucol_add(p: &mut WalkHost, att: i16) -> Result<bool, SiftError> {
+pub(super) fn ucol_add(p: &mut WalkHost, att: i16) -> Result<bool, SiftError> {
     if p.ucol.iter().any(|u| u.att == att) {
         return Ok(true);
     }
@@ -292,8 +294,8 @@ pub(super) unsafe fn ucol_add(p: &mut WalkHost, att: i16) -> Result<bool, SiftEr
     if leaf < 0 {
         return Ok(false);
     }
-    let mut rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(att), p0: p.heap);
-    unsafe { rtd.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rtd = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(att), p0: p.heap).try_run()? };
     p.ucol.push(UCol {
         att,
         typid: rtd.u32s_0,
@@ -314,8 +316,11 @@ pub(super) unsafe fn walk_shape_init(
     {
         return Ok(None);
     }
-    let mut rnh = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 0, p0: sh.clauses, u32s_0: sh.relid);
-    unsafe { rnh.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rnh = unsafe {
+        pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 0, p0: sh.clauses, u32s_0: sh.relid)
+            .try_run()?
+    };
     if rnh.b0 {
         return Ok(None);
     }
@@ -330,8 +335,11 @@ pub(super) unsafe fn walk_shape_init(
             return Ok(None);
         }
     }
-    let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: index, b0: false);
-    unsafe { rlay.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rlay = unsafe {
+        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: index, b0: false)
+            .try_run()?
+    };
     let lay = rlay.p3.cast::<SiftSrcLayoutC>();
     let lp = unsafe { sift_f1_att_leaf(lay, lead.attno) };
     if lp.is_null() {
@@ -382,11 +390,14 @@ unsafe extern "C" fn gw_prepare_quals(
                     }
                     let att = (a + FIRST_LOW_INVALID_ATTNO) as i16;
                     if att != p.heap_att {
-                        p.uquals &= unsafe { ucol_add(p, att)? };
+                        p.uquals &= ucol_add(p, att)?;
                     }
                 }
-                let mut req = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 0, p0: rest);
-                unsafe { req.try_call()? };
+                // SAFETY: caller upholds PG leaf call invariants.
+                let req = unsafe {
+                    pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 0, p0: rest)
+                        .try_run()?
+                };
                 p.quals = req.p1;
                 p.econtext = req.p2.cast();
             }
@@ -422,8 +433,11 @@ unsafe extern "C" fn gw_fetch_confirm(
                 unsafe { *ok = false };
                 return Ok(());
             }
-            let mut rg = pg_leaf!(RootPage; i32s_0: 10, p0: p.slot, i32s_2: i32::from(p.heap_att));
-            unsafe { rg.try_call()? };
+            // SAFETY: caller upholds PG leaf call invariants.
+            let rg = unsafe {
+                pg_leaf!(RootPage; i32s_0: 10, p0: p.slot, i32s_2: i32::from(p.heap_att))
+                    .try_run()?
+            };
             let hnull = rg.b0;
             let ans = if hnull != isnull || hnull {
                 hnull == isnull
@@ -559,8 +573,11 @@ unsafe extern "C" fn gw_extract_keys(
             let slot = if !sp.is_null() { sp } else { p.slot };
             let nkeys = unsafe { (*p.sh).nkeys } as usize;
             for j in 0..nkeys {
-                let mut rg = pg_leaf!(RootPage; i32s_0: 10, p0: slot, i32s_2: i32::from(p.att[j]));
-                unsafe { rg.try_call()? };
+                // SAFETY: caller upholds PG leaf call invariants.
+                let rg = unsafe {
+                    pg_leaf!(RootPage; i32s_0: 10, p0: slot, i32s_2: i32::from(p.att[j]))
+                        .try_run()?
+                };
                 unsafe {
                     *nul.add(j) = rg.b0;
                     *val.add(j) = if rg.b0 {
@@ -634,8 +651,10 @@ impl WalkHost {
         if blk >= self.nblocks {
             return Ok(false);
         }
-        let mut rf = pg_leaf!(RootPage; i32s_0: 9, p0: self.fetch, p1: self.snapshot, p2: slot, u32s_0: blk, u32s_1: u32::from(t.ip_posid));
-        unsafe { rf.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let rf = unsafe {
+            pg_leaf!(RootPage; i32s_0: 9, p0: self.fetch, p1: self.snapshot, p2: slot, u32s_0: blk, u32s_1: u32::from(t.ip_posid)).try_run()?
+        };
         Ok(rf.b0)
     }
 }

@@ -435,7 +435,7 @@ pub(super) unsafe fn merge_slices(
     }
 }
 
-pub(super) unsafe fn close_reduce(rd: &mut CStageReduce, unwind: bool, keep_below: i64) {
+pub(super) fn close_reduce(rd: &mut CStageReduce, unwind: bool, keep_below: i64) {
     // SAFETY: `rd` is valid.
     unsafe {
         for r in 0..2 {

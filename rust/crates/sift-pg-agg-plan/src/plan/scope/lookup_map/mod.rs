@@ -551,50 +551,50 @@ pub fn lookup_setup(
     rtis_out: &mut Vec<i32>,
     sj_out: &mut Option<LookupSjCtx>,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `semi` is valid readable `CSiftScopeSemi`.
-    let (rels, folded) = unsafe { (p2u((*semi).rels), (*semi).folded) };
-    if bms_count(rels)? < 3 {
-        return Ok(false);
-    }
-    let (mut map_rel, mut period_rel): (*mut c_void, *mut c_void) =
-        (ptr::null_mut(), ptr::null_mut());
-    rtis_out.clear();
-    let mut r = bms_next(rels, -1)?;
-    while r >= 0 {
-        let rel = u2p::<c_void>(rel_at(p2u(root), r)?);
-        if unsafe {
-            sift_agg_scope_map_rel_fn(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (rels, folded) = (p2u((*semi).rels), (*semi).folded);
+        if bms_count(rels)? < 3 {
+            return Ok(false);
+        }
+        let (mut map_rel, mut period_rel): (*mut c_void, *mut c_void) =
+            (ptr::null_mut(), ptr::null_mut());
+        rtis_out.clear();
+        let mut r = bms_next(rels, -1)?;
+        while r >= 0 {
+            let rel = u2p::<c_void>(rel_at(p2u(root), r)?);
+            if sift_agg_scope_map_rel_fn(
                 root,
                 rel,
                 ptr::null(),
                 true,
                 ptr::null_mut(),
                 ptr::null_mut(),
-            )
-        } {
-            if !map_rel.is_null() {
-                return Ok(false);
+            ) {
+                if !map_rel.is_null() {
+                    return Ok(false);
+                }
+                map_rel = rel;
+            } else if !rel.is_null() && period_rel_rows(root, rel)? != 0 {
+                if !period_rel.is_null() {
+                    return Ok(false);
+                }
+                period_rel = rel;
+            } else {
+                rtis_out.push(r);
             }
-            map_rel = rel;
-        } else if !rel.is_null() && period_rel_rows(root, rel)? != 0 {
-            if !period_rel.is_null() {
-                return Ok(false);
-            }
-            period_rel = rel;
-        } else {
-            rtis_out.push(r);
+            r = bms_next(rels, r)?;
         }
-        r = bms_next(rels, r)?;
+        let jlen = pg(10, p2u(root), 0, 2)?[0] as i32;
+        if rtis_out.len() < 3 || jlen >= rtis_out.len() as i32 + i32::from(folded != 0) {
+            return Ok(false);
+        }
+        let (pool, sjs) = pack_special_joins(pg(10, p2u(root), 0, 1)?[1])?;
+        *map_rel_out = map_rel;
+        *period_rel_out = period_rel;
+        *sj_out = Some(LookupSjCtx { pool, sjs });
+        Ok(true)
     }
-    let jlen = pg(10, p2u(root), 0, 2)?[0] as i32;
-    if rtis_out.len() < 3 || jlen >= rtis_out.len() as i32 + i32::from(folded != 0) {
-        return Ok(false);
-    }
-    let (pool, sjs) = pack_special_joins(pg(10, p2u(root), 0, 1)?[1])?;
-    *map_rel_out = map_rel;
-    *period_rel_out = period_rel;
-    *sj_out = Some(LookupSjCtx { pool, sjs });
-    Ok(true)
 }
 
 #[allow(clippy::too_many_arguments)]

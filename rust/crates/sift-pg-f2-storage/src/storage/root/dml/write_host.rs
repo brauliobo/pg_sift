@@ -92,14 +92,16 @@ impl WrDeadBuf {
     }
 
     unsafe fn flush(&mut self) -> Result<(), SiftError> {
-        if self.recs.is_empty() {
-            return Ok(());
-        }
-        let n = self.recs.len() as c_int;
-        let fold = !self.use_probe;
-        if fold {
-            let mut out_n = 0;
-            unsafe {
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            if self.recs.is_empty() {
+                return Ok(());
+            }
+            let n = self.recs.len() as c_int;
+            let fold = !self.use_probe;
+            if fold {
+                let mut out_n = 0;
+
                 crate::f2::storage::l0::del_ops::sift_r3_del_bulk_try(
                     self.rel,
                     (*self.entry).part_id,
@@ -110,15 +112,13 @@ impl WrDeadBuf {
                     true,
                     self.spec,
                     &mut out_n,
-                )
-            }?;
-            unsafe {
+                )?;
+
                 (*self.stats).tuples_removed += f64::from(n);
                 (*self.stats).num_index_tuples -= f64::from(n);
-            }
-            self.folded = true;
-        } else {
-            unsafe {
+
+                self.folded = true;
+            } else {
                 host_result!(sift_f2s3_wr_apply_del_bulk_try(
                     self.rel,
                     self.spec,
@@ -126,11 +126,11 @@ impl WrDeadBuf {
                     self.entry,
                     self.recs.as_ptr(),
                     n
-                ))
-            }?;
+                ))?;
+            }
+            self.recs.clear();
+            Ok(())
         }
-        self.recs.clear();
-        Ok(())
     }
 }
 

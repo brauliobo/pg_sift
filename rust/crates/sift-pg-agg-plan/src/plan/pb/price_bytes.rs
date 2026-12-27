@@ -69,12 +69,12 @@ pub unsafe extern "C" fn sift_agg_price_cost(
     startup: *mut f64,
     total: *mut f64,
 ) {
-    // SAFETY: caller provides valid pointers.
-    let pr = unsafe { &*price };
-    let mut inp = pr.inp;
-    inp.n_groups = groups.max(1.0);
-    // SAFETY: local `inp` and caller out pointers are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let pr = &*price;
+        let mut inp = pr.inp;
+        inp.n_groups = groups.max(1.0);
+
         sift_agg_choose_workers(
             &raw const inp,
             pr.selectivity,

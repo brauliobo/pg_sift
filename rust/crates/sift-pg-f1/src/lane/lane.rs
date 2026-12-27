@@ -141,82 +141,79 @@ pub unsafe extern "C" fn sift_rs_f1_edit_regions(
     extra: *const u8,
     frag_out: *mut [u16; 2],
 ) -> i32 {
-    // SAFETY: `page` is 8 KiB, `before` has `headlen` bytes, `extra` has `extra_len` bytes.
-    // SAFETY: `before` has `headlen` bytes.
-    let (pg, bef) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (pg, bef) = (
             slice::from_raw_parts(page, SIFT_BLCKSZ),
             slice::from_raw_parts(before, headlen),
-        )
-    };
+        );
 
-    fn delta(
-        after: &[u8],
-        before_opt: Option<&[u8]>,
-        off: usize,
-        cap: usize,
-        out: &mut Vec<[u16; 2]>,
-    ) {
-        let changed = |i: usize| -> bool {
-            let b = before_opt.map_or(0, |s| s[i]);
-            after[i] != b
-        };
-        let mut len = after.len();
-        while len > 0 && !changed(len - 1) {
-            len -= 1;
-        }
-        let mut nf = 0usize;
-        let mut i = 0usize;
-        while i < len {
-            if !changed(i) {
-                i += 1;
-                continue;
+        fn delta(
+            after: &[u8],
+            before_opt: Option<&[u8]>,
+            off: usize,
+            cap: usize,
+            out: &mut Vec<[u16; 2]>,
+        ) {
+            let changed = |i: usize| -> bool {
+                let b = before_opt.map_or(0, |s| s[i]);
+                after[i] != b
+            };
+            let mut len = after.len();
+            while len > 0 && !changed(len - 1) {
+                len -= 1;
             }
-            let mut end = i + 1;
-            if nf == cap - 1 {
-                end = len;
-            } else {
-                let mut j = end;
-                while j < len && j - end <= EDIT_GAP {
-                    if changed(j) {
-                        end = j + 1;
-                    }
-                    j += 1;
+            let mut nf = 0usize;
+            let mut i = 0usize;
+            while i < len {
+                if !changed(i) {
+                    i += 1;
+                    continue;
                 }
+                let mut end = i + 1;
+                if nf == cap - 1 {
+                    end = len;
+                } else {
+                    let mut j = end;
+                    while j < len && j - end <= EDIT_GAP {
+                        if changed(j) {
+                            end = j + 1;
+                        }
+                        j += 1;
+                    }
+                }
+                out.push([(off + i) as u16, (end - i) as u16]);
+                nf += 1;
+                i = end;
             }
-            out.push([(off + i) as u16, (end - i) as u16]);
-            nf += 1;
-            i = end;
         }
-    }
 
-    let mut frags: Vec<[u16; 2]> = Vec::with_capacity(EDIT_HEAD_FRAGS + 1 + EDIT_APPEND_FRAGS);
-    delta(&pg[..headlen], Some(bef), 0, EDIT_HEAD_FRAGS, &mut frags);
-    if extra_len > 0 {
-        if extra_off + extra_len <= usize::from(old_lower) {
-            // SAFETY: `extra` holds `extra_len` bytes.
-            let ex = unsafe { slice::from_raw_parts(extra, extra_len) };
-            delta(
-                &pg[extra_off..extra_off + extra_len],
-                Some(ex),
-                extra_off,
-                1,
-                &mut frags,
-            );
-        } else {
-            frags.push([extra_off as u16, extra_len as u16]);
+        let mut frags: Vec<[u16; 2]> = Vec::with_capacity(EDIT_HEAD_FRAGS + 1 + EDIT_APPEND_FRAGS);
+        delta(&pg[..headlen], Some(bef), 0, EDIT_HEAD_FRAGS, &mut frags);
+        if extra_len > 0 {
+            if extra_off + extra_len <= usize::from(old_lower) {
+                let ex = slice::from_raw_parts(extra, extra_len);
+                delta(
+                    &pg[extra_off..extra_off + extra_len],
+                    Some(ex),
+                    extra_off,
+                    1,
+                    &mut frags,
+                );
+            } else {
+                frags.push([extra_off as u16, extra_len as u16]);
+            }
         }
+        if new_lower > old_lower {
+            let lo = usize::from(old_lower);
+            let hi = usize::from(new_lower);
+            delta(&pg[lo..hi], None, lo, EDIT_APPEND_FRAGS, &mut frags);
+        }
+        for (idx, f) in frags.iter().enumerate() {
+            *frag_out.add(idx) = *f;
+        }
+        frags.len() as i32
     }
-    if new_lower > old_lower {
-        let lo = usize::from(old_lower);
-        let hi = usize::from(new_lower);
-        delta(&pg[lo..hi], None, lo, EDIT_APPEND_FRAGS, &mut frags);
-    }
-    for (idx, f) in frags.iter().enumerate() {
-        // SAFETY: `frag_out` holds up to 11 fragments.
-        unsafe { *frag_out.add(idx) = *f };
-    }
-    frags.len() as i32
 }
 
 /// # Safety
@@ -228,44 +225,41 @@ pub(crate) unsafe fn sift_rs_f1_blocks_to_extents(
     n_out: *mut i32,
     ext_out: *mut *mut CSiftExtent,
 ) -> Result<(), sift_host::SiftError> {
-    let mut v: Vec<u32> = Vec::with_capacity((nb.max(0) as usize) + 1);
-    if nb > 0 && !blks.is_null() {
-        // SAFETY: `blks` holds `nb` block numbers.
-        v.extend_from_slice(unsafe { slice::from_raw_parts(blks, nb as usize) });
-    }
-    v.push(header);
-    // SAFETY: frees caller's `blks` (matches C contract of `sift_blocks_to_extents`).
-    unsafe { pg_free(blks) };
-    v.sort_unstable();
-    let mut exts: Vec<CSiftExtent> = Vec::with_capacity(v.len());
-    for blk in v {
-        if let Some(last) = exts.last_mut()
-            && last.start + last.nblocks == blk
-        {
-            last.nblocks += 1;
-        } else {
-            exts.push(CSiftExtent {
-                start: blk,
-                nblocks: 1,
-            });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut v: Vec<u32> = Vec::with_capacity((nb.max(0) as usize) + 1);
+        if nb > 0 && !blks.is_null() {
+            v.extend_from_slice(slice::from_raw_parts(blks, nb as usize));
         }
-    }
-    // SAFETY: allocates output array in CurrentMemoryContext.
-    let out_p = unsafe {
-        pg_alloc(
+        v.push(header);
+        pg_free(blks);
+        v.sort_unstable();
+        let mut exts: Vec<CSiftExtent> = Vec::with_capacity(v.len());
+        for blk in v {
+            if let Some(last) = exts.last_mut()
+                && last.start + last.nblocks == blk
+            {
+                last.nblocks += 1;
+            } else {
+                exts.push(CSiftExtent {
+                    start: blk,
+                    nblocks: 1,
+                });
+            }
+        }
+        let out_p = pg_alloc(
             ptr::null_mut(),
             exts.len().max(1) * size_of::<CSiftExtent>(),
             false,
-        )
-    }?
-    .cast::<CSiftExtent>();
-    unsafe { sift_pg_base::guard::write_slice(out_p, exts.as_ref()) };
-    // SAFETY: output pointers are writable.
-    unsafe {
+        )?
+        .cast::<CSiftExtent>();
+        sift_pg_base::guard::write_slice(out_p, exts.as_ref());
+
         *n_out = exts.len() as i32;
         *ext_out = out_p;
+
+        Ok(())
     }
-    Ok(())
 }
 
 fn lane_step(index: *mut HostRel, generation: u64, steps: &mut u32) -> Result<(), SiftError> {
@@ -295,46 +289,42 @@ pub(crate) unsafe fn sift_rs_f1_lane_blocks(
     blks_out: *mut *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `entry` is valid.
-        let e = unsafe { &*entry };
-        // SAFETY: reads write buffer header under SIFT_HOST_TRY.
-        let hdr = host_out(CSiftWbufHeaderData::default(), |output, err| unsafe {
-            sift_f1lt_read_wbuf_hdr_try(index, e, output, err)
-        })?;
-        let mut blks: Vec<u32> = Vec::with_capacity(64);
-        let mut steps = 0u32;
-        for l in 0..SIFT_LANES {
-            let mut blk = hdr.lanes[l].head;
-            while blk != INVALID_BLOCK_NUMBER {
-                lane_step(index, e.generation, &mut steps)?;
-                blks.push(blk);
-                let mut next = INVALID_BLOCK_NUMBER;
-                unsafe {
-                    // SAFETY: reads `next` link under SIFT_HOST_TRY.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let e = &*entry;
+            let hdr = host_out(CSiftWbufHeaderData::default(), |output, err| {
+                sift_f1lt_read_wbuf_hdr_try(index, e, output, err)
+            })?;
+            let mut blks: Vec<u32> = Vec::with_capacity(64);
+            let mut steps = 0u32;
+            for l in 0..SIFT_LANES {
+                let mut blk = hdr.lanes[l].head;
+                while blk != INVALID_BLOCK_NUMBER {
+                    lane_step(index, e.generation, &mut steps)?;
+                    blks.push(blk);
+                    let mut next = INVALID_BLOCK_NUMBER;
+
                     sift_pg_base::host_result!(sift_f1lt_read_next_blk_try(
                         index,
                         blk,
                         e.generation,
                         &mut next
-                    ))
-                }?;
-                blk = next;
+                    ))?;
+                    blk = next;
+                }
             }
-        }
-        // SAFETY: allocates block list in CurrentMemoryContext.
-        let out_p =
-            unsafe { pg_alloc(ptr::null_mut(), blks.len().max(1) * size_of::<u32>(), false) }?
+            let out_p = pg_alloc(ptr::null_mut(), blks.len().max(1) * size_of::<u32>(), false)?
                 .cast::<u32>();
-        unsafe { sift_pg_base::guard::write_slice(out_p, blks.as_ref()) };
-        // SAFETY: output pointers are writable.
-        unsafe {
+            sift_pg_base::guard::write_slice(out_p, blks.as_ref());
+
             *n_out = blks.len() as i32;
             *blks_out = out_p;
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// # Safety
@@ -346,81 +336,77 @@ pub(crate) unsafe fn sift_rs_f1_lane_verify(
     check: *const c_void,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    {
-        // SAFETY: `entry` is valid.
-        let e = unsafe { &*entry };
-        // SAFETY: reads write buffer header under SIFT_HOST_TRY.
-        let hdr = host_out(CSiftWbufHeaderData::default(), |output, err| unsafe {
-            sift_f1lt_read_wbuf_hdr_try(index, e, output, err)
-        })?;
-        if hdr.generation != e.generation {
-            return Err(corrupt_index_err(
-                format!("sift index \"{}\" is corrupted", rel_name(index)),
-                format!(
-                    "Write buffer header of segment {} carries generation {}.",
-                    e.generation, hdr.generation
-                ),
-            ));
-        }
-        let mut page = [0u8; SIFT_BLCKSZ];
-        // SAFETY: queries relation block count under SIFT_HOST_TRY.
-        let rel_nb = host_out(0u32, |output, err| unsafe {
-            sift_f1lt_rel_nblocks_try(index, output, err)
-        })?;
-        for l in 0..SIFT_LANES {
-            let mut blk = hdr.lanes[l].head;
-            if blk == INVALID_BLOCK_NUMBER {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let e = &*entry;
+            let hdr = host_out(CSiftWbufHeaderData::default(), |output, err| {
+                sift_f1lt_read_wbuf_hdr_try(index, e, output, err)
+            })?;
+            if hdr.generation != e.generation {
                 return Err(corrupt_index_err(
                     format!("sift index \"{}\" is corrupted", rel_name(index)),
-                    format!("Lane {l} of write buffer {} has no pages.", e.generation),
+                    format!(
+                        "Write buffer header of segment {} carries generation {}.",
+                        e.generation, hdr.generation
+                    ),
                 ));
             }
-            let mut npages = 0u32;
-            while blk != INVALID_BLOCK_NUMBER {
-                if npages > rel_nb {
+            let mut page = [0u8; SIFT_BLCKSZ];
+            let rel_nb = host_out(0u32, |output, err| {
+                sift_f1lt_rel_nblocks_try(index, output, err)
+            })?;
+            for l in 0..SIFT_LANES {
+                let mut blk = hdr.lanes[l].head;
+                if blk == INVALID_BLOCK_NUMBER {
                     return Err(corrupt_index_err(
                         format!("sift index \"{}\" is corrupted", rel_name(index)),
-                        format!("Lane {l} of write buffer {} is a cycle.", e.generation),
+                        format!("Lane {l} of write buffer {} has no pages.", e.generation),
                     ));
                 }
-                crate::guard::host_try(|eb2| {
-                    {
-                        sift_f1lt_copy_data_page_try(
-                            index,
-                            blk,
-                            e.generation,
-                            hdrsize,
-                            page.as_mut_ptr(),
-                            eb2,
-                        )
+                let mut npages = 0u32;
+                while blk != INVALID_BLOCK_NUMBER {
+                    if npages > rel_nb {
+                        return Err(corrupt_index_err(
+                            format!("sift index \"{}\" is corrupted", rel_name(index)),
+                            format!("Lane {l} of write buffer {} is a cycle.", e.generation),
+                        ));
                     }
-                })?;
-                unsafe {
-                    // SAFETY: invokes caller's check callback under SIFT_HOST_TRY.
+                    crate::guard::host_try(|eb2| {
+                        {
+                            sift_f1lt_copy_data_page_try(
+                                index,
+                                blk,
+                                e.generation,
+                                hdrsize,
+                                page.as_mut_ptr(),
+                                eb2,
+                            )
+                        }
+                    })?;
+
                     sift_pg_base::host_result!(sift_f1lt_lane_verify_cb_try(
                         check,
                         arg,
                         page.as_mut_ptr(),
                         blk
-                    ))
-                }?;
-                // SAFETY: `SiftLaneHead(page)->next` is at byte offset `SIFT_PAGE_DATA_OFFSET`.
-                blk = unsafe {
-                    ptr::read_unaligned(page.as_ptr().add(SIFT_PAGE_DATA_OFFSET).cast::<u32>())
-                };
-                npages += 1;
+                    ))?;
+                    blk =
+                        ptr::read_unaligned(page.as_ptr().add(SIFT_PAGE_DATA_OFFSET).cast::<u32>());
+                    npages += 1;
+                }
+                if npages < hdr.lanes[l].npages {
+                    return Err(corrupt_index_err(
+                        format!("sift index \"{}\" is corrupted", rel_name(index)),
+                        format!(
+                            "Lane {l} of write buffer {} has {npages} pages, its header {}.",
+                            e.generation, hdr.lanes[l].npages
+                        ),
+                    ));
+                }
             }
-            if npages < hdr.lanes[l].npages {
-                return Err(corrupt_index_err(
-                    format!("sift index \"{}\" is corrupted", rel_name(index)),
-                    format!(
-                        "Lane {l} of write buffer {} has {npages} pages, its header {}.",
-                        e.generation, hdr.lanes[l].npages
-                    ),
-                ));
-            }
+            Ok(())
         }
-        Ok(())
     }
 }
 

@@ -50,50 +50,46 @@ pub(crate) unsafe fn sift_rs_cseg_presence(
     p: *mut SiftCPresenceC,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut blen = 0u32;
-    // SAFETY: reads small-set blob.
-    let blob = unsafe { cseg_set_impl(seg, col, u, &mut blen)? };
-    if blob.is_null() {
-        *out = false;
-        return Ok(());
-    }
-    // SAFETY: zero-init `SiftCSetC` and open blob.
-    let mut cs: SiftCSetC = unsafe { core::mem::zeroed() };
-    // SAFETY: `sift_cset_open` is a Rust FFI helper.
-    if !unsafe { sift_cset_open(blob, blen, &mut cs) } {
-        return Err(seg_corrupt(format!(
-            "The small-set summary of leaf {col} in unit {u} is malformed."
-        )));
-    }
-    // SAFETY: zeroes `*p`.
-    let pr = unsafe { &mut *p };
-    *pr = SiftCPresenceC {
-        wbase: 0,
-        nwords: 0,
-        words: ptr::null(),
-        nkeys: 0,
-        _pad: 0,
-        keys: ptr::null_mut(),
-    };
-    if cs.kind == SIFT_CSET_PLIST_K || cs.kind == SIFT_CSET_RUNS_K {
-        pr.nkeys = cs.n;
-        // SAFETY: allocates key array in current context and extracts members.
-        pr.keys =
-            unsafe { host_alloc(ptr::null_mut(), (cs.n as usize).max(1) * 8, 8, false) }.cast();
-        // SAFETY: `pr.keys` has `cs.n` slots.
-        unsafe { sift_cset_members(&cs, pr.keys) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut blen = 0u32;
+        let blob = cseg_set_impl(seg, col, u, &mut blen)?;
+        if blob.is_null() {
+            *out = false;
+            return Ok(());
+        }
+        let mut cs: SiftCSetC = core::mem::zeroed();
+        if !sift_cset_open(blob, blen, &mut cs) {
+            return Err(seg_corrupt(format!(
+                "The small-set summary of leaf {col} in unit {u} is malformed."
+            )));
+        }
+        let pr = &mut *p;
+        *pr = SiftCPresenceC {
+            wbase: 0,
+            nwords: 0,
+            words: ptr::null(),
+            nkeys: 0,
+            _pad: 0,
+            keys: ptr::null_mut(),
+        };
+        if cs.kind == SIFT_CSET_PLIST_K || cs.kind == SIFT_CSET_RUNS_K {
+            pr.nkeys = cs.n;
+            pr.keys = host_alloc(ptr::null_mut(), (cs.n as usize).max(1) * 8, 8, false).cast();
+            sift_cset_members(&cs, pr.keys);
+            *out = true;
+            return Ok(());
+        }
+        if cs.kind != SIFT_CSET_PRES_K {
+            *out = false;
+            return Ok(());
+        }
+        pr.wbase = cs.base / 64;
+        pr.nwords = cs.nbits / 64;
+        pr.words = cs.data;
         *out = true;
-        return Ok(());
+        Ok(())
     }
-    if cs.kind != SIFT_CSET_PRES_K {
-        *out = false;
-        return Ok(());
-    }
-    pr.wbase = cs.base / 64;
-    pr.nwords = cs.nbits / 64;
-    pr.words = cs.data;
-    *out = true;
-    Ok(())
 }
 
 /// # Safety
@@ -105,19 +101,15 @@ pub(crate) unsafe fn sift_rs_cseg_hll(
     len: *mut u32,
     out: *mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `len` is valid.
-    unsafe { *len = 0 };
-    // SAFETY: checks HLL leaf record.
-    let Some(sl) = (unsafe { hll_leaf_impl(seg, col)? }) else {
-        // SAFETY: `out` is valid.
-        unsafe { *out = ptr::null() };
-        return Ok(());
-    };
-    // SAFETY: `seg` and `seg.priv_ptr` are valid.
-    let pv = unsafe { &mut *(*seg).priv_ptr };
-    // SAFETY: reads HLL unit blob and validates directory end.
-    let blob = unsafe {
-        super::sets::read_sets_unit_blob(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *len = 0;
+        let Some(sl) = hll_leaf_impl(seg, col)? else {
+            *out = ptr::null();
+            return Ok(());
+        };
+        let pv = &mut *(*seg).priv_ptr;
+        let blob = super::sets::read_sets_unit_blob(
             seg,
             col,
             u,
@@ -127,17 +119,15 @@ pub(crate) unsafe fn sift_rs_cseg_hll(
             &mut pv.hllcap,
             len,
             "sketches",
-        )?
-    };
-    // SAFETY: validates HLL blob.
-    if !blob.is_null() && !unsafe { sift_hll_check(blob, *len) } {
-        return Err(seg_corrupt(format!(
-            "The sketch of leaf {col} in unit {u} is malformed."
-        )));
+        )?;
+        if !blob.is_null() && !sift_hll_check(blob, *len) {
+            return Err(seg_corrupt(format!(
+                "The sketch of leaf {col} in unit {u} is malformed."
+            )));
+        }
+        *out = blob;
+        Ok(())
     }
-    // SAFETY: `out` is valid.
-    unsafe { *out = blob };
-    Ok(())
 }
 
 /// # Safety
@@ -147,64 +137,51 @@ pub unsafe fn sift_rs_cseg_ktab(
     col: c_int,
     out: *mut *const SiftCHistDimC,
 ) -> Result<(), sift_host::SiftError> {
-    let mut off = 0u64;
-    let mut len = 0u64;
-    // SAFETY: checks ktab span.
-    if !unsafe { seg_ktab_span_impl(seg, &mut off, &mut len)? } {
-        // SAFETY: `out` is valid.
-        unsafe { *out = ptr::null() };
-        return Ok(());
-    }
-    // SAFETY: `seg` and `seg.priv_ptr` are valid.
-    let s = unsafe { &*seg };
-    // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
-    let pv = unsafe { &mut *s.priv_ptr };
-    if pv.ktdim.is_null() {
-        let mut buf = vec![0u8; len as usize];
-        // SAFETY: reads key table bytes.
-        unsafe { seg_read_impl(seg, off, len as usize, buf.as_mut_ptr()) }?;
-        // SAFETY: `s.schema` is valid.
-        let ncols = unsafe { (*s.schema).ncols as usize };
-        // SAFETY: allocates `dim[ncols]` in `s.mcxt`.
-        let dim: *mut *mut SiftCHistDimC = unsafe {
-            host_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut off = 0u64;
+        let mut len = 0u64;
+        if !seg_ktab_span_impl(seg, &mut off, &mut len)? {
+            *out = ptr::null();
+            return Ok(());
+        }
+        let s = &*seg;
+        let pv = &mut *s.priv_ptr;
+        if pv.ktdim.is_null() {
+            let mut buf = vec![0u8; len as usize];
+            seg_read_impl(seg, off, len as usize, buf.as_mut_ptr())?;
+            let ncols = (*s.schema).ncols as usize;
+            let dim: *mut *mut SiftCHistDimC = host_alloc(
                 s.mcxt,
                 ncols.max(1) * size_of::<*mut SiftCHistDimC>(),
                 8,
                 true,
             )
-        }
-        .cast();
-        let mut at = 0usize;
-        while at < (len as usize) {
-            // SAFETY: allocates `SiftCHistDimC` in `s.mcxt` and decodes.
-            let d: *mut SiftCHistDimC =
-                unsafe { host_alloc(s.mcxt, size_of::<SiftCHistDimC>(), 8, false) }.cast();
-            // SAFETY: decodes key table.
-            let n = unsafe {
-                sift_ktab_decode(
+            .cast();
+            let mut at = 0usize;
+            while at < (len as usize) {
+                let d: *mut SiftCHistDimC =
+                    host_alloc(s.mcxt, size_of::<SiftCHistDimC>(), 8, false).cast();
+                let n = sift_ktab_decode(
                     s.schema,
                     buf.as_ptr().add(at),
                     ((len as usize) - at) as u32,
                     s.mcxt,
                     d,
-                )
-            };
-            // SAFETY: checks valid decode and non-duplicate leaf.
-            if n == 0 || !unsafe { (*dim.add((*d).leaf as usize)).is_null() } {
-                return Err(seg_corrupt(format!(
-                    "The key table at {at} of the section is malformed."
-                )));
+                );
+                if n == 0 || !(*dim.add((*d).leaf as usize)).is_null() {
+                    return Err(seg_corrupt(format!(
+                        "The key table at {at} of the section is malformed."
+                    )));
+                }
+                *dim.add((*d).leaf as usize) = d;
+                at += n as usize;
             }
-            // SAFETY: stores decoded dim.
-            unsafe { *dim.add((*d).leaf as usize) = d };
-            at += n as usize;
+            pv.ktdim = dim;
         }
-        pv.ktdim = dim;
+        *out = *pv.ktdim.add(col as usize);
+        Ok(())
     }
-    // SAFETY: `col < ncols` and `out` is valid.
-    unsafe { *out = *pv.ktdim.add(col as usize) };
-    Ok(())
 }
 
 /// # Safety
@@ -275,16 +252,16 @@ pub unsafe fn sift_rs_cseg_run_heads(
     r: *const SiftCRunC,
     out: *mut SiftCHeadEntC,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `r` is valid.
-    let rr = unsafe { &*r };
-    let mut nlo = 0u32;
-    let mut nhi = 0u32;
-    // SAFETY: `sift_crun_head_counts` is a Rust FFI helper.
-    unsafe { sift_crun_head_counts(rr.heads, rr.n, &mut nlo, &mut nhi) };
-    let off = at + crun_bytes(rr.kind, rr.n);
-    let len = ((nlo + nhi) as usize) * size_of::<SiftCHeadEntC>();
-    // SAFETY: reads head entries into `out`.
-    unsafe { seg_read_impl(seg, off, len, out.cast()) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rr = &*r;
+        let mut nlo = 0u32;
+        let mut nhi = 0u32;
+        sift_crun_head_counts(rr.heads, rr.n, &mut nlo, &mut nhi);
+        let off = at + crun_bytes(rr.kind, rr.n);
+        let len = ((nlo + nhi) as usize) * size_of::<SiftCHeadEntC>();
+        seg_read_impl(seg, off, len, out.cast())
+    }
 }
 
 /// # Safety

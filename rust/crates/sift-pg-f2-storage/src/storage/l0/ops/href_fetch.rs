@@ -136,18 +136,18 @@ pub unsafe fn sift_href_sort_dedup(refs: *mut CL0HeapRef, n: u32) -> u32 {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_href_unique_blocks(refs: *const CL0HeapRef, n: u32, out: *mut u32) -> u32 {
-    let mut k = 0usize;
-    for i in 0..n as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let b = ref_blk(unsafe { &*refs.add(i) });
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if k == 0 || unsafe { *out.add(k - 1) } != b {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out.add(k) = b };
-            k += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut k = 0usize;
+        for i in 0..n as usize {
+            let b = ref_blk(&*refs.add(i));
+            if k == 0 || *out.add(k - 1) != b {
+                *out.add(k) = b;
+                k += 1;
+            }
         }
+        k as u32
     }
-    k as u32
 }
 
 // ---- Throwing C entrypoints ----
@@ -177,43 +177,40 @@ pub unsafe fn sift_r3_href_prefilter(
     drop_unseen: bool,
     out: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let v = unsafe { &*vis };
-    let mut k = 0usize;
-    let mut eb = SiftErrBuf::zeroed();
-    for i in 0..n as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let r = unsafe { *refs.add(i) };
-        let mut keep = true;
-        if xid_is_normal(r.xmin) {
-            let mut st = 0;
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_l0h_vis_xid_status_try(vis, r.xmin, &mut st, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let v = &*vis;
+        let mut k = 0usize;
+        let mut eb = SiftErrBuf::zeroed();
+        for i in 0..n as usize {
+            let r = *refs.add(i);
+            let mut keep = true;
+            if xid_is_normal(r.xmin) {
+                let mut st = 0;
+                let rc = sift_r3_l0h_vis_xid_status_try(vis, r.xmin, &mut st, &mut eb);
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
+                keep = st != XACT_ABORTED && !(drop_unseen && st == SIFT_XSTAT_NOT_SEEN);
             }
-            keep = st != XACT_ABORTED && !(drop_unseen && st == SIFT_XSTAT_NOT_SEEN);
-        }
-        if keep && v.pend_deleted.is_some() {
-            let mut del = false;
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_l0h_vis_pend_del_try(vis, &r, &mut del, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
+            if keep && v.pend_deleted.is_some() {
+                let mut del = false;
+                let rc = sift_r3_l0h_vis_pend_del_try(vis, &r, &mut del, &mut eb);
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
+                if del {
+                    keep = false;
+                }
             }
-            if del {
-                keep = false;
+            if keep {
+                *refs.add(k) = r;
+                k += 1;
             }
         }
-        if keep {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *refs.add(k) = r };
-            k += 1;
-        }
+        *out = k as u32;
+        Ok(())
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = k as u32 };
-    Ok(())
 }
 
 /// # Safety
@@ -224,47 +221,43 @@ pub unsafe fn sift_r3_href_resolve(
     heap: &CHrefHeap,
     out: &mut u32,
 ) -> Result<(), SiftError> {
-    let h = &*heap;
-    let mut hits = 0u32;
-    let mut eb = SiftErrBuf::zeroed();
-    for i in 0..n as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let r = unsafe { refs.add(i) };
-        let mut t = CHrefTuple::default();
-        let mut ok = false;
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_l0h_heap_fetch_try(heap, r, &mut t, &mut ok, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        if !ok {
-            continue;
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let xmin = unsafe { (*r).xmin };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let cmin = if unsafe { (h.is_current)(h.ctx, xmin) } {
-            t.cmin
-        } else {
-            0
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rc = unsafe {
-            sift_r3_l0h_heap_hit_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = &*heap;
+        let mut hits = 0u32;
+        let mut eb = SiftErrBuf::zeroed();
+        for i in 0..n as usize {
+            let r = refs.add(i);
+            let mut t = CHrefTuple::default();
+            let mut ok = false;
+            let rc = sift_r3_l0h_heap_fetch_try(heap, r, &mut t, &mut ok, &mut eb);
+            if rc != SiftStatus::Ok {
+                return Err(err_from_buf(rc, &eb));
+            }
+            if !ok {
+                continue;
+            }
+            let xmin = (*r).xmin;
+            let cmin = if (h.is_current)(h.ctx, xmin) {
+                t.cmin
+            } else {
+                0
+            };
+            let rc = sift_r3_l0h_heap_hit_try(
                 heap,
                 r,
                 if t.frozen { FROZEN_XID } else { xmin },
                 cmin,
                 &mut eb,
-            )
-        };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
+            );
+            if rc != SiftStatus::Ok {
+                return Err(err_from_buf(rc, &eb));
+            }
+            hits += 1;
         }
-        hits += 1;
+        *out = hits;
+        Ok(())
     }
-    *out = hits;
-    Ok(())
 }
 
 /// # Safety
@@ -294,27 +287,27 @@ fn read_chain_impl(
     pages: *mut *mut u32,
     npages: *mut u32,
 ) -> Result<*mut CL0HeapRef, SiftError> {
-    let mut hbuf = [0u64; 80]; // sizeof(SiftHrefIo) == 632 <= 640
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_l0h_href_io_init(hbuf.as_mut_ptr().cast(), rel, part_id as u32) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let io_ptr = unsafe { hbuf.as_ptr().byte_add(552).cast() };
-    let mut why = ptr::null();
-    let mut bad = INVALID_BLOCK_NUMBER;
-    let refs = href_chain_read_impl(io_ptr, tail, n, pages, npages, &mut why, &mut bad)?;
-    if refs.is_null() {
-        let msg = if !why.is_null() {
-            // SAFETY: caller guarantees a valid NUL-terminated C string pointer.
-            unsafe { CStr::from_ptr(why) }.to_string_lossy()
-        } else {
-            "unknown".into()
-        };
-        return Err(corrupt_err(format!(
-            "Block {bad}: the slab of partition {} is damaged: {msg}.",
-            part_id as u32
-        )));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut hbuf = [0u64; 80]; // sizeof(SiftHrefIo) == 632 <= 640
+        sift_r3_l0h_href_io_init(hbuf.as_mut_ptr().cast(), rel, part_id as u32);
+        let io_ptr = hbuf.as_ptr().byte_add(552).cast();
+        let mut why = ptr::null();
+        let mut bad = INVALID_BLOCK_NUMBER;
+        let refs = href_chain_read_impl(io_ptr, tail, n, pages, npages, &mut why, &mut bad)?;
+        if refs.is_null() {
+            let msg = if !why.is_null() {
+                CStr::from_ptr(why).to_string_lossy()
+            } else {
+                "unknown".into()
+            };
+            return Err(corrupt_err(format!(
+                "Block {bad}: the slab of partition {} is damaged: {msg}.",
+                part_id as u32
+            )));
+        }
+        Ok(refs)
     }
-    Ok(refs)
 }
 
 /// # Safety
@@ -356,23 +349,23 @@ pub unsafe fn sift_r3_l0_href_chain_rows(
     tail: u32,
     out: &mut u32,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let mut is_dir = false;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_l0_hot_is_dir_try(rel, tail, &mut is_dir) }?;
-    if is_dir {
-        let mut rows = 0u64;
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_l0_dir_rows(rel, part_id, tail, &mut rows) }?;
-        *out = rows as u32;
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let mut is_dir = false;
+        sift_r3_l0_hot_is_dir_try(rel, tail, &mut is_dir)?;
+        if is_dir {
+            let mut rows = 0u64;
+            sift_r3_l0_dir_rows(rel, part_id, tail, &mut rows)?;
+            *out = rows as u32;
+            return Ok(());
+        }
+        let rc = sift_r3_l0h_chain_rows_try(rel, part_id, tail, out, &mut eb);
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
+        }
+        Ok(())
     }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let rc = unsafe { sift_r3_l0h_chain_rows_try(rel, part_id, tail, out, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
-    Ok(())
 }
 
 /// # Safety
@@ -388,30 +381,26 @@ pub unsafe fn sift_r3_l0_href_read(
     pages: *mut *mut u32,
     npages: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if !unsafe { sift_r3_l0h_rel_has_index(rel) } {
-        return Err(corrupt_err(format!(
-            "Block {tail}: the slab of partition {} is marked as references to a heap, which a table does not have.",
-            part_id as u32
-        )));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !sift_r3_l0h_rel_has_index(rel) {
+            return Err(corrupt_err(format!(
+                "Block {tail}: the slab of partition {} is marked as references to a heap, which a table does not have.",
+                part_id as u32
+            )));
+        }
+        let mut n = 0u32;
+        let mut np = 0u32;
+        let refs = read_chain_impl(rel, part_id, tail, &mut n, pages, &mut np)?;
+        sift_pg_base::guard::write_opt(npages, np as c_int);
+        let mut eb = SiftErrBuf::zeroed();
+        let rc = sift_r3_l0h_href_rows_try(rel, snap, ptr::null(), refs, n, rb, want_cols, &mut eb);
+        scope_free(refs);
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
+        }
+        Ok(())
     }
-    let mut n = 0u32;
-    let mut np = 0u32;
-    let refs = read_chain_impl(rel, part_id, tail, &mut n, pages, &mut np)?;
-    if !npages.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *npages = np as c_int };
-    }
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let rc = unsafe {
-        sift_r3_l0h_href_rows_try(rel, snap, ptr::null(), refs, n, rb, want_cols, &mut eb)
-    };
-    unsafe { scope_free(refs) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
-    Ok(())
 }
 
 /// # Safety

@@ -375,8 +375,8 @@ pub unsafe fn sift_r3_bld_ambuild_prelude_try(
         let mut ts = SiftF2BlReq::default().with_i32s([1, 21]);
         unsafe { bl_fast(1, &mut ts) };
         let mut og = SiftF2BlReq::default().with_i32s([1, 17]).p(0, index);
-        unsafe { bl_fast(1, &mut og) };
         unsafe {
+            bl_fast(1, &mut og);
             *outer_out = og.u32s[0];
             *start_out = ts.i64s[0];
             let mut lg = SiftF2BlReq::default()

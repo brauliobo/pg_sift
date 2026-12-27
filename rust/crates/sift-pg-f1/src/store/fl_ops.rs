@@ -181,9 +181,7 @@ pub fn store_free_profile_rs(
         err,
     );
     unsafe { UnlockReleaseBuffer(mb) };
-    if !st.is_ok() {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     *fp_out =
         unsafe { sift_rs_free_profile_build(exts.as_ptr(), exts.len() as c_int, min_run).cast() };
     SiftStatus::Ok
@@ -225,8 +223,9 @@ pub unsafe fn f1c_apply_free_page(
     n: i32,
     newhead: u32,
 ) {
-    if !flpage.is_null() {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !flpage.is_null() {
             let fl = flpage.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET);
             let cur_n = ptr::read_unaligned(fl.add(4).cast::<u32>()) as usize;
             let dst = fl.add(8).cast::<CSiftFreeExtent>().add(cur_n);
@@ -236,11 +235,9 @@ pub unsafe fn f1c_apply_free_page(
             let new_n = cur_n + n as usize;
             ptr::write_unaligned(fl.add(4).cast::<u32>(), new_n as u32);
             page_set_used(flpage.cast(), fl_used(new_n));
+        } else if newhead != INVALID_BLOCK_NUMBER {
+            ptr::write_unaligned(meta.byte_add(SIFT_META_OFF_FL_HEAD).cast::<u32>(), newhead);
         }
-    } else if newhead != INVALID_BLOCK_NUMBER {
-        unsafe {
-            ptr::write_unaligned(meta.byte_add(SIFT_META_OFF_FL_HEAD).cast::<u32>(), newhead)
-        };
     }
 }
 
@@ -287,38 +284,37 @@ pub unsafe fn f1c_extend_rs(
     buf_out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let first = unsafe {
-        ptr::read_unaligned(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let first = ptr::read_unaligned(
             meta_ptr(buf_page_info(metabuf).page)
                 .add(SIFT_META_OFF_HWM)
                 .cast::<u32>(),
-        )
-    };
-    unsafe { *first_out = first };
-    let mut ea = pg_leaf!(StoreWal; p0: index, n0: 6, n1: first + n);
-    crate::try_status!(unsafe { ea.call(err) });
-    let buf = ea.i0 as i32;
-    let mut xs = CSiftXlog::default();
-    let mut mp = ptr::null_mut();
-    let mut bp = ptr::null_mut();
-    let mut st = xlog_start(index, &mut xs, err);
-    if st.is_ok() {
-        st = xlog_register(&mut xs, metabuf, 0, &mut mp, err);
+        );
+        *first_out = first;
+        let mut ea = pg_leaf!(StoreWal; p0: index, n0: 6, n1: first + n);
+        crate::try_status!(ea.call(err));
+        let buf = ea.i0 as i32;
+        let mut xs = CSiftXlog::default();
+        let mut mp = ptr::null_mut();
+        let mut bp = ptr::null_mut();
+        let mut st = xlog_start(index, &mut xs, err);
+        if st.is_ok() {
+            st = xlog_register(&mut xs, metabuf, 0, &mut mp, err);
+        }
+        if st.is_ok() {
+            st = xlog_register(&mut xs, buf, GENERIC_XLOG_FULL_IMAGE as i64, &mut bp, err);
+        }
+        if st.is_ok() {
+            ptr::write_unaligned(meta_ptr(mp).add(SIFT_META_OFF_HWM).cast::<u32>(), first + n);
+            page_init_img(bp, ptype, generation);
+            st = xlog_finish(&mut xs, err);
+        }
+        if st.is_ok() {
+            *buf_out = buf;
+        } else {
+            UnlockReleaseBuffer(buf);
+        }
+        st
     }
-    if st.is_ok() {
-        st = xlog_register(&mut xs, buf, GENERIC_XLOG_FULL_IMAGE as i64, &mut bp, err);
-    }
-    if st.is_ok() {
-        unsafe {
-            ptr::write_unaligned(meta_ptr(mp).add(SIFT_META_OFF_HWM).cast::<u32>(), first + n)
-        };
-        page_init_img(bp, ptype, generation);
-        st = xlog_finish(&mut xs, err);
-    }
-    if st.is_ok() {
-        unsafe { *buf_out = buf };
-    } else {
-        unsafe { UnlockReleaseBuffer(buf) };
-    }
-    st
 }

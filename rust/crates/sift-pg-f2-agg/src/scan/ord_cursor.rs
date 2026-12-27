@@ -77,26 +77,24 @@ pub unsafe extern "C" fn ord_row_cmp(
     a: *const COrdRow,
     b: *const COrdRow,
 ) -> c_int {
-    // SAFETY: reads `os->nkey`, `os->desc`, `os->nulls_first`.
-    let nkey = unsafe { rd::<c_int>(os, OFF_OS_NKEY) }.max(0) as usize;
-    // SAFETY: reads `os->desc[0..3]` and `os->nulls_first[0..3]`.
-    let desc = unsafe { rd::<[bool; 3]>(os, OFF_OS_DESC) };
-    // SAFETY: reads `os->nulls_first[0..3]`.
-    let nf = unsafe { rd::<[bool; 3]>(os, OFF_OS_NULLS_FIRST) };
-    // SAFETY: `a` and `b` are valid `OrdRow *`.
-    // SAFETY: `b` is valid.
-    let (ra, rb) = unsafe { (&*a, &*b) };
-    ord_row_cmp_keys(
-        nkey,
-        &desc[..nkey],
-        &nf[..nkey],
-        &ra.key[..nkey],
-        ra.knull,
-        ra.tid,
-        &rb.key[..nkey],
-        rb.knull,
-        rb.tid,
-    )
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nkey = (rd::<c_int>(os, OFF_OS_NKEY)).max(0) as usize;
+        let desc = rd::<[bool; 3]>(os, OFF_OS_DESC);
+        let nf = rd::<[bool; 3]>(os, OFF_OS_NULLS_FIRST);
+        let (ra, rb) = (&*a, &*b);
+        ord_row_cmp_keys(
+            nkey,
+            &desc[..nkey],
+            &nf[..nkey],
+            &ra.key[..nkey],
+            ra.knull,
+            ra.tid,
+            &rb.key[..nkey],
+            rb.knull,
+            rb.tid,
+        )
+    }
 }
 
 /// Direct export of `ord_cur_granule` (`ord_cursor.c`).
@@ -104,25 +102,21 @@ pub unsafe extern "C" fn ord_row_cmp(
 /// # Safety
 /// `c` must be a valid `OrdCursor *`.
 pub(crate) unsafe fn ord_cur_granule(c: *const c_void, gi: u32) -> u32 {
-    // SAFETY: reads `c->spans.items`, `c->span_ends`, `c->nspans`.
-    let items = unsafe { rd::<*const [u32; 2]>(c, OFF_C_SPANS) };
-    // SAFETY: reads `c->nspans`.
-    let nspans = unsafe { rd::<c_int>(c, OFF_C_NSPANS) }.max(0) as usize;
-    // SAFETY: reads `c->span_ends`.
-    // SAFETY: `items` has `nspans` entries.
-    let (ends_ptr, spans) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let items = { rd::<*const [u32; 2]>(c, OFF_C_SPANS) };
+        let nspans = (rd::<c_int>(c, OFF_C_NSPANS)).max(0) as usize;
+        let (ends_ptr, spans) = (
             rd::<*const u32>(c, OFF_C_SPAN_ENDS),
             slice::from_raw_parts(items, nspans),
-        )
-    };
-    let ends = if !ends_ptr.is_null() {
-        // SAFETY: `ends_ptr` has `nspans` entries.
-        Some(unsafe { slice::from_raw_parts(ends_ptr, nspans) })
-    } else {
-        None
-    };
-    ord_cur_granule_lookup(spans, ends, gi)
+        );
+        let ends = if !ends_ptr.is_null() {
+            Some(slice::from_raw_parts(ends_ptr, nspans))
+        } else {
+            None
+        };
+        ord_cur_granule_lookup(spans, ends, gi)
+    }
 }
 
 unsafe fn req_all(c: *const c_void, gi: u32) -> OrdReq {
@@ -136,104 +130,98 @@ unsafe fn req_all(c: *const c_void, gi: u32) -> OrdReq {
 }
 
 unsafe fn req_keep(c: *const c_void, mut r: OrdReq) -> OrdReq {
-    // SAFETY: reads `c->cached`, `c->nwin`, `c->os->window_rows`.
-    // SAFETY: reads `c->nwin`.
-    // SAFETY: reads `c->os`.
-    let (cached, nwin, os) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (cached, nwin, os) = (
             rd::<bool>(c, OFF_C_CACHED),
             rd::<c_int>(c, OFF_C_NWIN),
             rd::<*const c_void>(c, OFF_C_OS),
-        )
-    };
-    // SAFETY: reads `os->window_rows`.
-    let win_rows = unsafe { rd::<c_int>(os, OFF_OS_WINDOW_ROWS) };
-    r.keep = ord_req_keep(cached, nwin, win_rows);
-    r
+        );
+        let win_rows = rd::<c_int>(os, OFF_OS_WINDOW_ROWS);
+        r.keep = ord_req_keep(cached, nwin, win_rows);
+        r
+    }
 }
 
 unsafe fn win_first(c: *const c_void, fwd: bool) -> OrdReq {
-    // SAFETY: checks `c->pin`.
-    if unsafe { rd::<*const c_void>(c, OFF_C_PIN) }.is_null() {
-        return OrdReq::default();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if { rd::<*const c_void>(c, OFF_C_PIN) }.is_null() {
+            return OrdReq::default();
+        }
+        let ngran = rd::<u32>(c, OFF_C_NGRAN);
+        let gi = if fwd { 0 } else { ngran - 1 };
+        req_keep(c, req_all(c, gi))
     }
-    // SAFETY: reads `c->ngran`.
-    let ngran = unsafe { rd::<u32>(c, OFF_C_NGRAN) };
-    let gi = if fwd { 0 } else { ngran - 1 };
-    // SAFETY: computes full-granule request tightened by `req_keep`.
-    unsafe { req_keep(c, req_all(c, gi)) }
 }
 
 unsafe fn win_next(c: *const c_void, fwd: bool) -> Option<OrdReq> {
-    // SAFETY: checks `c->pin`.
-    if unsafe { rd::<*const c_void>(c, OFF_C_PIN) }.is_null() {
-        return None;
-    }
-    // SAFETY: reads `c->win` and `c->ngran`.
-    // SAFETY: reads `c->ngran`.
-    let (p, ngran) = unsafe { (rd::<OrdWin>(c, OFF_C_WIN), rd::<u32>(c, OFF_C_NGRAN)) };
-    // SAFETY: computes full-granule bounds for `p.gi`.
-    let here = unsafe { req_all(c, p.gi) };
-    let base = if if fwd { p.hi < here.w.hi } else { p.lo > 0 } {
-        if fwd {
-            OrdReq {
-                w: OrdWin {
-                    gi: p.gi,
-                    lo: p.hi,
-                    hi: here.w.hi,
-                },
-                keep: 0,
-            }
-        } else {
-            OrdReq {
-                w: OrdWin {
-                    gi: p.gi,
-                    lo: 0,
-                    hi: p.lo,
-                },
-                keep: 0,
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if { rd::<*const c_void>(c, OFF_C_PIN) }.is_null() {
+            return None;
         }
-    } else if if fwd { p.gi + 1 < ngran } else { p.gi > 0 } {
-        let next_gi = if fwd { p.gi + 1 } else { p.gi - 1 };
-        // SAFETY: computes full-granule bounds for `next_gi`.
-        unsafe { req_all(c, next_gi) }
-    } else {
-        return None;
-    };
-    // SAFETY: applies progressive window keep cap.
-    Some(unsafe { req_keep(c, base) })
+        let (p, ngran) = (rd::<OrdWin>(c, OFF_C_WIN), rd::<u32>(c, OFF_C_NGRAN));
+        let here = req_all(c, p.gi);
+        let base = if if fwd { p.hi < here.w.hi } else { p.lo > 0 } {
+            if fwd {
+                OrdReq {
+                    w: OrdWin {
+                        gi: p.gi,
+                        lo: p.hi,
+                        hi: here.w.hi,
+                    },
+                    keep: 0,
+                }
+            } else {
+                OrdReq {
+                    w: OrdWin {
+                        gi: p.gi,
+                        lo: 0,
+                        hi: p.lo,
+                    },
+                    keep: 0,
+                }
+            }
+        } else if if fwd { p.gi + 1 < ngran } else { p.gi > 0 } {
+            let next_gi = if fwd { p.gi + 1 } else { p.gi - 1 };
+            req_all(c, next_gi)
+        } else {
+            return None;
+        };
+        Some(req_keep(c, base))
+    }
 }
 
 unsafe fn win_before(c: *const c_void, fwd: bool) -> OrdReq {
-    // SAFETY: reads `c->win`.
-    let p = unsafe { rd::<OrdWin>(c, OFF_C_WIN) };
-    // SAFETY: computes full-granule bounds for `p.gi`.
-    let here = unsafe { req_all(c, p.gi) };
-    if if fwd { p.lo > 0 } else { p.hi < here.w.hi } {
-        if fwd {
-            OrdReq {
-                w: OrdWin {
-                    gi: p.gi,
-                    lo: 0,
-                    hi: p.lo,
-                },
-                keep: 0,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = rd::<OrdWin>(c, OFF_C_WIN);
+        let here = req_all(c, p.gi);
+        if if fwd { p.lo > 0 } else { p.hi < here.w.hi } {
+            if fwd {
+                OrdReq {
+                    w: OrdWin {
+                        gi: p.gi,
+                        lo: 0,
+                        hi: p.lo,
+                    },
+                    keep: 0,
+                }
+            } else {
+                OrdReq {
+                    w: OrdWin {
+                        gi: p.gi,
+                        lo: p.hi,
+                        hi: here.w.hi,
+                    },
+                    keep: 0,
+                }
             }
         } else {
-            OrdReq {
-                w: OrdWin {
-                    gi: p.gi,
-                    lo: p.hi,
-                    hi: here.w.hi,
-                },
-                keep: 0,
-            }
+            let prev_gi = if fwd { p.gi - 1 } else { p.gi + 1 };
+            req_all(c, prev_gi)
         }
-    } else {
-        let prev_gi = if fwd { p.gi - 1 } else { p.gi + 1 };
-        // SAFETY: computes full-granule bounds for `prev_gi`.
-        unsafe { req_all(c, prev_gi) }
     }
 }
 

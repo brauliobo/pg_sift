@@ -272,9 +272,9 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_stride(
     out: *mut CSiftScopeNewest,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: slices cover `n` / `ndead` entries.
-    let cols = unsafe {
-        ent_columns(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cols = ent_columns(
             n,
             times,
             time_null,
@@ -283,14 +283,13 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_stride(
             ndead,
             members,
             member_null,
-        )
-    };
-    let rows = scan_stride_entries::<SiftError>(gidx, stride, impure, &cols, |m| {
-        call_ent_owns(owns_cb, owns_arg, m, key)
-    })?;
-    // SAFETY: `out` has capacity for at least one stride (256) entries; `n_out` is writable.
-    unsafe { write_newest_entries(&rows, out, &mut *(n_out)) };
-    Ok(())
+        );
+        let rows = scan_stride_entries::<SiftError>(gidx, stride, impure, &cols, |m| {
+            call_ent_owns(owns_cb, owns_arg, m, key)
+        })?;
+        write_newest_entries(&rows, out, &mut *(n_out));
+        Ok(())
+    }
 }
 
 /// Scans an extra ring of a decoded granule (`ent_scan_ring` in `ent.c`).
@@ -317,9 +316,9 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_ring(
     out: *mut CSiftScopeNewest,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: slices cover `n` / `ngone` entries.
-    let cols = unsafe {
-        ent_columns(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cols = ent_columns(
             n,
             vals,
             val_null,
@@ -328,14 +327,13 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_ring(
             ngone,
             members,
             member_null,
-        )
-    };
-    let rows = scan_ring_entries::<SiftError>(gidx, impure, lo, hi, &cols, |m| {
-        call_ent_owns(owns_cb, owns_arg, m, key)
-    })?;
-    // SAFETY: `out` holds up to `n` entries; `n_out` is writable.
-    unsafe { write_newest_entries(&rows, out, &mut *(n_out)) };
-    Ok(())
+        );
+        let rows = scan_ring_entries::<SiftError>(gidx, impure, lo, hi, &cols, |m| {
+            call_ent_owns(owns_cb, owns_arg, m, key)
+        })?;
+        write_newest_entries(&rows, out, &mut *(n_out));
+        Ok(())
+    }
 }
 
 /// Selects row indices for `ent_granule_cube` (`ent.c`).

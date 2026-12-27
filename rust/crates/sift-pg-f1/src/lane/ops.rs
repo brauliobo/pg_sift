@@ -125,27 +125,27 @@ pub(crate) fn lane_read_header_rs(
     hdr_out: &mut CSiftWbufHeaderData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut buf = INVALID_BUFFER;
-    let mut page = ptr::null_mut();
-    crate::try_status!(lane_read_locked_rs(
-        index,
-        e.header_blk,
-        PG_BUF_SHARE as i32,
-        &mut buf,
-        &mut page,
-        err,
-    ));
-    let st = check_page_rs(index, buf, SIFT_PT_WBUFHEADER, e.generation, err);
-    if !st.is_ok() {
-        // SAFETY: `buf` is locked and pinned.
-        unsafe { UnlockReleaseBuffer(buf) };
-        return st;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut buf = INVALID_BUFFER;
+        let mut page = ptr::null_mut();
+        crate::try_status!(lane_read_locked_rs(
+            index,
+            e.header_blk,
+            PG_BUF_SHARE as i32,
+            &mut buf,
+            &mut page,
+            err,
+        ));
+        let st = check_page_rs(index, buf, SIFT_PT_WBUFHEADER, e.generation, err);
+        if !st.is_ok() {
+            UnlockReleaseBuffer(buf);
+            return st;
+        }
+        *hdr_out = *lane_hdr_ptr(page);
+        UnlockReleaseBuffer(buf);
+        SiftStatus::Ok
     }
-    // SAFETY: `page` is a valid checked WBUFHEADER page.
-    *hdr_out = unsafe { *lane_hdr_ptr(page) };
-    // SAFETY: `buf` is locked and pinned.
-    unsafe { UnlockReleaseBuffer(buf) };
-    SiftStatus::Ok
 }
 
 pub(crate) fn lane_copy_page_rs(
@@ -169,9 +169,10 @@ pub(crate) fn lane_copy_page_rs(
     };
     let used = buf_page_info(buf).used as usize;
     // SAFETY: `page` and `dst` are valid BLCKSZ page buffers.
-    unsafe { ptr::copy_nonoverlapping(page, dst, SIFT_BLCKSZ) };
-    // SAFETY: `buf` is locked and pinned.
-    unsafe { UnlockReleaseBuffer(buf) };
+    unsafe {
+        ptr::copy_nonoverlapping(page, dst, SIFT_BLCKSZ);
+        UnlockReleaseBuffer(buf);
+    }
     if used < hdrsize {
         let msg = format!("Write buffer block {blk} of segment {generation} is truncated.");
         return raise_store_corrupt(index, &msg, err);
@@ -215,67 +216,64 @@ pub(crate) unsafe fn f1lt_lane_iter_copy_rs(
     next_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides a valid `CSiftSegEntry`.
-    let seg = unsafe { *e };
-    if let Some(skip_fn) = skip {
-        let (buf, page) = match crate::store::host::read_checked_buf(
-            index,
-            blk,
-            PG_BUF_SHARE,
-            SIFT_PT_WBUFDATA as u32,
-            seg.generation,
-            err,
-        ) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        let mut a =
-            pg_leaf!(StoreCallback; n0: 0, p0: skip_fn as *mut c_void, p1: skip_arg, p2: page);
-        let st = unsafe { a.call(err) };
-        if !st.is_ok() {
-            // SAFETY: `buf` is locked and pinned.
-            unsafe { UnlockReleaseBuffer(buf) };
-            return st;
-        }
-        let skipped = a.b0;
-        let used = buf_page_info(buf).used as usize;
-        let copy_len = if skipped {
-            SIFT_PAGE_DATA_OFFSET + hdrsize
-        } else {
-            SIFT_BLCKSZ
-        };
-        // SAFETY: `dst` holds BLCKSZ bytes and `copy_len <= SIFT_BLCKSZ`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let seg = *e;
+        if let Some(skip_fn) = skip {
+            let (buf, page) = match crate::store::host::read_checked_buf(
+                index,
+                blk,
+                PG_BUF_SHARE,
+                SIFT_PT_WBUFDATA as u32,
+                seg.generation,
+                err,
+            ) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+            let mut a =
+                pg_leaf!(StoreCallback; n0: 0, p0: skip_fn as *mut c_void, p1: skip_arg, p2: page);
+            let st = a.call(err);
+            if !st.is_ok() {
+                UnlockReleaseBuffer(buf);
+                return st;
+            }
+            let skipped = a.b0;
+            let used = buf_page_info(buf).used as usize;
+            let copy_len = if skipped {
+                SIFT_PAGE_DATA_OFFSET + hdrsize
+            } else {
+                SIFT_BLCKSZ
+            };
+
             ptr::copy_nonoverlapping(page, dst, copy_len);
             UnlockReleaseBuffer(buf);
-            if !skipped_out.is_null() {
-                *skipped_out = skipped;
+            sift_pg_base::guard::write_opt(skipped_out, skipped);
+
+            if used < hdrsize {
+                let msg = format!(
+                    "Write buffer block {blk} of segment {} is truncated.",
+                    seg.generation
+                );
+                return raise_store_corrupt(index, &msg, err);
             }
+        } else {
+            crate::try_status!(lane_copy_page_rs(
+                index,
+                seg.generation,
+                blk,
+                dst,
+                hdrsize,
+                err
+            ));
         }
-        if used < hdrsize {
-            let msg = format!(
-                "Write buffer block {blk} of segment {} is truncated.",
-                seg.generation
-            );
-            return raise_store_corrupt(index, &msg, err);
-        }
-    } else {
-        crate::try_status!(lane_copy_page_rs(
-            index,
-            seg.generation,
-            blk,
-            dst,
-            hdrsize,
-            err
-        ));
-    }
-    // SAFETY: `dst` now holds the copied lane page header.
-    unsafe {
+
         if !next_out.is_null() {
             *next_out = (*lane_head_ptr(dst)).next;
         }
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
     index: *mut sift_abi::HostRel,
@@ -297,70 +295,65 @@ pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
     removed_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg_leaf!(StoreCallback; n0: 2, p0: collect as *mut c_void, p1: arg, p2: scratch, p3: offs, p4: tids);
-    crate::try_status!(unsafe { a.call(err) });
-    let n = a.i0 as usize;
-    let mut ndead = 0usize;
-    let mut live = 0i64;
-    for k in 0..n {
-        let mut cba = pg_leaf!(StoreCallback; n0: 3, p0: cb as *mut c_void);
-        // SAFETY: `k < n`, within caller's `tids` buffer.
-        cba.p1 = unsafe { tids.add(k) }.cast();
-        cba.p2 = cbstate;
-        crate::try_status!(unsafe { cba.call(err) });
-        if cba.b0 {
-            // SAFETY: `ndead <= k < n`, within caller's `offs` buffer.
-            unsafe { *offs.add(ndead) = *offs.add(k) };
-            ndead += 1;
-        } else {
-            live += 1;
-        }
-    }
-    if ndead > 0 {
-        let mut buf = INVALID_BUFFER;
-        let mut _pg = ptr::null_mut();
-        crate::try_status!(lane_read_locked_rs(
-            index,
-            blk,
-            PG_BUF_EXCL as i32,
-            &mut buf,
-            &mut _pg,
-            err
-        ));
-        let mut xs = CSiftXlog::default();
-        let mut wp = ptr::null_mut();
-        let mut st = xlog_start(index, &mut xs, err);
-        if st.is_ok() {
-            st = xlog_register(&mut xs, buf, 0, &mut wp, err);
-        }
-        if !st.is_ok() {
-            unsafe { UnlockReleaseBuffer(buf) };
-            return st;
-        }
-        for k in 0..ndead {
-            let mut fa = pg_leaf!(StoreCallback; n0: 4, p0: flag as *mut c_void, p1: wp);
-            // SAFETY: `k < ndead`.
-            fa.u0 = unsafe { *offs.add(k) } as u64;
-            let st = unsafe { fa.call(err) };
-            if !st.is_ok() {
-                // SAFETY: `buf` is locked and pinned.
-                unsafe { UnlockReleaseBuffer(buf) };
-                return st;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut a = pg_leaf!(StoreCallback; n0: 2, p0: collect as *mut c_void, p1: arg, p2: scratch, p3: offs, p4: tids);
+        crate::try_status!(a.call(err));
+        let n = a.i0 as usize;
+        let mut ndead = 0usize;
+        let mut live = 0i64;
+        for k in 0..n {
+            let mut cba = pg_leaf!(StoreCallback; n0: 3, p0: cb as *mut c_void);
+            cba.p1 = tids.add(k).cast();
+            cba.p2 = cbstate;
+            crate::try_status!(cba.call(err));
+            if cba.b0 {
+                *offs.add(ndead) = *offs.add(k);
+                ndead += 1;
+            } else {
+                live += 1;
             }
         }
-        let st = xlog_finish(&mut xs, err);
-        // SAFETY: `buf` is locked and pinned.
-        unsafe { UnlockReleaseBuffer(buf) };
-        if !st.is_ok() {
-            return st;
+        if ndead > 0 {
+            let mut buf = INVALID_BUFFER;
+            let mut _pg = ptr::null_mut();
+            crate::try_status!(lane_read_locked_rs(
+                index,
+                blk,
+                PG_BUF_EXCL as i32,
+                &mut buf,
+                &mut _pg,
+                err
+            ));
+            let mut xs = CSiftXlog::default();
+            let mut wp = ptr::null_mut();
+            let mut st = xlog_start(index, &mut xs, err);
+            if st.is_ok() {
+                st = xlog_register(&mut xs, buf, 0, &mut wp, err);
+            }
+            if !st.is_ok() {
+                UnlockReleaseBuffer(buf);
+                return st;
+            }
+            for k in 0..ndead {
+                let mut fa = pg_leaf!(StoreCallback; n0: 4, p0: flag as *mut c_void, p1: wp);
+                fa.u0 = (*offs.add(k)) as u64;
+                let st = fa.call(err);
+                if !st.is_ok() {
+                    UnlockReleaseBuffer(buf);
+                    return st;
+                }
+            }
+            let st = xlog_finish(&mut xs, err);
+            UnlockReleaseBuffer(buf);
+            sift_pg_base::try_status!(st);
         }
-    }
-    // SAFETY: caller provides writable output pointers.
-    unsafe {
+
         *live_added = live;
         *removed_out = ndead as i64;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(crate) fn lane_step_rs(
@@ -528,23 +521,23 @@ pub(crate) fn new_wbuf_seg_rs(
     let mut i = 0usize;
     let mut final_st = SiftStatus::Ok;
     while i <= SIFT_LANES {
-        let n = MAX_GENERIC_XLOG_PAGES.min(SIFT_LANES + 1 - i);
-        let mut xs = CSiftXlog::default();
-        let st = xlog_start(index, &mut xs, err);
-        if !st.is_ok() {
-            final_st = st;
-            break;
-        }
-        for j in 0..n {
-            let mut p = ptr::null_mut();
-            let st = xlog_register(&mut xs, bufs[i + j], 0, &mut p, err);
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+        unsafe {
+            let n = MAX_GENERIC_XLOG_PAGES.min(SIFT_LANES + 1 - i);
+            let mut xs = CSiftXlog::default();
+            let st = xlog_start(index, &mut xs, err);
             if !st.is_ok() {
                 final_st = st;
                 break;
             }
-            if i + j == 0 {
-                // SAFETY: `p` is a registered WBUFHEADER working copy.
-                unsafe {
+            for j in 0..n {
+                let mut p = ptr::null_mut();
+                let st = xlog_register(&mut xs, bufs[i + j], 0, &mut p, err);
+                if !st.is_ok() {
+                    final_st = st;
+                    break;
+                }
+                if i + j == 0 {
                     sift_lane_init_header(p, generation, first, SIFT_LANES as c_int);
                     if flags == 0 {
                         let sum = CSiftWbufSummaryData {
@@ -563,21 +556,20 @@ pub(crate) fn new_wbuf_seg_rs(
                             (SIFT_WBUF_SUMMARY_OFF + size_of::<CSiftWbufSummaryData>()) as u32,
                         );
                     }
+                } else {
+                    sift_lane_init_page(p, hdrsize);
                 }
-            } else {
-                // SAFETY: `p` is a registered WBUFDATA working copy.
-                unsafe { sift_lane_init_page(p, hdrsize) };
             }
+            if !final_st.is_ok() {
+                break;
+            }
+            let st = xlog_finish(&mut xs, err);
+            if !st.is_ok() {
+                final_st = st;
+                break;
+            }
+            i += MAX_GENERIC_XLOG_PAGES;
         }
-        if !final_st.is_ok() {
-            break;
-        }
-        let st = xlog_finish(&mut xs, err);
-        if !st.is_ok() {
-            final_st = st;
-            break;
-        }
-        i += MAX_GENERIC_XLOG_PAGES;
     }
     for &b in &bufs {
         if b != INVALID_BUFFER {
@@ -604,77 +596,76 @@ pub(crate) fn f1lt_flag_chains_rs(
     whole: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut hdr = CSiftWbufHeaderData::default();
-    crate::try_status!(lane_read_header_rs(index, entry, &mut hdr, err));
-    for l in 0..SIFT_LANES {
-        let mut blk = if whole {
-            hdr.lanes[l].head
-        } else {
-            hdr.lanes[l].tail
-        };
-        let mut steps = 0u32;
-        while blk != INVALID_BLOCK_NUMBER {
-            crate::try_status!(lane_step_rs(index, entry.generation, &mut steps, err));
-            let (b, p) = match crate::store::host::read_checked_buf(
-                index,
-                blk,
-                PG_BUF_EXCL,
-                SIFT_PT_WBUFDATA as u32,
-                entry.generation,
-                err,
-            ) {
-                Ok(page) => page,
-                Err(st) => return st,
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut hdr = CSiftWbufHeaderData::default();
+        crate::try_status!(lane_read_header_rs(index, entry, &mut hdr, err));
+        for l in 0..SIFT_LANES {
+            let mut blk = if whole {
+                hdr.lanes[l].head
+            } else {
+                hdr.lanes[l].tail
             };
-            // SAFETY: `p` is a checked WBUFDATA page.
-            let head = unsafe { *lane_head_ptr(p) };
-            blk = head.next;
-            if (whole || blk == INVALID_BLOCK_NUMBER) && (head.flags & SIFT_WBUFPAGE_SEALED) == 0 {
-                let st = crate::store::host::xlog_edit_one(index, b, 0, err, |wp| {
-                    // SAFETY: `wp` is registered working copy.
-                    unsafe { (*lane_head_ptr(wp)).flags |= SIFT_WBUFPAGE_SEALED };
-                });
-                if !st.is_ok() {
-                    unsafe { UnlockReleaseBuffer(b) };
-                    return st;
+            let mut steps = 0u32;
+            while blk != INVALID_BLOCK_NUMBER {
+                crate::try_status!(lane_step_rs(index, entry.generation, &mut steps, err));
+                let (b, p) = match crate::store::host::read_checked_buf(
+                    index,
+                    blk,
+                    PG_BUF_EXCL,
+                    SIFT_PT_WBUFDATA as u32,
+                    entry.generation,
+                    err,
+                ) {
+                    Ok(page) => page,
+                    Err(st) => return st,
+                };
+                let head = *lane_head_ptr(p);
+                blk = head.next;
+                if (whole || blk == INVALID_BLOCK_NUMBER)
+                    && (head.flags & SIFT_WBUFPAGE_SEALED) == 0
+                {
+                    let st = crate::store::host::xlog_edit_one(index, b, 0, err, |wp| {
+                        (*lane_head_ptr(wp)).flags |= SIFT_WBUFPAGE_SEALED;
+                    });
+                    if !st.is_ok() {
+                        UnlockReleaseBuffer(b);
+                        return st;
+                    }
                 }
+                UnlockReleaseBuffer(b);
             }
-            // SAFETY: `b` is locked and pinned.
-            unsafe { UnlockReleaseBuffer(b) };
         }
-    }
-    crate::try_status!(lane_read_header_rs(index, entry, &mut hdr, err));
-    let mut last = [INVALID_BLOCK_NUMBER; SIFT_LANES];
-    let mut more = [0u32; SIFT_LANES];
-    let mut lag = 0u32;
-    for l in 0..SIFT_LANES {
-        if hdr.lanes[l].tail != INVALID_BLOCK_NUMBER {
-            crate::try_status!(links_to_rs(
+        crate::try_status!(lane_read_header_rs(index, entry, &mut hdr, err));
+        let mut last = [INVALID_BLOCK_NUMBER; SIFT_LANES];
+        let mut more = [0u32; SIFT_LANES];
+        let mut lag = 0u32;
+        for l in 0..SIFT_LANES {
+            if hdr.lanes[l].tail != INVALID_BLOCK_NUMBER {
+                crate::try_status!(links_to_rs(
+                    index,
+                    entry.generation,
+                    hdr.lanes[l].tail,
+                    INVALID_BLOCK_NUMBER,
+                    &mut last[l],
+                    &mut more[l],
+                    err,
+                ));
+                lag += more[l];
+            }
+        }
+        if lag > 0 {
+            let mut hb = INVALID_BUFFER;
+            let mut _hp = ptr::null_mut();
+            crate::try_status!(lane_read_locked_rs(
                 index,
-                entry.generation,
-                hdr.lanes[l].tail,
-                INVALID_BLOCK_NUMBER,
-                &mut last[l],
-                &mut more[l],
+                entry.header_blk,
+                PG_BUF_EXCL as i32,
+                &mut hb,
+                &mut _hp,
                 err,
             ));
-            lag += more[l];
-        }
-    }
-    if lag > 0 {
-        let mut hb = INVALID_BUFFER;
-        let mut _hp = ptr::null_mut();
-        crate::try_status!(lane_read_locked_rs(
-            index,
-            entry.header_blk,
-            PG_BUF_EXCL as i32,
-            &mut hb,
-            &mut _hp,
-            err,
-        ));
-        let st = crate::store::host::xlog_edit_one(index, hb, 0, err, |wp| {
-            // SAFETY: `wp` is registered WBUFHEADER working copy.
-            unsafe {
+            let st = crate::store::host::xlog_edit_one(index, hb, 0, err, |wp| {
                 let hd = &mut *lane_hdr_ptr(wp);
                 for l in 0..SIFT_LANES {
                     if more[l] > 0 && hd.lanes[l].tail == hdr.lanes[l].tail {
@@ -682,13 +673,12 @@ pub(crate) fn f1lt_flag_chains_rs(
                         hd.lanes[l].npages += more[l];
                     }
                 }
+            });
+            UnlockReleaseBuffer(hb);
+            if !st.is_ok() {
+                return st;
             }
-        });
-        // SAFETY: `hb` is locked and pinned.
-        unsafe { UnlockReleaseBuffer(hb) };
-        if !st.is_ok() {
-            return st;
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }

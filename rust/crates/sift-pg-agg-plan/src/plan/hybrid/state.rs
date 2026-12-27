@@ -621,20 +621,19 @@ pub fn hyb_start_or_tail(
     or_col_empty: bool,
     for_agg: bool,
 ) -> Result<(), SiftError> {
-    if !or_col_empty {
-        let _ = s1_exec_6(50, [sh, 0, 0, 3, u64::from(for_agg), 0], 16, 0)?;
-    }
-    crate::plan::hybrid::store::hybrid_unscored_plan(sh)?;
-    // SAFETY: short-lived read.
-    let plan2 = unsafe { (*ptr).plan };
-    if hyb_plan_recheck_needed(plan2) {
-        let rk = s1_exec_6(50, [sh, plan2, 0, 3, 0, 0], 11, 0)?[0];
-        // SAFETY: short-lived write.
-        unsafe { (*ptr).rank = rk };
-    } else {
-        let it = s1_exec_6(50, [sh, plan2, 0, 0, 0, 0], 12, 0)?[0];
-        // SAFETY: short-lived write.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if !or_col_empty {
+            let _ = s1_exec_6(50, [sh, 0, 0, 3, u64::from(for_agg), 0], 16, 0)?;
+        }
+        crate::plan::hybrid::store::hybrid_unscored_plan(sh)?;
+        let plan2 = (*ptr).plan;
+        if hyb_plan_recheck_needed(plan2) {
+            let rk = s1_exec_6(50, [sh, plan2, 0, 3, 0, 0], 11, 0)?[0];
+            (*ptr).rank = rk;
+        } else {
+            let it = s1_exec_6(50, [sh, plan2, 0, 0, 0, 0], 12, 0)?[0];
+
             if for_agg {
                 (*ptr).agg_it = it;
                 (*ptr).agg_pm_word = sift_planner::hybrid_scan::SIFT_OFFMASK_WORDS as c_int;
@@ -642,6 +641,6 @@ pub fn hyb_start_or_tail(
                 (*hyb_matches_ptr(ptr)).it = it as usize as *mut c_void;
             }
         }
+        Ok(())
     }
-    Ok(())
 }

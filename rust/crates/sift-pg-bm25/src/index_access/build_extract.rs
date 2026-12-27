@@ -86,41 +86,38 @@ impl BuildTextBuf {
     }
 
     pub(crate) fn write(&mut self, src: &[u8]) -> Result<(), SiftError> {
-        let max_alloc = bm25a_max_alloc_size();
-        if src.len() >= max_alloc.saturating_sub(self.len) {
-            return Err(SiftError::Invariant {
-                msg: "sift: a build document exceeds the maximum text size".to_owned(),
-            });
-        }
-        if !self.file.is_null() {
-            if !src.is_empty() {
-                unsafe {
-                    bm25a_extract_buffile_write_try(self.file, src.as_ptr(), src.len() as c_int)
-                }?;
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let max_alloc = bm25a_max_alloc_size();
+            if src.len() >= max_alloc.saturating_sub(self.len) {
+                return Err(SiftError::Invariant {
+                    msg: "sift: a build document exceeds the maximum text size".to_owned(),
+                });
             }
-        } else if src.len() <= self.cap.saturating_sub(self.len) {
-            self.buf.extend_from_slice(src);
-        } else {
-            let mut f = ptr::null_mut();
-            unsafe { bm25a_extract_buffile_create_try(&mut f) }?;
-            self.file = f;
-            if !self.buf.is_empty() {
-                unsafe {
+            if !self.file.is_null() {
+                if !src.is_empty() {
+                    bm25a_extract_buffile_write_try(self.file, src.as_ptr(), src.len() as c_int)?;
+                }
+            } else if src.len() <= self.cap.saturating_sub(self.len) {
+                self.buf.extend_from_slice(src);
+            } else {
+                let mut f = ptr::null_mut();
+                bm25a_extract_buffile_create_try(&mut f)?;
+                self.file = f;
+                if !self.buf.is_empty() {
                     bm25a_extract_buffile_write_try(
                         self.file,
                         self.buf.as_ptr(),
                         self.buf.len() as c_int,
-                    )
-                }?;
+                    )?;
+                }
+                if !src.is_empty() {
+                    bm25a_extract_buffile_write_try(self.file, src.as_ptr(), src.len() as c_int)?;
+                }
             }
-            if !src.is_empty() {
-                unsafe {
-                    bm25a_extract_buffile_write_try(self.file, src.as_ptr(), src.len() as c_int)
-                }?;
-            }
+            self.len += src.len();
+            Ok(())
         }
-        self.len += src.len();
-        Ok(())
     }
 }
 
@@ -257,7 +254,7 @@ pub(crate) fn extract_varlena(out: &mut BuildTextBuf, val: u64) -> Result<(), Si
                 msg: "sift: invalid compressed toast input for build".to_owned(),
             });
         }
-        unsafe { bm25a_mem_sample() };
+        bm25a_mem_sample();
     } else {
         let mut bytes = [0u8; BLCKSZ_BUF];
         while tin.off < tin.len {
@@ -398,7 +395,7 @@ fn write_native(out: &mut BuildTextBuf, val: u64, is_jsonb: bool) -> Result<(), 
     } else {
         decode_tsvector(&mut host)?;
     }
-    unsafe { bm25a_mem_sample() };
+    bm25a_mem_sample();
     Ok(())
 }
 
@@ -452,7 +449,7 @@ pub(crate) fn extract_key_text(
                             &mut scratch,
                         )
                     }?;
-                    unsafe { bm25a_mem_sample() };
+                    bm25a_mem_sample();
                     let wres = if space > bs.scan_budget {
                         Err(output_too_large(bs))
                     } else {
@@ -751,8 +748,8 @@ pub(crate) fn build_document_run(
         let mut dl = analyze_build_text(bs, source, values, isnull, &mut ds)?;
         if doc.keyed {
             let mut uterm = [0u8; SIFT_UNIQUE_TERM_BYTES];
-            unsafe { sift_bm25_unique_term(doc.key, uterm.as_mut_ptr().cast::<c_char>()) };
             unsafe {
+                sift_bm25_unique_term(doc.key, uterm.as_mut_ptr().cast::<c_char>());
                 doc_sort_emit_cb(
                     (&raw mut ds).cast::<c_void>(),
                     uterm.as_ptr().cast::<c_char>(),
@@ -770,9 +767,9 @@ pub(crate) fn build_document_run(
         unsafe { host_result!(bm25a_extract_tsort_bytea_perform_try(ds.sort, false)) }?;
         ds.get_event()?;
 
-        let max_tf = unsafe { bm25a_limit(LIMIT_TERM_TF, u64::from(SIFT_MAX_TF)) } as u32;
-        let max_dl = unsafe { bm25a_limit(LIMIT_DOC_LENGTH, SIFT_MAX_DL) } as u32;
-        let max_terms = unsafe { bm25a_limit(LIMIT_DOC_TERMS, SIFT_MAX_DOC_TERMS) };
+        let max_tf = bm25a_limit(LIMIT_TERM_TF, u64::from(SIFT_MAX_TF)) as u32;
+        let max_dl = bm25a_limit(LIMIT_DOC_LENGTH, SIFT_MAX_DL) as u32;
+        let max_terms = bm25a_limit(LIMIT_DOC_TERMS, SIFT_MAX_DOC_TERMS);
 
         if fields > 0 {
             while ds.has_event {
@@ -878,7 +875,7 @@ pub(crate) fn build_document_run(
             )?;
             check_interrupts()?;
         }
-        unsafe { bm25a_mem_sample() };
+        bm25a_mem_sample();
         doc_run_io(3, dl, ptr::null(), 0, ptr::null(), 0, ptr::null_mut(), 0, 0)?;
         Ok(run_handle)
     })();

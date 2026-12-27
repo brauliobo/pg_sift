@@ -193,10 +193,8 @@ pub fn group_spill_cost_rs(
     }
     let (cost, need) =
         group_spill_cost_exact(nkeys, naggs, slot64_bytes, acc_bytes, eff, rows, budget, &p);
-    if !need_bytes_out.is_null() {
-        // SAFETY: caller provides writable `need_bytes_out`.
-        unsafe { *need_bytes_out = need };
-    }
+    // SAFETY: caller guarantees `need_bytes_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(need_bytes_out, need) };
     Ok(cost)
 }
 

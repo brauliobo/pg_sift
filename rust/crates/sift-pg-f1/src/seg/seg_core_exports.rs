@@ -154,43 +154,36 @@ pub(crate) unsafe fn sift_rs_cseg_unit_plan(
     next: u32,
     out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `seg`, `seg.schema`, `v`, `want` are valid.
-    let s = unsafe { &*seg };
-    // SAFETY: `s.schema` is valid and non-null per caller contract.
-    // SAFETY: `v` is valid and properly aligned per caller contract.
-    let (ncols, vr) = unsafe { ((*s.schema).ncols as usize, &*v) };
-    let base =
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
-            unsafe { seg_sec_ref(s, SIFT_SEC_POSTINGS).off + (*s.sbdir.add(u as usize)).off };
-    let mut ranges: Vec<SiftSrRangeC> = Vec::with_capacity(ncols + 1);
-    for (col, &clen) in unsafe { sift_pg_base::guard::opt_slice(vr.chunk_len, ncols) }
-        .iter()
-        .enumerate()
-    {
-        // SAFETY: `want.add` is valid and within bounds per caller contract.
-        if unsafe { *want.add(col) } != 0 && clen > 0 {
-            // SAFETY: `vr.chunk_off.add` is valid and within bounds per caller contract.
-            let coff = unsafe { *vr.chunk_off.add(col) };
-            ranges.push(SiftSrRangeC {
-                off: base + u64::from(coff),
-                len: u64::from(clen),
-            });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*seg;
+        let (ncols, vr) = ((*s.schema).ncols as usize, &*v);
+        let base = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + (*s.sbdir.add(u as usize)).off;
+        let mut ranges: Vec<SiftSrRangeC> = Vec::with_capacity(ncols + 1);
+        for (col, &clen) in sift_pg_base::guard::opt_slice(vr.chunk_len, ncols)
+            .iter()
+            .enumerate()
+        {
+            if *want.add(col) != 0 && clen > 0 {
+                let coff = *vr.chunk_off.add(col);
+                ranges.push(SiftSrRangeC {
+                    off: base + u64::from(coff),
+                    len: u64::from(clen),
+                });
+            }
         }
+        if next != u32::MAX {
+            let mut h = SiftSrRangeC::default();
+            sift_cseg_unit_head_span(seg, next, &mut h.off, &mut h.len);
+            ranges.push(h);
+        }
+        ranges.sort_unstable_by_key(|r| r.off);
+        let reads = host_out(0u64, |output, err| {
+            sift_r3_sr_read_ranges(seg, ranges.as_ptr(), ranges.len() as c_int, output, err)
+        })?;
+        *out = reads;
+        Ok(())
     }
-    if next != u32::MAX {
-        let mut h = SiftSrRangeC::default();
-        // SAFETY: computes head span of `next`.
-        unsafe { sift_cseg_unit_head_span(seg, next, &mut h.off, &mut h.len) };
-        ranges.push(h);
-    }
-    ranges.sort_unstable_by_key(|r| r.off);
-    // SAFETY: executes combined prefetch/read plan.
-    let reads = host_out(0u64, |output, err| unsafe {
-        sift_r3_sr_read_ranges(seg, ranges.as_ptr(), ranges.len() as c_int, output, err)
-    })?;
-    // SAFETY: `out` is valid.
-    unsafe { *out = reads };
-    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_unit_view`.
@@ -251,21 +244,20 @@ pub unsafe extern "C" fn sift_cseg_dir_units(dir: *const c_void) -> u64 {
 /// # Safety
 /// `snap` must be a valid `SiftDirSnapshot`.
 pub unsafe fn sift_col_dir_family(snap: *mut c_void, scope: bool) {
-    let mut nsegs: c_int = 0;
-    // SAFETY: filters `snap->segs` in place.
-    let segs_ptr = unsafe { sift_r3_dir_segs(snap, &mut nsegs) };
-    let mut out = 0usize;
-    for i in 0..(nsegs.max(0) as usize) {
-        // SAFETY: `i < nsegs`.
-        let e = unsafe { *segs_ptr.add(i) };
-        if seg_is_scope(&e) == scope {
-            // SAFETY: `segs_ptr.add` is valid and within bounds per caller contract.
-            unsafe { *segs_ptr.add(out) = e };
-            out += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut nsegs: c_int = 0;
+        let segs_ptr = sift_r3_dir_segs(snap, &mut nsegs);
+        let mut out = 0usize;
+        for i in 0..(nsegs.max(0) as usize) {
+            let e = *segs_ptr.add(i);
+            if seg_is_scope(&e) == scope {
+                *segs_ptr.add(out) = e;
+                out += 1;
+            }
         }
+        sift_r3_dir_set_nsegs(snap, out as c_int);
     }
-    // SAFETY: updates `snap->nsegs`.
-    unsafe { sift_r3_dir_set_nsegs(snap, out as c_int) };
 }
 
 /// FFI entrypoint for `sift_col_dir_read` / `_segs` / `_range`.
@@ -280,23 +272,22 @@ pub unsafe fn sift_rs_col_dir_read(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: reads directory snapshot via PG store hook.
-            let snap: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-                sift_r3_dir_read(index, kind, keys, output, err)
-            })?;
-            if kind != 2 {
-                // SAFETY: retires stale dictionary cache entries for full reads.
-                unsafe { sift_cdict_retire(index.cast(), snap.cast()) };
-            }
-            // SAFETY: filters family.
-            unsafe { sift_col_dir_family(snap, scope) };
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = snap };
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                let snap: *mut c_void = host_out(ptr::null_mut(), |output, err| {
+                    sift_r3_dir_read(index, kind, keys, output, err)
+                })?;
+                if kind != 2 {
+                    sift_cdict_retire(index.cast(), snap.cast());
+                }
+                sift_col_dir_family(snap, scope);
+                *out = snap;
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 
@@ -307,23 +298,22 @@ pub unsafe fn sift_rs_col_dir_read_families(
     entity: *mut *mut c_void,
     scope: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut scp = ptr::null_mut();
-    let ent = host_out(ptr::null_mut(), |ent, eb| {
-        // SAFETY: reads segments snapshot and copies for scope family.
-        unsafe { sift_r3_dir_read(index, 1, ptr::null(), ent, eb) }
-    })?;
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_retire`.
-    unsafe { sift_cdict_retire(index.cast(), ent.cast()) };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_copy`.
-    unsafe { host_result!(sift_r3_dir_copy(ent, &mut scp)) }?;
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_col_dir_family`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut scp = ptr::null_mut();
+        let ent = host_out(ptr::null_mut(), |ent, eb| {
+            sift_r3_dir_read(index, 1, ptr::null(), ent, eb)
+        })?;
+        sift_cdict_retire(index.cast(), ent.cast());
+        host_result!(sift_r3_dir_copy(ent, &mut scp))?;
+
         sift_col_dir_family(ent, false);
         sift_col_dir_family(scp, true);
         *entity = ent;
         *scope = scp;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// FFI entrypoint for `unit_dirty` and `sift_cseg_dirty`.
@@ -353,39 +343,36 @@ pub unsafe extern "C" fn sift_rs_cseg_dirty_any(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: `seg` is valid.
-            let s = unsafe { &*seg };
-            if u64::from(first) + u64::from(n) > u64::from(s.nsb) {
-                return Err(seg_corrupt(format!(
-                    "Units {first} to {} of {} are not units of this segment.",
-                    first + n,
-                    s.nsb
-                )));
-            }
-            // SAFETY: `s.hdr` is valid and non-null per caller contract.
-            let sb_lo = unsafe { (*s.hdr).sb_lo };
-            for u in first..(first + n) {
-                // SAFETY: `s.sbdir.add` is valid and within bounds per caller contract.
-                if unsafe { (*s.sbdir.add(u as usize)).id } < sb_lo {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                let s = &*seg;
+                if u64::from(first) + u64::from(n) > u64::from(s.nsb) {
                     return Err(seg_corrupt(format!(
-                        "Unit {u} of {} (SB {}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
-                        s.nsb,
-                        // SAFETY: `s.sbdir.add` is valid and within bounds per caller contract.
-                        unsafe { (*s.sbdir.add(u as usize)).id }
+                        "Units {first} to {} of {} are not units of this segment.",
+                        first + n,
+                        s.nsb
                     )));
                 }
-            }
-            // SAFETY: scans LIVE pages with one shared buffer handle.
-            let any = host_out(false, |output, err| unsafe {
-                sift_r3_live_dirty_scan(seg, first, n, ptr::null_mut(), output, err)
-            })?;
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = any };
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+                let sb_lo = (*s.hdr).sb_lo;
+                for u in first..(first + n) {
+                    if (*s.sbdir.add(u as usize)).id < sb_lo {
+                        return Err(seg_corrupt(format!(
+                            "Unit {u} of {} (SB {}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
+                            s.nsb,
+                            (*s.sbdir.add(u as usize)).id
+                        )));
+                    }
+                }
+                let any = host_out(false, |output, err| {
+                    sift_r3_live_dirty_scan(seg, first, n, ptr::null_mut(), output, err)
+                })?;
+                *out = any;
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 
@@ -397,24 +384,22 @@ pub unsafe fn sift_rs_cseg_dirty_units(
     seg: *mut SiftColSegmentC,
     bits: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `seg` is valid.
-    let s = unsafe { &*seg };
-    // SAFETY: `s.hdr` is valid and non-null per caller contract.
-    let sb_lo = unsafe { (*s.hdr).sb_lo };
-    for u in 0..s.nsb {
-        // SAFETY: `s.sbdir.add` is valid and within bounds per caller contract.
-        if unsafe { (*s.sbdir.add(u as usize)).id } < sb_lo {
-            return Err(seg_corrupt(format!(
-                "Unit {u} of {} (SB {}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
-                s.nsb,
-                // SAFETY: `s.sbdir.add` is valid and within bounds per caller contract.
-                unsafe { (*s.sbdir.add(u as usize)).id }
-            )));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*seg;
+        let sb_lo = (*s.hdr).sb_lo;
+        for u in 0..s.nsb {
+            if (*s.sbdir.add(u as usize)).id < sb_lo {
+                return Err(seg_corrupt(format!(
+                    "Unit {u} of {} (SB {}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
+                    s.nsb,
+                    (*s.sbdir.add(u as usize)).id
+                )));
+            }
         }
+        let mut any = false;
+        host_result!(sift_r3_live_dirty_scan(seg, 0, s.nsb, bits, &mut any))
     }
-    let mut any = false;
-    // SAFETY: populates `bits` with dirty bitmap across LIVE pages.
-    unsafe { host_result!(sift_r3_live_dirty_scan(seg, 0, s.nsb, bits, &mut any)) }
 }
 
 /// FFI entrypoint for `sift_cseg_live`.
@@ -444,18 +429,18 @@ pub unsafe fn sift_rs_cseg_live_rows(
 pub(crate) unsafe fn cseg_live_rows(
     seg: *mut SiftColSegmentC,
 ) -> Result<u64, sift_host::SiftError> {
-    // SAFETY: `seg` and `seg.hdr` are valid.
-    let s = unsafe { &*seg };
-    // SAFETY: `s.hdr` is valid and non-null per caller contract.
-    let ndocs = unsafe { (*s.hdr).ndocs };
-    let live = if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
-        ndocs
-    } else {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_live_ndead`.
-        let ndead = unsafe { sift_r3_live_ndead(seg) }?;
-        ndocs - ndead
-    };
-    Ok(live)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*seg;
+        let ndocs = (*s.hdr).ndocs;
+        let live = if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
+            ndocs
+        } else {
+            let ndead = sift_r3_live_ndead(seg)?;
+            ndocs - ndead
+        };
+        Ok(live)
+    }
 }
 
 /// # Safety
@@ -468,29 +453,26 @@ pub unsafe fn sift_rs_cseg_page_rows(
     offmask: *mut u64,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: zero-initialized `SiftCUnitViewC`.
-    let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_view_impl`.
-    if !unsafe { cseg_unit_view_impl(seg, u, &mut v)? } {
-        // SAFETY: `seg` is valid and non-null per caller contract.
-        let id = unsafe { (*(*seg).sbdir.add(u as usize)).id };
-        return Err(seg_corrupt(format!("Unit {u} (SB {id}) does not parse.")));
-    }
-    let pg = blk % (SIFT_SB_PAGES as u32);
-    let mut found = false;
-    for p in 0..v.npages {
-        if u32::from(v.page[p as usize]) == pg {
-            // SAFETY: `first` and `offmask` are valid.
-            unsafe { *first = *v.rowstart.add(p as usize) };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_page_offmask`.
-            unsafe { host_result!(sift_rs_cunit_page_offmask(&v, p, offmask)) }?;
-            found = true;
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut v: SiftCUnitViewC = core::mem::zeroed();
+        if !cseg_unit_view_impl(seg, u, &mut v)? {
+            let id = (*(*seg).sbdir.add(u as usize)).id;
+            return Err(seg_corrupt(format!("Unit {u} (SB {id}) does not parse.")));
         }
+        let pg = blk % (SIFT_SB_PAGES as u32);
+        let mut found = false;
+        for p in 0..v.npages {
+            if u32::from(v.page[p as usize]) == pg {
+                *first = *v.rowstart.add(p as usize);
+                host_result!(sift_rs_cunit_page_offmask(&v, p, offmask))?;
+                found = true;
+                break;
+            }
+        }
+        *out = found;
+        Ok(())
     }
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = found };
-    Ok(())
 }
 
 /// # Safety
@@ -500,21 +482,19 @@ pub unsafe fn sift_rs_cseg_unit_keys(
     u: u32,
     keys: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut len = 0u32;
-    // SAFETY: reads full unit.
-    let rec = unsafe { cseg_unit_impl(seg, u, &mut len)? };
-    // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-    let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
-    // SAFETY: `seg` is valid and non-null per caller contract.
-    let r = unsafe { &*(*seg).sbdir.add(u as usize) };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cunit_parse`.
-    if !unsafe { sift_cunit_parse(rec, len, (*seg).schema, &mut v) } || v.nrows != r.nrows {
-        return Err(seg_corrupt(format!(
-            "Unit {u} (SB {}) does not parse.",
-            r.id
-        )));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut len = 0u32;
+        let rec = cseg_unit_impl(seg, u, &mut len)?;
+        let mut v: SiftCUnitViewC = core::mem::zeroed();
+        let r = &*(*seg).sbdir.add(u as usize);
+        if !sift_cunit_parse(rec, len, (*seg).schema, &mut v) || v.nrows != r.nrows {
+            return Err(seg_corrupt(format!(
+                "Unit {u} (SB {}) does not parse.",
+                r.id
+            )));
+        }
+        host_result!(sift_rs_cunit_keys(&v, r.id, keys))?;
+        Ok(())
     }
-    // SAFETY: decodes unit keys.
-    unsafe { host_result!(sift_rs_cunit_keys(&v, r.id, keys)) }?;
-    Ok(())
 }

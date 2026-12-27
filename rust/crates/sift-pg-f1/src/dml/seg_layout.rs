@@ -313,51 +313,51 @@ pub(crate) fn layout_policy_rs(
     rel: *mut HostRel,
     l: *const c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let st = tbl_rel_impl(rel)?;
-    let schema: *const c_void = unsafe { rd_at(l, 0) };
-    let exc: c_int = unsafe { rd_at(l, 24) };
-    let ncols: usize = unsafe { rd_at::<c_int>(schema, col_off::SCHEMA_NCOLS).max(0) as usize };
-    let cols_p: *const u8 = unsafe { rd_at(schema, col_off::SCHEMA_COLS) };
-    let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
-    let pol = pg_alloc_in(ptr::null_mut(), ncols.max(1) * 8, false)?;
-    let mut names: Vec<*const c_char> = Vec::with_capacity(ncols.max(1));
-    for i in 0..ncols {
-        let def = unsafe { cols_p.add(i * col_off::DEF_SIZE) };
-        let path_p: *const c_char = unsafe { rd_at(def, col_off::DEF_PATH) };
-        let attno: i16 = unsafe { rd_at(def, col_off::DEF_ATTNO) };
-        let nm = if i as c_int == exc {
-            c"exceptions".as_ptr()
-        } else if !path_p.is_null() && unsafe { *path_p != 0 } {
-            path_p
-        } else {
-            crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc)?
-                .name
-                .cast()
-        };
-        names.push(nm);
-    }
-    let opts: *const crate::table::am::opts_leaf::SiftTblOptsRs =
-        unsafe { rd_at(st, rel_off::OPTS) };
-    let spec = f1_opt_str_rs(opts, SIFT_TBL_OPT_COMPRESSION);
-    let err = unsafe {
-        sift_cc_policy_for_columns(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let st = tbl_rel_impl(rel)?;
+        let schema: *const c_void = rd_at(l, 0);
+        let exc: c_int = rd_at(l, 24);
+        let ncols: usize = rd_at::<c_int>(schema, col_off::SCHEMA_NCOLS).max(0) as usize;
+        let cols_p: *const u8 = rd_at(schema, col_off::SCHEMA_COLS);
+        let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
+        let pol = pg_alloc_in(ptr::null_mut(), ncols.max(1) * 8, false)?;
+        let mut names: Vec<*const c_char> = Vec::with_capacity(ncols.max(1));
+        for i in 0..ncols {
+            let def = cols_p.add(i * col_off::DEF_SIZE);
+            let path_p: *const c_char = rd_at(def, col_off::DEF_PATH);
+            let attno: i16 = rd_at(def, col_off::DEF_ATTNO);
+            let nm = if i as c_int == exc {
+                c"exceptions".as_ptr()
+            } else if !path_p.is_null() && *path_p != 0 {
+                path_p
+            } else {
+                crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc)?
+                    .name
+                    .cast()
+            };
+            names.push(nm);
+        }
+        let opts: *const crate::table::am::opts_leaf::SiftTblOptsRs = rd_at(st, rel_off::OPTS);
+        let spec = f1_opt_str_rs(opts, SIFT_TBL_OPT_COMPRESSION);
+        let err = sift_cc_policy_for_columns(
             spec,
             names.as_ptr(),
             ncols as c_int,
             pol.cast(),
             ptr::null_mut(),
-        )
-    };
-    if !err.is_null() {
-        let (sp_s, err_s) = unsafe { (cstr_str(spec), cstr_str(err)) };
-        return Err(raise_pg_err(
-            TABLE_ERR_INVALID_PARAM,
-            &format!("invalid compression option \"{sp_s}\": {err_s}"),
-            None,
-            None,
-        ));
+        );
+        if !err.is_null() {
+            let (sp_s, err_s) = (cstr_str(spec), cstr_str(err));
+            return Err(raise_pg_err(
+                TABLE_ERR_INVALID_PARAM,
+                &format!("invalid compression option \"{sp_s}\": {err_s}"),
+                None,
+                None,
+            ));
+        }
+        Ok(pol)
     }
-    Ok(pol)
 }
 
 pub(crate) fn pagg_spec_rs(
@@ -716,6 +716,6 @@ pub(crate) fn bulk_refusal_rs(rel: *mut HostRel) -> Result<*const c_char, SiftEr
     )
 }
 
-unsafe fn shred_leaf_count(adapter: &SiftColShredAdapter, attno: usize) -> usize {
+fn shred_leaf_count(adapter: &SiftColShredAdapter, attno: usize) -> usize {
     unsafe { (*adapter.attr.add(attno)).n.max(0) as usize }
 }

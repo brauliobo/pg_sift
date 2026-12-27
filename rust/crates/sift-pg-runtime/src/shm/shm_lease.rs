@@ -210,7 +210,7 @@ unsafe fn retire_pool(
     }
 }
 
-unsafe fn slot_reset(sv: &CLeaseSlotView, loc: RelFileLocator, odd_seq: u64, now: i64) {
+fn slot_reset(sv: &CLeaseSlotView, loc: RelFileLocator, odd_seq: u64, now: i64) {
     // SAFETY: caller holds `sv.lock` exclusively while `seq` is odd.
     unsafe {
         store_loc_relaxed(sv.locator, loc);
@@ -395,7 +395,7 @@ pub(crate) fn sift_lease_invalidate_db(db: u32) {
     }
 }
 
-unsafe fn chunk_take(
+fn chunk_take(
     cur: &AtomicU64,
     end: &AtomicU64,
     n: u64,
@@ -427,7 +427,7 @@ unsafe fn chunk_take(
     }
 }
 
-unsafe fn tick_sample(sv: &CLeaseSlotView) {
+fn tick_sample(sv: &CLeaseSlotView) {
     let next = TICK_USES.with(|c| {
         let v = c.get().wrapping_add(1);
         c.set(v);
@@ -435,9 +435,7 @@ unsafe fn tick_sample(sv: &CLeaseSlotView) {
     });
     if (next & 63) == 0 {
         // SAFETY: updates relaxed timestamp hint on slot.
-        unsafe {
-            (*sv.tick).store(sift_shm_host_now() as u64, Ordering::Relaxed);
-        }
+        unsafe { (*sv.tick).store(sift_shm_host_now() as u64, Ordering::Relaxed) };
     }
 }
 

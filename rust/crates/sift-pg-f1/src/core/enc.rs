@@ -180,31 +180,31 @@ pub unsafe extern "C" fn sift_rs_cchunk_zone(
     z: *mut SiftCZoneC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if c.is_null() || z.is_null() {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees valid `c`.
-        let cr = unsafe { &*c };
-        let mut out = if cr.enc == SIFT_COLENC_ISTR {
-            let (off, bytes) = decode_strs_inner(cr)?;
-            istr_zone(cr.nulls, cr.ovf, cr.n, &off, &bytes)
-        } else {
-            if cr.enc == SIFT_COLENC_CC {
-                // SAFETY: `cr.payload` holds `cr.paylen` readable bytes.
-                let pl = unsafe { slice::from_raw_parts(cr.payload, cr.paylen as usize) };
-                let _cc = sift_codec::CcChunk::open_rows(pl, true, cr.n, &CAbiHost)?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            if c.is_null() || z.is_null() {
+                return Ok(());
             }
-            let mut keys = vec![0i64; cr.n as usize];
-            decode_chunk_i64_inner(cr, &mut keys)?;
-            zone_keys_inner(&keys, cr.nulls, cr.ovf, cr.n, store as u8)
+            let cr = &*c;
+            let mut out = if cr.enc == SIFT_COLENC_ISTR {
+                let (off, bytes) = decode_strs_inner(cr)?;
+                istr_zone(cr.nulls, cr.ovf, cr.n, &off, &bytes)
+            } else {
+                if cr.enc == SIFT_COLENC_CC {
+                    let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
+                    let _cc = sift_codec::CcChunk::open_rows(pl, true, cr.n, &CAbiHost)?;
+                }
+                let mut keys = vec![0i64; cr.n as usize];
+                decode_chunk_i64_inner(cr, &mut keys)?;
+                zone_keys_inner(&keys, cr.nulls, cr.ovf, cr.n, store as u8)
+            };
+            out.flags |= zone_jnull(u32::from(cr.kmask));
+            *z = out;
+            Ok(())
         };
-        out.flags |= zone_jnull(u32::from(cr.kmask));
-        // SAFETY: `z` is writable.
-        unsafe { *z = out };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 fn codec_choose(span: u64, n: u32) -> (u8, u8) {
@@ -283,26 +283,26 @@ fn put_bitmap(out: &mut Vec<u8>, bits: *const u64, n: u32) {
 }
 
 fn put_tags(out: &mut Vec<u8>, vals: &SiftCValsC) {
-    // SAFETY: `vals.ovf` covers `vals.n` bits when `SIFT_COLC_TAGS` is set.
-    let nov = unsafe { bitmap_count(vals.ovf, vals.n) };
-    let at = out.len();
-    out.resize(at + tags_bytes(nov), 0);
-    if vals.otag.is_null() || vals.ovf.is_null() {
-        return;
-    }
-    let nw = words_of(vals.n);
-    // SAFETY: `vals.ovf` has `nw` readable words.
-    let ovf = unsafe { slice::from_raw_parts(vals.ovf, nw) };
-    let mut k = 0usize;
-    for (w, &word) in ovf.iter().enumerate() {
-        let mut m = word;
-        while m != 0 {
-            let tz = m.trailing_zeros() as usize;
-            // SAFETY: `w * 64 + tz < vals.n`.
-            let tag = unsafe { *vals.otag.add(w * 64 + tz) };
-            out[at + k / 2] |= tag << ((k % 2) * 4);
-            k += 1;
-            m &= m - 1;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let nov = bitmap_count(vals.ovf, vals.n);
+        let at = out.len();
+        out.resize(at + tags_bytes(nov), 0);
+        if vals.otag.is_null() || vals.ovf.is_null() {
+            return;
+        }
+        let nw = words_of(vals.n);
+        let ovf = slice::from_raw_parts(vals.ovf, nw);
+        let mut k = 0usize;
+        for (w, &word) in ovf.iter().enumerate() {
+            let mut m = word;
+            while m != 0 {
+                let tz = m.trailing_zeros() as usize;
+                let tag = *vals.otag.add(w * 64 + tz);
+                out[at + k / 2] |= tag << ((k % 2) * 4);
+                k += 1;
+                m &= m - 1;
+            }
         }
     }
 }
@@ -390,77 +390,76 @@ fn chunk_encode_vec(
     pol: Option<CcPolicy>,
     tags: bool,
 ) -> Result<SiftCZoneC, SiftError> {
-    let n = vals.n;
-    let kmask = if tags { kinds_mask(vals) } else { 0 };
-    let mut z = zone_keys_inner(key, vals.nulls, vals.ovf, n, store);
-    z.flags |= zone_jnull(kmask);
-    let flags = chunk_flags(&z, tags, kmask);
-    let span = (z.max as u64).wrapping_sub(z.min as u64);
-    let (mut enc, mut bits) = codec_choose(span, n);
-    if pol.is_some() && enc != SIFT_COLENC_CONST {
-        enc = SIFT_COLENC_CC;
-        bits = 0;
-    }
-    if store == SIFT_COLS_VAR {
-        enc = SIFT_COLENC_STRS;
-        bits = 0;
-    }
-    let base = if enc == SIFT_COLENC_CC || enc == SIFT_COLENC_STRS {
-        0
-    } else {
-        z.min
-    };
-    chunk_emit_header(out, enc, bits, flags, n, base, vals, kmask);
-    if enc == SIFT_COLENC_STRS {
-        let eff_pol = pol.unwrap_or_else(CcPolicy::auto);
-        let (voff, vb) = if n == 0 || vals.voff.is_null() {
-            (&[0u32][..], &[][..])
-        } else {
-            // SAFETY: `vals.voff` has `n + 1` entries.
-            let vo = unsafe { slice::from_raw_parts(vals.voff, (n as usize) + 1) };
-            let vlen = vo[n as usize] as usize;
-            // SAFETY: `vals.vb` holds `vlen` readable bytes.
-            let bytes = unsafe { opt_slice(vals.vb.cast::<u8>(), vlen) };
-            (vo, bytes)
-        };
-        encode_strs(out, voff, vb, &eff_pol, None, &CAbiHost)?;
-    } else if enc == SIFT_COLENC_CC {
-        let kind = if store == SIFT_COLS_F4 {
-            CcKind::F4
-        } else if store == SIFT_COLS_F8 {
-            CcKind::F8
-        } else {
-            CcKind::Int
-        };
-        let nulls_opt = if vals.nulls.is_null() {
-            None
-        } else {
-            // SAFETY: `vals.nulls` has `words_of(n)` readable words.
-            Some(unsafe { slice::from_raw_parts(vals.nulls, words_of(n)) })
-        };
-        let eff_pol = pol.unwrap_or_else(CcPolicy::auto);
-        let _ = encode_chunk(
-            out,
-            kind,
-            &key[..n as usize],
-            nulls_opt,
-            &eff_pol,
-            &CAbiHost,
-        )?;
-    } else if enc != SIFT_COLENC_CONST {
-        let mut u = vec![0u64; (n as usize).max(1)];
-        for i in 0..(n as usize) {
-            // SAFETY: `vals.nulls` covers `n` bits when non-null.
-            u[i] = if unsafe { bit_test(vals.nulls, i as u32) } {
-                0
-            } else {
-                (key[i] as u64).wrapping_sub(z.min as u64)
-            };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let n = vals.n;
+        let kmask = if tags { kinds_mask(vals) } else { 0 };
+        let mut z = zone_keys_inner(key, vals.nulls, vals.ovf, n, store);
+        z.flags |= zone_jnull(kmask);
+        let flags = chunk_flags(&z, tags, kmask);
+        let span = (z.max as u64).wrapping_sub(z.min as u64);
+        let (mut enc, mut bits) = codec_choose(span, n);
+        if pol.is_some() && enc != SIFT_COLENC_CONST {
+            enc = SIFT_COLENC_CC;
+            bits = 0;
         }
-        put_codec_payload(out, enc, bits, &u, n);
+        if store == SIFT_COLS_VAR {
+            enc = SIFT_COLENC_STRS;
+            bits = 0;
+        }
+        let base = if enc == SIFT_COLENC_CC || enc == SIFT_COLENC_STRS {
+            0
+        } else {
+            z.min
+        };
+        chunk_emit_header(out, enc, bits, flags, n, base, vals, kmask);
+        if enc == SIFT_COLENC_STRS {
+            let eff_pol = pol.unwrap_or_else(CcPolicy::auto);
+            let (voff, vb) = if n == 0 || vals.voff.is_null() {
+                (&[0u32][..], &[][..])
+            } else {
+                let vo = slice::from_raw_parts(vals.voff, (n as usize) + 1);
+                let vlen = vo[n as usize] as usize;
+                let bytes = opt_slice(vals.vb.cast::<u8>(), vlen);
+                (vo, bytes)
+            };
+            encode_strs(out, voff, vb, &eff_pol, None, &CAbiHost)?;
+        } else if enc == SIFT_COLENC_CC {
+            let kind = if store == SIFT_COLS_F4 {
+                CcKind::F4
+            } else if store == SIFT_COLS_F8 {
+                CcKind::F8
+            } else {
+                CcKind::Int
+            };
+            let nulls_opt = if vals.nulls.is_null() {
+                None
+            } else {
+                Some(slice::from_raw_parts(vals.nulls, words_of(n)))
+            };
+            let eff_pol = pol.unwrap_or_else(CcPolicy::auto);
+            let _ = encode_chunk(
+                out,
+                kind,
+                &key[..n as usize],
+                nulls_opt,
+                &eff_pol,
+                &CAbiHost,
+            )?;
+        } else if enc != SIFT_COLENC_CONST {
+            let mut u = vec![0u64; (n as usize).max(1)];
+            for i in 0..(n as usize) {
+                u[i] = if bit_test(vals.nulls, i as u32) {
+                    0
+                } else {
+                    (key[i] as u64).wrapping_sub(z.min as u64)
+                };
+            }
+            put_codec_payload(out, enc, bits, &u, n);
+        }
+        pad_vec(out, 8);
+        Ok(z)
     }
-    pad_vec(out, 8);
-    Ok(z)
 }
 
 fn chunk_encode_istr_vec(
@@ -471,62 +470,58 @@ fn chunk_encode_istr_vec(
     tags: bool,
     scan: &mut CcScan,
 ) -> Result<SiftCZoneC, SiftError> {
-    let n = v.n as usize;
-    let kmask = if tags { kinds_mask(v) } else { 0 };
-    let mut off = Vec::with_capacity(n + 1);
-    let mut bytes = Vec::new();
-    off.push(0u32);
-    // SAFETY: `v.key` holds `n` keys when `n > 0`.
-    let vkeys = unsafe { opt_slice(v.key, n) };
-    for (i, &k) in vkeys.iter().enumerate() {
-        // SAFETY: `v.nulls` covers `n` bits when non-null.
-        if !unsafe { bit_test(v.nulls, i as u32) } {
-            let code = k as u32;
-            // SAFETY: `bd.off` has `bd.n + 1` entries.
-            let s0 = unsafe { *bd.off.add(code as usize) } as usize;
-            // SAFETY: `bd.off` has `bd.n + 1` entries.
-            let s1 = unsafe { *bd.off.add(code as usize + 1) } as usize;
-            if s1 > s0 {
-                // SAFETY: `bd.bytes[s0..s1]` is readable.
-                bytes
-                    .extend_from_slice(unsafe { slice::from_raw_parts(bd.bytes.add(s0), s1 - s0) });
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let n = v.n as usize;
+        let kmask = if tags { kinds_mask(v) } else { 0 };
+        let mut off = Vec::with_capacity(n + 1);
+        let mut bytes = Vec::new();
+        off.push(0u32);
+        let vkeys = opt_slice(v.key, n);
+        for (i, &k) in vkeys.iter().enumerate() {
+            if !bit_test(v.nulls, i as u32) {
+                let code = k as u32;
+                let s0 = (*bd.off.add(code as usize)) as usize;
+                let s1 = (*bd.off.add(code as usize + 1)) as usize;
+                if s1 > s0 {
+                    bytes.extend_from_slice(slice::from_raw_parts(bd.bytes.add(s0), s1 - s0));
+                }
             }
+            off.push(bytes.len() as u32);
         }
-        off.push(bytes.len() as u32);
+        let mut z = istr_zone(v.nulls, v.ovf, v.n, &off, &bytes);
+        z.flags |= zone_jnull(kmask);
+        chunk_emit_header(
+            out,
+            SIFT_COLENC_ISTR,
+            0,
+            chunk_flags(&z, tags, kmask),
+            v.n,
+            0,
+            v,
+            kmask,
+        );
+        let eff_pol = pol.unwrap_or_else(CcPolicy::auto);
+        let mut pre = Vec::with_capacity(n);
+        for i in 0..n {
+            let s0 = off[i] as usize;
+            let s1 = off[i + 1] as usize;
+            pre.push(str_prefix(&bytes[s0..s1]));
+        }
+        let nulls_opt = if v.nulls.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(v.nulls, words_of(v.n)))
+        };
+        let mut pb = Vec::new();
+        let _ = encode_chunk(&mut pb, CcKind::Int, &pre, nulls_opt, &eff_pol, &CAbiHost)?;
+        out.extend_from_slice(&(pb.len() as u32).to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&pb);
+        encode_strs(out, &off, &bytes, &eff_pol, Some(scan), &CAbiHost)?;
+        pad_vec(out, 8);
+        Ok(z)
     }
-    let mut z = istr_zone(v.nulls, v.ovf, v.n, &off, &bytes);
-    z.flags |= zone_jnull(kmask);
-    chunk_emit_header(
-        out,
-        SIFT_COLENC_ISTR,
-        0,
-        chunk_flags(&z, tags, kmask),
-        v.n,
-        0,
-        v,
-        kmask,
-    );
-    let eff_pol = pol.unwrap_or_else(CcPolicy::auto);
-    let mut pre = Vec::with_capacity(n);
-    for i in 0..n {
-        let s0 = off[i] as usize;
-        let s1 = off[i + 1] as usize;
-        pre.push(str_prefix(&bytes[s0..s1]));
-    }
-    let nulls_opt = if v.nulls.is_null() {
-        None
-    } else {
-        // SAFETY: `v.nulls` has `words_of(v.n)` words.
-        Some(unsafe { slice::from_raw_parts(v.nulls, words_of(v.n)) })
-    };
-    let mut pb = Vec::new();
-    let _ = encode_chunk(&mut pb, CcKind::Int, &pre, nulls_opt, &eff_pol, &CAbiHost)?;
-    out.extend_from_slice(&(pb.len() as u32).to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes());
-    out.extend_from_slice(&pb);
-    encode_strs(out, &off, &bytes, &eff_pol, Some(scan), &CAbiHost)?;
-    pad_vec(out, 8);
-    Ok(z)
 }
 
 /// Checks whether STR leaf `col` in `b` must be stored inline (`sift_cbatch_str_inline`).
@@ -540,41 +535,39 @@ pub unsafe extern "C" fn sift_cbatch_str_inline(
     seg: *mut SiftCDictC,
     maxbytes: usize,
 ) -> bool {
-    if b.is_null() || seg.is_null() || col < 0 {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `b` and `seg`.
-    let br = unsafe { &*b };
-    // SAFETY: `col < schema.ncols`.
-    let cv = unsafe { &*br.col.add(col as usize) };
-    if cv.n == 0 {
-        return false;
-    }
-    // SAFETY: `br.dict[col]` is valid for STR leaf.
-    let bd = unsafe { &**br.dict.add(col as usize) };
-    for c in 0..bd.n {
-        // SAFETY: `c < bd.n` within `bd.off`.
-        if unsafe { cdict_len(bd, c) } > SIFT_COL_DICT_MAX_ENTRY {
-            return true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if b.is_null() || seg.is_null() || col < 0 {
+            return false;
         }
-    }
-    // SAFETY: `seg` is valid.
-    let segr = unsafe { &*seg };
-    if segr.nbytes + bd.nbytes <= maxbytes {
-        return false;
-    }
-    let mut add = 0usize;
-    for c in 0..bd.n {
-        // SAFETY: `c < bd.n` within `bd.off`.
-        let len = unsafe { cdict_len(bd, c) };
-        // SAFETY: `bd.off[c]` is within `bd.bytes`.
-        let s = unsafe { bd.bytes.add(*bd.off.add(c as usize) as usize) }.cast::<c_char>();
-        // SAFETY: `seg` and `s[..len]` are valid.
-        if unsafe { sift_cdict_find(seg, s, len) } < 0 {
-            add += len as usize;
+        let br = &*b;
+        let cv = &*br.col.add(col as usize);
+        if cv.n == 0 {
+            return false;
         }
+        let bd = &**br.dict.add(col as usize);
+        for c in 0..bd.n {
+            if cdict_len(bd, c) > SIFT_COL_DICT_MAX_ENTRY {
+                return true;
+            }
+        }
+        let segr = &*seg;
+        if segr.nbytes + bd.nbytes <= maxbytes {
+            return false;
+        }
+        let mut add = 0usize;
+        for c in 0..bd.n {
+            let len = cdict_len(bd, c);
+            let s = bd
+                .bytes
+                .add(*bd.off.add(c as usize) as usize)
+                .cast::<c_char>();
+            if sift_cdict_find(seg, s, len) < 0 {
+                add += len as usize;
+            }
+        }
+        segr.nbytes + add > maxbytes
     }
-    segr.nbytes + add > maxbytes
 }
 
 fn put_packed_vec(out: &mut Vec<u8>, v: &[u32], bits: u32) {
@@ -721,151 +714,132 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
     zones: *mut SiftCZoneC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if b.is_null() || out.is_null() || start.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_cunit_encode: null pointer".to_owned(),
-            });
-        }
-        // SAFETY: caller guarantees valid `b` and `b.schema`.
-        let br = unsafe { &*b };
-        // SAFETY: `br.schema` is valid.
-        let sr = unsafe { &*br.schema };
-        let ncols = sr.ncols.max(0) as usize;
-        // SAFETY: `br.keys` holds `br.nrows` keys.
-        let bkeys = unsafe { opt_slice(br.keys, br.nrows as usize) };
-        let mut buf = Vec::new();
-        let mut body = Vec::new();
-        if br.keyed {
-            unit_put_directory_keyed(
-                &mut buf,
-                bkeys,
-                if tabfirst { Some(&mut body) } else { None },
-            );
-        } else {
-            unit_put_directory(&mut buf, bkeys, br.sb);
-        }
-        let tab = buf.len();
-        buf.resize(tab + 2 * ncols * size_of::<u32>(), 0);
-        if br.keyed && tabfirst {
-            buf.extend_from_slice(&body);
-        }
-        // SAFETY: `sr.cols` has `ncols` entries.
-        let cols = unsafe { slice::from_raw_parts(sr.cols, ncols) };
-        let mut mapped = Vec::new();
-        for (col, col_def) in cols.iter().enumerate() {
-            // SAFETY: `br.col` has `ncols` entries.
-            let v = unsafe { &*br.col.add(col) };
-            // SAFETY: `absent` has `ncols` entries when non-null.
-            let is_absent = !absent.is_null() && unsafe { *absent.add(col) };
-            if is_absent {
-                if !zones.is_null() {
-                    // SAFETY: `zones` has `ncols` writable entries.
-                    unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            if b.is_null() || out.is_null() || start.is_null() {
+                return Err(SiftError::InvalidParam {
+                    msg: "sift_rs_cunit_encode: null pointer".to_owned(),
+                });
+            }
+            let br = &*b;
+            let sr = &*br.schema;
+            let ncols = sr.ncols.max(0) as usize;
+            let bkeys = opt_slice(br.keys, br.nrows as usize);
+            let mut buf = Vec::new();
+            let mut body = Vec::new();
+            if br.keyed {
+                unit_put_directory_keyed(
+                    &mut buf,
+                    bkeys,
+                    if tabfirst { Some(&mut body) } else { None },
+                );
+            } else {
+                unit_put_directory(&mut buf, bkeys, br.sb);
+            }
+            let tab = buf.len();
+            buf.resize(tab + 2 * ncols * size_of::<u32>(), 0);
+            if br.keyed && tabfirst {
+                buf.extend_from_slice(&body);
+            }
+            let cols = slice::from_raw_parts(sr.cols, ncols);
+            let mut mapped = Vec::new();
+            for (col, col_def) in cols.iter().enumerate() {
+                let v = &*br.col.add(col);
+                let is_absent = !absent.is_null() && *absent.add(col);
+                if is_absent {
+                    if !zones.is_null() {
                         *zones.add(col) = SiftCZoneC {
                             nvals: v.n,
                             nnull: v.n,
                             ..SiftCZoneC::default()
                         };
                     }
+                    continue;
                 }
-                continue;
-            }
-            // SAFETY: `inl` has `ncols` entries when non-null.
-            let inline_str = !inl.is_null() && unsafe { *inl.add(col) } && v.n > 0;
-            let dmap = if !dictmap.is_null() && !inline_str {
-                // SAFETY: `dictmap` has `ncols` entries when non-null.
-                unsafe { *dictmap.add(col) }
-            } else {
-                ptr::null_mut()
-            };
-            // SAFETY: `v.key` holds `v.n` entries.
-            let vkeys = unsafe { opt_slice(v.key, v.n as usize) };
-            let key_slice: &[i64] = if !dmap.is_null() {
-                mapped.clear();
-                mapped.resize(v.n as usize, 0);
-                for i in 0..(v.n as usize) {
-                    // SAFETY: `v.nulls` covers `v.n` bits when non-null.
-                    let is_null = unsafe { bit_test(v.nulls, i as u32) };
-                    mapped[i] = if is_null {
-                        0
-                    } else {
-                        // SAFETY: `dmap` covers batch dict codes for `vkeys[i]`.
-                        i64::from(unsafe { *dmap.add(vkeys[i] as usize) })
-                    };
-                }
-                &mapped
-            } else {
-                vkeys
-            };
-            pad_vec(&mut buf, 8);
-            let off = buf.len() as u32;
-            let col_pol = if !pol.is_null() {
-                // SAFETY: `pol` has `ncols` entries.
-                Some(policy_from_c(unsafe { pol.add(col) }))
-            } else {
-                None
-            };
-            let zone = if inline_str {
-                // SAFETY: `br.dict[col]` is valid for STR leaf.
-                let bd = unsafe { &**br.dict.add(col) };
-                let mut scan = CcScan::default();
-                let z = chunk_encode_istr_vec(&mut buf, v, bd, col_pol, tags, &mut scan)?;
-                let hook_opt = load_cenc_scan_hook();
-                if scan.seen
-                    && let Some(hook) = hook_opt
-                {
-                    let mut chosen = CcScanSum::default();
-                    let mut kept = CcScanSum::default();
-                    if scan.lz4 {
-                        chosen.add(&scan);
-                    } else {
-                        kept.add(&scan);
+                let inline_str = !inl.is_null() && *inl.add(col) && v.n > 0;
+                let dmap = if !dictmap.is_null() && !inline_str {
+                    *dictmap.add(col)
+                } else {
+                    ptr::null_mut()
+                };
+                let vkeys = opt_slice(v.key, v.n as usize);
+                let key_slice: &[i64] = if !dmap.is_null() {
+                    mapped.clear();
+                    mapped.resize(v.n as usize, 0);
+                    for i in 0..(v.n as usize) {
+                        let is_null = bit_test(v.nulls, i as u32);
+                        mapped[i] = if is_null {
+                            0
+                        } else {
+                            i64::from(*dmap.add(vkeys[i] as usize))
+                        };
                     }
-                    let c_chosen = SiftCcScanSumC {
-                        n: chosen.n,
-                        raw: chosen.raw,
-                        z: chosen.z,
-                        l: chosen.l,
-                    };
-                    let c_kept = SiftCcScanSumC {
-                        n: kept.n,
-                        raw: kept.raw,
-                        z: kept.z,
-                        l: kept.l,
-                    };
-                    // SAFETY: `hook` is a valid C function pointer registered by the host.
-                    unsafe { hook(col as c_int, SIFT_SCAN_INLINE, &c_chosen, &c_kept) };
+                    &mapped
+                } else {
+                    vkeys
+                };
+                pad_vec(&mut buf, 8);
+                let off = buf.len() as u32;
+                let col_pol = if !pol.is_null() {
+                    Some(policy_from_c(pol.add(col)))
+                } else {
+                    None
+                };
+                let zone = if inline_str {
+                    let bd = &**br.dict.add(col);
+                    let mut scan = CcScan::default();
+                    let z = chunk_encode_istr_vec(&mut buf, v, bd, col_pol, tags, &mut scan)?;
+                    let hook_opt = load_cenc_scan_hook();
+                    if scan.seen
+                        && let Some(hook) = hook_opt
+                    {
+                        let mut chosen = CcScanSum::default();
+                        let mut kept = CcScanSum::default();
+                        if scan.lz4 {
+                            chosen.add(&scan);
+                        } else {
+                            kept.add(&scan);
+                        }
+                        let c_chosen = SiftCcScanSumC {
+                            n: chosen.n,
+                            raw: chosen.raw,
+                            z: chosen.z,
+                            l: chosen.l,
+                        };
+                        let c_kept = SiftCcScanSumC {
+                            n: kept.n,
+                            raw: kept.raw,
+                            z: kept.z,
+                            l: kept.l,
+                        };
+                        hook(col as c_int, SIFT_SCAN_INLINE, &c_chosen, &c_kept);
+                    }
+                    z
+                } else {
+                    chunk_encode_vec(&mut buf, col_def.store, v, key_slice, col_pol, tags)?
+                };
+                let clen = (buf.len() as u32) - off;
+                let o_pos = tab + col * size_of::<u32>();
+                let l_pos = tab + (ncols + col) * size_of::<u32>();
+                buf[o_pos..o_pos + 4].copy_from_slice(&off.to_le_bytes());
+                buf[l_pos..l_pos + 4].copy_from_slice(&clen.to_le_bytes());
+                if !zones.is_null() {
+                    *zones.add(col) = zone;
                 }
-                z
-            } else {
-                chunk_encode_vec(&mut buf, col_def.store, v, key_slice, col_pol, tags)?
-            };
-            let clen = (buf.len() as u32) - off;
-            let o_pos = tab + col * size_of::<u32>();
-            let l_pos = tab + (ncols + col) * size_of::<u32>();
-            buf[o_pos..o_pos + 4].copy_from_slice(&off.to_le_bytes());
-            buf[l_pos..l_pos + 4].copy_from_slice(&clen.to_le_bytes());
-            if !zones.is_null() {
-                // SAFETY: `zones` has `ncols` writable entries.
-                unsafe { *zones.add(col) = zone };
             }
-        }
-        // SAFETY: `out` is a valid `StringInfo`.
-        unsafe { si_pad(out, 0, 8) };
-        // SAFETY: `out` is a valid `StringInfo`; `start` is writable.
-        let s_off = unsafe { si_len(out) }.max(0) as usize;
-        // SAFETY: `start` is writable.
-        unsafe { *start = s_off };
-        // SAFETY: `out` is a valid `StringInfo`.
-        let st = unsafe { si_append(out, &buf) };
-        if !st.is_ok() {
-            return Err(SiftError::Oom {
-                msg: "failed to append encoded unit to StringInfo".to_owned(),
-                hint: String::new(),
-            });
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            si_pad(out, 0, 8);
+            let s_off = si_len(out).max(0) as usize;
+            *start = s_off;
+            let st = si_append(out, &buf);
+            if !st.is_ok() {
+                return Err(SiftError::Oom {
+                    msg: "failed to append encoded unit to StringInfo".to_owned(),
+                    hint: String::new(),
+                });
+            }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }

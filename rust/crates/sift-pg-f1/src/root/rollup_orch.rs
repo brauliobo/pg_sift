@@ -53,55 +53,55 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
     gens_out: *mut u64,
     n_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: creates scratch context for segment census.
-    let cur = unsafe { sift_cpg_mcxt_current() };
-    let cx = unsafe { create_context(cur, c"sift_col refresh census", false) }?;
-    let max_fmt = if format_minor >= SIFT_COL_FORMAT_PRESENCE {
-        SIFT_COL_FORMAT_MAX_READ as u8
-    } else {
-        format_minor as u8
-    };
-    let mut n = 0usize;
-    let res = (|| -> Result<(), SiftError> {
-        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-            if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) != 0 || e.format > max_fmt
-            {
-                continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cur = sift_cpg_mcxt_current();
+        let cx = create_context(cur, c"sift_col refresh census", false)?;
+        let max_fmt = if format_minor >= SIFT_COL_FORMAT_PRESENCE {
+            SIFT_COL_FORMAT_MAX_READ as u8
+        } else {
+            format_minor as u8
+        };
+        let mut n = 0usize;
+        let res = (|| -> Result<(), SiftError> {
+            for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+                if e.kind != SIFT_SEG_IMMUTABLE
+                    || (e.flags & SIFT_SEG_SCOPE) != 0
+                    || e.format > max_fmt
+                {
+                    continue;
+                }
+                if is_done_fn(index, e.seg_gen, opt_hash) {
+                    continue;
+                }
+                let seg = cseg_open_impl(index, e, cx)?;
+                let mut c = MaybeUninit::<SiftCPaggCensusC>::zeroed();
+                let mut stale = false;
+                let r1 = sift_rs_cseg_pre_census(seg, spec, format_minor, 0, c.as_mut_ptr());
+                let r2 = if r1.is_ok() {
+                    sift_rs_cseg_pre_stale(seg, spec, format_minor, c.as_ptr(), &mut stale)
+                } else {
+                    Ok(())
+                };
+                let r3 = cseg_close_impl(seg);
+                let r4 = host_mcxt_reset(cx);
+                r1?;
+                r2?;
+                r3?;
+                r4?;
+                if stale {
+                    *gens_out.add(n) = e.seg_gen;
+                    n += 1;
+                }
             }
-            // SAFETY: checks shared rollup-done ring under spinlock in C callback.
-            if unsafe { is_done_fn(index, e.seg_gen, opt_hash) } {
-                continue;
-            }
-            // SAFETY: opens segment, runs preagg census and staleness check, then closes.
-            let seg = unsafe { cseg_open_impl(index, e, cx) }?;
-            let mut c = MaybeUninit::<SiftCPaggCensusC>::zeroed();
-            let mut stale = false;
-            let r1 = unsafe { sift_rs_cseg_pre_census(seg, spec, format_minor, 0, c.as_mut_ptr()) };
-            let r2 = if r1.is_ok() {
-                unsafe { sift_rs_cseg_pre_stale(seg, spec, format_minor, c.as_ptr(), &mut stale) }
-            } else {
-                Ok(())
-            };
-            let r3 = unsafe { cseg_close_impl(seg) };
-            let r4 = unsafe { host_mcxt_reset(cx) };
-            r1?;
-            r2?;
-            r3?;
-            r4?;
-            if stale {
-                // SAFETY: `n < nsegs`.
-                unsafe { *gens_out.add(n) = e.seg_gen };
-                n += 1;
-            }
-        }
+            Ok(())
+        })();
+        let del = host_mcxt_delete(cx);
+        res?;
+        del?;
+        *n_out = n as c_int;
         Ok(())
-    })();
-    let del = unsafe { host_mcxt_delete(cx) };
-    res?;
-    del?;
-    // SAFETY: `n_out` is writable.
-    unsafe { *n_out = n as c_int };
-    Ok(())
+    }
 }
 
 /// Computes and emits `sift_col_caps` choice notices directly in Rust.
@@ -120,66 +120,61 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
     add_fn: ChoiceFn,
     ctx: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: reads `spec` and `sc` fields.
-    let (sp, ncols) = unsafe { (&*spec, (*sc).ncols as usize) };
-    let mut left = String::new();
-    let mut nleft = 0usize;
-    if !sp.fixed && !sp.off {
-        for c in 0..ncols {
-            let mut have = false;
-            for d in 0..(sp.ndims as usize) {
-                if c_int::from(sp.dim[d].leaf) == c as c_int && !sp.dim[d].cal {
-                    have = true;
-                    break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sp, ncols) = (&*spec, (*sc).ncols as usize);
+        let mut left = String::new();
+        let mut nleft = 0usize;
+        if !sp.fixed && !sp.off {
+            for c in 0..ncols {
+                let mut have = false;
+                for d in 0..(sp.ndims as usize) {
+                    if c_int::from(sp.dim[d].leaf) == c as c_int && !sp.dim[d].cal {
+                        have = true;
+                        break;
+                    }
                 }
-            }
-            // SAFETY: checks schema column eligibility.
-            let def = unsafe { (*sc).cols.add(c) };
-            if !have && unsafe { (*def).parent < 0 && sift_cpagg_dim_ok(sc, def) } {
-                // SAFETY: fetches leaf label from index descriptor.
-                let lbl = unsafe { CStr::from_ptr(label_fn(index, def)) }
-                    .to_str()
-                    .unwrap_or("");
-                if nleft > 0 {
-                    left.push_str(", ");
+                let def = (*sc).cols.add(c);
+                if !have && (*def).parent < 0 && sift_cpagg_dim_ok(sc, def) {
+                    let lbl = CStr::from_ptr(label_fn(index, def)).to_str().unwrap_or("");
+                    if nleft > 0 {
+                        left.push_str(", ");
+                    }
+                    left.push('"');
+                    left.push_str(lbl);
+                    left.push('"');
+                    nleft += 1;
                 }
-                left.push('"');
-                left.push_str(lbl);
-                left.push('"');
-                nleft += 1;
             }
         }
-    }
-    let mut any = (sp.fixed && sp.ndims > 0) || nleft > 0;
-    for c in 0..SIFT_COL_MAX_COLS {
-        any |= sp.set[c] || sp.pres[c];
-    }
-    for r in 0..(sp.nrollups as usize) {
-        any |= sp.rollup[r].list < 0;
-    }
-    if !any && !sp.cal_all {
-        return Ok(());
-    }
-    // SAFETY: creates scratch context for cap census.
-    let cur = unsafe { sift_cpg_mcxt_current() };
-    let cx = unsafe { create_context(cur, c"sift_col cap report", false) }?;
-    let mut units = 0u32;
-    let mut sets_units = 0u32;
-    let mut pres_units = 0u32;
-    let mut rows_units = 0u32;
-    let mut with_dim = [0u32; SIFT_PAGG_MAX_DIMS];
-    let mut with_roll = [0u32; SIFT_PAGG_MAX_ROLLUPS];
-    let mut bloom = [0u32; SIFT_COL_MAX_COLS];
-    let mut no_set = [0u32; SIFT_COL_MAX_COLS];
-    let mut no_pres = [0u32; SIFT_COL_MAX_COLS];
+        let mut any = (sp.fixed && sp.ndims > 0) || nleft > 0;
+        for c in 0..SIFT_COL_MAX_COLS {
+            any |= sp.set[c] || sp.pres[c];
+        }
+        for r in 0..(sp.nrollups as usize) {
+            any |= sp.rollup[r].list < 0;
+        }
+        if !any && !sp.cal_all {
+            return Ok(());
+        }
+        let cur = sift_cpg_mcxt_current();
+        let cx = create_context(cur, c"sift_col cap report", false)?;
+        let mut units = 0u32;
+        let mut sets_units = 0u32;
+        let mut pres_units = 0u32;
+        let mut rows_units = 0u32;
+        let mut with_dim = [0u32; SIFT_PAGG_MAX_DIMS];
+        let mut with_roll = [0u32; SIFT_PAGG_MAX_ROLLUPS];
+        let mut bloom = [0u32; SIFT_COL_MAX_COLS];
+        let mut no_set = [0u32; SIFT_COL_MAX_COLS];
+        let mut no_pres = [0u32; SIFT_COL_MAX_COLS];
 
-    let res = (|| -> Result<(), SiftError> {
-        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-            if e.kind != SIFT_SEG_IMMUTABLE {
-                continue;
-            }
-            let step = unsafe {
-                crate::seg::with_open_seg(index, e, cx, |seg| {
+        let res = (|| -> Result<(), SiftError> {
+            for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+                if e.kind != SIFT_SEG_IMMUTABLE {
+                    continue;
+                }
+                let step = crate::seg::with_open_seg(index, e, cx, |seg| {
                     let mut c = MaybeUninit::<SiftCPaggCensusC>::zeroed();
                     let exact_kinds = cseg_kinds_exact_impl(seg)?;
                     let sets_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_SETS as i32;
@@ -241,130 +236,118 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                         }
                     }
                     Ok(())
-                })
-            };
-            let rs = unsafe { host_mcxt_reset(cx) };
-            step?;
-            rs?;
-        }
-        let mut dim_lbls = [ptr::null::<c_char>(); SIFT_PAGG_MAX_DIMS];
-        for d in 0..(sp.ndims as usize) {
-            // SAFETY: looks up label for dim leaf.
-            dim_lbls[d] = unsafe { label_fn(index, (*sc).cols.add(sp.dim[d].leaf as usize)) };
-        }
-        let mut col_lbls = [ptr::null::<c_char>(); SIFT_COL_MAX_COLS];
-        for l in 0..ncols {
-            // SAFETY: looks up label for leaf `l`.
-            col_lbls[l] = unsafe { label_fn(index, (*sc).cols.add(l)) };
-        }
-        let mut roll_strs = Vec::with_capacity(sp.nrollups as usize);
-        let mut roll_lbls = [ptr::null::<c_char>(); SIFT_PAGG_MAX_ROLLUPS];
-        let mut roll_is_rows = [false; SIFT_PAGG_MAX_ROLLUPS];
-        for r in 0..(sp.nrollups as usize) {
-            roll_is_rows[r] = sp.rollup[r].list < 0;
-            if roll_is_rows[r] {
-                let mut s = String::new();
-                for j in 0..(sp.rollup[r].ndims as usize) {
-                    if j > 0 {
-                        s.push_str(", ");
-                    }
-                    // SAFETY: looks up rollup dim leaf label.
-                    let lbl = unsafe {
-                        CStr::from_ptr(label_fn(
+                });
+                let rs = host_mcxt_reset(cx);
+                step?;
+                rs?;
+            }
+            let mut dim_lbls = [ptr::null::<c_char>(); SIFT_PAGG_MAX_DIMS];
+            for d in 0..(sp.ndims as usize) {
+                dim_lbls[d] = label_fn(index, (*sc).cols.add(sp.dim[d].leaf as usize));
+            }
+            let mut col_lbls = [ptr::null::<c_char>(); SIFT_COL_MAX_COLS];
+            for l in 0..ncols {
+                col_lbls[l] = label_fn(index, (*sc).cols.add(l));
+            }
+            let mut roll_strs = Vec::with_capacity(sp.nrollups as usize);
+            let mut roll_lbls = [ptr::null::<c_char>(); SIFT_PAGG_MAX_ROLLUPS];
+            let mut roll_is_rows = [false; SIFT_PAGG_MAX_ROLLUPS];
+            for r in 0..(sp.nrollups as usize) {
+                roll_is_rows[r] = sp.rollup[r].list < 0;
+                if roll_is_rows[r] {
+                    let mut s = String::new();
+                    for j in 0..(sp.rollup[r].ndims as usize) {
+                        if j > 0 {
+                            s.push_str(", ");
+                        }
+                        let lbl = CStr::from_ptr(label_fn(
                             index,
                             (*sc).cols.add(sp.rollup[r].dim[j] as usize),
                         ))
+                        .to_str()
+                        .unwrap_or("");
+                        s.push_str(lbl);
                     }
-                    .to_str()
-                    .unwrap_or("");
-                    s.push_str(lbl);
+                    s.push('\0');
+                    roll_strs.push(s);
+                    roll_lbls[r] = roll_strs.last().unwrap().as_ptr().cast();
+                } else {
+                    roll_lbls[r] = c"".as_ptr();
                 }
-                s.push('\0');
-                roll_strs.push(s);
-                roll_lbls[r] = roll_strs.last().unwrap().as_ptr().cast();
-            } else {
-                roll_lbls[r] = c"".as_ptr();
             }
-        }
-        let call_fmt = |dst: *mut c_char, cap: usize| unsafe {
-            sift_rs_col_format_caps(
-                units,
-                sets_units,
-                pres_units,
-                rows_units,
-                sp.fixed,
-                sp.keyauto,
-                sp.ndims,
-                dim_lbls.as_ptr(),
-                with_dim.as_ptr(),
-                ncols as c_int,
-                col_lbls.as_ptr(),
-                sp.pres.as_ptr(),
-                bloom.as_ptr(),
-                no_set.as_ptr(),
-                no_pres.as_ptr(),
-                sp.nrollups,
-                roll_lbls.as_ptr(),
-                roll_is_rows.as_ptr(),
-                with_roll.as_ptr(),
-                dst,
-                cap,
-            )
-        };
-        let need = call_fmt(ptr::null_mut(), 0);
-        let mut flat = vec![0u8; need.max(1)];
-        call_fmt(flat.as_mut_ptr().cast(), flat.len());
-        let mut pos = 0usize;
-        while pos < flat.len() && flat[pos] != 0 {
-            let id_start = pos;
+            let call_fmt = |dst: *mut c_char, cap: usize| {
+                sift_rs_col_format_caps(
+                    units,
+                    sets_units,
+                    pres_units,
+                    rows_units,
+                    sp.fixed,
+                    sp.keyauto,
+                    sp.ndims,
+                    dim_lbls.as_ptr(),
+                    with_dim.as_ptr(),
+                    ncols as c_int,
+                    col_lbls.as_ptr(),
+                    sp.pres.as_ptr(),
+                    bloom.as_ptr(),
+                    no_set.as_ptr(),
+                    no_pres.as_ptr(),
+                    sp.nrollups,
+                    roll_lbls.as_ptr(),
+                    roll_is_rows.as_ptr(),
+                    with_roll.as_ptr(),
+                    dst,
+                    cap,
+                )
+            };
+            let need = call_fmt(ptr::null_mut(), 0);
+            let mut flat = vec![0u8; need.max(1)];
+            call_fmt(flat.as_mut_ptr().cast(), flat.len());
+            let mut pos = 0usize;
             while pos < flat.len() && flat[pos] != 0 {
+                let id_start = pos;
+                while pos < flat.len() && flat[pos] != 0 {
+                    pos += 1;
+                }
                 pos += 1;
-            }
-            pos += 1;
-            let val_start = pos;
-            while pos < flat.len() && flat[pos] != 0 {
+                let val_start = pos;
+                while pos < flat.len() && flat[pos] != 0 {
+                    pos += 1;
+                }
                 pos += 1;
-            }
-            pos += 1;
-            // SAFETY: both slices are NUL-terminated inside `flat`.
-            unsafe {
+
                 add_fn(
                     ctx,
                     flat.as_ptr().add(id_start).cast(),
                     flat.as_ptr().add(val_start).cast(),
                 );
             }
-        }
-        let mut missing = [0; SIFT_COL_MAX_COLS];
-        let ncal = if sp.cal_all {
-            // SAFETY: collects missing calendar columns.
-            (unsafe {
-                sift_cpagg_cal_missing(sc, spec, missing.as_mut_ptr(), SIFT_COL_MAX_COLS as c_int)
-            }) as usize
-        } else {
-            0
-        };
-        if nleft > 0 || ncal > 0 {
-            let mut what = left;
-            for &m in missing.iter().take(ncal.min(SIFT_COL_MAX_COLS)) {
-                if !what.is_empty() {
-                    what.push_str(", ");
+            let mut missing = [0; SIFT_COL_MAX_COLS];
+            let ncal = if sp.cal_all {
+                (sift_cpagg_cal_missing(sc, spec, missing.as_mut_ptr(), SIFT_COL_MAX_COLS as c_int))
+                    as usize
+            } else {
+                0
+            };
+            if nleft > 0 || ncal > 0 {
+                let mut what = left;
+                for &m in missing.iter().take(ncal.min(SIFT_COL_MAX_COLS)) {
+                    if !what.is_empty() {
+                        what.push_str(", ");
+                    }
+                    let lbl = CStr::from_ptr(label_fn(index, (*sc).cols.add(m as usize)))
+                        .to_str()
+                        .unwrap_or("");
+                    what.push_str(lbl);
                 }
-                // SAFETY: looks up missing calendar leaf label.
-                let lbl = unsafe { CStr::from_ptr(label_fn(index, (*sc).cols.add(m as usize))) }
-                    .to_str()
-                    .unwrap_or("");
-                what.push_str(lbl);
-            }
-            what.push('\0');
-            // SAFETY: emits `cube-columns-left-out` choice notice.
-            unsafe {
+                what.push('\0');
+
                 add_fn(ctx, c"cube-columns-left-out".as_ptr(), what.as_ptr().cast());
             }
-        }
-        Ok(())
-    })();
-    let del = unsafe { host_mcxt_delete(cx) };
-    res?;
-    del
+            Ok(())
+        })();
+        let del = host_mcxt_delete(cx);
+        res?;
+        del
+    }
 }

@@ -70,25 +70,23 @@ pub unsafe fn sift_rs_fst_builder_add(
     len: c_int,
     val: u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller guarantees `b` is a valid `RsFstBuilder`.
-    let builder = unsafe { b.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: "sift fst: null builder".to_owned(),
-    })?;
-    if len < 1 || term.is_null() {
-        return Err(SiftError::Invariant {
-            msg: format!("sift fst: invalid term len {len}"),
-        });
-    }
-    // SAFETY: caller guarantees `term` points to `len` readable bytes.
-    let slice = unsafe { slice::from_raw_parts(term.cast::<u8>(), len as usize) };
-    if let Some(hf) = builder.hash_fn {
-        let wrapper = |canon: &[u8]| {
-            // SAFETY: caller-provided test hash callback is infallible.
-            unsafe { hf(canon.as_ptr(), canon.len()) }
-        };
-        builder.inner.add_with_hash(slice, val, Some(&wrapper))
-    } else {
-        builder.inner.add(slice, val)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let builder = b.as_mut().ok_or_else(|| SiftError::InvalidParam {
+            msg: "sift fst: null builder".to_owned(),
+        })?;
+        if len < 1 || term.is_null() {
+            return Err(SiftError::Invariant {
+                msg: format!("sift fst: invalid term len {len}"),
+            });
+        }
+        let slice = slice::from_raw_parts(term.cast::<u8>(), len as usize);
+        if let Some(hf) = builder.hash_fn {
+            let wrapper = |canon: &[u8]| hf(canon.as_ptr(), canon.len());
+            builder.inner.add_with_hash(slice, val, Some(&wrapper))
+        } else {
+            builder.inner.add(slice, val)
+        }
     }
 }
 
@@ -124,18 +122,17 @@ pub unsafe extern "C" fn sift_rs_fst_builder_bytes(b: *const RsFstBuilder) -> u6
 /// # Safety
 /// `b` must be a valid `RsFstBuilder`.
 pub unsafe extern "C" fn sift_rs_fst_builder_seal(b: *mut RsFstBuilder) {
-    // SAFETY: caller guarantees `b` is valid or null.
-    let Some(builder) = (unsafe { b.as_mut() }) else {
-        return;
-    };
-    if let Some(hf) = builder.hash_fn {
-        let wrapper = |canon: &[u8]| {
-            // SAFETY: caller-provided test hash callback is infallible.
-            unsafe { hf(canon.as_ptr(), canon.len()) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(builder) = b.as_mut() else {
+            return;
         };
-        builder.inner.seal_with_hash(Some(&wrapper));
-    } else {
-        builder.inner.seal_with_hash::<fn(&[u8]) -> u64>(None);
+        if let Some(hf) = builder.hash_fn {
+            let wrapper = |canon: &[u8]| hf(canon.as_ptr(), canon.len());
+            builder.inner.seal_with_hash(Some(&wrapper));
+        } else {
+            builder.inner.seal_with_hash::<fn(&[u8]) -> u64>(None);
+        }
     }
 }
 
@@ -150,23 +147,21 @@ pub unsafe extern "C" fn sift_rs_fst_builder_take_chunk(
     out_len: *mut usize,
     out_cap: *mut usize,
 ) {
-    if out_ptr.is_null() || out_len.is_null() || out_cap.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees `b` is valid or null.
-    let Some(builder) = (unsafe { b.as_mut() }) else {
-        // SAFETY: output pointers validated non-null above.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out_ptr.is_null() || out_len.is_null() || out_cap.is_null() {
+            return;
+        }
+        let Some(builder) = b.as_mut() else {
             *out_ptr = core::ptr::null_mut();
             *out_len = 0;
             *out_cap = 0;
-        }
-        return;
-    };
-    // SAFETY: output pointers validated non-null above.
-    unsafe {
-        crate::guard::export_vec_parts(builder.inner.take_chunk(), out_ptr, out_len, out_cap)
-    };
+
+            return;
+        };
+
+        crate::guard::export_vec_parts(builder.inner.take_chunk(), out_ptr, out_len, out_cap);
+    }
 }
 
 /// Validates an in-memory FST payload and populates `out` (zero-copy).
@@ -220,21 +215,21 @@ pub unsafe fn sift_fst_lookup(
     len: c_int,
     val: *mut u64,
 ) -> bool {
-    if len < 0 || val.is_null() {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if len < 0 || val.is_null() {
+            return false;
+        }
+        let Some(view) = fst_as_view(fst) else {
+            return false;
+        };
+        let bytes = opt_slice(term.cast::<u8>(), len as usize);
+        let Some(v) = view.lookup(bytes) else {
+            return false;
+        };
+        *val = v;
+        true
     }
-    // SAFETY: caller guarantees valid `fst`.
-    let Some(view) = (unsafe { fst_as_view(fst) }) else {
-        return false;
-    };
-    // SAFETY: caller guarantees `term` points to `len` readable bytes.
-    let bytes = unsafe { opt_slice(term.cast::<u8>(), len as usize) };
-    let Some(v) = view.lookup(bytes) else {
-        return false;
-    };
-    // SAFETY: caller guarantees `val` is writable.
-    unsafe { *val = v };
-    true
 }
 
 /// Intersects `fst` with an expansion leaf (`SQ_PREFIX`, `SQ_WILDCARD`, `SQ_FUZZY`, `SQ_REGEX`),
@@ -255,72 +250,65 @@ pub unsafe extern "C" fn sift_rs_fst_scan_collect(
     handled: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if out_blocks.is_null() || out_count.is_null() || handled.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fst_scan_collect: null output pointer".to_owned(),
-            });
-        }
-        // SAFETY: output pointers validated non-null above.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            if out_blocks.is_null() || out_count.is_null() || handled.is_null() {
+                return Err(SiftError::InvalidParam {
+                    msg: "sift_rs_fst_scan_collect: null output pointer".to_owned(),
+                });
+            }
+
             *out_blocks = core::ptr::null_mut();
             *out_count = 0;
             *handled = false;
-        }
-        // SAFETY: caller guarantees valid `fst` and `leaf`.
-        let (Some(view), Some(node)) = (unsafe { fst_as_view(fst) }, unsafe { leaf.as_ref() })
-        else {
-            return Ok(());
-        };
-        let field_opt = (field != 0).then_some(field as u8);
-        // SAFETY: `node.text` holds `node.textlen` readable bytes.
-        let text = unsafe { opt_slice(node.text.cast::<u8>(), node.textlen.max(0) as usize) };
 
-        let mut blocks: Vec<u64> = Vec::new();
-        let mut visitor = |blk: u64| -> bool {
-            blocks.push(blk);
-            true
-        };
-        let ok = match node.kind {
-            SQ_PREFIX => {
-                view.scan_prefix(text, field_opt, &mut visitor);
+            let (Some(view), Some(node)) = (fst_as_view(fst), leaf.as_ref()) else {
+                return Ok(());
+            };
+            let field_opt = (field != 0).then_some(field as u8);
+            let text = opt_slice(node.text.cast::<u8>(), node.textlen.max(0) as usize);
+
+            let mut blocks: Vec<u64> = Vec::new();
+            let mut visitor = |blk: u64| -> bool {
+                blocks.push(blk);
                 true
+            };
+            let ok = match node.kind {
+                SQ_PREFIX => {
+                    view.scan_prefix(text, field_opt, &mut visitor);
+                    true
+                }
+                SQ_WILDCARD => view.scan_wildcard(text, field_opt, &mut visitor),
+                SQ_REGEX => view.scan_regex(text, field_opt, &mut visitor),
+                SQ_FUZZY => {
+                    let headlen = (node.headlen.max(0) as usize).min(text.len());
+                    let tail = opt_slice(node.tail, node.ntail.max(0) as usize);
+                    view.scan_fuzzy_u32(
+                        &text[..headlen],
+                        tail,
+                        node.fuzzy.clamp(0, 255) as u8,
+                        field_opt,
+                        &mut visitor,
+                    )
+                }
+                _ => false,
+            };
+            if !ok {
+                return Ok(());
             }
-            SQ_WILDCARD => view.scan_wildcard(text, field_opt, &mut visitor),
-            SQ_REGEX => view.scan_regex(text, field_opt, &mut visitor),
-            SQ_FUZZY => {
-                let headlen = (node.headlen.max(0) as usize).min(text.len());
-                // SAFETY: `node.tail` holds `node.ntail` `pg_wchar` (`u32`) values.
-                let tail = unsafe { opt_slice(node.tail, node.ntail.max(0) as usize) };
-                view.scan_fuzzy_u32(
-                    &text[..headlen],
-                    tail,
-                    node.fuzzy.clamp(0, 255) as u8,
-                    field_opt,
-                    &mut visitor,
-                )
-            }
-            _ => false,
-        };
-        if !ok {
-            return Ok(());
-        }
-        if !blocks.is_empty() {
-            let nbytes = blocks.len() * core::mem::size_of::<u64>();
-            // SAFETY: allocates in active host `CurrentMemoryContext` without longjmp.
-            let dst = unsafe { crate::host_alloc_checked(core::ptr::null_mut(), nbytes, false)? }
-                .cast::<u64>();
-            // SAFETY: `dst` has room for `blocks.len()` `u64`s, disjoint from `blocks`.
-            unsafe { sift_pg_base::guard::write_slice(dst, blocks.as_ref()) };
-            // SAFETY: output pointers validated non-null above.
-            unsafe {
+            if !blocks.is_empty() {
+                let nbytes = blocks.len() * core::mem::size_of::<u64>();
+                let dst =
+                    crate::host_alloc_checked(core::ptr::null_mut(), nbytes, false)?.cast::<u64>();
+                sift_pg_base::guard::write_slice(dst, blocks.as_ref());
+
                 *out_blocks = dst;
                 *out_count = blocks.len();
             }
-        }
-        // SAFETY: `handled` validated non-null above.
-        unsafe { *handled = true };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            *handled = true;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }

@@ -154,57 +154,56 @@ pub(crate) unsafe fn match_raw_cube(
     rpa: &CPreaggPart,
     m_out: &mut CRawCubeMap,
 ) -> Option<usize> {
-    // SAFETY: `h` points to a valid `SiftDerivedListHdr`.
-    let hdr = unsafe { &*h.cast::<CDerivedListHdr>() };
-    let n_raw = if hdr.raw_key_leaf[1] >= 0 {
-        2usize
-    } else {
-        1usize
-    };
-    let mut expected = *out_cd;
-    let mut em = CRawCubeMap {
-        fk_dim: -1,
-        raw_dim: [-1, -1],
-        bypass_dim: -1,
-        out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS],
-    };
-    if !map_build_typed(out_cd, hdr, base_ncols, &mut expected, &mut em) {
-        return None;
-    }
-    for d in 0..usize::from(expected.ndims) {
-        let idx = i32::from(expected.dim_leaf[d]) - base_ncols;
-        if idx >= 0 && (idx as usize) < n_raw {
-            expected.dim_leaf[d] = SIFT_DERIVED_LEAF_BASE + (idx as u16);
-        }
-    }
-    let mut best: Option<usize> = None;
-    for rk in 0..usize::from(rpa.hdr.ncubes) {
-        let rcd = &rpa.cube[rk];
-        if out_cd.cell_size() != rcd.cell_size() {
-            continue;
-        }
-        // SAFETY: pure Rust helper.
-        let is_sub = unsafe { sift_preagg_cube_dims_subset(&expected, rcd) };
-        if !same_payload_impl(&expected, rcd)
-            || ((out_cd.flags & SIFT_PCUBE_PER_FACT) != 0 && rcd.ndims != expected.ndims)
-            || !is_sub
-        {
-            continue;
-        }
-        if best.is_none_or(|b| rcd.ndims < rpa.cube[b].ndims) {
-            best = Some(rk);
-        }
-    }
-    let best_k = best?;
-    let rcd = &rpa.cube[best_k];
-    *m_out = CRawCubeMap {
-        fk_dim: -1,
-        raw_dim: [-1, -1],
-        bypass_dim: -1,
-        out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS],
-    };
-    // SAFETY: pure Rust helpers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let hdr = &*h.cast::<CDerivedListHdr>();
+        let n_raw = if hdr.raw_key_leaf[1] >= 0 {
+            2usize
+        } else {
+            1usize
+        };
+        let mut expected = *out_cd;
+        let mut em = CRawCubeMap {
+            fk_dim: -1,
+            raw_dim: [-1, -1],
+            bypass_dim: -1,
+            out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS],
+        };
+        if !map_build_typed(out_cd, hdr, base_ncols, &mut expected, &mut em) {
+            return None;
+        }
+        for d in 0..usize::from(expected.ndims) {
+            let idx = i32::from(expected.dim_leaf[d]) - base_ncols;
+            if idx >= 0 && (idx as usize) < n_raw {
+                expected.dim_leaf[d] = SIFT_DERIVED_LEAF_BASE + (idx as u16);
+            }
+        }
+        let mut best: Option<usize> = None;
+        for rk in 0..usize::from(rpa.hdr.ncubes) {
+            let rcd = &rpa.cube[rk];
+            if out_cd.cell_size() != rcd.cell_size() {
+                continue;
+            }
+            let is_sub = sift_preagg_cube_dims_subset(&expected, rcd);
+            if !same_payload_impl(&expected, rcd)
+                || ((out_cd.flags & SIFT_PCUBE_PER_FACT) != 0 && rcd.ndims != expected.ndims)
+                || !is_sub
+            {
+                continue;
+            }
+            if best.is_none_or(|b| rcd.ndims < rpa.cube[b].ndims) {
+                best = Some(rk);
+            }
+        }
+        let best_k = best?;
+        let rcd = &rpa.cube[best_k];
+        *m_out = CRawCubeMap {
+            fk_dim: -1,
+            raw_dim: [-1, -1],
+            bypass_dim: -1,
+            out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS],
+        };
+
         m_out.fk_dim = sift_preagg_cube_find_dim(rcd, hdr.fk_leaf as u16, SIFT_PDIM_INT64) as i8;
         for i in 0..n_raw {
             m_out.raw_dim[i] = sift_preagg_cube_find_dim(
@@ -225,8 +224,9 @@ pub(crate) unsafe fn match_raw_cube(
                     sift_preagg_cube_find_dim(rcd, out_cd.dim_leaf[d], out_cd.dim_kind[d]) as i8;
             }
         }
+
+        Some(best_k)
     }
-    Some(best_k)
 }
 
 pub(crate) fn sort_cells_vec(cells: &mut [u8], nc: usize, csize: usize) {
@@ -293,46 +293,43 @@ pub(crate) unsafe fn sift_raw_cube_source_view(
     view: *mut CPreaggPart,
     dim_from: *mut [i8; SIFT_PREAGG_MAX_DIMS],
 ) -> bool {
-    // SAFETY: records phase visit counter in C without longjmp.
-    unsafe { sift_r3_raw_note_source_view_visit() };
-    // SAFETY: `raw_plan`, `stored`, `view` are valid per caller contract.
-    let (rp, st, vw) = unsafe { (&*raw_plan, &*stored, &mut *view) };
-    *vw = *st;
-    vw.hdr.ncubes = rp.ncubes as u16;
-    let base_u = base_ncols.max(0) as u16;
-    let end_u = base_u.saturating_add(n_raw.max(0) as u16);
-    for k in 0..(rp.ncubes.max(0) as usize) {
-        let mut want = rp.cube[k];
-        for d in 0..usize::from(want.ndims) {
-            if want.dim_leaf[d] >= base_u && want.dim_leaf[d] < end_u {
-                want.dim_leaf[d] = SIFT_DERIVED_LEAF_BASE + (want.dim_leaf[d] - base_u);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_r3_raw_note_source_view_visit();
+        let (rp, st, vw) = (&*raw_plan, &*stored, &mut *view);
+        *vw = *st;
+        vw.hdr.ncubes = rp.ncubes as u16;
+        let base_u = base_ncols.max(0) as u16;
+        let end_u = base_u.saturating_add(n_raw.max(0) as u16);
+        for k in 0..(rp.ncubes.max(0) as usize) {
+            let mut want = rp.cube[k];
+            for d in 0..usize::from(want.ndims) {
+                if want.dim_leaf[d] >= base_u && want.dim_leaf[d] < end_u {
+                    want.dim_leaf[d] = SIFT_DERIVED_LEAF_BASE + (want.dim_leaf[d] - base_u);
+                }
+            }
+            let mut matched = None;
+            for rk in 0..usize::from(st.hdr.ncubes) {
+                let scd = &st.cube[rk];
+                let is_sub = sift_preagg_cube_dims_subset(&want, scd);
+                if scd.ndims == want.ndims && same_payload_impl(&want, scd) && is_sub {
+                    matched = Some(rk);
+                    break;
+                }
+            }
+            let Some(rk) = matched else {
+                return false;
+            };
+            vw.cube[k] = st.cube[rk];
+            vw.sketches[k] = st.sketches[rk];
+            let df = &mut *dim_from.add(k);
+            for (d, slot) in df.iter_mut().enumerate().take(usize::from(want.ndims)) {
+                *slot = sift_preagg_cube_find_dim(&st.cube[rk], want.dim_leaf[d], want.dim_kind[d])
+                    as i8;
             }
         }
-        let mut matched = None;
-        for rk in 0..usize::from(st.hdr.ncubes) {
-            let scd = &st.cube[rk];
-            // SAFETY: pure Rust helper.
-            let is_sub = unsafe { sift_preagg_cube_dims_subset(&want, scd) };
-            if scd.ndims == want.ndims && same_payload_impl(&want, scd) && is_sub {
-                matched = Some(rk);
-                break;
-            }
-        }
-        let Some(rk) = matched else {
-            return false;
-        };
-        vw.cube[k] = st.cube[rk];
-        vw.sketches[k] = st.sketches[rk];
-        // SAFETY: `k < rp.ncubes` within `dim_from`.
-        let df = unsafe { &mut *dim_from.add(k) };
-        for (d, slot) in df.iter_mut().enumerate().take(usize::from(want.ndims)) {
-            // SAFETY: pure Rust helper.
-            *slot = unsafe {
-                sift_preagg_cube_find_dim(&st.cube[rk], want.dim_leaf[d], want.dim_kind[d])
-            } as i8;
-        }
+        true
     }
-    true
 }
 
 /// # Safety

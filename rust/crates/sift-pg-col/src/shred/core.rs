@@ -47,15 +47,15 @@ use sift_pg_core::{
 };
 
 pub unsafe fn peek_target(sh: &CSiftShred) -> *const CSiftShredNode {
-    if sh.nframes == 0 {
-        if sh.root_done {
-            return ptr::null();
-        }
-        // SAFETY: `sh.spec` is valid.
-        return unsafe { (*sh.spec).root };
-    }
-    // SAFETY: `sh.nframes > 0`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if sh.nframes == 0 {
+            if sh.root_done {
+                return ptr::null();
+            }
+            return (*sh.spec).root;
+        }
+
         let f = &*sh.frames.add((sh.nframes - 1) as usize);
         if (*f.node).kind == N_OBJ {
             f.pending
@@ -95,7 +95,7 @@ unsafe fn list_overflow(
     unsafe { pay_keep(sh, ev, -(1 + group), p, tag) }
 }
 
-unsafe fn leaf_set(sh: &mut CSiftShred, n: &CSiftShredNode, st: u8, reason: u32, tag: u8) {
+fn leaf_set(sh: &mut CSiftShred, n: &CSiftShredNode, st: u8, reason: u32, tag: u8) {
     // SAFETY: `n.col` and `n.group` are valid.
     unsafe {
         let col = &mut *sh.doc.col.add(n.col as usize);
@@ -122,7 +122,7 @@ unsafe fn leaf_overflow(
     }
 }
 
-unsafe fn text_kind(sh: &CSiftShred, t: &CSiftShredNode) -> u8 {
+fn text_kind(sh: &CSiftShred, t: &CSiftShredNode) -> u8 {
     // SAFETY: `t` is valid.
     if t.ty == SIFT_SHRED_ASTEXT && sh.evtag != SIFT_COLTAG_STRING {
         sh.evtag
@@ -172,15 +172,15 @@ unsafe fn mark_overflow(
     }
 }
 
-unsafe fn take_target(sh: &mut CSiftShred) -> Result<*const CSiftShredNode, SiftError> {
-    if sh.nframes == 0 {
-        // SAFETY: `sh` is valid.
-        let root = unsafe { peek_target(sh) };
-        sh.root_done = true;
-        return Ok(root);
-    }
-    // SAFETY: `sh.nframes > 0`.
+fn take_target(sh: &mut CSiftShred) -> Result<*const CSiftShredNode, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if sh.nframes == 0 {
+            let root = peek_target(sh);
+            sh.root_done = true;
+            return Ok(root);
+        }
+
         let f_ptr = sh.frames.add((sh.nframes - 1) as usize);
         let n = (*f_ptr).node;
         if (*n).kind == N_OBJ {
@@ -212,33 +212,32 @@ unsafe fn take_target(sh: &mut CSiftShred) -> Result<*const CSiftShredNode, Sift
 }
 
 unsafe fn intern_key(sh: &mut CSiftShred, key: *const c_char, len: u32) -> Result<u32, SiftError> {
-    if sh.dict_cx.is_null() {
-        let dcx = ctx_create(sh.mcxt, c"sift shred keys", false, true)?;
-        sh.dict_cx = dcx;
-        // SAFETY: `dcx` is a valid host `MemoryContext`.
-        sh.dict = unsafe { sift_cdict_create(dcx) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if sh.dict_cx.is_null() {
+            let dcx = ctx_create(sh.mcxt, c"sift shred keys", false, true)?;
+            sh.dict_cx = dcx;
+            sh.dict = sift_cdict_create(dcx);
+        }
+        let id = sift_cdict_find(sh.dict, key, len);
+        if id >= 0 {
+            return Ok(id as u32);
+        }
+        let n = (*sh.dict).n;
+        let max_kb = shred_limit_u32(2, SIFT_SHRED_MAX_KEY_BYTES as u32);
+        if n >= sh.limits.max_keys || len > max_kb {
+            return Ok(SIFT_SHRED_NO_KEY);
+        }
+        let mut eb = SiftErrBuf::zeroed();
+        let code = sift_rs_cdict_intern(sh.dict, key, len, &mut eb);
+        if !SiftStatus::from_u32(eb.status).is_ok() {
+            return Err(SiftError::from_err_buf(
+                SiftStatus::from_u32(eb.status),
+                &eb,
+            ));
+        }
+        Ok(code)
     }
-    // SAFETY: `sh.dict` is non-null; `key` holds `len` readable bytes.
-    let id = unsafe { sift_cdict_find(sh.dict, key, len) };
-    if id >= 0 {
-        return Ok(id as u32);
-    }
-    // SAFETY: `sh.dict` is valid.
-    let n = unsafe { (*sh.dict).n };
-    let max_kb = shred_limit_u32(2, SIFT_SHRED_MAX_KEY_BYTES as u32);
-    if n >= sh.limits.max_keys || len > max_kb {
-        return Ok(SIFT_SHRED_NO_KEY);
-    }
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_rs_cdict_intern` reports errors via `eb` without longjmp.
-    let code = unsafe { sift_rs_cdict_intern(sh.dict, key, len, &mut eb) };
-    if !SiftStatus::from_u32(eb.status).is_ok() {
-        return Err(SiftError::from_err_buf(
-            SiftStatus::from_u32(eb.status),
-            &eb,
-        ));
-    }
-    Ok(code)
 }
 
 unsafe fn scalar_in_object(sh: &mut CSiftShred, t: *const CSiftShredNode) -> Result<(), SiftError> {

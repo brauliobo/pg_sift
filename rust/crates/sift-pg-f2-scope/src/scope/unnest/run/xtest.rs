@@ -42,7 +42,7 @@ unsafe fn unpack_elem_var_const(
     if vi.kind != UN_NODE_VAR || vi.i1 != UN_INDEX_VAR || ci.kind != UN_NODE_CONST || ci.b1 {
         return None;
     }
-    Some((unsafe { u_pg_get_opcode(ni.oid) }, ni, vi, ci, c_node))
+    Some((u_pg_get_opcode(ni.oid), ni, vi, ci, c_node))
 }
 
 const F_BOOLEQ: u32 = 60;
@@ -188,97 +188,91 @@ unsafe fn parse_jnull_kind(q: *const c_void, st: &CUnStream) -> Option<c_int> {
 }
 
 unsafe fn parse_conjunct(q: *const c_void, st: &CUnStream) -> Option<ParsedConj> {
-    if let Some(cj) = unsafe { parse_elem_cmp(q, st, true) } {
-        return Some(cj);
-    }
-    let mut ni = CUNodeInfo::default();
-    // SAFETY: unpacks `BoolExpr`.
-    unsafe { u_pg_node_unpack(q, false, &mut ni) };
-    if ni.kind == UN_NODE_BOOLEXPR && ni.i1 == UN_BOOL_OR && ni.i2 == 2 {
-        // SAFETY: `ni.p1` has 2 elements.
-        let (a, b) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if let Some(cj) = parse_elem_cmp(q, st, true) {
+            return Some(cj);
+        }
+        let mut ni = CUNodeInfo::default();
+        u_pg_node_unpack(q, false, &mut ni);
+        if ni.kind == UN_NODE_BOOLEXPR && ni.i1 == UN_BOOL_OR && ni.i2 == 2 {
+            let (a, b) = (
                 sift_r3_pg_list_nth(ni.p1.cast(), 0),
                 sift_r3_pg_list_nth(ni.p1.cast(), 1),
-            )
-        };
-        if let Some(mut cj) = unsafe { parse_elem_cmp(a, st, false) } {
-            if cj.op == SCMP_NE as u32 {
-                if let Some(kc) = unsafe { parse_jnull_kind(b, st) } {
-                    cj.kcol = kc;
-                    return Some(cj);
+            );
+            if let Some(mut cj) = parse_elem_cmp(a, st, false) {
+                if cj.op == SCMP_NE as u32 {
+                    if let Some(kc) = parse_jnull_kind(b, st) {
+                        cj.kcol = kc;
+                        return Some(cj);
+                    }
+                }
+            }
+            if let Some(mut cj) = parse_elem_cmp(b, st, false) {
+                if cj.op == SCMP_NE as u32 {
+                    if let Some(kc) = parse_jnull_kind(a, st) {
+                        cj.kcol = kc;
+                        return Some(cj);
+                    }
                 }
             }
         }
-        if let Some(mut cj) = unsafe { parse_elem_cmp(b, st, false) } {
-            if cj.op == SCMP_NE as u32 {
-                if let Some(kc) = unsafe { parse_jnull_kind(a, st) } {
-                    cj.kcol = kc;
-                    return Some(cj);
-                }
-            }
-        }
+        None
     }
-    None
 }
 
 /// # Safety
 /// `u` must be valid.
-pub(crate) unsafe fn xtest_open_inner(u: &mut CUnRun) {
-    // SAFETY: `u.x` is valid.
-    let x = unsafe { &*u.x };
-    if u.ntests == 0 || x.test_quals.is_null() {
-        return;
-    }
-    let nt = u.ntests as usize;
-    let rs = sift_rs_xtest_new(u.ntests);
-    let mut xt = Box::new(UnXTestState {
-        rs,
-        ntests: nt,
-        stream: [0; UN_XTESTS],
-        dict_grans: 0,
-        str_grans: 0,
-    });
-    let mut promoted = [[false; UN_XELEM_COLS]; UN_XSTREAMS];
-    // SAFETY: `x.test_quals` is a PG `List` of `nt` triples.
-    let tq_len = unsafe { sift_r3_pg_list_len(x.test_quals.cast()) }.min(u.ntests);
-    for k in 0..(tq_len as usize) {
-        // SAFETY: `k < tq_len`.
-        let tq = unsafe { sift_r3_pg_list_nth(x.test_quals.cast(), k as c_int) };
-        let (parts, ors) = unsafe {
-            (
+pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let x = &*u.x;
+        if u.ntests == 0 || x.test_quals.is_null() {
+            return;
+        }
+        let nt = u.ntests as usize;
+        let rs = sift_rs_xtest_new(u.ntests);
+        let mut xt = Box::new(UnXTestState {
+            rs,
+            ntests: nt,
+            stream: [0; UN_XTESTS],
+            dict_grans: 0,
+            str_grans: 0,
+        });
+        let mut promoted = [[false; UN_XELEM_COLS]; UN_XSTREAMS];
+        let tq_len = sift_r3_pg_list_len(x.test_quals.cast()).min(u.ntests);
+        for k in 0..(tq_len as usize) {
+            let tq = sift_r3_pg_list_nth(x.test_quals.cast(), k as c_int);
+            let (parts, ors) = (
                 sift_r3_pg_list_nth(tq.cast(), 0),
                 sift_r3_pg_list_nth(tq.cast(), 2),
-            )
-        };
-        let spec_xt = &x.test[k];
-        let s_idx = spec_xt.stream as usize;
-        xt.stream[k] = s_idx;
-        let nparts = unsafe { sift_r3_pg_list_len(parts.cast()) };
-        let mut ok = spec_xt.dim < 0
-            && spec_xt.ncmps == 0
-            && ors.is_null()
-            && !parts.is_null()
-            && nparts > 0
-            && nparts <= 8;
-        if ok {
-            // SAFETY: initializes item `k` in `XTestEngine`.
-            unsafe { sift_rs_xtest_item_begin(xt.rs.cast(), k as i32, spec_xt.stream, nparts) };
-            for p in 0..nparts {
-                let quals = unsafe { sift_r3_pg_list_nth(parts.cast(), p) };
-                let nq = unsafe { sift_r3_pg_list_len(quals.cast()) };
-                if nq == 0 {
-                    ok = false;
-                    break;
-                }
-                for qi in 0..nq {
-                    let q = unsafe { sift_r3_pg_list_nth(quals.cast(), qi) };
-                    let Some(cj) = (unsafe { parse_conjunct(q, &u.st[s_idx]) }) else {
+            );
+            let spec_xt = &x.test[k];
+            let s_idx = spec_xt.stream as usize;
+            xt.stream[k] = s_idx;
+            let nparts = sift_r3_pg_list_len(parts.cast());
+            let mut ok = spec_xt.dim < 0
+                && spec_xt.ncmps == 0
+                && ors.is_null()
+                && !parts.is_null()
+                && nparts > 0
+                && nparts <= 8;
+            if ok {
+                sift_rs_xtest_item_begin(xt.rs.cast(), k as i32, spec_xt.stream, nparts);
+                for p in 0..nparts {
+                    let quals = sift_r3_pg_list_nth(parts.cast(), p);
+                    let nq = sift_r3_pg_list_len(quals.cast());
+                    if nq == 0 {
                         ok = false;
                         break;
-                    };
-                    // SAFETY: adds parsed conjunct to `XTestEngine`.
-                    unsafe {
+                    }
+                    for qi in 0..nq {
+                        let q = sift_r3_pg_list_nth(quals.cast(), qi);
+                        let Some(cj) = parse_conjunct(q, &u.st[s_idx]) else {
+                            ok = false;
+                            break;
+                        };
+
                         sift_rs_xtest_add_conj(
                             xt.rs.cast(),
                             k as i32,
@@ -292,37 +286,32 @@ pub(crate) unsafe fn xtest_open_inner(u: &mut CUnRun) {
                             cj.ival,
                         );
                     }
-                }
-                if !ok {
-                    break;
+                    if !ok {
+                        break;
+                    }
                 }
             }
-        }
-        // SAFETY: commits item `k`.
-        unsafe { sift_rs_xtest_item_commit(xt.rs.cast(), k as i32, ok) };
-        // SAFETY: `u.st[s_idx].el` is valid.
-        let el_image = unsafe { (*u.st[s_idx].el).image };
-        if ok && !u.table && (spec_xt.stream > 0 || x.row_tests) && el_image == 0 {
-            for p in 0..nparts {
-                let quals = unsafe { sift_r3_pg_list_nth(parts.cast(), p) };
-                let nq = unsafe { sift_r3_pg_list_len(quals.cast()) };
-                for qi in 0..nq {
-                    let q = unsafe { sift_r3_pg_list_nth(quals.cast(), qi) };
-                    if let Some(cj) = unsafe { parse_conjunct(q, &u.st[s_idx]) } {
-                        let vc = cj.vcol as usize;
-                        if cj.is_text && !promoted[s_idx][vc] {
-                            promoted[s_idx][vc] = true;
-                            let st = &mut u.st[s_idx];
-                            // SAFETY: `st.el` is valid.
-                            let col_leaf = unsafe { (*st.el).col_leaf[vc] };
-                            for pc in 0..(st.nchild.max(0) as usize) {
-                                if st.child_slot[pc] == cj.vcol
-                                    && st.ctype[pc] == SVEC_STRVIEW
-                                    && col_leaf >= 0
-                                {
-                                    st.ctype[pc] = SVEC_DICT32;
-                                    // SAFETY: `u.ps.group` covers `s_idx`.
-                                    unsafe {
+            sift_rs_xtest_item_commit(xt.rs.cast(), k as i32, ok);
+            let el_image = (*u.st[s_idx].el).image;
+            if ok && !u.table && (spec_xt.stream > 0 || x.row_tests) && el_image == 0 {
+                for p in 0..nparts {
+                    let quals = sift_r3_pg_list_nth(parts.cast(), p);
+                    let nq = sift_r3_pg_list_len(quals.cast());
+                    for qi in 0..nq {
+                        let q = sift_r3_pg_list_nth(quals.cast(), qi);
+                        if let Some(cj) = parse_conjunct(q, &u.st[s_idx]) {
+                            let vc = cj.vcol as usize;
+                            if cj.is_text && !promoted[s_idx][vc] {
+                                promoted[s_idx][vc] = true;
+                                let st = &mut u.st[s_idx];
+                                let col_leaf = (*st.el).col_leaf[vc];
+                                for pc in 0..(st.nchild.max(0) as usize) {
+                                    if st.child_slot[pc] == cj.vcol
+                                        && st.ctype[pc] == SVEC_STRVIEW
+                                        && col_leaf >= 0
+                                    {
+                                        st.ctype[pc] = SVEC_DICT32;
+
                                         (*u.ps.group.add(s_idx)).child[pc].vec_type = SVEC_DICT32;
                                     }
                                 }
@@ -332,18 +321,17 @@ pub(crate) unsafe fn xtest_open_inner(u: &mut CUnRun) {
                 }
             }
         }
+        if sift_rs_xtest_nactive(xt.rs.cast()) == 0 {
+            drop(xt);
+            return;
+        }
+        u.xtest = Box::into_raw(xt).cast();
     }
-    // SAFETY: checks active test count.
-    if unsafe { sift_rs_xtest_nactive(xt.rs.cast()) } == 0 {
-        drop(xt);
-        return;
-    }
-    u.xtest = Box::into_raw(xt).cast();
 }
 
 /// # Safety
 /// `u` must be valid.
-pub(crate) unsafe fn xtest_close_inner(u: &mut CUnRun) {
+pub(crate) fn xtest_close_inner(u: &mut CUnRun) {
     if !u.xtest.is_null() {
         // SAFETY: `u.xtest` was allocated via `Box::into_raw` in `xtest_open_inner`.
         let xt = unsafe { Box::from_raw(u.xtest.cast::<UnXTestState>()) };
@@ -361,30 +349,27 @@ pub(crate) unsafe fn xtest_close_inner(u: &mut CUnRun) {
 
 /// # Safety
 /// `u`, `b`, and `in_arr` must be valid.
-pub(crate) unsafe fn xtest_eval_inner(
+pub(crate) fn xtest_eval_inner(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     in_arr: &[CSiftAggStreamIn; UN_XSTREAMS],
 ) -> u32 {
-    if u.xtest.is_null() {
-        return 0;
-    }
-    // SAFETY: `u.xtest` is a live `UnXTestState`.
-    let xt = unsafe { &mut *u.xtest.cast::<UnXTestState>() };
-    if !u.pull.is_null() {
-        // SAFETY: reads pull stats directly.
-        let ps = unsafe { &*sift_f2_pull_stats(u.pull).cast::<CUnPullStats>() };
-        xt.dict_grans = ps.child_dict_granules;
-        xt.str_grans = ps.child_str_granules;
-    }
-    let mut handled = 0u32;
-    for k in 0..xt.ntests {
-        let st = &in_arr[xt.stream[k]];
-        // SAFETY: `st.lay` and `u.stats` are valid.
-        let offs = unsafe { (*st.lay).offsets };
-        // SAFETY: evaluates xtest item `k` directly in Rust.
-        let ok = unsafe {
-            sift_rs_xtest_eval_item(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if u.xtest.is_null() {
+            return 0;
+        }
+        let xt = &mut *u.xtest.cast::<UnXTestState>();
+        if !u.pull.is_null() {
+            let ps = &*sift_f2_pull_stats(u.pull).cast::<CUnPullStats>();
+            xt.dict_grans = ps.child_dict_granules;
+            xt.str_grans = ps.child_str_granules;
+        }
+        let mut handled = 0u32;
+        for k in 0..xt.ntests {
+            let st = &in_arr[xt.stream[k]];
+            let offs = (*st.lay).offsets;
+            let ok = sift_rs_xtest_eval_item(
                 xt.rs.cast(),
                 k as i32,
                 st.ev,
@@ -396,13 +381,13 @@ pub(crate) unsafe fn xtest_eval_inner(
                 u.yes[k].as_mut_ptr(),
                 u.known[k].as_mut_ptr(),
                 &raw mut (*u.stats).xtest_elems_tested,
-            )
-        };
-        if ok {
-            handled |= 1u32 << k;
+            );
+            if ok {
+                handled |= 1u32 << k;
+            }
         }
+        handled
     }
-    handled
 }
 
 /// # Safety
@@ -414,43 +399,38 @@ pub(crate) unsafe fn xtest_materialize_rem(
     rem: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `u.x` is valid.
-    let x = unsafe { &*u.x };
-    for s in 0..(u.nst.max(0) as usize) {
-        let mut need = false;
-        for k in 0..(u.ntests.max(0) as usize) {
-            if ((rem >> k) & 1) != 0 && x.test[k].stream == s as c_int {
-                need = true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let x = &*u.x;
+        for s in 0..(u.nst.max(0) as usize) {
+            let mut need = false;
+            for k in 0..(u.ntests.max(0) as usize) {
+                if ((rem >> k) & 1) != 0 && x.test[k].stream == s as c_int {
+                    need = true;
+                }
             }
-        }
-        if !need {
-            continue;
-        }
-        // SAFETY: `b.elem` covers `s`.
-        let es = unsafe { &*b.elem.cast::<CSiftF2ElemStream>().add(s) };
-        let mut lo = 0u32;
-        let mut hi = 0u32;
-        // SAFETY: computes active element range directly in Rust.
-        let has = unsafe {
-            sift_rs_unnest_active_elem_range(
+            if !need {
+                continue;
+            }
+            let es = &*b.elem.cast::<CSiftF2ElemStream>().add(s);
+            let mut lo = 0u32;
+            let mut hi = 0u32;
+            let has = sift_rs_unnest_active_elem_range(
                 u.held.as_ptr(),
                 es.doc_valid,
                 es.layout.offsets,
                 u32::from(b.n),
                 &mut lo,
                 &mut hi,
-            )
-        };
-        if !has {
-            continue;
-        }
-        let nchild = u.st[s].nchild.max(0) as usize;
-        for pc in 0..nchild {
-            let c = u.st[s].child_slot[pc] as usize;
-            if ev[s][c].r#type == SVEC_DICT32 {
-                // SAFETY: materializes dict range directly in Rust.
-                crate::try_status!(unsafe {
-                    unnest_materialize_dict_inner(
+            );
+            if !has {
+                continue;
+            }
+            let nchild = u.st[s].nchild.max(0) as usize;
+            for pc in 0..nchild {
+                let c = u.st[s].child_slot[pc] as usize;
+                if ev[s][c].r#type == SVEC_DICT32 {
+                    crate::try_status!(unnest_materialize_dict_inner(
                         u,
                         s as c_int,
                         c as c_int,
@@ -459,12 +439,12 @@ pub(crate) unsafe fn xtest_materialize_rem(
                         hi,
                         &mut ev[s][c],
                         err,
-                    )
-                });
+                    ));
+                }
             }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// # Safety
@@ -474,102 +454,89 @@ pub(crate) unsafe fn decide_tests(
     b: &CSiftF2ExtBatch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let words = (b.n as usize).div_ceil(64);
-    // SAFETY: resets per-batch context.
-    unsafe { MemoryContextReset(u.bcx) };
-    u.held.fill(0);
-    u.failed.fill(0);
-    // SAFETY: `b.elem` has stream 0.
-    let es0 = unsafe { &*b.elem.cast::<CSiftF2ElemStream>() };
-    let mut any_held = 0u64;
-    for w in 0..words {
-        // SAFETY: `es0.poison` covers `words`.
-        u.held[w] = u.bs.mask[w] & !unsafe { *es0.poison.add(w) };
-        any_held |= u.held[w];
-    }
-    let nt = u.ntests.max(0) as usize;
-    if any_held != 0 {
-        // SAFETY: POD zero init.
-        let mut ev: [[CSiftVec; UN_XELEM_COLS]; UN_XSTREAMS] = unsafe { core::mem::zeroed() };
-        let mut in_arr: [CSiftAggStreamIn; UN_XSTREAMS] = unsafe { core::mem::zeroed() };
-        for s in 0..(u.nst.max(0) as usize) {
-            // SAFETY: `b.elem` covers `s`.
-            let es = unsafe { &*b.elem.cast::<CSiftF2ElemStream>().add(s) };
-            crate::try_status!(unsafe { elem_vecs(u, s, es, &mut ev[s], err) });
-            in_arr[s] = CSiftAggStreamIn {
-                lay: &es.layout,
-                doc_valid: es.doc_valid,
-                ev: ev[s].as_ptr(),
-            };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let words = (b.n as usize).div_ceil(64);
+        MemoryContextReset(u.bcx);
+        u.held.fill(0);
+        u.failed.fill(0);
+        let es0 = &*b.elem.cast::<CSiftF2ElemStream>();
+        let mut any_held = 0u64;
+        for w in 0..words {
+            u.held[w] = u.bs.mask[w] & !*es0.poison.add(w);
+            any_held |= u.held[w];
         }
-        // SAFETY: path recheck in Rust.
-        unsafe { path_recheck(u, b) };
-        let handled = unsafe { xtest_eval_inner(u, b, &in_arr) };
-        let rem = ((1u32 << nt) - 1) & !handled;
-        if rem != 0 {
-            crate::try_status!(unsafe { xtest_materialize_rem(u, b, &mut ev, rem, err) });
-            // SAFETY: evaluates remaining row tests under `SIFT_HOST_TRY`.
-            crate::try_status!(unsafe { u_pg_row_tests_eval(u, in_arr.as_ptr(), rem, err) });
-        }
-        // SAFETY: `u.x` is valid.
-        let x = unsafe { &*u.x };
-        for k in 0..nt {
-            let xt = &x.test[k];
-            if u.doc_slot[k] >= 0 {
-                // SAFETY: `b.col` covers `u.doc_slot[k]`.
-                let doc = unsafe { &*b.col.add(u.doc_slot[k] as usize) };
+        let nt = u.ntests.max(0) as usize;
+        if any_held != 0 {
+            let mut ev: [[CSiftVec; UN_XELEM_COLS]; UN_XSTREAMS] = core::mem::zeroed();
+            let mut in_arr: [CSiftAggStreamIn; UN_XSTREAMS] = core::mem::zeroed();
+            for s in 0..(u.nst.max(0) as usize) {
+                let es = &*b.elem.cast::<CSiftF2ElemStream>().add(s);
+                crate::try_status!(elem_vecs(u, s, es, &mut ev[s], err));
+                in_arr[s] = CSiftAggStreamIn {
+                    lay: &es.layout,
+                    doc_valid: es.doc_valid,
+                    ev: ev[s].as_ptr(),
+                };
+            }
+            path_recheck(u, b);
+            let handled = xtest_eval_inner(u, b, &in_arr);
+            let rem = ((1u32 << nt) - 1) & !handled;
+            if rem != 0 {
+                crate::try_status!(xtest_materialize_rem(u, b, &mut ev, rem, err));
+                crate::try_status!(u_pg_row_tests_eval(u, in_arr.as_ptr(), rem, err));
+            }
+            let x = &*u.x;
+            for k in 0..nt {
+                let xt = &x.test[k];
+                if u.doc_slot[k] >= 0 {
+                    let doc = &*b.col.add(u.doc_slot[k] as usize);
+                    for w in 0..words {
+                        let dv = if doc.all_valid {
+                            !0u64
+                        } else {
+                            *doc.valid.add(w)
+                        };
+                        u.known[k][w] = u.held[w] & dv;
+                    }
+                }
                 for w in 0..words {
-                    let dv = if doc.all_valid {
+                    let pass = if xt.need == 0 {
                         !0u64
+                    } else if xt.need == 1 {
+                        u.yes[k][w]
+                    } else if xt.nullable {
+                        u.known[k][w] & !u.yes[k][w]
                     } else {
-                        // SAFETY: `doc.valid` covers `words`.
-                        unsafe { *doc.valid.add(w) }
+                        !u.yes[k][w]
                     };
-                    u.known[k][w] = u.held[w] & dv;
+                    u.failed[w] |= u.held[w] & !pass;
                 }
             }
-            for w in 0..words {
-                let pass = if xt.need == 0 {
-                    !0u64
-                } else if xt.need == 1 {
-                    u.yes[k][w]
-                } else if xt.nullable {
-                    u.known[k][w] & !u.yes[k][w]
-                } else {
-                    !u.yes[k][w]
-                };
-                u.failed[w] |= u.held[w] & !pass;
-            }
         }
-    }
-    // SAFETY: `u.x` is valid.
-    let x = unsafe { &*u.x };
-    for k in 0..nt {
-        if u.flag_used[k] {
-            for r in 0..(b.n as usize) {
-                // SAFETY: `u.flag_data[k]` has `VEC_LEN` entries.
-                unsafe {
+        let x = &*u.x;
+        for k in 0..nt {
+            if u.flag_used[k] {
+                for r in 0..(b.n as usize) {
                     *u.flag_data[k].add(r) = ((u.yes[k][r >> 6] >> (r & 63)) & 1) as i64;
                 }
+                for w in 0..words {
+                    let kv = if x.test[k].nullable {
+                        u.known[k][w]
+                    } else {
+                        !0u64
+                    };
+                    *u.flag_valid[k].add(w) = u.held[w] & kv;
+                }
+                let mut fv: CSiftVec = core::mem::zeroed();
+                fv.data = u.flag_data[k].cast();
+                fv.valid = u.flag_valid[k];
+                fv.len = b.n;
+                fv.dense = true;
+                fv.r#type = SVEC_I64;
+                u.flagv[k] = fv;
             }
-            for w in 0..words {
-                let kv = if x.test[k].nullable {
-                    u.known[k][w]
-                } else {
-                    !0u64
-                };
-                // SAFETY: `u.flag_valid[k]` has `VEC_WORDS` entries.
-                unsafe { *u.flag_valid[k].add(w) = u.held[w] & kv };
-            }
-            // SAFETY: POD zero init.
-            let mut fv: CSiftVec = unsafe { core::mem::zeroed() };
-            fv.data = u.flag_data[k].cast();
-            fv.valid = u.flag_valid[k];
-            fv.len = b.n;
-            fv.dense = true;
-            fv.r#type = SVEC_I64;
-            u.flagv[k] = fv;
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }

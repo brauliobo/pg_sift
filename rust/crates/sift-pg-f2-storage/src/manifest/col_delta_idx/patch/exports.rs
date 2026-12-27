@@ -9,7 +9,7 @@ pub(super) unsafe fn walk_group_collect_leaves(
     out: &mut [c_int],
     n: &mut usize,
 ) -> Result<(), SiftError> {
-    let payload = unsafe { group_payload(patch) };
+    let payload = group_payload(patch);
     let parents = unsafe { sift_pg_base::guard::opt_slice(parent, seen.len()) };
     let mut note = |index: usize| {
         if let Some(hit) = seen.get_mut(index)
@@ -40,23 +40,23 @@ unsafe fn for_each_gran_patch(
     gm: *const CSiftColDeltaGranMap,
     mut f: impl FnMut(&CSiftColDeltaPatch) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    let mut it = CSiftColDeltaPatchIter {
-        n: 0,
-        at: [ptr::null(); 4],
-        end: [ptr::null(); 4],
-    };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_col_delta_patches_all(&mut it, gm) };
-    loop {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let p = unsafe { patch_next(&mut it) };
-        if p.is_null() {
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut it = CSiftColDeltaPatchIter {
+            n: 0,
+            at: [ptr::null(); 4],
+            end: [ptr::null(); 4],
+        };
+        sift_col_delta_patches_all(&mut it, gm);
+        loop {
+            let p = patch_next(&mut it);
+            if p.is_null() {
+                break;
+            }
+            f(&*p)?;
         }
-        // SAFETY: `patch_next` returned a non-null pointer to a valid patch.
-        f(unsafe { &*p })?;
+        Ok(())
     }
-    Ok(())
 }
 
 /// Direct C-ABI export replacing `sift_cdi_gran_group_leaves`.
@@ -70,17 +70,16 @@ pub(crate) unsafe extern "C" fn sift_cdi_gran_group_leaves(
     out: *mut c_int,
     max_out: c_int,
 ) -> c_int {
-    if gm.is_null() || ncols <= 0 || max_out <= 0 {
-        return 0;
-    }
-    let nc = ncols as usize;
-    // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-    let out_slice = unsafe { slice::from_raw_parts_mut(out, max_out as usize) };
-    let mut seen: Vec<bool> = Vec::new();
-    let mut n = 0usize;
-    // SAFETY: iterates all patches in `gm`.
-    let _ = unsafe {
-        for_each_gran_patch(gm, |pr| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if gm.is_null() || ncols <= 0 || max_out <= 0 {
+            return 0;
+        }
+        let nc = ncols as usize;
+        let out_slice = slice::from_raw_parts_mut(out, max_out as usize);
+        let mut seen: Vec<bool> = Vec::new();
+        let mut n = 0usize;
+        let _ = for_each_gran_patch(gm, |pr| {
             if (pr.flags & SIFT_CDCOL_GROUP_REPLACE) == 0 {
                 return Ok(());
             }
@@ -88,9 +87,9 @@ pub(crate) unsafe extern "C" fn sift_cdi_gran_group_leaves(
                 seen.resize(nc, false);
             }
             walk_group_collect_leaves(pr, parent, &mut seen, out_slice, &mut n)
-        })
-    };
-    n as c_int
+        });
+        n as c_int
+    }
 }
 
 /// # Safety
@@ -100,18 +99,17 @@ pub unsafe fn sift_rs_cdi_schema_parent(
     cx: *mut HostMemCtx,
     out: &mut *mut i16,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let sc = unsafe { &*schema };
-    let n = sc.ncols.max(0) as usize;
-    let parent: *mut i16 =
-// SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-unsafe { try_alloc(cx, n.max(1) * size_of::<i16>(), false, false)?.cast() };
-    for c in 0..n {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *parent.add(c) = (*sc.cols.add(c)).parent };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sc = &*schema;
+        let n = sc.ncols.max(0) as usize;
+        let parent: *mut i16 = try_alloc(cx, n.max(1) * size_of::<i16>(), false, false)?.cast();
+        for c in 0..n {
+            *parent.add(c) = (*sc.cols.add(c)).parent;
+        }
+        *out = parent;
+        Ok(())
     }
-    *out = parent;
-    Ok(())
 }
 
 #[inline]
@@ -142,23 +140,20 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
     load_leaves: *const c_void,
     load_ctx: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let nc = ncols.max(0) as usize;
-    let mut copied = vec![false; nc.max(1)];
-    let mut orig_views: Vec<CColView> = Vec::new();
-    if !load_leaves.is_null() && !gm.is_null() && ncols > 0 {
-        let mut extra = vec![0i32; nc];
-        let nextra =
-// SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-unsafe { sift_cdi_gran_group_leaves(gm, parent, ncols, extra.as_mut_ptr(), ncols) };
-        if nextra > 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { sift_r3_cdi_load_leaves_try(load_leaves, load_ctx, extra.as_ptr(), nextra) }?;
-        }
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { remap_tids_inner(gm, tids, n)? };
-    // SAFETY: iterates all patches in `gm`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let nc = ncols.max(0) as usize;
+        let mut copied = vec![false; nc.max(1)];
+        let mut orig_views: Vec<CColView> = Vec::new();
+        if !load_leaves.is_null() && !gm.is_null() && ncols > 0 {
+            let mut extra = vec![0i32; nc];
+            let nextra = sift_cdi_gran_group_leaves(gm, parent, ncols, extra.as_mut_ptr(), ncols);
+            if nextra > 0 {
+                sift_r3_cdi_load_leaves_try(load_leaves, load_ctx, extra.as_ptr(), nextra)?;
+            }
+        }
+        remap_tids_inner(gm, tids, n)?;
+
         for_each_gran_patch(gm, |pr| {
             let leaf = patch_leaf(pr.attnum, ncols, leaf_attno);
             patch_check(pr, n)?;
@@ -221,13 +216,14 @@ unsafe { sift_cdi_gran_group_leaves(gm, parent, ncols, extra.as_mut_ptr(), ncols
             }
             Ok(())
         })?;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /* ---- idx_exc.c: exception merging ---- */
 
-pub(super) unsafe fn pruned_leaf_excs(
+pub(super) fn pruned_leaf_excs(
     gm: &CSiftColDeltaGranMap,
     pruned_leaf: &[bool],
     out: &mut Vec<CSiftVariantExcSummary>,
@@ -288,83 +284,71 @@ pub unsafe fn sift_rs_cdi_exceptions(
     nout: *mut c_int,
     out_ptr: *mut *const CSiftVariantExcSummary,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *nout = nexc };
-    if map.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_ptr = exc };
-        return Ok(());
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let m = unsafe { &*map };
-    let nc = ncols.max(0) as usize;
-    let pruned = if nc == 0 {
-        &[]
-    } else {
-        // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-        unsafe { slice::from_raw_parts(pruned_leaf, nc) }
-    };
-    let mut cds = Vec::with_capacity(nc);
-    let mut extra = 0usize;
-    for gi in 0..m.ndirty_granules as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { pruned_leaf_excs(&*m.grans.add(gi), pruned, &mut cds) };
-        extra += cds.len();
-    }
-    if extra == 0 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_ptr = exc };
-        return Ok(());
-    }
-    let nexc_u = nexc.max(0) as usize;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let out: *mut CSiftVariantExcSummary = unsafe {
-        try_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *nout = nexc;
+        if map.is_null() {
+            *out_ptr = exc;
+            return Ok(());
+        }
+        let m = &*map;
+        let nc = ncols.max(0) as usize;
+        let pruned = if nc == 0 {
+            &[]
+        } else {
+            slice::from_raw_parts(pruned_leaf, nc)
+        };
+        let mut cds = Vec::with_capacity(nc);
+        let mut extra = 0usize;
+        for gi in 0..m.ndirty_granules as usize {
+            pruned_leaf_excs(&*m.grans.add(gi), pruned, &mut cds);
+            extra += cds.len();
+        }
+        if extra == 0 {
+            *out_ptr = exc;
+            return Ok(());
+        }
+        let nexc_u = nexc.max(0) as usize;
+        let out: *mut CSiftVariantExcSummary = try_alloc(
             sift_r3_current_mcxt(),
             (nexc_u + extra) * size_of::<CSiftVariantExcSummary>(),
             false,
             false,
         )?
-        .cast()
-    };
-    let mut n = 0usize;
-    let mut i = 0usize;
-    for gi in 0..m.ndirty_granules as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { pruned_leaf_excs(&*m.grans.add(gi), pruned, &mut cds) };
-        for cd in &cds {
-            while i < nexc_u {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let cur = unsafe { &*exc.add(i) };
-                match exc_cmp(cur, cd) {
-                    Ordering::Less => {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe { *out.add(n) = *cur };
-                        n += 1;
-                        i += 1;
+        .cast();
+        let mut n = 0usize;
+        let mut i = 0usize;
+        for gi in 0..m.ndirty_granules as usize {
+            pruned_leaf_excs(&*m.grans.add(gi), pruned, &mut cds);
+            for cd in &cds {
+                while i < nexc_u {
+                    let cur = &*exc.add(i);
+                    match exc_cmp(cur, cd) {
+                        Ordering::Less => {
+                            *out.add(n) = *cur;
+                            n += 1;
+                            i += 1;
+                        }
+                        Ordering::Equal => {
+                            i += 1;
+                            break;
+                        }
+                        Ordering::Greater => break,
                     }
-                    Ordering::Equal => {
-                        i += 1;
-                        break;
-                    }
-                    Ordering::Greater => break,
                 }
+                *out.add(n) = *cd;
+                n += 1;
             }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out.add(n) = *cd };
-            n += 1;
         }
-    }
-    while i < nexc_u {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out.add(n) = *exc.add(i) };
-        n += 1;
-        i += 1;
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
+        while i < nexc_u {
+            *out.add(n) = *exc.add(i);
+            n += 1;
+            i += 1;
+        }
+
         *nout = n as c_int;
         *out_ptr = out;
+
+        Ok(())
     }
-    Ok(())
 }

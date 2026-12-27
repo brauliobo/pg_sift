@@ -106,7 +106,7 @@ use crate::leaf::{
 };
 
 #[inline]
-unsafe fn vec_i64(v: &CSiftVec, r: usize) -> i64 {
+fn vec_i64(v: &CSiftVec, r: usize) -> i64 {
     if v.r#type == SVEC_I32 {
         // SAFETY: `v.data` holds `i32` elements covering `r`.
         i64::from(unsafe { *v.data.cast::<i32>().add(r) })
@@ -117,7 +117,7 @@ unsafe fn vec_i64(v: &CSiftVec, r: usize) -> i64 {
 }
 
 #[inline]
-unsafe fn vec_null(v: &CSiftVec, r: usize) -> bool {
+fn vec_null(v: &CSiftVec, r: usize) -> bool {
     if v.all_valid {
         false
     } else {
@@ -127,7 +127,7 @@ unsafe fn vec_null(v: &CSiftVec, r: usize) -> bool {
 }
 
 #[inline]
-unsafe fn vec_nan(v: &CSiftVec, r: usize) -> bool {
+fn vec_nan(v: &CSiftVec, r: usize) -> bool {
     if v.nan.is_null() {
         false
     } else {
@@ -137,7 +137,7 @@ unsafe fn vec_nan(v: &CSiftVec, r: usize) -> bool {
 }
 
 #[inline]
-unsafe fn row_active(b: &CSiftStreamBatch, r: usize) -> bool {
+fn row_active(b: &CSiftStreamBatch, r: usize) -> bool {
     if b.mask.is_null() {
         true
     } else {
@@ -146,40 +146,35 @@ unsafe fn row_active(b: &CSiftStreamBatch, r: usize) -> bool {
     }
 }
 
-unsafe fn batch_row(b: &CSiftStreamBatch, nkeys: usize, r: usize, out: &mut CSiftStreamRow) {
-    for i in 0..nkeys {
-        // SAFETY: `b.keys` has at least `nkeys` non-null vector pointers.
-        let kv = unsafe { &**b.keys.add(i) };
-        // SAFETY: `r < b.n` is within `kv`.
-        let isnull = unsafe { vec_null(kv, r) };
-        // SAFETY: `out.key_nulls` and `out.key` hold `nkeys` entries.
-        unsafe {
+fn batch_row(b: &CSiftStreamBatch, nkeys: usize, r: usize, out: &mut CSiftStreamRow) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        for i in 0..nkeys {
+            let kv = &**b.keys.add(i);
+            let isnull = vec_null(kv, r);
+
             *out.key_nulls.add(i) = isnull;
             *out.key.add(i) = if isnull { 0 } else { vec_i64(kv, r) };
         }
+        if b.nvals == 0 {
+            out.val_null = true;
+            out.val = 0;
+            return;
+        }
+        let v0_ptr = *b.val;
+        if v0_ptr.is_null() {
+            out.val_null = true;
+            out.val = 0;
+            return;
+        }
+        let v0 = &*v0_ptr;
+        let vn = v0.r#type == SVEC_F64 || vec_null(v0, r);
+        out.val_null = vn;
+        out.val = if vn { 0 } else { vec_i64(v0, r) };
     }
-    if b.nvals == 0 {
-        out.val_null = true;
-        out.val = 0;
-        return;
-    }
-    // SAFETY: `b.val` has at least 1 entry when `b.nvals > 0`.
-    let v0_ptr = unsafe { *b.val };
-    if v0_ptr.is_null() {
-        out.val_null = true;
-        out.val = 0;
-        return;
-    }
-    // SAFETY: `v0_ptr` is valid.
-    let v0 = unsafe { &*v0_ptr };
-    // SAFETY: `r < b.n`.
-    let vn = v0.r#type == SVEC_F64 || unsafe { vec_null(v0, r) };
-    out.val_null = vn;
-    // SAFETY: `r < b.n` and `v0` is integer when `!vn`.
-    out.val = if vn { 0 } else { unsafe { vec_i64(v0, r) } };
 }
 
-unsafe fn row_cmp(se: &CSiftStreamExec, a: &CSiftStreamRow, b: &CSiftStreamRow) -> Ordering {
+fn row_cmp(se: &CSiftStreamExec, a: &CSiftStreamRow, b: &CSiftStreamRow) -> Ordering {
     let nkeys = se.nkeys as usize;
     let mut ord = Ordering::Equal;
     for i in 0..nkeys {
@@ -235,7 +230,7 @@ unsafe fn group_close(se: &mut CSiftStreamExec, err: *mut SiftErrBuf) -> SiftSta
     SiftStatus::Ok
 }
 
-unsafe fn group_is(se: &CSiftStreamExec, r: &CSiftStreamRow) -> bool {
+fn group_is(se: &CSiftStreamExec, r: &CSiftStreamRow) -> bool {
     let nkeys = se.nkeys as usize;
     for i in 0..nkeys {
         // SAFETY: `cur_group` and `r` key arrays hold `nkeys` elements.
@@ -250,7 +245,7 @@ unsafe fn group_is(se: &CSiftStreamExec, r: &CSiftStreamRow) -> bool {
     true
 }
 
-unsafe fn group_open(se: &mut CSiftStreamExec, r: &CSiftStreamRow) {
+fn group_open(se: &mut CSiftStreamExec, r: &CSiftStreamRow) {
     let nkeys = se.nkeys as usize;
     let nvals = se.nvals as usize;
     se.cur_group.rows = 0;
@@ -303,7 +298,7 @@ fn fold_i64(v: &mut CSiftStreamVal, x: i64) {
     v.sum.hi = (next >> 64) as i64;
 }
 
-unsafe fn fold_slots(g: &mut CSiftStreamGroup, b: &CSiftStreamBatch, r: usize) {
+fn fold_slots(g: &mut CSiftStreamGroup, b: &CSiftStreamBatch, r: usize) {
     let nvals = b.nvals as usize;
     for s in 0..nvals {
         // SAFETY: `b.filter`, `b.val`, and `g.v` each hold `nvals` slots.
@@ -340,32 +335,30 @@ unsafe fn feed(
     r: &CSiftStreamRow,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if se.rows_mode {
-        if se.emitted >= se.offset_count
-            && let Some(emit_fn) = se.emit_row
-        {
-            // SAFETY: trampoline wraps `emit_row` in `SIFT_HOST_TRY`.
-            crate::try_status!(unsafe { sift_r3_stream_call_emit_row(emit_fn, se.arg, r, err) });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if se.rows_mode {
+            if se.emitted >= se.offset_count
+                && let Some(emit_fn) = se.emit_row
+            {
+                crate::try_status!(sift_r3_stream_call_emit_row(emit_fn, se.arg, r, err));
+            }
+            finish_one(se);
+            return SiftStatus::Ok;
         }
-        finish_one(se);
-        return SiftStatus::Ok;
+        if se.has_cur_group && !group_is(se, r) {
+            crate::try_status!(group_close(se, err));
+        }
+        if se.done {
+            return SiftStatus::Ok;
+        }
+        if !se.has_cur_group {
+            group_open(se, r);
+        }
+        se.cur_group.rows += 1;
+        fold_slots(&mut se.cur_group, b, br);
+        SiftStatus::Ok
     }
-    // SAFETY: `se` and `r` have valid key arrays.
-    if se.has_cur_group && !unsafe { group_is(se, r) } {
-        // SAFETY: `se` and `err` are valid.
-        crate::try_status!(unsafe { group_close(se, err) });
-    }
-    if se.done {
-        return SiftStatus::Ok;
-    }
-    if !se.has_cur_group {
-        // SAFETY: `se` and `r` are valid.
-        unsafe { group_open(se, r) };
-    }
-    se.cur_group.rows += 1;
-    // SAFETY: `br < b.n`.
-    unsafe { fold_slots(&mut se.cur_group, b, br) };
-    SiftStatus::Ok
 }
 
 unsafe fn cursor_head(
@@ -376,13 +369,11 @@ unsafe fn cursor_head(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     while c.live {
-        // SAFETY: `c.batch` is valid for `c.pos < c.batch.n`.
-        while c.pos < c.batch.n && !unsafe { row_active(&c.batch, usize::from(c.pos)) } {
+        while c.pos < c.batch.n && !row_active(&c.batch, usize::from(c.pos)) {
             c.pos += 1;
         }
         if c.pos < c.batch.n {
-            // SAFETY: `c.pos < c.batch.n`.
-            unsafe { batch_row(&c.batch, se_nkeys, usize::from(c.pos), head) };
+            batch_row(&c.batch, se_nkeys, usize::from(c.pos), head);
             *found_out = true;
             return SiftStatus::Ok;
         }
@@ -410,37 +401,33 @@ unsafe fn cursor_consume(
     row: &mut CSiftStreamRow,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let nkeys = se.nkeys as usize;
-    loop {
-        if se.done {
-            return SiftStatus::Ok;
-        }
-        // SAFETY: `c_idx < se.n_parts`.
-        let (pos, batch) = unsafe {
-            let c = &*se.cursors.add(c_idx);
-            if c.pos >= c.batch.n {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nkeys = se.nkeys as usize;
+        loop {
+            if se.done {
                 return SiftStatus::Ok;
             }
-            (c.pos, c.batch)
-        };
-        // SAFETY: `pos < batch.n`.
-        if !unsafe { row_active(&batch, usize::from(pos)) } {
-            // SAFETY: `c_idx < se.n_parts`.
-            unsafe { (*se.cursors.add(c_idx)).pos += 1 };
-            continue;
-        }
-        // SAFETY: `pos < batch.n`.
-        unsafe { batch_row(&batch, nkeys, usize::from(pos), row) };
-        if let Some(b) = bound {
-            // SAFETY: `row` and `b` have valid keys.
-            if unsafe { row_cmp(se, row, b) } == Ordering::Greater {
-                return SiftStatus::Ok;
+            let (pos, batch) = {
+                let c = &*se.cursors.add(c_idx);
+                if c.pos >= c.batch.n {
+                    return SiftStatus::Ok;
+                }
+                (c.pos, c.batch)
+            };
+            if !row_active(&batch, usize::from(pos)) {
+                (*se.cursors.add(c_idx)).pos += 1;
+                continue;
             }
+            batch_row(&batch, nkeys, usize::from(pos), row);
+            if let Some(b) = bound {
+                if row_cmp(se, row, b) == Ordering::Greater {
+                    return SiftStatus::Ok;
+                }
+            }
+            crate::try_status!(feed(se, &batch, usize::from(pos), row, err));
+            (*se.cursors.add(c_idx)).pos += 1;
         }
-        // SAFETY: `batch` and `row` are valid.
-        crate::try_status!(unsafe { feed(se, &batch, usize::from(pos), row, err) });
-        // SAFETY: `c_idx < se.n_parts`.
-        unsafe { (*se.cursors.add(c_idx)).pos += 1 };
     }
 }
 
@@ -593,63 +580,59 @@ pub unsafe fn sift_rs_stream_step(
     more_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `se` is initialized and `more_out` is writable.
-    let s = unsafe { &mut *se };
-    if s.done {
-        // SAFETY: `more_out` is valid.
-        unsafe { *more_out = false };
-        return SiftStatus::Ok;
-    }
-    let mut head = s.scratch[0];
-    let mut best = s.scratch[1];
-    let mut second = s.scratch[2];
-    let mut first_idx: Option<usize> = None;
-    let mut have_second = false;
-    let nkeys = s.nkeys as usize;
-    let nparts = s.n_parts as usize;
-
-    for i in 0..nparts {
-        let mut found = false;
-        // SAFETY: `i < nparts`, cursor pointer is valid.
-        crate::try_status!(unsafe {
-            cursor_head(nkeys, &mut *s.cursors.add(i), &mut head, &mut found, err)
-        });
-        if !found {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &mut *se;
+        if s.done {
+            *more_out = false;
+            return SiftStatus::Ok;
         }
-        // SAFETY: `head`, `best`, `second` hold valid key pointers.
-        let lt_best = first_idx.is_none() || unsafe { row_cmp(s, &head, &best) } == Ordering::Less;
-        if lt_best {
-            let spare = second;
-            have_second = first_idx.is_some();
-            first_idx = Some(i);
-            second = best;
-            best = head;
-            head = spare;
-        } else {
-            // SAFETY: `head` and `second` hold valid key pointers.
-            let lt_second = !have_second || unsafe { row_cmp(s, &head, &second) } == Ordering::Less;
-            if lt_second {
-                core::mem::swap(&mut second, &mut head);
-                have_second = true;
+        let mut head = s.scratch[0];
+        let mut best = s.scratch[1];
+        let mut second = s.scratch[2];
+        let mut first_idx: Option<usize> = None;
+        let mut have_second = false;
+        let nkeys = s.nkeys as usize;
+        let nparts = s.n_parts as usize;
+
+        for i in 0..nparts {
+            let mut found = false;
+            crate::try_status!(cursor_head(
+                nkeys,
+                &mut *s.cursors.add(i),
+                &mut head,
+                &mut found,
+                err
+            ));
+            if !found {
+                continue;
+            }
+            let lt_best = first_idx.is_none() || row_cmp(s, &head, &best) == Ordering::Less;
+            if lt_best {
+                let spare = second;
+                have_second = first_idx.is_some();
+                first_idx = Some(i);
+                second = best;
+                best = head;
+                head = spare;
+            } else {
+                let lt_second = !have_second || row_cmp(s, &head, &second) == Ordering::Less;
+                if lt_second {
+                    core::mem::swap(&mut second, &mut head);
+                    have_second = true;
+                }
             }
         }
+        let Some(fidx) = first_idx else {
+            let st = group_close(s, err);
+            sift_pg_base::try_status!(st);
+            s.done = true;
+            *more_out = false;
+            return SiftStatus::Ok;
+        };
+        let bound = if have_second { Some(&second) } else { None };
+        crate::try_status!(cursor_consume(s, fidx, bound, &mut head, err));
+        *more_out = true;
+        SiftStatus::Ok
     }
-    let Some(fidx) = first_idx else {
-        // SAFETY: `s` and `err` are valid.
-        let st = unsafe { group_close(s, err) };
-        if !st.is_ok() {
-            return st;
-        }
-        s.done = true;
-        // SAFETY: `more_out` is valid.
-        unsafe { *more_out = false };
-        return SiftStatus::Ok;
-    };
-    let bound = if have_second { Some(&second) } else { None };
-    // SAFETY: `fidx < nparts`, `head` is valid.
-    crate::try_status!(unsafe { cursor_consume(s, fidx, bound, &mut head, err) });
-    // SAFETY: `more_out` is valid.
-    unsafe { *more_out = true };
-    SiftStatus::Ok
 }

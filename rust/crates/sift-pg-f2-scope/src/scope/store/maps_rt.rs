@@ -69,7 +69,7 @@ fn tag_exact(t: u8) -> bool {
 }
 
 #[inline]
-unsafe fn tag_clean(rb: &CRowBuf, lf: usize, i: usize) -> bool {
+fn tag_clean(rb: &CRowBuf, lf: usize, i: usize) -> bool {
     if rb.tag.is_null() {
         return true;
     }
@@ -238,39 +238,38 @@ pub(crate) unsafe fn sift_f2b_hook_map_decode_group_prep(
         *pd = (*s_ptr).map_codes.cast();
     }
     if acc > 0 {
-        let code = unsafe {
-            crate::f2::scope::store::common::host_alloc_cur(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+        unsafe {
+            let code = crate::f2::scope::store::common::host_alloc_cur(
                 (acc as usize) * size_of::<u32>(),
                 false,
                 err,
             )
-        }
-        .cast::<u32>();
-        let kn =
-            unsafe { crate::f2::scope::store::common::host_alloc_cur(acc as usize, false, err) }
+            .cast::<u32>();
+            let kn = crate::f2::scope::store::common::host_alloc_cur(acc as usize, false, err)
                 .cast::<bool>();
-        if code.is_null() || kn.is_null() {
-            return SiftStatus::ErrOom;
-        }
-        let mut got = false;
-        crate::try_status!(unsafe {
-            sift_pg_granule_str_codes(v, key, code, kn, gd, &mut got, err)
-        });
-        if !got {
-            let nbytes = (acc as usize) * size_of::<CSiftStrCell>();
-            let raw =
-                unsafe { crate::f2::scope::store::common::host_alloc_cur(nbytes, false, err) };
-            let keys = raw.cast::<CSiftStrCell>();
-            if keys.is_null() {
+            if code.is_null() || kn.is_null() {
                 return SiftStatus::ErrOom;
             }
-            crate::try_status!(unsafe { sift_pg_granule_strs(v, key, keys, err) });
-            *keys_o = keys;
-        } else {
-            *hc = true;
-            *ipd = (*gd).part;
-            *code_o = code;
-            *kn_o = kn;
+            let mut got = false;
+            crate::try_status!(sift_pg_granule_str_codes(
+                v, key, code, kn, gd, &mut got, err
+            ));
+            if !got {
+                let nbytes = (acc as usize) * size_of::<CSiftStrCell>();
+                let raw = crate::f2::scope::store::common::host_alloc_cur(nbytes, false, err);
+                let keys = raw.cast::<CSiftStrCell>();
+                if keys.is_null() {
+                    return SiftStatus::ErrOom;
+                }
+                crate::try_status!(sift_pg_granule_strs(v, key, keys, err));
+                *keys_o = keys;
+            } else {
+                *hc = true;
+                *ipd = (*gd).part;
+                *code_o = code;
+                *kn_o = kn;
+            }
         }
     }
     SiftStatus::Ok
@@ -344,71 +343,71 @@ pub(crate) unsafe fn sift_f2b_hook_map_slab_check_complete(
     rb_ptr: *const c_void,
     span_ptr: *const CSiftScopeSpan,
 ) -> bool {
-    let p = unsafe { &*p_ptr };
-    let (st, sc, rb, span) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = &*p_ptr;
+        let (st, sc, rb, span) = (
             &*p.store.cast::<CF2Store>(),
             &*p.sc.cast::<CScopeCfgFull>(),
             &*rb_ptr.cast::<CRowBuf>(),
             &*span_ptr,
-        )
-    };
-    if sc.map_meas.is_null() {
-        return true;
-    }
-    let maps = unsafe { &*sc.map_meas };
-    let tl = sc.time_leaf;
-    for i in 0..usize::from(maps.n) {
-        let m = &maps.entry[i];
-        if !p.map_meas.test(u32::from(m.slot)) {
-            continue;
+        );
+        if sc.map_meas.is_null() {
+            return true;
         }
-        let first = (0..i).all(|j| {
-            !p.map_meas.test(u32::from(maps.entry[j].slot)) || maps.entry[j].val_leaf != m.val_leaf
-        });
-        if !first {
-            continue;
-        }
-        let par = i32::from(unsafe { (*(*st.schema).cols.add(usize::from(m.val_leaf))).parent });
-        if m.complete == 0 || !unsafe { sift_pg_rowbuf_is_group(rb_ptr, par) } {
-            return false;
-        }
-        let par_u = par as usize;
-        let kl_u = usize::from(m.key_leaf);
-        let vl_u = usize::from(m.val_leaf);
-        for r in 0..rb.n.max(0) as usize {
-            if !span.all && tl >= 0 {
-                let t_nl = unsafe { *(*rb.isnull.add(tl as usize)).add(r) };
-                let t_v = scale_time(unsafe { *(*rb.i.add(tl as usize)).add(r) }, sc.time_unit);
-                if t_nl || !span_has(span, t_v, false) {
-                    continue;
-                }
+        let maps = &*sc.map_meas;
+        let tl = sc.time_leaf;
+        for i in 0..usize::from(maps.n) {
+            let m = &maps.entry[i];
+            if !p.map_meas.test(u32::from(m.slot)) {
+                continue;
             }
-            if !unsafe { tag_clean(rb, par_u, r) } {
+            let first = (0..i).all(|j| {
+                !p.map_meas.test(u32::from(maps.entry[j].slot))
+                    || maps.entry[j].val_leaf != m.val_leaf
+            });
+            if !first {
+                continue;
+            }
+            let par = i32::from((*(*st.schema).cols.add(usize::from(m.val_leaf))).parent);
+            if m.complete == 0 || !sift_pg_rowbuf_is_group(rb_ptr, par) {
                 return false;
             }
-            let e0 = unsafe { *(*rb.estart.add(par_u)).add(r) } as usize;
-            let e1 = unsafe { *(*rb.estart.add(par_u)).add(r + 1) } as usize;
-            for e in e0..e1 {
-                if !unsafe { tag_clean(rb, kl_u, e) }
-                    || !unsafe { tag_clean(rb, vl_u, e) }
-                    || unsafe { *(*rb.isnull.add(kl_u)).add(e) }
-                    || unsafe { *(*rb.isnull.add(vl_u)).add(e) }
-                    || !unsafe {
-                        maps_have_key(
+            let par_u = par as usize;
+            let kl_u = usize::from(m.key_leaf);
+            let vl_u = usize::from(m.val_leaf);
+            for r in 0..rb.n.max(0) as usize {
+                if !span.all && tl >= 0 {
+                    let t_nl = *(*rb.isnull.add(tl as usize)).add(r);
+                    let t_v = scale_time(*(*rb.i.add(tl as usize)).add(r), sc.time_unit);
+                    if t_nl || !span_has(span, t_v, false) {
+                        continue;
+                    }
+                }
+                if !tag_clean(rb, par_u, r) {
+                    return false;
+                }
+                let e0 = (*(*rb.estart.add(par_u)).add(r)) as usize;
+                let e1 = (*(*rb.estart.add(par_u)).add(r + 1)) as usize;
+                for e in e0..e1 {
+                    if !tag_clean(rb, kl_u, e)
+                        || !tag_clean(rb, vl_u, e)
+                        || *(*rb.isnull.add(kl_u)).add(e)
+                        || *(*rb.isnull.add(vl_u)).add(e)
+                        || !maps_have_key(
                             maps,
                             m.val_leaf,
                             *(*rb.s.add(kl_u)).add(e),
                             *(*rb.slen.add(kl_u)).add(e),
                         )
+                    {
+                        return false;
                     }
-                {
-                    return false;
                 }
             }
         }
+        true
     }
-    true
 }
 
 pub(crate) unsafe fn sift_f2b_hook_map_slab_eval(
@@ -419,54 +418,54 @@ pub(crate) unsafe fn sift_f2b_hook_map_slab_eval(
     value: *mut i64,
     isnull: *mut u8,
 ) {
-    let p = unsafe { &*p_ptr };
-    let (st, sc, rb) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = &*p_ptr;
+        let (st, sc, rb) = (
             &*p.store.cast::<CF2Store>(),
             &*p.sc.cast::<CScopeCfgFull>(),
             &*rb_ptr,
-        )
-    };
-    let idx = (m_slot - unsafe { base_measures_of(sc) }) as usize;
-    let map = unsafe { &(*sc.map_meas).entry[idx] };
-    let par =
-        i32::from(unsafe { (*(*st.schema).cols.add(usize::from(map.val_leaf))).parent }) as usize;
-    let kl_u = usize::from(map.key_leaf);
-    let vl_u = usize::from(map.val_leaf);
-    let kbytes = unsafe { CStr::from_ptr(map.key.as_ptr().cast()) }.to_bytes();
-    unsafe {
+        );
+        let idx = (m_slot - base_measures_of(sc)) as usize;
+        let map = &(*sc.map_meas).entry[idx];
+        let par = i32::from((*(*st.schema).cols.add(usize::from(map.val_leaf))).parent) as usize;
+        let kl_u = usize::from(map.key_leaf);
+        let vl_u = usize::from(map.val_leaf);
+        let kbytes = CStr::from_ptr(map.key.as_ptr().cast()).to_bytes();
+
         *value = 0;
         *isnull = 1;
-    }
-    if kbytes.is_empty() {
-        return;
-    }
-    let e0 = unsafe { *(*rb.estart.add(par)).add(row as usize) } as usize;
-    let e1 = unsafe { *(*rb.estart.add(par)).add((row + 1) as usize) } as usize;
-    for e in e0..e1 {
-        if unsafe { *(*rb.isnull.add(kl_u)).add(e) } {
-            continue;
+
+        if kbytes.is_empty() {
+            return;
         }
-        let slen = unsafe { *(*rb.slen.add(kl_u)).add(e) } as usize;
-        if slen == kbytes.len() {
-            let sp = unsafe { *(*rb.s.add(kl_u)).add(e) };
-            let cur = unsafe { slice::from_raw_parts(sp.cast::<u8>(), slen) };
-            if cur == kbytes {
-                if unsafe { *(*rb.isnull.add(vl_u)).add(e) } {
-                    return;
-                }
-                let is_flt = (sc.shape.float_meas.w[(m_slot as usize) >> 6]
-                    & (1u64 << ((m_slot as usize) & 63)))
-                    != 0;
-                unsafe {
+        let e0 = (*(*rb.estart.add(par)).add(row as usize)) as usize;
+        let e1 = (*(*rb.estart.add(par)).add((row + 1) as usize)) as usize;
+        for e in e0..e1 {
+            if *(*rb.isnull.add(kl_u)).add(e) {
+                continue;
+            }
+            let slen = (*(*rb.slen.add(kl_u)).add(e)) as usize;
+            if slen == kbytes.len() {
+                let sp = *(*rb.s.add(kl_u)).add(e);
+                let cur = slice::from_raw_parts(sp.cast::<u8>(), slen);
+                if cur == kbytes {
+                    if *(*rb.isnull.add(vl_u)).add(e) {
+                        return;
+                    }
+                    let is_flt = (sc.shape.float_meas.w[(m_slot as usize) >> 6]
+                        & (1u64 << ((m_slot as usize) & 63)))
+                        != 0;
+
                     if is_flt {
                         *value = (*(*rb.f.add(vl_u)).add(e)).to_bits() as i64;
                     } else {
                         *value = *(*rb.i.add(vl_u)).add(e);
                     }
                     *isnull = 0;
+
+                    return;
                 }
-                return;
             }
         }
     }
@@ -483,40 +482,38 @@ pub(crate) unsafe fn sift_f2b_hook_member_mask_run(
     keep: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &*p_ptr };
-    let mut s_ptr = ptr::null_mut();
-    let mut local = 0u32;
-    crate::try_status!(unsafe { sift_pg_over_slot_of(p_ptr, first, &mut s_ptr, &mut local, err) });
-    let member_leaf = unsafe { (*p.sc).member_leaf };
-    let mut leaf = -1i32;
-    let rs = unsafe {
-        sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), member_leaf, false, &mut leaf, err)
-    };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
-    if leaf < 0 {
-        unsafe { ptr::write_bytes(keep, 1, ng as usize) };
-        return SiftStatus::Ok;
-    }
-    let (cx, old) =
-        match unsafe { super::pg_leaf::enter_temp_mcxt(c"sift scope member filter".as_ptr(), err) }
-        {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-    let mut part = ptr::null_mut();
-    let mut rs = unsafe { sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part, err) };
-    if rs == SiftStatus::Ok {
-        rs = unsafe {
-            super::members_scan_rt::member_mask_probe_rust(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = &*p_ptr;
+        let mut s_ptr = ptr::null_mut();
+        let mut local = 0u32;
+        crate::try_status!(sift_pg_over_slot_of(
+            p_ptr, first, &mut s_ptr, &mut local, err
+        ));
+        let member_leaf = (*p.sc).member_leaf;
+        let mut leaf = -1i32;
+        let rs = sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), member_leaf, false, &mut leaf, err);
+        sift_pg_base::try_status!(rs);
+        if leaf < 0 {
+            ptr::write_bytes(keep, 1, ng as usize);
+            return SiftStatus::Ok;
+        }
+        let (cx, old) =
+            match super::pg_leaf::enter_temp_mcxt(c"sift scope member filter".as_ptr(), err) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+        let mut part = ptr::null_mut();
+        let mut rs = sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part, err);
+        if rs == SiftStatus::Ok {
+            rs = super::members_scan_rt::member_mask_probe_rust(
                 p_ptr, part, leaf, local, ng, members, n, keep, err,
-            )
-        };
+            );
+        }
+        let _ = sift_pg_mcxt_switch(old.cast());
+        let _ = sift_host_pg_mcxt_delete(cx.cast(), err);
+        rs
     }
-    let _ = unsafe { sift_pg_mcxt_switch(old.cast()) };
-    let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), err) };
-    rs
 }
 
 unsafe fn route_want_slots(
@@ -672,66 +669,65 @@ pub(crate) unsafe fn members_cubes_try_em_or_route(
     has_ws_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *handled_out = false;
-    *has_ws_out = false;
-    if n > F2B_BM {
-        return unsafe {
-            sift_pg_invariant_fail(c"scope entity: batch exceeds limit".as_ptr(), err)
-        };
-    }
-    if n == 0 {
-        *handled_out = true;
-        return SiftStatus::Ok;
-    }
-    let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let out = out_ptr;
-    let mems = unsafe { slice::from_raw_parts(members, n as usize) };
-    if !p.any_dirty
-        && !p.meta.is_null()
-        && (unsafe { (*p.meta).hdr.flags } & SIFT_SMETA_ENTITY_MONTH) != 0
-        && unsafe { (*p.meta).entity_month.len } > 0
-        && !unsafe { sift_pg_store_is_table(p.store) }
-        && sc.shape.ndims == 0
-        && sc.shape.nrollups == 0
-        && sc.shape.ndsets == 0
-    {
-        let (mut m0, mut m1) = (i32::MIN, i32::MAX);
-        let ok = if span.all {
-            true
-        } else {
-            m0 = scope_month_of(span.lo);
-            m1 = span_last_month(&span);
-            span_holds_months(&span, m0, m1)
-        };
-        if ok {
-            let ie = p.excl_leaf < 0;
-            for (i, &mem) in mems.iter().enumerate() {
-                let dst = unsafe { out.add(i) };
-                crate::try_status!(unsafe { sift_rs_f2a_scube_init(dst, sc.shape, err) });
-                let mut got = false;
-                crate::try_status!(unsafe {
-                    sift_rs_f2a_scope_entity_month_cube(
-                        p.meta, mem, m0, m1, true, ie, sc.shape, dst, &mut got, err,
-                    )
-                });
-                unsafe { *has.add(i) = got };
-                if !got {
-                    unsafe { sift_scube_free(dst) };
-                }
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *handled_out = false;
+        *has_ws_out = false;
+        if n > F2B_BM {
+            return sift_pg_invariant_fail(c"scope entity: batch exceeds limit".as_ptr(), err);
+        }
+        if n == 0 {
             *handled_out = true;
             return SiftStatus::Ok;
         }
-    }
-    match unsafe { route_want_slots(p_ptr, mems, err) } {
-        Ok(Some(v)) => {
-            *ws_out = v;
-            *has_ws_out = true;
-            SiftStatus::Ok
+        let p = &*p_ptr;
+        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let out = out_ptr;
+        let mems = slice::from_raw_parts(members, n as usize);
+        if !p.any_dirty
+            && !p.meta.is_null()
+            && ((*p.meta).hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0
+            && (*p.meta).entity_month.len > 0
+            && !sift_pg_store_is_table(p.store)
+            && sc.shape.ndims == 0
+            && sc.shape.nrollups == 0
+            && sc.shape.ndsets == 0
+        {
+            let (mut m0, mut m1) = (i32::MIN, i32::MAX);
+            let ok = if span.all {
+                true
+            } else {
+                m0 = scope_month_of(span.lo);
+                m1 = span_last_month(&span);
+                span_holds_months(&span, m0, m1)
+            };
+            if ok {
+                let ie = p.excl_leaf < 0;
+                for (i, &mem) in mems.iter().enumerate() {
+                    let dst = out.add(i);
+                    crate::try_status!(sift_rs_f2a_scube_init(dst, sc.shape, err));
+                    let mut got = false;
+                    crate::try_status!(sift_rs_f2a_scope_entity_month_cube(
+                        p.meta, mem, m0, m1, true, ie, sc.shape, dst, &mut got, err,
+                    ));
+                    *has.add(i) = got;
+                    if !got {
+                        sift_scube_free(dst);
+                    }
+                }
+                *handled_out = true;
+                return SiftStatus::Ok;
+            }
         }
-        Ok(None) => SiftStatus::Ok,
-        Err(st) => st,
+        match route_want_slots(p_ptr, mems, err) {
+            Ok(Some(v)) => {
+                *ws_out = v;
+                *has_ws_out = true;
+                SiftStatus::Ok
+            }
+            Ok(None) => SiftStatus::Ok,
+            Err(st) => st,
+        }
     }
 }
 

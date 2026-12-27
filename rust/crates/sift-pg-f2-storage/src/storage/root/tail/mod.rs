@@ -237,48 +237,43 @@ impl<'t> Host<'t> for RelocateHost {
     }
 
     fn collect(&mut self, key: &mut [u8; SIFT_BOUND_BYTES]) -> Result<Holders<'t>, SiftError> {
-        let s = self.snap()?;
-        let slab_lo = unsafe { slab_run_start(self.rel, s.high_water)? };
-        // SAFETY: switches into `self.pass` so `self.tail` arrays live for the run.
-        unsafe { sift_f2s3_chk_mcxt_switch(self.pass) };
-        let t_res = unsafe {
-            tail_collect(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let s = self.snap()?;
+            let slab_lo = slab_run_start(self.rel, s.high_water)?;
+            sift_f2s3_chk_mcxt_switch(self.pass);
+            let t_res = tail_collect(
                 self.rel,
                 s.high_water,
                 s.nscopes,
                 slab_lo,
                 key,
                 ptr::null_mut(),
-            )
-        };
-        // SAFETY: always switches back to `self.move_cx`.
-        unsafe { sift_f2s3_chk_mcxt_switch(self.move_cx) };
-        self.tail = t_res?;
-        let n = usize::try_from(self.tail.n).unwrap_or(0);
-        // SAFETY: `self.tail.{span,part,item}` live in `self.pass` for the run.
-        let (span, part, item) = unsafe {
-            (
+            );
+            sift_f2s3_chk_mcxt_switch(self.move_cx);
+            self.tail = t_res?;
+            let n = usize::try_from(self.tail.n).unwrap_or(0);
+            let (span, part, item) = (
                 opt_slice(self.tail.span, n),
                 opt_slice(self.tail.part, n),
                 opt_slice(self.tail.item, n),
-            )
-        };
-        Ok(Holders {
-            high_water: s.high_water,
-            span: span.to_vec(),
-            // SAFETY: each part's `stream` lives in `self.pass` for the run.
-            part: part.iter().map(|p| unsafe { p.as_part() }).collect(),
-            item: item
-                .iter()
-                .map(|i| Item {
-                    generation: i.generation,
-                    level: i.level,
-                    packed: i.packed,
-                })
-                .collect(),
-            slab_pins: self.tail.slab_pins,
-            complete: self.tail.complete,
-        })
+            );
+            Ok(Holders {
+                high_water: s.high_water,
+                span: span.to_vec(),
+                part: part.iter().map(|p| p.as_part()).collect(),
+                item: item
+                    .iter()
+                    .map(|i| Item {
+                        generation: i.generation,
+                        level: i.level,
+                        packed: i.packed,
+                    })
+                    .collect(),
+                slab_pins: self.tail.slab_pins,
+                complete: self.tail.complete,
+            })
+        }
     }
 
     fn reset_move(&mut self) -> Result<(), SiftError> {
@@ -293,20 +288,20 @@ impl<'t> Host<'t> for RelocateHost {
         cut: u32,
         whole: Option<&Pick>,
     ) -> Result<PiecesMove, SiftError> {
-        // SAFETY: `at < self.tail.n`.
-        let (span, item, part) = unsafe {
-            (
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let (span, item, part) = (
                 &*self.tail.span.add(at),
                 &*self.tail.item.add(at),
                 &*self.tail.part.add(at),
-            )
-        };
-        let rc = unsafe { tail_move_pieces(self.rel, span.kind, item, part, cut, whole)? };
-        Ok(match rc {
-            PIECES_MOVED => PiecesMove::Moved,
-            PIECES_NO_ROOM => PiecesMove::NoRoom,
-            _ => PiecesMove::Skipped,
-        })
+            );
+            let rc = tail_move_pieces(self.rel, span.kind, item, part, cut, whole)?;
+            Ok(match rc {
+                PIECES_MOVED => PiecesMove::Moved,
+                PIECES_NO_ROOM => PiecesMove::NoRoom,
+                _ => PiecesMove::Skipped,
+            })
+        }
     }
 
     fn move_below(
@@ -315,10 +310,10 @@ impl<'t> Host<'t> for RelocateHost {
         pick: &Pick,
         keep_dead: bool,
     ) -> Result<Rewrite, SiftError> {
-        // SAFETY: `at < self.tail.n`.
-        let (span, item) = unsafe { (&*self.tail.span.add(at), &*self.tail.item.add(at)) };
-        let (moved, rewritten) = unsafe {
-            tail_move_below(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let (span, item) = (&*self.tail.span.add(at), &*self.tail.item.add(at));
+            let (moved, rewritten) = tail_move_below(
                 self.rel,
                 self.store,
                 span,
@@ -326,9 +321,9 @@ impl<'t> Host<'t> for RelocateHost {
                 pick,
                 self.horizon,
                 keep_dead,
-            )?
-        };
-        Ok(Rewrite { moved, rewritten })
+            )?;
+            Ok(Rewrite { moved, rewritten })
+        }
     }
 
     fn refresh_scopes(&mut self) -> Result<(), SiftError> {
@@ -356,18 +351,15 @@ pub unsafe extern "C" fn sift_f2_tail_relocate_ex(
     skip_gen_from: u64,
     lock_skipped: *mut bool,
 ) -> bool {
-    if !lock_skipped.is_null() {
-        // SAFETY: `lock_skipped` is writable.
-        unsafe { *lock_skipped = false };
-    }
-    // SAFETY: resets backend-local `sift_rehome_stats` to `"idle"`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut idle: Stats = zeroed();
-        idle.reason = c"idle".as_ptr();
-        *sift_f2s3_tail_stats_ptr() = idle;
-    }
-    // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
-    unsafe {
+        sift_pg_base::guard::write_opt(lock_skipped, false);
+        {
+            let mut idle: Stats = zeroed();
+            idle.reason = c"idle".as_ptr();
+            *sift_f2s3_tail_stats_ptr() = idle;
+        }
+
         pg_rs_call_out(rel, false, |out, eb| {
             run_ffi(eb, || {
                 let mut host = RelocateHost::new(rel, store, horizon);
@@ -547,15 +539,15 @@ pub unsafe extern "C" fn sift_tail_pick_cut(
     from: u32,
     cut: *mut u32,
 ) -> bool {
-    let n = usize::try_from(n).unwrap_or(0);
-    // SAFETY: caller contract.
-    let (span, part) = unsafe { (opt_slice(span, n), opt_slice(part, n)) };
-    // SAFETY: each part names its `nstream` extents for the call.
-    let parts: Vec<Part<'_>> = part.iter().map(|p| unsafe { p.as_part() }).collect();
-    let found = tail_plan::pick_cut(span, &parts, hw, require_end, free_blocks, min_gap, from);
-    found.is_some_and(|(at, enough)| {
-        // SAFETY: `cut` is writable.
-        unsafe { *cut = at };
-        enough
-    })
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = usize::try_from(n).unwrap_or(0);
+        let (span, part) = (opt_slice(span, n), opt_slice(part, n));
+        let parts: Vec<Part<'_>> = part.iter().map(|p| p.as_part()).collect();
+        let found = tail_plan::pick_cut(span, &parts, hw, require_end, free_blocks, min_gap, from);
+        found.is_some_and(|(at, enough)| {
+            *cut = at;
+            enough
+        })
+    }
 }

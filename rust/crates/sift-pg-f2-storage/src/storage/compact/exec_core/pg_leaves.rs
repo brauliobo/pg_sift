@@ -75,8 +75,8 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let at_d = at.cast::<*const CSiftPartDesc>();
-    unsafe { *out_ok = false };
     unsafe {
+        *out_ok = false;
         pg_try_into_err(err, move || {
             let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
             let scratch = sift_mem_allocset_create(cur, c"sift compact plan joinable".as_ptr());
@@ -112,7 +112,7 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2c_fold_vtable() -> *const CCompactFoldCallbacks {
+pub(crate) fn sift_f2c_fold_vtable() -> *const CCompactFoldCallbacks {
     // SAFETY: reads global `sift_compact_fold` pointer.
     unsafe { sift_compact_fold }
 }
@@ -225,7 +225,7 @@ pub(crate) unsafe fn sift_f2c_fold_finish(fold: *mut c_void, committed: bool, ho
     }
 }
 
-pub(crate) unsafe fn sift_f2c_fold_row_tids_fn()
+pub(crate) fn sift_f2c_fold_row_tids_fn()
 -> Option<unsafe extern "C" fn(*mut c_void, u64, u32, *mut u64, u32)> {
     unsafe {
         let vt = sift_compact_fold;

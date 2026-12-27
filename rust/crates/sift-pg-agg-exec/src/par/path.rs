@@ -75,7 +75,7 @@ pub struct CostPick {
     pub nkeys: i32,
 }
 
-unsafe fn col_ns(sp: &CSiftAggSpec, c: &CSiftAggCol, tns: f64, nns: f64) -> f64 {
+fn col_ns(sp: &CSiftAggSpec, c: &CSiftAggCol, tns: f64, nns: f64) -> f64 {
     // SAFETY: `sp` and `c` are valid.
     {
         let d = c.derive;
@@ -93,7 +93,7 @@ unsafe fn col_ns(sp: &CSiftAggSpec, c: &CSiftAggCol, tns: f64, nns: f64) -> f64 
     }
 }
 
-unsafe fn spec_hatt(sp: &CSiftAggSpec, attno: i32) -> Result<i16, SiftError> {
+fn spec_hatt(sp: &CSiftAggSpec, attno: i32) -> Result<i16, SiftError> {
     if attno <= 0 {
         return Ok(0);
     }

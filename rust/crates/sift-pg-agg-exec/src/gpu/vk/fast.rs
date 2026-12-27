@@ -153,7 +153,7 @@ fn cast_reg(an: &mut Analysis, reg: usize, from: u32, to: u32) -> bool {
     false
 }
 
-unsafe fn analyze_program(job: &SiftVkJob) -> Option<Analysis> {
+fn analyze_program(job: &SiftVkJob) -> Option<Analysis> {
     let mut an = Analysis::new();
     for i in 0..job.nops as usize {
         // SAFETY: caller guarantees `job.ops` holds `job.nops * SIFT_VK_OP_WORDS` words.
@@ -230,7 +230,7 @@ unsafe fn analyze_program(job: &SiftVkJob) -> Option<Analysis> {
     Some(an)
 }
 
-unsafe fn col_has_no_nulls(job: &SiftVkJob, slot: usize) -> bool {
+fn col_has_no_nulls(job: &SiftVkJob, slot: usize) -> bool {
     if job.gran.is_null() {
         return false;
     }
@@ -280,95 +280,94 @@ pub unsafe extern "C" fn fast_shape(
     shared_bytes: u32,
     fs: *mut FastShape,
 ) -> bool {
-    // SAFETY: caller guarantees valid `job` and `fs`.
-    let (j, out) = unsafe { (&*job, &mut *fs) };
-    *out = FastShape::default();
-    if (j.mode != SIFT_VK_UNGROUPED && j.mode != SIFT_VK_DENSE && j.mode != SIFT_VK_HASH)
-        || j.naggs > FAGG_MAX
-        || j.nkeys as usize > SIFT_VK_MAXKEYS
-    {
-        return false;
-    }
-    // SAFETY: `j.ops` holds `j.nops` ops.
-    let Some(mut an) = (unsafe { analyze_program(j) }) else {
-        return false;
-    };
-    let mut where_leaves = 0u32;
-    if j.where_slot != u32::from(SIFT_VK_NONE8) {
-        let ws = j.where_slot as usize;
-        if ws >= 16 || !an.slot_set[ws] || an.act_only[ws] {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (j, out) = (&*job, &mut *fs);
+        *out = FastShape::default();
+        if (j.mode != SIFT_VK_UNGROUPED && j.mode != SIFT_VK_DENSE && j.mode != SIFT_VK_HASH)
+            || j.naggs > FAGG_MAX
+            || j.nkeys as usize > SIFT_VK_MAXKEYS
+        {
             return false;
         }
-        where_leaves = an.leaves[ws];
-    }
-    for p in 0..an.npred {
-        if ((where_leaves >> p) & 1) != 0 {
-            let u = an.use_col(an.pred_col[p], an.pred_f64[p]);
+        let Some(mut an) = analyze_program(j) else {
+            return false;
+        };
+        let mut where_leaves = 0u32;
+        if j.where_slot != u32::from(SIFT_VK_NONE8) {
+            let ws = j.where_slot as usize;
+            if ws >= 16 || !an.slot_set[ws] || an.act_only[ws] {
+                return false;
+            }
+            where_leaves = an.leaves[ws];
+        }
+        for p in 0..an.npred {
+            if ((where_leaves >> p) & 1) != 0 {
+                let u = an.use_col(an.pred_col[p], an.pred_f64[p]);
+                if u < 0 {
+                    return false;
+                }
+                let idx = out.sc[SC_NPRED];
+                pack(&mut out.sc[SC_PCOL], idx, u as u32);
+                pack(&mut out.sc[SC_POP], idx, u32::from(an.pred_op[p]));
+                out.imm[idx as usize] = an.pred_imm[p];
+                out.sc[SC_NPRED] = idx + 1;
+            }
+        }
+        for a in 0..j.naggs as usize {
+            let ag = &j.agg[a];
+            let mut u = NONE_IDX;
+            if ag.freg != SIFT_VK_NONE8 {
+                return false;
+            }
+            if ag.kind != SIFT_VK_AK_COUNT_STAR {
+                let vr = usize::from(ag.vreg);
+                if !an.reg_loaded(vr) {
+                    return false;
+                }
+                let uu = an.use_reg(vr);
+                if uu < 0 {
+                    return false;
+                }
+                u = uu as u32;
+            }
+            pack(&mut out.sc[SC_AKIND], a as u32, u32::from(ag.kind));
+            pack(&mut out.sc[SC_ACOL], a as u32, u);
+            if ag.kind == SIFT_VK_AK_COUNT_STAR
+                || col_has_no_nulls(j, an.reg_col[usize::from(ag.vreg)] as usize)
+            {
+                out.cnt_rows |= 1u32 << a;
+            }
+        }
+        for k in 0..j.nkeys as usize {
+            let kr = usize::from(j.key_reg[k]);
+            let u = if an.reg_loaded(kr) {
+                an.use_reg(kr)
+            } else {
+                -1
+            };
             if u < 0 {
                 return false;
             }
-            let idx = out.sc[SC_NPRED];
-            pack(&mut out.sc[SC_PCOL], idx, u as u32);
-            pack(&mut out.sc[SC_POP], idx, u32::from(an.pred_op[p]));
-            out.imm[idx as usize] = an.pred_imm[p];
-            out.sc[SC_NPRED] = idx + 1;
+            pack(&mut out.sc[SC_KCOL], k as u32, u as u32);
         }
-    }
-    for a in 0..j.naggs as usize {
-        let ag = &j.agg[a];
-        let mut u = NONE_IDX;
-        if ag.freg != SIFT_VK_NONE8 {
-            return false;
-        }
-        if ag.kind != SIFT_VK_AK_COUNT_STAR {
-            let vr = usize::from(ag.vreg);
-            if !an.reg_loaded(vr) {
-                return false;
+        for u in 0..an.nu {
+            let idx = if u < 8 { SC_UC0 } else { SC_UC1 };
+            pack(&mut out.sc[idx], (u % 8) as u32, an.ucol[u] as u32);
+            if an.uf64[u] {
+                out.sc[SC_UF] |= 1u32 << u;
             }
-            let uu = an.use_reg(vr);
-            if uu < 0 {
-                return false;
-            }
-            u = uu as u32;
         }
-        pack(&mut out.sc[SC_AKIND], a as u32, u32::from(ag.kind));
-        pack(&mut out.sc[SC_ACOL], a as u32, u);
-        // SAFETY: `an.reg_col[ag.vreg]` is in `0..j.ncols`.
-        if ag.kind == SIFT_VK_AK_COUNT_STAR
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            || unsafe { col_has_no_nulls(j, an.reg_col[usize::from(ag.vreg)] as usize) }
-        {
-            out.cnt_rows |= 1u32 << a;
-        }
-    }
-    for k in 0..j.nkeys as usize {
-        let kr = usize::from(j.key_reg[k]);
-        let u = if an.reg_loaded(kr) {
-            an.use_reg(kr)
+        out.sc[SC_NU] = an.nu as u32;
+        out.sc[SC_NAGG] = j.naggs;
+        out.sc[SC_NKEYS] = j.nkeys;
+        out.sc[SC_WORDS] = if j.mode == SIFT_VK_DENSE {
+            dense_words(j, shared_bytes)
         } else {
-            -1
+            0
         };
-        if u < 0 {
-            return false;
-        }
-        pack(&mut out.sc[SC_KCOL], k as u32, u as u32);
+        j.mode != SIFT_VK_DENSE || out.sc[SC_WORDS] != 0
     }
-    for u in 0..an.nu {
-        let idx = if u < 8 { SC_UC0 } else { SC_UC1 };
-        pack(&mut out.sc[idx], (u % 8) as u32, an.ucol[u] as u32);
-        if an.uf64[u] {
-            out.sc[SC_UF] |= 1u32 << u;
-        }
-    }
-    out.sc[SC_NU] = an.nu as u32;
-    out.sc[SC_NAGG] = j.naggs;
-    out.sc[SC_NKEYS] = j.nkeys;
-    out.sc[SC_WORDS] = if j.mode == SIFT_VK_DENSE {
-        dense_words(j, shared_bytes)
-    } else {
-        0
-    };
-    j.mode != SIFT_VK_DENSE || out.sc[SC_WORDS] != 0
 }
 
 /// Checks whether a job qualifies for specialized fast compute kernels (`sift_vk_job_is_fast`).

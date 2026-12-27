@@ -123,24 +123,22 @@ pub unsafe extern "C" fn sift_rs_walk_check_dl_row(
     bad_off_out: *mut c_int,
     bad_dl_out: *mut u16,
 ) -> bool {
-    // SAFETY: caller guarantees valid slices and pointers.
-    let (om_ref, rs, nd, sm) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (om_ref, rs, nd, sm) = (
             &*(om.cast::<[u64; 8]>()),
             opt_slice(row, rowlen.max(0) as usize),
             &mut *ndocs_io,
             &mut *sum_io,
-        )
-    };
-    match walk_check_dl_row(om_ref, rs, verify, nd, sm) {
-        Ok(()) => true,
-        Err((o, dl)) => {
-            // SAFETY: output pointers valid on error.
-            unsafe {
+        );
+        match walk_check_dl_row(om_ref, rs, verify, nd, sm) {
+            Ok(()) => true,
+            Err((o, dl)) => {
                 *bad_off_out = o as c_int;
                 *bad_dl_out = dl;
+
+                false
             }
-            false
         }
     }
 }
@@ -157,22 +155,21 @@ pub unsafe extern "C" fn sift_rs_verify_live2_page(
     dead_dl_io: *mut u64,
     bad_wd_out: *mut c_int,
 ) -> bool {
-    // SAFETY: caller guarantees valid slices and pointers.
-    let (om_ref, lb, dls, sd, ddl) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (om_ref, lb, dls, sd, ddl) = (
             &*(om.cast::<[u64; 8]>()),
             opt_slice(live_bytes, rows_w),
             slice::from_raw_parts(dl, 512),
             &mut *sbdead_io,
             &mut *dead_dl_io,
-        )
-    };
-    match verify_live2_page(om_ref, lb, dls, sd, ddl) {
-        Ok(()) => true,
-        Err(wd) => {
-            // SAFETY: `bad_wd_out` is writable.
-            unsafe { *bad_wd_out = wd as c_int };
-            false
+        );
+        match verify_live2_page(om_ref, lb, dls, sd, ddl) {
+            Ok(()) => true,
+            Err(wd) => {
+                *bad_wd_out = wd as c_int;
+                false
+            }
         }
     }
 }
@@ -211,24 +208,23 @@ pub unsafe extern "C" fn sift_rs_walk_term_prefix(
     block_start: bool,
     shared_out: *mut c_int,
 ) -> bool {
-    // SAFETY: `prev` covers `prevlen` bytes when `prevlen >= 0`; `term` covers `len` bytes.
-    let (p_opt, t_slice) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (p_opt, t_slice) = (
             if prevlen >= 0 {
                 Some(opt_slice(prev, prevlen as usize))
             } else {
                 None
             },
             opt_slice(term, len.max(0) as usize),
-        )
-    };
-    match walk_term_prefix(p_opt, t_slice, verify, block_start) {
-        Some(sh) => {
-            // SAFETY: `shared_out` is writable.
-            unsafe { *shared_out = sh as c_int };
-            true
+        );
+        match walk_term_prefix(p_opt, t_slice, verify, block_start) {
+            Some(sh) => {
+                *shared_out = sh as c_int;
+                true
+            }
+            None => false,
         }
-        None => false,
     }
 }
 

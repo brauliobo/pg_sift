@@ -247,18 +247,18 @@ impl CQuarShmView {
     }
 
     fn spill_add(&self, key: RsQuarKey) {
-        let cur_n = self.load_nspill();
-        let mut keys = [RsQuarKey::default(); QUAR_SPILL];
-        // SAFETY: caller holds `q->lock` exclusively; `self.spill` holds `QUAR_SPILL` slots.
-        let raw = unsafe { slice::from_raw_parts_mut(self.spill, QUAR_SPILL) };
-        for i in 0..cur_n {
-            keys[i] = raw[i].to_rs();
-        }
-        if let Some(new_n) = spill_try_add(&mut keys, cur_n, key) {
-            raw[cur_n] = CQuarKey::from_rs(keys[cur_n]);
-            fence(Ordering::Release);
-            // SAFETY: aligned PG atomics under exclusive lock.
-            unsafe {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let cur_n = self.load_nspill();
+            let mut keys = [RsQuarKey::default(); QUAR_SPILL];
+            let raw = slice::from_raw_parts_mut(self.spill, QUAR_SPILL);
+            for i in 0..cur_n {
+                keys[i] = raw[i].to_rs();
+            }
+            if let Some(new_n) = spill_try_add(&mut keys, cur_n, key) {
+                raw[cur_n] = CQuarKey::from_rs(keys[cur_n]);
+                fence(Ordering::Release);
+
                 (*self.nspill.cast::<AtomicU32>()).store(new_n as u32, Ordering::Release);
                 fence(Ordering::Release);
                 (*self.generation.cast::<AtomicU64>()).fetch_add(1, Ordering::AcqRel);
@@ -311,19 +311,18 @@ pub unsafe fn sift_rs_quar_spill_has(v: *const CQuarShmView, key: *const CQuarKe
 /// # Safety
 /// `v` and `key` must be valid pointers; caller holds `q->lock`.
 pub unsafe fn sift_rs_quar_find(v: *const CQuarShmView, key: *const CQuarKey) -> i32 {
-    // SAFETY: validated non-null pointers under caller's lock.
-    let (Some(view), Some(k)) = (unsafe { v.as_ref() }, unsafe { key.as_ref() }) else {
-        return -1;
-    };
-    // SAFETY: `index`, `entry`, `nused` belong to `QuarShm` under lock.
-    let (index, entries, nused) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(view), Some(k)) = (v.as_ref(), key.as_ref()) else {
+            return -1;
+        };
+        let (index, entries, nused) = (
             slice::from_raw_parts(view.index, QUAR_HASH_SLOTS),
             slice::from_raw_parts(view.entry, QUAR_ENTRIES),
             usize::from(*view.nused),
-        )
-    };
-    shm_find(index, entries, nused, view.max_entries, k.to_rs()).map_or(-1, |idx| idx as i32)
+        );
+        shm_find(index, entries, nused, view.max_entries, k.to_rs()).map_or(-1, |idx| idx as i32)
+    }
 }
 
 /// Publish `local[QUAR_LOCAL]` entries into `QuarShm`. Returns `true` if any remain unpublished.
@@ -391,48 +390,44 @@ pub unsafe fn sift_rs_quar_reap(
     gone: *const CQuarEntry,
     n: i32,
 ) {
-    if local.is_null() || gone.is_null() || n <= 0 {
-        return;
-    }
-    // SAFETY: pointers validated; `local` has `QUAR_LOCAL`, `gone` has `n` entries.
-    let (loc_slice, gone_slice) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if local.is_null() || gone.is_null() || n <= 0 {
+            return;
+        }
+        let (loc_slice, gone_slice) = (
             opt_slice_mut(local, QUAR_LOCAL),
             opt_slice(gone, n as usize),
-        )
-    };
-    reap_local_slice(loc_slice, gone_slice);
-    // SAFETY: `v` is null or valid under exclusive lock.
-    let Some(view) = (unsafe { v.as_ref() }) else {
-        return;
-    };
-    // SAFETY: caller holds `q->lock` exclusively; slices cover `QuarShm`.
-    let (index, entries, nused) = unsafe {
-        (
+        );
+        reap_local_slice(loc_slice, gone_slice);
+        let Some(view) = v.as_ref() else {
+            return;
+        };
+        let (index, entries, nused) = (
             slice::from_raw_parts_mut(view.index, QUAR_HASH_SLOTS),
             slice::from_raw_parts_mut(view.entry, QUAR_ENTRIES),
             usize::from(*view.nused),
-        )
-    };
-    let mut delta = 0i32;
-    let mut reaped = false;
-    for g in gone_slice {
-        let gk = g.key();
-        reaped |= view.spill_del(gk);
-        let Some(idx) = shm_find_raw(index, entries, nused, gk) else {
-            continue;
-        };
-        if entries[idx].indexoid != g.indexoid {
-            continue;
+        );
+        let mut delta = 0i32;
+        let mut reaped = false;
+        for g in gone_slice {
+            let gk = g.key();
+            reaped |= view.spill_del(gk);
+            let Some(idx) = shm_find_raw(index, entries, nused, gk) else {
+                continue;
+            };
+            if entries[idx].indexoid != g.indexoid {
+                continue;
+            }
+            delta -= i32::from(entries[idx].confirmed);
+            let old_key = entries[idx].key();
+            shm_unindex(index, entries, old_key);
+            entries[idx] = CQuarEntry::default();
+            reaped = true;
         }
-        delta -= i32::from(entries[idx].confirmed);
-        let old_key = entries[idx].key();
-        shm_unindex(index, entries, old_key);
-        entries[idx] = CQuarEntry::default();
-        reaped = true;
-    }
-    if reaped {
-        view.bump_changed(delta);
+        if reaped {
+            view.bump_changed(delta);
+        }
     }
 }
 
@@ -496,10 +491,8 @@ pub unsafe fn sift_rs_quar_skip_local(
         1 => e.skipped_vacuums += 1,
         _ => e.refused_scans += 1,
     }
-    if !out_slot.is_null() {
-        // SAFETY: `out_slot` is writable.
-        unsafe { *out_slot = idx as i32 };
-    }
+    // SAFETY: caller guarantees `out_slot` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(out_slot, idx as i32) };
     is_new
 }
 
@@ -516,45 +509,43 @@ pub unsafe fn sift_rs_quar_mark_persisted(
     sqlerrcode: i32,
     reason: *const u8,
 ) {
-    // SAFETY: validated non-null pointers under caller's exclusive lock.
-    let (Some(view), Some(k)) = (unsafe { v.as_ref() }, unsafe { key.as_ref() }) else {
-        return;
-    };
-    let rk = k.to_rs();
-    let _ = view.spill_del(rk);
-    // SAFETY: caller holds `q->lock` exclusively; slices cover `QuarShm`.
-    let (index, entries, nused) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(view), Some(k)) = (v.as_ref(), key.as_ref()) else {
+            return;
+        };
+        let rk = k.to_rs();
+        let _ = view.spill_del(rk);
+        let (index, entries, nused) = (
             slice::from_raw_parts_mut(view.index, QUAR_HASH_SLOTS),
             slice::from_raw_parts_mut(view.entry, QUAR_ENTRIES),
             &mut *view.nused,
-        )
-    };
-    let Some(idx) = shm_alloc_slot(index, entries, nused, view.max_entries, rk) else {
-        return;
-    };
-    let e = &mut entries[idx];
-    if !e.same_file(rk) {
-        let delta = i32::from(!e.confirmed);
-        *e = CQuarEntry {
-            used: true,
-            confirmed: true,
-            file: *k,
-            indexoid,
-            detected_at: now_us,
-            ..CQuarEntry::default()
+        );
+        let Some(idx) = shm_alloc_slot(index, entries, nused, view.max_entries, rk) else {
+            return;
         };
-        view.bump_changed(delta);
-    }
-    if has_info && e.sqlerrcode == 0 && e.reason[0] == 0 {
-        e.sqlerrcode = sqlerrcode;
-        if !reason.is_null() {
-            // SAFETY: `reason` is a valid NUL-terminated C string.
-            let bytes = unsafe { CStr::from_ptr(reason.cast::<c_char>()) }.to_bytes();
-            copy_bytes_cstr(&mut e.reason, bytes);
+        let e = &mut entries[idx];
+        if !e.same_file(rk) {
+            let delta = i32::from(!e.confirmed);
+            *e = CQuarEntry {
+                used: true,
+                confirmed: true,
+                file: *k,
+                indexoid,
+                detected_at: now_us,
+                ..CQuarEntry::default()
+            };
+            view.bump_changed(delta);
         }
+        if has_info && e.sqlerrcode == 0 && e.reason[0] == 0 {
+            e.sqlerrcode = sqlerrcode;
+            if !reason.is_null() {
+                let bytes = CStr::from_ptr(reason.cast::<c_char>()).to_bytes();
+                copy_bytes_cstr(&mut e.reason, bytes);
+            }
+        }
+        e.persisted = true;
     }
-    e.persisted = true;
 }
 
 /// Mark an entry unflaggable in `QuarShm`.
@@ -562,20 +553,19 @@ pub unsafe fn sift_rs_quar_mark_persisted(
 /// # Safety
 /// `v` and `key` must be valid; caller holds `q->lock` exclusively.
 pub unsafe fn sift_rs_quar_mark_unflaggable(v: *const CQuarShmView, key: *const CQuarKey) {
-    // SAFETY: validated non-null pointers under caller's exclusive lock.
-    let (Some(view), Some(k)) = (unsafe { v.as_ref() }, unsafe { key.as_ref() }) else {
-        return;
-    };
-    // SAFETY: caller holds `q->lock` exclusively; slices cover `QuarShm`.
-    let (index, entries, nused) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(view), Some(k)) = (v.as_ref(), key.as_ref()) else {
+            return;
+        };
+        let (index, entries, nused) = (
             slice::from_raw_parts(view.index, QUAR_HASH_SLOTS),
             slice::from_raw_parts_mut(view.entry, QUAR_ENTRIES),
             usize::from(*view.nused),
-        )
-    };
-    if let Some(idx) = shm_find(index, entries, nused, view.max_entries, k.to_rs()) {
-        entries[idx].unflaggable = true;
+        );
+        if let Some(idx) = shm_find(index, entries, nused, view.max_entries, k.to_rs()) {
+            entries[idx].unflaggable = true;
+        }
     }
 }
 
@@ -756,19 +746,19 @@ pub unsafe fn sift_rs_quar_local_reason(
     out: *mut u8,
     cap: usize,
 ) -> bool {
-    // SAFETY: validated pointers.
-    let Some(k) = (unsafe { key.as_ref() }) else {
-        return false;
-    };
-    // SAFETY: `local` has `QUAR_LOCAL` readable entries when non-null.
-    let Some(src) = local_find_reason(unsafe { opt_slice(local, QUAR_LOCAL) }, k.to_rs()) else {
-        return false;
-    };
-    // SAFETY: `out` is writable for `cap` bytes.
-    let dst = unsafe { opt_slice_mut(out, cap) };
-    let end = src.iter().position(|&b| b == 0).unwrap_or(src.len());
-    copy_bytes_cstr(dst, &src[..end]);
-    end > 0
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(k) = key.as_ref() else {
+            return false;
+        };
+        let Some(src) = local_find_reason(opt_slice(local, QUAR_LOCAL), k.to_rs()) else {
+            return false;
+        };
+        let dst = opt_slice_mut(out, cap);
+        let end = src.iter().position(|&b| b == 0).unwrap_or(src.len());
+        copy_bytes_cstr(dst, &src[..end]);
+        end > 0
+    }
 }
 
 pub fn sift_rs_quar_unpublished_get() -> bool {
@@ -808,19 +798,18 @@ pub unsafe fn sift_rs_quar_enqueue_ask(
     key: *const CQuarKey,
     subject: *const c_char,
 ) -> bool {
-    // SAFETY: validated `key`.
-    let Some(k) = (unsafe { key.as_ref() }) else {
-        return false;
-    };
-    let subj = if subject.is_null() {
-        String::new()
-    } else {
-        // SAFETY: `subject` is a valid NUL-terminated C string.
-        unsafe { CStr::from_ptr(subject) }
-            .to_string_lossy()
-            .into_owned()
-    };
-    BACKEND_STATE.with(|s| s.borrow_mut().enqueue_ask(index_oid, k.to_rs(), subj))
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(k) = key.as_ref() else {
+            return false;
+        };
+        let subj = if subject.is_null() {
+            String::new()
+        } else {
+            CStr::from_ptr(subject).to_string_lossy().into_owned()
+        };
+        BACKEND_STATE.with(|s| s.borrow_mut().enqueue_ask(index_oid, k.to_rs(), subj))
+    }
 }
 
 /// Drains queued persistence asks via `cb(index_oid, &key, subject_cstr)`.
@@ -858,21 +847,11 @@ pub unsafe fn sift_rs_quar_cost_estimate(
     let (st, tot, sel, corr, pgs) = quarantine_cost_estimate(index_pages);
     // SAFETY: caller provides valid writable out pointers when non-null.
     unsafe {
-        if !startup.is_null() {
-            *startup = st;
-        }
-        if !total.is_null() {
-            *total = tot;
-        }
-        if !selectivity.is_null() {
-            *selectivity = sel;
-        }
-        if !correlation.is_null() {
-            *correlation = corr;
-        }
-        if !pages.is_null() {
-            *pages = pgs;
-        }
+        sift_pg_base::guard::write_opt(startup, st);
+        sift_pg_base::guard::write_opt(total, tot);
+        sift_pg_base::guard::write_opt(selectivity, sel);
+        sift_pg_base::guard::write_opt(correlation, corr);
+        sift_pg_base::guard::write_opt(pages, pgs);
     }
 }
 

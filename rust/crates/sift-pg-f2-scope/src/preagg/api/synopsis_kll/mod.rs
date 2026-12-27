@@ -666,9 +666,7 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_read_meta(
                 syn_out,
             );
         }
-        if !has_syn_out.is_null() {
-            *has_syn_out = ok;
-        }
+        sift_pg_base::guard::write_opt(has_syn_out, ok);
         meta
     }
 }

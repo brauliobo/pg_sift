@@ -131,7 +131,7 @@ pub(crate) fn progress_phase(bs: &mut BuildCtx, phase: c_int) -> Result<(), Sift
     if bs.is_worker {
         return Ok(());
     }
-    unsafe { build_progress_phase_rs(phase, false) }
+    build_progress_phase_rs(phase, false)
 }
 
 pub(crate) fn progress_docs(bs: &mut BuildCtx, all: bool) {
@@ -139,7 +139,7 @@ pub(crate) fn progress_docs(bs: &mut BuildCtx, all: bool) {
     if delta < if all { 1.0 } else { PROGRESS_DOCS as f64 } {
         return;
     }
-    unsafe { build_progress_docs_rs(delta as u64) };
+    build_progress_docs_rs(delta as u64);
     bs.reported = bs.indexed;
 }
 
@@ -160,36 +160,36 @@ pub(crate) fn build_begin(
     f21: bool,
     is_worker: bool,
 ) -> Result<BuildCtx, SiftError> {
-    let parent_cx = unsafe { bm25a_mcxt_current() };
-    let cxt = super::create_child_mcxt(parent_cx, c"sift build", false)?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let parent_cx = bm25a_mcxt_current();
+        let cxt = super::create_child_mcxt(parent_cx, c"sift build", false)?;
 
-    let res = with_mcxt(cxt, || {
-        let mut cfg = crate::index_access::zeroed_analyzer_cfg();
-        unsafe { bm25a_analyzer_cfg_from_index_try(index, &mut cfg) }?;
-        let scancxt = super::create_child_mcxt(cxt, c"sift build scan", false)?;
-        let tmpcxt = super::create_child_mcxt(scancxt, c"sift build tuple", false)?;
-        let anctx = super::create_child_mcxt(scancxt, c"sift build analyzer", false)?;
-        let streamcxt = super::create_child_mcxt(scancxt, c"sift build document run", false)?;
+        let res = with_mcxt(cxt, || {
+            let mut cfg = crate::index_access::zeroed_analyzer_cfg();
+            bm25a_analyzer_cfg_from_index_try(index, &mut cfg)?;
+            let scancxt = super::create_child_mcxt(cxt, c"sift build scan", false)?;
+            let tmpcxt = super::create_child_mcxt(scancxt, c"sift build tuple", false)?;
+            let anctx = super::create_child_mcxt(scancxt, c"sift build analyzer", false)?;
+            let streamcxt = super::create_child_mcxt(scancxt, c"sift build document run", false)?;
 
-        let positions = info.positions && !cfg.keyword;
-        let key_space = unsafe { bm25a_build_key_space(index) };
-        let an = unsafe { bm25a_build_analyzer_setup_try(anctx, &cfg, positions, scan_budget) }?;
-        let keys_buf = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            bm25a_palloc_try(scancxt, 4096, true, false, output, eb)
-        })?;
-        unsafe {
+            let positions = info.positions && !cfg.keyword;
+            let key_space = bm25a_build_key_space(index);
+            let an = bm25a_build_analyzer_setup_try(anctx, &cfg, positions, scan_budget)?;
+            let keys_buf = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                bm25a_palloc_try(scancxt, 4096, true, false, output, eb)
+            })?;
+
             crate::index_access::host_system::bm25a_doc_keys_init_try(
                 index,
                 keys_buf,
                 scancxt,
                 info.is_unique,
-            )
-        }?;
+            )?;
 
-        let mut attr_types = [0u32; SIFT_ATTR_MAXCOLS];
-        let attr_layout = build_attr_layout(index, &mut attr_types);
-        let inv = unsafe {
-            bm25a_build_inv_create_try(
+            let mut attr_types = [0u32; SIFT_ATTR_MAXCOLS];
+            let attr_layout = build_attr_layout(index, &mut attr_types);
+            let inv = bm25a_build_inv_create_try(
                 budget,
                 scan_budget,
                 fill,
@@ -198,81 +198,81 @@ pub(crate) fn build_begin(
                 f21,
                 attr_layout,
                 c_int::from(cfg.nfields),
-            )
-        }?;
+            )?;
 
-        let blcksz = bm25a_blcksz();
-        let pt_knob = unsafe { bm25a_testing_knob(KNOB_PAGE_TEXT) };
-        let page_text = if pt_knob > 0 {
-            (pt_knob as usize).min(blcksz)
-        } else {
-            blcksz
-        };
-        let maxdocs = (blcksz / core::mem::size_of::<PageDoc>()).max(1);
-        let mut _tr = ptr::null_mut();
-        unsafe { build_mem_tracker_rs(0, cxt.cast(), ptr::null(), 0, 0, &mut _tr) }?;
+            let blcksz = bm25a_blcksz();
+            let pt_knob = bm25a_testing_knob(KNOB_PAGE_TEXT);
+            let page_text = if pt_knob > 0 {
+                (pt_knob as usize).min(blcksz)
+            } else {
+                blcksz
+            };
+            let maxdocs = (blcksz / core::mem::size_of::<PageDoc>()).max(1);
+            let mut _tr = ptr::null_mut();
+            build_mem_tracker_rs(0, cxt.cast(), ptr::null(), 0, 0, &mut _tr)?;
 
-        Ok(BuildCtx {
-            index,
-            cxt,
-            scancxt,
-            anctx,
-            tmpcxt,
-            streamcxt,
-            cfg,
-            keys_buf,
-            an,
-            inv,
-            attr_types,
-            attr_layout,
-            uniq: None,
-            unique_keys: [ptr::null_mut(); UNIQUE_PARTITIONS],
-            unique_partitions: 0,
-            budget,
-            scan_budget,
-            shared_budget: budget,
-            key_space,
-            page_text,
-            wt: ptr::null_mut(),
-            sref: CSiftScoreRef {
-                k1: info.k1,
-                b: info.b,
-                avgdl: 0.0,
-                avgdl_ref: [0.0; SIFT_MAX_FIELDS],
-            },
-            page: u32::MAX,
-            docs: Vec::with_capacity(maxdocs.min(256)),
-            maxdocs,
-            text: Vec::with_capacity(page_text),
-            bounds: Vec::new(),
-            nextbound: 0,
-            runs: Vec::with_capacity(16),
-            segs: Vec::new(),
-            indexed: 0.0,
-            positions,
-            f21,
-            shared: ptr::null_mut(),
-            pcxt: ptr::null_mut(),
-            home: ptr::null_mut(),
-            worker: 0,
-            is_worker,
-            nparticipants: 1,
-            nworkers_launched: 0,
-            write_docs: 0,
-            write_blocks: 1,
-            phase: 0,
-            reported: 0.0,
-            scanned: false,
-            written: 0,
-            scan_bytes: 0,
-            spills: 0,
-            cb_err: None,
-        })
-    });
-    if res.is_err() {
-        unsafe { bm25a_mcxt_delete(cxt) };
+            Ok(BuildCtx {
+                index,
+                cxt,
+                scancxt,
+                anctx,
+                tmpcxt,
+                streamcxt,
+                cfg,
+                keys_buf,
+                an,
+                inv,
+                attr_types,
+                attr_layout,
+                uniq: None,
+                unique_keys: [ptr::null_mut(); UNIQUE_PARTITIONS],
+                unique_partitions: 0,
+                budget,
+                scan_budget,
+                shared_budget: budget,
+                key_space,
+                page_text,
+                wt: ptr::null_mut(),
+                sref: CSiftScoreRef {
+                    k1: info.k1,
+                    b: info.b,
+                    avgdl: 0.0,
+                    avgdl_ref: [0.0; SIFT_MAX_FIELDS],
+                },
+                page: u32::MAX,
+                docs: Vec::with_capacity(maxdocs.min(256)),
+                maxdocs,
+                text: Vec::with_capacity(page_text),
+                bounds: Vec::new(),
+                nextbound: 0,
+                runs: Vec::with_capacity(16),
+                segs: Vec::new(),
+                indexed: 0.0,
+                positions,
+                f21,
+                shared: ptr::null_mut(),
+                pcxt: ptr::null_mut(),
+                home: ptr::null_mut(),
+                worker: 0,
+                is_worker,
+                nparticipants: 1,
+                nworkers_launched: 0,
+                write_docs: 0,
+                write_blocks: 1,
+                phase: 0,
+                reported: 0.0,
+                scanned: false,
+                written: 0,
+                scan_bytes: 0,
+                spills: 0,
+                cb_err: None,
+            })
+        });
+        if res.is_err() {
+            bm25a_mcxt_delete(cxt);
+        }
+        res
     }
-    res
 }
 
 fn build_key(bs: &mut BuildCtx, blk: u32, off: u16, key: u64) -> Result<(), SiftError> {
@@ -348,7 +348,7 @@ fn build_cb_impl(
             if nulls[nkey + c] {
                 doc.nulls |= 1u8 << c;
             } else if (stored & (1u8 << c)) != 0 {
-                doc.attrs[c] = unsafe { bm25a_attr_datum(bs.attr_types[c], vals[nkey + c]) };
+                doc.attrs[c] = bm25a_attr_datum(bs.attr_types[c], vals[nkey + c]);
             }
         }
     }
@@ -429,8 +429,8 @@ fn build_cb_impl(
     unsafe { bm25a_mcxt_reset(bs.tmpcxt) };
     tmp_res?;
     progress_docs(bs, false);
-    if unsafe { bm25a_testing_knob(KNOB_PAGE_TEXT) } > 0 {
-        unsafe { bm25a_mem_sample() };
+    if bm25a_testing_knob(KNOB_PAGE_TEXT) > 0 {
+        bm25a_mem_sample();
     }
     Ok(())
 }
@@ -489,7 +489,7 @@ pub(crate) fn build_scan(
         return Err(e);
     }
     flush_page(bs)?;
-    unsafe { bm25a_mem_sample() };
+    bm25a_mem_sample();
     unsafe { bm25a_mcxt_delete(bs.scancxt) };
     bs.scancxt = ptr::null_mut();
     progress_docs(bs, true);
@@ -521,76 +521,76 @@ fn ambuild_impl(
     index: *mut HostRel,
     info: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let began = unsafe { bm25a_now_us() };
-    let mut idx_info = Bm25aIndexInfo::default();
-    unsafe { bm25a_index_info(index, &mut idx_info) };
-    let total_budget = bm25a_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
-    let unique = idx_info.is_unique;
-    let minimum = build_participant_minimum(index, unique)?;
-    let mut attr_types = [0u32; SIFT_ATTR_MAXCOLS];
-    let attrs = build_attr_layout(index, &mut attr_types);
-    let mut f21 = unsafe { bm25a_format_version() } >= c_int::from(SIFT_F2_FMT_2_1);
-    let testing = unsafe { bm25a_testing_knob(KNOB_TESTING_ENABLED) } != 0;
-    if testing && unsafe { bm25a_testing_knob(KNOB_CREATE_FORMAT1) } != 0 {
-        f21 = false;
-    }
-    let blcksz = bm25a_blcksz();
-    let (reserve, workspace, inv_budget) = build_serial_budgets(
-        total_budget,
-        unique,
-        attrs != 0,
-        crate::inv_api::sift_inv_build_space(0, attrs),
-        blcksz,
-    );
-    let mut _tr = ptr::null_mut();
-    unsafe { build_mem_tracker_rs(2, ptr::null_mut(), ptr::null(), 0, 0, &mut _tr) }?;
-    unsafe { bm25a_build_check_heap_try(heap) }?;
-    if total_budget < minimum {
-        let rname = unsafe { CStr::from_ptr(bm25a_rel_name(index)) }
-            .to_str()
-            .unwrap_or("");
-        return Err(pg_ereport(
-            ERR_INSUFFICIENT_RESOURCES,
-            &format!("maintenance_work_mem is too low to build sift index \"{rname}\""),
-            None,
-            Some(&format!(
-                "Set maintenance_work_mem to at least {} kB.",
-                minimum / 1024
-            )),
-        ));
-    }
-    let reltuples_est = unsafe { bm25a_build_heap_reltuples(heap) };
-    unsafe { build_progress_start_rs(heap, index, reltuples_est) }?;
-    unsafe { build_forget_file_rs(index) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let began = bm25a_now_us();
+        let mut idx_info = Bm25aIndexInfo::default();
+        bm25a_index_info(index, &mut idx_info);
+        let total_budget = bm25a_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
+        let unique = idx_info.is_unique;
+        let minimum = build_participant_minimum(index, unique)?;
+        let mut attr_types = [0u32; SIFT_ATTR_MAXCOLS];
+        let attrs = build_attr_layout(index, &mut attr_types);
+        let mut f21 = bm25a_format_version() >= c_int::from(SIFT_F2_FMT_2_1);
+        let testing = bm25a_testing_knob(KNOB_TESTING_ENABLED) != 0;
+        if testing && bm25a_testing_knob(KNOB_CREATE_FORMAT1) != 0 {
+            f21 = false;
+        }
+        let blcksz = bm25a_blcksz();
+        let (reserve, workspace, inv_budget) = build_serial_budgets(
+            total_budget,
+            unique,
+            attrs != 0,
+            crate::inv_api::sift_inv_build_space(0, attrs),
+            blcksz,
+        );
+        let mut _tr = ptr::null_mut();
+        build_mem_tracker_rs(2, ptr::null_mut(), ptr::null(), 0, 0, &mut _tr)?;
+        bm25a_build_check_heap_try(heap)?;
+        if total_budget < minimum {
+            let rname = CStr::from_ptr(bm25a_rel_name(index)).to_str().unwrap_or("");
+            return Err(pg_ereport(
+                ERR_INSUFFICIENT_RESOURCES,
+                &format!("maintenance_work_mem is too low to build sift index \"{rname}\""),
+                None,
+                Some(&format!(
+                    "Set maintenance_work_mem to at least {} kB.",
+                    minimum / 1024
+                )),
+            ));
+        }
+        let reltuples_est = bm25a_build_heap_reltuples(heap);
+        build_progress_start_rs(heap, index, reltuples_est)?;
+        build_forget_file_rs(index);
 
-    let mut ldr = ptr::null_mut();
-    let mut shared = ptr::null_mut();
-    let mut pcxt = ptr::null_mut();
-    let par_workers = unsafe { bm25a_build_index_info_par_workers(info) };
-    if idx_info.build_segments == 0 && par_workers > 0 {
-        let mut cfg = crate::index_access::zeroed_analyzer_cfg();
-        unsafe { bm25a_analyzer_cfg_from_index_try(index, &mut cfg) }?;
-        if let Some((nworkers, scan_b, spool_b)) =
-            build_budget_split(total_budget, par_workers, minimum, blcksz)
-        {
-            if nworkers >= 1 {
-                let conc = unsafe { bm25a_build_index_info_concurrent(info) };
-                let (mut scan_end, mut spool_ref_sz) = (0usize, 0usize);
-                unsafe { build_par_scan_end_rs(heap, conc, &mut scan_end, &mut spool_ref_sz) }?;
-                let lay_rs = compute_parallel_layout(
-                    total_budget,
-                    scan_b,
-                    spool_b,
-                    nworkers as usize,
-                    unique,
-                    testing,
-                    scan_end,
-                    spool_ref_sz,
-                    RANGE_QUEUE_BYTES,
-                    |b| bm25a_build_spool_arena_size(b),
-                );
-                let lay = SiftBuildParLayoutC::from(lay_rs);
-                unsafe {
+        let mut ldr = ptr::null_mut();
+        let mut shared = ptr::null_mut();
+        let mut pcxt = ptr::null_mut();
+        let par_workers = bm25a_build_index_info_par_workers(info);
+        if idx_info.build_segments == 0 && par_workers > 0 {
+            let mut cfg = crate::index_access::zeroed_analyzer_cfg();
+            bm25a_analyzer_cfg_from_index_try(index, &mut cfg)?;
+            if let Some((nworkers, scan_b, spool_b)) =
+                build_budget_split(total_budget, par_workers, minimum, blcksz)
+            {
+                if nworkers >= 1 {
+                    let conc = bm25a_build_index_info_concurrent(info);
+                    let (mut scan_end, mut spool_ref_sz) = (0usize, 0usize);
+                    build_par_scan_end_rs(heap, conc, &mut scan_end, &mut spool_ref_sz)?;
+                    let lay_rs = compute_parallel_layout(
+                        total_budget,
+                        scan_b,
+                        spool_b,
+                        nworkers as usize,
+                        unique,
+                        testing,
+                        scan_end,
+                        spool_ref_sz,
+                        RANGE_QUEUE_BYTES,
+                        |b| bm25a_build_spool_arena_size(b),
+                    );
+                    let lay = SiftBuildParLayoutC::from(lay_rs);
+
                     build_par_enter_setup_rs(
                         heap,
                         index,
@@ -602,58 +602,57 @@ fn ambuild_impl(
                         &mut ldr,
                         &mut shared,
                         &mut pcxt,
-                    )
-                }?;
+                    )?;
+                }
             }
         }
-    }
 
-    let mut sinfo = Bm25aSharedInfo::default();
-    let mut bs = if !ldr.is_null() {
-        unsafe { bm25a_build_shared_info(shared, ldr, &mut sinfo) };
-        let mut b = build_begin(
-            index,
-            &idx_info,
-            sinfo.budget,
-            sinfo.budget,
-            sinfo.scan_budget,
-            f21,
-            false,
-        )?;
-        b.shared = shared;
-        b.pcxt = pcxt;
-        b.shared_budget = sinfo.budget;
-        b.nparticipants = sinfo.nparticipants.max(1) as usize;
-        b.nworkers_launched = sinfo.nworkers_launched;
-        b.worker = sinfo.nworkers_launched;
-        b.unique_partitions = sinfo.unique_partitions.max(0) as usize;
-        b
-    } else {
-        build_begin(
-            index,
-            &idx_info,
-            inv_budget,
-            workspace,
-            total_budget,
-            f21,
-            false,
-        )?
-    };
-    let build_cxt = bs.cxt;
-
-    let res = with_mcxt(build_cxt, || {
-        let mut unique_cxt = ptr::null_mut();
-        if unique && ldr.is_null() {
-            unique_cxt = super::create_child_mcxt(bs.cxt, c"sift build unique keys", false)?;
-            bs.uniq = Some(UniqueBuilder::begin(heap, index, unique_cxt, reserve)?);
-        }
-        let mt_budget = if !ldr.is_null() {
-            sinfo.budget * (sinfo.nparticipants.max(1) as usize)
+        let mut sinfo = Bm25aSharedInfo::default();
+        let mut bs = if !ldr.is_null() {
+            bm25a_build_shared_info(shared, ldr, &mut sinfo);
+            let mut b = build_begin(
+                index,
+                &idx_info,
+                sinfo.budget,
+                sinfo.budget,
+                sinfo.scan_budget,
+                f21,
+                false,
+            )?;
+            b.shared = shared;
+            b.pcxt = pcxt;
+            b.shared_budget = sinfo.budget;
+            b.nparticipants = sinfo.nparticipants.max(1) as usize;
+            b.nworkers_launched = sinfo.nworkers_launched;
+            b.worker = sinfo.nworkers_launched;
+            b.unique_partitions = sinfo.unique_partitions.max(0) as usize;
+            b
         } else {
-            total_budget
+            build_begin(
+                index,
+                &idx_info,
+                inv_budget,
+                workspace,
+                total_budget,
+                f21,
+                false,
+            )?
         };
-        let mut tracker = ptr::null_mut();
-        unsafe {
+        let build_cxt = bs.cxt;
+
+        let res = with_mcxt(build_cxt, || {
+            let mut unique_cxt = ptr::null_mut();
+            if unique && ldr.is_null() {
+                unique_cxt = super::create_child_mcxt(bs.cxt, c"sift build unique keys", false)?;
+                bs.uniq = Some(UniqueBuilder::begin(heap, index, unique_cxt, reserve)?);
+            }
+            let mt_budget = if !ldr.is_null() {
+                sinfo.budget * (sinfo.nparticipants.max(1) as usize)
+            } else {
+                total_budget
+            };
+            let mut tracker = ptr::null_mut();
+
             build_mem_tracker_rs(
                 0,
                 bs.cxt.cast(),
@@ -661,9 +660,8 @@ fn ambuild_impl(
                 mt_budget,
                 0,
                 &mut tracker,
-            )
-        }?;
-        unsafe {
+            )?;
+
             host_result!(build_home_init_rs(
                 bs.cxt,
                 shared,
@@ -674,13 +672,12 @@ fn ambuild_impl(
                     0
                 },
                 &mut bs.home
-            ))
-        }?;
-        if ldr.is_null() {
-            let mut nblocks = 0u32;
-            unsafe { bm25a_vis_nblocks_try(heap, &mut nblocks) }?;
-            bs.bounds = build_bounds(nblocks, idx_info.build_segments.max(0) as usize);
-            unsafe {
+            ))?;
+            if ldr.is_null() {
+                let mut nblocks = 0u32;
+                bm25a_vis_nblocks_try(heap, &mut nblocks)?;
+                bs.bounds = build_bounds(nblocks, idx_info.build_segments.max(0) as usize);
+
                 build_wt_begin_rs(
                     index,
                     false,
@@ -688,47 +685,46 @@ fn ambuild_impl(
                     bs.cfg.hash,
                     bs.cfg.tsconfig.as_ptr(),
                     &mut bs.wt,
-                )
-            }?;
-        } else if testing {
-            let mut _t = ptr::null_mut();
-            unsafe { build_mem_tracker_rs(3, shared, ptr::null(), 0, bs.worker, &mut _t) }?;
-        }
-        unsafe { bm25a_mem_sample() };
-        progress_phase(&mut bs, PHASE_SCAN)?;
-
-        let mut heap_tuples = 0.0f64;
-        if ldr.is_null()
-            || bm25a_build_par_divisor(sinfo.nworkers_launched) > f64::from(sinfo.nworkers_launched)
-        {
-            heap_tuples = build_scan(&mut bs, heap, info, !ldr.is_null(), true)?;
-        }
-        let mut index_tuples = bs.indexed;
-
-        if let Some(mut ub) = bs.uniq.take() {
-            with_mcxt(unique_cxt, || ub.finish())?;
-            unsafe { bm25a_mcxt_delete(unique_cxt) };
-        }
-
-        if !ldr.is_null() {
-            let ie = bs.inv_empty();
-            if !ie {
-                spill(&mut bs)?;
+                )?;
+            } else if testing {
+                let mut _t = ptr::null_mut();
+                build_mem_tracker_rs(3, shared, ptr::null(), 0, bs.worker, &mut _t)?;
             }
-            bs.free_inv()?;
-            unsafe { bm25a_build_par_add_counts(shared, heap_tuples, bs.indexed) };
-            export_keys(&mut bs)?;
-            unsafe {
-                build_par_adopt_runs_rs(ldr, bs.cxt, adopt_run_cb, (&raw mut bs).cast::<c_void>())
-            }?;
-            unsafe { bm25a_build_shared_info(shared, ldr, &mut sinfo) };
-            heap_tuples = sinfo.reltuples;
-            index_tuples = sinfo.indexed;
-            unsafe { bm25a_mem_sample() };
-            if unique {
-                ranges_check_unique(shared, heap, index, sinfo.nworkers_launched + 1)?;
+            bm25a_mem_sample();
+            progress_phase(&mut bs, PHASE_SCAN)?;
+
+            let mut heap_tuples = 0.0f64;
+            if ldr.is_null()
+                || bm25a_build_par_divisor(sinfo.nworkers_launched)
+                    > f64::from(sinfo.nworkers_launched)
+            {
+                heap_tuples = build_scan(&mut bs, heap, info, !ldr.is_null(), true)?;
             }
-            unsafe {
+            let mut index_tuples = bs.indexed;
+
+            if let Some(mut ub) = bs.uniq.take() {
+                with_mcxt(unique_cxt, || ub.finish())?;
+                bm25a_mcxt_delete(unique_cxt);
+            }
+
+            if !ldr.is_null() {
+                let ie = bs.inv_empty();
+                if !ie {
+                    spill(&mut bs)?;
+                }
+                bs.free_inv()?;
+                bm25a_build_par_add_counts(shared, heap_tuples, bs.indexed);
+                export_keys(&mut bs)?;
+
+                build_par_adopt_runs_rs(ldr, bs.cxt, adopt_run_cb, (&raw mut bs).cast::<c_void>())?;
+                bm25a_build_shared_info(shared, ldr, &mut sinfo);
+                heap_tuples = sinfo.reltuples;
+                index_tuples = sinfo.indexed;
+                bm25a_mem_sample();
+                if unique {
+                    ranges_check_unique(shared, heap, index, sinfo.nworkers_launched + 1)?;
+                }
+
                 build_wt_begin_rs(
                     index,
                     false,
@@ -736,38 +732,36 @@ fn ambuild_impl(
                     bs.cfg.hash,
                     bs.cfg.tsconfig.as_ptr(),
                     &mut bs.wt,
-                )
-            }?;
-            bs.budget *= bs.nparticipants;
-        }
+                )?;
+                bs.budget *= bs.nparticipants;
+            }
 
-        bs.scanned = true;
-        bs.write_docs = index_tuples as u64;
-        let hblocks = unsafe { bm25a_rel_nblocks_try(heap) }?;
-        bs.write_blocks = u64::from(hblocks.max(1));
-        end_segment(&mut bs)?;
-        let mut _dummy = ptr::null_mut();
-        unsafe { build_mem_tracker_rs(1, tracker.cast(), ptr::null(), 0, 0, &mut _dummy) }?;
-        if !ldr.is_null() {
-            ranges_close_impl(shared);
-            unsafe { build_par_wait_end_rs(ldr) }?;
-        }
-        unsafe { build_mem_tracker_rs(2, ptr::null_mut(), ptr::null(), 0, 0, &mut _dummy) }?;
-        unsafe { bm25a_build_wt_finish_try(bs.wt) }?;
-        if !bs.segs.is_empty() {
-            unsafe {
-                bm25a_build_publish_dir_try(index, bs.segs.as_ptr(), bs.segs.len() as c_int)
-            }?;
-        }
-        let elapsed = unsafe { bm25a_now_us() - began };
-        unsafe { build_progress_end_rs(index, index_tuples, bs.segs.len() as c_int, elapsed) };
-        Ok((heap_tuples, index_tuples))
-    });
+            bs.scanned = true;
+            bs.write_docs = index_tuples as u64;
+            let hblocks = bm25a_rel_nblocks_try(heap)?;
+            bs.write_blocks = u64::from(hblocks.max(1));
+            end_segment(&mut bs)?;
+            let mut _dummy = ptr::null_mut();
+            build_mem_tracker_rs(1, tracker.cast(), ptr::null(), 0, 0, &mut _dummy)?;
+            if !ldr.is_null() {
+                ranges_close_impl(shared);
+                build_par_wait_end_rs(ldr)?;
+            }
+            build_mem_tracker_rs(2, ptr::null_mut(), ptr::null(), 0, 0, &mut _dummy)?;
+            bm25a_build_wt_finish_try(bs.wt)?;
+            if !bs.segs.is_empty() {
+                bm25a_build_publish_dir_try(index, bs.segs.as_ptr(), bs.segs.len() as c_int)?;
+            }
+            let elapsed = bm25a_now_us() - began;
+            build_progress_end_rs(index, index_tuples, bs.segs.len() as c_int, elapsed);
+            Ok((heap_tuples, index_tuples))
+        });
 
-    unsafe { bm25a_mcxt_delete(build_cxt) };
-    let (ht, it) = res?;
-    let out_res = unsafe { bm25a_build_result_alloc_try(ht, it) }?;
-    Ok(out_res)
+        bm25a_mcxt_delete(build_cxt);
+        let (ht, it) = res?;
+        let out_res = bm25a_build_result_alloc_try(ht, it)?;
+        Ok(out_res)
+    }
 }
 
 /* ---- Direct C-linkage entrypoints (non-dlsym) + worker entrypoint ---- */

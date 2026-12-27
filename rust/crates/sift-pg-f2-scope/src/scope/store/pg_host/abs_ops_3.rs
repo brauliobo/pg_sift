@@ -59,38 +59,38 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
     skip_all_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *sk_out = ptr::null_mut();
-    *q_out = ptr::null_mut();
-    *skip_all_out = false;
-    let mut pr: CColPred = unsafe { core::mem::zeroed() };
-    pr.col = lf;
-    pr.op = COLOP_IN;
-    pr.nvals = n as i32;
-    pr.vals = vals.cast();
-    let mut dt = ptr::null();
-    if has_mem {
-        crate::try_status!(unsafe { sift_pg_part_dict_load(rel, part, lf, &mut dt, err) });
-    }
-    let mut dc: *mut c_void = ptr::null_mut();
-    if !dt.is_null() {
-        let mut da_p2 = core::ptr::null_mut();
-        let mut da_u1: u64 = 0;
-        crate::try_status!(unsafe {
-            super::pg_storage::sift_f2s_pg_dict_pred_prepare(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *sk_out = ptr::null_mut();
+        *q_out = ptr::null_mut();
+        *skip_all_out = false;
+        let mut pr: CColPred = core::mem::zeroed();
+        pr.col = lf;
+        pr.op = COLOP_IN;
+        pr.nvals = n as i32;
+        pr.vals = vals.cast();
+        let mut dt = ptr::null();
+        if has_mem {
+            crate::try_status!(sift_pg_part_dict_load(rel, part, lf, &mut dt, err));
+        }
+        let mut dc: *mut c_void = ptr::null_mut();
+        if !dt.is_null() {
+            let mut da_p2 = core::ptr::null_mut();
+            let mut da_u1: u64 = 0;
+            crate::try_status!(super::pg_storage::sift_f2s_pg_dict_pred_prepare(
                 (&raw const pr).cast_mut().cast(),
                 dt.cast_mut().cast(),
                 &raw mut da_p2,
                 &raw mut da_u1,
                 err,
-            )
-        });
-        dc = da_p2;
-        if !dc.is_null() && da_u1 == 0 {
-            *skip_all_out = true;
-            return SiftStatus::Ok;
+            ));
+            dc = da_p2;
+            if !dc.is_null() && da_u1 == 0 {
+                *skip_all_out = true;
+                return SiftStatus::Ok;
+            }
         }
-    }
-    unsafe {
+
         host_try_copy(err, || {
             let mut ps: crate::shared::CSiftPredSet = core::mem::zeroed();
             ps.cx = ps_cx;

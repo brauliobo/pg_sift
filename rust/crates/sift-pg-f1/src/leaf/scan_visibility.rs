@@ -112,18 +112,18 @@ pub(crate) fn dv_key(seg_gen: u64, u: u32) -> u64 {
 }
 
 #[inline]
-pub(crate) unsafe fn hf_taken_add(delta: i64) {
+pub(crate) fn hf_taken_add(delta: i64) {
     unsafe { sift_col_hf_taken += delta };
 }
 
 #[inline]
-pub(crate) unsafe fn hf_ignore_tombs() -> bool {
+pub(crate) fn hf_ignore_tombs() -> bool {
     let q = unsafe { pg::isolation_flags() };
     q.2
 }
 
 #[inline]
-pub(crate) unsafe fn jitter() {
+pub(crate) fn jitter() {
     unsafe { pg::col_jitter() };
 }
 
@@ -133,12 +133,12 @@ pub(crate) unsafe fn vis_reset_pages(src: *mut crate::abi::src::SiftColSourceC) 
 }
 
 #[inline]
-pub(crate) unsafe fn cpu_active() -> c_int {
+pub(crate) fn cpu_active() -> c_int {
     unsafe { i32::from_ne_bytes([sift_cpu[0], sift_cpu[1], sift_cpu[2], sift_cpu[3]]) }
 }
 
 #[inline]
-pub(crate) unsafe fn test_no_roots() -> bool {
+pub(crate) fn test_no_roots() -> bool {
     unsafe { sift_test_no_roots }
 }
 
@@ -170,7 +170,7 @@ pub(crate) unsafe fn chunk_mcxt(p: *const c_void) -> *mut HostMemCtx {
 }
 
 #[inline]
-pub(crate) unsafe fn gkept_stat_bump(idx: usize) {
+pub(crate) fn gkept_stat_bump(idx: usize) {
     #[cfg(feature = "testing")]
     if idx < 4 {
         unsafe { crate::leaf::rollup_callbacks::sift_col_gkept_stat[idx] += 1 };
@@ -274,7 +274,7 @@ pub(crate) unsafe fn sr_ahead_attach(
 }
 
 #[inline]
-pub(crate) unsafe fn gkept_register() {
+pub(crate) fn gkept_register() {
     unsafe { pg::register_kept() };
 }
 
@@ -362,9 +362,7 @@ pub(crate) unsafe fn cunit_find_rows_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::try_status!(unsafe { crate::leaf::segment_callbacks::ensure_keyed_body(v, err) });
-    unsafe {
-        *out = crate::core::unit_read::sift_cunit_find_rows(v, sb, tids, n, rows);
-    }
+    unsafe { *out = crate::core::unit_read::sift_cunit_find_rows(v, sb, tids, n, rows) };
     SiftStatus::Ok
 }
 
@@ -456,12 +454,14 @@ pub(crate) unsafe fn hf_deleted_pg_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if unsafe { hf_ignore_tombs() } {
+    if hf_ignore_tombs() {
         unsafe { *out = false };
         return SiftStatus::Ok;
     }
-    unsafe { sift_col_hf_asked += i64::from(nblocks) };
-    unsafe { hf_tomb_call(src_p, first, nblocks, mask.cast_const(), true, out, err) }
+    unsafe {
+        sift_col_hf_asked += i64::from(nblocks);
+        hf_tomb_call(src_p, first, nblocks, mask.cast_const(), true, out, err)
+    }
 }
 
 unsafe fn hf_tomb_call(
@@ -473,9 +473,10 @@ unsafe fn hf_tomb_call(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let src = unsafe { &mut *src_p };
-    if write_mask {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let src = &mut *src_p;
+        if write_mask {
             crate::guard::run_ffi(err, || {
                 sift_rs_f1_tomb_deleted_blocks(
                     src.hflog.cast(),
@@ -487,9 +488,7 @@ unsafe fn hf_tomb_call(
                     out,
                 )
             })
-        }
-    } else {
-        unsafe {
+        } else {
             crate::guard::run_ffi(err, || {
                 sift_rs_f1_tomb_deleted_in(
                     src.hflog.cast(),

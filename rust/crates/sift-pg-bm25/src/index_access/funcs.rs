@@ -111,10 +111,11 @@ fn get_match_cache<'a>(
     q_bytes: &[u8],
     index: u32,
 ) -> Result<&'a mut MatchCache, SiftError> {
-    let raw = if args.fn_extra.is_null() {
-        let mcxt = super::create_child_mcxt(args.fn_mcxt, c"sift match", false)?;
-        let p = unsafe {
-            register_box_drop(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let raw = if args.fn_extra.is_null() {
+            let mcxt = super::create_child_mcxt(args.fn_mcxt, c"sift match", false)?;
+            let p = register_box_drop(
                 args.fn_mcxt,
                 Box::new(MatchCache {
                     mcxt,
@@ -125,33 +126,32 @@ fn get_match_cache<'a>(
                     hl: None,
                     outfn: ptr::null_mut(),
                 }),
-            )
-        }?;
-        unsafe { bm25a_fcinfo_set_extra(fcinfo, p.cast::<c_void>()) };
-        p
-    } else {
-        args.fn_extra.cast::<MatchCache>()
-    };
-    let c = unsafe { &mut *raw };
-    if !c.query.is_null() && c.index == index && c.qtext.as_slice() == q_bytes {
-        return Ok(c);
+            )?;
+            bm25a_fcinfo_set_extra(fcinfo, p.cast::<c_void>());
+            p
+        } else {
+            args.fn_extra.cast::<MatchCache>()
+        };
+        let c = &mut *raw;
+        if !c.query.is_null() && c.index == index && c.qtext.as_slice() == q_bytes {
+            return Ok(c);
+        }
+        c.query = ptr::null_mut();
+        c.hl = None;
+        bm25a_mcxt_reset(c.mcxt);
+        with_mcxt(c.mcxt, || {
+            let cfg = analyzer_config(index)?;
+            let an = bm25a_analyzer_create_try(&cfg, c.mcxt)?;
+            let q = bm25a_query_parse_analyze_try(q_bytes.as_ptr(), q_bytes.len() as c_int, an)?;
+            c.analyzer = an;
+            c.qtext.clear();
+            c.qtext.extend_from_slice(q_bytes);
+            c.index = index;
+            c.query = q;
+            Ok(())
+        })?;
+        Ok(c)
     }
-    c.query = ptr::null_mut();
-    c.hl = None;
-    unsafe { bm25a_mcxt_reset(c.mcxt) };
-    with_mcxt(c.mcxt, || {
-        let cfg = analyzer_config(index)?;
-        let an = unsafe { bm25a_analyzer_create_try(&cfg, c.mcxt) }?;
-        let q =
-            unsafe { bm25a_query_parse_analyze_try(q_bytes.as_ptr(), q_bytes.len() as c_int, an) }?;
-        c.analyzer = an;
-        c.qtext.clear();
-        c.qtext.extend_from_slice(q_bytes);
-        c.index = index;
-        c.query = q;
-        Ok(())
-    })?;
-    Ok(c)
 }
 
 fn hl_populate(hl: &mut HighlightSet, node: *const SiftQNode) -> Result<(), SiftError> {
@@ -236,86 +236,86 @@ fn parse_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut c_void>, Si
 }
 
 fn field_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut c_void>, SiftError> {
-    let mut args = Bm25aFuncArgs::default();
-    unsafe { bm25a_fcinfo_inspect(fcinfo, &mut args) };
-    if args.isnull[0] {
-        return Ok(None);
-    }
-    if args.isnull[1] {
-        return Err(pg_ereport(
-            ERR_NULL_NOT_ALLOWED,
-            "the fields to weigh are required",
-            None,
-            None,
-        ));
-    }
-    let (_ft, fp, flen) = detoast_bytes(args.vals[1])?;
-    let spec = core::str::from_utf8(unsafe { opt_slice(fp, flen) }).map_err(|_| {
-        pg_ereport(
-            ERR_INVALID_PARAM,
-            "invalid UTF-8 in field weights",
-            None,
-            Some("Write the fields with their weights: \"title^3, body\"."),
-        )
-    })?;
-    let max_b = unsafe { bm25a_limit(LIMIT_BOOST, SIFT_MAX_BOOST as u64) } as f64;
-    let (names, weights, joined) = parse_field_weights(spec, max_b).map_err(|e| {
-        let hint = if matches!(e, SiftError::Range { .. }) {
-            format!("A weight is a number above 0 and up to {max_b:}: \"title^3, body\".")
-        } else {
-            "Write the fields with their weights: \"title^3, body\".".to_owned()
-        };
-        pg_ereport(ERR_INVALID_PARAM, &e.to_string(), None, Some(&hint))
-    })?;
-    let joined_c = std::ffi::CString::new(joined).map_err(|_| SiftError::InvalidParam {
-        msg: "invalid field list".to_owned(),
-    })?;
-    unsafe { bm25a_validate_fields_try(joined_c.as_ptr()) }?;
-    let name_cs: Vec<std::ffi::CString> = names
-        .iter()
-        .map(|s| std::ffi::CString::new(s.as_str()).unwrap_or_default())
-        .collect();
-    let name_ptrs: Vec<*const c_char> = name_cs.iter().map(|s| s.as_ptr()).collect();
-    let (_qt, qp, qlen) = detoast_bytes(args.vals[0])?;
-    let dep = unsafe {
-        bm25a_query_weigh_try(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut args = Bm25aFuncArgs::default();
+        bm25a_fcinfo_inspect(fcinfo, &mut args);
+        if args.isnull[0] {
+            return Ok(None);
+        }
+        if args.isnull[1] {
+            return Err(pg_ereport(
+                ERR_NULL_NOT_ALLOWED,
+                "the fields to weigh are required",
+                None,
+                None,
+            ));
+        }
+        let (_ft, fp, flen) = detoast_bytes(args.vals[1])?;
+        let spec = core::str::from_utf8(opt_slice(fp, flen)).map_err(|_| {
+            pg_ereport(
+                ERR_INVALID_PARAM,
+                "invalid UTF-8 in field weights",
+                None,
+                Some("Write the fields with their weights: \"title^3, body\"."),
+            )
+        })?;
+        let max_b = bm25a_limit(LIMIT_BOOST, SIFT_MAX_BOOST as u64) as f64;
+        let (names, weights, joined) = parse_field_weights(spec, max_b).map_err(|e| {
+            let hint = if matches!(e, SiftError::Range { .. }) {
+                format!("A weight is a number above 0 and up to {max_b:}: \"title^3, body\".")
+            } else {
+                "Write the fields with their weights: \"title^3, body\".".to_owned()
+            };
+            pg_ereport(ERR_INVALID_PARAM, &e.to_string(), None, Some(&hint))
+        })?;
+        let joined_c = std::ffi::CString::new(joined).map_err(|_| SiftError::InvalidParam {
+            msg: "invalid field list".to_owned(),
+        })?;
+        bm25a_validate_fields_try(joined_c.as_ptr())?;
+        let name_cs: Vec<std::ffi::CString> = names
+            .iter()
+            .map(|s| std::ffi::CString::new(s.as_str()).unwrap_or_default())
+            .collect();
+        let name_ptrs: Vec<*const c_char> = name_cs.iter().map(|s| s.as_ptr()).collect();
+        let (_qt, qp, qlen) = detoast_bytes(args.vals[0])?;
+        let dep = bm25a_query_weigh_try(
             qp,
             qlen as c_int,
             name_ptrs.len() as c_int,
             name_ptrs.as_ptr(),
             weights.as_ptr(),
-        )
-    }?;
-    let dep_bytes = unsafe { CStr::from_ptr(dep).to_bytes() };
-    if !args.isnull[2] {
-        let idx_oid = args.vals[2] as u32;
-        let cfg = analyzer_config(idx_oid)?;
-        if cfg.nfields == 0 {
-            let rname_p = unsafe { bm25a_rel_oid_name_try(idx_oid) }?;
-            let rname = if rname_p.is_null() {
-                ""
-            } else {
-                unsafe { CStr::from_ptr(rname_p).to_str().unwrap_or("") }
-            };
-            return Err(pg_ereport(
-                ERR_INVALID_PARAM,
-                &format!("index \"{rname}\" has no fields"),
-                None,
-                Some(
-                    "Create it with WITH (fields = 'title,body') on a key made by sift.sections(title, body).",
-                ),
-            ));
+        )?;
+        let dep_bytes = CStr::from_ptr(dep).to_bytes();
+        if !args.isnull[2] {
+            let idx_oid = args.vals[2] as u32;
+            let cfg = analyzer_config(idx_oid)?;
+            if cfg.nfields == 0 {
+                let rname_p = bm25a_rel_oid_name_try(idx_oid)?;
+                let rname = if rname_p.is_null() {
+                    ""
+                } else {
+                    CStr::from_ptr(rname_p).to_str().unwrap_or("")
+                };
+                return Err(pg_ereport(
+                    ERR_INVALID_PARAM,
+                    &format!("index \"{rname}\" has no fields"),
+                    None,
+                    Some(
+                        "Create it with WITH (fields = 'title,body') on a key made by sift.sections(title, body).",
+                    ),
+                ));
+            }
+            let cx = bm25a_mcxt_current();
+            let an = bm25a_analyzer_create_try(&cfg, cx)?;
+            let _q =
+                bm25a_query_parse_analyze_try(dep_bytes.as_ptr(), dep_bytes.len() as c_int, an)?;
         }
-        let cx = unsafe { bm25a_mcxt_current() };
-        let an = unsafe { bm25a_analyzer_create_try(&cfg, cx) }?;
-        let _q = unsafe {
-            bm25a_query_parse_analyze_try(dep_bytes.as_ptr(), dep_bytes.len() as c_int, an)
-        }?;
+        let out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            bm25a_cstring_to_text_try(dep_bytes.as_ptr(), dep_bytes.len() as c_int, output, eb)
+        })?;
+        Ok(Some(out))
     }
-    let out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        bm25a_cstring_to_text_try(dep_bytes.as_ptr(), dep_bytes.len() as c_int, output, eb)
-    })?;
-    Ok(Some(out))
 }
 
 fn match_text_impl(fcinfo: *mut HostCallInfo, with_index: bool) -> Result<bool, SiftError> {

@@ -386,13 +386,13 @@ pub(crate) unsafe fn MemoryContextAllocZero(
 }
 
 #[inline]
-pub(crate) unsafe fn palloc(size: usize) -> *mut c_void {
+pub(crate) fn palloc(size: usize) -> *mut c_void {
     unsafe { crate::pg::server::MemoryContextAlloc(crate::pg::externs::CurrentMemoryContext, size) }
 }
 
 #[inline]
 #[allow(non_snake_case)]
-pub(crate) unsafe fn makeConst(
+pub(crate) fn makeConst(
     consttype: u32,
     consttypmod: i32,
     constcollid: u32,
@@ -459,9 +459,9 @@ pub(crate) unsafe fn shm_mq_receive(
 
 /// Unpacks a PostgreSQL 5-character SQLSTATE code into a `palloc`'d NUL-terminated string.
 #[inline]
-pub(crate) unsafe fn unpack_sql_state(sql_state: c_int) -> *mut c_char {
+pub(crate) fn unpack_sql_state(sql_state: c_int) -> *mut c_char {
     let mut code = sql_state as u32;
-    let buf = unsafe { palloc(6) }.cast::<u8>();
+    let buf = palloc(6).cast::<u8>();
     for i in 0..5 {
         unsafe { *buf.add(i) = ((code & 0x3F) as u8).wrapping_add(b'0') };
         code >>= 6;
@@ -471,17 +471,17 @@ pub(crate) unsafe fn unpack_sql_state(sql_state: c_int) -> *mut c_char {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_rel_must_exist(relid: u32) -> u32 {
+pub(crate) fn sift_rel_must_exist(relid: u32) -> u32 {
     unsafe { bm25a_rel_must_exist(relid) }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_relid_is_sift_table(relid: u32) -> bool {
+pub(crate) fn sift_relid_is_sift_table(relid: u32) -> bool {
     unsafe { bm25a_relid_is_sift_table(relid) }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_vacuum_delay_point() {
+pub(crate) fn sift_vacuum_delay_point() {
     unsafe { vacuum_delay_point(false) };
 }
 

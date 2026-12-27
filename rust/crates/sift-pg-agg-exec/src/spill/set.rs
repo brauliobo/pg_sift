@@ -11,7 +11,7 @@ use core::ptr;
 
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_free};
+use crate::c_host::{sift_host_buffile_close, sift_host_buffile_create_temp};
 
 use crate::consts::SIFT_SPILL_MIN_PARTS;
 const SIFT_SPILL_CHECK_EVERY: u32 = 1024;
@@ -239,62 +239,62 @@ pub(crate) unsafe fn spill_put(
     len: u32,
     check_int: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `p` is valid.
-    let s = unsafe { &mut *p.cast::<RsSpillSet>() };
-    s.ops = s.ops.wrapping_add(1);
-    // SAFETY: `check_int` is writable.
-    unsafe { *check_int = s.ops.is_multiple_of(SIFT_SPILL_CHECK_EVERY) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &mut *p.cast::<RsSpillSet>();
+        s.ops = s.ops.wrapping_add(1);
+        *check_int = s.ops.is_multiple_of(SIFT_SPILL_CHECK_EVERY);
 
-    let mut hdr = [0u8; SPILL_HDR_MAX];
-    let mut hn = 1usize;
-    hdr[0] = (u8::from(tag != 0)) | ((len.min(SPILL_LONG) as u8) << 1);
-    if len >= SPILL_LONG {
-        hdr[hn..hn + 4].copy_from_slice(&len.to_ne_bytes());
-        hn += 4;
-    }
-    if tag != 0 {
-        hdr[hn..hn + 8].copy_from_slice(&tag.to_ne_bytes());
-        hn += 8;
-    }
-
-    let slot_idx = (part as usize) % SPILL_STAGE_SLOTS;
-    if s.stage[slot_idx].is_none() {
-        s.stage[slot_idx] = Some(SpillStage {
-            part,
-            used: 0,
-            bytes: Box::new([0u8; SPILL_STAGE_BYTES]),
-        });
-    }
-    let len_u = len as usize;
-    let need_flush = match &s.stage[slot_idx] {
-        Some(b) => {
-            b.part != part
-                || len_u > SPILL_STAGE_BYTES - hn
-                || b.used + hn + len_u > SPILL_STAGE_BYTES
+        let mut hdr = [0u8; SPILL_HDR_MAX];
+        let mut hn = 1usize;
+        hdr[0] = (u8::from(tag != 0)) | ((len.min(SPILL_LONG) as u8) << 1);
+        if len >= SPILL_LONG {
+            hdr[hn..hn + 4].copy_from_slice(&len.to_ne_bytes());
+            hn += 4;
         }
-        None => false,
-    };
-    if need_flush {
-        s.flush_slot(slot_idx)?;
-    }
-    if len_u > SPILL_STAGE_BYTES - hn {
-        if let Some(b) = &mut s.stage[slot_idx] {
+        if tag != 0 {
+            hdr[hn..hn + 8].copy_from_slice(&tag.to_ne_bytes());
+            hn += 8;
+        }
+
+        let slot_idx = (part as usize) % SPILL_STAGE_SLOTS;
+        if s.stage[slot_idx].is_none() {
+            s.stage[slot_idx] = Some(SpillStage {
+                part,
+                used: 0,
+                bytes: Box::new([0u8; SPILL_STAGE_BYTES]),
+            });
+        }
+        let len_u = len as usize;
+        let need_flush = match &s.stage[slot_idx] {
+            Some(b) => {
+                b.part != part
+                    || len_u > SPILL_STAGE_BYTES - hn
+                    || b.used + hn + len_u > SPILL_STAGE_BYTES
+            }
+            None => false,
+        };
+        if need_flush {
+            s.flush_slot(slot_idx)?;
+        }
+        if len_u > SPILL_STAGE_BYTES - hn {
+            if let Some(b) = &mut s.stage[slot_idx] {
+                b.part = part;
+            }
+            s.write_part(part, &hdr[..hn], bytes, len_u)?;
+        } else if let Some(b) = &mut s.stage[slot_idx] {
             b.part = part;
+            b.bytes[b.used..b.used + hn].copy_from_slice(&hdr[..hn]);
+            if len_u > 0 {
+                let src = core::slice::from_raw_parts(bytes, len_u);
+                b.bytes[b.used + hn..b.used + hn + len_u].copy_from_slice(src);
+            }
+            b.used += hn + len_u;
         }
-        s.write_part(part, &hdr[..hn], bytes, len_u)?;
-    } else if let Some(b) = &mut s.stage[slot_idx] {
-        b.part = part;
-        b.bytes[b.used..b.used + hn].copy_from_slice(&hdr[..hn]);
-        if len_u > 0 {
-            // SAFETY: `bytes` covers `len_u` readable bytes.
-            let src = unsafe { core::slice::from_raw_parts(bytes, len_u) };
-            b.bytes[b.used + hn..b.used + hn + len_u].copy_from_slice(src);
-        }
-        b.used += hn + len_u;
+        s.nrec[part as usize] += 1;
+        s.nbytes[part as usize] += (hn + len_u) as u64;
+        Ok(())
     }
-    s.nrec[part as usize] += 1;
-    s.nbytes[part as usize] += (hn + len_u) as u64;
-    Ok(())
 }
 
 pub(crate) unsafe fn spill_flush(p: *mut c_void) -> Result<(), sift_host::SiftError> {
@@ -311,23 +311,22 @@ pub(crate) unsafe fn spill_flush(p: *mut c_void) -> Result<(), sift_host::SiftEr
 }
 
 pub(crate) unsafe fn spill_rewind(p: *mut c_void, part: u32) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `p` is valid.
-    let s = unsafe { &mut *p.cast::<RsSpillSet>() };
-    let slot_idx = (part as usize) % SPILL_STAGE_SLOTS;
-    if s.stage[slot_idx].as_ref().is_some_and(|b| b.part == part)
-        && let Some(b) = s.stage[slot_idx].take()
-        && b.used > 0
-    {
-        s.write_part(b.part, &b.bytes[..b.used], ptr::null(), 0)?;
-    }
-    let bf = s.file[part as usize];
-    if !bf.is_null() {
-        // SAFETY: seeks `bf` to start inside `SIFT_HOST_TRY`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &mut *p.cast::<RsSpillSet>();
+        let slot_idx = (part as usize) % SPILL_STAGE_SLOTS;
+        if s.stage[slot_idx].as_ref().is_some_and(|b| b.part == part)
+            && let Some(b) = s.stage[slot_idx].take()
+            && b.used > 0
+        {
+            s.write_part(b.part, &b.bytes[..b.used], ptr::null(), 0)?;
+        }
+        let bf = s.file[part as usize];
+        if !bf.is_null() {
             rewind_file(bf)?;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Reads the next record from partition `part` (`spill_get`).
@@ -367,77 +366,63 @@ pub(crate) unsafe fn spill_get(
     found_out: *mut bool,
     check_int: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `p` is valid.
-    let s = unsafe { &mut *p.cast::<RsSpillSet>() };
-    s.ops = s.ops.wrapping_add(1);
-    // SAFETY: `check_int` and `found_out` are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let s = &mut *p.cast::<RsSpillSet>();
+        s.ops = s.ops.wrapping_add(1);
+
         *check_int = s.ops.is_multiple_of(SIFT_SPILL_CHECK_EVERY);
         *found_out = false;
-    }
-    let bf = s.file[part as usize];
-    if bf.is_null() {
-        return Ok(());
-    }
-    let mut first = 0u8;
-    let mut nread = 0usize;
-    // SAFETY: reads 1 byte with EOF allowed inside `SIFT_HOST_TRY`.
-    unsafe { buffile_read_maybe_eof(bf, &mut first, 1, true, &mut nread) }?;
-    if nread == 0 {
-        return Ok(());
-    }
-    let mut n = u32::from(first >> 1);
-    if n == SPILL_LONG {
-        let mut lb = [0u8; 4];
-        // SAFETY: reads 4-byte length.
-        unsafe { read_bytes(bf, lb.as_mut_ptr(), 4) }?;
-        n = u32::from_ne_bytes(lb);
-    }
-    let mut tag = 0u64;
-    if (first & 1) != 0 {
-        let mut tb = [0u8; 8];
-        // SAFETY: reads 8-byte tag.
-        unsafe { read_bytes(bf, tb.as_mut_ptr(), 8) }?;
-        tag = u64::from_ne_bytes(tb);
-    }
-    // SAFETY: `tag_out` is writable.
-    unsafe { *tag_out = tag };
 
-    // SAFETY: reads `*cap_io` and `*buf_io`.
-    let cur_cap = unsafe { *cap_io };
-    if n > cur_cap {
-        let ncap = u64::from(n)
-            .max(u64::from(cur_cap).saturating_mul(2))
-            .min(u64::from(u32::MAX)) as usize;
-        // SAFETY: frees previous record buffer if any.
-        let old_buf = unsafe { *buf_io };
-        if !old_buf.is_null() {
-            // SAFETY: `old_buf` is a PG allocation owned by caller.
-            unsafe { sift_host_free(old_buf) };
+        let bf = s.file[part as usize];
+        if bf.is_null() {
+            return Ok(());
         }
-        // SAFETY: resets caller buffer pointers before allocating.
-        unsafe {
+        let mut first = 0u8;
+        let mut nread = 0usize;
+        buffile_read_maybe_eof(bf, &mut first, 1, true, &mut nread)?;
+        if nread == 0 {
+            return Ok(());
+        }
+        let mut n = u32::from(first >> 1);
+        if n == SPILL_LONG {
+            let mut lb = [0u8; 4];
+            read_bytes(bf, lb.as_mut_ptr(), 4)?;
+            n = u32::from_ne_bytes(lb);
+        }
+        let mut tag = 0u64;
+        if (first & 1) != 0 {
+            let mut tb = [0u8; 8];
+            read_bytes(bf, tb.as_mut_ptr(), 8)?;
+            tag = u64::from_ne_bytes(tb);
+        }
+        *tag_out = tag;
+
+        let cur_cap = *cap_io;
+        if n > cur_cap {
+            let ncap = u64::from(n)
+                .max(u64::from(cur_cap).saturating_mul(2))
+                .min(u64::from(u32::MAX)) as usize;
+            let old_buf = *buf_io;
+            sift_pg_base::guard::free_opt(old_buf);
+
             *buf_io = ptr::null_mut();
             *cap_io = 0;
-        }
-        // SAFETY: allocates huge buffer inside `s.cx`.
-        let nb = unsafe { crate::abi::vec::allocate(s.cx, ncap, 8, false)? }.cast::<u8>();
-        // SAFETY: stores new buffer and capacity.
-        unsafe {
+
+            let nb = crate::abi::vec::allocate(s.cx, ncap, 8, false)?.cast::<u8>();
+
             *buf_io = nb;
             *cap_io = ncap as u32;
         }
-    }
-    if n > 0 {
-        // SAFETY: reads `n` bytes into `*buf_io`.
-        unsafe { read_bytes(bf, *buf_io, n as usize) }?;
-    }
-    // SAFETY: writes `len_out` and `found_out`.
-    unsafe {
+        if n > 0 {
+            read_bytes(bf, *buf_io, n as usize)?;
+        }
+
         *len_out = n;
         *found_out = true;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Drops partition `part` (`sift_rs_spill_drop_part`).

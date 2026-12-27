@@ -389,9 +389,8 @@ pub(crate) unsafe fn sift_scan_pg_gran_stat(s: *mut sift_abi::HostF2Scan, field:
 }
 
 #[inline]
-pub(crate) unsafe fn sift_scan_pg_stat(field: c_int, add: u64) {
-    // SAFETY: updates test counter array.
-    unsafe { super::op_dispatch::scan_pg_stat(field, add) };
+pub(crate) fn sift_scan_pg_stat(field: c_int, add: u64) {
+    super::op_dispatch::scan_pg_stat(field, add);
 }
 
 pub(crate) use super::op_dispatch::scan_pdel_has as sift_scan_pg_pdel_has;

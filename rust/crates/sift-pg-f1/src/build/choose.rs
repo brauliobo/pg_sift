@@ -215,20 +215,19 @@ pub unsafe extern "C" fn sift_rs_pick_sim_finish(
     cost: *const BtCostsC,
     out: *mut PickSimResultC,
 ) {
-    // SAFETY: `sim` was created by `sift_rs_pick_sim_new` and is consumed here.
-    let s = unsafe { Box::from_raw(sim) };
-    // SAFETY: `cost` and `out` are valid non-null pointers.
-    let c = unsafe { &*cost };
-    let scale = f64::from(s.mask) + 1.0;
-    let random_reads = (s.rand_miss as f64) * scale;
-    let reads = random_reads + (s.seq_miss as f64) * scale;
-    let seq_blocks = reads - random_reads + f64::from(bt_blocks);
-    let btree_us = (random_reads * c.random_us
-        + seq_blocks * c.seq_us
-        + (s.entries as f64) * COLB_BTREE_ROW_US)
-        / degree;
-    // SAFETY: `out` is valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let s = Box::from_raw(sim);
+        let c = &*cost;
+        let scale = f64::from(s.mask) + 1.0;
+        let random_reads = (s.rand_miss as f64) * scale;
+        let reads = random_reads + (s.seq_miss as f64) * scale;
+        let seq_blocks = reads - random_reads + f64::from(bt_blocks);
+        let btree_us = (random_reads * c.random_us
+            + seq_blocks * c.seq_us
+            + (s.entries as f64) * COLB_BTREE_ROW_US)
+            / degree;
+
         *out = PickSimResultC {
             entries: s.entries,
             blocks: s.blocks,

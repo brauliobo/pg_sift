@@ -109,19 +109,19 @@ unsafe fn f1_init_rel_impl(
     defs: *const SiftColDef,
     names: *mut *mut c_char,
 ) -> Result<(), SiftError> {
-    let (view, building, relid, top_xid) = unsafe { relops_init_prepare_rs(index, r, names)? };
-    let pagg = unsafe { &mut *view.pagg };
-    if !pagg.skipped.is_null() && relid == building {
-        let said = unsafe { &mut *ROLLUP_SAID.0.get() };
-        if !(said.relid == building && said.xid == top_xid) {
-            said.relid = building;
-            said.xid = top_xid;
-            let meta = unsafe { rel_meta_info(index)? };
-            let nm = unsafe { CStr::from_ptr(meta.name) }.to_str().unwrap_or("");
-            let sk = unsafe { CStr::from_ptr(pagg.skipped) }
-                .to_str()
-                .unwrap_or("");
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (view, building, relid, top_xid) = relops_init_prepare_rs(index, r, names)?;
+        let pagg = &mut *view.pagg;
+        if !pagg.skipped.is_null() && relid == building {
+            let said = &mut *ROLLUP_SAID.0.get();
+            if !(said.relid == building && said.xid == top_xid) {
+                said.relid = building;
+                said.xid = top_xid;
+                let meta = rel_meta_info(index)?;
+                let nm = CStr::from_ptr(meta.name).to_str().unwrap_or("");
+                let sk = CStr::from_ptr(pagg.skipped).to_str().unwrap_or("");
+
                 pg_notice(
                     &format!("sift_col index \"{nm}\": left out of the rollups: {sk}"),
                     None,
@@ -129,25 +129,23 @@ unsafe fn f1_init_rel_impl(
                 )?;
             }
         }
-    }
 
-    pagg.minmax = view.cube_minmax;
-    pagg.key_table = view.key_table;
-    pagg.super_fan = view.superunit;
-    if view.nscope > 0 && u32::from(pagg.super_fan) >= SIFT_SUPER_MIN_FAN {
-        for d in 0..(pagg.ndims.max(0) as usize) {
-            let leaf = pagg.dim[d].leaf;
-            let ok = !pagg.dim[d].cal
-                && unsafe { crate::pagg::types::sift_cdsets_leaf_ok(view.schema, i32::from(leaf)) };
-            if (leaf as usize) < SIFT_COL_MAX_COLS {
-                pagg.dsets[leaf as usize] = ok;
+        pagg.minmax = view.cube_minmax;
+        pagg.key_table = view.key_table;
+        pagg.super_fan = view.superunit;
+        if view.nscope > 0 && u32::from(pagg.super_fan) >= SIFT_SUPER_MIN_FAN {
+            for d in 0..(pagg.ndims.max(0) as usize) {
+                let leaf = pagg.dim[d].leaf;
+                let ok = !pagg.dim[d].cal
+                    && crate::pagg::types::sift_cdsets_leaf_ok(view.schema, i32::from(leaf));
+                if (leaf as usize) < SIFT_COL_MAX_COLS {
+                    pagg.dsets[leaf as usize] = ok;
+                }
             }
         }
-    }
 
-    if view.ko_n > 2 {
-        return unsafe {
-            pg_error(
+        if view.ko_n > 2 {
+            return pg_error(
                 ERRCODE_FEATURE_NOT_SUPPORTED,
                 &format!(
                     "key_order lists {} columns, an index of format major 1 takes at most two",
@@ -155,163 +153,141 @@ unsafe fn f1_init_rel_impl(
                 ),
                 None,
                 Some("List 'group, key'."),
-            )
-        };
-    }
-    for i in 0..(view.ko_n.max(0) as usize).min(4) {
-        if view.ko_flags[i] != 0 {
-            return unsafe {
-                pg_error(
+            );
+        }
+        for i in 0..(view.ko_n.max(0) as usize).min(4) {
+            if view.ko_flags[i] != 0 {
+                return pg_error(
                     ERRCODE_FEATURE_NOT_SUPPORTED,
                     "key_order orders a column descending or with its NULLs first, which an index of format major 1 cannot",
                     None,
                     Some("Take DESC and NULLS FIRST out of key_order."),
-                )
-            };
+                );
+            }
         }
-    }
-    let n = view.ncols as usize;
-    if !view.ko_lead_str.is_null() {
-        for k in 0..2 {
-            let cptr = if k == 0 {
-                view.ko_lead_str
-            } else {
-                view.ko_last_str
-            };
-            if cptr.is_null() {
+        let n = view.ncols as usize;
+        if !view.ko_lead_str.is_null() {
+            for k in 0..2 {
+                let cptr = if k == 0 {
+                    view.ko_lead_str
+                } else {
+                    view.ko_last_str
+                };
+                if cptr.is_null() {
+                    continue;
+                }
+                let target = CStr::from_ptr(cptr).to_bytes();
+                let mut found = false;
+                for i in 0..n {
+                    if CStr::from_ptr(*names.add(i)).to_bytes() == target {
+                        found = true;
+                        break;
+                    }
+                }
+                if !found {
+                    let ts = core::str::from_utf8(target).unwrap_or("");
+                    let msg = cstr_of(&format!("column \"{ts}\" is not a column of the index"));
+                    return pg_option_err(c"key_order".as_ptr(), opt_str(index, 2), msg.as_ptr());
+                }
+            }
+        }
+
+        relops_init_specs_part2_rs(index, defs, names, view.schema, view.pagg)?;
+
+        if pagg.gorder_group > 0 {
+            let gidx = (pagg.gorder_group - 1) as usize;
+            if (*defs.add(gidx)).attno == 1 {
+                for i in 0..n {
+                    if (*defs.add(i)).attno == 2 && pagg.glayout[i] == SIFT_CGORD_OL_AUTO {
+                        pagg.glayout[i] = SIFT_CGORD_OL_WHOLE;
+                    }
+                }
+            }
+        }
+
+        for i in 0..n {
+            if !pagg.hll[i] {
                 continue;
             }
-            let target = unsafe { CStr::from_ptr(cptr) }.to_bytes();
-            let mut found = false;
-            for i in 0..n {
-                if unsafe { CStr::from_ptr(*names.add(i)) }.to_bytes() == target {
-                    found = true;
-                    break;
-                }
+            let attno = (*defs.add(i)).attno;
+            let col_name = CStr::from_ptr(*names.add(i)).to_str().unwrap_or("");
+            let r_at = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: index).try_run()?;
+            let typid = r_at.u32s_0;
+            let det_coll = r_at.b1;
+            let ok_type = matches!(
+                typid,
+                INT2OID
+                    | INT4OID
+                    | INT8OID
+                    | DATEOID
+                    | TIMESTAMPOID
+                    | TIMESTAMPTZOID
+                    | TEXTOID
+                    | VARCHAROID
+                    | UUIDOID
+            );
+            if !ok_type {
+                let r_tp = pg_leaf!(RootFormat; i32s_0: 0, u32s_0: typid).try_run()?;
+                let tname = CStr::from_ptr(r_tp.p1.cast()).to_str().unwrap_or("");
+                let msg = cstr_of(&format!(
+                    "\"{col_name}\" is a {tname} column, whose hash a unit cannot compute (char(n) and name hash differently from text)"
+                ));
+                return pg_option_err(c"hll_columns".as_ptr(), opt_str(index, 3), msg.as_ptr());
             }
-            if !found {
-                let ts = core::str::from_utf8(target).unwrap_or("");
-                let msg = cstr_of(&format!("column \"{ts}\" is not a column of the index"));
-                return unsafe {
-                    pg_option_err(c"key_order".as_ptr(), opt_str(index, 2), msg.as_ptr())
-                };
+            if (typid == TEXTOID || typid == VARCHAROID) && !det_coll {
+                let msg = cstr_of(&format!(
+                    "\"{col_name}\" has a nondeterministic collation, whose hash is not that of its bytes"
+                ));
+                return pg_option_err(c"hll_columns".as_ptr(), opt_str(index, 3), msg.as_ptr());
             }
-        }
-    }
-
-    unsafe { relops_init_specs_part2_rs(index, defs, names, view.schema, view.pagg)? };
-
-    if pagg.gorder_group > 0 {
-        let gidx = (pagg.gorder_group - 1) as usize;
-        if unsafe { (*defs.add(gidx)).attno } == 1 {
-            for i in 0..n {
-                if unsafe { (*defs.add(i)).attno } == 2 && pagg.glayout[i] == SIFT_CGORD_OL_AUTO {
-                    pagg.glayout[i] = SIFT_CGORD_OL_WHOLE;
-                }
-            }
-        }
-    }
-
-    for i in 0..n {
-        if !pagg.hll[i] {
-            continue;
-        }
-        let attno = unsafe { (*defs.add(i)).attno };
-        let col_name = unsafe { CStr::from_ptr(*names.add(i)) }
-            .to_str()
-            .unwrap_or("");
-        let mut r_at = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: index);
-        unsafe { r_at.try_call()? };
-        let typid = r_at.u32s_0;
-        let det_coll = r_at.b1;
-        let ok_type = matches!(
-            typid,
-            INT2OID
-                | INT4OID
-                | INT8OID
-                | DATEOID
-                | TIMESTAMPOID
-                | TIMESTAMPTZOID
-                | TEXTOID
-                | VARCHAROID
-                | UUIDOID
-        );
-        if !ok_type {
-            let mut r_tp = pg_leaf!(RootFormat; i32s_0: 0, u32s_0: typid);
-            unsafe { r_tp.try_call()? };
-            let tname = unsafe { CStr::from_ptr(r_tp.p1.cast()) }
-                .to_str()
-                .unwrap_or("");
-            let msg = cstr_of(&format!(
-                "\"{col_name}\" is a {tname} column, whose hash a unit cannot compute (char(n) and name hash differently from text)"
-            ));
-            return unsafe {
-                pg_option_err(c"hll_columns".as_ptr(), opt_str(index, 3), msg.as_ptr())
-            };
-        }
-        if (typid == TEXTOID || typid == VARCHAROID) && !det_coll {
-            let msg = cstr_of(&format!(
-                "\"{col_name}\" has a nondeterministic collation, whose hash is not that of its bytes"
-            ));
-            return unsafe {
-                pg_option_err(c"hll_columns".as_ptr(), opt_str(index, 3), msg.as_ptr())
-            };
-        }
-        if pagg.set[i] && pagg.keyauto {
-            pagg.set[i] = false;
-            pagg.pres[i] = false;
-        } else if pagg.set[i] {
-            let msg = cstr_of(&format!(
-                "\"{col_name}\" is in key_columns, which keeps its distinct keys exactly"
-            ));
-            return unsafe {
-                pg_option_err(c"hll_columns".as_ptr(), opt_str(index, 3), msg.as_ptr())
-            };
-        }
-    }
-
-    let sc = unsafe { &*view.schema };
-    for (i, col) in unsafe { sift_pg_base::guard::opt_slice(sc.cols, n) }
-        .iter()
-        .enumerate()
-    {
-        if pagg.count[i] && col.store != SIFT_COLS_STR {
-            let nm = unsafe { CStr::from_ptr(*names.add(i)) }
-                .to_str()
-                .unwrap_or("");
-            let msg = cstr_of(&format!("\"{nm}\" is not a text column"));
-            return unsafe {
-                pg_option_err(c"count_columns".as_ptr(), opt_str(index, 4), msg.as_ptr())
-            };
-        }
-    }
-    pagg.dict_hash = view.dict_lookup != SIFT_COL_DICT_OFF;
-    for i in 0..n {
-        pagg.lookup[i] = view.dict_lookup == SIFT_COL_DICT_ON
-            || pagg.count[i]
-            || (view.dict_lookup == SIFT_COL_DICT_AUTO && (pagg.set[i] || pagg.point_tid[i]));
-    }
-    for a in 1..=(view.natts as usize) {
-        let is_ret = unsafe { *view.ret.add(a) };
-        if is_ret && view.dict_lookup == SIFT_COL_DICT_AUTO {
-            let fid = unsafe { *view.first.add(a) } as usize;
-            if fid < SIFT_COL_MAX_COLS {
-                pagg.lookup[fid] = true;
+            if pagg.set[i] && pagg.keyauto {
+                pagg.set[i] = false;
+                pagg.pres[i] = false;
+            } else if pagg.set[i] {
+                let msg = cstr_of(&format!(
+                    "\"{col_name}\" is in key_columns, which keeps its distinct keys exactly"
+                ));
+                return pg_option_err(c"hll_columns".as_ptr(), opt_str(index, 3), msg.as_ptr());
             }
         }
-    }
-    if !view.count_cols_off {
-        for (i, col) in unsafe { sift_pg_base::guard::opt_slice(sc.cols, n) }
+
+        let sc = &*view.schema;
+        for (i, col) in sift_pg_base::guard::opt_slice(sc.cols, n)
             .iter()
             .enumerate()
         {
-            if col.store == SIFT_COLS_STR && col.col_type == SIFT_COLT_TEXT && pagg.lookup[i] {
-                pagg.count[i] = true;
+            if pagg.count[i] && col.store != SIFT_COLS_STR {
+                let nm = CStr::from_ptr(*names.add(i)).to_str().unwrap_or("");
+                let msg = cstr_of(&format!("\"{nm}\" is not a text column"));
+                return pg_option_err(c"count_columns".as_ptr(), opt_str(index, 4), msg.as_ptr());
             }
         }
-    }
+        pagg.dict_hash = view.dict_lookup != SIFT_COL_DICT_OFF;
+        for i in 0..n {
+            pagg.lookup[i] = view.dict_lookup == SIFT_COL_DICT_ON
+                || pagg.count[i]
+                || (view.dict_lookup == SIFT_COL_DICT_AUTO && (pagg.set[i] || pagg.point_tid[i]));
+        }
+        for a in 1..=(view.natts as usize) {
+            let is_ret = *view.ret.add(a);
+            if is_ret && view.dict_lookup == SIFT_COL_DICT_AUTO {
+                let fid = (*view.first.add(a)) as usize;
+                if fid < SIFT_COL_MAX_COLS {
+                    pagg.lookup[fid] = true;
+                }
+            }
+        }
+        if !view.count_cols_off {
+            for (i, col) in sift_pg_base::guard::opt_slice(sc.cols, n)
+                .iter()
+                .enumerate()
+            {
+                if col.store == SIFT_COLS_STR && col.col_type == SIFT_COLT_TEXT && pagg.lookup[i] {
+                    pagg.count[i] = true;
+                }
+            }
+        }
 
-    unsafe {
         relops_parse_key_cut_rs(
             index,
             view.schema,
@@ -335,9 +311,7 @@ pub unsafe extern "C" fn sift_f1_init_rel(
     defs: *const SiftColDef,
     names: *mut *mut c_char,
 ) {
-    unsafe {
-        pg_result(ptr::null_mut(), || f1_init_rel_impl(index, r, defs, names));
-    }
+    unsafe { pg_result(ptr::null_mut(), || f1_init_rel_impl(index, r, defs, names)) };
 }
 
 /// Public C entrypoint `sift_f1_stored_layout`.
@@ -353,14 +327,9 @@ pub unsafe extern "C" fn sift_f1_stored_layout(
     let mut ok = false;
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let mut r = pg_leaf!(RootStats; i32s_0: 1, p0: index);
-            r.try_call()?;
-            if !hash.is_null() {
-                *hash = r.u32s_0;
-            }
-            if !flags.is_null() {
-                *flags = r.u32s_1;
-            }
+            let r = pg_leaf!(RootStats; i32s_0: 1, p0: index).try_run()?;
+            sift_pg_base::guard::write_opt(hash, r.u32s_0);
+            sift_pg_base::guard::write_opt(flags, r.u32s_1);
             ok = r.b0 && (r.u32s_1 & SIFT_COL_META_FLAG) != 0;
             Ok(())
         });
@@ -401,8 +370,8 @@ unsafe fn f1_rekey_layout_impl(
         return Ok(false);
     }
     let hash = unsafe { (*schema).hash };
-    let mut r_rk = pg_leaf!(RootStats; i32s_0: 2, p0: index, u32s_0: hash);
-    unsafe { r_rk.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let _r_rk = unsafe { pg_leaf!(RootStats; i32s_0: 2, p0: index, u32s_0: hash).try_run()? };
     Ok(true)
 }
 
@@ -435,9 +404,7 @@ pub unsafe extern "C" fn sift_f1_rekey_layout(
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_alter_check(index: *mut HostRel, _before: u64) {
-    unsafe {
-        pg_result(ptr::null_mut(), || relops_alter_check_rs(index));
-    }
+    unsafe { pg_result(ptr::null_mut(), || relops_alter_check_rs(index)) };
 }
 
 /// Public C entrypoint `sift_f1_check_build_features`.

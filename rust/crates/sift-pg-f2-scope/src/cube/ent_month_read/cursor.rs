@@ -60,15 +60,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_cube(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `m` and `ok_out` are valid.
-    let mr = unsafe {
-        *ok_out = false;
-        &*m
-    };
-    let mut any = false;
-    // SAFETY: iterates matching entity-month entries and merges decoded cubes.
-    let st = unsafe {
-        for_each_em_entry(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mr = {
+            *ok_out = false;
+            &*m
+        };
+        let mut any = false;
+        let st = for_each_em_entry(
             mr,
             entity_id,
             include_live,
@@ -115,22 +114,19 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_cube(
                 }
                 Ok(true)
             },
-        )
-    };
-    if !st.is_ok() {
-        if any {
-            // SAFETY: frees partially merged cube.
-            unsafe { sift_scube_free(out) };
+        );
+        if !st.is_ok() {
+            if any {
+                sift_scube_free(out);
+            }
+            return st;
         }
-        return st;
+        if any {
+            crate::try_status!(sift_f2a_scope_meta_fit(m, out, err));
+        }
+        *ok_out = any;
+        SiftStatus::Ok
     }
-    if any {
-        // SAFETY: fits cube to metadata.
-        crate::try_status!(unsafe { sift_f2a_scope_meta_fit(m, out, err) });
-    }
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = any };
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_em_read_cube_presence`.
@@ -149,56 +145,48 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
     skip_io: *mut SiftMeasMaskC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `m`, `hdr`, `e` are valid.
-    let (mr, hr, er) = unsafe { (&*m, &*hdr, &*e) };
-    if !bytes_fit(
-        &mr.entity_month,
-        hr.cubes_off + er.cube_off,
-        u64::from(er.cube_len),
-    ) {
-        return SiftStatus::Ok;
-    }
-    let mut cbuf = [0u8; 4096];
-    let mut owned = ptr::null_mut();
-    let bytes: *const c_char = if !mr.entity_month.p.is_null() {
-        // SAFETY: `bytes_fit` verified offset + length <= section length.
-        unsafe { mr.entity_month.p.add((hr.cubes_off + er.cube_off) as usize) }
-    } else if (er.cube_len as usize) <= cbuf.len() {
-        // SAFETY: reads small cube into stack buffer.
-        crate::try_status!(unsafe {
-            sift_f2a_bytes_read(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (mr, hr, er) = (&*m, &*hdr, &*e);
+        if !bytes_fit(
+            &mr.entity_month,
+            hr.cubes_off + er.cube_off,
+            u64::from(er.cube_len),
+        ) {
+            return SiftStatus::Ok;
+        }
+        let mut cbuf = [0u8; 4096];
+        let mut owned = ptr::null_mut();
+        let bytes: *const c_char = if !mr.entity_month.p.is_null() {
+            mr.entity_month.p.add((hr.cubes_off + er.cube_off) as usize)
+        } else if (er.cube_len as usize) <= cbuf.len() {
+            crate::try_status!(sift_f2a_bytes_read(
                 ptr::from_ref(&mr.entity_month),
                 hr.cubes_off + er.cube_off,
                 u64::from(er.cube_len),
                 cbuf.as_mut_ptr().cast::<c_void>(),
                 err,
-            )
-        });
-        cbuf.as_ptr().cast::<c_char>()
-    } else {
-        let mut p = ptr::null();
-        // SAFETY: views larger cube via `sift_scope_bytes_view`.
-        crate::try_status!(unsafe {
-            sift_f2a_bytes_view(
+            ));
+            cbuf.as_ptr().cast::<c_char>()
+        } else {
+            let mut p = ptr::null();
+            crate::try_status!(sift_f2a_bytes_view(
                 ptr::from_ref(&mr.entity_month),
                 hr.cubes_off + er.cube_off,
                 u64::from(er.cube_len),
                 &mut owned,
                 &mut p,
                 err,
-            )
-        });
-        p
-    };
+            ));
+            p
+        };
 
-    let mut row_count = 0u64;
-    let mut nnull = [0u64; SIFT_SCOPE_MEAS_CAP as usize];
-    let mut zflags = [0u16; SIFT_SCOPE_MEAS_CAP as usize];
-    let mut nmeas = 0u16;
-    let mut ok = false;
-    // SAFETY: reads leaf null counts and flags.
-    let st = unsafe {
-        sift_rs_f2a_scube_read_leaf_nn(
+        let mut row_count = 0u64;
+        let mut nnull = [0u64; SIFT_SCOPE_MEAS_CAP as usize];
+        let mut zflags = [0u16; SIFT_SCOPE_MEAS_CAP as usize];
+        let mut nmeas = 0u16;
+        let mut ok = false;
+        let st = sift_rs_f2a_scube_read_leaf_nn(
             bytes,
             er.cube_len,
             meas_mask,
@@ -208,37 +196,35 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
             &mut nmeas,
             &mut ok,
             err,
-        )
-    };
-    // SAFETY: frees temporary view copy if any.
-    unsafe { pfree(owned) };
-    crate::try_status!(st);
-    if ok && (!require_rows || row_count > 0) {
-        let mut mm = meas_mask;
-        // SAFETY: updates caller output flags.
-        let (pr, sk) = unsafe {
-            *any_io = true;
-            (&mut *present_io, &mut *skip_io)
-        };
-        for att in 0..u32::from(nmeas) {
-            if !mm_any(mm) {
-                break;
+        );
+        pfree(owned);
+        crate::try_status!(st);
+        if ok && (!require_rows || row_count > 0) {
+            let mut mm = meas_mask;
+            let (pr, sk) = {
+                *any_io = true;
+                (&mut *present_io, &mut *skip_io)
+            };
+            for att in 0..u32::from(nmeas) {
+                if !mm_any(mm) {
+                    break;
+                }
+                if !mm_test(mm, att) {
+                    continue;
+                }
+                mm_clear(&mut mm, att);
+                if (zflags[att as usize] & SIFT_SLA_SKIP) != 0 {
+                    mm_set(sk, att);
+                } else if row_count > nnull[att as usize] {
+                    mm_set(pr, att);
+                }
             }
-            if !mm_test(mm, att) {
-                continue;
-            }
-            mm_clear(&mut mm, att);
-            if (zflags[att as usize] & SIFT_SLA_SKIP) != 0 {
-                mm_set(sk, att);
-            } else if row_count > nnull[att as usize] {
-                mm_set(pr, att);
+            if mm_any(mm) {
+                *sk = mm_or(*sk, mm);
             }
         }
-        if mm_any(mm) {
-            *sk = mm_or(*sk, mm);
-        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// C-ABI export for `sift_em_presence_done`.
@@ -339,19 +325,18 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_presence(
     any_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: initializes outputs and borrows `m`.
-    let mr = unsafe {
-        *present_mask_out = mm_zero();
-        *skip_mask_out = mm_zero();
-        *any_out = false;
-        &*m
-    };
-    let mut present = mm_zero();
-    let mut skip = mm_zero();
-    let mut any = false;
-    // SAFETY: scans matching entries for presence.
-    let st = unsafe {
-        for_each_em_entry(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mr = {
+            *present_mask_out = mm_zero();
+            *skip_mask_out = mm_zero();
+            *any_out = false;
+            &*m
+        };
+        let mut present = mm_zero();
+        let mut skip = mm_zero();
+        let mut any = false;
+        let st = for_each_em_entry(
             mr,
             entity_id,
             include_live,
@@ -378,16 +363,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_presence(
                 }
                 Ok(true)
             },
-        )
-    };
-    crate::try_status!(st);
-    // SAFETY: writes outputs.
-    unsafe {
+        );
+        crate::try_status!(st);
+
         *present_mask_out = present;
         *skip_mask_out = skip;
         *any_out = any;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_scope_entity_months`.
@@ -405,16 +389,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_months(
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: initializes `*n_out` and borrows `m`.
-    let mr = unsafe {
-        *n_out = 0;
-        &*m
-    };
-    let mut n = 0u32;
-    let mut last_month = SIFT_SCOPE_NO_MONTH;
-    // SAFETY: collects distinct months for `entity_id`.
-    let st = unsafe {
-        for_each_em_entry(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mr = {
+            *n_out = 0;
+            &*m
+        };
+        let mut n = 0u32;
+        let mut last_month = SIFT_SCOPE_NO_MONTH;
+        let st = for_each_em_entry(
             mr,
             entity_id,
             include_live,
@@ -432,11 +415,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_months(
                 }
                 Ok(true)
             },
-        )
-    };
-    crate::try_status!(st);
-    *n_out = n;
-    SiftStatus::Ok
+        );
+        crate::try_status!(st);
+        *n_out = n;
+        SiftStatus::Ok
+    }
 }
 
 /* ---- Streaming k-way section cursor, split, stitch, and merge ---- */
@@ -500,91 +483,83 @@ impl EmSecCur {
     }
 
     pub(super) unsafe fn next(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-        self.valid = false;
-        let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
-        while self.pos < self.hdr.nentries {
-            if self.buf_at >= self.buf_n {
-                let take = (EM_SEC_BATCH as u32).min(self.hdr.nentries - self.pos);
-                // SAFETY: reads batch of entries.
-                crate::try_status!(unsafe {
-                    sift_f2a_bytes_read(
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            self.valid = false;
+            let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
+            while self.pos < self.hdr.nentries {
+                if self.buf_at >= self.buf_n {
+                    let take = (EM_SEC_BATCH as u32).min(self.hdr.nentries - self.pos);
+                    crate::try_status!(sift_f2a_bytes_read(
                         self.sec,
                         self.hdr.entries_off + u64::from(self.pos) * esz,
                         u64::from(take) * esz,
                         self.buf.as_mut_ptr().cast::<c_void>(),
                         err,
-                    )
-                });
-                self.buf_at = 0;
-                self.buf_n = take as usize;
-            }
-            self.cur = self.buf[self.buf_at];
-            self.buf_at += 1;
-            self.pos += 1;
-            let pid =
-                if self.cur.part_slot > 0 && (self.cur.part_slot as usize) <= self.part_ids.len() {
+                    ));
+                    self.buf_at = 0;
+                    self.buf_n = take as usize;
+                }
+                self.cur = self.buf[self.buf_at];
+                self.buf_at += 1;
+                self.pos += 1;
+                let pid = if self.cur.part_slot > 0
+                    && (self.cur.part_slot as usize) <= self.part_ids.len()
+                {
                     self.part_ids[(self.cur.part_slot - 1) as usize]
                 } else {
                     0
                 };
-            if !self.drop_parts.is_null() && self.ndrop_parts > 0 {
-                // SAFETY: `drop_parts` is sorted with `ndrop_parts` entries.
-                let dp = unsafe {
-                    core::slice::from_raw_parts(self.drop_parts, self.ndrop_parts as usize)
-                };
-                let part_hit = pid != 0 && dp.binary_search(&pid).is_ok();
-                if self.drop_ents.is_null() {
-                    if part_hit {
-                        continue;
+                if !self.drop_parts.is_null() && self.ndrop_parts > 0 {
+                    let dp =
+                        core::slice::from_raw_parts(self.drop_parts, self.ndrop_parts as usize);
+                    let part_hit = pid != 0 && dp.binary_search(&pid).is_ok();
+                    if self.drop_ents.is_null() {
+                        if part_hit {
+                            continue;
+                        }
+                    } else {
+                        while self.drop_pos < self.ndrop {
+                            let de = *self.drop_ents.add(self.drop_pos as usize);
+                            if de < self.cur.entity_id {
+                                self.drop_pos += 1;
+                            } else {
+                                break;
+                            }
+                        }
+                        if part_hit && self.drop_pos < self.ndrop {
+                            if *self.drop_ents.add(self.drop_pos as usize) == self.cur.entity_id {
+                                continue;
+                            }
+                        }
                     }
-                } else {
+                } else if !self.drop_ents.is_null() {
                     while self.drop_pos < self.ndrop {
-                        // SAFETY: `drop_pos < ndrop`.
-                        let de = unsafe { *self.drop_ents.add(self.drop_pos as usize) };
+                        let de = *self.drop_ents.add(self.drop_pos as usize);
                         if de < self.cur.entity_id {
                             self.drop_pos += 1;
                         } else {
                             break;
                         }
                     }
-                    if part_hit && self.drop_pos < self.ndrop {
-                        // SAFETY: `drop_pos < ndrop`.
-                        if unsafe { *self.drop_ents.add(self.drop_pos as usize) }
-                            == self.cur.entity_id
-                        {
+                    if self.drop_pos < self.ndrop {
+                        if *self.drop_ents.add(self.drop_pos as usize) == self.cur.entity_id {
                             continue;
                         }
                     }
                 }
-            } else if !self.drop_ents.is_null() {
-                while self.drop_pos < self.ndrop {
-                    // SAFETY: `drop_pos < ndrop`.
-                    let de = unsafe { *self.drop_ents.add(self.drop_pos as usize) };
-                    if de < self.cur.entity_id {
-                        self.drop_pos += 1;
-                    } else {
-                        break;
-                    }
-                }
-                if self.drop_pos < self.ndrop {
-                    // SAFETY: `drop_pos < ndrop`.
-                    if unsafe { *self.drop_ents.add(self.drop_pos as usize) } == self.cur.entity_id
-                    {
-                        continue;
-                    }
-                }
+                self.k = EmKeyC {
+                    entity_id: self.cur.entity_id,
+                    part_id: pid,
+                    month_id: self.cur.month_id,
+                    is_excl: self.cur.is_excl,
+                    pad: [0; 3],
+                };
+                self.valid = true;
+                return SiftStatus::Ok;
             }
-            self.k = EmKeyC {
-                entity_id: self.cur.entity_id,
-                part_id: pid,
-                month_id: self.cur.month_id,
-                is_excl: self.cur.is_excl,
-                pad: [0; 3],
-            };
-            self.valid = true;
-            return SiftStatus::Ok;
+            SiftStatus::Ok
         }
-        SiftStatus::Ok
     }
 }
 

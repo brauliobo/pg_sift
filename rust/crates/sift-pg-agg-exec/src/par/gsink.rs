@@ -61,23 +61,21 @@ pub unsafe fn sift_rs_gsink_parse_next(
     off: *mut u32,
     row_out: *mut c_void,
 ) -> bool {
-    // SAFETY: reads `*off`.
-    let cur = unsafe { *off };
-    if cur >= len {
-        return false;
-    }
-    let mut h32 = [0u32; SIFT_PAR_GROUP_MAX_KEYS];
-    // SAFETY: `pgk_parse` is pure Rust.
-    let step = unsafe {
-        pgk_parse(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cur = *off;
+        if cur >= len {
+            return false;
+        }
+        let mut h32 = [0u32; SIFT_PAR_GROUP_MAX_KEYS];
+        let step = pgk_parse(
             gs,
             true,
             b.add(cur as usize),
             row_out.cast(),
             h32.as_mut_ptr(),
-        )
-    };
-    // SAFETY: updates `*off`.
-    unsafe { *off = cur + step };
-    true
+        );
+        *off = cur + step;
+        true
+    }
 }

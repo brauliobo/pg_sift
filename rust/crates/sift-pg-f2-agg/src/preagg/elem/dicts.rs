@@ -71,7 +71,7 @@ pub unsafe extern "C" fn sift_agg_preagg_find_dist(
     unsafe { cd.as_ref() }.map_or(-1, |cdr| find_leaf_in(&cdr.dist_leaf, cdr.ndistinct, leaf))
 }
 
-unsafe fn make_key_dict(o: &CSiftF2GranOffer, pd: &CSiftPartDict) -> CSiftKeyDict {
+fn make_key_dict(o: &CSiftF2GranOffer, pd: &CSiftPartDict) -> CSiftKeyDict {
     // SAFETY: non-throwing C accessor for `o.desc->part_gen`.
     let pgen = unsafe { crate::abi_readers::desc_part_gen(o.desc.cast()) };
     // SAFETY: computes per-relation part dictionary generation.
@@ -140,46 +140,41 @@ pub unsafe extern "C" fn sift_agg_preagg_dim_dicts(
     dict: *mut CSiftKeyDict,
     derived: *const c_void,
 ) -> bool {
-    if o.is_null() || cd.is_null() || dict.is_null() {
-        return false;
-    }
-    // SAFETY: `o` and `cd` are non-null.
-    // SAFETY: `cd` is non-null.
-    let (or, cdr) = unsafe { (&*o, &*cd) };
-    for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
-        let kind = cdr.dim_kind[d];
-        if !is_dict_dim(kind) {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if o.is_null() || cd.is_null() || dict.is_null() {
+            return false;
         }
-        let leaf = cdr.dim_leaf[d];
-        if !derived.is_null() && leaf >= SIFT_DERIVED_LEAF_BASE {
-            // SAFETY: `d < cd.ndims` within `dict`.
-            unsafe { *dict.add(d) = make_list_dict(derived, leaf) };
-            continue;
-        }
-        // SAFETY: PG_TRY-guarded C hook loads part dictionary.
-        let pd = unsafe {
-            sift_f2e_pg_part_dict_load(
+        let (or, cdr) = (&*o, &*cd);
+        for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
+            let kind = cdr.dim_kind[d];
+            if !is_dict_dim(kind) {
+                continue;
+            }
+            let leaf = cdr.dim_leaf[d];
+            if !derived.is_null() && leaf >= SIFT_DERIVED_LEAF_BASE {
+                *dict.add(d) = make_list_dict(derived, leaf);
+                continue;
+            }
+            let pd = sift_f2e_pg_part_dict_load(
                 or.rel,
                 or.part.cast(),
                 c_int::from(leaf),
                 SIFT_DICT_KIND_STR as u32,
                 SiftErrBuf::uninit_header().as_mut_ptr(),
-            )
-        };
-        if pd.is_null() && kind == SIFT_PDIM_DICT32 {
-            return false;
+            );
+            if pd.is_null() && kind == SIFT_PDIM_DICT32 {
+                return false;
+            }
+            let kd = if pd.is_null() {
+                CSiftKeyDict::zeroed()
+            } else {
+                make_key_dict(or, &*pd)
+            };
+            *dict.add(d) = kd;
         }
-        let kd = if pd.is_null() {
-            CSiftKeyDict::zeroed()
-        } else {
-            // SAFETY: `pd` is non-null.
-            unsafe { make_key_dict(or, &*pd) }
-        };
-        // SAFETY: `d < cd.ndims` within `dict`.
-        unsafe { *dict.add(d) = kd };
+        true
     }
-    true
 }
 
 /// Loads part dictionary for a distinct-set leaf (`sift_agg_preagg_dist_dict`).
@@ -192,30 +187,28 @@ pub(crate) unsafe fn sift_agg_preagg_dist_dict(
     kind: u32,
     out: *mut CSiftKeyDict,
 ) -> bool {
-    let kind = kind as u8;
-    if o.is_null() || out.is_null() {
-        return false;
-    }
-    // SAFETY: `o` is non-null.
-    let or = unsafe { &*o };
-    // SAFETY: PG_TRY-guarded C hook loads part dictionary.
-    let pd = unsafe {
-        sift_f2e_pg_part_dict_load(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let kind = kind as u8;
+        if o.is_null() || out.is_null() {
+            return false;
+        }
+        let or = &*o;
+        let pd = sift_f2e_pg_part_dict_load(
             or.rel,
             or.part.cast(),
             leaf,
             SIFT_DICT_KIND_STR as u32,
             SiftErrBuf::uninit_header().as_mut_ptr(),
-        )
-    };
-    if kind != SIFT_PDIM_IMAGE32 && (kind == SIFT_PDIM_DICT32) != !pd.is_null() {
-        return false;
+        );
+        if kind != SIFT_PDIM_IMAGE32 && (kind == SIFT_PDIM_DICT32) != !pd.is_null() {
+            return false;
+        }
+        if !pd.is_null() {
+            *out = make_key_dict(or, &*pd);
+        }
+        true
     }
-    if !pd.is_null() {
-        // SAFETY: `pd` and `out` are non-null.
-        unsafe { *out = make_key_dict(or, &*pd) };
-    }
-    true
 }
 
 /// Writes one cell's dictionary-coded string or scalar key into lane `n` of `v`
@@ -230,38 +223,34 @@ pub unsafe extern "C" fn sift_agg_preagg_dict_str_vec(
     code_key: i64,
     n: u32,
 ) {
-    if v.is_null() {
-        return;
-    }
-    // SAFETY: `v` is non-null.
-    let vr = unsafe { &*v };
-    let idx = n as usize;
-    if vr.r#type == SVEC_STRVIEW {
-        if dict.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if v.is_null() {
             return;
         }
-        // SAFETY: `dict` is valid.
-        let d = unsafe { &(*dict).d };
-        if code_key < 0
-            || (code_key as u64) >= u64::from(d.n)
-            || d.off.is_null()
-            || d.bytes.is_null()
-        {
-            return;
+        let vr = &*v;
+        let idx = n as usize;
+        if vr.r#type == SVEC_STRVIEW {
+            if dict.is_null() {
+                return;
+            }
+            let d = &(*dict).d;
+            if code_key < 0
+                || (code_key as u64) >= u64::from(d.n)
+                || d.off.is_null()
+                || d.bytes.is_null()
+            {
+                return;
+            }
+            let code = code_key as usize;
+            let (start, end) = (*d.off.add(code), *d.off.add(code + 1));
+            let sv = make_strview(d.bytes.add(start as usize), end - start);
+            *vr.data.cast::<CSiftStrView>().add(idx) = sv;
+        } else if vr.r#type == SVEC_I32 {
+            *vr.data.cast::<i32>().add(idx) = code_key as i32;
+        } else {
+            *vr.data.cast::<i64>().add(idx) = code_key;
         }
-        let code = code_key as usize;
-        // SAFETY: `code + 1 <= d.n`.
-        let (start, end) = unsafe { (*d.off.add(code), *d.off.add(code + 1)) };
-        // SAFETY: `d.bytes + start` is valid for `end - start` bytes.
-        let sv = make_strview(unsafe { d.bytes.add(start as usize) }, end - start);
-        // SAFETY: `idx` is within `vr.data`.
-        unsafe { *vr.data.cast::<CSiftStrView>().add(idx) = sv };
-    } else if vr.r#type == SVEC_I32 {
-        // SAFETY: `idx` is within `vr.data`.
-        unsafe { *vr.data.cast::<i32>().add(idx) = code_key as i32 };
-    } else {
-        // SAFETY: `idx` is within `vr.data`.
-        unsafe { *vr.data.cast::<i64>().add(idx) = code_key };
     }
 }
 
@@ -281,120 +270,115 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_cells_ok(
     dist_str: *const bool,
     bin_mask: *const u8,
 ) -> bool {
-    if cd.is_null() || gran.is_null() || naggs <= 0 {
-        return true;
-    }
-    // SAFETY: `cd` and `gran` are non-null.
-    // SAFETY: `gran` is non-null.
-    let (cdr, gr) = unsafe { (&*cd, &*gran) };
-    let n = if cells.is_null() { gr.ncells } else { ncells };
-    if n == 0 {
-        return true;
-    }
-
-    let nb = if cdr.bin_meas != 0 {
-        SIFT_PAG_NBINS + 1
-    } else {
-        1
-    };
-    let csize = pag_cell_size(cdr) as usize;
-    let base = gr.cells.cast::<u8>();
-
-    let mut ud_s = [0i32; SIFT_PREAGG_MAX_DIST];
-    let mut us_s = [false; SIFT_PREAGG_MAX_DIST];
-    let mut ub_s = [0u8; SIFT_PREAGG_MAX_DIST];
-    let mut nu = 0usize;
-
-    for (j, &d) in unsafe { sift_pg_base::guard::opt_slice(dist, naggs as usize) }
-        .iter()
-        .enumerate()
-    {
-        if d < 0 {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if cd.is_null() || gran.is_null() || naggs <= 0 {
+            return true;
         }
-        // SAFETY: `j < naggs`.
-        let is_str = unsafe { *dist_str.add(j) };
-        let bm = if !bin_mask.is_null() && cdr.bin_meas != 0 {
-            // SAFETY: `j < naggs`.
-            unsafe { *bin_mask.add(j) }
+        let (cdr, gr) = (&*cd, &*gran);
+        let n = if cells.is_null() { gr.ncells } else { ncells };
+        if n == 0 {
+            return true;
+        }
+
+        let nb = if cdr.bin_meas != 0 {
+            SIFT_PAG_NBINS + 1
         } else {
-            0xff
+            1
         };
-        let mut dup = false;
-        for k in 0..nu {
-            if ud_s[k] == d && us_s[k] == is_str {
-                ub_s[k] |= bm;
-                dup = true;
-                break;
-            }
-        }
-        if !dup && nu < SIFT_PREAGG_MAX_DIST {
-            ud_s[nu] = d;
-            us_s[nu] = is_str;
-            ub_s[nu] = bm;
-            nu += 1;
-        }
-    }
-    if nu == 0 {
-        return true;
-    }
+        let csize = pag_cell_size(cdr) as usize;
+        let base = gr.cells.cast::<u8>();
 
-    let mut slot_off = [0usize; SIFT_PREAGG_MAX_DIST * (SIFT_PAG_NBINS + 1)];
-    let mut slot_str = [false; SIFT_PREAGG_MAX_DIST * (SIFT_PAG_NBINS + 1)];
-    let mut nslots = 0usize;
-    for j in 0..nu {
-        for b in 0..nb {
-            if !bin_mask.is_null() && cdr.bin_meas != 0 && ((ub_s[j] >> b) & 1) == 0 {
+        let mut ud_s = [0i32; SIFT_PREAGG_MAX_DIST];
+        let mut us_s = [false; SIFT_PREAGG_MAX_DIST];
+        let mut ub_s = [0u8; SIFT_PREAGG_MAX_DIST];
+        let mut nu = 0usize;
+
+        for (j, &d) in sift_pg_base::guard::opt_slice(dist, naggs as usize)
+            .iter()
+            .enumerate()
+        {
+            if d < 0 {
                 continue;
             }
-            let dist_idx = if cdr.bin_meas != 0 {
-                (ud_s[j] as u32) * ((SIFT_PAG_NBINS as u32) + 1) + (b as u32)
+            let is_str = *dist_str.add(j);
+            let bm = if !bin_mask.is_null() && cdr.bin_meas != 0 {
+                *bin_mask.add(j)
             } else {
-                ud_s[j] as u32
+                0xff
             };
-            slot_off[nslots] = pag_dist_offset(cdr, dist_idx) as usize;
-            slot_str[nslots] = us_s[j];
-            nslots += 1;
+            let mut dup = false;
+            for k in 0..nu {
+                if ud_s[k] == d && us_s[k] == is_str {
+                    ub_s[k] |= bm;
+                    dup = true;
+                    break;
+                }
+            }
+            if !dup && nu < SIFT_PREAGG_MAX_DIST {
+                ud_s[nu] = d;
+                us_s[nu] = is_str;
+                ub_s[nu] = bm;
+                nu += 1;
+            }
         }
-    }
-    if nslots == 0 {
-        return true;
-    }
+        if nu == 0 {
+            return true;
+        }
 
-    for i in 0..n as usize {
-        let c = if cells.is_null() {
-            i
-        } else {
-            // SAFETY: `i < n` within `cells`.
-            unsafe { *cells.add(i) as usize }
-        };
-        // SAFETY: cell `c` lies within `gr.cells`.
-        let cell_ptr = unsafe { base.add(c * csize) };
-        // SAFETY: cell begins with `CSiftPreaggGroupHdr`.
-        if unsafe { (*cell_ptr.cast::<CSiftPreaggGroupHdr>()).row_count } == 0 {
-            continue;
+        let mut slot_off = [0usize; SIFT_PREAGG_MAX_DIST * (SIFT_PAG_NBINS + 1)];
+        let mut slot_str = [false; SIFT_PREAGG_MAX_DIST * (SIFT_PAG_NBINS + 1)];
+        let mut nslots = 0usize;
+        for j in 0..nu {
+            for b in 0..nb {
+                if !bin_mask.is_null() && cdr.bin_meas != 0 && ((ub_s[j] >> b) & 1) == 0 {
+                    continue;
+                }
+                let dist_idx = if cdr.bin_meas != 0 {
+                    (ud_s[j] as u32) * ((SIFT_PAG_NBINS as u32) + 1) + (b as u32)
+                } else {
+                    ud_s[j] as u32
+                };
+                slot_off[nslots] = pag_dist_offset(cdr, dist_idx) as usize;
+                slot_str[nslots] = us_s[j];
+                nslots += 1;
+            }
         }
-        for s in 0..nslots {
-            // SAFETY: `slot_off[s]` points to a `CSiftPreaggDistRef` inside this cell.
-            let r = unsafe { &*cell_ptr.add(slot_off[s]).cast::<CSiftPreaggDistRef>() };
-            let mode = r.mode & SIFT_PDIST_MODE_MASK;
-            if mode == SIFT_PDIST_EMPTY {
+        if nslots == 0 {
+            return true;
+        }
+
+        for i in 0..n as usize {
+            let c = if cells.is_null() {
+                i
+            } else {
+                *cells.add(i) as usize
+            };
+            let cell_ptr = base.add(c * csize);
+            if (*cell_ptr.cast::<CSiftPreaggGroupHdr>()).row_count == 0 {
                 continue;
             }
-            let mode_ok = if slot_str[s] {
-                mode == SIFT_PDIST_U32_LIST || mode == SIFT_PDIST_DICT_BM
-            } else {
-                pag_dist_integer(mode)
-            };
-            if mode == SIFT_PDIST_OVERFLOW || !mode_ok {
-                return false;
+            for s in 0..nslots {
+                let r = &*cell_ptr.add(slot_off[s]).cast::<CSiftPreaggDistRef>();
+                let mode = r.mode & SIFT_PDIST_MODE_MASK;
+                if mode == SIFT_PDIST_EMPTY {
+                    continue;
+                }
+                let mode_ok = if slot_str[s] {
+                    mode == SIFT_PDIST_U32_LIST || mode == SIFT_PDIST_DICT_BM
+                } else {
+                    pag_dist_integer(mode)
+                };
+                if mode == SIFT_PDIST_OVERFLOW || !mode_ok {
+                    return false;
+                }
             }
         }
+        true
     }
-    true
 }
 
-unsafe fn is_nullflag_pred(
+fn is_nullflag_pred(
     o: &CSiftF2GranOffer,
     cd: &CSiftPreaggCubeDesc,
     nf_dim: usize,
@@ -424,44 +408,36 @@ pub unsafe extern "C" fn sift_agg_preagg_bind_nullflag_preds(
     pb: *mut CSiftPreaggPredBind,
     nf_covered: *mut c_int,
 ) {
-    // SAFETY: `nf_covered` is valid.
-    unsafe { *nf_covered = 0 };
-    if o.is_null() || cd.is_null() || pb.is_null() {
-        return;
-    }
-    // SAFETY: `o`, `cd`, `pb` are non-null.
-    // SAFETY: `cd` is non-null.
-    // SAFETY: `pb` is non-null.
-    let (or, cdr, pbr) = unsafe { (&*o, &*cd, &mut *pb) };
-    pbr.nf_dim = nf_dim;
-    pbr.nf_want = 2;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *nf_covered = 0;
+        if o.is_null() || cd.is_null() || pb.is_null() {
+            return;
+        }
+        let (or, cdr, pbr) = (&*o, &*cd, &mut *pb);
+        pbr.nf_dim = nf_dim;
+        pbr.nf_want = 2;
 
-    for k in 0..npred.max(0) as usize {
-        // SAFETY: `k < npred`.
-        unsafe {
+        for k in 0..npred.max(0) as usize {
             *pbr.pred_nf_dim.add(k) = -1;
             *pbr.pred_nf_want.add(k) = 2;
-        }
-        if nf_dim >= 0 {
-            // SAFETY: non-throwing bitmapset check.
-            let imp = unsafe { sift_f2e_pg_bms_is_member(k as c_int, pbr.implied) };
-            // SAFETY: `k < npred` within `preds`.
-            let pk = unsafe { &*preds.add(k) };
-            // SAFETY: `or`, `cdr`, `pk` are valid.
-            if !imp && unsafe { is_nullflag_pred(or, cdr, nf_dim as usize, pk) } {
-                let want = u8::from(pk.op == SIFT_COLOP_NOTNULL);
-                // SAFETY: `k < npred`.
-                unsafe {
+
+            if nf_dim >= 0 {
+                let imp = sift_f2e_pg_bms_is_member(k as c_int, pbr.implied);
+                let pk = &*preds.add(k);
+                if !imp && is_nullflag_pred(or, cdr, nf_dim as usize, pk) {
+                    let want = u8::from(pk.op == SIFT_COLOP_NOTNULL);
+
                     *pbr.pred_nf_dim.add(k) = nf_dim;
                     *pbr.pred_nf_want.add(k) = want;
+
+                    pbr.nf_want = if pbr.nf_want == 2 || pbr.nf_want == want {
+                        want
+                    } else {
+                        3
+                    };
+                    *nf_covered += 1;
                 }
-                pbr.nf_want = if pbr.nf_want == 2 || pbr.nf_want == want {
-                    want
-                } else {
-                    3
-                };
-                // SAFETY: `nf_covered` is valid.
-                unsafe { *nf_covered += 1 };
             }
         }
     }

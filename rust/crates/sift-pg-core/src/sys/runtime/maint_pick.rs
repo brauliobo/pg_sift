@@ -103,7 +103,7 @@ fn tier_from_u8(t: u8) -> PacerTier {
 }
 
 #[inline]
-unsafe fn is_derived_rebuild(v: &CMaintShmemView, s: &CMaintSlot) -> bool {
+fn is_derived_rebuild(v: &CMaintShmemView, s: &CMaintSlot) -> bool {
     if s.kind != MaintKind::DerivedRefresh as u8 {
         return false;
     }
@@ -122,12 +122,11 @@ unsafe fn is_derived_rebuild(v: &CMaintShmemView, s: &CMaintSlot) -> bool {
 }
 
 #[inline]
-pub(crate) unsafe fn is_derived_incr(v: &CMaintShmemView, s: &CMaintSlot) -> bool {
-    // SAFETY: forwarded to `is_derived_rebuild`.
-    s.kind == MaintKind::DerivedRefresh as u8 && !(unsafe { is_derived_rebuild(v, s) })
+pub(crate) fn is_derived_incr(v: &CMaintShmemView, s: &CMaintSlot) -> bool {
+    s.kind == MaintKind::DerivedRefresh as u8 && !(is_derived_rebuild(v, s))
 }
 
-pub(crate) unsafe fn db_dir_find_raw(v: &CMaintShmemView, db: u32) -> i32 {
+pub(crate) fn db_dir_find_raw(v: &CMaintShmemView, db: u32) -> i32 {
     let mask = SIFT_MAINT_DB_DIR_HASH - 1;
     let mut p = (fmix32(db) as usize) & mask;
     // SAFETY: `v.db_dir_hash` and `v.db_dir` are valid arrays inside `SiftMaintShmem`.
@@ -145,7 +144,7 @@ pub(crate) unsafe fn db_dir_find_raw(v: &CMaintShmemView, db: u32) -> i32 {
     -1
 }
 
-pub(crate) unsafe fn db_held_raw(v: &CMaintShmemView, db: u32, now: i64) -> bool {
+pub(crate) fn db_held_raw(v: &CMaintShmemView, db: u32, now: i64) -> bool {
     // SAFETY: `v.dbstate_active`, `v.dbstate_hash`, `v.dbstate` are valid.
     unsafe {
         if *v.dbstate_active == 0 || db == 0 {
@@ -166,7 +165,7 @@ pub(crate) unsafe fn db_held_raw(v: &CMaintShmemView, db: u32, now: i64) -> bool
     }
 }
 
-pub(crate) unsafe fn rel_held_raw(v: &CMaintShmemView, db: u32, rel: u32) -> bool {
+pub(crate) fn rel_held_raw(v: &CMaintShmemView, db: u32, rel: u32) -> bool {
     // SAFETY: `v.rel_holds_active` and `v.rel_holds` are valid.
     unsafe {
         if *v.rel_holds_active == 0 {
@@ -179,7 +178,7 @@ pub(crate) unsafe fn rel_held_raw(v: &CMaintShmemView, db: u32, rel: u32) -> boo
     }
 }
 
-pub(crate) unsafe fn db_worker_count_raw(v: &CMaintShmemView, db: u32) -> i32 {
+pub(crate) fn db_worker_count_raw(v: &CMaintShmemView, db: u32) -> i32 {
     // SAFETY: `v.worker` holds `MAX_WORKERS` entries.
     let workers = unsafe { slice::from_raw_parts(v.worker, MAX_WORKERS) };
     workers
@@ -281,7 +280,7 @@ fn claim_index(
     i
 }
 
-pub(crate) unsafe fn index_claims(
+pub(crate) fn index_claims(
     v: &CMaintShmemView,
     claims: Option<&mut [u32; CLAIM_SLOTS]>,
     derived_avail: &mut i32,
@@ -352,7 +351,7 @@ pub(crate) fn db_index(dbs: &[u32; DB_SLOTS], db: u32) -> usize {
     i
 }
 
-pub(crate) unsafe fn index_databases(v: &CMaintShmemView, dbs: &mut [u32; DB_SLOTS], now: i64) {
+pub(crate) fn index_databases(v: &CMaintShmemView, dbs: &mut [u32; DB_SLOTS], now: i64) {
     dbs.fill(0);
     // SAFETY: `v.worker` and `v.dbstate` are valid slices inside `SiftMaintShmem`.
     unsafe {
@@ -381,7 +380,7 @@ pub fn older(slots: &[CMaintSlot], i: usize, best: i32) -> bool {
 }
 
 #[inline]
-unsafe fn derived_rebuild_rank(v: &CMaintShmemView, slots: &[CMaintSlot], i: usize) -> i32 {
+fn derived_rebuild_rank(v: &CMaintShmemView, slots: &[CMaintSlot], i: usize) -> i32 {
     if slots[i].kind != MaintKind::DerivedRefresh as u8 {
         return 0;
     }
@@ -397,7 +396,7 @@ unsafe fn derived_rebuild_rank(v: &CMaintShmemView, slots: &[CMaintSlot], i: usi
 }
 
 #[inline]
-unsafe fn serves_before(v: &CMaintShmemView, slots: &[CMaintSlot], i: usize, best: i32) -> bool {
+fn serves_before(v: &CMaintShmemView, slots: &[CMaintSlot], i: usize, best: i32) -> bool {
     let a = &slots[i];
     let a_p0 = a.tier == PacerTier::P0 as u8;
     if best < 0 || a_p0 != (slots[best as usize].tier == PacerTier::P0 as u8) {
@@ -409,10 +408,8 @@ unsafe fn serves_before(v: &CMaintShmemView, slots: &[CMaintSlot], i: usize, bes
     if a.kind == MaintKind::DerivedRefresh as u8
         && slots[best as usize].kind == MaintKind::DerivedRefresh as u8
     {
-        // SAFETY: `v.part_key` holds `MAINT_SLOTS` entries; `i` and `best` are valid slot indices.
-        let ra = unsafe { derived_rebuild_rank(v, slots, i) };
-        // SAFETY: `best >= 0` was checked above and points to a valid slot.
-        let rb = unsafe { derived_rebuild_rank(v, slots, best as usize) };
+        let ra = derived_rebuild_rank(v, slots, i);
+        let rb = derived_rebuild_rank(v, slots, best as usize);
         if ra != rb {
             return ra > rb;
         }
@@ -425,7 +422,7 @@ fn is_settle_of(s: &CMaintSlot, db: u32, base: u32) -> bool {
     s.db == db && s.rel == base && s.kind == MaintKind::L0Settle as u8
 }
 
-unsafe fn base_settling(v: &CMaintShmemView, slots: &[CMaintSlot], idx: usize, now: i64) -> bool {
+fn base_settling(v: &CMaintShmemView, slots: &[CMaintSlot], idx: usize, now: i64) -> bool {
     let s = &slots[idx];
     if s.kind != MaintKind::DerivedRefresh as u8 {
         return false;
@@ -466,7 +463,7 @@ pub extern "C" fn sift_maint_test_candidates() -> u64 {
     PICK_CANDIDATES.get()
 }
 
-pub(crate) unsafe fn slot_free(
+pub(crate) fn slot_free(
     v: &CMaintShmemView,
     slots: &[CMaintSlot],
     claims: &[u32],
@@ -479,13 +476,11 @@ pub(crate) unsafe fn slot_free(
     #[cfg(feature = "testing")]
     PICK_CANDIDATES.set(PICK_CANDIDATES.get() + 1);
     let s = &slots[idx];
-    // SAFETY: caller holds `m->lock`.
-    unsafe {
-        slot_runnable(s, db, allow_cold, now)
-            && !rel_held_raw(v, s.db, s.rel)
-            && !stepped(slots, claims, mask, s)
-            && !base_settling(v, slots, idx, now)
-    }
+
+    slot_runnable(s, db, allow_cold, now)
+        && !rel_held_raw(v, s.db, s.rel)
+        && !stepped(slots, claims, mask, s)
+        && !base_settling(v, slots, idx, now)
 }
 
 struct PickCtx<'a> {
@@ -511,8 +506,7 @@ impl PickCtx<'_> {
     unsafe fn eligible(&self, i: usize) -> bool {
         let s = &self.slots[i];
         let is_derived = s.kind == MaintKind::DerivedRefresh as u8;
-        // SAFETY: `self.v` is valid under lock.
-        let is_incr = is_derived && !(unsafe { is_derived_rebuild(self.v, s) });
+        let is_incr = is_derived && !(is_derived_rebuild(self.v, s));
         let allow_cold = self.allow_cold || (self.borrow_incr && is_incr);
         if is_derived && !self.allow_derived {
             return false;
@@ -522,19 +516,16 @@ impl PickCtx<'_> {
         } else {
             self.db
         };
-        // SAFETY: caller holds `m->lock`.
-        if !(unsafe {
-            slot_free(
-                self.v,
-                self.slots,
-                self.claims,
-                self.mask,
-                i,
-                target_db,
-                allow_cold,
-                self.ready_by,
-            )
-        }) {
+        if !(slot_free(
+            self.v,
+            self.slots,
+            self.claims,
+            self.mask,
+            i,
+            target_db,
+            allow_cold,
+            self.ready_by,
+        )) {
             return false;
         }
         if s.tier > PacerTier::P1 as u8
@@ -562,8 +553,7 @@ impl PickCtx<'_> {
         {
             *aged = i as i32;
         }
-        // SAFETY: `self.v` is valid under lock and `i` / `*best` are valid slot indices.
-        if self.mode != PICK_STARVED && unsafe { serves_before(self.v, self.slots, i, *best) } {
+        if self.mode != PICK_STARVED && serves_before(self.v, self.slots, i, *best) {
             *best = i as i32;
         }
     }

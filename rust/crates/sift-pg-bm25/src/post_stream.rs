@@ -409,20 +409,20 @@ pub unsafe fn sift_rs_ps_locate(
     gid: u32,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `s`, `cur`, and `ops` are valid.
-    let (st, ops_v) = unsafe { (&mut (*s).0, *ops) };
-    let mut host = HostAdapter {
-        ctx,
-        ops: ops_v,
-        tf_out: core::ptr::null_mut(),
-    };
-    let idx = st.window_seek_gid(&mut host, start, gid)?;
-    if idx < st.ng {
-        let slot = st.ensure_window(&mut host, idx)?;
-        let w = &st.win[slot];
-        let wide = st.wide;
-        // SAFETY: `cur` is a valid GROUPED cursor; window arrays live in `Box<RsPostStream>`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (st, ops_v) = (&mut (*s).0, *ops);
+        let mut host = HostAdapter {
+            ctx,
+            ops: ops_v,
+            tf_out: core::ptr::null_mut(),
+        };
+        let idx = st.window_seek_gid(&mut host, start, gid)?;
+        if idx < st.ng {
+            let slot = st.ensure_window(&mut host, idx)?;
+            let w = &st.win[slot];
+            let wide = st.wide;
+
             (*cur).u.gr.first = w.first;
             (*cur).u.gr.key = w.key.as_ptr();
             (*cur).u.gr.base = w.base.as_ptr();
@@ -430,10 +430,9 @@ pub unsafe fn sift_rs_ps_locate(
             (*cur).u.gr.poff = w.poff32.as_ptr();
             (*cur).u.gr.poff64 = w.poff64.as_ptr().cast::<u8>();
         }
+        *out = idx;
+        Ok(())
     }
-    // SAFETY: `out` is writable.
-    unsafe { *out = idx };
-    Ok(())
 }
 
 /// Reads group payload bytes into `RsPostStream.payload`.
@@ -563,13 +562,13 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
     >,
     out_grp: &mut *const sift_pg_core::bm25_simd::SiftGrp,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `s`, `cur`, and `ops` are valid.
-    let (st, ops_v) = unsafe { (&mut (*s).0, *ops) };
-    let seek_cb = ls_seek_try.ok_or_else(|| SiftError::Invariant {
-        msg: "missing ls_seek_try".to_owned(),
-    })?;
-    // SAFETY: `cur` is a valid LIST cursor.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (st, ops_v) = (&mut (*s).0, *ops);
+        let seek_cb = ls_seek_try.ok_or_else(|| SiftError::Invariant {
+            msg: "missing ls_seek_try".to_owned(),
+        })?;
+
         if (*cur).state == 2 {
             *out_grp = core::ptr::null();
             return Ok(());
@@ -578,91 +577,69 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
             *out_grp = &(*cur).g;
             return Ok(());
         }
-    }
-    let mut host = HostAdapter {
-        ctx,
-        ops: ops_v,
-        tf_out: core::ptr::null_mut(),
-    };
-    loop {
-        let cur_sp = if st.list_span_idx > 0 {
-            st.list_span_idx - 1
-        } else {
-            0
+
+        let mut host = HostAdapter {
+            ctx,
+            ops: ops_v,
+            tf_out: core::ptr::null_mut(),
         };
-        let sp = st.list_seek_target_span(&mut host, target)?;
-        if st.list_span_idx == 0 || sp > cur_sp {
-            let slice = st.load_list_spans(&mut host, sp, sp)?;
-            bind_list_span(
-                unsafe { &mut *(cur) },
-                &st.payload,
-                slice.len,
-                slice.prev,
-                slice.n,
-            );
-        }
-        let mut g = core::ptr::null();
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `seek_cb` wraps `ls_seek` in `PG_TRY`.
-        let rc = unsafe { seek_cb(cur, target, &mut g, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(errbuf_to_sift(rc, &eb));
-        }
-        if g.is_null() {
-            if st.list_span_hi < st.df {
-                let next_sp = st.list_span_idx;
-                let slice = st.load_list_spans(&mut host, next_sp, next_sp)?;
-                bind_list_span(
-                    unsafe { &mut *(cur) },
-                    &st.payload,
-                    slice.len,
-                    slice.prev,
-                    slice.n,
-                );
-                continue;
+        loop {
+            let cur_sp = if st.list_span_idx > 0 {
+                st.list_span_idx - 1
+            } else {
+                0
+            };
+            let sp = st.list_seek_target_span(&mut host, target)?;
+            if st.list_span_idx == 0 || sp > cur_sp {
+                let slice = st.load_list_spans(&mut host, sp, sp)?;
+                bind_list_span(&mut *(cur), &st.payload, slice.len, slice.prev, slice.n);
             }
-            // SAFETY: `cur` is writable.
-            unsafe {
+            let mut g = core::ptr::null();
+            let mut eb = SiftErrBuf::default();
+            let rc = seek_cb(cur, target, &mut g, &mut eb);
+            if rc != SiftStatus::Ok {
+                return Err(errbuf_to_sift(rc, &eb));
+            }
+            if g.is_null() {
+                if st.list_span_hi < st.df {
+                    let next_sp = st.list_span_idx;
+                    let slice = st.load_list_spans(&mut host, next_sp, next_sp)?;
+                    bind_list_span(&mut *(cur), &st.payload, slice.len, slice.prev, slice.n);
+                    continue;
+                }
+
                 (*cur).state = 2;
                 *out_grp = core::ptr::null();
+
+                return Ok(());
             }
-            return Ok(());
-        }
-        // SAFETY: `cur` is positioned at `g`.
-        let (at_end, gid) = unsafe { ((*cur).u.ls.i == (*cur).u.ls.n, (*g).gid) };
-        if at_end
-            && st.list_span_hi < st.df
-            && let Some(slice) = st.list_extend_spans_for_gid(&mut host, gid)?
-        {
-            bind_list_span(
-                unsafe { &mut *(cur) },
-                &st.payload,
-                slice.len,
-                slice.prev,
-                slice.n,
-            );
-            let mut g2 = core::ptr::null();
-            // SAFETY: `seek_cb` wraps `ls_seek` in `PG_TRY`.
-            let rc2 = unsafe { seek_cb(cur, gid, &mut g2, &mut eb) };
-            if rc2 != SiftStatus::Ok {
-                return Err(errbuf_to_sift(rc2, &eb));
+            let (at_end, gid) = ((*cur).u.ls.i == (*cur).u.ls.n, (*g).gid);
+            if at_end
+                && st.list_span_hi < st.df
+                && let Some(slice) = st.list_extend_spans_for_gid(&mut host, gid)?
+            {
+                bind_list_span(&mut *(cur), &st.payload, slice.len, slice.prev, slice.n);
+                let mut g2 = core::ptr::null();
+                let rc2 = seek_cb(cur, gid, &mut g2, &mut eb);
+                if rc2 != SiftStatus::Ok {
+                    return Err(errbuf_to_sift(rc2, &eb));
+                }
+                if g2.is_null() {
+                    return Err(SiftError::CorruptIndex {
+                        msg: format!(
+                            "sift: term blob at {} does not match its dictionary entry",
+                            st.post_off
+                        ),
+                        detail: String::new(),
+                    });
+                }
             }
-            if g2.is_null() {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "sift: term blob at {} does not match its dictionary entry",
-                        st.post_off
-                    ),
-                    detail: String::new(),
-                });
-            }
-        }
-        // SAFETY: `cur` is positioned and `out_grp` is writable.
-        unsafe {
+
             (*cur).g.base += st.list_span_lo;
             *out_grp = &(*cur).g;
+
+            return Ok(());
         }
-        return Ok(());
     }
 }
 

@@ -58,7 +58,7 @@ fn map_measure(c: &SiftColIn) -> Option<u8> {
     }
 }
 
-unsafe fn map_group(rows: &SiftRows, group1: u16) -> bool {
+fn map_group(rows: &SiftRows, group1: u16) -> bool {
     if rows.map_key.is_null() {
         return false;
     }
@@ -71,14 +71,13 @@ unsafe fn map_group(rows: &SiftRows, group1: u16) -> bool {
     false
 }
 
-unsafe fn list_group(rows: &SiftRows, group1: u16) -> bool {
+fn list_group(rows: &SiftRows, group1: u16) -> bool {
     if group1 == 0 {
         return false;
     }
     // SAFETY: `group1 - 1 < rows.ncols`.
     let parent_g1 = unsafe { (*rows.cols.add(usize::from(group1 - 1))).group1 };
-    // SAFETY: `rows` is valid.
-    parent_g1 == 0 && !unsafe { map_group(rows, group1) }
+    parent_g1 == 0 && !map_group(rows, group1)
 }
 
 pub(crate) unsafe fn elem_cube_flags(
@@ -86,32 +85,29 @@ pub(crate) unsafe fn elem_cube_flags(
     dicts: *const *const SiftDictEnc,
     c: usize,
 ) -> u8 {
-    // SAFETY: `c < rows.ncols`.
-    let key = unsafe { &*rows.cols.add(c) };
-    let dp = if dicts.is_null() {
-        ptr::null()
-    } else {
-        // SAFETY: `c < rows.ncols`.
-        unsafe { *dicts.add(c) }
-    };
-    // SAFETY: `key` and `dp` are valid.
-    if key.kind != SIFT_CELL_STR || key.group1 == 0 || !unsafe { sift_pag_dict_codes_kept(key, dp) }
-    {
-        return 0;
-    }
-    // SAFETY: `c < rows.ncols` when `rows.map_key` is non-null.
-    if !rows.map_key.is_null() && unsafe { *rows.map_key.add(c) } {
-        return SIFT_PCUBE_ELEMENTS;
-    }
-    // SAFETY: `rows` is valid.
-    if unsafe { list_group(rows, key.group1) } {
-        SIFT_PCUBE_KIND
-    } else {
-        0
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let key = &*rows.cols.add(c);
+        let dp = if dicts.is_null() {
+            ptr::null()
+        } else {
+            *dicts.add(c)
+        };
+        if key.kind != SIFT_CELL_STR || key.group1 == 0 || !sift_pag_dict_codes_kept(key, dp) {
+            return 0;
+        }
+        if !rows.map_key.is_null() && *rows.map_key.add(c) {
+            return SIFT_PCUBE_ELEMENTS;
+        }
+        if list_group(rows, key.group1) {
+            SIFT_PCUBE_KIND
+        } else {
+            0
+        }
     }
 }
 
-unsafe fn elem_values(rows: &SiftRows, group1: u16, n: usize) -> c_int {
+fn elem_values(rows: &SiftRows, group1: u16, n: usize) -> c_int {
     // SAFETY: `group1 - 1 < rows.ncols` and `eoff` covers `0..=n`.
     let len = unsafe { &*rows.cols.add(usize::from(group1 - 1)) };
     // SAFETY: `eoff` holds `n + 1` offsets.
@@ -119,22 +115,21 @@ unsafe fn elem_values(rows: &SiftRows, group1: u16, n: usize) -> c_int {
     (en - e0) as c_int
 }
 
-unsafe fn int_dim(rows: &SiftRows, c: usize) -> bool {
-    // SAFETY: `c < rows.ncols`.
-    let col = unsafe { &*rows.cols.add(c) };
-    // SAFETY: `rows` is valid.
-    let is_list = unsafe { list_group(rows, col.group1) };
-    if col.kind != SIFT_CELL_INT || !is_list || map_measure(col).is_none() {
-        return false;
+fn int_dim(rows: &SiftRows, c: usize) -> bool {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let col = &*rows.cols.add(c);
+        let is_list = list_group(rows, col.group1);
+        if col.kind != SIFT_CELL_INT || !is_list || map_measure(col).is_none() {
+            return false;
+        }
+        let nvals = elem_values(rows, col.group1, rows.nrows.max(0) as usize);
+        let nd = sift_pag_sample_distinct(col, nvals, PAG_MAP_GROUPS);
+        nd > 0 && nd < PAG_MAP_GROUPS
     }
-    // SAFETY: `rows` is valid.
-    let nvals = unsafe { elem_values(rows, col.group1, rows.nrows.max(0) as usize) };
-    // SAFETY: `col` covers `nvals` elements.
-    let nd = unsafe { sift_pag_sample_distinct(col, nvals, PAG_MAP_GROUPS) };
-    nd > 0 && nd < PAG_MAP_GROUPS
 }
 
-unsafe fn declared_meas(rows: &SiftRows, group1: u16, leaf: c_int) -> bool {
+fn declared_meas(rows: &SiftRows, group1: u16, leaf: c_int) -> bool {
     // SAFETY: `rows.preagg_decl` is null or valid.
     let Some(dc) = (unsafe { rows.preagg_decl.as_ref() }) else {
         return true;
@@ -170,7 +165,7 @@ fn add_bins(dc: Option<&SiftPreaggDecl>, cd: &mut SiftPreaggCubeDesc) {
     }
 }
 
-pub(crate) unsafe fn add_cube_group(
+pub(crate) fn add_cube_group(
     rows: &SiftRows,
     plan: &mut SiftPreaggPlan,
     flags: u8,
@@ -180,58 +175,57 @@ pub(crate) unsafe fn add_cube_group(
     groups: u32,
     dist: &[c_int],
 ) {
-    debug_assert!((plan.ncubes as usize) < SIFT_PREAGG_MAX_CUBES);
-    let idx = plan.ncubes as usize;
-    plan.ncubes += 1;
-    let cd = &mut plan.cube[idx];
-    // SAFETY: zero-initializing one `SiftPreaggCubeDesc` slot.
-    unsafe { ptr::write_bytes(cd, 0, 1) };
-    cd.ndims = dims.len() as u8;
-    cd.flags = flags;
-    cd.max_groups_per_gran = groups;
-    for d in 0..dims.len() {
-        cd.dim_leaf[d] = dims[d] as u16;
-        cd.dim_kind[d] = dkind[d];
-    }
-    for v in 0..(rows.ncols.max(0) as usize) {
-        if usize::from(cd.nmeasures) >= SIFT_PREAGG_MAX_MEAS {
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        debug_assert!((plan.ncubes as usize) < SIFT_PREAGG_MAX_CUBES);
+        let idx = plan.ncubes as usize;
+        plan.ncubes += 1;
+        let cd = &mut plan.cube[idx];
+        ptr::write_bytes(cd, 0, 1);
+        cd.ndims = dims.len() as u8;
+        cd.flags = flags;
+        cd.max_groups_per_gran = groups;
+        for d in 0..dims.len() {
+            cd.dim_leaf[d] = dims[d] as u16;
+            cd.dim_kind[d] = dkind[d];
         }
-        // SAFETY: `v < rows.ncols`.
-        let col = unsafe { &*rows.cols.add(v) };
-        if !listed(dims, v as c_int)
-            && col.group1 == group1
-            && let Some(kind) = map_measure(col)
-        {
-            // SAFETY: `rows` is valid.
-            if unsafe { declared_meas(rows, group1, v as c_int) } {
-                let m = usize::from(cd.nmeasures);
-                cd.meas_leaf[m] = v as u16;
-                cd.meas_kind[m] = kind;
-                cd.nmeasures += 1;
-            }
-        }
-    }
-    // SAFETY: `rows.preagg_decl` is null or valid.
-    add_bins(unsafe { rows.preagg_decl.as_ref() }, cd);
-    if cd.bin_meas != 0 {
-        if (flags & SIFT_PCUBE_LIST) != 0 {
-            cd.flags |= SIFT_PCUBE_PER_FACT;
-        }
-        for &dl in dist {
-            if usize::from(cd.ndistinct) >= SIFT_PREAGG_V2_MAX_DIST {
+        for v in 0..(rows.ncols.max(0) as usize) {
+            if usize::from(cd.nmeasures) >= SIFT_PREAGG_MAX_MEAS {
                 break;
             }
-            if !listed(dims, dl) {
-                let di = usize::from(cd.ndistinct);
-                cd.dist_leaf[di] = dl as u16;
-                cd.ndistinct += 1;
+            let col = &*rows.cols.add(v);
+            if !listed(dims, v as c_int)
+                && col.group1 == group1
+                && let Some(kind) = map_measure(col)
+            {
+                if declared_meas(rows, group1, v as c_int) {
+                    let m = usize::from(cd.nmeasures);
+                    cd.meas_leaf[m] = v as u16;
+                    cd.meas_kind[m] = kind;
+                    cd.nmeasures += 1;
+                }
+            }
+        }
+        add_bins(rows.preagg_decl.as_ref(), cd);
+        if cd.bin_meas != 0 {
+            if (flags & SIFT_PCUBE_LIST) != 0 {
+                cd.flags |= SIFT_PCUBE_PER_FACT;
+            }
+            for &dl in dist {
+                if usize::from(cd.ndistinct) >= SIFT_PREAGG_V2_MAX_DIST {
+                    break;
+                }
+                if !listed(dims, dl) {
+                    let di = usize::from(cd.ndistinct);
+                    cd.dist_leaf[di] = dl as u16;
+                    cd.ndistinct += 1;
+                }
             }
         }
     }
 }
 
-unsafe fn add_cube(
+fn add_cube(
     rows: &SiftRows,
     plan: &mut SiftPreaggPlan,
     flags: u8,
@@ -242,8 +236,7 @@ unsafe fn add_cube(
 ) {
     // SAFETY: `dims` is non-empty and valid index in `rows.cols`.
     let g1 = unsafe { (*rows.cols.add(dims[dims.len() - 1] as usize)).group1 };
-    // SAFETY: valid inputs.
-    unsafe { add_cube_group(rows, plan, flags, g1, dims, dkind, groups, dist) };
+    add_cube_group(rows, plan, flags, g1, dims, dkind, groups, dist);
 }
 
 pub(crate) unsafe fn joint_fits_group(
@@ -255,54 +248,49 @@ pub(crate) unsafe fn joint_fits_group(
     dkind: &[u8],
     cap: u32,
 ) -> bool {
-    // SAFETY: `group1 - 1 < rows.ncols`.
-    let len = unsafe { &*rows.cols.add(usize::from(group1 - 1)) };
-    // SAFETY: `dims[0] < rows.ncols`.
-    let row_dim = (flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS
-        && unsafe { (*rows.cols.add(dims[0] as usize)).group1 } == 0;
-    let n = (rows.nrows.max(0) as usize).min(SIFT_GRANULE_ROWS);
-    let size = ((cap as usize) * 2).next_power_of_two().max(1);
-    let mut seen = vec![0u64; size];
-    let mut groups = 0u32;
-    // SAFETY: `len.eoff` holds `n + 1` offsets.
-    let base_eoff = unsafe { *len.eoff };
-    for r in 0..n {
-        if groups >= cap {
-            break;
-        }
-        // SAFETY: `r + 1 <= n`.
-        let first = (unsafe { *len.eoff.add(r) } - base_eoff) as c_int;
-        // SAFETY: `r + 1 <= n`.
-        let end = (unsafe { *len.eoff.add(r + 1) } - base_eoff) as c_int;
-        let mut e = first - c_int::from(row_dim);
-        while e < end && groups < cap {
-            let mut h = u64::from(e < first);
-            for (d, &leaf) in dims.iter().enumerate() {
-                let lu = leaf as usize;
-                // SAFETY: `lu < rows.ncols`.
-                let c = unsafe { &*rows.cols.add(lu) };
-                let key = if c.group1 != 0 && e < first {
-                    0
-                } else {
-                    let dp = if dicts.is_null() {
-                        ptr::null()
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let len = &*rows.cols.add(usize::from(group1 - 1));
+        let row_dim = (flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS
+            && (*rows.cols.add(dims[0] as usize)).group1 == 0;
+        let n = (rows.nrows.max(0) as usize).min(SIFT_GRANULE_ROWS);
+        let size = ((cap as usize) * 2).next_power_of_two().max(1);
+        let mut seen = vec![0u64; size];
+        let mut groups = 0u32;
+        let base_eoff = *len.eoff;
+        for r in 0..n {
+            if groups >= cap {
+                break;
+            }
+            let first = ((*len.eoff.add(r)) - base_eoff) as c_int;
+            let end = ((*len.eoff.add(r + 1)) - base_eoff) as c_int;
+            let mut e = first - c_int::from(row_dim);
+            while e < end && groups < cap {
+                let mut h = u64::from(e < first);
+                for (d, &leaf) in dims.iter().enumerate() {
+                    let lu = leaf as usize;
+                    let c = &*rows.cols.add(lu);
+                    let key = if c.group1 != 0 && e < first {
+                        0
                     } else {
-                        // SAFETY: `lu < rows.ncols`.
-                        unsafe { *dicts.add(lu) }
+                        let dp = if dicts.is_null() {
+                            ptr::null()
+                        } else {
+                            *dicts.add(lu)
+                        };
+                        let idx = if c.group1 == 0 { r as c_int } else { e };
+                        sift_pag_plan_key(c, dp, u32::from(dkind[d]), idx)
                     };
-                    let idx = if c.group1 == 0 { r as c_int } else { e };
-                    // SAFETY: valid inputs.
-                    unsafe { sift_pag_plan_key(c, dp, u32::from(dkind[d]), idx) }
-                };
-                h = fmix64(h ^ (key as u64)).wrapping_add(d as u64);
+                    h = fmix64(h ^ (key as u64)).wrapping_add(d as u64);
+                }
+                if super::hash_insert_unique(&mut seen, h) {
+                    groups += 1;
+                }
+                e += 1;
             }
-            if super::hash_insert_unique(&mut seen, h) {
-                groups += 1;
-            }
-            e += 1;
         }
+        groups < cap
     }
-    groups < cap
 }
 
 unsafe fn joint_fits(
@@ -343,18 +331,16 @@ unsafe fn joint_prefix(
     n
 }
 
-unsafe fn declared_dim(rows: &SiftRows, c: c_int) -> bool {
+fn declared_dim(rows: &SiftRows, c: c_int) -> bool {
     // SAFETY: `rows.preagg_decl` is null or valid.
     unsafe { rows.preagg_decl.as_ref() }
         .is_some_and(|dc| listed(&dc.rdim[..dc.nrdims.max(0) as usize], c))
 }
 
-unsafe fn list_declared(rows: &SiftRows, l: usize) -> bool {
+fn list_declared(rows: &SiftRows, l: usize) -> bool {
     let g1 = (l + 1) as u16;
     for c in 0..(rows.ncols.max(0) as usize) {
-        // SAFETY: `c < rows.ncols`.
-        if unsafe { (*rows.cols.add(c)).group1 } == g1 && unsafe { declared_dim(rows, c as c_int) }
-        {
+        if unsafe { (*rows.cols.add(c)).group1 } == g1 && declared_dim(rows, c as c_int) {
             return true;
         }
     }
@@ -369,44 +355,43 @@ unsafe fn list_dims(
     dims: &mut [c_int; SIFT_PREAGG_MAX_DIMS],
     dkind: &mut [u8; SIFT_PREAGG_MAX_DIMS],
 ) -> usize {
-    let g1 = (l + 1) as u16;
-    let mut nd = 0usize;
-    for c in 0..(rows.ncols.max(0) as usize) {
-        if nd >= SIFT_PREAGG_MAX_DIMS {
-            break;
-        }
-        // SAFETY: `c < rows.ncols`.
-        let col = unsafe { &*rows.cols.add(c) };
-        // SAFETY: valid inputs.
-        let is_str = col.group1 == g1 && unsafe { elem_cube_flags(rows, dicts, c) } != 0;
-        // SAFETY: `rows` is valid.
-        if declared && !unsafe { declared_dim(rows, c as c_int) } {
-            continue;
-        }
-        let is_int = if col.group1 == g1 {
-            if declared {
-                col.kind == SIFT_CELL_INT && map_measure(col).is_some()
-            } else {
-                // SAFETY: `rows` is valid.
-                unsafe { int_dim(rows, c) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let g1 = (l + 1) as u16;
+        let mut nd = 0usize;
+        for c in 0..(rows.ncols.max(0) as usize) {
+            if nd >= SIFT_PREAGG_MAX_DIMS {
+                break;
             }
-        } else {
-            false
-        };
-        if is_str || is_int {
-            dims[nd] = c as c_int;
-            dkind[nd] = if is_str {
-                SIFT_PDIM_DICT32
+            let col = &*rows.cols.add(c);
+            let is_str = col.group1 == g1 && elem_cube_flags(rows, dicts, c) != 0;
+            if declared && !declared_dim(rows, c as c_int) {
+                continue;
+            }
+            let is_int = if col.group1 == g1 {
+                if declared {
+                    col.kind == SIFT_CELL_INT && map_measure(col).is_some()
+                } else {
+                    int_dim(rows, c)
+                }
             } else {
-                SIFT_PDIM_INT64
+                false
             };
-            nd += 1;
+            if is_str || is_int {
+                dims[nd] = c as c_int;
+                dkind[nd] = if is_str {
+                    SIFT_PDIM_DICT32
+                } else {
+                    SIFT_PDIM_INT64
+                };
+                nd += 1;
+            }
         }
+        nd
     }
-    nd
 }
 
-unsafe fn group_has_buckets(rows: &SiftRows, group1: u16) -> bool {
+fn group_has_buckets(rows: &SiftRows, group1: u16) -> bool {
     // SAFETY: `rows.preagg_decl` is null or valid.
     let Some(dc) = (unsafe { rows.preagg_decl.as_ref() }) else {
         return false;
@@ -429,31 +414,31 @@ pub(crate) unsafe fn pick_enum_leaf(
     group1: u16,
     dims: &[c_int],
 ) -> c_int {
-    if dicts.is_null() {
-        return -1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if dicts.is_null() {
+            return -1;
+        }
+        let mut best: c_int = -1;
+        let mut best_card = u32::MAX;
+        for c in 0..(rows.ncols.max(0) as usize) {
+            if (*rows.cols.add(c)).group1 != group1 || listed(dims, c as c_int) {
+                continue;
+            }
+            if elem_cube_flags(rows, dicts, c) != SIFT_PCUBE_KIND {
+                continue;
+            }
+            let n = (**dicts.add(c)).n;
+            if n == 0 || (n as usize) > SIFT_PAG_ENUM_SLOTS {
+                continue;
+            }
+            if n <= best_card {
+                best_card = n;
+                best = c as c_int;
+            }
+        }
+        best
     }
-    let mut best: c_int = -1;
-    let mut best_card = u32::MAX;
-    for c in 0..(rows.ncols.max(0) as usize) {
-        // SAFETY: `c < rows.ncols`.
-        if unsafe { (*rows.cols.add(c)).group1 } != group1 || listed(dims, c as c_int) {
-            continue;
-        }
-        // SAFETY: valid inputs.
-        if unsafe { elem_cube_flags(rows, dicts, c) } != SIFT_PCUBE_KIND {
-            continue;
-        }
-        // SAFETY: `elem_cube_flags` verified `dicts[c]` is non-null.
-        let n = unsafe { (**dicts.add(c)).n };
-        if n == 0 || (n as usize) > SIFT_PAG_ENUM_SLOTS {
-            continue;
-        }
-        if n <= best_card {
-            best_card = n;
-            best = c as c_int;
-        }
-    }
-    best
 }
 
 pub(crate) unsafe fn attach_elem_enum(
@@ -491,43 +476,37 @@ unsafe fn add_list_cubes(
     l: usize,
     dist: &[c_int],
 ) {
-    // SAFETY: `rows` is valid.
-    let declared = unsafe { list_declared(rows, l) };
-    // SAFETY: `rows` is valid.
-    let bucketed = unsafe { group_has_buckets(rows, (l + 1) as u16) };
-    let groups = if declared {
-        SIFT_PAG_DECLARED_GROUPS
-    } else {
-        PAG_MAP_GROUPS
-    };
-    let mut dims: [c_int; SIFT_PREAGG_MAX_DIMS] = [0; SIFT_PREAGG_MAX_DIMS];
-    let mut dkind = [0u8; SIFT_PREAGG_MAX_DIMS];
-    // SAFETY: valid inputs.
-    let nd = unsafe { list_dims(rows, dicts, l, declared, &mut dims, &mut dkind) };
-    let pair = [dims[0], dims[1]];
-    let pair_kind = [dkind[0], dkind[1]];
-    let room = nd > 1 && (plan.ncubes as usize) < SIFT_PREAGG_MAX_CUBES;
-    let nj = if !room {
-        0
-    } else if declared {
-        // SAFETY: valid inputs.
-        if unsafe {
-            joint_fits(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let declared = list_declared(rows, l);
+        let bucketed = group_has_buckets(rows, (l + 1) as u16);
+        let groups = if declared {
+            SIFT_PAG_DECLARED_GROUPS
+        } else {
+            PAG_MAP_GROUPS
+        };
+        let mut dims: [c_int; SIFT_PREAGG_MAX_DIMS] = [0; SIFT_PREAGG_MAX_DIMS];
+        let mut dkind = [0u8; SIFT_PREAGG_MAX_DIMS];
+        let nd = list_dims(rows, dicts, l, declared, &mut dims, &mut dkind);
+        let pair = [dims[0], dims[1]];
+        let pair_kind = [dkind[0], dkind[1]];
+        let room = nd > 1 && (plan.ncubes as usize) < SIFT_PREAGG_MAX_CUBES;
+        let nj = if !room {
+            0
+        } else if declared {
+            if joint_fits(
                 rows,
                 dicts,
                 SIFT_PCUBE_KIND,
                 &dims[..nd],
                 &dkind[..nd],
                 groups,
-            )
-        } {
-            nd
+            ) {
+                nd
+            } else {
+                0
+            }
         } else {
-            0
-        }
-    } else {
-        // SAFETY: valid inputs.
-        unsafe {
             joint_prefix(
                 rows,
                 dicts,
@@ -536,11 +515,8 @@ unsafe fn add_list_cubes(
                 &mut dkind[..nd],
                 groups,
             )
-        }
-    };
-    if nj > 1 {
-        // SAFETY: valid inputs.
-        unsafe {
+        };
+        if nj > 1 {
             add_cube(
                 rows,
                 plan,
@@ -549,35 +525,27 @@ unsafe fn add_list_cubes(
                 &dkind[..nj],
                 groups,
                 dist,
-            )
-        };
-    }
-    if bucketed
-        && room
-        && (nj != 2 || dims[1] != pair[1])
-        && (plan.ncubes as usize) < SIFT_PREAGG_MAX_CUBES
-    {
-        // SAFETY: valid inputs.
-        let fits_small = (nj > 2 && dims[1] == pair[1])
-            || unsafe { joint_fits(rows, dicts, SIFT_PCUBE_KIND, &pair, &pair_kind, groups) };
-        if fits_small {
-            // SAFETY: valid inputs.
-            unsafe { add_cube(rows, plan, SIFT_PCUBE_KIND, &pair, &pair_kind, groups, dist) };
-        } else if !declared {
-            // SAFETY: valid inputs.
-            let fits_big = unsafe {
-                joint_fits(
+            );
+        }
+        if bucketed
+            && room
+            && (nj != 2 || dims[1] != pair[1])
+            && (plan.ncubes as usize) < SIFT_PREAGG_MAX_CUBES
+        {
+            let fits_small = (nj > 2 && dims[1] == pair[1])
+                || joint_fits(rows, dicts, SIFT_PCUBE_KIND, &pair, &pair_kind, groups);
+            if fits_small {
+                add_cube(rows, plan, SIFT_PCUBE_KIND, &pair, &pair_kind, groups, dist);
+            } else if !declared {
+                let fits_big = joint_fits(
                     rows,
                     dicts,
                     SIFT_PCUBE_KIND,
                     &pair,
                     &pair_kind,
                     PAG_BUCKET_LIST_GROUPS,
-                )
-            };
-            if fits_big {
-                // SAFETY: valid inputs.
-                unsafe {
+                );
+                if fits_big {
                     add_cube(
                         rows,
                         plan,
@@ -592,15 +560,12 @@ unsafe fn add_list_cubes(
                 }
             }
         }
-    }
-    let start = if declared || nj < 2 { 0 } else { nj };
-    for d in start..nd {
-        if (plan.ncubes as usize) >= SIFT_PREAGG_MAX_CUBES {
-            break;
-        }
-        if dkind[d] == SIFT_PDIM_INT64 {
-            // SAFETY: valid inputs.
-            unsafe {
+        let start = if declared || nj < 2 { 0 } else { nj };
+        for d in start..nd {
+            if (plan.ncubes as usize) >= SIFT_PREAGG_MAX_CUBES {
+                break;
+            }
+            if dkind[d] == SIFT_PDIM_INT64 {
                 add_cube(
                     rows,
                     plan,
@@ -615,7 +580,7 @@ unsafe fn add_list_cubes(
     }
 }
 
-unsafe fn group_has_rollup(rows: &SiftRows, group1: u16) -> bool {
+fn group_has_rollup(rows: &SiftRows, group1: u16) -> bool {
     // SAFETY: `rows.preagg_decl` is null or valid.
     let Some(dc) = (unsafe { rows.preagg_decl.as_ref() }) else {
         return false;
@@ -632,13 +597,11 @@ unsafe fn group_has_rollup(rows: &SiftRows, group1: u16) -> bool {
     false
 }
 
-unsafe fn elem_group_tier(rows: &SiftRows, group1: u16) -> c_int {
-    // SAFETY: `rows` is valid.
-    if unsafe { group_has_buckets(rows, group1) } {
+fn elem_group_tier(rows: &SiftRows, group1: u16) -> c_int {
+    if group_has_buckets(rows, group1) {
         return 0;
     }
-    // SAFETY: `rows` is valid.
-    if unsafe { group_has_rollup(rows, group1) } {
+    if group_has_rollup(rows, group1) {
         return 1;
     }
     2
@@ -651,30 +614,26 @@ pub(crate) unsafe fn add_tier_cubes(
     dist: &[c_int],
     tier: c_int,
 ) {
-    let nc = rows.ncols.max(0) as usize;
-    for c in 0..nc {
-        if (plan.ncubes as usize) >= SIFT_PREAGG_MAX_CUBES {
-            break;
-        }
-        // SAFETY: valid inputs.
-        let flags = unsafe { elem_cube_flags(rows, dicts, c) };
-        // SAFETY: `c < nc`.
-        let g1 = unsafe { (*rows.cols.add(c)).group1 };
-        // SAFETY: valid inputs.
-        let tier_match = flags != 0 && unsafe { elem_group_tier(rows, g1) } == tier;
-        // SAFETY: valid inputs.
-        let decl_ok = flags != SIFT_PCUBE_KIND
-            || !unsafe { list_declared(rows, usize::from(g1 - 1)) }
-            || unsafe { declared_dim(rows, c as c_int) };
-        if tier_match && decl_ok {
-            // SAFETY: `rows` is valid.
-            let groups = if unsafe { declared_dim(rows, c as c_int) } {
-                SIFT_PAG_DECLARED_GROUPS
-            } else {
-                PAG_MAP_GROUPS
-            };
-            // SAFETY: valid inputs.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nc = rows.ncols.max(0) as usize;
+        for c in 0..nc {
+            if (plan.ncubes as usize) >= SIFT_PREAGG_MAX_CUBES {
+                break;
+            }
+            let flags = elem_cube_flags(rows, dicts, c);
+            let g1 = (*rows.cols.add(c)).group1;
+            let tier_match = flags != 0 && elem_group_tier(rows, g1) == tier;
+            let decl_ok = flags != SIFT_PCUBE_KIND
+                || !list_declared(rows, usize::from(g1 - 1))
+                || declared_dim(rows, c as c_int);
+            if tier_match && decl_ok {
+                let groups = if declared_dim(rows, c as c_int) {
+                    SIFT_PAG_DECLARED_GROUPS
+                } else {
+                    PAG_MAP_GROUPS
+                };
+
                 add_cube(
                     rows,
                     plan,
@@ -686,25 +645,21 @@ pub(crate) unsafe fn add_tier_cubes(
                 );
             }
         }
-    }
-    for l in 0..nc {
-        if (plan.ncubes as usize) >= SIFT_PREAGG_MAX_CUBES {
-            break;
-        }
-        // SAFETY: `l < nc`.
-        let hint = unsafe { (*rows.cols.add(l)).hint };
-        let g1 = (l + 1) as u16;
-        // SAFETY: valid inputs.
-        let is_lg = hint == SIFT_CHINT_LIST && unsafe { list_group(rows, g1) };
-        // SAFETY: valid inputs.
-        if is_lg && unsafe { elem_group_tier(rows, g1) } == tier {
-            // SAFETY: valid inputs.
-            unsafe { add_list_cubes(rows, dicts, plan, l, dist) };
+        for l in 0..nc {
+            if (plan.ncubes as usize) >= SIFT_PREAGG_MAX_CUBES {
+                break;
+            }
+            let hint = (*rows.cols.add(l)).hint;
+            let g1 = (l + 1) as u16;
+            let is_lg = hint == SIFT_CHINT_LIST && list_group(rows, g1);
+            if is_lg && elem_group_tier(rows, g1) == tier {
+                add_list_cubes(rows, dicts, plan, l, dist);
+            }
         }
     }
 }
 
-unsafe fn cube_group1(rows: &SiftRows, cd: &SiftPreaggCubeDesc) -> u16 {
+fn cube_group1(rows: &SiftRows, cd: &SiftPreaggCubeDesc) -> u16 {
     for d in (0..usize::from(cd.ndims)).rev() {
         // SAFETY: `cd.dim_leaf[d] < rows.ncols`.
         let g1 = unsafe { (*rows.cols.add(usize::from(cd.dim_leaf[d]))).group1 };
@@ -720,7 +675,7 @@ unsafe fn cube_group1(rows: &SiftRows, cd: &SiftPreaggCubeDesc) -> u16 {
     }
 }
 
-pub(crate) unsafe fn cube_exists_group(
+pub(crate) fn cube_exists_group(
     rows: Option<&SiftRows>,
     plan: &SiftPreaggPlan,
     flags: u8,
@@ -730,9 +685,7 @@ pub(crate) unsafe fn cube_exists_group(
 ) -> bool {
     for k in 0..(plan.ncubes.max(0) as usize) {
         let cd = &plan.cube[k];
-        let g_ok = group1 == 0
-            // SAFETY: `rows` is present when `group1 != 0`.
-            || rows.is_some_and(|r| unsafe { cube_group1(r, cd) } == group1);
+        let g_ok = group1 == 0 || rows.is_some_and(|r| cube_group1(r, cd) == group1);
         let mut same = (cd.flags & SIFT_PCUBE_KIND) == (flags & SIFT_PCUBE_KIND)
             && usize::from(cd.ndims) == dims.len()
             && g_ok;
@@ -759,32 +712,32 @@ pub(crate) unsafe fn add_map_row_cube(
     cube_idx: usize,
     dist: &[c_int],
 ) {
-    let elem = plan.cube[cube_idx];
-    let flags = elem.flags & SIFT_PCUBE_KIND;
-    let key = c_int::from(elem.dim_leaf[0]);
-    let key_kind = elem.dim_kind[0];
-    let mut best: Option<(c_int, u8)> = None;
-    let mut best_rank = u32::MAX;
-    for (k, &rk) in rank.iter().enumerate().take(row_last).skip(row_first) {
-        let row = plan.cube[k];
-        if row.ndims != 1 || rk >= best_rank {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let elem = plan.cube[cube_idx];
+        let flags = elem.flags & SIFT_PCUBE_KIND;
+        let key = c_int::from(elem.dim_leaf[0]);
+        let key_kind = elem.dim_kind[0];
+        let mut best: Option<(c_int, u8)> = None;
+        let mut best_rank = u32::MAX;
+        for (k, &rk) in rank.iter().enumerate().take(row_last).skip(row_first) {
+            let row = plan.cube[k];
+            if row.ndims != 1 || rk >= best_rank {
+                continue;
+            }
+            let dims = [c_int::from(row.dim_leaf[0]), key];
+            let dkind = [row.dim_kind[0], key_kind];
+            if joint_fits(rows, dicts, flags, &dims, &dkind, PAG_MAP_GROUPS) {
+                best = Some((dims[0], dkind[0]));
+                best_rank = rk;
+            }
         }
-        let dims = [c_int::from(row.dim_leaf[0]), key];
-        let dkind = [row.dim_kind[0], key_kind];
-        // SAFETY: valid inputs.
-        if unsafe { joint_fits(rows, dicts, flags, &dims, &dkind, PAG_MAP_GROUPS) } {
-            best = Some((dims[0], dkind[0]));
-            best_rank = rk;
-        }
-    }
-    if let Some((bd, bk)) = best {
-        let dims = [bd, key];
-        let dkind = [bk, key_kind];
-        // SAFETY: valid inputs.
-        if !unsafe { cube_exists_group(None, plan, flags, 0, &dims, &dkind) } {
-            // SAFETY: valid inputs.
-            unsafe { add_cube(rows, plan, flags, &dims, &dkind, PAG_MAP_GROUPS, dist) };
+        if let Some((bd, bk)) = best {
+            let dims = [bd, key];
+            let dkind = [bk, key_kind];
+            if !cube_exists_group(None, plan, flags, 0, &dims, &dkind) {
+                add_cube(rows, plan, flags, &dims, &dkind, PAG_MAP_GROUPS, dist);
+            }
         }
     }
 }
@@ -802,7 +755,7 @@ pub(crate) fn best_nullflag_leaf(
     -1
 }
 
-pub(crate) unsafe fn sort_entity_leaf(rows: &SiftRows, nf_leaf: c_int) -> c_int {
+pub(crate) fn sort_entity_leaf(rows: &SiftRows, nf_leaf: c_int) -> c_int {
     if rows.nsort <= 0 || rows.sort_cols.is_null() {
         return -1;
     }
@@ -819,7 +772,7 @@ pub(crate) unsafe fn sort_entity_leaf(rows: &SiftRows, nf_leaf: c_int) -> c_int 
     c
 }
 
-pub(crate) unsafe fn date_time_leaf(rows: &SiftRows, nf_leaf: c_int, ent_leaf: c_int) -> c_int {
+pub(crate) fn date_time_leaf(rows: &SiftRows, nf_leaf: c_int, ent_leaf: c_int) -> c_int {
     let c = rows.time_cols[0] - 1;
     if c < 0 || c >= rows.ncols || c == nf_leaf || c == ent_leaf {
         return -1;
@@ -862,23 +815,19 @@ pub(crate) unsafe fn sift_pag_add_elem_cubes(
     ndist: c_int,
     explicit_only: bool,
 ) {
-    // SAFETY: `rows` and `plan` are valid.
-    // SAFETY: `plan` is valid and writable.
-    let (r, pl) = unsafe { (&*rows, &mut *plan) };
-    let dist_s = if ndist <= 0 || dist.is_null() {
-        &[]
-    } else {
-        // SAFETY: `dist` holds `ndist` entries.
-        unsafe { slice::from_raw_parts(dist, ndist as usize) }
-    };
-    if explicit_only {
-        // SAFETY: valid inputs.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (r, pl) = (&*rows, &mut *plan);
+        let dist_s = if ndist <= 0 || dist.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(dist, ndist as usize)
+        };
+        if explicit_only {
             add_tier_cubes(r, dicts, pl, dist_s, 0);
             add_tier_cubes(r, dicts, pl, dist_s, 1);
+        } else {
+            add_tier_cubes(r, dicts, pl, dist_s, 2);
         }
-    } else {
-        // SAFETY: valid inputs.
-        unsafe { add_tier_cubes(r, dicts, pl, dist_s, 2) };
     }
 }

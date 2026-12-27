@@ -91,44 +91,42 @@ pub unsafe fn sift_tid_hash_alloc(
     rpack: bool,
     len: *mut u64,
 ) -> *mut TidHashHdr {
-    let log2_buckets = tid_hash_log2(nrows, SIFT_TID_HASH_V2_LOAD).min(30);
-    let nb = 1u64 << log2_buckets;
-    let start_bytes = (nb + 1) * (core::mem::size_of::<u32>() as u64);
-    let v3 = ng > u32::from(u16::MAX) + 1;
-    let slot_bytes = if v3 {
-        core::mem::size_of::<TidHashSlotV3>() as u64
-    } else {
-        core::mem::size_of::<TidHashSlotV2>() as u64
-    };
-    let total = (core::mem::size_of::<TidHashHdr>() as u64) + start_bytes + nrows * slot_bytes;
-    if !len.is_null() {
-        // SAFETY: `len` is writable.
-        unsafe { *len = total };
-    }
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates in CurrentMemoryContext via SIFT_HOST_TRY.
-    let hdr = unsafe { sift_f2d_alloc_huge(ptr::null_mut(), total as usize, false, &mut eb) }
-        .cast::<TidHashHdr>();
-    if hdr.is_null() {
-        return ptr::null_mut();
-    }
-    let h = TidHashHdr {
-        magic: SIFT_TID_HASH_MAGIC,
-        version: if v3 {
-            SIFT_TID_HASH_VER_V3
-        } else {
-            SIFT_TID_HASH_VER_V2
-        },
-        flags: if rpack { SIFT_TID_HASH_FLAG_RPACK } else { 0 },
-        log2_buckets,
-        nrows: nrows as u32,
-    };
-    // SAFETY: writes header and zeros bucket start array.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let log2_buckets = tid_hash_log2(nrows, SIFT_TID_HASH_V2_LOAD).min(30);
+        let nb = 1u64 << log2_buckets;
+        let start_bytes = (nb + 1) * (core::mem::size_of::<u32>() as u64);
+        let v3 = ng > u32::from(u16::MAX) + 1;
+        let slot_bytes = if v3 {
+            core::mem::size_of::<TidHashSlotV3>() as u64
+        } else {
+            core::mem::size_of::<TidHashSlotV2>() as u64
+        };
+        let total = (core::mem::size_of::<TidHashHdr>() as u64) + start_bytes + nrows * slot_bytes;
+        sift_pg_base::guard::write_opt(len, total);
+        let mut eb = SiftErrBuf::zeroed();
+        let hdr = sift_f2d_alloc_huge(ptr::null_mut(), total as usize, false, &mut eb)
+            .cast::<TidHashHdr>();
+        if hdr.is_null() {
+            return ptr::null_mut();
+        }
+        let h = TidHashHdr {
+            magic: SIFT_TID_HASH_MAGIC,
+            version: if v3 {
+                SIFT_TID_HASH_VER_V3
+            } else {
+                SIFT_TID_HASH_VER_V2
+            },
+            flags: if rpack { SIFT_TID_HASH_FLAG_RPACK } else { 0 },
+            log2_buckets,
+            nrows: nrows as u32,
+        };
+
         ptr::write(hdr, h);
         ptr::write_bytes(hdr.add(1).cast::<u8>(), 0, start_bytes as usize);
+
+        hdr
     }
-    hdr
 }
 
 /// # Safety
@@ -142,60 +140,53 @@ pub unsafe extern "C" fn sift_tid_hash_build(
     rpack: bool,
     len: *mut u64,
 ) -> *mut c_char {
-    if rows.is_null() || gstart.is_null() || ng <= 0 {
-        return ptr::null_mut();
-    }
-    // SAFETY: `rows` points to a valid `SiftRows`.
-    let r = unsafe { &*rows.cast::<CSiftRows>() };
-    let nrows = r.nrows;
-    let tids_ptr = r.tid;
-    let nsort = r.nsort;
-    let ncol_ids = r.ncol_ids;
-    if level == 0
-        || (nsort == 0 && !rpack)
-        || ncol_ids == 0
-        || (nrows as u64) < SIFT_TID_HASH_MIN_ROWS
-        || (nrows as u64) > u64::from(u32::MAX)
-    {
-        return ptr::null_mut();
-    }
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let hdr = unsafe { sift_tid_hash_alloc(nrows as u64, ng as u32, rpack, len) };
-    if hdr.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let h = unsafe { *hdr };
-    let nb = 1u32 << h.log2_buckets;
-    let (start, tids, gs) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if rows.is_null() || gstart.is_null() || ng <= 0 {
+            return ptr::null_mut();
+        }
+        let r = &*rows.cast::<CSiftRows>();
+        let nrows = r.nrows;
+        let tids_ptr = r.tid;
+        let nsort = r.nsort;
+        let ncol_ids = r.ncol_ids;
+        if level == 0
+            || (nsort == 0 && !rpack)
+            || ncol_ids == 0
+            || (nrows as u64) < SIFT_TID_HASH_MIN_ROWS
+            || (nrows as u64) > u64::from(u32::MAX)
+        {
+            return ptr::null_mut();
+        }
+        let hdr = sift_tid_hash_alloc(nrows as u64, ng as u32, rpack, len);
+        if hdr.is_null() {
+            return ptr::null_mut();
+        }
+        let h = *hdr;
+        let nb = 1u32 << h.log2_buckets;
+        let (start, tids, gs) = (
             hdr.add(1).cast::<u32>(),
             slice::from_raw_parts(tids_ptr, nrows as usize),
             slice::from_raw_parts(gstart, (ng + 1) as usize),
-        )
-    };
-    for &tid in tids {
-        let b = tid_hash_bucket(tid, h.log2_buckets) as usize;
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe { *start.add(b + 1) += 1 };
-    }
-    for b in 0..(nb as usize) {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe { *start.add(b + 1) += *start.add(b) };
-    }
-    let is_v3 = h.version == SIFT_TID_HASH_VER_V3;
-    // SAFETY: `slots_base` points right past `nb + 1` bucket start offsets.
-    let slots_base = unsafe { start.add((nb + 1) as usize).cast::<u8>() };
-    for g in 0..(ng as usize) {
-        for (r, &tid) in tids
-            .iter()
-            .enumerate()
-            .take(gs[g + 1] as usize)
-            .skip(gs[g] as usize)
-        {
+        );
+        for &tid in tids {
             let b = tid_hash_bucket(tid, h.log2_buckets) as usize;
-            // SAFETY: writes slot at bucket cursor `b`.
-            unsafe {
+            *start.add(b + 1) += 1;
+        }
+        for b in 0..(nb as usize) {
+            *start.add(b + 1) += *start.add(b);
+        }
+        let is_v3 = h.version == SIFT_TID_HASH_VER_V3;
+        let slots_base = start.add((nb + 1) as usize).cast::<u8>();
+        for g in 0..(ng as usize) {
+            for (r, &tid) in tids
+                .iter()
+                .enumerate()
+                .take(gs[g + 1] as usize)
+                .skip(gs[g] as usize)
+            {
+                let b = tid_hash_bucket(tid, h.log2_buckets) as usize;
+
                 push_tid_slot(
                     is_v3,
                     start,
@@ -207,10 +198,9 @@ pub unsafe extern "C" fn sift_tid_hash_build(
                 );
             }
         }
+        restore_offsets(start, nb);
+        hdr.cast::<c_char>()
     }
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    unsafe { restore_offsets(start, nb) };
-    hdr.cast::<c_char>()
 }
 
 #[inline]
@@ -259,32 +249,26 @@ pub unsafe extern "C" fn sift_tid_hash_build_begin(
     ng: u32,
     len: *mut u64,
 ) {
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let hdr = unsafe { sift_tid_hash_alloc(nrows, ng, false, len) };
-    let cap = (nrows.max(1)) as usize;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let bkt = unsafe {
-        sift_f2d_alloc_huge(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let hdr = sift_tid_hash_alloc(nrows, ng, false, len);
+        let cap = (nrows.max(1)) as usize;
+        let mut eb = SiftErrBuf::zeroed();
+        let bkt = sift_f2d_alloc_huge(
             ptr::null_mut(),
             cap * core::mem::size_of::<u32>(),
             false,
             &mut eb,
         )
-    }
-    .cast::<u32>();
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let fp = unsafe {
-        sift_f2d_alloc_huge(
+        .cast::<u32>();
+        let fp = sift_f2d_alloc_huge(
             ptr::null_mut(),
             cap * core::mem::size_of::<u16>(),
             false,
             &mut eb,
         )
-    }
-    .cast::<u16>();
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    unsafe {
+        .cast::<u16>();
+
         (*b).hdr = hdr;
         (*b).bkt = bkt;
         (*b).fp = fp;
@@ -296,28 +280,27 @@ pub unsafe extern "C" fn sift_tid_hash_build_begin(
 /// `b` is initialized and `tids` holds `n` readable u64s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tid_hash_build_add(b: *mut CTidHashBuild, tids: *const u64, n: u32) {
-    if b.is_null() || tids.is_null() || n == 0 {
-        return;
-    }
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let br = unsafe { &mut *b };
-    let (log2_b, start, ts) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if b.is_null() || tids.is_null() || n == 0 {
+            return;
+        }
+        let br = &mut *b;
+        let (log2_b, start, ts) = (
             (*br.hdr).log2_buckets,
             br.hdr.add(1).cast::<u32>(),
             slice::from_raw_parts(tids, n as usize),
-        )
-    };
-    for &tid in ts {
-        let p = br.pos as usize;
-        let bkt = tid_hash_bucket(tid, log2_b);
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe {
+        );
+        for &tid in ts {
+            let p = br.pos as usize;
+            let bkt = tid_hash_bucket(tid, log2_b);
+
             *br.bkt.add(p) = bkt;
             *br.fp.add(p) = tid_hash_fp(tid);
             *start.add((bkt + 1) as usize) += 1;
+
+            br.pos += 1;
         }
-        br.pos += 1;
     }
 }
 
@@ -329,43 +312,36 @@ pub unsafe extern "C" fn sift_tid_hash_build_end(
     dir: *const CGranuleDesc,
     ng: u32,
 ) -> *mut c_char {
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let br = unsafe { &mut *b };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let h = unsafe { *br.hdr };
-    let nb = 1u32 << h.log2_buckets;
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let start = unsafe { br.hdr.add(1).cast::<u32>() };
-    for k in 0..(nb as usize) {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe { *start.add(k + 1) += *start.add(k) };
-    }
-    let gslice = if ng == 0 {
-        &[]
-    } else {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe { slice::from_raw_parts(dir, ng as usize) }
-    };
-    let is_v3 = h.version == SIFT_TID_HASH_VER_V3;
-    // SAFETY: `slots_base` points right past `nb + 1` bucket start offsets.
-    let slots_base = unsafe { start.add((nb + 1) as usize).cast::<u8>() };
-    for (g, gd) in gslice.iter().enumerate() {
-        for p in gd.row_base..(gd.row_base + u64::from(gd.nrows)) {
-            // SAFETY: `p` is within `br.bkt` and `br.fp`.
-            let (bk, fp) = unsafe { (*br.bkt.add(p as usize) as usize, *br.fp.add(p as usize)) };
-            // SAFETY: writes slot at bucket cursor `bk`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let br = &mut *b;
+        let h = *br.hdr;
+        let nb = 1u32 << h.log2_buckets;
+        let start = br.hdr.add(1).cast::<u32>();
+        for k in 0..(nb as usize) {
+            *start.add(k + 1) += *start.add(k);
+        }
+        let gslice = if ng == 0 {
+            &[]
+        } else {
+            slice::from_raw_parts(dir, ng as usize)
+        };
+        let is_v3 = h.version == SIFT_TID_HASH_VER_V3;
+        let slots_base = start.add((nb + 1) as usize).cast::<u8>();
+        for (g, gd) in gslice.iter().enumerate() {
+            for p in gd.row_base..(gd.row_base + u64::from(gd.nrows)) {
+                let (bk, fp) = (*br.bkt.add(p as usize) as usize, *br.fp.add(p as usize));
+
                 push_tid_slot(is_v3, start, slots_base, bk, p as u32, g as u32, fp);
             }
         }
-    }
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    unsafe {
+
         pg_free(br.bkt.cast::<c_void>());
         pg_free(br.fp.cast::<c_void>());
         restore_offsets(start, nb);
+
+        br.hdr.cast::<c_char>()
     }
-    br.hdr.cast::<c_char>()
 }
 
 unsafe fn read_hdr_impl(
@@ -436,23 +412,22 @@ pub unsafe fn sift_rs_tid_hash_check(
     part: *const sift_pg_col::host::types::CSiftPart,
     nrows: u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let se = unsafe { sift_f2d_part_section(part, SEC_TID_HASH) };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let hdr = unsafe { read_hdr_impl(rel, part, se, nrows)? };
-    let slot_bytes = sift_tid_hash_slot_bytes(hdr.version);
-    let nb = 1u64 << hdr.log2_buckets;
-    let hdr_sz = core::mem::size_of::<TidHashHdr>() as u64;
-    let entries_at = hdr_sz + (nb + 1) * 4;
-    // SAFETY: `part` points to a valid `SiftPart`.
-    let ngranules = unsafe { (*part).hdr.ngranules };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let se = sift_f2d_part_section(part, SEC_TID_HASH);
+        let hdr = read_hdr_impl(rel, part, se, nrows)?;
+        let slot_bytes = sift_tid_hash_slot_bytes(hdr.version);
+        let nb = 1u64 << hdr.log2_buckets;
+        let hdr_sz = core::mem::size_of::<TidHashHdr>() as u64;
+        let entries_at = hdr_sz + (nb + 1) * 4;
+        let ngranules = (*part).hdr.ngranules;
 
-    let mut starts = [0u32; CHECK_CHUNK];
-    let mut prev = 0u32;
-    let mut at = 0u64;
-    while at < nb + 1 {
-        let n = (CHECK_CHUNK as u64).min(nb + 1 - at);
-        unsafe {
+        let mut starts = [0u32; CHECK_CHUNK];
+        let mut prev = 0u32;
+        let mut at = 0u64;
+        while at < nb + 1 {
+            let n = (CHECK_CHUNK as u64).min(nb + 1 - at);
+
             crate::f2::storage::part::base::read::part_read_section_bytes_impl(
                 rel,
                 part,
@@ -460,35 +435,33 @@ pub unsafe fn sift_rs_tid_hash_check(
                 hdr_sz + at * 4,
                 n * 4,
                 starts.as_mut_ptr().cast::<c_void>(),
-            )
-        }?;
-        for (i, &cur) in starts.iter().enumerate().take(n as usize) {
-            if cur < prev || u64::from(cur) > nrows || (at + (i as u64) == 0 && cur != 0) {
-                return Err(corrupt_err(
-                    "sift: an address hash directory has buckets that do not follow one another",
-                ));
+            )?;
+            for (i, &cur) in starts.iter().enumerate().take(n as usize) {
+                if cur < prev || u64::from(cur) > nrows || (at + (i as u64) == 0 && cur != 0) {
+                    return Err(corrupt_err(
+                        "sift: an address hash directory has buckets that do not follow one another",
+                    ));
+                }
+                prev = cur;
             }
-            prev = cur;
+            at += n;
         }
-        at += n;
-    }
-    if u64::from(prev) != nrows {
-        return Err(corrupt_err(format!(
-            "sift: an address hash directory holds {prev} entries for the {nrows} rows of its part"
-        )));
-    }
+        if u64::from(prev) != nrows {
+            return Err(corrupt_err(format!(
+                "sift: an address hash directory holds {prev} entries for the {nrows} rows of its part"
+            )));
+        }
 
-    let mut raw_buf = vec![0u8; CHECK_CHUNK * core::mem::size_of::<TidHashSlotV3>()];
-    at = 0;
-    while at < nrows {
-        let n = (CHECK_CHUNK as u64).min(nrows - at);
-        let mut ieb = SiftErrBuf::zeroed();
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let ist = unsafe { sift_host_check_interrupts(&mut ieb) };
-        if ist != SiftStatus::Ok {
-            return Err(err_from_buf(ist, &ieb));
-        }
-        unsafe {
+        let mut raw_buf = vec![0u8; CHECK_CHUNK * core::mem::size_of::<TidHashSlotV3>()];
+        at = 0;
+        while at < nrows {
+            let n = (CHECK_CHUNK as u64).min(nrows - at);
+            let mut ieb = SiftErrBuf::zeroed();
+            let ist = sift_host_check_interrupts(&mut ieb);
+            if ist != SiftStatus::Ok {
+                return Err(err_from_buf(ist, &ieb));
+            }
+
             crate::f2::storage::part::base::read::part_read_section_bytes_impl(
                 rel,
                 part,
@@ -496,32 +469,28 @@ pub unsafe fn sift_rs_tid_hash_check(
                 entries_at + at * slot_bytes,
                 n * slot_bytes,
                 raw_buf.as_mut_ptr().cast::<c_void>(),
-            )
-        }?;
-        for i in 0..(n as usize) {
-            if hdr.version == SIFT_TID_HASH_VER_V3 {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let sl =
-                    unsafe { ptr::read_unaligned(raw_buf.as_ptr().cast::<TidHashSlotV3>().add(i)) };
-                if sl.granule_id >= ngranules || u64::from(sl.row_idx) >= nrows || sl.pad != 0 {
-                    return Err(corrupt_data_err(
-                        "sift: an address hash directory names a row that its part does not have",
-                    ));
-                }
-            } else {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let sl =
-                    unsafe { ptr::read_unaligned(raw_buf.as_ptr().cast::<TidHashSlotV2>().add(i)) };
-                if u32::from(sl.granule_id) >= ngranules || u64::from(sl.row_idx) >= nrows {
-                    return Err(corrupt_data_err(
-                        "sift: an address hash directory names a row that its part does not have",
-                    ));
+            )?;
+            for i in 0..(n as usize) {
+                if hdr.version == SIFT_TID_HASH_VER_V3 {
+                    let sl = ptr::read_unaligned(raw_buf.as_ptr().cast::<TidHashSlotV3>().add(i));
+                    if sl.granule_id >= ngranules || u64::from(sl.row_idx) >= nrows || sl.pad != 0 {
+                        return Err(corrupt_data_err(
+                            "sift: an address hash directory names a row that its part does not have",
+                        ));
+                    }
+                } else {
+                    let sl = ptr::read_unaligned(raw_buf.as_ptr().cast::<TidHashSlotV2>().add(i));
+                    if u32::from(sl.granule_id) >= ngranules || u64::from(sl.row_idx) >= nrows {
+                        return Err(corrupt_data_err(
+                            "sift: an address hash directory names a row that its part does not have",
+                        ));
+                    }
                 }
             }
+            at += n;
         }
-        at += n;
+        Ok(())
     }
-    Ok(())
 }
 
 mod hash_probe;

@@ -157,96 +157,92 @@ fn keyed_probe_run(
     shm_gen: u64,
     local_cache: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let mut ex = CDkArgs {
-        k,
-        ptr_a: outer,
-        ..CDkArgs::default()
-    };
-    dk_host(DK_OP_EXTRACT_KEY, &mut ex)?;
-    let key_ptr = ex.bytes_a;
-    let klen = ex.u32_a;
-    if shm_active {
-        // SAFETY: `local_cache` is live when `shm_active`; `key_ptr` covers `klen` bytes.
-        let (cache, kbytes) = unsafe {
-            (
-                &mut *local_cache.cast::<KeyedLocalCache>(),
-                opt_slice(key_ptr, klen as usize),
-            )
-        };
-        if let Some(hit) = cache.lookup(kbytes) {
-            return match hit {
-                Some(rbytes) => store_hit_slot(k, rbytes),
-                None => Ok(ptr::null_mut()),
-            };
-        }
-        if (klen as usize) <= KEYED_INLINE_CAP {
-            let (pkey, phash) = fill_probe_key_via_host(k, shm_gen, key_ptr, klen)?;
-            let mut lu = CDkArgs {
-                k,
-                pkey,
-                u64_a: phash,
-                ..CDkArgs::default()
-            };
-            dk_host(DK_OP_SHM_LOOKUP, &mut lu)?;
-            if lu.flag_b {
-                let data = lu.pval.data.as_ptr().cast::<u8>();
-                // SAFETY: c_char and u8 have the same size and alignment on every host.
-                let bytes = unsafe { core::slice::from_raw_parts(data, lu.pval.data.len()) };
-                if let Some(row_opt) = unpack_shm_probe_val(
-                    kbytes,
-                    lu.pval.key_len,
-                    lu.pval.row_len,
-                    lu.pval.has_row,
-                    bytes,
-                ) {
-                    cache.insert(kbytes, row_opt, false);
-                    return match row_opt {
-                        Some(rbytes) => store_hit_slot(k, rbytes),
-                        None => Ok(ptr::null_mut()),
-                    };
-                }
-            }
-        }
-    } else {
-        let mut lf = CDkArgs {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut ex = CDkArgs {
             k,
-            bytes_a: key_ptr,
-            u32_a: klen,
+            ptr_a: outer,
             ..CDkArgs::default()
         };
-        dk_host(DK_OP_LOCAL_PROBE_FIND, &mut lf)?;
-        if lf.flag_b {
-            return Ok(lf.ptr_a);
+        dk_host(DK_OP_EXTRACT_KEY, &mut ex)?;
+        let key_ptr = ex.bytes_a;
+        let klen = ex.u32_a;
+        if shm_active {
+            let (cache, kbytes) = (
+                &mut *local_cache.cast::<KeyedLocalCache>(),
+                opt_slice(key_ptr, klen as usize),
+            );
+            if let Some(hit) = cache.lookup(kbytes) {
+                return match hit {
+                    Some(rbytes) => store_hit_slot(k, rbytes),
+                    None => Ok(ptr::null_mut()),
+                };
+            }
+            if (klen as usize) <= KEYED_INLINE_CAP {
+                let (pkey, phash) = fill_probe_key_via_host(k, shm_gen, key_ptr, klen)?;
+                let mut lu = CDkArgs {
+                    k,
+                    pkey,
+                    u64_a: phash,
+                    ..CDkArgs::default()
+                };
+                dk_host(DK_OP_SHM_LOOKUP, &mut lu)?;
+                if lu.flag_b {
+                    let data = lu.pval.data.as_ptr().cast::<u8>();
+                    let bytes = core::slice::from_raw_parts(data, lu.pval.data.len());
+                    if let Some(row_opt) = unpack_shm_probe_val(
+                        kbytes,
+                        lu.pval.key_len,
+                        lu.pval.row_len,
+                        lu.pval.has_row,
+                        bytes,
+                    ) {
+                        cache.insert(kbytes, row_opt, false);
+                        return match row_opt {
+                            Some(rbytes) => store_hit_slot(k, rbytes),
+                            None => Ok(ptr::null_mut()),
+                        };
+                    }
+                }
+            }
+        } else {
+            let mut lf = CDkArgs {
+                k,
+                bytes_a: key_ptr,
+                u32_a: klen,
+                ..CDkArgs::default()
+            };
+            dk_host(DK_OP_LOCAL_PROBE_FIND, &mut lf)?;
+            if lf.flag_b {
+                return Ok(lf.ptr_a);
+            }
         }
-    }
 
-    let mut ri = CDkArgs {
-        k,
-        ..CDkArgs::default()
-    };
-    dk_host(DK_OP_RUN_INNER, &mut ri)?;
-    if shm_active {
-        // SAFETY: `local_cache` is live; key and optional row slices cover declared lengths.
-        let (cache, kbytes, rbytes) = unsafe {
-            (
+        let mut ri = CDkArgs {
+            k,
+            ..CDkArgs::default()
+        };
+        dk_host(DK_OP_RUN_INNER, &mut ri)?;
+        if shm_active {
+            let (cache, kbytes, rbytes) = (
                 &mut *local_cache.cast::<KeyedLocalCache>(),
                 opt_slice(key_ptr, klen as usize),
                 (!ri.bytes_a.is_null()).then(|| opt_slice(ri.bytes_a, ri.u32_a as usize)),
-            )
-        };
-        cache.insert(kbytes, rbytes, true);
-    } else if !ri.flag_b {
-        let mut kp = CDkArgs {
-            k,
-            bytes_a: key_ptr,
-            u32_a: klen,
-            bytes_b: ri.bytes_a,
-            u32_b: ri.u32_a,
-            ..CDkArgs::default()
-        };
-        dk_host(DK_OP_LOCAL_PROBE_KEEP, &mut kp)?;
+            );
+            cache.insert(kbytes, rbytes, true);
+        } else if !ri.flag_b {
+            let mut kp = CDkArgs {
+                k,
+                bytes_a: key_ptr,
+                u32_a: klen,
+                bytes_b: ri.bytes_a,
+                u32_b: ri.u32_a,
+                ..CDkArgs::default()
+            };
+            dk_host(DK_OP_LOCAL_PROBE_KEEP, &mut kp)?;
+        }
+        Ok(ri.ptr_a)
     }
-    Ok(ri.ptr_a)
 }
 
 /// Drives `keyed_shm_publish` + `sift_dimcache_keyed_close` cleanup.

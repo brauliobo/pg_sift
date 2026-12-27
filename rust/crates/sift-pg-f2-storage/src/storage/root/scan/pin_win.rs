@@ -270,18 +270,20 @@ unsafe fn list_granule(
     g: u32,
     decided: *const bool,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut nrows = 0u16;
-    let mut data_len = 0u32;
-    let mut ok = false;
-    let mut has_zone = false;
-    let mut z = CSiftZone {
-        lo_bits: 0,
-        hi_bits: 0,
-        nnull: 0,
-        flags: SIFT_ZONE_NONE,
-    };
-    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut nrows = 0u16;
+        let mut data_len = 0u32;
+        let mut ok = false;
+        let mut has_zone = false;
+        let mut z = CSiftZone {
+            lo_bits: 0,
+            hi_bits: 0,
+            nnull: 0,
+            flags: SIFT_ZONE_NONE,
+        };
+        let mut eb = SiftErrBuf::zeroed();
+
         sift_f2s3_pin_win_check_gran_try(
             rel,
             schema,
@@ -296,16 +298,14 @@ unsafe fn list_granule(
             &mut ok,
             &mut has_zone,
             &mut z,
-        )
-    }?;
-    if !ok || (data_len as usize) > SIFT_PIN_RECORD_MAX || w.jobs.len() >= SIFT_PIN_ITEMS_MAX {
-        return Ok(false);
-    }
-    let mut c_part = ptr::null_mut();
-    let mut part_gen = 0u64;
-    let mut pp_cf = ptr::null();
-    let st = unsafe {
-        sift_f2s3_pin_win_attach_part_try(
+        )?;
+        if !ok || (data_len as usize) > SIFT_PIN_RECORD_MAX || w.jobs.len() >= SIFT_PIN_ITEMS_MAX {
+            return Ok(false);
+        }
+        let mut c_part = ptr::null_mut();
+        let mut part_gen = 0u64;
+        let mut pp_cf = ptr::null();
+        let st = sift_f2s3_pin_win_attach_part_try(
             w.cx,
             schema,
             pin,
@@ -318,68 +318,66 @@ unsafe fn list_granule(
             &mut part_gen,
             &mut pp_cf,
             &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let part_idx = if let Some(last) = w.parts.last()
-        && last.pp_cf == pp_cf
-        && last.host == host
-        && last.part_gen == part_gen
-    {
-        unsafe { sift_f2s3_pin_win_release_part(c_part) };
-        (w.parts.len() - 1) as u32
-    } else {
-        let idx = w.parts.len() as u32;
-        w.parts.push(PinPartEntry {
-            c_part,
-            pin,
-            part_gen,
-            pp_cf,
-            host,
-        });
-        idx
-    };
-    let dec = if !decided.is_null() && npreds > 0 {
-        unsafe { opt_slice(decided, npreds as usize) }.to_vec()
-    } else {
-        Vec::new()
-    };
-    let mut zone_ok = false;
-    let mut zmin = 0i64;
-    let mut zmax = 0i64;
-    let mut znull = 0u32;
-    if w.zone_leaf >= 0 {
-        let z_valid = has_zone && (z.flags & SIFT_ZONE_NONE) == 0;
-        zone_ok = unsafe {
-            sift_f2rs_pin_win_note_zone(
+        );
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let part_idx = if let Some(last) = w.parts.last()
+            && last.pp_cf == pp_cf
+            && last.host == host
+            && last.part_gen == part_gen
+        {
+            sift_f2s3_pin_win_release_part(c_part);
+            (w.parts.len() - 1) as u32
+        } else {
+            let idx = w.parts.len() as u32;
+            w.parts.push(PinPartEntry {
+                c_part,
+                pin,
+                part_gen,
+                pp_cf,
+                host,
+            });
+            idx
+        };
+        let dec = if !decided.is_null() && npreds > 0 {
+            opt_slice(decided, npreds as usize).to_vec()
+        } else {
+            Vec::new()
+        };
+        let mut zone_ok = false;
+        let mut zmin = 0i64;
+        let mut zmax = 0i64;
+        let mut znull = 0u32;
+        if w.zone_leaf >= 0 {
+            let z_valid = has_zone && (z.flags & SIFT_ZONE_NONE) == 0;
+            zone_ok = sift_f2rs_pin_win_note_zone(
                 z_valid,
                 if z_valid { z.lo_bits as i64 } else { 0 },
                 if z_valid { z.hi_bits as i64 } else { 0 },
                 &mut w.zones_ok,
                 &mut w.zmin,
                 &mut w.zmax,
-            )
-        };
-        if zone_ok {
-            zmin = z.lo_bits as i64;
-            zmax = z.hi_bits as i64;
-            znull = z.nnull;
+            );
+            if zone_ok {
+                zmin = z.lo_bits as i64;
+                zmax = z.hi_bits as i64;
+                znull = z.nnull;
+            }
         }
+        w.jobs.push(PinJob {
+            part: part_idx,
+            granule: g,
+            decided: dec,
+            zone_ok,
+            zmin,
+            zmax,
+            znull,
+        });
+        w.rows += u64::from(nrows);
+        let _ = size_of::<CVariantExcSummary>;
+        Ok(true)
     }
-    w.jobs.push(PinJob {
-        part: part_idx,
-        granule: g,
-        decided: dec,
-        zone_ok,
-        zmin,
-        zmax,
-        znull,
-    });
-    w.rows += u64::from(nrows);
-    let _ = size_of::<CVariantExcSummary>;
-    Ok(true)
 }
 
 #[allow(clippy::too_many_arguments)]

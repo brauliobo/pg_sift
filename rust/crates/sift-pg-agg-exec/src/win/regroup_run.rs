@@ -191,7 +191,7 @@ pub unsafe fn sift_win_regroup_fits(
     }
 }
 
-unsafe fn genkey_type(vt: u32, typid: u32) -> Result<u32, SiftError> {
+fn genkey_type(vt: u32, typid: u32) -> Result<u32, SiftError> {
     if vt == SVEC_F64 {
         Ok(FLOAT8OID)
     } else if vt == SVEC_NUM64 || vt == SVEC_NUM128 {
@@ -255,7 +255,7 @@ unsafe fn part_key_value(
     }
 }
 
-unsafe fn genkey_total_bytes(g: &Regroup) -> u64 {
+fn genkey_total_bytes(g: &Regroup) -> u64 {
     // SAFETY: sums bytes of active `SiftGenKey` tables.
     unsafe {
         let mut b = 0u64;
@@ -269,7 +269,7 @@ unsafe fn genkey_total_bytes(g: &Regroup) -> u64 {
     }
 }
 
-unsafe fn ensure_room(g: &Regroup, bytes: u64) -> Result<bool, SiftError> {
+fn ensure_room(g: &Regroup, bytes: u64) -> Result<bool, SiftError> {
     // SAFETY: Ordering metadata and column types match the live regroup buffer.
     unsafe {
         let rg = &mut *g.rs;
@@ -307,7 +307,7 @@ unsafe fn ensure_room(g: &Regroup, bytes: u64) -> Result<bool, SiftError> {
     }
 }
 
-unsafe fn free_genkeys(g: &mut Regroup) -> Result<(), SiftError> {
+fn free_genkeys(g: &mut Regroup) -> Result<(), SiftError> {
     // SAFETY: frees all `SiftGenKey` handles.
     unsafe {
         for k in 0..(g.spec.n_part as usize) {
@@ -367,7 +367,7 @@ unsafe fn start_spill(g: *mut Regroup) -> Result<(), SiftError> {
     Ok(())
 }
 
-unsafe fn spill_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), SiftError> {
+fn spill_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), SiftError> {
     // SAFETY: extracts row `r` cells and writes to `g->sp`.
     unsafe {
         let mut state = [0u8; SIFT_AGG_MAX_COLS];
@@ -467,7 +467,7 @@ unsafe fn drain_regroup(g: *mut Regroup) -> Result<(), SiftError> {
     Ok(())
 }
 
-unsafe fn spill_batch(g: &mut Regroup) -> Result<u32, SiftError> {
+fn spill_batch(g: &mut Regroup) -> Result<u32, SiftError> {
     // SAFETY: reads next batch from spill and computes partition peer numbers.
     unsafe {
         c_try(|| MemoryContextReset(g.spill_cx))?;

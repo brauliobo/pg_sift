@@ -153,123 +153,104 @@ pub unsafe extern "C" fn sift_rs_test_shred(
     max_bytes: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            let spec = parse_spec(spec_text)?;
-            let lim = CSiftShredLimits {
-                max_elems,
-                max_bytes,
-                max_keys: 0,
-            };
-            let mut sh = ptr::null_mut();
-            // SAFETY: creates shredder and initializes SRF.
-            unsafe { sift_rs_shred_create(spec, &lim, false, &mut sh) }?;
-            let mut rsi = ptr::null_mut();
-            let res = (|| -> Result<(), SiftError> {
-                // SAFETY: initializes PG SRF.
-                unsafe { host_result!(sift_cpg_srf_init(fcinfo, &mut rsi)) }?;
-                // SAFETY: shreds JSONB document.
-                unsafe { sift_rs_shred_jsonb(sh, jb) }?;
-                // SAFETY: walks shredded columns, lists, and overflow masks.
-                let (sh_ref, sp_ref) = unsafe { (&*sh, &*spec) };
-                for c in 0..(sp_ref.ncols as usize) {
-                    // SAFETY: `c < ncols`, `cd.group < ngroups`.
-                    let (cd, gr, col) = unsafe {
-                        let cd = &*sp_ref.cols.add(c);
-                        let gr = &*sh_ref.doc.grp.add(cd.group as usize);
-                        let col = &*sh_ref.doc.col.add(c);
-                        (cd, gr, col)
-                    };
-                    let n = gr.n as usize;
-                    let mut parents = vec![0u32; n + 16];
-                    if cd.group != 0 {
-                        // SAFETY: expands parent ordinals for group `cd.group`.
-                        unsafe {
-                            sift_shred_expand_parents(&sh_ref.doc, cd.group, parents.as_mut_ptr())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                let spec = parse_spec(spec_text)?;
+                let lim = CSiftShredLimits {
+                    max_elems,
+                    max_bytes,
+                    max_keys: 0,
+                };
+                let mut sh = ptr::null_mut();
+                sift_rs_shred_create(spec, &lim, false, &mut sh)?;
+                let mut rsi = ptr::null_mut();
+                let res = (|| -> Result<(), SiftError> {
+                    host_result!(sift_cpg_srf_init(fcinfo, &mut rsi))?;
+                    sift_rs_shred_jsonb(sh, jb)?;
+                    let (sh_ref, sp_ref) = (&*sh, &*spec);
+                    for c in 0..(sp_ref.ncols as usize) {
+                        let (cd, gr, col) = {
+                            let cd = &*sp_ref.cols.add(c);
+                            let gr = &*sh_ref.doc.grp.add(cd.group as usize);
+                            let col = &*sh_ref.doc.col.add(c);
+                            (cd, gr, col)
                         };
-                    }
-                    // SAFETY: `cd.name` is valid NUL-terminated C string.
-                    let path = unsafe { CStr::from_ptr(cd.name) }.to_str().unwrap_or("");
-                    let is_map =
-                        unsafe { (*sp_ref.groups.add(cd.group as usize)).kind } == SIFT_SHRED_MAP;
-                    for i in 0..n {
-                        let key_s = if is_map && unsafe { *gr.keyid.add(i) } != SIFT_SHRED_NO_KEY {
-                            let mut klen = 0u32;
-                            // SAFETY: looks up map key string in shredder dictionary.
-                            let kptr =
-                                unsafe { sift_cdict_str(sh_ref.dict, *gr.keyid.add(i), &mut klen) };
-                            let kb = unsafe {
-                                core::slice::from_raw_parts(kptr.cast::<u8>(), klen as usize)
+                        let n = gr.n as usize;
+                        let mut parents = vec![0u32; n + 16];
+                        if cd.group != 0 {
+                            sift_shred_expand_parents(&sh_ref.doc, cd.group, parents.as_mut_ptr());
+                        }
+                        let path = CStr::from_ptr(cd.name).to_str().unwrap_or("");
+                        let is_map = (*sp_ref.groups.add(cd.group as usize)).kind == SIFT_SHRED_MAP;
+                        for i in 0..n {
+                            let key_s = if is_map && *gr.keyid.add(i) != SIFT_SHRED_NO_KEY {
+                                let mut klen = 0u32;
+                                let kptr = sift_cdict_str(sh_ref.dict, *gr.keyid.add(i), &mut klen);
+                                let kb =
+                                    core::slice::from_raw_parts(kptr.cast::<u8>(), klen as usize);
+                                Some(String::from_utf8_lossy(kb).into_owned())
+                            } else {
+                                None
                             };
-                            Some(String::from_utf8_lossy(kb).into_owned())
-                        } else {
-                            None
-                        };
-                        // SAFETY: reads slot state and value.
-                        let st = unsafe { *col.state.add(i) };
-                        let val_s = if st == SIFT_SHRED_VALUE {
-                            Some(render_value(sh_ref, cd, unsafe { &*col.val.add(i) }))
-                        } else {
-                            None
-                        };
-                        put_shred_row(
-                            rsi,
-                            "col",
-                            path,
-                            if cd.group != 0 { parents[i] as i32 } else { -1 },
-                            i as i32,
-                            key_s.as_deref(),
-                            STATE_NAMES[(st as usize).min(3)],
-                            val_s.as_deref(),
-                        )?;
+                            let st = *col.state.add(i);
+                            let val_s = if st == SIFT_SHRED_VALUE {
+                                Some(render_value(sh_ref, cd, &*col.val.add(i)))
+                            } else {
+                                None
+                            };
+                            put_shred_row(
+                                rsi,
+                                "col",
+                                path,
+                                if cd.group != 0 { parents[i] as i32 } else { -1 },
+                                i as i32,
+                                key_s.as_deref(),
+                                STATE_NAMES[(st as usize).min(3)],
+                                val_s.as_deref(),
+                            )?;
+                        }
                     }
-                }
-                for g in 1..(sp_ref.ngroups as usize) {
-                    // SAFETY: `g < ngroups`.
-                    let (gr, gdef) = unsafe { (&*sh_ref.doc.grp.add(g), &*sp_ref.groups.add(g)) };
-                    let gname = unsafe { CStr::from_ptr(gdef.name) }.to_str().unwrap_or("");
-                    for p in 0..(gr.pn as usize) {
-                        // SAFETY: reads list range from `gr.end`.
-                        let lo = if p == 0 {
-                            0
-                        } else {
-                            unsafe { *gr.end.add(p - 1) }
+                    for g in 1..(sp_ref.ngroups as usize) {
+                        let (gr, gdef) = (&*sh_ref.doc.grp.add(g), &*sp_ref.groups.add(g));
+                        let gname = CStr::from_ptr(gdef.name).to_str().unwrap_or("");
+                        for p in 0..(gr.pn as usize) {
+                            let lo = if p == 0 { 0 } else { *gr.end.add(p - 1) };
+                            let (hi, lstate) = (*gr.end.add(p), *gr.lstate.add(p));
+                            let cnt = format!("{}", hi - lo);
+                            put_shred_row(
+                                rsi,
+                                "list",
+                                gname,
+                                p as i32,
+                                lo as i32,
+                                None,
+                                STATE_NAMES[(lstate as usize).min(3)],
+                                Some(&cnt),
+                            )?;
+                        }
+                    }
+                    for c in 0..(sp_ref.ncols as usize) {
+                        let (ovf, cname) = {
+                            let ovf = (*sh_ref.doc.col.add(c)).ovf;
+                            let nm = CStr::from_ptr((*sp_ref.cols.add(c)).name)
+                                .to_str()
+                                .unwrap_or("");
+                            (ovf, nm)
                         };
-                        let (hi, lstate) = unsafe { (*gr.end.add(p), *gr.lstate.add(p)) };
-                        let cnt = format!("{}", hi - lo);
-                        put_shred_row(
-                            rsi,
-                            "list",
-                            gname,
-                            p as i32,
-                            lo as i32,
-                            None,
-                            STATE_NAMES[(lstate as usize).min(3)],
-                            Some(&cnt),
-                        )?;
+                        if ovf != 0 {
+                            let r = format!("{ovf}");
+                            put_shred_row(rsi, "ovf", cname, -1, -1, None, "overflow", Some(&r))?;
+                        }
                     }
-                }
-                for c in 0..(sp_ref.ncols as usize) {
-                    // SAFETY: reads overflow bitmask per column.
-                    let (ovf, cname) = unsafe {
-                        let ovf = (*sh_ref.doc.col.add(c)).ovf;
-                        let nm = CStr::from_ptr((*sp_ref.cols.add(c)).name)
-                            .to_str()
-                            .unwrap_or("");
-                        (ovf, nm)
-                    };
-                    if ovf != 0 {
-                        let r = format!("{ovf}");
-                        put_shred_row(rsi, "ovf", cname, -1, -1, None, "overflow", Some(&r))?;
-                    }
-                }
-                Ok(())
-            })();
-            // SAFETY: frees shredder.
-            unsafe { sift_shred_free(sh) };
-            res
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+                    Ok(())
+                })();
+                sift_shred_free(sh);
+                res
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 
@@ -349,77 +330,69 @@ pub unsafe extern "C" fn sift_rs_test_shred_recheck(
     mode: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: reads NUL-terminated mode string.
-            let mode_s = unsafe { CStr::from_ptr(mode) }.to_str().unwrap_or("");
-            let mode_byte = match mode_s {
-                "cast" => SRC_JSONCAST,
-                "text" => SRC_TEXTIO,
-                _ => {
-                    return Err(SiftError::InvalidParam {
-                        msg: format!("mode is cast or text, not \"{mode_s}\""),
-                    });
-                }
-            };
-            let spec = parse_spec(spec_text)?;
-            let mut sh = ptr::null_mut();
-            // SAFETY: creates shredder and recheck handle.
-            unsafe { sift_rs_shred_create(spec, ptr::null(), false, &mut sh) }?;
-            let res = (|| -> Result<(), SiftError> {
-                let cur = unsafe { sift_cpg_mcxt_current() };
-                let mut rc = ptr::null_mut();
-                unsafe { sift_rs_shred_recheck_create(cur, spec, &mut rc) }?;
-                let ncols = unsafe { (*spec).ncols as usize };
-                // SAFETY: sets mode byte for every column.
-                unsafe { ptr::write_bytes((*rc).col, mode_byte, ncols) };
-                let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
-                unsafe { sift_shred_recheck_begin(rc) };
-                unsafe { sift_rs_shred_begin(sh) }?;
-                unsafe { sift_rs_shred_value_rc(sh, jb, rc) }?;
-                unsafe { sift_rs_shred_finish(sh) }?;
-                let (sh_ref, sp_ref, rc_ref) = unsafe { (&*sh, &*spec, &*rc) };
-                let err_msg = if rc_ref.err.is_null() {
-                    None
-                } else {
-                    // SAFETY: extracts `ErrorData->message`.
-                    let mp = unsafe { sift_cpg_errdata_msg(rc_ref.err.cast()) };
-                    Some(
-                        unsafe { CStr::from_ptr(mp) }
-                            .to_str()
-                            .unwrap_or("")
-                            .to_owned(),
-                    )
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                let mode_s = CStr::from_ptr(mode).to_str().unwrap_or("");
+                let mode_byte = match mode_s {
+                    "cast" => SRC_JSONCAST,
+                    "text" => SRC_TEXTIO,
+                    _ => {
+                        return Err(SiftError::InvalidParam {
+                            msg: format!("mode is cast or text, not \"{mode_s}\""),
+                        });
+                    }
                 };
-                for c in 0..ncols {
-                    // SAFETY: inspects column 0 slot.
-                    let (cd, col) = unsafe { (&*sp_ref.cols.add(c), &*sh_ref.doc.col.add(c)) };
-                    let st = unsafe { *col.state };
-                    let val_s = if st == SIFT_SHRED_VALUE {
-                        render_value(sh_ref, cd, unsafe { &*col.val })
+                let spec = parse_spec(spec_text)?;
+                let mut sh = ptr::null_mut();
+                sift_rs_shred_create(spec, ptr::null(), false, &mut sh)?;
+                let res = (|| -> Result<(), SiftError> {
+                    let cur = sift_cpg_mcxt_current();
+                    let mut rc = ptr::null_mut();
+                    sift_rs_shred_recheck_create(cur, spec, &mut rc)?;
+                    let ncols = (*spec).ncols as usize;
+                    ptr::write_bytes((*rc).col, mode_byte, ncols);
+                    let rsi = crate::pg_prim::init_srf(fcinfo)?;
+                    sift_shred_recheck_begin(rc);
+                    sift_rs_shred_begin(sh)?;
+                    sift_rs_shred_value_rc(sh, jb, rc)?;
+                    sift_rs_shred_finish(sh)?;
+                    let (sh_ref, sp_ref, rc_ref) = (&*sh, &*spec, &*rc);
+                    let err_msg = if rc_ref.err.is_null() {
+                        None
                     } else {
-                        String::new()
+                        let mp = sift_cpg_errdata_msg(rc_ref.err.cast());
+                        Some(CStr::from_ptr(mp).to_str().unwrap_or("").to_owned())
                     };
-                    let cname = unsafe { CStr::from_ptr(cd.name) }.to_str().unwrap_or("");
-                    let nulls = [false, false, st != SIFT_SHRED_VALUE, err_msg.is_none()];
-                    let vals = [
-                        text_datum(cname)?,
-                        text_datum(STATE_NAMES[(st as usize).min(3)])?,
-                        text_datum(&val_s)?,
-                        match &err_msg {
-                            Some(m) => text_datum(m)?,
-                            None => 0,
-                        },
-                    ];
-                    unsafe { host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr())) }?;
-                }
-                Ok(())
-            })();
-            // SAFETY: frees shredder.
-            unsafe { sift_shred_free(sh) };
-            res
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+                    for c in 0..ncols {
+                        let (cd, col) = (&*sp_ref.cols.add(c), &*sh_ref.doc.col.add(c));
+                        let st = *col.state;
+                        let val_s = if st == SIFT_SHRED_VALUE {
+                            render_value(sh_ref, cd, &*col.val)
+                        } else {
+                            String::new()
+                        };
+                        let cname = CStr::from_ptr(cd.name).to_str().unwrap_or("");
+                        let nulls = [false, false, st != SIFT_SHRED_VALUE, err_msg.is_none()];
+                        let vals = [
+                            text_datum(cname)?,
+                            text_datum(STATE_NAMES[(st as usize).min(3)])?,
+                            text_datum(&val_s)?,
+                            match &err_msg {
+                                Some(m) => text_datum(m)?,
+                                None => 0,
+                            },
+                        ];
+                        host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr()))?;
+                    }
+                    Ok(())
+                })();
+                sift_shred_free(sh);
+                res
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 
@@ -538,61 +511,61 @@ pub unsafe extern "C" fn sift_rs_test_shred_kern_rate(
     rate_out: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            if n_in < 4 || iters < 0 {
-                return Err(SiftError::InvalidParam {
-                    msg: "sift._test_shred_kern_rate: n must be at least 4 and iters at least 0"
-                        .into(),
-                });
-            }
-            // SAFETY: reads kernel name.
-            let kname = unsafe { CStr::from_ptr(name) }.to_str().unwrap_or("");
-            let which = match kname {
-                "state_counts" => 0,
-                "state_bits" => 1,
-                "minmax_i64" => 2,
-                "minmax_f64" => 3,
-                "expand_parents" => 4,
-                _ => {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                if n_in < 4 || iters < 0 {
                     return Err(SiftError::InvalidParam {
-                        msg: format!("unknown kernel \"{kname}\""),
+                        msg:
+                            "sift._test_shred_kern_rate: n must be at least 4 and iters at least 0"
+                                .into(),
                     });
                 }
-            };
-            let n = n_in as usize;
-            let np = n / 4;
-            let mut state = vec![0u8; n + 64];
-            let mut val = vec![0i64; n + 8];
-            let mut end = vec![0u32; np + 1];
-            let mut parent = vec![0u32; n + 16];
-            let mut nulls = vec![0u64; n / 8 + 16];
-            let mut ovf = vec![0u64; n / 8 + 16];
-            let mut rng = 7u64;
-            for i in 0..n {
-                rng = rng.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-                let r1 = (rng >> 32) as u32;
-                rng = rng.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-                let r2 = (rng >> 32) as u32;
-                state[i] = if r1 % 8 != 0 {
-                    SIFT_SHRED_VALUE
-                } else {
-                    (r2 % 4) as u8
+                let kname = CStr::from_ptr(name).to_str().unwrap_or("");
+                let which = match kname {
+                    "state_counts" => 0,
+                    "state_bits" => 1,
+                    "minmax_i64" => 2,
+                    "minmax_f64" => 3,
+                    "expand_parents" => 4,
+                    _ => {
+                        return Err(SiftError::InvalidParam {
+                            msg: format!("unknown kernel \"{kname}\""),
+                        });
+                    }
                 };
-                val[i] = i64::from(r2);
-            }
-            for p in 0..np {
-                end[p] = ((p + 1) * 4) as u32;
-            }
-            sift_shred_init();
-            let mut counts = [0u32; 4];
-            let (mut mn_i, mut mx_i, mut mn_f, mut mx_f) = (0i64, 0i64, 0.0f64, 0.0f64);
-            let mut sink = 0i64;
-            let t0 = Instant::now();
-            for _ in 0..iters {
-                // SAFETY: invokes active SIMD kernel on aligned buffers.
-                sink = sink.wrapping_add(unsafe {
-                    sift_cpg_shred_kern_run(
+                let n = n_in as usize;
+                let np = n / 4;
+                let mut state = vec![0u8; n + 64];
+                let mut val = vec![0i64; n + 8];
+                let mut end = vec![0u32; np + 1];
+                let mut parent = vec![0u32; n + 16];
+                let mut nulls = vec![0u64; n / 8 + 16];
+                let mut ovf = vec![0u64; n / 8 + 16];
+                let mut rng = 7u64;
+                for i in 0..n {
+                    rng = rng.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                    let r1 = (rng >> 32) as u32;
+                    rng = rng.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                    let r2 = (rng >> 32) as u32;
+                    state[i] = if r1 % 8 != 0 {
+                        SIFT_SHRED_VALUE
+                    } else {
+                        (r2 % 4) as u8
+                    };
+                    val[i] = i64::from(r2);
+                }
+                for p in 0..np {
+                    end[p] = ((p + 1) * 4) as u32;
+                }
+                sift_shred_init();
+                let mut counts = [0u32; 4];
+                let (mut mn_i, mut mx_i, mut mn_f, mut mx_f) = (0i64, 0i64, 0.0f64, 0.0f64);
+                let mut sink = 0i64;
+                let t0 = Instant::now();
+                for _ in 0..iters {
+                    sink = sink.wrapping_add(sift_cpg_shred_kern_run(
                         which,
                         state.as_ptr(),
                         val.as_ptr(),
@@ -607,16 +580,15 @@ pub unsafe extern "C" fn sift_rs_test_shred_kern_rate(
                         &mut mx_i,
                         &mut mn_f,
                         &mut mx_f,
-                    )
-                });
-            }
-            core::hint::black_box(sink);
-            let secs = t0.elapsed().as_secs_f64().max(1e-9);
-            // SAFETY: `rate_out` is writable.
-            unsafe { *rate_out = (n as f64) * (iters as f64) / secs };
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+                    ));
+                }
+                core::hint::black_box(sink);
+                let secs = t0.elapsed().as_secs_f64().max(1e-9);
+                *rate_out = (n as f64) * (iters as f64) / secs;
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 
@@ -625,14 +597,13 @@ pub unsafe extern "C" fn sift_rs_test_shred_kern_rate(
 /// # Safety
 /// `sh` must be a valid `CSiftShred` after `sift_rs_shred_jsonb`.
 pub unsafe fn sift_rs_test_shred_count_vals(sh: *const CSiftShred) -> i64 {
-    // SAFETY: `sh` and `sh.spec` are valid pointers.
-    let (sh_ref, sp_ref) = unsafe { (&*sh, &*(*sh).spec) };
-    let mut total = 0i64;
-    let mut counts = [0u32; 4];
-    let (mut mn_i, mut mx_i, mut mn_f, mut mx_f) = (0i64, 0i64, 0.0f64, 0.0f64);
-    for c in 0..(sp_ref.ncols as usize) {
-        // SAFETY: invokes active SIMD `state_counts` kernel for column `c`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sh_ref, sp_ref) = (&*sh, &*(*sh).spec);
+        let mut total = 0i64;
+        let mut counts = [0u32; 4];
+        let (mut mn_i, mut mx_i, mut mn_f, mut mx_f) = (0i64, 0i64, 0.0f64, 0.0f64);
+        for c in 0..(sp_ref.ncols as usize) {
             let grp = (*sp_ref.cols.add(c)).group as usize;
             let n = (*sh_ref.doc.grp.add(grp)).n;
             let st = (*sh_ref.doc.col.add(c)).state;
@@ -652,10 +623,11 @@ pub unsafe fn sift_rs_test_shred_count_vals(sh: *const CSiftShred) -> i64 {
                 &mut mn_f,
                 &mut mx_f,
             );
+
+            total += i64::from(counts[SIFT_SHRED_VALUE as usize]);
         }
-        total += i64::from(counts[SIFT_SHRED_VALUE as usize]);
+        total
     }
-    total
 }
 
 #[allow(dead_code)]
@@ -684,111 +656,111 @@ pub unsafe extern "C" fn sift_rs_test_dyn_jsonb_roundtrip(
     jsonb_eq_cb: unsafe extern "C" fn(orig: *const u8, got: *const u8, got_len: usize) -> bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::host::f2_store::{
-        sift_dyn_skip_may_match_i64, sift_dyn_skip_may_match_str, sift_dyn_zone_may_match_i64,
-        sift_rs_cc_buf_free, sift_rs_dyn_builder_add_jsonb_bytes, sift_rs_dyn_builder_begin_row,
-        sift_rs_dyn_builder_create, sift_rs_dyn_builder_drop, sift_rs_dyn_builder_end_row,
-        sift_rs_dyn_builder_finish, sift_rs_dyn_deserialize, sift_rs_dyn_find_subcol,
-        sift_rs_dyn_part_drop, sift_rs_dyn_part_stats, sift_rs_dyn_reconstruct_jsonb,
-        sift_rs_dyn_serialize, sift_rs_dyn_subcol_zone,
-    };
-    use crate::host::types::CSiftDynConfig;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        use crate::host::f2_store::{
+            sift_dyn_skip_may_match_i64, sift_dyn_skip_may_match_str, sift_dyn_zone_may_match_i64,
+            sift_rs_cc_buf_free, sift_rs_dyn_builder_add_jsonb_bytes,
+            sift_rs_dyn_builder_begin_row, sift_rs_dyn_builder_create, sift_rs_dyn_builder_drop,
+            sift_rs_dyn_builder_end_row, sift_rs_dyn_builder_finish, sift_rs_dyn_deserialize,
+            sift_rs_dyn_find_subcol, sift_rs_dyn_part_drop, sift_rs_dyn_part_stats,
+            sift_rs_dyn_reconstruct_jsonb, sift_rs_dyn_serialize, sift_rs_dyn_subcol_zone,
+        };
+        use crate::host::types::CSiftDynConfig;
 
-    {
-        let _f = || {
-            let cfg = CSiftDynConfig {
-                max_subcols: if max_subcols > 0 {
-                    max_subcols as u32
-                } else {
-                    256
-                },
-                min_rows_promote: 2,
-                granule_rows: if gran_rows > 0 { gran_rows as u32 } else { 64 },
-                blob_threshold: 4096,
-                jsonb_att: 0,
-                granule_ends: ptr::null(),
-                ngranule_ends: 0,
-            };
-            let b = unsafe { sift_rs_dyn_builder_create(&cfg) };
-            let ne = nelems.max(0) as usize;
-            for i in 0..ne {
-                if unsafe { *nulls.add(i) } {
-                    unsafe {
+        {
+            let _f = || {
+                let cfg = CSiftDynConfig {
+                    max_subcols: if max_subcols > 0 {
+                        max_subcols as u32
+                    } else {
+                        256
+                    },
+                    min_rows_promote: 2,
+                    granule_rows: if gran_rows > 0 { gran_rows as u32 } else { 64 },
+                    blob_threshold: 4096,
+                    jsonb_att: 0,
+                    granule_ends: ptr::null(),
+                    ngranule_ends: 0,
+                };
+                let b = sift_rs_dyn_builder_create(&cfg);
+                let ne = nelems.max(0) as usize;
+                for i in 0..ne {
+                    if *nulls.add(i) {
                         sift_rs_dyn_builder_begin_row(b);
                         sift_rs_dyn_builder_end_row(b);
+                    } else {
+                        let (jb, jl) = (*jbs.add(i), *jblens.add(i));
+                        sift_rs_dyn_builder_add_jsonb_bytes(b, jb, jl)?;
                     }
-                } else {
-                    let (jb, jl) = unsafe { (*jbs.add(i), *jblens.add(i)) };
-                    unsafe { sift_rs_dyn_builder_add_jsonb_bytes(b, jb, jl) }?;
                 }
-            }
-            let part = unsafe { sift_rs_dyn_builder_finish(b) };
-            unsafe { sift_rs_dyn_builder_drop(b) };
-            let (mut wire_p, mut wire_len, mut wire_cap) = (ptr::null_mut::<u8>(), 0usize, 0usize);
-            unsafe {
-                sift_rs_dyn_serialize(part, false, &mut wire_p, &mut wire_len, &mut wire_cap)
-            };
-            let wire_part = unsafe { sift_rs_dyn_deserialize(wire_p, wire_len as u64) };
-            let st = unsafe { sift_rs_dyn_part_stats(wire_part) };
-            let mut reconstructed_ok = true;
-            for i in 0..ne {
-                if !reconstructed_ok || unsafe { *nulls.add(i) } {
-                    continue;
-                }
-                let (mut found, mut gp, mut gl, mut gc) =
-                    (false, ptr::null_mut::<u8>(), 0usize, 0usize);
-                unsafe {
+                let part = sift_rs_dyn_builder_finish(b);
+                sift_rs_dyn_builder_drop(b);
+                let (mut wire_p, mut wire_len, mut wire_cap) =
+                    (ptr::null_mut::<u8>(), 0usize, 0usize);
+
+                sift_rs_dyn_serialize(part, false, &mut wire_p, &mut wire_len, &mut wire_cap);
+                let wire_part = sift_rs_dyn_deserialize(wire_p, wire_len as u64);
+                let st = sift_rs_dyn_part_stats(wire_part);
+                let mut reconstructed_ok = true;
+                for i in 0..ne {
+                    if !reconstructed_ok || *nulls.add(i) {
+                        continue;
+                    }
+                    let (mut found, mut gp, mut gl, mut gc) =
+                        (false, ptr::null_mut::<u8>(), 0usize, 0usize);
+
                     sift_rs_dyn_reconstruct_jsonb(
                         wire_part, i as u32, &mut found, &mut gp, &mut gl, &mut gc,
-                    )
-                }?;
-                if !found || gp.is_null() || !unsafe { jsonb_eq_cb(*jbs.add(i), gp, gl) } {
-                    reconstructed_ok = false;
-                }
-                if !gp.is_null() {
-                    unsafe { sift_rs_cc_buf_free(gp, gl, gc) };
-                }
-            }
-            let mut zone_pruned: i32 = 0;
-            let mut skip_pruned: i32 = 0;
-            let subcol = unsafe { sift_rs_dyn_find_subcol(wire_part, probe_key, probe_key_len) };
-            if subcol >= 0 {
-                for g in 0..st.ngranules {
-                    let z = unsafe { sift_rs_dyn_subcol_zone(wire_part, subcol, g) };
-                    if !unsafe { sift_dyn_zone_may_match_i64(z, probe_lo, probe_hi) } {
-                        zone_pruned += 1;
+                    )?;
+                    if !found || gp.is_null() || !jsonb_eq_cb(*jbs.add(i), gp, gl) {
+                        reconstructed_ok = false;
                     }
-                    if !unsafe { sift_dyn_skip_may_match_i64(z, probe_val) }
-                        || (probe_str_len > 0
-                            && !unsafe { sift_dyn_skip_may_match_str(z, probe_str, probe_str_len) })
-                    {
-                        skip_pruned += 1;
+                    if !gp.is_null() {
+                        sift_rs_cc_buf_free(gp, gl, gc);
                     }
                 }
-            }
-            unsafe {
+                let mut zone_pruned: i32 = 0;
+                let mut skip_pruned: i32 = 0;
+                let subcol = sift_rs_dyn_find_subcol(wire_part, probe_key, probe_key_len);
+                if subcol >= 0 {
+                    for g in 0..st.ngranules {
+                        let z = sift_rs_dyn_subcol_zone(wire_part, subcol, g);
+                        if !sift_dyn_zone_may_match_i64(z, probe_lo, probe_hi) {
+                            zone_pruned += 1;
+                        }
+                        if !sift_dyn_skip_may_match_i64(z, probe_val)
+                            || (probe_str_len > 0
+                                && !sift_dyn_skip_may_match_str(z, probe_str, probe_str_len))
+                        {
+                            skip_pruned += 1;
+                        }
+                    }
+                }
+
                 sift_rs_dyn_part_drop(wire_part);
                 sift_rs_dyn_part_drop(part);
                 if !wire_p.is_null() {
                     sift_rs_cc_buf_free(wire_p, wire_len, wire_cap);
                 }
-            }
-            let vals = [
-                st.n_distinct_keys as usize,
-                st.n_subcols as usize,
-                st.mixed_type_subcols as usize,
-                st.blob_values as usize,
-                st.raw_input_bytes as usize,
-                st.subcol_bytes as usize,
-                st.residual_bytes as usize,
-                wire_len,
-                usize::from(reconstructed_ok),
-                zone_pruned as u32 as usize,
-                skip_pruned as u32 as usize,
-            ];
-            let nls = [false; 11];
-            unsafe { host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nls.as_ptr())) }
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+
+                let vals = [
+                    st.n_distinct_keys as usize,
+                    st.n_subcols as usize,
+                    st.mixed_type_subcols as usize,
+                    st.blob_values as usize,
+                    st.raw_input_bytes as usize,
+                    st.subcol_bytes as usize,
+                    st.residual_bytes as usize,
+                    wire_len,
+                    usize::from(reconstructed_ok),
+                    zone_pruned as u32 as usize,
+                    skip_pruned as u32 as usize,
+                ];
+                let nls = [false; 11];
+                host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nls.as_ptr()))
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }

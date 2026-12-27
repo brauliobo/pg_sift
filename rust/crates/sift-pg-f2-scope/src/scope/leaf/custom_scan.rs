@@ -63,7 +63,7 @@ pub(crate) unsafe fn f2s_pg_scope_view(
     };
 }
 
-pub(crate) unsafe fn f2s_pg_phase_visit(id: u32) {
+pub(crate) fn f2s_pg_phase_visit(id: u32) {
     if id < 10 {
         let _a = unsafe { leaf::primitives_pg::LeafAPhaseVisit::new(50 + (id as i32)).query() };
     }
@@ -90,14 +90,18 @@ pub(crate) unsafe fn f2s_pg_state_op(
         let mut sl = leaf::custom_scan_pg::TtsValues::new(21, scan_slot);
         unsafe { sl.call(err) };
         let mut at = leaf::primitives_pg::TupleDescAttr::new(9, i0 + 1, sl.arg2);
-        unsafe { at.call(err) };
-        unsafe { *oid_out = at.oid0 };
+        unsafe {
+            at.call(err);
+            *oid_out = at.oid0;
+        }
         return SiftStatus::Ok;
     }
     if op == 2 {
         let mut r = leaf::custom_scan_pg::AggScopeRepairReason::new(f0, f1);
-        unsafe { r.call(err) };
-        unsafe { *s_out = r.arg0.cast() };
+        unsafe {
+            r.call(err);
+            *s_out = r.arg0.cast();
+        }
         return SiftStatus::Ok;
     }
     let tr = unsafe { &mut *tail };
@@ -214,8 +218,8 @@ pub(crate) unsafe fn f2s_pg_merge_op(
         );
         crate::try_status!(unsafe { c2.call(err) });
         let mut mb = leaf::primitives_pg::MemBudgetBytes::new(SIFT_BUDGET_WORK_MEM, 1, 2);
-        unsafe { mb.call(err) };
         unsafe {
+            mb.call(err);
             (*m).cx = cx;
             (*m).buffer = c2.arg0.cast();
             *sz_out = mb.value0 as usize;
@@ -368,27 +372,21 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
     }
     let mut gt = leaf::custom_scan_pg::TuplesortGettupleslot::new(mc.sort, mc.get);
     let st = unsafe { gt.call(err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     unsafe { *got_out = gt.flag0 };
     if gt.flag0 {
         let mut c = 0i32;
         if has_key {
             c += 1;
             let (st, val, _) = unsafe { crate::host::pg_slot_getattr(mc.get.cast(), c, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             unsafe { *key_io = val as usize };
         } else {
             unsafe { *key_io = 0 };
         }
         c += 1;
         let (st, mo_val, _) = unsafe { crate::host::pg_slot_getattr(mc.get.cast(), c, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         unsafe { *mo_io = mo_val as i32 };
         c += 1;
         let (st, pay_val, _) = unsafe { crate::host::pg_slot_getattr(mc.get.cast(), c, err) };

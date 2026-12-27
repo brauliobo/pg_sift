@@ -114,78 +114,77 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_arrays(
     out_cost: *mut *mut c_char,
     out_minor: *mut c_int,
 ) -> bool {
-    let nc = ncols.max(0) as usize;
-    let mut nm = String::new();
-    let (mut rows, mut bytes) = (0.0f64, 0.0f64);
-    let (mut n, mut ne) = (0usize, 0usize);
-    let (mut has_seek, mut has_perm, mut has_compact) = (false, false, false);
-    for (c, s) in unsafe { sift_pg_base::guard::opt_slice(ls, nc) }
-        .iter()
-        .enumerate()
-    {
-        if s.gord_rows > 0.0 {
-            rows += s.gord_rows;
-            bytes += s.gord_bytes;
-            n += 1;
-        }
-        if s.gord_rows > 0.0 || s.gord_ends_rows > 0.0 {
-            if !nm.is_empty() {
-                nm.push_str(", ");
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nc = ncols.max(0) as usize;
+        let mut nm = String::new();
+        let (mut rows, mut bytes) = (0.0f64, 0.0f64);
+        let (mut n, mut ne) = (0usize, 0usize);
+        let (mut has_seek, mut has_perm, mut has_compact) = (false, false, false);
+        for (c, s) in sift_pg_base::guard::opt_slice(ls, nc).iter().enumerate() {
+            if s.gord_rows > 0.0 {
+                rows += s.gord_rows;
+                bytes += s.gord_bytes;
+                n += 1;
             }
-            let lname = cstr(unsafe { leaf_name_cb(index, defs.add(c)) });
-            nm.push_str(lname);
-            if s.gord_rows <= s.gord_grp_rows {
-                if s.gord_ends_rows > 0.0 {
-                    nm.push_str(" (ends only)");
-                } else {
-                    nm.push_str(" (second order only)");
+            if s.gord_rows > 0.0 || s.gord_ends_rows > 0.0 {
+                if !nm.is_empty() {
+                    nm.push_str(", ");
+                }
+                let lname = cstr(leaf_name_cb(index, defs.add(c)));
+                nm.push_str(lname);
+                if s.gord_rows <= s.gord_grp_rows {
+                    if s.gord_ends_rows > 0.0 {
+                        nm.push_str(" (ends only)");
+                    } else {
+                        nm.push_str(" (second order only)");
+                    }
+                }
+                if chunks_cb(index, c as c_int, SIFT_CGORD_SEEK | SIFT_CGORD_POS, false) > 0 {
+                    has_seek = true;
                 }
             }
-            if unsafe { chunks_cb(index, c as c_int, SIFT_CGORD_SEEK | SIFT_CGORD_POS, false) } > 0
-            {
-                has_seek = true;
+            if s.gord_ends_rows > 0.0 {
+                ne += 1;
             }
+            has_perm |= s.gord_perm > 0.0;
+            has_compact |= s.gord_compact_blocks > 0.0;
         }
-        if s.gord_ends_rows > 0.0 {
-            ne += 1;
+        if n + ne == 0 {
+            return false;
         }
-        has_perm |= s.gord_perm > 0.0;
-        has_compact |= s.gord_compact_blocks > 0.0;
-    }
-    if n + ne == 0 {
-        return false;
-    }
-    let minor = sift_rs_ch_order_minor(has_seek, has_perm, has_compact, ne > 0);
-    let gl = cstr(gl_raw).trim_start_matches(' ');
-    if ga && !gl.is_empty() {
-        let tok = gl.split([',', ';']).next().unwrap_or("");
-        let reason = if heap.is_null() {
-            "hint"
+        let minor = sift_rs_ch_order_minor(has_seek, has_perm, has_compact, ne > 0);
+        let gl = cstr(gl_raw).trim_start_matches(' ');
+        if ga && !gl.is_empty() {
+            let tok = gl.split([',', ';']).next().unwrap_or("");
+            let reason = if heap.is_null() {
+                "hint"
+            } else {
+                let mut cbuf = Vec::with_capacity(tok.len() + 1);
+                cbuf.extend_from_slice(tok.as_bytes());
+                cbuf.push(0);
+                cstr(group_reason_cb(heap, index, cbuf.as_ptr().cast::<c_char>()))
+            };
+            let _ = write!(nm, " (second order by {tok}: {reason})");
+        }
+        let cost_p = if n > 0 {
+            let cs = format!(
+                "{:.1} bytes a row, {:.1} MB together",
+                bytes / rows,
+                bytes / (1024.0 * 1024.0)
+            );
+            alloc_cstr(mcxt, &cs)
         } else {
-            let mut cbuf = Vec::with_capacity(tok.len() + 1);
-            cbuf.extend_from_slice(tok.as_bytes());
-            cbuf.push(0);
-            cstr(unsafe { group_reason_cb(heap, index, cbuf.as_ptr().cast::<c_char>()) })
+            ptr::null_mut()
         };
-        let _ = write!(nm, " (second order by {tok}: {reason})");
-    }
-    let cost_p = if n > 0 {
-        let cs = format!(
-            "{:.1} bytes a row, {:.1} MB together",
-            bytes / rows,
-            bytes / (1024.0 * 1024.0)
-        );
-        alloc_cstr(mcxt, &cs)
-    } else {
-        ptr::null_mut()
-    };
-    let _ = al;
-    unsafe {
+        let _ = al;
+
         *out_val = alloc_cstr(mcxt, &nm);
         *out_cost = cost_p;
         *out_minor = minor;
+
+        true
     }
-    true
 }
 
 /// Rust implementation of `d_order_layout`.
@@ -209,41 +208,40 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_layout(
     out_cost: *mut *mut c_char,
     out_minor: *mut c_int,
 ) -> bool {
-    let nc = ncols.max(0) as usize;
-    let mut out = String::new();
-    let mut cost = String::new();
-    let mut any = false;
-    for (c, s) in unsafe { sift_pg_base::guard::opt_slice(ls, nc) }
-        .iter()
-        .enumerate()
-    {
-        if s.gord_rows <= 0.0 {
-            continue;
-        }
-        let nm = cstr(unsafe { leaf_name_cb(index, defs.add(c)) });
-        if !out.is_empty() {
-            out.push_str(", ");
-        }
-        if !cost.is_empty() {
-            cost.push_str(", ");
-        }
-        if s.gord_compact_blocks > 0.0 {
-            any = true;
-            let cc = unsafe { chunks_cb(index, c as c_int, SIFT_CGORD_COMPACT, true) } as f64;
-            let _ = write!(
-                out,
-                "{nm} compact in {:.0}% of chunks",
-                100.0 * cc / s.gord_chunks
-            );
-        } else {
-            let _ = write!(out, "{nm} exact");
-        }
-        let _ = write!(cost, "{nm} {:.1} bytes a row", s.gord_bytes / s.gord_rows);
-    }
-    if out.is_empty() || !(any || explicit_opt) {
-        return false;
-    }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let nc = ncols.max(0) as usize;
+        let mut out = String::new();
+        let mut cost = String::new();
+        let mut any = false;
+        for (c, s) in sift_pg_base::guard::opt_slice(ls, nc).iter().enumerate() {
+            if s.gord_rows <= 0.0 {
+                continue;
+            }
+            let nm = cstr(leaf_name_cb(index, defs.add(c)));
+            if !out.is_empty() {
+                out.push_str(", ");
+            }
+            if !cost.is_empty() {
+                cost.push_str(", ");
+            }
+            if s.gord_compact_blocks > 0.0 {
+                any = true;
+                let cc = chunks_cb(index, c as c_int, SIFT_CGORD_COMPACT, true) as f64;
+                let _ = write!(
+                    out,
+                    "{nm} compact in {:.0}% of chunks",
+                    100.0 * cc / s.gord_chunks
+                );
+            } else {
+                let _ = write!(out, "{nm} exact");
+            }
+            let _ = write!(cost, "{nm} {:.1} bytes a row", s.gord_bytes / s.gord_rows);
+        }
+        if out.is_empty() || !(any || explicit_opt) {
+            return false;
+        }
+
         *out_val = alloc_cstr(mcxt, &out);
         *out_cost = alloc_cstr(mcxt, &cost);
         *out_minor = if any {
@@ -251,8 +249,9 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_layout(
         } else {
             0
         };
+
+        true
     }
-    true
 }
 
 /// Rust implementation of `d_key_overflow`.
@@ -266,34 +265,34 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_key_overflow(
     ls: *const SiftColLeafStatsC,
     out_val: *mut *mut c_char,
 ) -> bool {
-    let nc = ncols.max(0) as usize;
-    let mut nm = String::new();
-    for (c, d) in unsafe { sift_pg_base::guard::opt_slice(defs, nc) }
-        .iter()
-        .enumerate()
-    {
-        if d.parent < 0 {
-            continue;
-        }
-        let p = cstr(d.path);
-        let Some(stem) = p.strip_suffix("#key") else {
-            continue;
-        };
-        if stem.is_empty() {
-            continue;
-        }
-        if unsafe { (*ls.add(c)).novf } > 0.0 {
-            if !nm.is_empty() {
-                nm.push_str(", ");
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nc = ncols.max(0) as usize;
+        let mut nm = String::new();
+        for (c, d) in sift_pg_base::guard::opt_slice(defs, nc).iter().enumerate() {
+            if d.parent < 0 {
+                continue;
             }
-            nm.push_str(stem);
+            let p = cstr(d.path);
+            let Some(stem) = p.strip_suffix("#key") else {
+                continue;
+            };
+            if stem.is_empty() {
+                continue;
+            }
+            if (*ls.add(c)).novf > 0.0 {
+                if !nm.is_empty() {
+                    nm.push_str(", ");
+                }
+                nm.push_str(stem);
+            }
         }
+        if nm.is_empty() {
+            return false;
+        }
+        *out_val = alloc_cstr(mcxt, &nm);
+        true
     }
-    if nm.is_empty() {
-        return false;
-    }
-    unsafe { *out_val = alloc_cstr(mcxt, &nm) };
-    true
 }
 
 /// Rust implementation of `sift_r3_ch_help` scan and error reporting.

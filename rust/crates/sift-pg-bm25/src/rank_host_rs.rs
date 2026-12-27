@@ -250,9 +250,7 @@ pub(crate) unsafe fn rank_deadkeys_tighten(
     let mut changed = false;
     // SAFETY: computes live block mask and tightens bound directly in Rust.
     unsafe {
-        if !need_tf.is_null() {
-            *need_tf = false;
-        }
+        sift_pg_base::guard::write_opt(need_tf, false);
         let st1 = deadkeys_live_block_status(
             seg,
             dc,

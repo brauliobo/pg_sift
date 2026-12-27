@@ -71,48 +71,36 @@ pub unsafe fn sift_rs_f2a_em_out_init_budget(
     budget: *mut SiftScopePoolBudgetC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if pool_limit == 0 {
-        // SAFETY: reads PG-computed default inline pool limit.
-        pool_limit = unsafe { sift_f2a_em_default_pool_limit() };
-    }
-    // SAFETY: zeroes `eo` and initializes basic fields.
-    let eor = unsafe {
-        ptr::write_bytes(eo, 0, 1);
-        &mut *eo
-    };
-    eor.out = out;
-    // SAFETY: reads `out->len`.
-    eor.base = unsafe { sift_f2a_write_len(out) };
-    let mcxt = sift_host_current_mcxt();
-    // SAFETY: initializes `entries_pool`.
-    crate::try_status!(unsafe {
-        sift_f2a_scpool_init(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if pool_limit == 0 {
+            pool_limit = sift_f2a_em_default_pool_limit();
+        }
+        let eor = {
+            ptr::write_bytes(eo, 0, 1);
+            &mut *eo
+        };
+        eor.out = out;
+        eor.base = sift_f2a_write_len(out);
+        let mcxt = sift_host_current_mcxt();
+        crate::try_status!(sift_f2a_scpool_init(
             eor.entries_pool.as_mut_ptr().cast::<c_void>(),
             mcxt,
             pool_limit,
             err,
-        )
-    });
-    // SAFETY: initializes `fences_pool`.
-    let st = unsafe {
-        sift_f2a_scpool_init(
+        ));
+        let st = sift_f2a_scpool_init(
             eor.fences_pool.as_mut_ptr().cast::<c_void>(),
             mcxt,
             pool_limit,
             err,
-        )
-    };
-    if !st.is_ok() {
-        let mut eb_c = SiftErrBuf::zeroed();
-        // SAFETY: closes already-opened `entries_pool`.
-        let _ = unsafe {
-            sift_f2a_scpool_close(eor.entries_pool.as_mut_ptr().cast(), false, &mut eb_c)
-        };
-        return st;
-    }
-    if !budget.is_null() {
-        // SAFETY: attaches shared budget to both pools.
-        unsafe {
+        );
+        if !st.is_ok() {
+            let mut eb_c = SiftErrBuf::zeroed();
+            let _ = sift_f2a_scpool_close(eor.entries_pool.as_mut_ptr().cast(), false, &mut eb_c);
+            return st;
+        }
+        if !budget.is_null() {
             sift_f2a_scpool_attach_budget(
                 eor.entries_pool.as_mut_ptr().cast(),
                 budget.cast::<c_void>(),
@@ -122,21 +110,17 @@ pub unsafe fn sift_rs_f2a_em_out_init_budget(
                 budget.cast::<c_void>(),
             );
         }
+        eor.pools_open = true;
+        let buf = palloc(1024, false).cast::<c_char>();
+        sift_pg_base::guard::write_opt(buf, 0);
+        eor.scratch = StringInfoDataC {
+            data: buf,
+            len: 0,
+            maxlen: 1024,
+            cursor: 0,
+        };
+        SiftStatus::Ok
     }
-    eor.pools_open = true;
-    // SAFETY: initializes `StringInfoData` buffer (1024 bytes, NUL-terminated).
-    let buf = unsafe { palloc(1024, false) }.cast::<c_char>();
-    if !buf.is_null() {
-        // SAFETY: `buf` is valid for 1024 bytes.
-        unsafe { *buf = 0 };
-    }
-    eor.scratch = StringInfoDataC {
-        data: buf,
-        len: 0,
-        maxlen: 1024,
-        cursor: 0,
-    };
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_em_out_init`.
@@ -157,55 +141,50 @@ pub unsafe fn sift_rs_f2a_em_out_init(
 /// # Safety
 /// `eo` must be valid.
 pub unsafe fn sift_rs_f2a_em_out_free(eo: *mut EmOutC, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `eo` is valid.
-    let eor = unsafe { &mut *eo };
-    // SAFETY: frees scratch and `part_ids`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let eor = &mut *eo;
+
         pfree(eor.scratch.data);
         pfree(eor.part_ids);
-    }
-    eor.scratch = StringInfoDataC::default();
-    eor.part_ids = ptr::null_mut();
-    eor.npart_ids = 0;
-    eor.cap_part_ids = 0;
-    if eor.pools_open {
-        eor.pools_open = false;
-        // SAFETY: closes both pools.
-        let st1 =
-            unsafe { sift_f2a_scpool_close(eor.entries_pool.as_mut_ptr().cast(), false, err) };
-        let mut eb2 = SiftErrBuf::zeroed();
-        // SAFETY: closes second pool even if first failed.
-        let st2 = unsafe {
-            sift_f2a_scpool_close(
+
+        eor.scratch = StringInfoDataC::default();
+        eor.part_ids = ptr::null_mut();
+        eor.npart_ids = 0;
+        eor.cap_part_ids = 0;
+        if eor.pools_open {
+            eor.pools_open = false;
+            let st1 = sift_f2a_scpool_close(eor.entries_pool.as_mut_ptr().cast(), false, err);
+            let mut eb2 = SiftErrBuf::zeroed();
+            let st2 = sift_f2a_scpool_close(
                 eor.fences_pool.as_mut_ptr().cast(),
                 false,
                 if st1.is_ok() { err } else { &mut eb2 },
-            )
-        };
-        crate::try_status!(st1);
-        return st2;
+            );
+            crate::try_status!(st1);
+            return st2;
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
-unsafe fn em_out_part_slot(eo: &mut EmOutC, part_id: u64) -> u32 {
-    if part_id == 0 {
-        return 0;
-    }
-    if eo.npart_ids > 0 {
-        // SAFETY: `eo.npart_ids - 1 < eo.cap_part_ids`.
-        if unsafe { *eo.part_ids.add((eo.npart_ids - 1) as usize) } == part_id {
-            return eo.npart_ids;
-        }
-    }
-    for i in 0..eo.npart_ids {
-        // SAFETY: `i < eo.npart_ids`.
-        if unsafe { *eo.part_ids.add(i as usize) } == part_id {
-            return i + 1;
-        }
-    }
-    // SAFETY: appends `part_id` to `eo.part_ids`.
+fn em_out_part_slot(eo: &mut EmOutC, part_id: u64) -> u32 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if part_id == 0 {
+            return 0;
+        }
+        if eo.npart_ids > 0 {
+            if *eo.part_ids.add((eo.npart_ids - 1) as usize) == part_id {
+                return eo.npart_ids;
+            }
+        }
+        for i in 0..eo.npart_ids {
+            if *eo.part_ids.add(i as usize) == part_id {
+                return i + 1;
+            }
+        }
+
         crate::f2::cube::pg_vec_push(
             &mut eo.part_ids,
             &mut eo.npart_ids,
@@ -213,8 +192,9 @@ unsafe fn em_out_part_slot(eo: &mut EmOutC, part_id: u64) -> u32 {
             16,
             part_id,
         );
+
+        eo.npart_ids
     }
-    eo.npart_ids
 }
 
 /// FFI entrypoint for `sift_em_out_push`.
@@ -229,43 +209,38 @@ pub unsafe fn sift_rs_f2a_em_out_push(
     day_mask_len: u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `eo` and `k` are valid.
-    let (eor, kr) = unsafe { (&mut *eo, &*k) };
-    // SAFETY: registers/looks up partition slot.
-    let part_slot = unsafe { em_out_part_slot(eor, kr.part_id) };
-    let e = SiftScopeEntityMonthEntryC {
-        entity_id: kr.entity_id,
-        month_id: kr.month_id,
-        cube_len,
-        cube_off,
-        is_excl: kr.is_excl,
-        day_mask_len,
-        pad: [0; 2],
-        part_slot,
-    };
-    if (eor.n % EM_FENCE) == 0 {
-        // SAFETY: appends fence entity_id.
-        crate::try_status!(unsafe {
-            sift_f2a_scpool_append(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (eor, kr) = (&mut *eo, &*k);
+        let part_slot = em_out_part_slot(eor, kr.part_id);
+        let e = SiftScopeEntityMonthEntryC {
+            entity_id: kr.entity_id,
+            month_id: kr.month_id,
+            cube_len,
+            cube_off,
+            is_excl: kr.is_excl,
+            day_mask_len,
+            pad: [0; 2],
+            part_slot,
+        };
+        if (eor.n % EM_FENCE) == 0 {
+            crate::try_status!(sift_f2a_scpool_append(
                 eor.fences_pool.as_mut_ptr().cast(),
                 ptr::from_ref(&kr.entity_id).cast::<c_void>(),
                 size_of::<i64>() as u64,
                 err,
-            )
-        });
-        eor.nfences += 1;
-    }
-    // SAFETY: appends entry to `entries_pool`.
-    crate::try_status!(unsafe {
-        sift_f2a_scpool_append(
+            ));
+            eor.nfences += 1;
+        }
+        crate::try_status!(sift_f2a_scpool_append(
             eor.entries_pool.as_mut_ptr().cast(),
             ptr::from_ref(&e).cast::<c_void>(),
             size_of::<SiftScopeEntityMonthEntryC>() as u64,
             err,
-        )
-    });
-    eor.n += 1;
-    SiftStatus::Ok
+        ));
+        eor.n += 1;
+        SiftStatus::Ok
+    }
 }
 
 /// FFI entrypoint for `sift_em_out_emit_cube`.
@@ -279,45 +254,39 @@ pub unsafe fn sift_rs_f2a_em_out_emit_cube(
     dm: *const SiftEmDayMasksC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `eo` and `cube` are valid.
-    let (eor, cr) = unsafe { (&mut *eo, &*cube) };
-    // SAFETY: reads `eor.out->len`.
-    let off = unsafe { sift_f2a_write_len(eor.out) } - eor.base;
-    eor.scratch.len = 0;
-    eor.scratch.cursor = 0;
-    if !eor.scratch.data.is_null() {
-        // SAFETY: NUL-terminates scratch string.
-        unsafe { *eor.scratch.data = 0 };
-    }
-    // SAFETY: encodes cube into `eor.scratch`.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scube_write(ptr::from_mut(&mut eor.scratch).cast::<c_void>(), cube, err)
-    });
-    let clen = eor.scratch.len as u32;
-    let mut dmlen = 0u8;
-    if !dm.is_null() {
-        // SAFETY: encodes day masks into `eor.scratch`.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_em_dm_encode(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (eor, cr) = (&mut *eo, &*cube);
+        let off = sift_f2a_write_len(eor.out) - eor.base;
+        eor.scratch.len = 0;
+        eor.scratch.cursor = 0;
+        if !eor.scratch.data.is_null() {
+            *eor.scratch.data = 0;
+        }
+        crate::try_status!(sift_rs_f2a_scube_write(
+            ptr::from_mut(&mut eor.scratch).cast::<c_void>(),
+            cube,
+            err
+        ));
+        let clen = eor.scratch.len as u32;
+        let mut dmlen = 0u8;
+        if !dm.is_null() {
+            crate::try_status!(sift_rs_f2a_em_dm_encode(
                 dm,
                 u32::from(cr.shape.nmeas),
                 ptr::from_mut(&mut eor.scratch).cast::<c_void>(),
                 &mut dmlen,
                 err,
-            )
-        });
-    }
-    // SAFETY: writes serialized cube + day masks to `eor.out`.
-    crate::try_status!(unsafe {
-        sift_f2a_scope_write(
+            ));
+        }
+        crate::try_status!(sift_f2a_scope_write(
             eor.out,
             eor.scratch.data.cast::<c_void>(),
             eor.scratch.len as u64,
             err,
-        )
-    });
-    // SAFETY: pushes directory entry.
-    unsafe { sift_rs_f2a_em_out_push(eo, k, off, clen, dmlen, err) }
+        ));
+        sift_rs_f2a_em_out_push(eo, k, off, clen, dmlen, err)
+    }
 }
 
 /// FFI entrypoint for `sift_em_out_finish`.
@@ -325,48 +294,43 @@ pub unsafe fn sift_rs_f2a_em_out_emit_cube(
 /// # Safety
 /// `eo` must be valid.
 pub unsafe fn sift_rs_f2a_em_out_finish(eo: *mut EmOutC, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `eo` is valid.
-    let eor = unsafe { &mut *eo };
-    // SAFETY: pads output to 8 bytes.
-    crate::try_status!(unsafe { sift_f2a_scope_write_pad(eor.out, err) });
-    let stream_and_close = |pool: *mut c_void| -> Result<u64, SiftStatus> {
-        // SAFETY: reads `eor.out->len` and streams/closes `pool`.
-        let off = unsafe { sift_f2a_write_len(eor.out) } - eor.base;
-        // SAFETY: streams and closes `pool`.
-        let st = unsafe { sift_f2a_scpool_stream_and_close(eor.out, pool, err) };
-        if st.is_ok() { Ok(off) } else { Err(st) }
-    };
-    let fences_off = match stream_and_close(eor.fences_pool.as_mut_ptr().cast::<c_void>()) {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let entries_off = match stream_and_close(eor.entries_pool.as_mut_ptr().cast::<c_void>()) {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    eor.pools_open = false;
-    if eor.npart_ids > 0 {
-        // SAFETY: writes partition id table.
-        crate::try_status!(unsafe {
-            sift_f2a_scope_write(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let eor = &mut *eo;
+        crate::try_status!(sift_f2a_scope_write_pad(eor.out, err));
+        let stream_and_close = |pool: *mut c_void| -> Result<u64, SiftStatus> {
+            let off = sift_f2a_write_len(eor.out) - eor.base;
+            let st = sift_f2a_scpool_stream_and_close(eor.out, pool, err);
+            if st.is_ok() { Ok(off) } else { Err(st) }
+        };
+        let fences_off = match stream_and_close(eor.fences_pool.as_mut_ptr().cast::<c_void>()) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        let entries_off = match stream_and_close(eor.entries_pool.as_mut_ptr().cast::<c_void>()) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        eor.pools_open = false;
+        if eor.npart_ids > 0 {
+            crate::try_status!(sift_f2a_scope_write(
                 eor.out,
                 eor.part_ids.cast::<c_void>(),
                 u64::from(eor.npart_ids) * (size_of::<u64>() as u64),
                 err,
-            )
-        });
+            ));
+        }
+        let hdr = SiftScopeEntityMonthHeaderC {
+            magic: SIFT_ENT_MONTH_MAGIC,
+            nentries: eor.n,
+            nfences: eor.nfences,
+            npart_ids: eor.npart_ids,
+            fences_off,
+            entries_off,
+            cubes_off: 0,
+        };
+        crate::f2::cube::write_pod_st(eor.out, &hdr, err)
     }
-    let hdr = SiftScopeEntityMonthHeaderC {
-        magic: SIFT_ENT_MONTH_MAGIC,
-        nentries: eor.n,
-        nfences: eor.nfences,
-        npart_ids: eor.npart_ids,
-        fences_off,
-        entries_off,
-        cubes_off: 0,
-    };
-    // SAFETY: writes footer header.
-    unsafe { crate::f2::cube::write_pod_st(eor.out, &hdr, err) }
 }
 
 /// FFI entrypoint for `sift_em_open_sec_hdr`.
@@ -435,37 +399,36 @@ pub unsafe fn sift_rs_f2a_em_has_unowned(
     has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *has_out = false;
-    let mut hdr = SiftScopeEntityMonthHeaderC::default();
-    let mut ok = false;
-    // SAFETY: reads section header.
-    let st = unsafe { sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok, err) };
-    if !st.is_ok() || !ok || hdr.npart_ids == 0 {
-        return st;
-    }
-    let mut buf = [SiftScopeEntityMonthEntryC::default(); 64];
-    let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
-    for pos in 0..hdr.nentries {
-        let off = (pos as usize) % buf.len();
-        if off == 0 {
-            let take = (buf.len() as u32).min(hdr.nentries - pos);
-            // SAFETY: reads batch of entries.
-            crate::try_status!(unsafe {
-                sift_f2a_bytes_read(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *has_out = false;
+        let mut hdr = SiftScopeEntityMonthHeaderC::default();
+        let mut ok = false;
+        let st = sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok, err);
+        if !st.is_ok() || !ok || hdr.npart_ids == 0 {
+            return st;
+        }
+        let mut buf = [SiftScopeEntityMonthEntryC::default(); 64];
+        let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
+        for pos in 0..hdr.nentries {
+            let off = (pos as usize) % buf.len();
+            if off == 0 {
+                let take = (buf.len() as u32).min(hdr.nentries - pos);
+                crate::try_status!(sift_f2a_bytes_read(
                     sec,
                     hdr.entries_off + u64::from(pos) * esz,
                     u64::from(take) * esz,
                     buf.as_mut_ptr().cast::<c_void>(),
                     err,
-                )
-            });
+                ));
+            }
+            if buf[off].part_slot == 0 {
+                *has_out = true;
+                return SiftStatus::Ok;
+            }
         }
-        if buf[off].part_slot == 0 {
-            *has_out = true;
-            return SiftStatus::Ok;
-        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_em_nentries`.
@@ -497,57 +460,53 @@ pub unsafe fn sift_rs_f2a_em_find_entity(
     pos_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `hdr` and `pos_out` are valid.
-    let hr = unsafe {
-        *pos_out = 0;
-        &*hdr
-    };
-    if hr.nentries == 0 {
-        return SiftStatus::Ok;
-    }
-    let mut lo = 0u32;
-    let mut hi = hr.nfences;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let mut fv = 0i64;
-        // SAFETY: reads fence entry `mid`.
-        crate::try_status!(unsafe {
-            sift_f2a_bytes_read(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let hr = {
+            *pos_out = 0;
+            &*hdr
+        };
+        if hr.nentries == 0 {
+            return SiftStatus::Ok;
+        }
+        let mut lo = 0u32;
+        let mut hi = hr.nfences;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let mut fv = 0i64;
+            crate::try_status!(sift_f2a_bytes_read(
                 sec,
                 hr.fences_off + u64::from(mid) * 8,
                 8,
                 ptr::from_mut(&mut fv).cast::<c_void>(),
                 err,
-            )
-        });
-        if fv < entity_id {
-            lo = mid + 1;
-        } else {
-            hi = mid;
+            ));
+            if fv < entity_id {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
         }
-    }
-    let f = if lo == 0 { 0 } else { lo - 1 };
-    lo = f * EM_FENCE;
-    hi = hr.nentries.min(lo + EM_FENCE);
-    let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        // SAFETY: reads `SiftScopeEntityMonthEntryC` from section.
-        let e: SiftScopeEntityMonthEntryC = match unsafe {
-            crate::f2::cube::read_pod(sec, hr.entries_off + u64::from(mid) * esz, err)
-        } {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        if e.entity_id < entity_id {
-            lo = mid + 1;
-        } else {
-            hi = mid;
+        let f = if lo == 0 { 0 } else { lo - 1 };
+        lo = f * EM_FENCE;
+        hi = hr.nentries.min(lo + EM_FENCE);
+        let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let e: SiftScopeEntityMonthEntryC =
+                match crate::f2::cube::read_pod(sec, hr.entries_off + u64::from(mid) * esz, err) {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
+            if e.entity_id < entity_id {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
         }
+        *pos_out = lo;
+        SiftStatus::Ok
     }
-    // SAFETY: `pos_out` is valid.
-    unsafe { *pos_out = lo };
-    SiftStatus::Ok
 }
 
 unsafe fn em_merge_cube(
@@ -555,20 +514,19 @@ unsafe fn em_merge_cube(
     c: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: checks shape compatibility.
-    let compat = unsafe { sift_scope_shape_compatible(&(*acc).shape, &(*c).shape) };
-    if !compat {
-        // SAFETY: frees temporary cube before returning error.
-        unsafe { sift_scube_free(c) };
-        return set_err(
-            err,
-            SiftStatus::ErrCorruptOtherData,
-            "corrupt scope object: the cubes of an entity and month differ in shape",
-        );
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let compat = sift_scope_shape_compatible(&(*acc).shape, &(*c).shape);
+        if !compat {
+            sift_scube_free(c);
+            return set_err(
+                err,
+                SiftStatus::ErrCorruptOtherData,
+                "corrupt scope object: the cubes of an entity and month differ in shape",
+            );
+        }
+        let st = sift_rs_f2a_scube_merge(acc, c, ptr::null(), err);
+        sift_scube_free(c);
+        st
     }
-    // SAFETY: merges `c` into `acc` and frees `c`.
-    let st = unsafe { sift_rs_f2a_scube_merge(acc, c, ptr::null(), err) };
-    // SAFETY: frees `c`.
-    unsafe { sift_scube_free(c) };
-    st
 }

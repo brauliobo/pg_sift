@@ -132,16 +132,15 @@ pub unsafe fn sift_preagg_pending_mask(o: *const c_void, dead: *mut u64) -> bool
 /// # Safety
 /// `o` and `dead[..PREAGG_DEAD_MAX]` must be valid.
 pub unsafe fn sift_preagg_dead_rows(o: *const c_void, dead: *mut u16) -> c_int {
-    // SAFETY: `o` is valid.
-    let info = unsafe { offer_info(o.cast()) };
-    if !info.has_gd {
-        return 0;
-    }
-    let mut dv = [0u16; PREAGG_DEAD_MAX];
-    let mut pend = [0u16; PREAGG_DEAD_MAX];
-    let ndv = if info.has_dead {
-        // SAFETY: `o` is valid; zero live `Drop` locals.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let info = offer_info(o.cast());
+        if !info.has_gd {
+            return 0;
+        }
+        let mut dv = [0u16; PREAGG_DEAD_MAX];
+        let mut pend = [0u16; PREAGG_DEAD_MAX];
+        let ndv = if info.has_dead {
             let offer = &*o.cast::<CF2GranOffer>();
             sift_dv_visible_rows(
                 offer.dead,
@@ -149,21 +148,18 @@ pub unsafe fn sift_preagg_dead_rows(o: *const c_void, dead: *mut u16) -> c_int {
                 dv.as_mut_ptr(),
                 PREAGG_DEAD_MAX as u16,
             )
+        } else {
+            0
+        };
+        let npend = if usize::from(ndv) > PREAGG_DEAD_MAX {
+            0
+        } else {
+            sift_preagg_host_pending_rows(o, pend.as_mut_ptr(), PREAGG_DEAD_MAX as u16)
+        };
+        if usize::from(ndv) > PREAGG_DEAD_MAX || usize::from(npend) > PREAGG_DEAD_MAX {
+            return -1;
         }
-    } else {
-        0
-    };
-    let npend = if usize::from(ndv) > PREAGG_DEAD_MAX {
-        0
-    } else {
-        // SAFETY: `o` is valid; zero live `Drop` locals.
-        unsafe { sift_preagg_host_pending_rows(o, pend.as_mut_ptr(), PREAGG_DEAD_MAX as u16) }
-    };
-    if usize::from(ndv) > PREAGG_DEAD_MAX || usize::from(npend) > PREAGG_DEAD_MAX {
-        return -1;
-    }
-    // SAFETY: `dv[..ndv]`, `pend[..npend]`, and `dead` are valid.
-    unsafe {
+
         sift_preagg_merge_excluded(
             dv.as_ptr(),
             c_int::from(ndv),
@@ -180,30 +176,27 @@ pub unsafe fn sift_preagg_dead_rows(o: *const c_void, dead: *mut u16) -> c_int {
 /// # Safety
 /// `o` and `excl[..PREAGG_DEAD_MAX]` must be valid.
 pub unsafe fn sift_preagg_excl_rows(o: *const c_void, excl: *mut u16) -> c_int {
-    let mut dead = [0u16; PREAGG_DEAD_MAX];
-    let mut unseen = [0u16; PREAGG_DEAD_MAX];
-    // SAFETY: `o` is valid; zero live `Drop` locals.
-    let ndead = unsafe { sift_preagg_dead_rows(o, dead.as_mut_ptr()) };
-    if ndead < 0 {
-        return -1;
-    }
-    // SAFETY: `o` is valid.
-    let info = unsafe { offer_info(o.cast()) };
-    if !info.is_per_row {
-        if ndead > 0 {
-            // SAFETY: `excl` holds at least `PREAGG_DEAD_MAX` u16s.
-            unsafe { ptr::copy_nonoverlapping(dead.as_ptr(), excl, ndead as usize) };
-        }
-        return ndead;
-    }
-    let cap = sift_preagg_excluded_cap(u32::from(info.nrows));
-    // SAFETY: `o` is valid; zero live `Drop` locals.
-    let nunseen = unsafe { sift_preagg_host_unseen_rows(o, unseen.as_mut_ptr(), cap) };
-    if nunseen < 0 {
-        return -1;
-    }
-    // SAFETY: `dead[..ndead]`, `unseen[..nunseen]`, and `excl` are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut dead = [0u16; PREAGG_DEAD_MAX];
+        let mut unseen = [0u16; PREAGG_DEAD_MAX];
+        let ndead = sift_preagg_dead_rows(o, dead.as_mut_ptr());
+        if ndead < 0 {
+            return -1;
+        }
+        let info = offer_info(o.cast());
+        if !info.is_per_row {
+            if ndead > 0 {
+                ptr::copy_nonoverlapping(dead.as_ptr(), excl, ndead as usize);
+            }
+            return ndead;
+        }
+        let cap = sift_preagg_excluded_cap(u32::from(info.nrows));
+        let nunseen = sift_preagg_host_unseen_rows(o, unseen.as_mut_ptr(), cap);
+        if nunseen < 0 {
+            return -1;
+        }
+
         sift_preagg_merge_excluded(
             dead.as_ptr(),
             ndead,

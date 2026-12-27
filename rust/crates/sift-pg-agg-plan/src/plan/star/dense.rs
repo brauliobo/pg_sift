@@ -35,9 +35,7 @@ pub fn arena_grown_of(d: &CSiftStarDim, len: u64) -> u64 {
 unsafe fn set_bit(m: *mut u64, s: u64, on: bool) {
     if on {
         // SAFETY: caller guarantees `m` covers bit `s`.
-        unsafe {
-            *m.add((s >> 6) as usize) |= 1u64 << (s & 63);
-        }
+        unsafe { *m.add((s >> 6) as usize) |= 1u64 << (s & 63) };
     }
 }
 
@@ -69,7 +67,7 @@ unsafe fn extend_bitmap(bits: *mut u64, old_cap: u64, cap: u64) -> *mut u64 {
     }
 }
 
-unsafe fn extend_grid(d: &mut CSiftStarDim, cap: u64) {
+fn extend_grid(d: &mut CSiftStarDim, cap: u64) {
     let old_cap = u64::from(d.dcap);
     // SAFETY: `d.dhas`, `d.dpay`, `d.dnull`, `d.dlen` are live host allocations.
     unsafe {
@@ -86,36 +84,35 @@ unsafe fn extend_grid(d: &mut CSiftStarDim, cap: u64) {
     d.dcap = cap as u32;
 }
 
-unsafe fn regrid(d: &mut CSiftStarDim, base: i64, cap: u64) {
-    let sh = d.shape;
-    let bbytes = star_bitmap_bytes(cap) as usize;
-    let mut pay: [*mut c_void; SIFT_STAR_MAX_PAY] = [ptr::null_mut(); SIFT_STAR_MAX_PAY];
-    let mut nul: [*mut u64; SIFT_STAR_MAX_PAY] = [ptr::null_mut(); SIFT_STAR_MAX_PAY];
-    let mut len: [*mut u32; SIFT_STAR_MAX_PAY] = [ptr::null_mut(); SIFT_STAR_MAX_PAY];
+fn regrid(d: &mut CSiftStarDim, base: i64, cap: u64) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sh = d.shape;
+        let bbytes = star_bitmap_bytes(cap) as usize;
+        let mut pay: [*mut c_void; SIFT_STAR_MAX_PAY] = [ptr::null_mut(); SIFT_STAR_MAX_PAY];
+        let mut nul: [*mut u64; SIFT_STAR_MAX_PAY] = [ptr::null_mut(); SIFT_STAR_MAX_PAY];
+        let mut len: [*mut u32; SIFT_STAR_MAX_PAY] = [ptr::null_mut(); SIFT_STAR_MAX_PAY];
 
-    // SAFETY: allocates new grid buffers in `CurrentMemoryContext`.
-    let has = unsafe {
-        let h = host_alloc_in(ptr::null_mut(), bbytes, true).cast::<u64>();
-        for c in 0..(sh.npay as usize) {
-            let w = star_pay_width(&sh, c) as usize;
-            pay[c] = host_alloc_in(ptr::null_mut(), (cap as usize) * w, false);
-            nul[c] = host_alloc_in(ptr::null_mut(), bbytes, true).cast::<u64>();
-            if sh.pcls[c] == SSC_STR {
-                len[c] = host_alloc_in(ptr::null_mut(), (cap as usize) * 4, false).cast();
+        let has = {
+            let h = host_alloc_in(ptr::null_mut(), bbytes, true).cast::<u64>();
+            for c in 0..(sh.npay as usize) {
+                let w = star_pay_width(&sh, c) as usize;
+                pay[c] = host_alloc_in(ptr::null_mut(), (cap as usize) * w, false);
+                nul[c] = host_alloc_in(ptr::null_mut(), bbytes, true).cast::<u64>();
+                if sh.pcls[c] == SSC_STR {
+                    len[c] = host_alloc_in(ptr::null_mut(), (cap as usize) * 4, false).cast();
+                }
             }
-        }
-        h
-    };
+            h
+        };
 
-    let old_dcap = u64::from(d.dcap);
-    let old_words = old_dcap.div_ceil(64) as usize;
-    // SAFETY: `d.dhas` covers `old_words` words when `old_dcap > 0`.
-    let dhas_s = unsafe { c_slice(d.dhas, old_words) };
-    let mut s = star_dense_next_slot(dhas_s, old_dcap, 0);
-    while s < old_dcap {
-        let t = (d.dbase.wrapping_add(s as i64).wrapping_sub(base)) as u64;
-        // SAFETY: `t < cap` and `s < old_dcap`; copies slot `s` into new grid slot `t`.
-        unsafe {
+        let old_dcap = u64::from(d.dcap);
+        let old_words = old_dcap.div_ceil(64) as usize;
+        let dhas_s = c_slice(d.dhas, old_words);
+        let mut s = star_dense_next_slot(dhas_s, old_dcap, 0);
+        while s < old_dcap {
+            let t = (d.dbase.wrapping_add(s as i64).wrapping_sub(base)) as u64;
+
             set_bit(has, t, true);
             for c in 0..(sh.npay as usize) {
                 let w = star_pay_width(&sh, c) as usize;
@@ -130,21 +127,21 @@ unsafe fn regrid(d: &mut CSiftStarDim, base: i64, cap: u64) {
                     *len[c].add(t as usize) = *d.dlen[c].add(s as usize);
                 }
             }
+
+            s = star_dense_next_slot(dhas_s, old_dcap, s + 1);
         }
-        s = star_dense_next_slot(dhas_s, old_dcap, s + 1);
+        let cur_b = dense_bytes_of(&sh, old_dcap, d.arena_cap);
+        let new_b = dense_bytes_of(&sh, cap, 0);
+        d.peak_bytes = d.peak_bytes.max(cur_b + new_b);
+        sift_star_dense_free(d);
+        d.dhas = has;
+        let npay = sh.npay as usize;
+        d.dpay[..npay].copy_from_slice(&pay[..npay]);
+        d.dnull[..npay].copy_from_slice(&nul[..npay]);
+        d.dlen[..npay].copy_from_slice(&len[..npay]);
+        d.dbase = base;
+        d.dcap = cap as u32;
     }
-    let cur_b = dense_bytes_of(&sh, old_dcap, d.arena_cap);
-    let new_b = dense_bytes_of(&sh, cap, 0);
-    d.peak_bytes = d.peak_bytes.max(cur_b + new_b);
-    // SAFETY: frees old dense buffers of `d`.
-    unsafe { sift_star_dense_free(d) };
-    d.dhas = has;
-    let npay = sh.npay as usize;
-    d.dpay[..npay].copy_from_slice(&pay[..npay]);
-    d.dnull[..npay].copy_from_slice(&nul[..npay]);
-    d.dlen[..npay].copy_from_slice(&len[..npay]);
-    d.dbase = base;
-    d.dcap = cap as u32;
 }
 
 /// Returns the first occupied slot `>= s`, or `d.dcap` if none (`sift_star_dense_next`).
@@ -160,7 +157,7 @@ pub unsafe extern "C" fn sift_star_dense_next(d_ptr: *const CSiftStarDim, s: u64
     star_dense_next_slot(dhas_s, u64::from(d.dcap), s)
 }
 
-unsafe fn widen_payload(d: &mut CSiftStarDim, shape: &CSiftStarShape) {
+fn widen_payload(d: &mut CSiftStarDim, shape: &CSiftStarShape) {
     for c in 0..(shape.npay as usize) {
         if shape.pwidth[c] != d.shape.pwidth[c] && d.dcap > 0 {
             let new_w = u32::from(shape.pwidth[c]);
@@ -192,73 +189,71 @@ pub unsafe extern "C" fn sift_star_dense_reserve(
     d_ptr: *mut CSiftStarDim,
     row_ptr: *const CSiftStarRow,
 ) -> bool {
-    // SAFETY: `d_ptr` and `row_ptr` are valid.
-    let (d, row) = unsafe { (&mut *d_ptr, &*row_ptr) };
-    let k = row.key_i[0];
-    if row.key_null[0] || !(-STAR_DENSE_KEY_MAX..=STAR_DENSE_KEY_MAX).contains(&k) {
-        return false;
-    }
-    // SAFETY: `d` is valid.
-    if unsafe { star_dense_row(d, k) } != 0 {
-        return false;
-    }
-    let mut shape = d.shape;
-    let npay = shape.npay as usize;
-    let mut strs = 0u64;
-    for c in 0..npay {
-        if shape.pcls[c] == SSC_INT && !row.pay_null[c] {
-            shape.pwidth[c] = shape.pwidth[c].max(star_payload_width(row.pay_i[c]));
-        } else if shape.pcls[c] == SSC_STR && !row.pay_null[c] {
-            strs += u64::from(row.pay_len[c]) + MAXIMUM_ALIGNOF;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (d, row) = (&mut *d_ptr, &*row_ptr);
+        let k = row.key_i[0];
+        if row.key_null[0] || !(-STAR_DENSE_KEY_MAX..=STAR_DENSE_KEY_MAX).contains(&k) {
+            return false;
         }
-    }
-    let grown_arena = if strs == 0 {
-        d.arena_cap
-    } else {
-        arena_grown_of(d, strs)
-    };
-    let slots = star_dense_cap_slots(npay, &shape.pcls, &shape.pwidth, shape.budget, grown_arena);
-    // SAFETY: static C string for `sift_host_limit_get`.
-    let cap_lim = slots
-        .min(unsafe { sift_host_limit_get(c"lookup_dense_max".as_ptr(), slots as i64) as u64 });
-    let Some(plan) = star_dense_plan_reserve(
-        shape.nkeys as usize,
-        npay,
-        &shape.kcls,
-        &shape.pcls,
-        &d.shape.pwidth,
-        &shape.pwidth,
-        star_period(shape.mode),
-        shape.dense_span,
-        shape.est_rows,
-        shape.budget,
-        d.dcap,
-        d.dbase,
-        d.nrows,
-        d.hull_min,
-        d.hull_max,
-        d.arena_cap,
-        grown_arena,
-        strs,
-        k,
-        cap_lim,
-    ) else {
-        return false;
-    };
-    if plan.pay_grows {
-        // SAFETY: `d` is valid.
-        unsafe { widen_payload(d, &shape) };
-    }
-    if plan.need_widen {
-        if d.dcap > 0 && plan.new_base == d.dbase {
-            // SAFETY: `d` is valid.
-            unsafe { extend_grid(d, plan.new_cap) };
+        if star_dense_row(d, k) != 0 {
+            return false;
+        }
+        let mut shape = d.shape;
+        let npay = shape.npay as usize;
+        let mut strs = 0u64;
+        for c in 0..npay {
+            if shape.pcls[c] == SSC_INT && !row.pay_null[c] {
+                shape.pwidth[c] = shape.pwidth[c].max(star_payload_width(row.pay_i[c]));
+            } else if shape.pcls[c] == SSC_STR && !row.pay_null[c] {
+                strs += u64::from(row.pay_len[c]) + MAXIMUM_ALIGNOF;
+            }
+        }
+        let grown_arena = if strs == 0 {
+            d.arena_cap
         } else {
-            // SAFETY: `d` is valid.
-            unsafe { regrid(d, plan.new_base, plan.new_cap) };
+            arena_grown_of(d, strs)
+        };
+        let slots =
+            star_dense_cap_slots(npay, &shape.pcls, &shape.pwidth, shape.budget, grown_arena);
+        let cap_lim =
+            slots.min(sift_host_limit_get(c"lookup_dense_max".as_ptr(), slots as i64) as u64);
+        let Some(plan) = star_dense_plan_reserve(
+            shape.nkeys as usize,
+            npay,
+            &shape.kcls,
+            &shape.pcls,
+            &d.shape.pwidth,
+            &shape.pwidth,
+            star_period(shape.mode),
+            shape.dense_span,
+            shape.est_rows,
+            shape.budget,
+            d.dcap,
+            d.dbase,
+            d.nrows,
+            d.hull_min,
+            d.hull_max,
+            d.arena_cap,
+            grown_arena,
+            strs,
+            k,
+            cap_lim,
+        ) else {
+            return false;
+        };
+        if plan.pay_grows {
+            widen_payload(d, &shape);
         }
+        if plan.need_widen {
+            if d.dcap > 0 && plan.new_base == d.dbase {
+                extend_grid(d, plan.new_cap);
+            } else {
+                regrid(d, plan.new_base, plan.new_cap);
+            }
+        }
+        true
     }
-    true
 }
 
 /// Inserts `row` into its reserved dense slot (`sift_star_dense_put`).
@@ -269,14 +264,13 @@ pub unsafe extern "C" fn sift_star_dense_put(
     d_ptr: *mut CSiftStarDim,
     row_ptr: *const CSiftStarRow,
 ) {
-    // SAFETY: `d_ptr` and `row_ptr` are valid.
-    let (d, row) = unsafe { (&mut *d_ptr, &*row_ptr) };
-    let sh = d.shape;
-    let k = row.key_i[0];
-    let s = (k - d.dbase) as u64;
-
-    // SAFETY: `s < d.dcap`; writes presence bit and per-column payload/null/len slots.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (d, row) = (&mut *d_ptr, &*row_ptr);
+        let sh = d.shape;
+        let k = row.key_i[0];
+        let s = (k - d.dbase) as u64;
+
         set_bit(d.dhas, s, true);
         for c in 0..(sh.npay as usize) {
             let isnull = row.pay_null[c];
@@ -291,12 +285,13 @@ pub unsafe extern "C" fn sift_star_dense_put(
                 *d.dlen[c].add(s as usize) = if isnull { 0 } else { row.pay_len[c] };
             }
         }
+
+        d.hull_min = d.hull_min.min(k);
+        d.hull_max = d.hull_max.max(k);
+        d.nrows += 1;
+        d.bytes = dense_bytes_of(&sh, u64::from(d.dcap), d.arena_cap);
+        d.peak_bytes = d.peak_bytes.max(d.bytes);
     }
-    d.hull_min = d.hull_min.min(k);
-    d.hull_max = d.hull_max.max(k);
-    d.nrows += 1;
-    d.bytes = dense_bytes_of(&sh, u64::from(d.dcap), d.arena_cap);
-    d.peak_bytes = d.peak_bytes.max(d.bytes);
 }
 
 /// Finalizes a dense table (`sift_star_dense_finish`).

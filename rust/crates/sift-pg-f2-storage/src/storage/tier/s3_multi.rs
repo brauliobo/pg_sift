@@ -123,151 +123,143 @@ pub(crate) unsafe fn sift_rs_s3_multipart(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `be` points to a `CS3Be`; `info` is writable.
-    let (b, info_ref) = unsafe { (&mut *be.cast::<CS3Be>(), &mut *info) };
-    let ks = cstr_str(key);
-    let empty = BufTierSrc {
-        len: 0,
-        read: read_buffer,
-        arg: ptr::null_mut(),
-    };
-    let mut body_ptr: *mut c_char = ptr::null_mut();
-    let mut init = CCurlReq {
-        upload: (&raw const empty).cast(),
-        grow: &mut body_ptr,
-        ..CCurlReq::default()
-    };
-    let mut rc = s3_request(
-        b,
-        "POST",
-        Some(ks),
-        "uploads=",
-        0,
-        0,
-        EMPTY_SHA256_HEX,
-        &mut init,
-        tier_err,
-    )?;
-    let upload_id = if rc == SIFT_TIER_OK {
-        let body_s = if body_ptr.is_null() {
-            ""
-        } else {
-            cstr_str(body_ptr)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (b, info_ref) = (&mut *be.cast::<CS3Be>(), &mut *info);
+        let ks = cstr_str(key);
+        let empty = BufTierSrc {
+            len: 0,
+            read: read_buffer,
+            arg: ptr::null_mut(),
         };
-        if init.status / 100 != 2 {
-            rc = http_fail(
-                &init,
-                tier_err,
-                "initialization of the multipart upload",
-                ks,
-            );
-            None
-        } else if let Some(id) = parse_upload_id_xml(body_s) {
-            Some(id)
+        let mut body_ptr: *mut c_char = ptr::null_mut();
+        let mut init = CCurlReq {
+            upload: (&raw const empty).cast(),
+            grow: &mut body_ptr,
+            ..CCurlReq::default()
+        };
+        let mut rc = s3_request(
+            b,
+            "POST",
+            Some(ks),
+            "uploads=",
+            0,
+            0,
+            EMPTY_SHA256_HEX,
+            &mut init,
+            tier_err,
+        )?;
+        let upload_id = if rc == SIFT_TIER_OK {
+            let body_s = if body_ptr.is_null() {
+                ""
+            } else {
+                cstr_str(body_ptr)
+            };
+            if init.status / 100 != 2 {
+                rc = http_fail(
+                    &init,
+                    tier_err,
+                    "initialization of the multipart upload",
+                    ks,
+                );
+                None
+            } else if let Some(id) = parse_upload_id_xml(body_s) {
+                Some(id)
+            } else {
+                rc = http_fail(
+                    &init,
+                    tier_err,
+                    "initialization of the multipart upload",
+                    ks,
+                );
+                None
+            }
         } else {
-            rc = http_fail(
-                &init,
-                tier_err,
-                "initialization of the multipart upload",
-                ks,
-            );
             None
-        }
-    } else {
-        None
-    };
-    if !body_ptr.is_null() {
-        // SAFETY: `body_ptr` was `palloc`'d by curl grow callback.
-        unsafe { sift_host_free(body_ptr) };
-    }
-    let Some(uid) = upload_id else {
-        // SAFETY: `rc_out` writable.
-        unsafe { rc_out.write(rc) };
-        return Ok(());
-    };
-    let query = format!("uploadId={}", uri_encode(&uid, false));
-    // SAFETY: non-throwing getters.
-    let (total_len, part_min) =
-        unsafe { (sift_r3_tier_src_len(src), sift_r3_s3_part_min().max(1)) };
-    let part_size = part_min.max(total_len.saturating_add(S3_MAX_PARTS - 1) / S3_MAX_PARTS);
-    let _ = S3_PART_MIN;
+        };
+        sift_pg_base::guard::free_opt(body_ptr);
+        let Some(uid) = upload_id else {
+            rc_out.write(rc);
+            return Ok(());
+        };
+        let query = format!("uploadId={}", uri_encode(&uid, false));
+        let (total_len, part_min) = (sift_r3_tier_src_len(src), sift_r3_s3_part_min().max(1));
+        let part_size = part_min.max(total_len.saturating_add(S3_MAX_PARTS - 1) / S3_MAX_PARTS);
+        let _ = S3_PART_MIN;
 
-    let mut buf = vec![0u8; part_size.min(total_len.max(1)) as usize];
-    let mut parts_xml = String::from("<CompleteMultipartUpload>");
-    let mut hasher = Sha256::new();
-    let mut crc = 0u32;
-    let mut off = 0u64;
-    let mut part_no = 1u32;
-    let res = (|| -> Result<c_int, SiftError> {
-        let mut cur_rc = SIFT_TIER_OK;
-        while off < total_len && cur_rc == SIFT_TIER_OK {
-            let piece_len = part_size.min(total_len - off);
-            unsafe {
-                // SAFETY: wraps `CHECK_FOR_INTERRUPTS(); src->read(...)` in `SIFT_HOST_TRY`.
+        let mut buf = vec![0u8; part_size.min(total_len.max(1)) as usize];
+        let mut parts_xml = String::from("<CompleteMultipartUpload>");
+        let mut hasher = Sha256::new();
+        let mut crc = 0u32;
+        let mut off = 0u64;
+        let mut part_no = 1u32;
+        let res = (|| -> Result<c_int, SiftError> {
+            let mut cur_rc = SIFT_TIER_OK;
+            while off < total_len && cur_rc == SIFT_TIER_OK {
+                let piece_len = part_size.min(total_len - off);
+
                 sift_pg_base::host_result!(sift_r3_tier_src_read_try(
                     src,
                     off,
                     piece_len,
                     buf.as_mut_ptr().cast()
-                ))
-            }?;
-            let slice_b = &buf[..(piece_len as usize)];
-            crc = crc32c_extend(crc, slice_b);
-            hasher.update(slice_b);
-            let hex = sha256_hex(slice_b);
-            let piece = BufTierSrc {
-                len: piece_len,
-                read: read_buffer,
-                arg: buf.as_mut_ptr().cast(),
-            };
-            let mut put = CCurlReq {
-                upload: (&raw const piece).cast(),
-                ..CCurlReq::default()
-            };
-            let pq = format!("partNumber={part_no}&{query}");
-            cur_rc = s3_request(b, "PUT", Some(ks), &pq, 0, 0, &hex, &mut put, tier_err)?;
-            let etag_s = cstr_str(put.etag.as_ptr());
-            if cur_rc == SIFT_TIER_OK
-                && (put.status / 100 != 2
-                    || etag_s.is_empty()
-                    || !etag_s.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-'))
-            {
-                cur_rc = http_fail(&put, tier_err, "the multipart PUT", ks);
+                ))?;
+                let slice_b = &buf[..(piece_len as usize)];
+                crc = crc32c_extend(crc, slice_b);
+                hasher.update(slice_b);
+                let hex = sha256_hex(slice_b);
+                let piece = BufTierSrc {
+                    len: piece_len,
+                    read: read_buffer,
+                    arg: buf.as_mut_ptr().cast(),
+                };
+                let mut put = CCurlReq {
+                    upload: (&raw const piece).cast(),
+                    ..CCurlReq::default()
+                };
+                let pq = format!("partNumber={part_no}&{query}");
+                cur_rc = s3_request(b, "PUT", Some(ks), &pq, 0, 0, &hex, &mut put, tier_err)?;
+                let etag_s = cstr_str(put.etag.as_ptr());
+                if cur_rc == SIFT_TIER_OK
+                    && (put.status / 100 != 2
+                        || etag_s.is_empty()
+                        || !etag_s.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-'))
+                {
+                    cur_rc = http_fail(&put, tier_err, "the multipart PUT", ks);
+                }
+                if cur_rc == SIFT_TIER_OK {
+                    parts_xml.push_str(&format!(
+                        "<Part><PartNumber>{part_no}</PartNumber><ETag>\"{etag_s}\"</ETag></Part>"
+                    ));
+                }
+                off += piece_len;
+                part_no += 1;
             }
-            if cur_rc == SIFT_TIER_OK {
-                parts_xml.push_str(&format!(
-                    "<Part><PartNumber>{part_no}</PartNumber><ETag>\"{etag_s}\"</ETag></Part>"
-                ));
-            }
-            off += piece_len;
-            part_no += 1;
-        }
-        let sha = hasher.finalize();
-        // SAFETY: `crc_out` and `sha_out` (`SHA256_LEN` bytes) are writable.
-        unsafe {
+            let sha = hasher.finalize();
+
             crc_out.write(crc);
             slice::from_raw_parts_mut(sha_out, SHA256_LEN).copy_from_slice(&sha);
-        }
-        if cur_rc == SIFT_TIER_OK {
-            cur_rc = multipart_complete(b, ks, &query, &mut parts_xml, info_ref, tier_err)?;
-        }
-        Ok(cur_rc)
-    })();
 
-    match res {
-        Ok(final_rc) => {
-            if final_rc == SIFT_TIER_OK {
-                info_ref.len = total_len;
-            } else {
-                multipart_abort(b, ks, &query);
+            if cur_rc == SIFT_TIER_OK {
+                cur_rc = multipart_complete(b, ks, &query, &mut parts_xml, info_ref, tier_err)?;
             }
-            // SAFETY: `rc_out` writable.
-            unsafe { rc_out.write(final_rc) };
-            Ok(())
-        }
-        Err(e) => {
-            multipart_abort(b, ks, &query);
-            Err(e)
+            Ok(cur_rc)
+        })();
+
+        match res {
+            Ok(final_rc) => {
+                if final_rc == SIFT_TIER_OK {
+                    info_ref.len = total_len;
+                } else {
+                    multipart_abort(b, ks, &query);
+                }
+                rc_out.write(final_rc);
+                Ok(())
+            }
+            Err(e) => {
+                multipart_abort(b, ks, &query);
+                Err(e)
+            }
         }
     }
 }

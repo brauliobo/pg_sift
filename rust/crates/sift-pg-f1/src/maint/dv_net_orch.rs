@@ -140,9 +140,8 @@ pub unsafe fn sift_rs_dv_settle_rec_live(
 ) -> Result<(), SiftError> {
     let st = unsafe { &mut *st_p.cast::<DvSettleRs>() };
     let seg = st.open_seg(seg_gen)?;
-    if !seg_out.is_null() {
-        unsafe { *seg_out = seg };
-    }
+    // SAFETY: caller guarantees `seg_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(seg_out, seg) };
     if seg.is_null() {
         *live_out = false;
         return Ok(());

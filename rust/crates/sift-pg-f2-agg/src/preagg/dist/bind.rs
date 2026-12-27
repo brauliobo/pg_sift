@@ -32,51 +32,43 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_init(
     range_leaf: c_int,
     npred: c_int,
 ) -> bool {
-    if eb.is_null() || o.is_null() {
-        return false;
-    }
-    // SAFETY: zeroes `eb` and sets sentinel dims to `-1`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if eb.is_null() || o.is_null() {
+            return false;
+        }
+
         ptr::write_bytes(eb, 0, 1);
         (*eb).vq_month_dim = -1;
         (*eb).range_month_dim = -1;
         (*eb).month_key_dim = -1;
-    }
-    // SAFETY: `eb` is valid.
-    let ebr = unsafe { &mut *eb };
-    // SAFETY: allocates `npred.max(1)` ints in `CurrentMemoryContext`.
-    ebr.pred_dim = unsafe {
-        host_alloc_in(
+
+        let ebr = &mut *eb;
+        ebr.pred_dim = host_alloc_in(
             ptr::null_mut(),
             (npred.max(1) as usize) * size_of::<c_int>(),
             4,
             false,
         )
+        .cast::<c_int>();
+        ebr.vq = sift_agg_preagg_vqual_compile(spec.cast(), o);
+        if ebr.vq.is_null() {
+            return false;
+        }
+        let vqr = &*ebr.vq;
+        if vqr.nexcl > 0 {
+            ebr.excl_psets = crate::source::pred::sift_f2_pred_sets_new(ptr::null_mut(), vqr.nexcl);
+        }
+        if !rdim.is_null() && !vqr.always_true {
+            let rphys = (*o).offer_leaf(range_leaf);
+            ebr.vq_implied = if rphys >= 0 {
+                sift_agg_preagg_vqual_implied(ebr.vq, rdim, rphys)
+            } else {
+                false
+            };
+        }
+        true
     }
-    .cast::<c_int>();
-    // SAFETY: compiles vqual.
-    ebr.vq = unsafe { sift_agg_preagg_vqual_compile(spec.cast(), o) };
-    if ebr.vq.is_null() {
-        return false;
-    }
-    // SAFETY: `ebr.vq` is non-null.
-    let vqr = unsafe { &*ebr.vq };
-    if vqr.nexcl > 0 {
-        // SAFETY: allocates pred sets for exclusion predicates.
-        ebr.excl_psets =
-            unsafe { crate::source::pred::sift_f2_pred_sets_new(ptr::null_mut(), vqr.nexcl) };
-    }
-    if !rdim.is_null() && !vqr.always_true {
-        // SAFETY: `o` is valid.
-        let rphys = unsafe { (*o).offer_leaf(range_leaf) };
-        ebr.vq_implied = if rphys >= 0 {
-            // SAFETY: `ebr.vq` and `rdim` are non-null.
-            unsafe { sift_agg_preagg_vqual_implied(ebr.vq, rdim, rphys) }
-        } else {
-            false
-        };
-    }
-    true
 }
 
 /// Extracts the calendar month id from cell `grp`'s dimension `dim` (`sift_agg_preagg_cell_month`).
@@ -183,53 +175,52 @@ pub(crate) unsafe fn cal_value_inner(
     check_tz: bool,
     out: *mut i64,
 ) -> bool {
-    if cd.is_null() || grp.is_null() || out.is_null() || dim < 0 {
-        return false;
-    }
-    let d = dim as usize;
-    // SAFETY: `cd` and `grp` are valid.
-    // SAFETY: `grp` is valid.
-    let (kind, key) = unsafe { ((*cd).dim_kind[d], (*grp).keys[d]) };
-    if stride == 0 {
-        stride = SIFT_DATEBIN_MONTH;
-    }
-    if typid == 0 {
-        typid = DATEOID;
-    }
-    let kind_ds = kind | (u8::from(date_source) << 7);
-    let slot =
-        (((key as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (stride as u64) ^ u64::from(kind_ds))
-            >> 59) as usize;
-    let cached = CAL_VAL_CACHE.with(|c| {
-        let e = c.borrow()[slot];
-        (e.state != 0 && e.key == key && e.stride == stride && e.kind_ds == kind_ds)
-            .then_some((e.state, e.trunc_ts, e.d0))
-    });
-    let (state, trunc_ts, mut d0) = match cached {
-        Some(hit) => hit,
-        None => cal_value_compute_and_cache(slot, kind, kind_ds, key, stride, date_source),
-    };
-    if state == 1 {
-        return false;
-    }
-    if typid == DATEOID {
-        if state != 3 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if cd.is_null() || grp.is_null() || out.is_null() || dim < 0 {
             return false;
         }
-        if check_tz {
-            // SAFETY: validates timezone alignment on the backend thread.
-            let Some(checked) = (unsafe { cal_start_date_inner(d0, stride) }) else {
-                return false;
-            };
-            d0 = checked;
+        let d = dim as usize;
+        let (kind, key) = ((*cd).dim_kind[d], (*grp).keys[d]);
+        if stride == 0 {
+            stride = SIFT_DATEBIN_MONTH;
         }
-        // SAFETY: `out` is valid.
-        unsafe { *out = i64::from(d0) };
-        return true;
+        if typid == 0 {
+            typid = DATEOID;
+        }
+        let kind_ds = kind | (u8::from(date_source) << 7);
+        let slot = (((key as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ (stride as u64)
+            ^ u64::from(kind_ds))
+            >> 59) as usize;
+        let cached = CAL_VAL_CACHE.with(|c| {
+            let e = c.borrow()[slot];
+            (e.state != 0 && e.key == key && e.stride == stride && e.kind_ds == kind_ds)
+                .then_some((e.state, e.trunc_ts, e.d0))
+        });
+        let (state, trunc_ts, mut d0) = match cached {
+            Some(hit) => hit,
+            None => cal_value_compute_and_cache(slot, kind, kind_ds, key, stride, date_source),
+        };
+        if state == 1 {
+            return false;
+        }
+        if typid == DATEOID {
+            if state != 3 {
+                return false;
+            }
+            if check_tz {
+                let Some(checked) = cal_start_date_inner(d0, stride) else {
+                    return false;
+                };
+                d0 = checked;
+            }
+            *out = i64::from(d0);
+            return true;
+        }
+        *out = trunc_ts;
+        true
     }
-    // SAFETY: `out` is valid.
-    unsafe { *out = trunc_ts };
-    true
 }
 
 /// Computes the truncated calendar value for cell `grp` on dimension `dim`
@@ -371,7 +362,7 @@ pub unsafe extern "C" fn sift_agg_preagg_find_cal_dim(
     best
 }
 
-pub(super) unsafe fn vqual_cell_verdict(
+pub(super) fn vqual_cell_verdict(
     vq: &CSiftPreaggVqual,
     cd: &CSiftPreaggCubeDesc,
     grp: &CSiftPreaggGroupHdr,
@@ -421,190 +412,155 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_cube(
     eb: *mut CSiftPreaggElemBind,
     score_io: *mut c_int,
 ) {
-    if o.is_null() || cd.is_null() || pbind.is_null() || eb.is_null() || score_io.is_null() {
-        return;
-    }
-    // SAFETY: pointers are non-null.
-    // SAFETY: `cd` is valid.
-    // SAFETY: `pbind` is valid.
-    // SAFETY: `eb` is valid.
-    let (or, cdr, pbr, ebr) = unsafe { (&*o, &*cd, &*pbind, &mut *eb) };
-    // SAFETY: `score_io` is valid.
-    let score = unsafe { &mut *score_io };
-
-    let target_stride = if ebr.cal_stride != 0 {
-        ebr.cal_stride
-    } else {
-        SIFT_DATEBIN_MONTH
-    };
-    let date_source = if ebr.cal_stride != 0 {
-        ebr.cal_date_source
-    } else {
-        true
-    };
-    let ndims = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
-    // SAFETY: `or.schema` is valid.
-    let cols = unsafe { (*or.schema).cols };
-
-    for k in 0..npred.max(0) as usize {
-        // SAFETY: `k < npred`.
-        unsafe { *ebr.pred_dim.add(k) = -1 };
-        // SAFETY: `k < npred` and `pbr.implied` is valid.
-        let nf_set = unsafe { *pbr.pred_nf_dim.add(k) >= 0 };
-        // SAFETY: non-throwing bitmapset check.
-        let implied = unsafe { sift_f2e_pg_bms_is_member(k as c_int, pbr.implied) };
-        if nf_set || implied {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if o.is_null() || cd.is_null() || pbind.is_null() || eb.is_null() || score_io.is_null() {
+            return;
         }
-        // SAFETY: `k < npred`.
-        let pk = unsafe { preds.add(k) };
-        // SAFETY: `pk` is valid.
-        let pcol = unsafe { (*pk).col };
-        // SAFETY: `pcol` indexes `or.phys`.
-        let leaf = unsafe { or.offer_leaf(pcol) };
-        let mut best_rank = 99i32;
-        if leaf >= 0 {
-            // SAFETY: `pcol` indexes `cols`.
-            let def = unsafe { cols.add(pcol as usize) };
-            for d in 0..ndims {
-                if c_int::from(cdr.dim_leaf[d]) == leaf {
-                    // SAFETY: `def` and `pk` are valid.
-                    if unsafe { sift_agg_preagg_pred_on_dim(def, pk, u32::from(cdr.dim_kind[d])) } {
-                        let rank = cal_dim_rank(cdr.dim_kind[d]);
-                        // SAFETY: `k < npred`.
-                        let cur = unsafe { *ebr.pred_dim.add(k) };
-                        if cur < 0 || rank < best_rank {
-                            // SAFETY: `k < npred`.
-                            unsafe { *ebr.pred_dim.add(k) = d as c_int };
-                            best_rank = rank;
-                        }
-                    }
-                }
-            }
-        }
-        // SAFETY: `k < npred`.
-        if unsafe { *ebr.pred_dim.add(k) } < 0 {
-            let mut partial_month = false;
-            if leaf >= 0 {
-                // SAFETY: `pcol` indexes `cols`.
-                let def = unsafe { cols.add(pcol as usize) };
-                for d in 0..ndims {
-                    if c_int::from(cdr.dim_leaf[d]) == leaf {
-                        // SAFETY: `def` and `pk` are valid.
-                        if unsafe {
-                            sift_agg_preagg_pred_partial_month_dim(
-                                def,
-                                pk,
-                                u32::from(cdr.dim_kind[d]),
-                            )
-                        } {
-                            partial_month = true;
-                            break;
-                        }
-                    }
-                }
-            }
-            // SAFETY: `pk` is valid.
-            let op = unsafe { (*pk).op };
-            *score += if partial_month {
-                50
-            } else if op == SIFT_COLOP_ISNULL || op == SIFT_COLOP_NOTNULL {
-                200
-            } else {
-                1000
-            };
-        }
-    }
+        let (or, cdr, pbr, ebr) = (&*o, &*cd, &*pbind, &mut *eb);
+        let score = &mut *score_io;
 
-    ebr.range_month_dim = if range_leaf >= 0 {
-        // SAFETY: `range_leaf` indexes `or.phys`.
-        let rphys = unsafe { or.offer_leaf(range_leaf) };
-        // SAFETY: finds calendar dim.
-        unsafe {
-            sift_agg_preagg_find_cal_dim(o, cd, range_leaf, rphys, SIFT_DATEBIN_MONTH, 0, true)
-        }
-    } else {
-        -1
-    };
-    if range_leaf >= 0
-        && (ebr.range_month_dim < 0
-            || (ebr.range_day_only && !is_date_day_dim(cdr.dim_kind[ebr.range_month_dim as usize])))
-    {
-        *score += 50;
-    }
-
-    ebr.month_key_dim = if month_leaf >= 0 {
-        // SAFETY: `month_leaf` indexes `or.phys`.
-        let mphys = unsafe { or.offer_leaf(month_leaf) };
-        // SAFETY: finds calendar dim.
-        unsafe {
-            sift_agg_preagg_find_cal_dim(o, cd, month_leaf, mphys, target_stride, 0, date_source)
-        }
-    } else {
-        -1
-    };
-    if month_leaf >= 0 && ebr.month_key_dim < 0 {
-        *score += 50;
-    }
-
-    if !ebr.vq.is_null() {
-        // SAFETY: `ebr.vq` is non-null.
-        let vqr = unsafe { &*ebr.vq };
-        ebr.vq_month_dim = if !vqr.always_true && !ebr.vq_implied && vqr.vartype == DATEOID {
-            // SAFETY: finds calendar dim for `vqr.leaf`.
-            unsafe {
-                sift_agg_preagg_find_cal_dim(o, cd, -1, vqr.leaf, SIFT_DATEBIN_MONTH, 0, true)
-            }
+        let target_stride = if ebr.cal_stride != 0 {
+            ebr.cal_stride
         } else {
-            -1
+            SIFT_DATEBIN_MONTH
         };
-        if !vqr.always_true && !ebr.vq_implied && ebr.vq_month_dim < 0 {
-            *score += 50;
-        }
-        for k in 0..vqr.nexcl.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize {
-            let ep = &vqr.excl[k];
-            // SAFETY: `ep.col` indexes `or.phys`.
-            let leaf = unsafe { or.offer_leaf(ep.col) };
+        let date_source = if ebr.cal_stride != 0 {
+            ebr.cal_date_source
+        } else {
+            true
+        };
+        let ndims = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
+        let cols = (*or.schema).cols;
+
+        for k in 0..npred.max(0) as usize {
+            *ebr.pred_dim.add(k) = -1;
+            let nf_set = *pbr.pred_nf_dim.add(k) >= 0;
+            let implied = sift_f2e_pg_bms_is_member(k as c_int, pbr.implied);
+            if nf_set || implied {
+                continue;
+            }
+            let pk = preds.add(k);
+            let pcol = (*pk).col;
+            let leaf = or.offer_leaf(pcol);
             let mut best_rank = 99i32;
-            ebr.excl_dim[k] = -1;
             if leaf >= 0 {
-                // SAFETY: `ep.col` indexes `cols`.
-                let def = unsafe { cols.add(ep.col as usize) };
+                let def = cols.add(pcol as usize);
                 for d in 0..ndims {
                     if c_int::from(cdr.dim_leaf[d]) == leaf {
-                        // SAFETY: `def` and `ep` are valid.
-                        if unsafe {
-                            sift_agg_preagg_pred_on_dim(def, ep, u32::from(cdr.dim_kind[d]))
-                        } {
+                        if sift_agg_preagg_pred_on_dim(def, pk, u32::from(cdr.dim_kind[d])) {
                             let rank = cal_dim_rank(cdr.dim_kind[d]);
-                            if ebr.excl_dim[k] < 0 || rank < best_rank {
-                                ebr.excl_dim[k] = d as c_int;
+                            let cur = *ebr.pred_dim.add(k);
+                            if cur < 0 || rank < best_rank {
+                                *ebr.pred_dim.add(k) = d as c_int;
                                 best_rank = rank;
                             }
                         }
                     }
                 }
             }
-            if ebr.excl_dim[k] < 0 {
-                *score += 1000;
+            if *ebr.pred_dim.add(k) < 0 {
+                let mut partial_month = false;
+                if leaf >= 0 {
+                    let def = cols.add(pcol as usize);
+                    for d in 0..ndims {
+                        if c_int::from(cdr.dim_leaf[d]) == leaf {
+                            if sift_agg_preagg_pred_partial_month_dim(
+                                def,
+                                pk,
+                                u32::from(cdr.dim_kind[d]),
+                            ) {
+                                partial_month = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                let op = (*pk).op;
+                *score += if partial_month {
+                    50
+                } else if op == SIFT_COLOP_ISNULL || op == SIFT_COLOP_NOTNULL {
+                    200
+                } else {
+                    1000
+                };
             }
         }
-        for k in 0..vqr.ndpred.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize {
-            let dp = &vqr.dpred[k];
-            // SAFETY: `dp.col` indexes `or.phys`.
-            let leaf = unsafe { or.offer_leaf(dp.leaf) };
-            ebr.dpred_dim[k] = if leaf >= 0 {
-                // SAFETY: finds `SIFT_PDIM_DICT32` dim.
-                unsafe { sift_agg_preagg_find_dim_kind(cd, leaf, u32::from(SIFT_PDIM_DICT32)) }
+
+        ebr.range_month_dim = if range_leaf >= 0 {
+            let rphys = or.offer_leaf(range_leaf);
+
+            sift_agg_preagg_find_cal_dim(o, cd, range_leaf, rphys, SIFT_DATEBIN_MONTH, 0, true)
+        } else {
+            -1
+        };
+        if range_leaf >= 0
+            && (ebr.range_month_dim < 0
+                || (ebr.range_day_only
+                    && !is_date_day_dim(cdr.dim_kind[ebr.range_month_dim as usize])))
+        {
+            *score += 50;
+        }
+
+        ebr.month_key_dim = if month_leaf >= 0 {
+            let mphys = or.offer_leaf(month_leaf);
+
+            sift_agg_preagg_find_cal_dim(o, cd, month_leaf, mphys, target_stride, 0, date_source)
+        } else {
+            -1
+        };
+        if month_leaf >= 0 && ebr.month_key_dim < 0 {
+            *score += 50;
+        }
+
+        if !ebr.vq.is_null() {
+            let vqr = &*ebr.vq;
+            ebr.vq_month_dim = if !vqr.always_true && !ebr.vq_implied && vqr.vartype == DATEOID {
+                sift_agg_preagg_find_cal_dim(o, cd, -1, vqr.leaf, SIFT_DATEBIN_MONTH, 0, true)
             } else {
                 -1
             };
-            if ebr.dpred_dim[k] < 0 {
-                *score += 1000;
+            if !vqr.always_true && !ebr.vq_implied && ebr.vq_month_dim < 0 {
+                *score += 50;
             }
+            for k in 0..vqr.nexcl.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize {
+                let ep = &vqr.excl[k];
+                let leaf = or.offer_leaf(ep.col);
+                let mut best_rank = 99i32;
+                ebr.excl_dim[k] = -1;
+                if leaf >= 0 {
+                    let def = cols.add(ep.col as usize);
+                    for d in 0..ndims {
+                        if c_int::from(cdr.dim_leaf[d]) == leaf {
+                            if sift_agg_preagg_pred_on_dim(def, ep, u32::from(cdr.dim_kind[d])) {
+                                let rank = cal_dim_rank(cdr.dim_kind[d]);
+                                if ebr.excl_dim[k] < 0 || rank < best_rank {
+                                    ebr.excl_dim[k] = d as c_int;
+                                    best_rank = rank;
+                                }
+                            }
+                        }
+                    }
+                }
+                if ebr.excl_dim[k] < 0 {
+                    *score += 1000;
+                }
+            }
+            for k in 0..vqr.ndpred.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize {
+                let dp = &vqr.dpred[k];
+                let leaf = or.offer_leaf(dp.leaf);
+                ebr.dpred_dim[k] = if leaf >= 0 {
+                    sift_agg_preagg_find_dim_kind(cd, leaf, u32::from(SIFT_PDIM_DICT32))
+                } else {
+                    -1
+                };
+                if ebr.dpred_dim[k] < 0 {
+                    *score += 1000;
+                }
+            }
+        } else {
+            ebr.vq_month_dim = -1;
         }
-    } else {
-        ebr.vq_month_dim = -1;
     }
 }
 
@@ -622,94 +578,83 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_cal_ok(
     has_const_month: *mut bool,
     const_month: *mut i64,
 ) -> bool {
-    if o.is_null() || pbind.is_null() || eb.is_null() {
-        return false;
-    }
-    // SAFETY: pointers are non-null.
-    // SAFETY: `pbind` is valid.
-    // SAFETY: `eb` is valid.
-    let (or, pbr, ebr) = unsafe { (&*o, &*pbind, &mut *eb) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if o.is_null() || pbind.is_null() || eb.is_null() {
+            return false;
+        }
+        let (or, pbr, ebr) = (&*o, &*pbind, &mut *eb);
 
-    if month_leaf < 0 || ebr.month_key_dim >= 0 {
-        return true;
-    }
-    if or.gd.is_null() {
-        return false;
-    }
-    // SAFETY: `month_leaf` indexes `or.phys`.
-    let phys = unsafe { or.offer_leaf(month_leaf) };
-    if !ebr.month_zones_done {
-        // SAFETY: reads/caches zones.
-        ebr.month_zones = unsafe { sift_agg_preagg_read_zones(o, pcx, phys) };
-        ebr.month_zones_done = true;
-    }
-    if phys < 0 || ebr.month_zones.is_null() {
-        return false;
-    }
-    // SAFETY: checks exceptions.
-    if unsafe { sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, or.g, phys) } {
-        return false;
-    }
-    // SAFETY: `or.g` indexes `ebr.month_zones`.
-    let z = unsafe { &*ebr.month_zones.add(or.g as usize) };
-    if z.nnull != 0 || !zone_has_int_range(z) {
-        return false;
-    }
-    let stride = if ebr.cal_stride != 0 {
-        ebr.cal_stride
-    } else {
-        SIFT_DATEBIN_MONTH
-    };
-    let typid = if ebr.cal_typid != 0 {
-        ebr.cal_typid
-    } else {
-        DATEOID
-    };
-    let date_source = if ebr.cal_stride != 0 {
-        ebr.cal_date_source
-    } else {
-        true
-    };
-    let zmin = z.min_bits as i64;
-    let zmax = z.max_bits as i64;
-    let (ts0, ts1) = if date_source {
-        if zmin < SIFT_PAG_MONTH_DAY_MIN || zmax > SIFT_PAG_MONTH_DAY_MAX {
+        if month_leaf < 0 || ebr.month_key_dim >= 0 {
+            return true;
+        }
+        if or.gd.is_null() {
             return false;
         }
-        let (Some(a), Some(b)) = (calendar_date_ts(zmin), calendar_date_ts(zmax)) else {
+        let phys = or.offer_leaf(month_leaf);
+        if !ebr.month_zones_done {
+            ebr.month_zones = sift_agg_preagg_read_zones(o, pcx, phys);
+            ebr.month_zones_done = true;
+        }
+        if phys < 0 || ebr.month_zones.is_null() {
             return false;
+        }
+        if sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, or.g, phys) {
+            return false;
+        }
+        let z = &*ebr.month_zones.add(or.g as usize);
+        if z.nnull != 0 || !zone_has_int_range(z) {
+            return false;
+        }
+        let stride = if ebr.cal_stride != 0 {
+            ebr.cal_stride
+        } else {
+            SIFT_DATEBIN_MONTH
         };
-        (a, b)
-    } else {
-        (zmin, zmax)
-    };
-    let (Some(t0), Some(t1)) = (calendar_trunc(ts0, stride), calendar_trunc(ts1, stride)) else {
-        return false;
-    };
-    if t0 != t1 {
-        return false;
-    }
-    let val = if typid == DATEOID {
-        if !ts_finite(t0) {
-            return false;
-        }
-        // SAFETY: validates calendar start date on the backend thread.
-        let Some(d0) =
-            (unsafe { cal_start_date_inner(pag_floor_div(t0, SIFT_DATEBIN_DAY) as i32, stride) })
+        let typid = if ebr.cal_typid != 0 {
+            ebr.cal_typid
+        } else {
+            DATEOID
+        };
+        let date_source = if ebr.cal_stride != 0 {
+            ebr.cal_date_source
+        } else {
+            true
+        };
+        let zmin = z.min_bits as i64;
+        let zmax = z.max_bits as i64;
+        let (ts0, ts1) = if date_source {
+            if zmin < SIFT_PAG_MONTH_DAY_MIN || zmax > SIFT_PAG_MONTH_DAY_MAX {
+                return false;
+            }
+            let (Some(a), Some(b)) = (calendar_date_ts(zmin), calendar_date_ts(zmax)) else {
+                return false;
+            };
+            (a, b)
+        } else {
+            (zmin, zmax)
+        };
+        let (Some(t0), Some(t1)) = (calendar_trunc(ts0, stride), calendar_trunc(ts1, stride))
         else {
             return false;
         };
-        i64::from(d0)
-    } else {
-        t0
-    };
-    if !const_month.is_null() {
-        // SAFETY: `const_month` is valid.
-        unsafe { *const_month = val };
+        if t0 != t1 {
+            return false;
+        }
+        let val = if typid == DATEOID {
+            if !ts_finite(t0) {
+                return false;
+            }
+            let Some(d0) = cal_start_date_inner(pag_floor_div(t0, SIFT_DATEBIN_DAY) as i32, stride)
+            else {
+                return false;
+            };
+            i64::from(d0)
+        } else {
+            t0
+        };
+        sift_pg_base::guard::write_opt(const_month, val);
+        sift_pg_base::guard::write_opt(has_const_month, true);
+        true
     }
-    if !has_const_month.is_null() {
-        // SAFETY: `has_const_month` is valid.
-        unsafe { *has_const_month = true };
-    }
-    true
 }

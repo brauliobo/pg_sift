@@ -56,9 +56,11 @@ unsafe fn ch_str_op(
     p2: *mut c_void,
     u0: u32,
 ) -> Result<*const c_char, SiftError> {
-    let mut r = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: which, p0, p2, u32s_0: u0);
-    // SAFETY: invokes `f1_pg_parallel_build.c` op 0, k=1, m=0 string helper.
-    unsafe { r.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r = unsafe {
+        pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: which, p0, p2, u32s_0: u0)
+            .try_run()?
+    };
     Ok(r.p1.cast())
 }
 
@@ -169,95 +171,85 @@ unsafe fn is_rebuilding(index: *mut HostRel) -> Result<bool, SiftError> {
     if r1.0 {
         return Ok(true);
     }
-    let mut r2 = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 4);
-    unsafe { r2.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r2 = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 4).try_run()? };
     Ok(r2.b0)
 }
 
 unsafe fn say_same_layout(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
-    if unsafe { is_rebuilding(index)? } {
-        return Ok(());
-    }
-    let nm_c = unsafe { col_final_name_impl(index)? };
-    let nm = unsafe { CStr::from_ptr(nm_c) }.to_str().unwrap_or("");
-    let im = unsafe { rel_meta_info(index)? };
-    let hm = unsafe { rel_meta_info(heap)? };
-    let mut rim = pg_leaf!(RootRelation; p0: index);
-    unsafe { rim.try_call()? };
-    let idx_pred = rim.p6;
-
-    let mut ril = pg_leaf!(RootFormat; i32s_0: 7, p0: heap);
-    unsafe { ril.try_call()? };
-    let ilist = ril.p1;
-    let nidx = unsafe { list_len(ilist.cast()) };
-    for idx_i in 0..nidx {
-        let oid = unsafe { list_nth_oid(ilist.cast(), idx_i) };
-        if oid == im.oid {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if is_rebuilding(index)? {
+            return Ok(());
         }
-        let mut rpo = pg_leaf!(RootFormat; i32s_0: 4, u32s_0: oid);
-        unsafe { rpo.try_call()? };
-        let o = rpo.p1;
-        let mut found_cols: Option<(String, String)> = None;
-        let check_res = (|| -> Result<(), SiftError> {
-            let mut rom = pg_leaf!(RootRelation; p0: o);
-            unsafe { rom.try_call()? };
-            let om = unsafe { rel_meta_info(o.cast())? };
-            if om.relam == im.relam && om.indisvalid {
-                let onm = unsafe { CStr::from_ptr(col_final_name_impl(o.cast())?) }
-                    .to_str()
-                    .unwrap_or("");
-                if onm != nm {
-                    let req = unsafe { pg::scan_equal(rom.p6, idx_pred) }?;
-                    if req
-                        && unsafe {
-                            same_opt(opt_str(o.cast(), 2), opt_str(index, 2))
-                                && same_opt(opt_str(o.cast(), 5), opt_str(index, 5))
-                                && same_opt(opt_str(o.cast(), 8), opt_str(index, 8))
-                                && same_opt(opt_str(o.cast(), 11), opt_str(index, 11))
-                                && same_opt(opt_str(o.cast(), 13), opt_str(index, 13))
-                                && same_opt(opt_str(o.cast(), 12), opt_str(index, 12))
-                        }
-                    {
-                        let mut cols = String::new();
-                        // SAFETY: `om.indkey` covers the input range.
-                        for &a in
-                            unsafe { sift_pg_base::guard::opt_slice(om.indkey, om.natts as usize) }
+        let nm_c = col_final_name_impl(index)?;
+        let nm = CStr::from_ptr(nm_c).to_str().unwrap_or("");
+        let im = rel_meta_info(index)?;
+        let hm = rel_meta_info(heap)?;
+        let rim = pg_leaf!(RootRelation; p0: index).try_run()?;
+        let idx_pred = rim.p6;
+
+        let ril = pg_leaf!(RootFormat; i32s_0: 7, p0: heap).try_run()?;
+        let ilist = ril.p1;
+        let nidx = list_len(ilist.cast());
+        for idx_i in 0..nidx {
+            let oid = list_nth_oid(ilist.cast(), idx_i);
+            if oid == im.oid {
+                continue;
+            }
+            let rpo = pg_leaf!(RootFormat; i32s_0: 4, u32s_0: oid).try_run()?;
+            let o = rpo.p1;
+            let mut found_cols: Option<(String, String)> = None;
+            let check_res = (|| -> Result<(), SiftError> {
+                let rom = pg_leaf!(RootRelation; p0: o).try_run()?;
+                let om = rel_meta_info(o.cast())?;
+                if om.relam == im.relam && om.indisvalid {
+                    let onm = CStr::from_ptr(col_final_name_impl(o.cast())?)
+                        .to_str()
+                        .unwrap_or("");
+                    if onm != nm {
+                        let req = pg::scan_equal(rom.p6, idx_pred)?;
+                        if req
+                            && same_opt(opt_str(o.cast(), 2), opt_str(index, 2))
+                            && same_opt(opt_str(o.cast(), 5), opt_str(index, 5))
+                            && same_opt(opt_str(o.cast(), 8), opt_str(index, 8))
+                            && same_opt(opt_str(o.cast(), 11), opt_str(index, 11))
+                            && same_opt(opt_str(o.cast(), 13), opt_str(index, 13))
+                            && same_opt(opt_str(o.cast(), 12), opt_str(index, 12))
                         {
-                            if a <= 0 {
-                                continue;
-                            }
-                            let mut has = false;
-                            for j in 0..im.natts as usize {
-                                if unsafe { *im.indkey.add(j) } == a {
-                                    has = true;
-                                    break;
+                            let mut cols = String::new();
+                            for &a in sift_pg_base::guard::opt_slice(om.indkey, om.natts as usize) {
+                                if a <= 0 {
+                                    continue;
+                                }
+                                let mut has = false;
+                                for j in 0..im.natts as usize {
+                                    if *im.indkey.add(j) == a {
+                                        has = true;
+                                        break;
+                                    }
+                                }
+                                if has {
+                                    let name =
+                                        crate::root::pg_callbacks::attribute_name(hm.oid, a)?;
+                                    let qn = ch_str_op(1, name, ptr::null_mut(), 0)?;
+                                    if !cols.is_empty() {
+                                        cols.push_str(", ");
+                                    }
+                                    cols.push_str(CStr::from_ptr(qn).to_str().unwrap_or(""));
                                 }
                             }
-                            if has {
-                                let name = unsafe {
-                                    crate::root::pg_callbacks::attribute_name(hm.oid, a)?
-                                };
-                                let qn = unsafe { ch_str_op(1, name, ptr::null_mut(), 0)? };
-                                if !cols.is_empty() {
-                                    cols.push_str(", ");
-                                }
-                                cols.push_str(unsafe { CStr::from_ptr(qn) }.to_str().unwrap_or(""));
+                            if !cols.is_empty() {
+                                let o_relname = CStr::from_ptr(om.name).to_str().unwrap_or("");
+                                found_cols = Some((cols, o_relname.to_owned()));
                             }
-                        }
-                        if !cols.is_empty() {
-                            let o_relname =
-                                unsafe { CStr::from_ptr(om.name) }.to_str().unwrap_or("");
-                            found_cols = Some((cols, o_relname.to_owned()));
                         }
                     }
                 }
-            }
-            Ok(())
-        })();
-        if let Some((ref cols, ref oname)) = found_cols {
-            let _ = unsafe {
-                pg_notice(
+                Ok(())
+            })();
+            if let Some((ref cols, ref oname)) = found_cols {
+                let _ = pg_notice(
                     &format!(
                         "sift_col index \"{nm}\" stores columns {cols} of index \"{oname}\", which has the same layout"
                     ),
@@ -265,29 +257,29 @@ unsafe fn say_same_layout(heap: *mut HostRel, index: *mut HostRel) -> Result<(),
                     Some(
                         "One index over the union of their columns is smaller at the same read cost: create it, drop both.",
                     ),
-                )
+                );
+            }
+            let mut rpc = pg_leaf!(RootFormat; i32s_0: 17, p0: o);
+            {
+                let _ = rpc.try_call();
             };
+            check_res?;
+            if found_cols.is_some() {
+                return Ok(());
+            }
         }
-        let mut rpc = pg_leaf!(RootFormat; i32s_0: 17, p0: o);
-        unsafe {
-            let _ = rpc.try_call();
-        };
-        check_res?;
-        if found_cols.is_some() {
-            return Ok(());
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 crate::col::build_request!(ReadOptions {
     number0: i64, number1: i64, arg0: *mut c_void, arg1: *mut c_void,
     arg2: *mut c_void, arg3: *mut c_void
 } |c| {
-    let mut rd = pg_leaf!(RootOptions; i32s_0: 4, p0: c.arg0);
-    unsafe { rd.try_call()? };
-    let mut rm = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1);
-    unsafe { rm.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rd = unsafe { pg_leaf!(RootOptions; i32s_0: 4, p0: c.arg0).try_run()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rm = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1).try_run()? };
     c.arg1 = unsafe { cur_mcxt() }.cast();
     c.arg2 = rm.p1;
     c.number0 = i64::from(rm.i32s_3);
@@ -329,14 +321,14 @@ crate::col::build_request!(LayoutOptions {
 } |c| {
     let idx = c.arg0;
     c.arg1 = ptr::null_mut();
-    let mut ro = pg_leaf!(RootOptions; i32s_0: 0, p0: idx);
-    unsafe { ro.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let ro = unsafe { pg_leaf!(RootOptions; i32s_0: 0, p0: idx).try_run()? };
     if ro.b3 {
         let im = unsafe { rel_meta_info(idx.cast())? };
         let mut nm = String::new();
         for i in 0..im.nkeyatts {
-            let mut rtd = pg_leaf!(RootDescriptor; i32s_0: i + 1, p0: idx);
-            unsafe { rtd.try_call()? };
+            // SAFETY: caller upholds PG leaf call invariants.
+            let rtd = unsafe { pg_leaf!(RootDescriptor; i32s_0: i + 1, p0: idx).try_run()? };
             if unsafe { sift_flip7_types_is_array(rtd.u32s_0) } {
                 if !nm.is_empty() {
                     nm.push_str(", ");
@@ -447,8 +439,8 @@ crate::col::build_request!(HeapOptions {
     let (heap, idx) = (c.arg0, c.arg1);
     let hm = unsafe { rel_meta_info(heap.cast())? };
     let im = unsafe { rel_meta_info(idx.cast())? };
-    let mut rfk = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 5, u32s_0: hm.oid);
-    unsafe { rfk.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rfk = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 5, u32s_0: hm.oid).try_run()? };
     let mut fk = rfk.p1;
     for i in 0..im.natts as usize {
         let rdel = unsafe { pg::bms_del_member(fk, i32::from(*im.indkey.add(i))) }?;
@@ -462,8 +454,8 @@ crate::col::build_request!(HeapOptions {
         if an < 0 {
             break;
         }
-        let mut ran = pg_leaf!(RootFormat; i32s_0: 1, u32s_0: hm.oid, i32s_2: an, b0: false);
-        unsafe { ran.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let ran = unsafe { pg_leaf!(RootFormat; i32s_0: 1, u32s_0: hm.oid, i32s_2: an, b0: false).try_run()? };
         let qn = unsafe { ch_str_op(1, ran.p1, ptr::null_mut(), 0)? };
         if !nm.is_empty() {
             nm.push_str(", ");
@@ -508,8 +500,8 @@ crate::col::build_request!(IndexOptions {
 crate::col::build_request!(ParallelInfo {
     arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void
 } |c| {
-    let mut rc = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1, p0: c.arg0, p2: c.arg1, p3: c.arg2, b0: true);
-    unsafe { rc.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let _rc = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1, p0: c.arg0, p2: c.arg1, p3: c.arg2, b0: true).try_run()? };
 });
 
 crate::col::build_request!(ScopeSpecs {
@@ -575,7 +567,7 @@ crate::col::build_request!(FinalLayout {
     let qlit_c = unsafe { ch_str_op(2, iref.cast_mut().cast(), ptr::null_mut(), 0)? };
     let qlit = unsafe { CStr::from_ptr(qlit_c) }.to_str().unwrap_or("");
     let minor = c.number0 as c_int;
-    unsafe {
+
         pg_notice(
             &format!("sift_col index \"{name}\": {head}"),
             Some(detail),
@@ -583,12 +575,12 @@ crate::col::build_request!(FinalLayout {
                 "Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices({qlit});"
             )),
         )?;
-    }
+
     if c.flag0 {
         unsafe { colb_scope_say_rollup(idx.cast())? };
     }
     if minor >= c.number3 as c_int && c.flag1 {
-        unsafe {
+
             pg_notice(
                 &format!(
                     "sift_col index \"{name}\" has a scope: column format minor {minor}, which a library before {lib} cannot read"
@@ -598,9 +590,9 @@ crate::col::build_request!(FinalLayout {
                     "The scope option needs this format: build the index without it for the older library.",
                 ),
             )?;
-        }
+
     } else if minor > 0 && c.flag1 {
-        unsafe {
+
             pg_notice(
                 &format!(
                     "sift_col index \"{name}\" is column format minor {minor}, which a library before {lib} cannot read"
@@ -613,7 +605,7 @@ crate::col::build_request!(FinalLayout {
                     "A superuser can SET sift.col_format_minor = 14 before the build to skip the choices that need it.",
                 ),
             )?;
-        }
+
     }
 });
 
@@ -621,10 +613,10 @@ crate::col::build_request!(OpenChoices {
     arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void
 } |c| {
     let fc = c.arg0;
-    let mut ra = pg_leaf!(RootArgument; i32s_0: 0, p0: fc, b0: true, b5: true);
-    unsafe { ra.try_call()? };
-    let mut rop = pg_leaf!(RootOpen; i32s_0: 0, u32s_0: ra.u32s_0);
-    unsafe { rop.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let ra = unsafe { pg_leaf!(RootArgument; i32s_0: 0, p0: fc, b0: true, b5: true).try_run()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rop = unsafe { pg_leaf!(RootOpen; i32s_0: 0, u32s_0: ra.u32s_0).try_run()? };
     let idx = rop.p0;
     let im = unsafe { rel_meta_info(idx.cast())? };
     let heap = unsafe { table_open(im.indrelid, ACCESS_SHARE_LOCK)? };
@@ -653,10 +645,10 @@ crate::col::build_request!(WriteChoice {
         row.id,
         row.doc,
     ];
-    let mut rf = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, p0: fc, b1: true);
-    unsafe { rf.try_call()? };
-    let mut rp = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 3, p0: rf.p2, p1: cells.as_ptr().cast_mut(), i32s_2: 9);
-    unsafe { rp.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rf = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, p0: fc, b1: true).try_run()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let _rp = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 3, p0: rf.p2, p1: cells.as_ptr().cast_mut(), i32s_2: 9).try_run()? };
 });
 
 crate::col::build_request!(CloseChoices {
@@ -673,12 +665,12 @@ crate::col::build_request!(ExplainOptions {
     arg2: *mut c_void, arg3: *mut c_void
 } |c| {
     let fc = c.arg0;
-    let mut rarg = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, p0: fc);
-    unsafe { rarg.try_call()? };
-    let mut rsrf = pg_leaf!(RootArgument; i32s_0: 0, p0: fc, b5: true);
-    unsafe { rsrf.try_call()? };
-    let mut rm = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1);
-    unsafe { rm.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rarg = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, p0: fc).try_run()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rsrf = unsafe { pg_leaf!(RootArgument; i32s_0: 0, p0: fc, b5: true).try_run()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rm = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1).try_run()? };
     c.arg1 = rsrf.p1;
     c.arg2 = rm.p1;
     c.number0 = i64::from(rm.i32s_3);
@@ -708,9 +700,7 @@ pub unsafe extern "C" fn sift_col_choices_say(
 /// Public PG SQL entrypoint `sift_col_index_choices`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1a2_col_index_choices(fcinfo: *mut HostCallInfo) -> usize {
-    unsafe {
-        pg_result(ptr::null_mut(), || sift_rs_col_index_choices(fcinfo));
-    }
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_col_index_choices(fcinfo)) };
     // `PG_RETURN_NULL()` sets `fcinfo->isnull = true` and returns 0; materialized SRF ignores return value.
     0
 }
@@ -718,9 +708,7 @@ pub unsafe extern "C" fn sift_rs_f1a2_col_index_choices(fcinfo: *mut HostCallInf
 /// Public PG SQL entrypoint `sift_help`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1a2_help(fcinfo: *mut HostCallInfo) -> usize {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_help(fcinfo));
-    }
+    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_help(fcinfo)) };
     0
 }
 
@@ -755,7 +743,7 @@ unsafe fn peak_walk(cx: *mut c_void, top: &mut [(*const c_char, usize); 8]) {
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn peak_begin() {
+pub(crate) fn peak_begin() {
     let r = unsafe { pg::scan_get_current_statement_start_timestamp() };
     let stmt = r.0;
     let now = r.2 as usize;

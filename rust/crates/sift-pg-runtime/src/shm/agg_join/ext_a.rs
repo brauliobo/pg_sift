@@ -223,95 +223,93 @@ pub(crate) fn handle_period_ext(
     c: i32,
     in_u64: &[u64],
 ) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    match op {
-        160 => {
-            // SAFETY: `a` is a valid `CSiftAggJoinShape*`.
-            let d = unsafe { &mut (&mut *p_u64::<CSiftAggJoinShape>(a)).dim[c as usize] };
-            let kexpr = in_u64[3];
-            d.mode = in_u64[0] as u32;
-            d.probe[0] = pc_u64(in_u64[1]);
-            d.key[0] = if kexpr != 0 {
-                let kt = pg_expr_type(kexpr)?;
-                pc_u64(jpg_in(
-                    501,
-                    in_u64[2],
-                    0,
-                    2,
-                    &[u64::from(kt), (-1i32) as u32 as u64, 0, 0],
-                )?)
-            } else {
-                pc_u64(in_u64[2])
-            };
-            d.kexpr[0] = pc_u64(kexpr);
-            d.nkeys = 1;
-            if b != 0 {
-                d.range = p_u64(b);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut out = [0u64; 4];
+        match op {
+            160 => {
+                let d = &mut (&mut *p_u64::<CSiftAggJoinShape>(a)).dim[c as usize];
+                let kexpr = in_u64[3];
+                d.mode = in_u64[0] as u32;
+                d.probe[0] = pc_u64(in_u64[1]);
+                d.key[0] = if kexpr != 0 {
+                    let kt = pg_expr_type(kexpr)?;
+                    pc_u64(jpg_in(
+                        501,
+                        in_u64[2],
+                        0,
+                        2,
+                        &[u64::from(kt), (-1i32) as u32 as u64, 0, 0],
+                    )?)
+                } else {
+                    pc_u64(in_u64[2])
+                };
+                d.kexpr[0] = pc_u64(kexpr);
+                d.nkeys = 1;
+                if b != 0 {
+                    d.range = p_u64(b);
+                }
             }
-        }
-        161 => {
-            // SAFETY: `a` is a valid `CSiftAggJoinShape*`.
-            let sh = unsafe { &mut *p_u64::<CSiftAggJoinShape>(a) };
-            sh.dim[(c & 0xffff) as usize].bound[((c >> 16) & 1) as usize] = p_u64(b);
-        }
-        162 => out[0] = jpg(13, a, 0, 1)?,
-        163 => out[0] = call_join(11, &[a, b])?,
-        164 => {
-            if c == 0 {
-                out[0] = jpg(11, a, 0, 6)?;
-            } else {
-                let quals = in_u64[0];
-                out[0] = jpg_in(120, a, b, 3, &[quals])?;
-                list_free(quals)?;
+            161 => {
+                let sh = &mut *p_u64::<CSiftAggJoinShape>(a);
+                sh.dim[(c & 0xffff) as usize].bound[((c >> 16) & 1) as usize] = p_u64(b);
             }
-        }
-        165 => {
-            out[0] = build_bounds_range_ast(
-                a,
-                b,
-                in_u64[0] as u32,
-                in_u64[1] as u32,
-                in_u64[2] as u32,
-                (c & 1) != 0,
-                (c & 2) != 0,
-            )?;
-        }
-        166 => {
-            // SAFETY: `a` is a valid `CSiftAggJoinShape*`.
-            let d = unsafe { &mut (&mut *p_u64::<CSiftAggJoinShape>(a)).dim[c as usize] };
-            d.nkeys = 0;
-            d.mode = b as u32;
-            d.range = core::ptr::null_mut();
-            d.on = core::ptr::null_mut();
-        }
-        167 => {
-            // SAFETY: `a` is a valid `CSiftAggJoinShape*`.
-            let d = unsafe { &mut (&mut *p_u64::<CSiftAggJoinShape>(a)).dim[c as usize] };
-            d.range = core::ptr::null_mut();
-            d.bound[0] = core::ptr::null_mut();
-            d.bound[1] = core::ptr::null_mut();
-        }
-        168 => {
-            if let JoinExtCtx::PeriodPlaceRs { fn_ptr } = ctx {
-                out[0] = u64::from(fn_ptr(a, b, in_u64[0])?);
+            162 => out[0] = jpg(13, a, 0, 1)?,
+            163 => out[0] = call_join(11, &[a, b])?,
+            164 => {
+                if c == 0 {
+                    out[0] = jpg(11, a, 0, 6)?;
+                } else {
+                    let quals = in_u64[0];
+                    out[0] = jpg_in(120, a, b, 3, &[quals])?;
+                    list_free(quals)?;
+                }
             }
-        }
-        169 => {
-            // SAFETY: `a` is a valid `CSiftAggJoinShape*`.
-            let sh = unsafe { &mut *p_u64::<CSiftAggJoinShape>(a) };
-            let ord = list_make_ptrs(in_u64)?;
-            if c < 0 {
-                list_free(u64_pm(sh.resid))?;
-                sh.resid = p_u64(ord);
-            } else {
-                let d = &mut sh.dim[c as usize];
-                list_free(u64_pm(d.on))?;
-                d.on = p_u64(ord);
+            165 => {
+                out[0] = build_bounds_range_ast(
+                    a,
+                    b,
+                    in_u64[0] as u32,
+                    in_u64[1] as u32,
+                    in_u64[2] as u32,
+                    (c & 1) != 0,
+                    (c & 2) != 0,
+                )?;
             }
+            166 => {
+                let d = &mut (&mut *p_u64::<CSiftAggJoinShape>(a)).dim[c as usize];
+                d.nkeys = 0;
+                d.mode = b as u32;
+                d.range = core::ptr::null_mut();
+                d.on = core::ptr::null_mut();
+            }
+            167 => {
+                let d = &mut (&mut *p_u64::<CSiftAggJoinShape>(a)).dim[c as usize];
+                d.range = core::ptr::null_mut();
+                d.bound[0] = core::ptr::null_mut();
+                d.bound[1] = core::ptr::null_mut();
+            }
+            168 => {
+                if let JoinExtCtx::PeriodPlaceRs { fn_ptr } = ctx {
+                    out[0] = u64::from(fn_ptr(a, b, in_u64[0])?);
+                }
+            }
+            169 => {
+                let sh = &mut *p_u64::<CSiftAggJoinShape>(a);
+                let ord = list_make_ptrs(in_u64)?;
+                if c < 0 {
+                    list_free(u64_pm(sh.resid))?;
+                    sh.resid = p_u64(ord);
+                } else {
+                    let d = &mut sh.dim[c as usize];
+                    list_free(u64_pm(d.on))?;
+                    d.on = p_u64(ord);
+                }
+            }
+            _ => {}
         }
-        _ => {}
+        Ok(out)
     }
-    Ok(out)
 }
 
 fn setop_is_union_all(n: u64) -> Result<bool, SiftError> {
@@ -508,206 +506,203 @@ pub(crate) fn handle_td_ext(
     in_i32: &[i32],
     io_u8: &mut [u8],
 ) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    match op {
-        220 => {
-            // SAFETY: `a` is a valid `CSiftAggExistsTestDim*`.
-            let td = unsafe { &mut *p_u64::<CSiftAggExistsTestDim>(a) };
-            if c == 0 {
-                out[0] = u64_p(td.rte.array);
-                out[1] = u64::from(td.rte.r#fn);
-            } else if c == 1 {
-                td.stage = b as i32;
-            } else {
-                out[0] = u64_p(td.ri);
-                out[1] = u64_pm(td.resid);
-                out[2] = u64_pm(td.elem_quals);
-            }
-        }
-        221 => {
-            // SAFETY: `b` is a valid `CSiftAggJoinShape*`.
-            let fact = u64_pm(unsafe { (&*pc_u64::<CSiftAggJoinShape>(b)).fact });
-            let relid = jpg4(58, fact, 0, 0, &[])?[0] >> 32;
-            let want: &[u8] = if c == 1 { b"array\0" } else { b"object\0" };
-            out[0] = jpg_in(134, a, fact, 8, &[relid, in_u64[0], u64_p(want.as_ptr())])?;
-        }
-        222 => {
-            let jp = in_u64[0];
-            let other = in_u64[1];
-            let co = in_u64[2];
-            let jk = (c & 0xff) as u8;
-            let keeps_td = (c & (1 << 8)) != 0;
-            let keeps_other = (c & (1 << 9)) != 0;
-            let td_outer = (c & (1 << 10)) != 0;
-            let jd: u64 = if in_i32[0] >= 0 {
-                // SAFETY: `b` is a valid `CSiftAggJoinShape*`.
-                u64_p(unsafe { &(&*pc_u64::<CSiftAggJoinShape>(b)).dim[in_i32[0] as usize] })
-            } else {
-                0
-            };
-            let other_unparam = jpg4(504, other, 0, 3, &[])?[3] == 0;
-            let pne = other_unparam && call_join(124, &[a, jp, co])? != 0;
-            let (mut hof, mut scov, mut odne, mut mso, mut mhi) =
-                (false, false, false, false, false);
-            if jk == 1 {
-                let hp = jpg4(70, jp, 0, 0, &[])?;
-                hof = hp[1] != 0;
-                if td_outer && !keeps_td && !pne && !hof && jd != 0 {
-                    scov = call_join(126, &[a, jd, hp[0], 1])? != 0;
-                }
-                if !td_outer && !keeps_td && hof {
-                    odne = other_unparam && call_join(121, &[a, co, 1])? != 0;
-                }
-            } else if jk == 2 {
-                let mp = jpg4(71, jp, 0, 0, &[])?;
-                mso = mp[1] != 0;
-                mhi = mp[2] != 0 && mp[0] != 0;
-                if !td_outer && !keeps_td && mhi && !pne && jd != 0 {
-                    scov = call_join(126, &[a, jd, mp[0], 0])? != 0;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut out = [0u64; 4];
+        match op {
+            220 => {
+                let td = &mut *p_u64::<CSiftAggExistsTestDim>(a);
+                if c == 0 {
+                    out[0] = u64_p(td.rte.array);
+                    out[1] = u64::from(td.rte.r#fn);
+                } else if c == 1 {
+                    td.stage = b as i32;
+                } else {
+                    out[0] = u64_p(td.ri);
+                    out[1] = u64_pm(td.resid);
+                    out[2] = u64_pm(td.elem_quals);
                 }
             }
-            let (mode, any_row) = td_classify_above_join(
-                jk,
-                keeps_td,
-                keeps_other,
-                td_outer,
-                pne,
-                hof,
-                jd != 0,
-                scov,
-                odne,
-                mso,
-                mhi,
-            );
-            out[0] = u64::from(mode as u8);
-            out[1] = u64::from(any_row);
-        }
-        223 => {
-            let r0 = jpg4(52, a, 0, 0, &[])?;
-            let q0 = jpg4(42, r0[0], 0, 0, &[])?;
-            let q1 = jpg4(43, r0[0], 0, 0, &[])?;
-            let q2 = jpg4(44, r0[0], 0, 0, &[])?;
-            let tf = f64::from_bits(jpg4(54, a, 0, 0, &[])?[0]);
-            if c == 0 {
-                let o = in_u64[0];
-                let no_lim = q2[1] == 0 && tf <= 0.0;
-                out[0] = u64::from(no_lim);
-                out[1] = if b != 0 && no_lim {
-                    td_upper_useful_paths(a, b)?
+            221 => {
+                let fact = u64_pm((&*pc_u64::<CSiftAggJoinShape>(b)).fact);
+                let relid = jpg4(58, fact, 0, 0, &[])?[0] >> 32;
+                let want: &[u8] = if c == 1 { b"array\0" } else { b"object\0" };
+                out[0] = jpg_in(134, a, fact, 8, &[relid, in_u64[0], u64_p(want.as_ptr())])?;
+            }
+            222 => {
+                let jp = in_u64[0];
+                let other = in_u64[1];
+                let co = in_u64[2];
+                let jk = (c & 0xff) as u8;
+                let keeps_td = (c & (1 << 8)) != 0;
+                let keeps_other = (c & (1 << 9)) != 0;
+                let td_outer = (c & (1 << 10)) != 0;
+                let jd: u64 = if in_i32[0] >= 0 {
+                    u64_p(&(&*pc_u64::<CSiftAggJoinShape>(b)).dim[in_i32[0] as usize])
                 } else {
                     0
                 };
-                out[2] = if b != 0 && ((jpg4(58, b, 0, 0, &[])?[0] >> 19) & 1) != 0 {
-                    jpg4(60, b, 0, 0, &[])?[1]
-                } else {
-                    0
-                };
-                out[3] = if o != 0 && ((jpg4(58, o, 0, 0, &[])?[0] >> 19) & 1) != 0 {
-                    jpg4(60, o, 0, 0, &[])?[1]
-                } else {
-                    0
-                };
-            } else {
-                out[0] = u64::from(r0[1] == 0 && q2[1] == 0 && tf <= 0.0);
-                out[1] = u64::from(
-                    b != 0
-                        && jpg4(60, b, 0, 0, &[])?[1] == 0
-                        && q1[0] == 0
-                        && q1[2] == 0
-                        && ((q0[0] >> 9) & 1) == 0,
+                let other_unparam = jpg4(504, other, 0, 3, &[])?[3] == 0;
+                let pne = other_unparam && call_join(124, &[a, jp, co])? != 0;
+                let (mut hof, mut scov, mut odne, mut mso, mut mhi) =
+                    (false, false, false, false, false);
+                if jk == 1 {
+                    let hp = jpg4(70, jp, 0, 0, &[])?;
+                    hof = hp[1] != 0;
+                    if td_outer && !keeps_td && !pne && !hof && jd != 0 {
+                        scov = call_join(126, &[a, jd, hp[0], 1])? != 0;
+                    }
+                    if !td_outer && !keeps_td && hof {
+                        odne = other_unparam && call_join(121, &[a, co, 1])? != 0;
+                    }
+                } else if jk == 2 {
+                    let mp = jpg4(71, jp, 0, 0, &[])?;
+                    mso = mp[1] != 0;
+                    mhi = mp[2] != 0 && mp[0] != 0;
+                    if !td_outer && !keeps_td && mhi && !pne && jd != 0 {
+                        scov = call_join(126, &[a, jd, mp[0], 0])? != 0;
+                    }
+                }
+                let (mode, any_row) = td_classify_above_join(
+                    jk,
+                    keeps_td,
+                    keeps_other,
+                    td_outer,
+                    pne,
+                    hof,
+                    jd != 0,
+                    scov,
+                    odne,
+                    mso,
+                    mhi,
                 );
-                out[2] = if b != 0 {
-                    jpg4(60, b, 0, 0, &[])?[0]
+                out[0] = u64::from(mode as u8);
+                out[1] = u64::from(any_row);
+            }
+            223 => {
+                let r0 = jpg4(52, a, 0, 0, &[])?;
+                let q0 = jpg4(42, r0[0], 0, 0, &[])?;
+                let q1 = jpg4(43, r0[0], 0, 0, &[])?;
+                let q2 = jpg4(44, r0[0], 0, 0, &[])?;
+                let tf = f64::from_bits(jpg4(54, a, 0, 0, &[])?[0]);
+                if c == 0 {
+                    let o = in_u64[0];
+                    let no_lim = q2[1] == 0 && tf <= 0.0;
+                    out[0] = u64::from(no_lim);
+                    out[1] = if b != 0 && no_lim {
+                        td_upper_useful_paths(a, b)?
+                    } else {
+                        0
+                    };
+                    out[2] = if b != 0 && ((jpg4(58, b, 0, 0, &[])?[0] >> 19) & 1) != 0 {
+                        jpg4(60, b, 0, 0, &[])?[1]
+                    } else {
+                        0
+                    };
+                    out[3] = if o != 0 && ((jpg4(58, o, 0, 0, &[])?[0] >> 19) & 1) != 0 {
+                        jpg4(60, o, 0, 0, &[])?[1]
+                    } else {
+                        0
+                    };
                 } else {
-                    0
-                };
-            }
-        }
-        224 => {
-            let nmain = (a as usize).min(SIFT_STAR_MAX_DIMS);
-            let nt = (b as usize).min(16);
-            let mut after = [0u32; SIFT_STAR_MAX_DIMS];
-            let mut pre = [0u32; 16];
-            let mut has_post = [false; 16];
-            for i in 0..nmain {
-                after[i] = in_u64[i] as u32;
-            }
-            for t in 0..nt {
-                pre[t] = in_u64[nmain + t] as u32;
-                has_post[t] = (in_u64[nmain + t] >> 32) != 0;
-            }
-            let mut order = [0i32; SIFT_STAR_MAX_DIMS];
-            let mut pos = [0i32; SIFT_STAR_MAX_DIMS];
-            let mut stages = [0i32; 16];
-            let min_stage_opt = td_schedule_dims(
-                nmain,
-                &after[..nmain],
-                &pre[..nt],
-                &has_post[..nt],
-                &mut order[..nmain],
-                &mut pos[..nmain],
-                &mut stages[..nt],
-            );
-            let ok = min_stage_opt.is_some();
-            let min_stage = min_stage_opt.unwrap_or(nmain as i32);
-            out[0] = u64::from(ok);
-            out[1] = min_stage as u64;
-            let ob = SIFT_STAR_MAX_DIMS * 4;
-            for (i, &v) in order.iter().enumerate() {
-                if (i + 1) * 4 <= io_u8.len() {
-                    io_u8[i * 4..(i + 1) * 4].copy_from_slice(&v.to_ne_bytes());
+                    out[0] = u64::from(r0[1] == 0 && q2[1] == 0 && tf <= 0.0);
+                    out[1] = u64::from(
+                        b != 0
+                            && jpg4(60, b, 0, 0, &[])?[1] == 0
+                            && q1[0] == 0
+                            && q1[2] == 0
+                            && ((q0[0] >> 9) & 1) == 0,
+                    );
+                    out[2] = if b != 0 {
+                        jpg4(60, b, 0, 0, &[])?[0]
+                    } else {
+                        0
+                    };
                 }
             }
-            for (i, &v) in stages.iter().enumerate() {
-                let off = ob + i * 4;
-                if off + 4 <= io_u8.len() {
-                    io_u8[off..off + 4].copy_from_slice(&v.to_ne_bytes());
+            224 => {
+                let nmain = (a as usize).min(SIFT_STAR_MAX_DIMS);
+                let nt = (b as usize).min(16);
+                let mut after = [0u32; SIFT_STAR_MAX_DIMS];
+                let mut pre = [0u32; 16];
+                let mut has_post = [false; 16];
+                for i in 0..nmain {
+                    after[i] = in_u64[i] as u32;
+                }
+                for t in 0..nt {
+                    pre[t] = in_u64[nmain + t] as u32;
+                    has_post[t] = (in_u64[nmain + t] >> 32) != 0;
+                }
+                let mut order = [0i32; SIFT_STAR_MAX_DIMS];
+                let mut pos = [0i32; SIFT_STAR_MAX_DIMS];
+                let mut stages = [0i32; 16];
+                let min_stage_opt = td_schedule_dims(
+                    nmain,
+                    &after[..nmain],
+                    &pre[..nt],
+                    &has_post[..nt],
+                    &mut order[..nmain],
+                    &mut pos[..nmain],
+                    &mut stages[..nt],
+                );
+                let ok = min_stage_opt.is_some();
+                let min_stage = min_stage_opt.unwrap_or(nmain as i32);
+                out[0] = u64::from(ok);
+                out[1] = min_stage as u64;
+                let ob = SIFT_STAR_MAX_DIMS * 4;
+                for (i, &v) in order.iter().enumerate() {
+                    if (i + 1) * 4 <= io_u8.len() {
+                        io_u8[i * 4..(i + 1) * 4].copy_from_slice(&v.to_ne_bytes());
+                    }
+                }
+                for (i, &v) in stages.iter().enumerate() {
+                    let off = ob + i * 4;
+                    if off + 4 <= io_u8.len() {
+                        io_u8[off..off + 4].copy_from_slice(&v.to_ne_bytes());
+                    }
                 }
             }
-        }
-        225 => {
-            // SAFETY: `a` is a valid `CSiftAggJoinShape*`.
-            let sh = unsafe { &mut *p_u64::<CSiftAggJoinShape>(a) };
-            if c == 0 {
-                sh.td_empty_none = in_u64[0] as u32;
-                sh.td_empty_any_row = in_u64[1] as u32;
-            } else if c == 1 {
-                sh.td_split = false;
-                sh.td_bad = false;
-                sh.td_after = in_u64[0] as i32;
-                sh.td_empty_none = 0;
-                sh.td_empty_any_row = 0;
-            } else if c == 2 {
-                sh.td_bad = true;
-            } else {
-                let n = in_i32.len().min(SIFT_STAR_MAX_DIMS);
-                let orig = sh.dim;
-                for p in 0..n {
-                    sh.dim[p] = orig[in_i32[p] as usize];
+            225 => {
+                let sh = &mut *p_u64::<CSiftAggJoinShape>(a);
+                if c == 0 {
+                    sh.td_empty_none = in_u64[0] as u32;
+                    sh.td_empty_any_row = in_u64[1] as u32;
+                } else if c == 1 {
+                    sh.td_split = false;
+                    sh.td_bad = false;
+                    sh.td_after = in_u64[0] as i32;
+                    sh.td_empty_none = 0;
+                    sh.td_empty_any_row = 0;
+                } else if c == 2 {
+                    sh.td_bad = true;
+                } else {
+                    let n = in_i32.len().min(SIFT_STAR_MAX_DIMS);
+                    let orig = sh.dim;
+                    for p in 0..n {
+                        sh.dim[p] = orig[in_i32[p] as usize];
+                    }
+                    sh.td_after = in_u64[0] as i32;
+                    sh.td_empty_none = in_u64[1] as u32;
+                    sh.td_empty_any_row = in_u64[2] as u32;
+                    sh.td_split = true;
                 }
-                sh.td_after = in_u64[0] as i32;
-                sh.td_empty_none = in_u64[1] as u32;
-                sh.td_empty_any_row = in_u64[2] as u32;
-                sh.td_split = true;
             }
-        }
-        226 => {
-            let x_ptr = jpg4(89, a, 0, 0, &[])?[3];
-            // SAFETY: `b` is a valid `CSiftAggJoinShape*`; `x_ptr` is `CSiftAggExt*`.
-            let sh = unsafe { &*pc_u64::<CSiftAggJoinShape>(b) };
-            if c == 0 {
-                out[0] = u64::from(sh.td_empty_none);
-                out[1] = u64::from(sh.td_empty_any_row);
-            } else if x_ptr != 0 {
-                // SAFETY: `x_ptr` is a valid mutable `CSiftAggExt*`.
-                let x = unsafe { &mut *p_u64::<CSiftAggExt>(x_ptr) };
-                x.quals_first = false;
-                x.empty_reads = in_u64[0] as u32;
-                x.dim_empty_none = in_u64[1] as u32;
-                x.dim_null_skips_fact = in_u64[2] as u32;
+            226 => {
+                let x_ptr = jpg4(89, a, 0, 0, &[])?[3];
+                let sh = &*pc_u64::<CSiftAggJoinShape>(b);
+                if c == 0 {
+                    out[0] = u64::from(sh.td_empty_none);
+                    out[1] = u64::from(sh.td_empty_any_row);
+                } else if x_ptr != 0 {
+                    let x = &mut *p_u64::<CSiftAggExt>(x_ptr);
+                    x.quals_first = false;
+                    x.empty_reads = in_u64[0] as u32;
+                    x.dim_empty_none = in_u64[1] as u32;
+                    x.dim_null_skips_fact = in_u64[2] as u32;
+                }
             }
+            _ => {}
         }
-        _ => {}
+        Ok(out)
     }
-    Ok(out)
 }

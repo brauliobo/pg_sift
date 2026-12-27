@@ -469,112 +469,105 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
     exceptions: bool,
     ps: *mut SiftPredSetPrefix,
 ) -> ZoneVerdict {
-    if d.is_null() || p.is_null() || z.is_null() {
-        return ZoneVerdict::ZMaybe;
-    }
-    // SAFETY: caller guarantees valid `d`, `p`, and `z`.
-    let (def, pred, zone) = unsafe { (&*d, &*p, &*z) };
-
-    if pred.op == SIFT_COLOP_KEY_EXISTS {
-        if exceptions || (zone.flags & SIFT_ZONE_KEY_EXACT) == 0 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if d.is_null() || p.is_null() || z.is_null() {
             return ZoneVerdict::ZMaybe;
         }
-        return if (zone.flags & SIFT_ZONE_KEY_ALL_ABSENT) != 0 {
-            ZoneVerdict::ZNone
-        } else if (zone.flags & SIFT_ZONE_KEY_ALL_PRESENT) != 0 {
-            ZoneVerdict::ZAll
-        } else {
-            ZoneVerdict::ZMaybe
-        };
-    }
+        let (def, pred, zone) = (&*d, &*p, &*z);
 
-    if pred.op == SIFT_COLOP_JSON_TYPE {
-        if exceptions {
-            return ZoneVerdict::ZMaybe;
-        }
-        let vals = pred_vals(pred);
-        let mask = if !vals.is_empty() {
-            // SAFETY: JSON_TYPE predicate holds bitmask in `vals[0].v.i`.
-            unsafe { vals[0].v.i }
-        } else {
-            0
-        };
-        let own = ((mask >> leaf_type(def)) & 1) != 0;
-        return if zone.nnull == nrows || !own {
-            ZoneVerdict::ZNone
-        } else if zone.nnull == 0 {
-            ZoneVerdict::ZAll
-        } else {
-            ZoneVerdict::ZMaybe
-        };
-    }
-
-    let is_wide = def.lanes > 1;
-    if (pred.op == SIFT_COLOP_ISNULL || pred.op == SIFT_COLOP_NOTNULL)
-        && def.parent < 0
-        && def.lane == 0
-        && !is_wide
-        && !exceptions
-    {
-        let nulls = pred.op == SIFT_COLOP_ISNULL;
-        if zone.nnull == nrows {
-            return if nulls {
+        if pred.op == SIFT_COLOP_KEY_EXISTS {
+            if exceptions || (zone.flags & SIFT_ZONE_KEY_EXACT) == 0 {
+                return ZoneVerdict::ZMaybe;
+            }
+            return if (zone.flags & SIFT_ZONE_KEY_ALL_ABSENT) != 0 {
+                ZoneVerdict::ZNone
+            } else if (zone.flags & SIFT_ZONE_KEY_ALL_PRESENT) != 0 {
                 ZoneVerdict::ZAll
             } else {
-                ZoneVerdict::ZNone
+                ZoneVerdict::ZMaybe
             };
         }
-        return if zone.nnull == 0 {
-            if nulls {
-                ZoneVerdict::ZNone
-            } else {
-                ZoneVerdict::ZAll
+
+        if pred.op == SIFT_COLOP_JSON_TYPE {
+            if exceptions {
+                return ZoneVerdict::ZMaybe;
             }
-        } else {
-            ZoneVerdict::ZMaybe
-        };
-    }
-
-    if (zone.flags & SIFT_ZONE_PROMO) != 0
-        && !exceptions
-        && def.store == SIFT_COLS_STR
-        && def.parent < 0
-        && def.lane == 0
-        && (pred.op == SIFT_COLOP_EQ || pred.op == SIFT_COLOP_IN)
-    {
-        let undecided = if pred.collid == 0 {
-            false
-        } else {
-            // SAFETY: `pred` is valid; checks collation determinism/C-collation.
-            unsafe { sift_f2_collation_undecided(p) }
-        };
-        if !undecided {
-            return promo_verdict(zone, pred);
+            let vals = pred_vals(pred);
+            let mask = if !vals.is_empty() { vals[0].v.i } else { 0 };
+            let own = ((mask >> leaf_type(def)) & 1) != 0;
+            return if zone.nnull == nrows || !own {
+                ZoneVerdict::ZNone
+            } else if zone.nnull == 0 {
+                ZoneVerdict::ZAll
+            } else {
+                ZoneVerdict::ZMaybe
+            };
         }
-    }
 
-    if def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8 {
-        return if exceptions || pred.op == SIFT_COLOP_SHAPE {
-            ZoneVerdict::ZMaybe
-        } else {
-            float_verdict(def, pred, zone, nrows)
-        };
-    }
+        let is_wide = def.lanes > 1;
+        if (pred.op == SIFT_COLOP_ISNULL || pred.op == SIFT_COLOP_NOTNULL)
+            && def.parent < 0
+            && def.lane == 0
+            && !is_wide
+            && !exceptions
+        {
+            let nulls = pred.op == SIFT_COLOP_ISNULL;
+            if zone.nnull == nrows {
+                return if nulls {
+                    ZoneVerdict::ZAll
+                } else {
+                    ZoneVerdict::ZNone
+                };
+            }
+            return if zone.nnull == 0 {
+                if nulls {
+                    ZoneVerdict::ZNone
+                } else {
+                    ZoneVerdict::ZAll
+                }
+            } else {
+                ZoneVerdict::ZMaybe
+            };
+        }
 
-    // SAFETY: `d` is part of the schema `SiftColDef` array when `def.lane > 0`.
-    let allowed_lane = def.lane == 0
-        || card_lane(def)
-        || unsafe { col_def_shape_lane(d, 2) }
-        || unsafe { col_def_shape_lane(d, 1) };
-    if def.col_type == SIFT_COLT_OTHER
-        || def.store != SIFT_COLS_INT
-        || is_wide
-        || !allowed_lane
-        || exceptions
-        || pred.op == SIFT_COLOP_SHAPE
-    {
-        return ZoneVerdict::ZMaybe;
-    }
+        if (zone.flags & SIFT_ZONE_PROMO) != 0
+            && !exceptions
+            && def.store == SIFT_COLS_STR
+            && def.parent < 0
+            && def.lane == 0
+            && (pred.op == SIFT_COLOP_EQ || pred.op == SIFT_COLOP_IN)
+        {
+            let undecided = if pred.collid == 0 {
+                false
+            } else {
+                sift_f2_collation_undecided(p)
+            };
+            if !undecided {
+                return promo_verdict(zone, pred);
+            }
+        }
 
-    int_verdict(def, pred, zone, ps)
+        if def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8 {
+            return if exceptions || pred.op == SIFT_COLOP_SHAPE {
+                ZoneVerdict::ZMaybe
+            } else {
+                float_verdict(def, pred, zone, nrows)
+            };
+        }
+
+        let allowed_lane =
+            def.lane == 0 || card_lane(def) || col_def_shape_lane(d, 2) || col_def_shape_lane(d, 1);
+        if def.col_type == SIFT_COLT_OTHER
+            || def.store != SIFT_COLS_INT
+            || is_wide
+            || !allowed_lane
+            || exceptions
+            || pred.op == SIFT_COLOP_SHAPE
+        {
+            return ZoneVerdict::ZMaybe;
+        }
+
+        int_verdict(def, pred, zone, ps)
+    }
 }

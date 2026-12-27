@@ -158,7 +158,7 @@ unsafe fn slot_publish(l: *mut CShmTidLease, loc: &RelFileLocator, seq: &mut u64
 }
 
 #[inline]
-unsafe fn slot_retire(l: &mut CShmTidLease) {
+fn slot_retire(l: &mut CShmTidLease) {
     // SAFETY: caller exclusively owns `l` (`owner == CLAIMING`).
     {
         fence(Ordering::Release);
@@ -248,7 +248,7 @@ unsafe fn dyn_probe_chunk(
     }
 }
 
-unsafe fn dyn_shard_view(sh: u32) -> CTidDynShardView {
+fn dyn_shard_view(sh: u32) -> CTidDynShardView {
     let mut sv = core::mem::MaybeUninit::<CTidDynShardView>::zeroed();
     // SAFETY: `sh < SIFT_TID_DYN_SHARDS`.
     unsafe {
@@ -416,7 +416,7 @@ pub unsafe fn sift_tid_dyn_scan_floor(sh: u32, loc: *const RelFileLocator, floor
 // Inline TID vblock leases + Unleased table + VM change counters
 // ============================================================================
 
-unsafe fn tid_table_view() -> Option<CTidTableView> {
+fn tid_table_view() -> Option<CTidTableView> {
     let mut tv = core::mem::MaybeUninit::<CTidTableView>::zeroed();
     // SAFETY: returns false if `sift_shm_registry()` is NULL.
     unsafe {
@@ -428,7 +428,7 @@ unsafe fn tid_table_view() -> Option<CTidTableView> {
     }
 }
 
-unsafe fn tid_idx_view() -> Option<CTidIdxView> {
+fn tid_idx_view() -> Option<CTidIdxView> {
     let mut iv = core::mem::MaybeUninit::<CTidIdxView>::zeroed();
     // SAFETY: returns false if `lease_registry()` is NULL.
     unsafe {
@@ -440,7 +440,7 @@ unsafe fn tid_idx_view() -> Option<CTidIdxView> {
     }
 }
 
-unsafe fn tid_clear_overflow_locked(iv: Option<&CTidIdxView>, slot: usize) {
+fn tid_clear_overflow_locked(iv: Option<&CTidIdxView>, slot: usize) {
     if let Some(idx) = iv {
         // SAFETY: `slot < SIFT_SHM_TID_LEASES`.
         unsafe {
@@ -527,7 +527,7 @@ pub unsafe fn sift_shm_tid_lease_acquire(locator: *const RelFileLocator, seq: *m
     }
 }
 
-unsafe fn tid_lease_ptr(slot: i32) -> *mut CShmTidLease {
+fn tid_lease_ptr(slot: i32) -> *mut CShmTidLease {
     if slot < 0 {
         return ptr::null_mut();
     }
@@ -664,7 +664,7 @@ unsafe fn unleased_probe(
 
 /// # Safety
 /// `locator` must point to a valid `RelFileLocator`.
-pub(crate) unsafe fn sift_shm_tid_unleased(locator: &RelFileLocator, delta: i32) -> bool {
+pub(crate) fn sift_shm_tid_unleased(locator: &RelFileLocator, delta: i32) -> bool {
     // SAFETY: updates exact per-relation unleased counter under `unleased_lock`.
     unsafe {
         let Some(tv) = tid_table_view() else {
@@ -728,7 +728,7 @@ unsafe fn unleased_has_exact(iv: &CTidIdxView, locator: *const RelFileLocator) -
     }
 }
 
-unsafe fn tid_floor_scan_slot(
+fn tid_floor_scan_slot(
     tv: &CTidTableView,
     iv: Option<&CTidIdxView>,
     i: usize,

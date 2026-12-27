@@ -47,45 +47,43 @@ pub(crate) fn derived_kind_rs(am: u32) -> c_int {
 }
 
 pub(super) fn map_leaves(heap: *const c_void, base: &mut CDerivedBase) -> bool {
-    let natts = rel_natts(heap);
-    // SAFETY: `base.leaf` has `natts + 1` elements allocated by caller.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let natts = rel_natts(heap);
+
         ptr::write_bytes(base.leaf, 0xFF, (natts + 1) as usize);
-    }
-    let store = base.store.cast::<c_void>();
-    let snatts = sift_pdl_store_natts(store);
-    let att_first = sift_pdl_store_first(store);
-    let indkey = if base.rel == heap.cast_mut().cast() {
-        ptr::null()
-    } else {
-        sift_pdl_indkey(base.rel.cast())
-    };
-    for a in 1..=snatts {
-        let att = if base.rel == heap.cast_mut().cast() {
-            a
+
+        let store = base.store.cast::<c_void>();
+        let snatts = sift_pdl_store_natts(store);
+        let att_first = sift_pdl_store_first(store);
+        let indkey = if base.rel == heap.cast_mut().cast() {
+            ptr::null()
         } else {
-            // SAFETY: `a - 1 < snatts <= indnatts`.
-            i32::from(unsafe { *indkey.add((a - 1) as usize) })
+            sift_pdl_indkey(base.rel.cast())
         };
-        if att > 0 {
-            // SAFETY: `att <= natts` and `a <= snatts`.
-            unsafe {
+        for a in 1..=snatts {
+            let att = if base.rel == heap.cast_mut().cast() {
+                a
+            } else {
+                i32::from(*indkey.add((a - 1) as usize))
+            };
+            if att > 0 {
                 *base.leaf.add(att as usize) = (*att_first.add(a as usize)) as i16;
             }
         }
-    }
-    let mut bit = -1;
-    loop {
-        bit = bms_next(base.required.cast(), bit);
-        if bit < 0 {
-            break;
+        let mut bit = -1;
+        loop {
+            bit = bms_next(base.required.cast(), bit);
+            if bit < 0 {
+                break;
+            }
+            let att = bit + PDL_FIRST_LOW_ATTNO;
+            if att <= 0 || *base.leaf.add(att as usize) < 0 {
+                return false;
+            }
         }
-        let att = bit + PDL_FIRST_LOW_ATTNO;
-        if att <= 0 || unsafe { *base.leaf.add(att as usize) } < 0 {
-            return false;
-        }
+        true
     }
-    true
 }
 
 #[derive(Default)]

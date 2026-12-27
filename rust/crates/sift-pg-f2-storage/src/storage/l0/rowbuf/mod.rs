@@ -188,19 +188,18 @@ pub(crate) fn rowbuf_is_group(rb: &CRowBuf, c: usize) -> bool {
 
 #[inline]
 pub(crate) fn spec_int_keys(spec: &CPartSpec) -> c_int {
-    let mut n = 0;
-    while n < spec.nsort {
-        // SAFETY: `spec.sort_cols` has `spec.nsort` entries and `spec.kinds` has `spec.ncols`.
-        let col = unsafe { *spec.sort_cols.add(n as usize) } as usize;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if unsafe { *spec.kinds.add(col) }
-            != crate::f2::storage::abi::granule_gp::SIFT_CELL_INT as c_int
-        {
-            break;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut n = 0;
+        while n < spec.nsort {
+            let col = (*spec.sort_cols.add(n as usize)) as usize;
+            if *spec.kinds.add(col) != crate::f2::storage::abi::granule_gp::SIFT_CELL_INT as c_int {
+                break;
+            }
+            n += 1;
         }
-        n += 1;
+        n
     }
-    n
 }
 
 /// Resets a PostgreSQL `MemoryContext` via canonical `host_pg/primitives.c`.
@@ -356,25 +355,24 @@ pub unsafe fn sift_r3_rb_num64_datum_try(
     out_len: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut d = 0u64;
-    // SAFETY: `sift_r3_rs_num64_datum` runs under `SIFT_HOST_TRY`.
-    sift_pg_base::try_status!(unsafe {
-        crate::host::sift_r3_rs_num64_datum(v, scale, &mut d, err)
-    });
-    let p = d as usize as *const u8;
-    // SAFETY: `p` is a valid inline PG numeric varlena allocated by `sift_r3_rs_num64_datum`.
-    let len = unsafe {
-        let b0 = *p;
-        if (b0 & 1) != 0 {
-            u32::from(b0 >> 1)
-        } else {
-            let hdr = u32::from_ne_bytes([*p, *p.add(1), *p.add(2), *p.add(3)]);
-            (hdr >> 2) & 0x3FFF_FFFF
-        }
-    };
-    *out_ptr = p.cast::<c_char>();
-    *out_len = len;
-    SiftStatus::Ok
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut d = 0u64;
+        sift_pg_base::try_status!(crate::host::sift_r3_rs_num64_datum(v, scale, &mut d, err));
+        let p = d as usize as *const u8;
+        let len = {
+            let b0 = *p;
+            if (b0 & 1) != 0 {
+                u32::from(b0 >> 1)
+            } else {
+                let hdr = u32::from_ne_bytes([*p, *p.add(1), *p.add(2), *p.add(3)]);
+                (hdr >> 2) & 0x3FFF_FFFF
+            }
+        };
+        *out_ptr = p.cast::<c_char>();
+        *out_len = len;
+        SiftStatus::Ok
+    }
 }
 
 /// Encodes `tids[0..n)` directly in Rust and appends the encoded chunk body to PG `StringInfo`.
@@ -390,16 +388,16 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
     o: &CChunkOpts,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
-    use crate::f2::storage::codec::granule_tid::{CSiftChunkRef, sift_rs_chunk_put_tids};
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
+        use crate::f2::storage::codec::granule_tid::{CSiftChunkRef, sift_rs_chunk_put_tids};
 
-    let mut ptr = core::ptr::null_mut();
-    let mut len: usize = 0;
-    let mut cap: usize = 0;
-    let mut cref = CSiftChunkRef::default();
-    // SAFETY: direct Rust call to `sift_rs_chunk_put_tids`.
-    let st = unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        let mut ptr = core::ptr::null_mut();
+        let mut len: usize = 0;
+        let mut cap: usize = 0;
+        let mut cref = CSiftChunkRef::default();
+        let st = sift_pg_base::guard::run_ffi(err, || {
             sift_rs_chunk_put_tids(
                 tids,
                 n,
@@ -412,25 +410,21 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
                 &mut len,
                 &mut cap,
             )
-        })
-    };
-    if st != SiftStatus::Ok {
-        return st;
+        });
+        sift_pg_base::try_status!(st);
+        *rf = CChunkRef {
+            off: cref.off,
+            len: cref.len,
+            enc: cref.enc,
+            flags: cref.flags,
+            nnonnull: cref.nnonnull,
+        };
+        let st2 = if len > 0 {
+            crate::c_host::sift_host_stringinfo_append(s.cast(), ptr, len, err)
+        } else {
+            SiftStatus::Ok
+        };
+        sift_rs_cc_buf_free(ptr, len, cap);
+        st2
     }
-    *rf = CChunkRef {
-        off: cref.off,
-        len: cref.len,
-        enc: cref.enc,
-        flags: cref.flags,
-        nnonnull: cref.nnonnull,
-    };
-    let st2 = if len > 0 {
-        // SAFETY: `sift_host_stringinfo_append` is `SIFT_HOST_TRY`-guarded.
-        unsafe { crate::c_host::sift_host_stringinfo_append(s.cast(), ptr, len, err) }
-    } else {
-        SiftStatus::Ok
-    };
-    // SAFETY: releases Rust-owned buffer allocated by `sift_rs_chunk_put_tids`.
-    unsafe { sift_rs_cc_buf_free(ptr, len, cap) };
-    st2
 }

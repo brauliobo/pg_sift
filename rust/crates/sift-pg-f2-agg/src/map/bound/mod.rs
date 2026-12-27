@@ -68,31 +68,29 @@ unsafe fn set_miss(
         if !reason_out.is_null() {
             *reason_out = slug.as_ptr().cast::<c_char>();
         }
-        if !fixable_out.is_null() {
-            *fixable_out = fixable;
-        }
+        sift_pg_base::guard::write_opt(fixable_out, fixable);
     }
 }
 
 #[inline]
-unsafe fn sum_gran_elements(cd: &CSiftPreaggCubeDesc, gran: &CLiveGran) -> u64 {
-    let csize = pag_cell_size(cd);
-    let mut n = 0u64;
-    for c in 0..gran.ncells {
-        // SAFETY: `gran.cells` holds `gran.ncells` cells of stride `csize`.
-        let grp = unsafe {
-            gran.cells
+fn sum_gran_elements(cd: &CSiftPreaggCubeDesc, gran: &CLiveGran) -> u64 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let csize = pag_cell_size(cd);
+        let mut n = 0u64;
+        for c in 0..gran.ncells {
+            let grp = gran
+                .cells
                 .add((c as usize) * csize)
-                .cast::<CSiftPreaggGroupHdr>()
-        };
-        // SAFETY: `grp` is aligned and valid within `gran.cells`.
-        n += unsafe { (*grp).row_count };
+                .cast::<CSiftPreaggGroupHdr>();
+            n += (*grp).row_count;
+        }
+        n
     }
-    n
 }
 
 #[inline]
-unsafe fn save_span_flags(mr: &CMapPreagg, sp: &mut CMapCombineSpan) {
+fn save_span_flags(mr: &CMapPreagg, sp: &mut CMapCombineSpan) {
     sp.pb = mr.pb;
     if !mr.pb.record.is_null() {
         // SAFETY: `mr.pb.record` is non-null and valid.

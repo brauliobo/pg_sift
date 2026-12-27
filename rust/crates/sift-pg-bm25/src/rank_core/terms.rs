@@ -27,7 +27,7 @@ const BLK_TF_LAZY_MAX: c_int = 3;
 pub(super) const STAT_BRIDGE_DOCMAP_SKIPS: c_int = 1;
 pub(super) const STAT_BMW_KID_SKIPS: c_int = 11;
 
-pub(crate) unsafe fn seg_rewind_rs(rs: &mut RankSeg) {
+pub(crate) fn seg_rewind_rs(rs: &mut RankSeg) {
     // SAFETY: `rs.cs.posting` is a valid PG/SQLite `List*`.
     unsafe { rank_cur_rewind_list(rs.cs.posting) };
     rs.epoch = rs.epoch.wrapping_add(1);
@@ -51,7 +51,7 @@ pub(crate) unsafe fn term_locate_bound(
     Ok(())
 }
 
-pub(super) unsafe fn term_mask(g: &SiftGrp, b: usize, out: &mut BlockMask) -> bool {
+pub(super) fn term_mask(g: &SiftGrp, b: usize, out: &mut BlockMask) -> bool {
     let mut pm = (g.pages[b / 4] >> ((b % 4) * 16)) & 0xffff;
     if pm == 0 {
         return false;
@@ -132,7 +132,7 @@ pub(super) fn kids_skip(
     }
 }
 
-pub(super) unsafe fn kids_mask(rs: &RankSeg, b: usize, live: u32, wk: &mut RankWork) {
+pub(super) fn kids_mask(rs: &RankSeg, b: usize, live: u32, wk: &mut RankWork) {
     wk.res = [[0; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
     // SAFETY: `rs.ug[i]` is valid when non-null.
     unsafe {
@@ -172,7 +172,7 @@ pub(super) unsafe fn kids_mask(rs: &RankSeg, b: usize, live: u32, wk: &mut RankW
     }
 }
 
-unsafe fn term_bases(t: &mut RkTerm) {
+fn term_bases(t: &mut RkTerm) {
     // SAFETY: `t.g` and `t.gc` are valid.
     unsafe {
         let g = &*t.g;
@@ -238,7 +238,7 @@ pub(super) unsafe fn term_block_tf(
 }
 
 #[inline]
-pub(super) unsafe fn term_has(t: &RkTerm, b: usize) -> bool {
+pub(super) fn term_has(t: &RkTerm, b: usize) -> bool {
     // SAFETY: `t.g` is valid when non-null.
     !t.g.is_null() && unsafe { (((*t.g).pages[b / 4] >> ((b % 4) * 16)) & 0xffff) != 0 }
 }
@@ -325,7 +325,7 @@ pub(crate) unsafe fn block_terms_rs(
     }
 }
 
-pub(crate) unsafe fn block_live_rs(p: &CSiftPlan, rs: &RankSeg, b: usize, theta: f32) -> u32 {
+pub(crate) fn block_live_rs(p: &CSiftPlan, rs: &RankSeg, b: usize, theta: f32) -> u32 {
     let mut pub_arr = [0.0f32; SIFT_BLK_PAGES];
     // SAFETY: `p.leaves`, `rs.term`, and `t.g` are valid.
     unsafe {

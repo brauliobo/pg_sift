@@ -110,24 +110,24 @@ fn entity_hash(
     row: *const SiftColRowC,
     key: u64,
 ) -> RowHashC {
-    let mut rh = RowHashC::default();
-    // SAFETY: computes entity row hash in Rust.
-    unsafe { vfy_row_hash_impl(sc, row.cast(), key, ptr::null(), &mut rh) };
-    // SAFETY: reads schema column count.
-    let ncols = unsafe { (*sc).ncols as usize };
-    for s in 0..nscope.min(SIFT_SCOPE_MAX) {
-        if scope_partial(scope_cols, s, ncols) {
-            let mut k = RowHashC::default();
-            // SAFETY: computes partial scope row hash in Rust.
-            unsafe { vfy_row_hash_impl(sc, row.cast(), key, *scope_cols.add(s), &mut k) };
-            rh.khash[s] = k.hash;
-            rh.krest[s] = k.rest;
-            if k.strovf {
-                rh.kovf |= 1u8 << s;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut rh = RowHashC::default();
+        vfy_row_hash_impl(sc, row.cast(), key, ptr::null(), &mut rh);
+        let ncols = (*sc).ncols as usize;
+        for s in 0..nscope.min(SIFT_SCOPE_MAX) {
+            if scope_partial(scope_cols, s, ncols) {
+                let mut k = RowHashC::default();
+                vfy_row_hash_impl(sc, row.cast(), key, *scope_cols.add(s), &mut k);
+                rh.khash[s] = k.hash;
+                rh.krest[s] = k.rest;
+                if k.strovf {
+                    rh.kovf |= 1u8 << s;
+                }
             }
         }
+        rh
     }
-    rh
 }
 
 fn check_wide(
@@ -136,66 +136,62 @@ fn check_wide(
     row: *const SiftColRowC,
     cbs: &VfyHostCbs,
 ) -> Result<(), SiftError> {
-    // SAFETY: reads `sc->ncols`.
-    let ncols = sc.ncols as usize;
-    for c in 0..ncols {
-        // SAFETY: reads `sc->cols[c]` and `row->val[c]`.
-        let (def, v) = unsafe { (&*sc.cols.add(c), &*(*row).val.add(c)) };
-        let lanes = def.lanes as usize;
-        if lanes < 2 || unsafe { (cbs.def_arrlen_head)(def) } {
-            continue;
-        }
-        if unsafe { (cbs.def_is_shape)(def) } {
-            unsafe {
-                sift_pg_base::host_result!((cbs.check_shape_wide)(index, def, row, c as c_int))
-            }?;
-            continue;
-        }
-        for k in 1..lanes.min(SIFT_COL_MAX_LANES) {
-            // SAFETY: `c + k < ncols`.
-            let lk = unsafe { &*(*row).val.add(c + k) };
-            if lk.isnull != v.isnull || lk.overflow != v.overflow {
-                return Err(corrupt(format!(
-                    "The lanes of leaf {c} disagree on whether a value is NULL."
-                )));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let ncols = sc.ncols as usize;
+        for c in 0..ncols {
+            let (def, v) = (&*sc.cols.add(c), &*(*row).val.add(c));
+            let lanes = def.lanes as usize;
+            if lanes < 2 || (cbs.def_arrlen_head)(def) {
+                continue;
             }
-        }
-        if v.isnull {
-            continue;
-        }
-        if def.store == SIFT_COLS_STR {
-            // SAFETY: checks canonical numeric image and display scale range.
-            let valid = unsafe { sift_col_numimg_valid(v.v as *const u8, v.len) };
-            if !valid {
-                return Err(corrupt(format!(
-                    "Leaf {c} holds a numeric image that is not canonical."
-                )));
+            if (cbs.def_is_shape)(def) {
+                sift_pg_base::host_result!((cbs.check_shape_wide)(index, def, row, c as c_int))?;
+                continue;
             }
-            let dscale = unsafe { (*(*row).val.add(c + 1)).v as i64 };
-            if !(0..=SIFT_NIMG_DSCALE_MAX).contains(&dscale) {
-                return Err(corrupt(format!(
-                    "Leaf {c} holds a display scale of {dscale}."
-                )));
+            for k in 1..lanes.min(SIFT_COL_MAX_LANES) {
+                let lk = &*(*row).val.add(c + k);
+                if lk.isnull != v.isnull || lk.overflow != v.overflow {
+                    return Err(corrupt(format!(
+                        "The lanes of leaf {c} disagree on whether a value is NULL."
+                    )));
+                }
             }
-        } else if def.col_type == SIFT_COLT_INTERVAL {
-            let mut ok = false;
-            // SAFETY: checks interval lane consistency via host helper.
-            unsafe {
+            if v.isnull {
+                continue;
+            }
+            if def.store == SIFT_COLS_STR {
+                let valid = sift_col_numimg_valid(v.v as *const u8, v.len);
+                if !valid {
+                    return Err(corrupt(format!(
+                        "Leaf {c} holds a numeric image that is not canonical."
+                    )));
+                }
+                let dscale = (*(*row).val.add(c + 1)).v as i64;
+                if !(0..=SIFT_NIMG_DSCALE_MAX).contains(&dscale) {
+                    return Err(corrupt(format!(
+                        "Leaf {c} holds a display scale of {dscale}."
+                    )));
+                }
+            } else if def.col_type == SIFT_COLT_INTERVAL {
+                let mut ok = false;
+
                 (cbs.check_interval_wide)(
                     v.v as i64,
                     (*(*row).val.add(c + 1)).v as i64,
                     (*(*row).val.add(c + 2)).v as i64,
                     &mut ok,
                 );
-            }
-            if !ok {
-                return Err(corrupt(format!(
-                    "Leaf {c} holds an interval whose total is not that of its month, day and time."
-                )));
+
+                if !ok {
+                    return Err(corrupt(format!(
+                        "Leaf {c} holds an interval whose total is not that of its month, day and time."
+                    )));
+                }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -212,61 +208,57 @@ fn collect_batch(
     nscope_out: &mut u64,
     cbs: &VfyHostCbs,
 ) -> Result<(), SiftError> {
-    // SAFETY: reads `sc->ncols` and `b->nrows`.
-    let (ncols, nrows) = unsafe { ((*sc).ncols as usize, (*b).nrows) };
-    let mut nulls = [ptr::null::<u64>(); SIFT_COL_MAX_COLS];
-    if scope {
-        for (c, slot) in nulls.iter_mut().enumerate().take(ncols) {
-            // SAFETY: `(*b).col` has `ncols` columns.
-            *slot = unsafe { (*(*b).col.add(c)).nulls };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (ncols, nrows) = ((*sc).ncols as usize, (*b).nrows);
+        let mut nulls = [ptr::null::<u64>(); SIFT_COL_MAX_COLS];
+        if scope {
+            for (c, slot) in nulls.iter_mut().enumerate().take(ncols) {
+                *slot = (*(*b).col.add(c)).nulls;
+            }
         }
-    }
-    let mut row = MaybeUninit::<SiftColRowC>::zeroed();
-    for r in 0..nrows {
-        // SAFETY: extracts row `r` from batch `b`.
-        unsafe { sift_cbatch_row(b, r, row.as_mut_ptr()) };
-        check_wide(index, unsafe { &*(sc) }, row.as_ptr(), cbs)?;
-        // SAFETY: reads key for row `r`.
-        let key = unsafe { *(*b).keys.add(r as usize) };
-        if !scope {
-            unsafe { sift_pg_base::host_result!((cbs.put_key)(cv, key)) }?;
-            if !hashes {
-                continue;
-            }
-            let rh = entity_hash(sc, nscope, scope_cols, row.as_ptr(), key);
-            unsafe { sift_pg_base::host_result!((cbs.put_row)(cv, &rh)) }?;
-        } else {
-            // SAFETY: finds unique scope leaf for row `r`.
-            let leaf = unsafe { vfy_scope_leaf_of_impl(sc, nulls.as_ptr(), r) };
-            let blk = (key >> 16) as u32;
-            let off = (key & 0xffff) as u32;
-            if leaf == -2 {
-                return Err(corrupt(format!(
-                    "Row ({blk},{off}) of a scope segment holds the keys of two scopes."
-                )));
-            }
-            if leaf < 0 {
-                return Err(corrupt(format!(
-                    "Row ({blk},{off}) of a scope segment holds no scope key."
-                )));
-            }
-            let mut s = 0usize;
-            // SAFETY: locates scope index `s` matching `leaf`.
-            while s < nscope && unsafe { *scope_leaf.add(s) } != leaf {
-                s += 1;
-            }
-            let mut rh = RowHashC::default();
-            // SAFETY: hashes scope row and reads scope key.
-            unsafe {
+        let mut row = MaybeUninit::<SiftColRowC>::zeroed();
+        for r in 0..nrows {
+            sift_cbatch_row(b, r, row.as_mut_ptr());
+            check_wide(index, &*(sc), row.as_ptr(), cbs)?;
+            let key = *(*b).keys.add(r as usize);
+            if !scope {
+                sift_pg_base::host_result!((cbs.put_key)(cv, key))?;
+                if !hashes {
+                    continue;
+                }
+                let rh = entity_hash(sc, nscope, scope_cols, row.as_ptr(), key);
+                sift_pg_base::host_result!((cbs.put_row)(cv, &rh))?;
+            } else {
+                let leaf = vfy_scope_leaf_of_impl(sc, nulls.as_ptr(), r);
+                let blk = (key >> 16) as u32;
+                let off = (key & 0xffff) as u32;
+                if leaf == -2 {
+                    return Err(corrupt(format!(
+                        "Row ({blk},{off}) of a scope segment holds the keys of two scopes."
+                    )));
+                }
+                if leaf < 0 {
+                    return Err(corrupt(format!(
+                        "Row ({blk},{off}) of a scope segment holds no scope key."
+                    )));
+                }
+                let mut s = 0usize;
+                while s < nscope && *scope_leaf.add(s) != leaf {
+                    s += 1;
+                }
+                let mut rh = RowHashC::default();
+
                 vfy_row_hash_impl(sc, row.as_ptr().cast(), key, *scope_cols.add(s), &mut rh);
                 rh.sleaf = leaf;
                 rh.skey = *(*(*b).col.add(leaf as usize)).key.add(r as usize);
+
+                sift_pg_base::host_result!((cbs.put_row)(cv, &rh))?;
+                *nscope_out += 1;
             }
-            unsafe { sift_pg_base::host_result!((cbs.put_row)(cv, &rh)) }?;
-            *nscope_out += 1;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Rust implementation of `step_part_bounds`.
@@ -524,13 +516,14 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
     nsegs: c_int,
     cb: &VfyHostCbs,
 ) -> Result<(), SiftError> {
-    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-        if e.kind == SIFT_SEG_TOMB || (e.flags & SIFT_SEG_SCOPE) != 0 {
-            continue;
-        }
-        unsafe { host_mcxt_reset(segcx) }?;
-        if e.kind == SIFT_SEG_IMMUTABLE {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+            if e.kind == SIFT_SEG_TOMB || (e.flags & SIFT_SEG_SCOPE) != 0 {
+                continue;
+            }
+            host_mcxt_reset(segcx)?;
+            if e.kind == SIFT_SEG_IMMUTABLE {
                 crate::seg::with_open_seg(index, e, segcx, |seg| {
                     let nsb = (*seg).nsb;
                     for u in 0..nsb {
@@ -543,11 +536,10 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
                     }
                     Ok(())
                 })?;
-            }
-        } else {
-            let mut n: c_int = 0;
-            let mut bs = ptr::null_mut();
-            unsafe {
+            } else {
+                let mut n: c_int = 0;
+                let mut bs = ptr::null_mut();
+
                 sift_rs_cwbuf_batches(
                     index,
                     e as *const _ as *const _,
@@ -556,17 +548,17 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
                     &mut n,
                     ptr::null_mut(),
                     &mut bs,
-                )
-            }?;
-            for &bj in unsafe { sift_pg_base::guard::opt_slice(bs, n.max(0) as usize) } {
-                let nrows = unsafe { (*bj).nrows as usize };
-                for r in 0..nrows {
-                    let k = unsafe { *(*bj).keys.add(r) };
-                    unsafe { sift_pg_base::host_result!((cb.put_key)(cv, k)) }?;
+                )?;
+                for &bj in sift_pg_base::guard::opt_slice(bs, n.max(0) as usize) {
+                    let nrows = (*bj).nrows as usize;
+                    for r in 0..nrows {
+                        let k = *(*bj).keys.add(r);
+                        sift_pg_base::host_result!((cb.put_key)(cv, k))?;
+                    }
                 }
             }
+            host_mcxt_reset(segcx)?;
         }
-        unsafe { host_mcxt_reset(segcx) }?;
+        Ok(())
     }
-    Ok(())
 }

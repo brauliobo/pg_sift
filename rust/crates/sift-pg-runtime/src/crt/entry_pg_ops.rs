@@ -576,7 +576,7 @@ pub unsafe fn guc_enum(
     };
 }
 
-unsafe fn define_gucs() {
+fn define_gucs() {
     unsafe {
         sift_pg_agg_plan::plan::quarantine::pg_entry::sift_quarantine_define_gucs();
         sift_cache_budget_define_gucs();
@@ -730,7 +730,7 @@ unsafe fn define_gucs() {
     }
 }
 
-pub(super) unsafe fn relopt_bool(
+pub(super) fn relopt_bool(
     kind: u32,
     name: &'static CStr,
     desc: &'static CStr,
@@ -744,7 +744,7 @@ pub(super) unsafe fn relopt_bool(
     };
 }
 
-pub(super) unsafe fn relopt_int(
+pub(super) fn relopt_int(
     kind: u32,
     name: &'static CStr,
     desc: &'static CStr,
@@ -760,7 +760,7 @@ pub(super) unsafe fn relopt_int(
     };
 }
 
-pub(super) unsafe fn relopt_real(
+pub(super) fn relopt_real(
     kind: u32,
     name: &'static CStr,
     desc: &'static CStr,
@@ -799,7 +799,7 @@ pub(super) unsafe fn relopt_str(
     };
 }
 
-pub(super) unsafe fn pg_init_core(host: &'static crate::RuntimeHost) {
+pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
     let mut info = EntryBuildInfo::default();
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| info.call(err));

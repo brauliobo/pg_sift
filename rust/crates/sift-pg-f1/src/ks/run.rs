@@ -113,93 +113,91 @@ pub(crate) fn is_uninitialized(ks: &RsKeyStore) -> Result<bool, sift_host::SiftE
 }
 
 pub(crate) fn refresh_view(ks: &mut RsKeyStore) -> Result<CDirSnapView, sift_host::SiftError> {
-    let empty = is_uninitialized(ks)?;
-    let mut snap = CDirSnapView {
-        snap: ptr::null_mut(),
-        segs: ptr::null(),
-        nsegs: 0,
-        version: 0,
-    };
-    // SAFETY: reads directory snapshot under SIFT_HOST_TRY.
-    unsafe { host_result!(sift_ks_dir_read_try(ks.rel, empty, &mut snap)) }?;
-    if !ks.has_runs || ks.version != snap.version {
-        // SAFETY: `snap.segs` holds `snap.nsegs` entries.
-        let segs = unsafe { opt_slice(snap.segs, snap.nsegs.max(0) as usize) };
-        let runs = match dir_runs(ks.rel, segs, ks.epoch) {
-            Ok(r) => r,
-            Err(e) => {
-                // SAFETY: frees snapshot before returning error.
-                unsafe { sift_ks_dir_free(snap.snap) };
-                return Err(e);
-            }
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let empty = is_uninitialized(ks)?;
+        let mut snap = CDirSnapView {
+            snap: ptr::null_mut(),
+            segs: ptr::null(),
+            nsegs: 0,
+            version: 0,
         };
-        // SAFETY: increments backend visit counter.
-        unsafe { sift_ks_visit(KS_VISIT_REFRESH_RUNS) };
-        ks.total = runs.last().map_or(0, |r| r.sum_dl + r.ndocs);
-        ks.runs = runs;
-        ks.has_runs = true;
-        ks.version = snap.version;
+        host_result!(sift_ks_dir_read_try(ks.rel, empty, &mut snap))?;
+        if !ks.has_runs || ks.version != snap.version {
+            let segs = opt_slice(snap.segs, snap.nsegs.max(0) as usize);
+            let runs = match dir_runs(ks.rel, segs, ks.epoch) {
+                Ok(r) => r,
+                Err(e) => {
+                    sift_ks_dir_free(snap.snap);
+                    return Err(e);
+                }
+            };
+            sift_ks_visit(KS_VISIT_REFRESH_RUNS);
+            ks.total = runs.last().map_or(0, |r| r.sum_dl + r.ndocs);
+            ks.runs = runs;
+            ks.has_runs = true;
+            ks.version = snap.version;
+        }
+        Ok(snap)
     }
-    Ok(snap)
 }
 
 pub(crate) fn load_run(
     ks: &mut RsKeyStore,
     e: &CSiftSegEntry,
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    let key = rel_key(ks.rel, ks.epoch, e.generation);
-    let cached = ks.get_cached(key);
-    if !cached.is_null() {
-        return Ok(cached);
-    }
-    if e.bytes < (VRUN_HEAD_SIZE + CDICT_HEADER_BYTES) as u64 {
-        return Err(ks_corrupt(ks.rel, "a run is shorter than its header"));
-    }
-    let mut vhead_bytes = [0u8; VRUN_HEAD_SIZE];
-    let mut cdict_hdr = [0u32; CDICT_HEADER_U32S];
-    let mut dict = ptr::null_mut();
-    let mut info = CDictInfo {
-        mcxt: ptr::null_mut(),
-        n: 0,
-        stored_order: false,
-        nbytes: 0,
-    };
-    // SAFETY: reads and parses run stream under SIFT_HOST_TRY.
-    let admitted = host_out(false, |output, err| unsafe {
-        sift_ks_read_run_try(
-            ks.rel,
-            e,
-            ks.view_cx,
-            &mut vhead_bytes,
-            &mut cdict_hdr,
-            &mut dict,
-            &mut info,
-            output,
-            err,
-        )
-    })?;
-    let head = VRunHead::decode(&vhead_bytes)
-        .map_err(|_| ks_corrupt(ks.rel, "a run does not match its directory entry"))?;
-    if !vrun_head_matches(&head, ks.epoch, e.sum_dl, e.ndocs) {
-        if !info.mcxt.is_null() {
-            // SAFETY: frees parsed context on corruption.
-            unsafe { sift_ks_mcxt_delete(info.mcxt) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let key = rel_key(ks.rel, ks.epoch, e.generation);
+        let cached = ks.get_cached(key);
+        if !cached.is_null() {
+            return Ok(cached);
         }
-        return Err(ks_corrupt(
-            ks.rel,
-            "a run does not match its directory entry",
-        ));
-    }
-    if dict.is_null() || info.n != head.n || !info.stored_order {
-        if !info.mcxt.is_null() {
-            // SAFETY: frees parsed context on corruption.
-            unsafe { sift_ks_mcxt_delete(info.mcxt) };
+        if e.bytes < (VRUN_HEAD_SIZE + CDICT_HEADER_BYTES) as u64 {
+            return Err(ks_corrupt(ks.rel, "a run is shorter than its header"));
         }
-        return Err(ks_corrupt(ks.rel, "a run does not parse"));
+        let mut vhead_bytes = [0u8; VRUN_HEAD_SIZE];
+        let mut cdict_hdr = [0u32; CDICT_HEADER_U32S];
+        let mut dict = ptr::null_mut();
+        let mut info = CDictInfo {
+            mcxt: ptr::null_mut(),
+            n: 0,
+            stored_order: false,
+            nbytes: 0,
+        };
+        let admitted = host_out(false, |output, err| {
+            sift_ks_read_run_try(
+                ks.rel,
+                e,
+                ks.view_cx,
+                &mut vhead_bytes,
+                &mut cdict_hdr,
+                &mut dict,
+                &mut info,
+                output,
+                err,
+            )
+        })?;
+        let head = VRunHead::decode(&vhead_bytes)
+            .map_err(|_| ks_corrupt(ks.rel, "a run does not match its directory entry"))?;
+        if !vrun_head_matches(&head, ks.epoch, e.sum_dl, e.ndocs) {
+            if !info.mcxt.is_null() {
+                sift_ks_mcxt_delete(info.mcxt);
+            }
+            return Err(ks_corrupt(
+                ks.rel,
+                "a run does not match its directory entry",
+            ));
+        }
+        if dict.is_null() || info.n != head.n || !info.stored_order {
+            if !info.mcxt.is_null() {
+                sift_ks_mcxt_delete(info.mcxt);
+            }
+            return Err(ks_corrupt(ks.rel, "a run does not parse"));
+        }
+        ks.put_cached(key, dict, info.mcxt, admitted);
+        Ok(dict)
     }
-    // SAFETY: `dict` and `info.mcxt` are valid PG pointers from `sift_ks_read_run_try`.
-    unsafe { ks.put_cached(key, dict, info.mcxt, admitted) };
-    Ok(dict)
 }
 
 pub(crate) fn get_string(
@@ -232,31 +230,30 @@ pub unsafe extern "C" fn sift_rs_ks_open_epoch(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            let mut rel = ptr::null_mut();
-            // SAFETY: opens relation and creates view MemoryContext under SIFT_HOST_TRY.
-            let view_cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
-                sift_ks_open_rel_try(store, lock, &mut rel, output, err)
-            })?;
-            let ks = Box::into_raw(Box::new(RsKeyStore::new(rel, view_cx, epoch))).cast::<c_void>();
-            let mut eb2 = SiftErrBuf::zeroed();
-            // SAFETY: registers cleanup callback on `view_cx` so abort drops `RsKeyStore`.
-            let st2 = unsafe { sift_ks_own_view(view_cx, ks, sift_rs_ks_view_drop, &mut eb2) };
-            if st2 != SiftStatus::Ok {
-                // SAFETY: callback registration failed; drop Box and close relation.
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                let mut rel = ptr::null_mut();
+                let view_cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
+                    sift_ks_open_rel_try(store, lock, &mut rel, output, err)
+                })?;
+                let ks =
+                    Box::into_raw(Box::new(RsKeyStore::new(rel, view_cx, epoch))).cast::<c_void>();
+                let mut eb2 = SiftErrBuf::zeroed();
+                let st2 = sift_ks_own_view(view_cx, ks, sift_rs_ks_view_drop, &mut eb2);
+                if st2 != SiftStatus::Ok {
                     sift_rs_ks_view_drop(ks);
                     let mut eb3 = SiftErrBuf::zeroed();
                     let _ = sift_ks_close_rel_try(rel, view_cx, &mut eb3);
+
+                    return Err(err_from_buf(st2, &eb2));
                 }
-                return Err(err_from_buf(st2, &eb2));
-            }
-            // SAFETY: `out` is writable.
-            unsafe { *out = ks };
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+                *out = ks;
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 
@@ -314,28 +311,27 @@ pub unsafe fn sift_rs_ks_find_code(
     len: u32,
     code_out: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ks_ptr` is a valid `RsKeyStore`.
-    let ks = unsafe { &mut *ks_ptr.cast::<RsKeyStore>() };
-    if !ks.has_runs {
-        let snap = refresh_view(ks)?;
-        // SAFETY: frees snapshot.
-        unsafe { sift_ks_dir_free(snap.snap) };
-    }
-    let nruns = ks.runs.len();
-    let mut found = -1i64;
-    for i in (0..nruns).rev() {
-        let e = ks.runs[i];
-        let d = load_run(ks, &e)?;
-        // SAFETY: `d` is valid.
-        let code = unsafe { sift_cdict_find_ordered(d, s, len) };
-        if code >= 0 {
-            found = (e.sum_dl + code as u64) as i64;
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ks = &mut *ks_ptr.cast::<RsKeyStore>();
+        if !ks.has_runs {
+            let snap = refresh_view(ks)?;
+            sift_ks_dir_free(snap.snap);
         }
+        let nruns = ks.runs.len();
+        let mut found = -1i64;
+        for i in (0..nruns).rev() {
+            let e = ks.runs[i];
+            let d = load_run(ks, &e)?;
+            let code = sift_cdict_find_ordered(d, s, len);
+            if code >= 0 {
+                found = (e.sum_dl + code as u64) as i64;
+                break;
+            }
+        }
+        *code_out = found;
+        Ok(())
     }
-    // SAFETY: `code_out` is writable.
-    unsafe { *code_out = found };
-    Ok(())
 }
 
 /// # Safety
@@ -353,94 +349,77 @@ pub unsafe extern "C" fn sift_rs_ks_word_codes(
     room_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: `ks_ptr` is a valid `RsKeyStore`.
-            let ks = unsafe { &mut *ks_ptr.cast::<RsKeyStore>() };
-            let nw = nwords as usize;
-            // SAFETY: `words` holds `nwords` entries.
-            let word_slice = unsafe { opt_slice(words, nw) };
-            let mut matched = vec![false; nw];
-            let mut hits = 0u32;
-            // SAFETY: queries `sift_test_member_hash_bits` (0 in non-testing builds).
-            let bits = unsafe { sift_ks_member_hash_bits() };
-            let mut room = true;
-            // SAFETY: increments backend visit counter.
-            unsafe { sift_ks_visit(KS_VISIT_WORD_CODES) };
-            if !ks.has_runs {
-                let snap = refresh_view(ks)?;
-                // SAFETY: frees snapshot.
-                unsafe { sift_ks_dir_free(snap.snap) };
-            }
-            let nruns = ks.runs.len();
-            for i in 0..nruns {
-                if !room || nw == 0 {
-                    break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                let ks = &mut *ks_ptr.cast::<RsKeyStore>();
+                let nw = nwords as usize;
+                let word_slice = opt_slice(words, nw);
+                let mut matched = vec![false; nw];
+                let mut hits = 0u32;
+                let bits = sift_ks_member_hash_bits();
+                let mut room = true;
+                sift_ks_visit(KS_VISIT_WORD_CODES);
+                if !ks.has_runs {
+                    let snap = refresh_view(ks)?;
+                    sift_ks_dir_free(snap.snap);
                 }
-                let e = ks.runs[i];
-                let d = load_run(ks, &e)?;
-                let mut info = CDictInfo {
-                    mcxt: ptr::null_mut(),
-                    n: 0,
-                    stored_order: false,
-                    nbytes: 0,
-                };
-                // SAFETY: reads `d->mcxt` and `d->n`.
-                unsafe { sift_ks_cdict_info(d, &mut info) };
-                let cap_slots = word_slot_capacity(info.n);
-                let bytes = cap_slots * size_of::<u32>();
+                let nruns = ks.runs.len();
+                for i in 0..nruns {
+                    if !room || nw == 0 {
+                        break;
+                    }
+                    let e = ks.runs[i];
+                    let d = load_run(ks, &e)?;
+                    let mut info = CDictInfo {
+                        mcxt: ptr::null_mut(),
+                        n: 0,
+                        stored_order: false,
+                        nbytes: 0,
+                    };
+                    sift_ks_cdict_info(d, &mut info);
+                    let cap_slots = word_slot_capacity(info.n);
+                    let bytes = cap_slots * size_of::<u32>();
 
-                let pinned = ks.pinned_words();
-                let (mut slots, cached_bits) = pinned.unwrap_or((ptr::null_mut(), 0));
-                let mut kept_in_pin = pinned.is_some() && !slots.is_null() && cached_bits == bits;
-                let dict_hash = |c: u32| -> u64 {
-                    let mut slen = 0u32;
-                    // SAFETY: `d` is valid and `c < info.n`.
-                    unsafe {
+                    let pinned = ks.pinned_words();
+                    let (mut slots, cached_bits) = pinned.unwrap_or((ptr::null_mut(), 0));
+                    let mut kept_in_pin =
+                        pinned.is_some() && !slots.is_null() && cached_bits == bits;
+                    let dict_hash = |c: u32| -> u64 {
+                        let mut slen = 0u32;
+
                         let s = sift_cdict_str(d, c, &mut slen);
                         sift_member_hash_bytes(s, slen)
-                    }
-                };
-                if !kept_in_pin {
-                    // SAFETY: checks backend cache room.
-                    let keep = pinned.is_some() && (!slots.is_null() || sift_cache_room(bytes));
-                    if !slots.is_null() {
-                        // SAFETY: zeroes existing table of `cap_slots` u32s.
-                        unsafe { opt_slice_mut(slots, cap_slots).fill(0) };
-                    } else {
-                        let target_cx = if keep { info.mcxt } else { ptr::null_mut() };
-                        // SAFETY: allocates open-addressed slot array in PG context.
-                        slots = unsafe { pg_alloc(target_cx, bytes, true) }?.cast::<u32>();
-                    }
-                    // SAFETY: `slots` holds `cap_slots` writable u32s.
-                    build_word_slots(
-                        unsafe { opt_slice_mut(slots, cap_slots) },
-                        info.n,
-                        dict_hash,
-                    );
-                    if keep {
-                        // SAFETY: resyncs cache budget and commits.
-                        if unsafe { sift_ks_cache_resync_commit(info.mcxt) } {
-                            ks.set_pinned_words(slots, bits);
-                            kept_in_pin = true;
+                    };
+                    if !kept_in_pin {
+                        let keep = pinned.is_some() && (!slots.is_null() || sift_cache_room(bytes));
+                        if !slots.is_null() {
+                            opt_slice_mut(slots, cap_slots).fill(0);
                         } else {
-                            ks.set_pinned_words(ptr::null_mut(), 0);
+                            let target_cx = if keep { info.mcxt } else { ptr::null_mut() };
+                            slots = pg_alloc(target_cx, bytes, true)?.cast::<u32>();
+                        }
+                        build_word_slots(opt_slice_mut(slots, cap_slots), info.n, dict_hash);
+                        if keep {
+                            if sift_ks_cache_resync_commit(info.mcxt) {
+                                ks.set_pinned_words(slots, bits);
+                                kept_in_pin = true;
+                            } else {
+                                ks.set_pinned_words(ptr::null_mut(), 0);
+                            }
                         }
                     }
-                }
 
-                // SAFETY: `slots` holds `cap_slots` readable u32s.
-                let slots_sl = unsafe { opt_slice(slots, cap_slots) };
-                let probe_res = probe_word_slots(
-                    slots_sl,
-                    e.sum_dl,
-                    word_slice,
-                    &mut matched,
-                    &mut hits,
-                    dict_hash,
-                    |global_code| -> Result<bool, sift_host::SiftError> {
-                        // SAFETY: output counters and buffer pointers are valid.
-                        unsafe {
+                    let slots_sl = opt_slice(slots, cap_slots);
+                    let probe_res = probe_word_slots(
+                        slots_sl,
+                        e.sum_dl,
+                        word_slice,
+                        &mut matched,
+                        &mut hits,
+                        dict_hash,
+                        |global_code| -> Result<bool, sift_host::SiftError> {
                             let nout = *nout_ptr;
                             if nout >= limit {
                                 return Ok(false);
@@ -462,26 +441,25 @@ pub unsafe extern "C" fn sift_rs_ks_word_codes(
                             }
                             *(*out_ptr).add(nout as usize) = global_code;
                             *nout_ptr = nout + 1;
-                        }
-                        Ok(true)
-                    },
-                );
-                if !kept_in_pin {
-                    // SAFETY: frees temporary uncached `slots`.
-                    unsafe { pg_free(slots) };
+
+                            Ok(true)
+                        },
+                    );
+                    if !kept_in_pin {
+                        pg_free(slots);
+                    }
+                    if !probe_res? {
+                        room = false;
+                    }
                 }
-                if !probe_res? {
-                    room = false;
-                }
-            }
-            // SAFETY: output pointers are valid.
-            unsafe {
+
                 *all_matched_out = hits == nwords;
                 *room_out = room;
-            }
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 

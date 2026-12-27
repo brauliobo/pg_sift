@@ -107,48 +107,56 @@ pub(super) unsafe fn refresh_parts_in_cx(
     out_ptr: *mut *mut crate::scope::store::structs::CScopeParts,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mr = unsafe { &*mr_ptr.cast::<CManifestRead>() };
-    let old = unsafe { &*old_ptr };
-    let mr_parts: u32 = (0..mr.n.max(0) as usize)
-        .map(|k| unsafe { (*mr.entries.add(k)).nparts })
-        .sum();
-    let nadded = if diff_ptr.is_null() {
-        0
-    } else {
-        unsafe { (*diff_ptr).nadded }
-    };
-    let scap = (mr_parts + old.hdr.nparts + nadded) as i32;
-    let mut p_ptr = ptr::null_mut();
-    crate::try_status!(unsafe {
-        sift_pg_scan_parts_new(rel, st, h.cast(), cfg, sn, pm, scap, &mut p_ptr, err)
-    });
-    let iv3 = is_native_v3(old);
-    let mut named = CGenMap {
-        gen_arr: ptr::null_mut(),
-        val_arr: ptr::null_mut(),
-        mask: 0,
-        _pad: 0,
-    };
-    let mut v3i: CV3RunIndex = unsafe { core::mem::zeroed() };
-    let mut md = ptr::null_mut();
-    let (mut lr, mut lp, mut zp) = (0u64, mr.n as u32, 0u32);
-    if iv3 {
-        let mut fp: Vec<u64> = Vec::new();
-        if !diff_ptr.is_null() {
-            let df = unsafe { &*diff_ptr };
-            for i in 0..(df.nadded as usize) {
-                fp.push(unsafe { (*df.added.cast::<CScopeNewPart>().add(i)).part_id });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mr = &*mr_ptr.cast::<CManifestRead>();
+        let old = &*old_ptr;
+        let mr_parts: u32 = (0..mr.n.max(0) as usize)
+            .map(|k| (*mr.entries.add(k)).nparts)
+            .sum();
+        let nadded = if diff_ptr.is_null() {
+            0
+        } else {
+            (*diff_ptr).nadded
+        };
+        let scap = (mr_parts + old.hdr.nparts + nadded) as i32;
+        let mut p_ptr = ptr::null_mut();
+        crate::try_status!(sift_pg_scan_parts_new(
+            rel,
+            st,
+            h.cast(),
+            cfg,
+            sn,
+            pm,
+            scap,
+            &mut p_ptr,
+            err
+        ));
+        let iv3 = is_native_v3(old);
+        let mut named = CGenMap {
+            gen_arr: ptr::null_mut(),
+            val_arr: ptr::null_mut(),
+            mask: 0,
+            _pad: 0,
+        };
+        let mut v3i: CV3RunIndex = core::mem::zeroed();
+        let mut md = ptr::null_mut();
+        let (mut lr, mut lp, mut zp) = (0u64, mr.n as u32, 0u32);
+        if iv3 {
+            let mut fp: Vec<u64> = Vec::new();
+            if !diff_ptr.is_null() {
+                let df = &*diff_ptr;
+                for i in 0..(df.nadded as usize) {
+                    fp.push((*df.added.cast::<CScopeNewPart>().add(i)).part_id);
+                }
+                for i in 0..(df.nabsorbing as usize) {
+                    fp.push(*df.absorbing.add(i));
+                }
+                fp.sort_unstable();
+                fp.dedup();
             }
-            for i in 0..(df.nabsorbing as usize) {
-                fp.push(unsafe { *df.absorbing.add(i) });
-            }
-            fp.sort_unstable();
-            fp.dedup();
-        }
-        let allow_lazy =
-            diff_ptr.is_null() || unsafe { !(*diff_ptr).partial && !(*diff_ptr).no_v3_skip };
-        crate::try_status!(unsafe {
-            sift_f2b_hook_v3_runs_build_run(
+            let allow_lazy = diff_ptr.is_null() || !(*diff_ptr).partial && !(*diff_ptr).no_v3_skip;
+            crate::try_status!(sift_f2b_hook_v3_runs_build_run(
                 old_ptr,
                 mr_ptr.cast(),
                 if fp.is_empty() {
@@ -164,106 +172,99 @@ pub(super) unsafe fn refresh_parts_in_cx(
                 &mut lp,
                 &mut zp,
                 err,
-            )
-        });
-    } else {
-        crate::try_status!(unsafe { sift_pg_meta_map(old_ptr, &mut named, err) });
-    }
-    let has_add = nadded > 0;
-    let mut abase: Vec<u64> = Vec::new();
-    let mut anext: Vec<u32> = Vec::new();
-    let mut ahead = CGenMap {
-        gen_arr: ptr::null_mut(),
-        val_arr: ptr::null_mut(),
-        mask: 0,
-        _pad: 0,
-    };
-    if has_add {
-        let df = unsafe { &*diff_ptr };
-        let mut nxt = old.hdr.total_granules;
-        abase.resize(nadded as usize, 0);
-        anext.resize(nadded as usize, u32::MAX);
-        crate::try_status!(unsafe { sift_pg_gen_map_init(&mut ahead, nadded.max(1), err) });
-        for i in 0..(nadded as usize) {
-            let np = unsafe { *df.added.cast::<CScopeNewPart>().add(i) };
-            if nxt > u64::from(u32::MAX) - u64::from(np.ngranules) {
-                return unsafe {
-                    sift_pg_limit_exceeded_err(
+            ));
+        } else {
+            crate::try_status!(sift_pg_meta_map(old_ptr, &mut named, err));
+        }
+        let has_add = nadded > 0;
+        let mut abase: Vec<u64> = Vec::new();
+        let mut anext: Vec<u32> = Vec::new();
+        let mut ahead = CGenMap {
+            gen_arr: ptr::null_mut(),
+            val_arr: ptr::null_mut(),
+            mask: 0,
+            _pad: 0,
+        };
+        if has_add {
+            let df = &*diff_ptr;
+            let mut nxt = old.hdr.total_granules;
+            abase.resize(nadded as usize, 0);
+            anext.resize(nadded as usize, u32::MAX);
+            crate::try_status!(sift_pg_gen_map_init(&mut ahead, nadded.max(1), err));
+            for i in 0..(nadded as usize) {
+                let np = *df.added.cast::<CScopeNewPart>().add(i);
+                if nxt > u64::from(u32::MAX) - u64::from(np.ngranules) {
+                    return sift_pg_limit_exceeded_err(
                         c"scope summary granule index exceeds limit".as_ptr(),
                         c"Rebuild the scope summary to compact granule indices.".as_ptr(),
                         err,
-                    )
-                };
+                    );
+                }
+                abase[i] = nxt;
+                nxt += u64::from(np.ngranules);
             }
-            abase[i] = nxt;
-            nxt += u64::from(np.ngranules);
+            for i in (0..(nadded as usize)).rev() {
+                let pg = (*df.added.cast::<CScopeNewPart>().add(i)).part_gen;
+                let mut pv = 0u32;
+                anext[i] = if sift_pg_gen_map_find((&raw const ahead).cast(), pg, &mut pv) {
+                    pv
+                } else {
+                    u32::MAX
+                };
+                sift_pg_gen_map_put(&mut ahead, pg, i as u32);
+            }
         }
-        for i in (0..(nadded as usize)).rev() {
-            let pg = unsafe { (*df.added.cast::<CScopeNewPart>().add(i)).part_gen };
-            let mut pv = 0u32;
-            anext[i] = if unsafe { sift_pg_gen_map_find((&raw const ahead).cast(), pg, &mut pv) } {
-                pv
-            } else {
-                u32::MAX
-            };
-            unsafe { sift_pg_gen_map_put(&mut ahead, pg, i as u32) };
-        }
-    }
-    Phase::RefreshParts.visit();
-    #[cfg(feature = "testing")]
-    let (mut descriptors, mut visits) = (0, 0);
-    let nm_map: *const CGenMap = if iv3 {
-        &raw const v3i.head
-    } else {
-        &raw const named
-    };
-    for k in 0..mr.n.max(0) as usize {
-        if !md.is_null() && !unsafe { *md.add(k) } {
-            continue;
-        }
-        let e = unsafe { &*mr.entries.add(k) };
-        let mut pts = ptr::null_mut();
-        let mut np = 0i32;
-        crate::try_status!(unsafe { sift_pg_manifest_read_parts(rel, e, &mut pts, &mut np, err) });
-        Phase::RefreshManifestPart.visit();
+        Phase::RefreshParts.visit();
         #[cfg(feature = "testing")]
-        {
-            descriptors += np;
-        }
-        // SAFETY: `pts` covers the input range.
-        for pd in unsafe { sift_pg_base::guard::opt_slice(pts, np.max(0) as usize) } {
-            let at_wm = (old.hdr.flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;
-            if !at_wm {
+        let (mut descriptors, mut visits) = (0, 0);
+        let nm_map: *const CGenMap = if iv3 {
+            &raw const v3i.head
+        } else {
+            &raw const named
+        };
+        for k in 0..mr.n.max(0) as usize {
+            if !md.is_null() && !*md.add(k) {
                 continue;
             }
-            let (mut ng, mut nr) = (0u32, 0u64);
-            crate::try_status!(unsafe {
-                sift_f2b_hook_part_shape_run(
+            let e = &*mr.entries.add(k);
+            let mut pts = ptr::null_mut();
+            let mut np = 0i32;
+            crate::try_status!(sift_pg_manifest_read_parts(rel, e, &mut pts, &mut np, err));
+            Phase::RefreshManifestPart.visit();
+            #[cfg(feature = "testing")]
+            {
+                descriptors += np;
+            }
+            for pd in sift_pg_base::guard::opt_slice(pts, np.max(0) as usize) {
+                let at_wm = (old.hdr.flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;
+                if !at_wm {
+                    continue;
+                }
+                let (mut ng, mut nr) = (0u32, 0u64);
+                crate::try_status!(sift_f2b_hook_part_shape_run(
                     rel,
                     (pd as *const CSiftPartDesc).cast(),
                     e.part_id as u32,
                     &mut ng,
                     &mut nr,
                     err,
-                )
-            });
-            if ng == 0 {
-                continue;
-            }
-            let mut at = 0u32;
-            if unsafe { sift_pg_gen_map_find(nm_map.cast(), pd.part_gen, &mut at) } {
-                if iv3 {
-                    Phase::AddV3Slots.visit();
-                    let mut r = at;
-                    while r != u32::MAX {
-                        #[cfg(feature = "testing")]
-                        {
-                            visits += 1;
-                        }
-                        let rn = unsafe { *v3i.runs.add(r as usize) };
-                        let mut sl_ptr = ptr::null_mut();
-                        crate::try_status!(unsafe {
-                            sift_pg_scan_parts_add(
+                ));
+                if ng == 0 {
+                    continue;
+                }
+                let mut at = 0u32;
+                if sift_pg_gen_map_find(nm_map.cast(), pd.part_gen, &mut at) {
+                    if iv3 {
+                        Phase::AddV3Slots.visit();
+                        let mut r = at;
+                        while r != u32::MAX {
+                            #[cfg(feature = "testing")]
+                            {
+                                visits += 1;
+                            }
+                            let rn = *v3i.runs.add(r as usize);
+                            let mut sl_ptr = ptr::null_mut();
+                            crate::try_status!(sift_pg_scan_parts_add(
                                 p_ptr,
                                 pd,
                                 e.part_id,
@@ -271,19 +272,15 @@ pub(super) unsafe fn refresh_parts_in_cx(
                                 rn.granule_count,
                                 &mut sl_ptr,
                                 err,
-                            )
-                        });
-                        unsafe { (*sl_ptr.cast::<CScopeSlot>()).phys_first = rn.physical_first };
-                        r = unsafe { *v3i.next.add(r as usize) };
-                    }
-                } else {
-                    let mut pe = SiftScopePartMapEntryC::default();
-                    crate::try_status!(unsafe {
-                        sift_f2a_scope_part_at(old_ptr, at, &mut pe, err)
-                    });
-                    let mut sl_ptr = ptr::null_mut();
-                    crate::try_status!(unsafe {
-                        sift_pg_scan_parts_add(
+                            ));
+                            (*sl_ptr.cast::<CScopeSlot>()).phys_first = rn.physical_first;
+                            r = *v3i.next.add(r as usize);
+                        }
+                    } else {
+                        let mut pe = SiftScopePartMapEntryC::default();
+                        crate::try_status!(sift_f2a_scope_part_at(old_ptr, at, &mut pe, err));
+                        let mut sl_ptr = ptr::null_mut();
+                        crate::try_status!(sift_pg_scan_parts_add(
                             p_ptr,
                             pd,
                             e.part_id,
@@ -291,20 +288,17 @@ pub(super) unsafe fn refresh_parts_in_cx(
                             ng,
                             &mut sl_ptr,
                             err,
-                        )
-                    });
+                        ));
+                    }
                 }
-            }
-            if has_add
-                && unsafe { sift_pg_gen_map_find((&raw const ahead).cast(), pd.part_gen, &mut at) }
-            {
-                let df = unsafe { &*diff_ptr };
-                let mut i = at;
-                while i != u32::MAX {
-                    let ad = unsafe { *df.added.cast::<CScopeNewPart>().add(i as usize) };
-                    let mut sl_ptr = ptr::null_mut();
-                    crate::try_status!(unsafe {
-                        sift_pg_scan_parts_add(
+                if has_add && sift_pg_gen_map_find((&raw const ahead).cast(), pd.part_gen, &mut at)
+                {
+                    let df = &*diff_ptr;
+                    let mut i = at;
+                    while i != u32::MAX {
+                        let ad = *df.added.cast::<CScopeNewPart>().add(i as usize);
+                        let mut sl_ptr = ptr::null_mut();
+                        crate::try_status!(sift_pg_scan_parts_add(
                             p_ptr,
                             pd,
                             e.part_id,
@@ -312,37 +306,33 @@ pub(super) unsafe fn refresh_parts_in_cx(
                             ad.ngranules,
                             &mut sl_ptr,
                             err,
-                        )
-                    });
-                    unsafe { (*sl_ptr.cast::<CScopeSlot>()).phys_first = ad.phys_first };
-                    i = anext[i as usize];
+                        ));
+                        (*sl_ptr.cast::<CScopeSlot>()).phys_first = ad.phys_first;
+                        i = anext[i as usize];
+                    }
                 }
             }
+            sift_pg_base::guard::free_opt(pts);
         }
-        if !pts.is_null() {
-            unsafe { sift_host_free(pts) };
+        let p = &mut *p_ptr;
+        if p.n > 1 {
+            let sl = slice::from_raw_parts_mut(p.s, p.n as usize);
+            sl.sort_by_key(|s| s.base);
         }
-    }
-    let p = unsafe { &mut *p_ptr };
-    if p.n > 1 {
-        let sl = unsafe { slice::from_raw_parts_mut(p.s, p.n as usize) };
-        sl.sort_by_key(|s| s.base);
-    }
-    if zp > 0 {
-        let rs = unsafe {
-            sift_f2b_hook_v3_attach_lazy_run(p_ptr, old_ptr, mr_ptr.cast(), md, lr, scap, err)
-        };
-        if rs != SiftStatus::Ok {
-            return rs;
+        if zp > 0 {
+            let rs =
+                sift_f2b_hook_v3_attach_lazy_run(p_ptr, old_ptr, mr_ptr.cast(), md, lr, scap, err);
+            if rs != SiftStatus::Ok {
+                return rs;
+            }
+            md = ptr::null_mut();
         }
-        md = ptr::null_mut();
-    }
-    #[cfg(feature = "testing")]
-    debug1_str(&format!(
-        "scope refresh parts: partitions={} loaded={lp} lazy={zp} descriptors={descriptors} v3_run_visits={visits}",
-        mr.n
-    ));
-    unsafe {
+        #[cfg(feature = "testing")]
+        debug1_str(&format!(
+            "scope refresh parts: partitions={} loaded={lp} lazy={zp} descriptors={descriptors} v3_run_visits={visits}",
+            mr.n
+        ));
+
         if has_add {
             if !ahead.gen_arr.is_null() {
                 sift_host_free(ahead.gen_arr);
@@ -351,13 +341,12 @@ pub(super) unsafe fn refresh_parts_in_cx(
                 sift_host_free(ahead.val_arr);
             }
         }
-        if !md.is_null() {
-            sift_host_free(md);
-        }
+        sift_pg_base::guard::free_opt(md);
         if iv3 {
             sift_f2b_hook_v3_runs_free(&raw mut v3i);
         }
         *out_ptr = p_ptr;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }

@@ -77,15 +77,9 @@ pub(crate) unsafe fn sift_pg_w5a_col_map_info(
             &raw mut a_i2,
             &raw mut a_u1,
         );
-        if !phys_out.is_null() {
-            *phys_out = a_i1 as i32;
-        }
-        if !mode_out.is_null() {
-            *mode_out = a_i2 as i32;
-        }
-        if !missing_null_out.is_null() {
-            *missing_null_out = a_u1 != 0;
-        }
+        sift_pg_base::guard::write_opt(phys_out, a_i1 as i32);
+        sift_pg_base::guard::write_opt(mode_out, a_i2 as i32);
+        sift_pg_base::guard::write_opt(missing_null_out, a_u1 != 0);
     }
 }
 
@@ -118,7 +112,7 @@ pub(crate) unsafe fn sift_pg_col_def_is_present(d: *const c_void) -> bool {
 pub(crate) unsafe fn sift_pg_scope_njournals(sp: *const c_void) -> i32 {
     unsafe { super::pg_reads::sift_f2s_pg_scope_njournals(sp.cast_mut()) as i32 }
 }
-pub(crate) unsafe fn sift_pg_w4_pair_types(member: u32, key: u32) -> bool {
+pub(crate) fn sift_pg_w4_pair_types(member: u32, key: u32) -> bool {
     unsafe { super::pg_reads::sift_f2s_pg_f2s_int_type(u64::from(member), u64::from(key)) != 0 }
 }
 pub(crate) unsafe fn sift_pg_w4_preagg_dv_current<R>(
@@ -223,7 +217,7 @@ pub(crate) unsafe fn sift_pg_w6b_buffile_close(f: *mut *mut sift_abi::HostBufFil
 pub(crate) unsafe fn sift_pg_w6b_buffile_delete_fs(fs: *mut c_void, name: *const c_char) {
     unsafe { super::pg_reads::sift_f2s_pg_buf_file_delete_file_set(fs, name.cast_mut().cast()) };
 }
-pub(crate) unsafe fn sift_pg_file_close(f: i32) {
+pub(crate) fn sift_pg_file_close(f: i32) {
     unsafe { super::pg_reads::sift_f2s_pg_file_close(i64::from(f)) };
 }
 pub(crate) unsafe fn sift_pg_mc_spans_release(sp_buf: *mut c_void) {
@@ -305,7 +299,7 @@ pub(crate) unsafe fn sift_pg_readiness_env(
         *scid = a_u7 as u32;
     }
 }
-pub(crate) unsafe fn sift_pg_w6a_plan_memo_ctx(
+pub(crate) fn sift_pg_w6a_plan_memo_ctx(
     plan_out: &mut u64,
     inval_out: &mut u64,
     cid_out: &mut u32,
@@ -340,13 +334,13 @@ pub(crate) unsafe fn sift_pg_xs_explain_info(
         *is_text_out = a_u2 != 0;
     }
 }
-pub(crate) unsafe fn sift_pg_probe_register_syscache() {
+pub(crate) fn sift_pg_probe_register_syscache() {
     unsafe { super::pg_reads::sift_f2s_pg_syscache_register() };
 }
-pub(crate) unsafe fn sift_pg_unnamed_register() {
+pub(crate) fn sift_pg_unnamed_register() {
     unsafe { super::pg_reads::sift_f2s_pg_xact_callback_unnamed_register() };
 }
-pub(crate) unsafe fn sift_pg_unnamed_xact_touch() {
+pub(crate) fn sift_pg_unnamed_xact_touch() {
     unsafe { super::pg_reads::sift_f2s_pg_xact_touch_unnamed_xact_touch() };
 }
 pub(crate) unsafe fn sift_pg_unnamed_rel_info(
@@ -360,19 +354,19 @@ pub(crate) unsafe fn sift_pg_unnamed_rel_info(
         *subid_out = a_u1 as u32;
     }
 }
-pub(crate) unsafe fn sift_pg_bridge_register_cbs() {
+pub(crate) fn sift_pg_bridge_register_cbs() {
     unsafe { super::pg_reads::sift_f2s_pg_xact_callback_bridge_register_cbs() };
 }
-pub(crate) unsafe fn sift_pg_bridge_unpin_lockrel(lock_rel: u64) {
+pub(crate) fn sift_pg_bridge_unpin_lockrel(lock_rel: u64) {
     unsafe { super::pg_reads::sift_f2s_pg_horizon_vacuum_read_end_lockrel(lock_rel) };
 }
-pub(crate) unsafe fn sift_pg_w6a_bridge_register_exit() {
+pub(crate) fn sift_pg_w6a_bridge_register_exit() {
     unsafe { super::pg_reads::sift_f2s_pg_shm_register_before_exit_w6a_bridge_register_exit() };
 }
-pub(crate) unsafe fn sift_pg_w6a_bridge_register_xact() {
+pub(crate) fn sift_pg_w6a_bridge_register_xact() {
     let _ = unsafe { super::pg_reads::sift_f2s_pg_xact_touch_w6a_bridge_register_xact() };
 }
-pub(crate) unsafe fn sift_pg_w6b_par_worker_reg_exit() {
+pub(crate) fn sift_pg_w6b_par_worker_reg_exit() {
     unsafe { super::pg_reads::sift_f2s_pg_shm_register_before_exit_w6b_par_worker_reg_exit() };
 }
 pub(crate) unsafe fn sift_pg_w6b_pool_detach_register(
@@ -388,7 +382,7 @@ pub(crate) unsafe fn sift_pg_w6b_sfs_init(sfs: *mut c_void, ldr: *mut c_void) {
 pub(crate) unsafe fn sift_pg_w6b_sfs_attach(sfs: *mut c_void, seg: *mut c_void) {
     unsafe { super::pg_reads::sift_f2s_pg_shared_file_set_attach(sfs, seg) };
 }
-pub(crate) unsafe fn sift_pg_w6a_bridge_shm_cached() -> *mut c_void {
+pub(crate) fn sift_pg_w6a_bridge_shm_cached() -> *mut c_void {
     let mut a_p0 = core::ptr::null_mut();
     unsafe {
         super::pg_reads::sift_f2s_pg_w6a_bridge_payload(&raw mut a_p0);
@@ -398,7 +392,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_shm_cached() -> *mut c_void {
 pub(crate) unsafe fn sift_pg_w6a_bridge_stripe(loc: *const CRelFileLocator) -> i32 {
     unsafe { super::pg_reads::sift_f2s_pg_w6a_bridge_stripe(loc.cast_mut().cast()) as i32 }
 }
-pub(crate) unsafe fn sift_pg_w6a_bridge_lock(stripe: i32, exclusive: bool, raw_lwlock: bool) {
+pub(crate) fn sift_pg_w6a_bridge_lock(stripe: i32, exclusive: bool, raw_lwlock: bool) {
     unsafe {
         super::pg_reads::sift_f2s_pg_f2s_bridge_lock_acquire(
             i64::from(stripe),
@@ -407,15 +401,15 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_lock(stripe: i32, exclusive: bool, raw_l
         )
     };
 }
-pub(crate) unsafe fn sift_pg_w6a_bridge_unlock(stripe: i32, raw_lwlock: bool) {
+pub(crate) fn sift_pg_w6a_bridge_unlock(stripe: i32, raw_lwlock: bool) {
     unsafe {
         super::pg_reads::sift_f2s_pg_lwlock_release(i64::from(stripe), u64::from(raw_lwlock))
     };
 }
-pub(crate) unsafe fn sift_pg_w6a_bridge_cv_prepare(stripe: i32) {
+pub(crate) fn sift_pg_w6a_bridge_cv_prepare(stripe: i32) {
     unsafe { super::pg_reads::sift_f2s_pg_condition_variable_prepare_to_sleep(i64::from(stripe)) };
 }
-pub(crate) unsafe fn sift_pg_w6a_bridge_cv_sleep(stripe: i32, ms: i32) {
+pub(crate) fn sift_pg_w6a_bridge_cv_sleep(stripe: i32, ms: i32) {
     unsafe {
         super::pg_reads::sift_f2s_pg_condition_variable_timed_sleep(
             i64::from(stripe),
@@ -423,10 +417,10 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_cv_sleep(stripe: i32, ms: i32) {
         )
     };
 }
-pub(crate) unsafe fn sift_pg_w6a_bridge_cv_cancel() {
+pub(crate) fn sift_pg_w6a_bridge_cv_cancel() {
     unsafe { super::pg_reads::sift_f2s_pg_condition_variable_cancel_sleep() };
 }
-pub(crate) unsafe fn sift_pg_w6a_bridge_cv_broadcast(stripe: i32) {
+pub(crate) fn sift_pg_w6a_bridge_cv_broadcast(stripe: i32) {
     unsafe { super::pg_reads::sift_f2s_pg_condition_variable_broadcast(i64::from(stripe)) };
 }
 pub(crate) unsafe fn sift_pg_lineage_lock_try(rel: *mut HostRel) -> bool {
@@ -444,10 +438,10 @@ pub(crate) unsafe fn sift_pg_w6a_unlock_heap(heap_oid: u32, heap: *mut HostRel, 
         )
     };
 }
-pub(crate) unsafe fn sift_pg_w6b_scan_progress(blocks: u64, rows: u64) {
+pub(crate) fn sift_pg_w6b_scan_progress(blocks: u64, rows: u64) {
     let _ = unsafe { super::pg_reads::sift_f2s_pg_w6b_scan_progress(blocks, rows) };
 }
-pub(crate) unsafe fn sift_pg_w6b_granule_progress(rows: u32, blocks: u64, report: bool) {
+pub(crate) fn sift_pg_w6b_granule_progress(rows: u32, blocks: u64, report: bool) {
     let _ = unsafe {
         super::pg_reads::sift_f2s_pg_progress_build_rows(u64::from(rows), blocks, u64::from(report))
     };
@@ -455,7 +449,7 @@ pub(crate) unsafe fn sift_pg_w6b_granule_progress(rows: u32, blocks: u64, report
 pub(crate) unsafe fn sift_pg_w6b_progress_incr_part_done(heap: *mut HostRel) {
     unsafe { super::pg_reads::sift_f2s_pg_pgstat_progress_incr_param(heap.cast()) };
 }
-pub(crate) unsafe fn sift_pg_w6b_progress_par_incr_part() {
+pub(crate) fn sift_pg_w6b_progress_par_incr_part() {
     unsafe { super::pg_reads::sift_f2s_pg_pgstat_progress_parallel_incr_param() };
 }
 pub(crate) unsafe fn sift_pg_w6b_progress_set_parts_total(

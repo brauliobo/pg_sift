@@ -48,18 +48,18 @@ pub fn sift_rowlock_area_mapped() -> bool {
 /// # Safety
 /// `t` must be a valid `SiftRowLockTable *`.
 pub unsafe fn sift_rowlock_stripe_acquire(t: *mut c_void, si: c_int, mode: c_int) {
-    // SAFETY: acquires stripe lock and inspects `overflow` under lock; releases to map DSA if needed.
-    let need_map = unsafe {
-        sift_r3_ovf_stripe_lwlock(t, si, mode, true);
-        let v = read_stripe_view(t, si);
-        OVF_AREA.get().is_null() && *v.overflow != 0 && IsTransactionState()
-    };
-    if need_map {
-        // SAFETY: releases stripe lock before mapping DSA, then re-acquires.
-        unsafe { sift_r3_ovf_stripe_lwlock(t, si, mode, false) };
-        let _ = ensure_area(t, false);
-        // SAFETY: re-acquires stripe LWLock.
-        unsafe { sift_r3_ovf_stripe_lwlock(t, si, mode, true) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let need_map = {
+            sift_r3_ovf_stripe_lwlock(t, si, mode, true);
+            let v = read_stripe_view(t, si);
+            OVF_AREA.get().is_null() && *v.overflow != 0 && IsTransactionState()
+        };
+        if need_map {
+            sift_r3_ovf_stripe_lwlock(t, si, mode, false);
+            let _ = ensure_area(t, false);
+            sift_r3_ovf_stripe_lwlock(t, si, mode, true);
+        }
     }
 }
 
@@ -744,26 +744,23 @@ pub unsafe extern "C" fn sift_tbl_test_rowlock_stats_run(
     out_chunks: *mut i64,
     out_chunks_out: *mut i64,
 ) {
-    let rows = crate::lock::esc::sift_lock_shm_attach();
-    let mut in_table = 0i64;
-    let mut in_chunks = 0i64;
-    let mut chunks_out = 0i64;
-    if !rows.is_null() {
-        for si in 0..256 {
-            // SAFETY: acquires/releases stripe lock in LW_SHARED (1) and counts entries.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rows = crate::lock::esc::sift_lock_shm_attach();
+        let mut in_table = 0i64;
+        let mut in_chunks = 0i64;
+        let mut chunks_out = 0i64;
+        if !rows.is_null() {
+            for si in 0..256 {
                 sift_rowlock_stripe_acquire(rows, si, 1);
                 let c = sift_rowlock_count(rows, si);
                 sift_r3_ovf_stripe_lwlock(rows, si, 1, false);
                 in_table += c.in_table as i64;
                 in_chunks += c.in_chunks as i64;
             }
+            chunks_out = i64::from(sift_r3_ovf_chunks_out_read(rows));
         }
-        // SAFETY: reads atomic `chunks_out` from mapped `SiftRowLockTable`.
-        chunks_out = i64::from(unsafe { sift_r3_ovf_chunks_out_read(rows) });
-    }
-    // SAFETY: caller provides writable output pointers.
-    unsafe {
+
         *out_table = in_table;
         *out_chunks = in_chunks;
         *out_chunks_out = chunks_out;

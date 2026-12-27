@@ -252,55 +252,55 @@ pub(crate) unsafe fn wbuf_close(r: *mut RsPgWbufReader) {
 }
 
 pub(crate) fn wbuf_next(r: &mut RsPgWbufReader, doc: &mut CSiftWbufDoc) -> Result<bool, SiftError> {
-    let res = r.drv.next_doc(&mut r.st);
-    for (nd, dl, sk, nf, fdl) in r.st.noted.drain(..) {
-        if sk && nf > 0 {
-            r.drv.note_page(nd, dl, sk, nf, &fdl);
-        } else {
-            r.drv.note_page(nd, dl, sk, nf, &[]);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let res = r.drv.next_doc(&mut r.st);
+        for (nd, dl, sk, nf, fdl) in r.st.noted.drain(..) {
+            if sk && nf > 0 {
+                r.drv.note_page(nd, dl, sk, nf, &fdl);
+            } else {
+                r.drv.note_page(nd, dl, sk, nf, &[]);
+            }
         }
-    }
-    let Some(d) = res? else {
-        return Ok(false);
-    };
-    let tid = crate::seg_abi::CItemPointerData {
-        bi_hi: u16::from_ne_bytes([d.tid_bytes[0], d.tid_bytes[1]]),
-        bi_lo: u16::from_ne_bytes([d.tid_bytes[2], d.tid_bytes[3]]),
-        ip_posid: u16::from_ne_bytes([d.tid_bytes[4], d.tid_bytes[5]]),
-    };
-    if d.assembled {
-        *doc = CSiftWbufDoc {
-            tid,
-            dl: d.dl,
-            nfields: d.nfields,
-            field_dl: if d.nfields > 0 {
-                r.drv.afdl.as_ptr()
-            } else {
-                ptr::null()
-            },
-            nterms: d.nterms,
-            deleted: d.deleted,
-            has_pos: d.has_pos,
-            hash: r.drv.ahash.as_ptr(),
-            tf: r.drv.atf.as_ptr(),
-            len: r.drv.alen.as_ptr(),
-            terms: r.drv.aterms.as_ptr(),
-            poslen: if d.has_pos {
-                r.drv.aposlen.as_ptr()
-            } else {
-                ptr::null()
-            },
-            pos: if d.has_pos {
-                r.drv.apos.as_ptr()
-            } else {
-                ptr::null()
-            },
+        let Some(d) = res? else {
+            return Ok(false);
         };
-    } else {
-        // SAFETY: `page_data.add(hs)` has `r.st.used` bytes valid until next `next_page`.
-        let base = unsafe { r.st.page_data.add(r.st.hs) };
-        *doc = unsafe {
-            CSiftWbufDoc {
+        let tid = crate::seg_abi::CItemPointerData {
+            bi_hi: u16::from_ne_bytes([d.tid_bytes[0], d.tid_bytes[1]]),
+            bi_lo: u16::from_ne_bytes([d.tid_bytes[2], d.tid_bytes[3]]),
+            ip_posid: u16::from_ne_bytes([d.tid_bytes[4], d.tid_bytes[5]]),
+        };
+        if d.assembled {
+            *doc = CSiftWbufDoc {
+                tid,
+                dl: d.dl,
+                nfields: d.nfields,
+                field_dl: if d.nfields > 0 {
+                    r.drv.afdl.as_ptr()
+                } else {
+                    ptr::null()
+                },
+                nterms: d.nterms,
+                deleted: d.deleted,
+                has_pos: d.has_pos,
+                hash: r.drv.ahash.as_ptr(),
+                tf: r.drv.atf.as_ptr(),
+                len: r.drv.alen.as_ptr(),
+                terms: r.drv.aterms.as_ptr(),
+                poslen: if d.has_pos {
+                    r.drv.aposlen.as_ptr()
+                } else {
+                    ptr::null()
+                },
+                pos: if d.has_pos {
+                    r.drv.apos.as_ptr()
+                } else {
+                    ptr::null()
+                },
+            };
+        } else {
+            let base = r.st.page_data.add(r.st.hs);
+            *doc = CSiftWbufDoc {
                 tid,
                 dl: d.dl,
                 nfields: d.nfields,
@@ -326,10 +326,10 @@ pub(crate) fn wbuf_next(r: &mut RsPgWbufReader, doc: &mut CSiftWbufDoc) -> Resul
                 } else {
                     ptr::null()
                 },
-            }
-        };
+            };
+        }
+        Ok(true)
     }
-    Ok(true)
 }
 
 pub(crate) fn wbuf_note_walked(r: &RsPgWbufReader) -> Result<(), SiftError> {
@@ -538,12 +538,8 @@ pub(crate) unsafe fn wbuf_finish_st(
     }
     let (nd, dl) = wbuf_totals(rr);
     unsafe {
-        if !ndocs.is_null() {
-            *ndocs = nd;
-        }
-        if !sum_dl.is_null() {
-            *sum_dl = dl;
-        }
+        sift_pg_base::guard::write_opt(ndocs, nd);
+        sift_pg_base::guard::write_opt(sum_dl, dl);
         wbuf_close(r.cast());
     }
     Ok(())

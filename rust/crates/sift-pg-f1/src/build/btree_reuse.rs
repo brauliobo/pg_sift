@@ -175,7 +175,7 @@ unsafe fn colb_old_open(
                 let mut nin = 0;
                 let mut nbuf = 0;
                 let mut why = ptr::null();
-                let next_xid = unsafe { xid_op(3)? };
+                let next_xid = xid_op(3)?;
                 let env = unsafe { build_env_info() };
                 let same_leaves_cb: unsafe extern "C" fn(
                     *const SiftColSchema,
@@ -302,31 +302,32 @@ unsafe fn colb_old_build(
     index: *mut HostRel,
     o: &mut ColOld,
 ) -> Result<*mut c_void, SiftError> {
-    let cx = unsafe { mcxt_create(cur_mcxt(), c"sift_col from-index", false)? };
-    let caller = unsafe { mcxt_switch(cx) };
-    let res = (|| -> Result<*mut c_void, SiftError> {
-        let mut mt = SiftMemTrackerC::default();
-        unsafe { pg_mem_init_sub(&mut mt, c"col_from_index", cx, pg_mem_budget(1))? };
-        let cr = unsafe { col_rel_info(index, cx)? };
-        #[cfg(feature = "testing")]
-        if crate::build::sift_test_col_from_index_mutant.load(Ordering::Relaxed) == 1 {
-            o.buffers.clear();
-        }
-        let n_base = o.in_segs.len();
-        let n_bufs = o.buffers.len();
-        let mut in_arr: Vec<SiftSegEntry> =
-            vec![unsafe { core::mem::zeroed() }; (n_base + n_bufs).max(1)];
-        for i in 0..n_base {
-            in_arr[i] = o.in_segs[i];
-        }
-        let mut nin = n_base as c_int;
-        let mut wt: *mut c_void = ptr::null_mut();
-        let mut rel = ptr::null_mut();
-        let mut nrel = 0;
-        unsafe { sift_rs_colb_init_meta(index, false) }?;
-        if n_bufs > 0 {
-            wt = unsafe { pg_wt_begin(index, SIFT_WRITE_SHARED)? };
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cx = mcxt_create(cur_mcxt(), c"sift_col from-index", false)?;
+        let caller = mcxt_switch(cx);
+        let res = (|| -> Result<*mut c_void, SiftError> {
+            let mut mt = SiftMemTrackerC::default();
+            pg_mem_init_sub(&mut mt, c"col_from_index", cx, pg_mem_budget(1))?;
+            let cr = col_rel_info(index, cx)?;
+            #[cfg(feature = "testing")]
+            if crate::build::sift_test_col_from_index_mutant.load(Ordering::Relaxed) == 1 {
+                o.buffers.clear();
+            }
+            let n_base = o.in_segs.len();
+            let n_bufs = o.buffers.len();
+            let mut in_arr: Vec<SiftSegEntry> = vec![core::mem::zeroed(); (n_base + n_bufs).max(1)];
+            for i in 0..n_base {
+                in_arr[i] = o.in_segs[i];
+            }
+            let mut nin = n_base as c_int;
+            let mut wt: *mut c_void = ptr::null_mut();
+            let mut rel = ptr::null_mut();
+            let mut nrel = 0;
+            sift_rs_colb_init_meta(index, false)?;
+            if n_bufs > 0 {
+                wt = pg_wt_begin(index, SIFT_WRITE_SHARED)?;
+
                 sift_rs_colb_old_build_bufs(
                     index,
                     o.view,
@@ -349,44 +350,40 @@ unsafe fn colb_old_build(
                     rs_ob_set_xstamp,
                     &mut rel,
                     &mut nrel,
-                )
-            }?;
-        }
-        let rmf = unsafe {
-            pg::col_merge_from(
+                )?;
+            }
+            let rmf = pg::col_merge_from(
                 index.cast(),
                 o.view,
                 in_arr.as_mut_ptr().cast(),
                 nin,
                 n_base as i32,
-            )
-        }?;
-        let (out_segs, nout) = (rmf.0.cast::<SiftSegEntry>(), rmf.1);
-        if !wt.is_null() {
-            unsafe {
+            )?;
+            let (out_segs, nout) = (rmf.0.cast::<SiftSegEntry>(), rmf.1);
+            if !wt.is_null() {
                 pg::wt_release(wt, rel.cast(), nrel)?;
                 pg_wt_finish(wt)?;
             }
-        }
-        let mut rows = 0.0f64;
-        for i in 0..nin as usize {
-            rows += in_arr[i].ndocs as f64;
-        }
-        unsafe { sift_rs_colb_publish(index, out_segs, nout, false) }?;
-        let rh = unsafe { pg::get_heapam_table_am_routine(heap) };
-        let heap_tuples = if rh.3 >= 0.0 { rh.3 } else { rows };
-        unsafe { pg_mem_assert_within(&mut mt)? };
-        unsafe { mcxt_switch(caller) };
-        let rres = unsafe { pg::build_alloc(heap_tuples, rows) }?;
-        #[cfg(feature = "testing")]
-        crate::build::sift_test_col_from_index_used.store(1, Ordering::Relaxed);
-        Ok(rres)
-    })();
-    unsafe {
+            let mut rows = 0.0f64;
+            for i in 0..nin as usize {
+                rows += in_arr[i].ndocs as f64;
+            }
+            sift_rs_colb_publish(index, out_segs, nout, false)?;
+            let rh = pg::get_heapam_table_am_routine(heap);
+            let heap_tuples = if rh.3 >= 0.0 { rh.3 } else { rows };
+            pg_mem_assert_within(&mut mt)?;
+            mcxt_switch(caller);
+            let rres = pg::build_alloc(heap_tuples, rows)?;
+            #[cfg(feature = "testing")]
+            crate::build::sift_test_col_from_index_used.store(1, Ordering::Relaxed);
+            Ok(rres)
+        })();
+
         mcxt_switch(caller);
         mcxt_delete(cx);
+
+        res
     }
-    res
 }
 
 crate::col::build_request!(BeginRebuild {
@@ -507,7 +504,7 @@ crate::col::build_request!(ReusePlan {
             c.flag0 = price.files_priced;
             if price.files_priced {
                 let mut al = 0.0;
-                c.flag1 = !unsafe { colb_spill_fits(bt.spool_mb * 1_048_576.0, &mut al) };
+                c.flag1 = ! colb_spill_fits(bt.spool_mb * 1_048_576.0, &mut al) ;
                 c.value3 = (al / 1_048_576.0).to_bits();
             }
             c.arg4 = Box::into_raw(bt).cast();
@@ -556,7 +553,7 @@ crate::col::build_request!(FinalName {
     let src = c.number0 as c_int;
     let hint = "SET sift.col_build_source = heap reads the heap, as releases before 5.1 did.";
     if src == COLB_OLD {
-        unsafe {
+
             pg_notice(
                 &format!(
                     "sift_col index \"{nm}\": rows taken from the index it replaces, no heap read and no row files"
@@ -564,9 +561,9 @@ crate::col::build_request!(FinalName {
                 Some(det),
                 Some(hint),
             )?;
-        }
+
     } else if src == COLB_BTREE && c.flag0 {
-        unsafe {
+
             pg_notice(
                 &format!(
                     "sift_col index \"{nm}\": no room for the key ranges' files, heap read through the btree \"{bt_name}\""
@@ -577,9 +574,9 @@ crate::col::build_request!(FinalName {
                 )),
                 Some(hint),
             )?;
-        }
+
     } else if src == COLB_BTREE {
-        unsafe {
+
             pg_notice(
                 &format!(
                     "sift_col index \"{nm}\": heap read through the btree \"{bt_name}\" in key order, no row files"
@@ -587,9 +584,9 @@ crate::col::build_request!(FinalName {
                 Some(det),
                 Some(hint),
             )?;
-        }
+
     } else {
-        unsafe {
+
             pg_notice(
                 &format!(
                     "sift_col index \"{nm}\": the heap is read, which costs less than the other sources of rows"
@@ -597,7 +594,7 @@ crate::col::build_request!(FinalName {
                 Some(det),
                 Some(hint),
             )?;
-        }
+
     }
 });
 

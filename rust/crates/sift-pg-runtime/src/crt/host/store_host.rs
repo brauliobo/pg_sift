@@ -22,13 +22,13 @@ use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 // =========================================================================
 
 #[inline]
-pub(crate) unsafe fn sift_store_host_catalog_am(is_table: bool) -> u32 {
-    unsafe { super::leaf_q_sql::store_cat_am(i64::from(is_table)) as u32 }
+pub(crate) fn sift_store_host_catalog_am(is_table: bool) -> u32 {
+    super::leaf_q_sql::store_cat_am(i64::from(is_table)) as u32
 }
 
 #[inline]
-pub(crate) unsafe fn sift_store_host_relid_relam(relid: u32) -> u32 {
-    unsafe { super::leaf_q_sql::store_relid_relam(i64::from(relid)) as u32 }
+pub(crate) fn sift_store_host_relid_relam(relid: u32) -> u32 {
+    super::leaf_q_sql::store_relid_relam(i64::from(relid)) as u32
 }
 
 pub(crate) unsafe fn sift_store_host_mcxt_alloc(
@@ -56,15 +56,15 @@ pub(crate) unsafe fn sift_store_host_raise_no_owner(
     relid: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let lbl = unsafe {
-        cstr_or_empty(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let lbl = cstr_or_empty(
             (super::leaf_q_rt::rel_kind_and_name(i64::from(relid) | (2i64 << 32)) as usize
                 as *mut c_void)
                 .cast(),
-        )
-    };
-    let msg = format!("relation {lbl} is no longer stored by a format of pg_sift");
-    unsafe {
+        );
+        let msg = format!("relation {lbl} is no longer stored by a format of pg_sift");
+
         set_pg_err(
             err,
             ERRCODE_OBJECT_NOT_IN_PREREQ as u32,
@@ -103,9 +103,7 @@ pub(crate) unsafe fn sift_qual_host_col_info(
     attno: i16,
     out: *mut CTableColInfo,
 ) {
-    unsafe {
-        super::leaf_q_sql::qual_col_info(schema, out.cast(), i64::from(attno));
-    }
+    unsafe { super::leaf_q_sql::qual_col_info(schema, out.cast(), i64::from(attno)) };
 }
 
 pub(crate) unsafe fn sift_qual_host_node_expr_type(
@@ -258,16 +256,14 @@ pub(crate) unsafe fn sift_qual_host_opexpr_opno(q: *const PgNode) -> u32 {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_qual_host_op_strategy(opno: u32, opfamily: u32) -> c_int {
+pub(crate) fn sift_qual_host_op_strategy(opno: u32, opfamily: u32) -> c_int {
     let packed = (i64::from(opno) << 32) | i64::from(opfamily);
-    unsafe { super::leaf_q_sql::qual_op_strat(packed) as c_int }
+    super::leaf_q_sql::qual_op_strat(packed) as c_int
 }
 
 #[inline]
 pub(crate) unsafe fn sift_qual_host_opexpr_strip_lhs(q: *mut PgNode, l: *mut PgNode) {
-    unsafe {
-        pg::sift_crt_pg_strip_lhs(q, l);
-    }
+    unsafe { pg::sift_crt_pg_strip_lhs(q, l) };
 }
 
 #[repr(C)]
@@ -301,7 +297,7 @@ pub(crate) unsafe fn sift_qual_host_saop_inspect(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_qual_host_elem_type(arr_type: u32) -> u32 {
+pub(crate) fn sift_qual_host_elem_type(arr_type: u32) -> u32 {
     unsafe {
         (u64::from(super::pg_syms::get_element_type(
             (i64::from(arr_type)) as u32,
@@ -421,7 +417,7 @@ struct CStoreMemoEnv {
 }
 
 #[inline]
-unsafe fn read_store_memo_env() -> CStoreMemoEnv {
+fn read_store_memo_env() -> CStoreMemoEnv {
     let mut env = CStoreMemoEnv {
         inval: 0,
         qgen: 0,
@@ -430,9 +426,7 @@ unsafe fn read_store_memo_env() -> CStoreMemoEnv {
         in_tx: false,
         quar: false,
     };
-    unsafe {
-        super::leaf_q_sql::store_memo_env((&raw mut env).cast());
-    }
+    unsafe { super::leaf_q_sql::store_memo_env((&raw mut env).cast()) };
     env
 }
 
@@ -443,7 +437,7 @@ pub unsafe extern "C" fn sift_store_ops_register(ops: *const CStoreOps) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *const CStoreOps {
-    let env = unsafe { read_store_memo_env() };
+    let env = read_store_memo_env();
     if env.in_tx && relid != 0 && !env.quar {
         let hit = STORE_MEMO.with(|c| {
             let s = c.borrow();
@@ -467,7 +461,7 @@ pub unsafe extern "C" fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *
         })
     };
     if env.in_tx && relid != 0 && !env.quar && !ops.is_null() {
-        let env2 = unsafe { read_store_memo_env() };
+        let env2 = read_store_memo_env();
         if env2.inval == env.inval && (is_table || (!env2.quar && env2.qgen == env.qgen)) {
             STORE_MEMO.with(|c| {
                 let mut s = c.borrow_mut();

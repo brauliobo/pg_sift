@@ -41,57 +41,50 @@ pub unsafe fn sift_rs_pack_item(
     part_id: u32,
     out_item: &mut CPackItem,
 ) -> Result<(), sift_host::SiftError> {
-    let part_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-        // SAFETY: SIFT_HOST_TRY-guarded part open.
-        unsafe { sift_f2d_part_open_desc_try(rel, d, part_id, output, eb) }
-    })?;
-    // SAFETY: `d` and `part_ptr` are valid.
-    // SAFETY: `part_ptr` points to a valid `SiftPart`.
-    let (part_gen, part) = unsafe { ((*d).part_gen, &*part_ptr) };
-    let hdr = part.hdr;
-    let inline_payload = part.inline_payload.cast_const();
-    let inline_len = part.inline_len;
-    let mut item = CPackItem {
-        part_gen,
-        part_id: hdr.part_id,
-        _pad0: 0,
-        image: ptr::null(),
-        len: 0,
-        _pad1: [0; 6],
-    };
-    if (hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0
-        && (inline_len as usize) <= SIFT_PACKED_SLOT_MAX_BYTES as usize
-    {
-        item.image = inline_payload;
-        item.len = inline_len as u16;
-        if hdr.version >= SIFT_PARTHDR_VERSION_2_3 && hdr.inline_meta_len > 0 {
-            let off = hdr.inline_meta_off;
-            // SAFETY: allocates compression output in CurrentMemoryContext.
-            let img =
-                unsafe { pg_alloc(ptr::null_mut(), pglz_max_output(u32::from(item.len)), false) };
-            if !img.is_null() {
-                // SAFETY: compresses trailing metadata `[off..item.len)`.
-                let n = unsafe {
-                    sift_f2d_pglz_compress(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let part_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_f2d_part_open_desc_try(rel, d, part_id, output, eb)
+        })?;
+        let (part_gen, part) = ((*d).part_gen, &*part_ptr);
+        let hdr = part.hdr;
+        let inline_payload = part.inline_payload.cast_const();
+        let inline_len = part.inline_len;
+        let mut item = CPackItem {
+            part_gen,
+            part_id: hdr.part_id,
+            _pad0: 0,
+            image: ptr::null(),
+            len: 0,
+            _pad1: [0; 6],
+        };
+        if (hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0
+            && (inline_len as usize) <= SIFT_PACKED_SLOT_MAX_BYTES as usize
+        {
+            item.image = inline_payload;
+            item.len = inline_len as u16;
+            if hdr.version >= SIFT_PARTHDR_VERSION_2_3 && hdr.inline_meta_len > 0 {
+                let off = hdr.inline_meta_off;
+                let img = pg_alloc(ptr::null_mut(), pglz_max_output(u32::from(item.len)), false);
+                if !img.is_null() {
+                    let n = sift_f2d_pglz_compress(
                         item.image.add(off as usize),
                         (u32::from(item.len) - off) as i32,
                         img.add(off as usize).cast::<c_char>(),
-                    )
-                };
-                if n > 0 && off + (n as u32) < u32::from(item.len) {
-                    // SAFETY: copies header prefix and sets PACKED_PGLZ magic.
-                    unsafe {
+                    );
+                    if n > 0 && off + (n as u32) < u32::from(item.len) {
                         ptr::copy_nonoverlapping(item.image.cast::<u8>(), img, off as usize);
                         ptr::write_unaligned(img.cast::<u32>(), PACKED_PGLZ);
+
+                        item.image = img.cast::<c_char>();
+                        item.len = (off + (n as u32)) as u16;
                     }
-                    item.image = img.cast::<c_char>();
-                    item.len = (off + (n as u32)) as u16;
                 }
             }
         }
+        *out_item = item;
+        Ok(())
     }
-    *out_item = item;
-    Ok(())
 }
 
 /// # Safety
@@ -102,63 +95,56 @@ pub unsafe fn sift_rs_pack_read(
     len_out: *mut u32,
     out_ptr: *mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `slot` and `bytes` are valid.
-    let sl = unsafe { &*slot };
-    let hdr_sz = core::mem::size_of::<CPartHeaderData>();
-    let is_compressed = (sl.len as usize) >= hdr_sz
-            // SAFETY: `sl.len >= hdr_sz`, so `bytes` holds a `CPartHeaderData`.
-            && unsafe { ptr::read_unaligned(bytes.cast::<CPartHeaderData>()) }.magic == PACKED_PGLZ;
-    if !is_compressed {
-        // SAFETY: copies raw/uncompressed slot payload.
-        let raw = unsafe { pg_alloc(ptr::null_mut(), usize::from(sl.len), false) };
-        if raw.is_null() {
-            return Err(oom_err());
-        }
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sl = &*slot;
+        let hdr_sz = core::mem::size_of::<CPartHeaderData>();
+        let is_compressed = (sl.len as usize) >= hdr_sz
+            && ptr::read_unaligned(bytes.cast::<CPartHeaderData>()).magic == PACKED_PGLZ;
+        if !is_compressed {
+            let raw = pg_alloc(ptr::null_mut(), usize::from(sl.len), false);
+            if raw.is_null() {
+                return Err(oom_err());
+            }
+
             ptr::copy_nonoverlapping(bytes.cast::<u8>(), raw, usize::from(sl.len));
             *len_out = u32::from(sl.len);
             *out_ptr = raw.cast::<c_char>();
+
+            return Ok(());
         }
-        return Ok(());
-    }
-    // SAFETY: `sl.len >= hdr_sz` verified above.
-    let h = unsafe { ptr::read_unaligned(bytes.cast::<CPartHeaderData>()) };
-    if (h.inline_meta_off as usize) < hdr_sz
-        || h.inline_meta_off >= u32::from(sl.len)
-        || u64::from(h.inline_meta_off) + u64::from(h.inline_meta_len) > SIFT_PACKED_SLOT_MAX_BYTES
-    {
-        return Err(corrupt_err("Invalid compressed slot bounds."));
-    }
-    let raw_len = h.inline_meta_off + h.inline_meta_len;
-    // SAFETY: allocates decompressed image in CurrentMemoryContext.
-    let raw = unsafe { pg_alloc(ptr::null_mut(), raw_len as usize, false) };
-    if raw.is_null() {
-        return Err(oom_err());
-    }
-    // SAFETY: copies header prefix and restores `SIFT_PARTHDR_MAGIC`.
-    unsafe {
+        let h = ptr::read_unaligned(bytes.cast::<CPartHeaderData>());
+        if (h.inline_meta_off as usize) < hdr_sz
+            || h.inline_meta_off >= u32::from(sl.len)
+            || u64::from(h.inline_meta_off) + u64::from(h.inline_meta_len)
+                > SIFT_PACKED_SLOT_MAX_BYTES
+        {
+            return Err(corrupt_err("Invalid compressed slot bounds."));
+        }
+        let raw_len = h.inline_meta_off + h.inline_meta_len;
+        let raw = pg_alloc(ptr::null_mut(), raw_len as usize, false);
+        if raw.is_null() {
+            return Err(oom_err());
+        }
+
         ptr::copy_nonoverlapping(bytes.cast::<u8>(), raw, h.inline_meta_off as usize);
         ptr::write_unaligned(raw.cast::<u32>(), SIFT_PARTHDR_MAGIC);
-    }
-    // SAFETY: decompresses PGLZ metadata tail.
-    let dec = unsafe {
-        sift_f2d_pglz_decompress(
+
+        let dec = sift_f2d_pglz_decompress(
             bytes.add(h.inline_meta_off as usize),
             (u32::from(sl.len) - h.inline_meta_off) as i32,
             raw.add(h.inline_meta_off as usize).cast::<c_char>(),
             h.inline_meta_len as i32,
-        )
-    };
-    if dec != h.inline_meta_len as i32 {
-        return Err(corrupt_err("Invalid compressed packed image."));
-    }
-    // SAFETY: outputs are writable.
-    unsafe {
+        );
+        if dec != h.inline_meta_len as i32 {
+            return Err(corrupt_err("Invalid compressed packed image."));
+        }
+
         *len_out = raw_len;
         *out_ptr = raw.cast::<c_char>();
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -169,36 +155,33 @@ pub unsafe fn sift_rs_pack_write(
     n: c_int,
     blk_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut page = [0u8; 8192];
-    // SAFETY: initializes Sift page header before writing packed page payload.
-    unsafe { sift_f2d_page_init_packed(page.as_mut_ptr()) };
-    let count = n.max(0) as usize;
-    // SAFETY: `items` holds `count` entries.
-    let islice = unsafe { slice::from_raw_parts(items, count) };
-    let data = &mut page[PAGE_DATA_OFF..];
-    data[0..4].copy_from_slice(&SIFT_PACKED_MAGIC.to_le_bytes());
-    data[4..6].copy_from_slice(&SIFT_PACKED_VERSION.to_le_bytes());
-    data[6..8].copy_from_slice(&(count as u16).to_le_bytes());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut page = [0u8; 8192];
+        sift_f2d_page_init_packed(page.as_mut_ptr());
+        let count = n.max(0) as usize;
+        let islice = slice::from_raw_parts(items, count);
+        let data = &mut page[PAGE_DATA_OFF..];
+        data[0..4].copy_from_slice(&SIFT_PACKED_MAGIC.to_le_bytes());
+        data[4..6].copy_from_slice(&SIFT_PACKED_VERSION.to_le_bytes());
+        data[6..8].copy_from_slice(&(count as u16).to_le_bytes());
 
-    let hdr_sz = core::mem::size_of::<CPartHeaderData>();
-    let mut end = SIFT_PACKED_PAGE_HDR_SIZE;
-    for (i, item) in islice.iter().enumerate() {
-        if (item.len as usize) >= hdr_sz && !item.image.is_null() {
-            // SAFETY: `item.image` has at least `hdr_sz` readable bytes.
-            let h = unsafe { ptr::read_unaligned(item.image.cast::<CPartHeaderData>()) };
-            // SAFETY: publishes required part caps.
-            unsafe { sift_rs_part_publish_caps(rel, h.version, h.fmt21_flags, 0) }?;
-        }
-        end = maxalign(end);
-        let slot = CPackedSlot {
-            part_gen: item.part_gen,
-            part_id: item.part_id,
-            off: end as u16,
-            len: item.len,
-        };
-        let slot_off = 16 + i * core::mem::size_of::<CPackedSlot>();
-        // SAFETY: writes 16-byte slot descriptor inside `SiftPackedPageData.slots[i]`.
-        unsafe {
+        let hdr_sz = core::mem::size_of::<CPartHeaderData>();
+        let mut end = SIFT_PACKED_PAGE_HDR_SIZE;
+        for (i, item) in islice.iter().enumerate() {
+            if (item.len as usize) >= hdr_sz && !item.image.is_null() {
+                let h = ptr::read_unaligned(item.image.cast::<CPartHeaderData>());
+                sift_rs_part_publish_caps(rel, h.version, h.fmt21_flags, 0)?;
+            }
+            end = maxalign(end);
+            let slot = CPackedSlot {
+                part_gen: item.part_gen,
+                part_id: item.part_id,
+                off: end as u16,
+                len: item.len,
+            };
+            let slot_off = 16 + i * core::mem::size_of::<CPackedSlot>();
+
             ptr::write_unaligned(data.as_mut_ptr().add(slot_off).cast::<CPackedSlot>(), slot);
             if item.len > 0 && !item.image.is_null() {
                 ptr::copy_nonoverlapping(
@@ -207,15 +190,14 @@ pub unsafe fn sift_rs_pack_write(
                     usize::from(item.len),
                 );
             }
+
+            end += u32::from(item.len);
         }
-        end += u32::from(item.len);
+        data[12..14].copy_from_slice(&(end as u16).to_le_bytes());
+        sift_f2d_page_seal_used(page.as_mut_ptr(), end);
+        let mut blk = 0u32;
+        sift_f2d_xlog_write_packed_try(rel, page.as_ptr(), &mut blk)?;
+        *blk_out = blk;
+        Ok(())
     }
-    data[12..14].copy_from_slice(&(end as u16).to_le_bytes());
-    // SAFETY: sets pd_lower and seals page CRC32C.
-    unsafe { sift_f2d_page_seal_used(page.as_mut_ptr(), end) };
-    let mut blk = 0u32;
-    // SAFETY: allocates meta page and writes via GenericXLog under SIFT_HOST_TRY.
-    unsafe { sift_f2d_xlog_write_packed_try(rel, page.as_ptr(), &mut blk) }?;
-    *blk_out = blk;
-    Ok(())
 }

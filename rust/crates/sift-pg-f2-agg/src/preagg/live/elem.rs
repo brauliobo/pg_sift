@@ -407,19 +407,16 @@ unsafe fn decode_patch_val<T: Copy>(
     is_null: &mut bool,
     read_val: unsafe fn(&CLivePatch) -> T,
 ) -> bool {
-    // SAFETY: `p` checked non-null by caller.
-    let pr = unsafe { &*p };
-    *is_null = (pr.flags & SIFT_CDCOL_IS_NULL) != 0;
-    if !*is_null && patch_kind(pr.flags) != want_kind {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pr = &*p;
+        *is_null = (pr.flags & SIFT_CDCOL_IS_NULL) != 0;
+        if !*is_null && patch_kind(pr.flags) != want_kind {
+            return false;
+        }
+        *val = if *is_null { zero } else { read_val(pr) };
+        true
     }
-    *val = if *is_null {
-        zero
-    } else {
-        // SAFETY: union arm matches `want_kind` when `!is_null`.
-        unsafe { read_val(pr) }
-    };
-    true
 }
 
 #[inline]
@@ -498,62 +495,58 @@ unsafe fn live_dict_code(
     is_null: &mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    if kd.d.off.is_null() || kd.d.bytes.is_null() {
-        return false;
-    }
-    // SAFETY: reads string value from col_delta patch or granule view.
-    let p = unsafe {
-        sift_col_delta_find_row(o.patch.cast(), (leaf + 1) as i16, row).cast::<CLivePatch>()
-    };
-    let (bytes, len) = if p.is_null() {
-        let mut sc = CLiveStrCell {
-            p: ptr::null(),
-            len: 0,
-            isnull: false,
-        };
-        let r = row;
-        // SAFETY: guarded point str read.
-        unsafe {
-            crate::guard::run_ffi(err, || {
-                sift_rs_granule_point_strs(v.cast(), leaf, &r, 1, ptr::addr_of_mut!(sc).cast())
-            })
-        };
-        return_on_error!(err, false);
-        *is_null = sc.isnull;
-        if *is_null {
-            return true;
-        }
-        (sc.p, sc.len)
-    } else {
-        // SAFETY: `p` checked non-null.
-        let pr = unsafe { &*p };
-        *is_null = (pr.flags & SIFT_CDCOL_IS_NULL) != 0;
-        if *is_null {
-            return true;
-        }
-        if patch_kind(pr.flags) != (SIFT_CELL_STR as u8) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if kd.d.off.is_null() || kd.d.bytes.is_null() {
             return false;
         }
-        // SAFETY: union arm is `s`.
-        (unsafe { pr.val.s }, u32::from(pr.vlen))
-    };
-    let nd = kd.d.n as usize;
-    // SAFETY: dictionary slices cover `nd + 1` offsets and `off[nd]` bytes.
-    let (offs, dbytes, val) = unsafe {
-        let os = opt_slice(kd.d.off, nd + 1);
-        let blen = os.get(nd).copied().unwrap_or(0) as usize;
-        (
-            os,
-            opt_slice(kd.d.bytes.cast::<u8>(), blen),
-            opt_slice(bytes, len as usize),
-        )
-    };
-    let hit = find_dict_str_code(offs, dbytes, val);
-    if hit >= 0 {
-        *code = i64::from(hit);
-        true
-    } else {
-        false
+        let p =
+            sift_col_delta_find_row(o.patch.cast(), (leaf + 1) as i16, row).cast::<CLivePatch>();
+        let (bytes, len) = if p.is_null() {
+            let mut sc = CLiveStrCell {
+                p: ptr::null(),
+                len: 0,
+                isnull: false,
+            };
+            let r = row;
+
+            crate::guard::run_ffi(err, || {
+                sift_rs_granule_point_strs(v.cast(), leaf, &r, 1, ptr::addr_of_mut!(sc).cast())
+            });
+            return_on_error!(err, false);
+            *is_null = sc.isnull;
+            if *is_null {
+                return true;
+            }
+            (sc.p, sc.len)
+        } else {
+            let pr = &*p;
+            *is_null = (pr.flags & SIFT_CDCOL_IS_NULL) != 0;
+            if *is_null {
+                return true;
+            }
+            if patch_kind(pr.flags) != (SIFT_CELL_STR as u8) {
+                return false;
+            }
+            (pr.val.s, u32::from(pr.vlen))
+        };
+        let nd = kd.d.n as usize;
+        let (offs, dbytes, val) = {
+            let os = opt_slice(kd.d.off, nd + 1);
+            let blen = os.get(nd).copied().unwrap_or(0) as usize;
+            (
+                os,
+                opt_slice(kd.d.bytes.cast::<u8>(), blen),
+                opt_slice(bytes, len as usize),
+            )
+        };
+        let hit = find_dict_str_code(offs, dbytes, val);
+        if hit >= 0 {
+            *code = i64::from(hit);
+            true
+        } else {
+            false
+        }
     }
 }
 

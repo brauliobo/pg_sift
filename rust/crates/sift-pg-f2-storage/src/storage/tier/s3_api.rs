@@ -85,9 +85,7 @@ unsafe extern "C" fn s3_del_c(
 ) -> c_int {
     let mut rc = SIFT_TIER_OK;
     // SAFETY: matches `SIFT_RS_CALL(NULL, sift_rs_s3_del(...))`.
-    unsafe {
-        pg_result(ptr::null_mut(), || sift_rs_s3_del(be, key, err, &mut rc));
-    }
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_s3_del(be, key, err, &mut rc)) };
     rc
 }
 

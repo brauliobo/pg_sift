@@ -94,11 +94,7 @@ unsafe fn count_dirty_granules(
     Ok(total)
 }
 
-unsafe fn restore_dirty_masks(
-    p: &mut SiftCubeKeyPlanC,
-    saved_node: &[bool],
-    saved_refs: Option<&[u64]>,
-) {
+fn restore_dirty_masks(p: &mut SiftCubeKeyPlanC, saved_node: &[bool], saved_refs: Option<&[u64]>) {
     // SAFETY: copies saved dirty node flags back.
     unsafe { sift_pg_base::guard::write_slice(p.dirty_node, saved_node.as_ref()) };
     if !p.dirty_refs.is_null()
@@ -117,68 +113,61 @@ unsafe fn estimate_part_local(
     ncold_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `p.old` is non-null.
-    let (l1_first, n) = unsafe { ((*p.old).l1_first, (*p.old).l1_count) };
-    if !is_part_aligned(old) || n == 0 {
-        return Ok(false);
-    }
-    let mut node_pids = vec![0u64; n as usize];
-    let mut dparts: Vec<u64> = Vec::new();
-    for i in 0..n {
-        // SAFETY: reads L1 node.
-        let nd = unsafe { crate::f2::cube::scope_node_at_val(old, l1_first + i, err)? };
-        let mut pid = 0u64;
-        // SAFETY: gets partition id.
-        crate::check_status(unsafe { sift_f2a_scope_node_part_id(old, &nd, &mut pid, err) })?;
-        if pid == 0 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (l1_first, n) = ((*p.old).l1_first, (*p.old).l1_count);
+        if !is_part_aligned(old) || n == 0 {
             return Ok(false);
         }
-        node_pids[i as usize] = pid;
-        // SAFETY: `i < n`.
-        let dn = unsafe { *p.dirty_node.add(i as usize) };
-        let dr = !p.dirty_refs.is_null() && {
-            // SAFETY: `i < n`.
-            unsafe { *p.dirty_refs.add(i as usize) != 0 }
-        };
-        if dn || dr {
-            dparts.push(pid);
-        }
-    }
-    if dparts.is_empty() {
-        return Ok(false);
-    }
-    dparts.sort_unstable();
-    dparts.dedup();
-    let mut ncold = 0u32;
-    let mut part_live = 0u64;
-    for i in 0..n {
-        if dparts.binary_search(&node_pids[i as usize]).is_err() {
-            ncold += 1;
-            continue;
-        }
-        // SAFETY: reads L1 node.
-        let nd = unsafe { crate::f2::cube::scope_node_at_val(old, l1_first + i, err)? };
-        if retired.is_empty() {
-            part_live += u64::from(nd.nrefs);
-        } else {
-            let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
-            let mut nr = 0u32;
-            // SAFETY: reads node refs.
-            let st =
-                unsafe { sift_rs_f2a_scope_node_refs(old, &nd, refs.as_mut_ptr(), &mut nr, err) };
-            if !st.is_ok() {
-                return Err(st);
+        let mut node_pids = vec![0u64; n as usize];
+        let mut dparts: Vec<u64> = Vec::new();
+        for i in 0..n {
+            let nd = crate::f2::cube::scope_node_at_val(old, l1_first + i, err)?;
+            let mut pid = 0u64;
+            crate::check_status(sift_f2a_scope_node_part_id(old, &nd, &mut pid, err))?;
+            if pid == 0 {
+                return Ok(false);
             }
-            for &gref in refs.iter().take(nd.nrefs as usize) {
-                if !gran_in_ranges(retired, gref.global_granule_idx) {
-                    part_live += 1;
+            node_pids[i as usize] = pid;
+            let dn = *p.dirty_node.add(i as usize);
+            let dr = !p.dirty_refs.is_null() && { *p.dirty_refs.add(i as usize) != 0 };
+            if dn || dr {
+                dparts.push(pid);
+            }
+        }
+        if dparts.is_empty() {
+            return Ok(false);
+        }
+        dparts.sort_unstable();
+        dparts.dedup();
+        let mut ncold = 0u32;
+        let mut part_live = 0u64;
+        for i in 0..n {
+            if dparts.binary_search(&node_pids[i as usize]).is_err() {
+                ncold += 1;
+                continue;
+            }
+            let nd = crate::f2::cube::scope_node_at_val(old, l1_first + i, err)?;
+            if retired.is_empty() {
+                part_live += u64::from(nd.nrefs);
+            } else {
+                let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
+                let mut nr = 0u32;
+                let st = sift_rs_f2a_scope_node_refs(old, &nd, refs.as_mut_ptr(), &mut nr, err);
+                if !st.is_ok() {
+                    return Err(st);
+                }
+                for &gref in refs.iter().take(nd.nrefs as usize) {
+                    if !gran_in_ranges(retired, gref.global_granule_idx) {
+                        part_live += 1;
+                    }
                 }
             }
         }
+        *part_live_out = part_live;
+        *ncold_out = ncold;
+        Ok(true)
     }
-    *part_live_out = part_live;
-    *ncold_out = ncold;
-    Ok(true)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -197,45 +186,36 @@ unsafe fn plan_meas_only_repair(
     after_part_grans: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `p` and `p->old` are valid.
-    let pr = unsafe { &mut *p };
-    // SAFETY: `pr.old` is non-null.
-    let n = unsafe { (*pr.old).l1_count } as usize;
-    // SAFETY: snapshots dirty masks.
-    let saved_node = unsafe { core::slice::from_raw_parts(pr.dirty_node, n) }.to_vec();
-    let saved_refs = if !pr.dirty_refs.is_null() {
-        // SAFETY: `dirty_refs` has `n` elements.
-        Some(unsafe { core::slice::from_raw_parts(pr.dirty_refs, n) }.to_vec())
-    } else {
-        None
-    };
-    let ret_slice = if nretired > 0 && !retired.is_null() {
-        // SAFETY: `retired` has `nretired` elements.
-        unsafe { core::slice::from_raw_parts(retired, nretired as usize) }
-    } else {
-        &[]
-    };
-    let mut part_live = 0u64;
-    let mut ncold = 0u32;
-    // SAFETY: estimates partition-local rebuild cost.
-    let part_ok =
-        match unsafe { estimate_part_local(old, pr, ret_slice, &mut part_live, &mut ncold, err) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pr = &mut *p;
+        let n = (*pr.old).l1_count as usize;
+        let saved_node = core::slice::from_raw_parts(pr.dirty_node, n).to_vec();
+        let saved_refs = if !pr.dirty_refs.is_null() {
+            Some(core::slice::from_raw_parts(pr.dirty_refs, n).to_vec())
+        } else {
+            None
+        };
+        let ret_slice = if nretired > 0 && !retired.is_null() {
+            core::slice::from_raw_parts(retired, nretired as usize)
+        } else {
+            &[]
+        };
+        let mut part_live = 0u64;
+        let mut ncold = 0u32;
+        let part_ok = match estimate_part_local(old, pr, ret_slice, &mut part_live, &mut ncold, err)
+        {
             Ok(v) => v,
             Err(st) => return st,
         };
-    let part_feasible = part_ok && (ncold > 0 || nretired > 0);
-    let part_cost = if part_feasible { part_live } else { u64::MAX };
-    let sub_cost = exact_grans + exact_live;
-    let mut try_repair = |force_part: Option<bool>| -> Result<bool, SiftStatus> {
-        let mut ok = false;
-        crate::check_status(match force_part {
-            // SAFETY: tries part-local repair.
-            Some(force) => unsafe {
-                sift_f2a_plan_drops_part_local(old, spec, p, force, &mut ok, err)
-            },
-            // SAFETY: tries exact subtraction.
-            None => unsafe {
-                sift_rs_f2a_scope_subtract_key(
+        let part_feasible = part_ok && (ncold > 0 || nretired > 0);
+        let part_cost = if part_feasible { part_live } else { u64::MAX };
+        let sub_cost = exact_grans + exact_live;
+        let mut try_repair = |force_part: Option<bool>| -> Result<bool, SiftStatus> {
+            let mut ok = false;
+            crate::check_status(match force_part {
+                Some(force) => sift_f2a_plan_drops_part_local(old, spec, p, force, &mut ok, err),
+                None => sift_rs_f2a_scope_subtract_key(
                     old,
                     spec,
                     pm,
@@ -247,52 +227,47 @@ unsafe fn plan_meas_only_repair(
                     sub_granules,
                     &mut ok,
                     err,
-                )
-            },
-        })?;
-        if !ok {
-            // SAFETY: restores masks.
-            unsafe { restore_dirty_masks(pr, &saved_node, saved_refs.as_deref()) };
-        } else {
-            // SAFETY: counts remaining dirty granules.
-            *after_part_grans = unsafe { count_dirty_granules(old, pr, err)? };
-        }
-        Ok(ok)
-    };
+                ),
+            })?;
+            if !ok {
+                restore_dirty_masks(pr, &saved_node, saved_refs.as_deref());
+            } else {
+                *after_part_grans = count_dirty_granules(old, pr, err)?;
+            }
+            Ok(ok)
+        };
 
-    let mut solved = false;
-    let res: Result<(), SiftStatus> = (|| {
-        if part_cost <= sub_cost {
-            solved = try_repair(Some(nretired > 0))?;
-            if !solved {
+        let mut solved = false;
+        let res: Result<(), SiftStatus> = (|| {
+            if part_cost <= sub_cost {
+                solved = try_repair(Some(nretired > 0))?;
+                if !solved {
+                    solved = try_repair(None)?;
+                }
+                if !solved && nretired == 0 {
+                    solved = try_repair(Some(true))?;
+                }
+            } else {
                 solved = try_repair(None)?;
+                if !solved {
+                    solved = try_repair(Some(true))?;
+                }
             }
-            if !solved && nretired == 0 {
-                solved = try_repair(Some(true))?;
-            }
-        } else {
-            solved = try_repair(None)?;
-            if !solved {
-                solved = try_repair(Some(true))?;
-            }
+            Ok(())
+        })();
+        if let Err(st) = res {
+            return st;
         }
-        Ok(())
-    })();
-    if let Err(st) = res {
-        return st;
-    }
-    if !solved {
-        for i in 0..n {
-            // SAFETY: marks every node dirty (key-wide fallback).
-            unsafe {
+        if !solved {
+            for i in 0..n {
                 *pr.dirty_node.add(i) = true;
                 if !pr.dirty_refs.is_null() {
                     *pr.dirty_refs.add(i) = 0;
                 }
             }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_plan_key_repair`.
@@ -314,74 +289,71 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
     after_part_grans_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `old` and `p` are valid.
-    let (oldr, pr) = unsafe { (&*old, &mut *p) };
-    if pr.old.is_null() || pr.dirty_node.is_null() {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `pr.old` is non-null.
-    let (l1_first, l1_count) = unsafe { ((*pr.old).l1_first, (*pr.old).l1_count) };
-    let ret_slice = if nretired > 0 && !retired.is_null() {
-        // SAFETY: `retired` has `nretired` entries.
-        unsafe { core::slice::from_raw_parts(retired, nretired as usize) }
-    } else {
-        &[]
-    };
-    let mut ndirty_nodes = 0u32;
-    let mut any_partial = false;
-    let mut exact_grans = 0u64;
-    let mut exact_live = 0u64;
-    for i in 0..l1_count {
-        // SAFETY: `i < l1_count`.
-        let dn = unsafe { *pr.dirty_node.add(i as usize) };
-        let mask = if !pr.dirty_refs.is_null() {
-            // SAFETY: `i < l1_count`.
-            unsafe { *pr.dirty_refs.add(i as usize) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (oldr, pr) = (&*old, &mut *p);
+        if pr.old.is_null() || pr.dirty_node.is_null() {
+            return SiftStatus::Ok;
+        }
+        let (l1_first, l1_count) = ((*pr.old).l1_first, (*pr.old).l1_count);
+        let ret_slice = if nretired > 0 && !retired.is_null() {
+            core::slice::from_raw_parts(retired, nretired as usize)
         } else {
-            0
+            &[]
         };
-        if dn {
-            ndirty_nodes += 1;
-        }
-        if !dn && mask != 0 {
-            any_partial = true;
-        }
-        if !dn && mask == 0 {
-            continue;
-        }
-        let mut nd = SiftScopeL1NodeC::default();
-        // SAFETY: reads L1 node.
-        crate::try_status!(unsafe { sift_f2a_scope_node_at(old, l1_first + i, &mut nd, err) });
-        let g = if dn {
-            u64::from(nd.nrefs)
-        } else {
-            u64::from(mask.count_ones())
-        };
-        exact_grans += g;
-        if ret_slice.is_empty() {
-            exact_live += g;
-        } else {
-            let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
-            let mut nr = 0u32;
-            // SAFETY: reads node refs.
-            crate::try_status!(unsafe {
-                sift_rs_f2a_scope_node_refs(old, &nd, refs.as_mut_ptr(), &mut nr, err)
-            });
-            for (q, &gref) in refs.iter().take(nd.nrefs as usize).enumerate() {
-                if (dn || (mask & (1u64 << q)) != 0)
-                    && !gran_in_ranges(ret_slice, gref.global_granule_idx)
-                {
-                    exact_live += 1;
+        let mut ndirty_nodes = 0u32;
+        let mut any_partial = false;
+        let mut exact_grans = 0u64;
+        let mut exact_live = 0u64;
+        for i in 0..l1_count {
+            let dn = *pr.dirty_node.add(i as usize);
+            let mask = if !pr.dirty_refs.is_null() {
+                *pr.dirty_refs.add(i as usize)
+            } else {
+                0
+            };
+            if dn {
+                ndirty_nodes += 1;
+            }
+            if !dn && mask != 0 {
+                any_partial = true;
+            }
+            if !dn && mask == 0 {
+                continue;
+            }
+            let mut nd = SiftScopeL1NodeC::default();
+            crate::try_status!(sift_f2a_scope_node_at(old, l1_first + i, &mut nd, err));
+            let g = if dn {
+                u64::from(nd.nrefs)
+            } else {
+                u64::from(mask.count_ones())
+            };
+            exact_grans += g;
+            if ret_slice.is_empty() {
+                exact_live += g;
+            } else {
+                let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
+                let mut nr = 0u32;
+                crate::try_status!(sift_rs_f2a_scope_node_refs(
+                    old,
+                    &nd,
+                    refs.as_mut_ptr(),
+                    &mut nr,
+                    err
+                ));
+                for (q, &gref) in refs.iter().take(nd.nrefs as usize).enumerate() {
+                    if (dn || (mask & (1u64 << q)) != 0)
+                        && !gran_in_ranges(ret_slice, gref.global_granule_idx)
+                    {
+                        exact_live += 1;
+                    }
                 }
             }
         }
-    }
-    let mut after_part_grans = exact_grans;
-    if (oldr.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 {
-        if (ndirty_nodes > 0 || any_partial) && ndirty_nodes < l1_count {
-            // SAFETY: runs cost-based meas-only repair planner.
-            crate::try_status!(unsafe {
-                plan_meas_only_repair(
+        let mut after_part_grans = exact_grans;
+        if (oldr.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 {
+            if (ndirty_nodes > 0 || any_partial) && ndirty_nodes < l1_count {
+                crate::try_status!(plan_meas_only_repair(
                     old,
                     spec,
                     pm,
@@ -395,19 +367,18 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
                     exact_live,
                     &mut after_part_grans,
                     err,
-                )
-            });
-        } else if ndirty_nodes == l1_count && ndirty_nodes > 0 {
-            let mut dummy = false;
-            // SAFETY: tries part-local drops when all nodes are dirty.
-            crate::try_status!(unsafe {
-                sift_f2a_plan_drops_part_local(old, spec, p, true, &mut dummy, err)
-            });
+                ));
+            } else if ndirty_nodes == l1_count && ndirty_nodes > 0 {
+                let mut dummy = false;
+                crate::try_status!(sift_f2a_plan_drops_part_local(
+                    old, spec, p, true, &mut dummy, err
+                ));
+            }
         }
+        *exact_grans_out = exact_grans;
+        *after_part_grans_out = after_part_grans;
+        SiftStatus::Ok
     }
-    *exact_grans_out = exact_grans;
-    *after_part_grans_out = after_part_grans;
-    SiftStatus::Ok
 }
 
 unsafe extern "C" fn dirty_has_cb(

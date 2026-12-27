@@ -13,69 +13,61 @@ pub(crate) unsafe fn wbuf_arena_put_impl(
     len: usize,
     limit: usize,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: gets shared arena pointer.
-    let a = unsafe { arena_get()? };
-    // SAFETY: checks local-buffer relation flag.
-    if a.is_null() || unsafe { rel_uses_local_bufs(index.cast()) } {
-        return Ok(ARENA_NOT_STORED);
-    }
-    let payload_len = if len == ARENA_GONE { 0 } else { len };
-    let need = align8(size_of::<ArenaRowC>() + payload_len);
-    // SAFETY: reads `slots_max`.
-    if unsafe { (*a).slots_max } == 0 || need > ARENA_PAGE {
-        // SAFETY: counts not_stored.
-        return Ok(unsafe { not_stored(a) });
-    }
-    let mut loc = CRelFileLocator::default();
-    // SAFETY: reads `index` relid and locator.
-    let indexoid = unsafe {
-        rel_locator(index.cast(), &mut loc);
-        crate::col::pg_prim::sift_cpg_rel_oid(index)
-    };
-    loop {
-        // SAFETY: enters slot holding spinlock on `Some(si)`.
-        let Some(si) = (unsafe { slot_enter(a, indexoid, loc, seg_gen, true)? }) else {
-            // SAFETY: counts not_stored.
-            return Ok(unsafe { not_stored(a) });
-        };
-        // SAFETY: holds spinlock while probing and inserting.
-        let (done, want_grow, full) = unsafe {
-            let aref = &mut *a;
-            aref.tick += 1;
-            aref.slot[si].tick = aref.tick;
-            let (_, existing) = slot_probe(aref, si, *tid, xmin);
-            if existing.is_some() {
-                (true, false, slot_full(&aref.slot[si], limit))
-            } else if let Some(off) = slot_room(aref, si, need) {
-                let (at, _) = slot_probe(aref, si, *tid, xmin);
-                let r = row_at(aref, si, off);
-                *r = ArenaRowC {
-                    tid: *tid,
-                    pad: 0,
-                    xmin,
-                    len: len as u32,
-                };
-                if len != ARENA_GONE && len > 0 {
-                    ptr::copy_nonoverlapping(vals, r.add(1) as *mut u8, len);
-                }
-                *at = (off + 1) as u32;
-                aref.slot[si].bytes = off + need;
-                aref.slot[si].rows += 1;
-                aref.rows_stored += 1;
-                (true, false, slot_full(&aref.slot[si], limit))
-            } else {
-                (false, aref.want_grow, false)
-            }
-        };
-        // SAFETY: always releases spinlock.
-        unsafe { arena_spin_release(a.cast()) };
-        if done {
-            return Ok(if full { ARENA_FULL } else { ARENA_STORED });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let a = arena_get()?;
+        if a.is_null() || rel_uses_local_bufs(index.cast()) {
+            return Ok(ARENA_NOT_STORED);
         }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `arena_sync`.
-        if !want_grow || !unsafe { arena_sync(a)? } {
-            // SAFETY: counts not_stored.
-            return Ok(unsafe { not_stored(a) });
+        let payload_len = if len == ARENA_GONE { 0 } else { len };
+        let need = align8(size_of::<ArenaRowC>() + payload_len);
+        if (*a).slots_max == 0 || need > ARENA_PAGE {
+            return Ok(not_stored(a));
+        }
+        let mut loc = CRelFileLocator::default();
+        let indexoid = {
+            rel_locator(index.cast(), &mut loc);
+            crate::col::pg_prim::sift_cpg_rel_oid(index)
+        };
+        loop {
+            let Some(si) = slot_enter(a, indexoid, loc, seg_gen, true)? else {
+                return Ok(not_stored(a));
+            };
+            let (done, want_grow, full) = {
+                let aref = &mut *a;
+                aref.tick += 1;
+                aref.slot[si].tick = aref.tick;
+                let (_, existing) = slot_probe(aref, si, *tid, xmin);
+                if existing.is_some() {
+                    (true, false, slot_full(&aref.slot[si], limit))
+                } else if let Some(off) = slot_room(aref, si, need) {
+                    let (at, _) = slot_probe(aref, si, *tid, xmin);
+                    let r = row_at(aref, si, off);
+                    *r = ArenaRowC {
+                        tid: *tid,
+                        pad: 0,
+                        xmin,
+                        len: len as u32,
+                    };
+                    if len != ARENA_GONE && len > 0 {
+                        ptr::copy_nonoverlapping(vals, r.add(1) as *mut u8, len);
+                    }
+                    *at = (off + 1) as u32;
+                    aref.slot[si].bytes = off + need;
+                    aref.slot[si].rows += 1;
+                    aref.rows_stored += 1;
+                    (true, false, slot_full(&aref.slot[si], limit))
+                } else {
+                    (false, aref.want_grow, false)
+                }
+            };
+            arena_spin_release(a.cast());
+            if done {
+                return Ok(if full { ARENA_FULL } else { ARENA_STORED });
+            }
+            if !want_grow || !arena_sync(a)? {
+                return Ok(not_stored(a));
+            }
         }
     }
 }
@@ -112,31 +104,29 @@ pub unsafe fn sift_rs_wbuf_arena_full(
     limit: usize,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: gets arena pointer.
-    let a = unsafe { arena_get()? };
-    if a.is_null() {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let a = arena_get()?;
+        if a.is_null() {
+            *out = false;
+            return Ok(());
+        }
+        let mut loc = CRelFileLocator::default();
+        let indexoid = {
+            rel_locator(index.cast(), &mut loc);
+            crate::col::pg_prim::sift_cpg_rel_oid(index)
+        };
+        let full = {
+            arena_spin_acquire(a.cast());
+            let aref = &mut *a;
+            let f = slot_find(aref, indexoid, loc, seg_gen, false)
+                .is_some_and(|si| slot_full(&aref.slot[si], limit));
+            arena_spin_release(a.cast());
+            f
+        };
+        *out = full;
+        Ok(())
     }
-    let mut loc = CRelFileLocator::default();
-    // SAFETY: reads locator and relid.
-    let indexoid = unsafe {
-        rel_locator(index.cast(), &mut loc);
-        crate::col::pg_prim::sift_cpg_rel_oid(index)
-    };
-    // SAFETY: probes slot under spinlock.
-    let full = unsafe {
-        arena_spin_acquire(a.cast());
-        let aref = &mut *a;
-        let f = slot_find(aref, indexoid, loc, seg_gen, false)
-            .is_some_and(|si| slot_full(&aref.slot[si], limit));
-        arena_spin_release(a.cast());
-        f
-    };
-    // SAFETY: `out` is valid.
-    unsafe { *out = full };
-    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_arena_asked_back`.
@@ -147,31 +137,29 @@ pub unsafe fn sift_rs_cwbuf_arena_asked_back(
     index: *mut sift_abi::HostRel,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: gets arena pointer.
-    let a = unsafe { arena_get()? };
-    if a.is_null() {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    let mut loc = CRelFileLocator::default();
-    // SAFETY: reads `index->rd_locator`.
-    unsafe { rel_locator(index.cast(), &mut loc) };
-    // SAFETY: scans slots under spinlock.
-    let asked = unsafe {
-        arena_spin_acquire(a.cast());
-        let mut found = false;
-        for s in &(*a).slot {
-            if s.used && s.seal_wanted && s.db == loc.db_oid && s.rel == loc.rel_number {
-                found = true;
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let a = arena_get()?;
+        if a.is_null() {
+            *out = false;
+            return Ok(());
         }
-        arena_spin_release(a.cast());
-        found
-    };
-    // SAFETY: `out` is valid.
-    unsafe { *out = asked };
-    Ok(())
+        let mut loc = CRelFileLocator::default();
+        rel_locator(index.cast(), &mut loc);
+        let asked = {
+            arena_spin_acquire(a.cast());
+            let mut found = false;
+            for s in &(*a).slot {
+                if s.used && s.seal_wanted && s.db == loc.db_oid && s.rel == loc.rel_number {
+                    found = true;
+                }
+            }
+            arena_spin_release(a.cast());
+            found
+        };
+        *out = asked;
+        Ok(())
+    }
 }
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_arena_drop`.
@@ -182,19 +170,18 @@ pub unsafe fn sift_rs_cwbuf_arena_drop(
     index: *mut sift_abi::HostRel,
     seg_gen: u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: gets arena pointer.
-    let a = unsafe { arena_get()? };
-    if a.is_null() {
-        return Ok(());
-    }
-    let mut loc = CRelFileLocator::default();
-    // SAFETY: reads locator and relid.
-    let indexoid = unsafe {
-        rel_locator(index.cast(), &mut loc);
-        crate::col::pg_prim::sift_cpg_rel_oid(index)
-    };
-    // SAFETY: releases slot under spinlock, then trims idle segments.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let a = arena_get()?;
+        if a.is_null() {
+            return Ok(());
+        }
+        let mut loc = CRelFileLocator::default();
+        let indexoid = {
+            rel_locator(index.cast(), &mut loc);
+            crate::col::pg_prim::sift_cpg_rel_oid(index)
+        };
+
         arena_spin_acquire(a.cast());
         let aref = &mut *a;
         if let Some(si) = slot_find(aref, indexoid, loc, seg_gen, false) {
@@ -202,8 +189,9 @@ pub unsafe fn sift_rs_cwbuf_arena_drop(
         }
         arena_spin_release(a.cast());
         arena_trim(a);
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_arena_forget`.
@@ -212,13 +200,11 @@ pub unsafe fn sift_rs_cwbuf_arena_drop(
 /// `err` must be valid.
 pub unsafe fn sift_rs_cwbuf_arena_forget(indexoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
     let _f = || {
-        // SAFETY: gets arena pointer.
-        let a = unsafe { arena_get()? };
+        let a = arena_get()?;
         if a.is_null() {
             return Ok(());
         }
-        // SAFETY: reads `MyDatabaseId`.
-        let mydb = unsafe { my_database_id() };
+        let mydb = my_database_id();
         // SAFETY: releases matching slots under spinlock.
         let freed = unsafe {
             arena_spin_acquire(a.cast());
@@ -250,88 +236,80 @@ pub(crate) unsafe fn wbuf_arena_read_impl(
     n: c_int,
     pay: *mut StringInfoDataC,
 ) -> Result<(), SiftError> {
-    if n <= 0 {
-        return Ok(());
-    }
-    // SAFETY: gets arena pointer.
-    let a = unsafe { arena_get()? };
-    if a.is_null() {
-        return Ok(());
-    }
-    let mut loc = CRelFileLocator::default();
-    // SAFETY: reads locator and relid.
-    let indexoid = unsafe {
-        rel_locator(index.cast(), &mut loc);
-        crate::col::pg_prim::sift_cpg_rel_oid(index)
-    };
-    let cnt = n as usize;
-    let mut src = vec![ptr::null::<u8>(); cnt];
-    // SAFETY: enters slot holding spinlock on `Some(si)`.
-    let Some(si) = (unsafe { slot_enter(a, indexoid, loc, seg_gen, false)? }) else {
-        return Ok(());
-    };
-    // SAFETY: reads `pay->len`.
-    let start = unsafe { (*pay).len };
-    let mut got = false;
-    // SAFETY: probes all rows under spinlock.
-    let epoch = unsafe {
-        let aref = &mut *a;
-        aref.tick += 1;
-        aref.slot[si].tick = aref.tick;
-        let ep = aref.slot[si].epoch;
-        for (i, sp) in src.iter_mut().enumerate().take(cnt) {
-            let rr = &mut *rows.add(i);
-            if rr.live || rr.gone {
-                continue;
-            }
-            if let (_, Some(rptr)) = slot_probe(aref, si, rr.tid, rr.xmin) {
-                let r = &*rptr;
-                if (r.len as usize) == ARENA_GONE {
-                    rr.gone = true;
-                } else {
-                    *sp = rptr.add(1) as *const u8;
-                    rr.len = r.len as usize;
-                    rr.got = true;
-                    got = true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n <= 0 {
+            return Ok(());
+        }
+        let a = arena_get()?;
+        if a.is_null() {
+            return Ok(());
+        }
+        let mut loc = CRelFileLocator::default();
+        let indexoid = {
+            rel_locator(index.cast(), &mut loc);
+            crate::col::pg_prim::sift_cpg_rel_oid(index)
+        };
+        let cnt = n as usize;
+        let mut src = vec![ptr::null::<u8>(); cnt];
+        let Some(si) = slot_enter(a, indexoid, loc, seg_gen, false)? else {
+            return Ok(());
+        };
+        let start = (*pay).len;
+        let mut got = false;
+        let epoch = {
+            let aref = &mut *a;
+            aref.tick += 1;
+            aref.slot[si].tick = aref.tick;
+            let ep = aref.slot[si].epoch;
+            for (i, sp) in src.iter_mut().enumerate().take(cnt) {
+                let rr = &mut *rows.add(i);
+                if rr.live || rr.gone {
+                    continue;
+                }
+                if let (_, Some(rptr)) = slot_probe(aref, si, rr.tid, rr.xmin) {
+                    let r = &*rptr;
+                    if (r.len as usize) == ARENA_GONE {
+                        rr.gone = true;
+                    } else {
+                        *sp = rptr.add(1) as *const u8;
+                        rr.len = r.len as usize;
+                        rr.got = true;
+                        got = true;
+                    }
                 }
             }
-        }
-        arena_spin_release(a.cast());
-        ep
-    };
-    if got {
-        for (i, &sp) in src.iter().enumerate().take(cnt) {
-            // SAFETY: `i < cnt`.
-            let rr = unsafe { &mut *rows.add(i) };
-            if !rr.got {
-                continue;
-            }
-            // SAFETY: appends payload bytes to `pay` via `SIFT_HOST_TRY`.
-            unsafe { host_result!(sift_host_stringinfo_append(pay.cast(), sp, rr.len)) }?;
-            // SAFETY: `pay` is valid.
-            rr.off = (unsafe { (*pay).len } as usize) - rr.len;
-        }
-        // SAFETY: verifies epoch remained unchanged during lockless copy.
-        let stable = unsafe {
-            arena_spin_acquire(a.cast());
-            let ok = (*a).slot[si].used && (*a).slot[si].epoch == epoch;
             arena_spin_release(a.cast());
-            ok
+            ep
         };
-        for i in 0..cnt {
-            // SAFETY: `i < cnt`.
-            let rr = unsafe { &mut *rows.add(i) };
-            if rr.got {
-                rr.live = stable;
+        if got {
+            for (i, &sp) in src.iter().enumerate().take(cnt) {
+                let rr = &mut *rows.add(i);
+                if !rr.got {
+                    continue;
+                }
+                host_result!(sift_host_stringinfo_append(pay.cast(), sp, rr.len))?;
+                rr.off = ((*pay).len as usize) - rr.len;
             }
-            rr.got = false;
+            let stable = {
+                arena_spin_acquire(a.cast());
+                let ok = (*a).slot[si].used && (*a).slot[si].epoch == epoch;
+                arena_spin_release(a.cast());
+                ok
+            };
+            for i in 0..cnt {
+                let rr = &mut *rows.add(i);
+                if rr.got {
+                    rr.live = stable;
+                }
+                rr.got = false;
+            }
+            if !stable {
+                (*pay).len = start;
+            }
         }
-        if !stable {
-            // SAFETY: rewinds `pay->len`.
-            unsafe { (*pay).len = start };
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Exit callback clearing any arena rebuild lock held by this backend.
@@ -360,91 +338,83 @@ pub(crate) unsafe fn wbuf_arena_rebuild_enter_impl(
     seg_gen: u64,
     slot_out: &mut c_int,
 ) -> Result<c_int, SiftError> {
-    *slot_out = -1;
-    // SAFETY: gets arena pointer.
-    let a = unsafe { arena_get()? };
-    // SAFETY: checks local-buffer relation flag.
-    if a.is_null() || unsafe { rel_uses_local_bufs(index.cast()) } {
-        return Ok(ARENA_REBUILD_NO_SLOT);
-    }
-    let reg = ALOCAL.with(|c| {
-        let mut st = c.borrow_mut();
-        let was = st.registered;
-        st.registered = true;
-        was
-    });
-    if !reg {
-        // SAFETY: registers before_shmem_exit callback once per backend.
-        unsafe { arena_register_exit() };
-    }
-    let mut loc = CRelFileLocator::default();
-    // SAFETY: reads locator, relid, and MyProcNumber.
-    let (indexoid, me) = unsafe {
-        rel_locator(index.cast(), &mut loc);
-        (
-            crate::col::pg_prim::sift_cpg_rel_oid(index),
-            my_proc_number(),
-        )
-    };
-    let mut waited = false;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: prepares CV sleep.
-    unsafe { arena_cv_prepare(a.cast()) };
-    let res = loop {
-        // SAFETY: enters slot holding spinlock on `Some(si)`.
-        let si_res = unsafe { slot_enter(a, indexoid, loc, seg_gen, true) };
-        let si_opt = match si_res {
-            Ok(v) => v,
-            Err(e) => {
-                // SAFETY: cancels CV sleep before returning error.
-                unsafe { crate::leaf::write_buffer_hooks::ConditionVariableCancelSleep() };
-                return Err(e);
-            }
-        };
-        let Some(si) = si_opt else {
-            break ARENA_REBUILD_NO_SLOT;
-        };
-        // SAFETY: checks `rebuilder` under spinlock.
-        let action = unsafe {
-            let s = &mut (*a).slot[si];
-            if s.rebuilder == me {
-                arena_spin_release(a.cast());
-                0
-            } else if s.rebuilder < 0 {
-                s.rebuilder = me;
-                *slot_out = si as c_int;
-                arena_spin_release(a.cast());
-                1
-            } else {
-                arena_spin_release(a.cast());
-                2
-            }
-        };
-        if action == 0 {
-            break ARENA_REBUILD_NO_SLOT;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *slot_out = -1;
+        let a = arena_get()?;
+        if a.is_null() || rel_uses_local_bufs(index.cast()) {
+            return Ok(ARENA_REBUILD_NO_SLOT);
         }
-        if action == 1 {
-            break if waited {
-                ARENA_REBUILD_WAITED
-            } else {
-                ARENA_REBUILD_OWN
+        let reg = ALOCAL.with(|c| {
+            let mut st = c.borrow_mut();
+            let was = st.registered;
+            st.registered = true;
+            was
+        });
+        if !reg {
+            arena_register_exit();
+        }
+        let mut loc = CRelFileLocator::default();
+        let (indexoid, me) = {
+            rel_locator(index.cast(), &mut loc);
+            (
+                crate::col::pg_prim::sift_cpg_rel_oid(index),
+                my_proc_number(),
+            )
+        };
+        let mut waited = false;
+        let mut eb = SiftErrBuf::zeroed();
+        arena_cv_prepare(a.cast());
+        let res = loop {
+            let si_res = slot_enter(a, indexoid, loc, seg_gen, true);
+            let si_opt = match si_res {
+                Ok(v) => v,
+                Err(e) => {
+                    crate::leaf::write_buffer_hooks::ConditionVariableCancelSleep();
+                    return Err(e);
+                }
             };
-        }
-        waited = true;
-        // SAFETY: sleeps on CV via `SIFT_HOST_TRY`.
-        let st = unsafe { arena_cv_sleep_try(a.cast(), &mut eb) };
-        if !st.is_ok() {
-            // SAFETY: cancels CV sleep before returning error.
-            unsafe { crate::leaf::write_buffer_hooks::ConditionVariableCancelSleep() };
-            return Err(err_from_buf(st, &eb));
-        }
-    };
-    // SAFETY: cancels CV sleep on exit.
-    unsafe { crate::leaf::write_buffer_hooks::ConditionVariableCancelSleep() };
-    Ok(res)
+            let Some(si) = si_opt else {
+                break ARENA_REBUILD_NO_SLOT;
+            };
+            let action = {
+                let s = &mut (*a).slot[si];
+                if s.rebuilder == me {
+                    arena_spin_release(a.cast());
+                    0
+                } else if s.rebuilder < 0 {
+                    s.rebuilder = me;
+                    *slot_out = si as c_int;
+                    arena_spin_release(a.cast());
+                    1
+                } else {
+                    arena_spin_release(a.cast());
+                    2
+                }
+            };
+            if action == 0 {
+                break ARENA_REBUILD_NO_SLOT;
+            }
+            if action == 1 {
+                break if waited {
+                    ARENA_REBUILD_WAITED
+                } else {
+                    ARENA_REBUILD_OWN
+                };
+            }
+            waited = true;
+            let st = arena_cv_sleep_try(a.cast(), &mut eb);
+            if !st.is_ok() {
+                crate::leaf::write_buffer_hooks::ConditionVariableCancelSleep();
+                return Err(err_from_buf(st, &eb));
+            }
+        };
+        crate::leaf::write_buffer_hooks::ConditionVariableCancelSleep();
+        Ok(res)
+    }
 }
 
-pub(crate) unsafe fn wbuf_arena_rebuild_exit_impl(slot: c_int, nrows: u64) {
+pub(crate) fn wbuf_arena_rebuild_exit_impl(slot: c_int, nrows: u64) {
     if slot < 0 {
         return;
     }
@@ -487,88 +457,80 @@ pub extern "C" fn sift_cwbuf_arena_gc_wanted() -> bool {
 /// # Safety
 /// must be valid.
 pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
-    // SAFETY: gets arena pointer.
-    let a = unsafe { arena_get()? };
-    if a.is_null() {
-        return Ok(());
-    }
-    // SAFETY: records current statement timestamp and reads/clears GC flags.
-    let (squeezed, mydb) = unsafe {
-        let stmt = crate::leaf::write_buffer_hooks::GetCurrentStatementStartTimestamp();
-        ALOCAL.with(|c| c.borrow_mut().gc_statement = stmt);
-        arena_spin_acquire(a.cast());
-        (*a).gc_wanted = false;
-        let sq = (*a).squeezed;
-        (*a).squeezed = false;
-        arena_spin_release(a.cast());
-        (sq, my_database_id())
-    };
-    let mut own_slot: c_int = -1;
-    let mut own_tick = u64::MAX;
-    let mut own_epoch = 0u64;
-    let mut own_oid = 0u32;
-    let mut other_slot: c_int = -1;
-    let mut other_tick = u64::MAX;
-    let mut other_epoch = 0u64;
-    let mut freed = false;
-    let mut eb = SiftErrBuf::zeroed();
-
-    for i in 0..ARENA_SLOTS {
-        // SAFETY: snapshots slot `i` under spinlock.
-        let c = unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let a = arena_get()?;
+        if a.is_null() {
+            return Ok(());
+        }
+        let (squeezed, mydb) = {
+            let stmt = crate::leaf::write_buffer_hooks::GetCurrentStatementStartTimestamp();
+            ALOCAL.with(|c| c.borrow_mut().gc_statement = stmt);
             arena_spin_acquire(a.cast());
-            let copy = (*a).slot[i];
+            (*a).gc_wanted = false;
+            let sq = (*a).squeezed;
+            (*a).squeezed = false;
             arena_spin_release(a.cast());
-            copy
+            (sq, my_database_id())
         };
-        if !c.used {
-            continue;
-        }
-        let mut alive = false;
-        let st = if c.db == mydb {
-            // SAFETY: checks whether write buffer still exists via `SIFT_HOST_TRY`.
-            unsafe { arena_slot_alive_try(c.indexoid, c.rel, c.seg_gen, &mut alive, &mut eb) }
-        } else {
-            // SAFETY: checks database syscache via `SIFT_HOST_TRY`.
-            unsafe { db_exists_try(c.db, &mut alive, &mut eb) }
-        };
-        if !st.is_ok() {
-            return Err(err_from_buf(st, &eb));
-        }
-        if !alive {
-            // SAFETY: releases dead slot if epoch unchanged.
-            unsafe {
+        let mut own_slot: c_int = -1;
+        let mut own_tick = u64::MAX;
+        let mut own_epoch = 0u64;
+        let mut own_oid = 0u32;
+        let mut other_slot: c_int = -1;
+        let mut other_tick = u64::MAX;
+        let mut other_epoch = 0u64;
+        let mut freed = false;
+        let mut eb = SiftErrBuf::zeroed();
+
+        for i in 0..ARENA_SLOTS {
+            let c = {
+                arena_spin_acquire(a.cast());
+                let copy = (*a).slot[i];
+                arena_spin_release(a.cast());
+                copy
+            };
+            if !c.used {
+                continue;
+            }
+            let mut alive = false;
+            let st = if c.db == mydb {
+                arena_slot_alive_try(c.indexoid, c.rel, c.seg_gen, &mut alive, &mut eb)
+            } else {
+                db_exists_try(c.db, &mut alive, &mut eb)
+            };
+            if !st.is_ok() {
+                return Err(err_from_buf(st, &eb));
+            }
+            if !alive {
                 arena_spin_acquire(a.cast());
                 if (*a).slot[i].used && (*a).slot[i].epoch == c.epoch {
                     slot_release(&mut *a, i);
                     freed = true;
                 }
                 arena_spin_release(a.cast());
-            }
-        } else if !c.seal_wanted && c.rebuilder < 0 {
-            if c.db == mydb {
-                if c.tick < own_tick {
-                    own_slot = i as c_int;
-                    own_tick = c.tick;
-                    own_epoch = c.epoch;
-                    own_oid = c.indexoid;
+            } else if !c.seal_wanted && c.rebuilder < 0 {
+                if c.db == mydb {
+                    if c.tick < own_tick {
+                        own_slot = i as c_int;
+                        own_tick = c.tick;
+                        own_epoch = c.epoch;
+                        own_oid = c.indexoid;
+                    }
+                } else if c.tick < other_tick {
+                    other_slot = i as c_int;
+                    other_tick = c.tick;
+                    other_epoch = c.epoch;
                 }
-            } else if c.tick < other_tick {
-                other_slot = i as c_int;
-                other_tick = c.tick;
-                other_epoch = c.epoch;
             }
         }
-    }
-    if freed {
-        // SAFETY: trims idle segments.
-        unsafe { arena_trim(a) };
-    }
-    if freed || !squeezed {
-        return Ok(());
-    }
-    // SAFETY: marks victim slot or releases other DB slot under spinlock.
-    unsafe {
+        if freed {
+            arena_trim(a);
+        }
+        if freed || !squeezed {
+            return Ok(());
+        }
+
         arena_spin_acquire(a.cast());
         let aref = &mut *a;
         if own_slot >= 0
@@ -585,12 +547,12 @@ pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
             slot_release(aref, other_slot as usize);
         }
         arena_spin_release(a.cast());
+
+        if own_slot >= 0 {
+            arena_gc_seal_try(own_oid)?;
+        }
+        Ok(())
     }
-    if own_slot >= 0 {
-        // SAFETY: conditionally seals victim buffer via `SIFT_HOST_TRY`.
-        unsafe { arena_gc_seal_try(own_oid) }?;
-    }
-    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `sift_col_arena_status` stats collection.
@@ -598,18 +560,17 @@ pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
 /// # Safety
 /// `vals` must point to 9 writable `i64` slots; `err` must be valid.
 pub unsafe fn sift_rs_col_arena_status_vals(vals: *mut i64, err: *mut SiftErrBuf) -> SiftStatus {
-    let _f = || {
-        // SAFETY: gets arena pointer.
-        let a = unsafe { arena_get()? };
-        if a.is_null() {
-            // SAFETY: reads `sift_dsm_why()`.
-            let why = unsafe { CStr::from_ptr(crate::host::sift_dsm_why()).to_string_lossy() };
-            return Err(limit_err(format!(
-                "sift: the references of the write buffers are not shared: {why}"
-            )));
-        }
-        // SAFETY: reads counters under spinlock.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let a = arena_get()?;
+            if a.is_null() {
+                let why = CStr::from_ptr(crate::host::sift_dsm_why()).to_string_lossy();
+                return Err(limit_err(format!(
+                    "sift: the references of the write buffers are not shared: {why}"
+                )));
+            }
+
             arena_spin_acquire(a.cast());
             let aref = &*a;
             let mut used: i64 = 0;
@@ -633,10 +594,11 @@ pub unsafe fn sift_rs_col_arena_status_vals(vals: *mut i64, err: *mut SiftErrBuf
                 - i64::from(aref.pages_free))
                 * (ARENA_PAGE as i64);
             arena_spin_release(a.cast());
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// C-ABI FFI entrypoint for `wbuf_arena_test_slots` (testing builds).
@@ -644,15 +606,14 @@ pub unsafe fn sift_rs_col_arena_status_vals(vals: *mut i64, err: *mut SiftErrBuf
 /// # Safety
 /// must be valid.
 pub unsafe fn sift_rs_wbuf_arena_test_slots(n: c_int) -> Result<(), sift_host::SiftError> {
-    // SAFETY: gets arena pointer and updates `slots_max` under spinlock.
-    let a = unsafe { arena_get()? };
-    if !a.is_null() {
-        // SAFETY: acquires/releases spinlock.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let a = arena_get()?;
+        if !a.is_null() {
             arena_spin_acquire(a.cast());
             (*a).slots_max = n.min(ARENA_SLOTS as c_int);
             arena_spin_release(a.cast());
         }
+        Ok(())
     }
-    Ok(())
 }

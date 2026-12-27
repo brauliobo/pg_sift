@@ -60,7 +60,7 @@ pub struct SiftWriteRangesPlanC {
 }
 
 #[inline]
-unsafe fn part_dict_entries(d: &SiftPartDictC) -> Vec<&[u8]> {
+fn part_dict_entries(d: &SiftPartDictC) -> Vec<&[u8]> {
     let n = d.n as usize;
     if n == 0 || d.off.is_null() {
         return Vec::new();
@@ -225,7 +225,7 @@ pub(crate) unsafe fn sift_rs_preagg_filter_selected_rows(
 ///
 /// # Safety
 /// Must be called on a PG thread with an active memory context; returned pointers borrow `unique`.
-unsafe fn alloc_dict_enc(unique: &[&[u8]], remap: &[u32]) -> *mut SiftDictEnc {
+fn alloc_dict_enc(unique: &[&[u8]], remap: &[u32]) -> *mut SiftDictEnc {
     let n_uniq = unique.len();
     let n_tot = remap.len();
     // SAFETY: allocating `SiftDictEnc` and its pointer/len/remap arrays in active PG context.
@@ -266,39 +266,37 @@ pub(crate) unsafe fn sift_rs_preagg_merge_dictionary(
     out: *mut *mut SiftDictEnc,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `out`, `out_ok`, and `sources[..n]` are valid per caller contract.
-    let (src_ptrs, out_slot, ok_p) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (src_ptrs, out_slot, ok_p) = (
             opt_slice(sources, n.max(0) as usize),
             &mut *out,
             &mut *out_ok,
-        )
-    };
-    *out_slot = core::ptr::null_mut();
-    let mut all_entries: Vec<Vec<&[u8]>> = Vec::with_capacity(src_ptrs.len());
-    for &sp in src_ptrs {
-        // SAFETY: each non-null pointer is a valid `SiftPartDict`.
-        if let Some(d) = unsafe { sp.as_ref() } {
-            // SAFETY: `d` holds valid dictionary arrays.
-            all_entries.push(unsafe { part_dict_entries(d) });
-        } else {
-            all_entries.push(Vec::new());
+        );
+        *out_slot = core::ptr::null_mut();
+        let mut all_entries: Vec<Vec<&[u8]>> = Vec::with_capacity(src_ptrs.len());
+        for &sp in src_ptrs {
+            if let Some(d) = sp.as_ref() {
+                all_entries.push(part_dict_entries(d));
+            } else {
+                all_entries.push(Vec::new());
+            }
         }
-    }
-    let Some((unique_idx, remap)) = kway_merge_dict_order(&all_entries, max_dict as usize) else {
-        *ok_p = false;
-        return Ok(());
-    };
-    if unique_idx.is_empty() {
+        let Some((unique_idx, remap)) = kway_merge_dict_order(&all_entries, max_dict as usize)
+        else {
+            *ok_p = false;
+            return Ok(());
+        };
+        if unique_idx.is_empty() {
+            *ok_p = true;
+            return Ok(());
+        }
+        let unique: Vec<&[u8]> = unique_idx
+            .iter()
+            .map(|&(p_idx, code)| all_entries[p_idx][code])
+            .collect();
+        *out_slot = alloc_dict_enc(&unique, &remap);
         *ok_p = true;
-        return Ok(());
+        Ok(())
     }
-    let unique: Vec<&[u8]> = unique_idx
-        .iter()
-        .map(|&(p_idx, code)| all_entries[p_idx][code])
-        .collect();
-    // SAFETY: active PG memory context; `unique` points into `sources[*].bytes`.
-    *out_slot = unsafe { alloc_dict_enc(&unique, &remap) };
-    *ok_p = true;
-    Ok(())
 }

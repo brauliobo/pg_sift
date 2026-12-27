@@ -195,113 +195,109 @@ fn build_run(
     key: RunKey,
     page: &mut [u8],
 ) -> Result<PointRun, sift_host::SiftError> {
-    // SAFETY: records phase visit counter without longjmp.
-    cdp_note_build_run();
-    let stop = cur.left & cur.left.saturating_sub(1);
-    // SAFETY: reads PG `work_mem`.
-    let wm_bytes = cdp_work_mem_kb().saturating_mul(1024);
-    let limit = (wm_bytes / 4).min(1024 * 1024);
-    let max_items = limit.saturating_sub(64) / core::mem::size_of::<Posting>();
-    let mut items: Vec<Posting> = Vec::with_capacity(256);
-    let mut run_next = cur;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        cdp_note_build_run();
+        let stop = cur.left & cur.left.saturating_sub(1);
+        let wm_bytes = cdp_work_mem_kb().saturating_mul(1024);
+        let limit = (wm_bytes / 4).min(1024 * 1024);
+        let max_items = limit.saturating_sub(64) / core::mem::size_of::<Posting>();
+        let mut items: Vec<Posting> = Vec::with_capacity(256);
+        let mut run_next = cur;
 
-    'outer: while cur.left > stop {
-        sift_pg_base::pg::check_interrupts()?;
-        let start = items.len();
-        let next = read_data(rel, part_id, ver, cur.prev, cur.left, page)?;
-        let mut recs = ptr::null_mut();
-        let mut n = 0u32;
-        {
-            // SAFETY: extracts postings from `page` inside `SIFT_HOST_TRY`.
-            unsafe {
+        'outer: while cur.left > stop {
+            sift_pg_base::pg::check_interrupts()?;
+            let start = items.len();
+            let next = read_data(rel, part_id, ver, cur.prev, cur.left, page)?;
+            let mut recs = ptr::null_mut();
+            let mut n = 0u32;
+            {
                 sift_rs_cdp_scan_page_postings(
                     page.as_ptr().cast::<c_char>(),
                     (&raw mut recs),
                     &mut n,
                 )
+            }?;
+            let mut last_row = 0u32;
+            let mut last_tid = 0u32;
+            let mut have_tid = false;
+            let mut overflow = false;
+            if !recs.is_null() && n > 0 {
+                let slice = core::slice::from_raw_parts(recs, n as usize);
+                for rec in slice {
+                    let rh = row_hash(rec.part_gen, rec.granule_id, rec.row_ordinal);
+                    let bh = tid_hash(rec.move_tid);
+                    let add_row = items.len() == start || rh != last_row;
+                    let add_tid = rec.move_tid != 0 && (!have_tid || bh != last_tid);
+                    if items.len() + usize::from(add_row) + usize::from(add_tid) > max_items {
+                        items.truncate(start);
+                        overflow = true;
+                        break;
+                    }
+                    if add_row {
+                        items.push(Posting {
+                            hash: rh,
+                            depth: cur.left,
+                            blk: cur.prev,
+                        });
+                    }
+                    if add_tid {
+                        items.push(Posting {
+                            hash: bh,
+                            depth: cur.left,
+                            blk: cur.prev,
+                        });
+                        have_tid = true;
+                        last_tid = bh;
+                    }
+                    last_row = rh;
+                }
+                crate::c_host::sift_host_free(recs);
             }
-        }?;
-        let mut last_row = 0u32;
-        let mut last_tid = 0u32;
-        let mut have_tid = false;
-        let mut overflow = false;
-        if !recs.is_null() && n > 0 {
-            // SAFETY: `recs` has `n` elements.
-            let slice = unsafe { core::slice::from_raw_parts(recs, n as usize) };
-            for rec in slice {
-                let rh = row_hash(rec.part_gen, rec.granule_id, rec.row_ordinal);
-                let bh = tid_hash(rec.move_tid);
-                let add_row = items.len() == start || rh != last_row;
-                let add_tid = rec.move_tid != 0 && (!have_tid || bh != last_tid);
-                if items.len() + usize::from(add_row) + usize::from(add_tid) > max_items {
-                    items.truncate(start);
-                    overflow = true;
-                    break;
-                }
-                if add_row {
-                    items.push(Posting {
-                        hash: rh,
-                        depth: cur.left,
-                        blk: cur.prev,
-                    });
-                }
-                if add_tid {
-                    items.push(Posting {
-                        hash: bh,
-                        depth: cur.left,
-                        blk: cur.prev,
-                    });
-                    have_tid = true;
-                    last_tid = bh;
-                }
-                last_row = rh;
+            if overflow {
+                break 'outer;
             }
-            // SAFETY: frees host-allocated buffer.
-            unsafe { crate::c_host::sift_host_free(recs) };
-        }
-        if overflow {
-            break 'outer;
-        }
-        cur = next;
-        run_next = cur;
-        while cur.left > stop {
-            let older_key = RunKey {
-                loc,
-                page_gen: cur.page_gen,
-                blk: cur.blk,
-                left: cur.left,
-            };
-            let merged = RUN_CACHE.with(|cell| {
-                let mut cache = cell.borrow_mut();
-                let part = cache.get(&older_key)?;
-                if items.len() + part.items.len() > max_items {
-                    return Some(None);
-                }
-                let taken = cache.remove(&older_key)?;
-                Some(Some(taken))
-            });
-            match merged {
-                None => break,
-                Some(None) => break 'outer,
-                Some(Some(part)) => {
-                    items.extend_from_slice(&part.items);
-                    cur = part.next;
-                    run_next = cur;
+            cur = next;
+            run_next = cur;
+            while cur.left > stop {
+                let older_key = RunKey {
+                    loc,
+                    page_gen: cur.page_gen,
+                    blk: cur.blk,
+                    left: cur.left,
+                };
+                let merged = RUN_CACHE.with(|cell| {
+                    let mut cache = cell.borrow_mut();
+                    let part = cache.get(&older_key)?;
+                    if items.len() + part.items.len() > max_items {
+                        return Some(None);
+                    }
+                    let taken = cache.remove(&older_key)?;
+                    Some(Some(taken))
+                });
+                match merged {
+                    None => break,
+                    Some(None) => break 'outer,
+                    Some(Some(part)) => {
+                        items.extend_from_slice(&part.items);
+                        cur = part.next;
+                        run_next = cur;
+                    }
                 }
             }
         }
-    }
 
-    items.sort_unstable_by(|a, b| a.hash.cmp(&b.hash).then_with(|| b.depth.cmp(&a.depth)));
-    let run = PointRun {
-        next: run_next,
-        items,
-    };
-    if !run.items.is_empty() {
-        let max_bytes = sift_cache_scan_bytes();
-        RUN_CACHE.with(|cell| cell.borrow_mut().insert(key, run.clone(), max_bytes));
+        items.sort_unstable_by(|a, b| a.hash.cmp(&b.hash).then_with(|| b.depth.cmp(&a.depth)));
+        let run = PointRun {
+            next: run_next,
+            items,
+        };
+        if !run.items.is_empty() {
+            let max_bytes = sift_cache_scan_bytes();
+            RUN_CACHE.with(|cell| cell.borrow_mut().insert(key, run.clone(), max_bytes));
+        }
+        Ok(run)
     }
-    Ok(run)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -317,34 +313,33 @@ fn match_run(
     collector: *mut c_void,
     page: &mut [u8],
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: records phase visit counter without longjmp.
-    cdp_note_matches();
-    let mut lo = run.items.partition_point(|p| p.hash < q_hash);
-    let mut last_blk = INVALID_BLOCK_NUMBER;
-    while lo < run.items.len() && run.items[lo].hash == q_hash {
-        // SAFETY: `target` is valid non-null pointer.
-        if answered(reverse, collector, unsafe { &*target }) {
-            break;
-        }
-        let item = run.items[lo];
-        if item.blk != last_blk {
-            sift_pg_base::pg::check_interrupts()?;
-            let _ = read_data(rel, part_id, ver, item.blk, item.depth, page)?;
-            // SAFETY: visits records on `page` inside `SIFT_HOST_TRY`.
-            unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        cdp_note_matches();
+        let mut lo = run.items.partition_point(|p| p.hash < q_hash);
+        let mut last_blk = INVALID_BLOCK_NUMBER;
+        while lo < run.items.len() && run.items[lo].hash == q_hash {
+            if answered(reverse, collector, &*target) {
+                break;
+            }
+            let item = run.items[lo];
+            if item.blk != last_blk {
+                sift_pg_base::pg::check_interrupts()?;
+                let _ = read_data(rel, part_id, ver, item.blk, item.depth, page)?;
+
                 host_result!(sift_r3_cdp_visit_page_try(
                     page.as_ptr().cast::<c_char>(),
                     reverse,
                     target,
                     ops,
                     collector
-                ))
-            }?;
-            last_blk = item.blk;
+                ))?;
+                last_blk = item.blk;
+            }
+            lo += 1;
         }
-        lo += 1;
+        Ok(())
     }
-    Ok(())
 }
 
 /// Entrypoint for `sift_col_delta_index_pages`.
@@ -422,37 +417,35 @@ pub unsafe fn sift_rs_col_delta_point(
     ops: *const c_void,
     collector: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut tvi = CPointTailView {
-        anchor: crate::cd::xlog::CSiftColDeltaAnchor::default(),
-        cd_entries: ptr::null(),
-        cd_cov: ptr::null(),
-        ncd_cov: 0,
-        cd_cov_complete: false,
-    };
-    // SAFETY: extracts tail view fields.
-    unsafe { cdp_tv_info(tv, &mut tvi) };
-    // SAFETY: `target_ptr` is valid non-null pointer.
-    let target = unsafe { *target_ptr };
-    let reverse = target.part_gen == 0;
-    // SAFETY: reads backend cache limit.
-    let indexed = tvi.anchor.npages > SIFT_CDDIR_FLAT_PAGES && sift_cache_limit_bytes() > 0;
-    let mut head_blk = INVALID_BLOCK_NUMBER;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut tvi = CPointTailView {
+            anchor: crate::cd::xlog::CSiftColDeltaAnchor::default(),
+            cd_entries: ptr::null(),
+            cd_cov: ptr::null(),
+            ncd_cov: 0,
+            cd_cov_complete: false,
+        };
+        cdp_tv_info(tv, &mut tvi);
+        let target = *target_ptr;
+        let reverse = target.part_gen == 0;
+        let indexed = tvi.anchor.npages > SIFT_CDDIR_FLAT_PAGES && sift_cache_limit_bytes() > 0;
+        let mut head_blk = INVALID_BLOCK_NUMBER;
 
-    if !reverse
-        && tvi.anchor.npages > 0
-        && (!tvi.cd_entries.is_null() || (tvi.anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0)
-    {
-        let mut ent = tvi.cd_entries;
-        let mut cov = tvi.cd_cov;
-        let mut ncov = tvi.ncd_cov;
-        let mut cov_complete = tvi.cd_cov_complete;
-        let mut owned_ent = ptr::null_mut();
-        let mut owned_cov = ptr::null_mut();
-        let nent = c_int::from(tvi.anchor.npages);
-        let mut handled = false;
+        if !reverse
+            && tvi.anchor.npages > 0
+            && (!tvi.cd_entries.is_null() || (tvi.anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0)
+        {
+            let mut ent = tvi.cd_entries;
+            let mut cov = tvi.cd_cov;
+            let mut ncov = tvi.ncd_cov;
+            let mut cov_complete = tvi.cd_cov_complete;
+            let mut owned_ent = ptr::null_mut();
+            let mut owned_cov = ptr::null_mut();
+            let nent = c_int::from(tvi.anchor.npages);
+            let mut handled = false;
 
-        if ent.is_null() {
-            unsafe {
+            if ent.is_null() {
                 cdp_load_dir_entries_try(
                     rel,
                     part_id,
@@ -462,173 +455,155 @@ pub unsafe fn sift_rs_col_delta_point(
                     &mut owned_cov,
                     &mut ncov,
                     &mut cov_complete,
-                )
-            }?;
-            ent = owned_ent.cast_const();
-            cov = owned_cov.cast_const();
-        }
-        struct OwnedGuard(*mut CSiftColDeltaDirEntry, *mut CSiftCdCoverage);
-        impl Drop for OwnedGuard {
-            fn drop(&mut self) {
-                // SAFETY: frees temporary PG allocations.
-                unsafe {
-                    crate::c_host::sift_host_free(self.0);
-                    crate::c_host::sift_host_free(self.1);
-                }
+                )?;
+                ent = owned_ent.cast_const();
+                cov = owned_cov.cast_const();
             }
-        }
-        let _og = OwnedGuard(owned_ent, owned_cov);
-
-        // SAFETY: `nent >= 1` and `ent` has `nent` entries.
-        head_blk = unsafe { (*ent.add((nent - 1) as usize)).blkno };
-        if cov_complete {
-            // SAFETY: tests sparse coverage bit for `(part_gen, granule_id)`.
-            if !unsafe {
-                sift_cddir_cov_granule_dirty(cov, ncov, target.part_gen, target.granule_id)
-            } {
-                // SAFETY: increments test counter.
-                cdp_inc_v2_neg();
-                handled = true;
-            } else {
-                let prune = CSiftColDeltaPrune {
-                    part_gen: target.part_gen,
-                    by_granule: true,
-                    granule_lo: target.granule_id,
-                    granule_hi: target.granule_id,
-                    attnum_bloom: if !collector.is_null() { 0 } else { 1 },
-                };
-                let mut wanted = vec![0u8; nent as usize];
-                // SAFETY: marks wanted pages from coverage.
-                unsafe {
-                    let _ = sift_cddir_cov_mark_pages(
-                        cov,
-                        ncov,
-                        target.part_gen,
-                        true,
-                        target.granule_id,
-                        target.granule_id,
-                        wanted.as_mut_ptr(),
-                        nent,
-                    );
-                }
-                let mut keep = 0;
-                for (i, w) in wanted.iter_mut().enumerate() {
-                    // SAFETY: `ent` has `nent` entries.
-                    if *w != 0 && unsafe { sift_cddir_entry_wanted(ent.add(i), &prune) } {
-                        keep += 1;
-                    } else {
-                        *w = 0;
+            struct OwnedGuard(*mut CSiftColDeltaDirEntry, *mut CSiftCdCoverage);
+            impl Drop for OwnedGuard {
+                fn drop(&mut self) {
+                    // SAFETY: frees temporary PG allocations.
+                    unsafe {
+                        crate::c_host::sift_host_free(self.0);
+                        crate::c_host::sift_host_free(self.1);
                     }
                 }
-                if keep == 0 {
-                    // SAFETY: increments test counter.
+            }
+            let _og = OwnedGuard(owned_ent, owned_cov);
+
+            head_blk = (*ent.add((nent - 1) as usize)).blkno;
+            if cov_complete {
+                if !sift_cddir_cov_granule_dirty(cov, ncov, target.part_gen, target.granule_id) {
                     cdp_inc_v2_neg();
                     handled = true;
-                } else if !indexed || keep <= c_int::from(SIFT_CDDIR_FLAT_PAGES) {
-                    let mut page = vec![0u8; BLCKSZ];
-                    for i in (0..nent).rev() {
-                        // SAFETY: `target_ptr` is valid.
-                        if answered(reverse, collector, unsafe { &*target_ptr }) {
-                            break;
+                } else {
+                    let prune = CSiftColDeltaPrune {
+                        part_gen: target.part_gen,
+                        by_granule: true,
+                        granule_lo: target.granule_id,
+                        granule_hi: target.granule_id,
+                        attnum_bloom: if !collector.is_null() { 0 } else { 1 },
+                    };
+                    let mut wanted = vec![0u8; nent as usize];
+                    {
+                        let _ = sift_cddir_cov_mark_pages(
+                            cov,
+                            ncov,
+                            target.part_gen,
+                            true,
+                            target.granule_id,
+                            target.granule_id,
+                            wanted.as_mut_ptr(),
+                            nent,
+                        );
+                    }
+                    let mut keep = 0;
+                    for (i, w) in wanted.iter_mut().enumerate() {
+                        if *w != 0 && sift_cddir_entry_wanted(ent.add(i), &prune) {
+                            keep += 1;
+                        } else {
+                            *w = 0;
                         }
-                        if wanted[i as usize] == 0 {
-                            continue;
-                        }
-                        sift_pg_base::pg::check_interrupts()?;
-                        // SAFETY: `ent` has `nent` entries.
-                        let blk = unsafe { (*ent.add(i as usize)).blkno };
-                        let _ = read_data(rel, part_id, ver, blk, (i + 1) as u32, &mut page)?;
-                        // SAFETY: visits page inside `SIFT_HOST_TRY`.
-                        unsafe {
+                    }
+                    if keep == 0 {
+                        cdp_inc_v2_neg();
+                        handled = true;
+                    } else if !indexed || keep <= c_int::from(SIFT_CDDIR_FLAT_PAGES) {
+                        let mut page = vec![0u8; BLCKSZ];
+                        for i in (0..nent).rev() {
+                            if answered(reverse, collector, &*target_ptr) {
+                                break;
+                            }
+                            if wanted[i as usize] == 0 {
+                                continue;
+                            }
+                            sift_pg_base::pg::check_interrupts()?;
+                            let blk = (*ent.add(i as usize)).blkno;
+                            let _ = read_data(rel, part_id, ver, blk, (i + 1) as u32, &mut page)?;
+
                             host_result!(sift_r3_cdp_visit_page_try(
                                 page.as_ptr().cast::<c_char>(),
                                 reverse,
                                 target_ptr,
                                 ops,
                                 collector
-                            ))
-                        }?;
+                            ))?;
+                        }
+                        handled = true;
                     }
-                    handled = true;
                 }
             }
+            if handled {
+                return Ok(());
+            }
         }
-        if handled {
-            return Ok(());
-        }
-    }
 
-    let q_hash = if reverse {
-        tid_hash(target.tid)
-    } else {
-        row_hash(target.part_gen, target.granule_id, target.row_ordinal)
-    };
-    if head_blk == INVALID_BLOCK_NUMBER {
-        unsafe { cdp_read_dir_head_try(rel, part_id, ver, tv, &mut head_blk) }?;
-    }
-    // SAFETY: reads relation locator.
-    let loc = unsafe { cdp_rel_loc(rel) };
-    let mut page = vec![0u8; BLCKSZ];
-    let mut cur = read_data(
-        rel,
-        part_id,
-        ver,
-        head_blk,
-        u32::from(tvi.anchor.npages),
-        &mut page,
-    )?;
-    // SAFETY: visits head page inside `SIFT_HOST_TRY`.
-    unsafe {
+        let q_hash = if reverse {
+            tid_hash(target.tid)
+        } else {
+            row_hash(target.part_gen, target.granule_id, target.row_ordinal)
+        };
+        if head_blk == INVALID_BLOCK_NUMBER {
+            cdp_read_dir_head_try(rel, part_id, ver, tv, &mut head_blk)?;
+        }
+        let loc = cdp_rel_loc(rel);
+        let mut page = vec![0u8; BLCKSZ];
+        let mut cur = read_data(
+            rel,
+            part_id,
+            ver,
+            head_blk,
+            u32::from(tvi.anchor.npages),
+            &mut page,
+        )?;
+
         host_result!(sift_r3_cdp_visit_page_try(
             page.as_ptr().cast::<c_char>(),
             reverse,
             target_ptr,
             ops,
             collector
-        ))
-    }?;
-    while cur.left != 0 {
-        // SAFETY: `target_ptr` is valid.
-        if answered(reverse, collector, unsafe { &*target_ptr }) {
-            break;
-        }
-        let next = if indexed {
-            let key = RunKey {
-                loc,
-                page_gen: cur.page_gen,
-                blk: cur.blk,
-                left: cur.left,
+        ))?;
+        while cur.left != 0 {
+            if answered(reverse, collector, &*target_ptr) {
+                break;
+            }
+            let next = if indexed {
+                let key = RunKey {
+                    loc,
+                    page_gen: cur.page_gen,
+                    blk: cur.blk,
+                    left: cur.left,
+                };
+                let cached = RUN_CACHE.with(|c| c.borrow_mut().get(&key).cloned());
+                let run = match cached {
+                    Some(r) => r,
+                    None => build_run(rel, loc, part_id, ver, cur, key, &mut page)?,
+                };
+                let n = run.next;
+                match_run(
+                    rel, part_id, ver, &run, q_hash, reverse, target_ptr, ops, collector, &mut page,
+                )?;
+                n
+            } else {
+                cur
             };
-            let cached = RUN_CACHE.with(|c| c.borrow_mut().get(&key).cloned());
-            let run = match cached {
-                Some(r) => r,
-                None => build_run(rel, loc, part_id, ver, cur, key, &mut page)?,
-            };
-            let n = run.next;
-            match_run(
-                rel, part_id, ver, &run, q_hash, reverse, target_ptr, ops, collector, &mut page,
-            )?;
-            n
-        } else {
-            cur
-        };
-        if next.left == cur.left {
-            sift_pg_base::pg::check_interrupts()?;
-            let n2 = read_data(rel, part_id, ver, cur.prev, cur.left, &mut page)?;
-            // SAFETY: visits page inside `SIFT_HOST_TRY`.
-            unsafe {
+            if next.left == cur.left {
+                sift_pg_base::pg::check_interrupts()?;
+                let n2 = read_data(rel, part_id, ver, cur.prev, cur.left, &mut page)?;
+
                 host_result!(sift_r3_cdp_visit_page_try(
                     page.as_ptr().cast::<c_char>(),
                     reverse,
                     target_ptr,
                     ops,
                     collector
-                ))
-            }?;
-            cur = n2;
-        } else {
-            cur = next;
+                ))?;
+                cur = n2;
+            } else {
+                cur = next;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }

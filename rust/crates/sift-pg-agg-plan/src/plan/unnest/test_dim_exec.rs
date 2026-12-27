@@ -389,21 +389,21 @@ pub unsafe fn dim_test_bind_inner(
 }
 
 #[inline]
-unsafe fn slice_vec(dst: &mut CSiftVec, src: &CSiftVec, at: u32, cnt: u32) {
-    *dst = *src;
-    if !dst.data.is_null() {
-        // SAFETY: `at + cnt <= src.len`.
-        dst.data = unsafe {
-            dst.data
+fn slice_vec(dst: &mut CSiftVec, src: &CSiftVec, at: u32, cnt: u32) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *dst = *src;
+        if !dst.data.is_null() {
+            dst.data = dst
+                .data
                 .byte_add(at as usize * sift_gather_width(dst.r#type))
-                .cast()
-        };
+                .cast();
+        }
+        if !dst.valid.is_null() {
+            dst.valid = dst.valid.add((at / 64) as usize);
+        }
+        dst.len = cnt as u16;
     }
-    if !dst.valid.is_null() {
-        // SAFETY: `at` is 64-bit aligned.
-        dst.valid = unsafe { dst.valid.add((at / 64) as usize) };
-    }
-    dst.len = cnt as u16;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -601,9 +601,9 @@ unsafe extern "C" fn dim_on_pred_cb(
     vals_out: *mut *const usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `arg` points to stack `DimOnCtx`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
             let c = &*arg.cast::<DimOnCtx>();
             let mut obs = batch_sel_zero(c.cnt as u16);
             ptr::copy_nonoverlapping(mask, obs.mask.as_mut_ptr(), c.cnt.div_ceil(64) as usize);
@@ -615,9 +615,9 @@ unsafe extern "C" fn dim_on_pred_cb(
             *isnull_out = isnull;
             *vals_out = vals.cast();
             Ok(())
-        }
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

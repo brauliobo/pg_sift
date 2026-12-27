@@ -155,46 +155,45 @@ unsafe fn vblock_scan_scalar(
     lim: u64,
     out: *mut u64,
 ) {
-    if rows == 0 || src.is_null() || out.is_null() {
-        return;
-    }
-    let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
-    let mut lanes = [0u32; 32];
-    for r in 0..rows {
-        let bp = r * w;
-        let sh = bp & 31;
-        // SAFETY: `src` holds packed 32-lane vertical words for `rows` rows of width `w`.
-        let a = unsafe { src.add(((bp >> 5) as usize) * 128) };
-        let cross = sh + w > 32;
-        for (l, slot) in lanes.iter_mut().enumerate() {
-            // SAFETY: `a` points to valid packed vertical block data.
-            *slot = unsafe { vblock_lane(a, l, sh, cross, mask) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if rows == 0 || src.is_null() || out.is_null() {
+            return;
         }
-        let mut rmask = 0u32;
-        if let Some(vs) = vals {
-            for (l, &lv) in lanes.iter().enumerate() {
-                if vs.contains(&lv) {
-                    rmask |= 1u32 << l;
-                }
+        let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
+        let mut lanes = [0u32; 32];
+        for r in 0..rows {
+            let bp = r * w;
+            let sh = bp & 31;
+            let a = src.add(((bp >> 5) as usize) * 128);
+            let cross = sh + w > 32;
+            for (l, slot) in lanes.iter_mut().enumerate() {
+                *slot = vblock_lane(a, l, sh, cross, mask);
             }
-        } else if !bm.is_null() {
-            for (l, &lv) in lanes.iter().enumerate() {
-                if u64::from(lv) <= lim {
-                    // SAFETY: `lv <= lim` is within caller's bitmap `bm`.
-                    let word = unsafe { *bm.add((lv >> 6) as usize) };
-                    if ((word >> (lv & 63)) & 1) != 0 {
+            let mut rmask = 0u32;
+            if let Some(vs) = vals {
+                for (l, &lv) in lanes.iter().enumerate() {
+                    if vs.contains(&lv) {
                         rmask |= 1u32 << l;
                     }
                 }
+            } else if !bm.is_null() {
+                for (l, &lv) in lanes.iter().enumerate() {
+                    if u64::from(lv) <= lim {
+                        let word = *bm.add((lv >> 6) as usize);
+                        if ((word >> (lv & 63)) & 1) != 0 {
+                            rmask |= 1u32 << l;
+                        }
+                    }
+                }
             }
-        }
-        // SAFETY: `out` holds `ceil(rows / 2)` writable u64s.
-        unsafe {
-            let slot = out.add((r >> 1) as usize);
-            if (r & 1) == 0 {
-                *slot = u64::from(rmask);
-            } else {
-                *slot |= u64::from(rmask) << 32;
+            {
+                let slot = out.add((r >> 1) as usize);
+                if (r & 1) == 0 {
+                    *slot = u64::from(rmask);
+                } else {
+                    *slot |= u64::from(rmask) << 32;
+                }
             }
         }
     }
@@ -208,12 +207,11 @@ unsafe extern "C" fn vblock_set_scalar(
     nset: u32,
     out: *mut u64,
 ) {
-    let vs = {
-        // SAFETY: caller guarantees `vals` holds `nset` readable u32s.
-        unsafe { crate::guard::opt_slice(vals, nset as usize) }
-    };
-    // SAFETY: forwarded with validated slice.
-    unsafe { vblock_scan_scalar(src, w, rows, Some(vs), core::ptr::null(), 0, out) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let vs = { crate::guard::opt_slice(vals, nset as usize) };
+        vblock_scan_scalar(src, w, rows, Some(vs), core::ptr::null(), 0, out);
+    }
 }
 
 unsafe extern "C" fn vblock_bitmap_scalar(
@@ -311,8 +309,6 @@ static CF_SIMD_INIT_DONE: AtomicBool = AtomicBool::new(false);
 pub extern "C" fn sift_cf_simd_init() {
     if !CF_SIMD_INIT_DONE.swap(true, Ordering::AcqRel) {
         // SAFETY: `sift_cpu_register` accepts a valid C callback pointer.
-        unsafe {
-            sift_cpu_register(cfilt_rebind);
-        }
+        unsafe { sift_cpu_register(cfilt_rebind) };
     }
 }

@@ -61,9 +61,7 @@ impl Drop for PgMcxtGuard {
     #[inline]
     fn drop(&mut self) {
         // SAFETY: restores the saved `CurrentMemoryContext` on the same backend thread.
-        unsafe {
-            CurrentMemoryContext = self.prev;
-        }
+        unsafe { CurrentMemoryContext = self.prev };
     }
 }
 

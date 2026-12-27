@@ -315,16 +315,15 @@ pub unsafe fn star_dense_row(d: &CSiftStarDim, k: i64) -> u32 {
 /// `d.dpay[pay]` must be valid for slot `i < d.dcap`.
 #[inline]
 pub unsafe fn star_dense_bits(d: &CSiftStarDim, pay: usize, i: u32) -> u64 {
-    let idx = i as usize;
-    match star_pay_width(&d.shape, pay) {
-        // SAFETY: `dpay[pay]` has `dcap` elements of the declared width.
-        1 => i64::from(unsafe { *d.dpay[pay].cast::<i8>().add(idx) }) as u64,
-        // SAFETY: `dpay[pay]` has `dcap` elements of the declared width.
-        2 => i64::from(unsafe { *d.dpay[pay].cast::<i16>().add(idx) }) as u64,
-        // SAFETY: `dpay[pay]` has `dcap` elements of the declared width.
-        4 => i64::from(unsafe { *d.dpay[pay].cast::<i32>().add(idx) }) as u64,
-        // SAFETY: `dpay[pay]` has `dcap` elements of 8 bytes.
-        _ => unsafe { *d.dpay[pay].cast::<u64>().add(idx) },
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let idx = i as usize;
+        match star_pay_width(&d.shape, pay) {
+            1 => i64::from(*d.dpay[pay].cast::<i8>().add(idx)) as u64,
+            2 => i64::from(*d.dpay[pay].cast::<i16>().add(idx)) as u64,
+            4 => i64::from(*d.dpay[pay].cast::<i32>().add(idx)) as u64,
+            _ => *d.dpay[pay].cast::<u64>().add(idx),
+        }
     }
 }
 
@@ -511,28 +510,28 @@ pub unsafe extern "C" fn sift_star_dim_flat_bytes(d: *const CSiftStarDim) -> u64
 /// `d` must be valid (`d.lazy` must be null) and `dst` must have at least `sift_star_dim_flat_bytes(d)`
 /// writable MAXALIGN-aligned bytes.
 pub unsafe extern "C" fn sift_star_dim_flat_write(d: *const CSiftStarDim, dst: *mut c_char) {
-    // SAFETY: `d` is valid and `dst` is writable for `sizeof(CSiftStarDim)`.
-    let head = unsafe { &mut *dst.cast::<CSiftStarDim>() };
-    // SAFETY: `d` is valid.
-    *head = unsafe { *d };
-    head.lazy = ptr::null_mut();
-    let mut at = maxalign(size_of::<CSiftStarDim>() as u64);
-    each_array(head, |field, len| {
-        if field.is_null() || len == 0 {
-            *field = ptr::null_mut();
-            return;
-        }
-        // SAFETY: `*field` has `len` readable bytes and `dst + at` has `len` writable bytes.
-        unsafe {
-            ptr::copy_nonoverlapping(
-                (*field).cast::<u8>(),
-                dst.cast::<u8>().add(at as usize),
-                len as usize,
-            );
-        }
-        *field = (at as usize) as *mut c_void;
-        at += maxalign(len);
-    });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let head = &mut *dst.cast::<CSiftStarDim>();
+        *head = *d;
+        head.lazy = ptr::null_mut();
+        let mut at = maxalign(size_of::<CSiftStarDim>() as u64);
+        each_array(head, |field, len| {
+            if field.is_null() || len == 0 {
+                *field = ptr::null_mut();
+                return;
+            }
+            {
+                ptr::copy_nonoverlapping(
+                    (*field).cast::<u8>(),
+                    dst.cast::<u8>().add(at as usize),
+                    len as usize,
+                );
+            }
+            *field = (at as usize) as *mut c_void;
+            at += maxalign(len);
+        });
+    }
 }
 
 /// Maps a serialized flat block `src` in place into `d` (`sift_star_dim_flat_map`).
@@ -540,18 +539,18 @@ pub unsafe extern "C" fn sift_star_dim_flat_write(d: *const CSiftStarDim, dst: *
 /// # Safety
 /// `d` must be writable and `src` must point to a valid block produced by `sift_star_dim_flat_write`.
 pub unsafe extern "C" fn sift_star_dim_flat_map(d: *mut CSiftStarDim, src: *const c_char) {
-    // SAFETY: `d` is writable and `src` holds a serialized `CSiftStarDim`.
-    let out = unsafe { &mut *d };
-    // SAFETY: `src` is valid.
-    *out = unsafe { *src.cast::<CSiftStarDim>() };
-    out.lazy = ptr::null_mut();
-    let base = src.cast::<u8>();
-    each_array(out, |field, _len| {
-        if !field.is_null() {
-            let off = (*field) as usize;
-            // SAFETY: `off` is a valid offset within the flat block rooted at `base`.
-            *field = unsafe { base.add(off) }.cast::<c_void>().cast_mut();
-        }
-    });
-    out.shared_matches = !out.matched.is_null();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let out = &mut *d;
+        *out = *src.cast::<CSiftStarDim>();
+        out.lazy = ptr::null_mut();
+        let base = src.cast::<u8>();
+        each_array(out, |field, _len| {
+            if !field.is_null() {
+                let off = (*field) as usize;
+                *field = base.add(off).cast::<c_void>().cast_mut();
+            }
+        });
+        out.shared_matches = !out.matched.is_null();
+    }
 }

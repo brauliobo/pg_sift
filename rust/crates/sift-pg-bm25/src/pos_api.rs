@@ -86,7 +86,7 @@ use crate::host_ops::stats::pos_on_ckpt_bytes;
 use crate::host_ops::{rs_drop_handle_now, rs_register_drop_handle};
 
 #[inline]
-pub(super) unsafe fn raise_r3_if_err(st: SiftStatus, eb: &SiftErrBuf) {
+pub(super) fn raise_r3_if_err(st: SiftStatus, eb: &SiftErrBuf) {
     if st != SiftStatus::Ok {
         // SAFETY: zero live `Drop` locals; `pg_raise_err` diverges.
         unsafe { pg_raise_err(st, eb) };
@@ -420,19 +420,18 @@ pub(super) unsafe fn post_positions_rs(
     out: *mut SiftPosBuf,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `c` is a valid `SiftPostingCursor`.
-    let view = unsafe { read_cursor_view(c) };
-    // SAFETY: initializes per-cursor `RsPosCache` on first use and registers drop on `mcxt`.
-    let cache = unsafe {
-        if (*view.cache_slot).is_null() {
-            let nc = sift_rs_pos_cache_new();
-            *view.cache_slot = nc;
-            rs_register_drop(view.mcxt, nc.cast::<c_void>(), pos_cache_drop_void);
-        }
-        *view.cache_slot
-    };
-    // SAFETY: `cache`, `c`, `out`, and `err` are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let view = read_cursor_view(c);
+        let cache = {
+            if (*view.cache_slot).is_null() {
+                let nc = sift_rs_pos_cache_new();
+                *view.cache_slot = nc;
+                rs_register_drop(view.mcxt, nc.cast::<c_void>(), pos_cache_drop_void);
+            }
+            *view.cache_slot
+        };
+
         crate::guard::run_ffi(err, || {
             sift_rs_pos_get(
                 cache,
@@ -457,8 +456,7 @@ pub unsafe extern "C" fn sift_post_positions(c: *mut c_void, rank: u32, out: *mu
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: caller provides valid pointers.
     let st = unsafe { post_positions_rs(c, rank, out, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { raise_r3_if_err(st, &eb) };
+    raise_r3_if_err(st, &eb);
 }
 
 /// Opens a sequential position reader (`sift_post_pos_reader`).
@@ -470,31 +468,29 @@ pub unsafe extern "C" fn sift_post_pos_reader(
     c: *mut c_void,
     mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPosReader {
-    let mut raw = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates zeroed `CSiftPosReader` in `mcxt`.
-    let st = unsafe {
-        pg_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut raw = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = pg_alloc(
             mcxt,
             size_of::<CSiftPosReader>(),
             true,
             false,
             &mut raw,
             &mut eb,
-        )
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { raise_r3_if_err(st, &eb) };
-    let r = raw.cast::<CSiftPosReader>();
-    // SAFETY: `c` and `r` are valid.
-    unsafe {
+        );
+        raise_r3_if_err(st, &eb);
+        let r = raw.cast::<CSiftPosReader>();
+
         let view = read_cursor_view(c);
         (*r).c = c;
         let rs = sift_rs_pr_open(&view.meta, view.inline_pos);
         (*r).rs = rs;
         rs_register_drop(mcxt, rs.cast::<c_void>(), pr_drop_void);
+
+        r
     }
-    r
 }
 
 /// Reads next raw position record from `r` (`sift_post_pos_next`).
@@ -503,17 +499,16 @@ pub unsafe extern "C" fn sift_post_pos_reader(
 /// `r` and `len` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_pos_next(r: *mut CSiftPosReader, len: *mut u32) -> *const u8 {
-    let mut rec = ptr::null();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `r` and `len` are valid.
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut rec = ptr::null();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_pr_next((*r).rs, (*r).c, &POS_IO_OPS, &mut rec, len)
-        })
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { raise_r3_if_err(st, &eb) };
-    rec
+        });
+        raise_r3_if_err(st, &eb);
+        rec
+    }
 }
 
 /// Reads raw position record at `rank` (`sift_post_pos_record`).
@@ -525,17 +520,16 @@ pub(crate) unsafe fn sift_post_pos_record(
     rank: u32,
     len: *mut u32,
 ) -> *const u8 {
-    let mut rec = ptr::null();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `r` and `len` are valid.
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut rec = ptr::null();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_pr_record((*r).rs, (*r).c, &POS_IO_OPS, rank, &mut rec, len)
-        })
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { raise_r3_if_err(st, &eb) };
-    rec
+        });
+        raise_r3_if_err(st, &eb);
+        rec
+    }
 }
 
 /// Checks whether checkpoint at `rank` is well-formed (`sift_post_pos_ckpt_ok`).
@@ -543,17 +537,16 @@ pub(crate) unsafe fn sift_post_pos_record(
 /// # Safety
 /// `r` must be valid.
 pub(crate) unsafe extern "C" fn sift_post_pos_ckpt_ok(r: *mut CSiftPosReader, rank: u32) -> bool {
-    let mut ok = false;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `r` is valid.
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ok = false;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_pr_ckpt_ok((*r).rs, (*r).c, &POS_IO_OPS, rank, &mut ok)
-        })
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { raise_r3_if_err(st, &eb) };
-    ok
+        });
+        raise_r3_if_err(st, &eb);
+        ok
+    }
 }
 
 /// Returns remaining unread bytes in `r` (`sift_post_pos_rest`).

@@ -60,8 +60,8 @@ pub(crate) unsafe fn f2s_pg_rel_op(
         }
         2 => {
             a.p[0] = rel.cast();
-            unsafe { call_a(A_REL_META, &mut a, ptr::null_mut()) };
             unsafe {
+                call_a(A_REL_META, &mut a, ptr::null_mut());
                 *k_out = i64::from((a.s[1] as u8) != b'i');
                 *d_out = a.w[0] as usize;
             }
@@ -97,8 +97,10 @@ pub(crate) unsafe fn f2s_pg_rel_op(
                     unsafe { *p2 = ptr::null_mut() };
                 } else {
                     let mut rm = leaf::primitives_pg::RelationGetDescr::new(rel.cast());
-                    unsafe { rm.call(err) };
-                    unsafe { *p2 = rm.arg3 };
+                    unsafe {
+                        rm.call(err);
+                        *p2 = rm.arg3;
+                    }
                 }
             }
             SiftStatus::Ok
@@ -176,9 +178,7 @@ pub(crate) unsafe fn f2s_pg_derived_init(
     }
     let mut td = leaf::custom_scan_pg::CreateTemplateTupleDesc::new(iv.max_dim + 1);
     let st = unsafe { td.call(err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let desc = td.arg0;
     for a_idx in 0..=iv.max_dim {
         let mut e = leaf::custom_scan_pg::TupleDescInitEntry::new(INT4OID, a_idx + 1, -1, desc);
@@ -199,9 +199,7 @@ pub(crate) unsafe fn f2s_pg_derived_init(
     let _ = unsafe { leaf::custom_scan_pg::TupdescFinalize::new(desc).with_status(err) };
     let (st, sl) =
         unsafe { leaf::custom_scan_pg::MakeSingleTupleTableSlot::new(desc).with_status(err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let mut m = leaf::custom_scan_pg::Spec::new(css.cast());
     unsafe { m.call(err) };
     let ps = m.arg6;
@@ -251,166 +249,162 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *out = ptr::null_mut();
-    *nout = 0;
-    *ok_out = false;
-    let use_snap = if !snap.is_null() {
-        snap
-    } else {
-        let mut sn = leaf::custom_scan_pg::F2SFreshSnapshot::new(true);
-        crate::try_status!(unsafe { sn.call(err) });
-        sn.arg0.cast()
-    };
-    let mut ss = leaf::custom_scan_pg::ScopeSpecs::new(ord, owner);
-    let mut st = unsafe { ss.call(err) };
-    let sspec = ss.arg0;
-    if st == SiftStatus::Ok && !use_snap.is_null() && !sspec.is_null() {
-        let heap = if is_table {
-            base
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out = ptr::null_mut();
+        *nout = 0;
+        *ok_out = false;
+        let use_snap = if !snap.is_null() {
+            snap
         } else {
-            let mut rm = leaf::primitives_pg::RelationGetDescr::new(base);
-            unsafe { rm.call(err) };
-            let mut to = leaf::primitives_pg::TableOpen::new(rm.oid2, 1);
-            st = unsafe { to.call(err) };
-            to.arg0
+            let mut sn = leaf::custom_scan_pg::F2SFreshSnapshot::new(true);
+            crate::try_status!(sn.call(err));
+            sn.arg0.cast()
         };
-        if st == SiftStatus::Ok && !heap.is_null() {
-            let old = unsafe { pg_mcxt_current() };
-            let mut c1 = leaf::primitives_pg::MemAllocsetExactCreate::new(
-                old.cast(),
-                (c"sift scope cover members".as_ptr().cast_mut()).cast(),
-            );
-            st = unsafe { c1.call(err) };
-            let cx: *mut HostMemCtx = c1.arg0.cast();
-            if st == SiftStatus::Ok {
-                unsafe { pg_mcxt_switch(cx) };
-                let mut c2 = leaf::primitives_pg::MemAllocsetExactCreate::new(
-                    cx.cast(),
-                    (c"sift cover cursor".as_ptr().cast_mut()).cast(),
+        let mut ss = leaf::custom_scan_pg::ScopeSpecs::new(ord, owner);
+        let mut st = ss.call(err);
+        let sspec = ss.arg0;
+        if st == SiftStatus::Ok && !use_snap.is_null() && !sspec.is_null() {
+            let heap = if is_table {
+                base
+            } else {
+                let mut rm = leaf::primitives_pg::RelationGetDescr::new(base);
+                rm.call(err);
+                let mut to = leaf::primitives_pg::TableOpen::new(rm.oid2, 1);
+                st = to.call(err);
+                to.arg0
+            };
+            if st == SiftStatus::Ok && !heap.is_null() {
+                let old = pg_mcxt_current();
+                let mut c1 = leaf::primitives_pg::MemAllocsetExactCreate::new(
+                    old.cast(),
+                    (c"sift scope cover members".as_ptr().cast_mut()).cast(),
                 );
-                st = unsafe { c2.call(err) };
-                let scx: *mut HostMemCtx = c2.arg0.cast();
-                let mut mb = leaf::primitives_pg::MemBudgetBytes::new(SIFT_BUDGET_WORK_MEM, 1, 1);
-                unsafe { mb.call(err) };
-                let share = ((mb.value0 as usize) / 4).max(SIFT_MEM_GEN_BLOCK);
-                let mut sm = [0u64; 16];
-                let mut r: CSiftF2MemberRead = unsafe { zeroed() };
-                r.out = sm.as_mut_ptr().cast();
-                r.keys = &raw const key;
-                r.nkeys = 1;
-                let mut ms = leaf::primitives_pg::MemInitSub::new(
-                    (&raw mut r.mem).cast(),
-                    (c"agg_scope_dedup".as_ptr().cast_mut()).cast(),
-                    cx.cast(),
-                    share as u64,
-                );
-                unsafe { ms.call(err) };
-                r.limit = (share / (size_of::<i64>() + size_of::<u32>()))
-                    .min((i32::MAX - 1) as usize) as u32;
-                let mut sb = leaf::custom_scan_pg::SpoolBudget {
-                    value0: (share / 16) as u64,
-                    ..Default::default()
-                };
+                st = c1.call(err);
+                let cx: *mut HostMemCtx = c1.arg0.cast();
                 if st == SiftStatus::Ok {
-                    st = unsafe { sb.call(err) };
-                    r.rows = sb.arg0;
-                }
-                if st == SiftStatus::Ok {
-                    unsafe { pg_mcxt_switch(scx) };
-                    let mut rm2 = leaf::custom_scan_pg::F2SReadMembers::new(
-                        (&raw mut r).cast(),
-                        heap,
-                        owner,
-                        sspec,
-                        use_snap.cast(),
-                        km,
+                    pg_mcxt_switch(cx);
+                    let mut c2 = leaf::primitives_pg::MemAllocsetExactCreate::new(
+                        cx.cast(),
+                        (c"sift cover cursor".as_ptr().cast_mut()).cast(),
                     );
-                    st = unsafe { rm2.call(err) };
-                    unsafe {
+                    st = c2.call(err);
+                    let scx: *mut HostMemCtx = c2.arg0.cast();
+                    let mut mb =
+                        leaf::primitives_pg::MemBudgetBytes::new(SIFT_BUDGET_WORK_MEM, 1, 1);
+                    mb.call(err);
+                    let share = ((mb.value0 as usize) / 4).max(SIFT_MEM_GEN_BLOCK);
+                    let mut sm = [0u64; 16];
+                    let mut r: CSiftF2MemberRead = zeroed();
+                    r.out = sm.as_mut_ptr().cast();
+                    r.keys = &raw const key;
+                    r.nkeys = 1;
+                    let mut ms = leaf::primitives_pg::MemInitSub::new(
+                        (&raw mut r.mem).cast(),
+                        (c"agg_scope_dedup".as_ptr().cast_mut()).cast(),
+                        cx.cast(),
+                        share as u64,
+                    );
+                    ms.call(err);
+                    r.limit = (share / (size_of::<i64>() + size_of::<u32>()))
+                        .min((i32::MAX - 1) as usize) as u32;
+                    let mut sb = leaf::custom_scan_pg::SpoolBudget {
+                        value0: (share / 16) as u64,
+                        ..Default::default()
+                    };
+                    if st == SiftStatus::Ok {
+                        st = sb.call(err);
+                        r.rows = sb.arg0;
+                    }
+                    if st == SiftStatus::Ok {
+                        pg_mcxt_switch(scx);
+                        let mut rm2 = leaf::custom_scan_pg::F2SReadMembers::new(
+                            (&raw mut r).cast(),
+                            heap,
+                            owner,
+                            sspec,
+                            use_snap.cast(),
+                            km,
+                        );
+                        st = rm2.call(err);
+
                         pg_mcxt_switch(cx);
                         sift_host_pg_mcxt_delete(scx, ptr::null_mut());
                     }
-                }
-                if st == SiftStatus::Ok && r.total <= r.limit {
-                    if r.last.weight > 0 {
-                        let mut sw = leaf::custom_scan_pg::SpoolBudget::new(
-                            1,
-                            r.rows,
-                            (&raw mut r.last).cast(),
-                            size_of::<CSiftF2MemberRow>() as u64,
-                        );
-                        let _ = unsafe { sw.call(err) };
-                    }
-                    unsafe {
+                    if st == SiftStatus::Ok && r.total <= r.limit {
+                        if r.last.weight > 0 {
+                            let mut sw = leaf::custom_scan_pg::SpoolBudget::new(
+                                1,
+                                r.rows,
+                                (&raw mut r.last).cast(),
+                                size_of::<CSiftF2MemberRow>() as u64,
+                            );
+                            let _ = sw.call(err);
+                        }
+
                         pg_mcxt_switch(old);
                         *nout = r.total as i32;
-                    }
-                    if r.total > 0 {
-                        let buf = unsafe {
-                            pg_mcxt_alloc(
+
+                        if r.total > 0 {
+                            let buf = pg_mcxt_alloc(
                                 ptr::null_mut(),
                                 (r.total as usize) * size_of::<i64>(),
                                 0,
                                 false,
                                 err,
                             )
-                        }
-                        .cast::<i64>();
-                        if !buf.is_null() {
-                            *out = buf;
-                            let mut rw = leaf::custom_scan_pg::SpoolBudget {
-                                index1: 2,
-                                arg0: r.rows,
-                                ..Default::default()
-                            };
-                            let _ = unsafe { rw.call(err) };
-                            for i in 0..r.total as usize {
-                                let mut row = CSiftF2MemberRow::default();
-                                let mut rd = leaf::custom_scan_pg::SpoolBudget::new(
-                                    3,
-                                    r.rows,
-                                    (&raw mut row).cast(),
-                                    size_of::<CSiftF2MemberRow>() as u64,
-                                );
-                                let _ = unsafe { rd.call(err) };
-                                unsafe { *buf.add(i) = row.id };
+                            .cast::<i64>();
+                            if !buf.is_null() {
+                                *out = buf;
+                                let mut rw = leaf::custom_scan_pg::SpoolBudget {
+                                    index1: 2,
+                                    arg0: r.rows,
+                                    ..Default::default()
+                                };
+                                let _ = rw.call(err);
+                                for i in 0..r.total as usize {
+                                    let mut row = CSiftF2MemberRow::default();
+                                    let mut rd = leaf::custom_scan_pg::SpoolBudget::new(
+                                        3,
+                                        r.rows,
+                                        (&raw mut row).cast(),
+                                        size_of::<CSiftF2MemberRow>() as u64,
+                                    );
+                                    let _ = rd.call(err);
+                                    *buf.add(i) = row.id;
+                                }
                             }
                         }
+                        *ok_out = true;
                     }
-                    *ok_out = true;
-                }
-                if !r.rows.is_null() {
-                    let _cl = unsafe {
-                        leaf::custom_scan_pg::SpoolBudget {
+                    if !r.rows.is_null() {
+                        let _cl = leaf::custom_scan_pg::SpoolBudget {
                             index1: 4,
                             arg0: r.rows,
                             ..Default::default()
                         }
-                        .query()
-                    };
-                }
-                let mut mu = F2AggLeafArgs::ws(5, 0).ptrs((&raw mut r.mem,));
-                unsafe { call_a(A_MEM_TRACKER, &mut mu, ptr::null_mut()) };
-                mu.w[0] = 1;
-                unsafe { call_a(A_MEM_TRACKER, &mut mu, ptr::null_mut()) };
-                unsafe {
+                        .query();
+                    }
+                    let mut mu = F2AggLeafArgs::ws(5, 0).ptrs((&raw mut r.mem,));
+                    call_a(A_MEM_TRACKER, &mut mu, ptr::null_mut());
+                    mu.w[0] = 1;
+                    call_a(A_MEM_TRACKER, &mut mu, ptr::null_mut());
+
                     pg_mcxt_switch(old);
                     sift_host_pg_mcxt_delete(cx, ptr::null_mut());
                 }
-            }
-            if !is_table {
-                let _tc = unsafe { leaf::primitives_pg::TableClose::new(heap).query() };
+                if !is_table {
+                    let _tc = leaf::primitives_pg::TableClose::new(heap).query();
+                }
             }
         }
-    }
-    if snap.is_null() && !use_snap.is_null() {
-        let _ur = unsafe {
-            leaf::custom_scan_pg::F2SFreshSnapshot {
+        if snap.is_null() && !use_snap.is_null() {
+            let _ur = leaf::custom_scan_pg::F2SFreshSnapshot {
                 arg0: use_snap.cast(),
                 ..Default::default()
             }
-            .query()
-        };
+            .query();
+        }
+        st
     }
-    st
 }

@@ -131,7 +131,5 @@ unsafe extern "C" fn cc_rebind(cpu: *const sift_pg_base::abi::engine::CSiftCpu) 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cc_kernels_init() {
     // SAFETY: `sift_cpu_register` accepts a valid C callback pointer and invokes it immediately.
-    unsafe {
-        sift_cpu_register(cc_rebind);
-    }
+    unsafe { sift_cpu_register(cc_rebind) };
 }

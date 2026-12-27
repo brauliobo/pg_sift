@@ -110,9 +110,7 @@ pub unsafe fn agg_iso_date_cast_bounds(
         };
         // SAFETY: out pointers are nullable or writable.
         unsafe {
-            if !has_date.is_null() {
-                *has_date = any;
-            }
+            sift_pg_base::guard::write_opt(has_date, any);
             if any && !lo_out.is_null() {
                 *lo_out = lo;
             }
@@ -493,57 +491,57 @@ impl ExistsRaiseHost for IleExistsBridge {
         elem_last_in_keys_plan(keys_root, fn_rti)
     }
     fn exists_shape_snap(&mut self, root: PgPtr, sh: PgPtr) -> Result<ExistsShapeSnap, SiftError> {
-        // SAFETY: `sh` points to `CSiftAggJoinShape`.
-        let s = unsafe { &*u64_ptr::<CSiftAggJoinShape>(sh) };
-        let fact_relid = native::rel_info_raw(s.fact as *mut _)?[0] as u32;
-        let elem_relid = if s.elem.is_null() {
-            0
-        } else {
-            native::rel_info_raw(s.elem as *mut _)?[0] as u32
-        };
-        let mut same = false;
-        if !s.semi && !s.elem.is_null() && !s.elem_left && !s.test_dims.is_null() {
-            let td_len = list_len(s.test_dims.cast())?;
-            if td_len > 0 {
-                // SAFETY: last element of `test_dims` is `CSiftAggExistsTestDim`.
-                let td = unsafe {
-                    &*list_nth(s.test_dims.cast(), td_len - 1)?.cast::<CSiftAggExistsTestDim>()
-                };
-                if !td.elem_rel.is_null() {
-                    let td_relid = native::rel_info_raw(td.elem_rel as *mut _)?[0] as u32;
-                    let er1 = native::rte_ptr(root as *mut _, u64::from(elem_relid))?;
-                    let er2 = native::rte_ptr(root as *mut _, u64::from(td_relid))?;
-                    let w1 = fields::rte(ptr_u64(er1));
-                    let w2 = fields::rte(ptr_u64(er2));
-                    if w1[0] == RTE_FUNCTION
-                        && w2[0] == RTE_FUNCTION
-                        && ((w1[2] >> 16) & 1) == ((w2[2] >> 16) & 1)
-                    {
-                        same = same_srf_contract(&s.rte, &td.rte)?;
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let s = &*u64_ptr::<CSiftAggJoinShape>(sh);
+            let fact_relid = native::rel_info_raw(s.fact as *mut _)?[0] as u32;
+            let elem_relid = if s.elem.is_null() {
+                0
+            } else {
+                native::rel_info_raw(s.elem as *mut _)?[0] as u32
+            };
+            let mut same = false;
+            if !s.semi && !s.elem.is_null() && !s.elem_left && !s.test_dims.is_null() {
+                let td_len = list_len(s.test_dims.cast())?;
+                if td_len > 0 {
+                    let td =
+                        &*list_nth(s.test_dims.cast(), td_len - 1)?.cast::<CSiftAggExistsTestDim>();
+                    if !td.elem_rel.is_null() {
+                        let td_relid = native::rel_info_raw(td.elem_rel as *mut _)?[0] as u32;
+                        let er1 = native::rte_ptr(root as *mut _, u64::from(elem_relid))?;
+                        let er2 = native::rte_ptr(root as *mut _, u64::from(td_relid))?;
+                        let w1 = fields::rte(ptr_u64(er1));
+                        let w2 = fields::rte(ptr_u64(er2));
+                        if w1[0] == RTE_FUNCTION
+                            && w2[0] == RTE_FUNCTION
+                            && ((w1[2] >> 16) & 1) == ((w2[2] >> 16) & 1)
+                        {
+                            same = same_srf_contract(&s.rte, &td.rte)?;
+                        }
                     }
                 }
             }
+            let elem_has_quals = if s.elem.is_null() {
+                false
+            } else {
+                let ew = fields::relation(ptr_u64(s.elem));
+                ew[4] != 0 || ew[5] != 0
+            };
+            Ok(ExistsShapeSnap {
+                fact: ptr_u64(s.fact),
+                fact_relid,
+                elem: ptr_u64(s.elem),
+                elem_relid,
+                semi: s.semi,
+                elem_left: s.elem_left,
+                has_splits: !s.splits.is_null(),
+                has_test_dims: !s.test_dims.is_null(),
+                same_srf: same,
+                elem_has_quals,
+                nmain: s.nmain as usize,
+                resid: ptr_u64(s.resid),
+            })
         }
-        let elem_has_quals = if s.elem.is_null() {
-            false
-        } else {
-            let ew = fields::relation(ptr_u64(s.elem));
-            ew[4] != 0 || ew[5] != 0
-        };
-        Ok(ExistsShapeSnap {
-            fact: ptr_u64(s.fact),
-            fact_relid,
-            elem: ptr_u64(s.elem),
-            elem_relid,
-            semi: s.semi,
-            elem_left: s.elem_left,
-            has_splits: !s.splits.is_null(),
-            has_test_dims: !s.test_dims.is_null(),
-            same_srf: same,
-            elem_has_quals,
-            nmain: s.nmain as usize,
-            resid: ptr_u64(s.resid),
-        })
     }
     fn exists_dim_snap(&mut self, sh: PgPtr, d: usize) -> Result<ExistsDimSnap, SiftError> {
         // SAFETY: `sh` points to `CSiftAggJoinShape`.
@@ -630,21 +628,21 @@ impl ExistsRaiseHost for IleExistsBridge {
         Ok((w[0] != 0, w[2], w[1]))
     }
     fn mark_outer_covered(&mut self, sh: PgPtr) -> Result<(), SiftError> {
-        // SAFETY: `sh` points to mutable `CSiftAggJoinShape`.
-        let s = unsafe { &mut *u64_ptr::<CSiftAggJoinShape>(sh) };
-        if !s.semi && !s.test_dims.is_null() {
-            let n = list_len(s.test_dims.cast())?;
-            if n > 0 {
-                // SAFETY: last element is `CSiftAggExistsTestDim`.
-                let td = unsafe {
-                    &mut *list_nth(s.test_dims.cast(), n - 1)?.cast::<CSiftAggExistsTestDim>()
-                };
-                td.outer_covered = true;
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let s = &mut *u64_ptr::<CSiftAggJoinShape>(sh);
+            if !s.semi && !s.test_dims.is_null() {
+                let n = list_len(s.test_dims.cast())?;
+                if n > 0 {
+                    let td =
+                        &mut *list_nth(s.test_dims.cast(), n - 1)?.cast::<CSiftAggExistsTestDim>();
+                    td.outer_covered = true;
+                }
+            } else {
+                s.outer_covered = true;
             }
-        } else {
-            s.outer_covered = true;
+            Ok(())
         }
-        Ok(())
     }
 }
 

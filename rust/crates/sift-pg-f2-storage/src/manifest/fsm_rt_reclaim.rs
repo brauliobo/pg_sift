@@ -127,7 +127,7 @@ pub(crate) unsafe fn repack_commit_rs(
     // SAFETY: copies packed root payload past 8-byte `pd_lsn` header.
     unsafe { ptr::copy_nonoverlapping(new_root.add(8), wroot.add(8), BLCKSZ - 8) };
     if set_hw {
-        unsafe { set_high_water_inner(c, &mut x.raw, cut)? };
+        set_high_water_inner(c, &mut x.raw, cut)?;
     }
     x.finish()?;
     if nput_chain > 0 {
@@ -137,7 +137,7 @@ pub(crate) unsafe fn repack_commit_rs(
 }
 
 pub(crate) fn ctx_horizon_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
-    unsafe {
+    {
         let _ = sift_f2_pg_struct_epoch_attach();
     }
     let queued = {
@@ -216,7 +216,7 @@ pub(crate) fn coalesce_lists_inner(c: &mut CFsmCtx, target: c_int) -> Result<boo
         return Ok(false);
     }
     c.coalesced = true;
-    unsafe { ctx_exclusive_inner(c)? };
+    ctx_exclusive_inner(c)?;
     let mut small = false;
     {
         let root_buf = read_root_inner(c.rel, BUFFER_LOCK_SHARE)?;
@@ -333,7 +333,7 @@ fn reclaim_head_inner(
     lag: u64,
     promoted: &mut usize,
 ) -> Result<bool, SiftError> {
-    unsafe { sift_f2_pg_phase_visit(3) };
+    sift_f2_pg_phase_visit(3);
     let before = *promoted;
     let mut copy = [0u8; BLCKSZ];
     {
@@ -404,7 +404,7 @@ fn reclaim_head_inner(
             unsafe { sift_f2_pg_wal_conflict_try(c.rel, conflict) }?;
         }
         *promoted += n;
-        unsafe { sift_f2_pg_phase_visit(1) };
+        sift_f2_pg_phase_visit(1);
         let mut more = false;
         unsafe {
             sift_rs_fsm_compact_queue(page, eligible.as_mut_ptr(), SIFT_FSM_QUEUE_CAP, &mut more)
@@ -423,12 +423,12 @@ fn reclaim_head_inner(
 }
 
 pub(crate) fn reclaim_batch_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
-    unsafe { sift_f2_pg_phase_visit(4) };
+    sift_f2_pg_phase_visit(4);
     if c.in_reclaim || c.reclaimed_batch {
         return Ok(());
     }
     c.in_reclaim = true;
-    unsafe { ctx_exclusive_inner(c)? };
+    ctx_exclusive_inner(c)?;
     c.reclaimed_batch = true;
     let mut promoted = 0usize;
     while promoted < RECLAIM_BATCH_EXTENTS {
@@ -507,7 +507,7 @@ pub(crate) fn reclaim_maintenance_inner(rel: *mut sift_abi::HostRel) -> Result<(
         rel,
         ..CFsmCtx::default()
     };
-    unsafe { ctx_lock_inner(&mut c)? };
+    ctx_lock_inner(&mut c)?;
     let res = (|| {
         let _ = reclaim_struct_batch_inner(&mut c, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES as u32)?;
         reclaim_batch_inner(&mut c)?;
@@ -535,7 +535,7 @@ pub unsafe extern "C" fn sift_fsm_reclaim_maintenance(rel: *mut sift_abi::HostRe
 
 pub(crate) fn reclaim_locked_inner(c: &mut CFsmCtx, new_hw: *mut u32) -> Result<u64, SiftError> {
     let outer = !c.in_reclaim;
-    unsafe { ctx_exclusive_inner(c)? };
+    ctx_exclusive_inner(c)?;
     c.in_reclaim = true;
     let mut freed = if outer {
         reclaim_struct_batch_inner(c, u32::MAX)?
@@ -556,7 +556,7 @@ pub(crate) fn reclaim_locked_inner(c: &mut CFsmCtx, new_hw: *mut u32) -> Result<
 }
 
 fn queue_head_record_inner(c: &mut CFsmCtx) -> Result<bool, SiftError> {
-    unsafe { sift_f2_pg_phase_visit(5) };
+    sift_f2_pg_phase_visit(5);
     let mut x = PgXlog::start(c.rel, INVALID_BUFFER)?;
     let root_buf = read_root_inner(c.rel, BUFFER_LOCK_EXCLUSIVE)?;
     let root = x.register_owned(root_buf, 0)?;
@@ -657,6 +657,6 @@ pub(crate) fn release_mvcc_in_inner(
         let _ = hbuf.into_raw();
     }
     r?;
-    unsafe { sift_f2_pg_phase_visit(1) };
+    sift_f2_pg_phase_visit(1);
     unsafe { sift_rs_fsm_release_mvcc_in(root, page, ext.as_ptr(), ext.len() as i32, safexid) }
 }

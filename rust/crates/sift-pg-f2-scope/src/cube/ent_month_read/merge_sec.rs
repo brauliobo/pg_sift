@@ -32,74 +32,70 @@ pub unsafe fn sift_rs_f2a_em_split(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit and initializes `*n_out`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_em_read(0);
         *n_out = 0;
-    }
-    let mut nsrc = 0u32;
-    let mut metas: *const *const SiftScopeMetaC = ptr::null();
-    // SAFETY: extracts source meta pointers from merge job.
-    crate::try_status!(unsafe {
-        sift_f2a_merge_job_em_metas(job.cast(), &mut nsrc, &mut metas, err)
-    });
-    let mut largest: *const SiftScopeSectionC = ptr::null();
-    let mut hdr = SiftScopeEntityMonthHeaderC::default();
-    let mut sources = 0u32;
-    let mut total = 0u64;
-    for s in 0..nsrc {
-        // SAFETY: `s < nsrc`.
-        let m = unsafe { &*(*metas.add(s as usize)) };
-        if (m.hdr.flags & SIFT_SMETA_ENTITY_MONTH) == 0 {
+
+        let mut nsrc = 0u32;
+        let mut metas: *const *const SiftScopeMetaC = ptr::null();
+        crate::try_status!(sift_f2a_merge_job_em_metas(
+            job.cast(),
+            &mut nsrc,
+            &mut metas,
+            err
+        ));
+        let mut largest: *const SiftScopeSectionC = ptr::null();
+        let mut hdr = SiftScopeEntityMonthHeaderC::default();
+        let mut sources = 0u32;
+        let mut total = 0u64;
+        for s in 0..nsrc {
+            let m = &*(*metas.add(s as usize));
+            if (m.hdr.flags & SIFT_SMETA_ENTITY_MONTH) == 0 {
+                return SiftStatus::Ok;
+            }
+            let mut h = SiftScopeEntityMonthHeaderC::default();
+            let mut ok = false;
+            crate::try_status!(sift_rs_f2a_em_open_sec_hdr(
+                &m.entity_month,
+                &mut h,
+                &mut ok,
+                err
+            ));
+            if !ok || h.nentries == 0 {
+                continue;
+            }
+            total += u64::from(h.nentries);
+            sources += 1;
+            if h.nentries > hdr.nentries {
+                largest = &m.entity_month;
+                hdr = h;
+            }
+        }
+        if sources < 2 || total < u64::from(EM_FENCE) || np == 0 {
             return SiftStatus::Ok;
         }
-        let mut h = SiftScopeEntityMonthHeaderC::default();
-        let mut ok = false;
-        // SAFETY: reads section header.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_em_open_sec_hdr(&m.entity_month, &mut h, &mut ok, err)
-        });
-        if !ok || h.nentries == 0 {
-            continue;
-        }
-        total += u64::from(h.nentries);
-        sources += 1;
-        if h.nentries > hdr.nentries {
-            largest = &m.entity_month;
-            hdr = h;
-        }
-    }
-    if sources < 2 || total < u64::from(EM_FENCE) || np == 0 {
-        return SiftStatus::Ok;
-    }
-    let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
-    let mut n = 0u32;
-    for i in 0..np {
-        let mut e = SiftScopeEntityMonthEntryC::default();
-        let at = u64::from(i) * u64::from(hdr.nentries) / u64::from(np);
-        // SAFETY: reads sample entry at `at`.
-        crate::try_status!(unsafe {
-            sift_f2a_bytes_read(
+        let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
+        let mut n = 0u32;
+        for i in 0..np {
+            let mut e = SiftScopeEntityMonthEntryC::default();
+            let at = u64::from(i) * u64::from(hdr.nentries) / u64::from(np);
+            crate::try_status!(sift_f2a_bytes_read(
                 largest,
                 hdr.entries_off + at * esz,
                 esz,
                 ptr::from_mut(&mut e).cast::<c_void>(),
                 err,
-            )
-        });
-        let dup = n > 0 && {
-            // SAFETY: `n - 1 < np`.
-            unsafe { *cuts.add((n - 1) as usize) == e.entity_id }
-        };
-        if !dup {
-            // SAFETY: `n < np`.
-            unsafe { *cuts.add(n as usize) = e.entity_id };
-            n += 1;
+            ));
+            let dup = n > 0 && { *cuts.add((n - 1) as usize) == e.entity_id };
+            if !dup {
+                *cuts.add(n as usize) = e.entity_id;
+                n += 1;
+            }
         }
+        *n_out = if n > 1 { n } else { 0 };
+        SiftStatus::Ok
     }
-    // SAFETY: `n_out` is valid.
-    unsafe { *n_out = if n > 1 { n } else { 0 } };
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_em_stitch`.
@@ -111,71 +107,61 @@ pub unsafe fn sift_rs_f2a_em_stitch(
     sec: *const SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit and borrows `eo`.
-    let eor = unsafe {
-        sift_f2a_phase_visit_em_read(1);
-        &mut *eo
-    };
-    // SAFETY: computes current relative base offset.
-    let base = unsafe { sift_f2a_write_len(eor.out) } - eor.base;
-    let mut c = EmSecCur::new(sec);
-    let mut ok = false;
-    // SAFETY: opens shard header.
-    crate::try_status!(unsafe { sift_rs_f2a_em_open_sec_hdr(sec, &mut c.hdr, &mut ok, err) });
-    if !ok {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope merge: invalid entity-month shard",
-        );
-    }
-    // SAFETY: loads shard `part_ids` and first entry.
-    crate::try_status!(unsafe { c.load_parts(err) });
-    // SAFETY: advances cursor.
-    crate::try_status!(unsafe { c.next(err) });
-    let mut end_off = 0u64;
-    while c.valid {
-        let mut dm_bytes = 0u32;
-        // SAFETY: reads day mask wire length.
-        let dm_ok = match unsafe {
-            em_dm_wire_len_inner(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let eor = {
+            sift_f2a_phase_visit_em_read(1);
+            &mut *eo
+        };
+        let base = sift_f2a_write_len(eor.out) - eor.base;
+        let mut c = EmSecCur::new(sec);
+        let mut ok = false;
+        crate::try_status!(sift_rs_f2a_em_open_sec_hdr(sec, &mut c.hdr, &mut ok, err));
+        if !ok {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope merge: invalid entity-month shard",
+            );
+        }
+        crate::try_status!(c.load_parts(err));
+        crate::try_status!(c.next(err));
+        let mut end_off = 0u64;
+        while c.valid {
+            let mut dm_bytes = 0u32;
+            let dm_ok = match em_dm_wire_len_inner(
                 sec,
                 c.hdr.cubes_off + c.cur.cube_off + u64::from(c.cur.cube_len),
                 c.cur.day_mask_len,
                 &mut dm_bytes,
                 err,
-            )
-        } {
-            Ok(b) => b,
-            Err(st) => return st,
-        };
-        if !dm_ok {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "scope merge: invalid entity-month day mask length",
-            );
-        }
-        let eend = c.cur.cube_off + u64::from(c.cur.cube_len) + u64::from(dm_bytes);
-        if eend > end_off {
-            end_off = eend;
-        }
-        // SAFETY: pushes rebased entry.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_em_out_push(
+            ) {
+                Ok(b) => b,
+                Err(st) => return st,
+            };
+            if !dm_ok {
+                return set_err(
+                    err,
+                    SiftStatus::ErrInvariant,
+                    "scope merge: invalid entity-month day mask length",
+                );
+            }
+            let eend = c.cur.cube_off + u64::from(c.cur.cube_len) + u64::from(dm_bytes);
+            if eend > end_off {
+                end_off = eend;
+            }
+            crate::try_status!(sift_rs_f2a_em_out_push(
                 eo,
                 &c.k,
                 base + c.cur.cube_off,
                 c.cur.cube_len,
                 c.cur.day_mask_len,
                 err,
-            )
-        });
-        // SAFETY: advances cursor.
-        crate::try_status!(unsafe { c.next(err) });
+            ));
+            crate::try_status!(c.next(err));
+        }
+        sift_f2a_scope_stream_range(eor.out, sec, c.hdr.cubes_off, end_off, err)
     }
-    // SAFETY: streams cube payload range into `eor.out`.
-    unsafe { sift_f2a_scope_stream_range(eor.out, sec, c.hdr.cubes_off, end_off, err) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -533,19 +519,18 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut all = Vec::with_capacity((nextras as usize) + 1);
-    if !old_sec.is_null() {
-        // SAFETY: `old_sec` is non-null.
-        all.push(unsafe { *old_sec });
-    } else {
-        all.push(crate::f2::cube::empty_section());
-    }
-    for i in 0..(nextras as usize) {
-        // SAFETY: `i < nextras`.
-        all.push(unsafe { *extras.add(i) });
-    }
-    // SAFETY: runs k-way merge with filter applied to `all[0]`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut all = Vec::with_capacity((nextras as usize) + 1);
+        if !old_sec.is_null() {
+            all.push(*old_sec);
+        } else {
+            all.push(crate::f2::cube::empty_section());
+        }
+        for i in 0..(nextras as usize) {
+            all.push(*extras.add(i));
+        }
+
         em_merge_sections_impl(
             all.as_ptr(),
             nextras + 1,

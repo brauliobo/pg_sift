@@ -105,75 +105,73 @@ pub fn keys_ext(
     _: &[i32],
     _: &mut [u8],
 ) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    match op {
-        100 => {
-            // SAFETY: `a` is valid `ScopePlan*`.
-            let p = unsafe { &*u2p::<CScopePlan>(a) };
-            if c == 0 {
-                out[0] = p.layout.member_col as u64;
-                out[1] = u64::from(p.spec.map_each)
-                    | (u64::from(!p.leaf.is_null()) << 1)
-                    | (u64::from(p.layout.has_dsets) << 2);
-            } else {
-                out[0] = pg(10, p2u(p.pairs), 0, 0)?[1];
-                out[1] = p2u(p.pairs_query);
-                out[2] = pg(10, p2u(p.pairs), 0, 3)?[2];
-                out[3] = u64::from(p.spec.key_type)
-                    | ((p.leg.key as u16 as u64) << 32)
-                    | (u64::from(p.spec.by_key) << 48)
-                    | (u64::from(p.outer) << 49)
-                    | (u64::from(p.route) << 50);
-            }
-        }
-        101 => {
-            let r = cat(5, a, u64::from(c != 0), 0, &[])?;
-            out[0] = r[0];
-            out[1] = r[1];
-        }
-        102 => out[0] = index_col(u2p(a), u2p(b))? as i64 as u64,
-        103 => {
-            let mut dk = 0u8;
-            out[0] = scalar_dim(u2p(a), u2p(b), &mut dk)? as i64 as u64;
-        }
-        104 => out[0] = measure_of(u2p(a), u2p(b))? as i64 as u64,
-        105 => {
-            let coll_bad =
-                (pg(6, a, 0, 22)?[0] & 1) != 0 && c != 0 && pg(6, c as u32 as u64, 0, 29)?[0] == 0;
-            let opf = cat(3, a, 13, 1, &[0x200])?[0] as u32;
-            out[0] = u64::from(!coll_bad && opf != 0 && pg(6, b, u64::from(opf), 23)?[0] == 3);
-        }
-        106 => {
-            // SAFETY: `a` is valid `ScopePlan*`.
-            let scope = unsafe { (*u2p::<CScopePlan>(a)).scope };
-            let ops = unsafe { &*scope.cast::<crate::plan::abi::scope::CSiftScopeOpsPrefix>() };
-            out[0] = u64::from(
-                ops.key_codes
-                    .is_some_and(|f| unsafe { f(b as u32, c as u32) }),
-            );
-        }
-        107 => out[0] = pairs_attno(u2p(a), u2p(b))? as i64 as u64,
-        108 => {
-            let p = u2p::<CScopePlan>(a);
-            let leg_key = unsafe { (*p).leg.key };
-            let vs = pg(6, b, 0, 52)?[0];
-            for i in 0..list_len(vs)? {
-                let v = list_nth(vs, i)?;
-                let att = if c != 0 {
-                    pg(4, v, 0, 0)?[1] as i16
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut out = [0u64; 4];
+        match op {
+            100 => {
+                let p = &*u2p::<CScopePlan>(a);
+                if c == 0 {
+                    out[0] = p.layout.member_col as u64;
+                    out[1] = u64::from(p.spec.map_each)
+                        | (u64::from(!p.leaf.is_null()) << 1)
+                        | (u64::from(p.layout.has_dsets) << 2);
                 } else {
-                    pairs_attno(p, u2p(v))?
-                };
-                if att != leg_key {
-                    out[0] = 1;
-                    break;
+                    out[0] = pg(10, p2u(p.pairs), 0, 0)?[1];
+                    out[1] = p2u(p.pairs_query);
+                    out[2] = pg(10, p2u(p.pairs), 0, 3)?[2];
+                    out[3] = u64::from(p.spec.key_type)
+                        | ((p.leg.key as u16 as u64) << 32)
+                        | (u64::from(p.spec.by_key) << 48)
+                        | (u64::from(p.outer) << 49)
+                        | (u64::from(p.route) << 50);
                 }
             }
-        }
-        109 => out[0] = u64::from(pairs_predicate_ok(u2p(a), b, c != 0)?),
-        110 => {
-            let p = u2p::<CScopePlan>(a);
-            let msg = match c {
+            101 => {
+                let r = cat(5, a, u64::from(c != 0), 0, &[])?;
+                out[0] = r[0];
+                out[1] = r[1];
+            }
+            102 => out[0] = index_col(u2p(a), u2p(b))? as i64 as u64,
+            103 => {
+                let mut dk = 0u8;
+                out[0] = scalar_dim(u2p(a), u2p(b), &mut dk)? as i64 as u64;
+            }
+            104 => out[0] = measure_of(u2p(a), u2p(b))? as i64 as u64,
+            105 => {
+                let coll_bad = (pg(6, a, 0, 22)?[0] & 1) != 0
+                    && c != 0
+                    && pg(6, c as u32 as u64, 0, 29)?[0] == 0;
+                let opf = cat(3, a, 13, 1, &[0x200])?[0] as u32;
+                out[0] = u64::from(!coll_bad && opf != 0 && pg(6, b, u64::from(opf), 23)?[0] == 3);
+            }
+            106 => {
+                let scope = (*u2p::<CScopePlan>(a)).scope;
+                let ops = &*scope.cast::<crate::plan::abi::scope::CSiftScopeOpsPrefix>();
+                out[0] = u64::from(ops.key_codes.is_some_and(|f| f(b as u32, c as u32)));
+            }
+            107 => out[0] = pairs_attno(u2p(a), u2p(b))? as i64 as u64,
+            108 => {
+                let p = u2p::<CScopePlan>(a);
+                let leg_key = (*p).leg.key;
+                let vs = pg(6, b, 0, 52)?[0];
+                for i in 0..list_len(vs)? {
+                    let v = list_nth(vs, i)?;
+                    let att = if c != 0 {
+                        pg(4, v, 0, 0)?[1] as i16
+                    } else {
+                        pairs_attno(p, u2p(v))?
+                    };
+                    if att != leg_key {
+                        out[0] = 1;
+                        break;
+                    }
+                }
+            }
+            109 => out[0] = u64::from(pairs_predicate_ok(u2p(a), b, c != 0)?),
+            110 => {
+                let p = u2p::<CScopePlan>(a);
+                let msg = match c {
                 1 => c"the scope key is not bound by an equality or an IN list of constants or parameters".as_ptr(),
                 2 => c"the scope key is bound more than once".as_ptr(),
                 3 => {
@@ -182,86 +180,84 @@ pub fn keys_ext(
                 }
                 _ => c"the sub-select over the scope relation has a condition outside it".as_ptr(),
             };
-            refuse_plan(p, msg);
-        }
-        111 => {
-            // SAFETY: `a` is valid writable `ScopePlan*`.
-            let p = unsafe { &mut *u2p::<CScopePlan>(a) };
-            p.key_expr = u2p(b);
-            p.spec.key_given = true;
-            p.spec.key_array = c != 0;
-        }
-        112 => {
-            let mut d = 0.0f64;
-            if const_double(u2p(a), &mut d)? {
-                out[0] = 1;
-                out[1] = d.to_bits();
+                refuse_plan(p, msg);
             }
-        }
-        113 => {
-            // SAFETY: `a` is valid `ScopePlan*`.
-            let p = unsafe { &*u2p::<CScopePlan>(a) };
-            if mm_test(&p.layout.bin_meas.w, c as u32) {
-                out[0] = 1;
-                out[1] = p.layout.bin_cut[c as usize][0].to_bits();
-                out[2] = p.layout.bin_cut[c as usize][1].to_bits();
+            111 => {
+                let p = &mut *u2p::<CScopePlan>(a);
+                p.key_expr = u2p(b);
+                p.spec.key_given = true;
+                p.spec.key_array = c != 0;
             }
-        }
-        114 => {
-            // SAFETY: `a` is valid `ScopePlan*`.
-            let p = unsafe { &*u2p::<CScopePlan>(a) };
-            let r6 = pg(10, p2u(p.root), 0, 6)?;
-            let tlist = pg(8, r6[0], 0, 0)?[3];
-            let gc = r6[2];
-            if c == 0 {
-                let mut kv = 0u64;
-                for i in 0..list_len(gc)? {
-                    let g = cat(2, list_nth(gc, i)?, tlist, 0, &[0, 0, 0, 0, 0, 0, 0, 5])?[0];
-                    if key_var(p, u2p(g))? {
-                        kv = g;
+            112 => {
+                let mut d = 0.0f64;
+                if const_double(u2p(a), &mut d)? {
+                    out[0] = 1;
+                    out[1] = d.to_bits();
+                }
+            }
+            113 => {
+                let p = &*u2p::<CScopePlan>(a);
+                if mm_test(&p.layout.bin_meas.w, c as u32) {
+                    out[0] = 1;
+                    out[1] = p.layout.bin_cut[c as usize][0].to_bits();
+                    out[2] = p.layout.bin_cut[c as usize][1].to_bits();
+                }
+            }
+            114 => {
+                let p = &*u2p::<CScopePlan>(a);
+                let r6 = pg(10, p2u(p.root), 0, 6)?;
+                let tlist = pg(8, r6[0], 0, 0)?[3];
+                let gc = r6[2];
+                if c == 0 {
+                    let mut kv = 0u64;
+                    for i in 0..list_len(gc)? {
+                        let g = cat(2, list_nth(gc, i)?, tlist, 0, &[0, 0, 0, 0, 0, 0, 0, 5])?[0];
+                        if key_var(p, u2p(g))? {
+                            kv = g;
+                        }
                     }
-                }
-                out[0] = kv;
-                if kv != 0 {
-                    let ckeys = if !p.key_expr.is_null() && tag(p2u(p.key_expr))? == 2 {
-                        cat(5, p2u(p.key_expr), 5, 3, &[])?[0] as u32
-                    } else {
-                        0
-                    };
-                    out[1] = u64::from(p.spec.key_array) | (u64::from(ckeys) << 8);
-                    out[2] = p2u(p.key_expr);
-                    out[3] = u64::from(p.spec.key_type);
-                }
-            } else {
-                let upper = pg(10, p2u(p.root), 0, 7)?[0];
-                let pairs_id = pg(10, p2u(p.pairs), 0, 0)?[0] as u32;
-                let kv = in_u64[0];
-                let mut bad = false;
-                for i in 0..list_len(gc)? {
-                    let g = cat(2, list_nth(gc, i)?, tlist, 0, &[0, 0, 0, 0, 0, 0, 0, 5])?[0];
-                    if !key_var(p, u2p(g))? && scan_by_key_bad_walk(pairs_id, kv, true, g)? {
-                        bad = true;
-                        break;
+                    out[0] = kv;
+                    if kv != 0 {
+                        let ckeys = if !p.key_expr.is_null() && tag(p2u(p.key_expr))? == 2 {
+                            cat(5, p2u(p.key_expr), 5, 3, &[])?[0] as u32
+                        } else {
+                            0
+                        };
+                        out[1] = u64::from(p.spec.key_array) | (u64::from(ckeys) << 8);
+                        out[2] = p2u(p.key_expr);
+                        out[3] = u64::from(p.spec.key_type);
                     }
+                } else {
+                    let upper = pg(10, p2u(p.root), 0, 7)?[0];
+                    let pairs_id = pg(10, p2u(p.pairs), 0, 0)?[0] as u32;
+                    let kv = in_u64[0];
+                    let mut bad = false;
+                    for i in 0..list_len(gc)? {
+                        let g = cat(2, list_nth(gc, i)?, tlist, 0, &[0, 0, 0, 0, 0, 0, 0, 5])?[0];
+                        if !key_var(p, u2p(g))? && scan_by_key_bad_walk(pairs_id, kv, true, g)? {
+                            bad = true;
+                            break;
+                        }
+                    }
+                    if !bad {
+                        let o_exprs = pg(12, pg(10, b, 0, 5)?[0], 1, 9)?[0];
+                        let hv = pg(12, in_u64[1], 2, 9)?[0];
+                        let u_exprs = if upper != 0 {
+                            pg(12, upper, 1, 9)?[0]
+                        } else {
+                            0
+                        };
+                        bad = scan_by_key_bad_walk(pairs_id, kv, false, o_exprs)?
+                            || scan_by_key_bad_walk(pairs_id, kv, false, hv)?
+                            || scan_by_key_bad_walk(pairs_id, kv, false, u_exprs)?;
+                    }
+                    out[0] = u64::from(!bad);
                 }
-                if !bad {
-                    let o_exprs = pg(12, pg(10, b, 0, 5)?[0], 1, 9)?[0];
-                    let hv = pg(12, in_u64[1], 2, 9)?[0];
-                    let u_exprs = if upper != 0 {
-                        pg(12, upper, 1, 9)?[0]
-                    } else {
-                        0
-                    };
-                    bad = scan_by_key_bad_walk(pairs_id, kv, false, o_exprs)?
-                        || scan_by_key_bad_walk(pairs_id, kv, false, hv)?
-                        || scan_by_key_bad_walk(pairs_id, kv, false, u_exprs)?;
-                }
-                out[0] = u64::from(!bad);
             }
+            _ => {}
         }
-        _ => {}
+        Ok(out)
     }
-    Ok(out)
 }
 
 pub fn pairs_col(p: *const CScopePlan, att: i16) -> Result<i16, SiftError> {
@@ -706,9 +702,8 @@ pub fn route_find(
     arg: *mut c_void,
 ) -> Result<bool, SiftError> {
     if !ix.is_null() && cat(5, p2u(p), 1, 3, &[p2u(ix)])?[0] != 0 && unsafe { match_fn(p, arg) } {
-        if !summary.is_null() {
-            unsafe { *summary = 0 };
-        }
+        // SAFETY: caller guarantees `summary` is writable when non-null.
+        unsafe { sift_pg_base::guard::write_opt(summary, 0) };
         return Ok(true);
     }
     if !summary.is_null() {

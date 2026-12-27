@@ -211,34 +211,34 @@ pub unsafe fn sift_tbl_vm_recycle_pop(
     got: &mut u64,
     resv_token: &mut u64,
 ) -> u32 {
-    *got = 0;
-    *resv_token = 0;
-    let mut loc = RelFileLocator::default();
-    // SAFETY: reads locator and temp flag.
-    let is_temp = unsafe { vmr_rel_loc_temp(rel, &mut loc) };
-    if want == 0 || is_temp || !unsafe { vmr_attach(false) } {
-        return INVALID_BLOCK_NUMBER;
-    }
-    // SAFETY: ensures exit callback is registered once.
-    unsafe { vmr_register_exit() };
-    let mut arg = PopArg {
-        want,
-        min_want: min_want.max(1),
-        out: INVALID_BLOCK_NUMBER,
-        take: 0,
-        token: 0,
-    };
-    let h = vm_recycle_hash64(loc);
-    // SAFETY: mutates recycle pool under SHM dhash shard lock.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        *got = 0;
+        *resv_token = 0;
+        let mut loc = RelFileLocator::default();
+        let is_temp = vmr_rel_loc_temp(rel, &mut loc);
+        if want == 0 || is_temp || !vmr_attach(false) {
+            return INVALID_BLOCK_NUMBER;
+        }
+        vmr_register_exit();
+        let mut arg = PopArg {
+            want,
+            min_want: min_want.max(1),
+            out: INVALID_BLOCK_NUMBER,
+            take: 0,
+            token: 0,
+        };
+        let h = vm_recycle_hash64(loc);
+
         let _ = vmr_mutate(&loc, h, false, pop_mutate_cb, (&raw mut arg).cast());
+
+        if arg.out != INVALID_BLOCK_NUMBER && arg.take > 0 {
+            ACTIVE_RESV.with(|c| c.borrow_mut().set(loc, arg.token));
+            *resv_token = arg.token;
+            *got = u64::from(arg.take);
+        }
+        arg.out
     }
-    if arg.out != INVALID_BLOCK_NUMBER && arg.take > 0 {
-        ACTIVE_RESV.with(|c| c.borrow_mut().set(loc, arg.token));
-        *resv_token = arg.token;
-        *got = u64::from(arg.take);
-    }
-    arg.out
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_vm_recycle_confirm`.

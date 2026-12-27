@@ -248,7 +248,7 @@ pub(crate) unsafe fn map_dim_eval_jexpr_rs(
     err_status(err)
 }
 
-unsafe fn apply_time_spans_impl(
+fn apply_time_spans_impl(
     m: &mut CMapPreagg,
     cd: &CSiftPreaggCubeDesc,
     d: c_int,

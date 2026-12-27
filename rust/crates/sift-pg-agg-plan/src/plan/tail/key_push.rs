@@ -753,9 +753,7 @@ pub unsafe fn sift_agg_compile_filter(
     unsafe {
         run_pg(false, || match compile_filter_impl(p, p2u(filter))? {
             Some(fc) => {
-                if !fclause.is_null() {
-                    *fclause = fc;
-                }
+                sift_pg_base::guard::write_opt(fclause, fc);
                 Ok(true)
             }
             None => Ok(false),
@@ -803,12 +801,10 @@ pub unsafe extern "C" fn sift_agg_union_buckets_rewrite(
     q: *mut c_void,
     max_arms: *mut c_int,
 ) -> bool {
-    if !max_arms.is_null() {
-        // SAFETY: writable pointer.
-        unsafe { *max_arms = 0 };
-    }
-    // SAFETY: zero live Drop locals across `run_pg`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        sift_pg_base::guard::write_opt(max_arms, 0);
+
         run_pg(false, || {
             let host = PtRestHost::new(|op, a, b, c, d, in_u64, in_i32| {
                 if op == 1 {

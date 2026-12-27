@@ -333,24 +333,24 @@ unsafe fn push_bytes(
     elem_sz: usize,
     src: *const u8,
 ) -> Result<(), SiftError> {
-    if *n == *cap {
-        let new_cap = if *cap > 0 { *cap * 2 } else { 16 };
-        let raw = pg_alloc_cur((new_cap as usize) * elem_sz, false)?;
-        if !arr.is_null() {
-            if *n > 0 {
-                // SAFETY: `*arr` holds `*n` elements.
-                unsafe { ptr::copy_nonoverlapping(*arr, raw, (*n as usize) * elem_sz) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if *n == *cap {
+            let new_cap = if *cap > 0 { *cap * 2 } else { 16 };
+            let raw = pg_alloc_cur((new_cap as usize) * elem_sz, false)?;
+            if !arr.is_null() {
+                if *n > 0 {
+                    ptr::copy_nonoverlapping(*arr, raw, (*n as usize) * elem_sz);
+                }
+                sift_host_free(*arr);
             }
-            // SAFETY: frees old PG array.
-            unsafe { sift_host_free(*arr) };
+            *arr = raw;
+            *cap = new_cap;
         }
-        *arr = raw;
-        *cap = new_cap;
+        ptr::copy_nonoverlapping(src, arr.add((*n as usize) * elem_sz), elem_sz);
+        *n += 1;
+        Ok(())
     }
-    // SAFETY: `*n < *cap` within `*arr`.
-    unsafe { ptr::copy_nonoverlapping(src, arr.add((*n as usize) * elem_sz), elem_sz) };
-    *n += 1;
-    Ok(())
 }
 
 fn push_dirty(out: &mut CPreaggSplitOut, item: CPreaggDirtyRange) -> Result<(), SiftError> {
@@ -402,83 +402,78 @@ fn split_lineage_clean_rec(
     previous: *const c_void,
     att_bloom: u64,
 ) -> Result<*const u8, SiftError> {
-    let bad_flags = SIFT_DERIVED_SRC_PATCHED
-        | SIFT_DERIVED_UNSETTLED_DV
-        | SIFT_DERIVED_GRANULE_PAYLOAD
-        | SIFT_DERIVED_BATCH_CD
-        | SIFT_DERIVED_BASE_DICT_REF
-        | SIFT_DERIVED_LOOKUP_STAMPS;
-    // SAFETY: reads `SiftCompactLineageGran` and `SiftCompactLineageView` fields.
-    let (src_idx, src_gran, gflags, nsources, sources_ptr, bloom_ptr) = unsafe {
-        let lp = lin.as_ptr();
-        (
-            gr.add(OFF_LGRAN_SRC_IDX).cast::<u32>().read(),
-            gr.add(OFF_LGRAN_SRC_GRANULE).cast::<u32>().read(),
-            gr.add(OFF_LGRAN_FLAGS).cast::<u32>().read(),
-            lp.add(OFF_LIN_NSOURCES).cast::<u32>().read(),
-            lp.add(OFF_LIN_SOURCES).cast::<*const u8>().read(),
-            lp.add(OFF_LIN_GRAN_ATT_BLOOM).cast::<*const u64>().read(),
-        )
-    };
-    let col_lin = (gflags & SIFT_CLNG_GRAN_COL_LINEAGE) != 0;
-    let folded = (gflags & SIFT_CLNG_GRAN_FOLDED) != 0;
-    if (gflags & SIFT_CLNG_GRAN_EXACT) == 0
-        || (gflags & SIFT_CLNG_GRAN_DV_EXCISED) != 0
-        || src_idx >= nsources
-        || src_gran != g
-    {
-        return Ok(ptr::null());
-    }
-    if col_lin || folded {
-        if att_bloom == 0 || bloom_ptr.is_null() {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let bad_flags = SIFT_DERIVED_SRC_PATCHED
+            | SIFT_DERIVED_UNSETTLED_DV
+            | SIFT_DERIVED_GRANULE_PAYLOAD
+            | SIFT_DERIVED_BATCH_CD
+            | SIFT_DERIVED_BASE_DICT_REF
+            | SIFT_DERIVED_LOOKUP_STAMPS;
+        let (src_idx, src_gran, gflags, nsources, sources_ptr, bloom_ptr) = {
+            let lp = lin.as_ptr();
+            (
+                gr.add(OFF_LGRAN_SRC_IDX).cast::<u32>().read(),
+                gr.add(OFF_LGRAN_SRC_GRANULE).cast::<u32>().read(),
+                gr.add(OFF_LGRAN_FLAGS).cast::<u32>().read(),
+                lp.add(OFF_LIN_NSOURCES).cast::<u32>().read(),
+                lp.add(OFF_LIN_SOURCES).cast::<*const u8>().read(),
+                lp.add(OFF_LIN_GRAN_ATT_BLOOM).cast::<*const u64>().read(),
+            )
+        };
+        let col_lin = (gflags & SIFT_CLNG_GRAN_COL_LINEAGE) != 0;
+        let folded = (gflags & SIFT_CLNG_GRAN_FOLDED) != 0;
+        if (gflags & SIFT_CLNG_GRAN_EXACT) == 0
+            || (gflags & SIFT_CLNG_GRAN_DV_EXCISED) != 0
+            || src_idx >= nsources
+            || src_gran != g
+        {
             return Ok(ptr::null());
         }
-        // SAFETY: `g` within `gran_att_bloom`.
-        if (unsafe { *bloom_ptr.add(g as usize) } & att_bloom) != 0 {
+        if col_lin || folded {
+            if att_bloom == 0 || bloom_ptr.is_null() {
+                return Ok(ptr::null());
+            }
+            if ((*bloom_ptr.add(g as usize)) & att_bloom) != 0 {
+                return Ok(ptr::null());
+            }
+        }
+        let (src_gen, src_dv_gen, src_ndead) = {
+            let sp = sources_ptr.add((src_idx as usize) * SIZEOF_LSRC);
+            (
+                sp.add(OFF_LSRC_SRC_GEN).cast::<u64>().read(),
+                sp.add(OFF_LSRC_DV_GEN).cast::<u64>().read(),
+                sp.add(OFF_LSRC_NDEAD).cast::<u32>().read(),
+            )
+        };
+        let rec = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+            sift_r3_derived_gran_rec_try(previous, src_gen, src_gran, output, eb)
+        })?;
+        if rec.is_null() {
             return Ok(ptr::null());
         }
-    }
-    // SAFETY: `src_idx < nsources`.
-    let (src_gen, src_dv_gen, src_ndead) = unsafe {
-        let sp = sources_ptr.add((src_idx as usize) * SIZEOF_LSRC);
-        (
-            sp.add(OFF_LSRC_SRC_GEN).cast::<u64>().read(),
-            sp.add(OFF_LSRC_DV_GEN).cast::<u64>().read(),
-            sp.add(OFF_LSRC_NDEAD).cast::<u32>().read(),
-        )
-    };
-    let rec = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-        // SAFETY: wraps `sift_derived_granule_record` in `SIFT_HOST_TRY`.
-        unsafe { sift_r3_derived_gran_rec_try(previous, src_gen, src_gran, output, eb) }
-    })?;
-    if rec.is_null() {
-        return Ok(ptr::null());
-    }
-    // SAFETY: `rec` points to a valid `SiftDerivedRecord`.
-    let (dgen, rflags, r_dv_gen, r_ndead) = unsafe {
-        (
+        let (dgen, rflags, r_dv_gen, r_ndead) = (
             rec.add(OFF_REC_DERIVED_GEN).cast::<u64>().read(),
             rec.add(OFF_REC_FLAGS).cast::<u32>().read(),
             rec.add(OFF_REC_SRC_DV_GEN).cast::<u64>().read(),
             rec.add(OFF_REC_SRC_NDEAD).cast::<u32>().read(),
-        )
-    };
-    if dgen == 0 || (rflags & bad_flags) != 0 {
-        return Ok(ptr::null());
-    }
-    if col_lin {
-        if r_dv_gen != 0 || r_ndead != 0 {
+        );
+        if dgen == 0 || (rflags & bad_flags) != 0 {
             return Ok(ptr::null());
         }
-    } else if r_dv_gen != src_dv_gen || r_ndead != src_ndead {
-        return Ok(ptr::null());
+        if col_lin {
+            if r_dv_gen != 0 || r_ndead != 0 {
+                return Ok(ptr::null());
+            }
+        } else if r_dv_gen != src_dv_gen || r_ndead != src_ndead {
+            return Ok(ptr::null());
+        }
+        let range = sift_r3_derived_payload_range(rec);
+        if range.len == 0 || g < range.logical_start || g >= range.logical_start + range.len {
+            return Ok(ptr::null());
+        }
+        Ok(rec)
     }
-    // SAFETY: pure Rust helper.
-    let range = unsafe { sift_r3_derived_payload_range(rec) };
-    if range.len == 0 || g < range.logical_start || g >= range.logical_start + range.len {
-        return Ok(ptr::null());
-    }
-    Ok(rec)
 }
 
 fn split_lineage_dv_dirty(dirty_bits: *const u64, cur_dv: *const c_void, g: u32) -> bool {
@@ -501,112 +496,97 @@ fn split_lineage_part(
     att_bloom: u64,
     out: &mut CPreaggSplitOut,
 ) -> Result<bool, SiftError> {
-    if previous.is_null() {
-        return Ok(false);
-    }
-    // SAFETY: reads `previous->n` and `pp->source` fields.
-    let (prev_n, desc, part_id, patched, dirty_bits) = unsafe {
-        let prev_n = previous.byte_add(OFF_LEDGER_N).cast::<c_int>().read();
-        let p = pp.cast::<u8>();
-        (
-            prev_n,
-            *p.cast::<SiftPartDesc>(),
-            p.add(OFF_SPART_PART_ID).cast::<u32>().read(),
-            p.add(OFF_SPART_PATCHED).cast::<bool>().read(),
-            p.add(OFF_PP_DIRTY_BITS).cast::<*const u64>().read(),
-        )
-    };
-    if prev_n == 0 || patched || desc.col_delta_nblocks != 0 {
-        return Ok(false);
-    }
-    let mut part = ptr::null();
-    let dir = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-        // SAFETY: wraps `sift_part_open_desc` + `sift_part_granule_dir` in `SIFT_HOST_TRY`.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if previous.is_null() {
+            return Ok(false);
+        }
+        let (prev_n, desc, part_id, patched, dirty_bits) = {
+            let prev_n = previous.byte_add(OFF_LEDGER_N).cast::<c_int>().read();
+            let p = pp.cast::<u8>();
+            (
+                prev_n,
+                *p.cast::<SiftPartDesc>(),
+                p.add(OFF_SPART_PART_ID).cast::<u32>().read(),
+                p.add(OFF_SPART_PATCHED).cast::<bool>().read(),
+                p.add(OFF_PP_DIRTY_BITS).cast::<*const u64>().read(),
+            )
+        };
+        if prev_n == 0 || patched || desc.col_delta_nblocks != 0 {
+            return Ok(false);
+        }
+        let mut part = ptr::null();
+        let dir = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
             sift_r3_derived_open_part_dir_try(base_rel, &desc, part_id, &mut part, output, eb)
+        })?;
+        if part.is_null() {
+            return Ok(false);
         }
-    })?;
-    if part.is_null() {
-        return Ok(false);
-    }
-    let mut lin = [0u8; SIZEOF_LIN_VIEW];
-    let lin_ok = sift_pg_base::guard::host_out(false, |output, eb| {
-        // SAFETY: wraps `sift_compact_lineage_read_for_ledger` in `SIFT_HOST_TRY`.
-        unsafe {
+        let mut lin = [0u8; SIZEOF_LIN_VIEW];
+        let lin_ok = sift_pg_base::guard::host_out(false, |output, eb| {
             sift_r3_derived_read_lineage_try(base_rel, part, previous, lin.as_mut_ptr(), output, eb)
+        })?;
+        if !lin_ok {
+            return Ok(false);
         }
-    })?;
-    if !lin_ok {
-        return Ok(false);
-    }
-    // SAFETY: reads `lin.grans` and `lin.hdr.ngranules`.
-    let (grans_ptr, lin_ng) = unsafe {
-        let lp = lin.as_ptr();
-        (
-            lp.add(OFF_LIN_GRANS).cast::<*const u8>().read(),
-            lp.add(OFF_LIN_NGRANULES).cast::<u32>().read(),
-        )
-    };
-    if grans_ptr.is_null() || lin_ng < desc.ngranules {
-        return Ok(false);
-    }
-    let mut cur_dv = ptr::null_mut();
-    if desc.dv_blk != INVALID_BLOCK_NUMBER && dirty_bits.is_null() {
-        unsafe {
-            // SAFETY: wraps `sift_dv_read` in `SIFT_HOST_TRY`.
+        let (grans_ptr, lin_ng) = {
+            let lp = lin.as_ptr();
+            (
+                lp.add(OFF_LIN_GRANS).cast::<*const u8>().read(),
+                lp.add(OFF_LIN_NGRANULES).cast::<u32>().read(),
+            )
+        };
+        if grans_ptr.is_null() || lin_ng < desc.ngranules {
+            return Ok(false);
+        }
+        let mut cur_dv = ptr::null_mut();
+        if desc.dv_blk != INVALID_BLOCK_NUMBER && dirty_bits.is_null() {
             sift_pg_base::host_result!(sift_r3_derived_dv_read_try(
                 base_rel,
                 &desc,
                 part_id,
                 dir,
                 &mut cur_dv
-            ))
-        }?;
-        if cur_dv.is_null() {
-            return Ok(false);
-        }
-    }
-    let mut any_carried = false;
-    let mut dirty_start = u32::MAX;
-    let saved_carried = out.ncarried;
-    let saved_dirty = out.ndirty;
-    let mut g = 0u32;
-    while g < desc.ngranules {
-        // SAFETY: `g < lin_ng` within `grans_ptr`.
-        let gr = unsafe { grans_ptr.add((g as usize) * SIZEOF_LGRAN) };
-        let rec = if split_lineage_dv_dirty(dirty_bits, cur_dv, g) {
-            ptr::null()
-        } else {
-            split_lineage_clean_rec(&lin, gr, g, previous, att_bloom)?
-        };
-        let mut span = 1u32;
-        let mut carried = false;
-        if !rec.is_null() {
-            // SAFETY: pure Rust helper.
-            let range = unsafe { sift_r3_derived_payload_range(rec) };
-            let max_sub = (range.logical_start + range.len - g).min(desc.ngranules - g);
-            // SAFETY: reads `gr->src_idx`.
-            let gr_src = unsafe { gr.add(OFF_LGRAN_SRC_IDX).cast::<u32>().read() };
-            while span < max_sub {
-                if split_lineage_dv_dirty(dirty_bits, cur_dv, g + span) {
-                    break;
-                }
-                // SAFETY: `g + span < lin_ng`.
-                let gr_next = unsafe { grans_ptr.add(((g + span) as usize) * SIZEOF_LGRAN) };
-                // SAFETY: reads `gr_next->src_idx`.
-                if unsafe { gr_next.add(OFF_LGRAN_SRC_IDX).cast::<u32>().read() } != gr_src {
-                    break;
-                }
-                if split_lineage_clean_rec(&lin, gr_next, g + span, previous, att_bloom)? != rec {
-                    break;
-                }
-                span += 1;
+            ))?;
+            if cur_dv.is_null() {
+                return Ok(false);
             }
-            let mut kept = [0u8; SIZEOF_DERIVED_REC];
-            // SAFETY: `rec` holds `SIZEOF_DERIVED_REC` readable bytes.
-            unsafe { ptr::copy_nonoverlapping(rec, kept.as_mut_ptr(), SIZEOF_DERIVED_REC) };
-            // SAFETY: updates `kept.link` fields.
-            unsafe {
+        }
+        let mut any_carried = false;
+        let mut dirty_start = u32::MAX;
+        let saved_carried = out.ncarried;
+        let saved_dirty = out.ndirty;
+        let mut g = 0u32;
+        while g < desc.ngranules {
+            let gr = grans_ptr.add((g as usize) * SIZEOF_LGRAN);
+            let rec = if split_lineage_dv_dirty(dirty_bits, cur_dv, g) {
+                ptr::null()
+            } else {
+                split_lineage_clean_rec(&lin, gr, g, previous, att_bloom)?
+            };
+            let mut span = 1u32;
+            let mut carried = false;
+            if !rec.is_null() {
+                let range = sift_r3_derived_payload_range(rec);
+                let max_sub = (range.logical_start + range.len - g).min(desc.ngranules - g);
+                let gr_src = gr.add(OFF_LGRAN_SRC_IDX).cast::<u32>().read();
+                while span < max_sub {
+                    if split_lineage_dv_dirty(dirty_bits, cur_dv, g + span) {
+                        break;
+                    }
+                    let gr_next = grans_ptr.add(((g + span) as usize) * SIZEOF_LGRAN);
+                    if gr_next.add(OFF_LGRAN_SRC_IDX).cast::<u32>().read() != gr_src {
+                        break;
+                    }
+                    if split_lineage_clean_rec(&lin, gr_next, g + span, previous, att_bloom)? != rec
+                    {
+                        break;
+                    }
+                    span += 1;
+                }
+                let mut kept = [0u8; SIZEOF_DERIVED_REC];
+                ptr::copy_nonoverlapping(rec, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
+
                 let kp = kept.as_mut_ptr();
                 kp.add(OFF_REC_SRC_GEN).cast::<u64>().write(desc.part_gen);
                 kp.add(OFF_REC_SRC_DV_GEN).cast::<u64>().write(0);
@@ -619,61 +599,59 @@ fn split_lineage_part(
                             | SIFT_DERIVED_BATCH_DV
                             | SIFT_DERIVED_BATCH_CD),
                 );
-            }
-            if g != range.logical_start || span != range.len {
-                let mut rows = 0u64;
-                for k in g..(g + span) {
-                    // SAFETY: `k < desc.ngranules` within `dir`.
-                    rows += u64::from(unsafe { (*dir.add(k as usize)).nrows });
-                }
-                // SAFETY: writes `kept.part.nrows` and slices record.
-                unsafe {
+
+                if g != range.logical_start || span != range.len {
+                    let mut rows = 0u64;
+                    for k in g..(g + span) {
+                        rows += u64::from((*dir.add(k as usize)).nrows);
+                    }
+
                     let part_p = kept.as_mut_ptr().add(OFF_REC_PART).cast::<SiftPartDesc>();
                     (*part_p).nrows = rows;
                     carried = sift_r3_derived_range_slice(kept.as_mut_ptr(), g, span, false);
+                } else {
+                    carried = true;
                 }
-            } else {
-                carried = true;
-            }
-            if carried {
-                if dirty_start != u32::MAX {
-                    push_dirty(
-                        out,
-                        CPreaggDirtyRange {
-                            part_idx,
-                            first: dirty_start,
-                            end: g,
-                            prior_idx: -1,
-                        },
-                    )?;
-                    dirty_start = u32::MAX;
+                if carried {
+                    if dirty_start != u32::MAX {
+                        push_dirty(
+                            out,
+                            CPreaggDirtyRange {
+                                part_idx,
+                                first: dirty_start,
+                                end: g,
+                                prior_idx: -1,
+                            },
+                        )?;
+                        dirty_start = u32::MAX;
+                    }
+                    push_carried(out, kept.as_ptr())?;
+                    any_carried = true;
                 }
-                push_carried(out, kept.as_ptr())?;
-                any_carried = true;
             }
+            if !carried && dirty_start == u32::MAX {
+                dirty_start = g;
+            }
+            g += span;
         }
-        if !carried && dirty_start == u32::MAX {
-            dirty_start = g;
+        if !any_carried {
+            out.ncarried = saved_carried;
+            out.ndirty = saved_dirty;
+            return Ok(false);
         }
-        g += span;
+        if dirty_start != u32::MAX {
+            push_dirty(
+                out,
+                CPreaggDirtyRange {
+                    part_idx,
+                    first: dirty_start,
+                    end: desc.ngranules,
+                    prior_idx: -1,
+                },
+            )?;
+        }
+        Ok(true)
     }
-    if !any_carried {
-        out.ncarried = saved_carried;
-        out.ndirty = saved_dirty;
-        return Ok(false);
-    }
-    if dirty_start != u32::MAX {
-        push_dirty(
-            out,
-            CPreaggDirtyRange {
-                part_idx,
-                first: dirty_start,
-                end: desc.ngranules,
-                prior_idx: -1,
-            },
-        )?;
-    }
-    Ok(true)
 }
 
 /* ---- SIFT_RS_CALL Entrypoints ---- */
@@ -689,187 +667,187 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
     att_bloom: u64,
     out: *mut CPreaggSplitOut,
 ) -> Result<(), SiftError> {
-    // SAFETY: `pp` and `out` are valid.
-    let (desc, part_id, dirty_bits, out_ref) = unsafe {
-        let p = pp.cast::<u8>();
-        (
-            *p.cast::<SiftPartDesc>(),
-            p.add(OFF_SPART_PART_ID).cast::<u32>().read(),
-            p.add(OFF_PP_DIRTY_BITS).cast::<*const u64>().read(),
-            &mut *out,
-        )
-    };
-    let has_dv = desc.dv_blk != INVALID_BLOCK_NUMBER;
-    let unsettled = has_dv && (desc.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0;
-    let mut it = [0u8; SIZEOF_RITER];
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        // SAFETY: wraps `sift_derived_range_iter_init` in `SIFT_HOST_TRY`.
+        let (desc, part_id, dirty_bits, out_ref) = {
+            let p = pp.cast::<u8>();
+            (
+                *p.cast::<SiftPartDesc>(),
+                p.add(OFF_SPART_PART_ID).cast::<u32>().read(),
+                p.add(OFF_PP_DIRTY_BITS).cast::<*const u64>().read(),
+                &mut *out,
+            )
+        };
+        let has_dv = desc.dv_blk != INVALID_BLOCK_NUMBER;
+        let unsettled = has_dv && (desc.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0;
+        let mut it = [0u8; SIZEOF_RITER];
+
         sift_pg_base::host_result!(sift_r3_derived_range_iter_init_try(
             it.as_mut_ptr(),
             previous,
             desc.part_gen
-        ))
-    }?;
-    let mut has_next = false;
-    if !previous.is_null() && !dirty_bits.is_null() {
-        unsafe {
-            // SAFETY: wraps `sift_derived_range_iter_next` in `SIFT_HOST_TRY`.
+        ))?;
+        let mut has_next = false;
+        if !previous.is_null() && !dirty_bits.is_null() {
             sift_pg_base::host_result!(sift_r3_derived_range_iter_next_try(
                 it.as_mut_ptr(),
                 &mut has_next
-            ))
-        }?;
-    }
-    if !has_next {
-        if split_lineage_part(base_rel, pp, part_idx, previous, att_bloom, out_ref)? {
-            return Ok(());
+            ))?;
         }
-        push_dirty(
-            out_ref,
-            CPreaggDirtyRange {
-                part_idx,
-                first: 0,
-                end: desc.ngranules,
-                prior_idx: -1,
-            },
-        )?;
-        return Ok(());
-    }
-    let mut dir: *const CGranuleDesc = ptr::null();
-    let mut covered = 0u32;
-    loop {
-        // SAFETY: reads `it.range` and `it.record`.
-        let (pr, rec_ptr, rflags, r_dv_gen) = unsafe {
-            let ip = it.as_ptr();
-            let rp = ip.add(OFF_RITER_RECORD);
-            (
-                ip.add(OFF_RITER_RANGE)
-                    .cast::<CDerivedPayloadRange>()
-                    .read(),
-                rp,
-                rp.add(OFF_REC_FLAGS).cast::<u32>().read(),
-                rp.add(OFF_REC_SRC_DV_GEN).cast::<u64>().read(),
-            )
-        };
-        let end = pr.logical_start + pr.len;
-        let batched = pr.payload_id != 0
-            && (rflags & SIFT_DERIVED_GRANULE_PAYLOAD) == 0
-            && end <= desc.ngranules;
-        if pr.logical_start > covered {
+        if !has_next {
+            if split_lineage_part(base_rel, pp, part_idx, previous, att_bloom, out_ref)? {
+                return Ok(());
+            }
             push_dirty(
                 out_ref,
                 CPreaggDirtyRange {
                     part_idx,
-                    first: covered,
-                    end: pr.logical_start,
+                    first: 0,
+                    end: desc.ngranules,
                     prior_idx: -1,
                 },
             )?;
+            return Ok(());
         }
-        // SAFETY: pure Rust helper.
-        let any_dirty =
-            unsafe { sift_derived_range_has_dirty(dirty_bits, pr.logical_start, pr.len) };
-        // SAFETY: PG GUC integer.
-        let write_ceil = unsafe { sift_format_write_ceiling };
-        if batched && !any_dirty {
-            let carry_unsettled =
-                unsettled && (r_dv_gen == 0 || (rflags & SIFT_DERIVED_UNSETTLED_DV) != 0);
-            let mut kept = [0u8; SIZEOF_DERIVED_REC];
-            // SAFETY: copies `it.record`.
-            unsafe {
-                ptr::copy_nonoverlapping(rec_ptr, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
-                let nf = (rflags & !SIFT_DERIVED_UNSETTLED_DV)
-                    | if carry_unsettled {
-                        SIFT_DERIVED_UNSETTLED_DV
-                    } else {
-                        0
-                    }
-                    | SIFT_DERIVED_BATCH_DV;
-                kept.as_mut_ptr().add(OFF_REC_FLAGS).cast::<u32>().write(nf);
+        let mut dir: *const CGranuleDesc = ptr::null();
+        let mut covered = 0u32;
+        loop {
+            let (pr, rec_ptr, rflags, r_dv_gen) = {
+                let ip = it.as_ptr();
+                let rp = ip.add(OFF_RITER_RECORD);
+                (
+                    ip.add(OFF_RITER_RANGE)
+                        .cast::<CDerivedPayloadRange>()
+                        .read(),
+                    rp,
+                    rp.add(OFF_REC_FLAGS).cast::<u32>().read(),
+                    rp.add(OFF_REC_SRC_DV_GEN).cast::<u64>().read(),
+                )
+            };
+            let end = pr.logical_start + pr.len;
+            let batched = pr.payload_id != 0
+                && (rflags & SIFT_DERIVED_GRANULE_PAYLOAD) == 0
+                && end <= desc.ngranules;
+            if pr.logical_start > covered {
+                push_dirty(
+                    out_ref,
+                    CPreaggDirtyRange {
+                        part_idx,
+                        first: covered,
+                        end: pr.logical_start,
+                        prior_idx: -1,
+                    },
+                )?;
             }
-            push_carried(out_ref, kept.as_ptr())?;
-        } else if batched
-            && write_ceil >= 4
-            && (rflags & SIFT_DERIVED_BATCH_DV) != 0
-            && desc.ngranules <= u32::from(u16::MAX)
-        {
-            if dir.is_null() {
-                let _ = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                    // SAFETY: wraps `sift_part_open_desc` + `sift_part_granule_dir` in `SIFT_HOST_TRY`.
-                    unsafe {
+            let any_dirty = sift_derived_range_has_dirty(dirty_bits, pr.logical_start, pr.len);
+            let write_ceil = sift_format_write_ceiling;
+            if batched && !any_dirty {
+                let carry_unsettled =
+                    unsettled && (r_dv_gen == 0 || (rflags & SIFT_DERIVED_UNSETTLED_DV) != 0);
+                let mut kept = [0u8; SIZEOF_DERIVED_REC];
+                {
+                    ptr::copy_nonoverlapping(rec_ptr, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
+                    let nf = (rflags & !SIFT_DERIVED_UNSETTLED_DV)
+                        | if carry_unsettled {
+                            SIFT_DERIVED_UNSETTLED_DV
+                        } else {
+                            0
+                        }
+                        | SIFT_DERIVED_BATCH_DV;
+                    kept.as_mut_ptr().add(OFF_REC_FLAGS).cast::<u32>().write(nf);
+                }
+                push_carried(out_ref, kept.as_ptr())?;
+            } else if batched
+                && write_ceil >= 4
+                && (rflags & SIFT_DERIVED_BATCH_DV) != 0
+                && desc.ngranules <= u32::from(u16::MAX)
+            {
+                if dir.is_null() {
+                    let _ = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
                         sift_r3_derived_open_part_dir_try(
                             base_rel, &desc, part_id, output, &mut dir, eb,
                         )
-                    }
-                })?;
-            }
-            let prior_idx = out_ref.npriors;
-            push_prior(out_ref, rec_ptr)?;
-            if !dir.is_null() {
-                let carry_unsettled =
-                    unsettled && (r_dv_gen == 0 || (rflags & SIFT_DERIVED_UNSETTLED_DV) != 0);
-                let mut g = pr.logical_start;
-                while g < end {
-                    let mut run_end = g;
-                    // SAFETY: pure Rust helper.
-                    if !unsafe { sift_derived_range_has_dirty(dirty_bits, g, 1) } {
-                        let mut rows = 0u64;
-                        while run_end < end {
-                            // SAFETY: pure Rust helper.
-                            if unsafe { sift_derived_range_has_dirty(dirty_bits, run_end, 1) } {
-                                break;
-                            }
-                            // SAFETY: `run_end < desc.ngranules`.
-                            rows += u64::from(unsafe { (*dir.add(run_end as usize)).nrows });
-                            run_end += 1;
-                        }
-                        let mut kept = [0u8; SIZEOF_DERIVED_REC];
-                        // SAFETY: copies and slices `it.record`.
-                        unsafe {
-                            ptr::copy_nonoverlapping(
-                                rec_ptr,
-                                kept.as_mut_ptr(),
-                                SIZEOF_DERIVED_REC,
-                            );
-                            let part_p = kept.as_mut_ptr().add(OFF_REC_PART).cast::<SiftPartDesc>();
-                            (*part_p).nrows = rows;
-                            let nf = (rflags & !SIFT_DERIVED_UNSETTLED_DV)
-                                | if carry_unsettled {
-                                    SIFT_DERIVED_UNSETTLED_DV
-                                } else {
-                                    0
+                    })?;
+                }
+                let prior_idx = out_ref.npriors;
+                push_prior(out_ref, rec_ptr)?;
+                if !dir.is_null() {
+                    let carry_unsettled =
+                        unsettled && (r_dv_gen == 0 || (rflags & SIFT_DERIVED_UNSETTLED_DV) != 0);
+                    let mut g = pr.logical_start;
+                    while g < end {
+                        let mut run_end = g;
+                        if !sift_derived_range_has_dirty(dirty_bits, g, 1) {
+                            let mut rows = 0u64;
+                            while run_end < end {
+                                if sift_derived_range_has_dirty(dirty_bits, run_end, 1) {
+                                    break;
                                 }
-                                | SIFT_DERIVED_BATCH_DV;
-                            kept.as_mut_ptr().add(OFF_REC_FLAGS).cast::<u32>().write(nf);
-                            let _ = sift_r3_derived_range_slice(
-                                kept.as_mut_ptr(),
-                                g,
-                                run_end - g,
-                                false,
-                            );
-                        }
-                        push_carried(out_ref, kept.as_ptr())?;
-                    } else {
-                        while run_end < end {
-                            // SAFETY: pure Rust helper.
-                            if !unsafe { sift_derived_range_has_dirty(dirty_bits, run_end, 1) } {
-                                break;
+                                rows += u64::from((*dir.add(run_end as usize)).nrows);
+                                run_end += 1;
                             }
-                            run_end += 1;
+                            let mut kept = [0u8; SIZEOF_DERIVED_REC];
+                            {
+                                ptr::copy_nonoverlapping(
+                                    rec_ptr,
+                                    kept.as_mut_ptr(),
+                                    SIZEOF_DERIVED_REC,
+                                );
+                                let part_p =
+                                    kept.as_mut_ptr().add(OFF_REC_PART).cast::<SiftPartDesc>();
+                                (*part_p).nrows = rows;
+                                let nf = (rflags & !SIFT_DERIVED_UNSETTLED_DV)
+                                    | if carry_unsettled {
+                                        SIFT_DERIVED_UNSETTLED_DV
+                                    } else {
+                                        0
+                                    }
+                                    | SIFT_DERIVED_BATCH_DV;
+                                kept.as_mut_ptr().add(OFF_REC_FLAGS).cast::<u32>().write(nf);
+                                let _ = sift_r3_derived_range_slice(
+                                    kept.as_mut_ptr(),
+                                    g,
+                                    run_end - g,
+                                    false,
+                                );
+                            }
+                            push_carried(out_ref, kept.as_ptr())?;
+                        } else {
+                            while run_end < end {
+                                if !sift_derived_range_has_dirty(dirty_bits, run_end, 1) {
+                                    break;
+                                }
+                                run_end += 1;
+                            }
+                            push_dirty(
+                                out_ref,
+                                CPreaggDirtyRange {
+                                    part_idx,
+                                    first: g,
+                                    end: run_end,
+                                    prior_idx,
+                                },
+                            )?;
                         }
-                        push_dirty(
-                            out_ref,
-                            CPreaggDirtyRange {
-                                part_idx,
-                                first: g,
-                                end: run_end,
-                                prior_idx,
-                            },
-                        )?;
+                        g = run_end;
                     }
-                    g = run_end;
+                } else {
+                    push_dirty(
+                        out_ref,
+                        CPreaggDirtyRange {
+                            part_idx,
+                            first: pr.logical_start,
+                            end,
+                            prior_idx,
+                        },
+                    )?;
                 }
             } else {
+                let mut prior_idx = -1;
+                if pr.payload_id != 0 && (rflags & SIFT_DERIVED_GRANULE_PAYLOAD) == 0 {
+                    prior_idx = out_ref.npriors;
+                    push_prior(out_ref, rec_ptr)?;
+                }
                 push_dirty(
                     out_ref,
                     CPreaggDirtyRange {
@@ -880,46 +858,29 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                     },
                 )?;
             }
-        } else {
-            let mut prior_idx = -1;
-            if pr.payload_id != 0 && (rflags & SIFT_DERIVED_GRANULE_PAYLOAD) == 0 {
-                prior_idx = out_ref.npriors;
-                push_prior(out_ref, rec_ptr)?;
+            covered = end;
+
+            sift_pg_base::host_result!(sift_r3_derived_range_iter_next_try(
+                it.as_mut_ptr(),
+                &mut has_next
+            ))?;
+            if !has_next {
+                break;
             }
+        }
+        if covered < desc.ngranules {
             push_dirty(
                 out_ref,
                 CPreaggDirtyRange {
                     part_idx,
-                    first: pr.logical_start,
-                    end,
-                    prior_idx,
+                    first: covered,
+                    end: desc.ngranules,
+                    prior_idx: -1,
                 },
             )?;
         }
-        covered = end;
-        unsafe {
-            // SAFETY: wraps `sift_derived_range_iter_next` in `SIFT_HOST_TRY`.
-            sift_pg_base::host_result!(sift_r3_derived_range_iter_next_try(
-                it.as_mut_ptr(),
-                &mut has_next
-            ))
-        }?;
-        if !has_next {
-            break;
-        }
+        Ok(())
     }
-    if covered < desc.ngranules {
-        push_dirty(
-            out_ref,
-            CPreaggDirtyRange {
-                part_idx,
-                first: covered,
-                end: desc.ngranules,
-                prior_idx: -1,
-            },
-        )?;
-    }
-    Ok(())
 }
 
 /// # Safety
@@ -930,38 +891,38 @@ pub unsafe fn sift_rs_derived_split_add_part(
     previous: *const c_void,
     out: *mut CPreaggSplitOut,
 ) -> Result<(), SiftError> {
-    // SAFETY: `pp` and `out` are valid.
-    let (has_old, part_gen, ngranules, out_ref) = unsafe {
-        let p = pp.cast::<u8>();
-        (
-            p.add(OFF_PP_HAS_OLD).cast::<bool>().read(),
-            p.cast::<SiftPartDesc>().read().part_gen,
-            p.add(OFF_PP_NGRANULES).cast::<u32>().read(),
-            &mut *out,
-        )
-    };
-    let mut prior_idx = -1;
-    if has_old && !previous.is_null() {
-        let old_rec = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-            // SAFETY: wraps `sift_derived_record` in `SIFT_HOST_TRY`.
-            unsafe { sift_r3_derived_rec_try(previous, part_gen, output, eb) }
-        })?;
-        if !old_rec.is_null() {
-            // SAFETY: `old_rec` is valid `SiftDerivedRecord`.
-            let dgen = unsafe { old_rec.add(OFF_REC_DERIVED_GEN).cast::<u64>().read() };
-            if dgen != 0 {
-                prior_idx = out_ref.npriors;
-                push_prior(out_ref, old_rec)?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (has_old, part_gen, ngranules, out_ref) = {
+            let p = pp.cast::<u8>();
+            (
+                p.add(OFF_PP_HAS_OLD).cast::<bool>().read(),
+                p.cast::<SiftPartDesc>().read().part_gen,
+                p.add(OFF_PP_NGRANULES).cast::<u32>().read(),
+                &mut *out,
+            )
+        };
+        let mut prior_idx = -1;
+        if has_old && !previous.is_null() {
+            let old_rec = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+                sift_r3_derived_rec_try(previous, part_gen, output, eb)
+            })?;
+            if !old_rec.is_null() {
+                let dgen = old_rec.add(OFF_REC_DERIVED_GEN).cast::<u64>().read();
+                if dgen != 0 {
+                    prior_idx = out_ref.npriors;
+                    push_prior(out_ref, old_rec)?;
+                }
             }
         }
+        push_dirty(
+            out_ref,
+            CPreaggDirtyRange {
+                part_idx,
+                first: 0,
+                end: ngranules,
+                prior_idx,
+            },
+        )
     }
-    push_dirty(
-        out_ref,
-        CPreaggDirtyRange {
-            part_idx,
-            first: 0,
-            end: ngranules,
-            prior_idx,
-        },
-    )
 }

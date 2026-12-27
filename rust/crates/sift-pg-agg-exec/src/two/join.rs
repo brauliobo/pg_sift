@@ -63,31 +63,28 @@ pub unsafe fn sift_rs_two_partition_arm_cohorts(
     cb_ctx: *mut c_void,
     compat_fn: ArmsCompatFn,
 ) -> c_int {
-    let no = nord.max(0) as usize;
-    let na = narms.max(0) as usize;
-    // SAFETY: caller guarantees slice bounds.
-    let (ord_s, elig_s, cof, csz) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let no = nord.max(0) as usize;
+        let na = narms.max(0) as usize;
+        let (ord_s, elig_s, cof, csz) = (
             opt_slice(order, no),
             opt_slice(eligible, na),
             slice::from_raw_parts_mut(cohort_of, na),
             slice::from_raw_parts_mut(cohort_sz, na),
-        )
-    };
-    partition_arm_cohorts(
-        ord_s,
-        na,
-        elig_s,
-        has_pair,
-        pair_a0,
-        pair_a1,
-        cof,
-        csz,
-        |rep, arm| {
-            // SAFETY: invokes C `arms_scan_compatible` predicate.
-            unsafe { compat_fn(cb_ctx, rep, arm) }
-        },
-    ) as c_int
+        );
+        partition_arm_cohorts(
+            ord_s,
+            na,
+            elig_s,
+            has_pair,
+            pair_a0,
+            pair_a1,
+            cof,
+            csz,
+            |rep, arm| compat_fn(cb_ctx, rep, arm),
+        ) as c_int
+    }
 }
 
 /// Builds element-column leaf map `(map_out[..n0])` and checks all 5 pair masks (`pair_elem_mask_equal`).

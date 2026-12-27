@@ -18,7 +18,7 @@ use super::maint_types::{
     sift_maint_host_unlock, sift_maint_host_workers_limit, sift_maint_pick,
 };
 
-unsafe fn dbs_hash_insert(v: &CMaintFullView, idx: i32, db: u32) {
+fn dbs_hash_insert(v: &CMaintFullView, idx: i32, db: u32) {
     let mask = (DBSTATE_HASH - 1) as u32;
     let mut p = (fmix32(db) & mask) as usize;
     // SAFETY: caller holds `m->lock` exclusively and view pointers are valid.
@@ -32,7 +32,7 @@ unsafe fn dbs_hash_insert(v: &CMaintFullView, idx: i32, db: u32) {
     }
 }
 
-unsafe fn dbs_hash_remove(v: &CMaintFullView, idx: i32, db: u32) {
+fn dbs_hash_remove(v: &CMaintFullView, idx: i32, db: u32) {
     let mask = (DBSTATE_HASH - 1) as u32;
     let mut hole = (fmix32(db) & mask) as usize;
     // SAFETY: caller holds `m->lock` exclusively and view pointers are valid.
@@ -61,7 +61,7 @@ fn hash_tombstone_shift(h: &mut [i16], mut hole: usize, mask: u32, key_of: impl 
     h[hole] = -1;
 }
 
-pub(crate) unsafe fn dbs_hash_find(v: &CMaintFullView, db: u32) -> i32 {
+pub(crate) fn dbs_hash_find(v: &CMaintFullView, db: u32) -> i32 {
     // SAFETY: caller holds `m->lock` (shared or exclusive).
     unsafe {
         if *v.dbstate_active == 0 || db == 0 {
@@ -82,7 +82,7 @@ pub(crate) unsafe fn dbs_hash_find(v: &CMaintFullView, db: u32) -> i32 {
     }
 }
 
-unsafe fn entry_of(v: &CMaintFullView, db: u32) -> Option<usize> {
+fn entry_of(v: &CMaintFullView, db: u32) -> Option<usize> {
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let idx = dbs_hash_find(v, db);
@@ -124,7 +124,7 @@ unsafe fn entry_of(v: &CMaintFullView, db: u32) -> Option<usize> {
     }
 }
 
-unsafe fn forget_backoff(v: &CMaintFullView, idx: usize) {
+fn forget_backoff(v: &CMaintFullView, idx: usize) {
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let e = &mut *v.dbstate.add(idx);
@@ -138,7 +138,7 @@ unsafe fn forget_backoff(v: &CMaintFullView, idx: usize) {
     }
 }
 
-unsafe fn note_backoff(v: &CMaintFullView, db: u32) {
+fn note_backoff(v: &CMaintFullView, db: u32) {
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let slots = slice::from_raw_parts_mut(v.slot, MAINT_SLOTS);
@@ -167,7 +167,7 @@ unsafe fn note_backoff(v: &CMaintFullView, db: u32) {
     }
 }
 
-unsafe fn clear_db_rescan(v: &CMaintFullView, db: u32, found: Option<&mut bool>) -> bool {
+fn clear_db_rescan(v: &CMaintFullView, db: u32, found: Option<&mut bool>) -> bool {
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         if let Some(f) = found {
@@ -219,7 +219,7 @@ unsafe fn clear_db_rescan(v: &CMaintFullView, db: u32, found: Option<&mut bool>)
     }
 }
 
-unsafe fn db_dir_slot_view(v: &CMaintFullView, db: u32) -> usize {
+fn db_dir_slot_view(v: &CMaintFullView, db: u32) -> usize {
     let mask = (DB_DIR_HASH - 1) as u32;
     let mut p = (fmix32(db) & mask) as usize;
     // SAFETY: caller holds `m->lock` and view arrays are valid.
@@ -237,7 +237,7 @@ unsafe fn db_dir_slot_view(v: &CMaintFullView, db: u32) -> usize {
     0
 }
 
-pub(crate) unsafe fn db_dir_find_view(v: &CMaintFullView, db: u32) -> i32 {
+pub(crate) fn db_dir_find_view(v: &CMaintFullView, db: u32) -> i32 {
     // SAFETY: caller holds `m->lock` and view arrays are valid.
     unsafe {
         let p = db_dir_slot_view(v, db);

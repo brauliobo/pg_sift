@@ -17,7 +17,7 @@ use super::{
     sift_plan_snapshot_account,
 };
 
-unsafe fn scope_position(s: &CSiftPlanSnapshot, ord: c_int) -> c_int {
+fn scope_position(s: &CSiftPlanSnapshot, ord: c_int) -> c_int {
     let mut steps = 0u64;
     // SAFETY: `s.scopes` holds `s.nscopes` sorted scope refs.
     let pos = unsafe { sift_f2rs_scope_ord_position(s.scopes.cast(), s.nscopes, ord, &mut steps) };
@@ -95,22 +95,20 @@ pub unsafe extern "C" fn sift_plan_scope_map_get(
     has_base_bins_out: *mut bool,
     base_bins_out: *mut c_void,
 ) -> bool {
-    // SAFETY: testing phase counter (`plan_scope_map_get_visits`).
-    unsafe { leaf::f2r_visit_plan_scope_map_get() };
-    // SAFETY: `snap` is valid.
-    let s = unsafe { &*snap };
-    if s.scope_maps.is_null() {
-        return false;
-    }
-    let i = unsafe { scope_position(s, ord) };
-    if i < 0 {
-        return false;
-    }
-    // SAFETY: `i < s.nscope_maps`.
-    let elem_sz = unsafe { sift_f2s3_cache_scope_map_sizeof() };
-    let m = unsafe { s.scope_maps.byte_add((i as usize) * elem_sz) };
-    // SAFETY: reads `SiftPlanScopeMap` fields via thin C leaf.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        leaf::f2r_visit_plan_scope_map_get();
+        let s = &*snap;
+        if s.scope_maps.is_null() {
+            return false;
+        }
+        let i = scope_position(s, ord);
+        if i < 0 {
+            return false;
+        }
+        let elem_sz = sift_f2s3_cache_scope_map_sizeof();
+        let m = s.scope_maps.byte_add((i as usize) * elem_sz);
+
         sift_f2s3_cache_scope_map_read(
             m,
             ord,
@@ -137,25 +135,23 @@ pub unsafe fn sift_plan_scope_map_put(
     has_base_bins: bool,
     base_bins: *const c_void,
 ) {
-    // SAFETY: testing phase counter (`plan_scope_map_put_visits`).
-    unsafe { leaf::f2r_visit_plan_scope_map_put() };
-    let s = snap.cast_mut();
-    // SAFETY: `s` is valid.
-    let sr = unsafe { &mut *s };
-    let n = if sr.nscopes > 0 {
-        sr.nscopes
-    } else if ord == 0 {
-        1
-    } else {
-        0
-    };
-    if n <= 0 {
-        return;
-    }
-    let elem_sz = unsafe { sift_f2s3_cache_scope_map_sizeof() };
-    if sr.scope_maps.is_null() {
-        // SAFETY: allocates in `sr.cx` under `pg_rs_call`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        leaf::f2r_visit_plan_scope_map_put();
+        let s = snap.cast_mut();
+        let sr = &mut *s;
+        let n = if sr.nscopes > 0 {
+            sr.nscopes
+        } else if ord == 0 {
+            1
+        } else {
+            0
+        };
+        if n <= 0 {
+            return;
+        }
+        let elem_sz = sift_f2s3_cache_scope_map_sizeof();
+        if sr.scope_maps.is_null() {
             pg_rs_call(ptr::null_mut(), |eb| {
                 run_ffi(eb, || {
                     let mut p = ptr::null_mut();
@@ -172,12 +168,10 @@ pub unsafe fn sift_plan_scope_map_put(
             });
             sift_plan_snapshot_account(s);
         }
-    }
-    let i = unsafe { scope_position(sr, ord) };
-    if i >= 0 {
-        // SAFETY: `i < nscope_maps`.
-        let dst = unsafe { sr.scope_maps.byte_add((i as usize) * elem_sz) };
-        unsafe {
+        let i = scope_position(sr, ord);
+        if i >= 0 {
+            let dst = sr.scope_maps.byte_add((i as usize) * elem_sz);
+
             sift_f2s3_cache_scope_map_write(
                 dst,
                 ord,

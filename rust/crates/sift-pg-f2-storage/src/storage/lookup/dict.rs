@@ -26,24 +26,23 @@ pub unsafe fn sift_rs_lookup_collect_prefetch_fks(
     out_fks: *mut i64,
     out_n: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let nr = usize::try_from(nrows).unwrap_or(0);
-    // SAFETY: input/output arrays match `nr`.
-    let (fsl, fnl, fl_nl, fl_tg, sel, dst) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nr = usize::try_from(nrows).unwrap_or(0);
+        let (fsl, fnl, fl_nl, fl_tg, sel, dst) = (
             opt_slice(fks, nr),
             (!fk_nulls.is_null()).then(|| opt_slice(fk_nulls, nr)),
             (!flag_nulls.is_null()).then(|| opt_slice(flag_nulls, nr)),
             (!flag_tags.is_null()).then(|| opt_slice(flag_tags, nr)),
             (!selected.is_null()).then(|| opt_slice(selected, nr)),
             opt_slice_mut(out_fks, nr),
-        )
-    };
-    let collected = collect_granule_prefetch_fks(fsl, fnl, has_flag, fl_nl, fl_tg, sel);
-    let cnt = collected.len().min(dst.len());
-    dst[..cnt].copy_from_slice(&collected[..cnt]);
-    // SAFETY: `out_n` is writable.
-    unsafe { out_n.write(cnt as c_int) };
-    Ok(())
+        );
+        let collected = collect_granule_prefetch_fks(fsl, fnl, has_flag, fl_nl, fl_tg, sel);
+        let cnt = collected.len().min(dst.len());
+        dst[..cnt].copy_from_slice(&collected[..cnt]);
+        out_n.write(cnt as c_int);
+        Ok(())
+    }
 }
 
 /// Finds `last_key` index across `keys[0..n)` (`eval_lookup_btree` in `f2_lookup_pg_probe.c`).

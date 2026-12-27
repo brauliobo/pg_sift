@@ -90,46 +90,43 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_map_holds(
     absorbed_ptr: *const SiftScopeAbsorbedC,
     read_bloom: u64,
 ) -> bool {
-    let (ev, gm) = unsafe { (&*ev_ptr, &*gm_ptr) };
-    let ab = absorbed_ptr;
-    let old_fold = ev.old_fold;
-    let folded_att_bloom = ev.folded_att_bloom;
-    let has_folded_bloom = ev.has_folded_bloom;
-    let di = (ev.hdr.flags & SIFT_LINEAGE_F_FOLDED_DELTA) != 0
-        && has_folded_bloom
-        && read_bloom != 0
-        && (folded_att_bloom & read_bloom) == 0;
-    Phase::LineageMapHolds.visit();
-    // SAFETY: `ev.old_parts` covers the input range.
-    for (j, op) in unsafe { sift_pg_base::guard::opt_slice(ev.old_parts, usize::from(ev.hdr.nold)) }
-        .iter()
-        .enumerate()
-    {
-        if op.part_gen == gm.old_gen {
-            let fd = if di || old_fold.is_null() {
-                0
-            } else {
-                unsafe { *old_fold.add(j) }
-            };
-            let d = unsafe { sift_scope_absorbed_delta(ab, gm.old_gen) };
-            let dig = if d.is_null() {
-                0
-            } else {
-                unsafe { (*d).digest }
-            };
-            if fd != dig {
-                return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (ev, gm) = (&*ev_ptr, &*gm_ptr);
+        let ab = absorbed_ptr;
+        let old_fold = ev.old_fold;
+        let folded_att_bloom = ev.folded_att_bloom;
+        let has_folded_bloom = ev.has_folded_bloom;
+        let di = (ev.hdr.flags & SIFT_LINEAGE_F_FOLDED_DELTA) != 0
+            && has_folded_bloom
+            && read_bloom != 0
+            && (folded_att_bloom & read_bloom) == 0;
+        Phase::LineageMapHolds.visit();
+        for (j, op) in sift_pg_base::guard::opt_slice(ev.old_parts, usize::from(ev.hdr.nold))
+            .iter()
+            .enumerate()
+        {
+            if op.part_gen == gm.old_gen {
+                let fd = if di || old_fold.is_null() {
+                    0
+                } else {
+                    *old_fold.add(j)
+                };
+                let d = sift_scope_absorbed_delta(ab, gm.old_gen);
+                let dig = if d.is_null() { 0 } else { (*d).digest };
+                if fd != dig {
+                    return false;
+                }
+                return if (gm.flags & SIFT_LINEAGE_GMAP_EXCISED) != 0 {
+                    op.ndead == sift_scope_absorbed_span_rows(ab, gm.old_gen, 0, u32::MAX)
+                } else {
+                    (sift_scope_absorbed_span_rows(ab, gm.old_gen, gm.old_granule, gm.ngranules))
+                        == 0
+                };
             }
-            return if (gm.flags & SIFT_LINEAGE_GMAP_EXCISED) != 0 {
-                op.ndead == unsafe { sift_scope_absorbed_span_rows(ab, gm.old_gen, 0, u32::MAX) }
-            } else {
-                (unsafe {
-                    sift_scope_absorbed_span_rows(ab, gm.old_gen, gm.old_granule, gm.ngranules)
-                }) == 0
-            };
         }
+        false
     }
-    false
 }
 
 pub(crate) unsafe fn sift_f2b_hook_lineage_plan_init(
@@ -315,66 +312,64 @@ pub(crate) unsafe fn sift_f2b_hook_dims_from_p1_run(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::try_status!(unsafe { sift_pg_dims_reset(cfg_ptr, spec_ptr, plan, err) });
-    let st = unsafe { &*st_ptr.cast::<CF2Store>() };
-    let cfg = unsafe { &*cfg_ptr.cast::<CScopeCfgFull>() };
-    if cfg.explicit_dims || cd_ptr.is_null() {
-        unsafe { *ok_out = false };
-        return SiftStatus::Ok;
-    }
-    let cd = unsafe { &*cd_ptr.cast::<super::cfg_structs::CBuildSharedCodecs>() };
-    if cd.scope_cols.is_null() || cd.ncols != st.ncols {
-        unsafe { *ok_out = false };
-        return SiftStatus::Ok;
-    }
-    if cd.total_rows == 0 {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        crate::try_status!(sift_pg_dims_reset(cfg_ptr, spec_ptr, plan, err));
+        let st = &*st_ptr.cast::<CF2Store>();
+        let cfg = &*cfg_ptr.cast::<CScopeCfgFull>();
+        if cfg.explicit_dims || cd_ptr.is_null() {
+            *ok_out = false;
+            return SiftStatus::Ok;
+        }
+        let cd = &*cd_ptr.cast::<super::cfg_structs::CBuildSharedCodecs>();
+        if cd.scope_cols.is_null() || cd.ncols != st.ncols {
+            *ok_out = false;
+            return SiftStatus::Ok;
+        }
+        if cd.total_rows == 0 {
             sift_pg_spec_shape(spec_ptr, cfg_ptr);
             *ok_out = true;
+
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    let ncols = st.ncols.max(0) as usize;
-    let cols = unsafe { (*st.schema).cols };
-    let mut cm = Vec::with_capacity(ncols.max(1));
-    for i in 0..ncols {
-        let d = unsafe { &*cols.add(i) };
-        let has_path = !d.path.is_null() && unsafe { *d.path != 0 };
-        let is_jkey = d.parent < 0
-            && d.kind == SIFT_COLK_SCALAR
-            && has_path
-            && !st.spec.key_leaf.is_null()
-            && unsafe { *st.spec.key_leaf.add(i) };
-        let parent_kind = if d.parent >= 0 {
-            unsafe { (*cols.add(d.parent as usize)).kind }
-        } else {
-            0
-        };
-        cm.push(DimColMetaFfi {
-            parent: i32::from(d.parent),
-            flags: u32::from(d.flags),
-            lanes: u16::from(d.lanes),
-            lane: u16::from(d.lane),
-            parent_kind,
-            kind: d.kind,
-            store: d.store,
-            col_type: d.r#type,
-            is_present: unsafe { sift_pg_col_def_is_present(core::ptr::from_ref(d).cast()) },
-            is_map_key: unsafe { sift_pg_def_map_key(d) },
-            has_path,
-            is_jkey,
-            is_key_order: unsafe { sift_f2b_hook_cfg_key_order_leaf(st_ptr.cast(), i as i32) },
-            kept: unsafe { sift_f2b_hook_cfg_kept(st_ptr, cfg.spec, i as i32) },
-            plain_leaf: unsafe {
-                sift_f2b_hook_cfg_plain_leaf(d as *const super::cfg_structs::CColDef)
-            },
-            ..DimColMetaFfi::default()
-        });
-    }
-    let mut raw = [unsafe { core::mem::zeroed::<CSiftDimCand>() }; SIFT_DIM_RAW_CAP];
-    let mut nraw = 0u32;
-    crate::try_status!(unsafe {
-        sift_rs_f2b_dims_from_p1_select(
+        let ncols = st.ncols.max(0) as usize;
+        let cols = (*st.schema).cols;
+        let mut cm = Vec::with_capacity(ncols.max(1));
+        for i in 0..ncols {
+            let d = &*cols.add(i);
+            let has_path = !d.path.is_null() && *d.path != 0;
+            let is_jkey = d.parent < 0
+                && d.kind == SIFT_COLK_SCALAR
+                && has_path
+                && !st.spec.key_leaf.is_null()
+                && *st.spec.key_leaf.add(i);
+            let parent_kind = if d.parent >= 0 {
+                (*cols.add(d.parent as usize)).kind
+            } else {
+                0
+            };
+            cm.push(DimColMetaFfi {
+                parent: i32::from(d.parent),
+                flags: u32::from(d.flags),
+                lanes: u16::from(d.lanes),
+                lane: u16::from(d.lane),
+                parent_kind,
+                kind: d.kind,
+                store: d.store,
+                col_type: d.r#type,
+                is_present: sift_pg_col_def_is_present(core::ptr::from_ref(d).cast()),
+                is_map_key: sift_pg_def_map_key(d),
+                has_path,
+                is_jkey,
+                is_key_order: sift_f2b_hook_cfg_key_order_leaf(st_ptr.cast(), i as i32),
+                kept: sift_f2b_hook_cfg_kept(st_ptr, cfg.spec, i as i32),
+                plain_leaf: sift_f2b_hook_cfg_plain_leaf(d as *const super::cfg_structs::CColDef),
+                ..DimColMetaFfi::default()
+            });
+        }
+        let mut raw = [core::mem::zeroed::<CSiftDimCand>(); SIFT_DIM_RAW_CAP];
+        let mut nraw = 0u32;
+        crate::try_status!(sift_rs_f2b_dims_from_p1_select(
             cm.as_ptr(),
             cd.scope_cols.cast(),
             cd.non_null,
@@ -386,9 +381,9 @@ pub(crate) unsafe fn sift_f2b_hook_dims_from_p1_run(
             raw.as_mut_ptr(),
             &mut nraw,
             err,
-        )
-    });
-    unsafe { sift_pg_dims_finalize(raw.as_mut_ptr(), nraw, cfg_ptr, spec_ptr, plan, ok_out, err) }
+        ));
+        sift_pg_dims_finalize(raw.as_mut_ptr(), nraw, cfg_ptr, spec_ptr, plan, ok_out, err)
+    }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_dims_hold_run(
@@ -446,9 +441,7 @@ pub(crate) unsafe fn sift_f2b_hook_dims_hold_run(
             }
             _ => SiftStatus::Ok,
         };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        sift_pg_base::try_status!(rs);
     }
     unsafe { *ok_out = ok };
     SiftStatus::Ok

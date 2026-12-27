@@ -61,9 +61,9 @@ pub unsafe fn sift_rs_jpar_next_rec(
     pay_out: *mut *const u8,
     plen_out: &mut u32,
 ) -> bool {
-    // SAFETY: caller guarantees valid `data_base[..buf_used]` and output pointers.
-    let (buf, off, ko, klo, kno, po, plo) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (buf, off, ko, klo, kno, po, plo) = (
             c_slice(data_base, buf_used as usize),
             &mut *off_io,
             &mut *key_out,
@@ -71,20 +71,19 @@ pub unsafe fn sift_rs_jpar_next_rec(
             &mut *key_null_out,
             &mut *pay_out,
             &mut *plen_out,
-        )
-    };
-    let Some(rec) = jpar_next_rec(buf, off) else {
-        return false;
-    };
-    // SAFETY: `rec.key_off` and `rec.pay_off` lie within `data_base[..buf_used]`.
-    unsafe {
-        *ko = data_base.add(rec.key_off);
-        *po = data_base.add(rec.pay_off);
+        );
+        let Some(rec) = jpar_next_rec(buf, off) else {
+            return false;
+        };
+        {
+            *ko = data_base.add(rec.key_off);
+            *po = data_base.add(rec.pay_off);
+        }
+        *klo = rec.klen;
+        *kno = rec.key_null;
+        *plo = rec.plen;
+        true
     }
-    *klo = rec.klen;
-    *kno = rec.key_null;
-    *plo = rec.plen;
-    true
 }
 
 /// Atomically updates `*dst = max(*dst, val)` on a shared DSM `u64` counter.

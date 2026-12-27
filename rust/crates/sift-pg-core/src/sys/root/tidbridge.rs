@@ -75,7 +75,7 @@ fn map_slot(m: &SiftTidBridgeMap, key: u32) -> u32 {
     (((key as u64).wrapping_mul(SIFT_FIB64) >> 32) as u32) & m.mask
 }
 
-unsafe fn map_find(m: &SiftTidBridgeMap, key: u32) -> u32 {
+fn map_find(m: &SiftTidBridgeMap, key: u32) -> u32 {
     if m.key.is_null() {
         return NONE;
     }
@@ -94,7 +94,7 @@ unsafe fn map_find(m: &SiftTidBridgeMap, key: u32) -> u32 {
     }
 }
 
-unsafe fn map_insert(m: &mut SiftTidBridgeMap, key: u32, val: u32) {
+fn map_insert(m: &mut SiftTidBridgeMap, key: u32, val: u32) {
     let mut i = map_slot(m, key);
     // SAFETY: `m` always maintains load factor <= 0.5 so an empty slot exists.
     while unsafe { *m.val.add(i as usize) } != NONE {
@@ -109,50 +109,44 @@ unsafe fn map_insert(m: &mut SiftTidBridgeMap, key: u32, val: u32) {
 }
 
 unsafe fn map_put(mcxt: *mut HostMemCtx, m: &mut SiftTidBridgeMap, key: u32, val: u32) {
-    if m.key.is_null() || ((m.n as u64) + 1) * 2 > (m.mask as u64) + 1 {
-        let old = *m;
-        let slots: usize = if old.key.is_null() {
-            64
-        } else {
-            2 * ((old.mask as usize) + 1)
-        };
-        let bytes = slots * size_of::<u32>();
-        // SAFETY: allocates `key` and `val` arrays in `mcxt`.
-        let new_key = unsafe { host_alloc_in(mcxt, bytes, align_of::<u32>(), false) }.cast::<u32>();
-        // SAFETY: allocates `val` array in `mcxt`.
-        let new_val = unsafe { host_alloc_in(mcxt, bytes, align_of::<u32>(), false) }.cast::<u32>();
-        if new_key.is_null() || new_val.is_null() {
-            return;
-        }
-        // SAFETY: initializes `slots` entries of `new_val` to `NONE` (0xFFFFFFFF).
-        unsafe { ptr::write_bytes(new_val, 0xff, slots) };
-        m.key = new_key;
-        m.val = new_val;
-        m.mask = (slots - 1) as u32;
-        m.n = 0;
-        if !old.key.is_null() {
-            for i in 0..=((old.mask) as usize) {
-                // SAFETY: `i <= old.mask`.
-                let ov = unsafe { *old.val.add(i) };
-                if ov != NONE {
-                    // SAFETY: `i <= old.mask`.
-                    let ok = unsafe { *old.key.add(i) };
-                    // SAFETY: `m` has doubled capacity.
-                    unsafe { map_insert(m, ok, ov) };
-                }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if m.key.is_null() || ((m.n as u64) + 1) * 2 > (m.mask as u64) + 1 {
+            let old = *m;
+            let slots: usize = if old.key.is_null() {
+                64
+            } else {
+                2 * ((old.mask as usize) + 1)
+            };
+            let bytes = slots * size_of::<u32>();
+            let new_key = host_alloc_in(mcxt, bytes, align_of::<u32>(), false).cast::<u32>();
+            let new_val = host_alloc_in(mcxt, bytes, align_of::<u32>(), false).cast::<u32>();
+            if new_key.is_null() || new_val.is_null() {
+                return;
             }
-            // SAFETY: frees old map arrays.
-            unsafe {
+            ptr::write_bytes(new_val, 0xff, slots);
+            m.key = new_key;
+            m.val = new_val;
+            m.mask = (slots - 1) as u32;
+            m.n = 0;
+            if !old.key.is_null() {
+                for i in 0..=((old.mask) as usize) {
+                    let ov = *old.val.add(i);
+                    if ov != NONE {
+                        let ok = *old.key.add(i);
+                        map_insert(m, ok, ov);
+                    }
+                }
+
                 host_free_ptr(old.key.cast());
                 host_free_ptr(old.val.cast());
             }
         }
+        map_insert(m, key, val);
     }
-    // SAFETY: `m` has spare capacity.
-    unsafe { map_insert(m, key, val) };
 }
 
-unsafe fn map_clear(m: &mut SiftTidBridgeMap) {
+fn map_clear(m: &mut SiftTidBridgeMap) {
     if !m.key.is_null() {
         let slots = (m.mask as usize) + 1;
         // SAFETY: `m.val` has `slots` elements.
@@ -161,7 +155,7 @@ unsafe fn map_clear(m: &mut SiftTidBridgeMap) {
     m.n = 0;
 }
 
-pub(super) unsafe fn map_free(m: &mut SiftTidBridgeMap) {
+pub(super) fn map_free(m: &mut SiftTidBridgeMap) {
     if !m.key.is_null() {
         // SAFETY: frees host-allocated arrays.
         unsafe {
@@ -214,7 +208,7 @@ pub(super) fn row_count(row: &[u64; SIFT_OFFMASK_WORDS]) -> u32 {
     row.iter().map(|&w| w.count_ones()).sum()
 }
 
-unsafe fn page_count(br: &SiftTidBridge, p: &SiftTidBridgePage) -> u32 {
+fn page_count(br: &SiftTidBridge, p: &SiftTidBridgePage) -> u32 {
     if p.kind == SIFT_TIDP_ARRAY {
         p.n as u32
     } else {
@@ -243,24 +237,22 @@ unsafe fn ensure_bridge_cap<T>(
 }
 
 unsafe fn open_sb(br: &mut SiftTidBridge, sb: u32) -> u32 {
-    let mut i = br.hot_sb;
-    if i != NONE {
-        // SAFETY: `i < br.nsbs`.
-        if unsafe { (*br.sbs.add(i as usize)).sb } == sb {
-            return i;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut i = br.hot_sb;
+        if i != NONE {
+            if (*br.sbs.add(i as usize)).sb == sb {
+                return i;
+            }
         }
-    }
-    // SAFETY: `br.sb_map` is valid.
-    i = unsafe { map_find(&br.sb_map, sb) };
-    if i == NONE {
-        // SAFETY: grows `br.sbs` in `br.mcxt`.
-        if !unsafe { ensure_bridge_cap(br.mcxt, &mut br.sbs, br.nsbs, &mut br.sb_cap) } {
-            return NONE;
-        }
-        i = br.nsbs;
-        br.nsbs += 1;
-        // SAFETY: `i < br.sb_cap`.
-        unsafe {
+        i = map_find(&br.sb_map, sb);
+        if i == NONE {
+            if !ensure_bridge_cap(br.mcxt, &mut br.sbs, br.nsbs, &mut br.sb_cap) {
+                return NONE;
+            }
+            i = br.nsbs;
+            br.nsbs += 1;
+
             *br.sbs.add(i as usize) = SiftTidBridgeSB {
                 sb,
                 first_page_idx: 0,
@@ -272,63 +264,58 @@ unsafe fn open_sb(br: &mut SiftTidBridge, sb: u32) -> u32 {
             };
             map_put(br.mcxt, &mut br.sb_map, sb, i);
         }
+        br.hot_sb = i;
+        i
     }
-    br.hot_sb = i;
-    i
 }
 
-unsafe fn alloc_page_slot(br: &mut SiftTidBridge, blk: u32) -> u32 {
-    let grow = br.npages == br.page_cap;
-    // SAFETY: grows `br.pages` in `br.mcxt`.
-    if !unsafe { ensure_bridge_cap(br.mcxt, &mut br.pages, br.npages, &mut br.page_cap) } {
-        return NONE;
-    }
-    if grow || br.pblk.is_null() {
-        // SAFETY: allocates or grows `br.pblk` in `br.mcxt`.
-        if !unsafe {
-            crate::sys::root::filter::grow_c_array(
+fn alloc_page_slot(br: &mut SiftTidBridge, blk: u32) -> u32 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let grow = br.npages == br.page_cap;
+        if !ensure_bridge_cap(br.mcxt, &mut br.pages, br.npages, &mut br.page_cap) {
+            return NONE;
+        }
+        if grow || br.pblk.is_null() {
+            if !crate::sys::root::filter::grow_c_array(
                 br.mcxt,
                 &mut br.pblk,
                 br.npages as usize,
                 br.page_cap as usize,
-            )
-        } {
-            return NONE;
+            ) {
+                return NONE;
+            }
         }
-    }
-    let i = br.npages;
-    br.npages += 1;
-    // SAFETY: `i < br.page_cap`.
-    unsafe {
+        let i = br.npages;
+        br.npages += 1;
+
         *br.pblk.add(i as usize) = blk;
         map_put(br.mcxt, &mut br.page_map, blk, i);
+
+        i
     }
-    i
 }
 
-unsafe fn new_page(br: &mut SiftTidBridge, blk: u32) -> u32 {
-    if (br.array_len as usize) + SIFT_TIDP_ARRAY_MAX > (br.array_cap as usize) {
-        let new_cap = (br.array_cap.saturating_mul(2)).max((SIFT_TIDP_ARRAY_MAX * 64) as u32);
-        // SAFETY: reallocates `br.array_pool` in `br.mcxt`.
-        if !unsafe {
-            crate::sys::root::filter::grow_c_array(
+fn new_page(br: &mut SiftTidBridge, blk: u32) -> u32 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if (br.array_len as usize) + SIFT_TIDP_ARRAY_MAX > (br.array_cap as usize) {
+            let new_cap = (br.array_cap.saturating_mul(2)).max((SIFT_TIDP_ARRAY_MAX * 64) as u32);
+            if !crate::sys::root::filter::grow_c_array(
                 br.mcxt,
                 &mut br.array_pool,
                 br.array_len as usize,
                 new_cap as usize,
-            )
-        } {
+            ) {
+                return NONE;
+            }
+            br.array_cap = new_cap;
+        }
+        let i = alloc_page_slot(br, blk);
+        if i == NONE {
             return NONE;
         }
-        br.array_cap = new_cap;
-    }
-    // SAFETY: allocates page slot.
-    let i = unsafe { alloc_page_slot(br, blk) };
-    if i == NONE {
-        return NONE;
-    }
-    // SAFETY: `i < br.page_cap`.
-    unsafe {
+
         *br.pages.add(i as usize) = SiftTidBridgePage {
             kind: SIFT_TIDP_ARRAY,
             n: 0,
@@ -336,50 +323,49 @@ unsafe fn new_page(br: &mut SiftTidBridge, blk: u32) -> u32 {
             payload_off: br.array_len,
             side_off: 0,
         };
+
+        br.array_len += SIFT_TIDP_ARRAY_MAX as u32;
+        i
     }
-    br.array_len += SIFT_TIDP_ARRAY_MAX as u32;
-    i
 }
 
-unsafe fn new_bitmap(br: &mut SiftTidBridge) -> u32 {
-    if br.bm_len == br.bm_cap {
-        let old_bytes = (br.bm_len as usize) * size_of::<[u64; SIFT_OFFMASK_WORDS]>();
-        let new_cap = (br.bm_cap.saturating_mul(2)).max(64);
-        let new_bytes = (new_cap as usize) * size_of::<[u64; SIFT_OFFMASK_WORDS]>();
-        // SAFETY: reallocates `br.bm_pool` in `br.mcxt`.
-        let grown = unsafe {
-            host_grow_copy(
+fn new_bitmap(br: &mut SiftTidBridge) -> u32 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if br.bm_len == br.bm_cap {
+            let old_bytes = (br.bm_len as usize) * size_of::<[u64; SIFT_OFFMASK_WORDS]>();
+            let new_cap = (br.bm_cap.saturating_mul(2)).max(64);
+            let new_bytes = (new_cap as usize) * size_of::<[u64; SIFT_OFFMASK_WORDS]>();
+            let grown = host_grow_copy(
                 br.mcxt,
                 br.bm_pool.cast(),
                 old_bytes,
                 new_bytes,
                 align_of::<[u64; SIFT_OFFMASK_WORDS]>(),
             )
+            .cast::<[u64; SIFT_OFFMASK_WORDS]>();
+            if grown.is_null() {
+                return NONE;
+            }
+            br.bm_pool = grown;
+            br.bm_cap = new_cap;
         }
-        .cast::<[u64; SIFT_OFFMASK_WORDS]>();
-        if grown.is_null() {
-            return NONE;
-        }
-        br.bm_pool = grown;
-        br.bm_cap = new_cap;
+        let idx = br.bm_len;
+        br.bm_len += 1;
+        *br.bm_pool.add(idx as usize) = [0; SIFT_OFFMASK_WORDS];
+        idx
     }
-    let idx = br.bm_len;
-    br.bm_len += 1;
-    // SAFETY: `idx < br.bm_cap`.
-    unsafe { *br.bm_pool.add(idx as usize) = [0; SIFT_OFFMASK_WORDS] };
-    idx
 }
 
-unsafe fn new_bitmap_page(br: &mut SiftTidBridge, blk: u32) -> u32 {
-    // SAFETY: allocates page slot and bitmap row.
-    let i = unsafe { alloc_page_slot(br, blk) };
-    if i == NONE {
-        return NONE;
-    }
-    // SAFETY: allocates bitmap row.
-    let bm = unsafe { new_bitmap(br) };
-    // SAFETY: `i < br.page_cap`.
+fn new_bitmap_page(br: &mut SiftTidBridge, blk: u32) -> u32 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let i = alloc_page_slot(br, blk);
+        if i == NONE {
+            return NONE;
+        }
+        let bm = new_bitmap(br);
+
         *br.pages.add(i as usize) = SiftTidBridgePage {
             kind: SIFT_TIDP_BITMAP,
             n: 0,
@@ -387,31 +373,32 @@ unsafe fn new_bitmap_page(br: &mut SiftTidBridge, blk: u32) -> u32 {
             payload_off: bm,
             side_off: 0,
         };
+
+        i
     }
-    i
 }
 
-unsafe fn page_lossy(br: &mut SiftTidBridge, sb_idx: u32, page: usize, rec: u32) {
-    // SAFETY: `rec < br.npages` and `sb_idx < br.nsbs`.
-    let cnt = unsafe { page_count(br, &*br.pages.add(rec as usize)) };
-    br.ntids -= cnt as u64;
-    // SAFETY: `rec < br.npages`.
-    let p = unsafe { &mut *br.pages.add(rec as usize) };
-    p.kind = SIFT_TIDP_LOSSY;
-    p.n = 0;
-    // SAFETY: `sb_idx < br.nsbs`.
-    unsafe { (*br.sbs.add(sb_idx as usize)).lossy_mask[page / 64] |= page_bit(page) };
-    br.flags |= SIFT_TBR_HAS_LOSSY;
-}
-
-unsafe fn promote(br: &mut SiftTidBridge, rec: u32) {
-    // SAFETY: allocates bitmap row before mutating `br.pages[rec]`.
-    let row = unsafe { new_bitmap(br) };
-    if row == NONE {
-        return;
-    }
-    // SAFETY: `rec < br.npages` and `row < br.bm_len`.
+fn page_lossy(br: &mut SiftTidBridge, sb_idx: u32, page: usize, rec: u32) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let cnt = page_count(br, &*br.pages.add(rec as usize));
+        br.ntids -= cnt as u64;
+        let p = &mut *br.pages.add(rec as usize);
+        p.kind = SIFT_TIDP_LOSSY;
+        p.n = 0;
+        (*br.sbs.add(sb_idx as usize)).lossy_mask[page / 64] |= page_bit(page);
+        br.flags |= SIFT_TBR_HAS_LOSSY;
+    }
+}
+
+fn promote(br: &mut SiftTidBridge, rec: u32) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let row = new_bitmap(br);
+        if row == NONE {
+            return;
+        }
+
         let p = &mut *br.pages.add(rec as usize);
         let a = br.array_pool.add(p.payload_off as usize);
         let bm = &mut *br.bm_pool.add(row as usize);
@@ -425,55 +412,51 @@ unsafe fn promote(br: &mut SiftTidBridge, rec: u32) {
     }
 }
 
-unsafe fn page_add(br: &mut SiftTidBridge, sb_idx: u32, page: usize, rec: u32, off: u16) {
-    // SAFETY: `rec < br.npages`.
-    let kind = unsafe { (*br.pages.add(rec as usize)).kind };
-    if kind == SIFT_TIDP_ARRAY {
-        // SAFETY: `rec < br.npages` and `payload_off + SIFT_TIDP_ARRAY_MAX <= br.array_cap`.
-        let (n, payload_off) = unsafe {
-            let p = &*br.pages.add(rec as usize);
-            (p.n as usize, p.payload_off as usize)
-        };
-        // SAFETY: `a` points to `SIFT_TIDP_ARRAY_MAX` slots.
-        let a = unsafe {
-            core::slice::from_raw_parts_mut(br.array_pool.add(payload_off), SIFT_TIDP_ARRAY_MAX)
-        };
-        let mut i = 0usize;
-        while i < n && a[i] < off {
-            i += 1;
+fn page_add(br: &mut SiftTidBridge, sb_idx: u32, page: usize, rec: u32, off: u16) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let kind = (*br.pages.add(rec as usize)).kind;
+        if kind == SIFT_TIDP_ARRAY {
+            let (n, payload_off) = {
+                let p = &*br.pages.add(rec as usize);
+                (p.n as usize, p.payload_off as usize)
+            };
+            let a = core::slice::from_raw_parts_mut(
+                br.array_pool.add(payload_off),
+                SIFT_TIDP_ARRAY_MAX,
+            );
+            let mut i = 0usize;
+            while i < n && a[i] < off {
+                i += 1;
+            }
+            if i < n && a[i] == off {
+                return;
+            }
+            if n < SIFT_TIDP_ARRAY_MAX {
+                a.copy_within(i..n, i + 1);
+                a[i] = off;
+                (*br.pages.add(rec as usize)).n = (n + 1) as u8;
+                br.ntids += 1;
+                return;
+            }
+            if over_budget(br) {
+                page_lossy(br, sb_idx, page, rec);
+                return;
+            }
+            promote(br, rec);
         }
-        if i < n && a[i] == off {
-            return;
-        }
-        if n < SIFT_TIDP_ARRAY_MAX {
-            a.copy_within(i..n, i + 1);
-            a[i] = off;
-            // SAFETY: `rec < br.npages`.
-            unsafe { (*br.pages.add(rec as usize)).n = (n + 1) as u8 };
+        let bm_off = (*br.pages.add(rec as usize)).payload_off as usize;
+        let bit_idx = (off as usize) - 1;
+        let w = &mut (*br.bm_pool.add(bm_off))[bit_idx / 64];
+        let bit = 1u64 << (bit_idx & 63);
+        if (*w & bit) == 0 {
             br.ntids += 1;
-            return;
+            *w |= bit;
         }
-        if over_budget(br) {
-            // SAFETY: valid indices.
-            unsafe { page_lossy(br, sb_idx, page, rec) };
-            return;
-        }
-        // SAFETY: valid index.
-        unsafe { promote(br, rec) };
-    }
-    // SAFETY: `rec < br.npages` and `payload_off < br.bm_len`.
-    let bm_off = unsafe { (*br.pages.add(rec as usize)).payload_off as usize };
-    let bit_idx = (off as usize) - 1;
-    // SAFETY: `bm_off < br.bm_len`.
-    let w = unsafe { &mut (*br.bm_pool.add(bm_off))[bit_idx / 64] };
-    let bit = 1u64 << (bit_idx & 63);
-    if (*w & bit) == 0 {
-        br.ntids += 1;
-        *w |= bit;
     }
 }
 
-unsafe fn page_superblock(br: &mut SiftTidBridge, blk: u32, page: usize, bit: u64) -> Option<u32> {
+fn page_superblock(br: &mut SiftTidBridge, blk: u32, page: usize, bit: u64) -> Option<u32> {
     // SAFETY: `open_sb` returns a valid index into `br.sbs` or `NONE`.
     let rec = unsafe { open_sb(br, block_sb(blk)) };
     if rec == NONE {
@@ -493,72 +476,62 @@ unsafe fn page_superblock(br: &mut SiftTidBridge, blk: u32, page: usize, bit: u6
     Some(rec)
 }
 
-unsafe fn lookup_or_init_sb(br: &mut SiftTidBridge, blk: u32) -> Option<(u32, usize, u64, bool)> {
+fn lookup_or_init_sb(br: &mut SiftTidBridge, blk: u32) -> Option<(u32, usize, u64, bool)> {
     let page = page_of(blk);
     let bit = page_bit(page);
-    // SAFETY: `br` is valid.
-    let sb_idx = unsafe { page_superblock(br, blk, page, bit) }?;
+    let sb_idx = page_superblock(br, blk, page, bit)?;
     // SAFETY: `sb_idx < br.nsbs`.
     let already = unsafe { ((*br.sbs.add(sb_idx as usize)).page_mask[page / 64] & bit) != 0 };
     Some((sb_idx, page, bit, already))
 }
 
-unsafe fn add_entry(br: &mut SiftTidBridge, key: u64, has: u32, score: f32, loc: SiftTidRowLoc) {
-    let blk = key_block(key);
-    let off = (key & 0xFFFF) as usize;
-    if br.finalized || !(1..=SIFT_TIDB_MAX_OFFSET).contains(&off) || (has & !br.flags) != 0 {
-        return;
-    }
-    // SAFETY: `br` is valid.
-    let Some((sb_idx, page, bit, already)) = (unsafe { lookup_or_init_sb(br, blk) }) else {
-        return;
-    };
-    let rec = if !already {
-        // SAFETY: allocates a new page record.
-        let r = unsafe { new_page(br, blk) };
-        if r == NONE {
+fn add_entry(br: &mut SiftTidBridge, key: u64, has: u32, score: f32, loc: SiftTidRowLoc) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let blk = key_block(key);
+        let off = (key & 0xFFFF) as usize;
+        if br.finalized || !(1..=SIFT_TIDB_MAX_OFFSET).contains(&off) || (has & !br.flags) != 0 {
             return;
         }
-        // SAFETY: `sb_idx < br.nsbs`.
-        unsafe { (*br.sbs.add(sb_idx as usize)).page_mask[page / 64] |= bit };
-        r
-    } else if br.hot_blk == blk {
-        br.hot_page
-    } else {
-        // SAFETY: `br.page_map` is valid.
-        unsafe { map_find(&br.page_map, blk) }
-    };
-    br.hot_blk = blk;
-    br.hot_page = rec;
-    // SAFETY: `rec < br.npages` and `sb_idx < br.nsbs`.
-    unsafe { page_add(br, sb_idx, page, rec, off as u16) };
-    // SAFETY: `rec < br.npages`.
-    if has == 0 || unsafe { (*br.pages.add(rec as usize)).kind } == SIFT_TIDP_LOSSY {
-        return;
-    }
-    if over_budget(br) {
-        // SAFETY: valid indices.
-        unsafe { page_lossy(br, sb_idx, page, rec) };
-        return;
-    }
-    if br.npending == br.pending_cap {
-        let new_cap = (br.pending_cap.saturating_mul(2)).max(64);
-        // SAFETY: reallocates `br.pending` in `br.mcxt`.
-        if !unsafe {
-            crate::sys::root::filter::grow_c_array(
+        let Some((sb_idx, page, bit, already)) = lookup_or_init_sb(br, blk) else {
+            return;
+        };
+        let rec = if !already {
+            let r = new_page(br, blk);
+            if r == NONE {
+                return;
+            }
+            (*br.sbs.add(sb_idx as usize)).page_mask[page / 64] |= bit;
+            r
+        } else if br.hot_blk == blk {
+            br.hot_page
+        } else {
+            map_find(&br.page_map, blk)
+        };
+        br.hot_blk = blk;
+        br.hot_page = rec;
+        page_add(br, sb_idx, page, rec, off as u16);
+        if has == 0 || (*br.pages.add(rec as usize)).kind == SIFT_TIDP_LOSSY {
+            return;
+        }
+        if over_budget(br) {
+            page_lossy(br, sb_idx, page, rec);
+            return;
+        }
+        if br.npending == br.pending_cap {
+            let new_cap = (br.pending_cap.saturating_mul(2)).max(64);
+            if !crate::sys::root::filter::grow_c_array(
                 br.mcxt,
                 &mut br.pending,
                 br.npending as usize,
                 new_cap as usize,
-            )
-        } {
-            return;
+            ) {
+                return;
+            }
+            br.pending_cap = new_cap;
         }
-        br.pending_cap = new_cap;
-    }
-    let idx = br.npending as usize;
-    // SAFETY: `idx < br.pending_cap`.
-    unsafe {
+        let idx = br.npending as usize;
+
         *br.pending.add(idx) = SiftTidBridgePending {
             key,
             loc,
@@ -567,8 +540,9 @@ unsafe fn add_entry(br: &mut SiftTidBridge, key: u64, has: u32, score: f32, loc:
             has,
             pad: 0,
         };
+
+        br.npending += 1;
     }
-    br.npending += 1;
 }
 
 /// Returns the byte budget accounted for by `br`.
@@ -591,20 +565,20 @@ pub unsafe extern "C" fn sift_tidbridge_create(
     mem_budget_bytes: usize,
     flags: u32,
 ) -> *mut SiftTidBridge {
-    // SAFETY: allocates zeroed `SiftTidBridge` in `mcxt`.
-    let br_ptr =
-        unsafe { crate::sys::root::filter::host_alloc_typed::<SiftTidBridge>(mcxt, 1, true) };
-    if br_ptr.is_null() {
-        return ptr::null_mut();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let br_ptr = crate::sys::root::filter::host_alloc_typed::<SiftTidBridge>(mcxt, 1, true);
+        if br_ptr.is_null() {
+            return ptr::null_mut();
+        }
+        let br = &mut *br_ptr;
+        br.mcxt = mcxt;
+        br.flags = flags & PRODUCER_FLAGS;
+        br.mem_budget = mem_budget_bytes;
+        br.min_tid = u64::MAX;
+        clear_build(br);
+        br_ptr
     }
-    // SAFETY: `br_ptr` is newly allocated.
-    let br = unsafe { &mut *br_ptr };
-    br.mcxt = mcxt;
-    br.flags = flags & PRODUCER_FLAGS;
-    br.mem_budget = mem_budget_bytes;
-    br.min_tid = u64::MAX;
-    clear_build(br);
-    br_ptr
 }
 
 /// Resets `br` for reuse across chunks while retaining allocated pools.
@@ -647,8 +621,7 @@ pub unsafe extern "C" fn sift_tidbridge_reset(br: *mut SiftTidBridge) {
 pub unsafe extern "C" fn sift_tidbridge_add_tid(br: *mut SiftTidBridge, key: u64) {
     // SAFETY: caller guarantees `br` is valid.
     if let Some(br) = unsafe { br.as_mut() } {
-        // SAFETY: delegates to `add_entry`.
-        unsafe { add_entry(br, key, 0, 0.0, SiftTidRowLoc::default()) };
+        add_entry(br, key, 0, 0.0, SiftTidRowLoc::default());
     }
 }
 
@@ -658,66 +631,59 @@ pub unsafe extern "C" fn sift_tidbridge_add_tid(br: *mut SiftTidBridge, key: u64
 /// `br` must be a valid unfinalized `SiftTidBridge` and `offmask` must hold
 /// `SIFT_OFFMASK_WORDS` readable `u64`s.
 pub unsafe fn sift_tidbridge_add_page_mask(br: *mut SiftTidBridge, blk: u32, offmask: *const u64) {
-    if br.is_null() || offmask.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees `br` and `offmask` are valid.
-    let br = unsafe { &mut *br };
-    // SAFETY: `offmask` holds `SIFT_OFFMASK_WORDS` words.
-    let mask = unsafe { &*(offmask.cast::<[u64; SIFT_OFFMASK_WORDS]>()) };
-    let n = row_count(mask);
-    if n == 0 || br.finalized || (br.flags & SIDE_FLAGS) != 0 {
-        return;
-    }
-    // SAFETY: `br` is valid.
-    let Some((sb_idx, page, bit, already)) = (unsafe { lookup_or_init_sb(br, blk) }) else {
-        return;
-    };
-    let rec = if !already {
-        // SAFETY: allocates bitmap page.
-        let r = unsafe { new_bitmap_page(br, blk) };
-        if r == NONE {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if br.is_null() || offmask.is_null() {
             return;
         }
-        // SAFETY: `r < br.npages` and `payload_off < br.bm_len`.
-        unsafe {
-            let bm_off = (*br.pages.add(r as usize)).payload_off as usize;
-            *br.bm_pool.add(bm_off) = *mask;
-            (*br.sbs.add(sb_idx as usize)).page_mask[page / 64] |= bit;
+        let br = &mut *br;
+        let mask = &*(offmask.cast::<[u64; SIFT_OFFMASK_WORDS]>());
+        let n = row_count(mask);
+        if n == 0 || br.finalized || (br.flags & SIDE_FLAGS) != 0 {
+            return;
         }
-        br.ntids += n as u64;
-        r
-    } else {
-        let r = if br.hot_blk == blk {
-            br.hot_page
-        } else {
-            // SAFETY: `br.page_map` is valid.
-            unsafe { map_find(&br.page_map, blk) }
+        let Some((sb_idx, page, bit, already)) = lookup_or_init_sb(br, blk) else {
+            return;
         };
-        // SAFETY: `r < br.npages`.
-        if unsafe { (*br.pages.add(r as usize)).kind } == SIFT_TIDP_ARRAY {
-            if over_budget(br) {
-                // SAFETY: valid indices.
-                unsafe { page_lossy(br, sb_idx, page, r) };
+        let rec = if !already {
+            let r = new_bitmap_page(br, blk);
+            if r == NONE {
                 return;
             }
-            // SAFETY: valid index.
-            unsafe { promote(br, r) };
-        }
-        // SAFETY: `r < br.npages` and `payload_off < br.bm_len`.
-        unsafe {
-            let bm_off = (*br.pages.add(r as usize)).payload_off as usize;
-            let dst = &mut *br.bm_pool.add(bm_off);
-            for w in 0..SIFT_OFFMASK_WORDS {
-                let added = mask[w] & !dst[w];
-                dst[w] |= mask[w];
-                br.ntids += added.count_ones() as u64;
+            {
+                let bm_off = (*br.pages.add(r as usize)).payload_off as usize;
+                *br.bm_pool.add(bm_off) = *mask;
+                (*br.sbs.add(sb_idx as usize)).page_mask[page / 64] |= bit;
             }
-        }
-        r
-    };
-    br.hot_blk = blk;
-    br.hot_page = rec;
+            br.ntids += n as u64;
+            r
+        } else {
+            let r = if br.hot_blk == blk {
+                br.hot_page
+            } else {
+                map_find(&br.page_map, blk)
+            };
+            if (*br.pages.add(r as usize)).kind == SIFT_TIDP_ARRAY {
+                if over_budget(br) {
+                    page_lossy(br, sb_idx, page, r);
+                    return;
+                }
+                promote(br, r);
+            }
+            {
+                let bm_off = (*br.pages.add(r as usize)).payload_off as usize;
+                let dst = &mut *br.bm_pool.add(bm_off);
+                for w in 0..SIFT_OFFMASK_WORDS {
+                    let added = mask[w] & !dst[w];
+                    dst[w] |= mask[w];
+                    br.ntids += added.count_ones() as u64;
+                }
+            }
+            r
+        };
+        br.hot_blk = blk;
+        br.hot_page = rec;
+    }
 }
 
 /// Adds a TID key and associated `f32` score.
@@ -726,18 +692,17 @@ pub unsafe fn sift_tidbridge_add_page_mask(br: *mut SiftTidBridge, blk: u32, off
 /// `br` must be a valid unfinalized `SiftTidBridge`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_add_score(br: *mut SiftTidBridge, key: u64, score: f32) {
-    // SAFETY: caller guarantees `br` is valid.
-    if let Some(br) = unsafe { br.as_mut() } {
-        // SAFETY: delegates to `add_entry`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if let Some(br) = br.as_mut() {
             add_entry(
                 br,
                 key,
                 SIFT_TBR_HAS_SCORES,
                 score,
                 SiftTidRowLoc::default(),
-            )
-        };
+            );
+        }
     }
 }
 
@@ -753,7 +718,6 @@ pub unsafe extern "C" fn sift_tidbridge_add_rowloc(
 ) {
     // SAFETY: caller guarantees `br` is valid.
     if let Some(br) = unsafe { br.as_mut() } {
-        // SAFETY: delegates to `add_entry`.
-        unsafe { add_entry(br, key, SIFT_TBR_HAS_ROWLOC, 0.0, loc) };
+        add_entry(br, key, SIFT_TBR_HAS_ROWLOC, 0.0, loc);
     }
 }

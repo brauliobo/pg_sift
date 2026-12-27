@@ -177,9 +177,7 @@ pub(crate) unsafe fn sift_r3_host_page_init_data(page: *mut u8, ptype: u16, gen_
 #[inline]
 pub(crate) unsafe fn sift_r3_host_page_set_used(page: *mut u8, used: usize) {
     // SAFETY: sets `pd_lower` to reflect used payload bytes.
-    unsafe {
-        super::leaf_q::page_set_used(page.cast(), used as i64);
-    }
+    unsafe { super::leaf_q::page_set_used(page.cast(), used as i64) };
 }
 
 #[inline]
@@ -253,30 +251,22 @@ pub unsafe extern "C" fn sift_wt_bm25_f21(wt: *const HostWriteTarget) -> bool {
 }
 
 pub unsafe fn sift_wt_bulk_pages(wt: *mut HostWriteTarget, bytes: usize) {
-    unsafe {
-        super::leaf_q::wt_set_bulk_pages(wt, bytes as i64);
-    }
+    unsafe { super::leaf_q::wt_set_bulk_pages(wt, bytes as i64) };
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_expect(wt: *mut HostWriteTarget, bytes: u64) {
-    unsafe {
-        super::leaf_q::wt_set_expect(wt, bytes as i64);
-    }
+    unsafe { super::leaf_q::wt_set_expect(wt, bytes as i64) };
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_pace_worker(wt: *mut HostWriteTarget) {
     let paced = crate::crt::worker::sift_worker_paced();
-    unsafe {
-        super::leaf_q::wt_pace_worker(wt, i64::from(paced));
-    }
+    unsafe { super::leaf_q::wt_pace_worker(wt, i64::from(paced)) };
 }
 
 pub unsafe fn sift_wt_charge(wt: *mut HostWriteTarget, pages: u64) {
-    unsafe {
-        super::leaf_q::wt_charge(wt, pages as i64);
-    }
+    unsafe { super::leaf_q::wt_charge(wt, pages as i64) };
 }
 
 #[unsafe(no_mangle)]
@@ -317,9 +307,7 @@ pub unsafe extern "C" fn sift_store_init_meta_ex(
     hash: u32,
     flags: u32,
 ) {
-    unsafe {
-        super::leaf_op_io::wt_init_meta(wt, k1, b, hash, flags, ptr::null());
-    }
+    unsafe { super::leaf_op_io::wt_init_meta(wt, k1, b, hash, flags, ptr::null()) };
 }
 
 #[unsafe(no_mangle)]

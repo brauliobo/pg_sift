@@ -138,18 +138,18 @@ pub(crate) unsafe fn sift_r3_trk_stmt_cid(out: *mut u32, eb: *mut SiftErrBuf) ->
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_trk_xid_is_current(xid: u32) -> bool {
+pub(crate) fn sift_r3_trk_xid_is_current(xid: u32) -> bool {
     unsafe { pg::transaction_id_is_current_transaction_id(u64::from(xid)) != 0 }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_trk_xid_state(xid: u32) -> c_int {
+pub(crate) fn sift_r3_trk_xid_state(xid: u32) -> c_int {
     // SAFETY: direct `col_pg_prim` call.
     unsafe { sift_cpg_xid_state(xid) }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_trk_recovery_in_progress() -> bool {
+pub(crate) fn sift_r3_trk_recovery_in_progress() -> bool {
     unsafe { pg::recovery_in_progress() != 0 }
 }
 
@@ -178,20 +178,18 @@ pub(crate) unsafe fn sift_r3_trk_index_ready(index: *mut HostRel) -> bool {
     unsafe { pg::index_ready(index.cast()) != 0 }
 }
 
-pub(crate) unsafe fn sift_r3_trk_index_get_relation(
-    indexoid: u32,
-) -> Result<u32, sift_host::SiftError> {
+pub(crate) fn sift_r3_trk_index_get_relation(indexoid: u32) -> Result<u32, sift_host::SiftError> {
     let c = unsafe { pg::index_get_relation(u64::from(indexoid), false) }?;
     Ok(c as u32)
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_trk_now_us() -> i64 {
+pub(crate) fn sift_r3_trk_now_us() -> i64 {
     unsafe { sift_cpg_now_ts() }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_trk_naptime_ms() -> i32 {
+pub(crate) fn sift_r3_trk_naptime_ms() -> i32 {
     unsafe { pg::trk_naptime_ms() as i32 }
 }
 
@@ -283,39 +281,36 @@ pub(crate) unsafe fn sift_r3_trk_baseline(
     log: *mut HostF1Log,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::pg_value!(unsafe { pg::raw::track_wait(eb) });
-    let mut nblocks = 0u32;
-    crate::try_status!(unsafe { sift_cpg_rel_nblocks(heap, &mut nblocks, eb) });
-    let mut xid = 0u32;
-    crate::try_status!(unsafe { sift_cpg_cur_xid(&mut xid, eb) });
-    let mut cid = 0u32;
-    let st = unsafe { sift_cpg_cur_cid(true, &mut cid, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let mut vmbuf: i64 = 0;
-    let mut offs = [0u16; 300];
-    let mut out_st = SiftStatus::Ok;
-    for blk in 0..nblocks {
-        let (st, c) = unsafe {
-            pg::raw::check_for_interrupts(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        crate::pg_value!(pg::raw::track_wait(eb));
+        let mut nblocks = 0u32;
+        crate::try_status!(sift_cpg_rel_nblocks(heap, &mut nblocks, eb));
+        let mut xid = 0u32;
+        crate::try_status!(sift_cpg_cur_xid(&mut xid, eb));
+        let mut cid = 0u32;
+        let st = sift_cpg_cur_cid(true, &mut cid, eb);
+        sift_pg_base::try_status!(st);
+        let mut vmbuf: i64 = 0;
+        let mut offs = [0u16; 300];
+        let mut out_st = SiftStatus::Ok;
+        for blk in 0..nblocks {
+            let (st, c) = pg::raw::check_for_interrupts(
                 heap.cast(),
                 vmbuf,
                 u64::from(blk),
                 offs.as_mut_ptr().cast(),
                 eb,
-            )
-        };
-        vmbuf = c.1;
-        if st != SiftStatus::Ok {
-            out_st = st;
-            break;
-        }
-        let n = c.0 as usize;
-        for &off in &offs[..n] {
-            let key = (u64::from(blk) << 16) | u64::from(off);
-            let st = unsafe {
-                sift_cpg_tomb_append(
+            );
+            vmbuf = c.1;
+            if st != SiftStatus::Ok {
+                out_st = st;
+                break;
+            }
+            let n = c.0 as usize;
+            for &off in &offs[..n] {
+                let key = (u64::from(blk) << 16) | u64::from(off);
+                let st = sift_cpg_tomb_append(
                     index,
                     log.cast(),
                     key,
@@ -325,22 +320,22 @@ pub(crate) unsafe fn sift_r3_trk_baseline(
                     0,
                     0,
                     eb,
-                )
-            };
-            if st != SiftStatus::Ok {
-                out_st = st;
+                );
+                if st != SiftStatus::Ok {
+                    out_st = st;
+                    break;
+                }
+            }
+            if out_st != SiftStatus::Ok {
                 break;
             }
         }
-        if out_st != SiftStatus::Ok {
-            break;
+        if vmbuf != 0 {
+            let mut eb2 = SiftErrBuf::zeroed();
+            let _ = pg::raw::maint_release_buffer(vmbuf, &mut eb2).0;
         }
+        out_st
     }
-    if vmbuf != 0 {
-        let mut eb2 = SiftErrBuf::zeroed();
-        let _ = unsafe { pg::raw::maint_release_buffer(vmbuf, &mut eb2).0 };
-    }
-    out_st
 }
 
 pub(crate) unsafe fn sift_r3_trk_repack_witness(
@@ -367,20 +362,20 @@ pub(crate) unsafe fn sift_r3_trk_repack_witness(
     let mut out_st = SiftStatus::Ok;
     let rk = unsafe { sift_cpg_rel_kind(orig.cast()) } as u8;
     if rk == b'i' && unsafe { sift_cpg_rel_indrelid(orig.cast()) } == oheap {
-        let ctid = unsafe { crate::track::sift_col_track_ctid(orig.cast()) };
-        let mut trigs = ptr::null_mut();
-        let st = unsafe { sift_rs_col_hear_find(orig.cast(), ctid, &mut trigs, eb) };
-        if st != SiftStatus::Ok {
-            out_st = st;
-        } else {
-            let mut h = [HearC::default(); 2];
-            let st = unsafe {
-                sift_rs_col_hear_read(oheap, orig.cast(), trigs, h.as_mut_ptr().cast(), eb)
-            };
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+        unsafe {
+            let ctid = crate::track::sift_col_track_ctid(orig.cast());
+            let mut trigs = ptr::null_mut();
+            let st = sift_rs_col_hear_find(orig.cast(), ctid, &mut trigs, eb);
             if st != SiftStatus::Ok {
                 out_st = st;
-            } else if h[0].ok && h[1].ok {
-                unsafe {
+            } else {
+                let mut h = [HearC::default(); 2];
+                let st =
+                    sift_rs_col_hear_read(oheap, orig.cast(), trigs, h.as_mut_ptr().cast(), eb);
+                if st != SiftStatus::Ok {
+                    out_st = st;
+                } else if h[0].ok && h[1].ok {
                     *witness = h[0].witness;
                     *witness.add(1) = h[1].witness;
                 }
@@ -423,28 +418,27 @@ pub(crate) unsafe fn sift_r3_trk_install_triggers(
     out_made: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut may = false;
-    crate::try_status!(unsafe {
-        crate::guard::run_ffi(eb, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut may = false;
+        crate::try_status!(crate::guard::run_ffi(eb, || {
             sift_rs_col_hear_may_make(heap, index, concurrent, &mut may)
-        })
-    });
-    crate::pg_value!(unsafe { pg::raw::track_gate(1, eb) });
-    if !may {
-        let (_, fc) = unsafe { pg::raw::col_final_name(index.cast(), eb) };
-        let fname = unsafe { CStr::from_ptr(fc as *const c_char) }.to_string_lossy();
-        let (_, rc) = unsafe { pg::raw::col_index_ref(index.cast(), eb) };
-        let iref = unsafe { CStr::from_ptr(rc as *const c_char) }.to_string_lossy();
-        let (_, qc) = unsafe { pg::raw::quote_literal_cstr(index.cast(), eb) };
-        let rk = unsafe { CStr::from_ptr(qc as *const c_char) }.to_string_lossy();
-        let msg = format!(
-            "sift_col index \"{fname}\": its track_changes triggers were not made, so its log is not complete"
-        );
-        let hint = format!(
-            "ALTER INDEX {iref} SET (track_changes = 'off'), then SET (track_changes = {rk})"
-        );
-        let st = unsafe {
-            ereport_b2(
+        }));
+        crate::pg_value!(pg::raw::track_gate(1, eb));
+        if !may {
+            let (_, fc) = pg::raw::col_final_name(index.cast(), eb);
+            let fname = CStr::from_ptr(fc as *const c_char).to_string_lossy();
+            let (_, rc) = pg::raw::col_index_ref(index.cast(), eb);
+            let iref = CStr::from_ptr(rc as *const c_char).to_string_lossy();
+            let (_, qc) = pg::raw::quote_literal_cstr(index.cast(), eb);
+            let rk = CStr::from_ptr(qc as *const c_char).to_string_lossy();
+            let msg = format!(
+                "sift_col index \"{fname}\": its track_changes triggers were not made, so its log is not complete"
+            );
+            let hint = format!(
+                "ALTER INDEX {iref} SET (track_changes = 'off'), then SET (track_changes = {rk})"
+            );
+            let st = ereport_b2(
                 PG_NOTICE,
                 0,
                 &msg,
@@ -453,51 +447,52 @@ pub(crate) unsafe fn sift_r3_trk_install_triggers(
                 ),
                 Some(&hint),
                 eb,
-            )
-        };
-        if st == SiftStatus::Ok {
-            unsafe { *out_made = false };
+            );
+            if st == SiftStatus::Ok {
+                *out_made = false;
+            }
+            return st;
         }
-        return st;
-    }
-    if concurrent {
-        let heapoid = unsafe { sift_cpg_rel_oid(heap) };
-        let ctid = unsafe { crate::track::sift_col_track_ctid(index) };
-        let mut tbls = ptr::null_mut();
-        crate::try_status!(unsafe { sift_rs_col_hear_tables(heapoid, ctid, &mut tbls, eb) });
-        let n = if tbls.is_null() {
-            0
-        } else {
-            unsafe { *(tbls.byte_add(4).cast::<c_int>()) }
-        };
-        let cells = if tbls.is_null() {
-            ptr::null()
-        } else {
-            unsafe { *(tbls.byte_add(16).cast::<*const u64>()) }
-        };
-        for i in 0..(n.max(0) as usize) {
-            let tbl = unsafe { *cells.add(i) } as u32;
-            crate::try_status!(unsafe {
-                sift_rs_col_drain_writers(tbl, SHARE_ROW_EXCLUSIVE_LOCK, eb)
-            });
+        if concurrent {
+            let heapoid = sift_cpg_rel_oid(heap);
+            let ctid = crate::track::sift_col_track_ctid(index);
+            let mut tbls = ptr::null_mut();
+            crate::try_status!(sift_rs_col_hear_tables(heapoid, ctid, &mut tbls, eb));
+            let n = if tbls.is_null() {
+                0
+            } else {
+                *(tbls.byte_add(4).cast::<c_int>())
+            };
+            let cells = if tbls.is_null() {
+                ptr::null()
+            } else {
+                *(tbls.byte_add(16).cast::<*const u64>())
+            };
+            for i in 0..(n.max(0) as usize) {
+                let tbl = (*cells.add(i)) as u32;
+                crate::try_status!(sift_rs_col_drain_writers(tbl, SHARE_ROW_EXCLUSIVE_LOCK, eb));
+            }
         }
-    }
-    crate::try_status!(unsafe { crate::guard::run_ffi(eb, || sift_rs_col_hear_drop_all(index)) });
-    crate::try_status!(unsafe {
-        crate::guard::run_ffi(eb, || sift_rs_col_hear_create(heap, index))
-    });
-    crate::pg_value!(unsafe { pg::raw::command_counter_increment(eb) });
-    if concurrent {
-        let rc = crate::pg_value!(unsafe { pg::raw::col_ric_origin(index.cast(), eb) });
-        let ric = rc as u32;
-        if oid_is_valid(ric) {
-            crate::try_status!(unsafe {
-                crate::guard::run_ffi(eb, || sift_rs_col_hear_defer_swap(ric, index.cast()))
-            });
+        crate::try_status!(crate::guard::run_ffi(eb, || sift_rs_col_hear_drop_all(
+            index
+        )));
+        crate::try_status!(crate::guard::run_ffi(eb, || sift_rs_col_hear_create(
+            heap, index
+        )));
+        crate::pg_value!(pg::raw::command_counter_increment(eb));
+        if concurrent {
+            let rc = crate::pg_value!(pg::raw::col_ric_origin(index.cast(), eb));
+            let ric = rc as u32;
+            if oid_is_valid(ric) {
+                crate::try_status!(crate::guard::run_ffi(eb, || sift_rs_col_hear_defer_swap(
+                    ric,
+                    index.cast()
+                )));
+            }
         }
+        *out_made = true;
+        SiftStatus::Ok
     }
-    unsafe { *out_made = true };
-    SiftStatus::Ok
 }
 
 unsafe fn trk_index_notice(

@@ -52,19 +52,19 @@ pub unsafe extern "C" fn sift_rs_names_before_set(
     schema: *const c_char,
     name: *const c_char,
 ) {
-    if let Ok(mut st) = BEFORE_STATE.lock() {
-        st.relid = relid;
-        st.schema.clear();
-        st.name.clear();
-        if !schema.is_null() {
-            // SAFETY: caller passes a valid NUL-terminated string.
-            st.schema
-                .extend_from_slice(unsafe { CStr::from_ptr(schema) }.to_bytes());
-        }
-        if !name.is_null() {
-            // SAFETY: caller passes a valid NUL-terminated string.
-            st.name
-                .extend_from_slice(unsafe { CStr::from_ptr(name) }.to_bytes());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if let Ok(mut st) = BEFORE_STATE.lock() {
+            st.relid = relid;
+            st.schema.clear();
+            st.name.clear();
+            if !schema.is_null() {
+                st.schema
+                    .extend_from_slice(CStr::from_ptr(schema).to_bytes());
+            }
+            if !name.is_null() {
+                st.name.extend_from_slice(CStr::from_ptr(name).to_bytes());
+            }
         }
     }
 }
@@ -88,12 +88,8 @@ pub unsafe extern "C" fn sift_rs_names_before_get(
     unsafe {
         let s = host_strdup_bytes(ptr::null_mut(), &st.schema);
         let n = host_strdup_bytes(ptr::null_mut(), &st.name);
-        if !schema_out.is_null() {
-            *schema_out = s;
-        }
-        if !name_out.is_null() {
-            *name_out = n;
-        }
+        sift_pg_base::guard::write_opt(schema_out, s);
+        sift_pg_base::guard::write_opt(name_out, n);
     }
     true
 }
@@ -138,59 +134,55 @@ pub unsafe fn sift_rs_names_splice_expr(
     nlocs: c_int,
     to: *const c_char,
 ) -> *mut c_char {
-    if sql.is_null() || to.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: caller guarantees `sql` is NUL-terminated.
-    let sql_bytes = unsafe { CStr::from_ptr(sql) }.to_bytes();
-    // SAFETY: quotes `to` via PG `quote_identifier`.
-    let q_ptr = unsafe { sift_flip7_quote_identifier(to) };
-    // SAFETY: `q_ptr` is NUL-terminated.
-    let quoted_to = if q_ptr.is_null() {
-        // SAFETY: `to` is NUL-terminated.
-        unsafe { CStr::from_ptr(to) }.to_bytes()
-    } else {
-        // SAFETY: `q_ptr` is NUL-terminated.
-        unsafe { CStr::from_ptr(q_ptr) }.to_bytes()
-    };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if sql.is_null() || to.is_null() {
+            return ptr::null_mut();
+        }
+        let sql_bytes = CStr::from_ptr(sql).to_bytes();
+        let q_ptr = sift_flip7_quote_identifier(to);
+        let quoted_to = if q_ptr.is_null() {
+            CStr::from_ptr(to).to_bytes()
+        } else {
+            CStr::from_ptr(q_ptr).to_bytes()
+        };
 
-    let mut sorted_locs: Vec<usize> = if nlocs > 0 && !locs.is_null() {
-        // SAFETY: `locs` has `nlocs` readable elements.
-        unsafe { core::slice::from_raw_parts(locs, nlocs as usize) }
-            .iter()
-            .filter_map(|&v| usize::try_from(v).ok())
-            .collect()
-    } else {
-        Vec::new()
-    };
-    sorted_locs.sort_unstable();
+        let mut sorted_locs: Vec<usize> = if nlocs > 0 && !locs.is_null() {
+            core::slice::from_raw_parts(locs, nlocs as usize)
+                .iter()
+                .filter_map(|&v| usize::try_from(v).ok())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        sorted_locs.sort_unstable();
 
-    let mut out = Vec::with_capacity(sql_bytes.len() + 32);
-    let mut at = 0usize;
-    for loc in sorted_locs {
-        if loc > sql_bytes.len() {
-            continue;
+        let mut out = Vec::with_capacity(sql_bytes.len() + 32);
+        let mut at = 0usize;
+        for loc in sorted_locs {
+            if loc > sql_bytes.len() {
+                continue;
+            }
+            let mut last = loc;
+            let mut end = ident_end(sql_bytes, last);
+            while end < sql_bytes.len() && sql_bytes[end] == b'.' {
+                last = end + 1;
+                end = ident_end(sql_bytes, last);
+            }
+            if last >= at && last <= sql_bytes.len() {
+                out.extend_from_slice(&sql_bytes[at..last]);
+                out.extend_from_slice(quoted_to);
+                at = end;
+            }
         }
-        let mut last = loc;
-        let mut end = ident_end(sql_bytes, last);
-        while end < sql_bytes.len() && sql_bytes[end] == b'.' {
-            last = end + 1;
-            end = ident_end(sql_bytes, last);
+        if at <= sql_bytes.len() {
+            out.extend_from_slice(&sql_bytes[at..]);
         }
-        if last >= at && last <= sql_bytes.len() {
-            out.extend_from_slice(&sql_bytes[at..last]);
-            out.extend_from_slice(quoted_to);
-            at = end;
-        }
+        let slice = if prefix_len <= out.len() {
+            &out[prefix_len..]
+        } else {
+            &out[..]
+        };
+        host_strdup_bytes(ptr::null_mut(), slice)
     }
-    if at <= sql_bytes.len() {
-        out.extend_from_slice(&sql_bytes[at..]);
-    }
-    let slice = if prefix_len <= out.len() {
-        &out[prefix_len..]
-    } else {
-        &out[..]
-    };
-    // SAFETY: allocates rewritten C string in `CurrentMemoryContext`.
-    unsafe { host_strdup_bytes(ptr::null_mut(), slice) }
 }

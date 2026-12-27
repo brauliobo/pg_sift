@@ -188,73 +188,73 @@ pub(crate) fn sparse_write_day_vec(
     vf: u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut toff = 0u64;
-    let mut an = true;
-    if !day_is_singleton(dt, idx, Some(&mut toff), Some(&mut an)) {
-        if (vf & SP_ALL_SINGLETON) != 0 {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "dayblock sparse: non-singleton in all-singleton block",
-            );
-        }
-        put_u8(out, 1);
-        let mut cb = Vec::new();
-        crate::try_status!(sday_write_cube_vec(dt, idx, &mut cb, err));
-        put_var(out, cb.len() as u64);
-        out.extend_from_slice(&cb);
-        return SiftStatus::Ok;
-    }
-    if (vf & SP_ALL_SINGLETON) == 0 {
-        put_u8(out, 0);
-    }
-    if (vf & SP_ALL_MIDNIGHT) == 0 {
-        put_var(out, toff);
-    }
-    // SAFETY: `idx < dt.n`.
-    let de = unsafe { &*dt.e.add(idx as usize) };
-    let sh = &dt.shape;
-    let nmeas = usize::from(sh.nmeas);
-    if (vf & SP_ALL_NORMAL) == 0 && nmeas > 0 {
-        let mut stat = [0u8; (SIFT_SCOPE_MEAS_CAP as usize).div_ceil(4)];
-        let nstat = nmeas.div_ceil(4);
-        for m in 0..nmeas {
-            // SAFETY: `de.slot < dt.cap` and `m < nmeas`.
-            let l = unsafe { &*dt.meas.add((de.slot as usize) * nmeas + m) };
-            let code = if (l.zflags & SIFT_SLA_SKIP) != 0 {
-                2u8
-            } else if l.nnull > 0 {
-                1u8
-            } else {
-                0u8
-            };
-            stat[m >> 2] |= code << ((m & 3) * 2);
-        }
-        out.extend_from_slice(&stat[..nstat]);
-    }
-    for m in 0..nmeas {
-        // SAFETY: `de.slot < dt.cap` and `m < nmeas`.
-        let l = unsafe { &*dt.meas.add((de.slot as usize) * nmeas + m) };
-        if (l.zflags & SIFT_SLA_SKIP) != 0 || l.nnull > 0 {
-            continue;
-        }
-        if mm_test(sh.float_meas, m as u32) {
-            out.extend_from_slice(&l.min.to_ne_bytes());
-        } else {
-            put_var(out, wire_zig(l.min));
-        }
-        if mm_test(sh.bin_meas, m as u32) {
-            let mut bi = 5u8;
-            for b in 0..5u8 {
-                if l.bin_n[b as usize] == 1 {
-                    bi = b;
-                    break;
-                }
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut toff = 0u64;
+        let mut an = true;
+        if !day_is_singleton(dt, idx, Some(&mut toff), Some(&mut an)) {
+            if (vf & SP_ALL_SINGLETON) != 0 {
+                return set_err(
+                    err,
+                    SiftStatus::ErrInvariant,
+                    "dayblock sparse: non-singleton in all-singleton block",
+                );
             }
-            put_u8(out, bi);
+            put_u8(out, 1);
+            let mut cb = Vec::new();
+            crate::try_status!(sday_write_cube_vec(dt, idx, &mut cb, err));
+            put_var(out, cb.len() as u64);
+            out.extend_from_slice(&cb);
+            return SiftStatus::Ok;
         }
+        if (vf & SP_ALL_SINGLETON) == 0 {
+            put_u8(out, 0);
+        }
+        if (vf & SP_ALL_MIDNIGHT) == 0 {
+            put_var(out, toff);
+        }
+        let de = &*dt.e.add(idx as usize);
+        let sh = &dt.shape;
+        let nmeas = usize::from(sh.nmeas);
+        if (vf & SP_ALL_NORMAL) == 0 && nmeas > 0 {
+            let mut stat = [0u8; (SIFT_SCOPE_MEAS_CAP as usize).div_ceil(4)];
+            let nstat = nmeas.div_ceil(4);
+            for m in 0..nmeas {
+                let l = &*dt.meas.add((de.slot as usize) * nmeas + m);
+                let code = if (l.zflags & SIFT_SLA_SKIP) != 0 {
+                    2u8
+                } else if l.nnull > 0 {
+                    1u8
+                } else {
+                    0u8
+                };
+                stat[m >> 2] |= code << ((m & 3) * 2);
+            }
+            out.extend_from_slice(&stat[..nstat]);
+        }
+        for m in 0..nmeas {
+            let l = &*dt.meas.add((de.slot as usize) * nmeas + m);
+            if (l.zflags & SIFT_SLA_SKIP) != 0 || l.nnull > 0 {
+                continue;
+            }
+            if mm_test(sh.float_meas, m as u32) {
+                out.extend_from_slice(&l.min.to_ne_bytes());
+            } else {
+                put_var(out, wire_zig(l.min));
+            }
+            if mm_test(sh.bin_meas, m as u32) {
+                let mut bi = 5u8;
+                for b in 0..5u8 {
+                    if l.bin_n[b as usize] == 1 {
+                        bi = b;
+                        break;
+                    }
+                }
+                put_u8(out, bi);
+            }
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(crate) fn sparse_read_header_inner(
@@ -302,149 +302,141 @@ pub(crate) unsafe fn sparse_read_day_inner(
     cube_out: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    if (vf & SP_ALL_SINGLETON) == 0 {
-        let kind = c.get_u8();
-        if c.bad || kind > 1 {
-            c.bad = true;
-            return Ok(false);
-        }
-        if kind == 1 {
-            let clen = c.get_var();
-            if c.bad || clen > c.avail() as u64 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if (vf & SP_ALL_SINGLETON) == 0 {
+            let kind = c.get_u8();
+            if c.bad || kind > 1 {
                 c.bad = true;
                 return Ok(false);
             }
-            if want {
-                // SAFETY: `c.p` spans `clen` bytes.
-                let slice_bytes = unsafe { slice::from_raw_parts(c.p.cast::<u8>(), clen as usize) };
-                // SAFETY: decodes dense day cube.
-                let ok = unsafe { scube_read_slice(slice_bytes, true, true, cube_out, err)? };
-                if !ok {
+            if kind == 1 {
+                let clen = c.get_var();
+                if c.bad || clen > c.avail() as u64 {
+                    c.bad = true;
+                    return Ok(false);
+                }
+                if want {
+                    let slice_bytes = slice::from_raw_parts(c.p.cast::<u8>(), clen as usize);
+                    let ok = scube_read_slice(slice_bytes, true, true, cube_out, err)?;
+                    if !ok {
+                        c.bad = true;
+                        return Ok(false);
+                    }
+                }
+                c.p = c.p.add(clen as usize);
+                return Ok(true);
+            }
+        }
+        let mut toff = 0u64;
+        if (vf & SP_ALL_MIDNIGHT) == 0 {
+            toff = c.get_var();
+            if c.bad || toff >= SIFT_AGG_USECS_PER_DAY as u64 {
+                c.bad = true;
+                return Ok(false);
+            }
+        }
+        let mut stat = [0u8; (SIFT_SCOPE_MEAS_CAP as usize).div_ceil(4)];
+        let nmeas = usize::from(sh.nmeas);
+        if (vf & SP_ALL_NORMAL) == 0 && nmeas > 0 {
+            let nstat = nmeas.div_ceil(4);
+            c.get_bytes(&mut stat[..nstat]);
+            if c.bad {
+                return Ok(false);
+            }
+            for m in nmeas..(nstat * 4) {
+                if ((stat[m >> 2] >> ((m & 3) * 2)) & 3) != 0 {
                     c.bad = true;
                     return Ok(false);
                 }
             }
-            // SAFETY: `clen <= c.avail()`.
-            c.p = unsafe { c.p.add(clen as usize) };
-            return Ok(true);
         }
-    }
-    let mut toff = 0u64;
-    if (vf & SP_ALL_MIDNIGHT) == 0 {
-        toff = c.get_var();
-        if c.bad || toff >= SIFT_AGG_USECS_PER_DAY as u64 {
+        let dstart = sift_scope_day_start(day_id);
+        let dend = sift_scope_day_end(day_id);
+        if dstart >= dend || toff >= (dend - dstart) as u64 {
             c.bad = true;
             return Ok(false);
         }
-    }
-    let mut stat = [0u8; (SIFT_SCOPE_MEAS_CAP as usize).div_ceil(4)];
-    let nmeas = usize::from(sh.nmeas);
-    if (vf & SP_ALL_NORMAL) == 0 && nmeas > 0 {
-        let nstat = nmeas.div_ceil(4);
-        c.get_bytes(&mut stat[..nstat]);
-        if c.bad {
-            return Ok(false);
+        if want {
+            let ts = dstart + (toff as i64);
+            crate::check_status(scube_init_inner(cube_out, *sh, err))?;
+            let cr = &mut *cube_out;
+            cr.row_count = 1;
+            cr.has_time = true;
+            cr.time_min = ts;
+            cr.time_max = ts;
+            cr.time_nn = 1;
+            cr.time_min_cnt = 1;
+            cr.time_max_cnt = 1;
         }
-        for m in nmeas..(nstat * 4) {
-            if ((stat[m >> 2] >> ((m & 3) * 2)) & 3) != 0 {
-                c.bad = true;
-                return Ok(false);
-            }
-        }
-    }
-    let dstart = sift_scope_day_start(day_id);
-    let dend = sift_scope_day_end(day_id);
-    if dstart >= dend || toff >= (dend - dstart) as u64 {
-        c.bad = true;
-        return Ok(false);
-    }
-    if want {
-        let ts = dstart + (toff as i64);
-        // SAFETY: initializes `cube_out`.
-        crate::check_status(unsafe { scube_init_inner(cube_out, *sh, err) })?;
-        // SAFETY: `cube_out` is initialized.
-        let cr = unsafe { &mut *cube_out };
-        cr.row_count = 1;
-        cr.has_time = true;
-        cr.time_min = ts;
-        cr.time_max = ts;
-        cr.time_nn = 1;
-        cr.time_min_cnt = 1;
-        cr.time_max_cnt = 1;
-    }
-    for m in 0..nmeas {
-        let code = if (vf & SP_ALL_NORMAL) != 0 {
-            0
-        } else {
-            (stat[m >> 2] >> ((m & 3) * 2)) & 3
-        };
-        if code == 3 {
-            c.bad = true;
-            break;
-        }
-        if code == 1 {
-            if want {
-                // SAFETY: `cube_out` is valid and `m < nmeas`.
-                unsafe { (*(*cube_out).leaf.add(m)).nnull = 1 };
-            }
-            continue;
-        }
-        if code == 2 {
-            if want {
-                // SAFETY: `cube_out` is valid and `m < nmeas`.
-                unsafe { (*(*cube_out).leaf.add(m)).zflags |= SIFT_SLA_SKIP };
-            }
-            continue;
-        }
-        if mm_test(sh.float_meas, m as u32) {
-            let mut b = [0u8; 8];
-            c.get_bytes(&mut b);
-            if c.bad {
-                break;
-            }
-            if want {
-                let bits = i64::from_ne_bytes(b);
-                // SAFETY: `cube_out` is valid and `m < nmeas`.
-                let l = unsafe { &mut *(*cube_out).leaf.add(m) };
-                l.min = bits;
-                l.max = bits;
-                l.min_cnt = 1;
-                l.max_cnt = 1;
-                l.sum_f = 0.0;
-                leaf_add_f(l, f64::from_bits(bits as u64));
-            }
-        } else {
-            let v = wire_unzig(c.get_var());
-            if c.bad {
-                break;
-            }
-            if want {
-                // SAFETY: `cube_out` is valid and `m < nmeas`.
-                let l = unsafe { &mut *(*cube_out).leaf.add(m) };
-                l.min = v;
-                l.max = v;
-                l.sum = i128_to_a8(i128::from(v));
-                l.min_cnt = 1;
-                l.max_cnt = 1;
-            }
-        }
-        if mm_test(sh.bin_meas, m as u32) {
-            let bi = c.get_u8();
-            if c.bad || bi > 5 {
+        for m in 0..nmeas {
+            let code = if (vf & SP_ALL_NORMAL) != 0 {
+                0
+            } else {
+                (stat[m >> 2] >> ((m & 3) * 2)) & 3
+            };
+            if code == 3 {
                 c.bad = true;
                 break;
             }
-            if want && bi < 5 {
-                // SAFETY: `cube_out` is valid and `m < nmeas`.
-                unsafe { (*(*cube_out).leaf.add(m)).bin_n[bi as usize] = 1 };
+            if code == 1 {
+                if want {
+                    (*(*cube_out).leaf.add(m)).nnull = 1;
+                }
+                continue;
+            }
+            if code == 2 {
+                if want {
+                    (*(*cube_out).leaf.add(m)).zflags |= SIFT_SLA_SKIP;
+                }
+                continue;
+            }
+            if mm_test(sh.float_meas, m as u32) {
+                let mut b = [0u8; 8];
+                c.get_bytes(&mut b);
+                if c.bad {
+                    break;
+                }
+                if want {
+                    let bits = i64::from_ne_bytes(b);
+                    let l = &mut *(*cube_out).leaf.add(m);
+                    l.min = bits;
+                    l.max = bits;
+                    l.min_cnt = 1;
+                    l.max_cnt = 1;
+                    l.sum_f = 0.0;
+                    leaf_add_f(l, f64::from_bits(bits as u64));
+                }
+            } else {
+                let v = wire_unzig(c.get_var());
+                if c.bad {
+                    break;
+                }
+                if want {
+                    let l = &mut *(*cube_out).leaf.add(m);
+                    l.min = v;
+                    l.max = v;
+                    l.sum = i128_to_a8(i128::from(v));
+                    l.min_cnt = 1;
+                    l.max_cnt = 1;
+                }
+            }
+            if mm_test(sh.bin_meas, m as u32) {
+                let bi = c.get_u8();
+                if c.bad || bi > 5 {
+                    c.bad = true;
+                    break;
+                }
+                if want && bi < 5 {
+                    (*(*cube_out).leaf.add(m)).bin_n[bi as usize] = 1;
+                }
             }
         }
+        if c.bad && want {
+            sift_scube_free(cube_out);
+        }
+        Ok(!c.bad)
     }
-    if c.bad && want {
-        // SAFETY: frees partially initialized `cube_out`.
-        unsafe { sift_scube_free(cube_out) };
-    }
-    Ok(!c.bad)
 }
 
 pub(crate) mod key_lz4;

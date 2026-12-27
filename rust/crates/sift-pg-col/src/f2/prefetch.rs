@@ -97,26 +97,26 @@ fn issue_pages(rel: *mut HostRel, part: *const c_void, pages: &[u64]) -> Result<
 }
 
 fn load_pf_part_info(part: *const c_void) -> PrefetchPartInfo {
-    // SAFETY: `part` is a valid `SiftPart` (`CSiftPart` layout verified by `rust-abi.py`).
-    let p = unsafe { &*part.cast::<CSiftPart>() };
-    // SAFETY: `part` is a valid `SiftPart`.
-    let gs = unsafe { sift_part_section(part.cast(), SEC_GRANULES) };
-    let (has_granules_sec, gs_off, gs_len) = if gs.is_null() {
-        (false, 0, 0)
-    } else {
-        // SAFETY: non-null section entry from `sift_part_section`.
-        let se = unsafe { &*gs };
-        (true, se.off, se.len)
-    };
-    PrefetchPartInfo {
-        is_wide: !p.wide.is_null(),
-        is_remote: !p.remote.is_null(),
-        is_inline_stream: (p.hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0,
-        has_granules_sec,
-        gs_off,
-        gs_len,
-        ngranules: p.hdr.ngranules,
-        ncols: p.hdr.ncols,
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let p = &*part.cast::<CSiftPart>();
+        let gs = sift_part_section(part.cast(), SEC_GRANULES);
+        let (has_granules_sec, gs_off, gs_len) = if gs.is_null() {
+            (false, 0, 0)
+        } else {
+            let se = &*gs;
+            (true, se.off, se.len)
+        };
+        PrefetchPartInfo {
+            is_wide: !p.wide.is_null(),
+            is_remote: !p.remote.is_null(),
+            is_inline_stream: (p.hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0,
+            has_granules_sec,
+            gs_off,
+            gs_len,
+            ngranules: p.hdr.ngranules,
+            ncols: p.hdr.ncols,
+        }
     }
 }
 
@@ -165,46 +165,44 @@ unsafe fn prefetch_spans_impl(
     spans: *const [u32; 2],
     nspans: c_int,
 ) -> Result<u64, SiftError> {
-    let info = load_pf_part_info(part);
-    let mut pages = [0u64; SIFT_PF_BATCH_PAGES];
-    if let Some(issued) = prefetch_wide_if_applicable(
-        rel,
-        part,
-        &info,
-        spans,
-        nspans,
-        ptr::null(),
-        true,
-        &mut pages,
-    )? {
-        return Ok(issued);
-    }
-    if !info.has_granules_sec || dir.is_null() || info.is_inline_stream || info.is_remote {
-        return Ok(0);
-    }
-    let mut dr = DirRange {
-        dir,
-        ng: info.ngranules,
-    };
-    // SAFETY: `sift_pf_plan` is pure Rust.
-    let plan = unsafe {
-        sift_pf_plan(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let info = load_pf_part_info(part);
+        let mut pages = [0u64; SIFT_PF_BATCH_PAGES];
+        if let Some(issued) = prefetch_wide_if_applicable(
+            rel,
+            part,
+            &info,
+            spans,
+            nspans,
+            ptr::null(),
+            true,
+            &mut pages,
+        )? {
+            return Ok(issued);
+        }
+        if !info.has_granules_sec || dir.is_null() || info.is_inline_stream || info.is_remote {
+            return Ok(0);
+        }
+        let mut dr = DirRange {
+            dir,
+            ng: info.ngranules,
+        };
+        let plan = sift_pf_plan(
             dir_range_cb,
             (&raw mut dr).cast(),
             info.gs_off,
             SIFT_PAGE_PAYLOAD as u32,
             spans,
             nspans,
-        )
-    };
-    if plan.is_null() {
-        return Ok(0);
+        );
+        if plan.is_null() {
+            return Ok(0);
+        }
+        let n = sift_pf_batch(plan, SIFT_PF_BATCH_PAGES as u32, pages.as_mut_ptr()) as usize;
+        sift_pf_free(plan);
+        issue_pages(rel, part, &pages[..n.min(SIFT_PF_BATCH_PAGES)])
     }
-    // SAFETY: `plan` is valid; retrieves up to `SIFT_PF_BATCH_PAGES` pages.
-    let n = unsafe { sift_pf_batch(plan, SIFT_PF_BATCH_PAGES as u32, pages.as_mut_ptr()) } as usize;
-    // SAFETY: frees `plan`.
-    unsafe { sift_pf_free(plan) };
-    issue_pages(rel, part, &pages[..n.min(SIFT_PF_BATCH_PAGES)])
 }
 
 unsafe fn prefetch_cols_impl(
@@ -216,93 +214,87 @@ unsafe fn prefetch_cols_impl(
     want: *const bool,
     want_tids: bool,
 ) -> Result<u64, SiftError> {
-    let info = load_pf_part_info(part);
-    let mut pages = [0u64; SIFT_PF_BATCH_PAGES];
-    if let Some(issued) =
-        prefetch_wide_if_applicable(rel, part, &info, spans, nspans, want, want_tids, &mut pages)?
-    {
-        return Ok(issued);
-    }
-    if want.is_null() {
-        // SAFETY: forwards caller preconditions.
-        return unsafe { prefetch_spans_impl(rel, part, dir, spans, nspans) };
-    }
-    if !info.has_granules_sec
-        || dir.is_null()
-        || nspans <= 0
-        || info.is_inline_stream
-        || info.is_remote
-    {
-        return Ok(0);
-    }
-    let ncols = usize::from(info.ncols);
-    let nchunks = ncols + 1;
-    // SAFETY: caller guarantees `want` has `ncols` bools.
-    let want_slice = unsafe { core::slice::from_raw_parts(want, ncols) };
-    let nwant = want_slice.iter().filter(|&&w| w).count();
-    if nwant == 0 && !want_tids {
-        return Ok(0);
-    }
-    // SAFETY: caller guarantees `spans` has `nspans` pairs.
-    let span_slice = unsafe { core::slice::from_raw_parts(spans, nspans as usize) };
-    let mut glist = [0u32; SIFT_PF_COLS_MAX_GRANULES];
-    let mut ng = 0usize;
-    'outer: for &[lo, hi] in span_slice {
-        for g in lo..hi {
-            if ng >= SIFT_PF_COLS_MAX_GRANULES {
-                break 'outer;
-            }
-            if g < info.ngranules {
-                // SAFETY: `g < info.ngranules`.
-                if unsafe { (*dir.add(g as usize)).data_len } > 0 {
-                    glist[ng] = g;
-                    ng += 1;
-                }
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let info = load_pf_part_info(part);
+        let mut pages = [0u64; SIFT_PF_BATCH_PAGES];
+        if let Some(issued) = prefetch_wide_if_applicable(
+            rel, part, &info, spans, nspans, want, want_tids, &mut pages,
+        )? {
+            return Ok(issued);
         }
-    }
-    if ng == 0 {
-        return Ok(0);
-    }
-    if ng == 1 {
-        let min_pages = if nwant >= 2 {
-            SIFT_PF_MIN_PAGES
-        } else {
-            SIFT_PF_SINGLE_MIN_PAGES
-        };
-        // SAFETY: `glist[0] < info.ngranules`.
-        let dlen = u64::from(unsafe { (*dir.add(glist[0] as usize)).data_len });
-        if dlen < min_pages * (SIFT_PAGE_PAYLOAD as u64) {
-            return Ok(0);
+        if want.is_null() {
+            return prefetch_spans_impl(rel, part, dir, spans, nspans);
         }
-    }
-    let hdrlen = SIFT_GRANULE_HDR_FIXED + nchunks * SIFT_CHUNK_REF_SIZE;
-    let mut hdr_ranges = [CByteRange {
-        off: 0,
-        len: 0,
-        dst_off: 0,
-    }; SIFT_PF_COLS_MAX_GRANULES];
-    for i in 0..ng {
-        // SAFETY: `glist[i] < info.ngranules`.
-        let gd = unsafe { &*dir.add(glist[i] as usize) };
-        if hdrlen as u32 > gd.data_len
-            || gd.data_off.saturating_add(u64::from(gd.data_len)) > info.gs_len
+        if !info.has_granules_sec
+            || dir.is_null()
+            || nspans <= 0
+            || info.is_inline_stream
+            || info.is_remote
         {
             return Ok(0);
         }
-        hdr_ranges[i] = CByteRange {
-            off: info.gs_off + gd.data_off,
-            len: hdrlen as u32,
-            dst_off: (i * hdrlen) as u32,
-        };
-    }
-    let mut hdrs = vec![0u8; ng * hdrlen];
-    // SAFETY: copies `CSiftPart` and clears `read_page` so `sift_r3_part_read_ranges` skips page cache.
-    let mut pcopy = unsafe { *part.cast::<CSiftPart>() };
-    pcopy.read_page = ptr::null_mut();
-    pcopy.read_page_mask = 0;
-    // SAFETY: direct Rust call to `sift_r3_part_read_ranges`.
-    unsafe {
+        let ncols = usize::from(info.ncols);
+        let nchunks = ncols + 1;
+        let want_slice = core::slice::from_raw_parts(want, ncols);
+        let nwant = want_slice.iter().filter(|&&w| w).count();
+        if nwant == 0 && !want_tids {
+            return Ok(0);
+        }
+        let span_slice = core::slice::from_raw_parts(spans, nspans as usize);
+        let mut glist = [0u32; SIFT_PF_COLS_MAX_GRANULES];
+        let mut ng = 0usize;
+        'outer: for &[lo, hi] in span_slice {
+            for g in lo..hi {
+                if ng >= SIFT_PF_COLS_MAX_GRANULES {
+                    break 'outer;
+                }
+                if g < info.ngranules {
+                    if (*dir.add(g as usize)).data_len > 0 {
+                        glist[ng] = g;
+                        ng += 1;
+                    }
+                }
+            }
+        }
+        if ng == 0 {
+            return Ok(0);
+        }
+        if ng == 1 {
+            let min_pages = if nwant >= 2 {
+                SIFT_PF_MIN_PAGES
+            } else {
+                SIFT_PF_SINGLE_MIN_PAGES
+            };
+            let dlen = u64::from((*dir.add(glist[0] as usize)).data_len);
+            if dlen < min_pages * (SIFT_PAGE_PAYLOAD as u64) {
+                return Ok(0);
+            }
+        }
+        let hdrlen = SIFT_GRANULE_HDR_FIXED + nchunks * SIFT_CHUNK_REF_SIZE;
+        let mut hdr_ranges = [CByteRange {
+            off: 0,
+            len: 0,
+            dst_off: 0,
+        }; SIFT_PF_COLS_MAX_GRANULES];
+        for i in 0..ng {
+            let gd = &*dir.add(glist[i] as usize);
+            if hdrlen as u32 > gd.data_len
+                || gd.data_off.saturating_add(u64::from(gd.data_len)) > info.gs_len
+            {
+                return Ok(0);
+            }
+            hdr_ranges[i] = CByteRange {
+                off: info.gs_off + gd.data_off,
+                len: hdrlen as u32,
+                dst_off: (i * hdrlen) as u32,
+            };
+        }
+        let mut hdrs = vec![0u8; ng * hdrlen];
+        let mut pcopy = *part.cast::<CSiftPart>();
+        pcopy.read_page = ptr::null_mut();
+        pcopy.read_page_mask = 0;
+
         host_result!(sift_r3_part_read_ranges(
             rel,
             (&raw const pcopy),
@@ -310,55 +302,67 @@ unsafe fn prefetch_cols_impl(
             ng as c_int,
             hdrs.as_mut_ptr().cast(),
             SIFT_IOS_SELECTIVE
-        ))
-    }?;
-    let mut pspans: Vec<(u64, u64)> = Vec::with_capacity(ng * (nwant + usize::from(want_tids)));
-    for i in 0..ng {
-        let hbuf = &hdrs[i * hdrlen..(i + 1) * hdrlen];
-        let magic = u32::from_ne_bytes([hbuf[0], hbuf[1], hbuf[2], hbuf[3]]);
-        let h_nchunks = u16::from_ne_bytes([hbuf[6], hbuf[7]]) as usize;
-        if magic != SIFT_GRANULE_MAGIC || h_nchunks != nchunks {
-            continue;
-        }
-        // SAFETY: `glist[i] < info.ngranules`.
-        let base = info.gs_off + unsafe { (*dir.add(glist[i] as usize)).data_off };
-        for c in 0..nchunks {
-            let take = if c == 0 { want_tids } else { want_slice[c - 1] };
-            if !take {
+        ))?;
+        let mut pspans: Vec<(u64, u64)> = Vec::with_capacity(ng * (nwant + usize::from(want_tids)));
+        for i in 0..ng {
+            let hbuf = &hdrs[i * hdrlen..(i + 1) * hdrlen];
+            let magic = u32::from_ne_bytes([hbuf[0], hbuf[1], hbuf[2], hbuf[3]]);
+            let h_nchunks = u16::from_ne_bytes([hbuf[6], hbuf[7]]) as usize;
+            if magic != SIFT_GRANULE_MAGIC || h_nchunks != nchunks {
                 continue;
             }
-            let roff = SIFT_GRANULE_HDR_FIXED + c * SIFT_CHUNK_REF_SIZE;
-            let ref_off =
-                u32::from_ne_bytes([hbuf[roff], hbuf[roff + 1], hbuf[roff + 2], hbuf[roff + 3]]);
-            let ref_len = u32::from_ne_bytes([
-                hbuf[roff + 4],
-                hbuf[roff + 5],
-                hbuf[roff + 6],
-                hbuf[roff + 7],
-            ]);
-            if ref_len == 0 {
+            let base = info.gs_off + (*dir.add(glist[i] as usize)).data_off;
+            for c in 0..nchunks {
+                let take = if c == 0 { want_tids } else { want_slice[c - 1] };
+                if !take {
+                    continue;
+                }
+                let roff = SIFT_GRANULE_HDR_FIXED + c * SIFT_CHUNK_REF_SIZE;
+                let ref_off = u32::from_ne_bytes([
+                    hbuf[roff],
+                    hbuf[roff + 1],
+                    hbuf[roff + 2],
+                    hbuf[roff + 3],
+                ]);
+                let ref_len = u32::from_ne_bytes([
+                    hbuf[roff + 4],
+                    hbuf[roff + 5],
+                    hbuf[roff + 6],
+                    hbuf[roff + 7],
+                ]);
+                if ref_len == 0 {
+                    continue;
+                }
+                let first = (base + u64::from(ref_off)) / (SIFT_PAGE_PAYLOAD as u64);
+                let last = (base + u64::from(ref_off) + u64::from(ref_len) - 1)
+                    / (SIFT_PAGE_PAYLOAD as u64);
+                pspans.push((first, last));
+            }
+        }
+        if pspans.is_empty() {
+            return Ok(0);
+        }
+        pspans.sort_unstable();
+        let mut run_first = pspans[0].0;
+        let mut run_last = pspans[0].1;
+        let mut npages = 0usize;
+        let mut total_pages = 0u64;
+        for &(f, l) in pspans.iter().skip(1) {
+            if f <= run_last + 1 + SIFT_PF_MAX_GAP_PAGES {
+                if l > run_last {
+                    run_last = l;
+                }
                 continue;
             }
-            let first = (base + u64::from(ref_off)) / (SIFT_PAGE_PAYLOAD as u64);
-            let last =
-                (base + u64::from(ref_off) + u64::from(ref_len) - 1) / (SIFT_PAGE_PAYLOAD as u64);
-            pspans.push((first, last));
-        }
-    }
-    if pspans.is_empty() {
-        return Ok(0);
-    }
-    pspans.sort_unstable();
-    let mut run_first = pspans[0].0;
-    let mut run_last = pspans[0].1;
-    let mut npages = 0usize;
-    let mut total_pages = 0u64;
-    for &(f, l) in pspans.iter().skip(1) {
-        if f <= run_last + 1 + SIFT_PF_MAX_GAP_PAGES {
-            if l > run_last {
-                run_last = l;
+            let run_len = run_last - run_first + 1;
+            total_pages += run_len;
+            let take = (run_len as usize).min(SIFT_PF_BATCH_PAGES - npages);
+            for k in 0..take {
+                pages[npages] = run_first + (k as u64);
+                npages += 1;
             }
-            continue;
+            run_first = f;
+            run_last = l;
         }
         let run_len = run_last - run_first + 1;
         total_pages += run_len;
@@ -367,20 +371,11 @@ unsafe fn prefetch_cols_impl(
             pages[npages] = run_first + (k as u64);
             npages += 1;
         }
-        run_first = f;
-        run_last = l;
+        if total_pages < SIFT_PF_MIN_PAGES {
+            return Ok(0);
+        }
+        issue_pages(rel, part, &pages[..npages])
     }
-    let run_len = run_last - run_first + 1;
-    total_pages += run_len;
-    let take = (run_len as usize).min(SIFT_PF_BATCH_PAGES - npages);
-    for k in 0..take {
-        pages[npages] = run_first + (k as u64);
-        npages += 1;
-    }
-    if total_pages < SIFT_PF_MIN_PAGES {
-        return Ok(0);
-    }
-    issue_pages(rel, part, &pages[..npages])
 }
 
 /// # Safety

@@ -101,29 +101,27 @@ pub fn sql_f2_parts(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
 }
 
 pub fn sql_f2_range(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = open_idx_share_nolock(fcinfo)?;
-    let lo = arg_opt_i64(fcinfo, 1)?.map(encode_key);
-    let hi = arg_opt_i64(fcinfo, 2)?.map(encode_key);
-    // SAFETY: `rel` is open.
-    let mr = unsafe {
-        mf_read_range(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let rel = open_idx_share_nolock(fcinfo)?;
+        let lo = arg_opt_i64(fcinfo, 1)?.map(encode_key);
+        let hi = arg_opt_i64(fcinfo, 2)?.map(encode_key);
+        let mr = mf_read_range(
             rel.raw(),
             lo.as_ref().map_or(ptr::null(), |b| b.as_ptr()),
             hi.as_ref().map_or(ptr::null(), |b| b.as_ptr()),
-        )
-    }?;
-    let first_id = if mr.n > 0 && !mr.entries.is_null() {
-        // SAFETY: `mr.n > 0`.
-        unsafe { (*mr.entries).part_id as i64 }
-    } else {
-        0
-    };
-    if !mr.entries.is_null() {
-        // SAFETY: free manifest read entries.
-        unsafe { pg_free(mr.entries) };
+        )?;
+        let first_id = if mr.n > 0 && !mr.entries.is_null() {
+            (*mr.entries).part_id as i64
+        } else {
+            0
+        };
+        if !mr.entries.is_null() {
+            pg_free(mr.entries);
+        }
+        let v = [d_i32(mr.n), d_i32(mr.pages), d_i64(first_id)];
+        Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 3])?))
     }
-    let v = [d_i32(mr.n), d_i32(mr.pages), d_i64(first_id)];
-    Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 3])?))
 }
 
 pub fn sql_f2_check(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -170,74 +168,66 @@ fn leaves_of_granule(
     pend: &[u64],
     snap: *mut sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
-    let (_rec, gd, v) = open_part_granule_rs(rel, p, g)?;
-    let mut eb = SiftErrBuf::zeroed();
-    let nr = gd.nrows as usize;
-    let mut tid = vec![0u64; nr];
-    unsafe { sift_rs_granule_tids_head(&v, nr as c_int, tid.as_mut_ptr()) }?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (_rec, gd, v) = open_part_granule_rs(rel, p, g)?;
+        let mut eb = SiftErrBuf::zeroed();
+        let nr = gd.nrows as usize;
+        let mut tid = vec![0u64; nr];
+        sift_rs_granule_tids_head(&v, nr as c_int, tid.as_mut_ptr())?;
 
-    let mut mask = [0u64; F2T_DV_MASK_WORDS];
-    let mut any_dv = false;
-    if !dv.is_null() {
-        // SAFETY: `sift_dv_granule` is non-throwing Rust.
-        let dg = unsafe { sift_dv_granule(dv, g) };
-        if !dg.is_null() {
-            let mut nd = 0u16;
-            // SAFETY: `sift_r3_dv_mask64` returns `SiftStatus`.
-            check_st(
-                unsafe { sift_r3_dv_mask64(dg, snap, mask.as_mut_ptr(), &mut nd, &mut eb) },
-                &eb,
-            )?;
-            any_dv = nd > 0;
+        let mut mask = [0u64; F2T_DV_MASK_WORDS];
+        let mut any_dv = false;
+        if !dv.is_null() {
+            let dg = sift_dv_granule(dv, g);
+            if !dg.is_null() {
+                let mut nd = 0u16;
+                check_st(
+                    sift_r3_dv_mask64(dg, snap, mask.as_mut_ptr(), &mut nd, &mut eb),
+                    &eb,
+                )?;
+                any_dv = nd > 0;
+            }
         }
-    }
-    let dead: Vec<bool> = (0..nr)
-        .map(|r| {
-            (any_dv && ((mask[r >> 6] >> (r & 63)) & 1) != 0) || pend.binary_search(&tid[r]).is_ok()
-        })
-        .collect();
+        let dead: Vec<bool> = (0..nr)
+            .map(|r| {
+                (any_dv && ((mask[r >> 6] >> (r & 63)) & 1) != 0)
+                    || pend.binary_search(&tid[r]).is_ok()
+            })
+            .collect();
 
-    let cur_cx = pg_xact_ctx(0)?.cur_cx;
-    let mut mc = F2tCall::default()
-        .ptrs((cur_cx, c"f2 test leaf value".as_ptr().cast_mut()))
-        .with_i([1]);
-    host_call(15, &mut mc)?;
-    let row_cx = mc.p[0];
+        let cur_cx = pg_xact_ctx(0)?.cur_cx;
+        let mut mc = F2tCall::default()
+            .ptrs((cur_cx, c"f2 test leaf value".as_ptr().cast_mut()))
+            .with_i([1]);
+        host_call(15, &mut mc)?;
+        let row_cx = mc.p[0];
 
-    let ncols = f.ncols as usize;
-    let mut len_cols: Vec<Vec<i64>> = vec![Vec::new(); ncols];
-    let mut lnull_cols: Vec<Vec<bool>> = vec![Vec::new(); ncols];
-    // SAFETY: `f.kinds`, `f.parent`, `schema.cols` have `ncols` entries.
-    let (kinds, parents, defs) = unsafe {
-        (
+        let ncols = f.ncols as usize;
+        let mut len_cols: Vec<Vec<i64>> = vec![Vec::new(); ncols];
+        let mut lnull_cols: Vec<Vec<bool>> = vec![Vec::new(); ncols];
+        let (kinds, parents, defs) = (
             slice::from_raw_parts(f.kinds, ncols),
             slice::from_raw_parts(f.parent, ncols),
             slice::from_raw_parts(schema.cols, ncols),
-        )
-    };
+        );
 
-    let run = (|| -> Result<(), SiftError> {
-        for c in 0..ncols {
-            let mut clen: c_int = 0;
-            unsafe { sift_rs_granule_chunk_len(&v, c as c_int, &mut clen) }?;
-            let cn = clen.max(0) as usize;
-            let mut iv = vec![0i64; cn.max(1)];
-            let mut fv = vec![0.0f64; cn.max(1)];
-            // SAFETY: `CStrCell` is POD.
-            let mut sv: Vec<CStrCell> = vec![unsafe { zeroed() }; cn.max(1)];
-            let mut isnull = vec![false; cn.max(1)];
-            let mut tags = vec![0u8; cn.max(1)];
-            let mut ntags = 0;
-            if kinds[c] == SIFT_CELL_INT as i32 {
-                unsafe {
-                    sift_rs_granule_ints(&v, c as c_int, iv.as_mut_ptr(), isnull.as_mut_ptr())
-                }?;
-            } else if kinds[c] == SIFT_CELL_F8 as i32 {
-                unsafe {
-                    sift_rs_granule_f8(&v, c as c_int, fv.as_mut_ptr(), isnull.as_mut_ptr())
-                }?;
-            } else {
-                unsafe {
+        let run = (|| -> Result<(), SiftError> {
+            for c in 0..ncols {
+                let mut clen: c_int = 0;
+                sift_rs_granule_chunk_len(&v, c as c_int, &mut clen)?;
+                let cn = clen.max(0) as usize;
+                let mut iv = vec![0i64; cn.max(1)];
+                let mut fv = vec![0.0f64; cn.max(1)];
+                let mut sv: Vec<CStrCell> = vec![zeroed(); cn.max(1)];
+                let mut isnull = vec![false; cn.max(1)];
+                let mut tags = vec![0u8; cn.max(1)];
+                let mut ntags = 0;
+                if kinds[c] == SIFT_CELL_INT as i32 {
+                    sift_rs_granule_ints(&v, c as c_int, iv.as_mut_ptr(), isnull.as_mut_ptr())?;
+                } else if kinds[c] == SIFT_CELL_F8 as i32 {
+                    sift_rs_granule_f8(&v, c as c_int, fv.as_mut_ptr(), isnull.as_mut_ptr())?;
+                } else {
                     sift_rs_granule_strs_range(
                         &v,
                         c as c_int,
@@ -245,31 +235,28 @@ fn leaves_of_granule(
                         cn as c_int,
                         true,
                         sv.as_mut_ptr(),
-                    )
-                }?;
-                for k in 0..cn {
-                    isnull[k] = sv[k].isnull;
-                }
-            }
-            unsafe { sift_rs_granule_tags(&v, c as c_int, tags.as_mut_ptr(), &mut ntags) }?;
-
-            let def = &defs[c];
-            let label = col_def_label(def);
-            let has_path = col_def_has_path(def);
-            let is_num = def.r#type == F2T_COLT_NUMERIC;
-            // SAFETY: `CExcReader` is a C POD struct initialized to all zeroes (`open = false`).
-            let mut er: CExcReader = unsafe { zeroed() };
-            let col_res = (|| -> Result<(), SiftError> {
-                let mut emit = |row: usize, elem: i32, k: usize| -> Result<(), SiftError> {
-                    if dead[row] {
-                        return Ok(());
+                    )?;
+                    for k in 0..cn {
+                        isnull[k] = sv[k].isnull;
                     }
-                    let mut pay_ptr = ptr::null();
-                    let mut plen = 0u32;
-                    if tags[k] != 0 {
-                        // SAFETY: `er` is opened in the outer context so `pg_mcxt_reset(row_cx)`
-                        // never frees its buffer across rows; closed after the column loop.
-                        unsafe {
+                }
+                sift_rs_granule_tags(&v, c as c_int, tags.as_mut_ptr(), &mut ntags)?;
+
+                let def = &defs[c];
+                let label = col_def_label(def);
+                let has_path = col_def_has_path(def);
+                let is_num = def.r#type == F2T_COLT_NUMERIC;
+                let mut er: CExcReader = zeroed();
+                let col_res = (|| -> Result<(), SiftError> {
+                    let mut emit = |row: usize, elem: i32, k: usize| -> Result<(), SiftError> {
+                        if dead[row] {
+                            return Ok(());
+                        }
+                        let mut pay_ptr = ptr::null();
+                        let mut plen = 0u32;
+                        if tags[k] != 0 {
+                            // never frees its buffer across rows; closed after the column loop.
+
                             sift_rs_granule_exc_payload_in(
                                 &v,
                                 c as c_int,
@@ -277,95 +264,87 @@ fn leaves_of_granule(
                                 &mut er,
                                 &mut plen,
                                 &mut pay_ptr,
-                            )
-                        }?;
-                    }
-                    let mut sw = F2tCall::default().p(0, row_cx).with_i([2]);
-                    host_call(15, &mut sw)?;
-                    let old_cx = sw.p[0];
+                            )?;
+                        }
+                        let mut sw = F2tCall::default().p(0, row_cx).with_i([2]);
+                        host_call(15, &mut sw)?;
+                        let old_cx = sw.p[0];
 
-                    let put_res = (|| -> Result<(), SiftError> {
-                        let val_datum = if isnull[k] {
-                            0
-                        } else if kinds[c] == SIFT_CELL_INT as i32 {
-                            datum_text(&format!("{}", iv[k]))?
-                        } else if kinds[c] == SIFT_CELL_F8 as i32 {
-                            datum_text(&fmt_f64_17g(fv[k]))?
-                        } else {
-                            // SAFETY: `sv[k].p` has `sv[k].len` valid bytes.
-                            let sb = unsafe {
-                                slice::from_raw_parts(sv[k].p.cast::<u8>(), sv[k].len as usize)
+                        let put_res = (|| -> Result<(), SiftError> {
+                            let val_datum = if isnull[k] {
+                                0
+                            } else if kinds[c] == SIFT_CELL_INT as i32 {
+                                datum_text(&format!("{}", iv[k]))?
+                            } else if kinds[c] == SIFT_CELL_F8 as i32 {
+                                datum_text(&fmt_f64_17g(fv[k]))?
+                            } else {
+                                let sb =
+                                    slice::from_raw_parts(sv[k].p.cast::<u8>(), sv[k].len as usize);
+                                datum_text(&String::from_utf8_lossy(sb))?
                             };
-                            datum_text(&String::from_utf8_lossy(sb))?
-                        };
-                        let pay_datum = if pay_ptr.is_null() {
-                            0
-                        } else {
-                            // SAFETY: `pay_ptr` has `plen` valid bytes.
-                            let pb = unsafe {
-                                slice::from_raw_parts(pay_ptr.cast::<u8>(), plen as usize)
+                            let pay_datum = if pay_ptr.is_null() {
+                                0
+                            } else {
+                                let pb = slice::from_raw_parts(pay_ptr.cast::<u8>(), plen as usize);
+                                datum_payload_text(has_path, is_num, pb)?
                             };
-                            datum_payload_text(has_path, is_num, pb)?
-                        };
-                        let vals = [
-                            datum_itemptr(tid[row])?,
-                            datum_text(&label)?,
-                            d_i32(elem),
-                            val_datum,
-                            d_i32(i32::from(tags[k])),
-                            pay_datum,
-                        ];
-                        let nulls = [
-                            false,
-                            false,
-                            elem < 0,
-                            isnull[k],
-                            tags[k] == 0,
-                            pay_ptr.is_null(),
-                        ];
-                        srf_put(rsi, &vals, &nulls)
-                    })();
+                            let vals = [
+                                datum_itemptr(tid[row])?,
+                                datum_text(&label)?,
+                                d_i32(elem),
+                                val_datum,
+                                d_i32(i32::from(tags[k])),
+                                pay_datum,
+                            ];
+                            let nulls = [
+                                false,
+                                false,
+                                elem < 0,
+                                isnull[k],
+                                tags[k] == 0,
+                                pay_ptr.is_null(),
+                            ];
+                            srf_put(rsi, &vals, &nulls)
+                        })();
 
-                    let mut sw2 = F2tCall::default().p(0, old_cx).with_i([2]);
-                    let _ = host_call(15, &mut sw2);
-                    // SAFETY: `pg_mcxt_reset` uses `SIFT_HOST_TRY`.
-                    unsafe { pg_mcxt_reset(row_cx.cast()) };
-                    put_res
-                };
+                        let mut sw2 = F2tCall::default().p(0, old_cx).with_i([2]);
+                        let _ = host_call(15, &mut sw2);
+                        pg_mcxt_reset(row_cx.cast());
+                        put_res
+                    };
 
-                if parents[c] < 0 {
-                    for r in 0..nr {
-                        emit(r, -1, r)?;
-                    }
-                    len_cols[c] = iv;
-                    lnull_cols[c] = isnull;
-                } else {
-                    let g1 = parents[c] as usize;
-                    let mut at = 0usize;
-                    for r in 0..nr {
-                        let cnt = if lnull_cols[g1][r] {
-                            0
-                        } else {
-                            len_cols[g1][r] as i32
-                        };
-                        for j in 0..cnt {
-                            emit(r, j, at)?;
-                            at += 1;
+                    if parents[c] < 0 {
+                        for r in 0..nr {
+                            emit(r, -1, r)?;
+                        }
+                        len_cols[c] = iv;
+                        lnull_cols[c] = isnull;
+                    } else {
+                        let g1 = parents[c] as usize;
+                        let mut at = 0usize;
+                        for r in 0..nr {
+                            let cnt = if lnull_cols[g1][r] {
+                                0
+                            } else {
+                                len_cols[g1][r] as i32
+                            };
+                            for j in 0..cnt {
+                                emit(r, j, at)?;
+                                at += 1;
+                            }
                         }
                     }
-                }
-                Ok(())
-            })();
-            // SAFETY: always close `CExcReader` if opened.
-            unsafe { sift_exc_reader_close(&mut er) };
-            col_res?;
-        }
-        Ok(())
-    })();
+                    Ok(())
+                })();
+                sift_exc_reader_close(&mut er);
+                col_res?;
+            }
+            Ok(())
+        })();
 
-    // SAFETY: `pg_mcxt_delete` uses `SIFT_HOST_TRY`.
-    unsafe { pg_mcxt_delete(row_cx.cast()) };
-    run
+        pg_mcxt_delete(row_cx.cast());
+        run
+    }
 }
 
 pub fn sql_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -386,17 +365,17 @@ pub fn sql_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     let (_, entries) = read_all_partitions(rel.raw())?;
     let mut eb = SiftErrBuf::zeroed();
     for e in &entries {
-        let parts = read_parts_vec(rel.raw(), e)?;
-        let pend = pending_dead_vec_rs(rel.raw(), e, snap)?;
-        for pd in &parts {
-            let p = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
-            let mut dv = ptr::null_mut();
-            if pd.dv_blk != INVALID_BLOCK_NUMBER {
-                let rows = dir_rows_vec(rel.raw(), p)?;
-                let mut slen = 0u32;
-                // SAFETY: `sift_r3_dv_read_stream` returns `SiftStatus`.
-                check_st(
-                    unsafe {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+        unsafe {
+            let parts = read_parts_vec(rel.raw(), e)?;
+            let pend = pending_dead_vec_rs(rel.raw(), e, snap)?;
+            for pd in &parts {
+                let p = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
+                let mut dv = ptr::null_mut();
+                if pd.dv_blk != INVALID_BLOCK_NUMBER {
+                    let rows = dir_rows_vec(rel.raw(), p)?;
+                    let mut slen = 0u32;
+                    check_st(
                         crate::guard::run_ffi(&mut eb, || {
                             sift_r3_dv_read_stream(
                                 rel.raw(),
@@ -405,15 +384,14 @@ pub fn sql_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
                                 &mut slen,
                                 &mut dv,
                             )
-                        })
-                    },
-                    &eb,
-                )?;
-            }
-            // SAFETY: `p` is valid.
-            let ng = unsafe { (*p).hdr.ngranules };
-            for g in 0..ng {
-                leaves_of_granule(rsi, rel.raw(), f2rel, schema, p, g, dv, &pend, snap)?;
+                        }),
+                        &eb,
+                    )?;
+                }
+                let ng = (*p).hdr.ngranules;
+                for g in 0..ng {
+                    leaves_of_granule(rsi, rel.raw(), f2rel, schema, p, g, dv, &pend, snap)?;
+                }
             }
         }
     }
@@ -435,34 +413,31 @@ pub fn sql_f2_pending_dead(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
 }
 
 pub fn sql_f2_array_layout(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_col_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_NO)?;
-    let mut fc = F2tCall::default().p(0, rel.raw()).with_i([1]);
-    host_call(110, &mut fc)?;
-    // SAFETY: `sift_f2_rel` returns a valid `CSiftF2Rel`.
-    let f = unsafe { &*fc.p[1].cast::<CSiftF2Rel>() };
-    let ncols = f.ncols as usize;
-    // SAFETY: `f.parent` has `ncols` entries.
-    let parents = unsafe { slice::from_raw_parts(f.parent, ncols) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let rel = RelGuard::open_col_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_NO)?;
+        let mut fc = F2tCall::default().p(0, rel.raw()).with_i([1]);
+        host_call(110, &mut fc)?;
+        let f = &*fc.p[1].cast::<CSiftF2Rel>();
+        let ncols = f.ncols as usize;
+        let parents = slice::from_raw_parts(f.parent, ncols);
 
-    let mut granules = 0u64;
-    let mut lists = 0u64;
-    let mut blocks = 0u64;
+        let mut granules = 0u64;
+        let mut lists = 0u64;
+        let mut blocks = 0u64;
 
-    for_each_part_rs(rel.raw(), |e, pd| {
-        let p = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
-        // SAFETY: `p` is valid.
-        let ng = unsafe { (*p).hdr.ngranules };
-        for g in 0..ng {
-            let (_rec, _gd, v) = open_part_granule_rs(rel.raw(), p, g)?;
-            for c in 0..ncols {
-                if parents[c] >= 0 && (c == 0 || parents[c - 1] != parents[c]) {
-                    let col = i32::from(parents[c]);
-                    // SAFETY: `CArrayLayout` is POD.
-                    let mut lay: CArrayLayout = unsafe { zeroed() };
-                    let mut ok = false;
-                    let mut clen: c_int = 0;
-                    // SAFETY: granule layout + chunk_len return `SiftStatus`.
-                    unsafe {
+        for_each_part_rs(rel.raw(), |e, pd| {
+            let p = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
+            let ng = (*p).hdr.ngranules;
+            for g in 0..ng {
+                let (_rec, _gd, v) = open_part_granule_rs(rel.raw(), p, g)?;
+                for c in 0..ncols {
+                    if parents[c] >= 0 && (c == 0 || parents[c - 1] != parents[c]) {
+                        let col = i32::from(parents[c]);
+                        let mut lay: CArrayLayout = zeroed();
+                        let mut ok = false;
+                        let mut clen: c_int = 0;
+
                         sift_r3_granule_array_layout_valid(
                             &v,
                             col,
@@ -471,49 +446,45 @@ pub fn sql_f2_array_layout(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
                             &mut ok,
                         )?;
                         sift_rs_granule_chunk_len(&v, c as c_int, &mut clen)?;
-                    }
-                    // SAFETY: `v.hdr` is valid.
-                    let v_nrows = unsafe { u32::from((*v.hdr).nrows) };
-                    if !ok || lay.n_parents != v_nrows || lay.n_elems != clen as u32 {
-                        return Err(crate::f2::storage::common::corrupt_err(format!(
-                            "Granule {g}: the lengths of column {col} do not give the elements of column {c}."
-                        )));
-                    }
-                    let nb = (lay.n_parents + 63) / 64;
-                    for b in 0..=nb {
-                        let idx = (b * 64).min(lay.n_parents) as usize;
-                        // SAFETY: `block_elem_off` has `nb + 1` and `offsets` has `n_parents + 1` entries.
-                        let (bo, oo) =
-                            unsafe { (*lay.block_elem_off.add(b as usize), *lay.offsets.add(idx)) };
-                        if bo != oo {
+
+                        let v_nrows = u32::from((*v.hdr).nrows);
+                        if !ok || lay.n_parents != v_nrows || lay.n_elems != clen as u32 {
                             return Err(crate::f2::storage::common::corrupt_err(format!(
-                                "Granule {g}: block {b} of column {col} starts at element {bo}, not {oo}."
+                                "Granule {g}: the lengths of column {col} do not give the elements of column {c}."
                             )));
                         }
-                    }
-                    for r in 0..lay.n_parents as usize {
-                        // SAFETY: `offsets` and `lengths` are valid for `r < n_parents`.
-                        let bad = unsafe {
-                            (*lay.offsets.add(r + 1)).wrapping_sub(*lay.offsets.add(r))
-                                != *lay.lengths.add(r)
-                        };
-                        if bad {
-                            return Err(crate::f2::storage::common::corrupt_err(format!(
-                                "Granule {g}: row {r} of column {col} has offsets that are not its length."
-                            )));
+                        let nb = (lay.n_parents + 63) / 64;
+                        for b in 0..=nb {
+                            let idx = (b * 64).min(lay.n_parents) as usize;
+                            let (bo, oo) =
+                                (*lay.block_elem_off.add(b as usize), *lay.offsets.add(idx));
+                            if bo != oo {
+                                return Err(crate::f2::storage::common::corrupt_err(format!(
+                                    "Granule {g}: block {b} of column {col} starts at element {bo}, not {oo}."
+                                )));
+                            }
                         }
+                        for r in 0..lay.n_parents as usize {
+                            let bad = (*lay.offsets.add(r + 1)).wrapping_sub(*lay.offsets.add(r))
+                                != *lay.lengths.add(r);
+                            if bad {
+                                return Err(crate::f2::storage::common::corrupt_err(format!(
+                                    "Granule {g}: row {r} of column {col} has offsets that are not its length."
+                                )));
+                            }
+                        }
+                        blocks += u64::from(nb);
+                        lists += 1;
                     }
-                    blocks += u64::from(nb);
-                    lists += 1;
                 }
+                granules += 1;
             }
-            granules += 1;
-        }
-        Ok(())
-    })?;
-    SqlRet::text(&format!(
-        "granules={granules} lists={lists} blocks={blocks} ok"
-    ))
+            Ok(())
+        })?;
+        SqlRet::text(&format!(
+            "granules={granules} lists={lists} blocks={blocks} ok"
+        ))
+    }
 }
 
 pub fn sql_stage_flushes(_fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {

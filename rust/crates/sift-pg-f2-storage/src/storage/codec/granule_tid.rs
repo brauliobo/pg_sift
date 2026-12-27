@@ -40,42 +40,40 @@ pub(crate) unsafe fn sift_rs_chunk_put_tids(
     out_len: &mut usize,
     out_cap: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    let tids = if n <= 0 || tid.is_null() {
-        &[]
-    } else {
-        // SAFETY: caller guarantees `tid` holds `n` readable u64s.
-        unsafe { slice::from_raw_parts(tid, n as usize) }
-    };
-    let mut r = if cref.is_null() {
-        ChunkRef::default()
-    } else {
-        // SAFETY: caller guarantees `cref` is readable/writable.
-        let c = unsafe { *cref };
-        ChunkRef {
-            off: c.off,
-            len: c.len,
-            enc: c.enc,
-            flags: c.flags,
-            nnonnull: c.nnonnull,
-        }
-    };
-    let opt = ChunkOpts {
-        tier: tier_from_c(tier),
-        alg: match alg {
-            1 => Some(CcAlg::Lz4),
-            2 => Some(CcAlg::Zstd),
-            _ => None,
-        },
-        dict: None,
-        fsst: None,
-        framed,
-        framed_large,
-    };
-    let mut buf = Vec::new();
-    encode_tids(&mut buf, tids, &mut r, &opt, &CAbiHost)?;
-    if !cref.is_null() {
-        // SAFETY: caller guarantees `cref` is writable.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let tids = if n <= 0 || tid.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(tid, n as usize)
+        };
+        let mut r = if cref.is_null() {
+            ChunkRef::default()
+        } else {
+            let c = *cref;
+            ChunkRef {
+                off: c.off,
+                len: c.len,
+                enc: c.enc,
+                flags: c.flags,
+                nnonnull: c.nnonnull,
+            }
+        };
+        let opt = ChunkOpts {
+            tier: tier_from_c(tier),
+            alg: match alg {
+                1 => Some(CcAlg::Lz4),
+                2 => Some(CcAlg::Zstd),
+                _ => None,
+            },
+            dict: None,
+            fsst: None,
+            framed,
+            framed_large,
+        };
+        let mut buf = Vec::new();
+        encode_tids(&mut buf, tids, &mut r, &opt, &CAbiHost)?;
+        if !cref.is_null() {
             *cref = CSiftChunkRef {
                 off: r.off,
                 len: r.len,
@@ -84,10 +82,9 @@ pub(crate) unsafe fn sift_rs_chunk_put_tids(
                 nnonnull: r.nnonnull,
             };
         }
+        export_vec_buf(buf, out_ptr, out_len, out_cap);
+        Ok(())
     }
-    // SAFETY: caller guarantees `out_*` are writable.
-    unsafe { export_vec_buf(buf, out_ptr, out_len, out_cap) };
-    Ok(())
 }
 
 /// Decodes the first `w` TIDs of a `SIFT_CENC_TID_BLOCK` chunk body (`sift_chunk_tids_head`).
@@ -103,22 +100,21 @@ pub(crate) unsafe fn sift_rs_chunk_tids_head(
     out: *mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if w <= 0 {
-            return Ok(());
-        }
-        if body.is_null() || out.is_null() || n < 0 {
-            return Err(corrupt_data("null _tid chunk body or output"));
-        }
-        // SAFETY: caller guarantees `body` holds `body_len` readable bytes.
-        // SAFETY: caller guarantees `out` holds `w` writable u64s.
-        let (raw, dst) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            if w <= 0 {
+                return Ok(());
+            }
+            if body.is_null() || out.is_null() || n < 0 {
+                return Err(corrupt_data("null _tid chunk body or output"));
+            }
+            let (raw, dst) = (
                 slice::from_raw_parts(body, body_len as usize),
                 slice::from_raw_parts_mut(out, w as usize),
-            )
+            );
+            decode_tids_head(enc, raw, n as usize, w as usize, dst, &CAbiHost)
         };
-        decode_tids_head(enc, raw, n as usize, w as usize, dst, &CAbiHost)
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        crate::guard::run_ffi(err, _f)
+    }
 }

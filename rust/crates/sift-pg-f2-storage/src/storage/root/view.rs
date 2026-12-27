@@ -224,7 +224,7 @@ fn cc_cap32(n: c_int) -> usize {
 }
 
 #[inline]
-unsafe fn col_def_has_path(d: &CSiftColDefView) -> bool {
+fn col_def_has_path(d: &CSiftColDefView) -> bool {
     // SAFETY: `d.path` is null or a valid NUL-terminated C string.
     !d.path.is_null() && unsafe { *d.path != 0 }
 }
@@ -293,12 +293,13 @@ unsafe fn strs_view(
     codes: bool,
     cv: &mut CColView,
 ) {
-    let nu = n.max(0) as usize;
-    if codes {
-        let cap = cc_cap32(n);
-        let dc_bytes = (cap * size_of::<u32>()).max(nu * size_of::<u32>() + SIFT_VEC_PAD);
-        // SAFETY: arena-safe allocation; zero live `Drop` locals.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nu = n.max(0) as usize;
+        if codes {
+            let cap = cc_cap32(n);
+            let dc_bytes = (cap * size_of::<u32>()).max(nu * size_of::<u32>() + SIFT_VEC_PAD);
+
             let dc = sift_alloc(dc_bytes).cast::<u32>();
             let d = sift_alloc(size_of::<CGranuleDict>()).cast::<CGranuleDict>();
             if sift_granule_str_codes_cap(v, c, dc, cap as u32, nl, d) {
@@ -310,27 +311,26 @@ unsafe fn strs_view(
             sift_free(dc.cast::<c_void>());
             sift_free(d.cast::<c_void>());
         }
-    }
-    #[cfg(feature = "testing")]
-    // SAFETY: test counter increment.
-    unsafe {
-        sift_exec_dict_stats.str_view_allocs = sift_exec_dict_stats.str_view_allocs.wrapping_add(1);
-    }
-    // SAFETY: arena-safe allocations and string decode; zero live `Drop` locals.
-    unsafe {
-        let sp = sift_alloc(nu * size_of::<*const c_char>()).cast::<*const c_char>();
-        let sl = sift_alloc(nu * size_of::<u32>()).cast::<u32>();
-        let sc = sift_alloc(nu * size_of::<CStrCell>()).cast::<CStrCell>();
-        if memo.is_null() || !sift_cfstr_memo_strs_in(memo, v, c, ptr::null(), n as u16, sc) {
-            sift_granule_strs(v, c, sc);
+        #[cfg(feature = "testing")]
+        {
+            sift_exec_dict_stats.str_view_allocs =
+                sift_exec_dict_stats.str_view_allocs.wrapping_add(1);
         }
-        for (r, &cell) in sift_pg_base::guard::opt_slice(sc, nu).iter().enumerate() {
-            *sp.add(r) = cell.p;
-            *sl.add(r) = cell.len;
-            *nl.add(r) = cell.isnull;
+        {
+            let sp = sift_alloc(nu * size_of::<*const c_char>()).cast::<*const c_char>();
+            let sl = sift_alloc(nu * size_of::<u32>()).cast::<u32>();
+            let sc = sift_alloc(nu * size_of::<CStrCell>()).cast::<CStrCell>();
+            if memo.is_null() || !sift_cfstr_memo_strs_in(memo, v, c, ptr::null(), n as u16, sc) {
+                sift_granule_strs(v, c, sc);
+            }
+            for (r, &cell) in sift_pg_base::guard::opt_slice(sc, nu).iter().enumerate() {
+                *sp.add(r) = cell.p;
+                *sl.add(r) = cell.len;
+                *nl.add(r) = cell.isnull;
+            }
+            cv.s = sp.cast_const();
+            cv.slen = sl.cast_const();
         }
-        cv.s = sp.cast_const();
-        cv.slen = sl.cast_const();
     }
 }
 

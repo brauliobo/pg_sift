@@ -143,9 +143,7 @@ pub unsafe fn sift_r3_f2_build_use_ranges(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_build_use_range_out(bs: *mut HostF2Build, out: *mut CBuildRangeOut) {
     // SAFETY: `bs` is a valid `SiftF2Build`.
-    unsafe {
-        *CBuildPtr(bs.cast()).range_out() = out;
-    }
+    unsafe { *CBuildPtr(bs.cast()).range_out() = out };
 }
 
 /// # Safety

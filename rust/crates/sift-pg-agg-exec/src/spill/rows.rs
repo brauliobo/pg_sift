@@ -191,9 +191,7 @@ unsafe fn row_write(
                 ptr::null_mut()
             };
             crate::shared::externs::sift_cpg_mcxt_switch(old);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             if stg.is_null() {
                 sift_host_buffile_close(f);
                 return SiftStatus::ErrOom;

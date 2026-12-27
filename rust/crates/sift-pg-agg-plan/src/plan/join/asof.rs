@@ -132,29 +132,28 @@ pub unsafe fn sift_rs_asof_probe_step(
     hit_out: &mut CSiftAsofHit,
     retain_tag_out: &mut u64,
 ) -> c_int {
-    // SAFETY: `s_ptr`, `hit_out`, `retain_tag_out`, and batch arrays for `s.b.n` are valid.
-    let (s, out, retain_out) = unsafe { (&mut *s_ptr, &mut *hit_out, &mut *retain_tag_out) };
-    let n = s.b.n as usize;
-    let words = s.b.n.div_ceil(64) as usize;
-    // SAFETY: `s.b` arrays hold `n` elements and bitmaps hold `words` words when non-null.
-    let (dk, dt, dtag, kv, tv) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (s, out, retain_out) = (&mut *s_ptr, &mut *hit_out, &mut *retain_tag_out);
+        let n = s.b.n as usize;
+        let words = s.b.n.div_ceil(64) as usize;
+        let (dk, dt, dtag, kv, tv) = (
             c_slice(s.b.key, n),
             c_slice(s.b.ts, n),
             c_slice(s.b.tag, n),
             opt_slice(s.b.key_valid, words),
             opt_slice(s.b.ts_valid, words),
-        )
-    };
-    let mut cur = s.cursor();
-    let (rc, hit, tag) = asof_probe_step(&mut cur, dk, dt, dtag, kv, tv, key, ts);
-    s.apply_cursor(cur);
-    if rc == SIFT_ASOF_ACT_NEED_RETAIN {
-        *retain_out = tag;
-    } else if rc == SIFT_ASOF_ACT_DONE {
-        *out = hit;
+        );
+        let mut cur = s.cursor();
+        let (rc, hit, tag) = asof_probe_step(&mut cur, dk, dt, dtag, kv, tv, key, ts);
+        s.apply_cursor(cur);
+        if rc == SIFT_ASOF_ACT_NEED_RETAIN {
+            *retain_out = tag;
+        } else if rc == SIFT_ASOF_ACT_DONE {
+            *out = hit;
+        }
+        rc
     }
-    rc
 }
 
 /// Returns pointer to `SiftAsofStats` inside `s` (`pub` — called by `join::asof_exec`).
@@ -182,14 +181,13 @@ pub unsafe extern "C" fn sift_asof_match_arrays(
     ts_valid: *const u64,
     hits: *mut CSiftAsofHit,
 ) {
-    // SAFETY: `dim_ptr` and all input/output slices are valid for `dim.n` and `nfact`.
-    let dim = unsafe { &*dim_ptr };
-    let dn = dim.n as usize;
-    let nf = nfact as usize;
-    let fwords = nfact.div_ceil(64) as usize;
-    // SAFETY: caller guarantees valid slices for `dn` / `nf` elements.
-    let (dim_keys, dim_ts, dim_tags, fk, ft, kv, tv, hits_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let dim = &*dim_ptr;
+        let dn = dim.n as usize;
+        let nf = nfact as usize;
+        let fwords = nfact.div_ceil(64) as usize;
+        let (dim_keys, dim_ts, dim_tags, fk, ft, kv, tv, hits_s) = (
             c_slice(dim.key, dn),
             c_slice(dim.ts, dn),
             c_slice(dim.tag, dn),
@@ -198,7 +196,7 @@ pub unsafe extern "C" fn sift_asof_match_arrays(
             opt_slice(key_valid, fwords),
             opt_slice(ts_valid, fwords),
             c_slice_mut(hits, nf),
-        )
-    };
-    asof_match_arrays(spec, dim_keys, dim_ts, dim_tags, fk, ft, kv, tv, hits_s);
+        );
+        asof_match_arrays(spec, dim_keys, dim_ts, dim_tags, fk, ft, kv, tv, hits_s);
+    }
 }

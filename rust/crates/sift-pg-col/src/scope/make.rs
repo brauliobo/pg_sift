@@ -312,58 +312,56 @@ pub unsafe fn sift_rs_scope_journal_drop_unused() -> Result<(), SiftError> {
 /// # Safety
 /// `eb` must be valid.
 pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
-    let mut raw = ptr::null_mut();
-    let mut n = 0u32;
-    unsafe { sift_rs_f2b_pending_journal_list(&mut raw, &mut n) }?;
-    if n == 0 {
-        return Ok(());
-    }
-    let nu = n as usize;
-    let raw_vec = unsafe { core::slice::from_raw_parts(raw, nu) }.to_vec();
-    unsafe { sift_cpg_pfree(raw.cast()) };
-    let mut heaps = vec![0u32; nu];
-    for (i, &oid) in raw_vec.iter().enumerate() {
-        let ic_heap: u32 =
-            sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut raw = ptr::null_mut();
+        let mut n = 0u32;
+        sift_rs_f2b_pending_journal_list(&mut raw, &mut n)?;
+        if n == 0 {
+            return Ok(());
+        }
+        let nu = n as usize;
+        let raw_vec = core::slice::from_raw_parts(raw, nu).to_vec();
+        sift_cpg_pfree(raw.cast());
+        let mut heaps = vec![0u32; nu];
+        for (i, &oid) in raw_vec.iter().enumerate() {
+            let ic_heap: u32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| {
                 super::ffi::sift_sc_index_heap(oid, false, output, eb)
             })?;
-        heaps[i] = ic_heap;
-    }
-    let mut sorted = vec![0u32; nu];
-    let mut gheaps = vec![0u32; nu];
-    let mut gstarts = vec![0u32; nu + 1];
-    let ngroups = unsafe {
-        sift_rs_f2b_group_journals_by_heap(
+            heaps[i] = ic_heap;
+        }
+        let mut sorted = vec![0u32; nu];
+        let mut gheaps = vec![0u32; nu];
+        let mut gstarts = vec![0u32; nu + 1];
+        let ngroups = sift_rs_f2b_group_journals_by_heap(
             raw_vec.as_ptr(),
             heaps.as_ptr(),
             n,
             sorted.as_mut_ptr(),
             gheaps.as_mut_ptr(),
             gstarts.as_mut_ptr(),
-        )
-    } as usize;
-    let mut limit = 0u32;
-    for g in 0..ngroups {
-        let s = gstarts[g] as usize;
-        let e = gstarts[g + 1] as usize;
-        unsafe {
+        ) as usize;
+        let mut limit = 0u32;
+        for g in 0..ngroups {
+            let s = gstarts[g] as usize;
+            let e = gstarts[g + 1] as usize;
+
             host_result!(super::ffi::sift_sc_validate_group(
                 gheaps[g],
                 &mut limit,
                 sorted[s..e].as_ptr(),
                 (e - s) as i32
-            ))
-        }?;
-    }
-    unsafe {
+            ))?;
+        }
+
         sift_pg_base::host_result!(super::ffi::sift_sc_validate_finish(
             limit,
             sorted.as_ptr(),
             sorted.len() as i32
-        ))
-    }?;
-    sift_rs_f2b_pending_journal_clear();
-    Ok(())
+        ))?;
+        sift_rs_f2b_pending_journal_clear();
+        Ok(())
+    }
 }
 
 /// `sift_scope_journal_alter` in Rust.

@@ -350,50 +350,46 @@ pub(crate) unsafe fn card_shm_load_impl(
     sampled: *mut CSiftPlanCardPart,
     nsampled: &mut c_int,
 ) -> *mut c_void {
-    // SAFETY: attaches DSM.
-    let shm_ptr = unsafe { card_shm_get(rel) };
-    if shm_ptr.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `shm_ptr` and `key` are valid.
-    let shm = unsafe { &*shm_ptr };
-    let idx = card_shm_find_slot(shm, key_ref, false);
-    if idx < 0 {
-        return ptr::null_mut();
-    }
-    let sl = &shm.slots[idx as usize];
-    let s1 = sl.seq.load(Ordering::Acquire);
-    if s1 == 0 || (s1 & 1) != 0 {
-        return ptr::null_mut();
-    }
-    let mut copy = Box::<CardShmData>::new_uninit();
-    // SAFETY: seqlock snapshot copy validated before reading any field.
-    let k = unsafe { ptr::read_volatile(&raw const sl.key) };
-    // SAFETY: byte copy of shared struct into heap buffer; torn reads rejected by seq check below.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let shm_ptr = card_shm_get(rel);
+        if shm_ptr.is_null() {
+            return ptr::null_mut();
+        }
+        let shm = &*shm_ptr;
+        let idx = card_shm_find_slot(shm, key_ref, false);
+        if idx < 0 {
+            return ptr::null_mut();
+        }
+        let sl = &shm.slots[idx as usize];
+        let s1 = sl.seq.load(Ordering::Acquire);
+        if s1 == 0 || (s1 & 1) != 0 {
+            return ptr::null_mut();
+        }
+        let mut copy = Box::<CardShmData>::new_uninit();
+        let k = ptr::read_volatile(&raw const sl.key);
+
         ptr::copy_nonoverlapping(
             (&raw const sl.data).cast::<u8>(),
             copy.as_mut_ptr().cast::<u8>(),
             size_of::<CardShmData>(),
         );
-    }
-    fence(Ordering::Acquire);
-    if sl.seq.load(Ordering::Relaxed) != s1 || !card_shm_key_eq(&k, key_ref) {
-        return ptr::null_mut();
-    }
-    // SAFETY: seqlock sequence matched (even, unchanged), so `copy` is a consistent initialized snapshot.
-    let copy = unsafe { copy.assume_init() };
-    if (copy.ncols as usize) > CARD_SHM_MAX_COLS
-        || (copy.nparts as usize) > CARD_SHM_MAX_PARTS
-        || (copy.n_sample as usize) > SIFT_CARD_SAMPLE_GRANULES
-    {
-        return ptr::null_mut();
-    }
 
-    let n_joints = copy.n_joints.min(SIFT_CARD_JOINT_MAX as u32);
-    let mut imp = CCardShmViewImport::default();
-    // SAFETY: allocates `F2CardView` in `card_cx`.
-    unsafe {
+        fence(Ordering::Acquire);
+        if sl.seq.load(Ordering::Relaxed) != s1 || !card_shm_key_eq(&k, key_ref) {
+            return ptr::null_mut();
+        }
+        let copy = copy.assume_init();
+        if (copy.ncols as usize) > CARD_SHM_MAX_COLS
+            || (copy.nparts as usize) > CARD_SHM_MAX_PARTS
+            || (copy.n_sample as usize) > SIFT_CARD_SAMPLE_GRANULES
+        {
+            return ptr::null_mut();
+        }
+
+        let n_joints = copy.n_joints.min(SIFT_CARD_JOINT_MAX as u32);
+        let mut imp = CCardShmViewImport::default();
+
         sift_f2e_pg_card_shm_alloc_view(
             rel,
             card_cx,
@@ -414,12 +410,11 @@ pub(crate) unsafe fn card_shm_load_impl(
             &mut imp,
             SiftErrBuf::uninit_header().as_mut_ptr(),
         );
-    }
-    if imp.view.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: copies validated arrays into `imp` buffers owned by `card_cx`.
-    unsafe {
+
+        if imp.view.is_null() {
+            return ptr::null_mut();
+        }
+
         if n_joints > 0 && !imp.joints.is_null() {
             ptr::copy_nonoverlapping(copy.joints.as_ptr(), imp.joints, n_joints as usize);
         }
@@ -454,8 +449,9 @@ pub(crate) unsafe fn card_shm_load_impl(
         if ns > 0 {
             ptr::copy_nonoverlapping(copy.sampled.as_ptr(), sampled, ns as usize);
         }
+
+        imp.view
     }
-    imp.view
 }
 
 /// Store a planner card view snapshot into shared memory.
@@ -469,52 +465,50 @@ pub(crate) unsafe fn card_shm_store_impl(
     sampled: *const CSiftPlanCardPart,
     nsampled: c_int,
 ) {
-    // SAFETY: attaches DSM.
-    let shm_ptr = unsafe { card_shm_get(rel) };
-    if shm_ptr.is_null() {
-        return;
-    }
-    let mut exp = CCardShmViewExport::default();
-    // SAFETY: extracts `F2CardView` fields.
-    unsafe { sift_f2e_pg_card_shm_export_view(fv, &mut exp) };
-    if (exp.ncols as usize) > CARD_SHM_MAX_COLS
-        || (exp.nparts as usize) > CARD_SHM_MAX_PARTS
-        || (exp.n_sample as usize) > SIFT_CARD_SAMPLE_GRANULES
-    {
-        return;
-    }
-    // SAFETY: `shm_ptr` and `key` are valid.
-    let shm = unsafe { &mut *shm_ptr };
-    let idx = card_shm_find_slot(shm, key_ref, true) as usize;
-    let sl = &mut shm.slots[idx];
-    let s = sl.seq.load(Ordering::Relaxed);
-    if (s & 1) != 0
-        || sl
-            .seq
-            .compare_exchange(s, s.wrapping_add(1), Ordering::AcqRel, Ordering::Relaxed)
-            .is_err()
-    {
-        return;
-    }
-    fence(Ordering::Release);
-    sl.key = *key_ref;
-    sl.data.total_live_rows = exp.total_live_rows;
-    sl.data.total_granules = exp.total_granules;
-    sl.data.total_bytes = exp.total_bytes;
-    sl.data.represented_rows = exp.represented_rows;
-    sl.data.ncols = exp.ncols;
-    sl.data.nparts = exp.nparts;
-    sl.data.nfiles = exp.nfiles;
-    sl.data.n_sample = exp.n_sample;
-    sl.data.nchosen = exp.nchosen;
-    sl.data.granules = exp.granules;
-    sl.data.stride = exp.stride;
-    sl.data.nsampled = nsampled.clamp(0, SIFT_AGG_CARD_PARTS as c_int);
-    sl.data.all_parts = exp.all_parts;
-    sl.data.n_zcols = 0;
-    sl.data.n_joints = exp.n_joints.min(SIFT_CARD_JOINT_MAX as u32);
-    // SAFETY: copies bounded slices from `exp` and `sampled`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let shm_ptr = card_shm_get(rel);
+        if shm_ptr.is_null() {
+            return;
+        }
+        let mut exp = CCardShmViewExport::default();
+        sift_f2e_pg_card_shm_export_view(fv, &mut exp);
+        if (exp.ncols as usize) > CARD_SHM_MAX_COLS
+            || (exp.nparts as usize) > CARD_SHM_MAX_PARTS
+            || (exp.n_sample as usize) > SIFT_CARD_SAMPLE_GRANULES
+        {
+            return;
+        }
+        let shm = &mut *shm_ptr;
+        let idx = card_shm_find_slot(shm, key_ref, true) as usize;
+        let sl = &mut shm.slots[idx];
+        let s = sl.seq.load(Ordering::Relaxed);
+        if (s & 1) != 0
+            || sl
+                .seq
+                .compare_exchange(s, s.wrapping_add(1), Ordering::AcqRel, Ordering::Relaxed)
+                .is_err()
+        {
+            return;
+        }
+        fence(Ordering::Release);
+        sl.key = *key_ref;
+        sl.data.total_live_rows = exp.total_live_rows;
+        sl.data.total_granules = exp.total_granules;
+        sl.data.total_bytes = exp.total_bytes;
+        sl.data.represented_rows = exp.represented_rows;
+        sl.data.ncols = exp.ncols;
+        sl.data.nparts = exp.nparts;
+        sl.data.nfiles = exp.nfiles;
+        sl.data.n_sample = exp.n_sample;
+        sl.data.nchosen = exp.nchosen;
+        sl.data.granules = exp.granules;
+        sl.data.stride = exp.stride;
+        sl.data.nsampled = nsampled.clamp(0, SIFT_AGG_CARD_PARTS as c_int);
+        sl.data.all_parts = exp.all_parts;
+        sl.data.n_zcols = 0;
+        sl.data.n_joints = exp.n_joints.min(SIFT_CARD_JOINT_MAX as u32);
+
         if sl.data.n_joints > 0 && !exp.joints.is_null() {
             ptr::copy_nonoverlapping(
                 exp.joints,
@@ -549,11 +543,12 @@ pub(crate) unsafe fn card_shm_store_impl(
                 sl.data.nsampled as usize,
             );
         }
+
+        fence(Ordering::Release);
+        let next_seq = s.wrapping_add(2);
+        sl.seq
+            .store(if next_seq == 0 { 2 } else { next_seq }, Ordering::Release);
     }
-    fence(Ordering::Release);
-    let next_seq = s.wrapping_add(2);
-    sl.seq
-        .store(if next_seq == 0 { 2 } else { next_seq }, Ordering::Release);
 }
 
 /// Update a single lazily loaded column's stats and zones in shared memory.
@@ -561,39 +556,37 @@ pub(crate) unsafe fn card_shm_store_impl(
 /// # Safety
 /// `rel` and `fv` must be valid pointers.
 pub(crate) unsafe fn card_shm_update_col_impl(rel: *mut HostRel, fv: *const c_void, col: u32) {
-    // SAFETY: attaches DSM.
-    let shm_ptr = unsafe { card_shm_get(rel) };
-    if shm_ptr.is_null() || (col as usize) >= CARD_SHM_MAX_COLS {
-        return;
-    }
-    let mut exp = CCardShmViewExport::default();
-    // SAFETY: extracts `F2CardView` fields.
-    unsafe { sift_f2e_pg_card_shm_export_view(fv, &mut exp) };
-    if (exp.n_sample as usize) > SIFT_CARD_SAMPLE_GRANULES {
-        return;
-    }
-    // SAFETY: `shm_ptr` is valid.
-    let shm = unsafe { &mut *shm_ptr };
-    let idx = card_shm_find_slot(shm, &exp.shm_key, false);
-    if idx < 0 {
-        return;
-    }
-    let sl = &mut shm.slots[idx as usize];
-    let s1 = sl.seq.load(Ordering::Relaxed);
-    if s1 == 0
-        || (s1 & 1) != 0
-        || sl
-            .seq
-            .compare_exchange(s1, s1.wrapping_add(1), Ordering::AcqRel, Ordering::Relaxed)
-            .is_err()
-    {
-        return;
-    }
-    fence(Ordering::Release);
-    if card_shm_key_eq(&sl.key, &exp.shm_key) && col < sl.data.ncols {
-        let c = col as usize;
-        // SAFETY: `col < sl.data.ncols <= CARD_SHM_MAX_COLS` and `exp.cols`/`exp.col_zones` cover `col`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let shm_ptr = card_shm_get(rel);
+        if shm_ptr.is_null() || (col as usize) >= CARD_SHM_MAX_COLS {
+            return;
+        }
+        let mut exp = CCardShmViewExport::default();
+        sift_f2e_pg_card_shm_export_view(fv, &mut exp);
+        if (exp.n_sample as usize) > SIFT_CARD_SAMPLE_GRANULES {
+            return;
+        }
+        let shm = &mut *shm_ptr;
+        let idx = card_shm_find_slot(shm, &exp.shm_key, false);
+        if idx < 0 {
+            return;
+        }
+        let sl = &mut shm.slots[idx as usize];
+        let s1 = sl.seq.load(Ordering::Relaxed);
+        if s1 == 0
+            || (s1 & 1) != 0
+            || sl
+                .seq
+                .compare_exchange(s1, s1.wrapping_add(1), Ordering::AcqRel, Ordering::Relaxed)
+                .is_err()
+        {
+            return;
+        }
+        fence(Ordering::Release);
+        if card_shm_key_eq(&sl.key, &exp.shm_key) && col < sl.data.ncols {
+            let c = col as usize;
+
             sl.data.cols[c] = *exp.cols.add(c);
             sl.data.col_loaded[c] = 1;
             let cz = *exp.col_zones.add(c);
@@ -613,9 +606,9 @@ pub(crate) unsafe fn card_shm_update_col_impl(rel: *mut HostRel, fv: *const c_vo
                 }
             }
         }
+        fence(Ordering::Release);
+        let next_seq = s1.wrapping_add(2);
+        sl.seq
+            .store(if next_seq == 0 { 2 } else { next_seq }, Ordering::Release);
     }
-    fence(Ordering::Release);
-    let next_seq = s1.wrapping_add(2);
-    sl.seq
-        .store(if next_seq == 0 { 2 } else { next_seq }, Ordering::Release);
 }

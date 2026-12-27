@@ -41,10 +41,7 @@ fn wide_key_prefix(n: &CSiftQNode, key: &mut [u8]) -> usize {
     len
 }
 
-pub(crate) unsafe fn tail_wide_key_rs(
-    n: &CSiftQNode,
-    key: &mut [u8; SIFT_PREFIX_KEY_MAX],
-) -> c_int {
+pub(crate) fn tail_wide_key_rs(n: &CSiftQNode, key: &mut [u8; SIFT_PREFIX_KEY_MAX]) -> c_int {
     let len = wide_key_prefix(n, key);
     let tlen = n.textlen.max(0) as usize;
     if len + tlen > SIFT_PREFIX_KEY_MAX {
@@ -191,7 +188,7 @@ pub(crate) unsafe fn tail_conj_sb_span_rs(
     }
 }
 
-unsafe fn leaf_release(l: &mut CEvalLeaf, s: usize) {
+fn leaf_release(l: &mut CEvalLeaf, s: usize) {
     // SAFETY: `l.nterms[s]` and `l.terms[s]` are valid host allocations.
     unsafe {
         let nt = *l.nterms.add(s) as usize;
@@ -229,9 +226,7 @@ unsafe fn union_seg(
         if sb_lo > sb_hi {
             *l.nterms.add(s) = 0;
             *l.terms.add(s) = ptr::null_mut();
-            if !left_out.is_null() {
-                *left_out = 0;
-            }
+            sift_pg_base::guard::write_opt(left_out, 0);
             return Ok(());
         }
         let seg = *p.seg.add(s);

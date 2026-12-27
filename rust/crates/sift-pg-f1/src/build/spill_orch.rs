@@ -299,100 +299,100 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
     rel_out: &mut *mut SiftExtent,
     nrel_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    let mut rel: Vec<SiftExtent> = Vec::new();
-    let b1 = unsafe { sift_rs_colb_budget(1) };
-    for i in 0..(nbuffers.max(0) as usize) {
-        let run = unsafe { create_context(cx, c"sift_col from-index buffer", false) }?;
-        let step = (|| -> Result<(), SiftError> {
-            let mut xw: crate::core::xstamp::SiftXWaitC = unsafe { core::mem::zeroed() };
-            let mut nb: c_int = 0;
-            let mut bs: *mut *mut SiftColBatchC = ptr::null_mut();
-            let be = unsafe { buffers.add(i) };
-            unsafe {
-                sift_rs_cwbuf_batches(view.cast(), be.cast(), sc, run, &mut nb, &mut xw, &mut bs)
-            }?;
-            if nb > 0 {
-                let mut fmt = sift_col_format_minor.load(Ordering::Relaxed);
-                let mut br = 0u64;
-                // SAFETY: `bs` covers the input range.
-                for &bj in unsafe { sift_pg_base::guard::opt_slice(bs, nb as usize) } {
-                    br += u64::from(unsafe { (*bj).nrows });
-                    if !unsafe { sift_cbatch_kinds_exact(bj) } {
-                        fmt = fmt.min(SIFT_COL_FORMAT_TAGS);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut rel: Vec<SiftExtent> = Vec::new();
+        let b1 = sift_rs_colb_budget(1);
+        for i in 0..(nbuffers.max(0) as usize) {
+            let run = create_context(cx, c"sift_col from-index buffer", false)?;
+            let step = (|| -> Result<(), SiftError> {
+                let mut xw: crate::core::xstamp::SiftXWaitC = core::mem::zeroed();
+                let mut nb: c_int = 0;
+                let mut bs: *mut *mut SiftColBatchC = ptr::null_mut();
+                let be = buffers.add(i);
+
+                sift_rs_cwbuf_batches(view.cast(), be.cast(), sc, run, &mut nb, &mut xw, &mut bs)?;
+                if nb > 0 {
+                    let mut fmt = sift_col_format_minor.load(Ordering::Relaxed);
+                    let mut br = 0u64;
+                    for &bj in sift_pg_base::guard::opt_slice(bs, nb as usize) {
+                        br += u64::from((*bj).nrows);
+                        if !sift_cbatch_kinds_exact(bj) {
+                            fmt = fmt.min(SIFT_COL_FORMAT_TAGS);
+                        }
                     }
-                }
-                let seg_gen = host_out(0u64, |output, err| unsafe {
-                    sift_cpg_store_new_gen(index, output, err)
-                })?;
-                let mut w = ptr::null_mut();
-                unsafe { sift_rs_colw_begin(wt, seg_gen, sc, pol.cast(), fmt, run, b1, &mut w) }?;
-                let fl = host_out(ptr::null_mut(), |output, err| unsafe {
-                    fill_begin_cb(index.cast(), run, br, output, err)
-                })?;
-                if !fl.is_null() {
-                    unsafe { sift_rs_colw_set_fill(w, fl.cast()) }?;
-                }
-                unsafe { sift_colw_set_index_rows(w, br) };
-                unsafe { sift_rs_colw_set_preagg(w, pagg) }?;
-                if key_cut {
-                    let aim = unsafe { run_rows_cb(index, bs, nb) };
-                    unsafe { sift_rs_colw_set_keyed(w, aim, cut, ncut) }?;
-                    sift_pg_base::guard::result_out(0i32, |output| unsafe {
-                        sift_rs_colk_write(
-                            w,
-                            bs,
-                            nb,
-                            sc,
-                            cut,
-                            ncut,
-                            sift_colk_unit_rows(aim),
-                            run,
-                            0,
-                            output,
-                        )
+                    let seg_gen = host_out(0u64, |output, err| {
+                        sift_cpg_store_new_gen(index, output, err)
                     })?;
-                } else {
-                    // SAFETY: `bs` covers the input range.
-                    for &bj in unsafe { sift_pg_base::guard::opt_slice(bs, nb as usize) } {
-                        unsafe { sift_rs_colw_add(w, bj) }?;
+                    let mut w = ptr::null_mut();
+                    sift_rs_colw_begin(wt, seg_gen, sc, pol.cast(), fmt, run, b1, &mut w)?;
+                    let fl = host_out(ptr::null_mut(), |output, err| {
+                        fill_begin_cb(index.cast(), run, br, output, err)
+                    })?;
+                    if !fl.is_null() {
+                        sift_rs_colw_set_fill(w, fl.cast())?;
                     }
+                    sift_colw_set_index_rows(w, br);
+                    sift_rs_colw_set_preagg(w, pagg)?;
+                    if key_cut {
+                        let aim = run_rows_cb(index, bs, nb);
+                        sift_rs_colw_set_keyed(w, aim, cut, ncut)?;
+                        sift_pg_base::guard::result_out(0i32, |output| {
+                            sift_rs_colk_write(
+                                w,
+                                bs,
+                                nb,
+                                sc,
+                                cut,
+                                ncut,
+                                sift_colk_unit_rows(aim),
+                                run,
+                                0,
+                                output,
+                            )
+                        })?;
+                    } else {
+                        for &bj in sift_pg_base::guard::opt_slice(bs, nb as usize) {
+                            sift_rs_colw_add(w, bj)?;
+                        }
+                    }
+                    let idx = *nin_io;
+                    let dst = in_segs.add(idx as usize);
+                    sift_rs_colw_finish(w, dst)?;
+                    (*dst).flags |= (*be).flags & SIFT_SEG_ROOTS;
+                    host_result!(fill_end_cb(fl))?;
+                    if track {
+                        set_xstamp_cb(dst, (&raw mut xw).cast());
+                    }
+                    let mut k: c_int = 0;
+                    let exts = host_out(ptr::null_mut(), |output, err| {
+                        sift_cpg_store_imm_extents(index, dst, &mut k, output, err)
+                    })?;
+                    if k > 0 {
+                        rel.extend_from_slice(core::slice::from_raw_parts(exts, k as usize));
+                    }
+                    *nin_io = idx + 1;
                 }
-                let idx = *nin_io;
-                let dst = unsafe { in_segs.add(idx as usize) };
-                unsafe { sift_rs_colw_finish(w, dst) }?;
-                unsafe { (*dst).flags |= (*be).flags & SIFT_SEG_ROOTS };
-                unsafe { host_result!(fill_end_cb(fl)) }?;
-                if track {
-                    unsafe { set_xstamp_cb(dst, (&raw mut xw).cast()) };
-                }
-                let mut k: c_int = 0;
-                let exts = host_out(ptr::null_mut(), |output, err| unsafe {
-                    sift_cpg_store_imm_extents(index, dst, &mut k, output, err)
-                })?;
-                if k > 0 {
-                    rel.extend_from_slice(unsafe { core::slice::from_raw_parts(exts, k as usize) });
-                }
-                *nin_io = idx + 1;
-            }
-            Ok(())
-        })();
-        let del = unsafe { host_mcxt_delete(run) };
-        step?;
-        del?;
+                Ok(())
+            })();
+            let del = host_mcxt_delete(run);
+            step?;
+            del?;
+        }
+        if !rel.is_empty() {
+            let sz = rel.len() * size_of::<SiftExtent>();
+            let p = host_out(ptr::null_mut(), |p, eb| {
+                sift_cpg_palloc(cx, sz, false, p, eb)
+            })?;
+            sift_pg_base::guard::write_slice(p.cast(), rel.as_ref());
+            *rel_out = p.cast();
+            *nrel_out = rel.len() as c_int;
+        } else {
+            *rel_out = ptr::null_mut();
+            *nrel_out = 0;
+        }
+        Ok(())
     }
-    if !rel.is_empty() {
-        let sz = rel.len() * size_of::<SiftExtent>();
-        let p = host_out(ptr::null_mut(), |p, eb| unsafe {
-            sift_cpg_palloc(cx, sz, false, p, eb)
-        })?;
-        unsafe { sift_pg_base::guard::write_slice(p.cast(), rel.as_ref()) };
-        *rel_out = p.cast();
-        *nrel_out = rel.len() as c_int;
-    } else {
-        *rel_out = ptr::null_mut();
-        *nrel_out = 0;
-    }
-    Ok(())
 }
 
 /// Rust helper for `colb_spill_start` (probing open units, cutting ranges, making chunkplan/rowfiles,

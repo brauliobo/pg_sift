@@ -170,9 +170,7 @@ unsafe fn range_out_of(sh: *mut CF2BuildShared) -> *mut CBuildRangeOut {
 
 #[inline]
 pub unsafe fn sift_r3_par_barrier_join(member: &mut CParMember, bar: *mut u8, pcxt: *mut c_void) {
-    unsafe {
-        crate::host::sift_par_barrier_join(member, bar.cast(), pcxt);
-    }
+    unsafe { crate::host::sift_par_barrier_join(member, bar.cast(), pcxt) };
 }
 #[inline]
 pub unsafe fn sift_r3_par_barrier_finish(member: &mut CParMember) {
@@ -197,7 +195,7 @@ pub unsafe fn sift_r3_par_end(ldr: *mut CParLeader) {
 }
 #[inline]
 pub unsafe fn sift_r3_par_cv_cancel_sleep() {
-    unsafe { ConditionVariableCancelSleep() };
+    ConditionVariableCancelSleep();
 }
 #[inline]
 pub unsafe fn sift_r3_par_fuse_size(fz: *const c_void) -> usize {
@@ -229,7 +227,7 @@ pub use crate::f2::storage::build::core::pg_par_val::{
 
 #[allow(non_snake_case)]
 #[inline]
-unsafe fn ConditionVariableCancelSleep() {
+fn ConditionVariableCancelSleep() {
     let _ = unsafe { crate::pg::externs::ConditionVariableCancelSleep() };
 }
 
@@ -238,7 +236,7 @@ unsafe fn sift_f2_scope_fuse_size(fz: *const c_void) -> usize {
     unsafe { crate::host::sift_f2_scope_fuse_size(fz.cast()) }
 }
 
-unsafe fn add_counts(sh: &mut CF2BuildShared, reltuples: f64, indexed: u64, parts_written: c_int) {
+fn add_counts(sh: &mut CF2BuildShared, reltuples: f64, indexed: u64, parts_written: c_int) {
     // SAFETY: `sh.mutex` is initialized.
     unsafe {
         sift_r3_par_spin_acquire(&mut sh.mutex);

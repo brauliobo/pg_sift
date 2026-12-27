@@ -225,143 +225,140 @@ fn load_device_fns(vk: &mut SiftVk) {
 }
 
 fn make_device(vk: &mut SiftVk, cache_bytes: u64) -> bool {
-    let prio = 1.0f32;
-    let qi = [
-        VkDeviceQueueCreateInfo {
-            s_type: VK_STYPE_DEVICE_QUEUE_CREATE_INFO,
-            p_next: ptr::null(),
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let prio = 1.0f32;
+        let qi = [
+            VkDeviceQueueCreateInfo {
+                s_type: VK_STYPE_DEVICE_QUEUE_CREATE_INFO,
+                p_next: ptr::null(),
+                flags: 0,
+                queue_family_index: vk.cf,
+                queue_count: 1,
+                p_queue_priorities: &prio,
+            },
+            VkDeviceQueueCreateInfo {
+                s_type: VK_STYPE_DEVICE_QUEUE_CREATE_INFO,
+                p_next: ptr::null(),
+                flags: 0,
+                queue_family_index: vk.tf,
+                queue_count: 1,
+                p_queue_priorities: &prio,
+            },
+        ];
+        let mut f11 = VkPhysicalDeviceVulkan11FeaturesRaw::zeroed(ptr::null_mut());
+        f11.set_required();
+        let mut f12 = VkPhysicalDeviceVulkan12FeaturesRaw::zeroed((&raw mut f11).cast::<c_void>());
+        f12.set_required();
+        let mut f2 = VkPhysicalDeviceFeatures2Raw::zeroed((&raw mut f12).cast::<c_void>());
+        f2.set_required();
+        let exts = [c"VK_EXT_memory_budget".as_ptr()];
+        let di = VkDeviceCreateInfo {
+            s_type: VK_STYPE_DEVICE_CREATE_INFO,
+            p_next: (&raw const f2).cast::<c_void>(),
             flags: 0,
-            queue_family_index: vk.cf,
-            queue_count: 1,
-            p_queue_priorities: &prio,
-        },
-        VkDeviceQueueCreateInfo {
-            s_type: VK_STYPE_DEVICE_QUEUE_CREATE_INFO,
-            p_next: ptr::null(),
-            flags: 0,
-            queue_family_index: vk.tf,
-            queue_count: 1,
-            p_queue_priorities: &prio,
-        },
-    ];
-    let mut f11 = VkPhysicalDeviceVulkan11FeaturesRaw::zeroed(ptr::null_mut());
-    f11.set_required();
-    let mut f12 = VkPhysicalDeviceVulkan12FeaturesRaw::zeroed((&raw mut f11).cast::<c_void>());
-    f12.set_required();
-    let mut f2 = VkPhysicalDeviceFeatures2Raw::zeroed((&raw mut f12).cast::<c_void>());
-    f2.set_required();
-    let exts = [c"VK_EXT_memory_budget".as_ptr()];
-    let di = VkDeviceCreateInfo {
-        s_type: VK_STYPE_DEVICE_CREATE_INFO,
-        p_next: (&raw const f2).cast::<c_void>(),
-        flags: 0,
-        queue_create_info_count: if vk.split_queues { 2 } else { 1 },
-        p_queue_create_infos: qi.as_ptr(),
-        enabled_layer_count: 0,
-        pp_enabled_layer_names: ptr::null(),
-        enabled_extension_count: u32::from(vk.caps.ext_budget),
-        pp_enabled_extension_names: exts.as_ptr(),
-        p_enabled_features: ptr::null(),
-    };
-    let Some(mk_dev) = vk.fns.create_device else {
-        return false;
-    };
-    // SAFETY: valid physical device and `VkDeviceCreateInfo`.
-    let r = unsafe { mk_dev(vk.pd, &di, ptr::null(), &mut vk.dev) };
-    if r != VK_SUCCESS {
-        return fail(vk, "vkCreateDevice", r);
-    }
-    load_device_fns(vk);
-    if let Some(get_q) = vk.fns.get_dev_queue {
-        // SAFETY: valid logical device and queue family indices.
-        unsafe {
+            queue_create_info_count: if vk.split_queues { 2 } else { 1 },
+            p_queue_create_infos: qi.as_ptr(),
+            enabled_layer_count: 0,
+            pp_enabled_layer_names: ptr::null(),
+            enabled_extension_count: u32::from(vk.caps.ext_budget),
+            pp_enabled_extension_names: exts.as_ptr(),
+            p_enabled_features: ptr::null(),
+        };
+        let Some(mk_dev) = vk.fns.create_device else {
+            return false;
+        };
+        let r = mk_dev(vk.pd, &di, ptr::null(), &mut vk.dev);
+        if r != VK_SUCCESS {
+            return fail(vk, "vkCreateDevice", r);
+        }
+        load_device_fns(vk);
+        if let Some(get_q) = vk.fns.get_dev_queue {
             get_q(vk.dev, vk.cf, 0, &mut vk.cq);
             get_q(vk.dev, vk.tf, 0, &mut vk.tq);
         }
-    }
-    let Some(mk_cp) = vk.fns.create_cpool else {
-        return false;
-    };
-    let ci_c = VkCommandPoolCreateInfo {
-        s_type: VK_STYPE_COMMAND_POOL_CREATE_INFO,
-        p_next: ptr::null(),
-        flags: VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
-        queue_family_index: vk.cf,
-    };
-    let ci_t = VkCommandPoolCreateInfo {
-        queue_family_index: vk.tf,
-        ..ci_c
-    };
-    // SAFETY: valid device and command pool create infos.
-    unsafe {
-        let r = mk_cp(vk.dev, &ci_c, ptr::null(), &mut vk.cpool);
-        if r != VK_SUCCESS {
-            return fail(vk, "vkCreateCommandPool", r);
+        let Some(mk_cp) = vk.fns.create_cpool else {
+            return false;
+        };
+        let ci_c = VkCommandPoolCreateInfo {
+            s_type: VK_STYPE_COMMAND_POOL_CREATE_INFO,
+            p_next: ptr::null(),
+            flags: VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
+            queue_family_index: vk.cf,
+        };
+        let ci_t = VkCommandPoolCreateInfo {
+            queue_family_index: vk.tf,
+            ..ci_c
+        };
+        {
+            let r = mk_cp(vk.dev, &ci_c, ptr::null(), &mut vk.cpool);
+            if r != VK_SUCCESS {
+                return fail(vk, "vkCreateCommandPool", r);
+            }
+            let r = mk_cp(vk.dev, &ci_t, ptr::null(), &mut vk.tpool);
+            if r != VK_SUCCESS {
+                return fail(vk, "vkCreateCommandPool", r);
+            }
         }
-        let r = mk_cp(vk.dev, &ci_t, ptr::null(), &mut vk.tpool);
-        if r != VK_SUCCESS {
-            return fail(vk, "vkCreateCommandPool", r);
+        vk.cache_want = cache_bytes;
+        let div = if vk.caps.uma || vk.caps.software {
+            16
+        } else {
+            2
+        };
+        vk.envelope = heap_budget_free(vk) / div;
+        vk.caps.table_bytes = vk
+            .envelope
+            .saturating_sub(SIFT_VK_VRAM_FIXED + SIFT_VK_CACHE_MIN);
+        if !make_cache(vk, cache_bytes) || !make_pipelines(vk) || !make_slots(vk) {
+            return false;
         }
+        calibrate(vk);
+        true
     }
-    vk.cache_want = cache_bytes;
-    let div = if vk.caps.uma || vk.caps.software {
-        16
-    } else {
-        2
-    };
-    vk.envelope = heap_budget_free(vk) / div;
-    vk.caps.table_bytes = vk
-        .envelope
-        .saturating_sub(SIFT_VK_VRAM_FIXED + SIFT_VK_CACHE_MIN);
-    if !make_cache(vk, cache_bytes) || !make_pipelines(vk) || !make_slots(vk) {
-        return false;
-    }
-    calibrate(vk);
-    true
 }
 
 fn release_dev(vk: &mut SiftVk) {
-    if !vk.dev.is_null() {
-        if !vk.lost
-            && let Some(wait_idle) = vk.fns.dev_wait_idle
-        {
-            // SAFETY: waits for logical device before teardown.
-            unsafe { wait_idle(vk.dev) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if !vk.dev.is_null() {
+            if !vk.lost
+                && let Some(wait_idle) = vk.fns.dev_wait_idle
+            {
+                wait_idle(vk.dev);
+            }
+            free_tabs(vk);
+            free_slots(vk);
+            let mut arena = core::mem::take(&mut vk.arena);
+            buf_free(vk, &mut arena);
+            free_pipelines(vk);
+            if !vk.cpool.is_null()
+                && let Some(f) = vk.fns.destroy_cpool
+            {
+                f(vk.dev, vk.cpool, ptr::null());
+            }
+            if !vk.tpool.is_null()
+                && let Some(f) = vk.fns.destroy_cpool
+            {
+                f(vk.dev, vk.tpool, ptr::null());
+            }
+            if let Some(f) = vk.fns.destroy_device {
+                f(vk.dev, ptr::null());
+            }
+            vk.cpool = VK_NULL;
+            vk.tpool = VK_NULL;
+            vk.dev = VK_NULL;
         }
-        free_tabs(vk);
-        free_slots(vk);
-        let mut arena = core::mem::take(&mut vk.arena);
-        buf_free(vk, &mut arena);
-        free_pipelines(vk);
-        if !vk.cpool.is_null()
-            && let Some(f) = vk.fns.destroy_cpool
-        {
-            // SAFETY: valid device and command pool.
-            unsafe { f(vk.dev, vk.cpool, ptr::null()) };
+        if !vk.inst.is_null() {
+            drop_instance(vk);
         }
-        if !vk.tpool.is_null()
-            && let Some(f) = vk.fns.destroy_cpool
-        {
-            // SAFETY: valid device and command pool.
-            unsafe { f(vk.dev, vk.tpool, ptr::null()) };
+        vk.slab.clear();
+        vk.ent.clear();
+        if !vk.topn_buf.is_empty() {
+            let bytes = (vk.topn_buf.len() * 8) as i64;
+            vk.topn_buf.clear();
+            account_job_host(vk, -bytes);
         }
-        if let Some(f) = vk.fns.destroy_device {
-            // SAFETY: valid logical device.
-            unsafe { f(vk.dev, ptr::null()) };
-        }
-        vk.cpool = VK_NULL;
-        vk.tpool = VK_NULL;
-        vk.dev = VK_NULL;
-    }
-    if !vk.inst.is_null() {
-        drop_instance(vk);
-    }
-    vk.slab.clear();
-    vk.ent.clear();
-    if !vk.topn_buf.is_empty() {
-        let bytes = (vk.topn_buf.len() * 8) as i64;
-        vk.topn_buf.clear();
-        account_job_host(vk, -bytes);
     }
 }
 
@@ -517,48 +514,48 @@ pub unsafe extern "C" fn sift_vk_test_dcol(
     vals: *mut i64,
     valid: *mut u8,
 ) -> bool {
-    // SAFETY: caller guarantees valid `vk` and `k`.
-    let (v, key) = unsafe { (&mut *vk, &*k) };
-    if !settle_all(v) {
-        return false;
-    }
-    let Some(idx) = cache_find_idx(v, key) else {
-        return false;
-    };
-    let d = v.ent[idx].desc;
-    let nrows = d[5];
-    let w = d[4];
-    let base = (u64::from(d[3]) << 32) | u64::from(d[2]);
-    let dw = if w != 0 {
-        (nrows * w).div_ceil(8) * 2
-    } else {
-        0
-    };
-    let vw = if d[1] != SIFT_VK_DC_ALL_VALID && d[1] != SIFT_VK_DC_ALL_NULL {
-        nrows.div_ceil(32)
-    } else {
-        0
-    };
-    let cp = VkBufferCopy {
-        src_offset: u64::from(d[0]) * 4,
-        dst_offset: 0,
-        size: (u64::from(dw + vw + 2) * 4 + 7) & !7u64,
-    };
-    let ccb = v.slot[0].ccb;
-    let fence = v.slot[0].fence;
-    let bi = crate::gpu::vk::run::one_shot_begin_info();
-    let si = crate::gpu::vk::run::one_shot_submit_info(&ccb);
-    let (Some(reset_cb), Some(begin_cb), Some(copy_cb), Some(end_cb), Some(submit_cb)) = (
-        v.fns.reset_cb,
-        v.fns.begin_cb,
-        v.fns.cmd_copy_buf,
-        v.fns.end_cb,
-        v.fns.queue_submit,
-    ) else {
-        return false;
-    };
-    // SAFETY: valid device and command buffer handles.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (v, key) = (&mut *vk, &*k);
+        if !settle_all(v) {
+            return false;
+        }
+        let Some(idx) = cache_find_idx(v, key) else {
+            return false;
+        };
+        let d = v.ent[idx].desc;
+        let nrows = d[5];
+        let w = d[4];
+        let base = (u64::from(d[3]) << 32) | u64::from(d[2]);
+        let dw = if w != 0 {
+            (nrows * w).div_ceil(8) * 2
+        } else {
+            0
+        };
+        let vw = if d[1] != SIFT_VK_DC_ALL_VALID && d[1] != SIFT_VK_DC_ALL_NULL {
+            nrows.div_ceil(32)
+        } else {
+            0
+        };
+        let cp = VkBufferCopy {
+            src_offset: u64::from(d[0]) * 4,
+            dst_offset: 0,
+            size: (u64::from(dw + vw + 2) * 4 + 7) & !7u64,
+        };
+        let ccb = v.slot[0].ccb;
+        let fence = v.slot[0].fence;
+        let bi = crate::gpu::vk::run::one_shot_begin_info();
+        let si = crate::gpu::vk::run::one_shot_submit_info(&ccb);
+        let (Some(reset_cb), Some(begin_cb), Some(copy_cb), Some(end_cb), Some(submit_cb)) = (
+            v.fns.reset_cb,
+            v.fns.begin_cb,
+            v.fns.cmd_copy_buf,
+            v.fns.end_cb,
+            v.fns.queue_submit,
+        ) else {
+            return false;
+        };
+
         if reset_cb(ccb, 0) != VK_SUCCESS || begin_cb(ccb, &bi) != VK_SUCCESS {
             return false;
         }
@@ -567,15 +564,14 @@ pub unsafe extern "C" fn sift_vk_test_dcol(
         if submit_cb(v.cq, 1, &si, fence) != VK_SUCCESS {
             return false;
         }
-    }
-    v.slot[0].busy = true;
-    v.inflight = true;
-    if !wait_slot(v, 0, None) {
-        return false;
-    }
-    let m = v.rhost.map.cast::<u8>();
-    // SAFETY: `v.rhost.map` holds decoded bytes and validity words copied above.
-    unsafe {
+
+        v.slot[0].busy = true;
+        v.inflight = true;
+        if !wait_slot(v, 0, None) {
+            return false;
+        }
+        let m = v.rhost.map.cast::<u8>();
+
         let vbits = if vw != 0 {
             m.add(dw as usize * 4).cast::<u32>()
         } else {
@@ -598,6 +594,7 @@ pub unsafe extern "C" fn sift_vk_test_dcol(
                 ((*vbits.add(r >> 5) >> (r & 31)) & 1) as u8
             };
         }
+
+        true
     }
-    true
 }

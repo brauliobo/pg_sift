@@ -47,9 +47,7 @@ pub unsafe extern "C" fn sift_rs_col_read(
 /// `unit` must be a valid `SiftColUnit`.
 pub unsafe fn sift_col_unit_lazy_dict(unit: &SiftColUnitC, on: bool) {
     // SAFETY: Caller supplies a valid `unit`.
-    unsafe {
-        (*((*unit).priv_ptr as *mut ColUnitC)).dict_lazy = on;
-    }
+    unsafe { (*((*unit).priv_ptr as *mut ColUnitC)).dict_lazy = on };
 }
 
 /// # Safety

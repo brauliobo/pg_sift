@@ -22,7 +22,7 @@ unsafe extern "C" {
     );
 }
 
-pub(crate) unsafe fn try_pg<T>(call: impl FnOnce() -> T) -> Result<T, sift_host::SiftError> {
+pub(crate) fn try_pg<T>(call: impl FnOnce() -> T) -> Result<T, sift_host::SiftError> {
     unsafe {
         let saved = CurrentMemoryContext;
         let result = crate::abi::pg_leaves::c_try(call);
@@ -30,11 +30,11 @@ pub(crate) unsafe fn try_pg<T>(call: impl FnOnce() -> T) -> Result<T, sift_host:
         result
     }
 }
-pub(crate) unsafe fn try_out<T>(
+pub(crate) fn try_out<T>(
     call: impl FnOnce() -> T,
     write: impl FnOnce(T),
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { try_pg(call).map(write) }
+    try_pg(call).map(write)
 }
 #[inline]
 pub(super) unsafe fn try_pg_err<F: FnOnce()>(err: *mut SiftErrBuf, f: F) -> SiftStatus {

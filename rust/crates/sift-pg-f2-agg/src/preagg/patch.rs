@@ -102,77 +102,71 @@ pub unsafe fn sift_agg_preagg_patch_answerable(
     pb: *const c_void,
     o: *const CSiftF2GranOffer,
 ) -> bool {
-    // SAFETY: `o` is valid.
-    let oref = unsafe { &*o };
-    if oref.patch.is_null() {
-        return true;
-    }
-    if oref.patch_attno.is_null() {
-        return false;
-    }
-    let mut v = CPatchCheckView::default();
-    // SAFETY: extracts fields from valid pointers.
-    unsafe { sift_f2e_pg_patch_check_view(pa, pb, o, &mut v) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let oref = &*o;
+        if oref.patch.is_null() {
+            return true;
+        }
+        if oref.patch_attno.is_null() {
+            return false;
+        }
+        let mut v = CPatchCheckView::default();
+        sift_f2e_pg_patch_check_view(pa, pb, o, &mut v);
 
-    for i in 0..v.nkeys {
-        // SAFETY: `i < v.nkeys` and `patch_attno` covers scan leaves.
-        let patched = unsafe {
-            let kl = *v.key_leaf.add(i as usize);
-            kl >= 0 && leaf_patched(v.patch_attnum_bloom, v.patch_attno, kl)
-        };
-        if patched {
-            return false;
-        }
-    }
-    for i in 0..(v.star_leaves_n as usize) {
-        // SAFETY: `star_leaves[i]` is a scan leaf.
-        if unsafe { leaf_patched(v.patch_attnum_bloom, v.patch_attno, v.star_leaves[i]) } {
-            return false;
-        }
-    }
-    for k in 0..oref.npreds {
-        // SAFETY: `k < oref.npreds` and `col` is a scan leaf.
-        let patched = unsafe {
-            let col = (*oref.preds.add(k as usize)).col;
-            leaf_patched(v.patch_attnum_bloom, v.patch_attno, col)
-        };
-        if patched {
-            return false;
-        }
-    }
-    // SAFETY: calls C qual patch check.
-    if !unsafe { sift_agg_preagg_quals_patched(pb, o) } {
-        return false;
-    }
-    // SAFETY: `v.cd` is valid.
-    let cd = unsafe { &*v.cd };
-    for j in 0..v.naggs {
-        let mut src = 0u32;
-        let mut idx: c_int = 0;
-        let mut jleaf: c_int = 0;
-        // SAFETY: `j < v.naggs` and `leaf` is a scan leaf or -1.
-        let is_patched = unsafe {
-            sift_f2e_pg_patch_agg_at(pa, pb, j, &mut src, &mut idx, &mut jleaf);
-            let leaf = *v.agg_leaf.add(j as usize);
-            leaf_patched(v.patch_attnum_bloom, v.patch_attno, leaf)
-        };
-        if src != ASRC_RESIDUAL && is_patched {
-            let repatchable = src == ASRC_MEAS
-                && idx >= 0
-                && cd.meas_kind[idx as usize] == SIFT_PMEAS_INT64
-                && ((v.reads_minmax >> (idx as u32)) & 1) == 0;
-            if jleaf > 0 || !repatchable {
+        for i in 0..v.nkeys {
+            let patched = {
+                let kl = *v.key_leaf.add(i as usize);
+                kl >= 0 && leaf_patched(v.patch_attnum_bloom, v.patch_attno, kl)
+            };
+            if patched {
                 return false;
             }
         }
-    }
-    for i in 0..(v.fcol_leaves_n as usize) {
-        // SAFETY: `fcol_leaves[i]` is a scan leaf.
-        if unsafe { leaf_patched(v.patch_attnum_bloom, v.patch_attno, v.fcol_leaves[i]) } {
+        for i in 0..(v.star_leaves_n as usize) {
+            if leaf_patched(v.patch_attnum_bloom, v.patch_attno, v.star_leaves[i]) {
+                return false;
+            }
+        }
+        for k in 0..oref.npreds {
+            let patched = {
+                let col = (*oref.preds.add(k as usize)).col;
+                leaf_patched(v.patch_attnum_bloom, v.patch_attno, col)
+            };
+            if patched {
+                return false;
+            }
+        }
+        if !sift_agg_preagg_quals_patched(pb, o) {
             return false;
         }
+        let cd = &*v.cd;
+        for j in 0..v.naggs {
+            let mut src = 0u32;
+            let mut idx: c_int = 0;
+            let mut jleaf: c_int = 0;
+            let is_patched = {
+                sift_f2e_pg_patch_agg_at(pa, pb, j, &mut src, &mut idx, &mut jleaf);
+                let leaf = *v.agg_leaf.add(j as usize);
+                leaf_patched(v.patch_attnum_bloom, v.patch_attno, leaf)
+            };
+            if src != ASRC_RESIDUAL && is_patched {
+                let repatchable = src == ASRC_MEAS
+                    && idx >= 0
+                    && cd.meas_kind[idx as usize] == SIFT_PMEAS_INT64
+                    && ((v.reads_minmax >> (idx as u32)) & 1) == 0;
+                if jleaf > 0 || !repatchable {
+                    return false;
+                }
+            }
+        }
+        for i in 0..(v.fcol_leaves_n as usize) {
+            if leaf_patched(v.patch_attnum_bloom, v.patch_attno, v.fcol_leaves[i]) {
+                return false;
+            }
+        }
+        true
     }
-    true
 }
 
 /// Repatch integer measure sums/counts for column-delta-modified rows of a granule.
@@ -187,39 +181,35 @@ pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
     dead: *const u16,
     ndead: c_int,
 ) -> bool {
-    let mut v = CRepatchView::default();
-    // SAFETY: extracts view from valid pointers.
-    unsafe { sift_f2e_pg_repatch_view(pa, pb, o, &mut v) };
-    // SAFETY: `v.cd` is valid.
-    let cd = unsafe { &*v.cd };
-    let nrows = v.nrows as usize;
-    let mut rows = vec![0u16; nrows.max(1)];
-    let mut values = vec![0i64; nrows.max(1)];
-    let mut isnull = vec![false; nrows.max(1)];
-    let mut want = vec![false; (v.part_ncols as usize).max(1)];
-    let mut done: u32 = 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut v = CRepatchView::default();
+        sift_f2e_pg_repatch_view(pa, pb, o, &mut v);
+        let cd = &*v.cd;
+        let nrows = v.nrows as usize;
+        let mut rows = vec![0u16; nrows.max(1)];
+        let mut values = vec![0i64; nrows.max(1)];
+        let mut isnull = vec![false; nrows.max(1)];
+        let mut want = vec![false; (v.part_ncols as usize).max(1)];
+        let mut done: u32 = 0;
 
-    for j in 0..v.naggs {
-        let mut _src = 0u32;
-        let mut m: c_int = 0;
-        let mut _jleaf: c_int = 0;
-        // SAFETY: `j < v.naggs` and `leaf` is a scan leaf or -1.
-        let (leaf, is_patched) = unsafe {
-            sift_f2e_pg_patch_agg_at(pa, pb, j, &mut _src, &mut m, &mut _jleaf);
-            let leaf = *v.agg_leaf.add(j as usize);
-            let is_patched = leaf_patched(v.patch_attnum_bloom, v.patch_attno, leaf);
-            (leaf, is_patched)
-        };
-        if !is_patched || ((done >> (m as u32)) & 1) != 0 {
-            continue;
-        }
-        done |= 1u32 << (m as u32);
-        // SAFETY: `leaf >= 0` because `leaf_patched` returned true.
-        let attno = unsafe { *v.patch_attno.add(leaf as usize) };
-        let mut n: u16 = 0;
-        // SAFETY: collects integer patches for `attno`.
-        let ok = unsafe {
-            sift_f2e_pg_patch_collect_int_meas(
+        for j in 0..v.naggs {
+            let mut _src = 0u32;
+            let mut m: c_int = 0;
+            let mut _jleaf: c_int = 0;
+            let (leaf, is_patched) = {
+                sift_f2e_pg_patch_agg_at(pa, pb, j, &mut _src, &mut m, &mut _jleaf);
+                let leaf = *v.agg_leaf.add(j as usize);
+                let is_patched = leaf_patched(v.patch_attnum_bloom, v.patch_attno, leaf);
+                (leaf, is_patched)
+            };
+            if !is_patched || ((done >> (m as u32)) & 1) != 0 {
+                continue;
+            }
+            done |= 1u32 << (m as u32);
+            let attno = *v.patch_attno.add(leaf as usize);
+            let mut n: u16 = 0;
+            let ok = sift_f2e_pg_patch_collect_int_meas(
                 o,
                 attno,
                 dead,
@@ -228,28 +218,25 @@ pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
                 values.as_mut_ptr(),
                 isnull.as_mut_ptr(),
                 &mut n,
-            )
-        };
-        if !ok {
-            return false;
-        }
-        if n == 0 {
-            continue;
-        }
-        want.fill(false);
-        for d in 0..(cd.ndims as usize) {
-            let dl = cd.dim_leaf[d] as usize;
-            if dl < want.len() {
-                want[dl] = true;
+            );
+            if !ok {
+                return false;
             }
-        }
-        let ml = cd.meas_leaf[m as usize] as usize;
-        if ml < want.len() {
-            want[ml] = true;
-        }
-        // SAFETY: applies repatch via PG_TRY-guarded C hook.
-        if !unsafe {
-            sift_f2e_pg_repatch_apply(
+            if n == 0 {
+                continue;
+            }
+            want.fill(false);
+            for d in 0..(cd.ndims as usize) {
+                let dl = cd.dim_leaf[d] as usize;
+                if dl < want.len() {
+                    want[dl] = true;
+                }
+            }
+            let ml = cd.meas_leaf[m as usize] as usize;
+            if ml < want.len() {
+                want[ml] = true;
+            }
+            if !sift_f2e_pg_repatch_apply(
                 v.cd,
                 o,
                 gran,
@@ -260,10 +247,10 @@ pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
                 isnull.as_ptr(),
                 n,
                 SiftErrBuf::uninit_header().as_mut_ptr(),
-            )
-        } {
-            return false;
+            ) {
+                return false;
+            }
         }
+        true
     }
-    true
 }

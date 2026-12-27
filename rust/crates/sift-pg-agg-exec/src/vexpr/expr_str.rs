@@ -200,147 +200,130 @@ pub unsafe extern "C" fn sift_vx_derive(
     bs: *const CSiftBatchSel,
     out: *mut CSiftVxOut,
 ) {
-    // SAFETY: null-checked pointers supplied by caller.
-    let (Some(d_ref), Some(src_ref), Some(bs_ref), Some(o)) = (
-        unsafe { d.as_ref() },
-        unsafe { src.as_ref() },
-        unsafe { bs.as_ref() },
-        unsafe { out.as_mut() },
-    ) else {
-        return;
-    };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(d_ref), Some(src_ref), Some(bs_ref), Some(o)) =
+            (d.as_ref(), src.as_ref(), bs.as_ref(), out.as_mut())
+        else {
+            return;
+        };
 
-    let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
-    let nw = n_raw.div_ceil(64);
-    let all_valid = bs_ref.all_active && src_ref.all_valid;
-    let src_valid = if src_ref.all_valid || src_ref.valid.is_null() {
-        None
-    } else {
-        // SAFETY: `src_ref.valid` covers `nw` readable words.
-        Some(unsafe { opt_slice(src_ref.valid, nw) })
-    };
-    o.valid.fill(0);
+        let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
+        let nw = n_raw.div_ceil(64);
+        let all_valid = bs_ref.all_active && src_ref.all_valid;
+        let src_valid = if src_ref.all_valid || src_ref.valid.is_null() {
+            None
+        } else {
+            Some(opt_slice(src_ref.valid, nw))
+        };
+        o.valid.fill(0);
 
-    match d_ref.kind {
-        SVD_STRLEN => {
-            // SAFETY: `src_ref.data` holds `n_raw` `CSiftStrView`s; `o.data` holds `n_raw` `i64`s.
-            let (sv, oi) = unsafe {
-                (
+        match d_ref.kind {
+            SVD_STRLEN => {
+                let (sv, oi) = (
                     opt_slice(src_ref.data.cast::<CSiftStrView>(), n_raw),
                     opt_slice_mut(o.data.cast::<i64>(), n_raw),
-                )
-            };
-            prepare_strlen_valid(&bs_ref.mask, src_valid, n_raw, &mut o.valid, oi);
-            if !d_ref.utf8 && all_valid {
-                for r in 0..n_raw {
-                    oi[r] = i64::from(sv[r].len);
-                }
-            } else {
-                for (w, &vw) in o.valid.iter().enumerate().take(nw) {
-                    let mut v = vw;
-                    while v != 0 {
-                        let r = w * 64 + v.trailing_zeros() as usize;
-                        v &= v - 1;
-                        if r < n_raw {
-                            oi[r] = if d_ref.utf8 {
-                                // SAFETY: row `r` is valid so `sv[r]` holds readable bytes.
-                                utf8_char_len(unsafe { sv[r].as_bytes() }) as i64
-                            } else {
-                                i64::from(sv[r].len)
-                            };
+                );
+                prepare_strlen_valid(&bs_ref.mask, src_valid, n_raw, &mut o.valid, oi);
+                if !d_ref.utf8 && all_valid {
+                    for r in 0..n_raw {
+                        oi[r] = i64::from(sv[r].len);
+                    }
+                } else {
+                    for (w, &vw) in o.valid.iter().enumerate().take(nw) {
+                        let mut v = vw;
+                        while v != 0 {
+                            let r = w * 64 + v.trailing_zeros() as usize;
+                            v &= v - 1;
+                            if r < n_raw {
+                                oi[r] = if d_ref.utf8 {
+                                    utf8_char_len(sv[r].as_bytes()) as i64
+                                } else {
+                                    i64::from(sv[r].len)
+                                };
+                            }
                         }
                     }
                 }
+                make_out_vec(o, bs_ref.n_raw, all_valid, SVEC_I64);
             }
-            make_out_vec(o, bs_ref.n_raw, all_valid, SVEC_I64);
-        }
-        SVD_URL_HOST => {
-            // SAFETY: `src_ref.data` and `o.data` hold `n_raw` `CSiftStrView` items.
-            let (sv, ov) = unsafe {
-                (
+            SVD_URL_HOST => {
+                let (sv, ov) = (
                     opt_slice(src_ref.data.cast::<CSiftStrView>(), n_raw),
                     opt_slice_mut(o.data.cast::<CSiftStrView>(), n_raw),
-                )
-            };
-            for w in 0..nw {
-                let mut bits = bs_ref.mask[w];
-                while bits != 0 {
-                    let r = w * 64 + bits.trailing_zeros() as usize;
-                    bits &= bits - 1;
-                    if r >= n_raw {
-                        continue;
-                    }
-                    let ok = src_valid.is_none_or(|vs| ((vs[w] >> (r & 63)) & 1) != 0);
-                    ov[r] = if ok {
-                        // SAFETY: row `r` is valid; `host_slice` points into `sv[r]`.
-                        let (host_slice, matched) = url_host(unsafe { sv[r].as_bytes() });
-                        if matched {
-                            // SAFETY: `host_slice` is a valid subslice of `sv[r]`.
-                            unsafe { sift_vx_strview(host_slice.as_ptr(), host_slice.len() as u32) }
+                );
+                for w in 0..nw {
+                    let mut bits = bs_ref.mask[w];
+                    while bits != 0 {
+                        let r = w * 64 + bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        if r >= n_raw {
+                            continue;
+                        }
+                        let ok = src_valid.is_none_or(|vs| ((vs[w] >> (r & 63)) & 1) != 0);
+                        ov[r] = if ok {
+                            let (host_slice, matched) = url_host(sv[r].as_bytes());
+                            if matched {
+                                sift_vx_strview(host_slice.as_ptr(), host_slice.len() as u32)
+                            } else {
+                                sv[r]
+                            }
                         } else {
                             sv[r]
-                        }
-                    } else {
-                        sv[r]
-                    };
-                    set_valid_bit(&mut o.valid, r, ok);
+                        };
+                        set_valid_bit(&mut o.valid, r, ok);
+                    }
                 }
+                make_out_vec(o, bs_ref.n_raw, all_valid, SVEC_STRVIEW);
             }
-            make_out_vec(o, bs_ref.n_raw, all_valid, SVEC_STRVIEW);
-        }
-        SVD_EXTRACT => {
-            // SAFETY: `o.data` holds `n_raw` writable `i64` items.
-            let oi = unsafe { opt_slice_mut(o.data.cast::<i64>(), n_raw) };
-            let all_ok = eval_derive_extract(
-                &bs_ref.mask,
-                src_valid,
-                n_raw,
-                d_ref.aux,
-                // SAFETY: `r < n_raw` and row `r` is valid.
-                |r| unsafe { src_ref.int_at(r) },
-                oi,
-                &mut o.valid,
-            );
-            make_out_vec(o, bs_ref.n_raw, all_ok && bs_ref.all_active, SVEC_I64);
-        }
-        SVD_CASE_STR => {
-            let else_len = d_ref.else_len.clamp(0, SIFT_AGG_ELSE_BYTES as c_int) as u32;
-            let ncond = d_ref.ncond.clamp(0, SIFT_AGG_MAX_CASE as c_int) as usize;
-            // SAFETY: `src_ref.data`, `o.data`, `d_ref.else_bytes`, and `cond[..ncond]` are valid.
-            let (sv, ov, else_view, conds) = unsafe {
-                (
+            SVD_EXTRACT => {
+                let oi = opt_slice_mut(o.data.cast::<i64>(), n_raw);
+                let all_ok = eval_derive_extract(
+                    &bs_ref.mask,
+                    src_valid,
+                    n_raw,
+                    d_ref.aux,
+                    |r| src_ref.int_at(r),
+                    oi,
+                    &mut o.valid,
+                );
+                make_out_vec(o, bs_ref.n_raw, all_ok && bs_ref.all_active, SVEC_I64);
+            }
+            SVD_CASE_STR => {
+                let else_len = d_ref.else_len.clamp(0, SIFT_AGG_ELSE_BYTES as c_int) as u32;
+                let ncond = d_ref.ncond.clamp(0, SIFT_AGG_MAX_CASE as c_int) as usize;
+                let (sv, ov, else_view, conds) = (
                     opt_slice(src_ref.data.cast::<CSiftStrView>(), n_raw),
                     opt_slice_mut(o.data.cast::<CSiftStrView>(), n_raw),
                     sift_vx_strview(d_ref.else_bytes.as_ptr(), else_len),
                     opt_slice(cond, ncond),
-                )
-            };
-            for w in 0..nw {
-                let mut bits = bs_ref.mask[w];
-                while bits != 0 {
-                    let r = w * 64 + bits.trailing_zeros() as usize;
-                    bits &= bits - 1;
-                    if r >= n_raw {
-                        continue;
-                    }
-                    let mut hold = true;
-                    for (i, &cptr) in conds.iter().enumerate() {
-                        if !hold {
-                            break;
+                );
+                for w in 0..nw {
+                    let mut bits = bs_ref.mask[w];
+                    while bits != 0 {
+                        let r = w * 64 + bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        if r >= n_raw {
+                            continue;
                         }
-                        // SAFETY: `cptr` is valid for `n_raw` rows.
-                        let cv = unsafe { &*cptr };
-                        // SAFETY: `r < n_raw` within `cv`.
-                        hold = unsafe { cv.valid_at(r) && cv.int_at(r) == d_ref.cval[i] };
+                        let mut hold = true;
+                        for (i, &cptr) in conds.iter().enumerate() {
+                            if !hold {
+                                break;
+                            }
+                            let cv = &*cptr;
+                            hold = cv.valid_at(r) && cv.int_at(r) == d_ref.cval[i];
+                        }
+                        ov[r] = if hold { sv[r] } else { else_view };
+                        let out_ok =
+                            !hold || src_valid.is_none_or(|vs| ((vs[w] >> (r & 63)) & 1) != 0);
+                        set_valid_bit(&mut o.valid, r, out_ok);
                     }
-                    ov[r] = if hold { sv[r] } else { else_view };
-                    let out_ok = !hold || src_valid.is_none_or(|vs| ((vs[w] >> (r & 63)) & 1) != 0);
-                    set_valid_bit(&mut o.valid, r, out_ok);
                 }
+                make_out_vec(o, bs_ref.n_raw, all_valid, SVEC_STRVIEW);
             }
-            make_out_vec(o, bs_ref.n_raw, all_valid, SVEC_STRVIEW);
+            _ => {}
         }
-        _ => {}
     }
 }
 
@@ -356,20 +339,18 @@ pub unsafe extern "C" fn sift_vx_affine_check_range(
     lo: i64,
     hi: i64,
 ) -> bool {
-    // SAFETY: null-checked pointers supplied by caller.
-    let (Some(key_ref), Some(bs_ref)) = (unsafe { key.as_ref() }, unsafe { bs.as_ref() }) else {
-        return true;
-    };
-    let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
-    let nw = n_raw.div_ceil(64);
-    let valid = if key_ref.all_valid || key_ref.valid.is_null() {
-        None
-    } else {
-        // SAFETY: `key_ref.valid` covers `nw` readable words.
-        Some(unsafe { opt_slice(key_ref.valid, nw) })
-    };
-    check_affine_range(&bs_ref.mask, valid, n_raw, lo, hi, |r| {
-        // SAFETY: `r < n_raw` and row `r` is valid.
-        unsafe { key_ref.int_at(r) }
-    })
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(key_ref), Some(bs_ref)) = (key.as_ref(), bs.as_ref()) else {
+            return true;
+        };
+        let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
+        let nw = n_raw.div_ceil(64);
+        let valid = if key_ref.all_valid || key_ref.valid.is_null() {
+            None
+        } else {
+            Some(opt_slice(key_ref.valid, nw))
+        };
+        check_affine_range(&bs_ref.mask, valid, n_raw, lo, hi, |r| key_ref.int_at(r))
+    }
 }

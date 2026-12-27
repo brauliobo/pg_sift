@@ -163,7 +163,5 @@ pub unsafe extern "C" fn sift_tbl_f2_fold_col_deltas(
     operation: *const c_char,
 ) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        tbl_pg_void(rel, || fold_col_deltas_res(rel, operation));
-    }
+    unsafe { tbl_pg_void(rel, || fold_col_deltas_res(rel, operation)) };
 }

@@ -259,17 +259,14 @@ pub(crate) unsafe fn sift_tier_key_ok(key: *const c_char) -> bool {
 /// # Safety
 /// `uri` may be null or a valid NUL-terminated C string; `err` may be null or writable.
 pub(crate) unsafe fn sift_tier_uri_check(uri: *const c_char, err: &mut SiftTierErrC) -> c_int {
-    let Some(s) = cstr_to_str(uri) else {
-        // SAFETY: `err` is null or writable.
-        return unsafe {
-            write_tier_err(err, SIFT_TIER_E_ARG, "the location is missing or too long")
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(s) = cstr_to_str(uri) else {
+            return write_tier_err(err, SIFT_TIER_E_ARG, "the location is missing or too long");
         };
-    };
-    match parse_uri(s) {
-        Ok(_) => SIFT_TIER_OK,
-        Err(e) => {
-            // SAFETY: `err` is null or writable.
-            unsafe { write_tier_err(err, map_tier_status(e.status), &e.msg) }
+        match parse_uri(s) {
+            Ok(_) => SIFT_TIER_OK,
+            Err(e) => write_tier_err(err, map_tier_status(e.status), &e.msg),
         }
     }
 }
@@ -279,17 +276,17 @@ pub(crate) unsafe fn sift_tier_uri_check(uri: *const c_char, err: &mut SiftTierE
 /// # Safety
 /// `be` and `page` must be valid.
 pub(crate) unsafe fn sift_tier_list_close(be: *mut CTierBackend, page: *mut CTierListing) {
-    // SAFETY: `be` and `page` are valid per caller contract.
-    let (b, p) = unsafe { (&*be, &mut *page) };
-    if !p.cursor.is_null() {
-        if b.is_local {
-            // SAFETY: `p.cursor` was created via `Box::into_raw` in `sift_rs_tier_file_list`.
-            drop(unsafe { Box::from_raw(p.cursor.cast::<FileListCursor>()) });
-        } else {
-            // SAFETY: S3 listing cursor is a PG `palloc`'d string.
-            unsafe { sift_host_free(p.cursor) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (b, p) = (&*be, &mut *page);
+        if !p.cursor.is_null() {
+            if b.is_local {
+                drop(Box::from_raw(p.cursor.cast::<FileListCursor>()));
+            } else {
+                sift_host_free(p.cursor);
+            }
+            p.cursor = ptr::null_mut();
         }
-        p.cursor = ptr::null_mut();
     }
 }
 
@@ -307,124 +304,107 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let dir = file_be_dir(be);
-    let key_s = cstr_to_str(key).unwrap_or("");
-    let Some(path_s) = join_object_path(&dir, key_s) else {
-        // SAFETY: `tier_err` and `rc_out` are valid.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let dir = file_be_dir(be);
+        let key_s = cstr_to_str(key).unwrap_or("");
+        let Some(path_s) = join_object_path(&dir, key_s) else {
             rc_out.write(write_tier_err(
                 tier_err,
                 SIFT_TIER_E_ARG,
                 &format!("{key_s} is not an object name"),
             ));
-        }
-        return Ok(());
-    };
-    let path = Path::new(&path_s);
-    if let Some(parent) = path.parent()
-        && let Err(e) = DirBuilder::new().recursive(true).mode(0o700).create(parent)
-    {
-        // SAFETY: `tier_err` and `rc_out` are valid.
-        unsafe {
+
+            return Ok(());
+        };
+        let path = Path::new(&path_s);
+        if let Some(parent) = path.parent()
+            && let Err(e) = DirBuilder::new().recursive(true).mode(0o700).create(parent)
+        {
             rc_out.write(write_tier_err(
                 tier_err,
                 SIFT_TIER_E_IO,
                 &format!("the directory of object {key_s} cannot be made: {e}"),
             ));
+
+            return Ok(());
         }
-        return Ok(());
-    }
-    let seq = TMP_SERIAL.fetch_add(1, Ordering::Relaxed);
-    let tmp_s = format!("{path_s}.tmp.{}.{seq}", std::process::id());
-    let mut f = match OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&tmp_s)
-    {
-        Ok(f) => f,
-        Err(e) => {
-            // SAFETY: `tier_err` and `rc_out` are valid.
-            unsafe {
+        let seq = TMP_SERIAL.fetch_add(1, Ordering::Relaxed);
+        let tmp_s = format!("{path_s}.tmp.{}.{seq}", std::process::id());
+        let mut f = match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp_s)
+        {
+            Ok(f) => f,
+            Err(e) => {
                 rc_out.write(write_tier_err(
                     tier_err,
                     SIFT_TIER_E_IO,
                     &format!("{tmp_s} cannot be created: {e}"),
                 ));
+
+                return Ok(());
             }
-            return Ok(());
-        }
-    };
-    // SAFETY: reads `src->len` without throwing.
-    let total = unsafe { sift_r3_tier_src_len(src) };
-    let mut buf = vec![0u8; SIFT_TIER_CHUNK.min(total.max(1)) as usize];
-    let mut off = 0u64;
-    let mut rc = SIFT_TIER_OK;
-    while off < total && rc == SIFT_TIER_OK {
-        let n = SIFT_TIER_CHUNK.min(total - off);
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `sift_r3_tier_src_read_try` catches PG errors via `SIFT_HOST_TRY`.
-        let st =
-            unsafe { sift_r3_tier_src_read_try(src, off, n, buf.as_mut_ptr().cast(), &mut eb) };
-        if st != SiftStatus::Ok {
-            drop(f);
-            let _ = fs::remove_file(&tmp_s);
-            return Err(err_from_buf(st, &eb));
-        }
-        if let Err(e) = f.write_all(&buf[..(n as usize)]) {
-            // SAFETY: `tier_err` is null or writable.
-            rc = unsafe {
-                write_tier_err(
+        };
+        let total = sift_r3_tier_src_len(src);
+        let mut buf = vec![0u8; SIFT_TIER_CHUNK.min(total.max(1)) as usize];
+        let mut off = 0u64;
+        let mut rc = SIFT_TIER_OK;
+        while off < total && rc == SIFT_TIER_OK {
+            let n = SIFT_TIER_CHUNK.min(total - off);
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_r3_tier_src_read_try(src, off, n, buf.as_mut_ptr().cast(), &mut eb);
+            if st != SiftStatus::Ok {
+                drop(f);
+                let _ = fs::remove_file(&tmp_s);
+                return Err(err_from_buf(st, &eb));
+            }
+            if let Err(e) = f.write_all(&buf[..(n as usize)]) {
+                rc = write_tier_err(
                     tier_err,
                     SIFT_TIER_E_IO,
                     &format!("writing {tmp_s} failed: {e}"),
-                )
-            };
-            break;
+                );
+                break;
+            }
+            off += n;
         }
-        off += n;
-    }
-    let mut meta_opt = None;
-    if rc == SIFT_TIER_OK {
-        match f.sync_all().and_then(|()| f.metadata()) {
-            Ok(m) => meta_opt = Some(m),
-            Err(e) => {
-                // SAFETY: `tier_err` is null or writable.
-                rc = unsafe {
-                    write_tier_err(
+        let mut meta_opt = None;
+        if rc == SIFT_TIER_OK {
+            match f.sync_all().and_then(|()| f.metadata()) {
+                Ok(m) => meta_opt = Some(m),
+                Err(e) => {
+                    rc = write_tier_err(
                         tier_err,
                         SIFT_TIER_E_IO,
                         &format!("{tmp_s} cannot be synced: {e}"),
-                    )
-                };
+                    );
+                }
             }
         }
-    }
-    drop(f);
-    if rc == SIFT_TIER_OK
-        && let Err(e) = fs::rename(&tmp_s, path)
-    {
-        // SAFETY: `tier_err` is null or writable.
-        rc = unsafe {
-            write_tier_err(
+        drop(f);
+        if rc == SIFT_TIER_OK
+            && let Err(e) = fs::rename(&tmp_s, path)
+        {
+            rc = write_tier_err(
                 tier_err,
                 SIFT_TIER_E_IO,
                 &format!("{tmp_s} cannot be renamed into place: {e}"),
-            )
-        };
-    }
-    if rc != SIFT_TIER_OK {
-        let _ = fs::remove_file(&tmp_s);
-    } else {
-        sync_parent_dir(path);
-        if let Some(m) = meta_opt {
-            // SAFETY: `info` is valid writable storage.
-            fill_etag(&m, unsafe { &mut *info });
+            );
         }
+        if rc != SIFT_TIER_OK {
+            let _ = fs::remove_file(&tmp_s);
+        } else {
+            sync_parent_dir(path);
+            if let Some(m) = meta_opt {
+                fill_etag(&m, &mut *info);
+            }
+        }
+        rc_out.write(rc);
+        Ok(())
     }
-    // SAFETY: `rc_out` is valid writable storage.
-    unsafe { rc_out.write(rc) };
-    Ok(())
 }
 
 fn resolve_file_obj<'a>(
@@ -457,19 +437,18 @@ pub(crate) unsafe extern "C" fn sift_r3_file_head(
     info: *mut CTierObjInfo,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    let (path_s, key_s) = match resolve_file_obj(be, key, err) {
-        Ok(v) => v,
-        Err(rc) => return rc,
-    };
-    match fs::metadata(&path_s) {
-        Ok(m) => {
-            // SAFETY: `info` is valid writable storage.
-            fill_etag(&m, unsafe { &mut *info });
-            SIFT_TIER_OK
-        }
-        Err(e) => {
-            // SAFETY: `err` is null or writable.
-            unsafe { write_tier_err(err, map_io_err_code(&e), &format!("object {key_s}: {e}")) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (path_s, key_s) = match resolve_file_obj(be, key, err) {
+            Ok(v) => v,
+            Err(rc) => return rc,
+        };
+        match fs::metadata(&path_s) {
+            Ok(m) => {
+                fill_etag(&m, &mut *info);
+                SIFT_TIER_OK
+            }
+            Err(e) => write_tier_err(err, map_io_err_code(&e), &format!("object {key_s}: {e}")),
         }
     }
 }
@@ -513,25 +492,24 @@ pub(crate) unsafe extern "C" fn sift_r3_file_get(
     dst: *mut c_void,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    let (path_s, key_s) = match resolve_file_obj(be, key, err) {
-        Ok(v) => v,
-        Err(rc) => return rc,
-    };
-    let f = match File::open(&path_s) {
-        Ok(f) => f,
-        Err(e) => {
-            // SAFETY: `err` is null or writable.
-            return unsafe {
-                write_tier_err(err, map_io_err_code(&e), &format!("object {key_s}: {e}"))
-            };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (path_s, key_s) = match resolve_file_obj(be, key, err) {
+            Ok(v) => v,
+            Err(rc) => return rc,
+        };
+        let f = match File::open(&path_s) {
+            Ok(f) => f,
+            Err(e) => {
+                return write_tier_err(err, map_io_err_code(&e), &format!("object {key_s}: {e}"));
+            }
+        };
+        if len == 0 {
+            return SIFT_TIER_OK;
         }
-    };
-    if len == 0 {
-        return SIFT_TIER_OK;
+        let buf = slice::from_raw_parts_mut(dst.cast::<u8>(), len as usize);
+        read_exact_at(&f, key_s, off, buf, err)
     }
-    // SAFETY: `dst` holds `len` writable bytes per caller contract.
-    let buf = unsafe { slice::from_raw_parts_mut(dst.cast::<u8>(), len as usize) };
-    read_exact_at(&f, key_s, off, buf, err)
 }
 
 /// `file://` backend DELETE.
@@ -574,97 +552,88 @@ pub(crate) unsafe fn sift_rs_tier_file_list(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let dir_root = file_be_dir(be);
-    let pref_s = cstr_to_str(prefix).unwrap_or("");
-    // SAFETY: `page` is valid writable storage.
-    let p = unsafe { &mut *page };
-    p.n = 0;
-    let dpart = pref_s.rfind('/').map_or("", |idx| &pref_s[..idx]);
-    let scan_dir = format!("{dir_root}/{dpart}");
-    if p.cursor.is_null() {
-        match fs::read_dir(&scan_dir) {
-            Ok(iter) => {
-                p.cursor = Box::into_raw(Box::new(FileListCursor { iter })).cast();
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                // SAFETY: `rc_out` is writable.
-                unsafe { rc_out.write(SIFT_TIER_OK) };
-                return Ok(());
-            }
-            Err(e) => {
-                // SAFETY: `tier_err` and `rc_out` are valid.
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let dir_root = file_be_dir(be);
+        let pref_s = cstr_to_str(prefix).unwrap_or("");
+        let p = &mut *page;
+        p.n = 0;
+        let dpart = pref_s.rfind('/').map_or("", |idx| &pref_s[..idx]);
+        let scan_dir = format!("{dir_root}/{dpart}");
+        if p.cursor.is_null() {
+            match fs::read_dir(&scan_dir) {
+                Ok(iter) => {
+                    p.cursor = Box::into_raw(Box::new(FileListCursor { iter })).cast();
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    rc_out.write(SIFT_TIER_OK);
+                    return Ok(());
+                }
+                Err(e) => {
                     rc_out.write(write_tier_err(
                         tier_err,
                         SIFT_TIER_E_IO,
                         &format!("listing {pref_s}: {e}"),
                     ));
+
+                    return Ok(());
                 }
-                return Ok(());
             }
         }
-    }
-    while (p.n as usize) < LISTING_CAP {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: checks PG interrupts under `SIFT_HOST_TRY`.
-        let st = unsafe { sift_host_check_interrupts(&mut eb) };
-        if st != SiftStatus::Ok {
-            // SAFETY: closes cursor cleanly before returning error.
-            unsafe { sift_tier_list_close(be, page) };
-            return Err(err_from_buf(st, &eb));
-        }
-        // SAFETY: `p.cursor` is a valid `FileListCursor`.
-        let cur = unsafe { &mut *p.cursor.cast::<FileListCursor>() };
-        match cur.iter.next() {
-            None => {
-                // SAFETY: closes cursor on EOF.
-                unsafe { sift_tier_list_close(be, page) };
-                // SAFETY: `rc_out` is writable.
-                unsafe { rc_out.write(SIFT_TIER_OK) };
-                return Ok(());
+        while (p.n as usize) < LISTING_CAP {
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_host_check_interrupts(&mut eb);
+            if st != SiftStatus::Ok {
+                sift_tier_list_close(be, page);
+                return Err(err_from_buf(st, &eb));
             }
-            Some(Err(e)) => {
-                // SAFETY: closes cursor on error.
-                unsafe { sift_tier_list_close(be, page) };
-                // SAFETY: `tier_err` and `rc_out` are valid.
-                unsafe {
+            let cur = &mut *p.cursor.cast::<FileListCursor>();
+            match cur.iter.next() {
+                None => {
+                    sift_tier_list_close(be, page);
+                    rc_out.write(SIFT_TIER_OK);
+                    return Ok(());
+                }
+                Some(Err(e)) => {
+                    sift_tier_list_close(be, page);
+
                     rc_out.write(write_tier_err(
                         tier_err,
                         SIFT_TIER_E_IO,
                         &format!("listing {pref_s}: {e}"),
                     ));
+
+                    return Ok(());
                 }
-                return Ok(());
-            }
-            Some(Ok(ent)) => {
-                let name = ent.file_name();
-                let Some(name_s) = name.to_str() else {
-                    continue;
-                };
-                if name_s.starts_with('.') {
-                    continue;
-                }
-                let full_key = if dpart.is_empty() {
-                    name_s.to_owned()
-                } else {
-                    format!("{dpart}/{name_s}")
-                };
-                if full_key.starts_with(pref_s) && key_ok(&full_key) {
-                    let slot = &mut p.keys[p.n as usize];
-                    slot.fill(0);
-                    let kb = full_key.as_bytes();
-                    let n = kb.len().min(KEY_SLOT_LEN - 1);
-                    for (dst, &b) in slot[..n].iter_mut().zip(&kb[..n]) {
-                        *dst = b as c_char;
+                Some(Ok(ent)) => {
+                    let name = ent.file_name();
+                    let Some(name_s) = name.to_str() else {
+                        continue;
+                    };
+                    if name_s.starts_with('.') {
+                        continue;
                     }
-                    p.n += 1;
+                    let full_key = if dpart.is_empty() {
+                        name_s.to_owned()
+                    } else {
+                        format!("{dpart}/{name_s}")
+                    };
+                    if full_key.starts_with(pref_s) && key_ok(&full_key) {
+                        let slot = &mut p.keys[p.n as usize];
+                        slot.fill(0);
+                        let kb = full_key.as_bytes();
+                        let n = kb.len().min(KEY_SLOT_LEN - 1);
+                        for (dst, &b) in slot[..n].iter_mut().zip(&kb[..n]) {
+                            *dst = b as c_char;
+                        }
+                        p.n += 1;
+                    }
                 }
             }
         }
+        rc_out.write(SIFT_TIER_OK);
+        Ok(())
     }
-    // SAFETY: `rc_out` is writable.
-    unsafe { rc_out.write(SIFT_TIER_OK) };
-    Ok(())
 }
 
 /// `file://` backend batched Range GET.
@@ -677,55 +646,54 @@ pub(crate) unsafe extern "C" fn sift_r3_file_get_batch(
     n: c_int,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    if n <= 0 || gets.is_null() {
-        return SIFT_TIER_OK;
-    }
-    let dir = file_be_dir(be);
-    // SAFETY: `gets` holds `n` valid entries.
-    let items = unsafe { slice::from_raw_parts(gets, n as usize) };
-    let mut cur_key = String::new();
-    let mut cur_file: Option<File> = None;
-    for g in items {
-        let key_s = cstr_to_str(g.key).unwrap_or("");
-        if cur_file.is_none() || cur_key != key_s {
-            drop(cur_file.take());
-            let Some(path_s) = join_object_path(&dir, key_s) else {
-                // SAFETY: `err` is null or writable.
-                return unsafe {
-                    write_tier_err(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n <= 0 || gets.is_null() {
+            return SIFT_TIER_OK;
+        }
+        let dir = file_be_dir(be);
+        let items = slice::from_raw_parts(gets, n as usize);
+        let mut cur_key = String::new();
+        let mut cur_file: Option<File> = None;
+        for g in items {
+            let key_s = cstr_to_str(g.key).unwrap_or("");
+            if cur_file.is_none() || cur_key != key_s {
+                drop(cur_file.take());
+                let Some(path_s) = join_object_path(&dir, key_s) else {
+                    return write_tier_err(
                         err,
                         SIFT_TIER_E_ARG,
                         &format!("{key_s} is not an object name"),
-                    )
+                    );
                 };
-            };
-            match File::open(&path_s) {
-                Ok(f) => {
-                    cur_file = Some(f);
-                    cur_key.clear();
-                    cur_key.push_str(key_s);
+                match File::open(&path_s) {
+                    Ok(f) => {
+                        cur_file = Some(f);
+                        cur_key.clear();
+                        cur_key.push_str(key_s);
+                    }
+                    Err(e) => {
+                        return write_tier_err(
+                            err,
+                            map_io_err_code(&e),
+                            &format!("object {key_s}: {e}"),
+                        );
+                    }
                 }
-                Err(e) => {
-                    // SAFETY: `err` is null or writable.
-                    return unsafe {
-                        write_tier_err(err, map_io_err_code(&e), &format!("object {key_s}: {e}"))
-                    };
+            }
+            if g.len == 0 {
+                continue;
+            }
+            if let Some(ref f) = cur_file {
+                let buf = slice::from_raw_parts_mut(g.dst.cast::<u8>(), g.len as usize);
+                let st = read_exact_at(f, key_s, g.off, buf, err);
+                if st != SIFT_TIER_OK {
+                    return st;
                 }
             }
         }
-        if g.len == 0 {
-            continue;
-        }
-        if let Some(ref f) = cur_file {
-            // SAFETY: `g.dst` holds `g.len` writable bytes.
-            let buf = unsafe { slice::from_raw_parts_mut(g.dst.cast::<u8>(), g.len as usize) };
-            let st = read_exact_at(f, key_s, g.off, buf, err);
-            if st != SIFT_TIER_OK {
-                return st;
-            }
-        }
+        SIFT_TIER_OK
     }
-    SIFT_TIER_OK
 }
 
 /// `file://` backend close.
@@ -746,75 +714,68 @@ pub(crate) unsafe fn sift_rs_tier_open(
     tier_err: *mut SiftTierErrC,
     out_be: *mut *mut CTierBackend,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `out_be` is writable.
-    unsafe { out_be.write(ptr::null_mut()) };
-    let open_ref = &*o;
-    let Some(uri_s) = cstr_to_str(open_ref.uri) else {
-        // SAFETY: `tier_err` is null or writable.
-        unsafe {
-            let _ = write_tier_err(
-                tier_err,
-                SIFT_TIER_E_ARG,
-                "the location is missing or too long",
-            );
-        }
-        return Ok(());
-    };
-    let parsed = match parse_uri(uri_s) {
-        Ok(u) => u,
-        Err(e) => {
-            // SAFETY: `tier_err` is null or writable.
-            unsafe {
-                let _ = write_tier_err(tier_err, map_tier_status(e.status), &e.msg);
-            }
-            return Ok(());
-        }
-    };
-    if parsed.scheme == TierScheme::File {
-        if let Err(e) = DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&parsed.path)
-        {
-            // SAFETY: `tier_err` is null or writable.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        out_be.write(ptr::null_mut());
+        let open_ref = &*o;
+        let Some(uri_s) = cstr_to_str(open_ref.uri) else {
+            {
                 let _ = write_tier_err(
                     tier_err,
-                    SIFT_TIER_E_IO,
-                    &format!("the directory {} cannot be made: {e}", parsed.path),
+                    SIFT_TIER_E_ARG,
+                    "the location is missing or too long",
                 );
             }
             return Ok(());
+        };
+        let parsed = match parse_uri(uri_s) {
+            Ok(u) => u,
+            Err(e) => {
+                {
+                    let _ = write_tier_err(tier_err, map_tier_status(e.status), &e.msg);
+                }
+                return Ok(());
+            }
+        };
+        if parsed.scheme == TierScheme::File {
+            if let Err(e) = DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&parsed.path)
+            {
+                {
+                    let _ = write_tier_err(
+                        tier_err,
+                        SIFT_TIER_E_IO,
+                        &format!("the directory {} cannot be made: {e}", parsed.path),
+                    );
+                }
+                return Ok(());
+            }
+            let raw = pg_alloc_cur(size_of::<CFileBe>(), true)?.cast::<CFileBe>();
+            let fb = &mut *raw;
+            let pb = parsed.path.as_bytes();
+            let n = pb.len().min(fb.dir.len() - 1);
+            fb.dir[..n].copy_from_slice(&pb[..n]);
+            fb.base.ops = sift_r3_tier_file_ops();
+            fb.base.is_local = true;
+            out_be.write(&raw mut fb.base);
+            return Ok(());
         }
-        let raw = pg_alloc_cur(size_of::<CFileBe>(), true)?.cast::<CFileBe>();
-        // SAFETY: `raw` is valid zeroed `CFileBe` storage.
-        let fb = unsafe { &mut *raw };
+        let mut b_buf = [0u8; 64];
+        let mut p_buf = [0u8; 480];
+        let bb = parsed.bucket.as_bytes();
+        b_buf[..bb.len().min(63)].copy_from_slice(&bb[..bb.len().min(63)]);
         let pb = parsed.path.as_bytes();
-        let n = pb.len().min(fb.dir.len() - 1);
-        fb.dir[..n].copy_from_slice(&pb[..n]);
-        fb.base.ops = sift_r3_tier_file_ops();
-        fb.base.is_local = true;
-        // SAFETY: `out_be` is writable.
-        unsafe { out_be.write(&raw mut fb.base) };
-        return Ok(());
-    }
-    let mut b_buf = [0u8; 64];
-    let mut p_buf = [0u8; 480];
-    let bb = parsed.bucket.as_bytes();
-    b_buf[..bb.len().min(63)].copy_from_slice(&bb[..bb.len().min(63)]);
-    let pb = parsed.path.as_bytes();
-    p_buf[..pb.len().min(479)].copy_from_slice(&pb[..pb.len().min(479)]);
-    // SAFETY: `sift_tier_s3_open` never throws (returns NULL + SiftTierErr).
-    let s3 = unsafe {
-        sift_tier_s3_open(
+        p_buf[..pb.len().min(479)].copy_from_slice(&pb[..pb.len().min(479)]);
+        let s3 = sift_tier_s3_open(
             o,
             parsed.scheme == TierScheme::R2,
             b_buf.as_ptr().cast(),
             p_buf.as_ptr().cast(),
             tier_err,
-        )
-    };
-    // SAFETY: `out_be` is writable.
-    unsafe { out_be.write(s3) };
-    Ok(())
+        );
+        out_be.write(s3);
+        Ok(())
+    }
 }

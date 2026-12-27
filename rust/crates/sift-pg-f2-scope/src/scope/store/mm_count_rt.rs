@@ -40,56 +40,58 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &*p_ptr };
-    let st = unsafe { &*p.store.cast::<CF2Store>() };
-    let mut part_ptr = ptr::null_mut();
-    crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part_ptr, err) });
-    let mut pp_ptr = ptr::null();
-    let rs = unsafe { sift_pg_preagg_part_open(p.rel, part_ptr, &mut pp_ptr, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
-    let cols = unsafe { (*st.schema).cols };
-    for v in 0..st.ncols {
-        let key = unsafe { sift_f2b_hook_mm_key_leaf(p.store.cast(), v) };
-        if key < 0 || !unsafe { sift_f2b_hook_cfg_map_selected(p.store, p.sc.cast(), v) } {
-            continue;
-        }
-        let par = i32::from(unsafe { (*cols.add(v as usize)).parent });
-        let (k, vp, ppp) = match unsafe { phys_direct_triple(p_ptr, s_ptr, key, v, par, err) } {
-            Ok(t) => t,
-            Err(rs) => return rs,
-        };
-        if k < 0 || vp < 0 {
-            continue;
-        }
-        let mut m: CSiftScopeMapMeasure = unsafe { core::mem::zeroed() };
-        m.val_leaf = v as u16;
-        m.key_leaf = key as u16;
-        let mut inex = ppp < 0;
-        if !inex {
-            for &ph in &[ppp, k, vp] {
-                let mut ex_ok = false;
-                crate::try_status!(unsafe {
-                    sift_pg_slot_leaf_exact(p_ptr, s_ptr, ph, &mut ex_ok, err)
-                });
-                if !ex_ok {
-                    inex = true;
-                    break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = &*p_ptr;
+        let st = &*p.store.cast::<CF2Store>();
+        let mut part_ptr = ptr::null_mut();
+        crate::try_status!(sift_pg_over_slot_part(
+            p_ptr,
+            s_ptr.cast(),
+            &mut part_ptr,
+            err
+        ));
+        let mut pp_ptr = ptr::null();
+        let rs = sift_pg_preagg_part_open(p.rel, part_ptr, &mut pp_ptr, err);
+        sift_pg_base::try_status!(rs);
+        let cols = (*st.schema).cols;
+        for v in 0..st.ncols {
+            let key = sift_f2b_hook_mm_key_leaf(p.store.cast(), v);
+            if key < 0 || !sift_f2b_hook_cfg_map_selected(p.store, p.sc.cast(), v) {
+                continue;
+            }
+            let par = i32::from((*cols.add(v as usize)).parent);
+            let (k, vp, ppp) = match phys_direct_triple(p_ptr, s_ptr, key, v, par, err) {
+                Ok(t) => t,
+                Err(rs) => return rs,
+            };
+            if k < 0 || vp < 0 {
+                continue;
+            }
+            let mut m: CSiftScopeMapMeasure = core::mem::zeroed();
+            m.val_leaf = v as u16;
+            m.key_leaf = key as u16;
+            let mut inex = ppp < 0;
+            if !inex {
+                for &ph in &[ppp, k, vp] {
+                    let mut ex_ok = false;
+                    crate::try_status!(sift_pg_slot_leaf_exact(p_ptr, s_ptr, ph, &mut ex_ok, err));
+                    if !ex_ok {
+                        inex = true;
+                        break;
+                    }
                 }
             }
-        }
-        let mut d_ptr = ptr::null();
-        crate::try_status!(unsafe { sift_pg_part_dict_load(p.rel, part_ptr, k, &mut d_ptr, err) });
-        if d_ptr.is_null() {
-            let mut ok = !inex;
-            if ok {
-                let mut mk = [[0u8; SIFT_SCOPE_MAP_KEY_BYTES]; SIFT_SCOPE_MEAS_CAP];
-                let mut ml = [0u32; SIFT_SCOPE_MEAS_CAP];
-                let mut mc = [0u64; SIFT_SCOPE_MEAS_CAP];
-                let mut mn = 0u32;
-                ok = match unsafe {
-                    scan_map_granules(p_ptr, s_ptr, part_ptr, ppp, k, err, |ks| {
+            let mut d_ptr = ptr::null();
+            crate::try_status!(sift_pg_part_dict_load(p.rel, part_ptr, k, &mut d_ptr, err));
+            if d_ptr.is_null() {
+                let mut ok = !inex;
+                if ok {
+                    let mut mk = [[0u8; SIFT_SCOPE_MAP_KEY_BYTES]; SIFT_SCOPE_MEAS_CAP];
+                    let mut ml = [0u32; SIFT_SCOPE_MEAS_CAP];
+                    let mut mc = [0u64; SIFT_SCOPE_MEAS_CAP];
+                    let mut mn = 0u32;
+                    ok = match scan_map_granules(p_ptr, s_ptr, part_ptr, ppp, k, err, |ks| {
                         sift_rs_f2b_mm_raw_add_granule(
                             mk.as_mut_ptr(),
                             ml.as_mut_ptr(),
@@ -98,51 +100,47 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                             ks.as_ptr(),
                             ks.len() as u32,
                         )
-                    })
-                } {
-                    Ok(v) => v,
-                    Err(e) => return e,
-                };
-                for i in 0..(mn as usize) {
-                    if !ok {
+                    }) {
+                        Ok(v) => v,
+                        Err(e) => return e,
+                    };
+                    for i in 0..(mn as usize) {
+                        if !ok {
+                            break;
+                        }
+                        ok = put_key_to_sink(sink, arg, &m, mk[i].as_ptr().cast(), ml[i], mc[i]);
+                    }
+                }
+                if !ok {
+                    let mut bad: CSiftScopeMapMeasure = core::mem::zeroed();
+                    bad.slot = u16::MAX;
+                    bad.val_leaf = v as u16;
+                    bad.key_leaf = key as u16;
+                    if let Some(f) = sink {
+                        f(arg, &bad, 0);
+                    }
+                }
+                continue;
+            }
+            let d = &*d_ptr;
+            let mut cnts = vec![0u64; d.n as usize];
+            let mut cb = -1i32;
+            if !pp_ptr.is_null() {
+                let pp = &*pp_ptr;
+                let ncubes = i32::from(u16::from_ne_bytes([pp.hdr_pad[6], pp.hdr_pad[7]]));
+                for ci in 0..ncubes.min(48) as usize {
+                    let cdesc = &pp.cube[ci];
+                    if (cdesc.flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS
+                        && cdesc.ndims == 1
+                        && cdesc.dim_kind[0] == SIFT_PDIM_DICT32
+                        && i32::from(cdesc.dim_leaf[0]) == k
+                    {
+                        cb = ci as i32;
                         break;
                     }
-                    ok = unsafe {
-                        put_key_to_sink(sink, arg, &m, mk[i].as_ptr().cast(), ml[i], mc[i])
-                    };
                 }
             }
-            if !ok {
-                let mut bad: CSiftScopeMapMeasure = unsafe { core::mem::zeroed() };
-                bad.slot = u16::MAX;
-                bad.val_leaf = v as u16;
-                bad.key_leaf = key as u16;
-                if let Some(f) = sink {
-                    unsafe { f(arg, &bad, 0) };
-                }
-            }
-            continue;
-        }
-        let d = unsafe { &*d_ptr };
-        let mut cnts = vec![0u64; d.n as usize];
-        let mut cb = -1i32;
-        if !pp_ptr.is_null() {
-            let pp = unsafe { &*pp_ptr };
-            let ncubes = i32::from(u16::from_ne_bytes([pp.hdr_pad[6], pp.hdr_pad[7]]));
-            for ci in 0..ncubes.min(48) as usize {
-                let cdesc = &pp.cube[ci];
-                if (cdesc.flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS
-                    && cdesc.ndims == 1
-                    && cdesc.dim_kind[0] == SIFT_PDIM_DICT32
-                    && i32::from(cdesc.dim_leaf[0]) == k
-                {
-                    cb = ci as i32;
-                    break;
-                }
-            }
-        }
-        let mut cov = if cb >= 0 {
-            unsafe {
+            let mut cov = if cb >= 0 {
                 sift_f2s_map_accum_cells(
                     p.rel,
                     pp_ptr.cast(),
@@ -151,17 +149,15 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                     cnts.as_mut_ptr(),
                     &mut inex,
                 )
+            } else {
+                false
+            };
+            if !cov && !inex && d.n > 0 && (d.n as usize) <= SIFT_SCOPE_MEAS_CAP {
+                cnts.fill(1);
+                cov = true;
             }
-        } else {
-            false
-        };
-        if !cov && !inex && d.n > 0 && (d.n as usize) <= SIFT_SCOPE_MEAS_CAP {
-            cnts.fill(1);
-            cov = true;
-        }
-        if !cov && d.n > 0 && ppp >= 0 {
-            cov = match unsafe {
-                for_each_map_granule(
+            if !cov && d.n > 0 && ppp >= 0 {
+                cov = match for_each_map_granule(
                     s_ptr.cast(),
                     part_ptr,
                     ppp,
@@ -216,33 +212,33 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                         }
                         Ok(true)
                     },
-                )
-            } {
-                Ok(v) => v,
-                Err(rs) => return rs,
-            };
-        }
-        if !cov && d.n > 0 {
-            inex = true;
-        }
-        for c_i in 0..(d.n as usize) {
-            let (o0, o1) = unsafe { (*d.off.add(c_i), *d.off.add(c_i + 1)) };
-            let cnt = if cov { cnts[c_i] } else { 1 };
-            if !unsafe { put_key_to_sink(sink, arg, &m, d.bytes.add(o0 as usize), o1 - o0, cnt) } {
+                ) {
+                    Ok(v) => v,
+                    Err(rs) => return rs,
+                };
+            }
+            if !cov && d.n > 0 {
                 inex = true;
             }
-        }
-        if inex {
-            let mut bad: CSiftScopeMapMeasure = unsafe { core::mem::zeroed() };
-            bad.slot = u16::MAX;
-            bad.val_leaf = v as u16;
-            bad.key_leaf = key as u16;
-            if let Some(f) = sink {
-                unsafe { f(arg, &bad, 0) };
+            for c_i in 0..(d.n as usize) {
+                let (o0, o1) = (*d.off.add(c_i), *d.off.add(c_i + 1));
+                let cnt = if cov { cnts[c_i] } else { 1 };
+                if !put_key_to_sink(sink, arg, &m, d.bytes.add(o0 as usize), o1 - o0, cnt) {
+                    inex = true;
+                }
+            }
+            if inex {
+                let mut bad: CSiftScopeMapMeasure = core::mem::zeroed();
+                bad.slot = u16::MAX;
+                bad.val_leaf = v as u16;
+                bad.key_leaf = key as u16;
+                if let Some(f) = sink {
+                    f(arg, &bad, 0);
+                }
             }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_f2b_hook_mm_pick(
@@ -272,75 +268,74 @@ pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
     ok_out: *mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { ptr::write_bytes(ms_ptr.cast::<CScopeMapMeasures>(), 0, 1) };
-    if !unsafe { sift_f2b_hook_mm_possible(st_ptr, c_ptr) } {
-        unsafe { *ok_out = true };
-        return SiftStatus::Ok;
-    }
-    let st = unsafe { &*st_ptr.cast::<CF2Store>() };
-    if cd_ptr.is_null() {
-        unsafe { *ok_out = false };
-        return SiftStatus::Ok;
-    }
-    let cd = unsafe { &*cd_ptr.cast::<CBuildSharedCodecs>() };
-    if cd.scope_cols.is_null() || cd.ncols != st.ncols {
-        unsafe { *ok_out = false };
-        return SiftStatus::Ok;
-    }
-    let cols = unsafe { (*st.schema).cols };
-    let mut im: Vec<CSiftScopeMapMeasure> = Vec::with_capacity(64);
-    let mut ic: Vec<u64> = Vec::with_capacity(64);
-    let mut pre: Vec<u16> = Vec::new();
-    let mut ok = true;
-    for v in 0..st.ncols {
-        let key = unsafe { sift_f2b_hook_mm_key_leaf(st_ptr.cast(), v) };
-        if key < 0 || !unsafe { sift_f2b_hook_cfg_map_selected(st_ptr, c_ptr, v) } {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        ptr::write_bytes(ms_ptr.cast::<CScopeMapMeasures>(), 0, 1);
+        if !sift_f2b_hook_mm_possible(st_ptr, c_ptr) {
+            *ok_out = true;
+            return SiftStatus::Ok;
         }
-        let par = i32::from(unsafe { (*cols.add(v as usize)).parent });
-        let kc = unsafe { &*cd.scope_cols.add(key as usize) };
-        if kc.dict_overflow {
-            ok = false;
-            break;
+        let st = &*st_ptr.cast::<CF2Store>();
+        if cd_ptr.is_null() {
+            *ok_out = false;
+            return SiftStatus::Ok;
         }
-        if unsafe { (*cd.scope_cols.add(v as usize)).has_exc }
-            || kc.has_exc
-            || (par >= 0 && unsafe { (*cd.scope_cols.add(par as usize)).has_exc })
-        {
-            pre.push(v as u16);
+        let cd = &*cd_ptr.cast::<CBuildSharedCodecs>();
+        if cd.scope_cols.is_null() || cd.ncols != st.ncols {
+            *ok_out = false;
+            return SiftStatus::Ok;
         }
-        if unsafe { (*cd.dicts.add(key as usize)).is_null() } {
-            continue;
-        }
-        // SAFETY: `kc.dict_freq` covers the input range.
-        for (x, &freq) in
-            unsafe { sift_pg_base::guard::opt_slice(kc.dict_freq, kc.dict_n as usize) }
-                .iter()
-                .enumerate()
-        {
-            if freq == 0 {
+        let cols = (*st.schema).cols;
+        let mut im: Vec<CSiftScopeMapMeasure> = Vec::with_capacity(64);
+        let mut ic: Vec<u64> = Vec::with_capacity(64);
+        let mut pre: Vec<u16> = Vec::new();
+        let mut ok = true;
+        for v in 0..st.ncols {
+            let key = sift_f2b_hook_mm_key_leaf(st_ptr.cast(), v);
+            if key < 0 || !sift_f2b_hook_cfg_map_selected(st_ptr, c_ptr, v) {
                 continue;
             }
-            let (dlen, dstr) = unsafe { (*kc.dict_len.add(x), *kc.dict_str.add(x)) };
-            if dlen == 0
-                || (dlen as usize) >= SIFT_SCOPE_MAP_KEY_BYTES
-                || !unsafe { sift_pg_utf8_valid(dstr, dlen) }
+            let par = i32::from((*cols.add(v as usize)).parent);
+            let kc = &*cd.scope_cols.add(key as usize);
+            if kc.dict_overflow {
+                ok = false;
+                break;
+            }
+            if (*cd.scope_cols.add(v as usize)).has_exc
+                || kc.has_exc
+                || (par >= 0 && (*cd.scope_cols.add(par as usize)).has_exc)
             {
                 pre.push(v as u16);
+            }
+            if (*cd.dicts.add(key as usize)).is_null() {
                 continue;
             }
-            let mut ent: CSiftScopeMapMeasure = unsafe { core::mem::zeroed() };
-            ent.val_leaf = v as u16;
-            ent.key_leaf = key as u16;
-            unsafe {
+            for (x, &freq) in sift_pg_base::guard::opt_slice(kc.dict_freq, kc.dict_n as usize)
+                .iter()
+                .enumerate()
+            {
+                if freq == 0 {
+                    continue;
+                }
+                let (dlen, dstr) = (*kc.dict_len.add(x), *kc.dict_str.add(x));
+                if dlen == 0
+                    || (dlen as usize) >= SIFT_SCOPE_MAP_KEY_BYTES
+                    || !sift_pg_utf8_valid(dstr, dlen)
+                {
+                    pre.push(v as u16);
+                    continue;
+                }
+                let mut ent: CSiftScopeMapMeasure = core::mem::zeroed();
+                ent.val_leaf = v as u16;
+                ent.key_leaf = key as u16;
+
                 ptr::copy_nonoverlapping(dstr.cast::<u8>(), ent.key.as_mut_ptr(), dlen as usize);
+
+                im.push(ent);
+                ic.push(freq);
             }
-            im.push(ent);
-            ic.push(freq);
         }
-    }
-    if ok {
-        unsafe {
+        if ok {
             finalize_pick(
                 im.as_ptr(),
                 ic.as_ptr(),
@@ -352,9 +347,9 @@ pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
                 ms_ptr,
             );
         }
+        *ok_out = ok;
+        SiftStatus::Ok
     }
-    unsafe { *ok_out = ok };
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_f2b_hook_mm_infer(
@@ -385,9 +380,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_infer(
             )
         };
         let _ = unsafe { sift_pg_mcxt_switch(old) };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        sift_pg_base::try_status!(rs);
     }
     unsafe { sift_f2b_hook_mm_pick(sort, sc.store, c_ptr, ms_ptr, err) }
 }
@@ -501,11 +494,12 @@ unsafe fn map_key_check_or_append(
     l: u32,
     ap: *mut CScopeMapMeasures,
 ) -> bool {
-    Phase::MapKey.visit();
-    if !ap.is_null() {
-        let a = unsafe { &mut *ap };
-        return unsafe {
-            sift_rs_f2b_mm_key_append(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        Phase::MapKey.visit();
+        if !ap.is_null() {
+            let a = &mut *ap;
+            return sift_rs_f2b_mm_key_append(
                 a.entry.as_mut_ptr(),
                 &mut a.n,
                 a.slot_cut.as_mut_ptr(),
@@ -513,12 +507,11 @@ unsafe fn map_key_check_or_append(
                 s,
                 l,
                 true,
-            )
-        };
-    }
-    let m = unsafe { &*ms };
-    let mut n_ro = m.n;
-    unsafe {
+            );
+        }
+        let m = &*ms;
+        let mut n_ro = m.n;
+
         sift_rs_f2b_mm_key_append(
             m.entry.as_ptr().cast_mut(),
             &mut n_ro,
@@ -539,34 +532,34 @@ unsafe fn map_leaf_complete(
     ap: *mut CScopeMapMeasures,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let Some((pr, k, v)) = (unsafe { map_phys_of(p_ptr, s_ptr, rep, err)? }) else {
-        return Ok(false);
-    };
-    for ph in [pr, k, v] {
-        let mut ex = false;
-        crate::check_status(unsafe { sift_pg_slot_leaf_exact(p_ptr, s_ptr, ph, &mut ex, err) })?;
-        if !ex {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some((pr, k, v)) = map_phys_of(p_ptr, s_ptr, rep, err)? else {
             return Ok(false);
-        }
-    }
-    let p = unsafe { &*p_ptr };
-    let mut part = ptr::null_mut();
-    crate::check_status(unsafe { sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part, err) })?;
-    let mut d_ptr = ptr::null();
-    crate::check_status(unsafe { sift_pg_part_dict_load(p.rel, part, k, &mut d_ptr, err) })?;
-    if !d_ptr.is_null() {
-        let d = unsafe { &*d_ptr };
-        for c in 0..(d.n as usize) {
-            let (o0, o1) = unsafe { (*d.off.add(c), *d.off.add(c + 1)) };
-            if !unsafe {
-                map_key_check_or_append(ms, rep, d.bytes.add(o0 as usize).cast(), o1 - o0, ap)
-            } {
+        };
+        for ph in [pr, k, v] {
+            let mut ex = false;
+            crate::check_status(sift_pg_slot_leaf_exact(p_ptr, s_ptr, ph, &mut ex, err))?;
+            if !ex {
                 return Ok(false);
             }
         }
-        return Ok(true);
-    }
-    unsafe {
+        let p = &*p_ptr;
+        let mut part = ptr::null_mut();
+        crate::check_status(sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part, err))?;
+        let mut d_ptr = ptr::null();
+        crate::check_status(sift_pg_part_dict_load(p.rel, part, k, &mut d_ptr, err))?;
+        if !d_ptr.is_null() {
+            let d = &*d_ptr;
+            for c in 0..(d.n as usize) {
+                let (o0, o1) = (*d.off.add(c), *d.off.add(c + 1));
+                if !map_key_check_or_append(ms, rep, d.bytes.add(o0 as usize).cast(), o1 - o0, ap) {
+                    return Ok(false);
+                }
+            }
+            return Ok(true);
+        }
+
         scan_map_granules(p_ptr, s_ptr, part, pr, k, err, |ks| {
             for cell in ks {
                 if cell.isnull || !map_key_check_or_append(ms, rep, cell.p.cast(), cell.len, ap) {

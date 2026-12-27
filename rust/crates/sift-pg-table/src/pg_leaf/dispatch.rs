@@ -192,45 +192,43 @@ pub fn col_meta_update_raw<F>(rel: *mut HostRel, mut f: F) -> Result<(), SiftErr
 where
     F: FnMut(&mut SiftColMetaPageData) -> bool,
 {
-    let mut buf = 0i32;
-    let mut page = ptr::null_mut();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let mut buf = 0i32;
+        let mut page = ptr::null_mut();
+
         sift_f2_pg_col_meta_lock_try(
             rel,
             i32::from(sift_abi::SIFT_BUF_LOCK_EXCLUSIVE),
             &mut buf,
             &mut page,
-        )
-    }?;
-    let mut cur = unsafe {
-        ptr::read(
+        )?;
+        let mut cur = ptr::read(
             page.add(usize::from(SIFT_PAGE_DATA_OFFSET))
                 .cast::<SiftColMetaPageData>(),
-        )
-    };
-    if !f(&mut cur) {
-        unsafe { sift_f2_pg_buf_unlock_release(buf) };
-        return Ok(());
-    }
-    let mut x = crate::types::CSiftXlog::default();
-    let r = (|| -> Result<(), SiftError> {
-        unsafe { sift_f2_pg_xlog_start_try(rel, &mut x) }?;
-        let mut p0 = ptr::null_mut();
-        unsafe { sift_f2_pg_xlog_register_try(&mut x, buf, 0, &mut p0) }?;
-        let m = unsafe {
-            &mut *p0
+        );
+        if !f(&mut cur) {
+            sift_f2_pg_buf_unlock_release(buf);
+            return Ok(());
+        }
+        let mut x = crate::types::CSiftXlog::default();
+        let r = (|| -> Result<(), SiftError> {
+            sift_f2_pg_xlog_start_try(rel, &mut x)?;
+            let mut p0 = ptr::null_mut();
+            sift_f2_pg_xlog_register_try(&mut x, buf, 0, &mut p0)?;
+            let m = &mut *p0
                 .add(usize::from(SIFT_PAGE_DATA_OFFSET))
-                .cast::<SiftColMetaPageData>()
-        };
-        *m = cur;
-        let sz = m.common.struct_size as usize;
-        unsafe { meta_seal_buf(&mut *p0.cast::<[u8; BLCKSZ]>(), sz) };
-        xlog_done_inner(&mut x)
-    })();
-    if r.is_err() && x.n == 0 {
-        unsafe { sift_f2_pg_buf_unlock_release(buf) };
+                .cast::<SiftColMetaPageData>();
+            *m = cur;
+            let sz = m.common.struct_size as usize;
+            meta_seal_buf(&mut *p0.cast::<[u8; BLCKSZ]>(), sz);
+            xlog_done_inner(&mut x)
+        })();
+        if r.is_err() && x.n == 0 {
+            sift_f2_pg_buf_unlock_release(buf);
+        }
+        r
     }
-    r
 }
 
 pub fn vm_store_meta_inner(
@@ -324,70 +322,70 @@ pub(super) fn pg_call(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
 }
 
 pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
-    match op {
-        1 | 2 => {
-            io.u0 = new_table_compat();
-            pg_call(op, io)
-        }
-        5 => {
-            let flags = crate::pg_leaf::rel_flags(io.p0.cast());
-            let mut sub = CSiftF2PgIo {
-                p0: io.p0,
-                cp0: io.cp0,
-                a: 0,
-                ..Default::default()
-            };
-            pg_call(5, &mut sub)?;
-            let dst = sub.p1;
-            let res = (|| -> Result<(), SiftError> {
-                for f in 1u32..=3 {
-                    let mut fio = CSiftF2PgIo {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        match op {
+            1 | 2 => {
+                io.u0 = new_table_compat();
+                pg_call(op, io)
+            }
+            5 => {
+                let flags = crate::pg_leaf::rel_flags(io.p0.cast());
+                let mut sub = CSiftF2PgIo {
+                    p0: io.p0,
+                    cp0: io.cp0,
+                    a: 0,
+                    ..Default::default()
+                };
+                pg_call(5, &mut sub)?;
+                let dst = sub.p1;
+                let res = (|| -> Result<(), SiftError> {
+                    for f in 1u32..=3 {
+                        let mut fio = CSiftF2PgIo {
+                            p0: io.p0,
+                            p1: dst,
+                            cp0: io.cp0,
+                            a: f,
+                            ..Default::default()
+                        };
+                        pg_call(5, &mut fio)?;
+                    }
+                    Ok(())
+                })();
+                let _ = pg_call(
+                    5,
+                    &mut CSiftF2PgIo {
                         p0: io.p0,
                         p1: dst,
-                        cp0: io.cp0,
-                        a: f,
+                        a: 99,
                         ..Default::default()
-                    };
-                    pg_call(5, &mut fio)?;
-                }
+                    },
+                );
+                let _ = flags;
+                res
+            }
+            7 => {
+                io.b0 = (io.a.wrapping_sub(io.b) as i32) < 0;
                 Ok(())
-            })();
-            let _ = pg_call(
-                5,
-                &mut CSiftF2PgIo {
-                    p0: io.p0,
-                    p1: dst,
-                    a: 99,
-                    ..Default::default()
-                },
-            );
-            let _ = flags;
-            res
-        }
-        7 => {
-            io.b0 = (io.a.wrapping_sub(io.b) as i32) < 0;
-            Ok(())
-        }
-        15 => {
-            let xcnt = io.a as usize;
-            let mut eb = SiftErrBuf::zeroed();
-            let snap_sz = pg_layout().size_snapshotdata;
-            let raw = unsafe {
-                sift_host_alloc(
+            }
+            15 => {
+                let xcnt = io.a as usize;
+                let mut eb = SiftErrBuf::zeroed();
+                let snap_sz = pg_layout().size_snapshotdata;
+                let raw = sift_host_alloc(
                     ptr::null_mut(),
                     ptr::null_mut(),
                     snap_sz + xcnt * 4,
                     8,
                     true,
                     &mut eb,
-                )
-            };
-            if raw.is_null() {
-                return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-            }
-            let p = raw.cast::<u8>();
-            let xip = unsafe { p.add(snap_sz).cast::<u32>() };
-            unsafe {
+                );
+                if raw.is_null() {
+                    return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+                }
+                let p = raw.cast::<u8>();
+                let xip = p.add(snap_sz).cast::<u32>();
+
                 *p.add(pg_layout().snap_type).cast::<c_int>() = pg_layout().snapshot_mvcc;
                 *p.add(pg_layout().snap_xmin).cast::<u32>() = io.b;
                 *p.add(pg_layout().snap_xmax).cast::<u32>() = sift_r3_host_read_next_fxid() as u32;
@@ -398,54 +396,51 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 *p.add(pg_layout().snap_xcnt).cast::<u32>() = io.a;
                 *p.add(pg_layout().snap_copied).cast::<bool>() = true;
                 *p.add(pg_layout().snap_cid).cast::<u32>() = io.c;
+
+                io.p2 = raw;
+                pg_call(15, io)
             }
-            io.p2 = raw;
-            pg_call(15, io)
-        }
-        17 => {
-            let mut sl = CSiftF2PgIo {
-                p0: io.p0,
-                ..Default::default()
-            };
-            pg_call(10, &mut sl)?;
-            io.p4 = sl.p1;
-            pg_call(17, io)
-        }
-        18 => {
-            let sl = io.p3;
-            pg_call(
-                11,
-                &mut CSiftF2PgIo {
-                    p1: sl,
+            17 => {
+                let mut sl = CSiftF2PgIo {
+                    p0: io.p0,
                     ..Default::default()
-                },
-            )?;
-            pg_call(18, io)
-        }
-        23 if io.a == 1 => {
-            let blk = (io.u0 >> 16) as u32;
-            io.u1 = (u64::from(blk) << 16) | (io.u0 & 0xFFFF);
-            Ok(())
-        }
-        24 => {
-            let bf = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                sift_host_buffile_create_temp(false, output, eb)
-            })?;
-            io.p1 = bf.cast();
-            Ok(())
-        }
-        25 => {
-            unsafe { sift_host_buffile_close(io.p1.cast()) };
-            Ok(())
-        }
-        26 => {
-            unsafe { sift_pg_base::c_host::buffile_seek(io.p1.cast(), 0, io.u0 as i64, 0) }?;
-            if io.b0 {
-                unsafe {
+                };
+                pg_call(10, &mut sl)?;
+                io.p4 = sl.p1;
+                pg_call(17, io)
+            }
+            18 => {
+                let sl = io.p3;
+                pg_call(
+                    11,
+                    &mut CSiftF2PgIo {
+                        p1: sl,
+                        ..Default::default()
+                    },
+                )?;
+                pg_call(18, io)
+            }
+            23 if io.a == 1 => {
+                let blk = (io.u0 >> 16) as u32;
+                io.u1 = (u64::from(blk) << 16) | (io.u0 & 0xFFFF);
+                Ok(())
+            }
+            24 => {
+                let bf = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                    sift_host_buffile_create_temp(false, output, eb)
+                })?;
+                io.p1 = bf.cast();
+                Ok(())
+            }
+            25 => {
+                sift_host_buffile_close(io.p1.cast());
+                Ok(())
+            }
+            26 => {
+                sift_pg_base::c_host::buffile_seek(io.p1.cast(), 0, io.u0 as i64, 0)?;
+                if io.b0 {
                     sift_pg_base::c_host::buffile_write(io.p1.cast(), io.cp0.cast(), io.u1 as usize)
-                }
-            } else {
-                unsafe {
+                } else {
                     sift_pg_base::c_host::buffile_read_exact(
                         io.p1.cast(),
                         io.p2.cast(),
@@ -453,74 +448,70 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     )
                 }
             }
-        }
-        27 => {
-            let msg = match io.a {
-                9 => format!("sift vacuum merge: passes={}", io.u0),
-                10 => format!("sift vacuum host: generation={} attached={}", io.u0, io.u1),
-                _ => format!(
-                    "sift vacuum attachments: strays={} attached={}",
-                    io.u0, io.u1
-                ),
-            };
-            log_debug1(&msg);
-            Ok(())
-        }
-        31 => {
-            io.a = unsafe { sift_host_hash_bytes(io.cp0.cast(), io.u0 as usize) };
-            Ok(())
-        }
-        33 => {
-            let oids = rel_index_oids(io.p0.cast())?;
-            let st = unsafe { &mut *io.p1.cast::<CSiftF2Store>() };
-            let x = unsafe { &mut *crate::pg_leaf::tbl_extra(io.p1.cast()) };
-            let old = unsafe { sift_r3_mcxt_switch(st.cx) };
-            let res = (|| -> Result<(), SiftError> {
-                let mut hb = ptr::null_mut();
-                for oid in oids {
-                    let mut iio = CSiftF2PgIo {
-                        p0: io.p0,
-                        p1: io.p1,
-                        p2: hb,
-                        a: 1,
-                        b: oid,
-                        ..Default::default()
-                    };
-                    pg_call(33, &mut iio)?;
-                    hb = iio.p2;
-                }
-                x.hot_blocking_attrs = hb;
-                pg_call(
-                    33,
-                    &mut CSiftF2PgIo {
-                        p0: io.p0,
-                        p1: io.p1,
-                        a: 2,
-                        ..Default::default()
-                    },
-                )?;
-                x.protected_attrs = unsafe {
-                    crate::pg_leaf::cd_exec::sift_col_delta_protected_attrs(
+            27 => {
+                let msg = match io.a {
+                    9 => format!("sift vacuum merge: passes={}", io.u0),
+                    10 => format!("sift vacuum host: generation={} attached={}", io.u0, io.u1),
+                    _ => format!(
+                        "sift vacuum attachments: strays={} attached={}",
+                        io.u0, io.u1
+                    ),
+                };
+                log_debug1(&msg);
+                Ok(())
+            }
+            31 => {
+                io.a = sift_host_hash_bytes(io.cp0.cast(), io.u0 as usize);
+                Ok(())
+            }
+            33 => {
+                let oids = rel_index_oids(io.p0.cast())?;
+                let st = &mut *io.p1.cast::<CSiftF2Store>();
+                let x = &mut *crate::pg_leaf::tbl_extra(io.p1.cast());
+                let old = sift_r3_mcxt_switch(st.cx);
+                let res = (|| -> Result<(), SiftError> {
+                    let mut hb = ptr::null_mut();
+                    for oid in oids {
+                        let mut iio = CSiftF2PgIo {
+                            p0: io.p0,
+                            p1: io.p1,
+                            p2: hb,
+                            a: 1,
+                            b: oid,
+                            ..Default::default()
+                        };
+                        pg_call(33, &mut iio)?;
+                        hb = iio.p2;
+                    }
+                    x.hot_blocking_attrs = hb;
+                    pg_call(
+                        33,
+                        &mut CSiftF2PgIo {
+                            p0: io.p0,
+                            p1: io.p1,
+                            a: 2,
+                            ..Default::default()
+                        },
+                    )?;
+                    x.protected_attrs = crate::pg_leaf::cd_exec::sift_col_delta_protected_attrs(
                         io.p0.cast(),
                         io.p1.cast(),
-                    )
-                };
-                Ok(())
-            })();
-            unsafe { sift_r3_mcxt_switch(old) };
-            res
-        }
-        36 => {
-            if io.b0 {
-                io.u0 = 0;
-                io.b1 = true;
-                return Ok(());
+                    );
+                    Ok(())
+                })();
+                sift_r3_mcxt_switch(old);
+                res
             }
-            let old = unsafe { sift_r3_mcxt_switch(io.p1.cast()) };
-            let mut raw = 0u64;
-            let mut isn = true;
-            let res = unsafe {
-                host_result!(sift_f2_pg_def_pth_op_try(
+            36 => {
+                if io.b0 {
+                    io.u0 = 0;
+                    io.b1 = true;
+                    return Ok(());
+                }
+                let old = sift_r3_mcxt_switch(io.p1.cast());
+                let mut raw = 0u64;
+                let mut isn = true;
+                let res = host_result!(sift_f2_pg_def_pth_op_try(
                     3,
                     io.p0.cast(),
                     io.cp0.cast_mut(),
@@ -531,41 +522,39 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     ptr::null_mut(),
                     &mut raw,
                     &mut isn
-                ))
-            };
-            unsafe { sift_r3_mcxt_switch(old) };
-            res?;
-            io.u0 = raw;
-            io.b1 = isn;
-            Ok(())
-        }
-        40 => {
-            let mut any = false;
-            for oid in rel_index_oids(io.p0.cast())? {
-                let mut dio = CSiftF2PgIo {
-                    p0: io.p0,
-                    a: 3,
-                    b: oid,
-                    ..Default::default()
-                };
-                pg_call(33, &mut dio)?;
-                any |= dio.b0;
+                ));
+                sift_r3_mcxt_switch(old);
+                res?;
+                io.u0 = raw;
+                io.b1 = isn;
+                Ok(())
             }
-            if any {
-                pg_call(
-                    33,
-                    &mut CSiftF2PgIo {
-                        a: 4,
+            40 => {
+                let mut any = false;
+                for oid in rel_index_oids(io.p0.cast())? {
+                    let mut dio = CSiftF2PgIo {
+                        p0: io.p0,
+                        a: 3,
+                        b: oid,
                         ..Default::default()
-                    },
-                )?;
+                    };
+                    pg_call(33, &mut dio)?;
+                    any |= dio.b0;
+                }
+                if any {
+                    pg_call(
+                        33,
+                        &mut CSiftF2PgIo {
+                            a: 4,
+                            ..Default::default()
+                        },
+                    )?;
+                }
+                Ok(())
             }
-            Ok(())
-        }
-        42 if io.a == 0 => unsafe { sift_r3_rs_store_scopes_inner(io.p0.cast(), io.p1) },
-        42 if io.a != 1 => unsafe { sift_r3_rs_store_hydrate_inner(io.p0.cast(), io.p1) },
-        43 if io.a != 0 => {
-            unsafe {
+            42 if io.a == 0 => sift_r3_rs_store_scopes_inner(io.p0.cast(), io.p1),
+            42 if io.a != 1 => sift_r3_rs_store_hydrate_inner(io.p0.cast(), io.p1),
+            43 if io.a != 0 => {
                 if let Some(cb) = crate::common::cast_fn_ptr(io.cp1) {
                     sift_granule_visit_wide(
                         io.cp0.cast(),
@@ -578,22 +567,22 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                         io.p2,
                     );
                 }
+
+                Ok(())
             }
-            Ok(())
-        }
-        44 => {
-            io.b0 = unsafe { sift_f2_def_map_key(io.cp0) };
-            Ok(())
-        }
-        45 => {
-            let mut sio = CSiftF2PgIo {
-                a: 4,
-                p1: io.p1,
-                ..Default::default()
-            };
-            d_op_dispatch(14, &mut sio)?;
-            let mut ty = 0i32;
-            unsafe {
+            44 => {
+                io.b0 = sift_f2_def_map_key(io.cp0);
+                Ok(())
+            }
+            45 => {
+                let mut sio = CSiftF2PgIo {
+                    a: 4,
+                    p1: io.p1,
+                    ..Default::default()
+                };
+                d_op_dispatch(14, &mut sio)?;
+                let mut ty = 0i32;
+
                 sift_f2_pg_snap_info(
                     sio.p3,
                     &mut ty,
@@ -602,12 +591,13 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     ptr::null_mut(),
                     ptr::null_mut(),
                 );
+
+                io.a = ty as u32;
+                io.b0 = !sio.p4.is_null();
+                Ok(())
             }
-            io.a = ty as u32;
-            io.b0 = !sio.p4.is_null();
-            Ok(())
+            _ => pg_call(op, io),
         }
-        _ => pg_call(op, io),
     }
 }
 

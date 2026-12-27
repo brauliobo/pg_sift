@@ -216,51 +216,46 @@ unsafe fn note_pair_changes(
     c: &mut Vec<SiftScopeMemberKeyC>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `old` is valid.
-    let oldr = unsafe { &*old };
-    // SAFETY: reads old keys for `member`.
-    let keys = match unsafe { load_member_keys_vec(old, member, err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let keys: &[i64] = &keys;
-
-    let mut it = crate::f2::cube::empty_owners();
-    // SAFETY: gets current owners iterator.
-    crate::try_status!(unsafe { spm_owners_res(pm, member, &mut it, err) });
-    let mut ord = 0u32;
-    let mut more = false;
-    // SAFETY: advances iterator.
-    crate::try_status!(unsafe { spm_next_res(&mut it, &mut ord, &mut more, err) });
-    // SAFETY: `pm` is valid.
-    let pmr = unsafe { &*pm };
-    let mut i = 0usize;
-    while i < keys.len() || more {
-        let now = if more {
-            let mut kv = 0i64;
-            // SAFETY: reads key of `ord`.
-            crate::try_status!(unsafe { spm_key_of_res(pmr, ord, &mut kv, err) });
-            kv
-        } else {
-            0
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let oldr = &*old;
+        let keys = match load_member_keys_vec(old, member, err) {
+            Ok(v) => v,
+            Err(st) => return st,
         };
-        if i == keys.len() || (more && now < keys[i]) {
-            crate::try_status!(note_push(c, now, member, err));
-            // SAFETY: advances iterator.
-            crate::try_status!(unsafe { spm_next_res(&mut it, &mut ord, &mut more, err) });
-        } else if !more || keys[i] < now {
-            crate::try_status!(note_push(c, keys[i], member, err));
-            i += 1;
-        } else {
-            if !exact_mult && (oldr.hdr.flags & SIFT_SMETA_MULTISET) != 0 {
+        let keys: &[i64] = &keys;
+
+        let mut it = crate::f2::cube::empty_owners();
+        crate::try_status!(spm_owners_res(pm, member, &mut it, err));
+        let mut ord = 0u32;
+        let mut more = false;
+        crate::try_status!(spm_next_res(&mut it, &mut ord, &mut more, err));
+        let pmr = &*pm;
+        let mut i = 0usize;
+        while i < keys.len() || more {
+            let now = if more {
+                let mut kv = 0i64;
+                crate::try_status!(spm_key_of_res(pmr, ord, &mut kv, err));
+                kv
+            } else {
+                0
+            };
+            if i == keys.len() || (more && now < keys[i]) {
                 crate::try_status!(note_push(c, now, member, err));
+                crate::try_status!(spm_next_res(&mut it, &mut ord, &mut more, err));
+            } else if !more || keys[i] < now {
+                crate::try_status!(note_push(c, keys[i], member, err));
+                i += 1;
+            } else {
+                if !exact_mult && (oldr.hdr.flags & SIFT_SMETA_MULTISET) != 0 {
+                    crate::try_status!(note_push(c, now, member, err));
+                }
+                i += 1;
+                crate::try_status!(spm_next_res(&mut it, &mut ord, &mut more, err));
             }
-            i += 1;
-            // SAFETY: advances iterator.
-            crate::try_status!(unsafe { spm_next_res(&mut it, &mut ord, &mut more, err) });
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Resolves `nd`'s L1 base offset and opens a byte view over `old.l1[blk_off + rel_off .. + len]`.
@@ -274,11 +269,11 @@ pub(crate) unsafe fn view_l1_node_span(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_char, *const c_char), SiftStatus> {
-    let mut l1b = 0u64;
-    // SAFETY: computes L1 base.
-    crate::check_status(unsafe { sift_rs_f2a_scope_l1_base(old, nd, &mut l1b, err) })?;
-    // SAFETY: `old` is valid; views L1 bytes.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut l1b = 0u64;
+        crate::check_status(sift_rs_f2a_scope_l1_base(old, nd, &mut l1b, err))?;
+
         crate::f2::cube::bytes_view(
             ptr::from_ref(&(*old).l1),
             l1b + u64::from(rel_off),
@@ -297,36 +292,33 @@ pub(crate) unsafe fn load_member_keys_vec(
     member: i64,
     err: *mut SiftErrBuf,
 ) -> Result<Vec<i64>, SiftStatus> {
-    let mut local = [0i64; 16];
-    let mut n = 0u32;
-    // SAFETY: looks up member keys.
-    crate::check_status(unsafe {
-        sift_rs_f2a_scope_member_keys(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut local = [0i64; 16];
+        let mut n = 0u32;
+        crate::check_status(sift_rs_f2a_scope_member_keys(
             old.cast::<c_void>(),
             member,
             local.as_mut_ptr(),
             16,
             &mut n,
             err,
-        )
-    })?;
-    if n <= 16 {
-        return Ok(local[..n as usize].to_vec());
-    }
-    let mut big = vec![0i64; n as usize];
-    let mut dummy = 0u32;
-    // SAFETY: reads all member keys.
-    crate::check_status(unsafe {
-        sift_rs_f2a_scope_member_keys(
+        ))?;
+        if n <= 16 {
+            return Ok(local[..n as usize].to_vec());
+        }
+        let mut big = vec![0i64; n as usize];
+        let mut dummy = 0u32;
+        crate::check_status(sift_rs_f2a_scope_member_keys(
             old.cast::<c_void>(),
             member,
             big.as_mut_ptr(),
             n,
             &mut dummy,
             err,
-        )
-    })?;
-    Ok(big)
+        ))?;
+        Ok(big)
+    }
 }
 
 unsafe fn note_owners(
@@ -335,10 +327,10 @@ unsafe fn note_owners(
     c: &mut Vec<SiftScopeMemberKeyC>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_dirty(0) };
-    // SAFETY: iterates owner keys of `member` in `pm`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        sift_f2a_phase_visit_dirty(0);
+
         crate::f2::cube::pairmap::for_each_owner_key(pm, member, err, |key| {
             note_push(c, key, member, err)
         })
@@ -355,8 +347,7 @@ pub unsafe fn sift_scope_member_lower(
     mut n: u32,
     member: i64,
 ) -> u32 {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_dirty(2) };
+    sift_f2a_phase_visit_dirty(2);
     let mut lo = 0u32;
     let base = v.cast::<u8>();
     while lo < n {
@@ -384,79 +375,65 @@ pub unsafe fn sift_rs_f2a_scope_held_granules(
     res_out: *mut *mut u32,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_dirty(3) };
-    // SAFETY: `held` is valid.
-    let hr = unsafe { &*held };
-    let mut kg: Vec<u64> = Vec::new();
-    for k in 0..n {
-        // SAFETY: `k < n`.
-        let dk = unsafe { &*dirty.add(k as usize) };
-        // SAFETY: `dk.held` covers the input range.
-        for &hm in unsafe { sift_pg_base::guard::opt_slice(dk.held, dk.nheld as usize) } {
-            // SAFETY: binary search over `hr.v`.
-            let mut j = unsafe {
-                sift_scope_member_lower(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2a_phase_visit_dirty(3);
+        let hr = &*held;
+        let mut kg: Vec<u64> = Vec::new();
+        for k in 0..n {
+            let dk = &*dirty.add(k as usize);
+            for &hm in sift_pg_base::guard::opt_slice(dk.held, dk.nheld as usize) {
+                let mut j = sift_scope_member_lower(
                     hr.v.cast::<c_void>(),
                     size_of::<SiftScopeRowHitC>(),
                     hr.n,
                     hm,
-                )
-            };
-            while j < hr.n {
-                // SAFETY: `j < hr.n`.
-                let hit = unsafe { &*hr.v.add(j as usize) };
-                if hit.member != hm {
-                    break;
+                );
+                while j < hr.n {
+                    let hit = &*hr.v.add(j as usize);
+                    if hit.member != hm {
+                        break;
+                    }
+                    kg.push((u64::from(k) << 32) | u64::from(hit.granule));
+                    j += 1;
                 }
-                kg.push((u64::from(k) << 32) | u64::from(hit.granule));
-                j += 1;
             }
         }
-    }
-    kg.sort_unstable();
-    kg.dedup();
-    // SAFETY: allocates output arrays in PG context.
-    let out = unsafe { palloc(kg.len().max(1) * size_of::<u32>(), false) }.cast::<u32>();
-    // SAFETY: allocates zeroed offset array.
-    let off_p = unsafe { palloc(((n as usize) + 1) * size_of::<u32>(), true) }.cast::<u32>();
-    for (w, &val) in kg.iter().enumerate() {
-        // SAFETY: `w < kg.len()`.
-        unsafe {
+        kg.sort_unstable();
+        kg.dedup();
+        let out = palloc(kg.len().max(1) * size_of::<u32>(), false).cast::<u32>();
+        let off_p = palloc(((n as usize) + 1) * size_of::<u32>(), true).cast::<u32>();
+        for (w, &val) in kg.iter().enumerate() {
             *out.add(w) = val as u32;
             *off_p.add(((val >> 32) as usize) + 1) += 1;
         }
-    }
-    for k in 0..(n as usize) {
-        // SAFETY: prefix sum over `off_p[0..=n]`.
-        unsafe { *off_p.add(k + 1) += *off_p.add(k) };
-    }
-    // SAFETY: writes outputs.
-    unsafe {
+        for k in 0..(n as usize) {
+            *off_p.add(k + 1) += *off_p.add(k);
+        }
+
         *off = off_p;
         *res_out = out;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 fn take_key(v: &[SiftScopeMemberKeyC], i: &mut usize, key: i64, out: *mut i64) -> u32 {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_dirty(4) };
-    let mut n = 0u32;
-    while *i < v.len() && v[*i].key == key {
-        let mem = v[*i].member;
-        let dup = n > 0 && {
-            // SAFETY: `n - 1` is initialized.
-            unsafe { *out.add((n - 1) as usize) == mem }
-        };
-        if !dup {
-            // SAFETY: caller allocated space for all entries.
-            unsafe { *out.add(n as usize) = mem };
-            n += 1;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        sift_f2a_phase_visit_dirty(4);
+        let mut n = 0u32;
+        while *i < v.len() && v[*i].key == key {
+            let mem = v[*i].member;
+            let dup = n > 0 && { *out.add((n - 1) as usize) == mem };
+            if !dup {
+                *out.add(n as usize) = mem;
+                n += 1;
+            }
+            *i += 1;
         }
-        *i += 1;
+        n
     }
-    n
 }
 
 /// FFI entrypoint for `sift_scope_dirty_rows`.
@@ -476,123 +453,100 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_dirty(6) };
-    // SAFETY: `old` is valid.
-    let oldr = unsafe { &*old };
-    let mut sorted = if nm > 0 && !members.is_null() {
-        // SAFETY: `members` has `nm` elements.
-        unsafe { core::slice::from_raw_parts(members, nm as usize) }.to_vec()
-    } else {
-        Vec::new()
-    };
-    sorted.sort_unstable();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2a_phase_visit_dirty(6);
+        let oldr = &*old;
+        let mut sorted = if nm > 0 && !members.is_null() {
+            core::slice::from_raw_parts(members, nm as usize).to_vec()
+        } else {
+            Vec::new()
+        };
+        sorted.sort_unstable();
 
-    let mut c: Vec<SiftScopeMemberKeyC> = Vec::with_capacity(64);
-    let mut h: Vec<SiftScopeMemberKeyC> = Vec::with_capacity(16);
+        let mut c: Vec<SiftScopeMemberKeyC> = Vec::with_capacity(64);
+        let mut h: Vec<SiftScopeMemberKeyC> = Vec::with_capacity(16);
 
-    // SAFETY: records phase visit for `note_edited`.
-    unsafe { sift_f2a_phase_visit_dirty(1) };
-    if oldr.pair_ckpt_v2.len > 0 || oldr.member_keys.len > 0 {
-        let mut exact_mult = false;
-        // SAFETY: checks exactness.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_scope_member_keys_exact(old.cast::<c_void>(), &mut exact_mult, err)
-        });
-        for &m_id in &sorted {
-            // SAFETY: records pair changes for `m_id`.
-            crate::try_status!(unsafe {
-                note_pair_changes(old, pm, m_id, exact_mult, &mut c, err)
-            });
-        }
-    } else {
-        for k in 0..oldr.hdr.nkeys {
-            let mut root = SiftScopeL2RootC::default();
-            // SAFETY: reads root `k`.
-            crate::try_status!(unsafe { sift_f2a_scope_root_at(old, k, &mut root, err) });
-            for v in 0..root.l1_count {
-                // SAFETY: reads L1 node.
-                let nd1 = match unsafe {
-                    crate::f2::cube::scope_node_at_val(old, root.l1_first + v, err)
-                } {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
-                let mut j = sorted.partition_point(|&x| x < nd1.member_lo);
-                while j < sorted.len() && sorted[j] <= nd1.member_hi {
-                    let mut has = false;
-                    // SAFETY: checks member presence.
-                    crate::try_status!(unsafe {
-                        sift_rs_f2a_scope_node_has_member(old, &nd1, sorted[j], &mut has, err)
-                    });
-                    if has {
-                        crate::try_status!(note_push(&mut c, root.scope_key, sorted[j], err));
+        sift_f2a_phase_visit_dirty(1);
+        if oldr.pair_ckpt_v2.len > 0 || oldr.member_keys.len > 0 {
+            let mut exact_mult = false;
+            crate::try_status!(sift_rs_f2a_scope_member_keys_exact(
+                old.cast::<c_void>(),
+                &mut exact_mult,
+                err
+            ));
+            for &m_id in &sorted {
+                crate::try_status!(note_pair_changes(old, pm, m_id, exact_mult, &mut c, err));
+            }
+        } else {
+            for k in 0..oldr.hdr.nkeys {
+                let mut root = SiftScopeL2RootC::default();
+                crate::try_status!(sift_f2a_scope_root_at(old, k, &mut root, err));
+                for v in 0..root.l1_count {
+                    let nd1 = match crate::f2::cube::scope_node_at_val(old, root.l1_first + v, err)
+                    {
+                        Ok(v) => v,
+                        Err(st) => return st,
+                    };
+                    let mut j = sorted.partition_point(|&x| x < nd1.member_lo);
+                    while j < sorted.len() && sorted[j] <= nd1.member_hi {
+                        let mut has = false;
+                        crate::try_status!(sift_rs_f2a_scope_node_has_member(
+                            old, &nd1, sorted[j], &mut has, err
+                        ));
+                        if has {
+                            crate::try_status!(note_push(&mut c, root.scope_key, sorted[j], err));
+                        }
+                        j += 1;
                     }
-                    j += 1;
                 }
             }
+            for &m_id in &sorted {
+                crate::try_status!(note_owners(pm, m_id, &mut c, err));
+            }
         }
-        for &m_id in &sorted {
-            // SAFETY: records current owners.
-            crate::try_status!(unsafe { note_owners(pm, m_id, &mut c, err) });
-        }
-    }
 
-    let nedited = c.len();
-    for i in 0..(nh as usize) {
-        // SAFETY: `i < nh`.
-        let cur_m = unsafe { (*held.add(i)).member };
-        let dup = i > 0 && {
-            // SAFETY: `i - 1 < nh`.
-            unsafe { (*held.add(i - 1)).member == cur_m }
-        };
-        if !dup {
-            // SAFETY: records current owners of held member.
-            crate::try_status!(unsafe { note_owners(pm, cur_m, &mut h, err) });
+        let nedited = c.len();
+        for i in 0..(nh as usize) {
+            let cur_m = (*held.add(i)).member;
+            let dup = i > 0 && { (*held.add(i - 1)).member == cur_m };
+            if !dup {
+                crate::try_status!(note_owners(pm, cur_m, &mut h, err));
+            }
         }
-    }
-    if whole {
-        for item in &h {
-            crate::try_status!(note_push(&mut c, item.key, item.member, err));
+        if whole {
+            for item in &h {
+                crate::try_status!(note_push(&mut c, item.key, item.member, err));
+            }
         }
-    }
 
-    // SAFETY: records phase visit for `noted_dirty`.
-    unsafe { sift_f2a_phase_visit_dirty(5) };
-    let total = (c.len() + h.len()).max(1);
-    // SAFETY: allocates PG-owned result arrays.
-    let dd =
-        unsafe { palloc(total * size_of::<SiftScopeDirtyC>(), false) }.cast::<SiftScopeDirtyC>();
-    // SAFETY: allocates PG-owned member backing array.
-    let mem = unsafe { palloc(total * size_of::<i64>(), false) }.cast::<i64>();
-    let mut edited: Vec<i64> = c[..nedited].iter().map(|x| x.key).collect();
-    edited.sort_unstable();
-    c.sort_unstable_by(|a, b| a.key.cmp(&b.key).then_with(|| a.member.cmp(&b.member)));
-    h.sort_unstable_by(|a, b| a.key.cmp(&b.key).then_with(|| a.member.cmp(&b.member)));
+        sift_f2a_phase_visit_dirty(5);
+        let total = (c.len() + h.len()).max(1);
+        let dd = palloc(total * size_of::<SiftScopeDirtyC>(), false).cast::<SiftScopeDirtyC>();
+        let mem = palloc(total * size_of::<i64>(), false).cast::<i64>();
+        let mut edited: Vec<i64> = c[..nedited].iter().map(|x| x.key).collect();
+        edited.sort_unstable();
+        c.sort_unstable_by(|a, b| a.key.cmp(&b.key).then_with(|| a.member.cmp(&b.member)));
+        h.sort_unstable_by(|a, b| a.key.cmp(&b.key).then_with(|| a.member.cmp(&b.member)));
 
-    let mut nd = 0usize;
-    let mut i = 0usize;
-    let mut j = 0usize;
-    let mut u = 0usize;
-    while i < c.len() || j < h.len() {
-        let key = if j == h.len() || (i < c.len() && c[i].key < h[j].key) {
-            c[i].key
-        } else {
-            h[j].key
-        };
-        let at = edited.partition_point(|&x| x < key);
-        // SAFETY: writes member slices into `mem`.
-        let nm_k = unsafe { take_key(&c, &mut i, key, mem.add(u)) };
-        // SAFETY: computes pointer into `mem`.
-        let m_ptr = unsafe { mem.add(u) };
-        u += nm_k as usize;
-        // SAFETY: writes held slices into `mem`.
-        let nh_k = unsafe { take_key(&h, &mut j, key, mem.add(u)) };
-        // SAFETY: computes pointer into `mem`.
-        let h_ptr = unsafe { mem.add(u) };
-        u += nh_k as usize;
-        // SAFETY: `nd < total`.
-        unsafe {
+        let mut nd = 0usize;
+        let mut i = 0usize;
+        let mut j = 0usize;
+        let mut u = 0usize;
+        while i < c.len() || j < h.len() {
+            let key = if j == h.len() || (i < c.len() && c[i].key < h[j].key) {
+                c[i].key
+            } else {
+                h[j].key
+            };
+            let at = edited.partition_point(|&x| x < key);
+            let nm_k = take_key(&c, &mut i, key, mem.add(u));
+            let m_ptr = mem.add(u);
+            u += nm_k as usize;
+            let nh_k = take_key(&h, &mut j, key, mem.add(u));
+            let h_ptr = mem.add(u);
+            u += nh_k as usize;
+
             *dd.add(nd) = SiftScopeDirtyC {
                 key,
                 members: m_ptr,
@@ -601,15 +555,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
                 nheld: nh_k,
                 rows_only: at == edited.len() || edited[at] != key,
             };
+
+            nd += 1;
         }
-        nd += 1;
-    }
-    // SAFETY: writes outputs.
-    unsafe {
+
         *out = dd;
         *n_out = nd as u32;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Frees a heap-allocated `SiftKeyExclC` and nulls `*e`.

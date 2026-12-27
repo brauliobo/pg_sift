@@ -100,18 +100,17 @@ fn reads_paid_oid(oid: u32, meta: *const c_void, kind: i32, gen_id: u64) -> u64 
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scans_note(index: *mut HostRel, meta: *const c_void) {
-    // SAFETY: `index` and `meta` are valid PostgreSQL pointers.
-    let (oid, m) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (oid, m) = (
             sift_r3_host_rel_oid(index),
             sift_r3_host_meta_reads_get(meta, SIFT_READ_SCANS),
-        )
-    };
-    let k = 1 + m.paid / SCANS_EXACT;
-    // SAFETY: PG global PRNG is infallible.
-    let sample = k == 1 || unsafe { sift_r3_host_prng_range(0, k - 1) } == 0;
-    if sample {
-        reads_add_oid(oid, SIFT_READ_SCANS, 1, k);
+        );
+        let k = 1 + m.paid / SCANS_EXACT;
+        let sample = k == 1 || sift_r3_host_prng_range(0, k - 1) == 0;
+        if sample {
+            reads_add_oid(oid, SIFT_READ_SCANS, 1, k);
+        }
     }
 }
 
@@ -212,10 +211,10 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_reads_apply_meta(
     n: i32,
     scans_out: *mut CMetaReads,
 ) -> bool {
-    let mut changed = false;
-    for i in 0..(n.max(0) as usize) {
-        // SAFETY: `items` has `n` valid entries and `reads` has `SIFT_META_READS` elements.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut changed = false;
+        for i in 0..(n.max(0) as usize) {
             let p = &*items.add(i);
             let kind = p.kind as usize;
             if kind >= SIFT_META_READS {
@@ -234,14 +233,11 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_reads_apply_meta(
             r.paid = r.paid.wrapping_add(p.paid);
             changed = true;
         }
-    }
-    if !scans_out.is_null() {
-        // SAFETY: `reads` has `SIFT_META_READS` elements and `scans_out` is writable.
-        unsafe {
+        if !scans_out.is_null() {
             *scans_out = *reads.add(SIFT_READ_SCANS as usize);
         }
+        changed
     }
-    changed
 }
 
 /// Fallible Rust core of `sift_reads_flush`.

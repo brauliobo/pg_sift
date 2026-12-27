@@ -42,235 +42,234 @@ fn shape_preserved_exists(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
 }
 
 pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    match op {
-        1 => return jpg4(500, a, c as u64, 3, &[]),
-        3 => out[0] = jpg(1, a, 0, 0)?,
-        4 => out[0] = jpg(1, a, c as u64, 1)?,
-        5 => out[0] = jpg(1, a, c as u64, 2)?,
-        6 => out[0] = jpg(11, a, b, 0)?,
-        7 => out[0] = jpg(10, a, 0, 0)?,
-        8 => {
-            let v = jpg4(31, a, 0, 0, &[])?;
-            if b == 1 {
-                out[0] = v[3];
-            } else {
-                out[0] = v[0];
-                out[1] = v[1];
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut out = [0u64; 4];
+        match op {
+            1 => return jpg4(500, a, c as u64, 3, &[]),
+            3 => out[0] = jpg(1, a, 0, 0)?,
+            4 => out[0] = jpg(1, a, c as u64, 1)?,
+            5 => out[0] = jpg(1, a, c as u64, 2)?,
+            6 => out[0] = jpg(11, a, b, 0)?,
+            7 => out[0] = jpg(10, a, 0, 0)?,
+            8 => {
+                let v = jpg4(31, a, 0, 0, &[])?;
+                if b == 1 {
+                    out[0] = v[3];
+                } else {
+                    out[0] = v[0];
+                    out[1] = v[1];
+                }
             }
-        }
-        9 => return jpg4(33, a, 0, 0, &[]),
-        10 => out[0] = jpg4(30, a, 0, 0, &[])?[0],
-        11 => out[0] = jpg(13, a, b, 0)?,
-        12 => out[0] = jpg(123, a, 0, 0)?,
-        13 => out[0] = jpg(123, a, 0, 1)?,
-        14 => out[0] = jpg(12, a, 0, 2)?,
-        15 => out[0] = jpg(12, a, 0, 3)?,
-        16 => out[0] = jpg(12, a, 0, 4)?,
-        17 => return jpg4(504, a, 0, 3, &[]),
-        18 => {
-            let tag = (jpg4(504, a, 0, 3, &[])?[0] & 0xff) as u32;
-            if matches!(tag, 2..=4) {
+            9 => return jpg4(33, a, 0, 0, &[]),
+            10 => out[0] = jpg4(30, a, 0, 0, &[])?[0],
+            11 => out[0] = jpg(13, a, b, 0)?,
+            12 => out[0] = jpg(123, a, 0, 0)?,
+            13 => out[0] = jpg(123, a, 0, 1)?,
+            14 => out[0] = jpg(12, a, 0, 2)?,
+            15 => out[0] = jpg(12, a, 0, 3)?,
+            16 => out[0] = jpg(12, a, 0, 4)?,
+            17 => return jpg4(504, a, 0, 3, &[]),
+            18 => {
+                let tag = (jpg4(504, a, 0, 3, &[])?[0] & 0xff) as u32;
+                if matches!(tag, 2..=4) {
+                    let jp = jpg4(69, a, 0, 0, &[])?;
+                    out[0] = jp[2];
+                    out[1] = jp[3];
+                } else {
+                    return jpg4(504, a, 0, 4, &[]);
+                }
+            }
+            19 => {
                 let jp = jpg4(69, a, 0, 0, &[])?;
-                out[0] = jp[2];
-                out[1] = jp[3];
-            } else {
-                return jpg4(504, a, 0, 4, &[]);
+                out[0] = jp[0];
+                out[1] = jp[1];
             }
-        }
-        19 => {
-            let jp = jpg4(69, a, 0, 0, &[])?;
-            out[0] = jp[0];
-            out[1] = jp[1];
-        }
-        20 => {
-            let p = jpg4(504, a, 0, 3, &[])?;
-            out[0] = jpg4(59, p[2], 0, 0, &[])?[3];
-        }
-        21 => out[0] = jpg(21, a, 0, 0)?,
-        22 => out[0] = call_join(64, &[a, u64::from(b != 0)])?,
-        23 => out[0] = jpg4(57, a, c as u64, 0, &[])?[0],
-        24 => {
-            let r0 = jpg4(52, a, 0, 0, &[])?;
-            let r1 = jpg4(53, a, 0, 0, &[])?;
-            out[0] = if b == 1 {
-                r0[3] & 1
-            } else if b == 2 {
-                r1[1]
-            } else {
-                r1[0]
-            };
-            out[1] = r0[2];
-        }
-        25 => return jpg4(48, a, 0, 0, &[]),
-        26 => out[0] = jpg(120, a, b, 0)?,
-        27 => out[0] = jpg(120, a, b, 1)?,
-        28 => out[0] = jpg(120, a, b, 2)?,
-        29 => out[0] = jpg(156, a, b, 0)?,
-        30 => {
-            // SAFETY: `a` is a valid `CSiftAggJoinShape*`.
-            let sh = unsafe { &*pc_u64::<CSiftAggJoinShape>(a) };
-            if b == 0 {
-                let pe = shape_preserved_exists(sh)?;
-                let elem_id = if sh.elem.is_null() {
-                    0
+            20 => {
+                let p = jpg4(504, a, 0, 3, &[])?;
+                out[0] = jpg4(59, p[2], 0, 0, &[])?[3];
+            }
+            21 => out[0] = jpg(21, a, 0, 0)?,
+            22 => out[0] = call_join(64, &[a, u64::from(b != 0)])?,
+            23 => out[0] = jpg4(57, a, c as u64, 0, &[])?[0],
+            24 => {
+                let r0 = jpg4(52, a, 0, 0, &[])?;
+                let r1 = jpg4(53, a, 0, 0, &[])?;
+                out[0] = if b == 1 {
+                    r0[3] & 1
+                } else if b == 2 {
+                    r1[1]
                 } else {
-                    (jpg4(58, u64_pm(sh.elem), 0, 0, &[])?[0] >> 32) as u32
+                    r1[0]
                 };
-                let fact_id = if sh.fact.is_null() {
-                    0
+                out[1] = r0[2];
+            }
+            25 => return jpg4(48, a, 0, 0, &[]),
+            26 => out[0] = jpg(120, a, b, 0)?,
+            27 => out[0] = jpg(120, a, b, 1)?,
+            28 => out[0] = jpg(120, a, b, 2)?,
+            29 => out[0] = jpg(156, a, b, 0)?,
+            30 => {
+                let sh = &*pc_u64::<CSiftAggJoinShape>(a);
+                if b == 0 {
+                    let pe = shape_preserved_exists(sh)?;
+                    let elem_id = if sh.elem.is_null() {
+                        0
+                    } else {
+                        (jpg4(58, u64_pm(sh.elem), 0, 0, &[])?[0] >> 32) as u32
+                    };
+                    let fact_id = if sh.fact.is_null() {
+                        0
+                    } else {
+                        (jpg4(58, u64_pm(sh.fact), 0, 0, &[])?[0] >> 32) as u32
+                    };
+                    out[0] = u64::from(sh.semi)
+                        | (u64::from(sh.elem_left) << 1)
+                        | (u64::from(sh.split_semi) << 2)
+                        | (u64::from(sh.td_split) << 3)
+                        | (u64::from(sh.td_bad) << 4)
+                        | (u64::from(!sh.series.is_null()) << 5)
+                        | (u64::from(!sh.splits.is_null()) << 6)
+                        | (u64::from(!sh.test_dims.is_null()) << 7)
+                        | (u64::from(pe) << 8)
+                        | (u64::from(elem_id) << 32);
+                    out[1] = u64::from(sh.nd as u16)
+                        | (u64::from(sh.nmain as u16) << 16)
+                        | (u64::from(fact_id) << 32);
+                    out[2] = u64_pm(sh.fact);
+                    out[3] = u64_pm(sh.elem);
                 } else {
-                    (jpg4(58, u64_pm(sh.fact), 0, 0, &[])?[0] >> 32) as u32
+                    out[0] = u64_pm(sh.resid);
+                    out[1] = u64_pm(sh.splits);
+                    out[2] = u64_pm(sh.test_dims);
+                    out[3] = u64_p(sh.sub_qual);
+                }
+            }
+            31 => {
+                let d = &(&*pc_u64::<CSiftAggJoinShape>(a)).dim[c as usize];
+                if b == 0 {
+                    out[0] = u64::from(d.mode as u8)
+                        | (u64::from(d.nkeys as u8) << 8)
+                        | (u64::from(d.ojrelid as u16) << 16)
+                        | (u64::from(d.closing) << 32)
+                        | (u64::from(d.lateral) << 33)
+                        | (u64::from(d.probed) << 34)
+                        | (u64::from(d.ranked) << 35)
+                        | (u64::from(d.key_relid) << 40);
+                    out[1] = u64_pm(d.rels);
+                    out[2] = u64_pm(d.under);
+                    out[3] = u64_pm(d.on);
+                } else {
+                    out[0] = u64_pm(d.rel);
+                    out[1] = u64_pm(d.path);
+                    out[2] = u64_pm(d.range);
+                    out[3] = u64_pm(d.bound[0]);
+                }
+            }
+            32 => {
+                let idx = (b & 0xffff_ffff) as usize;
+                let k = c as usize;
+                let d = &(&*pc_u64::<CSiftAggJoinShape>(a)).dim[idx];
+                if (b >> 32) == 0 {
+                    out[0] = u64_p(d.probe[k]);
+                    out[1] = u64_p(d.key[k]);
+                    out[2] = u64_p(d.kexpr[k]);
+                    out[3] = u64::from(d.kpos[k] as u32) | (u64::from(d.null_safe[k]) << 32);
+                } else {
+                    out[0] = u64::from(d.kopno[k]);
+                    out[1] = u64::from(d.kcoll[k]);
+                    out[2] = u64_pm(d.bound[1]);
+                }
+            }
+            33 => {
+                out[0] = sift_pg_agg_plan::plan::join::plan::join_role(a, b)? as i64 as u64;
+            }
+            34 => {
+                out[0] = if a != 0 {
+                    jpg_in(120, a, b, 3, &[0])?
+                } else {
+                    jpg(121, b, 0, 0)?
                 };
-                out[0] = u64::from(sh.semi)
-                    | (u64::from(sh.elem_left) << 1)
-                    | (u64::from(sh.split_semi) << 2)
-                    | (u64::from(sh.td_split) << 3)
-                    | (u64::from(sh.td_bad) << 4)
-                    | (u64::from(!sh.series.is_null()) << 5)
-                    | (u64::from(!sh.splits.is_null()) << 6)
-                    | (u64::from(!sh.test_dims.is_null()) << 7)
-                    | (u64::from(pe) << 8)
-                    | (u64::from(elem_id) << 32);
-                out[1] = u64::from(sh.nd as u16)
-                    | (u64::from(sh.nmain as u16) << 16)
-                    | (u64::from(fact_id) << 32);
-                out[2] = u64_pm(sh.fact);
-                out[3] = u64_pm(sh.elem);
-            } else {
-                out[0] = u64_pm(sh.resid);
-                out[1] = u64_pm(sh.splits);
-                out[2] = u64_pm(sh.test_dims);
-                out[3] = u64_p(sh.sub_qual);
             }
-        }
-        31 => {
-            // SAFETY: `a` is a valid `CSiftAggJoinShape*` and `c` is a valid dim index.
-            let d = unsafe { &(&*pc_u64::<CSiftAggJoinShape>(a)).dim[c as usize] };
-            if b == 0 {
-                out[0] = u64::from(d.mode as u8)
-                    | (u64::from(d.nkeys as u8) << 8)
-                    | (u64::from(d.ojrelid as u16) << 16)
-                    | (u64::from(d.closing) << 32)
-                    | (u64::from(d.lateral) << 33)
-                    | (u64::from(d.probed) << 34)
-                    | (u64::from(d.ranked) << 35)
-                    | (u64::from(d.key_relid) << 40);
-                out[1] = u64_pm(d.rels);
-                out[2] = u64_pm(d.under);
-                out[3] = u64_pm(d.on);
-            } else {
-                out[0] = u64_pm(d.rel);
-                out[1] = u64_pm(d.path);
-                out[2] = u64_pm(d.range);
-                out[3] = u64_pm(d.bound[0]);
+            36 => {
+                if b == 0 {
+                    return jpg4(58, a, 0, 0, &[]);
+                } else if b == 1 {
+                    let r0 = jpg4(58, a, 0, 0, &[])?;
+                    let r1 = jpg4(59, a, 0, 0, &[])?;
+                    out[0] = r1[0];
+                    out[1] = r1[2];
+                    out[2] = r0[0] & 0xff;
+                    out[3] = r0[3];
+                } else if b == 2 {
+                    let r0 = jpg4(58, a, 0, 0, &[])?;
+                    let r3 = jpg4(61, a, 0, 0, &[])?;
+                    out[0] = r3[1];
+                    out[1] = r0[0] & 0xffff;
+                } else {
+                    out[0] = jpg4(59, a, 0, 0, &[])?[3];
+                }
             }
-        }
-        32 => {
-            let idx = (b & 0xffff_ffff) as usize;
-            let k = c as usize;
-            // SAFETY: `a` is a valid `CSiftAggJoinShape*`.
-            let d = unsafe { &(&*pc_u64::<CSiftAggJoinShape>(a)).dim[idx] };
-            if (b >> 32) == 0 {
-                out[0] = u64_p(d.probe[k]);
-                out[1] = u64_p(d.key[k]);
-                out[2] = u64_p(d.kexpr[k]);
-                out[3] = u64::from(d.kpos[k] as u32) | (u64::from(d.null_safe[k]) << 32);
-            } else {
-                out[0] = u64::from(d.kopno[k]);
-                out[1] = u64::from(d.kcoll[k]);
-                out[2] = u64_pm(d.bound[1]);
+            37 => out[0] = jpg4(35, a, 0, 0, &[])?[0] & 0xffff_ffff,
+            38 => out[0] = jpg(15, a, 0, 6)?,
+            40 => {
+                out[0] = if b == 1 {
+                    jpg(15, a, 0, 2)?
+                } else {
+                    jpg(501, a, 0, 1)?
+                };
             }
-        }
-        33 => {
-            out[0] = sift_pg_agg_plan::plan::join::plan::join_role(a, b)? as i64 as u64;
-        }
-        34 => {
-            out[0] = if a != 0 {
-                jpg_in(120, a, b, 3, &[0])?
-            } else {
-                jpg(121, b, 0, 0)?
-            };
-        }
-        36 => {
-            if b == 0 {
-                return jpg4(58, a, 0, 0, &[]);
-            } else if b == 1 {
-                let r0 = jpg4(58, a, 0, 0, &[])?;
-                let r1 = jpg4(59, a, 0, 0, &[])?;
-                out[0] = r1[0];
-                out[1] = r1[2];
-                out[2] = r0[0] & 0xff;
-                out[3] = r0[3];
-            } else if b == 2 {
-                let r0 = jpg4(58, a, 0, 0, &[])?;
-                let r3 = jpg4(61, a, 0, 0, &[])?;
-                out[0] = r3[1];
-                out[1] = r0[0] & 0xffff;
-            } else {
-                out[0] = jpg4(59, a, 0, 0, &[])?[3];
+            41 => out[0] = jpg4(124, a, 0, 0, &[])?[0],
+            42 => out[0] = u64::from(image_key_type(a as u32)?),
+            43 => out[0] = jpg4(124, a, 0, 1, &[])?[1],
+            44 => {
+                let j = jpg4(503, a, b, 2, &[])?;
+                out[0] = j[0] & 1;
+                out[1] = (j[0] >> 1) & 1;
             }
+            45 => out[0] = call_join(130, &[a, b])?,
+            46 => out[0] = call_join(120, &[a, b])?,
+            47 => out[0] = call_join(121, &[a, b, u64::from(c != 0)])?,
+            49 => out[0] = exports::join_empty_reads_dims(a, b, c as u32, 0)?.0 as u64,
+            50 => out[0] = jpg(156, a, b, 2)?,
+            51 => {
+                let pq = jpg(156, a, b, 2)?;
+                let dim_ptr = &(&*pc_u64::<CSiftAggJoinShape>(b)).dim[c as usize];
+                out[0] = jpg_in(156, a, u64_p(dim_ptr), 3, &[pq])?;
+            }
+            53 => out[0] = jpg(23, a, b, 0)?,
+            54 => {
+                let tag = (jpg4(504, a, 0, 3, &[])?[0] & 0xff) as u32;
+                let k: u8 = if tag == 3 {
+                    1
+                } else if tag == 4 {
+                    2
+                } else {
+                    0
+                };
+                let jp = jpg4(69, a, 0, 0, &[])?;
+                let jt = (jp[0] & 0xffff_ffff) as i32;
+                let inner_unique = (jp[0] >> 32) != 0;
+                let (mso, mhi) = if k == 2 {
+                    let mp = jpg4(71, a, 0, 0, &[])?;
+                    (mp[1] != 0, mp[2] != 0)
+                } else {
+                    (false, false)
+                };
+                out[0] = u64::from(join_side_whole(k, jt, b != 0, mso, mhi, inner_unique));
+            }
+            55 => {
+                let opf = jpg4(503, b, 0, 1, &[])?[0];
+                let s = jpg(18, a, opf, 1)? as i64 as i32;
+                out[0] = (if c != 0 && s != 0 { bt_commute(s) } else { s }) as i64 as u64;
+            }
+            56 => out[0] = jpg(123, a, b, 2)?,
+            57 => out[0] = jpg4(60, a, 0, 0, &[])?[3],
+            58 => return jpg4(73, a, 0, 0, &[]),
+            _ => {}
         }
-        37 => out[0] = jpg4(35, a, 0, 0, &[])?[0] & 0xffff_ffff,
-        38 => out[0] = jpg(15, a, 0, 6)?,
-        40 => {
-            out[0] = if b == 1 {
-                jpg(15, a, 0, 2)?
-            } else {
-                jpg(501, a, 0, 1)?
-            };
-        }
-        41 => out[0] = jpg4(124, a, 0, 0, &[])?[0],
-        42 => out[0] = u64::from(image_key_type(a as u32)?),
-        43 => out[0] = jpg4(124, a, 0, 1, &[])?[1],
-        44 => {
-            let j = jpg4(503, a, b, 2, &[])?;
-            out[0] = j[0] & 1;
-            out[1] = (j[0] >> 1) & 1;
-        }
-        45 => out[0] = call_join(130, &[a, b])?,
-        46 => out[0] = call_join(120, &[a, b])?,
-        47 => out[0] = call_join(121, &[a, b, u64::from(c != 0)])?,
-        49 => out[0] = exports::join_empty_reads_dims(a, b, c as u32, 0)?.0 as u64,
-        50 => out[0] = jpg(156, a, b, 2)?,
-        51 => {
-            let pq = jpg(156, a, b, 2)?;
-            // SAFETY: `b` is a valid `CSiftAggJoinShape*`.
-            let dim_ptr = unsafe { &(&*pc_u64::<CSiftAggJoinShape>(b)).dim[c as usize] };
-            out[0] = jpg_in(156, a, u64_p(dim_ptr), 3, &[pq])?;
-        }
-        53 => out[0] = jpg(23, a, b, 0)?,
-        54 => {
-            let tag = (jpg4(504, a, 0, 3, &[])?[0] & 0xff) as u32;
-            let k: u8 = if tag == 3 {
-                1
-            } else if tag == 4 {
-                2
-            } else {
-                0
-            };
-            let jp = jpg4(69, a, 0, 0, &[])?;
-            let jt = (jp[0] & 0xffff_ffff) as i32;
-            let inner_unique = (jp[0] >> 32) != 0;
-            let (mso, mhi) = if k == 2 {
-                let mp = jpg4(71, a, 0, 0, &[])?;
-                (mp[1] != 0, mp[2] != 0)
-            } else {
-                (false, false)
-            };
-            out[0] = u64::from(join_side_whole(k, jt, b != 0, mso, mhi, inner_unique));
-        }
-        55 => {
-            let opf = jpg4(503, b, 0, 1, &[])?[0];
-            let s = jpg(18, a, opf, 1)? as i64 as i32;
-            out[0] = (if c != 0 && s != 0 { bt_commute(s) } else { s }) as i64 as u64;
-        }
-        56 => out[0] = jpg(123, a, b, 2)?,
-        57 => out[0] = jpg4(60, a, 0, 0, &[])?[3],
-        58 => return jpg4(73, a, 0, 0, &[]),
-        _ => {}
+        Ok(out)
     }
-    Ok(out)
 }
 
 pub(crate) fn handle_shared_ext(

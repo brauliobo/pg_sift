@@ -23,13 +23,13 @@ unsafe extern "C" {
 }
 
 #[inline]
-pub(crate) unsafe fn pg_off(idx: usize) -> usize {
+pub(crate) fn pg_off(idx: usize) -> usize {
     unsafe { *sift_f1_pg_off().add(idx) }
 }
 
 #[inline]
 #[allow(non_snake_case)]
-pub(crate) unsafe fn IsolationIsSerializable() -> bool {
+pub(crate) fn IsolationIsSerializable() -> bool {
     unsafe { XactIsoLevel == 3 }
 }
 
@@ -62,9 +62,7 @@ pub unsafe fn sift_key_from_tid(tid: *const CItemPointerData) -> u64 {
 
 #[inline]
 pub unsafe extern "C" fn sift_key_to_tid(key: u64, tid: *mut CItemPointerData) {
-    unsafe {
-        *tid = CItemPointerData::new((key >> 16) as u32, key as u16);
-    }
+    unsafe { *tid = CItemPointerData::new((key >> 16) as u32, key as u16) };
 }
 
 #[inline]
@@ -342,39 +340,39 @@ pub mod scan_off {
 
     #[inline]
     pub fn base_rs_flags() -> usize {
-        unsafe { super::pg_off(0) }
+        super::pg_off(0)
     }
     #[inline]
     pub fn base_rs_parallel() -> usize {
-        unsafe { super::pg_off(1) }
+        super::pg_off(1)
     }
     #[inline]
     pub fn scan(o: usize) -> usize {
-        o - 64 + unsafe { super::pg_off(2) }
+        o - 64 + super::pg_off(2)
     }
     #[inline]
     pub fn scan_size() -> usize {
-        unsafe { super::pg_off(3) }
+        super::pg_off(3)
     }
     #[inline]
     pub fn par(o: usize) -> usize {
-        o - 24 + unsafe { super::pg_off(4) }
+        o - 24 + super::pg_off(4)
     }
     #[inline]
     pub fn slot_mcxt() -> usize {
-        unsafe { super::pg_off(5) }
+        super::pg_off(5)
     }
     #[inline]
     pub fn slot_tid() -> usize {
-        unsafe { super::pg_off(6) }
+        super::pg_off(6)
     }
     #[inline]
     pub fn slot_table_oid() -> usize {
-        unsafe { super::pg_off(7) }
+        super::pg_off(7)
     }
     #[inline]
     pub fn slot_tail() -> usize {
-        unsafe { super::pg_off(8) }
+        super::pg_off(8)
     }
 }
 

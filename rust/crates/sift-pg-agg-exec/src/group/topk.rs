@@ -114,7 +114,7 @@ fn worst_row(t: &CSiftGTopK) -> Option<&TopRow> {
     }
 }
 
-unsafe fn rows_cmp(t: &CSiftGTopK, a: &TopRow, b: &TopRow) -> Result<i32, SiftError> {
+fn rows_cmp(t: &CSiftGTopK, a: &TopRow, b: &TopRow) -> Result<i32, SiftError> {
     for i in 0..t.nitems {
         let c = t.items[i as usize].pos as usize;
         let r = unsafe {
@@ -154,12 +154,11 @@ pub unsafe fn grow_pg_array<T>(
     Ok(())
 }
 
-unsafe fn heap_cmp_gt(t: &mut CSiftGTopK, a: &TopRow, b: &TopRow) -> Result<bool, SiftError> {
-    // SAFETY: caller guarantees `t`, `a`, `b` are valid.
-    unsafe { rows_cmp(t, a, b) }.map(|c| c > 0)
+fn heap_cmp_gt(t: &mut CSiftGTopK, a: &TopRow, b: &TopRow) -> Result<bool, SiftError> {
+    rows_cmp(t, a, b).map(|c| c > 0)
 }
 
-unsafe fn sift_with_hole(
+fn sift_with_hole(
     t: &mut CSiftGTopK,
     mut idx: usize,
     mut step: impl FnMut(&mut CSiftGTopK, usize, &TopRow) -> Result<Option<usize>, SiftError>,
@@ -182,7 +181,7 @@ unsafe fn sift_with_hole(
     }
 }
 
-unsafe fn sift_up(t: &mut CSiftGTopK, idx: usize) -> Result<(), SiftError> {
+fn sift_up(t: &mut CSiftGTopK, idx: usize) -> Result<(), SiftError> {
     // SAFETY: maintains max-heap where worst row is at index 0.
     unsafe {
         sift_with_hole(t, idx, |t, cur, item| {
@@ -196,7 +195,7 @@ unsafe fn sift_up(t: &mut CSiftGTopK, idx: usize) -> Result<(), SiftError> {
     }
 }
 
-unsafe fn sift_down(t: &mut CSiftGTopK, idx: usize, n: usize) -> Result<(), SiftError> {
+fn sift_down(t: &mut CSiftGTopK, idx: usize, n: usize) -> Result<(), SiftError> {
     // SAFETY: restores max-heap property over `t.rows[0..n]`.
     unsafe {
         sift_with_hole(t, idx, |t, cur, item| {
@@ -249,7 +248,7 @@ unsafe fn fill_row(
     }
 }
 
-unsafe fn row_free(t: &mut CSiftGTopK, r: &TopRow) {
+fn row_free(t: &mut CSiftGTopK, r: &TopRow) {
     t.vbytes = t.vbytes.saturating_sub(r.vcap as usize);
     // SAFETY: frees PG allocations owned by `r`.
     unsafe {
@@ -261,7 +260,7 @@ unsafe fn row_free(t: &mut CSiftGTopK, r: &TopRow) {
     }
 }
 
-unsafe fn ties_clear(t: &mut CSiftGTopK) {
+fn ties_clear(t: &mut CSiftGTopK) {
     let ntie = t.ntie as usize;
     // SAFETY: frees every held tie row.
     unsafe {
@@ -273,7 +272,7 @@ unsafe fn ties_clear(t: &mut CSiftGTopK) {
     t.ntie = 0;
 }
 
-unsafe fn tie_add(t: &mut CSiftGTopK, r: TopRow) -> Result<(), SiftError> {
+fn tie_add(t: &mut CSiftGTopK, r: TopRow) -> Result<(), SiftError> {
     // SAFETY: grows `t.tie` array and appends `r`.
     unsafe {
         if t.ntie == t.tiecap {
@@ -294,50 +293,39 @@ unsafe fn ties_put(
     isnull: *const bool,
     total: u64,
 ) -> Result<(), SiftError> {
-    let mut fresh = TopRow::default();
-    // SAFETY: `t.n == t.k > 0`.
-    let old = unsafe { *t.rows };
-    // SAFETY: packs incoming row into `fresh`.
-    unsafe { fill_row(t, &mut fresh, values, isnull, total) }?;
-    // SAFETY: compares `fresh` with current worst `old`.
-    match unsafe { rows_cmp(t, &fresh, &old) } {
-        Ok(0) => {
-            // SAFETY: appends tie row.
-            return unsafe { tie_add(t, fresh) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut fresh = TopRow::default();
+        let old = *t.rows;
+        fill_row(t, &mut fresh, values, isnull, total)?;
+        match rows_cmp(t, &fresh, &old) {
+            Ok(0) => {
+                return tie_add(t, fresh);
+            }
+            Ok(_) => {}
+            Err(st) => {
+                row_free(t, &fresh);
+                return Err(st);
+            }
         }
-        Ok(_) => {}
-        Err(st) => {
-            // SAFETY: frees temporary row on error.
-            unsafe { row_free(t, &fresh) };
-            return Err(st);
-        }
-    }
-    // SAFETY: replaces worst and sifts down.
-    unsafe { *t.rows = fresh };
-    let n = t.n as usize;
-    // SAFETY: sifts down root.
-    unsafe { sift_down(t, 0, n) }?;
-    // SAFETY: `t.n == t.k > 0`, so `t.rows[0]` is valid.
-    let new_worst = unsafe { *t.rows };
-    // SAFETY: compares displaced `old` with `new_worst`.
-    match unsafe { rows_cmp(t, &old, &new_worst) } {
-        Ok(0) => {
-            // SAFETY: retains `old` as tie.
-            unsafe { tie_add(t, old) }
-        }
-        Ok(_) => {
-            // SAFETY: clears obsolete ties and frees `old`.
-            unsafe {
+        *t.rows = fresh;
+        let n = t.n as usize;
+        sift_down(t, 0, n)?;
+        let new_worst = *t.rows;
+        match rows_cmp(t, &old, &new_worst) {
+            Ok(0) => tie_add(t, old),
+            Ok(_) => {
                 ties_clear(t);
                 row_free(t, &old);
+
+                Ok(())
             }
-            Ok(())
+            Err(st) => Err(st),
         }
-        Err(st) => Err(st),
     }
 }
 
-unsafe fn spill(t: &mut CSiftGTopK) -> Result<(), SiftError> {
+fn spill(t: &mut CSiftGTopK) -> Result<(), SiftError> {
     // SAFETY: spills heap + ties into bounded PG `Tuplesortstate`.
     unsafe {
         (t.sort, t.in_slot, t.out_slot) =
@@ -406,7 +394,7 @@ pub unsafe fn sift_rs_gtopk_new(
     }
 }
 
-pub(crate) unsafe fn wants_candidate(
+pub(crate) fn wants_candidate(
     t: &CSiftGTopK,
     mut value: impl FnMut(usize) -> Result<(u64, bool), SiftError>,
 ) -> Result<bool, SiftError> {
@@ -439,30 +427,28 @@ unsafe fn gtopk_wants_with(
     wants_out: *mut bool,
     mut cmp_col: impl FnMut(i32, u64, bool, *mut c_void, *mut i32) -> SiftStatus,
 ) -> SiftStatus {
-    // SAFETY: `t_ptr` and `wants_out` are valid.
-    let t = unsafe { &*t_ptr };
-    let Some(worst) = worst_row(t) else {
-        // SAFETY: `wants_out` is valid.
-        unsafe { *wants_out = true };
-        return SiftStatus::Ok;
-    };
-    for i in 0..t.nitems {
-        let c = t.items[i as usize].pos as usize;
-        let mut cmp = 0i32;
-        // SAFETY: `worst` arrays cover `c`, and `t.ssup` covers `i`.
-        crate::try_status!(unsafe {
-            let ord = sift_r3_gtopk_ssup_at(t.ssup, i);
-            cmp_col(i, *worst.values.add(c), *worst.isnull.add(c), ord, &mut cmp)
-        });
-        if cmp != 0 {
-            // SAFETY: `wants_out` is valid.
-            unsafe { *wants_out = cmp < 0 };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let t = &*t_ptr;
+        let Some(worst) = worst_row(t) else {
+            *wants_out = true;
             return SiftStatus::Ok;
+        };
+        for i in 0..t.nitems {
+            let c = t.items[i as usize].pos as usize;
+            let mut cmp = 0i32;
+            crate::try_status!({
+                let ord = sift_r3_gtopk_ssup_at(t.ssup, i);
+                cmp_col(i, *worst.values.add(c), *worst.isnull.add(c), ord, &mut cmp)
+            });
+            if cmp != 0 {
+                *wants_out = cmp < 0;
+                return SiftStatus::Ok;
+            }
         }
+        *wants_out = t.ties;
+        SiftStatus::Ok
     }
-    // SAFETY: `wants_out` is valid.
-    unsafe { *wants_out = t.ties };
-    SiftStatus::Ok
 }
 
 /// Rust entrypoint for `sift_gtopk_wants_compare`.

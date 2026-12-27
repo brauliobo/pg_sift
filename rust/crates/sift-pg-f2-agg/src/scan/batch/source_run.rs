@@ -87,7 +87,7 @@ unsafe fn cursor_advance(c: *mut Cursor, err: *mut SiftErrBuf) -> bool {
     }
 }
 
-unsafe fn cur_before(st: &CSiftF2Store, a: &Cursor, b: &Cursor) -> bool {
+fn cur_before(st: &CSiftF2Store, a: &Cursor, b: &Cursor) -> bool {
     // SAFETY: `st.key_cols` covers `st.nkey` and both cursors hold active rows.
     unsafe {
         let nk = st.nkey.max(0) as usize;

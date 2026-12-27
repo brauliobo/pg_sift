@@ -142,28 +142,27 @@ unsafe fn key_weight(
     w_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut key = 0i64;
-    // SAFETY: reads key `o` from pairmap.
-    crate::try_status!(unsafe { spm_key_of_res(&*job.pm, o, &mut key, err) });
-    let mut w = 0u64;
-    let mut nhave = 0u32;
-    for s in 0..(job.nsrc as usize) {
-        // SAFETY: `s < job.nsrc`.
-        let m = unsafe { (*job.src.add(s)).meta };
-        // SAFETY: `m` is valid.
-        let nkeys = unsafe { (*m).hdr.nkeys };
-        if cursor[s] < nkeys {
-            // SAFETY: reads root `cursor[s]`.
-            crate::try_status!(unsafe { scope_root_at(m, cursor[s], &mut rbuf[s], err) });
-            if rbuf[s].scope_key == key {
-                w += u64::from(rbuf[s].l1_count.max(1)) + u64::from(rbuf[s].nmonths);
-                nhave += 1;
-                cursor[s] += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut key = 0i64;
+        crate::try_status!(spm_key_of_res(&*job.pm, o, &mut key, err));
+        let mut w = 0u64;
+        let mut nhave = 0u32;
+        for s in 0..(job.nsrc as usize) {
+            let m = (*job.src.add(s)).meta;
+            let nkeys = (*m).hdr.nkeys;
+            if cursor[s] < nkeys {
+                crate::try_status!(scope_root_at(m, cursor[s], &mut rbuf[s], err));
+                if rbuf[s].scope_key == key {
+                    w += u64::from(rbuf[s].l1_count.max(1)) + u64::from(rbuf[s].nmonths);
+                    nhave += 1;
+                    cursor[s] += 1;
+                }
             }
         }
+        *w_out = if nhave > 1 { 4 * w } else { w };
+        SiftStatus::Ok
     }
-    *w_out = if nhave > 1 { 4 * w } else { w };
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_scope_par_merge_plan`.
@@ -177,189 +176,175 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: zeroes `plan` and initializes `*ok_out`.
-    let pr = unsafe {
-        ptr::write_bytes(plan, 0, 1);
-        *ok_out = false;
-        &mut *plan
-    };
-    if np < 2 || job.is_null() {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `job` is non-null.
-    let jr = unsafe { &*job };
-    if jr.pm.is_null()
-        || jr.spec.is_null()
-        || jr.nsrc == 0
-        || (jr.nsrc as usize) > SIFT_SCOPE_PAR_MERGE_MAX_SRC
-    {
-        return SiftStatus::Ok;
-    }
-    let mut total_l0 = 0u64;
-    let mut total_l1 = 0u64;
-    for s in 0..(jr.nsrc as usize) {
-        // SAFETY: `s < jr.nsrc`.
-        let m = unsafe { &*(*jr.src.add(s)).meta };
-        pr.slice_base[s] = total_l0 as u32;
-        total_l0 += u64::from(m.hdr.nl0_slices);
-        total_l1 += u64::from(m.hdr.nl1_nodes);
-    }
-    if total_l0 >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: reads `m0`, `pm->nkeys`, and total granules.
-    let (m0, nkeys, total_grans) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pr = {
+            ptr::write_bytes(plan, 0, 1);
+            *ok_out = false;
+            &mut *plan
+        };
+        if np < 2 || job.is_null() {
+            return SiftStatus::Ok;
+        }
+        let jr = &*job;
+        if jr.pm.is_null()
+            || jr.spec.is_null()
+            || jr.nsrc == 0
+            || (jr.nsrc as usize) > SIFT_SCOPE_PAR_MERGE_MAX_SRC
+        {
+            return SiftStatus::Ok;
+        }
+        let mut total_l0 = 0u64;
+        let mut total_l1 = 0u64;
+        for s in 0..(jr.nsrc as usize) {
+            let m = &*(*jr.src.add(s)).meta;
+            pr.slice_base[s] = total_l0 as u32;
+            total_l0 += u64::from(m.hdr.nl0_slices);
+            total_l1 += u64::from(m.hdr.nl1_nodes);
+        }
+        if total_l0 >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
+            return SiftStatus::Ok;
+        }
+        let (m0, nkeys, total_grans) = (
             &*(*jr.src).meta,
             (*jr.pm).nkeys,
             sift_f2a_scope_merge_granules(job),
-        )
-    };
-    pr.nsrc = jr.nsrc;
-    pr.nkeys = nkeys;
-    pr.nrings = m0.ntopk_rings;
-    pr.wide = total_grans > SIFT_TOPK_COMPACT_GRANS as u32;
-    for r in 0..pr.nrings {
-        // SAFETY: computes ring depth.
-        pr.depth[r as usize] = unsafe { sift_f2a_scope_ring_depth(jr.spec, nkeys, r) };
-    }
-    let max_items = (SIFT_SCOPE_PAR_MERGE_MAX_ITEMS as u32).min(nkeys);
-    let target_items = max_items.min(12 * (np as u32));
-    // SAFETY: initializes atomic `next_order`.
-    unsafe { sift_f2a_par_plan_next_order_init(plan) };
-    // SAFETY: splits entity-month ranges.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_em_split(
+        );
+        pr.nsrc = jr.nsrc;
+        pr.nkeys = nkeys;
+        pr.nrings = m0.ntopk_rings;
+        pr.wide = total_grans > SIFT_TOPK_COMPACT_GRANS as u32;
+        for r in 0..pr.nrings {
+            pr.depth[r as usize] = sift_f2a_scope_ring_depth(jr.spec, nkeys, r);
+        }
+        let max_items = (SIFT_SCOPE_PAR_MERGE_MAX_ITEMS as u32).min(nkeys);
+        let target_items = max_items.min(12 * (np as u32));
+        sift_f2a_par_plan_next_order_init(plan);
+        crate::try_status!(sift_rs_f2a_em_split(
             job.cast::<c_void>(),
             pr.em_cuts.as_mut_ptr(),
             (np as u32).min(jr.nsrc),
             &mut pr.em_ranges,
             err,
-        )
-    });
-    if target_items < 2 || total_l1 < 64 {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = pr.em_ranges > 0 };
-        return SiftStatus::Ok;
-    }
+        ));
+        if target_items < 2 || total_l1 < 64 {
+            *ok_out = pr.em_ranges > 0;
+            return SiftStatus::Ok;
+        }
 
-    let mut cursor = [0u32; SIFT_SCOPE_PAR_MERGE_MAX_SRC];
-    let mut rbuf = [SiftScopeL2RootC::default(); SIFT_SCOPE_PAR_MERGE_MAX_SRC];
-    let mut total_w = 0u64;
-    for o in 0..nkeys {
-        // SAFETY: checks interrupts.
-        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-        let mut w = 0u64;
-        // SAFETY: computes weight of key `o`.
-        crate::try_status!(unsafe { key_weight(jr, o, &mut cursor, &mut rbuf, &mut w, err) });
-        total_w += w;
-    }
-    cursor.fill(0);
-    let heavy_thresh = (total_w / u64::from(2 * (np as u32))).max(1);
-    let mut rem_w = total_w;
-    let mut nitems = 0u32;
-    let mut cur_lo = 0u32;
-    let mut cur_w = 0u64;
+        let mut cursor = [0u32; SIFT_SCOPE_PAR_MERGE_MAX_SRC];
+        let mut rbuf = [SiftScopeL2RootC::default(); SIFT_SCOPE_PAR_MERGE_MAX_SRC];
+        let mut total_w = 0u64;
+        for o in 0..nkeys {
+            crate::try_status!(sift_host_check_interrupts(err));
+            let mut w = 0u64;
+            crate::try_status!(key_weight(jr, o, &mut cursor, &mut rbuf, &mut w, err));
+            total_w += w;
+        }
+        cursor.fill(0);
+        let heavy_thresh = (total_w / u64::from(2 * (np as u32))).max(1);
+        let mut rem_w = total_w;
+        let mut nitems = 0u32;
+        let mut cur_lo = 0u32;
+        let mut cur_w = 0u64;
 
-    for o in 0..nkeys {
-        let rem_slots = if nitems < target_items {
-            u64::from(target_items - nitems)
-        } else {
-            1
-        };
-        let target_w = rem_w.div_ceil(rem_slots).max(1);
-        // SAFETY: checks interrupts.
-        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-        let mut w = 0u64;
-        // SAFETY: computes weight of key `o`.
-        crate::try_status!(unsafe { key_weight(jr, o, &mut cursor, &mut rbuf, &mut w, err) });
-        rem_w = rem_w.saturating_sub(w);
-        if w > heavy_thresh {
-            if o > cur_lo && (nitems + 2 < max_items || (nitems + 2 == max_items && o + 1 == nkeys))
-            {
+        for o in 0..nkeys {
+            let rem_slots = if nitems < target_items {
+                u64::from(target_items - nitems)
+            } else {
+                1
+            };
+            let target_w = rem_w.div_ceil(rem_slots).max(1);
+            crate::try_status!(sift_host_check_interrupts(err));
+            let mut w = 0u64;
+            crate::try_status!(key_weight(jr, o, &mut cursor, &mut rbuf, &mut w, err));
+            rem_w = rem_w.saturating_sub(w);
+            if w > heavy_thresh {
+                if o > cur_lo
+                    && (nitems + 2 < max_items || (nitems + 2 == max_items && o + 1 == nkeys))
+                {
+                    pr.items[nitems as usize] = SiftScopeParMergeItemC {
+                        key_lo: cur_lo,
+                        key_hi: o,
+                        weight: cur_w,
+                    };
+                    nitems += 1;
+                    pr.items[nitems as usize] = SiftScopeParMergeItemC {
+                        key_lo: o,
+                        key_hi: o + 1,
+                        weight: w,
+                    };
+                    nitems += 1;
+                    cur_lo = o + 1;
+                    cur_w = 0;
+                } else if o == cur_lo && (nitems + 1 < max_items || o + 1 == nkeys) {
+                    pr.items[nitems as usize] = SiftScopeParMergeItemC {
+                        key_lo: o,
+                        key_hi: o + 1,
+                        weight: w,
+                    };
+                    nitems += 1;
+                    cur_lo = o + 1;
+                    cur_w = 0;
+                } else {
+                    cur_w += w;
+                }
+            } else if cur_w > 0 && cur_w + w > target_w && nitems + 1 < max_items {
                 pr.items[nitems as usize] = SiftScopeParMergeItemC {
                     key_lo: cur_lo,
                     key_hi: o,
                     weight: cur_w,
                 };
                 nitems += 1;
-                pr.items[nitems as usize] = SiftScopeParMergeItemC {
-                    key_lo: o,
-                    key_hi: o + 1,
-                    weight: w,
-                };
-                nitems += 1;
-                cur_lo = o + 1;
-                cur_w = 0;
-            } else if o == cur_lo && (nitems + 1 < max_items || o + 1 == nkeys) {
-                pr.items[nitems as usize] = SiftScopeParMergeItemC {
-                    key_lo: o,
-                    key_hi: o + 1,
-                    weight: w,
-                };
-                nitems += 1;
-                cur_lo = o + 1;
-                cur_w = 0;
+                cur_lo = o;
+                cur_w = w;
             } else {
                 cur_w += w;
+                if cur_w >= target_w && o + 1 < nkeys && nitems + 1 < max_items {
+                    pr.items[nitems as usize] = SiftScopeParMergeItemC {
+                        key_lo: cur_lo,
+                        key_hi: o + 1,
+                        weight: cur_w,
+                    };
+                    nitems += 1;
+                    cur_lo = o + 1;
+                    cur_w = 0;
+                }
             }
-        } else if cur_w > 0 && cur_w + w > target_w && nitems + 1 < max_items {
+        }
+        if cur_lo < nkeys {
             pr.items[nitems as usize] = SiftScopeParMergeItemC {
                 key_lo: cur_lo,
-                key_hi: o,
+                key_hi: nkeys,
                 weight: cur_w,
             };
             nitems += 1;
-            cur_lo = o;
-            cur_w = w;
-        } else {
-            cur_w += w;
-            if cur_w >= target_w && o + 1 < nkeys && nitems + 1 < max_items {
-                pr.items[nitems as usize] = SiftScopeParMergeItemC {
-                    key_lo: cur_lo,
-                    key_hi: o + 1,
-                    weight: cur_w,
-                };
-                nitems += 1;
-                cur_lo = o + 1;
-                cur_w = 0;
+        }
+        let mut active_items = 0u32;
+        for i in 0..(nitems as usize) {
+            if pr.items[i].weight > 0 {
+                active_items += 1;
             }
         }
-    }
-    if cur_lo < nkeys {
-        pr.items[nitems as usize] = SiftScopeParMergeItemC {
-            key_lo: cur_lo,
-            key_hi: nkeys,
-            weight: cur_w,
-        };
-        nitems += 1;
-    }
-    let mut active_items = 0u32;
-    for i in 0..(nitems as usize) {
-        if pr.items[i].weight > 0 {
-            active_items += 1;
+        if active_items < 2 {
+            *ok_out = pr.em_ranges > 0;
+            return SiftStatus::Ok;
         }
+        pr.nitems = nitems;
+        pr.active_items = active_items;
+        let mut ord: Vec<u32> = (0..nitems).collect();
+        ord.sort_unstable_by(|&ia, &ib| {
+            pr.items[ib as usize]
+                .weight
+                .cmp(&pr.items[ia as usize].weight)
+                .then_with(|| ia.cmp(&ib))
+        });
+        for (i, &v) in ord.iter().enumerate() {
+            pr.order[i] = v;
+        }
+        *ok_out = true;
+        SiftStatus::Ok
     }
-    if active_items < 2 {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = pr.em_ranges > 0 };
-        return SiftStatus::Ok;
-    }
-    pr.nitems = nitems;
-    pr.active_items = active_items;
-    let mut ord: Vec<u32> = (0..nitems).collect();
-    ord.sort_unstable_by(|&ia, &ib| {
-        pr.items[ib as usize]
-            .weight
-            .cmp(&pr.items[ia as usize].weight)
-            .then_with(|| ia.cmp(&ib))
-    });
-    for (i, &v) in ord.iter().enumerate() {
-        pr.order[i] = v;
-    }
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = true };
-    SiftStatus::Ok
 }
 
 /// C-ABI export for `sift_scope_par_merge_set_handoff`.
@@ -403,25 +388,24 @@ unsafe fn merge_members(
     budget: *mut SiftScopePoolBudgetC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_merge_par(0) };
-    let mut secs = Vec::with_capacity(job.nsrc as usize);
-    for s in 0..(job.nsrc as usize) {
-        // SAFETY: `s < job.nsrc`.
-        secs.push(unsafe { (*(*job.src.add(s)).meta).entity_month });
-    }
-    let lo = if range == 0 {
-        ptr::null()
-    } else {
-        ptr::from_ref(&plan.em_cuts[range as usize])
-    };
-    let hi = if range + 1 == plan.em_ranges {
-        ptr::null()
-    } else {
-        ptr::from_ref(&plan.em_cuts[(range + 1) as usize])
-    };
-    // SAFETY: runs budgeted entity-month range merge.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        sift_f2a_phase_visit_merge_par(0);
+        let mut secs = Vec::with_capacity(job.nsrc as usize);
+        for s in 0..(job.nsrc as usize) {
+            secs.push((*(*job.src.add(s)).meta).entity_month);
+        }
+        let lo = if range == 0 {
+            ptr::null()
+        } else {
+            ptr::from_ref(&plan.em_cuts[range as usize])
+        };
+        let hi = if range + 1 == plan.em_ranges {
+            ptr::null()
+        } else {
+            ptr::from_ref(&plan.em_cuts[(range + 1) as usize])
+        };
+
         sift_rs_f2a_em_merge_range_budget(
             secs.as_ptr(),
             job.nsrc,
@@ -448,78 +432,72 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
     shm: *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: borrows `job`, `plan`, `m0`.
-    let (jr, pr, m0) = unsafe { (&*job, &mut *plan, &*(*(*job).src).meta) };
-    let has_time = m0.hdr.time_leaf >= 0;
-    let has_excl = (m0.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
-    let mut part_budget = 0usize;
-    let mut shard_lim = 0u64;
-    let mut spec_pb = ptr::null_mut();
-    // SAFETY: reads worker budgets from spec.
-    unsafe { sift_f2a_par_worker_budgets(job, &mut part_budget, &mut shard_lim, &mut spec_pb) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (jr, pr, m0) = (&*job, &mut *plan, &*(*(*job).src).meta);
+        let has_time = m0.hdr.time_leaf >= 0;
+        let has_excl = (m0.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
+        let mut part_budget = 0usize;
+        let mut shard_lim = 0u64;
+        let mut spec_pb = ptr::null_mut();
+        sift_f2a_par_worker_budgets(job, &mut part_budget, &mut shard_lim, &mut spec_pb);
 
-    let cur_cx = sift_host_current_mcxt();
-    let mut wcx = ptr::null_mut();
-    // SAFETY: creates worker allocset.
-    crate::try_status!(unsafe {
-        sift_f2a_allocset_exact_create(cur_cx, c"scope par merge worker".as_ptr(), &mut wcx, err)
-    });
-    let mut local_budget = crate::f2::cube::new_pool_budget(part_budget, wcx);
-    let pb = if !spec_pb.is_null() {
-        spec_pb
-    } else {
-        &mut local_budget
-    };
-    // SAFETY: gets handoff write callback pointer.
-    let hw_cb = unsafe { sift_f2a_handoff_write_cb() };
+        let cur_cx = sift_host_current_mcxt();
+        let mut wcx = ptr::null_mut();
+        crate::try_status!(sift_f2a_allocset_exact_create(
+            cur_cx,
+            c"scope par merge worker".as_ptr(),
+            &mut wcx,
+            err
+        ));
+        let mut local_budget = crate::f2::cube::new_pool_budget(part_budget, wcx);
+        let pb = if !spec_pb.is_null() {
+            spec_pb
+        } else {
+            &mut local_budget
+        };
+        let hw_cb = sift_f2a_handoff_write_cb();
 
-    let mut status = SiftStatus::Ok;
-    loop {
-        // SAFETY: atomically claims next work item.
-        let ord = unsafe { sift_f2a_par_plan_next_order_add(plan) };
-        if ord >= pr.nitems + pr.em_ranges {
-            break;
-        }
-        // SAFETY: checks interrupts.
-        status = unsafe { sift_host_check_interrupts(err) };
-        if !status.is_ok() {
-            break;
-        }
-        let idx = if ord < pr.nitems {
-            pr.order[ord as usize]
-        } else {
-            ord
-        };
-        let is_key_item = idx < pr.nitems;
-        if is_key_item && pr.items[idx as usize].weight == 0 {
-            pr.shard_len[idx as usize] = SiftHandoffLenC::default();
-            pr.shard_slot[idx as usize] = 0;
-            continue;
-        }
-        // SAFETY: switches into `wcx`.
-        let old = unsafe { sift_f2a_mcxt_switch(wcx) };
-        let name = format_shard_name(prefix, idx);
-        let mut slot = if !shm.is_null() && pr.pool_nslots > 0 {
-            // SAFETY: acquires SHM handoff slot.
-            unsafe { sift_f2a_par_plan_slot_acquire(plan) }
-        } else {
-            -1
-        };
-        let mut hw = [0u64; 182];
-        let mut st_ptr: *mut SiftEmitStreamState = ptr::null_mut();
+        let mut status = SiftStatus::Ok;
+        loop {
+            let ord = sift_f2a_par_plan_next_order_add(plan);
+            if ord >= pr.nitems + pr.em_ranges {
+                break;
+            }
+            status = sift_host_check_interrupts(err);
+            if !status.is_ok() {
+                break;
+            }
+            let idx = if ord < pr.nitems {
+                pr.order[ord as usize]
+            } else {
+                ord
+            };
+            let is_key_item = idx < pr.nitems;
+            if is_key_item && pr.items[idx as usize].weight == 0 {
+                pr.shard_len[idx as usize] = SiftHandoffLenC::default();
+                pr.shard_slot[idx as usize] = 0;
+                continue;
+            }
+            let old = sift_f2a_mcxt_switch(wcx);
+            let name = format_shard_name(prefix, idx);
+            let mut slot = if !shm.is_null() && pr.pool_nslots > 0 {
+                sift_f2a_par_plan_slot_acquire(plan)
+            } else {
+                -1
+            };
+            let mut hw = [0u64; 182];
+            let mut st_ptr: *mut SiftEmitStreamState = ptr::null_mut();
 
-        let (slot_shm, slot_cap) = if slot >= 0 {
-            // SAFETY: computes slot offset inside `shm`.
-            (
-                unsafe { shm.add((slot as usize) * (pr.pool_slot_cap as usize)) },
-                pr.pool_slot_cap,
-            )
-        } else {
-            (ptr::null_mut(), 0)
-        };
-        // SAFETY: initializes handoff writer.
-        let mut item_st = unsafe {
-            sift_f2a_handoff_writer_init(
+            let (slot_shm, slot_cap) = if slot >= 0 {
+                (
+                    shm.add((slot as usize) * (pr.pool_slot_cap as usize)),
+                    pr.pool_slot_cap,
+                )
+            } else {
+                (ptr::null_mut(), 0)
+            };
+            let mut item_st = sift_f2a_handoff_writer_init(
                 hw.as_mut_ptr().cast::<c_void>(),
                 slot_shm,
                 slot_cap,
@@ -527,20 +505,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                 name.as_ptr().cast::<c_char>(),
                 wcx,
                 err,
-            )
-        };
-        if item_st.is_ok() {
-            let mut wr =
-                crate::f2::cube::writer_with_append(hw_cb, hw.as_mut_ptr().cast::<c_void>(), 0);
-            if !is_key_item {
-                // SAFETY: runs entity-month range merge into `wr`.
-                item_st =
-                    unsafe { merge_members(jr, pr, idx - pr.nitems, &mut wr, shard_lim, pb, err) };
-            } else {
-                let it = pr.items[idx as usize];
-                // SAFETY: begins shard emit stream.
-                item_st = unsafe {
-                    sift_rs_f2a_emit_stream_shard_begin(
+            );
+            if item_st.is_ok() {
+                let mut wr =
+                    crate::f2::cube::writer_with_append(hw_cb, hw.as_mut_ptr().cast::<c_void>(), 0);
+                if !is_key_item {
+                    item_st = merge_members(jr, pr, idx - pr.nitems, &mut wr, shard_lim, pb, err);
+                } else {
+                    let it = pr.items[idx as usize];
+                    item_st = sift_rs_f2a_emit_stream_shard_begin(
                         &mut wr,
                         pr.wide,
                         pr.nrings,
@@ -549,17 +522,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                         shard_lim,
                         &mut st_ptr,
                         err,
-                    )
-                };
-                if item_st.is_ok() {
-                    // SAFETY: sets budgets and runs key-range merge.
-                    unsafe {
+                    );
+                    if item_st.is_ok() {
                         sift_emit_stream_set_budget(st_ptr, pb);
                         sift_emit_stream_share_room(st_ptr, part_budget as u64);
-                    }
-                    // SAFETY: streams key range `[key_lo, key_hi)` into shard.
-                    item_st = unsafe {
-                        sift_rs_f2a_scope_merge_key_range(
+
+                        item_st = sift_rs_f2a_scope_merge_key_range(
                             job,
                             pr.slice_base.as_ptr(),
                             pr.depth.as_ptr(),
@@ -570,66 +538,56 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                             st_ptr,
                             wcx,
                             err,
-                        )
-                    };
-                }
-                if item_st.is_ok() {
-                    let mut ft = SiftParShardFooterC::default();
-                    // SAFETY: finishes shard stream.
-                    item_st = unsafe {
-                        sift_rs_f2a_emit_stream_shard_finish(st_ptr, &mut wr, &mut ft, err)
-                    };
+                        );
+                    }
                     if item_st.is_ok() {
-                        st_ptr = ptr::null_mut();
+                        let mut ft = SiftParShardFooterC::default();
+                        item_st =
+                            sift_rs_f2a_emit_stream_shard_finish(st_ptr, &mut wr, &mut ft, err);
+                        if item_st.is_ok() {
+                            st_ptr = ptr::null_mut();
+                        }
                     }
                 }
-            }
-            if item_st.is_ok() {
-                let mut hlen = SiftHandoffLenC::default();
-                // SAFETY: finishes handoff writer.
-                item_st = unsafe {
-                    sift_f2a_handoff_finish(hw.as_mut_ptr().cast::<c_void>(), &mut hlen, err)
-                };
                 if item_st.is_ok() {
-                    if slot >= 0 && hlen.shm_len == 0 {
-                        // SAFETY: releases unused SHM slot.
-                        unsafe { sift_f2a_par_plan_slot_release(plan, slot) };
+                    let mut hlen = SiftHandoffLenC::default();
+                    item_st =
+                        sift_f2a_handoff_finish(hw.as_mut_ptr().cast::<c_void>(), &mut hlen, err);
+                    if item_st.is_ok() {
+                        if slot >= 0 && hlen.shm_len == 0 {
+                            sift_f2a_par_plan_slot_release(plan, slot);
+                            slot = -1;
+                        }
+                        pr.shard_slot[idx as usize] = if slot >= 0 { (slot + 1) as u16 } else { 0 };
+                        pr.shard_len[idx as usize] = hlen;
                         slot = -1;
                     }
-                    pr.shard_slot[idx as usize] = if slot >= 0 { (slot + 1) as u16 } else { 0 };
-                    pr.shard_len[idx as usize] = hlen;
-                    slot = -1;
                 }
             }
-        }
-        if !item_st.is_ok() {
-            // SAFETY: aborts shard stream, unwind-closes handoff file, releases SHM slot.
-            unsafe {
+            if !item_st.is_ok() {
                 sift_emit_stream_abort(st_ptr);
                 sift_f2a_handoff_writer_abort(hw.as_mut_ptr().cast::<c_void>());
                 if slot >= 0 {
                     sift_f2a_par_plan_slot_release(plan, slot);
                 }
                 sift_f2a_mcxt_switch(old);
-            }
-            status = item_st;
-            break;
-        }
-        // SAFETY: restores context and resets `wcx`.
-        unsafe {
-            sift_f2a_mcxt_switch(old);
-            sift_f2a_mcxt_reset_release(wcx);
-        }
-        if is_key_item && !jr.range_done.is_null() {
-            // SAFETY: invokes `job->range_done()`.
-            status = unsafe { sift_f2a_merge_job_range_done(job, err) };
-            if !status.is_ok() {
+
+                status = item_st;
                 break;
             }
-        }
-    }
 
-    // SAFETY: deletes `wcx`.
-    unsafe { sift_f2a_mcxt_delete_release(wcx) };
-    status
+            sift_f2a_mcxt_switch(old);
+            sift_f2a_mcxt_reset_release(wcx);
+
+            if is_key_item && !jr.range_done.is_null() {
+                status = sift_f2a_merge_job_range_done(job, err);
+                if !status.is_ok() {
+                    break;
+                }
+            }
+        }
+
+        sift_f2a_mcxt_delete_release(wcx);
+        status
+    }
 }

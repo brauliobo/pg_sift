@@ -222,30 +222,29 @@ pub unsafe extern "C" fn sift_rs_f6_step_unit_lookup(
     len_out: *mut f64,
     cycle_out: *mut i32,
 ) -> bool {
-    if name_ptr.is_null() {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if name_ptr.is_null() {
+            return false;
+        }
+        let bytes = slice::from_raw_parts(name_ptr, name_len);
+        let Ok(name) = core::str::from_utf8(bytes) else {
+            return false;
+        };
+        let Some(u) = step_unit_lookup(is_field, name) else {
+            return false;
+        };
+        if let Some(o) = us_out.as_mut() {
+            *o = u.us;
+        }
+        if let Some(o) = len_out.as_mut() {
+            *o = u.len;
+        }
+        if let Some(o) = cycle_out.as_mut() {
+            *o = u.cycle;
+        }
+        true
     }
-    // SAFETY: caller guarantees `name_ptr` points to `name_len` readable bytes.
-    let bytes = unsafe { slice::from_raw_parts(name_ptr, name_len) };
-    let Ok(name) = core::str::from_utf8(bytes) else {
-        return false;
-    };
-    let Some(u) = step_unit_lookup(is_field, name) else {
-        return false;
-    };
-    // SAFETY: output pointers are null-checked before writing.
-    if let Some(o) = unsafe { us_out.as_mut() } {
-        *o = u.us;
-    }
-    // SAFETY: output pointers are null-checked before writing.
-    if let Some(o) = unsafe { len_out.as_mut() } {
-        *o = u.len;
-    }
-    // SAFETY: output pointers are null-checked before writing.
-    if let Some(o) = unsafe { cycle_out.as_mut() } {
-        *o = u.cycle;
-    }
-    true
 }
 
 /// Computes `date_bin` step GCD in microseconds (`src/agg/qual/step.c`).
@@ -282,36 +281,31 @@ pub unsafe extern "C" fn sift_rs_f6_step_runs_group(
     heads_mask: *mut u64,
     head_of: *mut u16,
 ) -> u16 {
-    if n_raw == 0
-        || data.is_null()
-        || in_mask.is_null()
-        || heads_mask.is_null()
-        || head_of.is_null()
-    {
-        return 0;
-    }
-    let n = n_raw as usize;
-    let words = n.div_ceil(64);
-    // SAFETY: caller guarantees `data` has `n` elements.
-    let data_s = unsafe { slice::from_raw_parts(data, n) };
-    // SAFETY: caller guarantees `valid` has `words` elements when non-null.
-    let valid_s = (!valid.is_null()).then(|| unsafe { slice::from_raw_parts(valid, words) });
-    // SAFETY: caller guarantees `in_mask` has `words` elements.
-    let mask_s = unsafe { slice::from_raw_parts(in_mask, words) };
-    // SAFETY: caller guarantees `offsets` has `n` elements when non-null.
-    let offsets_s = (!offsets.is_null()).then(|| unsafe { slice::from_raw_parts(offsets, n) });
-    // SAFETY: caller guarantees `heads_mask` has `words` writable elements.
-    // SAFETY: caller guarantees `head_of` has `n` writable elements.
-    let (heads_s, head_of_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n_raw == 0
+            || data.is_null()
+            || in_mask.is_null()
+            || heads_mask.is_null()
+            || head_of.is_null()
+        {
+            return 0;
+        }
+        let n = n_raw as usize;
+        let words = n.div_ceil(64);
+        let data_s = slice::from_raw_parts(data, n);
+        let valid_s = (!valid.is_null()).then(|| slice::from_raw_parts(valid, words));
+        let mask_s = slice::from_raw_parts(in_mask, words);
+        let offsets_s = (!offsets.is_null()).then(|| slice::from_raw_parts(offsets, n));
+        let (heads_s, head_of_s) = (
             slice::from_raw_parts_mut(heads_mask, words),
             slice::from_raw_parts_mut(head_of, n),
-        )
-    };
+        );
 
-    step_runs_group(
-        n_raw, us, data_s, valid_s, mask_s, offsets_s, heads_s, head_of_s,
-    )
+        step_runs_group(
+            n_raw, us, data_s, valid_s, mask_s, offsets_s, heads_s, head_of_s,
+        )
+    }
 }
 
 /// JSONB float8 -> integer cast exactness & bounds check (`src/agg/qual/jsonb_read.c`).
@@ -357,22 +351,22 @@ pub unsafe extern "C" fn sift_rs_f6_rewrite_pass_at(
     role_out: *mut u8,
     required_out: *mut u8,
 ) -> bool {
-    let Some(d) = rewrite_pass_at(idx as usize) else {
-        return false;
-    };
-    // SAFETY: output pointers are null-checked before writing.
-    if let Some(p) = unsafe { pass_id_out.as_mut() } {
-        *p = d.pass_id;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(d) = rewrite_pass_at(idx as usize) else {
+            return false;
+        };
+        if let Some(p) = pass_id_out.as_mut() {
+            *p = d.pass_id;
+        }
+        if let Some(r) = role_out.as_mut() {
+            *r = d.role;
+        }
+        if let Some(q) = required_out.as_mut() {
+            *q = d.required_features;
+        }
+        true
     }
-    // SAFETY: output pointers are null-checked before writing.
-    if let Some(r) = unsafe { role_out.as_mut() } {
-        *r = d.role;
-    }
-    // SAFETY: output pointers are null-checked before writing.
-    if let Some(q) = unsafe { required_out.as_mut() } {
-        *q = d.required_features;
-    }
-    true
 }
 
 /// Applies role flags for a successful CTE rewrite pass (`src/agg/plan/cte_rewrite.c`).
@@ -455,18 +449,18 @@ pub unsafe extern "C" fn sift_rs_f6_hybrid_par_scale(
     startup_out: *mut f64,
     total_out: *mut f64,
 ) {
-    let (r, s, t) = hybrid_par_scale(nworkers, leader_participation, cost, rows);
-    // SAFETY: output pointers are null-checked before writing.
-    if let Some(o) = unsafe { rows_out.as_mut() } {
-        *o = r;
-    }
-    // SAFETY: output pointers are null-checked before writing.
-    if let Some(o) = unsafe { startup_out.as_mut() } {
-        *o = s;
-    }
-    // SAFETY: output pointers are null-checked before writing.
-    if let Some(o) = unsafe { total_out.as_mut() } {
-        *o = t;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (r, s, t) = hybrid_par_scale(nworkers, leader_participation, cost, rows);
+        if let Some(o) = rows_out.as_mut() {
+            *o = r;
+        }
+        if let Some(o) = startup_out.as_mut() {
+            *o = s;
+        }
+        if let Some(o) = total_out.as_mut() {
+            *o = t;
+        }
     }
 }
 

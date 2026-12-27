@@ -179,7 +179,7 @@ pub static sift_f2_hybrid_ops: CSiftHybridOps = CSiftHybridOps {
 };
 
 #[inline]
-unsafe fn nan_cell(cv: &CColView, r: usize) -> bool {
+fn nan_cell(cv: &CColView, r: usize) -> bool {
     !cv.tag.is_null() && unsafe { *cv.tag.add(r) } != 0
 }
 
@@ -190,77 +190,75 @@ unsafe fn fill_native_key(
     n: c_int,
     mask: *const u64,
 ) -> bool {
-    let (key_only, json, is_table, def_ptr) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (key_only, json, is_table, def_ptr) = (
             rd_off::<bool>(c, OFF_AC_KEY_ONLY),
             rd_off::<bool>(c, OFF_AC_JSON),
             rd_off::<bool>(c, OFF_AC_IS_TABLE),
             rd_off::<*const SiftColDef>(c, OFF_AC_DEF),
-        )
-    };
-    if !key_only || json || def_ptr.is_null() {
-        return false;
-    }
-    let def = unsafe { &*def_ptr };
-    let num = def.col_type == SIFT_COLT_NUMERIC
-        && head.kind == SIFT_CELL_INT
-        && (is_table || col_def_value_lanes(def) == 1);
-    let uuid = def.col_type == SIFT_COLT_UUID && !is_table;
-    if !(num || uuid) {
-        return false;
-    }
-    let (v, valid, nan) = unsafe {
-        (
+        );
+        if !key_only || json || def_ptr.is_null() {
+            return false;
+        }
+        let def = &*def_ptr;
+        let num = def.col_type == SIFT_COLT_NUMERIC
+            && head.kind == SIFT_CELL_INT
+            && (is_table || col_def_value_lanes(def) == 1);
+        let uuid = def.col_type == SIFT_COLT_UUID && !is_table;
+        if !(num || uuid) {
+            return false;
+        }
+        let (v, valid, nan) = (
             &mut *c.byte_add(OFF_AC_VEC).cast::<CSiftVec>(),
             c.byte_add(OFF_AC_VALID).cast::<u64>(),
             c.byte_add(OFF_AC_NAN).cast::<u64>(),
-        )
-    };
-    unsafe {
+        );
+
         ptr::write_bytes(valid, 0, VEC_WORDS);
         ptr::write_bytes(nan, 0, VEC_WORDS);
-    }
-    let nu = n.max(0) as usize;
-    if !for_each_mask_row(mask, nu, |w, b, i| {
-        let r = (off as usize) + i;
-        let isnull = unsafe { *head.isnull.add(r) };
-        let is_nan = isnull && unsafe { nan_cell(head, r) };
-        if is_nan && !head.xpay.is_null() && unsafe { *head.xplen.add(r) } > 0 {
-            return false;
-        }
-        if isnull {
-            if is_nan {
-                unsafe { *nan.add(w) |= 1u64 << b };
+
+        let nu = n.max(0) as usize;
+        if !for_each_mask_row(mask, nu, |w, b, i| {
+            let r = (off as usize) + i;
+            let isnull = *head.isnull.add(r);
+            let is_nan = isnull && nan_cell(head, r);
+            if is_nan && !head.xpay.is_null() && *head.xplen.add(r) > 0 {
+                return false;
             }
-        } else if num {
-            unsafe { *v.data.cast::<i64>().add(i) = *head.i.add(r) };
-        } else {
-            let sp = unsafe { (*head.s.add(r)).cast::<u8>() };
-            let mut hi_b = [0u8; 8];
-            let mut lo_b = [0u8; 8];
-            unsafe {
+            if isnull {
+                if is_nan {
+                    *nan.add(w) |= 1u64 << b;
+                }
+            } else if num {
+                *v.data.cast::<i64>().add(i) = *head.i.add(r);
+            } else {
+                let sp = (*head.s.add(r)).cast::<u8>();
+                let mut hi_b = [0u8; 8];
+                let mut lo_b = [0u8; 8];
+
                 ptr::copy_nonoverlapping(sp, hi_b.as_mut_ptr(), 8);
                 ptr::copy_nonoverlapping(sp.add(8), lo_b.as_mut_ptr(), 8);
                 *v.data.cast::<[u64; 2]>().add(i) =
                     [u64::from_be_bytes(hi_b), u64::from_be_bytes(lo_b)];
             }
+            if !isnull {
+                *valid.add(w) |= 1u64 << b;
+            }
+            true
+        }) {
+            return false;
         }
-        if !isnull {
-            unsafe { *valid.add(w) |= 1u64 << b };
-        }
+        v.r#type = if num { SVEC_NUM64 } else { SVEC_UUID };
+        v.scale = i16::from(def.scale);
+        v.nan = if num { nan } else { ptr::null() };
+        v.valid = valid;
+        v.all_valid = false;
+        v.len = n as u16;
+        v.dense = true;
+        v.sel = ptr::null_mut();
         true
-    }) {
-        return false;
     }
-    v.r#type = if num { SVEC_NUM64 } else { SVEC_UUID };
-    v.scale = i16::from(def.scale);
-    v.nan = if num { nan } else { ptr::null() };
-    v.valid = valid;
-    v.all_valid = false;
-    v.len = n as u16;
-    v.dense = true;
-    v.sel = ptr::null_mut();
-    true
 }
 
 fn for_each_mask_row(
@@ -303,14 +301,15 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
     mask: *const u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    'body: {
-        let leaf = unsafe { rd_off::<c_int>(c, OFF_AC_LEAF) };
-        let head = unsafe { &*views.add(leaf as usize) };
-        if unsafe { fill_native_key(c, head, off, n, mask) } {
-            break 'body;
-        }
-        let (is_table, json, typid, typlen, typbyval, bare, def_ptr) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        'body: {
+            let leaf = rd_off::<c_int>(c, OFF_AC_LEAF);
+            let head = &*views.add(leaf as usize);
+            if fill_native_key(c, head, off, n, mask) {
+                break 'body;
+            }
+            let (is_table, json, typid, typlen, typbyval, bare, def_ptr) = (
                 rd_off::<bool>(c, OFF_AC_IS_TABLE),
                 rd_off::<bool>(c, OFF_AC_JSON),
                 rd_off::<u32>(c, OFF_AC_TYPID),
@@ -318,25 +317,23 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
                 rd_off::<bool>(c, OFF_AC_TYPBYVAL),
                 rd_off::<bool>(c, OFF_AC_BARE),
                 rd_off::<*const SiftColDef>(c, OFF_AC_DEF),
-            )
-        };
-        let v = unsafe { &mut *c.byte_add(OFF_AC_VEC).cast::<CSiftVec>() };
-        let valid = unsafe { c.byte_add(OFF_AC_VALID).cast::<u64>() };
-        let out = v.data.cast::<usize>();
-        let kind: c_int = if is_table {
-            1
-        } else if json && typid == JSONBOID {
-            2
-        } else {
-            0
-        };
-        let old = unsafe { sift_r3_pg_mcxt_switch(cx) };
-        unsafe { ptr::write_bytes(valid, 0, VEC_WORDS) };
-        let nu = n.max(0) as usize;
-        let ok_all = for_each_mask_row(mask, nu, |w, b, i| {
-            let r = off + (i as c_int);
-            let ok = unsafe {
-                sift_f2as_pg_datum_one(
+            );
+            let v = &mut *c.byte_add(OFF_AC_VEC).cast::<CSiftVec>();
+            let valid = c.byte_add(OFF_AC_VALID).cast::<u64>();
+            let out = v.data.cast::<usize>();
+            let kind: c_int = if is_table {
+                1
+            } else if json && typid == JSONBOID {
+                2
+            } else {
+                0
+            };
+            let old = sift_r3_pg_mcxt_switch(cx);
+            ptr::write_bytes(valid, 0, VEC_WORDS);
+            let nu = n.max(0) as usize;
+            let ok_all = for_each_mask_row(mask, nu, |w, b, i| {
+                let r = off + (i as c_int);
+                let ok = sift_f2as_pg_datum_one(
                     kind,
                     def_ptr,
                     typid,
@@ -347,27 +344,27 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
                     cx,
                     out.add(i),
                     err,
-                )
-            };
-            return_on_error!(err, false);
-            if ok {
-                unsafe { *valid.add(w) |= 1u64 << b };
+                );
+                return_on_error!(err, false);
+                if ok {
+                    *valid.add(w) |= 1u64 << b;
+                }
+                true
+            });
+            sift_r3_pg_mcxt_switch(old);
+            if !ok_all {
+                break 'body;
             }
-            true
-        });
-        unsafe { sift_r3_pg_mcxt_switch(old) };
-        if !ok_all {
-            break 'body;
-        }
-        v.r#type = SVEC_DATUM;
-        v.valid = valid;
-        v.nan = ptr::null();
-        v.all_valid = false;
-        v.len = n as u16;
-        v.dense = true;
-        v.sel = ptr::null_mut();
-    };
-    err_status(err)
+            v.r#type = SVEC_DATUM;
+            v.valid = valid;
+            v.nan = ptr::null();
+            v.all_valid = false;
+            v.len = n as u16;
+            v.dense = true;
+            v.sel = ptr::null_mut();
+        };
+        err_status(err)
+    }
 }
 
 /// Direct export of `sift_f2_agg_scan_leaves` (`scan_sink.c`).
@@ -393,9 +390,8 @@ pub(crate) unsafe extern "C" fn sift_f2_agg_scan_leaves(
             }
         }
     }
-    if !nleaves.is_null() {
-        unsafe { *nleaves = n as c_int };
-    }
+    // SAFETY: caller guarantees `nleaves` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(nleaves, n as c_int) };
     leaves
 }
 
@@ -487,53 +483,49 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
     b_ptr: *const CF2Batch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    'body: {
-        let s = arg;
-        let b = unsafe { &*b_ptr };
-        let stats: *mut c_void = unsafe { rd_off(s, OFF_AS_STATS) };
-        let mut visible = false;
-        unsafe { sift_f2as_pg_agg_arms_batch_ctrl(s, b_ptr, true, &mut visible, err) };
-        if err_failed(err) {
-            break 'body;
-        }
-        let stat: *mut AggColStat = unsafe { rd_off(s, OFF_AS_STAT) };
-        let noted = if !stat.is_null() && visible {
-            unsafe { sift_agg_colstat_note(stat, b_ptr.cast()) }
-        } else {
-            u64::MAX
-        };
-        if noted != u64::MAX {
-            unsafe {
-                let nb = (b.n as u64).div_ceil(VEC_LEN as u64);
-                let cur_b: u64 = rd_off(stats, OFF_STATS_BATCHES);
-                let cur_r: u64 = rd_off(stats, OFF_STATS_ROWS);
-                wr_off(stats, OFF_STATS_BATCHES, cur_b + nb);
-                wr_off(stats, OFF_STATS_ROWS, cur_r + noted);
-                sift_f2as_pg_agg_arms_batch_ctrl(s, ptr::null(), false, ptr::null_mut(), err);
-            }
-            break 'body;
-        }
-        let has_part = !b.part.is_null();
-        let why = sift_pg_agg_exec::scan::vet::vet_why(visible, has_part) as c_int;
-        let pgen: u64 = if has_part {
-            unsafe { (*b.part).part_gen }
-        } else {
-            0
-        };
-        let mut off = 0i32;
-        while off < b.n {
-            let n = (VEC_LEN as c_int).min(b.n - off);
-            unsafe {
-                let cur_b: u64 = rd_off(stats, OFF_STATS_BATCHES);
-                wr_off(stats, OFF_STATS_BATCHES, cur_b + 1);
-            }
-            let kept =
-                unsafe { sift_f2as_pg_agg_vet_slice(s, b.part, b.live, b.tid, why, off, n, err) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        'body: {
+            let s = arg;
+            let b = &*b_ptr;
+            let stats: *mut c_void = rd_off(s, OFF_AS_STATS);
+            let mut visible = false;
+            sift_f2as_pg_agg_arms_batch_ctrl(s, b_ptr, true, &mut visible, err);
             if err_failed(err) {
-                break;
+                break 'body;
             }
-            if kept > 0 {
-                unsafe {
+            let stat: *mut AggColStat = rd_off(s, OFF_AS_STAT);
+            let noted = if !stat.is_null() && visible {
+                sift_agg_colstat_note(stat, b_ptr.cast())
+            } else {
+                u64::MAX
+            };
+            if noted != u64::MAX {
+                {
+                    let nb = (b.n as u64).div_ceil(VEC_LEN as u64);
+                    let cur_b: u64 = rd_off(stats, OFF_STATS_BATCHES);
+                    let cur_r: u64 = rd_off(stats, OFF_STATS_ROWS);
+                    wr_off(stats, OFF_STATS_BATCHES, cur_b + nb);
+                    wr_off(stats, OFF_STATS_ROWS, cur_r + noted);
+                    sift_f2as_pg_agg_arms_batch_ctrl(s, ptr::null(), false, ptr::null_mut(), err);
+                }
+                break 'body;
+            }
+            let has_part = !b.part.is_null();
+            let why = sift_pg_agg_exec::scan::vet::vet_why(visible, has_part) as c_int;
+            let pgen: u64 = if has_part { (*b.part).part_gen } else { 0 };
+            let mut off = 0i32;
+            while off < b.n {
+                let n = (VEC_LEN as c_int).min(b.n - off);
+                {
+                    let cur_b: u64 = rd_off(stats, OFF_STATS_BATCHES);
+                    wr_off(stats, OFF_STATS_BATCHES, cur_b + 1);
+                }
+                let kept = sift_f2as_pg_agg_vet_slice(s, b.part, b.live, b.tid, why, off, n, err);
+                if err_failed(err) {
+                    break;
+                }
+                if kept > 0 {
                     sift_f2as_pg_agg_fold_slice(
                         s,
                         b.views.cast(),
@@ -544,16 +536,17 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
                         n,
                         err,
                     );
+
+                    if err_failed(err) {
+                        break;
+                    }
                 }
-                if err_failed(err) {
-                    break;
-                }
+                off += VEC_LEN as c_int;
             }
-            off += VEC_LEN as c_int;
-        }
-        unsafe { sift_f2as_pg_agg_arms_batch_ctrl(s, ptr::null(), false, ptr::null_mut(), err) };
-    };
-    err_status(err)
+            sift_f2as_pg_agg_arms_batch_ctrl(s, ptr::null(), false, ptr::null_mut(), err);
+        };
+        err_status(err)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

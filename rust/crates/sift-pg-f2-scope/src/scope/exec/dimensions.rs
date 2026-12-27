@@ -109,61 +109,58 @@ pub unsafe fn sift_f2_scope_select_dim(
     rdims_out: *mut u8,
     dim_slot: *mut i32,
 ) -> bool {
-    if cube.is_null() || sd_out.is_null() || dim_slot.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees `dim_slot` has `SIFT_SCOPE_DIMS_CAP` entries.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if cube.is_null() || sd_out.is_null() || dim_slot.is_null() {
+            return false;
+        }
+
         slice::from_raw_parts_mut(dim_slot, SIFT_SCOPE_DIMS_CAP).fill(-1);
-    }
-    // SAFETY: caller guarantees `cube` is valid.
-    let c = unsafe { &*cube };
-    let mut r_nds = [0u8; SIFT_SCOPE_ROLLUPS_CAP];
-    let mut r_dims = [[0u8; SIFT_SCOPE_RDIMS_CAP]; SIFT_SCOPE_ROLLUPS_CAP];
-    let mut r_ovf = [false; SIFT_SCOPE_ROLLUPS_CAP];
-    for r in 0..usize::from(c.shape.nrollups).min(SIFT_SCOPE_ROLLUPS_CAP) {
-        r_nds[r] = c.shape.rollup[r].nd;
-        r_dims[r] = c.shape.rollup[r].dim;
-        r_ovf[r] = c.rollup[r].overflow;
-    }
-    let mut d_ovf = [false; SIFT_SCOPE_DIMS_CAP];
-    for (d, slot) in d_ovf
-        .iter_mut()
-        .enumerate()
-        .take(usize::from(c.shape.ndims).min(SIFT_SCOPE_DIMS_CAP))
-    {
-        *slot = c.dim[d].overflow;
-    }
-    let Some(sel) = select_dim_level(
-        use_rollup,
-        dim_mask,
-        c.shape.ndims,
-        c.shape.nrollups,
-        &r_nds,
-        &r_dims,
-        &r_ovf,
-        &d_ovf,
-    ) else {
-        return false;
-    };
-    let sd_ptr: *const SiftScopeDimC = if sel.is_rollup {
-        ptr::addr_of!(c.rollup[sel.idx])
-    } else {
-        ptr::addr_of!(c.dim[sel.idx])
-    };
-    // SAFETY: `sd_out`, `nk_out`, `dim_slot` are valid writable pointers.
-    unsafe {
+
+        let c = &*cube;
+        let mut r_nds = [0u8; SIFT_SCOPE_ROLLUPS_CAP];
+        let mut r_dims = [[0u8; SIFT_SCOPE_RDIMS_CAP]; SIFT_SCOPE_ROLLUPS_CAP];
+        let mut r_ovf = [false; SIFT_SCOPE_ROLLUPS_CAP];
+        for r in 0..usize::from(c.shape.nrollups).min(SIFT_SCOPE_ROLLUPS_CAP) {
+            r_nds[r] = c.shape.rollup[r].nd;
+            r_dims[r] = c.shape.rollup[r].dim;
+            r_ovf[r] = c.rollup[r].overflow;
+        }
+        let mut d_ovf = [false; SIFT_SCOPE_DIMS_CAP];
+        for (d, slot) in d_ovf
+            .iter_mut()
+            .enumerate()
+            .take(usize::from(c.shape.ndims).min(SIFT_SCOPE_DIMS_CAP))
+        {
+            *slot = c.dim[d].overflow;
+        }
+        let Some(sel) = select_dim_level(
+            use_rollup,
+            dim_mask,
+            c.shape.ndims,
+            c.shape.nrollups,
+            &r_nds,
+            &r_dims,
+            &r_ovf,
+            &d_ovf,
+        ) else {
+            return false;
+        };
+        let sd_ptr: *const SiftScopeDimC = if sel.is_rollup {
+            ptr::addr_of!(c.rollup[sel.idx])
+        } else {
+            ptr::addr_of!(c.dim[sel.idx])
+        };
+
         *sd_out = sd_ptr;
         *nk_out = sel.nk;
         slice::from_raw_parts_mut(dim_slot, SIFT_SCOPE_DIMS_CAP).copy_from_slice(&sel.dim_slot);
-    }
-    if !rdims_out.is_null() {
-        // SAFETY: `rdims_out` holds at least `sel.nk` bytes.
-        unsafe {
+
+        if !rdims_out.is_null() {
             ptr::copy_nonoverlapping(sel.rdims.as_ptr(), rdims_out, sel.nk as usize);
         }
+        true
     }
-    true
 }
 
 /// # Safety
@@ -184,9 +181,7 @@ pub unsafe extern "C" fn sift_rs_scope_dist_window_split(
         return false;
     };
     // SAFETY: `out` is writable.
-    unsafe {
-        *out = res;
-    }
+    unsafe { *out = res };
     true
 }
 

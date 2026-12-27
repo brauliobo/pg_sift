@@ -39,7 +39,7 @@ fn merge_day_time(dst: &mut SiftScopeCubeAccC, de: &crate::f2::cube::abi::SiftSc
     );
 }
 
-unsafe fn recompute_time_bounds(
+fn recompute_time_bounds(
     ar: &mut SiftScopeCubeAccC,
     dr: &SiftScopeDayTableC,
     mr: &SiftScopeMonthTableC,
@@ -69,101 +69,101 @@ unsafe fn repair_node_from_days(
     loss_mo: &mut SiftScopeSubLossC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let dnm = usize::from(dr.shape.nmeas);
-    let days = unsafe { opt_slice(dr.e, dr.n as usize) };
-    let months = unsafe { opt_slice_mut(mr.e, mr.n as usize) };
-    let day_leaves = |slot: usize| unsafe { opt_slice(dr.meas.add(slot * dnm), dnm) };
-    if sub_loss_any_leaf(loss_mo) {
-        let mut unrepaired_mo = false;
-        for me in months.iter_mut() {
-            let mc = &mut me.cube;
-            let mut matched_rows = 0u64;
-            let mut rep = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-            // SAFETY: initializes repair cube.
-            crate::try_status!(unsafe { scube_init_inner(rep.as_mut_ptr(), mc.shape, err) });
-            // SAFETY: `rep` is initialized.
-            let rep = unsafe { rep.assume_init_mut() };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let dnm = usize::from(dr.shape.nmeas);
+        let days = opt_slice(dr.e, dr.n as usize);
+        let months = opt_slice_mut(mr.e, mr.n as usize);
+        let day_leaves = |slot: usize| opt_slice(dr.meas.add(slot * dnm), dnm);
+        if sub_loss_any_leaf(loss_mo) {
+            let mut unrepaired_mo = false;
+            for me in months.iter_mut() {
+                let mc = &mut me.cube;
+                let mut matched_rows = 0u64;
+                let mut rep = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+                crate::try_status!(scube_init_inner(rep.as_mut_ptr(), mc.shape, err));
+                let rep = rep.assume_init_mut();
+                let mut seen = mm_zero();
+                let n = usize::from(mc.shape.nmeas);
+                let leaves = opt_slice_mut(rep.leaf, n);
+                for de in days {
+                    if scope_month_of(sift_scope_day_start(de.day_id)) != me.month_id {
+                        continue;
+                    }
+                    matched_rows += de.row_count;
+                    merge_leaf_bounds(
+                        &rep.shape,
+                        leaves,
+                        day_leaves(de.slot as usize),
+                        de.row_count,
+                        loss_mo,
+                        &mut seen,
+                    );
+                    merge_day_time(rep, de);
+                }
+                if matched_rows == mc.row_count {
+                    let current = opt_slice_mut(mc.leaf, n);
+                    for (m, (ml, rl)) in current.iter_mut().zip(leaves).enumerate() {
+                        let m = m as u32;
+                        if mm_test(loss_mo.float_leaves, m) {
+                            ml.sum_f = rl.sum_f;
+                            ml.zflags |= rl.zflags & SIFT_SLA_SKIP;
+                        }
+                        if mm_test(seen, m) {
+                            ml.min = rl.min;
+                            ml.max = rl.max;
+                            ml.min_cnt = rl.min_cnt;
+                            ml.max_cnt = rl.max_cnt;
+                        }
+                    }
+                    mc.has_time = rep.has_time;
+                    mc.time_min = rep.time_min;
+                    mc.time_max = rep.time_max;
+                    mc.time_nn = rep.time_nn;
+                    mc.time_min_cnt = rep.time_min_cnt;
+                    mc.time_max_cnt = rep.time_max_cnt;
+                } else {
+                    unrepaired_mo = true;
+                }
+                sift_scube_free(rep);
+            }
+            if !unrepaired_mo {
+                loss_mo.leaves = mm_zero();
+                loss_mo.float_leaves = mm_zero();
+            }
+        }
+        if sub_loss_any_leaf(loss_all) {
             let mut seen = mm_zero();
-            let n = usize::from(mc.shape.nmeas);
-            let leaves = unsafe { opt_slice_mut(rep.leaf, n) };
-            for de in days {
-                if scope_month_of(sift_scope_day_start(de.day_id)) != me.month_id {
-                    continue;
+            let n = usize::from(ar.shape.nmeas);
+            let leaves = opt_slice_mut(ar.leaf, n);
+            for (m, leaf) in leaves.iter_mut().enumerate() {
+                if mm_test(loss_all.float_leaves, m as u32) {
+                    leaf.sum_f = 0.0;
                 }
-                matched_rows += de.row_count;
-                merge_leaf_bounds(
-                    &rep.shape,
-                    leaves,
-                    day_leaves(de.slot as usize),
-                    de.row_count,
-                    loss_mo,
-                    &mut seen,
-                );
-                merge_day_time(rep, de);
             }
-            if matched_rows == mc.row_count {
-                let current = unsafe { opt_slice_mut(mc.leaf, n) };
-                for (m, (ml, rl)) in current.iter_mut().zip(leaves).enumerate() {
-                    let m = m as u32;
-                    if mm_test(loss_mo.float_leaves, m) {
-                        ml.sum_f = rl.sum_f;
-                        ml.zflags |= rl.zflags & SIFT_SLA_SKIP;
-                    }
-                    if mm_test(seen, m) {
-                        ml.min = rl.min;
-                        ml.max = rl.max;
-                        ml.min_cnt = rl.min_cnt;
-                        ml.max_cnt = rl.max_cnt;
-                    }
+            if months.is_empty() {
+                for de in days {
+                    merge_leaf_bounds(
+                        &ar.shape,
+                        leaves,
+                        day_leaves(de.slot as usize),
+                        de.row_count,
+                        loss_all,
+                        &mut seen,
+                    );
                 }
-                mc.has_time = rep.has_time;
-                mc.time_min = rep.time_min;
-                mc.time_max = rep.time_max;
-                mc.time_nn = rep.time_nn;
-                mc.time_min_cnt = rep.time_min_cnt;
-                mc.time_max_cnt = rep.time_max_cnt;
             } else {
-                unrepaired_mo = true;
+                for month in months {
+                    let mc = &month.cube;
+                    let src = opt_slice(mc.leaf, n);
+                    merge_leaf_bounds(&ar.shape, leaves, src, mc.row_count, loss_all, &mut seen);
+                }
             }
-            // SAFETY: frees `rep`.
-            unsafe { sift_scube_free(rep) };
+            loss_all.leaves = mm_andnot(loss_all.leaves, seen);
+            loss_all.float_leaves = mm_zero();
         }
-        if !unrepaired_mo {
-            loss_mo.leaves = mm_zero();
-            loss_mo.float_leaves = mm_zero();
-        }
+        SiftStatus::Ok
     }
-    if sub_loss_any_leaf(loss_all) {
-        let mut seen = mm_zero();
-        let n = usize::from(ar.shape.nmeas);
-        let leaves = unsafe { opt_slice_mut(ar.leaf, n) };
-        for (m, leaf) in leaves.iter_mut().enumerate() {
-            if mm_test(loss_all.float_leaves, m as u32) {
-                leaf.sum_f = 0.0;
-            }
-        }
-        if months.is_empty() {
-            for de in days {
-                merge_leaf_bounds(
-                    &ar.shape,
-                    leaves,
-                    day_leaves(de.slot as usize),
-                    de.row_count,
-                    loss_all,
-                    &mut seen,
-                );
-            }
-        } else {
-            for month in months {
-                let mc = &month.cube;
-                let src = unsafe { opt_slice(mc.leaf, n) };
-                merge_leaf_bounds(&ar.shape, leaves, src, mc.row_count, loss_all, &mut seen);
-            }
-        }
-        loss_all.leaves = mm_andnot(loss_all.leaves, seen);
-        loss_all.float_leaves = mm_zero();
-    }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_scope_patch_node`.
@@ -463,8 +463,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
     }
 
     if has_time {
-        // SAFETY: recomputes time bounds from remaining days/months.
-        unsafe { recompute_time_bounds(nd_all, nd_day, nd_mo) };
+        recompute_time_bounds(nd_all, nd_day, nd_mo);
         if dual_excl && !nd_ex.excl.is_null() {
             // SAFETY: `nd_ex.excl` is non-null.
             unsafe {
@@ -499,8 +498,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
         member_hi: ndr.member_hi,
         ..Default::default()
     };
-    // SAFETY: allocates StringInfo buffer.
-    let mut new_blk = unsafe { crate::f2::cube::stringinfo_new(1024) };
+    let mut new_blk = crate::f2::cube::stringinfo_new(1024);
     let (ex_all, ex_mo, ex_day) = if !nd_ex.excl.is_null() {
         // SAFETY: `nd_ex.excl` is non-null.
         let nex = unsafe { &*nd_ex.excl };

@@ -257,39 +257,39 @@ pub unsafe extern "C" fn sift_proj_vis_class(in_ptr: *const SiftProjVisIn) -> u3
 /// `in_ptr` must point to a valid `SiftProjServeIn` whose `base` is non-null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_serve_part(in_ptr: *const SiftProjServeIn) -> SiftProjPartServe {
-    // SAFETY: caller passes a valid `SiftProjServeIn` pointer.
-    let Some(i) = (unsafe { in_ptr.as_ref() }) else {
-        return SiftProjPartServe {
-            serve: 0,
-            why: 1,
-            proj_gen: 0,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(i) = in_ptr.as_ref() else {
+            return SiftProjPartServe {
+                serve: 0,
+                why: 1,
+                proj_gen: 0,
+            };
         };
-    };
-    // SAFETY: `i.base` and `i.link` are valid or null.
-    let Some(base_ref) = (unsafe { i.base.as_ref() }) else {
-        return SiftProjPartServe {
-            serve: 0,
-            why: 1,
-            proj_gen: 0,
+        let Some(base_ref) = i.base.as_ref() else {
+            return SiftProjPartServe {
+                serve: 0,
+                why: 1,
+                proj_gen: 0,
+            };
         };
-    };
-    let base_r = c_part_to_derived(base_ref);
-    // SAFETY: `i.link` is null or points to a valid `ProjLink`.
-    let link_opt = unsafe { i.link.as_ref() };
-    let _ = SIFT_PART_FLAG_ALL_VISIBLE;
-    let res = ProjOverlay::serve_part(&ProjServeIn {
-        base: &base_r,
-        link: link_opt,
-        vis: u32_to_vis(i.vis),
-        part_has_pend: i.part_has_pend,
-        col_delta_bloom: i.col_delta_bloom,
-        proj_att_bloom: i.proj_att_bloom,
-        proj_key_bloom: i.proj_key_bloom,
-    });
-    SiftProjPartServe {
-        serve: serve_to_u8(res.serve),
-        why: why_to_u8(res.why),
-        proj_gen: res.proj_gen,
+        let base_r = c_part_to_derived(base_ref);
+        let link_opt = i.link.as_ref();
+        let _ = SIFT_PART_FLAG_ALL_VISIBLE;
+        let res = ProjOverlay::serve_part(&ProjServeIn {
+            base: &base_r,
+            link: link_opt,
+            vis: u32_to_vis(i.vis),
+            part_has_pend: i.part_has_pend,
+            col_delta_bloom: i.col_delta_bloom,
+            proj_att_bloom: i.proj_att_bloom,
+            proj_key_bloom: i.proj_key_bloom,
+        });
+        SiftProjPartServe {
+            serve: serve_to_u8(res.serve),
+            why: why_to_u8(res.why),
+            proj_gen: res.proj_gen,
+        }
     }
 }
 
@@ -300,49 +300,49 @@ pub unsafe fn sift_proj_spec_uses(
     cols: *const SiftProjColumns,
     used: *mut bool,
 ) {
-    // SAFETY: caller passes valid pointers.
-    let (Some(sr), Some(cr)) = (unsafe { s.as_ref() }, unsafe { cols.as_ref() }) else {
-        return;
-    };
-    if cr.n <= 0 || used.is_null() {
-        return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(sr), Some(cr)) = (s.as_ref(), cols.as_ref()) else {
+            return;
+        };
+        if cr.n <= 0 || used.is_null() {
+            return;
+        }
+        let ncols = cr.n as usize;
+        let r_cols: Vec<ProjColumn> = if cr.col.is_null() {
+            vec![ProjColumn::default(); ncols]
+        } else {
+            slice::from_raw_parts(cr.col, ncols)
+                .iter()
+                .map(|c| ProjColumn {
+                    name: String::new(),
+                    kind: c.kind as u8,
+                    scale: c.scale,
+                    numeric: c.numeric,
+                    boolean: c.boolean,
+                    usable: c.usable,
+                })
+                .collect()
+        };
+        let nkeys = (sr.nkeys.max(0) as usize).min(SIFT_PROJ_MAX_COLS);
+        let ninc = (sr.ninclude.max(0) as usize).min(SIFT_PROJ_MAX_COLS);
+        let r_spec = ProjSpec {
+            keys: sr.key[..nkeys]
+                .iter()
+                .map(|k| ProjKey {
+                    leaf: k.leaf,
+                    desc: k.desc,
+                    nulls_first: k.nulls_first,
+                    notnull: k.notnull,
+                })
+                .collect(),
+            all_columns: sr.all_columns,
+            include: sr.include[..ninc].to_vec(),
+        };
+        let bits = proj_spec_uses(&r_spec, &r_cols);
+        let dst = slice::from_raw_parts_mut(used, ncols);
+        dst.copy_from_slice(&bits);
     }
-    let ncols = cr.n as usize;
-    let r_cols: Vec<ProjColumn> = if cr.col.is_null() {
-        vec![ProjColumn::default(); ncols]
-    } else {
-        // SAFETY: `cr.col` holds `ncols` readable `SiftProjColumn` entries.
-        unsafe { slice::from_raw_parts(cr.col, ncols) }
-            .iter()
-            .map(|c| ProjColumn {
-                name: String::new(),
-                kind: c.kind as u8,
-                scale: c.scale,
-                numeric: c.numeric,
-                boolean: c.boolean,
-                usable: c.usable,
-            })
-            .collect()
-    };
-    let nkeys = (sr.nkeys.max(0) as usize).min(SIFT_PROJ_MAX_COLS);
-    let ninc = (sr.ninclude.max(0) as usize).min(SIFT_PROJ_MAX_COLS);
-    let r_spec = ProjSpec {
-        keys: sr.key[..nkeys]
-            .iter()
-            .map(|k| ProjKey {
-                leaf: k.leaf,
-                desc: k.desc,
-                nulls_first: k.nulls_first,
-                notnull: k.notnull,
-            })
-            .collect(),
-        all_columns: sr.all_columns,
-        include: sr.include[..ninc].to_vec(),
-    };
-    let bits = proj_spec_uses(&r_spec, &r_cols);
-    // SAFETY: `used` holds `ncols` writable bools.
-    let dst = unsafe { slice::from_raw_parts_mut(used, ncols) };
-    dst.copy_from_slice(&bits);
 }
 
 /// # Safety
@@ -453,12 +453,8 @@ pub unsafe extern "C" fn sift_deps_pool_parse(
     }
     // SAFETY: optional output pointers are checked non-null; derived pointers stay inside `sec`.
     unsafe {
-        if !pool_off_out.is_null() {
-            *pool_off_out = pool_off;
-        }
-        if !nstrings_out.is_null() {
-            *nstrings_out = nstrings;
-        }
+        sift_pg_base::guard::write_opt(pool_off_out, pool_off);
+        sift_pg_base::guard::write_opt(nstrings_out, nstrings);
         if !offs_out.is_null() {
             *offs_out = sec.byte_add(offs_start).cast::<u32>();
         }
@@ -483,18 +479,18 @@ pub unsafe extern "C" fn sift_deps_ref_iter_init(
     pool_offs: *const u32,
     pool_bytes: *const c_char,
 ) {
-    if it.is_null() {
-        return;
-    }
-    let start = refs_ptr.cast::<u8>();
-    let end = if start.is_null() || refs_len == 0 {
-        start
-    } else {
-        // SAFETY: caller guarantees `refs_ptr` is valid for `refs_len` bytes.
-        unsafe { start.add(refs_len as usize) }
-    };
-    // SAFETY: `it` is non-null.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if it.is_null() {
+            return;
+        }
+        let start = refs_ptr.cast::<u8>();
+        let end = if start.is_null() || refs_len == 0 {
+            start
+        } else {
+            start.add(refs_len as usize)
+        };
+
         *it = SiftDepsRefIter {
             ptr: start,
             end,
@@ -544,129 +540,120 @@ pub unsafe extern "C" fn sift_deps_ref_iter_next(
     rec: *mut SiftDepsRefRec,
     corrupt: *mut bool,
 ) -> bool {
-    crate::host::f2c_phase_visit(34);
-    if it.is_null() || rec.is_null() || corrupt.is_null() {
-        return false;
-    }
-    // SAFETY: caller passes valid mutable pointers.
-    let (it_r, rec_r, cor_r) = unsafe { (&mut *it, &mut *rec, &mut *corrupt) };
-    *cor_r = false;
-    if it_r.ptr.is_null() || it_r.end.is_null() || it_r.ptr >= it_r.end {
-        return false;
-    }
-    *rec_r = SiftDepsRefRec {
-        fk: 0,
-        key: [ptr::null(); 2],
-        key_len: [u32::MAX; 2],
-        out: [ptr::null(); 2],
-        out_len: [u32::MAX; 2],
-    };
-    let rem_len = (it_r.end as usize) - (it_r.ptr as usize);
-    // SAFETY: `it_r.ptr <= it_r.end` within the caller's refs buffer.
-    let rem = unsafe { slice::from_raw_parts(it_r.ptr, rem_len) };
-
-    if it_r.pooled {
-        let mut pos = 0usize;
-        crate::host::f2c_phase_visit(36);
-        let Some(delta) = svarint_get(rem, &mut pos) else {
-            *cor_r = true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        crate::host::f2c_phase_visit(34);
+        if it.is_null() || rec.is_null() || corrupt.is_null() {
             return false;
+        }
+        let (it_r, rec_r, cor_r) = (&mut *it, &mut *rec, &mut *corrupt);
+        *cor_r = false;
+        if it_r.ptr.is_null() || it_r.end.is_null() || it_r.ptr >= it_r.end {
+            return false;
+        }
+        *rec_r = SiftDepsRefRec {
+            fk: 0,
+            key: [ptr::null(); 2],
+            key_len: [u32::MAX; 2],
+            out: [ptr::null(); 2],
+            out_len: [u32::MAX; 2],
         };
-        rec_r.fk = (it_r.prev_fk as u64).wrapping_add(delta as u64) as i64;
-        it_r.prev_fk = rec_r.fk;
-        let mut codes = [0u64; 4];
-        for slot in &mut codes {
+        let rem_len = (it_r.end as usize) - (it_r.ptr as usize);
+        let rem = slice::from_raw_parts(it_r.ptr, rem_len);
+
+        if it_r.pooled {
+            let mut pos = 0usize;
             crate::host::f2c_phase_visit(36);
-            let Some(c) = varint_get(rem, &mut pos) else {
+            let Some(delta) = svarint_get(rem, &mut pos) else {
                 *cor_r = true;
                 return false;
             };
-            *slot = c;
-        }
-        // SAFETY: `pos <= rem.len()`.
-        it_r.ptr = unsafe { it_r.ptr.add(pos) };
-        for (i, &code) in codes.iter().enumerate().take(2) {
-            // SAFETY: pool pointers validated by caller via `sift_deps_pool_parse`.
-            if !unsafe {
-                deps_pool_lookup(
+            rec_r.fk = (it_r.prev_fk as u64).wrapping_add(delta as u64) as i64;
+            it_r.prev_fk = rec_r.fk;
+            let mut codes = [0u64; 4];
+            for slot in &mut codes {
+                crate::host::f2c_phase_visit(36);
+                let Some(c) = varint_get(rem, &mut pos) else {
+                    *cor_r = true;
+                    return false;
+                };
+                *slot = c;
+            }
+            it_r.ptr = it_r.ptr.add(pos);
+            for (i, &code) in codes.iter().enumerate().take(2) {
+                if !deps_pool_lookup(
                     code,
                     it_r.pool_nstrings,
                     it_r.pool_offs,
                     it_r.pool_bytes,
                     &mut rec_r.key[i],
                     &mut rec_r.key_len[i],
-                )
-            } {
-                *cor_r = true;
-                return false;
+                ) {
+                    *cor_r = true;
+                    return false;
+                }
             }
-        }
-        for i in 0..2 {
-            // SAFETY: pool pointers validated by caller via `sift_deps_pool_parse`.
-            if !unsafe {
-                deps_pool_lookup(
+            for i in 0..2 {
+                if !deps_pool_lookup(
                     codes[2 + i],
                     it_r.pool_nstrings,
                     it_r.pool_offs,
                     it_r.pool_bytes,
                     &mut rec_r.out[i],
                     &mut rec_r.out_len[i],
-                )
-            } {
-                *cor_r = true;
-                return false;
+                ) {
+                    *cor_r = true;
+                    return false;
+                }
             }
+            return true;
         }
-        return true;
-    }
 
-    // Verbatim `SiftDerivedListRef` (24 bytes): fk (i64), key_len[2] (u32), out_len[2] (u32).
-    if rem.len() < 24 {
-        *cor_r = true;
-        return false;
-    }
-    rec_r.fk = i64::from_le_bytes([
-        rem[0], rem[1], rem[2], rem[3], rem[4], rem[5], rem[6], rem[7],
-    ]);
-    let klen = [
-        u32::from_le_bytes([rem[8], rem[9], rem[10], rem[11]]),
-        u32::from_le_bytes([rem[12], rem[13], rem[14], rem[15]]),
-    ];
-    let olen = [
-        u32::from_le_bytes([rem[16], rem[17], rem[18], rem[19]]),
-        u32::from_le_bytes([rem[20], rem[21], rem[22], rem[23]]),
-    ];
-    let mut pos = 24usize;
-    for (i, &kl) in klen.iter().enumerate() {
-        if kl != u32::MAX {
-            let l = kl as usize;
-            if rem.len() - pos < l {
-                *cor_r = true;
-                return false;
-            }
-            // SAFETY: `pos + l <= rem.len()`.
-            rec_r.key[i] = unsafe { it_r.ptr.add(pos).cast::<c_char>() };
-            rec_r.key_len[i] = kl;
-            pos += l;
+        // Verbatim `SiftDerivedListRef` (24 bytes): fk (i64), key_len[2] (u32), out_len[2] (u32).
+        if rem.len() < 24 {
+            *cor_r = true;
+            return false;
         }
-    }
-    let n_out = usize::from(it_r.n_out).min(2);
-    for (i, &ol) in olen.iter().enumerate().take(n_out) {
-        if ol != u32::MAX {
-            let l = ol as usize;
-            if rem.len() - pos < l {
-                *cor_r = true;
-                return false;
+        rec_r.fk = i64::from_le_bytes([
+            rem[0], rem[1], rem[2], rem[3], rem[4], rem[5], rem[6], rem[7],
+        ]);
+        let klen = [
+            u32::from_le_bytes([rem[8], rem[9], rem[10], rem[11]]),
+            u32::from_le_bytes([rem[12], rem[13], rem[14], rem[15]]),
+        ];
+        let olen = [
+            u32::from_le_bytes([rem[16], rem[17], rem[18], rem[19]]),
+            u32::from_le_bytes([rem[20], rem[21], rem[22], rem[23]]),
+        ];
+        let mut pos = 24usize;
+        for (i, &kl) in klen.iter().enumerate() {
+            if kl != u32::MAX {
+                let l = kl as usize;
+                if rem.len() - pos < l {
+                    *cor_r = true;
+                    return false;
+                }
+                rec_r.key[i] = it_r.ptr.add(pos).cast::<c_char>();
+                rec_r.key_len[i] = kl;
+                pos += l;
             }
-            // SAFETY: `pos + l <= rem.len()`.
-            rec_r.out[i] = unsafe { it_r.ptr.add(pos).cast::<c_char>() };
-            rec_r.out_len[i] = ol;
-            pos += l;
         }
+        let n_out = usize::from(it_r.n_out).min(2);
+        for (i, &ol) in olen.iter().enumerate().take(n_out) {
+            if ol != u32::MAX {
+                let l = ol as usize;
+                if rem.len() - pos < l {
+                    *cor_r = true;
+                    return false;
+                }
+                rec_r.out[i] = it_r.ptr.add(pos).cast::<c_char>();
+                rec_r.out_len[i] = ol;
+                pos += l;
+            }
+        }
+        it_r.ptr = it_r.ptr.add(pos);
+        true
     }
-    // SAFETY: `pos <= rem.len()`.
-    it_r.ptr = unsafe { it_r.ptr.add(pos) };
-    true
 }
 
 /// # Safety

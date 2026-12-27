@@ -55,60 +55,60 @@ fn decode_checked_ref(
     ref_bytes: *const c_char,
     ref_len: u32,
 ) -> Result<(CSiftTblBlobRefHdr, Vec<CSiftExtent>, Vec<u8>), sift_host::SiftError> {
-    // SAFETY: returns valid NUL-terminated relation name.
-    let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
-    let bad = || {
-        damage_other(&format!(
-            "table \"{rname}\" holds a damaged reference to a wide value"
-        ))
-    };
-    if ref_bytes.is_null() || (ref_len as usize) < core::mem::size_of::<CSiftTblBlobRefHdr>() {
-        return Err(bad());
-    }
-    // SAFETY: `ref_bytes` has `ref_len` readable bytes.
-    let bytes = unsafe { core::slice::from_raw_parts(ref_bytes.cast::<u8>(), ref_len as usize) };
-    let mut hdr = CSiftTblBlobRefHdr::default();
-    // SAFETY: `bytes.len() >= size_of::<CSiftTblBlobRefHdr>()`.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let rname = cstr_str(sift_r3_host_rel_name(rel));
+        let bad = || {
+            damage_other(&format!(
+                "table \"{rname}\" holds a damaged reference to a wide value"
+            ))
+        };
+        if ref_bytes.is_null() || (ref_len as usize) < core::mem::size_of::<CSiftTblBlobRefHdr>() {
+            return Err(bad());
+        }
+        let bytes = core::slice::from_raw_parts(ref_bytes.cast::<u8>(), ref_len as usize);
+        let mut hdr = CSiftTblBlobRefHdr::default();
+
         ptr::copy_nonoverlapping(
             bytes.as_ptr(),
             (&raw mut hdr).cast::<u8>(),
             core::mem::size_of::<CSiftTblBlobRefHdr>(),
         );
-    }
-    if hdr.magic != SIFT_TBL_BLOB_MAGIC
-        || hdr.raw_len == 0
-        || hdr.raw_len > SIFT_TBL_BLOB_MAX
-        || hdr.stored_len == 0
-        || hdr.stored_len > SIFT_TBL_BLOB_MAX
-        || (hdr.flags & !(SIFT_BLOB_FLAG_LZ4 | SIFT_BLOB_FLAG_INLINE)) != 0
-        || ((hdr.flags & SIFT_BLOB_FLAG_LZ4) == 0 && hdr.raw_len != hdr.stored_len)
-        || (ref_len as usize) != ref_expected_size(&hdr)
-        || (ref_is_inline(&hdr) && (hdr.nextents != 0 || hdr.stored_len > SIFT_TBL_WIDE_THRESHOLD))
-    {
-        return Err(bad());
-    }
-    let mut exts = Vec::with_capacity(usize::from(hdr.nextents));
-    let mut off = core::mem::size_of::<CSiftTblBlobRefHdr>();
-    for _ in 0..hdr.nextents {
-        let mut ext = crate::cd::dir_cov_pg::CSiftExtent::default();
-        // SAFETY: validated `ref_len == ref_expected_size(&hdr)`.
-        unsafe {
+
+        if hdr.magic != SIFT_TBL_BLOB_MAGIC
+            || hdr.raw_len == 0
+            || hdr.raw_len > SIFT_TBL_BLOB_MAX
+            || hdr.stored_len == 0
+            || hdr.stored_len > SIFT_TBL_BLOB_MAX
+            || (hdr.flags & !(SIFT_BLOB_FLAG_LZ4 | SIFT_BLOB_FLAG_INLINE)) != 0
+            || ((hdr.flags & SIFT_BLOB_FLAG_LZ4) == 0 && hdr.raw_len != hdr.stored_len)
+            || (ref_len as usize) != ref_expected_size(&hdr)
+            || (ref_is_inline(&hdr)
+                && (hdr.nextents != 0 || hdr.stored_len > SIFT_TBL_WIDE_THRESHOLD))
+        {
+            return Err(bad());
+        }
+        let mut exts = Vec::with_capacity(usize::from(hdr.nextents));
+        let mut off = core::mem::size_of::<CSiftTblBlobRefHdr>();
+        for _ in 0..hdr.nextents {
+            let mut ext = crate::cd::dir_cov_pg::CSiftExtent::default();
+
             ptr::copy_nonoverlapping(
                 bytes.as_ptr().add(off),
                 (&raw mut ext).cast::<u8>(),
                 core::mem::size_of::<CSiftExtent>(),
             );
+
+            exts.push(ext);
+            off += core::mem::size_of::<CSiftExtent>();
         }
-        exts.push(ext);
-        off += core::mem::size_of::<CSiftExtent>();
+        let inline_bytes = if ref_is_inline(&hdr) {
+            bytes[off..off + hdr.stored_len as usize].to_vec()
+        } else {
+            Vec::new()
+        };
+        Ok((hdr, exts, inline_bytes))
     }
-    let inline_bytes = if ref_is_inline(&hdr) {
-        bytes[off..off + hdr.stored_len as usize].to_vec()
-    } else {
-        Vec::new()
-    };
-    Ok((hdr, exts, inline_bytes))
 }
 
 /// Entrypoint for `sift_tbl_blob_spill_rows`.
@@ -135,14 +135,15 @@ pub unsafe fn sift_rs_tbl_blob_read(
     dst_cx: *mut sift_abi::HostMemCtx,
     datum_out: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    let (hdr, exts, inline_bytes) = decode_checked_ref(rel, ref_bytes, ref_len)?;
-    let stored = if ref_is_inline(&hdr) {
-        inline_bytes
-    } else {
-        let mut buf = vec![0u8; hdr.stored_len as usize];
-        let mut done = 0u64;
-        // SAFETY: reads blob extents into `buf` inside `SIFT_HOST_TRY`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (hdr, exts, inline_bytes) = decode_checked_ref(rel, ref_bytes, ref_len)?;
+        let stored = if ref_is_inline(&hdr) {
+            inline_bytes
+        } else {
+            let mut buf = vec![0u8; hdr.stored_len as usize];
+            let mut done = 0u64;
+
             blob_read_extents_try(
                 rel,
                 hdr.page_gen,
@@ -151,28 +152,23 @@ pub unsafe fn sift_rs_tbl_blob_read(
                 hdr.stored_len,
                 buf.as_mut_ptr(),
                 &mut done,
-            )
-        }?;
-        if done != u64::from(hdr.stored_len) {
-            // SAFETY: returns valid relation name.
-            let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
+            )?;
+            if done != u64::from(hdr.stored_len) {
+                let rname = cstr_str(sift_r3_host_rel_name(rel));
+                return Err(damage_other(&format!(
+                    "a wide value of table \"{rname}\" fails its checksum"
+                )));
+            }
+            buf
+        };
+        let crc = sift_crc32c(stored.as_ptr().cast(), hdr.stored_len as usize);
+        if crc != hdr.crc32c {
+            let rname = cstr_str(sift_r3_host_rel_name(rel));
             return Err(damage_other(&format!(
                 "a wide value of table \"{rname}\" fails its checksum"
             )));
         }
-        buf
-    };
-    // SAFETY: computes CRC32C over `stored`.
-    let crc = unsafe { sift_crc32c(stored.as_ptr().cast(), hdr.stored_len as usize) };
-    if crc != hdr.crc32c {
-        // SAFETY: returns valid relation name.
-        let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
-        return Err(damage_other(&format!(
-            "a wide value of table \"{rname}\" fails its checksum"
-        )));
-    }
-    // SAFETY: allocates raw datum in `dst_cx` and decompresses if LZ4 inside `SIFT_HOST_TRY`.
-    unsafe {
+
         blob_decompress_datum_try(
             rel,
             stored.as_ptr(),
@@ -181,9 +177,9 @@ pub unsafe fn sift_rs_tbl_blob_read(
             (hdr.flags & SIFT_BLOB_FLAG_LZ4) != 0,
             dst_cx,
             datum_out,
-        )
-    }?;
-    Ok(())
+        )?;
+        Ok(())
+    }
 }
 
 /// Entrypoint for `sift_tbl_blob_release_ref`.

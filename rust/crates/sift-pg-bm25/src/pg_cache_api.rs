@@ -174,7 +174,7 @@ unsafe fn pg_semi_vis_copy(
 }
 
 #[inline]
-unsafe fn pg_misc_stat_inc(kind: c_int) {
+fn pg_misc_stat_inc(kind: c_int) {
     let mut a = crate::index_access::host_system::Bm25aCall::default();
     a.i[0] = 2;
     a.i[1] = i64::from(kind);
@@ -549,8 +549,7 @@ unsafe extern "C" fn seg_evict_cb(_ctx: *mut c_void) -> bool {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_segcache_can_keep(size: usize) -> bool {
-    // SAFETY: reads global cache byte limit.
-    size <= unsafe { pg_cache_limit_bytes() } / 4
+    size <= pg_cache_limit_bytes() / 4
 }
 
 /// # Safety

@@ -99,9 +99,7 @@ impl F1VacOracle for PgVacOracle {
     fn del_state(&mut self, key: u64) -> F1DelLookup {
         let mut del = CSiftTblDel::default();
         // SAFETY: `self.st` is a valid `const SiftTblRel *` for the duration of this call.
-        unsafe {
-            crate::dml::mvcc::sift_tbl_del_state(self.st, key, (&raw mut del));
-        }
+        unsafe { crate::dml::mvcc::sift_tbl_del_state(self.st, key, (&raw mut del)) };
         F1DelLookup {
             state: del.state,
             xid: del.xid,
@@ -553,22 +551,21 @@ pub(crate) unsafe fn sift_rs_f1_copy_finish(
     tups_vacuumed: *mut f64,
     tups_recently_dead: *mut f64,
 ) {
-    if ctx.is_null() {
-        return;
-    }
-    // SAFETY: `ctx` was created via `Box::into_raw` in `sift_rs_f1_copy_new`.
-    let boxed = unsafe { Box::from_raw(ctx.cast::<CF1CopyCtx>()) };
-    if !num_tuples.is_null() {
-        // SAFETY: caller provides writable `num_tuples`.
-        unsafe { *num_tuples = boxed.counter.num_tuples };
-    }
-    if !tups_vacuumed.is_null() {
-        // SAFETY: caller provides writable `tups_vacuumed`.
-        unsafe { *tups_vacuumed = boxed.counter.tups_vacuumed };
-    }
-    if !tups_recently_dead.is_null() {
-        // SAFETY: caller provides writable `tups_recently_dead`.
-        unsafe { *tups_recently_dead = boxed.counter.tups_recently_dead };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ctx.is_null() {
+            return;
+        }
+        let boxed = Box::from_raw(ctx.cast::<CF1CopyCtx>());
+        if !num_tuples.is_null() {
+            *num_tuples = boxed.counter.num_tuples;
+        }
+        if !tups_vacuumed.is_null() {
+            *tups_vacuumed = boxed.counter.tups_vacuumed;
+        }
+        if !tups_recently_dead.is_null() {
+            *tups_recently_dead = boxed.counter.tups_recently_dead;
+        }
     }
 }
 

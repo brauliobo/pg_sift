@@ -37,59 +37,55 @@ impl U64HashSet {
         }
         let mut at = Self::slot(key, self.mask);
         while self.keys[at] != 0 {
-            // SAFETY: increments optional testing probe counter.
-            unsafe { sift_f2b_hook_meta_probe_step() };
+            sift_f2b_hook_meta_probe_step();
             if self.keys[at] == key {
                 return true;
             }
             at = (at + 1) & self.mask;
         }
-        // SAFETY: increments optional testing probe counter.
-        unsafe { sift_f2b_hook_meta_probe_step() };
+        sift_f2b_hook_meta_probe_step();
         false
     }
 
     fn add(&mut self, key: u64) -> bool {
-        if key == 0 {
-            return false;
-        }
-        if self.keys.is_empty() || (self.count + 1) * 2 > self.mask + 1 {
-            let old_cap = if self.keys.is_empty() {
-                0
-            } else {
-                self.mask + 1
-            };
-            let new_cap = if old_cap == 0 { 16 } else { old_cap * 2 };
-            let old_keys = core::mem::replace(&mut self.keys, vec![0u64; new_cap]);
-            self.mask = new_cap - 1;
-            for k in old_keys {
-                if k != 0 {
-                    let mut s = Self::slot(k, self.mask);
-                    while self.keys[s] != 0 {
-                        // SAFETY: increments optional testing probe counter.
-                        unsafe { sift_f2b_hook_meta_probe_step() };
-                        s = (s + 1) & self.mask;
-                    }
-                    // SAFETY: increments optional testing probe counter.
-                    unsafe { sift_f2b_hook_meta_probe_step() };
-                    self.keys[s] = k;
-                }
-            }
-        }
-        let mut at = Self::slot(key, self.mask);
-        // SAFETY: increments optional testing probe counter.
-        unsafe { sift_f2b_hook_meta_probe_step() };
-        while self.keys[at] != 0 {
-            // SAFETY: increments optional testing probe counter.
-            unsafe { sift_f2b_hook_meta_probe_step() };
-            if self.keys[at] == key {
+        {
+            if key == 0 {
                 return false;
             }
-            at = (at + 1) & self.mask;
+            if self.keys.is_empty() || (self.count + 1) * 2 > self.mask + 1 {
+                let old_cap = if self.keys.is_empty() {
+                    0
+                } else {
+                    self.mask + 1
+                };
+                let new_cap = if old_cap == 0 { 16 } else { old_cap * 2 };
+                let old_keys = core::mem::replace(&mut self.keys, vec![0u64; new_cap]);
+                self.mask = new_cap - 1;
+                for k in old_keys {
+                    if k != 0 {
+                        let mut s = Self::slot(k, self.mask);
+                        while self.keys[s] != 0 {
+                            sift_f2b_hook_meta_probe_step();
+                            s = (s + 1) & self.mask;
+                        }
+                        sift_f2b_hook_meta_probe_step();
+                        self.keys[s] = k;
+                    }
+                }
+            }
+            let mut at = Self::slot(key, self.mask);
+            sift_f2b_hook_meta_probe_step();
+            while self.keys[at] != 0 {
+                sift_f2b_hook_meta_probe_step();
+                if self.keys[at] == key {
+                    return false;
+                }
+                at = (at + 1) & self.mask;
+            }
+            self.keys[at] = key;
+            self.count += 1;
+            true
         }
-        self.keys[at] = key;
-        self.count += 1;
-        true
     }
 }
 
@@ -175,8 +171,7 @@ pub unsafe extern "C" fn sift_rs_f2b_bridge_unlink(owner: *const c_void) {
             }
         });
         if let Some(lr) = unpin_lock {
-            // SAFETY: releases the vacuum read pin on `lr`.
-            unsafe { sift_f2b_hook_bridge_unpin_lockrel(lr) };
+            sift_f2b_hook_bridge_unpin_lockrel(lr);
         }
     });
 }
@@ -233,8 +228,7 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_pin(
         }
     });
     if need_reg {
-        // SAFETY: registers PG xact/subxact callbacks once per backend with `RefCell` unborrowed.
-        unsafe { sift_f2b_hook_bridge_register_cbs() };
+        sift_f2b_hook_bridge_register_cbs();
     }
     let mut lock_rel = 0u64;
     let subxid = sift_pg_base::guard::host_out(0u32, |output, eb| {
@@ -268,8 +262,7 @@ pub(crate) unsafe fn sift_f2s_bridge_unpin(owner: *const c_void) {
         None
     });
     if let Some(lr) = lock_rel {
-        // SAFETY: releases the vacuum read pin on `lr`.
-        unsafe { sift_f2b_hook_bridge_unpin_lockrel(lr) };
+        sift_f2b_hook_bridge_unpin_lockrel(lr);
     }
 }
 

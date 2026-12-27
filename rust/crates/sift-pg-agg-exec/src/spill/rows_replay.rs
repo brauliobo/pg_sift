@@ -155,7 +155,7 @@ unsafe fn slot_add(sl: &mut RowSlot, r: u16, inp: &RowInput, err: *mut SiftErrBu
     }
 }
 
-unsafe fn slot_end(sl: &mut RowSlot, n: u16) {
+fn slot_end(sl: &mut RowSlot, n: u16) {
     // SAFETY: sl buffers are valid for n rows.
     unsafe {
         sl.vec.len = n;
@@ -317,9 +317,7 @@ unsafe fn file_replay(
     unsafe {
         crate::try_status!(rewind_and_walk_recs(rs, f, err, |buf, len| {
             let st = batch_add(g, rs, buf, len, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             sift_host_check_interrupts(err)
         }));
         crate::try_status!(batch_run(g, &mut *(rs), err));
@@ -349,18 +347,12 @@ unsafe fn row_sort_begin(
             let rec = &raw mut (*rs).rec;
             (*rec).len = 0;
             let st = sift_r3_sp_hbytes_room_zero(rec.cast(), 4, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             (*rec).len = 4;
             let st = sift_r3_sp_hbytes_put(rec.cast(), header.as_ptr().cast(), 16, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             let st = sift_r3_sp_hbytes_put(rec.cast(), buf.cast(), len as usize, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             if (*rec).len > MAX_ALLOC_SIZE {
                 let msg = format!("a spilled row of {} bytes is over 1 GB", (*rec).len);
                 write_err_buf(
@@ -373,9 +365,7 @@ unsafe fn row_sort_begin(
                 return SiftStatus::ErrLimit;
             }
             let st = sift_r3_rw_sort_put_bytea((*rs).sort, (*rec).buf, (*rec).len as u32, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             sift_host_check_interrupts(err)
         }));
         sift_r3_rw_sort_perform((*rs).sort, err)
@@ -530,9 +520,7 @@ pub unsafe fn sift_rs_group_rows_replay(
         let old = crate::shared::externs::sift_cpg_mcxt_switch((*g).cx);
         let st = (|| {
             let st = sift_rs_group_reset_state(g.cast(), AGG_RESET_RECYCLE as i32, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             rows_unlock(g);
             if (*rs).sort.is_null() {
                 (*rs).npending -= 1;
@@ -544,29 +532,23 @@ pub unsafe fn sift_rs_group_rows_replay(
                 } else {
                     file_replay(g, rs, next.file, err)
                 };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                sift_pg_base::try_status!(st);
                 sift_host_buffile_close(next.file.cast());
             }
             if !(*rs).sort.is_null() {
                 let st = row_sort_replay(g, rs, err);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                sift_pg_base::try_status!(st);
             }
             sift_r3_rw_group_finish(g.cast(), err)
         })();
         crate::shared::externs::sift_cpg_mcxt_switch(old);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         *out_more = true;
         SiftStatus::Ok
     }
 }
 
-unsafe fn rows_deferred(rs: &AggRows) -> bool {
+fn rows_deferred(rs: &AggRows) -> bool {
     // SAFETY: rs is valid.
     {
         for p in 0..rs.nparts as usize {

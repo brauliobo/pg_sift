@@ -14,7 +14,6 @@ use core::{ptr, slice};
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::{
     SiftScopeAbsorbedC, SiftScopeMetaC, SiftScopePartMapEntryC, sift_f2a_scope_part_at,
 };
@@ -112,11 +111,11 @@ pub(crate) unsafe fn sift_f2b_hook_budget_bind_spec(
     spec.pool_limit = pl;
     #[cfg(feature = "testing")]
     unsafe {
-        sift_pg_debug1(c"scope refresh budget bound".as_ptr());
-    }
+        sift_pg_debug1(c"scope refresh budget bound".as_ptr())
+    };
 }
 
-pub(crate) unsafe fn sift_f2b_hook_budget_log_slice(
+pub(crate) fn sift_f2b_hook_budget_log_slice(
     _take: u32,
     _total: u32,
     _bytes: u64,
@@ -125,8 +124,8 @@ pub(crate) unsafe fn sift_f2b_hook_budget_log_slice(
 ) {
     #[cfg(feature = "testing")]
     unsafe {
-        sift_pg_debug1(c"scope quantum slice".as_ptr());
-    }
+        sift_pg_debug1(c"scope quantum slice".as_ptr())
+    };
 }
 
 unsafe fn read_input_part(
@@ -167,140 +166,132 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut src = full.cast::<CScopeInput>();
-    if src.is_null() && !mr.is_null() && unsafe { (*mr.cast::<CManifestRead>()).n } > 0 {
-        let cx = match unsafe { create_temp_mcxt(c"sift scope slice capture".as_ptr(), err) } {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        let mut tmp: CScopeCursor = unsafe { core::mem::zeroed() };
-        tmp.rel = rel;
-        tmp.cx = cx;
-        let rs = unsafe { sift_f2b_hook_capture_run(&raw mut tmp, mr.cast(), 0, err) };
-        let _ = unsafe { sift_host_pg_mcxt_delete(cx, err) };
-        if rs != SiftStatus::Ok {
-            return rs;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut src = full.cast::<CScopeInput>();
+        if src.is_null() && !mr.is_null() && (*mr.cast::<CManifestRead>()).n > 0 {
+            let cx = match create_temp_mcxt(c"sift scope slice capture".as_ptr(), err) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+            let mut tmp: CScopeCursor = core::mem::zeroed();
+            tmp.rel = rel;
+            tmp.cx = cx;
+            let rs = sift_f2b_hook_capture_run(&raw mut tmp, mr.cast(), 0, err);
+            let _ = sift_host_pg_mcxt_delete(cx, err);
+            sift_pg_base::try_status!(rs);
+            src = tmp.input;
         }
-        src = tmp.input;
-    }
-    if src.is_null() {
-        return SiftStatus::Ok;
-    }
-    let sref = unsafe { &*src };
-    if !total_out.is_null() {
-        unsafe { *total_out = sref.nparts };
-    }
-    if sref.nparts <= 1 {
-        return SiftStatus::Ok;
-    }
-    let mut inf = ptr::null_mut();
-    let mut nbs = Vec::with_capacity(sref.nparts as usize);
-    for i in 0..sref.nparts {
-        let p = match unsafe { read_input_part(sref, &mut inf, i, err) } {
-            Ok(v) => v,
-            Err(st) => {
-                let _ = unsafe { sift_pg_buffile_close(&mut inf, true, err) };
-                return st;
-            }
-        };
-        nbs.push(p.d.nbytes);
-    }
-    crate::try_status!(unsafe { sift_pg_buffile_close(&mut inf, false, err) });
-    let mut bytes = 0u64;
-    let take = unsafe {
-        sift_rs_f2b_input_slice_take(nbs.as_ptr(), sref.nparts, BLCKSZ as u64, cap, &mut bytes)
-    };
-    if take >= sref.nparts {
-        return SiftStatus::Ok;
-    }
-    let out_raw = unsafe {
-        crate::f2::scope::store::common::host_alloc_cur(size_of::<CScopeInput>(), true, err)
-    };
-    if out_raw.is_null() {
-        return SiftStatus::ErrOom;
-    }
-    let out = unsafe { &mut *out_raw.cast::<CScopeInput>() };
-    let mut acc = InputSliceAccC::default();
-    let mut outf = ptr::null_mut();
-    out.has_l0 = sref.has_l0;
-    out.frontier = src;
-    for i in 0..take {
-        let mut pt = match unsafe { read_input_part(sref, &mut inf, i, err) } {
-            Ok(v) => v,
-            Err(st) => {
-                let _ = unsafe { sift_pg_buffile_close(&mut inf, true, err) };
-                let _ = unsafe { sift_pg_buffile_close(&mut outf, true, err) };
-                return st;
-            }
-        };
-        pt.base = sift_rs_f2b_input_slice_accum(
-            &mut acc,
-            pt.d.part_gen,
-            pt.d.nrows,
-            pt.d.nbytes,
-            pt.d.ngranules,
-            pt.part_id,
-            SIFT_PAGE_PAYLOAD as u64,
-        );
-        if (out.nparts as usize) < out.local.len() {
-            out.local[out.nparts as usize] = pt;
-            out.nparts += 1;
-        } else {
-            if outf.is_null() {
-                let rs = unsafe {
-                    sift_pg_fileset_create_parts(out.files.as_mut_ptr().cast(), &mut outf, err)
-                };
-                if rs != SiftStatus::Ok {
-                    let _ = unsafe { sift_pg_buffile_close(&mut inf, true, err) };
-                    return rs;
+        if src.is_null() {
+            return SiftStatus::Ok;
+        }
+        let sref = &*src;
+        sift_pg_base::guard::write_opt(total_out, sref.nparts);
+        if sref.nparts <= 1 {
+            return SiftStatus::Ok;
+        }
+        let mut inf = ptr::null_mut();
+        let mut nbs = Vec::with_capacity(sref.nparts as usize);
+        for i in 0..sref.nparts {
+            let p = match read_input_part(sref, &mut inf, i, err) {
+                Ok(v) => v,
+                Err(st) => {
+                    let _ = sift_pg_buffile_close(&mut inf, true, err);
+                    return st;
                 }
-                let rs = unsafe {
-                    sift_pg_buffile_write(
+            };
+            nbs.push(p.d.nbytes);
+        }
+        crate::try_status!(sift_pg_buffile_close(&mut inf, false, err));
+        let mut bytes = 0u64;
+        let take =
+            sift_rs_f2b_input_slice_take(nbs.as_ptr(), sref.nparts, BLCKSZ as u64, cap, &mut bytes);
+        if take >= sref.nparts {
+            return SiftStatus::Ok;
+        }
+        let out_raw =
+            crate::f2::scope::store::common::host_alloc_cur(size_of::<CScopeInput>(), true, err);
+        if out_raw.is_null() {
+            return SiftStatus::ErrOom;
+        }
+        let out = &mut *out_raw.cast::<CScopeInput>();
+        let mut acc = InputSliceAccC::default();
+        let mut outf = ptr::null_mut();
+        out.has_l0 = sref.has_l0;
+        out.frontier = src;
+        for i in 0..take {
+            let mut pt = match read_input_part(sref, &mut inf, i, err) {
+                Ok(v) => v,
+                Err(st) => {
+                    let _ = sift_pg_buffile_close(&mut inf, true, err);
+                    let _ = sift_pg_buffile_close(&mut outf, true, err);
+                    return st;
+                }
+            };
+            pt.base = sift_rs_f2b_input_slice_accum(
+                &mut acc,
+                pt.d.part_gen,
+                pt.d.nrows,
+                pt.d.nbytes,
+                pt.d.ngranules,
+                pt.part_id,
+                SIFT_PAGE_PAYLOAD as u64,
+            );
+            if (out.nparts as usize) < out.local.len() {
+                out.local[out.nparts as usize] = pt;
+                out.nparts += 1;
+            } else {
+                if outf.is_null() {
+                    let rs =
+                        sift_pg_fileset_create_parts(out.files.as_mut_ptr().cast(), &mut outf, err);
+                    if rs != SiftStatus::Ok {
+                        let _ = sift_pg_buffile_close(&mut inf, true, err);
+                        return rs;
+                    }
+                    let rs = sift_pg_buffile_write(
                         outf,
                         out.local.as_ptr().cast(),
                         size_of::<[CScopeInputPart; 12]>() as u64,
                         err,
-                    )
-                };
-                if rs != SiftStatus::Ok {
-                    let _ = unsafe { sift_pg_buffile_close(&mut inf, true, err) };
-                    let _ = unsafe { sift_pg_buffile_close(&mut outf, true, err) };
-                    return rs;
+                    );
+                    if rs != SiftStatus::Ok {
+                        let _ = sift_pg_buffile_close(&mut inf, true, err);
+                        let _ = sift_pg_buffile_close(&mut outf, true, err);
+                        return rs;
+                    }
+                    ptr::write_bytes(out.local.as_mut_ptr(), 0, out.local.len());
                 }
-                unsafe { ptr::write_bytes(out.local.as_mut_ptr(), 0, out.local.len()) };
-            }
-            let rs = unsafe {
-                sift_pg_buffile_write(
+                let rs = sift_pg_buffile_write(
                     outf,
                     (&raw const pt).cast(),
                     size_of::<CScopeInputPart>() as u64,
                     err,
-                )
-            };
-            if rs != SiftStatus::Ok {
-                let _ = unsafe { sift_pg_buffile_close(&mut inf, true, err) };
-                let _ = unsafe { sift_pg_buffile_close(&mut outf, true, err) };
-                return rs;
+                );
+                if rs != SiftStatus::Ok {
+                    let _ = sift_pg_buffile_close(&mut inf, true, err);
+                    let _ = sift_pg_buffile_close(&mut outf, true, err);
+                    return rs;
+                }
+                out.nparts += 1;
             }
-            out.nparts += 1;
         }
-    }
-    out.rows = acc.rows;
-    out.pages = acc.pages;
-    out.max_gen = acc.max_gen;
-    out.granules = acc.granules;
-    out.first_part_id = acc.first_part_id;
-    out.last_part_id = acc.last_part_id;
-    out.ndistinct_parts = acc.ndistinct_parts;
-    out.multi_part_ids = acc.multi_part_ids;
-    crate::try_status!(unsafe { sift_pg_buffile_close(&mut inf, false, err) });
-    crate::try_status!(unsafe { sift_pg_fileset_export_close(&mut outf, err) });
-    unsafe {
+        out.rows = acc.rows;
+        out.pages = acc.pages;
+        out.max_gen = acc.max_gen;
+        out.granules = acc.granules;
+        out.first_part_id = acc.first_part_id;
+        out.last_part_id = acc.last_part_id;
+        out.ndistinct_parts = acc.ndistinct_parts;
+        out.multi_part_ids = acc.multi_part_ids;
+        crate::try_status!(sift_pg_buffile_close(&mut inf, false, err));
+        crate::try_status!(sift_pg_fileset_export_close(&mut outf, err));
+
         *partial_out = true;
         sift_f2b_hook_budget_log_slice(take, sref.nparts, bytes, cap, true);
         *out_ptr = out_raw;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
@@ -457,11 +448,12 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
     d_ptr: *mut CSiftF2PartDiff,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (old, mr, d) = unsafe { (&*old_ptr, &*mr_ptr.cast::<CManifestRead>(), &mut *d_ptr) };
-    let mut v3p: CV3DiffPlan = unsafe { core::mem::zeroed() };
-    let mut v3f = false;
-    crate::try_status!(unsafe {
-        sift_rs_f2b_v3_plan_diff(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (old, mr, d) = (&*old_ptr, &*mr_ptr.cast::<CManifestRead>(), &mut *d_ptr);
+        let mut v3p: CV3DiffPlan = core::mem::zeroed();
+        let mut v3f = false;
+        crate::try_status!(sift_rs_f2b_v3_plan_diff(
             old_ptr,
             mr_ptr.cast(),
             allow_v3_skip,
@@ -469,119 +461,114 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
             d_ptr,
             &mut v3f,
             err,
-        )
-    });
-    let nman = if v3f {
-        v3p.dirty_nman
-    } else {
-        (0..mr.n.max(0) as usize)
-            .map(|k| unsafe { (*mr.entries.add(k)).nparts })
-            .sum()
-    };
-    let nold = if v3f { v3p.nruns } else { old.hdr.nparts };
-    let mut seen = vec![false; (nold as usize).max(1)];
-    let [mut named, mut live, mut covered] = [CGenMap {
-        gen_arr: ptr::null_mut(),
-        val_arr: ptr::null_mut(),
-        mask: 0,
-        _pad: 0,
-    }; 3];
-    let mut added_rows = vec![0u64; (nman as usize).max(1)];
-    let mut bu_rows = 0u64;
-    let av_on = (old.hdr.flags & SIFT_SMETA_L2_ONLY) == 0;
-    let mut av_rows: SiftScopeAbsorbedC = unsafe { core::mem::zeroed() };
-    let mut av_hz = 0u64;
-    Phase::DiffPartsWithMode.visit();
-    if av_on {
-        crate::try_status!(unsafe {
-            sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed), &mut av_rows, err)
-        });
-        crate::try_status!(unsafe { sift_pg_horizon_u64(rel, &mut av_hz, err) });
-    }
-    if !v3f {
-        crate::try_status!(unsafe { sift_pg_meta_map(old_ptr, &mut named, err) });
-    }
-    let np_map: *const CGenMap = if v3f {
-        &raw const v3p.named
-    } else {
-        &raw const named
-    };
-    crate::try_status!(unsafe { sift_pg_gen_map_init(&mut live, nman.max(1), err) });
-    crate::try_status!(unsafe { sift_pg_gen_map_init(&mut covered, nman.max(1), err) });
-    d.retired = unsafe {
-        crate::f2::scope::store::common::host_alloc_cur((nold as usize).max(1) * 8, false, err)
-    }
-    .cast();
-    d.added = unsafe {
-        crate::f2::scope::store::common::host_alloc_cur(
+        ));
+        let nman = if v3f {
+            v3p.dirty_nman
+        } else {
+            (0..mr.n.max(0) as usize)
+                .map(|k| (*mr.entries.add(k)).nparts)
+                .sum()
+        };
+        let nold = if v3f { v3p.nruns } else { old.hdr.nparts };
+        let mut seen = vec![false; (nold as usize).max(1)];
+        let [mut named, mut live, mut covered] = [CGenMap {
+            gen_arr: ptr::null_mut(),
+            val_arr: ptr::null_mut(),
+            mask: 0,
+            _pad: 0,
+        }; 3];
+        let mut added_rows = vec![0u64; (nman as usize).max(1)];
+        let mut bu_rows = 0u64;
+        let av_on = (old.hdr.flags & SIFT_SMETA_L2_ONLY) == 0;
+        let mut av_rows: SiftScopeAbsorbedC = core::mem::zeroed();
+        let mut av_hz = 0u64;
+        Phase::DiffPartsWithMode.visit();
+        if av_on {
+            crate::try_status!(sift_rs_f2a_scope_absorbed_read(
+                (&raw const old.absorbed),
+                &mut av_rows,
+                err
+            ));
+            crate::try_status!(sift_pg_horizon_u64(rel, &mut av_hz, err));
+        }
+        if !v3f {
+            crate::try_status!(sift_pg_meta_map(old_ptr, &mut named, err));
+        }
+        let np_map: *const CGenMap = if v3f {
+            &raw const v3p.named
+        } else {
+            &raw const named
+        };
+        crate::try_status!(sift_pg_gen_map_init(&mut live, nman.max(1), err));
+        crate::try_status!(sift_pg_gen_map_init(&mut covered, nman.max(1), err));
+        d.retired =
+            crate::f2::scope::store::common::host_alloc_cur((nold as usize).max(1) * 8, false, err)
+                .cast();
+        d.added = crate::f2::scope::store::common::host_alloc_cur(
             (nman as usize).max(1) * size_of::<CScopeNewPart>(),
             false,
             err,
         )
-    }
-    .cast();
-    d.added_bytes = unsafe {
-        crate::f2::scope::store::common::host_alloc_cur((nman as usize).max(1) * 8, false, err)
-    }
-    .cast();
-    d.absorbing = unsafe {
-        crate::f2::scope::store::common::host_alloc_cur((nman as usize).max(1) * 8, false, err)
-    }
-    .cast();
-    if d.retired.is_null() || d.added.is_null() || d.added_bytes.is_null() || d.absorbing.is_null()
-    {
-        return SiftStatus::ErrOom;
-    }
-    #[cfg(feature = "testing")]
-    let mut dirty = 0;
-    for k in 0..mr.n.max(0) as usize {
-        if v3f && !unsafe { *v3p.mr_dirty.add(k) } {
-            continue;
-        }
-        let e = unsafe { &*mr.entries.add(k) };
-        let pid = e.part_id;
-        let (mut parts, mut np) = (ptr::null_mut::<CSiftPartDesc>(), 0i32);
-        crate::try_status!(unsafe {
-            sift_pg_manifest_read_parts(rel, e, &mut parts, &mut np, err)
-        });
-        Phase::DiffPartitionParts.visit();
-        #[cfg(feature = "testing")]
+        .cast();
+        d.added_bytes =
+            crate::f2::scope::store::common::host_alloc_cur((nman as usize).max(1) * 8, false, err)
+                .cast();
+        d.absorbing =
+            crate::f2::scope::store::common::host_alloc_cur((nman as usize).max(1) * 8, false, err)
+                .cast();
+        if d.retired.is_null()
+            || d.added.is_null()
+            || d.added_bytes.is_null()
+            || d.absorbing.is_null()
         {
-            dirty += 1;
+            return SiftStatus::ErrOom;
         }
-        for j in 0..np.max(0) as usize {
-            let pd = unsafe { &*parts.add(j) };
-            unsafe { sift_pg_gen_map_put(&mut live, pd.part_gen, 0) };
-            let at_wm = (old.hdr.flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;
-            if !at_wm {
-                d.unmerged_rows += pd.nrows.saturating_sub(pd.ndead);
+        #[cfg(feature = "testing")]
+        let mut dirty = 0;
+        for k in 0..mr.n.max(0) as usize {
+            if v3f && !*v3p.mr_dirty.add(k) {
                 continue;
             }
-            let (mut ng, mut nr) = (0u32, 0u64);
-            let rs = unsafe {
-                sift_f2b_hook_part_shape_run(
+            let e = &*mr.entries.add(k);
+            let pid = e.part_id;
+            let (mut parts, mut np) = (ptr::null_mut::<CSiftPartDesc>(), 0i32);
+            crate::try_status!(sift_pg_manifest_read_parts(
+                rel, e, &mut parts, &mut np, err
+            ));
+            Phase::DiffPartitionParts.visit();
+            #[cfg(feature = "testing")]
+            {
+                dirty += 1;
+            }
+            for j in 0..np.max(0) as usize {
+                let pd = &*parts.add(j);
+                sift_pg_gen_map_put(&mut live, pd.part_gen, 0);
+                let at_wm = (old.hdr.flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;
+                if !at_wm {
+                    d.unmerged_rows += pd.nrows.saturating_sub(pd.ndead);
+                    continue;
+                }
+                let (mut ng, mut nr) = (0u32, 0u64);
+                let rs = sift_f2b_hook_part_shape_run(
                     rel,
                     core::ptr::from_ref(pd).cast(),
                     pid as u32,
                     &mut ng,
                     &mut nr,
                     err,
-                )
-            };
-            if rs != SiftStatus::Ok {
-                if !parts.is_null() {
-                    unsafe { sift_host_free(parts) };
+                );
+                if rs != SiftStatus::Ok {
+                    sift_pg_base::guard::free_opt(parts);
+                    return rs;
                 }
-                return rs;
-            }
-            if ng == 0 {
-                continue;
-            }
-            let mut at = 0u32;
-            if !unsafe { sift_pg_gen_map_find(np_map.cast(), pd.part_gen, &mut at) } {
-                let idx = d.nadded as usize;
-                added_rows[idx] = nr;
-                unsafe {
+                if ng == 0 {
+                    continue;
+                }
+                let mut at = 0u32;
+                if !sift_pg_gen_map_find(np_map.cast(), pd.part_gen, &mut at) {
+                    let idx = d.nadded as usize;
+                    added_rows[idx] = nr;
+
                     *d.added_bytes.add(idx) = pd.nbytes;
                     *d.added.cast::<CScopeNewPart>().add(idx) = CScopeNewPart {
                         part_gen: pd.part_gen,
@@ -591,61 +578,56 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
                         phys_first: 0,
                         _pad1: 0,
                     };
-                }
-                d.nadded += 1;
-                d.added_rows += nr;
-            } else {
-                seen[at as usize] = true;
-                d.kept_rows += nr;
-                d.nkept += 1;
-                let ab_r = if av_on {
-                    unsafe {
+
+                    d.nadded += 1;
+                    d.added_rows += nr;
+                } else {
+                    seen[at as usize] = true;
+                    d.kept_rows += nr;
+                    d.nkept += 1;
+                    let ab_r = if av_on {
                         sift_f2b_hook_absorbable_rows(
                             pd as *const CSiftPartDesc,
                             (&raw const av_rows).cast(),
                             av_hz,
                         )
+                    } else {
+                        0
+                    };
+                    d.absorbable_rows += ab_r;
+                    if ab_r > 0
+                        && (d.nabsorbing == 0
+                            || *d.absorbing.add((d.nabsorbing - 1) as usize) != pid)
+                    {
+                        *d.absorbing.add(d.nabsorbing as usize) = pid;
+                        d.nabsorbing += 1;
                     }
-                } else {
-                    0
-                };
-                d.absorbable_rows += ab_r;
-                if ab_r > 0
-                    && (d.nabsorbing == 0
-                        || unsafe { *d.absorbing.add((d.nabsorbing - 1) as usize) } != pid)
-                {
-                    unsafe { *d.absorbing.add(d.nabsorbing as usize) = pid };
-                    d.nabsorbing += 1;
                 }
             }
+            sift_pg_base::guard::free_opt(parts);
         }
-        if !parts.is_null() {
-            unsafe { sift_host_free(parts) };
+        for e in 0..nold {
+            let gen_id = if v3f {
+                (*v3p.runs.add(e as usize)).part_gen
+            } else {
+                let mut pe = SiftScopePartMapEntryC::default();
+                crate::try_status!(sift_f2a_scope_part_at(old_ptr, e, &mut pe, err));
+                pe.part_gen
+            };
+            let mut at = 0u32;
+            if gen_id != 0
+                && !seen[e as usize]
+                && !sift_pg_gen_map_find((&raw const live).cast(), gen_id, &mut at)
+            {
+                *d.retired.add(d.nretired as usize) = gen_id;
+                d.nretired += 1;
+            }
         }
-    }
-    for e in 0..nold {
-        let gen_id = if v3f {
-            unsafe { (*v3p.runs.add(e as usize)).part_gen }
-        } else {
-            let mut pe = SiftScopePartMapEntryC::default();
-            crate::try_status!(unsafe { sift_f2a_scope_part_at(old_ptr, e, &mut pe, err) });
-            pe.part_gen
-        };
-        let mut at = 0u32;
-        if gen_id != 0
-            && !seen[e as usize]
-            && !unsafe { sift_pg_gen_map_find((&raw const live).cast(), gen_id, &mut at) }
-        {
-            unsafe { *d.retired.add(d.nretired as usize) = gen_id };
-            d.nretired += 1;
-        }
-    }
-    d.nretired = sort_dedup_u64_in_place(d.retired, d.nretired);
-    d.nabsorbing = sort_dedup_u64_in_place(d.absorbing, d.nabsorbing);
-    if d.nretired > 0 {
-        let mut cov_ok = false;
-        crate::try_status!(unsafe {
-            sift_pg_bridge_coverage(
+        d.nretired = sort_dedup_u64_in_place(d.retired, d.nretired);
+        d.nabsorbing = sort_dedup_u64_in_place(d.absorbing, d.nabsorbing);
+        if d.nretired > 0 {
+            let mut cov_ok = false;
+            crate::try_status!(sift_pg_bridge_coverage(
                 rel.cast(),
                 d.retired,
                 d.nretired,
@@ -655,28 +637,28 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
                 &mut bu_rows,
                 &mut cov_ok,
                 err,
-            )
-        });
-        if cov_ok {
-            d.nbridged = d.nretired;
-            for i in 0..(d.nadded as usize) {
-                let g = unsafe { (*d.added.cast::<CScopeNewPart>().add(i)).part_gen };
-                let mut at = 0u32;
-                if unsafe { sift_pg_gen_map_find((&raw const covered).cast(), g, &mut at) } {
-                    d.bridged_rows += added_rows[i];
+            ));
+            if cov_ok {
+                d.nbridged = d.nretired;
+                for i in 0..(d.nadded as usize) {
+                    let g = (*d.added.cast::<CScopeNewPart>().add(i)).part_gen;
+                    let mut at = 0u32;
+                    if sift_pg_gen_map_find((&raw const covered).cast(), g, &mut at) {
+                        d.bridged_rows += added_rows[i];
+                    }
                 }
+                d.bridged_rows -= d.bridged_rows.min(bu_rows);
             }
-            d.bridged_rows -= d.bridged_rows.min(bu_rows);
         }
+        #[cfg(feature = "testing")]
+        super::pg_leaf::debug1_str(&format!(
+            "scope diff parts: partitions={} dirty={dirty} skipped={} descriptors={nman} runs={nold}",
+            mr.n,
+            mr.n - dirty
+        ));
+        if v3f {
+            sift_f2s_v3_plan_diff_free((&raw mut v3p).cast());
+        }
+        SiftStatus::Ok
     }
-    #[cfg(feature = "testing")]
-    super::pg_leaf::debug1_str(&format!(
-        "scope diff parts: partitions={} dirty={dirty} skipped={} descriptors={nman} runs={nold}",
-        mr.n,
-        mr.n - dirty
-    ));
-    if v3f {
-        unsafe { sift_f2s_v3_plan_diff_free((&raw mut v3p).cast()) };
-    }
-    SiftStatus::Ok
 }

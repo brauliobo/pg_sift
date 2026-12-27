@@ -143,60 +143,77 @@ fn cluster_internal(
     allow_morton: bool,
     cross_out: *mut bool,
 ) -> Result<bool, SiftError> {
-    if !cross_out.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *cross_out = false };
-    }
-    let trial = gate.is_null() || {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let g = unsafe { &*gate };
-        g.probes < SIFT_CLUSTER_PROBES || g.since >= SIFT_CLUSTER_REPROBE
-    };
-    if !trial {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let g = unsafe { &mut *gate };
-        g.since += 1;
-        if !g.moved {
-            return Ok(false);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        sift_pg_base::guard::write_opt(cross_out, false);
+        let trial = gate.is_null() || {
+            let g = &*gate;
+            g.probes < SIFT_CLUSTER_PROBES || g.since >= SIFT_CLUSTER_REPROBE
+        };
+        if !trial {
+            let g = &mut *gate;
+            g.since += 1;
+            if !g.moved {
+                return Ok(false);
+            }
         }
-    }
-    if !tier_is_cold(tier) || rb.n < SIFT_CLUSTER_MIN_ROWS || spec.ncols <= spec.nsort {
-        return Ok(gate_note(gate, trial, false));
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let g0 = (rb.n as usize).min(unsafe { sift_r3_rb_granule_rows() } as usize);
-    let (groups, max_run, best_lo, best_hi) = group_stats(rb, spec);
-    let e_avg = (rb.n as f64) / (groups as f64);
-    if allow_morton && gate.is_null() && (rb.n as usize) > g0 && max_run > g0 {
-        let mr = try_morton_cluster(rb, spec, orig_kinds, g0, e_avg, best_lo, best_hi, cross_out)?;
-        if mr >= 0 {
-            return Ok(mr > 0);
+        if !tier_is_cold(tier) || rb.n < SIFT_CLUSTER_MIN_ROWS || spec.ncols <= spec.nsort {
+            return Ok(gate_note(gate, trial, false));
         }
-    }
-    if e_avg < SIFT_CLUSTER_MIN_RUN {
-        return Ok(gate_note(gate, trial, false));
-    }
-    let mut cols = [0usize; SIFT_CLUSTER_MAX_COLS];
-    let ndv_cap = if spec.nsort > 0 {
-        (SIFT_CLUSTER_MAX_NDV as f64).min(e_avg / 2.0) as c_int
-    } else {
-        SIFT_CLUSTER_MAX_NDV
-    };
-    let mut ncols = low_cardinality_cols(rb, spec, ndv_cap, &mut cols);
-    let mut kind = ClusterKind::Snake;
-    let mut hilbert = Vec::new();
-    if ncols == 0 && spec.nsort == 0 && curve_cols(rb, spec, &mut cols) {
-        kind = ClusterKind::Hilbert;
-        ncols = 2;
-        hilbert = curve_positions(rb, &cols[..2]);
-    }
-    if ncols == 0 {
-        return Ok(gate_note(gate, trial, false));
-    }
-    let mut perm: Vec<c_int> = (0..rb.n).collect();
-    let mut moved = true;
-    if trial {
-        {
+        let g0 = (rb.n as usize).min(sift_r3_rb_granule_rows() as usize);
+        let (groups, max_run, best_lo, best_hi) = group_stats(rb, spec);
+        let e_avg = (rb.n as f64) / (groups as f64);
+        if allow_morton && gate.is_null() && (rb.n as usize) > g0 && max_run > g0 {
+            let mr =
+                try_morton_cluster(rb, spec, orig_kinds, g0, e_avg, best_lo, best_hi, cross_out)?;
+            if mr >= 0 {
+                return Ok(mr > 0);
+            }
+        }
+        if e_avg < SIFT_CLUSTER_MIN_RUN {
+            return Ok(gate_note(gate, trial, false));
+        }
+        let mut cols = [0usize; SIFT_CLUSTER_MAX_COLS];
+        let ndv_cap = if spec.nsort > 0 {
+            (SIFT_CLUSTER_MAX_NDV as f64).min(e_avg / 2.0) as c_int
+        } else {
+            SIFT_CLUSTER_MAX_NDV
+        };
+        let mut ncols = low_cardinality_cols(rb, spec, ndv_cap, &mut cols);
+        let mut kind = ClusterKind::Snake;
+        let mut hilbert = Vec::new();
+        if ncols == 0 && spec.nsort == 0 && curve_cols(rb, spec, &mut cols) {
+            kind = ClusterKind::Hilbert;
+            ncols = 2;
+            hilbert = curve_positions(rb, &cols[..2]);
+        }
+        if ncols == 0 {
+            return Ok(gate_note(gate, trial, false));
+        }
+        let mut perm: Vec<c_int> = (0..rb.n).collect();
+        let mut moved = true;
+        if trial {
+            {
+                let p = ClusterPlan {
+                    rb,
+                    spec,
+                    kind,
+                    ncols,
+                    g0: 0,
+                    cols,
+                    hilbert: &hilbert,
+                    morton: &[],
+                };
+                order_rows(&p, &mut perm, g0);
+            }
+            let b0 = measure_cols(rb, spec, &cols[..ncols], None, 0, g0)?;
+            let b1 = measure_cols(rb, spec, &cols[..ncols], Some(&perm), 0, g0)?;
+            moved = (b0 as i64) - (b1 as i64) >= (g0 as i64) / 2;
+        }
+        if moved && (!trial || g0 < rb.n as usize) {
+            for (r, slot) in perm.iter_mut().enumerate() {
+                *slot = r as c_int;
+            }
             let p = ClusterPlan {
                 rb,
                 spec,
@@ -207,32 +224,13 @@ fn cluster_internal(
                 hilbert: &hilbert,
                 morton: &[],
             };
-            order_rows(&p, &mut perm, g0);
+            order_rows(&p, &mut perm, rb.n as usize);
         }
-        let b0 = measure_cols(rb, spec, &cols[..ncols], None, 0, g0)?;
-        let b1 = measure_cols(rb, spec, &cols[..ncols], Some(&perm), 0, g0)?;
-        moved = (b0 as i64) - (b1 as i64) >= (g0 as i64) / 2;
-    }
-    if moved && (!trial || g0 < rb.n as usize) {
-        for (r, slot) in perm.iter_mut().enumerate() {
-            *slot = r as c_int;
+        if moved {
+            moved = perm_apply(rb, &perm, g0, cross_out);
         }
-        let p = ClusterPlan {
-            rb,
-            spec,
-            kind,
-            ncols,
-            g0: 0,
-            cols,
-            hilbert: &hilbert,
-            morton: &[],
-        };
-        order_rows(&p, &mut perm, rb.n as usize);
+        Ok(gate_note(gate, trial, moved))
     }
-    if moved {
-        moved = perm_apply(rb, &perm, g0, cross_out);
-    }
-    Ok(gate_note(gate, trial, moved))
 }
 
 fn granule_key_range_impl(
@@ -240,62 +238,61 @@ fn granule_key_range_impl(
     v: &CGranuleView,
     out: &mut CGranuleKeyRange,
 ) -> Result<(), SiftError> {
-    let nint = spec_int_keys(spec) as usize;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let n = unsafe { (*v.hdr).nrows as usize };
-    out.lo.fill(0xFF);
-    out.plo.fill(0xFF);
-    out.hi.fill(0);
-    out.phi.fill(0);
-    let mut tids = vec![0u64; n.max(1)];
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_rs_granule_tids_head(v, n as c_int, tids.as_mut_ptr()) }?;
-    let mut ints: [Vec<i64>; SIFT_KEY_ORDER_MAX] = Default::default();
-    let mut nulls: [Vec<bool>; SIFT_KEY_ORDER_MAX] = Default::default();
-    for k in 0..nint {
-        let mut iv = vec![0i64; n.max(1)];
-        let mut nv = vec![false; n.max(1)];
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let col = unsafe { *spec.sort_cols.add(k) } as c_int;
-        let st2 =
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { crate::guard::run_ffi(&mut eb, || sift_rs_granule_ints(v, col, iv.as_mut_ptr(), nv.as_mut_ptr())) };
-        if st2 != SiftStatus::Ok {
-            return Err(err_from_buf(st2, &eb));
-        }
-        ints[k] = iv;
-        nulls[k] = nv;
-    }
-    let mut cells = vec![CCell::default(); (spec.ncols as usize).max(1)];
-    let mut key = [0u8; SIFT_BOUND_BYTES];
-    let mut prefix = [0u8; SIFT_BOUND_BYTES];
-    for r in 0..n {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let nint = spec_int_keys(spec) as usize;
+        let n = (*v.hdr).nrows as usize;
+        out.lo.fill(0xFF);
+        out.plo.fill(0xFF);
+        out.hi.fill(0);
+        out.phi.fill(0);
+        let mut tids = vec![0u64; n.max(1)];
+        let mut eb = SiftErrBuf::zeroed();
+        sift_rs_granule_tids_head(v, n as c_int, tids.as_mut_ptr())?;
+        let mut ints: [Vec<i64>; SIFT_KEY_ORDER_MAX] = Default::default();
+        let mut nulls: [Vec<bool>; SIFT_KEY_ORDER_MAX] = Default::default();
         for k in 0..nint {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let col = unsafe { *spec.sort_cols.add(k) } as usize;
-            cells[col] = CCell {
-                isnull: nulls[k][r],
-                i: ints[k][r],
-                ..CCell::default()
-            };
+            let mut iv = vec![0i64; n.max(1)];
+            let mut nv = vec![false; n.max(1)];
+            let col = (*spec.sort_cols.add(k)) as c_int;
+            let st2 = crate::guard::run_ffi(&mut eb, || {
+                sift_rs_granule_ints(v, col, iv.as_mut_ptr(), nv.as_mut_ptr())
+            });
+            if st2 != SiftStatus::Ok {
+                return Err(err_from_buf(st2, &eb));
+            }
+            ints[k] = iv;
+            nulls[k] = nv;
         }
-        pack_row_key(spec, cells.as_ptr(), Some(tids[r]), key.as_mut_ptr())?;
-        pack_row_key(spec, cells.as_ptr(), None, prefix.as_mut_ptr())?;
-        if key < out.lo {
-            out.lo = key;
+        let mut cells = vec![CCell::default(); (spec.ncols as usize).max(1)];
+        let mut key = [0u8; SIFT_BOUND_BYTES];
+        let mut prefix = [0u8; SIFT_BOUND_BYTES];
+        for r in 0..n {
+            for k in 0..nint {
+                let col = (*spec.sort_cols.add(k)) as usize;
+                cells[col] = CCell {
+                    isnull: nulls[k][r],
+                    i: ints[k][r],
+                    ..CCell::default()
+                };
+            }
+            pack_row_key(spec, cells.as_ptr(), Some(tids[r]), key.as_mut_ptr())?;
+            pack_row_key(spec, cells.as_ptr(), None, prefix.as_mut_ptr())?;
+            if key < out.lo {
+                out.lo = key;
+            }
+            if key > out.hi {
+                out.hi = key;
+            }
+            if prefix < out.plo {
+                out.plo = prefix;
+            }
+            if prefix > out.phi {
+                out.phi = prefix;
+            }
         }
-        if key > out.hi {
-            out.hi = key;
-        }
-        if prefix < out.plo {
-            out.plo = prefix;
-        }
-        if prefix > out.phi {
-            out.phi = prefix;
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 // ---- Throwing entrypoints ----
@@ -312,20 +309,20 @@ pub unsafe fn sift_r3_rowbuf_cluster_ex(
     cross_out: *mut bool,
     moved_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let moved = cluster_internal(
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { &mut *rb },
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { &*spec },
-        tier,
-        gate,
-        orig_kinds,
-        allow_morton,
-        cross_out,
-    )?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *moved_out = moved };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let moved = cluster_internal(
+            &mut *rb,
+            &*spec,
+            tier,
+            gate,
+            orig_kinds,
+            allow_morton,
+            cross_out,
+        )?;
+        *moved_out = moved;
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -335,6 +332,6 @@ pub unsafe fn sift_r3_granule_key_range(
     v: *const CGranuleView,
     out: *mut CGranuleKeyRange,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    granule_key_range_impl(unsafe { &*spec }, unsafe { &*v }, unsafe { &mut *out })
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe { granule_key_range_impl(&*spec, &*v, &mut *out) }
 }

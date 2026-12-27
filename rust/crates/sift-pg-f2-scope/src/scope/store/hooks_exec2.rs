@@ -99,20 +99,19 @@ pub(crate) unsafe fn sift_rs_f2b_absorb_fresh_rows(
     inject_live: bool,
     out_rows: *mut u16,
 ) -> u32 {
-    // SAFETY: slices bounded by caller counts.
-    let (dr, ds, ao) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (dr, ds, ao) = (
             opt_slice(dg_rows, ndg as usize),
             opt_slice(dg_settled, ndg as usize),
             opt_slice(absorbed_old, na as usize),
-        )
-    };
-    let fresh = absorb_fresh_dead_rows(dr, ds, ao, inject_live);
-    if !fresh.is_empty() {
-        // SAFETY: `out_rows` holds at least `fresh.len()` elements.
-        unsafe { opt_slice_mut(out_rows, fresh.len()).copy_from_slice(&fresh) };
+        );
+        let fresh = absorb_fresh_dead_rows(dr, ds, ao, inject_live);
+        if !fresh.is_empty() {
+            opt_slice_mut(out_rows, fresh.len()).copy_from_slice(&fresh);
+        }
+        fresh.len() as u32
     }
-    fresh.len() as u32
 }
 
 /// Verifies sorted `absorbed` rows are a subset of sorted `dg_rows` (`sift_f2b_hook_absorbed_verify_run`).
@@ -305,31 +304,29 @@ pub(crate) unsafe fn sift_rs_f2b_v3_scan_plan(
     skipped_rows_out: &mut u64,
     skipped_nparts_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: slices bounded by caller counts.
-    let (pds, mrs, fp_sl) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (pds, mrs, fp_sl) = (
             converted::<_, V3PartDirItem>(pdirs, npd),
             converted::<_, V3ManifestItem>(mr, nmr),
             opt_slice(force_pids, nfp as usize),
-        )
-    };
-    let plan = plan_v3_partition_scan(&pds, &mrs, fp_sl, l2_only, max_part_gen);
-    let batches: Vec<V3ReadBatchC> = plan
-        .read_batches
-        .iter()
-        .map(|&(off, cnt)| V3ReadBatchC {
-            runs_off: off,
-            runs_cnt: cnt,
-            pad: 0,
-        })
-        .collect();
-    let bptr = if batches.is_empty() {
-        ptr::null_mut()
-    } else {
-        alloc_copy_host(&batches)?
-    };
-    // SAFETY: outputs writable and sized to `nmr`.
-    unsafe {
+        );
+        let plan = plan_v3_partition_scan(&pds, &mrs, fp_sl, l2_only, max_part_gen);
+        let batches: Vec<V3ReadBatchC> = plan
+            .read_batches
+            .iter()
+            .map(|&(off, cnt)| V3ReadBatchC {
+                runs_off: off,
+                runs_cnt: cnt,
+                pad: 0,
+            })
+            .collect();
+        let bptr = if batches.is_empty() {
+            ptr::null_mut()
+        } else {
+            alloc_copy_host(&batches)?
+        };
+
         if nmr > 0 {
             opt_slice_mut(mr_dirty_out, nmr as usize).copy_from_slice(&plan.mr_dirty);
         }
@@ -341,8 +338,9 @@ pub(crate) unsafe fn sift_rs_f2b_v3_scan_plan(
         *dirty_nman_out = plan.dirty_nman;
         *skipped_rows_out = plan.skipped_rows;
         *skipped_nparts_out = plan.skipped_nparts;
+
+        Ok(())
     }
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -386,27 +384,26 @@ pub(crate) unsafe fn sift_rs_f2b_obj_from_meta_flat(
     nold_pairs: u32,
     flat_out: *mut CSiftScopeMemberKey,
 ) -> u64 {
-    // SAFETY: slices bounded by caller counts.
-    let (lm, lo, lord, lk, ch, op) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (lm, lo, lord, lk, ch, op) = (
             opt_slice(live_members, nmembers as usize),
             opt_slice(live_offsets, nmembers as usize + 1),
             opt_slice(live_ords, npairs as usize),
             opt_slice(live_keys, nkeys as usize),
             opt_slice(changed_sorted, nchanged as usize),
             opt_slice(old_pairs, nold_pairs as usize),
-        )
-    };
-    let op_t: Vec<(i64, i64)> = op.iter().map(|p| (p.member, p.key)).collect();
-    let flat = build_obj_from_meta_flat(lm, lo, lord, lk, ch, &op_t);
-    if !flat.is_empty() {
-        // SAFETY: `flat_out` allocated for `npairs + nold_pairs >= flat.len()`.
-        let dst = unsafe { opt_slice_mut(flat_out, flat.len()) };
-        for (i, &(m, k)) in flat.iter().enumerate() {
-            dst[i] = CSiftScopeMemberKey { member: m, key: k };
+        );
+        let op_t: Vec<(i64, i64)> = op.iter().map(|p| (p.member, p.key)).collect();
+        let flat = build_obj_from_meta_flat(lm, lo, lord, lk, ch, &op_t);
+        if !flat.is_empty() {
+            let dst = opt_slice_mut(flat_out, flat.len());
+            for (i, &(m, k)) in flat.iter().enumerate() {
+                dst[i] = CSiftScopeMemberKey { member: m, key: k };
+            }
         }
+        flat.len() as u64
     }
-    flat.len() as u64
 }
 
 /// Computes B-tree fence levels for `F2bPPages` (`f2b_pil`).
@@ -475,10 +472,10 @@ pub(crate) unsafe fn sift_rs_f2b_match_member_batch(
     rw_out: *mut u16,
     ow_out: *mut u16,
 ) -> u32 {
-    let nr = nrows as usize;
-    // SAFETY: slices bounded by caller counts.
-    let (mq, rm, rmn, rex, gn) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nr = nrows as usize;
+        let (mq, rm, rmn, rex, gn) = (
             opt_slice(members_query, nquery as usize),
             opt_slice(r_member, nr),
             opt_slice(r_member_null, nr),
@@ -488,18 +485,15 @@ pub(crate) unsafe fn sift_rs_f2b_match_member_batch(
                 Some(opt_slice(r_excluded, nr))
             },
             opt_slice(gone_sorted, ngone as usize),
-        )
-    };
-    let (sm, rw, ow) = match_granule_member_batch(mq, rm, rmn, rex, gn);
-    if !sm.is_empty() {
-        // SAFETY: output buffers sized to `nrows >= sm.len()`.
-        unsafe {
+        );
+        let (sm, rw, ow) = match_granule_member_batch(mq, rm, rmn, rex, gn);
+        if !sm.is_empty() {
             opt_slice_mut(sm_out, sm.len()).copy_from_slice(&sm);
             opt_slice_mut(rw_out, rw.len()).copy_from_slice(&rw);
             opt_slice_mut(ow_out, ow.len()).copy_from_slice(&ow);
         }
+        sm.len() as u32
     }
-    sm.len() as u32
 }
 
 // ---------------------------------------------------------------------------
@@ -520,20 +514,19 @@ pub(crate) unsafe fn sift_rs_f2b_readiness_retired(
     ret_out: *mut u64,
     nret_out: &mut u32,
 ) -> bool {
-    // SAFETY: slices bounded by caller counts.
-    let (lg, mg) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (lg, mg) = (
             opt_slice(live_gens, nlive as usize),
             opt_slice(meta_gens, nmeta as usize),
-        )
-    };
-    let (ret, need) = classify_readiness_retired(lg, mg, npartitions);
-    // SAFETY: outputs writable and `ret_out` sized to `nmeta >= ret.len()`.
-    unsafe {
+        );
+        let (ret, need) = classify_readiness_retired(lg, mg, npartitions);
+
         if !ret.is_empty() {
             opt_slice_mut(ret_out, ret.len()).copy_from_slice(&ret);
         }
         *nret_out = ret.len() as u32;
+
+        need
     }
-    need
 }

@@ -93,7 +93,7 @@ pub struct TailCur {
     pub first: bool,
 }
 
-unsafe fn gen_is_sorted(g: &CSiftAggGroup, k: usize) -> bool {
+fn gen_is_sorted(g: &CSiftAggGroup, k: usize) -> bool {
     // SAFETY: reads `g->gen->agg[k]->sorted`.
     unsafe {
         let g_gen = g.r#gen.cast::<CAggGen>();
@@ -341,7 +341,7 @@ pub unsafe extern "C" fn park_dist_cb(
     }
 }
 
-unsafe fn batch_growth(g: &CSiftAggGroup, rows: u32) -> u64 {
+fn batch_growth(g: &CSiftAggGroup, rows: u32) -> u64 {
     phase_visit(0);
     // SAFETY: reads `g->set[i].ht` dimensions.
     unsafe {
@@ -446,9 +446,7 @@ unsafe extern "C" fn batch_to_local_cb(
     av: *const *mut CSiftVec,
 ) {
     // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe {
-        pwt_pg_entry(|| batch_to_local_inner(arg.cast(), bs, kv, av));
-    }
+    unsafe { pwt_pg_entry(|| batch_to_local_inner(arg.cast(), bs, kv, av)) };
 }
 
 unsafe fn open_scan(e: *mut CParEnv, ch: u32) -> Result<*mut c_void, SiftError> {

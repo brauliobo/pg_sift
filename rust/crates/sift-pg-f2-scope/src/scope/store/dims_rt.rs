@@ -93,7 +93,7 @@ unsafe fn sift_pg_w4_cdict_find(cd: *const c_void, s: *const c_char, len: u32) -
 }
 
 #[inline]
-pub(crate) unsafe fn col_def_is_present(d: &CColDef) -> bool {
+pub(crate) fn col_def_is_present(d: &CColDef) -> bool {
     if d.path.is_null() {
         return false;
     }
@@ -101,7 +101,7 @@ pub(crate) unsafe fn col_def_is_present(d: &CColDef) -> bool {
     bytes.len() > 8 && bytes.ends_with(b"#present")
 }
 
-pub(crate) unsafe fn doc_present_leaf(store: &CF2Store, leaf: i32) -> i32 {
+pub(crate) fn doc_present_leaf(store: &CF2Store, leaf: i32) -> i32 {
     let cols = unsafe { (*store.schema).cols };
     let attno = unsafe { (*cols.add(leaf as usize)).attno };
     let mut i = unsafe { *store.att_first.add(attno as usize) };
@@ -120,18 +120,17 @@ pub(crate) unsafe fn sift_f2b_dim_stats(
     r_ptr: *mut CDimReader,
     leaf: u32,
 ) -> sift_f2_scope_store::dim_infer::IntStats {
-    let scan = unsafe { &*(*r_ptr).scan };
-    let st = unsafe { &*scan.stats.cast::<CScopeLeafStats>().add(leaf as usize) };
-    Phase::IntDimCard.visit();
-    sift_f2_scope_store::dim_infer::IntStats {
-        nrows: st.shape.nrows,
-        nnull: st.shape.nnull,
-        range: st.range.then_some((st.min, st.max)),
-        nsamples: if unsafe { (*scan.input).granules } > 1 {
-            2
-        } else {
-            1
-        },
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let scan = &*(*r_ptr).scan;
+        let st = &*scan.stats.cast::<CScopeLeafStats>().add(leaf as usize);
+        Phase::IntDimCard.visit();
+        sift_f2_scope_store::dim_infer::IntStats {
+            nrows: st.shape.nrows,
+            nnull: st.shape.nnull,
+            range: st.range.then_some((st.min, st.max)),
+            nsamples: if (*scan.input).granules > 1 { 2 } else { 1 },
+        }
     }
 }
 
@@ -438,18 +437,18 @@ pub(crate) unsafe fn sift_f2s_dim_leaf_exact_all(p_ptr: *mut CScopeParts, leaf: 
 
 /// Replaces `sift_f2s_dim_key_exists_selective` (`src/col/f2/scope/dims.c`).
 pub(crate) unsafe fn sift_f2s_dim_key_exists_selective(p_ptr: *mut CScopeParts, leaf: i32) -> bool {
-    let p = unsafe { &*p_ptr };
-    let total: u32 = (0..p.n.max(0) as usize)
-        .map(|i| unsafe { (*p.s.add(i)).ng })
-        .sum();
-    if total == 0 {
-        return false;
-    }
-    let (mut nr, mut zf) = (
-        Vec::with_capacity(total as usize),
-        Vec::with_capacity(total as usize),
-    );
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let p = &*p_ptr;
+        let total: u32 = (0..p.n.max(0) as usize).map(|i| (*p.s.add(i)).ng).sum();
+        if total == 0 {
+            return false;
+        }
+        let (mut nr, mut zf) = (
+            Vec::with_capacity(total as usize),
+            Vec::with_capacity(total as usize),
+        );
+
         pg_rs_call(p.rel, |eb| {
             for i in 0..p.n.max(0) as usize {
                 let s = p.s.add(i);
@@ -516,7 +515,7 @@ unsafe fn dim_col_meta_one(
         kind: d.kind,
         store: d.store,
         col_type: d.r#type,
-        is_present: unsafe { col_def_is_present(d) },
+        is_present: col_def_is_present(d),
         is_map_key: unsafe { sift_pg_def_map_key(d_ptr) },
         has_path,
         is_jkey,
@@ -565,7 +564,7 @@ pub(crate) unsafe fn sift_f2s_dims_reset(
 }
 
 #[inline]
-unsafe fn create_dim_scratch() -> *mut sift_abi::HostMemCtx {
+fn create_dim_scratch() -> *mut sift_abi::HostMemCtx {
     let mut cx = ptr::null_mut();
     unsafe {
         let parent = sift_host_current_mcxt();
@@ -583,86 +582,85 @@ pub(crate) unsafe extern "C" fn sift_f2s_dims_infer(
     spec_ptr: *mut CScopeBuildSpec,
     plan_ptr: *mut CSiftScopeDimPlan,
 ) {
-    let scan = unsafe { &*scan_ptr };
-    let (store, cfg, spec) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let scan = &*scan_ptr;
+        let (store, cfg, spec) = (
             &*scan.store.cast::<CF2Store>(),
             &mut *cfg_ptr,
             &mut *spec_ptr,
-        )
-    };
-    unsafe { sift_f2s_dims_reset(cfg_ptr, spec_ptr, plan_ptr) };
-    let ncols = store.ncols.max(0) as usize;
-    let cols: Vec<DimColMetaFfi> = (0..ncols)
-        .map(|c| unsafe { dim_col_meta_one(store, cfg, scan.stats.cast(), c as i32) })
-        .collect();
-    let nexp = unsafe { sift_pg_list_len(cfg.dims) }.max(0) as usize;
-    let el: Vec<i32> = (0..nexp)
-        .map(|k| unsafe { sift_pg_list_nth_int(cfg.dims, k as i32) })
-        .collect();
-    if nexp > 0
-        && !unsafe {
-            sift_rs_f2b_dims_validate_explicit(
+        );
+        sift_f2s_dims_reset(cfg_ptr, spec_ptr, plan_ptr);
+        let ncols = store.ncols.max(0) as usize;
+        let cols: Vec<DimColMetaFfi> = (0..ncols)
+            .map(|c| dim_col_meta_one(store, cfg, scan.stats.cast(), c as i32))
+            .collect();
+        let nexp = sift_pg_list_len(cfg.dims).max(0) as usize;
+        let el: Vec<i32> = (0..nexp)
+            .map(|k| sift_pg_list_nth_int(cfg.dims, k as i32))
+            .collect();
+        if nexp > 0
+            && !sift_rs_f2b_dims_validate_explicit(
                 cols.as_ptr(),
                 ncols as u32,
                 el.as_ptr(),
                 nexp as u32,
             )
-        }
-    {
-        unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_pg_w4_unsupported_dims_err(eb)) };
-    }
-    if unsafe { (*scan.input).nparts } == 0 {
-        spec.shape = cfg.shape;
-        spec.dim_desc = cfg.dim_desc;
-        return;
-    }
-    let mut reader = CDimReader {
-        scan: scan_ptr,
-        resident: ptr::null_mut(),
-        scratch: unsafe { create_dim_scratch() },
-        seen_cx: ptr::null_mut(),
-        p: ptr::null_mut(),
-        s: ptr::null_mut(),
-        part: ptr::null_mut(),
-        phys: -1,
-        pphys: -1,
-    };
-    let inp = CDimInfer {
-        cols: cols.as_ptr(),
-        explicit: el.as_ptr(),
-        ncols: ncols as u32,
-        nexplicit: nexp as u32,
-        dict_budget: unsafe { sift_f2s_dim_dict_budget(cfg_ptr.cast()) },
-        member_leaf: cfg.member_leaf,
-        time_leaf: cfg.time_leaf,
-        dual_excl_leaf: if (spec.flags & SIFT_SMETA_DUAL_EXCL) != 0 {
-            i32::from(spec.null_filter_leaf)
-        } else {
-            -1
-        },
-        max_candidates: SIFT_DIM_RAW_CAP as u32,
-        explicit_dims: cfg.explicit_dims,
-        is_table: unsafe { sift_pg_store_is_table(scan.store) },
-    };
-    let mut raw: [CSiftDimCand; SIFT_DIM_RAW_CAP] = unsafe { core::mem::zeroed() };
-    let mut nraw = 0u32;
-    unsafe {
-        crate::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_dims_infer(&inp, (&raw mut reader).cast(), raw.as_mut_ptr(), &mut nraw)
-        });
-        let mut eb = SiftErrBuf::zeroed();
-        let _ = sift_host_pg_mcxt_delete(reader.scratch, &mut eb);
-        if (!sift_f2s_dims_finalize(
-            raw.as_mut_ptr(),
-            nraw,
-            cfg_ptr.cast(),
-            spec_ptr.cast(),
-            plan_ptr,
-        ) && cfg.explicit_dims)
-            || (cfg.explicit_dims && usize::from(cfg.shape.ndims) != nexp)
         {
-            pg_rs_call(ptr::null_mut(), |eb2| sift_pg_w4_unsupported_dims_err(eb2));
+            pg_rs_call(ptr::null_mut(), |eb| sift_pg_w4_unsupported_dims_err(eb));
+        }
+        if (*scan.input).nparts == 0 {
+            spec.shape = cfg.shape;
+            spec.dim_desc = cfg.dim_desc;
+            return;
+        }
+        let mut reader = CDimReader {
+            scan: scan_ptr,
+            resident: ptr::null_mut(),
+            scratch: create_dim_scratch(),
+            seen_cx: ptr::null_mut(),
+            p: ptr::null_mut(),
+            s: ptr::null_mut(),
+            part: ptr::null_mut(),
+            phys: -1,
+            pphys: -1,
+        };
+        let inp = CDimInfer {
+            cols: cols.as_ptr(),
+            explicit: el.as_ptr(),
+            ncols: ncols as u32,
+            nexplicit: nexp as u32,
+            dict_budget: sift_f2s_dim_dict_budget(cfg_ptr.cast()),
+            member_leaf: cfg.member_leaf,
+            time_leaf: cfg.time_leaf,
+            dual_excl_leaf: if (spec.flags & SIFT_SMETA_DUAL_EXCL) != 0 {
+                i32::from(spec.null_filter_leaf)
+            } else {
+                -1
+            },
+            max_candidates: SIFT_DIM_RAW_CAP as u32,
+            explicit_dims: cfg.explicit_dims,
+            is_table: sift_pg_store_is_table(scan.store),
+        };
+        let mut raw: [CSiftDimCand; SIFT_DIM_RAW_CAP] = core::mem::zeroed();
+        let mut nraw = 0u32;
+        {
+            crate::pg_result(ptr::null_mut(), || {
+                sift_rs_f2b_dims_infer(&inp, (&raw mut reader).cast(), raw.as_mut_ptr(), &mut nraw)
+            });
+            let mut eb = SiftErrBuf::zeroed();
+            let _ = sift_host_pg_mcxt_delete(reader.scratch, &mut eb);
+            if (!sift_f2s_dims_finalize(
+                raw.as_mut_ptr(),
+                nraw,
+                cfg_ptr.cast(),
+                spec_ptr.cast(),
+                plan_ptr,
+            ) && cfg.explicit_dims)
+                || (cfg.explicit_dims && usize::from(cfg.shape.ndims) != nexp)
+            {
+                pg_rs_call(ptr::null_mut(), |eb2| sift_pg_w4_unsupported_dims_err(eb2));
+            }
         }
     }
 }
@@ -712,7 +710,7 @@ pub(crate) unsafe fn sift_f2s_dims_append(
     let mut reader = CDimReader {
         scan: ptr::null_mut(),
         resident: p_ptr,
-        scratch: unsafe { create_dim_scratch() },
+        scratch: create_dim_scratch(),
         seen_cx: ptr::null_mut(),
         p: ptr::null_mut(),
         s: ptr::null_mut(),

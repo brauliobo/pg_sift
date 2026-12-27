@@ -129,9 +129,7 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
             let st = unsafe {
                 sift_pg_part_open_desc(ix.cast(), (&raw const r.part).cast(), 0, &mut pt, err)
             };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             if !unsafe { sift_pg_part_section(pt, SEC_SCOPE_COW_DIR) }.is_null() {
                 has_cow = true;
                 break;
@@ -516,7 +514,7 @@ unsafe fn relocate_tail_exec(
     crate::try_status!(unsafe {
         sift_pg_derived_ledger_write_below(ix, nx, prev, guard, cut, err)
     });
-    let hz = unsafe { sift_pg_read_next_fxid() };
+    let hz = sift_pg_read_next_fxid();
     for c in ch.iter() {
         crate::try_status!(unsafe {
             sift_pg_fsm_release(ix.cast(), c.mv.freed, c.mv.nfreed, hz, err)

@@ -172,7 +172,7 @@ unsafe fn pool_claim(pool: *mut CCombPool) -> i32 {
     }
 }
 
-unsafe fn pool_release(pool: &mut CCombPool, idx: u32) {
+fn pool_release(pool: &mut CCombPool, idx: u32) {
     let iu = idx as usize;
     // SAFETY: returns slot bit to its shard.
     {
@@ -182,7 +182,7 @@ unsafe fn pool_release(pool: &mut CCombPool, idx: u32) {
     }
 }
 
-unsafe fn push(qv: &CCombQueueView, slot: &mut CCombHdr, idx: u32) -> u32 {
+fn push(qv: &CCombQueueView, slot: &mut CCombHdr, idx: u32) -> u32 {
     // SAFETY: Treiber stack push onto `wait_head`.
     unsafe {
         let wh = &*qv.wait_head;
@@ -197,7 +197,7 @@ unsafe fn push(qv: &CCombQueueView, slot: &mut CCombHdr, idx: u32) -> u32 {
     }
 }
 
-unsafe fn detach(a: &CCombArena, qv: &CCombQueueView, ld: &mut CombLead) {
+fn detach(a: &CCombArena, qv: &CCombQueueView, ld: &mut CombLead) {
     // SAFETY: atomic exchange of Treiber stack head, reversed to oldest-first.
     unsafe {
         let wh = &*qv.wait_head;
@@ -217,7 +217,7 @@ unsafe fn detach(a: &CCombArena, qv: &CCombQueueView, ld: &mut CombLead) {
     }
 }
 
-unsafe fn resolve(a: &CCombArena, ld: &mut CombLead, own_idx: u32) {
+fn resolve(a: &CCombArena, ld: &mut CombLead, own_idx: u32) {
     // SAFETY: wakes every detached follower after full barrier store of its state.
     unsafe {
         for i in 0..ld.n {
@@ -275,7 +275,7 @@ unsafe fn select_group(
     nb
 }
 
-unsafe fn requeue(a: &CCombArena, qv: &CCombQueueView, ld: &mut CombLead) {
+fn requeue(a: &CCombArena, qv: &CCombQueueView, ld: &mut CombLead) {
     let mut kept = 0usize;
     let mut bottom = true;
     // SAFETY: caller holds `q->lock`.
@@ -305,7 +305,7 @@ unsafe fn requeue(a: &CCombArena, qv: &CCombQueueView, ld: &mut CombLead) {
     }
 }
 
-unsafe fn end_apply(a: &CCombArena, ld: &mut CombLead) {
+fn end_apply(a: &CCombArena, ld: &mut CombLead) {
     let q = ld.applying;
     if q.is_null() {
         return;
@@ -325,40 +325,38 @@ unsafe fn end_apply(a: &CCombArena, ld: &mut CombLead) {
     }
 }
 
-unsafe fn wait_slot(slot: &mut CCombHdr, interruptible: bool) {
+fn wait_slot(slot: &mut CCombHdr, interruptible: bool) {
     let mut waited = false;
-    // SAFETY: waits until slot leaves WAITING/APPLYING/CANCELLED/APPLIED states.
-    unsafe {
-        if !interruptible {
-            sift_shm_host_hold_interrupts();
+
+    if !interruptible {
+        sift_shm_host_hold_interrupts();
+    }
+    loop {
+        let st = slot.state.load(Ordering::Relaxed);
+        if st != SIFT_COMB_WAITING
+            && st != SIFT_COMB_APPLYING
+            && st != SIFT_COMB_CANCELLED
+            && st != SIFT_COMB_APPLIED
+        {
+            break;
         }
-        loop {
-            let st = slot.state.load(Ordering::Relaxed);
-            if st != SIFT_COMB_WAITING
-                && st != SIFT_COMB_APPLYING
-                && st != SIFT_COMB_CANCELLED
-                && st != SIFT_COMB_APPLIED
-            {
-                break;
-            }
-            if interruptible && st == SIFT_COMB_WAITING && sift_shm_host_interrupts_pending() {
-                let _ = slot.state.compare_exchange(
-                    SIFT_COMB_WAITING,
-                    SIFT_COMB_CANCELLED,
-                    Ordering::AcqRel,
-                    Ordering::Relaxed,
-                );
-            }
-            sift_shm_host_comb_wait();
-            waited = true;
+        if interruptible && st == SIFT_COMB_WAITING && sift_shm_host_interrupts_pending() {
+            let _ = slot.state.compare_exchange(
+                SIFT_COMB_WAITING,
+                SIFT_COMB_CANCELLED,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            );
         }
-        fence(Ordering::Acquire);
-        if !interruptible {
-            sift_shm_host_resume_interrupts();
-        }
-        if waited {
-            sift_shm_host_comb_wait_done();
-        }
+        sift_shm_host_comb_wait();
+        waited = true;
+    }
+    fence(Ordering::Acquire);
+    if !interruptible {
+        sift_shm_host_resume_interrupts();
+    }
+    if waited {
+        sift_shm_host_comb_wait_done();
     }
 }
 
@@ -506,7 +504,7 @@ unsafe fn run_leader(
     }
 }
 
-unsafe fn note_contention(qv: &CCombQueueView) {
+fn note_contention(qv: &CCombQueueView) {
     // SAFETY: relaxed atomic reads/updates matching C `note_contention`.
     unsafe {
         if (*qv.contend_streak).load(Ordering::Relaxed) < SIFT_COMB_HOT_STREAK {
@@ -549,7 +547,7 @@ unsafe fn leader_parked(
     }
 }
 
-unsafe fn cancel_detach_resolve(a: &CCombArena, qv: &CCombQueueView, idx: u32) {
+fn cancel_detach_resolve(a: &CCombArena, qv: &CCombQueueView, idx: u32) {
     LEAD_STATE.with(|cell| {
         let mut ld = cell.borrow_mut();
         ld.n = 0;
@@ -642,7 +640,7 @@ unsafe fn park(
     }
 }
 
-unsafe fn lead_now(qv: &CCombQueueView) -> bool {
+fn lead_now(qv: &CCombQueueView) -> bool {
     // SAFETY: conditional acquire of `q->lock`.
     unsafe {
         if !sift_shm_host_lwlock_try(qv.lock) {
@@ -656,7 +654,7 @@ unsafe fn lead_now(qv: &CCombQueueView) -> bool {
     }
 }
 
-unsafe fn lock_for_lead(qv: &CCombQueueView) -> bool {
+fn lock_for_lead(qv: &CCombQueueView) -> bool {
     let mut spins = 0u32;
     // SAFETY: returns `false` if interrupts are pending so C wrapper calls `CHECK_FOR_INTERRUPTS()`.
     unsafe {

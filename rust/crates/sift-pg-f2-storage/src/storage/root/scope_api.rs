@@ -57,9 +57,9 @@ unsafe fn finish_cc_buf(
     if st != SiftStatus::Ok {
         unsafe { sift_rs_cc_buf_free(ptr, len, cap) };
         if granule {
-            unsafe { check_granule_st(st, eb) };
+            check_granule_st(st, eb);
         } else {
-            unsafe { check_pg_st(st, eb) };
+            check_pg_st(st, eb);
         }
     }
     unsafe { append_and_free(append, out, ptr, len, cap, wrote) };
@@ -113,7 +113,7 @@ pub unsafe extern "C" fn sift_chunk_tids_head(c: *const CChunk, n: c_int, w: c_i
             &mut eb,
         )
     };
-    unsafe { check_granule_st(st, &eb) };
+    check_granule_st(st, &eb);
 }
 
 // ---- 5. Skip-Index Join Bridge ----
@@ -126,53 +126,52 @@ pub unsafe extern "C" fn sift_skip_join(
     aux: *const c_void,
     out: *mut c_void,
 ) -> bool {
-    if n <= 0 {
-        return false;
-    }
-    let count = n as usize;
-    let mut eb = SiftErrBuf::zeroed();
-    let (mut wrote, mut ptr, mut len, mut cap) = (false, ptr::null_mut(), 0usize, 0usize);
-    let st = (|| -> SiftStatus {
-        let (mut secs, mut lens, mut ngs) = (
-            vec![ptr::null::<u8>(); count],
-            vec![0u64; count],
-            vec![0u32; count],
-        );
-        let mut ncols = 0u32;
-        for i in 0..count {
-            let p = unsafe { (*src.add(i)).cast::<crate::f2::storage::abi::structs::CSiftPart>() };
-            let mut slen = 0u64;
-            let mut sptr = ptr::null_mut();
-            let s = unsafe {
-                crate::f2::storage::part::base::read::sift_r3_part_read_section(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n <= 0 {
+            return false;
+        }
+        let count = n as usize;
+        let mut eb = SiftErrBuf::zeroed();
+        let (mut wrote, mut ptr, mut len, mut cap) = (false, ptr::null_mut(), 0usize, 0usize);
+        let st = (|| -> SiftStatus {
+            let (mut secs, mut lens, mut ngs) = (
+                vec![ptr::null::<u8>(); count],
+                vec![0u64; count],
+                vec![0u32; count],
+            );
+            let mut ncols = 0u32;
+            for i in 0..count {
+                let p = (*src.add(i)).cast::<crate::f2::storage::abi::structs::CSiftPart>();
+                let mut slen = 0u64;
+                let mut sptr = ptr::null_mut();
+                let s = crate::f2::storage::part::base::read::sift_r3_part_read_section(
                     rel,
                     p,
                     sift_f2_wire::tags::SiftSectionTag::SecSkipIndex as u16,
                     &mut slen,
                     &mut sptr,
                     &mut eb,
-                )
-            };
-            if s != SiftStatus::Ok {
-                return s;
+                );
+                if s != SiftStatus::Ok {
+                    return s;
+                }
+                secs[i] = sptr.cast();
+                lens[i] = slen;
+                ngs[i] = (*p).hdr.ngranules;
+                ncols = ncols.max(u32::from((*p).hdr.ncols));
             }
-            secs[i] = sptr.cast();
-            lens[i] = slen;
-            ngs[i] = unsafe { (*p).hdr.ngranules };
-            ncols = ncols.max(unsafe { u32::from((*p).hdr.ncols) });
-        }
-        let mut auto_cap = 0;
-        let mut explicit_cap = 0;
-        let mut off_max = 0;
-        unsafe {
+            let mut auto_cap = 0;
+            let mut explicit_cap = 0;
+            let mut off_max = 0;
+
             f2e_skip_caps(
                 aux.cast_mut(),
                 &mut auto_cap,
                 &mut explicit_cap,
                 &mut off_max,
-            )
-        };
-        unsafe {
+            );
+
             sift_rs_skip_join(
                 secs.as_ptr(),
                 lens.as_ptr(),
@@ -188,9 +187,9 @@ pub unsafe extern "C" fn sift_skip_join(
                 &mut cap,
                 &mut eb,
             )
-        }
-    })();
-    unsafe { finish_cc_buf(f2e_append_part, out, st, ptr, len, cap, wrote, &eb, false) }
+        })();
+        finish_cc_buf(f2e_append_part, out, st, ptr, len, cap, wrote, &eb, false)
+    }
 }
 
 // ---- 6. Scope List-Cube Bridge ----
@@ -201,38 +200,37 @@ pub unsafe extern "C" fn sift_slc_merge(
     nsrc: u32,
     out: *mut c_void,
 ) -> bool {
-    if nsrc == 0 {
-        return false;
-    }
-    let count = nsrc as usize;
-    let mut eb = SiftErrBuf::zeroed();
-    let (mut wrote, mut ptr, mut len, mut cap) = (false, ptr::null_mut(), 0usize, 0usize);
-    let st = (|| -> SiftStatus {
-        let (mut secs, mut lens) = (vec![ptr::null::<u8>(); count], vec![0u64; count]);
-        for i in 0..count {
-            let mut data_out = ptr::null_mut();
-            let mut length_out = 0;
-            let s = unsafe {
-                f2e_scope_list(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if nsrc == 0 {
+            return false;
+        }
+        let count = nsrc as usize;
+        let mut eb = SiftErrBuf::zeroed();
+        let (mut wrote, mut ptr, mut len, mut cap) = (false, ptr::null_mut(), 0usize, 0usize);
+        let st = (|| -> SiftStatus {
+            let (mut secs, mut lens) = (vec![ptr::null::<u8>(); count], vec![0u64; count]);
+            for i in 0..count {
+                let mut data_out = ptr::null_mut();
+                let mut length_out = 0;
+                let s = f2e_scope_list(
                     (*src.add(i)).cast_mut(),
                     &mut data_out,
                     &mut length_out,
                     &mut eb,
-                )
-            };
-            if s != SiftStatus::Ok {
-                for p in &secs {
-                    if !p.is_null() {
-                        unsafe { pg_free(p.cast_mut()) };
+                );
+                if s != SiftStatus::Ok {
+                    for p in &secs {
+                        if !p.is_null() {
+                            pg_free(p.cast_mut());
+                        }
                     }
+                    return s;
                 }
-                return s;
+                secs[i] = data_out.cast();
+                lens[i] = length_out;
             }
-            secs[i] = data_out.cast();
-            lens[i] = length_out;
-        }
-        let s = unsafe {
-            sift_rs_slc_merge(
+            let s = sift_rs_slc_merge(
                 secs.as_ptr(),
                 lens.as_ptr(),
                 nsrc,
@@ -241,16 +239,16 @@ pub unsafe extern "C" fn sift_slc_merge(
                 &mut len,
                 &mut cap,
                 &mut eb,
-            )
-        };
-        for p in &secs {
-            if !p.is_null() {
-                unsafe { pg_free(p.cast_mut()) };
+            );
+            for p in &secs {
+                if !p.is_null() {
+                    pg_free(p.cast_mut());
+                }
             }
-        }
-        s
-    })();
-    unsafe { finish_cc_buf(f2e_append_string, out, st, ptr, len, cap, wrote, &eb, false) }
+            s
+        })();
+        finish_cc_buf(f2e_append_string, out, st, ptr, len, cap, wrote, &eb, false)
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -456,7 +454,7 @@ pub unsafe extern "C" fn sift_prefix_get_head(
     let mut consumed = 0usize;
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { sift_rs_prefix_get_head(b.cast(), avail, cx, &mut consumed, &mut eb) };
-    unsafe { check_granule_st(st, &eb) };
+    check_granule_st(st, &eb);
     consumed
 }
 
@@ -483,7 +481,7 @@ pub unsafe extern "C" fn sift_opt_dir_read_footer(
             &mut eb,
         )
     };
-    unsafe { check_pg_st(st, &eb) };
+    check_pg_st(st, &eb);
     if !valid_out {
         return false;
     }
@@ -497,17 +495,18 @@ pub unsafe extern "C" fn sift_opt_stream_verify_ranges(
     pay_end: u64,
     off_out: *mut u64,
 ) -> bool {
-    let mut off = 0u64;
-    let ft_ref = unsafe { &*ft };
-    for b in 0..ft_ref.nrestarts {
-        let mut roff = 0u64;
-        let mut lens = [0u32; SIFT_OPT_STREAM_RESTART as usize];
-        let cnt = SIFT_OPT_STREAM_RESTART.min(ft_ref.nframes - b * SIFT_OPT_STREAM_RESTART);
-        let mut eb = SiftErrBuf::zeroed();
-        let mut restart_size = 0;
-        let mut restart_valid = false;
-        let st1 = unsafe {
-            f2e_scope_read(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut off = 0u64;
+        let ft_ref = &*ft;
+        for b in 0..ft_ref.nrestarts {
+            let mut roff = 0u64;
+            let mut lens = [0u32; SIFT_OPT_STREAM_RESTART as usize];
+            let cnt = SIFT_OPT_STREAM_RESTART.min(ft_ref.nframes - b * SIFT_OPT_STREAM_RESTART);
+            let mut eb = SiftErrBuf::zeroed();
+            let mut restart_size = 0;
+            let mut restart_valid = false;
+            let st1 = f2e_scope_read(
                 dir_sec.cast_mut(),
                 (&raw mut roff).cast(),
                 ft_ref.restarts_off + u64::from(b) * size_of::<u64>() as u64,
@@ -515,13 +514,11 @@ pub unsafe extern "C" fn sift_opt_stream_verify_ranges(
                 &mut restart_size,
                 &mut restart_valid,
                 &mut eb,
-            )
-        };
-        unsafe { check_pg_st(st1, &eb) };
-        let mut lengths_size = 0;
-        let mut lengths_valid = false;
-        let st2 = unsafe {
-            f2e_scope_read(
+            );
+            check_pg_st(st1, &eb);
+            let mut lengths_size = 0;
+            let mut lengths_valid = false;
+            let st2 = f2e_scope_read(
                 dir_sec.cast_mut(),
                 lens.as_mut_ptr().cast(),
                 ft_ref.lengths_off
@@ -530,15 +527,15 @@ pub unsafe extern "C" fn sift_opt_stream_verify_ranges(
                 &mut lengths_size,
                 &mut lengths_valid,
                 &mut eb,
-            )
-        };
-        unsafe { check_pg_st(st2, &eb) };
-        if !unsafe { sift_rs_opt_verify_block(roff, lens.as_ptr(), cnt, pay_end, &mut off) } {
-            return false;
+            );
+            check_pg_st(st2, &eb);
+            if !sift_rs_opt_verify_block(roff, lens.as_ptr(), cnt, pay_end, &mut off) {
+                return false;
+            }
         }
+        *off_out = off;
+        true
     }
-    unsafe { *off_out = off };
-    true
 }
 
 #[unsafe(no_mangle)]

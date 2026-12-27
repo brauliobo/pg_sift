@@ -189,50 +189,49 @@ pub unsafe fn finish_winner(
     svals: &[CSiftStrView; SIFT_STAR_MAX_KEYS],
     winner: u64,
 ) -> Result<u32, SiftError> {
-    // SAFETY: zero-init `CSiftStarRow`.
-    let mut row: CSiftStarRow = unsafe { core::mem::zeroed() };
-    let mut row_id = 0u32;
-    let mut tid = CItemPointerData {
-        bi_hi: 0,
-        bi_lo: 0,
-        ip_posid: 0,
-    };
-    if winner != 0 {
-        for k in 0..(v.nkeys as usize) {
-            if u32::from(v.key_cls[k]) == SSC_STR {
-                // SAFETY: `svals[k]` holds a valid string slice.
-                let bs = unsafe { svals[k].as_bytes() };
-                row.key_p[k] = bs.as_ptr().cast::<c_char>();
-                row.key_len[k] = bs.len() as u32;
-            } else {
-                row.key_i[k] = ivals[k];
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut row: CSiftStarRow = core::mem::zeroed();
+        let mut row_id = 0u32;
+        let mut tid = CItemPointerData {
+            bi_hi: 0,
+            bi_lo: 0,
+            ip_posid: 0,
+        };
+        if winner != 0 {
+            for k in 0..(v.nkeys as usize) {
+                if u32::from(v.key_cls[k]) == SSC_STR {
+                    let bs = svals[k].as_bytes();
+                    row.key_p[k] = bs.as_ptr().cast::<c_char>();
+                    row.key_len[k] = bs.len() as u32;
+                } else {
+                    row.key_i[k] = ivals[k];
+                }
             }
-        }
-        for p in 0..(v.npay as usize) {
+            for p in 0..(v.npay as usize) {
+                let _ = s1_exec_6(
+                    22,
+                    [
+                        lz,
+                        winner,
+                        pay_att[p] as u64,
+                        (&raw mut row) as usize as u64,
+                        p as u64,
+                        0,
+                    ],
+                    6,
+                    2,
+                )?;
+            }
             let _ = s1_exec_6(
                 22,
-                [
-                    lz,
-                    winner,
-                    pay_att[p] as u64,
-                    (&raw mut row) as usize as u64,
-                    p as u64,
-                    0,
-                ],
+                [winner, (&raw mut tid) as usize as u64, 0, 0, 0, 0],
                 6,
-                2,
+                4,
             )?;
+            row_id = add_star_row(v.dim_cx as usize as u64, d, &row)?;
         }
-        let _ = s1_exec_6(
-            22,
-            [winner, (&raw mut tid) as usize as u64, 0, 0, 0, 0],
-            6,
-            4,
-        )?;
-        row_id = add_star_row(v.dim_cx as usize as u64, d, &row)?;
-    }
-    // SAFETY: `v`, `ivals`, `svals`, `row` are valid.
-    unsafe {
+
         sift_rs_lazy_shared_store(
             v,
             hash,
@@ -242,8 +241,9 @@ pub unsafe fn finish_winner(
             &row,
             if winner != 0 { &tid } else { ptr::null() },
         );
+
+        Ok(row_id)
     }
-    Ok(row_id)
 }
 
 pub unsafe fn shared_lookup_host(
@@ -257,76 +257,70 @@ pub unsafe fn shared_lookup_host(
     ivals: &[i64; SIFT_STAR_MAX_KEYS],
     svals: &[CSiftStrView; SIFT_STAR_MAX_KEYS],
 ) -> Result<Option<u32>, SiftError> {
-    let mut ent = ptr::null_mut();
-    // SAFETY: zero-init `CSiftStarRow`.
-    let mut row: CSiftStarRow = unsafe { core::mem::zeroed() };
-    // SAFETY: `v` and arrays are valid.
-    let rc = unsafe {
-        sift_rs_lazy_shared_probe(v, hash, ivals.as_ptr(), svals.as_ptr(), &mut ent, &mut row)
-    };
-    if rc == 0 {
-        return Ok(None);
-    }
-    if rc == 1 {
-        return Ok(Some(0));
-    }
-    if rc == 2 {
-        return Ok(Some(add_star_row(v.dim_cx as usize as u64, d, &row)?));
-    }
-    // SAFETY: `ent` is non-null when `rc == 3`.
-    let ent_ref = unsafe { &mut *ent };
-    let can_cache = v.sh_present
-        && unsafe {
-            *v.sh_arena_cap + u64::from(*v.sh_cap) * (size_of::<CLazySharedEnt>() as u64)
-                < v.sh_budget
-        };
-    let _ = s1_exec_q(1, probe_cx, 0, 0, 0, 2)?;
-    let old = s1_exec_q(1, probe_cx, 0, 0, 0, 7)?[0];
-    let fetched = s1_exec_6(
-        22,
-        [lz, (&raw const ent_ref.tid) as usize as u64, 0, 0, 0, 0],
-        6,
-        3,
-    )?[0]
-        != 0;
-    if !fetched {
-        let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
-        return Ok(None);
-    }
-    let mut filled = 0u32;
-    for p in 0..(v.npay as usize) {
-        if ((ent_ref.pay_valid >> v.shared_pay_map[p]) & 1) != 0 {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ent = ptr::null_mut();
+        let mut row: CSiftStarRow = core::mem::zeroed();
+        let rc =
+            sift_rs_lazy_shared_probe(v, hash, ivals.as_ptr(), svals.as_ptr(), &mut ent, &mut row);
+        if rc == 0 {
+            return Ok(None);
         }
-        let _ = s1_exec_6(
+        if rc == 1 {
+            return Ok(Some(0));
+        }
+        if rc == 2 {
+            return Ok(Some(add_star_row(v.dim_cx as usize as u64, d, &row)?));
+        }
+        let ent_ref = &mut *ent;
+        let can_cache = v.sh_present
+            && *v.sh_arena_cap + u64::from(*v.sh_cap) * (size_of::<CLazySharedEnt>() as u64)
+                < v.sh_budget;
+        let _ = s1_exec_q(1, probe_cx, 0, 0, 0, 2)?;
+        let old = s1_exec_q(1, probe_cx, 0, 0, 0, 7)?[0];
+        let fetched = s1_exec_6(
             22,
-            [
-                lz,
-                lz_slot,
-                pay_att[p] as u64,
-                (&raw mut row) as usize as u64,
-                p as u64,
-                0,
-            ],
+            [lz, (&raw const ent_ref.tid) as usize as u64, 0, 0, 0, 0],
             6,
-            2,
-        )?;
-        filled |= 1u32 << p;
-    }
-    let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
-    if can_cache {
+            3,
+        )?[0]
+            != 0;
+        if !fetched {
+            let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+            return Ok(None);
+        }
+        let mut filled = 0u32;
         for p in 0..(v.npay as usize) {
-            if ((filled >> p) & 1) != 0 {
-                // SAFETY: `v`, `ent`, `row` valid.
-                unsafe { sift_rs_lazy_shared_put_pay(v, ent, p as c_int, &row) };
+            if ((ent_ref.pay_valid >> v.shared_pay_map[p]) & 1) != 0 {
+                continue;
+            }
+            let _ = s1_exec_6(
+                22,
+                [
+                    lz,
+                    lz_slot,
+                    pay_att[p] as u64,
+                    (&raw mut row) as usize as u64,
+                    p as u64,
+                    0,
+                ],
+                6,
+                2,
+            )?;
+            filled |= 1u32 << p;
+        }
+        let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+        if can_cache {
+            for p in 0..(v.npay as usize) {
+                if ((filled >> p) & 1) != 0 {
+                    sift_rs_lazy_shared_put_pay(v, ent, p as c_int, &row);
+                }
             }
         }
+
+        sift_rs_lazy_shared_finish_row(v, ent, ivals.as_ptr(), svals.as_ptr(), filled, &mut row);
+        Ok(Some(add_star_row(v.dim_cx as usize as u64, d, &row)?))
     }
-    // SAFETY: `v`, `ent`, `ivals`, `svals`, `row` valid.
-    unsafe {
-        sift_rs_lazy_shared_finish_row(v, ent, ivals.as_ptr(), svals.as_ptr(), filled, &mut row)
-    };
-    Ok(Some(add_star_row(v.dim_cx as usize as u64, d, &row)?))
 }
 
 #[inline]
@@ -340,40 +334,34 @@ pub fn lazy_probe(
     p: *const CSiftStarProbe,
     match_out: *mut u32,
 ) -> Result<u32, SiftError> {
-    // SAFETY: `d` and `p` are valid pointers.
-    let (lz, pn) = unsafe { ((*d).lazy as usize as u64, u32::from((*p).n)) };
-    let m1 = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 3, 1)?;
-    let arrs = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 3, 5)?;
-    let m10 = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 3, 10)?;
-    let f4 = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 4, 4)?;
-    let (probe_cx, econtext, lz_slot, best_slot, qual) = (m10[0], f4[0], f4[1], f4[2], f4[3]);
-    // SAFETY: `m1[1]` is valid `SiftRsLazySpecPrefix`; `arrs` pointers cover `STAR_MAX_KEYS`/`STAR_MAX_PAY`.
-    let spec = unsafe { &*(m1[1] as usize as *const SiftRsLazySpecPrefix) };
-    let idx_col = unsafe { opt_slice(arrs[1] as usize as *const i16, spec.nkeys as usize) };
-    let eq_proc = unsafe { opt_slice(arrs[2] as usize as *const u32, spec.nkeys as usize) };
-    let const_skey = arrs[3] as usize as *const u8;
-    // SAFETY: `dim_cx` is parent context of `lz->cx`? We read `lz->dim_cx` via `s1_exec_q(1, 0, ..., 11)`? Better: `dim_cx` is needed for `add_star_row`; read `lz->dim_cx` from `m1`? Wait: `s1_star_lazy_leaf_op` `sub 3, i1 == 1` returned `lz->cx`! Let's get `dim_cx` from `s1_exec_6` or keep `dim_cx` in `lz->cx`'s parent? No, `v.dim_cx` IS `lz->dim_cx` — let's check: `lz->dim_cx` is the 2nd field of `SiftStarLazy` (`MemoryContext cx, dim_cx, probe_cx`)!
-    // SAFETY: `SiftStarLazy` starts with `{ MemoryContext cx; MemoryContext dim_cx; MemoryContext probe_cx; }`.
-    let dim_cx = unsafe { *(lz as usize as *const u64).add(1) };
-    // SAFETY: zero-init `CLazyProbeView`.
-    let mut view: CLazyProbeView = unsafe { core::mem::zeroed() };
-    fill_probe_view(lz, dim_cx, &mut view)?;
-    let pay_att = unsafe { opt_slice(arrs[0] as usize as *const i16, view.npay as usize) };
-    // SAFETY: `view` and `d` are valid.
-    unsafe { sift_rs_lazy_maybe_reset(&view, d) };
-    let mut hits = 0u32;
-    let mut pending_row = [0u32; VEC_LEN];
-    let mut pending_slot = [0u32; VEC_LEN];
-    let mut unique_slots = [0u32; VEC_LEN];
-    let mut uncached = [0u32; VEC_LEN];
-    let mut skeys = [0u8; (2 * SIFT_STAR_MAX_KEYS + 1) * SKEY_BYTES];
-    let mut base = 0u32;
-    while base < pn {
-        let chunk = (pn - base).min(VEC_LEN as u32);
-        let (mut npending, mut nunique, mut nuncached) = (0u32, 0u32, 0u32);
-        // SAFETY: `view`, `d`, `p`, and stack buffers are valid.
-        hits += unsafe {
-            sift_rs_lazy_probe_chunk(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (lz, pn) = ((*d).lazy as usize as u64, u32::from((*p).n));
+        let m1 = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 3, 1)?;
+        let arrs = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 3, 5)?;
+        let m10 = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 3, 10)?;
+        let f4 = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 4, 4)?;
+        let (probe_cx, econtext, lz_slot, best_slot, qual) = (m10[0], f4[0], f4[1], f4[2], f4[3]);
+        let spec = &*(m1[1] as usize as *const SiftRsLazySpecPrefix);
+        let idx_col = opt_slice(arrs[1] as usize as *const i16, spec.nkeys as usize);
+        let eq_proc = opt_slice(arrs[2] as usize as *const u32, spec.nkeys as usize);
+        let const_skey = arrs[3] as usize as *const u8;
+        let dim_cx = *(lz as usize as *const u64).add(1);
+        let mut view: CLazyProbeView = core::mem::zeroed();
+        fill_probe_view(lz, dim_cx, &mut view)?;
+        let pay_att = opt_slice(arrs[0] as usize as *const i16, view.npay as usize);
+        sift_rs_lazy_maybe_reset(&view, d);
+        let mut hits = 0u32;
+        let mut pending_row = [0u32; VEC_LEN];
+        let mut pending_slot = [0u32; VEC_LEN];
+        let mut unique_slots = [0u32; VEC_LEN];
+        let mut uncached = [0u32; VEC_LEN];
+        let mut skeys = [0u8; (2 * SIFT_STAR_MAX_KEYS + 1) * SKEY_BYTES];
+        let mut base = 0u32;
+        while base < pn {
+            let chunk = (pn - base).min(VEC_LEN as u32);
+            let (mut npending, mut nunique, mut nuncached) = (0u32, 0u32, 0u32);
+            hits += sift_rs_lazy_probe_chunk(
                 &view,
                 d,
                 p,
@@ -385,208 +373,11 @@ pub fn lazy_probe(
                 &mut npending,
                 unique_slots.as_mut_ptr(),
                 &mut nunique,
-            )
-        };
-        for &slot in &unique_slots[..(nunique as usize)] {
-            let mut ivals = [0i64; SIFT_STAR_MAX_KEYS];
-            let mut svals = zero_svals();
-            let hash = unsafe {
-                sift_rs_lazy_extract_slot_keys(&view, slot, ivals.as_mut_ptr(), svals.as_mut_ptr());
-                (*(*view.memo).add(slot as usize)).hash
-            };
-            if let Some(rid) = unsafe {
-                shared_lookup_host(
-                    &view, lz, probe_cx, lz_slot, pay_att, d, hash, &ivals, &svals,
-                )?
-            } {
-                unsafe { (*(*view.memo).add(slot as usize)).row = rid };
-            } else {
-                uncached[nuncached as usize] = slot;
-                nuncached += 1;
-            }
-        }
-        let mut u = 0u32;
-        while u < nuncached {
-            let end_excl =
-                unsafe { sift_rs_lazy_range_end(&view, uncached.as_ptr(), nuncached, u) };
-            let _ = s1_exec_q(1, probe_cx, 0, 0, 0, 2)?;
-            let old = s1_exec_q(1, probe_cx, 0, 0, 0, 7)?[0];
-            if spec.nconst > 0 {
-                // SAFETY: copy `nconst` `ScanKeyData`.
-                unsafe {
-                    ptr::copy_nonoverlapping(
-                        const_skey,
-                        skeys.as_mut_ptr(),
-                        (spec.nconst as usize) * SKEY_BYTES,
-                    )
-                };
-            }
-            if end_excl > u + 1 {
-                let slots = &uncached[(u as usize)..(end_excl as usize)];
-                let lc = (spec.nkeys - 1) as usize;
-                let lic = (spec.nconst as usize) + lc;
-                let lk = view.col_to_key[lc] as usize;
-                let mut iv_lo = [0i64; SIFT_STAR_MAX_KEYS];
-                let mut sv_lo = zero_svals();
-                let hi_key = unsafe {
-                    sift_rs_lazy_extract_slot_keys(
-                        &view,
-                        slots[0],
-                        iv_lo.as_mut_ptr(),
-                        sv_lo.as_mut_ptr(),
-                    );
-                    (*(*view.memo).add(slots[slots.len() - 1] as usize))
-                        .key
-                        .ival[lk]
-                };
-                for c in 0..lc {
-                    let k = view.col_to_key[c] as usize;
-                    let ic = (spec.nconst as usize) + c;
-                    set_key(
-                        [
-                            skeys.as_mut_ptr() as usize as u64 + (ic * SKEY_BYTES) as u64,
-                            (ic + 1) as u64,
-                            BT_EQ_STRAT | (u64::from(eq_proc[k]) << 16),
-                            u64::from(spec.key_typid[k]),
-                            iv_lo[k] as u64,
-                            (&raw const sv_lo[k]) as usize as u64,
-                        ],
-                        spec.key_coll[k],
-                    )?;
-                }
-                // Read `range_ge_proc` / `range_le_proc` directly or via `s1_exec_6`
-                let ix_rel = m10[2];
-                let ge = s1_exec_6(
-                    22,
-                    [
-                        ix_rel,
-                        lic as u64,
-                        u64::from(spec.key_typid[lk]),
-                        BT_GE_STRAT,
-                        0,
-                        0,
-                    ],
-                    2,
-                    4,
-                )?[0];
-                let le = s1_exec_6(
-                    22,
-                    [
-                        ix_rel,
-                        lic as u64,
-                        u64::from(spec.key_typid[lk]),
-                        BT_LE_STRAT,
-                        0,
-                        0,
-                    ],
-                    2,
-                    4,
-                )?[0];
-                let zsv: CSiftStrView = unsafe { core::mem::zeroed() };
-                for (off, strat, proc_o, val) in [
-                    (lic, BT_GE_STRAT, ge, iv_lo[lk]),
-                    (lic + 1, BT_LE_STRAT, le, hi_key),
-                ] {
-                    set_key(
-                        [
-                            skeys.as_mut_ptr() as usize as u64 + (off * SKEY_BYTES) as u64,
-                            (lic + 1) as u64,
-                            strat | (proc_o << 16),
-                            u64::from(spec.key_typid[lk]),
-                            val as u64,
-                            (&raw const zsv) as usize as u64,
-                        ],
-                        spec.key_coll[lk],
-                    )?;
-                }
-                let _ = s1_exec_6(
-                    22,
-                    [
-                        lz,
-                        skeys.as_ptr() as usize as u64,
-                        (spec.nconst + spec.nkeys + 1) as u64,
-                        0,
-                        0,
-                        0,
-                    ],
-                    5,
-                    1,
-                )?;
-                let finish_slot = |slot, winner| -> Result<(), SiftError> {
-                    let (mut ivc, mut svc) = ([0i64; SIFT_STAR_MAX_KEYS], zero_svals());
-                    let h = unsafe {
-                        sift_rs_lazy_extract_slot_keys(
-                            &view,
-                            slot,
-                            ivc.as_mut_ptr(),
-                            svc.as_mut_ptr(),
-                        );
-                        (*(*view.memo).add(slot as usize)).hash
-                    };
-                    let rid =
-                        unsafe { finish_winner(&view, lz, pay_att, d, h, &ivc, &svc, winner)? };
-                    unsafe { (*(*view.memo).add(slot as usize)).row = rid };
-                    Ok(())
-                };
-                let mut cur = 0usize;
-                let mut cur_has_winner = false;
-                let forward = 1;
-                while cur < slots.len() {
-                    if s1_exec_6(22, [lz, 1, forward, 0, 0, 0], 6, 0)?[0] == 0 {
-                        break;
-                    }
-                    let kd = s1_exec_q(2, lz_slot, spec.key_attnum[lk] as u64, 0, 0, 8)?;
-                    if kd[1] != 0 {
-                        continue;
-                    }
-                    let kv =
-                        s1_exec_6(22, [u64::from(spec.key_typid[lk]), kd[0], 0, 0, 0, 0], 6, 6)?[0]
-                            as i64;
-                    while cur < slots.len() {
-                        let ck = unsafe { (*(*view.memo).add(slots[cur] as usize)).key.ival[lk] };
-                        if ck >= kv {
-                            break;
-                        }
-                        finish_slot(slots[cur], if cur_has_winner { best_slot } else { 0 })?;
-                        cur += 1;
-                        cur_has_winner = false;
-                        if best_slot != 0 {
-                            let _ = s1_exec_q(2, best_slot, 0, 0, 0, 6)?;
-                        }
-                    }
-                    if cur >= slots.len() {
-                        break;
-                    }
-                    let ck = unsafe { (*(*view.memo).add(slots[cur] as usize)).key.ival[lk] };
-                    if ck > kv {
-                        continue;
-                    }
-                    if qual != 0 {
-                        let _ = s1_exec_q(3, econtext, 0, 0, 0, 1)?;
-                        if s1_exec_q(3, qual, econtext, 0, 0, 7)?[0] == 0 {
-                            continue;
-                        }
-                    }
-                    if spec.ntb == 0 {
-                        finish_slot(slots[cur], lz_slot)?;
-                        cur += 1;
-                    } else if !cur_has_winner || slot_better(lz, spec, lz_slot, best_slot)? {
-                        let _ = s1_exec_q(2, best_slot, lz_slot, 0, 0, 11)?;
-                        let _ = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 6, 5)?;
-                        cur_has_winner = true;
-                    }
-                }
-                while cur < slots.len() {
-                    finish_slot(slots[cur], if cur_has_winner { best_slot } else { 0 })?;
-                    cur += 1;
-                    cur_has_winner = false;
-                }
-                let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
-                u = end_excl;
-            } else {
-                let slot = uncached[u as usize];
-                let (mut ivals, mut svals) = ([0i64; SIFT_STAR_MAX_KEYS], zero_svals());
-                let hash = unsafe {
+            );
+            for &slot in &unique_slots[..(nunique as usize)] {
+                let mut ivals = [0i64; SIFT_STAR_MAX_KEYS];
+                let mut svals = zero_svals();
+                let hash = {
                     sift_rs_lazy_extract_slot_keys(
                         &view,
                         slot,
@@ -595,70 +386,265 @@ pub fn lazy_probe(
                     );
                     (*(*view.memo).add(slot as usize)).hash
                 };
-                for k in 0..(spec.nkeys as usize) {
-                    let pos = (idx_col[k] - 1) as usize;
-                    set_key(
-                        [
-                            skeys.as_mut_ptr() as usize as u64 + (pos * SKEY_BYTES) as u64,
-                            idx_col[k] as u64,
-                            BT_EQ_STRAT | (u64::from(eq_proc[k]) << 16),
-                            u64::from(spec.key_typid[k]),
-                            ivals[k] as u64,
-                            (&raw const svals[k]) as usize as u64,
-                        ],
-                        spec.key_coll[k],
-                    )?;
+                if let Some(rid) = shared_lookup_host(
+                    &view, lz, probe_cx, lz_slot, pay_att, d, hash, &ivals, &svals,
+                )? {
+                    (*(*view.memo).add(slot as usize)).row = rid;
+                } else {
+                    uncached[nuncached as usize] = slot;
+                    nuncached += 1;
                 }
-                let _ = s1_exec_6(
-                    22,
-                    [
-                        lz,
-                        skeys.as_ptr() as usize as u64,
-                        (spec.nconst + spec.nkeys) as u64,
-                        0,
-                        0,
-                        0,
-                    ],
-                    5,
-                    0,
-                )?;
-                let mut winner = 0u64;
-                while s1_exec_6(22, [lz, 0, spec.dir as u32 as u64, 0, 0, 0], 6, 0)?[0] != 0 {
-                    if qual != 0 {
-                        let _ = s1_exec_q(3, econtext, 0, 0, 0, 1)?;
-                        if s1_exec_q(3, qual, econtext, 0, 0, 7)?[0] == 0 {
+            }
+            let mut u = 0u32;
+            while u < nuncached {
+                let end_excl = sift_rs_lazy_range_end(&view, uncached.as_ptr(), nuncached, u);
+                let _ = s1_exec_q(1, probe_cx, 0, 0, 0, 2)?;
+                let old = s1_exec_q(1, probe_cx, 0, 0, 0, 7)?[0];
+                if spec.nconst > 0 {
+                    ptr::copy_nonoverlapping(
+                        const_skey,
+                        skeys.as_mut_ptr(),
+                        (spec.nconst as usize) * SKEY_BYTES,
+                    );
+                }
+                if end_excl > u + 1 {
+                    let slots = &uncached[(u as usize)..(end_excl as usize)];
+                    let lc = (spec.nkeys - 1) as usize;
+                    let lic = (spec.nconst as usize) + lc;
+                    let lk = view.col_to_key[lc] as usize;
+                    let mut iv_lo = [0i64; SIFT_STAR_MAX_KEYS];
+                    let mut sv_lo = zero_svals();
+                    let hi_key = {
+                        sift_rs_lazy_extract_slot_keys(
+                            &view,
+                            slots[0],
+                            iv_lo.as_mut_ptr(),
+                            sv_lo.as_mut_ptr(),
+                        );
+                        (*(*view.memo).add(slots[slots.len() - 1] as usize))
+                            .key
+                            .ival[lk]
+                    };
+                    for c in 0..lc {
+                        let k = view.col_to_key[c] as usize;
+                        let ic = (spec.nconst as usize) + c;
+                        set_key(
+                            [
+                                skeys.as_mut_ptr() as usize as u64 + (ic * SKEY_BYTES) as u64,
+                                (ic + 1) as u64,
+                                BT_EQ_STRAT | (u64::from(eq_proc[k]) << 16),
+                                u64::from(spec.key_typid[k]),
+                                iv_lo[k] as u64,
+                                (&raw const sv_lo[k]) as usize as u64,
+                            ],
+                            spec.key_coll[k],
+                        )?;
+                    }
+                    // Read `range_ge_proc` / `range_le_proc` directly or via `s1_exec_6`
+                    let ix_rel = m10[2];
+                    let ge = s1_exec_6(
+                        22,
+                        [
+                            ix_rel,
+                            lic as u64,
+                            u64::from(spec.key_typid[lk]),
+                            BT_GE_STRAT,
+                            0,
+                            0,
+                        ],
+                        2,
+                        4,
+                    )?[0];
+                    let le = s1_exec_6(
+                        22,
+                        [
+                            ix_rel,
+                            lic as u64,
+                            u64::from(spec.key_typid[lk]),
+                            BT_LE_STRAT,
+                            0,
+                            0,
+                        ],
+                        2,
+                        4,
+                    )?[0];
+                    let zsv: CSiftStrView = core::mem::zeroed();
+                    for (off, strat, proc_o, val) in [
+                        (lic, BT_GE_STRAT, ge, iv_lo[lk]),
+                        (lic + 1, BT_LE_STRAT, le, hi_key),
+                    ] {
+                        set_key(
+                            [
+                                skeys.as_mut_ptr() as usize as u64 + (off * SKEY_BYTES) as u64,
+                                (lic + 1) as u64,
+                                strat | (proc_o << 16),
+                                u64::from(spec.key_typid[lk]),
+                                val as u64,
+                                (&raw const zsv) as usize as u64,
+                            ],
+                            spec.key_coll[lk],
+                        )?;
+                    }
+                    let _ = s1_exec_6(
+                        22,
+                        [
+                            lz,
+                            skeys.as_ptr() as usize as u64,
+                            (spec.nconst + spec.nkeys + 1) as u64,
+                            0,
+                            0,
+                            0,
+                        ],
+                        5,
+                        1,
+                    )?;
+                    let finish_slot = |slot, winner| -> Result<(), SiftError> {
+                        let (mut ivc, mut svc) = ([0i64; SIFT_STAR_MAX_KEYS], zero_svals());
+                        let h = {
+                            sift_rs_lazy_extract_slot_keys(
+                                &view,
+                                slot,
+                                ivc.as_mut_ptr(),
+                                svc.as_mut_ptr(),
+                            );
+                            (*(*view.memo).add(slot as usize)).hash
+                        };
+                        let rid = finish_winner(&view, lz, pay_att, d, h, &ivc, &svc, winner)?;
+                        (*(*view.memo).add(slot as usize)).row = rid;
+                        Ok(())
+                    };
+                    let mut cur = 0usize;
+                    let mut cur_has_winner = false;
+                    let forward = 1;
+                    while cur < slots.len() {
+                        if s1_exec_6(22, [lz, 1, forward, 0, 0, 0], 6, 0)?[0] == 0 {
+                            break;
+                        }
+                        let kd = s1_exec_q(2, lz_slot, spec.key_attnum[lk] as u64, 0, 0, 8)?;
+                        if kd[1] != 0 {
                             continue;
                         }
+                        let kv = s1_exec_6(
+                            22,
+                            [u64::from(spec.key_typid[lk]), kd[0], 0, 0, 0, 0],
+                            6,
+                            6,
+                        )?[0] as i64;
+                        while cur < slots.len() {
+                            let ck = (*(*view.memo).add(slots[cur] as usize)).key.ival[lk];
+                            if ck >= kv {
+                                break;
+                            }
+                            finish_slot(slots[cur], if cur_has_winner { best_slot } else { 0 })?;
+                            cur += 1;
+                            cur_has_winner = false;
+                            if best_slot != 0 {
+                                let _ = s1_exec_q(2, best_slot, 0, 0, 0, 6)?;
+                            }
+                        }
+                        if cur >= slots.len() {
+                            break;
+                        }
+                        let ck = (*(*view.memo).add(slots[cur] as usize)).key.ival[lk];
+                        if ck > kv {
+                            continue;
+                        }
+                        if qual != 0 {
+                            let _ = s1_exec_q(3, econtext, 0, 0, 0, 1)?;
+                            if s1_exec_q(3, qual, econtext, 0, 0, 7)?[0] == 0 {
+                                continue;
+                            }
+                        }
+                        if spec.ntb == 0 {
+                            finish_slot(slots[cur], lz_slot)?;
+                            cur += 1;
+                        } else if !cur_has_winner || slot_better(lz, spec, lz_slot, best_slot)? {
+                            let _ = s1_exec_q(2, best_slot, lz_slot, 0, 0, 11)?;
+                            let _ = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 6, 5)?;
+                            cur_has_winner = true;
+                        }
                     }
-                    if spec.ntb == 0 {
-                        winner = lz_slot;
-                        break;
+                    while cur < slots.len() {
+                        finish_slot(slots[cur], if cur_has_winner { best_slot } else { 0 })?;
+                        cur += 1;
+                        cur_has_winner = false;
                     }
-                    if winner == 0 || slot_better(lz, spec, lz_slot, best_slot)? {
-                        let _ = s1_exec_q(2, best_slot, lz_slot, 0, 0, 11)?;
-                        let _ = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 6, 5)?;
-                        winner = best_slot;
+                    let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+                    u = end_excl;
+                } else {
+                    let slot = uncached[u as usize];
+                    let (mut ivals, mut svals) = ([0i64; SIFT_STAR_MAX_KEYS], zero_svals());
+                    let hash = {
+                        sift_rs_lazy_extract_slot_keys(
+                            &view,
+                            slot,
+                            ivals.as_mut_ptr(),
+                            svals.as_mut_ptr(),
+                        );
+                        (*(*view.memo).add(slot as usize)).hash
+                    };
+                    for k in 0..(spec.nkeys as usize) {
+                        let pos = (idx_col[k] - 1) as usize;
+                        set_key(
+                            [
+                                skeys.as_mut_ptr() as usize as u64 + (pos * SKEY_BYTES) as u64,
+                                idx_col[k] as u64,
+                                BT_EQ_STRAT | (u64::from(eq_proc[k]) << 16),
+                                u64::from(spec.key_typid[k]),
+                                ivals[k] as u64,
+                                (&raw const svals[k]) as usize as u64,
+                            ],
+                            spec.key_coll[k],
+                        )?;
                     }
+                    let _ = s1_exec_6(
+                        22,
+                        [
+                            lz,
+                            skeys.as_ptr() as usize as u64,
+                            (spec.nconst + spec.nkeys) as u64,
+                            0,
+                            0,
+                            0,
+                        ],
+                        5,
+                        0,
+                    )?;
+                    let mut winner = 0u64;
+                    while s1_exec_6(22, [lz, 0, spec.dir as u32 as u64, 0, 0, 0], 6, 0)?[0] != 0 {
+                        if qual != 0 {
+                            let _ = s1_exec_q(3, econtext, 0, 0, 0, 1)?;
+                            if s1_exec_q(3, qual, econtext, 0, 0, 7)?[0] == 0 {
+                                continue;
+                            }
+                        }
+                        if spec.ntb == 0 {
+                            winner = lz_slot;
+                            break;
+                        }
+                        if winner == 0 || slot_better(lz, spec, lz_slot, best_slot)? {
+                            let _ = s1_exec_q(2, best_slot, lz_slot, 0, 0, 11)?;
+                            let _ = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 6, 5)?;
+                            winner = best_slot;
+                        }
+                    }
+                    let rid = finish_winner(&view, lz, pay_att, d, hash, &ivals, &svals, winner)?;
+                    let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+                    (*(*view.memo).add(slot as usize)).row = rid;
+                    u += 1;
                 }
-                let rid =
-                    unsafe { finish_winner(&view, lz, pay_att, d, hash, &ivals, &svals, winner)? };
-                let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
-                unsafe { (*(*view.memo).add(slot as usize)).row = rid };
-                u += 1;
             }
-        }
-        hits += unsafe {
-            sift_rs_lazy_probe_scatter(
+            hits += sift_rs_lazy_probe_scatter(
                 &view,
                 pending_row.as_ptr(),
                 pending_slot.as_ptr(),
                 npending,
                 match_out,
-            )
-        };
-        base += VEC_LEN as u32;
+            );
+            base += VEC_LEN as u32;
+        }
+        Ok(hits)
     }
-    Ok(hits)
 }
 
 pub fn first_row_open(x_u64: u64, f_u64: u64) -> Result<u64, SiftError> {

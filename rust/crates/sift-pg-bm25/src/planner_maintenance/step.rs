@@ -278,8 +278,8 @@ fn forget_selection(sel: &mut MergeSel) -> Result<(), SiftError> {
 fn calc_merge_hard_cap(index: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
     let r = host::merge_limits(index)?;
     let f21 = r.wide;
-    let bmax = unsafe { pg_blob_max(f21) };
-    let dmax = unsafe { pg_dict_max(f21) };
+    let bmax = pg_blob_max(f21);
+    let dmax = pg_dict_max(f21);
     Ok(merge_hard_cap(
         f21,
         r.max_bytes,

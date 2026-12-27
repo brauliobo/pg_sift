@@ -137,7 +137,7 @@ pub(crate) unsafe extern "C" fn cache_register_sets() {
     unsafe { pg::register_sets() };
 }
 
-pub(crate) unsafe fn cache_commit_try(out: &mut bool, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn cache_commit_try(out: &mut bool, err: &mut SiftErrBuf) -> SiftStatus {
     let (st, c) = unsafe { pg::raw::cache_commit(err) };
     if st == SiftStatus::Ok {
         *out = c != 0;
@@ -310,15 +310,12 @@ pub(crate) unsafe fn lane_verify_try(
     }
 }
 
-pub(crate) unsafe fn relid_by_filenumber_try(
-    spc: u32,
-    relnum: u32,
-) -> Result<u32, sift_host::SiftError> {
+pub(crate) fn relid_by_filenumber_try(spc: u32, relnum: u32) -> Result<u32, sift_host::SiftError> {
     let c = unsafe { pg::relid_by_number(u64::from(spc), u64::from(relnum)) }?;
     Ok(c as u32)
 }
 
-pub(crate) unsafe fn reloid_exists_try(oid: u32) -> Result<bool, sift_host::SiftError> {
+pub(crate) fn reloid_exists_try(oid: u32) -> Result<bool, sift_host::SiftError> {
     let c = unsafe { pg::search_sys_cache_exists1(u64::from(oid)) }?;
     Ok(c != 0)
 }
@@ -434,17 +431,17 @@ pub(crate) unsafe fn read_wbuf_page_try(
     Ok(c)
 }
 
-pub(crate) unsafe fn arena_get_try() -> Result<*mut c_void, sift_host::SiftError> {
+pub(crate) fn arena_get_try() -> Result<*mut c_void, sift_host::SiftError> {
     let c = unsafe { pg::arena_open(size_of::<ArenaC>() as u64) }?;
     Ok(c)
 }
 
-pub(crate) unsafe fn arena_seg_map_try(idx: c_int) -> Result<*mut u8, sift_host::SiftError> {
+pub(crate) fn arena_seg_map_try(idx: c_int) -> Result<*mut u8, sift_host::SiftError> {
     let c = unsafe { pg::arena_segment(i64::from(idx), (ARENA_SEG_PAGES * ARENA_PAGE) as u64) }?;
     Ok(c as usize as *mut u8)
 }
 
-pub(crate) unsafe fn arena_seg_unmap(idx: c_int) {
+pub(crate) fn arena_seg_unmap(idx: c_int) {
     let name = format!("sift_col_wbuf_arena_4_seg{idx}\0");
     unsafe { sift_dsm_unmap(name.as_ptr().cast(), ARENA_SEG_PAGES * ARENA_PAGE) };
 }
@@ -476,27 +473,27 @@ pub(crate) unsafe fn arena_cv_broadcast(a: *mut c_void) {
 }
 
 #[inline]
-pub(crate) unsafe fn arena_register_exit() {
+pub(crate) fn arena_register_exit() {
     unsafe { pg::reader_shm_register_before_exit() };
 }
 
 #[inline]
-pub(crate) unsafe fn my_proc_number() -> c_int {
+pub(crate) fn my_proc_number() -> c_int {
     let env = unsafe { pg::worker_env() };
     env.2 as c_int
 }
 
 #[inline]
-pub(crate) unsafe fn my_database_id() -> u32 {
+pub(crate) fn my_database_id() -> u32 {
     unsafe { pg::worker_env().0 as u32 }
 }
 
 #[inline]
-pub(crate) unsafe fn ts_diff_exceeds(start: i64, stop: i64, ms: i64) -> bool {
+pub(crate) fn ts_diff_exceeds(start: i64, stop: i64, ms: i64) -> bool {
     unsafe { TimestampDifferenceExceeds(start, stop, ms as i32) }
 }
 
-pub(crate) unsafe fn shm_log_grow_refused() {
+pub(crate) fn shm_log_grow_refused() {
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { pg::raw::arena_failure(&mut eb).0 };
 }
@@ -509,9 +506,7 @@ pub(crate) unsafe fn arena_slot_alive_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (st, c) = unsafe { pg::raw::arena_relation(u64::from(indexoid), u64::from(relnum), err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let index = c as usize as *mut c_void;
     if index.is_null() {
         unsafe { *out = false };
@@ -533,9 +528,11 @@ pub(crate) unsafe fn arena_slot_alive_try(
             alive = true;
         }
     }
-    unsafe { sift_cpg_dir_free(snap) };
-    unsafe { sift_cpg_rel_close(index.cast(), ACCESS_SHARE_LOCK) };
-    unsafe { *out = alive };
+    unsafe {
+        sift_cpg_dir_free(snap);
+        sift_cpg_rel_close(index.cast(), ACCESS_SHARE_LOCK);
+        *out = alive;
+    }
     SiftStatus::Ok
 }
 
@@ -547,11 +544,11 @@ pub(crate) unsafe fn db_exists_try(db: u32, out: *mut bool, err: *mut SiftErrBuf
     st
 }
 
-pub(crate) unsafe fn arena_gc_seal_try(indexoid: u32) -> Result<(), sift_host::SiftError> {
+pub(crate) fn arena_gc_seal_try(indexoid: u32) -> Result<(), sift_host::SiftError> {
     unsafe { pg::arena_try_open(u64::from(indexoid)) }
 }
 
 #[inline]
-pub(crate) unsafe fn written_ring_slot() -> u32 {
+pub(crate) fn written_ring_slot() -> u32 {
     unsafe { pg::ring_slot() as u32 }
 }

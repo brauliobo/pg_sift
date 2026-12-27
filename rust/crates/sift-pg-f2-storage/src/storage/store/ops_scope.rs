@@ -532,115 +532,112 @@ pub unsafe extern "C" fn sift_rs_scope_key_summary_state(
     dirty_members: *mut c_int,
     dirty_lookup_pages: *mut f64,
 ) -> bool {
-    run_store(ptr::null_mut(), false, || {
-        let ks = unsafe { crate::guard::opt_slice(keys, nkeys.max(0) as usize) };
-        let mut syn = MaybeUninit::<CSiftScopePlanSynopsis>::zeroed();
-        // SAFETY: zero-initialized POD struct.
-        let syn_ref = unsafe { syn.assume_init_mut() };
-        if load_fresh_scope_synopsis(summary_oid, ord, syn_ref)? {
-            let mut pub_v = false;
-            for &k in ks {
-                if pg_synopsis_may_have_key(syn_ref, k)? {
-                    pub_v = true;
-                    break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        run_store(ptr::null_mut(), false, || {
+            let ks = crate::guard::opt_slice(keys, nkeys.max(0) as usize);
+            let mut syn = MaybeUninit::<CSiftScopePlanSynopsis>::zeroed();
+            let syn_ref = syn.assume_init_mut();
+            if load_fresh_scope_synopsis(summary_oid, ord, syn_ref)? {
+                let mut pub_v = false;
+                for &k in ks {
+                    if pg_synopsis_may_have_key(syn_ref, k)? {
+                        pub_v = true;
+                        break;
+                    }
                 }
-            }
-            // SAFETY: out pointers are writable.
-            unsafe {
+
                 published.write(pub_v);
                 dirty_members.write(0);
                 if !dirty_lookup_pages.is_null() {
                     dirty_lookup_pages.write(0.0);
                 }
+
+                return Ok(true);
             }
-            return Ok(true);
-        }
-        let stamp = scope_memo_stamp(nkeys)?;
-        if let Some((epoch, inval, cid)) = stamp {
-            let mk = memo_key(base_oid, summary_oid, ord, ks);
-            if let Some(v) =
-                SCOPE_MEMO.with(|m| m.borrow_mut().lookup_state(epoch, &mk, inval, cid))
-            {
-                // SAFETY: out pointers are writable.
-                unsafe {
+            let stamp = scope_memo_stamp(nkeys)?;
+            if let Some((epoch, inval, cid)) = stamp {
+                let mk = memo_key(base_oid, summary_oid, ord, ks);
+                if let Some(v) =
+                    SCOPE_MEMO.with(|m| m.borrow_mut().lookup_state(epoch, &mk, inval, cid))
+                {
                     published.write(v.published);
                     dirty_members.write(v.dirty_members);
                     if !dirty_lookup_pages.is_null() {
                         dirty_lookup_pages.write(v.dirty_lookup_pages);
                     }
+
+                    return Ok(v.ok);
                 }
-                return Ok(v.ok);
             }
-        }
-        let mut pub_v = false;
-        let mut dm_v: c_int = 0;
-        let mut pages_v = 0.0f64;
-        let ok = with_scope_meta(base_oid, summary_oid, ord, |owner, meta| {
-            let snap = pg_fresh_snap()?;
-            pub_v = false;
-            dm_v = 0;
-            pages_v = 0.0;
-            let res = (|| -> Result<bool, SiftError> {
-                for &k in ks {
-                    if pg_scope_l2_find(meta, k)?.is_some() {
-                        pub_v = true;
-                        break;
+            let mut pub_v = false;
+            let mut dm_v: c_int = 0;
+            let mut pages_v = 0.0f64;
+            let ok = with_scope_meta(base_oid, summary_oid, ord, |owner, meta| {
+                let snap = pg_fresh_snap()?;
+                pub_v = false;
+                dm_v = 0;
+                pages_v = 0.0;
+                let res = (|| -> Result<bool, SiftError> {
+                    for &k in ks {
+                        if pg_scope_l2_find(meta, k)?.is_some() {
+                            pub_v = true;
+                            break;
+                        }
                     }
-                }
-                if !snap.is_null() {
-                    let (ed_valid, ed_changed) = super::op_dispatch_meta::pair_edits(
-                        owner,
-                        meta.cast_mut(),
-                        snap,
-                        keys.cast_mut().cast(),
-                        ord,
-                        nkeys,
-                    )?;
-                    if !ed_valid {
-                        dm_v = -1;
-                    } else {
-                        dm_v = ed_changed as c_int;
-                        if dm_v > 0 && !dirty_lookup_pages.is_null() {
-                            let (th_joined, th_pages, th_rows, th_via) =
-                                super::op_dispatch_meta::join_stats(owner, ord)?;
-                            if th_joined {
-                                let ri_pages =
-                                    unsafe { super::types::sift_store_pages(owner.cast()) };
-                                pages_v = twohop_dirty_lookup_pages_cost(
-                                    ri_pages as f64,
-                                    th_pages,
-                                    th_rows,
-                                    th_via as f64,
-                                    dm_v,
-                                );
+                    if !snap.is_null() {
+                        let (ed_valid, ed_changed) = super::op_dispatch_meta::pair_edits(
+                            owner,
+                            meta.cast_mut(),
+                            snap,
+                            keys.cast_mut().cast(),
+                            ord,
+                            nkeys,
+                        )?;
+                        if !ed_valid {
+                            dm_v = -1;
+                        } else {
+                            dm_v = ed_changed as c_int;
+                            if dm_v > 0 && !dirty_lookup_pages.is_null() {
+                                let (th_joined, th_pages, th_rows, th_via) =
+                                    super::op_dispatch_meta::join_stats(owner, ord)?;
+                                if th_joined {
+                                    let ri_pages = super::types::sift_store_pages(owner.cast());
+                                    pages_v = twohop_dirty_lookup_pages_cost(
+                                        ri_pages as f64,
+                                        th_pages,
+                                        th_rows,
+                                        th_via as f64,
+                                        dm_v,
+                                    );
+                                }
                             }
                         }
                     }
+                    Ok(true)
+                })();
+                if !snap.is_null() {
+                    pg_unreg_snap(snap);
                 }
-                Ok(true)
-            })();
-            if !snap.is_null() {
-                pg_unreg_snap(snap);
-            }
-            res
-        })?;
-        // SAFETY: out pointers are writable.
-        unsafe {
+                res
+            })?;
+
             published.write(pub_v);
             dirty_members.write(dm_v);
             if !dirty_lookup_pages.is_null() {
                 dirty_lookup_pages.write(pages_v);
             }
-        }
-        if let Some((epoch, inval, cid)) = stamp {
-            let mk = memo_key(base_oid, summary_oid, ord, ks);
-            SCOPE_MEMO.with(|m| {
-                m.borrow_mut()
-                    .store_state(epoch, mk, inval, cid, ok, pub_v, dm_v, pages_v);
-            });
-        }
-        Ok(ok)
-    })
+
+            if let Some((epoch, inval, cid)) = stamp {
+                let mk = memo_key(base_oid, summary_oid, ord, ks);
+                SCOPE_MEMO.with(|m| {
+                    m.borrow_mut()
+                        .store_state(epoch, mk, inval, cid, ok, pub_v, dm_v, pages_v);
+                });
+            }
+            Ok(ok)
+        })
+    }
 }
 
 /// # Safety
@@ -653,37 +650,37 @@ pub unsafe extern "C" fn sift_rs_scope_route_share_est(
     nkeys: c_int,
     share_out: *mut f64,
 ) -> bool {
-    if nkeys <= 0 {
-        return false;
-    }
-    run_store(ptr::null_mut(), false, || {
-        let mut syn = MaybeUninit::<CSiftScopePlanSynopsis>::zeroed();
-        // SAFETY: zero-initialized POD struct.
-        let syn_ref = unsafe { syn.assume_init_mut() };
-        if !load_fresh_scope_synopsis(summary_oid, ord, syn_ref)? {
-            return Ok(false);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if nkeys <= 0 {
+            return false;
         }
-        if (syn_ref.flags & SIFT_SSYN_CLUSTERED) == 0 || syn_ref.total_granules == 0 {
-            return Ok(false);
-        }
-        let ks = unsafe { crate::guard::opt_slice(keys, nkeys as usize) };
-        let mut grans = 0u64;
-        for &k in ks {
-            let fk_p = pg_synopsis_find_key(syn_ref, k)?;
-            if !fk_p.is_null() {
-                // SAFETY: `fk_p` points to `CSiftScopePlanSynopsisKey`.
-                grans += u64::from(unsafe { (*fk_p).granule_count });
-            } else {
-                if pg_synopsis_may_have_key(syn_ref, k)? {
-                    return Ok(false);
+        run_store(ptr::null_mut(), false, || {
+            let mut syn = MaybeUninit::<CSiftScopePlanSynopsis>::zeroed();
+            let syn_ref = syn.assume_init_mut();
+            if !load_fresh_scope_synopsis(summary_oid, ord, syn_ref)? {
+                return Ok(false);
+            }
+            if (syn_ref.flags & SIFT_SSYN_CLUSTERED) == 0 || syn_ref.total_granules == 0 {
+                return Ok(false);
+            }
+            let ks = crate::guard::opt_slice(keys, nkeys as usize);
+            let mut grans = 0u64;
+            for &k in ks {
+                let fk_p = pg_synopsis_find_key(syn_ref, k)?;
+                if !fk_p.is_null() {
+                    grans += u64::from((*fk_p).granule_count);
+                } else {
+                    if pg_synopsis_may_have_key(syn_ref, k)? {
+                        return Ok(false);
+                    }
                 }
             }
-        }
-        let share = ((grans as f64) / (syn_ref.total_granules as f64)).min(1.0);
-        // SAFETY: `share_out` is writable.
-        unsafe { share_out.write(share) };
-        Ok(true)
-    })
+            let share = ((grans as f64) / (syn_ref.total_granules as f64)).min(1.0);
+            share_out.write(share);
+            Ok(true)
+        })
+    }
 }
 
 fn build_router_common(

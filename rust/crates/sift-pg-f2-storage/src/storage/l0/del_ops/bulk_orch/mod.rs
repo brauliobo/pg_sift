@@ -16,7 +16,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_free, sift_host_limit_get};
+use crate::c_host::sift_host_limit_get;
 use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
@@ -132,10 +132,11 @@ pub(super) unsafe fn del_entry_tail(
     e: &mut CSiftPartitionEntry,
     tv: &mut CPartTailViewBuf,
 ) -> Result<bool, SiftError> {
-    let mut found = false;
-    let mut eb = SiftErrBuf::zeroed();
-    check_st(
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut found = false;
+        let mut eb = SiftErrBuf::zeroed();
+        check_st(
             sift_r3_del_manifest_find_entry_try(
                 rel,
                 part_id,
@@ -143,25 +144,23 @@ pub(super) unsafe fn del_entry_tail(
                 core::ptr::from_mut(e).cast::<CPartitionEntryBuf>(),
                 &mut found,
                 &mut eb,
-            )
-        },
-        &eb,
-    )?;
-    if !found {
-        return Ok(false);
-    }
-    check_st(
-        unsafe {
+            ),
+            &eb,
+        )?;
+        if !found {
+            return Ok(false);
+        }
+        check_st(
             sift_r3_del_part_tail_read_try(
                 rel,
                 core::ptr::from_ref(e).cast::<CPartitionEntryBuf>(),
                 tv,
                 &mut eb,
-            )
-        },
-        &eb,
-    )?;
-    Ok(true)
+            ),
+            &eb,
+        )?;
+        Ok(true)
+    }
 }
 
 pub(super) struct PartLocateHit {
@@ -248,21 +247,23 @@ pub(super) unsafe fn write_merged_dv(
     guard: *mut c_void,
     outp: *mut CPartDesc,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    if *dv_gen_cur == *gen_end {
-        let mut g0 = 0u64;
-        check_st(
-            unsafe { sift_r3_bld_manifest_new_gen_try(rel, nwant as c_int, &mut g0, &mut eb) },
-            &eb,
-        )?;
-        *dv_gen_cur = g0;
-        *gen_end = g0 + nwant;
-    }
-    let dv_gen = *dv_gen_cur;
-    *dv_gen_cur += 1;
-    let mut bytes = ptr::null_mut();
-    let mut len = 0u32;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        if *dv_gen_cur == *gen_end {
+            let mut g0 = 0u64;
+            check_st(
+                sift_r3_bld_manifest_new_gen_try(rel, nwant as c_int, &mut g0, &mut eb),
+                &eb,
+            )?;
+            *dv_gen_cur = g0;
+            *gen_end = g0 + nwant;
+        }
+        let dv_gen = *dv_gen_cur;
+        *dv_gen_cur += 1;
+        let mut bytes = ptr::null_mut();
+        let mut len = 0u32;
+
         sift_r3_dv_image_merge(
             img,
             v,
@@ -273,21 +274,19 @@ pub(super) unsafe fn write_merged_dv(
             grows,
             &mut len,
             &mut bytes,
-        )
-    }?;
-    let stream = CDvStream {
-        dv_gen,
-        bytes,
-        len,
-        _pad: 0,
-    };
-    unsafe {
+        )?;
+        let stream = CDvStream {
+            dv_gen,
+            bytes,
+            len,
+            _pad: 0,
+        };
+
         *outp = *d;
         (*outp).dv_blk = INVALID_BLOCK_NUMBER;
-    }
-    let mut descs_arr = [outp];
-    check_st(
-        unsafe {
+
+        let mut descs_arr = [outp];
+        check_st(
             sift_r3_dv_write_streams_try(
                 rel,
                 part_id,
@@ -296,10 +295,10 @@ pub(super) unsafe fn write_merged_dv(
                 1,
                 guard,
                 &mut eb,
-            )
-        },
-        &eb,
-    )
+            ),
+            &eb,
+        )
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -410,10 +409,11 @@ unsafe fn stage_fold_pend(
     suffix_wait: u16,
     pend_head_out: &mut u32,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let mut blk = INVALID_BLOCK_NUMBER;
-    check_st(
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let mut blk = INVALID_BLOCK_NUMBER;
+        check_st(
             sift_r3_del_pend_settle_try(
                 rel,
                 part_id,
@@ -422,27 +422,23 @@ unsafe fn stage_fold_pend(
                 nsettle - nin_recs,
                 &mut blk,
                 &mut eb,
-            )
-        },
-        &eb,
-    )?;
-    ed.new_pend_del_blk = blk;
-    *pend_head_out = blk;
-    if nwaiting > 0 {
-        check_st(
-            unsafe {
-                sift_r3_del_pend_chain_try(
-                    rel, part_id, blk, waiting, nwaiting, wait, &mut blk, &mut eb,
-                )
-            },
+            ),
             &eb,
         )?;
         ed.new_pend_del_blk = blk;
         *pend_head_out = blk;
-    }
-    if nsuffix > 0 {
-        check_st(
-            unsafe {
+        if nwaiting > 0 {
+            check_st(
+                sift_r3_del_pend_chain_try(
+                    rel, part_id, blk, waiting, nwaiting, wait, &mut blk, &mut eb,
+                ),
+                &eb,
+            )?;
+            ed.new_pend_del_blk = blk;
+            *pend_head_out = blk;
+        }
+        if nsuffix > 0 {
+            check_st(
                 sift_r3_del_pend_chain_try(
                     rel,
                     part_id,
@@ -452,29 +448,28 @@ unsafe fn stage_fold_pend(
                     suffix_wait,
                     &mut blk,
                     &mut eb,
-                )
-            },
-            &eb,
-        )?;
-        ed.new_pend_del_blk = blk;
-        *pend_head_out = blk;
-    }
-    ed.set_pend_del = ed.new_pend_del_blk != tv.pd_head();
-    if ed.set_pend_del && ed.new_pend_del_blk != INVALID_BLOCK_NUMBER {
-        let mut pst = CChainStamp::default();
-        unsafe {
+                ),
+                &eb,
+            )?;
+            ed.new_pend_del_blk = blk;
+            *pend_head_out = blk;
+        }
+        ed.set_pend_del = ed.new_pend_del_blk != tv.pd_head();
+        if ed.set_pend_del && ed.new_pend_del_blk != INVALID_BLOCK_NUMBER {
+            let mut pst = CChainStamp::default();
+
             sift_r3_pend_del_stamp(
                 rel,
                 part_id,
                 ed.new_pend_del_blk,
                 SIFT_PD_CHAIN_ALL,
                 &mut pst,
-            )
-        }?;
-        ed.new_pend_del_pages = pst.pages;
-        ed.new_pend_del_recs = pst.count;
+            )?;
+            ed.new_pend_del_pages = pst.pages;
+            ed.new_pend_del_recs = pst.count;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 unsafe fn commit_edit_and_disarm(
@@ -661,67 +656,65 @@ pub(crate) unsafe fn del_bulk_range_orch(
     fold: bool,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> Result<c_int, SiftError> {
-    let nested = unsafe { sift_r3_del_part_lock_held(rel, part_id) };
-    let max_retries = unsafe {
-        sift_host_limit_get(c"del_lockfree_retries".as_ptr(), SIFT_DEL_LOCKFREE_RETRIES) as c_int
-    };
-    if n_in == 0 {
-        let mut entry: CSiftPartitionEntry = unsafe { zeroed() };
-        let mut tv = CPartTailViewBuf([0; 264]);
-        if unsafe { del_entry_tail(rel, part_id, key_lo, &mut entry, &mut tv)? }
-            && tv.pd_head() == INVALID_BLOCK_NUMBER
-        {
-            return Ok(0);
-        }
-    }
-
-    let mut eb = SiftErrBuf::zeroed();
-    let old = unsafe { sift_r3_mcxt_current() };
-    let mut mem = ptr::null_mut();
-    let mut root_cx = ptr::null_mut();
-    check_st(
-        unsafe {
-            sift_r3_del_mem_begin_try(c"f2_bulkdelete".as_ptr(), &mut mem, &mut root_cx, &mut eb)
-        },
-        &eb,
-    )?;
-    unsafe { sift_r3_mcxt_switch(root_cx) };
-    let _mem_guard = MemGuard { old, mem };
-
-    let mut resolved = 0;
-    if !nested && (n_in > 0 || fold) && !spec.is_null() {
-        let mut fell_back_l0 = false;
-        for attempt in 0..max_retries {
-            if attempt > 0 {
-                check_st(unsafe { sift_f2_pg_check_interrupts_try(&mut eb) }, &eb)?;
-                if n_in == 0
-                    && sift_r3_del_maint_step_active()
-                    && unsafe { sift_f2_pg_maint_step_budget_spent() }
-                {
-                    return Ok(0);
-                }
-            }
-            let mut probe: CSiftPartitionEntry = unsafe { zeroed() };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nested = sift_r3_del_part_lock_held(rel, part_id);
+        let max_retries =
+            sift_host_limit_get(c"del_lockfree_retries".as_ptr(), SIFT_DEL_LOCKFREE_RETRIES)
+                as c_int;
+        if n_in == 0 {
+            let mut entry: CSiftPartitionEntry = zeroed();
             let mut tv = CPartTailViewBuf([0; 264]);
-            if !key_hi.is_null()
-                && !unsafe { route_check(rel, part_id, key_lo, key_hi, &mut probe)? }
+            if del_entry_tail(rel, part_id, key_lo, &mut entry, &mut tv)?
+                && tv.pd_head() == INVALID_BLOCK_NUMBER
             {
-                return Ok(-1);
-            }
-            if !unsafe { del_entry_tail(rel, part_id, key_lo, &mut probe, &mut tv)? } {
-                return Ok(if !key_hi.is_null() { -1 } else { 0 });
-            }
-            if tv.l0_head() != INVALID_BLOCK_NUMBER {
-                fell_back_l0 = true;
-                break;
-            }
-            if n_in == 0 && tv.pd_head() == INVALID_BLOCK_NUMBER {
                 return Ok(0);
             }
-            let mut range_changed = false;
-            let ok = {
-                let _acx = unsafe { CxScopeGuard::enter(c"sift del bulk attempt".as_ptr())? };
-                unsafe {
+        }
+
+        let mut eb = SiftErrBuf::zeroed();
+        let old = sift_r3_mcxt_current();
+        let mut mem = ptr::null_mut();
+        let mut root_cx = ptr::null_mut();
+        check_st(
+            sift_r3_del_mem_begin_try(c"f2_bulkdelete".as_ptr(), &mut mem, &mut root_cx, &mut eb),
+            &eb,
+        )?;
+        sift_r3_mcxt_switch(root_cx);
+        let _mem_guard = MemGuard { old, mem };
+
+        let mut resolved = 0;
+        if !nested && (n_in > 0 || fold) && !spec.is_null() {
+            let mut fell_back_l0 = false;
+            for attempt in 0..max_retries {
+                if attempt > 0 {
+                    check_st(sift_f2_pg_check_interrupts_try(&mut eb), &eb)?;
+                    if n_in == 0
+                        && sift_r3_del_maint_step_active()
+                        && sift_f2_pg_maint_step_budget_spent()
+                    {
+                        return Ok(0);
+                    }
+                }
+                let mut probe: CSiftPartitionEntry = zeroed();
+                let mut tv = CPartTailViewBuf([0; 264]);
+                if !key_hi.is_null() && !route_check(rel, part_id, key_lo, key_hi, &mut probe)? {
+                    return Ok(-1);
+                }
+                if !del_entry_tail(rel, part_id, key_lo, &mut probe, &mut tv)? {
+                    return Ok(if !key_hi.is_null() { -1 } else { 0 });
+                }
+                if tv.l0_head() != INVALID_BLOCK_NUMBER {
+                    fell_back_l0 = true;
+                    break;
+                }
+                if n_in == 0 && tv.pd_head() == INVALID_BLOCK_NUMBER {
+                    return Ok(0);
+                }
+                let mut range_changed = false;
+                let ok = {
+                    let _acx = CxScopeGuard::enter(c"sift del bulk attempt".as_ptr())?;
+
                     lf::lf_attempt(
                         rel,
                         part_id,
@@ -734,26 +727,25 @@ pub(crate) unsafe fn del_bulk_range_orch(
                         &mut resolved,
                         &mut range_changed,
                     )?
+                };
+                if range_changed {
+                    return Ok(-1);
                 }
-            };
-            if range_changed {
-                return Ok(-1);
+                if ok {
+                    return Ok(resolved);
+                }
             }
-            if ok {
-                return Ok(resolved);
+            if !fell_back_l0 && n_in == 0 && sift_r3_del_maint_step_active() {
+                return Ok(0);
             }
         }
-        if !fell_back_l0 && n_in == 0 && sift_r3_del_maint_step_active() {
-            return Ok(0);
-        }
-    }
 
-    for tries in 0..=max_retries {
-        let mut flush = INVALID_BLOCK_NUMBER;
-        let allow_flush = !nested && key_hi.is_null() && tries < max_retries;
-        resolved = {
-            let _lcx = unsafe { CxScopeGuard::enter(c"sift del bulk locked".as_ptr())? };
-            unsafe {
+        for tries in 0..=max_retries {
+            let mut flush = INVALID_BLOCK_NUMBER;
+            let allow_flush = !nested && key_hi.is_null() && tries < max_retries;
+            resolved = {
+                let _lcx = CxScopeGuard::enter(c"sift del bulk locked".as_ptr())?;
+
                 locked::del_bulk_locked(
                     rel,
                     part_id,
@@ -766,17 +758,17 @@ pub(crate) unsafe fn del_bulk_range_orch(
                     mem,
                     allow_flush.then_some(&mut flush),
                 )?
+            };
+            if resolved < 0
+                || flush == INVALID_BLOCK_NUMBER
+                || (n_in == 0 && sift_f2_pg_maint_step_budget_spent())
+            {
+                break;
             }
-        };
-        if resolved < 0
-            || flush == INVALID_BLOCK_NUMBER
-            || (n_in == 0 && unsafe { sift_f2_pg_maint_step_budget_spent() })
-        {
-            break;
+            let mut flushed_ign = false;
+            sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, flush, &mut flushed_ign)?;
         }
-        let mut flushed_ign = false;
-        unsafe { sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, flush, &mut flushed_ign) }?;
-    }
 
-    Ok(resolved)
+        Ok(resolved)
+    }
 }

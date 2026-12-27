@@ -148,52 +148,49 @@ unsafe fn put_nan(
     a: &CSiftVec,
     m: *const u64,
 ) {
-    if a.nan.is_null() && (m.is_null() || c.regs[dst].nan.is_null()) {
-        if m.is_null() {
-            c.regs[dst].nan = ptr::null();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if a.nan.is_null() && (m.is_null() || c.regs[dst].nan.is_null()) {
+            if m.is_null() {
+                c.regs[dst].nan = ptr::null();
+            }
+            return;
         }
-        return;
+        let d_copy = c.regs[dst];
+        for w in 0..nw {
+            let an = nword(nw, tail, a, w);
+            c.nan[dst][w] = if m.is_null() {
+                an
+            } else {
+                let dn = nword(nw, tail, &d_copy, w);
+                let mw = *m.add(w);
+                (dn & !mw) | (an & mw)
+            };
+        }
+        c.regs[dst].nan = c.nan[dst].as_ptr();
     }
-    let d_copy = c.regs[dst];
-    for w in 0..nw {
-        // SAFETY: reads `a` NaN word.
-        let an = unsafe { nword(nw, tail, a, w) };
-        c.nan[dst][w] = if m.is_null() {
-            an
-        } else {
-            // SAFETY: reads `d` NaN word.
-            let dn = unsafe { nword(nw, tail, &d_copy, w) };
-            // SAFETY: `m` has `nw` readable words.
-            let mw = unsafe { *m.add(w) };
-            (dn & !mw) | (an & mw)
-        };
-    }
-    c.regs[dst].nan = c.nan[dst].as_ptr();
 }
 
-unsafe fn alloc_bufs(c: &mut CSiftVexprCtx, reg_bytes: usize) -> Result<(), SiftError> {
-    // SAFETY: allocates 64-byte aligned zeroed register buffers in `c.cxt`.
-    let bufs = unsafe { allocate(c.cxt, reg_bytes * SIFT_VEXPR_MAX_REGS, 64, true) }?.cast::<u8>();
-    // SAFETY: allocates 64-byte aligned zeroed scratch buffer in `c.cxt`.
-    let scratch = match unsafe { allocate(c.cxt, reg_bytes, 64, true) } {
-        Ok(p) => p.cast::<u8>(),
-        Err(st) => {
-            // SAFETY: frees `bufs` on failure.
-            unsafe { sift_host_free(bufs) };
-            return Err(st);
-        }
-    };
-    if !c.bufs.is_null() {
-        // SAFETY: frees old buffers.
-        unsafe {
+fn alloc_bufs(c: &mut CSiftVexprCtx, reg_bytes: usize) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let bufs = allocate(c.cxt, reg_bytes * SIFT_VEXPR_MAX_REGS, 64, true)?.cast::<u8>();
+        let scratch = match allocate(c.cxt, reg_bytes, 64, true) {
+            Ok(p) => p.cast::<u8>(),
+            Err(st) => {
+                sift_host_free(bufs);
+                return Err(st);
+            }
+        };
+        if !c.bufs.is_null() {
             sift_host_free(c.bufs);
             sift_host_free(c.scratch);
         }
+        c.bufs = bufs;
+        c.scratch = scratch;
+        c.reg_bytes = reg_bytes;
+        Ok(())
     }
-    c.bufs = bufs;
-    c.scratch = scratch;
-    c.reg_bytes = reg_bytes;
-    Ok(())
 }
 
 /// Allocates a new `SiftVexprCtx` in `cxt`.
@@ -251,7 +248,7 @@ pub(super) unsafe fn begin(
     n: u16,
 ) -> Result<CSiftVexprRun, SiftError> {
     if prog.wide && ctx.reg_bytes < REG_BYTES_WIDE {
-        unsafe { alloc_bufs(ctx, REG_BYTES_WIDE)? };
+        alloc_bufs(ctx, REG_BYTES_WIDE)?;
     }
     let nw = usize::from(n).div_ceil(64);
     let tail = if n == 0 {
@@ -286,18 +283,15 @@ pub unsafe extern "C" fn sift_rs_vexpr_cmp_finish(
     op: *const CSiftVecOp,
     run: *const CSiftVexprRun,
 ) {
-    // SAFETY: `c` is valid.
-    // SAFETY: `op` is valid.
-    // SAFETY: `run` is valid.
-    let (ctx, o, r) = unsafe { (&mut *c, &*op, &*run) };
-    let a = ctx.regs[o.a as usize];
-    let bk = (o.flags & VOP_FLAG_CONST_B) != 0;
-    let b = if bk { a } else { ctx.regs[o.b as usize] };
-    let m = &mut ctx.m[o.dst as usize];
-    for w in 0..r.nw {
-        // SAFETY: reads valid/nan words for `a` and `b`.
-        let (av, bv, an, bn) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (ctx, o, r) = (&mut *c, &*op, &*run);
+        let a = ctx.regs[o.a as usize];
+        let bk = (o.flags & VOP_FLAG_CONST_B) != 0;
+        let b = if bk { a } else { ctx.regs[o.b as usize] };
+        let m = &mut ctx.m[o.dst as usize];
+        for w in 0..r.nw {
+            let (av, bv, an, bn) = (
                 vword(r.nw, r.tail, &a, w),
                 if bk {
                     u64::MAX
@@ -306,16 +300,16 @@ pub unsafe extern "C" fn sift_rs_vexpr_cmp_finish(
                 },
                 nword(r.nw, r.tail, &a, w),
                 if bk { 0 } else { nword(r.nw, r.tail, &b, w) },
-            )
-        };
-        let known = av & bv;
-        let nan = (an & (bv | bn)) | (bn & (av | an));
-        m.k[w] = known | nan;
-        m.v[w] = (m.v[w] & known) | (nan_cmp(o.aux, an, bn) & nan);
-        if (o.flags & VOP_FLAG_DISTINCT) != 0 {
-            let ow = ones(r.nw, r.tail, w);
-            m.v[w] = ((av | an) | (bv | bn)) & !m.v[w] & ow;
-            m.k[w] = ow;
+            );
+            let known = av & bv;
+            let nan = (an & (bv | bn)) | (bn & (av | an));
+            m.k[w] = known | nan;
+            m.v[w] = (m.v[w] & known) | (nan_cmp(o.aux, an, bn) & nan);
+            if (o.flags & VOP_FLAG_DISTINCT) != 0 {
+                let ow = ones(r.nw, r.tail, w);
+                m.v[w] = ((av | an) | (bv | bn)) & !m.v[w] & ow;
+                m.k[w] = ow;
+            }
         }
     }
 }
@@ -331,44 +325,40 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
     input: *const CSiftVexprIn,
     run: *mut CSiftVexprRun,
 ) -> u32 {
-    // SAFETY: `c` is valid.
-    // SAFETY: `prog` is valid.
-    // SAFETY: `input` is valid.
-    // SAFETY: `run` is valid.
-    let (ctx, p, inp, r) = unsafe { (&mut *c, &*prog, &*input, &mut *run) };
-    let (n, n_usize, nw, tail) = (r.n, usize::from(r.n), r.nw, r.tail);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (ctx, p, inp, r) = (&mut *c, &*prog, &*input, &mut *run);
+        let (n, n_usize, nw, tail) = (r.n, usize::from(r.n), r.nw, r.tail);
 
-    while r.pc < p.n_ops {
-        let op = &p.ops[r.pc as usize];
-        r.pc += 1;
-        let (dst, oa, ob, oc, act) = (
-            op.dst as usize,
-            op.a as usize,
-            op.b as usize,
-            op.c as usize,
-            op.act as usize,
-        );
-        let (ty, ty_to) = (u32::from(op.r#type), u32::from(op.type_to));
+        while r.pc < p.n_ops {
+            let op = &p.ops[r.pc as usize];
+            r.pc += 1;
+            let (dst, oa, ob, oc, act) = (
+                op.dst as usize,
+                op.a as usize,
+                op.b as usize,
+                op.c as usize,
+                op.act as usize,
+            );
+            let (ty, ty_to) = (u32::from(op.r#type), u32::from(op.type_to));
 
-        match op.op {
-            VOP_LOAD_COL => {
-                // SAFETY: `inp.cols` covers `op.aux`.
-                let src = unsafe { *inp.cols.add(op.aux as usize) };
-                if ty == SVEC_STRVIEW && (src.r#type == SVEC_DICT32 || !src.dict.is_null()) {
-                    own_reg(ctx, dst, SVEC_STRVIEW, 0, n);
-                    r.src_a = src;
-                    return VX_ACT_EXT_LOAD_STR_COL;
+            match op.op {
+                VOP_LOAD_COL => {
+                    let src = *inp.cols.add(op.aux as usize);
+                    if ty == SVEC_STRVIEW && (src.r#type == SVEC_DICT32 || !src.dict.is_null()) {
+                        own_reg(ctx, dst, SVEC_STRVIEW, 0, n);
+                        r.src_a = src;
+                        return VX_ACT_EXT_LOAD_STR_COL;
+                    }
+                    ctx.regs[dst] = src;
+                    ctx.own[dst] = false;
                 }
-                ctx.regs[dst] = src;
-                ctx.own[dst] = false;
-            }
-            VOP_LOAD_CONST => {
-                let d_ptr = own_reg(ctx, dst, ty, op.scale, n);
-                if ty == SVEC_STRVIEW {
-                    return VX_ACT_EXT_LOAD_STR_CONST;
-                }
-                // SAFETY: fills constant lanes in `d_ptr`.
-                unsafe {
+                VOP_LOAD_CONST => {
+                    let d_ptr = own_reg(ctx, dst, ty, op.scale, n);
+                    if ty == SVEC_STRVIEW {
+                        return VX_ACT_EXT_LOAD_STR_CONST;
+                    }
+
                     (*d_ptr).all_valid = true;
                     (*d_ptr).valid = ptr::null_mut();
                     match ty {
@@ -390,19 +380,17 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
                             .fill(op.imm.imm_f64),
                     }
                 }
-            }
-            VOP_LOAD_NULL | VOP_INIT_NULL => {
-                own_reg(ctx, dst, ty, op.scale, n);
-                ctx.valid[dst].fill(0);
-            }
-            VOP_COPY => {
-                if dst == oa && ctx.own[dst] {
-                    continue;
+                VOP_LOAD_NULL | VOP_INIT_NULL => {
+                    own_reg(ctx, dst, ty, op.scale, n);
+                    ctx.valid[dst].fill(0);
                 }
-                let a = ctx.regs[oa];
-                let d_ptr = own_reg(ctx, dst, ty, op.scale, n);
-                // SAFETY: copies register bytes and validity into owned `dst`.
-                unsafe {
+                VOP_COPY => {
+                    if dst == oa && ctx.own[dst] {
+                        continue;
+                    }
+                    let a = ctx.regs[oa];
+                    let d_ptr = own_reg(ctx, dst, ty, op.scale, n);
+
                     ptr::copy_nonoverlapping(
                         a.data.cast::<u8>(),
                         (*d_ptr).data.cast::<u8>(),
@@ -418,35 +406,31 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
                     }
                     put_nan(ctx, nw, tail, dst, &a, ptr::null());
                 }
-            }
-            VOP_BLEND => {
-                let s = ctx.regs[oa];
-                let m_bits = ctx.m[oc].v;
-                // SAFETY: blends NaN bitmap under `m_bits`.
-                unsafe { put_nan(ctx, nw, tail, dst, &s, m_bits.as_ptr()) };
-                if ctx.regs[dst].all_valid {
-                    ctx.regs[dst].valid = ctx.valid[dst].as_mut_ptr();
-                    for w in 0..nw {
-                        ctx.valid[dst][w] = ones(nw, tail, w);
-                    }
-                    ctx.regs[dst].all_valid = false;
-                }
-                for (w, &mw) in m_bits.iter().enumerate().take(nw) {
-                    // SAFETY: reads `s` valid word.
-                    let sv = unsafe { vword(nw, tail, &s, w) };
-                    ctx.valid[dst][w] = (ctx.valid[dst][w] & !mw) | (sv & mw);
-                }
-                let (d_data, s_data) = (ctx.regs[dst].data, s.data);
-                for (w, &mw) in m_bits.iter().enumerate().take(nw) {
-                    let mut bits = mw;
-                    while bits != 0 {
-                        let idx = 64 * w + bits.trailing_zeros() as usize;
-                        bits &= bits - 1;
-                        if idx >= n_usize {
-                            break;
+                VOP_BLEND => {
+                    let s = ctx.regs[oa];
+                    let m_bits = ctx.m[oc].v;
+                    put_nan(ctx, nw, tail, dst, &s, m_bits.as_ptr());
+                    if ctx.regs[dst].all_valid {
+                        ctx.regs[dst].valid = ctx.valid[dst].as_mut_ptr();
+                        for w in 0..nw {
+                            ctx.valid[dst][w] = ones(nw, tail, w);
                         }
-                        // SAFETY: blends element `idx` from `s_data` into `d_data`.
-                        unsafe {
+                        ctx.regs[dst].all_valid = false;
+                    }
+                    for (w, &mw) in m_bits.iter().enumerate().take(nw) {
+                        let sv = vword(nw, tail, &s, w);
+                        ctx.valid[dst][w] = (ctx.valid[dst][w] & !mw) | (sv & mw);
+                    }
+                    let (d_data, s_data) = (ctx.regs[dst].data, s.data);
+                    for (w, &mw) in m_bits.iter().enumerate().take(nw) {
+                        let mut bits = mw;
+                        while bits != 0 {
+                            let idx = 64 * w + bits.trailing_zeros() as usize;
+                            bits &= bits - 1;
+                            if idx >= n_usize {
+                                break;
+                            }
+
                             if ty == SVEC_I32 {
                                 *d_data.cast::<i32>().add(idx) = *s_data.cast::<i32>().add(idx);
                             } else if ty == SVEC_NUM128 || ty == SVEC_STRVIEW {
@@ -458,67 +442,54 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
                         }
                     }
                 }
-            }
-            VOP_CAST => {
-                let a = ctx.regs[oa];
-                let to_datum = ty_to == SVEC_DATUM;
-                let nan_valid = to_datum || ty_to == SVEC_F64;
-                let d_ptr = own_reg(ctx, dst, ty_to, op.scale, n);
-                for w in 0..nw {
-                    // SAFETY: combines valid and optional NaN words of `a`.
-                    let vw = unsafe { vword(nw, tail, &a, w) };
-                    let nw_b = if nan_valid {
-                        // SAFETY: reads NaN word of `a`.
-                        unsafe { nword(nw, tail, &a, w) }
-                    } else {
-                        0
+                VOP_CAST => {
+                    let a = ctx.regs[oa];
+                    let to_datum = ty_to == SVEC_DATUM;
+                    let nan_valid = to_datum || ty_to == SVEC_F64;
+                    let d_ptr = own_reg(ctx, dst, ty_to, op.scale, n);
+                    for w in 0..nw {
+                        let vw = vword(nw, tail, &a, w);
+                        let nw_b = if nan_valid { nword(nw, tail, &a, w) } else { 0 };
+                        ctx.valid[dst][w] = vw | nw_b;
+                    }
+                    let all_v = a.all_valid && (!nan_valid || a.nan.is_null());
+                    let src = {
+                        (*d_ptr).all_valid = all_v;
+                        if all_v {
+                            (*d_ptr).valid = ptr::null_mut();
+                        }
+                        if ty_to == SVEC_NUM128 {
+                            (*d_ptr).nan = a.nan;
+                        }
+                        source_of(
+                            ctx.scratch,
+                            a.data,
+                            (*d_ptr).data,
+                            n,
+                            esize(ty),
+                            esize(ty_to),
+                        )
                     };
-                    ctx.valid[dst][w] = vw | nw_b;
-                }
-                let all_v = a.all_valid && (!nan_valid || a.nan.is_null());
-                // SAFETY: updates `d_ptr` metadata and copies to scratch if widening in place.
-                let src = unsafe {
-                    (*d_ptr).all_valid = all_v;
-                    if all_v {
-                        (*d_ptr).valid = ptr::null_mut();
+                    if to_datum {
+                        let act_v = ctx.m[act].v;
+                        for (w, &aw) in act_v.iter().enumerate().take(nw) {
+                            let present = vword(nw, tail, &a, w) | nword(nw, tail, &a, w);
+                            r.chk[w] = aw & present;
+                        }
+                        r.src_a = a;
+                        r.src_a.data = src.cast_mut();
+                        return VX_ACT_EXT_CAST_DATUM;
                     }
-                    if ty_to == SVEC_NUM128 {
-                        (*d_ptr).nan = a.nan;
-                    }
-                    source_of(
-                        ctx.scratch,
-                        a.data,
-                        (*d_ptr).data,
-                        n,
-                        esize(ty),
-                        esize(ty_to),
-                    )
-                };
-                if to_datum {
-                    let act_v = ctx.m[act].v;
-                    for (w, &aw) in act_v.iter().enumerate().take(nw) {
-                        // SAFETY: reads `a` valid and NaN words.
-                        let present = unsafe { vword(nw, tail, &a, w) | nword(nw, tail, &a, w) };
-                        r.chk[w] = aw & present;
-                    }
-                    r.src_a = a;
-                    r.src_a.data = src.cast_mut();
-                    return VX_ACT_EXT_CAST_DATUM;
+
+                    exec_cast_values(ty, ty_to, src, (*d_ptr).data, &a, op.aux, n_usize, nw, tail);
                 }
-                // SAFETY: executes numeric/int/float cast.
-                unsafe {
-                    exec_cast_values(ty, ty_to, src, (*d_ptr).data, &a, op.aux, n_usize, nw, tail)
-                };
-            }
-            VOP_RESCALE => {
-                let a = ctx.regs[oa];
-                let d_ptr = own_reg(ctx, dst, ty, op.scale, n);
-                for w in 0..nw {
-                    // SAFETY: copies valid words.
-                    ctx.valid[dst][w] = unsafe { vword(nw, tail, &a, w) };
-                }
-                // SAFETY: updates `d_ptr` metadata and rescales values.
-                unsafe {
+                VOP_RESCALE => {
+                    let a = ctx.regs[oa];
+                    let d_ptr = own_reg(ctx, dst, ty, op.scale, n);
+                    for w in 0..nw {
+                        ctx.valid[dst][w] = vword(nw, tail, &a, w);
+                    }
+
                     (*d_ptr).all_valid = a.all_valid;
                     if a.all_valid {
                         (*d_ptr).valid = ptr::null_mut();
@@ -540,64 +511,56 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
                         }
                     }
                 }
-            }
-            VOP_ADD | VOP_SUB | VOP_MUL | VOP_DIV | VOP_MOD | VOP_NEG | VOP_ABS => {
-                let a = ctx.regs[oa];
-                let bk = (op.flags & VOP_FLAG_CONST_B) != 0;
-                let b = if bk { a } else { ctx.regs[ob] };
-                let unary = op.op == VOP_NEG || op.op == VOP_ABS;
-                let all_v = a.all_valid && (bk || unary || b.all_valid);
-                let act_v = ctx.m[act].v;
-                let d_ptr = own_reg(ctx, dst, ty, op.scale, n);
-                if !a.nan.is_null() || (!bk && !unary && !b.nan.is_null()) {
-                    for w in 0..nw {
-                        // SAFETY: propagates NaN masks for binary/unary arithmetic.
-                        ctx.nan[dst][w] = unsafe {
-                            let an = nword(nw, tail, &a, w);
-                            if bk || unary {
-                                an
-                            } else {
-                                let bn = nword(nw, tail, &b, w);
-                                (an | bn)
-                                    & (vword(nw, tail, &a, w) | an)
-                                    & (vword(nw, tail, &b, w) | bn)
-                            }
-                        };
+                VOP_ADD | VOP_SUB | VOP_MUL | VOP_DIV | VOP_MOD | VOP_NEG | VOP_ABS => {
+                    let a = ctx.regs[oa];
+                    let bk = (op.flags & VOP_FLAG_CONST_B) != 0;
+                    let b = if bk { a } else { ctx.regs[ob] };
+                    let unary = op.op == VOP_NEG || op.op == VOP_ABS;
+                    let all_v = a.all_valid && (bk || unary || b.all_valid);
+                    let act_v = ctx.m[act].v;
+                    let d_ptr = own_reg(ctx, dst, ty, op.scale, n);
+                    if !a.nan.is_null() || (!bk && !unary && !b.nan.is_null()) {
+                        for w in 0..nw {
+                            ctx.nan[dst][w] = {
+                                let an = nword(nw, tail, &a, w);
+                                if bk || unary {
+                                    an
+                                } else {
+                                    let bn = nword(nw, tail, &b, w);
+                                    (an | bn)
+                                        & (vword(nw, tail, &a, w) | an)
+                                        & (vword(nw, tail, &b, w) | bn)
+                                }
+                            };
+                        }
+                        (*d_ptr).nan = ctx.nan[dst].as_ptr();
                     }
-                    // SAFETY: sets `d_ptr.nan`.
-                    unsafe { (*d_ptr).nan = ctx.nan[dst].as_ptr() };
-                }
-                for (w, &aw) in act_v.iter().enumerate().take(nw) {
-                    // SAFETY: computes combined valid word.
-                    let res = unsafe {
-                        vword(nw, tail, &a, w)
+                    for (w, &aw) in act_v.iter().enumerate().take(nw) {
+                        let res = vword(nw, tail, &a, w)
                             & if bk || unary {
                                 u64::MAX
                             } else {
                                 vword(nw, tail, &b, w)
-                            }
-                    };
-                    if !all_v {
-                        ctx.valid[dst][w] = res;
+                            };
+                        if !all_v {
+                            ctx.valid[dst][w] = res;
+                        }
+                        r.chk[w] = aw & res;
                     }
-                    r.chk[w] = aw & res;
-                }
-                // SAFETY: updates `all_valid` / `valid` on `d_ptr`.
-                unsafe {
+
                     (*d_ptr).all_valid = all_v;
                     if all_v {
                         (*d_ptr).valid = ptr::null_mut();
                     }
-                }
-                match ty {
-                    SVEC_I32 => {
-                        if (op.flags & VOP_FLAG_INT2) != 0 {
-                            r.src_a = a;
-                            r.src_b = b;
-                            return VX_ACT_EXT_ARITH_I16;
-                        }
-                        // SAFETY: runs Rust `i32` arithmetic kernel.
-                        unsafe {
+
+                    match ty {
+                        SVEC_I32 => {
+                            if (op.flags & VOP_FLAG_INT2) != 0 {
+                                r.src_a = a;
+                                r.src_b = b;
+                                return VX_ACT_EXT_ARITH_I16;
+                            }
+
                             exec_arith_i32(
                                 op.op,
                                 (*d_ptr).data,
@@ -610,10 +573,7 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
                                 &mut r.fail,
                             );
                         }
-                    }
-                    SVEC_I64 | SVEC_NUM64 => {
-                        // SAFETY: runs Rust `i64` arithmetic kernel.
-                        unsafe {
+                        SVEC_I64 | SVEC_NUM64 => {
                             exec_arith_i64(
                                 op.op,
                                 (*d_ptr).data,
@@ -626,10 +586,7 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
                                 &mut r.fail,
                             );
                         }
-                    }
-                    SVEC_NUM128 => {
-                        // SAFETY: runs 128-bit arithmetic.
-                        unsafe {
+                        SVEC_NUM128 => {
                             exec_arith_i128(
                                 op.op,
                                 (*d_ptr).data,
@@ -640,20 +597,18 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
                                 n_usize,
                             );
                         }
-                    }
-                    SVEC_DATUM => {
-                        r.src_a = a;
-                        r.src_b = b;
-                        return VX_ACT_EXT_NUM_ARITH;
-                    }
-                    _ => {
-                        if (op.flags & VOP_FLAG_FLOAT4) != 0 && !unary {
+                        SVEC_DATUM => {
                             r.src_a = a;
                             r.src_b = b;
-                            return VX_ACT_EXT_ARITH_F32;
+                            return VX_ACT_EXT_NUM_ARITH;
                         }
-                        // SAFETY: runs Rust `f64` arithmetic kernel.
-                        unsafe {
+                        _ => {
+                            if (op.flags & VOP_FLAG_FLOAT4) != 0 && !unary {
+                                r.src_a = a;
+                                r.src_b = b;
+                                return VX_ACT_EXT_ARITH_F32;
+                            }
+
                             exec_arith_f64(
                                 op.op,
                                 (*d_ptr).data,
@@ -668,218 +623,201 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
                         }
                     }
                 }
-            }
-            VOP_CMP => {
-                let a = ctx.regs[oa];
-                let bk = (op.flags & VOP_FLAG_CONST_B) != 0;
-                let b = if bk { a } else { ctx.regs[ob] };
-                if ty == SVEC_DATUM {
-                    return VX_ACT_EXT_CMP_NUM;
+                VOP_CMP => {
+                    let a = ctx.regs[oa];
+                    let bk = (op.flags & VOP_FLAG_CONST_B) != 0;
+                    let b = if bk { a } else { ctx.regs[ob] };
+                    if ty == SVEC_DATUM {
+                        return VX_ACT_EXT_CMP_NUM;
+                    }
+                    if ty == SVEC_STRVIEW {
+                        return VX_ACT_EXT_CMP_STR;
+                    }
+                    exec_cmp_vec(ty, op.aux, &a, &b, bk, op, n_usize, &mut ctx.m[dst].v);
+                    sift_rs_vexpr_cmp_finish(ctx, op, r);
                 }
-                if ty == SVEC_STRVIEW {
-                    return VX_ACT_EXT_CMP_STR;
-                }
-                // SAFETY: runs comparison into `ctx.m[dst].v`.
-                unsafe { exec_cmp_vec(ty, op.aux, &a, &b, bk, op, n_usize, &mut ctx.m[dst].v) };
-                // SAFETY: finalizes 3VL/NaN/DISTINCT bits.
-                unsafe { sift_rs_vexpr_cmp_finish(ctx, op, r) };
-            }
-            VOP_IN => {
-                // SAFETY: `op.imm.set` is a valid `CSiftInSet *`.
-                let set = unsafe { &*op.imm.set.cast::<CSiftInSet>() };
-                let in_v = ctx.regs[oa];
-                let act_v = ctx.m[act].v;
-                let neg = (op.flags & VOP_FLAG_NOT_IN) != 0;
-                for (w, &aw) in act_v.iter().enumerate().take(nw) {
-                    // SAFETY: reads `in_v` valid and NaN words.
-                    let (valid, nan_w) = unsafe {
-                        (
+                VOP_IN => {
+                    let set = &*op.imm.set.cast::<CSiftInSet>();
+                    let in_v = ctx.regs[oa];
+                    let act_v = ctx.m[act].v;
+                    let neg = (op.flags & VOP_FLAG_NOT_IN) != 0;
+                    for (w, &aw) in act_v.iter().enumerate().take(nw) {
+                        let (valid, nan_w) = (
                             aw & vword(nw, tail, &in_v, w),
                             aw & nword(nw, tail, &in_v, w),
-                        )
-                    };
-                    if set.empty {
-                        ctx.m[dst].k[w] = aw;
-                        ctx.m[dst].v[w] = if neg { aw } else { 0 };
-                        continue;
-                    }
-                    let mut hit = if set.has_nan { nan_w } else { 0 };
-                    let mut rows = valid;
-                    while rows != 0 {
-                        let bit = rows.trailing_zeros();
-                        rows &= rows - 1;
-                        // SAFETY: probes `set` at row `64*w + bit`.
-                        if unsafe { sift_in_set_has_row(set, &in_v, (64 * w as u32) + bit) } {
-                            hit |= 1u64 << bit;
+                        );
+                        if set.empty {
+                            ctx.m[dst].k[w] = aw;
+                            ctx.m[dst].v[w] = if neg { aw } else { 0 };
+                            continue;
                         }
+                        let mut hit = if set.has_nan { nan_w } else { 0 };
+                        let mut rows = valid;
+                        while rows != 0 {
+                            let bit = rows.trailing_zeros();
+                            rows &= rows - 1;
+                            if sift_in_set_has_row(set, &in_v, (64 * w as u32) + bit) {
+                                hit |= 1u64 << bit;
+                            }
+                        }
+                        let k = if set.has_null { hit } else { valid | nan_w };
+                        ctx.m[dst].k[w] = k;
+                        ctx.m[dst].v[w] = if neg { k & !hit } else { hit };
                     }
-                    let k = if set.has_null { hit } else { valid | nan_w };
-                    ctx.m[dst].k[w] = k;
-                    ctx.m[dst].v[w] = if neg { k & !hit } else { hit };
                 }
-            }
-            VOP_IS_NULL | VOP_MASK_IN | VOP_MASK_CONST => {
-                for w in 0..nw {
-                    let ow = ones(nw, tail, w);
-                    if op.op == VOP_MASK_CONST {
-                        ctx.m[dst].v[w] = if op.aux > 0 { ow } else { 0 };
-                        ctx.m[dst].k[w] = if op.aux >= 0 { ow } else { 0 };
-                    } else if op.op == VOP_MASK_IN {
-                        // SAFETY: reads mask input `inp.masks[op.aux]`.
-                        unsafe {
-                            let minp = &*inp.masks.add(op.aux as usize);
-                            let known = (if minp.valid.is_null() {
-                                u64::MAX
-                            } else {
-                                *minp.valid.add(w)
-                            }) & ow;
-                            ctx.m[dst].k[w] = known;
-                            ctx.m[dst].v[w] = *minp.bits.add(w) & known;
+                VOP_IS_NULL | VOP_MASK_IN | VOP_MASK_CONST => {
+                    for w in 0..nw {
+                        let ow = ones(nw, tail, w);
+                        if op.op == VOP_MASK_CONST {
+                            ctx.m[dst].v[w] = if op.aux > 0 { ow } else { 0 };
+                            ctx.m[dst].k[w] = if op.aux >= 0 { ow } else { 0 };
+                        } else if op.op == VOP_MASK_IN {
+                            {
+                                let minp = &*inp.masks.add(op.aux as usize);
+                                let known = (if minp.valid.is_null() {
+                                    u64::MAX
+                                } else {
+                                    *minp.valid.add(w)
+                                }) & ow;
+                                ctx.m[dst].k[w] = known;
+                                ctx.m[dst].v[w] = *minp.bits.add(w) & known;
+                            }
+                        } else {
+                            let reg = ctx.regs[oa];
+                            let valid = vword(nw, tail, &reg, w) | nword(nw, tail, &reg, w);
+                            ctx.m[dst].v[w] = if op.aux != 0 { valid } else { ow & !valid };
+                            ctx.m[dst].k[w] = ow;
                         }
-                    } else {
-                        let reg = ctx.regs[oa];
-                        // SAFETY: reads `reg` valid and NaN words.
-                        let valid = unsafe { vword(nw, tail, &reg, w) | nword(nw, tail, &reg, w) };
-                        ctx.m[dst].v[w] = if op.aux != 0 { valid } else { ow & !valid };
+                    }
+                }
+                VOP_MASK_CMP | VOP_MASK_AND | VOP_MASK_OR | VOP_MASK_NOT => {
+                    let (a, b) = (
+                        ctx.m[oa],
+                        if op.op == VOP_MASK_NOT {
+                            ctx.m[oa]
+                        } else {
+                            ctx.m[ob]
+                        },
+                    );
+                    for w in 0..nw {
+                        match op.op {
+                            VOP_MASK_AND => {
+                                let v = a.v[w] & b.v[w];
+                                ctx.m[dst].v[w] = v;
+                                ctx.m[dst].k[w] = v | (a.k[w] & !a.v[w]) | (b.k[w] & !b.v[w]);
+                            }
+                            VOP_MASK_OR => {
+                                let v = a.v[w] | b.v[w];
+                                ctx.m[dst].v[w] = v;
+                                ctx.m[dst].k[w] = v | (a.k[w] & b.k[w]);
+                            }
+                            VOP_MASK_CMP => {
+                                let distinct = (op.flags & VOP_FLAG_DISTINCT) != 0;
+                                let known = a.k[w] & b.k[w];
+                                let diff = a.v[w] ^ b.v[w];
+                                ctx.m[dst].v[w] = if distinct {
+                                    (diff & known) | (a.k[w] ^ b.k[w])
+                                } else {
+                                    (if op.aux == SCMP_NE { diff } else { !diff }) & known
+                                };
+                                ctx.m[dst].k[w] = if distinct { ones(nw, tail, w) } else { known };
+                            }
+                            _ => {
+                                ctx.m[dst].v[w] = a.k[w] & !a.v[w];
+                                ctx.m[dst].k[w] = a.k[w];
+                            }
+                        }
+                    }
+                }
+                VOP_MASK_BLEND => {
+                    let (a, mb) = (ctx.m[oa], ctx.m[oc].v);
+                    for (w, &mw) in mb.iter().enumerate().take(nw) {
+                        ctx.m[dst].v[w] = (ctx.m[dst].v[w] & !mw) | (a.v[w] & mw);
+                        ctx.m[dst].k[w] = (ctx.m[dst].k[w] & !mw) | (a.k[w] & mw);
+                    }
+                }
+                VOP_MASK_UNKNOWN => {
+                    for w in 0..nw {
+                        ctx.m[dst].v[w] = 0;
+                        ctx.m[dst].k[w] = 0;
+                    }
+                }
+                VOP_MASK_ISNULL => {
+                    let a = ctx.m[oa];
+                    for w in 0..nw {
+                        let ow = ones(nw, tail, w);
+                        ctx.m[dst].v[w] = (if op.aux != 0 { a.k[w] } else { !a.k[w] }) & ow;
                         ctx.m[dst].k[w] = ow;
                     }
                 }
-            }
-            VOP_MASK_CMP | VOP_MASK_AND | VOP_MASK_OR | VOP_MASK_NOT => {
-                let (a, b) = (
-                    ctx.m[oa],
-                    if op.op == VOP_MASK_NOT {
-                        ctx.m[oa]
-                    } else {
-                        ctx.m[ob]
-                    },
-                );
-                for w in 0..nw {
-                    match op.op {
-                        VOP_MASK_AND => {
-                            let v = a.v[w] & b.v[w];
-                            ctx.m[dst].v[w] = v;
-                            ctx.m[dst].k[w] = v | (a.k[w] & !a.v[w]) | (b.k[w] & !b.v[w]);
-                        }
-                        VOP_MASK_OR => {
-                            let v = a.v[w] | b.v[w];
-                            ctx.m[dst].v[w] = v;
-                            ctx.m[dst].k[w] = v | (a.k[w] & b.k[w]);
-                        }
-                        VOP_MASK_CMP => {
-                            let distinct = (op.flags & VOP_FLAG_DISTINCT) != 0;
-                            let known = a.k[w] & b.k[w];
-                            let diff = a.v[w] ^ b.v[w];
-                            ctx.m[dst].v[w] = if distinct {
-                                (diff & known) | (a.k[w] ^ b.k[w])
-                            } else {
-                                (if op.aux == SCMP_NE { diff } else { !diff }) & known
-                            };
-                            ctx.m[dst].k[w] = if distinct { ones(nw, tail, w) } else { known };
-                        }
-                        _ => {
-                            ctx.m[dst].v[w] = a.k[w] & !a.v[w];
-                            ctx.m[dst].k[w] = a.k[w];
-                        }
-                    }
-                }
-            }
-            VOP_MASK_BLEND => {
-                let (a, mb) = (ctx.m[oa], ctx.m[oc].v);
-                for (w, &mw) in mb.iter().enumerate().take(nw) {
-                    ctx.m[dst].v[w] = (ctx.m[dst].v[w] & !mw) | (a.v[w] & mw);
-                    ctx.m[dst].k[w] = (ctx.m[dst].k[w] & !mw) | (a.k[w] & mw);
-                }
-            }
-            VOP_MASK_UNKNOWN => {
-                for w in 0..nw {
-                    ctx.m[dst].v[w] = 0;
-                    ctx.m[dst].k[w] = 0;
-                }
-            }
-            VOP_MASK_ISNULL => {
-                let a = ctx.m[oa];
-                for w in 0..nw {
-                    let ow = ones(nw, tail, w);
-                    ctx.m[dst].v[w] = (if op.aux != 0 { a.k[w] } else { !a.k[w] }) & ow;
-                    ctx.m[dst].k[w] = ow;
-                }
-            }
-            VOP_DATE_TRUNC | VOP_EXTRACT => {
-                let a = ctx.regs[oa];
-                let d_ptr = own_reg(ctx, dst, ty_to, op.scale, n);
-                // SAFETY: copies to scratch if widening in place.
-                r.cal_src = unsafe {
-                    source_of(
+                VOP_DATE_TRUNC | VOP_EXTRACT => {
+                    let a = ctx.regs[oa];
+                    let d_ptr = own_reg(ctx, dst, ty_to, op.scale, n);
+                    r.cal_src = source_of(
                         ctx.scratch,
                         a.data,
                         (*d_ptr).data,
                         n,
                         esize(ty),
                         esize(ty_to),
-                    )
-                };
-                let act_v = ctx.m[act].v;
-                for (w, &aw) in act_v.iter().enumerate().take(nw) {
-                    // SAFETY: reads `a` valid word.
-                    let vw = unsafe { vword(nw, tail, &a, w) };
-                    ctx.valid[dst][w] = vw;
-                    r.chk[w] = aw & vw;
+                    );
+                    let act_v = ctx.m[act].v;
+                    for (w, &aw) in act_v.iter().enumerate().take(nw) {
+                        let vw = vword(nw, tail, &a, w);
+                        ctx.valid[dst][w] = vw;
+                        r.chk[w] = aw & vw;
+                    }
+                    (*d_ptr).all_valid = false;
+                    return VX_ACT_CALENDAR;
                 }
-                // SAFETY: `d_ptr` is valid.
-                unsafe { (*d_ptr).all_valid = false };
-                return VX_ACT_CALENDAR;
-            }
-            VOP_STR_UNARY | VOP_STR_SUBSTR | VOP_STR_CONCAT | VOP_JSONB_TEXT | VOP_STR_MATCH => {
-                return VX_ACT_EXT_OP;
-            }
-            VOP_SKIP_IF_EMPTY => {
-                if ctx.m[oa].v[..nw].iter().all(|&w| w == 0) {
-                    r.pc = (r.pc as i32 + op.aux) as u16;
+                VOP_STR_UNARY | VOP_STR_SUBSTR | VOP_STR_CONCAT | VOP_JSONB_TEXT
+                | VOP_STR_MATCH => {
+                    return VX_ACT_EXT_OP;
                 }
-            }
-            _ => {
-                let a = ctx.m[oa];
-                let b = if op.op == VOP_ACT_COPY || op.op == VOP_ACT_NOTVALID {
-                    a
-                } else {
-                    ctx.m[ob]
-                };
-                for w in 0..nw {
-                    let x = match op.op {
-                        VOP_ACT_COPY => a.v[w],
-                        VOP_ACT_AND => a.v[w] & b.v[w],
-                        VOP_ACT_ANDN => a.v[w] & !b.v[w],
-                        VOP_ACT_NOTFALSE => a.v[w] & (!b.k[w] | b.v[w]),
-                        VOP_ACT_UNKNOWN => a.v[w] & !b.k[w],
-                        _ => {
-                            let rb = ctx.regs[ob];
-                            // SAFETY: reads `rb` valid and NaN words.
-                            a.v[w] & !unsafe { vword(nw, tail, &rb, w) | nword(nw, tail, &rb, w) }
-                        }
+                VOP_SKIP_IF_EMPTY => {
+                    if ctx.m[oa].v[..nw].iter().all(|&w| w == 0) {
+                        r.pc = (r.pc as i32 + op.aux) as u16;
+                    }
+                }
+                _ => {
+                    let a = ctx.m[oa];
+                    let b = if op.op == VOP_ACT_COPY || op.op == VOP_ACT_NOTVALID {
+                        a
+                    } else {
+                        ctx.m[ob]
                     };
-                    ctx.m[dst].v[w] = x;
-                    ctx.m[dst].k[w] = ones(nw, tail, w);
+                    for w in 0..nw {
+                        let x = match op.op {
+                            VOP_ACT_COPY => a.v[w],
+                            VOP_ACT_AND => a.v[w] & b.v[w],
+                            VOP_ACT_ANDN => a.v[w] & !b.v[w],
+                            VOP_ACT_NOTFALSE => a.v[w] & (!b.k[w] | b.v[w]),
+                            VOP_ACT_UNKNOWN => a.v[w] & !b.k[w],
+                            _ => {
+                                let rb = ctx.regs[ob];
+                                a.v[w] & !(vword(nw, tail, &rb, w) | nword(nw, tail, &rb, w))
+                            }
+                        };
+                        ctx.m[dst].v[w] = x;
+                        ctx.m[dst].k[w] = ones(nw, tail, w);
+                    }
                 }
             }
         }
-    }
 
-    if r.fail.row != i32::MAX {
-        return VX_ACT_RAISE_FAIL;
-    }
-    if !p.out_is_bool {
-        let out_reg = &ctx.regs[p.out as usize];
-        for w in 0..nw {
-            // SAFETY: checks if any live output row is a numeric NaN.
-            if (unsafe { nword(nw, tail, out_reg, w) } & ctx.m[0].v[w] & fail_live(r.fail.row, w))
-                != 0
-            {
-                return VX_ACT_REFUSE_NAN;
+        if r.fail.row != i32::MAX {
+            return VX_ACT_RAISE_FAIL;
+        }
+        if !p.out_is_bool {
+            let out_reg = &ctx.regs[p.out as usize];
+            for w in 0..nw {
+                if (nword(nw, tail, out_reg, w) & ctx.m[0].v[w] & fail_live(r.fail.row, w)) != 0 {
+                    return VX_ACT_REFUSE_NAN;
+                }
             }
         }
+        VX_ACT_DONE
     }
-    VX_ACT_DONE
 }
 
 /// Populates `SiftVexprOut` after `VX_ACT_DONE`.
@@ -891,12 +829,11 @@ pub unsafe extern "C" fn sift_rs_vexpr_finish_out(
     prog: *const CSiftVexprProg,
     out: *mut CSiftVexprOut,
 ) {
-    // SAFETY: `c` is valid.
-    // SAFETY: `prog` is valid.
-    let (ctx, p) = unsafe { (&*c, &*prog) };
-    let idx = p.out as usize;
-    // SAFETY: `out` is valid and writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (ctx, p) = (&*c, &*prog);
+        let idx = p.out as usize;
+
         (*out).is_bool = p.out_is_bool;
         (*out).vec = if p.out_is_bool {
             ptr::null()

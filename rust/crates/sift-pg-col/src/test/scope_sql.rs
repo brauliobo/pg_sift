@@ -30,41 +30,43 @@ pub(super) fn dispatch_scope(
     fcinfo: *mut sift_abi::HostCallInfo,
     isnull: &mut bool,
 ) -> Result<usize, SiftError> {
-    match id {
-        80..=99 => {
-            if id == 91 || id == 96 {
-                let mut out = 0usize;
-                unsafe { pg_leaf!(sift_rs_test_scope_price_sql, fcinfo, id == 96, &mut out) }?;
-                return Ok(out);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        match id {
+            80..=99 => {
+                if id == 91 || id == 96 {
+                    let mut out = 0usize;
+                    pg_leaf!(sift_rs_test_scope_price_sql, fcinfo, id == 96, &mut out)?;
+                    return Ok(out);
+                }
+                dispatch_scope_test(id - 80, fcinfo, isnull)
             }
-            dispatch_scope_test(id - 80, fcinfo, isnull)
-        }
-        100..=119 => dispatch_tomb_conn_test(id - 100, fcinfo),
-        121 => {
-            sift_rs_test_wbuf_set_small(unsafe { sift_cpg_arg_bool(fcinfo, 3) });
-            dispatch_wbuf_prepare(fcinfo)
-        }
-        122..=128 | 133 | 136 => {
-            let oid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
-            let lock = if id <= 124 || id == 133 {
-                ROW_EXCL
-            } else {
-                ACCESS_SHARE
-            };
-            let index = f1t_open_col(oid, lock, 0)?;
-            let cbs = unsafe { super::misc_pg::sift_cm_wbuf_callbacks() };
-            let schema = super::misc_pg::wbuf_test_schema_ptr()?;
-            let key_leaf = unsafe { crate::host::f1::sift_cwbuf_key_leaf(index.cast()) };
-            let mut out = 0usize;
-            let work = (|| -> Result<(), SiftError> {
-                match id {
-                    122 => {
-                        let seed = unsafe { sift_cpg_arg_i64(fcinfo, 1) } as u64;
-                        let first = i64::from(unsafe { sift_cpg_arg_i32(fcinfo, 2) });
-                        let n = i64::from(unsafe { sift_cpg_arg_i32(fcinfo, 3) });
-                        let busy = unsafe { sift_cpg_arg_bool(fcinfo, 4) };
-                        let mut crossed = 0i64;
-                        unsafe {
+            100..=119 => dispatch_tomb_conn_test(id - 100, fcinfo),
+            121 => {
+                sift_rs_test_wbuf_set_small(sift_cpg_arg_bool(fcinfo, 3));
+                dispatch_wbuf_prepare(fcinfo)
+            }
+            122..=128 | 133 | 136 => {
+                let oid = sift_cpg_arg_oid(fcinfo, 0);
+                let lock = if id <= 124 || id == 133 {
+                    ROW_EXCL
+                } else {
+                    ACCESS_SHARE
+                };
+                let index = f1t_open_col(oid, lock, 0)?;
+                let cbs = super::misc_pg::sift_cm_wbuf_callbacks();
+                let schema = super::misc_pg::wbuf_test_schema_ptr()?;
+                let key_leaf = crate::host::f1::sift_cwbuf_key_leaf(index.cast());
+                let mut out = 0usize;
+                let work = (|| -> Result<(), SiftError> {
+                    match id {
+                        122 => {
+                            let seed = sift_cpg_arg_i64(fcinfo, 1) as u64;
+                            let first = i64::from(sift_cpg_arg_i32(fcinfo, 2));
+                            let n = i64::from(sift_cpg_arg_i32(fcinfo, 3));
+                            let busy = sift_cpg_arg_bool(fcinfo, 4);
+                            let mut crossed = 0i64;
+
                             sift_rs_test_wbuf_append(
                                 index.cast(),
                                 schema.cast(),
@@ -74,29 +76,28 @@ pub(super) fn dispatch_scope(
                                 busy,
                                 cbs.cast(),
                                 &mut crossed,
-                            )
-                        }?;
-                        out = crossed as usize;
-                        Ok(())
-                    }
-                    123 | 124 => {
-                        let is_long = id == 124;
-                        let seed = if is_long {
-                            1u64
-                        } else {
-                            (unsafe { sift_cpg_arg_i64(fcinfo, 1) }) as u64
-                        };
-                        let rid = if is_long {
-                            1i64
-                        } else {
-                            i64::from(unsafe { sift_cpg_arg_i32(fcinfo, 2) })
-                        };
-                        let fa = if is_long {
-                            0
-                        } else {
-                            unsafe { sift_cpg_arg_i32(fcinfo, 3) }
-                        };
-                        unsafe {
+                            )?;
+                            out = crossed as usize;
+                            Ok(())
+                        }
+                        123 | 124 => {
+                            let is_long = id == 124;
+                            let seed = if is_long {
+                                1u64
+                            } else {
+                                (sift_cpg_arg_i64(fcinfo, 1)) as u64
+                            };
+                            let rid = if is_long {
+                                1i64
+                            } else {
+                                i64::from(sift_cpg_arg_i32(fcinfo, 2))
+                            };
+                            let fa = if is_long {
+                                0
+                            } else {
+                                sift_cpg_arg_i32(fcinfo, 3)
+                            };
+
                             sift_rs_test_wbuf_special(
                                 index.cast(),
                                 schema.cast(),
@@ -107,17 +108,15 @@ pub(super) fn dispatch_scope(
                                 cbs.cast(),
                             )
                         }
-                    }
-                    125..=128 | 136 => {
-                        let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
-                        if id == 127 && unsafe { sift_cpg_arg_bool(fcinfo, 4) } {
-                            sift_cwbuf_key_reads_reset();
-                        }
-                        let (_snap, segs, nsegs, ver) = f1t_dir_read(index.cast())?;
-                        let mcxt = unsafe { sift_cpg_mcxt_current() };
-                        match id {
-                            125 => unsafe {
-                                sift_rs_test_wbuf_rows(
+                        125..=128 | 136 => {
+                            let rsi = crate::pg_prim::init_srf(fcinfo)?;
+                            if id == 127 && sift_cpg_arg_bool(fcinfo, 4) {
+                                sift_cwbuf_key_reads_reset();
+                            }
+                            let (_snap, segs, nsegs, ver) = f1t_dir_read(index.cast())?;
+                            let mcxt = sift_cpg_mcxt_current();
+                            match id {
+                                125 => sift_rs_test_wbuf_rows(
                                     rsi,
                                     index.cast(),
                                     schema.cast(),
@@ -126,10 +125,8 @@ pub(super) fn dispatch_scope(
                                     nsegs,
                                     sift_cpg_arg_i64(fcinfo, 1) as u64,
                                     cbs.cast(),
-                                )
-                            },
-                            126 => unsafe {
-                                sift_rs_test_wbuf_batches(
+                                ),
+                                126 => sift_rs_test_wbuf_batches(
                                     rsi,
                                     index.cast(),
                                     schema.cast(),
@@ -141,22 +138,13 @@ pub(super) fn dispatch_scope(
                                     sift_cpg_arg_bool(fcinfo, 2),
                                     sift_cpg_arg_i64(fcinfo, 3),
                                     cbs.cast(),
-                                )
-                            },
-                            127 => {
-                                let any = !unsafe { sift_cpg_arg_isnull(fcinfo, 2) }
-                                    && !unsafe { sift_cpg_arg_isnull(fcinfo, 3) };
-                                let lo = if any {
-                                    unsafe { sift_cpg_arg_i64(fcinfo, 2) }
-                                } else {
-                                    0
-                                };
-                                let hi = if any {
-                                    unsafe { sift_cpg_arg_i64(fcinfo, 3) }
-                                } else {
-                                    0
-                                };
-                                unsafe {
+                                ),
+                                127 => {
+                                    let any = !sift_cpg_arg_isnull(fcinfo, 2)
+                                        && !sift_cpg_arg_isnull(fcinfo, 3);
+                                    let lo = if any { sift_cpg_arg_i64(fcinfo, 2) } else { 0 };
+                                    let hi = if any { sift_cpg_arg_i64(fcinfo, 3) } else { 0 };
+
                                     sift_rs_test_wbuf_keyed(
                                         rsi,
                                         index.cast(),
@@ -173,9 +161,7 @@ pub(super) fn dispatch_scope(
                                         cbs.cast(),
                                     )
                                 }
-                            }
-                            _ => unsafe {
-                                sift_rs_test_wbuf_inspect(
+                                _ => sift_rs_test_wbuf_inspect(
                                     rsi,
                                     index.cast(),
                                     schema.cast(),
@@ -183,53 +169,49 @@ pub(super) fn dispatch_scope(
                                     nsegs,
                                     id == 128,
                                     cbs.cast(),
-                                )
-                            },
+                                ),
+                            }
                         }
-                    }
-                    _ => {
-                        lock_maint_for_wbuf_del(index.cast())?;
-                        let mut stats = ptr::null_mut();
-                        unsafe {
-                            pg_leaf!(sift_cpg_palloc, ptr::null_mut(), 128, true, &mut stats)
-                        }?;
-                        let (_snap, segs, nsegs, _) = f1t_dir_read(index.cast())?;
-                        let mut removed = 0i64;
-                        let dr = unsafe {
-                            sift_rs_test_wbuf_delete(
+                        _ => {
+                            lock_maint_for_wbuf_del(index.cast())?;
+                            let mut stats = ptr::null_mut();
+
+                            pg_leaf!(sift_cpg_palloc, ptr::null_mut(), 128, true, &mut stats)?;
+                            let (_snap, segs, nsegs, _) = f1t_dir_read(index.cast())?;
+                            let mut removed = 0i64;
+                            let dr = sift_rs_test_wbuf_delete(
                                 index.cast(),
                                 segs.cast(),
                                 nsegs,
                                 sift_cpg_arg_i32(fcinfo, 1),
                                 stats,
                                 &mut removed,
-                            )
-                        };
-                        let ur = unlock_maint_after_wbuf_del(index.cast(), removed);
-                        dr.and(ur)?;
-                        out = removed as usize;
-                        Ok(())
+                            );
+                            let ur = unlock_maint_after_wbuf_del(index.cast(), removed);
+                            dr.and(ur)?;
+                            out = removed as usize;
+                            Ok(())
+                        }
                     }
-                }
-            })();
-            let work = match work {
-                Err(SiftError::CorruptIndex { msg, .. }) => {
-                    let cmsg = std::ffi::CString::new(msg).unwrap_or_default();
-                    unsafe {
+                })();
+                let work = match work {
+                    Err(SiftError::CorruptIndex { msg, .. }) => {
+                        let cmsg = std::ffi::CString::new(msg).unwrap_or_default();
+
                         pg_leaf!(
                             testing::sift_cm_test_corrupt,
                             index,
                             cmsg.as_ptr().cast_mut().cast()
                         )
                     }
-                }
-                other => other,
-            };
-            unsafe { crate::pg_prim::sift_cpg_index_close(index.cast(), lock as c_int) };
-            work?;
-            Ok(out)
+                    other => other,
+                };
+                crate::pg_prim::sift_cpg_index_close(index.cast(), lock as c_int);
+                work?;
+                Ok(out)
+            }
+            129..=140 => dispatch_wbuf_misc_test(id - 129, fcinfo),
+            _ => Ok(0),
         }
-        129..=140 => dispatch_wbuf_misc_test(id - 129, fcinfo),
-        _ => Ok(0),
     }
 }

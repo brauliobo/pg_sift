@@ -100,7 +100,7 @@ fn epoch_window_rows(spec: &CPartSpec, budget: usize) -> c_int {
     rows
 }
 
-unsafe fn worker_heads(st: &CF2Stage, worker: c_int) -> *const CStageHead {
+fn worker_heads(st: &CF2Stage, worker: c_int) -> *const CStageHead {
     // SAFETY: `st` and `st.slots` are valid for `nparticipants`.
     unsafe {
         if worker == st.worker_id {
@@ -116,7 +116,7 @@ unsafe fn worker_heads(st: &CF2Stage, worker: c_int) -> *const CStageHead {
     }
 }
 
-unsafe fn ram_node(st: &CF2Stage, link: u64) -> *mut CStageNode {
+fn ram_node(st: &CF2Stage, link: u64) -> *mut CStageNode {
     // SAFETY: `link` is a valid DSA pointer or local pointer.
     unsafe {
         if st.parallel {
@@ -127,7 +127,7 @@ unsafe fn ram_node(st: &CF2Stage, link: u64) -> *mut CStageNode {
     }
 }
 
-unsafe fn ensure_spill_bucket(
+fn ensure_spill_bucket(
     st: &mut CF2Stage,
     bucket_id: usize,
 ) -> Result<*mut sift_abi::HostBufFile, SiftError> {
@@ -214,7 +214,7 @@ unsafe fn write_to_spill(
     }
 }
 
-unsafe fn reserve_pool(st: &mut CF2Stage, bytes: usize) -> bool {
+fn reserve_pool(st: &mut CF2Stage, bytes: usize) -> bool {
     // SAFETY: `shared_pool_used` (if non-null) points to a valid `pg_atomic_uint64`.
     unsafe {
         sift_r3_st_phase_visit(1);
@@ -244,7 +244,7 @@ unsafe fn reserve_pool(st: &mut CF2Stage, bytes: usize) -> bool {
     }
 }
 
-unsafe fn release_pool(st: &mut CF2Stage, bytes: usize) {
+fn release_pool(st: &mut CF2Stage, bytes: usize) {
     // SAFETY: `shared_pool_used` (if non-null) points to a valid `pg_atomic_uint64`.
     unsafe {
         sift_r3_st_stats_add_pool(st, -(bytes as i64));
@@ -255,7 +255,7 @@ unsafe fn release_pool(st: &mut CF2Stage, bytes: usize) {
     }
 }
 
-pub(crate) unsafe fn stage_free_slice_impl(
+pub(crate) fn stage_free_slice_impl(
     st: &mut CF2Stage,
     slice: &CStageSlice,
 ) -> Result<(), SiftError> {
@@ -274,7 +274,7 @@ pub(crate) unsafe fn stage_free_slice_impl(
     }
 }
 
-unsafe fn evict_largest_partition(st: &mut CF2Stage, need: usize) -> Result<bool, SiftError> {
+fn evict_largest_partition(st: &mut CF2Stage, need: usize) -> Result<bool, SiftError> {
     // SAFETY: `st.heads` has `st.nparts` entries.
     unsafe {
         let mut victim_idx: Option<usize> = None;
@@ -311,7 +311,7 @@ unsafe fn evict_largest_partition(st: &mut CF2Stage, need: usize) -> Result<bool
     }
 }
 
-unsafe fn store_slice(st: &mut CF2Stage, mut s: CStageSlice) -> Result<(), SiftError> {
+fn store_slice(st: &mut CF2Stage, mut s: CStageSlice) -> Result<(), SiftError> {
     // SAFETY: `st` is valid and `st.slice_buf` holds the encoded slice bytes.
     unsafe {
         sift_r3_st_phase_visit(4);
@@ -358,7 +358,7 @@ unsafe fn store_slice(st: &mut CF2Stage, mut s: CStageSlice) -> Result<(), SiftE
     }
 }
 
-unsafe fn append_keys(
+fn append_keys(
     st: &mut CF2Stage,
     rb: &CRowBuf,
     lo: c_int,
@@ -517,7 +517,7 @@ unsafe fn store_run(
     }
 }
 
-pub(crate) unsafe fn stage_next_impl(
+pub(crate) fn stage_next_impl(
     st: &CF2Stage,
     it: &mut CStageSliceIter,
 ) -> Result<*const CStageSlice, SiftError> {
@@ -579,7 +579,7 @@ pub(crate) unsafe fn stage_next_impl(
     }
 }
 
-pub(crate) unsafe fn stage_spilled_impl(st: &CF2Stage, part: c_int) -> bool {
+pub(crate) fn stage_spilled_impl(st: &CF2Stage, part: c_int) -> bool {
     // SAFETY: `st` is valid and `part < st.nparts`.
     unsafe {
         sift_r3_st_phase_visit(3);
@@ -635,10 +635,7 @@ pub(crate) unsafe fn stage_claim_order_impl(st: &CF2Stage, order: *mut u32, rem:
     }
 }
 
-pub(crate) unsafe fn stage_drop_bucket_impl(
-    st: &mut CF2Stage,
-    bucket_id: c_int,
-) -> Result<(), SiftError> {
+pub(crate) fn stage_drop_bucket_impl(st: &mut CF2Stage, bucket_id: c_int) -> Result<(), SiftError> {
     // SAFETY: `st` is valid and `bucket_id < st.nbuckets`.
     unsafe {
         if !st.parallel {

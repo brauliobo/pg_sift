@@ -43,9 +43,7 @@ pub(crate) unsafe fn append_bytes(
         &[],
     );
     // SAFETY: The buffer and source slice are live and disjoint for this copy.
-    unsafe {
-        args.dispatch(LOP_HBYTES_OP)?;
-    }
+    unsafe { args.dispatch(LOP_HBYTES_OP)? };
     Ok(())
 }
 

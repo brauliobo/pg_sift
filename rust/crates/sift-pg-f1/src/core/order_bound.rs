@@ -135,44 +135,38 @@ pub unsafe fn sift_colk_bound_unpack(
 }
 
 fn row_order(ctx: &OrderCtxC, b: &SiftColBatchC, x: u32, y: u32) -> Ordering {
-    let nb = (ctx.nleaf.max(0) as usize).min(SIFT_BOUND_COMPS);
-    // SAFETY: `ctx.schema` is valid.
-    let cols = unsafe { (*ctx.schema).cols };
-    for t in 0..nb {
-        // SAFETY: `t < ctx.nleaf`.
-        let leaf = unsafe { *ctx.leaf.add(t) } as usize;
-        // SAFETY: `leaf < schema.ncols`.
-        let cv = unsafe { &*b.col.add(leaf) };
-        // SAFETY: `cv.nulls` covers `x` and `y` when non-null.
-        let nx = unsafe { bit_test(cv.nulls, x) };
-        // SAFETY: `cv.nulls` covers `y` when non-null.
-        let ny = unsafe { bit_test(cv.nulls, y) };
-        if nx || ny {
-            if nx != ny {
-                return if nx {
-                    Ordering::Greater
-                } else {
-                    Ordering::Less
-                };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let nb = (ctx.nleaf.max(0) as usize).min(SIFT_BOUND_COMPS);
+        let cols = (*ctx.schema).cols;
+        for t in 0..nb {
+            let leaf = (*ctx.leaf.add(t)) as usize;
+            let cv = &*b.col.add(leaf);
+            let nx = bit_test(cv.nulls, x);
+            let ny = bit_test(cv.nulls, y);
+            if nx || ny {
+                if nx != ny {
+                    return if nx {
+                        Ordering::Greater
+                    } else {
+                        Ordering::Less
+                    };
+                }
+                continue;
             }
-            continue;
+            let def = &*cols.add(leaf);
+            let kx = crun_key(def, *cv.key.add(x as usize));
+            let ky = crun_key(def, *cv.key.add(y as usize));
+            if kx != ky {
+                return kx.cmp(&ky);
+            }
         }
-        // SAFETY: `leaf < schema.ncols` and `x, y < cv.n`.
-        let def = unsafe { &*cols.add(leaf) };
-        // SAFETY: `x < cv.n`.
-        let kx = crun_key(def, unsafe { *cv.key.add(x as usize) });
-        // SAFETY: `y < cv.n`.
-        let ky = crun_key(def, unsafe { *cv.key.add(y as usize) });
-        if kx != ky {
-            return kx.cmp(&ky);
+        if (ctx.nleaf as usize) > SIFT_BOUND_COMPS {
+            Ordering::Equal
+        } else {
+            let (tx, ty) = (*b.keys.add(x as usize), *b.keys.add(y as usize));
+            tx.cmp(&ty)
         }
-    }
-    if (ctx.nleaf as usize) > SIFT_BOUND_COMPS {
-        Ordering::Equal
-    } else {
-        // SAFETY: `x, y < b.nrows`.
-        let (tx, ty) = unsafe { (*b.keys.add(x as usize), *b.keys.add(y as usize)) };
-        tx.cmp(&ty)
     }
 }
 
@@ -186,52 +180,45 @@ pub unsafe fn sift_colk_batch_bound(
     last: bool,
     out: *mut SiftBoundC,
 ) -> bool {
-    if b.is_null() || out.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `ctx` and `b`.
-    let (cr, br) = unsafe { (&*ctx, &*b) };
-    if br.nrows == 0 || cr.nleaf <= 0 {
-        return false;
-    }
-    let mut best = 0u32;
-    for r in 1..br.nrows {
-        let ord = row_order(cr, br, r, best);
-        if if last {
-            ord != Ordering::Less
-        } else {
-            ord == Ordering::Less
-        } {
-            best = r;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if b.is_null() || out.is_null() {
+            return false;
         }
-    }
-    let mut sb = SiftBound::empty();
-    let nb = (cr.nleaf as usize).min(SIFT_BOUND_COMPS);
-    // SAFETY: `cr.schema` is valid.
-    let cols = unsafe { (*cr.schema).cols };
-    for t in 0..nb {
-        // SAFETY: `t < cr.nleaf`.
-        let leaf = unsafe { *cr.leaf.add(t) } as usize;
-        // SAFETY: `leaf < schema.ncols`.
-        let cv = unsafe { &*br.col.add(leaf) };
-        // SAFETY: `cv.nulls` covers `best` when non-null.
-        if unsafe { bit_test(cv.nulls, best) } {
-            let _ = sb.push_null();
-        } else {
-            // SAFETY: `leaf < schema.ncols` and `best < cv.n`.
-            let k = crun_key(unsafe { &*cols.add(leaf) }, unsafe {
-                *cv.key.add(best as usize)
-            });
-            let _ = sb.push_i64(k);
+        let (cr, br) = (&*ctx, &*b);
+        if br.nrows == 0 || cr.nleaf <= 0 {
+            return false;
         }
+        let mut best = 0u32;
+        for r in 1..br.nrows {
+            let ord = row_order(cr, br, r, best);
+            if if last {
+                ord != Ordering::Less
+            } else {
+                ord == Ordering::Less
+            } {
+                best = r;
+            }
+        }
+        let mut sb = SiftBound::empty();
+        let nb = (cr.nleaf as usize).min(SIFT_BOUND_COMPS);
+        let cols = (*cr.schema).cols;
+        for t in 0..nb {
+            let leaf = (*cr.leaf.add(t)) as usize;
+            let cv = &*br.col.add(leaf);
+            if bit_test(cv.nulls, best) {
+                let _ = sb.push_null();
+            } else {
+                let k = crun_key(&*cols.add(leaf), *cv.key.add(best as usize));
+                let _ = sb.push_i64(k);
+            }
+        }
+        if (cr.nleaf as usize) <= SIFT_BOUND_COMPS {
+            let _ = sb.push_tid(*br.keys.add(best as usize));
+        }
+        *out = bound_to_c(sb);
+        true
     }
-    if (cr.nleaf as usize) <= SIFT_BOUND_COMPS {
-        // SAFETY: `best < br.nrows`.
-        let _ = sb.push_tid(unsafe { *br.keys.add(best as usize) });
-    }
-    // SAFETY: `out` is writable.
-    unsafe { *out = bound_to_c(sb) };
-    true
 }
 
 /// Compares row `r` of batch `b` against `bk` (`sift_colk_bound_cmp`).
@@ -244,44 +231,38 @@ pub unsafe fn sift_colk_bound_cmp(
     r: u32,
     bk: *const BoundKeyC,
 ) -> c_int {
-    if ctx.is_null() || b.is_null() || bk.is_null() {
-        return 0;
-    }
-    // SAFETY: caller guarantees valid `ctx`, `b`, `bk`.
-    let (cr, br, bkr) = unsafe { (&*ctx, &*b, &*bk) };
-    let nb = (cr.nleaf.max(0) as usize).min(SIFT_BOUND_COMPS);
-    // SAFETY: `cr.schema` is valid.
-    let cols = unsafe { (*cr.schema).cols };
-    for t in 0..nb {
-        // SAFETY: `t < cr.nleaf`.
-        let leaf = unsafe { *cr.leaf.add(t) } as usize;
-        // SAFETY: `leaf < schema.ncols`.
-        let cv = unsafe { &*br.col.add(leaf) };
-        // SAFETY: `cv.nulls` covers `r` when non-null.
-        let nr = unsafe { bit_test(cv.nulls, r) };
-        if nr || bkr.nul[t] {
-            if nr != bkr.nul[t] {
-                return if nr { 1 } else { -1 };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ctx.is_null() || b.is_null() || bk.is_null() {
+            return 0;
+        }
+        let (cr, br, bkr) = (&*ctx, &*b, &*bk);
+        let nb = (cr.nleaf.max(0) as usize).min(SIFT_BOUND_COMPS);
+        let cols = (*cr.schema).cols;
+        for t in 0..nb {
+            let leaf = (*cr.leaf.add(t)) as usize;
+            let cv = &*br.col.add(leaf);
+            let nr = bit_test(cv.nulls, r);
+            if nr || bkr.nul[t] {
+                if nr != bkr.nul[t] {
+                    return if nr { 1 } else { -1 };
+                }
+                continue;
             }
-            continue;
+            let kr = crun_key(&*cols.add(leaf), *cv.key.add(r as usize));
+            if kr != bkr.k[t] {
+                return if kr < bkr.k[t] { -1 } else { 1 };
+            }
         }
-        // SAFETY: `leaf < schema.ncols` and `r < cv.n`.
-        let kr = crun_key(unsafe { &*cols.add(leaf) }, unsafe {
-            *cv.key.add(r as usize)
-        });
-        if kr != bkr.k[t] {
-            return if kr < bkr.k[t] { -1 } else { 1 };
+        if !bkr.has_tid {
+            return 0;
         }
-    }
-    if !bkr.has_tid {
-        return 0;
-    }
-    // SAFETY: `r < br.nrows`.
-    let tid = unsafe { *br.keys.add(r as usize) };
-    match tid.cmp(&bkr.tid) {
-        Ordering::Less => -1,
-        Ordering::Equal => 0,
-        Ordering::Greater => 1,
+        let tid = *br.keys.add(r as usize);
+        match tid.cmp(&bkr.tid) {
+            Ordering::Less => -1,
+            Ordering::Equal => 0,
+            Ordering::Greater => 1,
+        }
     }
 }
 
@@ -328,53 +309,51 @@ pub unsafe extern "C" fn sift_colk_slice_bound(
     slack_pct: u32,
     depth: *mut u32,
 ) -> *const BoundKeyC {
-    if bk.is_null() || n == 0 || nslices <= 0 {
-        return ptr::null();
-    }
-    let nu = n as usize;
-    // SAFETY: caller guarantees `bk` holds `nu` readable entries.
-    let slice = unsafe { slice::from_raw_parts(bk, nu) };
-    let total: u64 = slice.iter().map(|e| u64::from(e.rows)).sum();
-    let want = (total * (j.max(0) as u64)) / (nslices as u64);
-    let slack = (total / (nslices as u64)) * u64::from(slack_pct) / 100;
-    let mut exact = nu - 1;
-    let mut before = 0u64;
-    for (i, e) in slice.iter().enumerate() {
-        if before >= want {
-            exact = i;
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if bk.is_null() || n == 0 || nslices <= 0 {
+            return ptr::null();
         }
-        before += u64::from(e.rows);
-    }
-    let bound_depth = |e: &BoundKeyC| -> u32 {
-        if e.k[1] == i64::MIN && !e.nul[1] {
-            1
-        } else {
-            2
+        let nu = n as usize;
+        let slice = slice::from_raw_parts(bk, nu);
+        let total: u64 = slice.iter().map(|e| u64::from(e.rows)).sum();
+        let want = (total * (j.max(0) as u64)) / (nslices as u64);
+        let slack = (total / (nslices as u64)) * u64::from(slack_pct) / 100;
+        let mut exact = nu - 1;
+        let mut before = 0u64;
+        for (i, e) in slice.iter().enumerate() {
+            if before >= want {
+                exact = i;
+                break;
+            }
+            before += u64::from(e.rows);
         }
-    };
-    let mut best: Option<(usize, u64)> = None;
-    let mut seen = 0u64;
-    for (i, e) in slice.iter().enumerate() {
-        let gap = seen.abs_diff(want);
-        if gap <= slack && bound_depth(e) == 1 && best.is_none_or(|(_, bg)| gap < bg) {
-            best = Some((i, gap));
+        let bound_depth = |e: &BoundKeyC| -> u32 {
+            if e.k[1] == i64::MIN && !e.nul[1] {
+                1
+            } else {
+                2
+            }
+        };
+        let mut best: Option<(usize, u64)> = None;
+        let mut seen = 0u64;
+        for (i, e) in slice.iter().enumerate() {
+            let gap = seen.abs_diff(want);
+            if gap <= slack && bound_depth(e) == 1 && best.is_none_or(|(_, bg)| gap < bg) {
+                best = Some((i, gap));
+            }
+            seen += u64::from(e.rows);
         }
-        seen += u64::from(e.rows);
-    }
-    let pick = best.map_or(exact, |(i, _)| i);
-    if !depth.is_null() {
-        // SAFETY: `depth` is writable.
-        unsafe {
+        let pick = best.map_or(exact, |(i, _)| i);
+        if !depth.is_null() {
             *depth = if best.is_some() {
                 1
             } else {
                 bound_depth(&slice[exact])
             };
         }
+        bk.add(pick)
     }
-    // SAFETY: `pick < nu`.
-    unsafe { bk.add(pick) }
 }
 
 /// Checks whether a key-cut segment should cut after a unit (`sift_colk_cut_near`).

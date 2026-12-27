@@ -37,55 +37,55 @@ fn probe_lookup_table(
     inexact: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<Option<usize>, SiftStatus> {
-    let tbl = &ls.tables[k];
-    let mut ik = [0i64; SCOPE_LOOKUP_MAX_KEYS];
-    let mut tk = [0usize; SCOPE_LOOKUP_MAX_KEYS];
-    for j in 0..tbl.nkeys {
-        let kind = lk.key_kind[j];
-        if kind == SCOPE_LKEY_MAP_KEY {
-            tk[j] = map_key;
-        } else if kind == SCOPE_LKEY_MEMBER {
-            ik[j] = member_id;
-        } else {
-            // SAFETY: `dim_slot[lk.key_dim[j]]` indexes `dim_keys`.
-            let slot = unsafe { *dim_slot.add(lk.key_dim[j] as usize) } as usize;
-            // SAFETY: `dim_keys[slot]` is valid.
-            let dv = unsafe { *dim_keys.add(slot) };
-            if kind == SCOPE_LKEY_DIM_INT {
-                if dv == SIFT_SCOPE_DIM_NULL {
-                    return Ok(None);
-                }
-                ik[j] = dv;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let tbl = &ls.tables[k];
+        let mut ik = [0i64; SCOPE_LOOKUP_MAX_KEYS];
+        let mut tk = [0usize; SCOPE_LOOKUP_MAX_KEYS];
+        for j in 0..tbl.nkeys {
+            let kind = lk.key_kind[j];
+            if kind == SCOPE_LKEY_MAP_KEY {
+                tk[j] = map_key;
+            } else if kind == SCOPE_LKEY_MEMBER {
+                ik[j] = member_id;
             } else {
-                if dv == SIFT_SCOPE_DIM_DICT_NULL {
-                    return Ok(None);
+                let slot = (*dim_slot.add(lk.key_dim[j] as usize)) as usize;
+                let dv = *dim_keys.add(slot);
+                if kind == SCOPE_LKEY_DIM_INT {
+                    if dv == SIFT_SCOPE_DIM_NULL {
+                        return Ok(None);
+                    }
+                    ik[j] = dv;
+                } else {
+                    if dv == SIFT_SCOPE_DIM_DICT_NULL {
+                        return Ok(None);
+                    }
+                    if dv == SIFT_SCOPE_DIM_DICT_UNSEEN {
+                        *inexact = true;
+                        return Ok(None);
+                    }
+                    let mut td = 0usize;
+                    let mut found = false;
+                    crate::check_status(pg_lookup_dict_text(
+                        sc, dv as u32, &mut td, &mut found, err,
+                    ))?;
+                    if !found {
+                        return Ok(None);
+                    }
+                    tk[j] = td;
                 }
-                if dv == SIFT_SCOPE_DIM_DICT_UNSEEN {
-                    *inexact = true;
-                    return Ok(None);
-                }
-                let mut td = 0usize;
-                let mut found = false;
-                // SAFETY: converts scope dict entry to text datum under `SIFT_HOST_TRY`.
-                crate::check_status(unsafe {
-                    pg_lookup_dict_text(sc, dv as u32, &mut td, &mut found, err)
-                })?;
-                if !found {
-                    return Ok(None);
-                }
-                tk[j] = td;
             }
         }
-    }
-    let mask = tbl.cap - 1;
-    let mut h = (table_tuple_hash(ls.pg_ctx, tbl, &ik, &tk, err)? as usize) & mask;
-    while tbl.used[h] != 0 {
-        if table_tuple_eq(ls.pg_ctx, tbl, h, &ik, &tk, err)? {
-            return Ok(Some(h));
+        let mask = tbl.cap - 1;
+        let mut h = (table_tuple_hash(ls.pg_ctx, tbl, &ik, &tk, err)? as usize) & mask;
+        while tbl.used[h] != 0 {
+            if table_tuple_eq(ls.pg_ctx, tbl, h, &ik, &tk, err)? {
+                return Ok(Some(h));
+            }
+            h = (h + 1) & mask;
         }
-        h = (h + 1) & mask;
+        Ok(None)
     }
-    Ok(None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -464,117 +464,167 @@ impl LookupAccum {
         inexact: &mut bool,
         err: *mut SiftErrBuf,
     ) -> Result<bool, SiftStatus> {
-        // SAFETY: `ext` is valid.
-        let ls = unsafe { &*pg_scope_ext_lookup_ptr(ext).cast::<LookupState>() };
-        // SAFETY: `ext` is valid.
-        let w_cur = unsafe { pg_scope_ext_w_cur(ext) };
-        let Some(prep) = crate::f2::scope::exec::map_dim::query_ent_month_dist(
-            sp, sc, w_cur, grain, bucket, cube, err,
-        )?
-        else {
-            *inexact = true;
-            return Ok(false);
-        };
-        let mut dim_slot = [-1i32; SIFT_SCOPE_DIMS_CAP];
-        if info.has_dim_usage {
-            let Some((_, _, slots, _)) =
-                crate::f2::scope::exec::map_dim::setup_dim_view(sp, ext, cube)
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let ls = &*pg_scope_ext_lookup_ptr(ext).cast::<LookupState>();
+            let w_cur = pg_scope_ext_w_cur(ext);
+            let Some(prep) = crate::f2::scope::exec::map_dim::query_ent_month_dist(
+                sp, sc, w_cur, grain, bucket, cube, err,
+            )?
             else {
                 *inexact = true;
                 return Ok(false);
             };
-            dim_slot = slots;
-            if !lookup_dim_slots_ok(&self.lookup_specs, &dim_slot) {
-                *inexact = true;
+            let mut dim_slot = [-1i32; SIFT_SCOPE_DIMS_CAP];
+            if info.has_dim_usage {
+                let Some((_, _, slots, _)) =
+                    crate::f2::scope::exec::map_dim::setup_dim_view(sp, ext, cube)
+                else {
+                    *inexact = true;
+                    return Ok(false);
+                };
+                dim_slot = slots;
+                if !lookup_dim_slots_ok(&self.lookup_specs, &dim_slot) {
+                    *inexact = true;
+                    return Ok(false);
+                }
+            }
+            if !crate::f2::scope::exec::map_dim::prepare_gone_checked(sc, prep.span, inexact, err)?
+            {
                 return Ok(false);
             }
-        }
-        if !crate::f2::scope::exec::map_dim::prepare_gone_checked(sc, prep.span, inexact, err)? {
-            return Ok(false);
-        }
-        let mut rvals = vec![0usize; info.ngroup_dims.max(0) as usize];
-        let mut rnulls = vec![false; info.ngroup_dims.max(0) as usize];
-        let mut lvals = vec![0usize; info.nlookup_groups.max(0) as usize];
-        let mut lnulls = vec![false; info.nlookup_groups.max(0) as usize];
-        let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
-        crate::f2::scope::exec::map_dim::for_each_ent_month_cube(
-            sc,
-            sp,
-            &prep,
-            cube,
-            c"sift lookup distinct entity",
-            inexact,
-            err,
-            |ei, ec, inexact| {
-                let seq = (ei + 1) as i32;
-                if info.has_dim_usage {
-                    // SAFETY: pure Rust view selector.
-                    let esd_ptr = unsafe { sift_f2_scope_ent_dim_view(sp, ec) };
-                    if esd_ptr.is_null() {
-                        *inexact = true;
-                        return Ok(());
-                    }
-                    // SAFETY: `esd_ptr` is valid.
-                    let esd = unsafe { &*esd_ptr };
-                    let enk = u32::from(esd.nk);
-                    let ersz = scope_rec_size(&ec.shape, enk);
-                    let ns = if info.map_each { nmap } else { 1 };
-                    for i in 0..esd.ngroups {
-                        if *inexact {
-                            break;
+            let mut rvals = vec![0usize; info.ngroup_dims.max(0) as usize];
+            let mut rnulls = vec![false; info.ngroup_dims.max(0) as usize];
+            let mut lvals = vec![0usize; info.nlookup_groups.max(0) as usize];
+            let mut lnulls = vec![false; info.nlookup_groups.max(0) as usize];
+            let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
+            crate::f2::scope::exec::map_dim::for_each_ent_month_cube(
+                sc,
+                sp,
+                &prep,
+                cube,
+                c"sift lookup distinct entity",
+                inexact,
+                err,
+                |ei, ec, inexact| {
+                    let seq = (ei + 1) as i32;
+                    if info.has_dim_usage {
+                        let esd_ptr = sift_f2_scope_ent_dim_view(sp, ec);
+                        if esd_ptr.is_null() {
+                            *inexact = true;
+                            return Ok(());
                         }
-                        // SAFETY: `i < esd.ngroups`.
-                        let rec_ptr = unsafe { esd.groups.cast::<u8>().add(i as usize * ersz) };
-                        // SAFETY: `rec_ptr` points to group record `i`.
-                        let rv = unsafe { scope_rec_view(&ec.shape, rec_ptr, enk) };
-                        if rv.cnt == 0
-                            || !crate::f2::scope::exec::map_dim::match_and_resolve_dim_cell(
-                                sp,
-                                sc,
-                                dx,
-                                ext,
-                                rv.keys,
-                                &dim_slot,
-                                info.ngroup_dims > 0,
-                                &mut rvals,
-                                &mut rnulls,
-                                inexact,
-                                err,
-                            )?
-                        {
-                            continue;
-                        }
-                        for s in 0..ns {
+                        let esd = &*esd_ptr;
+                        let enk = u32::from(esd.nk);
+                        let ersz = scope_rec_size(&ec.shape, enk);
+                        let ns = if info.map_each { nmap } else { 1 };
+                        for i in 0..esd.ngroups {
                             if *inexact {
                                 break;
                             }
-                            let ms = if info.map_each { s as i32 } else { -1 };
-                            let attno = if info.map_each {
-                                i32::from(info.map_slots[s])
-                            } else {
-                                0
-                            };
-                            if info.map_each {
-                                if crate::f2::scope::exec::map_dim::leaf_is_skipped(
-                                    ec,
-                                    attno as usize,
-                                ) {
-                                    *inexact = true;
+                            let rec_ptr = esd.groups.cast::<u8>().add(i as usize * ersz);
+                            let rv = scope_rec_view(&ec.shape, rec_ptr, enk);
+                            if rv.cnt == 0
+                                || !crate::f2::scope::exec::map_dim::match_and_resolve_dim_cell(
+                                    sp,
+                                    sc,
+                                    dx,
+                                    ext,
+                                    rv.keys,
+                                    &dim_slot,
+                                    info.ngroup_dims > 0,
+                                    &mut rvals,
+                                    &mut rnulls,
+                                    inexact,
+                                    err,
+                                )?
+                            {
+                                continue;
+                            }
+                            for s in 0..ns {
+                                if *inexact {
                                     break;
                                 }
-                                // SAFETY: `rv.gm[attno]` is valid.
-                                if unsafe { (*rv.gm.add(attno as usize)).nn } == 0 {
+                                let ms = if info.map_each { s as i32 } else { -1 };
+                                let attno = if info.map_each {
+                                    i32::from(info.map_slots[s])
+                                } else {
+                                    0
+                                };
+                                if info.map_each {
+                                    if crate::f2::scope::exec::map_dim::leaf_is_skipped(
+                                        ec,
+                                        attno as usize,
+                                    ) {
+                                        *inexact = true;
+                                        break;
+                                    }
+                                    if (*rv.gm.add(attno as usize)).nn == 0 {
+                                        continue;
+                                    }
+                                }
+                                if !resolve_all_lookups(
+                                    ls,
+                                    &self.lookup_specs,
+                                    sc,
+                                    rv.keys,
+                                    dim_slot.as_ptr(),
+                                    0,
+                                    ms,
+                                    &mut lvals,
+                                    &mut lnulls,
+                                    inexact,
+                                    err,
+                                )? {
                                     continue;
                                 }
+                                let mgrp = if ms >= 0 {
+                                    self.slot_grp[ms as usize]
+                                } else {
+                                    0
+                                };
+                                if let Some(b_idx) = find_or_add_bucket(
+                                    info, ext, ls, self, mgrp, bucket, 0, &rvals, &rnulls, &lvals,
+                                    &lnulls, false, inexact, err,
+                                )? {
+                                    accumulate_dim_member_dist(
+                                        sp,
+                                        &self.aggs_desc,
+                                        sc,
+                                        dx,
+                                        ext,
+                                        rv.keys,
+                                        dim_slot.as_ptr(),
+                                        rv.gm,
+                                        attno,
+                                        seq,
+                                        &mut self.buckets[b_idx],
+                                        inexact,
+                                    );
+                                }
+                            }
+                        }
+                    } else if info.map_each {
+                        for s in 0..nmap {
+                            if *inexact {
+                                break;
+                            }
+                            let attno = usize::from(info.map_slots[s]);
+                            if crate::f2::scope::exec::map_dim::leaf_is_skipped(ec, attno) {
+                                *inexact = true;
+                                break;
+                            }
+                            if ec.row_count <= (*ec.leaf.add(attno)).nnull {
+                                continue;
                             }
                             if !resolve_all_lookups(
                                 ls,
                                 &self.lookup_specs,
                                 sc,
-                                rv.keys,
-                                dim_slot.as_ptr(),
+                                ptr::null(),
+                                ptr::null(),
                                 0,
-                                ms,
+                                s as i32,
                                 &mut lvals,
                                 &mut lnulls,
                                 inexact,
@@ -582,89 +632,35 @@ impl LookupAccum {
                             )? {
                                 continue;
                             }
-                            let mgrp = if ms >= 0 {
-                                self.slot_grp[ms as usize]
-                            } else {
-                                0
-                            };
                             if let Some(b_idx) = find_or_add_bucket(
-                                info, ext, ls, self, mgrp, bucket, 0, &rvals, &rnulls, &lvals,
-                                &lnulls, false, inexact, err,
+                                info,
+                                ext,
+                                ls,
+                                self,
+                                self.slot_grp[s],
+                                bucket,
+                                0,
+                                &rvals,
+                                &rnulls,
+                                &lvals,
+                                &lnulls,
+                                false,
+                                inexact,
+                                err,
                             )? {
-                                accumulate_dim_member_dist(
-                                    sp,
-                                    &self.aggs_desc,
-                                    sc,
-                                    dx,
-                                    ext,
-                                    rv.keys,
-                                    dim_slot.as_ptr(),
-                                    rv.gm,
-                                    attno,
-                                    seq,
-                                    &mut self.buckets[b_idx],
-                                    inexact,
-                                );
-                            }
-                        }
-                    }
-                } else if info.map_each {
-                    for s in 0..nmap {
-                        if *inexact {
-                            break;
-                        }
-                        let attno = usize::from(info.map_slots[s]);
-                        if crate::f2::scope::exec::map_dim::leaf_is_skipped(ec, attno) {
-                            *inexact = true;
-                            break;
-                        }
-                        // SAFETY: `attno < ec.shape.nmeas`.
-                        if ec.row_count <= unsafe { (*ec.leaf.add(attno)).nnull } {
-                            continue;
-                        }
-                        if !resolve_all_lookups(
-                            ls,
-                            &self.lookup_specs,
-                            sc,
-                            ptr::null(),
-                            ptr::null(),
-                            0,
-                            s as i32,
-                            &mut lvals,
-                            &mut lnulls,
-                            inexact,
-                            err,
-                        )? {
-                            continue;
-                        }
-                        if let Some(b_idx) = find_or_add_bucket(
-                            info,
-                            ext,
-                            ls,
-                            self,
-                            self.slot_grp[s],
-                            bucket,
-                            0,
-                            &rvals,
-                            &rnulls,
-                            &lvals,
-                            &lnulls,
-                            false,
-                            inexact,
-                            err,
-                        )? {
-                            let b = &mut self.buckets[b_idx];
-                            for (j, ad) in self.aggs_desc.iter().enumerate() {
-                                if ad.kind == SAGG_COUNT_DISTINCT && b.aggs[j].last_eid != seq {
-                                    b.aggs[j].last_eid = seq;
-                                    b.aggs[j].cnt = b.aggs[j].cnt.wrapping_add(1);
+                                let b = &mut self.buckets[b_idx];
+                                for (j, ad) in self.aggs_desc.iter().enumerate() {
+                                    if ad.kind == SAGG_COUNT_DISTINCT && b.aggs[j].last_eid != seq {
+                                        b.aggs[j].last_eid = seq;
+                                        b.aggs[j].cnt = b.aggs[j].cnt.wrapping_add(1);
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                Ok(())
-            },
-        )
+                    Ok(())
+                },
+            )
+        }
     }
 }

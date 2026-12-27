@@ -126,9 +126,7 @@ pub(crate) unsafe fn cd_matches_offer_inner(
             && !or.patch.is_null()
             && ((*or.patch.cast::<crate::preagg::live::CLiveGranMap>()).attnum_bloom & eff_bloom)
                 != 0;
-        if !has_applied_out.is_null() {
-            *has_applied_out = false;
-        }
+        sift_pg_base::guard::write_opt(has_applied_out, false);
         if !rel_patch && !has_applied {
             return true;
         }
@@ -142,9 +140,7 @@ pub(crate) unsafe fn cd_matches_offer_inner(
         if has_err(err) || !cd_equal(cur, applied) {
             return false;
         }
-        if !has_applied_out.is_null() {
-            *has_applied_out = has_applied;
-        }
+        sift_pg_base::guard::write_opt(has_applied_out, has_applied);
         true
     }
 }
@@ -263,14 +259,12 @@ pub(crate) unsafe fn stored_granule_why_inner(
     why: *mut u32,
     err: *mut SiftErrBuf,
 ) -> *const SiftDerivedRecord {
-    let set_why = |w: u32| {
-        if !why.is_null() {
-            // SAFETY: `why` checked non-null.
-            unsafe { *why = w };
-        }
-    };
-    // SAFETY: `stored` and `o` are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let set_why = |w: u32| {
+            sift_pg_base::guard::write_opt(why, w);
+        };
+
         set_why(SIFT_PREAGG_FB_NONE);
         let sr = &mut *stored;
         let or = &*o;

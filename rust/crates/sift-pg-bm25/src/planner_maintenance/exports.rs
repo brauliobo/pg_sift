@@ -24,12 +24,12 @@ const WBUF_DOC_FLAGS_OFF: usize = 6;
 
 #[inline]
 unsafe fn page_data_used(page: *mut c_void) -> (*mut u8, usize) {
-    let hdr = unsafe { &*page.cast::<PgPageHeader>() };
-    let used = usize::from(hdr.pd_lower).saturating_sub(SIFT_PAGE_DATA_OFFSET);
-    (
-        unsafe { page.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET) },
-        used,
-    )
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let hdr = &*page.cast::<PgPageHeader>();
+        let used = usize::from(hdr.pd_lower).saturating_sub(SIFT_PAGE_DATA_OFFSET);
+        (page.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET), used)
+    }
 }
 
 #[inline]

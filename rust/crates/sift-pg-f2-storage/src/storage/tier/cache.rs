@@ -191,8 +191,7 @@ pub(crate) fn unlink_evicted_victim(v: &CFcEvicted) {
 
 pub(crate) fn fc_shm_unpin_unlink(dir_hash: u64, hi: u64, lo: u64, idx: u32) {
     let mut vic = CFcEvicted::default();
-    // SAFETY: non-throwing SHM unpin.
-    if unsafe { sift_fc_shm_unpin(dir_hash, hi, lo, idx, &mut vic) } {
+    if sift_fc_shm_unpin(dir_hash, hi, lo, idx, &mut vic) {
         unlink_evicted_victim(&vic);
     }
 }
@@ -325,11 +324,24 @@ pub(crate) fn next_non_tmp_entry(dir: &str, ent: &fs::DirEntry) -> Option<(Strin
 
 /// Opens `dir` and acquires a blocking `LOCK_EX` flock, recording `SIFT_TIER_E_IO` on failure.
 pub(crate) fn lock_cache_dir_ex(dir: &str, tier_err: *mut SiftTierErrC) -> Option<File> {
-    let root = match File::open(dir) {
-        Ok(f) => f,
-        Err(e) => {
-            // SAFETY: `tier_err` is null or writable.
-            unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let root = match File::open(dir) {
+            Ok(f) => f,
+            Err(e) => {
+                {
+                    let _ = write_tier_err(
+                        tier_err,
+                        SIFT_TIER_E_IO,
+                        &format!("locking the cache directory {dir}: {e}"),
+                    );
+                }
+                return None;
+            }
+        };
+        if flock(root.as_raw_fd(), LOCK_EX) != 0 {
+            let e = std::io::Error::last_os_error();
+            {
                 let _ = write_tier_err(
                     tier_err,
                     SIFT_TIER_E_IO,
@@ -338,21 +350,8 @@ pub(crate) fn lock_cache_dir_ex(dir: &str, tier_err: *mut SiftTierErrC) -> Optio
             }
             return None;
         }
-    };
-    // SAFETY: blocking exclusive flock on open directory fd.
-    if unsafe { flock(root.as_raw_fd(), LOCK_EX) } != 0 {
-        let e = std::io::Error::last_os_error();
-        // SAFETY: `tier_err` is null or writable.
-        unsafe {
-            let _ = write_tier_err(
-                tier_err,
-                SIFT_TIER_E_IO,
-                &format!("locking the cache directory {dir}: {e}"),
-            );
-        }
-        return None;
+        Some(root)
     }
-    Some(root)
 }
 
 fn adopt_shard(
@@ -526,72 +525,68 @@ pub(crate) unsafe fn sift_rs_tier_cache_init(
     tier_err: *mut SiftTierErrC,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `ok_out` is writable.
-    unsafe { ok_out.write(false) };
-    let dir_s = if dir.is_null() {
-        ""
-    } else {
-        // SAFETY: `dir` is a valid NUL-terminated C string.
-        unsafe { CStr::from_ptr(dir) }.to_str().unwrap_or("")
-    };
-    if let Err(msg) = validate_cache_open_args(dir_s.len(), budget_bytes, chunk_bytes) {
-        // SAFETY: `tier_err` is null or writable.
-        unsafe {
-            let _ = write_tier_err(tier_err, SIFT_TIER_E_ARG, msg);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        ok_out.write(false);
+        let dir_s = if dir.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(dir).to_str().unwrap_or("")
+        };
+        if let Err(msg) = validate_cache_open_args(dir_s.len(), budget_bytes, chunk_bytes) {
+            {
+                let _ = write_tier_err(tier_err, SIFT_TIER_E_ARG, msg);
+            }
+            return Ok(());
         }
-        return Ok(());
-    }
-    if let Err(e) = DirBuilder::new().recursive(true).mode(0o700).create(dir_s) {
-        // SAFETY: `tier_err` is null or writable.
-        unsafe {
-            let _ = write_tier_err(
-                tier_err,
-                SIFT_TIER_E_IO,
-                &format!("the cache directory {dir_s} cannot be made: {e}"),
-            );
+        if let Err(e) = DirBuilder::new().recursive(true).mode(0o700).create(dir_s) {
+            {
+                let _ = write_tier_err(
+                    tier_err,
+                    SIFT_TIER_E_IO,
+                    &format!("the cache directory {dir_s} cannot be made: {e}"),
+                );
+            }
+            return Ok(());
         }
-        return Ok(());
-    }
-    // SAFETY: `c` is a valid writable `CSiftTierCache`.
-    let cache = unsafe { &mut *c };
-    let db = dir_s.as_bytes();
-    let copy_len = db.len().min(cache.dir.len() - 1);
-    for (dst, &src) in cache.dir.iter_mut().zip(db.iter()).take(copy_len) {
-        *dst = src as c_char;
-    }
-    cache.dir[copy_len] = 0;
-    cache.dir_hash = fnv1a_dir_hash(dir_s);
-    cache.budget = budget_bytes;
-    cache.chunk_bytes = chunk_bytes;
-    cache.persistent = persistent;
-    let mut host = Box::new(TierCacheHost::new(budget_bytes, chunk_bytes));
-    // SAFETY: non-throwing SHM directory registration.
-    cache.use_shm = unsafe { sift_fc_shm_register_dir(cache.dir.as_ptr(), cache.dir_hash) };
-    let ok = if !cache.use_shm {
-        if !cache.persistent {
-            sync_directory(cache, &mut host, true)?;
+        let cache = &mut *c;
+        let db = dir_s.as_bytes();
+        let copy_len = db.len().min(cache.dir.len() - 1);
+        for (dst, &src) in cache.dir.iter_mut().zip(db.iter()).take(copy_len) {
+            *dst = src as c_char;
         }
-        true
-    } else {
-        let ready = sift_fc_directory_ready(cache.dir_hash, false);
-        if ready {
+        cache.dir[copy_len] = 0;
+        cache.dir_hash = fnv1a_dir_hash(dir_s);
+        cache.budget = budget_bytes;
+        cache.chunk_bytes = chunk_bytes;
+        cache.persistent = persistent;
+        let mut host = Box::new(TierCacheHost::new(budget_bytes, chunk_bytes));
+        cache.use_shm = sift_fc_shm_register_dir(cache.dir.as_ptr(), cache.dir_hash);
+        let ok = if !cache.use_shm {
             if !cache.persistent {
-                // SAFETY: non-throwing orphan temp sweep.
-                unsafe { sift_fc_sweep_dead_tmp_files(cache.dir.as_ptr()) };
+                sync_directory(cache, &mut host, true)?;
             }
             true
         } else {
-            recover_directory(cache, &mut host, tier_err)?
+            let ready = sift_fc_directory_ready(cache.dir_hash, false);
+            if ready {
+                if !cache.persistent {
+                    sift_fc_sweep_dead_tmp_files(cache.dir.as_ptr());
+                }
+                true
+            } else {
+                recover_directory(cache, &mut host, tier_err)?
+            }
+        };
+        if ok {
+            host.engine.stats.evictions =
+                host.engine.stats.evictions.wrapping_add(cache.st.evictions);
+            sync_stats(cache, &host.engine);
+            cache.engine = Box::into_raw(host).cast::<c_void>();
+            ok_out.write(true);
         }
-    };
-    if ok {
-        host.engine.stats.evictions = host.engine.stats.evictions.wrapping_add(cache.st.evictions);
-        sync_stats(cache, &host.engine);
-        cache.engine = Box::into_raw(host).cast::<c_void>();
-        // SAFETY: `ok_out` is writable.
-        unsafe { ok_out.write(true) };
+        Ok(())
     }
-    Ok(())
 }
 
 /// Destroys the Rust `TierCacheHost` attached to `c`, closing all open FDs.

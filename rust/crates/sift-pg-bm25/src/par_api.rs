@@ -73,8 +73,7 @@ fn par_hit_before(a: &CSiftParHit, b: &CSiftParHit) -> bool {
 pub extern "C" fn sift_par_estimate(nworkers: c_int) -> usize {
     let mut off: usize = 0;
     let mut sz: usize = 0;
-    // SAFETY: reads host `offsetof(SiftParShared, slot)` and `sizeof(SiftParSlot)`.
-    unsafe { par_slot_layout(&mut off, &mut sz) };
+    par_slot_layout(&mut off, &mut sz);
     sift_rs_par_estimate(off, sz, nworkers)
 }
 
@@ -362,17 +361,16 @@ pub unsafe fn sift_par_filter_attach(
 /// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_publish(par: *mut CSiftPar, hits: *const CSiftParHit, n: i64) {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: publishes `hits[..n]` into participant's DSA slot.
-    let st = unsafe {
-        if (*par).slot == LATE {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let st = if (*par).slot == LATE {
             SiftStatus::Ok
         } else {
             par_slot_publish_try(par, hits, n, &mut eb)
-        }
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+        };
+        check_r3(st, &eb);
+    }
 }
 
 /// # Safety
@@ -522,84 +520,80 @@ unsafe fn par_src_refill(
     self_buf: *mut CSiftParHit,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    if src.pos < src.n {
-        return Ok(true);
-    }
-    if src.kind == 0 {
-        let mut n: c_int = 0;
-        // SAFETY: invokes local producer callback.
-        let st = unsafe {
-            par_call_next_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if src.pos < src.n {
+            return Ok(true);
+        }
+        if src.kind == 0 {
+            let mut n: c_int = 0;
+            let st = par_call_next_try(
                 self_next,
                 self_arg,
                 self_buf,
                 SIFT_PAR_STREAM_CHUNK as c_int,
                 &mut n,
                 eb,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
+            );
+            if st != SiftStatus::Ok {
+                return Err(st);
+            }
+            src.n = i64::from(n);
+            src.buf = self_buf;
+            src.pos = 0;
+            return Ok(src.n > 0);
         }
-        src.n = i64::from(n);
-        src.buf = self_buf;
-        src.pos = 0;
-        return Ok(src.n > 0);
-    }
-    if src.kind == 2 {
-        return Ok(false);
-    }
-    // SAFETY: marks previous chunk consumed and waits for next chunk from worker slot.
-    unsafe {
-        if src.n > 0 {
-            par_stream_consume_chunk((*par).sh, src.slot);
-            src.n = 0;
-        }
-        let mut buf = ptr::null();
-        let mut n: i64 = 0;
-        if !par_stream_wait_ready(par, src.slot, &mut buf, &mut n) {
+        if src.kind == 2 {
             return Ok(false);
         }
-        src.buf = buf;
-        src.n = n;
-        src.pos = 0;
-        Ok(n > 0)
+        {
+            if src.n > 0 {
+                par_stream_consume_chunk((*par).sh, src.slot);
+                src.n = 0;
+            }
+            let mut buf = ptr::null();
+            let mut n: i64 = 0;
+            if !par_stream_wait_ready(par, src.slot, &mut buf, &mut n) {
+                return Ok(false);
+            }
+            src.buf = buf;
+            src.n = n;
+            src.pos = 0;
+            Ok(n > 0)
+        }
     }
 }
 
-unsafe fn heap_sift_down(heap: &mut [usize], mut i: usize, srcs: &[ParMergeSrc]) {
-    let n = heap.len();
-    loop {
-        let l = 2 * i + 1;
-        if l >= n {
-            break;
-        }
-        let r = l + 1;
-        let mut best = l;
-        if r < n {
-            // SAFETY: all active heap sources have `pos < n` and valid `buf`.
-            let (hr, hl) = unsafe {
-                (
+fn heap_sift_down(heap: &mut [usize], mut i: usize, srcs: &[ParMergeSrc]) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = heap.len();
+        loop {
+            let l = 2 * i + 1;
+            if l >= n {
+                break;
+            }
+            let r = l + 1;
+            let mut best = l;
+            if r < n {
+                let (hr, hl) = (
                     &*srcs[heap[r]].buf.add(srcs[heap[r]].pos as usize),
                     &*srcs[heap[l]].buf.add(srcs[heap[l]].pos as usize),
-                )
-            };
-            if par_hit_before(hr, hl) {
-                best = r;
+                );
+                if par_hit_before(hr, hl) {
+                    best = r;
+                }
             }
-        }
-        // SAFETY: `i` and `best` have valid front hits.
-        let (hb, hi) = unsafe {
-            (
+            let (hb, hi) = (
                 &*srcs[heap[best]].buf.add(srcs[heap[best]].pos as usize),
                 &*srcs[heap[i]].buf.add(srcs[heap[i]].pos as usize),
-            )
-        };
-        if !par_hit_before(hb, hi) {
-            break;
+            );
+            if !par_hit_before(hb, hi) {
+                break;
+            }
+            heap.swap(i, best);
+            i = best;
         }
-        heap.swap(i, best);
-        i = best;
     }
 }
 

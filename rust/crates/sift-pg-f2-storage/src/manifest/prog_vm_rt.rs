@@ -333,8 +333,7 @@ pub unsafe extern "C" fn sift_f2_say_build(
         }
         if client {
             let _ = sift_f2_ux_choices(chosen.as_mut_ptr(), chosen.len(), &choices);
-            let mut qa = pg_leaf!(Cf2QualifiedName; p0: index);
-            qa.try_call()?;
+            let qa = pg_leaf!(Cf2QualifiedName; p0: index).try_run()?;
             let qname = core::ffi::CStr::from_ptr(qa.p1.cast()).to_string_lossy();
             let detail = if chose {
                 let cs = core::ffi::CStr::from_ptr(chosen.as_ptr()).to_string_lossy();
@@ -403,7 +402,7 @@ pub unsafe extern "C" fn sift_f2_trace_end(t: *mut CSiftF2Trace) {
     }
 }
 
-unsafe fn index_facts(
+fn index_facts(
     t: &CSiftF2Trace,
     dead_rows: u64,
     shrink_deferred: bool,

@@ -159,7 +159,7 @@ unsafe fn par_filter_bm_ptr(sh: *mut c_void, lay: &Bm25ParLayout) -> *mut u64 {
     unsafe { sh.byte_add(lay.filter_bm_off).cast() }
 }
 
-pub(crate) unsafe fn par_slot_layout(offset_out: &mut usize, size_out: &mut usize) {
+pub(crate) fn par_slot_layout(offset_out: &mut usize, size_out: &mut usize) {
     let lay = unsafe { par_layout(ptr::null_mut()) };
     *offset_out = lay.slot_off;
     *size_out = lay.slot_size;

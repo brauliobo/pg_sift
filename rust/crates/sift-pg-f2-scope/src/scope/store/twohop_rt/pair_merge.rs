@@ -41,18 +41,19 @@ pub unsafe extern "C" fn sift_f2s_read_members(
     snap: *mut sift_abi::HostSnap,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
 ) {
-    Phase::ReadMembers.visit();
-    let (r, spec_r) = unsafe { (&mut *r_ptr, &*spec) };
-    let (rel, member, key, btree, ix) =
-        unsafe { super::open_rel_and_key_ix(heap, index, spec, false) };
-    let mut pairs = if !ix.is_null() || !spec_r.joined.is_null() || !r.map.is_null() {
-        unsafe { sift_scope_spool_new(r.mem.as_mut_ptr().cast(), SIFT_RUN_READ) }
-    } else {
-        ptr::null_mut()
-    };
-    if !ix.is_null() {
-        let mut vis = 0u64;
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        Phase::ReadMembers.visit();
+        let (r, spec_r) = (&mut *r_ptr, &*spec);
+        let (rel, member, key, btree, ix) = super::open_rel_and_key_ix(heap, index, spec, false);
+        let mut pairs = if !ix.is_null() || !spec_r.joined.is_null() || !r.map.is_null() {
+            sift_scope_spool_new(r.mem.as_mut_ptr().cast(), SIFT_RUN_READ)
+        } else {
+            ptr::null_mut()
+        };
+        if !ix.is_null() {
+            let mut vis = 0u64;
+
             pg_rs_call(index, |eb| {
                 sift_pg_w5b_probe_keys(
                     rel.cast(),
@@ -75,9 +76,7 @@ pub unsafe extern "C" fn sift_f2s_read_members(
                 )
             });
             sift_pg_w4_index_close_nolock(ix.cast());
-        }
-    } else {
-        unsafe {
+        } else {
             pg_rs_call(index, |eb| {
                 sift_pg_w5b_scan_pairs(
                     btree,
@@ -94,11 +93,9 @@ pub unsafe extern "C" fn sift_f2s_read_members(
                 )
             });
         }
-    }
-    unsafe { sift_pg_w4_table_close_nolock(rel.cast()) };
-    if !spec_r.joined.is_null()
-        && !unsafe {
-            probe_hops(
+        sift_pg_w4_table_close_nolock(rel.cast());
+        if !spec_r.joined.is_null()
+            && !probe_hops(
                 heap,
                 index,
                 spec,
@@ -110,9 +107,7 @@ pub unsafe extern "C" fn sift_f2s_read_members(
                 r.mem.as_mut_ptr().cast(),
                 pairs,
             )
-        }
-    {
-        unsafe {
+        {
             scan_hops(
                 heap,
                 index,
@@ -124,22 +119,20 @@ pub unsafe extern "C" fn sift_f2s_read_members(
                 pairs,
                 r_ptr,
                 SIFT_RUN_READ,
-            )
-        };
-    }
-    if !pairs.is_null() {
-        let (mut m, mut k) = (0i64, 0i64);
-        unsafe { sift_scope_spool_sort(pairs) };
-        while unsafe { sift_scope_spool_next(pairs, &mut m, &mut k) } {
-            unsafe {
+            );
+        }
+        if !pairs.is_null() {
+            let (mut m, mut k) = (0i64, 0i64);
+            sift_scope_spool_sort(pairs);
+            while sift_scope_spool_next(pairs, &mut m, &mut k) {
                 pg_rs_call(index, |eb| sift_host_check_interrupts(eb));
                 let sel = sift_f2s_selected_key(r_ptr.cast(), k);
                 if !sift_f2s_member_add(r_ptr.cast(), m, sel) {
                     break;
                 }
             }
+            sift_scope_spool_free(pairs);
         }
-        unsafe { sift_scope_spool_free(pairs) };
     }
 }
 

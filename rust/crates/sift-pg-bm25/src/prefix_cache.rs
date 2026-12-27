@@ -276,7 +276,7 @@ pub(crate) struct PrefixProbe {
     pub(crate) keylen: c_int,
 }
 
-unsafe fn with_prefix_entry<R>(
+fn with_prefix_entry<R>(
     p: &PrefixProbe,
     default: R,
     f: impl FnOnce(u64, &mut PrefixEntry) -> R,
@@ -317,9 +317,8 @@ unsafe fn with_prefix_entry<R>(
 ///
 /// # Safety
 /// `p.rel` and `p.key[..p.keylen]` must be valid.
-pub(crate) unsafe fn sift_rs_prefix_cache_has(p: &PrefixProbe, lim: c_int) -> bool {
-    // SAFETY: `p.rel` and `p.key[..p.keylen]` are valid.
-    unsafe { with_prefix_entry(p, false, |_, e| e.nterms > lim as u64) }
+pub(crate) fn sift_rs_prefix_cache_has(p: &PrefixProbe, lim: c_int) -> bool {
+    with_prefix_entry(p, false, |_, e| e.nterms > lim as u64)
 }
 
 /// Looks up and pins a cached prefix union, returning `entry_id != 0` on hit.
@@ -393,72 +392,71 @@ pub unsafe extern "C" fn sift_rs_prefix_cache_put(
     tick: u64,
     stress: bool,
 ) {
-    if key.is_null() || keylen <= 0 || limit_bytes == 0 {
-        return;
-    }
-    // SAFETY: `rel`, `key[..keylen]`, and `info` are valid.
-    let (rel_v, key_bytes, info_v) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if key.is_null() || keylen <= 0 || limit_bytes == 0 {
+            return;
+        }
+        let (rel_v, key_bytes, info_v) = (
             *rel,
             slice::from_raw_parts(key.cast::<u8>(), keylen as usize),
             *info,
-        )
-    };
-    let blob_len = if blob.is_null() {
-        0usize
-    } else {
-        info_v.post_len as usize
-    };
-    let entry_bytes = core::mem::size_of::<PrefixEntry>()
-        + if blob.is_null() {
-            0
+        );
+        let blob_len = if blob.is_null() {
+            0usize
         } else {
-            blob_len + SIFT_KERN_PAD
+            info_v.post_len as usize
         };
-    let pk = PrefixKey {
-        rel: rel_v,
-        seg_gen,
-        header_blk,
-        live_ndocs,
-        sb_lo,
-        sb_hi,
-        scoring,
-        min_bound: min_bound as u8,
-        key: key_bytes.to_vec().into_boxed_slice(),
-    };
-    let mut cache = match PREFIX_CACHE.lock() {
-        Ok(g) => g,
-        Err(e) => e.into_inner(),
-    };
-    if cache.by_key.contains_key(&pk) {
-        return;
+        let entry_bytes = core::mem::size_of::<PrefixEntry>()
+            + if blob.is_null() {
+                0
+            } else {
+                blob_len + SIFT_KERN_PAD
+            };
+        let pk = PrefixKey {
+            rel: rel_v,
+            seg_gen,
+            header_blk,
+            live_ndocs,
+            sb_lo,
+            sb_hi,
+            scoring,
+            min_bound: min_bound as u8,
+            key: key_bytes.to_vec().into_boxed_slice(),
+        };
+        let mut cache = match PREFIX_CACHE.lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        if cache.by_key.contains_key(&pk) {
+            return;
+        }
+        if !cache.ensure_room(limit_bytes, entry_bytes, stress) {
+            return;
+        }
+        let aligned = if blob.is_null() {
+            None
+        } else {
+            let src = slice::from_raw_parts(blob, blob_len);
+            Some(AlignedBlob::from_padded(src))
+        };
+        let id = cache.next_id;
+        cache.next_id += 1;
+        cache.by_key.insert(pk.clone(), id);
+        cache.entries.insert(
+            id,
+            PrefixEntry {
+                key: pk,
+                info: info_v,
+                blob: aligned,
+                left_out,
+                nterms,
+                bytes: entry_bytes,
+                used: tick,
+                stale: false,
+                pins: 0,
+            },
+        );
+        cache.total_bytes += entry_bytes;
     }
-    if !cache.ensure_room(limit_bytes, entry_bytes, stress) {
-        return;
-    }
-    let aligned = if blob.is_null() {
-        None
-    } else {
-        // SAFETY: `blob[..blob_len]` is readable.
-        let src = unsafe { slice::from_raw_parts(blob, blob_len) };
-        Some(AlignedBlob::from_padded(src))
-    };
-    let id = cache.next_id;
-    cache.next_id += 1;
-    cache.by_key.insert(pk.clone(), id);
-    cache.entries.insert(
-        id,
-        PrefixEntry {
-            key: pk,
-            info: info_v,
-            blob: aligned,
-            left_out,
-            nterms,
-            bytes: entry_bytes,
-            used: tick,
-            stale: false,
-            pins: 0,
-        },
-    );
-    cache.total_bytes += entry_bytes;
 }

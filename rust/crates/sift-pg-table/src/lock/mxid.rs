@@ -82,24 +82,23 @@ pub unsafe fn sift_rs_mx_live(
     ignore_own: bool,
     is_cur: IsCurXidFn,
 ) -> bool {
-    // SAFETY: caller guarantees `s` and its member/running arrays are valid for `m.n` items.
-    let (members, running) = unsafe {
-        let Some(m) = s.as_ref() else {
-            return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (members, running) = {
+            let Some(m) = s.as_ref() else {
+                return false;
+            };
+            if m.n <= 0 {
+                return false;
+            }
+            let n = m.n as usize;
+            (
+                members_to_vec(opt_slice(m.members, n)),
+                opt_slice(m.running, n),
+            )
         };
-        if m.n <= 0 {
-            return false;
-        }
-        let n = m.n as usize;
-        (
-            members_to_vec(opt_slice(m.members, n)),
-            opt_slice(m.running, n),
-        )
-    };
-    mxid::mx_live(&members, running, ignore_own, |x| {
-        // SAFETY: `is_cur` is a non-throwing PG XID check.
-        unsafe { is_cur(x) }
-    })
+        mxid::mx_live(&members, running, ignore_own, |x| is_cur(x))
+    }
 }
 
 /// Returns the strongest `LockTupleMode` held by the current transaction in `s`, or `-1`.
@@ -107,20 +106,19 @@ pub unsafe fn sift_rs_mx_live(
 /// # Safety
 /// `s` must be valid; `is_cur` must be a non-throwing XID predicate.
 pub unsafe fn sift_rs_mx_held_mode(s: *const CSiftMxMembers, is_cur: IsCurXidFn) -> c_int {
-    // SAFETY: caller guarantees `s` and `s.members` are valid for `s.n` items.
-    let members = unsafe {
-        let Some(m) = s.as_ref() else {
-            return -1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let members = {
+            let Some(m) = s.as_ref() else {
+                return -1;
+            };
+            if m.n <= 0 {
+                return -1;
+            }
+            members_to_vec(opt_slice(m.members, m.n as usize))
         };
-        if m.n <= 0 {
-            return -1;
-        }
-        members_to_vec(opt_slice(m.members, m.n as usize))
-    };
-    mxid::mx_held_mode(&members, |x| {
-        // SAFETY: `is_cur` is a non-throwing PG XID check.
-        unsafe { is_cur(x) }
-    })
+        mxid::mx_held_mode(&members, |x| is_cur(x))
+    }
 }
 
 /// Filters `s` to drop or lower `xid` to `keep_mode` (`-1` = remove).
@@ -139,9 +137,7 @@ pub unsafe extern "C" fn sift_rs_mx_lower_filter(
 ) -> bool {
     // SAFETY: caller guarantees `s`, `dst` (`n + 1` items), and `out_n` are valid.
     unsafe {
-        if !out_n.is_null() {
-            *out_n = 0;
-        }
+        sift_pg_base::guard::write_opt(out_n, 0);
         let Some(m) = s.as_ref() else {
             return false;
         };
@@ -159,9 +155,7 @@ pub unsafe extern "C" fn sift_rs_mx_lower_filter(
                 status: item.status,
             };
         }
-        if !out_n.is_null() {
-            *out_n = w as c_int;
-        }
+        sift_pg_base::guard::write_opt(out_n, w as c_int);
         above
     }
 }

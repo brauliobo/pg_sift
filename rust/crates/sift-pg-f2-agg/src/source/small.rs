@@ -198,19 +198,17 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_price_preagg(
     out: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res: f64 = 'body: {
-        if !scale_out.is_null() {
-            // SAFETY: `scale_out` is valid.
-            unsafe { *scale_out = 1.0 };
-        }
-        let mut rows = 0.0f64;
-        let mut scan_rows = 1.0f64;
-        let mut has_derived = false;
-        let mut open_cost = 0.0f64;
-        let mut startup = 0.0f64;
-        let mut emit = 0.0f64;
-        // SAFETY: guarded planner cost helper hook.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _res: f64 = 'body: {
+            sift_pg_base::guard::write_opt(scale_out, 1.0);
+            let mut rows = 0.0f64;
+            let mut scan_rows = 1.0f64;
+            let mut has_derived = false;
+            let mut open_cost = 0.0f64;
+            let mut startup = 0.0f64;
+            let mut emit = 0.0f64;
+
             sift_f2as_pg_price_preagg_setup(
                 root.cast(),
                 rel.cast(),
@@ -227,27 +225,22 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_price_preagg(
                 &mut emit,
                 err,
             );
-        }
-        if err_failed(err) || !has_derived {
-            break 'body input_rows;
-        }
-        let scale = rows / scan_rows;
-        let scan_work = (startup - open_cost).max(0.0);
-        // SAFETY: calls our own `sift_agg_preagg_open_cost`.
-        let new_startup =
-            unsafe { sift_agg_preagg_open_cost(rel.cast(), open_cost) } + scan_work * scale;
-        let new_total = new_startup + emit;
-        unsafe {
+
+            if err_failed(err) || !has_derived {
+                break 'body input_rows;
+            }
+            let scale = rows / scan_rows;
+            let scan_work = (startup - open_cost).max(0.0);
+            let new_startup = sift_agg_preagg_open_cost(rel.cast(), open_cost) + scan_work * scale;
+            let new_total = new_startup + emit;
+
             sift_pg_sys::pg_path_set_costs(path.cast(), new_startup, new_total);
-        }
-        if !scale_out.is_null() {
-            // SAFETY: `scale_out` is valid.
-            unsafe { *scale_out = scale };
-        }
-        input_rows.min(rows).min((input_rows * scale).max(groups))
-    };
-    // SAFETY: caller provides a valid writable `out` pointer (or null).
-    unsafe { finish_out(out, err, _res) }
+
+            sift_pg_base::guard::write_opt(scale_out, scale);
+            input_rows.min(rows).min((input_rows * scale).max(groups))
+        };
+        finish_out(out, err, _res)
+    }
 }
 
 unsafe fn slab_arm_buffers<T>(cx: *mut HostMemCtx, n: usize) -> (*mut c_int, *mut T) {
@@ -274,37 +267,35 @@ pub(crate) unsafe extern "C" fn two_preagg_prepare_slab_fanout(
     smap: *mut CTwoSlabArmMap,
     slab_shared: *mut bool,
 ) {
-    if ctxs.is_null()
-        || active.is_null()
-        || lead_ps.is_null()
-        || smap.is_null()
-        || slab_shared.is_null()
-    {
-        return;
-    }
-    let lead_hdr = read_pull_spec_hdr(ctxs, lead_idx);
-    // SAFETY: `lead_ps` is valid.
-    let lps = unsafe { &mut *lead_ps };
-    let mut max_cols = lps.ncols.max(0) as usize;
-    let mut max_masks = lps.nmasks.max(0) as usize;
-
-    for i in 0..narms.max(0) {
-        // SAFETY: `i < narms`.
-        if i == lead_idx || unsafe { !*active.add(i as usize) } {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ctxs.is_null()
+            || active.is_null()
+            || lead_ps.is_null()
+            || smap.is_null()
+            || slab_shared.is_null()
+        {
+            return;
         }
-        let hdr = read_pull_spec_hdr(ctxs, i);
-        if hdr.ngroups == lead_hdr.ngroups {
-            max_cols += hdr.ncols.max(0) as usize;
-            max_masks += hdr.nmasks.max(0) as usize;
-        }
-    }
+        let lead_hdr = read_pull_spec_hdr(ctxs, lead_idx);
+        let lps = &mut *lead_ps;
+        let mut max_cols = lps.ncols.max(0) as usize;
+        let mut max_masks = lps.nmasks.max(0) as usize;
 
-    let mut col_keys: Vec<SlabPullColKey> = Vec::with_capacity(max_cols);
-    let mut mask_leaves: Vec<i32> = Vec::with_capacity(max_masks);
-    // SAFETY: widens `lps.col` and `lps.mask` arrays in `cx`.
-    let widened = unsafe {
-        widen_pull_array(
+        for i in 0..narms.max(0) {
+            if i == lead_idx || !*active.add(i as usize) {
+                continue;
+            }
+            let hdr = read_pull_spec_hdr(ctxs, i);
+            if hdr.ngroups == lead_hdr.ngroups {
+                max_cols += hdr.ncols.max(0) as usize;
+                max_masks += hdr.nmasks.max(0) as usize;
+            }
+        }
+
+        let mut col_keys: Vec<SlabPullColKey> = Vec::with_capacity(max_cols);
+        let mut mask_leaves: Vec<i32> = Vec::with_capacity(max_masks);
+        let widened = widen_pull_array(
             cx,
             &mut lps.col,
             lps.ncols.max(0) as usize,
@@ -320,71 +311,60 @@ pub(crate) unsafe extern "C" fn two_preagg_prepare_slab_fanout(
             4,
             &mut mask_leaves,
             |m| m.leaf,
-        )
-    };
-    if !widened {
-        return;
-    }
+        );
+        if !widened {
+            return;
+        }
 
-    for i in 0..narms.max(0) {
-        // SAFETY: `i < narms`.
-        if i == lead_idx || unsafe { !*active.add(i as usize) } {
-            continue;
-        }
-        let hdr = unsafe { read_two_ctx_pull_spec(ctxs, i) };
-        if hdr.ngroups != lead_hdr.ngroups {
-            continue;
-        }
-        // SAFETY: `i < narms`.
-        let am = unsafe { &mut *smap.add(i as usize) };
-        if hdr.ncols > 0 {
-            let nc = hdr.ncols as usize;
-            // SAFETY: cx owns this arm's index and value buffers.
-            (am.col_idx, am.col) = unsafe { slab_arm_buffers(cx, nc) };
-            // SAFETY: `hdr.col` covers the input range.
-            for (j, &col) in unsafe { sift_pg_base::guard::opt_slice(hdr.col, nc) }
-                .iter()
-                .enumerate()
-            {
-                let idx = if let Some(pos) = find_slab_pull_col(&col_keys, col.key()) {
-                    pos
-                } else {
-                    let pos = lps.ncols as usize;
-                    // SAFETY: `pos < max_cols`.
-                    unsafe { *lps.col.add(pos) = col };
-                    lps.ncols += 1;
-                    col_keys.push(col.key());
-                    pos
-                };
-                // SAFETY: `j < nc`.
-                unsafe { *am.col_idx.add(j) = idx as c_int };
+        for i in 0..narms.max(0) {
+            if i == lead_idx || !*active.add(i as usize) {
+                continue;
             }
-        }
-        if hdr.nmasks > 0 {
-            let nm = hdr.nmasks as usize;
-            // SAFETY: cx owns this arm's index and value buffers.
-            (am.mask_idx, am.masks) = unsafe { slab_arm_buffers(cx, nm) };
-            // SAFETY: `hdr.mask` covers the input range.
-            for (k, &m) in unsafe { sift_pg_base::guard::opt_slice(hdr.mask, nm) }
-                .iter()
-                .enumerate()
-            {
-                let idx = if let Some(pos) = find_slab_pull_mask(&mask_leaves, m.leaf) {
-                    pos
-                } else {
-                    let pos = lps.nmasks as usize;
-                    // SAFETY: `pos < max_masks`.
-                    unsafe { *lps.mask.add(pos) = m };
-                    lps.nmasks += 1;
-                    mask_leaves.push(m.leaf);
-                    pos
-                };
-                // SAFETY: `k < nm`.
-                unsafe { *am.mask_idx.add(k) = idx as c_int };
+            let hdr = read_two_ctx_pull_spec(ctxs, i);
+            if hdr.ngroups != lead_hdr.ngroups {
+                continue;
             }
+            let am = &mut *smap.add(i as usize);
+            if hdr.ncols > 0 {
+                let nc = hdr.ncols as usize;
+                (am.col_idx, am.col) = slab_arm_buffers(cx, nc);
+                for (j, &col) in sift_pg_base::guard::opt_slice(hdr.col, nc)
+                    .iter()
+                    .enumerate()
+                {
+                    let idx = if let Some(pos) = find_slab_pull_col(&col_keys, col.key()) {
+                        pos
+                    } else {
+                        let pos = lps.ncols as usize;
+                        *lps.col.add(pos) = col;
+                        lps.ncols += 1;
+                        col_keys.push(col.key());
+                        pos
+                    };
+                    *am.col_idx.add(j) = idx as c_int;
+                }
+            }
+            if hdr.nmasks > 0 {
+                let nm = hdr.nmasks as usize;
+                (am.mask_idx, am.masks) = slab_arm_buffers(cx, nm);
+                for (k, &m) in sift_pg_base::guard::opt_slice(hdr.mask, nm)
+                    .iter()
+                    .enumerate()
+                {
+                    let idx = if let Some(pos) = find_slab_pull_mask(&mask_leaves, m.leaf) {
+                        pos
+                    } else {
+                        let pos = lps.nmasks as usize;
+                        *lps.mask.add(pos) = m;
+                        lps.nmasks += 1;
+                        mask_leaves.push(m.leaf);
+                        pos
+                    };
+                    *am.mask_idx.add(k) = idx as c_int;
+                }
+            }
+            *slab_shared.add(i as usize) = true;
         }
-        // SAFETY: `i < narms`.
-        unsafe { *slab_shared.add(i as usize) = true };
     }
 }
 
@@ -408,23 +388,23 @@ unsafe fn widen_pull_array<T: Copy, K>(
     keys: &mut Vec<K>,
     key_of: impl Fn(&T) -> K,
 ) -> bool {
-    if max_n == 0 {
-        return true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if max_n == 0 {
+            return true;
+        }
+        let dst = host_alloc_in(cx, max_n * size_of::<T>(), align, false).cast::<T>();
+        if dst.is_null() {
+            return false;
+        }
+        if old_n > 0 {
+            ptr::copy_nonoverlapping(*old_ptr, dst, old_n);
+            let entries = sift_pg_base::guard::opt_slice(dst, old_n);
+            keys.extend(entries.iter().map(key_of));
+        }
+        *old_ptr = dst;
+        true
     }
-    // SAFETY: allocates widened array in `cx`.
-    let dst = unsafe { host_alloc_in(cx, max_n * size_of::<T>(), align, false) }.cast::<T>();
-    if dst.is_null() {
-        return false;
-    }
-    if old_n > 0 {
-        // SAFETY: copies existing lead items.
-        unsafe { ptr::copy_nonoverlapping(*old_ptr, dst, old_n) };
-        // SAFETY: the copy initialized the first old_n entries.
-        let entries = unsafe { sift_pg_base::guard::opt_slice(dst, old_n) };
-        keys.extend(entries.iter().map(key_of));
-    }
-    *old_ptr = dst;
-    true
 }
 
 /// Rust worker behind `two_preagg_fanout_slab_batch` (`two_preagg_l0.c`).
@@ -441,47 +421,44 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_two_fanout_slab_batch(
     b: *const CSiftF2ExtBatch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    'body: {
-        if ctxs.is_null() || smap.is_null() || slab_shared.is_null() || b.is_null() {
-            break 'body;
-        }
-        // SAFETY: `b` is valid.
-        let batch = unsafe { *b };
-        for i in 0..narms.max(0) {
-            // SAFETY: `i < narms`.
-            if unsafe { !*slab_shared.add(i as usize) } {
-                continue;
-            }
-            let hdr = read_pull_spec_hdr(ctxs, i);
-            // SAFETY: `i < narms`.
-            let am = unsafe { &*smap.add(i as usize) };
-            for j in 0..hdr.ncols.max(0) as usize {
-                // SAFETY: `j < hdr.ncols` and `col_idx[j]` indexes `batch.col`.
-                unsafe {
-                    let src_idx = *am.col_idx.add(j) as usize;
-                    *am.col.add(j) = *batch.col.add(src_idx);
-                }
-            }
-            for k in 0..hdr.nmasks.max(0) as usize {
-                // SAFETY: `k < hdr.nmasks` and `mask_idx[k]` indexes `batch.masks`.
-                unsafe {
-                    let src_idx = *am.mask_idx.add(k) as usize;
-                    *am.masks.add(k) = *batch.masks.add(src_idx);
-                }
-            }
-            let mut view = batch;
-            view.col = am.col;
-            view.masks = am.masks;
-            // SAFETY: guarded arm flush + unnest batch dispatch.
-            unsafe {
-                sift_f2as_pg_two_fanout_arm(ctxs, i, lead_idx, arms, am.col_idx, &view, err);
-            }
-            if err_failed(err) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        'body: {
+            if ctxs.is_null() || smap.is_null() || slab_shared.is_null() || b.is_null() {
                 break 'body;
             }
-        }
-    };
-    err_status(err)
+            let batch = *b;
+            for i in 0..narms.max(0) {
+                if !*slab_shared.add(i as usize) {
+                    continue;
+                }
+                let hdr = read_pull_spec_hdr(ctxs, i);
+                let am = &*smap.add(i as usize);
+                for j in 0..hdr.ncols.max(0) as usize {
+                    {
+                        let src_idx = *am.col_idx.add(j) as usize;
+                        *am.col.add(j) = *batch.col.add(src_idx);
+                    }
+                }
+                for k in 0..hdr.nmasks.max(0) as usize {
+                    {
+                        let src_idx = *am.mask_idx.add(k) as usize;
+                        *am.masks.add(k) = *batch.masks.add(src_idx);
+                    }
+                }
+                let mut view = batch;
+                view.col = am.col;
+                view.masks = am.masks;
+
+                sift_f2as_pg_two_fanout_arm(ctxs, i, lead_idx, arms, am.col_idx, &view, err);
+
+                if err_failed(err) {
+                    break 'body;
+                }
+            }
+        };
+        err_status(err)
+    }
 }
 
 #[inline]
@@ -550,107 +527,95 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_mvcc_cached(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res: bool = 'body: {
-        unsafe { sift_f2as_pg_phase(5) };
-        if cache.is_null() || dlp.is_null() || snap.is_null() {
-            break 'body false;
-        }
-        let info = unsafe { read_dlp_mvcc_info(dlp, snap) };
-        let bypass_only = (info.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0;
-        let entity_from = if bypass_only {
-            0
-        } else {
-            mvcc_from_xid(info.snap_xmin, info.entity_stamp_xmin)
-        };
-        let lookup_from = if bypass_only {
-            0
-        } else {
-            mvcc_from_xid(info.snap_xmin, info.lookup_stamp_xmin)
-        };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _res: bool = 'body: {
+            sift_f2as_pg_phase(5);
+            if cache.is_null() || dlp.is_null() || snap.is_null() {
+                break 'body false;
+            }
+            let info = read_dlp_mvcc_info(dlp, snap);
+            let bypass_only = (info.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0;
+            let entity_from = if bypass_only {
+                0
+            } else {
+                mvcc_from_xid(info.snap_xmin, info.entity_stamp_xmin)
+            };
+            let lookup_from = if bypass_only {
+                0
+            } else {
+                mvcc_from_xid(info.snap_xmin, info.lookup_stamp_xmin)
+            };
 
-        // SAFETY: reads list pointer.
-        let list = unsafe { *cache };
-        // SAFETY: reads PG list length.
-        let len = unsafe { sift_r3_pg_list_len(list.cast()) }.max(0) as usize;
-        let mut existing_ok: *mut CTwoMvccCacheEntry = ptr::null_mut();
+            let list = *cache;
+            let len = sift_r3_pg_list_len(list.cast()).max(0) as usize;
+            let mut existing_ok: *mut CTwoMvccCacheEntry = ptr::null_mut();
 
-        for i in 0..len.min(TWO_MVCC_CACHE_MAX) {
-            // SAFETY: `i < len`.
-            let e_ptr = unsafe { sift_r3_pg_list_nth(list.cast(), i as c_int) }
-                .cast::<CTwoMvccCacheEntry>();
-            if e_ptr.is_null() {
-                continue;
-            }
-            // SAFETY: `e_ptr` is a live cache entry.
-            let e = unsafe { &*e_ptr };
-            // SAFETY: compares cached metadata and optional WHERE string.
-            if unsafe { !mvcc_entry_matches(e, &info, snap) } {
-                continue;
-            }
-            match eval_mvcc_cache_entry(
-                e.ok,
-                bypass_only,
-                e.entity_from,
-                e.lookup_from,
-                entity_from,
-                lookup_from,
-            ) {
-                MvccEntryVerdict::HitValid => {
-                    unsafe { wr_off(dlp, OFF_DLP_MVCC_CACHED, true) };
-                    break 'body true;
+            for i in 0..len.min(TWO_MVCC_CACHE_MAX) {
+                let e_ptr =
+                    sift_r3_pg_list_nth(list.cast(), i as c_int).cast::<CTwoMvccCacheEntry>();
+                if e_ptr.is_null() {
+                    continue;
                 }
-                MvccEntryVerdict::HitInvalid => break 'body false,
-                MvccEntryVerdict::UpgradeCandidate => {
-                    existing_ok = e_ptr;
+                let e = &*e_ptr;
+                if !mvcc_entry_matches(e, &info, snap) {
+                    continue;
                 }
-                MvccEntryVerdict::NoMatch => {}
+                match eval_mvcc_cache_entry(
+                    e.ok,
+                    bypass_only,
+                    e.entity_from,
+                    e.lookup_from,
+                    entity_from,
+                    lookup_from,
+                ) {
+                    MvccEntryVerdict::HitValid => {
+                        wr_off(dlp, OFF_DLP_MVCC_CACHED, true);
+                        break 'body true;
+                    }
+                    MvccEntryVerdict::HitInvalid => break 'body false,
+                    MvccEntryVerdict::UpgradeCandidate => {
+                        existing_ok = e_ptr;
+                    }
+                    MvccEntryVerdict::NoMatch => {}
+                }
             }
-        }
 
-        let ok = unsafe { sift_f2as_pg_dlp_mvcc_ok(dlp, snap, err) };
-        if err_failed(err) {
-            break 'body false;
-        }
-        if ok && !existing_ok.is_null() {
-            // SAFETY: `existing_ok` is a live cache entry.
-            let ex = unsafe { &mut *existing_ok };
-            if !bypass_only {
-                if xid_precedes(entity_from, ex.entity_from) {
-                    ex.entity_from = entity_from;
-                }
-                if xid_precedes(lookup_from, ex.lookup_from) {
-                    ex.lookup_from = lookup_from;
-                }
+            let ok = sift_f2as_pg_dlp_mvcc_ok(dlp, snap, err);
+            if err_failed(err) {
+                break 'body false;
             }
-            // SAFETY: existing entry already holds one AccessShareLock; unlock duplicate.
-            unsafe {
+            if ok && !existing_ok.is_null() {
+                let ex = &mut *existing_ok;
+                if !bypass_only {
+                    if xid_precedes(entity_from, ex.entity_from) {
+                        ex.entity_from = entity_from;
+                    }
+                    if xid_precedes(lookup_from, ex.lookup_from) {
+                        ex.lookup_from = lookup_from;
+                    }
+                }
+
                 sift_f2as_pg_dlp_unlock(dlp, err);
                 wr_off(dlp, OFF_DLP_MVCC_CACHED, true);
+
+                break 'body !err_failed(err);
             }
-            break 'body !err_failed(err);
-        }
-        if len < TWO_MVCC_CACHE_MAX {
-            // SAFETY: allocates entry in `cache_cx`.
-            let ent_ptr =
-                unsafe { host_alloc_in(cache_cx, size_of::<CTwoMvccCacheEntry>(), 8, true) }
+            if len < TWO_MVCC_CACHE_MAX {
+                let ent_ptr = host_alloc_in(cache_cx, size_of::<CTwoMvccCacheEntry>(), 8, true)
                     .cast::<CTwoMvccCacheEntry>();
-            if !ent_ptr.is_null() {
-                let where_copy = if !info.where_ptr.is_null() {
-                    // SAFETY: `info.where_ptr` is NUL-terminated.
-                    let bytes = unsafe { CStr::from_ptr(info.where_ptr) }.to_bytes_with_nul();
-                    // SAFETY: allocates copy in `cache_cx`.
-                    let dst =
-                        unsafe { host_alloc_in(cache_cx, bytes.len(), 1, false) }.cast::<c_char>();
-                    if !dst.is_null() {
-                        // SAFETY: copies string including NUL terminator.
-                        unsafe { ptr::copy_nonoverlapping(info.where_ptr, dst, bytes.len()) };
-                    }
-                    dst
-                } else {
-                    ptr::null_mut()
-                };
-                // SAFETY: writes newly allocated entry.
-                unsafe {
+                if !ent_ptr.is_null() {
+                    let where_copy = if !info.where_ptr.is_null() {
+                        let bytes = CStr::from_ptr(info.where_ptr).to_bytes_with_nul();
+                        let dst = host_alloc_in(cache_cx, bytes.len(), 1, false).cast::<c_char>();
+                        if !dst.is_null() {
+                            ptr::copy_nonoverlapping(info.where_ptr, dst, bytes.len());
+                        }
+                        dst
+                    } else {
+                        ptr::null_mut()
+                    };
+
                     *ent_ptr = CTwoMvccCacheEntry {
                         entity_relid: info.entity_relid,
                         entity_jrnl_oid: info.entity_jrnl_oid,
@@ -682,16 +647,16 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_mvcc_cached(
                         err,
                     )
                     .cast();
-                }
-                if !err_failed(err) && ok {
-                    unsafe { wr_off(dlp, OFF_DLP_MVCC_CACHED, true) };
+
+                    if !err_failed(err) && ok {
+                        wr_off(dlp, OFF_DLP_MVCC_CACHED, true);
+                    }
                 }
             }
-        }
-        ok
-    };
-    // SAFETY: caller provides a valid writable `out` pointer (or null).
-    unsafe { finish_out(out, err, _res) }
+            ok
+        };
+        finish_out(out, err, _res)
+    }
 }
 
 /// Rust worker behind `sift_derived_list_close_mvcc_cache` (`two_preagg_derived_mvcc.c`).
@@ -702,26 +667,24 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_close_mvcc_cache(
     mvcc_cache: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    'body: {
-        if mvcc_cache.is_null() {
-            break 'body;
-        }
-        // SAFETY: reads list length.
-        let len = unsafe { sift_r3_pg_list_len(mvcc_cache.cast()) }.max(0) as usize;
-        for i in 0..len.min(TWO_MVCC_CACHE_MAX) {
-            // SAFETY: `i < len`.
-            let e_ptr = unsafe { sift_r3_pg_list_nth(mvcc_cache.cast(), i as c_int) }
-                .cast::<CTwoMvccCacheEntry>();
-            if e_ptr.is_null() {
-                continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        'body: {
+            if mvcc_cache.is_null() {
+                break 'body;
             }
-            // SAFETY: `e_ptr` is valid.
-            let e = unsafe { &*e_ptr };
-            if !e.ok {
-                continue;
-            }
-            // SAFETY: guarded lock releases in reverse acquisition order.
-            unsafe {
+            let len = sift_r3_pg_list_len(mvcc_cache.cast()).max(0) as usize;
+            for i in 0..len.min(TWO_MVCC_CACHE_MAX) {
+                let e_ptr =
+                    sift_r3_pg_list_nth(mvcc_cache.cast(), i as c_int).cast::<CTwoMvccCacheEntry>();
+                if e_ptr.is_null() {
+                    continue;
+                }
+                let e = &*e_ptr;
+                if !e.ok {
+                    continue;
+                }
+
                 sift_r3_pg_unlock_rel_oid(e.lookup_jrnl_oid, err);
                 if err_failed(err) {
                     break 'body;
@@ -739,9 +702,9 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_close_mvcc_cache(
                     break 'body;
                 }
             }
-        }
-    };
-    err_status(err)
+        };
+        err_status(err)
+    }
 }
 
 pub unsafe extern "C" fn sift_r3_rs_preagg_probe_first_granule(

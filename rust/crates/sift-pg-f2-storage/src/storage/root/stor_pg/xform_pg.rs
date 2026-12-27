@@ -37,7 +37,7 @@ pub unsafe fn sift_r3_uniq_tranche_new(name: *const c_char) -> c_int {
     let mut r = SiftF2StorReq::default()
         .with_i32s([5, 0])
         .p(0, name.cast_mut());
-    unsafe { st_fast(2, &mut r) };
+    st_fast(2, &mut r);
     r.i32s[2]
 }
 
@@ -45,24 +45,24 @@ pub unsafe fn sift_r3_uniq_tranche_reg(tranche: c_int, name: *const c_char) {
     let mut r = SiftF2StorReq::default()
         .with_i32s([5, 1, tranche])
         .p(0, name.cast_mut());
-    unsafe { st_fast(2, &mut r) };
+    st_fast(2, &mut r);
 }
 
 pub unsafe fn sift_r3_uniq_lwlock_init(lock: *mut c_void, tranche: c_int) {
     let mut r = SiftF2StorReq::default().with_i32s([0, tranche]).p(0, lock);
-    unsafe { st_fast(2, &mut r) };
+    st_fast(2, &mut r);
 }
 
 pub unsafe fn sift_r3_uniq_lwlock_acq(lock: *mut c_void, exclusive: bool) {
     let mut r = SiftF2StorReq::default()
         .with_i32s([1, i32::from(exclusive)])
         .p(0, lock);
-    unsafe { st_fast(2, &mut r) };
+    st_fast(2, &mut r);
 }
 
 pub unsafe fn sift_r3_uniq_lwlock_rel(lock: *mut c_void) {
     let mut r = SiftF2StorReq::default().with_i32s([2]).p(0, lock);
-    unsafe { st_fast(2, &mut r) };
+    st_fast(2, &mut r);
 }
 
 pub unsafe fn sift_r3_uniq_dsm_try(
@@ -74,19 +74,19 @@ pub unsafe fn sift_r3_uniq_dsm_try(
         .with_i32s([3])
         .ptrs((name.cast_mut(), init_cb as *mut c_void))
         .with_u64s([sz as u64]);
-    unsafe { st_fast(2, &mut r) };
+    st_fast(2, &mut r);
     r.p[2]
 }
 
 pub unsafe fn sift_r3_uniq_xid_runs(xid: u32) -> bool {
     let mut r = SiftF2StorReq::default().with_i32s([5, 1]).with_u32s([xid]);
-    unsafe { st_fast(1, &mut r) };
+    st_fast(1, &mut r);
     r.i32s[1] != 0
 }
 
 pub unsafe fn sift_r3_uniq_xid_is_current(xid: u32) -> bool {
     let mut r = SiftF2StorReq::default().with_i32s([5, 0]).with_u32s([xid]);
-    unsafe { st_fast(1, &mut r) };
+    st_fast(1, &mut r);
     r.i32s[1] != 0
 }
 
@@ -100,33 +100,33 @@ pub unsafe fn sift_r3_uniq_cur_xid_try(out: &mut u32, err: &mut SiftErrBuf) -> S
 }
 
 pub unsafe fn sift_r3_uniq_cur_subxid() -> u32 {
-    unsafe { stor_globals().u32s[1] }
+    stor_globals().u32s[1]
 }
 
 pub unsafe fn sift_r3_uniq_completions() -> u64 {
-    unsafe { stor_globals().u64s[1] }
+    stor_globals().u64s[1]
 }
 
 pub unsafe fn sift_r3_uniq_test_dsm_fail_owned() -> bool {
     let mut r = SiftF2StorReq::default().with_i32s([6, 5]);
-    unsafe { st_fast(2, &mut r) };
+    st_fast(2, &mut r);
     r.i32s[2] != 0
 }
 
 pub unsafe fn sift_r3_uniq_gate_abort() {
     let mut r = SiftF2StorReq::default().with_i32s([6, 3]);
-    unsafe { st_fast(2, &mut r) };
+    st_fast(2, &mut r);
 }
 
 pub unsafe fn sift_r3_uniq_step_unlink() {
     let mut r = SiftF2StorReq::default().with_i32s([6, 4]);
-    unsafe { st_fast(2, &mut r) };
+    st_fast(2, &mut r);
 }
 
 pub unsafe fn sift_r3_uniq_phase_visit(which: c_int) {
     if which == 0 || which == 1 {
         let mut r = SiftF2StorReq::default().with_i32s([7, 50 + which]);
-        unsafe { st_fast(2, &mut r) };
+        st_fast(2, &mut r);
     }
 }
 
@@ -134,7 +134,7 @@ pub unsafe fn sift_r3_uniq_key_exact(typid: u32, collation: u32) -> bool {
     let mut r = SiftF2StorReq::default()
         .with_i32s([5, 2])
         .with_u32s([typid, collation]);
-    unsafe { st_fast(2, &mut r) };
+    st_fast(2, &mut r);
     r.i32s[2] != 0
 }
 
@@ -155,7 +155,7 @@ pub unsafe fn sift_r3_uniq_unlock_page(index: *mut HostRel, blk: u32) {
         .with_i32s([6, 0])
         .p(0, index)
         .with_u32s([blk]);
-    unsafe { st_fast(2, &mut r) };
+    st_fast(2, &mut r);
 }
 
 #[cfg(feature = "testing")]
@@ -214,7 +214,7 @@ pub unsafe fn sift_f2d_make_strinfo_bytes_try(
 
 pub unsafe fn sift_f2d_phase_stage_decode(which: c_int) {
     let mut r = SiftF2StorReq::default().with_i32s([7, 40 + which.clamp(0, 3)]);
-    unsafe { st_fast(2, &mut r) };
+    st_fast(2, &mut r);
 }
 
 const SIFT_L0_GC_PAYLOAD_OFF: usize = 128;
@@ -264,30 +264,29 @@ pub unsafe fn sift_f2d_l0_gc_submit_try(
     ctx: *mut c_void,
     res_out: *mut u32,
 ) -> Result<(), SiftError> {
-    let req = unsafe { &*req_ptr.cast::<CL0GcReq>() };
-    let dels_bytes = usize::from(req.ndels) * 16;
-    let total = SIFT_L0_GC_PAYLOAD_OFF + (req.rec_bytes as usize) + dels_bytes;
-    let mut buf = vec![0u8; total.max(SIFT_L0_GC_PAYLOAD_OFF)];
-    let hdr = unsafe { &mut *buf.as_mut_ptr().cast::<CL0GcSlotHdr>() };
-    hdr.procno = unsafe { crate::f2::storage::root::stor_pg::stor_sift_globals().u32s[3] as i32 };
-    hdr.slab_bytes = req.rec_bytes;
-    hdr.ndels = req.ndels;
-    hdr.shard_id = req.shard_id;
-    hdr.locator = req.locator;
-    hdr.part_id = req.part_id;
-    hdr.expect_slab_blk = req.expect_slab_blk;
-    hdr.expect_pd_blk = req.expect_pd_blk;
-    if req.rec_bytes > 0 {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let req = &*req_ptr.cast::<CL0GcReq>();
+        let dels_bytes = usize::from(req.ndels) * 16;
+        let total = SIFT_L0_GC_PAYLOAD_OFF + (req.rec_bytes as usize) + dels_bytes;
+        let mut buf = vec![0u8; total.max(SIFT_L0_GC_PAYLOAD_OFF)];
+        let hdr = &mut *buf.as_mut_ptr().cast::<CL0GcSlotHdr>();
+        hdr.procno = crate::f2::storage::root::stor_pg::stor_sift_globals().u32s[3] as i32;
+        hdr.slab_bytes = req.rec_bytes;
+        hdr.ndels = req.ndels;
+        hdr.shard_id = req.shard_id;
+        hdr.locator = req.locator;
+        hdr.part_id = req.part_id;
+        hdr.expect_slab_blk = req.expect_slab_blk;
+        hdr.expect_pd_blk = req.expect_pd_blk;
+        if req.rec_bytes > 0 {
             ptr::copy_nonoverlapping(
                 req.rec.cast::<u8>(),
                 buf.as_mut_ptr().add(SIFT_L0_GC_PAYLOAD_OFF),
                 req.rec_bytes as usize,
             );
         }
-    }
-    if dels_bytes > 0 {
-        unsafe {
+        if dels_bytes > 0 {
             ptr::copy_nonoverlapping(
                 req.dels.cast::<u8>(),
                 buf.as_mut_ptr()
@@ -295,40 +294,40 @@ pub unsafe fn sift_f2d_l0_gc_submit_try(
                 dels_bytes,
             );
         }
-    }
-    let stripe = unsafe {
-        sift_part_shard_stripe(
+        let stripe = sift_part_shard_stripe(
             (&raw const req.locator),
             req.part_id,
             u32::from(req.shard_id) & SIFT_L0_GC_SHARD_MASK as u32,
-        )
-    };
-    let mut r =
-        SiftF2StorReq::default()
-            .with_i32s([9])
-            .ptrs((gc, buf.as_mut_ptr(), apply.cast_mut(), ctx));
-    r.u32s[0] = stripe;
-    r.u64s[0] = total as u64;
-    unsafe { crate::storage::root::stor_pg::st_op_res(2, &mut r) }?;
+        );
+        let mut r = SiftF2StorReq::default().with_i32s([9]).ptrs((
+            gc,
+            buf.as_mut_ptr(),
+            apply.cast_mut(),
+            ctx,
+        ));
+        r.u32s[0] = stripe;
+        r.u64s[0] = total as u64;
+        crate::storage::root::stor_pg::st_op_res(2, &mut r)?;
 
-    let out_hdr = unsafe { &*buf.as_ptr().cast::<CL0GcSlotHdr>() };
-    unsafe { *res_out = out_hdr.result };
+        let out_hdr = &*buf.as_ptr().cast::<CL0GcSlotHdr>();
+        *res_out = out_hdr.result;
 
-    Ok(())
+        Ok(())
+    }
 }
 
 pub unsafe fn sift_f2d_part_stripe_lock(stripe: u32) {
     let mut r = SiftF2StorReq::default()
         .with_i32s([4, 1])
         .with_u32s([stripe]);
-    unsafe { st_fast(2, &mut r) };
+    st_fast(2, &mut r);
 }
 
 pub unsafe fn sift_f2d_part_stripe_unlock(stripe: u32) {
     let mut r = SiftF2StorReq::default()
         .with_i32s([4, 0])
         .with_u32s([stripe]);
-    unsafe { st_fast(2, &mut r) };
+    st_fast(2, &mut r);
 }
 
 pub unsafe fn sift_f2d_l0_io_release_one_try(
@@ -352,7 +351,7 @@ pub unsafe fn sift_f2d_l0_pd_prev_try(
         .with_i32s([10, 1])
         .p(0, io.cast_mut())
         .with_u32s([blk]);
-    unsafe { crate::storage::root::stor_pg::st_op_res(2, &mut r) }?;
+    crate::storage::root::stor_pg::st_op_res(2, &mut r)?;
 
     unsafe { *prev_out = r.u32s[1] };
 
@@ -368,7 +367,7 @@ pub unsafe fn sift_f2d_l0_slab_chain_rows_try(
         .with_i32s([10, 2])
         .p(0, io.cast_mut())
         .with_u32s([blk]);
-    unsafe { crate::storage::root::stor_pg::st_op_res(2, &mut r) }?;
+    crate::storage::root::stor_pg::st_op_res(2, &mut r)?;
 
     unsafe { *rows_out = r.u64s[0] };
 
@@ -469,7 +468,7 @@ pub unsafe fn sift_f2d_uniq_filter_pg_init_try(
             fr.u32s[0] = typid;
             fr.p[0] = fm;
             fr.p[1] = cx.cast();
-            unsafe { st_op_res(7, &mut fr)? };
+            st_op_res(7, &mut fr)?;
             if fr.i32s[2] == 0 {
                 ok = false;
                 break;

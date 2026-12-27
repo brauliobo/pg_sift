@@ -203,7 +203,7 @@ pub(crate) fn outer_datum_word(t: u32, d: usize) -> i64 {
 }
 
 #[inline]
-pub(crate) unsafe fn two_stream_word(v: &CSiftVec, typid: u32, r: u16) -> i64 {
+pub(crate) fn two_stream_word(v: &CSiftVec, typid: u32, r: u16) -> i64 {
     let ru = r as usize;
     let val = if v.r#type == SVEC_I64 {
         unsafe { *v.data.cast::<i64>().add(ru) }
@@ -316,204 +316,206 @@ unsafe fn spine_build(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *ok_out = false;
-    let spec = unsafe { &*plan.outer };
-    let base = plan.base_spec();
-    let nskeys = if spine_keys.is_null() {
-        0
-    } else {
-        unsafe { sift_r3_pg_list_len(spine_keys) }
-    };
-    let nrows64 = unsafe { sift_two_hash_nrows(spine.cast()) };
-    if unsafe { sift_two_hash_spilled(spine.cast()) }
-        || !unsafe { sift_two_hash_unique_keys(spine.cast()) }
-        || unsafe { sift_two_hash_has_match(spine.cast()) }
-        || nskeys <= 0
-        || nskeys > 32
-        || nskeys != unsafe { sift_two_hash_nkeys(spine.cast()) }
-        || nrows64 > i64::from(u32::MAX / 2)
-    {
-        return SiftStatus::Ok;
-    }
-    let nsk = nskeys as usize;
-    let nrows = nrows64 as u32;
-    let mut sm = StreamSpineMap {
-        nskeys: nsk,
-        nproj: 0,
-        proj_slot: [-1; 32],
-        src: [[0; 32]; 32],
-        src_const: [[0; 32]; 32],
-        null_safe: 0,
-        coded_keys: 0,
-        nrows,
-        ht_mask: 0,
-        ht: Vec::new(),
-        join_keys: Vec::new(),
-        join_valid: Vec::new(),
-        proj_keys: Vec::new(),
-        proj_valid: Vec::new(),
-    };
-    let mut var_key = [-1i32; 32];
-    for s in 0..nsk {
-        let v_node = unsafe { sift_r3_pg_list_nth(spine_keys, s as c_int) };
-        let mut vi = CUNodeInfo::default();
-        unsafe { u_pg_node_unpack(v_node, false, &mut vi) };
-        let att = (vi.i2 - 1) as usize;
-        let ct = vi.oid;
-        let st = unsafe { sift_two_hash_spine_typid(spine.cast(), s as c_int) };
-        let fixed = is_outer_fixed_type(ct)
-            && is_outer_fixed_type(st)
-            && (ct == st || (is_outer_int_type(ct) && is_outer_int_type(st)));
-        let coll = unsafe { sift_two_hash_collid(spine.cast(), s as c_int) };
-        let is_str = !fixed
-            && (ct == UN_OID_TEXT || ct == UN_OID_VARCHAR)
-            && st == ct
-            && unsafe { t_pg_node_pred(coll as usize as *const c_void, ptr::null(), 8) };
-        if !fixed && !is_str {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *ok_out = false;
+        let spec = &*plan.outer;
+        let base = plan.base_spec();
+        let nskeys = if spine_keys.is_null() {
+            0
+        } else {
+            sift_r3_pg_list_len(spine_keys)
+        };
+        let nrows64 = sift_two_hash_nrows(spine.cast());
+        if sift_two_hash_spilled(spine.cast())
+            || !sift_two_hash_unique_keys(spine.cast())
+            || sift_two_hash_has_match(spine.cast())
+            || nskeys <= 0
+            || nskeys > 32
+            || nskeys != sift_two_hash_nkeys(spine.cast())
+            || nrows64 > i64::from(u32::MAX / 2)
+        {
             return SiftStatus::Ok;
         }
-        if unsafe { sift_two_hash_null_safe(spine.cast(), s as c_int) } {
-            sm.null_safe |= 1u32 << s;
-        }
-        for (a, arm) in plan.arms.iter().enumerate() {
-            let o = &arm.out[att];
-            if !o.constant.is_null() {
-                let mut ci = CUNodeInfo::default();
-                unsafe { u_pg_node_unpack(o.constant, false, &mut ci) };
-                sm.src[a][s] = if ci.b1 {
-                    STREAM_OUTER_KEY_NULL
-                } else {
-                    STREAM_OUTER_KEY_CONST
-                };
-                if !ci.b1 && fixed {
-                    sm.src_const[a][s] = outer_datum_word(ct, ci.val);
-                }
-            } else {
-                let arm_nkeys = unsafe { (*(*arm.state).spec).nkeys };
-                if o.slot < 0 || o.slot >= arm_nkeys {
-                    return SiftStatus::Ok;
-                }
-                let j = arm.key[o.slot as usize];
-                let bk = unsafe { &*base.key.add(j as usize) };
-                if fixed {
-                    if !is_outer_fixed_type(bk.typid) {
-                        return SiftStatus::Ok;
-                    }
-                } else {
-                    if bk.typid != ct
-                        || codes.is_null()
-                        || ((coded >> j) & 1) == 0
-                        || !unsafe {
-                            t_pg_node_pred(bk.collid as usize as *const c_void, ptr::null(), 8)
-                        }
-                        || (var_key[s] >= 0 && var_key[s] != j)
-                    {
-                        return SiftStatus::Ok;
-                    }
-                    var_key[s] = j;
-                    sm.coded_keys |= 1u32 << s;
-                }
-                sm.src[a][s] = j as i8;
+        let nsk = nskeys as usize;
+        let nrows = nrows64 as u32;
+        let mut sm = StreamSpineMap {
+            nskeys: nsk,
+            nproj: 0,
+            proj_slot: [-1; 32],
+            src: [[0; 32]; 32],
+            src_const: [[0; 32]; 32],
+            null_safe: 0,
+            coded_keys: 0,
+            nrows,
+            ht_mask: 0,
+            ht: Vec::new(),
+            join_keys: Vec::new(),
+            join_valid: Vec::new(),
+            proj_keys: Vec::new(),
+            proj_valid: Vec::new(),
+        };
+        let mut var_key = [-1i32; 32];
+        for s in 0..nsk {
+            let v_node = sift_r3_pg_list_nth(spine_keys, s as c_int);
+            let mut vi = CUNodeInfo::default();
+            u_pg_node_unpack(v_node, false, &mut vi);
+            let att = (vi.i2 - 1) as usize;
+            let ct = vi.oid;
+            let st = sift_two_hash_spine_typid(spine.cast(), s as c_int);
+            let fixed = is_outer_fixed_type(ct)
+                && is_outer_fixed_type(st)
+                && (ct == st || (is_outer_int_type(ct) && is_outer_int_type(st)));
+            let coll = sift_two_hash_collid(spine.cast(), s as c_int);
+            let is_str = !fixed
+                && (ct == UN_OID_TEXT || ct == UN_OID_VARCHAR)
+                && st == ct
+                && t_pg_node_pred(coll as usize as *const c_void, ptr::null(), 8);
+            if !fixed && !is_str {
+                return SiftStatus::Ok;
             }
-        }
-        if is_str {
+            if sift_two_hash_null_safe(spine.cast(), s as c_int) {
+                sm.null_safe |= 1u32 << s;
+            }
             for (a, arm) in plan.arms.iter().enumerate() {
-                if sm.src[a][s] == STREAM_OUTER_KEY_CONST {
+                let o = &arm.out[att];
+                if !o.constant.is_null() {
                     let mut ci = CUNodeInfo::default();
-                    unsafe { u_pg_node_unpack(arm.out[att].constant, false, &mut ci) };
-                    if var_key[s] >= 0 {
-                        crate::try_status!(unsafe {
-                            t_pg_genkeys_intern(
+                    u_pg_node_unpack(o.constant, false, &mut ci);
+                    sm.src[a][s] = if ci.b1 {
+                        STREAM_OUTER_KEY_NULL
+                    } else {
+                        STREAM_OUTER_KEY_CONST
+                    };
+                    if !ci.b1 && fixed {
+                        sm.src_const[a][s] = outer_datum_word(ct, ci.val);
+                    }
+                } else {
+                    let arm_nkeys = (*(*arm.state).spec).nkeys;
+                    if o.slot < 0 || o.slot >= arm_nkeys {
+                        return SiftStatus::Ok;
+                    }
+                    let j = arm.key[o.slot as usize];
+                    let bk = &*base.key.add(j as usize);
+                    if fixed {
+                        if !is_outer_fixed_type(bk.typid) {
+                            return SiftStatus::Ok;
+                        }
+                    } else {
+                        if bk.typid != ct
+                            || codes.is_null()
+                            || ((coded >> j) & 1) == 0
+                            || !t_pg_node_pred(bk.collid as usize as *const c_void, ptr::null(), 8)
+                            || (var_key[s] >= 0 && var_key[s] != j)
+                        {
+                            return SiftStatus::Ok;
+                        }
+                        var_key[s] = j;
+                        sm.coded_keys |= 1u32 << s;
+                    }
+                    sm.src[a][s] = j as i8;
+                }
+            }
+            if is_str {
+                for (a, arm) in plan.arms.iter().enumerate() {
+                    if sm.src[a][s] == STREAM_OUTER_KEY_CONST {
+                        let mut ci = CUNodeInfo::default();
+                        u_pg_node_unpack(arm.out[att].constant, false, &mut ci);
+                        if var_key[s] >= 0 {
+                            crate::try_status!(t_pg_genkeys_intern(
                                 codes,
                                 var_key[s],
                                 ci.val,
                                 &mut sm.src_const[a][s],
                                 err,
-                            )
-                        });
-                    } else {
-                        crate::try_status!(unsafe {
-                            outer_add_lit(out, ct, ci.val, &mut sm.src_const[a][s], err)
-                        });
+                            ));
+                        } else {
+                            crate::try_status!(outer_add_lit(
+                                out,
+                                ct,
+                                ci.val,
+                                &mut sm.src_const[a][s],
+                                err
+                            ));
+                        }
                     }
                 }
             }
         }
-    }
-    for k in 0..(spec.nkeys.max(0) as usize) {
-        if ((out.spine_keys >> k) & 1) != 0 {
-            sm.proj_slot[k] = sm.nproj as i8;
-            sm.nproj += 1;
+        for k in 0..(spec.nkeys.max(0) as usize) {
+            if ((out.spine_keys >> k) & 1) != 0 {
+                sm.proj_slot[k] = sm.nproj as i8;
+                sm.nproj += 1;
+            }
         }
-    }
-    if nrows > 0 {
-        let mut ht_cap = 16u32;
-        while ht_cap < nrows * 2 {
-            ht_cap <<= 1;
-        }
-        sm.ht_mask = ht_cap - 1;
-        sm.ht = vec![0u32; ht_cap as usize];
-        sm.join_keys = vec![0i64; (nrows as usize) * nsk];
-        sm.join_valid = vec![0u32; nrows as usize];
-        if sm.nproj > 0 {
-            sm.proj_keys = vec![0i64; (nrows as usize) * sm.nproj];
-            sm.proj_valid = vec![0u32; nrows as usize];
-        }
-        for r in 0..nrows {
-            let mut rkeys = ptr::null();
-            let mut rnulls = ptr::null();
-            let slot =
-                unsafe { sift_two_hash_row_at(spine.cast(), r as i64, &mut rkeys, &mut rnulls) };
-            let jbase = (r as usize) * nsk;
-            let mut jv = 0u32;
-            let mut can_match = true;
-            for s in 0..nsk {
-                if unsafe { *rnulls.add(s) } {
-                    sm.join_keys[jbase + s] = 0;
-                    if ((sm.null_safe >> s) & 1) == 0 {
-                        can_match = false;
-                    }
-                } else {
-                    let st = unsafe { sift_two_hash_spine_typid(spine.cast(), s as c_int) };
-                    let rk = unsafe { *rkeys.add(s) } as usize;
-                    if is_outer_fixed_type(st) {
-                        sm.join_keys[jbase + s] = outer_datum_word(st, rk);
-                    } else if var_key[s] >= 0 {
-                        crate::try_status!(unsafe {
-                            t_pg_genkeys_intern(
+        if nrows > 0 {
+            let mut ht_cap = 16u32;
+            while ht_cap < nrows * 2 {
+                ht_cap <<= 1;
+            }
+            sm.ht_mask = ht_cap - 1;
+            sm.ht = vec![0u32; ht_cap as usize];
+            sm.join_keys = vec![0i64; (nrows as usize) * nsk];
+            sm.join_valid = vec![0u32; nrows as usize];
+            if sm.nproj > 0 {
+                sm.proj_keys = vec![0i64; (nrows as usize) * sm.nproj];
+                sm.proj_valid = vec![0u32; nrows as usize];
+            }
+            for r in 0..nrows {
+                let mut rkeys = ptr::null();
+                let mut rnulls = ptr::null();
+                let slot = sift_two_hash_row_at(spine.cast(), r as i64, &mut rkeys, &mut rnulls);
+                let jbase = (r as usize) * nsk;
+                let mut jv = 0u32;
+                let mut can_match = true;
+                for s in 0..nsk {
+                    if *rnulls.add(s) {
+                        sm.join_keys[jbase + s] = 0;
+                        if ((sm.null_safe >> s) & 1) == 0 {
+                            can_match = false;
+                        }
+                    } else {
+                        let st = sift_two_hash_spine_typid(spine.cast(), s as c_int);
+                        let rk = (*rkeys.add(s)) as usize;
+                        if is_outer_fixed_type(st) {
+                            sm.join_keys[jbase + s] = outer_datum_word(st, rk);
+                        } else if var_key[s] >= 0 {
+                            crate::try_status!(t_pg_genkeys_intern(
                                 codes,
                                 var_key[s],
                                 rk,
                                 &mut sm.join_keys[jbase + s],
                                 err,
-                            )
-                        });
-                    } else {
-                        crate::try_status!(unsafe {
-                            outer_add_lit(out, st, rk, &mut sm.join_keys[jbase + s], err)
-                        });
+                            ));
+                        } else {
+                            crate::try_status!(outer_add_lit(
+                                out,
+                                st,
+                                rk,
+                                &mut sm.join_keys[jbase + s],
+                                err
+                            ));
+                        }
+                        jv |= 1u32 << s;
                     }
-                    jv |= 1u32 << s;
                 }
-            }
-            sm.join_valid[r as usize] = jv;
-            if can_match {
-                spine_ht_insert(
-                    &mut sm.ht,
-                    sm.ht_mask,
-                    &sm.join_keys[jbase..jbase + nsk],
-                    jv,
-                    r,
-                );
-            }
-            for k in 0..(spec.nkeys.max(0) as usize) {
-                let ps = sm.proj_slot[k];
-                if ps >= 0 {
-                    let sk = unsafe { &*spec.key.add(k) };
-                    let mut d = 0usize;
-                    let mut nonnull = false;
-                    crate::try_status!(unsafe {
-                        sift_rs_two_fold_eval_spine(
+                sm.join_valid[r as usize] = jv;
+                if can_match {
+                    spine_ht_insert(
+                        &mut sm.ht,
+                        sm.ht_mask,
+                        &sm.join_keys[jbase..jbase + nsk],
+                        jv,
+                        r,
+                    );
+                }
+                for k in 0..(spec.nkeys.max(0) as usize) {
+                    let ps = sm.proj_slot[k];
+                    if ps >= 0 {
+                        let sk = &*spec.key.add(k);
+                        let mut d = 0usize;
+                        let mut nonnull = false;
+                        crate::try_status!(sift_rs_two_fold_eval_spine(
                             fold.cast(),
                             inputs.cast(),
                             sk.attno - 1,
@@ -521,27 +523,25 @@ unsafe fn spine_build(
                             &mut d,
                             &mut nonnull,
                             err,
-                        )
-                    });
-                    if nonnull {
-                        sm.proj_valid[r as usize] |= 1u32 << ps;
-                        let dst = &mut sm.proj_keys[(r as usize) * sm.nproj + (ps as usize)];
-                        if is_outer_fixed_type(sk.typid) {
-                            *dst = outer_datum_word(sk.typid, d);
-                        } else {
-                            crate::try_status!(unsafe {
-                                outer_add_lit(out, sk.typid, d, dst, err)
-                            });
+                        ));
+                        if nonnull {
+                            sm.proj_valid[r as usize] |= 1u32 << ps;
+                            let dst = &mut sm.proj_keys[(r as usize) * sm.nproj + (ps as usize)];
+                            if is_outer_fixed_type(sk.typid) {
+                                *dst = outer_datum_word(sk.typid, d);
+                            } else {
+                                crate::try_status!(outer_add_lit(out, sk.typid, d, dst, err));
+                            }
                         }
                     }
                 }
             }
         }
+        out.spine = Some(sm);
+        out.spine_hash = spine;
+        *ok_out = true;
+        SiftStatus::Ok
     }
-    out.spine = Some(sm);
-    out.spine_hash = spine;
-    *ok_out = true;
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn spine_probe(

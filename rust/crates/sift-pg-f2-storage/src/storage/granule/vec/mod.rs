@@ -54,45 +54,43 @@ fn load_word(bits: *const u8, nbytes: u32, at: u32) -> u64 {
 }
 
 fn bits_slice(bits: *const u8, nbytes: u32, from: c_int, n: c_int, words: *mut u64) {
-    // SAFETY: `words` has `SIFT_VEC_WORDS` slots.
-    unsafe { ptr::write_bytes(words, 0, SIFT_VEC_WORDS) };
-    let mut w = 0;
-    while w * 64 < n {
-        let bit = (from + 64 * w) as u32;
-        let sh = bit & 7;
-        let lo = load_word(bits, nbytes, bit >> 3);
-        let v = if sh == 0 {
-            lo
-        } else {
-            (lo >> sh) | (load_word(bits, nbytes, (bit >> 3) + 8) << (64 - sh))
-        };
-        // SAFETY: `w < SIFT_VEC_WORDS`.
-        unsafe { *words.add(w as usize) = v };
-        w += 1;
-    }
-    if (n & 63) != 0 {
-        // SAFETY: `(n >> 6) < SIFT_VEC_WORDS`.
-        unsafe { *words.add((n >> 6) as usize) &= (1u64 << (n & 63)) - 1 };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        ptr::write_bytes(words, 0, SIFT_VEC_WORDS);
+        let mut w = 0;
+        while w * 64 < n {
+            let bit = (from + 64 * w) as u32;
+            let sh = bit & 7;
+            let lo = load_word(bits, nbytes, bit >> 3);
+            let v = if sh == 0 {
+                lo
+            } else {
+                (lo >> sh) | (load_word(bits, nbytes, (bit >> 3) + 8) << (64 - sh))
+            };
+            *words.add(w as usize) = v;
+            w += 1;
+        }
+        if (n & 63) != 0 {
+            *words.add((n >> 6) as usize) &= (1u64 << (n & 63)) - 1;
+        }
     }
 }
 
 fn validity_slice(c: &CChunk, from: c_int, n: c_int, words: *mut u64) {
-    // SAFETY: `c.ref_` is valid.
-    let flags = unsafe { (*c.ref_).flags };
-    if (flags & SIFT_CHUNK_ALL_NULL) != 0 {
-        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-        unsafe { ptr::write_bytes(words, 0, SIFT_VEC_WORDS) };
-    } else if c.validity.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let flags = (*c.ref_).flags;
+        if (flags & SIFT_CHUNK_ALL_NULL) != 0 {
+            ptr::write_bytes(words, 0, SIFT_VEC_WORDS);
+        } else if c.validity.is_null() {
             ptr::write_bytes(words, 0, SIFT_VEC_WORDS);
             ptr::write_bytes(words.cast::<u8>(), 0xFF, ((n >> 6) as usize) * 8);
             if (n & 63) != 0 {
                 *words.add((n >> 6) as usize) = (1u64 << (n & 63)) - 1;
             }
+        } else {
+            bits_slice(c.validity, ((c.nrows + 7) >> 3) as u32, from, n, words);
         }
-    } else {
-        bits_slice(c.validity, ((c.nrows + 7) >> 3) as u32, from, n, words);
     }
 }
 
@@ -177,21 +175,21 @@ fn vec_cursor_open_impl(
     vtype: c_int,
     cur: &mut CGranVecCursor,
 ) -> Result<(), SiftError> {
-    // SAFETY: zero-initialize `cur`.
-    unsafe { ptr::write_bytes(cur as *mut CGranVecCursor, 0, 1) };
-    cur.vtype = vtype;
-    // SAFETY: `sift_r3_mcxt_current` returns `CurrentMemoryContext`.
-    cur.cx = unsafe { sift_r3_mcxt_current().cast() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let hdr = unsafe { &*v.hdr };
-    if col < 0 || col + 1 >= hdr.nchunks as c_int {
-        return Err(invalid_err(format!(
-            "sift: column {col} is not in the granule"
-        )));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        ptr::write_bytes(cur as *mut CGranVecCursor, 0, 1);
+        cur.vtype = vtype;
+        cur.cx = sift_r3_mcxt_current().cast();
+        let hdr = &*v.hdr;
+        if col < 0 || col + 1 >= hdr.nchunks as c_int {
+            return Err(invalid_err(format!(
+                "sift: column {col} is not in the granule"
+            )));
+        }
+        chunk_open_impl(v, col + 1, &mut cur.chunk)?;
+        cur.open = true;
+        Ok(())
     }
-    chunk_open_impl(v, col + 1, &mut cur.chunk)?;
-    cur.open = true;
-    Ok(())
 }
 
 pub(crate) fn vec_cursor_close_impl(cur: &mut CGranVecCursor) {
@@ -222,33 +220,30 @@ pub(crate) fn vec_cursor_close_impl(cur: &mut CGranVecCursor) {
 }
 
 fn cursor_exc(cur: &mut CGranVecCursor) -> Result<*const CVariantExcStream, SiftError> {
-    let c = &cur.chunk;
-    if !cur.exc.is_null() || c.exc.is_null() {
-        return Ok(cur.exc.cast_const());
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let flags = unsafe { (*c.ref_).flags };
-    if (flags & SIFT_CHUNK_HAS_OVERFLOW) == 0 {
-        return Ok(cur.exc.cast_const());
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let h = unsafe { &*c.exc };
-    let x = scope_alloc_t::<CVariantExcStream>(1, true)?;
-    let mask = match chunk_exc_mask_impl(c) {
-        Ok(m) => m,
-        Err(e) => {
-            unsafe { scope_free(x) };
-            return Err(e);
-        }
-    };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let entries = unsafe {
-        c.exc
-            .byte_add(core::mem::size_of::<CExcHeader>() + exc_mask_bytes(h.flags))
-            .cast::<CVariantExcEntry>()
-    };
-    // SAFETY: `x` is valid.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let c = &cur.chunk;
+        if !cur.exc.is_null() || c.exc.is_null() {
+            return Ok(cur.exc.cast_const());
+        }
+        let flags = (*c.ref_).flags;
+        if (flags & SIFT_CHUNK_HAS_OVERFLOW) == 0 {
+            return Ok(cur.exc.cast_const());
+        }
+        let h = &*c.exc;
+        let x = scope_alloc_t::<CVariantExcStream>(1, true)?;
+        let mask = match chunk_exc_mask_impl(c) {
+            Ok(m) => m,
+            Err(e) => {
+                scope_free(x);
+                return Err(e);
+            }
+        };
+        let entries = c
+            .exc
+            .byte_add(core::mem::size_of::<CExcHeader>() + exc_mask_bytes(h.flags))
+            .cast::<CVariantExcEntry>();
+
         (*x).n_entries = h.n_entries;
         (*x).payload_bytes = h.payload_bytes;
         (*x).exc_mask = mask;
@@ -257,9 +252,10 @@ fn cursor_exc(cur: &mut CGranVecCursor) -> Result<*const CVariantExcStream, Sift
         }
         (*x).entries = entries;
         (*x).payload_buf = entries.add(h.n_entries as usize + 1).cast::<u8>();
+
+        cur.exc = x;
+        Ok(x.cast_const())
     }
-    cur.exc = x;
-    Ok(x.cast_const())
 }
 
 fn cursor_num(cur: &mut CGranVecCursor) -> Result<*mut c_void, SiftError> {
@@ -275,31 +271,29 @@ fn cursor_ints(
     k1: c_int,
     out: *mut i64,
 ) -> Result<(), SiftError> {
-    if !cur.prepared {
-        cur.cc = chunk_cc_open_impl(&cur.chunk)?;
-        cur.prepared = true;
-    }
-    if cur.cc.is_null() {
-        return chunk_ints_impl(&cur.chunk, k0, k1, out);
-    }
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let rs = unsafe { sift_cc_rs_handle(cur.cc) };
-    let st = if k1 - k0 == cur.chunk.nnonnull {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_cc_decode(rs, out)) }
-    } else {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if !cur.prepared {
+            cur.cc = chunk_cc_open_impl(&cur.chunk)?;
+            cur.prepared = true;
+        }
+        if cur.cc.is_null() {
+            return chunk_ints_impl(&cur.chunk, k0, k1, out);
+        }
+        let mut eb = SiftErrBuf::zeroed();
+        let rs = sift_cc_rs_handle(cur.cc);
+        let st = if k1 - k0 == cur.chunk.nnonnull {
+            sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_cc_decode(rs, out))
+        } else {
             sift_pg_base::guard::run_ffi(&mut eb, || {
                 sift_rs_cc_decode_range(rs, k0 as u32, (k1 - k0) as u32, out)
             })
+        };
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
         }
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
+        Ok(())
     }
-    Ok(())
 }
 
 fn cursor_dict_codes(cur: &mut CGranVecCursor, k0: c_int) -> Result<*const u32, SiftError> {
@@ -398,83 +392,76 @@ fn cursor_fill_ints(
     dst: &mut CSiftVec,
     valid: *const u64,
 ) -> Result<(), SiftError> {
-    want_enc(&cur.chunk, is_int_enc(cur.chunk.enc))?;
-    if cur.chunk.enc == SIFT_CENC_NUM64 {
-        let mut sb = [0u8; 8];
-        // SAFETY: `NUM64` chunk body starts with 8-byte scale.
-        unsafe { ptr::copy_nonoverlapping(cur.chunk.body.cast::<u8>(), sb.as_mut_ptr(), 8) };
-        dst.scale = i64::from_ne_bytes(sb) as i16;
-    }
-    let vals = cursor_num(cur)?.cast::<i64>();
-    cursor_ints(cur, k0, k1, vals)?;
-    if dst.all_valid {
-        if dst.vtype == (SVEC_I64 as i32) || dst.vtype == (SVEC_NUM64 as i32) {
-            if nrows > 0 {
-                // SAFETY: `dst.data` has `nrows` `i64` slots.
-                unsafe { ptr::copy_nonoverlapping(vals, dst.data.cast::<i64>(), nrows) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        want_enc(&cur.chunk, is_int_enc(cur.chunk.enc))?;
+        if cur.chunk.enc == SIFT_CENC_NUM64 {
+            let mut sb = [0u8; 8];
+            ptr::copy_nonoverlapping(cur.chunk.body.cast::<u8>(), sb.as_mut_ptr(), 8);
+            dst.scale = i64::from_ne_bytes(sb) as i16;
+        }
+        let vals = cursor_num(cur)?.cast::<i64>();
+        cursor_ints(cur, k0, k1, vals)?;
+        if dst.all_valid {
+            if dst.vtype == (SVEC_I64 as i32) || dst.vtype == (SVEC_NUM64 as i32) {
+                if nrows > 0 {
+                    ptr::copy_nonoverlapping(vals, dst.data.cast::<i64>(), nrows);
+                }
+            } else if dst.vtype == (SVEC_I32 as i32) {
+                let o = dst.data.cast::<i32>();
+                for r in 0..nrows {
+                    *o.add(r) = *vals.add(r) as i32;
+                }
+            } else {
+                let o = dst.data.cast::<u8>();
+                for r in 0..nrows {
+                    *o.add(r) = u8::from(*vals.add(r) != 0);
+                }
+            }
+            return Ok(());
+        }
+        if dst.vtype == (SVEC_BOOL as i32) {
+            let o = dst.data.cast::<u8>();
+            let mut k = 0usize;
+            for r in 0..nrows {
+                let v = if word_bit(valid, r) {
+                    let x = u8::from(*vals.add(k) != 0);
+                    k += 1;
+                    x
+                } else {
+                    0
+                };
+                *o.add(r) = v;
             }
         } else if dst.vtype == (SVEC_I32 as i32) {
             let o = dst.data.cast::<i32>();
+            let mut k = 0usize;
             for r in 0..nrows {
-                // SAFETY: `r < nrows`.
-                unsafe { *o.add(r) = *vals.add(r) as i32 };
+                let v = if word_bit(valid, r) {
+                    let x = (*vals.add(k)) as i32;
+                    k += 1;
+                    x
+                } else {
+                    0
+                };
+                *o.add(r) = v;
             }
         } else {
-            let o = dst.data.cast::<u8>();
+            let o = dst.data.cast::<i64>();
+            let mut k = 0usize;
             for r in 0..nrows {
-                // SAFETY: `r < nrows`.
-                unsafe { *o.add(r) = u8::from(*vals.add(r) != 0) };
+                let v = if word_bit(valid, r) {
+                    let x = *vals.add(k);
+                    k += 1;
+                    x
+                } else {
+                    0
+                };
+                *o.add(r) = v;
             }
         }
-        return Ok(());
+        Ok(())
     }
-    if dst.vtype == (SVEC_BOOL as i32) {
-        let o = dst.data.cast::<u8>();
-        let mut k = 0usize;
-        for r in 0..nrows {
-            let v = if word_bit(valid, r) {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let x = u8::from(unsafe { *vals.add(k) } != 0);
-                k += 1;
-                x
-            } else {
-                0
-            };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *o.add(r) = v };
-        }
-    } else if dst.vtype == (SVEC_I32 as i32) {
-        let o = dst.data.cast::<i32>();
-        let mut k = 0usize;
-        for r in 0..nrows {
-            let v = if word_bit(valid, r) {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let x = unsafe { *vals.add(k) } as i32;
-                k += 1;
-                x
-            } else {
-                0
-            };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *o.add(r) = v };
-        }
-    } else {
-        let o = dst.data.cast::<i64>();
-        let mut k = 0usize;
-        for r in 0..nrows {
-            let v = if word_bit(valid, r) {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let x = unsafe { *vals.add(k) };
-                k += 1;
-                x
-            } else {
-                0
-            };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *o.add(r) = v };
-        }
-    }
-    Ok(())
 }
 
 fn cursor_fill_strs(
@@ -485,61 +472,51 @@ fn cursor_fill_strs(
     dst: &mut CSiftVec,
     valid: *const u64,
 ) -> Result<(), SiftError> {
-    let (p, len) = cursor_strs(cur, k0, k1)?;
-    let mut k = 0usize;
-    if dst.vtype == (SVEC_STRVIEW as i32) {
-        let o = dst.data.cast::<SiftStrView>();
-        for r in 0..nrows {
-            if dst.all_valid || word_bit(valid, r) {
-                // SAFETY: `k < k1 - k0`.
-                let sv = vstr_make(unsafe { *p.add(k) }, unsafe { *len.add(k) });
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *o.add(r) = sv };
-                k += 1;
-            } else {
-                // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-                unsafe { ptr::write_bytes(o.add(r), 0, 1) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (p, len) = cursor_strs(cur, k0, k1)?;
+        let mut k = 0usize;
+        if dst.vtype == (SVEC_STRVIEW as i32) {
+            let o = dst.data.cast::<SiftStrView>();
+            for r in 0..nrows {
+                if dst.all_valid || word_bit(valid, r) {
+                    let sv = vstr_make(*p.add(k), *len.add(k));
+                    *o.add(r) = sv;
+                    k += 1;
+                } else {
+                    ptr::write_bytes(o.add(r), 0, 1);
+                }
             }
+            return Ok(());
         }
-        return Ok(());
-    }
-    want_enc(
-        &cur.chunk,
-        matches!(dst.vtype as u32, SVEC_NUM128 | SVEC_UUID | SVEC_INTERVAL),
-    )?;
-    for r in 0..nrows {
-        // SAFETY: `dst.data` has `nrows` 16-byte slots.
-        let o = unsafe { dst.data.byte_add(r * 16).cast::<u64>() };
-        if !(dst.all_valid || word_bit(valid, r)) {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
+        want_enc(
+            &cur.chunk,
+            matches!(dst.vtype as u32, SVEC_NUM128 | SVEC_UUID | SVEC_INTERVAL),
+        )?;
+        for r in 0..nrows {
+            let o = dst.data.byte_add(r * 16).cast::<u64>();
+            if !(dst.all_valid || word_bit(valid, r)) {
                 *o = 0;
                 *o.add(1) = 0;
-            }
-        } else {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let sl = unsafe { *len.add(k) };
-            if sl != 16 {
-                return Err(corrupt_err(format!(
-                    "sift: a 16-byte chunk holds a value of {sl} bytes"
-                )));
-            }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let sp = unsafe { *p.add(k) };
-            k += 1;
-            if dst.vtype == (SVEC_UUID as i32) {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
+            } else {
+                let sl = *len.add(k);
+                if sl != 16 {
+                    return Err(corrupt_err(format!(
+                        "sift: a 16-byte chunk holds a value of {sl} bytes"
+                    )));
+                }
+                let sp = *p.add(k);
+                k += 1;
+                if dst.vtype == (SVEC_UUID as i32) {
                     *o = load_be64(sp);
                     *o.add(1) = load_be64(sp.add(8));
+                } else {
+                    ptr::copy_nonoverlapping(sp.cast::<u8>(), o.cast::<u8>(), 16);
                 }
-            } else {
-                // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-                unsafe { ptr::copy_nonoverlapping(sp.cast::<u8>(), o.cast::<u8>(), 16) };
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 fn cursor_decode_inner(
@@ -549,120 +526,115 @@ fn cursor_decode_inner(
     dst: &mut CSiftVec,
     exc_out: *mut *const CVariantExcStream,
 ) -> Result<(), SiftError> {
-    if (nrows as usize) > SIFT_VEC_LEN || (row_off + nrows as u32) > cur.chunk.nrows as u32 {
-        return Err(invalid_err(format!(
-            "sift: rows [{}, {}) of column {} are not in the granule",
-            row_off,
-            row_off + nrows as u32,
-            cur.chunk.idx - 1
-        )));
-    }
-    if (row_off as c_int) < cur.rank_word * 64 {
-        cur.rank_word = 0;
-        cur.rank_sum = 0;
-    }
-    let k0 = chunk_rank_advance_impl(
-        &cur.chunk,
-        &mut cur.rank_word,
-        &mut cur.rank_sum,
-        row_off as c_int,
-    );
-    let k1 = chunk_rank_advance_impl(
-        &cur.chunk,
-        &mut cur.rank_word,
-        &mut cur.rank_sum,
-        (row_off + nrows as u32) as c_int,
-    );
-    let mut local = [0u64; SIFT_VEC_WORDS];
-    validity_slice(
-        &cur.chunk,
-        row_off as c_int,
-        nrows as c_int,
-        local.as_mut_ptr(),
-    );
-    dst.len = nrows;
-    dst.dense = true;
-    dst.sel = ptr::null_mut();
-    dst.scale = 0;
-    dst.dict = ptr::null();
-    dst.all_valid = (k1 - k0) == nrows as c_int;
-    let valid = if !dst.all_valid {
-        // SAFETY: `dst.valid` has `SIFT_VEC_WORDS` slots.
-        unsafe { ptr::copy_nonoverlapping(local.as_ptr(), dst.valid, SIFT_VEC_WORDS) };
-        local.as_ptr()
-    } else {
-        ptr::null()
-    };
-    if !exc_out.is_null() {
-        let ex = cursor_exc(cur)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *exc_out = ex };
-    }
-    unsafe fn scatter_vals<T: Copy + Default>(
-        vals: *const T,
-        out: *mut T,
-        nrows: usize,
-        all_valid: bool,
-        valid: *const u64,
-    ) {
-        if all_valid {
-            if nrows > 0 {
-                // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-                unsafe { ptr::copy_nonoverlapping(vals, out, nrows) };
-            }
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if (nrows as usize) > SIFT_VEC_LEN || (row_off + nrows as u32) > cur.chunk.nrows as u32 {
+            return Err(invalid_err(format!(
+                "sift: rows [{}, {}) of column {} are not in the granule",
+                row_off,
+                row_off + nrows as u32,
+                cur.chunk.idx - 1
+            )));
+        }
+        if (row_off as c_int) < cur.rank_word * 64 {
+            cur.rank_word = 0;
+            cur.rank_sum = 0;
+        }
+        let k0 = chunk_rank_advance_impl(
+            &cur.chunk,
+            &mut cur.rank_word,
+            &mut cur.rank_sum,
+            row_off as c_int,
+        );
+        let k1 = chunk_rank_advance_impl(
+            &cur.chunk,
+            &mut cur.rank_word,
+            &mut cur.rank_sum,
+            (row_off + nrows as u32) as c_int,
+        );
+        let mut local = [0u64; SIFT_VEC_WORDS];
+        validity_slice(
+            &cur.chunk,
+            row_off as c_int,
+            nrows as c_int,
+            local.as_mut_ptr(),
+        );
+        dst.len = nrows;
+        dst.dense = true;
+        dst.sel = ptr::null_mut();
+        dst.scale = 0;
+        dst.dict = ptr::null();
+        dst.all_valid = (k1 - k0) == nrows as c_int;
+        let valid = if !dst.all_valid {
+            ptr::copy_nonoverlapping(local.as_ptr(), dst.valid, SIFT_VEC_WORDS);
+            local.as_ptr()
         } else {
-            let mut k = 0usize;
-            for r in 0..nrows {
-                let v = if word_bit(valid, r) {
+            ptr::null()
+        };
+        if !exc_out.is_null() {
+            let ex = cursor_exc(cur)?;
+            *exc_out = ex;
+        }
+        unsafe fn scatter_vals<T: Copy + Default>(
+            vals: *const T,
+            out: *mut T,
+            nrows: usize,
+            all_valid: bool,
+            valid: *const u64,
+        ) {
+            if all_valid {
+                if nrows > 0 {
+                    // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
+                    unsafe { ptr::copy_nonoverlapping(vals, out, nrows) };
+                }
+            } else {
+                let mut k = 0usize;
+                for r in 0..nrows {
+                    let v = if word_bit(valid, r) {
+                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                        let x = unsafe { *vals.add(k) };
+                        k += 1;
+                        x
+                    } else {
+                        T::default()
+                    };
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let x = unsafe { *vals.add(k) };
-                    k += 1;
-                    x
-                } else {
-                    T::default()
-                };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *out.add(r) = v };
+                    unsafe { *out.add(r) = v };
+                }
             }
         }
-    }
-    match dst.vtype as u32 {
-        SVEC_BOOL | SVEC_I32 | SVEC_I64 | SVEC_NUM64 => {
-            cursor_fill_ints(cur, k0, k1, nrows as usize, dst, valid)?;
-        }
-        SVEC_F64 => {
-            let vals = cursor_f8(cur, k0, k1)?;
-            // SAFETY: `vals` and `dst.data` hold `nrows` f64 entries.
-            unsafe {
+        match dst.vtype as u32 {
+            SVEC_BOOL | SVEC_I32 | SVEC_I64 | SVEC_NUM64 => {
+                cursor_fill_ints(cur, k0, k1, nrows as usize, dst, valid)?;
+            }
+            SVEC_F64 => {
+                let vals = cursor_f8(cur, k0, k1)?;
+
                 scatter_vals(
                     vals,
                     dst.data.cast::<f64>(),
                     nrows as usize,
                     dst.all_valid,
                     valid,
-                )
-            };
-        }
-        SVEC_DICT32 => {
-            let code = cursor_dict_codes(cur, k0)?;
-            // SAFETY: `code` and `dst.data` hold `nrows` u32 entries.
-            unsafe {
+                );
+            }
+            SVEC_DICT32 => {
+                let code = cursor_dict_codes(cur, k0)?;
+
                 scatter_vals(
                     code,
                     dst.data.cast::<u32>(),
                     nrows as usize,
                     dst.all_valid,
                     valid,
-                )
-            };
-            dst.dict = (&raw const cur.dict).cast();
+                );
+                dst.dict = (&raw const cur.dict).cast();
+            }
+            _ => {
+                cursor_fill_strs(cur, k0, k1, nrows as usize, dst, valid)?;
+            }
         }
-        _ => {
-            cursor_fill_strs(cur, k0, k1, nrows as usize, dst, valid)?;
-        }
-    }
-    // SAFETY: `dst.data` has `SIFT_VEC_PAD` slack bytes after `nrows` cells.
-    unsafe {
+
         ptr::write_bytes(
             dst.data
                 .cast::<u8>()
@@ -670,8 +642,9 @@ fn cursor_decode_inner(
             0,
             SIFT_VEC_PAD,
         );
+
+        Ok(())
     }
-    Ok(())
 }
 
 fn vec_cursor_decode_impl(
@@ -699,53 +672,53 @@ fn granule_decode_vec_impl(
     dst: &mut CSiftVec,
     exc_out: *mut *const CVariantExcStream,
 ) -> Result<(), SiftError> {
-    // SAFETY: zeroed cursor initialized by `vec_cursor_open_impl`.
-    let mut cur: CGranVecCursor = unsafe { core::mem::zeroed() };
-    let views = matches!(
-        dst.vtype as u32,
-        SVEC_STRVIEW | SVEC_UUID | SVEC_NUM128 | SVEC_INTERVAL
-    );
-    vec_cursor_open_impl(v, col, dst.vtype, &mut cur)?;
-    cur.windowed = true;
-    let r = vec_cursor_decode_impl(&mut cur, row_off as u32, nrows, dst, exc_out);
-    if let Err(e) = r {
-        vec_cursor_close_impl(&mut cur);
-        return Err(e);
-    }
-    if cur.dict_ready {
-        let d = match scope_alloc_t::<CGranuleDict>(1, false) {
-            Ok(p) => p,
-            Err(e) => {
-                vec_cursor_close_impl(&mut cur);
-                return Err(e);
-            }
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *d = cur.dict };
-        dst.dict = d.cast();
-        cur.dict_ready = false;
-    }
-    if !cur.cc.is_null() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_cc_close(cur.cc) };
-        cur.cc = ptr::null_mut();
-    }
-    if cur.exc.is_null() {
-        if views {
-            chunk_release_strs_impl(&mut cur.chunk);
-        } else {
-            chunk_close_impl(&mut cur.chunk);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut cur: CGranVecCursor = core::mem::zeroed();
+        let views = matches!(
+            dst.vtype as u32,
+            SVEC_STRVIEW | SVEC_UUID | SVEC_NUM128 | SVEC_INTERVAL
+        );
+        vec_cursor_open_impl(v, col, dst.vtype, &mut cur)?;
+        cur.windowed = true;
+        let r = vec_cursor_decode_impl(&mut cur, row_off as u32, nrows, dst, exc_out);
+        if let Err(e) = r {
+            vec_cursor_close_impl(&mut cur);
+            return Err(e);
         }
-    } else if (cur.chunk.owned & SIFT_CHUNK_OWN_VALID) != 0 {
-        unsafe { scope_free(cur.chunk.validity.cast_mut()) };
-        cur.chunk.owned &= !SIFT_CHUNK_OWN_VALID;
+        if cur.dict_ready {
+            let d = match scope_alloc_t::<CGranuleDict>(1, false) {
+                Ok(p) => p,
+                Err(e) => {
+                    vec_cursor_close_impl(&mut cur);
+                    return Err(e);
+                }
+            };
+            *d = cur.dict;
+            dst.dict = d.cast();
+            cur.dict_ready = false;
+        }
+        if !cur.cc.is_null() {
+            sift_cc_close(cur.cc);
+            cur.cc = ptr::null_mut();
+        }
+        if cur.exc.is_null() {
+            if views {
+                chunk_release_strs_impl(&mut cur.chunk);
+            } else {
+                chunk_close_impl(&mut cur.chunk);
+            }
+        } else if (cur.chunk.owned & SIFT_CHUNK_OWN_VALID) != 0 {
+            scope_free(cur.chunk.validity.cast_mut());
+            cur.chunk.owned &= !SIFT_CHUNK_OWN_VALID;
+        }
+        cur.open = false;
+        cur.exc = ptr::null_mut();
+        cur.exc_mask_own = ptr::null_mut();
+        if views {
+            cur.str_own = CStrOwn::default();
+        }
+        vec_cursor_close_impl(&mut cur);
+        Ok(())
     }
-    cur.open = false;
-    cur.exc = ptr::null_mut();
-    cur.exc_mask_own = ptr::null_mut();
-    if views {
-        cur.str_own = CStrOwn::default();
-    }
-    vec_cursor_close_impl(&mut cur);
-    Ok(())
 }

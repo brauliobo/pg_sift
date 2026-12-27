@@ -403,123 +403,123 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
     arg: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let g = unsafe { &*arg.cast::<GroupTagsCtx<'_>>() };
-        let gen_val = catmemo_begin(1)?;
-        let idx_oid = unsafe { sift_cpg_rel_oid(g.j.index) };
-        let stamp = unsafe { *g.stamp };
-        let key_slice = if g.nkeys > 0 {
-            unsafe { core::slice::from_raw_parts(g.keys, g.nkeys as usize) }
-        } else {
-            &[]
-        };
-        let usable = groups_memo_usable(g)?;
-        let cached: Option<Vec<i64>> = if usable {
-            let tick = crate::host::sys::sift_cache_tick();
-            SJ.with(|s| {
-                let mut st = s.borrow_mut();
-                for m in &mut st.g_memo {
-                    if !m.groups.is_empty()
-                        && m.index == idx_oid
-                        && m.scope == g.j.scope
-                        && m.gen_val == gen_val
-                        && m.lineage == stamp.lineage
-                        && m.xmin == stamp.xmin
-                        && m.keys == key_slice
-                    {
-                        m.used = tick;
-                        return Some(m.groups.clone());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let g = &*arg.cast::<GroupTagsCtx<'_>>();
+            let gen_val = catmemo_begin(1)?;
+            let idx_oid = sift_cpg_rel_oid(g.j.index);
+            let stamp = *g.stamp;
+            let key_slice = if g.nkeys > 0 {
+                core::slice::from_raw_parts(g.keys, g.nkeys as usize)
+            } else {
+                &[]
+            };
+            let usable = groups_memo_usable(g)?;
+            let cached: Option<Vec<i64>> = if usable {
+                let tick = crate::host::sys::sift_cache_tick();
+                SJ.with(|s| {
+                    let mut st = s.borrow_mut();
+                    for m in &mut st.g_memo {
+                        if !m.groups.is_empty()
+                            && m.index == idx_oid
+                            && m.scope == g.j.scope
+                            && m.gen_val == gen_val
+                            && m.lineage == stamp.lineage
+                            && m.xmin == stamp.xmin
+                            && m.keys == key_slice
+                        {
+                            m.used = tick;
+                            return Some(m.groups.clone());
+                        }
                     }
-                }
+                    None
+                })
+            } else {
                 None
-            })
-        } else {
-            None
-        };
-        if let Some(groups) = cached {
-            super::host_b2::memo_hit();
-            unsafe {
+            };
+            if let Some(groups) = cached {
+                super::host_b2::memo_hit();
+
                 super::host_b2::tags_add(
                     tags,
                     groups.as_ptr().cast_mut().cast(),
                     groups.len() as u64,
-                )
-            };
-        } else {
-            let mut fc_groups: *mut i64 = Default::default();
-            let fc_ngroups: u32 =
-                sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                    super::ffi::sift_sc_groups(
-                        g.j.index,
-                        g.j.scope,
-                        g.km,
-                        g.snap,
-                        g.keys,
-                        g.nkeys,
-                        &mut fc_groups,
-                        output,
-                        eb,
-                    )
-                })?;
-            let now_ptr = fc_groups;
-            let now_n = fc_ngroups as usize;
-            unsafe { super::host_b2::tags_add(tags, now_ptr.cast(), now_n as u64) };
-            let ch = unsafe { &*g.changed };
-            if usable
-                && unsafe { super::ffi::sift_sc_memo_valid(1, gen_val) }
-                && now_n + (ch.n as usize) <= GROUPS_MEMO_GROUPS
-            {
-                let need_reg = SJ.with(|s| {
-                    let mut st = s.borrow_mut();
-                    let r = !st.g_registered;
-                    st.g_registered = true;
-                    r
-                });
-                if need_reg {
-                    unsafe { super::ffi::sift_sc_register_groups() };
-                }
-                let mut all = Vec::with_capacity(now_n + (ch.n as usize));
-                if now_n > 0 {
-                    all.extend_from_slice(unsafe { core::slice::from_raw_parts(now_ptr, now_n) });
-                }
-                if ch.n > 0 {
-                    all.extend_from_slice(unsafe {
-                        core::slice::from_raw_parts(ch.keys, ch.n as usize)
+                );
+            } else {
+                let mut fc_groups: *mut i64 = Default::default();
+                let fc_ngroups: u32 =
+                    sift_pg_base::guard::host_out(Default::default(), |output, eb| {
+                        super::ffi::sift_sc_groups(
+                            g.j.index,
+                            g.j.scope,
+                            g.km,
+                            g.snap,
+                            g.keys,
+                            g.nkeys,
+                            &mut fc_groups,
+                            output,
+                            eb,
+                        )
+                    })?;
+                let now_ptr = fc_groups;
+                let now_n = fc_ngroups as usize;
+                super::host_b2::tags_add(tags, now_ptr.cast(), now_n as u64);
+                let ch = &*g.changed;
+                if usable
+                    && super::ffi::sift_sc_memo_valid(1, gen_val)
+                    && now_n + (ch.n as usize) <= GROUPS_MEMO_GROUPS
+                {
+                    let need_reg = SJ.with(|s| {
+                        let mut st = s.borrow_mut();
+                        let r = !st.g_registered;
+                        st.g_registered = true;
+                        r
+                    });
+                    if need_reg {
+                        super::ffi::sift_sc_register_groups();
+                    }
+                    let mut all = Vec::with_capacity(now_n + (ch.n as usize));
+                    if now_n > 0 {
+                        all.extend_from_slice(core::slice::from_raw_parts(now_ptr, now_n));
+                    }
+                    if ch.n > 0 {
+                        all.extend_from_slice(core::slice::from_raw_parts(ch.keys, ch.n as usize));
+                    }
+                    all.sort_unstable();
+                    all.dedup();
+                    let tc_tick = crate::host::sys::sift_cache_tick();
+                    SJ.with(|s| {
+                        let mut st = s.borrow_mut();
+                        let slot = crate::datum_cache::memo_slot(
+                            &mut st.g_slot,
+                            GROUPS_MEMO_N,
+                            c"groups_memo_ring",
+                        );
+                        st.g_memo[slot] = GroupsMemoEntry {
+                            used: tc_tick,
+                            index: idx_oid,
+                            scope: g.j.scope,
+                            gen_val,
+                            lineage: stamp.lineage,
+                            xmin: stamp.xmin,
+                            keys: key_slice.to_vec(),
+                            groups: all,
+                        };
                     });
                 }
-                all.sort_unstable();
-                all.dedup();
-                let tc_tick = crate::host::sys::sift_cache_tick();
-                SJ.with(|s| {
-                    let mut st = s.borrow_mut();
-                    let slot = crate::datum_cache::memo_slot(
-                        &mut st.g_slot,
-                        GROUPS_MEMO_N,
-                        c"groups_memo_ring",
-                    );
-                    st.g_memo[slot] = GroupsMemoEntry {
-                        used: tc_tick,
-                        index: idx_oid,
-                        scope: g.j.scope,
-                        gen_val,
-                        lineage: stamp.lineage,
-                        xmin: stamp.xmin,
-                        keys: key_slice.to_vec(),
-                        groups: all,
-                    };
-                });
+                if !now_ptr.is_null() {
+                    crate::pg_prim::sift_cpg_pfree(now_ptr.cast());
+                }
             }
-            if !now_ptr.is_null() {
-                unsafe { crate::pg_prim::sift_cpg_pfree(now_ptr.cast()) };
+            let ch = &*g.changed;
+            {
+                super::host_b2::tags_add(tags, ch.keys.cast(), u64::from(ch.n));
+                Ok(())
             }
-        }
-        let ch = unsafe { &*g.changed };
-        {
-            unsafe { super::host_b2::tags_add(tags, ch.keys.cast(), u64::from(ch.n)) };
-            Ok(())
-        }
-    };
-    unsafe { crate::guard::run_ffi(eb, _f) }
+        };
+        crate::guard::run_ffi(eb, _f)
+    }
 }
 
 pub(super) fn journals_changed(
@@ -532,73 +532,74 @@ pub(super) fn journals_changed(
     km: *mut c_void,
     out: &mut SiftConnKeysC,
 ) -> Result<c_int, SiftError> {
-    let mut k = [SiftConnKeysC::default(); SIFT_SCOPE_JOURNALS];
-    let mut why = SIFT_CONN_OK;
-    let mut g = GroupTagsCtx {
-        j,
-        snap,
-        keys,
-        nkeys,
-        km,
-        stamp: unsafe { stamp.add(1) },
-        changed: ptr::null(),
-    };
-    let mut via_tags: *mut c_void = ptr::null_mut();
-    for idx in 0..j.n {
-        if why != SIFT_CONN_OK {
-            break;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut k = [SiftConnKeysC::default(); SIFT_SCOPE_JOURNALS];
+        let mut why = SIFT_CONN_OK;
+        let mut g = GroupTagsCtx {
+            j,
+            snap,
+            keys,
+            nkeys,
+            km,
+            stamp: stamp.add(1),
+            changed: ptr::null(),
+        };
+        let mut via_tags: *mut c_void = ptr::null_mut();
+        for idx in 0..j.n {
+            if why != SIFT_CONN_OK {
+                break;
+            }
+            g.changed = &k[1];
+            let mut tags = ptr::null_mut();
+            if !keys.is_null() && j.skey[idx] != 0 {
+                let tc_tags: *mut c_void =
+                    sift_pg_base::guard::host_out(Default::default(), |output, eb| {
+                        super::host_b2::tags_make(
+                            idx as i64,
+                            i64::from(j.skey[idx]),
+                            if idx == 2 {
+                                (&g as *const GroupTagsCtx<'_>).cast_mut().cast()
+                            } else {
+                                keys.cast_mut().cast()
+                            },
+                            km,
+                            u64::from(nkeys),
+                            output,
+                            eb,
+                        )
+                    })?;
+                tags = tc_tags;
+            }
+            let cc_why: i32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| {
+                super::ffi::sift_sc_changed_by(
+                    j.index,
+                    j.rel[idx].cast(),
+                    j.jidx[idx].cast(),
+                    stamp.add(idx),
+                    snap,
+                    cap,
+                    tags,
+                    &mut k[idx],
+                    output,
+                    eb,
+                )
+            })?;
+            why = cc_why;
+            if idx == 2 {
+                via_tags = tags;
+            }
         }
-        g.changed = &k[1];
-        let mut tags = ptr::null_mut();
-        if !keys.is_null() && j.skey[idx] != 0 {
-            let tc_tags: *mut c_void =
-                sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                    super::host_b2::tags_make(
-                        idx as i64,
-                        i64::from(j.skey[idx]),
-                        if idx == 2 {
-                            (&g as *const GroupTagsCtx<'_>).cast_mut().cast()
-                        } else {
-                            keys.cast_mut().cast()
-                        },
-                        km,
-                        u64::from(nkeys),
-                        output,
-                        eb,
-                    )
-                })?;
-            tags = tc_tags;
+        if why == SIFT_CONN_OK && j.n == 1 {
+            *out = k[0];
+            return Ok(why);
         }
-        let cc_why: i32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-            super::ffi::sift_sc_changed_by(
-                j.index,
-                j.rel[idx].cast(),
-                j.jidx[idx].cast(),
-                stamp.add(idx),
-                snap,
-                cap,
-                tags,
-                &mut k[idx],
-                output,
-                eb,
-            )
-        })?;
-        why = cc_why;
-        if idx == 2 {
-            via_tags = tags;
-        }
-    }
-    if why == SIFT_CONN_OK && j.n == 1 {
-        *out = k[0];
-        return Ok(why);
-    }
-    if why == SIFT_CONN_OK {
-        let mut vc_added: bool = Default::default();
-        unsafe { super::host_b2::tags_via_added(via_tags, &mut vc_added) };
-        let via_added = vc_added;
-        let mut gm_members: *mut i64 = Default::default();
-        let gm_count: u32 =
-            sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+        if why == SIFT_CONN_OK {
+            let mut vc_added: bool = Default::default();
+            super::host_b2::tags_via_added(via_tags, &mut vc_added);
+            let via_added = vc_added;
+            let mut gm_members: *mut i64 = Default::default();
+            let gm_count: u32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| {
                 super::ffi::sift_sc_group_members(
                     j.rel[2].cast(),
                     snap,
@@ -612,15 +613,14 @@ pub(super) fn journals_changed(
                     eb,
                 )
             })?;
-        let gbuf_m = gm_members;
-        let gbuf_n = gm_count;
-        let mut overflow = false;
-        let mut m_keys = ptr::null_mut();
-        let mut m_kept = ptr::null_mut();
-        let mut m_added = ptr::null_mut();
-        let mut m_n: u32 = 0;
-        let merge_res = unsafe {
-            sift_rs_f2b_journal_merge_two_path(
+            let gbuf_m = gm_members;
+            let gbuf_n = gm_count;
+            let mut overflow = false;
+            let mut m_keys = ptr::null_mut();
+            let mut m_kept = ptr::null_mut();
+            let mut m_added = ptr::null_mut();
+            let mut m_n: u32 = 0;
+            let merge_res = sift_rs_f2b_journal_merge_two_path(
                 k[0].keys,
                 k[0].kept,
                 k[0].added,
@@ -638,29 +638,29 @@ pub(super) fn journals_changed(
                 &mut m_kept,
                 &mut m_added,
                 &mut m_n,
-            )
-        };
-        if !gbuf_m.is_null() {
-            unsafe { crate::pg_prim::sift_cpg_pfree(gbuf_m.cast()) };
+            );
+            if !gbuf_m.is_null() {
+                crate::pg_prim::sift_cpg_pfree(gbuf_m.cast());
+            }
+            merge_res?;
+            if overflow {
+                why = SIFT_CONN_OVERFLOW;
+            } else {
+                *out = SiftConnKeysC {
+                    keys: m_keys,
+                    kept: m_kept,
+                    added: m_added,
+                    n: m_n,
+                    cap: m_n,
+                    nkept: 0,
+                };
+            }
         }
-        merge_res?;
-        if overflow {
-            why = SIFT_CONN_OVERFLOW;
-        } else {
-            *out = SiftConnKeysC {
-                keys: m_keys,
-                kept: m_kept,
-                added: m_added,
-                n: m_n,
-                cap: m_n,
-                nkept: 0,
-            };
+        for item in k.iter_mut().take(j.n) {
+            super::host_b2::conn_keys_free((item as *mut SiftConnKeysC).cast());
         }
+        Ok(why)
     }
-    for item in k.iter_mut().take(j.n) {
-        unsafe { super::host_b2::conn_keys_free((item as *mut SiftConnKeysC).cast()) };
-    }
-    Ok(why)
 }
 
 /* ---- Exported FFI entrypoints ---- */

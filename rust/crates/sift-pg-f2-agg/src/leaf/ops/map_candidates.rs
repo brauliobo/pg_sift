@@ -226,25 +226,23 @@ pub(crate) unsafe fn sift_pg_map_host_schema(
 }
 
 pub(crate) unsafe fn sift_pg_map_close_owned_pgexpr(pg_v: *mut c_void) {
-    let pg =
-        unsafe { &*pg_v.cast::<sift_pg_agg_exec::shared::sys_crt_expr_eval::CSiftAggPgExpr>() };
-    if !pg.econtext.is_null() {
-        let mut a = leaf::custom_scan_pg::FreeExprContext::new(pg.econtext.cast());
-        unsafe { a.call(ptr::null_mut()) };
-    }
-    if !pg.slot.is_null() {
-        let mut a = leaf::custom_scan_pg::ExecDropSingleTupleTableSlot::new(pg.slot);
-        unsafe { a.call(ptr::null_mut()) };
-    }
-    if !pg.result_cx.is_null() {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pg = &*pg_v.cast::<sift_pg_agg_exec::shared::sys_crt_expr_eval::CSiftAggPgExpr>();
+        if !pg.econtext.is_null() {
+            let mut a = leaf::custom_scan_pg::FreeExprContext::new(pg.econtext.cast());
+            a.call(ptr::null_mut());
+        }
+        if !pg.slot.is_null() {
+            let mut a = leaf::custom_scan_pg::ExecDropSingleTupleTableSlot::new(pg.slot);
+            a.call(ptr::null_mut());
+        }
+        if !pg.result_cx.is_null() {
             crate::common::sift_host_pg_mcxt_delete(pg.result_cx, ptr::null_mut());
         }
-    }
-    if !pg.val_cache.is_null() {
-        let ccx = unsafe { *pg.val_cache.cast::<*mut c_void>() };
-        if !ccx.is_null() {
-            unsafe {
+        if !pg.val_cache.is_null() {
+            let ccx = *pg.val_cache.cast::<*mut c_void>();
+            if !ccx.is_null() {
                 crate::common::sift_host_pg_mcxt_delete(ccx.cast(), ptr::null_mut());
             }
         }
@@ -559,7 +557,7 @@ pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
             arg1: fq.cast_mut(),
             ..Default::default()
         };
-        let dkind = unsafe { crate::preagg::core::host::sift_derived_kind(rm.oid1) };
+        let dkind = crate::preagg::core::host::sift_derived_kind(rm.oid1);
         let pred_ok = rm.flag2
             && dkind == SIFT_AM_PREAGG as u32
             && unsafe { pb.call(err) } == SiftStatus::Ok

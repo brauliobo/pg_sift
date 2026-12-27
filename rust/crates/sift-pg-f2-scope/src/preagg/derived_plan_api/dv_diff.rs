@@ -118,9 +118,7 @@ unsafe fn plan_set_full_part(
 ) {
     // SAFETY: `pp` and `source` are valid.
     unsafe {
-        if !dirty_bits.is_null() {
-            sift_host_free(dirty_bits);
-        }
+        sift_pg_base::guard::free_opt(dirty_bits);
         (*pp).dirty_granules = ng;
         let old_ndead = if !old.is_null() {
             (*old).link.src_ndead
@@ -274,9 +272,7 @@ unsafe fn plan_one_part(
         if base_current && lookup_current {
             (*pp).reuse = true;
             (*pp).source.reuse = true;
-            if !dirty_bits.is_null() {
-                sift_host_free(dirty_bits);
-            }
+            sift_pg_base::guard::free_opt(dirty_bits);
             return;
         }
         let can_carry = allow_reuse
@@ -290,9 +286,7 @@ unsafe fn plan_one_part(
         if can_carry {
             (*pp).unsettled_carry = true;
             (*pp).defer_reasons |= SIFT_DDEFER_UNSETTLED_CARRY;
-            if !dirty_bits.is_null() {
-                sift_host_free(dirty_bits);
-            }
+            sift_pg_base::guard::free_opt(dirty_bits);
             return;
         }
         if sift_host_derived_ops_has_merge(ops.cast())
@@ -309,9 +303,7 @@ unsafe fn plan_one_part(
             (*pp).rebuild_reasons |= SIFT_DREBUILD_LINEAGE;
             (*pp).dirty_granules = 0;
             (*pp).est_rewrite_bytes = sr.part.nbytes;
-            if !dirty_bits.is_null() {
-                sift_host_free(dirty_bits);
-            }
+            sift_pg_base::guard::free_opt(dirty_bits);
             return;
         }
         if !preagg.is_null()

@@ -539,7 +539,7 @@ pub(super) unsafe fn par_wrk_end(a_p0: *mut c_void, err: *mut SiftErrBuf) -> Sif
     }
 }
 
-pub(super) unsafe fn init_cache() {
+pub(super) fn init_cache() {
     unsafe {
         // `sift_cache_budget_define_gucs`
         sift_xact_callback(Some(cache_xact_cb), ptr::null_mut());
@@ -562,14 +562,14 @@ pub(super) unsafe fn init_cache() {
     }
 }
 
-pub(super) unsafe fn init_explain() {
+pub(super) fn init_explain() {
     unsafe {
         // `sift_explain_init` (PG 18+, no-op on PG 17 via C leaf)
         sift_r3_pg_explain_init(per_plan, per_node);
     }
 }
 
-pub(super) unsafe fn init_build_guard() {
+pub(super) fn init_build_guard() {
     unsafe {
         // `sift_build_guard_init`
         let chk = pg::sift_crt_pg_session_check() as usize as *mut c_void;
@@ -601,7 +601,7 @@ pub(super) unsafe fn init_build_guard() {
     }
 }
 
-pub(super) unsafe fn init_census() {
+pub(super) fn init_census() {
     // `sift_memcensus_init` (testing)
     #[cfg(feature = "testing")]
     unsafe {
@@ -628,7 +628,7 @@ pub(super) unsafe fn init_census() {
     }
 }
 
-pub(super) unsafe fn init_limits() {
+pub(super) fn init_limits() {
     // `sift_limits_init` (testing)
     #[cfg(feature = "testing")]
     unsafe {
@@ -654,7 +654,7 @@ pub(super) unsafe fn init_limits() {
     }
 }
 
-pub(super) unsafe fn init_workers() {
+pub(super) fn init_workers() {
     unsafe {
         // `sift_worker_init`
         DefineCustomIntVariable(
@@ -674,7 +674,7 @@ pub(super) unsafe fn init_workers() {
     }
 }
 
-pub(super) unsafe fn init_begin_dispatch() {
+pub(super) fn init_begin_dispatch() {
     unsafe {
         // `sift_dispatch_begin`
         sift_r3_before_hooks.planner = planner_hook.cast();
@@ -690,7 +690,7 @@ pub(super) unsafe fn init_begin_dispatch() {
     }
 }
 
-pub(super) unsafe fn init_end_dispatch() {
+pub(super) fn init_end_dispatch() {
     unsafe {
         // `sift_dispatch_end`
         let take_ptr =
@@ -767,7 +767,7 @@ pub(super) unsafe fn init_end_dispatch() {
     }
 }
 
-pub(super) unsafe fn init_ops() {
+pub(super) fn init_ops() {
     unsafe {
         // `sift_ops_init`
         DefineCustomIntVariable(
@@ -797,7 +797,7 @@ pub(super) unsafe fn init_ops() {
     }
 }
 
-pub(super) unsafe fn init_shm_budget() {
+pub(super) fn init_shm_budget() {
     unsafe {
         // `sift_shm_budget_define_gucs`
         DefineCustomIntVariable(

@@ -232,29 +232,27 @@ pub unsafe extern "C" fn sift_rs_deadkeys_clear(
     res: *mut [u64; SIFT_OFFMASK_WORDS],
     tick: u64,
 ) -> bool {
-    let dk = DeadKey {
-        // SAFETY: `rel` is valid.
-        rel: unsafe { *rel },
-        seg_gen,
-    };
-    let block = sb * (SIFT_BLKS_PER_SB as u32) + (b as u32);
-    with_deadkeys_mut(|cache| {
-        let Some(seg) = cache.segs.get_mut(&dk) else {
-            return false;
-        };
-        let Some(dead_off) = seg.blocks.get(&block) else {
-            return false;
-        };
-        // SAFETY: `res` points to `SIFT_BLK_PAGES` rows of `[u64; 8]`.
-        let out = unsafe { core::slice::from_raw_parts_mut(res, SIFT_BLK_PAGES) };
-        for pg in 0..SIFT_BLK_PAGES {
-            for w in 0..SIFT_OFFMASK_WORDS {
-                out[pg][w] &= !dead_off[pg][w];
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let dk = DeadKey { rel: *rel, seg_gen };
+        let block = sb * (SIFT_BLKS_PER_SB as u32) + (b as u32);
+        with_deadkeys_mut(|cache| {
+            let Some(seg) = cache.segs.get_mut(&dk) else {
+                return false;
+            };
+            let Some(dead_off) = seg.blocks.get(&block) else {
+                return false;
+            };
+            let out = core::slice::from_raw_parts_mut(res, SIFT_BLK_PAGES);
+            for pg in 0..SIFT_BLK_PAGES {
+                for w in 0..SIFT_OFFMASK_WORDS {
+                    out[pg][w] &= !dead_off[pg][w];
+                }
             }
-        }
-        seg.used = tick;
-        true
-    })
+            seg.used = tick;
+            true
+        })
+    }
 }
 
 /// Returns true when the segment has any cached tightened live bounds.
@@ -286,28 +284,26 @@ pub unsafe extern "C" fn sift_rs_deadkeys_apply_bounds(
     out: *mut u8,
     tick: u64,
 ) -> bool {
-    let dk = DeadKey {
-        // SAFETY: `rel` is valid.
-        rel: unsafe { *rel },
-        seg_gen,
-    };
-    let bk = BoundKey { term_off, sb };
-    with_deadkeys_mut(|cache| {
-        let Some(seg) = cache.segs.get_mut(&dk) else {
-            return false;
-        };
-        let Some(cached) = seg.bounds.get(&bk) else {
-            return false;
-        };
-        // SAFETY: `disk` and `out` point to 16 bytes each.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let dk = DeadKey { rel: *rel, seg_gen };
+        let bk = BoundKey { term_off, sb };
+        with_deadkeys_mut(|cache| {
+            let Some(seg) = cache.segs.get_mut(&dk) else {
+                return false;
+            };
+            let Some(cached) = seg.bounds.get(&bk) else {
+                return false;
+            };
+
             for (b, &cb) in cached.iter().enumerate() {
                 *out.add(b) = (*disk.add(b)).min(cb);
             }
-        }
-        seg.used = tick;
-        true
-    })
+
+            seg.used = tick;
+            true
+        })
+    }
 }
 
 /// Records a tightened live bound for `(rel, seg_gen, term_off, sb, b)`.
@@ -383,46 +379,42 @@ pub(crate) unsafe extern "C" fn sift_bm25_row_max_bound(
     cur_bound: u8,
     rankp: *mut u32,
 ) -> u8 {
-    // SAFETY: `rankp` is valid and readable/writable.
-    let mut rank = unsafe { *rankp };
-    for w in 0..SIFT_OFFMASK_WORDS {
-        // SAFETY: `all_row` and `live_row` have 8 `u64` words.
-        let (mut all, live) = unsafe { (*all_row.add(w), *live_row.add(w)) };
-        if all == 0 {
-            continue;
-        }
-        if live == 0 {
-            rank += swar_pc64(all);
-            continue;
-        }
-        while all != 0 {
-            let bit = all.trailing_zeros() as usize;
-            let m = 1u64 << bit;
-            if (live & m) != 0 {
-                let tf_val = if tf.is_null() {
-                    1u32
-                } else {
-                    // SAFETY: `tf` is non-null and covers `rank`.
-                    u32::from(unsafe { *tf.add(rank as usize) })
-                };
-                // SAFETY: `w * 64 + bit < 512`.
-                let dl_val = u32::from(unsafe { *drow.add(w * 64 + bit) });
-                // SAFETY: `bm` is valid.
-                let q = unsafe { sift_kern_bound_u8(bm, tf_val, dl_val) };
-                if q > max_q {
-                    max_q = q;
-                    if max_q >= cur_bound {
-                        // SAFETY: `rankp` is writable.
-                        unsafe { *rankp = rank };
-                        return cur_bound;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut rank = *rankp;
+        for w in 0..SIFT_OFFMASK_WORDS {
+            let (mut all, live) = (*all_row.add(w), *live_row.add(w));
+            if all == 0 {
+                continue;
+            }
+            if live == 0 {
+                rank += swar_pc64(all);
+                continue;
+            }
+            while all != 0 {
+                let bit = all.trailing_zeros() as usize;
+                let m = 1u64 << bit;
+                if (live & m) != 0 {
+                    let tf_val = if tf.is_null() {
+                        1u32
+                    } else {
+                        u32::from(*tf.add(rank as usize))
+                    };
+                    let dl_val = u32::from(*drow.add(w * 64 + bit));
+                    let q = sift_kern_bound_u8(bm, tf_val, dl_val);
+                    if q > max_q {
+                        max_q = q;
+                        if max_q >= cur_bound {
+                            *rankp = rank;
+                            return cur_bound;
+                        }
                     }
                 }
+                rank += 1;
+                all &= all - 1;
             }
-            rank += 1;
-            all &= all - 1;
         }
+        *rankp = rank;
+        max_q
     }
-    // SAFETY: `rankp` is writable.
-    unsafe { *rankp = rank };
-    max_q
 }

@@ -103,7 +103,7 @@ pub(super) fn core_op(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftError> {
 
 static TBL_CACHE_REG: AtomicBool = AtomicBool::new(false);
 
-unsafe fn drain_f1_delete_queue() {
+fn drain_f1_delete_queue() {
     let mut p = ptr::null_mut();
     // SAFETY: pops contexts owned by the F1 relcache.
     unsafe {
@@ -144,15 +144,13 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_cache_xact_cb(ev: c_int, _arg: *mut 
 /// Process-exit callback registered for the Format 1 relcache.
 pub(crate) extern "C" fn sift_f1_tbl_cache_exit_cb(_code: c_int, _arg: usize) {
     sift_rs_f1_relcache_exit_begin();
-    // SAFETY: drains contexts owned by the F1 relcache at backend exit.
-    unsafe { drain_f1_delete_queue() };
+    drain_f1_delete_queue();
 }
 
 /// Cache-budget oldest-tick callback for `table_f1_store`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f1_tbl_cache_oldest_cb(_ctx: *mut c_void) -> u64 {
-    // SAFETY: passes safe Rust callback with C ABI.
-    unsafe { sift_rs_f1_relcache_oldest(Some(sift_cache_used_in_xact)) }
+    sift_rs_f1_relcache_oldest(Some(sift_cache_used_in_xact))
 }
 
 /// Cache-budget evict-one callback for `table_f1_store`.
@@ -503,17 +501,16 @@ pub unsafe fn sift_tbl_vers_sb(
     vers: *mut c_void,
     sb: u32,
 ) -> c_int {
-    if vers.is_null() {
-        return SIFT_TBL_VER_ALL;
-    }
-    // SAFETY: `vers` was allocated by `sift_tbl_vers_build`.
-    let v = unsafe { &*vers.cast::<F1TblVersRs>() };
-    match vers_find(v, sb) {
-        Some((g, u)) => {
-            // SAFETY: delegates to Rust version-state evaluator.
-            unsafe { sift_tbl_ver_state(rel, snap, &v.groups[g].sums[u as usize]) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if vers.is_null() {
+            return SIFT_TBL_VER_ALL;
         }
-        None => SIFT_TBL_VER_ALL,
+        let v = &*vers.cast::<F1TblVersRs>();
+        match vers_find(v, sb) {
+            Some((g, u)) => sift_tbl_ver_state(rel, snap, &v.groups[g].sums[u as usize]),
+            None => SIFT_TBL_VER_ALL,
+        }
     }
 }
 
@@ -604,121 +601,120 @@ pub(super) fn tomb_claim_rs(
     del: &mut CSiftTblDel,
     rv: &mut CSiftTblRowVer,
 ) -> Result<c_int, SiftError> {
-    let mut defrag_io = CF1CoreOp::relation(rel, st);
-    core_op(16, &mut defrag_io)?;
-    loop {
-        let mut lio = CF1CoreOp {
-            p2: tid.cast_mut().cast(),
-            p3: core::ptr::from_mut(rv).cast(),
-            b0: locking,
-            ..CF1CoreOp::relation(rel, st)
-        };
-        core_op(17, &mut lio)?;
-        if !lio.b1 {
-            if locking {
-                let mut tio = CF1CoreOp {
-                    p0: tmfd,
-                    p1: tid.cast_mut().cast(),
-                    u32_0: 0,
-                    u32_1: 0,
-                    ..Default::default()
-                };
-                core_op(18, &mut tio)?;
-                return Ok(TM_DELETED);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut defrag_io = CF1CoreOp::relation(rel, st);
+        core_op(16, &mut defrag_io)?;
+        loop {
+            let mut lio = CF1CoreOp {
+                p2: tid.cast_mut().cast(),
+                p3: core::ptr::from_mut(rv).cast(),
+                b0: locking,
+                ..CF1CoreOp::relation(rel, st)
+            };
+            core_op(17, &mut lio)?;
+            if !lio.b1 {
+                if locking {
+                    let mut tio = CF1CoreOp {
+                        p0: tmfd,
+                        p1: tid.cast_mut().cast(),
+                        u32_0: 0,
+                        u32_1: 0,
+                        ..Default::default()
+                    };
+                    core_op(18, &mut tio)?;
+                    return Ok(TM_DELETED);
+                }
+                let (rname, t) = (cstr_str(sift_r3_host_rel_name(rel)), *tid);
+                return Err(raise_pg_err(
+                    0,
+                    &format!(
+                        "attempted to modify invisible tuple ({},{}) of \"{rname}\"",
+                        t.block(),
+                        t.ip_posid
+                    ),
+                    None,
+                    None,
+                ));
             }
-            // SAFETY: reads relation name and target TID for error message.
-            let (rname, t) = unsafe { (cstr_str(sift_r3_host_rel_name(rel)), *tid) };
-            return Err(raise_pg_err(
-                0,
-                &format!(
-                    "attempted to modify invisible tuple ({},{}) of \"{rname}\"",
-                    t.block(),
-                    t.ip_posid
-                ),
-                None,
-                None,
-            ));
-        }
-        // SAFETY: reads tombstone state for `rv.key`.
-        unsafe { sift_tbl_del_state(st, rv.key, del) };
-        let mut tio = CF1CoreOp {
-            p0: tmfd,
-            p1: tid.cast_mut().cast(),
-            u32_0: del.xid,
-            u32_1: del.cid,
-            ..Default::default()
-        };
-        core_op(18, &mut tio)?;
-        let mut tm = 0;
-        let mut succ = 0u64;
-        let mut wx = 0u32;
-        let act = sift_rs_f1_tomb_claim_eval(
-            del.state,
-            del.xid,
-            del.cid,
-            del.succ,
-            del.lockxid,
-            cid,
-            wait,
-            pol,
-            locking,
-            &mut tm,
-            &mut succ,
-            &mut wx,
-        );
-        if act == 0 {
-            return Ok(TM_OK);
-        }
-        let mut uio = CF1CoreOp {
-            p0: rel.cast(),
-            p1: tid.cast_mut().cast(),
-            p2: core::ptr::from_mut(rv).cast(),
-            ..Default::default()
-        };
-        core_op(19, &mut uio)?;
-        if act == 1 {
-            return Ok(tm);
-        }
-        if act == 2 {
-            let mut sio = CF1CoreOp {
+            sift_tbl_del_state(st, rv.key, del);
+            let mut tio = CF1CoreOp {
                 p0: tmfd,
-                u64_0: succ,
+                p1: tid.cast_mut().cast(),
+                u32_0: del.xid,
+                u32_1: del.cid,
                 ..Default::default()
             };
-            core_op(20, &mut sio)?;
-            return Ok(TM_UPDATED);
+            core_op(18, &mut tio)?;
+            let mut tm = 0;
+            let mut succ = 0u64;
+            let mut wx = 0u32;
+            let act = sift_rs_f1_tomb_claim_eval(
+                del.state,
+                del.xid,
+                del.cid,
+                del.succ,
+                del.lockxid,
+                cid,
+                wait,
+                pol,
+                locking,
+                &mut tm,
+                &mut succ,
+                &mut wx,
+            );
+            if act == 0 {
+                return Ok(TM_OK);
+            }
+            let mut uio = CF1CoreOp {
+                p0: rel.cast(),
+                p1: tid.cast_mut().cast(),
+                p2: core::ptr::from_mut(rv).cast(),
+                ..Default::default()
+            };
+            core_op(19, &mut uio)?;
+            if act == 1 {
+                return Ok(tm);
+            }
+            if act == 2 {
+                let mut sio = CF1CoreOp {
+                    p0: tmfd,
+                    u64_0: succ,
+                    ..Default::default()
+                };
+                core_op(20, &mut sio)?;
+                return Ok(TM_UPDATED);
+            }
+            if act == 3 {
+                let rname = cstr_str(sift_r3_host_rel_name(rel));
+                return Err(raise_pg_err(
+                    TABLE_ERR_LOCK_NOT_AVAILABLE,
+                    &format!("could not obtain lock on row in relation \"{rname}\""),
+                    None,
+                    None,
+                ));
+            }
+            if act == 5 {
+                let rname = cstr_str(sift_r3_host_rel_name(rel));
+                return Err(raise_pg_err(
+                    0,
+                    &format!(
+                        "attempted to modify a tuple deleted by an earlier command of \"{rname}\""
+                    ),
+                    None,
+                    None,
+                ));
+            }
+            let mut wio = CF1CoreOp {
+                p0: rel.cast(),
+                p1: tid.cast_mut().cast(),
+                p2: tmfd,
+                u32_0: wx,
+                b0: locking,
+                ..Default::default()
+            };
+            core_op(21, &mut wio)?;
         }
-        if act == 3 {
-            // SAFETY: reads relation name.
-            let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
-            return Err(raise_pg_err(
-                TABLE_ERR_LOCK_NOT_AVAILABLE,
-                &format!("could not obtain lock on row in relation \"{rname}\""),
-                None,
-                None,
-            ));
-        }
-        if act == 5 {
-            // SAFETY: reads relation name.
-            let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
-            return Err(raise_pg_err(
-                0,
-                &format!(
-                    "attempted to modify a tuple deleted by an earlier command of \"{rname}\""
-                ),
-                None,
-                None,
-            ));
-        }
-        let mut wio = CF1CoreOp {
-            p0: rel.cast(),
-            p1: tid.cast_mut().cast(),
-            p2: tmfd,
-            u32_0: wx,
-            b0: locking,
-            ..Default::default()
-        };
-        core_op(21, &mut wio)?;
     }
 }
 

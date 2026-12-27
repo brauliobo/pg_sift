@@ -58,19 +58,17 @@ unsafe extern "C" fn per_step_cmp_cb(
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `ctx` points to live `PeriodicStep`; `out` and `err` are writable.
-    let s = unsafe { &*ctx.cast::<PeriodicStep>() };
-    let mut o = [0u64; 8];
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*ctx.cast::<PeriodicStep>();
+        let mut o = [0u64; 8];
 
-    // SAFETY: The leaf wraps the PG call in `SIFT_HOST_TRY`.
-    let st = unsafe {
-        native::sift_ile_compare(s.f as *mut _, s.operand, x as u64, o.as_mut_ptr(), err)
-    };
-    if st == SiftStatus::Ok {
-        // SAFETY: `out` is writable.
-        unsafe { *out = o[0] as i64 as c_int };
+        let st = native::sift_ile_compare(s.f as *mut _, s.operand, x as u64, o.as_mut_ptr(), err);
+        if st == SiftStatus::Ok {
+            *out = o[0] as i64 as c_int;
+        }
+        st
     }
-    st
 }
 
 unsafe fn per_win_step(
@@ -81,26 +79,24 @@ unsafe fn per_win_step(
     out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `ctx` points to live `PeriodicStep`.
-    let s = unsafe { &*ctx.cast::<PeriodicStep>() };
-    let mut o = [0u64; 8];
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*ctx.cast::<PeriodicStep>();
+        let mut o = [0u64; 8];
 
-    // SAFETY: The leaf wraps the PG call in `SIFT_HOST_TRY`.
-    let st = unsafe {
-        native::sift_ile_step(
+        let st = native::sift_ile_step(
             u64::from(s.ttype),
             win as i64 as u64,
             val as u64,
             next,
             o.as_mut_ptr(),
             err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        // SAFETY: `out` is writable.
-        *out = o[0] as i64;
+        );
+        if st == SiftStatus::Ok {
+            *out = o[0] as i64;
+        }
+        st
     }
-    st
 }
 
 unsafe extern "C" fn per_wstart_cb(
@@ -625,22 +621,18 @@ unsafe extern "C" fn text_row_cb(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `arg` points to `TextRecheckCtx`; `t` is valid.
-    let rc = unsafe { &*arg.cast::<TextRecheckCtx>() };
-    let t = unsafe { &*rc.t };
-    let mut o = [0u64; 8];
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rc = &*arg.cast::<TextRecheckCtx>();
+        let t = &*rc.t;
+        let mut o = [0u64; 8];
 
-    // SAFETY: wraps PG `MemoryContextSwitchTo` under `SIFT_HOST_TRY`.
-    let st0 = unsafe { native::sift_ile_switch(t.tmp as *mut _, o.as_mut_ptr()) };
-    if st0 != SiftStatus::Ok {
-        return st0;
-    }
-    let old = o[0];
+        let st0 = native::sift_ile_switch(t.tmp as *mut _, o.as_mut_ptr());
+        sift_pg_base::try_status!(st0);
+        let old = o[0];
 
-    let mut ro = [0u64; 8];
-    // SAFETY: wraps vis fetch + doc extract + recheck under `SIFT_HOST_TRY`.
-    let st = unsafe {
-        native::sift_ile_visibility(
+        let mut ro = [0u64; 8];
+        let st = native::sift_ile_visibility(
             1,
             ptr_u64(t.vis),
             ptr_u64(t.heap),
@@ -653,20 +645,17 @@ unsafe extern "C" fn text_row_cb(
             rc.plan as *mut _,
             ro.as_mut_ptr(),
             err,
-        )
-    };
+        );
 
-    let mut dummy = [0u64; 8];
-    // SAFETY: restores old memory context.
-    let _ = unsafe { native::sift_ile_switch(old as *mut _, dummy.as_mut_ptr()) };
+        let mut dummy = [0u64; 8];
+        let _ = native::sift_ile_switch(old as *mut _, dummy.as_mut_ptr());
 
-    // SAFETY: resets temp context.
-    let _ = unsafe { native::sift_ile_reset(2, ptr_u64(t.tmp), 0, dummy.as_mut_ptr(), err) };
-    if st == SiftStatus::Ok {
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = ro[0] != 0 };
+        let _ = native::sift_ile_reset(2, ptr_u64(t.tmp), 0, dummy.as_mut_ptr(), err);
+        if st == SiftStatus::Ok {
+            *ok_out = ro[0] != 0;
+        }
+        st
     }
-    st
 }
 
 fn text_arm_next(t: &mut RsAggText, i: usize) -> Result<(), SiftError> {

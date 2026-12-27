@@ -49,25 +49,25 @@ pub unsafe extern "C" fn sift_agg_scan_cost(
     startup: *mut f64,
     total: *mut f64,
 ) {
-    // SAFETY: caller provides valid pointers.
-    let i = unsafe { &*inp };
-    let p = PgCostParams::from(snapshot_cost_params());
-    let cp = agg_scan_cost_exact(
-        i.open,
-        i.qual_row,
-        i.tuples,
-        i.rows,
-        i.pages,
-        i.f_prune,
-        i.row_frac,
-        i.groups,
-        i.f_join,
-        i.ncols_read,
-        i.natts,
-        &p,
-    );
-    // SAFETY: caller provides writable out pointers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let i = &*inp;
+        let p = PgCostParams::from(snapshot_cost_params());
+        let cp = agg_scan_cost_exact(
+            i.open,
+            i.qual_row,
+            i.tuples,
+            i.rows,
+            i.pages,
+            i.f_prune,
+            i.row_frac,
+            i.groups,
+            i.f_join,
+            i.ncols_read,
+            i.natts,
+            &p,
+        );
+
         if !startup.is_null() {
             *startup = cp.startup;
         }

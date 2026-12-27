@@ -369,7 +369,7 @@ unsafe extern "C" {
     pub static sift_gpu_mode: c_int;
 }
 
-pub(crate) unsafe fn ordering_op_properties(
+pub(crate) fn ordering_op_properties(
     opno: u32,
 ) -> Result<Option<(u32, u32, c_int)>, sift_host::SiftError> {
     let mut family = 0;

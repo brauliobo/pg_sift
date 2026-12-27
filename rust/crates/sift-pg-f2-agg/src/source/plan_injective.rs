@@ -89,7 +89,7 @@ unsafe fn vstr_make_inline(p: *const c_char, len: u32) -> CSiftStrView {
 }
 
 #[inline]
-unsafe fn vstr_bytes_inline(sv: &CSiftStrView) -> *const u8 {
+fn vstr_bytes_inline(sv: &CSiftStrView) -> *const u8 {
     let base = ptr::from_ref(sv).cast::<u8>();
     if sv.len <= 12 {
         unsafe { base.add(4) }
@@ -467,7 +467,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_preagg_map_injective(
                                 row_cells.push(InjKeyCell::Null);
                             } else if v.r#type == SVEC_STRVIEW {
                                 let sv = unsafe { *v.data.cast::<CSiftStrView>().add(r) };
-                                let ptr_b = unsafe { vstr_bytes_inline(&sv) };
+                                let ptr_b = vstr_bytes_inline(&sv);
                                 let bytes = if sv.len == 0 {
                                     &[]
                                 } else {

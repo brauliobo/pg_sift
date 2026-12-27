@@ -33,18 +33,18 @@ pub(super) unsafe fn dict_intern(
     len: u32,
     code_out: &mut u32,
 ) -> bool {
-    // SAFETY: `b` and `b.dict[i]` are live; `p` covers `len` readable bytes.
-    // SAFETY: `p` covers `len` readable bytes.
-    let (db, sl) = unsafe { (&mut *(*b).dict[i], opt_slice(p.cast::<u8>(), len as usize)) };
-    match db.intern(sl) {
-        Some(c) => {
-            *code_out = c;
-            true
-        }
-        None => {
-            // SAFETY: `b` is valid.
-            unsafe { (*b).skip = true };
-            false
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (db, sl) = (&mut *(*b).dict[i], opt_slice(p.cast::<u8>(), len as usize));
+        match db.intern(sl) {
+            Some(c) => {
+                *code_out = c;
+                true
+            }
+            None => {
+                (*b).skip = true;
+                false
+            }
         }
     }
 }

@@ -69,16 +69,15 @@ pub unsafe extern "C" fn sift_dv_visible_rows(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_dv_settle`.
 pub unsafe fn sift_dv_settle(dv: *const CDv, horizon: u64, stripped: *mut u64) -> *mut CDv {
-    let mut s = 0u64;
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    let out = unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null_mut(), |o| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut s = 0u64;
+        let out = pg_result_out(ptr::null_mut(), ptr::null_mut(), |o| {
             sift_r3_dv_settle(dv, horizon, &mut s, o)
-        })
-    };
-    // SAFETY: caller guarantees `stripped` is a valid writable `FullTransactionId *`.
-    unsafe { *stripped = s };
-    out
+        });
+        *stripped = s;
+        out
+    }
 }
 
 /// # Safety
@@ -173,10 +172,10 @@ pub unsafe fn sift_dv_walk_begin(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_dv_walk_next`.
 pub unsafe fn sift_dv_walk_next(w: *mut CDvWalk, g: *mut CDvGran) -> bool {
-    // SAFETY: `w` is a valid initialized `SiftDvWalk`.
-    let rel = unsafe { (*w).rel };
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let rel = (*w).rel;
+
         sift_pg_base::pg::frame::pg_result_out(rel, false, |more| sift_r3_dv_walk_next(w, g, more))
     }
 }
@@ -343,14 +342,13 @@ pub unsafe extern "C" fn sift_dvd_serialize(
     ops: *const CDvOps,
     len: *mut u32,
 ) -> *mut c_char {
-    let mut l = 0u64;
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    let p = unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut l = 0u64;
+        let p = pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
             super::write::sift_r3_dvd_serialize(dv, ptr::null(), ops, &mut l, out)
-        })
-    };
-    // SAFETY: caller provides writable `len`.
-    unsafe { *len = l as u32 };
-    p
+        });
+        *len = l as u32;
+        p
+    }
 }

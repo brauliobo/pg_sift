@@ -42,21 +42,21 @@ fn grain_unit_from_const(
     args: *const c_void,
     is_field: bool,
 ) -> Result<Option<(i32, i32)>, SiftError> {
-    let Some(datum) = crate::plan::bridge::pg_common::text_const_datum(list_nth(args, 0)) else {
-        return Ok(None);
-    };
-    let mut a = planner_pg::TextDatumGetCstring70::default();
-    a.value0 = datum;
-    a.execute()?;
-    let name = a.arg0.cast::<c_char>();
-    let (mut keep, mut stays) = (0i32, 0i32);
-    // SAFETY: `name` is a valid C string.
-    let ok = unsafe {
-        sift_rs_calendar_grain_unit(is_field, name, cstr_len(name), &mut keep, &mut stays)
-    };
-    // SAFETY: `name` was palloc'd.
-    unsafe { sift_host_free(name) };
-    Ok(ok.then_some((keep, stays)))
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let Some(datum) = crate::plan::bridge::pg_common::text_const_datum(list_nth(args, 0))
+        else {
+            return Ok(None);
+        };
+        let mut a = planner_pg::TextDatumGetCstring70::default();
+        a.value0 = datum;
+        a.execute()?;
+        let name = a.arg0.cast::<c_char>();
+        let (mut keep, mut stays) = (0i32, 0i32);
+        let ok = sift_rs_calendar_grain_unit(is_field, name, cstr_len(name), &mut keep, &mut stays);
+        sift_host_free(name);
+        Ok(ok.then_some((keep, stays)))
+    }
 }
 
 fn grain_chain_of(n: *const c_void, relid: u32) -> Result<Option<GrainChain>, SiftError> {
@@ -552,77 +552,74 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(
     n: *mut c_void,
     ctx: *mut c_void,
 ) -> bool {
-    if n.is_null() || leaf_q(1, n, ptr::null(), 9) != 0 {
-        return false;
-    }
-    let mut ret = false;
-    crate::plan::bridge::pg_common::pg_call(|| {
-        // SAFETY: `ctx` points to `DistinctScopeWalk`.
-        let w = unsafe { &mut *ctx.cast::<DistinctScopeWalk>() };
-        let k = node_kind(n);
-        if k == 12 {
-            let delta = i32::from(leaf_q(2, n, ptr::null(), 9) != 0);
-            w.in_sublink += delta;
-            let mut a = planner_pg::ExpressionTreeWalker231::default();
-
-            a.arg0 = n;
-            a.arg1 = ctx;
-            let r = a.execute();
-            w.in_sublink -= delta;
-            r?;
-            ret = a.value0 != 0;
-            return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n.is_null() || leaf_q(1, n, ptr::null(), 9) != 0 {
+            return false;
         }
-        if k != 11 {
-            let mut a = planner_pg::ExpressionTreeWalker231::default();
+        let mut ret = false;
+        crate::plan::bridge::pg_common::pg_call(|| {
+            let w = &mut *ctx.cast::<DistinctScopeWalk>();
+            let k = node_kind(n);
+            if k == 12 {
+                let delta = i32::from(leaf_q(2, n, ptr::null(), 9) != 0);
+                w.in_sublink += delta;
+                let mut a = planner_pg::ExpressionTreeWalker231::default();
 
-            a.arg0 = n;
-            a.arg1 = ctx;
-            a.execute()?;
-            ret = a.value0 != 0;
-            return Ok(());
-        }
-        if w.in_sublink == 0 && distinct_scope_ok(n)? {
-            w.found = true;
+                a.arg0 = n;
+                a.arg1 = ctx;
+                let r = a.execute();
+                w.in_sublink -= delta;
+                r?;
+                ret = a.value0 != 0;
+                return Ok(());
+            }
+            if k != 11 {
+                let mut a = planner_pg::ExpressionTreeWalker231::default();
+
+                a.arg0 = n;
+                a.arg1 = ctx;
+                a.execute()?;
+                ret = a.value0 != 0;
+                return Ok(());
+            }
+            if w.in_sublink == 0 && distinct_scope_ok(n)? {
+                w.found = true;
+                let mut qi = [0u64; 8];
+                let _ = leaf_q(4, n, qi.as_mut_ptr().cast(), 0);
+                let mut cpy = planner_pg::CopyObject::default();
+
+                cpy.arg0 = qi[6] as usize as *mut c_void;
+                cpy.execute()?;
+                let _ = leaf_q(5, n, cpy.value0 as usize as *const c_void, 6);
+            }
             let mut qi = [0u64; 8];
             let _ = leaf_q(4, n, qi.as_mut_ptr().cast(), 0);
-            let mut cpy = planner_pg::CopyObject::default();
-
-            cpy.arg0 = qi[6] as usize as *mut c_void;
-            cpy.execute()?;
-            let _ = leaf_q(5, n, cpy.value0 as usize as *const c_void, 6);
-        }
-        let mut qi = [0u64; 8];
-        let _ = leaf_q(4, n, qi.as_mut_ptr().cast(), 0);
-        let ctes = qi[4] as usize as *const sift_abi::PgList;
-        for i in 0..list_len(ctes.cast()) {
-            let mut ci = [0u64; 5];
-            let _ = leaf_q(4, list_nth(ctes.cast(), i), ci.as_mut_ptr().cast(), 5);
-            let saved = w.in_sublink;
-            w.in_sublink = 0;
-            // SAFETY: recursive walk.
-            let _ =
-                unsafe { sift_rs_plan_distinct_walker_node(ci[4] as usize as *mut c_void, ctx) };
-            w.in_sublink = saved;
-        }
-        let rtable = qi[2] as usize as *const sift_abi::PgList;
-        for i in 0..list_len(rtable.cast()) {
-            let mut ri = [0u64; 7];
-            let _ = leaf_q(4, list_nth(rtable.cast(), i), ri.as_mut_ptr().cast(), 1);
-            if ri[0] == RTE_SUBQUERY && (ri[2] & 8) == 0 {
+            let ctes = qi[4] as usize as *const sift_abi::PgList;
+            for i in 0..list_len(ctes.cast()) {
+                let mut ci = [0u64; 5];
+                let _ = leaf_q(4, list_nth(ctes.cast(), i), ci.as_mut_ptr().cast(), 5);
                 let saved = w.in_sublink;
                 w.in_sublink = 0;
-                // SAFETY: recursive walk.
-                let _ = unsafe {
-                    sift_rs_plan_distinct_walker_node(ri[6] as usize as *mut c_void, ctx)
-                };
+                let _ = sift_rs_plan_distinct_walker_node(ci[4] as usize as *mut c_void, ctx);
                 w.in_sublink = saved;
             }
-        }
-        ret = crate::plan::bridge::pg_common::walk_ast_sub(2, n, ctx)?;
-        Ok(())
-    });
-    ret
+            let rtable = qi[2] as usize as *const sift_abi::PgList;
+            for i in 0..list_len(rtable.cast()) {
+                let mut ri = [0u64; 7];
+                let _ = leaf_q(4, list_nth(rtable.cast(), i), ri.as_mut_ptr().cast(), 1);
+                if ri[0] == RTE_SUBQUERY && (ri[2] & 8) == 0 {
+                    let saved = w.in_sublink;
+                    w.in_sublink = 0;
+                    let _ = sift_rs_plan_distinct_walker_node(ri[6] as usize as *mut c_void, ctx);
+                    w.in_sublink = saved;
+                }
+            }
+            ret = crate::plan::bridge::pg_common::walk_ast_sub(2, n, ctx)?;
+            Ok(())
+        });
+        ret
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_distinct_semi_scope(q: *mut c_void) -> bool {

@@ -154,23 +154,18 @@ fn standby_eval(sync_only: bool, need_insert: bool) -> CStandbyResult {
 
 pub unsafe fn sift_maint_standby_info(lag_bytes: *mut u64, replay_floor: *mut u64) -> bool {
     let r = standby_eval(false, !lag_bytes.is_null());
-    if !lag_bytes.is_null() {
-        // SAFETY: `lag_bytes` is writable.
-        unsafe { *lag_bytes = r.max_lag_bytes };
-    }
-    if !replay_floor.is_null() {
-        // SAFETY: `replay_floor` is writable.
-        unsafe { *replay_floor = r.replay_floor_lsn };
+    // SAFETY: caller guarantees `lag_bytes` is writable when non-null.
+    unsafe {
+        sift_pg_base::guard::write_opt(lag_bytes, r.max_lag_bytes);
+        sift_pg_base::guard::write_opt(replay_floor, r.replay_floor_lsn);
     }
     r.found
 }
 
 pub unsafe fn sift_maint_sync_standby_lag(lag_bytes: *mut u64) -> bool {
     let r = standby_eval(true, !lag_bytes.is_null());
-    if !lag_bytes.is_null() {
-        // SAFETY: `lag_bytes` is writable.
-        unsafe { *lag_bytes = r.max_lag_bytes };
-    }
+    // SAFETY: caller guarantees `lag_bytes` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(lag_bytes, r.max_lag_bytes) };
     r.found
 }
 
@@ -688,28 +683,27 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
 ) {
-    if leaf_q(1, ptr::null(), ptr::null(), 6) == 0 {
-        return;
-    }
-    pg_call(|| {
-        let ptrs = fetch_shmem_ptrs(m);
-        // SAFETY: `ptrs[6]` is `&m->naptime_ms`.
-        let naptime_ms = unsafe { *ptrs[6].cast::<u32>() };
-        let mut evs = [CCrashReapEvent {
-            db: 0,
-            rel: 0,
-            kind: 0,
-            escalate: false,
-            crashes: 0,
-            backoff_us: 0,
-        }; SIFT_MAINT_MAX_WORKERS];
-        let mut n = 0u32;
-        let mut err: [c_char; 512] = [0; 512];
-        let now = now_ts();
-        let dd = leaf_q(1, ptr::null(), ptr::null(), 16) as usize as *const c_char;
-        // SAFETY: `dd`, `evs`, `err` are valid.
-        let rc = unsafe {
-            sift_rs_crash_reap_leftovers(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if leaf_q(1, ptr::null(), ptr::null(), 6) == 0 {
+            return;
+        }
+        pg_call(|| {
+            let ptrs = fetch_shmem_ptrs(m);
+            let naptime_ms = *ptrs[6].cast::<u32>();
+            let mut evs = [CCrashReapEvent {
+                db: 0,
+                rel: 0,
+                kind: 0,
+                escalate: false,
+                crashes: 0,
+                backoff_us: 0,
+            }; SIFT_MAINT_MAX_WORKERS];
+            let mut n = 0u32;
+            let mut err: [c_char; 512] = [0; 512];
+            let now = now_ts();
+            let dd = leaf_q(1, ptr::null(), ptr::null(), 16) as usize as *const c_char;
+            let rc = sift_rs_crash_reap_leftovers(
                 dd,
                 my_proc_pid(),
                 naptime_ms,
@@ -718,35 +712,31 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(
                 &mut n,
                 err.as_mut_ptr(),
                 err.len(),
-            )
-        };
-        if rc != 0 {
-            return crash_raise(rc, &err);
-        }
-        for ev in evs.iter().take(n as usize) {
-            if ev.escalate {
-                let qreq = CMaintReq {
-                    db: ev.db,
-                    rel: ev.rel,
-                    kind: SIFT_MK_QUARANTINE_MARK,
-                    tier: SIFT_MAINT_TIER_DEFAULT,
-                    ..CMaintReq::default()
-                };
-                // SAFETY: `m` and `host` are valid.
-                let _ = unsafe { sift_maint_enqueue(m, host, &qreq) };
-            } else {
-                let req = CMaintReq {
-                    db: ev.db,
-                    rel: ev.rel,
-                    kind: u32::from(ev.kind),
-                    tier: SIFT_MAINT_TIER_DEFAULT,
-                    not_before: now + ev.backoff_us,
-                    ..CMaintReq::default()
-                };
-                // SAFETY: `m` and `host` are valid.
-                let _ = unsafe { sift_maint_enqueue(m, host, &req) };
-                // SAFETY: updates slot failure/crash counts under maint lock.
-                unsafe {
+            );
+            if rc != 0 {
+                return crash_raise(rc, &err);
+            }
+            for ev in evs.iter().take(n as usize) {
+                if ev.escalate {
+                    let qreq = CMaintReq {
+                        db: ev.db,
+                        rel: ev.rel,
+                        kind: SIFT_MK_QUARANTINE_MARK,
+                        tier: SIFT_MAINT_TIER_DEFAULT,
+                        ..CMaintReq::default()
+                    };
+                    let _ = sift_maint_enqueue(m, host, &qreq);
+                } else {
+                    let req = CMaintReq {
+                        db: ev.db,
+                        rel: ev.rel,
+                        kind: u32::from(ev.kind),
+                        tier: SIFT_MAINT_TIER_DEFAULT,
+                        not_before: now + ev.backoff_us,
+                        ..CMaintReq::default()
+                    };
+                    let _ = sift_maint_enqueue(m, host, &req);
+
                     sift_maint_begin(m);
                     let slots = ptrs[16].cast::<crate::runtime::maint_sched::CMaintSlot>();
                     for i in 0..SIFT_MAINT_SLOTS {
@@ -763,26 +753,26 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(
                     }
                     sift_maint_end(m);
                 }
+                let detail = if ev.escalate {
+                    [9, 2, 0]
+                } else {
+                    [9, 3, ev.backoff_us / 1000]
+                };
+                let mut crash = maintenance_pg::SiftDamageOtherData {
+                    number1: detail[1],
+                    number2: detail[2],
+                    value0: 0,
+                    value1: u64::from(ev.db),
+                    value2: u64::from(ev.rel),
+                    value3: u64::from(ev.kind),
+                    value4: u64::from(ev.crashes),
+                    ..Default::default()
+                };
+                crash.execute()?;
             }
-            let detail = if ev.escalate {
-                [9, 2, 0]
-            } else {
-                [9, 3, ev.backoff_us / 1000]
-            };
-            let mut crash = maintenance_pg::SiftDamageOtherData {
-                number1: detail[1],
-                number2: detail[2],
-                value0: 0,
-                value1: u64::from(ev.db),
-                value2: u64::from(ev.rel),
-                value3: u64::from(ev.kind),
-                value4: u64::from(ev.crashes),
-                ..Default::default()
-            };
-            crash.execute()?;
-        }
-        Ok(())
-    });
+            Ok(())
+        });
+    }
 }
 
 pub(crate) unsafe fn sift_maint_crash_quarantine_reason(

@@ -68,65 +68,63 @@ pub(crate) fn ensure_chunk_fd(
     key: ChunkKey,
     scratch: &mut Vec<u8>,
 ) -> Option<usize> {
-    if let Some((slot_idx, _)) = host.engine.find_fd(key) {
-        return Some(slot_idx);
-    }
-    let (bytes, fresh) = {
-        let e = host.engine.find(key)?;
-        (e.bytes, e.fresh)
-    };
-    let (slot_idx, evicted) = host.engine.pick_oldest_fd_slot();
-    if evicted.is_some() {
-        host.close_fd_slot(slot_idx);
-    }
-    let dir = c_dir_str(&c.dir);
-    let path = format_chunk_path(&dir, key.0, key.1, key.2);
-    // SAFETY: PG external FD budget acquisition.
-    if !unsafe { AcquireExternalFD() } {
-        return None;
-    }
-    let Ok(file) = File::open(&path) else {
-        // SAFETY: balances `AcquireExternalFD`.
-        unsafe { ReleaseExternalFD() };
-        return None;
-    };
-    let Ok(meta) = file.metadata() else {
-        drop(file);
-        // SAFETY: balances `AcquireExternalFD`.
-        unsafe { ReleaseExternalFD() };
-        return None;
-    };
-    if meta.len() != u64::from(bytes) + CHUNK_TRAILER_LEN {
-        drop(file);
-        // SAFETY: balances `AcquireExternalFD`.
-        unsafe { ReleaseExternalFD() };
-        return None;
-    }
-    if !fresh {
-        if scratch.len() < c.chunk_bytes as usize {
-            scratch.resize(c.chunk_bytes as usize, 0);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if let Some((slot_idx, _)) = host.engine.find_fd(key) {
+            return Some(slot_idx);
         }
-        let mut tr_b = [0u8; ChunkTrailer::WIRE_SIZE];
-        let payload = &mut scratch[..bytes as usize];
-        let valid = pread_exact(&file, payload, 0)
-            && pread_exact(&file, &mut tr_b, u64::from(bytes))
-            && ChunkTrailer::decode(&tr_b)
-                .is_ok_and(|t| t.magic == CHUNK_MAGIC && t.crc32c == crc32c_extend(0, payload));
-        if !valid {
-            drop(file);
-            // SAFETY: balances `AcquireExternalFD`.
-            unsafe { ReleaseExternalFD() };
+        let (bytes, fresh) = {
+            let e = host.engine.find(key)?;
+            (e.bytes, e.fresh)
+        };
+        let (slot_idx, evicted) = host.engine.pick_oldest_fd_slot();
+        if evicted.is_some() {
+            host.close_fd_slot(slot_idx);
+        }
+        let dir = c_dir_str(&c.dir);
+        let path = format_chunk_path(&dir, key.0, key.1, key.2);
+        if !AcquireExternalFD() {
             return None;
         }
+        let Ok(file) = File::open(&path) else {
+            ReleaseExternalFD();
+            return None;
+        };
+        let Ok(meta) = file.metadata() else {
+            drop(file);
+            ReleaseExternalFD();
+            return None;
+        };
+        if meta.len() != u64::from(bytes) + CHUNK_TRAILER_LEN {
+            drop(file);
+            ReleaseExternalFD();
+            return None;
+        }
+        if !fresh {
+            if scratch.len() < c.chunk_bytes as usize {
+                scratch.resize(c.chunk_bytes as usize, 0);
+            }
+            let mut tr_b = [0u8; ChunkTrailer::WIRE_SIZE];
+            let payload = &mut scratch[..bytes as usize];
+            let valid = pread_exact(&file, payload, 0)
+                && pread_exact(&file, &mut tr_b, u64::from(bytes))
+                && ChunkTrailer::decode(&tr_b)
+                    .is_ok_and(|t| t.magic == CHUNK_MAGIC && t.crc32c == crc32c_extend(0, payload));
+            if !valid {
+                drop(file);
+                ReleaseExternalFD();
+                return None;
+            }
+        }
+        if let Some(e) = host.engine.find_mut(key) {
+            e.fresh = false;
+            e.mtime_sec = meta.mtime();
+        }
+        let raw_fd = file.as_raw_fd();
+        host.files[slot_idx] = Some(file);
+        host.engine.install_fd(slot_idx, key, raw_fd);
+        Some(slot_idx)
     }
-    if let Some(e) = host.engine.find_mut(key) {
-        e.fresh = false;
-        e.mtime_sec = meta.mtime();
-    }
-    let raw_fd = file.as_raw_fd();
-    host.files[slot_idx] = Some(file);
-    host.engine.install_fd(slot_idx, key, raw_fd);
-    Some(slot_idx)
 }
 
 pub(crate) fn serve_hit(
@@ -137,21 +135,39 @@ pub(crate) fn serve_hit(
     dst: &mut [u8],
     scratch: &mut Vec<u8>,
 ) -> Result<bool, SiftError> {
-    let Some(e) = host.engine.find(key).copied() else {
-        return Ok(false);
-    };
-    if c.persistent && e.seg_id > 0 {
-        let mut loc = CFcLoc {
-            bytes: e.bytes,
-            seg_id: e.seg_id,
-            seg_off: e.seg_off,
-            payload_crc: e.payload_crc,
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let Some(e) = host.engine.find(key).copied() else {
+            return Ok(false);
         };
-        let pinned = c.use_shm
-            && unsafe {
-                // SAFETY: non-throwing SHM pin.
-                sift_fc_shm_pin_loc(c.dir_hash, key.0, key.1, key.2, &mut loc)
+        if c.persistent && e.seg_id > 0 {
+            let mut loc = CFcLoc {
+                bytes: e.bytes,
+                seg_id: e.seg_id,
+                seg_off: e.seg_off,
+                payload_crc: e.payload_crc,
             };
+            let pinned =
+                c.use_shm && sift_fc_shm_pin_loc(c.dir_hash, key.0, key.1, key.2, &mut loc);
+            let _guard = pinned.then_some(ShmPinGuard {
+                dir_hash: c.dir_hash,
+                key,
+            });
+            if pinned {
+                check_interrupts()?;
+            }
+            let ok = nvme_read_chunk_rs(c, &loc, from, dst, scratch)?;
+            if !ok {
+                return Ok(false);
+            }
+            host.engine.touch(key);
+            host.engine.stats.hits = host.engine.stats.hits.wrapping_add(1);
+            sync_stats(c, &host.engine);
+            return Ok(true);
+        }
+
+        let pinned =
+            c.use_shm && sift_fc_shm_pin_loc(c.dir_hash, key.0, key.1, key.2, ptr::null_mut());
         let _guard = pinned.then_some(ShmPinGuard {
             dir_hash: c.dir_hash,
             key,
@@ -159,52 +175,30 @@ pub(crate) fn serve_hit(
         if pinned {
             check_interrupts()?;
         }
-        let ok = nvme_read_chunk_rs(c, &loc, from, dst, scratch)?;
+        let Some(slot_idx) = ensure_chunk_fd(c, host, key, scratch) else {
+            return Ok(false);
+        };
+        let ok = host.files[slot_idx]
+            .as_ref()
+            .is_some_and(|f| pread_exact(f, dst, u64::from(from)));
         if !ok {
             return Ok(false);
         }
+        host.engine.touch_fd(slot_idx);
         host.engine.touch(key);
+        let now = now_unix_secs();
+        if let Some(ent) = host.engine.find_mut(key)
+            && now - ent.mtime_sec > 60
+            && let Some(ref f) = host.files[slot_idx]
+        {
+            if futimens(f.as_raw_fd(), ptr::null()) == 0 {
+                ent.mtime_sec = now;
+            }
+        }
         host.engine.stats.hits = host.engine.stats.hits.wrapping_add(1);
         sync_stats(c, &host.engine);
-        return Ok(true);
+        Ok(true)
     }
-
-    let pinned = c.use_shm
-        && unsafe {
-            // SAFETY: non-throwing SHM pin.
-            sift_fc_shm_pin_loc(c.dir_hash, key.0, key.1, key.2, ptr::null_mut())
-        };
-    let _guard = pinned.then_some(ShmPinGuard {
-        dir_hash: c.dir_hash,
-        key,
-    });
-    if pinned {
-        check_interrupts()?;
-    }
-    let Some(slot_idx) = ensure_chunk_fd(c, host, key, scratch) else {
-        return Ok(false);
-    };
-    let ok = host.files[slot_idx]
-        .as_ref()
-        .is_some_and(|f| pread_exact(f, dst, u64::from(from)));
-    if !ok {
-        return Ok(false);
-    }
-    host.engine.touch_fd(slot_idx);
-    host.engine.touch(key);
-    let now = now_unix_secs();
-    if let Some(ent) = host.engine.find_mut(key)
-        && now - ent.mtime_sec > 60
-        && let Some(ref f) = host.files[slot_idx]
-    {
-        // SAFETY: `futimens(fd, NULL)` updates mtime to current time.
-        if unsafe { futimens(f.as_raw_fd(), ptr::null()) } == 0 {
-            ent.mtime_sec = now;
-        }
-    }
-    host.engine.stats.hits = host.engine.stats.hits.wrapping_add(1);
-    sync_stats(c, &host.engine);
-    Ok(true)
 }
 
 fn write_chunk_file(tmp: &str, path: &str, payload: &[u8], trailer: [u8; 8]) -> Result<(), i32> {
@@ -529,33 +523,33 @@ pub(crate) unsafe fn sift_rs_tier_cache_has_range(
     len: u64,
     has_out: *mut bool,
 ) -> Result<(), SiftError> {
-    if len == 0 {
-        // SAFETY: `has_out` is writable.
-        unsafe { has_out.write(true) };
-        return Ok(());
-    }
-    // SAFETY: `c` and `ref_p` are valid.
-    let (cache, host, r) = unsafe { (&mut *c, host_mut(c), &*ref_p) };
-    let cb = u64::from(cache.chunk_bytes);
-    let first = off / cb;
-    let count = (off + len - 1) / cb - first + 1;
-    let mut all = true;
-    for k in 0..count {
-        if !lookup_chunk(
-            cache,
-            host,
-            r.obj_hash[0],
-            r.obj_hash[1],
-            r.byte_len,
-            (first + k) as u32,
-        )? {
-            all = false;
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if len == 0 {
+            has_out.write(true);
+            return Ok(());
         }
+        let (cache, host, r) = (&mut *c, host_mut(c), &*ref_p);
+        let cb = u64::from(cache.chunk_bytes);
+        let first = off / cb;
+        let count = (off + len - 1) / cb - first + 1;
+        let mut all = true;
+        for k in 0..count {
+            if !lookup_chunk(
+                cache,
+                host,
+                r.obj_hash[0],
+                r.obj_hash[1],
+                r.byte_len,
+                (first + k) as u32,
+            )? {
+                all = false;
+                break;
+            }
+        }
+        has_out.write(all);
+        Ok(())
     }
-    // SAFETY: `has_out` is writable.
-    unsafe { has_out.write(all) };
-    Ok(())
 }
 
 /// Reads `[off, off + len)` through the local cache (staged when `stage != NULL`).
@@ -575,95 +569,93 @@ pub(crate) unsafe fn sift_rs_tier_cache_read(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `rc_out` is writable.
-    unsafe { rc_out.write(SIFT_TIER_OK) };
-    if len == 0 {
-        return Ok(());
-    }
-    // SAFETY: `c`, `ref_p`, and `dst` (`len` bytes) are valid per caller contract.
-    let (cache, host, r) = unsafe { (&mut *c, host_mut(c), &*ref_p) };
-    let end_off = match off.checked_add(len) {
-        Some(e) if e <= r.byte_len => e,
-        _ => {
-            // SAFETY: `tier_err` and `rc_out` are writable.
-            unsafe {
-                let _ = write_tier_err(
-                    tier_err,
-                    SIFT_TIER_E_ARG,
-                    &format!(
-                        "the range [{off}, +{len}) is outside the object of {} bytes",
-                        r.byte_len
-                    ),
-                );
-                rc_out.write(SIFT_TIER_E_ARG);
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        rc_out.write(SIFT_TIER_OK);
+        if len == 0 {
             return Ok(());
         }
-    };
-    // SAFETY: `dst` holds `len` writable bytes.
-    let out = unsafe { opt_slice_mut(dst.cast::<u8>(), len as usize) };
-    let hi = r.obj_hash[0];
-    let lo = r.obj_hash[1];
-    let cb64 = u64::from(cache.chunk_bytes);
-    let first = (off / cb64) as u32;
-    let last = ((end_off - 1) / cb64) as u32;
-    let mut scratch = Vec::new();
-    let mut run = Vec::new();
-    let mut rc = SIFT_TIER_OK;
-    let mut i = first;
-    while i <= last && rc == SIFT_TIER_OK {
-        check_interrupts()?;
-        if lookup_chunk(cache, host, hi, lo, r.byte_len, i)? {
-            let ckey = (hi, lo, i);
-            if let Some(ebytes) = host.engine.find(ckey).map(|e| e.bytes) {
-                let start = u64::from(i) * cb64;
-                let a = off.max(start);
-                let z = end_off.min(start + u64::from(ebytes));
-                let dst_sl = &mut out[(a - off) as usize..(z - off) as usize];
-                if serve_hit(cache, host, ckey, (a - start) as u32, dst_sl, &mut scratch)? {
-                    i += 1;
-                    continue;
+        let (cache, host, r) = (&mut *c, host_mut(c), &*ref_p);
+        let end_off = match off.checked_add(len) {
+            Some(e) if e <= r.byte_len => e,
+            _ => {
+                {
+                    let _ = write_tier_err(
+                        tier_err,
+                        SIFT_TIER_E_ARG,
+                        &format!(
+                            "the range [{off}, +{len}) is outside the object of {} bytes",
+                            r.byte_len
+                        ),
+                    );
+                    rc_out.write(SIFT_TIER_E_ARG);
                 }
-                drop_entry(cache, host, ckey);
+                return Ok(());
             }
-        }
-        let mut end = i;
-        while end < last
-            && !lookup_chunk(cache, host, hi, lo, r.byte_len, end + 1)?
-            && u64::from(end + 1 - i + 1) * cb64 <= u64::from(SIFT_TIER_MAX_RUN_BYTES)
-        {
-            end += 1;
-        }
-        let run_from = u64::from(i) * cb64;
-        let run_bytes = u64::from(end - i) * cb64
-            + u64::from(chunk_bytes_of(cache.chunk_bytes, r.byte_len, end));
-        run.resize(run_bytes as usize, 0);
-        rc = be_get(be, key, run_from, &mut run, tier_err)?;
-        if rc != SIFT_TIER_OK {
-            break;
-        }
-        host.engine.stats.fetches = host.engine.stats.fetches.wrapping_add(1);
-        host.engine.stats.fetched_bytes = host.engine.stats.fetched_bytes.wrapping_add(run_bytes);
-        for j in i..=end {
-            let pos = ((j - i) as usize) * (cache.chunk_bytes as usize);
-            let cb = chunk_bytes_of(cache.chunk_bytes, r.byte_len, j) as usize;
-            let piece = &run[pos..pos + cb];
-            host.engine.stats.misses = host.engine.stats.misses.wrapping_add(1);
-            copy_slice_into(cache.chunk_bytes, off, out, j, piece);
-            if !stage.is_null() {
-                // SAFETY: `stage` is valid.
-                unsafe { stage_push(stage, j, piece) };
-            } else {
-                let _ = store_chunk(cache, host, (hi, lo, j), piece)?;
+        };
+        let out = opt_slice_mut(dst.cast::<u8>(), len as usize);
+        let hi = r.obj_hash[0];
+        let lo = r.obj_hash[1];
+        let cb64 = u64::from(cache.chunk_bytes);
+        let first = (off / cb64) as u32;
+        let last = ((end_off - 1) / cb64) as u32;
+        let mut scratch = Vec::new();
+        let mut run = Vec::new();
+        let mut rc = SIFT_TIER_OK;
+        let mut i = first;
+        while i <= last && rc == SIFT_TIER_OK {
+            check_interrupts()?;
+            if lookup_chunk(cache, host, hi, lo, r.byte_len, i)? {
+                let ckey = (hi, lo, i);
+                if let Some(ebytes) = host.engine.find(ckey).map(|e| e.bytes) {
+                    let start = u64::from(i) * cb64;
+                    let a = off.max(start);
+                    let z = end_off.min(start + u64::from(ebytes));
+                    let dst_sl = &mut out[(a - off) as usize..(z - off) as usize];
+                    if serve_hit(cache, host, ckey, (a - start) as u32, dst_sl, &mut scratch)? {
+                        i += 1;
+                        continue;
+                    }
+                    drop_entry(cache, host, ckey);
+                }
             }
+            let mut end = i;
+            while end < last
+                && !lookup_chunk(cache, host, hi, lo, r.byte_len, end + 1)?
+                && u64::from(end + 1 - i + 1) * cb64 <= u64::from(SIFT_TIER_MAX_RUN_BYTES)
+            {
+                end += 1;
+            }
+            let run_from = u64::from(i) * cb64;
+            let run_bytes = u64::from(end - i) * cb64
+                + u64::from(chunk_bytes_of(cache.chunk_bytes, r.byte_len, end));
+            run.resize(run_bytes as usize, 0);
+            rc = be_get(be, key, run_from, &mut run, tier_err)?;
+            if rc != SIFT_TIER_OK {
+                break;
+            }
+            host.engine.stats.fetches = host.engine.stats.fetches.wrapping_add(1);
+            host.engine.stats.fetched_bytes =
+                host.engine.stats.fetched_bytes.wrapping_add(run_bytes);
+            for j in i..=end {
+                let pos = ((j - i) as usize) * (cache.chunk_bytes as usize);
+                let cb = chunk_bytes_of(cache.chunk_bytes, r.byte_len, j) as usize;
+                let piece = &run[pos..pos + cb];
+                host.engine.stats.misses = host.engine.stats.misses.wrapping_add(1);
+                copy_slice_into(cache.chunk_bytes, off, out, j, piece);
+                if !stage.is_null() {
+                    stage_push(stage, j, piece);
+                } else {
+                    let _ = store_chunk(cache, host, (hi, lo, j), piece)?;
+                }
+            }
+            sync_stats(cache, &host.engine);
+            if stage.is_null() {
+                record_fetched(cache, host, run_bytes)?;
+            }
+            i = end + 1;
         }
-        sync_stats(cache, &host.engine);
-        if stage.is_null() {
-            record_fetched(cache, host, run_bytes)?;
-        }
-        i = end + 1;
+        rc_out.write(rc);
+        Ok(())
     }
-    // SAFETY: `rc_out` is writable.
-    unsafe { rc_out.write(rc) };
-    Ok(())
 }

@@ -90,7 +90,7 @@ unsafe fn sift_f2d_col_def_is_wide(d: *const CColDef) -> bool {
 }
 
 #[inline]
-unsafe fn note_dict_leaf(s: &mut CPreaggIndexSpec, leaf: c_int, kind: u8) {
+fn note_dict_leaf(s: &mut CPreaggIndexSpec, leaf: c_int, kind: u8) {
     // SAFETY: PG `bms_add_member` in caller's memory context.
     unsafe {
         if kind == SIFT_PDIM_DICT32 || kind == SIFT_PDIM_IMAGE32 {
@@ -185,7 +185,7 @@ pub unsafe fn sift_rs_preagg_spec_add_measure(
     }
 }
 
-unsafe fn add_distinct(s: &mut CPreaggIndexSpec, schema: &CColSchema, leaf: c_int) -> bool {
+fn add_distinct(s: &mut CPreaggIndexSpec, schema: &CColSchema, leaf: c_int) -> bool {
     // SAFETY: `schema.cols[leaf]` is valid.
     unsafe {
         let kind = sift_preagg_dimension_kind(schema.cols.add(leaf as usize).cast()) as u8;

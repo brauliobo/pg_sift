@@ -180,26 +180,25 @@ unsafe fn lookup_level_ensure(
     record_covered: bool,
     err: *mut SiftErrBuf,
 ) {
-    let fresh = with_caches(|pc| {
-        pc.slots[slot_idx].as_ref().is_some_and(|s| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let fresh = with_caches(|pc| {
+            pc.slots[slot_idx].as_ref().is_some_and(|s| {
+                s.state
+                    .level_is_fresh(level as usize, parse as usize, rtable_len)
+            })
+        });
+        if fresh {
+            sift_pg_pp_note_stat(2);
+            return;
+        }
+        let mut tmp = with_caches(|pc| {
+            let s = pc.slots[slot_idx].as_mut().unwrap();
             s.state
-                .level_is_fresh(level as usize, parse as usize, rtable_len)
-        })
-    });
-    if fresh {
-        // SAFETY: test stat counter.
-        unsafe { sift_pg_pp_note_stat(2) };
-        return;
-    }
-    let mut tmp = with_caches(|pc| {
-        let s = pc.slots[slot_idx].as_mut().unwrap();
-        s.state
-            .level_reset(level as usize, parse as usize, rtable_len);
-        core::mem::replace(&mut s.state, LookupPlanState::new())
-    });
-    if !parse.is_null() {
-        // SAFETY: guarded PG query tree walker.
-        unsafe {
+                .level_reset(level as usize, parse as usize, rtable_len);
+            core::mem::replace(&mut s.state, LookupPlanState::new())
+        });
+        if !parse.is_null() {
             sift_pg_pp_note_stat(3);
             sift_pg_pp_collect_query_rels(
                 parse,
@@ -211,12 +210,12 @@ unsafe fn lookup_level_ensure(
                 err,
             );
         }
+        with_caches(|pc| {
+            if let Some(s) = pc.slots[slot_idx].as_mut() {
+                s.state = tmp;
+            }
+        });
     }
-    with_caches(|pc| {
-        if let Some(s) = pc.slots[slot_idx].as_mut() {
-            s.state = tmp;
-        }
-    });
 }
 
 pub(super) unsafe fn lookup_rels_match(
@@ -348,7 +347,7 @@ fn cand_leaf_is_key(pc: &PreaggPlanCand, leaf: c_int) -> bool {
     leaf >= 0 && (leaf == pc.lookup_raw_leaf[0] || leaf == pc.lookup_raw_leaf[1])
 }
 
-unsafe fn lookup_attr_excluded(spec: &CSiftAggSpec, c: &CSiftAggCol) -> bool {
+fn lookup_attr_excluded(spec: &CSiftAggSpec, c: &CSiftAggCol) -> bool {
     if c.src != SAGG_SRC_ATTR || c.derive != 0 || c.jleaf != 0 {
         return false;
     }
@@ -478,13 +477,13 @@ unsafe fn lookup_expr_match(
     check_attr: bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    if expr.is_null() {
-        return want_all;
-    }
-    let mut vars: *mut c_void = ptr::null_mut();
-    // SAFETY: guarded `sift_agg_pgexpr_vars`.
-    let ok = unsafe {
-        sift_pg_pp_call_c(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if expr.is_null() {
+            return want_all;
+        }
+        let mut vars: *mut c_void = ptr::null_mut();
+        let ok = sift_pg_pp_call_c(
             26,
             expr.cast_mut(),
             ptr::addr_of_mut!(vars).cast(),
@@ -493,13 +492,11 @@ unsafe fn lookup_expr_match(
             0,
             0,
             err,
-        )
-    };
-    if !ok || has_err(err) {
-        return want_all;
-    }
-    // SAFETY: `spec.ext` and `vars` are valid.
-    unsafe {
+        );
+        if !ok || has_err(err) {
+            return want_all;
+        }
+
         let x = &*spec.ext;
         let nv = pg_list_len(vars.cast());
         let mut res = want_all;

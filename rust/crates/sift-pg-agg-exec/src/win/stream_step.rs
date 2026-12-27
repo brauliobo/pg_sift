@@ -35,7 +35,7 @@ use crate::win::stream_abi::{
     win_row_size,
 };
 
-unsafe fn norm_col(w: &mut CSiftWindowExec, c: usize, v: &CSiftVec) {
+fn norm_col(w: &mut CSiftWindowExec, c: usize, v: &CSiftVec) {
     let d = col_ptr(w, c);
     let dv = colv_ptr(w, c);
     // SAFETY: zeroes validity words and compacts `w.cn` values into `d`/`dv`.
@@ -64,7 +64,7 @@ unsafe fn norm_col(w: &mut CSiftWindowExec, c: usize, v: &CSiftVec) {
 }
 
 #[inline]
-unsafe fn val_at(w: &CSiftWindowExec, f: usize, i: usize) -> (CSiftWinVal, bool) {
+fn val_at(w: &CSiftWindowExec, f: usize, i: usize) -> (CSiftWinVal, bool) {
     let acol = (w.spec.n_part + w.spec.n_ord) as usize + f;
     // SAFETY: `i < w.cn` and `acol < ncols`.
     unsafe {
@@ -144,7 +144,7 @@ unsafe fn fill_row(w: &CSiftWindowExec, i: usize, row: *mut u8) {
     }
 }
 
-unsafe fn topk_value(w: &CSiftWindowExec, peer_start: bool) -> i64 {
+fn topk_value(w: &CSiftWindowExec, peer_start: bool) -> i64 {
     let tf = w.spec.topk.func as usize;
     // SAFETY: `tf < w.spec.n_funcs`.
     let (fn_spec, s) = unsafe { (&*w.spec.funcs.add(tf), &*w.fs.add(tf)) };
@@ -173,173 +173,148 @@ unsafe fn take_row(
     peer_start: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if !w.fb.is_null() {
-        // SAFETY: reads tag and pushes row to frame buffer via trampoline.
-        let (orig_r, tag) = unsafe {
-            let r = if !w.batch.mask.is_null() {
-                u32::from(*w.sel.add(i))
-            } else {
-                i as u32
-            };
-            let t = if !w.batch.tag.is_null() {
-                *w.batch.tag.add(r as usize)
-            } else {
-                0
-            };
-            (r, t)
-        };
-        // SAFETY: trampoline wraps `sift_win_frame_push`.
-        let st = unsafe { sift_r3_win_frame_push(w.fb, &w.batch, orig_r, tag, peer_start, err) };
-        if !st.is_ok() {
-            return st;
-        }
-        w.n_recv += 1;
-        w.st.max_pending = w.st.max_pending.max(w.n_recv);
-        return SiftStatus::Ok;
-    }
-    if w.n_recv - w.pend_first >= u64::from(w.cap) {
-        // SAFETY: grows or spills ring.
-        crate::try_status!(unsafe { grow_ring(w, err) });
-    }
-    let row = slot_of(w, w.n_recv);
-    // SAFETY: zeroes row slot and fills header.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if !w.fb.is_null() {
+            let (orig_r, tag) = {
+                let r = if !w.batch.mask.is_null() {
+                    u32::from(*w.sel.add(i))
+                } else {
+                    i as u32
+                };
+                let t = if !w.batch.tag.is_null() {
+                    *w.batch.tag.add(r as usize)
+                } else {
+                    0
+                };
+                (r, t)
+            };
+            let st = sift_r3_win_frame_push(w.fb, &w.batch, orig_r, tag, peer_start, err);
+            sift_pg_base::try_status!(st);
+            w.n_recv += 1;
+            w.st.max_pending = w.st.max_pending.max(w.n_recv);
+            return SiftStatus::Ok;
+        }
+        if w.n_recv - w.pend_first >= u64::from(w.cap) {
+            crate::try_status!(grow_ring(w, err));
+        }
+        let row = slot_of(w, w.n_recv);
+
         ptr::write_bytes(row, 0, w.row_size);
         fill_row(w, i, row);
-    }
-    let nfuncs = w.spec.n_funcs as usize;
-    for (f, &fn_spec) in unsafe { sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs) }
-        .iter()
-        .enumerate()
-    {
-        // SAFETY: `w.batch.arg` has `nfuncs` slots.
-        let has_arg = unsafe { !(*w.batch.arg.add(f)).is_null() };
-        let (arg, is_null) = if has_arg {
-            // SAFETY: `i < w.cn`.
-            unsafe { val_at(w, f, i) }
-        } else {
-            (CSiftWinVal::default(), true)
-        };
-        if fn_spec.rows_frame {
-            let lead = fn_spec.frame_end.max(0) as u64;
-            // SAFETY: `w.fs[f].roll` is initialized.
-            unsafe { rolling_push_input(&mut (*w.fs.add(f)).roll, w.n_recv, arg, is_null) };
-            if w.n_recv >= lead {
-                let target = w.n_recv - lead;
-                let mut v = CSiftWinVal::default();
-                // SAFETY: evaluates sliding window for `target`.
-                let ok = match unsafe {
-                    rolling_eval(
+
+        let nfuncs = w.spec.n_funcs as usize;
+        for (f, &fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs)
+            .iter()
+            .enumerate()
+        {
+            let has_arg = !(*w.batch.arg.add(f)).is_null();
+            let (arg, is_null) = if has_arg {
+                val_at(w, f, i)
+            } else {
+                (CSiftWinVal::default(), true)
+            };
+            if fn_spec.rows_frame {
+                let lead = fn_spec.frame_end.max(0) as u64;
+                rolling_push_input(&mut (*w.fs.add(f)).roll, w.n_recv, arg, is_null);
+                if w.n_recv >= lead {
+                    let target = w.n_recv - lead;
+                    let mut v = CSiftWinVal::default();
+                    let ok = match rolling_eval(
                         &fn_spec,
                         &mut (*w.fs.add(f)).roll,
                         target,
                         w.n_recv + 1,
                         &mut v,
                         err,
-                    )
-                } {
-                    Ok(b) => b,
-                    Err(st) => return st,
-                };
-                // SAFETY: `target` is live in ring.
-                unsafe { set_res(w, slot_of(w, target), f, v, !ok) };
+                    ) {
+                        Ok(b) => b,
+                        Err(st) => return st,
+                    };
+                    set_res(w, slot_of(w, target), f, v, !ok);
+                }
+                continue;
             }
-            continue;
-        }
-        match fn_spec.kind {
-            SWIN_ROW_NUMBER => {
-                // SAFETY: `row` is valid.
-                unsafe {
+            match fn_spec.kind {
+                SWIN_ROW_NUMBER => {
                     set_res(
                         w,
                         row,
                         f,
                         CSiftWinVal::from_i64((w.n_recv as i64) + 1),
                         false,
-                    )
-                };
-            }
-            SWIN_RANK => {
-                // SAFETY: `f < nfuncs`.
-                let s = unsafe { &mut *w.fs.add(f) };
-                if peer_start {
-                    s.rank = (w.n_recv as i64) + 1;
+                    );
                 }
-                let rv = s.rank;
-                // SAFETY: `row` is valid.
-                unsafe { set_res(w, row, f, CSiftWinVal::from_i64(rv), false) };
-            }
-            SWIN_DENSE_RANK => {
-                // SAFETY: `f < nfuncs`.
-                let s = unsafe { &mut *w.fs.add(f) };
-                if peer_start {
-                    s.dense += 1;
-                }
-                let dv = s.dense;
-                // SAFETY: `row` is valid.
-                unsafe { set_res(w, row, f, CSiftWinVal::from_i64(dv), false) };
-            }
-            SWIN_LAG => {
-                if fn_spec.offset == 0 {
-                    // SAFETY: `row` is valid.
-                    unsafe { set_res(w, row, f, arg, is_null) };
-                } else {
-                    let at = (w.n_recv % u64::from(fn_spec.offset)) as usize;
-                    // SAFETY: `hist` and `hist_null` hold `fn_spec.offset` entries.
-                    unsafe {
-                        let s = &mut *w.fs.add(f);
-                        if w.n_recv >= u64::from(fn_spec.offset) {
-                            set_res(w, row, f, *s.hist.add(at), *s.hist_null.add(at) != 0);
-                        } else {
-                            default_of(w, &fn_spec, row, f);
-                        }
-                        *s.hist.add(at) = arg;
-                        *s.hist_null.add(at) = u8::from(is_null);
-                    }
-                }
-            }
-            SWIN_LEAD => {
-                // SAFETY: `row` is valid.
-                unsafe { set_res(w, row, f, arg, is_null) };
-            }
-            SWIN_FIRST_VALUE => {
-                // SAFETY: `f < nfuncs`.
-                let (fv, fnul) = unsafe {
+                SWIN_RANK => {
                     let s = &mut *w.fs.add(f);
-                    if w.n_recv == 0 {
-                        s.first = arg;
-                        s.first_null = is_null;
+                    if peer_start {
+                        s.rank = (w.n_recv as i64) + 1;
                     }
-                    (s.first, s.first_null)
-                };
-                // SAFETY: `row` is valid.
-                unsafe { set_res(w, row, f, fv, fnul) };
-            }
-            _ => {
-                // SAFETY: accumulates into running state.
-                let st = unsafe { accumulate(w, f, arg, is_null, err) };
-                if !st.is_ok() {
-                    return st;
+                    let rv = s.rank;
+                    set_res(w, row, f, CSiftWinVal::from_i64(rv), false);
                 }
-                if !fn_spec.range_frame {
-                    let mut v = CSiftWinVal::default();
-                    // SAFETY: snapshots running state.
-                    let ok = match unsafe { snapshot(w, f, &mut v, err) } {
-                        Ok(b) => b,
-                        Err(st) => return st,
+                SWIN_DENSE_RANK => {
+                    let s = &mut *w.fs.add(f);
+                    if peer_start {
+                        s.dense += 1;
+                    }
+                    let dv = s.dense;
+                    set_res(w, row, f, CSiftWinVal::from_i64(dv), false);
+                }
+                SWIN_LAG => {
+                    if fn_spec.offset == 0 {
+                        set_res(w, row, f, arg, is_null);
+                    } else {
+                        let at = (w.n_recv % u64::from(fn_spec.offset)) as usize;
+                        {
+                            let s = &mut *w.fs.add(f);
+                            if w.n_recv >= u64::from(fn_spec.offset) {
+                                set_res(w, row, f, *s.hist.add(at), *s.hist_null.add(at) != 0);
+                            } else {
+                                default_of(w, &fn_spec, row, f);
+                            }
+                            *s.hist.add(at) = arg;
+                            *s.hist_null.add(at) = u8::from(is_null);
+                        }
+                    }
+                }
+                SWIN_LEAD => {
+                    set_res(w, row, f, arg, is_null);
+                }
+                SWIN_FIRST_VALUE => {
+                    let (fv, fnul) = {
+                        let s = &mut *w.fs.add(f);
+                        if w.n_recv == 0 {
+                            s.first = arg;
+                            s.first_null = is_null;
+                        }
+                        (s.first, s.first_null)
                     };
-                    // SAFETY: `row` is valid.
-                    unsafe { set_res(w, row, f, v, !ok) };
+                    set_res(w, row, f, fv, fnul);
+                }
+                _ => {
+                    let st = accumulate(w, f, arg, is_null, err);
+                    if !st.is_ok() {
+                        return st;
+                    }
+                    if !fn_spec.range_frame {
+                        let mut v = CSiftWinVal::default();
+                        let ok = match snapshot(w, f, &mut v, err) {
+                            Ok(b) => b,
+                            Err(st) => return st,
+                        };
+                        set_res(w, row, f, v, !ok);
+                    }
                 }
             }
         }
+        w.n_recv += 1;
+        w.st.max_pending = w.st.max_pending.max(w.n_recv - w.pend_first);
+        SiftStatus::Ok
     }
-    w.n_recv += 1;
-    w.st.max_pending = w.st.max_pending.max(w.n_recv - w.pend_first);
-    SiftStatus::Ok
 }
 
-unsafe fn reset_partition(w: &mut CSiftWindowExec, i: usize) {
+fn reset_partition(w: &mut CSiftWindowExec, i: usize) {
     let np = w.spec.n_part as usize;
     let nf = w.spec.n_funcs as usize;
     // SAFETY: copies partition key of row `i` and resets per-function state.
@@ -384,85 +359,72 @@ unsafe fn row_step(
     advanced_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let peer_start = pstart || ostart;
-    if pstart {
-        // SAFETY: closes previous partition.
-        crate::try_status!(unsafe { close_partition(w, err) });
-        if !wants_row(w) {
-            *advanced_out = false;
-            return SiftStatus::Ok;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let peer_start = pstart || ostart;
+        if pstart {
+            crate::try_status!(close_partition(w, err));
+            if !wants_row(w) {
+                *advanced_out = false;
+                return SiftStatus::Ok;
+            }
+            reset_partition(w, i);
+        } else if ostart && w.has_range {
+            crate::try_status!(finish_peer(w, err));
+            crate::try_status!(drain(w, false, err));
+            if !wants_row(w) {
+                *advanced_out = false;
+                return SiftStatus::Ok;
+            }
         }
-        // SAFETY: initializes new partition from row `i`.
-        unsafe { reset_partition(w, i) };
-    } else if ostart && w.has_range {
-        // SAFETY: finishes previous peer group and drains ready rows.
-        crate::try_status!(unsafe { finish_peer(w, err) });
-        // SAFETY: drains ready rows.
-        crate::try_status!(unsafe { drain(w, false, err) });
-        if !wants_row(w) {
-            *advanced_out = false;
-            return SiftStatus::Ok;
-        }
-    }
-    if peer_start {
-        let np = w.spec.n_part as usize;
-        let no = w.spec.n_ord as usize;
-        // SAFETY: records current order key from row `i`.
-        unsafe {
+        if peer_start {
+            let np = w.spec.n_part as usize;
+            let no = w.spec.n_ord as usize;
+
             for k in 0..no {
                 *w.cur_ord.add(k) = *col_ptr(w, np + k).add(i);
                 *w.cur_onull.add(k) = !bit_at(colv_ptr(w, np + k), i);
             }
         }
-    }
-    w.st.rows_looked += 1;
-    if w.spec.mode != SWIN_MODE_WINDOW {
-        let nf = w.spec.n_funcs as usize;
-        // SAFETY: populates `distinct_row` and marks function flags null.
-        unsafe {
-            fill_row(w, i, w.distinct_row);
-            let flags = w
-                .distinct_row
-                .add(16)
-                .cast::<CSiftWinVal>()
-                .add(nf)
-                .cast::<bool>();
-            for f in 0..nf {
-                *flags.add(f) = true;
+        w.st.rows_looked += 1;
+        if w.spec.mode != SWIN_MODE_WINDOW {
+            let nf = w.spec.n_funcs as usize;
+            {
+                fill_row(w, i, w.distinct_row);
+                let flags = w
+                    .distinct_row
+                    .add(16)
+                    .cast::<CSiftWinVal>()
+                    .add(nf)
+                    .cast::<bool>();
+                for f in 0..nf {
+                    *flags.add(f) = true;
+                }
             }
-        }
-        if w.spec.mode == SWIN_MODE_DISTINCT_FIRST {
-            // SAFETY: emits first row and skips remaining partition rows.
-            crate::try_status!(unsafe { emit_row(w, w.distinct_row, err) });
-            // SAFETY: skips partition.
-            crate::try_status!(unsafe { skip_partition(w, err) });
+            if w.spec.mode == SWIN_MODE_DISTINCT_FIRST {
+                crate::try_status!(emit_row(w, w.distinct_row, err));
+                crate::try_status!(skip_partition(w, err));
+            } else {
+                w.has_cand = true;
+                w.n_recv += 1;
+            }
+        } else if w.spec.topk.active && topk_value(w, peer_start) > w.spec.topk.k {
+            crate::try_status!(skip_partition(w, err));
         } else {
-            w.has_cand = true;
-            w.n_recv += 1;
-        }
-    } else if w.spec.topk.active
-        // SAFETY: `w.spec.topk.func` is valid.
-        && unsafe { topk_value(w, peer_start) } > w.spec.topk.k
-    {
-        // SAFETY: skips partition past Top-K threshold.
-        crate::try_status!(unsafe { skip_partition(w, err) });
-    } else {
-        // SAFETY: processes row `i`.
-        crate::try_status!(unsafe { take_row(w, i, peer_start, err) });
-        if w.spec.topk.active {
-            // SAFETY: `w.spec.topk.func` is valid.
-            let tk_kind = unsafe { (*w.spec.funcs.add(w.spec.topk.func as usize)).kind };
-            if tk_kind == SWIN_ROW_NUMBER && (w.n_recv as i64) >= w.spec.topk.k {
-                // SAFETY: skips remainder of partition after K rows.
-                crate::try_status!(unsafe { skip_partition(w, err) });
+            crate::try_status!(take_row(w, i, peer_start, err));
+            if w.spec.topk.active {
+                let tk_kind = (*w.spec.funcs.add(w.spec.topk.func as usize)).kind;
+                if tk_kind == SWIN_ROW_NUMBER && (w.n_recv as i64) >= w.spec.topk.k {
+                    crate::try_status!(skip_partition(w, err));
+                }
             }
         }
+        *advanced_out = true;
+        SiftStatus::Ok
     }
-    *advanced_out = true;
-    SiftStatus::Ok
 }
 
-unsafe fn prepare_batch(w: &mut CSiftWindowExec) {
+fn prepare_batch(w: &mut CSiftWindowExec) {
     let nk = w.spec.n_part as usize;
     let no = w.spec.n_ord as usize;
     let nf = w.spec.n_funcs as usize;
@@ -733,9 +695,7 @@ pub unsafe fn sift_window_free(w_ptr: *mut CSiftWindowExec) {
             w.range_val.cast(),
             w.range_nulls.cast(),
         ] {
-            if !p.is_null() {
-                sift_host_free(p);
-            }
+            sift_pg_base::guard::free_opt(p);
         }
         sift_host_free(w.fs);
         sift_host_free(w.batch.part);
@@ -767,98 +727,86 @@ pub unsafe fn sift_rs_window_step(
     emitted_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `w_ptr` is initialized.
-    let w = unsafe { &mut *w_ptr };
-    w.yield_at = w.st.rows_out + 1;
-    while wants_row(w) {
-        if w.frame_draining {
-            // SAFETY: drains frame buffer.
-            crate::try_status!(unsafe { drain(w, true, err) });
-            // SAFETY: checks whether frame buffer finished draining.
-            if !unsafe { sift_win_frame_draining(w.fb.cast()) } {
-                // SAFETY: resets frame buffer.
-                unsafe { sift_win_frame_reset(w.fb.cast()) };
-                w.frame_draining = false;
-                w.has_cur = false;
-                w.n_recv = 0;
-                w.pend_first = 0;
-                w.group_first = 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let w = &mut *w_ptr;
+        w.yield_at = w.st.rows_out + 1;
+        while wants_row(w) {
+            if w.frame_draining {
+                crate::try_status!(drain(w, true, err));
+                if !sift_win_frame_draining(w.fb.cast()) {
+                    sift_win_frame_reset(w.fb.cast());
+                    w.frame_draining = false;
+                    w.has_cur = false;
+                    w.n_recv = 0;
+                    w.pend_first = 0;
+                    w.group_first = 0;
+                }
+                if !wants_row(w) {
+                    break;
+                }
+            }
+            if w.spill_rewound {
+                crate::try_status!(replay_spill(w, err));
+            }
+            if w.spec.mode == SWIN_MODE_WINDOW {
+                crate::try_status!(drain(w, false, err));
             }
             if !wants_row(w) {
                 break;
             }
-        }
-        if w.spill_rewound {
-            // SAFETY: replays spilled rows.
-            crate::try_status!(unsafe { replay_spill(w, err) });
-        }
-        if w.spec.mode == SWIN_MODE_WINDOW {
-            // SAFETY: drains ready ring rows.
-            crate::try_status!(unsafe { drain(w, false, err) });
-        }
-        if !wants_row(w) {
-            break;
-        }
-        if w.pos < w.cn {
-            let i = usize::from(w.pos);
-            let nk = w.spec.n_part as usize;
-            let no = w.spec.n_ord as usize;
-            let pstart = if i == 0 {
-                if !w.has_cur {
-                    true
+            if w.pos < w.cn {
+                let i = usize::from(w.pos);
+                let nk = w.spec.n_part as usize;
+                let no = w.spec.n_ord as usize;
+                let pstart = if i == 0 {
+                    if !w.has_cur {
+                        true
+                    } else {
+                        key_differs(w, 0, nk, 0, w.cur_part, w.cur_pnull)
+                    }
                 } else {
-                    // SAFETY: checks partition key difference against `cur_part`.
-                    unsafe { key_differs(w, 0, nk, 0, w.cur_part, w.cur_pnull) }
+                    bit_at(w.pchg.as_ptr(), i)
+                };
+                let ostart = if i == 0 {
+                    key_differs(w, nk, no, 0, w.cur_ord, w.cur_onull)
+                } else {
+                    bit_at(w.ochg.as_ptr(), i)
+                };
+                if w.skipping && !pstart {
+                    w.pos = next_set(&w.pchg, w.pos + 1, w.cn);
+                } else {
+                    let mut advanced = false;
+                    crate::try_status!(row_step(w, i, pstart, ostart, &mut advanced, err));
+                    if advanced {
+                        w.pos += 1;
+                    }
                 }
+            } else if w.eof {
+                crate::try_status!(close_partition(w, err));
+                break;
             } else {
-                // SAFETY: `i < VEC_LEN`.
-                unsafe { bit_at(w.pchg.as_ptr(), i) }
-            };
-            let ostart = if i == 0 {
-                // SAFETY: checks order key difference against `cur_ord`.
-                unsafe { key_differs(w, nk, no, 0, w.cur_ord, w.cur_onull) }
-            } else {
-                // SAFETY: `i < VEC_LEN`.
-                unsafe { bit_at(w.ochg.as_ptr(), i) }
-            };
-            if w.skipping && !pstart {
-                w.pos = next_set(&w.pchg, w.pos + 1, w.cn);
-            } else {
-                let mut advanced = false;
-                // SAFETY: processes row `i`.
-                crate::try_status!(unsafe { row_step(w, i, pstart, ostart, &mut advanced, err) });
-                if advanced {
-                    w.pos += 1;
+                crate::try_status!(sift_host_check_interrupts(err));
+                w.batch.n = 0;
+                w.pos = 0;
+                let mut got = false;
+                if let Some(next_fn) = w.next {
+                    crate::try_status!(sift_r3_win_call_next(
+                        next_fn,
+                        w.src,
+                        &mut w.batch,
+                        &mut got,
+                        err
+                    ));
                 }
+                w.eof = !got;
+                prepare_batch(w);
             }
-        } else if w.eof {
-            // SAFETY: closes final partition.
-            crate::try_status!(unsafe { close_partition(w, err) });
-            break;
-        } else {
-            // SAFETY: checks interrupts via `SIFT_HOST_TRY`.
-            crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-            w.batch.n = 0;
-            w.pos = 0;
-            let mut got = false;
-            if let Some(next_fn) = w.next {
-                // SAFETY: trampoline wraps `next_fn` in `SIFT_HOST_TRY`.
-                crate::try_status!(unsafe {
-                    sift_r3_win_call_next(next_fn, w.src, &mut w.batch, &mut got, err)
-                });
-            }
-            w.eof = !got;
-            // SAFETY: compacts incoming batch.
-            unsafe { prepare_batch(w) };
         }
+        if !w.fb.is_null() {
+            sift_win_frame_dict_stats(w.fb.cast(), &mut w.st.dict_hits, &mut w.st.dict_entries);
+        }
+        *emitted_out = w.st.rows_out == w.yield_at;
+        SiftStatus::Ok
     }
-    if !w.fb.is_null() {
-        // SAFETY: reads frame dict stats.
-        unsafe {
-            sift_win_frame_dict_stats(w.fb.cast(), &mut w.st.dict_hits, &mut w.st.dict_entries)
-        };
-    }
-    // SAFETY: `emitted_out` is valid.
-    unsafe { *emitted_out = w.st.rows_out == w.yield_at };
-    SiftStatus::Ok
 }

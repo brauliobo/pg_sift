@@ -90,20 +90,20 @@ pub unsafe fn sift_rs_f2a_scube_read_bytes(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sl = if len == 0 {
-        &[][..]
-    } else {
-        // SAFETY: `p` spans `len` bytes.
-        unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) }
-    };
-    // SAFETY: delegates to `scube_read_slice`.
-    match unsafe { scube_read_slice(sl, distinct, dim_bins, a, err) } {
-        Ok(ok) => {
-            // SAFETY: `ok_out` is valid.
-            unsafe { *ok_out = ok };
-            SiftStatus::Ok
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sl = if len == 0 {
+            &[][..]
+        } else {
+            slice::from_raw_parts(p.cast::<u8>(), len as usize)
+        };
+        match scube_read_slice(sl, distinct, dim_bins, a, err) {
+            Ok(ok) => {
+                *ok_out = ok;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
 
@@ -190,33 +190,51 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sec = SiftScopeSectionC {
-        p,
-        len: u64::from(len),
-        off: 0,
-        read: ptr::null(),
-        arg: ptr::null_mut(),
-    };
-    let mut h = SiftScopeCubeHeaderC::default();
-    let mut hlen = 0u32;
-    // SAFETY: reads cube header from in-memory slice.
-    let hdr_ok = match unsafe {
-        scube_read_header_inner(ptr::from_ref(&sec), 0, len, &mut h, &mut hlen, err)
-    } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    if !hdr_ok {
-        *ok_out = false;
-        return SiftStatus::Ok;
-    }
-    *row_count_out = h.row_count;
-    *nmeas_out = h.nleaf_aggs;
-    if (h.flags & SIFT_SCUBE_LZ4) == 0 {
-        let ok = h.comp_len == h.raw_len
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sec = SiftScopeSectionC {
+            p,
+            len: u64::from(len),
+            off: 0,
+            read: ptr::null(),
+            arg: ptr::null_mut(),
+        };
+        let mut h = SiftScopeCubeHeaderC::default();
+        let mut hlen = 0u32;
+        let hdr_ok =
+            match scube_read_header_inner(ptr::from_ref(&sec), 0, len, &mut h, &mut hlen, err) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+        if !hdr_ok {
+            *ok_out = false;
+            return SiftStatus::Ok;
+        }
+        *row_count_out = h.row_count;
+        *nmeas_out = h.nleaf_aggs;
+        if (h.flags & SIFT_SCUBE_LZ4) == 0 {
+            let ok = h.comp_len == h.raw_len
+                && get_leaf_nn(
+                    p.add(hlen as usize),
+                    h.raw_len,
+                    &h,
+                    meas_mask,
+                    nnull_out,
+                    zflags_out,
+                );
+            *ok_out = ok;
+            return SiftStatus::Ok;
+        }
+        if h.comp_len == 0 || h.comp_len >= h.raw_len || h.raw_len / 255 > h.comp_len {
+            *ok_out = false;
+            return SiftStatus::Ok;
+        }
+        crate::try_status!(require_lz4(err));
+        let mut raw = vec![0u8; h.raw_len as usize];
+        let src = slice::from_raw_parts(p.add(hlen as usize).cast::<u8>(), h.comp_len as usize);
+        let ok = lz4_decompress_exact(src, &mut raw)
             && get_leaf_nn(
-                // SAFETY: `hlen <= len`.
-                unsafe { p.add(hlen as usize) },
+                raw.as_ptr().cast::<c_char>(),
                 h.raw_len,
                 &h,
                 meas_mask,
@@ -224,28 +242,8 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
                 zflags_out,
             );
         *ok_out = ok;
-        return SiftStatus::Ok;
+        SiftStatus::Ok
     }
-    if h.comp_len == 0 || h.comp_len >= h.raw_len || h.raw_len / 255 > h.comp_len {
-        *ok_out = false;
-        return SiftStatus::Ok;
-    }
-    crate::try_status!(require_lz4(err));
-    let mut raw = vec![0u8; h.raw_len as usize];
-    // SAFETY: `p + hlen` spans `h.comp_len` bytes.
-    let src =
-        unsafe { slice::from_raw_parts(p.add(hlen as usize).cast::<u8>(), h.comp_len as usize) };
-    let ok = lz4_decompress_exact(src, &mut raw)
-        && get_leaf_nn(
-            raw.as_ptr().cast::<c_char>(),
-            h.raw_len,
-            &h,
-            meas_mask,
-            nnull_out,
-            zflags_out,
-        );
-    *ok_out = ok;
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_scube_dump`.
@@ -257,85 +255,77 @@ pub unsafe fn sift_rs_f2a_scube_dump(
     a: *const SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a` is valid.
-    let ar = unsafe { &*a };
-    if ar.partial {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope cube: refusing to dump partially loaded cube",
-        );
-    }
-    // SAFETY: sorts dims before raw dump.
-    unsafe { sift_scube_sort(a) };
-    let mut buf = Vec::new();
-    put_pod(&mut buf, &ar.shape);
-    put_pod(&mut buf, &ar.row_count);
-    put_pod(&mut buf, &ar.time_min);
-    put_pod(&mut buf, &ar.time_max);
-    put_pod(&mut buf, &ar.time_nn);
-    put_pod(&mut buf, &ar.time_min_cnt);
-    put_pod(&mut buf, &ar.time_max_cnt);
-    put_pod(&mut buf, &ar.has_time);
-    put_pod(&mut buf, &ar.null_leaves);
-    if !ar.leaf.is_null() {
-        let live = (u32::from(ar.shape.nmeas) - mm_popcount(ar.null_leaves)) as usize;
-        if live > 0 {
-            // SAFETY: `ar.leaf` has `live` initialized elements.
-            let lbytes = unsafe {
-                slice::from_raw_parts(ar.leaf.cast::<u8>(), live * size_of::<SiftScopeLeafAggC>())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ar = &*a;
+        if ar.partial {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope cube: refusing to dump partially loaded cube",
+            );
+        }
+        sift_scube_sort(a);
+        let mut buf = Vec::new();
+        put_pod(&mut buf, &ar.shape);
+        put_pod(&mut buf, &ar.row_count);
+        put_pod(&mut buf, &ar.time_min);
+        put_pod(&mut buf, &ar.time_max);
+        put_pod(&mut buf, &ar.time_nn);
+        put_pod(&mut buf, &ar.time_min_cnt);
+        put_pod(&mut buf, &ar.time_max_cnt);
+        put_pod(&mut buf, &ar.has_time);
+        put_pod(&mut buf, &ar.null_leaves);
+        if !ar.leaf.is_null() {
+            let live = (u32::from(ar.shape.nmeas) - mm_popcount(ar.null_leaves)) as usize;
+            if live > 0 {
+                let lbytes = slice::from_raw_parts(
+                    ar.leaf.cast::<u8>(),
+                    live * size_of::<SiftScopeLeafAggC>(),
+                );
+                buf.extend_from_slice(lbytes);
+            }
+        }
+        let ndims = usize::from(ar.shape.ndims);
+        let ndim = ndims + usize::from(ar.shape.nrollups);
+        for i in 0..ndim {
+            let d = if i < ndims {
+                &ar.dim[i]
+            } else {
+                &ar.rollup[i - ndims]
             };
-            buf.extend_from_slice(lbytes);
+            put_pod(&mut buf, &d.ngroups);
+            put_pod(&mut buf, &d.overflow);
+            let gbytes = (d.ngroups as usize) * rec_size(&ar.shape, u32::from(d.nk));
+            if gbytes > 0 {
+                let gsl = slice::from_raw_parts(d.groups.cast::<u8>(), gbytes);
+                buf.extend_from_slice(gsl);
+            }
         }
-    }
-    let ndims = usize::from(ar.shape.ndims);
-    let ndim = ndims + usize::from(ar.shape.nrollups);
-    for i in 0..ndim {
-        let d = if i < ndims {
-            &ar.dim[i]
-        } else {
-            &ar.rollup[i - ndims]
-        };
-        put_pod(&mut buf, &d.ngroups);
-        put_pod(&mut buf, &d.overflow);
-        let gbytes = (d.ngroups as usize) * rec_size(&ar.shape, u32::from(d.nk));
-        if gbytes > 0 {
-            // SAFETY: `d.groups` has `gbytes` bytes.
-            let gsl = unsafe { slice::from_raw_parts(d.groups.cast::<u8>(), gbytes) };
-            buf.extend_from_slice(gsl);
+        for s in 0..u32::from(ar.shape.ndsets) {
+            let ds = ar.dset[s as usize];
+            let ovf = if ds.is_null() { false } else { (*ds).overflow };
+            let mut n = 0u32;
+            let ids = if ovf {
+                ptr::null()
+            } else {
+                sift_scube_dset_ids(a, s, &mut n)
+            };
+            let wn = if ovf {
+                u32::MAX
+            } else if ids.is_null() {
+                0
+            } else {
+                n
+            };
+            put_pod(&mut buf, &wn);
+            if !ovf && wn > 0 {
+                let isl = slice::from_raw_parts(ids.cast::<u8>(), (wn as usize) * 8);
+                buf.extend_from_slice(isl);
+            }
         }
+        si_append(out, &buf, err)
     }
-    for s in 0..u32::from(ar.shape.ndsets) {
-        let ds = ar.dset[s as usize];
-        let ovf = if ds.is_null() {
-            false
-        } else {
-            // SAFETY: `ds` is non-null.
-            unsafe { (*ds).overflow }
-        };
-        let mut n = 0u32;
-        let ids = if ovf {
-            ptr::null()
-        } else {
-            // SAFETY: reads sorted dset ids.
-            unsafe { sift_scube_dset_ids(a, s, &mut n) }
-        };
-        let wn = if ovf {
-            u32::MAX
-        } else if ids.is_null() {
-            0
-        } else {
-            n
-        };
-        put_pod(&mut buf, &wn);
-        if !ovf && wn > 0 {
-            // SAFETY: `ids` has `wn` i64 values.
-            let isl = unsafe { slice::from_raw_parts(ids.cast::<u8>(), (wn as usize) * 8) };
-            buf.extend_from_slice(isl);
-        }
-    }
-    // SAFETY: appends to `StringInfo`.
-    unsafe { si_append(out, &buf, err) }
 }
 
 fn raw_take<'a>(c: &mut WireCurC, n: usize) -> Option<&'a [u8]> {
@@ -354,9 +344,7 @@ fn raw_take_pod<T: Copy>(c: &mut WireCurC, dst: &mut T) -> bool {
         return false;
     };
     // SAFETY: `sl.len() == size_of::<T>()`.
-    unsafe {
-        sift_pg_base::guard::write_slice(ptr::from_mut(dst).cast::<u8>(), sl.as_ref());
-    }
+    unsafe { sift_pg_base::guard::write_slice(ptr::from_mut(dst).cast::<u8>(), sl.as_ref()) };
     true
 }
 
@@ -371,110 +359,102 @@ pub unsafe fn sift_rs_f2a_scube_undump(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = WireCurC::from_raw(p, len as usize);
-    let mut shape = SiftScopeShapeC::default();
-    if !raw_take_pod(&mut c, &mut shape) {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = false };
-        return SiftStatus::Ok;
-    }
-    // SAFETY: initializes cube group state.
-    crate::try_status!(unsafe { scube_init_group_inner(a, shape, err) });
-    // SAFETY: `a` is valid.
-    let ar = unsafe { &mut *a };
-    let mut ok = raw_take_pod(&mut c, &mut ar.row_count)
-        && raw_take_pod(&mut c, &mut ar.time_min)
-        && raw_take_pod(&mut c, &mut ar.time_max)
-        && raw_take_pod(&mut c, &mut ar.time_nn)
-        && raw_take_pod(&mut c, &mut ar.time_min_cnt)
-        && raw_take_pod(&mut c, &mut ar.time_max_cnt)
-        && raw_take_pod(&mut c, &mut ar.has_time)
-        && raw_take_pod(&mut c, &mut ar.null_leaves)
-        && !mm_any(mm_andnot(
-            ar.null_leaves,
-            mm_low_bits(u32::from(shape.nmeas)),
-        ));
-    if ok {
-        let bytes = (u32::from(shape.nmeas) - mm_popcount(ar.null_leaves)) as usize
-            * size_of::<SiftScopeLeafAggC>();
-        // SAFETY: allocates leaf buffer.
-        ar.leaf = unsafe { palloc(bytes, false) }.cast::<SiftScopeLeafAggC>();
-        if let Some(sl) = raw_take(&mut c, bytes) {
-            if bytes > 0 {
-                // SAFETY: copies leaf bytes.
-                unsafe { ptr::copy_nonoverlapping(sl.as_ptr(), ar.leaf.cast::<u8>(), bytes) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut c = WireCurC::from_raw(p, len as usize);
+        let mut shape = SiftScopeShapeC::default();
+        if !raw_take_pod(&mut c, &mut shape) {
+            *ok_out = false;
+            return SiftStatus::Ok;
+        }
+        crate::try_status!(scube_init_group_inner(a, shape, err));
+        let ar = &mut *a;
+        let mut ok = raw_take_pod(&mut c, &mut ar.row_count)
+            && raw_take_pod(&mut c, &mut ar.time_min)
+            && raw_take_pod(&mut c, &mut ar.time_max)
+            && raw_take_pod(&mut c, &mut ar.time_nn)
+            && raw_take_pod(&mut c, &mut ar.time_min_cnt)
+            && raw_take_pod(&mut c, &mut ar.time_max_cnt)
+            && raw_take_pod(&mut c, &mut ar.has_time)
+            && raw_take_pod(&mut c, &mut ar.null_leaves)
+            && !mm_any(mm_andnot(
+                ar.null_leaves,
+                mm_low_bits(u32::from(shape.nmeas)),
+            ));
+        if ok {
+            let bytes = (u32::from(shape.nmeas) - mm_popcount(ar.null_leaves)) as usize
+                * size_of::<SiftScopeLeafAggC>();
+            ar.leaf = palloc(bytes, false).cast::<SiftScopeLeafAggC>();
+            if let Some(sl) = raw_take(&mut c, bytes) {
+                if bytes > 0 {
+                    ptr::copy_nonoverlapping(sl.as_ptr(), ar.leaf.cast::<u8>(), bytes);
+                }
+            } else {
+                ok = false;
             }
-        } else {
-            ok = false;
         }
-    }
-    let ndims = usize::from(shape.ndims);
-    let ndim = ndims + usize::from(shape.nrollups);
-    for i in 0..ndim {
-        if !ok {
-            break;
-        }
-        let d_ptr: *mut SiftScopeDimC = if i < ndims {
-            &mut ar.dim[i]
-        } else {
-            &mut ar.rollup[i - ndims]
-        };
-        let mut ng = 0u32;
-        let mut ovf = false;
-        if !raw_take_pod(&mut c, &mut ng) || !raw_take_pod(&mut c, &mut ovf) {
-            ok = false;
-            break;
-        }
-        // SAFETY: `d_ptr` is valid.
-        let nk = unsafe {
-            (*d_ptr).overflow = ovf;
-            u32::from((*d_ptr).nk)
-        };
-        let gbytes = (ng as usize) * rec_size(&shape, nk);
-        let Some(gsl) = raw_take(&mut c, gbytes) else {
-            ok = false;
-            break;
-        };
-        if ng > 0 {
-            // SAFETY: allocates group array and copies bytes.
-            unsafe {
+        let ndims = usize::from(shape.ndims);
+        let ndim = ndims + usize::from(shape.nrollups);
+        for i in 0..ndim {
+            if !ok {
+                break;
+            }
+            let d_ptr: *mut SiftScopeDimC = if i < ndims {
+                &mut ar.dim[i]
+            } else {
+                &mut ar.rollup[i - ndims]
+            };
+            let mut ng = 0u32;
+            let mut ovf = false;
+            if !raw_take_pod(&mut c, &mut ng) || !raw_take_pod(&mut c, &mut ovf) {
+                ok = false;
+                break;
+            }
+            let nk = {
+                (*d_ptr).overflow = ovf;
+                u32::from((*d_ptr).nk)
+            };
+            let gbytes = (ng as usize) * rec_size(&shape, nk);
+            let Some(gsl) = raw_take(&mut c, gbytes) else {
+                ok = false;
+                break;
+            };
+            if ng > 0 {
                 sift_dim_size(a, d_ptr, ng);
                 ptr::copy_nonoverlapping(gsl.as_ptr(), (*d_ptr).groups.cast::<u8>(), gbytes);
             }
         }
-    }
-    for s in 0..u32::from(shape.ndsets) {
-        if !ok {
-            break;
-        }
-        let mut n = 0u32;
-        if !raw_take_pod(&mut c, &mut n) {
-            ok = false;
-            break;
-        }
-        if n == u32::MAX {
-            // SAFETY: marks distinct set overflow.
-            unsafe { sift_scube_dset_append(a, s, ptr::null(), 1) };
-        } else if n > 0 {
-            let Some(isl) = raw_take(&mut c, (n as usize) * 8) else {
+        for s in 0..u32::from(shape.ndsets) {
+            if !ok {
+                break;
+            }
+            let mut n = 0u32;
+            if !raw_take_pod(&mut c, &mut n) {
                 ok = false;
                 break;
-            };
-            let mut buf = [0i64; 64];
-            let mut off = 0usize;
-            while off < (n as usize) {
-                let take = ((n as usize) - off).min(buf.len());
-                for (k, slot) in buf[..take].iter_mut().enumerate() {
-                    let base = (off + k) * 8;
-                    *slot = i64::from_ne_bytes(isl[base..base + 8].try_into().unwrap_or([0; 8]));
+            }
+            if n == u32::MAX {
+                sift_scube_dset_append(a, s, ptr::null(), 1);
+            } else if n > 0 {
+                let Some(isl) = raw_take(&mut c, (n as usize) * 8) else {
+                    ok = false;
+                    break;
+                };
+                let mut buf = [0i64; 64];
+                let mut off = 0usize;
+                while off < (n as usize) {
+                    let take = ((n as usize) - off).min(buf.len());
+                    for (k, slot) in buf[..take].iter_mut().enumerate() {
+                        let base = (off + k) * 8;
+                        *slot =
+                            i64::from_ne_bytes(isl[base..base + 8].try_into().unwrap_or([0; 8]));
+                    }
+                    sift_scube_dset_append(a, s, buf.as_ptr(), take as u32);
+                    off += take;
                 }
-                // SAFETY: appends aligned ids.
-                unsafe { sift_scube_dset_append(a, s, buf.as_ptr(), take as u32) };
-                off += take;
             }
         }
+        *ok_out = ok && c.p == c.end;
+        SiftStatus::Ok
     }
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = ok && c.p == c.end };
-    SiftStatus::Ok
 }

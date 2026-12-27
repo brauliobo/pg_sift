@@ -97,9 +97,7 @@ pub unsafe fn agg_const_iso_date(n: *const c_void, out: *mut i32, is_null: *mut 
             if !nul && !out.is_null() {
                 *out = d;
             }
-            if !is_null.is_null() {
-                *is_null = nul;
-            }
+            sift_pg_base::guard::write_opt(is_null, nul);
         }
         Ok(true)
     })
@@ -478,9 +476,7 @@ impl BoundsHost for IleBoundsHost {
         vhi: &mut i64,
     ) {
         // SAFETY: stack references are valid.
-        unsafe {
-            sift_rs_ts_apply_strat(strat, ts, no_lo_inf, no_hi_inf, vlo, vhi);
-        }
+        unsafe { sift_rs_ts_apply_strat(strat, ts, no_lo_inf, no_hi_inf, vlo, vhi) };
     }
     fn date_or_ts_safe(&self, typid: u32, val: i64, check_hi: bool) -> bool {
         sift_rs_date_or_ts_safe(typid, val, check_hi)

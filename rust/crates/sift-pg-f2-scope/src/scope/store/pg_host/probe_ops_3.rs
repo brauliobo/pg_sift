@@ -34,9 +34,10 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
     visits_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    Phase::ProbeVia.visit();
-    let mut pr = match unsafe {
-        ProberState::init(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        Phase::ProbeVia.visit();
+        let mut pr = match ProberState::init(
             via.cast(),
             ix,
             member_att,
@@ -45,47 +46,41 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
             ptr::null_mut(),
             snap,
             err,
-        )
-    } {
-        Ok(p) => p,
-        Err(st) => return st,
-    };
-    let mut cur_grp = 0i64;
-    let mut cur_key = 0i64;
-    let mut more = false;
-    let mut st = unsafe {
-        host_try_copy(err, || {
+        ) {
+            Ok(p) => p,
+            Err(st) => return st,
+        };
+        let mut cur_grp = 0i64;
+        let mut cur_key = 0i64;
+        let mut more = false;
+        let mut st = host_try_copy(err, || {
             super::super::cow_api::sift_scope_spool_sort(groups);
             more = super::super::cow_api::sift_scope_spool_next(groups, &mut cur_grp, &mut cur_key);
-        })
-    };
-    let mut end = 0u64;
-    while st == SiftStatus::Ok && more {
-        let g = cur_grp;
-        Phase::NextGroup.visit();
-        let start = end;
-        while st == SiftStatus::Ok && more && cur_grp == g {
-            st = unsafe { sift_host_check_interrupts(err) };
-            if st != SiftStatus::Ok {
-                break;
-            }
-            end += 1;
-            st = unsafe {
-                host_try_copy(err, || {
+        });
+        let mut end = 0u64;
+        while st == SiftStatus::Ok && more {
+            let g = cur_grp;
+            Phase::NextGroup.visit();
+            let start = end;
+            while st == SiftStatus::Ok && more && cur_grp == g {
+                st = sift_host_check_interrupts(err);
+                if st != SiftStatus::Ok {
+                    break;
+                }
+                end += 1;
+                st = host_try_copy(err, || {
                     more = super::super::cow_api::sift_scope_spool_next(
                         groups,
                         &mut cur_grp,
                         &mut cur_key,
                     );
-                })
-            };
-        }
-        if st != SiftStatus::Ok {
-            break;
-        }
-        let has_more = more;
-        st = unsafe {
-            pr.probe_key(
+                });
+            }
+            if st != SiftStatus::Ok {
+                break;
+            }
+            let has_more = more;
+            st = pr.probe_key(
                 g,
                 |_grp, code, eb| {
                     if !filter_allows(filter, nfilter, code) {
@@ -128,14 +123,14 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
                     SiftStatus::Ok
                 },
                 err,
-            )
-        };
-    }
-    unsafe {
+            );
+        }
+
         pr.end(err);
         *visits_out = pr.visits;
+
+        st
     }
-    st
 }
 
 /// Callback invoked from `sift_conn_probe_keys` (`f2_scope_pg_reads.c`).
@@ -285,69 +280,69 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
     out: *mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = ptr::null_mut() };
-    let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let ow = if sc.owner.is_null() {
-        p.rel
-    } else {
-        sc.owner.cast()
-    };
-    let (prel, ix, att_a, att_b) =
-        match unsafe { super::probe_ops::open_pair_rel_and_bt(p.heap, ow.cast(), sc.spec, err) } {
-            Ok(v) => v,
-            Err(st) => return st,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out = ptr::null_mut();
+        let p = &*p_ptr;
+        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let ow = if sc.owner.is_null() {
+            p.rel
+        } else {
+            sc.owner.cast()
         };
-    let ma = unsafe { rel_attr_meta(prel.cast(), att_a) };
-    let ka = unsafe { rel_attr_meta(prel.cast(), att_b) };
-    let mut inda_p1 = core::ptr::null_mut();
-    let nkey = unsafe { super::pg_reads::sift_f2s_pg_rel_indkey_find(ix, &raw mut inda_p1) as i32 };
-    let vals = inda_p1.cast::<i16>();
-    let find_att = |att: i16| -> i16 {
-        for i in 0..nkey.max(0) as usize {
-            if unsafe { *vals.add(i) } == att {
-                return (i + 1) as i16;
+        let (prel, ix, att_a, att_b) =
+            match super::probe_ops::open_pair_rel_and_bt(p.heap, ow.cast(), sc.spec, err) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+        let ma = rel_attr_meta(prel.cast(), att_a);
+        let ka = rel_attr_meta(prel.cast(), att_b);
+        let mut inda_p1 = core::ptr::null_mut();
+        let nkey = super::pg_reads::sift_f2s_pg_rel_indkey_find(ix, &raw mut inda_p1) as i32;
+        let vals = inda_p1.cast::<i16>();
+        let find_att = |att: i16| -> i16 {
+            for i in 0..nkey.max(0) as usize {
+                if *vals.add(i) == att {
+                    return (i + 1) as i16;
+                }
             }
-        }
-        0
-    };
-    let mp = find_att(att_a);
-    let kp = find_att(att_b);
-    if mp == 0 || kp == 0 {
-        unsafe {
-            sift_pg_w4_index_close_nolock(ix.cast());
-            sift_pg_w4_table_close_nolock(prel.cast());
-        }
-        return unsafe {
-            super::phase_stats::sift_pg_invariant_fail(c"sift: btree missing col".as_ptr(), err)
+            0
         };
-    }
-    let bm = mp == 1;
-    let mm = unsafe { super::super::mem_replace::sift_f2s_mem_map(sc.mem.cast()) };
-    let st_h1 = unsafe { keymap_hold_opt(mm, true, err) };
-    if st_h1 != SiftStatus::Ok {
-        unsafe {
+        let mp = find_att(att_a);
+        let kp = find_att(att_b);
+        if mp == 0 || kp == 0 {
             sift_pg_w4_index_close_nolock(ix.cast());
             sift_pg_w4_table_close_nolock(prel.cast());
-        }
-        return st_h1;
-    }
-    let st_h2 = unsafe { keymap_hold_opt(p.km, true, err) };
-    if st_h2 != SiftStatus::Ok {
-        let _ = unsafe { keymap_hold_opt(mm, false, err) };
-        unsafe {
-            sift_pg_w4_index_close_nolock(ix.cast());
-            sift_pg_w4_table_close_nolock(prel.cast());
-        }
-        return st_h2;
-    }
-    let mut scan = [0u64; 10];
-    let mut sk = [[0u64; 9]; 2]; // ScanKeyData (72 bytes each)
-    let msk_idx = usize::from(!bm);
-    let ksk_idx = usize::from(bm);
 
-    let mut ret_st = unsafe {
-        super::pg_storage::sift_f2s_pg_ixscan_init2(
+            return super::phase_stats::sift_pg_invariant_fail(
+                c"sift: btree missing col".as_ptr(),
+                err,
+            );
+        }
+        let bm = mp == 1;
+        let mm = super::super::mem_replace::sift_f2s_mem_map(sc.mem.cast());
+        let st_h1 = keymap_hold_opt(mm, true, err);
+        if st_h1 != SiftStatus::Ok {
+            sift_pg_w4_index_close_nolock(ix.cast());
+            sift_pg_w4_table_close_nolock(prel.cast());
+
+            return st_h1;
+        }
+        let st_h2 = keymap_hold_opt(p.km, true, err);
+        if st_h2 != SiftStatus::Ok {
+            let _ = keymap_hold_opt(mm, false, err);
+
+            sift_pg_w4_index_close_nolock(ix.cast());
+            sift_pg_w4_table_close_nolock(prel.cast());
+
+            return st_h2;
+        }
+        let mut scan = [0u64; 10];
+        let mut sk = [[0u64; 9]; 2]; // ScanKeyData (72 bytes each)
+        let msk_idx = usize::from(!bm);
+        let ksk_idx = usize::from(bm);
+
+        let mut ret_st = super::pg_storage::sift_f2s_pg_ixscan_init2(
             if bm { 1 } else { 2 },
             i64::from(att_a),
             i64::from(att_b),
@@ -356,148 +351,144 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
             ix,
             p.snap,
             err,
-        )
-    };
-    let init_skey = |sk_ptr: *mut c_void, pos: i16, meta: AttrMeta, err: *mut SiftErrBuf| unsafe {
-        super::pg_storage::sift_f2s_pg_scope_key_eq_init(
-            i64::from(pos),
-            sk_ptr,
-            u64::from(meta.typid),
-            u64::from(meta.collation),
-            0,
-            err,
-        )
-    };
-    let set_skey_id = |sk_ptr: *mut c_void,
-                       typid: u32,
-                       km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-                       id: i64,
-                       err: *mut SiftErrBuf|
-     -> Result<u64, SiftStatus> {
-        let d = unsafe { ixscan_key_datum(typid, km, id, err) }?;
+        );
+        let init_skey = |sk_ptr: *mut c_void, pos: i16, meta: AttrMeta, err: *mut SiftErrBuf| {
+            super::pg_storage::sift_f2s_pg_scope_key_eq_init(
+                i64::from(pos),
+                sk_ptr,
+                u64::from(meta.typid),
+                u64::from(meta.collation),
+                0,
+                err,
+            )
+        };
+        let set_skey_id = |sk_ptr: *mut c_void,
+                           typid: u32,
+                           km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+                           id: i64,
+                           err: *mut SiftErrBuf|
+         -> Result<u64, SiftStatus> {
+            let d = ixscan_key_datum(typid, km, id, err)?;
 
-        let _ = unsafe { super::pg_storage::sift_f2s_pg_probe_key(sk_ptr, d, err) };
-        Ok(d)
-    };
-    if ret_st == SiftStatus::Ok {
-        ret_st = init_skey(sk[msk_idx].as_mut_ptr().cast(), mp, ma, err);
-    }
-    if ret_st == SiftStatus::Ok {
-        ret_st = init_skey(sk[ksk_idx].as_mut_ptr().cast(), kp, ka, err);
-    }
-    let mut nw = Vec::<SiftScopeMemberKeyC>::new();
-    for i in 0..p.npair_changed as usize {
-        if ret_st != SiftStatus::Ok {
-            break;
+            let _ = super::pg_storage::sift_f2s_pg_probe_key(sk_ptr, d, err);
+            Ok(d)
+        };
+        if ret_st == SiftStatus::Ok {
+            ret_st = init_skey(sk[msk_idx].as_mut_ptr().cast(), mp, ma, err);
         }
-        ret_st = unsafe { sift_host_check_interrupts(err) };
-        if ret_st != SiftStatus::Ok {
-            break;
+        if ret_st == SiftStatus::Ok {
+            ret_st = init_skey(sk[ksk_idx].as_mut_ptr().cast(), kp, ka, err);
         }
-        let m = unsafe { *p.pair_changed.add(i) };
-        let md = match set_skey_id(sk[msk_idx].as_mut_ptr().cast(), ma.typid, mm, m, err) {
-            Ok(d) => d,
-            Err(e) => {
-                ret_st = e;
+        let mut nw = Vec::<SiftScopeMemberKeyC>::new();
+        for i in 0..p.npair_changed as usize {
+            if ret_st != SiftStatus::Ok {
                 break;
             }
-        };
-        if bm {
-            ret_st = unsafe {
-                {
+            ret_st = sift_host_check_interrupts(err);
+            if ret_st != SiftStatus::Ok {
+                break;
+            }
+            let m = *p.pair_changed.add(i);
+            let md = match set_skey_id(sk[msk_idx].as_mut_ptr().cast(), ma.typid, mm, m, err) {
+                Ok(d) => d,
+                Err(e) => {
+                    ret_st = e;
+                    break;
+                }
+            };
+            if bm {
+                ret_st = {
                     super::pg_storage::sift_f2s_pg_ixscan_rescan(
                         scan.as_mut_ptr().cast(),
                         sk.as_mut_ptr().cast(),
                         err,
                     )
-                }
-            };
-            while ret_st == SiftStatus::Ok {
-                let row = match unsafe {
-                    super::probe_ops_2::ixscan_next_checked(scan.as_mut_ptr().cast(), err)
-                } {
-                    Ok(Some(r)) => r,
-                    Ok(None) => break,
-                    Err(e) => {
-                        ret_st = e;
-                        break;
-                    }
                 };
-                let (_, _, y, ny) = row;
-                if !ny {
-                    match unsafe { ixscan_key_code(ka.typid, p.km, y, err) } {
-                        Ok(k) => {
-                            if unsafe { filter_allows(p.fkeys, p.nfkeys, k) } {
-                                nw.push(SiftScopeMemberKeyC { member: m, key: k });
-                            }
-                        }
+                while ret_st == SiftStatus::Ok {
+                    let row = match super::probe_ops_2::ixscan_next_checked(
+                        scan.as_mut_ptr().cast(),
+                        err,
+                    ) {
+                        Ok(Some(r)) => r,
+                        Ok(None) => break,
                         Err(e) => {
                             ret_st = e;
                             break;
                         }
+                    };
+                    let (_, _, y, ny) = row;
+                    if !ny {
+                        match ixscan_key_code(ka.typid, p.km, y, err) {
+                            Ok(k) => {
+                                if filter_allows(p.fkeys, p.nfkeys, k) {
+                                    nw.push(SiftScopeMemberKeyC { member: m, key: k });
+                                }
+                            }
+                            Err(e) => {
+                                ret_st = e;
+                                break;
+                            }
+                        }
                     }
                 }
-            }
-        } else {
-            for &fk in unsafe { sift_pg_base::guard::opt_slice(p.fkeys, p.nfkeys as usize) } {
-                let kd = match set_skey_id(sk[ksk_idx].as_mut_ptr().cast(), ka.typid, p.km, fk, err)
-                {
-                    Ok(d) => d,
-                    Err(e) => {
-                        ret_st = e;
-                        break;
-                    }
-                };
-                ret_st = unsafe {
-                    {
+            } else {
+                for &fk in sift_pg_base::guard::opt_slice(p.fkeys, p.nfkeys as usize) {
+                    let kd =
+                        match set_skey_id(sk[ksk_idx].as_mut_ptr().cast(), ka.typid, p.km, fk, err)
+                        {
+                            Ok(d) => d,
+                            Err(e) => {
+                                ret_st = e;
+                                break;
+                            }
+                        };
+                    ret_st = {
                         super::pg_storage::sift_f2s_pg_ixscan_rescan(
                             scan.as_mut_ptr().cast(),
                             sk.as_mut_ptr().cast(),
                             err,
                         )
+                    };
+                    if ret_st == SiftStatus::Ok {
+                        match ixscan_next_row(scan.as_mut_ptr().cast(), err) {
+                            Ok(Some(_)) => nw.push(SiftScopeMemberKeyC { member: m, key: fk }),
+                            Ok(None) => {}
+                            Err(e) => ret_st = e,
+                        }
                     }
-                };
-                if ret_st == SiftStatus::Ok {
-                    match unsafe { ixscan_next_row(scan.as_mut_ptr().cast(), err) } {
-                        Ok(Some(_)) => nw.push(SiftScopeMemberKeyC { member: m, key: fk }),
-                        Ok(None) => {}
-                        Err(e) => ret_st = e,
+                    if !ka.byval && kd != 0 {
+                        sift_host_free(kd as usize as *mut c_void);
                     }
-                }
-                if !ka.byval && kd != 0 {
-                    unsafe { sift_host_free(kd as usize as *mut c_void) };
-                }
-                if ret_st != SiftStatus::Ok {
-                    break;
+                    if ret_st != SiftStatus::Ok {
+                        break;
+                    }
                 }
             }
+            if !ma.byval && md != 0 {
+                sift_host_free(md as usize as *mut c_void);
+            }
         }
-        if !ma.byval && md != 0 {
-            unsafe { sift_host_free(md as usize as *mut c_void) };
-        }
-    }
 
-    let _ = unsafe { super::pg_storage::sift_f2s_pg_ixscan_end(scan.as_mut_ptr().cast(), err) };
-    let _ = unsafe { keymap_hold_opt(p.km, false, err) };
-    let _ = unsafe { keymap_hold_opt(mm, false, err) };
-    unsafe {
+        let _ = super::pg_storage::sift_f2s_pg_ixscan_end(scan.as_mut_ptr().cast(), err);
+        let _ = keymap_hold_opt(p.km, false, err);
+        let _ = keymap_hold_opt(mm, false, err);
+
         sift_pg_w4_index_close_nolock(ix.cast());
         sift_pg_w4_table_close_nolock(prel.cast());
-    }
-    if ret_st != SiftStatus::Ok {
-        return ret_st;
-    }
-    nw.sort_unstable_by_key(|x| (x.member, x.key));
-    nw.dedup_by_key(|x| (x.member, x.key));
-    let dummy_mk = SiftScopeMemberKeyC { member: 0, key: 0 };
-    let nw_ptr = if nw.is_empty() {
-        &raw const dummy_mk
-    } else {
-        nw.as_ptr()
-    };
-    let u = nw.len() as u32;
-    let st_p = unsafe {
-        host_try_copy(err, || {
+
+        if ret_st != SiftStatus::Ok {
+            return ret_st;
+        }
+        nw.sort_unstable_by_key(|x| (x.member, x.key));
+        nw.dedup_by_key(|x| (x.member, x.key));
+        let dummy_mk = SiftScopeMemberKeyC { member: 0, key: 0 };
+        let nw_ptr = if nw.is_empty() {
+            &raw const dummy_mk
+        } else {
+            nw.as_ptr()
+        };
+        let u = nw.len() as u32;
+        let st_p = host_try_copy(err, || {
             *out = crate::f2::cube::api_io::sift_spm_patched(
                 obj,
                 p.pair_changed,
@@ -505,8 +496,8 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                 nw_ptr,
                 u,
             )
-        })
-    };
-    drop(nw);
-    st_p
+        });
+        drop(nw);
+        st_p
+    }
 }

@@ -119,20 +119,20 @@ pub(crate) unsafe fn run_pg_host_ffi<F>(
 where
     F: FnOnce(&mut PgCallbackHost, &[u64], &[u64], &[i32], &mut [u64]) -> Result<(), SiftError>,
 {
-    {
-        let _f = || {
-            // SAFETY: caller guarantees valid slices matching passed lengths.
-            let (a, us, is, ov) = unsafe {
-                (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                let (a, us, is, ov) = (
                     opt_slice(args, n_args.max(0) as usize),
                     opt_slice(u64s, n_u64s.max(0) as usize),
                     opt_slice(i32s, n_i32s.max(0) as usize),
                     opt_slice_mut(out_vals, out_cap.max(0) as usize),
-                )
+                );
+                let mut host = PgCallbackHost { ctx, pg_cb, ext_cb };
+                f(&mut host, a, us, is, ov)
             };
-            let mut host = PgCallbackHost { ctx, pg_cb, ext_cb };
-            f(&mut host, a, us, is, ov)
-        };
-        unsafe { crate::guard::run_ffi(err, _f) }
+            crate::guard::run_ffi(err, _f)
+        }
     }
 }

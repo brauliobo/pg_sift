@@ -154,15 +154,15 @@ pub(crate) unsafe fn call_stats_delta(
     nruns: *mut u32,
     f: impl FnOnce(&[i64]) -> I64StatsDelta,
 ) {
-    let s = if n == 0 {
-        &[]
-    } else {
-        // SAFETY: caller guarantees `v` holds `n` i64s.
-        unsafe { slice::from_raw_parts(v, n as usize) }
-    };
-    let st = f(s);
-    // SAFETY: caller guarantees output pointers are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let s = if n == 0 {
+            &[]
+        } else {
+            slice::from_raw_parts(v, n as usize)
+        };
+        let st = f(s);
+
         *mn = st.min;
         *mx = st.max;
         *dmin = st.dmin;
@@ -178,17 +178,16 @@ pub(crate) unsafe fn call_range_u<T>(
     bits: *mut u64,
     f: impl FnOnce(&[T], &mut [u64]),
 ) {
-    if n > 0 {
-        // SAFETY: caller guarantees `a` holds `n` elements of `T` and `bits` holds `SIFT_COL_NWORDS(n)` words.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n > 0 {
             f(
                 slice::from_raw_parts(a.cast::<T>(), n as usize),
                 slice::from_raw_parts_mut(bits, (n as usize).div_ceil(64)),
             );
         }
+        zero_pad_bits(bits, n);
     }
-    // SAFETY: `bits` has `SIFT_COL_NWORDS(n)` words.
-    unsafe { zero_pad_bits(bits, n) };
 }
 
 #[inline(always)]
@@ -381,42 +380,39 @@ pub unsafe extern "C" fn cc_unpack_range32_sc(
     span: u32,
     bits: *mut u64,
 ) {
-    let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
-    let nw = (rows as usize).div_ceil(2);
-    if nw > 0 {
-        // SAFETY: caller guarantees `bits` has `(rows + 1) / 2` u64s.
-        unsafe { slice::from_raw_parts_mut(bits, nw).fill(0) };
-    }
-    let mut row = 0u32;
-    while row < rows {
-        let r_blk = (rows - row).min(32);
-        for r in 0..r_blk {
-            let bp = r * w;
-            let s = bp & 31;
-            let mut m = 0u32;
-            // SAFETY: `a` points within the packed block.
-            let a = unsafe { src.add(((bp >> 5) as usize) * 32) };
-            for l in 0..32usize {
-                let mut x = if w != 0 {
-                    // SAFETY: packed layout has 32 lanes per word row.
-                    unsafe { core::ptr::read_unaligned(a.add(l)) >> s }
-                } else {
-                    0
-                };
-                if w != 0 && s + w > 32 {
-                    // SAFETY: cross-word read stays inside block stride.
-                    x |= unsafe { core::ptr::read_unaligned(a.add(32 + l)) << (32 - s) };
-                }
-                if (x & mask).wrapping_sub(lo) <= span {
-                    m |= 1u32 << l;
-                }
-            }
-            // SAFETY: `(row / 2) < nw`.
-            unsafe { *bits.add((row / 2) as usize) |= u64::from(m) << ((row & 1) * 32) };
-            row += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
+        let nw = (rows as usize).div_ceil(2);
+        if nw > 0 {
+            slice::from_raw_parts_mut(bits, nw).fill(0);
         }
-        // SAFETY: advance by block stride.
-        src = unsafe { src.add(pack_stride(r_blk, w)) };
+        let mut row = 0u32;
+        while row < rows {
+            let r_blk = (rows - row).min(32);
+            for r in 0..r_blk {
+                let bp = r * w;
+                let s = bp & 31;
+                let mut m = 0u32;
+                let a = src.add(((bp >> 5) as usize) * 32);
+                for l in 0..32usize {
+                    let mut x = if w != 0 {
+                        core::ptr::read_unaligned(a.add(l)) >> s
+                    } else {
+                        0
+                    };
+                    if w != 0 && s + w > 32 {
+                        x |= core::ptr::read_unaligned(a.add(32 + l)) << (32 - s);
+                    }
+                    if (x & mask).wrapping_sub(lo) <= span {
+                        m |= 1u32 << l;
+                    }
+                }
+                *bits.add((row / 2) as usize) |= u64::from(m) << ((row & 1) * 32);
+                row += 1;
+            }
+            src = src.add(pack_stride(r_blk, w));
+        }
     }
 }
 

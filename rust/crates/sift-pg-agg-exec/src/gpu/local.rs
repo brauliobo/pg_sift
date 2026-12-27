@@ -153,43 +153,35 @@ fn copy_err_to_static(err: &[c_char; 200]) -> *const c_char {
 /// # Safety
 /// `why` must be a valid writable pointer when `NULL` is returned.
 pub unsafe fn sift_gpu_local_open(why: *mut *const c_char) -> *mut SiftVk {
-    // SAFETY: PostgreSQL GUC globals are readable on the backend thread.
-    let (wm, mode, dev_name, cache_mb) =
-        unsafe { (work_mem, sift_gpu_mode, sift_gpu_device, sift_gpu_cache_mb) };
-    let host_budget = local_host_budget(wm);
-    let cache_bytes = (cache_mb.max(0) as u64) << 20;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (wm, mode, dev_name, cache_mb) =
+            (work_mem, sift_gpu_mode, sift_gpu_device, sift_gpu_cache_mb);
+        let host_budget = local_host_budget(wm);
+        let cache_bytes = (cache_mb.max(0) as u64) << 20;
 
-    LOCAL.with(|cell| {
-        let mut dev = cell.borrow_mut();
-        let opens = dev.seat.opens;
-        // SAFETY: `dev.seat` is exclusively borrowed and `dev_name` is a PG GUC C string.
-        let vk = unsafe {
-            sift_vk_seat_follow(&mut dev.seat, dev_name, mode == SIFT_GPU_ON, cache_bytes)
-        };
-        if vk.is_null() {
-            let err_ptr = copy_err_to_static(&dev.seat.err);
-            if !why.is_null() {
-                // SAFETY: caller provides writable `*why`.
-                unsafe { *why = err_ptr };
+        LOCAL.with(|cell| {
+            let mut dev = cell.borrow_mut();
+            let opens = dev.seat.opens;
+            let vk = sift_vk_seat_follow(&mut dev.seat, dev_name, mode == SIFT_GPU_ON, cache_bytes);
+            if vk.is_null() {
+                let err_ptr = copy_err_to_static(&dev.seat.err);
+                sift_pg_base::guard::write_opt(why, err_ptr);
+                return ptr::null_mut();
             }
-            return ptr::null_mut();
-        }
-        if dev.seat.opens != opens {
-            if !dev.hooks {
-                // SAFETY: `LOCAL_CACHE_KIND` has static lifetime; callbacks are C-ABI fns.
-                unsafe {
+            if dev.seat.opens != opens {
+                if !dev.hooks {
                     sift_cache_register(&LOCAL_CACHE_KIND.0);
                     sift_xact_callback(Some(local_xact), ptr::null_mut());
                     on_proc_exit(local_exit, 0);
+
+                    dev.hooks = true;
                 }
-                dev.hooks = true;
+                sift_vk_set_account(vk, Some(local_account), ptr::null_mut());
             }
-            // SAFETY: `vk` is live; `local_account` updates `LOCAL_HOST_BYTES`.
-            unsafe { sift_vk_set_account(vk, Some(local_account), ptr::null_mut()) };
-        }
-        // SAFETY: `vk` is live.
-        unsafe { sift_vk_set_host_budget(vk, host_budget) };
-        dev.tick = sift_cache_tick();
-        vk
-    })
+            sift_vk_set_host_budget(vk, host_budget);
+            dev.tick = sift_cache_tick();
+            vk
+        })
+    }
 }

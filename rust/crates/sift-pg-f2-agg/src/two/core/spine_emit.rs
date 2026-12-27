@@ -525,7 +525,7 @@ pub(crate) unsafe fn two_preagg_put_ext_keys(
     }
 }
 
-unsafe fn extract_spine_key(
+fn extract_spine_key(
     ctx: &CTwoPreaggCtx,
     o: &CSiftF2GranOffer,
     grp: &CSiftPreaggGroupHdr,

@@ -221,69 +221,58 @@ unsafe extern "C" fn src_head(arg: *mut c_void, gidx: u32, h_ptr: *mut CScopeGra
 }
 
 unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCube) {
-    let p_ptr = arg.cast::<CScopeParts>();
-    let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let mut g = 0u32;
-    let s = unsafe { sift_f2s_slot_of(p_ptr, gidx, &mut g) };
-    let p_cx = unsafe { sift_pg_mcxt_of(p_ptr) };
-    let old_cx = unsafe { sift_pg_mcxt_switch(p_cx) };
-    #[cfg(feature = "testing")]
-    if !p.build.is_null()
-        && !p.pm.is_null()
-        && !unsafe { super::slot_abi::sift_pg_w5a_scope_build_em_live(p.build) }
-    {
-        let mz = unsafe { sift_f2s_slot_zone(p_ptr, s, sc.member_leaf, g) };
-        if (mz.flags & SIFT_ZONE_NONE) == 0
-            && mz.nnull == 0
-            && mz.lo_bits == mz.hi_bits
-            && !unsafe {
-                super::ent_rt::with_probe_quiet(p, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p_ptr = arg.cast::<CScopeParts>();
+        let p = &*p_ptr;
+        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let mut g = 0u32;
+        let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
+        let p_cx = sift_pg_mcxt_of(p_ptr);
+        let old_cx = sift_pg_mcxt_switch(p_cx);
+        #[cfg(feature = "testing")]
+        if !p.build.is_null()
+            && !p.pm.is_null()
+            && !super::slot_abi::sift_pg_w5a_scope_build_em_live(p.build)
+        {
+            let mz = sift_f2s_slot_zone(p_ptr, s, sc.member_leaf, g);
+            if (mz.flags & SIFT_ZONE_NONE) == 0
+                && mz.nnull == 0
+                && mz.lo_bits == mz.hi_bits
+                && !super::ent_rt::with_probe_quiet(p, || {
                     super::slot_rt::sift_f2s_member_owned(p_ptr, mz.lo_bits as i64)
                 })
+            {
+                super::slot_abi::sift_pg_w5a_proj_em_inc(3);
             }
-        {
-            unsafe { super::slot_abi::sift_pg_w5a_proj_em_inc(3) };
         }
-    }
-    let (all_p, months_p, days_p) = unsafe {
-        (
+        let (all_p, months_p, days_p) = (
             parts_field::<SiftScopeCubeAccC>(p_ptr, OFF_PARTS_ALL),
             parts_field::<c_void>(p_ptr, OFF_PARTS_MONTHS),
             parts_field::<c_void>(p_ptr, OFF_PARTS_DAYS),
-        )
-    };
-    let live = unsafe { parts_field::<bool>(p_ptr, OFF_PARTS_CUBE_LIVE) };
-    if unsafe { *live } {
-        unsafe {
+        );
+        let live = parts_field::<bool>(p_ptr, OFF_PARTS_CUBE_LIVE);
+        if *live {
             sift_scube_clear(all_p);
             sift_smonth_clear(months_p.cast());
             sift_sday_clear(days_p.cast());
-        }
-    } else {
-        unsafe {
+        } else {
             sift_scube_init(all_p, sc.shape);
             sift_smonth_init(months_p.cast());
             sift_sday_init(days_p.cast());
             *live = true;
         }
-    }
-    let used_preagg = unsafe {
-        sift_f2s_absorbed_count(p_ptr, s.cast(), g) == 0
+        let used_preagg = sift_f2s_absorbed_count(p_ptr, s.cast(), g) == 0
             && !sift_f2s_view_counts_cells(p_ptr.cast(), s.cast())
-            && sift_f2s_preagg_single_day(p_ptr, s, g, all_p, months_p, days_p)
-    };
-    if !used_preagg {
-        let (has_last, last_g, last_v) = unsafe {
-            (
+            && sift_f2s_preagg_single_day(p_ptr, s, g, all_p, months_p, days_p);
+        if !used_preagg {
+            let (has_last, last_g, last_v) = (
                 parts_field::<bool>(p_ptr, OFF_PARTS_HAS_LAST_GIDX),
                 parts_field::<u32>(p_ptr, OFF_PARTS_LAST_GIDX),
                 parts_field::<i32>(p_ptr, OFF_PARTS_LAST_VIEW),
-            )
-        };
-        let last_r = unsafe { parts_field::<CScopeRowsFull>(p_ptr, OFF_PARTS_LAST_ROWS) };
-        if unsafe { !*has_last || *last_g != gidx || *last_v != p.view } {
-            unsafe {
+            );
+            let last_r = parts_field::<CScopeRowsFull>(p_ptr, OFF_PARTS_LAST_ROWS);
+            if !*has_last || *last_g != gidx || *last_v != p.view {
                 with_reset_child_cx(p_ptr, OFF_PARTS_LAST_CX, c"sift scope last granule", || {
                     ptr::write_bytes(last_r, 0, 1);
                     (*last_r).want_extra = if sc.nrings > 1 {
@@ -307,8 +296,7 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
                 *last_v = p.view;
                 *has_last = true;
             }
-        }
-        unsafe {
+
             let n = (*last_r).n;
             sift_scube_add_rows(
                 all_p,
@@ -339,16 +327,15 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
                 );
             }
         }
-    }
-    let _ = unsafe { sift_pg_mcxt_switch(old_cx) };
-    unsafe {
+        let _ = sift_pg_mcxt_switch(old_cx);
+
         *c = CScopeGranCube {
             all: all_p,
             months: months_p,
             days: days_p,
             _pad: 0,
-        }
-    };
+        };
+    }
 }
 
 unsafe extern "C" fn src_rows(

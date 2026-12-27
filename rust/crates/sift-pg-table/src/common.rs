@@ -479,9 +479,7 @@ pub fn pg_alloc_in(
 pub fn pg_strdup_in(cx: *mut HostMemCtx, bytes: &[u8]) -> Result<*mut c_char, SiftError> {
     let raw = pg_alloc_in(cx, bytes.len() + 1, false)?.cast::<u8>();
     // SAFETY: `raw` has capacity `bytes.len() + 1` freshly allocated by `pg_alloc_in`.
-    unsafe {
-        sift_pg_base::guard::write_cstr(raw, bytes.as_ref());
-    }
+    unsafe { sift_pg_base::guard::write_cstr(raw, bytes.as_ref()) };
     Ok(raw.cast::<c_char>())
 }
 
@@ -521,9 +519,7 @@ pub fn raise_pg_err(
 #[inline]
 pub unsafe fn tbl_pg_void(rel: *mut sift_abi::HostRel, f: impl FnOnce() -> Result<(), SiftError>) {
     // SAFETY: `pg_rs_call` pushes/pops `SiftFfiFrame` and diverges only after `f` drops.
-    unsafe {
-        crate::types::pg_rs_call(rel, |eb| crate::guard::run_ffi(eb, f));
-    }
+    unsafe { crate::types::pg_rs_call(rel, |eb| crate::guard::run_ffi(eb, f)) };
 }
 
 /// Invokes fallible Rust logic returning `T: Default` inside a `SiftFfiFrame`.

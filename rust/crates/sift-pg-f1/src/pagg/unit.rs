@@ -95,48 +95,46 @@ fn decode_varint_upto(buf: &[u8], max_bits: u32) -> Option<(u64, usize)> {
 }
 
 unsafe fn unit_preagg_ok(unit: *const SiftColUnitC) -> Result<bool, SiftError> {
-    let mut seg = ptr::null_mut();
-    let mut u = 0u32;
-    // SAFETY: checks whether unit is stored.
-    if !unsafe { sift_col_unit_stored(unit, &mut seg, &mut u) } {
-        return Ok(false);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut seg = ptr::null_mut();
+        let mut u = 0u32;
+        if !sift_col_unit_stored(unit, &mut seg, &mut u) {
+            return Ok(false);
+        }
+        let exact = host_out(false, |output, err| {
+            sift_rs_col_unit_allvisible(unit, output, err)
+        })?;
+        Ok(exact || sift_col_unit_net_dead(unit) != 0)
     }
-    // SAFETY: checks whether unit pages are all-visible.
-    let exact = host_out(false, |output, err| unsafe {
-        sift_rs_col_unit_allvisible(unit, output, err)
-    })?;
-    // SAFETY: checks net-dead count on unit.
-    Ok(exact || unsafe { sift_col_unit_net_dead(unit) } != 0)
 }
 
 unsafe fn x_cube(
     seg: *mut SiftColSegmentC,
     u: u32,
 ) -> Result<Option<(c_int, *const u8, u32)>, SiftError> {
-    // SAFETY: reads segment format minor.
-    if u16::from(unsafe { (*seg).entry.format }) < SIFT_COL_FORMAT_EXCEPT as u16 {
-        return Ok(None);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if u16::from((*seg).entry.format) < SIFT_COL_FORMAT_EXCEPT as u16 {
+            return Ok(None);
+        }
+        let mut n = 0u32;
+        let mut b = ptr::null();
+        seg_try(seg, |eb| {
+            crate::guard::run_ffi(eb, || sift_rs_cseg_xcube(seg, u, &mut n, &mut b))
+        })?;
+        if b.is_null() {
+            return Ok(None);
+        }
+        let slice = core::slice::from_raw_parts(b, n as usize);
+        let Some((v, used)) = decode_varint_upto(slice, 35) else {
+            return Err(corrupt_cube(seg, u));
+        };
+        if v >= (*(*seg).schema).ncols as u64 {
+            return Err(corrupt_cube(seg, u));
+        }
+        Ok(Some((v as c_int, b.add(used), n - used as u32)))
     }
-    let mut n = 0u32;
-    let mut b = ptr::null();
-    // SAFETY: reads exception cube blob.
-    seg_try(seg, |eb| unsafe {
-        crate::guard::run_ffi(eb, || sift_rs_cseg_xcube(seg, u, &mut n, &mut b))
-    })?;
-    if b.is_null() {
-        return Ok(None);
-    }
-    // SAFETY: `b[..n]` is valid slice returned by `sift_rs_cseg_xcube`.
-    let slice = unsafe { core::slice::from_raw_parts(b, n as usize) };
-    let Some((v, used)) = decode_varint_upto(slice, 35) else {
-        return Err(corrupt_cube(seg, u));
-    };
-    // SAFETY: checks leaf index bounds against `seg->schema->ncols`.
-    if v >= unsafe { (*(*seg).schema).ncols as u64 } {
-        return Err(corrupt_cube(seg, u));
-    }
-    // SAFETY: `used <= n`.
-    Ok(Some((v as c_int, unsafe { b.add(used) }, n - used as u32)))
 }
 
 unsafe fn x_rollup(
@@ -146,29 +144,29 @@ unsafe fn x_rollup(
     mcxt: *mut HostMemCtx,
     x: *mut SiftCRollupC,
 ) -> Result<bool, SiftError> {
-    let mut elen = 0u32;
-    let mut e = ptr::null();
-    // SAFETY: reads exception element cube blob.
-    seg_try(seg, |eb| unsafe {
-        crate::guard::run_ffi(eb, || sift_rs_cseg_xecube(seg, u, &mut elen, &mut e))
-    })?;
-    if e.is_null() {
-        return Ok(false);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut elen = 0u32;
+        let mut e = ptr::null();
+        seg_try(seg, |eb| {
+            crate::guard::run_ffi(eb, || sift_rs_cseg_xecube(seg, u, &mut elen, &mut e))
+        })?;
+        if e.is_null() {
+            return Ok(false);
+        }
+        let mut len = 0u32;
+        let blob = sift_cpagg_elem_cube((*seg).schema, e, elen, list, &mut len);
+        if len == u32::MAX {
+            return Err(corrupt_cube(seg, u));
+        }
+        if blob.is_null() {
+            return Ok(false);
+        }
+        if !sift_cpagg_rollup_decode((*seg).schema, blob, len, mcxt, x) {
+            return Err(corrupt_cube(seg, u));
+        }
+        Ok(true)
     }
-    let mut len = 0u32;
-    // SAFETY: extracts list rollup slice from exception element cube.
-    let blob = unsafe { sift_cpagg_elem_cube((*seg).schema, e, elen, list, &mut len) };
-    if len == u32::MAX {
-        return Err(corrupt_cube(seg, u));
-    }
-    if blob.is_null() {
-        return Ok(false);
-    }
-    // SAFETY: decodes exception rollup into `x`.
-    if !unsafe { sift_cpagg_rollup_decode((*seg).schema, blob, len, mcxt, x) } {
-        return Err(corrupt_cube(seg, u));
-    }
-    Ok(true)
 }
 
 unsafe fn hist_except(
@@ -179,36 +177,30 @@ unsafe fn hist_except(
     need: *const SiftCRollupNeedC,
     h: *mut SiftCHistDimC,
 ) -> Result<bool, SiftError> {
-    let mut x = MaybeUninit::<SiftCHistDimC>::zeroed();
-    // SAFETY: inspects schema column parent for `dim`.
-    let is_root =
-        dim >= SIFT_PAGG_CAL || unsafe { (*(*(*seg).schema).cols.add(dim as usize)).parent } < 0;
-    if is_root {
-        // SAFETY: reads exception cube for root/calendar dim.
-        let Some((_xl, blob, len)) = (unsafe { x_cube(seg, u)? }) else {
-            return Ok(false);
-        };
-        if len == 0 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut x = MaybeUninit::<SiftCHistDimC>::zeroed();
+        let is_root = dim >= SIFT_PAGG_CAL || (*(*(*seg).schema).cols.add(dim as usize)).parent < 0;
+        if is_root {
+            let Some((_xl, blob, len)) = x_cube(seg, u)? else {
+                return Ok(false);
+            };
+            if len == 0 {
+                return Ok(false);
+            }
+            let found = decode_dim_or_corrupt(seg, u, blob, len, mcxt, dim, need, x.as_mut_ptr())?;
+            return Ok(found > 0 && sift_rs_col_hist_subtract(h, x.as_ptr()));
+        }
+        let mut r = MaybeUninit::<SiftCRollupC>::zeroed();
+        let parent = c_int::from((*(*(*seg).schema).cols.add(dim as usize)).parent);
+        if !x_rollup(seg, u, parent, mcxt, r.as_mut_ptr())? {
             return Ok(false);
         }
-        // SAFETY: decodes exception dim histogram.
-        let found =
-            unsafe { decode_dim_or_corrupt(seg, u, blob, len, mcxt, dim, need, x.as_mut_ptr())? };
-        // SAFETY: subtracts exception histogram from `h`.
-        return Ok(found > 0 && unsafe { sift_rs_col_hist_subtract(h, x.as_ptr()) });
+        Ok(
+            sift_cpagg_rollup_dim((*seg).schema, r.as_ptr(), dim, mcxt, x.as_mut_ptr())
+                && sift_rs_col_hist_subtract(h, x.as_ptr()),
+        )
     }
-    let mut r = MaybeUninit::<SiftCRollupC>::zeroed();
-    // SAFETY: reads parent list id for child leaf `dim`.
-    let parent = unsafe { c_int::from((*(*(*seg).schema).cols.add(dim as usize)).parent) };
-    // SAFETY: decodes exception rollup and subtracts dim histogram.
-    if !unsafe { x_rollup(seg, u, parent, mcxt, r.as_mut_ptr())? } {
-        return Ok(false);
-    }
-    // SAFETY: projects exception rollup onto `dim` and subtracts from `h`.
-    Ok(unsafe {
-        sift_cpagg_rollup_dim((*seg).schema, r.as_ptr(), dim, mcxt, x.as_mut_ptr())
-            && sift_rs_col_hist_subtract(h, x.as_ptr())
-    })
 }
 
 unsafe fn seg_hist(
@@ -220,53 +212,52 @@ unsafe fn seg_hist(
     need: *const SiftCRollupNeedC,
     out: *mut SiftCHistDimC,
 ) -> Result<bool, SiftError> {
-    // SAFETY: checks whether `dim` belongs to a nested list.
-    let list = if dim >= SIFT_PAGG_CAL {
-        -1
-    } else {
-        unsafe { c_int::from((*(*(*seg).schema).cols.add(dim as usize)).parent) }
-    };
-    let mut len = 0u32;
-    let mut blob = ptr::null();
-    if !net {
-        if dim >= SIFT_PAGG_CAL {
-            // SAFETY: reads unit cube blob.
-            seg_try(seg, |eb| unsafe {
-                sift_rs_cseg_cube(seg, u, &mut len, &mut blob, eb)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let list = if dim >= SIFT_PAGG_CAL {
+            -1
+        } else {
+            c_int::from((*(*(*seg).schema).cols.add(dim as usize)).parent)
+        };
+        let mut len = 0u32;
+        let mut blob = ptr::null();
+        if !net {
+            if dim >= SIFT_PAGG_CAL {
+                seg_try(seg, |eb| sift_rs_cseg_cube(seg, u, &mut len, &mut blob, eb))?;
+            } else {
+                seg_try(seg, |eb| {
+                    crate::guard::run_ffi(eb, || {
+                        sift_rs_cseg_dim_cube(seg, u, dim, &mut len, &mut blob)
+                    })
+                })?;
+            }
+        } else if list < 0 {
+            seg_try(seg, |eb| {
+                crate::guard::run_ffi(eb, || sift_rs_cseg_net_blob(seg, u, 0, &mut len, &mut blob))
             })?;
         } else {
-            // SAFETY: reads unit dim cube blob.
-            seg_try(seg, |eb| unsafe {
-                crate::guard::run_ffi(eb, || {
-                    sift_rs_cseg_dim_cube(seg, u, dim, &mut len, &mut blob)
-                })
+            seg_try(seg, |eb| {
+                sift_rs_cseg_net_rollup(seg, u, list, &mut len, &mut blob, eb)
             })?;
         }
-    } else if list < 0 {
-        // SAFETY: reads net cube blob.
-        seg_try(seg, |eb| unsafe {
-            crate::guard::run_ffi(eb, || sift_rs_cseg_net_blob(seg, u, 0, &mut len, &mut blob))
-        })?;
-    } else {
-        // SAFETY: reads net list rollup blob.
-        seg_try(seg, |eb| unsafe {
-            sift_rs_cseg_net_rollup(seg, u, list, &mut len, &mut blob, eb)
-        })?;
+        if blob.is_null() {
+            return Ok(false);
+        }
+        if list < 0 {
+            return Ok(decode_dim_or_corrupt(seg, u, blob, len, mcxt, dim, need, out)? > 0);
+        }
+        let mut r = MaybeUninit::<SiftCRollupC>::zeroed();
+        if !sift_cpagg_rollup_decode((*seg).schema, blob, len, mcxt, r.as_mut_ptr()) {
+            return Err(corrupt_cube(seg, u));
+        }
+        Ok(sift_cpagg_rollup_dim(
+            (*seg).schema,
+            r.as_ptr(),
+            dim,
+            mcxt,
+            out,
+        ))
     }
-    if blob.is_null() {
-        return Ok(false);
-    }
-    if list < 0 {
-        // SAFETY: decodes dim histogram from cube blob.
-        return Ok(unsafe { decode_dim_or_corrupt(seg, u, blob, len, mcxt, dim, need, out)? } > 0);
-    }
-    let mut r = MaybeUninit::<SiftCRollupC>::zeroed();
-    // SAFETY: decodes list rollup and sums by `dim`.
-    if !unsafe { sift_cpagg_rollup_decode((*seg).schema, blob, len, mcxt, r.as_mut_ptr()) } {
-        return Err(corrupt_cube(seg, u));
-    }
-    // SAFETY: projects rollup onto `dim`.
-    Ok(unsafe { sift_cpagg_rollup_dim((*seg).schema, r.as_ptr(), dim, mcxt, out) })
 }
 
 /// Decodes a histogram dimension from `blob`, treating a negative result as corruption.
@@ -328,39 +319,35 @@ pub unsafe fn sift_rs_col_unit_agg(
     a: *mut SiftCAggC,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut seg_raw = ptr::null_mut();
-    let mut u = 0u32;
-    // SAFETY: checks super-unit case first.
-    if unsafe { sift_col_unit_super(unit, &mut seg_raw, &mut u) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut seg_raw = ptr::null_mut();
+        let mut u = 0u32;
+        if sift_col_unit_super(unit, &mut seg_raw, &mut u) {
+            let seg = seg_raw;
+            seg_try(seg, |eb| {
+                crate::guard::run_ffi(eb, || sift_rs_cseg_super_agg(seg, col, u, a, out))
+            })?;
+            return Ok(());
+        }
+        if (*unit).except >= 0 || !unit_preagg_ok(unit)? {
+            *out = false;
+            return Ok(());
+        }
+        let _ = sift_col_unit_stored(unit, &mut seg_raw, &mut u);
         let seg = seg_raw;
-        // SAFETY: reads super-unit agg.
-        seg_try(seg, |eb| unsafe {
-            crate::guard::run_ffi(eb, || sift_rs_cseg_super_agg(seg, col, u, a, out))
+        if sift_col_unit_net_dead(unit) != 0 {
+            seg_try(seg, |eb| {
+                crate::guard::run_ffi(eb, || sift_rs_cseg_net_agg(seg, col, u, a, out))
+            })?;
+            return Ok(());
+        }
+        seg_try(seg, |eb| {
+            crate::guard::run_ffi(eb, || sift_rs_cseg_agg(seg, col, u, a))
         })?;
-        return Ok(());
+        *out = ((*a).zflags & SIFT_COLZ_OVERFLOW) == 0;
+        Ok(())
     }
-    // SAFETY: checks exception flag and preagg eligibility.
-    if unsafe { (*unit).except >= 0 || !unit_preagg_ok(unit)? } {
-        *out = false;
-        return Ok(());
-    }
-    // SAFETY: retrieves stored segment and unit ordinal.
-    let _ = unsafe { sift_col_unit_stored(unit, &mut seg_raw, &mut u) };
-    let seg = seg_raw;
-    // SAFETY: checks net-dead path.
-    if unsafe { sift_col_unit_net_dead(unit) } != 0 {
-        seg_try(seg, |eb| unsafe {
-            crate::guard::run_ffi(eb, || sift_rs_cseg_net_agg(seg, col, u, a, out))
-        })?;
-        return Ok(());
-    }
-    // SAFETY: reads unit agg and checks overflow flag.
-    seg_try(seg, |eb| unsafe {
-        crate::guard::run_ffi(eb, || sift_rs_cseg_agg(seg, col, u, a))
-    })?;
-    // SAFETY: `a` and `out` are valid pointers.
-    unsafe { *out = ((*a).zflags & SIFT_COLZ_OVERFLOW) == 0 };
-    Ok(())
 }
 
 /// # Safety
@@ -372,41 +359,36 @@ pub unsafe fn col_unit_src_presence(
     p: *mut SiftSrcPresenceC,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut seg_raw = ptr::null_mut();
-    let mut u = 0u32;
-    // SAFETY: validates eligibility for presence read.
-    if unsafe {
-        sift_col_unit_super(unit, &mut seg_raw, &mut u)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut seg_raw = ptr::null_mut();
+        let mut u = 0u32;
+        if sift_col_unit_super(unit, &mut seg_raw, &mut u)
             || (*unit).except >= 0
             || sift_col_unit_net_dead(unit) != 0
-    } {
-        *out = false;
-        return Ok(());
-    }
-    let mut a = MaybeUninit::<SiftCAggC>::zeroed();
-    let mut agg_ok = false;
-    // SAFETY: verifies unit agg is usable.
-    unsafe { sift_rs_col_unit_agg(unit, col, a.as_mut_ptr(), &mut agg_ok) }?;
-    // SAFETY: checks stored segment.
-    if !agg_ok || !unsafe { sift_col_unit_stored(unit, &mut seg_raw, &mut u) } {
-        *out = false;
-        return Ok(());
-    }
-    let seg = seg_raw;
-    let mut cp = MaybeUninit::<SiftCPresenceC>::zeroed();
-    let mut has = false;
-    // SAFETY: switches into `mcxt` while reading presence arrays, then restores context.
-    let old = unsafe { sift_cpg_mcxt_switch(mcxt) };
-    let res = seg_try(seg, |eb| unsafe {
-        crate::guard::run_ffi(eb, || {
-            sift_rs_cseg_presence(seg, col, u, cp.as_mut_ptr(), &mut has)
-        })
-    });
-    // SAFETY: restores previous memory context.
-    let _ = unsafe { sift_cpg_mcxt_switch(old) };
-    res?;
-    // SAFETY: writes `SiftSrcPresenceC` and `out`.
-    unsafe {
+        {
+            *out = false;
+            return Ok(());
+        }
+        let mut a = MaybeUninit::<SiftCAggC>::zeroed();
+        let mut agg_ok = false;
+        sift_rs_col_unit_agg(unit, col, a.as_mut_ptr(), &mut agg_ok)?;
+        if !agg_ok || !sift_col_unit_stored(unit, &mut seg_raw, &mut u) {
+            *out = false;
+            return Ok(());
+        }
+        let seg = seg_raw;
+        let mut cp = MaybeUninit::<SiftCPresenceC>::zeroed();
+        let mut has = false;
+        let old = sift_cpg_mcxt_switch(mcxt);
+        let res = seg_try(seg, |eb| {
+            crate::guard::run_ffi(eb, || {
+                sift_rs_cseg_presence(seg, col, u, cp.as_mut_ptr(), &mut has)
+            })
+        });
+        let _ = sift_cpg_mcxt_switch(old);
+        res?;
+
         if has {
             let c = cp.assume_init();
             *p = SiftSrcPresenceC {
@@ -418,8 +400,9 @@ pub unsafe fn col_unit_src_presence(
             };
         }
         *out = has;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -430,33 +413,30 @@ pub unsafe fn sift_rs_col_unit_hll(
     blob: *mut *const u8,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    let mut seg_raw = ptr::null_mut();
-    let mut u = 0u32;
-    // SAFETY: checks net-dead, super-unit, and preagg eligibility.
-    if unsafe {
-        sift_col_unit_net_dead(unit) != 0
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut seg_raw = ptr::null_mut();
+        let mut u = 0u32;
+        if sift_col_unit_net_dead(unit) != 0
             || sift_col_unit_super(unit, &mut seg_raw, &mut u)
             || !unit_preagg_ok(unit)?
-    } {
-        // SAFETY: `out` is writable.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    // SAFETY: retrieves stored segment and unit ordinal.
-    let _ = unsafe { sift_col_unit_stored(unit, &mut seg_raw, &mut u) };
-    let seg = seg_raw;
-    let mut len = 0u32;
-    let mut b = ptr::null();
-    // SAFETY: reads unit HLL blob.
-    seg_try(seg, |eb| unsafe {
-        crate::guard::run_ffi(eb, || sift_rs_cseg_hll(seg, col, u, &mut len, &mut b))
-    })?;
-    // SAFETY: `blob` and `out` are writable.
-    unsafe {
+        {
+            *out = false;
+            return Ok(());
+        }
+        let _ = sift_col_unit_stored(unit, &mut seg_raw, &mut u);
+        let seg = seg_raw;
+        let mut len = 0u32;
+        let mut b = ptr::null();
+        seg_try(seg, |eb| {
+            crate::guard::run_ffi(eb, || sift_rs_cseg_hll(seg, col, u, &mut len, &mut b))
+        })?;
+
         *blob = b;
         *out = !b.is_null();
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -487,30 +467,27 @@ pub unsafe fn sift_rs_col_unit_except(
     leaf: c_int,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: resets exception leaf on unit.
-    unsafe { (*unit).except = -1 };
-    if leaf < 0 {
-        // SAFETY: `out` is writable.
-        unsafe { *out = true };
-        return Ok(());
-    }
-    // SAFETY: checks preagg eligibility and exception leaf match.
-    let mut keeps = false;
-    if unsafe { !unit_preagg_ok(unit)? } {
-        // SAFETY: `out` is writable.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    // SAFETY: checks whether unit keeps exception cube for `leaf`.
-    unsafe { sift_rs_col_unit_keeps_except(unit, leaf, &mut keeps) }?;
-    // SAFETY: updates unit exception leaf and output flag.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        (*unit).except = -1;
+        if leaf < 0 {
+            *out = true;
+            return Ok(());
+        }
+        let mut keeps = false;
+        if !unit_preagg_ok(unit)? {
+            *out = false;
+            return Ok(());
+        }
+        sift_rs_col_unit_keeps_except(unit, leaf, &mut keeps)?;
+
         if keeps {
             (*unit).except = leaf;
         }
         *out = keeps;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -524,32 +501,29 @@ pub unsafe fn sift_rs_col_unit_hist(
     dict: *mut SiftColDictC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    let mut seg_raw = ptr::null_mut();
-    let mut u = 0u32;
-    let (ok, seg) = if unsafe { sift_col_unit_super(unit, &mut seg_raw, &mut u) } {
-        let seg = seg_raw;
-        // SAFETY: reads super-unit histogram.
-        (unsafe { super_hist(seg, u, dim, mcxt, need, d)? }, seg)
-    } else if unsafe { !unit_preagg_ok(unit)? } {
-        (false, ptr::null_mut())
-    } else {
-        // SAFETY: retrieves stored segment and unit ordinal.
-        let _ = unsafe { sift_col_unit_stored(unit, &mut seg_raw, &mut u) };
-        let seg = seg_raw;
-        // SAFETY: reads unit histogram and applies exception subtraction if active.
-        let net = unsafe { sift_col_unit_net_dead(unit) } != 0;
-        let got = unsafe { seg_hist(seg, u, net, dim, mcxt, need, d)? }
-            && (unsafe { (*unit).except } < 0
-                || unsafe { hist_except(seg, u, dim, mcxt, need, d)? });
-        (got, seg)
-    };
-    if ok && !dict.is_null() && dim < SIFT_PAGG_CAL {
-        // SAFETY: attaches string dictionary view when `dim` is string-stored.
-        unsafe { attach_seg_dict_view(seg, dim, dict, false)? };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut seg_raw = ptr::null_mut();
+        let mut u = 0u32;
+        let (ok, seg) = if sift_col_unit_super(unit, &mut seg_raw, &mut u) {
+            let seg = seg_raw;
+            (super_hist(seg, u, dim, mcxt, need, d)?, seg)
+        } else if !unit_preagg_ok(unit)? {
+            (false, ptr::null_mut())
+        } else {
+            let _ = sift_col_unit_stored(unit, &mut seg_raw, &mut u);
+            let seg = seg_raw;
+            let net = sift_col_unit_net_dead(unit) != 0;
+            let got = seg_hist(seg, u, net, dim, mcxt, need, d)?
+                && ((*unit).except < 0 || hist_except(seg, u, dim, mcxt, need, d)?);
+            (got, seg)
+        };
+        if ok && !dict.is_null() && dim < SIFT_PAGG_CAL {
+            attach_seg_dict_view(seg, dim, dict, false)?;
+        }
+        *out = ok;
+        Ok(())
     }
-    // SAFETY: `out` is writable.
-    unsafe { *out = ok };
-    Ok(())
 }
 
 /// Attaches a segment dictionary view for `dim` when it is a string column.
@@ -559,24 +533,20 @@ unsafe fn attach_seg_dict_view(
     dict: *mut SiftColDictC,
     zero_if_non_str: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: checks whether `dim` is a string column and attaches dictionary view.
-    let is_str = unsafe { (*(*(*seg).schema).cols.add(dim as usize)).store } == SIFT_COLS_STR;
-    if is_str {
-        let mut cdict = ptr::null_mut();
-        // SAFETY: opens segment dictionary for `dim`.
-        seg_try(seg, |eb| unsafe {
-            sift_rs_cseg_dict(seg, dim, &mut cdict, eb)
-        })?;
-        // SAFETY: populates `dict` view.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let is_str = (*(*(*seg).schema).cols.add(dim as usize)).store == SIFT_COLS_STR;
+        if is_str {
+            let mut cdict = ptr::null_mut();
+            seg_try(seg, |eb| sift_rs_cseg_dict(seg, dim, &mut cdict, eb))?;
+
             let id = ((*seg).entry.seg_gen << 8) | (dim as u64);
             sift_cdict_view(cdict, id, dict);
+        } else if zero_if_non_str {
+            ptr::write_bytes(dict, 0, 1);
         }
-    } else if zero_if_non_str {
-        // SAFETY: zeroes non-string `dict`.
-        unsafe { ptr::write_bytes(dict, 0, 1) };
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -590,75 +560,69 @@ pub unsafe fn sift_rs_col_unit_rollup(
     dict: *mut SiftColDictC,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut seg_raw = ptr::null_mut();
-    let mut u = 0u32;
-    // SAFETY: checks super-unit and preagg eligibility.
-    if unsafe { sift_col_unit_super(unit, &mut seg_raw, &mut u) || !unit_preagg_ok(unit)? } {
-        *out = false;
-        return Ok(());
-    }
-    // SAFETY: retrieves stored segment and unit ordinal.
-    let _ = unsafe { sift_col_unit_stored(unit, &mut seg_raw, &mut u) };
-    let seg = seg_raw;
-    // SAFETY: checks net-dead count.
-    let net_dead = unsafe { sift_col_unit_net_dead(unit) };
-    let mut len = 0u32;
-    let mut blob = ptr::null();
-    if net_dead != 0 {
-        // SAFETY: reads net rollup blob.
-        seg_try(seg, |eb| unsafe {
-            sift_rs_cseg_net_rollup(seg, u, list, &mut len, &mut blob, eb)
-        })?;
-    } else {
-        // SAFETY: reads unit rollup blob.
-        seg_try(seg, |eb| unsafe {
-            crate::guard::run_ffi(eb, || {
-                sift_rs_cseg_rollup(seg, u, list, &mut len, &mut blob)
-            })
-        })?;
-    }
-    if blob.is_null() {
-        *out = false;
-        return Ok(());
-    }
-    // SAFETY: decodes rollup with optional need filter.
-    let eff_need = if unsafe { (*unit).except } >= 0 {
-        ptr::null()
-    } else {
-        need
-    };
-    if !unsafe { sift_cpagg_rollup_decode_need((*seg).schema, blob, len, mcxt, eff_need, r) }
-        || (*r).list != list
-    {
-        return Err(corrupt_cube(seg, u));
-    }
-    let ntuples = (*r).ntuples as usize;
-    let mut rows = 0u64;
-    for t in 0..ntuples {
-        // SAFETY: `t < ntuples`.
-        rows += u64::from(unsafe { *(*r).count.add(t) });
-    }
-    if list < 0 && rows != u64::from(unsafe { (*unit).nrows } - net_dead) {
-        return Err(corrupt_cube(seg, u));
-    }
-    if unsafe { (*unit).except } >= 0 {
-        let mut x = MaybeUninit::<SiftCRollupC>::zeroed();
-        // SAFETY: reads and subtracts exception rollup.
-        if !unsafe {
-            x_rollup(seg, u, list, mcxt, x.as_mut_ptr())?
-                && sift_rs_col_rollup_subtract(r, x.as_ptr())
-        } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut seg_raw = ptr::null_mut();
+        let mut u = 0u32;
+        if sift_col_unit_super(unit, &mut seg_raw, &mut u) || !unit_preagg_ok(unit)? {
             *out = false;
             return Ok(());
         }
+        let _ = sift_col_unit_stored(unit, &mut seg_raw, &mut u);
+        let seg = seg_raw;
+        let net_dead = sift_col_unit_net_dead(unit);
+        let mut len = 0u32;
+        let mut blob = ptr::null();
+        if net_dead != 0 {
+            seg_try(seg, |eb| {
+                sift_rs_cseg_net_rollup(seg, u, list, &mut len, &mut blob, eb)
+            })?;
+        } else {
+            seg_try(seg, |eb| {
+                crate::guard::run_ffi(eb, || {
+                    sift_rs_cseg_rollup(seg, u, list, &mut len, &mut blob)
+                })
+            })?;
+        }
+        if blob.is_null() {
+            *out = false;
+            return Ok(());
+        }
+        let eff_need = if (*unit).except >= 0 {
+            ptr::null()
+        } else {
+            need
+        };
+        if !sift_cpagg_rollup_decode_need((*seg).schema, blob, len, mcxt, eff_need, r)
+            || (*r).list != list
+        {
+            return Err(corrupt_cube(seg, u));
+        }
+        let ntuples = (*r).ntuples as usize;
+        let mut rows = 0u64;
+        for t in 0..ntuples {
+            rows += u64::from(*(*r).count.add(t));
+        }
+        if list < 0 && rows != u64::from((*unit).nrows - net_dead) {
+            return Err(corrupt_cube(seg, u));
+        }
+        if (*unit).except >= 0 {
+            let mut x = MaybeUninit::<SiftCRollupC>::zeroed();
+            if !(x_rollup(seg, u, list, mcxt, x.as_mut_ptr())?
+                && sift_rs_col_rollup_subtract(r, x.as_ptr()))
+            {
+                *out = false;
+                return Ok(());
+            }
+        }
+        let ndims = (*r).ndims as usize;
+        for j in 0..ndims {
+            let dleaf = c_int::from((*r).dim[j]);
+            attach_seg_dict_view(seg, dleaf, dict.add(j), true)?;
+        }
+        *out = true;
+        Ok(())
     }
-    let ndims = (*r).ndims as usize;
-    for j in 0..ndims {
-        let dleaf = c_int::from((*r).dim[j]);
-        unsafe { attach_seg_dict_view(seg, dleaf, dict.add(j), true)? };
-    }
-    *out = true;
-    Ok(())
 }
 
 /// # Safety

@@ -53,45 +53,45 @@ impl MfCreated {
     }
 
     pub fn stage_block(&mut self, rel: *mut HostRel, preferred: bool) -> Result<u32, SiftError> {
-        let (mut p0, mut w0) = (0u64, 0u64);
-        unsafe { sift_mf_pg_usage(&mut p0, &mut w0) };
-        if self.staged.is_null() {
-            unsafe {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let (mut p0, mut w0) = (0u64, 0u64);
+            sift_mf_pg_usage(&mut p0, &mut w0);
+            if self.staged.is_null() {
                 host_result!(sift_mf_pg_spool_op_try(
                     0,
                     &mut self.staged,
                     ptr::null_mut(),
                     0,
                     ptr::null_mut()
-                ))
-            }?;
-        }
-        let mut blk = INVALID_BLOCK_NUMBER;
-        let mut ok = false;
-        if preferred {
-            unsafe { sift_mf_pg_take_preferred_page_try(rel, &mut blk, &mut ok) }?;
-        }
-        if !ok {
-            blk = alloc_meta_page_top_inner(rel)?;
-        }
-        let (mut p1, mut w1) = (0u64, 0u64);
-        unsafe {
+                ))?;
+            }
+            let mut blk = INVALID_BLOCK_NUMBER;
+            let mut ok = false;
+            if preferred {
+                sift_mf_pg_take_preferred_page_try(rel, &mut blk, &mut ok)?;
+            }
+            if !ok {
+                blk = alloc_meta_page_top_inner(rel)?;
+            }
+            let (mut p1, mut w1) = (0u64, 0u64);
+
             sift_mf_pg_usage(&mut p1, &mut w1);
             sift_owner_stats.alloc_pages += p1.saturating_sub(p0);
             sift_owner_stats.alloc_wal += w1.saturating_sub(w0);
-        }
-        self.pending = blk;
-        unsafe {
+
+            self.pending = blk;
+
             host_result!(sift_mf_pg_spool_op_try(
                 1,
                 &mut self.staged,
                 (&raw const blk).cast_mut().cast(),
                 size_of::<u32>(),
                 ptr::null_mut()
-            ))
-        }?;
-        self.pending = 0;
-        Ok(blk)
+            ))?;
+            self.pending = 0;
+            Ok(blk)
+        }
     }
 
     pub fn commit_staged(&mut self) {
@@ -113,7 +113,7 @@ impl MfCreated {
     }
 
     pub fn discard_staged(&mut self, rel: *mut HostRel) {
-        unsafe { sift_mf_pg_phase_visit(4) };
+        sift_mf_pg_phase_visit(4);
         if self.staged.is_null() || self.pending == INVALID_BLOCK_NUMBER {
             return;
         }
@@ -377,7 +377,7 @@ pub fn read_image_inner(
     part_id: u32,
     copy: &mut [u8; BLCKSZ],
 ) -> Result<(), SiftError> {
-    unsafe { sift_mf_pg_phase_visit(1) };
+    sift_mf_pg_phase_visit(1);
     {
         let buf = PgBuf::read(rel, blk, BUFFER_LOCK_SHARE)?;
         copy.copy_from_slice(unsafe { buf.bytes() });

@@ -136,7 +136,7 @@ unsafe fn arm_col(t: &CTwoPlan, a: &CTwoArm, e: *const c_void) -> Result<*mut c_
     }
 }
 
-unsafe fn dim_var_in_plan(t: &CTwoPlan, varno: i32) -> Result<bool, SiftError> {
+fn dim_var_in_plan(t: &CTwoPlan, varno: i32) -> Result<bool, SiftError> {
     // SAFETY: checks `bms_is_member` across `t->dim[0..ndims]`.
     unsafe {
         for d in 0..(t.ndims as usize) {

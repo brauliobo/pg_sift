@@ -222,7 +222,7 @@ unsafe fn extract_part_dict_tables<'a>(
     out
 }
 
-unsafe fn copy_vec_to_host(bytes: &[u8]) -> *mut c_void {
+fn copy_vec_to_host(bytes: &[u8]) -> *mut c_void {
     if bytes.is_empty() {
         return ptr::null_mut();
     }
@@ -256,25 +256,24 @@ pub(crate) unsafe fn sift_preagg_apply_corrections(
     out_data: *mut *mut c_void,
     out_len: *mut u64,
 ) -> bool {
-    // SAFETY: checks `spec != NULL && spec->predicate == NIL` without throwing.
-    let group_leaf: c_int = unsafe {
-        let s = spec.cast::<super::api::abi::CPreaggIndexSpec>();
-        if s.is_null() || !(*s).predicate.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let group_leaf: c_int = {
+            let s = spec.cast::<super::api::abi::CPreaggIndexSpec>();
+            if s.is_null() || !(*s).predicate.is_null() {
+                return false;
+            }
+            (*s).group_leaf
+        };
+        if pa_data.is_null() || pa_len == 0 || corrs.is_null() {
             return false;
         }
-        (*s).group_leaf
-    };
-    if pa_data.is_null() || pa_len == 0 || corrs.is_null() {
-        return false;
-    }
-    // SAFETY: `corrs` is non-null and valid per caller contract.
-    let cr = unsafe { &*corrs };
-    if !cr.complete {
-        return false;
-    }
-    let mut ok = false;
-    // SAFETY: delegates to `sift_rs_preagg_apply_corrections` via `pg_rs_call`.
-    unsafe {
+        let cr = &*corrs;
+        if !cr.complete {
+            return false;
+        }
+        let mut ok = false;
+
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_apply_corrections(
                 pa_data.cast::<u8>(),
@@ -295,8 +294,9 @@ pub(crate) unsafe fn sift_preagg_apply_corrections(
                 &mut ok,
             )
         });
+
+        ok
     }
-    ok
 }
 
 /// Applies Format 2.4 row-delta corrections directly to a `PAG2` section
@@ -323,9 +323,9 @@ pub(crate) unsafe fn sift_rs_preagg_apply_corrections(
     out_len: *mut u64,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: output pointers and input slices are valid per caller contract.
-    let (pa_sl, corr_sl, pay_sl, flt_sl, od, ol, ok_p) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (pa_sl, corr_sl, pay_sl, flt_sl, od, ol, ok_p) = (
             opt_slice(pa_data, pa_len as usize),
             opt_slice(corrs, ncorrs as usize),
             opt_slice(payload, payload_bytes as usize),
@@ -333,35 +333,33 @@ pub(crate) unsafe fn sift_rs_preagg_apply_corrections(
             &mut *out_data,
             &mut *out_len,
             &mut *out_ok,
-        )
-    };
-    *od = ptr::null_mut();
-    *ol = 0;
-    *ok_p = false;
-    // SAFETY: `dicts` covers `ncols` nullable pointers.
-    let safe_dicts = unsafe { extract_dict_enc_tables(dicts, ncols.max(0) as usize) };
-    let safe_corrs: Vec<CorrRecord> = corr_sl.iter().map(CorrRecord::from).collect();
-    let safe_filters: Vec<CorrFilter> = flt_sl.iter().map(CorrFilter::from).collect();
-    if let Some(sec) = apply_corrections_section(
-        pa_sl,
-        group_leaf,
-        &safe_dicts,
-        ngranules,
-        by_granule,
-        &safe_corrs,
-        pay_sl,
-        &safe_filters,
-        format_24_ext_write_allowed(),
-    ) {
-        // SAFETY: active PG memory context.
-        let p = unsafe { copy_vec_to_host(&sec) };
-        if !p.is_null() {
-            *od = p;
-            *ol = sec.len() as u64;
-            *ok_p = true;
+        );
+        *od = ptr::null_mut();
+        *ol = 0;
+        *ok_p = false;
+        let safe_dicts = extract_dict_enc_tables(dicts, ncols.max(0) as usize);
+        let safe_corrs: Vec<CorrRecord> = corr_sl.iter().map(CorrRecord::from).collect();
+        let safe_filters: Vec<CorrFilter> = flt_sl.iter().map(CorrFilter::from).collect();
+        if let Some(sec) = apply_corrections_section(
+            pa_sl,
+            group_leaf,
+            &safe_dicts,
+            ngranules,
+            by_granule,
+            &safe_corrs,
+            pay_sl,
+            &safe_filters,
+            format_24_ext_write_allowed(),
+        ) {
+            let p = copy_vec_to_host(&sec);
+            if !p.is_null() {
+                *od = p;
+                *ol = sec.len() as u64;
+                *ok_p = true;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Performs exact signed patching `(prior + added - retired)` of contrib `PAG2` sections
@@ -379,44 +377,40 @@ pub(crate) unsafe fn sift_rs_preagg_contrib_patch_sections(
     out_data: &mut *mut c_void,
     out_len: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pointers and slices are valid per caller contract.
-    let (pr_ref, add_sl, ret_sl, od, ol) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (pr_ref, add_sl, ret_sl, od, ol) = (
             &*prior,
             opt_slice(added, nadded.max(0) as usize),
             opt_slice(retired, nretired.max(0) as usize),
             &mut *out_data,
             &mut *out_len,
-        )
-    };
-    *od = ptr::null_mut();
-    *ol = 0;
-    let to_part = |inp: &SiftContribPatchInputC| -> ContribPatchPart<'_> {
-        // SAFETY: `inp.sec_data` covers `inp.sec_len` bytes; `inp.dicts` covers `inp.ndicts`.
-        unsafe {
+        );
+        *od = ptr::null_mut();
+        *ol = 0;
+        let to_part = |inp: &SiftContribPatchInputC| -> ContribPatchPart<'_> {
             ContribPatchPart {
                 sec_bytes: opt_slice(inp.sec_data, inp.sec_len as usize),
                 dicts: extract_part_dict_tables(inp.dicts, inp.ndicts.max(0) as usize),
             }
+        };
+        let safe_prior = to_part(pr_ref);
+        let safe_added: Vec<ContribPatchPart<'_>> = add_sl.iter().map(to_part).collect();
+        let safe_retired: Vec<ContribPatchPart<'_>> = ret_sl.iter().map(to_part).collect();
+        if let Some(sec) = patch_contrib_sections(
+            &safe_prior,
+            &safe_added,
+            &safe_retired,
+            format_24_ext_write_allowed(),
+        ) {
+            let p = copy_vec_to_host(&sec);
+            if !p.is_null() {
+                *od = p;
+                *ol = sec.len() as u64;
+            }
         }
-    };
-    let safe_prior = to_part(pr_ref);
-    let safe_added: Vec<ContribPatchPart<'_>> = add_sl.iter().map(to_part).collect();
-    let safe_retired: Vec<ContribPatchPart<'_>> = ret_sl.iter().map(to_part).collect();
-    if let Some(sec) = patch_contrib_sections(
-        &safe_prior,
-        &safe_added,
-        &safe_retired,
-        format_24_ext_write_allowed(),
-    ) {
-        // SAFETY: active PG memory context.
-        let p = unsafe { copy_vec_to_host(&sec) };
-        if !p.is_null() {
-            *od = p;
-            *ol = sec.len() as u64;
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Folds or subtracts one AoS cell into another (`sift_preagg_cell_merge` / `sift_preagg_cell_subtract`).

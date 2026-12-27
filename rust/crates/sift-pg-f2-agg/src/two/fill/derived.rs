@@ -47,7 +47,7 @@ pub(super) fn two_part_bind_worse(a: &CTwoPartBind, b: &CTwoPartBind) -> bool {
 }
 
 #[inline]
-pub(crate) unsafe fn two_preagg_read_rel(pb: &CTwoPartBind, o: &CSiftF2GranOffer) -> *mut c_void {
+pub(crate) fn two_preagg_read_rel(pb: &CTwoPartBind, o: &CSiftF2GranOffer) -> *mut c_void {
     if !pb.derived.is_null() {
         // SAFETY: `pb.derived` checked non-null.
         unsafe { dlp_source(pb.derived) }
@@ -59,7 +59,7 @@ pub(crate) unsafe fn two_preagg_read_rel(pb: &CTwoPartBind, o: &CSiftF2GranOffer
     }
 }
 
-unsafe fn outputs_match(
+fn outputs_match(
     u: &CTwoUnRun,
     ext: &CSiftTwoExtPlan,
     o: &CSiftF2GranOffer,

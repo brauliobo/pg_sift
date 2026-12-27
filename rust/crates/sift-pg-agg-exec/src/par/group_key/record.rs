@@ -41,33 +41,31 @@ pub unsafe extern "C" fn pgk_batch_bytes(
     b: *const CSiftParGroupBatch,
     strbytes: *mut usize,
 ) -> u64 {
-    // SAFETY: `sp` is valid.
-    // SAFETY: `b` is valid.
-    let (s, batch) = unsafe { (&*sp, &*b) };
-    let base_rec = if s.strs != 0 {
-        8 * (u64::from(s.nk) + u64::from(s.nsum))
-    } else {
-        // SAFETY: `sp` is valid.
-        u64::from(unsafe { pgk_word_rec_size(sp, false) })
-    };
-    let mut bytes = u64::from(batch.n) * base_rec;
-    let mut sb = 0usize;
-    for j in 0..s.nk as usize {
-        if !is_str(s, j) {
-            continue;
-        }
-        // SAFETY: `batch.str_cols[j]` points to `batch.n` `CSiftStrRef`s.
-        let col = unsafe { slice::from_raw_parts(batch.str_vals[j], batch.n as usize) };
-        for sr in col {
-            bytes += u64::from(pad8(sr.len));
-            if sr.len != SIFT_STR_NULL {
-                sb += sr.len as usize;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (s, batch) = (&*sp, &*b);
+        let base_rec = if s.strs != 0 {
+            8 * (u64::from(s.nk) + u64::from(s.nsum))
+        } else {
+            u64::from(pgk_word_rec_size(sp, false))
+        };
+        let mut bytes = u64::from(batch.n) * base_rec;
+        let mut sb = 0usize;
+        for j in 0..s.nk as usize {
+            if !is_str(s, j) {
+                continue;
+            }
+            let col = slice::from_raw_parts(batch.str_vals[j], batch.n as usize);
+            for sr in col {
+                bytes += u64::from(pad8(sr.len));
+                if sr.len != SIFT_STR_NULL {
+                    sb += sr.len as usize;
+                }
             }
         }
+        *strbytes = sb;
+        bytes
     }
-    // SAFETY: `strbytes` is writable.
-    unsafe { *strbytes = sb };
-    bytes
 }
 
 #[inline]
@@ -93,17 +91,16 @@ unsafe fn put_words(
     partial: bool,
     r: &CSiftParGroupRow,
 ) -> bool {
-    // SAFETY: `sp` is valid.
-    let words = (unsafe { pgk_word_rec_size(sp, partial) } / 8) as usize;
-    // SAFETY: reserves `8 * words` bytes in partition `part`.
-    let dst = unsafe { radix_reserve_local(o, part, (8 * words) as u32) }.cast::<u64>();
-    if dst.is_null() {
-        return false;
-    }
-    let nk = sp.nk as usize;
-    let nsum = sp.nsum as usize;
-    // SAFETY: writes key words, optional count, sums, and zero padding.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let words = (pgk_word_rec_size(sp, partial) / 8) as usize;
+        let dst = radix_reserve_local(o, part, (8 * words) as u32).cast::<u64>();
+        if dst.is_null() {
+            return false;
+        }
+        let nk = sp.nk as usize;
+        let nsum = sp.nsum as usize;
+
         ptr::copy_nonoverlapping(r.key.as_ptr(), dst, nk);
         let mut i = nk;
         if partial {
@@ -118,8 +115,9 @@ unsafe fn put_words(
             *dst.add(i) = 0;
             i += 1;
         }
+
+        true
     }
-    true
 }
 
 unsafe fn put_mixed(
@@ -130,31 +128,31 @@ unsafe fn put_mixed(
     r: &CSiftParGroupRow,
     h32: &[u32; 32],
 ) -> bool {
-    let mut size = 8u64 * (u64::from(sp.nk) + u64::from(sp.nsum) + u64::from(partial));
-    for j in 0..sp.nk as usize {
-        if is_str(sp, j) {
-            size += u64::from(pad8(r.str_vals[j].len));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut size = 8u64 * (u64::from(sp.nk) + u64::from(sp.nsum) + u64::from(partial));
+        for j in 0..sp.nk as usize {
+            if is_str(sp, j) {
+                size += u64::from(pad8(r.str_vals[j].len));
+            }
         }
-    }
-    if size > u64::from(u32::MAX) {
-        return false;
-    }
-    // SAFETY: reserves `size` bytes in partition `part`.
-    let mut q = unsafe { radix_reserve_local(o, part, size as u32) };
-    if q.is_null() {
-        return false;
-    }
-    for (j, &hv) in h32.iter().enumerate().take(sp.nk as usize) {
-        let text = is_str(sp, j);
-        let t = r.str_vals[j];
-        let body = if text { pad8(t.len) as usize } else { 0 };
-        let hdr = if text {
-            (u64::from(t.len) << 32) | u64::from(hv)
-        } else {
-            r.key[j]
-        };
-        // SAFETY: writes 8-byte header and optional padded string body.
-        unsafe {
+        if size > u64::from(u32::MAX) {
+            return false;
+        }
+        let mut q = radix_reserve_local(o, part, size as u32);
+        if q.is_null() {
+            return false;
+        }
+        for (j, &hv) in h32.iter().enumerate().take(sp.nk as usize) {
+            let text = is_str(sp, j);
+            let t = r.str_vals[j];
+            let body = if text { pad8(t.len) as usize } else { 0 };
+            let hdr = if text {
+                (u64::from(t.len) << 32) | u64::from(hv)
+            } else {
+                r.key[j]
+            };
+
             ptr::copy_nonoverlapping(hdr.to_ne_bytes().as_ptr(), q, 8);
             q = q.add(8);
             if body > 0 {
@@ -164,20 +162,16 @@ unsafe fn put_mixed(
                 q = q.add(body);
             }
         }
-    }
-    if partial {
-        // SAFETY: writes count word.
-        unsafe {
+        if partial {
             ptr::copy_nonoverlapping(r.count.to_ne_bytes().as_ptr(), q, 8);
             q = q.add(8);
         }
+        let sum_bytes = (sp.nsum as usize) * size_of::<u64>();
+        if sum_bytes > 0 {
+            ptr::copy_nonoverlapping(r.sum.as_ptr().cast::<u8>(), q, sum_bytes);
+        }
+        true
     }
-    let sum_bytes = (sp.nsum as usize) * size_of::<u64>();
-    if sum_bytes > 0 {
-        // SAFETY: writes sum words.
-        unsafe { ptr::copy_nonoverlapping(r.sum.as_ptr().cast::<u8>(), q, sum_bytes) };
-    }
-    true
 }
 
 /// Writes row `r` to its hash partition in `SiftRadixOut` `o` (`pgk_put`).
@@ -191,40 +185,36 @@ pub unsafe extern "C" fn pgk_put(
     partial: bool,
     r: *const CSiftParGroupRow,
 ) -> bool {
-    // SAFETY: `c` is valid.
-    // SAFETY: `sp` is valid.
-    // SAFETY: `r` is valid.
-    let (t, spec, row) = unsafe { (&*c, &*sp, &*r) };
-    let mut h32 = [0u32; 32];
-    let h = if spec.strs == 0 {
-        // SAFETY: hashes integer key words.
-        unsafe { cmp_key_hash_local(t, row.key.as_ptr()) }
-    } else {
-        let mut acc = 0u64;
-        for (j, hslot) in h32.iter_mut().enumerate().take(spec.nk as usize) {
-            let text = is_str(spec, j);
-            let x = if !text {
-                row.key[j]
-            } else if row.str_vals[j].len == SIFT_STR_NULL {
-                0
-            } else {
-                // SAFETY: hashes string key `j`.
-                unsafe { cmp_str_hash(row.str_vals[j].p, row.str_vals[j].len) }
-            };
-            if text {
-                *hslot = cmp_h32(x);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (t, spec, row) = (&*c, &*sp, &*r);
+        let mut h32 = [0u32; 32];
+        let h = if spec.strs == 0 {
+            cmp_key_hash_local(t, row.key.as_ptr())
+        } else {
+            let mut acc = 0u64;
+            for (j, hslot) in h32.iter_mut().enumerate().take(spec.nk as usize) {
+                let text = is_str(spec, j);
+                let x = if !text {
+                    row.key[j]
+                } else if row.str_vals[j].len == SIFT_STR_NULL {
+                    0
+                } else {
+                    cmp_str_hash(row.str_vals[j].p, row.str_vals[j].len)
+                };
+                if text {
+                    *hslot = cmp_h32(x);
+                }
+                acc = if spec.nk == 1 { x } else { hash1(x ^ acc) };
             }
-            acc = if spec.nk == 1 { x } else { hash1(x ^ acc) };
+            acc
+        };
+        let part = (h >> (64 - SIFT_RADIX_BITS)) as u32;
+        if spec.strs != 0 {
+            put_mixed(o, part, spec, partial, row, &h32)
+        } else {
+            put_words(o, part, spec, partial, row)
         }
-        acc
-    };
-    let part = (h >> (64 - SIFT_RADIX_BITS)) as u32;
-    if spec.strs != 0 {
-        // SAFETY: writes mixed record to `o`.
-        unsafe { put_mixed(o, part, spec, partial, row, &h32) }
-    } else {
-        // SAFETY: writes word record to `o`.
-        unsafe { put_words(o, part, spec, partial, row) }
     }
 }
 
@@ -239,16 +229,15 @@ pub unsafe extern "C" fn pgk_put_to(
     partial: bool,
     r: *const CSiftParGroupRow,
 ) -> bool {
-    // SAFETY: `sp` is valid.
-    // SAFETY: `r` is valid.
-    let (spec, row) = unsafe { (&*sp, &*r) };
-    let h32 = [0u32; 32];
-    if spec.strs != 0 {
-        // SAFETY: writes mixed record to `part`.
-        unsafe { put_mixed(o, part, spec, partial, row, &h32) }
-    } else {
-        // SAFETY: writes word record to `part`.
-        unsafe { put_words(o, part, spec, partial, row) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (spec, row) = (&*sp, &*r);
+        let h32 = [0u32; 32];
+        if spec.strs != 0 {
+            put_mixed(o, part, spec, partial, row, &h32)
+        } else {
+            put_words(o, part, spec, partial, row)
+        }
     }
 }
 
@@ -263,54 +252,46 @@ pub unsafe extern "C" fn pgk_parse(
     r: *mut CSiftParGroupRow,
     h32: *mut u32,
 ) -> u32 {
-    // SAFETY: `sp` is valid.
-    // SAFETY: `r` is valid.
-    let (spec, row) = unsafe { (&*sp, &mut *r) };
-    let mut q = b;
-    for j in 0..spec.nk as usize {
-        let mut x_b = [0u8; 8];
-        // SAFETY: reads 8 bytes at `q`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (spec, row) = (&*sp, &mut *r);
+        let mut q = b;
+        for j in 0..spec.nk as usize {
+            let mut x_b = [0u8; 8];
+
             ptr::copy_nonoverlapping(q, x_b.as_mut_ptr(), 8);
             q = q.add(8);
+
+            let x = u64::from_ne_bytes(x_b);
+            if !is_str(spec, j) {
+                row.key[j] = x;
+            } else {
+                let len = (x >> 32) as u32;
+                row.str_vals[j] = CSiftStrRef { p: q, len };
+                *h32.add(j) = x as u32;
+                q = q.add(pad8(len) as usize);
+            }
         }
-        let x = u64::from_ne_bytes(x_b);
-        if !is_str(spec, j) {
-            row.key[j] = x;
-        } else {
-            let len = (x >> 32) as u32;
-            row.str_vals[j] = CSiftStrRef { p: q, len };
-            // SAFETY: `h32` has room for `spec.nk` entries.
-            unsafe { *h32.add(j) = x as u32 };
-            // SAFETY: advances past padded string payload.
-            q = unsafe { q.add(pad8(len) as usize) };
+        row.count = 1;
+        if partial {
+            let mut cnt_b = [0u8; 8];
+            ptr::copy_nonoverlapping(q, cnt_b.as_mut_ptr(), 8);
+            row.count = u64::from_ne_bytes(cnt_b);
         }
-    }
-    row.count = 1;
-    if partial {
-        let mut cnt_b = [0u8; 8];
-        // SAFETY: reads count word.
-        unsafe { ptr::copy_nonoverlapping(q, cnt_b.as_mut_ptr(), 8) };
-        row.count = u64::from_ne_bytes(cnt_b);
-    }
-    let sum_bytes = (spec.nsum as usize) * size_of::<u64>();
-    if sum_bytes > 0 {
-        // SAFETY: copies sum words after optional count word.
-        unsafe {
+        let sum_bytes = (spec.nsum as usize) * size_of::<u64>();
+        if sum_bytes > 0 {
             ptr::copy_nonoverlapping(
                 q.add(if partial { 8 } else { 0 }),
                 row.sum.as_mut_ptr().cast::<u8>(),
                 sum_bytes,
             );
         }
-    }
-    if spec.strs != 0 {
-        // SAFETY: `q >= b` within same record buffer.
-        let diff = (unsafe { q.offset_from(b) }) as u32;
-        diff + 8 * (u32::from(partial) + spec.nsum as u32)
-    } else {
-        // SAFETY: `sp` is valid.
-        unsafe { pgk_word_rec_size(sp, partial) }
+        if spec.strs != 0 {
+            let diff = (q.offset_from(b)) as u32;
+            diff + 8 * (u32::from(partial) + spec.nsum as u32)
+        } else {
+            pgk_word_rec_size(sp, partial)
+        }
     }
 }
 
@@ -323,71 +304,59 @@ pub unsafe extern "C" fn pgk_cmp(
     a: CSiftParGroupKey,
     b: CSiftParGroupKey,
 ) -> c_int {
-    // SAFETY: `sp` is valid.
-    let s = unsafe { &*sp };
-    let nkeys = (i32::from(s.nk) - i32::from(s.has_knulls)) as usize;
-    let anulls = if s.has_knulls {
-        // SAFETY: `a.word[nkeys]` holds null bitmask.
-        unsafe { *a.word.add(nkeys) }
-    } else {
-        0
-    };
-    let bnulls = if s.has_knulls {
-        // SAFETY: `b.word[nkeys]` holds null bitmask.
-        unsafe { *b.word.add(nkeys) }
-    } else {
-        0
-    };
-    for j in 0..nkeys {
-        let ord = if !is_str(s, j) {
-            let na = ((anulls >> j) & 1) != 0;
-            let nb = ((bnulls >> j) & 1) != 0;
-            if na || nb {
-                if na == nb {
-                    Ordering::Equal
-                } else if na == s.str_nulls_last {
-                    Ordering::Greater
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*sp;
+        let nkeys = (i32::from(s.nk) - i32::from(s.has_knulls)) as usize;
+        let anulls = if s.has_knulls { *a.word.add(nkeys) } else { 0 };
+        let bnulls = if s.has_knulls { *b.word.add(nkeys) } else { 0 };
+        for j in 0..nkeys {
+            let ord = if !is_str(s, j) {
+                let na = ((anulls >> j) & 1) != 0;
+                let nb = ((bnulls >> j) & 1) != 0;
+                if na || nb {
+                    if na == nb {
+                        Ordering::Equal
+                    } else if na == s.str_nulls_last {
+                        Ordering::Greater
+                    } else {
+                        Ordering::Less
+                    }
                 } else {
-                    Ordering::Less
+                    (*a.word.add(j)).cmp(&*b.word.add(j))
                 }
             } else {
-                // SAFETY: reads key word `j` from `a` and `b`.
-                unsafe { (*a.word.add(j)).cmp(&*b.word.add(j)) }
-            }
-        } else {
-            // SAFETY: reads `SiftStrRef` `j` from `a` and `b`.
-            let (x, y) = unsafe { (*a.str_vals.add(j), *b.str_vals.add(j)) };
-            if x.len == SIFT_STR_NULL || y.len == SIFT_STR_NULL {
-                if x.len == y.len {
-                    Ordering::Equal
-                } else if (x.len == SIFT_STR_NULL) == s.str_nulls_last {
-                    Ordering::Greater
+                let (x, y) = (*a.str_vals.add(j), *b.str_vals.add(j));
+                if x.len == SIFT_STR_NULL || y.len == SIFT_STR_NULL {
+                    if x.len == y.len {
+                        Ordering::Equal
+                    } else if (x.len == SIFT_STR_NULL) == s.str_nulls_last {
+                        Ordering::Greater
+                    } else {
+                        Ordering::Less
+                    }
                 } else {
-                    Ordering::Less
+                    let xb = if x.len == 0 {
+                        &[]
+                    } else {
+                        slice::from_raw_parts(x.p, x.len as usize)
+                    };
+                    let yb = if y.len == 0 {
+                        &[]
+                    } else {
+                        slice::from_raw_parts(y.p, y.len as usize)
+                    };
+                    xb.cmp(yb)
                 }
-            } else {
-                let xb = if x.len == 0 {
-                    &[]
-                } else {
-                    // SAFETY: `x.p` has `x.len` readable bytes.
-                    unsafe { slice::from_raw_parts(x.p, x.len as usize) }
-                };
-                let yb = if y.len == 0 {
-                    &[]
-                } else {
-                    // SAFETY: `y.p` has `y.len` readable bytes.
-                    unsafe { slice::from_raw_parts(y.p, y.len as usize) }
-                };
-                xb.cmp(yb)
-            }
-        };
-        if ord != Ordering::Equal {
-            return match ord {
-                Ordering::Less => -1,
-                Ordering::Greater => 1,
-                Ordering::Equal => 0,
             };
+            if ord != Ordering::Equal {
+                return match ord {
+                    Ordering::Less => -1,
+                    Ordering::Greater => 1,
+                    Ordering::Equal => 0,
+                };
+            }
         }
+        0
     }
-    0
 }

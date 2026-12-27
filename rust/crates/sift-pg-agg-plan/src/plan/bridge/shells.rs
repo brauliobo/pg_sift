@@ -167,21 +167,21 @@ pub unsafe fn gj_bits_open(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = planner_pg::GjBitsOpen::default();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut a = planner_pg::GjBitsOpen::default();
 
-    a.arg0 = cx.cast();
-    let st = unsafe { a.call(err) };
-    if !out.is_null() {
-        // SAFETY: `out` is writable.
-        unsafe {
+        a.arg0 = cx.cast();
+        let st = a.call(err);
+        if !out.is_null() {
             *out = if st.is_ok() {
                 a.value0 as usize as *mut c_void
             } else {
                 ptr::null_mut()
-            }
-        };
+            };
+        }
+        st
     }
-    st
 }
 
 pub unsafe fn gj_bits_get(
@@ -342,62 +342,57 @@ pub unsafe extern "C" fn sift_asof_probe(
     ts: i64,
     ts_null: bool,
 ) -> CSiftAsofHit {
-    let mut hit = CSiftAsofHit::default();
-    crate::plan::bridge::pg_common::pg_call(|| {
-        // SAFETY: `s` and `&mut hit` are valid.
-        let act = unsafe { sift_rs_asof_probe_begin(s, key, key_null, ts, ts_null, &mut hit) };
-        if act == SIFT_ASOF_ACT_ERR_FACT_ORDER {
-            return Err(err_internal(
-                "asof join: the fact rows are not in the order of (k, ts); use sift_asof_match_arrays",
-            ));
-        }
-        if act == SIFT_ASOF_ACT_DONE {
-            return Ok(());
-        }
-        loop {
-            let mut retain_tag = 0u64;
-            // SAFETY: `s`, `&mut hit`, and `&mut retain_tag` are valid.
-            let step = unsafe { sift_rs_asof_probe_step(s, key, ts, &mut hit, &mut retain_tag) };
-            if step == SIFT_ASOF_ACT_DONE {
-                return Ok(());
-            }
-            if step == SIFT_ASOF_ACT_ERR_DIM_ORDER {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut hit = CSiftAsofHit::default();
+        crate::plan::bridge::pg_common::pg_call(|| {
+            let act = sift_rs_asof_probe_begin(s, key, key_null, ts, ts_null, &mut hit);
+            if act == SIFT_ASOF_ACT_ERR_FACT_ORDER {
                 return Err(err_internal(
-                    "asof join: the dim rows are not in the order of (k, ts)",
+                    "asof join: the fact rows are not in the order of (k, ts); use sift_asof_match_arrays",
                 ));
             }
-            if step == SIFT_ASOF_ACT_NEED_RETAIN {
-                let mut a = planner_pg::SiftAsofRetain::default();
+            if act == SIFT_ASOF_ACT_DONE {
+                return Ok(());
+            }
+            loop {
+                let mut retain_tag = 0u64;
+                let step = sift_rs_asof_probe_step(s, key, ts, &mut hit, &mut retain_tag);
+                if step == SIFT_ASOF_ACT_DONE {
+                    return Ok(());
+                }
+                if step == SIFT_ASOF_ACT_ERR_DIM_ORDER {
+                    return Err(err_internal(
+                        "asof join: the dim rows are not in the order of (k, ts)",
+                    ));
+                }
+                if step == SIFT_ASOF_ACT_NEED_RETAIN {
+                    let mut a = planner_pg::SiftAsofRetain::default();
 
-                // SAFETY: `s` is valid.
-                unsafe {
                     a.arg0 = (*s).retain.cast_mut();
                     a.arg1 = (*s).ctx;
-                }
-                a.value0 = retain_tag;
-                a.execute()?;
-                continue;
-            }
-            let mut a = planner_pg::SiftAsofNext::default();
 
-            // SAFETY: `s` is valid.
-            unsafe {
+                    a.value0 = retain_tag;
+                    a.execute()?;
+                    continue;
+                }
+                let mut a = planner_pg::SiftAsofNext::default();
+
                 a.arg0 = (*s).next.cast_mut();
                 a.arg1 = (*s).ctx;
                 a.arg2 = (&raw mut (*s).b).cast();
-            }
-            a.execute()?;
-            // SAFETY: `s` is valid.
-            unsafe {
+
+                a.execute()?;
+
                 if a.value0 == 0 {
                     (*s).eof = true;
                     (*s).b.n = 0;
                 }
                 (*s).pos = 0;
             }
-        }
-    });
-    hit
+        });
+        hit
+    }
 }
 
 pub unsafe extern "C" fn sift_asof_close(s: *mut CSiftAsofStream) {
@@ -415,11 +410,10 @@ pub unsafe extern "C" fn sift_star_dim_finish(d: *mut CSiftStarDim) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_dim_free(d: *mut CSiftStarDim) {
-    // SAFETY: `d` is valid.
-    let lazy = unsafe { (*d).lazy };
-    if !lazy.is_null() {
-        // SAFETY: no Drop locals live across `pg_rs_call`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let lazy = (*d).lazy;
+        if !lazy.is_null() {
             pg_rs_call(ptr::null_mut(), |eb| {
                 let mut a = planner_pg::StarLazyClose::default();
 
@@ -428,9 +422,8 @@ pub unsafe extern "C" fn sift_star_dim_free(d: *mut CSiftStarDim) {
             });
             (*d).lazy = ptr::null_mut();
         }
+        sift_rs_star_dim_free_buffers(d);
     }
-    // SAFETY: `d` is valid.
-    unsafe { sift_rs_star_dim_free_buffers(d) };
 }
 
 #[unsafe(no_mangle)]
@@ -439,11 +432,11 @@ pub unsafe extern "C" fn sift_star_probe(
     p: *const CSiftStarProbe,
     match_out: *mut u32,
 ) -> u32 {
-    // SAFETY: `d` is valid.
-    if !unsafe { (*d).lazy }.is_null() {
-        let mut n = 0u32;
-        // SAFETY: no Drop locals live across `pg_rs_call`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !(*d).lazy.is_null() {
+            let mut n = 0u32;
+
             pg_rs_call(ptr::null_mut(), |eb| {
                 let mut a = planner_pg::StarLazyProbe::default();
 
@@ -456,11 +449,11 @@ pub unsafe extern "C" fn sift_star_probe(
                 }
                 st
             });
+
+            return n;
         }
-        return n;
+        sift_rs_star_probe(d, p, match_out)
     }
-    // SAFETY: `d`, `p`, `match_out` are valid.
-    unsafe { sift_rs_star_probe(d, p, match_out) }
 }
 
 pub unsafe fn extract_xdim_meta(
@@ -516,10 +509,10 @@ pub unsafe fn collect_xdim_meta(
 }
 
 pub unsafe extern "C" fn sift_star_intersect_empty(in_p: *const CSiftStarIntersectIn) -> bool {
-    // SAFETY: `in_p` is valid.
-    let (ndims, meta, has_found) = unsafe { collect_xdim_meta(in_p) };
-    // SAFETY: `in_p` fields are valid for `ndims`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (ndims, meta, has_found) = collect_xdim_meta(in_p);
+
         let inp = &*in_p;
         sift_rs_star_intersect_empty(
             ndims,
@@ -544,18 +537,15 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
     key: *mut c_int,
     push: *mut CSiftStarPush,
 ) -> c_int {
-    let mut count = 0;
-    crate::plan::bridge::pg_common::pg_call(|| {
-        // SAFETY: `in_p` is valid.
-        let (ndims, meta, has_found) = unsafe { collect_xdim_meta(in_p) };
-        // SAFETY: `CSiftStarIntersectOut` is POD.
-        let mut raw: [CSiftStarIntersectOut; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS] =
-            unsafe { core::mem::zeroed() };
-        // SAFETY: `in_p` is valid.
-        let inp = unsafe { &*in_p };
-        // SAFETY: buffers are properly sized.
-        let nraw = unsafe {
-            sift_rs_star_intersect_pushes(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut count = 0;
+        crate::plan::bridge::pg_common::pg_call(|| {
+            let (ndims, meta, has_found) = collect_xdim_meta(in_p);
+            let mut raw: [CSiftStarIntersectOut; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS] =
+                core::mem::zeroed();
+            let inp = &*in_p;
+            let nraw = sift_rs_star_intersect_pushes(
                 ndims,
                 meta.as_ptr(),
                 inp.dim,
@@ -566,38 +556,34 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
                 src,
                 fit,
                 raw.as_mut_ptr(),
-            )
-        };
-        let mut n = 0usize;
-        for item in raw.iter().take(nraw.max(0) as usize) {
-            let di = item.dim_idx as usize;
-            let k = item.key_idx as usize;
-            // SAFETY: `di < ndims`.
-            let xd = unsafe { &(*inp.x).dim[di] };
-            // SAFETY: `di < ndims`.
-            let dm = unsafe { inp.dim.add(di) };
-            let mut out_p = item.push;
-            if fit {
-                let mut a = planner_pg::FitPush::default();
-                a.variant = if item.used { 4 } else { 5 };
-                a.number1 = item.key_idx as i64;
-                a.arg0 = (xd as *const CSiftAggXDim).cast_mut().cast();
-                a.arg1 = dm.cast_mut().cast();
-                if item.used {
-                    a.arg2 = (&raw const item.push).cast_mut().cast();
-                    a.arg3 = (&raw mut out_p).cast();
-                } else {
-                    a.arg2 = (&raw mut out_p).cast();
-                }
-                a.execute()?;
-                if a.value0 == 0 {
+            );
+            let mut n = 0usize;
+            for item in raw.iter().take(nraw.max(0) as usize) {
+                let di = item.dim_idx as usize;
+                let k = item.key_idx as usize;
+                let xd = &(*inp.x).dim[di];
+                let dm = inp.dim.add(di);
+                let mut out_p = item.push;
+                if fit {
+                    let mut a = planner_pg::FitPush::default();
+                    a.variant = if item.used { 4 } else { 5 };
+                    a.number1 = item.key_idx as i64;
+                    a.arg0 = (xd as *const CSiftAggXDim).cast_mut().cast();
+                    a.arg1 = dm.cast_mut().cast();
+                    if item.used {
+                        a.arg2 = (&raw const item.push).cast_mut().cast();
+                        a.arg3 = (&raw mut out_p).cast();
+                    } else {
+                        a.arg2 = (&raw mut out_p).cast();
+                    }
+                    a.execute()?;
+                    if a.value0 == 0 {
+                        continue;
+                    }
+                } else if out_p.kind == SSP_NONE {
                     continue;
                 }
-            } else if out_p.kind == SSP_NONE {
-                continue;
-            }
-            // SAFETY: caller provides output arrays of sufficient size.
-            unsafe {
+
                 *slot.add(n) = if src == SAGG_SRC_ATTR {
                     xd.fatt[k]
                 } else {
@@ -609,13 +595,14 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
                 *dim.add(n) = dm;
                 *key.add(n) = item.key_idx;
                 *push.add(n) = out_p;
+
+                n += 1;
             }
-            n += 1;
-        }
-        count = n as c_int;
-        Ok(())
-    });
-    count
+            count = n as c_int;
+            Ok(())
+        });
+        count
+    }
 }
 
 pub use crate::plan::bridge::shells_spill::*;

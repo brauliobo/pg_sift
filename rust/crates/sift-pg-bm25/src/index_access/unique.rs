@@ -282,7 +282,7 @@ fn scan_candidates(
     seen: Option<&DirSnapshotInfo>,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(Vec<u64>, DirSnapshotInfo), SiftError> {
-    unsafe { bm25a_phase_visit(VISIT_UNIQUE_CANDIDATES) };
+    bm25a_phase_visit(VISIT_UNIQUE_CANDIDATES);
     let mut term = [0u8; SIFT_UNIQUE_TERM_BYTES];
     unsafe { sift_bm25_unique_term(key, term.as_mut_ptr().cast::<c_char>()) };
     let hash = unsafe {
@@ -300,10 +300,10 @@ fn scan_candidates(
 
     let res = (|| {
         let nsegs = meta.nsegs.max(0) as usize;
-        let budget = (unsafe { bm25a_work_mem_kb() }.max(0) as usize) * 1024;
+        let budget = (bm25a_work_mem_kb().max(0) as usize) * 1024;
         if let Some(s) = seen {
             if s.version != meta.version {
-                unsafe { bm25a_phase_visit(VISIT_UNIQUE_SEEN_GENS) };
+                bm25a_phase_visit(VISIT_UNIQUE_SEEN_GENS);
             }
         }
         if !p.segcx.is_null() && (!p.segs_valid || p.dir_version != meta.version) {
@@ -639,11 +639,11 @@ impl UniqueBuilder {
         self.finished = true;
         let mut p = Prober::open(self.heap, self.index, ptr::null_mut())?;
         let row = Prober::open(self.heap, self.index, ptr::null_mut())?;
-        unsafe { bm25a_mem_sample() };
+        bm25a_mem_sample();
         let got = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
             bm25a_unique_tsort_perform_try(self.desc, self.sort, output, eb)
         })?;
-        unsafe { bm25a_mem_sample() };
+        bm25a_mem_sample();
 
         let res = (|| {
             let mut same: Vec<u64> = Vec::new();

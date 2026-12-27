@@ -139,33 +139,31 @@ unsafe fn table_entry_at<T: Copy>(
     copy_if_direct: bool,
     err: *mut SiftErrBuf,
 ) -> Result<*const T, SiftStatus> {
-    if idx >= count {
-        return Err(set_err(
-            err,
-            SiftStatus::ErrCorruptOtherData,
-            "corrupt scope object: index out of range",
-        ));
-    }
-    if !table.is_null() {
-        // SAFETY: `idx < count`.
-        let p = unsafe { table.add(idx as usize) };
-        if copy_if_direct && !scratch.is_null() {
-            // SAFETY: `scratch` is valid writable storage for `T`.
-            unsafe { *scratch = *p };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if idx >= count {
+            return Err(set_err(
+                err,
+                SiftStatus::ErrCorruptOtherData,
+                "corrupt scope object: index out of range",
+            ));
         }
-        return Ok(p);
-    }
-    // SAFETY: reads `T` entry from section.
-    crate::check_status(unsafe {
-        sift_f2a_bytes_read(
+        if !table.is_null() {
+            let p = table.add(idx as usize);
+            if copy_if_direct && !scratch.is_null() {
+                *scratch = *p;
+            }
+            return Ok(p);
+        }
+        crate::check_status(sift_f2a_bytes_read(
             ptr::from_ref(sec),
             base_off + u64::from(idx) * (size_of::<T>() as u64),
             size_of::<T>() as u64,
             scratch.cast::<c_void>(),
             err,
-        )
-    })?;
-    Ok(scratch.cast_const())
+        ))?;
+        Ok(scratch.cast_const())
+    }
 }
 
 unsafe fn root_at(
@@ -291,10 +289,10 @@ pub unsafe fn sift_rs_f2a_scope_l0_cube_off(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `m` and `slice` are valid.
-    let (mr, sr) = unsafe { (&*m, &*slice) };
-    // SAFETY: resolves 32/64-bit L0 cube offset.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (mr, sr) = (&*m, &*slice);
+
         resolve_off64(
             &mr.l0,
             mr.slices_off,
@@ -319,10 +317,10 @@ pub unsafe fn sift_rs_f2a_scope_l1_base(
     out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `m` and `n` are valid.
-    let (mr, nr) = unsafe { (&*m, &*n) };
-    // SAFETY: resolves 32/64-bit L1 base offset.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (mr, nr) = (&*m, &*n);
+
         resolve_off64(
             &mr.l1,
             mr.nodes_off,
@@ -372,45 +370,42 @@ unsafe fn footer_read(
     has_hi: Option<&mut bool>,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    if s.len < 16 {
-        return Ok(false);
-    }
-    let mut f = [0u32; 2];
-    // SAFETY: reads footer pair.
-    crate::check_status(unsafe {
-        sift_f2a_bytes_read(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.len < 16 {
+            return Ok(false);
+        }
+        let mut f = [0u32; 2];
+        crate::check_status(sift_f2a_bytes_read(
             ptr::from_ref(s),
             s.len - 16,
             8,
             f.as_mut_ptr().cast::<c_void>(),
             err,
-        )
-    })?;
-    // SAFETY: reads pool length.
-    crate::check_status(unsafe {
-        sift_f2a_bytes_read(
+        ))?;
+        crate::check_status(sift_f2a_bytes_read(
             ptr::from_ref(s),
             s.len - 8,
             8,
             ptr::from_mut(pool).cast::<c_void>(),
             err,
-        )
-    })?;
-    *count = f[0];
-    let hi = (f[1] & SIFT_SEC_FOOTER_OFF64) != 0;
-    let extra = if hi { u64::from(f[0]) * 4 } else { 0 };
-    let need = u64::from(f[0])
-        .saturating_mul(rec_size)
-        .saturating_add(extra)
-        .saturating_add(16);
-    if need > s.len || *pool > s.len {
-        return Ok(false);
+        ))?;
+        *count = f[0];
+        let hi = (f[1] & SIFT_SEC_FOOTER_OFF64) != 0;
+        let extra = if hi { u64::from(f[0]) * 4 } else { 0 };
+        let need = u64::from(f[0])
+            .saturating_mul(rec_size)
+            .saturating_add(extra)
+            .saturating_add(16);
+        if need > s.len || *pool > s.len {
+            return Ok(false);
+        }
+        *recs_off = s.len - 16 - extra - u64::from(f[0]) * rec_size;
+        if let Some(h) = has_hi {
+            *h = hi;
+        }
+        Ok(*recs_off >= *pool)
     }
-    *recs_off = s.len - 16 - extra - u64::from(f[0]) * rec_size;
-    if let Some(h) = has_hi {
-        *h = hi;
-    }
-    Ok(*recs_off >= *pool)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -497,7 +492,7 @@ pub(crate) unsafe fn sift_scope_null_filter_leaf(m: *const SiftScopeMetaC) -> i3
 ///
 /// # Safety
 /// `m` must be valid.
-pub(crate) unsafe fn sift_scope_serves_null_filter(m: &SiftScopeMetaC, is_null_leaf: i32) -> bool {
+pub(crate) fn sift_scope_serves_null_filter(m: &SiftScopeMetaC, is_null_leaf: i32) -> bool {
     let mr = &*m;
     // SAFETY: `m` is valid.
     let nfl = unsafe { sift_scope_null_filter_leaf(m) };
@@ -558,70 +553,61 @@ unsafe fn topk_unpack(
     lz4: bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    m.topk_stored = m.topk.len;
-    if !lz4 {
-        return Ok(true);
-    }
-    // SAFETY: checks LZ4 codec availability.
-    if m.topk.len <= 4 || !unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) } {
-        return Ok(false);
-    }
-    let mut raw_len = 0u32;
-    // SAFETY: reads raw_len header.
-    crate::check_status(unsafe {
-        sift_f2a_bytes_read(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        m.topk_stored = m.topk.len;
+        if !lz4 {
+            return Ok(true);
+        }
+        if m.topk.len <= 4 || !sift_host_colz_available(SIFT_CC_ALG_LZ4) {
+            return Ok(false);
+        }
+        let mut raw_len = 0u32;
+        crate::check_status(sift_f2a_bytes_read(
             ptr::from_ref(&m.topk),
             0,
             4,
             ptr::from_mut(&mut raw_len).cast::<c_void>(),
             err,
-        )
-    })?;
-    let clen = m.topk.len - 4;
-    let max_raw = u64::from(m.hdr.nkeys)
-        * u64::from(m.ntopk_rings)
-        * SIFT_SCOPE_TOPK_CAP as u64
-        * (size_of::<SiftScopeTopKEntryWideC>() as u64);
-    if u64::from(raw_len) <= clen || u64::from(raw_len) / 255 > clen || u64::from(raw_len) > max_raw
-    {
-        return Ok(false);
-    }
-    // SAFETY: ensures LZ4 codec is loaded.
-    crate::check_status(unsafe { sift_f2a_colz_require_lz4(c"scope topk".as_ptr(), err) })?;
-    // SAFETY: allocates unpacked ring buffer in current context.
-    let raw = unsafe { palloc(raw_len as usize, false) }.cast::<c_char>();
-    let mut owned = ptr::null_mut();
-    let mut view = ptr::null();
-    // SAFETY: views compressed ring bytes.
-    let st =
-        unsafe { sift_f2a_bytes_view(ptr::from_ref(&m.topk), 4, clen, &mut owned, &mut view, err) };
-    if !st.is_ok() {
-        // SAFETY: frees raw buffer.
-        unsafe { pfree(raw) };
-        return Err(st);
-    }
-    let mut dec_eb = SiftErrBuf::zeroed();
-    // SAFETY: LZ4 decompresses into `raw`.
-    let dec_st = unsafe {
-        sift_host_lz4_decompress(
+        ))?;
+        let clen = m.topk.len - 4;
+        let max_raw = u64::from(m.hdr.nkeys)
+            * u64::from(m.ntopk_rings)
+            * SIFT_SCOPE_TOPK_CAP as u64
+            * (size_of::<SiftScopeTopKEntryWideC>() as u64);
+        if u64::from(raw_len) <= clen
+            || u64::from(raw_len) / 255 > clen
+            || u64::from(raw_len) > max_raw
+        {
+            return Ok(false);
+        }
+        crate::check_status(sift_f2a_colz_require_lz4(c"scope topk".as_ptr(), err))?;
+        let raw = palloc(raw_len as usize, false).cast::<c_char>();
+        let mut owned = ptr::null_mut();
+        let mut view = ptr::null();
+        let st = sift_f2a_bytes_view(ptr::from_ref(&m.topk), 4, clen, &mut owned, &mut view, err);
+        if !st.is_ok() {
+            pfree(raw);
+            return Err(st);
+        }
+        let mut dec_eb = SiftErrBuf::zeroed();
+        let dec_st = sift_host_lz4_decompress(
             view.cast::<u8>(),
             clen as usize,
             raw.cast::<u8>(),
             raw_len as usize,
             &mut dec_eb,
-        )
-    };
-    // SAFETY: frees temporary view copy if allocated.
-    unsafe { pfree(owned) };
-    if !dec_st.is_ok() {
-        // SAFETY: frees raw buffer on failure.
-        unsafe { pfree(raw) };
-        return Ok(false);
+        );
+        pfree(owned);
+        if !dec_st.is_ok() {
+            pfree(raw);
+            return Ok(false);
+        }
+        m.topk_raw = raw;
+        m.topk.p = raw.cast_const();
+        m.topk.len = u64::from(raw_len);
+        Ok(true)
     }
-    m.topk_raw = raw;
-    m.topk.p = raw.cast_const();
-    m.topk.len = u64::from(raw_len);
-    Ok(true)
 }
 
 /// FFI entrypoint for `sift_scope_meta_trim`.
@@ -649,56 +635,50 @@ pub unsafe fn sift_rs_f2a_scope_meta_close(
     m: *mut SiftScopeMetaC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `m` is valid.
-    let mr = unsafe { &mut *m };
-    if !mr.delta_overlay.is_null() {
-        // SAFETY: recursively closes delta overlay.
-        let st = unsafe { sift_rs_f2a_scope_meta_close(mr.delta_overlay, err) };
-        mr.delta_overlay = ptr::null_mut();
-        crate::try_status!(st);
-    }
-    // SAFETY: invokes optional close callback.
-    let close_cb = |cb: *const c_void, arg: *mut c_void| -> SiftStatus {
-        if !cb.is_null() && !arg.is_null() {
-            // SAFETY: calls C cleanup callback inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2a_call_void_cb(cb, arg, err) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mr = &mut *m;
+        if !mr.delta_overlay.is_null() {
+            let st = sift_rs_f2a_scope_meta_close(mr.delta_overlay, err);
+            mr.delta_overlay = ptr::null_mut();
+            crate::try_status!(st);
+        }
+        let close_cb = |cb: *const c_void, arg: *mut c_void| -> SiftStatus {
+            if !cb.is_null() && !arg.is_null() {
+                sift_f2a_call_void_cb(cb, arg, err)
+            } else {
+                SiftStatus::Ok
+            }
+        };
+        crate::try_status!(close_cb(mr.hot_unpin, mr.hot_pin));
+        crate::try_status!(close_cb(mr.chunk_close, mr.chunk_reader));
+        if !mr.owner.is_null() {
+            sift_f2a_mcxt_delete(mr.owner);
         } else {
-            SiftStatus::Ok
-        }
-    };
-    crate::try_status!(close_cb(mr.hot_unpin, mr.hot_pin));
-    crate::try_status!(close_cb(mr.chunk_close, mr.chunk_reader));
-    if !mr.owner.is_null() {
-        // SAFETY: deletes owning memory context.
-        unsafe { sift_f2a_mcxt_delete(mr.owner) };
-    } else {
-        if !mr.delta_buf.is_null() {
-            // SAFETY: frees delta buffer.
-            unsafe { pfree(mr.delta_buf) };
-        }
-        if mr.topk.read == sift_f2a_topk_read_blocks_fn() {
-            if !mr.topk_cx.is_null() {
-                // SAFETY: deletes topk cache context.
-                unsafe { sift_f2a_mcxt_delete(mr.topk_cx) };
+            if !mr.delta_buf.is_null() {
+                pfree(mr.delta_buf);
             }
-            if !mr.topk.arg.is_null() {
-                // SAFETY: frees topk blocks state.
-                unsafe { pfree(mr.topk.arg) };
+            if mr.topk.read == sift_f2a_topk_read_blocks_fn() {
+                if !mr.topk_cx.is_null() {
+                    sift_f2a_mcxt_delete(mr.topk_cx);
+                }
+                if !mr.topk.arg.is_null() {
+                    pfree(mr.topk.arg);
+                }
+            } else if !mr.topk_raw.is_null() {
+                pfree(mr.topk_raw);
             }
-        } else if !mr.topk_raw.is_null() {
-            // SAFETY: frees unpacked topk buffer.
-            unsafe { pfree(mr.topk_raw) };
         }
+        mr.hot_pin = ptr::null_mut();
+        mr.chunk_reader = ptr::null_mut();
+        mr.topk.arg = ptr::null_mut();
+        mr.topk_raw = ptr::null_mut();
+        mr.delta_buf = ptr::null_mut();
+        mr.hot_unpin = ptr::null();
+        mr.chunk_close = ptr::null();
+        mr.owner = ptr::null_mut();
+        mr.topk_cx = ptr::null_mut();
+        mr.topk.read = ptr::null();
+        SiftStatus::Ok
     }
-    mr.hot_pin = ptr::null_mut();
-    mr.chunk_reader = ptr::null_mut();
-    mr.topk.arg = ptr::null_mut();
-    mr.topk_raw = ptr::null_mut();
-    mr.delta_buf = ptr::null_mut();
-    mr.hot_unpin = ptr::null();
-    mr.chunk_close = ptr::null();
-    mr.owner = ptr::null_mut();
-    mr.topk_cx = ptr::null_mut();
-    mr.topk.read = ptr::null();
-    SiftStatus::Ok
 }

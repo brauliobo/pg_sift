@@ -21,8 +21,7 @@ pub fn sift_nan_init() {
         for k in 0..limit {
             let mut want_bits = 0u64;
             // SAFETY: `nan_probe_add` wraps PG fmgr calls in `PG_TRY`.
-            let sum_bits =
-                unsafe { nan_probe_add(op as c_int, (k & 2) != 0, (k & 1) != 0, &mut want_bits) };
+            let sum_bits = nan_probe_add(op as c_int, (k & 2) != 0, (k & 1) != 0, &mut want_bits);
             if sum_bits == want_bits {
                 mask |= 1u8 << k;
             }

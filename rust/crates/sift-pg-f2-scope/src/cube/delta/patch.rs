@@ -15,63 +15,52 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
     has_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut local = SiftScopeDeltaStatsC::default();
-    let st_ptr = if st_in.is_null() { &mut local } else { st_in };
-    let mut have = false;
-    // SAFETY: reads live object cube.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scope_object_cube_live(m, r, q, e, out, st_ptr, &mut have, err)
-    });
-    // SAFETY: `st_ptr` is valid.
-    if unsafe { (*st_ptr).aborted } {
-        // SAFETY: `has_out` is valid.
-        unsafe { *has_out = false };
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `r` and `q` are valid.
-    let (rr, qr) = unsafe { (&*r, &*q) };
-    let mut added = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-    let mut has_added = false;
-    // SAFETY: fetches added cube for snapshot.
-    let st = unsafe {
-        sift_f2a_ent_added_cube(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut local = SiftScopeDeltaStatsC::default();
+        let st_ptr = if st_in.is_null() { &mut local } else { st_in };
+        let mut have = false;
+        crate::try_status!(sift_rs_f2a_scope_object_cube_live(
+            m, r, q, e, out, st_ptr, &mut have, err
+        ));
+        if (*st_ptr).aborted {
+            *has_out = false;
+            return SiftStatus::Ok;
+        }
+        let (rr, qr) = (&*r, &*q);
+        let mut added = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let mut has_added = false;
+        let st = sift_f2a_ent_added_cube(
             e,
             rr.scope_key,
             span_month(qr.month),
             added.as_mut_ptr(),
             &mut has_added,
             err,
-        )
-    };
-    if !st.is_ok() {
-        if have {
-            // SAFETY: frees `out`.
-            unsafe { sift_scube_free(out) };
-        }
-        return st;
-    }
-    if !has_added {
-        // SAFETY: `has_out` is valid.
-        unsafe { *has_out = have };
-        return SiftStatus::Ok;
-    }
-    if have {
-        // SAFETY: merges `added` into `out` and frees `added`.
-        let st = unsafe { scube_merge_inner(out, added.as_ptr(), ptr::null(), err) };
-        // SAFETY: frees `added`.
-        unsafe { sift_scube_free(added.as_mut_ptr()) };
+        );
         if !st.is_ok() {
-            // SAFETY: frees `out`.
-            unsafe { sift_scube_free(out) };
+            if have {
+                sift_scube_free(out);
+            }
             return st;
         }
-    } else {
-        // SAFETY: moves `added` into `out`.
-        unsafe { *out = added.assume_init() };
+        if !has_added {
+            *has_out = have;
+            return SiftStatus::Ok;
+        }
+        if have {
+            let st = scube_merge_inner(out, added.as_ptr(), ptr::null(), err);
+            sift_scube_free(added.as_mut_ptr());
+            if !st.is_ok() {
+                sift_scube_free(out);
+                return st;
+            }
+        } else {
+            *out = added.assume_init();
+        }
+        *has_out = true;
+        SiftStatus::Ok
     }
-    // SAFETY: `has_out` is valid.
-    unsafe { *has_out = true };
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_scope_months_live`.
@@ -86,68 +75,66 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `m` and `r` are valid.
-    let (mr, rr) = unsafe { (&*m, &*r) };
-    let mut nm = 0u32;
-    // SAFETY: gets monthmap bucket count.
-    crate::try_status!(unsafe { sift_rs_f2a_scope_monthmap_nmonths(m, r, &mut nm, err) });
-    let mut more = ptr::null();
-    let mut nmore = 0u32;
-    // SAFETY: queries `e->added_months`.
-    crate::try_status!(unsafe {
-        sift_f2a_ent_added_months(e, rr.scope_key, &mut more, &mut nmore, err)
-    });
-    let mut excl_m = ptr::null_mut();
-    let mut nexcl = 0u32;
-    if (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && mr.excl.len > 0 {
-        let mut ord = u32::MAX;
-        // SAFETY: finds root ordinal.
-        crate::try_status!(unsafe { sift_rs_f2a_scope_root_ordinal(m, r, &mut ord, err) });
-        if ord != u32::MAX {
-            // SAFETY: reads excl months.
-            crate::try_status!(unsafe {
-                sift_rs_f2a_scope_excl_months(m, ord, &mut excl_m, &mut nexcl, err)
-            });
-        }
-    }
-    let mut bk = vec![SiftScopeMonthBucketC::default(); (nm as usize).max(1)];
-    if nm > 0 {
-        let mut got = 0u32;
-        // SAFETY: reads monthmap buckets.
-        let st =
-            unsafe { sift_rs_f2a_scope_monthmap_buckets(m, r, bk.as_mut_ptr(), nm, &mut got, err) };
-        if !st.is_ok() {
-            // SAFETY: frees `excl_m`.
-            unsafe { pfree(excl_m) };
-            return st;
-        }
-    }
-    let total = (nm + nmore + nexcl) as usize;
-    let mut v = Vec::with_capacity(total);
-    for b in &bk[..nm as usize] {
-        v.push(b.month_id);
-    }
-    if nmore > 0 && !more.is_null() {
-        // SAFETY: `more` has `nmore` entries.
-        v.extend_from_slice(unsafe { core::slice::from_raw_parts(more, nmore as usize) });
-    }
-    if nexcl > 0 && !excl_m.is_null() {
-        // SAFETY: `excl_m` has `nexcl` entries.
-        v.extend_from_slice(unsafe { core::slice::from_raw_parts(excl_m, nexcl as usize) });
-    }
-    // SAFETY: frees `excl_m`.
-    unsafe { pfree(excl_m) };
-    v.sort_unstable();
-    v.dedup();
-    // SAFETY: allocates PG-owned `int32` output array.
-    let out_p = unsafe { palloc(v.len().max(1) * size_of::<i32>(), false) }.cast::<i32>();
-    unsafe { sift_pg_base::guard::write_slice(out_p, v.as_ref()) };
-    // SAFETY: writes outputs.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (mr, rr) = (&*m, &*r);
+        let mut nm = 0u32;
+        crate::try_status!(sift_rs_f2a_scope_monthmap_nmonths(m, r, &mut nm, err));
+        let mut more = ptr::null();
+        let mut nmore = 0u32;
+        crate::try_status!(sift_f2a_ent_added_months(
+            e,
+            rr.scope_key,
+            &mut more,
+            &mut nmore,
+            err
+        ));
+        let mut excl_m = ptr::null_mut();
+        let mut nexcl = 0u32;
+        if (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && mr.excl.len > 0 {
+            let mut ord = u32::MAX;
+            crate::try_status!(sift_rs_f2a_scope_root_ordinal(m, r, &mut ord, err));
+            if ord != u32::MAX {
+                crate::try_status!(sift_rs_f2a_scope_excl_months(
+                    m,
+                    ord,
+                    &mut excl_m,
+                    &mut nexcl,
+                    err
+                ));
+            }
+        }
+        let mut bk = vec![SiftScopeMonthBucketC::default(); (nm as usize).max(1)];
+        if nm > 0 {
+            let mut got = 0u32;
+            let st = sift_rs_f2a_scope_monthmap_buckets(m, r, bk.as_mut_ptr(), nm, &mut got, err);
+            if !st.is_ok() {
+                pfree(excl_m);
+                return st;
+            }
+        }
+        let total = (nm + nmore + nexcl) as usize;
+        let mut v = Vec::with_capacity(total);
+        for b in &bk[..nm as usize] {
+            v.push(b.month_id);
+        }
+        if nmore > 0 && !more.is_null() {
+            v.extend_from_slice(core::slice::from_raw_parts(more, nmore as usize));
+        }
+        if nexcl > 0 && !excl_m.is_null() {
+            v.extend_from_slice(core::slice::from_raw_parts(excl_m, nexcl as usize));
+        }
+        pfree(excl_m);
+        v.sort_unstable();
+        v.dedup();
+        let out_p = palloc(v.len().max(1) * size_of::<i32>(), false).cast::<i32>();
+        sift_pg_base::guard::write_slice(out_p, v.as_ref());
+
         *months = out_p;
         *n_out = v.len() as u32;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_scope_cube_patch`.
@@ -166,78 +153,72 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
     rc_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if nadded + nremoved > SIFT_SCOPE_PATCH_MEMBERS {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope patch: more changed members than the fast path takes",
-        );
-    }
-    // SAFETY: `q` is valid.
-    let qr = unsafe { &*q };
-    let add_s = if nadded > 0 {
-        // SAFETY: `added` has `nadded` entries.
-        unsafe { core::slice::from_raw_parts(added, nadded as usize) }
-    } else {
-        &[]
-    };
-    let rem_s = if nremoved > 0 {
-        // SAFETY: `removed` has `nremoved` entries.
-        unsafe { core::slice::from_raw_parts(removed, nremoved as usize) }
-    } else {
-        &[]
-    };
-    let mut all = Vec::with_capacity(add_s.len() + rem_s.len());
-    all.extend_from_slice(add_s);
-    all.extend_from_slice(rem_s);
-    all.sort_unstable();
-    all.dedup();
-    let n = all.len();
-    // SAFETY: fetches member cubes for `all`.
-    let (cubes, has) = match unsafe { fetch_member_cubes(e, &all, span_month(qr.month), err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let mut rc = SIFT_PATCH_OK;
-    let mut status = SiftStatus::Ok;
-    for &rm in rem_s {
-        if rc != SIFT_PATCH_OK {
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if nadded + nremoved > SIFT_SCOPE_PATCH_MEMBERS {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope patch: more changed members than the fast path takes",
+            );
         }
-        let at = all.partition_point(|&v| v < rm);
-        if at < n && has[at] {
-            let mut ok = false;
-            // SAFETY: subtracts removed member cube.
-            let st =
-                unsafe { sift_rs_f2a_scope_cube_take_out(acc, cubes.add(at), q, &mut ok, err) };
-            if !st.is_ok() {
-                status = st;
+        let qr = &*q;
+        let add_s = if nadded > 0 {
+            core::slice::from_raw_parts(added, nadded as usize)
+        } else {
+            &[]
+        };
+        let rem_s = if nremoved > 0 {
+            core::slice::from_raw_parts(removed, nremoved as usize)
+        } else {
+            &[]
+        };
+        let mut all = Vec::with_capacity(add_s.len() + rem_s.len());
+        all.extend_from_slice(add_s);
+        all.extend_from_slice(rem_s);
+        all.sort_unstable();
+        all.dedup();
+        let n = all.len();
+        let (cubes, has) = match fetch_member_cubes(e, &all, span_month(qr.month), err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        let mut rc = SIFT_PATCH_OK;
+        let mut status = SiftStatus::Ok;
+        for &rm in rem_s {
+            if rc != SIFT_PATCH_OK {
                 break;
             }
-            if !ok {
-                rc = SIFT_PATCH_RESCAN;
-            }
-        }
-    }
-    if status.is_ok() && rc == SIFT_PATCH_OK {
-        for &ad in add_s {
-            let at = all.partition_point(|&v| v < ad);
+            let at = all.partition_point(|&v| v < rm);
             if at < n && has[at] {
-                // SAFETY: merges added member cube.
-                let st = unsafe { scube_merge_inner(acc, cubes.add(at), ptr::null(), err) };
+                let mut ok = false;
+                let st = sift_rs_f2a_scope_cube_take_out(acc, cubes.add(at), q, &mut ok, err);
                 if !st.is_ok() {
                     status = st;
                     break;
                 }
+                if !ok {
+                    rc = SIFT_PATCH_RESCAN;
+                }
             }
         }
+        if status.is_ok() && rc == SIFT_PATCH_OK {
+            for &ad in add_s {
+                let at = all.partition_point(|&v| v < ad);
+                if at < n && has[at] {
+                    let st = scube_merge_inner(acc, cubes.add(at), ptr::null(), err);
+                    if !st.is_ok() {
+                        status = st;
+                        break;
+                    }
+                }
+            }
+        }
+        free_member_cubes(cubes, &has, n);
+        crate::try_status!(status);
+        *rc_out = rc;
+        SiftStatus::Ok
     }
-    // SAFETY: frees member cubes and buffer.
-    unsafe { free_member_cubes(cubes, &has, n) };
-    crate::try_status!(status);
-    // SAFETY: `rc_out` is valid.
-    unsafe { *rc_out = rc };
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn fetch_member_cubes(
@@ -246,15 +227,14 @@ pub(crate) unsafe fn fetch_member_cubes(
     month: SiftScopeSpanC,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut SiftScopeCubeAccC, Vec<bool>), SiftStatus> {
-    let n = ids.len();
-    // SAFETY: allocates cubes buffer in PG context (avoids large stack frame).
-    let cubes = unsafe { palloc(n.max(1) * size_of::<SiftScopeCubeAccC>(), false) }
-        .cast::<SiftScopeCubeAccC>();
-    let mut has = vec![false; n.max(1)];
-    if n > 0 {
-        // SAFETY: fetches member cubes in one pass.
-        let st = unsafe {
-            sift_f2a_ent_member_cubes(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = ids.len();
+        let cubes =
+            palloc(n.max(1) * size_of::<SiftScopeCubeAccC>(), false).cast::<SiftScopeCubeAccC>();
+        let mut has = vec![false; n.max(1)];
+        if n > 0 {
+            let st = sift_f2a_ent_member_cubes(
                 e,
                 ids.as_ptr(),
                 n as u32,
@@ -262,15 +242,14 @@ pub(crate) unsafe fn fetch_member_cubes(
                 cubes,
                 has.as_mut_ptr(),
                 err,
-            )
-        };
-        if !st.is_ok() {
-            // SAFETY: frees temporary cubes buffer.
-            unsafe { pfree(cubes) };
-            return Err(st);
+            );
+            if !st.is_ok() {
+                pfree(cubes);
+                return Err(st);
+            }
         }
+        Ok((cubes, has))
     }
-    Ok((cubes, has))
 }
 
 unsafe fn free_member_cubes(cubes: *mut SiftScopeCubeAccC, has: &[bool], n: usize) {

@@ -22,41 +22,39 @@ pub(crate) unsafe fn tier_curl_parse_hdr_raw(
     retry_after_s: *mut c_long,
     r: *mut CSiftCurlReq,
 ) {
-    // SAFETY: `line` holds `len` readable bytes; `r` is non-null.
-    let (bytes, req) = unsafe { (opt_slice(line.cast::<u8>(), len), &mut *r) };
-    let text = core::str::from_utf8(bytes).unwrap_or("");
-    match curl_parse_header_line(text, req.has_content_range, req.etag.len()) {
-        CurlHeaderAction::None => {}
-        CurlHeaderAction::HttpStatus(st) => {
-            // SAFETY: `hdr_status` is writable.
-            unsafe { hdr_status.write(c_long::try_from(st).unwrap_or(0)) };
-            req.has_content_range = false;
-            req.bad_content_range = false;
-            req.cr_start = 0;
-            req.cr_end = 0;
-            req.cr_total = u64::MAX;
-        }
-        CurlHeaderAction::ContentLength(cl) => {
-            req.content_length = cl;
-        }
-        CurlHeaderAction::ContentRangeOk { start, end, total } => {
-            req.cr_start = start;
-            req.cr_end = end;
-            req.cr_total = total;
-            req.has_content_range = true;
-        }
-        CurlHeaderAction::ContentRangeBad => {
-            req.bad_content_range = true;
-        }
-        CurlHeaderAction::RetryAfterSecs(secs) => {
-            // SAFETY: `retry_after_s` is writable.
-            unsafe { retry_after_s.write(c_long::try_from(secs).unwrap_or(0)) };
-        }
-        CurlHeaderAction::Etag(tag) => {
-            let tb = tag.as_bytes();
-            let n = tb.len().min(req.etag.len().saturating_sub(1));
-            // SAFETY: writes into fixed `req.etag` array.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (bytes, req) = (opt_slice(line.cast::<u8>(), len), &mut *r);
+        let text = core::str::from_utf8(bytes).unwrap_or("");
+        match curl_parse_header_line(text, req.has_content_range, req.etag.len()) {
+            CurlHeaderAction::None => {}
+            CurlHeaderAction::HttpStatus(st) => {
+                hdr_status.write(c_long::try_from(st).unwrap_or(0));
+                req.has_content_range = false;
+                req.bad_content_range = false;
+                req.cr_start = 0;
+                req.cr_end = 0;
+                req.cr_total = u64::MAX;
+            }
+            CurlHeaderAction::ContentLength(cl) => {
+                req.content_length = cl;
+            }
+            CurlHeaderAction::ContentRangeOk { start, end, total } => {
+                req.cr_start = start;
+                req.cr_end = end;
+                req.cr_total = total;
+                req.has_content_range = true;
+            }
+            CurlHeaderAction::ContentRangeBad => {
+                req.bad_content_range = true;
+            }
+            CurlHeaderAction::RetryAfterSecs(secs) => {
+                retry_after_s.write(c_long::try_from(secs).unwrap_or(0));
+            }
+            CurlHeaderAction::Etag(tag) => {
+                let tb = tag.as_bytes();
+                let n = tb.len().min(req.etag.len().saturating_sub(1));
+
                 ptr::copy_nonoverlapping(tb.as_ptr().cast::<c_char>(), req.etag.as_mut_ptr(), n);
                 req.etag[n] = 0;
             }

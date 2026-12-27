@@ -398,20 +398,20 @@ pub struct PutArg {
 }
 
 pub unsafe extern "C" fn put_cb(arg: *mut c_void, hash: u64, rec: *const u8, len: u32) {
-    // SAFETY: `arg` points to stack-allocated `PutArg`.
-    let a = unsafe { &mut *arg.cast::<PutArg>() };
-    if a.status != SiftStatus::Ok {
-        return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let a = &mut *arg.cast::<PutArg>();
+        if a.status != SiftStatus::Ok {
+            return;
+        }
+        let slice = slice::from_raw_parts(rec, len as usize);
+        let (ss, open_files, bytes) = (&mut *a.ss, &mut *a.open_files, &mut *a.bytes);
+        a.status = if a.fixed_part >= 0 {
+            ss.put_part(a.fixed_part as usize, slice, open_files, bytes, a.err)
+        } else {
+            ss.put(hash, slice, open_files, bytes, a.err)
+        };
     }
-    // SAFETY: `rec` points to `len` readable bytes.
-    let slice = unsafe { slice::from_raw_parts(rec, len as usize) };
-    // SAFETY: `a.ss`, `a.open_files`, and `a.bytes` are valid disjoint pointers.
-    let (ss, open_files, bytes) = unsafe { (&mut *a.ss, &mut *a.open_files, &mut *a.bytes) };
-    a.status = if a.fixed_part >= 0 {
-        ss.put_part(a.fixed_part as usize, slice, open_files, bytes, a.err)
-    } else {
-        ss.put(hash, slice, open_files, bytes, a.err)
-    };
 }
 
 /// Pure buffer-size estimate (`sift_gspill_buffer_bytes`).

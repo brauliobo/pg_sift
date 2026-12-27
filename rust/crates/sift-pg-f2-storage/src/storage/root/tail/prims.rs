@@ -281,33 +281,25 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
     out: &mut CTailRelSnap,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut m = sift_f2_manifest::wire::SiftColMetaPageData::default();
-    let st = unsafe {
-        crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(rel, &mut m, err)
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let mut reusable = 0u64;
-    let st = unsafe {
-        crate::f2::manifest::fsm_check::sift_rs_fsm_reusable_blocks(rel, &mut reusable, err)
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let mut fsm_shrink = crate::f2::manifest::common::CSiftFsmStats::default();
-    if need_fsm_stats {
-        let st = unsafe {
-            crate::guard::run_ffi(err, || {
-                crate::f2::manifest::fsm_check::sift_rs_fsm_stats_fast(rel, &mut fsm_shrink)
-            })
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
-    }
-    let am_derived = m.common.am_kind == 3 || m.common.am_kind == 4;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut m = sift_f2_manifest::wire::SiftColMetaPageData::default();
+        let st =
+            crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(rel, &mut m, err);
+        sift_pg_base::try_status!(st);
+        let mut reusable = 0u64;
+        let st =
+            crate::f2::manifest::fsm_check::sift_rs_fsm_reusable_blocks(rel, &mut reusable, err);
+        sift_pg_base::try_status!(st);
+        let mut fsm_shrink = crate::f2::manifest::common::CSiftFsmStats::default();
+        if need_fsm_stats {
+            let st = crate::guard::run_ffi(err, || {
+                crate::f2::manifest::fsm_check::sift_rs_fsm_stats_fast(rel, &mut fsm_shrink)
+            });
+            sift_pg_base::try_status!(st);
+        }
+        let am_derived = m.common.am_kind == 3 || m.common.am_kind == 4;
+
         *out = CTailRelSnap {
             high_water: m.high_water,
             partdir_level: m.partdir_level,
@@ -462,9 +454,8 @@ pub unsafe fn sift_f2s3_tail_fsm_action_try(
             _ => SiftStatus::Ok,
         }
     };
-    if !out_u64.is_null() {
-        unsafe { *out_u64 = v };
-    }
+    // SAFETY: caller guarantees `out_u64` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(out_u64, v) };
     st
 }
 
@@ -521,9 +512,7 @@ pub unsafe fn sift_f2s3_tail_mf_scopes_try(
     let st = unsafe {
         crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(rel, &mut m, err)
     };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     unsafe {
         crate::guard::run_ffi(err, || {
             let mut refs = core::ptr::null_mut();
@@ -597,15 +586,11 @@ pub unsafe fn sift_f2s3_tail_part_move_try(
             )
         })
     };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     #[cfg(feature = "testing")]
     {
         let st2 = unsafe { sift_tail_test_move(err) };
-        if st2 != SiftStatus::Ok {
-            return st2;
-        }
+        sift_pg_base::try_status!(st2);
     }
     SiftStatus::Ok
 }

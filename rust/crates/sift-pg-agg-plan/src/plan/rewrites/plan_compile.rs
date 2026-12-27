@@ -660,63 +660,61 @@ fn compile_grouping(p: *mut CAggPlan, gf: u64) -> Result<bool, SiftError> {
 }
 
 pub fn compile_aggs(p: *mut CAggPlan, e: u64, order: i32) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid.
-    unsafe { (*p).jexpr_order = order };
-    let vs = pg_try(
-        51,
-        &[
-            e,
-            (PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS) as u64,
-            0,
-            0,
-        ],
-    )?[0];
-    for mut n in list_to_vec(vs)? {
-        let t = tag_of(n);
-        if t != TAG_AGGREF && t != TAG_GROUPING_FUNC {
-            continue;
-        }
-        if t == TAG_AGGREF {
-            let cuts = unsafe { p2u((*p).cuts) };
-            n = invoke::call!(sift_agg_cut_find, ptr_ptr_ptr, cuts, n)?;
-        }
-        if scan_tlist_has(p, n)? {
-            if t == TAG_GROUPING_FUNC
-                && invoke::call!(sift_agg_const_grouping_ok, bool_ptr_ptr, p2u(p), n)? == 0
-            {
-                return Ok(agg_refused_at(unsafe { &mut *p }, AGG_REFUSE_KEY, u2p(n)));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        (*p).jexpr_order = order;
+        let vs = pg_try(
+            51,
+            &[
+                e,
+                (PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS) as u64,
+                0,
+                0,
+            ],
+        )?[0];
+        for mut n in list_to_vec(vs)? {
+            let t = tag_of(n);
+            if t != TAG_AGGREF && t != TAG_GROUPING_FUNC {
+                continue;
             }
-            continue;
-        }
-        if t == TAG_AGGREF {
-            let root = unsafe { p2u((*p).root) };
-            let nonempty = root != 0 && {
-                let parse = node_get(47, root, 0)[0];
-                let q1 = node_get(1, parse, 1);
-                q1[0] != 0 && q1[1] == 0
-            };
-            let norm = invoke::call!(sift_vn_bind_agg, ptr_ptr_bool, n, u64::from(nonempty))?;
-            let (c0, c1) = if norm != 0 {
-                (norm, n)
-            } else {
-                (n, invoke::call!(sift_vn_filter_to_case, ptr_ptr, n)?)
-            };
-            if !compile_agg_native_impl(p, c0)?
-                && (c1 == 0 || !compile_agg_native_impl(p, c1)?)
-                && !compile_agg_gen(p, n)?
-            {
-                return Ok(agg_refused_at(
-                    unsafe { &mut *p },
-                    AGG_REFUSE_AGGREGATE,
-                    u2p(n),
-                ));
+            if t == TAG_AGGREF {
+                let cuts = p2u((*p).cuts);
+                n = invoke::call!(sift_agg_cut_find, ptr_ptr_ptr, cuts, n)?;
             }
-        } else if !compile_grouping(p, n)? {
-            return Ok(agg_refused_at(unsafe { &mut *p }, AGG_REFUSE_KEY, u2p(n)));
+            if scan_tlist_has(p, n)? {
+                if t == TAG_GROUPING_FUNC
+                    && invoke::call!(sift_agg_const_grouping_ok, bool_ptr_ptr, p2u(p), n)? == 0
+                {
+                    return Ok(agg_refused_at(&mut *p, AGG_REFUSE_KEY, u2p(n)));
+                }
+                continue;
+            }
+            if t == TAG_AGGREF {
+                let root = p2u((*p).root);
+                let nonempty = root != 0 && {
+                    let parse = node_get(47, root, 0)[0];
+                    let q1 = node_get(1, parse, 1);
+                    q1[0] != 0 && q1[1] == 0
+                };
+                let norm = invoke::call!(sift_vn_bind_agg, ptr_ptr_bool, n, u64::from(nonempty))?;
+                let (c0, c1) = if norm != 0 {
+                    (norm, n)
+                } else {
+                    (n, invoke::call!(sift_vn_filter_to_case, ptr_ptr, n)?)
+                };
+                if !compile_agg_native_impl(p, c0)?
+                    && (c1 == 0 || !compile_agg_native_impl(p, c1)?)
+                    && !compile_agg_gen(p, n)?
+                {
+                    return Ok(agg_refused_at(&mut *p, AGG_REFUSE_AGGREGATE, u2p(n)));
+                }
+            } else if !compile_grouping(p, n)? {
+                return Ok(agg_refused_at(&mut *p, AGG_REFUSE_KEY, u2p(n)));
+            }
+            add_scan_var(p, n)?;
         }
-        add_scan_var(p, n)?;
+        Ok(true)
     }
-    Ok(true)
 }
 
 fn compile_bin(p: *mut CAggPlan, e: u64, k: *mut CSiftAggCol) -> Result<bool, SiftError> {

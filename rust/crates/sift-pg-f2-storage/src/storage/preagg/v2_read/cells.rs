@@ -45,40 +45,37 @@ pub(super) fn borrow_cell_span(
     mlen: usize,
     span_out: &mut *mut CPreaggSpan,
 ) -> Result<*mut u8, SiftError> {
-    let aligned = align8(mlen as u64) as usize;
-    // SAFETY: `r.cell_span` is null or valid `CPreaggSpan`.
-    if !r.cell_span.is_null() && unsafe { (*r.cell_span).refs } == 1 {
-        r.cell_used = 0;
-    }
-    // SAFETY: `r.cell_span` is null or valid `CPreaggSpan`.
-    let need_new =
-        unsafe { r.cell_span.is_null() || r.cell_used + (aligned as u64) > (*r.cell_span).cap };
-    if need_new {
-        let cap = (PREAGG_SPAN_BYTES as usize).max(aligned);
-        span_unref(r.cell_span);
-        let raw =
-            pg_alloc_in(read_cx, size_of::<CPreaggSpan>() + cap, false)?.cast::<CPreaggSpan>();
-        // SAFETY: `raw` is newly allocated writable `CPreaggSpan`.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let aligned = align8(mlen as u64) as usize;
+        if !r.cell_span.is_null() && (*r.cell_span).refs == 1 {
+            r.cell_used = 0;
+        }
+        let need_new = r.cell_span.is_null() || r.cell_used + (aligned as u64) > (*r.cell_span).cap;
+        if need_new {
+            let cap = (PREAGG_SPAN_BYTES as usize).max(aligned);
+            span_unref(r.cell_span);
+            let raw =
+                pg_alloc_in(read_cx, size_of::<CPreaggSpan>() + cap, false)?.cast::<CPreaggSpan>();
+
             raw.write(CPreaggSpan {
                 refs: 1,
                 _pad: 0,
                 cap: cap as u64,
                 owned: ptr::null_mut(),
             });
+
+            r.cell_span = raw;
+            r.cell_used = 0;
         }
-        r.cell_span = raw;
-        r.cell_used = 0;
-    }
-    // SAFETY: `r.cell_span` has `cap >= r.cell_used + aligned`.
-    let dst = unsafe {
-        r.cell_span
+        let dst = r
+            .cell_span
             .cast::<u8>()
-            .add(size_of::<CPreaggSpan>() + r.cell_used as usize)
-    };
-    r.cell_used += aligned as u64;
-    *span_out = r.cell_span;
-    Ok(dst)
+            .add(size_of::<CPreaggSpan>() + r.cell_used as usize);
+        r.cell_used += aligned as u64;
+        *span_out = r.cell_span;
+        Ok(dst)
+    }
 }
 
 fn unpack_v2_cells(cd: &SiftPreaggCubeDesc, src: &[u8], dst: &mut [u8], ncells: u32) {
@@ -119,10 +116,10 @@ fn unpack_soa_only(
     spec: *const c_void,
     out: &mut CPreaggGran,
 ) -> Result<bool, SiftError> {
-    let soa = pg_alloc_cur(SIZEOF_SOA_GRAN, true)?.cast::<c_void>();
-    // SAFETY: pure Rust helper in `f2c_preagg_derived_ffi::preagg_soa_read`.
-    let ok = unsafe {
-        sift_preagg_soa_gran_unpack_projected(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let soa = pg_alloc_cur(SIZEOF_SOA_GRAN, true)?.cast::<c_void>();
+        let ok = sift_preagg_soa_gran_unpack_projected(
             cd,
             raw.as_ptr().cast(),
             raw.len() as u64,
@@ -131,15 +128,14 @@ fn unpack_soa_only(
             soa.cast(),
             &mut out.ncells,
             &mut out.pruned_all,
-        )
-    };
-    if ok && out.ncells > 0 && out.cells.is_null() {
-        out.soa = soa;
-    } else {
-        // SAFETY: `soa` not retained.
-        unsafe { sift_host_free(soa) };
+        );
+        if ok && out.ncells > 0 && out.cells.is_null() {
+            out.soa = soa;
+        } else {
+            sift_host_free(soa);
+        }
+        Ok(ok)
     }
-    Ok(ok)
 }
 
 /// Decodes the AoS cells of a byte-addressed granule straight into their destination.

@@ -116,18 +116,14 @@ pub(crate) unsafe extern "C" fn sift_rs_col_rollup_count_db(
     waiting_out: *mut c_int,
     busy_out: *mut c_int,
 ) {
-    // SAFETY: `reqs[..nreq]` readable when non-null.
-    let s = unsafe { crate::guard::opt_slice(reqs, nreq.max(0) as usize) };
-    let pairs: Vec<(u32, bool)> = s.iter().map(|r| (r.db, r.busy)).collect();
-    let (w, b) = rollup_count_db_reqs(&pairs, db);
-    // SAFETY: output pointers valid per caller contract.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        if !waiting_out.is_null() {
-            *waiting_out = w;
-        }
-        if !busy_out.is_null() {
-            *busy_out = b;
-        }
+        let s = crate::guard::opt_slice(reqs, nreq.max(0) as usize);
+        let pairs: Vec<(u32, bool)> = s.iter().map(|r| (r.db, r.busy)).collect();
+        let (w, b) = rollup_count_db_reqs(&pairs, db);
+
+        sift_pg_base::guard::write_opt(waiting_out, w);
+        sift_pg_base::guard::write_opt(busy_out, b);
     }
 }
 
@@ -286,30 +282,27 @@ pub unsafe fn sift_rs_eng_rollup_covers(
     query_leaves: *const c_int,
     nquery_leaves: c_int,
 ) -> bool {
-    // SAFETY: slices valid per caller contract.
-    let (rs, nml, nmm, qls) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (rs, nml, nmm, qls) = (
             crate::guard::opt_slice(rollups, nrollups.max(0) as usize),
             crate::guard::opt_slice(need_meas_leaf, nneed_meas.max(0) as usize),
             crate::guard::opt_slice(need_meas_minmax, nneed_meas.max(0) as usize),
             crate::guard::opt_slice(query_leaves, nquery_leaves.max(0) as usize),
-        )
-    };
-    let mut r_refs = Vec::with_capacity(rs.len());
-    for r in rs {
-        // SAFETY: `r.dims` and `r.meas` cover `r.ndims` and `r.nmeas` entries.
-        let (ds, ms) = unsafe {
-            (
+        );
+        let mut r_refs = Vec::with_capacity(rs.len());
+        for r in rs {
+            let (ds, ms) = (
                 crate::guard::opt_slice(r.dims, r.ndims.max(0) as usize),
                 crate::guard::opt_slice(r.meas, r.nmeas.max(0) as usize),
-            )
-        };
-        r_refs.push(RollupMetaRef {
-            list: r.list,
-            dims: ds,
-            meas: ms,
-        });
+            );
+            r_refs.push(RollupMetaRef {
+                list: r.list,
+                dims: ds,
+                meas: ms,
+            });
+        }
+        let need_pairs: Vec<(i32, bool)> = nml.iter().copied().zip(nmm.iter().copied()).collect();
+        rollup_spec_covers(&r_refs, need_all, &need_pairs, qls)
     }
-    let need_pairs: Vec<(i32, bool)> = nml.iter().copied().zip(nmm.iter().copied()).collect();
-    rollup_spec_covers(&r_refs, need_all, &need_pairs, qls)
 }

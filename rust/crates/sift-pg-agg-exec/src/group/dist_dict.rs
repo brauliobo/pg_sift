@@ -82,109 +82,90 @@ pub unsafe extern "C" fn sift_rs_group_dist_dict_filter(
     n_miss_out: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees `g_raw`, `set_raw`, and `g->spec` are valid.
-    let (g, set, spec) = unsafe {
-        let g = &*g_raw.cast::<CSiftAggGroup>();
-        (g, &mut *set_raw.cast::<CAggSet>(), &*g.spec)
-    };
-    // SAFETY: `spec.agg` covers `j`.
-    let fclause = unsafe { (*spec.agg.add(j as usize)).fclause };
-    let fbits = if fclause > 0 && g.filters_active {
-        // SAFETY: fetches clause bitmap from `g->fmasks`.
-        unsafe { sift_fmasks_bits(g.fmasks, fclause - 1) }
-    } else {
-        ptr::null()
-    };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (g, set, spec) = {
+            let g = &*g_raw.cast::<CSiftAggGroup>();
+            (g, &mut *set_raw.cast::<CAggSet>(), &*g.spec)
+        };
+        let fclause = (*spec.agg.add(j as usize)).fclause;
+        let fbits = if fclause > 0 && g.filters_active {
+            sift_fmasks_bits(g.fmasks, fclause - 1)
+        } else {
+            ptr::null()
+        };
 
-    // SAFETY: reads `argvec[j]` and its dictionary.
-    let v = unsafe { &*(*argvec.add(j as usize)) };
-    let codes = v.data.cast::<u32>();
-    // SAFETY: `v.dict` is a valid `CSiftKeyDict`.
-    let kd = unsafe { &*v.dict.cast::<CSiftKeyDict>() };
-    // SAFETY: reads `kd.d.off[kd.d.n]`.
-    let src_bytes = unsafe { *kd.d.off.add(kd.d.n as usize) };
+        let v = &*(*argvec.add(j as usize));
+        let codes = v.data.cast::<u32>();
+        let kd = &*v.dict.cast::<CSiftKeyDict>();
+        let src_bytes = *kd.d.off.add(kd.d.n as usize);
 
-    // SAFETY: `g.dslot` covers `j`.
-    let slot_idx = unsafe { *g.dslot.add(j as usize) } as usize;
-    let ndist = g.ndist as usize;
-    let cx = g.cx;
-    let ht_gen = set.ht.gen_id;
+        let slot_idx = (*g.dslot.add(j as usize)) as usize;
+        let ndist = g.ndist as usize;
+        let cx = g.cx;
+        let ht_gen = set.ht.gen_id;
 
-    let mut dpairs = set.dstate.dpairs.cast::<*mut AggDictPairs>();
-    if dpairs.is_null() {
-        // SAFETY: allocates pointer array inside `cx`.
-        let p = unsafe { alloc_pg_bytes(cx, ndist * size_of::<*mut AggDictPairs>(), 8, true, err) };
-        if p.is_null() {
-            return SiftStatus::ErrOom;
+        let mut dpairs = set.dstate.dpairs.cast::<*mut AggDictPairs>();
+        if dpairs.is_null() {
+            let p = alloc_pg_bytes(cx, ndist * size_of::<*mut AggDictPairs>(), 8, true, err);
+            if p.is_null() {
+                return SiftStatus::ErrOom;
+            }
+            dpairs = p.cast();
+            set.dstate.dpairs = dpairs.cast();
         }
-        dpairs = p.cast();
-        set.dstate.dpairs = dpairs.cast();
-    }
-    // SAFETY: reads `dpairs[slot_idx]`.
-    let mut p_ptr = unsafe { *dpairs.add(slot_idx) };
-    if p_ptr.is_null() {
-        // SAFETY: allocates zeroed `AggDictPairs` inside `cx`.
-        let p = unsafe { alloc_pg_bytes(cx, size_of::<AggDictPairs>(), 8, true, err) };
-        if p.is_null() {
-            return SiftStatus::ErrOom;
+        let mut p_ptr = *dpairs.add(slot_idx);
+        if p_ptr.is_null() {
+            let p = alloc_pg_bytes(cx, size_of::<AggDictPairs>(), 8, true, err);
+            if p.is_null() {
+                return SiftStatus::ErrOom;
+            }
+            p_ptr = p.cast();
+            *dpairs.add(slot_idx) = p_ptr;
         }
-        p_ptr = p.cast();
-        // SAFETY: stores `dpairs[slot_idx]`.
-        unsafe { *dpairs.add(slot_idx) = p_ptr };
-    }
-    // SAFETY: `p_ptr` is valid.
-    let pairs = unsafe { &mut *p_ptr };
-    if kd.gen_id == 0
-        || pairs.cur == 0
-        || pairs.gen_id != kd.gen_id
-        || pairs.n != kd.d.n
-        || pairs.bytes != src_bytes
-        || pairs.ht_gen != ht_gen
-    {
-        pairs.next_epoch();
-        pairs.gen_id = kd.gen_id;
-        pairs.n = kd.d.n;
-        pairs.bytes = src_bytes;
-        pairs.ht_gen = ht_gen;
-    }
-
-    let sel = g.sel.as_ptr();
-    let gslots = g.slots.as_ptr();
-    let mut nm = 0usize;
-    // SAFETY: `sel` covers the input range.
-    for (k, &r) in unsafe { sift_pg_base::guard::opt_slice(sel, usize::from(n)) }
-        .iter()
-        .enumerate()
-    {
-        let ru = usize::from(r);
-        if !fbits.is_null()
-            // SAFETY: `fbits` covers word `ru >> 6`.
-            && ((unsafe { *fbits.add(ru >> 6) } >> (ru & 63)) & 1) == 0
+        let pairs = &mut *p_ptr;
+        if kd.gen_id == 0
+            || pairs.cur == 0
+            || pairs.gen_id != kd.gen_id
+            || pairs.n != kd.d.n
+            || pairs.bytes != src_bytes
+            || pairs.ht_gen != ht_gen
         {
-            continue;
+            pairs.next_epoch();
+            pairs.gen_id = kd.gen_id;
+            pairs.n = kd.d.n;
+            pairs.bytes = src_bytes;
+            pairs.ht_gen = ht_gen;
         }
-        // SAFETY: `v` covers row `ru`.
-        if !unsafe { vec_is_valid(v, ru) } {
-            continue;
-        }
-        // SAFETY: `gslots[k]` is a valid `CSiftAggSlot64 *`, `codes[ru]` is valid.
-        let slot = unsafe { *gslots.add(k) };
-        // SAFETY: reads `slot->ext_idx` and `codes[ru]`.
-        let pair =
-            (u64::from(unsafe { (*slot).ext_idx }) << 32) | u64::from(unsafe { *codes.add(ru) });
-        if pairs.seen(pair) {
-            continue;
-        }
-        // SAFETY: `miss_rows` and `miss_slots` cover `n` entries.
-        unsafe {
+
+        let sel = g.sel.as_ptr();
+        let gslots = g.slots.as_ptr();
+        let mut nm = 0usize;
+        for (k, &r) in sift_pg_base::guard::opt_slice(sel, usize::from(n))
+            .iter()
+            .enumerate()
+        {
+            let ru = usize::from(r);
+            if !fbits.is_null() && (((*fbits.add(ru >> 6)) >> (ru & 63)) & 1) == 0 {
+                continue;
+            }
+            if !vec_is_valid(v, ru) {
+                continue;
+            }
+            let slot = *gslots.add(k);
+            let pair = (u64::from((*slot).ext_idx) << 32) | u64::from(*codes.add(ru));
+            if pairs.seen(pair) {
+                continue;
+            }
+
             *miss_rows.add(nm) = r;
             *miss_slots.add(nm) = slot;
+
+            nm += 1;
         }
-        nm += 1;
+        *n_miss_out = nm as u16;
+        SiftStatus::Ok
     }
-    // SAFETY: `n_miss_out` is writable.
-    unsafe { *n_miss_out = nm as u16 };
-    SiftStatus::Ok
 }
 
 /// Frees the per-slot dictionary pair caches (`group_dist_dict_pairs_free`).
@@ -192,25 +173,21 @@ pub unsafe extern "C" fn sift_rs_group_dist_dict_filter(
 /// # Safety
 /// `g_raw` and `set_raw` must be valid pointers.
 pub unsafe extern "C" fn group_dist_dict_pairs_free(g_raw: *mut c_void, set_raw: *mut c_void) {
-    // SAFETY: caller guarantees `g_raw` and `set_raw` are valid.
-    let (g, set) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (g, set) = (
             &*g_raw.cast::<CSiftAggGroup>(),
             &mut *set_raw.cast::<CAggSet>(),
-        )
-    };
-    let dpairs = set.dstate.dpairs.cast::<*mut AggDictPairs>();
-    if dpairs.is_null() {
-        return;
-    }
-    let ndist = g.ndist as usize;
-    for &p in unsafe { sift_pg_base::guard::opt_slice(dpairs, ndist) } {
-        if !p.is_null() {
-            // SAFETY: `p` is a PG allocation owned by `set`.
-            unsafe { sift_host_free(p) };
+        );
+        let dpairs = set.dstate.dpairs.cast::<*mut AggDictPairs>();
+        if dpairs.is_null() {
+            return;
         }
+        let ndist = g.ndist as usize;
+        for &p in sift_pg_base::guard::opt_slice(dpairs, ndist) {
+            sift_pg_base::guard::free_opt(p);
+        }
+        sift_host_free(dpairs);
+        set.dstate.dpairs = ptr::null_mut();
     }
-    // SAFETY: `dpairs` is a PG allocation owned by `set`.
-    unsafe { sift_host_free(dpairs) };
-    set.dstate.dpairs = ptr::null_mut();
 }

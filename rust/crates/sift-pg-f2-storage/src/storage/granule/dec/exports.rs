@@ -64,8 +64,8 @@ pub unsafe fn sift_r3_chunk_open(
     idx: c_int,
     c: *mut CChunk,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid view and output chunk.
-    chunk_open_impl(unsafe { &*v }, idx, unsafe { &mut *c })
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe { chunk_open_impl(&*v, idx, &mut *c) }
 }
 
 /// # Safety
@@ -148,9 +148,7 @@ pub(crate) unsafe fn sift_r3_cc_blob_open(
     let cc = cc_blob_open_impl(p, avail, nvals, Some(&mut w))?;
     // SAFETY: `out` is valid; `whole` is optional.
     unsafe {
-        if !whole.is_null() {
-            *whole = w;
-        }
+        sift_pg_base::guard::write_opt(whole, w);
         *out = cc;
     }
     Ok(())
@@ -214,12 +212,12 @@ pub unsafe fn sift_r3_chunk_f8_sel(
     out: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: caller passes valid chunk, indices, and output buffer.
-            chunk_f8_sel_impl(unsafe { &*c }, idx, m, out)
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || chunk_f8_sel_impl(&*c, idx, m, out);
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 
@@ -231,13 +229,8 @@ pub unsafe fn sift_r3_chunk_dict(
     codes: *mut *const c_char,
     codes_len: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid chunk and output pointers.
-    chunk_dict_impl(
-        unsafe { &*c },
-        unsafe { &mut *d },
-        unsafe { &mut *codes },
-        unsafe { &mut *codes_len },
-    )
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe { chunk_dict_impl(&*c, &mut *d, &mut *codes, &mut *codes_len) }
 }
 
 /// # Safety
@@ -291,30 +284,28 @@ pub(crate) unsafe fn run_in_arena<F>(
 where
     F: FnOnce(&mut SiftErrBuf) -> SiftStatus,
 {
-    // SAFETY: `a` is a valid arena pointer.
-    let mark = unsafe { (*a).used };
-    let mut sc = CArenaScope {
-        arena: ptr::null_mut(),
-        err: ptr::null_mut(),
-        prev: ptr::null_mut(),
-        jmp: ptr::null_mut(),
-    };
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: enter/leave bracket the Rust call so `sift_arena_scoped()` is true.
-    unsafe { sift_r3_arena_enter(&mut sc, a, err) };
-    let st = f(&mut eb);
-    if st == SiftStatus::Ok && rewind {
-        // SAFETY: `a` is valid.
-        unsafe { (*a).used = mark };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mark = (*a).used;
+        let mut sc = CArenaScope {
+            arena: ptr::null_mut(),
+            err: ptr::null_mut(),
+            prev: ptr::null_mut(),
+            jmp: ptr::null_mut(),
+        };
+        let mut eb = SiftErrBuf::zeroed();
+        sift_r3_arena_enter(&mut sc, a, err);
+        let st = f(&mut eb);
+        if st == SiftStatus::Ok && rewind {
+            (*a).used = mark;
+        }
+        sift_r3_arena_leave(&mut sc);
+        if st != SiftStatus::Ok {
+            sift_r3_arena_fill_err(err, st, &eb);
+            return false;
+        }
+        true
     }
-    // SAFETY: balances `sift_r3_arena_enter`.
-    unsafe { sift_r3_arena_leave(&mut sc) };
-    if st != SiftStatus::Ok {
-        // SAFETY: `err` is valid.
-        unsafe { sift_r3_arena_fill_err(err, st, &eb) };
-        return false;
-    }
-    true
 }
 
 /// # Safety

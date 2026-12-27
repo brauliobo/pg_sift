@@ -64,29 +64,26 @@ pub(crate) fn chunk_strs_own_impl(
                 // SAFETY: `sift_rs_frames_strs` is a pure Rust FFI function.
                 unsafe { sift_rs_frames_strs(c, k0, k1, p, len, b_out) }
             } else {
-                let ddict = if (rf.enc & SIFT_ENC_PART_DICT) != 0 {
-                    part_dict_zstd(part_dict(c, SIFT_DICT_KIND_ZSTD as i32)?)
-                } else {
-                    ptr::null()
-                };
-                let (offs, bytes, _) = block_strs(c.body, c.body_len, nn as u32, ddict)?;
-                if !own.is_null() {
-                    // SAFETY: `own` is a valid mutable `CStrOwn`.
-                    unsafe {
+                // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+                unsafe {
+                    let ddict = if (rf.enc & SIFT_ENC_PART_DICT) != 0 {
+                        part_dict_zstd(part_dict(c, SIFT_DICT_KIND_ZSTD as i32)?)
+                    } else {
+                        ptr::null()
+                    };
+                    let (offs, bytes, _) = block_strs(c.body, c.body_len, nn as u32, ddict)?;
+                    if !own.is_null() {
                         (*own).a[0] = offs.cast();
                         (*own).a[1] = bytes.cast();
                     }
-                }
-                for k in k0..k1 {
-                    // SAFETY: `offs` has `nn + 1` elements and `k < nn`.
-                    unsafe {
+                    for k in k0..k1 {
                         let o0 = *offs.add(k as usize);
                         let o1 = *offs.add(k as usize + 1);
                         *p.add((k - k0) as usize) = bytes.add(o0 as usize).cast_const();
                         *len.add((k - k0) as usize) = o1 - o0;
                     }
+                    Ok(())
                 }
-                Ok(())
             }
         }
         SIFT_CENC_STR_FSST => {
@@ -106,59 +103,51 @@ pub(crate) fn chunk_strs_own_impl(
                 }
             }
             if k0 == 0 && k1 == nn {
-                let code = scope_alloc_t::<u32>(cc_cap32(nn as u32), false)?;
-                // SAFETY: `code` has `cc_cap32(nn)` slots.
-                let st = unsafe {
-                    crate::guard::run_ffi(&mut eb, || {
+                // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+                unsafe {
+                    let code = scope_alloc_t::<u32>(cc_cap32(nn as u32), false)?;
+                    let st = crate::guard::run_ffi(&mut eb, || {
                         sift_rs_cc_blob_u32(codes, codes_len, nn as u32, d.n, code)
-                    })
-                };
-                if st != SiftStatus::Ok {
-                    // SAFETY: `code` was allocated by `scope_alloc_t`.
-                    unsafe { scope_free(code) };
-                    return Err(err_from_buf(st, &eb));
-                }
-                for k in 0..nn as usize {
-                    // SAFETY: `sift_rs_cc_blob_u32` verified each code `< d.n`.
-                    unsafe {
+                    });
+                    if st != SiftStatus::Ok {
+                        scope_free(code);
+                        return Err(err_from_buf(st, &eb));
+                    }
+                    for k in 0..nn as usize {
                         let cd = *code.add(k) as usize;
                         let o0 = *d.off.add(cd);
                         let o1 = *d.off.add(cd + 1);
                         *p.add(k) = d.bytes.add(o0 as usize);
                         *len.add(k) = o1 - o0;
                     }
+                    scope_free(code);
                 }
-                // SAFETY: `code` was allocated by `scope_alloc_t`.
-                unsafe { scope_free(code) };
             } else {
-                let m = (k1 - k0).max(1) as usize;
-                let code = scope_alloc_t::<i64>(m, false)?;
-                let res = cc_blob_ints_impl(codes, codes_len, nn as u32, k0, k1, code);
-                if let Err(e) = res {
-                    // SAFETY: `code` was allocated by `scope_alloc_t`.
-                    unsafe { scope_free(code) };
-                    return Err(e);
-                }
-                for k in k0..k1 {
-                    // SAFETY: `k - k0 < m`.
-                    let cd = unsafe { *code.add((k - k0) as usize) } as u64;
-                    if cd >= d.n as u64 {
-                        // SAFETY: `code` was allocated by `scope_alloc_t`.
-                        unsafe { scope_free(code) };
-                        return Err(corrupt_err(
-                            "sift: a dictionary code is past its dictionary",
-                        ));
+                // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+                unsafe {
+                    let m = (k1 - k0).max(1) as usize;
+                    let code = scope_alloc_t::<i64>(m, false)?;
+                    let res = cc_blob_ints_impl(codes, codes_len, nn as u32, k0, k1, code);
+                    if let Err(e) = res {
+                        scope_free(code);
+                        return Err(e);
                     }
-                    // SAFETY: `cd < d.n`.
-                    unsafe {
+                    for k in k0..k1 {
+                        let cd = (*code.add((k - k0) as usize)) as u64;
+                        if cd >= d.n as u64 {
+                            scope_free(code);
+                            return Err(corrupt_err(
+                                "sift: a dictionary code is past its dictionary",
+                            ));
+                        }
+
                         let o0 = *d.off.add(cd as usize);
                         let o1 = *d.off.add(cd as usize + 1);
                         *p.add((k - k0) as usize) = d.bytes.add(o0 as usize);
                         *len.add((k - k0) as usize) = o1 - o0;
                     }
+                    scope_free(code);
                 }
-                // SAFETY: `code` was allocated by `scope_alloc_t`.
-                unsafe { scope_free(code) };
             }
             Ok(())
         }
@@ -196,41 +185,34 @@ pub(crate) fn chunk_strs_own_impl(
                 }
             };
             for h in 0..2usize {
-                if h == 1 {
-                    // SAFETY: `whole <= c.body_len`.
-                    lane = match cc_blob_open_impl(
-                        unsafe { c.body.add(whole as usize) },
-                        c.body_len - whole,
-                        nn as u32,
-                        None,
-                    ) {
-                        Ok(l) => l,
-                        Err(e) => {
-                            // SAFETY: `tmp` was allocated by `scope_alloc_t`.
-                            unsafe { scope_free(tmp) };
-                            return Err(e);
-                        }
-                    };
-                }
-                // SAFETY: `lane` is valid and `tmp` has `m` slots.
-                let rs = unsafe { sift_cc_rs_handle(lane) };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let st = unsafe {
-                    crate::guard::run_ffi(&mut eb, || {
+                // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+                unsafe {
+                    if h == 1 {
+                        lane = match cc_blob_open_impl(
+                            c.body.add(whole as usize),
+                            c.body_len - whole,
+                            nn as u32,
+                            None,
+                        ) {
+                            Ok(l) => l,
+                            Err(e) => {
+                                scope_free(tmp);
+                                return Err(e);
+                            }
+                        };
+                    }
+                    let rs = sift_cc_rs_handle(lane);
+                    let st = crate::guard::run_ffi(&mut eb, || {
                         sift_rs_cc_decode_range(rs, k0 as u32, (k1 - k0) as u32, tmp)
-                    })
-                };
-                // SAFETY: `lane` was opened by `cc_blob_open_impl`.
-                unsafe { sift_cc_close(lane) };
-                if st != SiftStatus::Ok {
-                    // SAFETY: `tmp` was allocated by `scope_alloc_t`.
-                    unsafe { scope_free(tmp) };
-                    return Err(err_from_buf(st, &eb));
-                }
-                for k in k0..k1 {
-                    let i = (k - k0) as usize;
-                    // SAFETY: `vals` has `m * 16` bytes and `tmp` has `m` `i64`s.
-                    unsafe {
+                    });
+                    sift_cc_close(lane);
+                    if st != SiftStatus::Ok {
+                        scope_free(tmp);
+                        return Err(err_from_buf(st, &eb));
+                    }
+                    for k in k0..k1 {
+                        let i = (k - k0) as usize;
+
                         ptr::copy_nonoverlapping(
                             tmp.add(i).cast::<u8>(),
                             vals.add(i * 16 + 8 * h).cast::<u8>(),
@@ -285,56 +267,46 @@ pub(crate) fn chunk_fixed16_sel_impl(
     p: *mut *const c_char,
     len: *mut u32,
 ) -> Result<(), SiftError> {
-    let cnt = n.max(0) as usize;
-    let vals = scope_alloc(cnt.max(1) * 16, false)?.cast::<c_char>();
-    let tmp = scope_alloc_t::<i64>(cnt.max(1), false)?;
-    let decode_lane = |body: *const c_char,
-                       body_len: u32,
-                       whole_out: Option<&mut u32>,
-                       lane_off: usize|
-     -> Result<(), SiftError> {
-        let lane = cc_blob_open_impl(body, body_len, c.nnonnull as u32, whole_out)?;
-        let res = {
-            // SAFETY: `lane` is valid.
-            unsafe { sift_rs_cc_decode_sel(sift_cc_rs_handle(lane), idx, cnt as u32, tmp) }
-        };
-        // SAFETY: `lane` was opened by `cc_blob_open_impl`.
-        unsafe { sift_cc_close(lane) };
-        res?;
-        for k in 0..cnt {
-            // SAFETY: `vals` has `cnt * 16` bytes, `tmp` has `cnt` `i64`s.
-            unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let cnt = n.max(0) as usize;
+        let vals = scope_alloc(cnt.max(1) * 16, false)?.cast::<c_char>();
+        let tmp = scope_alloc_t::<i64>(cnt.max(1), false)?;
+        let decode_lane = |body: *const c_char,
+                           body_len: u32,
+                           whole_out: Option<&mut u32>,
+                           lane_off: usize|
+         -> Result<(), SiftError> {
+            let lane = cc_blob_open_impl(body, body_len, c.nnonnull as u32, whole_out)?;
+            let res = { sift_rs_cc_decode_sel(sift_cc_rs_handle(lane), idx, cnt as u32, tmp) };
+            sift_cc_close(lane);
+            res?;
+            for k in 0..cnt {
                 ptr::copy_nonoverlapping(
                     tmp.add(k).cast::<u8>(),
                     vals.add(k * 16 + lane_off).cast::<u8>(),
                     8,
                 );
             }
-        }
-        Ok(())
-    };
-    let mut whole = 0u32;
-    let res: Result<(), SiftError> = (|| {
-        decode_lane(c.body, c.body_len, Some(&mut whole), 0)?;
-        // SAFETY: `whole <= c.body_len`.
-        let body1 = unsafe { c.body.add(whole as usize) };
-        decode_lane(body1, c.body_len - whole, None, 8)?;
-        for k in 0..cnt {
-            // SAFETY: `vals` has `cnt * 16` bytes, `p`/`len` have `cnt` slots.
-            unsafe {
+            Ok(())
+        };
+        let mut whole = 0u32;
+        let res: Result<(), SiftError> = (|| {
+            decode_lane(c.body, c.body_len, Some(&mut whole), 0)?;
+            let body1 = c.body.add(whole as usize);
+            decode_lane(body1, c.body_len - whole, None, 8)?;
+            for k in 0..cnt {
                 *p.add(k) = vals.add(k * 16).cast_const();
                 *len.add(k) = 16;
             }
+            Ok(())
+        })();
+        scope_free(tmp);
+        if res.is_err() {
+            scope_free(vals);
         }
-        Ok(())
-    })();
-    // SAFETY: `tmp` was allocated by `scope_alloc_t`.
-    unsafe { scope_free(tmp) };
-    if res.is_err() {
-        // SAFETY: `vals` was allocated by `scope_alloc`.
-        unsafe { scope_free(vals) };
+        res
     }
-    res
 }
 
 pub(crate) fn chunk_str_one_impl(
@@ -350,34 +322,32 @@ pub(crate) fn chunk_str_one_impl(
         return chunk_fixed16_sel_impl(c, &uk, 1, p, len);
     }
     if c.enc == SIFT_CENC_DICT_CODE && (rf.enc & SIFT_ENC_PART_DICT) != 0 {
-        let pd = part_dict(c, SIFT_DICT_KIND_STR as i32)?;
-        let cc = cc_blob_open_impl(c.body, c.body_len, c.nnonnull as u32, None)?;
-        let mut code: i64 = 0;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `cc` is valid.
-        let st = unsafe {
-            crate::guard::run_ffi(&mut eb, || {
-                sift_rs_cc_decode_sel(sift_cc_rs_handle(cc), &uk, 1, &mut code)
-            })
-        };
-        // SAFETY: `cc` was opened by `cc_blob_open_impl`.
-        unsafe { sift_cc_close(cc) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        if (code as u64) >= pd.n as u64 {
-            return Err(corrupt_err(
-                "sift: a dictionary code is past its dictionary",
-            ));
-        }
-        // SAFETY: `code < pd.n`.
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
         unsafe {
+            let pd = part_dict(c, SIFT_DICT_KIND_STR as i32)?;
+            let cc = cc_blob_open_impl(c.body, c.body_len, c.nnonnull as u32, None)?;
+            let mut code: i64 = 0;
+            let mut eb = SiftErrBuf::zeroed();
+            let st = crate::guard::run_ffi(&mut eb, || {
+                sift_rs_cc_decode_sel(sift_cc_rs_handle(cc), &uk, 1, &mut code)
+            });
+            sift_cc_close(cc);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+            if (code as u64) >= pd.n as u64 {
+                return Err(corrupt_err(
+                    "sift: a dictionary code is past its dictionary",
+                ));
+            }
+
             let o0 = *pd.off.add(code as usize);
             let o1 = *pd.off.add(code as usize + 1);
             *p = pd.bytes.add(o0 as usize);
             *len = o1 - o0;
+
+            return Ok(());
         }
-        return Ok(());
     }
     chunk_strs_own_impl(c, k, k + 1, p, len, ptr::null_mut())
 }

@@ -112,14 +112,13 @@ unsafe extern "C" {
 }
 
 #[inline]
-unsafe fn csc_op20(sub: i64, fill: impl FnOnce(&mut Bm25aCall)) -> Bm25aCall {
+fn csc_op20(sub: i64, fill: impl FnOnce(&mut Bm25aCall)) -> Bm25aCall {
     let mut a = Bm25aCall::new(()).ints([sub]);
     fill(&mut a);
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `bm25a_leaf_cscan(20, ...)` is a `SIFT_HOST_TRY`-guarded leaf.
     let st = unsafe { bm25a_leaf_cscan(20, &mut a, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_st(st, &eb) };
+    check_st(st, &eb);
     a
 }
 

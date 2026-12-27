@@ -72,8 +72,7 @@ unsafe fn alloc_zero_array<T>(mcxt: *mut HostMemCtx, count: usize) -> *mut T {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates zeroed array in `mcxt`.
     let st = unsafe { pg_alloc(mcxt, count * size_of::<T>(), true, false, &mut raw, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { raise_r3_if_err(st, &eb) };
+    raise_r3_if_err(st, &eb);
     raw.cast::<T>()
 }
 
@@ -236,7 +235,7 @@ unsafe extern "C" fn phrase_pred_rs(
     }
 }
 
-unsafe fn raise_phrase_invariant(gid: u32) -> ! {
+fn raise_phrase_invariant(gid: u32) -> ! {
     struct BufFmt<'a> {
         b: &'a mut [u8],
         pos: usize,
@@ -302,8 +301,7 @@ unsafe fn phrase_group(pc: *mut PhraseCur, g: *const SiftGrp) -> bool {
             )
         })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { raise_r3_if_err(st, &eb) };
+    raise_r3_if_err(st, &eb);
     matched
 }
 
@@ -393,30 +391,29 @@ fn kern_bm25(w: f32, tf: u8, knorm: f32) -> f32 {
 }
 
 unsafe fn doc_leaf_score(l: &CEvalLeaf, d: *mut RsDoc, kn: f32) -> f32 {
-    if !l.wide.is_null() {
-        // SAFETY: `d` and `l.node` are valid.
-        let tf = unsafe { sift_doc_leaf_tf(d, l.node.cast::<SiftQNode>()) };
-        if tf > 0 {
-            // SAFETY: `l` and `l.wide[..l.widelen]` are valid.
-            let w = unsafe { (*leaf_weighed(l, l.wide, l.widelen)).w };
-            return kern_bm25(w, tf.min(c_int::from(SIFT_MAX_TF)) as u8, kn);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !l.wide.is_null() {
+            let tf = sift_doc_leaf_tf(d, l.node.cast::<SiftQNode>());
+            if tf > 0 {
+                let w = (*leaf_weighed(l, l.wide, l.widelen)).w;
+                return kern_bm25(w, tf.min(c_int::from(SIFT_MAX_TF)) as u8, kn);
+            }
+            return 0.0;
         }
-        return 0.0;
-    }
-    let mut best = 0.0f32;
-    for j in 0..l.nuniq.max(0) as usize {
-        // SAFETY: `l.uniq[..l.nuniq]` holds valid `CLeafTerm` pointers.
-        let u = unsafe { &*(*l.uniq.add(j)) };
-        // SAFETY: `d` and `u.term[..u.len]` are valid.
-        let tf = unsafe { sift_doc_term_tf(d, u.term, u.len) };
-        if tf > 0 {
-            let sc = kern_bm25(u.w, tf.min(c_int::from(SIFT_MAX_TF)) as u8, kn);
-            if sc > best {
-                best = sc;
+        let mut best = 0.0f32;
+        for j in 0..l.nuniq.max(0) as usize {
+            let u = &*(*l.uniq.add(j));
+            let tf = sift_doc_term_tf(d, u.term, u.len);
+            if tf > 0 {
+                let sc = kern_bm25(u.w, tf.min(c_int::from(SIFT_MAX_TF)) as u8, kn);
+                if sc > best {
+                    best = sc;
+                }
             }
         }
+        best
     }
-    best
 }
 
 unsafe fn doc_score(p: *mut CSiftPlan, d: *mut RsDoc) -> f32 {

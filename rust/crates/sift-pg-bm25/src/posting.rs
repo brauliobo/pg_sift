@@ -403,22 +403,21 @@ pub(crate) unsafe extern "C" fn sift_rs_post_expand_bounds(
     rows: *const u8,
     n: u32,
 ) {
-    let nu = n as usize;
-    // SAFETY: caller guarantees valid slices of length `nu`.
-    let (bs, ks, scs) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nu = n as usize;
+        let (bs, ks, scs) = (
             crate::guard::opt_slice_mut(bounds, nu),
             crate::guard::opt_slice(keys, nu),
             crate::guard::opt_slice(score, nu),
-        )
-    };
-    let nrows = scs
-        .iter()
-        .filter(|s| (s.flags & SIFT_GS_BLKBOUND) != 0)
-        .count();
-    // SAFETY: `rows` covers `nrows * SIFT_BLKS_PER_SB` readable bytes.
-    let rs = unsafe { crate::guard::opt_slice(rows, nrows * SIFT_BLKS_PER_SB) };
-    sift_bm25::posting::tf_ops::expand_bounds(ks, scs, rs, bs);
+        );
+        let nrows = scs
+            .iter()
+            .filter(|s| (s.flags & SIFT_GS_BLKBOUND) != 0)
+            .count();
+        let rs = crate::guard::opt_slice(rows, nrows * SIFT_BLKS_PER_SB);
+        sift_bm25::posting::tf_ops::expand_bounds(ks, scs, rs, bs);
+    }
 }
 
 /// Exhaustively validates an in-memory posting cursor (`tf.h:sift_post_check`).
@@ -443,61 +442,57 @@ pub(crate) unsafe fn sift_rs_post_check_mem(
     nib: *const u8,
     esc: *const u8,
 ) -> bool {
-    // SAFETY: caller guarantees `info` and valid slices inside `blob[..bloblen]`.
-    let inf = unsafe { &*info };
-    let blob_opt = if blob.is_null() {
-        None
-    } else {
-        // SAFETY: `blob[..bloblen]` is readable.
-        Some(unsafe { crate::guard::opt_slice(blob, bloblen) })
-    };
-    let gs_opt = if gs.is_null() {
-        None
-    } else {
-        // SAFETY: `gs[..ng]` is readable.
-        Some(unsafe { crate::guard::opt_slice(gs, ng as usize) })
-    };
-    let nrows = gs_opt.map_or(0, |s| {
-        s.iter()
-            .filter(|g| (g.flags & SIFT_GS_BLKBOUND) != 0)
-            .count()
-    });
-    // SAFETY: sidecar slices are readable for their verified lengths.
-    let (br, cks, wd, lr_raw) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let inf = &*info;
+        let blob_opt = if blob.is_null() {
+            None
+        } else {
+            Some(crate::guard::opt_slice(blob, bloblen))
+        };
+        let gs_opt = if gs.is_null() {
+            None
+        } else {
+            Some(crate::guard::opt_slice(gs, ng as usize))
+        };
+        let nrows = gs_opt.map_or(0, |s| {
+            s.iter()
+                .filter(|g| (g.flags & SIFT_GS_BLKBOUND) != 0)
+                .count()
+        });
+        let (br, cks, wd, lr_raw) = (
             crate::guard::opt_slice(blkrows, nrows * SIFT_BLKS_PER_SB),
             crate::guard::opt_slice(tf_ckpts, ntf_ckpts as usize),
             crate::guard::opt_slice(windir, nwin as usize),
             crate::guard::opt_slice(list_restarts, (nlist_restart as usize) * 24),
+        );
+        let restarts = decode_list_restarts(lr_raw, nlist_restart as usize);
+        let ptr_off = |p: *const u8| -> Option<usize> {
+            if p.is_null() || blob.is_null() {
+                None
+            } else {
+                Some(p.offset_from(blob) as usize)
+            }
+        };
+        sift_bm25::posting::tf_ops::post_check_mem(
+            inf.df,
+            inf.flags,
+            inf.nnib,
+            inf.codec_len,
+            &inf.inline_keys,
+            &inf.inline_tf,
+            blob_opt,
+            ng,
+            gs_opt,
+            br,
+            cks,
+            wd,
+            &restarts,
+            ptr_off(l1),
+            ptr_off(nib),
+            ptr_off(esc),
         )
-    };
-    let restarts = decode_list_restarts(lr_raw, nlist_restart as usize);
-    let ptr_off = |p: *const u8| -> Option<usize> {
-        if p.is_null() || blob.is_null() {
-            None
-        } else {
-            // SAFETY: `p` points inside `blob[..=bloblen]`.
-            Some(unsafe { p.offset_from(blob) } as usize)
-        }
-    };
-    sift_bm25::posting::tf_ops::post_check_mem(
-        inf.df,
-        inf.flags,
-        inf.nnib,
-        inf.codec_len,
-        &inf.inline_keys,
-        &inf.inline_tf,
-        blob_opt,
-        ng,
-        gs_opt,
-        br,
-        cks,
-        wd,
-        &restarts,
-        ptr_off(l1),
-        ptr_off(nib),
-        ptr_off(esc),
-    )
+    }
 }
 
 /// # Safety

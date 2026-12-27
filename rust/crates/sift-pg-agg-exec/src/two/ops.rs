@@ -106,7 +106,7 @@ const ARM_NAME_TWO_LEVEL: *const c_char = c"two_level".as_ptr();
 pub(super) const SIFT_AGG_FUNC_SIZE: usize = 132;
 const PROPARALLEL_SAFE: c_char = b's' as c_char;
 
-unsafe fn preagg_ops(
+fn preagg_ops(
     spec: &CSiftAggSpec,
 ) -> Result<Option<&crate::abi::win_topn::CSiftPreaggOps>, SiftError> {
     unsafe {
@@ -116,7 +116,7 @@ unsafe fn preagg_ops(
     }
 }
 
-unsafe fn preagg_share(
+fn preagg_share(
     spec: &CSiftAggSpec,
     ops: Option<&crate::abi::win_topn::CSiftPreaggOps>,
 ) -> Result<f64, SiftError> {
@@ -130,7 +130,7 @@ unsafe fn preagg_share(
     }
 }
 
-unsafe fn read_cost(
+fn read_cost(
     spec: &CSiftAggSpec,
     ops: Option<&crate::abi::win_topn::CSiftPreaggOps>,
     rows: f64,
@@ -455,11 +455,8 @@ pub(super) unsafe fn inspect_path(
     }
 }
 
-pub(super) unsafe fn scope_cost(
-    spec: &CSiftAggSpec,
-    rows: f64,
-) -> Result<(f64, f64, u32), SiftError> {
-    unsafe {
+pub(super) fn scope_cost(spec: &CSiftAggSpec, rows: f64) -> Result<(f64, f64, u32), SiftError> {
+    {
         let ops = preagg_ops(spec)?;
         let share = preagg_share(spec, ops)?;
         let (cost, oid) = if share > 0.0 {
@@ -490,7 +487,7 @@ pub(super) unsafe fn stored_cost(
     cells: f64,
     share: f64,
 ) -> Result<(f64, u32), SiftError> {
-    unsafe { read_cost(spec, preagg_ops(spec)?, cells, share) }
+    read_cost(spec, preagg_ops(spec)?, cells, share)
 }
 
 pub(super) unsafe fn stream_specs(specs: &[*const CSiftAggSpec]) -> Result<bool, SiftError> {
@@ -524,7 +521,7 @@ pub(super) unsafe fn add_target(
     }
 }
 
-pub(super) unsafe fn aggregate_support(
+pub(super) fn aggregate_support(
     kind: u32,
     typid: u32,
     collid: u32,
@@ -538,7 +535,7 @@ pub(super) unsafe fn aggregate_support(
     }
 }
 
-pub(super) unsafe fn key_supported(typid: u32, collid: u32, scale: i16) -> Result<bool, SiftError> {
+pub(super) fn key_supported(typid: u32, collid: u32, scale: i16) -> Result<bool, SiftError> {
     if crate::common::agg_col_class(typid, i32::from(scale)) == sift_abi::agg::SAGG_C_DATUM {
         Ok(sift_genkey_supported(typid))
     } else {
@@ -564,11 +561,7 @@ pub(super) unsafe fn dimension_cost(
     }
 }
 
-pub(super) unsafe fn exceeds_budget(
-    t: &CTwoPlan,
-    cells: f64,
-    groups: f64,
-) -> Result<bool, SiftError> {
+pub(super) fn exceeds_budget(t: &CTwoPlan, cells: f64, groups: f64) -> Result<bool, SiftError> {
     unsafe {
         Ok(
             crate::generic::exports::sift_agg_spec_has_gen(t.spec.cast())
@@ -748,7 +741,7 @@ pub(super) unsafe fn submit_path(
         Ok(())
     }
 }
-pub(super) unsafe fn hash_parallel_safe(opno: u32) -> Result<bool, SiftError> {
+pub(super) fn hash_parallel_safe(opno: u32) -> Result<bool, SiftError> {
     unsafe {
         let fn_oid = c_try(|| get_opcode(opno))?;
         let mut l = 0u32;
@@ -760,7 +753,7 @@ pub(super) unsafe fn hash_parallel_safe(opno: u32) -> Result<bool, SiftError> {
             && c_try(|| func_parallel(r))? == PROPARALLEL_SAFE)
     }
 }
-pub(super) unsafe fn sort_parallel_safe(opno: u32) -> Result<bool, SiftError> {
+pub(super) fn sort_parallel_safe(opno: u32) -> Result<bool, SiftError> {
     unsafe {
         let fn_oid = c_try(|| get_opcode(opno))?;
         Ok(

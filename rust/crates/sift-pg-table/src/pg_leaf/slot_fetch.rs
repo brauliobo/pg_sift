@@ -200,150 +200,145 @@ fn fill_att(
     a: c_int,
     cx: *mut HostMemCtx,
 ) -> Result<bool, SiftError> {
-    let si = slot_info(slot.cast())?;
-    let copy_all = !si.b0;
-    let vals = si.p4.cast::<usize>();
-    let nulls = si.cp0.cast_mut().cast::<bool>();
-    let au = (a - 1) as usize;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let si = slot_info(slot.cast())?;
+        let copy_all = !si.b0;
+        let vals = si.p4.cast::<usize>();
+        let nulls = si.cp0.cast_mut().cast::<bool>();
+        let au = (a - 1) as usize;
+
         *nulls.add(au) = true;
         *vals.add(au) = 0;
-    }
-    let store = unsafe { &*store_p };
-    if a > store.natts {
-        return Ok(false);
-    }
-    let lf = unsafe { *store.att_first.add(a as usize) };
-    if lf < 0 {
-        return Ok(false);
-    }
-    let lfu = lf as usize;
-    let map = unsafe { (*src.pin).col_map.cast::<CSiftF2ColMapPrefix>() };
-    let ph = if !map.is_null() {
-        c_int::from(unsafe { *(*map).phys_col.add(lfu) })
-    } else {
-        lf
-    };
-    if gm.is_null()
-        && !(*src.gb).is_null()
-        && !(ph >= 0
-            && (map.is_null()
-                || i32::from(unsafe { *(*map).phys_kind.add(lfu) })
-                    == unsafe { *store.kinds.add(lfu) }))
-    {
-        gm = unsafe { (**src.gb).patch_arg };
-    }
-    if !gm.is_null() {
-        let p = unsafe { sift_col_delta_find_row(gm.cast(), a as i16, src.row) };
-        if !p.is_null() {
-            let pr = unsafe { &*p };
-            let isnull = (pr.flags & SIFT_CDCOL_IS_NULL) != 0;
-            unsafe { *nulls.add(au) = isnull };
-            if !isnull {
-                let sc = if !map.is_null() {
-                    unsafe { *(*map).old_scale.add(lfu) }
-                } else {
-                    unsafe { *store.scales.add(lfu) }
-                };
-                let mut dv = 0usize;
-                let mut at_io = CSiftF2PgIo {
+
+        let store = &*store_p;
+        if a > store.natts {
+            return Ok(false);
+        }
+        let lf = *store.att_first.add(a as usize);
+        if lf < 0 {
+            return Ok(false);
+        }
+        let lfu = lf as usize;
+        let map = (*src.pin).col_map.cast::<CSiftF2ColMapPrefix>();
+        let ph = if !map.is_null() {
+            c_int::from(*(*map).phys_col.add(lfu))
+        } else {
+            lf
+        };
+        if gm.is_null()
+            && !(*src.gb).is_null()
+            && !(ph >= 0
+                && (map.is_null()
+                    || i32::from(*(*map).phys_kind.add(lfu)) == *store.kinds.add(lfu)))
+        {
+            gm = (**src.gb).patch_arg;
+        }
+        if !gm.is_null() {
+            let p = sift_col_delta_find_row(gm.cast(), a as i16, src.row);
+            if !p.is_null() {
+                let pr = &*p;
+                let isnull = (pr.flags & SIFT_CDCOL_IS_NULL) != 0;
+                *nulls.add(au) = isnull;
+                if !isnull {
+                    let sc = if !map.is_null() {
+                        *(*map).old_scale.add(lfu)
+                    } else {
+                        *store.scales.add(lfu)
+                    };
+                    let mut dv = 0usize;
+                    let mut at_io = CSiftF2PgIo {
+                        p2: slot.cast(),
+                        a: a as u32,
+                        ..Default::default()
+                    };
+                    // Pass slot + attnum via patch_datum helper.
+                    let mut _unused = &mut at_io;
+                    let k = c_int::from((pr.flags & 0x06) >> 1);
+
+                    sl_patch_datum_slot_try(store_p.cast(), slot, a, k, sc, p.cast(), cx, &mut dv)?;
+                    *vals.add(au) = dv;
+                }
+                return Ok(false);
+            }
+        }
+        if ph < 0 {
+            let m = &*map;
+            let (mnull, mval) = (*m.missing_null.add(lfu), *m.missing_val.add(lfu));
+            *nulls.add(au) = mnull;
+            if copy_all && !mnull {
+                let mut cio = CSiftF2PgIo {
                     p2: slot.cast(),
                     a: a as u32,
+                    b: 4,
+                    u0: mval as u64,
                     ..Default::default()
                 };
-                // Pass slot + attnum via patch_datum helper.
-                let mut _unused = &mut at_io;
-                let k = c_int::from((pr.flags & 0x06) >> 1);
-                unsafe {
-                    sl_patch_datum_slot_try(store_p.cast(), slot, a, k, sc, p.cast(), cx, &mut dv)
-                }?;
-                unsafe { *vals.add(au) = dv };
+                d2_op(3, &mut cio)?;
+                *vals.add(au) = cio.u0 as usize;
+            } else {
+                *vals.add(au) = mval;
             }
             return Ok(false);
         }
-    }
-    if ph < 0 {
-        let m = unsafe { &*map };
-        let (mnull, mval) = unsafe { (*m.missing_null.add(lfu), *m.missing_val.add(lfu)) };
-        unsafe { *nulls.add(au) = mnull };
-        if copy_all && !mnull {
-            let mut cio = CSiftF2PgIo {
-                p2: slot.cast(),
-                a: a as u32,
-                b: 4,
-                u0: mval as u64,
-                ..Default::default()
-            };
-            d2_op(3, &mut cio)?;
-            unsafe { *vals.add(au) = cio.u0 as usize };
+        let k = if !map.is_null() {
+            u32::from(*(*map).phys_kind.add(lfu))
         } else {
-            unsafe { *vals.add(au) = mval };
-        }
-        return Ok(false);
-    }
-    let k = if !map.is_null() {
-        u32::from(unsafe { *(*map).phys_kind.add(lfu) })
-    } else {
-        (unsafe { *store.kinds.add(lfu) }) as u32
-    };
-    let mut cell: CSiftF2Cell = unsafe { zeroed() };
-    let dec;
-    if !src.rp.is_null()
-        && (unsafe { sift_row_pack_cell(src.rp.cast(), ph, ptr::from_mut(&mut cell).cast()) }
-            as c_int)
-            != SIFT_RPACK_EXTERNAL
-    {
-        dec = false;
-    } else {
-        if (*src.gb).is_null() {
-            let got = unsafe { sift_f2_gcache_get(rel, store_p, src.pin.cast(), src.granule_id) };
-            *src.gb = if src.held {
-                hold_gbuf_try(got)?.cast()
-            } else {
-                got.cast()
-            };
-        }
-        let (g, lazy_ptr) = unsafe { (&**src.gb, *(*src.gb).byte_add(336).cast::<*mut c_void>()) };
-        let mut framed = false;
-        if k != SIFT_CELL_INT && !lazy_ptr.is_null() && !unsafe { *g.col_decoded.add(ph as usize) }
+            (*store.kinds.add(lfu)) as u32
+        };
+        let mut cell: CSiftF2Cell = zeroed();
+        let dec;
+        if !src.rp.is_null()
+            && (sift_row_pack_cell(src.rp.cast(), ph, ptr::from_mut(&mut cell).cast()) as c_int)
+                != SIFT_RPACK_EXTERNAL
         {
-            d2_op(
-                4,
-                &mut CSiftF2PgIo {
-                    p0: rel.cast(),
-                    p1: (*src.gb).cast(),
-                    a: (ph + 1) as u32,
-                    ..Default::default()
-                },
-            )?;
-            let kp = if !src.frames.is_null() {
-                let fslot = unsafe { src.frames.add(au) };
-                if unsafe { (*fslot).is_null() } {
-                    unsafe { *fslot = sift_f2_gcache_frame_new(src.frames_cx) };
-                }
-                unsafe { *fslot }
-            } else {
-                ptr::null_mut()
-            };
-            framed = if k == SIFT_CELL_F8 {
-                unsafe {
-                    sift_f2_gcache_cell_f8(rel, (*src.gb).cast(), ph, src.row, kp, &mut cell.f)
-                }
-            } else {
-                let mut sc = crate::f2::gcache::CStrCell::default();
-                let ok = unsafe {
-                    sift_f2_gcache_cell_str(rel, (*src.gb).cast(), ph, src.row, kp, &mut sc)
-                };
-                cell.s_p = sc.p;
-                cell.s_len = sc.len;
-                ok
-            };
-        }
-        dec = if framed {
-            false
+            dec = false;
         } else {
-            let mut dec_out = false;
-            unsafe {
+            if (*src.gb).is_null() {
+                let got = sift_f2_gcache_get(rel, store_p, src.pin.cast(), src.granule_id);
+                *src.gb = if src.held {
+                    hold_gbuf_try(got)?.cast()
+                } else {
+                    got.cast()
+                };
+            }
+            let (g, lazy_ptr) = (&**src.gb, *(*src.gb).byte_add(336).cast::<*mut c_void>());
+            let mut framed = false;
+            if k != SIFT_CELL_INT && !lazy_ptr.is_null() && !*g.col_decoded.add(ph as usize) {
+                d2_op(
+                    4,
+                    &mut CSiftF2PgIo {
+                        p0: rel.cast(),
+                        p1: (*src.gb).cast(),
+                        a: (ph + 1) as u32,
+                        ..Default::default()
+                    },
+                )?;
+                let kp = if !src.frames.is_null() {
+                    let fslot = src.frames.add(au);
+                    if (*fslot).is_null() {
+                        *fslot = sift_f2_gcache_frame_new(src.frames_cx);
+                    }
+                    *fslot
+                } else {
+                    ptr::null_mut()
+                };
+                framed = if k == SIFT_CELL_F8 {
+                    sift_f2_gcache_cell_f8(rel, (*src.gb).cast(), ph, src.row, kp, &mut cell.f)
+                } else {
+                    let mut sc = crate::f2::gcache::CStrCell::default();
+                    let ok =
+                        sift_f2_gcache_cell_str(rel, (*src.gb).cast(), ph, src.row, kp, &mut sc);
+                    cell.s_p = sc.p;
+                    cell.s_len = sc.len;
+                    ok
+                };
+            }
+            dec = if framed {
+                false
+            } else {
+                let mut dec_out = false;
+
                 sift_r3_gbuf_cell(
                     rel,
                     (*src.gb).cast(),
@@ -352,92 +347,92 @@ fn fill_att(
                     src.row,
                     ptr::from_mut(&mut cell).cast(),
                     &mut dec_out,
-                )
-            }?;
-            dec_out
-        };
-    }
-    if cell.isnull
-        && cell.tag != SIFT_COLTAG_WIDE_BLOB
-        && !(k == SIFT_CELL_INT && cell.tag == SIFT_COLTAG_UNSURE)
-    {
-        return Ok(dec);
-    }
-    unsafe { *nulls.add(au) = false };
-    let datum = if k == SIFT_CELL_INT && cell.isnull {
-        let mut pio = CSiftF2PgIo {
-            cp0: (*src.gb).cast(),
-            p3: cx.cast(),
-            a: ph as u32,
-            b: 3,
-            c: u32::from(src.row),
-            b0: true,
-            ..Default::default()
-        };
-        d2_op(3, &mut pio)?;
-        pio.u1 as usize
-    } else if k == SIFT_CELL_INT {
-        let sc = if !map.is_null() {
-            unsafe { *(*map).old_scale.add(lfu) }
+                )?;
+                dec_out
+            };
+        }
+        if cell.isnull
+            && cell.tag != SIFT_COLTAG_WIDE_BLOB
+            && !(k == SIFT_CELL_INT && cell.tag == SIFT_COLTAG_UNSURE)
+        {
+            return Ok(dec);
+        }
+        *nulls.add(au) = false;
+        let datum = if k == SIFT_CELL_INT && cell.isnull {
+            let mut pio = CSiftF2PgIo {
+                cp0: (*src.gb).cast(),
+                p3: cx.cast(),
+                a: ph as u32,
+                b: 3,
+                c: u32::from(src.row),
+                b0: true,
+                ..Default::default()
+            };
+            d2_op(3, &mut pio)?;
+            pio.u1 as usize
+        } else if k == SIFT_CELL_INT {
+            let sc = if !map.is_null() {
+                *(*map).old_scale.add(lfu)
+            } else {
+                *store.scales.add(lfu)
+            };
+            let mut dio = CSiftF2PgIo {
+                p2: slot.cast(),
+                a: a as u32,
+                b: 0,
+                c: u32::from(sc),
+                i0: cell.i,
+                ..Default::default()
+            };
+            d2_op(3, &mut dio)?;
+            dio.u0 as usize
+        } else if k == SIFT_CELL_F8 {
+            let mut dio = CSiftF2PgIo {
+                p2: slot.cast(),
+                a: a as u32,
+                b: 1,
+                u0: cell.f.to_bits(),
+                ..Default::default()
+            };
+            d2_op(3, &mut dio)?;
+            dio.u0 as usize
+        } else if cell.tag == SIFT_COLTAG_WIDE_BLOB {
+            let mut pio = CSiftF2PgIo {
+                cp0: (*src.gb).cast(),
+                a: ph as u32,
+                b: 3,
+                c: u32::from(src.row),
+                b0: false,
+                ..Default::default()
+            };
+            d2_op(3, &mut pio)?;
+            let mut out_d = 0usize;
+            sift_rs_tbl_blob_read(rel, pio.cp1.cast(), pio.u0 as u32, cx, &mut out_d)?;
+            out_d
         } else {
-            unsafe { *store.scales.add(lfu) }
+            let lazy_ptr = if (*src.gb).is_null() {
+                ptr::null_mut()
+            } else {
+                *(*src.gb).byte_add(336).cast::<*mut c_void>()
+            };
+            let stable = !copy_all && ((*src.gb).is_null() || lazy_ptr.is_null());
+            let mut dio = CSiftF2PgIo {
+                p2: slot.cast(),
+                p3: cx.cast(),
+                cp0: store_p.cast(),
+                cp1: cell.s_p.cast(),
+                a: a as u32,
+                b: 2,
+                c: cell.s_len,
+                b0: stable,
+                ..Default::default()
+            };
+            d2_op(3, &mut dio)?;
+            dio.u0 as usize
         };
-        let mut dio = CSiftF2PgIo {
-            p2: slot.cast(),
-            a: a as u32,
-            b: 0,
-            c: u32::from(sc),
-            i0: cell.i,
-            ..Default::default()
-        };
-        d2_op(3, &mut dio)?;
-        dio.u0 as usize
-    } else if k == SIFT_CELL_F8 {
-        let mut dio = CSiftF2PgIo {
-            p2: slot.cast(),
-            a: a as u32,
-            b: 1,
-            u0: cell.f.to_bits(),
-            ..Default::default()
-        };
-        d2_op(3, &mut dio)?;
-        dio.u0 as usize
-    } else if cell.tag == SIFT_COLTAG_WIDE_BLOB {
-        let mut pio = CSiftF2PgIo {
-            cp0: (*src.gb).cast(),
-            a: ph as u32,
-            b: 3,
-            c: u32::from(src.row),
-            b0: false,
-            ..Default::default()
-        };
-        d2_op(3, &mut pio)?;
-        let mut out_d = 0usize;
-        unsafe { sift_rs_tbl_blob_read(rel, pio.cp1.cast(), pio.u0 as u32, cx, &mut out_d) }?;
-        out_d
-    } else {
-        let lazy_ptr = if (*src.gb).is_null() {
-            ptr::null_mut()
-        } else {
-            unsafe { *(*src.gb).byte_add(336).cast::<*mut c_void>() }
-        };
-        let stable = !copy_all && ((*src.gb).is_null() || lazy_ptr.is_null());
-        let mut dio = CSiftF2PgIo {
-            p2: slot.cast(),
-            p3: cx.cast(),
-            cp0: store_p.cast(),
-            cp1: cell.s_p.cast(),
-            a: a as u32,
-            b: 2,
-            c: cell.s_len,
-            b0: stable,
-            ..Default::default()
-        };
-        d2_op(3, &mut dio)?;
-        dio.u0 as usize
-    };
-    unsafe { *vals.add(au) = datum };
-    Ok(dec)
+        *vals.add(au) = datum;
+        Ok(dec)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

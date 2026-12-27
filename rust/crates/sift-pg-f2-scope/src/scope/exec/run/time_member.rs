@@ -131,8 +131,9 @@ pub unsafe fn key_months(
         let mut mbuf = [0i32; 512];
         let mut got = 0u32;
         if em_len > 0 {
-            let st = unsafe {
-                crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_months(
+            // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+            unsafe {
+                let st = crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_months(
                     sv.meta,
                     eid,
                     true,
@@ -141,11 +142,11 @@ pub unsafe fn key_months(
                     mbuf.len() as u32,
                     &mut got,
                     err,
-                )
-            };
-            if st != SiftStatus::Ok {
-                unsafe { crate::f2::cube::overlay::sift_scope_edit_free(&mut ed) };
-                return Err(st);
+                );
+                if st != SiftStatus::Ok {
+                    crate::f2::cube::overlay::sift_scope_edit_free(&mut ed);
+                    return Err(st);
+                }
             }
         }
         if got > 0 && (got as usize) <= mbuf.len() {
@@ -157,17 +158,18 @@ pub unsafe fn key_months(
     unsafe { crate::f2::cube::overlay::sift_scope_edit_free(&mut ed) };
     let mut ok = true;
     if !need.is_empty() && (sv.has_members_cubes() || sv.has_member_cube()) {
-        let mut cubes: Vec<SiftScopeCubeAccC> =
-            vec![unsafe { core::mem::zeroed() }; SIFT_SCOPE_MEMBERS_BATCH];
-        let mut has = [false; SIFT_SCOPE_MEMBERS_BATCH];
-        let mut from = 0usize;
-        while from < need.len() && ok {
-            let nb = SIFT_SCOPE_MEMBERS_BATCH.min(need.len() - from);
-            check_interrupts(err)?;
-            has[..nb].fill(false);
-            if sv.has_members_cubes() {
-                crate::check_status(unsafe {
-                    f2s_pg_entity_op(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+        unsafe {
+            let mut cubes: Vec<SiftScopeCubeAccC> =
+                vec![core::mem::zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
+            let mut has = [false; SIFT_SCOPE_MEMBERS_BATCH];
+            let mut from = 0usize;
+            while from < need.len() && ok {
+                let nb = SIFT_SCOPE_MEMBERS_BATCH.min(need.len() - from);
+                check_interrupts(err)?;
+                has[..nb].fill(false);
+                if sv.has_members_cubes() {
+                    crate::check_status(f2s_pg_entity_op(
                         sc,
                         0,
                         0,
@@ -179,12 +181,10 @@ pub unsafe fn key_months(
                         ptr::null_mut(),
                         ptr::null_mut(),
                         err,
-                    )
-                })?;
-            } else {
-                for i in 0..nb {
-                    let st = unsafe {
-                        f2s_pg_entity_op(
+                    ))?;
+                } else {
+                    for i in 0..nb {
+                        let st = f2s_pg_entity_op(
                             sc,
                             1,
                             need[from + i],
@@ -196,45 +196,45 @@ pub unsafe fn key_months(
                             ptr::null_mut(),
                             &mut has[i],
                             err,
-                        )
-                    };
-                    if st != SiftStatus::Ok {
-                        for c in &mut cubes[..i] {
-                            unsafe { scube_free(c) };
+                        );
+                        if st != SiftStatus::Ok {
+                            for c in &mut cubes[..i] {
+                                scube_free(c);
+                            }
+                            return Err(st);
                         }
-                        return Err(st);
                     }
                 }
-            }
-            for i in 0..nb {
-                if has[i] {
-                    if cubes[i].has_time {
-                        let mut m0 = scope_month_of(cubes[i].time_min);
-                        let mut m1 = scope_month_of(cubes[i].time_max);
-                        if let Some(wr) = w {
-                            if wr.ranged {
-                                if wr.has_lo && m0 < wr.first {
-                                    m0 = wr.first;
+                for i in 0..nb {
+                    if has[i] {
+                        if cubes[i].has_time {
+                            let mut m0 = scope_month_of(cubes[i].time_min);
+                            let mut m1 = scope_month_of(cubes[i].time_max);
+                            if let Some(wr) = w {
+                                if wr.ranged {
+                                    if wr.has_lo && m0 < wr.first {
+                                        m0 = wr.first;
+                                    }
+                                    if !wr.hi_max && m1 > wr.last {
+                                        m1 = wr.last;
+                                    }
                                 }
-                                if !wr.hi_max && m1 > wr.last {
-                                    m1 = wr.last;
+                            }
+                            if m0 <= m1 {
+                                if i64::from(m1) - i64::from(m0) >= 600 {
+                                    ok = false;
+                                } else {
+                                    for m in m0..=m1 {
+                                        all.push(m);
+                                    }
                                 }
                             }
                         }
-                        if m0 <= m1 {
-                            if i64::from(m1) - i64::from(m0) >= 600 {
-                                ok = false;
-                            } else {
-                                for m in m0..=m1 {
-                                    all.push(m);
-                                }
-                            }
-                        }
+                        scube_free(&mut cubes[i]);
                     }
-                    unsafe { scube_free(&mut cubes[i]) };
                 }
+                from += nb;
             }
-            from += nb;
         }
     }
     if !ok {
@@ -281,25 +281,24 @@ unsafe fn read_year_stored_into(
     acc: &mut AccGuard,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let mut c = SiftScopeCubeAccC::default();
-    let mut got = false;
-    crate::check_status(if is_excl {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut c = SiftScopeCubeAccC::default();
+        let mut got = false;
+        crate::check_status(if is_excl {
             crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(
                 meta, key_ord, bk, need_m, &raw mut c, &mut got, err,
             )
-        }
-    } else {
-        unsafe {
+        } else {
             crate::f2::cube::object::sift_rs_f2a_scope_key_year_cube_mask_stored(
                 meta, key_ord, bk, need_m, &raw mut c, &mut got, err,
             )
+        })?;
+        if got {
+            acc.take(&mut c, flatten, err)?;
         }
-    })?;
-    if got {
-        unsafe { acc.take(&mut c, flatten, err)? };
+        Ok(())
     }
-    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -318,75 +317,76 @@ unsafe fn read_month_rollup<F>(
 where
     F: FnMut(&SiftScopeCubeAccC, i64, i32, *mut SiftErrBuf) -> Result<(), SiftStatus>,
 {
-    if w.empty {
-        return Ok(true);
-    }
-    let sv = unsafe { scope_view(sc) };
-    let m = unsafe { &*sv.meta };
-    let key_ord = unsafe { scope_root_ordinal_checked(sv.meta, root, err)? };
-    let months = unsafe { key_months(sc, root, key, &q, Some(w), inexact, err)? };
-    if *inexact {
-        return Ok(false);
-    }
-    let mut in_buckets = 0u64;
-    let mut i = 0usize;
-    let bucket_of = |mo: i32| {
-        if grain == GRAIN_YEAR {
-            scope_year_of(mo)
-        } else {
-            quarter_of_month(mo)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if w.empty {
+            return Ok(true);
         }
-    };
-    while i < months.len() {
-        let bk = bucket_of(months[i]);
-        let mut j = i;
-        while j < months.len() && bucket_of(months[j]) == bk {
-            j += 1;
-        }
-        let bstart = scope_month_first(if grain == GRAIN_YEAR {
-            (bk - 2000) * 12
-        } else {
-            bk * 3
-        });
-        let bend = if grain == GRAIN_YEAR {
-            scope_year_end(bk)
-        } else {
-            quarter_end(bk)
-        };
-        let bk_whole = !w.ranged || (w.lo <= bstart && (w.hi_max || scope_ends_by(bend, w.hi)));
-        if w.ranged && ((w.has_lo && scope_ends_by(bend, w.lo)) || (!w.hi_max && bstart >= w.hi)) {
-            i = j;
-            continue;
-        }
-        if sp.time_type == DATEOID
-            && sp.month_utc
-            && !unsafe { date_utc_bucket_safe(grain, bk, err)? }
-        {
-            *inexact = true;
+        let sv = scope_view(sc);
+        let m = &*sv.meta;
+        let key_ord = scope_root_ordinal_checked(sv.meta, root, err)?;
+        let months = key_months(sc, root, key, &q, Some(w), inexact, err)?;
+        if *inexact {
             return Ok(false);
         }
-        let mut acc = AccGuard::new();
-        if grain == GRAIN_YEAR
-            && bk_whole
-            && sp.dim_mask == 0
-            && sv.nchanged == 0
-            && !sv.any_dirty()
-            && !sv.need_summary_excl()
-            && m.l2_year.len > 0
-            && key_ord != u32::MAX
-        {
-            let need_m = SiftScopeNeedMaskC {
-                meas_mask: SiftMeasMaskC {
-                    w: q.need.meas_mask,
-                },
-                dim_mask: q.need.dim_mask,
-                map_mask: SiftMeasMaskC { w: q.need.map_mask },
-                rollup_mask: q.need.rollup_mask,
-                dset_mask: q.need.dset_mask,
-                distinct: q.distinct,
-                dim_bins: q.dim_bins,
+        let mut in_buckets = 0u64;
+        let mut i = 0usize;
+        let bucket_of = |mo: i32| {
+            if grain == GRAIN_YEAR {
+                scope_year_of(mo)
+            } else {
+                quarter_of_month(mo)
+            }
+        };
+        while i < months.len() {
+            let bk = bucket_of(months[i]);
+            let mut j = i;
+            while j < months.len() && bucket_of(months[j]) == bk {
+                j += 1;
+            }
+            let bstart = scope_month_first(if grain == GRAIN_YEAR {
+                (bk - 2000) * 12
+            } else {
+                bk * 3
+            });
+            let bend = if grain == GRAIN_YEAR {
+                scope_year_end(bk)
+            } else {
+                quarter_end(bk)
             };
-            unsafe {
+            let bk_whole = !w.ranged || (w.lo <= bstart && (w.hi_max || scope_ends_by(bend, w.hi)));
+            if w.ranged
+                && ((w.has_lo && scope_ends_by(bend, w.lo)) || (!w.hi_max && bstart >= w.hi))
+            {
+                i = j;
+                continue;
+            }
+            if sp.time_type == DATEOID && sp.month_utc && !date_utc_bucket_safe(grain, bk, err)? {
+                *inexact = true;
+                return Ok(false);
+            }
+            let mut acc = AccGuard::new();
+            if grain == GRAIN_YEAR
+                && bk_whole
+                && sp.dim_mask == 0
+                && sv.nchanged == 0
+                && !sv.any_dirty()
+                && !sv.need_summary_excl()
+                && m.l2_year.len > 0
+                && key_ord != u32::MAX
+            {
+                let need_m = SiftScopeNeedMaskC {
+                    meas_mask: SiftMeasMaskC {
+                        w: q.need.meas_mask,
+                    },
+                    dim_mask: q.need.dim_mask,
+                    map_mask: SiftMeasMaskC { w: q.need.map_mask },
+                    rollup_mask: q.need.rollup_mask,
+                    dset_mask: q.need.dset_mask,
+                    distinct: q.distinct,
+                    dim_bins: q.dim_bins,
+                };
+
                 read_year_stored_into(
                     sv.meta,
                     key_ord,
@@ -397,9 +397,8 @@ where
                     &mut acc,
                     err,
                 )?;
-            }
-            if q.unfiltered_excl && m.excl.len > 0 {
-                unsafe {
+
+                if q.unfiltered_excl && m.excl.len > 0 {
                     read_year_stored_into(
                         sv.meta,
                         key_ord,
@@ -411,13 +410,11 @@ where
                         err,
                     )?;
                 }
-            }
-            if sv.has_added_cube() {
-                let mut ac = SiftScopeCubeAccC::default();
-                let mut agot = false;
-                let span = scope_span_months((bk - 2000) * 12, (bk - 2000) * 12 + 11);
-                crate::check_status(unsafe {
-                    f2s_pg_entity_op(
+                if sv.has_added_cube() {
+                    let mut ac = SiftScopeCubeAccC::default();
+                    let mut agot = false;
+                    let span = scope_span_months((bk - 2000) * 12, (bk - 2000) * 12 + 11);
+                    crate::check_status(f2s_pg_entity_op(
                         sc,
                         2,
                         key,
@@ -429,26 +426,25 @@ where
                         ptr::null_mut(),
                         &mut agot,
                         err,
-                    )
-                })?;
-                if agot {
-                    unsafe { acc.take(&mut ac, !q.distinct, err)? };
-                }
-            }
-        } else {
-            let flat = unsafe { flat_need((&raw const q).cast()) };
-            for &mo in &months[i..j] {
-                if w.ranged && (mo < w.first || mo > w.last) {
-                    continue;
-                }
-                let mut c = SiftScopeCubeAccC::default();
-                let has = if w.ranged && !month_is_whole(w, mo) {
-                    let mend = scope_month_end(mo);
-                    if w.hi_max && mend == i64::MAX {
-                        *inexact = true;
-                        break;
+                    ))?;
+                    if agot {
+                        acc.take(&mut ac, !q.distinct, err)?;
                     }
-                    unsafe {
+                }
+            } else {
+                let flat = flat_need((&raw const q).cast());
+                for &mo in &months[i..j] {
+                    if w.ranged && (mo < w.first || mo > w.last) {
+                        continue;
+                    }
+                    let mut c = SiftScopeCubeAccC::default();
+                    let has = if w.ranged && !month_is_whole(w, mo) {
+                        let mend = scope_month_end(mo);
+                        if w.hi_max && mend == i64::MAX {
+                            *inexact = true;
+                            break;
+                        }
+
                         scope_window_cube(
                             sc,
                             key,
@@ -458,47 +454,47 @@ where
                             &mut c,
                             err,
                         )?
+                    } else {
+                        let mut mq = q;
+                        mq.month = mo;
+                        let mut exact = true;
+                        let h = scope_key_cube(sc, key, &mq, &mut c, &mut exact, err)?;
+                        if !exact {
+                            *inexact = true;
+                        }
+                        h
+                    };
+                    if has {
+                        acc.take(&mut c, flat, err)?;
                     }
-                } else {
-                    let mut mq = q;
-                    mq.month = mo;
-                    let mut exact = true;
-                    let h = unsafe { scope_key_cube(sc, key, &mq, &mut c, &mut exact, err)? };
-                    if !exact {
-                        *inexact = true;
-                    }
-                    h
-                };
-                if has {
-                    unsafe { acc.take(&mut c, flat, err)? };
                 }
             }
+            if acc.have && acc.acc.row_count > 0 {
+                in_buckets = in_buckets.wrapping_add(acc.acc.row_count);
+                emit(&acc.acc, key, bk, err)?;
+            }
+            drop(acc);
+            i = j;
         }
-        if acc.have && acc.acc.row_count > 0 {
-            in_buckets = in_buckets.wrapping_add(acc.acc.row_count);
-            emit(&acc.acc, key, bk, err)?;
+        if *inexact {
+            return Ok(false);
         }
-        drop(acc);
-        i = j;
+        if w.ranged || known_timed(sc, root, key, q.unfiltered_excl, err)? {
+            return Ok(true);
+        }
+        let mut all = SiftScopeCubeAccC::default();
+        let mut exact = true;
+        q.month = SIFT_SCOPE_NO_MONTH;
+        let has = scope_key_cube(sc, key, &q, &mut all, &mut exact, err)?;
+        if !exact {
+            *inexact = true;
+            return Ok(false);
+        }
+        if !has {
+            return Ok(in_buckets == 0);
+        }
+        let eq = all.row_count == in_buckets;
+        scube_free(&mut all);
+        Ok(eq)
     }
-    if *inexact {
-        return Ok(false);
-    }
-    if w.ranged || unsafe { known_timed(sc, root, key, q.unfiltered_excl, err)? } {
-        return Ok(true);
-    }
-    let mut all = SiftScopeCubeAccC::default();
-    let mut exact = true;
-    q.month = SIFT_SCOPE_NO_MONTH;
-    let has = unsafe { scope_key_cube(sc, key, &q, &mut all, &mut exact, err)? };
-    if !exact {
-        *inexact = true;
-        return Ok(false);
-    }
-    if !has {
-        return Ok(in_buckets == 0);
-    }
-    let eq = all.row_count == in_buckets;
-    unsafe { scube_free(&mut all) };
-    Ok(eq)
 }

@@ -24,7 +24,7 @@ use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 // =========================================================================
 
 #[inline]
-pub(crate) unsafe fn sift_par_host_usable() -> bool {
+pub(crate) fn sift_par_host_usable() -> bool {
     unsafe {
         u64::from(
             super::pg_syms::IsUnderPostmaster
@@ -35,28 +35,28 @@ pub(crate) unsafe fn sift_par_host_usable() -> bool {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_par_host_max_parallel_workers() -> c_int {
+pub(crate) fn sift_par_host_max_parallel_workers() -> c_int {
     unsafe { (i64::from(super::pg_syms::max_parallel_workers) as u64) as c_int }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_par_host_max_per_gather() -> c_int {
+pub(crate) fn sift_par_host_max_per_gather() -> c_int {
     unsafe { (i64::from(super::pg_syms::max_parallel_workers_per_gather) as u64) as c_int }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_par_host_parallel_scan_on() -> bool {
+pub(crate) fn sift_par_host_parallel_scan_on() -> bool {
     unsafe { super::pg_syms::sift_parallel_scan }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_par_host_my_procno() -> c_int {
+pub(crate) fn sift_par_host_my_procno() -> c_int {
     unsafe { (i64::from(super::pg_syms::MyProcNumber) as u64) as c_int }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_par_host_lease_get() -> *mut CParLease {
-    unsafe { (super::leaf_q_sql::par_lease_get() as usize as *mut c_void).cast() }
+pub(crate) fn sift_par_host_lease_get() -> *mut CParLease {
+    (super::leaf_q_sql::par_lease_get() as usize as *mut c_void).cast()
 }
 
 #[inline]
@@ -65,10 +65,8 @@ pub(crate) fn sift_par_host_lease_clear() {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_par_host_register_exit() {
-    unsafe {
-        super::leaf_q_sql::par_pool_reg_exit();
-    }
+pub(crate) fn sift_par_host_register_exit() {
+    super::leaf_q_sql::par_pool_reg_exit();
 }
 
 #[inline]
@@ -87,8 +85,8 @@ pub(crate) fn sift_par_host_colz_fini() {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_par_host_should_cancel() -> bool {
-    unsafe { super::leaf_q_sql::par_should_cancel() != 0 }
+pub(crate) fn sift_par_host_should_cancel() -> bool {
+    super::leaf_q_sql::par_should_cancel() != 0
 }
 
 pub(crate) unsafe fn sift_par_host_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus {
@@ -96,7 +94,7 @@ pub(crate) unsafe fn sift_par_host_check_interrupts(err: *mut SiftErrBuf) -> Sif
 }
 
 #[inline]
-pub(crate) unsafe fn sift_par_host_interrupt_pending() -> bool {
+pub(crate) fn sift_par_host_interrupt_pending() -> bool {
     unsafe { u64::from(super::pg_syms::InterruptPending != 0) != 0 }
 }
 
@@ -107,9 +105,7 @@ pub(crate) unsafe fn sift_par_host_sigmask_push(saved_buf: *mut u8, saved_cap: u
 
 #[inline]
 pub(crate) unsafe fn sift_par_host_sigmask_pop(saved_buf: *const u8) {
-    unsafe {
-        super::leaf_q_sql::par_sigmask_pop(saved_buf.cast());
-    }
+    unsafe { super::leaf_q_sql::par_sigmask_pop(saved_buf.cast()) };
 }
 
 pub(crate) unsafe fn sift_par_host_alloc_morsel_queue(

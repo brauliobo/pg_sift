@@ -203,80 +203,71 @@ unsafe fn hash_offer(
     slot: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut hash = 0u32;
-    // SAFETY: computes hash of `slot` in `row_cx`.
-    crate::try_status!(unsafe {
-        sift_r3_first_row_hash(f.pg_state, &f.k, slot, p.level, &mut hash, err)
-    });
-    let mut found_idx: Option<usize> = None;
-    if p.cap > 0 {
-        let mask = p.cap - 1;
-        let mut i = hash & mask;
-        loop {
-            // SAFETY: `i < p.cap`.
-            let e = unsafe { *p.tab.add(i as usize) };
-            if e.tup.is_null() {
-                break;
-            }
-            if e.hash == hash {
-                let mut same = false;
-                // SAFETY: compares `slot` against `e.tup`.
-                crate::try_status!(unsafe {
-                    sift_r3_first_same_group_held(f.pg_state, &f.k, slot, e.tup, &mut same, err)
-                });
-                if same {
-                    found_idx = Some(i as usize);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut hash = 0u32;
+        crate::try_status!(sift_r3_first_row_hash(
+            f.pg_state, &f.k, slot, p.level, &mut hash, err
+        ));
+        let mut found_idx: Option<usize> = None;
+        if p.cap > 0 {
+            let mask = p.cap - 1;
+            let mut i = hash & mask;
+            loop {
+                let e = *p.tab.add(i as usize);
+                if e.tup.is_null() {
                     break;
                 }
+                if e.hash == hash {
+                    let mut same = false;
+                    crate::try_status!(sift_r3_first_same_group_held(
+                        f.pg_state, &f.k, slot, e.tup, &mut same, err
+                    ));
+                    if same {
+                        found_idx = Some(i as usize);
+                        break;
+                    }
+                }
+                i = (i + 1) & mask;
             }
-            i = (i + 1) & mask;
         }
-    }
-    if let Some(idx) = found_idx {
-        let mut before = false;
-        // SAFETY: compares order keys against already-loaded `held` slot.
-        let st =
-            unsafe { sift_r3_first_sorts_before_held(f.pg_state, &f.k, slot, &mut before, err) };
-        if !st.is_ok() || !before {
+        if let Some(idx) = found_idx {
+            let mut before = false;
+            let st = sift_r3_first_sorts_before_held(f.pg_state, &f.k, slot, &mut before, err);
+            if !st.is_ok() || !before {
+                return st;
+            }
+            let mut new_tup = ptr::null_mut();
+            crate::try_status!(sift_r3_first_copy_min_tup(p.cx, slot, &mut new_tup, err));
+            {
+                let e = &mut *p.tab.add(idx);
+                sift_host_free(e.tup);
+                e.tup = new_tup;
+            }
+            return SiftStatus::Ok;
+        }
+        let over = p.n > 0
+            && (sift_r3_first_over_budget(p.cx, slot, p.cap, f.budget)
+                || (p.cap as usize) >= PG_MAX_ALLOC_SIZE / size_of::<FirstEntry>() / 4);
+        p.full = p.full || over;
+        if p.full {
+            let part = ((hash >> 24) as usize) % FIRST_PARTS;
+            let kb = (f.budget / (1024 * FIRST_PARTS as u64)).clamp(1, FIRST_PART_KB) as i32;
+            let st = sift_r3_first_spill_put(f.cx, &mut p.part[part], slot, kb, err);
+            if st.is_ok() {
+                f.st.spilled_rows += 1;
+            }
             return st;
         }
-        let mut new_tup = ptr::null_mut();
-        // SAFETY: copies minimal tuple into `p.cx`.
-        crate::try_status!(unsafe { sift_r3_first_copy_min_tup(p.cx, slot, &mut new_tup, err) });
-        // SAFETY: replaces winner tuple and frees old tuple.
-        unsafe {
-            let e = &mut *p.tab.add(idx);
-            sift_host_free(e.tup);
-            e.tup = new_tup;
+        if p.cap == 0 || (u64::from(p.n) + 1) * 10 > u64::from(p.cap) * 7 {
+            crate::try_status!(tab_grow(p, err));
         }
-        return SiftStatus::Ok;
+        let mut tup = ptr::null_mut();
+        crate::try_status!(sift_r3_first_copy_min_tup(p.cx, slot, &mut tup, err));
+        tab_insert(p.tab, p.cap, FirstEntry { hash, tup });
+        p.n += 1;
+        SiftStatus::Ok
     }
-    // SAFETY: checks pass memory budget.
-    let over = p.n > 0
-        && (unsafe { sift_r3_first_over_budget(p.cx, slot, p.cap, f.budget) }
-            || (p.cap as usize) >= PG_MAX_ALLOC_SIZE / size_of::<FirstEntry>() / 4);
-    p.full = p.full || over;
-    if p.full {
-        let part = ((hash >> 24) as usize) % FIRST_PARTS;
-        let kb = (f.budget / (1024 * FIRST_PARTS as u64)).clamp(1, FIRST_PART_KB) as i32;
-        // SAFETY: appends row to partition tuplestore.
-        let st = unsafe { sift_r3_first_spill_put(f.cx, &mut p.part[part], slot, kb, err) };
-        if st.is_ok() {
-            f.st.spilled_rows += 1;
-        }
-        return st;
-    }
-    if p.cap == 0 || (u64::from(p.n) + 1) * 10 > u64::from(p.cap) * 7 {
-        // SAFETY: grows hash table.
-        crate::try_status!(unsafe { tab_grow(p, err) });
-    }
-    let mut tup = ptr::null_mut();
-    // SAFETY: copies minimal tuple into `p.cx`.
-    crate::try_status!(unsafe { sift_r3_first_copy_min_tup(p.cx, slot, &mut tup, err) });
-    // SAFETY: inserts entry into `p.tab`.
-    unsafe { tab_insert(p.tab, p.cap, FirstEntry { hash, tup }) };
-    p.n += 1;
-    SiftStatus::Ok
 }
 
 unsafe fn pass_offer(
@@ -285,18 +276,18 @@ unsafe fn pass_offer(
     slot: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let st = if !p.sort.is_null() {
-        let seq = p.seq;
-        p.seq += 1;
-        // SAFETY: pushes `(slot, seq)` into last-level block sort.
-        unsafe { sift_r3_first_sort_offer(f.pg_state, p.sort, slot, seq, err) }
-    } else {
-        // SAFETY: inserts or spills via pass hash table.
-        unsafe { hash_offer(f, p, slot, err) }
-    };
-    // SAFETY: resets per-row scratch context.
-    unsafe { sift_r3_first_row_cx_reset(f.pg_state) };
-    st
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let st = if !p.sort.is_null() {
+            let seq = p.seq;
+            p.seq += 1;
+            sift_r3_first_sort_offer(f.pg_state, p.sort, slot, seq, err)
+        } else {
+            hash_offer(f, p, slot, err)
+        };
+        sift_r3_first_row_cx_reset(f.pg_state);
+        st
+    }
 }
 
 unsafe fn pass_park_partitions(
@@ -304,37 +295,36 @@ unsafe fn pass_park_partitions(
     p: &mut FirstPass,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    for i in 0..FIRST_PARTS {
-        if p.part[i].is_null() {
-            continue;
-        }
-        if f.npending == f.pending_cap {
-            let ncap = (f.pending_cap * 2).max(16);
-            // SAFETY: allocates or grows pending spill stack in `f.cx`.
-            let ptr = unsafe {
-                if f.pending.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        for i in 0..FIRST_PARTS {
+            if p.part[i].is_null() {
+                continue;
+            }
+            if f.npending == f.pending_cap {
+                let ncap = (f.pending_cap * 2).max(16);
+                let ptr = if f.pending.is_null() {
                     alloc_pg_bytes(f.cx, ncap * size_of::<FirstSpill>(), 8, false, err)
                 } else {
                     realloc_pg_bytes(f.pending.cast(), ncap * size_of::<FirstSpill>(), err)
+                };
+                if ptr.is_null() {
+                    return SiftStatus::ErrOom;
                 }
-            };
-            if ptr.is_null() {
-                return SiftStatus::ErrOom;
+                f.pending = ptr.cast();
+                f.pending_cap = ncap;
             }
-            f.pending = ptr.cast();
-            f.pending_cap = ncap;
-        }
-        // SAFETY: LIFO push matches `lcons` order in C.
-        unsafe {
+
             *f.pending.add(f.npending) = FirstSpill {
                 rows: p.part[i],
                 level: p.level + 1,
             };
+
+            f.npending += 1;
+            p.part[i] = ptr::null_mut();
         }
-        f.npending += 1;
-        p.part[i] = ptr::null_mut();
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Rust entrypoint for `sift_agg_first_new`.
@@ -436,9 +426,7 @@ pub unsafe fn sift_rs_agg_first_next(
                     &mut got,
                     err,
                 );
-                if !st.is_ok() {
-                    return st;
-                }
+                sift_pg_base::try_status!(st);
                 if got {
                     f.st.groups += 1;
                     *got_out = true;

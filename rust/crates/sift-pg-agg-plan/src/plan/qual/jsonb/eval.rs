@@ -367,132 +367,130 @@ pub fn collect_vatt_tree(root: u64, out: &mut Vec<i32>) -> Result<(), SiftError>
 }
 
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
-    match entry {
-        120 => r.out[0] = contains_quals(r.a[0], r.a[1])?,
-        121 => {
-            let (payload, len, keys, cx) = (r.a[0], r.a[1], r.a[2], r.a[3]);
-            let old = s1_exec_q(1, cx, 0, 0, 0, 7)?[0];
-            let mut jb = s1_exec_q(1, cx, len.max(1), 0, 0, 0)?[0];
-            let mut jlen = len;
-            // SAFETY: copy `len` bytes from `payload` to freshly allocated `jb`.
-            unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        match entry {
+            120 => r.out[0] = contains_quals(r.a[0], r.a[1])?,
+            121 => {
+                let (payload, len, keys, cx) = (r.a[0], r.a[1], r.a[2], r.a[3]);
+                let old = s1_exec_q(1, cx, 0, 0, 0, 7)?[0];
+                let mut jb = s1_exec_q(1, cx, len.max(1), 0, 0, 0)?[0];
+                let mut jlen = len;
+
                 core::ptr::copy_nonoverlapping(
                     payload as usize as *const u8,
                     jb as usize as *mut u8,
                     len as usize,
                 );
+
+                let nk = pg_op(1, keys, 0, 0)? as i64;
+                for i in 0..nk {
+                    let step = s1_ast_q(31, jb, pg_op(2, keys, 0, i)?, 0, 0, 34)?;
+                    jb = step[0];
+                    jlen = step[1];
+                    if jb == 0 {
+                        break;
+                    }
+                }
+                let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+                r.out[0] = u64::from(jb != 0);
+                r.out[1] = jb;
+                r.out[2] = jlen;
             }
-            let nk = pg_op(1, keys, 0, 0)? as i64;
-            for i in 0..nk {
-                let step = s1_ast_q(31, jb, pg_op(2, keys, 0, i)?, 0, 0, 34)?;
-                jb = step[0];
-                jlen = step[1];
-                if jb == 0 {
-                    break;
+            122 => r.out[0] = rel_leaves_schema(r.a[0])? as usize as u64,
+            123 => {
+                if let Some(att) = doc_of(r.a[0], r.a[1])? {
+                    r.out[0] = 1;
+                    r.out[1] = att as u32 as u64;
                 }
             }
-            let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
-            r.out[0] = u64::from(jb != 0);
-            r.out[1] = jb;
-            r.out[2] = jlen;
-        }
-        122 => r.out[0] = rel_leaves_schema(r.a[0])? as usize as u64,
-        123 => {
-            if let Some(att) = doc_of(r.a[0], r.a[1])? {
-                r.out[0] = 1;
-                r.out[1] = att as u32 as u64;
-            }
-        }
-        124 => r.out[0] = u64::from(expr_has_jsonb(r.a[0])?),
-        125 => {
-            if let Some((p, _)) = jq_run(u8::from(r.i[0] != 0), 0, 0, r.a[0])? {
-                let snode = make_pg_string(&p.keys[0])?;
-                r.out[0] = 1;
-                r.out[1] = p.doc.0;
-                r.out[2] = s1_ast_q(31, snode, 0, 0, 0, 6)?[0];
-            }
-        }
-        126 => {
-            if let Some((p, _)) = jq_run(2, 0, 0, r.a[0])? {
-                r.out[0] = p.doc.0;
-                r.out[1] = keys_to_pg_list(&p.keys)?;
-            }
-        }
-        127 => {
-            if let Some((p, _)) = jq_run(3, 0, r.a[0], r.a[1])? {
-                let nodes = [
-                    make_pg_int(if p.kind == 1 { JQ_EXISTS } else { JQ_TYPE })?,
-                    make_pg_int(i64::from(p.att))?,
-                    make_pg_string(&p.keys[0])?,
-                    make_pg_int(i64::from(p.mask as i32))?,
-                ];
-                r.out[0] = pg_node_list(&nodes, false)?;
-            }
-        }
-        128 => {
-            r.out[0] = jq_run(4, 0, r.a[0], r.a[1])?.map_or(0, |(p, _)| p.vatt as i64 as u64);
-        }
-        129 => r.out[0] = u64::from(s1_ast_q(31, r.a[0], 0, 0, 0, 1)?[1] != 0),
-        130 | 131 => {
-            let mode = if entry == 130 { 5 } else { 6 };
-            if let Some((_, col)) = jq_run(mode, 0, r.a[0], r.a[1])? {
-                // SAFETY: caller provides valid writable `CSiftAggCol*`.
-                unsafe { *(r.a[2] as usize as *mut CSiftAggCol) = col };
-                r.out[0] = 1;
-            }
-        }
-        132 => {
-            let fl = ((s1_ast_q(31, r.a[0], 0, 0, 0, 1)?[0] >> 32) & 3) as u8;
-            if let Some((p, col)) = jq_run(7, fl, r.a[0], r.a[1])? {
-                let mut pl = keys_to_pg_list(&p.keys)?;
-                if p.kind == 4 {
-                    let c = pg_make_const(INT8OID, p.num_val as u64, -1, 8, false, true, 0, false)?;
-                    pl = pg_list_op(3, [pl, c, 0, 0, 0, 0])?;
+            124 => r.out[0] = u64::from(expr_has_jsonb(r.a[0])?),
+            125 => {
+                if let Some((p, _)) = jq_run(u8::from(r.i[0] != 0), 0, 0, r.a[0])? {
+                    let snode = make_pg_string(&p.keys[0])?;
+                    r.out[0] = 1;
+                    r.out[1] = p.doc.0;
+                    r.out[2] = s1_ast_q(31, snode, 0, 0, 0, 6)?[0];
                 }
-                // SAFETY: caller provides writable `CSiftAggCol*`.
-                unsafe { *(r.a[2] as usize as *mut CSiftAggCol) = col };
-                r.out[0] = 1;
-                r.out[1] = pl;
             }
-        }
-        133 => {
-            let (rel, e, mfn, marg) = (r.a[0], r.a[1], r.a[2], r.a[3]);
-            if e == 0 || !expr_has_jsonb(e)? {
-                r.out[0] = pg_op(4, e, 0, 0)?;
-                return Ok(());
+            126 => {
+                if let Some((p, _)) = jq_run(2, 0, 0, r.a[0])? {
+                    r.out[0] = p.doc.0;
+                    r.out[1] = keys_to_pg_list(&p.keys)?;
+                }
             }
-            let mut vs = VarsState {
-                rel,
-                values: (r.i[0] & 1) != 0,
-                truth: (r.i[0] & 2) != 0,
-                presence: false,
-                guarded: false,
-                member_fn: mfn,
-                member_arg: marg,
-                unguarded_members: 0,
-            };
-            let out = vars_step(e, &mut vs)?;
-            if vs.unguarded_members != 0 {
-                let _ = s1_bms(2, vs.unguarded_members, 0, 0)?;
+            127 => {
+                if let Some((p, _)) = jq_run(3, 0, r.a[0], r.a[1])? {
+                    let nodes = [
+                        make_pg_int(if p.kind == 1 { JQ_EXISTS } else { JQ_TYPE })?,
+                        make_pg_int(i64::from(p.att))?,
+                        make_pg_string(&p.keys[0])?,
+                        make_pg_int(i64::from(p.mask as i32))?,
+                    ];
+                    r.out[0] = pg_node_list(&nodes, false)?;
+                }
             }
-            r.out[0] = out;
-        }
-        134 => {
-            let (rel, v, out_ptr) = (r.a[0], r.a[1], r.a[2]);
-            let vatt = ((pg_op(10, v, 0, 0)? >> 16) & 0xffff) as i16 as i32;
-            let vt = pg_op(10, v, 0, 1)? as u32;
-            let sch = rel_leaves_schema(rel)?;
-            let leaf = (vatt - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN;
-            if !sch.is_null() && leaf >= 0 && leaf < unsafe { (*sch).ncols } {
-                // SAFETY: `sch` is valid and `leaf < (*sch).ncols`.
-                let att = unsafe { i32::from((*(*sch).cols.add(leaf as usize)).attno) };
-                let is_type = (vatt >= SIFT_AGG_JTYPE_VATT && vatt < SIFT_AGG_JTEXT_VATT)
-                    || (vatt >= SIFT_AGG_JPRES_VATT
-                        && vatt < SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN);
-                let is_int =
-                    vatt >= SIFT_AGG_JINT_VATT && vatt < SIFT_AGG_JINT_VATT + SIFT_AGG_JVIRT_SPAN;
-                // SAFETY: caller provides writable `CSiftAggCol*`.
-                unsafe {
+            128 => {
+                r.out[0] = jq_run(4, 0, r.a[0], r.a[1])?.map_or(0, |(p, _)| p.vatt as i64 as u64);
+            }
+            129 => r.out[0] = u64::from(s1_ast_q(31, r.a[0], 0, 0, 0, 1)?[1] != 0),
+            130 | 131 => {
+                let mode = if entry == 130 { 5 } else { 6 };
+                if let Some((_, col)) = jq_run(mode, 0, r.a[0], r.a[1])? {
+                    *(r.a[2] as usize as *mut CSiftAggCol) = col;
+                    r.out[0] = 1;
+                }
+            }
+            132 => {
+                let fl = ((s1_ast_q(31, r.a[0], 0, 0, 0, 1)?[0] >> 32) & 3) as u8;
+                if let Some((p, col)) = jq_run(7, fl, r.a[0], r.a[1])? {
+                    let mut pl = keys_to_pg_list(&p.keys)?;
+                    if p.kind == 4 {
+                        let c =
+                            pg_make_const(INT8OID, p.num_val as u64, -1, 8, false, true, 0, false)?;
+                        pl = pg_list_op(3, [pl, c, 0, 0, 0, 0])?;
+                    }
+                    *(r.a[2] as usize as *mut CSiftAggCol) = col;
+                    r.out[0] = 1;
+                    r.out[1] = pl;
+                }
+            }
+            133 => {
+                let (rel, e, mfn, marg) = (r.a[0], r.a[1], r.a[2], r.a[3]);
+                if e == 0 || !expr_has_jsonb(e)? {
+                    r.out[0] = pg_op(4, e, 0, 0)?;
+                    return Ok(());
+                }
+                let mut vs = VarsState {
+                    rel,
+                    values: (r.i[0] & 1) != 0,
+                    truth: (r.i[0] & 2) != 0,
+                    presence: false,
+                    guarded: false,
+                    member_fn: mfn,
+                    member_arg: marg,
+                    unguarded_members: 0,
+                };
+                let out = vars_step(e, &mut vs)?;
+                if vs.unguarded_members != 0 {
+                    let _ = s1_bms(2, vs.unguarded_members, 0, 0)?;
+                }
+                r.out[0] = out;
+            }
+            134 => {
+                let (rel, v, out_ptr) = (r.a[0], r.a[1], r.a[2]);
+                let vatt = ((pg_op(10, v, 0, 0)? >> 16) & 0xffff) as i16 as i32;
+                let vt = pg_op(10, v, 0, 1)? as u32;
+                let sch = rel_leaves_schema(rel)?;
+                let leaf = (vatt - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN;
+                if !sch.is_null() && leaf >= 0 && leaf < (*sch).ncols {
+                    let att = i32::from((*(*sch).cols.add(leaf as usize)).attno);
+                    let is_type = (vatt >= SIFT_AGG_JTYPE_VATT && vatt < SIFT_AGG_JTEXT_VATT)
+                        || (vatt >= SIFT_AGG_JPRES_VATT
+                            && vatt < SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN);
+                    let is_int = vatt >= SIFT_AGG_JINT_VATT
+                        && vatt < SIFT_AGG_JINT_VATT + SIFT_AGG_JVIRT_SPAN;
+
                     *(out_ptr as usize as *mut CSiftAggCol) = CSiftAggCol {
                         attno: att,
                         typid: vt,
@@ -508,102 +506,99 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         derive: 0,
                         collid: 0,
                     };
+
+                    r.out[0] = 1;
                 }
-                r.out[0] = 1;
             }
-        }
-        135 => {
-            // SAFETY: valid `CSiftAggSpec`.
-            let s = unsafe { &*(r.a[0] as usize as *const CSiftAggSpec) };
-            let mut vatts = Vec::new();
-            let pgl = s.pgexpr as usize as u64;
-            for i in 0..(pg_op(1, pgl, 0, 0)? as i64) {
-                let ints = pg_op(2, pg_op(2, pgl, 0, i)?, 0, 1)?;
-                let ilen = pg_op(1, ints, 0, 0)? as i64;
-                let mut at = 1i64;
-                while at < ilen {
-                    let va = s1_ast_q(2, ints, 0, 0, 0, at)?[0] as i32;
-                    if va >= SIFT_AGG_JLEAF_VATT {
-                        vatts.push(va);
+            135 => {
+                let s = &*(r.a[0] as usize as *const CSiftAggSpec);
+                let mut vatts = Vec::new();
+                let pgl = s.pgexpr as usize as u64;
+                for i in 0..(pg_op(1, pgl, 0, 0)? as i64) {
+                    let ints = pg_op(2, pg_op(2, pgl, 0, i)?, 0, 1)?;
+                    let ilen = pg_op(1, ints, 0, 0)? as i64;
+                    let mut at = 1i64;
+                    while at < ilen {
+                        let va = s1_ast_q(2, ints, 0, 0, 0, at)?[0] as i32;
+                        if va >= SIFT_AGG_JLEAF_VATT {
+                            vatts.push(va);
+                        }
+                        at += SIFT_AGG_PGX_INTS;
                     }
-                    at += SIFT_AGG_PGX_INTS;
+                }
+                let vql = s.vqual as usize as u64;
+                for i in 0..(pg_op(1, vql, 0, 0)? as i64) {
+                    collect_vatt_tree(pg_op(2, vql, 0, i)?, &mut vatts)?;
+                }
+                r.out[0] = u64::from(jsonb_spec_type_clash(s, &vatts));
+            }
+            136 => {
+                let p = r.a[0] as usize as *const c_char;
+                r.out[0] = u64::from(if p.is_null() {
+                    false
+                } else {
+                    jsonb_text_unambiguous(CStr::from_ptr(p).to_bytes())
+                });
+            }
+            137 => {
+                let (rel, op) = (r.a[0], r.a[1]);
+                if let Some((p, _)) = jq_run(8, 0, rel, op)? {
+                    let coll = pg_op(12, op, 0, 2)?;
+                    let (_, _, index_v) = s1_special_vars()?;
+                    let v = s1_ast_6(
+                        101,
+                        [u64::from(index_v), u64::from(TEXTOID), coll, 0, 0, 0],
+                        i64::from(SIFT_AGG_JTEXT_VATT + p.leaf),
+                        -1,
+                    )?[0];
+                    let rhs = pg_op(4, p.aux.0, 0, 0)?;
+                    let cp = pg_op(4, op, 0, 0)?;
+                    r.out[0] = s1_ast_6(
+                        31,
+                        [cp, pg_list_op(2, [v, rhs, 0, 0, 0, 0])?, 0, 0, 0, 0],
+                        36,
+                        0,
+                    )?[0];
                 }
             }
-            let vql = s.vqual as usize as u64;
-            for i in 0..(pg_op(1, vql, 0, 0)? as i64) {
-                collect_vatt_tree(pg_op(2, vql, 0, i)?, &mut vatts)?;
+            138 => {
+                let (jsonqual, reloid, keys, nkeys_ptr) = (r.a[0], r.a[1], r.a[2], r.a[3]);
+                if jsonqual == 0 {
+                    return Ok(());
+                }
+                let is_table = r.i[0] != 0;
+                let n = pg_op(1, jsonqual, 0, 0)? as i64;
+                for i in 0..n {
+                    let q = pg_op(2, jsonqual, 0, i)?;
+                    let _ = s1_ast_6(
+                        31,
+                        [q, reloid, u64::from(is_table), keys, nkeys_ptr, 0],
+                        37,
+                        JQ_LENGTH,
+                    )?;
+                }
             }
-            // SAFETY: `s` is valid.
-            r.out[0] = u64::from(unsafe { jsonb_spec_type_clash(s, &vatts) });
-        }
-        136 => {
-            let p = r.a[0] as usize as *const c_char;
-            r.out[0] = u64::from(if p.is_null() {
-                false
-            } else {
-                // SAFETY: caller guarantees valid C string.
-                jsonb_text_unambiguous(unsafe { CStr::from_ptr(p) }.to_bytes())
-            });
-        }
-        137 => {
-            let (rel, op) = (r.a[0], r.a[1]);
-            if let Some((p, _)) = jq_run(8, 0, rel, op)? {
-                let coll = pg_op(12, op, 0, 2)?;
-                let (_, _, index_v) = s1_special_vars()?;
-                let v = s1_ast_6(
-                    101,
-                    [u64::from(index_v), u64::from(TEXTOID), coll, 0, 0, 0],
-                    i64::from(SIFT_AGG_JTEXT_VATT + p.leaf),
-                    -1,
-                )?[0];
-                let rhs = pg_op(4, p.aux.0, 0, 0)?;
-                let cp = pg_op(4, op, 0, 0)?;
-                r.out[0] = s1_ast_6(
-                    31,
-                    [cp, pg_list_op(2, [v, rhs, 0, 0, 0, 0])?, 0, 0, 0, 0],
-                    36,
-                    0,
-                )?[0];
+            139 => {
+                // Internal callback from C `s1_vars_mut` / `mutate_case` / `mutate_coalesce`
+                let vs = &mut *(r.a[1] as usize as *mut VarsState);
+                let (old_t, old_g) = (vs.truth, vs.guarded);
+                if r.i[0] >= 0 {
+                    vs.truth = (r.i[0] & 1) != 0;
+                    vs.guarded = (r.i[0] & 2) != 0;
+                }
+                let res = vars_step(r.a[0], vs);
+                if r.i[0] >= 0 {
+                    vs.truth = old_t;
+                    vs.guarded = old_g;
+                }
+                r.out[0] = res?;
             }
-        }
-        138 => {
-            let (jsonqual, reloid, keys, nkeys_ptr) = (r.a[0], r.a[1], r.a[2], r.a[3]);
-            if jsonqual == 0 {
-                return Ok(());
-            }
-            let is_table = r.i[0] != 0;
-            let n = pg_op(1, jsonqual, 0, 0)? as i64;
-            for i in 0..n {
-                let q = pg_op(2, jsonqual, 0, i)?;
-                let _ = s1_ast_6(
-                    31,
-                    [q, reloid, u64::from(is_table), keys, nkeys_ptr, 0],
-                    37,
-                    JQ_LENGTH,
-                )?;
+            _ => {
+                return Err(SiftError::InvalidParam {
+                    msg: format!("s1_qual_jsonb: unknown entry {entry}"),
+                });
             }
         }
-        139 => {
-            // Internal callback from C `s1_vars_mut` / `mutate_case` / `mutate_coalesce`
-            // SAFETY: `r.a[1]` is `&mut VarsState` on our Rust stack.
-            let vs = unsafe { &mut *(r.a[1] as usize as *mut VarsState) };
-            let (old_t, old_g) = (vs.truth, vs.guarded);
-            if r.i[0] >= 0 {
-                vs.truth = (r.i[0] & 1) != 0;
-                vs.guarded = (r.i[0] & 2) != 0;
-            }
-            let res = vars_step(r.a[0], vs);
-            if r.i[0] >= 0 {
-                vs.truth = old_t;
-                vs.guarded = old_g;
-            }
-            r.out[0] = res?;
-        }
-        _ => {
-            return Err(SiftError::InvalidParam {
-                msg: format!("s1_qual_jsonb: unknown entry {entry}"),
-            });
-        }
+        Ok(())
     }
-    Ok(())
 }

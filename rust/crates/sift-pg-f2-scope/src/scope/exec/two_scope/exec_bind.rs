@@ -118,108 +118,106 @@ pub(super) unsafe fn check_inner_joins_common(
     mut tp: Option<&mut TwoScopePlan>,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let x = unsafe { &*inner_spec.ext };
-    let route = unsafe { &*inner_spec.route.cast::<CSiftAggScopeRoute>() };
-    let (mut saw_route, mut saw_rdim) = (false, false);
-    if let Some(t) = tp.as_deref_mut() {
-        t.rdim_idx = -1;
-    }
-    let cols = unsafe { (*store.schema).cols };
-    for d in 0..(x.ndims.max(0) as usize) {
-        let xd = &x.dim[d];
-        let routed = (d as i32) == route.dim;
-        let att0 = xd.fatt[0];
-        let leaf = if att0 >= 1 && att0 <= store.natts {
-            unsafe { *store.att_first.add(att0 as usize) }
-        } else {
-            -1
-        };
-        if xd.first_row
-            || xd.probed
-            || !unsafe {
-                crate::host::sift_agg_two_fact_probe(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let x = &*inner_spec.ext;
+        let route = &*inner_spec.route.cast::<CSiftAggScopeRoute>();
+        let (mut saw_route, mut saw_rdim) = (false, false);
+        if let Some(t) = tp.as_deref_mut() {
+            t.rdim_idx = -1;
+        }
+        let cols = (*store.schema).cols;
+        for d in 0..(x.ndims.max(0) as usize) {
+            let xd = &x.dim[d];
+            let routed = (d as i32) == route.dim;
+            let att0 = xd.fatt[0];
+            let leaf = if att0 >= 1 && att0 <= store.natts {
+                *store.att_first.add(att0 as usize)
+            } else {
+                -1
+            };
+            if xd.first_row
+                || xd.probed
+                || !crate::host::sift_agg_two_fact_probe(
                     xd as *const crate::shared::CSiftAggXDim,
                     routed && route.joined,
                 )
-            }
-            || leaf < 0
-        {
-            return Ok(false);
-        }
-        if routed
-            && (xd.mode == SAGG_J_INNER_EQUI || (xd.mode == SAGG_J_SEMI_EQUI && route.once))
-            && xd.kres[0] == 0
-            && leaf == cfg.member_leaf
-        {
-            if let Some(t) = tp.as_deref_mut() {
-                let dim = unsafe { two_star_dim(star, d as i32, err)? }.cast::<CSiftStarDim>();
-                let verify = route.joined || (route.once && xd.mode == SAGG_J_INNER_EQUI);
-                if (xd.mode == SAGG_J_INNER_EQUI
-                    && (dim.is_null() || !unsafe { (*dim).unique_keys }))
-                    || (verify && (dim.is_null() || unsafe { (*dim).nexact != (*dim).ndistinct }))
-                {
-                    return Ok(false);
-                }
-                t.scope_dim = if verify { dim } else { ptr::null() };
-            }
-            saw_route = true;
-        } else if xd.mode == SAGG_J_RANGE_SMALL
-            && !saw_rdim
-            && cfg.time_leaf >= 0
-            && unsafe { (*cols.add(cfg.time_leaf as usize)).r#type } == SIFT_COLT_DATE
-            && leaf == cfg.time_leaf
-        {
-            saw_rdim = true;
-            if let Some(t) = tp.as_deref_mut() {
-                if star.is_null() {
-                    return Ok(false);
-                }
-                let dp = unsafe { two_star_dim(star, d as i32, err)? };
-                if dp.is_null() {
-                    return Ok(false);
-                }
-                t.rdim = dp.cast();
-                t.rdim_idx = d as i32;
-            }
-        } else {
-            return Ok(false);
-        }
-    }
-    if !saw_route {
-        return Ok(false);
-    }
-    if let Some(t) = tp {
-        if !t.rdim.is_null() && unsafe { (*t.rdim).nrng > 1 } {
-            let (dim, outer, ext) = unsafe { (&*t.rdim, &*t.outer_spec, &*t.ext) };
-            let mut mask = 0u32;
-            for i in 0..(outer.nkeys.max(0) as usize) {
-                if ext.keys[i].kind == STWO_KEY_RDIM_PAY {
-                    mask |= 1u32 << (ext.keys[i].idx as u32);
-                }
-            }
-            for i in 0..(ext.n_spine_keys.max(0) as usize) {
-                if ext.spine_keys[i].kind == STWO_KEY_RDIM_PAY {
-                    mask |= 1u32 << (ext.spine_keys[i].idx as u32);
-                }
-            }
-            if mask == 0 {
+                || leaf < 0
+            {
                 return Ok(false);
             }
-            for a in 0..dim.nrng {
-                let (mut la, mut ha) = (0i64, 0i64);
-                if !unsafe { crate::host::sift_star_dim_range(t.rdim, a, &mut la, &mut ha) } {
-                    continue;
-                }
-                for b in (a + 1)..dim.nrng {
-                    let (mut lb, mut hb) = (0i64, 0i64);
-                    if unsafe { crate::host::sift_star_dim_range(t.rdim, b, &mut lb, &mut hb) }
-                        && la.max(lb) <= ha.min(hb)
+            if routed
+                && (xd.mode == SAGG_J_INNER_EQUI || (xd.mode == SAGG_J_SEMI_EQUI && route.once))
+                && xd.kres[0] == 0
+                && leaf == cfg.member_leaf
+            {
+                if let Some(t) = tp.as_deref_mut() {
+                    let dim = two_star_dim(star, d as i32, err)?.cast::<CSiftStarDim>();
+                    let verify = route.joined || (route.once && xd.mode == SAGG_J_INNER_EQUI);
+                    if (xd.mode == SAGG_J_INNER_EQUI && (dim.is_null() || !(*dim).unique_keys))
+                        || (verify && (dim.is_null() || (*dim).nexact != (*dim).ndistinct))
                     {
-                        let mut peq = false;
-                        let oa = unsafe { *dim.rng_ord.add(a as usize) } as i32;
-                        let ob = unsafe { *dim.rng_ord.add(b as usize) } as i32;
-                        crate::check_status(unsafe {
-                            f2s_pg_two_op(
+                        return Ok(false);
+                    }
+                    t.scope_dim = if verify { dim } else { ptr::null() };
+                }
+                saw_route = true;
+            } else if xd.mode == SAGG_J_RANGE_SMALL
+                && !saw_rdim
+                && cfg.time_leaf >= 0
+                && { (*cols.add(cfg.time_leaf as usize)).r#type } == SIFT_COLT_DATE
+                && leaf == cfg.time_leaf
+            {
+                saw_rdim = true;
+                if let Some(t) = tp.as_deref_mut() {
+                    if star.is_null() {
+                        return Ok(false);
+                    }
+                    let dp = two_star_dim(star, d as i32, err)?;
+                    if dp.is_null() {
+                        return Ok(false);
+                    }
+                    t.rdim = dp.cast();
+                    t.rdim_idx = d as i32;
+                }
+            } else {
+                return Ok(false);
+            }
+        }
+        if !saw_route {
+            return Ok(false);
+        }
+        if let Some(t) = tp {
+            if !t.rdim.is_null() && (*t.rdim).nrng > 1 {
+                let (dim, outer, ext) = (&*t.rdim, &*t.outer_spec, &*t.ext);
+                let mut mask = 0u32;
+                for i in 0..(outer.nkeys.max(0) as usize) {
+                    if ext.keys[i].kind == STWO_KEY_RDIM_PAY {
+                        mask |= 1u32 << (ext.keys[i].idx as u32);
+                    }
+                }
+                for i in 0..(ext.n_spine_keys.max(0) as usize) {
+                    if ext.spine_keys[i].kind == STWO_KEY_RDIM_PAY {
+                        mask |= 1u32 << (ext.spine_keys[i].idx as u32);
+                    }
+                }
+                if mask == 0 {
+                    return Ok(false);
+                }
+                for a in 0..dim.nrng {
+                    let (mut la, mut ha) = (0i64, 0i64);
+                    if !crate::host::sift_star_dim_range(t.rdim, a, &mut la, &mut ha) {
+                        continue;
+                    }
+                    for b in (a + 1)..dim.nrng {
+                        let (mut lb, mut hb) = (0i64, 0i64);
+                        if crate::host::sift_star_dim_range(t.rdim, b, &mut lb, &mut hb)
+                            && la.max(lb) <= ha.min(hb)
+                        {
+                            let mut peq = false;
+                            let oa = (*dim.rng_ord.add(a as usize)) as i32;
+                            let ob = (*dim.rng_ord.add(b as usize)) as i32;
+                            crate::check_status(f2s_pg_two_op(
                                 7,
                                 t.rdim.cast_mut().cast(),
                                 ptr::null_mut(),
@@ -232,20 +230,20 @@ pub(super) unsafe fn check_inner_joins_common(
                                 ptr::null_mut(),
                                 &mut peq,
                                 err,
-                            )
-                        })?;
-                        if peq {
-                            return Ok(false);
+                            ))?;
+                            if peq {
+                                return Ok(false);
+                            }
                         }
                     }
                 }
             }
         }
+        Ok(true)
     }
-    Ok(true)
 }
 
-pub(super) unsafe fn check_key_plan(
+pub(super) fn check_key_plan(
     tp: &mut TwoScopePlan,
     kp: &CSiftTwoKeyPlan,
     typid: Oid,
@@ -342,75 +340,76 @@ pub(super) unsafe fn bind_list_and_aggs(
     tp: &mut TwoScopePlan,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let (inner, outer, ext, store) =
-        unsafe { (&*tp.inner_spec, &*tp.outer_spec, &*tp.ext, &*tp.store) };
-    let el = &unsafe { &*inner.ext }.elem;
-    if tp.cfg.list_meas.is_null() {
-        return Ok(false);
-    }
-    let lists = unsafe { &*tp.cfg.list_meas };
-    if lists.n == 0
-        || ext.elem_where_cols != 0
-        || ext.elem_notnull_cols.count_ones() != 1
-        || unsafe { list_len((*inner.ext).elem_where.cast()) } != 1
-    {
-        return Ok(false);
-    }
-    let val_ecol = ext.elem_notnull_cols.trailing_zeros() as i32;
-    let w0 = unsafe { list_nth((*inner.ext).elem_where.cast(), 0) };
-    if !unsafe { crate::f2::scope::unnest::where_eval::sift_f2_unnest_nn_elem(w0, val_ecol) }
-        || val_ecol >= el.ncols
-    {
-        return Ok(false);
-    }
-    let val_leaf = el.col_leaf[val_ecol as usize];
-    if val_leaf < 0 {
-        return Ok(false);
-    }
-    for i in 0..usize::from(lists.n) {
-        if i32::from(lists.entry[i].val_leaf) == val_leaf {
-            tp.lm = &lists.entry[i];
-            tp.val_ecol = val_ecol;
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (inner, outer, ext, store) = (&*tp.inner_spec, &*tp.outer_spec, &*tp.ext, &*tp.store);
+        let el = &(&*inner.ext).elem;
+        if tp.cfg.list_meas.is_null() {
+            return Ok(false);
         }
-    }
-    if tp.lm.is_null() {
-        return Ok(false);
-    }
-    let lm = unsafe { &*tp.lm };
-    mm_set(&mut tp.measures, u32::from(lm.avg_slot));
-    tp.list_need_mask |= 1u32 << u32::from(lm.avg_slot);
-    for j in 0..(outer.naggs.max(0) as usize) {
-        let am = &ext.base.agg[j];
-        let oa = unsafe { &*outer.agg.add(j) };
-        tp.aplan[j] = AggSlotPlan {
-            enum_idx: -1,
-            ..AggSlotPlan::default()
-        };
-        if am.src == STWO_AGG_GROUPING || am.src == STWO_AGG_FACT_COUNT {
-            continue;
+        let lists = &*tp.cfg.list_meas;
+        if lists.n == 0
+            || ext.elem_where_cols != 0
+            || ext.elem_notnull_cols.count_ones() != 1
+            || list_len((*inner.ext).elem_where.cast()) != 1
+        {
+            return Ok(false);
         }
-        if am.src == STWO_AGG_FACT_NONNULL || am.src == STWO_AGG_FACT_AVG {
-            if am.ecol != tp.val_ecol || el.col_leaf[am.ecol as usize] != i32::from(lm.val_leaf) {
-                return Ok(false);
+        let val_ecol = ext.elem_notnull_cols.trailing_zeros() as i32;
+        let w0 = list_nth((*inner.ext).elem_where.cast(), 0);
+        if !crate::f2::scope::unnest::where_eval::sift_f2_unnest_nn_elem(w0, val_ecol)
+            || val_ecol >= el.ncols
+        {
+            return Ok(false);
+        }
+        let val_leaf = el.col_leaf[val_ecol as usize];
+        if val_leaf < 0 {
+            return Ok(false);
+        }
+        for i in 0..usize::from(lists.n) {
+            if i32::from(lists.entry[i].val_leaf) == val_leaf {
+                tp.lm = &lists.entry[i];
+                tp.val_ecol = val_ecol;
+                break;
             }
-            if oa.kind == SAGG_MIN || oa.kind == SAGG_MAX {
-                tp.need_minmax = true;
+        }
+        if tp.lm.is_null() {
+            return Ok(false);
+        }
+        let lm = &*tp.lm;
+        mm_set(&mut tp.measures, u32::from(lm.avg_slot));
+        tp.list_need_mask |= 1u32 << u32::from(lm.avg_slot);
+        for j in 0..(outer.naggs.max(0) as usize) {
+            let am = &ext.base.agg[j];
+            let oa = &*outer.agg.add(j);
+            tp.aplan[j] = AggSlotPlan {
+                enum_idx: -1,
+                ..AggSlotPlan::default()
+            };
+            if am.src == STWO_AGG_GROUPING || am.src == STWO_AGG_FACT_COUNT {
+                continue;
             }
-        } else if am.src == STWO_AGG_ELEM_CNT_STAR {
-            if ext.agg_fclause[j] > 0 {
-                if ext.filter_ecol < 0 || ext.filter_ecol >= el.ncols {
+            if am.src == STWO_AGG_FACT_NONNULL || am.src == STWO_AGG_FACT_AVG {
+                if am.ecol != tp.val_ecol || el.col_leaf[am.ecol as usize] != i32::from(lm.val_leaf)
+                {
                     return Ok(false);
                 }
-                let eleaf = el.col_leaf[ext.filter_ecol as usize];
-                if eleaf < 0 {
-                    return Ok(false);
+                if oa.kind == SAGG_MIN || oa.kind == SAGG_MAX {
+                    tp.need_minmax = true;
                 }
-                let mut sp_bytes = ptr::null_mut();
-                let mut sp_len = 0i64;
-                let mut cl_ok = false;
-                crate::check_status(unsafe {
-                    f2s_pg_two_op(
+            } else if am.src == STWO_AGG_ELEM_CNT_STAR {
+                if ext.agg_fclause[j] > 0 {
+                    if ext.filter_ecol < 0 || ext.filter_ecol >= el.ncols {
+                        return Ok(false);
+                    }
+                    let eleaf = el.col_leaf[ext.filter_ecol as usize];
+                    if eleaf < 0 {
+                        return Ok(false);
+                    }
+                    let mut sp_bytes = ptr::null_mut();
+                    let mut sp_len = 0i64;
+                    let mut cl_ok = false;
+                    crate::check_status(f2s_pg_two_op(
                         11,
                         tp.inner_spec.cast_mut().cast(),
                         ptr::null_mut(),
@@ -423,87 +422,84 @@ pub(super) unsafe fn bind_list_and_aggs(
                         &mut sp_len,
                         &mut cl_ok,
                         err,
-                    )
-                })?;
-                if !cl_ok {
-                    return Ok(false);
-                }
-                let needle =
-                    unsafe { crate::guard::opt_slice(sp_bytes.cast::<u8>(), sp_len as usize) };
-                let mut eidx = -1i32;
-                for e in 0..usize::from(lm.nenums) {
-                    let ev = &lm.enums[e].val;
-                    let elen = ev.iter().position(|&b| b == 0).unwrap_or(ev.len());
-                    if i32::from(lm.enums[e].leaf) == eleaf && &ev[..elen] == needle {
-                        eidx = e as i32;
-                        break;
+                    ))?;
+                    if !cl_ok {
+                        return Ok(false);
                     }
+                    let needle = crate::guard::opt_slice(sp_bytes.cast::<u8>(), sp_len as usize);
+                    let mut eidx = -1i32;
+                    for e in 0..usize::from(lm.nenums) {
+                        let ev = &lm.enums[e].val;
+                        let elen = ev.iter().position(|&b| b == 0).unwrap_or(ev.len());
+                        if i32::from(lm.enums[e].leaf) == eleaf && &ev[..elen] == needle {
+                            eidx = e as i32;
+                            break;
+                        }
+                    }
+                    if eidx < 0 {
+                        return Ok(false);
+                    }
+                    tp.aplan[j].enum_idx = eidx as i8;
+                    tp.used_enum_mask |= 1u32 << (eidx as u32);
+                    let eslot = u32::from(lm.enums[eidx as usize].slot);
+                    mm_set(&mut tp.measures, eslot);
+                    tp.list_need_mask |= 1u32 << eslot;
+                } else {
+                    mm_set(&mut tp.measures, u32::from(lm.cnt_slot));
+                    tp.list_need_mask |= 1u32 << u32::from(lm.cnt_slot);
                 }
-                if eidx < 0 {
-                    return Ok(false);
-                }
-                tp.aplan[j].enum_idx = eidx as i8;
-                tp.used_enum_mask |= 1u32 << (eidx as u32);
-                let eslot = u32::from(lm.enums[eidx as usize].slot);
-                mm_set(&mut tp.measures, eslot);
-                tp.list_need_mask |= 1u32 << eslot;
-            } else {
-                mm_set(&mut tp.measures, u32::from(lm.cnt_slot));
-                tp.list_need_mask |= 1u32 << u32::from(lm.cnt_slot);
-            }
-        } else if am.src == STWO_AGG_BIN_COUNT {
-            if (oa.kind != SAGG_SUM && oa.kind != SAGG_COUNT && oa.kind != SAGG_COUNT_STAR)
-                || am.map_only_bin
-                || am.bin.ecol != tp.val_ecol
-                || lm.has_bins == 0
-                || !unsafe {
-                    crate::f2::scope::unnest::core::sift_f2_unnest_bin_mask(
+            } else if am.src == STWO_AGG_BIN_COUNT {
+                if (oa.kind != SAGG_SUM && oa.kind != SAGG_COUNT && oa.kind != SAGG_COUNT_STAR)
+                    || am.map_only_bin
+                    || am.bin.ecol != tp.val_ecol
+                    || lm.has_bins == 0
+                    || !crate::f2::scope::unnest::core::sift_f2_unnest_bin_mask(
                         lm.bin_cut.as_ptr(),
                         &am.bin,
                         31,
                         &mut tp.aplan[j].bin_mask,
                     )
+                {
+                    return Ok(false);
                 }
-            {
-                return Ok(false);
-            }
-            tp.aplan[j].need_bins = true;
-            tp.need_bins = true;
-        } else if am.src == STWO_AGG_DIST_ATTR {
-            let cls = agg_class_of_oid(oa.arg.typid);
-            if am.has_bin
-                || am.inner_key < 0
-                || am.inner_key >= inner.nkeys
-                || (cls != SAGG_C_I32 && cls != SAGG_C_I64)
-            {
-                return Ok(false);
-            }
-            let ik = unsafe { &*inner.key.add(am.inner_key as usize) };
-            if ik.src != SAGG_SRC_ATTR
-                || ik.derive != 0
-                || ik.jleaf > 0
-                || ik.jtype
-                || ik.jsonb_cast
-                || ik.jmember != 0
-                || ik.jint
-            {
-                return Ok(false);
-            }
-            let leaf = if ik.attno >= 1 && ik.attno <= store.natts {
-                unsafe { *store.att_first.add(ik.attno as usize) }
+                tp.aplan[j].need_bins = true;
+                tp.need_bins = true;
+            } else if am.src == STWO_AGG_DIST_ATTR {
+                let cls = agg_class_of_oid(oa.arg.typid);
+                if am.has_bin
+                    || am.inner_key < 0
+                    || am.inner_key >= inner.nkeys
+                    || (cls != SAGG_C_I32 && cls != SAGG_C_I64)
+                {
+                    return Ok(false);
+                }
+                let ik = &*inner.key.add(am.inner_key as usize);
+                if ik.src != SAGG_SRC_ATTR
+                    || ik.derive != 0
+                    || ik.jleaf > 0
+                    || ik.jtype
+                    || ik.jsonb_cast
+                    || ik.jmember != 0
+                    || ik.jint
+                {
+                    return Ok(false);
+                }
+                let leaf = if ik.attno >= 1 && ik.attno <= store.natts {
+                    *store.att_first.add(ik.attno as usize)
+                } else {
+                    -1
+                };
+                if leaf < 0 || leaf != tp.cfg.member_leaf {
+                    return Ok(false);
+                }
+                tp.aplan[j].is_dist_ent = true;
+                tp.need_dist_ent = true;
             } else {
-                -1
-            };
-            if leaf < 0 || leaf != tp.cfg.member_leaf {
                 return Ok(false);
             }
-            tp.aplan[j].is_dist_ent = true;
-            tp.need_dist_ent = true;
-        } else {
-            return Ok(false);
         }
+        Ok(true)
     }
-    Ok(true)
 }
 
 pub(super) unsafe fn bind_quals_and_dims(

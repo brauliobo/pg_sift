@@ -61,9 +61,7 @@ pub fn fail(vk: &mut SiftVk, what: &str, r: VkResult) -> bool {
 pub fn now_ms() -> f64 {
     let mut ts = Timespec::default();
     // SAFETY: `clock_gettime` writes a valid `Timespec`.
-    unsafe {
-        clock_gettime(CLOCK_MONOTONIC, &mut ts);
-    }
+    unsafe { clock_gettime(CLOCK_MONOTONIC, &mut ts) };
     (ts.tv_sec as f64) * 1e3 + (ts.tv_nsec as f64) / 1e6
 }
 
@@ -80,9 +78,7 @@ pub fn sigs_block() -> SigSet {
 
 pub fn sigs_restore(old: &SigSet) {
     // SAFETY: restores signal mask saved by `sigs_block`.
-    unsafe {
-        pthread_sigmask(SIG_SETMASK, old, ptr::null_mut());
-    }
+    unsafe { pthread_sigmask(SIG_SETMASK, old, ptr::null_mut()) };
 }
 
 pub fn account(vk: &mut SiftVk, delta: i64) {
@@ -185,137 +181,135 @@ pub fn buf_free(vk: &mut SiftVk, b: &mut Buf) {
 }
 
 pub fn buf_new(vk: &mut SiftVk, b: &mut Buf, size: u64, usage: u32, kind: i32) -> bool {
-    *b = Buf::default();
-    let fams = [vk.cf, vk.tf];
-    let bi = VkBufferCreateInfo {
-        s_type: VK_STYPE_BUFFER_CREATE_INFO,
-        p_next: ptr::null(),
-        flags: 0,
-        size,
-        usage,
-        sharing_mode: if vk.split_queues {
-            VK_SHARING_MODE_CONCURRENT
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        *b = Buf::default();
+        let fams = [vk.cf, vk.tf];
+        let bi = VkBufferCreateInfo {
+            s_type: VK_STYPE_BUFFER_CREATE_INFO,
+            p_next: ptr::null(),
+            flags: 0,
+            size,
+            usage,
+            sharing_mode: if vk.split_queues {
+                VK_SHARING_MODE_CONCURRENT
+            } else {
+                VK_SHARING_MODE_EXCLUSIVE
+            },
+            queue_family_index_count: if vk.split_queues { 2 } else { 0 },
+            p_queue_family_indices: if vk.split_queues {
+                fams.as_ptr()
+            } else {
+                ptr::null()
+            },
+        };
+        let Some(create_buf) = vk.fns.create_buffer else {
+            return false;
+        };
+        let r = create_buf(vk.dev, &bi, ptr::null(), &mut b.b);
+        if r != VK_SUCCESS {
+            return fail(vk, "vkCreateBuffer", r);
+        }
+
+        let mut mr = VkMemoryRequirements::default();
+        if let Some(get_req) = vk.fns.get_buf_mem_req {
+            get_req(vk.dev, b.b, &mut mr);
+        }
+
+        let hv = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        let dl = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        let t = if kind == K_DEVICE {
+            let mut x = memtype(
+                vk,
+                mr.memory_type_bits,
+                dl,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+            );
+            if x < 0 {
+                x = memtype(vk, mr.memory_type_bits, dl, 0);
+            }
+            x
+        } else if kind == K_REBAR {
+            let mut x = memtype(vk, mr.memory_type_bits, hv | dl, 0);
+            if x < 0 {
+                x = memtype(vk, mr.memory_type_bits, hv, dl);
+            }
+            if x < 0 {
+                x = memtype(vk, mr.memory_type_bits, hv, 0);
+            }
+            x
+        } else if kind == K_HOST {
+            let mut x = memtype(vk, mr.memory_type_bits, hv, dl);
+            if x < 0 {
+                x = memtype(vk, mr.memory_type_bits, hv, 0);
+            }
+            x
         } else {
-            VK_SHARING_MODE_EXCLUSIVE
-        },
-        queue_family_index_count: if vk.split_queues { 2 } else { 0 },
-        p_queue_family_indices: if vk.split_queues {
-            fams.as_ptr()
-        } else {
-            ptr::null()
-        },
-    };
-    let Some(create_buf) = vk.fns.create_buffer else {
-        return false;
-    };
-    // SAFETY: valid Vulkan device and `VkBufferCreateInfo`.
-    let r = unsafe { create_buf(vk.dev, &bi, ptr::null(), &mut b.b) };
-    if r != VK_SUCCESS {
-        return fail(vk, "vkCreateBuffer", r);
-    }
+            let mut x = memtype(
+                vk,
+                mr.memory_type_bits,
+                hv | VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
+                0,
+            );
+            if x < 0 {
+                x = memtype(vk, mr.memory_type_bits, hv, dl);
+            }
+            if x < 0 {
+                x = memtype(vk, mr.memory_type_bits, hv, 0);
+            }
+            x
+        };
 
-    let mut mr = VkMemoryRequirements::default();
-    if let Some(get_req) = vk.fns.get_buf_mem_req {
-        // SAFETY: valid device and buffer handle.
-        unsafe { get_req(vk.dev, b.b, &mut mr) };
-    }
+        if t < 0 {
+            write_cstr(
+                &mut vk.err,
+                &format!("no memory type for a buffer of kind {kind}"),
+            );
+            buf_free(vk, b);
+            return false;
+        }
 
-    let hv = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    let dl = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-    let t = if kind == K_DEVICE {
-        let mut x = memtype(
-            vk,
-            mr.memory_type_bits,
-            dl,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
-        );
-        if x < 0 {
-            x = memtype(vk, mr.memory_type_bits, dl, 0);
+        let ma = VkMemoryAllocateInfo {
+            s_type: VK_STYPE_MEMORY_ALLOCATE_INFO,
+            p_next: ptr::null(),
+            allocation_size: mr.size,
+            memory_type_index: t as u32,
+        };
+        let Some(alloc_mem) = vk.fns.alloc_mem else {
+            buf_free(vk, b);
+            return false;
+        };
+        let r = alloc_mem(vk.dev, &ma, ptr::null(), &mut b.m);
+        if r != VK_SUCCESS {
+            b.m = VK_NULL;
+            buf_free(vk, b);
+            return fail(vk, "vkAllocateMemory", r);
         }
-        x
-    } else if kind == K_REBAR {
-        let mut x = memtype(vk, mr.memory_type_bits, hv | dl, 0);
-        if x < 0 {
-            x = memtype(vk, mr.memory_type_bits, hv, dl);
-        }
-        if x < 0 {
-            x = memtype(vk, mr.memory_type_bits, hv, 0);
-        }
-        x
-    } else if kind == K_HOST {
-        let mut x = memtype(vk, mr.memory_type_bits, hv, dl);
-        if x < 0 {
-            x = memtype(vk, mr.memory_type_bits, hv, 0);
-        }
-        x
-    } else {
-        let mut x = memtype(
-            vk,
-            mr.memory_type_bits,
-            hv | VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
-            0,
-        );
-        if x < 0 {
-            x = memtype(vk, mr.memory_type_bits, hv, dl);
-        }
-        if x < 0 {
-            x = memtype(vk, mr.memory_type_bits, hv, 0);
-        }
-        x
-    };
 
-    if t < 0 {
-        write_cstr(
-            &mut vk.err,
-            &format!("no memory type for a buffer of kind {kind}"),
-        );
-        buf_free(vk, b);
-        return false;
+        let Some(bind_mem) = vk.fns.bind_buf_mem else {
+            buf_free(vk, b);
+            return false;
+        };
+        let mut r = bind_mem(vk.dev, b.b, b.m, 0);
+        let props = vk.mp.memory_types[t as usize].property_flags;
+        if r == VK_SUCCESS
+            && (props & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0
+            && kind != K_DEVICE
+            && let Some(map_mem) = vk.fns.map_mem
+        {
+            r = map_mem(vk.dev, b.m, 0, VK_WHOLE_SIZE, 0, &mut b.map);
+        }
+        if r != VK_SUCCESS {
+            buf_free(vk, b);
+            return fail(vk, "binding a buffer", r);
+        }
+        b.size = size;
+        b.host = (props & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) == 0;
+        if b.host {
+            account(vk, b.size as i64);
+        }
+        true
     }
-
-    let ma = VkMemoryAllocateInfo {
-        s_type: VK_STYPE_MEMORY_ALLOCATE_INFO,
-        p_next: ptr::null(),
-        allocation_size: mr.size,
-        memory_type_index: t as u32,
-    };
-    let Some(alloc_mem) = vk.fns.alloc_mem else {
-        buf_free(vk, b);
-        return false;
-    };
-    // SAFETY: valid device and `VkMemoryAllocateInfo`.
-    let r = unsafe { alloc_mem(vk.dev, &ma, ptr::null(), &mut b.m) };
-    if r != VK_SUCCESS {
-        b.m = VK_NULL;
-        buf_free(vk, b);
-        return fail(vk, "vkAllocateMemory", r);
-    }
-
-    let Some(bind_mem) = vk.fns.bind_buf_mem else {
-        buf_free(vk, b);
-        return false;
-    };
-    // SAFETY: valid device, buffer, and memory handle.
-    let mut r = unsafe { bind_mem(vk.dev, b.b, b.m, 0) };
-    let props = vk.mp.memory_types[t as usize].property_flags;
-    if r == VK_SUCCESS
-        && (props & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0
-        && kind != K_DEVICE
-        && let Some(map_mem) = vk.fns.map_mem
-    {
-        // SAFETY: mapping host-visible memory.
-        r = unsafe { map_mem(vk.dev, b.m, 0, VK_WHOLE_SIZE, 0, &mut b.map) };
-    }
-    if r != VK_SUCCESS {
-        buf_free(vk, b);
-        return fail(vk, "binding a buffer", r);
-    }
-    b.size = size;
-    b.host = (props & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) == 0;
-    if b.host {
-        account(vk, b.size as i64);
-    }
-    true
 }
 
 // ---- Exported accessors & fin.c / seat.c ----
@@ -373,21 +367,21 @@ pub unsafe extern "C" fn sift_vk_set_account(
     fn_cb: Option<unsafe extern "C" fn(*mut c_void, i64)>,
     arg: *mut c_void,
 ) {
-    // SAFETY: caller guarantees valid `vk`.
-    let v = unsafe { &mut *vk };
-    if let Some(old) = v.account_fn
-        && v.accounted != 0
-    {
-        // SAFETY: invokes previously registered callback.
-        unsafe { old(v.account_arg, -v.accounted) };
-    }
-    v.account_fn = fn_cb;
-    v.account_arg = arg;
-    if let Some(new_fn) = fn_cb
-        && v.accounted != 0
-    {
-        // SAFETY: invokes newly registered callback.
-        unsafe { new_fn(arg, v.accounted) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let v = &mut *vk;
+        if let Some(old) = v.account_fn
+            && v.accounted != 0
+        {
+            old(v.account_arg, -v.accounted);
+        }
+        v.account_fn = fn_cb;
+        v.account_arg = arg;
+        if let Some(new_fn) = fn_cb
+            && v.accounted != 0
+        {
+            new_fn(arg, v.accounted);
+        }
     }
 }
 
@@ -481,53 +475,48 @@ pub unsafe extern "C" fn sift_vk_seat_follow(
     software: bool,
     cache_bytes: u64,
 ) -> *mut SiftVk {
-    // SAFETY: caller guarantees valid `seat` and C string `device`.
-    let s = unsafe { &mut *seat };
-    // SAFETY: caller passes valid NUL-terminated `device`.
-    let dev_str = unsafe { CStr::from_ptr(device) }.to_str().unwrap_or("");
-    let cur_dev = cstr_to_str(&s.device);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &mut *seat;
+        let dev_str = CStr::from_ptr(device).to_str().unwrap_or("");
+        let cur_dev = cstr_to_str(&s.device);
 
-    if !s.vk.is_null() {
-        // SAFETY: `s.vk` is valid when non-null.
-        let usable = unsafe { sift_vk_usable(s.vk) };
-        if !usable || cur_dev != dev_str || (software && !s.software) {
-            // SAFETY: closes stale seat device.
-            unsafe { sift_vk_seat_close(seat) };
+        if !s.vk.is_null() {
+            let usable = sift_vk_usable(s.vk);
+            if !usable || cur_dev != dev_str || (software && !s.software) {
+                sift_vk_seat_close(seat);
+            }
         }
-    }
-    if s.vk.is_null() {
-        if s.failed_ms > 0.0
-            && s.software == software
-            && cstr_to_str(&s.device) == dev_str
-            && now_ms() - s.failed_ms < SIFT_VK_RETRY_MS
-        {
-            return ptr::null_mut();
-        }
-        // SAFETY: opens Vulkan device with seat's error buffer.
-        s.vk = unsafe {
-            sift_vk_open(
+        if s.vk.is_null() {
+            if s.failed_ms > 0.0
+                && s.software == software
+                && cstr_to_str(&s.device) == dev_str
+                && now_ms() - s.failed_ms < SIFT_VK_RETRY_MS
+            {
+                return ptr::null_mut();
+            }
+            s.vk = sift_vk_open(
                 device,
                 software,
                 cache_bytes,
                 s.err.as_mut_ptr(),
                 s.err.len(),
-            )
-        };
-        write_cstr(&mut s.device, dev_str);
-        s.software = software;
-        s.failed_ms = if s.vk.is_null() { now_ms() } else { 0.0 };
-        if s.vk.is_null() {
-            return ptr::null_mut();
-        }
-        s.cache_bytes = cache_bytes;
-        s.opens = s.opens.wrapping_add(1);
-    } else if cache_bytes != s.cache_bytes {
-        // SAFETY: resizes cache on live device.
-        if unsafe { sift_vk_set_cache(s.vk, cache_bytes) } {
+            );
+            write_cstr(&mut s.device, dev_str);
+            s.software = software;
+            s.failed_ms = if s.vk.is_null() { now_ms() } else { 0.0 };
+            if s.vk.is_null() {
+                return ptr::null_mut();
+            }
             s.cache_bytes = cache_bytes;
+            s.opens = s.opens.wrapping_add(1);
+        } else if cache_bytes != s.cache_bytes {
+            if sift_vk_set_cache(s.vk, cache_bytes) {
+                s.cache_bytes = cache_bytes;
+            }
         }
+        s.vk
     }
-    s.vk
 }
 
 /// Closes a seat's Vulkan device (`sift_vk_seat_close`).

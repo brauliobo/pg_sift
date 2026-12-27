@@ -62,59 +62,48 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
     spec: *const c_void,
     out_exceeded: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `out_exceeded` is writable.
-    unsafe { out_exceeded.write(false) };
-    if spec.is_null() {
-        return Ok(());
-    }
-    // SAFETY: `spec` is a valid `SiftPreaggReadSpec`.
-    let max_work = unsafe {
-        spec.byte_add(OFF_RSPEC_MAX_STORED_WORK)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        out_exceeded.write(false);
+        if spec.is_null() {
+            return Ok(());
+        }
+        let max_work = spec
+            .byte_add(OFF_RSPEC_MAX_STORED_WORK)
             .cast::<f64>()
-            .read()
-    };
-    if max_work <= 0.0 {
-        return Ok(());
-    }
-    // SAFETY: `pp` is valid.
-    let p = unsafe { &*pp };
-    let cd: &SiftPreaggCubeDesc = &p.cube[cube as usize];
-    // SAFETY: `cube < p.hdr.ncubes` within `p.read`.
-    let r = unsafe { &mut *p.read.add(cube as usize) };
-    if g >= p.hdr.ngranules {
-        return Err(SiftError::CorruptIndex {
-            msg: "The pre-aggregate section of a part is damaged: a granule number.".to_owned(),
-            detail: String::new(),
-        });
-    }
-    ensure_granule_dir_impl(rel, p, cd, r)?;
-    let (from, to) = gran_wire_range(cd, p.wire_layout, r.dir, g);
-    let wlen = to.saturating_sub(from);
-    if wlen == 0 {
-        return Ok(());
-    }
-    // SAFETY: `spec` is a valid `SiftPreaggReadSpec`.
-    let slice_wlen_ptr = unsafe {
-        spec.byte_add(OFF_RSPEC_SLICE_WLEN)
+            .read();
+        if max_work <= 0.0 {
+            return Ok(());
+        }
+        let p = &*pp;
+        let cd: &SiftPreaggCubeDesc = &p.cube[cube as usize];
+        let r = &mut *p.read.add(cube as usize);
+        if g >= p.hdr.ngranules {
+            return Err(SiftError::CorruptIndex {
+                msg: "The pre-aggregate section of a part is damaged: a granule number.".to_owned(),
+                detail: String::new(),
+            });
+        }
+        ensure_granule_dir_impl(rel, p, cd, r)?;
+        let (from, to) = gran_wire_range(cd, p.wire_layout, r.dir, g);
+        let wlen = to.saturating_sub(from);
+        if wlen == 0 {
+            return Ok(());
+        }
+        let slice_wlen_ptr = spec
+            .byte_add(OFF_RSPEC_SLICE_WLEN)
             .cast::<*mut u64>()
-            .read()
-    };
-    if !slice_wlen_ptr.is_null() {
-        // SAFETY: caller passed writable `slice_wlen`.
-        unsafe { slice_wlen_ptr.write(wlen) };
-    }
-    if !is_byte_dir(p.wire_layout) {
-        // SAFETY: `r.dir` holds `p.hdr.ngranules + 1` entries.
-        let (ncells, cell_work) = unsafe {
-            (
+            .read();
+        if !slice_wlen_ptr.is_null() {
+            slice_wlen_ptr.write(wlen);
+        }
+        if !is_byte_dir(p.wire_layout) {
+            let (ncells, cell_work) = (
                 *r.dir.add((g + 1) as usize) - *r.dir.add(g as usize),
                 spec.byte_add(OFF_RSPEC_CELL_WORK).cast::<f64>().read(),
-            )
-        };
-        let work = (ncells as f64) * cell_work;
-        if ncells >= 64 && work >= max_work {
-            // SAFETY: `spec` is valid.
-            unsafe {
+            );
+            let work = (ncells as f64) * cell_work;
+            if ncells >= 64 && work >= max_work {
                 let bw = spec
                     .byte_add(OFF_RSPEC_BUDGET_WORK)
                     .cast::<*mut f64>()
@@ -131,30 +120,23 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
                 }
                 out_exceeded.write(true);
             }
+            return Ok(());
         }
-        return Ok(());
-    }
-    if p.wire_layout == SIFT_PAG_WIRE_SOA {
-        let _bound_mask = unsafe {
-            // SAFETY: `spec` is valid.
-            spec.byte_add(OFF_RSPEC_BOUND_MASK).cast::<u16>().read()
-        };
-        let mut peek = [0u8; 256];
-        let (hdr_ptr, hdr_len) = if !r.span.is_null() && from >= r.from && to <= r.to {
-            // SAFETY: `[from, to)` lies inside `r.span->data`.
-            let base = unsafe { r.span.cast::<u8>().add(24).add((from - r.from) as usize) };
-            (base.cast_const(), wlen as usize)
-        } else {
-            let n = (wlen as usize).min(peek.len());
-            preagg_read_bytes(rel, p, from, n as u64, peek.as_mut_ptr())?;
-            (peek.as_ptr(), n)
-        };
-        let mut need = 0u32;
-        let mut pruned = false;
-        let mut exceeded = false;
-        // SAFETY: pure Rust helper in `f2_derived_compact_ffi::preagg_soa`.
-        let ok = unsafe {
-            sift_preagg_soa_try_skip(
+        if p.wire_layout == SIFT_PAG_WIRE_SOA {
+            let _bound_mask = spec.byte_add(OFF_RSPEC_BOUND_MASK).cast::<u16>().read();
+            let mut peek = [0u8; 256];
+            let (hdr_ptr, hdr_len) = if !r.span.is_null() && from >= r.from && to <= r.to {
+                let base = r.span.cast::<u8>().add(24).add((from - r.from) as usize);
+                (base.cast_const(), wlen as usize)
+            } else {
+                let n = (wlen as usize).min(peek.len());
+                preagg_read_bytes(rel, p, from, n as u64, peek.as_mut_ptr())?;
+                (peek.as_ptr(), n)
+            };
+            let mut need = 0u32;
+            let mut pruned = false;
+            let mut exceeded = false;
+            let ok = sift_preagg_soa_try_skip(
                 cd,
                 hdr_ptr,
                 hdr_len,
@@ -163,18 +145,17 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
                 &mut need,
                 &mut pruned,
                 &mut exceeded,
-            )
-        };
-        if !ok {
-            return Err(SiftError::CorruptIndex {
-                msg: "The pre-aggregate section of a part is damaged: the cells of a granule."
-                    .to_owned(),
-                detail: String::new(),
-            });
+            );
+            if !ok {
+                return Err(SiftError::CorruptIndex {
+                    msg: "The pre-aggregate section of a part is damaged: the cells of a granule."
+                        .to_owned(),
+                    detail: String::new(),
+                });
+            }
+            out_exceeded.write(exceeded);
         }
-        // SAFETY: `out_exceeded` is writable.
-        unsafe { out_exceeded.write(exceeded) };
+        let _ = ptr::null::<u8>();
+        Ok(())
     }
-    let _ = ptr::null::<u8>();
-    Ok(())
 }

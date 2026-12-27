@@ -160,6 +160,7 @@ pub(crate) unsafe fn sift_cd_pg_chunk_space(ptr: *mut c_void) -> usize {
 pub(crate) unsafe fn sift_cd_pg_misc_hook(kind: c_int, tag: c_int, msg: *const c_char) {
     if kind == 0 {
         if (1..=5).contains(&tag) {
+            // SAFETY: records phase visit.
             unsafe { sift_f2st_phase_visit(90 + tag - 1) };
         }
     } else if kind == 1 {

@@ -202,12 +202,11 @@ pub(crate) unsafe fn sift_rs_dyn_builder_put_str(
     s: *const c_char,
     slen: u32,
 ) {
-    // SAFETY: validated pointers.
-    if let Some(bld) = unsafe { builder_mut(b) } {
-        // SAFETY: `key` and `s` hold `klen` and `slen` bytes.
-        bld.put_str(unsafe { slice_bytes(key, klen) }, unsafe {
-            slice_bytes(s, slen)
-        });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if let Some(bld) = builder_mut(b) {
+            bld.put_str(slice_bytes(key, klen), slice_bytes(s, slen));
+        }
     }
 }
 
@@ -221,15 +220,14 @@ pub(crate) unsafe fn sift_rs_dyn_builder_put_raw_json(
     raw: *const c_char,
     rlen: u32,
 ) {
-    let Some(t) = u8::try_from(tag).ok().and_then(DynTypeTag::from_u8) else {
-        return;
-    };
-    // SAFETY: validated pointers.
-    if let Some(bld) = unsafe { builder_mut(b) } {
-        // SAFETY: `key` and `raw` hold `klen` and `rlen` bytes.
-        bld.put_raw_json(unsafe { slice_bytes(key, klen) }, t, unsafe {
-            slice_bytes(raw, rlen)
-        });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(t) = u8::try_from(tag).ok().and_then(DynTypeTag::from_u8) else {
+            return;
+        };
+        if let Some(bld) = builder_mut(b) {
+            bld.put_raw_json(slice_bytes(key, klen), t, slice_bytes(raw, rlen));
+        }
     }
 }
 
@@ -409,54 +407,54 @@ pub(crate) unsafe fn sift_rs_dyn_get_value(
     klen: u32,
     out: *mut CSiftDynValue,
 ) -> bool {
-    if p.is_null() || out.is_null() {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if p.is_null() || out.is_null() {
+            return false;
+        }
+        let part = &*p.cast::<RsDynPart>();
+        let k = slice_bytes(key, klen);
+        let Some(val) = part.inner.get_value(row, k) else {
+            return false;
+        };
+        let mut cv = CSiftDynValue {
+            tag: 0,
+            b: false,
+            i: 0,
+            f: 0.0,
+            s: ptr::null(),
+            slen: 0,
+        };
+        match val {
+            DynValue::Null => {
+                cv.tag = DynTypeTag::Null as c_int;
+            }
+            DynValue::Bool(b) => {
+                cv.tag = DynTypeTag::Bool as c_int;
+                cv.b = b;
+            }
+            DynValue::Int64(i) => {
+                cv.tag = DynTypeTag::Int64 as c_int;
+                cv.i = i;
+            }
+            DynValue::Float64(f) => {
+                cv.tag = DynTypeTag::Float64 as c_int;
+                cv.f = f;
+            }
+            DynValue::String(s) | DynValue::Array(s) | DynValue::Object(s) | DynValue::Blob(s) => {
+                cv.tag = match val {
+                    DynValue::String(_) => DynTypeTag::String,
+                    DynValue::Array(_) => DynTypeTag::Array,
+                    DynValue::Object(_) => DynTypeTag::Object,
+                    _ => DynTypeTag::Blob,
+                } as c_int;
+                cv.s = s.as_ptr().cast::<c_char>();
+                cv.slen = s.len() as u32;
+            }
+        }
+        ptr::write(out, cv);
+        true
     }
-    // SAFETY: caller guarantees `p` and `key` are valid.
-    let part = unsafe { &*p.cast::<RsDynPart>() };
-    // SAFETY: `key` holds `klen` bytes.
-    let k = unsafe { slice_bytes(key, klen) };
-    let Some(val) = part.inner.get_value(row, k) else {
-        return false;
-    };
-    let mut cv = CSiftDynValue {
-        tag: 0,
-        b: false,
-        i: 0,
-        f: 0.0,
-        s: ptr::null(),
-        slen: 0,
-    };
-    match val {
-        DynValue::Null => {
-            cv.tag = DynTypeTag::Null as c_int;
-        }
-        DynValue::Bool(b) => {
-            cv.tag = DynTypeTag::Bool as c_int;
-            cv.b = b;
-        }
-        DynValue::Int64(i) => {
-            cv.tag = DynTypeTag::Int64 as c_int;
-            cv.i = i;
-        }
-        DynValue::Float64(f) => {
-            cv.tag = DynTypeTag::Float64 as c_int;
-            cv.f = f;
-        }
-        DynValue::String(s) | DynValue::Array(s) | DynValue::Object(s) | DynValue::Blob(s) => {
-            cv.tag = match val {
-                DynValue::String(_) => DynTypeTag::String,
-                DynValue::Array(_) => DynTypeTag::Array,
-                DynValue::Object(_) => DynTypeTag::Object,
-                _ => DynTypeTag::Blob,
-            } as c_int;
-            cv.s = s.as_ptr().cast::<c_char>();
-            cv.slen = s.len() as u32;
-        }
-    }
-    // SAFETY: `out` checked non-null.
-    unsafe { ptr::write(out, cv) };
-    true
 }
 
 /// Reconstructs one row into PostgreSQL `JsonbContainer` bytes.
@@ -471,24 +469,19 @@ pub unsafe fn sift_rs_dyn_reconstruct_jsonb(
     out_len: *mut usize,
     out_cap: *mut usize,
 ) -> Result<(), SiftError> {
-    if !found_out.is_null() {
-        // SAFETY: caller guarantees `found_out` is writable.
-        unsafe { *found_out = false };
-    }
-    if p.is_null() {
-        return Ok(());
-    }
-    // SAFETY: caller guarantees `p` is a live `RsDynPart`.
-    let part = unsafe { &*p.cast::<RsDynPart>() };
-    if let Some(bytes) = part.inner.reconstruct_jsonb(row)? {
-        if !found_out.is_null() {
-            // SAFETY: caller guarantees `found_out` is writable.
-            unsafe { *found_out = true };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_pg_base::guard::write_opt(found_out, false);
+        if p.is_null() {
+            return Ok(());
         }
-        // SAFETY: caller guarantees `out_*` are writable.
-        unsafe { export_vec_buf(bytes, out_ptr, out_len, out_cap) };
+        let part = &*p.cast::<RsDynPart>();
+        if let Some(bytes) = part.inner.reconstruct_jsonb(row)? {
+            sift_pg_base::guard::write_opt(found_out, true);
+            export_vec_buf(bytes, out_ptr, out_len, out_cap);
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Serializes a `RsDynPart` (full or zones-only) using `CAbiHost` compression.
@@ -502,20 +495,20 @@ pub unsafe fn sift_rs_dyn_serialize(
     out_len: *mut usize,
     out_cap: *mut usize,
 ) {
-    if p.is_null() {
-        // SAFETY: caller guarantees `out_*` are writable.
-        unsafe { export_vec_buf(Vec::new(), out_ptr, out_len, out_cap) };
-        return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if p.is_null() {
+            export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
+            return;
+        }
+        let part = &*p.cast::<RsDynPart>();
+        let wire = if zones_only {
+            part.inner.serialize_zones_with_host(&CAbiHost)
+        } else {
+            part.inner.serialize_with_host(&CAbiHost)
+        };
+        export_vec_buf(wire, out_ptr, out_len, out_cap);
     }
-    // SAFETY: caller passes a valid `RsDynPart`.
-    let part = unsafe { &*p.cast::<RsDynPart>() };
-    let wire = if zones_only {
-        part.inner.serialize_zones_with_host(&CAbiHost)
-    } else {
-        part.inner.serialize_with_host(&CAbiHost)
-    };
-    // SAFETY: caller guarantees `out_*` are writable.
-    unsafe { export_vec_buf(wire, out_ptr, out_len, out_cap) };
 }
 
 /// Deserializes a `SEC_DYN_JSONB` wire buffer into an opaque `RsDynPart` handle (null on corrupt).

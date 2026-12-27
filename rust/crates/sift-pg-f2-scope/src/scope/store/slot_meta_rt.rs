@@ -152,21 +152,23 @@ unsafe fn granule_excl_mode(
     rows: *mut *const u16,
     for_summary: bool,
 ) -> u32 {
-    Phase::GranuleExclMode.visit();
-    let (p, s) = unsafe { (&*p_ptr, &*s_ptr.cast::<CScopeSlotFull>()) };
-    let slot = unsafe { s_ptr.offset_from(p.s) as i32 };
-    let xcache = unsafe { parts_field::<CScopeExcl>(p_ptr, OFF_PARTS_XCACHE) };
-    let idx = ((g as usize) + 5 * (slot as usize) + usize::from(for_summary)) % SIFT_F2S_EXCL_SLOTS;
-    let x = unsafe { &mut *xcache.add(idx) };
-    if x.slot == slot && x.g == g && x.for_summary == for_summary && x.view == p.view {
-        unsafe { *rows = x.rows };
-        return x.n;
-    }
-    let gr = SIFT_GRANULE_ROWS;
-    let p_cx = unsafe { sift_pg_mcxt_of(p_ptr) };
-    let xscr_slot = unsafe { parts_field::<*mut u16>(p_ptr, OFF_PARTS_XSCRATCH) };
-    if unsafe { *xscr_slot }.is_null() {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        Phase::GranuleExclMode.visit();
+        let (p, s) = (&*p_ptr, &*s_ptr.cast::<CScopeSlotFull>());
+        let slot = s_ptr.offset_from(p.s) as i32;
+        let xcache = parts_field::<CScopeExcl>(p_ptr, OFF_PARTS_XCACHE);
+        let idx =
+            ((g as usize) + 5 * (slot as usize) + usize::from(for_summary)) % SIFT_F2S_EXCL_SLOTS;
+        let x = &mut *xcache.add(idx);
+        if x.slot == slot && x.g == g && x.for_summary == for_summary && x.view == p.view {
+            *rows = x.rows;
+            return x.n;
+        }
+        let gr = SIFT_GRANULE_ROWS;
+        let p_cx = sift_pg_mcxt_of(p_ptr);
+        let xscr_slot = parts_field::<*mut u16>(p_ptr, OFF_PARTS_XSCRATCH);
+        if (*xscr_slot).is_null() {
             pg_rs_call(p.rel, |eb| {
                 let ptr =
                     sift_host_alloc(p_cx, ptr::null_mut(), 3 * gr * 2, 0, false, eb).cast::<u16>();
@@ -177,57 +179,46 @@ unsafe fn granule_excl_mode(
                 SiftStatus::Ok
             });
         }
-    }
-    let dead = unsafe { *xscr_slot };
-    let gone = unsafe { dead.add(gr) };
-    let out_buf = unsafe { gone.add(gr) };
-    let mut nd = 0u32;
-    let dg = unsafe { sift_f2s_slot_dv(p_ptr, s_ptr, g) };
-    if !dg.is_null() {
-        unsafe {
+        let dead = *xscr_slot;
+        let gone = dead.add(gr);
+        let out_buf = gone.add(gr);
+        let mut nd = 0u32;
+        let dg = sift_f2s_slot_dv(p_ptr, s_ptr, g);
+        if !dg.is_null() {
             pg_rs_call(p.rel, |eb| {
                 sift_pg_w5a_dv_visible_rows(dg, p.snap, dead, gr as u32, &mut nd, eb)
             });
         }
-    }
-    let nn = if p.excl_leaf >= 0 && (!for_summary || slot >= p.n || p.need_summary_excl) {
-        unsafe { nonnull_rows(p_ptr, s_ptr, g, gone) }
-    } else {
-        0
-    };
-    let mut xn = unsafe {
-        union_u16(
+        let nn = if p.excl_leaf >= 0 && (!for_summary || slot >= p.n || p.need_summary_excl) {
+            nonnull_rows(p_ptr, s_ptr, g, gone)
+        } else {
+            0
+        };
+        let mut xn = union_u16(
             core::slice::from_raw_parts(dead, nd as usize),
             core::slice::from_raw_parts(gone, nn as usize),
             core::slice::from_raw_parts_mut(out_buf, gr),
-        )
-    };
-    if xn > gr as u32 {
-        unsafe {
+        );
+        if xn > gr as u32 {
             pg_rs_call(p.rel, |eb| {
                 sift_pg_invariant_fail(c"scope entity: excluded rows exceed granule".as_ptr(), eb)
             });
         }
-    }
-    xn = unsafe { sift_f2s_unseen_rows(p_ptr, s_ptr, g, out_buf, xn) };
-    if s.nreplaced > 0 {
-        let nr = unsafe {
-            sift_rs_f2b_extract_replaced_rows(s.replaced, s.nreplaced, g, dead, gr as u32)
-        };
-        xn = unsafe {
-            union_u16(
+        xn = sift_f2s_unseen_rows(p_ptr, s_ptr, g, out_buf, xn);
+        if s.nreplaced > 0 {
+            let nr = sift_rs_f2b_extract_replaced_rows(s.replaced, s.nreplaced, g, dead, gr as u32);
+            xn = union_u16(
                 core::slice::from_raw_parts(out_buf, xn as usize),
                 core::slice::from_raw_parts(dead, nr as usize),
                 core::slice::from_raw_parts_mut(gone, gr),
-            )
-        };
-        unsafe { ptr::copy_nonoverlapping(gone, out_buf, xn as usize) };
-    }
-    if for_summary {
-        xn = unsafe { sift_f2s_without_absorbed(p_ptr, s_ptr.cast(), g, out_buf, xn) };
-    }
-    x.n = xn;
-    unsafe {
+            );
+            ptr::copy_nonoverlapping(gone, out_buf, xn as usize);
+        }
+        if for_summary {
+            xn = sift_f2s_without_absorbed(p_ptr, s_ptr.cast(), g, out_buf, xn);
+        }
+        x.n = xn;
+
         if !x.rows.is_null() {
             sift_host_free(x.rows);
         }
@@ -250,13 +241,14 @@ unsafe fn granule_excl_mode(
             x.rows = rp;
             SiftStatus::Ok
         });
+
+        x.slot = slot;
+        x.g = g;
+        x.for_summary = for_summary;
+        x.view = p.view;
+        *rows = x.rows;
+        x.n
     }
-    x.slot = slot;
-    x.g = g;
-    x.for_summary = for_summary;
-    x.view = p.view;
-    unsafe { *rows = x.rows };
-    x.n
 }
 
 /// Replaces `sift_f2s_granule_excl` (`src/col/f2/scope/slot.c`).

@@ -37,59 +37,58 @@ pub(crate) unsafe fn par_next_batch(
     mask: &mut [u64; VEC_WORDS],
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    loop {
-        let mut b_ptr = ptr::null();
-        // SAFETY: direct Rust `sift_r3_rs_pull_next`.
-        crate::check_status(unsafe { sift_r3_rs_pull_next(u.pull, &mut b_ptr, err) })?;
-        *bp = b_ptr;
-        if b_ptr.is_null() {
-            return Ok(false);
-        }
-        check_interrupts(err)?;
-        // SAFETY: `b_ptr` is non-null.
-        let b = unsafe { &*b_ptr };
-        let words = (b.n as usize).div_ceil(64);
-        u.pulled += 1;
-        if u.pulled > u.seen {
-            unsafe { (*u.stats).batches += 1 };
-        }
-        u.bs.mask.fill(0);
-        unsafe { ptr::copy_nonoverlapping(b.live, u.bs.mask.as_mut_ptr(), words) };
-        if (b.n & 63) != 0 {
-            u.bs.mask[words - 1] &= (1u64 << (b.n & 63)) - 1;
-        }
-        if u.pre_vet.npred > 0 && !unsafe { restrict_pre_vet(u, b) } {
-            continue;
-        }
-        if u.has_where {
-            unsafe { restrict_where(u, b) };
-        }
-        let mut sk = false;
-        crate::check_status(unsafe { star_filter(u, b, &mut sk, err) })?;
-        if !sk {
-            continue;
-        }
-        let mut va = 0u16;
-        crate::check_status(unsafe { vet_rows(u, b, &mut va, err) })?;
-        if va == 0 {
-            continue;
-        }
-        mask[..words].copy_from_slice(&u.bs.mask[..words]);
-        mask[words..].fill(0);
-        if u.pulled > u.seen {
-            unsafe { (*u.stats).rows += u64::from(u.bs.n_active) };
-        }
-        unsafe { MemoryContextReset(u.bcx) };
-        for (i, &c) in unsafe { sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize) }
-            .iter()
-            .enumerate()
-        {
-            if c.mask > 0 {
-                unsafe { presence_column(u, i, b) };
-            } else if c.month {
-                let mut mv: CSiftVec = unsafe { core::mem::zeroed() };
-                crate::check_status(unsafe {
-                    u_pg_un_month_col(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        loop {
+            let mut b_ptr = ptr::null();
+            crate::check_status(sift_r3_rs_pull_next(u.pull, &mut b_ptr, err))?;
+            *bp = b_ptr;
+            if b_ptr.is_null() {
+                return Ok(false);
+            }
+            check_interrupts(err)?;
+            let b = &*b_ptr;
+            let words = (b.n as usize).div_ceil(64);
+            u.pulled += 1;
+            if u.pulled > u.seen {
+                (*u.stats).batches += 1;
+            }
+            u.bs.mask.fill(0);
+            ptr::copy_nonoverlapping(b.live, u.bs.mask.as_mut_ptr(), words);
+            if (b.n & 63) != 0 {
+                u.bs.mask[words - 1] &= (1u64 << (b.n & 63)) - 1;
+            }
+            if u.pre_vet.npred > 0 && !restrict_pre_vet(u, b) {
+                continue;
+            }
+            if u.has_where {
+                restrict_where(u, b);
+            }
+            let mut sk = false;
+            crate::check_status(star_filter(u, b, &mut sk, err))?;
+            if !sk {
+                continue;
+            }
+            let mut va = 0u16;
+            crate::check_status(vet_rows(u, b, &mut va, err))?;
+            if va == 0 {
+                continue;
+            }
+            mask[..words].copy_from_slice(&u.bs.mask[..words]);
+            mask[words..].fill(0);
+            if u.pulled > u.seen {
+                (*u.stats).rows += u64::from(u.bs.n_active);
+            }
+            MemoryContextReset(u.bcx);
+            for (i, &c) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize)
+                .iter()
+                .enumerate()
+            {
+                if c.mask > 0 {
+                    presence_column(u, i, b);
+                } else if c.month {
+                    let mut mv: CSiftVec = core::mem::zeroed();
+                    crate::check_status(u_pg_un_month_col(
                         &mut u.em,
                         i as c_int,
                         b.col.add(i),
@@ -98,29 +97,26 @@ pub(crate) unsafe fn par_next_batch(
                         u.bcx,
                         &mut mv,
                         err,
-                    )
-                })?;
-                unsafe { *u.fv.add(i) = mv };
-            } else {
-                unsafe { *u.fv.add(i) = *b.col.add(i) };
+                    ))?;
+                    *u.fv.add(i) = mv;
+                } else {
+                    *u.fv.add(i) = *b.col.add(i);
+                }
             }
-        }
-        *cols = u.fv;
-        // SAFETY: `b.elem` has stream 0.
-        let es0 = unsafe { &*b.elem.cast::<CSiftF2ElemStream>() };
-        let mut hm = [0u64; VEC_WORDS];
-        for w in 0..words {
-            hm[w] = mask[w] & unsafe { *es0.poison.add(w) };
-            mask[w] &= !hm[w];
-        }
-        if u.pulled > u.seen {
-            crate::check_status(unsafe {
-                fold_heap_fallback(u, b, u.fv, &hm, words, true, false, err)
-            })?;
-            crate::check_status(unsafe { heap_flush_inner(u, u.fv, err) })?;
-        }
-        if mask.iter().any(|&w| w != 0) {
-            return Ok(true);
+            *cols = u.fv;
+            let es0 = &*b.elem.cast::<CSiftF2ElemStream>();
+            let mut hm = [0u64; VEC_WORDS];
+            for w in 0..words {
+                hm[w] = mask[w] & *es0.poison.add(w);
+                mask[w] &= !hm[w];
+            }
+            if u.pulled > u.seen {
+                crate::check_status(fold_heap_fallback(u, b, u.fv, &hm, words, true, false, err))?;
+                crate::check_status(heap_flush_inner(u, u.fv, err))?;
+            }
+            if mask.iter().any(|&w| w != 0) {
+                return Ok(true);
+            }
         }
     }
 }
@@ -211,7 +207,7 @@ pub(crate) unsafe fn par_fold_slot(
 /// `u` and `err` must be valid.
 pub(crate) unsafe fn par_redo(u: &mut CUnRun, err: *mut SiftErrBuf) -> SiftStatus {
     crate::try_status!(unsafe { sift_r3_rs_pull_end(u.pull, err) });
-    unsafe { dict_reset_inner(u) };
+    dict_reset_inner(u);
     u.mat_gen = 0;
     crate::try_status!(unsafe {
         sift_r3_rs_pull_begin(u.host.cast(), u.snap, &u.ps, &mut u.pull, err)

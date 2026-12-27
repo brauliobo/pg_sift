@@ -46,48 +46,41 @@ pub unsafe extern "C" fn sift_rs_free_profile_build(
     n: c_int,
     min_run: u32,
 ) -> *mut SiftFreeProfileC {
-    let nu = n.max(0) as usize;
-    let mut items = if nu == 0 || ext.is_null() {
-        Vec::new()
-    } else {
-        // SAFETY: caller guarantees `ext[0..nu]` is readable.
-        unsafe { slice::from_raw_parts(ext, nu) }.to_vec()
-    };
-    items.sort_unstable_by_key(|e| e.start);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nu = n.max(0) as usize;
+        let mut items = if nu == 0 || ext.is_null() {
+            Vec::new()
+        } else {
+            slice::from_raw_parts(ext, nu).to_vec()
+        };
+        items.sort_unstable_by_key(|e| e.start);
 
-    // SAFETY: allocates `SiftFreeProfileC` and its arrays in `CurrentMemoryContext`.
-    let p = unsafe { host_alloc(ptr::null_mut(), size_of::<SiftFreeProfileC>(), 8, true) }
-        .cast::<SiftFreeProfileC>();
-    if p.is_null() {
-        return ptr::null_mut();
-    }
-    let cnt = items.len();
-    // SAFETY: allocates `start`, `end`, `before` in `CurrentMemoryContext`.
-    let start = unsafe { host_alloc(ptr::null_mut(), cnt.max(1) * size_of::<u32>(), 4, false) }
-        .cast::<u32>();
-    // SAFETY: allocates `end` in `CurrentMemoryContext`.
-    let end = unsafe { host_alloc(ptr::null_mut(), cnt.max(1) * size_of::<u32>(), 4, false) }
-        .cast::<u32>();
-    // SAFETY: allocates `before[cnt + 1]` in `CurrentMemoryContext`.
-    let before = unsafe { host_alloc(ptr::null_mut(), (cnt + 1) * size_of::<i64>(), 8, false) }
-        .cast::<i64>();
-    if start.is_null() || end.is_null() || before.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `before` has `cnt + 1` writable entries.
-    unsafe { *before = 0 };
-    let mut acc = 0i64;
-    for (i, item) in items.iter().enumerate() {
-        acc += i64::from(item.nblocks);
-        // SAFETY: `i < cnt` and `i + 1 <= cnt`.
-        unsafe {
+        let p = host_alloc(ptr::null_mut(), size_of::<SiftFreeProfileC>(), 8, true)
+            .cast::<SiftFreeProfileC>();
+        if p.is_null() {
+            return ptr::null_mut();
+        }
+        let cnt = items.len();
+        let start =
+            host_alloc(ptr::null_mut(), cnt.max(1) * size_of::<u32>(), 4, false).cast::<u32>();
+        let end =
+            host_alloc(ptr::null_mut(), cnt.max(1) * size_of::<u32>(), 4, false).cast::<u32>();
+        let before =
+            host_alloc(ptr::null_mut(), (cnt + 1) * size_of::<i64>(), 8, false).cast::<i64>();
+        if start.is_null() || end.is_null() || before.is_null() {
+            return ptr::null_mut();
+        }
+        *before = 0;
+        let mut acc = 0i64;
+        for (i, item) in items.iter().enumerate() {
+            acc += i64::from(item.nblocks);
+
             *start.add(i) = item.start;
             *end.add(i) = item.start + item.nblocks;
             *before.add(i + 1) = acc;
         }
-    }
-    // SAFETY: `p` is writable.
-    unsafe {
+
         *p = SiftFreeProfileC {
             n: cnt as c_int,
             start,
@@ -95,8 +88,9 @@ pub unsafe extern "C" fn sift_rs_free_profile_build(
             before,
             min_run,
         };
+
+        p
     }
-    p
 }
 
 /// Counts reusable free blocks before `limit` in `p` (`sift_free_profile_below`).
@@ -104,28 +98,27 @@ pub unsafe extern "C" fn sift_rs_free_profile_build(
 /// # Safety
 /// `p` must be a valid `SiftFreeProfileC`.
 pub unsafe fn sift_free_profile_below(p: *const SiftFreeProfileC, limit: u32) -> i64 {
-    if p.is_null() {
-        return 0;
-    }
-    // SAFETY: caller guarantees valid `p`.
-    let pr = unsafe { &*p };
-    let n = pr.n.max(0) as usize;
-    if n == 0 {
-        return 0;
-    }
-    // SAFETY: `pr.end` holds `n` sorted entries.
-    let ends = unsafe { slice::from_raw_parts(pr.end, n) };
-    let lo = ends.partition_point(|&e| e <= limit);
-    // SAFETY: `pr.before` holds `n + 1` entries.
-    let mut blocks = unsafe { *pr.before.add(lo) };
-    if lo < n {
-        // SAFETY: `lo < n`.
-        let st = unsafe { *pr.start.add(lo) };
-        if st < limit && limit - st >= pr.min_run {
-            blocks += i64::from(limit - st);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if p.is_null() {
+            return 0;
         }
+        let pr = &*p;
+        let n = pr.n.max(0) as usize;
+        if n == 0 {
+            return 0;
+        }
+        let ends = slice::from_raw_parts(pr.end, n);
+        let lo = ends.partition_point(|&e| e <= limit);
+        let mut blocks = *pr.before.add(lo);
+        if lo < n {
+            let st = *pr.start.add(lo);
+            if st < limit && limit - st >= pr.min_run {
+                blocks += i64::from(limit - st);
+            }
+        }
+        blocks
     }
-    blocks
 }
 
 /// Frees a `SiftFreeProfile` (`sift_free_profile_free`).

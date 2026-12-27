@@ -53,55 +53,48 @@ pub unsafe extern "C" fn sift_rs_pt_date_shift_place_keys(
     append_base_out: *mut bool,
     append_shift_out: *mut bool,
 ) -> bool {
-    guard_or(false, || {
-        // SAFETY: null-checked pointers supplied by caller.
-        let (Some(sp), Some(bc)) = (unsafe { spec.as_mut() }, unsafe { base_col.as_ref() }) else {
-            return false;
-        };
-        if sp.key.is_null() || sp.nkeys < 0 || (sp.nkeys as usize) > SIFT_AGG_MAX_KEYS {
-            return false;
-        }
-        // SAFETY: `shift_col` is null-checked via `as_ref()`.
-        let sc_opt = unsafe { shift_col.as_ref() };
-        let (has_shift, s_derive, s_src) = match sc_opt {
-            Some(sc) => (true, sc.derive, sc.src),
-            None => (false, 0, 0),
-        };
-        let Some(plan) = plan_date_shift_keys(
-            sp.nkeys as usize,
-            SIFT_AGG_MAX_KEYS,
-            bc.derive,
-            bc.typid,
-            has_base,
-            has_shift,
-            s_derive,
-            s_src,
-            has_shift_var,
-        ) else {
-            return false;
-        };
-        if plan.append_base {
-            // SAFETY: `sp.nkeys < SIFT_AGG_MAX_KEYS` verified by `plan_date_shift_keys`.
-            unsafe { *sp.key.add(sp.nkeys as usize) = *bc };
-            sp.nkeys += 1;
-        }
-        if plan.append_shift
-            && let Some(sc) = sc_opt
-        {
-            // SAFETY: `sp.nkeys < SIFT_AGG_MAX_KEYS` verified by `plan_date_shift_keys`.
-            unsafe { *sp.key.add(sp.nkeys as usize) = *sc };
-            sp.nkeys += 1;
-        }
-        if !append_base_out.is_null() {
-            // SAFETY: caller guarantees `append_base_out` is writable.
-            unsafe { *append_base_out = plan.append_base };
-        }
-        if !append_shift_out.is_null() {
-            // SAFETY: caller guarantees `append_shift_out` is writable.
-            unsafe { *append_shift_out = plan.append_shift };
-        }
-        true
-    })
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        guard_or(false, || {
+            let (Some(sp), Some(bc)) = (spec.as_mut(), base_col.as_ref()) else {
+                return false;
+            };
+            if sp.key.is_null() || sp.nkeys < 0 || (sp.nkeys as usize) > SIFT_AGG_MAX_KEYS {
+                return false;
+            }
+            let sc_opt = shift_col.as_ref();
+            let (has_shift, s_derive, s_src) = match sc_opt {
+                Some(sc) => (true, sc.derive, sc.src),
+                None => (false, 0, 0),
+            };
+            let Some(plan) = plan_date_shift_keys(
+                sp.nkeys as usize,
+                SIFT_AGG_MAX_KEYS,
+                bc.derive,
+                bc.typid,
+                has_base,
+                has_shift,
+                s_derive,
+                s_src,
+                has_shift_var,
+            ) else {
+                return false;
+            };
+            if plan.append_base {
+                *sp.key.add(sp.nkeys as usize) = *bc;
+                sp.nkeys += 1;
+            }
+            if plan.append_shift
+                && let Some(sc) = sc_opt
+            {
+                *sp.key.add(sp.nkeys as usize) = *sc;
+                sp.nkeys += 1;
+            }
+            sift_pg_base::guard::write_opt(append_base_out, plan.append_base);
+            sift_pg_base::guard::write_opt(append_shift_out, plan.append_shift);
+            true
+        })
+    }
 }
 
 /// Deduplicates or appends a derived filter column in `spec->fcol`, returning its 1-based slot
@@ -127,7 +120,7 @@ pub fn upsert_fcol_rs(sp: &mut CSiftAggSpec, c: &CSiftAggCol) -> c_int {
 /// # Safety
 /// `sp.key` must be non-null and hold at least `SIFT_AGG_MAX_KEYS` writable entries.
 #[inline]
-unsafe fn commit_spec_key_slot(
+fn commit_spec_key_slot(
     sp: &mut CSiftAggSpec,
     c: &CSiftAggCol,
     plan: Option<(usize, bool)>,
@@ -170,8 +163,7 @@ pub fn rows_upsert_dim_key_rs(sp: &mut CSiftAggSpec, c: &CSiftAggCol) -> c_int {
         *slot = dim_key_id(unsafe { &*sp.key.add(i) });
     }
     let plan = upsert_dim_key_slot(&ids[..n], SIFT_AGG_MAX_KEYS, dim_key_id(c));
-    // SAFETY: `sp.key` is non-null with `SIFT_AGG_MAX_KEYS` slots.
-    unsafe { commit_spec_key_slot(sp, c, plan) }
+    commit_spec_key_slot(sp, c, plan)
 }
 
 /// Finds an unbinned `spec->key` slot matching `col`, optionally appending it when `allow_insert`.
@@ -193,8 +185,7 @@ pub fn rows_upsert_col_key_rs(sp: &mut CSiftAggSpec, c: &CSiftAggCol, allow_inse
         // SAFETY: `k < n <= SIFT_AGG_MAX_KEYS` within `sp.key`.
         col_same(unsafe { &*sp.key.add(k) }, c)
     });
-    // SAFETY: `sp.key` is non-null with `SIFT_AGG_MAX_KEYS` slots.
-    unsafe { commit_spec_key_slot(sp, c, plan) }
+    commit_spec_key_slot(sp, c, plan)
 }
 
 /// Reuses or allocates a `prow_ref` payload slot on `d` for a wide varlena dimension column.

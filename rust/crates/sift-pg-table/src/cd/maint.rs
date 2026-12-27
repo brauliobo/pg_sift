@@ -51,55 +51,54 @@ pub unsafe fn sift_rs_cdf_stage_by_part_blocks(
     pages_out: *mut *mut u32,
     npages_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    let mut ord = ptr::null_mut();
-    let mut nlive: c_int = 0;
-    // SAFETY: delegates directly to `stage`.
-    host_call(|eb| unsafe {
-        crate::guard::run_ffi(eb, || {
-            sift_rs_col_delta_stage_by_part(cd, pressure, &mut nlive, &mut ord)
-        })
-    })?;
-    let mut pgs: *mut u32 = ptr::null_mut();
-    let mut npages: c_int = 0;
-    if nlive > 0 && serializable && !ord.is_null() {
-        let n = nlive as usize;
-        // SAFETY: `cd->items` and `ord[0..n]` are valid per `stage_by_part`.
-        let mut blks: Vec<u32> = unsafe {
-            let stage = &*cd;
-            let ord_slice = opt_slice(ord, n);
-            let mut v = Vec::with_capacity(n);
-            for &idx in ord_slice {
-                let rec = (*stage.items.add(idx as usize)).rec;
-                v.push(read_hdr(rec).tid_blk);
-            }
-            v
-        };
-        let uniq = chain_ops::sort_dedup_u32(&mut blks);
-        // SAFETY: allocates `BlockNumber[]` in `CurrentMemoryContext` for C caller.
-        unsafe {
-            let buf =
-                host_alloc(ptr::null_mut(), uniq.max(1) * size_of::<u32>(), 4, false).cast::<u32>();
-            if buf.is_null() {
-                return Err(SiftError::Oom {
-                    msg: "out of memory allocating serializable conflict blocks".to_owned(),
-                    hint: String::new(),
-                });
-            }
-            if uniq > 0 {
-                ptr::copy_nonoverlapping(blks.as_ptr(), buf, uniq);
-            }
-            pgs = buf;
-            npages = uniq as c_int;
-        }
-    }
-    // SAFETY: output pointers are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut ord = ptr::null_mut();
+        let mut nlive: c_int = 0;
+        host_call(|eb| {
+            crate::guard::run_ffi(eb, || {
+                sift_rs_col_delta_stage_by_part(cd, pressure, &mut nlive, &mut ord)
+            })
+        })?;
+        let mut pgs: *mut u32 = ptr::null_mut();
+        let mut npages: c_int = 0;
+        if nlive > 0 && serializable && !ord.is_null() {
+            let n = nlive as usize;
+            let mut blks: Vec<u32> = {
+                let stage = &*cd;
+                let ord_slice = opt_slice(ord, n);
+                let mut v = Vec::with_capacity(n);
+                for &idx in ord_slice {
+                    let rec = (*stage.items.add(idx as usize)).rec;
+                    v.push(read_hdr(rec).tid_blk);
+                }
+                v
+            };
+            let uniq = chain_ops::sort_dedup_u32(&mut blks);
+            {
+                let buf = host_alloc(ptr::null_mut(), uniq.max(1) * size_of::<u32>(), 4, false)
+                    .cast::<u32>();
+                if buf.is_null() {
+                    return Err(SiftError::Oom {
+                        msg: "out of memory allocating serializable conflict blocks".to_owned(),
+                        hint: String::new(),
+                    });
+                }
+                if uniq > 0 {
+                    ptr::copy_nonoverlapping(blks.as_ptr(), buf, uniq);
+                }
+                pgs = buf;
+                npages = uniq as c_int;
+            }
+        }
+
         *ord_out = ord;
         *nlive_out = nlive;
         *pages_out = pgs;
         *npages_out = npages;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Checks whether every live record in `ord[lo..hi]` still matches `manifest_gen`.
@@ -244,21 +243,19 @@ pub unsafe fn sift_rs_cdf_split_fallback(
     rem: u32,
     sp_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `cd` and `ord[lo..hi]` are valid.
-    let sp = unsafe {
-        let stage = &*cd;
-        chain_ops::fallback_split_point(lo.max(0) as usize, hi.max(lo) as usize, rem, |k| {
-            let idx = *ord.add(k) as usize;
-            !(*stage.items.add(idx)).rec.is_null()
-        }) as c_int
-    };
-    // SAFETY: releases `ord[lo..sp]`.
-    host_call(|eb| unsafe {
-        crate::guard::run_ffi(eb, || sift_rs_cdf_release_run(cd, ord, lo, sp))
-    })?;
-    // SAFETY: `sp_out` is writable.
-    unsafe { *sp_out = sp };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sp = {
+            let stage = &*cd;
+            chain_ops::fallback_split_point(lo.max(0) as usize, hi.max(lo) as usize, rem, |k| {
+                let idx = *ord.add(k) as usize;
+                !(*stage.items.add(idx)).rec.is_null()
+            }) as c_int
+        };
+        host_call(|eb| crate::guard::run_ffi(eb, || sift_rs_cdf_release_run(cd, ord, lo, sp)))?;
+        *sp_out = sp;
+        Ok(())
+    }
 }
 
 /// Reads an indexed CDDIR chain in full (`sift_cddir_chain_read` in `dir_pg.c`).

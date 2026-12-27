@@ -52,7 +52,7 @@ const fn effective_frame(spec: &CSiftWindowSpec, fn_spec: &CSiftWinFuncSpec) -> 
 }
 
 #[inline]
-unsafe fn peer_range_at(fb: &CSiftWinFrameBuf, g: u64) -> PeerRange {
+fn peer_range_at(fb: &CSiftWinFrameBuf, g: u64) -> PeerRange {
     // SAFETY: `g < fb.npeers`.
     let p = unsafe { *fb.peers.add(g as usize) };
     PeerRange {
@@ -61,7 +61,7 @@ unsafe fn peer_range_at(fb: &CSiftWinFrameBuf, g: u64) -> PeerRange {
     }
 }
 
-unsafe fn frame_bounds(fb: &CSiftWinFrameBuf, fr: FrameDesc, r: u64, g: u64) -> (i64, i64) {
+fn frame_bounds(fb: &CSiftWinFrameBuf, fr: FrameDesc, r: u64, g: u64) -> (i64, i64) {
     let peers_raw = if fb.npeers == 0 || fb.peers.is_null() {
         &[]
     } else {
@@ -89,31 +89,20 @@ unsafe fn frame_bounds(fb: &CSiftWinFrameBuf, fr: FrameDesc, r: u64, g: u64) -> 
 }
 
 #[inline]
-unsafe fn row_excluded(fb: &CSiftWinFrameBuf, ex: u32, j: u64, r: u64, g: u64) -> bool {
-    // SAFETY: `g < fb.npeers`.
-    let peer = unsafe { peer_range_at(fb, g) };
+fn row_excluded(fb: &CSiftWinFrameBuf, ex: u32, j: u64, r: u64, g: u64) -> bool {
+    let peer = peer_range_at(fb, g);
     safe_row_excluded(ex, peer, j, r)
 }
 
 #[inline]
-unsafe fn kth_included(
-    fb: &CSiftWinFrameBuf,
-    ex: u32,
-    s: i64,
-    e: i64,
-    r: u64,
-    g: u64,
-    k: u64,
-) -> i64 {
-    // SAFETY: `g < fb.npeers`.
-    let peer = unsafe { peer_range_at(fb, g) };
+fn kth_included(fb: &CSiftWinFrameBuf, ex: u32, s: i64, e: i64, r: u64, g: u64, k: u64) -> i64 {
+    let peer = peer_range_at(fb, g);
     safe_kth_included(ex, peer, s, e, r, k)
 }
 
 #[inline]
-unsafe fn last_included(fb: &CSiftWinFrameBuf, ex: u32, s: i64, e: i64, r: u64, g: u64) -> i64 {
-    // SAFETY: `g < fb.npeers`.
-    let peer = unsafe { peer_range_at(fb, g) };
+fn last_included(fb: &CSiftWinFrameBuf, ex: u32, s: i64, e: i64, r: u64, g: u64) -> i64 {
+    let peer = peer_range_at(fb, g);
     safe_last_included(ex, peer, s, e, r)
 }
 
@@ -166,107 +155,103 @@ unsafe fn eval_agg_range(
     isnull: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut cnt = 0u64;
-    let mut sum_i = 0i128;
-    let mut sum_f = 0.0f64;
-    let mut mm = CSiftWinVal::default();
-    let flt = fn_spec.arg_type == SVEC_F64;
-    let count = if e >= s { e - s + 1 } else { 0 };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut cnt = 0u64;
+        let mut sum_i = 0i128;
+        let mut sum_f = 0.0f64;
+        let mut mm = CSiftWinVal::default();
+        let flt = fn_spec.arg_type == SVEC_F64;
+        let count = if e >= s { e - s + 1 } else { 0 };
 
-    for off in 0..count {
-        let j = (s + off) as u64;
-        // SAFETY: `g < fb.npeers`.
-        if unsafe { row_excluded(fb, ex, j, r, g) } {
-            continue;
-        }
-        if fn_spec.kind == SWIN_COUNT_STAR {
-            cnt += 1;
-            continue;
-        }
-        // SAFETY: loads row metadata for `j`.
-        let st = unsafe { load_row_meta(fb, j, scratch, err) };
-        if !st.is_ok() {
-            return st;
-        }
-        // SAFETY: reads `scratch.cell[f]`.
-        let cell = unsafe { *frame_row_cell_ptr(scratch, f) };
-        if cell.null {
-            continue;
-        }
-        if fn_spec.kind == SWIN_SUM || fn_spec.kind == SWIN_AVG {
-            if flt {
-                if cnt > 0 {
-                    // SAFETY: `err` is valid.
-                    match unsafe { win_f8_add(fn_spec, sum_f, cell.arg.as_f64(), err) } {
-                        Ok(v) => sum_f = v,
-                        Err(st) => return st,
+        for off in 0..count {
+            let j = (s + off) as u64;
+            if row_excluded(fb, ex, j, r, g) {
+                continue;
+            }
+            if fn_spec.kind == SWIN_COUNT_STAR {
+                cnt += 1;
+                continue;
+            }
+            let st = load_row_meta(fb, j, scratch, err);
+            sift_pg_base::try_status!(st);
+            let cell = *frame_row_cell_ptr(scratch, f);
+            if cell.null {
+                continue;
+            }
+            if fn_spec.kind == SWIN_SUM || fn_spec.kind == SWIN_AVG {
+                if flt {
+                    if cnt > 0 {
+                        match win_f8_add(fn_spec, sum_f, cell.arg.as_f64(), err) {
+                            Ok(v) => sum_f = v,
+                            Err(st) => return st,
+                        }
+                    } else {
+                        sum_f = cell.arg.as_f64();
                     }
                 } else {
-                    sum_f = cell.arg.as_f64();
+                    sum_i = sum_i.wrapping_add(i128::from(cell.arg.as_i64()));
                 }
-            } else {
-                sum_i = sum_i.wrapping_add(i128::from(cell.arg.as_i64()));
-            }
-        } else if fn_spec.kind == SWIN_MIN || fn_spec.kind == SWIN_MAX {
-            let mn = fn_spec.kind == SWIN_MIN;
-            if cnt == 0 {
-                mm = cell.arg;
-            } else if flt {
-                let c = f8_cmp(mm.as_f64(), cell.arg.as_f64());
-                if if mn { c >= 0 } else { c <= 0 } {
+            } else if fn_spec.kind == SWIN_MIN || fn_spec.kind == SWIN_MAX {
+                let mn = fn_spec.kind == SWIN_MIN;
+                if cnt == 0 {
+                    mm = cell.arg;
+                } else if flt {
+                    let c = f8_cmp(mm.as_f64(), cell.arg.as_f64());
+                    if if mn { c >= 0 } else { c <= 0 } {
+                        mm = cell.arg;
+                    }
+                } else if if mn {
+                    cell.arg.as_i64() < mm.as_i64()
+                } else {
+                    cell.arg.as_i64() > mm.as_i64()
+                } {
                     mm = cell.arg;
                 }
-            } else if if mn {
-                cell.arg.as_i64() < mm.as_i64()
-            } else {
-                cell.arg.as_i64() > mm.as_i64()
-            } {
-                mm = cell.arg;
             }
+            cnt += 1;
         }
-        cnt += 1;
-    }
 
-    if fn_spec.kind == SWIN_COUNT_STAR || fn_spec.kind == SWIN_COUNT {
-        *isnull = false;
-        *out = CSiftWinVal::from_i64(cnt as i64);
-        return SiftStatus::Ok;
-    }
-    if cnt == 0 {
-        *isnull = true;
-        return SiftStatus::Ok;
-    }
-    *isnull = false;
-    if fn_spec.kind == SWIN_SUM {
-        *out = if flt {
-            CSiftWinVal::from_f64(sum_f)
-        } else {
-            CSiftWinVal::from_i128(sum_i)
-        };
-    } else if fn_spec.kind == SWIN_AVG {
-        if flt {
-            *out = CSiftWinVal::from_f64(sum_f / (cnt as f64));
-        } else {
-            let mut num = CSiftWinNum::default();
-            let sum128 = CWinI128 {
-                lo: sum_i as u64,
-                hi: (sum_i >> 64) as i64,
-            };
-            // SAFETY: `num` is writable.
-            if !unsafe { sift_win_avg_integer(sum128, cnt, &mut num) } {
-                set_err(
-                    err,
-                    SiftStatus::ErrInvariant,
-                    "window: the average of integers does not fit",
-                );
-                return SiftStatus::ErrInvariant;
-            }
-            *out = CSiftWinVal::from_num(num);
+        if fn_spec.kind == SWIN_COUNT_STAR || fn_spec.kind == SWIN_COUNT {
+            *isnull = false;
+            *out = CSiftWinVal::from_i64(cnt as i64);
+            return SiftStatus::Ok;
         }
-    } else {
-        *out = mm;
+        if cnt == 0 {
+            *isnull = true;
+            return SiftStatus::Ok;
+        }
+        *isnull = false;
+        if fn_spec.kind == SWIN_SUM {
+            *out = if flt {
+                CSiftWinVal::from_f64(sum_f)
+            } else {
+                CSiftWinVal::from_i128(sum_i)
+            };
+        } else if fn_spec.kind == SWIN_AVG {
+            if flt {
+                *out = CSiftWinVal::from_f64(sum_f / (cnt as f64));
+            } else {
+                let mut num = CSiftWinNum::default();
+                let sum128 = CWinI128 {
+                    lo: sum_i as u64,
+                    hi: (sum_i >> 64) as i64,
+                };
+                if !sift_win_avg_integer(sum128, cnt, &mut num) {
+                    set_err(
+                        err,
+                        SiftStatus::ErrInvariant,
+                        "window: the average of integers does not fit",
+                    );
+                    return SiftStatus::ErrInvariant;
+                }
+                *out = CSiftWinVal::from_num(num);
+            }
+        } else {
+            *out = mm;
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 #[inline]

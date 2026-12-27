@@ -24,23 +24,23 @@ pub unsafe fn sift_rs_f2a_route_ordinal(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `arg` is `SiftRouteViewC`.
-    let v = unsafe { &*(arg) };
-    // SAFETY: reads ordinal word.
-    let k = match unsafe { get_u32(v.s, pos * 4, 0, err) } {
-        Ok(val) => val,
-        Err(st) => return st,
-    };
-    if k >= v.h.nhome_keys {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope route: a home that is not among the keys",
-        );
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let v = &*(arg);
+        let k = match get_u32(v.s, pos * 4, 0, err) {
+            Ok(val) => val,
+            Err(st) => return st,
+        };
+        if k >= v.h.nhome_keys {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope route: a home that is not among the keys",
+            );
+        }
+        *out = k;
+        SiftStatus::Ok
     }
-    // SAFETY: `out` is valid.
-    unsafe { *out = k };
-    SiftStatus::Ok
 }
 
 /// FFI callback helper for `route_key`.
@@ -53,16 +53,16 @@ pub unsafe fn sift_rs_f2a_route_key(
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `arg` is `SiftRouteViewC`.
-    let v = unsafe { &*(arg) };
-    // SAFETY: reads home key.
-    match unsafe { get_i64(v.s, v.keys, pos, err) } {
-        Ok(val) => {
-            // SAFETY: `out` is valid.
-            unsafe { *out = val };
-            SiftStatus::Ok
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let v = &*(arg);
+        match get_i64(v.s, v.keys, pos, err) {
+            Ok(val) => {
+                *out = val;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
 
@@ -74,32 +74,32 @@ pub(crate) unsafe fn ent_route_view_homes_inner(
     count_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut span = SiftScopeMemberSpanC::default();
-    // SAFETY: reads member span.
-    crate::try_status!(unsafe { route_member_inner(v, at, &mut span, err) });
-    let count = (span.end - span.first) as u32;
-    let take = count.min(max);
-    for i in 0..take {
-        let mut ord = 0u32;
-        // SAFETY: reads ordinal.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_route_ordinal(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut span = SiftScopeMemberSpanC::default();
+        crate::try_status!(route_member_inner(v, at, &mut span, err));
+        let count = (span.end - span.first) as u32;
+        let take = count.min(max);
+        for i in 0..take {
+            let mut ord = 0u32;
+            crate::try_status!(sift_rs_f2a_route_ordinal(
                 ptr::from_ref(v).cast_mut(),
                 span.first + u64::from(i),
                 &mut ord,
                 err,
-            )
-        });
-        let mut hk = 0i64;
-        // SAFETY: reads home key.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_route_key(ptr::from_ref(v).cast_mut(), ord, &mut hk, err)
-        });
-        // SAFETY: `i < max`.
-        unsafe { *homes.add(i as usize) = hk };
+            ));
+            let mut hk = 0i64;
+            crate::try_status!(sift_rs_f2a_route_key(
+                ptr::from_ref(v).cast_mut(),
+                ord,
+                &mut hk,
+                err
+            ));
+            *homes.add(i as usize) = hk;
+        }
+        *count_out = count;
+        SiftStatus::Ok
     }
-    *count_out = count;
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn ent_route_lookup_inner(
@@ -110,54 +110,53 @@ pub(crate) unsafe fn ent_route_lookup_inner(
     out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *out = 0;
-    let mut v = SiftRouteViewC::default();
-    // SAFETY: opens route view.
-    let ok = match unsafe { ent_route_view_open_inner(section, &mut v, err) } {
-        Ok(b) => b,
-        Err(st) => return st,
-    };
-    if !ok || v.h.nentities == 0 {
-        return SiftStatus::Ok;
-    }
-    let mut lo = 0u32;
-    let mut hi = v.h.nfences;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        // SAFETY: reads fence `mid`.
-        let fv = match unsafe { get_i64(v.s, v.fences, mid, err) } {
-            Ok(x) => x,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out = 0;
+        let mut v = SiftRouteViewC::default();
+        let ok = match ent_route_view_open_inner(section, &mut v, err) {
+            Ok(b) => b,
             Err(st) => return st,
         };
-        if fv <= entity_id {
-            lo = mid + 1;
-        } else {
-            hi = mid;
+        if !ok || v.h.nentities == 0 {
+            return SiftStatus::Ok;
         }
-    }
-    if lo == 0 {
-        return SiftStatus::Ok;
-    }
-    let f = lo - 1;
-    lo = f * SIFT_ENT_ROUTE_FENCE;
-    hi = v.h.nentities.min(lo + SIFT_ENT_ROUTE_FENCE);
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        // SAFETY: reads entity id `mid`.
-        let id = match unsafe { get_i64(v.s, v.ids, mid, err) } {
-            Ok(x) => x,
-            Err(st) => return st,
-        };
-        match id.cmp(&entity_id) {
-            Ordering::Equal => {
-                // SAFETY: loads homes for entity `mid`.
-                return unsafe { ent_route_view_homes_inner(&v, mid, homes, max, out, err) };
+        let mut lo = 0u32;
+        let mut hi = v.h.nfences;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let fv = match get_i64(v.s, v.fences, mid, err) {
+                Ok(x) => x,
+                Err(st) => return st,
+            };
+            if fv <= entity_id {
+                lo = mid + 1;
+            } else {
+                hi = mid;
             }
-            Ordering::Less => lo = mid + 1,
-            Ordering::Greater => hi = mid,
         }
+        if lo == 0 {
+            return SiftStatus::Ok;
+        }
+        let f = lo - 1;
+        lo = f * SIFT_ENT_ROUTE_FENCE;
+        hi = v.h.nentities.min(lo + SIFT_ENT_ROUTE_FENCE);
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let id = match get_i64(v.s, v.ids, mid, err) {
+                Ok(x) => x,
+                Err(st) => return st,
+            };
+            match id.cmp(&entity_id) {
+                Ordering::Equal => {
+                    return ent_route_view_homes_inner(&v, mid, homes, max, out, err);
+                }
+                Ordering::Less => lo = mid + 1,
+                Ordering::Greater => hi = mid,
+            }
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 unsafe fn meta_route_info(
@@ -248,30 +247,26 @@ pub unsafe fn sift_rs_f2a_scope_member_keys_exact(
     exact_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: queries route sections.
-    let (_, member_keys, pair_ckpt_v2, flags) = unsafe { meta_route_info(m) };
-    // SAFETY: `pair_ckpt_v2` is valid.
-    if unsafe { (*pair_ckpt_v2).len } > 0 {
-        // SAFETY: delegates to `sift_pck2_exact` via `SIFT_HOST_TRY`.
-        return unsafe { sift_f2a_pck2_exact(pair_ckpt_v2.cast::<c_void>(), exact_out, err) };
-    }
-    let mut v = SiftRouteViewC::default();
-    // SAFETY: opens `member_keys` view.
-    match unsafe { ent_route_view_open_inner(member_keys, &mut v, err) } {
-        Ok(true) => {
-            // SAFETY: `exact_out` is valid.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (_, member_keys, pair_ckpt_v2, flags) = meta_route_info(m);
+        if (*pair_ckpt_v2).len > 0 {
+            return sift_f2a_pck2_exact(pair_ckpt_v2.cast::<c_void>(), exact_out, err);
+        }
+        let mut v = SiftRouteViewC::default();
+        match ent_route_view_open_inner(member_keys, &mut v, err) {
+            Ok(true) => {
                 *exact_out =
                     (v.h.flags & SIFT_ENT_ROUTE_EXACT) != 0 || (flags & SIFT_SMETA_MULTISET) == 0;
+
+                SiftStatus::Ok
             }
-            SiftStatus::Ok
+            Ok(false) => {
+                *exact_out = false;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Ok(false) => {
-            // SAFETY: `exact_out` is valid.
-            unsafe { *exact_out = false };
-            SiftStatus::Ok
-        }
-        Err(st) => st,
     }
 }
 
@@ -312,45 +307,40 @@ pub unsafe fn sift_rs_f2a_scope_member_pairmap(
     out: *mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `out` is valid.
-    unsafe { *out = ptr::null_mut() };
-    // SAFETY: queries route sections.
-    let (_, member_keys, pair_ckpt_v2, _) = unsafe { meta_route_info(m) };
-    // SAFETY: `pair_ckpt_v2` is valid.
-    if unsafe { (*pair_ckpt_v2).len } > 0 {
-        // SAFETY: delegates to `sift_pck2_pairmap` via `SIFT_HOST_TRY`.
-        return unsafe { sift_f2a_pck2_pairmap(pair_ckpt_v2.cast::<c_void>(), out, err) };
-    }
-    let mut v = SiftRouteViewC::default();
-    // SAFETY: opens `member_keys` view.
-    match unsafe { ent_route_view_open_inner(member_keys, &mut v, err) } {
-        Ok(true) => {}
-        Ok(false) => return SiftStatus::Ok,
-        Err(st) => return st,
-    }
-    let mut npairs = u64::from(v.h.nentities);
-    let mut nsingle = v.h.nentities;
-    let mut has_multi = false;
-    let mut first_multi = 0i64;
-    if v.h.noverflow > 0 {
-        for i in 0..v.h.nentities {
-            let mut span = SiftScopeMemberSpanC::default();
-            // SAFETY: reads member span `i`.
-            crate::try_status!(unsafe { route_member_inner(&v, i, &mut span, err) });
-            let cnt = span.end - span.first;
-            if cnt == 1 {
-                continue;
-            }
-            npairs += cnt - 1;
-            nsingle -= 1;
-            if !has_multi {
-                has_multi = true;
-                first_multi = span.id;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out = ptr::null_mut();
+        let (_, member_keys, pair_ckpt_v2, _) = meta_route_info(m);
+        if (*pair_ckpt_v2).len > 0 {
+            return sift_f2a_pck2_pairmap(pair_ckpt_v2.cast::<c_void>(), out, err);
+        }
+        let mut v = SiftRouteViewC::default();
+        match ent_route_view_open_inner(member_keys, &mut v, err) {
+            Ok(true) => {}
+            Ok(false) => return SiftStatus::Ok,
+            Err(st) => return st,
+        }
+        let mut npairs = u64::from(v.h.nentities);
+        let mut nsingle = v.h.nentities;
+        let mut has_multi = false;
+        let mut first_multi = 0i64;
+        if v.h.noverflow > 0 {
+            for i in 0..v.h.nentities {
+                let mut span = SiftScopeMemberSpanC::default();
+                crate::try_status!(route_member_inner(&v, i, &mut span, err));
+                let cnt = span.end - span.first;
+                if cnt == 1 {
+                    continue;
+                }
+                npairs += cnt - 1;
+                nsingle -= 1;
+                if !has_multi {
+                    has_multi = true;
+                    first_multi = span.id;
+                }
             }
         }
-    }
-    // SAFETY: allocates `SiftScopePairMap` + `SiftRouteView` + `SiftScopePairProbe` inside `SIFT_HOST_TRY`.
-    unsafe {
+
         sift_f2a_route_init_probe(
             &v,
             npairs,

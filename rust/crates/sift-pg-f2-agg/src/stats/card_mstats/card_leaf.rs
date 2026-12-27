@@ -41,7 +41,7 @@ const SIFT_CZONE_KEY_ALL: u8 = 2;
 use sift_pg_f2_storage::consts::SEC_ZONES;
 
 #[inline]
-unsafe fn col_leaf(p: &CardPart, ncols: usize, col: u16) -> c_int {
+fn col_leaf(p: &CardPart, ncols: usize, col: u16) -> c_int {
     for leaf in 0..ncols {
         // SAFETY: `p.phys` covers `ncols` when non-null.
         let pc = if p.phys.is_null() {

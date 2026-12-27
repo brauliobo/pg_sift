@@ -47,8 +47,8 @@ pub(crate) fn gord_decoded(_n: u32) {
     #[cfg(feature = "testing")]
     // SAFETY: PG testing counter.
     unsafe {
-        sift_col_gorder_decoded += i64::from(_n);
-    }
+        sift_col_gorder_decoded += i64::from(_n)
+    };
 }
 
 pub(crate) unsafe fn seg_gord_probe_ok_impl(
@@ -74,31 +74,25 @@ pub(crate) unsafe fn cseg_gorder_slot_impl(
     col: c_int,
     grouped: bool,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: `seg` is valid and non-null per caller contract.
-    let ncols = unsafe { (*(*seg).schema).ncols };
-    if grouped {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
-        let g = unsafe { gord_leaf(seg, ncols + col)? };
-        if !g.is_null() {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_probe_ok_impl`.
-            return Ok(if unsafe { seg_gord_probe_ok_impl(seg, g, ncols + col)? } {
-                ncols + col
-            } else {
-                -1
-            });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ncols = (*(*seg).schema).ncols;
+        if grouped {
+            let g = gord_leaf(seg, ncols + col)?;
+            if !g.is_null() {
+                return Ok(if seg_gord_probe_ok_impl(seg, g, ncols + col)? {
+                    ncols + col
+                } else {
+                    -1
+                });
+            }
         }
-    }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
-    let g = unsafe { gord_leaf(seg, col)? };
-    if !g.is_null()
-        // SAFETY: `g` is valid and non-null per caller contract.
-        && (unsafe { (*g).hdr.gcol } >= 0) == grouped
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_probe_ok_impl`.
-        && unsafe { seg_gord_probe_ok_impl(seg, g, col)? }
-    {
-        Ok(col)
-    } else {
-        Ok(-1)
+        let g = gord_leaf(seg, col)?;
+        if !g.is_null() && ((*g).hdr.gcol >= 0) == grouped && seg_gord_probe_ok_impl(seg, g, col)? {
+            Ok(col)
+        } else {
+            Ok(-1)
+        }
     }
 }
 
@@ -110,15 +104,15 @@ impl GOrdProbeGuard {
         g: *mut GOrdLeafC,
         col: c_int,
     ) -> Result<Self, SiftError> {
-        // SAFETY: `g` is valid and non-null per caller contract.
-        let h = if unsafe { (*g).hdr.quant } != 0 && unsafe { seg_gord_probe_ok_impl(seg, g, col)? }
-        {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `probe_open_impl`.
-            unsafe { probe_open_impl(seg, g, col)? }
-        } else {
-            ptr::null_mut()
-        };
-        Ok(Self(h))
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let h = if (*g).hdr.quant != 0 && seg_gord_probe_ok_impl(seg, g, col)? {
+                probe_open_impl(seg, g, col)?
+            } else {
+                ptr::null_mut()
+            };
+            Ok(Self(h))
+        }
     }
 
     pub(crate) unsafe fn key(&self, addr: u64, out: &mut i64) -> Result<bool, SiftError> {
@@ -150,7 +144,7 @@ impl Drop for GOrdProbeGuard {
     }
 }
 
-pub(crate) unsafe fn compact_probe(
+pub(crate) fn compact_probe(
     pr: &GOrdProbeGuard,
     buf: &SiftCGOrdBufC,
     i: u32,
@@ -172,7 +166,7 @@ pub(crate) unsafe fn compact_probe(
     Ok(true)
 }
 
-pub(super) unsafe fn compact_key(
+pub(super) fn compact_key(
     pr: &GOrdProbeGuard,
     buf: &mut SiftCGOrdBufC,
     i: u32,
@@ -180,13 +174,11 @@ pub(super) unsafe fn compact_key(
     let idx = i as usize;
     if ((buf.exact[idx / 64] >> (idx % 64)) & 1) == 0 {
         let mut k = 0i64;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `compact_probe`.
-        if !unsafe { compact_probe(pr, buf, i, &mut k)? } {
+        if !compact_probe(pr, buf, i, &mut k)? {
             k = if i == 0 {
                 buf.kmin[0]
             } else {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `compact_key`.
-                let prev = unsafe { compact_key(pr, buf, i - 1)? };
+                let prev = compact_key(pr, buf, i - 1)?;
                 buf.kmin[idx].max(prev)
             };
         }
@@ -205,17 +197,16 @@ pub(crate) unsafe fn compact_load(
     keys: bool,
     buf: &mut SiftCGOrdBufC,
 ) -> Result<(), SiftError> {
-    let m = cgord_chunk_rows(&g.hdr, c);
-    let nan = cgord_anchors(d.pad);
-    let klen8 = align8(d.klen as usize);
-    let front = klen8 + align8(d.alen as usize);
-    let anc = cgord_anchor_bytes(nan) as usize;
-    let mut raw = vec![0u8; front + anc + SIFT_COL_PAD];
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
-    unsafe { seg_read_impl(seg, g.at + u64::from(d.off), front + anc, raw.as_mut_ptr())? };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_decode_compact`, `null_mut`.
-    let ok = unsafe {
-        sift_cgord_decode_compact(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let m = cgord_chunk_rows(&g.hdr, c);
+        let nan = cgord_anchors(d.pad);
+        let klen8 = align8(d.klen as usize);
+        let front = klen8 + align8(d.alen as usize);
+        let anc = cgord_anchor_bytes(nan) as usize;
+        let mut raw = vec![0u8; front + anc + SIFT_COL_PAD];
+        seg_read_impl(seg, g.at + u64::from(d.off), front + anc, raw.as_mut_ptr())?;
+        let ok = sift_cgord_decode_compact(
             (*seg).mcxt,
             raw.as_ptr(),
             d.klen,
@@ -232,14 +223,11 @@ pub(crate) unsafe fn compact_load(
             },
             &mut buf.sh,
             buf.addr.as_mut_ptr(),
-        )
-    };
-    buf.exact.fill(0);
-    let bounds_ok = !keys
-        || nan == 0
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_group_bounds`.
-        || unsafe {
-            sift_cgord_group_bounds(
+        );
+        buf.exact.fill(0);
+        let bounds_ok = !keys
+            || nan == 0
+            || sift_cgord_group_bounds(
                 buf.kmin.as_mut_ptr(),
                 buf.key.as_mut_ptr(),
                 buf.exact.as_mut_ptr(),
@@ -247,23 +235,23 @@ pub(crate) unsafe fn compact_load(
                 d.first,
                 raw.as_ptr().add(front),
                 nan,
-            )
-        };
-    if !ok || !bounds_ok {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {col} has a malformed chunk {c}."
-        )));
+            );
+        if !ok || !bounds_ok {
+            return Err(seg_corrupt(format!(
+                "The global order of leaf {col} has a malformed chunk {c}."
+            )));
+        }
+        buf.at = c * g.hdr.crows;
+        buf.rows = m;
+        buf.cm = m;
+        buf.afrom = 0;
+        buf.an = m;
+        buf.compact = true;
+        buf.kmin_ok = keys;
+        buf.kfrom = 0;
+        buf.kn = 0;
+        Ok(())
     }
-    buf.at = c * g.hdr.crows;
-    buf.rows = m;
-    buf.cm = m;
-    buf.afrom = 0;
-    buf.an = m;
-    buf.compact = true;
-    buf.kmin_ok = keys;
-    buf.kfrom = 0;
-    buf.kn = 0;
-    Ok(())
 }
 
 pub(super) unsafe fn compact_resolve(
@@ -273,18 +261,18 @@ pub(super) unsafe fn compact_resolve(
     buf: &mut SiftCGOrdBufC,
     i: u32,
 ) -> Result<(), SiftError> {
-    let idx = i as usize;
-    if ((buf.exact[idx / 64] >> (idx % 64)) & 1) == 0 {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `open`.
-        let pr = unsafe { GOrdProbeGuard::open(seg, g, col)? };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `compact_key`.
-        let _ = unsafe { compact_key(&pr, buf, i)? };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `close`.
-        unsafe { pr.close()? };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let idx = i as usize;
+        if ((buf.exact[idx / 64] >> (idx % 64)) & 1) == 0 {
+            let pr = GOrdProbeGuard::open(seg, g, col)?;
+            let _ = compact_key(&pr, buf, i)?;
+            pr.close()?;
+        }
+        buf.kfrom = i;
+        buf.kn = 1;
+        Ok(())
     }
-    buf.kfrom = i;
-    buf.kn = 1;
-    Ok(())
 }
 
 pub(super) unsafe fn compact_all(
@@ -295,19 +283,18 @@ pub(super) unsafe fn compact_all(
     d: &SiftCGOrdDirC,
     buf: &mut SiftCGOrdBufC,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `compact_load`.
-    unsafe { compact_load(seg, &*g, col, c, d, true, buf)? };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `open`.
-    let pr = unsafe { GOrdProbeGuard::open(seg, g, col)? };
-    for i in 0..buf.rows {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `compact_key`.
-        let _ = unsafe { compact_key(&pr, buf, i)? };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        compact_load(seg, &*g, col, c, d, true, buf)?;
+        let pr = GOrdProbeGuard::open(seg, g, col)?;
+        for i in 0..buf.rows {
+            let _ = compact_key(&pr, buf, i)?;
+        }
+        pr.close()?;
+        buf.kfrom = 0;
+        buf.kn = buf.rows;
+        Ok(())
     }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `close`.
-    unsafe { pr.close()? };
-    buf.kfrom = 0;
-    buf.kn = buf.rows;
-    Ok(())
 }
 
 pub(crate) unsafe fn cseg_gorder_head_impl(
@@ -318,52 +305,42 @@ pub(crate) unsafe fn cseg_gorder_head_impl(
     key: *mut i64,
     addr: *mut u64,
 ) -> Result<u32, SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
-    let g = unsafe { gord_leaf(seg, col)? };
-    // SAFETY: `g` is valid and non-null per caller contract.
-    if g.is_null() || c >= unsafe { (*g).hdr.chunks } {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {col} has no chunk {c}."
-        )));
-    }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_dirent_impl`.
-    let d = unsafe { seg_gord_dirent_impl(seg, g, col, c)? };
-    // SAFETY: `g` is valid and non-null per caller contract.
-    let m = cgord_chunk_rows(unsafe { &(*g).hdr }, c);
-    if (d.pad & SIFT_CGORD_COMPACT) != 0 {
-        // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-        let mut all: Box<SiftCGOrdBufC> = Box::new(unsafe { core::mem::zeroed() });
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `compact_all`.
-        unsafe { compact_all(seg, g, col, c, &d, &mut all)? };
-        let take = w.min(m) as usize;
-        // SAFETY: Source and destination buffers are valid, non-overlapping, and sized for the copy.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let g = gord_leaf(seg, col)?;
+        if g.is_null() || c >= (*g).hdr.chunks {
+            return Err(seg_corrupt(format!(
+                "The global order of leaf {col} has no chunk {c}."
+            )));
+        }
+        let d = seg_gord_dirent_impl(seg, g, col, c)?;
+        let m = cgord_chunk_rows(&(*g).hdr, c);
+        if (d.pad & SIFT_CGORD_COMPACT) != 0 {
+            let mut all: Box<SiftCGOrdBufC> = Box::new(core::mem::zeroed());
+            compact_all(seg, g, col, c, &d, &mut all)?;
+            let take = w.min(m) as usize;
+
             ptr::copy_nonoverlapping(all.key.as_ptr(), key, take);
             ptr::copy_nonoverlapping(all.addr.as_ptr(), addr, take);
+
+            return Ok(take as u32);
         }
-        return Ok(take as u32);
-    }
-    if (d.pad & SIFT_CGORD_POS) != 0 {
-        let mut out_n = 0u32;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_seg_gord_pos_head`.
-        unsafe { sift_rs_seg_gord_pos_head(seg, g, col, c, &d, w, key, addr, &mut out_n) }?;
-        return Ok(out_n);
-    }
-    let klen8 = align8(d.klen as usize);
-    let alen8 = align8(d.alen as usize);
-    let mut buf = vec![0u8; klen8 + alen8 + SIFT_COL_PAD];
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
-    unsafe {
+        if (d.pad & SIFT_CGORD_POS) != 0 {
+            let mut out_n = 0u32;
+            sift_rs_seg_gord_pos_head(seg, g, col, c, &d, w, key, addr, &mut out_n)?;
+            return Ok(out_n);
+        }
+        let klen8 = align8(d.klen as usize);
+        let alen8 = align8(d.alen as usize);
+        let mut buf = vec![0u8; klen8 + alen8 + SIFT_COL_PAD];
+
         seg_read_impl(
             seg,
             (*g).at + u64::from(d.off),
             klen8 + alen8,
             buf.as_mut_ptr(),
-        )?
-    };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_decode`.
-    let ok = unsafe {
-        sift_cgord_decode(
+        )?;
+        let ok = sift_cgord_decode(
             (*seg).mcxt,
             buf.as_ptr(),
             d.klen,
@@ -375,16 +352,16 @@ pub(crate) unsafe fn cseg_gorder_head_impl(
             w,
             key,
             addr,
-        )
-    };
-    if !ok {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {col} has a malformed chunk {c}."
-        )));
+        );
+        if !ok {
+            return Err(seg_corrupt(format!(
+                "The global order of leaf {col} has a malformed chunk {c}."
+            )));
+        }
+        let take = w.min(m);
+        gord_decoded(take);
+        Ok(take)
     }
-    let take = w.min(m);
-    gord_decoded(take);
-    Ok(take)
 }
 
 pub(super) unsafe fn gord_window(
@@ -397,28 +374,26 @@ pub(super) unsafe fn gord_window(
     w: u32,
     buf: &mut SiftCGOrdBufC,
 ) -> Result<(), SiftError> {
-    let at = c * g.hdr.crows;
-    let m = cgord_chunk_rows(&g.hdr, c);
-    let i0 = p - at;
-    let len = w.max(1);
-    let e = if buf.desc { i0 + 1 } else { m.min(i0 + len) };
-    let mut a0 = if buf.desc { e.saturating_sub(len) } else { i0 };
-    let same = buf.at == at && !buf.compact && buf.rows == m;
-    let klen8 = align8(d.klen as usize);
-    let alen8 = align8(d.alen as usize);
-    let mut raw = vec![0u8; klen8 + alen8 + SIFT_COL_PAD];
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let at = c * g.hdr.crows;
+        let m = cgord_chunk_rows(&g.hdr, c);
+        let i0 = p - at;
+        let len = w.max(1);
+        let e = if buf.desc { i0 + 1 } else { m.min(i0 + len) };
+        let mut a0 = if buf.desc { e.saturating_sub(len) } else { i0 };
+        let same = buf.at == at && !buf.compact && buf.rows == m;
+        let klen8 = align8(d.klen as usize);
+        let alen8 = align8(d.alen as usize);
+        let mut raw = vec![0u8; klen8 + alen8 + SIFT_COL_PAD];
+
         seg_read_impl(
             seg,
             g.at + u64::from(d.off),
             klen8 + alen8,
             raw.as_mut_ptr(),
-        )?
-    };
-    if !same || buf.cm < e {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_decode_keys`.
-        unsafe {
+        )?;
+        if !same || buf.cm < e {
             sift_cgord_decode_keys(
                 (*seg).mcxt,
                 raw.as_ptr(),
@@ -427,13 +402,11 @@ pub(super) unsafe fn gord_window(
                 e,
                 buf.key.as_mut_ptr(),
             );
+
+            gord_decoded(e);
+            buf.cm = e;
         }
-        gord_decoded(e);
-        buf.cm = e;
-    }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_decode_addrs`.
-    let ok = unsafe {
-        sift_cgord_decode_addrs(
+        let ok = sift_cgord_decode_addrs(
             (*seg).mcxt,
             raw.as_ptr().add(klen8),
             d.alen,
@@ -443,21 +416,21 @@ pub(super) unsafe fn gord_window(
             &mut a0,
             e,
             buf.addr.as_mut_ptr(),
-        )
-    };
-    if !ok {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {col} has a malformed chunk {c}."
-        )));
+        );
+        if !ok {
+            return Err(seg_corrupt(format!(
+                "The global order of leaf {col} has a malformed chunk {c}."
+            )));
+        }
+        buf.at = at;
+        buf.rows = m;
+        buf.afrom = a0;
+        buf.an = e - a0;
+        buf.compact = false;
+        buf.kfrom = 0;
+        buf.kn = buf.cm;
+        Ok(())
     }
-    buf.at = at;
-    buf.rows = m;
-    buf.afrom = a0;
-    buf.an = e - a0;
-    buf.compact = false;
-    buf.kfrom = 0;
-    buf.kn = buf.cm;
-    Ok(())
 }
 
 pub(crate) unsafe fn gord_fill_impl(
@@ -468,56 +441,49 @@ pub(crate) unsafe fn gord_fill_impl(
     keys: bool,
     buf: &mut SiftCGOrdBufC,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
-    let g = unsafe { gord_leaf(seg, col)? };
-    if g.is_null() {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {col} is not there."
-        )));
-    }
-    // SAFETY: `g` is valid and non-null per caller contract.
-    let crows = unsafe { (*g).hdr.crows };
-    let c = p / crows;
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_dirent_impl`.
-    let d = unsafe { seg_gord_dirent_impl(seg, g, col, c)? };
-    if (d.pad & SIFT_CGORD_COMPACT) != 0 {
-        if buf.at != c * crows || !buf.compact || (keys && !buf.kmin_ok) {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `compact_load`.
-            unsafe { compact_load(seg, &*g, col, c, &d, keys, buf)? };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let g = gord_leaf(seg, col)?;
+        if g.is_null() {
+            return Err(seg_corrupt(format!(
+                "The global order of leaf {col} is not there."
+            )));
         }
-        if keys && (p - buf.at).wrapping_sub(buf.kfrom) >= buf.kn {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `compact_resolve`.
-            unsafe { compact_resolve(seg, g, col, buf, p - buf.at)? };
+        let crows = (*g).hdr.crows;
+        let c = p / crows;
+        let d = seg_gord_dirent_impl(seg, g, col, c)?;
+        if (d.pad & SIFT_CGORD_COMPACT) != 0 {
+            if buf.at != c * crows || !buf.compact || (keys && !buf.kmin_ok) {
+                compact_load(seg, &*g, col, c, &d, keys, buf)?;
+            }
+            if keys && (p - buf.at).wrapping_sub(buf.kfrom) >= buf.kn {
+                compact_resolve(seg, g, col, buf, p - buf.at)?;
+            }
+            return Ok(());
         }
-        return Ok(());
-    }
-    if (d.pad & (SIFT_CGORD_SEEK | SIFT_CGORD_POS)) != 0 {
-        return unsafe { sift_rs_seg_gord_seek_fill(seg, g, col, c, &d, p, w, buf) };
-    }
-    if w == u32::MAX {
-        buf.at = c * crows;
-        // SAFETY: `g` is valid and non-null per caller contract.
-        buf.rows = cgord_chunk_rows(unsafe { &(*g).hdr }, c);
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_gorder_head_impl`.
-        buf.cm = unsafe {
-            cseg_gorder_head_impl(
+        if (d.pad & (SIFT_CGORD_SEEK | SIFT_CGORD_POS)) != 0 {
+            return sift_rs_seg_gord_seek_fill(seg, g, col, c, &d, p, w, buf);
+        }
+        if w == u32::MAX {
+            buf.at = c * crows;
+            buf.rows = cgord_chunk_rows(&(*g).hdr, c);
+            buf.cm = cseg_gorder_head_impl(
                 seg,
                 col,
                 c,
                 u32::MAX,
                 buf.key.as_mut_ptr(),
                 buf.addr.as_mut_ptr(),
-            )?
-        };
-        buf.afrom = 0;
-        buf.an = buf.cm;
-        buf.compact = false;
-        buf.kfrom = 0;
-        buf.kn = buf.cm;
-        return Ok(());
+            )?;
+            buf.afrom = 0;
+            buf.an = buf.cm;
+            buf.compact = false;
+            buf.kfrom = 0;
+            buf.kn = buf.cm;
+            return Ok(());
+        }
+        gord_window(seg, &*g, col, c, &d, p, w, buf)
     }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_window`.
-    unsafe { gord_window(seg, &*g, col, c, &d, p, w, buf) }
 }
 
 pub(crate) unsafe fn seg_gord_grp_read_impl(
@@ -528,59 +494,52 @@ pub(crate) unsafe fn seg_gord_grp_read_impl(
     n: u32,
     out: *mut SiftCGOrdGrpC,
 ) -> Result<(), SiftError> {
-    // SAFETY: `g` is valid and properly aligned per caller contract.
-    let gr = unsafe { &mut *g };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_gat_impl`.
-    let at = gr.at + unsafe { seg_gord_gat_impl(seg, g, col)? };
-    if gr.hdr.gbits == 0 {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
-        return unsafe {
-            seg_read_impl(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let gr = &mut *g;
+        let at = gr.at + seg_gord_gat_impl(seg, g, col)?;
+        if gr.hdr.gbits == 0 {
+            return seg_read_impl(
                 seg,
                 at + u64::from(i) * SIFT_CGORD_GRPENT,
                 (n as usize) * (SIFT_CGORD_GRPENT as usize),
                 out.cast(),
-            )
-        };
+            );
+        }
+        if !gr.gfirst_ok {
+            seg_read_impl(seg, at, 8, (&raw mut gr.gfirst).cast())?;
+            gr.gfirst_ok = true;
+        }
+        let mut off = 0u64;
+        let mut len = 0u32;
+        sift_cgord_grp_span(&gr.hdr, i, n, &mut off, &mut len);
+        let mut win = vec![0u8; len as usize];
+        seg_read_impl(seg, at + off, len as usize, win.as_mut_ptr())?;
+        sift_cgord_grp_unpack(&gr.hdr, gr.gfirst, i, n, win.as_ptr(), out);
+        Ok(())
     }
-    if !gr.gfirst_ok {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
-        unsafe { seg_read_impl(seg, at, 8, (&raw mut gr.gfirst).cast())? };
-        gr.gfirst_ok = true;
-    }
-    let mut off = 0u64;
-    let mut len = 0u32;
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_grp_span`.
-    unsafe { sift_cgord_grp_span(&gr.hdr, i, n, &mut off, &mut len) };
-    let mut win = vec![0u8; len as usize];
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
-    unsafe { seg_read_impl(seg, at + off, len as usize, win.as_mut_ptr())? };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_grp_unpack`.
-    unsafe { sift_cgord_grp_unpack(&gr.hdr, gr.gfirst, i, n, win.as_ptr(), out) };
-    Ok(())
 }
 
 pub(super) unsafe fn gord_group_table(
     seg: *mut SiftColSegmentC,
     col: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
-    let g = unsafe { gord_leaf(seg, col)? };
-    if g.is_null() {
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let g = gord_leaf(seg, col)?;
+        if g.is_null() {
+            return Ok(());
+        }
+        let gr = &mut *g;
+        if gr.hdr.gcol < 0 || !gr.grps.is_null() || gr.hdr.ngroups == 0 || gr.hdr.gbits != 0 {
+            return Ok(());
+        }
+        let bytes = (gr.hdr.ngroups as usize) * size_of::<SiftCGOrdGrpC>();
+        let dst: *mut SiftCGOrdGrpC = host_alloc((*seg).mcxt, bytes, 8, false).cast();
+        seg_gord_grp_read_impl(seg, g, col, 0, gr.hdr.ngroups, dst)?;
+        gr.grps = dst.cast();
+        Ok(())
     }
-    // SAFETY: `g` is valid and properly aligned per caller contract.
-    let gr = unsafe { &mut *g };
-    if gr.hdr.gcol < 0 || !gr.grps.is_null() || gr.hdr.ngroups == 0 || gr.hdr.gbits != 0 {
-        return Ok(());
-    }
-    let bytes = (gr.hdr.ngroups as usize) * size_of::<SiftCGOrdGrpC>();
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_alloc`.
-    let dst: *mut SiftCGOrdGrpC = unsafe { host_alloc((*seg).mcxt, bytes, 8, false) }.cast();
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_grp_read_impl`.
-    unsafe { seg_gord_grp_read_impl(seg, g, col, 0, gr.hdr.ngroups, dst)? };
-    gr.grps = dst.cast();
-    Ok(())
 }
 
 pub(crate) unsafe fn cseg_gorder_range_impl(
@@ -592,102 +551,95 @@ pub(crate) unsafe fn cseg_gorder_range_impl(
     ns: *mut u32,
     ne: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
-    let g = unsafe { gord_leaf(seg, col)? };
-    if g.is_null() {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {col} is not there."
-        )));
-    }
-    // SAFETY: `g` is valid and properly aligned per caller contract.
-    let gr = unsafe { &mut *g };
-    if gr.hdr.gcol < 0 {
-        // SAFETY: `vs` is valid and within bounds per caller contract.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let g = gord_leaf(seg, col)?;
+        if g.is_null() {
+            return Err(seg_corrupt(format!(
+                "The global order of leaf {col} is not there."
+            )));
+        }
+        let gr = &mut *g;
+        if gr.hdr.gcol < 0 {
             *vs = 0;
             *ve = gr.hdr.values;
             *ns = gr.hdr.values;
             *ne = gr.hdr.entries;
+
+            return Ok(());
         }
-        return Ok(());
-    }
-    let mut lo = 0u32;
-    let mut hi = gr.hdr.ngroups;
-    if gr.grps.is_null() {
-        gr.gprobes += 1;
-        if gr.gprobes > 1 && u64::from(gr.hdr.ngroups) * SIFT_CGORD_GRPENT <= SIFT_CGORD_GRP_EAGER {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_group_table`.
-            unsafe { gord_group_table(seg, col)? };
-        }
-    }
-    let grps = gr.grps.cast::<SiftCGOrdGrpC>();
-    if !grps.is_null() {
-        let start = i64::from(gr.ghint) + 1;
-        let stop = i64::from(gr.ghint) - 1;
-        let mut c = start;
-        while c >= stop {
-            // SAFETY: `grps.add` is valid and within bounds per caller contract.
-            if c >= 0 && (c as u32) < hi && unsafe { (*grps.add(c as usize)).group } == group {
-                lo = c as u32;
-                hi = lo;
-                break;
-            }
-            c -= 1;
-        }
-    }
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let mut e = SiftCGOrdGrpC::default();
-        if !grps.is_null() {
-            // SAFETY: `grps.add` is valid and within bounds per caller contract.
-            e = unsafe { *grps.add(mid as usize) };
-        } else {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_grp_read_impl`.
-            unsafe { seg_gord_grp_read_impl(seg, g, col, mid, 1, &mut e)? };
-        }
-        if e.group < group {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    if lo < gr.hdr.ngroups {
-        let mut e = SiftCGOrdGrpC::default();
-        if !grps.is_null() {
-            // SAFETY: `grps.add` is valid and within bounds per caller contract.
-            e = unsafe { *grps.add(lo as usize) };
-        } else {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_grp_read_impl`.
-            unsafe { seg_gord_grp_read_impl(seg, g, col, lo, 1, &mut e)? };
-        }
-        if e.group == group {
-            if u64::from(e.vstart) + u64::from(e.vcount) > u64::from(gr.hdr.values)
-                || e.nstart < gr.hdr.values
-                || u64::from(e.nstart) + u64::from(e.ncount) > u64::from(gr.hdr.entries)
+        let mut lo = 0u32;
+        let mut hi = gr.hdr.ngroups;
+        if gr.grps.is_null() {
+            gr.gprobes += 1;
+            if gr.gprobes > 1
+                && u64::from(gr.hdr.ngroups) * SIFT_CGORD_GRPENT <= SIFT_CGORD_GRP_EAGER
             {
-                return Err(seg_corrupt(format!(
-                    "The global order of leaf {col} has a malformed group."
-                )));
+                gord_group_table(seg, col)?;
             }
-            gr.ghint = lo;
-            // SAFETY: `vs` is valid and within bounds per caller contract.
-            unsafe {
+        }
+        let grps = gr.grps.cast::<SiftCGOrdGrpC>();
+        if !grps.is_null() {
+            let start = i64::from(gr.ghint) + 1;
+            let stop = i64::from(gr.ghint) - 1;
+            let mut c = start;
+            while c >= stop {
+                if c >= 0 && (c as u32) < hi && (*grps.add(c as usize)).group == group {
+                    lo = c as u32;
+                    hi = lo;
+                    break;
+                }
+                c -= 1;
+            }
+        }
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let mut e = SiftCGOrdGrpC::default();
+            if !grps.is_null() {
+                e = *grps.add(mid as usize);
+            } else {
+                seg_gord_grp_read_impl(seg, g, col, mid, 1, &mut e)?;
+            }
+            if e.group < group {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        if lo < gr.hdr.ngroups {
+            let mut e = SiftCGOrdGrpC::default();
+            if !grps.is_null() {
+                e = *grps.add(lo as usize);
+            } else {
+                seg_gord_grp_read_impl(seg, g, col, lo, 1, &mut e)?;
+            }
+            if e.group == group {
+                if u64::from(e.vstart) + u64::from(e.vcount) > u64::from(gr.hdr.values)
+                    || e.nstart < gr.hdr.values
+                    || u64::from(e.nstart) + u64::from(e.ncount) > u64::from(gr.hdr.entries)
+                {
+                    return Err(seg_corrupt(format!(
+                        "The global order of leaf {col} has a malformed group."
+                    )));
+                }
+                gr.ghint = lo;
+
                 *vs = e.vstart;
                 *ve = e.vstart + e.vcount;
                 *ns = e.nstart;
                 *ne = e.nstart + e.ncount;
+
+                return Ok(());
             }
-            return Ok(());
         }
-    }
-    // SAFETY: `vs` is valid and within bounds per caller contract.
-    unsafe {
+
         *vs = 0;
         *ve = 0;
         *ns = 0;
         *ne = 0;
+
+        Ok(())
     }
-    Ok(())
 }
 
 pub(crate) unsafe fn cseg_gorder_group_at_impl(
@@ -700,43 +652,39 @@ pub(crate) unsafe fn cseg_gorder_group_at_impl(
     ns: *mut u32,
     ne: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
-    let g = unsafe { gord_leaf(seg, col)? };
-    // SAFETY: `g` is valid and non-null per caller contract.
-    if g.is_null() || unsafe { (*g).hdr.gcol } < 0 || gi >= unsafe { (*g).hdr.ngroups } {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {col} has no group {gi}."
-        )));
-    }
-    // SAFETY: `g` is valid and properly aligned per caller contract.
-    let gr = unsafe { &mut *g };
-    if u64::from(gr.hdr.ngroups) * SIFT_CGORD_GRPENT <= SIFT_CGORD_GRP_EAGER {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_group_table`.
-        unsafe { gord_group_table(seg, col)? };
-    }
-    let mut e = SiftCGOrdGrpC::default();
-    if !gr.grps.is_null() {
-        // SAFETY: `gr.grps.cast` is valid and within bounds per caller contract.
-        e = unsafe { *gr.grps.cast::<SiftCGOrdGrpC>().add(gi as usize) };
-    } else {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_grp_read_impl`.
-        unsafe { seg_gord_grp_read_impl(seg, g, col, gi, 1, &mut e)? };
-    }
-    if u64::from(e.vstart) + u64::from(e.vcount) > u64::from(gr.hdr.values)
-        || e.nstart < gr.hdr.values
-        || u64::from(e.nstart) + u64::from(e.ncount) > u64::from(gr.hdr.entries)
-    {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {col} has a malformed group."
-        )));
-    }
-    // SAFETY: `group` is valid and within bounds per caller contract.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let g = gord_leaf(seg, col)?;
+        if g.is_null() || (*g).hdr.gcol < 0 || gi >= (*g).hdr.ngroups {
+            return Err(seg_corrupt(format!(
+                "The global order of leaf {col} has no group {gi}."
+            )));
+        }
+        let gr = &mut *g;
+        if u64::from(gr.hdr.ngroups) * SIFT_CGORD_GRPENT <= SIFT_CGORD_GRP_EAGER {
+            gord_group_table(seg, col)?;
+        }
+        let mut e = SiftCGOrdGrpC::default();
+        if !gr.grps.is_null() {
+            e = *gr.grps.cast::<SiftCGOrdGrpC>().add(gi as usize);
+        } else {
+            seg_gord_grp_read_impl(seg, g, col, gi, 1, &mut e)?;
+        }
+        if u64::from(e.vstart) + u64::from(e.vcount) > u64::from(gr.hdr.values)
+            || e.nstart < gr.hdr.values
+            || u64::from(e.nstart) + u64::from(e.ncount) > u64::from(gr.hdr.entries)
+        {
+            return Err(seg_corrupt(format!(
+                "The global order of leaf {col} has a malformed group."
+            )));
+        }
+
         *group = e.group;
         *vs = e.vstart;
         *ve = e.vstart + e.vcount;
         *ns = e.nstart;
         *ne = e.nstart + e.ncount;
+
+        Ok(())
     }
-    Ok(())
 }

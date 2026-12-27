@@ -52,27 +52,27 @@ pub unsafe extern "C" fn istr_split(
     strs: *mut *const u8,
     strslen: *mut u32,
 ) -> bool {
-    if c.is_null() || pre.is_null() || prelen.is_null() || strs.is_null() || strslen.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `c`.
-    let cr = unsafe { &*c };
-    if cr.payload.is_null() {
-        return false;
-    }
-    // SAFETY: `cr.payload` holds `cr.paylen` readable bytes.
-    let pl = unsafe { slice::from_raw_parts(cr.payload, cr.paylen as usize) };
-    let Some((p, s)) = istr_split_slice(pl) else {
-        return false;
-    };
-    // SAFETY: caller guarantees valid writable output pointers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if c.is_null() || pre.is_null() || prelen.is_null() || strs.is_null() || strslen.is_null() {
+            return false;
+        }
+        let cr = &*c;
+        if cr.payload.is_null() {
+            return false;
+        }
+        let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
+        let Some((p, s)) = istr_split_slice(pl) else {
+            return false;
+        };
+
         *pre = p.as_ptr();
         *prelen = p.len() as u32;
         *strs = s.as_ptr();
         *strslen = s.len() as u32;
+
+        true
     }
-    true
 }
 
 /// Counts set bits in the first `n` bits of `bits` (`bitmap_count`).
@@ -143,41 +143,40 @@ pub(crate) fn decode_strs_inner(cr: &SiftCChunkC) -> Result<(Vec<u32>, Vec<u8>),
 }
 
 pub(crate) fn decode_chunk_i64_inner(cr: &SiftCChunkC, dst: &mut [i64]) -> Result<(), SiftError> {
-    let n = cr.n as usize;
-    match cr.enc {
-        SIFT_COLENC_STRS | SIFT_COLENC_ISTR => {
-            let (off, _) = decode_strs_inner(cr)?;
-            for i in 0..n {
-                dst[i] = i64::from(off[i + 1] - off[i]);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let n = cr.n as usize;
+        match cr.enc {
+            SIFT_COLENC_STRS | SIFT_COLENC_ISTR => {
+                let (off, _) = decode_strs_inner(cr)?;
+                for i in 0..n {
+                    dst[i] = i64::from(off[i + 1] - off[i]);
+                }
+            }
+            SIFT_COLENC_CC => {
+                let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
+                let cc = CcChunk::open_rows(pl, false, cr.n, &CAbiHost)?;
+                cc.decode(&mut dst[..n])?;
+            }
+            SIFT_COLENC_CONST => {
+                dst[..n].fill(cr.base);
+            }
+            SIFT_COLENC_FOR => {
+                let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
+                decode_for_i64(pl, cr.bits, cr.base, n, dst);
+            }
+            _ => {
+                let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
+                let bits = u32::from(cr.bits);
+                for (i, slot) in dst[..n].iter_mut().enumerate() {
+                    let u = unpack_lsb_at(pl, bits, i);
+                    *slot = cr.base.wrapping_add(i64::from(u));
+                }
             }
         }
-        SIFT_COLENC_CC => {
-            // SAFETY: `cr.payload` holds `cr.paylen` readable bytes.
-            let pl = unsafe { slice::from_raw_parts(cr.payload, cr.paylen as usize) };
-            let cc = CcChunk::open_rows(pl, false, cr.n, &CAbiHost)?;
-            cc.decode(&mut dst[..n])?;
-        }
-        SIFT_COLENC_CONST => {
-            dst[..n].fill(cr.base);
-        }
-        SIFT_COLENC_FOR => {
-            // SAFETY: `cr.payload` holds `cr.paylen` readable bytes.
-            let pl = unsafe { slice::from_raw_parts(cr.payload, cr.paylen as usize) };
-            decode_for_i64(pl, cr.bits, cr.base, n, dst);
-        }
-        _ => {
-            // SAFETY: `cr.payload` holds `cr.paylen` readable bytes.
-            let pl = unsafe { slice::from_raw_parts(cr.payload, cr.paylen as usize) };
-            let bits = u32::from(cr.bits);
-            for (i, slot) in dst[..n].iter_mut().enumerate() {
-                let u = unpack_lsb_at(pl, bits, i);
-                *slot = cr.base.wrapping_add(i64::from(u));
-            }
-        }
+        super::zero_null_lanes(cr.nulls, cr.n, dst, 0i64);
+        Ok(())
     }
-    // SAFETY: `cr.nulls` is null or covers `cr.n` lanes of `dst`.
-    unsafe { super::zero_null_lanes(cr.nulls, cr.n, dst, 0i64) };
-    Ok(())
 }
 
 /// Rust backend for `sift_cchunk_strs` (zero `longjmp` through Rust frames).
@@ -193,44 +192,41 @@ pub unsafe extern "C" fn sift_rs_cchunk_strs(
     bytes_out: *mut *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if c.is_null() || off_out.is_null() || bytes_out.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_cchunk_strs: null pointer".to_owned(),
-            });
-        }
-        // SAFETY: caller guarantees valid `c`.
-        let cr = unsafe { &*c };
-        let (off, bytes) = decode_strs_inner(cr)?;
-        // SAFETY: allocates offset array in `mcxt`.
-        let off_ptr =
-            unsafe { host_alloc(mcxt, off.len() * size_of::<u32>(), 4, false) }.cast::<u32>();
-        if off_ptr.is_null() {
-            return Err(SiftError::Oom {
-                msg: "out of memory allocating string offsets".to_owned(),
-                hint: String::new(),
-            });
-        }
-        // SAFETY: `off_ptr` has `off.len()` writable u32s.
-        unsafe { sift_pg_base::guard::write_slice(off_ptr, off.as_ref()) };
-        // SAFETY: allocates byte buffer in `mcxt` (+1 for trailing NUL parity).
-        let bytes_ptr = unsafe { host_alloc(mcxt, bytes.len() + 1, 1, false) }.cast::<u8>();
-        if bytes_ptr.is_null() {
-            return Err(SiftError::Oom {
-                msg: "out of memory allocating string bytes".to_owned(),
-                hint: String::new(),
-            });
-        }
-        unsafe { sift_pg_base::guard::write_slice(bytes_ptr, bytes.as_ref()) };
-        // SAFETY: index `bytes.len()` is within allocated capacity.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            if c.is_null() || off_out.is_null() || bytes_out.is_null() {
+                return Err(SiftError::InvalidParam {
+                    msg: "sift_rs_cchunk_strs: null pointer".to_owned(),
+                });
+            }
+            let cr = &*c;
+            let (off, bytes) = decode_strs_inner(cr)?;
+            let off_ptr = host_alloc(mcxt, off.len() * size_of::<u32>(), 4, false).cast::<u32>();
+            if off_ptr.is_null() {
+                return Err(SiftError::Oom {
+                    msg: "out of memory allocating string offsets".to_owned(),
+                    hint: String::new(),
+                });
+            }
+            sift_pg_base::guard::write_slice(off_ptr, off.as_ref());
+            let bytes_ptr = host_alloc(mcxt, bytes.len() + 1, 1, false).cast::<u8>();
+            if bytes_ptr.is_null() {
+                return Err(SiftError::Oom {
+                    msg: "out of memory allocating string bytes".to_owned(),
+                    hint: String::new(),
+                });
+            }
+            sift_pg_base::guard::write_slice(bytes_ptr, bytes.as_ref());
+
             *bytes_ptr.add(bytes.len()) = 0;
             *off_out = off_ptr;
             *bytes_out = bytes_ptr.cast::<c_char>();
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// Rust backend for `sift_cchunk_istr_codes` (zero `longjmp` through Rust frames).
@@ -248,75 +244,66 @@ pub unsafe extern "C" fn sift_rs_cchunk_istr_codes(
     hit_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if c.is_null() || dict_out.is_null() || out.is_null() || hit_out.is_null() {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees valid `c`, `dict_out`, `out`, `hit_out`.
-        let cr = unsafe { &*c };
-        // SAFETY: writable output pointers.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            if c.is_null() || dict_out.is_null() || out.is_null() || hit_out.is_null() {
+                return Ok(());
+            }
+            let cr = &*c;
+
             *out = *cr;
             *dict_out = ptr::null_mut();
             *hit_out = false;
-        }
-        if cr.enc != SIFT_COLENC_ISTR {
-            return Ok(());
-        }
-        let (off, bytes) = decode_strs_inner(cr)?;
-        // SAFETY: `mcxt` is valid or null.
-        let dict = unsafe { sift_cdict_create(mcxt) };
-        if dict.is_null() {
-            return Err(SiftError::Oom {
-                msg: "out of memory creating inline dictionary".to_owned(),
-                hint: String::new(),
-            });
-        }
-        let n = cr.n as usize;
-        // SAFETY: allocates zeroed codes buffer in `mcxt`.
-        let codes_ptr =
-            unsafe { host_alloc(mcxt, n * size_of::<u32>() + SIFT_COL_PAD, 8, true) }.cast::<u32>();
-        if codes_ptr.is_null() {
-            return Err(SiftError::Oom {
-                msg: "out of memory allocating inline codes".to_owned(),
-                hint: String::new(),
-            });
-        }
-        // SAFETY: `codes_ptr` has `n` writable u32s.
-        let codes = unsafe { slice::from_raw_parts_mut(codes_ptr, n) };
-        let count = if !idx.is_null() { m as usize } else { n };
-        for k in 0..count {
-            let i = if !idx.is_null() {
-                // SAFETY: `idx` has `m` entries when non-null.
-                unsafe { *idx.add(k) }
-            } else {
-                k as u32
-            };
-            // SAFETY: `cr.nulls` covers `cr.n` bits when non-null.
-            if !unsafe { bit_test(cr.nulls, i) } {
-                let s0 = off[i as usize] as usize;
-                let s1 = off[i as usize + 1] as usize;
-                let mut ieb = SiftErrBuf::zeroed();
-                // SAFETY: `dict` is valid and `bytes[s0..s1]` is readable.
-                let code = unsafe {
-                    sift_rs_cdict_intern(
+
+            if cr.enc != SIFT_COLENC_ISTR {
+                return Ok(());
+            }
+            let (off, bytes) = decode_strs_inner(cr)?;
+            let dict = sift_cdict_create(mcxt);
+            if dict.is_null() {
+                return Err(SiftError::Oom {
+                    msg: "out of memory creating inline dictionary".to_owned(),
+                    hint: String::new(),
+                });
+            }
+            let n = cr.n as usize;
+            let codes_ptr =
+                host_alloc(mcxt, n * size_of::<u32>() + SIFT_COL_PAD, 8, true).cast::<u32>();
+            if codes_ptr.is_null() {
+                return Err(SiftError::Oom {
+                    msg: "out of memory allocating inline codes".to_owned(),
+                    hint: String::new(),
+                });
+            }
+            let codes = slice::from_raw_parts_mut(codes_ptr, n);
+            let count = if !idx.is_null() { m as usize } else { n };
+            for k in 0..count {
+                let i = if !idx.is_null() {
+                    *idx.add(k)
+                } else {
+                    k as u32
+                };
+                if !bit_test(cr.nulls, i) {
+                    let s0 = off[i as usize] as usize;
+                    let s1 = off[i as usize + 1] as usize;
+                    let mut ieb = SiftErrBuf::zeroed();
+                    let code = sift_rs_cdict_intern(
                         dict,
                         bytes.as_ptr().add(s0).cast::<c_char>(),
                         (s1 - s0) as u32,
                         &mut ieb,
-                    )
-                };
-                if code == u32::MAX && ieb.status != SiftStatus::Ok as u32 {
-                    return Err(SiftError::from_err_buf(
-                        SiftStatus::from_u32(ieb.status),
-                        &ieb,
-                    ));
+                    );
+                    if code == u32::MAX && ieb.status != SiftStatus::Ok as u32 {
+                        return Err(SiftError::from_err_buf(
+                            SiftStatus::from_u32(ieb.status),
+                            &ieb,
+                        ));
+                    }
+                    codes[i as usize] = code;
                 }
-                codes[i as usize] = code;
             }
-        }
-        // SAFETY: `dict_out`, `out`, `hit_out` are writable.
-        unsafe {
+
             *dict_out = dict;
             (*out).enc = SIFT_COLENC_FOR;
             (*out).bits = 32;
@@ -324,10 +311,11 @@ pub unsafe extern "C" fn sift_rs_cchunk_istr_codes(
             (*out).payload = codes_ptr.cast::<u8>();
             (*out).paylen = cr.n * (size_of::<u32>() as u32);
             *hit_out = true;
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// Validates and parses a Format 1 chunk view (`sift_cchunk_parse`).
@@ -552,27 +540,25 @@ pub unsafe extern "C" fn sift_cchunk_parse(p: *const u8, len: u32, c: *mut SiftC
 /// `c` must point to a valid `SiftCChunkC`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cchunk_ovf_tag(c: *const SiftCChunkC, slot: u32) -> u8 {
-    if c.is_null() {
-        return SIFT_COLTAG_UNKNOWN;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if c.is_null() {
+            return SIFT_COLTAG_UNKNOWN;
+        }
+        let cr = &*c;
+        if cr.tags.is_null() || !bit_test(cr.ovf, slot) {
+            return SIFT_COLTAG_UNKNOWN;
+        }
+        let mut k = 0u32;
+        let sw = (slot / 64) as usize;
+        for w in 0..sw {
+            k += swar_popcount64(*cr.ovf.add(w));
+        }
+        let cur = *cr.ovf.add(sw);
+        k += swar_popcount64(cur & ((1u64 << (slot % 64)) - 1));
+        let byte = *cr.tags.add((k / 2) as usize);
+        (byte >> ((k % 2) * 4)) & 0xF
     }
-    // SAFETY: caller guarantees valid `c`.
-    let cr = unsafe { &*c };
-    // SAFETY: `cr.ovf` covers `cr.n` bits when non-null.
-    if cr.tags.is_null() || !unsafe { bit_test(cr.ovf, slot) } {
-        return SIFT_COLTAG_UNKNOWN;
-    }
-    let mut k = 0u32;
-    let sw = (slot / 64) as usize;
-    for w in 0..sw {
-        // SAFETY: `w < sw < words_of(cr.n)`.
-        k += swar_popcount64(unsafe { *cr.ovf.add(w) });
-    }
-    // SAFETY: `sw < words_of(cr.n)`.
-    let cur = unsafe { *cr.ovf.add(sw) };
-    k += swar_popcount64(cur & ((1u64 << (slot % 64)) - 1));
-    // SAFETY: `k` is within the overflow tag nibble count.
-    let byte = unsafe { *cr.tags.add((k / 2) as usize) };
-    (byte >> ((k % 2) * 4)) & 0xF
 }
 
 /// Unpacks every slot's tag byte into `dst[0..c.n]` (`sift_cchunk_tags`).
@@ -581,50 +567,48 @@ pub unsafe extern "C" fn sift_cchunk_ovf_tag(c: *const SiftCChunkC, slot: u32) -
 /// `c` must be valid; `dst` must hold `c.n` writable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cchunk_tags(c: *const SiftCChunkC, dst: *mut u8) -> bool {
-    if c.is_null() || dst.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `c`.
-    let cr = unsafe { &*c };
-    if cr.tags.is_null() && cr.kmask == 0 {
-        return false;
-    }
-    // SAFETY: caller guarantees `dst` has `cr.n` writable bytes.
-    let out = unsafe { slice::from_raw_parts_mut(dst, cr.n as usize) };
-    out.fill(0);
-    let nw = words_of(cr.n);
-    if !cr.tags.is_null() && !cr.ovf.is_null() {
-        let mut k = 0usize;
-        // SAFETY: `cr.ovf` has `nw` readable words.
-        let ovf = unsafe { slice::from_raw_parts(cr.ovf, nw) };
-        for (w, &word) in ovf.iter().enumerate() {
-            let mut m = word;
-            while m != 0 {
-                let tz = m.trailing_zeros() as usize;
-                // SAFETY: `k / 2` is within the tag nibble array.
-                let byte = unsafe { *cr.tags.add(k / 2) };
-                out[w * 64 + tz] = (byte >> ((k % 2) * 4)) & 0xF;
-                k += 1;
-                m &= m - 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if c.is_null() || dst.is_null() {
+            return false;
+        }
+        let cr = &*c;
+        if cr.tags.is_null() && cr.kmask == 0 {
+            return false;
+        }
+        let out = slice::from_raw_parts_mut(dst, cr.n as usize);
+        out.fill(0);
+        let nw = words_of(cr.n);
+        if !cr.tags.is_null() && !cr.ovf.is_null() {
+            let mut k = 0usize;
+            let ovf = slice::from_raw_parts(cr.ovf, nw);
+            for (w, &word) in ovf.iter().enumerate() {
+                let mut m = word;
+                while m != 0 {
+                    let tz = m.trailing_zeros() as usize;
+                    let byte = *cr.tags.add(k / 2);
+                    out[w * 64 + tz] = (byte >> ((k % 2) * 4)) & 0xF;
+                    k += 1;
+                    m &= m - 1;
+                }
             }
         }
-    }
-    for tag in 1..=(SIFT_COLTAG_MAX as usize) {
-        if cr.kind[tag].is_null() {
-            continue;
-        }
-        // SAFETY: `cr.kind[tag]` has `nw` readable words.
-        let ks = unsafe { slice::from_raw_parts(cr.kind[tag], nw) };
-        for (w, &word) in ks.iter().enumerate() {
-            let mut m = word;
-            while m != 0 {
-                let tz = m.trailing_zeros() as usize;
-                out[w * 64 + tz] = tag as u8;
-                m &= m - 1;
+        for tag in 1..=(SIFT_COLTAG_MAX as usize) {
+            if cr.kind[tag].is_null() {
+                continue;
+            }
+            let ks = slice::from_raw_parts(cr.kind[tag], nw);
+            for (w, &word) in ks.iter().enumerate() {
+                let mut m = word;
+                while m != 0 {
+                    let tz = m.trailing_zeros() as usize;
+                    out[w * 64 + tz] = tag as u8;
+                    m &= m - 1;
+                }
             }
         }
+        true
     }
-    true
 }
 
 /// Writes the bitmap of slots carrying `tag` into `bits` (`sift_cchunk_tag_bits`).
@@ -633,44 +617,44 @@ pub unsafe extern "C" fn sift_cchunk_tags(c: *const SiftCChunkC, dst: *mut u8) -
 /// `c` must be valid; `bits` must hold `words_of(c.n)` writable `u64` words.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cchunk_tag_bits(c: *const SiftCChunkC, tag: u8, bits: *mut u64) {
-    if c.is_null() || bits.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid `c`.
-    let cr = unsafe { &*c };
-    let nw = words_of(cr.n);
-    // SAFETY: caller guarantees `bits` holds `nw` writable words.
-    let out = unsafe { slice::from_raw_parts_mut(bits, nw) };
-    out.fill(0);
-    if !cr.ovf.is_null() {
-        let mut k = 0usize;
-        // SAFETY: `cr.ovf` holds `nw` readable words.
-        let ovf = unsafe { slice::from_raw_parts(cr.ovf, nw) };
-        for (w, &word) in ovf.iter().enumerate() {
-            let mut m = word;
-            while m != 0 {
-                let t = if !cr.tags.is_null() {
-                    // SAFETY: `k / 2` is within the tag nibble array.
-                    let byte = unsafe { *cr.tags.add(k / 2) };
-                    (byte >> ((k % 2) * 4)) & 0xF
-                } else {
-                    SIFT_COLTAG_UNKNOWN
-                };
-                if t == tag {
-                    out[w] |= m & m.wrapping_neg();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if c.is_null() || bits.is_null() {
+            return;
+        }
+        let cr = &*c;
+        let nw = words_of(cr.n);
+        let out = slice::from_raw_parts_mut(bits, nw);
+        out.fill(0);
+        if !cr.ovf.is_null() {
+            let mut k = 0usize;
+            let ovf = slice::from_raw_parts(cr.ovf, nw);
+            for (w, &word) in ovf.iter().enumerate() {
+                let mut m = word;
+                while m != 0 {
+                    let t = if !cr.tags.is_null() {
+                        let byte = *cr.tags.add(k / 2);
+                        (byte >> ((k % 2) * 4)) & 0xF
+                    } else {
+                        SIFT_COLTAG_UNKNOWN
+                    };
+                    if t == tag {
+                        out[w] |= m & m.wrapping_neg();
+                    }
+                    k += 1;
+                    m &= m - 1;
                 }
-                k += 1;
-                m &= m - 1;
             }
         }
-    }
-    let tidx = usize::from(tag);
-    if tag != SIFT_COLTAG_UNKNOWN && tidx <= (SIFT_COLTAG_MAX as usize) && !cr.kind[tidx].is_null()
-    {
-        // SAFETY: `cr.kind[tidx]` holds `nw` readable words.
-        let ks = unsafe { slice::from_raw_parts(cr.kind[tidx], nw) };
-        for w in 0..nw {
-            out[w] |= ks[w];
+        let tidx = usize::from(tag);
+        if tag != SIFT_COLTAG_UNKNOWN
+            && tidx <= (SIFT_COLTAG_MAX as usize)
+            && !cr.kind[tidx].is_null()
+        {
+            let ks = slice::from_raw_parts(cr.kind[tidx], nw);
+            for w in 0..nw {
+                out[w] |= ks[w];
+            }
         }
     }
 }

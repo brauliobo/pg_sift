@@ -93,7 +93,7 @@ pub unsafe fn sift_r3_current_mcxt() -> *mut HostMemCtx {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_top_xact_mcxt() -> *mut HostMemCtx {
+pub(crate) fn sift_r3_top_xact_mcxt() -> *mut HostMemCtx {
     unsafe { TopTransactionContext }
 }
 
@@ -130,8 +130,8 @@ pub(crate) fn sift_r3_alloc_size_valid(bytes: usize) -> bool {
 /* ---- ColDelta & Overlay PG hooks ---- */
 
 #[inline]
-pub(crate) unsafe fn sift_r3_col_delta_enabled() -> bool {
-    (unsafe { cf2_env_flags().n0 } & 16) != 0
+pub(crate) fn sift_r3_col_delta_enabled() -> bool {
+    (cf2_env_flags().n0 & 16) != 0
 }
 
 #[inline]
@@ -412,13 +412,13 @@ pub(crate) unsafe fn sift_r3_lru_release(owner: *mut c_void) {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_phase_visit_pm_unref() {
+pub(crate) fn sift_r3_phase_visit_pm_unref() {
     let mut a = PeekPhase { n1: 0, n0: 3 };
     unsafe { a.read() };
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_phase_visit_pm_ref() {
+pub(crate) fn sift_r3_phase_visit_pm_ref() {
     let mut a = PeekPhase { n1: 1, n0: 3 };
     unsafe { a.read() };
 }
@@ -684,9 +684,7 @@ pub(crate) unsafe fn sift_r3_vis_f2_desc_try(
             &mut gr.moved,
             err,
         );
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         let mut tv = CSiftPartTailView::none(false);
         match part_tail_read_chain_inner(index, &e, scan_ver, dr.part_gen, &mut tv) {
             Ok(found) => {
@@ -767,8 +765,8 @@ pub(crate) unsafe extern "C" fn sift_r3_resume_interrupts() {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_fsm_note_tail_deferred() {
-    let db = unsafe { cf2_env_flags().n1 };
+pub(crate) fn sift_r3_fsm_note_tail_deferred() {
+    let db = cf2_env_flags().n1;
     crate::host::sift_maint_note_tail_deferred(db);
 }
 
@@ -783,7 +781,7 @@ pub(crate) unsafe fn sift_r3_fsm_unlock_access_excl(rel: *mut HostRel) {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_fsm_gate_tail_shrink_try() -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_r3_fsm_gate_tail_shrink_try() -> Result<(), sift_host::SiftError> {
     let mut a = Cf2Gate { n0: 0 };
     unsafe { a.try_call() }
 }

@@ -128,30 +128,27 @@ pub unsafe extern "C" fn sift_rs_f2_ddl_col_map_plan(
     leaf_of_phys_out: *mut i16,
     has_missing_out: *mut bool,
 ) {
-    // SAFETY: caller guarantees valid input/output arrays.
-    let (ids_s, cur_s, ent_out, lop_out) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (ids_s, cur_s, ent_out, lop_out) = (
             opt_slice(ids, nids.max(0) as usize),
             opt_slice(cur, ncur.max(0) as usize),
             opt_slice_mut(entries_out, ncur.max(0) as usize),
             opt_slice_mut(leaf_of_phys_out, nids.max(0) as usize),
-        )
-    };
-    let pids: Vec<PartColId> = ids_s.iter().map(PartColId::from).collect();
-    let cspecs: Vec<CurColSpec> = cur_s.iter().map(CurColSpec::from).collect();
-    let (entries, lop, has_missing) = build_col_map_plan(&pids, &cspecs);
-    for (d, s) in ent_out.iter_mut().zip(&entries) {
-        *d = CColMapEntry {
-            phys_col: s.phys_col,
-            phys_kind: s.phys_kind,
-            old_scale: s.old_scale,
-            mode: s.mode,
-        };
-    }
-    lop_out.copy_from_slice(&lop);
-    if !has_missing_out.is_null() {
-        // SAFETY: caller provides writable `has_missing_out`.
-        unsafe { *has_missing_out = has_missing };
+        );
+        let pids: Vec<PartColId> = ids_s.iter().map(PartColId::from).collect();
+        let cspecs: Vec<CurColSpec> = cur_s.iter().map(CurColSpec::from).collect();
+        let (entries, lop, has_missing) = build_col_map_plan(&pids, &cspecs);
+        for (d, s) in ent_out.iter_mut().zip(&entries) {
+            *d = CColMapEntry {
+                phys_col: s.phys_col,
+                phys_kind: s.phys_kind,
+                old_scale: s.old_scale,
+                mode: s.mode,
+            };
+        }
+        lop_out.copy_from_slice(&lop);
+        sift_pg_base::guard::write_opt(has_missing_out, has_missing);
     }
 }
 
@@ -220,22 +217,17 @@ pub unsafe extern "C" fn sift_rs_f2_vac_batch_stats(
     total_out: *mut u64,
     batches_out: *mut c_int,
 ) {
-    if b.is_null() {
-        return;
-    }
-    // SAFETY: `b` is a valid `F2VacDeadBatch`.
-    let batch = unsafe { &*b.cast::<F2VacDeadBatch>() };
-    if !ntids_out.is_null() {
-        // SAFETY: writable pointer.
-        unsafe { *ntids_out = batch.tids.len() as u32 };
-    }
-    if !total_out.is_null() {
-        // SAFETY: writable pointer.
-        unsafe { *total_out = batch.total_dead };
-    }
-    if !batches_out.is_null() {
-        // SAFETY: writable pointer.
-        unsafe { *batches_out = batch.batches };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if b.is_null() {
+            return;
+        }
+        let batch = &*b.cast::<F2VacDeadBatch>();
+        if !ntids_out.is_null() {
+            *ntids_out = batch.tids.len() as u32;
+        }
+        sift_pg_base::guard::write_opt(total_out, batch.total_dead);
+        sift_pg_base::guard::write_opt(batches_out, batch.batches);
     }
 }
 
@@ -279,20 +271,19 @@ pub unsafe extern "C" fn sift_rs_f2_vac_plan_chunks(
     run_grp: Option<unsafe extern "C" fn(*mut c_void, *const u64, c_int, u64) -> bool>,
     ctx: *mut c_void,
 ) {
-    // SAFETY: caller provides valid input slices.
-    let (ps, ws) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (ps, ws) = (
             opt_slice(parts, np.max(0) as usize),
             opt_slice(wanted, nw.max(0) as usize),
-        )
-    };
-    let inputs: Vec<VacPartInput> = ps.iter().map(VacPartInput::from).collect();
-    let groups = plan_compact_chunks(&inputs, ws, out_budget, mem_budget);
-    if let Some(cb) = run_grp {
-        for g in groups {
-            // SAFETY: `g.gens` stays alive across synchronous callback.
-            if !unsafe { cb(ctx, g.gens.as_ptr(), g.gens.len() as c_int, g.out_bytes) } {
-                break;
+        );
+        let inputs: Vec<VacPartInput> = ps.iter().map(VacPartInput::from).collect();
+        let groups = plan_compact_chunks(&inputs, ws, out_budget, mem_budget);
+        if let Some(cb) = run_grp {
+            for g in groups {
+                if !cb(ctx, g.gens.as_ptr(), g.gens.len() as c_int, g.out_bytes) {
+                    break;
+                }
             }
         }
     }

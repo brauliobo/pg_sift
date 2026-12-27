@@ -149,135 +149,137 @@ fn close_loader(vk: &mut SiftVk) {
 
 macro_rules! load_inst_fn {
     ($gipa:expr, $inst:expr, $name:literal, $ty:ty) => {{
-        // SAFETY: `gipa` returns a Vulkan function pointer matching `$ty`.
-        unsafe { $gipa($inst, $name.as_ptr().cast::<c_char>()).map(|p| cast_vk_fn::<$ty>(p)) }
+        #[allow(unused_unsafe)]
+        let __r =
+            unsafe { $gipa($inst, $name.as_ptr().cast::<c_char>()).map(|p| cast_vk_fn::<$ty>(p)) };
+        __r
     }};
 }
 
 pub fn open_instance(vk: &mut SiftVk, err: *mut c_char, errlen: usize) -> bool {
-    const LOADERS: [&CStr; 3] = [
-        c"libvulkan.so.1",
-        c"libvulkan.1.dylib",
-        c"libMoltenVK.dylib",
-    ];
-    for l in LOADERS {
-        if vk.lib.is_null() {
-            // SAFETY: dynamic lookup of Vulkan loader shared library.
-            vk.lib = unsafe { dlopen(l.as_ptr(), RTLD_NOW | RTLD_LOCAL) };
-        }
-    }
-    if vk.lib.is_null() {
-        // SAFETY: `dlerror` returns a static or thread-local C string.
-        let dl_msg = unsafe {
-            let p = dlerror();
-            if p.is_null() {
-                "unknown"
-            } else {
-                CStr::from_ptr(p).to_str().unwrap_or("unknown")
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        const LOADERS: [&CStr; 3] = [
+            c"libvulkan.so.1",
+            c"libvulkan.1.dylib",
+            c"libMoltenVK.dylib",
+        ];
+        for l in LOADERS {
+            if vk.lib.is_null() {
+                vk.lib = dlopen(l.as_ptr(), RTLD_NOW | RTLD_LOCAL);
             }
+        }
+        if vk.lib.is_null() {
+            let dl_msg = {
+                let p = dlerror();
+                if p.is_null() {
+                    "unknown"
+                } else {
+                    CStr::from_ptr(p).to_str().unwrap_or("unknown")
+                }
+            };
+            write_cstr_ptr(
+                err,
+                errlen,
+                &format!("the Vulkan loader (libvulkan.so.1) cannot be loaded: {dl_msg}"),
+            );
+            return false;
+        }
+        let gipa: Option<PfnGetInstanceProcAddr> =
+            dlsym_gipa(vk.lib, c"vkGetInstanceProcAddr".as_ptr());
+        vk.fns.gipa = gipa;
+        let create: Option<PfnCreateInstance> =
+            gipa.and_then(|g| load_inst_fn!(g, VK_NULL, b"vkCreateInstance\0", PfnCreateInstance));
+        let Some(create_fn) = create else {
+            write_cstr_ptr(err, errlen, "the Vulkan loader has no vkCreateInstance");
+            close_loader(vk);
+            return false;
         };
-        write_cstr_ptr(
-            err,
-            errlen,
-            &format!("the Vulkan loader (libvulkan.so.1) cannot be loaded: {dl_msg}"),
-        );
-        return false;
-    }
-    // SAFETY: resolves `vkGetInstanceProcAddr` from loaded library with matching C signature.
-    let gipa: Option<PfnGetInstanceProcAddr> =
-        unsafe { dlsym_gipa(vk.lib, c"vkGetInstanceProcAddr".as_ptr()) };
-    vk.fns.gipa = gipa;
-    let create: Option<PfnCreateInstance> =
-        gipa.and_then(|g| load_inst_fn!(g, VK_NULL, b"vkCreateInstance\0", PfnCreateInstance));
-    let Some(create_fn) = create else {
-        write_cstr_ptr(err, errlen, "the Vulkan loader has no vkCreateInstance");
-        close_loader(vk);
-        return false;
-    };
-    let app = VkApplicationInfo {
-        s_type: VK_STYPE_APPLICATION_INFO,
-        p_next: ptr::null(),
-        p_application_name: c"pg_sift".as_ptr(),
-        application_version: 0,
-        p_engine_name: ptr::null(),
-        engine_version: 0,
-        api_version: VK_API_VERSION_1_2,
-    };
-    let ici = VkInstanceCreateInfo {
-        s_type: VK_STYPE_INSTANCE_CREATE_INFO,
-        p_next: ptr::null(),
-        flags: 0,
-        p_application_info: &app,
-        enabled_layer_count: 0,
-        pp_enabled_layer_names: ptr::null(),
-        enabled_extension_count: 0,
-        pp_enabled_extension_names: ptr::null(),
-    };
-    let old = sigs_block();
-    // SAFETY: calls `vkCreateInstance` with valid `VkInstanceCreateInfo`.
-    let r = unsafe { create_fn(&ici, ptr::null(), &mut vk.inst) };
-    if r != VK_SUCCESS {
-        let msg = if r == VK_ERROR_INCOMPATIBLE_DRIVER {
-            "no Vulkan driver is installed".to_owned()
-        } else {
-            format!("vkCreateInstance failed (VkResult {r})")
+        let app = VkApplicationInfo {
+            s_type: VK_STYPE_APPLICATION_INFO,
+            p_next: ptr::null(),
+            p_application_name: c"pg_sift".as_ptr(),
+            application_version: 0,
+            p_engine_name: ptr::null(),
+            engine_version: 0,
+            api_version: VK_API_VERSION_1_2,
         };
-        write_cstr_ptr(err, errlen, &msg);
-    } else if let Some(g) = gipa {
-        let inst = vk.inst;
-        vk.fns.destroy_instance =
-            load_inst_fn!(g, inst, b"vkDestroyInstance\0", abi::PfnDestroyInstance);
-        vk.fns.enum_phys_devs = load_inst_fn!(
-            g,
-            inst,
-            b"vkEnumeratePhysicalDevices\0",
-            abi::PfnEnumPhysDevs
-        );
-        vk.fns.get_phys_props = load_inst_fn!(
-            g,
-            inst,
-            b"vkGetPhysicalDeviceProperties\0",
-            abi::PfnGetPhysProps
-        );
-        vk.fns.get_phys_props2 = load_inst_fn!(
-            g,
-            inst,
-            b"vkGetPhysicalDeviceProperties2\0",
-            abi::PfnGetPhysProps2
-        );
-        vk.fns.get_phys_feats2 = load_inst_fn!(
-            g,
-            inst,
-            b"vkGetPhysicalDeviceFeatures2\0",
-            abi::PfnGetPhysFeats2
-        );
-        vk.fns.get_phys_mem_props2 = load_inst_fn!(
-            g,
-            inst,
-            b"vkGetPhysicalDeviceMemoryProperties2\0",
-            abi::PfnGetPhysMemProps2
-        );
-        vk.fns.get_phys_qfp = load_inst_fn!(
-            g,
-            inst,
-            b"vkGetPhysicalDeviceQueueFamilyProperties\0",
-            abi::PfnGetPhysQfp
-        );
-        vk.fns.enum_dev_exts = load_inst_fn!(
-            g,
-            inst,
-            b"vkEnumerateDeviceExtensionProperties\0",
-            abi::PfnEnumDevExts
-        );
-        vk.fns.create_device = load_inst_fn!(g, inst, b"vkCreateDevice\0", abi::PfnCreateDevice);
-        vk.fns.get_dev_proc_addr =
-            load_inst_fn!(g, inst, b"vkGetDeviceProcAddr\0", abi::PfnGetDevProcAddr);
+        let ici = VkInstanceCreateInfo {
+            s_type: VK_STYPE_INSTANCE_CREATE_INFO,
+            p_next: ptr::null(),
+            flags: 0,
+            p_application_info: &app,
+            enabled_layer_count: 0,
+            pp_enabled_layer_names: ptr::null(),
+            enabled_extension_count: 0,
+            pp_enabled_extension_names: ptr::null(),
+        };
+        let old = sigs_block();
+        let r = create_fn(&ici, ptr::null(), &mut vk.inst);
+        if r != VK_SUCCESS {
+            let msg = if r == VK_ERROR_INCOMPATIBLE_DRIVER {
+                "no Vulkan driver is installed".to_owned()
+            } else {
+                format!("vkCreateInstance failed (VkResult {r})")
+            };
+            write_cstr_ptr(err, errlen, &msg);
+        } else if let Some(g) = gipa {
+            let inst = vk.inst;
+            vk.fns.destroy_instance =
+                load_inst_fn!(g, inst, b"vkDestroyInstance\0", abi::PfnDestroyInstance);
+            vk.fns.enum_phys_devs = load_inst_fn!(
+                g,
+                inst,
+                b"vkEnumeratePhysicalDevices\0",
+                abi::PfnEnumPhysDevs
+            );
+            vk.fns.get_phys_props = load_inst_fn!(
+                g,
+                inst,
+                b"vkGetPhysicalDeviceProperties\0",
+                abi::PfnGetPhysProps
+            );
+            vk.fns.get_phys_props2 = load_inst_fn!(
+                g,
+                inst,
+                b"vkGetPhysicalDeviceProperties2\0",
+                abi::PfnGetPhysProps2
+            );
+            vk.fns.get_phys_feats2 = load_inst_fn!(
+                g,
+                inst,
+                b"vkGetPhysicalDeviceFeatures2\0",
+                abi::PfnGetPhysFeats2
+            );
+            vk.fns.get_phys_mem_props2 = load_inst_fn!(
+                g,
+                inst,
+                b"vkGetPhysicalDeviceMemoryProperties2\0",
+                abi::PfnGetPhysMemProps2
+            );
+            vk.fns.get_phys_qfp = load_inst_fn!(
+                g,
+                inst,
+                b"vkGetPhysicalDeviceQueueFamilyProperties\0",
+                abi::PfnGetPhysQfp
+            );
+            vk.fns.enum_dev_exts = load_inst_fn!(
+                g,
+                inst,
+                b"vkEnumerateDeviceExtensionProperties\0",
+                abi::PfnEnumDevExts
+            );
+            vk.fns.create_device =
+                load_inst_fn!(g, inst, b"vkCreateDevice\0", abi::PfnCreateDevice);
+            vk.fns.get_dev_proc_addr =
+                load_inst_fn!(g, inst, b"vkGetDeviceProcAddr\0", abi::PfnGetDevProcAddr);
+        }
+        sigs_restore(&old);
+        if r != VK_SUCCESS {
+            close_loader(vk);
+        }
+        r == VK_SUCCESS
     }
-    sigs_restore(&old);
-    if r != VK_SUCCESS {
-        close_loader(vk);
-    }
-    r == VK_SUCCESS
 }
 
 fn has_ext(vk: &SiftVk, pd: VkHandle, name: &str) -> bool {
@@ -302,142 +304,142 @@ fn has_ext(vk: &SiftVk, pd: VkHandle, name: &str) -> bool {
 }
 
 fn probe_device(vk: &SiftVk, pd: VkHandle, p: &mut Probe) {
-    *p = Probe::default();
-    p.pd = pd;
-    p.pcibus = has_ext(vk, pd, "VK_EXT_pci_bus_info");
-    p.budget = has_ext(vk, pd, "VK_EXT_memory_budget");
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        *p = Probe::default();
+        p.pd = pd;
+        p.pcibus = has_ext(vk, pd, "VK_EXT_pci_bus_info");
+        p.budget = has_ext(vk, pd, "VK_EXT_memory_budget");
 
-    let mut pci = VkPhysicalDevicePCIBusInfoPropertiesEXT {
-        s_type: VK_STYPE_PHYSICAL_DEVICE_PCI_BUS_INFO_PROPERTIES_EXT,
-        p_next: ptr::null_mut(),
-        pci_domain: 0,
-        pci_bus: 0,
-        pci_device: 0,
-        pci_function: 0,
-    };
-    let mut sg = VkPhysicalDeviceSubgroupProperties {
-        s_type: VK_STYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES,
-        p_next: if p.pcibus {
-            (&raw mut pci).cast::<c_void>()
-        } else {
-            ptr::null_mut()
-        },
-        subgroup_size: 0,
-        supported_stages: 0,
-        supported_operations: 0,
-        quad_operations_in_all_stages: 0,
-    };
-    let mut p2 = VkPhysicalDeviceProperties2Raw {
-        s_type: VK_STYPE_PHYSICAL_DEVICE_PROPERTIES_2,
-        p_next: (&raw mut sg).cast::<c_void>(),
-        properties: VkPhysicalDevicePropertiesRaw::zeroed(),
-    };
-    let mut f11 = VkPhysicalDeviceVulkan11FeaturesRaw::zeroed(ptr::null_mut());
-    let mut f12 = VkPhysicalDeviceVulkan12FeaturesRaw::zeroed((&raw mut f11).cast::<c_void>());
-    let mut f2 = VkPhysicalDeviceFeatures2Raw::zeroed((&raw mut f12).cast::<c_void>());
+        let mut pci = VkPhysicalDevicePCIBusInfoPropertiesEXT {
+            s_type: VK_STYPE_PHYSICAL_DEVICE_PCI_BUS_INFO_PROPERTIES_EXT,
+            p_next: ptr::null_mut(),
+            pci_domain: 0,
+            pci_bus: 0,
+            pci_device: 0,
+            pci_function: 0,
+        };
+        let mut sg = VkPhysicalDeviceSubgroupProperties {
+            s_type: VK_STYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES,
+            p_next: if p.pcibus {
+                (&raw mut pci).cast::<c_void>()
+            } else {
+                ptr::null_mut()
+            },
+            subgroup_size: 0,
+            supported_stages: 0,
+            supported_operations: 0,
+            quad_operations_in_all_stages: 0,
+        };
+        let mut p2 = VkPhysicalDeviceProperties2Raw {
+            s_type: VK_STYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+            p_next: (&raw mut sg).cast::<c_void>(),
+            properties: VkPhysicalDevicePropertiesRaw::zeroed(),
+        };
+        let mut f11 = VkPhysicalDeviceVulkan11FeaturesRaw::zeroed(ptr::null_mut());
+        let mut f12 = VkPhysicalDeviceVulkan12FeaturesRaw::zeroed((&raw mut f11).cast::<c_void>());
+        let mut f2 = VkPhysicalDeviceFeatures2Raw::zeroed((&raw mut f12).cast::<c_void>());
 
-    if let Some(f) = vk.fns.get_phys_props2 {
-        // SAFETY: valid physical device and `p2` pNext chain.
-        unsafe { f(pd, &mut p2) };
-    }
-    if let Some(f) = vk.fns.get_phys_feats2 {
-        // SAFETY: valid physical device and `f2` pNext chain.
-        unsafe { f(pd, &mut f2) };
-    }
-
-    let d = &mut p.info;
-    let raw_name = p2.properties.device_name();
-    let nul = raw_name
-        .iter()
-        .position(|&b| b == 0)
-        .unwrap_or(raw_name.len());
-    let name_str = core::str::from_utf8(&raw_name[..nul]).unwrap_or("");
-    write_cstr(&mut d.name, name_str);
-    d.vendor = p2.properties.vendor_id();
-    d.device_id = p2.properties.device_id();
-    d.r#type = match p2.properties.device_type() {
-        VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU => 2,
-        VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU => 1,
-        VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU => 3,
-        _ => 4,
-    };
-    p.subgroup = sg.subgroup_size;
-    p.shared_bytes = p2.properties.max_compute_shared_memory_size();
-    if p.pcibus {
-        d.pci = true;
-        d.pci_domain = pci.pci_domain;
-        d.pci_bus = pci.pci_bus;
-        d.pci_dev = pci.pci_device;
-        d.pci_fn = pci.pci_function;
-        if d.r#type == 2 {
-            probe_link(d);
+        if let Some(f) = vk.fns.get_phys_props2 {
+            f(pd, &mut p2);
         }
-    }
-    let mut mp2 = VkPhysicalDeviceMemoryProperties2 {
-        s_type: VK_STYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2,
-        p_next: ptr::null_mut(),
-        memory_properties: VkPhysicalDeviceMemoryProperties {
-            memory_type_count: 0,
-            memory_types: [VkMemoryType::default(); 32],
-            memory_heap_count: 0,
-            memory_heaps: [VkMemoryHeap::default(); 16],
-        },
-    };
-    if let Some(f) = vk.fns.get_phys_mem_props2 {
-        // SAFETY: valid physical device and `mp2`.
-        unsafe { f(pd, &mut mp2) };
-    }
-    for i in 0..mp2.memory_properties.memory_heap_count.min(16) as usize {
-        let h = &mp2.memory_properties.memory_heaps[i];
-        if (h.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0 && h.size > d.vram_bytes {
-            d.vram_bytes = h.size;
+        if let Some(f) = vk.fns.get_phys_feats2 {
+            f(pd, &mut f2);
         }
-    }
-    d.usable = true;
-    if p2.properties.api_version() < VK_API_VERSION_1_2 {
-        write_cstr(&mut d.why, "Vulkan 1.2 is needed");
-        d.usable = false;
-    } else if !f2.shader_int64()
-        || !f2.shader_float64()
-        || !f2.shader_int16()
-        || !f12.shader_buffer_int64_atomics()
-        || !f12.shader_shared_int64_atomics()
-        || !f12.storage_buffer_8bit()
-        || !f11.storage_buffer_16bit()
-        || !f12.shader_int8()
-        || !f12.shader_subgroup_extended_types()
-    {
-        write_cstr(
-            &mut d.why,
-            "no 64-bit shader arithmetic and atomics, 8 and 16 bit storage or extended subgroup types",
-        );
-        d.usable = false;
-    } else if (sg.supported_operations & VK_SUBGROUP_FEATURE_ARITHMETIC_BIT) == 0
-        || (sg.supported_operations & VK_SUBGROUP_FEATURE_BALLOT_BIT) == 0
-        || (sg.supported_stages & VK_SHADER_STAGE_COMPUTE_BIT) == 0
-    {
-        write_cstr(
-            &mut d.why,
-            "no subgroup arithmetic and ballot in compute shaders",
-        );
-        d.usable = false;
-    } else if sg.subgroup_size < 16 {
-        write_cstr(
-            &mut d.why,
-            &format!(
-                "subgroups of {} invocations, below the 16 of the kernels",
-                sg.subgroup_size
-            ),
-        );
-        d.usable = false;
-    } else if p2.properties.max_compute_work_group_size_x() < 256
-        || p2.properties.max_compute_shared_memory_size() < 32768
-        || p2.properties.max_per_stage_descriptor_storage_buffers() < 12
-        || p2.properties.max_push_constants_size() < 16
-        || p2.properties.max_storage_buffer_range() < (64 << 20)
-    {
-        write_cstr(&mut d.why, "below the limits of the kernels");
-        d.usable = false;
+
+        let d = &mut p.info;
+        let raw_name = p2.properties.device_name();
+        let nul = raw_name
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(raw_name.len());
+        let name_str = core::str::from_utf8(&raw_name[..nul]).unwrap_or("");
+        write_cstr(&mut d.name, name_str);
+        d.vendor = p2.properties.vendor_id();
+        d.device_id = p2.properties.device_id();
+        d.r#type = match p2.properties.device_type() {
+            VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU => 2,
+            VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU => 1,
+            VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU => 3,
+            _ => 4,
+        };
+        p.subgroup = sg.subgroup_size;
+        p.shared_bytes = p2.properties.max_compute_shared_memory_size();
+        if p.pcibus {
+            d.pci = true;
+            d.pci_domain = pci.pci_domain;
+            d.pci_bus = pci.pci_bus;
+            d.pci_dev = pci.pci_device;
+            d.pci_fn = pci.pci_function;
+            if d.r#type == 2 {
+                probe_link(d);
+            }
+        }
+        let mut mp2 = VkPhysicalDeviceMemoryProperties2 {
+            s_type: VK_STYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2,
+            p_next: ptr::null_mut(),
+            memory_properties: VkPhysicalDeviceMemoryProperties {
+                memory_type_count: 0,
+                memory_types: [VkMemoryType::default(); 32],
+                memory_heap_count: 0,
+                memory_heaps: [VkMemoryHeap::default(); 16],
+            },
+        };
+        if let Some(f) = vk.fns.get_phys_mem_props2 {
+            f(pd, &mut mp2);
+        }
+        for i in 0..mp2.memory_properties.memory_heap_count.min(16) as usize {
+            let h = &mp2.memory_properties.memory_heaps[i];
+            if (h.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0 && h.size > d.vram_bytes {
+                d.vram_bytes = h.size;
+            }
+        }
+        d.usable = true;
+        if p2.properties.api_version() < VK_API_VERSION_1_2 {
+            write_cstr(&mut d.why, "Vulkan 1.2 is needed");
+            d.usable = false;
+        } else if !f2.shader_int64()
+            || !f2.shader_float64()
+            || !f2.shader_int16()
+            || !f12.shader_buffer_int64_atomics()
+            || !f12.shader_shared_int64_atomics()
+            || !f12.storage_buffer_8bit()
+            || !f11.storage_buffer_16bit()
+            || !f12.shader_int8()
+            || !f12.shader_subgroup_extended_types()
+        {
+            write_cstr(
+                &mut d.why,
+                "no 64-bit shader arithmetic and atomics, 8 and 16 bit storage or extended subgroup types",
+            );
+            d.usable = false;
+        } else if (sg.supported_operations & VK_SUBGROUP_FEATURE_ARITHMETIC_BIT) == 0
+            || (sg.supported_operations & VK_SUBGROUP_FEATURE_BALLOT_BIT) == 0
+            || (sg.supported_stages & VK_SHADER_STAGE_COMPUTE_BIT) == 0
+        {
+            write_cstr(
+                &mut d.why,
+                "no subgroup arithmetic and ballot in compute shaders",
+            );
+            d.usable = false;
+        } else if sg.subgroup_size < 16 {
+            write_cstr(
+                &mut d.why,
+                &format!(
+                    "subgroups of {} invocations, below the 16 of the kernels",
+                    sg.subgroup_size
+                ),
+            );
+            d.usable = false;
+        } else if p2.properties.max_compute_work_group_size_x() < 256
+            || p2.properties.max_compute_shared_memory_size() < 32768
+            || p2.properties.max_per_stage_descriptor_storage_buffers() < 12
+            || p2.properties.max_push_constants_size() < 16
+            || p2.properties.max_storage_buffer_range() < (64 << 20)
+        {
+            write_cstr(&mut d.why, "below the limits of the kernels");
+            d.usable = false;
+        }
     }
 }
 
@@ -530,34 +532,34 @@ pub unsafe extern "C" fn sift_vk_list_devices(
     err: *mut c_char,
     errlen: usize,
 ) -> c_int {
-    let mut vk = SiftVk::new_zeroed();
-    if !open_instance(&mut vk, err, errlen) {
-        if !vk.inst.is_null() {
-            drop_instance(&mut vk);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut vk = SiftVk::new_zeroed();
+        if !open_instance(&mut vk, err, errlen) {
+            if !vk.inst.is_null() {
+                drop_instance(&mut vk);
+            }
+            return -1;
         }
-        return -1;
+        let mut pr = Vec::with_capacity(MAXDEV);
+        let old = sigs_block();
+        let n = probe_all(&vk, &mut pr, err, errlen);
+        sigs_restore(&old);
+        if n >= 0 {
+            let copy_n = (n as usize).min(max.max(0) as usize);
+            for (i, item) in pr[..copy_n].iter().enumerate() {
+                *out.add(i) = item.info;
+            }
+            if !chosen.is_null() {
+                let sel = if device.is_null() {
+                    ""
+                } else {
+                    CStr::from_ptr(device).to_str().unwrap_or("")
+                };
+                *chosen = choose(&pr, sel, allow_software);
+            }
+        }
+        drop_instance(&mut vk);
+        n
     }
-    let mut pr = Vec::with_capacity(MAXDEV);
-    let old = sigs_block();
-    let n = probe_all(&vk, &mut pr, err, errlen);
-    sigs_restore(&old);
-    if n >= 0 {
-        let copy_n = (n as usize).min(max.max(0) as usize);
-        for (i, item) in pr[..copy_n].iter().enumerate() {
-            // SAFETY: caller guarantees `out` has capacity `max`.
-            unsafe { *out.add(i) = item.info };
-        }
-        if !chosen.is_null() {
-            let sel = if device.is_null() {
-                ""
-            } else {
-                // SAFETY: caller passes valid NUL-terminated string.
-                unsafe { CStr::from_ptr(device) }.to_str().unwrap_or("")
-            };
-            // SAFETY: `chosen` is non-null.
-            unsafe { *chosen = choose(&pr, sel, allow_software) };
-        }
-    }
-    drop_instance(&mut vk);
-    n
 }

@@ -443,7 +443,7 @@ pub unsafe extern "C" fn sift_agg_sort_use(
     out
 }
 
-unsafe fn proj_match_sort(
+fn proj_match_sort(
     p: &CSiftProjSpec,
     cols: &CSiftProjColumns,
     q: &CSiftAggProjQuery,
@@ -605,7 +605,7 @@ fn base_cost(
     (stream_cost(input, q, &s), s.rows)
 }
 
-unsafe fn sort_cost(
+fn sort_cost(
     input: &CSiftAggProjInput,
     q: &CSiftAggProjQuery,
     base: &[CSiftPartDesc],
@@ -613,64 +613,60 @@ unsafe fn sort_cost(
     use_info: &CSiftAggSortUse,
     base_use: &CSiftAggSortUse,
 ) -> (f64, c_int) {
-    if c.spec.is_null() || c.parts.is_null() || c.serve.is_null() {
-        return (f64::INFINITY, 0);
-    }
-    // SAFETY: caller guarantees valid candidate pointers.
-    // SAFETY: caller guarantees valid `c.parts`.
-    let (spec, parts_hdr) = unsafe { (&*c.spec, &*c.parts) };
-    let nparts = parts_hdr.nparts.max(0) as usize;
-    let nlinks = parts_hdr.nlinks.max(0) as usize;
-    // SAFETY: `parts_hdr.parts` holds `nparts` entries.
-    // SAFETY: `parts_hdr.links` holds `nlinks` entries.
-    // SAFETY: `c.serve` holds `base.len()` entries.
-    let (parts, links, serve) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if c.spec.is_null() || c.parts.is_null() || c.serve.is_null() {
+            return (f64::INFINITY, 0);
+        }
+        let (spec, parts_hdr) = (&*c.spec, &*c.parts);
+        let nparts = parts_hdr.nparts.max(0) as usize;
+        let nlinks = parts_hdr.nlinks.max(0) as usize;
+        let (parts, links, serve) = (
             crate::guard::opt_slice(parts_hdr.parts, nparts),
             crate::guard::opt_slice(parts_hdr.links, nlinks),
             slice::from_raw_parts(c.serve, base.len()),
-        )
-    };
+        );
 
-    let denom_cols = if spec.all_columns {
-        input.ncols
-    } else {
-        spec.nkeys + spec.ninclude
-    };
-    let cfrac = (f64::from(q.nread.max(1)) / f64::from(denom_cols.max(1))).min(1.0);
-    let mut cost = 0.0f64;
-    let mut served_rows = 0.0f64;
-    let mut served: c_int = 0;
+        let denom_cols = if spec.all_columns {
+            input.ncols
+        } else {
+            spec.nkeys + spec.ninclude
+        };
+        let cfrac = (f64::from(q.nread.max(1)) / f64::from(denom_cols.max(1))).min(1.0);
+        let mut cost = 0.0f64;
+        let mut served_rows = 0.0f64;
+        let mut served: c_int = 0;
 
-    for (i, bd) in base.iter().enumerate() {
-        if serve[i].serve == SPS_BASE {
-            continue;
-        }
-        if let Some(mut li) = first_proj_link(links, bd.part_gen) {
-            while li < links.len() && links[li].src_gen == bd.part_gen {
-                if let Some(pp) = find_proj_part(parts, links[li].proj_gen) {
-                    let s = StreamCostIn {
-                        rows: pp.nrows as f64,
-                        bytes: pp.nbytes as f64,
-                        col_frac: cfrac,
-                        prune: use_info.prefix_sel,
-                        order_ok: use_info.order,
-                        width: q.npred,
-                    };
-                    cost += stream_cost(input, q, &s);
-                    served_rows += s.rows * s.prune;
-                }
-                li += 1;
+        for (i, bd) in base.iter().enumerate() {
+            if serve[i].serve == SPS_BASE {
+                continue;
             }
+            if let Some(mut li) = first_proj_link(links, bd.part_gen) {
+                while li < links.len() && links[li].src_gen == bd.part_gen {
+                    if let Some(pp) = find_proj_part(parts, links[li].proj_gen) {
+                        let s = StreamCostIn {
+                            rows: pp.nrows as f64,
+                            bytes: pp.nbytes as f64,
+                            col_frac: cfrac,
+                            prune: use_info.prefix_sel,
+                            order_ok: use_info.order,
+                            width: q.npred,
+                        };
+                        cost += stream_cost(input, q, &s);
+                        served_rows += s.rows * s.prune;
+                    }
+                    li += 1;
+                }
+            }
+            served += 1;
         }
-        served += 1;
+        let (bc, base_rows) = base_cost(input, q, base, Some(serve), base_use);
+        cost += bc;
+        if base_rows > 0.0 && served_rows > 0.0 && q.norder > 0 {
+            cost += input.cost.cpu_operator * (served_rows + base_rows * overall_sel(q));
+        }
+        (cost, served)
     }
-    let (bc, base_rows) = base_cost(input, q, base, Some(serve), base_use);
-    cost += bc;
-    if base_rows > 0.0 && served_rows > 0.0 && q.norder > 0 {
-        cost += input.cost.cpu_operator * (served_rows + base_rows * overall_sel(q));
-    }
-    (cost, served)
 }
 
 /// Chooses the lowest-cost source among the base relation and projection candidates
@@ -682,80 +678,75 @@ pub unsafe extern "C" fn sift_agg_proj_choose(
     input: *const CSiftAggProjInput,
     cols: *const CSiftProjColumns,
 ) -> CSiftAggProjChoice {
-    let mut ch = CSiftAggProjChoice {
-        cand: -1,
-        ..CSiftAggProjChoice::default()
-    };
-    if input.is_null() || cols.is_null() {
-        return ch;
-    }
-    // SAFETY: caller guarantees valid pointers.
-    let inp = unsafe { &*input };
-    if inp.q.is_null() {
-        return ch;
-    }
-    // SAFETY: `inp.q` is non-null and valid.
-    // SAFETY: `cols` is valid.
-    let (q, cols_ref) = unsafe { (&*inp.q, &*cols) };
-    let nbase = inp.nbase.max(0) as usize;
-    let base = if nbase == 0 || inp.base.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: `inp.base` holds `nbase` valid `CSiftPartDesc`s.
-        unsafe { slice::from_raw_parts(inp.base, nbase) }
-    };
-
-    let mut base_use = if inp.base_order.is_null() {
-        CSiftAggSortUse {
-            prefix_sel: 1.0,
-            ..CSiftAggSortUse::default()
-        }
-    } else {
-        // SAFETY: `inp.base_order` and `inp.q` are valid pointers.
-        unsafe { sift_agg_sort_use(inp.base_order, inp.q) }
-    };
-    base_use.order = base_use.order && !base_use.in_merge && !base_use.backward && inp.nbase <= 1;
-
-    let (bc, _) = base_cost(inp, q, base, None, &base_use);
-    ch.base_cost = bc;
-    let mut best = bc;
-    ch.cost = best;
-
-    let ncand = inp.ncand.max(0) as usize;
-    let cands = if ncand == 0 || inp.cand.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: `inp.cand` holds `ncand` valid candidates.
-        unsafe { slice::from_raw_parts(inp.cand, ncand) }
-    };
-    for (k, c) in cands.iter().enumerate() {
-        if c.spec.is_null() {
-            continue;
-        }
-        // SAFETY: `c.spec` is valid.
-        let Some(use_info) = (unsafe { proj_match_sort(&*c.spec, cols_ref, q) }) else {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ch = CSiftAggProjChoice {
+            cand: -1,
+            ..CSiftAggProjChoice::default()
         };
-        // SAFETY: candidate arrays are valid.
-        let (cost, served) = unsafe { sort_cost(inp, q, base, c, &use_info, &base_use) };
-        if served > 0 && cost < best {
-            best = cost;
-            ch.cand = k as c_int;
-            ch.cost = cost;
-            ch.served = served;
+        if input.is_null() || cols.is_null() {
+            return ch;
         }
-    }
-    if ch.cand >= 0 {
-        let c = &cands[ch.cand as usize];
-        if !c.serve.is_null() {
-            // SAFETY: `c.serve` holds `nbase` entries.
-            let sv = unsafe { slice::from_raw_parts(c.serve, nbase) };
-            for item in sv {
-                if item.serve == SPS_BASE && usize::from(item.why) < SPW_COUNT {
-                    ch.fallback[usize::from(item.why)] += 1;
+        let inp = &*input;
+        if inp.q.is_null() {
+            return ch;
+        }
+        let (q, cols_ref) = (&*inp.q, &*cols);
+        let nbase = inp.nbase.max(0) as usize;
+        let base = if nbase == 0 || inp.base.is_null() {
+            &[][..]
+        } else {
+            slice::from_raw_parts(inp.base, nbase)
+        };
+
+        let mut base_use = if inp.base_order.is_null() {
+            CSiftAggSortUse {
+                prefix_sel: 1.0,
+                ..CSiftAggSortUse::default()
+            }
+        } else {
+            sift_agg_sort_use(inp.base_order, inp.q)
+        };
+        base_use.order =
+            base_use.order && !base_use.in_merge && !base_use.backward && inp.nbase <= 1;
+
+        let (bc, _) = base_cost(inp, q, base, None, &base_use);
+        ch.base_cost = bc;
+        let mut best = bc;
+        ch.cost = best;
+
+        let ncand = inp.ncand.max(0) as usize;
+        let cands = if ncand == 0 || inp.cand.is_null() {
+            &[][..]
+        } else {
+            slice::from_raw_parts(inp.cand, ncand)
+        };
+        for (k, c) in cands.iter().enumerate() {
+            if c.spec.is_null() {
+                continue;
+            }
+            let Some(use_info) = proj_match_sort(&*c.spec, cols_ref, q) else {
+                continue;
+            };
+            let (cost, served) = sort_cost(inp, q, base, c, &use_info, &base_use);
+            if served > 0 && cost < best {
+                best = cost;
+                ch.cand = k as c_int;
+                ch.cost = cost;
+                ch.served = served;
+            }
+        }
+        if ch.cand >= 0 {
+            let c = &cands[ch.cand as usize];
+            if !c.serve.is_null() {
+                let sv = slice::from_raw_parts(c.serve, nbase);
+                for item in sv {
+                    if item.serve == SPS_BASE && usize::from(item.why) < SPW_COUNT {
+                        ch.fallback[usize::from(item.why)] += 1;
+                    }
                 }
             }
         }
+        ch
     }
-    ch
 }

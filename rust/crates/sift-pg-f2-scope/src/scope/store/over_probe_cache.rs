@@ -98,26 +98,25 @@ struct GoneProbeCacheState {
 }
 
 unsafe extern "C" fn gone_release_slot(s: *mut SiftCacheSlot) {
-    crate::ffi_catch_or!((), {
-        if s.is_null() {
-            return;
-        }
-        // SAFETY: `s` is at offset 0 of `GoneCacheSlot`.
-        let g = unsafe { &mut *(s.cast::<GoneCacheSlot>()) };
-        if !g.cubes.is_null() {
-            // SAFETY: drops the `Box<HashMap>` owned by this slot.
-            let _ = unsafe { Box::from_raw(g.cubes) };
-            g.cubes = ptr::null_mut();
-        }
-        let cx = g.slot.cx;
-        // SAFETY: zeroes the entire slot (matching `sift_pin_cache_drop`'s default path,
-        // which returns early after calling a custom `release` hook).
-        unsafe { ptr::write_bytes(s.cast::<u8>(), 0, size_of::<GoneCacheSlot>()) };
-        if !cx.is_null() {
-            // SAFETY: deletes slot's owned memory context and any child cube contexts.
-            unsafe { sift_cache_delete_context(cx) };
-        }
-    });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        crate::ffi_catch_or!((), {
+            if s.is_null() {
+                return;
+            }
+            let g = &mut *(s.cast::<GoneCacheSlot>());
+            if !g.cubes.is_null() {
+                let _ = Box::from_raw(g.cubes);
+                g.cubes = ptr::null_mut();
+            }
+            let cx = g.slot.cx;
+            // which returns early after calling a custom `release` hook).
+            ptr::write_bytes(s.cast::<u8>(), 0, size_of::<GoneCacheSlot>());
+            if !cx.is_null() {
+                sift_cache_delete_context(cx);
+            }
+        });
+    }
 }
 
 impl Drop for GoneProbeCacheState {
@@ -302,62 +301,53 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
     span: CSiftScopeSpan,
     cube: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut pk = CGonePartsKey::default();
-    // SAFETY: reads `SiftF2ScopeParts` key fields.
-    unsafe { sift_f2b_hook_gone_parts_key(p, &mut pk) };
-    let need_bytes = if cube.is_null() {
-        size_of::<GoneEntry>()
-    } else {
-        // SAFETY: pure cube byte size query.
-        unsafe { sift_f2b_hook_scube_bytes(cube) }
-    };
-    let mut cube_cx: *mut HostMemCtx = ptr::null_mut();
-    let mut cube_copy: *mut c_void = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    gone_ensure_registered();
-    // SAFETY: checks cache budget room with `GONE` unborrowed.
-    if !unsafe { sift_cache_room(need_bytes) } {
-        return Ok(());
-    }
-    let existing = with_gone(|st| {
-        for s in st.slots.iter_mut() {
-            if gone_slot_matches(s, &pk, true) {
-                return Some((s as *mut GoneCacheSlot, s.slot.cx));
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut pk = CGonePartsKey::default();
+        sift_f2b_hook_gone_parts_key(p, &mut pk);
+        let need_bytes = if cube.is_null() {
+            size_of::<GoneEntry>()
+        } else {
+            sift_f2b_hook_scube_bytes(cube)
+        };
+        let mut cube_cx: *mut HostMemCtx = ptr::null_mut();
+        let mut cube_copy: *mut c_void = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        gone_ensure_registered();
+        if !sift_cache_room(need_bytes) {
+            return Ok(());
         }
-        None
-    });
-    let (slot_ptr, slot_cx) = if let Some(pair) = existing {
-        pair
-    } else {
-        let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            // SAFETY: creates PG cache context inside `SIFT_HOST_TRY`.
-            unsafe {
+        let existing = with_gone(|st| {
+            for s in st.slots.iter_mut() {
+                if gone_slot_matches(s, &pk, true) {
+                    return Some((s as *mut GoneCacheSlot, s.slot.cx));
+                }
+            }
+            None
+        });
+        let (slot_ptr, slot_cx) = if let Some(pair) = existing {
+            pair
+        } else {
+            let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 sift_f2b_hook_cache_create_cx_in_current(
                     c"sift cache scope exclusions".as_ptr(),
                     output,
                     eb,
                 )
-            }
-        })?;
-        // SAFETY: `pk.snap` is a valid PG Snapshot.
-        let xbytes = unsafe { sift_snap_vis_bytes(pk.snap) };
-        let xids = if xbytes > 0 {
-            // SAFETY: allocates xid array inside `cx`.
-            let xp = unsafe { sift_host_alloc(cx, ptr::null_mut(), xbytes, 4, false, &mut eb) };
-            if xp.is_null() {
-                // SAFETY: frees `cx` on OOM.
-                unsafe { sift_cache_delete_context(cx) };
-                return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
-            }
-            xp.cast::<u32>()
-        } else {
-            ptr::null_mut()
-        };
-        // SAFETY: allocates `PgMemCtxCallback` inside `cx` so external context
-        // deletion also frees `(*c).cubes`.
-        let drop_cb = unsafe {
-            sift_host_alloc(
+            })?;
+            let xbytes = sift_snap_vis_bytes(pk.snap);
+            let xids = if xbytes > 0 {
+                let xp = sift_host_alloc(cx, ptr::null_mut(), xbytes, 4, false, &mut eb);
+                if xp.is_null() {
+                    sift_cache_delete_context(cx);
+                    return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+                }
+                xp.cast::<u32>()
+            } else {
+                ptr::null_mut()
+            };
+            // deletion also frees `(*c).cubes`.
+            let drop_cb = sift_host_alloc(
                 cx,
                 ptr::null_mut(),
                 size_of::<PgMemCtxCallback>(),
@@ -365,30 +355,23 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
                 true,
                 &mut eb,
             )
-        }
-        .cast::<PgMemCtxCallback>();
-        if drop_cb.is_null() {
-            // SAFETY: frees `cx` on OOM.
-            unsafe { sift_cache_delete_context(cx) };
-            return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
-        }
-        // SAFETY: registers reset/delete callback on `cx` using `cx` as an opaque tag.
-        unsafe {
-            mcxt_register_cb(cx, drop_cb, gone_mcxt_drop_cubes, cx.cast::<c_void>());
-        }
-        // SAFETY: copies snapshot visibility key.
-        let vis = unsafe { sift_snap_vis_copy(pk.snap, xids) };
-        // SAFETY: adopts `cx` into cache hierarchy with `GONE` unborrowed.
-        unsafe { sift_cache_adopt(cx) };
-        let claimed = with_gone(|st| {
-            let pool = &raw mut *st.pool;
-            // SAFETY: claims slot from `gone_pool`.
-            let c = unsafe { sift_pin_cache_claim(pool) }.cast::<GoneCacheSlot>();
-            if c.is_null() {
-                return None;
+            .cast::<PgMemCtxCallback>();
+            if drop_cb.is_null() {
+                sift_cache_delete_context(cx);
+                return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
             }
-            // SAFETY: initializes claimed `GoneCacheSlot`.
-            unsafe {
+
+            mcxt_register_cb(cx, drop_cb, gone_mcxt_drop_cubes, cx.cast::<c_void>());
+
+            let vis = sift_snap_vis_copy(pk.snap, xids);
+            sift_cache_adopt(cx);
+            let claimed = with_gone(|st| {
+                let pool = &raw mut *st.pool;
+                let c = sift_pin_cache_claim(pool).cast::<GoneCacheSlot>();
+                if c.is_null() {
+                    return None;
+                }
+
                 sift_pin_cache_fill(pool, &raw mut (*c).slot, cx);
                 (*c).locator = pk.locator;
                 (*c).summary = pk.summary;
@@ -400,75 +383,66 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
                 (*c).path_meas = pk.path_meas;
                 (*c).need = pk.need;
                 (*c).cubes = Box::into_raw(Box::new(HashMap::new()));
-            }
-            Some((c, cx))
-        });
-        let Some(pair) = claimed else {
-            // SAFETY: deletes unowned `cx` when all slots are pinned.
-            unsafe { sift_cache_delete_context(cx) };
-            return Ok(());
+
+                Some((c, cx))
+            });
+            let Some(pair) = claimed else {
+                sift_cache_delete_context(cx);
+                return Ok(());
+            };
+            pair
         };
-        pair
-    };
-    if !cube.is_null() {
-        unsafe {
-            // SAFETY: allocates child context and copies cube inside `SIFT_HOST_TRY`.
+        if !cube.is_null() {
             sift_pg_base::host_result!(sift_f2b_hook_scube_copy_in_cx(
                 cube,
                 &mut cube_cx,
                 &mut cube_copy
-            ))
-        }?;
-        if !cube_cx.is_null() {
-            // SAFETY: adopts `cube_cx` under `slot_cx` with `GONE` unborrowed.
-            unsafe { sift_cache_adopt_in(cube_cx, slot_cx) };
-        }
-    }
-    let gk = GoneKey::from_span(key, span);
-    let (old_cx, commit_info) = with_gone(|st| {
-        let pool = &raw mut *st.pool;
-        // SAFETY: `slot_ptr` points into `st.slots`; verify it is still live.
-        unsafe {
-            if !(*slot_ptr).slot.in_use
-                || (*slot_ptr).slot.cx != slot_cx
-                || (*slot_ptr).cubes.is_null()
-            {
-                return (cube_cx, None);
+            ))?;
+            if !cube_cx.is_null() {
+                sift_cache_adopt_in(cube_cx, slot_cx);
             }
-            let map = &mut *(*slot_ptr).cubes;
-            let old_cx = map
-                .insert(
-                    gk,
-                    GoneEntry {
-                        cx: cube_cx,
-                        cube: cube_copy,
-                    },
-                )
-                .map_or(ptr::null_mut(), |old| old.cx);
-            sift_pin_cache_touch(pool, &raw mut (*slot_ptr).slot);
-            (old_cx, Some((pool, (*slot_ptr).slot.used)))
         }
-    });
-    if !old_cx.is_null() {
-        // SAFETY: deletes replaced or orphaned cube context with `GONE` unborrowed.
-        unsafe { sift_cache_delete_context(old_cx) };
-    }
-    if let Some((pool, used)) = commit_info {
-        super::caches::commit_or_drop_slot(|| {
-            with_gone(|_| {
-                // SAFETY: verifies slot identity before drop.
-                unsafe {
+        let gk = GoneKey::from_span(key, span);
+        let (old_cx, commit_info) = with_gone(|st| {
+            let pool = &raw mut *st.pool;
+            {
+                if !(*slot_ptr).slot.in_use
+                    || (*slot_ptr).slot.cx != slot_cx
+                    || (*slot_ptr).cubes.is_null()
+                {
+                    return (cube_cx, None);
+                }
+                let map = &mut *(*slot_ptr).cubes;
+                let old_cx = map
+                    .insert(
+                        gk,
+                        GoneEntry {
+                            cx: cube_cx,
+                            cube: cube_copy,
+                        },
+                    )
+                    .map_or(ptr::null_mut(), |old| old.cx);
+                sift_pin_cache_touch(pool, &raw mut (*slot_ptr).slot);
+                (old_cx, Some((pool, (*slot_ptr).slot.used)))
+            }
+        });
+        if !old_cx.is_null() {
+            sift_cache_delete_context(old_cx);
+        }
+        if let Some((pool, used)) = commit_info {
+            super::caches::commit_or_drop_slot(|| {
+                with_gone(|_| {
                     super::caches::drop_if_unchanged(
                         pool,
                         &raw mut (*slot_ptr).slot,
                         slot_cx,
                         used,
                     );
-                }
-            })
-        });
+                })
+            });
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Replaces `sift_f2s_gone_cache_has` (`src/col/f2/scope/over_cache.c`).
@@ -480,28 +454,27 @@ pub(crate) unsafe fn sift_f2s_gone_cache_has(
     key: i64,
     span: CSiftScopeSpan,
 ) -> bool {
-    let mut pk = CGonePartsKey::default();
-    // SAFETY: reads `SiftF2ScopeParts` key fields.
-    unsafe { sift_f2b_hook_gone_parts_key(p, &mut pk) };
-    let gk = GoneKey::from_span(key, span);
-    with_gone(|st| {
-        let pool = &raw mut *st.pool;
-        for c in st.slots.iter_mut() {
-            if gone_slot_matches(c, &pk, false) && !c.cubes.is_null() {
-                // SAFETY: `c.cubes` is valid.
-                if unsafe { (*c.cubes).contains_key(&gk) } {
-                    // SAFETY: updates hit counter and LRU tick.
-                    unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut pk = CGonePartsKey::default();
+        sift_f2b_hook_gone_parts_key(p, &mut pk);
+        let gk = GoneKey::from_span(key, span);
+        with_gone(|st| {
+            let pool = &raw mut *st.pool;
+            for c in st.slots.iter_mut() {
+                if gone_slot_matches(c, &pk, false) && !c.cubes.is_null() {
+                    if (*c.cubes).contains_key(&gk) {
                         st.counts.hits += 1;
                         sift_pin_cache_touch(pool, &raw mut c.slot);
+
+                        return true;
                     }
-                    return true;
                 }
             }
-        }
-        st.counts.misses += 1;
-        false
-    })
+            st.counts.misses += 1;
+            false
+        })
+    }
 }
 
 /// Replaces `sift_f2s_gone_cache_get` (`src/col/f2/scope/over_cache.c`).
@@ -516,47 +489,46 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
     result_out: &mut i32,
     found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut pk = CGonePartsKey::default();
-    // SAFETY: reads `SiftF2ScopeParts` key fields.
-    unsafe { sift_f2b_hook_gone_parts_key(p, &mut pk) };
-    let gk = GoneKey::from_span(key, span);
-    let hit_cube: Option<*mut c_void> = with_gone(|st| {
-        let pool = &raw mut *st.pool;
-        for c in st.slots.iter_mut() {
-            if gone_slot_matches(c, &pk, false) && !c.cubes.is_null() {
-                // SAFETY: `c.cubes` is valid.
-                if let Some(ent) = unsafe { (*c.cubes).get(&gk) } {
-                    let cb = ent.cube;
-                    // SAFETY: updates hit counter, EXPLAIN stats, and LRU tick.
-                    unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut pk = CGonePartsKey::default();
+        sift_f2b_hook_gone_parts_key(p, &mut pk);
+        let gk = GoneKey::from_span(key, span);
+        let hit_cube: Option<*mut c_void> = with_gone(|st| {
+            let pool = &raw mut *st.pool;
+            for c in st.slots.iter_mut() {
+                if gone_slot_matches(c, &pk, false) && !c.cubes.is_null() {
+                    if let Some(ent) = (*c.cubes).get(&gk) {
+                        let cb = ent.cube;
+
                         st.counts.hits += 1;
                         if xs_on() {
                             (*sift_scope_xs.as_ptr()).gone.hit += 1;
                         }
                         sift_pin_cache_touch(pool, &raw mut c.slot);
+
+                        return Some(cb);
                     }
-                    return Some(cb);
                 }
             }
+            st.counts.misses += 1;
+            if xs_on() {
+                (*sift_scope_xs.as_ptr()).gone.miss += 1;
+            }
+            None
+        });
+        let Some(cb) = hit_cube else {
+            *found_out = false;
+            return Ok(());
+        };
+        // SIFT_GONE_NONE = 0, SIFT_GONE_ROWS = 1
+        *result_out = if cb.is_null() { 0 } else { 1 };
+        if !cb.is_null() {
+            crate::cube::cube::sift_scube_copy(out.cast(), cb.cast());
         }
-        st.counts.misses += 1;
-        if xs_on() {
-            // SAFETY: updates miss counter.
-            unsafe { (*sift_scope_xs.as_ptr()).gone.miss += 1 };
-        }
-        None
-    });
-    let Some(cb) = hit_cube else {
-        *found_out = false;
-        return Ok(());
-    };
-    // SIFT_GONE_NONE = 0, SIFT_GONE_ROWS = 1
-    *result_out = if cb.is_null() { 0 } else { 1 };
-    if !cb.is_null() {
-        unsafe { crate::cube::cube::sift_scube_copy(out.cast(), cb.cast()) };
+        *found_out = true;
+        Ok(())
     }
-    *found_out = true;
-    Ok(())
 }
 
 /* ---- 3. probe_cache.c ---- */
@@ -667,63 +639,61 @@ pub(crate) unsafe fn sift_rs_f2b_probe_cache_get(
     pin_out: *mut *mut c_void,
     hit_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    if sift_cache_limit_bytes() == 0 {
-        *hit_out = false;
-        return Ok(());
-    }
-    let mut env = CProbeEnv::default();
-    // SAFETY: pure relation/snapshot/xact field read.
-    unsafe { sift_f2b_hook_probe_env(rel, ix, snap, &mut env) };
-    if env.is_serializable {
-        *hit_out = false;
-        return Ok(());
-    }
-    let pk = ProbeKey {
-        relid: env.relid,
-        ix_oid: env.ix_oid,
-        a_att,
-        b_att,
-        key,
-    };
-    let copy_vec: Option<Vec<i64>> = PROBE.with(|c| {
-        let mut st = c.borrow_mut();
-        let valid = st.map.get(&pk).is_some_and(|e| {
-            e.rel_loc == env.rel_loc
-                && e.ix_loc == env.ix_loc
-                && {
-                    // SAFETY: `snap` is valid.
-                    unsafe { sift_snap_vis_equal(&raw const e.vis, snap) }
-                }
-                && e.curcid == env.curcid
-                && e.cmd_id == env.cmd_id
-                && e.nest_level == env.nest_level
-                && e.sub_xid == env.sub_xid
-                && e.top_xid == env.top_xid
-        });
-        if !valid {
-            st.map.remove(&pk);
-            return None;
-        }
-        st.clock += 1;
-        let clk = st.clock;
-        let ent = st.map.get_mut(&pk)?;
-        ent.used = clk;
-        Some(ent.members.clone())
-    });
-    let Some(members) = copy_vec else {
-        *hit_out = false;
-        return Ok(());
-    };
-    let buf = host_palloc(members.len().max(1) * size_of::<i64>(), false)?.cast::<i64>();
-    unsafe { sift_pg_base::guard::write_slice(buf, members.as_ref()) };
-    // SAFETY: output pointers are writable (`pin_out` is null since `buf` lives in caller mcxt).
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if sift_cache_limit_bytes() == 0 {
+            *hit_out = false;
+            return Ok(());
+        }
+        let mut env = CProbeEnv::default();
+        sift_f2b_hook_probe_env(rel, ix, snap, &mut env);
+        if env.is_serializable {
+            *hit_out = false;
+            return Ok(());
+        }
+        let pk = ProbeKey {
+            relid: env.relid,
+            ix_oid: env.ix_oid,
+            a_att,
+            b_att,
+            key,
+        };
+        let copy_vec: Option<Vec<i64>> = PROBE.with(|c| {
+            let mut st = c.borrow_mut();
+            let valid = st.map.get(&pk).is_some_and(|e| {
+                e.rel_loc == env.rel_loc
+                    && e.ix_loc == env.ix_loc
+                    && { sift_snap_vis_equal(&raw const e.vis, snap) }
+                    && e.curcid == env.curcid
+                    && e.cmd_id == env.cmd_id
+                    && e.nest_level == env.nest_level
+                    && e.sub_xid == env.sub_xid
+                    && e.top_xid == env.top_xid
+            });
+            if !valid {
+                st.map.remove(&pk);
+                return None;
+            }
+            st.clock += 1;
+            let clk = st.clock;
+            let ent = st.map.get_mut(&pk)?;
+            ent.used = clk;
+            Some(ent.members.clone())
+        });
+        let Some(members) = copy_vec else {
+            *hit_out = false;
+            return Ok(());
+        };
+        let buf = host_palloc(members.len().max(1) * size_of::<i64>(), false)?.cast::<i64>();
+        sift_pg_base::guard::write_slice(buf, members.as_ref());
+
         *vals_out = buf;
         *n_out = members.len() as u32;
         *pin_out = ptr::null_mut();
         *hit_out = true;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Replaces `sift_f2s_probe_cache_put` (`src/col/f2/scope/probe_cache.c`).
@@ -740,88 +710,84 @@ pub(crate) unsafe fn sift_f2s_probe_cache_put(
     vals: *const i64,
     n: u32,
 ) {
-    let mut env = CProbeEnv::default();
-    // SAFETY: pure relation/snapshot/xact field read.
-    unsafe { sift_f2b_hook_probe_env(rel, ix, snap, &mut env) };
-    let limit = sift_cache_limit_bytes();
-    let membytes = (n as usize).max(1) * size_of::<i64>();
-    // SAFETY: `snap` is valid.
-    let xidbytes = unsafe { sift_snap_vis_bytes(snap) };
-    let bytes = size_of::<OverlayProbeEntry>() + membytes + xidbytes;
-    // SAFETY: checks cache budget room.
-    if !env.is_mvcc || limit == 0 || bytes > limit / 8 || !unsafe { sift_cache_room(bytes) } {
-        return;
-    }
-    let members = if n == 0 || vals.is_null() {
-        Vec::new()
-    } else {
-        // SAFETY: `vals` holds `n` entries.
-        unsafe { slice::from_raw_parts(vals, n as usize).to_vec() }
-    };
-    let mut xids = vec![0u32; xidbytes / 4];
-    let xptr = crate::nullable_mut(&mut xids);
-    // SAFETY: `xptr` has `xidbytes` writable bytes.
-    let vis = unsafe { sift_snap_vis_copy(snap, xptr) };
-    let pk = ProbeKey {
-        relid: env.relid,
-        ix_oid: env.ix_oid,
-        a_att,
-        b_att,
-        key,
-    };
-    let need_register = PROBE.with(|c| {
-        let mut st = c.borrow_mut();
-        if !st.registered {
-            st.registered = true;
-            true
-        } else {
-            false
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut env = CProbeEnv::default();
+        sift_f2b_hook_probe_env(rel, ix, snap, &mut env);
+        let limit = sift_cache_limit_bytes();
+        let membytes = (n as usize).max(1) * size_of::<i64>();
+        let xidbytes = sift_snap_vis_bytes(snap);
+        let bytes = size_of::<OverlayProbeEntry>() + membytes + xidbytes;
+        if !env.is_mvcc || limit == 0 || bytes > limit / 8 || !sift_cache_room(bytes) {
+            return;
         }
-    });
-    if need_register {
-        let kind = Box::leak(Box::new(CacheKind {
-            name: c"scope_probe_members".as_ptr(),
-            oldest: Some(probe_oldest_cb),
-            evict_one: Some(probe_evict_one_cb),
-            evict_all: Some(probe_evict_all_cb),
-            counts: ptr::null_mut(),
-            bytes: None,
-            ctx: ptr::null_mut(),
-        }));
-        // SAFETY: registers `scope_probe_members` cache kind and syscache invalidator once
-        // with `PROBE` unborrowed.
-        unsafe {
+        let members = if n == 0 || vals.is_null() {
+            Vec::new()
+        } else {
+            slice::from_raw_parts(vals, n as usize).to_vec()
+        };
+        let mut xids = vec![0u32; xidbytes / 4];
+        let xptr = crate::nullable_mut(&mut xids);
+        let vis = sift_snap_vis_copy(snap, xptr);
+        let pk = ProbeKey {
+            relid: env.relid,
+            ix_oid: env.ix_oid,
+            a_att,
+            b_att,
+            key,
+        };
+        let need_register = PROBE.with(|c| {
+            let mut st = c.borrow_mut();
+            if !st.registered {
+                st.registered = true;
+                true
+            } else {
+                false
+            }
+        });
+        if need_register {
+            let kind = Box::leak(Box::new(CacheKind {
+                name: c"scope_probe_members".as_ptr(),
+                oldest: Some(probe_oldest_cb),
+                evict_one: Some(probe_evict_one_cb),
+                evict_all: Some(probe_evict_all_cb),
+                counts: ptr::null_mut(),
+                bytes: None,
+                ctx: ptr::null_mut(),
+            }));
+            // with `PROBE` unborrowed.
+
             sift_cache_register(kind);
             sift_f2b_hook_probe_register_syscache();
         }
-    }
-    PROBE.with(|c| {
-        let mut st = c.borrow_mut();
-        if st.map.len() >= PROBE_CACHE_SLOTS {
-            let victim = st.map.iter().min_by_key(|(_, e)| e.used).map(|(&k, _)| k);
-            if let Some(k) = victim {
-                st.map.remove(&k);
+        PROBE.with(|c| {
+            let mut st = c.borrow_mut();
+            if st.map.len() >= PROBE_CACHE_SLOTS {
+                let victim = st.map.iter().min_by_key(|(_, e)| e.used).map(|(&k, _)| k);
+                if let Some(k) = victim {
+                    st.map.remove(&k);
+                }
             }
-        }
-        st.clock += 1;
-        let clk = st.clock;
-        st.map.insert(
-            pk,
-            OverlayProbeEntry {
-                rel_loc: env.rel_loc,
-                ix_loc: env.ix_loc,
-                rel_hash: env.rel_hash,
-                ix_hash: env.ix_hash,
-                vis,
-                _xids: xids,
-                curcid: env.curcid,
-                cmd_id: env.cmd_id,
-                nest_level: env.nest_level,
-                sub_xid: env.sub_xid,
-                top_xid: env.top_xid,
-                members,
-                used: clk,
-            },
-        );
-    });
+            st.clock += 1;
+            let clk = st.clock;
+            st.map.insert(
+                pk,
+                OverlayProbeEntry {
+                    rel_loc: env.rel_loc,
+                    ix_loc: env.ix_loc,
+                    rel_hash: env.rel_hash,
+                    ix_hash: env.ix_hash,
+                    vis,
+                    _xids: xids,
+                    curcid: env.curcid,
+                    cmd_id: env.cmd_id,
+                    nest_level: env.nest_level,
+                    sub_xid: env.sub_xid,
+                    top_xid: env.top_xid,
+                    members,
+                    used: clk,
+                },
+            );
+        });
+    }
 }

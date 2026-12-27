@@ -38,7 +38,7 @@ pub(crate) fn key_hash(r: &CMaintReq) -> u32 {
     if h != 0 { h } else { 1 }
 }
 
-pub(crate) unsafe fn find_slot(v: &CMaintFullView, h: u32, r: &CMaintReq) -> i32 {
+pub(crate) fn find_slot(v: &CMaintFullView, h: u32, r: &CMaintReq) -> i32 {
     let mask = SIFT_MAINT_HASH_SIZE - 1;
     let mut p = (h as usize) & mask;
     let rk = partition_key(r.kind, r.part_id);
@@ -71,7 +71,7 @@ pub(crate) unsafe fn find_slot(v: &CMaintFullView, h: u32, r: &CMaintReq) -> i32
     }
 }
 
-unsafe fn first_free(v: &CMaintFullView) -> i32 {
+fn first_free(v: &CMaintFullView) -> i32 {
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let bits = slice::from_raw_parts(v.free_bits, SIFT_MAINT_FREE_WORDS);
@@ -84,7 +84,7 @@ unsafe fn first_free(v: &CMaintFullView) -> i32 {
     }
 }
 
-unsafe fn slot_take(v: &CMaintFullView, i: i32, h: u32) {
+fn slot_take(v: &CMaintFullView, i: i32, h: u32) {
     let mask = SIFT_MAINT_HASH_SIZE - 1;
     let mut p = (h as usize) & mask;
     let iu = i as usize;
@@ -100,7 +100,7 @@ unsafe fn slot_take(v: &CMaintFullView, i: i32, h: u32) {
     }
 }
 
-unsafe fn hash_remove(v: &CMaintFullView, i: i32) {
+fn hash_remove(v: &CMaintFullView, i: i32) {
     let mask = SIFT_MAINT_HASH_SIZE - 1;
     let iu = i as usize;
     // SAFETY: caller holds `m->lock` exclusively.
@@ -328,7 +328,7 @@ pub(crate) unsafe extern "C" fn sift_maint_requeue_refused(m: *mut sift_abi::Hos
     }
 }
 
-unsafe fn horizon_blocks(v: &CMaintFullView, i: usize, horizon: u64) -> bool {
+fn horizon_blocks(v: &CMaintFullView, i: usize, horizon: u64) -> bool {
     // SAFETY: caller holds lock or seqlock on `m`.
     unsafe {
         let s = &*v.slot.add(i);

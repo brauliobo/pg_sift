@@ -48,7 +48,7 @@ pub(crate) unsafe fn grow_pg_array<T>(
     SiftStatus::Ok
 }
 
-unsafe fn json_type(u: &CUnRun, i: usize) -> u32 {
+fn json_type(u: &CUnRun, i: usize) -> u32 {
     // SAFETY: `i < u.ncols`.
     let c = unsafe { &*u.cols.add(i) };
     if c.cls == UN_CLS_TEXT {
@@ -59,7 +59,7 @@ unsafe fn json_type(u: &CUnRun, i: usize) -> u32 {
 }
 
 #[inline]
-unsafe fn json_held(u: &CUnRun, i: usize) -> bool {
+fn json_held(u: &CUnRun, i: usize) -> bool {
     // SAFETY: `i < u.ncols`.
     let c = unsafe { &*u.cols.add(i) };
     c.cls == UN_CLS_I64 && !c.jint
@@ -74,15 +74,13 @@ pub(crate) unsafe fn json_column(
     bs: &CSiftBatchSel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `b.col[i]`, `u.jdata[i]`, `u.jvalid[i]` are valid.
-    let src = unsafe { &*b.col.add(i) };
-    let words = (b.n as usize).div_ceil(64);
-    let w = sift_gather_width(src.r#type);
-    // SAFETY: `u.jdata[i]` and `u.jvalid[i]` are allocated for `VEC_LEN`.
-    // SAFETY: `u.jvalid[i]` holds `VEC_WORDS` u64s.
-    let (jdata, jvalid) = unsafe { (*u.jdata.add(i), *u.jvalid.add(i)) };
-    // SAFETY: valid buffers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let src = &*b.col.add(i);
+        let words = (b.n as usize).div_ceil(64);
+        let w = sift_gather_width(src.r#type);
+        let (jdata, jvalid) = (*u.jdata.add(i), *u.jvalid.add(i));
+
         ptr::copy_nonoverlapping(
             src.data.cast::<u8>(),
             jdata.cast::<u8>(),
@@ -93,37 +91,29 @@ pub(crate) unsafe fn json_column(
         } else {
             ptr::copy_nonoverlapping(src.valid, jvalid, words);
         }
-    }
-    // SAFETY: `i < u.ncols`.
-    let col_cls = unsafe { (*u.cols.add(i)).cls };
-    // SAFETY: `i < u.ncols`.
-    let jtyp = unsafe { json_type(u, i) };
-    // SAFETY: `i < u.ncols`.
-    let held_i = unsafe { json_held(u, i) };
-    // SAFETY: `i < u.ncols`.
-    let pcol_i = unsafe { *u.pcol.add(i) };
-    for wd in 0..words {
-        // SAFETY: `wd < words <= VEC_WORDS`.
-        let mut bits = bs.mask[wd] & !unsafe { *jvalid.add(wd) };
-        while bits != 0 {
-            let bit = bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            let r = (wd * 64 + bit) as u16;
-            let mut plen = 0u32;
-            let mut pay = ptr::null();
-            // SAFETY: reads exception payload directly via Rust `sift_r3_rs_pull_payload`.
-            crate::try_status!(unsafe {
-                sift_r3_rs_pull_payload(u.pull, pcol_i, r, &mut plen, &mut pay, err)
-            });
-            let mut res = UN_JX_NULL;
-            let mut ival = 0i64;
-            let mut fval = 0.0f64;
-            let mut tptr = ptr::null();
-            let mut tlen = 0u32;
-            if !pay.is_null() && !held_i {
-                // SAFETY: parses JSON exception payload under `SIFT_HOST_TRY`.
-                crate::try_status!(unsafe {
-                    u_pg_json_exc(
+
+        let col_cls = (*u.cols.add(i)).cls;
+        let jtyp = json_type(u, i);
+        let held_i = json_held(u, i);
+        let pcol_i = *u.pcol.add(i);
+        for wd in 0..words {
+            let mut bits = bs.mask[wd] & !*jvalid.add(wd);
+            while bits != 0 {
+                let bit = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let r = (wd * 64 + bit) as u16;
+                let mut plen = 0u32;
+                let mut pay = ptr::null();
+                crate::try_status!(sift_r3_rs_pull_payload(
+                    u.pull, pcol_i, r, &mut plen, &mut pay, err
+                ));
+                let mut res = UN_JX_NULL;
+                let mut ival = 0i64;
+                let mut fval = 0.0f64;
+                let mut tptr = ptr::null();
+                let mut tlen = 0u32;
+                if !pay.is_null() && !held_i {
+                    crate::try_status!(u_pg_json_exc(
                         jtyp,
                         false,
                         pay,
@@ -138,28 +128,22 @@ pub(crate) unsafe fn json_column(
                         &mut tptr,
                         &mut tlen,
                         err,
-                    )
-                });
-            }
-            if res == UN_JX_RAISES {
-                u.raised[wd] |= 1u64 << (r & 63);
-            }
-            if held_i && !pay.is_null() {
-                let mut hval = 0i64;
-                // SAFETY: non-throwing `sift_shred_held_int`.
-                if unsafe { sift_shred_held_int(pay, plen, &mut hval) } {
-                    // SAFETY: `r < b.n`.
-                    unsafe {
+                    ));
+                }
+                if res == UN_JX_RAISES {
+                    u.raised[wd] |= 1u64 << (r & 63);
+                }
+                if held_i && !pay.is_null() {
+                    let mut hval = 0i64;
+                    if sift_shred_held_int(pay, plen, &mut hval) {
                         *jdata.cast::<i64>().add(r as usize) = hval;
                         *jvalid.add((r >> 6) as usize) |= 1u64 << (r & 63);
                     }
                 }
-            }
-            if res != UN_JX_VALUE {
-                continue;
-            }
-            // SAFETY: `r < b.n`.
-            unsafe {
+                if res != UN_JX_VALUE {
+                    continue;
+                }
+
                 if col_cls == UN_CLS_F64 {
                     *jdata.cast::<f64>().add(r as usize) = fval;
                 } else if col_cls == UN_CLS_TEXT {
@@ -171,15 +155,14 @@ pub(crate) unsafe fn json_column(
                 *jvalid.add((r >> 6) as usize) |= 1u64 << (r & 63);
             }
         }
+        {
+            let fv = &mut *u.fv.add(i);
+            fv.data = jdata;
+            fv.valid = jvalid;
+            fv.all_valid = false;
+        }
+        SiftStatus::Ok
     }
-    // SAFETY: `u.fv[i]` is writable.
-    unsafe {
-        let fv = &mut *u.fv.add(i);
-        fv.data = jdata;
-        fv.valid = jvalid;
-        fv.all_valid = false;
-    }
-    SiftStatus::Ok
 }
 
 /// # Safety
@@ -190,41 +173,35 @@ pub(crate) unsafe fn json_raise_col(
     r: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `i < u.ncols`.
-    let c = unsafe { &*u.cols.add(i) };
-    if !c.json || !c.read || c.member || c.mask != 0 {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `u.jvalid[i]` covers `r`.
-    let valid_bit = unsafe { (*(*u.jvalid.add(i)).add((r >> 6) as usize) >> (r & 63)) & 1 };
-    if valid_bit != 0 {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `i < u.ncols`.
-    if unsafe { json_held(u, i) } {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `i < u.ncols`.
-    let jtyp = unsafe { json_type(u, i) };
-    // SAFETY: `i < u.ncols`.
-    let pcol_i = unsafe { *u.pcol.add(i) };
-    let mut plen = 0u32;
-    let mut pay = ptr::null();
-    // SAFETY: fetches exception payload via Rust `sift_r3_rs_pull_payload`.
-    crate::try_status!(unsafe {
-        sift_r3_rs_pull_payload(u.pull, pcol_i, r as u16, &mut plen, &mut pay, err)
-    });
-    if pay.is_null() {
-        return SiftStatus::Ok;
-    }
-    let mut res = UN_JX_NULL;
-    let mut ival = 0i64;
-    let mut fval = 0.0f64;
-    let mut tptr = ptr::null();
-    let mut tlen = 0u32;
-    // SAFETY: checks whether payload raises under `SIFT_HOST_TRY`.
-    crate::try_status!(unsafe {
-        u_pg_json_exc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let c = &*u.cols.add(i);
+        if !c.json || !c.read || c.member || c.mask != 0 {
+            return SiftStatus::Ok;
+        }
+        let valid_bit = (*(*u.jvalid.add(i)).add((r >> 6) as usize) >> (r & 63)) & 1;
+        if valid_bit != 0 {
+            return SiftStatus::Ok;
+        }
+        if json_held(u, i) {
+            return SiftStatus::Ok;
+        }
+        let jtyp = json_type(u, i);
+        let pcol_i = *u.pcol.add(i);
+        let mut plen = 0u32;
+        let mut pay = ptr::null();
+        crate::try_status!(sift_r3_rs_pull_payload(
+            u.pull, pcol_i, r as u16, &mut plen, &mut pay, err
+        ));
+        if pay.is_null() {
+            return SiftStatus::Ok;
+        }
+        let mut res = UN_JX_NULL;
+        let mut ival = 0i64;
+        let mut fval = 0.0f64;
+        let mut tptr = ptr::null();
+        let mut tlen = 0u32;
+        crate::try_status!(u_pg_json_exc(
             jtyp,
             false,
             pay,
@@ -239,18 +216,15 @@ pub(crate) unsafe fn json_raise_col(
             &mut tptr,
             &mut tlen,
             err,
-        )
-    });
-    if res == UN_JX_RAISES {
-        // SAFETY: raises PG data exception under `SIFT_HOST_TRY`.
-        return unsafe {
-            u_pg_json_exc(
+        ));
+        if res == UN_JX_RAISES {
+            return u_pg_json_exc(
                 jtyp, false, pay, plen, u.bcx, 1, 0, 0.0, &mut res, &mut ival, &mut fval,
                 &mut tptr, &mut tlen, err,
-            )
-        };
+            );
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// # Safety
@@ -262,123 +236,110 @@ pub(crate) unsafe fn member_col(
     out_idx: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `r.schema` is valid.
-    let sch = unsafe { &*r.schema };
-    let jl = (c.jleaf - 1) as usize;
-    // SAFETY: `jl < sch.ncols`.
-    let cdef = unsafe { &*sch.cols.add(jl) };
-    let length = cdef.kind == UN_COLK_GROUP;
-    let mut path = ptr::null_mut();
-    let mut nm = ptr::null();
-    let mut key = ptr::null();
-    let mut klen = 0i32;
-    // SAFETY: extracts member path, numeric_match, and key string.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let sch = &*r.schema;
+        let jl = (c.jleaf - 1) as usize;
+        let cdef = &*sch.cols.add(jl);
+        let length = cdef.kind == UN_COLK_GROUP;
+        let mut path = ptr::null_mut();
+        let mut nm = ptr::null();
+        let mut key = ptr::null();
+        let mut klen = 0i32;
+
         u_pg_member_meta(
             u.spec, c.jmember, length, &mut path, &mut nm, &mut key, &mut klen,
-        )
-    };
+        );
 
-    let mut map_id = 0i32;
-    if !length && cdef.parent >= 0 {
-        let group = i32::from(cdef.parent);
-        let mut found = -1i32;
-        for i in 0..(u.nmaps as usize) {
-            // SAFETY: `i < u.nmaps`.
-            if unsafe { (*u.map.add(i)).group } == group {
-                found = i as i32;
-                break;
-            }
-        }
-        if found < 0 {
-            let mut key_leaf = -1i32;
-            for (l, d) in unsafe { sift_pg_base::guard::opt_slice(sch.cols, sch.ncols as usize) }
-                .iter()
-                .enumerate()
-            {
-                if i32::from(d.parent) == group {
-                    // SAFETY: `d.path` is NUL-terminated.
-                    let ps = unsafe { CStr::from_ptr(d.path) }.to_bytes();
-                    if ps.windows(4).any(|w| w == b"#key") {
-                        key_leaf = l as i32;
-                    }
+        let mut map_id = 0i32;
+        if !length && cdef.parent >= 0 {
+            let group = i32::from(cdef.parent);
+            let mut found = -1i32;
+            for i in 0..(u.nmaps as usize) {
+                if (*u.map.add(i)).group == group {
+                    found = i as i32;
+                    break;
                 }
             }
-            if u.nmaps >= u.maps_cap {
-                crate::try_status!(unsafe { grow_pg_array(&mut u.map, &mut u.maps_cap, 4, err) });
-            }
-            found = u.nmaps;
-            u.nmaps += 1;
-            // SAFETY: `found < u.maps_cap`.
-            unsafe {
+            if found < 0 {
+                let mut key_leaf = -1i32;
+                for (l, d) in sift_pg_base::guard::opt_slice(sch.cols, sch.ncols as usize)
+                    .iter()
+                    .enumerate()
+                {
+                    if i32::from(d.parent) == group {
+                        let ps = CStr::from_ptr(d.path).to_bytes();
+                        if ps.windows(4).any(|w| w == b"#key") {
+                            key_leaf = l as i32;
+                        }
+                    }
+                }
+                if u.nmaps >= u.maps_cap {
+                    crate::try_status!(grow_pg_array(&mut u.map, &mut u.maps_cap, 4, err));
+                }
+                found = u.nmaps;
+                u.nmaps += 1;
+
                 *u.map.add(found as usize) = CUnMap {
                     group,
                     key: key_leaf,
                     value: c.jleaf - 1,
                 };
             }
+            map_id = 1 + found;
         }
-        map_id = 1 + found;
-    }
-    let leaf = if map_id > 0 {
-        // SAFETY: `map_id - 1 < u.nmaps`.
-        unsafe { (*u.map.add((map_id - 1) as usize)).group }
-    } else {
-        c.jleaf - 1
-    };
-    // SAFETY: `key` is NUL-terminated.
-    let key_bytes = unsafe { slice::from_raw_parts(key.cast::<u8>(), klen as usize) };
-    for (i, uc) in unsafe { sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize) }
-        .iter()
-        .enumerate()
-    {
-        if uc.member
-            && uc.leaf == leaf
-            && uc.jsonb_cast == c.jsonb_cast
-            && uc.typid == c.typid
-            // SAFETY: `t_pg_node_pred(..., 0)` calls PG `equal`.
-            && unsafe { t_pg_node_pred(uc.numeric_match, nm, 0) }
-            && uc.keylen == klen
-            // SAFETY: `uc.key` has `uc.keylen` bytes.
-            && unsafe { slice::from_raw_parts(uc.key.cast::<u8>(), uc.keylen as usize) } == key_bytes
+        let leaf = if map_id > 0 {
+            (*u.map.add((map_id - 1) as usize)).group
+        } else {
+            c.jleaf - 1
+        };
+        let key_bytes = slice::from_raw_parts(key.cast::<u8>(), klen as usize);
+        for (i, uc) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize)
+            .iter()
+            .enumerate()
         {
-            *out_idx = i as c_int;
-            return SiftStatus::Ok;
+            if uc.member
+                && uc.leaf == leaf
+                && uc.jsonb_cast == c.jsonb_cast
+                && uc.typid == c.typid
+                && t_pg_node_pred(uc.numeric_match, nm, 0)
+                && uc.keylen == klen
+                && slice::from_raw_parts(uc.key.cast::<u8>(), uc.keylen as usize) == key_bytes
+            {
+                *out_idx = i as c_int;
+                return SiftStatus::Ok;
+            }
         }
+        crate::try_status!(grow_cols(u, err));
+        let idx = u.ncols;
+        u.ncols += 1;
+        let ileaf = !length && map_id == 0 && (*sch.cols.add(leaf as usize)).store == UN_COLS_INT;
+        {
+            let mut uc: CUnCol = core::mem::zeroed();
+            uc.leaf = leaf;
+            uc.cls = crate::host::agg_class_of_oid(c.typid);
+            uc.json = true;
+            uc.typid = c.typid;
+            uc.read = true;
+            uc.jsonb_cast = c.jsonb_cast;
+            uc.heap_att = u_pg_heap_attno(u.host, u.table, c.attno);
+            uc.key = key;
+            uc.keylen = klen;
+            uc.member = true;
+            uc.map = map_id;
+            uc.path = path;
+            uc.length = length;
+            uc.ileaf = ileaf;
+            uc.numeric_match = nm;
+            *u.cols.add(idx as usize) = uc;
+        }
+        *out_idx = idx;
+        SiftStatus::Ok
     }
-    // SAFETY: grows `u.cols` if needed.
-    crate::try_status!(unsafe { grow_cols(u, err) });
-    let idx = u.ncols;
-    u.ncols += 1;
-    // SAFETY: `leaf < sch.ncols`.
-    let ileaf =
-        !length && map_id == 0 && unsafe { (*sch.cols.add(leaf as usize)).store } == UN_COLS_INT;
-    // SAFETY: `u.cols[idx]` is writable.
-    unsafe {
-        let mut uc: CUnCol = core::mem::zeroed();
-        uc.leaf = leaf;
-        uc.cls = crate::host::agg_class_of_oid(c.typid);
-        uc.json = true;
-        uc.typid = c.typid;
-        uc.read = true;
-        uc.jsonb_cast = c.jsonb_cast;
-        uc.heap_att = u_pg_heap_attno(u.host, u.table, c.attno);
-        uc.key = key;
-        uc.keylen = klen;
-        uc.member = true;
-        uc.map = map_id;
-        uc.path = path;
-        uc.length = length;
-        uc.ileaf = ileaf;
-        uc.numeric_match = nm;
-        *u.cols.add(idx as usize) = uc;
-    }
-    *out_idx = idx;
-    SiftStatus::Ok
 }
 
 #[inline]
-unsafe fn put_match(u: &mut CUnRun, i: usize, r: u32, m: bool) {
+fn put_match(u: &mut CUnRun, i: usize, r: u32, m: bool) {
     // SAFETY: `u.jdata[i]` and `u.jvalid[i]` are allocated for `VEC_LEN`.
     unsafe {
         *(*u.jdata.add(i)).cast::<i64>().add(r as usize) = i64::from(m);
@@ -397,30 +358,26 @@ unsafe fn put_member_val(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `i < u.ncols`.
-    let c = unsafe { *u.cols.add(i) };
-    if !number && !c.numeric_match.is_null() {
-        let mut num = 0i64;
-        let mut ni = CUNodeInfo::default();
-        // SAFETY: unpacks `Const` value.
-        unsafe { u_pg_node_unpack(c.numeric_match, false, &mut ni) };
-        let wanted = ni.val as i64;
-        // SAFETY: `sift_shred_held_int` is non-throwing.
-        let hit = unsafe { sift_shred_held_int(pay, len, &mut num) } && num == wanted;
-        // SAFETY: writes match boolean.
-        unsafe { put_match(u, i, r, hit) };
-        *ok_out = true;
-        return SiftStatus::Ok;
-    }
-    let mut res = UN_JX_VALUE;
-    let mut ival = 0i64;
-    let mut fval = f;
-    let mut tptr = ptr::null();
-    let mut tlen = 0u32;
-    if number && c.cls != UN_CLS_F64 {
-        // SAFETY: converts float to integer via PG helper under `SIFT_HOST_TRY`.
-        crate::try_status!(unsafe {
-            u_pg_json_exc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let c = *u.cols.add(i);
+        if !number && !c.numeric_match.is_null() {
+            let mut num = 0i64;
+            let mut ni = CUNodeInfo::default();
+            u_pg_node_unpack(c.numeric_match, false, &mut ni);
+            let wanted = ni.val as i64;
+            let hit = sift_shred_held_int(pay, len, &mut num) && num == wanted;
+            put_match(u, i, r, hit);
+            *ok_out = true;
+            return SiftStatus::Ok;
+        }
+        let mut res = UN_JX_VALUE;
+        let mut ival = 0i64;
+        let mut fval = f;
+        let mut tptr = ptr::null();
+        let mut tlen = 0u32;
+        if number && c.cls != UN_CLS_F64 {
+            crate::try_status!(u_pg_json_exc(
                 c.typid,
                 false,
                 ptr::null(),
@@ -435,16 +392,13 @@ unsafe fn put_member_val(
                 &mut tptr,
                 &mut tlen,
                 err,
-            )
-        });
-        if res != UN_JX_VALUE {
-            *ok_out = false;
-            return SiftStatus::Ok;
-        }
-    } else if !number {
-        // SAFETY: reads JSON exception payload under `SIFT_HOST_TRY`.
-        crate::try_status!(unsafe {
-            u_pg_json_exc(
+            ));
+            if res != UN_JX_VALUE {
+                *ok_out = false;
+                return SiftStatus::Ok;
+            }
+        } else if !number {
+            crate::try_status!(u_pg_json_exc(
                 c.typid,
                 c.jsonb_cast,
                 pay,
@@ -459,28 +413,27 @@ unsafe fn put_member_val(
                 &mut tptr,
                 &mut tlen,
                 err,
-            )
-        });
-        if res == UN_JX_RAISES {
-            *ok_out = false;
-            return SiftStatus::Ok;
+            ));
+            if res == UN_JX_RAISES {
+                *ok_out = false;
+                return SiftStatus::Ok;
+            }
+            if res != UN_JX_VALUE {
+                *ok_out = true;
+                return SiftStatus::Ok;
+            }
         }
-        if res != UN_JX_VALUE {
-            *ok_out = true;
-            return SiftStatus::Ok;
+        {
+            if c.cls == UN_CLS_F64 {
+                *(*u.jdata.add(i)).cast::<f64>().add(r as usize) = if number { f } else { fval };
+            } else {
+                *(*u.jdata.add(i)).cast::<i64>().add(r as usize) = ival;
+            }
+            *(*u.jvalid.add(i)).add((r >> 6) as usize) |= 1u64 << (r & 63);
         }
+        *ok_out = true;
+        SiftStatus::Ok
     }
-    // SAFETY: `u.jdata[i]` and `u.jvalid[i]` are allocated for `VEC_LEN`.
-    unsafe {
-        if c.cls == UN_CLS_F64 {
-            *(*u.jdata.add(i)).cast::<f64>().add(r as usize) = if number { f } else { fval };
-        } else {
-            *(*u.jdata.add(i)).cast::<i64>().add(r as usize) = ival;
-        }
-        *(*u.jvalid.add(i)).add((r >> 6) as usize) |= 1u64 << (r & 63);
-    }
-    *ok_out = true;
-    SiftStatus::Ok
 }
 
 unsafe fn doc_member(
@@ -493,54 +446,42 @@ unsafe fn doc_member(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut pay = ptr::null();
-    let mut plen = 0u32;
-    let mut found = false;
-    // SAFETY: fetches document payload under `SIFT_HOST_TRY`.
-    crate::try_status!(unsafe {
-        u_pg_doc_payload(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut pay = ptr::null();
+        let mut plen = 0u32;
+        let mut found = false;
+        crate::try_status!(u_pg_doc_payload(
             u, i as c_int, tid, from_slot, &mut pay, &mut plen, &mut found, err,
-        )
-    });
-    let mut ok = true;
-    // SAFETY: `i < u.ncols`.
-    let c = unsafe { *u.cols.add(i) };
-    if found {
-        if c.length {
-            let mut n = 0i64;
-            // SAFETY: reads JSON array length under `SIFT_HOST_TRY`.
-            crate::try_status!(unsafe {
-                u_pg_json_arr_len(pay, plen, u.bcx, false, &mut n, &mut ok, err)
-            });
-            if ok {
-                // SAFETY: `u.jdata[i]` and `u.jvalid[i]` cover `r`.
-                unsafe {
+        ));
+        let mut ok = true;
+        let c = *u.cols.add(i);
+        if found {
+            if c.length {
+                let mut n = 0i64;
+                crate::try_status!(u_pg_json_arr_len(
+                    pay, plen, u.bcx, false, &mut n, &mut ok, err
+                ));
+                if ok {
                     *(*u.jdata.add(i)).cast::<i64>().add(r as usize) = n;
                     *(*u.jvalid.add(i)).add((r >> 6) as usize) |= 1u64 << (r & 63);
                 }
+            } else {
+                crate::try_status!(put_member_val(u, i, r, false, 0.0, pay, plen, &mut ok, err));
             }
-        } else {
-            // SAFETY: converts member payload value.
-            crate::try_status!(unsafe {
-                put_member_val(u, i, r, false, 0.0, pay, plen, &mut ok, err)
-            });
         }
-    }
-    if !ok && raise {
-        if c.length {
-            let mut n = 0i64;
-            let mut ig = false;
-            // SAFETY: raises PG array_length error under `SIFT_HOST_TRY`.
-            return unsafe { u_pg_json_arr_len(pay, plen, u.bcx, true, &mut n, &mut ig, err) };
-        }
-        let mut res = 0;
-        let mut iv = 0;
-        let mut fv = 0.0;
-        let mut tp = ptr::null();
-        let mut tl = 0;
-        // SAFETY: raises PG json exception under `SIFT_HOST_TRY`.
-        return unsafe {
-            u_pg_json_exc(
+        if !ok && raise {
+            if c.length {
+                let mut n = 0i64;
+                let mut ig = false;
+                return u_pg_json_arr_len(pay, plen, u.bcx, true, &mut n, &mut ig, err);
+            }
+            let mut res = 0;
+            let mut iv = 0;
+            let mut fv = 0.0;
+            let mut tp = ptr::null();
+            let mut tl = 0;
+            return u_pg_json_exc(
                 c.typid,
                 c.jsonb_cast,
                 pay,
@@ -555,11 +496,11 @@ unsafe fn doc_member(
                 &mut tp,
                 &mut tl,
                 err,
-            )
-        };
+            );
+        }
+        *ok_out = ok;
+        SiftStatus::Ok
     }
-    *ok_out = ok;
-    SiftStatus::Ok
 }
 
 unsafe fn heap_member(
@@ -596,8 +537,7 @@ unsafe fn number_member(
         if f == (wanted as f64) && !f8_exact_int(f) {
             return unsafe { heap_member(u, i, tid, r, err) };
         }
-        // SAFETY: writes boolean match.
-        unsafe { put_match(u, i, r, f == (wanted as f64)) };
+        put_match(u, i, r, f == (wanted as f64));
         return SiftStatus::Ok;
     }
     if c.cls != UN_CLS_F64 {
@@ -651,42 +591,32 @@ pub(crate) unsafe fn member_column(
     bs: &CSiftBatchSel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `b.col[i]` and `u.jvalid[i]` are valid.
-    let leaf = unsafe { &*b.col.add(i) };
-    // SAFETY: zeroes `u.jvalid[i]`.
-    unsafe { ptr::write_bytes(*u.jvalid.add(i), 0, VEC_WORDS) };
-    let words = (b.n as usize).div_ceil(64);
-    // SAFETY: `b.elem` has at least 1 stream.
-    let es0 = unsafe { &*b.elem.cast::<CSiftF2ElemStream>() };
-    for w in 0..words {
-        // SAFETY: `es0.poison` covers `words`.
-        let mut bits = bs.mask[w] & !unsafe { *es0.poison.add(w) };
-        while bits != 0 {
-            let bit = bits.trailing_zeros();
-            bits &= bits - 1;
-            let r = (w as u32) * 64 + bit;
-            // SAFETY: `i < u.ncols`.
-            // SAFETY: `b.tid` covers `b.n`.
-            let (c_copy, tid) = unsafe { (*u.cols.add(i), *b.tid.add(r as usize)) };
-            if c_copy.map > 0 {
-                let sidx = (u.nst + c_copy.map - 1) as usize;
-                // SAFETY: `b.elem` covers `sidx`.
-                let es = unsafe { &*b.elem.cast::<CSiftF2ElemStream>().add(sidx) };
-                let mut at = UN_GATHER_NONE;
-                let mut found_ok = true;
-                // SAFETY: `es.poison` covers `r`.
-                let poisoned = unsafe { (*es.poison.add((r >> 6) as usize) >> (r & 63)) & 1 } != 0;
-                if poisoned {
-                    found_ok = false;
-                } else if es.child_type[0] == SVEC_DICT32 && !es.child_dict[0].is_null() {
-                    // SAFETY: `u.cols[i]` and `es.child_dict[0]` are valid.
-                    let c_mut = unsafe { &mut *u.cols.add(i) };
-                    let d0 = es.child_dict[0];
-                    // SAFETY: `d0` is non-null.
-                    let d0_gen = unsafe { (*d0).gcx_gen };
-                    // SAFETY: resolves map key code against cached granule dict.
-                    let target = unsafe {
-                        sift_f2_agg_dict_resolve_cached(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let leaf = &*b.col.add(i);
+        ptr::write_bytes(*u.jvalid.add(i), 0, VEC_WORDS);
+        let words = (b.n as usize).div_ceil(64);
+        let es0 = &*b.elem.cast::<CSiftF2ElemStream>();
+        for w in 0..words {
+            let mut bits = bs.mask[w] & !*es0.poison.add(w);
+            while bits != 0 {
+                let bit = bits.trailing_zeros();
+                bits &= bits - 1;
+                let r = (w as u32) * 64 + bit;
+                let (c_copy, tid) = (*u.cols.add(i), *b.tid.add(r as usize));
+                if c_copy.map > 0 {
+                    let sidx = (u.nst + c_copy.map - 1) as usize;
+                    let es = &*b.elem.cast::<CSiftF2ElemStream>().add(sidx);
+                    let mut at = UN_GATHER_NONE;
+                    let mut found_ok = true;
+                    let poisoned = (*es.poison.add((r >> 6) as usize) >> (r & 63)) & 1 != 0;
+                    if poisoned {
+                        found_ok = false;
+                    } else if es.child_type[0] == SVEC_DICT32 && !es.child_dict[0].is_null() {
+                        let c_mut = &mut *u.cols.add(i);
+                        let d0 = es.child_dict[0];
+                        let d0_gen = (*d0).gcx_gen;
+                        let target = sift_f2_agg_dict_resolve_cached(
                             &mut c_mut.key_dict,
                             &mut c_mut.key_dict_gen,
                             &mut c_mut.key_code,
@@ -694,108 +624,83 @@ pub(crate) unsafe fn member_column(
                             d0_gen,
                             c_mut.key,
                             c_mut.keylen as u32,
-                        )
-                    };
-                    // SAFETY: `es.layout.offsets` has `b.n + 1` entries.
-                    let (lo, hi) = unsafe {
-                        (
+                        );
+                        let (lo, hi) = (
                             *es.layout.offsets.add(r as usize),
                             *es.layout.offsets.add(r as usize + 1),
-                        )
-                    };
-                    // SAFETY: calls Rust `sift_rs_unnest_find_map_dict` directly.
-                    found_ok = unsafe {
-                        sift_rs_unnest_find_map_dict(
+                        );
+                        found_ok = sift_rs_unnest_find_map_dict(
                             es.child_data[0].cast::<u32>(),
                             es.child_valid[0],
                             lo,
                             hi,
                             target,
                             &mut at,
-                        )
-                    };
-                } else {
-                    let keys = es.child_data[0].cast::<CSiftStrView>();
-                    // SAFETY: `c_copy.key` has `c_copy.keylen` bytes.
-                    let want = unsafe {
-                        slice::from_raw_parts(c_copy.key.cast::<u8>(), c_copy.keylen as usize)
-                    };
-                    // SAFETY: `es.layout.offsets` covers `r + 1`.
-                    let (lo, hi) = unsafe {
-                        (
+                        );
+                    } else {
+                        let keys = es.child_data[0].cast::<CSiftStrView>();
+                        let want =
+                            slice::from_raw_parts(c_copy.key.cast::<u8>(), c_copy.keylen as usize);
+                        let (lo, hi) = (
                             *es.layout.offsets.add(r as usize),
                             *es.layout.offsets.add(r as usize + 1),
-                        )
-                    };
-                    for e in lo..hi {
-                        // SAFETY: `es.child_valid[0]` covers `hi`.
-                        let vbit =
-                            unsafe { (*es.child_valid[0].add((e >> 6) as usize) >> (e & 63)) & 1 };
-                        if vbit == 0 {
-                            found_ok = false;
-                            break;
-                        }
-                        // SAFETY: `keys[e]` is valid.
-                        let sv = unsafe { &*keys.add(e as usize) };
-                        // SAFETY: `sv` is valid.
-                        if unsafe { sv.as_bytes() } == want {
-                            at = e;
+                        );
+                        for e in lo..hi {
+                            let vbit = (*es.child_valid[0].add((e >> 6) as usize) >> (e & 63)) & 1;
+                            if vbit == 0 {
+                                found_ok = false;
+                                break;
+                            }
+                            let sv = &*keys.add(e as usize);
+                            if sv.as_bytes() == want {
+                                at = e;
+                            }
                         }
                     }
-                }
-                if !found_ok {
-                    crate::try_status!(unsafe { heap_member(u, i, tid, r, err) });
-                } else if at != UN_GATHER_NONE {
-                    // SAFETY: `es.child_valid[1]` covers `at`.
-                    let v1 =
-                        unsafe { (*es.child_valid[1].add((at >> 6) as usize) >> (at & 63)) & 1 };
-                    if v1 != 0 {
-                        // SAFETY: `es.child_data[1]` holds `f64`s.
-                        let f = unsafe { *es.child_data[1].cast::<f64>().add(at as usize) };
-                        crate::try_status!(unsafe { number_member(u, i, tid, r, f, err) });
-                    } else if !c_copy.numeric_match.is_null() {
-                        // SAFETY: writes false match.
-                        unsafe { put_match(u, i, r, false) };
+                    if !found_ok {
+                        crate::try_status!(heap_member(u, i, tid, r, err));
+                    } else if at != UN_GATHER_NONE {
+                        let v1 = (*es.child_valid[1].add((at >> 6) as usize) >> (at & 63)) & 1;
+                        if v1 != 0 {
+                            let f = *es.child_data[1].cast::<f64>().add(at as usize);
+                            crate::try_status!(number_member(u, i, tid, r, f, err));
+                        } else if !c_copy.numeric_match.is_null() {
+                            put_match(u, i, r, false);
+                        }
                     }
-                }
-            } else {
-                let is_valid = leaf.all_valid
-                    // SAFETY: `leaf.valid` covers `r`.
-                    || unsafe { (*leaf.valid.add((r >> 6) as usize) >> (r & 63)) & 1 } != 0;
-                if (c_copy.length || c_copy.ileaf) && is_valid {
-                    // SAFETY: copies `i64` leaf cell.
-                    unsafe {
+                } else {
+                    let is_valid =
+                        leaf.all_valid || (*leaf.valid.add((r >> 6) as usize) >> (r & 63)) & 1 != 0;
+                    if (c_copy.length || c_copy.ileaf) && is_valid {
                         *(*u.jdata.add(i)).cast::<i64>().add(r as usize) =
                             *leaf.data.cast::<i64>().add(r as usize);
                         *(*u.jvalid.add(i)).add((r >> 6) as usize) |= 1u64 << (r & 63);
+                    } else if is_valid {
+                        let f = *leaf.data.cast::<f64>().add(r as usize);
+                        crate::try_status!(number_member(u, i, tid, r, f, err));
+                    } else {
+                        crate::try_status!(heap_member(u, i, tid, r, err));
                     }
-                } else if is_valid {
-                    // SAFETY: `leaf.data` holds `f64`s.
-                    let f = unsafe { *leaf.data.cast::<f64>().add(r as usize) };
-                    crate::try_status!(unsafe { number_member(u, i, tid, r, f, err) });
-                } else {
-                    crate::try_status!(unsafe { heap_member(u, i, tid, r, err) });
                 }
             }
         }
+        {
+            let cls = (*u.cols.add(i)).cls;
+            let fv = &mut *u.fv.add(i);
+            *fv = core::mem::zeroed();
+            fv.data = *u.jdata.add(i);
+            fv.valid = *u.jvalid.add(i);
+            fv.len = b.n;
+            fv.all_valid = false;
+            fv.dense = true;
+            fv.r#type = if cls == UN_CLS_F64 {
+                SVEC_F64
+            } else {
+                SVEC_I64
+            };
+        }
+        SiftStatus::Ok
     }
-    // SAFETY: `u.fv[i]` is writable.
-    unsafe {
-        let cls = (*u.cols.add(i)).cls;
-        let fv = &mut *u.fv.add(i);
-        *fv = core::mem::zeroed();
-        fv.data = *u.jdata.add(i);
-        fv.valid = *u.jvalid.add(i);
-        fv.len = b.n;
-        fv.all_valid = false;
-        fv.dense = true;
-        fv.r#type = if cls == UN_CLS_F64 {
-            SVEC_F64
-        } else {
-            SVEC_I64
-        };
-    }
-    SiftStatus::Ok
 }
 
 /// # Safety

@@ -247,69 +247,68 @@ unsafe fn pack_batch(
     cands: &[PackCand],
     bins: &[PackBin],
 ) -> Result<c_int, SiftError> {
-    unsafe { sift_f2s3_pack_visit(0) };
-    let caller = unsafe { sift_f2s3_tail_mcxt_current() };
-    let mut tmp = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { sift_f2s3_chk_mcxt_create_try(c"sift pack bin".as_ptr(), &mut tmp, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let budget = sift_f2s3_pack_step_budget();
-    let from_blks: Vec<u32> = cands.iter().map(|c| c.from).collect();
-    let bin_counts: Vec<i32> = bins.iter().map(|b| b.n as i32).collect();
-    let mut packed: c_int = 0;
-    let res = (|| -> Result<(), SiftError> {
-        let mut b = 0usize;
-        let mut at = 0usize;
-        while b < bins.len() && !sift_f2s3_pack_step_spent(budget) {
-            let first = b;
-            let (bins_used, n) = plan_next_pack_batch(&from_blks, &bin_counts, b, at);
-            b += bins_used;
-            if n > 0 {
-                let st = unsafe {
-                    sift_f2s3_pack_stage_pace_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2s3_pack_visit(0);
+        let caller = sift_f2s3_tail_mcxt_current();
+        let mut tmp = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_f2s3_chk_mcxt_create_try(c"sift pack bin".as_ptr(), &mut tmp, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let budget = sift_f2s3_pack_step_budget();
+        let from_blks: Vec<u32> = cands.iter().map(|c| c.from).collect();
+        let bin_counts: Vec<i32> = bins.iter().map(|b| b.n as i32).collect();
+        let mut packed: c_int = 0;
+        let res = (|| -> Result<(), SiftError> {
+            let mut b = 0usize;
+            let mut at = 0usize;
+            while b < bins.len() && !sift_f2s3_pack_step_spent(budget) {
+                let first = b;
+                let (bins_used, n) = plan_next_pack_batch(&from_blks, &bin_counts, b, at);
+                b += bins_used;
+                if n > 0 {
+                    let st = sift_f2s3_pack_stage_pace_try(
                         first as c_int,
                         bins.len() as c_int,
                         false,
                         &mut eb,
-                    )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
-                let prev = unsafe { sift_f2s3_chk_mcxt_switch(tmp) };
-                let r = unsafe { pack_bins(rel, &cands[at..at + n]) };
-                unsafe { sift_f2s3_chk_mcxt_switch(prev) };
-                unsafe { pg_mcxt_reset(tmp) };
-                packed += r?;
-                at += n;
-                let st = unsafe { sift_f2_pg_vac_delay_point_try(&mut eb) };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
-                let st = unsafe {
-                    sift_f2s3_pack_stage_pace_try(
+                    );
+                    if st != SiftStatus::Ok {
+                        return Err(err_from_buf(st, &eb));
+                    }
+                    let prev = sift_f2s3_chk_mcxt_switch(tmp);
+                    let r = pack_bins(rel, &cands[at..at + n]);
+                    sift_f2s3_chk_mcxt_switch(prev);
+                    pg_mcxt_reset(tmp);
+                    packed += r?;
+                    at += n;
+                    let st = sift_f2_pg_vac_delay_point_try(&mut eb);
+                    if st != SiftStatus::Ok {
+                        return Err(err_from_buf(st, &eb));
+                    }
+                    let st = sift_f2s3_pack_stage_pace_try(
                         first as c_int,
                         bins.len() as c_int,
                         true,
                         &mut eb,
-                    )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
+                    );
+                    if st != SiftStatus::Ok {
+                        return Err(err_from_buf(st, &eb));
+                    }
+                } else {
+                    at += bins[b].n;
+                    b += 1;
                 }
-            } else {
-                at += bins[b].n;
-                b += 1;
             }
-        }
-        Ok(())
-    })();
-    unsafe { sift_f2s3_chk_mcxt_switch(caller) };
-    unsafe { pg_mcxt_delete(tmp) };
-    res?;
-    Ok(packed)
+            Ok(())
+        })();
+        sift_f2s3_chk_mcxt_switch(caller);
+        pg_mcxt_delete(tmp);
+        res?;
+        Ok(packed)
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -344,7 +343,7 @@ pub unsafe extern "C" fn sift_compact_pack_tails(rel: *mut HostRel) -> c_int {
     }
 }
 
-pub(crate) unsafe fn sample_tail_peak(t: &CTail) {
+pub(crate) fn sample_tail_peak(t: &CTail) {
     if !t.resume.is_null() {
         let bytes = unsafe { sift_f2s3_tail_mcxt_bytes(t.cx, true) };
         let r = unsafe { &mut *t.resume };

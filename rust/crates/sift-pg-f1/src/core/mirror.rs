@@ -93,41 +93,37 @@ pub unsafe extern "C" fn sift_rs_mirror_validate(
     out_hdr: *mut MirrorHeaderC,
     out_bad_idx: *mut u32,
 ) -> i32 {
-    if blk.is_null() || room < MIRROR_HDR_SIZE {
-        return 0;
-    }
-    // SAFETY: caller guarantees `blk` has `room` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(blk, room) };
-    let h = read_hdr(raw);
-    if !out_hdr.is_null() {
-        // SAFETY: caller guarantees `out_hdr` is writable.
-        unsafe { *out_hdr = h };
-    }
-    if h.magic != MIRROR_MAGIC {
-        return 0;
-    }
-    let min_len = (MIRROR_HDR_SIZE as u64) + u64::from(h.nranges) * (MIRROR_RANGE_SIZE as u64);
-    if h.len > (room as u64) || h.len < min_len {
-        return -1;
-    }
-    let mut prev_end = 0u64;
-    for i in 0..h.nranges {
-        let r = read_range(raw, i);
-        let rlen = u64::from(r.len);
-        if r.len == 0
-            || u64::from(r.at) + rlen > h.len
-            || r.off + rlen > stream_size
-            || (i > 0 && r.off < prev_end)
-        {
-            if !out_bad_idx.is_null() {
-                // SAFETY: caller guarantees `out_bad_idx` is writable.
-                unsafe { *out_bad_idx = i };
-            }
-            return -2;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if blk.is_null() || room < MIRROR_HDR_SIZE {
+            return 0;
         }
-        prev_end = r.off + rlen;
+        let raw = slice::from_raw_parts(blk, room);
+        let h = read_hdr(raw);
+        sift_pg_base::guard::write_opt(out_hdr, h);
+        if h.magic != MIRROR_MAGIC {
+            return 0;
+        }
+        let min_len = (MIRROR_HDR_SIZE as u64) + u64::from(h.nranges) * (MIRROR_RANGE_SIZE as u64);
+        if h.len > (room as u64) || h.len < min_len {
+            return -1;
+        }
+        let mut prev_end = 0u64;
+        for i in 0..h.nranges {
+            let r = read_range(raw, i);
+            let rlen = u64::from(r.len);
+            if r.len == 0
+                || u64::from(r.at) + rlen > h.len
+                || r.off + rlen > stream_size
+                || (i > 0 && r.off < prev_end)
+            {
+                sift_pg_base::guard::write_opt(out_bad_idx, i);
+                return -2;
+            }
+            prev_end = r.off + rlen;
+        }
+        1
     }
-    1
 }
 
 /// Binary-searches the mirror block for a range covering `[off, off + len)`.
@@ -141,34 +137,34 @@ pub unsafe extern "C" fn sift_rs_mirror_find(
     len: usize,
     out_at: *mut usize,
 ) -> bool {
-    if blk.is_null() || out_at.is_null() {
-        return false;
-    }
-    // SAFETY: validated mirror block has at least `MIRROR_HDR_SIZE` bytes.
-    let hdr_bytes = unsafe { slice::from_raw_parts(blk, MIRROR_HDR_SIZE) };
-    let h = read_hdr(hdr_bytes);
-    let total = h.len as usize;
-    // SAFETY: validated mirror block has `h.len` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(blk, total) };
-    let mut lo = 0u32;
-    let mut hi = h.nranges;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let r = read_range(raw, mid);
-        if r.off + u64::from(r.len) <= off {
-            lo = mid + 1;
-        } else {
-            hi = mid;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if blk.is_null() || out_at.is_null() {
+            return false;
         }
+        let hdr_bytes = slice::from_raw_parts(blk, MIRROR_HDR_SIZE);
+        let h = read_hdr(hdr_bytes);
+        let total = h.len as usize;
+        let raw = slice::from_raw_parts(blk, total);
+        let mut lo = 0u32;
+        let mut hi = h.nranges;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let r = read_range(raw, mid);
+            if r.off + u64::from(r.len) <= off {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        if lo == h.nranges {
+            return false;
+        }
+        let r = read_range(raw, lo);
+        if r.off > off || off + (len as u64) > r.off + u64::from(r.len) {
+            return false;
+        }
+        *out_at = (r.at as usize) + ((off - r.off) as usize);
+        true
     }
-    if lo == h.nranges {
-        return false;
-    }
-    let r = read_range(raw, lo);
-    if r.off > off || off + (len as u64) > r.off + u64::from(r.len) {
-        return false;
-    }
-    // SAFETY: caller guarantees `out_at` is writable.
-    unsafe { *out_at = (r.at as usize) + ((off - r.off) as usize) };
-    true
 }

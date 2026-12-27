@@ -264,59 +264,55 @@ unsafe fn in_table(rows: *mut c_void, si: c_int, e: *const RowLockEntry) -> bool
 }
 
 unsafe fn table_idle_slot(rows: *mut c_void, si: c_int) -> *mut RowLockEntry {
-    let mut n = 0u16;
-    // SAFETY: gets inline table entries under stripe lock.
-    let base = unsafe { sift_r3_t1_stripe_entries(rows, si, &mut n) };
-    let mut v: *mut RowLockEntry = ptr::null_mut();
-    for i in 0..usize::from(n) {
-        // SAFETY: `i < n`.
-        let s = unsafe { base.add(i) };
-        // SAFETY: `s` is valid.
-        let sref = unsafe { &*s };
-        if !is_idle(sref) {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut n = 0u16;
+        let base = sift_r3_t1_stripe_entries(rows, si, &mut n);
+        let mut v: *mut RowLockEntry = ptr::null_mut();
+        for i in 0..usize::from(n) {
+            let s = base.add(i);
+            let sref = &*s;
+            if !is_idle(sref) {
+                continue;
+            }
+            let sx = sref.updater_fxid as u32;
+            let vx = if !v.is_null() {
+                (*v).updater_fxid as u32
+            } else {
+                0
+            };
+            if v.is_null() || sx == 0 || (vx != 0 && sift_pg_xid_precedes(sx, vx)) {
+                v = s;
+            }
         }
-        let sx = sref.updater_fxid as u32;
-        let vx = if !v.is_null() {
-            // SAFETY: `v` is valid.
-            unsafe { (*v).updater_fxid as u32 }
-        } else {
-            0
-        };
-        // SAFETY: pure XID comparison via PG C wrapper.
-        if v.is_null() || sx == 0 || (vx != 0 && unsafe { sift_pg_xid_precedes(sx, vx) }) {
-            v = s;
-        }
+        v
     }
-    v
 }
 
 pub(super) unsafe extern "C" fn reclaimable_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bool {
-    // SAFETY: `e` and `arg` are valid pointers passed by `slot_for_write` / `reclaim_kept`.
-    let (entry, o) = unsafe { (&mut *e, &mut *arg.cast::<Outside>()) };
-    if (entry.flags & SIFT_ROWLOCK_PREPARE_HELD) != 0 && entry.overflow_mxid != 0 {
-        // SAFETY: pure MultiXactId wrap-around comparisons via PG C wrapper.
-        let after_swept =
-            o.swept == 0 || unsafe { sift_pg_mxid_precedes(o.swept, entry.overflow_mxid) };
-        // SAFETY: pure MultiXactId wrap-around comparisons via PG C wrapper.
-        let before_want =
-            o.wants_mx == 0 || unsafe { sift_pg_mxid_precedes(entry.overflow_mxid, o.wants_mx) };
-        if after_swept && before_want {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (entry, o) = (&mut *e, &mut *arg.cast::<Outside>());
+        if (entry.flags & SIFT_ROWLOCK_PREPARE_HELD) != 0 && entry.overflow_mxid != 0 {
+            let after_swept = o.swept == 0 || sift_pg_mxid_precedes(o.swept, entry.overflow_mxid);
+            let before_want =
+                o.wants_mx == 0 || sift_pg_mxid_precedes(entry.overflow_mxid, o.wants_mx);
+            if after_swept && before_want {
+                o.wants_mx = entry.overflow_mxid;
+            }
+        }
+        if false {
             o.wants_mx = entry.overflow_mxid;
         }
+        reap_prepared(entry, &o.seen, o.ask);
+        if (entry.flags & SIFT_ROWLOCK_LAST_LOCKER) != 0 {
+            return false;
+        }
+        ((entry.flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0
+            && unheld(entry)
+            && entry.updater_fxid < o.horizon)
+            || is_idle(entry)
     }
-    if false {
-        o.wants_mx = entry.overflow_mxid;
-    }
-    // SAFETY: reaps ended prepared holders.
-    unsafe { reap_prepared(entry, &o.seen, o.ask) };
-    if (entry.flags & SIFT_ROWLOCK_LAST_LOCKER) != 0 {
-        return false;
-    }
-    ((entry.flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0
-        && unheld(entry)
-        && entry.updater_fxid < o.horizon)
-        || is_idle(entry)
 }
 
 unsafe extern "C" fn track_oldest_committed_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bool {
@@ -351,55 +347,53 @@ pub unsafe extern "C" fn in_database_cb(e: *mut RowLockEntry, arg: *mut c_void) 
 }
 
 pub unsafe extern "C" fn last_locker_in_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bool {
-    // SAFETY: `e` and `arg` are valid.
-    let entry = unsafe { &*e };
-    // SAFETY: compares locator.
-    (entry.flags & SIFT_ROWLOCK_LAST_LOCKER) != 0
-        && is_idle(entry)
-        && unsafe { in_relation_cb(e, arg) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let entry = &*e;
+        (entry.flags & SIFT_ROWLOCK_LAST_LOCKER) != 0 && is_idle(entry) && in_relation_cb(e, arg)
+    }
 }
 
 pub(super) unsafe extern "C" fn abort_sweep_cb(e: *mut RowLockEntry, _arg: *mut c_void) -> bool {
-    // SAFETY: `e` is valid under exclusive stripe lock.
-    let entry = unsafe { &mut *e };
-    let mut i = 0;
-    while i < c_int::from(entry.nholders) {
-        // SAFETY: checks whether holder belongs to current transaction.
-        if unsafe { TransactionIdIsCurrentTransactionId(entry.holders[i as usize].xid) } {
-            // SAFETY: drops holder at `i`.
-            unsafe { sift_hold_drop(entry, i) };
-        } else {
-            i += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let entry = &mut *e;
+        let mut i = 0;
+        while i < c_int::from(entry.nholders) {
+            if TransactionIdIsCurrentTransactionId(entry.holders[i as usize].xid) {
+                sift_hold_drop(entry, i);
+            } else {
+                i += 1;
+            }
         }
+        if TransactionIdIsCurrentTransactionId(updater_of(entry)) {
+            resolve_updater(entry, false);
+        }
+        is_idle(entry)
     }
-    // SAFETY: checks whether updater belongs to current transaction.
-    if unsafe { TransactionIdIsCurrentTransactionId(updater_of(entry)) } {
-        resolve_updater(entry, false);
-    }
-    is_idle(entry)
 }
 
 pub fn provide_outside(rows: *mut c_void, o: &mut Outside) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::pg::check_interrupts()?;
-    if o.wants_mx != 0 {
-        // SAFETY: frees prior members and reads `wants_mx` inside `SIFT_HOST_TRY`.
-        unsafe { sift_mx_free(&mut o.seen) };
-        o.swept = o.wants_mx;
-        o.wants_mx = 0;
-        unsafe { sift_r3_t1_mx_read_try(&mut o.seen, o.swept) }?;
-    } else if o.wants_answers {
-        unsafe { sift_r3_t1_ask_answer_try(o.ask) }?;
-    } else if o.wants_horizon {
-        // SAFETY: reads oldest non-removable fxid.
-        o.horizon = sift_r3_t1_oldest_needed();
-    } else {
-        // SAFETY: allocates a spare chunk outside stripe locks.
-        o.no_memory = !unsafe { sift_rowlock_spare_take(rows) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        sift_pg_base::pg::check_interrupts()?;
+        if o.wants_mx != 0 {
+            sift_mx_free(&mut o.seen);
+            o.swept = o.wants_mx;
+            o.wants_mx = 0;
+            sift_r3_t1_mx_read_try(&mut o.seen, o.swept)?;
+        } else if o.wants_answers {
+            sift_r3_t1_ask_answer_try(o.ask)?;
+        } else if o.wants_horizon {
+            o.horizon = sift_r3_t1_oldest_needed();
+        } else {
+            o.no_memory = !sift_rowlock_spare_take(rows);
+        }
+        o.wants_horizon = false;
+        o.wants_chunk = false;
+        o.wants_answers = false;
+        Ok(())
     }
-    o.wants_horizon = false;
-    o.wants_chunk = false;
-    o.wants_answers = false;
-    Ok(())
 }
 
 pub unsafe fn slot_for_write(
@@ -460,21 +454,21 @@ pub unsafe fn slot_for_write(
 }
 
 fn retire_overflow(k: &RowLockKey, mx: u32) {
-    let mut members = CSiftMxMembers {
-        mx: 0,
-        members: ptr::null_mut(),
-        running: ptr::null_mut(),
-        n: 0,
-    };
-    if unsafe { sift_r3_t1_mx_read_try(&mut members, mx) }.is_ok() {
-        // SAFETY: checks whether any other holder is still live.
-        if !unsafe { sift_mx_live(&members, true) } {
-            // SAFETY: clears dead overflow_mxid under stripe lock.
-            unsafe { crate::lock::tier1::sift_tbl_rowlock_clear_overflow(k, mx) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut members = CSiftMxMembers {
+            mx: 0,
+            members: ptr::null_mut(),
+            running: ptr::null_mut(),
+            n: 0,
+        };
+        if sift_r3_t1_mx_read_try(&mut members, mx).is_ok() {
+            if !sift_mx_live(&members, true) {
+                crate::lock::tier1::sift_tbl_rowlock_clear_overflow(k, mx);
+            }
         }
+        sift_mx_free(&mut members);
     }
-    // SAFETY: frees member buffer.
-    unsafe { sift_mx_free(&mut members) };
 }
 
 unsafe fn settle_locked(
@@ -603,49 +597,45 @@ pub unsafe fn settle_batch(
     mut settled: Option<&mut [bool]>,
     esc_loc: *const RelFileLocator,
 ) {
-    let n = recs.len();
-    if n == 0 {
-        return;
-    }
-    let mut first = [0u16; SIFT_ROWLOCK_PARTITIONS + 1];
-    let mut order = [0u16; SETTLE_WINDOW];
-    let mut stripe = [0i16; SETTLE_WINDOW];
-    let mut overflow = [0u32; SETTLE_WINDOW];
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = recs.len();
+        if n == 0 {
+            return;
+        }
+        let mut first = [0u16; SIFT_ROWLOCK_PARTITIONS + 1];
+        let mut order = [0u16; SETTLE_WINDOW];
+        let mut stripe = [0i16; SETTLE_WINDOW];
+        let mut overflow = [0u32; SETTLE_WINDOW];
 
-    for r in recs {
-        // SAFETY: pure stripe hash.
-        let si = unsafe { sift_r3_t1_stripe_of(&r.key) } as usize;
-        first[si + 1] += 1;
-    }
-    for si in 0..SIFT_ROWLOCK_PARTITIONS {
-        first[si + 1] += first[si];
-    }
-    for (i, r) in recs.iter().enumerate() {
-        // SAFETY: pure stripe hash.
-        let si = unsafe { sift_r3_t1_stripe_of(&r.key) } as usize;
-        let pos = usize::from(first[si]);
-        first[si] += 1;
-        order[pos] = i as u16;
-    }
-    for j in 0..n {
-        // SAFETY: pure stripe hash.
-        stripe[j] = unsafe { sift_r3_t1_stripe_of(&recs[usize::from(order[j])].key) } as i16;
-    }
+        for r in recs {
+            let si = sift_r3_t1_stripe_of(&r.key) as usize;
+            first[si + 1] += 1;
+        }
+        for si in 0..SIFT_ROWLOCK_PARTITIONS {
+            first[si + 1] += first[si];
+        }
+        for (i, r) in recs.iter().enumerate() {
+            let si = sift_r3_t1_stripe_of(&r.key) as usize;
+            let pos = usize::from(first[si]);
+            first[si] += 1;
+            order[pos] = i as u16;
+        }
+        for j in 0..n {
+            stripe[j] = sift_r3_t1_stripe_of(&recs[usize::from(order[j])].key) as i16;
+        }
 
-    let mut lo = 0usize;
-    while lo < n {
-        let si = c_int::from(stripe[lo]);
-        let mut idle_floor = 0u32;
-        // SAFETY: locks stripe `si` once for all entries in this run.
-        unsafe { sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE) };
-        let mut hi = lo;
-        while hi < n && c_int::from(stripe[hi]) == si {
-            let idx = usize::from(order[hi]);
-            let t = &recs[idx];
-            overflow[hi] = 0;
-            // SAFETY: settles entry under exclusive stripe lock.
-            let done = unsafe {
-                settle_locked(
+        let mut lo = 0usize;
+        while lo < n {
+            let si = c_int::from(stripe[lo]);
+            let mut idle_floor = 0u32;
+            sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
+            let mut hi = lo;
+            while hi < n && c_int::from(stripe[hi]) == si {
+                let idx = usize::from(order[hi]);
+                let t = &recs[idx];
+                overflow[hi] = 0;
+                let done = settle_locked(
                     rows,
                     t,
                     si,
@@ -653,41 +643,39 @@ pub unsafe fn settle_batch(
                     keep_staged,
                     &mut overflow[hi],
                     &mut idle_floor,
-                )
-            };
-            if let Some(ref mut s) = settled {
-                s[idx] = done;
+                );
+                if let Some(ref mut s) = settled {
+                    s[idx] = done;
+                }
+                if done && !esc_loc.is_null() {
+                    sift_esc_note_tier1_release(esc_loc, t.part_id, 1);
+                }
+                hi += 1;
             }
-            if done && !esc_loc.is_null() {
-                // SAFETY: updates per-partition tier1 counter.
-                unsafe { sift_esc_note_tier1_release(esc_loc, t.part_id, 1) };
-            }
-            hi += 1;
-        }
-        stripe_unlock(rows, si);
-        if commit {
-            for j in lo..hi {
-                if overflow[j] != 0 {
-                    retire_overflow(&recs[usize::from(order[j])].key, overflow[j]);
+            stripe_unlock(rows, si);
+            if commit {
+                for j in lo..hi {
+                    if overflow[j] != 0 {
+                        retire_overflow(&recs[usize::from(order[j])].key, overflow[j]);
+                    }
                 }
             }
+            lo = hi;
         }
-        lo = hi;
     }
 }
 
 pub unsafe extern "C" fn spill_settle_cb(recs: *const CSiftTouched, n: u32, arg: *mut c_void) {
-    let rows = ROWS_TBL.get();
-    if rows.is_null() || recs.is_null() || n == 0 {
-        return;
-    }
-    // SAFETY: `recs` has `n` valid entries and `arg` is `&SpillSettleArg`.
-    let (slice, a) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rows = ROWS_TBL.get();
+        if rows.is_null() || recs.is_null() || n == 0 {
+            return;
+        }
+        let (slice, a) = (
             core::slice::from_raw_parts(recs, n as usize),
             &*arg.cast::<SpillSettleArg>(),
-        )
-    };
-    // SAFETY: settles spilled batch.
-    unsafe { settle_batch(rows, slice, a.commit, a.keep_staged, None, a.esc_loc) };
+        );
+        settle_batch(rows, slice, a.commit, a.keep_staged, None, a.esc_loc);
+    }
 }

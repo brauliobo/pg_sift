@@ -140,48 +140,42 @@ pub unsafe fn sift_rs_maint_inputs(
     n: c_int,
     out: *mut CSiftMaintInputs,
 ) -> Result<(), SiftError> {
-    let n_u = n.max(0) as usize;
-    // SAFETY: `segs` holds `n_u` entries.
-    let sl = unsafe { opt_slice(segs, n_u) };
-    // SAFETY: allocates `gens` in `CurrentMemoryContext`.
-    let gens_ptr =
-        unsafe { pg_alloc(ptr::null_mut(), n_u.max(1) * size_of::<u64>(), false)? }.cast::<u64>();
-    let mut release_vec: Vec<CSiftExtent> = Vec::new();
-    let mut total_bytes = 0u64;
-    for (i, seg) in sl.iter().enumerate() {
-        let mut ext_p = ptr::null();
-        let k: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-            // SAFETY: reads immutable segment extents.
-            unsafe { sift_maint_host_imm_extents_try(index, seg, &mut ext_p, output, eb) }
-        })?;
-        // SAFETY: `ext_p` holds `k` extents.
-        let exts = unsafe { opt_slice(ext_p, k.max(0) as usize) };
-        release_vec.extend_from_slice(exts);
-        // SAFETY: `i < n_u`.
-        unsafe { *gens_ptr.add(i) = seg.generation };
-        total_bytes = total_bytes.saturating_add(seg.bytes);
-    }
-    // SAFETY: allocates `release` array in `CurrentMemoryContext`.
-    let rel_ptr = unsafe {
-        pg_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n_u = n.max(0) as usize;
+        let sl = opt_slice(segs, n_u);
+        let gens_ptr =
+            pg_alloc(ptr::null_mut(), n_u.max(1) * size_of::<u64>(), false)?.cast::<u64>();
+        let mut release_vec: Vec<CSiftExtent> = Vec::new();
+        let mut total_bytes = 0u64;
+        for (i, seg) in sl.iter().enumerate() {
+            let mut ext_p = ptr::null();
+            let k: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
+                sift_maint_host_imm_extents_try(index, seg, &mut ext_p, output, eb)
+            })?;
+            let exts = opt_slice(ext_p, k.max(0) as usize);
+            release_vec.extend_from_slice(exts);
+            *gens_ptr.add(i) = seg.generation;
+            total_bytes = total_bytes.saturating_add(seg.bytes);
+        }
+        let rel_ptr = pg_alloc(
             ptr::null_mut(),
             release_vec.len().max(1) * size_of::<CSiftExtent>(),
             false,
         )?
+        .cast::<CSiftExtent>();
+        sift_pg_base::guard::write_slice(rel_ptr, release_vec.as_ref());
+        if let Some(o) = out.as_mut() {
+            *o = CSiftMaintInputs {
+                gens: gens_ptr,
+                release: rel_ptr,
+                nrelease: release_vec.len() as c_int,
+                _pad: 0,
+                bytes: total_bytes,
+            };
+        }
+        Ok(())
     }
-    .cast::<CSiftExtent>();
-    unsafe { sift_pg_base::guard::write_slice(rel_ptr, release_vec.as_ref()) };
-    // SAFETY: `out` is writable.
-    if let Some(o) = unsafe { out.as_mut() } {
-        *o = CSiftMaintInputs {
-            gens: gens_ptr,
-            release: rel_ptr,
-            nrelease: release_vec.len() as c_int,
-            _pad: 0,
-            bytes: total_bytes,
-        };
-    }
-    Ok(())
 }
 
 unsafe fn promote_sealed_inner(
@@ -190,23 +184,22 @@ unsafe fn promote_sealed_inner(
     propagate: bool,
     limit: c_int,
 ) -> Result<c_int, SiftError> {
-    let mut n = 0;
-    while n < limit {
-        let mut busy = 0u64;
-        let res = sift_pg_base::guard::host_out(SIFT_STEP_IDLE, |output, eb| {
-            // SAFETY: invokes `ops->promote_next`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut n = 0;
+        while n < limit {
+            let mut busy = 0u64;
+            let res = sift_pg_base::guard::host_out(SIFT_STEP_IDLE, |output, eb| {
                 sift_maint_host_promote_next_try(ops, index, propagate, &mut busy, output, eb)
+            })?;
+            if res != SIFT_STEP_DONE {
+                break;
             }
-        })?;
-        if res != SIFT_STEP_DONE {
-            break;
+            n += 1;
+            host_result!(sift_maint_host_check_interrupts_try())?;
         }
-        n += 1;
-        // SAFETY: checks interrupts.
-        unsafe { host_result!(sift_maint_host_check_interrupts_try()) }?;
+        Ok(n)
     }
-    Ok(n)
 }
 
 /// Directory snapshot summary fetched from the host.
@@ -238,54 +231,48 @@ unsafe fn with_step_lock_progress<R>(
     phase: *const c_char,
     f: impl FnOnce() -> Result<R, SiftError>,
 ) -> Result<Option<R>, SiftError> {
-    // SAFETY: reads `ops->step_lock`.
-    let mode = unsafe { sift_maint_host_step_lock_mode(ops) };
-    let got = sift_pg_base::guard::host_out(false, |output, eb| {
-        // SAFETY: acquires maintenance lock.
-        unsafe { sift_maint_host_lock_try(index, wait, mode, output, eb) }
-    })?;
-    if !got {
-        return Ok(None);
-    }
-    // SAFETY: pushes errctx.
-    unsafe { sift_maint_host_errctx_push(errctx_buf, index) };
-    let mut began = false;
-    let res = (|| -> Result<R, SiftError> {
-        unsafe {
-            // SAFETY: starts progress reporting for `job` / `phase`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mode = sift_maint_host_step_lock_mode(ops);
+        let got = sift_pg_base::guard::host_out(false, |output, eb| {
+            sift_maint_host_lock_try(index, wait, mode, output, eb)
+        })?;
+        if !got {
+            return Ok(None);
+        }
+        sift_maint_host_errctx_push(errctx_buf, index);
+        let mut began = false;
+        let res = (|| -> Result<R, SiftError> {
             sift_pg_base::host_result!(sift_maint_host_progress_begin_try(
                 index, job, phase, &mut began
-            ))
-        }?;
-        f()
-    })();
-    // SAFETY: always releases progress, errctx, and lock.
-    unsafe {
+            ))?;
+            f()
+        })();
+
         sift_maint_host_progress_end(began);
         sift_maint_host_errctx_pop(errctx_buf);
         sift_maint_host_page_unlock(index, mode);
+
+        res.map(Some)
     }
-    res.map(Some)
 }
 
 unsafe fn make_room_locked_inner(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
 ) -> Result<bool, SiftError> {
-    loop {
-        // SAFETY: reads directory snapshot summary.
-        let snap = unsafe { read_dir_snap_info(index)? };
-        if snap.nsegs < snap.room {
-            return Ok(true);
-        }
-        let mut busy = 0u64;
-        let mut r = sift_pg_base::guard::host_out(SIFT_STEP_IDLE, |output, eb| {
-            // SAFETY: attempts promotion first.
-            unsafe { sift_maint_host_promote_next_try(ops, index, false, &mut busy, output, eb) }
-        })?;
-        if r == SIFT_STEP_IDLE {
-            // SAFETY: falls back to merge step.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        loop {
+            let snap = read_dir_snap_info(index)?;
+            if snap.nsegs < snap.room {
+                return Ok(true);
+            }
+            let mut busy = 0u64;
+            let mut r = sift_pg_base::guard::host_out(SIFT_STEP_IDLE, |output, eb| {
+                sift_maint_host_promote_next_try(ops, index, false, &mut busy, output, eb)
+            })?;
+            if r == SIFT_STEP_IDLE {
                 host_result!(sift_maint_host_merge_next_try(
                     ops,
                     index,
@@ -294,19 +281,17 @@ unsafe fn make_room_locked_inner(
                     false,
                     &mut busy,
                     &mut r
-                ))
-            }?;
-        }
-        match eval_make_room_step(r, busy) {
-            MakeRoomAction::WaitClaim(sgen) => {
-                // SAFETY: waits for concurrent claim holder.
-                unsafe { host_result!(sift_maint_host_wait_claim_try(index, sgen)) }?;
+                ))?;
             }
-            MakeRoomAction::Continue => {
-                // SAFETY: checks interrupts.
-                unsafe { host_result!(sift_maint_host_check_interrupts_try()) }?;
+            match eval_make_room_step(r, busy) {
+                MakeRoomAction::WaitClaim(sgen) => {
+                    host_result!(sift_maint_host_wait_claim_try(index, sgen))?;
+                }
+                MakeRoomAction::Continue => {
+                    host_result!(sift_maint_host_check_interrupts_try())?;
+                }
+                MakeRoomAction::Stop => return Ok(false),
             }
-            MakeRoomAction::Stop => return Ok(false),
         }
     }
 }
@@ -320,21 +305,20 @@ pub unsafe fn sift_rs_mops_promote_locked(
     propagate: bool,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    if seal_active {
-        // SAFETY: frees directory entries before sealing active write buffer.
-        let _ = unsafe { make_room_locked_inner(ops, index)? };
-        let _sgen = sift_pg_base::guard::host_out(0u64, |output, eb| {
-            // SAFETY: invokes `ops->seal(index, true)`.
-            unsafe { sift_maint_host_seal_try(ops, index, true, output, eb) }
-        })?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if seal_active {
+            let _ = make_room_locked_inner(ops, index)?;
+            let _sgen = sift_pg_base::guard::host_out(0u64, |output, eb| {
+                sift_maint_host_seal_try(ops, index, true, output, eb)
+            })?;
+        }
+        let n = promote_sealed_inner(ops, index, propagate, i32::MAX)?;
+        if let Some(o) = out.as_mut() {
+            *o = n;
+        }
+        Ok(())
     }
-    // SAFETY: promotes all sealed write buffers.
-    let n = unsafe { promote_sealed_inner(ops, index, propagate, i32::MAX)? };
-    // SAFETY: `out` is writable.
-    if let Some(o) = unsafe { out.as_mut() } {
-        *o = n;
-    }
-    Ok(())
 }
 
 /// # Safety
@@ -347,9 +331,9 @@ pub unsafe fn sift_rs_mops_promote(
     errctx_buf: *mut c_void,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: acquires maintenance lock and runs bounded promotion under progress.
-    let n = unsafe {
-        with_step_lock_progress(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = with_step_lock_progress(
             ops,
             index,
             wait,
@@ -358,13 +342,12 @@ pub unsafe fn sift_rs_mops_promote(
             c"promote".as_ptr(),
             || promote_sealed_inner(ops, index, false, limit),
         )?
+        .unwrap_or(0);
+        if let Some(o) = out.as_mut() {
+            *o = n;
+        }
+        Ok(())
     }
-    .unwrap_or(0);
-    // SAFETY: `out` is writable.
-    if let Some(o) = unsafe { out.as_mut() } {
-        *o = n;
-    }
-    Ok(())
 }
 
 /// # Safety
@@ -375,40 +358,34 @@ pub unsafe fn sift_rs_mops_make_room(
     errctx_buf: *mut c_void,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: publishes pending bulk load for index heap.
-    unsafe { sift_maint_host_bulk_load_publish(index) };
-    // SAFETY: reads directory snapshot summary.
-    let snap = unsafe { read_dir_snap_info(index)? };
-    let mut made = false;
-    if !snap.in_bo {
-        let start = sift_maint_host_now_us();
-        // SAFETY: reads `ops->step_lock`.
-        let mode = unsafe { sift_maint_host_step_lock_mode(ops) };
-        let _got = sift_pg_base::guard::host_out(false, |output, eb| {
-            // SAFETY: acquires maintenance lock waiting.
-            unsafe { sift_maint_host_lock_try(index, true, mode, output, eb) }
-        })?;
-        // SAFETY: records wait time and pushes errctx.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_maint_host_bulk_load_publish(index);
+        let snap = read_dir_snap_info(index)?;
+        let mut made = false;
+        if !snap.in_bo {
+            let start = sift_maint_host_now_us();
+            let mode = sift_maint_host_step_lock_mode(ops);
+            let _got = sift_pg_base::guard::host_out(false, |output, eb| {
+                sift_maint_host_lock_try(index, true, mode, output, eb)
+            })?;
+
             sift_maint_host_note_wait_done(start);
             sift_maint_host_errctx_push(errctx_buf, index);
-        }
-        // SAFETY: promotes and merges until room is available.
-        let res = unsafe { make_room_locked_inner(ops, index) };
-        // SAFETY: pops errctx and unlocks.
-        unsafe {
+
+            let res = make_room_locked_inner(ops, index);
+
             sift_maint_host_errctx_pop(errctx_buf);
             sift_maint_host_page_unlock(index, mode);
+
+            made = res?;
+            host_result!(sift_maint_host_log_stall_try(index, start))?;
         }
-        made = res?;
-        // SAFETY: logs stall duration.
-        unsafe { host_result!(sift_maint_host_log_stall_try(index, start)) }?;
+        if let Some(o) = out.as_mut() {
+            *o = made;
+        }
+        Ok(())
     }
-    // SAFETY: `out` is writable.
-    if let Some(o) = unsafe { out.as_mut() } {
-        *o = made;
-    }
-    Ok(())
 }
 
 /// # Safety
@@ -420,9 +397,9 @@ pub unsafe fn sift_rs_mops_merge_step(
     errctx_buf: *mut c_void,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: acquires maintenance lock and runs one background merge step.
-    let r = unsafe {
-        with_step_lock_progress(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = with_step_lock_progress(
             ops,
             index,
             wait,
@@ -432,7 +409,6 @@ pub unsafe fn sift_rs_mops_merge_step(
             || {
                 let (_busy, step) =
                     sift_pg_base::guard::host_out((0u64, SIFT_STEP_IDLE), |(busy, step), eb| {
-                        // SAFETY: runs one background merge step.
                         sift_maint_host_merge_next_try(
                             ops,
                             index,
@@ -446,13 +422,12 @@ pub unsafe fn sift_rs_mops_merge_step(
                     })?;
                 Ok(step)
             },
-        )?
-    };
-    // SAFETY: `out` is writable.
-    if let Some(o) = unsafe { out.as_mut() } {
-        *o = r == Some(SIFT_STEP_DONE);
+        )?;
+        if let Some(o) = out.as_mut() {
+            *o = r == Some(SIFT_STEP_DONE);
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -464,34 +439,28 @@ pub unsafe fn sift_rs_mops_after_seal(
     allow_self_promote: bool,
     errctx_buf: *mut c_void,
 ) -> Result<(), SiftError> {
-    let threshold = self_promote_threshold(allow_self_promote);
-    if do_seal {
-        // SAFETY: reads directory snapshot summary.
-        let snap = unsafe { read_dir_snap_info(index)? };
-        if snap.nsegs >= snap.room {
-            let mut made = false;
-            // SAFETY: makes room in directory.
-            unsafe { sift_rs_mops_make_room(ops, index, errctx_buf, &mut made) }?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let threshold = self_promote_threshold(allow_self_promote);
+        if do_seal {
+            let snap = read_dir_snap_info(index)?;
+            if snap.nsegs >= snap.room {
+                let mut made = false;
+                sift_rs_mops_make_room(ops, index, errctx_buf, &mut made)?;
+            }
+            let sgen = sift_pg_base::guard::host_out(0u64, |output, eb| {
+                sift_maint_host_seal_try(ops, index, false, output, eb)
+            })?;
+            if sgen == 0 {
+                return Ok(());
+            }
+            host_result!(sift_maint_host_async_request_try(ops, index))?;
         }
-        let sgen = sift_pg_base::guard::host_out(0u64, |output, eb| {
-            // SAFETY: seals active write buffer.
-            unsafe { sift_maint_host_seal_try(ops, index, false, output, eb) }
-        })?;
-        if sgen == 0 {
-            return Ok(());
-        }
-        // SAFETY: requests async worker when enabled.
-        unsafe { host_result!(sift_maint_host_async_request_try(ops, index)) }?;
-    }
-    // SAFETY: reads directory snapshot summary for self-promote check.
-    let snap2 = unsafe { read_dir_snap_info(index)? };
-    // SAFETY: checks if bulk load is pending.
-    let bulk_pend = unsafe { sift_maint_host_bulk_load_pending(index) };
-    if should_self_promote(snap2.nsealed, threshold, snap2.in_bo, bulk_pend) {
-        let mut promoted = 0;
-        {
-            // SAFETY: self-promotes one sealed segment.
-            unsafe {
+        let snap2 = read_dir_snap_info(index)?;
+        let bulk_pend = sift_maint_host_bulk_load_pending(index);
+        if should_self_promote(snap2.nsealed, threshold, snap2.in_bo, bulk_pend) {
+            let mut promoted = 0;
+            {
                 sift_rs_mops_promote(
                     ops,
                     index,
@@ -500,10 +469,10 @@ pub unsafe fn sift_rs_mops_after_seal(
                     errctx_buf,
                     &mut promoted,
                 )
-            }
-        }?;
+            }?;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -515,142 +484,112 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
     promoted_out: *mut c_int,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    let start = sift_maint_host_now_us();
-    // SAFETY: reads `ops->step_lock`.
-    let mode = unsafe { sift_maint_host_step_lock_mode(ops) };
-    let got = sift_pg_base::guard::host_out(false, |output, eb| {
-        // SAFETY: tries non-blocking maintenance lock.
-        unsafe { sift_maint_host_lock_try(index, false, mode, output, eb) }
-    })?;
-    if !got {
-        // SAFETY: `out` is writable.
-        if let Some(o) = unsafe { out.as_mut() } {
-            *o = -1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let start = sift_maint_host_now_us();
+        let mode = sift_maint_host_step_lock_mode(ops);
+        let got = sift_pg_base::guard::host_out(false, |output, eb| {
+            sift_maint_host_lock_try(index, false, mode, output, eb)
+        })?;
+        if !got {
+            if let Some(o) = out.as_mut() {
+                *o = -1;
+            }
+            return Ok(());
         }
-        return Ok(());
-    }
-    // SAFETY: pushes errctx.
-    unsafe { sift_maint_host_errctx_push(errctx_buf, index) };
-    let mut why = ptr::null();
-    let mut all = true;
-    let due_res = unsafe {
-        // SAFETY: checks `ops->rewrite_due` and `ops->rewrite_all`.
-        sift_pg_base::host_result!(sift_maint_host_rewrite_due_try(
+        sift_maint_host_errctx_push(errctx_buf, index);
+        let mut why = ptr::null();
+        let mut all = true;
+        let due_res = sift_pg_base::host_result!(sift_maint_host_rewrite_due_try(
             ops, index, &mut why, &mut all
-        ))
-    };
-    if due_res.is_err() || why.is_null() {
-        // SAFETY: pops errctx and unlocks.
-        unsafe {
+        ));
+        if due_res.is_err() || why.is_null() {
             sift_maint_host_errctx_pop(errctx_buf);
             sift_maint_host_page_unlock(index, mode);
+
+            due_res?;
+            if let Some(o) = out.as_mut() {
+                *o = -1;
+            }
+            return Ok(());
         }
-        due_res?;
-        // SAFETY: `out` is writable.
-        if let Some(o) = unsafe { out.as_mut() } {
-            *o = -1;
-        }
-        return Ok(());
-    }
-    let mut began = false;
-    let mut locked = true;
-    let mut n = 0i32;
-    let run_res = (|| -> Result<(), SiftError> {
-        // SAFETY: begins rewrite progress in promote phase.
-        unsafe {
+        let mut began = false;
+        let mut locked = true;
+        let mut n = 0i32;
+        let run_res = (|| -> Result<(), SiftError> {
             host_result!(sift_maint_host_progress_begin_try(
                 index,
                 SIFT_JOB_REWRITE,
                 c"promote".as_ptr(),
                 &mut began
-            ))
-        }?;
-        let mut sealed = 0;
-        // SAFETY: seals active buffer and promotes all sealed segments.
-        unsafe { sift_rs_mops_promote_locked(ops, index, true, true, &mut sealed) }?;
-        // SAFETY: writes `promoted_out` if non-null.
-        if let Some(po) = unsafe { promoted_out.as_mut() } {
-            *po = sealed;
-        }
-        let mut dummy = false;
-        // SAFETY: updates progress phase to merge.
-        unsafe {
+            ))?;
+            let mut sealed = 0;
+            sift_rs_mops_promote_locked(ops, index, true, true, &mut sealed)?;
+            if let Some(po) = promoted_out.as_mut() {
+                *po = sealed;
+            }
+            let mut dummy = false;
+
             host_result!(sift_maint_host_progress_begin_try(
                 index,
                 -1,
                 c"merge".as_ptr(),
                 &mut dummy
-            ))
-        }?;
-        loop {
-            let mut busy = 0u64;
-            let mut r = SIFT_STEP_IDLE;
-            let goal = if all {
-                SIFT_GOAL_REWRITE
-            } else {
-                SIFT_GOAL_ANY
-            };
-            let step_res = unsafe {
-                // SAFETY: runs one rewrite merge step.
-                sift_pg_base::host_result!(sift_maint_host_merge_next_try(
+            ))?;
+            loop {
+                let mut busy = 0u64;
+                let mut r = SIFT_STEP_IDLE;
+                let goal = if all {
+                    SIFT_GOAL_REWRITE
+                } else {
+                    SIFT_GOAL_ANY
+                };
+                let step_res = sift_pg_base::host_result!(sift_maint_host_merge_next_try(
                     ops, index, false, goal, true, &mut busy, &mut r
-                ))
-            };
-            // SAFETY: releases errctx and lock between steps.
-            unsafe {
+                ));
+
                 sift_maint_host_errctx_pop(errctx_buf);
                 sift_maint_host_page_unlock(index, mode);
+
+                locked = false;
+                step_res?;
+                if r != SIFT_STEP_DONE {
+                    break;
+                }
+                n += 1;
+                host_result!(sift_maint_host_check_interrupts_try())?;
+                if n >= SIFT_DIR_POLICY_MAX {
+                    break;
+                }
+                let _g2 = sift_pg_base::guard::host_out(false, |output, eb| {
+                    sift_maint_host_lock_try(index, true, mode, output, eb)
+                })?;
+                sift_maint_host_errctx_push(errctx_buf, index);
+                locked = true;
             }
-            locked = false;
-            step_res?;
-            if r != SIFT_STEP_DONE {
-                break;
-            }
-            n += 1;
-            // SAFETY: checks interrupts.
-            unsafe { host_result!(sift_maint_host_check_interrupts_try()) }?;
-            if n >= SIFT_DIR_POLICY_MAX {
-                break;
-            }
-            let _g2 = sift_pg_base::guard::host_out(false, |output, eb| {
-                // SAFETY: re-acquires maintenance lock.
-                unsafe { sift_maint_host_lock_try(index, true, mode, output, eb) }
-            })?;
-            // SAFETY: re-pushes errctx.
-            unsafe { sift_maint_host_errctx_push(errctx_buf, index) };
-            locked = true;
-        }
-        if n > 0 {
-            let mut dummy = false;
-            // SAFETY: updates progress phase to space.
-            unsafe {
+            if n > 0 {
+                let mut dummy = false;
+
                 host_result!(sift_maint_host_progress_begin_try(
                     index,
                     -1,
                     c"space".as_ptr(),
                     &mut dummy
-                ))
-            }?;
-            // SAFETY: cuts free end after rewrite.
-            unsafe { host_result!(sift_maint_host_cut_free_end_try(ops, index, true)) }?;
-        }
-        Ok(())
-    })();
-    if locked {
-        // SAFETY: cleans up lock/errctx on error exit.
-        unsafe {
+                ))?;
+                host_result!(sift_maint_host_cut_free_end_try(ops, index, true))?;
+            }
+            Ok(())
+        })();
+        if locked {
             sift_maint_host_errctx_pop(errctx_buf);
             sift_maint_host_page_unlock(index, mode);
         }
+        sift_maint_host_progress_end(began);
+        run_res?;
+        host_result!(sift_maint_host_log_rewrite_try(index, all, why, start))?;
+        if let Some(o) = out.as_mut() {
+            *o = n;
+        }
+        Ok(())
     }
-    // SAFETY: ends progress reporting.
-    unsafe { sift_maint_host_progress_end(began) };
-    run_res?;
-    // SAFETY: logs maintenance rewrite completion.
-    unsafe { host_result!(sift_maint_host_log_rewrite_try(index, all, why, start)) }?;
-    // SAFETY: `out` is writable.
-    if let Some(o) = unsafe { out.as_mut() } {
-        *o = n;
-    }
-    Ok(())
 }

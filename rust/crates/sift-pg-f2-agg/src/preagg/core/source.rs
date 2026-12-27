@@ -418,12 +418,8 @@ pub(crate) unsafe fn stored_can_open_inner(
         if sp.is_null() || (group_leaf >= 0 && (*sp).group_leaf != group_leaf) {
             return false;
         }
-        if !binding_out.is_null() {
-            *binding_out = b;
-        }
-        if !spec_out.is_null() {
-            *spec_out = sp;
-        }
+        sift_pg_base::guard::write_opt(binding_out, b);
+        sift_pg_base::guard::write_opt(spec_out, sp);
         true
     }
 }

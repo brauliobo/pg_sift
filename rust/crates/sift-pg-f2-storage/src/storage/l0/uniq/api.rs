@@ -124,9 +124,7 @@ pub unsafe extern "C" fn sift_f2_unique_build_add(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_unique_build_end(u: *mut c_void, partial: bool) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        pg_result(ptr::null_mut(), || sift_r3_f2_unique_build_end(u, partial));
-    }
+    unsafe { pg_result(ptr::null_mut(), || sift_r3_f2_unique_build_end(u, partial)) };
 }
 
 /// # Safety

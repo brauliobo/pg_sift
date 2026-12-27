@@ -109,7 +109,7 @@ pub(super) const STATUS_TYPES: [u32; ST_NCOLS + 1] = [
 ];
 
 #[inline]
-pub(crate) unsafe fn sift_sql_host_get_am_name(amoid: u32) -> *const c_char {
+pub(crate) fn sift_sql_host_get_am_name(amoid: u32) -> *const c_char {
     unsafe {
         ((super::pg_syms::get_am_name((i64::from(amoid)) as u32) as usize as u64) as usize
             as *mut c_void)
@@ -129,7 +129,7 @@ pub(crate) fn sift_sql_host_shrink_block_name(why: c_int) -> *const c_char {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_sql_host_recovery_in_progress() -> bool {
+pub(crate) fn sift_sql_host_recovery_in_progress() -> bool {
     unsafe { sift_r3_host_recovery_in_progress() }
 }
 
@@ -167,9 +167,7 @@ pub(crate) unsafe fn sift_sql_host_api_open(
 
 #[inline]
 pub(crate) unsafe fn sift_sql_host_api_close(r: *mut CApiRel, lock: c_int) {
-    unsafe {
-        super::leaf_q_sql::sql_api_close(r.cast(), i64::from(lock));
-    }
+    unsafe { super::leaf_q_sql::sql_api_close(r.cast(), i64::from(lock)) };
 }
 
 pub(crate) unsafe fn sift_sql_host_resolve_format(
@@ -239,8 +237,10 @@ pub(crate) unsafe fn sift_sql_host_percent_datum(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut buf: [c_char; 64] = [0; 64];
-    unsafe { sift_rs_api_percent_str(part, whole, buf.as_mut_ptr(), buf.len()) };
-    unsafe { cstr_to_datum_datum_numeric_in(buf.as_ptr(), &mut *(out), err) }
+    unsafe {
+        sift_rs_api_percent_str(part, whole, buf.as_mut_ptr(), buf.len());
+        cstr_to_datum_datum_numeric_in(buf.as_ptr(), &mut *(out), err)
+    }
 }
 
 pub(crate) unsafe fn sift_sql_host_ratio_datum(
@@ -250,8 +250,10 @@ pub(crate) unsafe fn sift_sql_host_ratio_datum(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut buf: [c_char; 64] = [0; 64];
-    unsafe { sift_rs_api_ratio_str(num, den, buf.as_mut_ptr(), buf.len()) };
-    unsafe { cstr_to_datum_datum_numeric_in(buf.as_ptr(), &mut *(out), err) }
+    unsafe {
+        sift_rs_api_ratio_str(num, den, buf.as_mut_ptr(), buf.len());
+        cstr_to_datum_datum_numeric_in(buf.as_ptr(), &mut *(out), err)
+    }
 }
 
 pub(crate) unsafe fn sift_sql_host_parts_run(
@@ -357,9 +359,7 @@ pub(crate) unsafe fn sift_sql_host_derived_maintain(
 
 #[inline]
 pub(crate) unsafe fn sift_sql_host_now_and_wal(now_out: *mut i64, wal_out: *mut u64) {
-    unsafe {
-        super::leaf_q_sql::sql_now_and_wal(now_out.cast(), wal_out.cast());
-    }
+    unsafe { super::leaf_q_sql::sql_now_and_wal(now_out.cast(), wal_out.cast()) };
 }
 
 #[repr(C)]
@@ -372,7 +372,7 @@ struct CNoteMaintObs {
     res: *const CMaintainResult,
 }
 
-pub(crate) unsafe fn sift_sql_host_note_maintain_obs(
+pub(crate) fn sift_sql_host_note_maintain_obs(
     relid: u32,
     start_ts: i64,
     wal_delta: u64,
@@ -388,9 +388,7 @@ pub(crate) unsafe fn sift_sql_host_note_maintain_obs(
         duration_ms,
         res,
     };
-    unsafe {
-        super::leaf_q_sql::sql_note_maint_obs((&raw const args).cast());
-    }
+    unsafe { super::leaf_q_sql::sql_note_maint_obs((&raw const args).cast()) };
 }
 
 pub(crate) unsafe fn sift_sql_host_may_inspect(
@@ -432,9 +430,7 @@ pub(crate) unsafe fn sift_sql_host_try_open_listed(
 
 #[inline]
 pub(crate) unsafe fn sift_sql_host_relation_close_share(rel: *mut HostRel) {
-    unsafe {
-        super::leaf_q_sql::sql_rel_close_share(rel.cast());
-    }
+    unsafe { super::leaf_q_sql::sql_rel_close_share(rel.cast()) };
 }
 
 pub(crate) unsafe fn sift_sql_host_status_peek_and_ops(
@@ -626,16 +622,12 @@ pub(crate) unsafe fn sift_sql_host_scratch_create(
 
 #[inline]
 pub(crate) unsafe fn sift_sql_host_scratch_reset(cx: *mut sift_abi::HostMemCtx) {
-    unsafe {
-        super::leaf_q::mcxt_reset(cx);
-    }
+    unsafe { super::leaf_q::mcxt_reset(cx) };
 }
 
 #[inline]
 pub(crate) unsafe fn sift_sql_host_scratch_delete(cx: *mut sift_abi::HostMemCtx) {
-    unsafe {
-        super::leaf_q::mcxt_delete(cx);
-    }
+    unsafe { super::leaf_q::mcxt_delete(cx) };
 }
 
 pub(crate) unsafe fn sift_sql_host_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus {

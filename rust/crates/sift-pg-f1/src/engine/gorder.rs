@@ -320,46 +320,48 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
     out_w: *mut GWalkWinnersOut,
     out_ok: *mut bool,
 ) -> Result<(), SiftError> {
-    let (sp, cb) = unsafe { (&*spec, &*cbs) };
-    let m: *mut SiftOrdMergeC = host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_rs_ordm_open_from(
-            ptr::null_mut(),
-            sp.colsource,
-            sp.leaf,
-            sp.rows as c_int,
-            sp.desc,
-            sp.nulls_first,
-            sp.collid,
-            sp.bound,
-            sp.cx,
-            output,
-            err,
-        )
-    })?;
-    if m.is_null() {
-        unsafe { *out_ok = false };
-        return Ok(());
-    }
-    let grouped = unsafe { sift_ordm_group(m) };
-    let mut has_quals = false;
-    let mut uquals = false;
-    let nucol: c_int = host_out(sp.nucol, |output, eb| unsafe {
-        (cb.prepare_quals)(host, grouped, &mut has_quals, &mut uquals, output, eb)
-    })?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sp, cb) = (&*spec, &*cbs);
+        let m: *mut SiftOrdMergeC = host_out(ptr::null_mut(), |output, err| {
+            sift_rs_ordm_open_from(
+                ptr::null_mut(),
+                sp.colsource,
+                sp.leaf,
+                sp.rows as c_int,
+                sp.desc,
+                sp.nulls_first,
+                sp.collid,
+                sp.bound,
+                sp.cx,
+                output,
+                err,
+            )
+        })?;
+        if m.is_null() {
+            *out_ok = false;
+            return Ok(());
+        }
+        let grouped = sift_ordm_group(m);
+        let mut has_quals = false;
+        let mut uquals = false;
+        let nucol: c_int = host_out(sp.nucol, |output, eb| {
+            (cb.prepare_quals)(host, grouped, &mut has_quals, &mut uquals, output, eb)
+        })?;
 
-    let mut cur = CursorState {
-        m,
-        budget: sp.budget,
-        fetches: u64::MAX,
-        is_text: sp.is_text,
-        examined: 0,
-        fetched: 0,
-        over: false,
-    };
+        let mut cur = CursorState {
+            m,
+            budget: sp.budget,
+            fetches: u64::MAX,
+            is_text: sp.is_text,
+            examined: 0,
+            fetched: 0,
+            over: false,
+        };
 
-    if sp.has_clauses {
-        let mut zrows = 0u64;
-        unsafe {
+        if sp.has_clauses {
+            let mut zrows = 0u64;
+
             sift_rs_col_zone_rows(
                 sp.colsource,
                 sp.zone,
@@ -368,11 +370,9 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                 sp.desc,
                 u64::from(sp.rows),
                 &mut zrows,
-            )
-        }?;
-        let mut fb = 0u64;
-        let ok_b = unsafe {
-            sift_rs_eng_walk_budget_calc(
+            )?;
+            let mut fb = 0u64;
+            let ok_b = sift_rs_eng_walk_budget_calc(
                 zrows as f64,
                 sp.relpages,
                 sp.vis,
@@ -381,268 +381,257 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                 sp.skip,
                 uquals,
                 &mut fb,
-            )
-        };
-        if !ok_b {
-            unsafe {
+            );
+            if !ok_b {
                 (*out_w).examined = cur.examined;
                 (*out_w).fetched = cur.fetched;
                 *out_ok = false;
+
+                return Ok(());
             }
-            return Ok(());
+            cur.fetches = fb;
         }
-        cur.fetches = fb;
-    }
 
-    let nk = sp.nkeys as usize;
-    let mut skipped: u64 = 0;
-    let mut win_val: Vec<usize> = Vec::new();
-    let mut win_nul: Vec<bool> = Vec::new();
-    let mut win_tid: Vec<u64> = Vec::new();
-    let mut gr = TieGroup::new();
+        let nk = sp.nkeys as usize;
+        let mut skipped: u64 = 0;
+        let mut win_val: Vec<usize> = Vec::new();
+        let mut win_nul: Vec<bool> = Vec::new();
+        let mut win_tid: Vec<u64> = Vec::new();
+        let mut gr = TieGroup::new();
 
-    if !has_quals && sp.skip >= GORD_SKIP_MIN {
-        skipped = cur.skip(host, cb, sp.skip)?;
-    }
-
-    let mut close_group = |cur: &mut CursorState, gr: &mut TieGroup| -> Result<bool, SiftError> {
-        let gn = gr.ent.len();
-        let thrown = skipped + (win_tid.len() as u64) + (gn as u64) <= sp.skip;
-        let need_row = has_quals || (!thrown && nk > 1);
-        let use_units = need_row && gn >= GORD_VALUES_MIN && uquals && (thrown || sp.ukeys);
-        let mut lead_val: usize = 0;
-        if !gr.isnull {
-            unsafe {
-                sift_pg_base::host_result!((cb.lead_datum)(
-                    host,
-                    false,
-                    gr.key,
-                    gr.str_bytes.as_ptr(),
-                    gr.str_bytes.len() as u32,
-                    &mut lead_val
-                ))
-            }?;
+        if !has_quals && sp.skip >= GORD_SKIP_MIN {
+            skipped = cur.skip(host, cb, sp.skip)?;
         }
-        let mut uv: Vec<i64> = Vec::new();
-        let mut ust: Vec<u8> = Vec::new();
-        let mut exact_cnt = 0usize;
-        if use_units {
-            let mut src_v = Vec::with_capacity(gn);
-            let mut tid_v = Vec::with_capacity(gn);
-            for e in &gr.ent {
-                if e.exact {
-                    src_v.push(e.src);
-                    tid_v.push(tid_to_key(e.tid));
+
+        let mut close_group =
+            |cur: &mut CursorState, gr: &mut TieGroup| -> Result<bool, SiftError> {
+                let gn = gr.ent.len();
+                let thrown = skipped + (win_tid.len() as u64) + (gn as u64) <= sp.skip;
+                let need_row = has_quals || (!thrown && nk > 1);
+                let use_units = need_row && gn >= GORD_VALUES_MIN && uquals && (thrown || sp.ukeys);
+                let mut lead_val: usize = 0;
+                if !gr.isnull {
+                    sift_pg_base::host_result!((cb.lead_datum)(
+                        host,
+                        false,
+                        gr.key,
+                        gr.str_bytes.as_ptr(),
+                        gr.str_bytes.len() as u32,
+                        &mut lead_val
+                    ))?;
                 }
-            }
-            exact_cnt = src_v.len();
-            let nc = nucol.max(0) as usize;
-            uv.resize(nc * exact_cnt + 16, 0);
-            ust.resize(nc * exact_cnt + 1, 0);
-            for (c, &leaf_c) in unsafe { sift_pg_base::guard::opt_slice(sp.ucol_leaf, nc) }
-                .iter()
-                .enumerate()
-            {
-                unsafe {
-                    host_result!(sift_rs_ordm_values(
-                        cur.m,
-                        leaf_c,
-                        src_v.as_ptr(),
-                        tid_v.as_ptr(),
-                        exact_cnt as u32,
-                        uv.as_mut_ptr().add(c * exact_cnt),
-                        ust.as_mut_ptr().add(c * exact_cnt)
-                    ))
-                }?;
-            }
-        }
-        let mut kk = 0usize;
-        let mut tmp_val = [0usize; SIFT_AGG_MAX_KEYS];
-        let mut tmp_nul = [false; SIFT_AGG_MAX_KEYS];
-        let nc = nucol.max(0) as usize;
-        for i in 0..gn {
-            let e = gr.ent[i];
-            if !e.exact {
-                if thrown {
-                    skipped += 1;
-                } else {
-                    let base = e.at * nk;
-                    win_val.extend_from_slice(&gr.val[base..base + nk]);
-                    win_nul.extend_from_slice(&gr.nul[base..base + nk]);
-                    win_tid.push(tid_to_key(e.tid));
-                }
-                continue;
-            }
-            let mut slot = ptr::null_mut();
-            if use_units {
-                let idx_k = kk;
-                kk += 1;
-                let mut all_ok = true;
-                for c in 0..nc {
-                    if ust[c * exact_cnt + idx_k] == 0 {
-                        all_ok = false;
-                        break;
+                let mut uv: Vec<i64> = Vec::new();
+                let mut ust: Vec<u8> = Vec::new();
+                let mut exact_cnt = 0usize;
+                if use_units {
+                    let mut src_v = Vec::with_capacity(gn);
+                    let mut tid_v = Vec::with_capacity(gn);
+                    for e in &gr.ent {
+                        if e.exact {
+                            src_v.push(e.src);
+                            tid_v.push(tid_to_key(e.tid));
+                        }
                     }
-                }
-                if all_ok {
-                    unsafe {
-                        (cb.fill_unit_slot)(
-                            host,
-                            gr.isnull,
-                            gr.key,
-                            gr.str_bytes.as_ptr(),
-                            gr.str_bytes.len() as u32,
-                            uv.as_ptr(),
-                            ust.as_ptr(),
+                    exact_cnt = src_v.len();
+                    let nc = nucol.max(0) as usize;
+                    uv.resize(nc * exact_cnt + 16, 0);
+                    ust.resize(nc * exact_cnt + 1, 0);
+                    for (c, &leaf_c) in sift_pg_base::guard::opt_slice(sp.ucol_leaf, nc)
+                        .iter()
+                        .enumerate()
+                    {
+                        host_result!(sift_rs_ordm_values(
+                            cur.m,
+                            leaf_c,
+                            src_v.as_ptr(),
+                            tid_v.as_ptr(),
                             exact_cnt as u32,
-                            idx_k as u32,
-                            &mut slot,
-                        );
+                            uv.as_mut_ptr().add(c * exact_cnt),
+                            ust.as_mut_ptr().add(c * exact_cnt)
+                        ))?;
                     }
                 }
-            }
-            if need_row && slot.is_null() {
-                let got_fetch = host_out(false, |output, eb| unsafe {
-                    (cb.fetch_exact_slot)(host, &e.tid, output, &mut slot, eb)
-                })?;
-                if got_fetch {
-                    cur.fetched += 1;
-                }
-            }
-            if need_row && has_quals {
-                let pass = host_out(false, |output, eb| unsafe {
-                    (cb.eval_cur_slot_qual)(host, slot.cast(), output, eb)
-                })?;
-                if !pass {
-                    continue;
-                }
-            }
-            if thrown {
-                skipped += 1;
-                continue;
-            }
-            if !slot.is_null() {
-                unsafe {
-                    sift_pg_base::host_result!((cb.extract_keys)(
-                        host,
-                        slot.cast(),
-                        tmp_val.as_mut_ptr(),
-                        tmp_nul.as_mut_ptr()
-                    ))
-                }?;
-                win_val.extend_from_slice(&tmp_val[..nk]);
-                win_nul.extend_from_slice(&tmp_nul[..nk]);
-            } else {
-                win_val.push(lead_val);
-                win_nul.push(gr.isnull);
-            }
-            win_tid.push(tid_to_key(e.tid));
-        }
-        gr.ent.clear();
-        gr.val.clear();
-        gr.nul.clear();
-        gr.nheld = 0;
-        Ok(skipped + (win_tid.len() as u64) >= u64::from(sp.rows))
-    };
-
-    let mut closed = false;
-    while !closed {
-        let Some(row) = cur.next()? else {
-            break;
-        };
-        if !gr.ent.is_empty() && !gr.same_key(sp.ties, sp.is_text, &row) {
-            closed = close_group(&mut cur, &mut gr)?;
-        }
-        if !closed {
-            if gr.ent.is_empty() {
-                gr.isnull = row.isnull;
-                gr.key = row.key;
-                gr.str_bytes.clear();
-                if !row.str_p.is_null() && row.slen > 0 {
-                    gr.str_bytes.extend_from_slice(unsafe {
-                        core::slice::from_raw_parts(row.str_p.cast::<u8>(), row.slen as usize)
-                    });
-                }
-            }
-            if !row.exact {
-                let mut got_fetch = false;
-                let ok = host_out(false, |output, eb| unsafe {
-                    (cb.fetch_confirm)(
-                        host,
-                        &row.tid,
-                        row.isnull,
-                        row.key,
-                        true,
-                        row.str_p,
-                        row.slen,
-                        &mut got_fetch,
-                        output,
-                        eb,
-                    )
-                })?;
-                if got_fetch {
-                    cur.fetched += 1;
-                }
-                if !ok {
-                    continue;
-                }
-                if has_quals {
-                    let pass = host_out(false, |output, eb| unsafe {
-                        (cb.eval_cur_slot_qual)(host, ptr::null_mut(), output, eb)
-                    })?;
-                    if !pass {
+                let mut kk = 0usize;
+                let mut tmp_val = [0usize; SIFT_AGG_MAX_KEYS];
+                let mut tmp_nul = [false; SIFT_AGG_MAX_KEYS];
+                let nc = nucol.max(0) as usize;
+                for i in 0..gn {
+                    let e = gr.ent[i];
+                    if !e.exact {
+                        if thrown {
+                            skipped += 1;
+                        } else {
+                            let base = e.at * nk;
+                            win_val.extend_from_slice(&gr.val[base..base + nk]);
+                            win_nul.extend_from_slice(&gr.nul[base..base + nk]);
+                            win_tid.push(tid_to_key(e.tid));
+                        }
                         continue;
                     }
+                    let mut slot = ptr::null_mut();
+                    if use_units {
+                        let idx_k = kk;
+                        kk += 1;
+                        let mut all_ok = true;
+                        for c in 0..nc {
+                            if ust[c * exact_cnt + idx_k] == 0 {
+                                all_ok = false;
+                                break;
+                            }
+                        }
+                        if all_ok {
+                            (cb.fill_unit_slot)(
+                                host,
+                                gr.isnull,
+                                gr.key,
+                                gr.str_bytes.as_ptr(),
+                                gr.str_bytes.len() as u32,
+                                uv.as_ptr(),
+                                ust.as_ptr(),
+                                exact_cnt as u32,
+                                idx_k as u32,
+                                &mut slot,
+                            );
+                        }
+                    }
+                    if need_row && slot.is_null() {
+                        let got_fetch = host_out(false, |output, eb| {
+                            (cb.fetch_exact_slot)(host, &e.tid, output, &mut slot, eb)
+                        })?;
+                        if got_fetch {
+                            cur.fetched += 1;
+                        }
+                    }
+                    if need_row && has_quals {
+                        let pass = host_out(false, |output, eb| {
+                            (cb.eval_cur_slot_qual)(host, slot.cast(), output, eb)
+                        })?;
+                        if !pass {
+                            continue;
+                        }
+                    }
+                    if thrown {
+                        skipped += 1;
+                        continue;
+                    }
+                    if !slot.is_null() {
+                        sift_pg_base::host_result!((cb.extract_keys)(
+                            host,
+                            slot.cast(),
+                            tmp_val.as_mut_ptr(),
+                            tmp_nul.as_mut_ptr()
+                        ))?;
+                        win_val.extend_from_slice(&tmp_val[..nk]);
+                        win_nul.extend_from_slice(&tmp_nul[..nk]);
+                    } else {
+                        win_val.push(lead_val);
+                        win_nul.push(gr.isnull);
+                    }
+                    win_tid.push(tid_to_key(e.tid));
                 }
+                gr.ent.clear();
+                gr.val.clear();
+                gr.nul.clear();
+                gr.nheld = 0;
+                Ok(skipped + (win_tid.len() as u64) >= u64::from(sp.rows))
+            };
+
+        let mut closed = false;
+        while !closed {
+            let Some(row) = cur.next()? else {
+                break;
+            };
+            if !gr.ent.is_empty() && !gr.same_key(sp.ties, sp.is_text, &row) {
+                closed = close_group(&mut cur, &mut gr)?;
             }
-            let at = if row.exact {
-                0
-            } else {
-                let idx = gr.nheld;
-                gr.nheld += 1;
-                let mut tv = [0usize; SIFT_AGG_MAX_KEYS];
-                let mut tn = [false; SIFT_AGG_MAX_KEYS];
-                unsafe {
+            if !closed {
+                if gr.ent.is_empty() {
+                    gr.isnull = row.isnull;
+                    gr.key = row.key;
+                    gr.str_bytes.clear();
+                    if !row.str_p.is_null() && row.slen > 0 {
+                        gr.str_bytes.extend_from_slice(core::slice::from_raw_parts(
+                            row.str_p.cast::<u8>(),
+                            row.slen as usize,
+                        ));
+                    }
+                }
+                if !row.exact {
+                    let mut got_fetch = false;
+                    let ok = host_out(false, |output, eb| {
+                        (cb.fetch_confirm)(
+                            host,
+                            &row.tid,
+                            row.isnull,
+                            row.key,
+                            true,
+                            row.str_p,
+                            row.slen,
+                            &mut got_fetch,
+                            output,
+                            eb,
+                        )
+                    })?;
+                    if got_fetch {
+                        cur.fetched += 1;
+                    }
+                    if !ok {
+                        continue;
+                    }
+                    if has_quals {
+                        let pass = host_out(false, |output, eb| {
+                            (cb.eval_cur_slot_qual)(host, ptr::null_mut(), output, eb)
+                        })?;
+                        if !pass {
+                            continue;
+                        }
+                    }
+                }
+                let at = if row.exact {
+                    0
+                } else {
+                    let idx = gr.nheld;
+                    gr.nheld += 1;
+                    let mut tv = [0usize; SIFT_AGG_MAX_KEYS];
+                    let mut tn = [false; SIFT_AGG_MAX_KEYS];
+
                     sift_pg_base::host_result!((cb.extract_keys)(
                         host,
                         ptr::null_mut(),
                         tv.as_mut_ptr(),
                         tn.as_mut_ptr()
-                    ))
-                }?;
-                gr.val.extend_from_slice(&tv[..nk]);
-                gr.nul.extend_from_slice(&tn[..nk]);
-                idx
-            };
-            gr.ent.push(GEnt {
-                tid: row.tid,
-                src: row.src,
-                exact: row.exact,
-                at,
-            });
+                    ))?;
+                    gr.val.extend_from_slice(&tv[..nk]);
+                    gr.nul.extend_from_slice(&tn[..nk]);
+                    idx
+                };
+                gr.ent.push(GEnt {
+                    tid: row.tid,
+                    src: row.src,
+                    exact: row.exact,
+                    at,
+                });
+            }
         }
-    }
-    if !closed && !gr.ent.is_empty() && !cur.over {
-        let _ = close_group(&mut cur, &mut gr)?;
-    }
-    let answered = !cur.over && (closed || !unsafe { sift_ordm_short(cur.m) });
-    let nwin = win_tid.len();
-    let (val_p, nul_p, tid_p) = if nwin > 0 {
-        let vp =
-            unsafe { host_alloc(sp.cx, nwin * nk * size_of::<usize>(), 8, false) }.cast::<usize>();
-        let np =
-            unsafe { host_alloc(sp.cx, nwin * nk * size_of::<bool>(), 1, false) }.cast::<bool>();
-        let tp = unsafe { host_alloc(sp.cx, nwin * size_of::<u64>(), 8, false) }.cast::<u64>();
-        unsafe {
-            ptr::copy_nonoverlapping(win_val.as_ptr(), vp, nwin * nk);
-            ptr::copy_nonoverlapping(win_nul.as_ptr(), np, nwin * nk);
-            ptr::copy_nonoverlapping(win_tid.as_ptr(), tp, nwin);
+        if !closed && !gr.ent.is_empty() && !cur.over {
+            let _ = close_group(&mut cur, &mut gr)?;
         }
-        (vp, np, tp)
-    } else {
-        (ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
-    };
-    unsafe {
+        let answered = !cur.over && (closed || !sift_ordm_short(cur.m));
+        let nwin = win_tid.len();
+        let (val_p, nul_p, tid_p) = if nwin > 0 {
+            let vp = host_alloc(sp.cx, nwin * nk * size_of::<usize>(), 8, false).cast::<usize>();
+            let np = host_alloc(sp.cx, nwin * nk * size_of::<bool>(), 1, false).cast::<bool>();
+            let tp = host_alloc(sp.cx, nwin * size_of::<u64>(), 8, false).cast::<u64>();
+            {
+                ptr::copy_nonoverlapping(win_val.as_ptr(), vp, nwin * nk);
+                ptr::copy_nonoverlapping(win_nul.as_ptr(), np, nwin * nk);
+                ptr::copy_nonoverlapping(win_tid.as_ptr(), tp, nwin);
+            }
+            (vp, np, tp)
+        } else {
+            (ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
+        };
+
         *out_w = GWalkWinnersOut {
             n: nwin as u32,
             room: nwin as u32,
@@ -654,6 +643,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
             fetched: cur.fetched,
         };
         *out_ok = answered;
+
+        Ok(())
     }
-    Ok(())
 }

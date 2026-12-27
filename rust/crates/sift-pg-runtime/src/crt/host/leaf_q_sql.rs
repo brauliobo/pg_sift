@@ -21,9 +21,7 @@ std::thread_local! {
     static PAR_EXIT_REG: Cell<bool> = const { Cell::new(false) };
 }
 unsafe extern "C" fn par_lease_init(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe {
-        super::par_host::sift_crt_par_lease_init(type_align(128, ptr).cast());
-    }
+    unsafe { super::par_host::sift_crt_par_lease_init(type_align(128, ptr).cast()) };
 }
 
 pub(super) unsafe fn sql_rel_am(p0: *const c_void) -> u64 {
@@ -106,7 +104,7 @@ pub(super) unsafe fn sql_api_close(p0: *const c_void, i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn store_cat_am(i0: i64) -> u64 {
+pub(super) fn store_cat_am(i0: i64) -> u64 {
     unsafe {
         let cat = sift_catalog();
         if cat.is_null() {
@@ -119,8 +117,8 @@ pub(super) unsafe fn store_cat_am(i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn store_relid_relam(i0: i64) -> u64 {
-    unsafe { u64::from(relid_relam(i0 as u32)) }
+pub(super) fn store_relid_relam(i0: i64) -> u64 {
+    u64::from(relid_relam(i0 as u32))
 }
 
 pub(super) unsafe fn qual_col_info(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
@@ -187,7 +185,7 @@ pub(super) unsafe fn qual_strip_var(p0: *const sift_abi::PgNode, p1: *const c_vo
     }
 }
 
-pub(super) unsafe fn qual_op_strat(i0: i64) -> u64 {
+pub(super) fn qual_op_strat(i0: i64) -> u64 {
     unsafe {
         let opno = ((i0 >> 32) & 0xFFFF_FFFF) as u32;
         let opf = (i0 & 0xFFFF_FFFF) as u32;
@@ -243,7 +241,7 @@ pub(super) unsafe fn store_memo_env(p0: *const c_void) -> u64 {
     }
 }
 
-pub(super) unsafe fn par_lease_get() -> u64 {
+pub(super) fn par_lease_get() -> u64 {
     unsafe {
         if !PAR_LEASE_TRIED.with(Cell::get) {
             PAR_LEASE_TRIED.with(|c| c.set(true));
@@ -266,7 +264,7 @@ pub(super) fn par_lease_clear() -> u64 {
     0
 }
 
-pub(super) unsafe fn par_pool_reg_exit() -> u64 {
+pub(super) fn par_pool_reg_exit() -> u64 {
     unsafe {
         if !PAR_EXIT_REG.with(Cell::get) {
             PAR_EXIT_REG.with(|c| c.set(true));
@@ -288,7 +286,7 @@ pub(super) fn par_colz_fini() -> u64 {
     0
 }
 
-pub(super) unsafe fn par_should_cancel() -> u64 {
+pub(super) fn par_should_cancel() -> u64 {
     unsafe {
         u64::from(
             InterruptHoldoffCount == 0

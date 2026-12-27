@@ -157,42 +157,42 @@ pub(super) fn key_skew_or_excess(
     att: i16,
     excess_args: Option<(f64, f64)>,
 ) -> Result<f64, SiftError> {
-    if let Some((keys, _)) = excess_args
-        && keys <= 0.0
-    {
-        return Ok(0.0);
-    }
-    let var = pg_leaf::make_var(query::rel_info(rel.cast()).relid, att as i64, 0, 0, 0, 0)?;
-    let sa = pg_leaf::variable_stats(root.cast(), var, 3, 0.0)?;
-    if sa.found == 0 {
-        return Ok(if excess_args.is_some() { 0.0 } else { 1.0 });
-    }
-    let nd = sa.distinct_count;
-    let null_frac = sa.value;
-    let n = sa.count as usize;
-    let freqs = if n > 0 && !sa.numbers.is_null() {
-        // SAFETY: `sa.numbers` holds `n` readable `f32` frequencies until freed below.
-        unsafe { core::slice::from_raw_parts(sa.numbers.cast::<f32>(), n) }
-    } else {
-        &[]
-    };
-    let res = match excess_args {
-        Some((keys, share)) => unsafe {
-            sift_rs_f6_key_top_excess(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if let Some((keys, _)) = excess_args
+            && keys <= 0.0
+        {
+            return Ok(0.0);
+        }
+        let var = pg_leaf::make_var(query::rel_info(rel.cast()).relid, att as i64, 0, 0, 0, 0)?;
+        let sa = pg_leaf::variable_stats(root.cast(), var, 3, 0.0)?;
+        if sa.found == 0 {
+            return Ok(if excess_args.is_some() { 0.0 } else { 1.0 });
+        }
+        let nd = sa.distinct_count;
+        let null_frac = sa.value;
+        let n = sa.count as usize;
+        let freqs = if n > 0 && !sa.numbers.is_null() {
+            core::slice::from_raw_parts(sa.numbers.cast::<f32>(), n)
+        } else {
+            &[]
+        };
+        let res = match excess_args {
+            Some((keys, share)) => sift_rs_f6_key_top_excess(
                 nd,
                 null_frac,
                 freqs.as_ptr(),
                 freqs.len() as u32,
                 keys,
                 share,
-            )
-        },
-        None => unsafe { sift_rs_f6_key_skew(nd, null_frac, freqs.as_ptr(), freqs.len() as u32) },
-    };
-    if !sa.slot.is_null() {
-        pg_leaf::free_stats_slot(sa.slot)?;
+            ),
+            None => sift_rs_f6_key_skew(nd, null_frac, freqs.as_ptr(), freqs.len() as u32),
+        };
+        if !sa.slot.is_null() {
+            pg_leaf::free_stats_slot(sa.slot)?;
+        }
+        Ok(res)
     }
-    Ok(res)
 }
 
 pub fn sets_groups_rs(

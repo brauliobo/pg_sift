@@ -99,9 +99,7 @@ fn attach_dim_rels_and_check_ji(
 ) -> Result<bool, SiftError> {
     let n = rs.len().saturating_sub(2);
     // SAFETY: `p` is a valid writable `CScopePlan`.
-    unsafe {
-        (*p).dim_rels = pg_alloc_typed::<CScopeDimRel>(n, true)?;
-    }
+    unsafe { (*p).dim_rels = pg_alloc_typed::<CScopeDimRel>(n, true)? };
     let mut dim_relids = ptr::null_mut();
     let mut dims_ok = true;
     for (di, &rti) in rs.iter().enumerate() {

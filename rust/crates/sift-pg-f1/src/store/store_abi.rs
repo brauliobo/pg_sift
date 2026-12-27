@@ -90,9 +90,7 @@ pub(crate) unsafe fn f1c_write_fl_chain_rs(
         for &b in &bufs[..batch] {
             unsafe { UnlockReleaseBuffer(b) };
         }
-        if !st.is_ok() {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         base += MAX_GENERIC_XLOG_PAGES;
     }
     SiftStatus::Ok

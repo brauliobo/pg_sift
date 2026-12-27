@@ -22,36 +22,32 @@ pub(crate) unsafe fn sift_rs_unit_zone_from_granule(
     rows: u32,
     exc: bool,
 ) -> CSiftUnitZone {
-    let nnull = if z.is_null() {
-        0
-    } else {
-        // SAFETY: `z` is non-null.
-        unsafe { (*z).nnull }.min(rows)
-    };
-    let has_int_range = if z.is_null() {
-        false
-    } else {
-        // SAFETY: `z` is non-null.
-        (unsafe { (*z).flags } & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT)) == 0
-    };
-    let exact = !z.is_null() && !exc && (has_int_range || nnull == rows);
-    let vals = exact && nnull < rows;
-    let (min, max) = if vals {
-        // SAFETY: `z` is non-null when `vals` is true.
-        unsafe { ((*z).min_bits as i64, (*z).max_bits as i64) }
-    } else {
-        (0, 0)
-    };
-    CSiftUnitZone {
-        min,
-        max,
-        rows,
-        nnull,
-        loose: 0,
-        lmin: 0,
-        lmax: 0,
-        exact,
-        vals,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nnull = if z.is_null() { 0 } else { (*z).nnull.min(rows) };
+        let has_int_range = if z.is_null() {
+            false
+        } else {
+            ((*z).flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT)) == 0
+        };
+        let exact = !z.is_null() && !exc && (has_int_range || nnull == rows);
+        let vals = exact && nnull < rows;
+        let (min, max) = if vals {
+            ((*z).min_bits as i64, (*z).max_bits as i64)
+        } else {
+            (0, 0)
+        };
+        CSiftUnitZone {
+            min,
+            max,
+            rows,
+            nnull,
+            loose: 0,
+            lmin: 0,
+            lmax: 0,
+            exact,
+            vals,
+        }
     }
 }
 

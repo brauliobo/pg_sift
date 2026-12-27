@@ -68,38 +68,35 @@ pub unsafe fn sift_rs_f2a_mpost_init(
     budget: *mut SiftScopePoolBudgetC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let inline_cap = sift_f2a_scope_inline_pool_cap(SIFT_SCOPE_POOL_INLINE);
-    let rsz = size_of::<SiftMpostRecC>() as u64;
-    let mut lim = 65536u64.min(inline_cap / (2 * rsz));
-    // SAFETY: zeroes `a`.
-    let ar = unsafe {
-        ptr::write_bytes(a, 0, 1);
-        &mut *a
-    };
-    ar.active = true;
-    ar.mcxt = mcxt;
-    ar.budget = budget;
-    if !budget.is_null() {
-        // SAFETY: `budget` is non-null.
-        let blim = unsafe { (*budget).limit };
-        if blim > 0 {
-            lim = lim.min(blim / (4 * rsz));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let inline_cap = sift_f2a_scope_inline_pool_cap(SIFT_SCOPE_POOL_INLINE);
+        let rsz = size_of::<SiftMpostRecC>() as u64;
+        let mut lim = 65536u64.min(inline_cap / (2 * rsz));
+        let ar = {
+            ptr::write_bytes(a, 0, 1);
+            &mut *a
+        };
+        ar.active = true;
+        ar.mcxt = mcxt;
+        ar.budget = budget;
+        if !budget.is_null() {
+            let blim = (*budget).limit;
+            if blim > 0 {
+                lim = lim.min(blim / (4 * rsz));
+            }
         }
-    }
-    // SAFETY: initializes embedded `SiftScopeSort`.
-    crate::try_status!(unsafe {
-        sift_f2a_scsort_init_mpost(
+        crate::try_status!(sift_f2a_scsort_init_mpost(
             ar.recs.as_mut_ptr().cast::<c_void>(),
             mcxt,
             budget.cast::<c_void>(),
             size_of::<SiftMpostRecC>(),
             err,
-        )
-    });
-    // SAFETY: reads sort capacity.
-    let cap = unsafe { sift_f2a_scsort_cap((ar.recs.as_ptr()).cast()) };
-    ar.rec_limit = lim.min(cap);
-    SiftStatus::Ok
+        ));
+        let cap = sift_f2a_scsort_cap((ar.recs.as_ptr()).cast());
+        ar.rec_limit = lim.min(cap);
+        SiftStatus::Ok
+    }
 }
 
 /// FFI entrypoint for `sift_mpost_close`.
@@ -107,19 +104,19 @@ pub unsafe fn sift_rs_f2a_mpost_init(
 /// # Safety
 /// `a` must be valid.
 pub unsafe fn sift_rs_f2a_mpost_close(a: *mut SiftMpostAccC, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `a` is valid.
-    let ar = unsafe { &mut *a };
-    if !ar.active {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: closes sort.
-    let st = unsafe { sift_f2a_scsort_close(ar.recs.as_mut_ptr().cast::<c_void>(), err) };
-    // SAFETY: frees coarse array and zeroes `a`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let ar = &mut *a;
+        if !ar.active {
+            return SiftStatus::Ok;
+        }
+        let st = sift_f2a_scsort_close(ar.recs.as_mut_ptr().cast::<c_void>(), err);
+
         pfree(ar.coarse);
         ptr::write_bytes(a, 0, 1);
+
+        st
     }
-    st
 }
 
 /// FFI entrypoint for `sift_mpost_note`.
@@ -133,19 +130,19 @@ pub unsafe fn sift_rs_f2a_mpost_note(
     gidx: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a` is valid.
-    let ar = unsafe { &mut *a };
-    if !ar.active {
-        return SiftStatus::Ok;
-    }
-    let rec = SiftMpostRecC {
-        part_id,
-        member,
-        gidx,
-        pad: 0,
-    };
-    // SAFETY: puts record into sort.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let ar = &mut *a;
+        if !ar.active {
+            return SiftStatus::Ok;
+        }
+        let rec = SiftMpostRecC {
+            part_id,
+            member,
+            gidx,
+            pad: 0,
+        };
+
         sift_f2a_scsort_put(
             ar.recs.as_mut_ptr().cast::<c_void>(),
             ptr::from_ref(&rec).cast::<c_void>(),
@@ -159,25 +156,24 @@ pub unsafe fn sift_rs_f2a_mpost_note(
 /// # Safety
 /// `a` must be valid.
 pub unsafe fn sift_mpost_note_coarse(a: *mut SiftMpostAccC, part_id: u64, lo: i64, hi: i64) {
-    // SAFETY: records phase visit and borrows `a`.
-    let ar = unsafe {
-        sift_f2a_phase_visit_mpost(0);
-        &mut *a
-    };
-    if !ar.active {
-        return;
-    }
-    for i in 0..(ar.ncoarse as usize) {
-        // SAFETY: `i < ar.ncoarse`.
-        let ci = unsafe { &mut *ar.coarse.add(i) };
-        if ci.part_id == part_id {
-            ci.member_lo = ci.member_lo.min(lo);
-            ci.member_hi = ci.member_hi.max(hi);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ar = {
+            sift_f2a_phase_visit_mpost(0);
+            &mut *a
+        };
+        if !ar.active {
             return;
         }
-    }
-    // SAFETY: appends coarse entry to `ar.coarse` in `ar.mcxt`.
-    unsafe {
+        for i in 0..(ar.ncoarse as usize) {
+            let ci = &mut *ar.coarse.add(i);
+            if ci.part_id == part_id {
+                ci.member_lo = ci.member_lo.min(lo);
+                ci.member_hi = ci.member_hi.max(hi);
+                return;
+            }
+        }
+
         crate::f2::cube::pg_vec_push_in(
             ar.mcxt,
             &mut ar.coarse,
@@ -193,9 +189,8 @@ pub unsafe fn sift_mpost_note_coarse(a: *mut SiftMpostAccC, part_id: u64, lo: i6
     }
 }
 
-unsafe fn find_coarse(a: &SiftMpostAccC, part_id: u64) -> Option<SiftMpostCoarseC> {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_mpost(4) };
+fn find_coarse(a: &SiftMpostAccC, part_id: u64) -> Option<SiftMpostCoarseC> {
+    sift_f2a_phase_visit_mpost(4);
     for &c in unsafe { sift_pg_base::guard::opt_slice(a.coarse, a.ncoarse as usize) } {
         if c.part_id == part_id {
             return Some(c);
@@ -204,7 +199,7 @@ unsafe fn find_coarse(a: &SiftMpostAccC, part_id: u64) -> Option<SiftMpostCoarse
     None
 }
 
-unsafe fn mpost_can_fit(a: &SiftMpostAccC, extra: u32) -> bool {
+fn mpost_can_fit(a: &SiftMpostAccC, extra: u32) -> bool {
     // SAFETY: reads sort record count.
     let rn = unsafe { sift_f2a_scsort_len((a.recs.as_ptr()).cast()) };
     if rn + u64::from(extra) > a.rec_limit {
@@ -238,21 +233,21 @@ unsafe fn mpost_begin_granule(
     h: &SiftScopeGranHeadC,
     has_rows: bool,
 ) -> bool {
-    // SAFETY: records phase visit and borrows `a`.
-    let ar = unsafe {
-        sift_f2a_phase_visit_mpost(1);
-        &*a
-    };
-    if !ar.active || !has_rows {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ar = {
+            sift_f2a_phase_visit_mpost(1);
+            &*a
+        };
+        if !ar.active || !has_rows {
+            return false;
+        }
+        if !mpost_can_fit(ar, 1) || find_coarse(ar, part_id).is_some() {
+            mpost_degrade_granule(a, part_id, h);
+            return false;
+        }
+        true
     }
-    // SAFETY: checks budget and coarse table.
-    if !unsafe { mpost_can_fit(ar, 1) } || unsafe { find_coarse(ar, part_id) }.is_some() {
-        // SAFETY: degrades partition to coarse fence.
-        unsafe { mpost_degrade_granule(a, part_id, h) };
-        return false;
-    }
-    true
 }
 
 /// FFI entrypoint for `sift_mpost_note_granule`.
@@ -270,43 +265,34 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
     caller: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `h` is valid.
-    let hr = unsafe { &*h };
-    // SAFETY: checks eligibility.
-    if !unsafe { mpost_begin_granule(a, part_id, hr, hr.nrows > 0 && hr.member.nnull != hr.nrows) }
-    {
-        return SiftStatus::Ok;
-    }
-    if hr.member.has_min_max && hr.member.nnull == 0 && hr.member.min == hr.member.max {
-        // SAFETY: notes single member.
-        return unsafe { sift_rs_f2a_mpost_note(a, part_id, hr.member.min, gidx, err) };
-    }
-    if !homes.is_null() {
-        // SAFETY: `homes` is non-null.
-        let hsr = unsafe { &*homes };
-        if hsr.nruns > 0 {
-            // SAFETY: checks budget fit.
-            if !unsafe { mpost_can_fit(&*a, hsr.nruns) } {
-                // SAFETY: degrades to coarse.
-                unsafe { mpost_degrade_granule(a, part_id, hr) };
-                return SiftStatus::Ok;
-            }
-            for i in 0..(hsr.nruns as usize) {
-                // SAFETY: `i < hsr.nruns`.
-                let ent = unsafe { (*hsr.runs.add(i)).entity_id };
-                // SAFETY: notes entity.
-                crate::try_status!(unsafe { sift_rs_f2a_mpost_note(a, part_id, ent, gidx, err) });
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let hr = &*h;
+        if !mpost_begin_granule(a, part_id, hr, hr.nrows > 0 && hr.member.nnull != hr.nrows) {
             return SiftStatus::Ok;
         }
-    }
-    if !src.is_null() {
-        let mut runs = vec![SiftEntHomeC::default(); hr.nrows as usize];
-        let mut has_cb = false;
-        let mut nruns = 0u32;
-        // SAFETY: calls `src->runs` if non-null.
-        crate::try_status!(unsafe {
-            sift_f2a_gran_source_runs_opt(
+        if hr.member.has_min_max && hr.member.nnull == 0 && hr.member.min == hr.member.max {
+            return sift_rs_f2a_mpost_note(a, part_id, hr.member.min, gidx, err);
+        }
+        if !homes.is_null() {
+            let hsr = &*homes;
+            if hsr.nruns > 0 {
+                if !mpost_can_fit(&*a, hsr.nruns) {
+                    mpost_degrade_granule(a, part_id, hr);
+                    return SiftStatus::Ok;
+                }
+                for i in 0..(hsr.nruns as usize) {
+                    let ent = (*hsr.runs.add(i)).entity_id;
+                    crate::try_status!(sift_rs_f2a_mpost_note(a, part_id, ent, gidx, err));
+                }
+                return SiftStatus::Ok;
+            }
+        }
+        if !src.is_null() {
+            let mut runs = vec![SiftEntHomeC::default(); hr.nrows as usize];
+            let mut has_cb = false;
+            let mut nruns = 0u32;
+            crate::try_status!(sift_f2a_gran_source_runs_opt(
                 src,
                 gidx,
                 runs.as_mut_ptr(),
@@ -314,22 +300,17 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
                 &mut has_cb,
                 &mut nruns,
                 err,
-            )
-        });
-        // SAFETY: checks fit.
-        if has_cb && nruns > 0 && unsafe { mpost_can_fit(&*a, nruns) } {
-            for r in &runs[..nruns as usize] {
-                // SAFETY: notes entity.
-                crate::try_status!(unsafe {
-                    sift_rs_f2a_mpost_note(a, part_id, r.entity_id, gidx, err)
-                });
+            ));
+            if has_cb && nruns > 0 && mpost_can_fit(&*a, nruns) {
+                for r in &runs[..nruns as usize] {
+                    crate::try_status!(sift_rs_f2a_mpost_note(a, part_id, r.entity_id, gidx, err));
+                }
+                return SiftStatus::Ok;
             }
-            return SiftStatus::Ok;
         }
+        mpost_degrade_granule(a, part_id, hr);
+        SiftStatus::Ok
     }
-    // SAFETY: degrades to coarse.
-    unsafe { mpost_degrade_granule(a, part_id, hr) };
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_mpost_note_rows`.
@@ -347,44 +328,37 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_rows(
     h: *const SiftScopeGranHeadC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `h` is valid.
-    let hr = unsafe { &*h };
-    // SAFETY: checks eligibility.
-    if !unsafe { mpost_begin_granule(a, part_id, hr, n > 0 && !members.is_null()) } {
-        return SiftStatus::Ok;
-    }
-    let mut uniq = Vec::with_capacity(n as usize);
-    for i in 0..(n as usize) {
-        let is_null = !member_null.is_null() && {
-            // SAFETY: `i < n`.
-            unsafe { *member_null.add(i) != 0 }
-        };
-        if !is_null {
-            // SAFETY: `i < n`.
-            uniq.push(unsafe { *members.add(i) });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let hr = &*h;
+        if !mpost_begin_granule(a, part_id, hr, n > 0 && !members.is_null()) {
+            return SiftStatus::Ok;
         }
-    }
-    if uniq.is_empty() {
-        return SiftStatus::Ok;
-    }
-    uniq.sort_unstable();
-    uniq.dedup();
-    // SAFETY: checks fit.
-    if !unsafe { mpost_can_fit(&*a, uniq.len() as u32) } {
-        if hr.member.has_min_max {
-            // SAFETY: notes coarse range from granule head.
-            unsafe { sift_mpost_note_coarse(a, part_id, hr.member.min, hr.member.max) };
-        } else {
-            // SAFETY: notes coarse range from deduped rows.
-            unsafe { sift_mpost_note_coarse(a, part_id, uniq[0], uniq[uniq.len() - 1]) };
+        let mut uniq = Vec::with_capacity(n as usize);
+        for i in 0..(n as usize) {
+            let is_null = !member_null.is_null() && { *member_null.add(i) != 0 };
+            if !is_null {
+                uniq.push(*members.add(i));
+            }
         }
-        return SiftStatus::Ok;
+        if uniq.is_empty() {
+            return SiftStatus::Ok;
+        }
+        uniq.sort_unstable();
+        uniq.dedup();
+        if !mpost_can_fit(&*a, uniq.len() as u32) {
+            if hr.member.has_min_max {
+                sift_mpost_note_coarse(a, part_id, hr.member.min, hr.member.max);
+            } else {
+                sift_mpost_note_coarse(a, part_id, uniq[0], uniq[uniq.len() - 1]);
+            }
+            return SiftStatus::Ok;
+        }
+        for &mem in &uniq {
+            crate::try_status!(sift_rs_f2a_mpost_note(a, part_id, mem, gidx, err));
+        }
+        SiftStatus::Ok
     }
-    for &mem in &uniq {
-        // SAFETY: notes member.
-        crate::try_status!(unsafe { sift_rs_f2a_mpost_note(a, part_id, mem, gidx, err) });
-    }
-    SiftStatus::Ok
 }
 
 /// C-ABI export for `sift_mpost_build_layout`.
@@ -502,29 +476,29 @@ pub unsafe fn sift_rs_f2a_mpost_mw_init(
     budget: *mut SiftScopePoolBudgetC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: zeroes `w`.
-    let wr = unsafe {
-        ptr::write_bytes(w, 0, 1);
-        &mut *w
-    };
-    // SAFETY: checks format version GUC.
-    wr.use_v2 = unsafe { sift_f2a_mpost_write_v2() };
-    let lim = if pool_limit > 0 {
-        pool_limit
-    } else {
-        SIFT_SCOPE_POOL_INLINE
-    };
-    // SAFETY: initializes embedded data pool.
-    crate::try_status!(unsafe {
-        sift_f2a_scpool_init(wr.data.as_mut_ptr().cast::<c_void>(), mcxt, lim, err)
-    });
-    if !budget.is_null() {
-        // SAFETY: attaches pool budget.
-        unsafe {
-            sift_f2a_scpool_attach_budget(wr.data.as_mut_ptr().cast(), budget.cast::<c_void>())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let wr = {
+            ptr::write_bytes(w, 0, 1);
+            &mut *w
         };
+        wr.use_v2 = sift_f2a_mpost_write_v2();
+        let lim = if pool_limit > 0 {
+            pool_limit
+        } else {
+            SIFT_SCOPE_POOL_INLINE
+        };
+        crate::try_status!(sift_f2a_scpool_init(
+            wr.data.as_mut_ptr().cast::<c_void>(),
+            mcxt,
+            lim,
+            err
+        ));
+        if !budget.is_null() {
+            sift_f2a_scpool_attach_budget(wr.data.as_mut_ptr().cast(), budget.cast::<c_void>());
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn mw_push_block_inner(
@@ -535,23 +509,19 @@ pub(crate) unsafe fn mw_push_block_inner(
     nmem: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_mpost(7) };
-    // SAFETY: reads current data pool length.
-    let data_off = unsafe { sift_f2a_scpool_len((w.data.as_ptr()).cast()) };
-    if len > 0 {
-        // SAFETY: appends encoded block bytes to `w.data`.
-        crate::try_status!(unsafe {
-            sift_f2a_scpool_append(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2a_phase_visit_mpost(7);
+        let data_off = sift_f2a_scpool_len((w.data.as_ptr()).cast());
+        if len > 0 {
+            crate::try_status!(sift_f2a_scpool_append(
                 w.data.as_mut_ptr().cast(),
                 bytes.cast::<c_void>(),
                 u64::from(len),
                 err,
-            )
-        });
-    }
-    // SAFETY: appends block entry to `w.blocks`.
-    unsafe {
+            ));
+        }
+
         crate::f2::cube::pg_vec_push(
             &mut w.blocks,
             &mut w.nblocks,
@@ -565,8 +535,9 @@ pub(crate) unsafe fn mw_push_block_inner(
                 flags: 0,
             },
         );
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 fn varint_bytes(v: u64) -> u32 {

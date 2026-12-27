@@ -322,43 +322,43 @@ pub(crate) unsafe fn amcanreturn_pg_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let mut ans = false;
-        // SAFETY: `index` is valid.
-        if !unsafe { sift_index_known_out(index) } {
-            let (cols, first, nleaves, name, ret, _, _, _) = unsafe { col_rel_scan_info(index)? };
-            let a = attno as usize;
-            // SAFETY: `1 <= attno <= natts`.
-            let (nl, is_name, is_ret, def) = unsafe {
-                let f = *first.add(a) as usize;
-                (*nleaves.add(a), *name.add(a), *ret.add(a), &*cols.add(f))
-            };
-            let no_path = def.path.is_null() || unsafe { *def.path == 0 };
-            if nl == 1 && !is_name && no_path && (def.flags & SIFT_COLD_LOSSY) == 0 {
-                ans = match def.col_type {
-                    SIFT_COLT_INT2
-                    | SIFT_COLT_INT4
-                    | SIFT_COLT_INT8
-                    | SIFT_COLT_BOOL
-                    | SIFT_COLT_DATE
-                    | SIFT_COLT_TIMESTAMP
-                    | SIFT_COLT_TIMESTAMPTZ
-                    | SIFT_COLT_FLOAT4
-                    | SIFT_COLT_FLOAT8 => true,
-                    SIFT_COLT_NUMERIC => def.store == SIFT_COLS_INT,
-                    SIFT_COLT_TEXT | SIFT_COLT_UUID => is_ret && def.store == SIFT_COLS_STR,
-                    _ => false,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let res = (|| -> Result<(), SiftError> {
+            let mut ans = false;
+            if !sift_index_known_out(index) {
+                let (cols, first, nleaves, name, ret, _, _, _) = col_rel_scan_info(index)?;
+                let a = attno as usize;
+                let (nl, is_name, is_ret, def) = {
+                    let f = *first.add(a) as usize;
+                    (*nleaves.add(a), *name.add(a), *ret.add(a), &*cols.add(f))
                 };
+                let no_path = def.path.is_null() || *def.path == 0;
+                if nl == 1 && !is_name && no_path && (def.flags & SIFT_COLD_LOSSY) == 0 {
+                    ans = match def.col_type {
+                        SIFT_COLT_INT2
+                        | SIFT_COLT_INT4
+                        | SIFT_COLT_INT8
+                        | SIFT_COLT_BOOL
+                        | SIFT_COLT_DATE
+                        | SIFT_COLT_TIMESTAMP
+                        | SIFT_COLT_TIMESTAMPTZ
+                        | SIFT_COLT_FLOAT4
+                        | SIFT_COLT_FLOAT8 => true,
+                        SIFT_COLT_NUMERIC => def.store == SIFT_COLS_INT,
+                        SIFT_COLT_TEXT | SIFT_COLT_UUID => is_ret && def.store == SIFT_COLS_STR,
+                        _ => false,
+                    };
+                }
             }
-        }
-        // SAFETY: `out` is writable.
-        unsafe { *out = ans };
-        Ok(())
-    })();
-    status_from_res(res, err)
+            *out = ans;
+            Ok(())
+        })();
+        status_from_res(res, err)
+    }
 }
 
-unsafe fn am_str_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<usize, SiftError> {
+fn am_str_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<usize, SiftError> {
     // SAFETY: `v.voff` and `v.vbytes` hold valid offsets for row `k`.
     unsafe {
         let off0 = *v.voff.add(k) as usize;
@@ -389,7 +389,7 @@ unsafe fn am_str_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<us
     }
 }
 
-unsafe fn am_vec_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<usize, SiftError> {
+fn am_vec_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<usize, SiftError> {
     // SAFETY: `v.i` or `v.f` is valid for row `k`.
     unsafe {
         match def.col_type {
@@ -430,21 +430,20 @@ unsafe fn am_heap_str(
     attno: c_int,
     tid: &CItemPointerData,
 ) -> Result<(usize, bool), SiftError> {
-    let (_, idx, snap, desc, _, _, _, _) = unsafe { scan_fields(scan) };
-    let rm = unsafe { rel_meta_info(idx.cast())? };
-    let (_, attlen, attbyval, _) = unsafe { tdesc_attr(desc, attno - 1, 0) };
-    let hattr = unsafe { *rm.indkey.add((attno - 1) as usize) } as i32;
-    if !unsafe { fetch_heap_tuple(&mut *so, snap.cast(), tid)? } {
-        return Ok((0, true));
-    }
-    let mut rg = pg_leaf!(RootPage; i32s_0: 10, p0: unsafe { (*so).slot }, i32s_2: hattr);
-    // SAFETY: invokes `slot_getattr` under `SIFT_HOST_TRY`.
-    unsafe { rg.try_call()? };
-    let isn = rg.b0;
-    let mut v = rg.u64s_0 as usize;
-    if !isn {
-        let rc = unsafe {
-            pg::f4_datum(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (_, idx, snap, desc, _, _, _, _) = scan_fields(scan);
+        let rm = rel_meta_info(idx.cast())?;
+        let (_, attlen, attbyval, _) = tdesc_attr(desc, attno - 1, 0);
+        let hattr = (*rm.indkey.add((attno - 1) as usize)) as i32;
+        if !fetch_heap_tuple(&mut *so, snap.cast(), tid)? {
+            return Ok((0, true));
+        }
+        let rg = pg_leaf!(RootPage; i32s_0: 10, p0:  (*so).slot , i32s_2: hattr).try_run()?;
+        let isn = rg.b0;
+        let mut v = rg.u64s_0 as usize;
+        if !isn {
+            let rc = pg::f4_datum(
                 v as u64,
                 false,
                 0.0,
@@ -453,18 +452,17 @@ unsafe fn am_heap_str(
                 0,
                 attbyval,
                 attlen,
-            )
-        }?;
-        v = rc as usize;
-    }
-
-    // SAFETY: invokes `ExecClearTuple(so->slot)`.
-    {
-        {
-            let _ = unsafe { pg::exec_clear_tuple((*so).slot.cast()) };
+            )?;
+            v = rc as usize;
         }
-    };
-    Ok((v, isn))
+
+        {
+            {
+                let _ = pg::exec_clear_tuple((*so).slot.cast());
+            }
+        };
+        Ok((v, isn))
+    }
 }
 
 unsafe fn am_fast_put(dst: *mut u8, def: &SiftColDef, v: &SiftColVecC, k: usize) {
@@ -789,9 +787,7 @@ pub unsafe extern "C" fn sift_col_amrescan(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_amendscan(scan: *mut sift_abi::HostIndexScan) {
     // SAFETY: `pg_rs_call` drops locals before any PG error raise.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_amendscan(scan, eb));
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_amendscan(scan, eb)) };
 }
 
 /// Public C entrypoint `sift_col_amcanreturn`.
@@ -815,9 +811,7 @@ pub unsafe extern "C" fn sift_col_amcanreturn(index: *mut HostRel, attno: c_int)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_ammarkpos(scan: *mut sift_abi::HostIndexScan) {
     // SAFETY: `pg_rs_call` drops locals before any PG error raise.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_ammarkpos(scan, eb));
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_ammarkpos(scan, eb)) };
 }
 
 /// Public C entrypoint `sift_col_amrestrpos`.
@@ -827,9 +821,7 @@ pub unsafe extern "C" fn sift_col_ammarkpos(scan: *mut sift_abi::HostIndexScan) 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_amrestrpos(scan: *mut sift_abi::HostIndexScan) {
     // SAFETY: `pg_rs_call` drops locals before any PG error raise.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_amrestrpos(scan, eb));
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_amrestrpos(scan, eb)) };
 }
 
 unsafe fn scan_with_context(

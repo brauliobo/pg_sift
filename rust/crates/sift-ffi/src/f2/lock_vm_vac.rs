@@ -94,38 +94,37 @@ pub unsafe extern "C" fn sift_vac_order_chunks(
     n: c_int,
     attached: *mut bool,
 ) {
-    if n <= 0 || chosen.is_null() || attached.is_null() {
-        return;
-    }
-    let len = n as usize;
-    // SAFETY: caller guarantees `chosen` and `attached` each hold `len` elements.
-    let (chosen_slice, attached_slice) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n <= 0 || chosen.is_null() || attached.is_null() {
+            return;
+        }
+        let len = n as usize;
+        let (chosen_slice, attached_slice) = (
             slice::from_raw_parts_mut(chosen, len),
             slice::from_raw_parts_mut(attached, len),
-        )
-    };
+        );
 
-    let aged: Vec<*const CSiftPartDesc> = chosen_slice.to_vec();
-    let metas: Vec<VacPartMeta> = aged
-        .iter()
-        .enumerate()
-        .map(|(age, &p)| {
-            // SAFETY: each entry in `chosen` is a valid non-null `CSiftPartDesc` pointer.
-            let desc = unsafe { &*p };
-            VacPartMeta {
-                age,
-                nbytes: desc.nbytes,
-                key_lo: desc.key_lo,
-                key_hi: desc.key_hi,
-            }
-        })
-        .collect();
+        let aged: Vec<*const CSiftPartDesc> = chosen_slice.to_vec();
+        let metas: Vec<VacPartMeta> = aged
+            .iter()
+            .enumerate()
+            .map(|(age, &p)| {
+                let desc = &*p;
+                VacPartMeta {
+                    age,
+                    nbytes: desc.nbytes,
+                    key_lo: desc.key_lo,
+                    key_hi: desc.key_hi,
+                }
+            })
+            .collect();
 
-    let out = order_vac_chunks(&metas);
-    for (k, (&src_idx, &is_att)) in out.order.iter().zip(out.attached.iter()).enumerate() {
-        chosen_slice[k] = aged[src_idx];
-        attached_slice[k] = is_att;
+        let out = order_vac_chunks(&metas);
+        for (k, (&src_idx, &is_att)) in out.order.iter().zip(out.attached.iter()).enumerate() {
+            chosen_slice[k] = aged[src_idx];
+            attached_slice[k] = is_att;
+        }
     }
 }
 
@@ -231,42 +230,40 @@ pub unsafe extern "C" fn sift_vm_orphan_gaps(
     unfit: *const CSpans,
     limit: u64,
 ) {
-    if sw.is_null() || clean.is_null() || unfit.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees `sw`, `clean`, and `unfit` are valid pointers with valid arrays.
-    let (sw_ref, clean_ranges, unfit_ranges) = unsafe {
-        let (clean_ref, unfit_ref) = (&*clean, &*unfit);
-        (
-            &mut *sw,
-            span_ranges(clean_ref.v, clean_ref.n),
-            span_ranges(unfit_ref.v, unfit_ref.n),
-        )
-    };
-    let computed = vm_compute_orphan_gaps(&clean_ranges, &unfit_ranges, limit);
-    let existing = sw_ref.ngaps.max(0) as usize;
-    let total = existing + computed.len();
-    let alloc_cap = total.max(1);
-    // SAFETY: allocates in current host MemoryContext so C callers can `pfree(sw->gaps)`.
-    let gaps = unsafe {
-        host_alloc_in(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if sw.is_null() || clean.is_null() || unfit.is_null() {
+            return;
+        }
+        let (sw_ref, clean_ranges, unfit_ranges) = {
+            let (clean_ref, unfit_ref) = (&*clean, &*unfit);
+            (
+                &mut *sw,
+                span_ranges(clean_ref.v, clean_ref.n),
+                span_ranges(unfit_ref.v, unfit_ref.n),
+            )
+        };
+        let computed = vm_compute_orphan_gaps(&clean_ranges, &unfit_ranges, limit);
+        let existing = sw_ref.ngaps.max(0) as usize;
+        let total = existing + computed.len();
+        let alloc_cap = total.max(1);
+        let gaps = host_alloc_in(
             ptr::null_mut(),
             alloc_cap * size_of::<CSiftVmClearRange>(),
             false,
         )
+        .cast::<CSiftVmClearRange>();
+        if gaps.is_null() {
+            sw_ref.gaps = ptr::null_mut();
+            return;
+        }
+        let out = slice::from_raw_parts_mut(gaps, alloc_cap);
+        for (i, g) in computed.iter().enumerate() {
+            out[existing + i] = CSiftVmClearRange { lo: g.lo, hi: g.hi };
+        }
+        sw_ref.ngaps = total as i32;
+        sw_ref.gaps = gaps;
     }
-    .cast::<CSiftVmClearRange>();
-    if gaps.is_null() {
-        sw_ref.gaps = ptr::null_mut();
-        return;
-    }
-    // SAFETY: `gaps` has capacity `alloc_cap >= total`.
-    let out = unsafe { slice::from_raw_parts_mut(gaps, alloc_cap) };
-    for (i, g) in computed.iter().enumerate() {
-        out[existing + i] = CSiftVmClearRange { lo: g.lo, hi: g.hi };
-    }
-    sw_ref.ngaps = total as i32;
-    sw_ref.gaps = gaps;
 }
 
 /// Tests whether `blk` falls inside any gap of `sw` (`sift_vm_orphan_gap`).

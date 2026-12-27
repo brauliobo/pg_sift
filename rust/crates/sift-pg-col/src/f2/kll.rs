@@ -246,23 +246,23 @@ pub unsafe fn sift_rs_f2_kll_columns(
     sketches: *const c_char,
     out: *mut CSiftF2KllCols,
 ) -> Result<(), SiftError> {
-    let (cols, n) = parse_kll_spec_cols(sketches)?;
-    if !out.is_null() {
-        // SAFETY: `out` is writable.
-        unsafe { (*out).n = 0 };
-    }
-    for c in cols.iter().take(n as usize) {
-        if !c.kll {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (cols, n) = parse_kll_spec_cols(sketches)?;
+        if !out.is_null() {
+            (*out).n = 0;
         }
-        let mut typid = 0u32;
-        let mut leaf = 0;
-        unsafe { sift_r3_kll_resolve_index_col(index, r, c, &mut typid, &mut leaf) }?;
-        if r.is_null() || out.is_null() {
-            continue;
-        }
-        // SAFETY: `out` is writable and insertion-sorts by ascending leaf index.
-        unsafe {
+        for c in cols.iter().take(n as usize) {
+            if !c.kll {
+                continue;
+            }
+            let mut typid = 0u32;
+            let mut leaf = 0;
+            sift_r3_kll_resolve_index_col(index, r, c, &mut typid, &mut leaf)?;
+            if r.is_null() || out.is_null() {
+                continue;
+            }
+
             let o = &mut *out;
             let mut at = o.n as usize;
             o.n += 1;
@@ -276,8 +276,8 @@ pub unsafe fn sift_rs_f2_kll_columns(
             o.k[at] = c.k;
             o.typid[at] = typid;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Direct C-ABI entrypoint replacing `sift_f2_kll_begin`.
@@ -306,10 +306,10 @@ pub unsafe fn sift_rs_f2_kll_begin(
     part_gen: u64,
     out: *mut *mut CSiftF2KllBuild,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates `SiftF2KllBuild` and `SiftKll` array in `cxt`.
-    let b_ptr = unsafe {
-        sift_host_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let b_ptr = sift_host_alloc(
             cxt,
             ptr::null_mut(),
             core::mem::size_of::<CSiftF2KllBuild>(),
@@ -317,20 +317,16 @@ pub unsafe fn sift_rs_f2_kll_begin(
             false,
             &mut eb,
         )
-    }
-    .cast::<CSiftF2KllBuild>();
-    if b_ptr.is_null() {
-        return Err(SiftError::from_err_buf(
-            SiftStatus::from_u32(eb.status),
-            &eb,
-        ));
-    }
-    // SAFETY: caller guarantees valid `cols`.
-    let c = unsafe { &*cols };
-    let count = c.n.max(1) as usize;
-    // SAFETY: allocates `count` `SiftKll` structs in `cxt`.
-    let sk_ptr = unsafe {
-        sift_host_alloc(
+        .cast::<CSiftF2KllBuild>();
+        if b_ptr.is_null() {
+            return Err(SiftError::from_err_buf(
+                SiftStatus::from_u32(eb.status),
+                &eb,
+            ));
+        }
+        let c = &*cols;
+        let count = c.n.max(1) as usize;
+        let sk_ptr = sift_host_alloc(
             cxt,
             ptr::null_mut(),
             count * core::mem::size_of::<SiftKll>(),
@@ -338,16 +334,14 @@ pub unsafe fn sift_rs_f2_kll_begin(
             false,
             &mut eb,
         )
-    }
-    .cast::<SiftKll>();
-    if sk_ptr.is_null() {
-        return Err(SiftError::from_err_buf(
-            SiftStatus::from_u32(eb.status),
-            &eb,
-        ));
-    }
-    // SAFETY: initializes `b_ptr` and seeds each sketch deterministically.
-    unsafe {
+        .cast::<SiftKll>();
+        if sk_ptr.is_null() {
+            return Err(SiftError::from_err_buf(
+                SiftStatus::from_u32(eb.status),
+                &eb,
+            ));
+        }
+
         *b_ptr = CSiftF2KllBuild {
             cxt,
             n: c.n,
@@ -366,8 +360,9 @@ pub unsafe fn sift_rs_f2_kll_begin(
             }
         }
         *out = b_ptr;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -459,49 +454,44 @@ pub unsafe fn sift_rs_f2_kll_add_granule(
     kinds: *const c_int,
     scales: *const u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: `v.hdr` is valid.
-    let nrows = usize::from(unsafe { (*(*v).hdr).nrows });
-    let mut isnull = vec![false; nrows.max(1)];
-    let mut values = vec![0u64; nrows.max(1)];
-    // SAFETY: `b` is valid.
-    let n = unsafe { (*b).n.max(0) as usize };
-    for slot in 0..n {
-        // SAFETY: `slot < n`.
-        let col = usize::from(unsafe { *(*b).col.add(slot) });
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let kind = unsafe { *kinds.add(col) };
-        let scale = if scales.is_null() {
-            0
-        } else {
-            // SAFETY: `col` is valid in `scales`.
-            unsafe { *scales.add(col) }
-        };
-        // SAFETY: decodes column `col` of granule `v` into `values`/`isnull`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nrows = usize::from((*(*v).hdr).nrows);
+        let mut isnull = vec![false; nrows.max(1)];
+        let mut values = vec![0u64; nrows.max(1)];
+        let n = (*b).n.max(0) as usize;
+        for slot in 0..n {
+            let col = usize::from(*(*b).col.add(slot));
+            let kind = *kinds.add(col);
+            let scale = if scales.is_null() {
+                0
+            } else {
+                *scales.add(col)
+            };
+
             host_result!(sift_r3_kll_granule_read_col(
                 v,
                 col as c_int,
                 kind as u32 == SIFT_CELL_F8,
                 values.as_mut_ptr().cast(),
                 isnull.as_mut_ptr()
-            ))
-        }?;
-        let cin = CSiftColInPrefix {
-            kind,
-            i: values.as_ptr().cast::<i64>(),
-            f: values.as_ptr().cast::<f64>(),
-            s: ptr::null(),
-            slen: ptr::null(),
-            isnull: isnull.as_ptr(),
-            tag: ptr::null(),
-            hint: 0,
-            key_leaf: false,
-            scale,
-        };
-        // SAFETY: feeds `nrows` values into `b.sk[slot]`.
-        unsafe { sift_f2_kll_add_col(b, slot as c_int, &cin, nrows as u32) };
+            ))?;
+            let cin = CSiftColInPrefix {
+                kind,
+                i: values.as_ptr().cast::<i64>(),
+                f: values.as_ptr().cast::<f64>(),
+                s: ptr::null(),
+                slen: ptr::null(),
+                isnull: isnull.as_ptr(),
+                tag: ptr::null(),
+                hint: 0,
+                key_leaf: false,
+                scale,
+            };
+            sift_f2_kll_add_col(b, slot as c_int, &cin, nrows as u32);
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Direct C-ABI entrypoint replacing `sift_f2_kll_add_section`.
@@ -529,28 +519,25 @@ pub unsafe fn sift_rs_f2_kll_add_section(
     secs: *mut c_void,
     nsec: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `b` is valid.
-    let br = unsafe { &*b };
-    let n = br.n.max(0) as usize;
-    let mut inputs = Vec::with_capacity(n.max(1));
-    for i in 0..n {
-        // SAFETY: `i < n`.
-        inputs.push(SiftKllSecIn {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            col: unsafe { *br.col.add(i) },
-            granule: SIFT_KLL_WHOLE_PART,
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            sketch: unsafe { br.sk.add(i) },
-        });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let br = &*b;
+        let n = br.n.max(0) as usize;
+        let mut inputs = Vec::with_capacity(n.max(1));
+        for i in 0..n {
+            inputs.push(SiftKllSecIn {
+                col: *br.col.add(i),
+                granule: SIFT_KLL_WHOLE_PART,
+                sketch: br.sk.add(i),
+            });
+        }
+        let mut len = 0u32;
+        let sec = sift_kll_sec_build(inputs.as_ptr(), n as u32, br.cxt, &mut len);
+        if !sec.is_null() {
+            sift_r3_kll_part_add_section(secs, nsec, sec, len);
+        }
+        Ok(())
     }
-    let mut len = 0u32;
-    // SAFETY: serializes `SEC_KLL` in `br.cxt`.
-    let sec = unsafe { sift_kll_sec_build(inputs.as_ptr(), n as u32, br.cxt, &mut len) };
-    if !sec.is_null() {
-        // SAFETY: appends `SEC_KLL` to `secs`.
-        unsafe { sift_r3_kll_part_add_section(secs, nsec, sec, len) };
-    }
-    Ok(())
 }
 
 pub unsafe fn kll_load_impl(
@@ -558,29 +545,29 @@ pub unsafe fn kll_load_impl(
     part: *const c_void,
     out: *mut CSiftF2KllSec,
 ) -> Result<bool, SiftError> {
-    // SAFETY: checks whether `part` has `SEC_KLL`.
-    if !unsafe { sift_r3_kll_part_has_section(part) } {
-        return Ok(false);
-    }
-
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: reads `SEC_KLL` section bytes from `part`.
-    let (data, len, part_gen) = sift_pg_base::guard::host_out(
-        (ptr::null_mut(), 0u64, 0u64),
-        |(data, len, part_gen), eb| unsafe {
-            sift_r3_kll_part_read_section(rel, part, data, len, part_gen, eb)
-        },
-    )?;
-    // SAFETY: `out` is writable; checks `SEC_KLL` integrity.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if !sift_r3_kll_part_has_section(part) {
+            return Ok(false);
+        }
+
+        let mut eb = SiftErrBuf::zeroed();
+        let (data, len, part_gen) = sift_pg_base::guard::host_out(
+            (ptr::null_mut(), 0u64, 0u64),
+            |(data, len, part_gen), eb| {
+                sift_r3_kll_part_read_section(rel, part, data, len, part_gen, eb)
+            },
+        )?;
+
         (*out).data = data;
         (*out).len = len as u32;
         if len > u64::from(u32::MAX) || !sift_kll_sec_check(data, len as u32) {
             let st = sift_r3_kll_damage_data(rel, part_gen, &mut eb);
             return Err(SiftError::from_err_buf(st, &eb));
         }
+
+        Ok(true)
     }
-    Ok(true)
 }
 
 /// Direct C-ABI entrypoint replacing `sift_f2_kll_load`.
@@ -648,35 +635,31 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
     desc: *const CPartDesc,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut sec = CSiftF2KllSec {
-        data: ptr::null_mut(),
-        len: 0,
-    };
-    // SAFETY: `desc` is valid; `ndead` is the `u64` at byte offset 64 (`_rest[0..8]`).
-    let has_dead = unsafe {
-        let r = &(*desc)._rest;
-        u64::from_ne_bytes([r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]]) != 0
-    };
-    let loaded = if !has_dead {
-        // SAFETY: loads `SEC_KLL` if present.
-        unsafe { kll_load_impl(rel, part, &mut sec)? }
-    } else {
-        false
-    };
-    let mut ok = loaded;
-    // SAFETY: `b` is valid.
-    let br = unsafe { &*b };
-    let n = br.n.max(0) as usize;
-    if ok {
-        // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-        let cols = unsafe { slice::from_raw_parts(br.col, n) };
-        for &col in cols {
-            let mut blob = ptr::null();
-            let mut len = 0u32;
-            let mut cnt = 0u64;
-            // SAFETY: verifies every requested column exists before merging any.
-            if !unsafe {
-                sift_kll_sec_find(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut sec = CSiftF2KllSec {
+            data: ptr::null_mut(),
+            len: 0,
+        };
+        let has_dead = {
+            let r = &(*desc)._rest;
+            u64::from_ne_bytes([r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]]) != 0
+        };
+        let loaded = if !has_dead {
+            kll_load_impl(rel, part, &mut sec)?
+        } else {
+            false
+        };
+        let mut ok = loaded;
+        let br = &*b;
+        let n = br.n.max(0) as usize;
+        if ok {
+            let cols = slice::from_raw_parts(br.col, n);
+            for &col in cols {
+                let mut blob = ptr::null();
+                let mut len = 0u32;
+                let mut cnt = 0u64;
+                if !sift_kll_sec_find(
                     sec.data,
                     sec.len,
                     col,
@@ -684,31 +667,28 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
                     &mut blob,
                     &mut len,
                     &mut cnt,
-                )
-            } {
-                ok = false;
-                break;
+                ) {
+                    ok = false;
+                    break;
+                }
             }
-        }
-        if ok {
-            for (i, &col) in cols.iter().enumerate() {
-                // SAFETY: merges verified column sketch into `br.sk[i]`.
-                if !unsafe { sift_f2_kll_merge_col(&sec, col, br.sk.add(i)) } {
-                    if !sec.data.is_null() {
-                        // SAFETY: frees loaded section before returning error.
-                        unsafe { sift_host_free(sec.data) };
+            if ok {
+                for (i, &col) in cols.iter().enumerate() {
+                    if !sift_f2_kll_merge_col(&sec, col, br.sk.add(i)) {
+                        if !sec.data.is_null() {
+                            sift_host_free(sec.data);
+                        }
+                        return Err(SiftError::Invariant {
+                            msg: "sift: a quantile sketch checked is missing".to_owned(),
+                        });
                     }
-                    return Err(SiftError::Invariant {
-                        msg: "sift: a quantile sketch checked is missing".to_owned(),
-                    });
                 }
             }
         }
+        if loaded && !sec.data.is_null() {
+            sift_host_free(sec.data);
+        }
+        *ok_out = ok;
+        Ok(())
     }
-    if loaded && !sec.data.is_null() {
-        // SAFETY: `sec.data` was allocated by `sift_part_read_section`.
-        unsafe { sift_host_free(sec.data) };
-    }
-    *ok_out = ok;
-    Ok(())
 }

@@ -210,7 +210,7 @@ impl InvHost for InvHostAdapter {
     }
 }
 
-unsafe fn build_inputs<'a>(terms: &'a [SiftTermFreq]) -> Vec<InvTermInput<'a>> {
+fn build_inputs<'a>(terms: &'a [SiftTermFreq]) -> Vec<InvTermInput<'a>> {
     let mut out = Vec::with_capacity(terms.len());
     for t in terms {
         // SAFETY: `t.term[..t.len]` is valid per C-ABI.
@@ -398,8 +398,7 @@ pub unsafe extern "C" fn sift_rs_ib_admit(
     // SAFETY: `b` and `terms[..nu]` are valid.
     let (d, tslice) = unsafe { (&(*b).0, crate::guard::opt_slice_mut(terms, nu)) };
     let (ok, refs) = {
-        // SAFETY: `tslice` term/pos pointers remain valid for the duration of `admit`.
-        let mut inputs = unsafe { build_inputs(tslice) };
+        let mut inputs = build_inputs(tslice);
         let ok = d.admit(&mut inputs, pool_max, small_overhead, available);
         let refs: Vec<u32> = inputs.iter().map(|inp| inp.r#ref).collect();
         (ok, refs)
@@ -431,39 +430,38 @@ pub unsafe fn sift_rs_ib_add(
     dict_max: u64,
     full_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let nu = nterms.max(0) as usize;
-    // SAFETY: caller provides valid pointers.
-    let (d, ops_v, tslice) = unsafe { (&mut (*b).0, *ops, crate::guard::opt_slice_mut(terms, nu)) };
-    let na = d.nattrs();
-    // SAFETY: `attrs[..na]` is valid when `na > 0`.
-    let attr_s = unsafe { opt_slice(attrs, na) };
-    let (full, refs) = {
-        // SAFETY: `tslice` term/pos pointers remain valid for the duration of `add_attrs`.
-        let mut inputs = unsafe { build_inputs(tslice) };
-        if resolve_first {
-            d.resolve_only(&mut inputs);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nu = nterms.max(0) as usize;
+        let (d, ops_v, tslice) = (&mut (*b).0, *ops, crate::guard::opt_slice_mut(terms, nu));
+        let na = d.nattrs();
+        let attr_s = opt_slice(attrs, na);
+        let (full, refs) = {
+            let mut inputs = build_inputs(tslice);
+            if resolve_first {
+                d.resolve_only(&mut inputs);
+            }
+            let mut host = InvHostAdapter { ctx, ops: ops_v };
+            let full = d.add_attrs(
+                &mut host,
+                key,
+                &mut inputs,
+                dl,
+                attr_s,
+                nulls,
+                pool_max,
+                run_docs_limit,
+                dict_max,
+            )?;
+            let refs: Vec<u32> = inputs.iter().map(|inp| inp.r#ref).collect();
+            (full, refs)
+        };
+        for (t, r) in tslice.iter_mut().zip(refs) {
+            t.r#ref = r;
         }
-        let mut host = InvHostAdapter { ctx, ops: ops_v };
-        let full = d.add_attrs(
-            &mut host,
-            key,
-            &mut inputs,
-            dl,
-            attr_s,
-            nulls,
-            pool_max,
-            run_docs_limit,
-            dict_max,
-        )?;
-        let refs: Vec<u32> = inputs.iter().map(|inp| inp.r#ref).collect();
-        (full, refs)
-    };
-    for (t, r) in tslice.iter_mut().zip(refs) {
-        t.r#ref = r;
+        *full_out = full;
+        Ok(())
     }
-    // SAFETY: `full_out` is writable.
-    unsafe { *full_out = full };
-    Ok(())
 }
 
 /// Writes `RsInvBuf` directly to a segment (`sift_inv_write_tracked`).

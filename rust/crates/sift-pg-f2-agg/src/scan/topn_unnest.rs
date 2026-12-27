@@ -41,22 +41,22 @@ fn pair_ht_to_c(ht_c: &mut [CUnDictPairSlot], ht_rs: &[DictPairSlot]) {
 }
 
 unsafe fn unpack_attr_i64(attr_type: u32, attr_data: *const c_void, alen: usize) -> Vec<i64> {
-    if attr_data.is_null() || alen == 0 {
-        return vec![0i64; alen];
-    }
-    match attr_type {
-        // SAFETY: caller guarantees `attr_data` holds `alen` elements of `attr_type`.
-        SVEC_I32 => unsafe { opt_slice(attr_data.cast::<i32>(), alen) }
-            .iter()
-            .map(|&v| i64::from(v))
-            .collect(),
-        // SAFETY: caller guarantees `attr_data` holds `alen` elements of `attr_type`.
-        SVEC_BOOL => unsafe { opt_slice(attr_data.cast::<u8>(), alen) }
-            .iter()
-            .map(|&v| i64::from(v))
-            .collect(),
-        // SAFETY: caller guarantees `attr_data` holds `alen` elements of `attr_type`.
-        _ => unsafe { opt_slice(attr_data.cast::<i64>(), alen) }.to_vec(),
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if attr_data.is_null() || alen == 0 {
+            return vec![0i64; alen];
+        }
+        match attr_type {
+            SVEC_I32 => opt_slice(attr_data.cast::<i32>(), alen)
+                .iter()
+                .map(|&v| i64::from(v))
+                .collect(),
+            SVEC_BOOL => opt_slice(attr_data.cast::<u8>(), alen)
+                .iter()
+                .map(|&v| i64::from(v))
+                .collect(),
+            _ => opt_slice(attr_data.cast::<i64>(), alen).to_vec(),
+        }
     }
 }
 
@@ -86,17 +86,17 @@ pub unsafe fn sift_f2rs_unnest_dict_pair_lookup(
     nuniq_out: *mut u32,
     nmiss_out: *mut u32,
 ) -> bool {
-    let mut has_multi = false;
-    let _: Result<(), sift_host::SiftError> = (|| {
-        if pair_ht.is_null() || pair_used.is_null() {
-            return Ok(());
-        }
-        let mu = m as usize;
-        let alen = attr_len as usize;
-        let kwords = (dict_n as usize + 1).div_ceil(64) + 1;
-        // SAFETY: caller guarantees valid slices matching `m`, `attr_len`, `dict_n`, and `UDM_PAIR_HT_CAP`.
-        let (p_sl, c_sl, kv_sl, av_sl, ht_c, m_out, ua, uc, us, mr, mu_sl) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut has_multi = false;
+        let _: Result<(), sift_host::SiftError> = (|| {
+            if pair_ht.is_null() || pair_used.is_null() {
+                return Ok(());
+            }
+            let mu = m as usize;
+            let alen = attr_len as usize;
+            let kwords = (dict_n as usize + 1).div_ceil(64) + 1;
+            let (p_sl, c_sl, kv_sl, av_sl, ht_c, m_out, ua, uc, us, mr, mu_sl) = (
                 opt_slice(pidx, mu),
                 opt_slice(codes_out, mu),
                 opt_slice(kexpr_valid, if has_kexpr { kwords } else { 0 }),
@@ -111,47 +111,40 @@ pub unsafe fn sift_f2rs_unnest_dict_pair_lookup(
                 opt_slice_mut(uniq_slot, mu),
                 opt_slice_mut(miss_row, mu),
                 opt_slice_mut(miss_uid, mu),
-            )
-        };
-        // SAFETY: `attr_data` holds `alen` values of `attr_type`.
-        let attr_vals = unsafe { unpack_attr_i64(attr_type, attr_data, alen) };
-        let mut ht_rs = pair_ht_from_c(ht_c);
-        // SAFETY: `pair_used` is non-null.
-        let mut pu = unsafe { *pair_used };
-        let res = dict_pair_lookup_batch(
-            p_sl,
-            c_sl,
-            mu,
-            dict_n,
-            has_kexpr,
-            kv_sl,
-            attr_all_valid,
-            av_sl,
-            &attr_vals,
-            &mut ht_rs,
-            &mut pu,
-            m_out,
-            ua,
-            uc,
-            us,
-            mr,
-            mu_sl,
-        );
-        pair_ht_to_c(ht_c, &ht_rs);
-        // SAFETY: writes non-null out pointers.
-        unsafe {
+            );
+            let attr_vals = unpack_attr_i64(attr_type, attr_data, alen);
+            let mut ht_rs = pair_ht_from_c(ht_c);
+            let mut pu = *pair_used;
+            let res = dict_pair_lookup_batch(
+                p_sl,
+                c_sl,
+                mu,
+                dict_n,
+                has_kexpr,
+                kv_sl,
+                attr_all_valid,
+                av_sl,
+                &attr_vals,
+                &mut ht_rs,
+                &mut pu,
+                m_out,
+                ua,
+                uc,
+                us,
+                mr,
+                mu_sl,
+            );
+            pair_ht_to_c(ht_c, &ht_rs);
+
             *pair_used = pu;
-            if !nuniq_out.is_null() {
-                *nuniq_out = res.nuniq;
-            }
-            if !nmiss_out.is_null() {
-                *nmiss_out = res.nmiss;
-            }
-        }
-        has_multi = res.has_multi;
-        Ok(())
-    })();
-    has_multi
+            sift_pg_base::guard::write_opt(nuniq_out, res.nuniq);
+            sift_pg_base::guard::write_opt(nmiss_out, res.nmiss);
+
+            has_multi = res.has_multi;
+            Ok(())
+        })();
+        has_multi
+    }
 }
 
 /// # Safety

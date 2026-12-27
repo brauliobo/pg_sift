@@ -186,275 +186,261 @@ impl Comp<'_> {
     }
 
     unsafe fn comp_arith(&mut self, n: &CSiftVexprNode, act: i32) -> i32 {
-        let code = match n.kind {
-            SVX_ADD => VOP_ADD,
-            SVX_SUB => VOP_SUB,
-            SVX_MUL => VOP_MUL,
-            SVX_DIV => VOP_DIV,
-            SVX_MOD => VOP_MOD,
-            SVX_NEG => VOP_NEG,
-            _ => VOP_ABS,
-        };
-        let unary = n.nargs == 1;
-        let mut x = n.args[0];
-        let mut y = if unary { ptr::null() } else { n.args[1] };
-        if !unary && matches!(n.kind, SVX_ADD | SVX_MUL) {
-            // SAFETY: `x` and `y` are valid when `!unary`.
-            if unsafe { (*x).kind == SVX_CONST && (*y).kind != SVX_CONST } {
-                core::mem::swap(&mut x, &mut y);
-            }
-        }
-        // SAFETY: computes type info for `n`, `x`, and optional `y`.
-        let (res, tx, ty_opt) = unsafe {
-            let (Some(r), Some(tx)) = (ti_of(n, 0), ti_of(x, 0)) else {
-                self.fail = true;
-                return self.reg_alloc();
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let code = match n.kind {
+                SVX_ADD => VOP_ADD,
+                SVX_SUB => VOP_SUB,
+                SVX_MUL => VOP_MUL,
+                SVX_DIV => VOP_DIV,
+                SVX_MOD => VOP_MOD,
+                SVX_NEG => VOP_NEG,
+                _ => VOP_ABS,
             };
-            let ty_opt = if !y.is_null() {
-                match ti_of(y, 0) {
-                    Some(v) => Some(v),
-                    None => {
-                        self.fail = true;
-                        return self.reg_alloc();
-                    }
+            let unary = n.nargs == 1;
+            let mut x = n.args[0];
+            let mut y = if unary { ptr::null() } else { n.args[1] };
+            if !unary && matches!(n.kind, SVX_ADD | SVX_MUL) {
+                if (*x).kind == SVX_CONST && (*y).kind != SVX_CONST {
+                    core::mem::swap(&mut x, &mut y);
                 }
-            } else {
-                None
-            };
-            (r, tx, ty_opt)
-        };
-        let mut tc = if unary {
-            tx
-        } else {
-            let Some(u) = unify(&tx, &ty_opt.unwrap_or_default(), n.kind != SVX_MUL) else {
-                self.fail = true;
-                return self.reg_alloc();
-            };
-            u
-        };
-        if is_numeric(tc.ty) {
-            tc.ty = res.ty;
-        }
-        let target_for = |own: &Ti| {
-            let mut t = tc;
-            if n.kind == SVX_MUL && is_numeric(tc.ty) {
-                t.scale = if is_numeric(own.ty) { own.scale } else { 0 };
             }
-            t
-        };
-        let (ox, oy) = (
-            target_for(&tx),
-            if unary {
-                target_for(&tx)
+            let (res, tx, ty_opt) = {
+                let (Some(r), Some(tx)) = (ti_of(n, 0), ti_of(x, 0)) else {
+                    self.fail = true;
+                    return self.reg_alloc();
+                };
+                let ty_opt = if !y.is_null() {
+                    match ti_of(y, 0) {
+                        Some(v) => Some(v),
+                        None => {
+                            self.fail = true;
+                            return self.reg_alloc();
+                        }
+                    }
+                } else {
+                    None
+                };
+                (r, tx, ty_opt)
+            };
+            let mut tc = if unary {
+                tx
             } else {
-                target_for(&ty_opt.unwrap_or_default())
-            },
-        );
-        let mut o = op_of(code, tc.ty, act);
-        o.flags = n.flags & (VOP_FLAG_INT2 | VOP_FLAG_FLOAT4);
-        o.scale = res.scale as i16;
-        // SAFETY: compiles left operand.
-        let d = unsafe { self.comp_val(x, act) };
-        self.coerce(d, &tx, &ox, act);
-        o.dst = d as u8;
-        o.a = d as u8;
-        if let Some(ty_info) = ty_opt {
-            // SAFETY: `y` is non-null.
-            let y_ref = unsafe { &*y };
-            if fits_imm(y_ref, &ty_info, &oy) {
-                o.flags |= VOP_FLAG_CONST_B;
-                set_imm(&mut o, y_ref, oy.ty);
-            } else {
-                // SAFETY: compiles right operand.
-                let b_reg = unsafe { self.comp_val(y, act) };
-                o.b = b_reg as u8;
-                self.coerce(b_reg, &ty_info, &oy, act);
-                self.nregs = d + 1;
+                let Some(u) = unify(&tx, &ty_opt.unwrap_or_default(), n.kind != SVX_MUL) else {
+                    self.fail = true;
+                    return self.reg_alloc();
+                };
+                u
+            };
+            if is_numeric(tc.ty) {
+                tc.ty = res.ty;
             }
+            let target_for = |own: &Ti| {
+                let mut t = tc;
+                if n.kind == SVX_MUL && is_numeric(tc.ty) {
+                    t.scale = if is_numeric(own.ty) { own.scale } else { 0 };
+                }
+                t
+            };
+            let (ox, oy) = (
+                target_for(&tx),
+                if unary {
+                    target_for(&tx)
+                } else {
+                    target_for(&ty_opt.unwrap_or_default())
+                },
+            );
+            let mut o = op_of(code, tc.ty, act);
+            o.flags = n.flags & (VOP_FLAG_INT2 | VOP_FLAG_FLOAT4);
+            o.scale = res.scale as i16;
+            let d = self.comp_val(x, act);
+            self.coerce(d, &tx, &ox, act);
+            o.dst = d as u8;
+            o.a = d as u8;
+            if let Some(ty_info) = ty_opt {
+                let y_ref = &*y;
+                if fits_imm(y_ref, &ty_info, &oy) {
+                    o.flags |= VOP_FLAG_CONST_B;
+                    set_imm(&mut o, y_ref, oy.ty);
+                } else {
+                    let b_reg = self.comp_val(y, act);
+                    o.b = b_reg as u8;
+                    self.coerce(b_reg, &ty_info, &oy, act);
+                    self.nregs = d + 1;
+                }
+            }
+            self.emit(o);
+            d
         }
-        self.emit(o);
-        d
     }
 
     unsafe fn comp_coalesce(&mut self, n: &CSiftVexprNode, act: i32, tc: &Ti) -> i32 {
-        // SAFETY: `args[0]` is valid.
-        let d = unsafe { self.comp_val(n.args[0], act) };
-        let m0 = self.nmasks;
-        // SAFETY: `args[0]` is valid.
-        let ta = unsafe { ti_of(n.args[0], 0) }.unwrap_or_else(|| {
-            self.fail = true;
-            Ti::default()
-        });
-        self.coerce(d, &ta, tc, act);
-        self.nregs = d + 1;
-        for i in 1..n.nargs as usize {
-            let m2 = self.mask_alloc();
-            self.emit_act(VOP_ACT_NOTVALID, tc.ty, m2, act, d, act);
-            let sk = self.skip_on(m2);
-            if i == 1 {
-                let mut o = op_of(VOP_COPY, tc.ty, act);
-                o.dst = d as u8;
-                o.a = d as u8;
-                o.scale = tc.scale as i16;
-                self.emit(o);
-            }
-            // SAFETY: `args[i]` is valid.
-            unsafe { self.blend_branch(n.args[i], tc, d, m2) };
-            self.patch_skip(sk);
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let d = self.comp_val(n.args[0], act);
+            let m0 = self.nmasks;
+            let ta = ti_of(n.args[0], 0).unwrap_or_else(|| {
+                self.fail = true;
+                Ti::default()
+            });
+            self.coerce(d, &ta, tc, act);
             self.nregs = d + 1;
-            self.nmasks = m0;
+            for i in 1..n.nargs as usize {
+                let m2 = self.mask_alloc();
+                self.emit_act(VOP_ACT_NOTVALID, tc.ty, m2, act, d, act);
+                let sk = self.skip_on(m2);
+                if i == 1 {
+                    let mut o = op_of(VOP_COPY, tc.ty, act);
+                    o.dst = d as u8;
+                    o.a = d as u8;
+                    o.scale = tc.scale as i16;
+                    self.emit(o);
+                }
+                self.blend_branch(n.args[i], tc, d, m2);
+                self.patch_skip(sk);
+                self.nregs = d + 1;
+                self.nmasks = m0;
+            }
+            d
         }
-        d
     }
 
     unsafe fn comp_case(&mut self, n: &CSiftVexprNode, act: i32, tc: &Ti) -> i32 {
-        let d = self.reg_alloc();
-        let m0 = self.nmasks;
-        let rem = self.mask_alloc();
-        let mut o = op_of(VOP_INIT_NULL, tc.ty, act);
-        o.dst = d as u8;
-        o.scale = tc.scale as i16;
-        self.emit(o);
-        self.emit_act(VOP_ACT_COPY, SVEC_I64, rem, act, 0, act);
-        for k in 0..n.aux {
-            let sk0 = if k != 0 { self.skip_on(rem) } else { -1 };
-            // SAFETY: `args[2*k]` is valid.
-            let cond = unsafe { self.comp_bool(n.args[(2 * k) as usize], rem) };
-            let br = self.mask_alloc();
-            self.emit_act(VOP_ACT_AND, SVEC_I64, br, rem, cond, act);
-            let sk = self.skip_on(br);
-            // SAFETY: `args[2*k+1]` is valid.
-            unsafe { self.blend_branch(n.args[(2 * k + 1) as usize], tc, d, br) };
-            self.emit_act(VOP_ACT_ANDN, SVEC_I64, rem, rem, br, act);
-            self.patch_skip(sk);
-            if sk0 >= 0 {
-                self.patch_skip(sk0);
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let d = self.reg_alloc();
+            let m0 = self.nmasks;
+            let rem = self.mask_alloc();
+            let mut o = op_of(VOP_INIT_NULL, tc.ty, act);
+            o.dst = d as u8;
+            o.scale = tc.scale as i16;
+            self.emit(o);
+            self.emit_act(VOP_ACT_COPY, SVEC_I64, rem, act, 0, act);
+            for k in 0..n.aux {
+                let sk0 = if k != 0 { self.skip_on(rem) } else { -1 };
+                let cond = self.comp_bool(n.args[(2 * k) as usize], rem);
+                let br = self.mask_alloc();
+                self.emit_act(VOP_ACT_AND, SVEC_I64, br, rem, cond, act);
+                let sk = self.skip_on(br);
+                self.blend_branch(n.args[(2 * k + 1) as usize], tc, d, br);
+                self.emit_act(VOP_ACT_ANDN, SVEC_I64, rem, rem, br, act);
+                self.patch_skip(sk);
+                if sk0 >= 0 {
+                    self.patch_skip(sk0);
+                }
+                self.nregs = d + 1;
+                self.nmasks = rem + 1;
+            }
+            if n.flag {
+                let sk = self.skip_on(rem);
+                self.blend_branch(n.args[(2 * n.aux) as usize], tc, d, rem);
+                self.patch_skip(sk);
             }
             self.nregs = d + 1;
-            self.nmasks = rem + 1;
+            self.nmasks = m0;
+            d
         }
-        if n.flag {
-            let sk = self.skip_on(rem);
-            // SAFETY: `args[2*n.aux]` is valid.
-            unsafe { self.blend_branch(n.args[(2 * n.aux) as usize], tc, d, rem) };
-            self.patch_skip(sk);
-        }
-        self.nregs = d + 1;
-        self.nmasks = m0;
-        d
     }
 
     unsafe fn comp_val_node(&mut self, n: &CSiftVexprNode, act: i32) -> i32 {
-        // SAFETY: `n` is valid.
-        let Some(t) = (unsafe { ti_of(n, 0) }) else {
-            self.fail = true;
-            return self.reg_alloc();
-        };
-        if !arity_ok(n) {
-            self.fail = true;
-            return self.reg_alloc();
-        }
-        match n.kind {
-            SVX_COL | SVX_CONST | SVX_NULL => {
-                let d = self.reg_alloc();
-                let code = match n.kind {
-                    SVX_COL => VOP_LOAD_COL,
-                    SVX_CONST => VOP_LOAD_CONST,
-                    _ => VOP_LOAD_NULL,
-                };
-                let mut o = op_of(code, n.r#type, act);
-                o.dst = d as u8;
-                o.aux = n.aux;
-                if n.kind == SVX_CONST {
-                    set_imm(&mut o, n, n.r#type);
-                }
-                o.scale = t.scale as i16;
-                self.emit(o);
-                d
-            }
-            SVX_CAST => {
-                // SAFETY: `args[0]` is valid.
-                let d = unsafe { self.comp_val(n.args[0], act) };
-                // SAFETY: `args[0]` is valid.
-                let from = unsafe { ti_of(n.args[0], 0) }.unwrap_or_else(|| {
-                    self.fail = true;
-                    Ti::default()
-                });
-                self.coerce(d, &from, &t, act);
-                d
-            }
-            SVX_ADD | SVX_SUB | SVX_MUL | SVX_DIV | SVX_MOD | SVX_NEG | SVX_ABS => {
-                // SAFETY: compiles arithmetic node.
-                unsafe { self.comp_arith(n, act) }
-            }
-            SVX_COALESCE => {
-                // SAFETY: compiles value COALESCE.
-                unsafe { self.comp_coalesce(n, act, &t) }
-            }
-            SVX_CASE => {
-                // SAFETY: compiles value CASE.
-                unsafe { self.comp_case(n, act, &t) }
-            }
-            SVX_DATE_TRUNC | SVX_EXTRACT => {
-                // SAFETY: `args[0]` is valid.
-                let d = unsafe { self.comp_val(n.args[0], act) };
-                // SAFETY: `args[0]` is valid.
-                let Some(ta) = (unsafe { ti_of(n.args[0], 0) }) else {
-                    self.fail = true;
-                    return d;
-                };
-                let mut o = op_of(
-                    if n.kind == SVX_DATE_TRUNC {
-                        VOP_DATE_TRUNC
-                    } else {
-                        VOP_EXTRACT
-                    },
-                    ta.ty,
-                    act,
-                );
-                o.type_to = t.ty as u8;
-                o.scale = t.scale as i16;
-                o.dst = d as u8;
-                o.a = d as u8;
-                o.aux = n.aux;
-                o.zone = n.zone;
-                o.flags = n.flags & VOP_FLAG_EXPLICIT_TZ;
-                self.emit(o);
-                d
-            }
-            SVX_STR_UNARY | SVX_STR_SUBSTR | SVX_STR_CONCAT | SVX_JSONB_TEXT => {
-                // SAFETY: `args[0]` is valid.
-                let d = unsafe { self.comp_val(n.args[0], act) };
-                let code = match n.kind {
-                    SVX_STR_UNARY => VOP_STR_UNARY,
-                    SVX_STR_SUBSTR => VOP_STR_SUBSTR,
-                    SVX_STR_CONCAT => VOP_STR_CONCAT,
-                    _ => VOP_JSONB_TEXT,
-                };
-                let mut o = op_of(code, SVEC_STRVIEW, act);
-                o.dst = d as u8;
-                o.a = d as u8;
-                o.aux = n.aux;
-                o.collid = n.collid;
-                if n.kind == SVX_STR_CONCAT && n.flag {
-                    o.flags = VOP_FLAG_STRICT;
-                }
-                if n.nargs >= 2 {
-                    // SAFETY: `args[1]` is valid.
-                    o.b = unsafe { self.comp_val(n.args[1], act) } as u8;
-                }
-                if n.nargs == 3 {
-                    // SAFETY: `args[2]` is valid.
-                    o.c = unsafe { self.comp_val(n.args[2], act) } as u8;
-                    o.aux = 1;
-                }
-                self.nregs = d + 1;
-                self.emit(o);
-                d
-            }
-            _ => {
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let Some(t) = ti_of(n, 0) else {
                 self.fail = true;
-                self.reg_alloc()
+                return self.reg_alloc();
+            };
+            if !arity_ok(n) {
+                self.fail = true;
+                return self.reg_alloc();
+            }
+            match n.kind {
+                SVX_COL | SVX_CONST | SVX_NULL => {
+                    let d = self.reg_alloc();
+                    let code = match n.kind {
+                        SVX_COL => VOP_LOAD_COL,
+                        SVX_CONST => VOP_LOAD_CONST,
+                        _ => VOP_LOAD_NULL,
+                    };
+                    let mut o = op_of(code, n.r#type, act);
+                    o.dst = d as u8;
+                    o.aux = n.aux;
+                    if n.kind == SVX_CONST {
+                        set_imm(&mut o, n, n.r#type);
+                    }
+                    o.scale = t.scale as i16;
+                    self.emit(o);
+                    d
+                }
+                SVX_CAST => {
+                    let d = self.comp_val(n.args[0], act);
+                    let from = ti_of(n.args[0], 0).unwrap_or_else(|| {
+                        self.fail = true;
+                        Ti::default()
+                    });
+                    self.coerce(d, &from, &t, act);
+                    d
+                }
+                SVX_ADD | SVX_SUB | SVX_MUL | SVX_DIV | SVX_MOD | SVX_NEG | SVX_ABS => {
+                    self.comp_arith(n, act)
+                }
+                SVX_COALESCE => self.comp_coalesce(n, act, &t),
+                SVX_CASE => self.comp_case(n, act, &t),
+                SVX_DATE_TRUNC | SVX_EXTRACT => {
+                    let d = self.comp_val(n.args[0], act);
+                    let Some(ta) = ti_of(n.args[0], 0) else {
+                        self.fail = true;
+                        return d;
+                    };
+                    let mut o = op_of(
+                        if n.kind == SVX_DATE_TRUNC {
+                            VOP_DATE_TRUNC
+                        } else {
+                            VOP_EXTRACT
+                        },
+                        ta.ty,
+                        act,
+                    );
+                    o.type_to = t.ty as u8;
+                    o.scale = t.scale as i16;
+                    o.dst = d as u8;
+                    o.a = d as u8;
+                    o.aux = n.aux;
+                    o.zone = n.zone;
+                    o.flags = n.flags & VOP_FLAG_EXPLICIT_TZ;
+                    self.emit(o);
+                    d
+                }
+                SVX_STR_UNARY | SVX_STR_SUBSTR | SVX_STR_CONCAT | SVX_JSONB_TEXT => {
+                    let d = self.comp_val(n.args[0], act);
+                    let code = match n.kind {
+                        SVX_STR_UNARY => VOP_STR_UNARY,
+                        SVX_STR_SUBSTR => VOP_STR_SUBSTR,
+                        SVX_STR_CONCAT => VOP_STR_CONCAT,
+                        _ => VOP_JSONB_TEXT,
+                    };
+                    let mut o = op_of(code, SVEC_STRVIEW, act);
+                    o.dst = d as u8;
+                    o.a = d as u8;
+                    o.aux = n.aux;
+                    o.collid = n.collid;
+                    if n.kind == SVX_STR_CONCAT && n.flag {
+                        o.flags = VOP_FLAG_STRICT;
+                    }
+                    if n.nargs >= 2 {
+                        o.b = self.comp_val(n.args[1], act) as u8;
+                    }
+                    if n.nargs == 3 {
+                        o.c = self.comp_val(n.args[2], act) as u8;
+                        o.aux = 1;
+                    }
+                    self.nregs = d + 1;
+                    self.emit(o);
+                    d
+                }
+                _ => {
+                    self.fail = true;
+                    self.reg_alloc()
+                }
             }
         }
     }
@@ -472,254 +458,239 @@ impl Comp<'_> {
     }
 
     unsafe fn comp_cmp(&mut self, n: &CSiftVexprNode, act: i32) -> i32 {
-        let mut x = n.args[0];
-        let mut y = n.args[1];
-        let mut cmp = n.aux;
-        let d0 = self.nregs;
-        // SAFETY: `x` and `y` are valid AST node pointers.
-        if unsafe { (*x).kind == SVX_CONST && (*y).kind != SVX_CONST } {
-            core::mem::swap(&mut x, &mut y);
-            cmp = reverse_cmp(cmp);
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let mut x = n.args[0];
+            let mut y = n.args[1];
+            let mut cmp = n.aux;
+            let d0 = self.nregs;
+            if (*x).kind == SVX_CONST && (*y).kind != SVX_CONST {
+                core::mem::swap(&mut x, &mut y);
+                cmp = reverse_cmp(cmp);
+            }
+            let (Some(tx), Some(ty)) = (ti_of(x, 0), ti_of(y, 0)) else {
+                self.fail = true;
+                return self.mask_alloc();
+            };
+            let Some(tc) = unify(&tx, &ty, true) else {
+                self.fail = true;
+                return self.mask_alloc();
+            };
+            if !orders_infinity(&tx, &tc) || !orders_infinity(&ty, &tc) {
+                self.fail = true;
+                return self.mask_alloc();
+            }
+            let mut o = op_of(VOP_CMP, tc.ty, act);
+            o.flags = if n.flag { VOP_FLAG_DISTINCT } else { 0 };
+            o.collid = n.collid;
+            let dx = self.comp_val(x, act);
+            self.coerce(dx, &tx, &tc, act);
+            o.a = dx as u8;
+            let y_ref = &*y;
+            if fits_imm(y_ref, &ty, &tc) || (tc.ty == SVEC_STRVIEW && y_ref.kind == SVX_CONST) {
+                o.flags |= VOP_FLAG_CONST_B;
+                set_imm(&mut o, y_ref, tc.ty);
+            } else {
+                let dy = self.comp_val(y, act);
+                o.b = dy as u8;
+                self.coerce(dy, &ty, &tc, act);
+            }
+            self.nregs = d0;
+            let ms = self.mask_alloc();
+            o.dst = ms as u8;
+            o.aux = cmp;
+            self.emit(o);
+            ms
         }
-        // SAFETY: computes type info for `x` and `y`.
-        let (Some(tx), Some(ty)) = (unsafe { ti_of(x, 0) }, unsafe { ti_of(y, 0) }) else {
-            self.fail = true;
-            return self.mask_alloc();
-        };
-        let Some(tc) = unify(&tx, &ty, true) else {
-            self.fail = true;
-            return self.mask_alloc();
-        };
-        if !orders_infinity(&tx, &tc) || !orders_infinity(&ty, &tc) {
-            self.fail = true;
-            return self.mask_alloc();
-        }
-        let mut o = op_of(VOP_CMP, tc.ty, act);
-        o.flags = if n.flag { VOP_FLAG_DISTINCT } else { 0 };
-        o.collid = n.collid;
-        // SAFETY: compiles `x`.
-        let dx = unsafe { self.comp_val(x, act) };
-        self.coerce(dx, &tx, &tc, act);
-        o.a = dx as u8;
-        // SAFETY: `y` is valid.
-        let y_ref = unsafe { &*y };
-        if fits_imm(y_ref, &ty, &tc) || (tc.ty == SVEC_STRVIEW && y_ref.kind == SVX_CONST) {
-            o.flags |= VOP_FLAG_CONST_B;
-            set_imm(&mut o, y_ref, tc.ty);
-        } else {
-            // SAFETY: compiles `y`.
-            let dy = unsafe { self.comp_val(y, act) };
-            o.b = dy as u8;
-            self.coerce(dy, &ty, &tc, act);
-        }
-        self.nregs = d0;
-        let ms = self.mask_alloc();
-        o.dst = ms as u8;
-        o.aux = cmp;
-        self.emit(o);
-        ms
     }
 
     unsafe fn comp_bool_case(&mut self, n: &CSiftVexprNode, act: i32) -> i32 {
-        let res = self.mask_alloc();
-        let rem = self.mask_alloc();
-        self.emit_act(VOP_MASK_UNKNOWN, SVEC_I64, res, 0, 0, act);
-        self.emit_act(VOP_ACT_COPY, SVEC_I64, rem, act, 0, act);
-        for k in 0..n.aux {
-            let sk0 = if k != 0 { self.skip_on(rem) } else { -1 };
-            // SAFETY: `args[2*k]` is valid.
-            let cond = unsafe { self.comp_bool(n.args[(2 * k) as usize], rem) };
-            let br = self.mask_alloc();
-            self.emit_act(VOP_ACT_AND, SVEC_I64, br, rem, cond, act);
-            let sk = self.skip_on(br);
-            // SAFETY: `args[2*k+1]` is valid.
-            let val = unsafe { self.comp_bool(n.args[(2 * k + 1) as usize], br) };
-            self.emit_mask_blend(res, val, br, act);
-            self.emit_act(VOP_ACT_ANDN, SVEC_I64, rem, rem, br, act);
-            self.patch_skip(sk);
-            if sk0 >= 0 {
-                self.patch_skip(sk0);
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let res = self.mask_alloc();
+            let rem = self.mask_alloc();
+            self.emit_act(VOP_MASK_UNKNOWN, SVEC_I64, res, 0, 0, act);
+            self.emit_act(VOP_ACT_COPY, SVEC_I64, rem, act, 0, act);
+            for k in 0..n.aux {
+                let sk0 = if k != 0 { self.skip_on(rem) } else { -1 };
+                let cond = self.comp_bool(n.args[(2 * k) as usize], rem);
+                let br = self.mask_alloc();
+                self.emit_act(VOP_ACT_AND, SVEC_I64, br, rem, cond, act);
+                let sk = self.skip_on(br);
+                let val = self.comp_bool(n.args[(2 * k + 1) as usize], br);
+                self.emit_mask_blend(res, val, br, act);
+                self.emit_act(VOP_ACT_ANDN, SVEC_I64, rem, rem, br, act);
+                self.patch_skip(sk);
+                if sk0 >= 0 {
+                    self.patch_skip(sk0);
+                }
+                self.nmasks = rem + 1;
             }
-            self.nmasks = rem + 1;
+            if n.flag {
+                let sk = self.skip_on(rem);
+                let val = self.comp_bool(n.args[(2 * n.aux) as usize], rem);
+                self.emit_mask_blend(res, val, rem, act);
+                self.patch_skip(sk);
+            }
+            self.nmasks = res + 1;
+            res
         }
-        if n.flag {
-            let sk = self.skip_on(rem);
-            // SAFETY: `args[2*n.aux]` is valid.
-            let val = unsafe { self.comp_bool(n.args[(2 * n.aux) as usize], rem) };
-            self.emit_mask_blend(res, val, rem, act);
-            self.patch_skip(sk);
-        }
-        self.nmasks = res + 1;
-        res
     }
 
     unsafe fn comp_bool_node(&mut self, n: &CSiftVexprNode, act: i32) -> i32 {
-        if !arity_ok(n) {
-            self.fail = true;
-            return self.mask_alloc();
-        }
-        match n.kind {
-            SVX_CMP => {
-                // SAFETY: `args[0]` is valid.
-                if unsafe { (*n.args[0]).r#type != SVEC_BOOL } {
-                    // SAFETY: compiles value comparison.
-                    return unsafe { self.comp_cmp(n, act) };
-                }
-                // SAFETY: compiles boolean comparison.
-                let ms = unsafe { self.comp_bool(n.args[0], act) };
-                let mut o = op_of(VOP_MASK_CMP, SVEC_BOOL, act);
-                o.dst = ms as u8;
-                o.a = ms as u8;
-                // SAFETY: `args[1]` is valid.
-                o.b = unsafe { self.comp_bool(n.args[1], act) } as u8;
-                o.flags = if n.flag { VOP_FLAG_DISTINCT } else { 0 };
-                o.aux = n.aux;
-                self.emit(o);
-                self.nmasks = ms + 1;
-                ms
-            }
-            SVX_STR_MATCH => {
-                let mut o = op_of(VOP_STR_MATCH, SVEC_STRVIEW, act);
-                // SAFETY: `args[0]` is valid.
-                let reg = unsafe { self.comp_val(n.args[0], act) };
-                o.a = reg as u8;
-                self.nregs = reg;
-                let ms = self.mask_alloc();
-                o.dst = ms as u8;
-                o.imm = CSiftVecOpImm { ext: n.ext };
-                o.collid = n.collid;
-                o.flags = n.flags;
-                self.emit(o);
-                ms
-            }
-            SVX_IN => {
-                // SAFETY: `args[0]` is valid.
-                let Some(t) = (unsafe { ti_of(n.args[0], 0) }) else {
-                    self.fail = true;
-                    return self.mask_alloc();
-                };
-                if !orders_infinity(&t, &t) {
-                    self.fail = true;
-                    return self.mask_alloc();
-                }
-                let mut o = op_of(VOP_IN, t.ty, act);
-                // SAFETY: `args[0]` is valid.
-                let reg = unsafe { self.comp_val(n.args[0], act) };
-                o.a = reg as u8;
-                self.nregs = reg;
-                let ms = self.mask_alloc();
-                o.dst = ms as u8;
-                o.imm = CSiftVecOpImm { set: n.set };
-                o.flags = if n.flag { VOP_FLAG_NOT_IN } else { 0 };
-                self.emit(o);
-                ms
-            }
-            SVX_AND | SVX_OR => {
-                let is_and = n.kind == SVX_AND;
-                // SAFETY: `args[0]` is valid.
-                let ms = unsafe { self.comp_bool(n.args[0], act) };
-                let mact = self.mask_alloc();
-                let act_op = if is_and {
-                    if n.flag {
-                        VOP_ACT_AND
-                    } else {
-                        VOP_ACT_NOTFALSE
-                    }
-                } else {
-                    VOP_ACT_ANDN
-                };
-                self.emit_act(act_op, SVEC_I64, mact, act, ms, act);
-                let sk = self.skip_on(mact);
-                // SAFETY: `args[1]` is valid.
-                let _ = unsafe { self.comp_bool(n.args[1], mact) };
-                self.emit_act(
-                    if is_and { VOP_MASK_AND } else { VOP_MASK_OR },
-                    SVEC_I64,
-                    ms,
-                    ms,
-                    mact + 1,
-                    act,
-                );
-                self.patch_skip(sk);
-                self.nmasks = ms + 1;
-                ms
-            }
-            SVX_NOT => {
-                // SAFETY: `args[0]` is valid.
-                let ms = unsafe { self.comp_bool(n.args[0], act) };
-                self.emit_act(VOP_MASK_NOT, SVEC_I64, ms, ms, 0, act);
-                ms
-            }
-            SVX_IS_NULL | SVX_IS_NOT_NULL => {
-                // SAFETY: `args[0]` is valid.
-                let b = is_bool_node(unsafe { &*n.args[0] });
-                let src = if b {
-                    // SAFETY: compiles boolean child.
-                    unsafe { self.comp_bool(n.args[0], act) }
-                } else {
-                    // SAFETY: compiles value child.
-                    unsafe { self.comp_val(n.args[0], act) }
-                };
-                if !b {
-                    self.nregs = src;
-                }
-                let ms = if b { src } else { self.mask_alloc() };
-                let mut o = op_of(if b { VOP_MASK_ISNULL } else { VOP_IS_NULL }, SVEC_I64, act);
-                o.dst = ms as u8;
-                o.a = src as u8;
-                o.aux = i32::from(n.kind == SVX_IS_NOT_NULL);
-                self.emit(o);
-                ms
-            }
-            SVX_MASK_IN | SVX_BOOL_CONST => {
-                let ms = self.mask_alloc();
-                let mut o = op_of(
-                    if n.kind == SVX_MASK_IN {
-                        VOP_MASK_IN
-                    } else {
-                        VOP_MASK_CONST
-                    },
-                    SVEC_I64,
-                    act,
-                );
-                o.dst = ms as u8;
-                o.aux = if n.kind == SVX_MASK_IN {
-                    n.aux
-                } else if n.aux != 0 {
-                    -1
-                } else {
-                    i32::from(n.flag)
-                };
-                self.emit(o);
-                ms
-            }
-            SVX_CASE | SVX_COALESCE => {
-                if n.r#type != SVEC_BOOL {
-                    self.fail = true;
-                    return self.mask_alloc();
-                }
-                if n.kind == SVX_CASE {
-                    // SAFETY: compiles boolean CASE.
-                    return unsafe { self.comp_bool_case(n, act) };
-                }
-                // SAFETY: compiles boolean COALESCE.
-                let res = unsafe { self.comp_bool(n.args[0], act) };
-                self.nmasks = res + 1;
-                for i in 1..n.nargs as usize {
-                    let mact = self.mask_alloc();
-                    self.emit_act(VOP_ACT_UNKNOWN, SVEC_I64, mact, act, res, act);
-                    let sk = self.skip_on(mact);
-                    // SAFETY: `args[i]` is valid.
-                    let val = unsafe { self.comp_bool(n.args[i], mact) };
-                    self.emit_mask_blend(res, val, mact, act);
-                    self.patch_skip(sk);
-                    self.nmasks = res + 1;
-                }
-                res
-            }
-            _ => {
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            if !arity_ok(n) {
                 self.fail = true;
-                self.mask_alloc()
+                return self.mask_alloc();
+            }
+            match n.kind {
+                SVX_CMP => {
+                    if (*n.args[0]).r#type != SVEC_BOOL {
+                        return self.comp_cmp(n, act);
+                    }
+                    let ms = self.comp_bool(n.args[0], act);
+                    let mut o = op_of(VOP_MASK_CMP, SVEC_BOOL, act);
+                    o.dst = ms as u8;
+                    o.a = ms as u8;
+                    o.b = self.comp_bool(n.args[1], act) as u8;
+                    o.flags = if n.flag { VOP_FLAG_DISTINCT } else { 0 };
+                    o.aux = n.aux;
+                    self.emit(o);
+                    self.nmasks = ms + 1;
+                    ms
+                }
+                SVX_STR_MATCH => {
+                    let mut o = op_of(VOP_STR_MATCH, SVEC_STRVIEW, act);
+                    let reg = self.comp_val(n.args[0], act);
+                    o.a = reg as u8;
+                    self.nregs = reg;
+                    let ms = self.mask_alloc();
+                    o.dst = ms as u8;
+                    o.imm = CSiftVecOpImm { ext: n.ext };
+                    o.collid = n.collid;
+                    o.flags = n.flags;
+                    self.emit(o);
+                    ms
+                }
+                SVX_IN => {
+                    let Some(t) = ti_of(n.args[0], 0) else {
+                        self.fail = true;
+                        return self.mask_alloc();
+                    };
+                    if !orders_infinity(&t, &t) {
+                        self.fail = true;
+                        return self.mask_alloc();
+                    }
+                    let mut o = op_of(VOP_IN, t.ty, act);
+                    let reg = self.comp_val(n.args[0], act);
+                    o.a = reg as u8;
+                    self.nregs = reg;
+                    let ms = self.mask_alloc();
+                    o.dst = ms as u8;
+                    o.imm = CSiftVecOpImm { set: n.set };
+                    o.flags = if n.flag { VOP_FLAG_NOT_IN } else { 0 };
+                    self.emit(o);
+                    ms
+                }
+                SVX_AND | SVX_OR => {
+                    let is_and = n.kind == SVX_AND;
+                    let ms = self.comp_bool(n.args[0], act);
+                    let mact = self.mask_alloc();
+                    let act_op = if is_and {
+                        if n.flag {
+                            VOP_ACT_AND
+                        } else {
+                            VOP_ACT_NOTFALSE
+                        }
+                    } else {
+                        VOP_ACT_ANDN
+                    };
+                    self.emit_act(act_op, SVEC_I64, mact, act, ms, act);
+                    let sk = self.skip_on(mact);
+                    let _ = self.comp_bool(n.args[1], mact);
+                    self.emit_act(
+                        if is_and { VOP_MASK_AND } else { VOP_MASK_OR },
+                        SVEC_I64,
+                        ms,
+                        ms,
+                        mact + 1,
+                        act,
+                    );
+                    self.patch_skip(sk);
+                    self.nmasks = ms + 1;
+                    ms
+                }
+                SVX_NOT => {
+                    let ms = self.comp_bool(n.args[0], act);
+                    self.emit_act(VOP_MASK_NOT, SVEC_I64, ms, ms, 0, act);
+                    ms
+                }
+                SVX_IS_NULL | SVX_IS_NOT_NULL => {
+                    let b = is_bool_node(&*n.args[0]);
+                    let src = if b {
+                        self.comp_bool(n.args[0], act)
+                    } else {
+                        self.comp_val(n.args[0], act)
+                    };
+                    if !b {
+                        self.nregs = src;
+                    }
+                    let ms = if b { src } else { self.mask_alloc() };
+                    let mut o = op_of(if b { VOP_MASK_ISNULL } else { VOP_IS_NULL }, SVEC_I64, act);
+                    o.dst = ms as u8;
+                    o.a = src as u8;
+                    o.aux = i32::from(n.kind == SVX_IS_NOT_NULL);
+                    self.emit(o);
+                    ms
+                }
+                SVX_MASK_IN | SVX_BOOL_CONST => {
+                    let ms = self.mask_alloc();
+                    let mut o = op_of(
+                        if n.kind == SVX_MASK_IN {
+                            VOP_MASK_IN
+                        } else {
+                            VOP_MASK_CONST
+                        },
+                        SVEC_I64,
+                        act,
+                    );
+                    o.dst = ms as u8;
+                    o.aux = if n.kind == SVX_MASK_IN {
+                        n.aux
+                    } else if n.aux != 0 {
+                        -1
+                    } else {
+                        i32::from(n.flag)
+                    };
+                    self.emit(o);
+                    ms
+                }
+                SVX_CASE | SVX_COALESCE => {
+                    if n.r#type != SVEC_BOOL {
+                        self.fail = true;
+                        return self.mask_alloc();
+                    }
+                    if n.kind == SVX_CASE {
+                        return self.comp_bool_case(n, act);
+                    }
+                    let res = self.comp_bool(n.args[0], act);
+                    self.nmasks = res + 1;
+                    for i in 1..n.nargs as usize {
+                        let mact = self.mask_alloc();
+                        self.emit_act(VOP_ACT_UNKNOWN, SVEC_I64, mact, act, res, act);
+                        let sk = self.skip_on(mact);
+                        let val = self.comp_bool(n.args[i], mact);
+                        self.emit_mask_blend(res, val, mact, act);
+                        self.patch_skip(sk);
+                        self.nmasks = res + 1;
+                    }
+                    res
+                }
+                _ => {
+                    self.fail = true;
+                    self.mask_alloc()
+                }
             }
         }
     }
@@ -767,48 +738,45 @@ pub unsafe extern "C" fn sift_vexpr_compile(
     root: *const CSiftVexprNode,
     out: *mut CSiftVexprProg,
 ) -> bool {
-    if root.is_null() || out.is_null() {
-        return false;
-    }
-    // SAFETY: zeroes `out`.
-    unsafe { ptr::write_bytes(out, 0, 1) };
-    // SAFETY: `out` is valid and zeroed.
-    let prog = unsafe { &mut *out };
-    prog.n_masks = 1;
-    // SAFETY: `root` is valid.
-    let root_ref = unsafe { &*root };
-    prog.out_is_bool = is_bool_node(root_ref);
-    let t = if prog.out_is_bool {
-        Ti {
-            ty: SVEC_BOOL,
-            scale: 0,
-            bound: 0.0,
-            inf: false,
-        }
-    } else {
-        // SAFETY: checks finite value type of `root`.
-        let Some(ft) = (unsafe { ti_finite(root, 0) }) else {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if root.is_null() || out.is_null() {
             return false;
+        }
+        ptr::write_bytes(out, 0, 1);
+        let prog = &mut *out;
+        prog.n_masks = 1;
+        let root_ref = &*root;
+        prog.out_is_bool = is_bool_node(root_ref);
+        let t = if prog.out_is_bool {
+            Ti {
+                ty: SVEC_BOOL,
+                scale: 0,
+                bound: 0.0,
+                inf: false,
+            }
+        } else {
+            let Some(ft) = ti_finite(root, 0) else {
+                return false;
+            };
+            ft
         };
-        ft
-    };
-    let mut c = Comp {
-        p: prog,
-        nregs: 0,
-        nmasks: 1,
-        depth: 0,
-        fail: false,
-    };
-    let out_slot = if c.p.out_is_bool {
-        // SAFETY: compiles boolean root expression.
-        unsafe { c.comp_bool(root, 0) }
-    } else {
-        // SAFETY: compiles value root expression.
-        unsafe { c.comp_val(root, 0) }
-    };
-    let failed = c.fail;
-    prog.out = out_slot as u8;
-    prog.out_type = t.ty;
-    prog.out_scale = t.scale as i16;
-    !failed
+        let mut c = Comp {
+            p: prog,
+            nregs: 0,
+            nmasks: 1,
+            depth: 0,
+            fail: false,
+        };
+        let out_slot = if c.p.out_is_bool {
+            c.comp_bool(root, 0)
+        } else {
+            c.comp_val(root, 0)
+        };
+        let failed = c.fail;
+        prog.out = out_slot as u8;
+        prog.out_type = t.ty;
+        prog.out_scale = t.scale as i16;
+        !failed
+    }
 }

@@ -152,81 +152,6 @@ pub fn st_spec(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { st.byte_add(24).cast() }
 }
-#[inline]
-pub fn st_routing_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.byte_add(200).cast() }
-}
-#[inline]
-pub fn st_updates_slot(st: *mut sift_abi::HostTransactionStage) -> *mut *mut c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.byte_add(400).cast() }
-}
-#[inline]
-pub fn st_parts_slot(st: *mut sift_abi::HostTransactionStage) -> *mut *mut CStagePart {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.byte_add(408).cast() }
-}
-#[inline]
-pub fn st_nparts_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.byte_add(416).cast() }
-}
-#[inline]
-pub fn st_cap_parts_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.byte_add(420).cast() }
-}
-#[inline]
-pub fn st_part_htab_slot(st: *mut sift_abi::HostTransactionStage) -> *mut *mut u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.byte_add(424).cast() }
-}
-#[inline]
-pub fn st_part_htab_mask_mut(st: *mut sift_abi::HostTransactionStage) -> *mut u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.byte_add(432).cast() }
-}
-#[inline]
-pub fn st_ndropped_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.byte_add(456).cast() }
-}
-#[inline]
-pub fn st_dels(st: *const sift_abi::HostTransactionStage) -> *mut CStageDel {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *st.byte_add(504).cast() }
-}
-#[inline]
-pub fn st_ndels_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.byte_add(512).cast() }
-}
-#[inline]
-pub fn st_del_htab_slot(st: *mut sift_abi::HostTransactionStage) -> *mut *mut u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.byte_add(520).cast() }
-}
-#[inline]
-pub fn st_del_htab_cap_mut(st: *mut sift_abi::HostTransactionStage) -> *mut u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.byte_add(528).cast() }
-}
-#[inline]
-pub fn st_dels_disordered_mut(st: *mut sift_abi::HostTransactionStage) -> *mut bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.byte_add(532).cast() }
-}
-#[inline]
-pub fn st_row_source(st: *const sift_abi::HostTransactionStage) -> c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *st.byte_add(600).cast() }
-}
-#[inline]
-pub fn st_sub_max_mut(st: *mut sift_abi::HostTransactionStage) -> *mut u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.byte_add(604).cast() }
-}
 
 // Verified SiftRowBuf accessors.
 #[inline]
@@ -597,4 +522,25 @@ pub(crate) unsafe fn sift_r3_l0_shm_active(shm: *const c_void) -> u32 {
             .active
             .load(core::sync::atomic::Ordering::Relaxed)
     }
+}
+
+sift_pg_base::ptr_field_accessors! {
+    pub fn st_routing_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_void = @200;
+    pub fn st_updates_slot(st: *mut sift_abi::HostTransactionStage) -> *mut *mut c_void = @400;
+    pub fn st_parts_slot(st: *mut sift_abi::HostTransactionStage) -> *mut *mut CStagePart = @408;
+    pub fn st_nparts_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_int = @416;
+    pub fn st_cap_parts_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_int = @420;
+    pub fn st_part_htab_slot(st: *mut sift_abi::HostTransactionStage) -> *mut *mut u32 = @424;
+    pub fn st_part_htab_mask_mut(st: *mut sift_abi::HostTransactionStage) -> *mut u32 = @432;
+    pub fn st_ndropped_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_int = @456;
+    pub fn st_ndels_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_int = @512;
+    pub fn st_del_htab_slot(st: *mut sift_abi::HostTransactionStage) -> *mut *mut u32 = @520;
+    pub fn st_del_htab_cap_mut(st: *mut sift_abi::HostTransactionStage) -> *mut u32 = @528;
+    pub fn st_dels_disordered_mut(st: *mut sift_abi::HostTransactionStage) -> *mut bool = @532;
+    pub fn st_sub_max_mut(st: *mut sift_abi::HostTransactionStage) -> *mut u32 = @604;
+}
+
+sift_pg_base::ptr_field_accessors! { val;
+    pub fn st_dels(st: *const sift_abi::HostTransactionStage) -> *mut CStageDel = @504;
+    pub fn st_row_source(st: *const sift_abi::HostTransactionStage) -> c_int = @600;
 }

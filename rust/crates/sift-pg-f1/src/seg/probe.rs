@@ -57,77 +57,67 @@ pub(crate) unsafe fn probe_ok_impl(
     g: *mut GOrdLeafC,
     col: c_int,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `seg` and `seg.schema` are valid.
-    let s = unsafe { &*seg };
-    // SAFETY: `s.schema` is valid and non-null per caller contract.
-    let ncols = unsafe { (*s.schema).ncols };
-    if col >= 2 * ncols {
-        return Ok(false);
-    }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dead_fits_impl`.
-    if (s.entry.flags & SIFT_SEG_DIRTY) != 0 && !unsafe { cseg_dead_fits_impl(seg)? } {
-        return Ok(false);
-    }
-    // SAFETY: `col % ncols < ncols`.
-    let d = unsafe { &*(*s.schema).cols.add((col % ncols) as usize) };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_leaf_ok`.
-    if d.attno < 1 || !unsafe { sift_cgord_leaf_ok(s.schema, d) } {
-        return Ok(false);
-    }
-    let mut hatt = 0i16;
-    let mut hrel = 0u32;
-    // SAFETY: validates heap relation and attribute type via PG relcache hook.
-    let ok = host_out(false, |output, err| unsafe {
-        sift_r3_probe_check_heap(
-            s.index, d.attno, d.col_type, &mut hatt, &mut hrel, output, err,
-        )
-    })?;
-    if hatt > 0 {
-        // SAFETY: `g` is valid.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*seg;
+        let ncols = (*s.schema).ncols;
+        if col >= 2 * ncols {
+            return Ok(false);
+        }
+        if (s.entry.flags & SIFT_SEG_DIRTY) != 0 && !cseg_dead_fits_impl(seg)? {
+            return Ok(false);
+        }
+        let d = &*(*s.schema).cols.add((col % ncols) as usize);
+        if d.attno < 1 || !sift_cgord_leaf_ok(s.schema, d) {
+            return Ok(false);
+        }
+        let mut hatt = 0i16;
+        let mut hrel = 0u32;
+        let ok = host_out(false, |output, err| {
+            sift_r3_probe_check_heap(
+                s.index, d.attno, d.col_type, &mut hatt, &mut hrel, output, err,
+            )
+        })?;
+        if hatt > 0 {
             (*g).hatt = hatt;
             (*g).hrel = hrel;
         }
+        Ok(ok)
     }
-    Ok(ok)
 }
 
-unsafe fn probe_dead_for(pr: &SegmentHeapProbe, blk: u32) -> Result<*const ProbeDead, SiftError> {
-    // SAFETY: `pr.seg` is valid.
-    let seg = pr.seg;
-    // SAFETY: `seg` is valid and properly aligned per caller contract.
-    let s = unsafe { &*seg };
-    let keyed = seg_keyed(s);
-    let u = if keyed {
-        0
-    } else {
-        // SAFETY: computes unit of `blk >> SIFT_SB_SHIFT`.
-        unsafe { sift_r3_cseg_unit_of_sb(seg, blk >> SIFT_SB_SHIFT) }
-    };
-    if u >= s.nsb {
-        return Ok(ptr::null());
-    }
-    let end = if keyed { s.nsb } else { u + 1 };
-    // SAFETY: `pr.dead` has `1` (keyed) or `s.nsb` entries.
-    let d = unsafe { &mut *pr.dead.add(u as usize) };
-    if d.set {
-        return Ok(d as *const ProbeDead);
-    }
-    let mut room = 0u32;
-    for k in u..end {
-        // SAFETY: collects dead TIDs of unit `k` into `d.dead`.
-        if !unsafe { cseg_unit_dead_impl(seg, k, s.mcxt, &mut d.dead, &mut d.n, &mut room)? } {
-            return Err(seg_corrupt(format!("The head of unit {k} cannot be read.")));
+fn probe_dead_for(pr: &SegmentHeapProbe, blk: u32) -> Result<*const ProbeDead, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let seg = pr.seg;
+        let s = &*seg;
+        let keyed = seg_keyed(s);
+        let u = if keyed {
+            0
+        } else {
+            sift_r3_cseg_unit_of_sb(seg, blk >> SIFT_SB_SHIFT)
+        };
+        if u >= s.nsb {
+            return Ok(ptr::null());
         }
+        let end = if keyed { s.nsb } else { u + 1 };
+        let d = &mut *pr.dead.add(u as usize);
+        if d.set {
+            return Ok(d as *const ProbeDead);
+        }
+        let mut room = 0u32;
+        for k in u..end {
+            if !cseg_unit_dead_impl(seg, k, s.mcxt, &mut d.dead, &mut d.n, &mut room)? {
+                return Err(seg_corrupt(format!("The head of unit {k} cannot be read.")));
+            }
+        }
+        if keyed && d.n > 1 {
+            core::slice::from_raw_parts_mut(d.dead, d.n as usize).sort_unstable();
+        }
+        sift_col_probe_dead += i64::from(d.n);
+        d.set = true;
+        Ok(d as *const ProbeDead)
     }
-    if keyed && d.n > 1 {
-        // SAFETY: `d.dead` has `d.n` valid entries.
-        unsafe { core::slice::from_raw_parts_mut(d.dead, d.n as usize) }.sort_unstable();
-    }
-    // SAFETY: single-threaded PG backend counter.
-    unsafe { sift_col_probe_dead += i64::from(d.n) };
-    d.set = true;
-    Ok(d as *const ProbeDead)
 }
 
 pub(crate) unsafe fn probe_open_impl(
@@ -135,44 +125,40 @@ pub(crate) unsafe fn probe_open_impl(
     g: *mut GOrdLeafC,
     col: c_int,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: `g` and `seg` are valid.
-    // SAFETY: `seg` is valid and properly aligned per caller contract.
-    let (gr, s) = unsafe { (&mut *g, &*seg) };
-    let mut rel = ptr::null_mut();
-    // SAFETY: opens heap relation by Oid.
-    let nblocks = host_out(0u32, |output, err| unsafe {
-        sift_r3_probe_open_rel(gr.hrel, &mut rel, output, err)
-    })?;
-    if rel.is_null() {
-        return Ok(ptr::null_mut());
-    }
-    let dead = if (s.entry.flags & SIFT_SEG_DIRTY) != 0 {
-        if gr.pdead.is_null() {
-            let count = if seg_keyed(s) { 1 } else { s.nsb as usize };
-            // SAFETY: allocates zeroed `ProbeDead` array in `s.mcxt`.
-            gr.pdead =
-                unsafe { host_alloc(s.mcxt, count.max(1) * size_of::<ProbeDead>(), 8, true) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (gr, s) = (&mut *g, &*seg);
+        let mut rel = ptr::null_mut();
+        let nblocks = host_out(0u32, |output, err| {
+            sift_r3_probe_open_rel(gr.hrel, &mut rel, output, err)
+        })?;
+        if rel.is_null() {
+            return Ok(ptr::null_mut());
         }
-        gr.pdead.cast::<ProbeDead>()
-    } else {
-        ptr::null_mut()
-    };
-    // SAFETY: `s.schema` is valid.
-    let ncols = unsafe { (*s.schema).ncols };
-    // SAFETY: `s.schema` is valid and non-null per caller contract.
-    let d = unsafe { &*(*s.schema).cols.add((col % ncols) as usize) };
-    let two = d.col_type == SIFT_COLT_INT2;
-    let wide = !two && d.col_type != SIFT_COLT_INT4 && d.col_type != SIFT_COLT_DATE;
-    let pr = Box::new(SegmentHeapProbe {
-        rel,
-        seg,
-        dead,
-        nblocks,
-        att: gr.hatt,
-        wide,
-        two,
-    });
-    Ok(Box::into_raw(pr).cast())
+        let dead = if (s.entry.flags & SIFT_SEG_DIRTY) != 0 {
+            if gr.pdead.is_null() {
+                let count = if seg_keyed(s) { 1 } else { s.nsb as usize };
+                gr.pdead = host_alloc(s.mcxt, count.max(1) * size_of::<ProbeDead>(), 8, true);
+            }
+            gr.pdead.cast::<ProbeDead>()
+        } else {
+            ptr::null_mut()
+        };
+        let ncols = (*s.schema).ncols;
+        let d = &*(*s.schema).cols.add((col % ncols) as usize);
+        let two = d.col_type == SIFT_COLT_INT2;
+        let wide = !two && d.col_type != SIFT_COLT_INT4 && d.col_type != SIFT_COLT_DATE;
+        let pr = Box::new(SegmentHeapProbe {
+            rel,
+            seg,
+            dead,
+            nblocks,
+            att: gr.hatt,
+            wide,
+            two,
+        });
+        Ok(Box::into_raw(pr).cast())
+    }
 }
 
 pub(crate) unsafe fn probe_close_impl(h: *mut c_void) -> Result<(), SiftError> {
@@ -190,32 +176,30 @@ pub(crate) unsafe fn probe_key_impl(
     addr: u64,
     key: *mut i64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `h` is a valid `SegmentHeapProbe`.
-    let pr = unsafe { &*h.cast::<SegmentHeapProbe>() };
-    let blk = (addr >> 16) as u32;
-    if blk >= pr.nblocks {
-        return Ok(false);
-    }
-    if !pr.dead.is_null() {
-        // SAFETY: loads or fetches dead TIDs for `blk`.
-        let d = unsafe { probe_dead_for(pr, blk)? };
-        if !d.is_null() {
-            // SAFETY: `d` is valid.
-            let dr = unsafe { &*d };
-            if dr.n > 0 {
-                // SAFETY: `dr.dead` has `dr.n` sorted entries.
-                let slice = unsafe { core::slice::from_raw_parts(dr.dead, dr.n as usize) };
-                if slice.binary_search(&addr).is_ok() {
-                    return Ok(false);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pr = &*h.cast::<SegmentHeapProbe>();
+        let blk = (addr >> 16) as u32;
+        if blk >= pr.nblocks {
+            return Ok(false);
+        }
+        if !pr.dead.is_null() {
+            let d = probe_dead_for(pr, blk)?;
+            if !d.is_null() {
+                let dr = &*d;
+                if dr.n > 0 {
+                    let slice = core::slice::from_raw_parts(dr.dead, dr.n as usize);
+                    if slice.binary_search(&addr).is_ok() {
+                        return Ok(false);
+                    }
                 }
             }
         }
+        let off = (addr & 0xFFFF) as u16;
+        host_out(false, |output, err| {
+            sift_r3_probe_read_key(pr.rel, blk, off, pr.att, pr.wide, pr.two, key, output, err)
+        })
     }
-    let off = (addr & 0xFFFF) as u16;
-    // SAFETY: reads heap tuple attribute via PG buffer manager.
-    host_out(false, |output, err| unsafe {
-        sift_r3_probe_read_key(pr.rel, blk, off, pr.att, pr.wide, pr.two, key, output, err)
-    })
 }
 
 /// FFI entrypoint for `probe_ok`.

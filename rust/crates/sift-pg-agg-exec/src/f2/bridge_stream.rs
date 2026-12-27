@@ -126,36 +126,32 @@ pub unsafe extern "C" fn sift_f2_bridge_probe_rows(
     active: *mut u64,
     scores: *mut f32,
 ) -> c_int {
-    let nw = (n.max(0) as usize).div_ceil(64);
-    let mut out = vec![0u64; nw.max(1)];
-    for w in 0..nw {
-        if !dead.is_null() {
-            // SAFETY: `active` and `dead` cover `nw` words.
-            unsafe { *active.add(w) &= !*dead.add(w) };
-        }
-        if let Some(pfn) = pend_dead {
-            // SAFETY: reads `active[w]`.
-            let mut bits = unsafe { *active.add(w) };
-            while bits != 0 {
-                let bit = bits.trailing_zeros() as usize;
-                bits &= bits - 1;
-                let r = w * 64 + bit;
-                // SAFETY: `tids[r]` is valid and `pfn` checks pending deletes.
-                if unsafe { pfn(pend_arg, *tids.add(r)) } {
-                    // SAFETY: clears dead bit in `active[w]`.
-                    unsafe { *active.add(w) &= !(1u64 << bit) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nw = (n.max(0) as usize).div_ceil(64);
+        let mut out = vec![0u64; nw.max(1)];
+        for w in 0..nw {
+            if !dead.is_null() {
+                *active.add(w) &= !*dead.add(w);
+            }
+            if let Some(pfn) = pend_dead {
+                let mut bits = *active.add(w);
+                while bits != 0 {
+                    let bit = bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    let r = w * 64 + bit;
+                    if pfn(pend_arg, *tids.add(r)) {
+                        *active.add(w) &= !(1u64 << bit);
+                    }
                 }
             }
         }
+        let kept = sift_tidbridge_probe_vec(br.cast(), tids, active, n, out.as_mut_ptr(), scores);
+        if nw > 0 {
+            ptr::copy_nonoverlapping(out.as_ptr(), active, nw);
+        }
+        kept
     }
-    // SAFETY: probes TID bridge over `n` rows into `out`.
-    let kept =
-        unsafe { sift_tidbridge_probe_vec(br.cast(), tids, active, n, out.as_mut_ptr(), scores) };
-    if nw > 0 {
-        // SAFETY: copies resulting mask back into `active`.
-        unsafe { ptr::copy_nonoverlapping(out.as_ptr(), active, nw) };
-    }
-    kept
 }
 
 /// Probes TID bridge over all rows of a slab (`sift_f2_bridge_slab_rows`).
@@ -182,46 +178,41 @@ pub unsafe extern "C" fn sift_f2_bridge_slab_rows(
 /// # Safety
 /// `s_raw` must be a valid `F2Scan *`.
 pub unsafe fn sift_f2_stream_put(s_raw: *mut c_void, key: u64) -> bool {
-    // SAFETY: caller guarantees `s_raw` points to a valid `F2Scan`.
-    let scan = unsafe { &mut *s_raw.cast::<CF2Scan>() };
-    let cx = scan.cx;
-    if scan.stream.is_null() {
-        // SAFETY: allocates zeroed `CSiftF2Stream` in `s->cx`.
-        let Ok(p) =
-            (unsafe { host_alloc_huge(cx, size_of::<CSiftF2Stream>(), 8, true, ptr::null_mut()) })
-        else {
-            return false;
-        };
-        scan.stream = p.cast::<CSiftF2Stream>();
-    }
-    // SAFETY: `scan.stream` is non-null and valid.
-    let st = unsafe { &mut *scan.stream };
-    if st.n == st.cap {
-        let cap = if st.cap == 0 { 1024 } else { st.cap * 2 };
-        // SAFETY: reads PG GUC `work_mem`.
-        let wm = unsafe { work_mem } as u64;
-        let limit = (wm * 1024 / 4).min(PG_MAX_ALLOC_SIZE as u64);
-        let bytes = cap.saturating_mul(size_of::<u64>() as u64);
-        if bytes > limit {
-            return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let scan = &mut *s_raw.cast::<CF2Scan>();
+        let cx = scan.cx;
+        if scan.stream.is_null() {
+            let Ok(p) = host_alloc_huge(cx, size_of::<CSiftF2Stream>(), 8, true, ptr::null_mut())
+            else {
+                return false;
+            };
+            scan.stream = p.cast::<CSiftF2Stream>();
         }
-        let new_k = if st.key.is_null() {
-            // SAFETY: allocates key array in `cx`.
-            unsafe { host_alloc_huge(cx, bytes as usize, 8, false, ptr::null_mut()) }
-        } else {
-            // SAFETY: reallocates key array in `cx`.
-            unsafe { host_realloc_huge(st.key.cast(), bytes as usize, ptr::null_mut()) }
-        };
-        let Ok(ptr_k) = new_k else {
-            return false;
-        };
-        st.key = ptr_k.cast::<u64>();
-        st.cap = cap;
+        let st = &mut *scan.stream;
+        if st.n == st.cap {
+            let cap = if st.cap == 0 { 1024 } else { st.cap * 2 };
+            let wm = work_mem as u64;
+            let limit = (wm * 1024 / 4).min(PG_MAX_ALLOC_SIZE as u64);
+            let bytes = cap.saturating_mul(size_of::<u64>() as u64);
+            if bytes > limit {
+                return false;
+            }
+            let new_k = if st.key.is_null() {
+                host_alloc_huge(cx, bytes as usize, 8, false, ptr::null_mut())
+            } else {
+                host_realloc_huge(st.key.cast(), bytes as usize, ptr::null_mut())
+            };
+            let Ok(ptr_k) = new_k else {
+                return false;
+            };
+            st.key = ptr_k.cast::<u64>();
+            st.cap = cap;
+        }
+        *st.key.add(st.n as usize) = key;
+        st.n += 1;
+        true
     }
-    // SAFETY: `st.n < st.cap`.
-    unsafe { *st.key.add(st.n as usize) = key };
-    st.n += 1;
-    true
 }
 
 /// Drains buffered keys to `put` and frees `s->stream` (`sift_f2_stream_drain`).
@@ -230,33 +221,33 @@ pub unsafe fn sift_f2_stream_put(s_raw: *mut c_void, key: u64) -> bool {
 /// `s_raw` and `put` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stream_drain(s_raw: *mut c_void, put: SiftStreamPutFn) {
-    // SAFETY: caller guarantees `s_raw` points to a valid `F2Scan`.
-    let st_p = unsafe {
-        let scan = &mut *s_raw.cast::<CF2Scan>();
-        let p = scan.stream;
-        scan.stream = ptr::null_mut();
-        p
-    };
-    if st_p.is_null() {
-        return;
-    }
-    // SAFETY: copies keys into local Vec, frees stream first, then invokes `put` (no leak on longjmp).
-    let keys = unsafe {
-        let st = &*st_p;
-        let v = if st.n == 0 || st.key.is_null() {
-            Vec::new()
-        } else {
-            slice::from_raw_parts(st.key, st.n as usize).to_vec()
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let st_p = {
+            let scan = &mut *s_raw.cast::<CF2Scan>();
+            let p = scan.stream;
+            scan.stream = ptr::null_mut();
+            p
         };
-        if !st.key.is_null() {
-            sift_host_free(st.key);
+        if st_p.is_null() {
+            return;
         }
-        sift_host_free(st_p);
-        v
-    };
-    for k in keys {
-        // SAFETY: invokes caller's `put` callback.
-        unsafe { put(s_raw, k) };
+        let keys = {
+            let st = &*st_p;
+            let v = if st.n == 0 || st.key.is_null() {
+                Vec::new()
+            } else {
+                slice::from_raw_parts(st.key, st.n as usize).to_vec()
+            };
+            if !st.key.is_null() {
+                sift_host_free(st.key);
+            }
+            sift_host_free(st_p);
+            v
+        };
+        for k in keys {
+            put(s_raw, k);
+        }
     }
 }
 
@@ -310,11 +301,10 @@ pub unsafe fn sift_f2_stream_next(s_raw: *mut c_void, dir: c_int, key_out: &mut 
 /// # Safety
 /// `s_raw` must be a valid `F2Scan *`.
 pub unsafe fn sift_f2_stream_rewind(s_raw: *mut c_void) {
-    // SAFETY: caller guarantees `s_raw` points to a valid `F2Scan`.
-    let st_p = unsafe { (*s_raw.cast::<CF2Scan>()).stream };
-    if !st_p.is_null() {
-        // SAFETY: resets cursor fields.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let st_p = (*s_raw.cast::<CF2Scan>()).stream;
+        if !st_p.is_null() {
             (*st_p).pos = 0;
             (*st_p).started = false;
         }

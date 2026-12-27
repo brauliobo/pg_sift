@@ -247,65 +247,64 @@ pub(crate) unsafe fn sift_rs_f2b_spool_new(
     kind: i32,
     spool_out: &mut *mut ScopeSpool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut root_cx = ptr::null_mut();
-    let mut budget = 0usize;
-    // SAFETY: reads `mem->root_cx` and `mem->budget`.
-    unsafe { sift_f2b_hook_mem_info(mem.cast(), &mut root_cx, &mut budget) };
-    let indexed = kind == 1 || kind == 3; // SIFT_RUN_READ_INDEXED or SIFT_RUN_INDEXED
-    let mut rows = SIFT_PAIR_INIT_ROWS;
-    let mut bytes = (rows as usize) * size_of::<CSiftScopeMemberKey>();
-    // SAFETY: pure budget check.
-    if unsafe { sift_f2b_hook_mem_would_exceed(mem, bytes) } {
-        rows = (SIFT_MEM_EXACT_BLOCK / size_of::<CSiftScopeMemberKey>()).max(1) as u32;
-        bytes = (rows as usize) * size_of::<CSiftScopeMemberKey>();
-    }
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates row buffer inside `root_cx` via `sift_host_alloc`.
-    let rows_ptr = unsafe { sift_host_alloc(root_cx, ptr::null_mut(), bytes, 8, false, &mut eb) };
-    if rows_ptr.is_null() {
-        return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
-    }
-    let run_limit = bytes.max((budget / 4).min(MAX_ALLOC_SIZE));
-    let keys = indexed.then(|| {
-        Box::new(ScopeSpool {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut root_cx = ptr::null_mut();
+        let mut budget = 0usize;
+        sift_f2b_hook_mem_info(mem.cast(), &mut root_cx, &mut budget);
+        let indexed = kind == 1 || kind == 3; // SIFT_RUN_READ_INDEXED or SIFT_RUN_INDEXED
+        let mut rows = SIFT_PAIR_INIT_ROWS;
+        let mut bytes = (rows as usize) * size_of::<CSiftScopeMemberKey>();
+        if sift_f2b_hook_mem_would_exceed(mem, bytes) {
+            rows = (SIFT_MEM_EXACT_BLOCK / size_of::<CSiftScopeMemberKey>()).max(1) as u32;
+            bytes = (rows as usize) * size_of::<CSiftScopeMemberKey>();
+        }
+        let mut eb = SiftErrBuf::zeroed();
+        let rows_ptr = sift_host_alloc(root_cx, ptr::null_mut(), bytes, 8, false, &mut eb);
+        if rows_ptr.is_null() {
+            return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+        }
+        let run_limit = bytes.max((budget / 4).min(MAX_ALLOC_SIZE));
+        let keys = indexed.then(|| {
+            Box::new(ScopeSpool {
+                mem,
+                root_cx,
+                keys: None,
+                file: ptr::null_mut(),
+                total: 0,
+                at: 0,
+                n: 0,
+                page_rows: 0,
+                run_rows: 0,
+                passes: 0,
+                reads: 0,
+                writes: 0,
+                comparisons: 0,
+                run_limit: 0,
+                rows: ptr::null_mut(),
+            })
+        });
+        sift_f2b_hook_mem_used(mem);
+        let boxed = Box::new(ScopeSpool {
             mem,
             root_cx,
-            keys: None,
+            keys,
             file: ptr::null_mut(),
             total: 0,
             at: 0,
             n: 0,
             page_rows: 0,
-            run_rows: 0,
+            run_rows: rows,
             passes: 0,
             reads: 0,
             writes: 0,
             comparisons: 0,
-            run_limit: 0,
-            rows: ptr::null_mut(),
-        })
-    });
-    // SAFETY: updates memory tracker high-water mark.
-    unsafe { sift_f2b_hook_mem_used(mem) };
-    let boxed = Box::new(ScopeSpool {
-        mem,
-        root_cx,
-        keys,
-        file: ptr::null_mut(),
-        total: 0,
-        at: 0,
-        n: 0,
-        page_rows: 0,
-        run_rows: rows,
-        passes: 0,
-        reads: 0,
-        writes: 0,
-        comparisons: 0,
-        run_limit,
-        rows: rows_ptr.cast::<CSiftScopeMemberKey>(),
-    });
-    *spool_out = Box::into_raw(boxed);
-    Ok(())
+            run_limit,
+            rows: rows_ptr.cast::<CSiftScopeMemberKey>(),
+        });
+        *spool_out = Box::into_raw(boxed);
+        Ok(())
+    }
 }
 
 /// Replaces `sift_scope_spool_spilled` (`src/col/f2/scope/spool.c`).
@@ -341,37 +340,34 @@ pub(crate) unsafe fn sift_rs_f2b_spool_put(
     a: i64,
     b: i64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `s_ptr` is valid.
-    let s = unsafe { &mut *s_ptr };
-    if s.n == s.run_rows {
-        let bytes = (s.run_rows as usize).saturating_mul(2 * size_of::<CSiftScopeMemberKey>());
-        // SAFETY: pure budget check.
-        let can_grow = s.file.is_null()
-            && bytes <= s.run_limit
-            && !unsafe { sift_f2b_hook_mem_would_exceed(s.mem, bytes) };
-        if can_grow {
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: grows PG-allocated `s.rows`.
-            let new_p =
-                unsafe { sift_host_realloc(s.rows.cast(), ptr::null_mut(), bytes, &mut eb) };
-            if new_p.is_null() {
-                return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
-            }
-            s.rows = new_p.cast::<CSiftScopeMemberKey>();
-            s.run_rows *= 2;
-            // SAFETY: updates tracker high-water mark.
-            unsafe { sift_f2b_hook_mem_used(s.mem) };
-        } else {
-            spill(s)?;
-        }
-    }
-    // SAFETY: `s.n < s.run_rows`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let s = &mut *s_ptr;
+        if s.n == s.run_rows {
+            let bytes = (s.run_rows as usize).saturating_mul(2 * size_of::<CSiftScopeMemberKey>());
+            let can_grow = s.file.is_null()
+                && bytes <= s.run_limit
+                && !sift_f2b_hook_mem_would_exceed(s.mem, bytes);
+            if can_grow {
+                let mut eb = SiftErrBuf::zeroed();
+                let new_p = sift_host_realloc(s.rows.cast(), ptr::null_mut(), bytes, &mut eb);
+                if new_p.is_null() {
+                    return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+                }
+                s.rows = new_p.cast::<CSiftScopeMemberKey>();
+                s.run_rows *= 2;
+                sift_f2b_hook_mem_used(s.mem);
+            } else {
+                spill(s)?;
+            }
+        }
+
         *s.rows.add(s.n as usize) = CSiftScopeMemberKey { member: a, key: b };
+
+        s.n += 1;
+        s.total += 1;
+        Ok(())
     }
-    s.n += 1;
-    s.total += 1;
-    Ok(())
 }
 
 /// Replaces `sift_scope_spool_sort` (`src/col/f2/scope/spool.c`).
@@ -382,38 +378,38 @@ pub(crate) unsafe fn sift_rs_f2b_spool_sort(
     s_ptr: *mut ScopeSpool,
     keys_out: &mut *mut ScopeSpool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `s_ptr` is valid.
-    let s = unsafe { &mut *s_ptr };
-    if s.file.is_null() {
-        // SAFETY: `s.rows` holds `s.n` entries.
-        let rows = unsafe { slice::from_raw_parts_mut(s.rows, s.n as usize) };
-        let mut comps = 0u64;
-        rows.sort_unstable_by(|a, b| {
-            comps += 1;
-            a.cmp(b)
-        });
-        s.comparisons += comps;
-        s.at = 0;
-        *keys_out = ptr::null_mut();
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &mut *s_ptr;
+        if s.file.is_null() {
+            let rows = slice::from_raw_parts_mut(s.rows, s.n as usize);
+            let mut comps = 0u64;
+            rows.sort_unstable_by(|a, b| {
+                comps += 1;
+                a.cmp(b)
+            });
+            s.comparisons += comps;
+            s.at = 0;
+            *keys_out = ptr::null_mut();
+            return Ok(());
+        }
+        spill(s)?;
+        if !s.rows.is_null() {
+            host_pfree(s.rows);
+            s.rows = ptr::null_mut();
+        }
+        let rr = s.run_rows;
+        merge_passes(s, rr)?;
+        if let Some(ref mut keys) = s.keys {
+            merge_passes(keys, rr)?;
+        }
+        let kptr = match s.keys.as_mut() {
+            Some(k) => (&raw mut **k),
+            None => ptr::null_mut(),
+        };
+        *keys_out = kptr;
+        Ok(())
     }
-    spill(s)?;
-    if !s.rows.is_null() {
-        // SAFETY: `s.rows` came from `sift_host_alloc`.
-        unsafe { host_pfree(s.rows) };
-        s.rows = ptr::null_mut();
-    }
-    let rr = s.run_rows;
-    merge_passes(s, rr)?;
-    if let Some(ref mut keys) = s.keys {
-        merge_passes(keys, rr)?;
-    }
-    let kptr = match s.keys.as_mut() {
-        Some(k) => (&raw mut **k),
-        None => ptr::null_mut(),
-    };
-    *keys_out = kptr;
-    Ok(())
 }
 
 /// Replaces `sift_scope_spool_seek` (`src/col/f2/scope/spool.c`).
@@ -457,41 +453,39 @@ impl ScopeSpool {
 /// # Safety
 /// `s_ptr` must be a pointer returned by `sift_rs_f2b_spool_new` (or null).
 pub(crate) unsafe fn sift_scope_spool_free(s_ptr: *mut ScopeSpool) {
-    if s_ptr.is_null() {
-        return;
-    }
-    // SAFETY: takes ownership of the `Box<ScopeSpool>` allocated in `sift_rs_f2b_spool_new`.
-    let mut s = unsafe { Box::from_raw(s_ptr) };
-    sift_f2b_hook_log_pair_sort(
-        s.total,
-        s.passes,
-        s.reads,
-        s.writes,
-        s.comparisons,
-        s.keys.is_some(),
-    );
-    if let Some(mut k) = s.keys.take() {
-        sift_f2b_hook_log_pair_sort(k.total, k.passes, k.reads, k.writes, k.comparisons, false);
-        if !k.file.is_null() {
-            // SAFETY: closes PG temp BufFile.
-            unsafe { sift_host_buffile_close(k.file) };
-            k.file = ptr::null_mut();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s_ptr.is_null() {
+            return;
         }
-        if !k.rows.is_null() {
-            // SAFETY: frees PG-allocated rows.
-            unsafe { host_pfree(k.rows) };
-            k.rows = ptr::null_mut();
+        let mut s = Box::from_raw(s_ptr);
+        sift_f2b_hook_log_pair_sort(
+            s.total,
+            s.passes,
+            s.reads,
+            s.writes,
+            s.comparisons,
+            s.keys.is_some(),
+        );
+        if let Some(mut k) = s.keys.take() {
+            sift_f2b_hook_log_pair_sort(k.total, k.passes, k.reads, k.writes, k.comparisons, false);
+            if !k.file.is_null() {
+                sift_host_buffile_close(k.file);
+                k.file = ptr::null_mut();
+            }
+            if !k.rows.is_null() {
+                host_pfree(k.rows);
+                k.rows = ptr::null_mut();
+            }
         }
+        if !s.file.is_null() {
+            sift_host_buffile_close(s.file);
+        }
+        if !s.rows.is_null() {
+            host_pfree(s.rows);
+        }
+        let _ = s.root_cx;
     }
-    if !s.file.is_null() {
-        // SAFETY: closes PG temp BufFile.
-        unsafe { sift_host_buffile_close(s.file) };
-    }
-    if !s.rows.is_null() {
-        // SAFETY: frees PG-allocated rows.
-        unsafe { host_pfree(s.rows) };
-    }
-    let _ = s.root_cx;
 }
 
 struct SpoolRef(*mut ScopeSpool);
@@ -560,49 +554,42 @@ pub(crate) unsafe fn sift_rs_f2b_spool_remap_codes(
     member_codes: *const u32,
     key_codes: *const u32,
 ) -> Result<(), sift_host::SiftError> {
-    let pairs = *pairs_io;
-    // SAFETY: checks whether `pairs` spilled to disk.
-    let spilled = unsafe { sift_scope_spool_spilled(pairs) };
-    if spilled {
-        let mut mapped = ptr::null_mut();
-        unsafe { sift_rs_f2b_spool_new(mem, 3, &mut mapped) }?;
-        let mut src = SpoolRef(pairs);
-        let mut dst = SpoolRef(mapped);
-        src.sort()?;
-        while let Some((a, b)) = src.next_pair()? {
-            crate::pg::check_interrupts()?;
-            // SAFETY: `member_codes`/`key_codes` cover every transient code in `pairs`.
-            let (ra, rb) = unsafe {
-                (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pairs = *pairs_io;
+        let spilled = sift_scope_spool_spilled(pairs);
+        if spilled {
+            let mut mapped = ptr::null_mut();
+            sift_rs_f2b_spool_new(mem, 3, &mut mapped)?;
+            let mut src = SpoolRef(pairs);
+            let mut dst = SpoolRef(mapped);
+            src.sort()?;
+            while let Some((a, b)) = src.next_pair()? {
+                crate::pg::check_interrupts()?;
+                let (ra, rb) = (
                     remap_raw_code(member_codes, a),
                     remap_raw_code(key_codes, b),
-                )
-            };
-            dst.put_pair(ra, rb)?;
-        }
-        // SAFETY: frees old spool and stores replacement.
-        unsafe {
+                );
+                dst.put_pair(ra, rb)?;
+            }
+
             sift_scope_spool_free(pairs);
             *pairs_io = mapped;
-        }
-    } else {
-        let mut n = 0u32;
-        // SAFETY: borrows in-memory row buffer of `pairs`.
-        let rows = unsafe { sift_scope_spool_rows(pairs, &mut n) };
-        let sl = if n == 0 || rows.is_null() {
-            &mut [][..]
         } else {
-            // SAFETY: `rows` spans `n` writable `CSiftScopeMemberKey`s.
-            unsafe { slice::from_raw_parts_mut(rows, n as usize) }
-        };
-        for row in sl.iter_mut() {
-            crate::pg::check_interrupts()?;
-            // SAFETY: `member_codes`/`key_codes` cover every transient code in `pairs`.
-            unsafe {
+            let mut n = 0u32;
+            let rows = sift_scope_spool_rows(pairs, &mut n);
+            let sl = if n == 0 || rows.is_null() {
+                &mut [][..]
+            } else {
+                slice::from_raw_parts_mut(rows, n as usize)
+            };
+            for row in sl.iter_mut() {
+                crate::pg::check_interrupts()?;
+
                 row.member = remap_raw_code(member_codes, row.member);
                 row.key = remap_raw_code(key_codes, row.key);
             }
         }
+        Ok(())
     }
-    Ok(())
 }

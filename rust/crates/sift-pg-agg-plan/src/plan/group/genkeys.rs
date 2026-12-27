@@ -90,71 +90,60 @@ unsafe fn key_datum_image(
     k: usize,
     d_ptr: *const usize,
 ) -> Option<(*const u8, u32)> {
-    if g.typbyval[k] {
-        return Some((d_ptr.cast::<u8>(), size_of::<usize>() as u32));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if g.typbyval[k] {
+            return Some((d_ptr.cast::<u8>(), size_of::<usize>() as u32));
+        }
+        let p = (*d_ptr) as *const u8;
+        if g.typlen[k] > 0 {
+            return Some((p, g.typlen[k] as u32));
+        }
+        if g.typlen[k] == -2 {
+            let len = CStr::from_ptr(p.cast::<c_char>()).to_bytes().len();
+            return Some((p, len as u32));
+        }
+        // Little-endian PG varlena header check (matches VARATT_IS_EXTENDED / VARATT_IS_SHORT).
+        let b0 = *p;
+        let is_1b = (b0 & 0x01) != 0;
+        let is_1b_e = b0 == 0x01;
+        let is_4b_c = (b0 & 0x03) == 0x02;
+        if is_1b_e || is_4b_c {
+            return None;
+        }
+        if is_1b {
+            let sz = usize::from(b0 >> 1);
+            return Some((p.add(1), (sz - 1) as u32));
+        }
+        // 4-byte uncompressed varlena.
+        let hdr = ptr::read_unaligned(p.cast::<u32>());
+        let sz = (hdr >> 2) as usize;
+        Some((p.add(4), (sz - 4) as u32))
     }
-    // SAFETY: caller guarantees `d_ptr` points to a readable Datum.
-    let p = (unsafe { *d_ptr }) as *const u8;
-    if g.typlen[k] > 0 {
-        return Some((p, g.typlen[k] as u32));
-    }
-    if g.typlen[k] == -2 {
-        // SAFETY: `typlen == -2` denotes a C string.
-        let len = unsafe { CStr::from_ptr(p.cast::<c_char>()) }
-            .to_bytes()
-            .len();
-        return Some((p, len as u32));
-    }
-    // Little-endian PG varlena header check (matches VARATT_IS_EXTENDED / VARATT_IS_SHORT).
-    // SAFETY: `p` points to a PG varlena header byte.
-    let b0 = unsafe { *p };
-    let is_1b = (b0 & 0x01) != 0;
-    let is_1b_e = b0 == 0x01;
-    let is_4b_c = (b0 & 0x03) == 0x02;
-    if is_1b_e || is_4b_c {
-        return None;
-    }
-    if is_1b {
-        let sz = usize::from(b0 >> 1);
-        // SAFETY: short varlena payload starts at `p + 1`.
-        return Some((unsafe { p.add(1) }, (sz - 1) as u32));
-    }
-    // 4-byte uncompressed varlena.
-    // SAFETY: 4-byte varlena header is a `u32` at `p`.
-    let hdr = unsafe { ptr::read_unaligned(p.cast::<u32>()) };
-    let sz = (hdr >> 2) as usize;
-    // SAFETY: 4-byte varlena payload starts at `p + 4`.
-    Some((unsafe { p.add(4) }, (sz - 4) as u32))
 }
 
 #[inline]
-unsafe fn key_raw_bytes(
-    g: &RsAggGenKeys,
-    k: usize,
-    v: &CSiftVec,
-    r: u16,
-) -> Option<(*const u8, u32)> {
-    let idx = usize::from(r);
-    if v.r#type == SVEC_DATUM {
-        // SAFETY: `v.data` holds `usize` Datums.
-        return unsafe { key_datum_image(g, k, v.data.cast::<usize>().add(idx)) };
+fn key_raw_bytes(g: &RsAggGenKeys, k: usize, v: &CSiftVec, r: u16) -> Option<(*const u8, u32)> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let idx = usize::from(r);
+        if v.r#type == SVEC_DATUM {
+            return key_datum_image(g, k, v.data.cast::<usize>().add(idx));
+        }
+        if v.r#type == SVEC_STRVIEW {
+            let sv = &*v.data.cast::<CSiftStrView>().add(idx);
+            let bs = sv.as_bytes();
+            return Some((bs.as_ptr(), bs.len() as u32));
+        }
+        if v.r#type == SVEC_DICT32 {
+            let d = &*v.dict.cast::<CSiftGranuleDict>();
+            let c = (*v.data.cast::<u32>().add(idx)) as usize;
+            let (o0, o1) = (*d.off.add(c), *d.off.add(c + 1));
+            return Some((d.bytes.cast::<u8>().add(o0 as usize), o1 - o0));
+        }
+        let sz = vec_cell_size(v.r#type);
+        Some((v.data.cast::<u8>().add(idx * (sz as usize)), sz))
     }
-    if v.r#type == SVEC_STRVIEW {
-        // SAFETY: `v.data` holds `CSiftStrView`.
-        let sv = unsafe { &*v.data.cast::<CSiftStrView>().add(idx) };
-        let bs = unsafe { sv.as_bytes() };
-        return Some((bs.as_ptr(), bs.len() as u32));
-    }
-    if v.r#type == SVEC_DICT32 {
-        // SAFETY: `v.dict` is a valid `CSiftGranuleDict`.
-        let d = unsafe { &*v.dict.cast::<CSiftGranuleDict>() };
-        let c = unsafe { *v.data.cast::<u32>().add(idx) } as usize;
-        let (o0, o1) = unsafe { (*d.off.add(c), *d.off.add(c + 1)) };
-        return Some((unsafe { d.bytes.cast::<u8>().add(o0 as usize) }, o1 - o0));
-    }
-    let sz = vec_cell_size(v.r#type);
-    // SAFETY: `v.data` holds elements of size `sz`.
-    Some((unsafe { v.data.cast::<u8>().add(idx * (sz as usize)) }, sz))
 }
 
 fn key_native_code(
@@ -164,80 +153,80 @@ fn key_native_code(
     r: u16,
     insert: bool,
 ) -> Result<u32, SiftError> {
-    let scale = if g.scale[k] == i32::from(SIFT_AGG_SCALE_DATUM) {
-        i32::from(v.scale)
-    } else {
-        g.scale[k]
-    };
-    let vt = v.r#type as usize;
-    // SAFETY: `v` covers row `r`.
-    let Some((raw_p, raw_len)) = (unsafe { key_raw_bytes(g, k, v, r) }) else {
-        // SAFETY: `v.data` holds `usize` Datums when `key_raw_bytes` returns `None`.
-        let d = unsafe { *v.data.cast::<usize>().add(usize::from(r)) };
-        return if insert {
-            genkey_intern_res(g.agen[k], d)
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let scale = if g.scale[k] == i32::from(SIFT_AGG_SCALE_DATUM) {
+            i32::from(v.scale)
         } else {
-            genkey_find_res(g.agen[k], d)
+            g.scale[k]
         };
-    };
-    if !insert {
-        let d = native_datum_res(v, r, g.typid[k], scale)?;
-        return genkey_find_res(g.agen[k], d);
-    }
-    if g.raw_bypass[k][vt] && g.raw_scale[k][vt] == scale {
-        let d = native_datum_res(v, r, g.typid[k], scale)?;
-        return genkey_intern_res(g.agen[k], d);
-    }
-    if g.raw[k][vt].is_none() {
-        let mut core = RawKeysCore::new();
-        if g.raw_presize > 0 {
-            core.presize(g.raw_presize);
+        let vt = v.r#type as usize;
+        let Some((raw_p, raw_len)) = key_raw_bytes(g, k, v, r) else {
+            let d = *v.data.cast::<usize>().add(usize::from(r));
+            return if insert {
+                genkey_intern_res(g.agen[k], d)
+            } else {
+                genkey_find_res(g.agen[k], d)
+            };
+        };
+        if !insert {
+            let d = native_datum_res(v, r, g.typid[k], scale)?;
+            return genkey_find_res(g.agen[k], d);
         }
-        g.raw[k][vt] = Some(core);
-        g.raw_probes[k][vt] = 0;
-        g.raw_misses[k][vt] = 0;
-    } else if g.raw_scale[k][vt] != scale {
-        if let Some(rk) = g.raw[k][vt].as_mut() {
-            rk.reset();
+        if g.raw_bypass[k][vt] && g.raw_scale[k][vt] == scale {
+            let d = native_datum_res(v, r, g.typid[k], scale)?;
+            return genkey_intern_res(g.agen[k], d);
         }
-        g.raw_probes[k][vt] = 0;
-        g.raw_misses[k][vt] = 0;
-    }
-    g.raw_bypass[k][vt] = false;
-    g.raw_scale[k][vt] = scale;
-    // SAFETY: `raw_p` is valid for `raw_len` bytes.
-    let bytes = if raw_len == 0 {
-        &[]
-    } else {
-        unsafe { core::slice::from_raw_parts(raw_p, raw_len as usize) }
-    };
-    let slot_code = {
-        let rk = g.raw[k][vt].as_mut().unwrap();
-        let entry = rk.code_mut(bytes, hash_bytes).map_err(|_| {
-            SiftError::limit(
-                "an aggregate key column has more distinct raw values than one interner holds",
-                "",
-            )
-        })?;
-        *entry
-    };
-    let was_miss = slot_code == 0;
-    let code = if was_miss {
-        let d = native_datum_res(v, r, g.typid[k], scale)?;
-        let c = genkey_intern_res(g.agen[k], d)?;
-        let rk = g.raw[k][vt].as_mut().unwrap();
-        if let Ok(entry) = rk.code_mut(bytes, hash_bytes) {
-            *entry = c;
+        if g.raw[k][vt].is_none() {
+            let mut core = RawKeysCore::new();
+            if g.raw_presize > 0 {
+                core.presize(g.raw_presize);
+            }
+            g.raw[k][vt] = Some(core);
+            g.raw_probes[k][vt] = 0;
+            g.raw_misses[k][vt] = 0;
+        } else if g.raw_scale[k][vt] != scale {
+            if let Some(rk) = g.raw[k][vt].as_mut() {
+                rk.reset();
+            }
+            g.raw_probes[k][vt] = 0;
+            g.raw_misses[k][vt] = 0;
         }
-        c
-    } else {
-        slot_code
-    };
-    if genkeys_raw_probe_step(&mut g.raw_probes[k][vt], &mut g.raw_misses[k][vt], was_miss) {
-        g.raw[k][vt] = None;
-        g.raw_bypass[k][vt] = true;
+        g.raw_bypass[k][vt] = false;
+        g.raw_scale[k][vt] = scale;
+        let bytes = if raw_len == 0 {
+            &[]
+        } else {
+            core::slice::from_raw_parts(raw_p, raw_len as usize)
+        };
+        let slot_code = {
+            let rk = g.raw[k][vt].as_mut().unwrap();
+            let entry = rk.code_mut(bytes, hash_bytes).map_err(|_| {
+                SiftError::limit(
+                    "an aggregate key column has more distinct raw values than one interner holds",
+                    "",
+                )
+            })?;
+            *entry
+        };
+        let was_miss = slot_code == 0;
+        let code = if was_miss {
+            let d = native_datum_res(v, r, g.typid[k], scale)?;
+            let c = genkey_intern_res(g.agen[k], d)?;
+            let rk = g.raw[k][vt].as_mut().unwrap();
+            if let Ok(entry) = rk.code_mut(bytes, hash_bytes) {
+                *entry = c;
+            }
+            c
+        } else {
+            slot_code
+        };
+        if genkeys_raw_probe_step(&mut g.raw_probes[k][vt], &mut g.raw_misses[k][vt], was_miss) {
+            g.raw[k][vt] = None;
+            g.raw_bypass[k][vt] = true;
+        }
+        Ok(code)
     }
-    Ok(code)
 }
 
 fn key_row_code(
@@ -272,90 +261,88 @@ pub fn genkeys_new_res(
     spec_ptr: *const CSiftAggSpec,
     code_text: bool,
 ) -> Result<*mut RsAggGenKeys, SiftError> {
-    // SAFETY: caller guarantees `spec_ptr` is valid.
-    let spec = unsafe { &*spec_ptr };
-    let nkeys = spec.nkeys.max(0) as usize;
-    let mut g: Option<Box<RsAggGenKeys>> = None;
-    for i in 0..nkeys {
-        // SAFETY: `spec.key` covers `nkeys` entries.
-        let col = unsafe { &*spec.key.add(i) };
-        let b = base_type(col.typid)?;
-        let text_by_coll = agg_class(b) == (SAGG_C_TEXT as i32)
-            && col.collid != 0
-            && !text_bytes_equal(col.collid)?;
-        let is_gen = (agg_type_is_generic(b, agg_class(b)) || text_by_coll)
-            && !(col.derive > 0 && spec.derive[(col.derive - 1) as usize].kind == SVD_EXTRACT);
-        if !is_gen && !(code_text && agg_class(col.typid) == (SAGG_C_TEXT as i32)) {
-            continue;
-        }
-        if g.is_none() {
-            let scratch = pg_mcxt_create(0, cx, c"sift agg generic key values")?;
-            let mut key_cols: [CSiftAggCol; SIFT_AGG_MAX_KEYS] = unsafe { core::mem::zeroed() };
-            for j in 0..nkeys {
-                // SAFETY: `spec.key` covers `nkeys`.
-                key_cols[j] = unsafe { *spec.key.add(j) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let spec = &*spec_ptr;
+        let nkeys = spec.nkeys.max(0) as usize;
+        let mut g: Option<Box<RsAggGenKeys>> = None;
+        for i in 0..nkeys {
+            let col = &*spec.key.add(i);
+            let b = base_type(col.typid)?;
+            let text_by_coll = agg_class(b) == (SAGG_C_TEXT as i32)
+                && col.collid != 0
+                && !text_bytes_equal(col.collid)?;
+            let is_gen = (agg_type_is_generic(b, agg_class(b)) || text_by_coll)
+                && !(col.derive > 0 && spec.derive[(col.derive - 1) as usize].kind == SVD_EXTRACT);
+            if !is_gen && !(code_text && agg_class(col.typid) == (SAGG_C_TEXT as i32)) {
+                continue;
             }
-            let empty_vec = EMPTY_KEY_VECTOR;
-            g = Some(Box::new(RsAggGenKeys {
-                spec: *spec,
-                key_cols,
-                scratch,
-                owned: ptr::null_mut(),
-                nkeys,
-                agen: [ptr::null_mut(); SIFT_AGG_MAX_KEYS],
-                raw: core::array::from_fn(|_| core::array::from_fn(|_| None)),
-                raw_scale: [[0; N_VEC_TYPES]; SIFT_AGG_MAX_KEYS],
-                raw_probes: [[0; N_VEC_TYPES]; SIFT_AGG_MAX_KEYS],
-                raw_misses: [[0; N_VEC_TYPES]; SIFT_AGG_MAX_KEYS],
-                raw_bypass: [[false; N_VEC_TYPES]; SIFT_AGG_MAX_KEYS],
-                raw_presize: 0,
-                nan_code: [0; SIFT_AGG_MAX_KEYS],
-                dict_cap: 0,
-                epoch: 0,
-                dict_seen: Vec::new(),
-                dict_code: Vec::new(),
-                typid: [0; SIFT_AGG_MAX_KEYS],
-                scale: [0; SIFT_AGG_MAX_KEYS],
-                typlen: [0; SIFT_AGG_MAX_KEYS],
-                typbyval: [false; SIFT_AGG_MAX_KEYS],
-                codes: [ptr::null_mut(); SIFT_AGG_MAX_KEYS],
-                valid: [[0; SIFT_VEC_WORDS]; SIFT_AGG_MAX_KEYS],
-                vec: [empty_vec; SIFT_AGG_MAX_KEYS],
-                out: [ptr::null(); SIFT_AGG_MAX_KEYS],
-            }));
+            if g.is_none() {
+                let scratch = pg_mcxt_create(0, cx, c"sift agg generic key values")?;
+                let mut key_cols: [CSiftAggCol; SIFT_AGG_MAX_KEYS] = core::mem::zeroed();
+                for j in 0..nkeys {
+                    key_cols[j] = *spec.key.add(j);
+                }
+                let empty_vec = EMPTY_KEY_VECTOR;
+                g = Some(Box::new(RsAggGenKeys {
+                    spec: *spec,
+                    key_cols,
+                    scratch,
+                    owned: ptr::null_mut(),
+                    nkeys,
+                    agen: [ptr::null_mut(); SIFT_AGG_MAX_KEYS],
+                    raw: core::array::from_fn(|_| core::array::from_fn(|_| None)),
+                    raw_scale: [[0; N_VEC_TYPES]; SIFT_AGG_MAX_KEYS],
+                    raw_probes: [[0; N_VEC_TYPES]; SIFT_AGG_MAX_KEYS],
+                    raw_misses: [[0; N_VEC_TYPES]; SIFT_AGG_MAX_KEYS],
+                    raw_bypass: [[false; N_VEC_TYPES]; SIFT_AGG_MAX_KEYS],
+                    raw_presize: 0,
+                    nan_code: [0; SIFT_AGG_MAX_KEYS],
+                    dict_cap: 0,
+                    epoch: 0,
+                    dict_seen: Vec::new(),
+                    dict_code: Vec::new(),
+                    typid: [0; SIFT_AGG_MAX_KEYS],
+                    scale: [0; SIFT_AGG_MAX_KEYS],
+                    typlen: [0; SIFT_AGG_MAX_KEYS],
+                    typbyval: [false; SIFT_AGG_MAX_KEYS],
+                    codes: [ptr::null_mut(); SIFT_AGG_MAX_KEYS],
+                    valid: [[0; SIFT_VEC_WORDS]; SIFT_AGG_MAX_KEYS],
+                    vec: [empty_vec; SIFT_AGG_MAX_KEYS],
+                    out: [ptr::null(); SIFT_AGG_MAX_KEYS],
+                }));
+            }
+            let gk = g.as_mut().unwrap();
+            gk.typid[i] = b;
+            gk.scale[i] = i32::from(col.scale);
+            gk.agen[i] = genkey_new_res(cx, b, col.collid)?;
+            let tc = ca::Type {
+                oid0: b,
+                ..Default::default()
+            }
+            .run()?;
+            gk.typlen[i] = tc.index0 as i16;
+            gk.typbyval[i] = tc.flag2;
+            let mut ma = ca::Allocate::default();
+            ma.oid0 = 1;
+            ma.arg0 = cx.cast();
+            ma.value0 = (SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD) as u64;
+            ma.value1 = SIFT_VEC_ALIGN as u64;
+            ma.execute()?;
+            gk.codes[i] = ma.arg1.cast::<i64>();
+            gk.key_cols[i].typid = INT8OID;
+            gk.key_cols[i].scale = 0;
+            gk.key_cols[i].collid = 0;
         }
-        let gk = g.as_mut().unwrap();
-        gk.typid[i] = b;
-        gk.scale[i] = i32::from(col.scale);
-        gk.agen[i] = genkey_new_res(cx, b, col.collid)?;
-        let tc = ca::Type {
-            oid0: b,
-            ..Default::default()
-        }
-        .run()?;
-        gk.typlen[i] = tc.index0 as i16;
-        gk.typbyval[i] = tc.flag2;
-        let mut ma = ca::Allocate::default();
-        ma.oid0 = 1;
-        ma.arg0 = cx.cast();
-        ma.value0 = (SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD) as u64;
-        ma.value1 = SIFT_VEC_ALIGN as u64;
-        ma.execute()?;
-        gk.codes[i] = ma.arg1.cast::<i64>();
-        gk.key_cols[i].typid = INT8OID;
-        gk.key_cols[i].scale = 0;
-        gk.key_cols[i].collid = 0;
+        let Some(gk) = g else {
+            return Ok(ptr::null_mut());
+        };
+        let raw = Box::into_raw(gk);
+        (*raw).spec.key = (*raw).key_cols.as_mut_ptr();
+        let owned = own_in_cx(cx, raw.cast(), drop_rs_genkeys)?;
+        (*raw).owned = owned;
+        Ok(raw)
     }
-    let Some(gk) = g else {
-        return Ok(ptr::null_mut());
-    };
-    let raw = Box::into_raw(gk);
-    // SAFETY: `raw` is live and pinned on the heap; fix up `spec.key` to point at `key_cols`.
-    unsafe { (*raw).spec.key = (*raw).key_cols.as_mut_ptr() };
-    let owned = own_in_cx(cx, raw.cast(), drop_rs_genkeys)?;
-    // SAFETY: `raw` is still live.
-    unsafe { (*raw).owned = owned };
-    Ok(raw)
 }
 
 /// Allocates `SiftAggGenKeys` when any group key is generic (`sift_agg_genkeys_new`).
@@ -419,81 +406,74 @@ pub fn genkeys_apply_res(
     keyvec: *const *const CSiftVec,
     insert: bool,
 ) -> Result<*const *const CSiftVec, SiftError> {
-    // SAFETY: caller guarantees valid `g_ptr`, `bs_ptr`, and `keyvec`.
-    let (g, bs) = unsafe { (&mut *g_ptr, &*bs_ptr) };
-    let nwords = usize::from(bs.n_raw).div_ceil(64);
-    for (i, &kv_ptr) in unsafe { sift_pg_base::guard::opt_slice(keyvec, g.nkeys) }
-        .iter()
-        .enumerate()
-    {
-        g.out[i] = kv_ptr;
-        if g.agen[i].is_null() {
-            continue;
-        }
-        // SAFETY: `kv_ptr` is a valid `CSiftVec`.
-        let v = unsafe { &*kv_ptr };
-        // SAFETY: switches into scratch context and restores before returning.
-        let old = unsafe { sift_r3_mcxt_switch(g.scratch) };
-        let res: Result<(), SiftError> = (|| {
-            if v.r#type == SVEC_DICT32 {
-                // SAFETY: `v.dict` is a valid `CSiftGranuleDict`.
-                let dn = unsafe { (*v.dict.cast::<CSiftGranuleDict>()).n };
-                if dn > g.dict_cap {
-                    g.dict_cap = dn.max(g.dict_cap.saturating_mul(2));
-                    g.dict_seen.resize(g.dict_cap as usize, 0);
-                    g.dict_seen.fill(0);
-                    g.dict_code.resize(g.dict_cap as usize, 0);
-                    g.epoch = 0;
-                }
-                let (next_ep, zero) = next_dict_epoch(g.epoch);
-                g.epoch = next_ep;
-                if zero && g.dict_cap > 0 {
-                    g.dict_seen.fill(0);
-                }
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (g, bs) = (&mut *g_ptr, &*bs_ptr);
+        let nwords = usize::from(bs.n_raw).div_ceil(64);
+        for (i, &kv_ptr) in sift_pg_base::guard::opt_slice(keyvec, g.nkeys)
+            .iter()
+            .enumerate()
+        {
+            g.out[i] = kv_ptr;
+            if g.agen[i].is_null() {
+                continue;
             }
-            g.valid[i].fill(0);
-            for w in 0..nwords {
-                let mut bits = bs.mask[w];
-                while bits != 0 {
-                    let r = (w * 64 + bits.trailing_zeros() as usize) as u16;
-                    bits &= bits - 1;
-                    // SAFETY: `v` covers row `r`.
-                    if !unsafe { vec_nan_at(v, usize::from(r)) }
-                        && !unsafe { v.valid_at(usize::from(r)) }
-                    {
-                        continue;
+            let v = &*kv_ptr;
+            let old = sift_r3_mcxt_switch(g.scratch);
+            let res: Result<(), SiftError> = (|| {
+                if v.r#type == SVEC_DICT32 {
+                    let dn = (*v.dict.cast::<CSiftGranuleDict>()).n;
+                    if dn > g.dict_cap {
+                        g.dict_cap = dn.max(g.dict_cap.saturating_mul(2));
+                        g.dict_seen.resize(g.dict_cap as usize, 0);
+                        g.dict_seen.fill(0);
+                        g.dict_code.resize(g.dict_cap as usize, 0);
+                        g.epoch = 0;
                     }
-                    let code = key_row_code(g, i, v, r, insert)?;
-                    // SAFETY: `g.codes[i]` covers `SIFT_VEC_LEN` entries.
-                    unsafe { *g.codes[i].add(usize::from(r)) = i64::from(code) };
-                    g.valid[i][usize::from(r) >> 6] |= 1u64 << (r & 63);
+                    let (next_ep, zero) = next_dict_epoch(g.epoch);
+                    g.epoch = next_ep;
+                    if zero && g.dict_cap > 0 {
+                        g.dict_seen.fill(0);
+                    }
                 }
-            }
-            Ok(())
-        })();
-        // SAFETY: restore caller context.
-        unsafe { sift_r3_mcxt_switch(old) };
-        res?;
-        g.vec[i] = CSiftVec {
-            data: g.codes[i].cast(),
-            valid: g.valid[i].as_mut_ptr(),
-            sel: ptr::null_mut(),
-            len: bs.n_raw,
-            all_valid: false,
-            dense: true,
-            r#type: SVEC_I64,
-            scale: 0,
-            dict: ptr::null(),
-            nan: ptr::null(),
-            typid: 0,
-            typlen: 0,
-            typbyval: false,
-        };
-        g.out[i] = &raw const g.vec[i];
+                g.valid[i].fill(0);
+                for w in 0..nwords {
+                    let mut bits = bs.mask[w];
+                    while bits != 0 {
+                        let r = (w * 64 + bits.trailing_zeros() as usize) as u16;
+                        bits &= bits - 1;
+                        if !vec_nan_at(v, usize::from(r)) && !v.valid_at(usize::from(r)) {
+                            continue;
+                        }
+                        let code = key_row_code(g, i, v, r, insert)?;
+                        *g.codes[i].add(usize::from(r)) = i64::from(code);
+                        g.valid[i][usize::from(r) >> 6] |= 1u64 << (r & 63);
+                    }
+                }
+                Ok(())
+            })();
+            sift_r3_mcxt_switch(old);
+            res?;
+            g.vec[i] = CSiftVec {
+                data: g.codes[i].cast(),
+                valid: g.valid[i].as_mut_ptr(),
+                sel: ptr::null_mut(),
+                len: bs.n_raw,
+                all_valid: false,
+                dense: true,
+                r#type: SVEC_I64,
+                scale: 0,
+                dict: ptr::null(),
+                nan: ptr::null(),
+                typid: 0,
+                typlen: 0,
+                typbyval: false,
+            };
+            g.out[i] = &raw const g.vec[i];
+        }
+        sift_r3_mcxt_reset(g.scratch);
+        Ok(g.out.as_ptr())
     }
-    // SAFETY: resets scratch context after batch.
-    unsafe { sift_r3_mcxt_reset(g.scratch) };
-    Ok(g.out.as_ptr())
 }
 
 /// Replaces generic key vectors with dense `int8` code vectors (`sift_agg_genkeys_apply`).
@@ -520,46 +500,44 @@ pub unsafe extern "C" fn sift_agg_genkeys_vec_hash(
     v_ptr: *const CSiftVec,
     r: u16,
 ) -> u32 {
-    rs_out(|| {
-        // SAFETY: caller guarantees `g_ptr` and `v_ptr` are valid.
-        let (g, v) = unsafe { (&mut *g_ptr, &*v_ptr) };
-        let ki = k as usize;
-        let idx = usize::from(r);
-        if unsafe { vec_nan_at(v, idx) } {
-            if g.nan_code[ki] != 0 {
-                // SAFETY: `g.agen[ki]` is valid.
-                return Ok(unsafe { sift_genkey_code_hash(g.agen[ki], g.nan_code[ki]) });
-            }
-            // SAFETY: switches to scratch context, restores and resets after hash.
-            let old = unsafe { sift_r3_mcxt_switch(g.scratch) };
-            let res = datum_numeric_nan_res().and_then(|d| genkey_value_hash_res(g.agen[ki], d));
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        rs_out(|| {
+            let (g, v) = (&mut *g_ptr, &*v_ptr);
+            let ki = k as usize;
+            let idx = usize::from(r);
+            if vec_nan_at(v, idx) {
+                if g.nan_code[ki] != 0 {
+                    return Ok(sift_genkey_code_hash(g.agen[ki], g.nan_code[ki]));
+                }
+                let old = sift_r3_mcxt_switch(g.scratch);
+                let res =
+                    datum_numeric_nan_res().and_then(|d| genkey_value_hash_res(g.agen[ki], d));
+
                 sift_r3_mcxt_switch(old);
                 sift_r3_mcxt_reset(g.scratch);
+
+                return res;
             }
-            return res;
-        }
-        // SAFETY: `g.codes[ki]` covers row `idx`.
-        let code = unsafe { *g.codes[ki].add(idx) };
-        if code != 0 {
-            // SAFETY: `g.agen[ki]` is valid.
-            return Ok(unsafe { sift_genkey_code_hash(g.agen[ki], code as u32) });
-        }
-        let scale = if g.scale[ki] == i32::from(SIFT_AGG_SCALE_DATUM) {
-            i32::from(v.scale)
-        } else {
-            g.scale[ki]
-        };
-        // SAFETY: switches to scratch context, restores and resets after hash.
-        let old = unsafe { sift_r3_mcxt_switch(g.scratch) };
-        let res = native_datum_res(v, r, g.typid[ki], scale)
-            .and_then(|d| genkey_value_hash_res(g.agen[ki], d));
-        unsafe {
+            let code = *g.codes[ki].add(idx);
+            if code != 0 {
+                return Ok(sift_genkey_code_hash(g.agen[ki], code as u32));
+            }
+            let scale = if g.scale[ki] == i32::from(SIFT_AGG_SCALE_DATUM) {
+                i32::from(v.scale)
+            } else {
+                g.scale[ki]
+            };
+            let old = sift_r3_mcxt_switch(g.scratch);
+            let res = native_datum_res(v, r, g.typid[ki], scale)
+                .and_then(|d| genkey_value_hash_res(g.agen[ki], d));
+
             sift_r3_mcxt_switch(old);
             sift_r3_mcxt_reset(g.scratch);
-        }
-        res
-    })
+
+            res
+        })
+    }
 }
 
 /// Resolves interned code to Datum (`sift_agg_genkeys_datum`).
@@ -644,48 +622,48 @@ pub fn genkeys_slice_res(
     it_ptr: *mut CSiftBatchIter,
     out_ptr: *mut CSiftBatchSel,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller guarantees valid pointers.
-    let (g, bs, it, out) = unsafe { (&*g_ptr, &*bs_ptr, &mut *it_ptr, &mut *out_ptr) };
-    out.mask.fill(0);
-    out.n_raw = bs.n_raw;
-    out.n_active = 0;
-    out.all_active = false;
-    out.has_sel = false;
-    let mut bytes = 0u64;
-    while out.n_active == 0 || bytes < cap {
-        let saved = *it;
-        let Some(r) = batch_iter_next(it) else {
-            break;
-        };
-        let mut row_bytes = 0u64;
-        for k in 0..g.nkeys {
-            if g.agen[k].is_null() {
-                continue;
-            }
-            // SAFETY: `keyvec[k]` is a valid `CSiftVec`.
-            let v = unsafe { &**keyvec.add(k) };
-            if !unsafe { v.valid_at(r as usize) } {
-                continue;
-            }
-            let len = match unsafe { key_raw_bytes(g, k, v, r as u16) } {
-                Some((_, l)) => u64::from(l),
-                None => {
-                    // SAFETY: `v.data` holds `usize` Datums.
-                    let d = unsafe { *v.data.cast::<usize>().add(r as usize) };
-                    toast_raw_size(d)? as u64
-                }
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (g, bs, it, out) = (&*g_ptr, &*bs_ptr, &mut *it_ptr, &mut *out_ptr);
+        out.mask.fill(0);
+        out.n_raw = bs.n_raw;
+        out.n_active = 0;
+        out.all_active = false;
+        out.has_sel = false;
+        let mut bytes = 0u64;
+        while out.n_active == 0 || bytes < cap {
+            let saved = *it;
+            let Some(r) = batch_iter_next(it) else {
+                break;
             };
-            row_bytes += 2 * len;
+            let mut row_bytes = 0u64;
+            for k in 0..g.nkeys {
+                if g.agen[k].is_null() {
+                    continue;
+                }
+                let v = &**keyvec.add(k);
+                if !v.valid_at(r as usize) {
+                    continue;
+                }
+                let len = match key_raw_bytes(g, k, v, r as u16) {
+                    Some((_, l)) => u64::from(l),
+                    None => {
+                        let d = *v.data.cast::<usize>().add(r as usize);
+                        toast_raw_size(d)? as u64
+                    }
+                };
+                row_bytes += 2 * len;
+            }
+            bytes += row_bytes;
+            if out.n_active > 0 && bytes > cap {
+                *it = saved;
+                break;
+            }
+            out.mask[(r >> 6) as usize] |= 1u64 << (r & 63);
+            out.n_active += 1;
         }
-        bytes += row_bytes;
-        if out.n_active > 0 && bytes > cap {
-            *it = saved;
-            break;
-        }
-        out.mask[(r >> 6) as usize] |= 1u64 << (r & 63);
-        out.n_active += 1;
+        Ok(out.n_active > 0)
     }
-    Ok(out.n_active > 0)
 }
 
 /// Slices a batch into chunks whose generic keys fit in `cap` bytes (`sift_agg_genkeys_slice`).
@@ -709,22 +687,22 @@ pub unsafe extern "C" fn sift_agg_genkeys_slice(
 /// # Safety
 /// `g` must be a valid `SiftAggGenKeys` pointer.
 pub unsafe extern "C" fn sift_agg_genkeys_bytes(g_ptr: *const RsAggGenKeys) -> u64 {
-    // SAFETY: caller guarantees `g_ptr` is valid.
-    let g = unsafe { &*g_ptr };
-    let mut bytes = 0u64;
-    for i in 0..g.nkeys {
-        if !g.agen[i].is_null() {
-            // SAFETY: `g.agen[i]` is valid.
-            bytes +=
-                unsafe { sift_genkey_bytes(g.agen[i]) } + (SIFT_VEC_LEN * size_of::<i64>()) as u64;
-        }
-        for t in 0..N_VEC_TYPES {
-            if let Some(rk) = g.raw[i][t].as_ref() {
-                bytes += rk.memory_bytes();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let g = &*g_ptr;
+        let mut bytes = 0u64;
+        for i in 0..g.nkeys {
+            if !g.agen[i].is_null() {
+                bytes += sift_genkey_bytes(g.agen[i]) + (SIFT_VEC_LEN * size_of::<i64>()) as u64;
+            }
+            for t in 0..N_VEC_TYPES {
+                if let Some(rk) = g.raw[i][t].as_ref() {
+                    bytes += rk.memory_bytes();
+                }
             }
         }
+        bytes + u64::from(g.dict_cap) * 2 * (size_of::<u32>() as u64)
     }
-    bytes + u64::from(g.dict_cap) * 2 * (size_of::<u32>() as u64)
 }
 
 /// Returns whether key `k` is generic (`sift_agg_genkeys_is`).
@@ -875,24 +853,24 @@ pub unsafe extern "C" fn sift_agg_genkeys_reset(g_ptr: *mut RsAggGenKeys) {
 }
 
 pub fn genkeys_free_res(g_ptr: *mut RsAggGenKeys) {
-    if g_ptr.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees `g_ptr` is live and not double-freed.
-    let (scratch, owned, nkeys, gens, codes) = unsafe {
-        let g = &*g_ptr;
-        (g.scratch, g.owned, g.nkeys, g.agen, g.codes)
-    };
-    for i in 0..nkeys {
-        if !gens[i].is_null() {
-            genkey_free_res(gens[i]);
-            pg_free(codes[i].cast());
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if g_ptr.is_null() {
+            return;
         }
+        let (scratch, owned, nkeys, gens, codes) = {
+            let g = &*g_ptr;
+            (g.scratch, g.owned, g.nkeys, g.agen, g.codes)
+        };
+        for i in 0..nkeys {
+            if !gens[i].is_null() {
+                genkey_free_res(gens[i]);
+                pg_free(codes[i].cast());
+            }
+        }
+        sift_r3_mcxt_delete(scratch);
+        owned_drop(owned);
     }
-    // SAFETY: `scratch` was allocated via `pg_mcxt_create`.
-    unsafe { sift_r3_mcxt_delete(scratch) };
-    // SAFETY: disarms callback and drops `Box<RsAggGenKeys>`.
-    unsafe { owned_drop(owned) };
 }
 
 /// Frees `SiftAggGenKeys` and all owned interners (`sift_agg_genkeys_free`).

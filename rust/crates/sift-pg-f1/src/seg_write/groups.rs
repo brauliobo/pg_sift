@@ -70,84 +70,84 @@ pub(crate) struct KeyGroups {
     pub sets: StringInfoDataC,
 }
 
-unsafe fn kg_spec(w: &ColSegWriter, g: &mut KeyGroups) {
-    // SAFETY: `w.schema` and `s.cols` are valid for `ncols`.
-    let s = unsafe { &*w.schema };
-    let ncols = s.ncols as usize;
-    let mut seen = [false; SIFT_COL_MAX_COLS];
+fn kg_spec(w: &ColSegWriter, g: &mut KeyGroups) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*w.schema;
+        let ncols = s.ncols as usize;
+        let mut seen = [false; SIFT_COL_MAX_COLS];
 
-    g.spec = w.pagg;
-    g.spec.ndims = 0;
-    g.spec.nrollups = 0;
-    for r in 0..(w.pagg.nrollups as usize) {
-        if w.pagg.rollup[r].list < 0 {
-            let dst_idx = g.spec.nrollups as usize;
-            g.spec.nrollups += 1;
-            let ru = w.pagg.rollup[r];
-            g.spec.rollup[dst_idx] = ru;
-            for d in 0..(ru.ndims as usize) {
-                seen[ru.dim[d] as usize] = true;
-            }
-            for m in 0..(ru.nmeas as usize) {
-                seen[ru.meas[m] as usize] = true;
+        g.spec = w.pagg;
+        g.spec.ndims = 0;
+        g.spec.nrollups = 0;
+        for r in 0..(w.pagg.nrollups as usize) {
+            if w.pagg.rollup[r].list < 0 {
+                let dst_idx = g.spec.nrollups as usize;
+                g.spec.nrollups += 1;
+                let ru = w.pagg.rollup[r];
+                g.spec.rollup[dst_idx] = ru;
+                for d in 0..(ru.ndims as usize) {
+                    seen[ru.dim[d] as usize] = true;
+                }
+                for m in 0..(ru.nmeas as usize) {
+                    seen[ru.meas[m] as usize] = true;
+                }
             }
         }
-    }
-    g.spec.permille = SIFT_PAGG_KEYGROUP_PERMILLE;
-    g.spec.max_groups = f1_limit(c"explicit_groups", SIFT_PAGG_CUBE_GROUPS as i64) as u32;
-    g.spec.minmax_groups = SIFT_PAGG_KEYGROUP_MINMAX_GROUPS;
-    g.calspec = g.spec;
-    g.calspec.ndims = 0;
-    g.calspec.nrollups = 0;
-    g.calspec.cal_groups = SIFT_PAGG_KEYGROUP_CAL_GROUPS;
+        g.spec.permille = SIFT_PAGG_KEYGROUP_PERMILLE;
+        g.spec.max_groups = f1_limit(c"explicit_groups", SIFT_PAGG_CUBE_GROUPS as i64) as u32;
+        g.spec.minmax_groups = SIFT_PAGG_KEYGROUP_MINMAX_GROUPS;
+        g.calspec = g.spec;
+        g.calspec.ndims = 0;
+        g.calspec.nrollups = 0;
+        g.calspec.cal_groups = SIFT_PAGG_KEYGROUP_CAL_GROUPS;
 
-    for d in 0..(w.pagg.ndims as usize) {
-        let mut dim = w.pagg.dim[d];
-        let leaf_idx = dim.leaf as usize;
-        // SAFETY: `leaf_idx < ncols`.
-        let def = unsafe { &*s.cols.add(leaf_idx) };
-        if dim.cal && g.calspec.ndims == 0 {
-            let mut cdim = dim;
-            cdim.grain = SIFT_CAL_DAY as u8;
-            cdim.nmeas = 0;
-            g.calspec.dim[g.calspec.ndims as usize] = cdim;
-            g.calspec.ndims += 1;
+        for d in 0..(w.pagg.ndims as usize) {
+            let mut dim = w.pagg.dim[d];
+            let leaf_idx = dim.leaf as usize;
+            let def = &*s.cols.add(leaf_idx);
+            if dim.cal && g.calspec.ndims == 0 {
+                let mut cdim = dim;
+                cdim.grain = SIFT_CAL_DAY as u8;
+                cdim.nmeas = 0;
+                g.calspec.dim[g.calspec.ndims as usize] = cdim;
+                g.calspec.ndims += 1;
+                seen[leaf_idx] = true;
+            }
+            if dim.cal
+                || def.parent >= 0
+                || def.col_type == SIFT_COLT_DATE
+                || def.col_type == SIFT_COLT_TIMESTAMP
+                || def.col_type == SIFT_COLT_TIMESTAMPTZ
+            {
+                continue;
+            }
+            dim.nmeas = 0;
+            for m in 0..(w.pagg.dim[d].nmeas as usize) {
+                let ml = w.pagg.dim[d].meas[m];
+                let mdef = &*s.cols.add(ml as usize);
+                if mdef.store == SIFT_COLS_INT && mdef.parent < 0 {
+                    dim.meas[dim.nmeas as usize] = ml;
+                    dim.nmeas += 1;
+                }
+            }
+            g.spec.dim[g.spec.ndims as usize] = dim;
+            g.spec.ndims += 1;
             seen[leaf_idx] = true;
-        }
-        if dim.cal
-            || def.parent >= 0
-            || def.col_type == SIFT_COLT_DATE
-            || def.col_type == SIFT_COLT_TIMESTAMP
-            || def.col_type == SIFT_COLT_TIMESTAMPTZ
-        {
-            continue;
-        }
-        dim.nmeas = 0;
-        for m in 0..(w.pagg.dim[d].nmeas as usize) {
-            let ml = w.pagg.dim[d].meas[m];
-            // SAFETY: `ml` is a valid column index in `s.cols`.
-            let mdef = unsafe { &*s.cols.add(ml as usize) };
-            if mdef.store == SIFT_COLS_INT && mdef.parent < 0 {
-                dim.meas[dim.nmeas as usize] = ml;
-                dim.nmeas += 1;
+            for m in 0..(dim.nmeas as usize) {
+                seen[dim.meas[m] as usize] = true;
             }
         }
-        g.spec.dim[g.spec.ndims as usize] = dim;
-        g.spec.ndims += 1;
-        seen[leaf_idx] = true;
-        for m in 0..(dim.nmeas as usize) {
-            seen[dim.meas[m] as usize] = true;
-        }
-    }
-    for (c, &is_seen) in seen.iter().enumerate().take(ncols) {
-        if is_seen {
-            g.leaf[g.nleaf] = c;
-            g.nleaf += 1;
+        for (c, &is_seen) in seen.iter().enumerate().take(ncols) {
+            if is_seen {
+                g.leaf[g.nleaf] = c;
+                g.nleaf += 1;
+            }
         }
     }
 }
 
-unsafe fn kg_room(g: &mut KeyGroups, nrows: u32) {
+fn kg_room(g: &mut KeyGroups, nrows: u32) {
     if g.rows + nrows <= g.valcap {
         return;
     }
@@ -162,52 +162,51 @@ unsafe fn kg_room(g: &mut KeyGroups, nrows: u32) {
     }
 }
 
-unsafe fn kg_begin(w: &mut ColSegWriter) -> Result<bool, SiftError> {
-    if !w.keyed || w.keycol < 0 || w.pagg.super_fan == 0 || w.pagg.off || w.pagg.ndims == 0 {
-        return Ok(false);
-    }
-    // SAFETY: `w.schema` is valid and `w.keycol` is within `ncols`.
-    let key_flags = unsafe { (*(*w.schema).cols.add(w.keycol as usize)).flags };
-    if (key_flags & SIFT_COLD_SCOPE) == 0 {
-        return Ok(false);
-    }
-    let words = (SIFT_SUPER_KEY_ROWS as usize) / 64 + 2;
-    let mut g = Box::new(KeyGroups {
-        cx: ptr::null_mut(),
-        spec: w.pagg,
-        calspec: w.pagg,
-        nleaf: 0,
-        leaf: [0; SIFT_COL_MAX_COLS],
-        vals: ptr::null_mut(),
-        valcap: KG_ROWS_MIN,
-        nulls: ptr::null_mut(),
-        ovf: ptr::null_mut(),
-        anynull: ptr::null_mut(),
-        anyovf: ptr::null_mut(),
-        ready: ptr::null_mut(),
-        first: 0,
-        nunits: 0,
-        rows: 0,
-        key: 0,
-        ng: 0,
-        cap: 16,
-        gfirst: ptr::null_mut(),
-        gn: ptr::null_mut(),
-        xsplit: ptr::null_mut(),
-        cubeoff: ptr::null_mut(),
-        cube: zero_si(),
-        setsoff: ptr::null_mut(),
-        sets: zero_si(),
-    });
-    // SAFETY: `w` is valid.
-    unsafe { kg_spec(w, &mut g) };
-    if g.spec.ndims == 0 {
-        return Ok(false);
-    }
-    let nl = g.nleaf.max(1);
-    let cap = g.cap as usize;
-    // SAFETY: allocates arrays inside `w.mcxt` (current context during `sift_colw_add`).
+fn kg_begin(w: &mut ColSegWriter) -> Result<bool, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if !w.keyed || w.keycol < 0 || w.pagg.super_fan == 0 || w.pagg.off || w.pagg.ndims == 0 {
+            return Ok(false);
+        }
+        let key_flags = (*(*w.schema).cols.add(w.keycol as usize)).flags;
+        if (key_flags & SIFT_COLD_SCOPE) == 0 {
+            return Ok(false);
+        }
+        let words = (SIFT_SUPER_KEY_ROWS as usize) / 64 + 2;
+        let mut g = Box::new(KeyGroups {
+            cx: ptr::null_mut(),
+            spec: w.pagg,
+            calspec: w.pagg,
+            nleaf: 0,
+            leaf: [0; SIFT_COL_MAX_COLS],
+            vals: ptr::null_mut(),
+            valcap: KG_ROWS_MIN,
+            nulls: ptr::null_mut(),
+            ovf: ptr::null_mut(),
+            anynull: ptr::null_mut(),
+            anyovf: ptr::null_mut(),
+            ready: ptr::null_mut(),
+            first: 0,
+            nunits: 0,
+            rows: 0,
+            key: 0,
+            ng: 0,
+            cap: 16,
+            gfirst: ptr::null_mut(),
+            gn: ptr::null_mut(),
+            xsplit: ptr::null_mut(),
+            cubeoff: ptr::null_mut(),
+            cube: zero_si(),
+            setsoff: ptr::null_mut(),
+            sets: zero_si(),
+        });
+        kg_spec(w, &mut g);
+        if g.spec.ndims == 0 {
+            return Ok(false);
+        }
+        let nl = g.nleaf.max(1);
+        let cap = g.cap as usize;
+
         g.vals = host_alloc(w.mcxt, nl * size_of::<*mut i64>(), 8, false).cast();
         g.nulls = host_alloc(w.mcxt, nl * size_of::<*mut u64>(), 8, false).cast();
         g.ovf = host_alloc(w.mcxt, nl * size_of::<*mut u64>(), 8, false).cast();
@@ -228,25 +227,21 @@ unsafe fn kg_begin(w: &mut ColSegWriter) -> Result<bool, SiftError> {
         *g.cubeoff = 0;
         g.setsoff = host_alloc(w.mcxt, (cap + 1) * size_of::<u64>(), 8, false).cast();
         *g.setsoff = 0;
-    }
-    // SAFETY: creates child MemoryContext and StringInfos under `SIFT_HOST_TRY`.
-    unsafe {
+
         host_result!(sift_r3_mcxt_create(
             w.mcxt,
             c"sift col key groups".as_ptr(),
             false,
             &mut g.cx
-        ))
-    }?;
-    // SAFETY: initializes `g.cube` in `w.mcxt`.
-    unsafe { sift_r3_si_init(w.mcxt, &mut g.cube) }?;
-    // SAFETY: initializes `g.sets` in `w.mcxt`.
-    unsafe { sift_r3_si_init(w.mcxt, &mut g.sets) }?;
-    w.kg = Some(g);
-    Ok(true)
+        ))?;
+        sift_r3_si_init(w.mcxt, &mut g.cube)?;
+        sift_r3_si_init(w.mcxt, &mut g.sets)?;
+        w.kg = Some(g);
+        Ok(true)
+    }
 }
 
-unsafe fn kg_reset(g: &mut KeyGroups) {
+fn kg_reset(g: &mut KeyGroups) {
     let words = (g.rows as usize) / 64 + 2;
     for i in 0..g.nleaf {
         // SAFETY: `g.anynull`, `g.anyovf`, `g.nulls`, `g.ovf`, `g.ready` are valid for `g.nleaf`.
@@ -266,56 +261,51 @@ unsafe fn kg_reset(g: &mut KeyGroups) {
     g.rows = 0;
 }
 
-unsafe fn kg_merged(w: &ColSegWriter, first: u32, n: u32, merged: &mut StringInfoDataC) {
-    let nu = n as usize;
-    let mut blobs = vec![ptr::null::<u8>(); nu];
-    let mut lens = vec![0u32; nu];
-    let mut anycube = false;
-    for i in 0..nu {
-        let u = (first as usize) + i;
-        // SAFETY: `u + 1 <= w.nsb` and offsets lie inside `w.cube.data`.
-        let (off0, off1) = unsafe { (*w.cubeoff.add(u), *w.cubeoff.add(u + 1)) };
-        let blen = (off1 - off0) as u32;
-        // SAFETY: `w.cube.data` is valid up to `w.cube.len`.
-        blobs[i] = unsafe { w.cube.data.cast::<u8>().add(off0 as usize) };
-        lens[i] = blen;
-        anycube |= blen > 0;
-    }
-    // SAFETY: `sift_cpagg_super_cube` is a Rust FFI helper.
-    let ok = anycube
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        && unsafe {
-            sift_cpagg_super_cube(
+fn kg_merged(w: &ColSegWriter, first: u32, n: u32, merged: &mut StringInfoDataC) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nu = n as usize;
+        let mut blobs = vec![ptr::null::<u8>(); nu];
+        let mut lens = vec![0u32; nu];
+        let mut anycube = false;
+        for i in 0..nu {
+            let u = (first as usize) + i;
+            let (off0, off1) = (*w.cubeoff.add(u), *w.cubeoff.add(u + 1));
+            let blen = (off1 - off0) as u32;
+            blobs[i] = w.cube.data.cast::<u8>().add(off0 as usize);
+            lens[i] = blen;
+            anycube |= blen > 0;
+        }
+        let ok = anycube
+            && sift_cpagg_super_cube(
                 w.schema,
                 blobs.as_ptr(),
                 lens.as_ptr(),
                 n,
                 core::ptr::from_mut(merged).cast(),
-            )
-        };
-    if !ok {
-        // SAFETY: `merged` is initialized.
-        unsafe { si_reset(core::ptr::from_mut(merged).cast()) };
+            );
+        if !ok {
+            si_reset(core::ptr::from_mut(merged).cast());
+        }
     }
 }
 
-unsafe fn kg_cols(w: &ColSegWriter, g: &KeyGroups) -> Vec<SiftCPaggColC> {
-    // SAFETY: `w.schema` is valid.
-    let ncols = unsafe { (*w.schema).ncols as usize };
-    let empty_col = SiftCPaggColC {
-        key: ptr::null(),
-        nulls: ptr::null(),
-        ovf: ptr::null(),
-        n: 0,
-        ready: false,
-        ranged: false,
-        lo: 0,
-        hi: 0,
-    };
-    let mut cols = vec![empty_col; ncols];
-    for i in 0..g.nleaf {
-        // SAFETY: `i < g.nleaf` and `g.leaf[i] < ncols`.
-        unsafe {
+fn kg_cols(w: &ColSegWriter, g: &KeyGroups) -> Vec<SiftCPaggColC> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ncols = (*w.schema).ncols as usize;
+        let empty_col = SiftCPaggColC {
+            key: ptr::null(),
+            nulls: ptr::null(),
+            ovf: ptr::null(),
+            n: 0,
+            ready: false,
+            ranged: false,
+            lo: 0,
+            hi: 0,
+        };
+        let mut cols = vec![empty_col; ncols];
+        for i in 0..g.nleaf {
             cols[g.leaf[i]] = SiftCPaggColC {
                 key: *g.vals.add(i),
                 nulls: if *g.anynull.add(i) {
@@ -335,47 +325,39 @@ unsafe fn kg_cols(w: &ColSegWriter, g: &KeyGroups) -> Vec<SiftCPaggColC> {
                 hi: 0,
             };
         }
+        cols
     }
-    cols
 }
 
-unsafe fn kg_sets(
-    w: &ColSegWriter,
-    g: &KeyGroups,
-    part: &mut StringInfoDataC,
-) -> Result<u32, SiftError> {
-    // SAFETY: `part` is initialized.
-    unsafe { si_reset(core::ptr::from_mut(part).cast()) };
-    let mut leaf = [0i32; SIFT_PAGG_MAX_DIMS];
-    let mut n = 0usize;
-    for d in 0..(g.spec.ndims as usize) {
-        let dl = g.spec.dim[d].leaf as usize;
-        if w.pagg.dsets[dl] {
-            leaf[n] = dl as i32;
-            n += 1;
-        }
-    }
-    if g.calspec.ndims == 0 || n == 0 {
-        return Ok(0);
-    }
-    let mut unit_bytes = 0usize;
-    for i in 0..(g.nunits as usize) {
-        // SAFETY: `g.first + i < w.nsb`.
-        unit_bytes += unsafe { (*w.sbdir.add((g.first as usize) + i)).len as usize };
-    }
-    let mut days = zero_si();
-    let mut none = zero_si();
-    let mut sets = zero_si();
-    // SAFETY: initializes temporary StringInfos in current `g.cx`.
-    let cur = unsafe { sift_r3_mcxt_current() };
-    for si in [&mut days, &mut none, &mut sets] {
-        // SAFETY: `cur` is valid.
-        unsafe { sift_r3_si_init(cur, si) }?;
-    }
-    // SAFETY: `w` and `g` are valid.
-    let cols = unsafe { kg_cols(w, g) };
-    // SAFETY: `sift_cpagg_cube` is a Rust FFI helper.
+fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Result<u32, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        si_reset(core::ptr::from_mut(part).cast());
+        let mut leaf = [0i32; SIFT_PAGG_MAX_DIMS];
+        let mut n = 0usize;
+        for d in 0..(g.spec.ndims as usize) {
+            let dl = g.spec.dim[d].leaf as usize;
+            if w.pagg.dsets[dl] {
+                leaf[n] = dl as i32;
+                n += 1;
+            }
+        }
+        if g.calspec.ndims == 0 || n == 0 {
+            return Ok(0);
+        }
+        let mut unit_bytes = 0usize;
+        for i in 0..(g.nunits as usize) {
+            unit_bytes += (*w.sbdir.add((g.first as usize) + i)).len as usize;
+        }
+        let mut days = zero_si();
+        let mut none = zero_si();
+        let mut sets = zero_si();
+        let cur = sift_r3_mcxt_current();
+        for si in [&mut days, &mut none, &mut sets] {
+            sift_r3_si_init(cur, si)?;
+        }
+        let cols = kg_cols(w, g);
+
         sift_cpagg_cube(
             w.schema,
             &g.calspec,
@@ -385,20 +367,16 @@ unsafe fn kg_sets(
             (&raw mut days).cast(),
             (&raw mut none).cast(),
         );
-    }
-    let mut mask = 0u32;
-    if days.len > 0 {
-        // SAFETY: zero-initialized `SiftCHistC` is valid for `sift_cpagg_decode`.
-        let mut h: SiftCHistC = unsafe { core::mem::zeroed() };
-        // SAFETY: `days.data` has `days.len` bytes.
-        let decoded =
-            unsafe { sift_cpagg_decode(w.schema, days.data.cast(), days.len as u32, cur, &mut h) };
-        if decoded
-            && h.ndims == 1
-            && h.dim[0].leaf == i32::from(g.calspec.dim[0].leaf) + SIFT_CAL_DAY * SIFT_PAGG_CAL
-        {
-            // SAFETY: `sift_cdsets_build` is a Rust FFI helper.
-            unsafe {
+
+        let mut mask = 0u32;
+        if days.len > 0 {
+            let mut h: SiftCHistC = core::mem::zeroed();
+            let decoded =
+                sift_cpagg_decode(w.schema, days.data.cast(), days.len as u32, cur, &mut h);
+            if decoded
+                && h.ndims == 1
+                && h.dim[0].leaf == i32::from(g.calspec.dim[0].leaf) + SIFT_CAL_DAY * SIFT_PAGG_CAL
+            {
                 sift_cdsets_build(
                     w.schema,
                     cols.as_ptr(),
@@ -410,27 +388,21 @@ unsafe fn kg_sets(
                 );
             }
         }
-    }
-    if sets.len > 0 {
-        let mut cal = 0i32;
-        // SAFETY: `sets.data` has `sets.len` bytes.
-        let nleaves = unsafe {
-            sift_cdsets_leaves(
+        if sets.len > 0 {
+            let mut cal = 0i32;
+            let nleaves = sift_cdsets_leaves(
                 w.schema,
                 sets.data.cast(),
                 sets.len as u32,
                 &mut cal,
                 leaf.as_mut_ptr(),
-            )
-        };
-        for &lf in leaf.iter().take(nleaves.max(0) as usize) {
-            // SAFETY: `w.schema` is valid.
-            let ord = unsafe { sift_cdsets_ordinal(w.schema, lf) };
-            mask |= 1u32 << ord;
-        }
-        let dlen = days.len as u64;
-        // SAFETY: `part`, `days`, `sets` are valid initialized StringInfos.
-        unsafe {
+            );
+            for &lf in leaf.iter().take(nleaves.max(0) as usize) {
+                let ord = sift_cdsets_ordinal(w.schema, lf);
+                mask |= 1u32 << ord;
+            }
+            let dlen = days.len as u64;
+
             let p_ptr = core::ptr::from_mut(part).cast::<c_void>();
             let _ = si_append(p_ptr, &dlen.to_ne_bytes());
             let _ = si_append(
@@ -447,57 +419,51 @@ unsafe fn kg_sets(
                 core::slice::from_raw_parts(sets.data.cast::<u8>(), sets.len as usize),
             );
         }
-    }
-    // SAFETY: frees temporary StringInfo buffers.
-    unsafe {
+
         host_free(days.data);
         host_free(none.data);
         host_free(sets.data);
+
+        Ok(mask)
     }
-    Ok(mask)
 }
 
-unsafe fn kg_extra(
+fn kg_extra(
     w: &ColSegWriter,
     g: &KeyGroups,
     merged: &StringInfoDataC,
     extra: &mut StringInfoDataC,
     rollup: &mut StringInfoDataC,
 ) {
-    // SAFETY: zeroed `SiftCHistC` is valid for `sift_cpagg_decode`.
-    let mut h: SiftCHistC = unsafe { core::mem::zeroed() };
-    // SAFETY: current context is valid.
-    let cur = unsafe { sift_r3_mcxt_current() };
-    if merged.len > 0 {
-        // SAFETY: `merged.data` has `merged.len` bytes.
-        let ok = unsafe {
-            sift_cpagg_decode(w.schema, merged.data.cast(), merged.len as u32, cur, &mut h)
-        };
-        if !ok {
-            h.ndims = 0;
-        }
-    }
-    let mut xs = g.spec;
-    xs.ndims = 0;
-    for d in 0..(g.spec.ndims as usize) {
-        let mut k = 0usize;
-        while k < (h.ndims as usize) && h.dim[k].leaf != i32::from(g.spec.dim[d].leaf) {
-            k += 1;
-        }
-        if k == (h.ndims as usize) {
-            xs.dim[xs.ndims as usize] = g.spec.dim[d];
-            xs.ndims += 1;
-        }
-    }
-    let mut unit_bytes = 0usize;
-    for i in 0..(g.nunits as usize) {
-        // SAFETY: `g.first + i < w.nsb`.
-        unit_bytes += unsafe { (*w.sbdir.add((g.first as usize) + i)).len as usize };
-    }
-    // SAFETY: `w` and `g` are valid.
-    let cols = unsafe { kg_cols(w, g) };
-    // SAFETY: `sift_cpagg_cube` is a Rust FFI helper.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut h: SiftCHistC = core::mem::zeroed();
+        let cur = sift_r3_mcxt_current();
+        if merged.len > 0 {
+            let ok =
+                sift_cpagg_decode(w.schema, merged.data.cast(), merged.len as u32, cur, &mut h);
+            if !ok {
+                h.ndims = 0;
+            }
+        }
+        let mut xs = g.spec;
+        xs.ndims = 0;
+        for d in 0..(g.spec.ndims as usize) {
+            let mut k = 0usize;
+            while k < (h.ndims as usize) && h.dim[k].leaf != i32::from(g.spec.dim[d].leaf) {
+                k += 1;
+            }
+            if k == (h.ndims as usize) {
+                xs.dim[xs.ndims as usize] = g.spec.dim[d];
+                xs.ndims += 1;
+            }
+        }
+        let mut unit_bytes = 0usize;
+        for i in 0..(g.nunits as usize) {
+            unit_bytes += (*w.sbdir.add((g.first as usize) + i)).len as usize;
+        }
+        let cols = kg_cols(w, g);
+
         sift_cpagg_cube(
             w.schema,
             &xs,
@@ -510,7 +476,7 @@ unsafe fn kg_extra(
     }
 }
 
-unsafe fn kg_push(
+fn kg_push(
     g: &mut KeyGroups,
     first: u32,
     n: u32,
@@ -520,164 +486,151 @@ unsafe fn kg_push(
     setmask: u32,
     rollup: &StringInfoDataC,
 ) {
-    if g.ng == g.cap {
-        g.cap *= 2;
-        let cap = g.cap as usize;
-        // SAFETY: arrays were allocated by host allocator in `w.mcxt`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if g.ng == g.cap {
+            g.cap *= 2;
+            let cap = g.cap as usize;
+
             g.gfirst = host_realloc(g.gfirst.cast(), cap * size_of::<u32>()).cast();
             g.gn = host_realloc(g.gn.cast(), cap * size_of::<u32>()).cast();
             g.xsplit = host_realloc(g.xsplit.cast(), cap * size_of::<u64>()).cast();
             g.cubeoff = host_realloc(g.cubeoff.cast(), (cap + 1) * size_of::<u64>()).cast();
             g.setsoff = host_realloc(g.setsoff.cast(), (cap + 1) * size_of::<u64>()).cast();
         }
-    }
-    // SAFETY: all StringInfos are valid and initialized.
-    unsafe {
-        let append_si = |dst: &mut StringInfoDataC, src: &StringInfoDataC| {
-            if src.len > 0 {
-                let _ = si_append(
-                    core::ptr::from_mut(dst).cast::<c_void>(),
-                    core::slice::from_raw_parts(src.data.cast::<u8>(), src.len as usize),
-                );
-            }
-        };
-        append_si(&mut g.cube, merged);
-        append_si(&mut g.cube, extra);
-        append_si(&mut g.cube, rollup);
-        append_si(&mut g.sets, sets);
-        let ng = g.ng as usize;
-        *g.gfirst.add(ng) = first;
-        *g.gn.add(ng) = n;
-        *g.xsplit.add(ng) = super_x(
-            merged.len as usize,
-            if rollup.len > 0 {
-                extra.len as usize
-            } else {
-                0
-            },
-            rollup.len > 0,
-            setmask,
-        );
-        *g.setsoff.add(ng + 1) = g.sets.len as u64;
-        g.ng += 1;
-        *g.cubeoff.add(g.ng as usize) = g.cube.len as u64;
+        {
+            let append_si = |dst: &mut StringInfoDataC, src: &StringInfoDataC| {
+                if src.len > 0 {
+                    let _ = si_append(
+                        core::ptr::from_mut(dst).cast::<c_void>(),
+                        core::slice::from_raw_parts(src.data.cast::<u8>(), src.len as usize),
+                    );
+                }
+            };
+            append_si(&mut g.cube, merged);
+            append_si(&mut g.cube, extra);
+            append_si(&mut g.cube, rollup);
+            append_si(&mut g.sets, sets);
+            let ng = g.ng as usize;
+            *g.gfirst.add(ng) = first;
+            *g.gn.add(ng) = n;
+            *g.xsplit.add(ng) = super_x(
+                merged.len as usize,
+                if rollup.len > 0 {
+                    extra.len as usize
+                } else {
+                    0
+                },
+                rollup.len > 0,
+                setmask,
+            );
+            *g.setsoff.add(ng + 1) = g.sets.len as u64;
+            g.ng += 1;
+            *g.cubeoff.add(g.ng as usize) = g.cube.len as u64;
+        }
     }
 }
 
-pub(crate) unsafe fn segw_kg_close(w: &mut ColSegWriter) -> Result<(), SiftError> {
-    let Some(mut g) = w.kg.take() else {
-        return Ok(());
-    };
-    let res = (|| -> Result<(), SiftError> {
-        if g.nunits == 0 {
+pub(crate) fn segw_kg_close(w: &mut ColSegWriter) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(mut g) = w.kg.take() else {
             return Ok(());
-        }
-        if g.nunits >= SIFT_SUPER_MIN_FAN {
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: switches into `g.cx`, always restored before returning.
-            let old = unsafe { sift_r3_mcxt_switch(g.cx) };
-            let inner_res = (|| -> Result<(), SiftError> {
-                let mut sis = [zero_si(); 5];
-                // SAFETY: `g.cx` is valid.
-                unsafe { super::init_si_array(g.cx, &mut sis)? };
-                let [mut merged, mut extra, mut rollup, mut sets, none] = sis;
-                // SAFETY: `w` and `g` are valid.
-                unsafe { kg_merged(w, g.first, g.nunits, &mut merged) };
-                // SAFETY: `w` and `g` are valid.
-                unsafe { kg_extra(w, &g, &merged, &mut extra, &mut rollup) };
-                // SAFETY: `w` and `g` are valid.
-                let setmask = unsafe { kg_sets(w, &g, &mut sets) }?;
-                let g_first = g.first;
-                let g_nunits = g.nunits;
-                // SAFETY: pushes closed group into `g`.
-                unsafe {
+        };
+        let res = (|| -> Result<(), SiftError> {
+            if g.nunits == 0 {
+                return Ok(());
+            }
+            if g.nunits >= SIFT_SUPER_MIN_FAN {
+                let mut eb = SiftErrBuf::zeroed();
+                let old = sift_r3_mcxt_switch(g.cx);
+                let inner_res = (|| -> Result<(), SiftError> {
+                    let mut sis = [zero_si(); 5];
+                    super::init_si_array(g.cx, &mut sis)?;
+                    let [mut merged, mut extra, mut rollup, mut sets, none] = sis;
+                    kg_merged(w, g.first, g.nunits, &mut merged);
+                    kg_extra(w, &g, &merged, &mut extra, &mut rollup);
+                    let setmask = kg_sets(w, &g, &mut sets)?;
+                    let g_first = g.first;
+                    let g_nunits = g.nunits;
+
                     kg_push(
                         &mut g, g_first, g_nunits, &merged, &extra, &sets, setmask, &rollup,
                     );
-                }
-                let fan = u32::from(w.pagg.super_fan);
-                let mut at = 0u32;
-                while g_nunits > fan && at + SIFT_SUPER_MIN_FAN <= g_nunits {
-                    let n = fan.min(g_nunits - at);
-                    // SAFETY: `merged` is initialized.
-                    unsafe { si_reset((&raw mut merged).cast()) };
-                    // SAFETY: `w` is valid.
-                    unsafe { kg_merged(w, g_first + at, n, &mut merged) };
-                    // SAFETY: pushes sub-group.
-                    unsafe {
+
+                    let fan = u32::from(w.pagg.super_fan);
+                    let mut at = 0u32;
+                    while g_nunits > fan && at + SIFT_SUPER_MIN_FAN <= g_nunits {
+                        let n = fan.min(g_nunits - at);
+                        si_reset((&raw mut merged).cast());
+                        kg_merged(w, g_first + at, n, &mut merged);
+
                         kg_push(&mut g, g_first + at, n, &merged, &none, &none, 0, &none);
+
+                        at += fan;
                     }
-                    at += fan;
-                }
-                Ok(())
-            })();
-            // SAFETY: restores previous MemoryContext.
-            unsafe { sift_r3_mcxt_switch(old) };
-            // SAFETY: resets `g.cx`.
-            let st = unsafe { sift_r3_mcxt_reset(g.cx, &mut eb) };
-            inner_res?;
-            check_host_st(st, &eb)?;
-        }
-        // SAFETY: resets open group buffers.
-        unsafe { kg_reset(&mut g) };
-        Ok(())
-    })();
-    w.kg = Some(g);
-    res
+                    Ok(())
+                })();
+                sift_r3_mcxt_switch(old);
+                let st = sift_r3_mcxt_reset(g.cx, &mut eb);
+                inner_res?;
+                check_host_st(st, &eb)?;
+            }
+            kg_reset(&mut g);
+            Ok(())
+        })();
+        w.kg = Some(g);
+        res
+    }
 }
 
-pub(crate) unsafe fn segw_kg_add(
+pub(crate) fn segw_kg_add(
     w: &mut ColSegWriter,
     cols: &[SiftCPaggColC],
     nrows: u32,
 ) -> Result<(), SiftError> {
-    if !w.kg_known {
-        // SAFETY: `w` is valid.
-        let _ = unsafe { kg_begin(w) }?;
-        w.kg_known = true;
-    }
-    if w.kg.is_none() {
-        return Ok(());
-    }
-    // SAFETY: `w.schema` and `w.zones` are valid for `w.nsb`.
-    let ncols = unsafe { (*w.schema).ncols as usize };
-    let keycol = w.keycol.max(0) as usize;
-    // SAFETY: `w.nsb * ncols + keycol` is within `w.zones`.
-    let z = unsafe { *w.zones.add((w.nsb as usize) * ncols + keycol) };
-    let one = z.nnull == 0 && z.min == z.max;
-    let fan_max = f1_limit(c"super_fan_max", SIFT_SUPER_MAX_FAN as i64) as u32;
-    let need_close = if let Some(ref g) = w.kg {
-        g.nunits > 0
-            && !(one
-                && z.min == g.key
-                && g.nunits < fan_max
-                && g.rows + nrows <= SIFT_SUPER_KEY_ROWS)
-    } else {
-        false
-    };
-    if need_close {
-        // SAFETY: closes the current open key group.
-        unsafe { segw_kg_close(w) }?;
-    }
-    if !one {
-        return Ok(());
-    }
-    let Some(ref mut g) = w.kg else {
-        return Ok(());
-    };
-    if g.nunits == 0 {
-        g.first = w.nsb;
-        g.key = z.min;
-    }
-    // SAFETY: grows `g.vals` to hold `g.rows + nrows`.
-    unsafe { kg_room(g, nrows) };
-    let rows_off = g.rows as usize;
-    for i in 0..g.nleaf {
-        let c = &cols[g.leaf[i]];
-        // SAFETY: kg_begin allocated each leaf bitmap with two spare words and kg_room
-        // reserved the value range. Non-null input columns and masks cover nrows.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !w.kg_known {
+            let _ = kg_begin(w)?;
+            w.kg_known = true;
+        }
+        if w.kg.is_none() {
+            return Ok(());
+        }
+        let ncols = (*w.schema).ncols as usize;
+        let keycol = w.keycol.max(0) as usize;
+        let z = *w.zones.add((w.nsb as usize) * ncols + keycol);
+        let one = z.nnull == 0 && z.min == z.max;
+        let fan_max = f1_limit(c"super_fan_max", SIFT_SUPER_MAX_FAN as i64) as u32;
+        let need_close = if let Some(ref g) = w.kg {
+            g.nunits > 0
+                && !(one
+                    && z.min == g.key
+                    && g.nunits < fan_max
+                    && g.rows + nrows <= SIFT_SUPER_KEY_ROWS)
+        } else {
+            false
+        };
+        if need_close {
+            segw_kg_close(w)?;
+        }
+        if !one {
+            return Ok(());
+        }
+        let Some(ref mut g) = w.kg else {
+            return Ok(());
+        };
+        if g.nunits == 0 {
+            g.first = w.nsb;
+            g.key = z.min;
+        }
+        kg_room(g, nrows);
+        let rows_off = g.rows as usize;
+        for i in 0..g.nleaf {
+            let c = &cols[g.leaf[i]];
+            // reserved the value range. Non-null input columns and masks cover nrows.
+
             let rptr = g.ready.add(i);
             *rptr = *rptr && c.ready && c.n == nrows;
             let vdst = (*g.vals.add(i)).add(rows_off);
@@ -698,8 +651,8 @@ pub(crate) unsafe fn segw_kg_add(
                 }
             }
         }
+        g.nunits += 1;
+        g.rows += nrows;
+        Ok(())
     }
-    g.nunits += 1;
-    g.rows += nrows;
-    Ok(())
 }

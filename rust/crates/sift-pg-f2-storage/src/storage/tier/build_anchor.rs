@@ -53,32 +53,30 @@ use crate::f2::storage::root::stor_pg::{
 
 /* ---- 1. build/loser.c ---- */
 
-unsafe fn loser_cmp_nodes(lt: &CLoserTree, a: &CLoserNode, b: &CLoserNode) -> c_int {
-    if a.cursor_idx < 0 {
-        return c_int::from(b.cursor_idx >= 0);
-    }
-    if b.cursor_idx < 0 {
-        return -1;
-    }
-    if a.epoch != b.epoch {
-        return if a.epoch < b.epoch { -1 } else { 1 };
-    }
-    if a.key_hi != b.key_hi {
-        return if a.key_hi < b.key_hi { -1 } else { 1 };
-    }
-    if a.key_lo != b.key_lo {
-        return if a.key_lo < b.key_lo { -1 } else { 1 };
-    }
-    // SAFETY: `a.cursor_idx` and `b.cursor_idx` are valid cursor indices.
-    // SAFETY: `b.cursor_idx` is valid.
-    let (ca, cb) = unsafe {
-        (
+fn loser_cmp_nodes(lt: &CLoserTree, a: &CLoserNode, b: &CLoserNode) -> c_int {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if a.cursor_idx < 0 {
+            return c_int::from(b.cursor_idx >= 0);
+        }
+        if b.cursor_idx < 0 {
+            return -1;
+        }
+        if a.epoch != b.epoch {
+            return if a.epoch < b.epoch { -1 } else { 1 };
+        }
+        if a.key_hi != b.key_hi {
+            return if a.key_hi < b.key_hi { -1 } else { 1 };
+        }
+        if a.key_lo != b.key_lo {
+            return if a.key_lo < b.key_lo { -1 } else { 1 };
+        }
+        let (ca, cb) = (
             *lt.cursors.add(a.cursor_idx as usize),
             *lt.cursors.add(b.cursor_idx as usize),
-        )
-    };
-    // SAFETY: compares cursor tail keys.
-    unsafe { sift_f2d_stage_cursor_cmp_tail(ca.cast(), cb.cast(), lt.keys_cover_order) }
+        );
+        sift_f2d_stage_cursor_cmp_tail(ca.cast(), cb.cast(), lt.keys_cover_order)
+    }
 }
 
 unsafe fn cursor_epoch_id(
@@ -86,81 +84,75 @@ unsafe fn cursor_epoch_id(
     spec: &CSiftPartSpec,
     cur: &CStageSliceCursor,
 ) -> i64 {
-    // SAFETY: `cut`, `spec`, and `cur` point to valid C structs.
-    let slot = unsafe { (*cut.cast::<CSiftCompactCut>()).slot } as usize;
-    // SAFETY: `slot < 2` (`SIFT_MANIFEST_TIME_COLS`).
-    let tc = spec.time_cols[slot] - 1;
-    if tc < 0 {
-        return SIFT_EPOCH_NULL;
-    }
-    // SAFETY: `cur` points to a valid `StageSliceCursor`.
-    let (cols, row) = (cur.cols, cur.row as usize);
-    // SAFETY: `tc` indexes `cur->cols`.
-    let cv = unsafe { &*cols.add(tc as usize) };
-    // SAFETY: `row` is in bounds for the current chunk.
-    if cv.all_null || (!cv.isnull.is_null() && unsafe { *cv.isnull.add(row) }) {
-        return SIFT_EPOCH_NULL;
-    }
-    // SAFETY: `row` is valid in slice.
-    let ts = unsafe { *cv.i.add(row) };
-    // SAFETY: computes epoch id.
-    unsafe { sift_f2d_epoch_of(cut, ts) }
-}
-
-unsafe fn node_for_cursor(lt: &CLoserTree, idx: i32) -> CLoserNode {
-    if idx < 0 {
-        return CLoserNode {
-            cursor_idx: -1,
-            _pad: 0,
-            epoch: 0,
-            key_hi: u64::MAX,
-            key_lo: u64::MAX,
-        };
-    }
-    // SAFETY: `idx < lt.k`.
-    let cur = unsafe { *lt.cursors.add(idx as usize) };
-    // SAFETY: `cur` points to a valid `StageSliceCursor` when non-null.
-    if cur.is_null() || unsafe { (*cur).done } {
-        return CLoserNode {
-            cursor_idx: -1,
-            _pad: 0,
-            epoch: 0,
-            key_hi: u64::MAX,
-            key_lo: u64::MAX,
-        };
-    }
-    // SAFETY: `cur` points to a valid `StageSliceCursor`.
-    let (key_hi, key_lo, spec) = unsafe { ((*cur).key_hi, (*cur).key_lo, (*cur).spec) };
-    let epoch = if !lt.cut.is_null() {
-        // SAFETY: computes cursor epoch.
-        unsafe { cursor_epoch_id(lt.cut, &*(spec), &*(cur)) }
-    } else {
-        0
-    };
-    CLoserNode {
-        cursor_idx: idx,
-        _pad: 0,
-        epoch,
-        key_hi,
-        key_lo,
-    }
-}
-
-unsafe fn replay_from_leaf(lt: &mut CLoserTree, mut cand: CLoserNode, leaf_idx: i32) {
-    let mut p = ((lt.k_pow2 + leaf_idx) >> 1) as usize;
-    while p >= 1 {
-        // SAFETY: `p < lt.k_pow2`.
-        let mut cur = unsafe { *lt.tree.add(p) };
-        // SAFETY: compares nodes.
-        if unsafe { loser_cmp_nodes(lt, &cand, &cur) } > 0 {
-            core::mem::swap(&mut cur, &mut cand);
-            // SAFETY: `p < lt.k_pow2`.
-            unsafe { *lt.tree.add(p) = cur };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let slot = (*cut.cast::<CSiftCompactCut>()).slot as usize;
+        let tc = spec.time_cols[slot] - 1;
+        if tc < 0 {
+            return SIFT_EPOCH_NULL;
         }
-        p >>= 1;
+        let (cols, row) = (cur.cols, cur.row as usize);
+        let cv = &*cols.add(tc as usize);
+        if cv.all_null || (!cv.isnull.is_null() && *cv.isnull.add(row)) {
+            return SIFT_EPOCH_NULL;
+        }
+        let ts = *cv.i.add(row);
+        sift_f2d_epoch_of(cut, ts)
     }
-    // SAFETY: `tree[0]` holds overall winner.
-    unsafe { *lt.tree = cand };
+}
+
+fn node_for_cursor(lt: &CLoserTree, idx: i32) -> CLoserNode {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if idx < 0 {
+            return CLoserNode {
+                cursor_idx: -1,
+                _pad: 0,
+                epoch: 0,
+                key_hi: u64::MAX,
+                key_lo: u64::MAX,
+            };
+        }
+        let cur = *lt.cursors.add(idx as usize);
+        if cur.is_null() || (*cur).done {
+            return CLoserNode {
+                cursor_idx: -1,
+                _pad: 0,
+                epoch: 0,
+                key_hi: u64::MAX,
+                key_lo: u64::MAX,
+            };
+        }
+        let (key_hi, key_lo, spec) = ((*cur).key_hi, (*cur).key_lo, (*cur).spec);
+        let epoch = if !lt.cut.is_null() {
+            cursor_epoch_id(lt.cut, &*(spec), &*(cur))
+        } else {
+            0
+        };
+        CLoserNode {
+            cursor_idx: idx,
+            _pad: 0,
+            epoch,
+            key_hi,
+            key_lo,
+        }
+    }
+}
+
+fn replay_from_leaf(lt: &mut CLoserTree, mut cand: CLoserNode, leaf_idx: i32) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut p = ((lt.k_pow2 + leaf_idx) >> 1) as usize;
+        while p >= 1 {
+            let mut cur = *lt.tree.add(p);
+            if loser_cmp_nodes(lt, &cand, &cur) > 0 {
+                core::mem::swap(&mut cur, &mut cand);
+                *lt.tree.add(p) = cur;
+            }
+            p >>= 1;
+        }
+        *lt.tree = cand;
+    }
 }
 
 /// # Safety
@@ -172,57 +164,51 @@ pub unsafe fn sift_loser_tree_create(
     keys_cover_order: bool,
     cut: *const c_void,
 ) -> *mut CLoserTree {
-    // SAFETY: allocates `SiftLoserTree` in `cx`.
-    let lt = unsafe { pg_alloc(cx, core::mem::size_of::<CLoserTree>(), true) }.cast::<CLoserTree>();
-    let kp2 = (k.max(1) as u32).next_power_of_two() as usize;
-    // SAFETY: allocates `tree` in `cx`.
-    let tree = unsafe { pg_alloc(cx, kp2 * core::mem::size_of::<CLoserNode>(), false) }
-        .cast::<CLoserNode>();
-    // SAFETY: initializes `lt`.
-    let ltr = unsafe { &mut *lt };
-    ltr.k = k;
-    ltr.k_pow2 = kp2 as c_int;
-    ltr.cursors = cursors.cast();
-    ltr.keys_cover_order = keys_cover_order;
-    ltr.cut = cut;
-    ltr.tree = tree;
-    let mut win = vec![CLoserNode::default(); 2 * kp2];
-    for i in 0..kp2 {
-        // SAFETY: builds leaf node.
-        win[kp2 + i] =
-            unsafe { node_for_cursor(ltr, if (i as c_int) < k { i as i32 } else { -1 }) };
-    }
-    for p in (1..kp2).rev() {
-        let l = win[2 * p];
-        let r = win[2 * p + 1];
-        // SAFETY: compares children.
-        if unsafe { loser_cmp_nodes(ltr, &l, &r) } <= 0 {
-            win[p] = l;
-            // SAFETY: `p < kp2`.
-            unsafe { *tree.add(p) = r };
-        } else {
-            win[p] = r;
-            // SAFETY: `p < kp2`.
-            unsafe { *tree.add(p) = l };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let lt = pg_alloc(cx, core::mem::size_of::<CLoserTree>(), true).cast::<CLoserTree>();
+        let kp2 = (k.max(1) as u32).next_power_of_two() as usize;
+        let tree =
+            pg_alloc(cx, kp2 * core::mem::size_of::<CLoserNode>(), false).cast::<CLoserNode>();
+        let ltr = &mut *lt;
+        ltr.k = k;
+        ltr.k_pow2 = kp2 as c_int;
+        ltr.cursors = cursors.cast();
+        ltr.keys_cover_order = keys_cover_order;
+        ltr.cut = cut;
+        ltr.tree = tree;
+        let mut win = vec![CLoserNode::default(); 2 * kp2];
+        for i in 0..kp2 {
+            win[kp2 + i] = node_for_cursor(ltr, if (i as c_int) < k { i as i32 } else { -1 });
         }
+        for p in (1..kp2).rev() {
+            let l = win[2 * p];
+            let r = win[2 * p + 1];
+            if loser_cmp_nodes(ltr, &l, &r) <= 0 {
+                win[p] = l;
+                *tree.add(p) = r;
+            } else {
+                win[p] = r;
+                *tree.add(p) = l;
+            }
+        }
+        *tree = win[1];
+        lt
     }
-    // SAFETY: writes tournament winner at `tree[0]`.
-    unsafe { *tree = win[1] };
-    lt
 }
 
 /// # Safety
 /// `lt` is valid.
 pub unsafe fn sift_loser_tree_winner(lt: *const CLoserTree) -> *mut c_void {
-    // SAFETY: `lt` and `lt.tree` are valid.
-    let ltr = unsafe { &*lt };
-    // SAFETY: `tree[0]` holds winner.
-    let idx = unsafe { (*ltr.tree).cursor_idx };
-    if idx >= 0 {
-        // SAFETY: `idx < ltr.k`.
-        unsafe { (*ltr.cursors.add(idx as usize)).cast() }
-    } else {
-        ptr::null_mut()
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ltr = &*lt;
+        let idx = (*ltr.tree).cursor_idx;
+        if idx >= 0 {
+            (*ltr.cursors.add(idx as usize)).cast()
+        } else {
+            ptr::null_mut()
+        }
     }
 }
 
@@ -243,38 +229,33 @@ pub unsafe fn sift_rs_loser_tree_advance(
     lt: *mut CLoserTree,
     exhausted_idx: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `lt` and `exhausted_idx` are valid.
-    let ltr = unsafe { &mut *lt };
-    // SAFETY: `tree[0]` holds winner.
-    let idx = unsafe { (*ltr.tree).cursor_idx };
-    // SAFETY: `idx` is valid cursor index.
-    let cur = unsafe { *ltr.cursors.add(idx as usize) };
-    // SAFETY: `exhausted_idx` is writable.
-    unsafe { *exhausted_idx = -1 };
-    let mut has_next = false;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: advances winning cursor under SIFT_HOST_TRY.
-    let st = unsafe { sift_f2d_stage_cursor_advance_try(cur.cast(), &mut has_next, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let cand = if has_next {
-        // SAFETY: reads new key/epoch from `cur`.
-        unsafe { node_for_cursor(ltr, idx) }
-    } else {
-        // SAFETY: marks cursor exhausted.
-        unsafe { *exhausted_idx = idx };
-        CLoserNode {
-            cursor_idx: -1,
-            _pad: 0,
-            epoch: 0,
-            key_hi: u64::MAX,
-            key_lo: u64::MAX,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ltr = &mut *lt;
+        let idx = (*ltr.tree).cursor_idx;
+        let cur = *ltr.cursors.add(idx as usize);
+        *exhausted_idx = -1;
+        let mut has_next = false;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_f2d_stage_cursor_advance_try(cur.cast(), &mut has_next, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
         }
-    };
-    // SAFETY: replays tournament from leaf `idx`.
-    unsafe { replay_from_leaf(ltr, cand, idx) };
-    Ok(())
+        let cand = if has_next {
+            node_for_cursor(ltr, idx)
+        } else {
+            *exhausted_idx = idx;
+            CLoserNode {
+                cursor_idx: -1,
+                _pad: 0,
+                epoch: 0,
+                key_hi: u64::MAX,
+                key_lo: u64::MAX,
+            }
+        };
+        replay_from_leaf(ltr, cand, idx);
+        Ok(())
+    }
 }
 
 /* ---- 2. build/stage_validate.c ---- */
@@ -328,79 +309,77 @@ pub unsafe extern "C" fn sift_tier_check_remote(p_0: *mut HostRel) {
 }
 
 pub unsafe fn sift_rs_tier_check_remote(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
-    let mut nents: c_int = 0;
-    let mut ents = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: reads all manifest entries under SIFT_HOST_TRY.
-    let st = unsafe { sift_f2d_mf_read_all_entries_try(rel, &mut nents, &mut ents, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let mut nrefs: c_int = 0;
-    let mut refs = ptr::null();
-    // SAFETY: reads tier refs under SIFT_HOST_TRY.
-    unsafe { sift_f2d_tier_refs_try(rel, &mut nrefs, &mut refs) }?;
-    let mut msg: [c_char; 256] = [0; 256];
-    for i in 0..(nents.max(0) as usize) {
-        // SAFETY: `i < nents`.
-        let entry = unsafe { ents.cast::<u8>().add(i * PART_ENTRY_SIZE) }.cast::<c_void>();
-        let mut np: c_int = 0;
-        let mut parts = ptr::null_mut();
-        let mut peb = SiftErrBuf::zeroed();
-        // SAFETY: reads parts for entry under SIFT_HOST_TRY.
-        let pst = unsafe { sift_f2d_mf_read_parts_try(rel, entry, &mut np, &mut parts, &mut peb) };
-        if pst != SiftStatus::Ok {
-            return Err(err_from_buf(pst, &peb));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut nents: c_int = 0;
+        let mut ents = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_f2d_mf_read_all_entries_try(rel, &mut nents, &mut ents, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
         }
-        for p in 0..(np.max(0) as usize) {
-            // SAFETY: `p < np`, `parts` points to `SiftPartDesc` array.
-            let desc = unsafe { &*parts.cast::<CSiftPartDesc>().add(p) };
-            if (desc.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
-                continue;
+        let mut nrefs: c_int = 0;
+        let mut refs = ptr::null();
+        sift_f2d_tier_refs_try(rel, &mut nrefs, &mut refs)?;
+        let mut msg: [c_char; 256] = [0; 256];
+        for i in 0..(nents.max(0) as usize) {
+            let entry = (ents.cast::<u8>().add(i * PART_ENTRY_SIZE)).cast::<c_void>();
+            let mut np: c_int = 0;
+            let mut parts = ptr::null_mut();
+            let mut peb = SiftErrBuf::zeroed();
+            let pst = sift_f2d_mf_read_parts_try(rel, entry, &mut np, &mut parts, &mut peb);
+            if pst != SiftStatus::Ok {
+                return Err(err_from_buf(pst, &peb));
             }
-            let pgen = desc.part_gen;
-            let tref = if refs.is_null() {
-                ptr::null()
-            } else {
-                // SAFETY: searches sorted tier refs.
-                unsafe { sift_f2d_tier_refs_find(refs, nrefs, pgen) }
-            };
-            if tref.is_null() {
-                return Err(corrupt_err(format!(
-                    "Part {pgen} is in object storage and the tier directory has no ref for it."
-                )));
-            }
-            let mut tst: c_int = 0;
-            // SAFETY: verifies remote object under SIFT_HOST_TRY.
-            unsafe {
-                sift_f2d_tier_check_one_try(rel, pgen, tref, &mut tst, msg.as_mut_ptr(), msg.len())
-            }?;
-            if tier_is_damage(tst) {
-                // SAFETY: `msg` is NUL-terminated.
-                let m = unsafe { core::ffi::CStr::from_ptr(msg.as_ptr()) }
-                    .to_str()
-                    .unwrap_or("damaged object");
-                return Err(corrupt_err(format!(
-                    "Part {pgen}: its object in the store is not sound: {m}."
-                )));
-            }
-            if tst != SIFT_TIER_OK {
-                let mut teb = SiftErrBuf::zeroed();
-                // SAFETY: raises non-damage tier error under SIFT_HOST_TRY.
-                let rst2 = unsafe {
-                    sift_f2d_tier_raise_try(
+            for p in 0..(np.max(0) as usize) {
+                let desc = &*parts.cast::<CSiftPartDesc>().add(p);
+                if (desc.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
+                    continue;
+                }
+                let pgen = desc.part_gen;
+                let tref = if refs.is_null() {
+                    ptr::null()
+                } else {
+                    sift_f2d_tier_refs_find(refs, nrefs, pgen)
+                };
+                if tref.is_null() {
+                    return Err(corrupt_err(format!(
+                        "Part {pgen} is in object storage and the tier directory has no ref for it."
+                    )));
+                }
+                let mut tst: c_int = 0;
+
+                sift_f2d_tier_check_one_try(
+                    rel,
+                    pgen,
+                    tref,
+                    &mut tst,
+                    msg.as_mut_ptr(),
+                    msg.len(),
+                )?;
+                if tier_is_damage(tst) {
+                    let m = core::ffi::CStr::from_ptr(msg.as_ptr())
+                        .to_str()
+                        .unwrap_or("damaged object");
+                    return Err(corrupt_err(format!(
+                        "Part {pgen}: its object in the store is not sound: {m}."
+                    )));
+                }
+                if tst != SIFT_TIER_OK {
+                    let mut teb = SiftErrBuf::zeroed();
+                    let rst2 = sift_f2d_tier_raise_try(
                         tst,
                         msg.as_ptr(),
                         c"cannot check a part in object storage".as_ptr(),
                         &mut teb,
-                    )
-                };
-                return Err(err_from_buf(rst2, &teb));
+                    );
+                    return Err(err_from_buf(rst2, &teb));
+                }
             }
         }
+        let _ = (TIER_REF_SIZE, SIFT_TIER_FETCH_BATCH, oom_err);
+        Ok(())
     }
-    let _ = (TIER_REF_SIZE, SIFT_TIER_FETCH_BATCH, oom_err);
-    Ok(())
 }
 
 /// # Safety
@@ -600,41 +579,38 @@ pub unsafe fn sift_rs_tier_release_extents(
     out_ptr: *mut *mut CExtent,
     n_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let mut by_gen: Vec<(u64, usize)> = Vec::with_capacity(nparts.max(0) as usize);
-    let parts_p = parts.cast::<CSiftPartDesc>();
-    for i in 0..(nparts.max(0) as usize) {
-        // SAFETY: `i < nparts`.
-        let pgen = unsafe { (*parts_p.add(i)).part_gen };
-        by_gen.push((pgen, i));
-    }
-    by_gen.sort_unstable_by_key(|&(g, _)| g);
-
-    let gslice = if ngens <= 0 || gens.is_null() {
-        &[]
-    } else {
-        // SAFETY: `gens` holds `ngens` entries.
-        unsafe { slice::from_raw_parts(gens, ngens as usize) }
-    };
-    let mut v = ptr::null_mut();
-    let mut n: c_int = 0;
-    let mut checked = false;
-    for &g in gslice {
-        let Ok(pos) = by_gen.binary_search_by_key(&g, |&(pg, _)| pg) else {
-            continue;
-        };
-        // SAFETY: `by_gen[pos].1 < nparts`.
-        let dp = unsafe { parts_p.add(by_gen[pos].1) };
-        // SAFETY: `dp` points to a valid `SiftPartDesc`.
-        let (flags, eflags) = unsafe { ((*dp).flags, (*dp).ext_flags) };
-        let d = dp.cast::<c_void>();
-        if !dropped
-            && ((eflags & SIFT_PART_EXT_REMOTE) != 0
-                || (flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0)
-        {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut by_gen: Vec<(u64, usize)> = Vec::with_capacity(nparts.max(0) as usize);
+        let parts_p = parts.cast::<CSiftPartDesc>();
+        for i in 0..(nparts.max(0) as usize) {
+            let pgen = (*parts_p.add(i)).part_gen;
+            by_gen.push((pgen, i));
         }
-        // SAFETY: collects extents for one part under SIFT_HOST_TRY.
-        unsafe {
+        by_gen.sort_unstable_by_key(|&(g, _)| g);
+
+        let gslice = if ngens <= 0 || gens.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(gens, ngens as usize)
+        };
+        let mut v = ptr::null_mut();
+        let mut n: c_int = 0;
+        let mut checked = false;
+        for &g in gslice {
+            let Ok(pos) = by_gen.binary_search_by_key(&g, |&(pg, _)| pg) else {
+                continue;
+            };
+            let dp = parts_p.add(by_gen[pos].1);
+            let (flags, eflags) = ((*dp).flags, (*dp).ext_flags);
+            let d = dp.cast::<c_void>();
+            if !dropped
+                && ((eflags & SIFT_PART_EXT_REMOTE) != 0
+                    || (flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0)
+            {
+                continue;
+            }
+
             sift_f2d_tier_release_one_try(
                 rel,
                 part_id as u32,
@@ -643,15 +619,14 @@ pub unsafe fn sift_rs_tier_release_extents(
                 &mut checked,
                 &mut v,
                 &mut n,
-            )
-        }?;
-    }
-    // SAFETY: writes outputs.
-    unsafe {
+            )?;
+        }
+
         *out_ptr = v;
         *n_out = n;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /* ---- 4. core/f2/manifest/anchor.c ---- */

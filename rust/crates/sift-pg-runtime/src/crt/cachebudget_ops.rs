@@ -84,46 +84,43 @@ pub unsafe extern "C" fn sift_rs_r3_cache_create_context(
     out_cx: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let root = match root_context(err) {
-        Ok(r) => r,
-        Err(st) => return st,
-    };
-    let root_slot = CACHE.with(|cell| {
-        let mut s = cell.borrow_mut();
-        let slot = &raw mut s.inline_containers[0];
-        // SAFETY: `slot` is inline container 0.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let root = match root_context(err) {
+            Ok(r) => r,
+            Err(st) => return st,
+        };
+        let root_slot = CACHE.with(|cell| {
+            let mut s = cell.borrow_mut();
+            let slot = &raw mut s.inline_containers[0];
+
             if (*slot).cx == root && sift_r3_host_mcxt_firstchild(root) != (*slot).last_head {
                 Some(slot)
             } else {
                 None
             }
+        });
+        if let Some(slot) = root_slot
+            && let Err(st) = cache_sync_container(slot, err)
+        {
+            return st;
         }
-    });
-    if let Some(slot) = root_slot
-        && let Err(st) = cache_sync_container(slot, err)
-    {
-        return st;
-    }
-    let mut cx = core::ptr::null_mut();
-    // SAFETY: creates child context under `root` inside `SIFT_HOST_TRY`.
-    crate::try_status!(unsafe { sift_r3_host_cache_create_child(root, name, &mut cx, err) });
-    if let Err(st) = register_container(cx, err) {
-        return st;
-    }
-    CACHE.with(|cell| {
-        let mut s = cell.borrow_mut();
-        let slot = &raw mut s.inline_containers[0];
-        // SAFETY: updates `last_head` of root container.
-        unsafe {
+        let mut cx = core::ptr::null_mut();
+        crate::try_status!(sift_r3_host_cache_create_child(root, name, &mut cx, err));
+        if let Err(st) = register_container(cx, err) {
+            return st;
+        }
+        CACHE.with(|cell| {
+            let mut s = cell.borrow_mut();
+            let slot = &raw mut s.inline_containers[0];
+
             if (*slot).cx == root && sift_r3_host_mcxt_firstchild(root) == cx {
                 (*slot).last_head = cx;
             }
-        }
-    });
-    // SAFETY: `out_cx` is writable.
-    unsafe { *out_cx = cx };
-    SiftStatus::Ok
+        });
+        *out_cx = cx;
+        SiftStatus::Ok
+    }
 }
 
 /// Fallible Rust core of `sift_cache_adopt_in`.
@@ -135,74 +132,71 @@ pub unsafe extern "C" fn sift_rs_r3_cache_adopt_in(
     parent_in: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    resolve_resets();
-    let parent = if !parent_in.is_null() {
-        parent_in
-    } else {
-        match root_context(err) {
-            Ok(r) => r,
-            Err(st) => return st,
-        }
-    };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        resolve_resets();
+        let parent = if !parent_in.is_null() {
+            parent_in
+        } else {
+            match root_context(err) {
+                Ok(r) => r,
+                Err(st) => return st,
+            }
+        };
 
-    let (self_c, self_te, old_ate, new_owner, new_ate, need_sync_new, need_reserve) =
-        CACHE.with(|cell| {
-            let s = cell.borrow();
-            let self_c = s.find_container_raw(cx);
-            let self_te = if self_c.is_null() {
-                s.find_tracked_entry(cx)
-            } else {
-                core::ptr::null_mut()
-            };
-            // SAFETY: reads `cx->parent`.
-            let cx_parent = unsafe { sift_r3_host_mcxt_parent(cx) };
-            let old_ate = if self_c.is_null() && self_te.is_null() && !cx_parent.is_null() {
-                s.ancestor_tracked_entry(cx_parent)
-            } else {
-                core::ptr::null_mut()
-            };
-            let new_owner = s.find_container_raw(parent);
-            let new_ate = if new_owner.is_null() {
-                s.ancestor_tracked_entry(parent)
-            } else {
-                core::ptr::null_mut()
-            };
-            // SAFETY: reads `new_owner->cx->firstchild`.
-            let need_sync_new = !new_owner.is_null()
-                && unsafe {
-                    sift_r3_host_mcxt_firstchild((*new_owner).cx) != (*new_owner).last_head
+        let (self_c, self_te, old_ate, new_owner, new_ate, need_sync_new, need_reserve) = CACHE
+            .with(|cell| {
+                let s = cell.borrow();
+                let self_c = s.find_container_raw(cx);
+                let self_te = if self_c.is_null() {
+                    s.find_tracked_entry(cx)
+                } else {
+                    core::ptr::null_mut()
                 };
-            let need_reserve = self_c.is_null()
-                && self_te.is_null()
-                && !new_owner.is_null()
-                && s.reserved_entry.is_null();
-            (
-                self_c,
-                self_te,
-                old_ate,
-                new_owner,
-                new_ate,
-                need_sync_new,
-                need_reserve,
-            )
-        });
+                let cx_parent = sift_r3_host_mcxt_parent(cx);
+                let old_ate = if self_c.is_null() && self_te.is_null() && !cx_parent.is_null() {
+                    s.ancestor_tracked_entry(cx_parent)
+                } else {
+                    core::ptr::null_mut()
+                };
+                let new_owner = s.find_container_raw(parent);
+                let new_ate = if new_owner.is_null() {
+                    s.ancestor_tracked_entry(parent)
+                } else {
+                    core::ptr::null_mut()
+                };
+                let need_sync_new = !new_owner.is_null()
+                    && sift_r3_host_mcxt_firstchild((*new_owner).cx) != (*new_owner).last_head;
+                let need_reserve = self_c.is_null()
+                    && self_te.is_null()
+                    && !new_owner.is_null()
+                    && s.reserved_entry.is_null();
+                (
+                    self_c,
+                    self_te,
+                    old_ate,
+                    new_owner,
+                    new_ate,
+                    need_sync_new,
+                    need_reserve,
+                )
+            });
 
-    if need_sync_new && let Err(st) = cache_sync_container(new_owner, err) {
-        return st;
-    }
-    if need_reserve {
-        match alloc_tracking_slot(err) {
-            Ok(p) => CACHE.with(|c| c.borrow_mut().reserved_entry = p.cast::<CEntrySlot>()),
-            Err(st) => return st,
+        if need_sync_new && let Err(st) = cache_sync_container(new_owner, err) {
+            return st;
         }
-    }
+        if need_reserve {
+            match alloc_tracking_slot(err) {
+                Ok(p) => CACHE.with(|c| c.borrow_mut().reserved_entry = p.cast::<CEntrySlot>()),
+                Err(st) => return st,
+            }
+        }
 
-    let mut free_c: *mut CContainerSlot = core::ptr::null_mut();
-    let mut need_track_new = false;
-    CACHE.with(|cell| {
-        let mut s = cell.borrow_mut();
-        // SAFETY: adjusts `last_head` before `MemoryContextSetParent`.
-        unsafe {
+        let mut free_c: *mut CContainerSlot = core::ptr::null_mut();
+        let mut need_track_new = false;
+        CACHE.with(|cell| {
+            let mut s = cell.borrow_mut();
+
             if !self_te.is_null() {
                 let own = (*self_te).owner;
                 if !own.is_null() && !(*own).cx.is_null() && (*own).last_head == cx {
@@ -258,17 +252,17 @@ pub unsafe extern "C" fn sift_rs_r3_cache_adopt_in(
                     let _ = resync_entry(&mut s, new_ate);
                 }
             }
-        }
-    });
+        });
 
-    if !free_c.is_null() {
-        free_container(free_c);
+        if !free_c.is_null() {
+            free_container(free_c);
+        }
+        if need_track_new && let Err(st) = track_entry(cx, new_owner, err) {
+            return st;
+        }
+        CACHE.with(|c| c.borrow_mut().update_total());
+        SiftStatus::Ok
     }
-    if need_track_new && let Err(st) = track_entry(cx, new_owner, err) {
-        return st;
-    }
-    CACHE.with(|c| c.borrow_mut().update_total());
-    SiftStatus::Ok
 }
 
 /// Fallible Rust core of `sift_cache_retire_context`.
@@ -360,67 +354,67 @@ pub unsafe fn sift_cache_charge(cx: *mut HostMemCtx) {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_delete_context(cx: *mut HostMemCtx) {
-    if cx.is_null() {
-        return;
-    }
-    resolve_resets();
-    let (was_evicting, prev_deleting, ate) = CACHE.with(|cell| {
-        let mut s = cell.borrow_mut();
-        let was_ev = s.evicting;
-        let prev_del = s.deleting_cx;
-        let c = s.find_container_raw(cx);
-        let te = if c.is_null() {
-            s.find_tracked_entry(cx)
-        } else {
-            core::ptr::null_mut()
-        };
-        // SAFETY: reads `cx->parent` and `cx->nextchild`.
-        unsafe {
-            let parent = sift_r3_host_mcxt_parent(cx);
-            let ate = if s.in_budget(cx) && c.is_null() && te.is_null() {
-                s.ancestor_tracked_entry(parent)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if cx.is_null() {
+            return;
+        }
+        resolve_resets();
+        let (was_evicting, prev_deleting, ate) = CACHE.with(|cell| {
+            let mut s = cell.borrow_mut();
+            let was_ev = s.evicting;
+            let prev_del = s.deleting_cx;
+            let c = s.find_container_raw(cx);
+            let te = if c.is_null() {
+                s.find_tracked_entry(cx)
             } else {
                 core::ptr::null_mut()
             };
-            if !te.is_null() {
-                let own = (*te).owner;
-                if !own.is_null() && !(*own).cx.is_null() && (*own).last_head == cx {
-                    (*own).last_head = if parent == (*own).cx {
-                        sift_r3_host_mcxt_nextchild(cx)
-                    } else {
-                        core::ptr::null_mut()
-                    };
+            {
+                let parent = sift_r3_host_mcxt_parent(cx);
+                let ate = if s.in_budget(cx) && c.is_null() && te.is_null() {
+                    s.ancestor_tracked_entry(parent)
+                } else {
+                    core::ptr::null_mut()
+                };
+                if !te.is_null() {
+                    let own = (*te).owner;
+                    if !own.is_null() && !(*own).cx.is_null() && (*own).last_head == cx {
+                        (*own).last_head = if parent == (*own).cx {
+                            sift_r3_host_mcxt_nextchild(cx)
+                        } else {
+                            core::ptr::null_mut()
+                        };
+                    }
+                } else if !c.is_null() && (*c).cx != s.cache_root {
+                    let pc = s.find_container_raw(parent);
+                    if !pc.is_null() && (*pc).last_head == cx {
+                        (*pc).last_head = sift_r3_host_mcxt_nextchild(cx);
+                    }
                 }
-            } else if !c.is_null() && (*c).cx != s.cache_root {
-                let pc = s.find_container_raw(parent);
-                if !pc.is_null() && (*pc).last_head == cx {
-                    (*pc).last_head = sift_r3_host_mcxt_nextchild(cx);
+                if cx != s.cache_root && !parent.is_null() {
+                    sift_r3_host_mcxt_set_parent(cx, core::ptr::null_mut());
                 }
+                s.evicting = false;
+                s.deleting_cx = cx;
+                (was_ev, prev_del, ate)
             }
-            if cx != s.cache_root && !parent.is_null() {
-                sift_r3_host_mcxt_set_parent(cx, core::ptr::null_mut());
-            }
-            s.evicting = false;
-            s.deleting_cx = cx;
-            (was_ev, prev_del, ate)
-        }
-    });
+        });
 
-    // SAFETY: deletes `cx` outside `CACHE` borrow so reset callbacks can safely re-enter.
-    unsafe { sift_r3_host_mcxt_delete(cx) };
+        sift_r3_host_mcxt_delete(cx);
 
-    CACHE.with(|cell| {
-        let mut s = cell.borrow_mut();
-        s.deleting_cx = prev_deleting;
-        s.evicting = was_evicting;
-        // SAFETY: `ate` is checked for `!detached` and non-null `cx`.
-        unsafe {
+        CACHE.with(|cell| {
+            let mut s = cell.borrow_mut();
+            s.deleting_cx = prev_deleting;
+            s.evicting = was_evicting;
+
             if !ate.is_null() && !(*ate).detached && !(*ate).cx.is_null() {
                 let _ = resync_entry(&mut s, ate);
             }
-        }
-        s.update_total();
-    });
+
+            s.update_total();
+        });
+    }
 }
 
 /// Fallible Rust core of `sift_cache_free`.
@@ -431,17 +425,17 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_cache_free(
     ptr: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    resolve_resets();
-    // SAFETY: `GetMemoryChunkContext` is infallible on valid `palloc`'d pointer.
-    let cx = unsafe { sift_r3_host_mcxt_chunk_ctx(ptr) };
-    let tracked = !cx.is_null() && CACHE.with(|c| c.borrow().in_budget(cx));
-    // SAFETY: frees `ptr`.
-    unsafe { sift_r3_host_pfree(ptr) };
-    if tracked {
-        // SAFETY: resyncs `cx`.
-        return unsafe { sift_rs_r3_cache_resync_context(cx, err) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        resolve_resets();
+        let cx = sift_r3_host_mcxt_chunk_ctx(ptr);
+        let tracked = !cx.is_null() && CACHE.with(|c| c.borrow().in_budget(cx));
+        sift_r3_host_pfree(ptr);
+        if tracked {
+            return sift_rs_r3_cache_resync_context(cx, err);
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Fallible Rust core of `sift_cache_destroy_hash`.
@@ -452,19 +446,19 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_cache_destroy_hash(
     hash: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    resolve_resets();
-    // SAFETY: gets chunk context and its parent before destroying hash.
-    let (cx, survivor) = unsafe {
-        let c = sift_r3_host_mcxt_chunk_ctx(hash);
-        let p = sift_r3_host_mcxt_parent(c);
-        (c, p)
-    };
-    let tracked = CACHE.with(|c| c.borrow().in_budget(cx));
-    // SAFETY: destroys PG HTAB outside `CACHE` borrow.
-    unsafe { sift_r3_host_hash_destroy(hash) };
-    if tracked {
-        // SAFETY: resyncs surviving parent context.
-        return unsafe { sift_rs_r3_cache_resync_context(survivor, err) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        resolve_resets();
+        let (cx, survivor) = {
+            let c = sift_r3_host_mcxt_chunk_ctx(hash);
+            let p = sift_r3_host_mcxt_parent(c);
+            (c, p)
+        };
+        let tracked = CACHE.with(|c| c.borrow().in_budget(cx));
+        sift_r3_host_hash_destroy(hash);
+        if tracked {
+            return sift_rs_r3_cache_resync_context(survivor, err);
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }

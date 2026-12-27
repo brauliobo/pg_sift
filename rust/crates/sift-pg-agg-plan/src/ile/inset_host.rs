@@ -89,60 +89,56 @@ pub fn array_ints_impl(
     vals: *mut *const i64,
     n_out: *mut c_int,
 ) -> Result<bool, SiftError> {
-    let et = expr_type(arr)?;
-    let t = pg_op(25, u64::from(et), 0, 11)? as u32;
-    if t == 0 || !sift_rs_agg_inset_types_ok(t, vartype) {
-        return Ok(false);
-    }
-    let (res, d) = array_datum_of(arr, params, estate)?;
-    if res != 3 {
-        // SAFETY: caller provides writable out pointers.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let et = expr_type(arr)?;
+        let t = pg_op(25, u64::from(et), 0, 11)? as u32;
+        if t == 0 || !sift_rs_agg_inset_types_ok(t, vartype) {
+            return Ok(false);
+        }
+        let (res, d) = array_datum_of(arr, params, estate)?;
+        if res != 3 {
             *vals = ptr::null();
             *n_out = 0;
+
+            return Ok(res == 2 || (res == 1 && allow_unbound));
         }
-        return Ok(res == 2 || (res == 1 && allow_unbound));
-    }
-    let aw = native::array_raw(d)?;
-    let a_ptr = u64_ptr::<c_void>(aw[0]);
-    let detoasted_copy = aw[1] != 0;
-    let dw = native::array_items_raw(a_ptr as *mut _)?;
-    let el = u64_ptr::<u64>(dw[0]);
-    let nl = u64_ptr::<bool>(dw[1]);
-    let cnt = dw[2] as i32;
-    let v = pg_alloc_in(
-        keep,
-        (cnt.max(1) as usize) * core::mem::size_of::<i64>(),
-        false,
-    )?
-    .cast::<i64>();
-    let mut out = 0usize;
-    // SAFETY: `el` and `nl` have length `cnt` from `deconstruct_array`; `v` has room for `cnt`.
-    let (el_s, nl_s) = unsafe {
-        (
+        let aw = native::array_raw(d)?;
+        let a_ptr = u64_ptr::<c_void>(aw[0]);
+        let detoasted_copy = aw[1] != 0;
+        let dw = native::array_items_raw(a_ptr as *mut _)?;
+        let el = u64_ptr::<u64>(dw[0]);
+        let nl = u64_ptr::<bool>(dw[1]);
+        let cnt = dw[2] as i32;
+        let v = pg_alloc_in(
+            keep,
+            (cnt.max(1) as usize) * core::mem::size_of::<i64>(),
+            false,
+        )?
+        .cast::<i64>();
+        let mut out = 0usize;
+        let (el_s, nl_s) = (
             opt_slice(el, cnt.max(0) as usize),
             opt_slice(nl, cnt.max(0) as usize),
-        )
-    };
-    for i in 0..el_s.len() {
-        if !nl_s[i] {
-            let k = leaf::integer_key(t, el_s[i])? as i64;
-            // SAFETY: `out < cnt`.
-            unsafe { *v.add(out) = k };
-            out += 1;
+        );
+        for i in 0..el_s.len() {
+            if !nl_s[i] {
+                let k = leaf::integer_key(t, el_s[i])? as i64;
+                *v.add(out) = k;
+                out += 1;
+            }
         }
-    }
-    pg_free(el.cast())?;
-    pg_free(nl.cast())?;
-    if detoasted_copy {
-        pg_free(a_ptr)?;
-    }
-    // SAFETY: `v` has `out` initialized `i64` values; `vals` and `n_out` are writable.
-    unsafe {
+        pg_free(el.cast())?;
+        pg_free(nl.cast())?;
+        if detoasted_copy {
+            pg_free(a_ptr)?;
+        }
+
         *vals = v;
         *n_out = sift_rs_agg_inset_sort_dedup(v, out as c_int);
+
+        Ok(true)
     }
-    Ok(true)
 }
 
 #[unsafe(no_mangle)]

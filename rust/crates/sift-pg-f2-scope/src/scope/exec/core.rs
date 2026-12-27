@@ -42,31 +42,27 @@ pub unsafe fn sift_f2_scope_dim_set_match(
     v: i64,
     inexact: *mut bool,
 ) -> bool {
-    if set.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees `set` is a valid `SiftScopeDimSetC` pointer.
-    let s = unsafe { &*set };
-    // SAFETY: caller guarantees `s.vals` holds `s.n as usize` readable elements when non-null.
-    let vals = unsafe { crate::guard::opt_slice(s.vals, s.n as usize) };
-    let spec = DimSetSpec {
-        vals,
-        has_null: s.has_null,
-        missing: s.missing,
-        empty: s.empty,
-    };
-    // SIFT_SDIM_DICT == 1 in `col/f2/cube/record.h`.
-    match dim_set_match(&spec, neg, kind == 1, v) {
-        DimFilterMatch::Match => true,
-        DimFilterMatch::NoMatch => false,
-        DimFilterMatch::Inexact => {
-            if !inexact.is_null() {
-                // SAFETY: caller guarantees `inexact` is writable.
-                unsafe {
-                    *inexact = true;
-                }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if set.is_null() {
+            return false;
+        }
+        let s = &*set;
+        let vals = crate::guard::opt_slice(s.vals, s.n as usize);
+        let spec = DimSetSpec {
+            vals,
+            has_null: s.has_null,
+            missing: s.missing,
+            empty: s.empty,
+        };
+        // SIFT_SDIM_DICT == 1 in `col/f2/cube/record.h`.
+        match dim_set_match(&spec, neg, kind == 1, v) {
+            DimFilterMatch::Match => true,
+            DimFilterMatch::NoMatch => false,
+            DimFilterMatch::Inexact => {
+                sift_pg_base::guard::write_opt(inexact, true);
+                false
             }
-            false
         }
     }
 }
@@ -123,37 +119,33 @@ pub unsafe extern "C" fn sift_rs_scope_intersect_keys(
     out_keys: *mut i64,
     out_got_idx: *mut u32,
 ) -> u32 {
-    if named.is_null() || got.is_null() || out_keys.is_null() || nnamed == 0 || ngot == 0 {
-        return 0;
-    }
-    // SAFETY: caller guarantees valid slices.
-    let (sn, sg) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if named.is_null() || got.is_null() || out_keys.is_null() || nnamed == 0 || ngot == 0 {
+            return 0;
+        }
+        let (sn, sg) = (
             slice::from_raw_parts(named, nnamed as usize),
             slice::from_raw_parts(got, ngot as usize),
-        )
-    };
-    let cap = (nnamed.min(ngot)) as usize;
-    let mut keys_tmp = vec![0i64; cap];
-    let mut idx_tmp = if out_got_idx.is_null() {
-        None
-    } else {
-        Some(vec![0usize; cap])
-    };
-    let n = intersect_sorted_keys(sn, sg, &mut keys_tmp, idx_tmp.as_deref_mut());
-    // SAFETY: `out_keys` has capacity `>= cap >= n`.
-    unsafe {
+        );
+        let cap = (nnamed.min(ngot)) as usize;
+        let mut keys_tmp = vec![0i64; cap];
+        let mut idx_tmp = if out_got_idx.is_null() {
+            None
+        } else {
+            Some(vec![0usize; cap])
+        };
+        let n = intersect_sorted_keys(sn, sg, &mut keys_tmp, idx_tmp.as_deref_mut());
+
         ptr::copy_nonoverlapping(keys_tmp.as_ptr(), out_keys, n);
-    }
-    if let Some(ref iv) = idx_tmp {
-        for (k, &v) in iv.iter().enumerate().take(n) {
-            // SAFETY: `out_got_idx` has capacity `>= cap >= n`.
-            unsafe {
+
+        if let Some(ref iv) = idx_tmp {
+            for (k, &v) in iv.iter().enumerate().take(n) {
                 *out_got_idx.add(k) = v as u32;
             }
         }
+        n as u32
     }
-    n as u32
 }
 
 // ---- List-Cube FFI (`scope/run_list_cube.c`) ----
@@ -167,21 +159,19 @@ pub unsafe extern "C" fn sift_rs_scope_lc_dict_find(
     needle: *const u8,
     needle_len: usize,
 ) -> i32 {
-    if offs.is_null() || nstrings == 0 {
-        return -2;
-    }
-    // SAFETY: `offs` has `nstrings + 1` entries.
-    let o = unsafe { slice::from_raw_parts(offs, nstrings as usize + 1) };
-    let data_len = o[nstrings as usize] as usize;
-    // SAFETY: caller guarantees `data` holds `data_len` readable elements when non-null.
-    // SAFETY: caller guarantees `needle` holds `needle_len` readable elements when non-null.
-    let (d, s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if offs.is_null() || nstrings == 0 {
+            return -2;
+        }
+        let o = slice::from_raw_parts(offs, nstrings as usize + 1);
+        let data_len = o[nstrings as usize] as usize;
+        let (d, s) = (
             crate::guard::opt_slice(data, data_len),
             crate::guard::opt_slice(needle, needle_len),
-        )
-    };
-    lc_dict_find(o, d, s)
+        );
+        lc_dict_find(o, d, s)
+    }
 }
 
 pub extern "C" fn sift_rs_scope_lc_table_new(naggs: i32) -> *mut c_void {
@@ -220,45 +210,41 @@ pub unsafe extern "C" fn sift_rs_scope_lc_table_fold(
     agg_descs: *const LcAggDescC,
     naggs: i32,
 ) {
-    if ptr.is_null() || cells.is_null() || ncells == 0 {
-        return;
-    }
-    // SAFETY: `ptr` is a valid `ListCubeExecTable`.
-    // SAFETY: `cells` holds `ncells` valid `LcCellC`s.
-    let (tab, cs) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ptr.is_null() || cells.is_null() || ncells == 0 {
+            return;
+        }
+        let (tab, cs) = (
             &mut *ptr.cast::<ListCubeExecTable>(),
             slice::from_raw_parts(cells, ncells as usize),
-        )
-    };
-    let gs = if !group_strs.is_null() && ngroup_strs > 0 {
-        // SAFETY: `group_strs` holds `ngroup_strs` entries.
-        unsafe { slice::from_raw_parts(group_strs, usize::from(ngroup_strs)) }
-    } else {
-        &[]
-    };
-    let flts = if !filters.is_null() && nfilters > 0 {
-        // SAFETY: `filters` holds `nfilters` entries.
-        unsafe { slice::from_raw_parts(filters, usize::from(nfilters)) }
-    } else {
-        &[]
-    };
-    // SAFETY: caller guarantees `agg_descs` holds `naggs as usize` readable elements when non-null.
-    let aggs = unsafe { crate::guard::opt_slice(agg_descs, naggs as usize) };
-    tab.fold_cells(
-        scope_key,
-        cs,
-        lc_group_idx,
-        ranged,
-        first_month,
-        last_month,
-        by_key,
-        by_month,
-        grain,
-        gs,
-        flts,
-        aggs,
-    );
+        );
+        let gs = if !group_strs.is_null() && ngroup_strs > 0 {
+            slice::from_raw_parts(group_strs, usize::from(ngroup_strs))
+        } else {
+            &[]
+        };
+        let flts = if !filters.is_null() && nfilters > 0 {
+            slice::from_raw_parts(filters, usize::from(nfilters))
+        } else {
+            &[]
+        };
+        let aggs = crate::guard::opt_slice(agg_descs, naggs as usize);
+        tab.fold_cells(
+            scope_key,
+            cs,
+            lc_group_idx,
+            ranged,
+            first_month,
+            last_month,
+            by_key,
+            by_month,
+            grain,
+            gs,
+            flts,
+            aggs,
+        );
+    }
 }
 
 /// # Safety
@@ -268,24 +254,20 @@ pub unsafe extern "C" fn sift_rs_scope_lc_table_view(
     keys_out: *mut *const LcGroupKeyC,
     aggs_out: *mut *const LcAggAccC,
 ) -> u32 {
-    if ptr.is_null() {
-        return 0;
-    }
-    // SAFETY: `ptr` is a valid `ListCubeExecTable`.
-    let tab = unsafe { &*ptr.cast::<ListCubeExecTable>() };
-    if !keys_out.is_null() {
-        // SAFETY: `keys_out` is writable.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ptr.is_null() {
+            return 0;
+        }
+        let tab = &*ptr.cast::<ListCubeExecTable>();
+        if !keys_out.is_null() {
             *keys_out = tab.keys.as_ptr();
         }
-    }
-    if !aggs_out.is_null() {
-        // SAFETY: `aggs_out` is writable.
-        unsafe {
+        if !aggs_out.is_null() {
             *aggs_out = tab.aggs.as_ptr();
         }
+        tab.keys.len() as u32
     }
-    tab.keys.len() as u32
 }
 
 // ---- Top-N Sort & K-Way Merge FFI (`scope/topn.c`) ----
@@ -314,33 +296,30 @@ pub unsafe extern "C" fn sift_rs_scope_topn_merge(
     dedup: bool,
     out_rows: *mut TopRowC,
 ) -> i32 {
-    if stream_ptrs.is_null()
-        || stream_lens.is_null()
-        || out_rows.is_null()
-        || nstreams <= 0
-        || limit <= 0
-    {
-        return 0;
-    }
-    // SAFETY: caller guarantees `stream_ptrs` and `stream_lens` hold `nstreams` entries.
-    // SAFETY: caller guarantees `stream_lens` holds `nstreams` entries.
-    let (ptrs, lens) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if stream_ptrs.is_null()
+            || stream_lens.is_null()
+            || out_rows.is_null()
+            || nstreams <= 0
+            || limit <= 0
+        {
+            return 0;
+        }
+        let (ptrs, lens) = (
             slice::from_raw_parts(stream_ptrs, nstreams as usize),
             slice::from_raw_parts(stream_lens, nstreams as usize),
-        )
-    };
-    let mut slices: Vec<&[TopRowC]> = Vec::with_capacity(nstreams as usize);
-    for (&p, &l) in ptrs.iter().zip(lens.iter()) {
-        if !p.is_null() && l > 0 {
-            // SAFETY: caller guarantees each stream pointer holds `l` valid `TopRowC` entries.
-            slices.push(unsafe { slice::from_raw_parts(p, l as usize) });
+        );
+        let mut slices: Vec<&[TopRowC]> = Vec::with_capacity(nstreams as usize);
+        for (&p, &l) in ptrs.iter().zip(lens.iter()) {
+            if !p.is_null() && l > 0 {
+                slices.push(slice::from_raw_parts(p, l as usize));
+            }
         }
-    }
-    let merged = topn_merge_kway(&slices, limit as usize, tie_desc, dedup);
-    // SAFETY: `out_rows` has capacity `limit >= merged.len()`.
-    unsafe {
+        let merged = topn_merge_kway(&slices, limit as usize, tie_desc, dedup);
+
         sift_pg_base::guard::write_slice(out_rows, merged.as_ref());
+
+        merged.len() as i32
     }
-    merged.len() as i32
 }

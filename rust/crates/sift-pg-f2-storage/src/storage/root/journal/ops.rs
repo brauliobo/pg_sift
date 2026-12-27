@@ -75,7 +75,7 @@ unsafe fn journal_for(
     {
         return Ok((JOURNAL_SNAPSHOT, None, sinfo.xmin, xinfo.next_xid));
     }
-    unsafe { flush_held_impl()? };
+    flush_held_impl()?;
     let mut rmeta = CJrnlRelMeta::default();
     let st = unsafe { sift_f2s3_jrnl_rel_meta_try(heap, index, false, &mut rmeta, &mut eb) };
     if st != SiftStatus::Ok {
@@ -532,32 +532,32 @@ pub(crate) unsafe fn make_journal_impl(
     drained: bool,
     referenced_key: i16,
 ) -> Result<u64, SiftError> {
-    let key_att = unsafe { check_key_and_bind(heap, index, referenced_key)? };
-    let existing = unsafe { read_header(index)? };
-    let mut eb = SiftErrBuf::zeroed();
-    let mut meta = CJrnlRelMeta::default();
-    let st =
-        unsafe { sift_f2s3_jrnl_rel_meta_try(ptr::null_mut(), index, true, &mut meta, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let mut xinfo = CJrnlXactInfo::default();
-    let st = unsafe { sift_f2s3_jrnl_xid_info_try(false, drained, drained, &mut xinfo, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let mut lineage = 0u64;
-    let st = unsafe { sift_f2s3_jrnl_strong_rand_u64_try(&mut lineage, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let (trackable, ok, mut witness) = unsafe { track_state(heap, index, key_att)? };
-    if !trackable {
-        witness = [0; 2];
-    } else if !(ok[0] && ok[1]) {
-        let mut swap_ok = false;
-        let st = unsafe {
-            sift_f2s3_jrnl_hear_check_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let key_att = check_key_and_bind(heap, index, referenced_key)?;
+        let existing = read_header(index)?;
+        let mut eb = SiftErrBuf::zeroed();
+        let mut meta = CJrnlRelMeta::default();
+        let st = sift_f2s3_jrnl_rel_meta_try(ptr::null_mut(), index, true, &mut meta, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let mut xinfo = CJrnlXactInfo::default();
+        let st = sift_f2s3_jrnl_xid_info_try(false, drained, drained, &mut xinfo, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let mut lineage = 0u64;
+        let st = sift_f2s3_jrnl_strong_rand_u64_try(&mut lineage, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let (trackable, ok, mut witness) = track_state(heap, index, key_att)?;
+        if !trackable {
+            witness = [0; 2];
+        } else if !(ok[0] && ok[1]) {
+            let mut swap_ok = false;
+            let st = sift_f2s3_jrnl_hear_check_try(
                 heap,
                 index,
                 ptr::null_mut(),
@@ -565,66 +565,65 @@ pub(crate) unsafe fn make_journal_impl(
                 witness.as_mut_ptr(),
                 &mut swap_ok,
                 &mut eb,
-            )
+            );
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+            if !swap_ok {
+                witness = [0; 2];
+            }
+        }
+        let mut h = existing.unwrap_or(SiftKeyJrnlHeader {
+            magic: 0,
+            version: 0,
+            nslots: 0,
+            crc32c: 0,
+            flags: 0,
+            trim: 0,
+            witness: [0; 2],
+            baseline_xid: 0,
+            lineage: 0,
+            slot_blk: [0; SIFT_KJ_SLOTS],
+        });
+        h.magic = SIFT_KJ_MAGIC;
+        h.version = if meta.minor >= SIFT_F2_FMT_2_1 {
+            SIFT_KJ_VERSION_V2
+        } else {
+            SIFT_KJ_VERSION_LEGACY
         };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        if !swap_ok {
-            witness = [0; 2];
-        }
-    }
-    let mut h = existing.unwrap_or(SiftKeyJrnlHeader {
-        magic: 0,
-        version: 0,
-        nslots: 0,
-        crc32c: 0,
-        flags: 0,
-        trim: 0,
-        witness: [0; 2],
-        baseline_xid: 0,
-        lineage: 0,
-        slot_blk: [0; SIFT_KJ_SLOTS],
-    });
-    h.magic = SIFT_KJ_MAGIC;
-    h.version = if meta.minor >= SIFT_F2_FMT_2_1 {
-        SIFT_KJ_VERSION_V2
-    } else {
-        SIFT_KJ_VERSION_LEGACY
-    };
-    h.nslots = SIFT_KJ_SLOTS as u16;
-    h.flags = SIFT_KJ_HDR_EMPTY | kj_hdr_key_flags(key_att);
-    h.lineage = lineage;
-    h.baseline_xid = if drained { xinfo.top_xid } else { 0 };
-    h.trim = if drained {
-        xinfo.latest_xmin
-    } else {
-        xinfo.next_xid
-    };
-    h.witness = witness;
+        h.nslots = SIFT_KJ_SLOTS as u16;
+        h.flags = SIFT_KJ_HDR_EMPTY | kj_hdr_key_flags(key_att);
+        h.lineage = lineage;
+        h.baseline_xid = if drained { xinfo.top_xid } else { 0 };
+        h.trim = if drained {
+            xinfo.latest_xmin
+        } else {
+            xinfo.next_xid
+        };
+        h.witness = witness;
 
-    if existing.is_some() {
-        let st = unsafe {
-            sift_f2s3_jrnl_write_hdr_try(index, &h, h.version == SIFT_KJ_VERSION_V2, &mut eb)
-        };
+        if existing.is_some() {
+            let st =
+                sift_f2s3_jrnl_write_hdr_try(index, &h, h.version == SIFT_KJ_VERSION_V2, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+        } else {
+            let st = sift_f2s3_jrnl_create_pages_try(index, &mut h, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+        }
+        let st = sift_jrnl_forget_key(index, &mut eb);
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }
-    } else {
-        let st = unsafe { sift_f2s3_jrnl_create_pages_try(index, &mut h, &mut eb) };
+        let st = sift_f2s3_jrnl_send_inval_try(index, false, &mut eb);
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }
+        Ok(h.lineage)
     }
-    let st = unsafe { sift_jrnl_forget_key(index, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let st = unsafe { sift_f2s3_jrnl_send_inval_try(index, false, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    Ok(h.lineage)
 }
 
 pub(crate) unsafe fn journal_ready_inner(

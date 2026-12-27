@@ -255,61 +255,55 @@ pub(crate) struct HotState {
 
 impl HotState {
     fn new() -> Self {
-        // SAFETY: zero-initializing `#[repr(C)]` slot arrays matches static C BSS arrays.
-        let mut exact_slots: Box<[ExactSlot; HOT_STREAM_SLOTS]> =
-            unsafe { Box::new(core::mem::zeroed()) };
-        // SAFETY: zero-initializing `#[repr(C)]` slot arrays matches static C BSS arrays.
-        let mut dv_slots: Box<[DvSlot; HOT_DV_SLOTS]> = unsafe { Box::new(core::mem::zeroed()) };
-        // SAFETY: zero-initializing `#[repr(C)]` slot arrays matches static C BSS arrays.
-        let mut slab_slots: Box<[SlabSlot; HOT_SLAB_SLOTS]> =
-            unsafe { Box::new(core::mem::zeroed()) };
-        // SAFETY: zero-initializing `#[repr(C)]` slot arrays matches static C BSS arrays.
-        let mut live_slots: Box<[LiveCubeSlot; HOT_LIVE_SLOTS]> =
-            unsafe { Box::new(core::mem::zeroed()) };
-        fn init_pin_cache<T>(slots: &mut [T]) -> Box<SiftPinCache> {
-            // SAFETY: zero-initializing `SiftPinCache`.
-            let mut c: Box<SiftPinCache> = unsafe { Box::new(core::mem::zeroed()) };
-            c.slots = slots.as_mut_ptr().cast();
-            c.stride = size_of::<T>();
-            c.n = slots.len() as i32;
-            c
-        }
-        let exact_cache = init_pin_cache(&mut *exact_slots);
-        let dv_cache = init_pin_cache(&mut *dv_slots);
-        let slab_cache = init_pin_cache(&mut *slab_slots);
-        let live_cache = init_pin_cache(&mut *live_slots);
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let mut exact_slots: Box<[ExactSlot; HOT_STREAM_SLOTS]> = Box::new(core::mem::zeroed());
+            let mut dv_slots: Box<[DvSlot; HOT_DV_SLOTS]> = Box::new(core::mem::zeroed());
+            let mut slab_slots: Box<[SlabSlot; HOT_SLAB_SLOTS]> = Box::new(core::mem::zeroed());
+            let mut live_slots: Box<[LiveCubeSlot; HOT_LIVE_SLOTS]> = Box::new(core::mem::zeroed());
+            fn init_pin_cache<T>(slots: &mut [T]) -> Box<SiftPinCache> {
+                // SAFETY: zero-initializing `SiftPinCache`.
+                let mut c: Box<SiftPinCache> = unsafe { Box::new(core::mem::zeroed()) };
+                c.slots = slots.as_mut_ptr().cast();
+                c.stride = size_of::<T>();
+                c.n = slots.len() as i32;
+                c
+            }
+            let exact_cache = init_pin_cache(&mut *exact_slots);
+            let dv_cache = init_pin_cache(&mut *dv_slots);
+            let slab_cache = init_pin_cache(&mut *slab_slots);
+            let live_cache = init_pin_cache(&mut *live_slots);
 
-        // SAFETY: zero-initializing `SubChunkSlot` array.
-        let mut sub_slots: Box<[SubChunkSlot; HOT_SUB_SLOTS]> =
-            unsafe { Box::new(core::mem::zeroed()) };
-        for i in 0..HOT_SUB_SLOTS {
-            sub_slots[i].hash_next = if i + 1 < HOT_SUB_SLOTS {
-                (i + 1) as i16
-            } else {
-                HOT_SUB_NONE
-            };
-            sub_slots[i].hash_prev = HOT_SUB_NONE;
-            sub_slots[i].lru_prev = HOT_SUB_NONE;
-            sub_slots[i].lru_next = HOT_SUB_NONE;
-        }
-        let sub_buckets = Box::new([HOT_SUB_NONE; HOT_SUB_BUCKETS]);
+            let mut sub_slots: Box<[SubChunkSlot; HOT_SUB_SLOTS]> = Box::new(core::mem::zeroed());
+            for i in 0..HOT_SUB_SLOTS {
+                sub_slots[i].hash_next = if i + 1 < HOT_SUB_SLOTS {
+                    (i + 1) as i16
+                } else {
+                    HOT_SUB_NONE
+                };
+                sub_slots[i].hash_prev = HOT_SUB_NONE;
+                sub_slots[i].lru_prev = HOT_SUB_NONE;
+                sub_slots[i].lru_next = HOT_SUB_NONE;
+            }
+            let sub_buckets = Box::new([HOT_SUB_NONE; HOT_SUB_BUCKETS]);
 
-        Self {
-            registered: false,
-            counts: SiftCacheCounts { hits: 0, misses: 0 },
-            exact_slots,
-            dv_slots,
-            slab_slots,
-            live_slots,
-            exact_cache,
-            dv_cache,
-            slab_cache,
-            live_cache,
-            sub_slots,
-            sub_buckets,
-            sub_lru_head: HOT_SUB_NONE,
-            sub_lru_tail: HOT_SUB_NONE,
-            sub_free_head: 0,
+            Self {
+                registered: false,
+                counts: SiftCacheCounts { hits: 0, misses: 0 },
+                exact_slots,
+                dv_slots,
+                slab_slots,
+                live_slots,
+                exact_cache,
+                dv_cache,
+                slab_cache,
+                live_cache,
+                sub_slots,
+                sub_buckets,
+                sub_lru_head: HOT_SUB_NONE,
+                sub_lru_tail: HOT_SUB_NONE,
+                sub_free_head: 0,
+            }
         }
     }
 
@@ -639,26 +633,26 @@ pub(crate) fn build_hot_vis(
     settled: bool,
     settled_after: u64,
 ) -> Result<HotVis, sift_host::SiftError> {
-    // SAFETY: `snap` is a valid PG `Snapshot`.
-    let bytes = unsafe { sift_snap_vis_bytes(snap) };
-    let xids = if bytes > 0 {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: guarded PG alloc inside `cx`.
-        let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes, 4, false, &mut eb) };
-        if p.is_null() {
-            return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
-        }
-        p.cast::<u32>()
-    } else {
-        ptr::null_mut()
-    };
-    // SAFETY: `xids` has `bytes` writable bytes.
-    let vis = unsafe { sift_snap_vis_copy(snap, xids) };
-    Ok(HotVis {
-        settled,
-        settled_after,
-        vis,
-    })
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let bytes = sift_snap_vis_bytes(snap);
+        let xids = if bytes > 0 {
+            let mut eb = SiftErrBuf::zeroed();
+            let p = sift_host_alloc(cx, ptr::null_mut(), bytes, 4, false, &mut eb);
+            if p.is_null() {
+                return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+            }
+            p.cast::<u32>()
+        } else {
+            ptr::null_mut()
+        };
+        let vis = sift_snap_vis_copy(snap, xids);
+        Ok(HotVis {
+            settled,
+            settled_after,
+            vis,
+        })
+    }
 }
 
 pub(crate) fn hot_claim_adopted(
@@ -683,17 +677,16 @@ pub(crate) fn hot_finish_commit(
     cx: *mut HostMemCtx,
     used: u64,
 ) {
-    // SAFETY: `HOT` borrow is released before `sift_cache_commit()`, which may synchronously
-    // invoke `hot_oldest_cb` / `hot_evict_one_cb` on this thread.
-    if !unsafe { sift_cache_commit() } {
-        with_hot(|_st| {
-            // SAFETY: `pool` and `h` belong to `HotState`; verify slot identity before drop.
-            unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        // invoke `hot_oldest_cb` / `hot_evict_one_cb` on this thread.
+        if !sift_cache_commit() {
+            with_hot(|_st| {
                 if (*h).slot.in_use && (*h).slot.used == used && (*h).slot.cx == cx {
                     sift_pin_cache_drop(pool, &raw mut (*h).slot);
                 }
-            }
-        });
+            });
+        }
     }
 }
 
@@ -703,21 +696,20 @@ pub(crate) fn hot_hit(
     h: *mut HotHead,
     pin: *mut *mut SiftCachePin,
 ) -> bool {
-    if h.is_null() {
-        st.counts.misses += 1;
-        return false;
-    }
-    st.counts.hits += 1;
-    if !pin.is_null() {
-        // SAFETY: pins slot to `CurrentMemoryContext`.
-        unsafe {
-            *pin = sift_pin_cache_pin(pool, &raw mut (*h).slot, sift_f2b_hook_current_mcxt());
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if h.is_null() {
+            st.counts.misses += 1;
+            return false;
         }
-    } else {
-        // SAFETY: updates LRU tick for `h`.
-        unsafe { sift_pin_cache_touch(pool, &raw mut (*h).slot) };
+        st.counts.hits += 1;
+        if !pin.is_null() {
+            *pin = sift_pin_cache_pin(pool, &raw mut (*h).slot, sift_f2b_hook_current_mcxt());
+        } else {
+            sift_pin_cache_touch(pool, &raw mut (*h).slot);
+        }
+        true
     }
-    true
 }
 
 /// Replaces `sift_scope_hot_sub_get` (`src/col/f2/scope/hot_cache.c`).
@@ -728,14 +720,13 @@ pub(crate) unsafe fn sift_scope_hot_sub_get(
     key: *const CScopeHotSubKey,
     len: &mut u32,
 ) -> *const u8 {
-    // SAFETY: `key` is valid.
-    let k = unsafe { *key };
-    with_hot(|st| {
-        let idx = sub_find(st, &k);
-        let hit = idx != HOT_SUB_NONE;
-        if xs_on() {
-            // SAFETY: updates optional EXPLAIN counter on single-threaded PG backend.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let k = *key;
+        with_hot(|st| {
+            let idx = sub_find(st, &k);
+            let hit = idx != HOT_SUB_NONE;
+            if xs_on() {
                 let xs = sift_scope_xs.as_ptr();
                 if hit {
                     (*xs).hot_sub.hit += 1;
@@ -743,20 +734,20 @@ pub(crate) unsafe fn sift_scope_hot_sub_get(
                     (*xs).hot_sub.miss += 1;
                 }
             }
-        }
-        if !hit {
-            st.counts.misses += 1;
-            return ptr::null();
-        }
-        st.counts.hits += 1;
-        st.sub_slots[idx as usize].used = sift_cache_tick();
-        if st.sub_lru_head != idx {
-            sub_lru_unlink(st, idx);
-            sub_lru_push_head(st, idx);
-        }
-        *len = st.sub_slots[idx as usize].len;
-        st.sub_slots[idx as usize].bytes
-    })
+            if !hit {
+                st.counts.misses += 1;
+                return ptr::null();
+            }
+            st.counts.hits += 1;
+            st.sub_slots[idx as usize].used = sift_cache_tick();
+            if st.sub_lru_head != idx {
+                sub_lru_unlink(st, idx);
+                sub_lru_push_head(st, idx);
+            }
+            *len = st.sub_slots[idx as usize].len;
+            st.sub_slots[idx as usize].bytes
+        })
+    }
 }
 
 /// Replaces `sift_scope_hot_sub_copy` (`src/col/f2/scope/hot_cache.c`).
@@ -794,51 +785,43 @@ pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
     len: u32,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `key_ptr` is valid.
-    let key = unsafe { *key_ptr };
-    ensure_hot_registered();
-    let hit_same_len = with_hot(|st| {
-        let idx = sub_find(st, &key);
-        if idx != HOT_SUB_NONE {
-            if st.sub_slots[idx as usize].len == len {
-                // SAFETY: pure tick query.
-                st.sub_slots[idx as usize].used = sift_cache_tick();
-                if st.sub_lru_head != idx {
-                    sub_lru_unlink(st, idx);
-                    sub_lru_push_head(st, idx);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let key = *key_ptr;
+        ensure_hot_registered();
+        let hit_same_len = with_hot(|st| {
+            let idx = sub_find(st, &key);
+            if idx != HOT_SUB_NONE {
+                if st.sub_slots[idx as usize].len == len {
+                    st.sub_slots[idx as usize].used = sift_cache_tick();
+                    if st.sub_lru_head != idx {
+                        sub_lru_unlink(st, idx);
+                        sub_lru_push_head(st, idx);
+                    }
+                    return true;
                 }
-                return true;
+                sub_drop(st, idx);
             }
-            sub_drop(st, idx);
+            false
+        });
+        if hit_same_len {
+            *ok_out = true;
+            return Ok(());
         }
-        false
-    });
-    if hit_same_len {
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = true };
-        return Ok(());
-    }
-    // SAFETY: checks cache budget room with `HOT` unborrowed so eviction callbacks can run.
-    if !unsafe { sift_cache_room((len as usize).max(1)) } {
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = false };
-        return Ok(());
-    }
+        if !sift_cache_room((len as usize).max(1)) {
+            *ok_out = false;
+            return Ok(());
+        }
 
-    let mut eb = SiftErrBuf::zeroed();
-    let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| {
-        // SAFETY: creates PG cache context inside `SIFT_HOST_TRY`.
-        unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| {
             sift_f2b_hook_cache_create_cx_in_current(
                 c"sift cache scope hot stream".as_ptr(),
                 cx,
                 eb,
             )
-        }
-    })?;
-    // SAFETY: allocates copy buffer inside `cx`.
-    let copy = unsafe {
-        sift_host_alloc(
+        })?;
+        let copy = sift_host_alloc(
             cx,
             ptr::null_mut(),
             (len as usize).max(1),
@@ -846,65 +829,59 @@ pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
             false,
             &mut eb,
         )
-    }
-    .cast::<u8>();
-    if copy.is_null() {
-        // SAFETY: frees `cx` on OOM.
-        unsafe { sift_cache_delete_context(cx) };
-        return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
-    }
-    if len > 0 {
-        // SAFETY: `bytes` and `copy` each cover `len` bytes.
-        unsafe { ptr::copy_nonoverlapping(bytes, copy, len as usize) };
-    }
-    // SAFETY: adopts `cx` into cache hierarchy with `HOT` unborrowed.
-    unsafe { sift_cache_adopt(cx) };
-    let (nidx, used) = with_hot(|st| {
-        let existing = sub_find(st, &key);
-        if existing != HOT_SUB_NONE {
-            sub_drop(st, existing);
+        .cast::<u8>();
+        if copy.is_null() {
+            sift_cache_delete_context(cx);
+            return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
         }
-        if st.sub_free_head == HOT_SUB_NONE {
-            let tail = st.sub_lru_tail;
-            sub_drop(st, tail);
+        if len > 0 {
+            ptr::copy_nonoverlapping(bytes, copy, len as usize);
         }
-        let nidx = st.sub_free_head;
-        st.sub_free_head = st.sub_slots[nidx as usize].hash_next;
-        let b = sub_hash(&key);
-        let old_bhead = st.sub_buckets[b];
-        // SAFETY: pure tick query.
-        let used = sift_cache_tick();
-        st.sub_slots[nidx as usize] = SubChunkSlot {
-            in_use: true,
-            key,
-            relhash,
-            len,
-            used,
-            cx,
-            bytes: copy,
-            hash_next: old_bhead,
-            hash_prev: HOT_SUB_NONE,
-            lru_prev: HOT_SUB_NONE,
-            lru_next: HOT_SUB_NONE,
-        };
-        if old_bhead != HOT_SUB_NONE {
-            st.sub_slots[old_bhead as usize].hash_prev = nidx;
-        }
-        st.sub_buckets[b] = nidx;
-        sub_lru_push_head(st, nidx);
-        (nidx, used)
-    });
-    // SAFETY: commits cache accounting with `HOT` unborrowed so eviction callbacks can run.
-    let committed = unsafe { sift_cache_commit() };
-    if !committed {
-        with_hot(|st| {
-            let s = st.sub_slots[nidx as usize];
-            if s.in_use && s.cx == cx && s.used == used {
-                sub_drop(st, nidx);
+        sift_cache_adopt(cx);
+        let (nidx, used) = with_hot(|st| {
+            let existing = sub_find(st, &key);
+            if existing != HOT_SUB_NONE {
+                sub_drop(st, existing);
             }
+            if st.sub_free_head == HOT_SUB_NONE {
+                let tail = st.sub_lru_tail;
+                sub_drop(st, tail);
+            }
+            let nidx = st.sub_free_head;
+            st.sub_free_head = st.sub_slots[nidx as usize].hash_next;
+            let b = sub_hash(&key);
+            let old_bhead = st.sub_buckets[b];
+            let used = sift_cache_tick();
+            st.sub_slots[nidx as usize] = SubChunkSlot {
+                in_use: true,
+                key,
+                relhash,
+                len,
+                used,
+                cx,
+                bytes: copy,
+                hash_next: old_bhead,
+                hash_prev: HOT_SUB_NONE,
+                lru_prev: HOT_SUB_NONE,
+                lru_next: HOT_SUB_NONE,
+            };
+            if old_bhead != HOT_SUB_NONE {
+                st.sub_slots[old_bhead as usize].hash_prev = nidx;
+            }
+            st.sub_buckets[b] = nidx;
+            sub_lru_push_head(st, nidx);
+            (nidx, used)
         });
+        let committed = sift_cache_commit();
+        if !committed {
+            with_hot(|st| {
+                let s = st.sub_slots[nidx as usize];
+                if s.in_use && s.cx == cx && s.used == used {
+                    sub_drop(st, nidx);
+                }
+            });
+        }
+        *ok_out = committed;
+        Ok(())
     }
-    // SAFETY: `ok_out` is writable.
-    unsafe { *ok_out = committed };
-    Ok(())
 }

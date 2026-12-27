@@ -174,30 +174,28 @@ pub unsafe fn sift_rs_agg_vet_mask(
     active_out: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `v` and `bs` are valid pointers.
-    let (v_ref, bs_ref) = unsafe { (&mut *v, &mut *bs) };
-    let n_usize = n.max(0) as usize;
-    let words = n_usize.div_ceil(64);
-    let mut dirty = [VetRow {
-        blk: 0,
-        off: 0,
-        row: 0,
-    }; VEC_LEN];
-    let mut active: u16 = 0;
-    for w in 0..words {
-        active += bs_ref.mask[w].count_ones() as u16;
-    }
-    v_ref.vm_blk = INVALID_BLOCK_NUMBER;
-    let mut ndirty = 0usize;
-    let mut vm_used = false;
-    let mut fenced = false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (v_ref, bs_ref) = (&mut *v, &mut *bs);
+        let n_usize = n.max(0) as usize;
+        let words = n_usize.div_ceil(64);
+        let mut dirty = [VetRow {
+            blk: 0,
+            off: 0,
+            row: 0,
+        }; VEC_LEN];
+        let mut active: u16 = 0;
+        for w in 0..words {
+            active += bs_ref.mask[w].count_ones() as u16;
+        }
+        v_ref.vm_blk = INVALID_BLOCK_NUMBER;
+        let mut ndirty = 0usize;
+        let mut vm_used = false;
+        let mut fenced = false;
 
-    if why != SIFT_VET_NONE {
-        // SAFETY: `v_ref.snap` is a valid PG snapshot.
-        let is_mvcc = unsafe { sift_r3_vet_is_mvcc(v_ref.snap) };
-        // SAFETY: `tid` covers `off..off+n`.
-        crate::try_status!(unsafe {
-            collect_dirty(
+        if why != SIFT_VET_NONE {
+            let is_mvcc = sift_r3_vet_is_mvcc(v_ref.snap);
+            crate::try_status!(collect_dirty(
                 v_ref,
                 tid,
                 off as usize,
@@ -208,20 +206,19 @@ pub unsafe fn sift_rs_agg_vet_mask(
                 &mut ndirty,
                 &mut vm_used,
                 err,
-            )
-        });
-    }
-    if vm_used && let Some(trust_fn) = v_ref.vm_trusted {
-        let mut trusted = false;
-        // SAFETY: trampoline wraps `trust_fn` in `SIFT_HOST_TRY`.
-        crate::try_status!(unsafe {
-            sift_r3_vet_vm_trusted(trust_fn, v_ref.vm_arg, &mut trusted, err)
-        });
-        if !trusted {
-            fenced = true;
-            // SAFETY: re-collect every active row without VM pruning.
-            crate::try_status!(unsafe {
-                collect_dirty(
+            ));
+        }
+        if vm_used && let Some(trust_fn) = v_ref.vm_trusted {
+            let mut trusted = false;
+            crate::try_status!(sift_r3_vet_vm_trusted(
+                trust_fn,
+                v_ref.vm_arg,
+                &mut trusted,
+                err
+            ));
+            if !trusted {
+                fenced = true;
+                crate::try_status!(collect_dirty(
                     v_ref,
                     tid,
                     off as usize,
@@ -232,73 +229,67 @@ pub unsafe fn sift_rs_agg_vet_mask(
                     &mut ndirty,
                     &mut vm_used,
                     err,
-                )
-            });
-        }
-    }
-
-    let slice = &mut dirty[..ndirty];
-    let mut dist = 0i32;
-    let mut pf = 0usize;
-    if slice.len() > 1 {
-        slice.sort_unstable_by_key(|r| r.blk);
-        if slice[0].blk != slice[slice.len() - 1].blk {
-            // SAFETY: `v_ref.heap` is a valid PG relation.
-            dist = unsafe { sift_r3_vet_prefetch_dist(v_ref.heap, VET_PREFETCH_DIST) };
-        }
-        if dist > 0 {
-            // SAFETY: `v_ref.heap` is valid.
-            match unsafe { prefetch_to(v_ref.heap, slice, 0, dist, err) } {
-                Ok(next_pf) => pf = next_pf,
-                Err(st) => return st,
+                ));
             }
         }
-    }
 
-    let mut dead: u16 = 0;
-    let mut blocks: u16 = 0;
-    for i in 0..slice.len() {
-        let r = slice[i];
-        if i == 0 || r.blk != slice[i - 1].blk {
-            blocks += 1;
-            if dist > 0 && i > 0 {
-                // SAFETY: `v_ref.heap` is valid.
-                match unsafe { prefetch_to(v_ref.heap, slice, pf, 1, err) } {
+        let slice = &mut dirty[..ndirty];
+        let mut dist = 0i32;
+        let mut pf = 0usize;
+        if slice.len() > 1 {
+            slice.sort_unstable_by_key(|r| r.blk);
+            if slice[0].blk != slice[slice.len() - 1].blk {
+                dist = sift_r3_vet_prefetch_dist(v_ref.heap, VET_PREFETCH_DIST);
+            }
+            if dist > 0 {
+                match prefetch_to(v_ref.heap, slice, 0, dist, err) {
                     Ok(next_pf) => pf = next_pf,
                     Err(st) => return st,
                 }
             }
         }
-        let mut found = false;
-        // SAFETY: trampoline wraps `table_index_fetch_tuple` in `SIFT_HOST_TRY`.
-        crate::try_status!(unsafe {
-            sift_r3_vet_fetch_blkoff(v_ref, r.blk, r.off, &mut found, err)
-        });
-        if !found {
-            let row = usize::from(r.row);
-            bs_ref.mask[row >> 6] &= !(1u64 << (row & 63));
-            dead += 1;
+
+        let mut dead: u16 = 0;
+        let mut blocks: u16 = 0;
+        for i in 0..slice.len() {
+            let r = slice[i];
+            if i == 0 || r.blk != slice[i - 1].blk {
+                blocks += 1;
+                if dist > 0 && i > 0 {
+                    match prefetch_to(v_ref.heap, slice, pf, 1, err) {
+                        Ok(next_pf) => pf = next_pf,
+                        Err(st) => return st,
+                    }
+                }
+            }
+            let mut found = false;
+            crate::try_status!(sift_r3_vet_fetch_blkoff(
+                v_ref, r.blk, r.off, &mut found, err
+            ));
+            if !found {
+                let row = usize::from(r.row);
+                bs_ref.mask[row >> 6] &= !(1u64 << (row & 63));
+                dead += 1;
+            }
         }
-    }
 
-    if ndirty > 0 && !v_ref.stats.is_null() {
-        let why_idx = if fenced { SIFT_VET_FENCE } else { why } as usize;
-        // SAFETY: `v_ref.stats` points to a valid `SiftAggScanStats`.
-        let st = unsafe { &mut *v_ref.stats };
-        st.heap_vet_rows += ndirty as u64;
-        st.heap_vet_blocks += u64::from(blocks);
-        st.heap_vet_why[why_idx] += ndirty as u64;
-        st.heap_rows_dead += u64::from(dead);
-    }
+        if ndirty > 0 && !v_ref.stats.is_null() {
+            let why_idx = if fenced { SIFT_VET_FENCE } else { why } as usize;
+            let st = &mut *v_ref.stats;
+            st.heap_vet_rows += ndirty as u64;
+            st.heap_vet_blocks += u64::from(blocks);
+            st.heap_vet_why[why_idx] += ndirty as u64;
+            st.heap_rows_dead += u64::from(dead);
+        }
 
-    active -= dead;
-    bs_ref.n_raw = n as u16;
-    bs_ref.n_active = active;
-    bs_ref.all_active = active == n as u16;
-    bs_ref.has_sel = false;
-    // SAFETY: `active_out` is valid.
-    unsafe { *active_out = active };
-    SiftStatus::Ok
+        active -= dead;
+        bs_ref.n_raw = n as u16;
+        bs_ref.n_active = active;
+        bs_ref.all_active = active == n as u16;
+        bs_ref.has_sel = false;
+        *active_out = active;
+        SiftStatus::Ok
+    }
 }
 
 /// Rust entrypoint for `sift_agg_tid_mask`.
@@ -316,60 +307,56 @@ pub unsafe fn sift_rs_agg_tid_mask(
     active_out: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `v` and `bs` are valid.
-    let (v_ref, bs_ref) = unsafe { (&mut *v, &mut *bs) };
-    let n_usize = n.max(0) as usize;
-    let words = n_usize.div_ceil(64);
-    let mut active: u16 = 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (v_ref, bs_ref) = (&mut *v, &mut *bs);
+        let n_usize = n.max(0) as usize;
+        let words = n_usize.div_ceil(64);
+        let mut active: u16 = 0;
 
-    for w in 0..words {
-        let mut bits = bs_ref.mask[w];
-        while bits != 0 {
-            let tz = bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            let r = w * 64 + tz;
-            let keep = if lo < hi {
-                // SAFETY: `tid` covers `off + r`.
-                let addr = unsafe { *tid.add(off as usize + r) };
-                if v_ref.heap.is_null() {
-                    addr >= lo && addr < hi
-                } else {
-                    let blk = (addr >> 16) as u32;
-                    let lo_blk = (lo >> 16) as u32;
-                    let hi_blk = ((hi - 1) >> 16) as u32;
-                    if blk < lo_blk || blk > hi_blk {
-                        false
-                    } else if blk > lo_blk && blk < hi_blk {
-                        true
+        for w in 0..words {
+            let mut bits = bs_ref.mask[w];
+            while bits != 0 {
+                let tz = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let r = w * 64 + tz;
+                let keep = if lo < hi {
+                    let addr = *tid.add(off as usize + r);
+                    if v_ref.heap.is_null() {
+                        addr >= lo && addr < hi
                     } else {
-                        let mut found = false;
-                        let mut ctid = 0u64;
-                        // SAFETY: trampoline wraps `sift_agg_vet_fetch` in `SIFT_HOST_TRY`.
-                        let st = unsafe {
-                            sift_r3_vet_fetch_ctid(v_ref, addr, &mut found, &mut ctid, err)
-                        };
-                        if !st.is_ok() {
-                            return st;
+                        let blk = (addr >> 16) as u32;
+                        let lo_blk = (lo >> 16) as u32;
+                        let hi_blk = ((hi - 1) >> 16) as u32;
+                        if blk < lo_blk || blk > hi_blk {
+                            false
+                        } else if blk > lo_blk && blk < hi_blk {
+                            true
+                        } else {
+                            let mut found = false;
+                            let mut ctid = 0u64;
+                            let st =
+                                sift_r3_vet_fetch_ctid(v_ref, addr, &mut found, &mut ctid, err);
+                            sift_pg_base::try_status!(st);
+                            found && ctid >= lo && ctid < hi
                         }
-                        found && ctid >= lo && ctid < hi
                     }
+                } else {
+                    false
+                };
+                if keep {
+                    active += 1;
+                } else {
+                    bs_ref.mask[w] &= !(1u64 << (r & 63));
                 }
-            } else {
-                false
-            };
-            if keep {
-                active += 1;
-            } else {
-                bs_ref.mask[w] &= !(1u64 << (r & 63));
             }
         }
-    }
 
-    bs_ref.n_raw = n as u16;
-    bs_ref.n_active = active;
-    bs_ref.all_active = active == n as u16;
-    bs_ref.has_sel = false;
-    // SAFETY: `active_out` is valid.
-    unsafe { *active_out = active };
-    SiftStatus::Ok
+        bs_ref.n_raw = n as u16;
+        bs_ref.n_active = active;
+        bs_ref.all_active = active == n as u16;
+        bs_ref.has_sel = false;
+        *active_out = active;
+        SiftStatus::Ok
+    }
 }

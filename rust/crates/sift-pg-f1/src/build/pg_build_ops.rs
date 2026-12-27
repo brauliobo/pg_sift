@@ -156,7 +156,7 @@ pub(super) unsafe fn pg_cbatch_add(
     unsafe { pg::scan_cbatch_add(batch.cast(), row.cast_mut().cast()) }
 }
 
-pub(super) unsafe fn pg_test_phase_wait(phase: i32) -> Result<(), SiftError> {
+pub(super) fn pg_test_phase_wait(phase: i32) -> Result<(), SiftError> {
     let mut r: bool = Default::default();
     // SAFETY: invokes `sift_test_phase_wait` under `SIFT_HOST_TRY`.
     {
@@ -166,7 +166,7 @@ pub(super) unsafe fn pg_test_phase_wait(phase: i32) -> Result<(), SiftError> {
     }
 }
 
-pub(super) unsafe fn pg_progress_update(param: i32, val: i64) {
+pub(super) fn pg_progress_update(param: i32, val: i64) {
     // SAFETY: calls `pgstat_progress_update_param`.
     {
         {
@@ -175,7 +175,7 @@ pub(super) unsafe fn pg_progress_update(param: i32, val: i64) {
     };
 }
 
-pub(super) unsafe fn pg_progress_incr(param: i32, delta: i64) {
+pub(super) fn pg_progress_incr(param: i32, delta: i64) {
     // SAFETY: calls `pgstat_progress_parallel_incr_param`.
     {
         {
@@ -199,7 +199,7 @@ pub(super) unsafe fn pg_wt_finish(wt: *mut c_void) -> Result<(), SiftError> {
     unsafe { pg::wt_finish(wt) }
 }
 
-pub(super) unsafe fn pg_mem_budget(parts: i32) -> usize {
+pub(super) fn pg_mem_budget(parts: i32) -> usize {
     let r = unsafe { pg::maint_budget(parts, 1) }.unwrap_or_default();
     r as usize
 }
@@ -227,9 +227,8 @@ pub(crate) unsafe fn pg_mem_assert_within(mt: *mut SiftMemTrackerC) -> Result<()
 }
 
 pub(super) unsafe fn pg_rel_nblocks(rel: *mut HostRel) -> Result<u32, SiftError> {
-    let mut r = pg_leaf!(RootFormat; i32s_0: 14, p0: rel);
-    // SAFETY: calls `RelationGetNumberOfBlocks`.
-    unsafe { r.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r = unsafe { pg_leaf!(RootFormat; i32s_0: 14, p0: rel).try_run()? };
     Ok(r.u32s_1)
 }
 
@@ -315,15 +314,11 @@ unsafe extern "C" fn colb_room_cb(ctx: *mut c_void, n: c_int, eb: *mut SiftErrBu
 pub(super) unsafe extern "C" fn colb_spill_fits_cb(need: f64, lim: *mut f64, rm: *mut f64) -> bool {
     let mut l = -1.0;
     let mut r = -1.0;
-    let ok = unsafe { spill_fits_raw(need, &mut l, &mut r) };
+    let ok = spill_fits_raw(need, &mut l, &mut r);
     // SAFETY: output pointers are valid.
     unsafe {
-        if !lim.is_null() {
-            *lim = l;
-        }
-        if !rm.is_null() {
-            *rm = r;
-        }
+        sift_pg_base::guard::write_opt(lim, l);
+        sift_pg_base::guard::write_opt(rm, r);
     }
     ok
 }
@@ -396,7 +391,7 @@ pub(crate) unsafe fn sift_r3_bld_publish_dir(
         unsafe { (*segs.add(i)).flags |= roots_flag };
     }
     if stamped {
-        let next = unsafe { xid_op(3)? };
+        let next = xid_op(3)?;
         for i in 0..nsegs as usize {
             unsafe { pg::seg_set_xstamp(segs.add(i).cast(), next) }?;
         }
@@ -453,48 +448,48 @@ pub(super) unsafe fn colb_scan_report(
     index: *mut HostRel,
     acc: *mut c_void,
 ) -> Result<(), SiftError> {
-    let env = unsafe { build_env_info() };
-    let mut rtd = pg_leaf!(RootDescriptor; i32s_0: 0, p0: index);
-    unsafe { rtd.try_call()? };
-    let natts = rtd.i32s_2;
-    unsafe extern "C" fn rs_scan_leaf_name(ctx: *mut c_void, leaf: c_int) -> *const c_char {
-        let mut r = pg_leaf!(RootDescriptor; i32s_0: leaf + 1, p0: ctx);
-        // SAFETY: reads attribute `leaf + 1` name from `Relation`.
-        unsafe {
-            let _ = r.try_call();
-        };
-        let mut rq = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: r.p1);
-        let _ = unsafe { rq.try_call() };
-        rq.p1.cast()
-    }
-    unsafe extern "C" fn rs_scan_terms(
-        z: f64,
-        l: f64,
-        raw: f64,
-        out: *mut crate::build::choices_orch::SiftCcScanTermsC,
-    ) {
-        if out.is_null() {
-            return;
-        }
-        let st = sift_codec::scan_terms(z, l, raw);
-        // SAFETY: `out` is writable.
-        unsafe {
-            *out = crate::build::choices_orch::SiftCcScanTermsC {
-                zipb: st.zipb,
-                lipb: st.lipb,
-                speedup: st.speedup,
-                growth: st.growth,
-                benefit: st.benefit,
-                cost: st.cost,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let env = build_env_info();
+        let rtd = pg_leaf!(RootDescriptor; i32s_0: 0, p0: index).try_run()?;
+        let natts = rtd.i32s_2;
+        unsafe extern "C" fn rs_scan_leaf_name(ctx: *mut c_void, leaf: c_int) -> *const c_char {
+            let mut r = pg_leaf!(RootDescriptor; i32s_0: leaf + 1, p0: ctx);
+            // SAFETY: reads attribute `leaf + 1` name from `Relation`.
+            unsafe {
+                let _ = r.try_call();
             };
+            let mut rq = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: r.p1);
+            let _ = unsafe { rq.try_call() };
+            rq.p1.cast()
         }
-    }
-    let sum_ptr = unsafe { acc.byte_add(env.scan_sum_off).cast() };
-    let mut nlz4 = 0;
-    let mut nkept = 0;
-    let mut detail = ptr::null_mut();
-    let ok = unsafe {
-        sift_rs_colb_scan_report_fmt(
+        unsafe extern "C" fn rs_scan_terms(
+            z: f64,
+            l: f64,
+            raw: f64,
+            out: *mut crate::build::choices_orch::SiftCcScanTermsC,
+        ) {
+            if out.is_null() {
+                return;
+            }
+            let st = sift_codec::scan_terms(z, l, raw);
+            // SAFETY: `out` is writable.
+            unsafe {
+                *out = crate::build::choices_orch::SiftCcScanTermsC {
+                    zipb: st.zipb,
+                    lipb: st.lipb,
+                    speedup: st.speedup,
+                    growth: st.growth,
+                    benefit: st.benefit,
+                    cost: st.cost,
+                };
+            }
+        }
+        let sum_ptr = acc.byte_add(env.scan_sum_off).cast();
+        let mut nlz4 = 0;
+        let mut nkept = 0;
+        let mut detail = ptr::null_mut();
+        let ok = sift_rs_colb_scan_report_fmt(
             cur_mcxt(),
             natts,
             SIFT_SCAN_KINDS,
@@ -506,32 +501,31 @@ pub(super) unsafe fn colb_scan_report(
             &mut nlz4,
             &mut nkept,
             &mut detail,
-        )
-    };
-    if !ok {
-        return Ok(());
-    }
-    let rm = unsafe { rel_meta_info(index)? };
-    let inm = unsafe { CStr::from_ptr(rm.name) }.to_str().unwrap_or("");
-    let det = if detail.is_null() {
-        ""
-    } else {
-        unsafe { CStr::from_ptr(detail) }.to_str().unwrap_or("")
-    };
-    let tot = nlz4 + nkept;
-    let pl = if tot == 1 { "" } else { "s" };
-    let msg = format!(
-        "sift_col index \"{inm}\": compression = 'auto' takes lz4 for {nlz4} and keeps zstd for {nkept} of the {tot} text column{pl}: {det}"
-    );
-    let cm = crate::root::pg_callbacks::cstr_of(&msg);
-
-    // SAFETY: logs DEBUG1 message.
-    {
-        {
-            let _ = unsafe { pg::build_log(false, cm.as_ptr().cast_mut().cast()) };
+        );
+        if !ok {
+            return Ok(());
         }
-    };
-    Ok(())
+        let rm = rel_meta_info(index)?;
+        let inm = CStr::from_ptr(rm.name).to_str().unwrap_or("");
+        let det = if detail.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(detail).to_str().unwrap_or("")
+        };
+        let tot = nlz4 + nkept;
+        let pl = if tot == 1 { "" } else { "s" };
+        let msg = format!(
+            "sift_col index \"{inm}\": compression = 'auto' takes lz4 for {nlz4} and keeps zstd for {nkept} of the {tot} text column{pl}: {det}"
+        );
+        let cm = crate::root::pg_callbacks::cstr_of(&msg);
+
+        {
+            {
+                let _ = pg::build_log(false, cm.as_ptr().cast_mut().cast());
+            }
+        };
+        Ok(())
+    }
 }
 
 /// C->Rust callback router for `f1_pg_index_scan.c` (infallible callbacks).
@@ -587,9 +581,9 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = (|| -> Result<u64, SiftError> {
-        // SAFETY: dispatches by trampoline id registered in `f1_pg_index_scan.c`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let res = (|| -> Result<u64, SiftError> {
             match id {
                 1 => adjust_indexes_impl(a.cast(), b.cast()).map(|_| 0),
                 3 => build_cb_impl(a, b.cast(), c.cast(), d.cast()).map(|_| 0),
@@ -619,17 +613,14 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
                 }
                 _ => Ok(0),
             }
-        }
-    })();
-    match res {
-        Ok(v) => {
-            if !out.is_null() {
-                // SAFETY: `out` is writable.
-                unsafe { *out = v };
+        })();
+        match res {
+            Ok(v) => {
+                sift_pg_base::guard::write_opt(out, v);
+                SiftStatus::Ok
             }
-            SiftStatus::Ok
+            Err(e) => status_from_res(Err(e), err),
         }
-        Err(e) => status_from_res(Err(e), err),
     }
 }
 

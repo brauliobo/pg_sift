@@ -276,8 +276,7 @@ fn rec_fits(cap: u32, flags: u8, cols: &[CSiftColDeltaCol]) -> u32 {
 /// # Safety
 /// `in_` must point to a valid `CSiftColDeltaPolicyIn`.
 pub unsafe extern "C" fn sift_col_delta_admit(in_: *const CSiftColDeltaPolicyIn) -> c_int {
-    // SAFETY: non-throwing C helper reading bool GUC/flag.
-    if !unsafe { sift_r3_col_delta_enabled() } {
+    if !sift_r3_col_delta_enabled() {
         return SIFT_CD_DISABLED;
     }
     // SAFETY: caller passes a valid `CSiftColDeltaPolicyIn` pointer.
@@ -340,97 +339,93 @@ pub unsafe extern "C" fn sift_col_delta_encode(
     cols: *const CSiftColDeltaCol,
     ncols: c_int,
 ) -> u32 {
-    let col_slice = if ncols <= 0 || cols.is_null() {
-        &[]
-    } else {
-        // SAFETY: caller passes `ncols` valid `CSiftColDeltaCol` entries.
-        unsafe { slice::from_raw_parts(cols, ncols as usize) }
-    };
-    let rec_bytes = rec_fits(cap, flags, col_slice);
-    if rec_bytes == 0 {
-        return 0;
-    }
-    // SAFETY: `t` is valid; `dst` has at least `rec_bytes <= cap` writable bytes.
-    // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-    let (target, buf) = unsafe { (&*t, slice::from_raw_parts_mut(dst, rec_bytes as usize)) };
-    buf.fill(0);
-    let h = SiftColDeltaEntryHdr {
-        part_gen: target.part_gen,
-        granule_id: target.granule_id,
-        tid_blk: (target.tid >> 16) as u32,
-        tid_off: (target.tid & 0xFFFF) as u16,
-        row_ordinal: target.row_ordinal,
-        rec_bytes: rec_bytes as u16,
-        ncols: ncols as u8,
-        flags,
-        xmin,
-        cid,
-    };
-    // SAFETY: `SiftColDeltaEntryHdr` is `#[repr(C)]` POD of 32 bytes.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let col_slice = if ncols <= 0 || cols.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(cols, ncols as usize)
+        };
+        let rec_bytes = rec_fits(cap, flags, col_slice);
+        if rec_bytes == 0 {
+            return 0;
+        }
+        let (target, buf) = (&*t, slice::from_raw_parts_mut(dst, rec_bytes as usize));
+        buf.fill(0);
+        let h = SiftColDeltaEntryHdr {
+            part_gen: target.part_gen,
+            granule_id: target.granule_id,
+            tid_blk: (target.tid >> 16) as u32,
+            tid_off: (target.tid & 0xFFFF) as u16,
+            row_ordinal: target.row_ordinal,
+            rec_bytes: rec_bytes as u16,
+            ncols: ncols as u8,
+            flags,
+            xmin,
+            cid,
+        };
+
         ptr::copy_nonoverlapping(
             (&raw const h).cast::<u8>(),
             buf.as_mut_ptr(),
             size_of::<SiftColDeltaEntryHdr>(),
         );
-    }
-    let mut pos = size_of::<SiftColDeltaEntryHdr>();
-    for c in col_slice {
-        let tag = if (flags & SIFT_CDENT_FLAG_TAG_BYTE) != 0 {
-            c.cell.tag
-        } else {
-            0
-        };
-        let cflags = pack_col_flags(c.cell.isnull, c.kind)
-            | if tag != 0 { SIFT_CDCOL_HAS_TAG } else { 0 }
-            | if c.key_absent {
-                SIFT_CDCOL_KEY_ABSENT
-            } else {
-                0
-            }
-            | if c.group_replace {
-                SIFT_CDCOL_GROUP_REPLACE
+
+        let mut pos = size_of::<SiftColDeltaEntryHdr>();
+        for c in col_slice {
+            let tag = if (flags & SIFT_CDENT_FLAG_TAG_BYTE) != 0 {
+                c.cell.tag
             } else {
                 0
             };
-        let ch = CSiftColDeltaColHdr {
-            attnum: c.attnum,
-            flags: cflags,
-            pad: tag,
-        };
-        // SAFETY: `pos + 4 <= rec_bytes` because `rec_fits` checked exact size.
-        unsafe {
+            let cflags = pack_col_flags(c.cell.isnull, c.kind)
+                | if tag != 0 { SIFT_CDCOL_HAS_TAG } else { 0 }
+                | if c.key_absent {
+                    SIFT_CDCOL_KEY_ABSENT
+                } else {
+                    0
+                }
+                | if c.group_replace {
+                    SIFT_CDCOL_GROUP_REPLACE
+                } else {
+                    0
+                };
+            let ch = CSiftColDeltaColHdr {
+                attnum: c.attnum,
+                flags: cflags,
+                pad: tag,
+            };
+
             ptr::copy_nonoverlapping(
                 (&raw const ch).cast::<u8>(),
                 buf.as_mut_ptr().add(pos),
                 size_of::<CSiftColDeltaColHdr>(),
             );
-        }
-        pos += size_of::<CSiftColDeltaColHdr>();
-        if !c.cell.isnull {
-            if c.kind == SIFT_CELL_INT {
-                put_varint(zigzag(c.cell.i), buf, &mut pos);
-            } else if c.kind == SIFT_CELL_F8 {
-                buf[pos..pos + 8].copy_from_slice(&c.cell.f.to_ne_bytes());
-                pos += 8;
-            } else {
-                let slen = c.cell.slen as usize;
-                put_varint(slen as u64, buf, &mut pos);
-                if slen > 0 {
-                    // SAFETY: `c.cell.s` has `slen` readable bytes; `pos + slen <= rec_bytes`.
-                    unsafe {
+
+            pos += size_of::<CSiftColDeltaColHdr>();
+            if !c.cell.isnull {
+                if c.kind == SIFT_CELL_INT {
+                    put_varint(zigzag(c.cell.i), buf, &mut pos);
+                } else if c.kind == SIFT_CELL_F8 {
+                    buf[pos..pos + 8].copy_from_slice(&c.cell.f.to_ne_bytes());
+                    pos += 8;
+                } else {
+                    let slen = c.cell.slen as usize;
+                    put_varint(slen as u64, buf, &mut pos);
+                    if slen > 0 {
                         ptr::copy_nonoverlapping(
                             c.cell.s.cast::<u8>(),
                             buf.as_mut_ptr().add(pos),
                             slen,
                         );
+
+                        pos += slen;
                     }
-                    pos += slen;
                 }
             }
         }
+        rec_bytes
     }
-    rec_bytes
 }
 
 /// Direct C-ABI export replacing `sift_col_delta_decode_col`.
@@ -443,88 +438,79 @@ pub unsafe extern "C" fn sift_col_delta_decode_col(
     end: *const u8,
     out: *mut CSiftColDeltaPatch,
 ) -> *const u8 {
-    // SAFETY: caller provides valid `[p, end)` range.
-    let avail = unsafe { end.offset_from(p) };
-    if avail < size_of::<CSiftColDeltaColHdr>() as isize {
-        return ptr::null();
-    }
-    let mut ch = CSiftColDeltaColHdr {
-        attnum: 0,
-        flags: 0,
-        pad: 0,
-    };
-    // SAFETY: `avail >= 4`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let avail = end.offset_from(p);
+        if avail < size_of::<CSiftColDeltaColHdr>() as isize {
+            return ptr::null();
+        }
+        let mut ch = CSiftColDeltaColHdr {
+            attnum: 0,
+            flags: 0,
+            pad: 0,
+        };
+
         ptr::copy_nonoverlapping(
             p,
             (&raw mut ch).cast::<u8>(),
             size_of::<CSiftColDeltaColHdr>(),
         );
         p = p.add(size_of::<CSiftColDeltaColHdr>());
-    }
-    let kind = col_kind(ch.flags);
-    if ch.attnum < 0
-        || (ch.pad != 0) != ((ch.flags & SIFT_CDCOL_HAS_TAG) != 0)
-        || (ch.flags & !SIFT_CDCOL_FLAGS_KNOWN) != 0
-        || (kind != SIFT_CELL_INT && kind != SIFT_CELL_STR && kind != SIFT_CELL_F8)
-        || ((ch.flags & SIFT_CDCOL_KEY_ABSENT) != 0 && (ch.flags & SIFT_CDCOL_IS_NULL) == 0)
-        || ch.pad == SIFT_COLTAG_WIDE_BLOB
-    {
-        return ptr::null();
-    }
-    let mut patch = CSiftColDeltaPatch {
-        row_ordinal: 0,
-        attnum: ch.attnum,
-        flags: ch.flags,
-        tag: ch.pad,
-        vlen: 0,
-        val_bits: 0,
-    };
-    if (ch.flags & SIFT_CDCOL_IS_NULL) != 0 {
-        // SAFETY: `out` is writable.
-        unsafe { *out = patch };
-        return p;
-    }
-    if kind == SIFT_CELL_INT {
-        // SAFETY: `[p, end)` is valid.
-        let Some((next, x)) = (unsafe { get_varint64_n(p, end) }) else {
-            return ptr::null();
-        };
-        patch.val_bits = unzigzag(x) as u64;
-        // SAFETY: `out` is writable.
-        unsafe { *out = patch };
-        return next;
-    }
-    if kind == SIFT_CELL_F8 {
-        // SAFETY: `[p, end)` is valid.
-        if unsafe { end.offset_from(p) } < 8 {
+
+        let kind = col_kind(ch.flags);
+        if ch.attnum < 0
+            || (ch.pad != 0) != ((ch.flags & SIFT_CDCOL_HAS_TAG) != 0)
+            || (ch.flags & !SIFT_CDCOL_FLAGS_KNOWN) != 0
+            || (kind != SIFT_CELL_INT && kind != SIFT_CELL_STR && kind != SIFT_CELL_F8)
+            || ((ch.flags & SIFT_CDCOL_KEY_ABSENT) != 0 && (ch.flags & SIFT_CDCOL_IS_NULL) == 0)
+            || ch.pad == SIFT_COLTAG_WIDE_BLOB
+        {
             return ptr::null();
         }
-        let mut bits = [0u8; 8];
-        // SAFETY: at least 8 bytes remain in `[p, end)`.
-        unsafe {
+        let mut patch = CSiftColDeltaPatch {
+            row_ordinal: 0,
+            attnum: ch.attnum,
+            flags: ch.flags,
+            tag: ch.pad,
+            vlen: 0,
+            val_bits: 0,
+        };
+        if (ch.flags & SIFT_CDCOL_IS_NULL) != 0 {
+            *out = patch;
+            return p;
+        }
+        if kind == SIFT_CELL_INT {
+            let Some((next, x)) = get_varint64_n(p, end) else {
+                return ptr::null();
+            };
+            patch.val_bits = unzigzag(x) as u64;
+            *out = patch;
+            return next;
+        }
+        if kind == SIFT_CELL_F8 {
+            if end.offset_from(p) < 8 {
+                return ptr::null();
+            }
+            let mut bits = [0u8; 8];
+
             ptr::copy_nonoverlapping(p, bits.as_mut_ptr(), 8);
             p = p.add(8);
+
+            patch.val_bits = u64::from_ne_bytes(bits);
+            *out = patch;
+            return p;
         }
-        patch.val_bits = u64::from_ne_bytes(bits);
-        // SAFETY: `out` is writable.
-        unsafe { *out = patch };
-        return p;
+        let Some((next, x)) = get_varint32_n(p, end) else {
+            return ptr::null();
+        };
+        if x as usize > SIFT_COL_DELTA_MAX_PAYLOAD || (end.offset_from(next) as u64) < x {
+            return ptr::null();
+        }
+        patch.vlen = x as u16;
+        patch.val_bits = next as usize as u64;
+        *out = patch;
+        next.add(x as usize)
     }
-    // SAFETY: `[p, end)` is valid.
-    let Some((next, x)) = (unsafe { get_varint32_n(p, end) }) else {
-        return ptr::null();
-    };
-    // SAFETY: `next <= end`.
-    if x as usize > SIFT_COL_DELTA_MAX_PAYLOAD || (unsafe { end.offset_from(next) } as u64) < x {
-        return ptr::null();
-    }
-    patch.vlen = x as u16;
-    patch.val_bits = next as usize as u64;
-    // SAFETY: `out` is writable.
-    unsafe { *out = patch };
-    // SAFETY: `x <= end - next`.
-    unsafe { next.add(x as usize) }
 }
 
 #[inline]
@@ -587,95 +573,89 @@ pub(super) unsafe fn record_check(
     avail: u32,
     summary: *mut CSiftColDeltaBatch,
 ) -> *const c_char {
-    if (avail as usize) < size_of::<SiftColDeltaEntryHdr>() {
-        return c"a record is shorter than its header".as_ptr();
-    }
-    let mut h = SiftColDeltaEntryHdr::default();
-    // SAFETY: `avail >= 32`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if (avail as usize) < size_of::<SiftColDeltaEntryHdr>() {
+            return c"a record is shorter than its header".as_ptr();
+        }
+        let mut h = SiftColDeltaEntryHdr::default();
+
         ptr::copy_nonoverlapping(
             rec,
             (&raw mut h).cast::<u8>(),
             size_of::<SiftColDeltaEntryHdr>(),
         );
-    }
-    if (h.rec_bytes as usize) < size_of::<SiftColDeltaEntryHdr>()
-        || (h.rec_bytes as usize) > SIFT_COL_DELTA_MAX_REC_BYTES
-        || !h.rec_bytes.is_multiple_of(8)
-    {
-        return c"a record has a size the format does not allow".as_ptr();
-    }
-    if u32::from(h.rec_bytes) > avail {
-        return c"a record runs past the bytes of its page".as_ptr();
-    }
-    if (h.flags & SIFT_CDENT_FLAG_BATCH) != 0 {
-        // SAFETY: `rec` has `avail` readable bytes.
-        return unsafe { check_batch(rec, avail, &h, summary) };
-    }
-    let max_cols = if (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0 {
-        SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR
-    } else {
-        SIFT_COL_DELTA_MAX_COLS_PER_REC
-    };
-    if (h.flags & !SIFT_CDENT_KNOWN) != 0
-        || (h.ncols as usize) > max_cols
-        || ((h.flags & SIFT_CDENT_FLAG_NOOP) != 0) != (h.ncols == 0)
-    {
-        return c"a record has flags or a column count the format does not allow".as_ptr();
-    }
-    if i64::from(h.row_ordinal) >= SIFT_COL_DELTA_MAX_ROW_ORDINAL || h.tid_off == 0 {
-        return c"a record names a row the format does not have".as_ptr();
-    }
-    if !summary.is_null() {
-        // SAFETY: `summary` is non-null writable.
-        bloom_of_hdr(unsafe { &mut *summary }, &h);
-    }
-    let leaf_addr = (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0;
-    // SAFETY: `rec_bytes <= avail`.
-    let mut p = unsafe { rec.add(size_of::<SiftColDeltaEntryHdr>()) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let end = unsafe { rec.add(h.rec_bytes as usize) };
-    let mut prev: i16 = -1;
-    for _ in 0..h.ncols {
-        let mut col = CSiftColDeltaPatch::default();
-        // SAFETY: `[p, end)` is within the record.
-        p = unsafe { sift_col_delta_decode_col(p, end, &mut col) };
-        if p.is_null() {
-            return c"a column of a record is not one of the format".as_ptr();
-        }
-        let kind = col_kind(col.flags);
-        if (col.attnum == SIFT_CD_ATT_TID_REMAP
-            && (!leaf_addr || kind != SIFT_CELL_INT || (col.flags & SIFT_CDCOL_IS_NULL) != 0))
-            || ((col.flags & SIFT_CDCOL_HAS_TAG) != 0 && (h.flags & SIFT_CDENT_FLAG_TAG_BYTE) == 0)
-            || (((col.flags & (SIFT_CDCOL_KEY_ABSENT | SIFT_CDCOL_GROUP_REPLACE)) != 0)
-                && !leaf_addr)
-            || ((col.flags & SIFT_CDCOL_GROUP_REPLACE) != 0
-                && (kind != SIFT_CELL_STR || (col.flags & SIFT_CDCOL_IS_NULL) != 0))
+
+        if (h.rec_bytes as usize) < size_of::<SiftColDeltaEntryHdr>()
+            || (h.rec_bytes as usize) > SIFT_COL_DELTA_MAX_REC_BYTES
+            || !h.rec_bytes.is_multiple_of(8)
         {
-            return c"a column of a record is of a kind its flags do not allow".as_ptr();
+            return c"a record has a size the format does not allow".as_ptr();
         }
-        if col.attnum <= prev {
-            return c"the columns of a record are not in ascending order of attribute".as_ptr();
+        if u32::from(h.rec_bytes) > avail {
+            return c"a record runs past the bytes of its page".as_ptr();
+        }
+        if (h.flags & SIFT_CDENT_FLAG_BATCH) != 0 {
+            return check_batch(rec, avail, &h, summary);
+        }
+        let max_cols = if (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0 {
+            SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR
+        } else {
+            SIFT_COL_DELTA_MAX_COLS_PER_REC
+        };
+        if (h.flags & !SIFT_CDENT_KNOWN) != 0
+            || (h.ncols as usize) > max_cols
+            || ((h.flags & SIFT_CDENT_FLAG_NOOP) != 0) != (h.ncols == 0)
+        {
+            return c"a record has flags or a column count the format does not allow".as_ptr();
+        }
+        if i64::from(h.row_ordinal) >= SIFT_COL_DELTA_MAX_ROW_ORDINAL || h.tid_off == 0 {
+            return c"a record names a row the format does not have".as_ptr();
         }
         if !summary.is_null() {
-            // SAFETY: `summary` is non-null writable.
-            bloom_of_col(unsafe { &mut *summary }, &col);
+            bloom_of_hdr(&mut *summary, &h);
         }
-        prev = col.attnum;
-    }
-    // SAFETY: `p <= end`.
-    if unsafe { end.offset_from(p) } >= 8 {
-        return c"a record has bytes past its columns".as_ptr();
-    }
-    while p < end {
-        // SAFETY: `p < end`.
-        if unsafe { *p } != 0 {
-            return c"the padding of a record is not zero".as_ptr();
+        let leaf_addr = (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0;
+        let mut p = rec.add(size_of::<SiftColDeltaEntryHdr>());
+        let end = rec.add(h.rec_bytes as usize);
+        let mut prev: i16 = -1;
+        for _ in 0..h.ncols {
+            let mut col = CSiftColDeltaPatch::default();
+            p = sift_col_delta_decode_col(p, end, &mut col);
+            if p.is_null() {
+                return c"a column of a record is not one of the format".as_ptr();
+            }
+            let kind = col_kind(col.flags);
+            if (col.attnum == SIFT_CD_ATT_TID_REMAP
+                && (!leaf_addr || kind != SIFT_CELL_INT || (col.flags & SIFT_CDCOL_IS_NULL) != 0))
+                || ((col.flags & SIFT_CDCOL_HAS_TAG) != 0
+                    && (h.flags & SIFT_CDENT_FLAG_TAG_BYTE) == 0)
+                || (((col.flags & (SIFT_CDCOL_KEY_ABSENT | SIFT_CDCOL_GROUP_REPLACE)) != 0)
+                    && !leaf_addr)
+                || ((col.flags & SIFT_CDCOL_GROUP_REPLACE) != 0
+                    && (kind != SIFT_CELL_STR || (col.flags & SIFT_CDCOL_IS_NULL) != 0))
+            {
+                return c"a column of a record is of a kind its flags do not allow".as_ptr();
+            }
+            if col.attnum <= prev {
+                return c"the columns of a record are not in ascending order of attribute".as_ptr();
+            }
+            if !summary.is_null() {
+                bloom_of_col(&mut *summary, &col);
+            }
+            prev = col.attnum;
         }
-        // SAFETY: advancing within `[p, end)`.
-        p = unsafe { p.add(1) };
+        if end.offset_from(p) >= 8 {
+            return c"a record has bytes past its columns".as_ptr();
+        }
+        while p < end {
+            if *p != 0 {
+                return c"the padding of a record is not zero".as_ptr();
+            }
+            p = p.add(1);
+        }
+        ptr::null()
     }
-    ptr::null()
 }
 
 /// Direct C-ABI export replacing `sift_col_delta_rec_check`.
@@ -693,33 +673,31 @@ pub(super) unsafe fn bloom_of_record(
     h: &SiftColDeltaEntryHdr,
     rec: *const u8,
 ) -> Result<(), SiftError> {
-    if (h.flags & SIFT_CDENT_FLAG_BATCH) != 0 {
-        // SAFETY: `rec` holds a validated record of `h.rec_bytes` bytes.
-        let why = unsafe { check_batch(rec, u32::from(h.rec_bytes), h, b) };
-        if !why.is_null() {
-            // SAFETY: `why` is a static C string.
-            let msg = unsafe { core::ffi::CStr::from_ptr(why) }.to_string_lossy();
-            return Err(internal_err(format!("invalid column delta batch: {msg}")));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if (h.flags & SIFT_CDENT_FLAG_BATCH) != 0 {
+            let why = check_batch(rec, u32::from(h.rec_bytes), h, b);
+            if !why.is_null() {
+                let msg = core::ffi::CStr::from_ptr(why).to_string_lossy();
+                return Err(internal_err(format!("invalid column delta batch: {msg}")));
+            }
+            return Ok(());
         }
-        return Ok(());
-    }
-    bloom_of_hdr(b, h);
-    // SAFETY: `rec` holds `h.rec_bytes` readable bytes.
-    let mut p = unsafe { rec.add(size_of::<SiftColDeltaEntryHdr>()) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let end = unsafe { rec.add(h.rec_bytes as usize) };
-    for _ in 0..h.ncols {
-        let mut col = CSiftColDeltaPatch::default();
-        // SAFETY: `[p, end)` is within the record.
-        p = unsafe { sift_col_delta_decode_col(p, end, &mut col) };
-        if p.is_null() {
-            return Err(internal_err(
-                "a column delta record was added to a batch before it was checked",
-            ));
+        bloom_of_hdr(b, h);
+        let mut p = rec.add(size_of::<SiftColDeltaEntryHdr>());
+        let end = rec.add(h.rec_bytes as usize);
+        for _ in 0..h.ncols {
+            let mut col = CSiftColDeltaPatch::default();
+            p = sift_col_delta_decode_col(p, end, &mut col);
+            if p.is_null() {
+                return Err(internal_err(
+                    "a column delta record was added to a batch before it was checked",
+                ));
+            }
+            bloom_of_col(b, &col);
         }
-        bloom_of_col(b, &col);
+        Ok(())
     }
-    Ok(())
 }
 
 #[inline]
@@ -736,15 +714,14 @@ pub(super) unsafe fn batch_note_record(
     rec: *const u8,
     h: &SiftColDeltaEntryHdr,
 ) -> Result<(), SiftError> {
-    b.nbytes = b.nbytes.wrapping_add(u32::from(h.rec_bytes));
-    // SAFETY: `rec` is a valid column delta record.
-    b.nentries = b
-        .nentries
-        .wrapping_add(unsafe { sift_col_delta_rec_rows(rec) } as u16);
-    // SAFETY: `rec` has `h.rec_bytes` readable bytes.
-    unsafe { bloom_of_record(b, h, rec)? };
-    widen_xids(&mut b.min_xid, &mut b.max_xid, xid_fxid_at(next, h.xmin));
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        b.nbytes = b.nbytes.wrapping_add(u32::from(h.rec_bytes));
+        b.nentries = b.nentries.wrapping_add(sift_col_delta_rec_rows(rec) as u16);
+        bloom_of_record(b, h, rec)?;
+        widen_xids(&mut b.min_xid, &mut b.max_xid, xid_fxid_at(next, h.xmin));
+        Ok(())
+    }
 }
 
 #[inline]
@@ -767,38 +744,36 @@ pub(super) const fn empty_batch() -> CSiftColDeltaBatch {
     }
 }
 
-pub(super) unsafe fn batch_slice(
+pub(super) fn batch_slice(
     b: &CSiftColDeltaBatch,
     mut off: u32,
     room: u32,
     next: u64,
 ) -> Result<CSiftColDeltaBatch, SiftError> {
-    let mut part = empty_batch();
-    // SAFETY: `off <= b.nbytes` within `b.bytes`.
-    part.bytes = if b.bytes.is_null() {
-        ptr::null_mut()
-    } else {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { b.bytes.add(off as usize) }
-    };
-    while off < b.nbytes {
-        let mut h = SiftColDeltaEntryHdr::default();
-        // SAFETY: `b.bytes + off` holds a valid record.
-        let rec = unsafe { b.bytes.add(off as usize) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut part = empty_batch();
+        part.bytes = if b.bytes.is_null() {
+            ptr::null_mut()
+        } else {
+            b.bytes.add(off as usize)
+        };
+        while off < b.nbytes {
+            let mut h = SiftColDeltaEntryHdr::default();
+            let rec = b.bytes.add(off as usize);
+
             ptr::copy_nonoverlapping(
                 rec,
                 (&raw mut h).cast::<u8>(),
                 size_of::<SiftColDeltaEntryHdr>(),
             );
+
+            if part.nbytes + u32::from(h.rec_bytes) > room {
+                break;
+            }
+            batch_note_record(&mut part, next, rec, &h)?;
+            off += u32::from(h.rec_bytes);
         }
-        if part.nbytes + u32::from(h.rec_bytes) > room {
-            break;
-        }
-        // SAFETY: `rec` is valid within `b.bytes`.
-        unsafe { batch_note_record(&mut part, next, rec, &h)? };
-        off += u32::from(h.rec_bytes);
+        Ok(part)
     }
-    Ok(part)
 }

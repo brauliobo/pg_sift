@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) unsafe fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError> {
+pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError> {
     // SAFETY: `cur` is a valid opened `StageSliceCursor`.
     unsafe {
         if !cur.streaming && cur.chunk_idx >= cur.nchunks {
@@ -338,7 +338,7 @@ pub(crate) unsafe fn stage_cursor_close_impl(
     }
 }
 
-pub(super) unsafe fn cursor_cmp_col(
+pub(super) fn cursor_cmp_col(
     a: &CStageSliceCursor,
     ra: usize,
     b: &CStageSliceCursor,
@@ -394,7 +394,7 @@ pub(super) unsafe fn cursor_cmp_col(
     }
 }
 
-pub(super) unsafe fn col_view_cell(cv: &CStageColView, kind: c_int, idx: usize) -> CCell {
+pub(super) fn col_view_cell(cv: &CStageColView, kind: c_int, idx: usize) -> CCell {
     // SAFETY: `idx` is in bounds for `cv`.
     unsafe {
         let mut cell = CCell {

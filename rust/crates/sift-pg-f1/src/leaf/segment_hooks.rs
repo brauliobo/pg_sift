@@ -45,30 +45,30 @@ pub(crate) unsafe fn sift_r3_f1bm_colz_decompress(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if !sift_colz_available(c_int::from(alg)) {
-        let name = if what.is_null() {
-            "segment"
-        } else {
-            // SAFETY: caller provides C string.
-            unsafe { core::ffi::CStr::from_ptr(what) }
-                .to_str()
-                .unwrap_or("segment")
-        };
-        let msg = format!("codec {alg} unavailable for {name}");
-        let bytes = msg.as_bytes();
-        let n = bytes.len().min(255);
-        // SAFETY: populates `SiftErrBuf` message.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !sift_colz_available(c_int::from(alg)) {
+            let name = if what.is_null() {
+                "segment"
+            } else {
+                core::ffi::CStr::from_ptr(what)
+                    .to_str()
+                    .unwrap_or("segment")
+            };
+            let msg = format!("codec {alg} unavailable for {name}");
+            let bytes = msg.as_bytes();
+            let n = bytes.len().min(255);
+
             (*err).status = SiftStatus::ErrUnsupported as u32;
             (*err).msg_len = n as u32;
             ptr::copy_nonoverlapping(bytes.as_ptr(), (*err).msg.as_mut_ptr(), n);
             (*err).msg[n] = 0;
+
+            return SiftStatus::ErrUnsupported;
         }
-        return SiftStatus::ErrUnsupported;
+        *ok_out = sift_colz_decompress(c_int::from(alg), src.cast(), slen, dst.cast(), dlen);
+        SiftStatus::Ok
     }
-    // SAFETY: direct Rust `sift_colz_decompress`.
-    unsafe { *ok_out = sift_colz_decompress(c_int::from(alg), src.cast(), slen, dst.cast(), dlen) };
-    SiftStatus::Ok
 }
 
 #[inline]
@@ -152,18 +152,17 @@ pub(crate) unsafe fn sift_r3_colk_zone_set(
     };
 }
 
-pub(crate) unsafe fn sift_r3_make_stringinfo() -> Result<*mut StringInfoDataC, sift_host::SiftError>
-{
+pub(crate) fn sift_r3_make_stringinfo() -> Result<*mut StringInfoDataC, sift_host::SiftError> {
     let c = unsafe { pg::make_string_info() }?;
     Ok(c as *mut StringInfoDataC)
 }
 
-pub(crate) unsafe fn sift_r3_unit_cache_init() -> Result<*mut HostMemCtx, sift_host::SiftError> {
+pub(crate) fn sift_r3_unit_cache_init() -> Result<*mut HostMemCtx, sift_host::SiftError> {
     let c = unsafe { pg::unit_cache_create() }?;
     Ok(c as *mut HostMemCtx)
 }
 
-pub(crate) unsafe fn sift_r3_dead_cache_init() -> Result<*mut HostMemCtx, sift_host::SiftError> {
+pub(crate) fn sift_r3_dead_cache_init() -> Result<*mut HostMemCtx, sift_host::SiftError> {
     let c = unsafe { pg::dead_cache_create() }?;
     Ok(c as *mut HostMemCtx)
 }
@@ -175,15 +174,15 @@ pub(crate) unsafe fn sift_r3_dead_entry_alloc(
     buf_out: *mut *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe { pg::raw::dead_entry_create(parent.cast(), u64::from(n), err) };
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointers.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (st, c) = pg::raw::dead_entry_create(parent.cast(), u64::from(n), err);
+        if st == SiftStatus::Ok {
             *cx_out = c.0 as usize as *mut HostMemCtx;
             *buf_out = c.1.cast();
         }
+        st
     }
-    st
 }
 
 pub(crate) unsafe fn sift_r3_live_ndead(
@@ -194,7 +193,7 @@ pub(crate) unsafe fn sift_r3_live_ndead(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_work_mem_kb() -> u64 {
+pub(crate) fn sift_r3_work_mem_kb() -> u64 {
     // SAFETY: reads PG global `work_mem`.
     unsafe { work_mem as u64 }
 }
@@ -282,45 +281,44 @@ pub(crate) unsafe fn sift_r3_probe_check_heap(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use sift_abi::{col, pg as oid};
-    let ty = match col_type {
-        col::SIFT_COLT_INT2 => oid::INT2OID,
-        col::SIFT_COLT_INT4 => oid::INT4OID,
-        col::SIFT_COLT_INT8 => oid::INT8OID,
-        col::SIFT_COLT_DATE => oid::DATEOID,
-        col::SIFT_COLT_TIMESTAMP => oid::TIMESTAMPOID,
-        col::SIFT_COLT_TIMESTAMPTZ => oid::TIMESTAMPTZOID,
-        _ => 0,
-    };
-    // SAFETY: initialize outputs.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        use sift_abi::{col, pg as oid};
+        let ty = match col_type {
+            col::SIFT_COLT_INT2 => oid::INT2OID,
+            col::SIFT_COLT_INT4 => oid::INT4OID,
+            col::SIFT_COLT_INT8 => oid::INT8OID,
+            col::SIFT_COLT_DATE => oid::DATEOID,
+            col::SIFT_COLT_TIMESTAMP => oid::TIMESTAMPOID,
+            col::SIFT_COLT_TIMESTAMPTZ => oid::TIMESTAMPTZOID,
+            _ => 0,
+        };
+
         *hatt_out = 0;
         *hrel_out = 0;
         *ok_out = false;
-    }
-    if attno < 1 || ty == 0 {
-        return SiftStatus::Ok;
-    }
-    let (_, qi) = unsafe { crate::leaf::helpers::index_attribute(index, i64::from(attno - 1)) };
-    let indnatts = qi.6 as i16;
-    let hatt = qi.1 as i16;
-    let hrel = qi.5 as u32;
-    if attno > indnatts || hatt <= 0 {
-        return SiftStatus::Ok;
-    }
-    *hatt_out = hatt;
-    *hrel_out = hrel;
-    let c =
-        crate::pg_value!(unsafe { pg::raw::relation_get(u64::from(hrel), i64::from(hatt), err) });
-    if !c.1.is_null() {
-        let ok = c.2 && i64::from(hatt) <= c.3 && c.4 && c.5 == u64::from(ty);
-        // SAFETY: valid out pointer.
-        unsafe { *ok_out = ok };
 
-        // SAFETY: close opened heap relation.
-        return unsafe { pg::raw::relation_close(c.1.cast(), err).0 };
+        if attno < 1 || ty == 0 {
+            return SiftStatus::Ok;
+        }
+        let (_, qi) = crate::leaf::helpers::index_attribute(index, i64::from(attno - 1));
+        let indnatts = qi.6 as i16;
+        let hatt = qi.1 as i16;
+        let hrel = qi.5 as u32;
+        if attno > indnatts || hatt <= 0 {
+            return SiftStatus::Ok;
+        }
+        *hatt_out = hatt;
+        *hrel_out = hrel;
+        let c = crate::pg_value!(pg::raw::relation_get(u64::from(hrel), i64::from(hatt), err));
+        if !c.1.is_null() {
+            let ok = c.2 && i64::from(hatt) <= c.3 && c.4 && c.5 == u64::from(ty);
+            *ok_out = ok;
+
+            return pg::raw::relation_close(c.1.cast(), err).0;
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_r3_probe_open_rel(
@@ -329,15 +327,15 @@ pub(crate) unsafe fn sift_r3_probe_open_rel(
     nblocks_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe { pg::raw::relation_get(u64::from(hrel), 0, err) };
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointers.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (st, c) = pg::raw::relation_get(u64::from(hrel), 0, err);
+        if st == SiftStatus::Ok {
             *rel_out = c.1.cast();
             *nblocks_out = c.0 as u32;
         }
+        st
     }
-    st
 }
 
 pub(crate) unsafe fn sift_r3_probe_close_rel(
@@ -358,8 +356,9 @@ pub(crate) unsafe fn sift_r3_probe_read_key(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe {
-        pg::raw::read_buffer(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (st, c) = pg::raw::read_buffer(
             rel.cast(),
             u64::from(off),
             u64::from(blk),
@@ -367,18 +366,15 @@ pub(crate) unsafe fn sift_r3_probe_read_key(
             wide,
             two,
             err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointers.
-        unsafe {
+        );
+        if st == SiftStatus::Ok {
             *ok_out = c.0 != 0;
             if *ok_out {
                 *key_out = c.1;
             }
         }
+        st
     }
-    st
 }
 
 pub(crate) unsafe fn sift_r3_sr_get_copy(
@@ -388,26 +384,25 @@ pub(crate) unsafe fn sift_r3_sr_get_copy(
     dst: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut p = dst;
-    let mut rem = len;
-    let sr = unsafe { (&raw mut (*seg).sr).cast() };
-    while rem > 0 {
-        let n = rem.min(SIFT_PAGE_PAYLOAD * 8);
-        let mut src = ptr::null();
-        // SAFETY: direct Rust `sift_rs_r3_sr_get`.
-        crate::try_status!(unsafe { sift_rs_r3_sr_get(sr, off, n, p.cast(), &mut src, err) });
-        if src != p.cast() {
-            // SAFETY: non-overlapping stream buffer copy.
-            unsafe { ptr::copy_nonoverlapping(src.cast::<u8>(), p, n) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut p = dst;
+        let mut rem = len;
+        let sr = (&raw mut (*seg).sr).cast();
+        while rem > 0 {
+            let n = rem.min(SIFT_PAGE_PAYLOAD * 8);
+            let mut src = ptr::null();
+            crate::try_status!(sift_rs_r3_sr_get(sr, off, n, p.cast(), &mut src, err));
+            if src != p.cast() {
+                ptr::copy_nonoverlapping(src.cast::<u8>(), p, n);
+            }
+            p = p.add(n);
+            off += n as u64;
+            rem -= n;
         }
-        // SAFETY: advance cursor within `[dst, dst + len)`.
-        p = unsafe { p.add(n) };
-        off += n as u64;
-        rem -= n;
+        sift_sr_unlock(sr);
+        SiftStatus::Ok
     }
-    // SAFETY: releases stream reader buffer lock.
-    unsafe { sift_sr_unlock(sr) };
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_r3_sr_init(
@@ -461,18 +456,17 @@ pub(crate) unsafe fn sift_r3_seg_read_header_used(
     out: *mut *mut SiftSegHeaderDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut h = ptr::null_mut();
-    let mut u = 0u32;
-    // SAFETY: direct Rust `seg_read_header_used_rs`.
-    let st = unsafe { seg_read_header_used_rs(index, &*entry.cast(), &mut u, &mut h, err) };
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointers.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut h = ptr::null_mut();
+        let mut u = 0u32;
+        let st = seg_read_header_used_rs(index, &*entry.cast(), &mut u, &mut h, err);
+        if st == SiftStatus::Ok {
             *out = h.cast();
             *used = u;
         }
+        st
     }
-    st
 }
 
 pub(crate) unsafe fn sift_r3_live_init_check(
@@ -523,61 +517,59 @@ pub(crate) unsafe fn sift_r3_live_dirty_scan(
     any_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut buf: i32 = 0;
-    let mut any = false;
-    if !bits_out.is_null() {
-        let nw = (n as usize).div_ceil(64);
-        // SAFETY: caller provides `bits_out` of at least `nw` u64 words.
-        unsafe { ptr::write_bytes(bits_out, 0, nw) };
-    }
-    // SAFETY: reads `seg->sbdir`, `seg->hdr->sb_lo`, `SegPrivC.live`.
-    let (sbdir, sb_lo, live) = unsafe {
-        let s = &*seg;
-        let pv = &*s.priv_ptr;
-        (
-            s.sbdir,
-            (*s.hdr).sb_lo,
-            *(pv.live.as_ptr().cast::<CSiftLiveBridge>()),
-        )
-    };
-    let mut u = first;
-    while u < first + n && (!bits_out.is_null() || !any) {
-        // SAFETY: `u` within unit bounds.
-        let i = unsafe { (*sbdir.add(u as usize)).id - sb_lo };
-        let mut d = !unsafe { sift_r3_dv_bits(seg, u) }.is_null();
-        if !d {
-            let mut byte = 0u8;
-            let st = live_byte_rs(
-                &live,
-                SIFT_LIVE_HDR_BYTES + u64::from(i / 8),
-                &mut buf,
-                &mut byte,
-                err,
-            );
-            if st != SiftStatus::Ok {
-                if buf != 0 {
-                    let mut eb2 = SiftErrBuf::zeroed();
-                    let _ = unsafe { pg::raw::unlock_release_buffer(i64::from(buf), &mut eb2).0 };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut buf: i32 = 0;
+        let mut any = false;
+        if !bits_out.is_null() {
+            let nw = (n as usize).div_ceil(64);
+            ptr::write_bytes(bits_out, 0, nw);
+        }
+        let (sbdir, sb_lo, live) = {
+            let s = &*seg;
+            let pv = &*s.priv_ptr;
+            (
+                s.sbdir,
+                (*s.hdr).sb_lo,
+                *(pv.live.as_ptr().cast::<CSiftLiveBridge>()),
+            )
+        };
+        let mut u = first;
+        while u < first + n && (!bits_out.is_null() || !any) {
+            let i = (*sbdir.add(u as usize)).id - sb_lo;
+            let mut d = !sift_r3_dv_bits(seg, u).is_null();
+            if !d {
+                let mut byte = 0u8;
+                let st = live_byte_rs(
+                    &live,
+                    SIFT_LIVE_HDR_BYTES + u64::from(i / 8),
+                    &mut buf,
+                    &mut byte,
+                    err,
+                );
+                if st != SiftStatus::Ok {
+                    if buf != 0 {
+                        let mut eb2 = SiftErrBuf::zeroed();
+                        let _ = pg::raw::unlock_release_buffer(i64::from(buf), &mut eb2).0;
+                    }
+                    return st;
                 }
-                return st;
+                d = ((byte >> (i % 8)) & 1) != 0;
             }
-            d = ((byte >> (i % 8)) & 1) != 0;
-        }
-        if d {
-            any = true;
-            if !bits_out.is_null() {
-                // SAFETY: `u / 64` within `bits_out`.
-                unsafe { *bits_out.add((u / 64) as usize) |= 1u64 << (u % 64) };
+            if d {
+                any = true;
+                if !bits_out.is_null() {
+                    *bits_out.add((u / 64) as usize) |= 1u64 << (u % 64);
+                }
             }
+            u += 1;
         }
-        u += 1;
+        if buf != 0 {
+            crate::pg_value!(pg::raw::unlock_release_buffer(i64::from(buf), err));
+        }
+        *any_out = any;
+        SiftStatus::Ok
     }
-    if buf != 0 {
-        crate::pg_value!(unsafe { pg::raw::unlock_release_buffer(i64::from(buf), err) });
-    }
-    // SAFETY: valid out pointer.
-    unsafe { *any_out = any };
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_r3_live_bits(

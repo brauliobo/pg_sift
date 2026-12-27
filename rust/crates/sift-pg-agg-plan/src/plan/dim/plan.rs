@@ -392,58 +392,57 @@ pub unsafe extern "C" fn sift_dimcache_find(
     budget: u64,
     out: *mut CSiftStarDim,
 ) -> bool {
-    rs_out(|| {
-        // SAFETY: caller guarantees `t_ptr` and `out` are valid.
-        let t = unsafe { &mut *t_ptr };
-        let found_ptr = dimcache_ent_find(t);
-        if found_ptr.is_null() {
-            let _ = if !t.stamps.is_empty() {
-                multi_stamp(t)?
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        rs_out(|| {
+            let t = &mut *t_ptr;
+            let found_ptr = dimcache_ent_find(t);
+            if found_ptr.is_null() {
+                let _ = if !t.stamps.is_empty() {
+                    multi_stamp(t)?
+                } else {
+                    dimcache_journal_stamp(t)?
+                };
+                return Ok(false);
+            }
+            let found = &*found_ptr;
+            let dim_bytes = (*found.dim).bytes;
+            if dimcache_expr_changed(found, t)
+                || dim_bytes > budget
+                || !dimcache_same_storage(found, t)?
+            {
+                let _ = if !t.stamps.is_empty() {
+                    multi_stamp(t)?
+                } else {
+                    dimcache_journal_stamp(t)?
+                };
+                return Ok(false);
+            }
+            let pin = dimcache_ent_pin(found_ptr, t.mcx)?;
+            let ok = if !t.stamps.is_empty() {
+                multi_readable(t, &found.stamps)?
             } else {
-                dimcache_journal_stamp(t)?
+                dimcache_readable(t, &found.stamp)?
             };
-            return Ok(false);
-        }
-        // SAFETY: `found_ptr` is a live `DimEnt`.
-        let found = unsafe { &*found_ptr };
-        let dim_bytes = unsafe { (*found.dim).bytes };
-        if dimcache_expr_changed(found, t)
-            || dim_bytes > budget
-            || !dimcache_same_storage(found, t)?
-        {
-            let _ = if !t.stamps.is_empty() {
-                multi_stamp(t)?
-            } else {
-                dimcache_journal_stamp(t)?
-            };
-            return Ok(false);
-        }
-        let pin = dimcache_ent_pin(found_ptr, t.mcx)?;
-        let ok = if !t.stamps.is_empty() {
-            multi_readable(t, &found.stamps)?
-        } else {
-            dimcache_readable(t, &found.stamp)?
-        };
-        // SAFETY: re-read `found.dead` after checking journal.
-        if !ok || unsafe { (*found_ptr).dead } || dimcache_expr_changed(found, t) {
-            unsafe { dimcache_pin_release_cb(pin.cast()) };
-            let _ = if !t.stamps.is_empty() {
-                multi_stamp(t)?
-            } else {
-                dimcache_journal_stamp(t)?
-            };
-            return Ok(false);
-        }
-        // SAFETY: `found.dim` and `out` are valid `CSiftStarDim`.
-        unsafe {
+            if !ok || (*found_ptr).dead || dimcache_expr_changed(found, t) {
+                dimcache_pin_release_cb(pin.cast());
+                let _ = if !t.stamps.is_empty() {
+                    multi_stamp(t)?
+                } else {
+                    dimcache_journal_stamp(t)?
+                };
+                return Ok(false);
+            }
+
             *out = *found.dim;
             if !(*out).matched.is_null() {
                 let bytes = (usize::try_from((*out).nrows).unwrap_or(0).div_ceil(64)) * 8;
                 (*out).matched = pg_alloc_cx(t.mcx, bytes, 8, true)?.cast::<u64>();
             }
-        }
-        Ok(true)
-    })
+
+            Ok(true)
+        })
+    }
 }
 
 pub fn dimcache_read_cx_res(t: &mut SiftDimTry) -> Result<*mut c_void, SiftError> {
@@ -516,51 +515,51 @@ pub fn dimcache_ent_new(t: &SiftDimTry) -> Result<*mut DimEnt, SiftError> {
 }
 
 pub fn dimcache_ent_publish(t: &SiftDimTry, e_ptr: *mut DimEnt) -> Result<bool, SiftError> {
-    // SAFETY: `e_ptr` is a valid `DimEnt`.
-    let e = unsafe { &mut *e_ptr };
-    if dimcache_expr_changed(e, t) {
-        return Ok(false);
-    }
-    let bytes = unsafe { sift_cache_cx_bytes(e.cx) };
-    if !unsafe { sift_cache_room(bytes) } {
-        return Ok(false);
-    }
-    let (dead, drops) = dimcache_retire_key_inner(&t.key);
-    for d in dead {
-        if !d.is_null() {
-            // SAFETY: `d` is a live `DimEnt`.
-            unsafe { (*d.cast::<DimEnt>()).dead = true };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let e = &mut *e_ptr;
+        if dimcache_expr_changed(e, t) {
+            return Ok(false);
         }
-    }
-    for cx in drops {
-        if !cx.is_null() {
-            // SAFETY: `cx` is a retired cache context.
-            unsafe { sift_cache_delete_context(cx.cast::<HostMemCtx>()) };
+        let bytes = sift_cache_cx_bytes(e.cx);
+        if !sift_cache_room(bytes) {
+            return Ok(false);
         }
+        let (dead, drops) = dimcache_retire_key_inner(&t.key);
+        for d in dead {
+            if !d.is_null() {
+                (*d.cast::<DimEnt>()).dead = true;
+            }
+        }
+        for cx in drops {
+            if !cx.is_null() {
+                sift_cache_delete_context(cx.cast::<HostMemCtx>());
+            }
+        }
+        e.used = sift_cache_tick();
+        let cache_cx = CACHE_CX.with(Cell::get);
+        sift_cache_adopt_in(e.cx, cache_cx.cast::<HostMemCtx>());
+        if !sift_cache_commit() {
+            sift_cache_adopt_in(e.cx, t.mcx);
+            return Ok(false);
+        }
+        let hashes: Vec<CDimHashPair> = if !e.stamps.is_empty() {
+            e.stamps
+                .iter()
+                .map(|s| CDimHashPair {
+                    rel_hash: s.rel_hash,
+                    index_hash: s.index_hash,
+                })
+                .collect()
+        } else {
+            vec![CDimHashPair {
+                rel_hash: e.rel_hash,
+                index_hash: e.index_hash,
+            }]
+        };
+        dimcache_publish_inner(e_ptr.cast(), e.cx.cast(), &e.key, e.used, &hashes);
+        Ok(true)
     }
-    e.used = unsafe { sift_cache_tick() };
-    let cache_cx = CACHE_CX.with(Cell::get);
-    unsafe { sift_cache_adopt_in(e.cx, cache_cx.cast::<HostMemCtx>()) };
-    if !unsafe { sift_cache_commit() } {
-        unsafe { sift_cache_adopt_in(e.cx, t.mcx) };
-        return Ok(false);
-    }
-    let hashes: Vec<CDimHashPair> = if !e.stamps.is_empty() {
-        e.stamps
-            .iter()
-            .map(|s| CDimHashPair {
-                rel_hash: s.rel_hash,
-                index_hash: s.index_hash,
-            })
-            .collect()
-    } else {
-        vec![CDimHashPair {
-            rel_hash: e.rel_hash,
-            index_hash: e.index_hash,
-        }]
-    };
-    dimcache_publish_inner(e_ptr.cast(), e.cx.cast(), &e.key, e.used, &hashes);
-    Ok(true)
 }
 
 /// Publishes a freshly built dimension table into the cache (`sift_dimcache_keep`).

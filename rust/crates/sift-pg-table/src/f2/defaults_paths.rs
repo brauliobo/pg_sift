@@ -45,11 +45,13 @@ pub unsafe fn sift_rs_tbl_f2_defaults_attach(
     rel: *mut HostRel,
     store: *mut crate::types::CSiftF2Store,
 ) -> Result<(), sift_host::SiftError> {
-    let mut bad_att: c_int = 0;
-    let mut bad_st: c_int = SIFT_DEFAULTS_OK;
-    let mut bad_text = ptr::null();
-    let mut encode_failed = false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut bad_att: c_int = 0;
+        let mut bad_st: c_int = SIFT_DEFAULTS_OK;
+        let mut bad_text = ptr::null();
+        let mut encode_failed = false;
+
         def_attach_scan_try(
             rel,
             store,
@@ -57,38 +59,34 @@ pub unsafe fn sift_rs_tbl_f2_defaults_attach(
             &mut bad_st,
             &mut bad_text,
             &mut encode_failed,
-        )
-    }?;
-    if bad_st != SIFT_DEFAULTS_OK {
-        // SAFETY: returns valid NUL-terminated relation name and status text.
-        // SAFETY: `bad_text` is a static NUL-terminated status text.
-        let (rname, stxt) = unsafe { (cstr_str(sift_r3_host_rel_name(rel)), cstr_str(bad_text)) };
-        return Err(raise_pg_err(
-            TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
-            &format!(
-                "the default of column {bad_att} of sift_table \"{rname}\" cannot be kept in its parts: {stxt}"
-            ),
-            None,
-            Some(
-                "Set the default on a column of fewer or smaller defaults, or rewrite the table with VACUUM FULL so that no part keeps an old one.",
-            ),
-        ));
+        )?;
+        if bad_st != SIFT_DEFAULTS_OK {
+            let (rname, stxt) = (cstr_str(sift_r3_host_rel_name(rel)), cstr_str(bad_text));
+            return Err(raise_pg_err(
+                TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
+                &format!(
+                    "the default of column {bad_att} of sift_table \"{rname}\" cannot be kept in its parts: {stxt}"
+                ),
+                None,
+                Some(
+                    "Set the default on a column of fewer or smaller defaults, or rewrite the table with VACUUM FULL so that no part keeps an old one.",
+                ),
+            ));
+        }
+        if encode_failed {
+            let rname = cstr_str(sift_r3_host_rel_name(rel));
+            return Err(raise_pg_err(
+                TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
+                &format!("the defaults of sift_table \"{rname}\" are larger than a part keeps"),
+                None,
+                Some(
+                    "Drop a column that has a large default, or rewrite the table with VACUUM FULL so that no part keeps the old ones.",
+                ),
+            ));
+        }
+        let _ = def_natts(rel);
+        Ok(())
     }
-    if encode_failed {
-        // SAFETY: returns valid NUL-terminated relation name.
-        let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
-        return Err(raise_pg_err(
-            TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
-            &format!("the defaults of sift_table \"{rname}\" are larger than a part keeps"),
-            None,
-            Some(
-                "Drop a column that has a large default, or rewrite the table with VACUUM FULL so that no part keeps the old ones.",
-            ),
-        ));
-    }
-    // SAFETY: reads relation attribute count, never throws.
-    let _ = unsafe { def_natts(rel) };
-    Ok(())
 }
 
 /// Computes the 24-bit path identity hash matching `paths.c::path_hash`.
@@ -119,43 +117,41 @@ pub unsafe fn sift_rs_tbl_f2_paths_distinct(
     k: c_int,
     name: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    if k <= 0 || defs.is_null() {
-        return Ok(());
-    }
-    // SAFETY: `defs` has `k` entries; `name` and relation name are NUL-terminated.
-    let (slice, col_name, rname) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if k <= 0 || defs.is_null() {
+            return Ok(());
+        }
+        let (slice, col_name, rname) = (
             core::slice::from_raw_parts(defs, k as usize),
             cstr_str(name),
             cstr_str(sift_r3_host_rel_name(rel)),
-        )
-    };
-    let hashes: Vec<u32> = slice.iter().map(compute_path_hash).collect();
-    match check_path_hashes_distinct(&hashes) {
-        None => Ok(()),
-        Some(PathHashIssue::ZeroHash(i)) => {
-            // SAFETY: `slice[i].path` is NUL-terminated.
-            let pstr = unsafe { cstr_str(slice[i].path) };
-            Err(raise_pg_err(
-                TABLE_ERR_INVALID_PARAM,
-                &format!(
-                    "the path \"{pstr}\" of column \"{col_name}\" of table \"{rname}\" cannot be told apart from the column"
-                ),
-                None,
-                None,
-            ))
-        }
-        Some(PathHashIssue::Duplicate(a, b)) => {
-            // SAFETY: `path` fields are NUL-terminated.
-            let (pa, pb) = unsafe { (cstr_str(slice[a].path), cstr_str(slice[b].path)) };
-            Err(raise_pg_err(
-                TABLE_ERR_INVALID_PARAM,
-                &format!(
-                    "the paths \"{pa}\" and \"{pb}\" of column \"{col_name}\" of table \"{rname}\" cannot be told apart"
-                ),
-                None,
-                None,
-            ))
+        );
+        let hashes: Vec<u32> = slice.iter().map(compute_path_hash).collect();
+        match check_path_hashes_distinct(&hashes) {
+            None => Ok(()),
+            Some(PathHashIssue::ZeroHash(i)) => {
+                let pstr = cstr_str(slice[i].path);
+                Err(raise_pg_err(
+                    TABLE_ERR_INVALID_PARAM,
+                    &format!(
+                        "the path \"{pstr}\" of column \"{col_name}\" of table \"{rname}\" cannot be told apart from the column"
+                    ),
+                    None,
+                    None,
+                ))
+            }
+            Some(PathHashIssue::Duplicate(a, b)) => {
+                let (pa, pb) = (cstr_str(slice[a].path), cstr_str(slice[b].path));
+                Err(raise_pg_err(
+                    TABLE_ERR_INVALID_PARAM,
+                    &format!(
+                        "the paths \"{pa}\" and \"{pb}\" of column \"{col_name}\" of table \"{rname}\" cannot be told apart"
+                    ),
+                    None,
+                    None,
+                ))
+            }
         }
     }
 }

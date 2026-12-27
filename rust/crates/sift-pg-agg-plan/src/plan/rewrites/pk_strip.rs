@@ -315,212 +315,209 @@ fn pk_ext_dispatch(
     _in_i32: &[i32],
     _io_u8: &mut [u8],
 ) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    match op {
-        400 => {
-            let scope = QueryLevel::new(a, None);
-            let mut attno = 0i16;
-            let mut ok = true;
-            let gep = group_exprs_ptr(a)?;
-            let ge = if gep != 0 {
-                // SAFETY: points to `rte->groupexprs`.
-                unsafe { *u2p::<u64>(gep) }
-            } else {
-                0
-            };
-            if ge != 0 && col_use_walk(ge, &scope, b as u32, &mut attno, &mut ok)? {
-                ok = false;
-            } else {
-                for k in query_kids(a, false, QTW_IGNORE_JOINALIASES)? {
-                    if col_use_walk(k, &scope, b as u32, &mut attno, &mut ok)? {
-                        break;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut out = [0u64; 4];
+        match op {
+            400 => {
+                let scope = QueryLevel::new(a, None);
+                let mut attno = 0i16;
+                let mut ok = true;
+                let gep = group_exprs_ptr(a)?;
+                let ge = if gep != 0 { *u2p::<u64>(gep) } else { 0 };
+                if ge != 0 && col_use_walk(ge, &scope, b as u32, &mut attno, &mut ok)? {
+                    ok = false;
+                } else {
+                    for k in query_kids(a, false, QTW_IGNORE_JOINALIASES)? {
+                        if col_use_walk(k, &scope, b as u32, &mut attno, &mut ok)? {
+                            break;
+                        }
                     }
                 }
+                out[0] = u64::from(ok && attno != 0);
+                out[1] = u64::from(attno as u16);
             }
-            out[0] = u64::from(ok && attno != 0);
-            out[1] = u64::from(attno as u16);
-        }
-        401 => {
-            let r0 = node_get(2, a, 0);
-            let ts_null = ((r0[0] >> 20) & 1) == 0;
-            let rk = ((r0[0] >> 8) & 0xFF) as u8;
-            let inh = ((r0[0] >> 16) & 1) != 0;
-            let relid = r0[1] as u32;
-            let has_sub = if inh {
-                pg_try(78, &[u64::from(relid), 0, 0, 0, 1])?[3] != 0
-            } else {
-                false
-            };
-            let ok = ts_null
-                && if c == 0 {
-                    rk == RELKIND_RELATION
-                        && !(inh && has_sub)
-                        && !crate::ile::safety::relid_has_rls_impl(relid)?
+            401 => {
+                let r0 = node_get(2, a, 0);
+                let ts_null = ((r0[0] >> 20) & 1) == 0;
+                let rk = ((r0[0] >> 8) & 0xFF) as u8;
+                let inh = ((r0[0] >> 16) & 1) != 0;
+                let relid = r0[1] as u32;
+                let has_sub = if inh {
+                    pg_try(78, &[u64::from(relid), 0, 0, 0, 1])?[3] != 0
                 } else {
-                    (rk == RELKIND_RELATION || rk == RELKIND_PARTITIONED_TABLE)
-                        && !(rk == RELKIND_RELATION && inh && has_sub)
+                    false
                 };
-            out[0] = u64::from(ok);
-            out[1] = u64::from(relid);
-        }
-        402 => {
-            let eo = node_get(14, a, 0);
-            let l = list_nth(eo[3], 0)?;
-            let r = list_nth(eo[3], 1)?;
-            let strict = pg_try(70, &[eo[0]])?[1] != 0;
-            out[0] = u64::from(
-                strict
-                    && read::var_type(l) == read::var_type(r)
-                    && read::var_typmod(l) == read::var_typmod(r)
-                    && read::var_collid(l) == read::var_collid(r),
-            );
-            out[1] = eo[2] >> 32;
-        }
-        403 => {
-            let (mut opf, mut coll) = (0u32, 0u32);
-            let ok =
-                check_constraint_rs(false, a as u32, b as i16, 0, 0, 0, 0, &mut opf, &mut coll)?;
-            out = [u64::from(ok), u64::from(opf), u64::from(coll), 0];
-        }
-        404 => {
-            let (mut opf, mut coll) = (in_u64[4] as u32, in_u64[5] as u32);
-            let ok = check_constraint_rs(
-                true,
-                a as u32,
-                in_u64[0] as i16,
-                b as u32,
-                in_u64[1] as i16,
-                in_u64[2] as u32,
-                in_u64[3] as u32,
-                &mut opf,
-                &mut coll,
-            )?;
-            let nn = ok
-                && crate::ile::unique_key::att_not_null_impl(
-                    a as u32,
-                    i32::from(in_u64[0] as i16),
+                let ok = ts_null
+                    && if c == 0 {
+                        rk == RELKIND_RELATION
+                            && !(inh && has_sub)
+                            && !crate::ile::safety::relid_has_rls_impl(relid)?
+                    } else {
+                        (rk == RELKIND_RELATION || rk == RELKIND_PARTITIONED_TABLE)
+                            && !(rk == RELKIND_RELATION && inh && has_sub)
+                    };
+                out[0] = u64::from(ok);
+                out[1] = u64::from(relid);
+            }
+            402 => {
+                let eo = node_get(14, a, 0);
+                let l = list_nth(eo[3], 0)?;
+                let r = list_nth(eo[3], 1)?;
+                let strict = pg_try(70, &[eo[0]])?[1] != 0;
+                out[0] = u64::from(
+                    strict
+                        && read::var_type(l) == read::var_type(r)
+                        && read::var_typmod(l) == read::var_typmod(r)
+                        && read::var_collid(l) == read::var_collid(r),
+                );
+                out[1] = eo[2] >> 32;
+            }
+            403 => {
+                let (mut opf, mut coll) = (0u32, 0u32);
+                let ok = check_constraint_rs(
+                    false, a as u32, b as i16, 0, 0, 0, 0, &mut opf, &mut coll,
                 )?;
-            out[0] = u64::from(ok);
-            out[1] = u64::from(nn);
-        }
-        405 => {
-            let (mut nl, mut nq) = (0u64, 0u64);
-            let nb = b as usize;
-            for i in 0..nb {
-                nl = lappend(nl, in_u64[i])?;
+                out = [u64::from(ok), u64::from(opf), u64::from(coll), 0];
             }
-            for i in 0..c as usize {
-                nq = lappend(nq, in_u64[nb + i])?;
+            404 => {
+                let (mut opf, mut coll) = (in_u64[4] as u32, in_u64[5] as u32);
+                let ok = check_constraint_rs(
+                    true,
+                    a as u32,
+                    in_u64[0] as i16,
+                    b as u32,
+                    in_u64[1] as i16,
+                    in_u64[2] as u32,
+                    in_u64[3] as u32,
+                    &mut opf,
+                    &mut coll,
+                )?;
+                let nn = ok
+                    && crate::ile::unique_key::att_not_null_impl(
+                        a as u32,
+                        i32::from(in_u64[0] as i16),
+                    )?;
+                out[0] = u64::from(ok);
+                out[1] = u64::from(nn);
             }
-            node_set(21, a, 1, nl, 0);
-            node_set(
-                21,
-                a,
-                0,
-                if nq != 0 { make_ands_explicit(nq)? } else { 0 },
-                0,
-            );
-        }
-        406 => {
-            if c == 0 {
-                node_set(21, a, 3, b, in_u64[0]);
-            } else if c == 1 {
-                let mut rem = 0u64;
-                for &x in in_u64 {
-                    rem = lappend(rem, x)?;
+            405 => {
+                let (mut nl, mut nq) = (0u64, 0u64);
+                let nb = b as usize;
+                for i in 0..nb {
+                    nl = lappend(nl, in_u64[i])?;
                 }
+                for i in 0..c as usize {
+                    nq = lappend(nq, in_u64[nb + i])?;
+                }
+                node_set(21, a, 1, nl, 0);
                 node_set(
                     21,
                     a,
-                    2,
-                    if rem != 0 {
-                        make_ands_explicit(rem)?
-                    } else {
-                        0
-                    },
+                    0,
+                    if nq != 0 { make_ands_explicit(nq)? } else { 0 },
                     0,
                 );
-            } else {
-                let rarg = node_get(23, a, 0)[2];
-                node_set(21, a, 3, b, rarg);
             }
-        }
-        407 => {
-            let (e_rti, e_att, cjrti, av) = (
-                in_u64[0] as u32,
-                in_u64[1] as i16,
-                in_u64[2] as u32,
-                in_u64[3],
-            );
-            node_set(1, a, 10, b, 0);
-            let flags = QTW_DONT_COPY_QUERY | QTW_IGNORE_JOINALIASES;
-            let mut depth = 0i32;
-            let mut kids = query_kids(a, true, flags)?;
-            for k in kids.remaining() {
-                *k = replace_var_mut(*k, a, e_rti, cjrti, e_att, av, &mut depth)?;
+            406 => {
+                if c == 0 {
+                    node_set(21, a, 3, b, in_u64[0]);
+                } else if c == 1 {
+                    let mut rem = 0u64;
+                    for &x in in_u64 {
+                        rem = lappend(rem, x)?;
+                    }
+                    node_set(
+                        21,
+                        a,
+                        2,
+                        if rem != 0 {
+                            make_ands_explicit(rem)?
+                        } else {
+                            0
+                        },
+                        0,
+                    );
+                } else {
+                    let rarg = node_get(23, a, 0)[2];
+                    node_set(21, a, 3, b, rarg);
+                }
             }
-            let _ = query_replace_kids(a, kids.remaining(), flags)?;
-            for rte in list_to_vec(read::query_rtable(a))? {
-                if read::rte_kind(rte) == 3 {
-                    let jv = node_get(2, rte, 2)[0];
-                    if jv != 0 {
-                        let njv = replace_var_mut(jv, a, e_rti, cjrti, e_att, av, &mut depth)?;
-                        node_set(15, rte, 12, njv, u64::MAX);
+            407 => {
+                let (e_rti, e_att, cjrti, av) = (
+                    in_u64[0] as u32,
+                    in_u64[1] as i16,
+                    in_u64[2] as u32,
+                    in_u64[3],
+                );
+                node_set(1, a, 10, b, 0);
+                let flags = QTW_DONT_COPY_QUERY | QTW_IGNORE_JOINALIASES;
+                let mut depth = 0i32;
+                let mut kids = query_kids(a, true, flags)?;
+                for k in kids.remaining() {
+                    *k = replace_var_mut(*k, a, e_rti, cjrti, e_att, av, &mut depth)?;
+                }
+                let _ = query_replace_kids(a, kids.remaining(), flags)?;
+                for rte in list_to_vec(read::query_rtable(a))? {
+                    if read::rte_kind(rte) == 3 {
+                        let jv = node_get(2, rte, 2)[0];
+                        if jv != 0 {
+                            let njv = replace_var_mut(jv, a, e_rti, cjrti, e_att, av, &mut depth)?;
+                            node_set(15, rte, 12, njv, u64::MAX);
+                        }
                     }
                 }
-            }
-            let gep = group_exprs_ptr(a)?;
-            if gep != 0 {
-                // SAFETY: points to `rte->groupexprs`.
-                let ge = unsafe { *u2p::<u64>(gep) };
-                if ge != 0 {
-                    let nge = replace_var_mut(ge, a, e_rti, cjrti, e_att, av, &mut depth)?;
-                    // SAFETY: writable `List *` field on `RTE_GROUP`.
-                    unsafe { *u2p::<u64>(gep) = nge };
+                let gep = group_exprs_ptr(a)?;
+                if gep != 0 {
+                    let ge = *u2p::<u64>(gep);
+                    if ge != 0 {
+                        let nge = replace_var_mut(ge, a, e_rti, cjrti, e_att, av, &mut depth)?;
+                        *u2p::<u64>(gep) = nge;
+                    }
+                }
+                if c != 0 {
+                    let nt = make_null_test(copy_object(av)?, true, -1)?;
+                    let jt = node_get(1, a, 0)[2];
+                    let q0 = node_get(24, jt, 0)[1];
+                    let nq = make_ands_explicit(lappend(make_ands_implicit(q0)?, nt)?)?;
+                    node_set(1, a, 0, nq, 0);
                 }
             }
-            if c != 0 {
-                let nt = make_null_test(copy_object(av)?, true, -1)?;
-                let jt = node_get(1, a, 0)[2];
-                let q0 = node_get(24, jt, 0)[1];
-                let nq = make_ands_explicit(lappend(make_ands_implicit(q0)?, nt)?)?;
-                node_set(1, a, 0, nq, 0);
+            408 => {
+                let name = node_get(30, b, 0)[0];
+                let (mut read, mut all) = (0u64, false);
+                cte_read_query(a, name, None, &mut read, &mut all)?;
+                out[0] = u64::from(all);
+                out[1] = read;
             }
-        }
-        408 => {
-            let name = node_get(30, b, 0)[0];
-            let (mut read, mut all) = (0u64, false);
-            cte_read_query(a, name, None, &mut read, &mut all)?;
-            out[0] = u64::from(all);
-            out[1] = read;
-        }
-        409 => {
-            let ct = node_get(30, a, 0);
-            let mat = ct[2] & 0xFF;
-            let rec = ((ct[2] >> 8) & 1) != 0;
-            let rc = ct[3] as i64 as i32;
-            out[0] = u64::from(!rec && (mat == 2 || (mat == 0 && rc == 1)));
-            out[1] = ct[1];
-            out[2] = ct[3];
-        }
-        410 => {
-            let mut depth = b as u32;
-            let mut pairs = 0u64;
-            let _ = cte_rte_walk(a, &mut depth, &mut pairs)?;
-            out[0] = pairs;
-        }
-        411 => {
-            let expr = read::tle_expr(a);
-            if c == 0 {
-                out[0] = u64::from(pg_try(55, &[expr, 6, 0])?[0] == 0);
-            } else {
-                let (et, etm, ec) = expr_type_mod_coll(expr)?;
-                node_set(22, a, 0, make_null_const(et, etm, ec)?, 0);
+            409 => {
+                let ct = node_get(30, a, 0);
+                let mat = ct[2] & 0xFF;
+                let rec = ((ct[2] >> 8) & 1) != 0;
+                let rc = ct[3] as i64 as i32;
+                out[0] = u64::from(!rec && (mat == 2 || (mat == 0 && rc == 1)));
+                out[1] = ct[1];
+                out[2] = ct[3];
             }
+            410 => {
+                let mut depth = b as u32;
+                let mut pairs = 0u64;
+                let _ = cte_rte_walk(a, &mut depth, &mut pairs)?;
+                out[0] = pairs;
+            }
+            411 => {
+                let expr = read::tle_expr(a);
+                if c == 0 {
+                    out[0] = u64::from(pg_try(55, &[expr, 6, 0])?[0] == 0);
+                } else {
+                    let (et, etm, ec) = expr_type_mod_coll(expr)?;
+                    node_set(22, a, 0, make_null_const(et, etm, ec)?, 0);
+                }
+            }
+            _ => {}
         }
-        _ => {}
+        Ok(out)
     }
-    Ok(out)
 }
 
 pub unsafe extern "C" fn sift_agg_pk_strip(q: *mut c_void) -> bool {

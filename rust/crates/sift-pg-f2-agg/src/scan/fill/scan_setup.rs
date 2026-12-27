@@ -125,13 +125,12 @@ const fn reads_fact(c: &CSiftAggCol) -> bool {
 }
 
 #[inline]
-pub(crate) unsafe fn spec_nvec(spec: &CSiftAggSpec) -> usize {
-    // SAFETY: `spec` is valid.
-    unsafe { spec_fvec(spec) + spec.nfcols.max(0) as usize }
+pub(crate) fn spec_nvec(spec: &CSiftAggSpec) -> usize {
+    spec_fvec(spec) + spec.nfcols.max(0) as usize
 }
 
 #[inline]
-pub(crate) unsafe fn spec_distinct(spec: &CSiftAggSpec) -> bool {
+pub(crate) fn spec_distinct(spec: &CSiftAggSpec) -> bool {
     for j in 0..(spec.naggs.max(0) as usize) {
         // SAFETY: `j < spec.naggs`.
         if unsafe { (*spec.agg.add(j)).kind } == SAGG_COUNT_DISTINCT {
@@ -142,7 +141,7 @@ pub(crate) unsafe fn spec_distinct(spec: &CSiftAggSpec) -> bool {
 }
 
 #[inline]
-pub(super) unsafe fn vec_takes_nan(spec: &CSiftAggSpec, v: c_int) -> bool {
+pub(super) fn vec_takes_nan(spec: &CSiftAggSpec, v: c_int) -> bool {
     // SAFETY: `spec` is valid.
     unsafe {
         let fvec = spec_fvec(spec) as c_int;

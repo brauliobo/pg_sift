@@ -232,7 +232,7 @@ pub(crate) unsafe fn filter_impl(
     }
 }
 
-unsafe fn unit_kinds(cu: &ColUnitC) -> bool {
+fn unit_kinds(cu: &ColUnitC) -> bool {
     // SAFETY: `cu` is valid.
     unsafe {
         if cu.seg.is_null() {

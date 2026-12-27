@@ -92,85 +92,74 @@ unsafe fn write_pinned_outputs(
     next_out: *mut c_int,
     pin_id_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    compact_visit(CompactVisit::PinRootEntry);
-    if !ref_out.is_null() {
-        // SAFETY: `ref_out` is non-null and writable.
-        unsafe { *ref_out = from_scope_key(pinned.scope_ref) };
-    }
-    if !pin_id_out.is_null() {
-        // SAFETY: `pin_id_out` is non-null and writable.
-        unsafe { *pin_id_out = pinned.pin_id.0 };
-    }
-    if !ext_out.is_null() && !next_out.is_null() {
-        compact_visit(CompactVisit::CopyExtIfWanted);
-        if !pinned.extents.is_empty() {
-            let n = pinned.extents.len();
-            let bytes = n * core::mem::size_of::<CExtent>();
-            // SAFETY: allocates `n` `CExtent` entries in caller PG memory context.
-            let dst = unsafe { pg_alloc(ptr::null_mut(), bytes, false) }.cast::<CExtent>();
-            if dst.is_null() {
-                return Err(oom_err());
-            }
-            for (i, e) in pinned.extents.iter().enumerate() {
-                // SAFETY: `i < n` within allocated buffer.
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        compact_visit(CompactVisit::PinRootEntry);
+        if !ref_out.is_null() {
+            *ref_out = from_scope_key(pinned.scope_ref);
+        }
+        sift_pg_base::guard::write_opt(pin_id_out, pinned.pin_id.0);
+        if !ext_out.is_null() && !next_out.is_null() {
+            compact_visit(CompactVisit::CopyExtIfWanted);
+            if !pinned.extents.is_empty() {
+                let n = pinned.extents.len();
+                let bytes = n * core::mem::size_of::<CExtent>();
+                let dst = pg_alloc(ptr::null_mut(), bytes, false).cast::<CExtent>();
+                if dst.is_null() {
+                    return Err(oom_err());
+                }
+                for (i, e) in pinned.extents.iter().enumerate() {
                     *dst.add(i) = CExtent {
                         start: e.start,
                         nblocks: e.nblocks,
                     };
                 }
-            }
-            // SAFETY: `ext_out` and `next_out` are non-null and writable.
-            unsafe {
+
                 *ext_out = dst;
                 *next_out = n as c_int;
-            }
-        } else {
-            // SAFETY: `ext_out` and `next_out` are non-null and writable.
-            unsafe {
+            } else {
                 *ext_out = ptr::null_mut();
                 *next_out = 0;
             }
         }
-    }
-    if !view_out.is_null() {
-        let base = pinned.raw.as_ptr();
-        let l = pinned.layout;
-        // SAFETY: `parse_root_bytes_layout` verified bounds for header, dir, and out_idx in `raw`.
-        unsafe {
-            let mut root = CSiftTransformRoot::default();
-            ptr::copy_nonoverlapping(
-                base,
-                ptr::addr_of_mut!(root).cast::<u8>(),
-                core::mem::size_of::<CSiftTransformRoot>(),
-            );
-            let mut dir_hdr = CSiftTransformDirHdr::default();
-            ptr::copy_nonoverlapping(
-                base.add(core::mem::size_of::<CSiftTransformRoot>()),
-                ptr::addr_of_mut!(dir_hdr).cast::<u8>(),
-                core::mem::size_of::<CSiftTransformDirHdr>(),
-            );
-            let dir = if l.ndir > 0 {
-                base.add(l.dir_off).cast::<CSiftTransformDirEntry>()
-            } else {
-                ptr::null()
-            };
-            let out_idx = if l.nout_idx > 0 {
-                base.add(l.out_idx_off).cast::<CSiftTransformOutEntry>()
-            } else {
-                ptr::null()
-            };
-            *view_out = CSiftTransformRootView {
-                root,
-                dir_hdr,
-                dir,
-                out_idx,
-                backing: ptr::null_mut(),
-                cache_pin: ptr::null_mut(),
-            };
+        if !view_out.is_null() {
+            let base = pinned.raw.as_ptr();
+            let l = pinned.layout;
+            {
+                let mut root = CSiftTransformRoot::default();
+                ptr::copy_nonoverlapping(
+                    base,
+                    ptr::addr_of_mut!(root).cast::<u8>(),
+                    core::mem::size_of::<CSiftTransformRoot>(),
+                );
+                let mut dir_hdr = CSiftTransformDirHdr::default();
+                ptr::copy_nonoverlapping(
+                    base.add(core::mem::size_of::<CSiftTransformRoot>()),
+                    ptr::addr_of_mut!(dir_hdr).cast::<u8>(),
+                    core::mem::size_of::<CSiftTransformDirHdr>(),
+                );
+                let dir = if l.ndir > 0 {
+                    base.add(l.dir_off).cast::<CSiftTransformDirEntry>()
+                } else {
+                    ptr::null()
+                };
+                let out_idx = if l.nout_idx > 0 {
+                    base.add(l.out_idx_off).cast::<CSiftTransformOutEntry>()
+                } else {
+                    ptr::null()
+                };
+                *view_out = CSiftTransformRootView {
+                    root,
+                    dir_hdr,
+                    dir,
+                    out_idx,
+                    backing: ptr::null_mut(),
+                    cache_pin: ptr::null_mut(),
+                };
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Returns the oldest evictable tick in the per-backend `RootCache`.
@@ -278,26 +267,23 @@ pub(crate) unsafe fn sift_rs_rcache_lookup_fast(
     pin_id_out: &mut u64,
     hit_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    if locator.is_null() || hit_out.is_null() {
-        return Err(invalid_err("null lookup_fast arg"));
-    }
-    // SAFETY: `locator` is non-null.
-    let loc = to_locator(unsafe { &*locator });
-    ROOT_CACHE.with(|c| {
-        let mut cache = c.borrow_mut();
-        if let Some(pinned) = cache.lookup_fast(loc, scope_dir_gen, scope_dir_blk, tick) {
-            // SAFETY: caller-provided output pointers.
-            unsafe {
-                write_pinned_outputs(&pinned, ref_out, view_out, ext_out, next_out, pin_id_out)?
-            };
-            // SAFETY: `hit_out` is non-null.
-            unsafe { *hit_out = true };
-        } else {
-            // SAFETY: `hit_out` is non-null.
-            unsafe { *hit_out = false };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if locator.is_null() || hit_out.is_null() {
+            return Err(invalid_err("null lookup_fast arg"));
         }
-        Ok(())
-    })
+        let loc = to_locator(&*locator);
+        ROOT_CACHE.with(|c| {
+            let mut cache = c.borrow_mut();
+            if let Some(pinned) = cache.lookup_fast(loc, scope_dir_gen, scope_dir_blk, tick) {
+                write_pinned_outputs(&pinned, ref_out, view_out, ext_out, next_out, pin_id_out)?;
+                *hit_out = true;
+            } else {
+                *hit_out = false;
+            }
+            Ok(())
+        })
+    }
 }
 
 /// Secondary cache lookup by `(locator, header_blk, meta_gen)`.
@@ -319,21 +305,20 @@ pub(crate) unsafe fn sift_rs_rcache_lookup_ref(
     pin_id_out: &mut u64,
     hit_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    if locator.is_null() {
-        return Err(invalid_err("null lookup_ref arg"));
-    }
-    // SAFETY: `locator` is non-null.
-    let loc = to_locator(unsafe { &*locator });
-    let upd = if update_dir {
-        Some((scope_dir_gen, scope_dir_blk))
-    } else {
-        None
-    };
-    ROOT_CACHE.with(|c| {
-        let mut cache = c.borrow_mut();
-        if let Some(pinned) = cache.lookup_by_ref(loc, header_blk, meta_gen, upd, tick) {
-            // SAFETY: caller-provided output pointers.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if locator.is_null() {
+            return Err(invalid_err("null lookup_ref arg"));
+        }
+        let loc = to_locator(&*locator);
+        let upd = if update_dir {
+            Some((scope_dir_gen, scope_dir_blk))
+        } else {
+            None
+        };
+        ROOT_CACHE.with(|c| {
+            let mut cache = c.borrow_mut();
+            if let Some(pinned) = cache.lookup_by_ref(loc, header_blk, meta_gen, upd, tick) {
                 write_pinned_outputs(
                     &pinned,
                     ptr::null_mut(),
@@ -341,14 +326,14 @@ pub(crate) unsafe fn sift_rs_rcache_lookup_ref(
                     ext_out,
                     next_out,
                     pin_id_out,
-                )?
-            };
-            *hit_out = true;
-        } else {
-            *hit_out = false;
-        }
-        Ok(())
-    })
+                )?;
+                *hit_out = true;
+            } else {
+                *hit_out = false;
+            }
+            Ok(())
+        })
+    }
 }
 
 /// Computes estimated entry bytes for `sift_cache_room` before installing.
@@ -387,53 +372,46 @@ pub(crate) unsafe fn sift_rs_rcache_install(
     rc_out: *mut c_int,
     ver_out: *mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    if locator.is_null() || sref.is_null() || rc_out.is_null() || ver_out.is_null() {
-        return Err(invalid_err("null rcache_install arg"));
-    }
-    // SAFETY: `rc_out` and `ver_out` are non-null.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if locator.is_null() || sref.is_null() || rc_out.is_null() || ver_out.is_null() {
+            return Err(invalid_err("null rcache_install arg"));
+        }
+
         *rc_out = 0;
         *ver_out = 0;
-    }
-    if raw.is_null() || raw_len < core::mem::size_of::<CSiftTransformRoot>() as u64 {
-        // SAFETY: `rc_out` is non-null.
-        unsafe { *rc_out = 1 };
-        return Ok(());
-    }
-    // SAFETY: `locator` and `sref` are non-null.
-    let (loc, sr) = unsafe { (to_locator(&*locator), to_scope_key(&*sref)) };
-    // SAFETY: `raw` is non-null with `raw_len` bytes.
-    // SAFETY: `root_ext` holds `nroot_ext` entries when `nroot_ext > 0`.
-    let (raw_slice, ext_slice) = unsafe {
-        (
+
+        if raw.is_null() || raw_len < core::mem::size_of::<CSiftTransformRoot>() as u64 {
+            *rc_out = 1;
+            return Ok(());
+        }
+        let (loc, sr) = (to_locator(&*locator), to_scope_key(&*sref));
+        let (raw_slice, ext_slice) = (
             opt_slice(raw, raw_len as usize),
             opt_slice(root_ext, nroot_ext.max(0) as usize),
-        )
-    };
-    let exts: Vec<CacheExtent> = ext_slice
-        .iter()
-        .map(|e| CacheExtent {
-            start: e.start,
-            nblocks: e.nblocks,
-        })
-        .collect();
+        );
+        let exts: Vec<CacheExtent> = ext_slice
+            .iter()
+            .map(|e| CacheExtent {
+                start: e.start,
+                nblocks: e.nblocks,
+            })
+            .collect();
 
-    ROOT_CACHE.with(|c| {
-        let mut cache = c.borrow_mut();
-        match cache.install(
-            loc,
-            scope_dir_gen,
-            scope_dir_blk,
-            sr,
-            raw_slice,
-            &exts,
-            limit_bytes,
-            tick,
-            want_pin,
-        ) {
-            Ok(Some(pinned)) => {
-                // SAFETY: caller output pointers.
-                unsafe {
+        ROOT_CACHE.with(|c| {
+            let mut cache = c.borrow_mut();
+            match cache.install(
+                loc,
+                scope_dir_gen,
+                scope_dir_blk,
+                sr,
+                raw_slice,
+                &exts,
+                limit_bytes,
+                tick,
+                want_pin,
+            ) {
+                Ok(Some(pinned)) => {
                     write_pinned_outputs(
                         &pinned,
                         ptr::null_mut(),
@@ -442,33 +420,29 @@ pub(crate) unsafe fn sift_rs_rcache_install(
                         ptr::null_mut(),
                         pin_id_out,
                     )?;
+
+                    Ok(())
                 }
-                Ok(())
-            }
-            Ok(None) => Ok(()),
-            Err(RootParseErr::NotRoot) => {
-                // SAFETY: `rc_out` is non-null.
-                unsafe { *rc_out = 1 };
-                Ok(())
-            }
-            Err(RootParseErr::UnsupportedVersion(v)) => {
-                // SAFETY: `rc_out` and `ver_out` are non-null.
-                unsafe {
+                Ok(None) => Ok(()),
+                Err(RootParseErr::NotRoot) => {
+                    *rc_out = 1;
+                    Ok(())
+                }
+                Err(RootParseErr::UnsupportedVersion(v)) => {
                     *rc_out = 2;
                     *ver_out = v;
+
+                    Ok(())
                 }
-                Ok(())
+                Err(RootParseErr::Truncated) => {
+                    *rc_out = 3;
+                    Ok(())
+                }
+                Err(RootParseErr::InvalidLength) => {
+                    *rc_out = 4;
+                    Ok(())
+                }
             }
-            Err(RootParseErr::Truncated) => {
-                // SAFETY: `rc_out` is non-null.
-                unsafe { *rc_out = 3 };
-                Ok(())
-            }
-            Err(RootParseErr::InvalidLength) => {
-                // SAFETY: `rc_out` is non-null.
-                unsafe { *rc_out = 4 };
-                Ok(())
-            }
-        }
-    })
+        })
+    }
 }

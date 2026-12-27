@@ -102,7 +102,7 @@ fn par_charge_rs(s: &mut CPlanStream, alloc: usize) -> Result<(), SiftError> {
     Ok(())
 }
 
-unsafe fn par_emit_rs(s: &mut CPlanStream, page: &CSiftParPlan) -> Result<(), SiftError> {
+fn par_emit_rs(s: &mut CPlanStream, page: &CSiftParPlan) -> Result<(), SiftError> {
     let old = unsafe { sift_f2s3_chk_mcxt_switch(s.caller) };
     let res = (|| {
         let alloc = unsafe { sift_f2s3_tail_mcxt_bytes(s.cx, true) };
@@ -201,44 +201,45 @@ where
         Option<&SiftPartDesc>,
     ) -> Result<(), SiftError>,
 {
-    if bytes < min_bytes {
-        return Err(SiftError::limit(
-            "parallel scan window cannot hold one manifest page and its cursor",
-            "Increase work_mem or disable parallel aggregation.",
-        ));
-    }
-    let caller = unsafe { sift_f2s3_tail_mcxt_current() };
-    let mut scx = ptr::null_mut();
-    let mut part_out = ptr::null_mut();
-    let mut recovery_out = false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if bytes < min_bytes {
+            return Err(SiftError::limit(
+                "parallel scan window cannot hold one manifest page and its cursor",
+                "Increase work_mem or disable parallel aggregation.",
+            ));
+        }
+        let caller = sift_f2s3_tail_mcxt_current();
+        let mut scx = ptr::null_mut();
+        let mut part_out = ptr::null_mut();
+        let mut recovery_out = false;
+
         sift_pg_base::host_result!(f2e_stream_begin(
             caller,
             &mut scx,
             &mut part_out,
             &mut recovery_out
-        ))
-    }?;
+        ))?;
 
-    let part_cx = part_out;
-    let in_rec = recovery_out;
-    let _mg = ParMcxtGuard { caller, scx };
-    unsafe { sift_f2s3_chk_mcxt_switch(scx) };
+        let part_cx = part_out;
+        let in_rec = recovery_out;
+        let _mg = ParMcxtGuard { caller, scx };
+        sift_f2s3_chk_mcxt_switch(scx);
 
-    let mut stream = CPlanStream {
-        emit,
-        arg,
-        caller,
-        cx: scx,
-        bytes,
-        peak: 0,
-        cd_view_off: 0,
-        cdview_len: size_of::<u64>() as u32,
-    };
-    if !in_rec && unsafe { sift_stage_has_pending(rel) } {
-        unsafe { sift_r3_stage_flush(rel) }?;
-    }
-    unsafe {
+        let mut stream = CPlanStream {
+            emit,
+            arg,
+            caller,
+            cx: scx,
+            bytes,
+            peak: 0,
+            cd_view_off: 0,
+            cdview_len: size_of::<u64>() as u32,
+        };
+        if !in_rec && sift_stage_has_pending(rel) {
+            sift_r3_stage_flush(rel)?;
+        }
+
         sift_r3_stage_stream_dead(rel, snap, |ids| {
             let page = CSiftParPlan {
                 refs: ptr::null_mut(),
@@ -253,28 +254,27 @@ where
             };
             par_emit_rs(&mut stream, &page)
         })?;
-    }
 
-    let mut rd: CSiftStructRead = unsafe { zeroed() };
-    struct_read_push_inner(rel, &mut rd, false)?;
-    let sr = ParStructGuard(rd);
-    let walk = open_walk_from_read(rel, &sr.0)?;
-    let _wi = WalkInlDrop(walk.inl);
-    let ver = walk.version;
-    walk_entries_inner(&walk, |e| {
-        if has_match && !match_cb(e)? {
-            return Ok(false);
-        }
-        let mut tv = CSiftPartTailView::none(false);
-        part_tail_read_captured_inner(rel, e, ver, &mut tv)?;
+        let mut rd: CSiftStructRead = zeroed();
+        struct_read_push_inner(rel, &mut rd, false)?;
+        let sr = ParStructGuard(rd);
+        let walk = open_walk_from_read(rel, &sr.0)?;
+        let _wi = WalkInlDrop(walk.inl);
+        let ver = walk.version;
+        walk_entries_inner(&walk, |e| {
+            if has_match && !match_cb(e)? {
+                return Ok(false);
+            }
+            let mut tv = CSiftPartTailView::none(false);
+            part_tail_read_captured_inner(rel, e, ver, &mut tv)?;
 
-        unsafe { f2e_stream_note((&raw const tv).cast_mut().cast(), has_match) };
+            f2e_stream_note((&raw const tv).cast_mut().cast(), has_match);
 
-        stream.cd_view_off = 0;
-        if tv.has_col_delta && (tv.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
-            let mut data_out = ptr::null_mut();
-            let mut clen = 0;
-            unsafe {
+            stream.cd_view_off = 0;
+            if tv.has_col_delta && (tv.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
+                let mut data_out = ptr::null_mut();
+                let mut clen = 0;
+
                 host_result!(f2e_stream_delta(
                     rel,
                     (&raw const tv).cast_mut().cast(),
@@ -282,59 +282,59 @@ where
                     ver,
                     &mut data_out,
                     &mut clen
-                ))
-            }?;
+                ))?;
 
-            let cdata = data_out;
-            if clen > 0 && !cdata.is_null() {
-                stream.cd_view_off = stream.cdview_len;
-                stream.cdview_len = stream.cdview_len.wrapping_add(clen);
-                let page = CSiftParPlan {
-                    refs: ptr::null_mut(),
-                    ref_bytes: size_of::<CSiftParPartRef>(),
-                    nrefs: 0,
-                    _pad0: 0,
-                    staged_dead: ptr::null_mut(),
-                    nstaged: 0,
-                    _pad1: 0,
-                    cdview: cdata,
-                    cdview_bytes: clen,
-                };
-                let er = unsafe { par_emit_rs(&mut stream, &page) };
-                unsafe { pg_free(cdata) };
-                er?;
+                let cdata = data_out;
+                if clen > 0 && !cdata.is_null() {
+                    stream.cd_view_off = stream.cdview_len;
+                    stream.cdview_len = stream.cdview_len.wrapping_add(clen);
+                    let page = CSiftParPlan {
+                        refs: ptr::null_mut(),
+                        ref_bytes: size_of::<CSiftParPartRef>(),
+                        nrefs: 0,
+                        _pad0: 0,
+                        staged_dead: ptr::null_mut(),
+                        nstaged: 0,
+                        _pad1: 0,
+                        cdview: cdata,
+                        cdview_bytes: clen,
+                    };
+                    let er = par_emit_rs(&mut stream, &page);
+                    pg_free(cdata);
+                    er?;
+                }
             }
-        }
-        let mut cur = SourceCurGuard(unsafe { zeroed() });
-        unsafe { sift_source_begin(&mut cur.0, e) };
-        let mut spage: CSiftSourcePage = unsafe { zeroed() };
-        while source_next_inner(rel, e, &mut cur.0, &mut spage)? {
-            let pm = unsafe { sift_f2s3_tail_mcxt_bytes(part_cx.cast(), false) };
-            par_charge_rs(&mut stream, cur.0.peak + pm)?;
-            for i in 0..(spage.n as usize) {
-                let prev = unsafe { sift_f2s3_chk_mcxt_switch(part_cx.cast()) };
-                let r = visit_cb(&mut stream, e, &tv, ver, Some(&spage.parts[i]));
-                unsafe {
+            let mut cur = SourceCurGuard(zeroed());
+            sift_source_begin(&mut cur.0, e);
+            let mut spage: CSiftSourcePage = zeroed();
+            while source_next_inner(rel, e, &mut cur.0, &mut spage)? {
+                let pm = sift_f2s3_tail_mcxt_bytes(part_cx.cast(), false);
+                par_charge_rs(&mut stream, cur.0.peak + pm)?;
+                for i in 0..(spage.n as usize) {
+                    let prev = sift_f2s3_chk_mcxt_switch(part_cx.cast());
+                    let r = visit_cb(&mut stream, e, &tv, ver, Some(&spage.parts[i]));
+
                     sift_f2s3_chk_mcxt_switch(prev);
                     pg_mcxt_reset(part_cx.cast());
+
+                    r?;
                 }
-                r?;
             }
-        }
-        if tv.l0_head != INVALID_BLOCK_NUMBER {
-            let prev = unsafe { sift_f2s3_chk_mcxt_switch(part_cx.cast()) };
-            let r = visit_cb(&mut stream, e, &tv, ver, None);
-            unsafe {
+            if tv.l0_head != INVALID_BLOCK_NUMBER {
+                let prev = sift_f2s3_chk_mcxt_switch(part_cx.cast());
+                let r = visit_cb(&mut stream, e, &tv, ver, None);
+
                 sift_f2s3_chk_mcxt_switch(prev);
                 pg_mcxt_reset(part_cx.cast());
+
+                r?;
             }
-            r?;
-        }
-        Ok(false)
-    })?;
-    drop(_wi);
-    drop(sr);
-    Ok(stream.peak)
+            Ok(false)
+        })?;
+        drop(_wi);
+        drop(sr);
+        Ok(stream.peak)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -528,61 +528,61 @@ impl ParPlanAcc {
         ver: u64,
         d: Option<&SiftPartDesc>,
     ) -> Result<(), SiftError> {
-        let mut r = par_ref_from_entry(e, Some(tv), ver);
-        if !self.stream.is_null() && unsafe { (*self.stream).cd_view_off } != 0 {
-            r.cd_view_off = unsafe { (*self.stream).cd_view_off };
-        } else if !self.shared_si.is_null() && tv.ncd_entries > 0 {
-            if self.last_cd_off == 0 || self.last_cd_part_id != e.part_id {
-                self.last_cd_part_id = e.part_id;
-                let mut offset_out = 0;
-                unsafe {
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let mut r = par_ref_from_entry(e, Some(tv), ver);
+            if !self.stream.is_null() && (*self.stream).cd_view_off != 0 {
+                r.cd_view_off = (*self.stream).cd_view_off;
+            } else if !self.shared_si.is_null() && tv.ncd_entries > 0 {
+                if self.last_cd_off == 0 || self.last_cd_part_id != e.part_id {
+                    self.last_cd_part_id = e.part_id;
+                    let mut offset_out = 0;
+
                     host_result!(f2e_parallel_append(
                         self.shared_si,
                         ptr::from_ref(tv).cast_mut().cast(),
                         &mut offset_out
-                    ))
-                }?;
-                self.last_cd_off = offset_out;
+                    ))?;
+                    self.last_cd_off = offset_out;
+                }
+                r.cd_view_off = self.last_cd_off;
             }
-            r.cd_view_off = self.last_cd_off;
-        }
-        let Some(desc) = d else {
-            r.hdr.ngranules = 1;
-            r.hdr.flags = SIFT_PAR_PART_L0_SLAB;
-            let mut heads: Vec<u32> = Vec::new();
-            unsafe extern "C" fn push_head(ctx: *mut c_void, h: u32) {
-                unsafe { (*ctx.cast::<Vec<u32>>()).push(h) };
-            }
-            unsafe {
+            let Some(desc) = d else {
+                r.hdr.ngranules = 1;
+                r.hdr.flags = SIFT_PAR_PART_L0_SLAB;
+                let mut heads: Vec<u32> = Vec::new();
+                unsafe extern "C" fn push_head(ctx: *mut c_void, h: u32) {
+                    unsafe { (*ctx.cast::<Vec<u32>>()).push(h) };
+                }
+
                 sift_r3_l0_slab_units(
                     rel,
                     e.part_id,
                     r.l0_head,
                     push_head,
                     (&raw mut heads).cast(),
-                )
-            }?;
-            for h in heads {
-                r.l0_head = h;
-                unsafe { self.add(&r)? };
+                )?;
+                for h in heads {
+                    r.l0_head = h;
+                    self.add(&r)?;
+                }
+                return Ok(());
+            };
+            r.desc = *desc;
+            let settled =
+                sift_vis_part_inserts_settled(ptr::from_ref(desc).cast(), self.heard_xmin);
+            r.hdr.flags |= sift_f2rs_par_part_flags(
+                settled,
+                desc.dv_blk != INVALID_BLOCK_NUMBER,
+                tv.pd_head != INVALID_BLOCK_NUMBER,
+                tv.has_col_delta,
+            ) as u16;
+            if desc.ngranules != 0 && self.npreds == 0 && !self.union_keys {
+                return self.add_span(&mut r, 0, desc.ngranules);
             }
-            return Ok(());
-        };
-        r.desc = *desc;
-        let settled =
-            unsafe { sift_vis_part_inserts_settled(ptr::from_ref(desc).cast(), self.heard_xmin) };
-        r.hdr.flags |= sift_f2rs_par_part_flags(
-            settled,
-            desc.dv_blk != INVALID_BLOCK_NUMBER,
-            tv.pd_head != INVALID_BLOCK_NUMBER,
-            tv.has_col_delta,
-        ) as u16;
-        if desc.ngranules != 0 && self.npreds == 0 && !self.union_keys {
-            return unsafe { self.add_span(&mut r, 0, desc.ngranules) };
-        }
-        let mut count_out = 0;
-        let mut items_out = ptr::null_mut();
-        unsafe {
+            let mut count_out = 0;
+            let mut items_out = ptr::null_mut();
+
             host_result!(f2e_parallel_spans(
                 rel,
                 self.scan_s,
@@ -591,20 +591,20 @@ impl ParPlanAcc {
                 e.part_id as u32,
                 &mut count_out,
                 &mut items_out
-            ))
-        }?;
-        let nspans = count_out.max(0) as usize;
-        let items: *const [u32; 2] = items_out.cast();
-        let res = (|| {
-            for &sp in unsafe { sift_pg_base::guard::opt_slice(items, nspans) } {
-                unsafe { self.add_span(&mut r, sp[0], sp[1])? };
+            ))?;
+            let nspans = count_out.max(0) as usize;
+            let items: *const [u32; 2] = items_out.cast();
+            let res = (|| {
+                for &sp in sift_pg_base::guard::opt_slice(items, nspans) {
+                    self.add_span(&mut r, sp[0], sp[1])?;
+                }
+                Ok(())
+            })();
+            if !items.is_null() {
+                pg_free(items.cast_mut());
             }
-            Ok(())
-        })();
-        if !items.is_null() {
-            unsafe { pg_free(items.cast_mut()) };
+            res
         }
-        res
     }
 }
 

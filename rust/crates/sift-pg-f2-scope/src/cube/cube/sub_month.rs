@@ -14,51 +14,45 @@ pub(crate) unsafe fn scube_group_sub_inner(
     flt_loss: &mut SiftMeasMaskC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: record pointers follow `sift_rec_*` layout.
-    let ((dm, de, db), (sm, se, sb)) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ((dm, de, db), (sm, se, sb)) = (
             ops::rec_agg_ptrs(&a.shape, drec, nk),
             ops::rec_agg_ptrs(&a.shape, srec.cast_mut(), nk),
-        )
-    };
-    // SAFETY: subtracts row counts.
-    let rem_cnt = unsafe {
-        let dc = rec_cnt_mut(drec, nk);
-        *dc = (*dc).wrapping_sub(*rec_cnt_mut(srec.cast_mut(), nk));
-        *dc
-    };
-    for m in 0..u32::from(a.shape.nmeas) {
-        let mi = m as usize;
-        // SAFETY: `mi < nmeas`.
-        let (dg, sg) = unsafe { (&mut *dm.add(mi), &*sm.add(mi)) };
-        dg.nn = dg.nn.wrapping_sub(sg.nn);
-        if !de.is_null() {
-            // SAFETY: `de[mi]` and `se[mi]` are valid.
-            let (dex, sex) = unsafe { (&mut *de.add(mi), &*se.add(mi)) };
-            if ext_sub2(
-                &a.shape,
-                m,
-                sg.nn > 0,
-                dg.nn,
-                &mut dex.min,
-                &mut dex.max,
-                &mut dex.min_cnt,
-                &mut dex.max_cnt,
-                &mut dex.min2_pack,
-                &mut dex.max2_pack,
-                sex.min,
-                sex.max,
-                sex.min_cnt,
-                sex.max_cnt,
-                sex.min2_pack,
-                sex.max2_pack,
-            ) {
-                mm_set(ext_loss, m);
+        );
+        let rem_cnt = {
+            let dc = rec_cnt_mut(drec, nk);
+            *dc = (*dc).wrapping_sub(*rec_cnt_mut(srec.cast_mut(), nk));
+            *dc
+        };
+        for m in 0..u32::from(a.shape.nmeas) {
+            let mi = m as usize;
+            let (dg, sg) = (&mut *dm.add(mi), &*sm.add(mi));
+            dg.nn = dg.nn.wrapping_sub(sg.nn);
+            if !de.is_null() {
+                let (dex, sex) = (&mut *de.add(mi), &*se.add(mi));
+                if ext_sub2(
+                    &a.shape,
+                    m,
+                    sg.nn > 0,
+                    dg.nn,
+                    &mut dex.min,
+                    &mut dex.max,
+                    &mut dex.min_cnt,
+                    &mut dex.max_cnt,
+                    &mut dex.min2_pack,
+                    &mut dex.max2_pack,
+                    sex.min,
+                    sex.max,
+                    sex.min_cnt,
+                    sex.max_cnt,
+                    sex.min2_pack,
+                    sex.max2_pack,
+                ) {
+                    mm_set(ext_loss, m);
+                }
             }
-        }
-        if mm_test(a.shape.float_meas, m) {
-            // SAFETY: float measure uses `sum_f`.
-            unsafe {
+            if mm_test(a.shape.float_meas, m) {
                 let gross = dg.val.sum_f;
                 dg.val.sum_f -= sg.val.sum_f;
                 if dg.nn == 0 {
@@ -66,31 +60,27 @@ pub(crate) unsafe fn scube_group_sub_inner(
                 } else if sg.nn > 0 && rem_cnt > 0 && float_cancelled(gross, dg.val.sum_f) {
                     mm_set(flt_loss, m);
                 }
-            }
-        } else {
-            // SAFETY: integer measure uses `sum`.
-            unsafe {
+            } else {
                 let s = i128_from_a8(dg.val.sum).wrapping_sub(i128_from_a8(sg.val.sum));
                 dg.val.sum = i128_to_a8(s);
             }
-        }
-        if !db.is_null() && mm_test(a.shape.bin_meas, m) {
-            let bi = shape_bin_ord(&a.shape, m) as usize;
-            // SAFETY: `bi < shape_nbins`.
-            let (dbin, sbin) = unsafe { (&mut *db.add(bi), &*sb.add(bi)) };
-            for b in 0..5 {
-                if dbin.bin_n[b] < sbin.bin_n[b] {
-                    return set_err(
-                        err,
-                        SiftStatus::ErrInvariant,
-                        "scope dim bin subtract underflow",
-                    );
+            if !db.is_null() && mm_test(a.shape.bin_meas, m) {
+                let bi = shape_bin_ord(&a.shape, m) as usize;
+                let (dbin, sbin) = (&mut *db.add(bi), &*sb.add(bi));
+                for b in 0..5 {
+                    if dbin.bin_n[b] < sbin.bin_n[b] {
+                        return set_err(
+                            err,
+                            SiftStatus::ErrInvariant,
+                            "scope dim bin subtract underflow",
+                        );
+                    }
+                    dbin.bin_n[b] -= sbin.bin_n[b];
                 }
-                dbin.bin_n[b] -= sbin.bin_n[b];
             }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_scube_sub_tracked`.
@@ -281,11 +271,11 @@ pub unsafe extern "C" fn sift_scube_group(
     dim: u32,
     key: i64,
 ) -> *const c_void {
-    // SAFETY: `a` is valid.
-    let sh = unsafe { ptr::addr_of!((*a).shape) };
-    let d_ptr = dim_at_ptr(a.cast_mut(), dim);
-    // SAFETY: sorts dim if unsorted and binary searches for `key`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let sh = ptr::addr_of!((*a).shape);
+        let d_ptr = dim_at_ptr(a.cast_mut(), dim);
+
         sift_sdim_sort(sh, d_ptr);
         if let Ok(at) = sift_sdim_search(&*sh, &*d_ptr, &[key]) {
             dim_rec(&*sh, &*d_ptr, at).cast::<c_void>()
@@ -336,10 +326,10 @@ pub unsafe extern "C" fn sift_smonth_free(t: *mut SiftScopeMonthTableC) {
 /// # Safety
 /// `ct` must be valid.
 pub(crate) unsafe extern "C" fn sift_smonth_sort(ct: *const SiftScopeMonthTableC) {
-    // SAFETY: mirrors C cast-away-const lazy sort on `SiftScopeMonthTable`.
-    let t = unsafe { &mut *ct.cast_mut() };
-    // SAFETY: `t.e` holds `t.n` initialized month entries.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let t = &mut *ct.cast_mut();
+
         crate::f2::cube::sort_lazy_table(t.e, t.n, &mut t.unsorted, &mut t.last, |e| e.month_id);
     }
 }
@@ -353,61 +343,51 @@ pub unsafe fn sift_rs_f2a_smonth_get(
     out: *mut *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `t` is valid.
-    let tr = unsafe { &mut *t };
-    if tr.last < tr.n {
-        // SAFETY: `tr.last < tr.n`.
-        let last_ent = unsafe { &mut *tr.e.add(tr.last as usize) };
-        if last_ent.month_id == month_id {
-            // SAFETY: `out` is valid.
-            unsafe { *out = &mut last_ent.cube };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let tr = &mut *t;
+        if tr.last < tr.n {
+            let last_ent = &mut *tr.e.add(tr.last as usize);
+            if last_ent.month_id == month_id {
+                *out = &mut last_ent.cube;
+                return SiftStatus::Ok;
+            }
+        }
+        let esz = size_of::<SiftScopeMonthEntryC>();
+        let (found, mut at) = crate::f2::cube::topk::IdixTable::from_months(tr).lookup(month_id);
+        if found {
+            tr.last = at;
+            *out = ptr::addr_of_mut!((*tr.e.add(at as usize)).cube);
             return SiftStatus::Ok;
         }
-    }
-    let esz = size_of::<SiftScopeMonthEntryC>();
-    // SAFETY: looks up `month_id` in sorted or hashed index.
-    let (found, mut at) =
-        unsafe { crate::f2::cube::topk::IdixTable::from_months(tr).lookup(month_id) };
-    if found {
+        if tr.n == tr.cap {
+            let old = (tr.cap as usize) * esz;
+            tr.cap = if tr.cap == 0 { 1 } else { tr.cap * 2 };
+            let new_bytes = (tr.cap as usize) * esz;
+            tr.e =
+                repalloc_or_alloc(tr.e.cast::<c_void>(), new_bytes).cast::<SiftScopeMonthEntryC>();
+            tr.bytes += new_bytes - old;
+        }
+        crate::try_status!(
+            crate::f2::cube::topk::IdixTable::from_months(tr).prepare_insert(
+                &mut at,
+                SMONTH_SORTED_MAX,
+                err,
+            )
+        );
+        tr.n += 1;
+        let ent = &mut *tr.e.add(at as usize);
+        ent.month_id = month_id;
+        crate::try_status!(scube_init_inner(&mut ent.cube, shape, err));
+        tr.bytes += sift_scube_bytes(&ent.cube) - size_of::<SiftScopeCubeAccC>();
+        let new_n = tr.n;
+        crate::try_status!(
+            crate::f2::cube::topk::IdixTable::from_months(tr).after_insert(new_n, at, err)
+        );
         tr.last = at;
-        // SAFETY: `at < tr.n`.
-        unsafe { *out = ptr::addr_of_mut!((*tr.e.add(at as usize)).cube) };
-        return SiftStatus::Ok;
+        *out = &mut ent.cube;
+        SiftStatus::Ok
     }
-    if tr.n == tr.cap {
-        let old = (tr.cap as usize) * esz;
-        tr.cap = if tr.cap == 0 { 1 } else { tr.cap * 2 };
-        let new_bytes = (tr.cap as usize) * esz;
-        // SAFETY: grows `tr.e`.
-        tr.e = unsafe { repalloc_or_alloc(tr.e.cast::<c_void>(), new_bytes) }
-            .cast::<SiftScopeMonthEntryC>();
-        tr.bytes += new_bytes - old;
-    }
-    // SAFETY: prepares insertion slot `at`.
-    crate::try_status!(unsafe {
-        crate::f2::cube::topk::IdixTable::from_months(tr).prepare_insert(
-            &mut at,
-            SMONTH_SORTED_MAX,
-            err,
-        )
-    });
-    tr.n += 1;
-    // SAFETY: `at < tr.n <= tr.cap`.
-    let ent = unsafe { &mut *tr.e.add(at as usize) };
-    ent.month_id = month_id;
-    // SAFETY: initializes new month cube.
-    crate::try_status!(unsafe { scube_init_inner(&mut ent.cube, shape, err) });
-    // SAFETY: accounts cube bytes.
-    tr.bytes += unsafe { sift_scube_bytes(&ent.cube) } - size_of::<SiftScopeCubeAccC>();
-    let new_n = tr.n;
-    // SAFETY: updates hash index after insert.
-    crate::try_status!(unsafe {
-        crate::f2::cube::topk::IdixTable::from_months(tr).after_insert(new_n, at, err)
-    });
-    tr.last = at;
-    // SAFETY: `out` is valid.
-    unsafe { *out = &mut ent.cube };
-    SiftStatus::Ok
 }
 
 pub(crate) use self::sift_rs_f2a_smonth_get as smonth_get_inner;
@@ -453,19 +433,15 @@ pub unsafe fn sift_rs_f2a_smonth_add_rows(
     bin_cut: *const [f64; 2],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `t` is valid.
-    let tr = unsafe { &mut *t };
-    // SAFETY: iterates non-null timed rows in `sel`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let tr = &mut *t;
+
         crate::f2::cube::for_each_timed_row(r, sel, nsel, |row, ts| {
             let mut c = ptr::null_mut();
-            // SAFETY: gets or creates month cube.
             crate::try_status!(smonth_get_inner(t, scope_month_of(ts), shape, &mut c, err));
-            // SAFETY: measures bytes before and after adding row.
             let before = sift_scube_bytes(c);
-            // SAFETY: folds row into month cube.
             crate::try_status!(scube_add_row_inner(c, r, row, map, bin_cut, err));
-            // SAFETY: updates tracked byte count.
             let after = sift_scube_bytes(c);
             tr.bytes = tr.bytes.wrapping_add(after.wrapping_sub(before));
             SiftStatus::Ok
@@ -485,20 +461,18 @@ pub unsafe fn sift_rs_f2a_smonth_merge_cube(
     map: *const SiftScopeDictMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = ptr::null_mut();
-    // SAFETY: gets or creates month cube.
-    crate::try_status!(unsafe { smonth_get_inner(t, month_id, shape, &mut c, err) });
-    // SAFETY: measures bytes before merge.
-    let before = unsafe { sift_scube_bytes(c) };
-    // SAFETY: merges `src` into month cube.
-    crate::try_status!(unsafe { scube_merge_inner(c, src, map, err) });
-    // SAFETY: updates tracked byte count.
-    let after = unsafe { sift_scube_bytes(c) };
-    // SAFETY: `t` is valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut c = ptr::null_mut();
+        crate::try_status!(smonth_get_inner(t, month_id, shape, &mut c, err));
+        let before = sift_scube_bytes(c);
+        crate::try_status!(scube_merge_inner(c, src, map, err));
+        let after = sift_scube_bytes(c);
+
         (*t).bytes = (*t).bytes.wrapping_add(after.wrapping_sub(before));
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_smonth_merge`.

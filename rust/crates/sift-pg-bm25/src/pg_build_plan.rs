@@ -59,26 +59,26 @@ pub unsafe extern "C" fn sift_rs_bm25_derive_key_fields(
     out: *mut c_char,
     cap: usize,
 ) -> c_int {
-    if out.is_null() || cap == 0 {
-        return 0;
-    }
-    let n = nkey.max(0) as usize;
-    // SAFETY: caller provides `n` valid C-string pointers.
-    let ptrs = unsafe { opt_slice(attnames, n) };
-    let mut slices: Vec<&[u8]> = Vec::with_capacity(n);
-    for &p in ptrs {
-        if p.is_null() {
-            slices.push(b"");
-        } else {
-            // SAFETY: non-null entry is a valid NUL-terminated column name.
-            slices.push(unsafe { CStr::from_ptr(p).to_bytes() });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out.is_null() || cap == 0 {
+            return 0;
         }
+        let n = nkey.max(0) as usize;
+        let ptrs = opt_slice(attnames, n);
+        let mut slices: Vec<&[u8]> = Vec::with_capacity(n);
+        for &p in ptrs {
+            if p.is_null() {
+                slices.push(b"");
+            } else {
+                slices.push(CStr::from_ptr(p).to_bytes());
+            }
+        }
+        let derived = derive_key_field_names(&slices, cap);
+        let write_len = derived.len().min(cap - 1);
+        let dst = opt_slice_mut(out.cast::<u8>(), cap);
+        dst[..write_len].copy_from_slice(&derived[..write_len]);
+        dst[write_len] = 0;
+        write_len as c_int
     }
-    let derived = derive_key_field_names(&slices, cap);
-    let write_len = derived.len().min(cap - 1);
-    // SAFETY: `out[..cap]` is writable.
-    let dst = unsafe { opt_slice_mut(out.cast::<u8>(), cap) };
-    dst[..write_len].copy_from_slice(&derived[..write_len]);
-    dst[write_len] = 0;
-    write_len as c_int
 }

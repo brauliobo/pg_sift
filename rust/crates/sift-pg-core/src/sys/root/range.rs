@@ -93,13 +93,13 @@ pub unsafe extern "C" fn sift_bound_pack(b: *const SiftBound, out: *mut u8) {
 /// `input` must be readable for `SIFT_BOUND_BYTES` bytes and `b` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bound_unpack(input: *const u8, b: *mut SiftBound) -> bool {
-    // SAFETY: caller guarantees `input` holds `SIFT_BOUND_BYTES` bytes and `b` is writable.
-    let (Some(out), raw) = (unsafe { b.as_mut() }, unsafe {
-        opt_slice(input, SIFT_BOUND_BYTES)
-    }) else {
-        return false;
-    };
-    out.unpack(raw)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(out), raw) = (b.as_mut(), opt_slice(input, SIFT_BOUND_BYTES)) else {
+            return false;
+        };
+        out.unpack(raw)
+    }
 }
 
 /// Extracts component `i` of `b`.
@@ -257,20 +257,16 @@ pub unsafe extern "C" fn sift_range_span(
     first: *mut u32,
     last: *mut u32,
 ) {
-    // SAFETY: caller guarantees `keys`, `first`, and `last` are valid.
-    let (Some(kr), Some(f_out), Some(l_out)) = (
-        unsafe { keys.as_ref() },
-        unsafe { first.as_mut() },
-        unsafe { last.as_mut() },
-    ) else {
-        return;
-    };
-    let (f, l) = range_span(n, kr, shared, |i| {
-        // SAFETY: `at(refs, i)` returns a valid readable `*const SiftBound` for `i < n`.
-        unsafe { *at(refs, i) }
-    });
-    *f_out = f;
-    *l_out = l;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(kr), Some(f_out), Some(l_out)) = (keys.as_ref(), first.as_mut(), last.as_mut())
+        else {
+            return;
+        };
+        let (f, l) = range_span(n, kr, shared, |i| *at(refs, i));
+        *f_out = f;
+        *l_out = l;
+    }
 }
 
 /// Weighted interval scheduling: returns the maximum-weight subset of strictly apart

@@ -72,66 +72,58 @@ pub unsafe fn sift_rs_fuse_union_keys(
     out_hi: *mut i64,
     out_n: *mut u32,
 ) -> bool {
-    // SAFETY: caller provides valid writable `out_n`.
-    let Some(out_n_ref) = (unsafe { out_n.as_mut() }) else {
-        return false;
-    };
-    *out_n_ref = 0;
-    if na == 0 || nb == 0 {
-        return true;
-    }
-    if a_lo.is_null() || a_hi.is_null() || b_lo.is_null() || b_hi.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees input slices have `na` and `nb` readable entries.
-    // SAFETY: caller guarantees `a_hi` has `na` readable entries.
-    // SAFETY: caller guarantees `b_lo` has `nb` readable entries.
-    // SAFETY: caller guarantees `b_hi` has `nb` readable entries.
-    let (alo, ahi, blo, bhi) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(out_n_ref) = out_n.as_mut() else {
+            return false;
+        };
+        *out_n_ref = 0;
+        if na == 0 || nb == 0 {
+            return true;
+        }
+        if a_lo.is_null() || a_hi.is_null() || b_lo.is_null() || b_hi.is_null() {
+            return false;
+        }
+        let (alo, ahi, blo, bhi) = (
             slice::from_raw_parts(a_lo, na as usize),
             slice::from_raw_parts(a_hi, na as usize),
             slice::from_raw_parts(b_lo, nb as usize),
             slice::from_raw_parts(b_hi, nb as usize),
-        )
-    };
+        );
 
-    let a_spans: Vec<KeySpan> = alo
-        .iter()
-        .zip(ahi.iter())
-        .map(|(&lo, &hi)| KeySpan { lo, hi })
-        .collect();
-    let b_spans: Vec<KeySpan> = blo
-        .iter()
-        .zip(bhi.iter())
-        .map(|(&lo, &hi)| KeySpan { lo, hi })
-        .collect();
+        let a_spans: Vec<KeySpan> = alo
+            .iter()
+            .zip(ahi.iter())
+            .map(|(&lo, &hi)| KeySpan { lo, hi })
+            .collect();
+        let b_spans: Vec<KeySpan> = blo
+            .iter()
+            .zip(bhi.iter())
+            .map(|(&lo, &hi)| KeySpan { lo, hi })
+            .collect();
 
-    let Some(merged) = union_key_spans(&a_spans, &b_spans) else {
-        return false;
-    };
-    if merged.len() > max_spans as usize {
-        return false;
-    }
-    if !merged.is_empty() {
-        if out_lo.is_null() || out_hi.is_null() {
+        let Some(merged) = union_key_spans(&a_spans, &b_spans) else {
+            return false;
+        };
+        if merged.len() > max_spans as usize {
             return false;
         }
-        // SAFETY: caller guarantees `out_lo` and `out_hi` have capacity `max_spans >= merged.len()`.
-        // SAFETY: caller guarantees `out_hi` has capacity `max_spans`.
-        let (olo, ohi) = unsafe {
-            (
+        if !merged.is_empty() {
+            if out_lo.is_null() || out_hi.is_null() {
+                return false;
+            }
+            let (olo, ohi) = (
                 slice::from_raw_parts_mut(out_lo, max_spans as usize),
                 slice::from_raw_parts_mut(out_hi, max_spans as usize),
-            )
-        };
-        for (i, s) in merged.iter().enumerate() {
-            olo[i] = s.lo;
-            ohi[i] = s.hi;
+            );
+            for (i, s) in merged.iter().enumerate() {
+                olo[i] = s.lo;
+                ohi[i] = s.hi;
+            }
         }
+        *out_n_ref = merged.len() as u32;
+        true
     }
-    *out_n_ref = merged.len() as u32;
-    true
 }
 
 /// Unions two per-slot time windows using `TimeWindow::union_within_gap` (`<= 25%` gap).
@@ -151,66 +143,56 @@ pub unsafe fn sift_rs_fuse_union_time(
     out_lo: *mut i64,
     out_hi: *mut i64,
 ) -> bool {
-    if ncols == 0 {
-        return true;
-    }
-    if a_use.is_null()
-        || a_lo.is_null()
-        || a_hi.is_null()
-        || b_use.is_null()
-        || b_lo.is_null()
-        || b_hi.is_null()
-        || out_use.is_null()
-        || out_lo.is_null()
-        || out_hi.is_null()
-    {
-        return false;
-    }
-    let n = ncols as usize;
-    // SAFETY: caller guarantees all input/output slices have length `n`.
-    // SAFETY: caller guarantees `a_lo` has length `n`.
-    // SAFETY: caller guarantees `a_hi` has length `n`.
-    // SAFETY: caller guarantees `b_use` has length `n`.
-    let (au, alo, ahi, bu) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ncols == 0 {
+            return true;
+        }
+        if a_use.is_null()
+            || a_lo.is_null()
+            || a_hi.is_null()
+            || b_use.is_null()
+            || b_lo.is_null()
+            || b_hi.is_null()
+            || out_use.is_null()
+            || out_lo.is_null()
+            || out_hi.is_null()
+        {
+            return false;
+        }
+        let n = ncols as usize;
+        let (au, alo, ahi, bu) = (
             slice::from_raw_parts(a_use, n),
             slice::from_raw_parts(a_lo, n),
             slice::from_raw_parts(a_hi, n),
             slice::from_raw_parts(b_use, n),
-        )
-    };
-    // SAFETY: caller guarantees `b_lo` has length `n`.
-    // SAFETY: caller guarantees `b_hi` has length `n`.
-    // SAFETY: caller guarantees `out_use` has length `n`.
-    // SAFETY: caller guarantees `out_lo` has length `n`.
-    let (blo, bhi, ou, olo) = unsafe {
-        (
+        );
+        let (blo, bhi, ou, olo) = (
             slice::from_raw_parts(b_lo, n),
             slice::from_raw_parts(b_hi, n),
             slice::from_raw_parts_mut(out_use, n),
             slice::from_raw_parts_mut(out_lo, n),
-        )
-    };
-    // SAFETY: caller guarantees `out_hi` has length `n`.
-    let ohi = unsafe { slice::from_raw_parts_mut(out_hi, n) };
+        );
+        let ohi = slice::from_raw_parts_mut(out_hi, n);
 
-    for s in 0..n {
-        ou[s] = false;
-        olo[s] = 0;
-        ohi[s] = 0;
-        if !au[s] || !bu[s] {
-            continue;
+        for s in 0..n {
+            ou[s] = false;
+            olo[s] = 0;
+            ohi[s] = 0;
+            if !au[s] || !bu[s] {
+                continue;
+            }
+            let wa = TimeWindow::closed(1, (s + 1) as i16, alo[s], ahi[s]);
+            let wb = TimeWindow::closed(1, (s + 1) as i16, blo[s], bhi[s]);
+            let Some(merged) = wa.union_within_gap(&wb, SIFT_FUSE_MAX_TIME_GAP_FRAC) else {
+                return false;
+            };
+            ou[s] = true;
+            olo[s] = merged.lo;
+            ohi[s] = merged.hi;
         }
-        let wa = TimeWindow::closed(1, (s + 1) as i16, alo[s], ahi[s]);
-        let wb = TimeWindow::closed(1, (s + 1) as i16, blo[s], bhi[s]);
-        let Some(merged) = wa.union_within_gap(&wb, SIFT_FUSE_MAX_TIME_GAP_FRAC) else {
-            return false;
-        };
-        ou[s] = true;
-        olo[s] = merged.lo;
-        ohi[s] = merged.hi;
+        true
     }
-    true
 }
 
 /// Checks whether a fuse arm is excluded from cohort sharing (`FuseArm::is_excluded`).

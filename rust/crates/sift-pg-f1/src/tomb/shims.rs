@@ -93,7 +93,7 @@ pub(crate) use crate::store::shims::prelude::f1lt_read_tomb_hdr_rs as sift_f1lt_
 
 pub(crate) use crate::store::shims::prelude::f1lt_read_tomb_page_rs as sift_f1lt_read_tomb_page_try;
 
-pub(crate) unsafe fn sift_f1lt_sync_mem_params(
+pub(crate) fn sift_f1lt_sync_mem_params(
     cache_limit: &mut u64,
     work_mem_kb: &mut u64,
     maint_kb: &mut u64,
@@ -111,19 +111,19 @@ pub(crate) unsafe fn sift_f1lt_sync_batch_begin_try(
     scope_out: &mut *mut c_void,
     buf_out: *mut *mut CSiftTomb,
 ) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *scope_out = ptr::null_mut();
         *buf_out = ptr::null_mut();
-    }
-    let mut a = pg_leaf!(StoreTomb; n0: 4, u0: budget_bytes, n1: init_cap);
-    let st = unsafe { a.try_call() };
-    if st.is_ok() {
-        unsafe {
+
+        let mut a = pg_leaf!(StoreTomb; n0: 4, u0: budget_bytes, n1: init_cap);
+        let st = a.try_call();
+        if st.is_ok() {
             *scope_out = a.p0;
             *buf_out = a.p1.cast();
         }
+        st
     }
-    st
 }
 
 pub(crate) unsafe fn sift_f1lt_sync_batch_grow_try(
@@ -153,7 +153,7 @@ pub(crate) fn sift_f1lt_sync_batch_end(scope: *mut c_void) {
     unsafe { a.read() };
 }
 
-pub(crate) unsafe fn sift_f1lt_clog_committed_try(
+pub(crate) fn sift_f1lt_clog_committed_try(
     xid: u32,
     known_out: &mut bool,
     committed_out: &mut bool,

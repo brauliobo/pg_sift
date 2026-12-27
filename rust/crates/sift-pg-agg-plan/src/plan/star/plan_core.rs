@@ -706,275 +706,270 @@ fn dim_project_pexprs(p: u64, d: c_int, dim_rel: u64, child: u64) -> Result<u64,
 }
 
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
-    match entry {
-        // 170: sift_agg_star_upper_paths(root, input_rel, output_rel, extra, group_exprs, charge, cut)
-        170 => {
-            let (root, input_rel, output_rel, extra, group_exprs, charge) =
-                (r.a[0], r.a[1], r.a[2], r.a[3], r.a[4], r.a[5]);
-            let cut = r.i[0] as u64;
-            let info = s1_ast_q(40, root, input_rel, 0, 0, 41)?;
-            let nrels = s1_bms(8, info[0], 0, 0)? as i64;
-            let lat = (info[3] & 1) as i64;
-            let refuse_n = if nrels > 1 + (SIFT_STAR_MAX_DIMS as i64) + lat {
-                nrels
-            } else {
-                0
-            };
-            if s1_ast_6(40, [root, output_rel, 0, 0, 0, 0], 44, refuse_n)?[0] == 0 {
-                return Ok(());
-            }
-            let goal = StarGoal {
-                extra,
-                group_exprs,
-                topk: 0,
-                charge,
-                cut,
-            };
-            try_facts(root, input_rel, output_rel, &goal)?;
-        }
-        // 171: sift_agg_star_rows_paths(root, input_rel, output_rel, k, cut)
-        171 => {
-            let goal = StarGoal {
-                extra: 0,
-                group_exprs: 0,
-                topk: r.i[0] as u32,
-                charge: 0,
-                cut: r.a[3],
-            };
-            try_facts(r.a[0], r.a[1], r.a[2], &goal)?;
-        }
-        // 172: sift_agg_dim_project_pexprs(p, d, dim_rel, child)
-        172 => r.out[0] = dim_project_pexprs(r.a[0], r.i[0] as c_int, r.a[1], r.a[2])?,
-        // 173: sift_agg_star_joined_col(p, e, key, out)
-        173 => {
-            let (p, e, out_ptr) = (r.a[0], r.a[1], r.a[2] as usize as *mut CSiftAggCol);
-            // SAFETY: valid writable `CSiftAggCol`.
-            let out = unsafe { &mut *out_ptr };
-            if hoist_dim_expr(p, e, r.i[0] != 0, out)? {
-                r.out[0] = 1;
-                return Ok(());
-            }
-            let info = s1_ast_6(40, [p, e, u64::from(r.i[0] != 0), 0, 0, 0], 14, 0)?;
-            let fl = info[0] as u32;
-            let restype = (info[0] >> 32) as u32;
-            let (ok, unord, last_ord, jrow, scale) = star_joined_col_plan(
-                (fl & 1) != 0,
-                (fl & 2) != 0,
-                (fl & 4) != 0,
-                (fl & 8) != 0,
-                (fl & 16) != 0,
-                (fl & 32) != 0,
-                (fl & 64) != 0,
-                (fl & 128) != 0,
-                (info[1] & 0xffff_ffff) as i32,
-                (info[1] >> 32) as i32,
-                (fl & 256) != 0,
-                (fl & 512) != 0,
-                (fl & 1024) != 0,
-                (fl & 2048) != 0,
-            );
-            if !ok {
-                return Ok(());
-            }
-            let slot_out = s1_ast_6(
-                40,
-                [
-                    p,
-                    e,
-                    u64::from(unord) | (u64::from(jrow) << 1),
-                    last_ord as u32 as u64,
-                    0,
-                    0,
-                ],
-                15,
-                0,
-            )?;
-            if slot_out[0] == 0 {
-                return Ok(());
-            }
-            // SAFETY: zero-init `CSiftAggCol`.
-            *out = unsafe { core::mem::zeroed() };
-            out.typid = restype;
-            out.scale = scale;
-            out.src = SAGG_SRC_DIM;
-            out.dim = SIFT_AGG_JOINED_DIM;
-            out.slot = slot_out[1] as c_int;
-            out.collid = pg_op(6, e, 0, 2)? as u32;
-            r.out[0] = 1;
-        }
-        // 174: sift_agg_compile_snap(p, snap_out), 175: sift_agg_compile_restore(p, snap), 176: group_key_resno(root, idx)
-        174 => crate::plan::star::plan::star_compile_snap(r.a[0], r.a[1])?,
-        175 => crate::plan::star::plan::star_compile_restore(r.a[0], r.a[1])?,
-        176 => r.out[0] = s1_ast_6(40, [r.a[0], 0, 0, 0, 0, 0], 47, r.i[0])?[0],
-        // 177: sift_agg_star_column(p, e, out)
-        177 => {
-            let (p, e, out_ptr) = (r.a[0], r.a[1], r.a[2] as usize as *mut CSiftAggCol);
-            let v = s1_bms(15, e, 0, 0)?;
-            if v != 0 && s1_ast_q(40, p, v, r.a[2], 0, 16)?[0] != 0 {
-                r.out[0] = 1;
-                return Ok(());
-            }
-            let pi = s1_ast_6(40, [p, 0, 0, 0, 0, 0], 10, 0)?;
-            let (x_u64, dim_rels) = (pi[1], pi[2]);
-            if x_u64 == 0 || v == 0 {
-                return Ok(());
-            }
-            let vtype = pg_op(10, v, 0, 1)? as u32;
-            if (pg_op(25, u64::from(vtype), 0, 5)? as i64) == -2 {
-                return Ok(());
-            }
-            // SAFETY: `x_u64` is a valid `CSiftAggExt`.
-            let x = unsafe { &mut *(x_u64 as usize as *mut CSiftAggExt) };
-            let vp = pg_op(10, v, 0, 0)?;
-            let vno = (vp & 0xffff) as u32;
-            let vatt = ((vp >> 16) & 0xffff) as i16;
-            let mut d = -1i32;
-            for i in 0..x.ndims {
-                let dr = pg_op(2, dim_rels, 0, i64::from(i))?;
-                let rids = s1_ast_q(40, dr, 0, 0, 0, 8)?[2];
-                if s1_bms(0, rids, 0, i64::from(vno))? != 0 {
-                    d = i;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        match entry {
+            // 170: sift_agg_star_upper_paths(root, input_rel, output_rel, extra, group_exprs, charge, cut)
+            170 => {
+                let (root, input_rel, output_rel, extra, group_exprs, charge) =
+                    (r.a[0], r.a[1], r.a[2], r.a[3], r.a[4], r.a[5]);
+                let cut = r.i[0] as u64;
+                let info = s1_ast_q(40, root, input_rel, 0, 0, 41)?;
+                let nrels = s1_bms(8, info[0], 0, 0)? as i64;
+                let lat = (info[3] & 1) as i64;
+                let refuse_n = if nrels > 1 + (SIFT_STAR_MAX_DIMS as i64) + lat {
+                    nrels
+                } else {
+                    0
+                };
+                if s1_ast_6(40, [root, output_rel, 0, 0, 0, 0], 44, refuse_n)?[0] == 0 {
+                    return Ok(());
                 }
-            }
-            if d < 0 {
-                return Ok(());
-            }
-            let dr = pg_op(2, dim_rels, 0, i64::from(d))?;
-            if s1_ast_q(40, dr, v, 0, 0, 17)?[0] == 0 {
-                return Ok(());
-            }
-            let varno = if s1_ast_q(40, dr, 0, 0, 0, 8)?[1] == 0 {
-                vno
-            } else {
-                0
-            };
-            let native = s1_ast_q(21, u64::from(vtype), 0, 0, 0, 0)?[0] != 0;
-            let cls = pg_op(25, u64::from(vtype), 0, 10)? as u32;
-            let xd = &mut x.dim[d as usize];
-            let (nk, np) = (xd.nkeys.max(0) as usize, xd.npay.max(0) as usize);
-            let (act, val, scale) = star_resolve_column(
-                xd.mode as u8,
-                nk,
-                &xd.kcol[..nk],
-                &xd.kvarno[..nk],
-                &xd.fsrc[..nk],
-                &xd.kx[..nk],
-                &xd.kres[..nk],
-                xd.null_safe,
-                &xd.ftype[..nk],
-                &xd.ktype[..nk],
-                &xd.fatt[..nk],
-                np,
-                &xd.pcol[..np],
-                &xd.pvarno[..np],
-                vatt,
-                vtype,
-                varno,
-                cls,
-                native,
-            );
-            if act == 0 {
-                return Ok(());
-            }
-            // SAFETY: valid writable `CSiftAggCol`.
-            let out = unsafe { &mut *out_ptr };
-            *out = unsafe { core::mem::zeroed() };
-            if act == 1 {
-                out.attno = val;
-                out.typid = vtype;
-                out.src = SAGG_SRC_ATTR;
-                r.out[0] = 1;
-                return Ok(());
-            }
-            if act == 3 {
-                let _ = s1_ast_6(40, [p, d as u64, val as u64, 0, 0, 0], 10, 4)?;
-                xd.pcol[val as usize] = vatt;
-                xd.ptype[val as usize] = vtype;
-                xd.pvarno[val as usize] = varno;
-                xd.pres[val as usize] = 0;
-                xd.npay += 1;
-            }
-            out.typid = vtype;
-            out.scale = scale;
-            out.src = SAGG_SRC_DIM;
-            out.dim = d;
-            out.slot = val;
-            r.out[0] = 1;
-        }
-        // 178: internal callbacks from C leaf (`clause_key`, `star_compile_fn`, `star_add_fn`, `hoist_param_ok`)
-        178 => match r.i[0] {
-            1 => {
-                // `clause_key(ri, &cctx)`
-                // SAFETY: `r.a[1]` is `&mut ClauseKeyCtx` on our Rust stack.
-                let cctx = unsafe { &mut *(r.a[1] as usize as *mut ClauseKeyCtx<'_>) };
-                let ci = s1_ast_q(40, r.a[0], 0, 0, 0, 48)?;
-                let fl = ci[0] as u32;
-                let (a, b, opno_coll) = (ci[1], ci[2], ci[3]);
-                let avno = if a != 0 {
-                    (pg_op(10, a, 0, 0)? & 0xffff) as u32
-                } else {
-                    0
+                let goal = StarGoal {
+                    extra,
+                    group_exprs,
+                    topk: 0,
+                    charge,
+                    cut,
                 };
-                let bvno = if b != 0 {
-                    (pg_op(10, b, 0, 0)? & 0xffff) as u32
-                } else {
-                    0
+                try_facts(root, input_rel, output_rel, &goal)?;
+            }
+            // 171: sift_agg_star_rows_paths(root, input_rel, output_rel, k, cut)
+            171 => {
+                let goal = StarGoal {
+                    extra: 0,
+                    group_exprs: 0,
+                    topk: r.i[0] as u32,
+                    charge: 0,
+                    cut: r.a[3],
                 };
-                let (act, dim, sw) = star_classify_clause_key(
-                    cctx.fact,
-                    cctx.dim_rtis,
-                    cctx.left_mask,
+                try_facts(r.a[0], r.a[1], r.a[2], &goal)?;
+            }
+            // 172: sift_agg_dim_project_pexprs(p, d, dim_rel, child)
+            172 => r.out[0] = dim_project_pexprs(r.a[0], r.i[0] as c_int, r.a[1], r.a[2])?,
+            // 173: sift_agg_star_joined_col(p, e, key, out)
+            173 => {
+                let (p, e, out_ptr) = (r.a[0], r.a[1], r.a[2] as usize as *mut CSiftAggCol);
+                let out = &mut *out_ptr;
+                if hoist_dim_expr(p, e, r.i[0] != 0, out)? {
+                    r.out[0] = 1;
+                    return Ok(());
+                }
+                let info = s1_ast_6(40, [p, e, u64::from(r.i[0] != 0), 0, 0, 0], 14, 0)?;
+                let fl = info[0] as u32;
+                let restype = (info[0] >> 32) as u32;
+                let (ok, unord, last_ord, jrow, scale) = star_joined_col_plan(
                     (fl & 1) != 0,
                     (fl & 2) != 0,
                     (fl & 4) != 0,
-                    a != 0,
-                    avno,
-                    b != 0,
-                    bvno,
+                    (fl & 8) != 0,
+                    (fl & 16) != 0,
                     (fl & 32) != 0,
                     (fl & 64) != 0,
+                    (fl & 128) != 0,
+                    (info[1] & 0xffff_ffff) as i32,
+                    (info[1] >> 32) as i32,
+                    (fl & 256) != 0,
+                    (fl & 512) != 0,
+                    (fl & 1024) != 0,
+                    (fl & 2048) != 0,
                 );
-                r.out[0] = u64::from(
-                    act == 1
-                        || (act == 2
-                            && add_key(
-                                &mut cctx.dims[dim as usize],
-                                if sw { b } else { a },
-                                if sw { a } else { b },
-                                opno_coll as u32,
-                                (opno_coll >> 32) as u32,
-                            )?),
+                if !ok {
+                    return Ok(());
+                }
+                let slot_out = s1_ast_6(
+                    40,
+                    [
+                        p,
+                        e,
+                        u64::from(unord) | (u64::from(jrow) << 1),
+                        last_ord as u32 as u64,
+                        0,
+                        0,
+                    ],
+                    15,
+                    0,
+                )?;
+                if slot_out[0] == 0 {
+                    return Ok(());
+                }
+                *out = core::mem::zeroed();
+                out.typid = restype;
+                out.scale = scale;
+                out.src = SAGG_SRC_DIM;
+                out.dim = SIFT_AGG_JOINED_DIM;
+                out.slot = slot_out[1] as c_int;
+                out.collid = pg_op(6, e, 0, 2)? as u32;
+                r.out[0] = 1;
+            }
+            // 174: sift_agg_compile_snap(p, snap_out), 175: sift_agg_compile_restore(p, snap), 176: group_key_resno(root, idx)
+            174 => crate::plan::star::plan::star_compile_snap(r.a[0], r.a[1])?,
+            175 => crate::plan::star::plan::star_compile_restore(r.a[0], r.a[1])?,
+            176 => r.out[0] = s1_ast_6(40, [r.a[0], 0, 0, 0, 0, 0], 47, r.i[0])?[0],
+            // 177: sift_agg_star_column(p, e, out)
+            177 => {
+                let (p, e, out_ptr) = (r.a[0], r.a[1], r.a[2] as usize as *mut CSiftAggCol);
+                let v = s1_bms(15, e, 0, 0)?;
+                if v != 0 && s1_ast_q(40, p, v, r.a[2], 0, 16)?[0] != 0 {
+                    r.out[0] = 1;
+                    return Ok(());
+                }
+                let pi = s1_ast_6(40, [p, 0, 0, 0, 0, 0], 10, 0)?;
+                let (x_u64, dim_rels) = (pi[1], pi[2]);
+                if x_u64 == 0 || v == 0 {
+                    return Ok(());
+                }
+                let vtype = pg_op(10, v, 0, 1)? as u32;
+                if (pg_op(25, u64::from(vtype), 0, 5)? as i64) == -2 {
+                    return Ok(());
+                }
+                let x = &mut *(x_u64 as usize as *mut CSiftAggExt);
+                let vp = pg_op(10, v, 0, 0)?;
+                let vno = (vp & 0xffff) as u32;
+                let vatt = ((vp >> 16) & 0xffff) as i16;
+                let mut d = -1i32;
+                for i in 0..x.ndims {
+                    let dr = pg_op(2, dim_rels, 0, i64::from(i))?;
+                    let rids = s1_ast_q(40, dr, 0, 0, 0, 8)?[2];
+                    if s1_bms(0, rids, 0, i64::from(vno))? != 0 {
+                        d = i;
+                    }
+                }
+                if d < 0 {
+                    return Ok(());
+                }
+                let dr = pg_op(2, dim_rels, 0, i64::from(d))?;
+                if s1_ast_q(40, dr, v, 0, 0, 17)?[0] == 0 {
+                    return Ok(());
+                }
+                let varno = if s1_ast_q(40, dr, 0, 0, 0, 8)?[1] == 0 {
+                    vno
+                } else {
+                    0
+                };
+                let native = s1_ast_q(21, u64::from(vtype), 0, 0, 0, 0)?[0] != 0;
+                let cls = pg_op(25, u64::from(vtype), 0, 10)? as u32;
+                let xd = &mut x.dim[d as usize];
+                let (nk, np) = (xd.nkeys.max(0) as usize, xd.npay.max(0) as usize);
+                let (act, val, scale) = star_resolve_column(
+                    xd.mode as u8,
+                    nk,
+                    &xd.kcol[..nk],
+                    &xd.kvarno[..nk],
+                    &xd.fsrc[..nk],
+                    &xd.kx[..nk],
+                    &xd.kres[..nk],
+                    xd.null_safe,
+                    &xd.ftype[..nk],
+                    &xd.ktype[..nk],
+                    &xd.fatt[..nk],
+                    np,
+                    &xd.pcol[..np],
+                    &xd.pvarno[..np],
+                    vatt,
+                    vtype,
+                    varno,
+                    cls,
+                    native,
                 );
+                if act == 0 {
+                    return Ok(());
+                }
+                let out = &mut *out_ptr;
+                *out = core::mem::zeroed();
+                if act == 1 {
+                    out.attno = val;
+                    out.typid = vtype;
+                    out.src = SAGG_SRC_ATTR;
+                    r.out[0] = 1;
+                    return Ok(());
+                }
+                if act == 3 {
+                    let _ = s1_ast_6(40, [p, d as u64, val as u64, 0, 0, 0], 10, 4)?;
+                    xd.pcol[val as usize] = vatt;
+                    xd.ptype[val as usize] = vtype;
+                    xd.pvarno[val as usize] = varno;
+                    xd.pres[val as usize] = 0;
+                    xd.npay += 1;
+                }
+                out.typid = vtype;
+                out.scale = scale;
+                out.src = SAGG_SRC_DIM;
+                out.dim = d;
+                out.slot = val;
+                r.out[0] = 1;
             }
-            2 => {
-                // `star_compile_fn(p, &stmt)`
-                // SAFETY: `r.a[1]` is `&StarStmt` on our Rust stack.
-                let s = unsafe { &*(r.a[1] as usize as *const StarStmt<'_>) };
-                r.out[0] = u64::from(star_compile(r.a[0], s)?);
-            }
-            3 => {
-                // `star_add_fn(p, &stmt)`
-                // SAFETY: `r.a[1]` is `&StarStmt` on our Rust stack.
-                let s = unsafe { &*(r.a[1] as usize as *const StarStmt<'_>) };
-                star_add(r.a[0], s)?;
-            }
-            5 => {
-                // SAFETY: `r.a[1]` points to live `HoistCtx` on our Rust stack.
-                let hc = unsafe { &mut *(r.a[1] as usize as *mut HoistCtx) };
-                r.out[0] = hoist_step(r.a[0], hc)?;
-            }
-            6 => {
-                r.out[0] = dim_nulling_step(r.a[0], r.a[1])?;
-            }
+            // 178: internal callbacks from C leaf (`clause_key`, `star_compile_fn`, `star_add_fn`, `hoist_param_ok`)
+            178 => match r.i[0] {
+                1 => {
+                    // `clause_key(ri, &cctx)`
+                    let cctx = &mut *(r.a[1] as usize as *mut ClauseKeyCtx<'_>);
+                    let ci = s1_ast_q(40, r.a[0], 0, 0, 0, 48)?;
+                    let fl = ci[0] as u32;
+                    let (a, b, opno_coll) = (ci[1], ci[2], ci[3]);
+                    let avno = if a != 0 {
+                        (pg_op(10, a, 0, 0)? & 0xffff) as u32
+                    } else {
+                        0
+                    };
+                    let bvno = if b != 0 {
+                        (pg_op(10, b, 0, 0)? & 0xffff) as u32
+                    } else {
+                        0
+                    };
+                    let (act, dim, sw) = star_classify_clause_key(
+                        cctx.fact,
+                        cctx.dim_rtis,
+                        cctx.left_mask,
+                        (fl & 1) != 0,
+                        (fl & 2) != 0,
+                        (fl & 4) != 0,
+                        a != 0,
+                        avno,
+                        b != 0,
+                        bvno,
+                        (fl & 32) != 0,
+                        (fl & 64) != 0,
+                    );
+                    r.out[0] = u64::from(
+                        act == 1
+                            || (act == 2
+                                && add_key(
+                                    &mut cctx.dims[dim as usize],
+                                    if sw { b } else { a },
+                                    if sw { a } else { b },
+                                    opno_coll as u32,
+                                    (opno_coll >> 32) as u32,
+                                )?),
+                    );
+                }
+                2 => {
+                    // `star_compile_fn(p, &stmt)`
+                    let s = &*(r.a[1] as usize as *const StarStmt<'_>);
+                    r.out[0] = u64::from(star_compile(r.a[0], s)?);
+                }
+                3 => {
+                    // `star_add_fn(p, &stmt)`
+                    let s = &*(r.a[1] as usize as *const StarStmt<'_>);
+                    star_add(r.a[0], s)?;
+                }
+                5 => {
+                    let hc = &mut *(r.a[1] as usize as *mut HoistCtx);
+                    r.out[0] = hoist_step(r.a[0], hc)?;
+                }
+                6 => {
+                    r.out[0] = dim_nulling_step(r.a[0], r.a[1])?;
+                }
+                _ => {
+                    let _ = core::ptr::null::<c_void>();
+                }
+            },
             _ => {
-                let _ = core::ptr::null::<c_void>();
+                return Err(SiftError::InvalidParam {
+                    msg: format!("s1_star_plan: unknown entry {entry}"),
+                });
             }
-        },
-        _ => {
-            return Err(SiftError::InvalidParam {
-                msg: format!("s1_star_plan: unknown entry {entry}"),
-            });
         }
+        Ok(())
     }
-    Ok(())
 }

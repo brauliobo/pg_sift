@@ -721,35 +721,35 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
     counts_io: *mut u64,
     sampled_out: *mut u64,
 ) -> Result<(), SiftError> {
-    let mut row_buf: *mut u32 = ptr::null_mut();
-    let mut key_buf: *mut i64 = ptr::null_mut();
-    let mut cap = 0u32;
-    let mut sampled = 0u64;
-    let ns = nscope.max(0) as usize;
-    let ne = nents.max(0) as usize;
-    let mut members = vec![ptr::null::<i64>(); ns.max(1)];
-    for i in 0..ne {
-        let take = if is_sample {
-            ((24i64 * (i as i64 + 1) / (ne as i64)) - (24i64 * (i as i64) / (ne as i64))) as usize
-        } else {
-            0
-        };
-        if is_sample && take == 0 {
-            continue;
-        }
-        let mut seg_cx = cx;
-        if !is_sample {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut row_buf: *mut u32 = ptr::null_mut();
+        let mut key_buf: *mut i64 = ptr::null_mut();
+        let mut cap = 0u32;
+        let mut sampled = 0u64;
+        let ns = nscope.max(0) as usize;
+        let ne = nents.max(0) as usize;
+        let mut members = vec![ptr::null::<i64>(); ns.max(1)];
+        for i in 0..ne {
+            let take = if is_sample {
+                ((24i64 * (i as i64 + 1) / (ne as i64)) - (24i64 * (i as i64) / (ne as i64)))
+                    as usize
+            } else {
+                0
+            };
+            if is_sample && take == 0 {
+                continue;
+            }
+            let mut seg_cx = cx;
+            if !is_sample {
                 host_result!(sift_cpg_mcxt_create(
                     cx,
                     c"sift_col scope refill input".as_ptr(),
                     false,
                     &mut seg_cx
-                ))
-            }?;
-        }
-        let pass_res = unsafe {
-            with_open_seg(index, ents.add(i), seg_cx, |seg| {
+                ))?;
+            }
+            let pass_res = with_open_seg(index, ents.add(i), seg_cx, |seg| {
                 let nsb = (*seg).nsb;
                 let mut last = u32::MAX;
                 let iters = if is_sample { take } else { nsb as usize };
@@ -856,18 +856,16 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                     sampled += u64::from(nrows);
                 }
                 Ok(())
-            })
-        };
-        if !is_sample {
-            let del = unsafe { host_mcxt_delete(seg_cx) };
-            pass_res?;
-            del?;
-        } else {
-            pass_res?;
+            });
+            if !is_sample {
+                let del = host_mcxt_delete(seg_cx);
+                pass_res?;
+                del?;
+            } else {
+                pass_res?;
+            }
         }
+        sift_pg_base::guard::write_opt(sampled_out, sampled);
+        Ok(())
     }
-    if !sampled_out.is_null() {
-        unsafe { *sampled_out = sampled };
-    }
-    Ok(())
 }

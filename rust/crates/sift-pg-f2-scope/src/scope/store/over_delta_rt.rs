@@ -76,7 +76,7 @@ pub(crate) unsafe fn sift_f2s_snap_cacheable(p_ptr: *const CScopeParts) -> bool 
         Some(c"column_delta")
     } else if !unsafe { sift_pg_w5a_snap_is_mvcc(p.snap) } {
         Some(c"not_mvcc")
-    } else if unsafe { sift_pg_w5a_in_xact_xid() } {
+    } else if sift_pg_w5a_in_xact_xid() {
         Some(c"in_xact_xid")
     } else if unsafe { sift_f2s_mem_transient(sc.mem.cast()) } {
         Some(c"transient_codes")
@@ -352,48 +352,48 @@ pub(super) unsafe fn cache_slab_entry(
     settled: bool,
     settled_after: u64,
 ) {
-    let rb = unsafe { &*rb_ptr };
-    if (rb.n as u32) > SIFT_SLAB_CACHE_MAX_ROWS {
-        return;
-    }
-    let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let nbase = unsafe { base_measures_of(sc) }.max(0) as usize;
-    let mut val: CScopeSlabCacheEntry = unsafe { core::mem::zeroed() };
-    val.columns.nmeas = nbase as u16;
-    val.columns.ndims = sc.shape.ndims;
-    val.nrings = sc.nrings as u8;
-    val.columns.has_time = sc.time_leaf >= 0;
-    val.is_href = !unsafe { sift_pg_store_is_table(p.store) } && href;
-    let mut want = CSlabExact {
-        path: sc.path_meas,
-        dim: (1u32 << sc.shape.ndims) - 1,
-        _pad: 0,
-        map: sc.list_slot_mask,
-    };
-    if !sc.map_meas.is_null() {
-        let mm = unsafe { &*sc.map_meas };
-        for i in 0..usize::from(mm.n).min(128) {
-            want.map.set(u32::from(mm.entry[i].slot));
-        }
-    }
-    let all_sp = CSiftScopeSpan {
-        lo: 0,
-        hi: 0,
-        all: true,
-        hi_open: false,
-        pad: [0; 6],
-    };
-    let ex_all = unsafe { slab_exact(p_ptr, rb_ptr, want, &all_sp) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        ptr::copy_nonoverlapping((&raw const ex_all).cast::<u8>(), val.exact.as_mut_ptr(), 40)
-    };
-    val.time_min = i64::MAX;
-    val.time_max = i64::MIN;
-    let mut n = 0usize;
-    let mut has_t = false;
-    if rb.n > 0 {
-        unsafe {
+        let rb = &*rb_ptr;
+        if (rb.n as u32) > SIFT_SLAB_CACHE_MAX_ROWS {
+            return;
+        }
+        let p = &*p_ptr;
+        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let nbase = base_measures_of(sc).max(0) as usize;
+        let mut val: CScopeSlabCacheEntry = core::mem::zeroed();
+        val.columns.nmeas = nbase as u16;
+        val.columns.ndims = sc.shape.ndims;
+        val.nrings = sc.nrings as u8;
+        val.columns.has_time = sc.time_leaf >= 0;
+        val.is_href = !sift_pg_store_is_table(p.store) && href;
+        let mut want = CSlabExact {
+            path: sc.path_meas,
+            dim: (1u32 << sc.shape.ndims) - 1,
+            _pad: 0,
+            map: sc.list_slot_mask,
+        };
+        if !sc.map_meas.is_null() {
+            let mm = &*sc.map_meas;
+            for i in 0..usize::from(mm.n).min(128) {
+                want.map.set(u32::from(mm.entry[i].slot));
+            }
+        }
+        let all_sp = CSiftScopeSpan {
+            lo: 0,
+            hi: 0,
+            all: true,
+            hi_open: false,
+            pad: [0; 6],
+        };
+        let ex_all = slab_exact(p_ptr, rb_ptr, want, &all_sp);
+
+        ptr::copy_nonoverlapping((&raw const ex_all).cast::<u8>(), val.exact.as_mut_ptr(), 40);
+        val.time_min = i64::MAX;
+        val.time_max = i64::MIN;
+        let mut n = 0usize;
+        let mut has_t = false;
+        if rb.n > 0 {
             crate::pg_result(p.rel, || {
                 sift_rs_f2b_slab_entry_alloc(
                     (&raw mut val).cast(),
@@ -404,31 +404,31 @@ pub(super) unsafe fn cache_slab_entry(
                     nbase as u16,
                 )
             });
-        }
-        if !sc.mem.is_null() {
-            unsafe { sift_f2s_mem_hold(sc.mem.cast()) };
-        }
-        let rb_xmin = unsafe { *rb_ptr.byte_add(32).cast::<*const u32>() };
-        let rb_cmin = unsafe { *rb_ptr.byte_add(40).cast::<*const u32>() };
-        let rb_tid = unsafe { *rb_ptr.byte_add(24).cast::<*const u64>() };
-        let xc = unsafe { parts_field::<c_void>(p_ptr, OFF_PARTS_XC) };
-        let float_mm = CSiftMeasMask {
-            w: sc.shape.float_meas.w,
-        };
-        for r in 0..rb.n as usize {
-            if !unsafe { sift_pg_w5a_vis_inserted_cached(xc, *rb_xmin.add(r), *rb_cmin.add(r)) }
-                || (!px.is_null() && unsafe { sift_pg_w5a_pdel_idx_has(px, *rb_tid.add(r)) })
-                || (p.excl_leaf >= 0 && !unsafe { *(*rb.isnull.add(p.excl_leaf as usize)).add(r) })
-            {
-                continue;
+
+            if !sc.mem.is_null() {
+                sift_f2s_mem_hold(sc.mem.cast());
             }
-            let mut member = 0i64;
-            if !unsafe { sift_f2s_mem_slab(p.sc.cast(), rb_ptr.cast(), r as i32, &mut member) }
-                || !unsafe { sift_f2s_predicate_slab(p_ptr.cast(), rb_ptr.cast(), r as i32) }
-            {
-                continue;
-            }
-            unsafe {
+            let rb_xmin = { *rb_ptr.byte_add(32).cast::<*const u32>() };
+            let rb_cmin = { *rb_ptr.byte_add(40).cast::<*const u32>() };
+            let rb_tid = { *rb_ptr.byte_add(24).cast::<*const u64>() };
+            let xc = parts_field::<c_void>(p_ptr, OFF_PARTS_XC);
+            let float_mm = CSiftMeasMask {
+                w: sc.shape.float_meas.w,
+            };
+            for r in 0..rb.n as usize {
+                if !sift_pg_w5a_vis_inserted_cached(xc, *rb_xmin.add(r), *rb_cmin.add(r))
+                    || (!px.is_null() && sift_pg_w5a_pdel_idx_has(px, *rb_tid.add(r)))
+                    || (p.excl_leaf >= 0 && !*(*rb.isnull.add(p.excl_leaf as usize)).add(r))
+                {
+                    continue;
+                }
+                let mut member = 0i64;
+                if !sift_f2s_mem_slab(p.sc.cast(), rb_ptr.cast(), r as i32, &mut member)
+                    || !sift_f2s_predicate_slab(p_ptr.cast(), rb_ptr.cast(), r as i32)
+                {
+                    continue;
+                }
+
                 *val.columns.member.add(n) = member;
                 *val.tid.add(n) = *rb_tid.add(r);
                 *val.raw_row.add(n) = r as u32;
@@ -468,19 +468,19 @@ pub(super) unsafe fn cache_slab_entry(
                     *val.columns.meas_null[m].add(n) =
                         sift_f2s_slab_meas_null(rb_ptr, leaf as i32, r as i32);
                 }
+
+                n += 1;
             }
-            n += 1;
+            if !sc.mem.is_null() {
+                sift_f2s_mem_release(sc.mem.cast());
+            }
         }
-        if !sc.mem.is_null() {
-            unsafe { sift_f2s_mem_release(sc.mem.cast()) };
+        val.columns.nrows = n as u32;
+        if !has_t {
+            val.time_min = i64::MAX;
+            val.time_max = i64::MIN;
         }
-    }
-    val.columns.nrows = n as u32;
-    if !has_t {
-        val.time_min = i64::MAX;
-        val.time_max = i64::MIN;
-    }
-    unsafe {
+
         sift_scope_slab_cache_put(key, p.snap, settled, settled_after, (&raw const val).cast());
         sift_rs_f2b_slab_entry_free(
             (&raw mut val).cast(),
@@ -514,27 +514,26 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
     rows: &mut u64,
     max_rows: u64,
 ) -> bool {
-    let p = unsafe { &*p_ptr };
-    let (sc, e, tv, list_meas) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = &*p_ptr;
+        let (sc, e, tv, list_meas) = (
             &*p.sc.cast::<CScopeCfgFull>(),
             &*e_ptr,
             &*tv_ptr,
             *parts_field::<CSiftMeasMask>(p_ptr, OFF_PARTS_LIST_MEAS),
-        )
-    };
-    let can_cache =
-        unsafe { sift_f2s_snap_cacheable(p_ptr) } && !p.map_meas.any() && !list_meas.any();
-    let snap_xmin = if can_cache {
-        unsafe { sift_pg_vis_snap_xmin(p.snap) }
-    } else {
-        0
-    };
-    let mut key = CSiftSlabCacheKey::default();
-    let (mut settled, mut settled_after) = (false, 0u64);
-    if can_cache {
-        let (mut st, mut pd) = (CChainStamp::default(), CChainStamp::default());
-        unsafe {
+        );
+        let can_cache = sift_f2s_snap_cacheable(p_ptr) && !p.map_meas.any() && !list_meas.any();
+        let snap_xmin = if can_cache {
+            sift_pg_vis_snap_xmin(p.snap)
+        } else {
+            0
+        };
+        let mut key = CSiftSlabCacheKey::default();
+        let (mut settled, mut settled_after) = (false, 0u64);
+        if can_cache {
+            let (mut st, mut pd) = (CChainStamp::default(), CChainStamp::default());
+
             pg_rs_call(p.rel, |eb| {
                 crate::try_status!(sift_pg_w5a_l0_slab_stamp(
                     p.rel, e.part_id, tv.l0_head, &mut st, eb
@@ -544,60 +543,60 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
                 }
                 SiftStatus::Ok
             });
-        }
-        let slab_s = st.count == 0 || (st.max_xid != 0 && snap_xmin != 0 && st.max_xid < snap_xmin);
-        let pd_s = tv.pd_head == INVALID_BLOCK_NUMBER
-            || pd.count == 0
-            || (pd.max_xid != 0 && snap_xmin != 0 && pd.max_xid < snap_xmin);
-        settled = slab_s && pd_s;
-        if settled {
-            settled_after = max_fxid(
-                if st.count > 0 { st.max_xid } else { 0 },
-                if pd.count > 0 { pd.max_xid } else { 0 },
-            );
-        }
-        let mut loc = CRelFileLocator::default();
-        unsafe { sift_pg_rel_locator_copy(p.rel, &mut loc) };
-        key = CSiftSlabCacheKey {
-            locator: loc,
-            summary: sc.summary,
-            relhash: unsafe { sift_pg_w5a_f2_rel_hash(p.rel) },
-            has_relhash: true,
-            pad0: [0; 3],
-            part_id: e.part_id,
-            part_gen: 0,
-            dv_gen: 0,
-            dv_lsn: 0,
-            dv_count: 0,
-            dv_pages: 0,
-            pad1: 0,
-            scope_key: 0,
-            keyed: false,
-            pad2: [0; 7],
-            need: unsafe { core::mem::zeroed() },
-            slab_blk: tv.l0_head,
-            pad3: 0,
-            slab_lsn: st.lsn,
-            slab_count: st.count,
-            slab_pages: st.pages,
-            pend_del_blk: tv.pd_head,
-            pd_lsn: pd.lsn,
-            pd_count: pd.count,
-            pd_pages: pd.pages,
-            ord: sc.ord,
-            meta_gen: p.pair_gen,
-            excl_leaf: p.excl_leaf,
-            pad4: 0,
-        };
-        let mut pin = ptr::null_mut();
-        let cached = unsafe { sift_scope_slab_cache_get(&key, p.snap, snap_xmin, &mut pin) };
-        if !cached.is_null() {
-            let c = unsafe { &*cached.cast::<CScopeSlabCacheEntry>() };
-            let c_exact: CSlabExact = unsafe { ptr::read(c.exact.as_ptr().cast()) };
-            let covers = slab_exact_covers(c_exact, unsafe { query_exact_need(p_ptr) });
-            let ok = if covers {
-                let matched = unsafe {
-                    sift_rs_f2b_cached_slab_count(
+
+            let slab_s =
+                st.count == 0 || (st.max_xid != 0 && snap_xmin != 0 && st.max_xid < snap_xmin);
+            let pd_s = tv.pd_head == INVALID_BLOCK_NUMBER
+                || pd.count == 0
+                || (pd.max_xid != 0 && snap_xmin != 0 && pd.max_xid < snap_xmin);
+            settled = slab_s && pd_s;
+            if settled {
+                settled_after = max_fxid(
+                    if st.count > 0 { st.max_xid } else { 0 },
+                    if pd.count > 0 { pd.max_xid } else { 0 },
+                );
+            }
+            let mut loc = CRelFileLocator::default();
+            sift_pg_rel_locator_copy(p.rel, &mut loc);
+            key = CSiftSlabCacheKey {
+                locator: loc,
+                summary: sc.summary,
+                relhash: sift_pg_w5a_f2_rel_hash(p.rel),
+                has_relhash: true,
+                pad0: [0; 3],
+                part_id: e.part_id,
+                part_gen: 0,
+                dv_gen: 0,
+                dv_lsn: 0,
+                dv_count: 0,
+                dv_pages: 0,
+                pad1: 0,
+                scope_key: 0,
+                keyed: false,
+                pad2: [0; 7],
+                need: core::mem::zeroed(),
+                slab_blk: tv.l0_head,
+                pad3: 0,
+                slab_lsn: st.lsn,
+                slab_count: st.count,
+                slab_pages: st.pages,
+                pend_del_blk: tv.pd_head,
+                pd_lsn: pd.lsn,
+                pd_count: pd.count,
+                pd_pages: pd.pages,
+                ord: sc.ord,
+                meta_gen: p.pair_gen,
+                excl_leaf: p.excl_leaf,
+                pad4: 0,
+            };
+            let mut pin = ptr::null_mut();
+            let cached = sift_scope_slab_cache_get(&key, p.snap, snap_xmin, &mut pin);
+            if !cached.is_null() {
+                let c = &*cached.cast::<CScopeSlabCacheEntry>();
+                let c_exact: CSlabExact = ptr::read(c.exact.as_ptr().cast());
+                let covers = slab_exact_covers(c_exact, query_exact_need(p_ptr));
+                let ok = if covers {
+                    let matched = sift_rs_f2b_cached_slab_count(
                         c.columns.nrows,
                         p.added_span,
                         c.columns.has_time,
@@ -605,75 +604,74 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
                         c.time_max,
                         c.columns.time,
                         c.columns.time_null,
-                    )
-                };
-                if matched == 0 {
-                    true
-                } else {
-                    *rows += matched;
-                    if *rows > max_rows {
-                        false
-                    } else {
-                        unsafe {
-                            if (*a_ptr).is_null() {
-                                *a_ptr = sift_f2s_rowset_new(p_ptr, true);
-                            }
-                            let a = &mut **a_ptr;
-                            if a.cslabs.is_null() {
-                                pg_rs_call(p.rel, |eb| {
-                                    let cs = crate::f2::scope::store::common::host_alloc_cur(
-                                        (p.mr_n.max(1) as usize) * size_of::<CCachedSlabRef>(),
-                                        false,
-                                        eb,
-                                    );
-                                    if cs.is_null() {
-                                        return SiftStatus::ErrOom;
-                                    }
-                                    a.cslabs = cs.cast();
-                                    SiftStatus::Ok
-                                });
-                            }
-                            let (cidx, before) = (a.ncslabs, a.n);
-                            crate::pg_result(p.rel, || {
-                                sift_rs_f2b_rowset_append_cached_slab(
-                                    (*a_ptr).cast(),
-                                    cached.cast(),
-                                    cidx,
-                                    matched as u32,
-                                    p.added_span,
-                                    Some(slab_owns_any_cb),
-                                    p_ptr.cast(),
-                                    sc.time_leaf >= 0,
-                                    sc.nrings.max(0) as u32,
-                                    sc.shape.ndims,
-                                    sc.shape.nmeas,
-                                )
-                            });
-                            if a.n > before {
-                                *a.cslabs.add(a.ncslabs as usize) = CCachedSlabRef {
-                                    part_id: e.part_id,
-                                    slab_blk: tv.l0_head,
-                                    is_href: c.is_href,
-                                    _pad: [0; 3],
-                                };
-                                a.ncslabs += 1;
-                            }
-                        }
+                    );
+                    if matched == 0 {
                         true
+                    } else {
+                        *rows += matched;
+                        if *rows > max_rows {
+                            false
+                        } else {
+                            {
+                                if (*a_ptr).is_null() {
+                                    *a_ptr = sift_f2s_rowset_new(p_ptr, true);
+                                }
+                                let a = &mut **a_ptr;
+                                if a.cslabs.is_null() {
+                                    pg_rs_call(p.rel, |eb| {
+                                        let cs = crate::f2::scope::store::common::host_alloc_cur(
+                                            (p.mr_n.max(1) as usize) * size_of::<CCachedSlabRef>(),
+                                            false,
+                                            eb,
+                                        );
+                                        if cs.is_null() {
+                                            return SiftStatus::ErrOom;
+                                        }
+                                        a.cslabs = cs.cast();
+                                        SiftStatus::Ok
+                                    });
+                                }
+                                let (cidx, before) = (a.ncslabs, a.n);
+                                crate::pg_result(p.rel, || {
+                                    sift_rs_f2b_rowset_append_cached_slab(
+                                        (*a_ptr).cast(),
+                                        cached.cast(),
+                                        cidx,
+                                        matched as u32,
+                                        p.added_span,
+                                        Some(slab_owns_any_cb),
+                                        p_ptr.cast(),
+                                        sc.time_leaf >= 0,
+                                        sc.nrings.max(0) as u32,
+                                        sc.shape.ndims,
+                                        sc.shape.nmeas,
+                                    )
+                                });
+                                if a.n > before {
+                                    *a.cslabs.add(a.ncslabs as usize) = CCachedSlabRef {
+                                        part_id: e.part_id,
+                                        slab_blk: tv.l0_head,
+                                        is_href: c.is_href,
+                                        _pad: [0; 3],
+                                    };
+                                    a.ncslabs += 1;
+                                }
+                            }
+                            true
+                        }
                     }
+                } else {
+                    true
+                };
+                sift_pin_cache_unpin(pin);
+                if covers {
+                    return ok;
                 }
-            } else {
-                true
-            };
-            unsafe { sift_pin_cache_unpin(pin) };
-            if covers {
-                return ok;
             }
         }
-    }
-    let mut rb = ptr::null_mut();
-    let mut href = false;
-    unsafe {
+        let mut rb = ptr::null_mut();
+        let mut href = false;
+
         pg_rs_call(p.rel, |eb| {
             crate::try_status!(sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb, eb));
             sift_pg_w5a_l0_slab_read(
@@ -687,74 +685,74 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
                 eb,
             )
         });
-    }
-    if can_cache {
-        unsafe { cache_slab_entry(p_ptr, px, rb, &key, href, settled, settled_after) };
-    }
-    let rbr = unsafe { &*rb };
-    let matched = if !p.added_span.all && sc.time_leaf >= 0 {
-        let tl = sc.time_leaf as usize;
-        (0..rbr.n.max(0) as usize)
-            .filter(|&r| unsafe {
-                !*(*rbr.isnull.add(tl)).add(r)
-                    && span_has(
-                        &p.added_span,
-                        scale_time_i64(*(*rbr.i.add(tl)).add(r), sc.time_unit),
-                        false,
-                    )
-            })
-            .count() as u64
-    } else {
-        rbr.n.max(0) as u64
-    };
-    if !p.added_span.all && sc.time_leaf >= 0 && matched == 0 {
-        unsafe { sift_pg_w5a_rowbuf_free(rb) };
-        return true;
-    }
-    *rows += matched;
-    if *rows > max_rows || !unsafe { sift_f2s_rows_exact(p_ptr, rb) } {
-        unsafe {
+
+        if can_cache {
+            cache_slab_entry(p_ptr, px, rb, &key, href, settled, settled_after);
+        }
+        let rbr = &*rb;
+        let matched = if !p.added_span.all && sc.time_leaf >= 0 {
+            let tl = sc.time_leaf as usize;
+            (0..rbr.n.max(0) as usize)
+                .filter(|&r| {
+                    !*(*rbr.isnull.add(tl)).add(r)
+                        && span_has(
+                            &p.added_span,
+                            scale_time_i64(*(*rbr.i.add(tl)).add(r), sc.time_unit),
+                            false,
+                        )
+                })
+                .count() as u64
+        } else {
+            rbr.n.max(0) as u64
+        };
+        if !p.added_span.all && sc.time_leaf >= 0 && matched == 0 {
+            sift_pg_w5a_rowbuf_free(rb);
+            return true;
+        }
+        *rows += matched;
+        if *rows > max_rows || !sift_f2s_rows_exact(p_ptr, rb) {
             sift_pg_w4_xs_fallback(if *rows > max_rows {
                 c"overlay row limit exceeded".as_ptr()
             } else {
                 c"slab columns cannot be decoded exactly".as_ptr()
             });
             sift_pg_w5a_rowbuf_free(rb);
+
+            return false;
         }
-        return false;
-    }
-    if rbr.n == 0 {
-        unsafe { sift_pg_w5a_rowbuf_free(rb) };
-        return true;
-    }
-    unsafe {
-        if (*a_ptr).is_null() {
-            *a_ptr = sift_f2s_rowset_new(p_ptr, true);
-        }
-        let a = &mut **a_ptr;
-        if a.bufs.is_null() {
-            pg_rs_call(p.rel, |eb| {
-                let bs = crate::f2::scope::store::common::host_alloc_cur(
-                    (p.mr_n.max(1) as usize) * size_of::<*mut CRowBuf>(),
-                    false,
-                    eb,
-                );
-                if bs.is_null() {
-                    return SiftStatus::ErrOom;
-                }
-                a.bufs = bs.cast();
-                SiftStatus::Ok
-            });
-        }
-        let before = a.n;
-        sift_f2s_added_slab_rows(*a_ptr, p_ptr, rb, px, a.nbufs);
-        if a.n == before {
+        if rbr.n == 0 {
             sift_pg_w5a_rowbuf_free(rb);
             return true;
         }
-        sift_pg_w5a_rowbuf_reparent(rb, cx);
-        *a.bufs.add(a.nbufs as usize) = rb;
-        a.nbufs += 1;
+        {
+            if (*a_ptr).is_null() {
+                *a_ptr = sift_f2s_rowset_new(p_ptr, true);
+            }
+            let a = &mut **a_ptr;
+            if a.bufs.is_null() {
+                pg_rs_call(p.rel, |eb| {
+                    let bs = crate::f2::scope::store::common::host_alloc_cur(
+                        (p.mr_n.max(1) as usize) * size_of::<*mut CRowBuf>(),
+                        false,
+                        eb,
+                    );
+                    if bs.is_null() {
+                        return SiftStatus::ErrOom;
+                    }
+                    a.bufs = bs.cast();
+                    SiftStatus::Ok
+                });
+            }
+            let before = a.n;
+            sift_f2s_added_slab_rows(*a_ptr, p_ptr, rb, px, a.nbufs);
+            if a.n == before {
+                sift_pg_w5a_rowbuf_free(rb);
+                return true;
+            }
+            sift_pg_w5a_rowbuf_reparent(rb, cx);
+            *a.bufs.add(a.nbufs as usize) = rb;
+            a.nbufs += 1;
+        }
+        true
     }
-    true
 }

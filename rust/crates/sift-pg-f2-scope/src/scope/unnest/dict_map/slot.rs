@@ -55,52 +55,54 @@ pub(crate) unsafe fn dict_fill_slot_inner(
     nelems: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    sl.serial_only = false;
-    sl.has_dict = false;
-    sl.dict_dim_mask = 0;
-    let ndims = unsafe { (*u.x).ndims.max(0) as usize };
-    let nderive = unsafe { (*u.spec).nderive.max(0) as usize };
-    for d in 0..ndims {
-        sl.kexpr[d].active = false;
-    }
-    sl.ndrv = nderive as c_int;
-    let es = b.elem.cast::<CSiftF2ElemStream>();
-    if u.dict_map.is_null()
-        || es.is_null()
-        || unsafe { (*es).child_type[0] != SVEC_DICT32 || (*es).child_dict[0].is_null() }
-    {
-        let mut ak = false;
-        if !u.dict_map.is_null() {
-            let dm = unsafe { &*u.dict_map.cast::<UnDictMapState>() };
-            let mut m = dm.dim_mask;
-            while m != 0 {
-                let d = m.trailing_zeros() as usize;
-                m &= m - 1;
-                ak |= !dm.dims[d].dim_kexpr.is_null();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sl.serial_only = false;
+        sl.has_dict = false;
+        sl.dict_dim_mask = 0;
+        let ndims = (*u.x).ndims.max(0) as usize;
+        let nderive = (*u.spec).nderive.max(0) as usize;
+        for d in 0..ndims {
+            sl.kexpr[d].active = false;
+        }
+        sl.ndrv = nderive as c_int;
+        let es = b.elem.cast::<CSiftF2ElemStream>();
+        if u.dict_map.is_null()
+            || es.is_null()
+            || (*es).child_type[0] != SVEC_DICT32
+            || (*es).child_dict[0].is_null()
+        {
+            let mut ak = false;
+            if !u.dict_map.is_null() {
+                let dm = &*u.dict_map.cast::<UnDictMapState>();
+                let mut m = dm.dim_mask;
+                while m != 0 {
+                    let d = m.trailing_zeros() as usize;
+                    m &= m - 1;
+                    ak |= !dm.dims[d].dim_kexpr.is_null();
+                }
             }
+            if nderive > 0 || (ndims > 0 && ak) {
+                sl.serial_only = true;
+            }
+            return SiftStatus::Ok;
         }
-        if nderive > 0 || (ndims > 0 && ak) {
-            sl.serial_only = true;
+        let dm = &mut *u.dict_map.cast::<UnDictMapState>();
+        let dict = (*es).child_dict[0];
+        let mut ok = false;
+        crate::try_status!(use_dict_inner(u, dm, dict, &mut ok, err));
+        if !ok {
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    let dm = unsafe { &mut *u.dict_map.cast::<UnDictMapState>() };
-    let dict = unsafe { (*es).child_dict[0] };
-    let mut ok = false;
-    crate::try_status!(unsafe { use_dict_inner(u, dm, dict, &mut ok, err) });
-    if !ok {
-        return SiftStatus::Ok;
-    }
-    dm.dict = dict;
-    dm.codes = unsafe { (*es).child_data[0].cast::<u32>() };
-    dm.valid0 = unsafe { (*es).child_valid[0] };
-    let dn = unsafe { (*dict).n };
-    let cap = (dn + 1) as usize;
-    sl.has_dict = true;
-    sl.dict_n = dn;
-    if sl.dict_codes.is_null() {
-        sl.dict_codes = unsafe {
-            u_pg_alloc(
+        dm.dict = dict;
+        dm.codes = (*es).child_data[0].cast::<u32>();
+        dm.valid0 = (*es).child_valid[0];
+        let dn = (*dict).n;
+        let cap = (dn + 1) as usize;
+        sl.has_dict = true;
+        sl.dict_n = dn;
+        if sl.dict_codes.is_null() {
+            sl.dict_codes = u_pg_alloc(
                 dm.cx,
                 ptr::null_mut(),
                 0,
@@ -109,25 +111,23 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                 false,
                 err,
             )
+            .cast();
+            if sl.dict_codes.is_null() {
+                return status_from_err(err);
+            }
         }
-        .cast();
-        if sl.dict_codes.is_null() {
-            return status_from_err(err);
-        }
-    }
-    if cap > sl.dict_cap as usize {
-        let nc = cap.max((sl.dict_cap as usize) * 2);
-        let nw = nc.div_ceil(64) + 1;
-        let ow = (sl.dict_cap as usize).div_ceil(64) + 1;
-        let old_cx = unsafe { u_pg_mcxt_ctx(dm.cx, 2) };
-        let mut m = dm.dim_mask;
-        while m != 0 {
-            let d = m.trailing_zeros() as usize;
-            m &= m - 1;
-            let dd = &dm.dims[d];
-            if dd.dim_1key {
-                sl.dim_row[d] = unsafe {
-                    u_pg_alloc(
+        if cap > sl.dict_cap as usize {
+            let nc = cap.max((sl.dict_cap as usize) * 2);
+            let nw = nc.div_ceil(64) + 1;
+            let ow = (sl.dict_cap as usize).div_ceil(64) + 1;
+            let old_cx = u_pg_mcxt_ctx(dm.cx, 2);
+            let mut m = dm.dim_mask;
+            while m != 0 {
+                let d = m.trailing_zeros() as usize;
+                m &= m - 1;
+                let dd = &dm.dims[d];
+                if dd.dim_1key {
+                    sl.dim_row[d] = u_pg_alloc(
                         dm.cx,
                         sl.dim_row[d].cast(),
                         (sl.dict_cap as usize) * size_of::<u32>(),
@@ -136,10 +136,8 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                         true,
                         err,
                     )
-                }
-                .cast();
-                sl.dim_multi[d] = unsafe {
-                    u_pg_alloc(
+                    .cast();
+                    sl.dim_multi[d] = u_pg_alloc(
                         dm.cx,
                         sl.dim_multi[d].cast(),
                         sl.dict_cap as usize,
@@ -148,25 +146,21 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                         true,
                         err,
                     )
+                    .cast();
+                    if sl.dim_row[d].is_null() || sl.dim_multi[d].is_null() {
+                        u_pg_mcxt_ctx(old_cx, 2);
+                        return status_from_err(err);
+                    }
                 }
-                .cast();
-                if sl.dim_row[d].is_null() || sl.dim_multi[d].is_null() {
-                    unsafe { u_pg_mcxt_ctx(old_cx, 2) };
-                    return status_from_err(err);
-                }
-            }
-            if !dd.dim_kexpr.is_null() {
-                sl.kexpr[d].data = unsafe {
-                    alloc_vbuf(
+                if !dd.dim_kexpr.is_null() {
+                    sl.kexpr[d].data = alloc_vbuf(
                         dm.cx,
                         sl.kexpr[d].data,
                         (sl.dict_cap as usize) * dd.dim_kwidth,
                         nc * dd.dim_kwidth,
                         err,
-                    )
-                };
-                sl.kexpr[d].valid = unsafe {
-                    u_pg_alloc(
+                    );
+                    sl.kexpr[d].valid = u_pg_alloc(
                         dm.cx,
                         sl.kexpr[d].valid.cast(),
                         ow * size_of::<u64>(),
@@ -175,27 +169,23 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                         true,
                         err,
                     )
-                }
-                .cast();
-                if sl.kexpr[d].data.is_null() || sl.kexpr[d].valid.is_null() {
-                    unsafe { u_pg_mcxt_ctx(old_cx, 2) };
-                    return status_from_err(err);
+                    .cast();
+                    if sl.kexpr[d].data.is_null() || sl.kexpr[d].valid.is_null() {
+                        u_pg_mcxt_ctx(old_cx, 2);
+                        return status_from_err(err);
+                    }
                 }
             }
-        }
-        for k in 0..nderive {
-            if dm.drv[k].active {
-                sl.drv_data[k] = unsafe {
-                    alloc_vbuf(
+            for k in 0..nderive {
+                if dm.drv[k].active {
+                    sl.drv_data[k] = alloc_vbuf(
                         dm.cx,
                         sl.drv_data[k],
                         (sl.dict_cap as usize) * dm.drv[k].width,
                         nc * dm.drv[k].width,
                         err,
-                    )
-                };
-                sl.drv_valid[k] = unsafe {
-                    u_pg_alloc(
+                    );
+                    sl.drv_valid[k] = u_pg_alloc(
                         dm.cx,
                         sl.drv_valid[k].cast(),
                         ow * size_of::<u64>(),
@@ -204,56 +194,49 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                         true,
                         err,
                     )
+                    .cast();
+                    if sl.drv_data[k].is_null() || sl.drv_valid[k].is_null() {
+                        u_pg_mcxt_ctx(old_cx, 2);
+                        return status_from_err(err);
+                    }
                 }
-                .cast();
-                if sl.drv_data[k].is_null() || sl.drv_valid[k].is_null() {
-                    unsafe { u_pg_mcxt_ctx(old_cx, 2) };
-                    return status_from_err(err);
+            }
+            sl.dict_cap = nc as u32;
+            u_pg_mcxt_ctx(old_cx, 2);
+        }
+        let ne = nelems as usize;
+        let scodes = slice::from_raw_parts_mut(sl.dict_codes, ne);
+        for (e, slot) in scodes.iter_mut().enumerate() {
+            let idx = (first as usize) + e;
+            let is_v = dm.valid0.is_null() || ((*dm.valid0.add(idx >> 6) >> (idx & 63)) & 1) != 0;
+            *slot = if is_v { *dm.codes.add(idx) } else { dn };
+        }
+        let mut ntodo = 0usize;
+        for code in scodes.iter().copied().chain(core::iter::once(dn)) {
+            let sslot = &mut *dm.seen.add(code as usize);
+            if *sslot == 0 {
+                *sslot = 1;
+                dm.todo[ntodo] = code;
+                ntodo += 1;
+                if ntodo == VEC_LEN {
+                    crate::try_status!(resolve_todo_all(u, dm, ntodo as u32, err));
+                    ntodo = 0;
                 }
             }
         }
-        sl.dict_cap = nc as u32;
-        unsafe { u_pg_mcxt_ctx(old_cx, 2) };
-    }
-    let ne = nelems as usize;
-    let scodes = unsafe { slice::from_raw_parts_mut(sl.dict_codes, ne) };
-    for (e, slot) in scodes.iter_mut().enumerate() {
-        let idx = (first as usize) + e;
-        let is_v =
-            dm.valid0.is_null() || (unsafe { (*dm.valid0.add(idx >> 6) >> (idx & 63)) & 1 }) != 0;
-        *slot = if is_v {
-            unsafe { *dm.codes.add(idx) }
-        } else {
-            dn
-        };
-    }
-    let mut ntodo = 0usize;
-    for code in scodes.iter().copied().chain(core::iter::once(dn)) {
-        let sslot = unsafe { &mut *dm.seen.add(code as usize) };
-        if *sslot == 0 {
-            *sslot = 1;
-            dm.todo[ntodo] = code;
-            ntodo += 1;
-            if ntodo == VEC_LEN {
-                crate::try_status!(unsafe { resolve_todo_all(u, dm, ntodo as u32, err) });
-                ntodo = 0;
-            }
+        if ntodo > 0 {
+            crate::try_status!(resolve_todo_all(u, dm, ntodo as u32, err));
         }
-    }
-    if ntodo > 0 {
-        crate::try_status!(unsafe { resolve_todo_all(u, dm, ntodo as u32, err) });
-    }
-    let words = cap.div_ceil(64) + 1;
-    for k in 0..nderive {
-        if dm.drv[k].active {
-            let dr = dm.drv[k];
-            sl.drv_width[k] = dr.width;
-            sl.drv_type[k] = dr.vtype;
-            unsafe { ptr::copy_nonoverlapping(dr.valid, sl.drv_valid[k], words) };
-            for c in 0..cap {
-                if (unsafe { (*dr.valid.add(c >> 6) >> (c & 63)) & 1 }) != 0 {
-                    crate::try_status!(unsafe {
-                        copy_cell(
+        let words = cap.div_ceil(64) + 1;
+        for k in 0..nderive {
+            if dm.drv[k].active {
+                let dr = dm.drv[k];
+                sl.drv_width[k] = dr.width;
+                sl.drv_type[k] = dr.vtype;
+                ptr::copy_nonoverlapping(dr.valid, sl.drv_valid[k], words);
+                for c in 0..cap {
+                    if ((*dr.valid.add(c >> 6) >> (c & 63)) & 1) != 0 {
+                        crate::try_status!(copy_cell(
                             sl.base.strings.cast(),
                             dr.vtype,
                             dr.typlen,
@@ -263,29 +246,27 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                             dr.data.cast(),
                             c,
                             err,
-                        )
-                    });
+                        ));
+                    }
                 }
             }
         }
-    }
-    let mut m = dm.dim_mask;
-    while m != 0 {
-        let d = m.trailing_zeros() as usize;
-        m &= m - 1;
-        let dd = &dm.dims[d];
-        if !dd.dim_kexpr.is_null() {
-            sl.kexpr[d].active = true;
-            sl.kexpr[d].width = dd.dim_kwidth;
-            sl.kexpr[d].r#type = dd.dim_ktype;
-            sl.kexpr[d].restype = unsafe { (*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype };
-            sl.kexpr[d].typlen = dd.dim_ktyplen;
-            sl.kexpr[d].typbyval = dd.dim_ktypbyval;
-            unsafe { ptr::copy_nonoverlapping(dd.kexpr_valid, sl.kexpr[d].valid, words) };
-            for c in 0..cap {
-                if (unsafe { (*dd.kexpr_valid.add(c >> 6) >> (c & 63)) & 1 }) != 0 {
-                    crate::try_status!(unsafe {
-                        copy_cell(
+        let mut m = dm.dim_mask;
+        while m != 0 {
+            let d = m.trailing_zeros() as usize;
+            m &= m - 1;
+            let dd = &dm.dims[d];
+            if !dd.dim_kexpr.is_null() {
+                sl.kexpr[d].active = true;
+                sl.kexpr[d].width = dd.dim_kwidth;
+                sl.kexpr[d].r#type = dd.dim_ktype;
+                sl.kexpr[d].restype = (*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype;
+                sl.kexpr[d].typlen = dd.dim_ktyplen;
+                sl.kexpr[d].typbyval = dd.dim_ktypbyval;
+                ptr::copy_nonoverlapping(dd.kexpr_valid, sl.kexpr[d].valid, words);
+                for c in 0..cap {
+                    if ((*dd.kexpr_valid.add(c >> 6) >> (c & 63)) & 1) != 0 {
+                        crate::try_status!(copy_cell(
                             sl.base.strings.cast(),
                             dd.dim_ktype,
                             dd.dim_ktyplen,
@@ -295,20 +276,19 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                             dd.kexpr_data.cast(),
                             c,
                             err,
-                        )
-                    });
+                        ));
+                    }
                 }
             }
-        }
-        if dd.dim_1key {
-            sl.dict_dim_mask |= 1u32 << d;
-            unsafe {
+            if dd.dim_1key {
+                sl.dict_dim_mask |= 1u32 << d;
+
                 ptr::copy_nonoverlapping(dd.dim_row, sl.dim_row[d], cap);
                 ptr::copy_nonoverlapping(dd.dim_multi, sl.dim_multi[d], cap);
             }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(crate) fn dict_drv_active(u: &CUnRun, k: usize) -> bool {

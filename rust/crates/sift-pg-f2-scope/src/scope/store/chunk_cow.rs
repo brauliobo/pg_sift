@@ -118,27 +118,24 @@ pub(crate) unsafe fn sift_rs_f2b_cow_encode(
     ptr_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            let hdr = size_of::<CScopeCowDir>();
-            // SAFETY: `dir` is valid.
-            let n = unsafe { (*dir).n };
-            let raw = (sift_scope_cow_size(n) as usize) - hdr;
-            // SAFETY: pure bound calculation.
-            let bound = unsafe { sift_host_colz_bound(SIFT_CC_ALG_ZSTD, raw) };
-            let cap = if bound <= MAX_ALLOC_SIZE - hdr {
-                bound
-            } else {
-                0
-            };
-            let bytes = host_palloc(hdr + raw.max(cap), false)?.cast::<u8>();
-            // SAFETY: copies 16-byte header into `bytes`.
-            unsafe { ptr::copy_nonoverlapping(dir.cast::<u8>(), bytes, hdr) };
-            let mut clen = 0usize;
-            let mut eb = SiftErrBuf::zeroed();
-            let compressed = if cap > 0 && raw > 0 {
-                // SAFETY: `dir + 1` holds `raw` bytes and `bytes + hdr` holds `cap` bytes.
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                let hdr = size_of::<CScopeCowDir>();
+                let n = (*dir).n;
+                let raw = (sift_scope_cow_size(n) as usize) - hdr;
+                let bound = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, raw);
+                let cap = if bound <= MAX_ALLOC_SIZE - hdr {
+                    bound
+                } else {
+                    0
+                };
+                let bytes = host_palloc(hdr + raw.max(cap), false)?.cast::<u8>();
+                ptr::copy_nonoverlapping(dir.cast::<u8>(), bytes, hdr);
+                let mut clen = 0usize;
+                let mut eb = SiftErrBuf::zeroed();
+                let compressed = if cap > 0 && raw > 0 {
                     sift_host_zstd_compress(
                         dir.add(1).cast::<u8>(),
                         raw,
@@ -150,26 +147,23 @@ pub(crate) unsafe fn sift_rs_f2b_cow_encode(
                     ) == SiftStatus::Ok
                         && clen > 0
                         && clen < raw
-                }
-            } else {
-                false
+                } else {
+                    false
+                };
+                let body_len = if compressed {
+                    clen
+                } else {
+                    if raw > 0 {
+                        ptr::copy_nonoverlapping(dir.add(1).cast::<u8>(), bytes.add(hdr), raw);
+                    }
+                    raw
+                };
+                *len_out = (hdr + body_len) as u64;
+                *ptr_out = bytes.cast::<c_void>();
+                Ok(())
             };
-            let body_len = if compressed {
-                clen
-            } else {
-                if raw > 0 {
-                    // SAFETY: copies uncompressed spans into `bytes + hdr`.
-                    unsafe {
-                        ptr::copy_nonoverlapping(dir.add(1).cast::<u8>(), bytes.add(hdr), raw)
-                    };
-                }
-                raw
-            };
-            *len_out = (hdr + body_len) as u64;
-            *ptr_out = bytes.cast::<c_void>();
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 
@@ -220,101 +214,100 @@ pub(crate) unsafe fn sift_rs_f2b_cow_open(
     dir_out: &mut *const CScopeCowDir,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            *dir_out = ptr::null();
-            // SAFETY: forwards validated PG pointers to `sift_f2b_hook_cow_open_raw`.
-            let CowOpenRaw {
-                root_gen,
-                root_blk,
-                data_len,
-                sec_len,
-                raw_ptr,
-            } = unsafe { cow_open_raw(rel, root, data_sec) }?;
-            if raw_ptr.is_null() {
-                return Ok(());
-            }
-            let mut dir = raw_ptr.cast::<CScopeCowDir>();
-            // SAFETY: `dir` has at least 16 bytes (verified by hook).
-            let (ver, n, total_len) = unsafe { ((*dir).version, (*dir).n, (*dir).len) };
-            let full_sz = sift_scope_cow_size(n);
-            if ver != SIFT_SCOPE_COW_VERSION || sec_len > full_sz || full_sz > MAX_ALLOC_SIZE as u64
-            {
-                return cow_corrupt(rel, root_gen, c"Invalid scope chunk directory.");
-            }
-            if sec_len < full_sz {
-                // SAFETY: pure availability query.
-                if !unsafe { sift_host_colz_available(SIFT_CC_ALG_ZSTD) } {
-                    return Err(SiftError::Unsupported {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                *dir_out = ptr::null();
+                let CowOpenRaw {
+                    root_gen,
+                    root_blk,
+                    data_len,
+                    sec_len,
+                    raw_ptr,
+                } = cow_open_raw(rel, root, data_sec)?;
+                if raw_ptr.is_null() {
+                    return Ok(());
+                }
+                let mut dir = raw_ptr.cast::<CScopeCowDir>();
+                let (ver, n, total_len) = ((*dir).version, (*dir).n, (*dir).len);
+                let full_sz = sift_scope_cow_size(n);
+                if ver != SIFT_SCOPE_COW_VERSION
+                    || sec_len > full_sz
+                    || full_sz > MAX_ALLOC_SIZE as u64
+                {
+                    return cow_corrupt(rel, root_gen, c"Invalid scope chunk directory.");
+                }
+                if sec_len < full_sz {
+                    if !sift_host_colz_available(SIFT_CC_ALG_ZSTD) {
+                        return Err(SiftError::Unsupported {
                     msg: "sift index has a scope chunk directory compressed with Zstandard"
                         .to_owned(),
                     detail: String::new(),
                     hint: "Install the Zstandard library and rebuild pg_sift without SIFT_NO_ZSTD."
                         .to_owned(),
                 });
+                    }
+                    let hdr_sz = size_of::<CScopeCowDir>();
+                    let unpacked = host_palloc(full_sz as usize, false)?.cast::<u8>();
+                    let mut eb = SiftErrBuf::uninit_header();
+                    let dst_st = {
+                        ptr::copy_nonoverlapping(raw_ptr, unpacked, hdr_sz);
+                        sift_host_zstd_decompress(
+                            raw_ptr.add(hdr_sz),
+                            (sec_len as usize) - hdr_sz,
+                            unpacked.add(hdr_sz),
+                            (full_sz as usize) - hdr_sz,
+                            eb.as_mut_ptr(),
+                        )
+                    };
+                    if dst_st != SiftStatus::Ok {
+                        return cow_corrupt(
+                            rel,
+                            root_gen,
+                            c"Invalid compressed scope chunk directory.",
+                        );
+                    }
+                    host_pfree(raw_ptr);
+                    dir = unpacked.cast::<CScopeCowDir>();
                 }
-                let hdr_sz = size_of::<CScopeCowDir>();
-                let unpacked = host_palloc(full_sz as usize, false)?.cast::<u8>();
-                let mut eb = SiftErrBuf::uninit_header();
-                // SAFETY: copies header and decompresses spans.
-                let dst_st = unsafe {
-                    ptr::copy_nonoverlapping(raw_ptr, unpacked, hdr_sz);
-                    sift_host_zstd_decompress(
-                        raw_ptr.add(hdr_sz),
-                        (sec_len as usize) - hdr_sz,
-                        unpacked.add(hdr_sz),
-                        (full_sz as usize) - hdr_sz,
-                        eb.as_mut_ptr(),
-                    )
-                };
-                if dst_st != SiftStatus::Ok {
+                let spans = cow_spans(dir);
+                let mut end = 0u64;
+                let mut nlocal = total_len;
+                for (i, s) in spans.iter().enumerate() {
+                    let slot = s.part_slot as usize;
+                    let bad = s.off < end
+                        || s.len == 0
+                        || !range_within(s.off, s.len, total_len)
+                        || s.part_gen == 0
+                        || s.part_gen == root_gen
+                        || s.header_blk == root_blk
+                        || slot > i
+                        || spans[slot].part_gen != s.part_gen
+                        || spans[slot].header_blk != s.header_blk
+                        || spans[slot].tag != s.tag
+                        || spans[slot].part_len != s.part_len
+                        || s.header_blk == INVALID_BLOCK_NUMBER
+                        || s.tag < SEC_SCOPE_COW_CHUNK
+                        || s.tag > SEC_SCOPE_COW_MM;
+                    if bad {
+                        return cow_corrupt(rel, root_gen, c"Invalid scope chunk reference.");
+                    }
+                    end = s.off + s.len;
+                    nlocal -= s.len;
+                }
+                if nlocal != data_len {
                     return cow_corrupt(
                         rel,
                         root_gen,
-                        c"Invalid compressed scope chunk directory.",
+                        c"Scope chunk directory does not match the root stream.",
                     );
                 }
-                // SAFETY: `raw_ptr` came from PG `sift_part_read_section`.
-                unsafe { host_pfree(raw_ptr) };
-                dir = unpacked.cast::<CScopeCowDir>();
-            }
-            // SAFETY: `dir` holds `n` valid `ScopeCowSpan` entries.
-            let spans = unsafe { cow_spans(dir) };
-            let mut end = 0u64;
-            let mut nlocal = total_len;
-            for (i, s) in spans.iter().enumerate() {
-                let slot = s.part_slot as usize;
-                let bad = s.off < end
-                    || s.len == 0
-                    || !range_within(s.off, s.len, total_len)
-                    || s.part_gen == 0
-                    || s.part_gen == root_gen
-                    || s.header_blk == root_blk
-                    || slot > i
-                    || spans[slot].part_gen != s.part_gen
-                    || spans[slot].header_blk != s.header_blk
-                    || spans[slot].tag != s.tag
-                    || spans[slot].part_len != s.part_len
-                    || s.header_blk == INVALID_BLOCK_NUMBER
-                    || s.tag < SEC_SCOPE_COW_CHUNK
-                    || s.tag > SEC_SCOPE_COW_MM;
-                if bad {
-                    return cow_corrupt(rel, root_gen, c"Invalid scope chunk reference.");
-                }
-                end = s.off + s.len;
-                nlocal -= s.len;
-            }
-            if nlocal != data_len {
-                return cow_corrupt(
-                    rel,
-                    root_gen,
-                    c"Scope chunk directory does not match the root stream.",
-                );
-            }
-            *dir_out = dir;
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+                *dir_out = dir;
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 
@@ -361,18 +354,17 @@ pub unsafe extern "C" fn sift_scope_cow_key(
     len: u64,
     key: *mut CScopeHotSubKey,
 ) {
-    if dir.is_null() || key.is_null() {
-        return;
-    }
-    // SAFETY: `dir` and `key` are valid.
-    let spans = unsafe { cow_spans(dir) };
-    let i = span_index(spans, off);
-    if let Some(s) = spans.get(i)
-        && s.off == off
-        && s.len == len
-    {
-        // SAFETY: `key` is writable.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if dir.is_null() || key.is_null() {
+            return;
+        }
+        let spans = cow_spans(dir);
+        let i = span_index(spans, off);
+        if let Some(s) = spans.get(i)
+            && s.off == off
+            && s.len == len
+        {
             (*key).chunk_gen = s.part_gen;
             (*key).stream_id = s.part_off;
         }
@@ -397,56 +389,55 @@ pub(crate) unsafe fn sift_rs_f2b_cow_copy_spans(
     mcxt: *mut HostMemCtx,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pure range check on `prior`.
-    if !unsafe { sift_scope_cow_has_range(prior, old_off, len, tag) } {
-        *ok_out = false;
-        return Ok(());
-    }
-    // SAFETY: `prior` is valid and non-null.
-    let pspans = unsafe { cow_spans(prior) };
-    let mut pos = old_off;
-    let mut i = span_index(pspans, old_off);
-    while pos < old_off + len {
-        let mut s = pspans[i];
-        i += 1;
-        let (nspans, cap) = (&mut *nspans_p, &mut *cap_p);
-        if *nspans == *cap {
-            let ncap = (*cap).saturating_mul(2).max(16).max(*nspans + 1);
-            // SAFETY: grows PG buffers inside `mcxt` via `host_grow_buf`.
-            unsafe {
-                let mut sp_raw = (*spans_p).cast::<u8>();
-                let mut sp_cap = (*cap as usize) * size_of::<CScopeCowSpan>();
-                let mut br_raw = (*borrowed_p).cast::<u8>();
-                let mut br_cap = (*cap as usize) * size_of::<u64>();
-                super::host_grow_buf(
-                    mcxt,
-                    &mut sp_raw,
-                    &mut sp_cap,
-                    (ncap as usize) * size_of::<CScopeCowSpan>(),
-                )?;
-                *spans_p = sp_raw.cast::<CScopeCowSpan>();
-                super::host_grow_buf(
-                    mcxt,
-                    &mut br_raw,
-                    &mut br_cap,
-                    (ncap as usize) * size_of::<u64>(),
-                )?;
-                *borrowed_p = br_raw.cast::<u64>();
-            }
-            *cap = ncap;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !sift_scope_cow_has_range(prior, old_off, len, tag) {
+            *ok_out = false;
+            return Ok(());
         }
-        s.off = new_off + (s.off - old_off);
-        // SAFETY: updates caller arrays and counters within capacity.
-        unsafe {
+        let pspans = cow_spans(prior);
+        let mut pos = old_off;
+        let mut i = span_index(pspans, old_off);
+        while pos < old_off + len {
+            let mut s = pspans[i];
+            i += 1;
+            let (nspans, cap) = (&mut *nspans_p, &mut *cap_p);
+            if *nspans == *cap {
+                let ncap = (*cap).saturating_mul(2).max(16).max(*nspans + 1);
+                {
+                    let mut sp_raw = (*spans_p).cast::<u8>();
+                    let mut sp_cap = (*cap as usize) * size_of::<CScopeCowSpan>();
+                    let mut br_raw = (*borrowed_p).cast::<u8>();
+                    let mut br_cap = (*cap as usize) * size_of::<u64>();
+                    super::host_grow_buf(
+                        mcxt,
+                        &mut sp_raw,
+                        &mut sp_cap,
+                        (ncap as usize) * size_of::<CScopeCowSpan>(),
+                    )?;
+                    *spans_p = sp_raw.cast::<CScopeCowSpan>();
+                    super::host_grow_buf(
+                        mcxt,
+                        &mut br_raw,
+                        &mut br_cap,
+                        (ncap as usize) * size_of::<u64>(),
+                    )?;
+                    *borrowed_p = br_raw.cast::<u64>();
+                }
+                *cap = ncap;
+            }
+            s.off = new_off + (s.off - old_off);
+
             *borrowed_total += s.len;
             *(*spans_p).add(*nspans as usize) = s;
             *(*borrowed_p).add(*nspans as usize) = *borrowed_total;
             *nspans += 1;
+
+            pos += s.len;
         }
-        pos += s.len;
+        *ok_out = true;
+        Ok(())
     }
-    *ok_out = true;
-    Ok(())
 }
 
 pub(crate) use super::cow_rt::sift_f2b_hook_cow_reader_read as sift_rs_f2b_cow_read;

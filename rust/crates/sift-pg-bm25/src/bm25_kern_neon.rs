@@ -13,7 +13,7 @@ use super::bm25_kern::{
 };
 
 #[inline(always)]
-unsafe fn neon_movemask64(v0: uint8x16_t, v1: uint8x16_t, v2: uint8x16_t, v3: uint8x16_t) -> u64 {
+fn neon_movemask64(v0: uint8x16_t, v1: uint8x16_t, v2: uint8x16_t, v3: uint8x16_t) -> u64 {
     static BIT: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
     // SAFETY: NEON is baseline on AArch64.
     unsafe {
@@ -41,7 +41,7 @@ unsafe fn bytes_nz_neon(pm: *const u64) -> u64 {
 }
 
 #[inline(always)]
-unsafe fn lanes4_neon(k: u32) -> uint32x4_t {
+fn lanes4_neon(k: u32) -> uint32x4_t {
     static BIT: [u32; 4] = [1, 2, 4, 8];
     // SAFETY: NEON baseline.
     unsafe { vtstq_u32(vdupq_n_u32(k), vld1q_u32(BIT.as_ptr())) }

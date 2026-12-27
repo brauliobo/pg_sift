@@ -79,7 +79,7 @@ fn daymask_err_cstr(msg: &str) -> *const c_char {
     }
 }
 
-unsafe fn reserve_payload(b: &mut SiftDaymaskBuilder, extra: u64) -> bool {
+fn reserve_payload(b: &mut SiftDaymaskBuilder, extra: u64) -> bool {
     let need = b.plen.saturating_add(extra);
     if need > PG_MAX_ALLOC_SIZE as u64 {
         return false;
@@ -112,9 +112,8 @@ unsafe fn reserve_payload(b: &mut SiftDaymaskBuilder, extra: u64) -> bool {
 /// Allocates a `SiftDaymaskBuilder` in `CurrentMemoryContext`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_daymask_begin(col: u16, is_usec: bool) -> *mut SiftDaymaskBuilder {
-    // SAFETY: allocates zero-initialized `SiftDaymaskBuilder` in `CurrentMemoryContext`.
-    let b = unsafe { host_palloc(core::mem::size_of::<SiftDaymaskBuilder>(), true) }
-        .cast::<SiftDaymaskBuilder>();
+    let b =
+        host_palloc(core::mem::size_of::<SiftDaymaskBuilder>(), true).cast::<SiftDaymaskBuilder>();
     if b.is_null() {
         return ptr::null_mut();
     }
@@ -150,132 +149,122 @@ pub unsafe extern "C" fn sift_daymask_add_granule(
     col: *const SiftDayColIn,
     nrows: i32,
 ) {
-    if b.is_null() {
-        return;
-    }
-    // SAFETY: `b` is non-null and valid.
-    let br = unsafe { &mut *b };
-    if br.ng == br.gcap {
-        let ncap = if br.gcap != 0 { br.gcap * 2 } else { 64 };
-        let bytes = (ncap as usize) * core::mem::size_of::<SiftDaymaskGran>();
-        // SAFETY: allocates or grows `br.grans` in `CurrentMemoryContext`.
-        let next = unsafe {
-            if br.grans.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if b.is_null() {
+            return;
+        }
+        let br = &mut *b;
+        if br.ng == br.gcap {
+            let ncap = if br.gcap != 0 { br.gcap * 2 } else { 64 };
+            let bytes = (ncap as usize) * core::mem::size_of::<SiftDaymaskGran>();
+            let next = (if br.grans.is_null() {
                 host_palloc(bytes, false)
             } else {
                 host_repalloc(br.grans.cast(), bytes)
+            })
+            .cast::<SiftDaymaskGran>();
+            if next.is_null() {
+                return;
             }
+            br.grans = next;
+            br.gcap = ncap;
         }
-        .cast::<SiftDaymaskGran>();
-        if next.is_null() {
-            return;
-        }
-        br.grans = next;
-        br.gcap = ncap;
-    }
 
-    let mut single = DaymaskBuilder::new(br.col, br.is_usec);
-    if col.is_null() || nrows <= 0 {
-        single.add_granule_slices(&[], None, None);
-    } else {
-        // SAFETY: `col` is non-null and valid for `nrows` elements when its pointers are non-null.
-        let c = unsafe { &*col };
-        if c.i.is_null() {
+        let mut single = DaymaskBuilder::new(br.col, br.is_usec);
+        if col.is_null() || nrows <= 0 {
             single.add_granule_slices(&[], None, None);
         } else {
-            let n = nrows as usize;
-            // SAFETY: `c.i` holds at least `n` readable i64 values.
-            let vals = unsafe { slice::from_raw_parts(c.i, n) };
-            let isnull = if c.isnull.is_null() {
-                None
+            let c = &*col;
+            if c.i.is_null() {
+                single.add_granule_slices(&[], None, None);
             } else {
-                // SAFETY: `c.isnull` holds at least `n` readable bools.
-                Some(unsafe { slice::from_raw_parts(c.isnull, n) })
-            };
-            let tags = if c.tag.is_null() {
-                None
-            } else {
-                // SAFETY: `c.tag` holds at least `n` readable bytes.
-                Some(unsafe { slice::from_raw_parts(c.tag, n) })
-            };
-            single.add_granule_slices(vals, isnull, tags);
+                let n = nrows as usize;
+                let vals = slice::from_raw_parts(c.i, n);
+                let isnull = if c.isnull.is_null() {
+                    None
+                } else {
+                    Some(slice::from_raw_parts(c.isnull, n))
+                };
+                let tags = if c.tag.is_null() {
+                    None
+                } else {
+                    Some(slice::from_raw_parts(c.tag, n))
+                };
+                single.add_granule_slices(vals, isnull, tags);
+            }
         }
-    }
 
-    let Ok(blob) = single.finish() else {
-        return;
-    };
-    let Ok(mut entry) = SiftDaymaskGran::decode(&blob[SiftDaymaskHdr::WIRE_SIZE..]) else {
-        return;
-    };
-    let payload_slice = &blob[SiftDaymaskHdr::WIRE_SIZE + SiftDaymaskGran::WIRE_SIZE..];
-    if !payload_slice.is_empty() {
-        // SAFETY: appends `payload_slice` into `br.payload` in `CurrentMemoryContext`.
-        if unsafe { reserve_payload(br, payload_slice.len() as u64) } {
-            let off = br.plen;
-            // SAFETY: `br.payload` has room for `off + payload_slice.len()` bytes.
-            unsafe {
+        let Ok(blob) = single.finish() else {
+            return;
+        };
+        let Ok(mut entry) = SiftDaymaskGran::decode(&blob[SiftDaymaskHdr::WIRE_SIZE..]) else {
+            return;
+        };
+        let payload_slice = &blob[SiftDaymaskHdr::WIRE_SIZE + SiftDaymaskGran::WIRE_SIZE..];
+        if !payload_slice.is_empty() {
+            if reserve_payload(br, payload_slice.len() as u64) {
+                let off = br.plen;
+
                 ptr::copy_nonoverlapping(
                     payload_slice.as_ptr(),
                     br.payload.add(off as usize),
                     payload_slice.len(),
                 );
+
+                br.plen += payload_slice.len() as u64;
+                entry.data = off;
+            } else {
+                entry.mode = sift_f2_wire::daymask::SiftDaymaskMode::Full as u8;
+                entry.span = 0;
+                entry.count = 0;
+                entry.data = 0;
             }
-            br.plen += payload_slice.len() as u64;
-            entry.data = off;
-        } else {
-            entry.mode = sift_f2_wire::daymask::SiftDaymaskMode::Full as u8;
-            entry.span = 0;
-            entry.count = 0;
-            entry.data = 0;
         }
-    }
-    // SAFETY: `br.ng < br.gcap` after growth above.
-    unsafe {
+
         ptr::write(br.grans.add(br.ng as usize), entry);
+
+        br.ng += 1;
     }
-    br.ng += 1;
 }
 
 /// # Safety
 /// `b` must be null or a pointer returned by `sift_daymask_begin`; `len` must be valid writable storage.
 pub unsafe fn sift_daymask_finish(b: *mut SiftDaymaskBuilder, len: &mut u64) -> *mut c_void {
-    if b.is_null() {
-        *len = 0;
-        return ptr::null_mut();
-    }
-    // SAFETY: `b` is valid and owned by this call (consumed and freed below).
-    let (hdr, gbytes, plen, grans_ptr, payload_ptr) = unsafe {
-        let br = &*b;
-        let gbytes = u64::from(br.ng) * (SiftDaymaskGran::WIRE_SIZE as u64);
-        let hdr = SiftDaymaskHdr {
-            magic: sift_f2_wire::daymask::SIFT_DAYMASK_MAGIC,
-            version: sift_f2_wire::daymask::SIFT_DAYMASK_VERSION,
-            col: br.col,
-            ngranules: br.ng,
-            flags: if br.is_usec {
-                SIFT_DAYMASK_FLAG_USEC
-            } else {
-                0
-            },
-            payload_len: br.plen as u32,
-            pad: 0,
-        };
-        (hdr, gbytes, br.plen, br.grans, br.payload)
-    };
-    let total = (SiftDaymaskHdr::WIRE_SIZE as u64) + gbytes + plen;
-    // SAFETY: allocates output section buffer in `CurrentMemoryContext`.
-    let out = unsafe { host_palloc(total as usize, false) };
-    if out.is_null() {
-        // SAFETY: frees builder before returning null on OOM.
-        unsafe { sift_daymask_free(b) };
-        *len = 0;
-        return ptr::null_mut();
-    }
-    let mut hdr_bytes = [0u8; SiftDaymaskHdr::WIRE_SIZE];
-    let _ = hdr.encode(&mut hdr_bytes);
-    // SAFETY: `out` holds `total` writable bytes; `grans_ptr` holds `gbytes`; `payload_ptr` holds `plen`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if b.is_null() {
+            *len = 0;
+            return ptr::null_mut();
+        }
+        let (hdr, gbytes, plen, grans_ptr, payload_ptr) = {
+            let br = &*b;
+            let gbytes = u64::from(br.ng) * (SiftDaymaskGran::WIRE_SIZE as u64);
+            let hdr = SiftDaymaskHdr {
+                magic: sift_f2_wire::daymask::SIFT_DAYMASK_MAGIC,
+                version: sift_f2_wire::daymask::SIFT_DAYMASK_VERSION,
+                col: br.col,
+                ngranules: br.ng,
+                flags: if br.is_usec {
+                    SIFT_DAYMASK_FLAG_USEC
+                } else {
+                    0
+                },
+                payload_len: br.plen as u32,
+                pad: 0,
+            };
+            (hdr, gbytes, br.plen, br.grans, br.payload)
+        };
+        let total = (SiftDaymaskHdr::WIRE_SIZE as u64) + gbytes + plen;
+        let out = host_palloc(total as usize, false);
+        if out.is_null() {
+            sift_daymask_free(b);
+            *len = 0;
+            return ptr::null_mut();
+        }
+        let mut hdr_bytes = [0u8; SiftDaymaskHdr::WIRE_SIZE];
+        let _ = hdr.encode(&mut hdr_bytes);
+
         ptr::copy_nonoverlapping(hdr_bytes.as_ptr(), out, SiftDaymaskHdr::WIRE_SIZE);
         if gbytes > 0 && !grans_ptr.is_null() {
             ptr::copy_nonoverlapping(
@@ -293,8 +282,9 @@ pub unsafe fn sift_daymask_finish(b: *mut SiftDaymaskBuilder, len: &mut u64) -> 
         }
         *len = total;
         sift_daymask_free(b);
+
+        out.cast()
     }
-    out.cast()
 }
 
 /// # Safety
@@ -304,23 +294,21 @@ pub unsafe extern "C" fn sift_daymask_add_section(
     secs: *mut SiftSecInputC,
     nsec: *mut i32,
 ) {
-    if bp.is_null() || secs.is_null() || nsec.is_null() {
-        return;
-    }
-    // SAFETY: `bp` is valid.
-    let b = unsafe { *bp };
-    if b.is_null() {
-        return;
-    }
-    let mut dm_len = 0u64;
-    // SAFETY: `b` is a valid builder and `bp` is writable.
-    let dm_sec = unsafe {
-        *bp = ptr::null_mut();
-        sift_daymask_finish(b, &mut dm_len)
-    };
-    if !dm_sec.is_null() && dm_len > 0 {
-        // SAFETY: `secs` has room for `*nsec + 1` entries.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if bp.is_null() || secs.is_null() || nsec.is_null() {
+            return;
+        }
+        let b = *bp;
+        if b.is_null() {
+            return;
+        }
+        let mut dm_len = 0u64;
+        let dm_sec = {
+            *bp = ptr::null_mut();
+            sift_daymask_finish(b, &mut dm_len)
+        };
+        if !dm_sec.is_null() && dm_len > 0 {
             let idx = *nsec;
             *nsec = idx + 1;
             ptr::write(
@@ -347,18 +335,17 @@ pub unsafe fn sift_daymask_open(
     ngranules: u32,
     dm: *mut SiftDaymaskC,
 ) -> *const c_char {
-    if blob.is_null() || (len as usize) < SiftDaymaskHdr::WIRE_SIZE {
-        return c"the time daymask section is shorter than its header".as_ptr();
-    }
-    // SAFETY: caller guarantees `blob` is readable for `len` bytes.
-    let bytes = unsafe { slice::from_raw_parts(blob.cast::<u8>(), len as usize) };
-    match Daymask::open(bytes, ngranules) {
-        Ok(parsed) => {
-            let base = blob.cast::<u8>();
-            let gbytes = (parsed.ngranules() as usize) * SiftDaymaskGran::WIRE_SIZE;
-            if !dm.is_null() {
-                // SAFETY: `dm` is valid writable storage; pointers borrow from `blob`.
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if blob.is_null() || (len as usize) < SiftDaymaskHdr::WIRE_SIZE {
+            return c"the time daymask section is shorter than its header".as_ptr();
+        }
+        let bytes = slice::from_raw_parts(blob.cast::<u8>(), len as usize);
+        match Daymask::open(bytes, ngranules) {
+            Ok(parsed) => {
+                let base = blob.cast::<u8>();
+                let gbytes = (parsed.ngranules() as usize) * SiftDaymaskGran::WIRE_SIZE;
+                if !dm.is_null() {
                     ptr::write(
                         dm,
                         SiftDaymaskC {
@@ -373,13 +360,13 @@ pub unsafe fn sift_daymask_open(
                         },
                     );
                 }
+                ptr::null()
             }
-            ptr::null()
-        }
-        Err(e) => {
-            let mut eb = sift_abi::SiftErrBuf::zeroed();
-            e.write_to_buf(&mut eb);
-            daymask_err_cstr(eb.msg_str())
+            Err(e) => {
+                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                e.write_to_buf(&mut eb);
+                daymask_err_cstr(eb.msg_str())
+            }
         }
     }
 }
@@ -410,24 +397,23 @@ pub unsafe fn sift_daymask_concat(
     n: i32,
     len: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: `blobs` and `lens` hold `n` valid entries when `n > 0`.
-    let Some(slices) = (unsafe { collect_c_blobs(blobs, lens, n, SiftDaymaskHdr::WIRE_SIZE) })
-    else {
-        return ptr::null_mut();
-    };
-    let Ok(out_vec) = concat_daymasks(&slices) else {
-        return ptr::null_mut();
-    };
-    // SAFETY: allocates output buffer in `CurrentMemoryContext` and copies bytes.
-    let out = unsafe { host_palloc_copy(&out_vec) };
-    if out.is_null() {
-        return ptr::null_mut();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(slices) = collect_c_blobs(blobs, lens, n, SiftDaymaskHdr::WIRE_SIZE) else {
+            return ptr::null_mut();
+        };
+        let Ok(out_vec) = concat_daymasks(&slices) else {
+            return ptr::null_mut();
+        };
+        let out = host_palloc_copy(&out_vec);
+        if out.is_null() {
+            return ptr::null_mut();
+        }
+        if !len.is_null() {
+            *len = out_vec.len() as u64;
+        }
+        out.cast()
     }
-    if !len.is_null() {
-        // SAFETY: `len` is valid writable u64.
-        unsafe { *len = out_vec.len() as u64 };
-    }
-    out.cast()
 }
 
 /// # Safety
@@ -438,55 +424,52 @@ pub unsafe fn sift_daymask_overlaps(
     lo_val: i64,
     hi_val: i64,
 ) -> bool {
-    if dm.is_null() {
-        return true;
-    }
-    // SAFETY: caller guarantees `dm` is valid.
-    let d = unsafe { &*dm };
-    if g >= d.ngranules || d.grans.is_null() {
-        return true;
-    }
-    // Reconstruct the contiguous section view starting at `grans - WIRE_SIZE` when
-    // `payload == grans + ngranules`, or directly check via `SiftDaymaskGran` + `payload`.
-    let gbytes = (d.ngranules as usize) * SiftDaymaskGran::WIRE_SIZE;
-    let grans_base = d.grans.cast::<u8>();
-    // SAFETY: `d` was opened from a contiguous `SEC_TIME_DAYMASK` blob where
-    // `grans = blob + 24` and `payload = blob + 24 + gbytes`.
-    let expected_payload = unsafe { grans_base.add(gbytes) };
-    if d.payload == expected_payload {
-        let total = SiftDaymaskHdr::WIRE_SIZE + gbytes + (d.payload_len as usize);
-        // SAFETY: `grans_base - 24` is the start of the valid `total`-byte section blob.
-        let blob =
-            unsafe { slice::from_raw_parts(grans_base.sub(SiftDaymaskHdr::WIRE_SIZE), total) };
-        if let Ok(parsed) = Daymask::open(blob, d.ngranules) {
-            return parsed.overlaps(g, lo_val, hi_val);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if dm.is_null() {
+            return true;
         }
+        let d = &*dm;
+        if g >= d.ngranules || d.grans.is_null() {
+            return true;
+        }
+        // Reconstruct the contiguous section view starting at `grans - WIRE_SIZE` when
+        // `payload == grans + ngranules`, or directly check via `SiftDaymaskGran` + `payload`.
+        let gbytes = (d.ngranules as usize) * SiftDaymaskGran::WIRE_SIZE;
+        let grans_base = d.grans.cast::<u8>();
+        // `grans = blob + 24` and `payload = blob + 24 + gbytes`.
+        let expected_payload = grans_base.add(gbytes);
+        if d.payload == expected_payload {
+            let total = SiftDaymaskHdr::WIRE_SIZE + gbytes + (d.payload_len as usize);
+            let blob = slice::from_raw_parts(grans_base.sub(SiftDaymaskHdr::WIRE_SIZE), total);
+            if let Ok(parsed) = Daymask::open(blob, d.ngranules) {
+                return parsed.overlaps(g, lo_val, hi_val);
+            }
+        }
+        // Fallback if caller constructed a synthetic `SiftDaymask` with separate `grans`/`payload`.
+        if lo_val > hi_val {
+            return false;
+        }
+        let e = ptr::read_unaligned(d.grans.add(g as usize));
+        let mut synthetic = Vec::with_capacity(
+            SiftDaymaskHdr::WIRE_SIZE + SiftDaymaskGran::WIRE_SIZE + (d.payload_len as usize),
+        );
+        let hdr = SiftDaymaskHdr {
+            magic: sift_f2_wire::daymask::SIFT_DAYMASK_MAGIC,
+            version: sift_f2_wire::daymask::SIFT_DAYMASK_VERSION,
+            col: d.col,
+            ngranules: 1,
+            flags: if d.is_usec { SIFT_DAYMASK_FLAG_USEC } else { 0 },
+            payload_len: d.payload_len,
+            pad: 0,
+        };
+        synthetic.resize(SiftDaymaskHdr::WIRE_SIZE + SiftDaymaskGran::WIRE_SIZE, 0);
+        let _ = hdr.encode(&mut synthetic[..SiftDaymaskHdr::WIRE_SIZE]);
+        let _ = e.encode(&mut synthetic[SiftDaymaskHdr::WIRE_SIZE..]);
+        if d.payload_len > 0 && !d.payload.is_null() {
+            let p = slice::from_raw_parts(d.payload, d.payload_len as usize);
+            synthetic.extend_from_slice(p);
+        }
+        Daymask::open(&synthetic, 1).map_or(true, |parsed| parsed.overlaps(0, lo_val, hi_val))
     }
-    // Fallback if caller constructed a synthetic `SiftDaymask` with separate `grans`/`payload`.
-    if lo_val > hi_val {
-        return false;
-    }
-    // SAFETY: `g < d.ngranules` and `d.grans` holds `d.ngranules` entries.
-    let e = unsafe { ptr::read_unaligned(d.grans.add(g as usize)) };
-    let mut synthetic = Vec::with_capacity(
-        SiftDaymaskHdr::WIRE_SIZE + SiftDaymaskGran::WIRE_SIZE + (d.payload_len as usize),
-    );
-    let hdr = SiftDaymaskHdr {
-        magic: sift_f2_wire::daymask::SIFT_DAYMASK_MAGIC,
-        version: sift_f2_wire::daymask::SIFT_DAYMASK_VERSION,
-        col: d.col,
-        ngranules: 1,
-        flags: if d.is_usec { SIFT_DAYMASK_FLAG_USEC } else { 0 },
-        payload_len: d.payload_len,
-        pad: 0,
-    };
-    synthetic.resize(SiftDaymaskHdr::WIRE_SIZE + SiftDaymaskGran::WIRE_SIZE, 0);
-    let _ = hdr.encode(&mut synthetic[..SiftDaymaskHdr::WIRE_SIZE]);
-    let _ = e.encode(&mut synthetic[SiftDaymaskHdr::WIRE_SIZE..]);
-    if d.payload_len > 0 && !d.payload.is_null() {
-        // SAFETY: `d.payload` is valid for `d.payload_len` bytes.
-        let p = unsafe { slice::from_raw_parts(d.payload, d.payload_len as usize) };
-        synthetic.extend_from_slice(p);
-    }
-    Daymask::open(&synthetic, 1).map_or(true, |parsed| parsed.overlaps(0, lo_val, hi_val))
 }

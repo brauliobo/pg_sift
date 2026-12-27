@@ -186,12 +186,13 @@ unsafe extern "C" fn scan_verify_cb(
     want_doc: bool,
     doc_out: *mut *mut c_void,
 ) -> bool {
-    let ss = unsafe { &mut *(arg.cast::<CScanState>()) };
-    let (mut blk, mut off) = unsafe { read_pg_tid(tid_ptr) };
-    let mut ok = false;
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        cscan_verify_leaf_rs(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ss = &mut *(arg.cast::<CScanState>());
+        let (mut blk, mut off) = read_pg_tid(tid_ptr);
+        let mut ok = false;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = cscan_verify_leaf_rs(
             ss.pg_handles,
             &mut blk,
             &mut off,
@@ -204,20 +205,19 @@ unsafe extern "C" fn scan_verify_cb(
             &mut ok,
             doc_out,
             &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        unsafe { crate::host::pg_raise_err(st, &eb) };
-    }
-    if ok {
-        let p = tid_ptr.cast_mut().cast::<u16>();
-        unsafe {
+        );
+        if st != SiftStatus::Ok {
+            crate::host::pg_raise_err(st, &eb);
+        }
+        if ok {
+            let p = tid_ptr.cast_mut().cast::<u16>();
+
             *p = (blk >> 16) as u16;
             *p.add(1) = (blk & 0xFFFF) as u16;
             *p.add(2) = off;
         }
+        ok
     }
-    ok
 }
 
 #[inline]
@@ -234,7 +234,7 @@ fn load_semi(ss: &mut CScanState) -> Result<(), SiftError> {
         return Ok(());
     }
     ss.semi_done = true;
-    let max_set = unsafe { bm25a_limit(LIMIT_SEMI_SET, SIFT_SEMI_MAX_SET) } as c_int;
+    let max_set = bm25a_limit(LIMIT_SEMI_SET, SIFT_SEMI_MAX_SET) as c_int;
     for i in 0..ss.info.nsemi {
         let (mut col, mut set, mut nset) = (0, ptr::null_mut(), 0);
         unsafe { cscan_semi_scan_rs(ss.pg_handles, i, max_set, &mut col, &mut set, &mut nset) }?;
@@ -249,7 +249,7 @@ fn load_semi(ss: &mut CScanState) -> Result<(), SiftError> {
 fn start_scan(ss: &mut CScanState) -> Result<(), SiftError> {
     ss.started = true;
     ss.nsearches += 1;
-    let hint_max = unsafe { bm25a_limit(LIMIT_CSCAN_HINT, LIMIT_HINT_MAX as u64) } as i64;
+    let hint_max = bm25a_limit(LIMIT_CSCAN_HINT, LIMIT_HINT_MAX as u64) as i64;
     let (late, kheld) = cscan_start_plan(
         ss.info.mode,
         ss.info.nkeys,
@@ -600,7 +600,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_begin(
             let opts: Vec<Option<i64>> = (0..n)
                 .map(|i| (!lim_nulls[i]).then_some(lim_vals[i]))
                 .collect();
-            let hint_max = unsafe { bm25a_limit(LIMIT_CSCAN_HINT, LIMIT_HINT_MAX as u64) } as i64;
+            let hint_max = bm25a_limit(LIMIT_CSCAN_HINT, LIMIT_HINT_MAX as u64) as i64;
             k = cscan_limit_hint(&opts, hint_max);
         }
         let ncols = (info.ncols.max(0) as usize).min(256);
@@ -760,9 +760,8 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_dsm(
                 &mut sz,
             )
         }?;
-        if !size_out.is_null() {
-            unsafe { *size_out = sz };
-        }
+        // SAFETY: caller guarantees `size_out` is writable when non-null.
+        unsafe { sift_pg_base::guard::write_opt(size_out, sz) };
         Ok(())
     })
 }

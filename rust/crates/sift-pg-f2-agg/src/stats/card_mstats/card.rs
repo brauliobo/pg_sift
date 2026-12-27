@@ -402,7 +402,7 @@ pub(super) unsafe fn choose_parts(
     }
 }
 
-unsafe fn column_bytes(plan: &CSiftPlanSnapshot, chosen: &[CardPart]) -> u64 {
+fn column_bytes(plan: &CSiftPlanSnapshot, chosen: &[CardPart]) -> u64 {
     let mut cubes = 0.0f64;
     let mut bytes = 0.0f64;
     for ch in chosen {
@@ -636,9 +636,7 @@ pub unsafe extern "C" fn sift_f2_card_build_full(
             if !sift_pg_scan_rel_meta(rel, is_table, &mut meta, eb) || err_failed(eb) {
                 return err_status(eb);
             }
-            if !schema_hash_out.is_null() {
-                *schema_hash_out = meta.schema_hash;
-            }
+            sift_pg_base::guard::write_opt(schema_hash_out, meta.schema_hash);
             if meta.ncols <= 0 || meta.ncols > SIFT_COL_SYNOPSIS_MAX_COLS as i32 {
                 return err_status(eb);
             }

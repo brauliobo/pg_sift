@@ -68,27 +68,24 @@ pub unsafe fn host_grow_copy(
     new_bytes: usize,
     align: usize,
 ) -> *mut c_void {
-    if cx.is_null() && !old_ptr.is_null() {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `sift_host_realloc` wraps `repalloc` in `SIFT_HOST_TRY`, keeping
-        // the chunk in its owning `MemoryContext`.
-        return unsafe { sift_host_realloc(old_ptr, ptr::null_mut(), new_bytes.max(1), &mut eb) };
-    }
-    // SAFETY: delegates to `host_alloc_in` in `cx`.
-    let dst = unsafe { host_alloc_in(cx, new_bytes, align, false) };
-    if dst.is_null() {
-        return ptr::null_mut();
-    }
-    if !old_ptr.is_null() {
-        let copy_len = old_bytes.min(new_bytes);
-        if copy_len > 0 {
-            // SAFETY: `old_ptr` and `dst` are disjoint allocations of at least `copy_len` bytes.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if cx.is_null() && !old_ptr.is_null() {
+            let mut eb = SiftErrBuf::zeroed();
+            // the chunk in its owning `MemoryContext`.
+            return sift_host_realloc(old_ptr, ptr::null_mut(), new_bytes.max(1), &mut eb);
+        }
+        let dst = host_alloc_in(cx, new_bytes, align, false);
+        if dst.is_null() {
+            return ptr::null_mut();
+        }
+        if !old_ptr.is_null() {
+            let copy_len = old_bytes.min(new_bytes);
+            if copy_len > 0 {
                 ptr::copy_nonoverlapping(old_ptr.cast::<u8>(), dst.cast::<u8>(), copy_len);
             }
+            host_free_ptr(old_ptr);
         }
-        // SAFETY: `old_ptr` came from the host allocator.
-        unsafe { host_free_ptr(old_ptr) };
+        dst
     }
-    dst
 }

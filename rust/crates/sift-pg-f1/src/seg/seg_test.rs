@@ -30,20 +30,19 @@ pub(crate) unsafe fn sift_rs_cseg_test_super_span(
     len: *mut u64,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: looks up superunit span via shared pagg span helper.
-    let Some((base_off, sec_len, _)) = (unsafe { super::sets::pagg_sub_span(seg, 0, 4, 4)? })
-    else {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
-        return Ok(());
-    };
-    // SAFETY: `off`, `len`, `out` are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let Some((base_off, sec_len, _)) = super::sets::pagg_sub_span(seg, 0, 4, 4)? else {
+            *out = false;
+            return Ok(());
+        };
+
         *off = base_off;
         *len = sec_len;
         *out = true;
+
+        Ok(())
     }
-    Ok(())
 }
 
 #[derive(Copy, Clone)]
@@ -60,86 +59,69 @@ unsafe fn test_sets_like_span(
     used: *mut *mut u8,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    let (min_fmt, min_ver, slot_off) = match kind {
-        TestSpanKind::Runs => (SIFT_COL_FORMAT_RUNS, 5, 6),
-        TestSpanKind::Sets => (SIFT_COL_FORMAT_SETS, 3, 2),
-    };
-    // SAFETY: reads subblock span from pagg header.
-    let Some((base_off, sec_len, ncols)) =
-        (unsafe { super::sets::pagg_sub_span(seg, min_fmt, min_ver, slot_off)? })
-    else {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
-        return Ok(());
-    };
-    // SAFETY: `seg` and `seg.priv_ptr` are valid.
-    let s = unsafe { &*seg };
-    // SAFETY: `seg` is valid.
-    let rel_off = base_off
-        - unsafe { seg_sec_ref(s, SIFT_SEC_DICTIDX).off + ((*s.priv_ptr).pagg_end as u64) };
-    // SAFETY: reads header.
-    let sh: SetsHeaderC = unsafe { super::sets::seg_read_struct(seg, base_off)? };
-    // SAFETY: allocates map in current context.
-    let map: *mut u8 = unsafe { host_alloc(ptr::null_mut(), sec_len as usize, 1, true) }.cast();
-    let hdr_len = size_of::<SetsHeaderC>() + (sh.nleaves as usize) * size_of::<SetsLeafC>();
-    // SAFETY: `hdr_len <= sec_len`.
-    unsafe { ptr::write_bytes(map, 2, hdr_len) };
-    let dir_bytes = ((s.nsb as usize) + 1) * size_of::<u64>();
-    for c in 0..ncols {
-        let ci = c as c_int;
-        let meta = match kind {
-            // SAFETY: reads sorted-run leaf metadata.
-            TestSpanKind::Runs => unsafe { super::sets::seg_run_leaf_impl(seg, ci)? },
-            // SAFETY: reads small-set leaf metadata.
-            TestSpanKind::Sets => unsafe { super::sets::seg_set_leaf_impl(seg, ci)? },
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (min_fmt, min_ver, slot_off) = match kind {
+            TestSpanKind::Runs => (SIFT_COL_FORMAT_RUNS, 5, 6),
+            TestSpanKind::Sets => (SIFT_COL_FORMAT_SETS, 3, 2),
         };
-        let Some(meta) = meta else {
-            continue;
+        let Some((base_off, sec_len, ncols)) =
+            super::sets::pagg_sub_span(seg, min_fmt, min_ver, slot_off)?
+        else {
+            *out = false;
+            return Ok(());
         };
-        let dir = (meta.dir_off - rel_off) as usize;
-        // SAFETY: within `map[..sec_len]`.
-        unsafe {
+        let s = &*seg;
+        let rel_off =
+            base_off - (seg_sec_ref(s, SIFT_SEC_DICTIDX).off + ((*s.priv_ptr).pagg_end as u64));
+        let sh: SetsHeaderC = super::sets::seg_read_struct(seg, base_off)?;
+        let map: *mut u8 = host_alloc(ptr::null_mut(), sec_len as usize, 1, true).cast();
+        let hdr_len = size_of::<SetsHeaderC>() + (sh.nleaves as usize) * size_of::<SetsLeafC>();
+        ptr::write_bytes(map, 2, hdr_len);
+        let dir_bytes = ((s.nsb as usize) + 1) * size_of::<u64>();
+        for c in 0..ncols {
+            let ci = c as c_int;
+            let meta = match kind {
+                TestSpanKind::Runs => super::sets::seg_run_leaf_impl(seg, ci)?,
+                TestSpanKind::Sets => super::sets::seg_set_leaf_impl(seg, ci)?,
+            };
+            let Some(meta) = meta else {
+                continue;
+            };
+            let dir = (meta.dir_off - rel_off) as usize;
+
             ptr::write_bytes(map.add(dir), 2, dir_bytes);
             ptr::write_bytes(map.add(dir + dir_bytes), 1, meta.bytes as usize);
-        }
-        for u in 0..s.nsb {
-            match kind {
-                TestSpanKind::Runs => {
-                    let mut r = SiftCRunC {
-                        kind: 0,
-                        width: 0,
-                        n: 0,
-                        nvals: 0,
-                        nnull: 0,
-                        heads: 0,
-                    };
-                    let mut at = 0u64;
-                    // SAFETY: reads run header offset for unit `u`.
-                    if unsafe { super::sets::cseg_run_impl(seg, ci, u, &mut r, &mut at)? } {
-                        // SAFETY: within `map[..sec_len]`.
-                        unsafe {
+
+            for u in 0..s.nsb {
+                match kind {
+                    TestSpanKind::Runs => {
+                        let mut r = SiftCRunC {
+                            kind: 0,
+                            width: 0,
+                            n: 0,
+                            nvals: 0,
+                            nnull: 0,
+                            heads: 0,
+                        };
+                        let mut at = 0u64;
+                        if super::sets::cseg_run_impl(seg, ci, u, &mut r, &mut at)? {
                             ptr::write_bytes(
                                 map.add((at - base_off) as usize),
                                 2,
                                 SIFT_CRUN_HDR as usize,
-                            )
-                        };
+                            );
+                        }
                     }
-                }
-                TestSpanKind::Sets => {
-                    let mut blen = 0u32;
-                    // SAFETY: reads set blob for unit `u`.
-                    let blob = unsafe { super::sets::cseg_set_impl(seg, ci, u, &mut blen)? };
-                    if !blob.is_null() {
-                        // SAFETY: reads unit blob offset.
-                        let o: u64 = unsafe {
-                            super::sets::seg_read_struct(
+                    TestSpanKind::Sets => {
+                        let mut blen = 0u32;
+                        let blob = super::sets::cseg_set_impl(seg, ci, u, &mut blen)?;
+                        if !blob.is_null() {
+                            let o: u64 = super::sets::seg_read_struct(
                                 seg,
                                 base_off + (dir as u64) + u64::from(u) * 8,
-                            )?
-                        };
-                        // SAFETY: within `map[..sec_len]`.
-                        unsafe {
+                            )?;
+
                             ptr::write_bytes(
                                 map.add(dir + dir_bytes + (o as usize)),
                                 2,
@@ -150,15 +132,14 @@ unsafe fn test_sets_like_span(
                 }
             }
         }
-    }
-    // SAFETY: writes outputs.
-    unsafe {
+
         *off = base_off;
         *len = sec_len;
         *used = map;
         *out = true;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -196,66 +177,55 @@ pub(crate) unsafe fn sift_rs_cseg_test_ktab_span(
     used: *mut *mut u8,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut base_off = 0u64;
-    let mut sec_len = 0u64;
-    // SAFETY: calls Rust `seg_ktab_span_impl`.
-    if !unsafe { crate::seg::sets::seg_ktab_span_impl(seg, &mut base_off, &mut sec_len)? } {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    // SAFETY: allocates map in current context.
-    let map: *mut u8 = unsafe { host_alloc(ptr::null_mut(), sec_len as usize, 1, false) }.cast();
-    // SAFETY: fills map with 1.
-    unsafe { ptr::write_bytes(map, 1, sec_len as usize) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut base_off = 0u64;
+        let mut sec_len = 0u64;
+        if !crate::seg::sets::seg_ktab_span_impl(seg, &mut base_off, &mut sec_len)? {
+            *out = false;
+            return Ok(());
+        }
+        let map: *mut u8 = host_alloc(ptr::null_mut(), sec_len as usize, 1, false).cast();
+        ptr::write_bytes(map, 1, sec_len as usize);
 
-    // SAFETY: creates scratch context.
-    let cur = unsafe { sift_r3_mcxt_current() };
-    let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_create`.
-        unsafe { sift_r3_mcxt_create(cur, c"key table damage map".as_ptr(), true, cx, eb) }
-    })?;
-    let res = (|| -> Result<(), SiftError> {
-        let mut buf = vec![0u8; sec_len as usize];
-        // SAFETY: reads key table section.
-        unsafe { seg_read_impl(seg, base_off, sec_len as usize, buf.as_mut_ptr()) }?;
-        let mut at = 0usize;
-        while at < (sec_len as usize) {
-            // SAFETY: zero-initialized `SiftCHistDimC` for `sift_ktab_decode`.
-            let mut d: SiftCHistDimC = unsafe { core::mem::zeroed() };
-            // SAFETY: decodes one key table.
-            let n = unsafe {
-                sift_ktab_decode(
+        let cur = sift_r3_mcxt_current();
+        let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| {
+            sift_r3_mcxt_create(cur, c"key table damage map".as_ptr(), true, cx, eb)
+        })?;
+        let res = (|| -> Result<(), SiftError> {
+            let mut buf = vec![0u8; sec_len as usize];
+            seg_read_impl(seg, base_off, sec_len as usize, buf.as_mut_ptr())?;
+            let mut at = 0usize;
+            while at < (sec_len as usize) {
+                let mut d: SiftCHistDimC = core::mem::zeroed();
+                let n = sift_ktab_decode(
                     (*seg).schema,
                     buf.as_ptr().add(at),
                     ((sec_len as usize) - at) as u32,
                     cx,
                     &mut d as *mut SiftCHistDimC,
-                )
-            };
-            if n == 0 {
-                return Err(seg_corrupt(format!(
-                    "The key table at {at} of the section is malformed."
-                )));
+                );
+                if n == 0 {
+                    return Err(seg_corrupt(format!(
+                        "The key table at {at} of the section is malformed."
+                    )));
+                }
+                ptr::write_bytes(map.add(at), 2, 16);
+                at += n as usize;
             }
-            // SAFETY: marks 16-byte ktab header.
-            unsafe { ptr::write_bytes(map.add(at), 2, 16) };
-            at += n as usize;
-        }
-        Ok(())
-    })();
-    let mut eb2 = SiftErrBuf::zeroed();
-    // SAFETY: deletes scratch context.
-    let _ = unsafe { sift_r3_mcxt_delete(cx, &mut eb2) };
-    res?;
-    // SAFETY: writes outputs.
-    unsafe {
+            Ok(())
+        })();
+        let mut eb2 = SiftErrBuf::zeroed();
+        let _ = sift_r3_mcxt_delete(cx, &mut eb2);
+        res?;
+
         *off = base_off;
         *len = sec_len;
         *used = map;
         *out = true;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -267,39 +237,33 @@ pub(crate) unsafe fn sift_rs_cseg_test_point_span(
     used: *mut *mut u8,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut pl = ptr::null();
-    // SAFETY: calls `seg_points_read`.
-    unsafe { sift_r3_seg_points_read(seg, &mut pl) }?;
-    if pl.is_null() {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    // SAFETY: `seg` and `seg.priv_ptr` are valid.
-    let s = unsafe { &*seg };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
-    let sec = unsafe { seg_sec_ref(s, SIFT_SEC_DICT) };
-    // SAFETY: `s.priv_ptr` is valid and non-null per caller contract.
-    let dict_end = unsafe { (*s.priv_ptr).dict_end };
-    let base_off = sec.off + dict_end;
-    let sec_len = sec.len - dict_end;
-    let hat = if s.entry.format >= SIFT_COL_FORMAT_ROOT {
-        sec_len - 2 * 16
-    } else {
-        0
-    };
-    let mut hdr = [0u32; 4];
-    // SAFETY: reads 16-byte point directory header.
-    unsafe { seg_read_impl(seg, base_off + hat, 16, hdr.as_mut_ptr().cast()) }?;
-    // SAFETY: allocates map in current context.
-    let map: *mut u8 = unsafe { host_alloc(ptr::null_mut(), sec_len as usize, 1, true) }.cast();
-    let rec_off = if hat > 0 {
-        hat - u64::from(hdr[2] + hdr[3]) * SIFT_CPOINT_RECLEN
-    } else {
-        16
-    };
-    // SAFETY: marks header, records, footer, and tables.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut pl = ptr::null();
+        sift_r3_seg_points_read(seg, &mut pl)?;
+        if pl.is_null() {
+            *out = false;
+            return Ok(());
+        }
+        let s = &*seg;
+        let sec = seg_sec_ref(s, SIFT_SEC_DICT);
+        let dict_end = (*s.priv_ptr).dict_end;
+        let base_off = sec.off + dict_end;
+        let sec_len = sec.len - dict_end;
+        let hat = if s.entry.format >= SIFT_COL_FORMAT_ROOT {
+            sec_len - 2 * 16
+        } else {
+            0
+        };
+        let mut hdr = [0u32; 4];
+        seg_read_impl(seg, base_off + hat, 16, hdr.as_mut_ptr().cast())?;
+        let map: *mut u8 = host_alloc(ptr::null_mut(), sec_len as usize, 1, true).cast();
+        let rec_off = if hat > 0 {
+            hat - u64::from(hdr[2] + hdr[3]) * SIFT_CPOINT_RECLEN
+        } else {
+            16
+        };
+
         ptr::write_bytes(map.add(hat as usize), 2, 16);
         ptr::write_bytes(
             map.add(rec_off as usize),
@@ -322,6 +286,7 @@ pub(crate) unsafe fn sift_rs_cseg_test_point_span(
         *len = sec_len;
         *used = map;
         *out = true;
+
+        Ok(())
     }
-    Ok(())
 }

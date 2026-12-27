@@ -200,52 +200,53 @@ fn visit_wide_raw(
 }
 
 pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Result<(), SiftError> {
-    let rb = unsafe { &mut *rb_p.cast::<CSiftRowBuf>() };
-    let mut nw = 0u32;
-    visit_wide_raw(rb_p, rb.n, blob_cnt_cb, ptr::from_mut(&mut nw).cast())?;
-    if nw == 0 {
-        return Ok(());
-    }
-    let gen0 = new_gen_inner(rel, nw)?;
-    let mut ctx = SpillCtx {
-        vals: Vec::with_capacity(nw as usize),
-        next_gen: gen0,
-        npages: 0,
-    };
-    visit_wide_raw(rb_p, rb.n, blob_col_cb, ptr::from_mut(&mut ctx).cast())?;
-    if ctx.npages > 0 {
-        let mx = (ctx.npages / 1024) as usize + 32;
-        let mut ext = vec![
-            CSiftExtent {
-                start: 0,
-                nblocks: 0
-            };
-            mx
-        ];
-        let mut cut = vec![
-            CSiftExtent {
-                start: 0,
-                nblocks: 0
-            };
-            mx
-        ];
-        let ne = unsafe { sift_fsm_alloc_stream(rel, ctx.npages, ext.as_mut_ptr(), mx as c_int) };
-        let mut w_buf = [0u8; 256];
-        unsafe { sift_bulk_begin(w_buf.as_mut_ptr().cast(), rel) };
-        let mut run = ptr::null_mut();
-        let spill_res = (|| -> Result<(), SiftError> {
-            run = unsafe { sift_bulk_run_begin(rel, ext.as_ptr(), ne) }?;
-            if run.is_null() {
-                unsafe { sift_bulk_extend(rel, ext.as_ptr(), ne) }?;
-            }
-            let (mut ei, mut off) = (0i32, 0u32);
-            for v in &mut ctx.vals {
-                if v.stored_len <= SIFT_TBL_WIDE_THRESHOLD {
-                    continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rb = &mut *rb_p.cast::<CSiftRowBuf>();
+        let mut nw = 0u32;
+        visit_wide_raw(rb_p, rb.n, blob_cnt_cb, ptr::from_mut(&mut nw).cast())?;
+        if nw == 0 {
+            return Ok(());
+        }
+        let gen0 = new_gen_inner(rel, nw)?;
+        let mut ctx = SpillCtx {
+            vals: Vec::with_capacity(nw as usize),
+            next_gen: gen0,
+            npages: 0,
+        };
+        visit_wide_raw(rb_p, rb.n, blob_col_cb, ptr::from_mut(&mut ctx).cast())?;
+        if ctx.npages > 0 {
+            let mx = (ctx.npages / 1024) as usize + 32;
+            let mut ext = vec![
+                CSiftExtent {
+                    start: 0,
+                    nblocks: 0
+                };
+                mx
+            ];
+            let mut cut = vec![
+                CSiftExtent {
+                    start: 0,
+                    nblocks: 0
+                };
+                mx
+            ];
+            let ne = sift_fsm_alloc_stream(rel, ctx.npages, ext.as_mut_ptr(), mx as c_int);
+            let mut w_buf = [0u8; 256];
+            sift_bulk_begin(w_buf.as_mut_ptr().cast(), rel);
+            let mut run = ptr::null_mut();
+            let spill_res = (|| -> Result<(), SiftError> {
+                run = sift_bulk_run_begin(rel, ext.as_ptr(), ne)?;
+                if run.is_null() {
+                    sift_bulk_extend(rel, ext.as_ptr(), ne)?;
                 }
-                let need = payload_pages(v.stored_len);
-                let k = unsafe {
-                    sift_rs_f2_blob_slice_extents(
+                let (mut ei, mut off) = (0i32, 0u32);
+                for v in &mut ctx.vals {
+                    if v.stored_len <= SIFT_TBL_WIDE_THRESHOLD {
+                        continue;
+                    }
+                    let need = payload_pages(v.stored_len);
+                    let k = sift_rs_f2_blob_slice_extents(
                         ext.as_ptr(),
                         ne,
                         &mut ei,
@@ -253,33 +254,32 @@ pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Resul
                         u64::from(need),
                         cut.as_mut_ptr(),
                         mx as c_int,
-                    )
-                };
-                let refp = alloc_blob_ref(rb, v, v.flags, k as u16)?;
-                v.blob_ref = refp;
-                unsafe {
+                    );
+                    let refp = alloc_blob_ref(rb, v, v.flags, k as u16)?;
+                    v.blob_ref = refp;
+
                     ptr::copy_nonoverlapping(
                         cut.as_ptr(),
                         refp.add(size_of::<BlobRefHdr>()).cast::<CSiftExtent>(),
                         k as usize,
                     );
-                }
-                let mut done = 0u64;
-                let total = u64::from(v.stored_len);
-                for e in cut.iter().take(k as usize) {
-                    for b in 0..e.nblocks {
-                        if done >= total {
-                            break;
-                        }
-                        let blk = e.start + b;
-                        let fr = !run.is_null() && unsafe { sift_bulk_run_fresh(run, blk) };
-                        let pg = if fr {
-                            unsafe { sift_bulk_run_page(run)? }
-                        } else {
-                            unsafe { sift_bulk_page(w_buf.as_mut_ptr().cast(), blk)? }
-                        };
-                        let nn = (total - done).min(SIFT_PAGE_PAYLOAD as u64) as u32;
-                        unsafe {
+
+                    let mut done = 0u64;
+                    let total = u64::from(v.stored_len);
+                    for e in cut.iter().take(k as usize) {
+                        for b in 0..e.nblocks {
+                            if done >= total {
+                                break;
+                            }
+                            let blk = e.start + b;
+                            let fr = !run.is_null() && sift_bulk_run_fresh(run, blk);
+                            let pg = if fr {
+                                sift_bulk_run_page(run)?
+                            } else {
+                                sift_bulk_page(w_buf.as_mut_ptr().cast(), blk)?
+                            };
+                            let nn = (total - done).min(SIFT_PAGE_PAYLOAD as u64) as u32;
+
                             sift_page_init_part(pg, SIFT_PT_DATA as u32, v.page_gen, 0);
                             ptr::copy_nonoverlapping(
                                 v.stored.add(done as usize),
@@ -291,59 +291,58 @@ pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Resul
                             if fr {
                                 sift_bulk_run_write(run, blk, pg)?;
                             }
+
+                            done += u64::from(nn);
                         }
-                        done += u64::from(nn);
                     }
                 }
-            }
-            unsafe {
+
                 sift_f2_pg_point(c"sift-table-blob-buffered".as_ptr());
                 sift_bulk_end(w_buf.as_mut_ptr().cast())?;
                 if !run.is_null() {
                     sift_bulk_run_end(run)?;
                 }
-            }
-            Ok(())
-        })();
-        if let Err(e) = spill_res {
-            unsafe {
+
+                Ok(())
+            })();
+            if let Err(e) = spill_res {
                 sift_bulk_abort(w_buf.as_mut_ptr().cast(), 0);
                 if !run.is_null() {
                     sift_bulk_run_abort(run);
                 }
                 sift_fsm_release_quiet(rel, ext.as_ptr(), ne, 0);
+
+                return Err(e);
             }
-            return Err(e);
         }
-    }
-    for v in &mut ctx.vals {
-        if v.stored_len <= SIFT_TBL_WIDE_THRESHOLD {
-            let refp = alloc_blob_ref(rb, v, v.flags | SIFT_BLOB_FLAG_INLINE, 0)?;
-            v.blob_ref = refp;
-            unsafe {
+        for v in &mut ctx.vals {
+            if v.stored_len <= SIFT_TBL_WIDE_THRESHOLD {
+                let refp = alloc_blob_ref(rb, v, v.flags | SIFT_BLOB_FLAG_INLINE, 0)?;
+                v.blob_ref = refp;
+
                 ptr::copy_nonoverlapping(
                     v.stored,
                     refp.add(size_of::<BlobRefHdr>()),
                     v.stored_len as usize,
                 );
             }
-        }
-        let hdr = unsafe { &*v.blob_ref.cast::<BlobRefHdr>() };
-        let rsz = size_of::<BlobRefHdr>()
-            + usize::from(hdr.nextents) * size_of::<CSiftExtent>()
-            + if (hdr.flags & SIFT_BLOB_FLAG_INLINE) != 0 {
-                hdr.stored_len as usize
-            } else {
-                0
-            };
-        unsafe {
+            let hdr = &*v.blob_ref.cast::<BlobRefHdr>();
+            let rsz = size_of::<BlobRefHdr>()
+                + usize::from(hdr.nextents) * size_of::<CSiftExtent>()
+                + if (hdr.flags & SIFT_BLOB_FLAG_INLINE) != 0 {
+                    hdr.stored_len as usize
+                } else {
+                    0
+                };
+
             *(*rb.xpay.add(v.col as usize)).add(v.row as usize) = v.blob_ref.cast();
             *(*rb.xplen.add(v.col as usize)).add(v.row as usize) = rsz as u32;
             *(*rb.tag.add(v.col as usize)).add(v.row as usize) = SIFT_COLTAG_WIDE_BLOB;
+
+            drop(v.owned_buf.take());
         }
-        drop(v.owned_buf.take());
+        Ok(())
     }
-    Ok(())
 }
 
 struct ReclaimCtx {
@@ -474,46 +473,45 @@ unsafe extern "C" fn pg_visit_cb(
     t: *const CSiftPartTailView,
     arg: *mut c_void,
 ) -> bool {
-    let pl = unsafe { &mut *arg.cast::<PageLoadCtx>() };
-    let res = (|| -> Result<(), SiftError> {
-        let mut tids = ptr::null();
-        unsafe { sift_r3_gbuf_tids(gb.cast(), &mut tids) }?;
-        let g = unsafe { &*gb };
-        let mut gm = ptr::null();
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pl = &mut *arg.cast::<PageLoadCtx>();
+        let res = (|| -> Result<(), SiftError> {
+            let mut tids = ptr::null();
+            sift_r3_gbuf_tids(gb.cast(), &mut tids)?;
+            let g = &*gb;
+            let mut gm = ptr::null();
+
             sift_rs_col_delta_scan_granule(
                 pl.delta.cast(),
                 e.cast(),
                 g.pin.cast(),
                 g.granule_id,
                 &mut gm,
-            )
-        }?;
-        let pm = unsafe { sift_col_delta_scan_part_map(pl.delta.cast()) };
-        let pid = unsafe { (*e).part_id };
-        if unsafe { *pl.pdel_part } != pid {
-            let o = unsafe { sift_r3_mcxt_switch(pl.owner.cast()) };
-            let r = (|| -> Result<(), SiftError> {
-                unsafe { sift_pdel_idx_free(*pl.pdel) };
-                let nx =
-                    unsafe { pending_index_head_res(pl.rel, pid, (*t).pd_head, (*pl.vis).snap)? };
-                unsafe {
+            )?;
+            let pm = sift_col_delta_scan_part_map(pl.delta.cast());
+            let pid = (*e).part_id;
+            if *pl.pdel_part != pid {
+                let o = sift_r3_mcxt_switch(pl.owner.cast());
+                let r = (|| -> Result<(), SiftError> {
+                    sift_pdel_idx_free(*pl.pdel);
+                    let nx = pending_index_head_res(pl.rel, pid, (*t).pd_head, (*pl.vis).snap)?;
+
                     *pl.pdel = nx;
                     *pl.pdel_part = pid;
-                }
-                Ok(())
-            })();
-            unsafe { sift_r3_mcxt_switch(o) };
-            r?;
-        }
-        if !gm.is_null() {
-            unsafe { sift_col_delta_part_map_hold_in(pl.patch_cx, pm.cast()) };
-        }
-        let tids_sorted = unsafe { *gb.byte_add(344).cast::<bool>() };
-        let mut rows = vec![0u16; SIFT_GRANULE_ROWS];
-        let mut offs = vec![0u16; SIFT_GRANULE_ROWS];
-        let nh = unsafe {
-            sift_rs_f2_page_filter_rows(
+
+                    Ok(())
+                })();
+                sift_r3_mcxt_switch(o);
+                r?;
+            }
+            if !gm.is_null() {
+                sift_col_delta_part_map_hold_in(pl.patch_cx, pm.cast());
+            }
+            let tids_sorted = *gb.byte_add(344).cast::<bool>();
+            let mut rows = vec![0u16; SIFT_GRANULE_ROWS];
+            let mut offs = vec![0u16; SIFT_GRANULE_ROWS];
+            let nh = sift_rs_f2_page_filter_rows(
                 tids,
                 g.nrows,
                 tids_sorted,
@@ -522,11 +520,10 @@ unsafe extern "C" fn pg_visit_cb(
                 pl.no,
                 rows.as_mut_ptr(),
                 offs.as_mut_ptr(),
-            )
-        };
-        for i in 0..nh.max(0) as usize {
-            let mut ok = false;
-            unsafe {
+            );
+            for i in 0..nh.max(0) as usize {
+                let mut ok = false;
+
                 vis_row_try(
                     pl.vis.cast(),
                     gb.cast(),
@@ -534,20 +531,20 @@ unsafe extern "C" fn pg_visit_cb(
                     *pl.pdel,
                     ptr::null(),
                     &mut ok,
-                )
-            }?;
-            if ok {
-                let held = crate::pg_leaf::hold_gbuf_ref(gb.cast())?;
-                unsafe { sift_rs_pg_push_row(pl.pg, offs[i], rows[i], held, pm, gm) };
+                )?;
+                if ok {
+                    let held = crate::pg_leaf::hold_gbuf_ref(gb.cast())?;
+                    sift_rs_pg_push_row(pl.pg, offs[i], rows[i], held, pm, gm);
+                }
             }
+            Ok(())
+        })();
+        if let Err(e) = res {
+            pl.err = Some(e);
+            return true;
         }
-        Ok(())
-    })();
-    if let Err(e) = res {
-        pl.err = Some(e);
-        return true;
+        false
     }
-    false
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -635,40 +632,38 @@ pub unsafe fn smp_collect_parts_try(
     po: &mut *mut CSamplePartInfo,
     np: &mut c_int,
 ) -> Result<(), SiftError> {
-    let mut ow = ptr::null_mut();
-    let mut v_ptr = ptr::null();
-    unsafe { sift_rs_tbl_f2_scan_page_view(scan, &mut ow, &mut v_ptr) }?;
-    let v = unsafe { &*v_ptr.cast::<CSiftPlanSnapshot>() };
-    let mut tot = 0usize;
-    for i in 0..v.npartitions.max(0) as usize {
-        tot += unsafe { (*v.partlists.add(i)).nparts }.max(0) as usize;
-    }
-    let arr = if tot > 0 {
-        let cur = unsafe { sift_r3_mcxt_current() };
-        let mut eb = SiftErrBuf::zeroed();
-        let p = unsafe {
-            sift_host_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ow = ptr::null_mut();
+        let mut v_ptr = ptr::null();
+        sift_rs_tbl_f2_scan_page_view(scan, &mut ow, &mut v_ptr)?;
+        let v = &*v_ptr.cast::<CSiftPlanSnapshot>();
+        let mut tot = 0usize;
+        for i in 0..v.npartitions.max(0) as usize {
+            tot += (*v.partlists.add(i)).nparts.max(0) as usize;
+        }
+        let arr = if tot > 0 {
+            let cur = sift_r3_mcxt_current();
+            let mut eb = SiftErrBuf::zeroed();
+            let p = sift_host_alloc(
                 cur,
                 ptr::null_mut(),
                 tot * size_of::<CSamplePartInfo>(),
                 8,
                 false,
                 &mut eb,
-            )
-        };
-        if p.is_null() {
-            return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-        }
-        let mut at = 0usize;
-        for (i, pl) in
-            unsafe { sift_pg_base::guard::opt_slice(v.partlists, v.npartitions.max(0) as usize) }
-                .iter()
-                .enumerate()
-        {
-            let pid = unsafe { (*v.partitions.add(i)).part_id as u32 };
-            for d in unsafe { sift_pg_base::guard::opt_slice(pl.parts, pl.nparts.max(0) as usize) }
+            );
+            if p.is_null() {
+                return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+            }
+            let mut at = 0usize;
+            for (i, pl) in
+                sift_pg_base::guard::opt_slice(v.partlists, v.npartitions.max(0) as usize)
+                    .iter()
+                    .enumerate()
             {
-                unsafe {
+                let pid = (*v.partitions.add(i)).part_id as u32;
+                for d in sift_pg_base::guard::opt_slice(pl.parts, pl.nparts.max(0) as usize) {
                     *p.cast::<CSamplePartInfo>().add(at) = CSamplePartInfo {
                         part_id: pid,
                         part_ptr: ptr::from_ref(d).cast(),
@@ -676,23 +671,24 @@ pub unsafe fn smp_collect_parts_try(
                         tid_min: d.tid_min,
                         tid_max: d.tid_max,
                     };
+
+                    at += 1;
                 }
-                at += 1;
             }
-        }
-        p.cast()
-    } else {
-        ptr::null_mut()
-    };
-    let mut st_ptr = ptr::null_mut();
-    unsafe { sift_rs_tbl_f2_scan_page_store(scan, &mut st_ptr) }?;
-    unsafe {
+            p.cast()
+        } else {
+            ptr::null_mut()
+        };
+        let mut st_ptr = ptr::null_mut();
+        sift_rs_tbl_f2_scan_page_store(scan, &mut st_ptr)?;
+
         *ro = scan_rel(scan).cast();
         *so = st_ptr;
         *po = arr;
         *np = tot as c_int;
+
+        Ok(())
     }
-    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]

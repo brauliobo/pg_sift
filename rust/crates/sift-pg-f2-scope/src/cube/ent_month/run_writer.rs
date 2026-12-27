@@ -10,33 +10,27 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
     src_slot: *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a` is valid.
-    let ar = unsafe { &mut *a };
-    let mut cube = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-    let mut leaf = [MaybeUninit::<SiftScopeLeafAggC>::zeroed(); SIFT_SCOPE_MEAS_CAP as usize];
-    // SAFETY: views `src_slot` as a cube.
-    crate::try_status!(unsafe {
-        em_slot_to_cube(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ar = &mut *a;
+        let mut cube = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let mut leaf = [MaybeUninit::<SiftScopeLeafAggC>::zeroed(); SIFT_SCOPE_MEAS_CAP as usize];
+        crate::try_status!(em_slot_to_cube(
             ar,
             src_slot,
             cube.as_mut_ptr(),
             leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>(),
             err,
-        )
-    });
-    // SAFETY: `cube` was initialized.
-    crate::try_status!(unsafe {
-        em_slot_add_cube(
+        ));
+        crate::try_status!(em_slot_add_cube(
             ar,
             dst_slot,
             cube.assume_init_ref(),
             ptr::null(),
             false,
             err,
-        )
-    });
-    // SAFETY: merges slot day masks and releases `src_slot` dims.
-    unsafe {
+        ));
+
         sift_em_dm_merge_slot(
             dst_slot.cast::<EmSlotHdrC>(),
             em_slot_dmasks(ar, dst_slot),
@@ -50,8 +44,9 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
                 sift_sdim_release(ds.add(i));
             }
         }
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_em_rehash`.
@@ -117,62 +112,57 @@ pub unsafe fn sift_rs_f2a_em_begin(
     out: *mut *mut SiftEntityMonthAccC,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: allocates zeroed `SiftEntityMonthAccC` in `mcxt`.
-    let a_ptr = unsafe { palloc_in(mcxt, size_of::<SiftEntityMonthAccC>(), true) }
-        .cast::<SiftEntityMonthAccC>();
-    // SAFETY: `a_ptr` is freshly allocated.
-    let a = unsafe { &mut *a_ptr };
-    a.mcxt = mcxt;
-    a.shape = em_shape(shape);
-    a.ndim_all = u32::from(a.shape.ndims) + u32::from(a.shape.nrollups);
-    a.has_cut = !bin_cut.is_null();
-    if !a.has_cut {
-        a.shape.dim_bins = false;
-    } else {
-        // SAFETY: `bin_cut` spans `SIFT_SCOPE_MEAS_CAP` pairs of `f64`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let a_ptr =
+            palloc_in(mcxt, size_of::<SiftEntityMonthAccC>(), true).cast::<SiftEntityMonthAccC>();
+        let a = &mut *a_ptr;
+        a.mcxt = mcxt;
+        a.shape = em_shape(shape);
+        a.ndim_all = u32::from(a.shape.ndims) + u32::from(a.shape.nrollups);
+        a.has_cut = !bin_cut.is_null();
+        if !a.has_cut {
+            a.shape.dim_bins = false;
+        } else {
             ptr::copy_nonoverlapping(
                 bin_cut,
                 a.bin_cut.as_mut_ptr(),
                 SIFT_SCOPE_MEAS_CAP as usize,
             );
         }
-    }
-    a.max_entries = if nrows == 0 {
-        u32::MAX
-    } else {
-        (nrows / SIFT_ENT_MONTH_MIN_ROWS).min(u64::from(u32::MAX)) as u32
-    };
-    for m in 0..SIFT_SCOPE_MEAS_CAP {
-        let mi = m as usize;
-        if m < u32::from(a.shape.nmeas) && mm_test(a.shape.bin_meas, m) {
-            a.bin_slot[mi] = a.nbins as i8;
-            a.nbins += 1;
+        a.max_entries = if nrows == 0 {
+            u32::MAX
         } else {
-            a.bin_slot[mi] = -1;
+            (nrows / SIFT_ENT_MONTH_MIN_ROWS).min(u64::from(u32::MAX)) as u32
+        };
+        for m in 0..SIFT_SCOPE_MEAS_CAP {
+            let mi = m as usize;
+            if m < u32::from(a.shape.nmeas) && mm_test(a.shape.bin_meas, m) {
+                a.bin_slot[mi] = a.nbins as i8;
+                a.nbins += 1;
+            } else {
+                a.bin_slot[mi] = -1;
+            }
         }
+        let dm_n = (usize::from(a.shape.nmeas) + 1) & !1usize;
+        a.slot_size = size_of::<EmSlotHdrC>()
+            + usize::from(a.shape.nmeas) * size_of::<EmLeafC>()
+            + dm_n * size_of::<u32>()
+            + usize::from(a.nbins) * 5 * size_of::<u64>();
+        let cfg_b = sift_f2a_em_budget_limit(budget);
+        a.budget = cfg_b.max(256 * size_of::<u32>() + em_slot_width(a));
+        a.fan_in = (a.budget / (2 * BLCKSZ)).clamp(16, EM_FAN_IN) as u32;
+        a.frame_blk = (a.budget / (2 * (a.fan_in as usize))).clamp(BLCKSZ, EM_FRAME_BLK) as u32;
+        let mut np = EM_PARTS_MAX as u32;
+        while np >= 2 && (np as usize) * EM_PART_MEM * 4 > a.budget {
+            np /= 2;
+        }
+        let tfl = sift_f2a_temp_file_limit();
+        a.nparts = if tfl != 0 && np >= 2 { np } else { 0 };
+        a.part_bits = a.nparts.max(1).next_power_of_two().trailing_zeros();
+        *out = a_ptr;
+        SiftStatus::Ok
     }
-    let dm_n = (usize::from(a.shape.nmeas) + 1) & !1usize;
-    a.slot_size = size_of::<EmSlotHdrC>()
-        + usize::from(a.shape.nmeas) * size_of::<EmLeafC>()
-        + dm_n * size_of::<u32>()
-        + usize::from(a.nbins) * 5 * size_of::<u64>();
-    // SAFETY: computes configured budget floor via `sift_limit_or`.
-    let cfg_b = unsafe { sift_f2a_em_budget_limit(budget) };
-    a.budget = cfg_b.max(256 * size_of::<u32>() + em_slot_width(a));
-    a.fan_in = (a.budget / (2 * BLCKSZ)).clamp(16, EM_FAN_IN) as u32;
-    a.frame_blk = (a.budget / (2 * (a.fan_in as usize))).clamp(BLCKSZ, EM_FRAME_BLK) as u32;
-    let mut np = EM_PARTS_MAX as u32;
-    while np >= 2 && (np as usize) * EM_PART_MEM * 4 > a.budget {
-        np /= 2;
-    }
-    // SAFETY: reads `temp_file_limit`.
-    let tfl = unsafe { sift_f2a_temp_file_limit() };
-    a.nparts = if tfl != 0 && np >= 2 { np } else { 0 };
-    a.part_bits = a.nparts.max(1).next_power_of_two().trailing_zeros();
-    // SAFETY: `out` is valid.
-    unsafe { *out = a_ptr };
-    SiftStatus::Ok
 }
 
 /// C-ABI export for `sift_em_share`.
@@ -219,7 +209,7 @@ pub unsafe fn sift_em_set_part(a: *mut SiftEntityMonthAccC, part_id: u64) {
     }
 }
 
-pub(super) unsafe fn em_close_runs(a: &mut SiftEntityMonthAccC, unwind: bool) {
+pub(super) fn em_close_runs(a: &mut SiftEntityMonthAccC, unwind: bool) {
     for r in 0..(a.nruns as usize) {
         if unwind {
             // SAFETY: unwind-closes run file.
@@ -234,16 +224,16 @@ pub(super) unsafe fn em_close_runs(a: &mut SiftEntityMonthAccC, unwind: bool) {
 }
 
 unsafe fn em_drop_impl(a: *mut SiftEntityMonthAccC, unwind: bool) {
-    if a.is_null() {
-        return;
-    }
-    // SAFETY: `a` is non-null.
-    let ar = unsafe { &mut *a };
-    if ar.sparse {
-        return;
-    }
-    // SAFETY: releases dims, runs, partitions, slots, hash table.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if a.is_null() {
+            return;
+        }
+        let ar = &mut *a;
+        if ar.sparse {
+            return;
+        }
+
         em_release_dims(ar, true);
         ar.n = 0;
         ar.last_valid = false;
@@ -304,31 +294,27 @@ pub unsafe fn sift_rs_f2a_em_flush_frame(
     fbuf: *mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `fbuf` is valid.
-    let fb = unsafe { &mut *fbuf };
-    if fb.len == 0 {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: checks interrupts.
-    crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-    let raw_len = fb.len as usize;
-    let mut fh = EmFrameHdr {
-        raw_len: raw_len as u32,
-        comp_len: 0,
-    };
-    let codec = em_spill_codec();
-    let mut packed = Vec::new();
-    let mut body: *const u8 = fb.data.cast::<u8>();
-    let mut wlen = raw_len;
-    // SAFETY: checks codec availability.
-    if unsafe { sift_host_colz_available(codec) } {
-        // SAFETY: queries compression bound.
-        let cap = unsafe { sift_host_colz_bound(codec, raw_len) };
-        packed.resize(cap, 0);
-        let mut clen = 0usize;
-        crate::try_status!(if codec == SIFT_CC_ALG_ZSTD {
-            // SAFETY: compresses with ZSTD level 5.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let fb = &mut *fbuf;
+        if fb.len == 0 {
+            return SiftStatus::Ok;
+        }
+        crate::try_status!(sift_host_check_interrupts(err));
+        let raw_len = fb.len as usize;
+        let mut fh = EmFrameHdr {
+            raw_len: raw_len as u32,
+            comp_len: 0,
+        };
+        let codec = em_spill_codec();
+        let mut packed = Vec::new();
+        let mut body: *const u8 = fb.data.cast::<u8>();
+        let mut wlen = raw_len;
+        if sift_host_colz_available(codec) {
+            let cap = sift_host_colz_bound(codec, raw_len);
+            packed.resize(cap, 0);
+            let mut clen = 0usize;
+            crate::try_status!(if codec == SIFT_CC_ALG_ZSTD {
                 sift_host_zstd_compress(
                     fb.data.cast::<u8>(),
                     raw_len,
@@ -338,10 +324,7 @@ pub unsafe fn sift_rs_f2a_em_flush_frame(
                     &mut clen,
                     err,
                 )
-            }
-        } else {
-            // SAFETY: compresses with LZ4.
-            unsafe {
+            } else {
                 sift_host_lz4_compress(
                     fb.data.cast::<u8>(),
                     raw_len,
@@ -350,32 +333,27 @@ pub unsafe fn sift_rs_f2a_em_flush_frame(
                     &mut clen,
                     err,
                 )
+            });
+            if clen > 0 && clen < raw_len {
+                fh.comp_len = clen as u32;
+                body = packed.as_ptr();
+                wlen = clen;
             }
-        });
-        if clen > 0 && clen < raw_len {
-            fh.comp_len = clen as u32;
-            body = packed.as_ptr();
-            wlen = clen;
         }
-    }
-    // SAFETY: writes frame header and payload.
-    crate::try_status!(unsafe {
-        sift_host_buffile_write(
+        crate::try_status!(sift_host_buffile_write(
             f,
             ptr::from_ref(&fh).cast::<u8>(),
             size_of::<EmFrameHdr>(),
             err,
-        )
-    });
-    // SAFETY: writes frame payload.
-    crate::try_status!(unsafe { sift_host_buffile_write(f, body, wlen, err) });
-    fb.len = 0;
-    fb.cursor = 0;
-    if !fb.data.is_null() {
-        // SAFETY: resets NUL terminator.
-        unsafe { *fb.data = 0 };
+        ));
+        crate::try_status!(sift_host_buffile_write(f, body, wlen, err));
+        fb.len = 0;
+        fb.cursor = 0;
+        if !fb.data.is_null() {
+            *fb.data = 0;
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_em_frame_next`.
@@ -387,69 +365,68 @@ pub unsafe fn sift_rs_f2a_em_frame_next(
     in_f: *mut EmFrameInC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: checks interrupts.
-    crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-    let mut fh = EmFrameHdr::default();
-    // SAFETY: reads frame header.
-    crate::try_status!(unsafe {
-        sift_host_buffile_read_exact(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        crate::try_status!(sift_host_check_interrupts(err));
+        let mut fh = EmFrameHdr::default();
+        crate::try_status!(sift_host_buffile_read_exact(
             f,
             ptr::from_mut(&mut fh).cast::<u8>(),
             size_of::<EmFrameHdr>(),
             err,
-        )
-    });
-    // SAFETY: `in_f` is valid.
-    let inf = unsafe { &mut *in_f };
-    if fh.raw_len > inf.cap {
-        inf.cap = fh.raw_len;
-        // SAFETY: grows frame buffer.
-        inf.buf = unsafe { repalloc_or_alloc(inf.buf.cast::<c_void>(), inf.cap as usize) }
-            .cast::<c_char>();
-    }
-    if fh.comp_len > 0 {
-        let mut packed = vec![0u8; fh.comp_len as usize];
-        // SAFETY: reads compressed payload.
-        crate::try_status!(unsafe {
-            sift_host_buffile_read_exact(f, packed.as_mut_ptr(), fh.comp_len as usize, err)
-        });
-        let codec = em_spill_codec();
-        crate::try_status!(if codec == SIFT_CC_ALG_ZSTD {
-            // SAFETY: decompresses ZSTD frame.
-            unsafe {
-                sift_host_zstd_decompress(
-                    packed.as_ptr(),
-                    fh.comp_len as usize,
-                    inf.buf.cast::<u8>(),
-                    fh.raw_len as usize,
-                    err,
-                )
-            }
-        } else {
-            // SAFETY: decompresses LZ4 frame.
-            unsafe {
-                sift_host_lz4_decompress(
-                    packed.as_ptr(),
-                    fh.comp_len as usize,
-                    inf.buf.cast::<u8>(),
-                    fh.raw_len as usize,
-                    err,
-                )
-            }
-        } => set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "entity_month: damaged compressed spill frame",
+        ));
+        let inf = &mut *in_f;
+        if fh.raw_len > inf.cap {
+            inf.cap = fh.raw_len;
+            inf.buf =
+                repalloc_or_alloc(inf.buf.cast::<c_void>(), inf.cap as usize).cast::<c_char>();
+        }
+        if fh.comp_len > 0 {
+            let mut packed = vec![0u8; fh.comp_len as usize];
+            crate::try_status!(sift_host_buffile_read_exact(
+                f,
+                packed.as_mut_ptr(),
+                fh.comp_len as usize,
+                err
             ));
-    } else {
-        // SAFETY: reads uncompressed payload.
-        crate::try_status!(unsafe {
-            sift_host_buffile_read_exact(f, inf.buf.cast::<u8>(), fh.raw_len as usize, err)
-        });
+            let codec = em_spill_codec();
+            crate::try_status!(if codec == SIFT_CC_ALG_ZSTD {
+
+                    sift_host_zstd_decompress(
+                        packed.as_ptr(),
+                        fh.comp_len as usize,
+                        inf.buf.cast::<u8>(),
+                        fh.raw_len as usize,
+                        err,
+                    )
+
+            } else {
+
+                    sift_host_lz4_decompress(
+                        packed.as_ptr(),
+                        fh.comp_len as usize,
+                        inf.buf.cast::<u8>(),
+                        fh.raw_len as usize,
+                        err,
+                    )
+
+            } => set_err(
+                    err,
+                    SiftStatus::ErrInvariant,
+                    "entity_month: damaged compressed spill frame",
+                ));
+        } else {
+            crate::try_status!(sift_host_buffile_read_exact(
+                f,
+                inf.buf.cast::<u8>(),
+                fh.raw_len as usize,
+                err
+            ));
+        }
+        inf.pos = 0;
+        inf.len = fh.raw_len;
+        SiftStatus::Ok
     }
-    inf.pos = 0;
-    inf.len = fh.raw_len;
-    SiftStatus::Ok
 }
 
 pub(super) struct EmRunWriter {
@@ -462,41 +439,35 @@ pub(super) struct EmRunWriter {
 
 impl EmRunWriter {
     pub(super) unsafe fn begin(frame_blk: u32, err: *mut SiftErrBuf) -> Result<Self, SiftStatus> {
-        let mut f = ptr::null_mut();
-        // SAFETY: creates temp BufFile.
-        crate::check_status(unsafe { sift_host_buffile_create_temp(false, &mut f, err) })?;
-        // SAFETY: allocates StringInfo buffers.
-        let cb_d = unsafe { palloc(1024, false) }.cast::<c_char>();
-        // SAFETY: allocates frame buffer.
-        let fb_d = unsafe { palloc(1024, false) }.cast::<c_char>();
-        if !cb_d.is_null() {
-            // SAFETY: NUL-terminates `cb_d`.
-            unsafe { *cb_d = 0 };
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let mut f = ptr::null_mut();
+            crate::check_status(sift_host_buffile_create_temp(false, &mut f, err))?;
+            let cb_d = palloc(1024, false).cast::<c_char>();
+            let fb_d = palloc(1024, false).cast::<c_char>();
+            sift_pg_base::guard::write_opt(cb_d, 0);
+            sift_pg_base::guard::write_opt(fb_d, 0);
+            Ok(Self {
+                run: EmSpillRunC {
+                    f: f.cast::<c_void>(),
+                    n: 0,
+                },
+                prev: 0,
+                cb: StringInfoDataC {
+                    data: cb_d,
+                    len: 0,
+                    maxlen: 1024,
+                    cursor: 0,
+                },
+                fbuf: StringInfoDataC {
+                    data: fb_d,
+                    len: 0,
+                    maxlen: 1024,
+                    cursor: 0,
+                },
+                frame_blk,
+            })
         }
-        if !fb_d.is_null() {
-            // SAFETY: NUL-terminates `fb_d`.
-            unsafe { *fb_d = 0 };
-        }
-        Ok(Self {
-            run: EmSpillRunC {
-                f: f.cast::<c_void>(),
-                n: 0,
-            },
-            prev: 0,
-            cb: StringInfoDataC {
-                data: cb_d,
-                len: 0,
-                maxlen: 1024,
-                cursor: 0,
-            },
-            fbuf: StringInfoDataC {
-                data: fb_d,
-                len: 0,
-                maxlen: 1024,
-                cursor: 0,
-            },
-            frame_blk,
-        })
     }
 
     pub(super) unsafe fn put(
@@ -506,68 +477,67 @@ impl EmRunWriter {
         dm: *const SiftEmDayMasksC,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        self.cb.len = 0;
-        self.cb.cursor = 0;
-        if !self.cb.data.is_null() {
-            // SAFETY: resets NUL terminator.
-            unsafe { *self.cb.data = 0 };
-        }
-        // SAFETY: encodes cube into `self.cb`.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_scube_write(ptr::from_mut(&mut self.cb).cast::<c_void>(), cube, err)
-        });
-        let clen = self.cb.len as u32;
-        let mut dm_tag = 0u8;
-        if !dm.is_null() {
-            // SAFETY: encodes day masks into `self.cb`.
-            crate::try_status!(unsafe {
-                sift_rs_f2a_em_dm_encode(
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            self.cb.len = 0;
+            self.cb.cursor = 0;
+            if !self.cb.data.is_null() {
+                *self.cb.data = 0;
+            }
+            crate::try_status!(sift_rs_f2a_scube_write(
+                ptr::from_mut(&mut self.cb).cast::<c_void>(),
+                cube,
+                err
+            ));
+            let clen = self.cb.len as u32;
+            let mut dm_tag = 0u8;
+            if !dm.is_null() {
+                crate::try_status!(sift_rs_f2a_em_dm_encode(
                     dm,
                     u32::from(cube.shape.nmeas),
                     ptr::from_mut(&mut self.cb).cast::<c_void>(),
                     &mut dm_tag,
                     err,
-                )
-            });
+                ));
+            }
+            let dm_bytes = ((self.cb.len as u32) - clen) as u16;
+            let rec_len = 24u32 + (self.cb.len as u32);
+            if self.fbuf.len > 0 && (self.fbuf.len as u32) + rec_len > self.frame_blk {
+                crate::try_status!(sift_rs_f2a_em_flush_frame(
+                    self.run.f.cast(),
+                    &mut self.fbuf,
+                    err
+                ));
+            }
+            let mut hdr = Vec::with_capacity(40);
+            put_var(&mut hdr, (k.entity_id as u64).wrapping_sub(self.prev));
+            put_var(&mut hdr, wire_zig(i64::from(k.month_id)));
+            let dm_wide = dm_tag == SIFT_EM_DM_WIDE_LEN;
+            let meta = (u64::from(clen) << 4)
+                | if dm_wide { 8 } else { 0 }
+                | if dm_bytes != 0 { 4 } else { 0 }
+                | if k.part_id != 0 { 2 } else { 0 }
+                | u64::from(k.is_excl & 1);
+            put_var(&mut hdr, meta);
+            if k.part_id != 0 {
+                put_var(&mut hdr, k.part_id);
+            }
+            if dm_bytes != 0 {
+                put_var(&mut hdr, u64::from(dm_bytes));
+            }
+            self.prev = k.entity_id as u64;
+            crate::try_status!(si_append(
+                ptr::from_mut(&mut self.fbuf).cast::<c_void>(),
+                &hdr,
+                err
+            ));
+            let body = core::slice::from_raw_parts(self.cb.data.cast::<u8>(), self.cb.len as usize);
+            let st = si_append(ptr::from_mut(&mut self.fbuf).cast::<c_void>(), body, err);
+            if st.is_ok() {
+                self.run.n += 1;
+            }
+            st
         }
-        let dm_bytes = ((self.cb.len as u32) - clen) as u16;
-        let rec_len = 24u32 + (self.cb.len as u32);
-        if self.fbuf.len > 0 && (self.fbuf.len as u32) + rec_len > self.frame_blk {
-            // SAFETY: flushes full frame.
-            crate::try_status!(unsafe {
-                sift_rs_f2a_em_flush_frame(self.run.f.cast(), &mut self.fbuf, err)
-            });
-        }
-        let mut hdr = Vec::with_capacity(40);
-        put_var(&mut hdr, (k.entity_id as u64).wrapping_sub(self.prev));
-        put_var(&mut hdr, wire_zig(i64::from(k.month_id)));
-        let dm_wide = dm_tag == SIFT_EM_DM_WIDE_LEN;
-        let meta = (u64::from(clen) << 4)
-            | if dm_wide { 8 } else { 0 }
-            | if dm_bytes != 0 { 4 } else { 0 }
-            | if k.part_id != 0 { 2 } else { 0 }
-            | u64::from(k.is_excl & 1);
-        put_var(&mut hdr, meta);
-        if k.part_id != 0 {
-            put_var(&mut hdr, k.part_id);
-        }
-        if dm_bytes != 0 {
-            put_var(&mut hdr, u64::from(dm_bytes));
-        }
-        self.prev = k.entity_id as u64;
-        // SAFETY: appends record header and cube bytes to `self.fbuf`.
-        crate::try_status!(unsafe {
-            si_append(ptr::from_mut(&mut self.fbuf).cast::<c_void>(), &hdr, err)
-        });
-        // SAFETY: `self.cb.data` spans `self.cb.len` bytes.
-        let body =
-            unsafe { core::slice::from_raw_parts(self.cb.data.cast::<u8>(), self.cb.len as usize) };
-        // SAFETY: appends serialized cube + day masks.
-        let st = unsafe { si_append(ptr::from_mut(&mut self.fbuf).cast::<c_void>(), body, err) };
-        if st.is_ok() {
-            self.run.n += 1;
-        }
-        st
     }
 
     pub(super) unsafe fn cleanup_buffers(&mut self) {

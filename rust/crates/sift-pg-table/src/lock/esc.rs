@@ -521,36 +521,36 @@ pub unsafe fn sift_esc_note_tier1_release(loc: *const RelFileLocator, part_id: u
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
 pub unsafe fn sift_esc_prepared_locks_possible(rel: *mut sift_abi::HostRel) -> bool {
-    // SAFETY: reads `max_prepared_xacts`.
-    if sift_r3_esc_max_prepared() == 0 {
-        return false;
-    }
-    let mut loc = RelFileLocator::default();
-    let mut dbid = 0u32;
-    let mut relid = 0u32;
-    // SAFETY: reads `Relation` locator and lockRelId.
-    unsafe { sift_r3_esc_rel_ids(rel, &mut loc, &mut dbid, &mut relid) };
-    let shm = attach_shm_impl(true);
-    let cur_epoch = if !shm.is_null() {
-        // SAFETY: atomic read of `prepared_epoch`.
-        unsafe { sift_r3_esc_prepared_epoch_read(shm) }
-    } else {
-        0
-    };
-    ESC.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let ri = ensure_lock(&mut st, loc, dbid, relid, SIFT_ESC_PART_ALL);
-        let need_probe = st.locks[ri].prepared_probe == 0
-            || (st.locks[ri].prepared_probe == 1
-                && !shm.is_null()
-                && cur_epoch != st.locks[ri].probe_epoch);
-        if need_probe {
-            st.locks[ri].probe_epoch = cur_epoch;
-            let present = sift_lock_2pc_present(dbid, relid);
-            st.locks[ri].prepared_probe = if present { 2 } else { 1 };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if sift_r3_esc_max_prepared() == 0 {
+            return false;
         }
-        st.locks[ri].prepared_probe == 2
-    })
+        let mut loc = RelFileLocator::default();
+        let mut dbid = 0u32;
+        let mut relid = 0u32;
+        sift_r3_esc_rel_ids(rel, &mut loc, &mut dbid, &mut relid);
+        let shm = attach_shm_impl(true);
+        let cur_epoch = if !shm.is_null() {
+            sift_r3_esc_prepared_epoch_read(shm)
+        } else {
+            0
+        };
+        ESC.with(|cell| {
+            let mut st = cell.borrow_mut();
+            let ri = ensure_lock(&mut st, loc, dbid, relid, SIFT_ESC_PART_ALL);
+            let need_probe = st.locks[ri].prepared_probe == 0
+                || (st.locks[ri].prepared_probe == 1
+                    && !shm.is_null()
+                    && cur_epoch != st.locks[ri].probe_epoch);
+            if need_probe {
+                st.locks[ri].probe_epoch = cur_epoch;
+                let present = sift_lock_2pc_present(dbid, relid);
+                st.locks[ri].prepared_probe = if present { 2 } else { 1 };
+            }
+            st.locks[ri].prepared_probe == 2
+        })
+    }
 }
 
 /// Returns lock-manager IDs for `loc` during PREPARE.

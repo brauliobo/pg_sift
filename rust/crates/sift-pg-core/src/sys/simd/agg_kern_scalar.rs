@@ -285,29 +285,27 @@ pub(crate) unsafe extern "C" fn ak_stream_run_ne_i64_sc(
     valid: *const u64,
     n: u16,
 ) {
-    let nw = ak_nw(n);
-    for w in 0..nw {
-        let mut word = 0u64;
-        let start = w * 64;
-        let end = (n as usize).min(start + 64);
-        for i in start..end {
-            let ne = if i == 0 {
-                true
-            } else if !valid.is_null() {
-                // SAFETY: `i < n` and `valid` covers `0..n`.
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nw = ak_nw(n);
+        for w in 0..nw {
+            let mut word = 0u64;
+            let start = w * 64;
+            let end = (n as usize).min(start + 64);
+            for i in start..end {
+                let ne = if i == 0 {
+                    true
+                } else if !valid.is_null() {
                     let vi = mask_row_bit(valid, i);
                     let vp = mask_row_bit(valid, i - 1);
                     vi != vp || (vi && *v.add(i) != *v.add(i - 1))
-                }
-            } else {
-                // SAFETY: `i < n`.
-                unsafe { *v.add(i) != *v.add(i - 1) }
-            };
-            word |= u64::from(ne) << (i & 63);
+                } else {
+                    *v.add(i) != *v.add(i - 1)
+                };
+                word |= u64::from(ne) << (i & 63);
+            }
+            *out.add(w) = word;
         }
-        // SAFETY: `w < nw`.
-        unsafe { *out.add(w) = word };
     }
 }
 
@@ -331,25 +329,24 @@ unsafe fn hash_rows<T>(
     mix: bool,
     hash: impl Fn(u64, &T) -> u64,
 ) {
-    // SAFETY: hashes cover n rows. With a selection only the selected values need to be live.
-    let (hashes, rows) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (hashes, rows) = (
             opt_slice_mut(h.cast::<MaybeUninit<u64>>(), n.into()),
             opt_slice(sel, n.into()),
-        )
-    };
-    let update = |dst: &mut MaybeUninit<u64>, value: &T| {
-        // SAFETY: only the mixing pass reads a previous hash.
-        let previous = if mix { unsafe { dst.assume_init() } } else { 0 };
-        dst.write(hash(previous, value));
-    };
-    if rows.is_empty() {
-        for (dst, value) in hashes.iter_mut().zip(unsafe { opt_slice(v, n.into()) }) {
-            update(dst, value);
-        }
-    } else {
-        for (dst, &row) in hashes.iter_mut().zip(rows) {
-            update(dst, unsafe { &*v.add(usize::from(row)) });
+        );
+        let update = |dst: &mut MaybeUninit<u64>, value: &T| {
+            let previous = if mix { dst.assume_init() } else { 0 };
+            dst.write(hash(previous, value));
+        };
+        if rows.is_empty() {
+            for (dst, value) in hashes.iter_mut().zip(opt_slice(v, n.into())) {
+                update(dst, value);
+            }
+        } else {
+            for (dst, &row) in hashes.iter_mut().zip(rows) {
+                update(dst, &*v.add(usize::from(row)));
+            }
         }
     }
 }
@@ -476,12 +473,12 @@ pub(crate) unsafe extern "C" fn ak_minmax_i32_sc(
     mask: *const u64,
     n: u16,
 ) -> bool {
-    let mut any = false;
-    let mut lo = 0i32;
-    let mut hi = 0i32;
-    for i in 0..(n as usize) {
-        // SAFETY: `i < n`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut any = false;
+        let mut lo = 0i32;
+        let mut hi = 0i32;
+        for i in 0..(n as usize) {
             if mask_row_bit(mask, i) {
                 let x = *v.add(i);
                 if !any || x < lo {
@@ -493,15 +490,12 @@ pub(crate) unsafe extern "C" fn ak_minmax_i32_sc(
                 any = true;
             }
         }
-    }
-    if any {
-        // SAFETY: caller guarantees `mn` and `mx` are writable.
-        unsafe {
+        if any {
             *mn = lo;
             *mx = hi;
         }
+        any
     }
-    any
 }
 
 pub(crate) unsafe extern "C" fn ak_minmax_i64_sc(
@@ -522,12 +516,12 @@ pub(crate) unsafe extern "C" fn ak_minmax_i128_sc(
     mask: *const u64,
     n: u16,
 ) -> bool {
-    let mut any = false;
-    let mut lo = 0i128;
-    let mut hi = 0i128;
-    for i in 0..(n as usize) {
-        // SAFETY: `i < n`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut any = false;
+        let mut lo = 0i128;
+        let mut hi = 0i128;
+        for i in 0..(n as usize) {
             if mask_row_bit(mask, i) {
                 let x = i128_of(*v.add(i));
                 if !any || x < lo {
@@ -539,15 +533,12 @@ pub(crate) unsafe extern "C" fn ak_minmax_i128_sc(
                 any = true;
             }
         }
-    }
-    if any {
-        // SAFETY: caller guarantees `mn` and `mx` are writable.
-        unsafe {
+        if any {
             *mn = sift_i128_of(lo);
             *mx = sift_i128_of(hi);
         }
+        any
     }
-    any
 }
 
 pub(crate) unsafe extern "C" fn ak_minmax_f64_sc(

@@ -539,7 +539,7 @@ pub(crate) fn merge_ranges(
         unsafe { pg_mcxt_delete(cxt) };
         return Ok(0);
     }
-    let budget = unsafe { seg_maint_budget() };
+    let budget = seg_maint_budget();
     let rknob = host::range_bytes() as c_int;
     let rbytes = merge_range_bytes(budget, rknob);
     let max_ranges = (MAX_RANGES as i32).min(RANGES_PER_PARTICIPANT * (nworkers + 1));

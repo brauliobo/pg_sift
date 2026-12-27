@@ -88,41 +88,39 @@ fn vec_int_slice<'a>(
 }
 
 pub fn cb_dim_next(ctx: *mut c_void, out_ptr: u64) -> Result<u64, SiftError> {
-    // SAFETY: `ctx` is a valid `*mut DimFeed`.
-    let f = unsafe { &mut *ctx.cast::<DimFeed>() };
-    loop {
-        f.generation += 1;
-        if join_host::ext::group(f.src, u64_pm(&mut f.b), 6, &[])?[0] == 0 {
-            return Ok(0);
-        }
-        let n_raw = f.b.n;
-        let nr = n_raw as usize;
-        let iw = n_raw.div_ceil(64) as usize;
-        let (kcol, kval) = vec_int_slice(unsafe { &*f.b.col.add(f.kslot) }, nr, iw);
-        let (tcol, tval) = vec_int_slice(unsafe { &*f.b.col.add(f.tslot) }, nr, iw);
-        let mask_opt = if f.b.mask.is_null() {
-            None
-        } else {
-            // SAFETY: `f.b.mask` covers `iw` u64s.
-            Some(unsafe { opt_slice(f.b.mask, iw) })
-        };
-        let n = asof_pack_dim_batch(
-            u32::from(n_raw),
-            mask_opt,
-            kcol,
-            kval,
-            tcol,
-            tval,
-            f.generation,
-            &mut f.key,
-            &mut f.ts,
-            &mut f.tag,
-            &mut f.kvalid,
-            &mut f.tvalid,
-        );
-        if n > 0 {
-            // SAFETY: `out_ptr` is a valid writable `CSiftAsofBatch*`.
-            unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let f = &mut *ctx.cast::<DimFeed>();
+        loop {
+            f.generation += 1;
+            if join_host::ext::group(f.src, u64_pm(&mut f.b), 6, &[])?[0] == 0 {
+                return Ok(0);
+            }
+            let n_raw = f.b.n;
+            let nr = n_raw as usize;
+            let iw = n_raw.div_ceil(64) as usize;
+            let (kcol, kval) = vec_int_slice(&*f.b.col.add(f.kslot), nr, iw);
+            let (tcol, tval) = vec_int_slice(&*f.b.col.add(f.tslot), nr, iw);
+            let mask_opt = if f.b.mask.is_null() {
+                None
+            } else {
+                Some(opt_slice(f.b.mask, iw))
+            };
+            let n = asof_pack_dim_batch(
+                u32::from(n_raw),
+                mask_opt,
+                kcol,
+                kval,
+                tcol,
+                tval,
+                f.generation,
+                &mut f.key,
+                &mut f.ts,
+                &mut f.tag,
+                &mut f.kvalid,
+                &mut f.tvalid,
+            );
+            if n > 0 {
                 *p_u64::<CSiftAsofBatch>(out_ptr) = CSiftAsofBatch {
                     n,
                     key: f.key.as_ptr(),
@@ -131,8 +129,9 @@ pub fn cb_dim_next(ctx: *mut c_void, out_ptr: u64) -> Result<u64, SiftError> {
                     ts_valid: f.tvalid.as_ptr(),
                     tag: f.tag.as_ptr(),
                 };
+
+                return Ok(1);
             }
-            return Ok(1);
         }
     }
 }

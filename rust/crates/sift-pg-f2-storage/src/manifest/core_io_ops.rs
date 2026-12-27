@@ -88,46 +88,44 @@ pub unsafe fn sift_rs_ios_next_range(
     out_req_idx: *mut u32,
     out_blkno: *mut u32,
 ) -> bool {
-    if extents.is_null() || pagestart.is_null() || nextents == 0 {
-        return false;
-    }
-    // SAFETY: caller passes valid writable cursors and output pointers.
-    let (Some(ec), Some(cl), Some(idx_out), Some(blk_out)) = (
-        unsafe { ext_cursor.as_mut() },
-        unsafe { cur_lpage.as_mut() },
-        unsafe { out_req_idx.as_mut() },
-        unsafe { out_blkno.as_mut() },
-    ) else {
-        return false;
-    };
-    // SAFETY: `extents` holds `nextents` readable `CSiftExtent`s.
-    // SAFETY: `pagestart` holds `nextents` readable u64s.
-    let (exts, ps) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if extents.is_null() || pagestart.is_null() || nextents == 0 {
+            return false;
+        }
+        let (Some(ec), Some(cl), Some(idx_out), Some(blk_out)) = (
+            ext_cursor.as_mut(),
+            cur_lpage.as_mut(),
+            out_req_idx.as_mut(),
+            out_blkno.as_mut(),
+        ) else {
+            return false;
+        };
+        let (exts, ps) = (
             slice::from_raw_parts(extents, nextents as usize),
             slice::from_raw_parts(pagestart, nextents as usize),
-        )
-    };
-    let mut cur = *ec as usize;
-    // Direct linear advance without heap allocation on hot ReadStream callback path.
-    if *cl >= end_lpage || cur >= exts.len() {
-        return false;
+        );
+        let mut cur = *ec as usize;
+        // Direct linear advance without heap allocation on hot ReadStream callback path.
+        if *cl >= end_lpage || cur >= exts.len() {
+            return false;
+        }
+        while cur + 1 < exts.len() && ps[cur + 1] <= *cl {
+            cur += 1;
+        }
+        let starts_slice = [exts[cur].start];
+        let ps_slice = [ps[cur]];
+        let mut local_cursor = 0usize;
+        let Some(meta) =
+            extent_stream_next_range(&starts_slice, &ps_slice, &mut local_cursor, cl, end_lpage)
+        else {
+            return false;
+        };
+        *ec = cur as u32;
+        *idx_out = meta.req_idx;
+        *blk_out = meta.blkno.as_u32();
+        true
     }
-    while cur + 1 < exts.len() && ps[cur + 1] <= *cl {
-        cur += 1;
-    }
-    let starts_slice = [exts[cur].start];
-    let ps_slice = [ps[cur]];
-    let mut local_cursor = 0usize;
-    let Some(meta) =
-        extent_stream_next_range(&starts_slice, &ps_slice, &mut local_cursor, cl, end_lpage)
-    else {
-        return false;
-    };
-    *ec = cur as u32;
-    *idx_out = meta.req_idx;
-    *blk_out = meta.blkno.as_u32();
-    true
 }
 
 /// Live `sift_crc32c` (`core_f2_io_meta_pg.c`) backed by `sift_f2_wire::page::crc32c`.
@@ -291,22 +289,20 @@ pub(crate) unsafe fn sift_rs_vm_page_or(
     bit_or: *const u64,
     nwords: i32,
 ) {
-    if nwords <= 0 || word_idx.is_null() || bit_or.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees `page` points to `BLCKSZ` writable bytes.
-    let Ok(buf) = (unsafe { page_mut(page, "sift_rs_vm_page_or") }) else {
-        return;
-    };
-    // SAFETY: `word_idx` holds `nwords` readable u16s.
-    // SAFETY: `bit_or` holds `nwords` readable u64s.
-    let (idx, bits) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if nwords <= 0 || word_idx.is_null() || bit_or.is_null() {
+            return;
+        }
+        let Ok(buf) = page_mut(page, "sift_rs_vm_page_or") else {
+            return;
+        };
+        let (idx, bits) = (
             slice::from_raw_parts(word_idx, nwords as usize),
             slice::from_raw_parts(bit_or, nwords as usize),
-        )
-    };
-    vm_page_or_words(buf, idx, bits);
+        );
+        vm_page_or_words(buf, idx, bits);
+    }
 }
 
 /// Live `page_bits` (`vm_xlog.c`) backed by `vm_page_bits`.

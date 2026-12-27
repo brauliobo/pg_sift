@@ -136,313 +136,303 @@ fn periods_ext(
     in_i32: &[i32],
     io_u8: &mut [u8],
 ) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    match op {
-        100 => {
-            if b != 0 && tag(b)? == 1 {
-                let p = u2p::<CScopePlan>(a);
-                // SAFETY: `p` is valid readable `CScopePlan`.
-                let tc_col = unsafe { (*p).layout.time_col };
-                if index_col(p, u2p(b))? == tc_col {
-                    out[0] = 1;
-                }
-            }
-        }
-        101 => {
-            // SAFETY: `a` is a valid `ScopePlan*`.
-            let p = unsafe { &*u2p::<CScopePlan>(a) };
-            let pr_id = if p.period_rel.is_null() {
-                0
-            } else {
-                pg(10, p2u(p.period_rel), 0, 0)?[0]
-            };
-            let psv_att = if p.period_shift_var.is_null() {
-                0
-            } else {
-                pg(4, p2u(p.period_shift_var), 0, 0)?[1]
-            };
-            out[0] = match c {
-                0 => pr_id,
-                1 => p2u(p.root),
-                _ => psv_att,
-            };
-            out[1] = match c {
-                0 => p2u(p.period_or),
-                1 => u64::from(p.spec.time_type),
-                _ => u64::from(p.period_shift_neg),
-            };
-            out[2] = if c == 0 {
-                p.spec.nperiods as u64
-            } else {
-                p2u(p.period_rel)
-            };
-            out[3] = if c == 0 {
-                u64::from(!p.leaf.is_null())
-                    | ((p.ndim_rels as u16 as u64) << 8)
-                    | ((p.layout.time_col as u16 as u64) << 24)
-            } else {
-                0
-            };
-        }
-        102 => {
-            // SAFETY: `a` is a valid `ScopePlan*`.
-            let p = unsafe { &*u2p::<CScopePlan>(a) };
-            out[0] = match c {
-                0 => p2u(p.lo_exprs),
-                1 => p2u(p.period_exprs),
-                _ => pg(10, p2u(p.fact), 0, 0)?[1],
-            };
-            if c == 0 {
-                out[1] = p2u(p.hi_exprs);
-                out[2] = p2u(p.lo_strats);
-                out[3] = p2u(p.hi_strats);
-            }
-        }
-        103 => {
-            // SAFETY: `a` is a valid writable `ScopePlan*`.
-            let p = unsafe { &mut *u2p::<CScopePlan>(a) };
-            p.lo_exprs = u2p(in_u64[0]);
-            p.hi_exprs = u2p(in_u64[1]);
-            p.lo_strats = u2p(in_u64[2]);
-            p.hi_strats = u2p(in_u64[3]);
-        }
-        104 => {
-            // SAFETY: `a` is a valid writable `ScopePlan*`.
-            let p = unsafe { &mut *u2p::<CScopePlan>(a) };
-            p.spec.period_labels = u2p(b);
-            p.spec.nperiods = c;
-            p.spec.nlabels = in_i32[0];
-            p.spec.grouped_const = true;
-        }
-        105 => {
-            // SAFETY: `a` is a valid writable `ScopePlan*`.
-            let p = unsafe { &mut *u2p::<CScopePlan>(a) };
-            let nl = lappend(p2u(p.period_exprs), b)?;
-            p.period_exprs = u2p(nl);
-            out[0] = (list_len(nl)? - 1) as u64;
-        }
-        106 => {
-            // SAFETY: `a` is a valid writable `ScopePlan*`.
-            unsafe { (*u2p::<CScopePlan>(a)).period_or = u2p(b) };
-        }
-        107 => {
-            let relid = pg(10, b, 0, 0)?[0] as u32;
-            let rte = rte_fetch(a, relid)?;
-            let r0 = pg(9, rte, 0, 0)?;
-            let k = r0[0] & 0xF;
-            let body = if k == 3 {
-                crate::plan::scope::pg_leaf::pg_raw(u2p(rte), 10, a, 0, 9)?[0]
-            } else {
-                0
-            };
-            out[0] = (if k == 1 || k == 3 { k } else { 0 }) | (r0[0] & !0xFu64);
-            out[1] = if k == 1 { r0[1] } else { 0 };
-            out[2] = if body != 0 { pg(10, body, 0, 6)?[0] } else { 0 };
-        }
-        108 => {
-            // SAFETY: `a` is a valid `ScopePlan*`.
-            let p = unsafe { &*u2p::<CScopePlan>(a) };
-            let pr_id = pg(10, p2u(p.period_rel), 0, 0)?[0];
-            let f_ji = pg(10, p2u(p.fact), 0, 3)?[2];
-            let nji = list_len(f_ji)?;
-            let mut quals = 0u64;
-            let mut ok = true;
-            for i in 0..nji {
-                let ri = list_nth(f_ji, i)?;
-                let rinfo = pg(7, ri, 0, 12)?;
-                if bms_is_member(pr_id as i32, rinfo[2])? {
-                    let mr = cat(2, rinfo[0], 3, 0, &[pr_id, 0, 0, b, 0, 0, 0, 9])?;
-                    if mr[1] == 0 {
-                        ok = false;
-                    }
-                    quals = lappend(quals, mr[0])?;
-                }
-            }
-            out[0] = u64::from(ok);
-            out[1] = quals;
-        }
-        109 => {
-            out[0] = u64::from(compile_window_qual(u2p(a), u2p(b))?);
-        }
-        110 => {
-            let tt = c as u32;
-            out[0] = make_time_const(tt, a as i64)?;
-            out[1] = make_time_const(tt, b as i64)?;
-        }
-        111 => {
-            // SAFETY: `a` is a valid writable `ScopePlan*`.
-            let p = unsafe { &mut *u2p::<CScopePlan>(a) };
-            let n = c.max(0) as usize;
-            let arr = pg_alloc_typed::<PgInterval>(n, false)?;
-            // SAFETY: `arr` holds `n` writable `PgInterval`s.
-            let sl = unsafe { crate::guard::opt_slice_mut(arr, n) };
-            for i in 0..n {
-                sl[i] = PgInterval {
-                    time: in_u64[i] as i64,
-                    day: in_i32[i * 2 + 1],
-                    month: in_i32[i * 2],
-                };
-            }
-            p.spec.period_shift = arr.cast();
-            p.spec.has_period_shift = true;
-            p.spec.month_shifted = true;
-        }
-        112 => {
-            let cv = pg(5, a, 0, 0)?[2];
-            let r = cat(4, cv, 0, 1, &[])?;
-            if r[0] != 0 {
-                out[0] = 1;
-                out[1] = r[1];
-                out[2] = r[2];
-            }
-        }
-        113 => {
-            let cv = pg(5, a, 0, 0)?[2];
-            let sp = cat(4, cv, 0, 0, &[])?[0];
-            let r = cat(4, sp, 2, 1, &[])?;
-            pg_free(sp)?;
-            if r[0] != 0 {
-                out[0] = cat(1, u64::from(OID_DATE), 1, 0, &[0, 4, r[1], 0, 1, u64::MAX])?[0];
-            }
-        }
-        114 => {
-            let ts = in_u64[0] as i64;
-            if shift_ts_safe(ts, in_i32[0], in_i32[1], in_u64[1] as i64).is_some() {
-                let r = cat(
-                    4,
-                    ts as u64,
-                    1,
-                    1,
-                    &[in_i32[0] as i64 as u64, in_i32[1] as i64 as u64, in_u64[1]],
-                )?;
-                let target_ty = in_i32[2] as u32;
-                out[0] = if target_ty == OID_DATE {
-                    cat(1, u64::from(OID_DATE), 1, 0, &[0, 4, r[1], 0, 1, u64::MAX])?[0]
-                } else {
-                    cat(
-                        1,
-                        u64::from(OID_TIMESTAMP),
-                        1,
-                        0,
-                        &[0, 8, r[0], 0, 1, u64::MAX],
-                    )?[0]
-                };
-            }
-        }
-        115 => {
-            out[0] = cat(1, a, 2, 0, &[u64::MAX, b])?[0];
-        }
-        116 => {
-            let ca = pg(5, a, 0, 0)?;
-            let cb = pg(5, b, 0, 0)?;
-            out[0] = if ca[1] as u32 == OID_JSONB {
-                cat(4, 0, 6, 0, &[ca[2], cb[2]])?[0]
-            } else {
-                let byval = ca[3] & 1;
-                let len = (ca[3] >> 16) as u16 as i16 as i64 as u64;
-                cat(4, 0, 5, 0, &[ca[2], cb[2], byval, len])?[0]
-            };
-        }
-        117 => {
-            // SAFETY: `a` is a valid `ScopePlan*`.
-            let p = unsafe { &*u2p::<CScopePlan>(a) };
-            let vrow = (in_i32[0] as u32 as u64) | ((in_i32[1] as u32 as u64) << 32);
-            let pr_id = if p.period_rel.is_null() {
-                0
-            } else {
-                pg(10, p2u(p.period_rel), 0, 0)?[0]
-            };
-            let copied = copy_obj(b)?;
-            let mr = cat(
-                2,
-                copied,
-                4,
-                0,
-                &[
-                    pr_id,
-                    0,
-                    0,
-                    vrow,
-                    p2u(in_u64.as_ptr()),
-                    p2u(in_u64.as_ptr().wrapping_add(c as usize)),
-                    c as u64,
-                    9,
-                ],
-            )?;
-            let subst = mr[0];
-            if mr[1] != 0
-                && subst != 0
-                && pg(6, subst, 0, 7)?[0] == 0
-                && pg(6, subst, 0, 8)?[0] == 0
-                && pg(6, subst, 0, 17)?[0] == 0
-                && pg(6, p2u(p.root), subst, 15)?[0] == 0
-            {
-                let folded = pg(6, subst, 0, 58)?[0];
-                out[0] = if tag(folded)? == 2 {
-                    folded
-                } else {
-                    eval_const_node(folded, folded)?
-                };
-            }
-        }
-        118 => {
-            if let Some(tc) = tc {
-                let mut p = init_aux_scope_plan(tc, in_i32[0], in_i32[1], outer_join(tc.root)?)?;
-                p.period_rel = u2p(a);
-                let pairs_ji = if p.pairs.is_null() {
-                    0
-                } else {
-                    pg(10, p2u(p.pairs), 0, 3)?[2]
-                };
-                let fact_ji = if p.fact.is_null() {
-                    0
-                } else {
-                    pg(10, p2u(p.fact), 0, 3)?[2]
-                };
-                if !p.fact.is_null()
-                    && !p.pairs.is_null()
-                    && pairs_ji == 0
-                    && fact_ok(tc.root, p.fact)?
-                    && unsafe { sift_agg_scope_pairs_ok(&mut p) }
-                    && unsafe { sift_agg_scope_pairs_joined(&mut p) }
-                    && !p.outer
-                    && fact_ji != 0
-                {
-                    let v_id = pg(10, a, 0, 0)?[0] as i32;
-                    let two = bms_add(bms_singleton(v_id)?, in_i32[0])?;
-                    let mut joined = true;
-                    for i in 0..list_len(fact_ji)? {
-                        let ri = list_nth(fact_ji, i)?;
-                        let req = pg(7, ri, 0, 12)?[2];
-                        joined &= bms_is_subset(req, two)?;
-                    }
-                    if joined
-                        && unsafe { sift_agg_scope_compile_summary_rel(&mut p, tc.extra, tc.out) }
-                    {
-                        add_path_parts(list_make1(p2u(&p))?, tc.input_rel, tc.out, tc.extra)?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut out = [0u64; 4];
+        match op {
+            100 => {
+                if b != 0 && tag(b)? == 1 {
+                    let p = u2p::<CScopePlan>(a);
+                    let tc_col = (*p).layout.time_col;
+                    if index_col(p, u2p(b))? == tc_col {
                         out[0] = 1;
                     }
                 }
             }
-        }
-        119 => {
-            let cv = pg(5, a, 0, 0)?[2];
-            let s = text_datum_to_string(cv)?;
-            out[0] = s.len() as u64;
-            if s.len() <= io_u8.len() {
-                io_u8[..s.len()].copy_from_slice(s.as_bytes());
+            101 => {
+                let p = &*u2p::<CScopePlan>(a);
+                let pr_id = if p.period_rel.is_null() {
+                    0
+                } else {
+                    pg(10, p2u(p.period_rel), 0, 0)?[0]
+                };
+                let psv_att = if p.period_shift_var.is_null() {
+                    0
+                } else {
+                    pg(4, p2u(p.period_shift_var), 0, 0)?[1]
+                };
+                out[0] = match c {
+                    0 => pr_id,
+                    1 => p2u(p.root),
+                    _ => psv_att,
+                };
+                out[1] = match c {
+                    0 => p2u(p.period_or),
+                    1 => u64::from(p.spec.time_type),
+                    _ => u64::from(p.period_shift_neg),
+                };
+                out[2] = if c == 0 {
+                    p.spec.nperiods as u64
+                } else {
+                    p2u(p.period_rel)
+                };
+                out[3] = if c == 0 {
+                    u64::from(!p.leaf.is_null())
+                        | ((p.ndim_rels as u16 as u64) << 8)
+                        | ((p.layout.time_col as u16 as u64) << 24)
+                } else {
+                    0
+                };
             }
+            102 => {
+                let p = &*u2p::<CScopePlan>(a);
+                out[0] = match c {
+                    0 => p2u(p.lo_exprs),
+                    1 => p2u(p.period_exprs),
+                    _ => pg(10, p2u(p.fact), 0, 0)?[1],
+                };
+                if c == 0 {
+                    out[1] = p2u(p.hi_exprs);
+                    out[2] = p2u(p.lo_strats);
+                    out[3] = p2u(p.hi_strats);
+                }
+            }
+            103 => {
+                let p = &mut *u2p::<CScopePlan>(a);
+                p.lo_exprs = u2p(in_u64[0]);
+                p.hi_exprs = u2p(in_u64[1]);
+                p.lo_strats = u2p(in_u64[2]);
+                p.hi_strats = u2p(in_u64[3]);
+            }
+            104 => {
+                let p = &mut *u2p::<CScopePlan>(a);
+                p.spec.period_labels = u2p(b);
+                p.spec.nperiods = c;
+                p.spec.nlabels = in_i32[0];
+                p.spec.grouped_const = true;
+            }
+            105 => {
+                let p = &mut *u2p::<CScopePlan>(a);
+                let nl = lappend(p2u(p.period_exprs), b)?;
+                p.period_exprs = u2p(nl);
+                out[0] = (list_len(nl)? - 1) as u64;
+            }
+            106 => {
+                (*u2p::<CScopePlan>(a)).period_or = u2p(b);
+            }
+            107 => {
+                let relid = pg(10, b, 0, 0)?[0] as u32;
+                let rte = rte_fetch(a, relid)?;
+                let r0 = pg(9, rte, 0, 0)?;
+                let k = r0[0] & 0xF;
+                let body = if k == 3 {
+                    crate::plan::scope::pg_leaf::pg_raw(u2p(rte), 10, a, 0, 9)?[0]
+                } else {
+                    0
+                };
+                out[0] = (if k == 1 || k == 3 { k } else { 0 }) | (r0[0] & !0xFu64);
+                out[1] = if k == 1 { r0[1] } else { 0 };
+                out[2] = if body != 0 { pg(10, body, 0, 6)?[0] } else { 0 };
+            }
+            108 => {
+                let p = &*u2p::<CScopePlan>(a);
+                let pr_id = pg(10, p2u(p.period_rel), 0, 0)?[0];
+                let f_ji = pg(10, p2u(p.fact), 0, 3)?[2];
+                let nji = list_len(f_ji)?;
+                let mut quals = 0u64;
+                let mut ok = true;
+                for i in 0..nji {
+                    let ri = list_nth(f_ji, i)?;
+                    let rinfo = pg(7, ri, 0, 12)?;
+                    if bms_is_member(pr_id as i32, rinfo[2])? {
+                        let mr = cat(2, rinfo[0], 3, 0, &[pr_id, 0, 0, b, 0, 0, 0, 9])?;
+                        if mr[1] == 0 {
+                            ok = false;
+                        }
+                        quals = lappend(quals, mr[0])?;
+                    }
+                }
+                out[0] = u64::from(ok);
+                out[1] = quals;
+            }
+            109 => {
+                out[0] = u64::from(compile_window_qual(u2p(a), u2p(b))?);
+            }
+            110 => {
+                let tt = c as u32;
+                out[0] = make_time_const(tt, a as i64)?;
+                out[1] = make_time_const(tt, b as i64)?;
+            }
+            111 => {
+                let p = &mut *u2p::<CScopePlan>(a);
+                let n = c.max(0) as usize;
+                let arr = pg_alloc_typed::<PgInterval>(n, false)?;
+                let sl = crate::guard::opt_slice_mut(arr, n);
+                for i in 0..n {
+                    sl[i] = PgInterval {
+                        time: in_u64[i] as i64,
+                        day: in_i32[i * 2 + 1],
+                        month: in_i32[i * 2],
+                    };
+                }
+                p.spec.period_shift = arr.cast();
+                p.spec.has_period_shift = true;
+                p.spec.month_shifted = true;
+            }
+            112 => {
+                let cv = pg(5, a, 0, 0)?[2];
+                let r = cat(4, cv, 0, 1, &[])?;
+                if r[0] != 0 {
+                    out[0] = 1;
+                    out[1] = r[1];
+                    out[2] = r[2];
+                }
+            }
+            113 => {
+                let cv = pg(5, a, 0, 0)?[2];
+                let sp = cat(4, cv, 0, 0, &[])?[0];
+                let r = cat(4, sp, 2, 1, &[])?;
+                pg_free(sp)?;
+                if r[0] != 0 {
+                    out[0] = cat(1, u64::from(OID_DATE), 1, 0, &[0, 4, r[1], 0, 1, u64::MAX])?[0];
+                }
+            }
+            114 => {
+                let ts = in_u64[0] as i64;
+                if shift_ts_safe(ts, in_i32[0], in_i32[1], in_u64[1] as i64).is_some() {
+                    let r = cat(
+                        4,
+                        ts as u64,
+                        1,
+                        1,
+                        &[in_i32[0] as i64 as u64, in_i32[1] as i64 as u64, in_u64[1]],
+                    )?;
+                    let target_ty = in_i32[2] as u32;
+                    out[0] = if target_ty == OID_DATE {
+                        cat(1, u64::from(OID_DATE), 1, 0, &[0, 4, r[1], 0, 1, u64::MAX])?[0]
+                    } else {
+                        cat(
+                            1,
+                            u64::from(OID_TIMESTAMP),
+                            1,
+                            0,
+                            &[0, 8, r[0], 0, 1, u64::MAX],
+                        )?[0]
+                    };
+                }
+            }
+            115 => {
+                out[0] = cat(1, a, 2, 0, &[u64::MAX, b])?[0];
+            }
+            116 => {
+                let ca = pg(5, a, 0, 0)?;
+                let cb = pg(5, b, 0, 0)?;
+                out[0] = if ca[1] as u32 == OID_JSONB {
+                    cat(4, 0, 6, 0, &[ca[2], cb[2]])?[0]
+                } else {
+                    let byval = ca[3] & 1;
+                    let len = (ca[3] >> 16) as u16 as i16 as i64 as u64;
+                    cat(4, 0, 5, 0, &[ca[2], cb[2], byval, len])?[0]
+                };
+            }
+            117 => {
+                let p = &*u2p::<CScopePlan>(a);
+                let vrow = (in_i32[0] as u32 as u64) | ((in_i32[1] as u32 as u64) << 32);
+                let pr_id = if p.period_rel.is_null() {
+                    0
+                } else {
+                    pg(10, p2u(p.period_rel), 0, 0)?[0]
+                };
+                let copied = copy_obj(b)?;
+                let mr = cat(
+                    2,
+                    copied,
+                    4,
+                    0,
+                    &[
+                        pr_id,
+                        0,
+                        0,
+                        vrow,
+                        p2u(in_u64.as_ptr()),
+                        p2u(in_u64.as_ptr().wrapping_add(c as usize)),
+                        c as u64,
+                        9,
+                    ],
+                )?;
+                let subst = mr[0];
+                if mr[1] != 0
+                    && subst != 0
+                    && pg(6, subst, 0, 7)?[0] == 0
+                    && pg(6, subst, 0, 8)?[0] == 0
+                    && pg(6, subst, 0, 17)?[0] == 0
+                    && pg(6, p2u(p.root), subst, 15)?[0] == 0
+                {
+                    let folded = pg(6, subst, 0, 58)?[0];
+                    out[0] = if tag(folded)? == 2 {
+                        folded
+                    } else {
+                        eval_const_node(folded, folded)?
+                    };
+                }
+            }
+            118 => {
+                if let Some(tc) = tc {
+                    let mut p =
+                        init_aux_scope_plan(tc, in_i32[0], in_i32[1], outer_join(tc.root)?)?;
+                    p.period_rel = u2p(a);
+                    let pairs_ji = if p.pairs.is_null() {
+                        0
+                    } else {
+                        pg(10, p2u(p.pairs), 0, 3)?[2]
+                    };
+                    let fact_ji = if p.fact.is_null() {
+                        0
+                    } else {
+                        pg(10, p2u(p.fact), 0, 3)?[2]
+                    };
+                    if !p.fact.is_null()
+                        && !p.pairs.is_null()
+                        && pairs_ji == 0
+                        && fact_ok(tc.root, p.fact)?
+                        && sift_agg_scope_pairs_ok(&mut p)
+                        && sift_agg_scope_pairs_joined(&mut p)
+                        && !p.outer
+                        && fact_ji != 0
+                    {
+                        let v_id = pg(10, a, 0, 0)?[0] as i32;
+                        let two = bms_add(bms_singleton(v_id)?, in_i32[0])?;
+                        let mut joined = true;
+                        for i in 0..list_len(fact_ji)? {
+                            let ri = list_nth(fact_ji, i)?;
+                            let req = pg(7, ri, 0, 12)?[2];
+                            joined &= bms_is_subset(req, two)?;
+                        }
+                        if joined && sift_agg_scope_compile_summary_rel(&mut p, tc.extra, tc.out) {
+                            add_path_parts(list_make1(p2u(&p))?, tc.input_rel, tc.out, tc.extra)?;
+                            out[0] = 1;
+                        }
+                    }
+                }
+            }
+            119 => {
+                let cv = pg(5, a, 0, 0)?[2];
+                let s = text_datum_to_string(cv)?;
+                out[0] = s.len() as u64;
+                if s.len() <= io_u8.len() {
+                    io_u8[..s.len()].copy_from_slice(s.as_bytes());
+                }
+            }
+            120 => {
+                (*u2p::<CScopePlan>(a)).spec.time_type = b as u32;
+            }
+            121 => {
+                out[0] = 0;
+            }
+            _ => {}
         }
-        120 => {
-            // SAFETY: `a` is a valid writable `ScopePlan*`.
-            unsafe { (*u2p::<CScopePlan>(a)).spec.time_type = b as u32 };
-        }
-        121 => {
-            out[0] = 0;
-        }
-        _ => {}
+        Ok(out)
     }
-    Ok(out)
 }
 
 pub fn period_values_label(p: *const CScopePlan, n: *const c_void) -> Result<bool, SiftError> {

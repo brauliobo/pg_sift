@@ -397,9 +397,7 @@ unsafe extern "C" fn list_scan_part_cb(
         }
         let mut e_exact = false;
         let rs = unsafe { sift_pg_slot_leaf_exact(p_ptr, s.cast(), ephys, &mut e_exact, err) };
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        sift_pg_base::try_status!(rs);
         if !pv_exact || !e_exact {
             unsafe { *cand_exact.add(ci as usize) = false };
         }

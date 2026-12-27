@@ -177,18 +177,17 @@ pub unsafe fn sift_rs_pipe_slot_layout(
     nslots_out: *mut c_int,
     stop_dim_out: *mut c_int,
 ) {
-    let nd = ndims.max(0) as usize;
-    // SAFETY: caller guarantees valid slices of `nd` and `PIPE_SERIES_DIM + 1`.
-    let (npay, out) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nd = ndims.max(0) as usize;
+        let (npay, out) = (
             opt_slice(dim_npay, nd),
             opt_slice_mut(pay_slot_out, PIPE_SERIES_DIM + 1),
-        )
-    };
-    let layout = compute_slot_layout(nfact, has_series, npay, njoined, has_ext, elem_semi, nmain);
-    out.copy_from_slice(&layout.pay_slot);
-    // SAFETY: caller guarantees output pointers are valid when non-null.
-    unsafe {
+        );
+        let layout =
+            compute_slot_layout(nfact, has_series, npay, njoined, has_ext, elem_semi, nmain);
+        out.copy_from_slice(&layout.pay_slot);
+
         write_opt(nslots_out, layout.nslots);
         write_opt(stop_dim_out, layout.stop_dim);
     }

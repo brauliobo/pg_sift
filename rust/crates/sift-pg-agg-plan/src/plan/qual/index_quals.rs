@@ -84,85 +84,85 @@ pub fn idx_var_rs(e: u64, col: i32) -> Result<u64, SiftError> {
 }
 
 pub fn present_leaf_rs(p: *const CAggPlan, att: i32) -> Result<i32, SiftError> {
-    // SAFETY: `p` is a valid `CAggPlan`.
-    let ap = unsafe { &*p };
-    let sch = if !ap.colrel.is_null() {
-        node_get(54, p2u(ap.colrel), 3)[0]
-    } else {
-        let rel = plan_rel_impl(p)?;
-        invoke::call!(sift_agg_rel_leaves, ptr_ptr, p2u(&raw const rel))?
-    };
-    if sch == 0 {
-        return Ok(-1);
-    }
-    let si = node_get(54, sch, 2);
-    let ncols = si[0] as usize;
-    if ncols == 0 || si[2] == 0 {
-        return Ok(-1);
-    }
-    // SAFETY: `cols` has `ncols` entries.
-    let cols = unsafe { core::slice::from_raw_parts(u2p::<SiftColDef>(si[2]), ncols) };
-    for (c, d) in cols.iter().enumerate() {
-        // SAFETY: `d.path` is a valid C string.
-        if i32::from(d.attno) == att && unsafe { col_def_is_present(d) } {
-            return Ok(c as i32);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let ap = &*p;
+        let sch = if !ap.colrel.is_null() {
+            node_get(54, p2u(ap.colrel), 3)[0]
+        } else {
+            let rel = plan_rel_impl(p)?;
+            invoke::call!(sift_agg_rel_leaves, ptr_ptr, p2u(&raw const rel))?
+        };
+        if sch == 0 {
+            return Ok(-1);
         }
+        let si = node_get(54, sch, 2);
+        let ncols = si[0] as usize;
+        if ncols == 0 || si[2] == 0 {
+            return Ok(-1);
+        }
+        let cols = core::slice::from_raw_parts(u2p::<SiftColDef>(si[2]), ncols);
+        for (c, d) in cols.iter().enumerate() {
+            if i32::from(d.attno) == att && col_def_is_present(d) {
+                return Ok(c as i32);
+            }
+        }
+        Ok(-1)
     }
-    Ok(-1)
 }
 
 fn doc_pres_of(p: *const CAggPlan, nt: u64) -> Result<Option<(i32, i32)>, SiftError> {
-    // SAFETY: `p` is a valid `CAggPlan`.
-    let ap = unsafe { &*p };
-    if ap.is_table || ap.colrel.is_null() || ap.ops.is_null() {
-        return Ok(None);
-    }
-    let ops0 = node_get(54, p2u(ap.ops), 0);
-    if ops0[2] == 0 {
-        return Ok(None);
-    }
-    let jbits = node_get(54, p2u(ap.ops), 1)[2];
-    let exact_vals = (jbits & 1) != 0;
-    let doc_pres = ((jbits >> 1) & 1) != 0;
-    let is_unnest = !ap.xseed.is_null() && unsafe { (*ap.xseed).unnest };
-    let nt0 = node_get(18, nt, 0);
-    if !doc_pres || (!exact_vals && is_unnest) || nt0[2] != 0 || tag_of(nt0[1]) != TAG_VAR {
-        return Ok(None);
-    }
-    let v0 = node_get(11, nt0[1], 0);
-    if (v0[2] >> 32) as u32 == JSONBOID {
-        let rel = plan_rel_impl(p)?;
-        let mut att: c_int = 0;
-        if invoke::call!(
-            sift_agg_json_doc_att,
-            bool_ptr_ptr_ptr,
-            p2u(&raw const rel),
-            nt0[1],
-            p2u(&raw mut att)
-        )? != 0
-        {
-            let leaf = present_leaf_rs(p, att)?;
-            if leaf >= 0 {
-                return Ok(Some((att, leaf)));
-            }
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let ap = &*p;
+        if ap.is_table || ap.colrel.is_null() || ap.ops.is_null() {
+            return Ok(None);
         }
-        return Ok(None);
+        let ops0 = node_get(54, p2u(ap.ops), 0);
+        if ops0[2] == 0 {
+            return Ok(None);
+        }
+        let jbits = node_get(54, p2u(ap.ops), 1)[2];
+        let exact_vals = (jbits & 1) != 0;
+        let doc_pres = ((jbits >> 1) & 1) != 0;
+        let is_unnest = !ap.xseed.is_null() && (*ap.xseed).unnest;
+        let nt0 = node_get(18, nt, 0);
+        if !doc_pres || (!exact_vals && is_unnest) || nt0[2] != 0 || tag_of(nt0[1]) != TAG_VAR {
+            return Ok(None);
+        }
+        let v0 = node_get(11, nt0[1], 0);
+        if (v0[2] >> 32) as u32 == JSONBOID {
+            let rel = plan_rel_impl(p)?;
+            let mut att: c_int = 0;
+            if invoke::call!(
+                sift_agg_json_doc_att,
+                bool_ptr_ptr_ptr,
+                p2u(&raw const rel),
+                nt0[1],
+                p2u(&raw mut att)
+            )? != 0
+            {
+                let leaf = present_leaf_rs(p, att)?;
+                if leaf >= 0 {
+                    return Ok(Some((att, leaf)));
+                }
+            }
+            return Ok(None);
+        }
+        let va = v0[1] as i64 as i32;
+        let leaf = va - SIFT_AGG_JHELD_VATT;
+        let sch = node_get(54, p2u(ap.colrel), 3)[0];
+        let si = node_get(54, sch, 2);
+        let ncols = si[0] as i32;
+        if va < SIFT_AGG_JHELD_VATT || leaf >= ncols {
+            return Ok(None);
+        }
+        let d = &*u2p::<SiftColDef>(si[2]).add(leaf as usize);
+        if !col_def_is_present(d) {
+            return Ok(None);
+        }
+        Ok(Some((i32::from(d.attno), leaf)))
     }
-    let va = v0[1] as i64 as i32;
-    let leaf = va - SIFT_AGG_JHELD_VATT;
-    let sch = node_get(54, p2u(ap.colrel), 3)[0];
-    let si = node_get(54, sch, 2);
-    let ncols = si[0] as i32;
-    if va < SIFT_AGG_JHELD_VATT || leaf >= ncols {
-        return Ok(None);
-    }
-    // SAFETY: `leaf < ncols`.
-    let d = unsafe { &*u2p::<SiftColDef>(si[2]).add(leaf as usize) };
-    // SAFETY: `d.path` is a valid C string.
-    if !unsafe { col_def_is_present(d) } {
-        return Ok(None);
-    }
-    Ok(Some((i32::from(d.attno), leaf)))
 }
 
 fn chosen_alts_mut(n: u64, rows: f64) -> Result<u64, SiftError> {

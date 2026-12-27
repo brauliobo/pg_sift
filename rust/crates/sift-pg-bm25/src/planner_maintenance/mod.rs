@@ -1,14 +1,17 @@
 //! PostgreSQL planner hooks, write buffers and segment maintenance.
 
 macro_rules! host_status {
-    ($func:path $(, $arg:expr)* $(,)?) => {
-        unsafe { sift_pg_base::host_result!(($func)($($arg),*)) }
-    };
+    ($func:path $(, $arg:expr)* $(,)?) => {{
+        #[allow(unused_unsafe)]
+        let __r = unsafe { sift_pg_base::host_result!(($func)($($arg),*)) };
+        __r
+    }};
 }
 
 macro_rules! pg_function {
     ($name:ident($($arg:ident: $ty:ty),*) -> $out:ty => $expr:expr) => {
         #[inline]
+        #[allow(unused_unsafe)]
         pub(crate) fn $name($($arg: $ty),*) -> Result<$out, sift_host::SiftError> {
             super::pg_syms::pg_try(|| unsafe { $expr })
         }

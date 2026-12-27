@@ -38,7 +38,7 @@ const fn ext_top2_key_min(row_count: u64) -> u32 {
 }
 
 #[inline]
-unsafe fn months_cover(months: &SiftScopeMonthTableC, rows: u64) -> bool {
+fn months_cover(months: &SiftScopeMonthTableC, rows: u64) -> bool {
     let mut in_months = 0u64;
     for i in 0..(months.n as usize) {
         // SAFETY: `i < months.n`.
@@ -115,99 +115,93 @@ pub unsafe fn sift_rs_f2a_sbld_encode_l1_node(
     blk: &mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads `SiftScopeBuild` L1 fields.
-    let SbldL1Info {
-        shape,
-        time_leaf,
-        l1_meas_only,
-        l1_full_shape,
-        no_opt_streams,
-        ..
-    } = unsafe { sbld_l1_info(b) };
-    let l1_shape = if l1_meas_only {
-        meas_only_shape(shape)
-    } else {
-        shape
-    };
-    let roll_day_to_month = time_leaf >= 0
-        && (l1_meas_only || (shape.ndims == 0 && shape.nrollups == 0 && shape.ndsets == 0));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let SbldL1Info {
+            shape,
+            time_leaf,
+            l1_meas_only,
+            l1_full_shape,
+            no_opt_streams,
+            ..
+        } = sbld_l1_info(b);
+        let l1_shape = if l1_meas_only {
+            meas_only_shape(shape)
+        } else {
+            shape
+        };
+        let roll_day_to_month = time_leaf >= 0
+            && (l1_meas_only || (shape.ndims == 0 && shape.nrollups == 0 && shape.ndsets == 0));
 
-    // SAFETY: `k`, `n`, `blk` are valid.
-    let (kr, nr, blkr) = unsafe {
-        ptr::write_bytes(n, 0, 1);
-        let br = &mut *blk;
-        br.data = palloc(1024, false).cast::<c_char>();
-        br.len = 0;
-        br.maxlen = 1024;
-        br.cursor = 0;
-        if !br.data.is_null() {
-            *br.data = 0;
+        let (kr, nr, blkr) = {
+            ptr::write_bytes(n, 0, 1);
+            let br = &mut *blk;
+            br.data = palloc(1024, false).cast::<c_char>();
+            br.len = 0;
+            br.maxlen = 1024;
+            br.cursor = 0;
+            if !br.data.is_null() {
+                *br.data = 0;
+            }
+            (&mut *k, &mut *n, br)
+        };
+
+        let has_members = !kr.members_unknown;
+        let excl = !kr.l1_excl.is_null() && { (*kr.l1_excl).all.row_count > 0 };
+
+        nr.d.flags = if kr.impure {
+            SIFT_L1_HAS_IMPURE
+        } else {
+            SIFT_L1_ALL_PURE
+        };
+        if l1_full_shape {
+            nr.d.flags |= SIFT_L1_FULL_SHAPE;
         }
-        (&mut *k, &mut *n, br)
-    };
+        nr.d.member_lo = kr.mlo;
+        nr.d.member_hi = kr.mhi;
+        nr.d.member_count = kr.mcount;
 
-    let has_members = !kr.members_unknown;
-    let excl = !kr.l1_excl.is_null() && {
-        // SAFETY: `kr.l1_excl` is non-null.
-        unsafe { (*kr.l1_excl).all.row_count > 0 }
-    };
-
-    nr.d.flags = if kr.impure {
-        SIFT_L1_HAS_IMPURE
-    } else {
-        SIFT_L1_ALL_PURE
-    };
-    if l1_full_shape {
-        nr.d.flags |= SIFT_L1_FULL_SHAPE;
-    }
-    nr.d.member_lo = kr.mlo;
-    nr.d.member_hi = kr.mhi;
-    nr.d.member_count = kr.mcount;
-
-    if has_members && kr.nmembers > 0 {
-        // SAFETY: `kr.members` has `kr.nmembers` entries.
-        kr.nmembers = unsafe { crate::f2::cube::sort_dedup_i64(kr.members, kr.nmembers) };
-    }
-    // SAFETY: materializes buffered rows.
-    crate::try_status!(unsafe { sift_f2a_sbld_l1_materialize(b, k, err) });
-    if roll_day_to_month && kr.l1_days.n > 0 {
-        // SAFETY: rolls days up into months.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_smonth_from_days(&mut kr.l1_months, l1_shape, &kr.l1_days, err)
-        });
-    }
-    if excl && l1_meas_only {
-        // SAFETY: `kr.l1_excl` is non-null.
-        let ex = unsafe { &mut *kr.l1_excl };
-        if ex.days.n > 0 {
-            // SAFETY: rolls excl days up into excl months.
-            crate::try_status!(unsafe {
-                sift_rs_f2a_smonth_from_days(&mut ex.months, l1_shape, &ex.days, err)
-            });
+        if has_members && kr.nmembers > 0 {
+            kr.nmembers = crate::f2::cube::sort_dedup_i64(kr.members, kr.nmembers);
         }
-    }
-    // SAFETY: sorts `l1_months`.
-    unsafe { sift_smonth_sort(&kr.l1_months) };
+        crate::try_status!(sift_f2a_sbld_l1_materialize(b, k, err));
+        if roll_day_to_month && kr.l1_days.n > 0 {
+            crate::try_status!(sift_rs_f2a_smonth_from_days(
+                &mut kr.l1_months,
+                l1_shape,
+                &kr.l1_days,
+                err
+            ));
+        }
+        if excl && l1_meas_only {
+            let ex = &mut *kr.l1_excl;
+            if ex.days.n > 0 {
+                crate::try_status!(sift_rs_f2a_smonth_from_days(
+                    &mut ex.months,
+                    l1_shape,
+                    &ex.days,
+                    err
+                ));
+            }
+        }
+        sift_smonth_sort(&kr.l1_months);
 
-    let (ex_all, ex_mo, ex_day) = if excl {
-        // SAFETY: `kr.l1_excl` is non-null.
-        let ex = unsafe { &*kr.l1_excl };
-        (
-            ptr::from_ref(&ex.all),
-            ptr::from_ref(&ex.months),
-            ptr::from_ref(&ex.days),
-        )
-    } else {
-        (ptr::null(), ptr::null(), ptr::null())
-    };
-    let top2_min = if no_opt_streams {
-        2u32
-    } else {
-        ext_top2_key_min(kr.l1_all.row_count)
-    };
-    // SAFETY: encodes full L1 node block.
-    crate::try_status!(unsafe {
-        sift_f2a_l1_encode_full_ex(
+        let (ex_all, ex_mo, ex_day) = if excl {
+            let ex = &*kr.l1_excl;
+            (
+                ptr::from_ref(&ex.all),
+                ptr::from_ref(&ex.months),
+                ptr::from_ref(&ex.days),
+            )
+        } else {
+            (ptr::null(), ptr::null(), ptr::null())
+        };
+        let top2_min = if no_opt_streams {
+            2u32
+        } else {
+            ext_top2_key_min(kr.l1_all.row_count)
+        };
+        crate::try_status!(sift_f2a_l1_encode_full_ex(
             blkr,
             &mut nr.d,
             kr.refs.as_ptr(),
@@ -224,21 +218,19 @@ pub unsafe fn sift_rs_f2a_sbld_encode_l1_node(
             ex_day,
             top2_min,
             err,
-        )
-    });
-    // SAFETY: checks whether months cover all rows.
-    if time_leaf >= 0 && !unsafe { months_cover(&kr.l1_months, nr.d.row_count) } {
-        kr.has_null_time = true;
+        ));
+        if time_leaf >= 0 && !months_cover(&kr.l1_months, nr.d.row_count) {
+            kr.has_null_time = true;
+        }
+        nr.block_len = blkr.len as u32;
+        nr.pm_ord = kr.ord;
+        nr.first_arrival = kr.first_arrival;
+        nr.part_id = kr.open_part_id;
+        nr.part_gen = kr.open_part_gen;
+        sift_f2a_sbld_bump_l1_flushes(b);
+        kr.member_total += u64::from(nr.d.member_count);
+        SiftStatus::Ok
     }
-    nr.block_len = blkr.len as u32;
-    nr.pm_ord = kr.ord;
-    nr.first_arrival = kr.first_arrival;
-    nr.part_id = kr.open_part_id;
-    nr.part_gen = kr.open_part_gen;
-    // SAFETY: bumps `b->stats.l1_flushes`.
-    unsafe { sift_f2a_sbld_bump_l1_flushes(b) };
-    kr.member_total += u64::from(nr.d.member_count);
-    SiftStatus::Ok
 }
 
 /// C-ABI export for `sift_sbld_release_open_l1`.
@@ -270,33 +262,29 @@ unsafe fn open_node_reset(
     release: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    kr.first_arrival = kr.narrivals;
-    kr.nrefs = 0;
-    kr.impure = false;
-    kr.mcount = 0;
-    kr.nmembers = 0;
-    kr.members_unknown = false;
-    if !release {
-        // SAFETY: clears reusable open L1 accumulators.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        kr.first_arrival = kr.narrivals;
+        kr.nrefs = 0;
+        kr.impure = false;
+        kr.mcount = 0;
+        kr.nmembers = 0;
+        kr.members_unknown = false;
+        if !release {
             sift_scube_clear(&mut kr.l1_all);
             sift_smonth_clear(&mut kr.l1_months);
             sift_sday_clear(&mut kr.l1_days);
-        }
-        kr.l1_rows.len = 0;
-        if !kr.l1_excl.is_null() {
-            // SAFETY: clears reusable excl accumulators.
-            unsafe {
+
+            kr.l1_rows.len = 0;
+            if !kr.l1_excl.is_null() {
                 let ex = &mut *kr.l1_excl;
                 sift_scube_clear(&mut ex.all);
                 sift_smonth_clear(&mut ex.months);
                 sift_sday_clear(&mut ex.days);
             }
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    // SAFETY: releases open L1 arrays and re-initializes `l1_all`.
-    unsafe {
+
         sift_sbld_release_open_l1(kr);
         sift_rs_f2a_scube_init_group(&mut kr.l1_all, l1_shape, err)
     }
@@ -389,69 +377,58 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
     release: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `k` is valid.
-    let kr = unsafe { &mut *k };
-    if kr.nrefs == 0 {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: reads `SiftScopeBuild` L1 fields.
-    let SbldL1Info {
-        shape,
-        l1_meas_only,
-        acc_cx,
-        acc_limit,
-        l1pool,
-        ..
-    } = unsafe { sbld_l1_info(b) };
-    let l1_shape = if l1_meas_only {
-        meas_only_shape(shape)
-    } else {
-        shape
-    };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let kr = &mut *k;
+        if kr.nrefs == 0 {
+            return SiftStatus::Ok;
+        }
+        let SbldL1Info {
+            shape,
+            l1_meas_only,
+            acc_cx,
+            acc_limit,
+            l1pool,
+            ..
+        } = sbld_l1_info(b);
+        let l1_shape = if l1_meas_only {
+            meas_only_shape(shape)
+        } else {
+            shape
+        };
 
-    let mut n = NodeRecC {
-        d: SiftScopeL1NodeC::default(),
-        pm_ord: 0,
-        block_len: 0,
-        block_off: 0,
-        first_arrival: 0,
-        pad: 0,
-        part_id: 0,
-        part_gen: 0,
-    };
-    let mut blk = StringInfoDataC::default();
-    // SAFETY: encodes open L1 node.
-    let st = unsafe { sift_rs_f2a_sbld_encode_l1_node(b, k, &mut n, &mut blk, err) };
-    if !st.is_ok() {
-        // SAFETY: frees `blk.data` if allocated.
-        unsafe { pfree(blk.data) };
-        return st;
+        let mut n = NodeRecC {
+            d: SiftScopeL1NodeC::default(),
+            pm_ord: 0,
+            block_len: 0,
+            block_off: 0,
+            first_arrival: 0,
+            pad: 0,
+            part_id: 0,
+            part_gen: 0,
+        };
+        let mut blk = StringInfoDataC::default();
+        let st = sift_rs_f2a_sbld_encode_l1_node(b, k, &mut n, &mut blk, err);
+        if !st.is_ok() {
+            pfree(blk.data);
+            return st;
+        }
+        let st = sift_rs_f2a_sbld_fold_l1_to_l2(b, k, err);
+        if !st.is_ok() {
+            pfree(blk.data);
+            return st;
+        }
+        let allocd = sift_f2a_mcxt_mem_allocated(acc_cx, true);
+        let st = open_node_reset(kr, l1_shape, release || allocd > acc_limit / 2, err);
+        if !st.is_ok() {
+            pfree(blk.data);
+            return st;
+        }
+        n.block_off = sift_f2a_scpool_len(l1pool);
+        let st = sift_f2a_scpool_append(l1pool, blk.data.cast::<c_void>(), blk.len as u64, err);
+        pfree(blk.data);
+        crate::try_status!(st);
+        let _ = size_of::<NodeRecC>();
+        sift_f2a_sbld_append_node(b, &n, err)
     }
-    // SAFETY: folds open L1 into L2.
-    let st = unsafe { sift_rs_f2a_sbld_fold_l1_to_l2(b, k, err) };
-    if !st.is_ok() {
-        // SAFETY: frees `blk.data`.
-        unsafe { pfree(blk.data) };
-        return st;
-    }
-    // SAFETY: checks allocated bytes in `acc_cx`.
-    let allocd = unsafe { sift_f2a_mcxt_mem_allocated(acc_cx, true) };
-    // SAFETY: resets open node accumulators.
-    let st = unsafe { open_node_reset(kr, l1_shape, release || allocd > acc_limit / 2, err) };
-    if !st.is_ok() {
-        // SAFETY: frees `blk.data`.
-        unsafe { pfree(blk.data) };
-        return st;
-    }
-    // SAFETY: appends encoded block to `l1pool`.
-    n.block_off = unsafe { sift_f2a_scpool_len(l1pool) };
-    // SAFETY: appends bytes to `l1pool`.
-    let st =
-        unsafe { sift_f2a_scpool_append(l1pool, blk.data.cast::<c_void>(), blk.len as u64, err) };
-    // SAFETY: frees `blk.data`.
-    unsafe { pfree(blk.data) };
-    crate::try_status!(st);
-    let _ = size_of::<NodeRecC>();
-    // SAFETY: appends `n` to `b->nodes`.
-    unsafe { sift_f2a_sbld_append_node(b, &n, err) }
 }

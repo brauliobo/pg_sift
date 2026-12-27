@@ -35,7 +35,7 @@ const fn range_mask(lo: u32, hi: u32) -> u64 {
 }
 
 #[inline]
-unsafe fn add_bits(ds: &mut CVmDirtySet, w: u32, bits: u64) {
+fn add_bits(ds: &mut CVmDirtySet, w: u32, bits: u64) {
     if bits == 0 {
         return;
     }
@@ -48,7 +48,7 @@ unsafe fn add_bits(ds: &mut CVmDirtySet, w: u32, bits: u64) {
 }
 
 #[inline]
-unsafe fn next_nonempty(ds: &CVmDirtySet, first: u32, last: u32) -> u32 {
+fn next_nonempty(ds: &CVmDirtySet, first: u32, last: u32) -> u32 {
     if first > last {
         return last.saturating_add(1);
     }
@@ -65,39 +65,38 @@ unsafe fn next_nonempty(ds: &CVmDirtySet, first: u32, last: u32) -> u32 {
 }
 
 #[inline]
-unsafe fn dirty_in_word(ds: &CVmDirtySet, w: u32, lo: u32, hi: u32) -> u64 {
+fn dirty_in_word(ds: &CVmDirtySet, w: u32, lo: u32, hi: u32) -> u64 {
     // SAFETY: `w` lies within `blocks` allocated for `nheap_blocks`.
     let word = unsafe { *ds.blocks.add(w as usize) };
     word & range_mask(lo.max(w * 64), hi.min(w * 64 + 63))
 }
 
-unsafe fn overlaps_impl(ds: &CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool {
-    if ds.all_dirty || hi >= ds.nheap_blocks {
-        return true;
-    }
-    if bloom == 0 {
-        return false;
-    }
-    let last = hi / 64;
-    // SAFETY: `hi < ds.nheap_blocks`, so `last` is in bounds.
-    let mut w = unsafe { next_nonempty(ds, lo / 64, last) };
-    while w <= last {
-        // SAFETY: `w <= last` is in bounds.
-        let mut bits = unsafe { dirty_in_word(ds, w, lo, hi) };
-        if bloom == u64::MAX && bits != 0 {
+fn overlaps_impl(ds: &CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool {
+    {
+        if ds.all_dirty || hi >= ds.nheap_blocks {
             return true;
         }
-        while bits != 0 {
-            let blk = w * 64 + bits.trailing_zeros();
-            if (bloom & vm_blk_bit(blk)) != 0 {
+        if bloom == 0 {
+            return false;
+        }
+        let last = hi / 64;
+        let mut w = next_nonempty(ds, lo / 64, last);
+        while w <= last {
+            let mut bits = dirty_in_word(ds, w, lo, hi);
+            if bloom == u64::MAX && bits != 0 {
                 return true;
             }
-            bits &= bits - 1;
+            while bits != 0 {
+                let blk = w * 64 + bits.trailing_zeros();
+                if (bloom & vm_blk_bit(blk)) != 0 {
+                    return true;
+                }
+                bits &= bits - 1;
+            }
+            w = next_nonempty(ds, w + 1, last);
         }
-        // SAFETY: `w + 1` checked against `last` inside `next_nonempty`.
-        w = unsafe { next_nonempty(ds, w + 1, last) };
+        false
     }
-    false
 }
 
 /// Initializes a `SiftVmDirtySet` (`sift_vm_dirty_init`).
@@ -105,31 +104,30 @@ unsafe fn overlaps_impl(ds: &CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool 
 /// # Safety
 /// `ds` must point to writable `CVmDirtySet` storage.
 pub unsafe fn sift_vm_dirty_init(ds: *mut CVmDirtySet, nheap_blocks: u32) {
-    let init = |err| {
-        {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let init = |err| {
             let _f = || {
                 let nwords = vm_words(u64::from(nheap_blocks));
                 let ne_words = vm_words(nwords as u64);
                 let blocks = pg_alloc_cur(nwords * size_of::<u64>(), true)?.cast::<u64>();
                 let nonempty = pg_alloc_cur(ne_words * size_of::<u64>(), true)?.cast::<u64>();
-                // SAFETY: `ds` is valid writable storage per caller contract.
-                unsafe {
-                    ds.write(CVmDirtySet {
-                        nheap_blocks,
-                        _pad0: 0,
-                        blocks,
-                        nonempty,
-                        all_dirty: false,
-                        _pad1: [0; 7],
-                    });
-                }
+
+                ds.write(CVmDirtySet {
+                    nheap_blocks,
+                    _pad0: 0,
+                    blocks,
+                    nonempty,
+                    all_dirty: false,
+                    _pad1: [0; 7],
+                });
+
                 Ok(())
             };
-            unsafe { crate::guard::run_ffi(err, _f) }
-        }
-    };
-    // SAFETY: allocation failures are raised after the initializer returns.
-    unsafe { crate::storage::common::pg_rs_call(ptr::null_mut(), init) };
+            crate::guard::run_ffi(err, _f)
+        };
+        crate::storage::common::pg_rs_call(ptr::null_mut(), init);
+    }
 }
 
 /// Marks every block in `[from_blk, ds.nheap_blocks)` as dirty when VM pages are absent.
@@ -143,8 +141,7 @@ pub(crate) unsafe fn sift_vm_dirty_mark_tail(ds: *mut CVmDirtySet, from_blk: u32
     let first_w = from_blk / 64;
     for w in first_w..total_words {
         let shift = if w == first_w { from_blk % 64 } else { 0 };
-        // SAFETY: `w < total_words` is in bounds.
-        unsafe { add_bits(d, w, u64::MAX << shift) };
+        add_bits(d, w, u64::MAX << shift);
     }
 }
 
@@ -174,8 +171,7 @@ pub unsafe fn sift_vm_dirty_scan_words(
         clear = (clear | (clear >> 4)) & 0x00FF_00FF_00FF_00FF;
         clear = (clear | (clear >> 8)) & 0x0000_FFFF_0000_FFFF;
         clear = (clear | (clear >> 16)) & 0xFFFF_FFFF;
-        // SAFETY: `b < d.nheap_blocks`, so `b / 64` is in bounds.
-        unsafe { add_bits(d, (b / 64) as u32, clear << (b % 64)) };
+        add_bits(d, (b / 64) as u32, clear << (b % 64));
     }
 }
 
@@ -185,26 +181,26 @@ pub unsafe fn sift_vm_dirty_scan_words(
 /// `ds` must point to a valid `CVmDirtySet`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vm_dirty_free(ds: *mut CVmDirtySet) {
-    // SAFETY: `ds` is valid per caller contract.
-    let d = unsafe { &mut *ds };
-    if !d.all_dirty {
-        if !d.nonempty.is_null() {
-            // SAFETY: `nonempty` was allocated in PG memory context.
-            unsafe { sift_host_free(d.nonempty) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let d = &mut *ds;
+        if !d.all_dirty {
+            if !d.nonempty.is_null() {
+                sift_host_free(d.nonempty);
+            }
+            if !d.blocks.is_null() {
+                sift_host_free(d.blocks);
+            }
         }
-        if !d.blocks.is_null() {
-            // SAFETY: `blocks` was allocated in PG memory context.
-            unsafe { sift_host_free(d.blocks) };
-        }
+        *d = CVmDirtySet {
+            nheap_blocks: 0,
+            _pad0: 0,
+            blocks: ptr::null_mut(),
+            nonempty: ptr::null_mut(),
+            all_dirty: false,
+            _pad1: [0; 7],
+        };
     }
-    *d = CVmDirtySet {
-        nheap_blocks: 0,
-        _pad0: 0,
-        blocks: ptr::null_mut(),
-        nonempty: ptr::null_mut(),
-        all_dirty: false,
-        _pad1: [0; 7],
-    };
 }
 
 /// Collects dirty heap blocks in `[lo, hi]` into `out[..max]`, or returns `-1` on overflow/all_dirty.
@@ -218,31 +214,29 @@ pub(crate) unsafe fn sift_vm_dirty_collect(
     out: *mut u32,
     max: c_int,
 ) -> c_int {
-    // SAFETY: `ds` is valid per caller contract.
-    let d = unsafe { &*ds };
-    if d.all_dirty || hi >= d.nheap_blocks {
-        return -1;
-    }
-    let last = hi / 64;
-    let mut n: c_int = 0;
-    // SAFETY: `hi < d.nheap_blocks`, so `last` is in bounds.
-    let mut w = unsafe { next_nonempty(d, lo / 64, last) };
-    while w <= last {
-        // SAFETY: `w <= last` is in bounds.
-        let mut bits = unsafe { dirty_in_word(d, w, lo, hi) };
-        while bits != 0 {
-            if n == max {
-                return -1;
-            }
-            // SAFETY: `n < max` within `out`.
-            unsafe { out.add(n as usize).write(w * 64 + bits.trailing_zeros()) };
-            n += 1;
-            bits &= bits - 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let d = &*ds;
+        if d.all_dirty || hi >= d.nheap_blocks {
+            return -1;
         }
-        // SAFETY: `next_nonempty` checks `w + 1 <= last`.
-        w = unsafe { next_nonempty(d, w + 1, last) };
+        let last = hi / 64;
+        let mut n: c_int = 0;
+        let mut w = next_nonempty(d, lo / 64, last);
+        while w <= last {
+            let mut bits = dirty_in_word(d, w, lo, hi);
+            while bits != 0 {
+                if n == max {
+                    return -1;
+                }
+                out.add(n as usize).write(w * 64 + bits.trailing_zeros());
+                n += 1;
+                bits &= bits - 1;
+            }
+            w = next_nonempty(d, w + 1, last);
+        }
+        n
     }
-    n
 }
 
 /// Returns true if any block in `[lo, hi]` is dirty.

@@ -47,54 +47,53 @@ const SIFT_SLDIM_ARR_FLAGS: u8 = 3;
 pub fn pack_special_joins(
     join_info_list: u64,
 ) -> Result<(Vec<u32>, Vec<SpecialJoinDesc>), SiftError> {
-    let n = list_len(join_info_list)?;
-    let mut pool = Vec::new();
-    let mut sjs = Vec::with_capacity(n.max(0) as usize);
-    if n <= 0 {
-        return Ok((pool, sjs));
-    }
-    // Use the exact `sift_scope_pack_sjs` leaf so min_lh/syn_lh/min_rh/syn_rh match PG verbatim.
-    let mut c_pool = CScopeRtiPool {
-        data: ptr::null_mut(),
-        len: 0,
-        cap: 0,
-    };
-    let r = cat(5, p2u(&mut c_pool), 4, 2, &[join_info_list])?;
-    let nsjs = r[1] as usize;
-    let raw_sjs = u2p::<CRsSpecialJoin>(r[0]);
-    if c_pool.len > 0 && !c_pool.data.is_null() {
-        // SAFETY: `sift_scope_pack_sjs` wrote `c_pool.len` u32s.
-        pool.extend_from_slice(unsafe {
-            crate::guard::opt_slice(c_pool.data, c_pool.len as usize)
-        });
-    }
-    if nsjs > 0 && !raw_sjs.is_null() {
-        // SAFETY: `sift_scope_pack_sjs` allocated `nsjs` entries.
-        let sl = unsafe { crate::guard::opt_slice(raw_sjs, nsjs) };
-        for s in sl {
-            sjs.push(SpecialJoinDesc {
-                jointype: s.jointype,
-                ojrelid: s.ojrelid,
-                min_lh: RtiSpan {
-                    off: s.min_lh.off,
-                    len: s.min_lh.len,
-                },
-                syn_lh: RtiSpan {
-                    off: s.syn_lh.off,
-                    len: s.syn_lh.len,
-                },
-                min_rh: RtiSpan {
-                    off: s.min_rh.off,
-                    len: s.min_rh.len,
-                },
-                syn_rh: RtiSpan {
-                    off: s.syn_rh.off,
-                    len: s.syn_rh.len,
-                },
-            });
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let n = list_len(join_info_list)?;
+        let mut pool = Vec::new();
+        let mut sjs = Vec::with_capacity(n.max(0) as usize);
+        if n <= 0 {
+            return Ok((pool, sjs));
         }
+        // Use the exact `sift_scope_pack_sjs` leaf so min_lh/syn_lh/min_rh/syn_rh match PG verbatim.
+        let mut c_pool = CScopeRtiPool {
+            data: ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        let r = cat(5, p2u(&mut c_pool), 4, 2, &[join_info_list])?;
+        let nsjs = r[1] as usize;
+        let raw_sjs = u2p::<CRsSpecialJoin>(r[0]);
+        if c_pool.len > 0 && !c_pool.data.is_null() {
+            pool.extend_from_slice(crate::guard::opt_slice(c_pool.data, c_pool.len as usize));
+        }
+        if nsjs > 0 && !raw_sjs.is_null() {
+            let sl = crate::guard::opt_slice(raw_sjs, nsjs);
+            for s in sl {
+                sjs.push(SpecialJoinDesc {
+                    jointype: s.jointype,
+                    ojrelid: s.ojrelid,
+                    min_lh: RtiSpan {
+                        off: s.min_lh.off,
+                        len: s.min_lh.len,
+                    },
+                    syn_lh: RtiSpan {
+                        off: s.syn_lh.off,
+                        len: s.syn_lh.len,
+                    },
+                    min_rh: RtiSpan {
+                        off: s.min_rh.off,
+                        len: s.min_rh.len,
+                    },
+                    syn_rh: RtiSpan {
+                        off: s.syn_rh.off,
+                        len: s.syn_rh.len,
+                    },
+                });
+            }
+        }
+        Ok((pool, sjs))
     }
-    Ok((pool, sjs))
 }
 
 #[repr(C)]

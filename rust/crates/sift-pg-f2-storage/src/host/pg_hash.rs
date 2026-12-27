@@ -61,9 +61,7 @@ impl PgHash {
         unsafe { self.search(key, 1) }
     }
     pub(crate) unsafe fn remove<K>(self, key: &K) {
-        unsafe {
-            self.search(key, 2);
-        }
+        unsafe { self.search(key, 2) };
     }
     unsafe fn search<K>(self, key: &K, action: i64) -> *mut c_void {
         let mut out = ptr::null_mut();

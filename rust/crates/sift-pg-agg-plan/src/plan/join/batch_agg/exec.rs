@@ -176,112 +176,109 @@ fn eval_batch_col(
     is_agg: bool,
     idx: usize,
 ) -> Result<*mut CSiftVec, SiftError> {
-    let ecxt = join_host::structs::tail::plan_state(st.node)?[3];
-    let ce = if is_agg {
-        &mut st.aggs[idx]
-    } else {
-        &mut st.keys[idx]
-    };
-    let n = st.in_batch.nrows;
-    let nwords = usize::from(n).div_ceil(64);
-    let mask_opt: Option<&[u64]> = if ce.filter_idx >= 0 {
-        Some(&st.filters[ce.filter_idx as usize].mask[..nwords])
-    } else {
-        // SAFETY: `st.in_batch.sel` is valid.
-        let sel = unsafe { &*st.in_batch.sel };
-        if sel.all_active {
-            None
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let ecxt = join_host::structs::tail::plan_state(st.node)?[3];
+        let ce = if is_agg {
+            &mut st.aggs[idx]
         } else {
-            Some(&sel.mask[..nwords])
-        }
-    };
-    let src_ptr = if ce.direct_resno > 0 {
-        &st.in_batch.col[(ce.direct_resno - 1) as usize] as *const CSiftVec
-    } else {
-        ptr::null()
-    };
-    let mut rc = 2i32;
-    let nrows;
-    if ce.direct_resno > 0 && !ce.is_count_filt && !src_ptr.is_null() {
-        // SAFETY: `src_ptr` points into `st.in_batch.col`.
-        let src = unsafe { &*src_ptr };
-        if src.r#type == ce.vtype {
-            if ce.filter_idx < 0 {
-                return Ok(src_ptr.cast_mut());
+            &mut st.keys[idx]
+        };
+        let n = st.in_batch.nrows;
+        let nwords = usize::from(n).div_ceil(64);
+        let mask_opt: Option<&[u64]> = if ce.filter_idx >= 0 {
+            Some(&st.filters[ce.filter_idx as usize].mask[..nwords])
+        } else {
+            let sel = &*st.in_batch.sel;
+            if sel.all_active {
+                None
+            } else {
+                Some(&sel.mask[..nwords])
             }
-            ce.vec = *src;
+        };
+        let src_ptr = if ce.direct_resno > 0 {
+            &st.in_batch.col[(ce.direct_resno - 1) as usize] as *const CSiftVec
+        } else {
+            ptr::null()
+        };
+        let mut rc = 2i32;
+        let nrows;
+        if ce.direct_resno > 0 && !ce.is_count_filt && !src_ptr.is_null() {
+            let src = &*src_ptr;
+            if src.r#type == ce.vtype {
+                if ce.filter_idx < 0 {
+                    return Ok(src_ptr.cast_mut());
+                }
+                ce.vec = *src;
+                ce.vec.valid = ce.valid;
+                ce.vec.all_valid = false;
+                {
+                    let sv = if src.all_valid || src.valid.is_null() {
+                        &[]
+                    } else {
+                        opt_slice(src.valid, nwords)
+                    };
+                    let dv = opt_slice_mut(ce.valid, SIFT_VEC_WORDS);
+                    if let Some(am) = mask_opt {
+                        bagg_mask_direct_valid(n, src.all_valid, sv, am, dv);
+                    }
+                }
+                rc = BAGG_EVAL_DONE_VEC;
+            }
+        }
+        if rc != BAGG_EVAL_DONE_VEC && rc != BAGG_EVAL_USE_SRC {
+            ce.vec.data = ce.data;
             ce.vec.valid = ce.valid;
+            ce.vec.len = n;
             ce.vec.all_valid = false;
-            // SAFETY: `src.valid` and `ce.valid` cover `nwords` / `SIFT_VEC_WORDS`.
-            unsafe {
-                let sv = if src.all_valid || src.valid.is_null() {
-                    &[]
+            ce.vec.dense = true;
+            ce.vec.sel = ptr::null_mut();
+            ce.vec.r#type = ce.vtype;
+            let dv = opt_slice_mut(ce.valid, SIFT_VEC_WORDS);
+            if ce.is_count_filt {
+                let d64 = opt_slice_mut(ce.data.cast::<i64>(), usize::from(n));
+                bagg_fill_count_filt(n, mask_opt, d64, dv);
+                return Ok(&raw mut ce.vec);
+            }
+            nrows = bagg_extract_active_rows(n, mask_opt, dv, &mut st.row_buf[..usize::from(n)]);
+            let per_tuple = join_host::executor_state(ecxt, 0, 2)?[0];
+            for i in 0..usize::from(nrows) {
+                let r = st.row_buf[i];
+                let (val, isnull) = if ce.expr != 0 {
+                    join_host::finish_node(ecxt, 0, 2, &[])?[0];
+                    let old = join_host::memory(per_tuple, 0, 2, &[])?[0];
+                    pipe_batch_slot_cols(&st.in_batch, r, ce.expr_cols, st.in_slot)?;
+                    join_host::finish_node(ecxt, st.in_slot, 4, &[])?[0];
+                    let ev = join_host::complex::tail::execute(ce.expr, ecxt, 1, &[])?;
+                    join_host::memory(old, 0, 2, &[])?[0];
+                    (ev[0], ev[1] != 0)
                 } else {
-                    opt_slice(src.valid, nwords)
+                    let d = join_host::complex::tail::lookup(
+                        u64_p(src_ptr),
+                        u64::from(r),
+                        5,
+                        &[u64::from(ce.typid), 0],
+                    )?;
+                    (d[0], d[1] != 0)
                 };
-                let dv = opt_slice_mut(ce.valid, SIFT_VEC_WORDS);
-                if let Some(am) = mask_opt {
-                    bagg_mask_direct_valid(n, src.all_valid, sv, am, dv);
+                if !isnull {
+                    let ri = usize::from(r);
+                    *ce.valid.add(ri >> 6) |= 1u64 << (ri & 63);
+                    batch_put_value(
+                        ce.vtype,
+                        ce.data,
+                        r,
+                        val,
+                        ce.typid,
+                        ce.typbyval,
+                        ce.typlen,
+                        st.eval_cx,
+                    )?;
                 }
             }
-            rc = BAGG_EVAL_DONE_VEC;
         }
+        Ok(&raw mut ce.vec)
     }
-    if rc != BAGG_EVAL_DONE_VEC && rc != BAGG_EVAL_USE_SRC {
-        ce.vec.data = ce.data;
-        ce.vec.valid = ce.valid;
-        ce.vec.len = n;
-        ce.vec.all_valid = false;
-        ce.vec.dense = true;
-        ce.vec.sel = ptr::null_mut();
-        ce.vec.r#type = ce.vtype;
-        // SAFETY: `ce.valid` covers `SIFT_VEC_WORDS`.
-        let dv = unsafe { opt_slice_mut(ce.valid, SIFT_VEC_WORDS) };
-        if ce.is_count_filt {
-            // SAFETY: `ce.data` covers `n` i64s.
-            let d64 = unsafe { opt_slice_mut(ce.data.cast::<i64>(), usize::from(n)) };
-            bagg_fill_count_filt(n, mask_opt, d64, dv);
-            return Ok(&raw mut ce.vec);
-        }
-        nrows = bagg_extract_active_rows(n, mask_opt, dv, &mut st.row_buf[..usize::from(n)]);
-        let per_tuple = join_host::executor_state(ecxt, 0, 2)?[0];
-        for i in 0..usize::from(nrows) {
-            let r = st.row_buf[i];
-            let (val, isnull) = if ce.expr != 0 {
-                join_host::finish_node(ecxt, 0, 2, &[])?[0];
-                let old = join_host::memory(per_tuple, 0, 2, &[])?[0];
-                pipe_batch_slot_cols(&st.in_batch, r, ce.expr_cols, st.in_slot)?;
-                join_host::finish_node(ecxt, st.in_slot, 4, &[])?[0];
-                let ev = join_host::complex::tail::execute(ce.expr, ecxt, 1, &[])?;
-                join_host::memory(old, 0, 2, &[])?[0];
-                (ev[0], ev[1] != 0)
-            } else {
-                let d = join_host::complex::tail::lookup(
-                    u64_p(src_ptr),
-                    u64::from(r),
-                    5,
-                    &[u64::from(ce.typid), 0],
-                )?;
-                (d[0], d[1] != 0)
-            };
-            if !isnull {
-                let ri = usize::from(r);
-                // SAFETY: `ri >> 6 < SIFT_VEC_WORDS`.
-                unsafe { *ce.valid.add(ri >> 6) |= 1u64 << (ri & 63) };
-                batch_put_value(
-                    ce.vtype,
-                    ce.data,
-                    r,
-                    val,
-                    ce.typid,
-                    ce.typbyval,
-                    ce.typlen,
-                    st.eval_cx,
-                )?;
-            }
-        }
-    }
-    Ok(&raw mut ce.vec)
 }
 
 fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {

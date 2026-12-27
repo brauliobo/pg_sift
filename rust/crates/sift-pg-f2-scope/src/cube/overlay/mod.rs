@@ -35,22 +35,21 @@ pub(super) unsafe fn merge_and_free_cubes(
     has: &[bool],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut mst = SiftStatus::Ok;
-    for (i, &h) in has.iter().enumerate() {
-        if h {
-            // SAFETY: `i < has.len()`.
-            let cptr = unsafe { cubes.add(i) };
-            if mst.is_ok() {
-                // SAFETY: merges member cube into `dst`.
-                mst = unsafe { scube_merge_inner(dst, cptr, ptr::null(), err) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut mst = SiftStatus::Ok;
+        for (i, &h) in has.iter().enumerate() {
+            if h {
+                let cptr = cubes.add(i);
+                if mst.is_ok() {
+                    mst = scube_merge_inner(dst, cptr, ptr::null(), err);
+                }
+                sift_scube_free(cptr);
             }
-            // SAFETY: frees member cube.
-            unsafe { sift_scube_free(cptr) };
         }
+        pfree(cubes);
+        mst
     }
-    // SAFETY: frees temporary cubes array.
-    unsafe { pfree(cubes) };
-    mst
 }
 
 pub(crate) mod apply;
@@ -168,54 +167,47 @@ pub unsafe fn sift_rs_f2a_scope_overlay_classify(
     out: *mut SiftScopeEditC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let alloc_bytes = (n.max(1) as usize) * size_of::<i64>();
-    // SAFETY: allocates arrays in `CurrentMemoryContext`.
-    let (ch_p, own_p, add_p, rem_p) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let alloc_bytes = (n.max(1) as usize) * size_of::<i64>();
+        let (ch_p, own_p, add_p, rem_p) = (
             palloc(alloc_bytes, false).cast::<i64>(),
             palloc(alloc_bytes, false).cast::<i64>(),
             palloc(alloc_bytes, false).cast::<i64>(),
             palloc(alloc_bytes, false).cast::<i64>(),
-        )
-    };
-    // SAFETY: initializes `*out`.
-    let or = unsafe {
-        *out = SiftScopeEditC {
-            changed: ch_p,
-            nchanged: 0,
-            pad0: 0,
-            own: own_p,
-            nown: 0,
-            pad1: 0,
-            added: add_p,
-            nadded: 0,
-            pad2: 0,
-            removed: rem_p,
-            nremoved: 0,
-            exact: true,
-            pad3: [0; 3],
+        );
+        let or = {
+            *out = SiftScopeEditC {
+                changed: ch_p,
+                nchanged: 0,
+                pad0: 0,
+                own: own_p,
+                nown: 0,
+                pad1: 0,
+                added: add_p,
+                nadded: 0,
+                pad2: 0,
+                removed: rem_p,
+                nremoved: 0,
+                exact: true,
+                pad3: [0; 3],
+            };
+            &mut *out
         };
-        &mut *out
-    };
-    for i in 0..n {
-        if !kept.is_null() {
-            // SAFETY: `i < n`.
-            if unsafe { *kept.add(i as usize) } {
-                continue;
+        for i in 0..n {
+            if !kept.is_null() {
+                if *kept.add(i as usize) {
+                    continue;
+                }
             }
-        }
-        // SAFETY: `i < n`.
-        let mem = unsafe { *changed.add(i as usize) };
-        let mut own = false;
-        // SAFETY: queries `e->owns` via `SIFT_HOST_TRY`.
-        crate::try_status!(unsafe { sift_f2a_ent_owns(e, mem, key, &mut own, err) });
-        // SAFETY: classifies previous membership.
-        let was = match unsafe { old_member(m, r, e, key, mem, err) } {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        // SAFETY: indices are `< n`.
-        unsafe {
+            let mem = *changed.add(i as usize);
+            let mut own = false;
+            crate::try_status!(sift_f2a_ent_owns(e, mem, key, &mut own, err));
+            let was = match old_member(m, r, e, key, mem, err) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+
             *or.changed.add(or.nchanged as usize) = mem;
             or.nchanged += 1;
             if own {
@@ -232,8 +224,8 @@ pub unsafe fn sift_rs_f2a_scope_overlay_classify(
                 or.nremoved += 1;
             }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// # Safety
@@ -323,38 +315,36 @@ unsafe fn node_has_dead(
 
 #[inline]
 unsafe fn row_wanted(rows: &SiftScopeRowsC, i: usize, dead: *const u8, month: i32) -> bool {
-    if !dead.is_null() {
-        // SAFETY: `i < rows.n`.
-        if unsafe { *dead.add(i) } != 0 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !dead.is_null() {
+            if *dead.add(i) != 0 {
+                return false;
+            }
+        }
+        if !rows.excluded.is_null() {
+            if *rows.excluded.add(i) != 0 {
+                return false;
+            }
+        }
+        if !rows.member_null.is_null() {
+            if *rows.member_null.add(i) != 0 {
+                return false;
+            }
+        }
+        if month == SIFT_SCOPE_NO_MONTH {
+            return true;
+        }
+        if rows.time.is_null() {
             return false;
         }
-    }
-    if !rows.excluded.is_null() {
-        // SAFETY: `i < rows.n`.
-        if unsafe { *rows.excluded.add(i) } != 0 {
-            return false;
+        if !rows.time_null.is_null() {
+            if *rows.time_null.add(i) != 0 {
+                return false;
+            }
         }
+        scope_month_of(*rows.time.add(i)) == month
     }
-    if !rows.member_null.is_null() {
-        // SAFETY: `i < rows.n`.
-        if unsafe { *rows.member_null.add(i) } != 0 {
-            return false;
-        }
-    }
-    if month == SIFT_SCOPE_NO_MONTH {
-        return true;
-    }
-    if rows.time.is_null() {
-        return false;
-    }
-    if !rows.time_null.is_null() {
-        // SAFETY: `i < rows.n`.
-        if unsafe { *rows.time_null.add(i) } != 0 {
-            return false;
-        }
-    }
-    // SAFETY: `i < rows.n`.
-    scope_month_of(unsafe { *rows.time.add(i) }) == month
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -426,89 +416,82 @@ unsafe fn nodes_cube(
     out: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let l1_meas = (meta_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
-    // SAFETY: checks L1 eligibility.
-    let l1_ok = unsafe { sift_f2a_scope_l1_can_serve(m, q) };
-    // SAFETY: initializes `out`.
-    crate::check_status(unsafe { scube_init_inner(out, shape, err) })?;
-    if !r.is_null() {
-        // SAFETY: `r` is non-null.
-        let rr = unsafe { &*r };
-        for i in 0..rr.l1_count {
-            let mut nd = SiftScopeL1NodeC::default();
-            // SAFETY: reads L1 node.
-            crate::check_status(unsafe {
-                sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd, err)
-            })?;
-            let has_dv = if l1_ok {
-                // SAFETY: checks dead rows in node.
-                unsafe { node_has_dead(m, &nd, e, err)? }
-            } else {
-                false
-            };
-            let has_rel = if l1_ok {
-                let mut hit = false;
-                // SAFETY: checks if node hits changed members.
-                crate::check_status(unsafe {
-                    sift_f2a_scope_node_hits_any(m, &nd, ed.changed, ed.nchanged, &mut hit, err)
-                })?;
-                hit
-            } else {
-                false
-            };
-            let cov = sift_f2a_derived_classify_leaf(l1_ok, false, has_dv, has_rel);
-            if cov != SIFT_COV_DIRECT {
-                // SAFETY: scans live rows of node.
-                crate::check_status(unsafe {
-                    scan_node(m, meta_flags, slot_cut, rr, &nd, q, e, ed, out, err)
-                })?;
-            } else {
-                let mut c = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-                let mut got = false;
-                // SAFETY: reads gross node cube.
-                crate::check_status(unsafe {
-                    sift_f2a_scope_node_gross_cube(m, &nd, q, c.as_mut_ptr(), &mut got, err)
-                })?;
-                if got {
-                    // SAFETY: `c` initialized.
-                    let mut c = unsafe { c.assume_init() };
-                    let mst = if l1_meas {
-                        // SAFETY: merges leaf measures.
-                        unsafe { sift_rs_f2a_scube_merge_leaves(out, &c, err) }
-                    } else {
-                        // SAFETY: merges full cube.
-                        unsafe { scube_merge_inner(out, &c, ptr::null(), err) }
-                    };
-                    // SAFETY: frees `c`.
-                    unsafe { sift_scube_free(&mut c) };
-                    if !mst.is_ok() {
-                        return Err(mst);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let l1_meas = (meta_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
+        let l1_ok = sift_f2a_scope_l1_can_serve(m, q);
+        crate::check_status(scube_init_inner(out, shape, err))?;
+        if !r.is_null() {
+            let rr = &*r;
+            for i in 0..rr.l1_count {
+                let mut nd = SiftScopeL1NodeC::default();
+                crate::check_status(sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd, err))?;
+                let has_dv = if l1_ok {
+                    node_has_dead(m, &nd, e, err)?
+                } else {
+                    false
+                };
+                let has_rel = if l1_ok {
+                    let mut hit = false;
+                    crate::check_status(sift_f2a_scope_node_hits_any(
+                        m,
+                        &nd,
+                        ed.changed,
+                        ed.nchanged,
+                        &mut hit,
+                        err,
+                    ))?;
+                    hit
+                } else {
+                    false
+                };
+                let cov = sift_f2a_derived_classify_leaf(l1_ok, false, has_dv, has_rel);
+                if cov != SIFT_COV_DIRECT {
+                    crate::check_status(scan_node(
+                        m, meta_flags, slot_cut, rr, &nd, q, e, ed, out, err,
+                    ))?;
+                } else {
+                    let mut c = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+                    let mut got = false;
+                    crate::check_status(sift_f2a_scope_node_gross_cube(
+                        m,
+                        &nd,
+                        q,
+                        c.as_mut_ptr(),
+                        &mut got,
+                        err,
+                    ))?;
+                    if got {
+                        let mut c = c.assume_init();
+                        let mst = if l1_meas {
+                            sift_rs_f2a_scube_merge_leaves(out, &c, err)
+                        } else {
+                            scube_merge_inner(out, &c, ptr::null(), err)
+                        };
+                        sift_scube_free(&mut c);
+                        if !mst.is_ok() {
+                            return Err(mst);
+                        }
                     }
                 }
             }
         }
-    }
-    if ed.nown > 0 {
-        let sp = span_month(q.month);
-        let nown = ed.nown as usize;
-        // SAFETY: allocates temporary cube array.
-        let all = unsafe { palloc(nown * size_of::<SiftScopeCubeAccC>(), false) }
-            .cast::<SiftScopeCubeAccC>();
-        let mut has = vec![false; nown];
-        // SAFETY: fetches member cubes via `SIFT_HOST_TRY`.
-        let st = unsafe {
-            sift_f2a_ent_member_cubes(e, ed.own, ed.nown, sp, all, has.as_mut_ptr(), err)
-        };
-        if !st.is_ok() {
-            // SAFETY: frees temporary array.
-            unsafe { pfree(all) };
-            return Err(st);
+        if ed.nown > 0 {
+            let sp = span_month(q.month);
+            let nown = ed.nown as usize;
+            let all =
+                palloc(nown * size_of::<SiftScopeCubeAccC>(), false).cast::<SiftScopeCubeAccC>();
+            let mut has = vec![false; nown];
+            let st = sift_f2a_ent_member_cubes(e, ed.own, ed.nown, sp, all, has.as_mut_ptr(), err);
+            if !st.is_ok() {
+                pfree(all);
+                return Err(st);
+            }
+            let mst = merge_and_free_cubes(out, all, &has, err);
+            if !mst.is_ok() {
+                return Err(mst);
+            }
         }
-        // SAFETY: merges member cubes into `out` and frees temporary array.
-        let mst = unsafe { merge_and_free_cubes(out, all, &has, err) };
-        if !mst.is_ok() {
-            return Err(mst);
-        }
+        Ok(true)
     }
-    Ok(true)
 }

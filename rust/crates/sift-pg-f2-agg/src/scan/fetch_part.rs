@@ -261,83 +261,69 @@ pub unsafe fn sift_f2_scan_used_cols(
     used: *mut bool,
     all_used: *mut bool,
 ) -> c_int {
-    if s.is_null() || schema.is_null() || used.is_null() || all_used.is_null() {
-        return 0;
-    }
-    let base = s.cast::<u8>();
-    // SAFETY: reads verified `F2Scan` offsets.
-    let (preds, npreds, sink, nret, sink_leaves, nsink_leaves) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || schema.is_null() || used.is_null() || all_used.is_null() {
+            return 0;
+        }
+        let base = s.cast::<u8>();
+        let (preds, npreds, sink, nret, sink_leaves, nsink_leaves) = (
             get_at::<*const SiftColPred>(base, OFF_S_PREDS),
             get_at::<c_int>(base, OFF_S_NPRED),
             get_at::<*const c_void>(base, OFF_S_SINK),
             get_at::<c_int>(base, OFF_S_NRET),
             get_at::<*const c_int>(base, OFF_S_SINK_LEAVES),
             get_at::<c_int>(base, OFF_S_NSINK_LEAVES),
-        )
-    };
-    // SAFETY: `ret_leaf` array sits at `OFF_S_RET_LEAF`.
-    // SAFETY: `schema` is valid.
-    let (ret_leaf, sch) = unsafe { (base.add(OFF_S_RET_LEAF).cast::<c_int>(), &*schema) };
-    let cols = sch.cols;
-    let mut n = 0i32;
+        );
+        let (ret_leaf, sch) = (base.add(OFF_S_RET_LEAF).cast::<c_int>(), &*schema);
+        let cols = sch.cols;
+        let mut n = 0i32;
 
-    for k in 0..npreds.max(0) as usize {
-        // SAFETY: `k < npreds`.
-        let pred = unsafe { preds.add(k) };
-        // SAFETY: `pred` is valid.
-        let col = unsafe { (*pred).col };
-        // SAFETY: pure leaf count lookup.
-        let nl = unsafe { sift_f2_pred_nleaves(cols, pred) };
-        for c in col..(col + nl) {
-            // SAFETY: `c` indexes `used`.
-            let slot = unsafe { &mut *used.add(c as usize) };
-            if !*slot {
-                *slot = true;
-                n += 1;
-            }
-        }
-    }
-    if sink.is_null() {
-        for j in 0..nret.max(0) as usize {
-            // SAFETY: `j < nret`.
-            let c = unsafe { *ret_leaf.add(j) } as usize;
-            // SAFETY: `c` indexes `used`.
-            let slot = unsafe { &mut *used.add(c) };
-            if !*slot {
-                *slot = true;
-                n += 1;
-            }
-        }
-    }
-    for j in 0..nsink_leaves.max(0) as usize {
-        // SAFETY: `j < nsink_leaves`.
-        let c = unsafe { *sink_leaves.add(j) } as usize;
-        // SAFETY: `c` indexes `used`.
-        let slot = unsafe { &mut *used.add(c) };
-        if !*slot {
-            *slot = true;
-            n += 1;
-        }
-    }
-    for c in 0..sch.ncols.max(0) as usize {
-        // SAFETY: `c < sch.ncols`.
-        if unsafe { *used.add(c) } {
-            // SAFETY: `c < sch.ncols`.
-            let par = unsafe { (*cols.add(c)).parent };
-            if par >= 0 {
-                // SAFETY: `par` indexes `used`.
-                let slot = unsafe { &mut *used.add(par as usize) };
+        for k in 0..npreds.max(0) as usize {
+            let pred = preds.add(k);
+            let col = (*pred).col;
+            let nl = sift_f2_pred_nleaves(cols, pred);
+            for c in col..(col + nl) {
+                let slot = &mut *used.add(c as usize);
                 if !*slot {
                     *slot = true;
                     n += 1;
                 }
             }
         }
+        if sink.is_null() {
+            for j in 0..nret.max(0) as usize {
+                let c = (*ret_leaf.add(j)) as usize;
+                let slot = &mut *used.add(c);
+                if !*slot {
+                    *slot = true;
+                    n += 1;
+                }
+            }
+        }
+        for j in 0..nsink_leaves.max(0) as usize {
+            let c = (*sink_leaves.add(j)) as usize;
+            let slot = &mut *used.add(c);
+            if !*slot {
+                *slot = true;
+                n += 1;
+            }
+        }
+        for c in 0..sch.ncols.max(0) as usize {
+            if *used.add(c) {
+                let par = (*cols.add(c)).parent;
+                if par >= 0 {
+                    let slot = &mut *used.add(par as usize);
+                    if !*slot {
+                        *slot = true;
+                        n += 1;
+                    }
+                }
+            }
+        }
+        *all_used = n == sch.ncols;
+        n
     }
-    // SAFETY: `all_used` is valid.
-    unsafe { *all_used = n == sch.ncols };
-    n
 }
 
 /* ---- Guarded Rust workers for `am.c`, `fetch.c`, `part_answer.c` ---- */
@@ -503,50 +489,50 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_zones_answer(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res: bool = 'body: {
-        let mut ng = 0u32;
-        if unsafe { !pa_zones_check_impl(rel, s, pin, has_col_delta, d, px, &mut ng, err) }
-            || err_failed(err)
-            || ng == 0
-        {
-            break 'body false;
-        }
-        let base = s.cast::<u8>();
-        let nsink = unsafe { get_at::<c_int>(base, OFF_S_NSINK_LEAVES) };
-        let sink_leaves = unsafe { get_at::<*const c_int>(base, OFF_S_SINK_LEAVES) };
-        if nsink <= 0 || sink_leaves.is_null() {
-            break 'body false;
-        }
-        let zbuf: *mut CSiftF2PartZone = unsafe {
-            crate::proj::sort_open::alloc_host_array(ptr::null_mut(), nsink as usize, 8, false)
-        };
-        if zbuf.is_null() {
-            break 'body false;
-        }
-        for (j, &leaf) in unsafe { sift_pg_base::guard::opt_slice(sink_leaves, nsink as usize) }
-            .iter()
-            .enumerate()
-        {
-            let z = unsafe {
-                sift_f2as_pg_pin_aux(rel, pin.cast::<CSiftF2PartPin>(), 3, leaf as u32, err)
-            }
-            .cast::<SiftZone>();
-            if err_failed(err) || z.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _res: bool = 'body: {
+            let mut ng = 0u32;
+            if !pa_zones_check_impl(rel, s, pin, has_col_delta, d, px, &mut ng, err)
+                || err_failed(err)
+                || ng == 0
+            {
                 break 'body false;
             }
-            let mut mn = i64::MAX;
-            let mut mx = i64::MIN;
-            // SAFETY: `z` covers the input range.
-            for zg in unsafe { sift_pg_base::guard::opt_slice(z, ng as usize) } {
-                if (zg.flags & SIFT_ZONE_NONE) != 0 {
+            let base = s.cast::<u8>();
+            let nsink = get_at::<c_int>(base, OFF_S_NSINK_LEAVES);
+            let sink_leaves = { get_at::<*const c_int>(base, OFF_S_SINK_LEAVES) };
+            if nsink <= 0 || sink_leaves.is_null() {
+                break 'body false;
+            }
+            let zbuf: *mut CSiftF2PartZone =
+                crate::proj::sort_open::alloc_host_array(ptr::null_mut(), nsink as usize, 8, false);
+            if zbuf.is_null() {
+                break 'body false;
+            }
+            for (j, &leaf) in sift_pg_base::guard::opt_slice(sink_leaves, nsink as usize)
+                .iter()
+                .enumerate()
+            {
+                let z =
+                    sift_f2as_pg_pin_aux(rel, pin.cast::<CSiftF2PartPin>(), 3, leaf as u32, err)
+                        .cast::<SiftZone>();
+                if err_failed(err) || z.is_null() {
                     break 'body false;
                 }
-                mn = mn.min(zg.min_bits as i64);
-                mx = mx.max(zg.max_bits as i64);
+                let mut mn = i64::MAX;
+                let mut mx = i64::MIN;
+                for zg in sift_pg_base::guard::opt_slice(z, ng as usize) {
+                    if (zg.flags & SIFT_ZONE_NONE) != 0 {
+                        break 'body false;
+                    }
+                    mn = mn.min(zg.min_bits as i64);
+                    mx = mx.max(zg.max_bits as i64);
+                }
+                *zbuf.add(j) = CSiftF2PartZone { min: mn, max: mx };
             }
-            unsafe { *zbuf.add(j) = CSiftF2PartZone { min: mn, max: mx } };
-        }
-        unsafe { sift_f2as_pg_pa_call_zone_sink(s, d.cast(), zbuf.cast(), err) }
-    };
-    unsafe { finish_out(out, err, _res) }
+            sift_f2as_pg_pa_call_zone_sink(s, d.cast(), zbuf.cast(), err)
+        };
+        finish_out(out, err, _res)
+    }
 }

@@ -92,18 +92,19 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
     vis_ctx: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-                if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) == 0 {
-                    continue;
-                }
-                let seg = unsafe { cseg_open_impl(index, e, mcxt) }?;
-                let res = (|| -> Result<(), SiftError> {
-                    let sg = unsafe { &*seg };
-                    let sc = unsafe { &*sg.schema };
-                    for u in 0..sg.nsb {
-                        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+                    if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) == 0 {
+                        continue;
+                    }
+                    let seg = cseg_open_impl(index, e, mcxt)?;
+                    let res = (|| -> Result<(), SiftError> {
+                        let sg = &*seg;
+                        let sc = &*sg.schema;
+                        for u in 0..sg.nsb {
                             sift_rs_cseg_decode_unit(
                                 seg,
                                 u,
@@ -111,68 +112,66 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
                                 ptr::null(),
                                 ptr::null(),
                                 ptr::null_mut(),
-                            )
-                        }?;
-                        let b = unsafe { &*batch };
-                        // SAFETY: `b.keys` covers the input range.
-                        for (r, &k) in
-                            unsafe { sift_pg_base::guard::opt_slice(b.keys, b.nrows as usize) }
+                            )?;
+                            let b = &*batch;
+                            for (r, &k) in sift_pg_base::guard::opt_slice(b.keys, b.nrows as usize)
                                 .iter()
                                 .enumerate()
-                        {
-                            let mut tid = CItemPointerData {
-                                bi_hi: ((k >> 32) & 0xFFFF) as u16,
-                                bi_lo: ((k >> 16) & 0xFFFF) as u16,
-                                ip_posid: (k & 0xFFFF) as u16,
-                            };
-                            if visible_only {
-                                let mut vis_ok = false;
-                                if let Some(f) = vis_fetch_cb {
-                                    unsafe { host_result!(f(vis_ctx, &mut tid, &mut vis_ok)) }?;
+                            {
+                                let mut tid = CItemPointerData {
+                                    bi_hi: ((k >> 32) & 0xFFFF) as u16,
+                                    bi_lo: ((k >> 16) & 0xFFFF) as u16,
+                                    ip_posid: (k & 0xFFFF) as u16,
+                                };
+                                if visible_only {
+                                    let mut vis_ok = false;
+                                    if let Some(f) = vis_fetch_cb {
+                                        host_result!(f(vis_ctx, &mut tid, &mut vis_ok))?;
+                                    }
+                                    if !vis_ok {
+                                        continue;
+                                    }
                                 }
-                                if !vis_ok {
-                                    continue;
+                                let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
+                                let mut ord: i32 = 0;
+                                for c in 0..(sc.ncols.max(0) as usize) {
+                                    let def = &*sc.cols.add(c);
+                                    if (def.flags & SIFT_COLD_SCOPE) == 0 {
+                                        continue;
+                                    }
+                                    let col = &*b.col.add(c);
+                                    let is_null = !col.nulls.is_null()
+                                        && (((*col.nulls.add(r >> 6)) >> (r & 63)) & 1) != 0;
+                                    if !is_null {
+                                        let td = host_out(0usize, |output, err| {
+                                            sift_cpg_tid_datum(blk, tid.ip_posid, output, err)
+                                        })?;
+                                        let kv = *col.key.add(r);
+                                        put_row(
+                                            rsi,
+                                            [
+                                                e.seg_gen as usize,
+                                                u as usize,
+                                                td,
+                                                ord as u32 as usize,
+                                                kv as usize,
+                                            ],
+                                            [false; 5],
+                                        )?;
+                                    }
+                                    ord += 1;
                                 }
-                            }
-                            let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
-                            let mut ord: i32 = 0;
-                            for c in 0..(sc.ncols.max(0) as usize) {
-                                let def = unsafe { &*sc.cols.add(c) };
-                                if (def.flags & SIFT_COLD_SCOPE) == 0 {
-                                    continue;
-                                }
-                                let col = unsafe { &*b.col.add(c) };
-                                let is_null = !col.nulls.is_null()
-                                    && ((unsafe { *col.nulls.add(r >> 6) } >> (r & 63)) & 1) != 0;
-                                if !is_null {
-                                    let td = host_out(0usize, |output, err| unsafe {
-                                        sift_cpg_tid_datum(blk, tid.ip_posid, output, err)
-                                    })?;
-                                    let kv = unsafe { *col.key.add(r) };
-                                    put_row(
-                                        rsi,
-                                        [
-                                            e.seg_gen as usize,
-                                            u as usize,
-                                            td,
-                                            ord as u32 as usize,
-                                            kv as usize,
-                                        ],
-                                        [false; 5],
-                                    )?;
-                                }
-                                ord += 1;
                             }
                         }
-                    }
-                    Ok(())
-                })();
-                let _ = unsafe { cseg_close_impl(seg) };
-                res?;
-            }
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+                        Ok(())
+                    })();
+                    let _ = cseg_close_impl(seg);
+                    res?;
+                }
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 

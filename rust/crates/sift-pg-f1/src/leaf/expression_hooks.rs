@@ -27,76 +27,74 @@ pub(crate) unsafe fn lane_entry_rs(
     out: &mut SiftSrcPruneC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let v = if p.nvals > 0 {
-        unsafe { (*p.vals).v as i64 }
-    } else {
-        0
-    };
-    *out = SiftSrcPruneC {
-        leaf: p.col,
-        lo: i64::MIN,
-        hi: i64::MAX,
-        any: false,
-        nkids: 0,
-        kids: ptr::null(),
-        nvals: 0,
-        vals: ptr::null(),
-        nulltest: 0,
-        strs: ptr::null_mut(),
-    };
-    match p.op as u32 {
-        SIFT_COLOP_LE => {
-            out.hi = v;
-            Ok(true)
-        }
-        SIFT_COLOP_GE => {
-            out.lo = v;
-            Ok(true)
-        }
-        SIFT_COLOP_LT => match v.checked_sub(1) {
-            Some(hi) => {
-                out.hi = hi;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let v = if p.nvals > 0 { (*p.vals).v as i64 } else { 0 };
+        *out = SiftSrcPruneC {
+            leaf: p.col,
+            lo: i64::MIN,
+            hi: i64::MAX,
+            any: false,
+            nkids: 0,
+            kids: ptr::null(),
+            nvals: 0,
+            vals: ptr::null(),
+            nulltest: 0,
+            strs: ptr::null_mut(),
+        };
+        match p.op as u32 {
+            SIFT_COLOP_LE => {
+                out.hi = v;
                 Ok(true)
             }
-            None => Ok(false),
-        },
-        SIFT_COLOP_GT => match v.checked_add(1) {
-            Some(lo) => {
-                out.lo = lo;
+            SIFT_COLOP_GE => {
+                out.lo = v;
                 Ok(true)
             }
-            None => Ok(false),
-        },
-        SIFT_COLOP_EQ => {
-            out.lo = v;
-            out.hi = v;
-            Ok(true)
+            SIFT_COLOP_LT => match v.checked_sub(1) {
+                Some(hi) => {
+                    out.hi = hi;
+                    Ok(true)
+                }
+                None => Ok(false),
+            },
+            SIFT_COLOP_GT => match v.checked_add(1) {
+                Some(lo) => {
+                    out.lo = lo;
+                    Ok(true)
+                }
+                None => Ok(false),
+            },
+            SIFT_COLOP_EQ => {
+                out.lo = v;
+                out.hi = v;
+                Ok(true)
+            }
+            SIFT_COLOP_IN => {
+                let n = p.nvals.max(0) as usize;
+                if n == 0 {
+                    return Ok(false);
+                }
+                let mut raw = ptr::null_mut();
+                let st =
+                    sift_cpg_palloc(ptr::null_mut(), n * size_of::<i64>(), false, &mut raw, err);
+                if st != SiftStatus::Ok {
+                    return Err(st);
+                }
+                let set = raw.cast::<i64>();
+                let sl = core::slice::from_raw_parts_mut(set, n);
+                for (i, dst) in sl.iter_mut().enumerate() {
+                    *dst = (*p.vals.add(i)).v as i64;
+                }
+                sl.sort_unstable();
+                out.lo = sl[0];
+                out.hi = sl[n - 1];
+                out.nvals = p.nvals;
+                out.vals = set;
+                Ok(true)
+            }
+            _ => Ok(false),
         }
-        SIFT_COLOP_IN => {
-            let n = p.nvals.max(0) as usize;
-            if n == 0 {
-                return Ok(false);
-            }
-            let mut raw = ptr::null_mut();
-            let st = unsafe {
-                sift_cpg_palloc(ptr::null_mut(), n * size_of::<i64>(), false, &mut raw, err)
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
-            let set = raw.cast::<i64>();
-            let sl = unsafe { core::slice::from_raw_parts_mut(set, n) };
-            for (i, dst) in sl.iter_mut().enumerate() {
-                *dst = unsafe { (*p.vals.add(i)).v as i64 };
-            }
-            sl.sort_unstable();
-            out.lo = sl[0];
-            out.hi = sl[n - 1];
-            out.nvals = p.nvals;
-            out.vals = set;
-            Ok(true)
-        }
-        _ => Ok(false),
     }
 }
 
@@ -107,56 +105,57 @@ pub(crate) unsafe fn shape_ways_rs(
     ways: &mut Vec<SiftSrcPruneC>,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    if unsafe { pg::is_orclause(q.cast_mut()) != 0 } {
-        let args = unsafe { pg::args(q.cast_mut()) as *const c_void };
-        let len = unsafe { list_length(args.cast()) };
-        for i in 0..len {
-            let arm = unsafe { list_nth(args.cast(), i) };
-            if !unsafe { shape_ways_rs(index, lay, arm, ways, err)? } {
-                return Ok(false);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if pg::is_orclause(q.cast_mut()) != 0 {
+            let args = { pg::args(q.cast_mut()) as *const c_void };
+            let len = list_length(args.cast());
+            for i in 0..len {
+                let arm = list_nth(args.cast(), i);
+                if !shape_ways_rs(index, lay, arm, ways, err)? {
+                    return Ok(false);
+                }
+            }
+            return Ok(true);
+        }
+        let (st, vc) = pg::raw::col_or_consts(q.cast_mut(), err);
+        if st != SiftStatus::Ok {
+            return Err(st);
+        }
+        let v_ptr = vc.0 as usize;
+        let opno = vc.1 as u32;
+        let vals = vc.2.cast::<usize>();
+        let nvals = vc.3 as c_int;
+        let varattno = vc.4 as i16;
+        let vartype = vc.5 as u32;
+        if v_ptr == 0 || nvals <= 0 {
+            return Ok(false);
+        }
+        let (_, nq) = crate::leaf::helpers::index_attribute(index, 0);
+        let indnatts = nq.6 as c_int;
+        let mut col = -1;
+        for i in 0..indnatts {
+            let (_, kq) = crate::leaf::helpers::index_attribute(index, i64::from(i));
+            let key_att = kq.1 as i16;
+            if key_att == varattno {
+                col = i;
+                break;
             }
         }
-        return Ok(true);
-    }
-    let (st, vc) = unsafe { pg::raw::col_or_consts(q.cast_mut(), err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
-    let v_ptr = vc.0 as usize;
-    let opno = vc.1 as u32;
-    let vals = vc.2.cast::<usize>();
-    let nvals = vc.3 as c_int;
-    let varattno = vc.4 as i16;
-    let vartype = vc.5 as u32;
-    if v_ptr == 0 || nvals <= 0 {
-        return Ok(false);
-    }
-    let (_, nq) = unsafe { crate::leaf::helpers::index_attribute(index, 0) };
-    let indnatts = nq.6 as c_int;
-    let mut col = -1;
-    for i in 0..indnatts {
-        let (_, kq) = unsafe { crate::leaf::helpers::index_attribute(index, i64::from(i)) };
-        let key_att = kq.1 as i16;
-        if key_att == varattno {
-            col = i;
-            break;
+        if col < 0 {
+            return Ok(false);
         }
-    }
-    if col < 0 {
-        return Ok(false);
-    }
-    let (st, lc) = unsafe { pg::raw::f1_att_leaf(lay.cast_mut().cast(), i64::from(col + 1), err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
-    let l = lc as *const SiftSrcLeafC;
-    if l.is_null() || unsafe { (*l).shape == 0 } {
-        return Ok(false);
-    }
-    let (mut heapoid, mut natts, mut ncols) = (0u32, 0, 0);
-    let (mut cols_ptr, mut tupdesc) = (ptr::null(), ptr::null());
-    let st = unsafe {
-        index_meta_copy_try(
+        let (st, lc) = pg::raw::f1_att_leaf(lay.cast_mut().cast(), i64::from(col + 1), err);
+        if st != SiftStatus::Ok {
+            return Err(st);
+        }
+        let l = lc as *const SiftSrcLeafC;
+        if l.is_null() || (*l).shape == 0 {
+            return Ok(false);
+        }
+        let (mut heapoid, mut natts, mut ncols) = (0u32, 0, 0);
+        let (mut cols_ptr, mut tupdesc) = (ptr::null(), ptr::null());
+        let st = index_meta_copy_try(
             index,
             &mut heapoid,
             &mut natts,
@@ -164,83 +163,79 @@ pub(crate) unsafe fn shape_ways_rs(
             &mut cols_ptr,
             &mut tupdesc,
             err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
-    let def = unsafe { cols_ptr.add((*l).id as usize) };
-    let (st, sc) = unsafe {
-        pg::raw::col_shape_op(
+        );
+        if st != SiftStatus::Ok {
+            return Err(st);
+        }
+        let def = cols_ptr.add((*l).id as usize);
+        let (st, sc) = pg::raw::col_shape_op(
             def.cast_mut().cast(),
             u64::from(opno),
             index.cast(),
             i64::from(col),
             err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
-    let shop = sc as i64 as c_int;
-    if shop == 0 {
-        return Ok(false);
-    }
-    let cur_cx = unsafe { sift_cpg_mcxt_current() };
-    for i in 0..(nvals as usize) {
-        let mut t: SiftColWTestC = unsafe { core::mem::zeroed() };
-        let st = unsafe { shape_test_try(def, vartype, shop, *vals.add(i), cur_cx, &mut t, err) };
+        );
         if st != SiftStatus::Ok {
             return Err(st);
         }
-        let mut alt = [ptr::null::<SiftColPredC>(); 2];
-        let mut npred = [0; 2];
-        let mut nalt = 0;
-        let st = unsafe { colw_alts_try(&t, alt.as_mut_ptr(), npred.as_mut_ptr(), &mut nalt, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
+        let shop = sc as i64 as c_int;
+        if shop == 0 {
+            return Ok(false);
         }
-        for a in 0..(nalt.max(0) as usize) {
-            let np = npred[a].max(0) as usize;
-            let ands = unsafe {
-                crate::leaf::helpers::cpg_palloc_typed::<SiftSrcPruneC>(
+        let cur_cx = sift_cpg_mcxt_current();
+        for i in 0..(nvals as usize) {
+            let mut t: SiftColWTestC = core::mem::zeroed();
+            let st = shape_test_try(def, vartype, shop, *vals.add(i), cur_cx, &mut t, err);
+            if st != SiftStatus::Ok {
+                return Err(st);
+            }
+            let mut alt = [ptr::null::<SiftColPredC>(); 2];
+            let mut npred = [0; 2];
+            let mut nalt = 0;
+            let st = colw_alts_try(&t, alt.as_mut_ptr(), npred.as_mut_ptr(), &mut nalt, err);
+            if st != SiftStatus::Ok {
+                return Err(st);
+            }
+            for a in 0..(nalt.max(0) as usize) {
+                let np = npred[a].max(0) as usize;
+                let ands = crate::leaf::helpers::cpg_palloc_typed::<SiftSrcPruneC>(
                     ptr::null_mut(),
                     np,
                     false,
                     err,
-                )?
-            };
-            let mut k = 0usize;
-            for j in 0..np {
-                let mut pr: SiftSrcPruneC = unsafe { core::mem::zeroed() };
-                if unsafe { lane_entry_rs(&*alt[a].add(j), &mut pr, err)? } {
-                    unsafe { *ands.add(k) = pr };
-                    k += 1;
+                )?;
+                let mut k = 0usize;
+                for j in 0..np {
+                    let mut pr: SiftSrcPruneC = core::mem::zeroed();
+                    if lane_entry_rs(&*alt[a].add(j), &mut pr, err)? {
+                        *ands.add(k) = pr;
+                        k += 1;
+                    }
                 }
-            }
-            if k == 0 {
-                return Ok(false);
-            }
-            let way = if k == 1 {
-                unsafe { *ands }
-            } else {
-                SiftSrcPruneC {
-                    leaf: 0,
-                    lo: 0,
-                    hi: 0,
-                    any: false,
-                    nkids: k as c_int,
-                    kids: ands,
-                    nvals: 0,
-                    vals: ptr::null(),
-                    nulltest: 0,
-                    strs: ptr::null_mut(),
+                if k == 0 {
+                    return Ok(false);
                 }
-            };
-            ways.push(way);
+                let way = if k == 1 {
+                    *ands
+                } else {
+                    SiftSrcPruneC {
+                        leaf: 0,
+                        lo: 0,
+                        hi: 0,
+                        any: false,
+                        nkids: k as c_int,
+                        kids: ands,
+                        nvals: 0,
+                        vals: ptr::null(),
+                        nulltest: 0,
+                        strs: ptr::null_mut(),
+                    }
+                };
+                ways.push(way);
+            }
         }
+        Ok(true)
     }
-    Ok(true)
 }
 
 pub(crate) unsafe fn shape_qual_try(
@@ -330,12 +325,12 @@ pub(crate) unsafe fn expr_var_attno(e: *const c_void) -> i16 {
     unsafe { pg::varattno(e.cast_mut()) as i64 as i16 }
 }
 
-pub(crate) unsafe fn get_base_type_try(typid: u32) -> Result<u32, sift_host::SiftError> {
+pub(crate) fn get_base_type_try(typid: u32) -> Result<u32, sift_host::SiftError> {
     let c = unsafe { pg::get_base_type(u64::from(typid)) }?;
     Ok(c as u32)
 }
 
-pub(crate) unsafe fn get_typtype_try(typid: u32) -> Result<c_char, sift_host::SiftError> {
+pub(crate) fn get_typtype_try(typid: u32) -> Result<c_char, sift_host::SiftError> {
     let c = unsafe { pg::get_typtype(u64::from(typid)) }?;
     Ok(c as u8 as c_char)
 }
@@ -348,15 +343,12 @@ pub(crate) unsafe fn get_typlenbyval_try(
     unsafe { pg::get_typlenbyval(u64::from(typid), typlen.cast(), typbyval.cast()) }
 }
 
-pub(crate) unsafe fn get_attname_try(
-    relid: u32,
-    attno: i16,
-) -> Result<*mut c_char, sift_host::SiftError> {
+pub(crate) fn get_attname_try(relid: u32, attno: i16) -> Result<*mut c_char, sift_host::SiftError> {
     let c = unsafe { pg::get_attname(u64::from(relid), i64::from(attno)) }?;
     Ok(c as *mut c_char)
 }
 
-pub(crate) unsafe fn att_opfamily_try(typid: u32) -> Result<u32, sift_host::SiftError> {
+pub(crate) fn att_opfamily_try(typid: u32) -> Result<u32, sift_host::SiftError> {
     let c = unsafe { pg::default_btree_opclass(u64::from(typid)) }?;
     Ok(c as u32)
 }
@@ -504,7 +496,7 @@ pub(crate) unsafe fn src_put_f8_int_try(
     unsafe { pg::raw::f1_src_put_f8_int(s, i64::from(i), i64::from(n), f, err).0 }
 }
 
-pub(crate) unsafe fn numeric_datum_try(
+pub(crate) fn numeric_datum_try(
     scale: c_int,
     val: i64,
     is_nan: bool,
@@ -580,8 +572,9 @@ pub(crate) unsafe fn src_fetch_row_try(
     ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let call = unsafe {
-        pg::raw::f1_src_fetch_row(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let call = pg::raw::f1_src_fetch_row(
             s,
             tag,
             i64::from(n),
@@ -589,10 +582,9 @@ pub(crate) unsafe fn src_fetch_row_try(
             attnos.cast_mut().cast(),
             isnull.cast(),
             err,
-        )
-    };
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, ok, |c| c != 0) }
+        );
+        cpg_out(call, ok, |c| c != 0)
+    }
 }
 
 pub(crate) unsafe fn f1_close_pg_try(s: *mut c_void) -> Result<(), sift_host::SiftError> {

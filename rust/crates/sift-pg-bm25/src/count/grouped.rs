@@ -138,7 +138,7 @@ unsafe fn group_counts_add(
     Ok(())
 }
 
-unsafe fn attr_get_val(ab: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8, i64) {
+fn attr_get_val(ab: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8, i64) {
     if ab.norows || ab.row[pg].is_null() || slot >= ab.nslots[pg] {
         return (SIFT_AV_UNKNOWN, 0);
     }

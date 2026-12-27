@@ -363,9 +363,7 @@ pub unsafe fn sift_rs_preagg_stream_new(
     };
     let boxed = Box::into_raw(Box::new(state)).cast::<c_void>();
     // SAFETY: `out_handle` is writable.
-    unsafe {
-        *out_handle = boxed;
-    }
+    unsafe { *out_handle = boxed };
     Ok(())
 }
 
@@ -376,9 +374,7 @@ pub unsafe fn sift_rs_preagg_stream_new(
 pub unsafe fn sift_rs_preagg_stream_free(handle: *mut StreamFoldState) {
     if !handle.is_null() {
         // SAFETY: `handle` was allocated by `Box::into_raw` in `sift_rs_preagg_stream_new`.
-        unsafe {
-            drop(Box::from_raw(handle));
-        }
+        unsafe { drop(Box::from_raw(handle)) };
     }
 }
 
@@ -428,9 +424,7 @@ pub unsafe fn sift_rs_preagg_stream_begin_granule(
         let ok = with_stream_inputs(cols, ncols, nrows, dicts, selected, |cr, dv, sel, nr| {
             st.begin_granule(cr, nr, dv, sel)
         });
-        if !member_rows_out.is_null() {
-            *member_rows_out = st.member_rows;
-        }
+        sift_pg_base::guard::write_opt(member_rows_out, st.member_rows);
         *ok_out = ok;
     }
     Ok(())
@@ -465,9 +459,7 @@ pub unsafe fn sift_rs_preagg_stream_fold_rows(
             st.fold_granule_rows(&CAbiHost, cr, dv, sr, nr, sel, cap, can_spill)
         });
         *probes_out = st.take_probes();
-        if !rows_out.is_null() {
-            *rows_out = st.rows;
-        }
+        sift_pg_base::guard::write_opt(rows_out, st.rows);
         match step {
             StreamFoldStep::Done => {
                 *next_row_out = nrows;
@@ -570,23 +562,22 @@ pub unsafe fn sift_rs_preagg_images_new(
     nactive: c_int,
     out_handle: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `active_leaves` holds `nactive` leaf indices.
-    let leaves: Vec<usize> = unsafe {
-        opt_slice(active_leaves, nactive.max(0) as usize)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let leaves: Vec<usize> = opt_slice(active_leaves, nactive.max(0) as usize)
             .iter()
             .filter_map(|&c| usize::try_from(c).ok())
-            .collect()
-    };
-    let boxed = Box::into_raw(Box::new(PreaggImageSet::new(
-        ncols.max(0) as usize,
-        &leaves,
-    )))
-    .cast::<c_void>();
-    // SAFETY: `out_handle` is writable.
-    unsafe {
+            .collect();
+        let boxed = Box::into_raw(Box::new(PreaggImageSet::new(
+            ncols.max(0) as usize,
+            &leaves,
+        )))
+        .cast::<c_void>();
+
         *out_handle = boxed;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Drops a `PreaggImageSet` handle.
@@ -596,9 +587,7 @@ pub unsafe fn sift_rs_preagg_images_new(
 pub unsafe fn sift_rs_preagg_images_free(handle: *mut PreaggImageSet) {
     if !handle.is_null() {
         // SAFETY: `handle` was created by `Box::into_raw` in `sift_rs_preagg_images_new`.
-        unsafe {
-            drop(Box::from_raw(handle));
-        }
+        unsafe { drop(Box::from_raw(handle)) };
     }
 }
 

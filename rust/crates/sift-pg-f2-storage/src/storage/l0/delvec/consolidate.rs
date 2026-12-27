@@ -103,39 +103,33 @@ pub(crate) unsafe fn dv_settle_part_impl(
     release: *mut *mut CExtent,
     nrelease: *mut c_int,
 ) -> Result<(), SiftError> {
-    let mut store = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `op = 0` opens `SiftF2Store *` for `rel`.
-    let st0 =
-        unsafe { sift_r3_dv_settle_aux_try(0, rel, 0, 0, &mut store, ptr::null_mut(), &mut eb) };
-    if st0 != SiftStatus::Ok {
-        return Err(err_from_buf(st0, &eb));
-    }
-    let mut pin = ptr::null_mut();
-    // SAFETY: opens uncached pin via Rust `sift_r3_pin_open`.
-    let st1 = unsafe { sift_r3_pin_open(rel, store, d, part_id, true, &mut pin, &mut eb) };
-    if st1 != SiftStatus::Ok {
-        return Err(err_from_buf(st1, &eb));
-    }
-    let _pin_guard = PinReleaseGuard(pin);
-
-    let scratch = unsafe { ScratchCxGuard::enter(c"sift dv settle", &mut eb)? };
-
-    let mut dv = ptr::null();
-    // SAFETY: reads DV via Rust `sift_r3_pin_dv`.
-    unsafe { sift_r3_pin_dv(rel, pin, &mut dv) }?;
-    let mut stripped = 0u64;
-    let mut settled = ptr::null_mut();
-    // SAFETY: settles DV against `horizon` via Rust `sift_r3_dv_settle`.
-    unsafe { sift_r3_dv_settle(dv, horizon, &mut stripped, &mut settled) }?;
-    // SAFETY: switches back to `old` before pushing release extents.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let _ = sift_r3_mcxt_switch(scratch.old);
-    }
-    if stripped != 0 {
-        // SAFETY: `op = 1` emits `sift_wal_snapshot_conflict(rel, d->dv_blk, stripped)`.
-        let st_c = unsafe {
-            sift_r3_dv_settle_aux_try(
+        let mut store = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let st0 = sift_r3_dv_settle_aux_try(0, rel, 0, 0, &mut store, ptr::null_mut(), &mut eb);
+        if st0 != SiftStatus::Ok {
+            return Err(err_from_buf(st0, &eb));
+        }
+        let mut pin = ptr::null_mut();
+        let st1 = sift_r3_pin_open(rel, store, d, part_id, true, &mut pin, &mut eb);
+        if st1 != SiftStatus::Ok {
+            return Err(err_from_buf(st1, &eb));
+        }
+        let _pin_guard = PinReleaseGuard(pin);
+
+        let scratch = ScratchCxGuard::enter(c"sift dv settle", &mut eb)?;
+
+        let mut dv = ptr::null();
+        sift_r3_pin_dv(rel, pin, &mut dv)?;
+        let mut stripped = 0u64;
+        let mut settled = ptr::null_mut();
+        sift_r3_dv_settle(dv, horizon, &mut stripped, &mut settled)?;
+        {
+            let _ = sift_r3_mcxt_switch(scratch.old);
+        }
+        if stripped != 0 {
+            let st_c = sift_r3_dv_settle_aux_try(
                 1,
                 rel,
                 (*d).dv_blk,
@@ -143,42 +137,36 @@ pub(crate) unsafe fn dv_settle_part_impl(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 &mut eb,
-            )
-        };
-        if st_c != SiftStatus::Ok {
-            return Err(err_from_buf(st_c, &eb));
+            );
+            if st_c != SiftStatus::Ok {
+                return Err(err_from_buf(st_c, &eb));
+            }
         }
+        sift_r3_dv_extents_push(rel, d, release, nrelease)?;
+        if (*settled).ndirty == 0 {
+            dv_drop_desc(d);
+        } else {
+            {
+                let _ = sift_r3_mcxt_switch(scratch.scx);
+            }
+            let mut new_gen = 0u64;
+            let st5 = sift_r3_pf_manifest_new_gen_try(rel, &mut new_gen, &mut eb);
+            if st5 != SiftStatus::Ok {
+                return Err(err_from_buf(st5, &eb));
+            }
+            let mut out_ext = CExtent::default();
+            let st6 = {
+                (*settled).dv_gen = new_gen;
+                crate::guard::run_ffi(&mut eb, || {
+                    sift_r3_dv_write(rel, settled, part_id, d, &mut out_ext)
+                })
+            };
+            if st6 != SiftStatus::Ok {
+                return Err(err_from_buf(st6, &eb));
+            }
+        }
+        Ok(())
     }
-    // SAFETY: pushes old DV extents onto `release`/`nrelease` in `old` context.
-    unsafe { sift_r3_dv_extents_push(rel, d, release, nrelease) }?;
-    // SAFETY: reads `settled.ndirty`.
-    if unsafe { (*settled).ndirty } == 0 {
-        // SAFETY: clears DV fields on `d`.
-        unsafe { dv_drop_desc(d) };
-    } else {
-        // SAFETY: switches to `scx` to allocate gen and write settled DV.
-        unsafe {
-            let _ = sift_r3_mcxt_switch(scratch.scx);
-        }
-        let mut new_gen = 0u64;
-        // SAFETY: allocates 1 manifest generation.
-        let st5 = unsafe { sift_r3_pf_manifest_new_gen_try(rel, &mut new_gen, &mut eb) };
-        if st5 != SiftStatus::Ok {
-            return Err(err_from_buf(st5, &eb));
-        }
-        let mut out_ext = CExtent::default();
-        // SAFETY: writes settled DV via Rust `sift_r3_dv_write`.
-        let st6 = unsafe {
-            (*settled).dv_gen = new_gen;
-            crate::guard::run_ffi(&mut eb, || {
-                sift_r3_dv_write(rel, settled, part_id, d, &mut out_ext)
-            })
-        };
-        if st6 != SiftStatus::Ok {
-            return Err(err_from_buf(st6, &eb));
-        }
-    }
-    Ok(())
 }
 
 /// Pure-Rust replacement for `sift_r3_dv_set_meta_try`.
@@ -188,110 +176,108 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
     h_ptr: *const CDvHeaderData,
     d: *mut CPartDesc,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let mut tcol: c_int = -1;
-    // SAFETY: `op = 2` records `dv_set_meta_visits` and returns `tcol` (or `-1` if derived/unavailable).
-    let st0 =
-        unsafe { sift_r3_dv_settle_aux_try(2, rel, 0, 0, ptr::null_mut(), &mut tcol, &mut eb) };
-    if st0 != SiftStatus::Ok {
-        return Err(err_from_buf(st0, &eb));
-    }
-    // SAFETY: `h_ptr` and `d` are valid pointers; verified field offsets on `SiftPartDesc`.
-    let (ndirty, ndead, flags, ext_flags, hdr_blk, ngranules, tmin0, tmax0) = unsafe {
-        let h = &*h_ptr;
-        let base = d.cast::<u8>();
-        *base.add(232).cast::<u64>() = h.ndead_total;
-        *base.add(228).cast::<u16>() &= !SIFT_PART_DESC_DV_META;
-        *base.add(240).cast::<i64>() = 0;
-        *base.add(248).cast::<i64>() = 0;
-        (
-            h.ndirty_granules,
-            h.ndead_total,
-            (*d).flags,
-            ((*d).level >> 8) as u8,
-            (*d).header_blk,
-            *base.add(224).cast::<u32>(),
-            *base.add(160).cast::<i64>(),
-            *base.add(176).cast::<i64>(),
-        )
-    };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let mut tcol: c_int = -1;
+        let st0 = sift_r3_dv_settle_aux_try(2, rel, 0, 0, ptr::null_mut(), &mut tcol, &mut eb);
+        if st0 != SiftStatus::Ok {
+            return Err(err_from_buf(st0, &eb));
+        }
+        let (ndirty, ndead, flags, ext_flags, hdr_blk, ngranules, tmin0, tmax0) = {
+            let h = &*h_ptr;
+            let base = d.cast::<u8>();
+            *base.add(232).cast::<u64>() = h.ndead_total;
+            *base.add(228).cast::<u16>() &= !SIFT_PART_DESC_DV_META;
+            *base.add(240).cast::<i64>() = 0;
+            *base.add(248).cast::<i64>() = 0;
+            (
+                h.ndirty_granules,
+                h.ndead_total,
+                (*d).flags,
+                ((*d).level >> 8) as u8,
+                (*d).header_blk,
+                *base.add(224).cast::<u32>(),
+                *base.add(160).cast::<i64>(),
+                *base.add(176).cast::<i64>(),
+            )
+        };
 
-    if ndirty == 0 || ndead == 0 {
-        // SAFETY: writes empty time interval and sets `SIFT_PART_DESC_DV_META`.
-        unsafe {
-            let base = d.cast::<u8>();
-            *base.add(240).cast::<i64>() = i64::MAX;
-            *base.add(248).cast::<i64>() = i64::MIN;
-            *base.add(228).cast::<u16>() |= SIFT_PART_DESC_DV_META;
-        }
-        return Ok(());
-    }
-    if (flags & (SIFT_PART_FLAG_HAS_TIME0 as u16)) != 0 && tmin0 <= tmax0 {
-        // SAFETY: initializes DV time bounds from part time bounds.
-        unsafe {
-            let base = d.cast::<u8>();
-            *base.add(240).cast::<i64>() = tmin0;
-            *base.add(248).cast::<i64>() = tmax0;
-            *base.add(228).cast::<u16>() |= SIFT_PART_DESC_DV_META;
-        }
-        if hdr_blk != INVALID_BLOCK_NUMBER
-            && (ext_flags & SIFT_PART_EXT_REMOTE) == 0
-            && ngranules != 0
-            && tcol >= 0
-        {
-            let _scratch = unsafe { ScratchCxGuard::enter(c"sift dv meta", &mut eb)? };
-            let mut part: *mut sift_pg_col::host::types::CSiftPart = ptr::null_mut();
-            // SAFETY: opens part descriptor via Rust `sift_r3_part_open_desc`.
-            let st1 = unsafe { sift_r3_part_open_desc(rel, d, part_id, &mut part, &mut eb) };
-            if st1 != SiftStatus::Ok {
-                return Err(err_from_buf(st1, &eb));
+        if ndirty == 0 || ndead == 0 {
+            {
+                let base = d.cast::<u8>();
+                *base.add(240).cast::<i64>() = i64::MAX;
+                *base.add(248).cast::<i64>() = i64::MIN;
+                *base.add(228).cast::<u16>() |= SIFT_PART_DESC_DV_META;
             }
-            let mut zlen = 0u64;
-            let mut zones_ptr: *mut c_void = ptr::null_mut();
-            // SAFETY: reads `SEC_ZONES` via Rust `sift_r3_part_read_section`.
-            let st2 = unsafe {
-                sift_r3_part_read_section(rel, part, SEC_ZONES, &mut zlen, &mut zones_ptr, &mut eb)
-            };
-            if st2 != SiftStatus::Ok {
-                return Err(err_from_buf(st2, &eb));
+            return Ok(());
+        }
+        if (flags & (SIFT_PART_FLAG_HAS_TIME0 as u16)) != 0 && tmin0 <= tmax0 {
+            {
+                let base = d.cast::<u8>();
+                *base.add(240).cast::<i64>() = tmin0;
+                *base.add(248).cast::<i64>() = tmax0;
+                *base.add(228).cast::<u16>() |= SIFT_PART_DESC_DV_META;
             }
-            let (p_ng, p_nc) = (part_ngranules(part), u32::from(part_ncols(part)));
-            let need_zlen =
-                u64::from(p_nc) * u64::from(p_ng) * (core::mem::size_of::<CZone>() as u64);
-            if !zones_ptr.is_null() && (tcol as u32) < p_nc && zlen >= need_zlen {
-                // SAFETY: `h_ptr` is followed by `CDvGranuleEntry[ndirty]` at `dv_entries_off`.
-                let ents = unsafe {
-                    let eoff = dv_entries_off(h_ptr.cast::<u8>()) as usize;
-                    opt_slice(
-                        h_ptr.byte_add(eoff).cast::<CDvGranuleEntry>(),
-                        ndirty as usize,
-                    )
-                };
-                let dirty_gids: Vec<u32> = ents.iter().map(|e| e.granule_id).collect();
-                // SAFETY: `zones_ptr` holds `p_nc * p_ng` `CZone` items.
-                let tz = unsafe {
-                    let base_z = zones_ptr
-                        .cast::<CZone>()
-                        .add((tcol as usize) * (p_ng as usize));
-                    opt_slice(base_z, p_ng as usize)
-                };
-                let (lo, hi) = dv_dirty_zone_bounds(
-                    &dirty_gids,
-                    p_ng,
-                    |g| {
-                        let z = &tz[g as usize];
-                        (z.min, z.max, z.flags)
-                    },
-                    SIFT_ZONE_NONE,
+            if hdr_blk != INVALID_BLOCK_NUMBER
+                && (ext_flags & SIFT_PART_EXT_REMOTE) == 0
+                && ngranules != 0
+                && tcol >= 0
+            {
+                let _scratch = ScratchCxGuard::enter(c"sift dv meta", &mut eb)?;
+                let mut part: *mut sift_pg_col::host::types::CSiftPart = ptr::null_mut();
+                let st1 = sift_r3_part_open_desc(rel, d, part_id, &mut part, &mut eb);
+                if st1 != SiftStatus::Ok {
+                    return Err(err_from_buf(st1, &eb));
+                }
+                let mut zlen = 0u64;
+                let mut zones_ptr: *mut c_void = ptr::null_mut();
+                let st2 = sift_r3_part_read_section(
+                    rel,
+                    part,
+                    SEC_ZONES,
+                    &mut zlen,
+                    &mut zones_ptr,
+                    &mut eb,
                 );
-                // SAFETY: writes tightened DV time bounds onto `d`.
-                unsafe {
-                    let base = d.cast::<u8>();
-                    *base.add(240).cast::<i64>() = lo;
-                    *base.add(248).cast::<i64>() = hi;
+                if st2 != SiftStatus::Ok {
+                    return Err(err_from_buf(st2, &eb));
+                }
+                let (p_ng, p_nc) = (part_ngranules(part), u32::from(part_ncols(part)));
+                let need_zlen =
+                    u64::from(p_nc) * u64::from(p_ng) * (core::mem::size_of::<CZone>() as u64);
+                if !zones_ptr.is_null() && (tcol as u32) < p_nc && zlen >= need_zlen {
+                    let ents = {
+                        let eoff = dv_entries_off(h_ptr.cast::<u8>()) as usize;
+                        opt_slice(
+                            h_ptr.byte_add(eoff).cast::<CDvGranuleEntry>(),
+                            ndirty as usize,
+                        )
+                    };
+                    let dirty_gids: Vec<u32> = ents.iter().map(|e| e.granule_id).collect();
+                    let tz = {
+                        let base_z = zones_ptr
+                            .cast::<CZone>()
+                            .add((tcol as usize) * (p_ng as usize));
+                        opt_slice(base_z, p_ng as usize)
+                    };
+                    let (lo, hi) = dv_dirty_zone_bounds(
+                        &dirty_gids,
+                        p_ng,
+                        |g| {
+                            let z = &tz[g as usize];
+                            (z.min, z.max, z.flags)
+                        },
+                        SIFT_ZONE_NONE,
+                    );
+                    {
+                        let base = d.cast::<u8>();
+                        *base.add(240).cast::<i64>() = lo;
+                        *base.add(248).cast::<i64>() = hi;
+                    }
                 }
             }
         }
+        Ok(())
     }
-    Ok(())
 }

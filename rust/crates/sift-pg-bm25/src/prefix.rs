@@ -114,20 +114,19 @@ impl UnionCtx {
     }
 
     unsafe fn check_key(&self, gid: u32, key: u64) -> Result<(), SiftStatus> {
-        // SAFETY: `self.seg` and `(*self.seg).hdr` are valid.
-        let (sb_lo, sb_hi) = unsafe { ((*(*self.seg).hdr).sb_lo, (*(*self.seg).hdr).sb_hi) };
-        let off = (key & 0xFFFF) as u32;
-        if gid < sb_lo || gid > sb_hi || off == 0 || off > SLOT_OFFS {
-            // SAFETY: `self.seg` is valid.
-            return Err(unsafe {
-                seg_corrupt(
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let (sb_lo, sb_hi) = ((*(*self.seg).hdr).sb_lo, (*(*self.seg).hdr).sb_hi);
+            let off = (key & 0xFFFF) as u32;
+            if gid < sb_lo || gid > sb_hi || off == 0 || off > SLOT_OFFS {
+                return Err(seg_corrupt(
                     &*self.seg,
                     c"a posting lies outside the segment's superblocks or has no offset",
                     self.err,
-                )
-            });
+                ));
+            }
+            Ok(())
         }
-        Ok(())
     }
 
     fn acc_max(&mut self, slot: u32, tf: u8) {
@@ -203,7 +202,7 @@ unsafe fn spill_write(
     Ok(())
 }
 
-unsafe fn spill_close_all(parts: &mut [SpillPart]) {
+fn spill_close_all(parts: &mut [SpillPart]) {
     for p in parts {
         if !p.file.is_null() {
             // SAFETY: valid `HostBufFile`.
@@ -213,7 +212,7 @@ unsafe fn spill_close_all(parts: &mut [SpillPart]) {
     }
 }
 
-unsafe fn union_spill_start(u: &mut UnionCtx) -> Result<(), SiftStatus> {
+fn union_spill_start(u: &mut UnionCtx) -> Result<(), SiftStatus> {
     // SAFETY: calls stat helper and `spill_write`.
     unsafe {
         eval_prefix_stat(STAT_PEAK, u.total);
@@ -247,7 +246,7 @@ unsafe fn union_spill_start(u: &mut UnionCtx) -> Result<(), SiftStatus> {
     Ok(())
 }
 
-unsafe fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftStatus> {
+fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftStatus> {
     let mut buf = [SpillRec::default(); SPILL_IO_CAP];
     // SAFETY: `u.seg`, `u.tcxt`, and `info` are valid.
     unsafe {
@@ -371,7 +370,7 @@ unsafe extern "C" fn union_term_cb(
     }
 }
 
-unsafe fn union_dl(u: &mut UnionCtx, gid: u32, n: usize) -> Result<(), SiftStatus> {
+fn union_dl(u: &mut UnionCtx, gid: u32, n: usize) -> Result<(), SiftStatus> {
     // SAFETY: `u.seg` is valid and `u.keys`/`u.dl` have length >= `n`.
     unsafe {
         let mut dc = core::mem::zeroed::<CSiftDocChunk>();
@@ -431,7 +430,7 @@ unsafe fn union_dl(u: &mut UnionCtx, gid: u32, n: usize) -> Result<(), SiftStatu
     Ok(())
 }
 
-unsafe fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftStatus> {
+fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftStatus> {
     let vals_opt = u.sb.remove(&gid);
     let has_vals = vals_opt.as_ref().is_some_and(|v| !v.is_empty());
     if !has_vals && !u.direct() {
@@ -541,7 +540,7 @@ fn drain_acc(u: &mut UnionCtx, base: u64) {
     }
 }
 
-unsafe fn union_emit_parts(u: &mut UnionCtx, mut parts: Vec<SpillPart>) -> Result<(), SiftStatus> {
+fn union_emit_parts(u: &mut UnionCtx, mut parts: Vec<SpillPart>) -> Result<(), SiftStatus> {
     let mut buf = [SpillRec::default(); SPILL_IO_CAP];
     // SAFETY: checks stack depth and manipulates temp BufFiles safely.
     unsafe {
@@ -795,9 +794,7 @@ pub unsafe extern "C" fn sift_rs_r3_prefix_union_build(
             if !left_out.is_null() {
                 *left_out = u.left_out;
             }
-            if !nterms_out.is_null() {
-                *nterms_out = u.nterms;
-            }
+            sift_pg_base::guard::write_opt(nterms_out, u.nterms);
             Ok(blob)
         })();
         spill_close_all(&mut u.parts);

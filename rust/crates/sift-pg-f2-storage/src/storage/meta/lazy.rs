@@ -118,101 +118,88 @@ pub unsafe extern "C" fn sift_lf_granule(
     nrows: u32,
     active: *mut u64,
 ) -> SiftLfResult {
-    let mut r = SiftLfResult::default();
-    if lf.is_null() {
-        return r;
-    }
-    // SAFETY: `lf` is valid and initialized.
-    let lfr = unsafe { &mut *lf };
-    // SAFETY: `lfr.ops` was set by `sift_lf_init`.
-    let ops = unsafe { &*lfr.ops };
-    // SAFETY: `lfr.af` is valid.
-    let order = unsafe { sift_afilt_order((&raw const lfr.af)) };
-    // SAFETY: `lfr.af` is valid.
-    let timed = unsafe { sift_afilt_sample_cpu((&raw const lfr.af)) } && ops.now_ns.is_some();
-    // SAFETY: `active` holds `(nrows + 63) / 64` u64s.
-    let mut live = unsafe { sift_lf_count(active, nrows) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut r = SiftLfResult::default();
+        if lf.is_null() {
+            return r;
+        }
+        let lfr = &mut *lf;
+        let ops = &*lfr.ops;
+        let order = sift_afilt_order((&raw const lfr.af));
+        let timed = sift_afilt_sample_cpu((&raw const lfr.af)) && ops.now_ns.is_some();
+        let mut live = sift_lf_count(active, nrows);
 
-    if live > 0
-        && let Some(load_whole) = ops.load_whole
-    {
-        // SAFETY: `lfr.af` is valid; callback contract upheld by caller.
-        let dense = unsafe { sift_afilt_dense((&raw const lfr.af)) };
-        // SAFETY: invokes caller's `load_whole` callback.
-        r.dense_read = unsafe { load_whole(lfr.ctx, g, dense, &mut r.filter_bytes) };
-    }
-    lfr.stats.whole_reads += u64::from(r.dense_read);
+        if live > 0
+            && let Some(load_whole) = ops.load_whole
+        {
+            let dense = sift_afilt_dense((&raw const lfr.af));
+            r.dense_read = load_whole(lfr.ctx, g, dense, &mut r.filter_bytes);
+        }
+        lfr.stats.whole_reads += u64::from(r.dense_read);
 
-    for &slot in unsafe { sift_pg_base::guard::opt_slice(order, lfr.af.n.max(0) as usize) } {
-        let before = live;
-        let mut io = 0u32;
-        if let Some(runnable) = ops.runnable {
-            // SAFETY: invokes caller's `runnable` callback.
-            if !unsafe { runnable(lfr.ctx, g, slot) } {
+        for &slot in sift_pg_base::guard::opt_slice(order, lfr.af.n.max(0) as usize) {
+            let before = live;
+            let mut io = 0u32;
+            if let Some(runnable) = ops.runnable {
+                if !runnable(lfr.ctx, g, slot) {
+                    continue;
+                }
+            }
+            if live == 0 {
+                sift_afilt_skipped((&raw mut lfr.af), slot);
+                lfr.stats.conjunct_skips += 1;
                 continue;
             }
-        }
-        if live == 0 {
-            // SAFETY: `lfr.af` is valid and `slot < lfr.af.n`.
-            unsafe { sift_afilt_skipped((&raw mut lfr.af), slot) };
-            lfr.stats.conjunct_skips += 1;
-            continue;
-        }
-        if !r.dense_read
-            && let Some(load) = ops.load
-        {
-            // SAFETY: `lfr.af.st` holds `lfr.af.n` entries.
-            let col_ptr = unsafe { ptr::addr_of!((*lfr.af.st.add(slot as usize)).col) };
-            // SAFETY: invokes caller's `load` callback.
-            io = unsafe { load(lfr.ctx, g, col_ptr, 1) } as u32;
-            r.filter_bytes += u64::from(io);
-        }
-        let t0 = if timed {
-            if let Some(now_ns) = ops.now_ns {
-                // SAFETY: invokes caller's `now_ns` callback.
-                unsafe { now_ns(lfr.ctx) }
+            if !r.dense_read
+                && let Some(load) = ops.load
+            {
+                let col_ptr = ptr::addr_of!((*lfr.af.st.add(slot as usize)).col);
+                io = load(lfr.ctx, g, col_ptr, 1) as u32;
+                r.filter_bytes += u64::from(io);
+            }
+            let t0 = if timed {
+                if let Some(now_ns) = ops.now_ns {
+                    now_ns(lfr.ctx)
+                } else {
+                    0.0
+                }
             } else {
                 0.0
+            };
+            let Some(eval) = ops.eval else {
+                continue;
+            };
+            if !eval(lfr.ctx, g, slot, nrows, active, &mut live) {
+                continue;
             }
-        } else {
-            0.0
-        };
-        let Some(eval) = ops.eval else {
-            continue;
-        };
-        // SAFETY: invokes caller's `eval` callback.
-        if !unsafe { eval(lfr.ctx, g, slot, nrows, active, &mut live) } {
-            continue;
-        }
-        let t1 = if timed {
-            if let Some(now_ns) = ops.now_ns {
-                // SAFETY: invokes caller's `now_ns` callback.
-                (unsafe { now_ns(lfr.ctx) }) - t0
+            let t1 = if timed {
+                if let Some(now_ns) = ops.now_ns {
+                    (now_ns(lfr.ctx)) - t0
+                } else {
+                    0.0
+                }
             } else {
                 0.0
-            }
-        } else {
-            0.0
-        };
-        // SAFETY: `lfr.af` is valid.
-        unsafe { sift_afilt_record((&raw mut lfr.af), slot, before, live, t1, io, nrows) };
-        lfr.stats.conjunct_runs += 1;
-    }
+            };
+            sift_afilt_record((&raw mut lfr.af), slot, before, live, t1, io, nrows);
+            lfr.stats.conjunct_runs += 1;
+        }
 
-    r.n_active = live;
-    r.mode = if live == 0 {
-        SIFT_LF_SKIP
-    } else if live.saturating_mul(SIFT_LF_SPARSE_DIV) < nrows {
-        SIFT_LF_SPARSE
-    } else {
-        SIFT_LF_DENSE
-    };
-    lfr.stats.granules += 1;
-    lfr.stats.filter_bytes += r.filter_bytes;
-    lfr.stats.skipped += u64::from(r.mode == SIFT_LF_SKIP);
-    lfr.stats.sparse += u64::from(r.mode == SIFT_LF_SPARSE);
-    lfr.stats.dense += u64::from(r.mode == SIFT_LF_DENSE);
-    // SAFETY: `lfr.af` is valid.
-    unsafe { sift_afilt_granule_done((&raw mut lfr.af), live > 0) };
-    r
+        r.n_active = live;
+        r.mode = if live == 0 {
+            SIFT_LF_SKIP
+        } else if live.saturating_mul(SIFT_LF_SPARSE_DIV) < nrows {
+            SIFT_LF_SPARSE
+        } else {
+            SIFT_LF_DENSE
+        };
+        lfr.stats.granules += 1;
+        lfr.stats.filter_bytes += r.filter_bytes;
+        lfr.stats.skipped += u64::from(r.mode == SIFT_LF_SKIP);
+        lfr.stats.sparse += u64::from(r.mode == SIFT_LF_SPARSE);
+        lfr.stats.dense += u64::from(r.mode == SIFT_LF_DENSE);
+        sift_afilt_granule_done((&raw mut lfr.af), live > 0);
+        r
+    }
 }

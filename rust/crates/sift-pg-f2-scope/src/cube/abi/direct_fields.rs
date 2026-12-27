@@ -45,9 +45,7 @@ pub(crate) unsafe fn sift_f2a_scpool_len(p: *const SiftScopePoolC) -> u64 {
 #[inline]
 pub(crate) unsafe fn sift_f2a_scpool_set_limit(p: *mut SiftScopePoolC, limit: u64) {
     // SAFETY: `p` points to a valid `SiftScopePoolC`.
-    unsafe {
-        (*p).limit = limit;
-    }
+    unsafe { (*p).limit = limit };
 }
 
 #[inline]
@@ -134,9 +132,7 @@ pub(crate) unsafe fn sift_f2a_meta_dayblock_emit_secs(
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_v3_set_root(meta: *mut SiftScopeMetaC, root_v3: &ScopeRootV3C) {
     // SAFETY: `meta` and `root_v3` are valid pointers.
-    unsafe {
-        (*meta).root_v3 = *root_v3;
-    }
+    unsafe { (*meta).root_v3 = *root_v3 };
 }
 
 unsafe extern "C" fn merge_entries_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {

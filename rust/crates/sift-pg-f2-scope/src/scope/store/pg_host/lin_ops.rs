@@ -133,36 +133,36 @@ pub(crate) unsafe fn sift_pg_dim_plan_write_fs(
     plan: *const CSiftScopeDimPlan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut f = ptr::null_mut();
-    crate::try_status!(unsafe { sift_pg_w6b_buffile_create_fs(fs, name, &mut f, err) });
-    let pl = unsafe { &*plan };
-    let st2 = unsafe {
-        sift_pg_buffile_write(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut f = ptr::null_mut();
+        crate::try_status!(sift_pg_w6b_buffile_create_fs(fs, name, &mut f, err));
+        let pl = &*plan;
+        let st2 = sift_pg_buffile_write(
             f,
             pl.dict_len.cast(),
             u64::from(pl.ndict) * (size_of::<u32>() as u64),
             err,
-        )
-    };
-    if st2 != SiftStatus::Ok {
-        let _ = unsafe { sift_pg_buffile_close(&mut f, true, err) };
-        return st2;
-    }
-    for (k, &len) in unsafe { sift_pg_base::guard::opt_slice(pl.dict_len, pl.ndict as usize) }
-        .iter()
-        .enumerate()
-    {
-        if len > 0 {
-            let st3 = unsafe {
-                sift_pg_buffile_write(f, (*pl.dict_str.add(k)).cast(), u64::from(len), err)
-            };
-            if st3 != SiftStatus::Ok {
-                let _ = unsafe { sift_pg_buffile_close(&mut f, true, err) };
-                return st3;
+        );
+        if st2 != SiftStatus::Ok {
+            let _ = sift_pg_buffile_close(&mut f, true, err);
+            return st2;
+        }
+        for (k, &len) in sift_pg_base::guard::opt_slice(pl.dict_len, pl.ndict as usize)
+            .iter()
+            .enumerate()
+        {
+            if len > 0 {
+                let st3 =
+                    sift_pg_buffile_write(f, (*pl.dict_str.add(k)).cast(), u64::from(len), err);
+                if st3 != SiftStatus::Ok {
+                    let _ = sift_pg_buffile_close(&mut f, true, err);
+                    return st3;
+                }
             }
         }
+        sift_pg_buffile_close(&mut f, false, err)
     }
-    unsafe { sift_pg_buffile_close(&mut f, false, err) }
 }
 
 pub(crate) unsafe fn sift_pg_dim_plan_read_fs(
@@ -173,45 +173,43 @@ pub(crate) unsafe fn sift_pg_dim_plan_read_fs(
     plan: *mut CSiftScopeDimPlan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut f = ptr::null_mut();
-    crate::try_status!(unsafe { sift_pg_w6b_buffile_open_fs(fs, name, &mut f, err) });
-    let lens_bytes = (n as usize).max(1) * size_of::<u32>();
-    let lens = unsafe { crate::f2::scope::store::common::host_alloc_cur(lens_bytes, false, err) }
-        .cast::<u32>();
-    let data =
-        unsafe { crate::f2::scope::store::common::host_alloc_cur(dbytes.max(1), false, err) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut f = ptr::null_mut();
+        crate::try_status!(sift_pg_w6b_buffile_open_fs(fs, name, &mut f, err));
+        let lens_bytes = (n as usize).max(1) * size_of::<u32>();
+        let lens =
+            crate::f2::scope::store::common::host_alloc_cur(lens_bytes, false, err).cast::<u32>();
+        let data = crate::f2::scope::store::common::host_alloc_cur(dbytes.max(1), false, err)
             .cast::<c_char>();
-    if lens.is_null() || data.is_null() {
-        let _ = unsafe { sift_pg_buffile_close(&mut f, true, err) };
-        return SiftStatus::ErrOom;
-    }
-    let st2 = unsafe {
-        sift_pg_buffile_read_exact(
+        if lens.is_null() || data.is_null() {
+            let _ = sift_pg_buffile_close(&mut f, true, err);
+            return SiftStatus::ErrOom;
+        }
+        let st2 = sift_pg_buffile_read_exact(
             f,
             lens.cast(),
             u64::from(n) * (size_of::<u32>() as u64),
             err,
-        )
-    };
-    if st2 != SiftStatus::Ok {
-        let _ = unsafe { sift_pg_buffile_close(&mut f, true, err) };
-        return st2;
-    }
-    if dbytes > 0 {
-        let st3 = unsafe { sift_pg_buffile_read_exact(f, data.cast(), dbytes as u64, err) };
-        if st3 != SiftStatus::Ok {
-            let _ = unsafe { sift_pg_buffile_close(&mut f, true, err) };
-            return st3;
+        );
+        if st2 != SiftStatus::Ok {
+            let _ = sift_pg_buffile_close(&mut f, true, err);
+            return st2;
         }
-    }
-    crate::try_status!(unsafe { sift_pg_buffile_close(&mut f, false, err) });
-    let st5 = unsafe {
-        host_try_copy(err, || {
+        if dbytes > 0 {
+            let st3 = sift_pg_buffile_read_exact(f, data.cast(), dbytes as u64, err);
+            if st3 != SiftStatus::Ok {
+                let _ = sift_pg_buffile_close(&mut f, true, err);
+                return st3;
+            }
+        }
+        crate::try_status!(sift_pg_buffile_close(&mut f, false, err));
+        let st5 = host_try_copy(err, || {
             super::super::lineage_api::sift_f2s_dim_plan_unpack(n, lens, data, plan);
-        })
-    };
-    unsafe { sift_host_free(lens) };
-    st5
+        });
+        sift_host_free(lens);
+        st5
+    }
 }
 
 /* ---- Transform Log / Derived Dependents / Subxact ---- */
@@ -324,11 +322,12 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
     pr: *mut ScopeLineagePrepared,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let dr = dr_raw.cast::<crate::shared::CSiftTransformDraft>();
-    let mut prom = ptr::null_mut();
-    let mut np = 0i32;
-    crate::try_status!(unsafe {
-        host_try_copy(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let dr = dr_raw.cast::<crate::shared::CSiftTransformDraft>();
+        let mut prom = ptr::null_mut();
+        let mut np = 0i32;
+        crate::try_status!(host_try_copy(err, || {
             (*dr).part_id = pid;
             crate::host::sift_transform_draft_add_folds(dr, fb);
             np = crate::host::sift_transform_collect_inline_inputs(
@@ -338,37 +337,34 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
                 no,
                 &mut prom,
             );
-        })
-    });
-    let prep = pr;
-    if np > 0 {
-        let np_u = np as usize;
-        let b_sz = (np_u + 1) * size_of::<crate::shared::CSiftTransformDraft>();
-        let b = unsafe { crate::f2::scope::store::common::host_alloc_cur(b_sz, true, err) }
-            .cast::<crate::shared::CSiftTransformDraft>();
-        if b.is_null() {
-            return SiftStatus::ErrOom;
-        }
-        unsafe {
+        }));
+        let prep = pr;
+        if np > 0 {
+            let np_u = np as usize;
+            let b_sz = (np_u + 1) * size_of::<crate::shared::CSiftTransformDraft>();
+            let b = crate::f2::scope::store::common::host_alloc_cur(b_sz, true, err)
+                .cast::<crate::shared::CSiftTransformDraft>();
+            if b.is_null() {
+                return SiftStatus::ErrOom;
+            }
+
             ptr::copy_nonoverlapping(prom, b, np_u);
             ptr::copy_nonoverlapping(dr, b.add(np_u), 1);
-        }
-        let st2 = unsafe {
-            host_try_copy(err, || {
+
+            let st2 = host_try_copy(err, || {
                 (*prep).xform = crate::host::sift_transform_prepare_batch(rel, b, np + 1);
                 for i in 0..np_u {
                     crate::host::sift_transform_draft_free(prom.add(i));
                 }
                 (*prep).active = (*prep).xform.active;
-            })
-        };
-        unsafe {
+            });
+
             sift_host_free(prom);
             sift_host_free(b);
+
+            return st2;
         }
-        return st2;
-    }
-    unsafe {
+
         host_try_copy(err, || {
             (*prep).xform = crate::host::sift_transform_prepare_batch(rel, dr, 1);
             (*prep).active = (*prep).xform.active;
@@ -393,9 +389,7 @@ pub(crate) unsafe fn sift_pg_transform_abort(
 unsafe fn transform_root_present(rel: *mut HostRel) -> bool {
     let mut rv: crate::shared::CSiftTransformRootView = unsafe { core::mem::zeroed() };
     if unsafe { crate::host::sift_transform_read_root(rel, &mut rv) } {
-        unsafe {
-            crate::host::sift_transform_root_free(&mut rv);
-        }
+        unsafe { crate::host::sift_transform_root_free(&mut rv) };
         true
     } else {
         false
@@ -444,41 +438,38 @@ pub(crate) unsafe fn sift_pg_transform_read_part_ev(
     found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (mut found, mut ev) = (false, unsafe { core::mem::zeroed::<TransformEventView>() });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (mut found, mut ev) = (false, core::mem::zeroed::<TransformEventView>());
+
         (*found_out, *srcs_out, *nsrc_out) = (false, ptr::null_mut(), 0);
-    }
-    let st = unsafe {
-        host_try_copy(err, || {
+
+        let st = host_try_copy(err, || {
             found = crate::host::sift_transform_read_part_event(rel, pt, (&raw mut ev).cast());
-        })
-    };
-    if st != SiftStatus::Ok || !found {
-        return st;
-    }
-    *found_out = true;
-    *flags_out = u32::from(ev.hdr.flags);
-    *nsrc_out = ev.hdr.nsrc;
-    if ev.hdr.nsrc > 0 {
-        let n = ev.hdr.nsrc as usize;
-        let arr = unsafe {
-            crate::f2::scope::store::common::host_alloc_cur(n * size_of::<u64>(), false, err)
+        });
+        if st != SiftStatus::Ok || !found {
+            return st;
         }
-        .cast::<u64>();
-        if arr.is_null() {
-            let _ = unsafe {
-                host_try_copy(err, || {
+        *found_out = true;
+        *flags_out = u32::from(ev.hdr.flags);
+        *nsrc_out = ev.hdr.nsrc;
+        if ev.hdr.nsrc > 0 {
+            let n = ev.hdr.nsrc as usize;
+            let arr =
+                crate::f2::scope::store::common::host_alloc_cur(n * size_of::<u64>(), false, err)
+                    .cast::<u64>();
+            if arr.is_null() {
+                let _ = host_try_copy(err, || {
                     crate::host::sift_transform_event_free((&raw mut ev).cast());
-                })
-            };
-            return SiftStatus::ErrOom;
+                });
+                return SiftStatus::ErrOom;
+            }
+            for j in 0..n {
+                *arr.add(j) = (*ev.srcs.add(j)).gen_val;
+            }
+            *srcs_out = arr;
         }
-        for j in 0..n {
-            unsafe { *arr.add(j) = (*ev.srcs.add(j)).gen_val };
-        }
-        unsafe { *srcs_out = arr };
-    }
-    unsafe {
+
         host_try_copy(err, || {
             crate::host::sift_transform_event_free((&raw mut ev).cast());
         })
@@ -493,34 +484,33 @@ pub(crate) unsafe fn sift_pg_transform_prune_gens(
     mack: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut named = [0u64; 135]; // SiftU64Set (1080 bytes)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut named = [0u64; 135]; // SiftU64Set (1080 bytes)
 
-    crate::try_status!(unsafe {
-        super::pg_storage::sift_f2s_pg_u64set_init(
+        crate::try_status!(super::pg_storage::sift_f2s_pg_u64set_init(
             named.as_mut_ptr().cast(),
             u64::from(ngens.max(64)),
             err,
-        )
-    });
-    for i in 0..ngens as usize {
-        let st2 = unsafe {
-            super::pg_storage::sift_f2s_pg_u64set_add(named.as_mut_ptr().cast(), *gens.add(i), err)
-        };
-        if st2 != SiftStatus::Ok {
-            let _ = unsafe {
-                super::pg_storage::sift_f2s_pg_u64set_free(named.as_mut_ptr().cast(), err)
-            };
-            return st2;
+        ));
+        for i in 0..ngens as usize {
+            let st2 = super::pg_storage::sift_f2s_pg_u64set_add(
+                named.as_mut_ptr().cast(),
+                *gens.add(i),
+                err,
+            );
+            if st2 != SiftStatus::Ok {
+                let _ = super::pg_storage::sift_f2s_pg_u64set_free(named.as_mut_ptr().cast(), err);
+                return st2;
+            }
         }
-    }
-    let st3 = unsafe {
-        host_try_copy(err, || {
+        let st3 = host_try_copy(err, || {
             crate::host::sift_transform_prune(rel, named.as_mut_ptr().cast(), mver, mack);
-        })
-    };
+        });
 
-    let _ = unsafe { super::pg_storage::sift_f2s_pg_u64set_free(named.as_mut_ptr().cast(), err) };
-    st3
+        let _ = super::pg_storage::sift_f2s_pg_u64set_free(named.as_mut_ptr().cast(), err);
+        st3
+    }
 }
 
 pub(crate) unsafe fn sift_pg_w6b_transform_repoint(

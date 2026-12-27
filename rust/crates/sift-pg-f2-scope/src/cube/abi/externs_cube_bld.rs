@@ -136,7 +136,7 @@ pub unsafe fn sift_f2a_sbld_key_rec_set_l2(
 #[inline]
 pub(crate) unsafe fn close_pool_files(p: *mut SiftScopePoolC, fn_ptr: *const c_void) {
     let mut a = SiftF2aPgArgs::new(&[2], &[p.cast(), fn_ptr.cast_mut()]);
-    unsafe { f2a_q(7, &mut a) };
+    f2a_q(7, &mut a);
 }
 
 #[inline]
@@ -538,8 +538,8 @@ pub unsafe fn sift_f2a_refresh_job_dirty_parts_info(
 }
 
 #[inline]
-pub(crate) unsafe fn f2a_cb_ptr(idx: u32) -> *const c_void {
+pub(crate) fn f2a_cb_ptr(idx: u32) -> *const c_void {
     let mut a = SiftF2aPgArgs::new(&[idx], &[]);
-    unsafe { f2a_q(11, &mut a) };
+    f2a_q(11, &mut a);
     a.p[0].cast_const()
 }

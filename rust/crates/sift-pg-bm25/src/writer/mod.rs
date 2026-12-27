@@ -120,18 +120,14 @@ pub unsafe fn sift_segw_track(
 /// `w` must be valid.
 pub unsafe fn sift_segw_spool(w: *mut CSiftSegmentWriter, term_bytes: usize) {
     // SAFETY: caller provides valid `w`.
-    unsafe {
-        (*w).spool_bytes = term_bytes;
-    }
+    unsafe { (*w).spool_bytes = term_bytes };
 }
 
 /// # Safety
 /// `w` must be valid.
 pub unsafe fn sift_segw_use_arena(w: *mut CSiftSegmentWriter, arena: *mut c_void) {
     // SAFETY: caller provides valid `w`.
-    unsafe {
-        (*w).arena = arena;
-    }
+    unsafe { (*w).arena = arena };
 }
 
 /// # Safety

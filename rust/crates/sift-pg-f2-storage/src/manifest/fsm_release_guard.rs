@@ -81,43 +81,43 @@ pub unsafe fn sift_rs_fsm_release_guard(
     ext: *const CSiftExtent,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_rs_fsm_release_guard_check_batch(ext, n) }?;
-    if sift_r3_fsm_testing_assert_enabled() && n > 0 {
-        let mut held = CFsmExtVec {
-            v: ptr::null_mut(),
-            n: 0,
-            max: 0,
-        };
-        if let Err(e) = unsafe { collect_held(rel, root, &mut held) } {
-            if !held.v.is_null() {
-                unsafe { sift_r3_pfree(held.v) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_rs_fsm_release_guard_check_batch(ext, n)?;
+        if sift_r3_fsm_testing_assert_enabled() && n > 0 {
+            let mut held = CFsmExtVec {
+                v: ptr::null_mut(),
+                n: 0,
+                max: 0,
+            };
+            if let Err(e) = collect_held(rel, root, &mut held) {
+                if !held.v.is_null() {
+                    sift_r3_pfree(held.v);
+                }
+                return Err(e);
             }
-            return Err(e);
+            let slice = if held.n == 0 {
+                &[]
+            } else {
+                core::slice::from_raw_parts(held.v, held.n)
+            };
+            let ext_slice = core::slice::from_raw_parts(ext, n as usize);
+            let held_ranges: Vec<ExtentRange> = slice
+                .iter()
+                .filter_map(|h| ExtentRange::new(BlockNo::new(h.start), h.nblocks).ok())
+                .collect();
+            let check_ranges: Vec<ExtentRange> = ext_slice
+                .iter()
+                .filter_map(|e| ExtentRange::new(BlockNo::new(e.start), e.nblocks).ok())
+                .collect();
+            let check_res = release_guard_check_unheld(&check_ranges, &held_ranges);
+            if !held.v.is_null() {
+                sift_r3_pfree(held.v);
+            }
+            check_res?;
         }
-        let slice = if held.n == 0 {
-            &[]
-        } else {
-            // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-            unsafe { core::slice::from_raw_parts(held.v, held.n) }
-        };
-        // SAFETY: caller guarantees `ext` has `n` readable entries.
-        let ext_slice = unsafe { core::slice::from_raw_parts(ext, n as usize) };
-        let held_ranges: Vec<ExtentRange> = slice
-            .iter()
-            .filter_map(|h| ExtentRange::new(BlockNo::new(h.start), h.nblocks).ok())
-            .collect();
-        let check_ranges: Vec<ExtentRange> = ext_slice
-            .iter()
-            .filter_map(|e| ExtentRange::new(BlockNo::new(e.start), e.nblocks).ok())
-            .collect();
-        let check_res = release_guard_check_unheld(&check_ranges, &held_ranges);
-        if !held.v.is_null() {
-            unsafe { sift_r3_pfree(held.v) };
-        }
-        check_res?;
+        Ok(())
     }
-    Ok(())
 }
 
 /// Direct C-ABI export replacing `sift_fsm_release_quiet`.
@@ -186,18 +186,18 @@ pub unsafe extern "C" fn sift_uncommitted_guard_init(
     g: *mut CSiftUncommittedGuard,
     rel: *mut HostRel,
 ) {
-    // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-    unsafe { ptr::write_bytes(g, 0, 1) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let guard = unsafe { &mut *g };
-    guard.rel = rel;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    guard.cx = unsafe { sift_r3_current_mcxt() };
-    guard.ext = guard.ext_inline.as_mut_ptr();
-    guard.cap_ext = SIFT_UNCOMMITTED_EXT_INLINE as c_int;
-    guard.parts = guard.part_inline.as_mut_ptr();
-    guard.cap_parts = SIFT_UNCOMMITTED_PART_INLINE as c_int;
-    guard.armed = true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        ptr::write_bytes(g, 0, 1);
+        let guard = &mut *g;
+        guard.rel = rel;
+        guard.cx = sift_r3_current_mcxt();
+        guard.ext = guard.ext_inline.as_mut_ptr();
+        guard.cap_ext = SIFT_UNCOMMITTED_EXT_INLINE as c_int;
+        guard.parts = guard.part_inline.as_mut_ptr();
+        guard.cap_parts = SIFT_UNCOMMITTED_PART_INLINE as c_int;
+        guard.armed = true;
+    }
 }
 
 unsafe fn reserve_inline_or_heap<T>(
@@ -208,29 +208,29 @@ unsafe fn reserve_inline_or_heap<T>(
     cap: &mut c_int,
     add: c_int,
 ) -> Result<(), SiftError> {
-    if cur + add <= *cap {
-        return Ok(());
-    }
-    let ncap = (*cap * 2).max(cur + add);
-    let bytes = (ncap as usize) * size_of::<T>();
-    let nv: *mut T = if ptr::eq(*slot, inline_ptr) {
-        // SAFETY: allocates heap copy in `cx`.
-        let p: *mut T = unsafe { try_alloc(cx, bytes, false, false)?.cast() };
-        if cur > 0 {
-            // SAFETY: non-overlapping copy from inline buffer to fresh heap buffer.
-            unsafe { ptr::copy_nonoverlapping(*slot, p, cur as usize) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if cur + add <= *cap {
+            return Ok(());
         }
-        p
-    } else {
-        // SAFETY: grows existing heap allocation.
-        unsafe { try_realloc((*slot).cast(), bytes, false)?.cast() }
-    };
-    *slot = nv;
-    *cap = ncap;
-    Ok(())
+        let ncap = (*cap * 2).max(cur + add);
+        let bytes = (ncap as usize) * size_of::<T>();
+        let nv: *mut T = if ptr::eq(*slot, inline_ptr) {
+            let p: *mut T = try_alloc(cx, bytes, false, false)?.cast();
+            if cur > 0 {
+                ptr::copy_nonoverlapping(*slot, p, cur as usize);
+            }
+            p
+        } else {
+            try_realloc((*slot).cast(), bytes, false)?.cast()
+        };
+        *slot = nv;
+        *cap = ncap;
+        Ok(())
+    }
 }
 
-unsafe fn reserve_extents(g: &mut CSiftUncommittedGuard, n: c_int) -> Result<(), SiftError> {
+fn reserve_extents(g: &mut CSiftUncommittedGuard, n: c_int) -> Result<(), SiftError> {
     // SAFETY: grows `g.ext` inside `g.cx`.
     unsafe {
         reserve_inline_or_heap(
@@ -244,7 +244,7 @@ unsafe fn reserve_extents(g: &mut CSiftUncommittedGuard, n: c_int) -> Result<(),
     }
 }
 
-unsafe fn reserve_parts(g: &mut CSiftUncommittedGuard, n: c_int) -> Result<(), SiftError> {
+fn reserve_parts(g: &mut CSiftUncommittedGuard, n: c_int) -> Result<(), SiftError> {
     // SAFETY: grows `g.parts` inside `g.cx`.
     unsafe {
         reserve_inline_or_heap(
@@ -267,26 +267,25 @@ pub unsafe fn sift_rs_uncommitted_guard_alloc_meta(
     rel: *mut HostRel,
     out_blk: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    if !g.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { reserve_extents(&mut *g, 1)? };
-    }
-    let blk = alloc_meta_page_top_inner(rel)?;
-    if !g.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let guard = unsafe { &mut *g };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !g.is_null() {
+            reserve_extents(&mut *g, 1)?;
+        }
+        let blk = alloc_meta_page_top_inner(rel)?;
+        if !g.is_null() {
+            let guard = &mut *g;
+
             *guard.ext.add(guard.next as usize) = CSiftExtent {
                 start: blk,
                 nblocks: 1,
             };
+
+            guard.next += 1;
         }
-        guard.next += 1;
+        *out_blk = blk;
+        Ok(())
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out_blk = blk };
-    Ok(())
 }
 
 unsafe fn track_extents_inner(
@@ -294,24 +293,24 @@ unsafe fn track_extents_inner(
     ext: *const CSiftExtent,
     n: c_int,
 ) -> Result<(), SiftError> {
-    if g.is_null() || ext.is_null() || n <= 0 {
-        return Ok(());
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let guard = unsafe { &mut *g };
-    if !guard.armed {
-        return Ok(());
-    }
-    guard.may_orphan = true;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { reserve_extents(guard, n)? };
-    guard.may_orphan = false;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if g.is_null() || ext.is_null() || n <= 0 {
+            return Ok(());
+        }
+        let guard = &mut *g;
+        if !guard.armed {
+            return Ok(());
+        }
+        guard.may_orphan = true;
+        reserve_extents(guard, n)?;
+        guard.may_orphan = false;
+
         ptr::copy_nonoverlapping(ext, guard.ext.add(guard.next as usize), n as usize);
+
+        guard.next += n;
+        Ok(())
     }
-    guard.next += n;
-    Ok(())
 }
 
 /// # Safety

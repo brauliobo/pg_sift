@@ -18,20 +18,19 @@ use crate::shred::{
 #[inline(never)]
 #[target_feature(enable = "avx2")]
 unsafe fn find_sse2_avx2(nd: *const SiftLikeNeedle, hay: *const u8, hlen: usize) -> i64 {
-    use core::arch::x86_64::{
-        __m128i, _mm_and_si128, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_or_si128,
-        _mm_set1_epi8,
-    };
-
-    // SAFETY: caller guarantees valid `nd` and `hay[..hlen]`.
-    let n = unsafe { &*nd };
-    let m = n.len as usize;
-    if hlen < m + 15 {
-        // SAFETY: forwards valid `nd`, `hay`, `hlen`.
-        return unsafe { sift_like_find_scalar(nd, hay, hlen) };
-    }
-    // SAFETY: `hlen >= m + 15` so both 16-byte loads lie in `hay[..hlen]`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        use core::arch::x86_64::{
+            __m128i, _mm_and_si128, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8,
+            _mm_or_si128, _mm_set1_epi8,
+        };
+
+        let n = &*nd;
+        let m = n.len as usize;
+        if hlen < m + 15 {
+            return sift_like_find_scalar(nd, hay, hlen);
+        }
+
         let vf = _mm_set1_epi8(n.first as i8);
         let vl = _mm_set1_epi8(n.last as i8);
         let of = _mm_set1_epi8(n.first_or as i8);
@@ -64,49 +63,49 @@ pub unsafe extern "C" fn sift_like_find_avx2(
     hay: *const u8,
     hlen: usize,
 ) -> i64 {
-    use core::arch::x86_64::{
-        __m256i, _mm256_and_si256, _mm256_cmpeq_epi8, _mm256_loadu_si256, _mm256_movemask_epi8,
-        _mm256_or_si256, _mm256_set1_epi8,
-    };
-
-    // SAFETY: caller guarantees valid `nd` and `hay[..hlen]`.
-    let FindPreflight::Search(n) = (unsafe { like_find_preflight(nd, hay, hlen) }) else {
-        // SAFETY: re-run preflight fast-path return value.
-        return match unsafe { like_find_preflight(nd, hay, hlen) } {
-            FindPreflight::Done(r) => r,
-            FindPreflight::Search(_) => -1,
-        };
-    };
-    let m = n.len as usize;
-    let (mut i, mut spent) = (0usize, 0usize);
-    // SAFETY: AVX2 enabled; loop condition guarantees both 32-byte loads lie in `hay[..hlen]`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let (vf, vl) = (
-            _mm256_set1_epi8(n.first as i8),
-            _mm256_set1_epi8(n.last as i8),
-        );
-        let (of, ol) = (
-            _mm256_set1_epi8(n.first_or as i8),
-            _mm256_set1_epi8(n.last_or as i8),
-        );
-        while i + m - 1 + 32 <= hlen {
-            let a = _mm256_loadu_si256(hay.add(i).cast::<__m256i>());
-            let b = _mm256_loadu_si256(hay.add(i + m - 1).cast::<__m256i>());
-            let mut mask = _mm256_movemask_epi8(_mm256_and_si256(
-                _mm256_cmpeq_epi8(_mm256_or_si256(a, of), vf),
-                _mm256_cmpeq_epi8(_mm256_or_si256(b, ol), vl),
-            )) as u32;
-            while mask != 0 {
-                let p = mask.trailing_zeros() as usize;
-                if let Some(res) = verify_or_fallback(nd, hay, hlen, i, i + p, m, &mut spent) {
-                    return res;
+        use core::arch::x86_64::{
+            __m256i, _mm256_and_si256, _mm256_cmpeq_epi8, _mm256_loadu_si256, _mm256_movemask_epi8,
+            _mm256_or_si256, _mm256_set1_epi8,
+        };
+
+        let FindPreflight::Search(n) = like_find_preflight(nd, hay, hlen) else {
+            return match like_find_preflight(nd, hay, hlen) {
+                FindPreflight::Done(r) => r,
+                FindPreflight::Search(_) => -1,
+            };
+        };
+        let m = n.len as usize;
+        let (mut i, mut spent) = (0usize, 0usize);
+        {
+            let (vf, vl) = (
+                _mm256_set1_epi8(n.first as i8),
+                _mm256_set1_epi8(n.last as i8),
+            );
+            let (of, ol) = (
+                _mm256_set1_epi8(n.first_or as i8),
+                _mm256_set1_epi8(n.last_or as i8),
+            );
+            while i + m - 1 + 32 <= hlen {
+                let a = _mm256_loadu_si256(hay.add(i).cast::<__m256i>());
+                let b = _mm256_loadu_si256(hay.add(i + m - 1).cast::<__m256i>());
+                let mut mask = _mm256_movemask_epi8(_mm256_and_si256(
+                    _mm256_cmpeq_epi8(_mm256_or_si256(a, of), vf),
+                    _mm256_cmpeq_epi8(_mm256_or_si256(b, ol), vl),
+                )) as u32;
+                while mask != 0 {
+                    let p = mask.trailing_zeros() as usize;
+                    if let Some(res) = verify_or_fallback(nd, hay, hlen, i, i + p, m, &mut spent) {
+                        return res;
+                    }
+                    mask &= mask - 1;
                 }
-                mask &= mask - 1;
+                i += 32;
             }
-            i += 32;
+            let r = find_sse2_avx2(nd, hay.add(i), hlen - i);
+            if r < 0 { -1 } else { i as i64 + r }
         }
-        let r = find_sse2_avx2(nd, hay.add(i), hlen - i);
-        if r < 0 { -1 } else { i as i64 + r }
     }
 }
 

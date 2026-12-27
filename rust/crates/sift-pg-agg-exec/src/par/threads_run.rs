@@ -161,7 +161,7 @@ pub unsafe fn sift_agg_par_wanted(sp: *const CSiftAggSpec) -> bool {
 /* ---- SiftParOps callbacks for SiftAggParScan ---- */
 
 #[inline]
-unsafe fn scan_kind(p: &CSiftAggParScan) -> &'static CParKind {
+fn scan_kind(p: &CSiftAggParScan) -> &'static CParKind {
     // SAFETY: `p->sh.kind` points to a static `CParKind`.
     unsafe { &*p.sh.kind.cast::<CParKind>() }
 }
@@ -417,7 +417,7 @@ pub unsafe extern "C" fn sift_agg_par_window(p: *mut CSiftAggParScan) -> *mut c_
     unsafe { (*p).win }
 }
 
-unsafe fn run_replay_from(p: &mut CSiftAggParScan, first: u32) -> Result<(), SiftError> {
+fn run_replay_from(p: &mut CSiftAggParScan, first: u32) -> Result<(), SiftError> {
     // SAFETY: replays handed-over granules from `first..items`.
     unsafe {
         let items = sift_pin_win_items(p.win);
@@ -584,7 +584,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
 
 /* ---- 2. par_kind_group ---- */
 
-unsafe fn grp_agg_words(a: &CSiftAggCall) -> i32 {
+fn grp_agg_words(a: &CSiftAggCall) -> i32 {
     // SAFETY: reads `a` and `sift_agg_exact_float`.
     {
         sift_rs_par_grp_agg_words(

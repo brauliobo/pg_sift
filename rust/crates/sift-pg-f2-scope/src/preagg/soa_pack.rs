@@ -293,19 +293,19 @@ pub unsafe extern "C" fn sift_preagg_cube_nulls(
     n: u32,
     out: *mut SiftPreaggGranNulls,
 ) {
-    if cd.is_null() || out.is_null() || n == 0 {
-        return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if cd.is_null() || out.is_null() || n == 0 {
+            return;
+        }
+        let (c_cd, out_s) = (&*cd, slice::from_raw_parts_mut(out, 1));
+        let first = [0u32, n];
+        cube_nulls_into(c_cd, 1, &first, cells.cast::<u8>(), out_s);
     }
-    // SAFETY: `cd` is valid per caller contract.
-    // SAFETY: `out` is valid and writable per caller contract.
-    let (c_cd, out_s) = unsafe { (&*cd, slice::from_raw_parts_mut(out, 1)) };
-    let first = [0u32, n];
-    // SAFETY: `cells` covers `n` cells per caller contract.
-    unsafe { cube_nulls_into(c_cd, 1, &first, cells.cast::<u8>(), out_s) };
 }
 
 /// Packs all granules of a cube using compact (v5..v7) row encoding.
-unsafe fn compact_cube_pack(
+fn compact_cube_pack(
     c_cd: &SiftPreaggCubeDesc,
     ng: usize,
     first: &[u32],
@@ -313,28 +313,28 @@ unsafe fn compact_cube_pack(
     wdir: &mut [u32],
     packed: &mut SiftPartBuf,
 ) {
-    let r_cd = c_cd.to_rust();
-    let csize = c_cd.cell_size() as usize;
-    let mut tmp = Vec::new();
-    for g in 0..ng {
-        wdir[g] = packed.len as u32;
-        let start = first[g] as usize;
-        let n = first[g + 1].saturating_sub(first[g]) as usize;
-        if n > 0 && !cells.data.is_null() {
-            // SAFETY: `start * csize` lies within `cells.data`.
-            let ptr = unsafe { cells.data.add(start * csize) };
-            // SAFETY: caller guarantees `cells` holds `n` valid AoS cells.
-            if let Some(rcells) = unsafe { decode_c_aos_cells(c_cd, &r_cd, ptr, n) } {
-                tmp.clear();
-                pack_granule(&r_cd, &rcells, &mut tmp);
-                if !tmp.is_empty() {
-                    // SAFETY: `packed` is a valid `SiftPartBuf`.
-                    let _ = unsafe { part_buf_append(packed, &tmp) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r_cd = c_cd.to_rust();
+        let csize = c_cd.cell_size() as usize;
+        let mut tmp = Vec::new();
+        for g in 0..ng {
+            wdir[g] = packed.len as u32;
+            let start = first[g] as usize;
+            let n = first[g + 1].saturating_sub(first[g]) as usize;
+            if n > 0 && !cells.data.is_null() {
+                let ptr = cells.data.add(start * csize);
+                if let Some(rcells) = decode_c_aos_cells(c_cd, &r_cd, ptr, n) {
+                    tmp.clear();
+                    pack_granule(&r_cd, &rcells, &mut tmp);
+                    if !tmp.is_empty() {
+                        let _ = part_buf_append(packed, &tmp);
+                    }
                 }
             }
         }
+        wdir[ng] = packed.len as u32;
     }
-    wdir[ng] = packed.len as u32;
 }
 
 /// Assembles a complete PAG2 section from already-packed per-cube buffers, freeing `packed`, `wdir`, and `nulls`.
@@ -508,8 +508,7 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
         out.extend_from_slice(dbytes);
     }
 
-    // SAFETY: active PG memory context.
-    let dst = unsafe { host_alloc_copy(&out) };
+    let dst = host_alloc_copy(&out);
     if !len.is_null() {
         // SAFETY: caller guarantees `len` is writable.
         unsafe { *len = out.len() as u64 };
@@ -679,8 +678,7 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
                     slice::from_raw_parts_mut(wdir[k], ng_u + 1),
                 )
             };
-            // SAFETY: `kcells_ptr` is valid.
-            unsafe { compact_cube_pack(&cd[k], ng_u, kf, kcells_ptr, wd, &mut packed[k]) };
+            compact_cube_pack(&cd[k], ng_u, kf, kcells_ptr, wd, &mut packed[k]);
         }
         if elided {
             // SAFETY: `elided_cells` was allocated by `sift_preagg_rollup_elide`.

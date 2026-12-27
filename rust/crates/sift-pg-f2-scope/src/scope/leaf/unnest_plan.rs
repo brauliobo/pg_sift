@@ -140,7 +140,7 @@ pub(crate) unsafe fn u_pg_mcxt_ctx(cx: *mut HostMemCtx, op: c_int) -> *mut HostM
     }
 }
 
-pub(crate) unsafe fn u_pg_globals(wm_kb: &mut u64, hm_bytes: &mut u64, exact_f: &mut bool) {
+pub(crate) fn u_pg_globals(wm_kb: &mut u64, hm_bytes: &mut u64, exact_f: &mut bool) {
     let a = unsafe { leaf::primitives_pg::Catalog230::default().query() };
     *wm_kb = a.index0 as u64;
     *hm_bytes = a.value2;
@@ -232,7 +232,7 @@ pub(crate) unsafe fn u_pg_pdel_lookup(
     st
 }
 
-pub(crate) unsafe fn u_pg_phase_visit(which: c_int) {
+pub(crate) fn u_pg_phase_visit(which: c_int) {
     if (0..5).contains(&which) {
         let _a = unsafe { leaf::primitives_pg::LeafAPhaseVisit::new(60 + which).query() };
     }

@@ -91,53 +91,53 @@ pub(crate) unsafe fn sift_rs_f2b_sum_part_runs_rows(
     cb_arg: *mut c_void,
     rows_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `slots` spans `n`.
-    let list: Vec<PartRunSlot> = unsafe { opt_slice(slots, n as usize) }
-        .iter()
-        .map(|s| PartRunSlot {
-            slot_idx: s.slot_idx,
-            part_gen: s.part_gen,
-            phys_first: s.phys_first,
-            ng: s.ng,
-        })
-        .collect();
-    let first_err: RefCell<Option<sift_host::SiftError>> = RefCell::new(None);
-    let total = sum_part_runs_rows(
-        &list,
-        |slot_idx| {
-            if first_err.borrow().is_some() {
-                return (0, 0);
-            }
-            let (mut ng, mut rows) = (0u32, 0u64);
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: `shape_cb` uses `SIFT_HOST_TRY`.
-            let st = unsafe { shape_cb(cb_arg, slot_idx, &mut ng, &mut rows, &mut eb) };
-            if let Err(e) = super::status_to_err(st, &eb) {
-                *first_err.borrow_mut() = Some(e);
-                return (0, 0);
-            }
-            (ng, rows)
-        },
-        |slot_idx, g| {
-            if first_err.borrow().is_some() {
-                return 0;
-            }
-            let mut rows = 0u64;
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: `gran_cb` uses `SIFT_HOST_TRY`.
-            let st = unsafe { gran_cb(cb_arg, slot_idx, g, &mut rows, &mut eb) };
-            if let Err(e) = super::status_to_err(st, &eb) {
-                *first_err.borrow_mut() = Some(e);
-                return 0;
-            }
-            rows
-        },
-    );
-    if let Some(e) = first_err.into_inner() {
-        return Err(e);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let list: Vec<PartRunSlot> = opt_slice(slots, n as usize)
+            .iter()
+            .map(|s| PartRunSlot {
+                slot_idx: s.slot_idx,
+                part_gen: s.part_gen,
+                phys_first: s.phys_first,
+                ng: s.ng,
+            })
+            .collect();
+        let first_err: RefCell<Option<sift_host::SiftError>> = RefCell::new(None);
+        let total = sum_part_runs_rows(
+            &list,
+            |slot_idx| {
+                if first_err.borrow().is_some() {
+                    return (0, 0);
+                }
+                let (mut ng, mut rows) = (0u32, 0u64);
+                let mut eb = SiftErrBuf::zeroed();
+                let st = shape_cb(cb_arg, slot_idx, &mut ng, &mut rows, &mut eb);
+                if let Err(e) = super::status_to_err(st, &eb) {
+                    *first_err.borrow_mut() = Some(e);
+                    return (0, 0);
+                }
+                (ng, rows)
+            },
+            |slot_idx, g| {
+                if first_err.borrow().is_some() {
+                    return 0;
+                }
+                let mut rows = 0u64;
+                let mut eb = SiftErrBuf::zeroed();
+                let st = gran_cb(cb_arg, slot_idx, g, &mut rows, &mut eb);
+                if let Err(e) = super::status_to_err(st, &eb) {
+                    *first_err.borrow_mut() = Some(e);
+                    return 0;
+                }
+                rows
+            },
+        );
+        if let Some(e) = first_err.into_inner() {
+            return Err(e);
+        }
+        *rows_out = total;
+        Ok(())
     }
-    *rows_out = total;
-    Ok(())
 }
 
 /// Computes page progress increment for granule `g` of `ng` (`sift_f2s_granule_done`).

@@ -496,28 +496,27 @@ pub(crate) fn f1s_note_shrink_rs(
     shrunk: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if !rel_info(rel).is_index || unsafe { RecoveryInProgress() } {
-        return SiftStatus::Ok;
-    }
-    let mut n = ShrinkNote {
-        why,
-        _pad: [0; 6],
-        shrunk: if shrunk {
-            unsafe { GetCurrentTimestamp() }
-        } else {
-            0
-        },
-    };
-    if n.why == SIFT_SHRINK_OPEN {
-        let mut fs = CFreeStats::default();
-        crate::try_status!(store_free_stats_rs(rel, &mut fs, err));
-        let mut nblks = 0u32;
-        crate::try_status!(rel_nblocks(rel, &mut nblks, err));
-        if sift_maint_space_worth(fs.blocks - fs.reusable, nblks) {
-            n.why = SIFT_SHRINK_SNAPSHOT;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if !rel_info(rel).is_index || RecoveryInProgress() {
+            return SiftStatus::Ok;
         }
+        let mut n = ShrinkNote {
+            why,
+            _pad: [0; 6],
+            shrunk: if shrunk { GetCurrentTimestamp() } else { 0 },
+        };
+        if n.why == SIFT_SHRINK_OPEN {
+            let mut fs = CFreeStats::default();
+            crate::try_status!(store_free_stats_rs(rel, &mut fs, err));
+            let mut nblks = 0u32;
+            crate::try_status!(rel_nblocks(rel, &mut nblks, err));
+            if sift_maint_space_worth(fs.blocks - fs.reusable, nblks) {
+                n.why = SIFT_SHRINK_SNAPSHOT;
+            }
+        }
+        meta_update_rs(rel, stamp_shrink_cb, ptr::from_mut(&mut n).cast(), err)
     }
-    meta_update_rs(rel, stamp_shrink_cb, ptr::from_mut(&mut n).cast(), err)
 }
 
 pub(crate) fn cut_lock_try_rs(

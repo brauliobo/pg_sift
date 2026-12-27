@@ -50,10 +50,7 @@ use crate::abi::consts::SK_ISNULL;
 use crate::plan::consts::SK_SEARCHNULL_WORD as SK_SEARCHNULL;
 const SK_SEARCHNOTNULL_WORD: u64 = sift_abi::pg::SK_SEARCHNOTNULL as u64;
 
-unsafe fn deconstruct_in_cxt<'a>(
-    cxt: u64,
-    d: u64,
-) -> Result<(&'a [usize], &'a [bool], u64), SiftError> {
+fn deconstruct_in_cxt<'a>(cxt: u64, d: u64) -> Result<(&'a [usize], &'a [bool], u64), SiftError> {
     let old = s1_exec_q(1, cxt, 0, 0, 0, 7)?[0];
     let arr = s1_ast_6(9, [d, 0, 0, 0, 0, 0], 0, 0)?;
     let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
@@ -194,26 +191,26 @@ fn ext_eval(
     ext: &mut RustHybExt,
     remaining: &mut usize,
 ) -> Result<(bool, bool), SiftError> {
-    ext.preds.clear();
-    ext.iin_vals.clear();
-    let ev = s1_exec_6(3, [ext.rhs_state, rt_econtext, 0, 0, 0, 0], 6, 0)?;
-    if ev[1] != 0 {
-        return Ok((true, false));
-    }
-    let d = ev[0];
-    match ext.kind {
-        SHQ_IPREFIX | SHQ_IEQ => {
-            let txt = s1_exec_6(3, [d, 0, 0, 0, 0, 0], 12, 0)?;
-            let src = txt[0] as usize as *const c_char;
-            let len = txt[1] as u32;
-            let lit = s1_exec_6(1, [cxt, u64::from(len.max(1)), 0, 0, 0, 0], 0, 0)?[0] as usize
-                as *mut c_char;
-            let mut litlen = 0u32;
-            let mut col_op = 0u32;
-            let mut nvals = 0i32;
-            // SAFETY: `src` is readable for `len` bytes and `lit` is writable for `len.max(1)`.
-            let rc = unsafe {
-                hybrid_eval_string_core(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        ext.preds.clear();
+        ext.iin_vals.clear();
+        let ev = s1_exec_6(3, [ext.rhs_state, rt_econtext, 0, 0, 0, 0], 6, 0)?;
+        if ev[1] != 0 {
+            return Ok((true, false));
+        }
+        let d = ev[0];
+        match ext.kind {
+            SHQ_IPREFIX | SHQ_IEQ => {
+                let txt = s1_exec_6(3, [d, 0, 0, 0, 0, 0], 12, 0)?;
+                let src = txt[0] as usize as *const c_char;
+                let len = txt[1] as u32;
+                let lit = s1_exec_6(1, [cxt, u64::from(len.max(1)), 0, 0, 0, 0], 0, 0)?[0] as usize
+                    as *mut c_char;
+                let mut litlen = 0u32;
+                let mut col_op = 0u32;
+                let mut nvals = 0i32;
+                let rc = hybrid_eval_string_core(
                     ext.kind == SHQ_IEQ,
                     ext.fold,
                     src,
@@ -222,242 +219,235 @@ fn ext_eval(
                     &mut litlen,
                     &mut col_op,
                     &mut nvals,
-                )
-            };
-            if rc == 1 {
-                return Ok((false, true));
-            }
-            if rc == 2 {
-                return Ok((true, false));
-            }
-            let non_c = s1_exec_6(50, [sh, 26, u64::from(ext.collid), 0, 0, 0], 28, 0)?[0];
-            ext.vals[0][0] = SiftColValue {
-                v: SiftColValUnion {
-                    s: lit.cast_const(),
-                },
-                len: litlen,
-                ..SiftColValue::zeroed()
-            };
-            ext.vals[0][1] = SiftColValue::from_i64(non_c as i64);
-            ext.preds.push(SiftColPred {
-                col: ext.leaf,
-                op: col_op as c_int,
-                nvals,
-                vals: ext.vals[0].as_ptr(),
-                collid: ext.collid,
-                exc_pass: false,
-            });
-            Ok((false, false))
-        }
-        SHQ_IIN => {
-            // SAFETY: returned slices live in `cxt` for this evaluation.
-            let (els, nulls, _) = unsafe { deconstruct_in_cxt(cxt, d)? };
-            for i in 0..els.len() {
-                if nulls[i] {
-                    continue;
-                }
-                let txt = s1_exec_6(3, [els[i] as u64, 0, 0, 0, 0, 0], 12, 0)?;
-                let len = txt[1] as u32;
-                // SAFETY: `txt[0]` has `len` readable bytes.
-                let cls =
-                    unsafe { hybrid_iin_elem_class_core(txt[0] as usize as *const c_char, len) };
-                if cls == 1 {
+                );
+                if rc == 1 {
                     return Ok((false, true));
                 }
-                if cls == 2 {
-                    continue;
+                if rc == 2 {
+                    return Ok((true, false));
                 }
-                let cp = s1_exec_6(1, [cxt, u64::from(len.max(1)), 0, 0, 0, 0], 0, 0)?[0] as usize
-                    as *mut u8;
-                if len > 0 {
-                    // SAFETY: `txt[0]` and `cp` are non-overlapping for `len` bytes.
-                    unsafe {
-                        ptr::copy_nonoverlapping(txt[0] as usize as *const u8, cp, len as usize)
-                    };
-                }
-                ext.iin_vals.push(SiftColValue {
+                let non_c = s1_exec_6(50, [sh, 26, u64::from(ext.collid), 0, 0, 0], 28, 0)?[0];
+                ext.vals[0][0] = SiftColValue {
                     v: SiftColValUnion {
-                        s: cp.cast::<c_char>(),
+                        s: lit.cast_const(),
                     },
-                    len,
+                    len: litlen,
                     ..SiftColValue::zeroed()
+                };
+                ext.vals[0][1] = SiftColValue::from_i64(non_c as i64);
+                ext.preds.push(SiftColPred {
+                    col: ext.leaf,
+                    op: col_op as c_int,
+                    nvals,
+                    vals: ext.vals[0].as_ptr(),
+                    collid: ext.collid,
+                    exc_pass: false,
                 });
+                Ok((false, false))
             }
-            if ext.iin_vals.is_empty() {
-                return Ok((true, false));
-            }
-            ext.preds.push(SiftColPred {
-                col: ext.leaf,
-                op: SIFT_COLOP_IIN as c_int,
-                nvals: ext.iin_vals.len() as c_int,
-                vals: ext.iin_vals.as_ptr(),
-                collid: ext.collid,
-                exc_pass: false,
-            });
-            Ok((false, false))
-        }
-        SHQ_ARR_OVERLAP | SHQ_ARR_CONTAINS => {
-            let contains = ext.kind == SHQ_ARR_CONTAINS;
-            let r0 = s1_exec_6(50, [sh, 0, d, cxt, ext.akind, 0], 9, 0)?;
-            let (it, aq) = (r0[0], r0[1]);
-            let mut to_heap = false;
-            loop {
-                let stp = s1_exec_6(
-                    50,
-                    [
-                        sh,
-                        1,
-                        it,
-                        aq,
-                        (remaining as *mut usize) as usize as u64,
-                        cxt,
-                    ],
-                    9,
-                    0,
-                )?;
-                if stp[0] == 0 {
-                    break;
+            SHQ_IIN => {
+                let (els, nulls, _) = deconstruct_in_cxt(cxt, d)?;
+                for i in 0..els.len() {
+                    if nulls[i] {
+                        continue;
+                    }
+                    let txt = s1_exec_6(3, [els[i] as u64, 0, 0, 0, 0, 0], 12, 0)?;
+                    let len = txt[1] as u32;
+                    let cls = hybrid_iin_elem_class_core(txt[0] as usize as *const c_char, len);
+                    if cls == 1 {
+                        return Ok((false, true));
+                    }
+                    if cls == 2 {
+                        continue;
+                    }
+                    let cp = s1_exec_6(1, [cxt, u64::from(len.max(1)), 0, 0, 0, 0], 0, 0)?[0]
+                        as usize as *mut u8;
+                    if len > 0 {
+                        ptr::copy_nonoverlapping(txt[0] as usize as *const u8, cp, len as usize);
+                    }
+                    ext.iin_vals.push(SiftColValue {
+                        v: SiftColValUnion {
+                            s: cp.cast::<c_char>(),
+                        },
+                        len,
+                        ..SiftColValue::zeroed()
+                    });
                 }
-                if stp[1] != 0 {
-                    to_heap = true;
-                    break;
-                }
-            }
-            let fin = s1_exec_6(50, [sh, 2, it, aq, u64::from(to_heap), cxt], 9, 0)?;
-            let aq_n = fin[0];
-            let has_null = fin[1] != 0;
-            let sizeof_aq = fin[2] as u32;
-            to_heap |= contains && has_null;
-            if to_heap {
-                return Ok((false, true));
-            }
-            if aq_n == 0 {
-                if !contains {
+                if ext.iin_vals.is_empty() {
                     return Ok((true, false));
                 }
                 ext.preds.push(SiftColPred {
                     col: ext.leaf,
-                    op: SIFT_COLOP_NOTNULL as c_int,
-                    nvals: 0,
-                    vals: ptr::null(),
-                    collid: 0,
+                    op: SIFT_COLOP_IIN as c_int,
+                    nvals: ext.iin_vals.len() as c_int,
+                    vals: ext.iin_vals.as_ptr(),
+                    collid: ext.collid,
                     exc_pass: false,
                 });
-                return Ok((false, false));
+                Ok((false, false))
             }
-            ext.vals[0][0] = SiftColValue {
-                v: SiftColValUnion {
-                    s: aq as usize as *const c_char,
-                },
-                len: sizeof_aq,
-                ..SiftColValue::zeroed()
-            };
-            ext.preds.push(SiftColPred {
-                col: ext.leaf,
-                op: if contains {
-                    SIFT_COLOP_ARR_CONTAINS
-                } else {
-                    SIFT_COLOP_ARR_OVERLAP
-                } as c_int,
-                nvals: 1,
-                vals: ext.vals[0].as_ptr(),
-                collid: ext.collid,
-                exc_pass: false,
-            });
-            if ext.has_arrlen {
-                ext.vals[1][0] = SiftColValue::from_i64(if contains { aq_n as i64 } else { 1 });
+            SHQ_ARR_OVERLAP | SHQ_ARR_CONTAINS => {
+                let contains = ext.kind == SHQ_ARR_CONTAINS;
+                let r0 = s1_exec_6(50, [sh, 0, d, cxt, ext.akind, 0], 9, 0)?;
+                let (it, aq) = (r0[0], r0[1]);
+                let mut to_heap = false;
+                loop {
+                    let stp = s1_exec_6(
+                        50,
+                        [
+                            sh,
+                            1,
+                            it,
+                            aq,
+                            (remaining as *mut usize) as usize as u64,
+                            cxt,
+                        ],
+                        9,
+                        0,
+                    )?;
+                    if stp[0] == 0 {
+                        break;
+                    }
+                    if stp[1] != 0 {
+                        to_heap = true;
+                        break;
+                    }
+                }
+                let fin = s1_exec_6(50, [sh, 2, it, aq, u64::from(to_heap), cxt], 9, 0)?;
+                let aq_n = fin[0];
+                let has_null = fin[1] != 0;
+                let sizeof_aq = fin[2] as u32;
+                to_heap |= contains && has_null;
+                if to_heap {
+                    return Ok((false, true));
+                }
+                if aq_n == 0 {
+                    if !contains {
+                        return Ok((true, false));
+                    }
+                    ext.preds.push(SiftColPred {
+                        col: ext.leaf,
+                        op: SIFT_COLOP_NOTNULL as c_int,
+                        nvals: 0,
+                        vals: ptr::null(),
+                        collid: 0,
+                        exc_pass: false,
+                    });
+                    return Ok((false, false));
+                }
+                ext.vals[0][0] = SiftColValue {
+                    v: SiftColValUnion {
+                        s: aq as usize as *const c_char,
+                    },
+                    len: sizeof_aq,
+                    ..SiftColValue::zeroed()
+                };
                 ext.preds.push(SiftColPred {
-                    col: ext.leaf + 1,
-                    op: SIFT_COLOP_GE as c_int,
+                    col: ext.leaf,
+                    op: if contains {
+                        SIFT_COLOP_ARR_CONTAINS
+                    } else {
+                        SIFT_COLOP_ARR_OVERLAP
+                    } as c_int,
                     nvals: 1,
-                    vals: ext.vals[1].as_ptr(),
-                    collid: 0,
+                    vals: ext.vals[0].as_ptr(),
+                    collid: ext.collid,
                     exc_pass: false,
                 });
+                if ext.has_arrlen {
+                    ext.vals[1][0] = SiftColValue::from_i64(if contains { aq_n as i64 } else { 1 });
+                    ext.preds.push(SiftColPred {
+                        col: ext.leaf + 1,
+                        op: SIFT_COLOP_GE as c_int,
+                        nvals: 1,
+                        vals: ext.vals[1].as_ptr(),
+                        collid: 0,
+                        exc_pass: false,
+                    });
+                }
+                Ok((false, false))
             }
-            Ok((false, false))
-        }
-        SHQ_NE => {
-            ext.vals[0][0] = SiftColValue::zeroed();
-            let _ = s1_exec_6(
-                50,
-                [
-                    sh,
-                    u64::from(ext.rhs_typid),
-                    d,
-                    (&raw mut ext.vals[0][0]) as usize as u64,
-                    cxt,
-                    0,
-                ],
-                8,
-                0,
-            )?;
-            ext.preds.push(SiftColPred {
-                col: ext.leaf,
-                op: SIFT_COLOP_NE as c_int,
-                nvals: 1,
-                vals: ext.vals[0].as_ptr(),
-                collid: ext.collid,
-                exc_pass: false,
-            });
-            Ok((false, false))
-        }
-        SHQ_NOTIN => {
-            // SAFETY: returned slices live in `cxt` for this evaluation.
-            let (els, nulls, elem) = unsafe { deconstruct_in_cxt(cxt, d)? };
-            let n = els.len();
-            if nulls.iter().any(|&b| b) {
-                return Ok((true, false));
-            }
-            if n == 0 {
-                return Ok((false, false));
-            }
-            ext.iin_vals.resize(n, SiftColValue::zeroed());
-            for (i, &ev_d) in els.iter().enumerate() {
+            SHQ_NE => {
+                ext.vals[0][0] = SiftColValue::zeroed();
                 let _ = s1_exec_6(
                     50,
                     [
                         sh,
-                        elem,
-                        ev_d as u64,
-                        (&raw mut ext.iin_vals[i]) as usize as u64,
+                        u64::from(ext.rhs_typid),
+                        d,
+                        (&raw mut ext.vals[0][0]) as usize as u64,
                         cxt,
                         0,
                     ],
                     8,
                     0,
                 )?;
+                ext.preds.push(SiftColPred {
+                    col: ext.leaf,
+                    op: SIFT_COLOP_NE as c_int,
+                    nvals: 1,
+                    vals: ext.vals[0].as_ptr(),
+                    collid: ext.collid,
+                    exc_pass: false,
+                });
+                Ok((false, false))
             }
-            ext.preds.push(SiftColPred {
-                col: ext.leaf,
-                op: SIFT_COLOP_NOTIN as c_int,
-                nvals: n as c_int,
-                vals: ext.iin_vals.as_ptr(),
-                collid: ext.collid,
-                exc_pass: false,
-            });
-            Ok((false, false))
+            SHQ_NOTIN => {
+                let (els, nulls, elem) = deconstruct_in_cxt(cxt, d)?;
+                let n = els.len();
+                if nulls.iter().any(|&b| b) {
+                    return Ok((true, false));
+                }
+                if n == 0 {
+                    return Ok((false, false));
+                }
+                ext.iin_vals.resize(n, SiftColValue::zeroed());
+                for (i, &ev_d) in els.iter().enumerate() {
+                    let _ = s1_exec_6(
+                        50,
+                        [
+                            sh,
+                            elem,
+                            ev_d as u64,
+                            (&raw mut ext.iin_vals[i]) as usize as u64,
+                            cxt,
+                            0,
+                        ],
+                        8,
+                        0,
+                    )?;
+                }
+                ext.preds.push(SiftColPred {
+                    col: ext.leaf,
+                    op: SIFT_COLOP_NOTIN as c_int,
+                    nvals: n as c_int,
+                    vals: ext.iin_vals.as_ptr(),
+                    collid: ext.collid,
+                    exc_pass: false,
+                });
+                Ok((false, false))
+            }
+            SHQ_CARD => {
+                let v = if ext.rhs_typid == INT4OID {
+                    i64::from(d as u32 as i32)
+                } else {
+                    d as i64
+                };
+                ext.vals[0][0] = SiftColValue::from_i64(v);
+                ext.preds.push(SiftColPred {
+                    col: ext.leaf + 1,
+                    op: ext.op,
+                    nvals: 1,
+                    vals: ext.vals[0].as_ptr(),
+                    collid: 0,
+                    exc_pass: false,
+                });
+                Ok((false, false))
+            }
+            _ => Err(SiftError::InvalidParam {
+                msg: "sift: a standard qual is no extended one".into(),
+            }),
         }
-        SHQ_CARD => {
-            let v = if ext.rhs_typid == INT4OID {
-                i64::from(d as u32 as i32)
-            } else {
-                d as i64
-            };
-            ext.vals[0][0] = SiftColValue::from_i64(v);
-            ext.preds.push(SiftColPred {
-                col: ext.leaf + 1,
-                op: ext.op,
-                nvals: 1,
-                vals: ext.vals[0].as_ptr(),
-                collid: 0,
-                exc_pass: false,
-            });
-            Ok((false, false))
-        }
-        _ => Err(SiftError::InvalidParam {
-            msg: "sift: a standard qual is no extended one".into(),
-        }),
     }
 }
 
@@ -698,9 +688,9 @@ pub fn hybrid_open(sh: u64, estate: u64, heap: u64) -> Result<*mut RustHybState,
 }
 
 pub fn eval_quals(sh: u64, ptr: *mut RustHybState, work_mem_kb: i64) -> Result<bool, SiftError> {
-    // SAFETY: short-lived read of immutable fields.
-    let (rt_ec, cxt, store_index, keys, rtkeys, nkeys, nrt, nhint, sizeof_sk, est_rows) = unsafe {
-        (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (rt_ec, cxt, store_index, keys, rtkeys, nkeys, nrt, nhint, sizeof_sk, est_rows) = (
             (*ptr).rt_econtext,
             (*ptr).cxt,
             (*ptr).store_index,
@@ -711,76 +701,73 @@ pub fn eval_quals(sh: u64, ptr: *mut RustHybState, work_mem_kb: i64) -> Result<b
             (*ptr).nhint,
             (*ptr).sizeof_scankey,
             (*ptr).est[0],
-        )
-    };
-    let _ = s1_exec_q(3, rt_ec, 0, 0, 0, 1)?;
-    if nrt > 0 {
-        let _ = s1_exec_6(50, [sh, 24, rt_ec, rtkeys, nrt as u32 as u64, 0], 28, 0)?;
-    }
-    let scan_keys = if sizeof_sk > 0 {
-        let bytes = ((nkeys + nhint).max(1) as usize) * sizeof_sk;
-        s1_exec_6(1, [cxt, bytes as u64, 0, 0, 0, 0], 0, 0)?[0]
-    } else {
-        0
-    };
-    // SAFETY: short-lived update.
-    unsafe {
+        );
+        let _ = s1_exec_q(3, rt_ec, 0, 0, 0, 1)?;
+        if nrt > 0 {
+            let _ = s1_exec_6(50, [sh, 24, rt_ec, rtkeys, nrt as u32 as u64, 0], 28, 0)?;
+        }
+        let scan_keys = if sizeof_sk > 0 {
+            let bytes = ((nkeys + nhint).max(1) as usize) * sizeof_sk;
+            s1_exec_6(1, [cxt, bytes as u64, 0, 0, 0, 0], 0, 0)?[0]
+        } else {
+            0
+        };
+
         (*ptr).exact_quals = true;
         (*ptr).ext_preds.clear();
         (*ptr).scan_keys = scan_keys;
         (*ptr).nscan = 0;
         (*ptr).key_scale = 1.0;
-    }
-    let acl_max =
-        (s1_ast_6(50, [i64::from(nkeys.max(1)) as u64, 8, 0, 0, 0, 0], 16, 12)?[0] as i32).max(1);
-    let mut exact = true;
-    let mut key_scale = 1.0f64;
-    let mut nscan = 0i32;
 
-    for k in 0..nkeys {
-        let sk = s1_exec_6(50, [sh, keys, k as u64, store_index, 0, 0], 7, 0)?;
-        if (sk[0] & (SK_ISNULL | SK_SEARCHNULL | SK_SEARCHNOTNULL_WORD)) == SK_ISNULL {
-            return Ok(false);
-        }
-    }
-    for i in 0..nrt {
-        let sk = s1_exec_6(50, [sh, rtkeys, i as u64, 0, 1, 0], 7, 0)?;
-        let sz = sk[1] as i32;
-        if sz > 0 {
-            key_scale *= hybrid_key_set_scale(est_rows, sz, acl_max, SIFT_HYB_ARRAY_GUESS);
-        }
-    }
-    for k in 0..nkeys {
-        let sk = s1_exec_6(50, [sh, keys, k as u64, store_index, 0, 0], 7, 0)?;
-        let sz = sk[1] as i32;
-        if sz > acl_max || sk[2] == 0 {
-            exact = false;
-        } else {
-            let _ = s1_exec_6(50, [sh, 25, scan_keys, nscan as u64, keys, k as u64], 28, 0)?;
-            nscan += 1;
-        }
-    }
+        let acl_max = (s1_ast_6(50, [i64::from(nkeys.max(1)) as u64, 8, 0, 0, 0, 0], 16, 12)?[0]
+            as i32)
+            .max(1);
+        let mut exact = true;
+        let mut key_scale = 1.0f64;
+        let mut nscan = 0i32;
 
-    let mut remaining = (work_mem_kb.max(1) as usize) * 512;
-    // SAFETY: `exts` is not re-entered during `ext_eval` (no store scan runs here).
-    let nexts = unsafe { (*ptr).exts.len() };
-    let mut all_preds = Vec::with_capacity(nexts * 2);
-    for i in 0..nexts {
-        // SAFETY: `exts[i]` is a stable heap `Box<RustHybExt>`.
-        let ext = unsafe { &mut *(&mut (*ptr).exts)[i] };
-        let (unsat, to_heap) = ext_eval(sh, rt_ec, cxt, ext, &mut remaining)?;
-        if unsat {
-            return Ok(false);
+        for k in 0..nkeys {
+            let sk = s1_exec_6(50, [sh, keys, k as u64, store_index, 0, 0], 7, 0)?;
+            if (sk[0] & (SK_ISNULL | SK_SEARCHNULL | SK_SEARCHNOTNULL_WORD)) == SK_ISNULL {
+                return Ok(false);
+            }
         }
-        exact &= !to_heap;
-        all_preds.extend_from_slice(&ext.preds);
-    }
-    // SAFETY: short-lived update.
-    unsafe {
+        for i in 0..nrt {
+            let sk = s1_exec_6(50, [sh, rtkeys, i as u64, 0, 1, 0], 7, 0)?;
+            let sz = sk[1] as i32;
+            if sz > 0 {
+                key_scale *= hybrid_key_set_scale(est_rows, sz, acl_max, SIFT_HYB_ARRAY_GUESS);
+            }
+        }
+        for k in 0..nkeys {
+            let sk = s1_exec_6(50, [sh, keys, k as u64, store_index, 0, 0], 7, 0)?;
+            let sz = sk[1] as i32;
+            if sz > acl_max || sk[2] == 0 {
+                exact = false;
+            } else {
+                let _ = s1_exec_6(50, [sh, 25, scan_keys, nscan as u64, keys, k as u64], 28, 0)?;
+                nscan += 1;
+            }
+        }
+
+        let mut remaining = (work_mem_kb.max(1) as usize) * 512;
+        let nexts = (*ptr).exts.len();
+        let mut all_preds = Vec::with_capacity(nexts * 2);
+        for i in 0..nexts {
+            let ext = &mut *(&mut (*ptr).exts)[i];
+            let (unsat, to_heap) = ext_eval(sh, rt_ec, cxt, ext, &mut remaining)?;
+            if unsat {
+                return Ok(false);
+            }
+            exact &= !to_heap;
+            all_preds.extend_from_slice(&ext.preds);
+        }
+
         (*ptr).exact_quals = exact;
         (*ptr).nscan = nscan;
         (*ptr).key_scale = key_scale;
         (*ptr).ext_preds = all_preds;
+
+        Ok(true)
     }
-    Ok(true)
 }

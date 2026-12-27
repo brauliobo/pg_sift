@@ -112,7 +112,7 @@ impl WinPlan {
     }
 }
 
-unsafe fn run_condition(p: &mut WinPlan) -> Result<bool, SiftError> {
+fn run_condition(p: &mut WinPlan) -> Result<bool, SiftError> {
     p.topk_func = -1;
     p.bound = ptr::null_mut();
     let nf = list_len(p.funcs);
@@ -161,7 +161,7 @@ unsafe fn run_condition(p: &mut WinPlan) -> Result<bool, SiftError> {
     Ok(true)
 }
 
-unsafe fn private_of(p: &WinPlan) -> Result<*mut c_void, SiftError> {
+fn private_of(p: &WinPlan) -> Result<*mut c_void, SiftError> {
     // SAFETY: packs `WinPlan` fields into PG `List` matching `PRIV_*` layout.
     unsafe {
         let rf = node_fields(17, p.rel)?;
@@ -248,7 +248,7 @@ unsafe fn vars_of_tlist(tlist: *const PgList) -> Result<*mut c_void, SiftError> 
     Ok(vars.cast())
 }
 
-unsafe fn planned_keep(p: &WinPlan, spec: &CSiftAggWindowSpec) -> u64 {
+fn planned_keep(p: &WinPlan, spec: &CSiftAggWindowSpec) -> u64 {
     let len = list_len(p.bound);
     let mut i = 0;
     while i < len {

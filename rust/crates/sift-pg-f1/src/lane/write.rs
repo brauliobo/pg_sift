@@ -176,115 +176,108 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
     tail_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    loop {
-        crate::try_status!(check_interrupts(err));
-        let mut snap = ptr::null_mut();
-        crate::try_status!(dir_read_rs(index, true, ptr::null(), &mut snap, err));
-        // SAFETY: `snap` is valid.
-        let (nsegs, meta_hash, has_layout) = unsafe {
-            let s = &*snap;
-            let mh = u32::from_ne_bytes(
-                s.meta[SIFT_META_OFF_ANALYZER_HASH..SIFT_META_OFF_ANALYZER_HASH + 4]
-                    .try_into()
-                    .unwrap_or([0; 4]),
-            );
-            (s.nsegs, mh, segs_have_layout(s.segs_slice()))
-        };
-        if has_layout && meta_hash != hash {
-            // SAFETY: `snap` is valid.
-            unsafe { sift_dir_free(snap) };
-            let rname = rel_name_string(index);
-            // SAFETY: `what` is a valid C string.
-            let what_s = unsafe { CStr::from_ptr(what) }.to_string_lossy();
-            return raise_ereport(
-                PG_ELEVEL_ERROR,
-                PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE,
-                &format!("index \"{rname}\" was built with other {what_s}"),
-                None,
-                Some("Use REINDEX to apply the new options."),
-                err,
-            );
-        }
-        if let Some(act) = find_kind(snap, SiftSegKind::WbufOpen as u8) {
-            let mut hdr = CSiftWbufHeaderData::default();
-            let st = lane_read_header_rs(index, &act, &mut hdr, err);
-            // SAFETY: `snap` is valid.
-            unsafe { sift_dir_free(snap) };
-            if !st.is_ok() {
-                return st;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        loop {
+            crate::try_status!(check_interrupts(err));
+            let mut snap = ptr::null_mut();
+            crate::try_status!(dir_read_rs(index, true, ptr::null(), &mut snap, err));
+            let (nsegs, meta_hash, has_layout) = {
+                let s = &*snap;
+                let mh = u32::from_ne_bytes(
+                    s.meta[SIFT_META_OFF_ANALYZER_HASH..SIFT_META_OFF_ANALYZER_HASH + 4]
+                        .try_into()
+                        .unwrap_or([0; 4]),
+                );
+                (s.nsegs, mh, segs_have_layout(s.segs_slice()))
+            };
+            if has_layout && meta_hash != hash {
+                sift_dir_free(snap);
+                let rname = rel_name_string(index);
+                let what_s = CStr::from_ptr(what).to_string_lossy();
+                return raise_ereport(
+                    PG_ELEVEL_ERROR,
+                    PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE,
+                    &format!("index \"{rname}\" was built with other {what_s}"),
+                    None,
+                    Some("Use REINDEX to apply the new options."),
+                    err,
+                );
             }
-            // SAFETY: caller provides valid output pointers and `SIFT_LANES`-element `tail_out`.
-            unsafe {
+            if let Some(act) = find_kind(snap, SiftSegKind::WbufOpen as u8) {
+                let mut hdr = CSiftWbufHeaderData::default();
+                let st = lane_read_header_rs(index, &act, &mut hdr, err);
+                sift_dir_free(snap);
+                sift_pg_base::try_status!(st);
+
                 *gen_out = act.generation;
                 *hdr_blk_out = act.header_blk;
                 *seg_format_out = u16::from(act.format);
                 for l in 0..SIFT_LANES {
                     *tail_out.add(l) = hdr.lanes[l].tail;
                 }
-            }
-            return SiftStatus::Ok;
-        }
-        // SAFETY: `snap` is valid.
-        unsafe { sift_dir_free(snap) };
 
-        let mut s2 = ptr::null_mut();
-        crate::try_status!(lock_active_read_dir(index, &mut s2, err));
-        let mut room = true;
-        if find_kind(s2, SiftSegKind::WbufOpen as u8).is_none() {
-            // SAFETY: `s2` is valid.
-            let n2 = unsafe { (*s2).nsegs };
-            let cap2 = unsafe { crate::store::store::sift_dir_cap((*s2).meta.as_ptr().cast()) };
-            room = n2 < cap2;
-            if room {
-                let mut a = LaneSwapArg {
-                    sealed: 0,
-                    fresh: CSiftSegEntry::default(),
-                    hash,
-                };
-                crate::try_status!(publish_wbuf_swap(
-                    index,
-                    s2,
-                    hdrsize,
-                    format,
-                    flags,
-                    open_first_cb,
-                    &mut a,
-                    err,
-                ));
+                return SiftStatus::Ok;
             }
-        }
-        unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
-        // SAFETY: `s2` is valid.
-        unsafe { sift_dir_free(s2) };
-        if !room {
-            let mut ma = pg_leaf!(StoreCallback; n0: 6, p0: make_room.cast_mut(), p1: index);
-            crate::try_status!(unsafe { ma.call(err) });
-            if !ma.b0 {
-                let mut s3 = ptr::null_mut();
-                crate::try_status!(dir_read_rs(index, true, ptr::null(), &mut s3, err));
-                let why = last_failure_str(s3);
-                // SAFETY: `s3` is valid.
-                let n3 = unsafe { (*s3).nsegs };
-                unsafe { sift_dir_free(s3) };
-                let rname = rel_name_string(index);
-                let msg = format!("sift index \"{rname}\" has {n3} segments that cannot be merged");
-                let det = match why {
+            sift_dir_free(snap);
+
+            let mut s2 = ptr::null_mut();
+            crate::try_status!(lock_active_read_dir(index, &mut s2, err));
+            let mut room = true;
+            if find_kind(s2, SiftSegKind::WbufOpen as u8).is_none() {
+                let n2 = (*s2).nsegs;
+                let cap2 = crate::store::store::sift_dir_cap((*s2).meta.as_ptr().cast());
+                room = n2 < cap2;
+                if room {
+                    let mut a = LaneSwapArg {
+                        sealed: 0,
+                        fresh: CSiftSegEntry::default(),
+                        hash,
+                    };
+                    crate::try_status!(publish_wbuf_swap(
+                        index,
+                        s2,
+                        hdrsize,
+                        format,
+                        flags,
+                        open_first_cb,
+                        &mut a,
+                        err,
+                    ));
+                }
+            }
+            unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
+            sift_dir_free(s2);
+            if !room {
+                let mut ma = pg_leaf!(StoreCallback; n0: 6, p0: make_room.cast_mut(), p1: index);
+                crate::try_status!(ma.call(err));
+                if !ma.b0 {
+                    let mut s3 = ptr::null_mut();
+                    crate::try_status!(dir_read_rs(index, true, ptr::null(), &mut s3, err));
+                    let why = last_failure_str(s3);
+                    let n3 = (*s3).nsegs;
+                    sift_dir_free(s3);
+                    let rname = rel_name_string(index);
+                    let msg =
+                        format!("sift index \"{rname}\" has {n3} segments that cannot be merged");
+                    let det = match why {
                     Some(w) => format!("The last maintenance step failed: {w}"),
                     None => {
                         "A merge only takes segments whose rows every running transaction can see."
                             .to_owned()
                     }
                 };
-                let hint = "End the long-running transactions, run VACUUM, then run sift.merge() on the index; sift.workers shows what the background did.";
-                let _ = nsegs;
-                return raise_ereport(
-                    PG_ELEVEL_ERROR,
-                    PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
-                    &msg,
-                    Some(&det),
-                    Some(hint),
-                    err,
-                );
+                    let hint = "End the long-running transactions, run VACUUM, then run sift.merge() on the index; sift.workers shows what the background did.";
+                    let _ = nsegs;
+                    return raise_ereport(
+                        PG_ELEVEL_ERROR,
+                        PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+                        &msg,
+                        Some(&det),
+                        Some(hint),
+                        err,
+                    );
+                }
             }
         }
     }
@@ -320,95 +313,87 @@ pub(crate) unsafe fn lane_lock_tail_rs(
     buf_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut qa = InspectLimits::default();
-    unsafe { qa.read() };
-    let nl = nlanes.max(1) as usize;
-    let start = (qa.n1 as usize) % nl;
-    for i in 0..=nl {
-        let l = (start + i) % nl;
-        // SAFETY: `l < nl`, within caller's `tail` array.
-        let blk = unsafe { *tail.add(l) };
-        let (mut buf, mut page) = match crate::store::host::read_buf_mode(index, blk, 0, 0, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        let mut cond = false;
-        loop {
-            if nl == 1 || i == nl {
-                let st = lock_buf_op(buf, PG_BUF_EXCL, &mut cond, err);
-                if !st.is_ok() {
-                    // SAFETY: `buf` is pinned.
-                    unsafe { crate::store::host::ReleaseBuffer(buf) };
-                    return st;
-                }
-            } else {
-                let st = lock_buf_op(buf, PG_BUF_COND, &mut cond, err);
-                if !st.is_ok() {
-                    // SAFETY: `buf` is pinned.
-                    unsafe { crate::store::host::ReleaseBuffer(buf) };
-                    return st;
-                }
-                if !cond {
-                    // SAFETY: `buf` is pinned.
-                    unsafe { crate::store::host::ReleaseBuffer(buf) };
-                    buf = INVALID_BUFFER;
-                    break;
-                }
-            }
-            let p = buf_page_info(buf).page;
-            // SAFETY: `buf` is locked and pinned.
-            let nx_cur = unsafe { (*lane_head_ptr(p)).next };
-            if !open_tail_page(buf, generation) || nx_cur == INVALID_BLOCK_NUMBER {
-                break;
-            }
-            // SAFETY: `buf` is exclusively locked.
-            unsafe { crate::store::host::LockBuffer(buf, 0) };
-            let mut steps = 0u32;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut qa = InspectLimits::default();
+        qa.read();
+        let nl = nlanes.max(1) as usize;
+        let start = (qa.n1 as usize) % nl;
+        for i in 0..=nl {
+            let l = (start + i) % nl;
+            let blk = *tail.add(l);
+            let (mut buf, mut page) = match crate::store::host::read_buf_mode(index, blk, 0, 0, err)
+            {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+            let mut cond = false;
             loop {
-                let st = lane_step_rs(index, generation, &mut steps, err);
-                if !st.is_ok() {
-                    // SAFETY: `buf` is pinned.
-                    unsafe { crate::store::host::ReleaseBuffer(buf) };
-                    return st;
-                }
-                let st = lock_buf_op(buf, PG_BUF_SHARE, &mut cond, err);
-                if !st.is_ok() {
-                    // SAFETY: `buf` is pinned.
-                    unsafe { crate::store::host::ReleaseBuffer(buf) };
-                    return st;
-                }
-                let nx = if open_tail_page(buf, generation) {
-                    // SAFETY: `buf` is share-locked.
-                    unsafe { (*lane_head_ptr(buf_page_info(buf).page)).next }
+                if nl == 1 || i == nl {
+                    let st = lock_buf_op(buf, PG_BUF_EXCL, &mut cond, err);
+                    if !st.is_ok() {
+                        crate::store::host::ReleaseBuffer(buf);
+                        return st;
+                    }
                 } else {
-                    INVALID_BLOCK_NUMBER
-                };
-                // SAFETY: `buf` is share-locked.
-                unsafe { crate::store::host::LockBuffer(buf, 0) };
-                if nx == INVALID_BLOCK_NUMBER {
+                    let st = lock_buf_op(buf, PG_BUF_COND, &mut cond, err);
+                    if !st.is_ok() {
+                        crate::store::host::ReleaseBuffer(buf);
+                        return st;
+                    }
+                    if !cond {
+                        crate::store::host::ReleaseBuffer(buf);
+                        buf = INVALID_BUFFER;
+                        break;
+                    }
+                }
+                let p = buf_page_info(buf).page;
+                let nx_cur = (*lane_head_ptr(p)).next;
+                if !open_tail_page(buf, generation) || nx_cur == INVALID_BLOCK_NUMBER {
                     break;
                 }
-                crate::try_status!(read_buf_op(
-                    index, nx, 4, buf, 0, &mut buf, &mut page, &mut cond, err
-                ));
+                crate::store::host::LockBuffer(buf, 0);
+                let mut steps = 0u32;
+                loop {
+                    let st = lane_step_rs(index, generation, &mut steps, err);
+                    if !st.is_ok() {
+                        crate::store::host::ReleaseBuffer(buf);
+                        return st;
+                    }
+                    let st = lock_buf_op(buf, PG_BUF_SHARE, &mut cond, err);
+                    if !st.is_ok() {
+                        crate::store::host::ReleaseBuffer(buf);
+                        return st;
+                    }
+                    let nx = if open_tail_page(buf, generation) {
+                        (*lane_head_ptr(buf_page_info(buf).page)).next
+                    } else {
+                        INVALID_BLOCK_NUMBER
+                    };
+                    crate::store::host::LockBuffer(buf, 0);
+                    if nx == INVALID_BLOCK_NUMBER {
+                        break;
+                    }
+                    crate::try_status!(read_buf_op(
+                        index, nx, 4, buf, 0, &mut buf, &mut page, &mut cond, err
+                    ));
+                }
             }
-        }
-        if buf == INVALID_BUFFER {
-            continue;
-        }
-        if !open_tail_page(buf, generation) {
-            // SAFETY: `buf` is locked and pinned.
-            unsafe { UnlockReleaseBuffer(buf) };
-            *buf_out = INVALID_BUFFER;
+            if buf == INVALID_BUFFER {
+                continue;
+            }
+            if !open_tail_page(buf, generation) {
+                UnlockReleaseBuffer(buf);
+                *buf_out = INVALID_BUFFER;
+                return SiftStatus::Ok;
+            }
+            *lane_out = l as i32;
+            *buf_out = buf;
             return SiftStatus::Ok;
         }
-        // SAFETY: `lane_out` is writable.
-        unsafe { *lane_out = l as i32 };
-        *buf_out = buf;
-        return SiftStatus::Ok;
+        *buf_out = INVALID_BUFFER;
+        SiftStatus::Ok
     }
-    *buf_out = INVALID_BUFFER;
-    SiftStatus::Ok
 }
 
 unsafe fn alloc_lane_page_and_hdr(
@@ -511,116 +496,109 @@ pub(crate) unsafe fn lane_link_rs(
     nb_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (nb, hb, counted) =
-        match unsafe { alloc_lane_page_and_hdr(index, generation, hdr_blk, true, err) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (nb, hb, counted) = match alloc_lane_page_and_hdr(index, generation, hdr_blk, true, err)
+        {
             Ok(v) => v,
             Err(st) => return st,
         };
-    let mut xs = CSiftXlog::default();
-    let st = xlog_start(index, &mut xs, err);
-    if !st.is_ok() {
-        unsafe {
+        let mut xs = CSiftXlog::default();
+        let st = xlog_start(index, &mut xs, err);
+        if !st.is_ok() {
             if counted {
                 UnlockReleaseBuffer(hb);
             } else {
                 crate::store::host::ReleaseBuffer(hb);
             }
             UnlockReleaseBuffer(nb);
+
+            return st;
         }
-        return st;
-    }
-    let mut cp = ptr::null_mut();
-    let mut np = ptr::null_mut();
-    let st = xlog_register(&mut xs, cur, 0, &mut cp, err);
-    let st = if st.is_ok() {
-        xlog_register(&mut xs, nb, 0, &mut np, err)
-    } else {
-        st
-    };
-    if !st.is_ok() {
-        unsafe {
+        let mut cp = ptr::null_mut();
+        let mut np = ptr::null_mut();
+        let st = xlog_register(&mut xs, cur, 0, &mut cp, err);
+        let st = if st.is_ok() {
+            xlog_register(&mut xs, nb, 0, &mut np, err)
+        } else {
+            st
+        };
+        if !st.is_ok() {
             if counted {
                 UnlockReleaseBuffer(hb);
             } else {
                 crate::store::host::ReleaseBuffer(hb);
             }
             UnlockReleaseBuffer(nb);
+
+            return st;
         }
-        return st;
-    }
-    let nb_blk = buf_page_info(nb).blk;
-    let cur_blk = buf_page_info(cur).blk;
-    // SAFETY: `cp` and `np` are valid registered page copies.
-    unsafe {
+        let nb_blk = buf_page_info(nb).blk;
+        let cur_blk = buf_page_info(cur).blk;
+
         (*lane_head_ptr(cp)).next = nb_blk;
         sift_lane_init_page(np, hdrsize);
-    }
-    if !fill.is_null() {
-        let mut fa = pg_leaf!(StoreCallback; n0: 7, p0: fill.cast_mut(), p1: cp, p2: np, p3: arg);
-        let st = unsafe { fa.call(err) };
-        if !st.is_ok() {
-            unsafe {
+
+        if !fill.is_null() {
+            let mut fa =
+                pg_leaf!(StoreCallback; n0: 7, p0: fill.cast_mut(), p1: cp, p2: np, p3: arg);
+            let st = fa.call(err);
+            if !st.is_ok() {
                 if counted {
                     UnlockReleaseBuffer(hb);
                 } else {
                     crate::store::host::ReleaseBuffer(hb);
                 }
                 UnlockReleaseBuffer(nb);
+
+                return st;
             }
-            return st;
         }
-    }
-    let mut cr = false;
-    if counted {
-        let mut hwp = ptr::null_mut();
-        let st = xlog_register(&mut xs, hb, 0, &mut hwp, err);
-        if !st.is_ok() {
-            unsafe {
+        let mut cr = false;
+        if counted {
+            let mut hwp = ptr::null_mut();
+            let st = xlog_register(&mut xs, hb, 0, &mut hwp, err);
+            if !st.is_ok() {
                 UnlockReleaseBuffer(hb);
                 UnlockReleaseBuffer(nb);
+
+                return st;
             }
-            return st;
-        }
-        // SAFETY: `hwp` is a registered WBUFHEADER working copy.
-        let tail_blk = unsafe { (*lane_hdr_ptr(hwp)).lanes[lane as usize].tail };
-        let mut last = INVALID_BLOCK_NUMBER;
-        let mut cnt = 0u32;
-        let st = links_to_rs(
-            index, generation, tail_blk, cur_blk, &mut last, &mut cnt, err,
-        );
-        if !st.is_ok() {
-            unsafe {
+            let tail_blk = (*lane_hdr_ptr(hwp)).lanes[lane as usize].tail;
+            let mut last = INVALID_BLOCK_NUMBER;
+            let mut cnt = 0u32;
+            let st = links_to_rs(
+                index, generation, tail_blk, cur_blk, &mut last, &mut cnt, err,
+            );
+            if !st.is_ok() {
                 UnlockReleaseBuffer(hb);
                 UnlockReleaseBuffer(nb);
+
+                return st;
             }
-            return st;
-        }
-        // SAFETY: `hwp` is a registered WBUFHEADER working copy.
-        unsafe {
+
             let hd = &mut *lane_hdr_ptr(hwp);
             hd.lanes[lane as usize].npages += cnt + 1;
             hd.lanes[lane as usize].tail = nb_blk;
             cr = sift_lane_npages(hd) >= limit;
         }
-    }
-    let st = xlog_finish(&mut xs, err);
-    unsafe {
+        let st = xlog_finish(&mut xs, err);
+
         if counted {
             UnlockReleaseBuffer(hb);
         } else {
             crate::store::host::ReleaseBuffer(hb);
         }
         UnlockReleaseBuffer(cur);
+
+        if !st.is_ok() {
+            UnlockReleaseBuffer(nb);
+            return st;
+        }
+        *crossed = cr;
+        *nb_out = nb;
+        SiftStatus::Ok
     }
-    if !st.is_ok() {
-        // SAFETY: `nb` is released on error.
-        unsafe { UnlockReleaseBuffer(nb) };
-        return st;
-    }
-    // SAFETY: `crossed` is writable.
-    unsafe { *crossed = cr };
-    *nb_out = nb;
-    SiftStatus::Ok
 }
 
 /* ---- Direct C-ABI exports (via `pg_rs_call`) ---- */

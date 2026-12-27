@@ -111,25 +111,25 @@ impl FuncMeta {
 /// # Safety
 /// `fn_raw` must be a valid `SiftWinFuncSpec *`.
 pub unsafe fn sift_par_win_func_ok(fn_raw: *const c_void) -> bool {
-    // SAFETY: reads `SiftWinFuncSpec`.
-    let fm = unsafe { FuncMeta::load(fn_raw.cast(), 0) };
-    let flt = fm.arg_type == SVEC_F64;
-    if fm.rows_frame
-        && (fm.kind == SWIN_MIN || fm.kind == SWIN_MAX)
-        && fm.frame_start != SIFT_WIN_FRAME_UNBOUNDED
-        && (fm.frame_end - fm.frame_start) > 256
-    {
-        return false;
-    }
-    match fm.kind {
-        SWIN_ROW_NUMBER | SWIN_RANK | SWIN_DENSE_RANK | SWIN_COUNT_STAR => true,
-        SWIN_LAG | SWIN_LEAD => {
-            // SAFETY: reads `win_offset` limit.
-            let lim =
-                unsafe { sift_host_limit_get(c"win_offset".as_ptr(), SIFT_WIN_MAX_OFFSET) } as u32;
-            fm.offset <= lim && (flt || fm.arg_type == SVEC_I32 || fm.arg_type == SVEC_I64)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let fm = FuncMeta::load(fn_raw.cast(), 0);
+        let flt = fm.arg_type == SVEC_F64;
+        if fm.rows_frame
+            && (fm.kind == SWIN_MIN || fm.kind == SWIN_MAX)
+            && fm.frame_start != SIFT_WIN_FRAME_UNBOUNDED
+            && (fm.frame_end - fm.frame_start) > 256
+        {
+            return false;
         }
-        _ => flt || fm.arg_type == SVEC_I32 || fm.arg_type == SVEC_I64,
+        match fm.kind {
+            SWIN_ROW_NUMBER | SWIN_RANK | SWIN_DENSE_RANK | SWIN_COUNT_STAR => true,
+            SWIN_LAG | SWIN_LEAD => {
+                let lim = sift_host_limit_get(c"win_offset".as_ptr(), SIFT_WIN_MAX_OFFSET) as u32;
+                fm.offset <= lim && (flt || fm.arg_type == SVEC_I32 || fm.arg_type == SVEC_I64)
+            }
+            _ => flt || fm.arg_type == SVEC_I32 || fm.arg_type == SVEC_I64,
+        }
     }
 }
 
@@ -183,18 +183,17 @@ impl Part<'_> {
     }
 
     unsafe fn insertion_sort(&self, v: *mut u32, n: usize) {
-        for i in 1..n {
-            // SAFETY: `v` covers `n`.
-            let x = unsafe { *v.add(i) };
-            let mut j = i;
-            // SAFETY: compares adjacent elements within `v[0..n]`.
-            while j > 0 && unsafe { self.row_cmp(*v.add(j - 1) as usize, x as usize) } > 0 {
-                // SAFETY: shifts element right.
-                unsafe { *v.add(j) = *v.add(j - 1) };
-                j -= 1;
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            for i in 1..n {
+                let x = *v.add(i);
+                let mut j = i;
+                while j > 0 && self.row_cmp(*v.add(j - 1) as usize, x as usize) > 0 {
+                    *v.add(j) = *v.add(j - 1);
+                    j -= 1;
+                }
+                *v.add(j) = x;
             }
-            // SAFETY: writes `x` into sorted position.
-            unsafe { *v.add(j) = x };
         }
     }
 
@@ -234,59 +233,54 @@ impl Part<'_> {
     }
 
     unsafe fn sort_rows(&self, v: *mut u32, tmp: *mut u32, n: usize) {
-        let mut i = 0usize;
-        while i < n {
-            // SAFETY: sorts run of at most `RUN_LEN`.
-            unsafe { self.insertion_sort(v.add(i), RUN_LEN.min(n - i)) };
-            i += RUN_LEN;
-        }
-        let mut from = v;
-        let mut to = tmp;
-        let mut width = RUN_LEN;
-        while width < n {
-            let mut lo = 0usize;
-            while lo < n {
-                // SAFETY: merges adjacent runs.
-                unsafe { self.merge(from, to, lo, (lo + width).min(n), (lo + 2 * width).min(n)) };
-                lo += 2 * width;
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let mut i = 0usize;
+            while i < n {
+                self.insertion_sort(v.add(i), RUN_LEN.min(n - i));
+                i += RUN_LEN;
             }
-            core::mem::swap(&mut from, &mut to);
-            width *= 2;
-        }
-        if from != v {
-            // SAFETY: copies final sorted permutation back into `v`.
-            unsafe { ptr::copy_nonoverlapping(from, v, n) };
+            let mut from = v;
+            let mut to = tmp;
+            let mut width = RUN_LEN;
+            while width < n {
+                let mut lo = 0usize;
+                while lo < n {
+                    self.merge(from, to, lo, (lo + width).min(n), (lo + 2 * width).min(n));
+                    lo += 2 * width;
+                }
+                core::mem::swap(&mut from, &mut to);
+                width *= 2;
+            }
+            if from != v {
+                ptr::copy_nonoverlapping(from, v, n);
+            }
         }
     }
 
     unsafe fn order_partition(&self) {
-        for i in self.lo..self.hi {
-            // SAFETY: `perm` covers `lo..hi`.
-            unsafe { *self.it.perm.add(i) = i as u32 };
-        }
-        let mut sorted = true;
-        if self.sp.n_ord > 0 {
-            for i in (self.lo + 1)..self.hi {
-                // SAFETY: checks if already sorted.
-                if unsafe { self.row_cmp(i - 1, i) } > 0 {
-                    sorted = false;
-                    break;
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            for i in self.lo..self.hi {
+                *self.it.perm.add(i) = i as u32;
+            }
+            let mut sorted = true;
+            if self.sp.n_ord > 0 {
+                for i in (self.lo + 1)..self.hi {
+                    if self.row_cmp(i - 1, i) > 0 {
+                        sorted = false;
+                        break;
+                    }
                 }
             }
-        }
-        if !sorted {
-            // SAFETY: sorts partition slice `[lo..hi)`.
-            unsafe {
+            if !sorted {
                 self.sort_rows(
                     self.it.perm.add(self.lo),
                     self.it.tmp.add(self.lo),
                     self.hi - self.lo,
                 );
             }
-        }
-        for o in self.lo..self.hi {
-            // SAFETY: writes `otag[o] = tag[perm[o]]`.
-            unsafe {
+            for o in self.lo..self.hi {
                 let r = *self.it.perm.add(o) as usize;
                 *self.it.otag.add(o) = *self.it.tag.add(r);
             }
@@ -294,23 +288,21 @@ impl Part<'_> {
     }
 
     unsafe fn mark_peers(&self) {
-        // SAFETY: `peer` covers `lo..hi`.
-        unsafe { *self.it.peer.add(self.lo) = 1 };
-        for o in (self.lo + 1)..self.hi {
-            let mut differs = 0u8;
-            // SAFETY: compares adjacent sorted rows across order keys.
-            let prev = unsafe { *self.it.perm.add(o - 1) } as usize;
-            // SAFETY: reads `perm[o]`.
-            let cur = unsafe { *self.it.perm.add(o) } as usize;
-            for k in 0..(self.sp.n_ord as usize) {
-                // SAFETY: compares key `k`.
-                if unsafe { self.key_cmp(k, prev, cur) } != 0 {
-                    differs = 1;
-                    break;
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            *self.it.peer.add(self.lo) = 1;
+            for o in (self.lo + 1)..self.hi {
+                let mut differs = 0u8;
+                let prev = (*self.it.perm.add(o - 1)) as usize;
+                let cur = (*self.it.perm.add(o)) as usize;
+                for k in 0..(self.sp.n_ord as usize) {
+                    if self.key_cmp(k, prev, cur) != 0 {
+                        differs = 1;
+                        break;
+                    }
                 }
+                *self.it.peer.add(o) = differs;
             }
-            // SAFETY: writes `peer[o]`.
-            unsafe { *self.it.peer.add(o) = differs };
         }
     }
 
@@ -326,21 +318,21 @@ impl Part<'_> {
 
     #[inline]
     unsafe fn put_arg(&self, o: usize, f: usize, fm: &FuncMeta, row: usize) {
-        // SAFETY: `arg_null[f]` and `arg[f]` cover `row`.
-        let is_null = unsafe { *(*self.it.arg_null.add(f)).add(row) } != 0;
-        let val = if is_null {
-            CSiftWinVal::default()
-        } else {
-            // SAFETY: reads `arg[f][row]`.
-            let x = unsafe { *(*self.it.arg.add(f)).add(row) };
-            if fm.arg_type == SVEC_F64 {
-                CSiftWinVal::from_f64(f64::from_bits(x as u64))
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let is_null = *(*self.it.arg_null.add(f)).add(row) != 0;
+            let val = if is_null {
+                CSiftWinVal::default()
             } else {
-                CSiftWinVal::from_i64(x)
-            }
-        };
-        // SAFETY: writes output.
-        unsafe { self.put(o, f, val, is_null) };
+                let x = *(*self.it.arg.add(f)).add(row);
+                if fm.arg_type == SVEC_F64 {
+                    CSiftWinVal::from_f64(f64::from_bits(x as u64))
+                } else {
+                    CSiftWinVal::from_i64(x)
+                }
+            };
+            self.put(o, f, val, is_null);
+        }
     }
 
     unsafe fn run_ranks(&self, f: usize, fm: &FuncMeta) {
@@ -457,10 +449,9 @@ impl Part<'_> {
         row: usize,
         err: *mut c_void,
     ) -> bool {
-        // SAFETY: folds row `row`.
-        if !unsafe { self.fold_row(f, fm, s, row) } {
-            // SAFETY: fills `SiftErr`.
-            unsafe {
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            if !self.fold_row(f, fm, s, row) {
                 sift_err_fill(
                     err.cast(),
                     SIFT_ERR_SERIAL,
@@ -468,10 +459,11 @@ impl Part<'_> {
                     0,
                     c"a float8 sum overflows: the backend raises it".as_ptr(),
                 );
+
+                return false;
             }
-            return false;
+            true
         }
-        true
     }
 
     unsafe fn snapshot_checked(
@@ -479,13 +471,12 @@ impl Part<'_> {
         s: &WinFold,
         err: *mut c_void,
     ) -> Option<(CSiftWinVal, bool)> {
-        let mut v = CSiftWinVal::default();
-        let mut ok = true;
-        // SAFETY: snapshots accumulator.
-        let have = unsafe { snapshot(fm, s, &mut v, &mut ok) };
-        if !ok {
-            // SAFETY: fills `SiftErr`.
-            unsafe {
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let mut v = CSiftWinVal::default();
+            let mut ok = true;
+            let have = snapshot(fm, s, &mut v, &mut ok);
+            if !ok {
                 sift_err_fill(
                     err.cast(),
                     SIFT_ERR_CORRUPT,
@@ -493,229 +484,207 @@ impl Part<'_> {
                     0,
                     c"the average of integers does not fit".as_ptr(),
                 );
+
+                return None;
             }
-            return None;
+            Some((v, have))
         }
-        Some((v, have))
     }
 
     unsafe fn run_framed(&self, f: usize, fm: &FuncMeta, err: *mut c_void) -> bool {
-        let mut s = WinFold::default();
-        let mut o = self.lo;
-        while o < self.hi {
-            let mut to = o + 1;
-            if fm.range_frame {
-                // SAFETY: scans peer group end.
-                while to < self.hi && unsafe { *self.it.peer.add(to) } == 0 {
-                    to += 1;
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let mut s = WinFold::default();
+            let mut o = self.lo;
+            while o < self.hi {
+                let mut to = o + 1;
+                if fm.range_frame {
+                    while to < self.hi && *self.it.peer.add(to) == 0 {
+                        to += 1;
+                    }
                 }
-            }
-            let end_fold = if fm.range_frame { to } else { o + 1 };
-            for r in o..end_fold {
-                // SAFETY: reads `perm[r]` and folds row.
-                let row = unsafe { *self.it.perm.add(r) } as usize;
-                // SAFETY: checks float8 sum overflow.
-                if !unsafe { self.fold_row_checked(f, fm, &mut s, row, err) } {
+                let end_fold = if fm.range_frame { to } else { o + 1 };
+                for r in o..end_fold {
+                    let row = (*self.it.perm.add(r)) as usize;
+                    if !self.fold_row_checked(f, fm, &mut s, row, err) {
+                        return false;
+                    }
+                }
+                let Some((v, have)) = Self::snapshot_checked(fm, &s, err) else {
                     return false;
+                };
+                for r in o..to {
+                    self.put(r, f, v, !have);
                 }
+                o = to;
             }
-            // SAFETY: snapshots accumulator.
-            let Some((v, have)) = (unsafe { Self::snapshot_checked(fm, &s, err) }) else {
-                return false;
-            };
-            for r in o..to {
-                // SAFETY: writes output.
-                unsafe { self.put(r, f, v, !have) };
-            }
-            o = to;
+            true
         }
-        true
     }
 
     unsafe fn run_framed_rows_bounded(&self, f: usize, fm: &FuncMeta, err: *mut c_void) -> bool {
-        let flt = fm.arg_type == SVEC_F64;
-        let plen = self.hi - self.lo;
-        let mut dq = [0usize; 512];
-        let mut dq_head = 0usize;
-        let mut dq_tail = 0usize;
-        let mut win_lo = 0usize;
-        let mut win_hi = 0usize;
-        let mut s = WinFold::default();
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let flt = fm.arg_type == SVEC_F64;
+            let plen = self.hi - self.lo;
+            let mut dq = [0usize; 512];
+            let mut dq_head = 0usize;
+            let mut dq_tail = 0usize;
+            let mut win_lo = 0usize;
+            let mut win_hi = 0usize;
+            let mut s = WinFold::default();
 
-        for i in 0..plen {
-            let mut s_lo = if fm.frame_start == SIFT_WIN_FRAME_UNBOUNDED {
-                0i64
-            } else {
-                (i as i64) + i64::from(fm.frame_start)
-            };
-            let mut s_hi = (i as i64) + i64::from(fm.frame_end);
-            if s_lo < 0 {
-                s_lo = 0;
-            }
-            if s_hi >= plen as i64 {
-                s_hi = (plen as i64) - 1;
-            }
-            if s_lo > s_hi {
-                if fm.kind == SWIN_COUNT_STAR || fm.kind == SWIN_COUNT {
-                    // SAFETY: writes 0 count.
-                    unsafe { self.put(self.lo + i, f, CSiftWinVal::from_i64(0), false) };
+            for i in 0..plen {
+                let mut s_lo = if fm.frame_start == SIFT_WIN_FRAME_UNBOUNDED {
+                    0i64
                 } else {
-                    // SAFETY: writes NULL.
-                    unsafe { self.put(self.lo + i, f, CSiftWinVal::default(), true) };
+                    (i as i64) + i64::from(fm.frame_start)
+                };
+                let mut s_hi = (i as i64) + i64::from(fm.frame_end);
+                if s_lo < 0 {
+                    s_lo = 0;
                 }
-                continue;
-            }
-            let lo = s_lo as usize;
-            let hi = s_hi as usize;
-            if fm.kind == SWIN_COUNT_STAR {
-                // SAFETY: writes window length.
-                unsafe {
+                if s_hi >= plen as i64 {
+                    s_hi = (plen as i64) - 1;
+                }
+                if s_lo > s_hi {
+                    if fm.kind == SWIN_COUNT_STAR || fm.kind == SWIN_COUNT {
+                        self.put(self.lo + i, f, CSiftWinVal::from_i64(0), false);
+                    } else {
+                        self.put(self.lo + i, f, CSiftWinVal::default(), true);
+                    }
+                    continue;
+                }
+                let lo = s_lo as usize;
+                let hi = s_hi as usize;
+                if fm.kind == SWIN_COUNT_STAR {
                     self.put(
                         self.lo + i,
                         f,
                         CSiftWinVal::from_i64((hi - lo + 1) as i64),
                         false,
                     );
-                }
-                continue;
-            }
-            if fm.kind == SWIN_FIRST_VALUE {
-                // SAFETY: reads `perm[lo + lo]` and writes `arg`.
-                let row = unsafe { *self.it.perm.add(self.lo + lo) } as usize;
-                // SAFETY: writes output.
-                unsafe { self.put_arg(self.lo + i, f, fm, row) };
-                continue;
-            }
-            if flt
-                && (fm.kind == SWIN_SUM || fm.kind == SWIN_AVG)
-                && fm.frame_start != SIFT_WIN_FRAME_UNBOUNDED
-            {
-                let mut fs = WinFold::default();
-                for k in lo..=hi {
-                    // SAFETY: reads `perm[self.lo + k]`.
-                    let row = unsafe { *self.it.perm.add(self.lo + k) } as usize;
-                    // SAFETY: folds row `row`.
-                    if !unsafe { self.fold_row_checked(f, fm, &mut fs, row, err) } {
-                        return false;
-                    }
-                }
-                let mut v = CSiftWinVal::default();
-                let mut ok = true;
-                // SAFETY: snapshots accumulator.
-                let have = unsafe { snapshot(fm, &fs, &mut v, &mut ok) };
-                // SAFETY: writes output.
-                unsafe { self.put(self.lo + i, f, v, !have) };
-                continue;
-            }
-            if win_hi < lo {
-                s = WinFold::default();
-                dq_head = 0;
-                dq_tail = 0;
-                win_lo = lo;
-                win_hi = lo;
-            }
-            while win_hi <= hi {
-                let k = win_hi;
-                win_hi += 1;
-                // SAFETY: reads `perm[self.lo + k]`.
-                let row = unsafe { *self.it.perm.add(self.lo + k) } as usize;
-                // SAFETY: reads `arg_null[f][row]`.
-                if unsafe { *(*self.it.arg_null.add(f)).add(row) } != 0 {
+
                     continue;
                 }
-                if (fm.kind == SWIN_MIN || fm.kind == SWIN_MAX)
+                if fm.kind == SWIN_FIRST_VALUE {
+                    let row = (*self.it.perm.add(self.lo + lo)) as usize;
+                    self.put_arg(self.lo + i, f, fm, row);
+                    continue;
+                }
+                if flt
+                    && (fm.kind == SWIN_SUM || fm.kind == SWIN_AVG)
                     && fm.frame_start != SIFT_WIN_FRAME_UNBOUNDED
                 {
-                    // SAFETY: reads `arg[f][row]`.
-                    let raw = unsafe { *(*self.it.arg.add(f)).add(row) };
-                    let cur = if flt {
-                        CSiftWinVal::from_f64(f64::from_bits(raw as u64))
-                    } else {
-                        CSiftWinVal::from_i64(raw)
-                    };
-                    let is_min = fm.kind == SWIN_MIN;
-                    while dq_tail > dq_head {
-                        let back_k = dq[(dq_tail - 1) & 511];
-                        // SAFETY: reads `perm` and `arg` for back of deque.
-                        let br = unsafe { *self.it.perm.add(self.lo + back_k) } as usize;
-                        // SAFETY: reads `arg[f][br]`.
-                        let braw = unsafe { *(*self.it.arg.add(f)).add(br) };
-                        let beats = if flt {
-                            let c = f8_cmp(f64::from_bits(braw as u64), cur.as_f64());
-                            if is_min { c >= 0 } else { c <= 0 }
-                        } else if is_min {
-                            cur.as_i64() <= braw
-                        } else {
-                            cur.as_i64() >= braw
-                        };
-                        if beats {
-                            dq_tail -= 1;
-                        } else {
-                            break;
+                    let mut fs = WinFold::default();
+                    for k in lo..=hi {
+                        let row = (*self.it.perm.add(self.lo + k)) as usize;
+                        if !self.fold_row_checked(f, fm, &mut fs, row, err) {
+                            return false;
                         }
                     }
-                    dq[dq_tail & 511] = k;
-                    dq_tail += 1;
-                    s.count += 1;
-                } else {
-                    // SAFETY: folds row `row`.
-                    if !unsafe { self.fold_row_checked(f, fm, &mut s, row, err) } {
-                        return false;
-                    }
-                }
-            }
-            while win_lo < lo {
-                let k = win_lo;
-                win_lo += 1;
-                // SAFETY: reads `perm[self.lo + k]`.
-                let row = unsafe { *self.it.perm.add(self.lo + k) } as usize;
-                // SAFETY: reads `arg_null[f][row]`.
-                if unsafe { *(*self.it.arg_null.add(f)).add(row) } != 0 {
+                    let mut v = CSiftWinVal::default();
+                    let mut ok = true;
+                    let have = snapshot(fm, &fs, &mut v, &mut ok);
+                    self.put(self.lo + i, f, v, !have);
                     continue;
                 }
-                if fm.kind == SWIN_SUM || fm.kind == SWIN_AVG {
-                    // SAFETY: reads `arg[f][row]`.
-                    let raw = unsafe { *(*self.it.arg.add(f)).add(row) };
-                    s.sum = s.sum.wrapping_sub(i128::from(raw) as u128);
-                } else if (fm.kind == SWIN_MIN || fm.kind == SWIN_MAX)
-                    && dq_head < dq_tail
-                    && dq[dq_head & 511] == k
-                {
-                    dq_head += 1;
+                if win_hi < lo {
+                    s = WinFold::default();
+                    dq_head = 0;
+                    dq_tail = 0;
+                    win_lo = lo;
+                    win_hi = lo;
                 }
-                s.count -= 1;
-            }
-            let mut v = CSiftWinVal::default();
-            let have = if (fm.kind == SWIN_MIN || fm.kind == SWIN_MAX)
-                && fm.frame_start != SIFT_WIN_FRAME_UNBOUNDED
-            {
-                if s.count > 0 {
-                    // SAFETY: reads front of deque.
-                    let front_row =
-                        unsafe { *self.it.perm.add(self.lo + dq[dq_head & 511]) } as usize;
-                    // SAFETY: reads `arg[f][front_row]`.
-                    let raw = unsafe { *(*self.it.arg.add(f)).add(front_row) };
-                    v = if flt {
-                        CSiftWinVal::from_f64(f64::from_bits(raw as u64))
+                while win_hi <= hi {
+                    let k = win_hi;
+                    win_hi += 1;
+                    let row = (*self.it.perm.add(self.lo + k)) as usize;
+                    if *(*self.it.arg_null.add(f)).add(row) != 0 {
+                        continue;
+                    }
+                    if (fm.kind == SWIN_MIN || fm.kind == SWIN_MAX)
+                        && fm.frame_start != SIFT_WIN_FRAME_UNBOUNDED
+                    {
+                        let raw = *(*self.it.arg.add(f)).add(row);
+                        let cur = if flt {
+                            CSiftWinVal::from_f64(f64::from_bits(raw as u64))
+                        } else {
+                            CSiftWinVal::from_i64(raw)
+                        };
+                        let is_min = fm.kind == SWIN_MIN;
+                        while dq_tail > dq_head {
+                            let back_k = dq[(dq_tail - 1) & 511];
+                            let br = (*self.it.perm.add(self.lo + back_k)) as usize;
+                            let braw = *(*self.it.arg.add(f)).add(br);
+                            let beats = if flt {
+                                let c = f8_cmp(f64::from_bits(braw as u64), cur.as_f64());
+                                if is_min { c >= 0 } else { c <= 0 }
+                            } else if is_min {
+                                cur.as_i64() <= braw
+                            } else {
+                                cur.as_i64() >= braw
+                            };
+                            if beats {
+                                dq_tail -= 1;
+                            } else {
+                                break;
+                            }
+                        }
+                        dq[dq_tail & 511] = k;
+                        dq_tail += 1;
+                        s.count += 1;
                     } else {
-                        CSiftWinVal::from_i64(raw)
-                    };
-                    true
-                } else {
-                    false
+                        if !self.fold_row_checked(f, fm, &mut s, row, err) {
+                            return false;
+                        }
+                    }
                 }
-            } else {
-                // SAFETY: snapshots accumulator.
-                let Some((val, h)) = (unsafe { Self::snapshot_checked(fm, &s, err) }) else {
-                    return false;
+                while win_lo < lo {
+                    let k = win_lo;
+                    win_lo += 1;
+                    let row = (*self.it.perm.add(self.lo + k)) as usize;
+                    if *(*self.it.arg_null.add(f)).add(row) != 0 {
+                        continue;
+                    }
+                    if fm.kind == SWIN_SUM || fm.kind == SWIN_AVG {
+                        let raw = *(*self.it.arg.add(f)).add(row);
+                        s.sum = s.sum.wrapping_sub(i128::from(raw) as u128);
+                    } else if (fm.kind == SWIN_MIN || fm.kind == SWIN_MAX)
+                        && dq_head < dq_tail
+                        && dq[dq_head & 511] == k
+                    {
+                        dq_head += 1;
+                    }
+                    s.count -= 1;
+                }
+                let mut v = CSiftWinVal::default();
+                let have = if (fm.kind == SWIN_MIN || fm.kind == SWIN_MAX)
+                    && fm.frame_start != SIFT_WIN_FRAME_UNBOUNDED
+                {
+                    if s.count > 0 {
+                        let front_row = (*self.it.perm.add(self.lo + dq[dq_head & 511])) as usize;
+                        let raw = *(*self.it.arg.add(f)).add(front_row);
+                        v = if flt {
+                            CSiftWinVal::from_f64(f64::from_bits(raw as u64))
+                        } else {
+                            CSiftWinVal::from_i64(raw)
+                        };
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    let Some((val, h)) = Self::snapshot_checked(fm, &s, err) else {
+                        return false;
+                    };
+                    v = val;
+                    h
                 };
-                v = val;
-                h
-            };
-            // SAFETY: writes output.
-            unsafe { self.put(self.lo + i, f, v, !have) };
+                self.put(self.lo + i, f, v, !have);
+            }
+            true
         }
-        true
     }
 }
 
@@ -727,7 +696,7 @@ struct WinFold {
     mm: CSiftWinVal,
 }
 
-unsafe fn snapshot(fm: &FuncMeta, s: &WinFold, v: &mut CSiftWinVal, ok: &mut bool) -> bool {
+fn snapshot(fm: &FuncMeta, s: &WinFold, v: &mut CSiftWinVal, ok: &mut bool) -> bool {
     *v = CSiftWinVal::default();
     if fm.kind == SWIN_COUNT_STAR || fm.kind == SWIN_COUNT {
         *v = CSiftWinVal::from_i64(s.count as i64);
@@ -779,46 +748,39 @@ pub unsafe extern "C" fn sift_par_win_run(
     it: *const CSiftParWinItem,
     err: *mut c_void,
 ) -> bool {
-    // SAFETY: `sp` and `it` are valid.
-    // SAFETY: `it` is valid.
-    let (spec, item) = unsafe { (&*sp, &*it) };
-    for i in 0..(item.nparts as usize) {
-        // SAFETY: `item.pstart` covers `nparts + 1`.
-        let lo = unsafe { *item.pstart.add(i) } as usize;
-        // SAFETY: reads `pstart[i + 1]`.
-        let hi = unsafe { *item.pstart.add(i + 1) } as usize;
-        let p = Part {
-            sp: spec,
-            it: item,
-            lo,
-            hi,
-        };
-        // SAFETY: sorts and marks peers for partition `[lo..hi)`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (spec, item) = (&*sp, &*it);
+        for i in 0..(item.nparts as usize) {
+            let lo = (*item.pstart.add(i)) as usize;
+            let hi = (*item.pstart.add(i + 1)) as usize;
+            let p = Part {
+                sp: spec,
+                it: item,
+                lo,
+                hi,
+            };
+
             p.order_partition();
             p.mark_peers();
-        }
-        for f in 0..(spec.nfuncs as usize) {
-            // SAFETY: reads `spec.func[f]`.
-            let fm = unsafe { FuncMeta::load(spec.func, f) };
-            if fm.kind <= SWIN_DENSE_RANK {
-                // SAFETY: evaluates ranking function.
-                unsafe { p.run_ranks(f, &fm) };
-            } else if fm.rows_frame {
-                // SAFETY: evaluates bounded ROWS frame.
-                if !unsafe { p.run_framed_rows_bounded(f, &fm, err) } {
-                    return false;
-                }
-            } else if fm.kind <= SWIN_FIRST_VALUE {
-                // SAFETY: evaluates LAG/LEAD/FIRST_VALUE.
-                unsafe { p.run_shifted(f, &fm) };
-            } else {
-                // SAFETY: evaluates RANGE/unbounded frame.
-                if !unsafe { p.run_framed(f, &fm, err) } {
-                    return false;
+
+            for f in 0..(spec.nfuncs as usize) {
+                let fm = FuncMeta::load(spec.func, f);
+                if fm.kind <= SWIN_DENSE_RANK {
+                    p.run_ranks(f, &fm);
+                } else if fm.rows_frame {
+                    if !p.run_framed_rows_bounded(f, &fm, err) {
+                        return false;
+                    }
+                } else if fm.kind <= SWIN_FIRST_VALUE {
+                    p.run_shifted(f, &fm);
+                } else {
+                    if !p.run_framed(f, &fm, err) {
+                        return false;
+                    }
                 }
             }
         }
+        true
     }
-    true
 }

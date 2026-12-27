@@ -73,37 +73,32 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_collation_ascii_lower(
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if collid == INVALID_OID {
-        // SAFETY: `out_ok` is writable.
-        unsafe { *out_ok = false };
-        return SiftStatus::Ok;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if collid == INVALID_OID {
+            *out_ok = false;
+            return SiftStatus::Ok;
+        }
+        if sift_r3_host_coll_ctype_is_c(collid) {
+            *out_ok = true;
+            return SiftStatus::Ok;
+        }
+        let (cached_id, cached_ok) = COLL_CACHE.with(Cell::get);
+        if collid == cached_id {
+            *out_ok = cached_ok;
+            return SiftStatus::Ok;
+        }
+        if !sift_r3_host_coll_is_utf8_det(collid) {
+            COLL_CACHE.with(|c| c.set((collid, false)));
+            *out_ok = false;
+            return SiftStatus::Ok;
+        }
+        let mut ok = false;
+        st_try!(sift_r3_host_coll_ascii_lower_probe(collid, &mut ok, err));
+        COLL_CACHE.with(|c| c.set((collid, ok)));
+        *out_ok = ok;
+        SiftStatus::Ok
     }
-    // SAFETY: checks `pg_ctype_is_c`.
-    if unsafe { sift_r3_host_coll_ctype_is_c(collid) } {
-        // SAFETY: `out_ok` is writable.
-        unsafe { *out_ok = true };
-        return SiftStatus::Ok;
-    }
-    let (cached_id, cached_ok) = COLL_CACHE.with(Cell::get);
-    if collid == cached_id {
-        // SAFETY: `out_ok` is writable.
-        unsafe { *out_ok = cached_ok };
-        return SiftStatus::Ok;
-    }
-    // SAFETY: checks UTF-8 + deterministic collation.
-    if !unsafe { sift_r3_host_coll_is_utf8_det(collid) } {
-        COLL_CACHE.with(|c| c.set((collid, false)));
-        // SAFETY: `out_ok` is writable.
-        unsafe { *out_ok = false };
-        return SiftStatus::Ok;
-    }
-    let mut ok = false;
-    // SAFETY: calls `str_tolower("ABCDEFGHIJKLMNOPQRSTUVWXYZ", ...)` inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_r3_host_coll_ascii_lower_probe(collid, &mut ok, err) });
-    COLL_CACHE.with(|c| c.set((collid, ok)));
-    // SAFETY: `out_ok` is writable.
-    unsafe { *out_ok = ok };
-    SiftStatus::Ok
 }
 
 /* ---- opclass.c ---- */
@@ -117,8 +112,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_default_btree_opclass(
     out_opclass: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads syscache invalidation generation.
-    let gen_id = unsafe { sift_r3_host_opclass_memo_begin() };
+    let gen_id = sift_r3_host_opclass_memo_begin();
     let hit = OPCLASS_MEMO.with(|c| {
         let m = c.borrow();
         for &(t, g, oc) in m.iter() {
@@ -136,10 +130,8 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_default_btree_opclass(
     let mut opclass = INVALID_OID;
     // SAFETY: calls `GetDefaultOpClass` inside `SIFT_HOST_TRY`.
     st_try!(unsafe { sift_r3_host_get_default_btree_opclass(type_oid, &mut opclass, err) });
-    // SAFETY: checks whether generation stayed valid across lookup.
-    if unsafe { sift_r3_host_opclass_memo_valid(gen_id) } {
-        // SAFETY: allocates next ring slot with `SIFT_CATMEMO_SLOT` test instrumentation.
-        let slot = unsafe { sift_r3_host_opclass_memo_slot() } & 7;
+    if sift_r3_host_opclass_memo_valid(gen_id) {
+        let slot = sift_r3_host_opclass_memo_slot() & 7;
         OPCLASS_MEMO.with(|c| c.borrow_mut()[slot] = (type_oid, gen_id, opclass));
     }
     // SAFETY: `out_opclass` is writable.
@@ -160,8 +152,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_default_btree_opfamily(
     // SAFETY: looks up default btree opclass.
     st_try!(unsafe { sift_rs_r3_default_btree_opclass(type_oid, &mut opclass, err) });
     let fam = if opclass != INVALID_OID {
-        // SAFETY: `get_opclass_family` reads syscache.
-        unsafe { sift_r3_host_get_opclass_family(opclass) }
+        sift_r3_host_get_opclass_family(opclass)
     } else {
         INVALID_OID
     };
@@ -198,24 +189,23 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_build_guard_check(
     max_len: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: both strings are NUL-terminated.
-    let lib = unsafe { cstr_or_empty(lib_build) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let other_raw = unsafe { cstr_or_empty(other_build) };
-    let other = if max_len > 0 && other_raw.len() > max_len {
-        &other_raw[..max_len]
-    } else {
-        other_raw
-    };
-    if lib == other {
-        return SiftStatus::Ok;
-    }
-    let shown = if other.is_empty() { "(unknown)" } else { other };
-    let msg = format!(
-        "pg_sift build {lib} of this worker differs from build {shown} of the process that started it"
-    );
-    // SAFETY: populates error buffer.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let lib = cstr_or_empty(lib_build);
+        let other_raw = cstr_or_empty(other_build);
+        let other = if max_len > 0 && other_raw.len() > max_len {
+            &other_raw[..max_len]
+        } else {
+            other_raw
+        };
+        if lib == other {
+            return SiftStatus::Ok;
+        }
+        let shown = if other.is_empty() { "(unknown)" } else { other };
+        let msg = format!(
+            "pg_sift build {lib} of this worker differs from build {shown} of the process that started it"
+        );
+
         set_err(
             err,
             SiftStatus::ErrInvalidParam,

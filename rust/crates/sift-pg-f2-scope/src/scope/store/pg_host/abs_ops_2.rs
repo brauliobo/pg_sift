@@ -46,51 +46,47 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
     rb_out: &mut *mut CRowBuf,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *rb_out = ptr::null_mut();
-    let mut v: CGranuleView = unsafe { core::mem::zeroed() };
-    let st = unsafe {
-        sift_pg_w4_granule_open_part((*p).rel, (*s).part, rec, (*gd).data_len, gd, &mut v, err)
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let mut rb_ptr = ptr::null_mut();
-    crate::try_status!(unsafe { sift_pg_w5a_rowbuf_new((*p).store.cast(), &mut rb_ptr, err) });
-    let rb = unsafe { &mut *rb_ptr.cast::<RowBufWritable>() };
-    let store = unsafe { &*(*p).store.cast::<CF2Store>() };
-    let ncols = if unsafe { sift_pg_store_is_table((*p).store) } {
-        store.natts
-    } else {
-        rb.ncols
-    };
-    let views = match unsafe { super::pg_alloc_raw::<CColView>(ncols.max(1) as usize, true, err) } {
-        Ok(p) => p,
-        Err(st) => return st,
-    };
-    let tid = match unsafe { super::pg_alloc_raw::<u64>(SIFT_GRANULE_ROWS, false, err) } {
-        Ok(p) => p,
-        Err(st) => return st,
-    };
-    rb.n = i32::from((*gd).nrows);
-    rb.tid = tid;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *rb_out = ptr::null_mut();
+        let mut v: CGranuleView = core::mem::zeroed();
+        let st =
+            sift_pg_w4_granule_open_part((*p).rel, (*s).part, rec, (*gd).data_len, gd, &mut v, err);
+        sift_pg_base::try_status!(st);
+        let mut rb_ptr = ptr::null_mut();
+        crate::try_status!(sift_pg_w5a_rowbuf_new((*p).store.cast(), &mut rb_ptr, err));
+        let rb = &mut *rb_ptr.cast::<RowBufWritable>();
+        let store = &*(*p).store.cast::<CF2Store>();
+        let ncols = if sift_pg_store_is_table((*p).store) {
+            store.natts
+        } else {
+            rb.ncols
+        };
+        let views = match super::pg_alloc_raw::<CColView>(ncols.max(1) as usize, true, err) {
+            Ok(p) => p,
+            Err(st) => return st,
+        };
+        let tid = match super::pg_alloc_raw::<u64>(SIFT_GRANULE_ROWS, false, err) {
+            Ok(p) => p,
+            Err(st) => return st,
+        };
+        rb.n = i32::from((*gd).nrows);
+        rb.tid = tid;
 
-    crate::try_status!(unsafe {
-        super::pg_storage::sift_f2s_pg_granule_tids(
+        crate::try_status!(super::pg_storage::sift_f2s_pg_granule_tids(
             (&raw const v).cast_mut().cast(),
             tid.cast(),
             err,
-        )
-    });
-    let cols = unsafe { (*store.schema).cols };
-    let point_rows = if n < MAX_POINT_ROWS {
-        rows
-    } else {
-        ptr::null()
-    };
-    let rb_n = rb.n;
-    let rb_ncols = rb.ncols;
-    crate::try_status!(unsafe {
-        host_try_copy(err, || {
+        ));
+        let cols = (*store.schema).cols;
+        let point_rows = if n < MAX_POINT_ROWS {
+            rows
+        } else {
+            ptr::null()
+        };
+        let rb_n = rb.n;
+        let rb_ncols = rb.ncols;
+        crate::try_status!(host_try_copy(err, || {
             for c in 0..rb_ncols {
                 if *want.add(c as usize) {
                     let idx = (sift_pg_f2_delta_attnum((*p).store, c) - 1) as usize;
@@ -124,15 +120,14 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
                 ptr::null_mut(),
                 ptr::null_mut(),
             );
-        })
-    });
-    for c in 0..rb_ncols as usize {
-        if !unsafe { *want.add(c) } {
-            continue;
-        }
-        let idx = unsafe { (sift_pg_f2_delta_attnum((*p).store, c as i32) - 1) as usize };
-        let vw = unsafe { &*views.add(idx) };
-        unsafe {
+        }));
+        for c in 0..rb_ncols as usize {
+            if !*want.add(c) {
+                continue;
+            }
+            let idx = (sift_pg_f2_delta_attnum((*p).store, c as i32) - 1) as usize;
+            let vw = &*views.add(idx);
+
             *rb.i.add(c) = vw.i.cast_mut();
             *rb.f.add(c) = vw.f.cast_mut();
             *rb.s.add(c) = vw.s.cast_mut();
@@ -160,9 +155,9 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
                 );
             }
         }
+        *rb_out = rb_ptr;
+        SiftStatus::Ok
     }
-    *rb_out = rb_ptr;
-    SiftStatus::Ok
 }
 
 /* ---- TID Hash / RowBuf Copy / Preagg Granule / Granule Open & Tags / Keyset & Skip ---- */
@@ -178,6 +173,7 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ht_out = ptr::null_mut();
         *hg_out = ptr::null_mut();
@@ -185,15 +181,14 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
         if xs_on() {
             (*sift_scope_xs.as_ptr()).pd_hash += u64::from(nmiss);
         }
-    }
-    let mut ht = Vec::<u64>::with_capacity(nmiss as usize + 16);
-    let mut hg = Vec::<u32>::with_capacity(nmiss as usize + 16);
-    let mut hdr = CTidHashHdr::default();
-    for &tid in unsafe { sift_pg_base::guard::opt_slice(miss, nmiss as usize) } {
-        let mut hits = ptr::null_mut();
-        let mut nh = 0i32;
-        crate::try_status!(unsafe {
-            host_try_copy(err, || {
+
+        let mut ht = Vec::<u64>::with_capacity(nmiss as usize + 16);
+        let mut hg = Vec::<u32>::with_capacity(nmiss as usize + 16);
+        let mut hdr = CTidHashHdr::default();
+        for &tid in sift_pg_base::guard::opt_slice(miss, nmiss as usize) {
+            let mut hits = ptr::null_mut();
+            let mut nh = 0i32;
+            crate::try_status!(host_try_copy(err, || {
                 nh = crate::host::sift_tid_hash_find(
                     rel,
                     part,
@@ -202,17 +197,15 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
                     (&raw mut hdr).cast(),
                     &raw mut hits,
                 );
-            })
-        });
-        for h in 0..nh.max(0) as usize {
-            ht.push(tid);
-            hg.push(unsafe { (*hits.add(h)).granule_id });
+            }));
+            for h in 0..nh.max(0) as usize {
+                ht.push(tid);
+                hg.push((*hits.add(h)).granule_id);
+            }
+            sift_pg_base::guard::free_opt(hits);
         }
-        if !hits.is_null() {
-            unsafe { sift_host_free(hits) };
-        }
+        super::pg_alloc_pair_copy(&ht, &hg, ht_out, hg_out, n_out, err)
     }
-    unsafe { super::pg_alloc_pair_copy(&ht, &hg, ht_out, hg_out, n_out, err) }
 }
 
 pub(crate) unsafe fn sift_pg_rowbuf_copy_cells(
@@ -298,43 +291,41 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *ok_out = false;
-    let mut pg: crate::shared::CPreaggGran = unsafe { core::mem::zeroed() };
-    crate::try_status!(unsafe { sift_pg_w4_preagg_gran_read(rel, pp, cube, g, &mut pg, err) });
-    if pg.ncells == 1 {
-        let (_, grp, rc, _) =
-            match unsafe { read_group(cube, pp.cast_mut().cast(), pg.cells, 0, err) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *ok_out = false;
+        let mut pg: crate::shared::CPreaggGran = core::mem::zeroed();
+        crate::try_status!(sift_pg_w4_preagg_gran_read(rel, pp, cube, g, &mut pg, err));
+        if pg.ncells == 1 {
+            let (_, grp, rc, _) = match read_group(cube, pp.cast_mut().cast(), pg.cells, 0, err) {
                 Ok(v) => v,
                 Err(st) => return st,
             };
-        let mut ok = true;
-        for m in 0..nmeas.max(0) as usize {
-            let mut ma_u1: u64 = 0;
-            let st3 = unsafe {
-                super::pg_storage::sift_f2s_pg_pag_measure(
+            let mut ok = true;
+            for m in 0..nmeas.max(0) as usize {
+                let mut ma_u1: u64 = 0;
+                let st3 = super::pg_storage::sift_f2s_pg_pag_measure(
                     i64::from(cube),
                     i64::from(*m_idx.add(m)),
                     pp.cast_mut().cast(),
                     grp,
                     &raw mut ma_u1,
                     err,
-                )
-            };
-            if st3 != SiftStatus::Ok {
-                if !pg.cells.is_null() {
-                    unsafe { sift_host_free(pg.cells) };
+                );
+                if st3 != SiftStatus::Ok {
+                    if !pg.cells.is_null() {
+                        sift_host_free(pg.cells);
+                    }
+                    return st3;
                 }
-                return st3;
+                // SIFT_PM_SUM_OVERFLOW | SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF = 0x0F
+                if (ma_u1 & 0x0F) != 0 {
+                    ok = false;
+                    break;
+                }
             }
-            // SIFT_PM_SUM_OVERFLOW | SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF = 0x0F
-            if (ma_u1 & 0x0F) != 0 {
-                ok = false;
-                break;
-            }
-        }
-        if ok {
-            let st4 = unsafe {
-                host_try_copy(err, || {
+            if ok {
+                let st4 = host_try_copy(err, || {
                     *row_count_out = rc;
                     let ppart = &*(pp.cast::<super::super::sibling_preagg_rt::CPreaggPart>());
                     super::super::sibling_preagg_rt::sift_f2s_preagg_measures_to_leaves(
@@ -346,18 +337,18 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
                         leaves,
                     );
                     *ok_out = true;
-                })
-            };
-            if !pg.cells.is_null() {
-                unsafe { sift_host_free(pg.cells) };
+                });
+                if !pg.cells.is_null() {
+                    sift_host_free(pg.cells);
+                }
+                return st4;
             }
-            return st4;
         }
+        if !pg.cells.is_null() {
+            sift_host_free(pg.cells);
+        }
+        SiftStatus::Ok
     }
-    if !pg.cells.is_null() {
-        unsafe { sift_host_free(pg.cells) };
-    }
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_pg_granule_read_open(
@@ -431,9 +422,7 @@ pub(crate) unsafe fn sift_pg_granule_decode_col(
     } else {
         unsafe { sift_pg_granule_strs(v_buf.cast(), leaf, sv, err) }
     };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     unsafe { sift_pg_w4_granule_tags(v_buf.cast(), leaf, tag, err) }
 }
 

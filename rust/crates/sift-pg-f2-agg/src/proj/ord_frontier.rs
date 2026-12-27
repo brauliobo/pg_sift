@@ -130,156 +130,156 @@ pub unsafe fn sift_f2as_pg_frontier_partition_step(
     pinfo_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> c_int {
-    let mut fr = SiftF2AsPgReq::sub(0).p(0, rel);
-    if unsafe { f2_op_err(3, &mut fr, err) } != SiftStatus::Ok {
-        return 0;
-    }
-    let f = fr.p[1];
-    let parts: *const CSiftPartitionEntry = unsafe { rd_off(plan, 88) };
-    let plists: *const u8 = unsafe { rd_off(plan, 96) };
-    let e = unsafe { parts.add(pi as usize) };
-    let tv = unsafe { tails.cast::<CSiftPartTailView>().add(pi as usize) };
-    let list = unsafe { plists.add(pi as usize * 32) };
-    let nparts: c_int = unsafe { rd_off(list, 16) };
-    let lparts: *const CSiftPartDesc = unsafe { rd_off(list, 24) };
-    let has_hi: bool = unsafe { rd_off(s, 176 + 1769) };
-    let hi = if has_hi {
-        unsafe { ptr_off_mut(s, 176 + 1728) }
-    } else {
-        ptr::null_mut()
-    };
-    if !unsafe {
-        sift_manifest_overlaps(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut fr = SiftF2AsPgReq::sub(0).p(0, rel);
+        if f2_op_err(3, &mut fr, err) != SiftStatus::Ok {
+            return 0;
+        }
+        let f = fr.p[1];
+        let parts: *const CSiftPartitionEntry = rd_off(plan, 88);
+        let plists: *const u8 = rd_off(plan, 96);
+        let e = parts.add(pi as usize);
+        let tv = tails.cast::<CSiftPartTailView>().add(pi as usize);
+        let list = plists.add(pi as usize * 32);
+        let nparts: c_int = rd_off(list, 16);
+        let lparts: *const CSiftPartDesc = rd_off(list, 24);
+        let has_hi: bool = rd_off(s, 176 + 1769);
+        let hi = if has_hi {
+            ptr_off_mut(s, 176 + 1728)
+        } else {
+            ptr::null_mut()
+        };
+        if !sift_manifest_overlaps(
             (*e).key_lo.as_ptr(),
             (*e).key_hi.as_ptr(),
             ptr::null(),
             hi.cast(),
-        )
-    } {
-        return -1;
-    }
-    let mut win = [0u8; 40];
-    let mut sel = SiftF2AsPgReq::default()
-        .p(0, e.cast_mut())
-        .p(1, tv.cast_mut())
-        .p(2, unsafe { ptr_off_mut(s, 176) })
-        .p(3, unsafe { ptr_off_mut(s, 2000) })
-        .p(4, win.as_mut_ptr());
-    if unsafe { sift_f2as_select_entry(&mut sel, err) } != SiftStatus::Ok || !sel.b[0] {
-        return 0;
-    }
-    let mut etr = SiftF2AsPgReq::default()
-        .p(0, e.cast_mut())
-        .p(1, win.as_mut_ptr());
-    let mut lbr = SiftF2AsPgReq::default()
-        .p(0, tv.cast_mut())
-        .p(1, unsafe { ptr_off_mut(s, 176) })
-        .p(2, unsafe { ptr_off_mut(s, 2000) })
-        .p(3, unsafe { ptr_off_mut(f, 136) });
-    let mut mnr = SiftF2AsPgReq::default()
-        .i(1, 1)
-        .b(0, false)
-        .p(0, rel)
-        .p(1, e.cast_mut());
-    if unsafe { sift_f2as_entry_time(&mut etr, err) } != SiftStatus::Ok
-        || unsafe { sift_f2as_bounds_wanted(&mut lbr, err) } != SiftStatus::Ok
-        || unsafe { sift_f2as_note_parts(&mut mnr, err) } != SiftStatus::Ok
-    {
-        return 0;
-    }
-    let in_window = etr.b[0];
-    let slab_ok = lbr.b[0];
-    if !in_window && !slab_ok {
-        let mut st1 = SiftF2AsPgReq::default().i(1, 2);
-        let _ = unsafe { sift_f2as_scan_stat(&mut st1, err) };
-        st1.i32s[1] = 3;
-        st1.u64s[0] = nparts.max(0) as u64;
-        let _ = unsafe { sift_f2as_scan_stat(&mut st1, err) };
-        return 0;
-    }
-    if slab_ok {
-        let mut swr = SiftF2AsPgReq::default()
-            .p(0, rel)
-            .p(1, s)
-            .p(2, e.cast_mut())
-            .p(3, tv.cast_mut());
-        if unsafe { sift_f2as_slab_wanted(&mut swr, err) } != SiftStatus::Ok {
-            return 0;
+        ) {
+            return -1;
         }
-        if swr.b[0] {
-            let mut phr = SiftF2AsPgReq::sub(0)
-                .b(0, false)
-                .u64v(0, unsafe { (*e).part_id })
-                .u(0, unsafe { (*tv).pd_head })
-                .ptrs((rel, snap, staged_px.cast_mut()));
-            if unsafe { f2_op_err(5, &mut phr, err) } != SiftStatus::Ok {
-                return 0;
-            }
-            let px = phr.p[3];
-            let mut ur = SiftF2AsPgReq::default()
-                .p(0, fn_cb.cast_mut())
-                .p(1, s)
-                .p(2, rel)
-                .p(3, e.cast_mut())
-                .p(4, ptr::null_mut::<c_void>())
-                .p(5, px)
-                .p(6, tv.cast_mut())
-                .p(7, arg)
-                .u64v(0, unsafe { rd_off(plan, 16) });
-            let st = unsafe { sift_f2as_unit(&mut ur, err) };
-            if !px.is_null() {
-                let mut relr = SiftF2AsPgReq::sub(2).ptrs((px, staged_px.cast_mut()));
-                let _ = unsafe { f2_op_err(5, &mut relr, err) };
-            }
-            if st != SiftStatus::Ok {
-                return 0;
-            }
-        }
-    }
-    if nparts <= 0 {
-        return 0;
-    }
-    // CFrontierPartInfo: desc(0), has_col_delta(8), cd_flags: u16(10), wanted(12), in_time(13), sizeof=16
-    let arr = unsafe { f2_palloc_in(ptr::null_mut(), nparts as usize * 16, false, err) };
-    if crate::common::err_failed(err) {
-        return 0;
-    }
-    let hcd = unsafe { (*tv).has_col_delta };
-    let cd_flags: u16 = unsafe { rd_off(tv, 76) }; // tv->col_delta.flags
-    for p in 0..nparts as usize {
-        let d = unsafe { lparts.add(p) };
-        let mut pwr = SiftF2AsPgReq::default()
-            .p(0, s)
+        let mut win = [0u8; 40];
+        let mut sel = SiftF2AsPgReq::default()
+            .p(0, e.cast_mut())
             .p(1, tv.cast_mut())
-            .p(2, d.cast_mut());
-        if unsafe { sift_f2as_part_wanted(&mut pwr, err) } != SiftStatus::Ok {
+            .p(2, ptr_off_mut(s, 176))
+            .p(3, ptr_off_mut(s, 2000))
+            .p(4, win.as_mut_ptr());
+        if sift_f2as_select_entry(&mut sel, err) != SiftStatus::Ok || !sel.b[0] {
             return 0;
         }
-        let wanted = pwr.b[0];
-        let mut in_t = false;
-        if wanted && in_window {
-            let mut ptr_r = SiftF2AsPgReq::default()
-                .p(0, d.cast_mut())
-                .p(1, win.as_mut_ptr());
-            let _ = unsafe { sift_f2as_part_time(&mut ptr_r, err) };
-            in_t = ptr_r.b[0];
+        let mut etr = SiftF2AsPgReq::default()
+            .p(0, e.cast_mut())
+            .p(1, win.as_mut_ptr());
+        let mut lbr = SiftF2AsPgReq::default()
+            .p(0, tv.cast_mut())
+            .p(1, ptr_off_mut(s, 176))
+            .p(2, ptr_off_mut(s, 2000))
+            .p(3, ptr_off_mut(f, 136));
+        let mut mnr = SiftF2AsPgReq::default()
+            .i(1, 1)
+            .b(0, false)
+            .p(0, rel)
+            .p(1, e.cast_mut());
+        if sift_f2as_entry_time(&mut etr, err) != SiftStatus::Ok
+            || sift_f2as_bounds_wanted(&mut lbr, err) != SiftStatus::Ok
+            || sift_f2as_note_parts(&mut mnr, err) != SiftStatus::Ok
+        {
+            return 0;
         }
-        if wanted && !in_t {
-            let mut st1 = SiftF2AsPgReq::default().i(1, 3).u64v(0, 1);
-            let _ = unsafe { sift_f2as_scan_stat(&mut st1, err) };
+        let in_window = etr.b[0];
+        let slab_ok = lbr.b[0];
+        if !in_window && !slab_ok {
+            let mut st1 = SiftF2AsPgReq::default().i(1, 2);
+            let _ = sift_f2as_scan_stat(&mut st1, err);
+            st1.i32s[1] = 3;
+            st1.u64s[0] = nparts.max(0) as u64;
+            let _ = sift_f2as_scan_stat(&mut st1, err);
+            return 0;
         }
-        let elem = unsafe { ptr_off_mut(arr, p * 16) };
-        unsafe {
+        if slab_ok {
+            let mut swr = SiftF2AsPgReq::default()
+                .p(0, rel)
+                .p(1, s)
+                .p(2, e.cast_mut())
+                .p(3, tv.cast_mut());
+            if sift_f2as_slab_wanted(&mut swr, err) != SiftStatus::Ok {
+                return 0;
+            }
+            if swr.b[0] {
+                let mut phr = SiftF2AsPgReq::sub(0)
+                    .b(0, false)
+                    .u64v(0, (*e).part_id)
+                    .u(0, (*tv).pd_head)
+                    .ptrs((rel, snap, staged_px.cast_mut()));
+                if f2_op_err(5, &mut phr, err) != SiftStatus::Ok {
+                    return 0;
+                }
+                let px = phr.p[3];
+                let mut ur = SiftF2AsPgReq::default()
+                    .p(0, fn_cb.cast_mut())
+                    .p(1, s)
+                    .p(2, rel)
+                    .p(3, e.cast_mut())
+                    .p(4, ptr::null_mut::<c_void>())
+                    .p(5, px)
+                    .p(6, tv.cast_mut())
+                    .p(7, arg)
+                    .u64v(0, rd_off(plan, 16));
+                let st = sift_f2as_unit(&mut ur, err);
+                if !px.is_null() {
+                    let mut relr = SiftF2AsPgReq::sub(2).ptrs((px, staged_px.cast_mut()));
+                    let _ = f2_op_err(5, &mut relr, err);
+                }
+                if st != SiftStatus::Ok {
+                    return 0;
+                }
+            }
+        }
+        if nparts <= 0 {
+            return 0;
+        }
+        // CFrontierPartInfo: desc(0), has_col_delta(8), cd_flags: u16(10), wanted(12), in_time(13), sizeof=16
+        let arr = f2_palloc_in(ptr::null_mut(), nparts as usize * 16, false, err);
+        if crate::common::err_failed(err) {
+            return 0;
+        }
+        let hcd = (*tv).has_col_delta;
+        let cd_flags: u16 = rd_off(tv, 76); // tv->col_delta.flags
+        for p in 0..nparts as usize {
+            let d = lparts.add(p);
+            let mut pwr = SiftF2AsPgReq::default()
+                .p(0, s)
+                .p(1, tv.cast_mut())
+                .p(2, d.cast_mut());
+            if sift_f2as_part_wanted(&mut pwr, err) != SiftStatus::Ok {
+                return 0;
+            }
+            let wanted = pwr.b[0];
+            let mut in_t = false;
+            if wanted && in_window {
+                let mut ptr_r = SiftF2AsPgReq::default()
+                    .p(0, d.cast_mut())
+                    .p(1, win.as_mut_ptr());
+                let _ = sift_f2as_part_time(&mut ptr_r, err);
+                in_t = ptr_r.b[0];
+            }
+            if wanted && !in_t {
+                let mut st1 = SiftF2AsPgReq::default().i(1, 3).u64v(0, 1);
+                let _ = sift_f2as_scan_stat(&mut st1, err);
+            }
+            let elem = ptr_off_mut(arr, p * 16);
+
             wr_off(elem, 0, d);
             wr_off(elem, 8, hcd);
             wr_off(elem, 10, cd_flags);
             wr_off(elem, 12, wanted);
             wr_off(elem, 13, in_t);
         }
-    }
-    unsafe {
+
         *pinfo_out = arr;
         *nparts_out = nparts;
+
+        1
     }
-    1
 }

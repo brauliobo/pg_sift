@@ -235,38 +235,37 @@ pub(crate) unsafe fn rdim_init_sub(
 /// `dim_p` must be null or a valid finished `SiftStarDim`.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn star_dim_has(dim_p: *const c_void, key: i64) -> bool {
-    use sift_pg_agg_plan::plan::abi::star::{CSiftStarDim, star_mix64};
-    if dim_p.is_null() {
-        return false;
-    }
-    // SAFETY: `dim_p` is a valid `SiftStarDim`.
-    let dim = unsafe { &*dim_p.cast::<CSiftStarDim>() };
-    if dim.nrows == 0 {
-        return false;
-    }
-    if dim.dense {
-        let off = (key as u64).wrapping_sub(dim.dbase as u64);
-        if off >= u64::from(dim.dcap) || dim.dhas.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        use sift_pg_agg_plan::plan::abi::star::{CSiftStarDim, star_mix64};
+        if dim_p.is_null() {
             return false;
         }
-        // SAFETY: `off < dcap` within `dhas`.
-        return ((unsafe { *dim.dhas.add((off >> 6) as usize) } >> (off & 63)) & 1) != 0;
-    }
-    let h = star_mix64(star_mix64(key as u64));
-    let mask = dim.ht_cap.wrapping_sub(1);
-    let mut slot = (h as u32) & mask;
-    loop {
-        // SAFETY: `slot < ht_cap`.
-        let head = unsafe { *dim.head.add(slot as usize) };
-        if head == 0 {
+        let dim = &*dim_p.cast::<CSiftStarDim>();
+        if dim.nrows == 0 {
             return false;
         }
-        let r0 = (head - 1) as usize;
-        // SAFETY: `r0 < nrows`.
-        if unsafe { *dim.null[0].add(r0) == 0 && *dim.col[0].add(r0) == key as u64 } {
-            return true;
+        if dim.dense {
+            let off = (key as u64).wrapping_sub(dim.dbase as u64);
+            if off >= u64::from(dim.dcap) || dim.dhas.is_null() {
+                return false;
+            }
+            return (((*dim.dhas.add((off >> 6) as usize)) >> (off & 63)) & 1) != 0;
         }
-        slot = slot.wrapping_add(1) & mask;
+        let h = star_mix64(star_mix64(key as u64));
+        let mask = dim.ht_cap.wrapping_sub(1);
+        let mut slot = (h as u32) & mask;
+        loop {
+            let head = *dim.head.add(slot as usize);
+            if head == 0 {
+                return false;
+            }
+            let r0 = (head - 1) as usize;
+            if *dim.null[0].add(r0) == 0 && *dim.col[0].add(r0) == key as u64 {
+                return true;
+            }
+            slot = slot.wrapping_add(1) & mask;
+        }
     }
 }
 
@@ -321,23 +320,22 @@ pub(crate) unsafe fn read_zone_at(
     g: u32,
     out: *mut sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone,
 ) -> bool {
-    if zs.is_null() || leaf < 0 {
-        return false;
-    }
-    // SAFETY: `part` and `zs` are valid.
-    let (ncols, ng) = unsafe { part_hdr_dims(part) };
-    let zsz =
-        core::mem::size_of::<sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone>() as u64;
-    if (leaf as u32) >= ncols || g >= ng {
-        return false;
-    }
-    // SAFETY: `zs` is valid.
-    if unsafe { sec_len(zs) } != u64::from(ncols) * u64::from(ng) * zsz {
-        return false;
-    }
-    let off = (u64::from(leaf as u32) * u64::from(ng) + u64::from(g)) * zsz;
-    // SAFETY: guarded PG section read into `out`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if zs.is_null() || leaf < 0 {
+            return false;
+        }
+        let (ncols, ng) = part_hdr_dims(part);
+        let zsz =
+            core::mem::size_of::<sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone>() as u64;
+        if (leaf as u32) >= ncols || g >= ng {
+            return false;
+        }
+        if sec_len(zs) != u64::from(ncols) * u64::from(ng) * zsz {
+            return false;
+        }
+        let off = (u64::from(leaf as u32) * u64::from(ng) + u64::from(g)) * zsz;
+
         sift_f2e_pg_part_read_sec(
             rel,
             part,
@@ -360,15 +358,14 @@ pub(crate) unsafe fn part_read_gran_zone(
     phys: core::ffi::c_int,
     zv_out: &mut sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone,
 ) -> bool {
-    use sift_pg_f2_storage::consts::SEC_ZONES;
-    // SAFETY: `o` is a valid `CSiftF2GranOffer`.
-    let or = unsafe { &*o };
-    // SAFETY: `or.part` is a valid `SiftPart`.
-    let zs = unsafe {
-        sift_pg_f2_storage::storage::part::base::read::sift_part_section(or.part, SEC_ZONES)
-    };
-    // SAFETY: `or.rel`, `or.part`, `zs`, `zv_out` are valid.
-    unsafe { read_zone_at(or.rel, or.part.cast(), zs.cast(), phys, or.g, zv_out) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        use sift_pg_f2_storage::consts::SEC_ZONES;
+        let or = &*o;
+        let zs =
+            sift_pg_f2_storage::storage::part::base::read::sift_part_section(or.part, SEC_ZONES);
+        read_zone_at(or.rel, or.part.cast(), zs.cast(), phys, or.g, zv_out)
+    }
 }
 
 /// Checks whether `o->part` has a valid `SEC_ZONES` section matching `ncols * ng * sizeof(SiftZone)`.
@@ -377,22 +374,20 @@ pub(crate) unsafe fn part_read_gran_zone(
 /// `o` must be a valid `CSiftF2GranOffer`.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn residual_has_zones_sec(o: *const elem_month::CSiftF2GranOffer) -> bool {
-    use sift_pg_f2_storage::consts::SEC_ZONES;
-    // SAFETY: `o` is valid.
-    let or = unsafe { &*o };
-    // SAFETY: `or.part` is valid.
-    let zs = unsafe {
-        sift_pg_f2_storage::storage::part::base::read::sift_part_section(or.part, SEC_ZONES)
-    };
-    if zs.is_null() {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        use sift_pg_f2_storage::consts::SEC_ZONES;
+        let or = &*o;
+        let zs =
+            sift_pg_f2_storage::storage::part::base::read::sift_part_section(or.part, SEC_ZONES);
+        if zs.is_null() {
+            return false;
+        }
+        let (ncols, ng) = part_hdr_dims(or.part.cast());
+        let zsz =
+            core::mem::size_of::<sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone>() as u64;
+        sec_len(zs.cast()) == u64::from(ncols) * u64::from(ng) * zsz
     }
-    // SAFETY: `or.part` and `zs` are valid.
-    let (ncols, ng) = unsafe { part_hdr_dims(or.part.cast()) };
-    let zsz =
-        core::mem::size_of::<sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone>() as u64;
-    // SAFETY: `zs` is non-null.
-    unsafe { sec_len(zs.cast()) == u64::from(ncols) * u64::from(ng) * zsz }
 }
 
 /// Direct `SiftAggSpec` / `SiftAggCall` readers eliminating `sift_f2e_pg_*_spec_*` C hooks.
@@ -543,11 +538,11 @@ pub(crate) unsafe fn fcol_spec_counts(
     nfilters: &mut core::ffi::c_int,
     ndims: &mut core::ffi::c_int,
 ) {
-    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-    // SAFETY: `spec_p` is valid.
-    let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
-    // SAFETY: output pointers are valid; `s.ext` is null-checked.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
+        let s = &*spec_p.cast::<CSiftAggSpec>();
+
         *nfcols = s.nfcols;
         *nfilters = s.nfilters;
         *ndims = if !s.ext.is_null() { (*s.ext).ndims } else { 0 };
@@ -630,15 +625,15 @@ pub(crate) unsafe fn cells_star_key_info(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn map_counts(spec_p: *const c_void, rows: u64, acc: *mut totals::CAggAcc) {
-    use sift_abi::agg::SAGG_COUNT_STAR;
-    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-    // SAFETY: `spec_p` is valid.
-    let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
-    for j in 0..(s.naggs.max(0) as usize) {
-        // SAFETY: `j < s.naggs`.
-        if unsafe { (*s.agg.add(j)).kind } == SAGG_COUNT_STAR {
-            // SAFETY: `j < s.naggs` within `acc`.
-            unsafe { (*acc.add(j)).n = rows as i64 };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        use sift_abi::agg::SAGG_COUNT_STAR;
+        use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
+        let s = &*spec_p.cast::<CSiftAggSpec>();
+        for j in 0..(s.naggs.max(0) as usize) {
+            if (*s.agg.add(j)).kind == SAGG_COUNT_STAR {
+                (*acc.add(j)).n = rows as i64;
+            }
         }
     }
 }
@@ -649,30 +644,27 @@ pub(crate) unsafe fn map_counts(spec_p: *const c_void, rows: u64, acc: *mut tota
 /// `spec_p` and `acc_p` must be valid.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn scope_scale_all(spec_p: *const c_void, acc_p: *mut c_void, mult: u32) -> bool {
-    use sift_abi::agg::SAGG_COUNT_DISTINCT;
-    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-    // SAFETY: `spec_p` is valid.
-    let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
-    let accs = acc_p.cast::<totals::CAggAcc>();
-    for j in 0..(s.naggs.max(0) as usize) {
-        // SAFETY: `j < s.naggs`.
-        let a = unsafe { s.agg.add(j) };
-        // SAFETY: `a` is valid.
-        if unsafe { (*a).kind } == SAGG_COUNT_DISTINCT {
-            continue;
-        }
-        // SAFETY: calls pure Rust `sift_agg_scope_scale_acc`.
-        if !unsafe {
-            sift_pg_agg_plan::plan::scope::scan_weights::sift_agg_scope_scale_acc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        use sift_abi::agg::SAGG_COUNT_DISTINCT;
+        use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
+        let s = &*spec_p.cast::<CSiftAggSpec>();
+        let accs = acc_p.cast::<totals::CAggAcc>();
+        for j in 0..(s.naggs.max(0) as usize) {
+            let a = s.agg.add(j);
+            if (*a).kind == SAGG_COUNT_DISTINCT {
+                continue;
+            }
+            if !sift_pg_agg_plan::plan::scope::scan_weights::sift_agg_scope_scale_acc(
                 a.cast(),
                 accs.add(j),
                 mult,
-            )
-        } {
-            return false;
+            ) {
+                return false;
+            }
         }
+        true
     }
-    true
 }
 
 /// Gathers star dimension column (str or bits) directly via `agg2_planner_ffi::star_probe`.
@@ -690,9 +682,9 @@ pub(crate) unsafe fn star_gather_col(
     data: *mut c_void,
     valid: *mut u64,
 ) {
-    if is_str {
-        // SAFETY: delegates directly to Rust `sift_star_gather_str`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if is_str {
             sift_pg_agg_plan::plan::star::probe::sift_star_gather_str(
                 dim.cast(),
                 slot,
@@ -701,10 +693,7 @@ pub(crate) unsafe fn star_gather_col(
                 data.cast(),
                 valid,
             );
-        }
-    } else {
-        // SAFETY: delegates directly to Rust `sift_star_gather_bits`.
-        unsafe {
+        } else {
             sift_pg_agg_plan::plan::star::probe::sift_star_gather_bits(
                 dim.cast(),
                 slot,

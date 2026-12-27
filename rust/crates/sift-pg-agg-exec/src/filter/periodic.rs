@@ -114,7 +114,7 @@ pub extern "C" fn sift_rs_periodic_span_ok(win: c_int, min: i64, max: i64) -> bo
     nwin <= PERIODIC_MAX_WINDOWS
 }
 
-unsafe fn add_range(
+fn add_range(
     out: &mut CSiftAggRangeSet,
     slot: c_int,
     has_lo: bool,
@@ -183,42 +183,39 @@ unsafe fn window_range(
     covered: &mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut lo = ws;
-    let mut hi = we;
-    let mut c_ws = 0;
-    let mut c_we = 0;
-    // SAFETY: invokes `SIFT_HOST_TRY`-wrapped comparator.
-    crate::try_status!(unsafe { call_cmp(ops, ws, &mut c_ws, err) });
-    // SAFETY: invokes `SIFT_HOST_TRY`-wrapped comparator.
-    crate::try_status!(unsafe { call_cmp(ops, we, &mut c_we, err) });
-    if c_ws > 0 || c_we < 0 {
-        return SiftStatus::Ok;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut lo = ws;
+        let mut hi = we;
+        let mut c_ws = 0;
+        let mut c_we = 0;
+        crate::try_status!(call_cmp(ops, ws, &mut c_ws, err));
+        crate::try_status!(call_cmp(ops, we, &mut c_we, err));
+        if c_ws > 0 || c_we < 0 {
+            return SiftStatus::Ok;
+        }
+        if c_ws < 0 {
+            crate::try_status!(bisect(ops, ws, we, false, &mut lo, err));
+        }
+        let mut c_lo = 0;
+        crate::try_status!(call_cmp(ops, lo, &mut c_lo, err));
+        if c_lo != 0 {
+            return SiftStatus::Ok;
+        }
+        if c_we > 0 {
+            let mut up = we;
+            crate::try_status!(bisect(ops, lo, we, true, &mut up, err));
+            hi = up - 1;
+        }
+        lo = lo.max(min);
+        hi = hi.min(max);
+        if lo > hi {
+            return SiftStatus::Ok;
+        }
+        add_range(out, slot, true, lo, true, hi);
+        *covered += (hi as f64) - (lo as f64) + 1.0;
+        SiftStatus::Ok
     }
-    if c_ws < 0 {
-        // SAFETY: bisects monotonically non-decreasing window.
-        crate::try_status!(unsafe { bisect(ops, ws, we, false, &mut lo, err) });
-    }
-    let mut c_lo = 0;
-    // SAFETY: checks exact match at `lo`.
-    crate::try_status!(unsafe { call_cmp(ops, lo, &mut c_lo, err) });
-    if c_lo != 0 {
-        return SiftStatus::Ok;
-    }
-    if c_we > 0 {
-        let mut up = we;
-        // SAFETY: bisects upper bound.
-        crate::try_status!(unsafe { bisect(ops, lo, we, true, &mut up, err) });
-        hi = up - 1;
-    }
-    lo = lo.max(min);
-    hi = hi.min(max);
-    if lo > hi {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `out.nranges < PERIODIC_MAX_WINDOWS` checked by caller.
-    unsafe { add_range(out, slot, true, lo, true, hi) };
-    *covered += (hi as f64) - (lo as f64) + 1.0;
-    SiftStatus::Ok
 }
 
 /// Enumerates periodic calendar ranges across `[min, max]` with DST clock cuts.
@@ -237,61 +234,61 @@ pub unsafe extern "C" fn sift_rs_periodic_windows_ranges(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees valid pointers.
-    let (h, rs) = unsafe { (&*ops, &mut *out) };
-    if ncut < 0 {
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = false };
-        return SiftStatus::Ok;
-    }
-    let cut_slice = if ncut > 0 && !cuts.is_null() {
-        // SAFETY: `cuts` holds `ncut` timestamps.
-        unsafe { core::slice::from_raw_parts(cuts, ncut as usize) }
-    } else {
-        &[]
-    };
-    let mut ws = min;
-    if win != 0 {
-        // SAFETY: host callback wrapped in `SIFT_HOST_TRY`.
-        crate::try_status!(unsafe { (h.window_start)(h.ctx, win, min, &mut ws, err) });
-    }
-    let mut ci = 0usize;
-    let mut nwin = 0i64;
-    let mut covered = 0.0f64;
-    let mut ok = true;
-    while ok && ws <= max {
-        let mut next = max + 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (h, rs) = (&*ops, &mut *out);
+        if ncut < 0 {
+            *ok_out = false;
+            return SiftStatus::Ok;
+        }
+        let cut_slice = if ncut > 0 && !cuts.is_null() {
+            core::slice::from_raw_parts(cuts, ncut as usize)
+        } else {
+            &[]
+        };
+        let mut ws = min;
         if win != 0 {
-            // SAFETY: host callback wrapped in `SIFT_HOST_TRY`.
-            crate::try_status!(unsafe { (h.window_next)(h.ctx, win, ws, &mut next, err) });
+            crate::try_status!((h.window_start)(h.ctx, win, min, &mut ws, err));
         }
-        while ci < cut_slice.len() && cut_slice[ci] <= ws {
-            ci += 1;
+        let mut ci = 0usize;
+        let mut nwin = 0i64;
+        let mut covered = 0.0f64;
+        let mut ok = true;
+        while ok && ws <= max {
+            let mut next = max + 1;
+            if win != 0 {
+                crate::try_status!((h.window_next)(h.ctx, win, ws, &mut next, err));
+            }
+            while ci < cut_slice.len() && cut_slice[ci] <= ws {
+                ci += 1;
+            }
+            if ci < cut_slice.len() && cut_slice[ci] < next {
+                next = cut_slice[ci];
+            }
+            nwin += 1;
+            ok = nwin <= PERIODIC_MAX_WINDOWS && i64::from(rs.nranges) < PERIODIC_MAX_WINDOWS;
+            if ok {
+                crate::try_status!(window_range(
+                    h,
+                    slot,
+                    ws,
+                    next - 1,
+                    min,
+                    max,
+                    rs,
+                    &mut covered,
+                    err
+                ));
+            }
+            ws = next;
+            (h.reset_calls)(h.ctx);
         }
-        if ci < cut_slice.len() && cut_slice[ci] < next {
-            next = cut_slice[ci];
-        }
-        nwin += 1;
-        ok = nwin <= PERIODIC_MAX_WINDOWS && i64::from(rs.nranges) < PERIODIC_MAX_WINDOWS;
-        if ok {
-            // SAFETY: `rs.range` has room for `PERIODIC_MAX_WINDOWS + 2` entries.
-            crate::try_status!(unsafe {
-                window_range(h, slot, ws, next - 1, min, max, rs, &mut covered, err)
-            });
-        }
-        ws = next;
-        // SAFETY: resets temporary per-window call memory context.
-        unsafe { (h.reset_calls)(h.ctx) };
-    }
-    let kept = ok && covered * PERIODIC_SHARE <= (max as f64) - (min as f64) + 1.0;
-    if kept {
-        // SAFETY: appends two open-ended boundary ranges outside stats span.
-        unsafe {
+        let kept = ok && covered * PERIODIC_SHARE <= (max as f64) - (min as f64) + 1.0;
+        if kept {
             add_range(rs, slot, false, 0, true, min - 1);
             add_range(rs, slot, true, max + 1, false, 0);
         }
+        *ok_out = kept;
+        SiftStatus::Ok
     }
-    // SAFETY: `ok_out` is writable.
-    unsafe { *ok_out = kept };
-    SiftStatus::Ok
 }

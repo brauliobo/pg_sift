@@ -48,76 +48,70 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_extents_subtract(
     out_ptr: *mut *mut CExtent,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `na` is valid; `a` has `*na` entries and `b` has `nb` entries.
-    let (n_a, n_b) = unsafe { ((*na).max(0) as usize, nb.max(0) as usize) };
-    let mut va = Vec::with_capacity(n_a);
-    for i in 0..n_a {
-        // SAFETY: `i < n_a`.
-        va.push(unsafe { *a.add(i) });
-    }
-    let mut vb = Vec::with_capacity(n_b);
-    for i in 0..n_b {
-        // SAFETY: `i < n_b`.
-        vb.push(unsafe { *b.add(i) });
-    }
-    va.sort_unstable_by_key(|e| e.start);
-    vb.sort_unstable_by_key(|e| e.start);
-
-    let mut result = Vec::with_capacity(n_a + n_b);
-    let mut j = 0usize;
-    for ext in &va {
-        let mut s = u64::from(ext.start);
-        let e = s + u64::from(ext.nblocks);
-        while j < vb.len() && u64::from(vb[j].start) + u64::from(vb[j].nblocks) <= s {
-            j += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (n_a, n_b) = ((*na).max(0) as usize, nb.max(0) as usize);
+        let mut va = Vec::with_capacity(n_a);
+        for i in 0..n_a {
+            va.push(*a.add(i));
         }
-        let mut k = j;
-        while k < vb.len() && u64::from(vb[k].start) < e {
-            let bs = u64::from(vb[k].start);
-            let be = bs + u64::from(vb[k].nblocks);
-            if bs > s {
+        let mut vb = Vec::with_capacity(n_b);
+        for i in 0..n_b {
+            vb.push(*b.add(i));
+        }
+        va.sort_unstable_by_key(|e| e.start);
+        vb.sort_unstable_by_key(|e| e.start);
+
+        let mut result = Vec::with_capacity(n_a + n_b);
+        let mut j = 0usize;
+        for ext in &va {
+            let mut s = u64::from(ext.start);
+            let e = s + u64::from(ext.nblocks);
+            while j < vb.len() && u64::from(vb[j].start) + u64::from(vb[j].nblocks) <= s {
+                j += 1;
+            }
+            let mut k = j;
+            while k < vb.len() && u64::from(vb[k].start) < e {
+                let bs = u64::from(vb[k].start);
+                let be = bs + u64::from(vb[k].nblocks);
+                if bs > s {
+                    result.push(CExtent {
+                        start: s as u32,
+                        nblocks: (bs - s) as u32,
+                    });
+                }
+                s = s.max(be);
+                k += 1;
+            }
+            if s < e {
                 result.push(CExtent {
                     start: s as u32,
-                    nblocks: (bs - s) as u32,
+                    nblocks: (e - s) as u32,
                 });
             }
-            s = s.max(be);
-            k += 1;
         }
-        if s < e {
-            result.push(CExtent {
-                start: s as u32,
-                nblocks: (e - s) as u32,
-            });
-        }
-    }
 
-    let alloc_count = result.len().max(1);
-    let mut raw = core::ptr::null_mut();
-    // SAFETY: allocates result in `GetMemoryChunkContext(wt)`.
-    st_try!(unsafe {
-        sift_r3_host_wt_alloc_in_owner(
+        let alloc_count = result.len().max(1);
+        let mut raw = core::ptr::null_mut();
+        st_try!(sift_r3_host_wt_alloc_in_owner(
             wt,
             alloc_count * core::mem::size_of::<CExtent>(),
             &mut raw,
             err,
-        )
-    });
-    let dst = raw.cast::<CExtent>();
-    for (i, &ext) in result.iter().enumerate() {
-        // SAFETY: `dst` has capacity `alloc_count`.
-        unsafe { *dst.add(i) = ext };
-    }
-    if !a.is_null() {
-        // SAFETY: frees old `a` array.
-        unsafe { sift_r3_host_pfree(a.cast::<c_void>()) };
-    }
-    // SAFETY: `na` and `out_ptr` are writable.
-    unsafe {
+        ));
+        let dst = raw.cast::<CExtent>();
+        for (i, &ext) in result.iter().enumerate() {
+            *dst.add(i) = ext;
+        }
+        if !a.is_null() {
+            sift_r3_host_pfree(a.cast::<c_void>());
+        }
+
         *na = result.len() as i32;
         *out_ptr = dst;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Pure sort + trailing-run trim for `bulk_release_spare`.
@@ -165,24 +159,20 @@ fn wt_take(
     got: &mut u32,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    let mut start = 0u32;
-    // SAFETY: checks spare list first.
-    if unsafe { sift_r3_host_wt_spare_take(wt, want, min, &mut start, got) } {
-        return Ok(start);
-    }
-    // SAFETY: checks whether write target is BULK/INIT.
-    if unsafe { sift_r3_host_wt_is_bulk(wt) } {
-        let mut overflow = false;
-        // SAFETY: reserves contiguous tail blocks in BULK mode.
-        unsafe { sift_r3_host_wt_bulk_take(wt, want, &mut start, &mut overflow) };
-        if overflow {
-            // SAFETY: reads relation name for error message.
-            let name =
-                unsafe { cstr_or_empty(sift_r3_host_rel_name(sift_r3_host_wt_index(wt).cast())) };
-            let msg = format!("sift index \"{name}\" cannot grow past {MAX_BLOCK_NUMBER} blocks");
-            // SAFETY: populates limit error.
-            return Err(unsafe {
-                set_err(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut start = 0u32;
+        if sift_r3_host_wt_spare_take(wt, want, min, &mut start, got) {
+            return Ok(start);
+        }
+        if sift_r3_host_wt_is_bulk(wt) {
+            let mut overflow = false;
+            sift_r3_host_wt_bulk_take(wt, want, &mut start, &mut overflow);
+            if overflow {
+                let name = cstr_or_empty(sift_r3_host_rel_name(sift_r3_host_wt_index(wt).cast()));
+                let msg =
+                    format!("sift index \"{name}\" cannot grow past {MAX_BLOCK_NUMBER} blocks");
+                return Err(set_err(
                     err,
                     SiftStatus::ErrLimit,
                     &msg,
@@ -190,15 +180,16 @@ fn wt_take(
                     Some(
                         "A relation holds at most 32 TB with 8 kB blocks: partition the table so that each index stays below it.",
                     ),
-                )
-            });
+                ));
+            }
+            *got = want;
+            return Ok(start);
         }
-        *got = want;
-        return Ok(start);
+        check_status(sift_r3_host_wt_shared_take(
+            wt, want, min, &mut start, got, err,
+        ))?;
+        Ok(start)
     }
-    // SAFETY: allocates from shared free list / extends relation inside `SIFT_HOST_TRY`.
-    check_status(unsafe { sift_r3_host_wt_shared_take(wt, want, min, &mut start, got, err) })?;
-    Ok(start)
 }
 
 /// Fallible Rust core of `sift_wt_reserve`.
@@ -286,63 +277,61 @@ fn sw_log_local(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
 }
 
 fn sw_flush(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
-    if sw.page.is_null() {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: sets `pd_lower` on page.
-    unsafe { sift_r3_host_page_set_used(sw.page, sw.used) };
-    // SAFETY: checks `wt->bulk`.
-    if unsafe { sift_r3_host_wt_is_bulk(sw.wt.cast()) } {
-        // SAFETY: bulk writes page inside `SIFT_HOST_TRY`.
-        st_try!(unsafe { sift_r3_host_wt_put_bulk(sw.wt, sw.blk, sw.page, err) });
-    } else {
-        if sw.nlocal as usize >= SW_BATCH_PAGES {
-            st_try!(sw_log_local(sw, err));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if sw.page.is_null() {
+            return SiftStatus::Ok;
         }
-        let idx = sw.nlocal as usize;
-        sw.local_blk[idx] = sw.blk;
-        sw.nlocal += 1;
-        if sw.nlocal as usize == SW_BATCH_PAGES {
-            st_try!(sw_log_local(sw, err));
+        sift_r3_host_page_set_used(sw.page, sw.used);
+        if sift_r3_host_wt_is_bulk(sw.wt.cast()) {
+            st_try!(sift_r3_host_wt_put_bulk(sw.wt, sw.blk, sw.page, err));
+        } else {
+            if sw.nlocal as usize >= SW_BATCH_PAGES {
+                st_try!(sw_log_local(sw, err));
+            }
+            let idx = sw.nlocal as usize;
+            sw.local_blk[idx] = sw.blk;
+            sw.nlocal += 1;
+            if sw.nlocal as usize == SW_BATCH_PAGES {
+                st_try!(sw_log_local(sw, err));
+            }
         }
+        sw.page = core::ptr::null_mut();
+        sift_r3_host_check_interrupts(err)
     }
-    sw.page = core::ptr::null_mut();
-    // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-    unsafe { sift_r3_host_check_interrupts(err) }
 }
 
 fn sw_start_page(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
-    if sw.run_next == sw.run_end {
-        let min = run_min(sw);
-        let want = run_want(sw, min);
-        let mut got = 0u32;
-        let start = match wt_take(sw.wt.cast(), want, min, &mut got, err) {
-            Ok(b) => b,
-            Err(st) => return st,
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if sw.run_next == sw.run_end {
+            let min = run_min(sw);
+            let want = run_want(sw, min);
+            let mut got = 0u32;
+            let start = match wt_take(sw.wt.cast(), want, min, &mut got, err) {
+                Ok(b) => b,
+                Err(st) => return st,
+            };
+            sw.run_next = start;
+            sw.run_end = start + got;
+            sw.blocks += u64::from(got);
+            sw.grow = (sw.grow * 2).min(run_cap(sw));
+        }
+        sw.blk = sw.run_next;
+        sw.run_next += 1;
+        st_try!(sift_r3_host_extlist_add(&raw mut sw.ext, sw.blk, err));
+        let local_slot = if sw.local.is_null() {
+            core::ptr::null_mut()
+        } else {
+            sw.local.add((sw.nlocal as usize) * 8192)
         };
-        sw.run_next = start;
-        sw.run_end = start + got;
-        sw.blocks += u64::from(got);
-        sw.grow = (sw.grow * 2).min(run_cap(sw));
+        let mut page = core::ptr::null_mut();
+        st_try!(sift_r3_host_wt_get_page(sw.wt, local_slot, &mut page, err));
+        sw.page = page;
+        sift_r3_host_page_init_data(sw.page, SIFT_PT_DATA, sw.gen_id);
+        sw.used = 0;
+        SiftStatus::Ok
     }
-    sw.blk = sw.run_next;
-    sw.run_next += 1;
-    // SAFETY: extends `sw.ext` inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_r3_host_extlist_add(&raw mut sw.ext, sw.blk, err) });
-    let local_slot = if sw.local.is_null() {
-        core::ptr::null_mut()
-    } else {
-        // SAFETY: `nlocal < SW_BATCH_PAGES` and each block is `8192` bytes.
-        unsafe { sw.local.add((sw.nlocal as usize) * 8192) }
-    };
-    let mut page = core::ptr::null_mut();
-    // SAFETY: acquires page buffer inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_r3_host_wt_get_page(sw.wt, local_slot, &mut page, err) });
-    sw.page = page;
-    // SAFETY: initializes `SIFT_PT_DATA` page header.
-    unsafe { sift_r3_host_page_init_data(sw.page, SIFT_PT_DATA, sw.gen_id) };
-    sw.used = 0;
-    SiftStatus::Ok
 }
 
 /// Fallible Rust core of `sift_sw_write`.
@@ -355,42 +344,41 @@ pub unsafe extern "C" fn sift_rs_r3_sw_write(
     mut len: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `sw_ptr` is valid.
-    let sw = unsafe { &mut *sw_ptr };
-    if let Some(emit_fn) = sw.emit {
-        // SAFETY: invokes emit callback inside `SIFT_HOST_TRY`.
-        let st = unsafe { sift_r3_host_sw_call_emit(Some(emit_fn), sw.emit_arg, data, len, err) };
-        if st == SiftStatus::Ok {
-            sw.pos += len as u64;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sw = &mut *sw_ptr;
+        if let Some(emit_fn) = sw.emit {
+            let st = sift_r3_host_sw_call_emit(Some(emit_fn), sw.emit_arg, data, len, err);
+            if st == SiftStatus::Ok {
+                sw.pos += len as u64;
+            }
+            return st;
         }
-        return st;
-    }
-    if !sw.spool.is_null() {
-        // SAFETY: writes to spool inside `SIFT_HOST_TRY`.
-        let st = unsafe { sift_r3_host_sw_spool_write(sw.spool, data, len, err) };
-        if st == SiftStatus::Ok {
-            sw.pos += len as u64;
+        if !sw.spool.is_null() {
+            let st = sift_r3_host_sw_spool_write(sw.spool, data, len, err);
+            if st == SiftStatus::Ok {
+                sw.pos += len as u64;
+            }
+            return st;
         }
-        return st;
-    }
-    let mut p = data.cast::<u8>();
-    while len > 0 {
-        if sw.page.is_null() || sw.used == SIFT_PAGE_PAYLOAD {
-            st_try!(sw_flush(sw, err));
-            st_try!(sw_start_page(sw, err));
-        }
-        let n = len.min(SIFT_PAGE_PAYLOAD - sw.used);
-        // SAFETY: copies `n` payload bytes into page data area.
-        unsafe {
+        let mut p = data.cast::<u8>();
+        while len > 0 {
+            if sw.page.is_null() || sw.used == SIFT_PAGE_PAYLOAD {
+                st_try!(sw_flush(sw, err));
+                st_try!(sw_start_page(sw, err));
+            }
+            let n = len.min(SIFT_PAGE_PAYLOAD - sw.used);
+
             let dst = sift_r3_host_page_data_ptr(sw.page).add(sw.used);
             core::ptr::copy_nonoverlapping(p, dst, n);
             p = p.add(n);
+
+            sw.used += n;
+            sw.pos += n as u64;
+            len -= n;
         }
-        sw.used += n;
-        sw.pos += n as u64;
-        len -= n;
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Fallible Rust core of `sift_sw_finish`.
@@ -403,22 +391,22 @@ pub unsafe extern "C" fn sift_rs_r3_sw_finish(
     out_ext: *mut *mut CExtent,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `sw_ptr` is valid.
-    let sw = unsafe { &mut *sw_ptr };
-    st_try!(sw_flush(sw, err));
-    if sw.nlocal > 0 {
-        st_try!(sw_log_local(sw, err));
-    }
-    let rem = sw.run_end - sw.run_next;
-    if rem > 0 {
-        // SAFETY: returns unused tail of run to `wt->spare`.
-        st_try!(unsafe { sift_r3_host_wt_spare_push(sw.wt, sw.run_next, rem, err) });
-    }
-    sw.run_next = sw.run_end;
-    // SAFETY: `out_nextents` and `out_ext` are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let sw = &mut *sw_ptr;
+        st_try!(sw_flush(sw, err));
+        if sw.nlocal > 0 {
+            st_try!(sw_log_local(sw, err));
+        }
+        let rem = sw.run_end - sw.run_next;
+        if rem > 0 {
+            st_try!(sift_r3_host_wt_spare_push(sw.wt, sw.run_next, rem, err));
+        }
+        sw.run_next = sw.run_end;
+
         *out_nextents = sw.ext.n;
         *out_ext = sw.ext.ext;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }

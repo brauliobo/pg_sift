@@ -110,9 +110,7 @@ pub unsafe extern "C" fn sift_f2_amgetbitmap(
 }
 
 pub unsafe extern "C" fn sift_f2_amendscan(scan: *mut c_void) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_amendscan(scan, eb));
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_amendscan(scan, eb)) };
 }
 
 pub unsafe extern "C" fn sift_f2_deferred_leaf_zone(
@@ -233,9 +231,7 @@ pub unsafe extern "C" fn sift_f2_ord_gettuple(scan: *mut sift_abi::HostF2Scan, d
 
 pub unsafe extern "C" fn sift_f2_ord_markpos(scan: *mut c_void) {
     let s: *mut c_void = unsafe { rd_off(scan, 56) };
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_f2_ord_markpos(s, eb));
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_f2_ord_markpos(s, eb)) };
 }
 
 pub unsafe extern "C" fn sift_f2_ord_restrpos(scan: *mut sift_abi::HostF2Scan) {
@@ -339,9 +335,7 @@ pub(crate) unsafe extern "C" fn sift_agg_fold_batch_scored(
 }
 
 pub(crate) unsafe extern "C" fn sift_agg_fold_end(s: *mut c_void) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_agg_fold_end(s, eb));
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_agg_fold_end(s, eb)) };
 }
 
 pub(crate) unsafe extern "C" fn sift_agg_scan_run_arms(
@@ -497,9 +491,7 @@ pub unsafe extern "C" fn sift_store_prefetch_advance(p: *mut c_void, cur_g: u32)
 }
 
 pub unsafe extern "C" fn sift_store_prefetch_close(p: *mut c_void) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_store_prefetch_close(p, eb));
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_store_prefetch_close(p, eb)) };
 }
 
 /* ---- sink_ext / agg_read / store_schema_ops ---- */
@@ -521,17 +513,13 @@ pub unsafe extern "C" fn sift_f2_pull_begin(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pull_end(p: *mut c_void) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_pull_end(p, eb));
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_pull_end(p, eb)) };
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pull_next(p: *mut c_void) -> *const c_void {
     let mut r = ptr::null();
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_pull_next(p, &mut r, eb));
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_pull_next(p, &mut r, eb)) };
     r.cast()
 }
 

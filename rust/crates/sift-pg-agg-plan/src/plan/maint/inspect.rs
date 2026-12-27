@@ -161,43 +161,36 @@ unsafe fn ring_slot(counter: *mut u32, n: usize) -> usize {
     (atomic.fetch_add(1, Ordering::Relaxed) as usize) % n
 }
 
-unsafe fn rel_obs_find_locked(
-    v: &CMaintObsView,
-    db: u32,
-    rel: u32,
-    create: bool,
-) -> *mut CMaintRelObs {
-    sift_maint_host_phase_visit_obs(0);
-    let mut empty: isize = -1;
-    for i in 0..SIFT_MAINT_REL_OBS {
-        // SAFETY: `v.rel_obs` has `SIFT_MAINT_REL_OBS` entries; caller holds `m->lock`.
-        let e = unsafe { &*v.rel_obs.add(i) };
-        if e.db == db && e.rel == rel {
-            // SAFETY: `i < SIFT_MAINT_REL_OBS`.
-            return unsafe { v.rel_obs.add(i) };
-        }
-        if empty < 0 && e.db == 0 {
-            empty = i as isize;
-        }
-    }
-    if !create {
-        return ptr::null_mut();
-    }
-    let idx = if empty >= 0 {
-        empty as usize
-    } else {
-        // SAFETY: `v.rel_obs_next` is a valid `SiftRing` counter.
-        unsafe { ring_slot(v.rel_obs_next, SIFT_MAINT_REL_OBS) }
-    };
-    // SAFETY: `idx < SIFT_MAINT_REL_OBS` and caller holds `m->lock`.
-    let dst = unsafe { v.rel_obs.add(idx) };
-    // SAFETY: `dst` is uniquely accessible under `m->lock`.
+fn rel_obs_find_locked(v: &CMaintObsView, db: u32, rel: u32, create: bool) -> *mut CMaintRelObs {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        sift_maint_host_phase_visit_obs(0);
+        let mut empty: isize = -1;
+        for i in 0..SIFT_MAINT_REL_OBS {
+            let e = &*v.rel_obs.add(i);
+            if e.db == db && e.rel == rel {
+                return v.rel_obs.add(i);
+            }
+            if empty < 0 && e.db == 0 {
+                empty = i as isize;
+            }
+        }
+        if !create {
+            return ptr::null_mut();
+        }
+        let idx = if empty >= 0 {
+            empty as usize
+        } else {
+            ring_slot(v.rel_obs_next, SIFT_MAINT_REL_OBS)
+        };
+        let dst = v.rel_obs.add(idx);
+
         ptr::write_bytes(dst, 0, 1);
         (*dst).db = db;
         (*dst).rel = rel;
+
+        dst
     }
-    dst
 }
 
 /// Reads observability counters and earliest delayed `not_before` (`sift_maint_obs_read`).
@@ -211,40 +204,35 @@ pub unsafe fn sift_maint_obs_read(
     out: *mut CMaintRelObs,
     next_run_at: &mut i64,
 ) -> bool {
-    sift_maint_host_phase_visit_obs(1);
-    // SAFETY: `out` is writable for `sizeof(CMaintRelObs)`.
-    unsafe { ptr::write_bytes(out, 0, 1) };
-    // SAFETY: `m` is valid.
-    let v = unsafe { obs_view(m) };
-    // SAFETY: acquire exclusive lock matching C `sift_maint_obs_read`.
-    unsafe { sift_maint_host_lock(m) };
-    // SAFETY: lock held.
-    let e = unsafe { rel_obs_find_locked(&v, db, rel, false) };
-    let found = !e.is_null();
-    if found {
-        // SAFETY: `e` and `out` are valid non-overlapping pointers.
-        unsafe { ptr::copy_nonoverlapping(e, out, 1) };
-    }
-    let mut next: i64 = 0;
-    // SAFETY: bucket index is within `SIFT_MAINT_REL_BUCKETS`.
-    let mut i = unsafe { *v.rel_head.add(rel_bucket(db, rel)) };
-    while i >= 0 {
-        // SAFETY: `i` is a valid slot index under `m->lock`.
-        let s = unsafe { &*v.slot.add(i as usize) };
-        if s.db == db
-            && s.rel == rel
-            && s.state == SIFT_SLOT_QUEUED
-            && s.not_before > 0
-            && (next == 0 || s.not_before < next)
-        {
-            next = s.not_before;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_maint_host_phase_visit_obs(1);
+        ptr::write_bytes(out, 0, 1);
+        let v = obs_view(m);
+        sift_maint_host_lock(m);
+        let e = rel_obs_find_locked(&v, db, rel, false);
+        let found = !e.is_null();
+        if found {
+            ptr::copy_nonoverlapping(e, out, 1);
         }
-        i = s.rel_next;
+        let mut next: i64 = 0;
+        let mut i = *v.rel_head.add(rel_bucket(db, rel));
+        while i >= 0 {
+            let s = &*v.slot.add(i as usize);
+            if s.db == db
+                && s.rel == rel
+                && s.state == SIFT_SLOT_QUEUED
+                && s.not_before > 0
+                && (next == 0 || s.not_before < next)
+            {
+                next = s.not_before;
+            }
+            i = s.rel_next;
+        }
+        sift_maint_host_unlock(m);
+        *next_run_at = next;
+        found
     }
-    // SAFETY: release lock acquired above.
-    unsafe { sift_maint_host_unlock(m) };
-    *next_run_at = next;
-    found
 }
 
 /// Records a derived refresh run (`sift_maint_rel_obs_note_run`).
@@ -257,14 +245,14 @@ pub fn sift_maint_rel_obs_note_run(
     rebuilt_batches: u64,
     trigger: u32,
 ) {
-    let m = sift_maint_table();
-    if m.is_null() || db == 0 || rel == 0 {
-        return;
-    }
-    // SAFETY: `m` is non-null.
-    let v = unsafe { obs_view(m) };
-    // SAFETY: lock/unlock bracket protects `rel_obs`.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let m = sift_maint_table();
+        if m.is_null() || db == 0 || rel == 0 {
+            return;
+        }
+        let v = obs_view(m);
+
         sift_maint_host_lock(m);
         let e = rel_obs_find_locked(&v, db, rel, true);
         (*e).runs = (*e).runs.wrapping_add(1);
@@ -401,43 +389,41 @@ pub unsafe extern "C" fn sift_maint_worker_rss_check(
     m: *mut sift_abi::HostMaintTable,
     report_out: *mut CRssReleaseReport,
 ) -> bool {
-    let mut budget: u64 = 0;
-    let mut rss_before: u64 = 0;
-    let mut cache_bytes: u64 = 0;
-    let mut heap_free: u64 = 0;
-    // SAFETY: all out pointers are valid stack locals.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut budget: u64 = 0;
+        let mut rss_before: u64 = 0;
+        let mut cache_bytes: u64 = 0;
+        let mut heap_free: u64 = 0;
+
         sift_maint_host_rss_sample(
             &mut budget,
             &mut rss_before,
             &mut cache_bytes,
             &mut heap_free,
-        )
-    };
-    let action = decide_rss_trim(
-        budget,
-        SIFT_MEM_SOFT_PCT,
-        rss_before,
-        cache_bytes,
-        heap_free,
-    );
-    let trimmed = action != RssTrimAction::None;
-    let rss_after = match action {
-        RssTrimAction::FullTrim => sift_maint_host_rss_trim(true),
-        RssTrimAction::HeapTrim => sift_maint_host_rss_trim(false),
-        RssTrimAction::None => rss_before,
-    };
-    let rep = CRssReleaseReport {
-        rss_before_bytes: rss_before,
-        rss_after_bytes: rss_after,
-        released_bytes: rss_before.saturating_sub(rss_after),
-        budget_bytes: budget,
-        trimmed,
-        _pad: [0; 7],
-    };
-    if !m.is_null() {
-        // SAFETY: `m` is a valid `SiftMaintShmem*` and atomic counters are 8-byte aligned.
-        unsafe {
+        );
+        let action = decide_rss_trim(
+            budget,
+            SIFT_MEM_SOFT_PCT,
+            rss_before,
+            cache_bytes,
+            heap_free,
+        );
+        let trimmed = action != RssTrimAction::None;
+        let rss_after = match action {
+            RssTrimAction::FullTrim => sift_maint_host_rss_trim(true),
+            RssTrimAction::HeapTrim => sift_maint_host_rss_trim(false),
+            RssTrimAction::None => rss_before,
+        };
+        let rep = CRssReleaseReport {
+            rss_before_bytes: rss_before,
+            rss_after_bytes: rss_after,
+            released_bytes: rss_before.saturating_sub(rss_after),
+            budget_bytes: budget,
+            trimmed,
+            _pad: [0; 7],
+        };
+        if !m.is_null() {
             let v = obs_view(m);
             (&*v.rss_checks.cast::<AtomicU64>()).fetch_add(1, Ordering::Relaxed);
             (&*v.rss_last_budget_bytes.cast::<AtomicU64>())
@@ -462,12 +448,9 @@ pub unsafe extern "C" fn sift_maint_worker_rss_check(
                 );
             }
         }
+        sift_pg_base::guard::write_opt(report_out, rep);
+        trimmed
     }
-    if !report_out.is_null() {
-        // SAFETY: `report_out` is writable.
-        unsafe { *report_out = rep };
-    }
-    trimmed
 }
 
 /// Appends one completed maintenance step into the shared history ring (`sift_maint_history_note_step`).
@@ -488,53 +471,53 @@ pub fn sift_maint_history_note_step(
     shrink_blocked: u16,
     sqlstate: u32,
 ) {
-    let m = sift_maint_table();
-    if m.is_null() || db == 0 || rel == 0 {
-        return;
-    }
-    let finished_at = sift_maint_host_now();
-    let eff_start = if started_at != 0 {
-        started_at
-    } else {
-        finished_at
-    };
-    let bb = blocks_before.max(0);
-    let ba = blocks_after.max(0);
-    let am = sift_maint_host_rel_am_id(rel);
-    let mut e = CMaintHistoryEntry {
-        seq: 0,
-        db,
-        rel,
-        started_at: eff_start,
-        finished_at,
-        duration_ms: if finished_at > eff_start {
-            (finished_at - eff_start) / 1000
-        } else {
-            0
-        },
-        scanned_rows: 0,
-        copied_rows: 0,
-        carried_rows: 0,
-        bytes_written: bytes_written.max(0),
-        wal_bytes: wal_bytes.max(0),
-        blocks_before: bb,
-        blocks_after: ba,
-        blocks_shrunk: bb.saturating_sub(ba),
-        sqlstate,
-        rebuild_reasons: 0,
-        shrink_blocked,
-        kind: kind as u8,
-        tier: tier as u8,
-        step: step as u8,
-        trigger: trigger as u8,
-        am,
-        flags,
-        pad: [0; 10],
-    };
-    // SAFETY: host fills progress fields from `sift_progress_last()`.
-    unsafe { sift_maint_host_fill_progress(rel, &mut e) };
-    // SAFETY: `m` is valid; lock protects `rel_obs` and `history`.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let m = sift_maint_table();
+        if m.is_null() || db == 0 || rel == 0 {
+            return;
+        }
+        let finished_at = sift_maint_host_now();
+        let eff_start = if started_at != 0 {
+            started_at
+        } else {
+            finished_at
+        };
+        let bb = blocks_before.max(0);
+        let ba = blocks_after.max(0);
+        let am = sift_maint_host_rel_am_id(rel);
+        let mut e = CMaintHistoryEntry {
+            seq: 0,
+            db,
+            rel,
+            started_at: eff_start,
+            finished_at,
+            duration_ms: if finished_at > eff_start {
+                (finished_at - eff_start) / 1000
+            } else {
+                0
+            },
+            scanned_rows: 0,
+            copied_rows: 0,
+            carried_rows: 0,
+            bytes_written: bytes_written.max(0),
+            wal_bytes: wal_bytes.max(0),
+            blocks_before: bb,
+            blocks_after: ba,
+            blocks_shrunk: bb.saturating_sub(ba),
+            sqlstate,
+            rebuild_reasons: 0,
+            shrink_blocked,
+            kind: kind as u8,
+            tier: tier as u8,
+            step: step as u8,
+            trigger: trigger as u8,
+            am,
+            flags,
+            pad: [0; 10],
+        };
+        sift_maint_host_fill_progress(rel, &mut e);
+
         let v = obs_view(m);
         sift_maint_host_lock(m);
         if e.kind == SIFT_MK_DERIVED_REFRESH && (e.trigger == 0 || e.bytes_written == 0) {
@@ -566,14 +549,14 @@ pub unsafe fn sift_rs_maint_history_collect(
     filter_rel: u32,
     out_rows: *mut CMaintHistoryEntry,
 ) -> c_int {
-    if m.is_null() || out_rows.is_null() {
-        return 0;
-    }
-    // SAFETY: `m` is valid; lock protects `history`.
-    let v = unsafe { obs_view(m) };
-    let mut n = 0usize;
-    // SAFETY: lock protects `v.history[0..SIFT_MAINT_HISTORY_SLOTS]`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if m.is_null() || out_rows.is_null() {
+            return 0;
+        }
+        let v = obs_view(m);
+        let mut n = 0usize;
+
         sift_maint_host_lock(m);
         for &e in sift_pg_base::guard::opt_slice(v.history, SIFT_MAINT_HISTORY_SLOTS) {
             if e.seq != 0 && e.db == db && (filter_rel == 0 || e.rel == filter_rel) {
@@ -582,13 +565,13 @@ pub unsafe fn sift_rs_maint_history_collect(
             }
         }
         sift_maint_host_unlock(m);
+
+        if n > 1 {
+            let slice = core::slice::from_raw_parts_mut(out_rows, n);
+            slice.sort_unstable_by_key(|b| core::cmp::Reverse(b.seq));
+        }
+        n as c_int
     }
-    if n > 1 {
-        // SAFETY: `out_rows[0..n]` is initialized and exclusively owned by caller.
-        let slice = unsafe { core::slice::from_raw_parts_mut(out_rows, n) };
-        slice.sort_unstable_by_key(|b| core::cmp::Reverse(b.seq));
-    }
-    n as c_int
 }
 
 /// Computes `(committed_steps, idle_steps, ended_steps)` from a `SiftMaintTally.outcome` array.

@@ -78,45 +78,39 @@ pub unsafe fn sift_rs_col_delta_part_map_share(
     map: *mut CSiftColDeltaPartMap,
     out: &mut *mut CSiftColDeltaPartMap,
 ) -> Result<(), SiftError> {
-    if map.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if map.is_null() {
             sift_r3_mcxt_delete(map_cx);
             *out = ptr::null_mut();
+
+            return Ok(());
         }
-        return Ok(());
-    }
-    let mut root = PM_ROOT.load(AtomicOrdering::Relaxed);
-    if root.is_null() {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        root = unsafe {
-            sift_r3_cache_create_context_try(
+        let mut root = PM_ROOT.load(AtomicOrdering::Relaxed);
+        if root.is_null() {
+            let mut eb = SiftErrBuf::default();
+            root = sift_r3_cache_create_context_try(
                 c"sift cache f2 column delta part maps".as_ptr(),
                 &mut eb,
-            )
-        };
-        if root.is_null() {
-            return Err(err_from_buf_u32(eb.status, &eb));
+            );
+            if root.is_null() {
+                return Err(err_from_buf_u32(eb.status, &eb));
+            }
+            PM_ROOT.store(root, AtomicOrdering::Relaxed);
         }
-        PM_ROOT.store(root, AtomicOrdering::Relaxed);
+        sift_r3_mcxt_set_parent(map_cx, root);
+        let m = &mut *map;
+        m.cx = map_cx;
+        m.refcnt = 1;
+        let under_bytes = if m.under.is_null() {
+            0
+        } else {
+            (*m.under).bytes
+        };
+        m.bytes = sift_r3_mcxt_mem_allocated(map_cx, true) + under_bytes;
+        *out = map;
+        Ok(())
     }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_mcxt_set_parent(map_cx, root) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let m = unsafe { &mut *map };
-    m.cx = map_cx;
-    m.refcnt = 1;
-    let under_bytes = if m.under.is_null() {
-        0
-    } else {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { (*m.under).bytes }
-    };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    m.bytes = unsafe { sift_r3_mcxt_mem_allocated(map_cx, true) } + under_bytes;
-    *out = map;
-    Ok(())
 }
 
 /// FFI entrypoint for `sift_col_delta_part_map_unref`.
@@ -128,52 +122,46 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_unref(
     mut map: *mut CSiftColDeltaPartMap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        loop {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_phase_visit_pm_unref() };
-            if map.is_null() {
-                return Ok(());
-            }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let m = unsafe { &mut *map };
-            if m.cx.is_null() || m.refcnt == 0 {
-                return Err(internal_err(
-                    "a column delta part map was given back more often than it was held",
-                ));
-            }
-            m.refcnt -= 1;
-            if m.refcnt == 1 {
-                for owner in m.owners {
-                    if !owner.is_null() {
-                        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                        unsafe { sift_r3_lru_release(owner) };
-                    }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            loop {
+                sift_r3_phase_visit_pm_unref();
+                if map.is_null() {
+                    return Ok(());
                 }
-                return Ok(());
-            }
-            if m.refcnt == 0 {
-                let under = m.under;
-                let under_bytes = if under.is_null() {
-                    0
-                } else {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { (*under).bytes }
-                };
-                let freed = m.bytes.saturating_sub(under_bytes);
-                let cx = m.cx;
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
+                let m = &mut *map;
+                if m.cx.is_null() || m.refcnt == 0 {
+                    return Err(internal_err(
+                        "a column delta part map was given back more often than it was held",
+                    ));
+                }
+                m.refcnt -= 1;
+                if m.refcnt == 1 {
+                    for owner in m.owners {
+                        if !owner.is_null() {
+                            sift_r3_lru_release(owner);
+                        }
+                    }
+                    return Ok(());
+                }
+                if m.refcnt == 0 {
+                    let under = m.under;
+                    let under_bytes = if under.is_null() { 0 } else { (*under).bytes };
+                    let freed = m.bytes.saturating_sub(under_bytes);
+                    let cx = m.cx;
+
                     sift_r3_cache_delete_context(cx);
                     sift_r3_mem_release_os(freed);
+
+                    map = under;
+                } else {
+                    return Ok(());
                 }
-                map = under;
-            } else {
-                return Ok(());
             }
-        }
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// # Safety
@@ -182,20 +170,18 @@ pub unsafe fn sift_rs_col_delta_part_map_hold_in(
     cx: *mut HostMemCtx,
     map: *mut CSiftColDeltaPartMap,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let held = unsafe { part_map_ref(map) };
-    if let Err(e) =
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_register_pm_hold_try(cx, held) }
-    {
-        if !held.is_null() {
-            let mut eb2 = SiftErrBuf::default();
-            // SAFETY: releases the reference taken above after callback registration failed.
-            let _ = unsafe { sift_rs_col_delta_part_map_unref(held, &mut eb2) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let held = part_map_ref(map);
+        if let Err(e) = sift_r3_register_pm_hold_try(cx, held) {
+            if !held.is_null() {
+                let mut eb2 = SiftErrBuf::default();
+                let _ = sift_rs_col_delta_part_map_unref(held, &mut eb2);
+            }
+            return Err(e);
         }
-        return Err(e);
+        Ok(())
     }
-    Ok(())
 }
 
 /// Direct C-ABI export replacing `sift_col_delta_gran_map`.
@@ -207,24 +193,23 @@ pub unsafe extern "C" fn sift_col_delta_gran_map(
     m: *const CSiftColDeltaPartMap,
     granule_id: u32,
 ) -> *const CSiftColDeltaGranMap {
-    if m.is_null() {
-        return ptr::null();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if m.is_null() {
+            return ptr::null();
+        }
+        let map = &*m;
+        if granule_id >= map.ngranules
+            || ((*map.granule_dirty_bits.add((granule_id / 64) as usize))
+                & (1u64 << (granule_id % 64)))
+                == 0
+        {
+            return ptr::null();
+        }
+        let grans = crate::guard::opt_slice(map.grans, map.ndirty_granules as usize);
+        let lo = grans.partition_point(|g| g.granule_id < granule_id);
+        map.grans.add(lo)
     }
-    // SAFETY: `m` is valid.
-    let map = unsafe { &*m };
-    if granule_id >= map.ngranules
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        || (unsafe { *map.granule_dirty_bits.add((granule_id / 64) as usize) }
-            & (1u64 << (granule_id % 64)))
-            == 0
-    {
-        return ptr::null();
-    }
-    // SAFETY: `map.grans` holds `map.ndirty_granules` sorted entries.
-    let grans = unsafe { crate::guard::opt_slice(map.grans, map.ndirty_granules as usize) };
-    let lo = grans.partition_point(|g| g.granule_id < granule_id);
-    // SAFETY: bit was set in `granule_dirty_bits`, so `lo < grans.len()`.
-    unsafe { map.grans.add(lo) }
 }
 
 /// Direct C-ABI export replacing `sift_col_delta_patches_all`.
@@ -261,93 +246,79 @@ pub unsafe fn sift_col_delta_find_row(
     attnum: i16,
     row: u16,
 ) -> *const CSiftColDeltaPatch {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    if gm.is_null() || (unsafe { (*gm).attnum_bloom } & cd_att_bit(attnum)) == 0 {
-        return ptr::null();
-    }
-    while !gm.is_null() {
-        // SAFETY: `gm` is valid.
-        let g = unsafe { &*gm };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let at = unsafe { first_not_before(g.patches, g.npatches, attnum, i32::from(row)) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let end = unsafe { g.patches.add(g.npatches as usize).cast_const() };
-        if at < end {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let p = unsafe { &*at };
-            if p.attnum == attnum && p.row_ordinal == row {
-                return at;
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if gm.is_null() || ((*gm).attnum_bloom & cd_att_bit(attnum)) == 0 {
+            return ptr::null();
         }
-        gm = g.under;
+        while !gm.is_null() {
+            let g = &*gm;
+            let at = first_not_before(g.patches, g.npatches, attnum, i32::from(row));
+            let end = g.patches.add(g.npatches as usize).cast_const();
+            if at < end {
+                let p = &*at;
+                if p.attnum == attnum && p.row_ordinal == row {
+                    return at;
+                }
+            }
+            gm = g.under;
+        }
+        ptr::null()
     }
-    ptr::null()
 }
 
-unsafe fn apply_cell(
+fn apply_cell(
     cells: &mut COverlayCells,
     p: &CSiftColDeltaPatch,
     attnum: i16,
 ) -> Result<(), SiftError> {
-    let r = p.row_ordinal as usize;
-    let isnull = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
-    if col_kind(p.flags) != cells.kind {
-        return Err(internal_err(format!(
-            "a column delta of attribute {attnum} is of another kind than its column"
-        )));
-    }
-    // SAFETY: `r < cells.nrows`.
-    unsafe { *cells.isnull.add(r) = isnull };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    if p.tag != 0 && unsafe { (*cells.tagp).is_null() } {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let tags = unsafe { try_alloc(cells.cx, cells.nrows as usize, true, false)? };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *cells.tagp = tags };
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let tag_arr = unsafe { *cells.tagp };
-    if !tag_arr.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *tag_arr.add(r) = p.tag };
-    }
-    if cells.kind == SIFT_CELL_INT {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *cells.i.add(r) = if isnull { 0 } else { p.val_bits as i64 } };
-    } else if cells.kind == SIFT_CELL_F8 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = p.row_ordinal as usize;
+        let isnull = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
+        if col_kind(p.flags) != cells.kind {
+            return Err(internal_err(format!(
+                "a column delta of attribute {attnum} is of another kind than its column"
+            )));
+        }
+        *cells.isnull.add(r) = isnull;
+        if p.tag != 0 && (*cells.tagp).is_null() {
+            let tags = try_alloc(cells.cx, cells.nrows as usize, true, false)?;
+            *cells.tagp = tags;
+        }
+        let tag_arr = *cells.tagp;
+        if !tag_arr.is_null() {
+            *tag_arr.add(r) = p.tag;
+        }
+        if cells.kind == SIFT_CELL_INT {
+            *cells.i.add(r) = if isnull { 0 } else { p.val_bits as i64 };
+        } else if cells.kind == SIFT_CELL_F8 {
             *cells.f.add(r) = if isnull {
                 0.0
             } else {
                 f64::from_bits(p.val_bits)
-            }
-        };
-    } else {
-        let copy = if isnull {
-            ptr::null()
+            };
         } else {
-            let len = p.vlen as usize;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let dst = unsafe { try_alloc(cells.cx, len + 1, false, false)? };
-            if len > 0 {
-                // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-                unsafe { ptr::copy_nonoverlapping(p.val_bits as usize as *const u8, dst, len) };
-            }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *dst.add(len) = 0 };
-            dst.cast_const()
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+            let copy = if isnull {
+                ptr::null()
+            } else {
+                let len = p.vlen as usize;
+                let dst = try_alloc(cells.cx, len + 1, false, false)?;
+                if len > 0 {
+                    ptr::copy_nonoverlapping(p.val_bits as usize as *const u8, dst, len);
+                }
+                *dst.add(len) = 0;
+                dst.cast_const()
+            };
+
             *cells.s.add(r) = CSiftStrCell {
                 p: copy.cast(),
                 len: if isnull { 0 } else { u32::from(p.vlen) },
                 isnull,
             };
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -357,38 +328,35 @@ pub unsafe fn sift_rs_col_delta_apply_cells(
     gm: *const CSiftColDeltaGranMap,
     attnum: i16,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let c = unsafe { &mut *cells };
-    let mut it = CSiftColDeltaPatchIter {
-        n: 0,
-        at: [ptr::null(); SIFT_COL_DELTA_MAP_LAYERS],
-        end: [ptr::null(); SIFT_COL_DELTA_MAP_LAYERS],
-    };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { iter_init(&mut it, gm, SIFT_COL_DELTA_MAP_LAYERS, attnum, false) };
-    if c.kind == SIFT_CELL_STR {
-        loop {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let p = unsafe { patch_next(&mut it) };
-            if p.is_null() {
-                break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let c = &mut *cells;
+        let mut it = CSiftColDeltaPatchIter {
+            n: 0,
+            at: [ptr::null(); SIFT_COL_DELTA_MAP_LAYERS],
+            end: [ptr::null(); SIFT_COL_DELTA_MAP_LAYERS],
+        };
+        iter_init(&mut it, gm, SIFT_COL_DELTA_MAP_LAYERS, attnum, false);
+        if c.kind == SIFT_CELL_STR {
+            loop {
+                let p = patch_next(&mut it);
+                if p.is_null() {
+                    break;
+                }
+                apply_cell(c, &*p, attnum)?;
             }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { apply_cell(c, &*p, attnum)? };
+            return Ok(());
         }
-        return Ok(());
-    }
-    let mut i = it.n;
-    while i > 0 {
-        i -= 1;
-        let mut p = it.at[i as usize];
-        let end = it.end[i as usize];
-        while p < end {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { apply_cell(c, &*p, attnum)? };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            p = unsafe { p.add(1) };
+        let mut i = it.n;
+        while i > 0 {
+            i -= 1;
+            let mut p = it.at[i as usize];
+            let end = it.end[i as usize];
+            while p < end {
+                apply_cell(c, &*p, attnum)?;
+                p = p.add(1);
+            }
         }
+        Ok(())
     }
-    Ok(())
 }

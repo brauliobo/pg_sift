@@ -69,7 +69,7 @@ struct CSiftUnArithHdr {
 }
 
 #[inline]
-unsafe fn star_pay_null(d: &CSiftStarDim, pay: usize, row: usize) -> bool {
+fn star_pay_null(d: &CSiftStarDim, pay: usize, row: usize) -> bool {
     // SAFETY: caller ensures `pay` and `row` are in bounds for `d`.
     unsafe {
         if d.dense {
@@ -81,7 +81,7 @@ unsafe fn star_pay_null(d: &CSiftStarDim, pay: usize, row: usize) -> bool {
 }
 
 #[inline]
-unsafe fn star_pay_bits(d: &CSiftStarDim, pay: usize, row: usize) -> u64 {
+fn star_pay_bits(d: &CSiftStarDim, pay: usize, row: usize) -> u64 {
     // SAFETY: caller ensures `pay` and `row` are in bounds for `d`.
     unsafe {
         if !d.dense {
@@ -614,10 +614,8 @@ pub unsafe fn sift_rs_topn_tournament_rows(limit: i64, offset: i64, rows_out: *m
     let Some(r) = topn_tournament_rows(limit, offset, SIFT_TOURN_MAX_K as i64) else {
         return false;
     };
-    if !rows_out.is_null() {
-        // SAFETY: `rows_out` is writable.
-        unsafe { *rows_out = r };
-    }
+    // SAFETY: caller guarantees `rows_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(rows_out, r) };
     true
 }
 
@@ -695,12 +693,9 @@ pub unsafe fn sift_rs_par_groups_est_split(
     scan_out: *mut u32,
 ) {
     let (p, s) = par_groups_est_split(groups_est, radix_nparts, share, scan_group_bytes);
-    if !part_out.is_null() {
-        // SAFETY: `part_out` is writable.
-        unsafe { *part_out = p as u32 };
-    }
-    if !scan_out.is_null() {
-        // SAFETY: `scan_out` is writable.
-        unsafe { *scan_out = s as u32 };
+    // SAFETY: caller guarantees `part_out` is writable when non-null.
+    unsafe {
+        sift_pg_base::guard::write_opt(part_out, p as u32);
+        sift_pg_base::guard::write_opt(scan_out, s as u32);
     }
 }

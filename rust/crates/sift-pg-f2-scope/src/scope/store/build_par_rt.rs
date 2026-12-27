@@ -223,7 +223,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_par_begin(
         || cfg.run.is_null()
         || !unsafe { (*pm).base }.is_null()
         || unsafe { sift_pg_w6b_rel_uses_local_bufs(storage.base.cast()) }
-        || unsafe { sift_pg_w6b_is_in_parallel_mode() }
+        || sift_pg_w6b_is_in_parallel_mode()
         || unsafe { sift_pg_w6b_temp_file_limit() } == 0
     {
         return ptr::null_mut();
@@ -279,10 +279,8 @@ pub(crate) unsafe extern "C" fn sift_f2s_par_begin(
     par.merge_handoff_bytes = sol.merge_handoff_bytes;
     par.share = sol.share;
     par.merge_share = sol.merge_share;
-    let res = unsafe {
-        crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CF2ScopePar>(), false)
-    }
-    .cast::<CF2ScopePar>();
+    let res = crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CF2ScopePar>(), false)
+        .cast::<CF2ScopePar>();
     unsafe { *res = par };
     res
 }
@@ -420,21 +418,15 @@ pub(super) unsafe fn participate(
     unsafe {
         let _ = sift_pg_mcxt_switch(cx);
     }
-    let out = unsafe {
-        crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CHandoffWriter>(), true)
-    }
-    .cast::<CHandoffWriter>();
-    let mem = unsafe {
-        crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CMemTracker>(), true)
-    }
-    .cast::<CMemTracker>();
+    let out = crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CHandoffWriter>(), true)
+        .cast::<CHandoffWriter>();
+    let mem = crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CMemTracker>(), true)
+        .cast::<CMemTracker>();
     unsafe {
         sift_pg_w6b_mem_init_sub(mem, c"scope_par_build".as_ptr(), cx, (*sh).spec.mem_budget);
     };
-    let pcb = unsafe {
-        crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<ParCleanupCb>(), true)
-    }
-    .cast::<ParCleanupCb>();
+    let pcb = crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<ParCleanupCb>(), true)
+        .cast::<ParCleanupCb>();
     unsafe {
         (*pcb).func = Some(par_cleanup_cb);
         (*pcb).arg = pcb.cast();
@@ -760,10 +752,8 @@ pub(super) unsafe fn open_merge_readers(
     Phase::OpenMergeReaders.visit();
     mr.np = np;
     let n = np.max(1) as usize;
-    let alloc_zero = |sz: usize| -> *mut c_void {
-        // SAFETY: allocates zeroed array in `CurrentMemoryContext`.
-        unsafe { crate::f2::scope::store::common::host_alloc_cur_a8(sz, true) }
-    };
+    let alloc_zero =
+        |sz: usize| -> *mut c_void { crate::f2::scope::store::common::host_alloc_cur_a8(sz, true) };
     mr.readers = alloc_zero(size_of::<CHandoffReader>() * n).cast();
     mr.metas = alloc_zero(size_of::<SiftScopeMetaC>() * n).cast();
     mr.src = alloc_zero(size_of::<SiftScopeMergeSrcC>() * n).cast();
@@ -817,11 +807,9 @@ pub(super) unsafe fn close_merge_readers(mr: &mut ParMergeReaders) {
 }
 
 unsafe extern "C" fn range_done_cb() {
-    unsafe {
-        Phase::RangeDone.visit();
-        sift_pg_w6b_progress_unit();
-        if RANGE_DONE_PGSTAT.with(Cell::get) {
-            sift_pg_w6b_progress_par_incr_part();
-        }
+    Phase::RangeDone.visit();
+    sift_pg_w6b_progress_unit();
+    if RANGE_DONE_PGSTAT.with(Cell::get) {
+        sift_pg_w6b_progress_par_incr_part();
     }
 }

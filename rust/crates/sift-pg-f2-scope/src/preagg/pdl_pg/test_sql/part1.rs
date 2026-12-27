@@ -640,9 +640,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             unsafe { sift_rs_test_f2_tstride_verify(rel.cast(), part, n, &mut good, &mut strides) };
             let mut nb = 0i32;
             let blocks = unsafe { crate::host::sift_part_blocks(part.cast(), &mut nb) };
-            unsafe {
-                crate::host::sift_fsm_release(rel.cast(), blocks, nb, 0);
-            }
+            unsafe { crate::host::sift_fsm_release(rel.cast(), blocks, nb, 0) };
             let ngran = unsafe { (*part).hdr.ngranules };
             sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
             cstr_text_datum(&format!(
@@ -723,9 +721,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                     0
                 }
                 "remove" => {
-                    unsafe {
-                        crate::host::sift_qset_remove(loc.as_ptr().cast());
-                    }
+                    unsafe { crate::host::sift_qset_remove(loc.as_ptr().cast()) };
                     0
                 }
                 "has" => i64::from(unsafe { crate::host::sift_qset_has(loc.as_ptr().cast()) }),

@@ -203,28 +203,26 @@ pub unsafe extern "C" fn sift_rs_two_scope_intersect_day_spans(
     out: *mut DaySpan,
     max_out: i32,
 ) -> i32 {
-    if na <= 0 || nb <= 0 || a.is_null() || b.is_null() {
-        return 0;
-    }
-    if out.is_null() || max_out <= 0 {
-        return -1;
-    }
-    // SAFETY: caller guarantees `a` and `b` are valid for `na` and `nb`.
-    // SAFETY: caller guarantees `b` is valid for `nb`.
-    let (sa, sb) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if na <= 0 || nb <= 0 || a.is_null() || b.is_null() {
+            return 0;
+        }
+        if out.is_null() || max_out <= 0 {
+            return -1;
+        }
+        let (sa, sb) = (
             slice::from_raw_parts(a, na as usize),
             slice::from_raw_parts(b, nb as usize),
-        )
-    };
-    let Some(res) = intersect_day_spans(sa, sb, max_out as usize) else {
-        return -1;
-    };
-    // SAFETY: caller guarantees `out` has capacity `max_out >= res.len()`.
-    unsafe {
+        );
+        let Some(res) = intersect_day_spans(sa, sb, max_out as usize) else {
+            return -1;
+        };
+
         sift_pg_base::guard::write_slice(out, res.as_ref());
+
+        res.len() as i32
     }
-    res.len() as i32
 }
 
 /// # Safety
@@ -238,9 +236,7 @@ pub unsafe extern "C" fn sift_rs_two_scope_window_from_days(
         return;
     }
     // SAFETY: caller guarantees `s` and `out` are valid pointers.
-    unsafe {
-        *out = window_from_days(*s, unit);
-    }
+    unsafe { *out = window_from_days(*s, unit) };
 }
 
 /// Collects and hash-folds all dim groups of `sd` into a Rust `TwoScopeCollectorHandle`
@@ -260,160 +256,140 @@ pub unsafe fn sift_rs_two_scope_collect_dim_groups(
     ngroups_out: &mut u32,
     handle_out: *mut *mut c_void,
 ) -> bool {
-    if cube.is_null() || sd.is_null() || dim_slot.is_null() || out_groups.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `cube`, `sd`, `desc`, and `dim_slot[SIFT_SCOPE_DIMS_CAP]`.
-    // SAFETY: caller guarantees valid `sd`.
-    let (c, dim) = unsafe { (&*cube, &*sd) };
-    let mut dslot = [-1i32; SIFT_SCOPE_DIMS_CAP];
-    // SAFETY: `dim_slot` has `SIFT_SCOPE_DIMS_CAP` entries.
-    let dslot_in = unsafe { slice::from_raw_parts(dim_slot, SIFT_SCOPE_DIMS_CAP) };
-    dslot.copy_from_slice(dslot_in);
-
-    if d.avg_slot < 0 || (d.avg_slot as u32) >= u32::from(c.shape.nmeas) {
-        return false;
-    }
-    let avg_slot = d.avg_slot as usize;
-    let bin_ord = if d.need_bins {
-        if !c.shape.dim_bins || !shape_bin_test(&c.shape, d.avg_slot as u32) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if cube.is_null() || sd.is_null() || dim_slot.is_null() || out_groups.is_null() {
             return false;
         }
-        shape_bin_ord(&c.shape, d.avg_slot as u32)
-    } else {
-        0
-    };
-    let (gm_off, ge_off, gb_off, rec_size) = shape_rec_layout(&c.shape, nk);
-    // SAFETY: caller guarantees valid filter descriptors.
-    let flts = unsafe { convert_filters(filters, nfilters) };
-    let mut collector = TwoScopeDimCollector::new(d.out_dim_mask, dim.ngroups as usize);
-    let need_cnt = d.cnt_slot >= 0
-        && (d.cnt_slot as u32) < u32::from(c.shape.nmeas)
-        && ((d.list_need_mask >> (d.cnt_slot as u32)) & 1) != 0;
+        let (c, dim) = (&*cube, &*sd);
+        let mut dslot = [-1i32; SIFT_SCOPE_DIMS_CAP];
+        let dslot_in = slice::from_raw_parts(dim_slot, SIFT_SCOPE_DIMS_CAP);
+        dslot.copy_from_slice(dslot_in);
 
-    for i in 0..(dim.ngroups as usize) {
-        // SAFETY: `dim.groups` holds `dim.ngroups` contiguous records of `rec_size` bytes.
-        let rec_ptr = unsafe { dim.groups.cast::<u8>().add(i * rec_size) };
-        // SAFETY: first `nk * 8` bytes are `i64` keys.
-        let keys = unsafe { slice::from_raw_parts(rec_ptr.cast::<i64>(), nk as usize) };
-        // SAFETY: `u64` row count immediately follows keys.
-        let cnt = unsafe { *rec_ptr.add((nk as usize) * size_of::<i64>()).cast::<u64>() };
-        // SAFETY: `gm` array of `shape.nmeas` entries starts at `gm_off`.
-        let gm = unsafe {
-            slice::from_raw_parts(
-                rec_ptr.add(gm_off).cast::<SiftScopeGroupMC>(),
-                usize::from(c.shape.nmeas),
-            )
-        };
-        let avg_m = &gm[avg_slot];
-        // SAFETY: `avg_slot` is a float measure in list_meas.
-        let avg_sum_f = unsafe { avg_m.val.sum_f };
-        let cnt_sum = if need_cnt {
-            // SAFETY: `cnt_slot` is an integer sum measure in list_meas.
-            ci128_to_i128(unsafe { gm[d.cnt_slot as usize].val.sum })
+        if d.avg_slot < 0 || (d.avg_slot as u32) >= u32::from(c.shape.nmeas) {
+            return false;
+        }
+        let avg_slot = d.avg_slot as usize;
+        let bin_ord = if d.need_bins {
+            if !c.shape.dim_bins || !shape_bin_test(&c.shape, d.avg_slot as u32) {
+                return false;
+            }
+            shape_bin_ord(&c.shape, d.avg_slot as u32)
         } else {
             0
         };
-        let mut enum_sums = [0i128; SIFT_SCOPE_LIST_ENUM_MAX];
-        let nenums = d.nenums.clamp(0, SIFT_SCOPE_LIST_ENUM_MAX as i32) as usize;
-        for (e, dst) in enum_sums.iter_mut().enumerate().take(nenums) {
-            if ((d.used_enum_mask >> e) & 1) != 0 {
-                let es = d.enum_slots[e] as usize;
-                // SAFETY: enum slot is an integer sum measure.
-                *dst = ci128_to_i128(unsafe { gm[es].val.sum });
+        let (gm_off, ge_off, gb_off, rec_size) = shape_rec_layout(&c.shape, nk);
+        let flts = convert_filters(filters, nfilters);
+        let mut collector = TwoScopeDimCollector::new(d.out_dim_mask, dim.ngroups as usize);
+        let need_cnt = d.cnt_slot >= 0
+            && (d.cnt_slot as u32) < u32::from(c.shape.nmeas)
+            && ((d.list_need_mask >> (d.cnt_slot as u32)) & 1) != 0;
+
+        for i in 0..(dim.ngroups as usize) {
+            let rec_ptr = dim.groups.cast::<u8>().add(i * rec_size);
+            let keys = slice::from_raw_parts(rec_ptr.cast::<i64>(), nk as usize);
+            let cnt = *rec_ptr.add((nk as usize) * size_of::<i64>()).cast::<u64>();
+            let gm = slice::from_raw_parts(
+                rec_ptr.add(gm_off).cast::<SiftScopeGroupMC>(),
+                usize::from(c.shape.nmeas),
+            );
+            let avg_m = &gm[avg_slot];
+            let avg_sum_f = avg_m.val.sum_f;
+            let cnt_sum = if need_cnt {
+                ci128_to_i128(gm[d.cnt_slot as usize].val.sum)
+            } else {
+                0
+            };
+            let mut enum_sums = [0i128; SIFT_SCOPE_LIST_ENUM_MAX];
+            let nenums = d.nenums.clamp(0, SIFT_SCOPE_LIST_ENUM_MAX as i32) as usize;
+            for (e, dst) in enum_sums.iter_mut().enumerate().take(nenums) {
+                if ((d.used_enum_mask >> e) & 1) != 0 {
+                    let es = d.enum_slots[e] as usize;
+                    *dst = ci128_to_i128(gm[es].val.sum);
+                }
             }
-        }
-        let bins = if d.need_bins {
-            // SAFETY: `gb` array starts at `gb_off` and `bin_ord < nbins`.
-            let gb = unsafe {
-                &*rec_ptr
+            let bins = if d.need_bins {
+                let gb = &*rec_ptr
                     .add(gb_off)
                     .cast::<SiftScopeGroupBinsC>()
-                    .add(bin_ord)
+                    .add(bin_ord);
+                Some(gb.bin_n)
+            } else {
+                None
             };
-            Some(gb.bin_n)
-        } else {
-            None
-        };
-        let minmax = if d.need_minmax && c.shape.minmax {
-            // SAFETY: `ge` array starts at `ge_off` and has `nmeas` entries.
-            let ge = unsafe {
-                &*rec_ptr
+            let minmax = if d.need_minmax && c.shape.minmax {
+                let ge = &*rec_ptr
                     .add(ge_off)
                     .cast::<SiftScopeGroupExtC>()
-                    .add(avg_slot)
+                    .add(avg_slot);
+                Some((ge.min, ge.max))
+            } else {
+                None
             };
-            Some((ge.min, ge.max))
-        } else {
-            None
-        };
-        let rec = DimGroupRecord {
-            keys,
-            cnt,
-            avg_nn: avg_m.nn,
-            avg_sum_f,
-            cnt_sum,
-            enum_sums,
-            bins,
-            minmax,
-        };
-        if collector
-            .add_record(
-                &rec,
-                &dslot,
-                d.str_out_dim_mask,
-                &flts,
-                d.period_row,
-                d.month_bucket,
-                need_cnt,
-                d.used_enum_mask,
-            )
-            .is_err()
-        {
-            return false;
+            let rec = DimGroupRecord {
+                keys,
+                cnt,
+                avg_nn: avg_m.nn,
+                avg_sum_f,
+                cnt_sum,
+                enum_sums,
+                bins,
+                minmax,
+            };
+            if collector
+                .add_record(
+                    &rec,
+                    &dslot,
+                    d.str_out_dim_mask,
+                    &flts,
+                    d.period_row,
+                    d.month_bucket,
+                    need_cnt,
+                    d.used_enum_mask,
+                )
+                .is_err()
+            {
+                return false;
+            }
         }
-    }
 
-    let ng = collector.groups.len();
-    for (idx, g) in collector.groups.iter().enumerate() {
-        let mut cg = TwoEmitGroupC {
-            neids: 0,
-            period_row: g.period_row,
-            month_bucket: g.month_bucket,
-            dim_keys: g.dim_keys,
-            cnt: g.cnt,
-            avg_leaf: SiftScopeLeafAggC {
-                sum_f: g.avg_sum_f,
-                ..SiftScopeLeafAggC::default()
-            },
-            cnt_leaf: SiftScopeLeafAggC {
-                sum: i128_to_ci128(g.cnt_sum),
-                ..SiftScopeLeafAggC::default()
-            },
-            enum_leaf: [SiftScopeLeafAggC::default(); SIFT_SCOPE_LIST_ENUM_MAX],
-            has_bins: g.has_bins,
-            avg_bins: SiftScopeGroupBinsC { bin_n: g.bin_n },
-            has_minmax: g.has_minmax,
-            min_bits: g.min_bits,
-            max_bits: g.max_bits,
-        };
-        for e in 0..SIFT_SCOPE_LIST_ENUM_MAX {
-            cg.enum_leaf[e].sum = i128_to_ci128(g.enum_sums[e]);
-        }
-        // SAFETY: caller allocated `out_groups` with at least `dim.ngroups >= ng` entries.
-        unsafe {
+        let ng = collector.groups.len();
+        for (idx, g) in collector.groups.iter().enumerate() {
+            let mut cg = TwoEmitGroupC {
+                neids: 0,
+                period_row: g.period_row,
+                month_bucket: g.month_bucket,
+                dim_keys: g.dim_keys,
+                cnt: g.cnt,
+                avg_leaf: SiftScopeLeafAggC {
+                    sum_f: g.avg_sum_f,
+                    ..SiftScopeLeafAggC::default()
+                },
+                cnt_leaf: SiftScopeLeafAggC {
+                    sum: i128_to_ci128(g.cnt_sum),
+                    ..SiftScopeLeafAggC::default()
+                },
+                enum_leaf: [SiftScopeLeafAggC::default(); SIFT_SCOPE_LIST_ENUM_MAX],
+                has_bins: g.has_bins,
+                avg_bins: SiftScopeGroupBinsC { bin_n: g.bin_n },
+                has_minmax: g.has_minmax,
+                min_bits: g.min_bits,
+                max_bits: g.max_bits,
+            };
+            for e in 0..SIFT_SCOPE_LIST_ENUM_MAX {
+                cg.enum_leaf[e].sum = i128_to_ci128(g.enum_sums[e]);
+            }
+
             out_groups.add(idx).write(cg);
         }
-    }
-    *ngroups_out = ng as u32;
-    if !handle_out.is_null() {
-        let boxed = Box::new(TwoScopeCollectorHandle { collector });
-        // SAFETY: `handle_out` is a valid writable pointer.
-        unsafe {
+        *ngroups_out = ng as u32;
+        if !handle_out.is_null() {
+            let boxed = Box::new(TwoScopeCollectorHandle { collector });
+
             *handle_out = Box::into_raw(boxed).cast();
         }
+        true
     }
-    true
 }
 
 /// Probes entity-month cube dim groups against `handle`, writing matched group indices
@@ -435,57 +411,48 @@ pub unsafe fn sift_rs_two_scope_ent_month_match(
     out_matched_idx: *mut u32,
     nmatched_out: &mut u32,
 ) -> bool {
-    if handle.is_null() || esd.is_null() || edim_slot.is_null() || out_matched_idx.is_null() {
-        return false;
-    }
-    // SAFETY: `handle` was returned by `sift_rs_two_scope_collect_dim_groups`.
-    // SAFETY: caller guarantees valid `esd`.
-    let (st, dim) = unsafe { (&mut *handle, &*esd) };
-    let mut dslot = [-1i32; SIFT_SCOPE_DIMS_CAP];
-    // SAFETY: `edim_slot` has `SIFT_SCOPE_DIMS_CAP` entries.
-    dslot.copy_from_slice(unsafe { slice::from_raw_parts(edim_slot, SIFT_SCOPE_DIMS_CAP) });
-    if avg_slot < 0 || (avg_slot as u32) >= u32::from(c.shape.nmeas) {
-        return false;
-    }
-    let (gm_off, _ge_off, _gb_off, rec_size) = shape_rec_layout(&c.shape, enk);
-    // SAFETY: caller guarantees valid filters.
-    let flts = unsafe { convert_filters(filters, nfilters) };
-    let mut nmatched = 0usize;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if handle.is_null() || esd.is_null() || edim_slot.is_null() || out_matched_idx.is_null() {
+            return false;
+        }
+        let (st, dim) = (&mut *handle, &*esd);
+        let mut dslot = [-1i32; SIFT_SCOPE_DIMS_CAP];
+        dslot.copy_from_slice(slice::from_raw_parts(edim_slot, SIFT_SCOPE_DIMS_CAP));
+        if avg_slot < 0 || (avg_slot as u32) >= u32::from(c.shape.nmeas) {
+            return false;
+        }
+        let (gm_off, _ge_off, _gb_off, rec_size) = shape_rec_layout(&c.shape, enk);
+        let flts = convert_filters(filters, nfilters);
+        let mut nmatched = 0usize;
 
-    for i in 0..(dim.ngroups as usize) {
-        // SAFETY: `dim.groups` has `dim.ngroups` records of `rec_size` bytes.
-        let rec_ptr = unsafe { dim.groups.cast::<u8>().add(i * rec_size) };
-        // SAFETY: first `enk` i64s are keys.
-        let keys = unsafe { slice::from_raw_parts(rec_ptr.cast::<i64>(), enk as usize) };
-        // SAFETY: `u64` count follows keys.
-        let cnt = unsafe { *rec_ptr.add((enk as usize) * size_of::<i64>()).cast::<u64>() };
-        // SAFETY: `gm` array starts at `gm_off`.
-        let gm = unsafe {
-            slice::from_raw_parts(
+        for i in 0..(dim.ngroups as usize) {
+            let rec_ptr = dim.groups.cast::<u8>().add(i * rec_size);
+            let keys = slice::from_raw_parts(rec_ptr.cast::<i64>(), enk as usize);
+            let cnt = *rec_ptr.add((enk as usize) * size_of::<i64>()).cast::<u64>();
+            let gm = slice::from_raw_parts(
                 rec_ptr.add(gm_off).cast::<SiftScopeGroupMC>(),
                 usize::from(c.shape.nmeas),
-            )
-        };
-        if cnt == 0 || gm[avg_slot as usize].nn == 0 {
-            continue;
-        }
-        match st
-            .collector
-            .probe_entity_group(keys, &dslot, &flts, ei_plus_1)
-        {
-            Ok(Some(bi)) => {
-                // SAFETY: `out_matched_idx` has at least `dim.ngroups` slots.
-                unsafe {
-                    *out_matched_idx.add(nmatched) = bi as u32;
-                }
-                nmatched += 1;
+            );
+            if cnt == 0 || gm[avg_slot as usize].nn == 0 {
+                continue;
             }
-            Ok(None) => {}
-            Err(_) => return false,
+            match st
+                .collector
+                .probe_entity_group(keys, &dslot, &flts, ei_plus_1)
+            {
+                Ok(Some(bi)) => {
+                    *out_matched_idx.add(nmatched) = bi as u32;
+
+                    nmatched += 1;
+                }
+                Ok(None) => {}
+                Err(_) => return false,
+            }
         }
+        *nmatched_out = nmatched as u32;
+        true
     }
-    *nmatched_out = nmatched as u32;
-    true
 }
 
 /// Drops a `TwoScopeCollectorHandle`.
@@ -645,78 +612,77 @@ pub unsafe fn sift_rs_two_scope_build_flat_group(
     dset_filter_meas: i32,
     out_group: *mut TwoEmitGroupC,
 ) -> i32 {
-    if cube.is_null() || out_group.is_null() {
-        return -1;
-    }
-    // SAFETY: caller guarantees valid `cube` and `desc`.
-    let c = unsafe { &*cube };
-    let nmeas = u32::from(c.shape.nmeas);
-    if c.leaf.is_null() || d.avg_slot < 0 || (d.avg_slot as u32) >= nmeas {
-        return -1;
-    }
-    // SAFETY: `c.leaf` holds `nmeas` valid entries.
-    let leaves = unsafe { slice::from_raw_parts(c.leaf, nmeas as usize) };
-    let avg_leaf = leaves[d.avg_slot as usize];
-    let nn = c.row_count.saturating_sub(avg_leaf.nnull);
-    if nn == 0 {
-        return 0;
-    }
-    use sift_f2_cube::shape::SIFT_SLA_BINS;
-    if d.need_bins
-        && (!shape_bin_test(&c.shape, d.avg_slot as u32) || (avg_leaf.zflags & SIFT_SLA_BINS) == 0)
-    {
-        return -1;
-    }
-    let mut g = TwoEmitGroupC {
-        neids: 0,
-        period_row: d.period_row,
-        month_bucket: d.month_bucket,
-        dim_keys: [0; SIFT_SCOPE_DIMS_CAP],
-        cnt: nn,
-        avg_leaf,
-        cnt_leaf: SiftScopeLeafAggC::default(),
-        enum_leaf: [SiftScopeLeafAggC::default(); SIFT_SCOPE_LIST_ENUM_MAX],
-        has_bins: d.need_bins,
-        avg_bins: SiftScopeGroupBinsC {
-            bin_n: if d.need_bins { avg_leaf.bin_n } else { [0; 5] },
-        },
-        has_minmax: d.need_minmax,
-        min_bits: if d.need_minmax { avg_leaf.min } else { 0 },
-        max_bits: if d.need_minmax { avg_leaf.max } else { 0 },
-    };
-    if d.cnt_slot >= 0
-        && (d.cnt_slot as u32) < nmeas
-        && ((d.list_need_mask >> (d.cnt_slot as u32)) & 1) != 0
-    {
-        g.cnt_leaf = leaves[d.cnt_slot as usize];
-    }
-    let nenums = d.nenums.clamp(0, SIFT_SCOPE_LIST_ENUM_MAX as i32) as usize;
-    for e in 0..nenums {
-        if ((d.used_enum_mask >> e) & 1) != 0 {
-            let es = d.enum_slots[e] as usize;
-            g.enum_leaf[e] = leaves[es];
-        }
-    }
-    // SAFETY: caller guarantees `out_group` is writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if cube.is_null() || out_group.is_null() {
+            return -1;
+        }
+        let c = &*cube;
+        let nmeas = u32::from(c.shape.nmeas);
+        if c.leaf.is_null() || d.avg_slot < 0 || (d.avg_slot as u32) >= nmeas {
+            return -1;
+        }
+        let leaves = slice::from_raw_parts(c.leaf, nmeas as usize);
+        let avg_leaf = leaves[d.avg_slot as usize];
+        let nn = c.row_count.saturating_sub(avg_leaf.nnull);
+        if nn == 0 {
+            return 0;
+        }
+        use sift_f2_cube::shape::SIFT_SLA_BINS;
+        if d.need_bins
+            && (!shape_bin_test(&c.shape, d.avg_slot as u32)
+                || (avg_leaf.zflags & SIFT_SLA_BINS) == 0)
+        {
+            return -1;
+        }
+        let mut g = TwoEmitGroupC {
+            neids: 0,
+            period_row: d.period_row,
+            month_bucket: d.month_bucket,
+            dim_keys: [0; SIFT_SCOPE_DIMS_CAP],
+            cnt: nn,
+            avg_leaf,
+            cnt_leaf: SiftScopeLeafAggC::default(),
+            enum_leaf: [SiftScopeLeafAggC::default(); SIFT_SCOPE_LIST_ENUM_MAX],
+            has_bins: d.need_bins,
+            avg_bins: SiftScopeGroupBinsC {
+                bin_n: if d.need_bins { avg_leaf.bin_n } else { [0; 5] },
+            },
+            has_minmax: d.need_minmax,
+            min_bits: if d.need_minmax { avg_leaf.min } else { 0 },
+            max_bits: if d.need_minmax { avg_leaf.max } else { 0 },
+        };
+        if d.cnt_slot >= 0
+            && (d.cnt_slot as u32) < nmeas
+            && ((d.list_need_mask >> (d.cnt_slot as u32)) & 1) != 0
+        {
+            g.cnt_leaf = leaves[d.cnt_slot as usize];
+        }
+        let nenums = d.nenums.clamp(0, SIFT_SCOPE_LIST_ENUM_MAX as i32) as usize;
+        for e in 0..nenums {
+            if ((d.used_enum_mask >> e) & 1) != 0 {
+                let es = d.enum_slots[e] as usize;
+                g.enum_leaf[e] = leaves[es];
+            }
+        }
+
         out_group.write(g);
+
+        if !need_dist_ent {
+            return 1;
+        }
+        let d0_ok = c.shape.ndsets >= 1 && (c.dset[0].is_null() || !(*c.dset[0]).overflow);
+        if avg_leaf.nnull == 0 && d0_ok {
+            return 2;
+        }
+        let d1_ok = c.shape.ndsets >= 2
+            && dset_filter_meas == d.avg_slot
+            && (c.dset[1].is_null() || !(*c.dset[1]).overflow);
+        if d1_ok {
+            return 3;
+        }
+        4
     }
-    if !need_dist_ent {
-        return 1;
-    }
-    // SAFETY: `c.dset[0..2]` are null or point to valid `SiftScopeDSetC`.
-    let d0_ok = c.shape.ndsets >= 1 && (c.dset[0].is_null() || unsafe { !(*c.dset[0]).overflow });
-    if avg_leaf.nnull == 0 && d0_ok {
-        return 2;
-    }
-    // SAFETY: `c.dset[1]` is null or valid when `ndsets >= 2`.
-    let d1_ok = c.shape.ndsets >= 2
-        && dset_filter_meas == d.avg_slot
-        && (c.dset[1].is_null() || unsafe { !(*c.dset[1]).overflow });
-    if d1_ok {
-        return 3;
-    }
-    4
 }
 
 /// Validates whether a `SiftColOp` is supported for a DICT or INT scope dim filter.

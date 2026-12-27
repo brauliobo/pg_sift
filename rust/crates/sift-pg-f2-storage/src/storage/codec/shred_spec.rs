@@ -14,7 +14,7 @@ pub use sift_pg_col::host::types::{
     CSiftShredColDef, CSiftShredGroupDef, CSiftShredMember, CSiftShredNode, CSiftShredSpec,
 };
 
-unsafe fn host_alloc_zero(bytes: usize) -> Result<*mut c_void, SiftError> {
+fn host_alloc_zero(bytes: usize) -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::default();
     // SAFETY: allocates zeroed memory in `CurrentMemoryContext` with PG_TRY protection.
     let ptr = unsafe {
@@ -36,37 +36,31 @@ unsafe fn host_alloc_zero(bytes: usize) -> Result<*mut c_void, SiftError> {
     Ok(ptr)
 }
 
-unsafe fn host_dup_str(s: &str) -> Result<*mut c_char, SiftError> {
+fn host_dup_str(s: &str) -> Result<*mut c_char, SiftError> {
     let bytes = s.as_bytes();
-    // SAFETY: allocates `bytes.len() + 1` zeroed bytes via `sift_host_alloc`.
-    let raw = unsafe { host_alloc_zero(bytes.len() + 1)? }.cast::<u8>();
+    let raw = host_alloc_zero(bytes.len() + 1)?.cast::<u8>();
     unsafe { sift_pg_base::guard::write_slice(raw, bytes.as_ref()) };
     Ok(raw.cast::<c_char>())
 }
 
-unsafe fn materialize_node(node: &ShredNode) -> Result<*mut CSiftShredNode, SiftError> {
-    // SAFETY: allocates one zeroed `CSiftShredNode` in `CurrentMemoryContext`.
-    let out = unsafe { host_alloc_zero(core::mem::size_of::<CSiftShredNode>())? }
-        .cast::<CSiftShredNode>();
-    let elem = match &node.elem {
-        // SAFETY: recursively materializes child element node.
-        Some(child) => unsafe { materialize_node(child)? },
-        None => ptr::null_mut(),
-    };
-    let nmembers = node.members.len();
-    let members = if nmembers == 0 {
-        ptr::null_mut()
-    } else {
-        // SAFETY: allocates `nmembers` `CSiftShredMember` entries.
-        let arr = unsafe { host_alloc_zero(nmembers * core::mem::size_of::<CSiftShredMember>())? }
-            .cast::<CSiftShredMember>();
-        for (i, m) in node.members.iter().enumerate() {
-            // SAFETY: duplicates key string and materializes child node.
-            let key = unsafe { host_dup_str(&m.key)? };
-            // SAFETY: recursively materializes member node.
-            let mnode = unsafe { materialize_node(&m.node)? };
-            // SAFETY: `i < nmembers`.
-            unsafe {
+fn materialize_node(node: &ShredNode) -> Result<*mut CSiftShredNode, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let out = host_alloc_zero(core::mem::size_of::<CSiftShredNode>())?.cast::<CSiftShredNode>();
+        let elem = match &node.elem {
+            Some(child) => materialize_node(child)?,
+            None => ptr::null_mut(),
+        };
+        let nmembers = node.members.len();
+        let members = if nmembers == 0 {
+            ptr::null_mut()
+        } else {
+            let arr = host_alloc_zero(nmembers * core::mem::size_of::<CSiftShredMember>())?
+                .cast::<CSiftShredMember>();
+            for (i, m) in node.members.iter().enumerate() {
+                let key = host_dup_str(&m.key)?;
+                let mnode = materialize_node(&m.node)?;
+
                 ptr::write(
                     arr.add(i),
                     CSiftShredMember {
@@ -76,11 +70,9 @@ unsafe fn materialize_node(node: &ShredNode) -> Result<*mut CSiftShredNode, Sift
                     },
                 );
             }
-        }
-        arr
-    };
-    // SAFETY: `out` is valid writable memory for `CSiftShredNode`.
-    unsafe {
+            arr
+        };
+
         ptr::write(
             out,
             CSiftShredNode {
@@ -96,24 +88,22 @@ unsafe fn materialize_node(node: &ShredNode) -> Result<*mut CSiftShredNode, Sift
                 members,
             },
         );
+
+        Ok(out)
     }
-    Ok(out)
 }
 
-unsafe fn materialize_spec(spec: &ShredSpec) -> Result<*mut CSiftShredSpec, SiftError> {
-    // SAFETY: allocates `CSiftShredSpec` in `CurrentMemoryContext`.
-    let out = unsafe { host_alloc_zero(core::mem::size_of::<CSiftShredSpec>())? }
-        .cast::<CSiftShredSpec>();
-    let ncols = spec.cols.len();
-    let ngroups = spec.groups.len();
-    // SAFETY: allocates `max(ncols, 1)` `CSiftShredColDef`s.
-    let cols = unsafe { host_alloc_zero(ncols.max(1) * core::mem::size_of::<CSiftShredColDef>())? }
-        .cast::<CSiftShredColDef>();
-    for (i, c) in spec.cols.iter().enumerate() {
-        // SAFETY: duplicates column name in `CurrentMemoryContext`.
-        let name = unsafe { host_dup_str(&c.name)? };
-        // SAFETY: `i < ncols`.
-        unsafe {
+fn materialize_spec(spec: &ShredSpec) -> Result<*mut CSiftShredSpec, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let out = host_alloc_zero(core::mem::size_of::<CSiftShredSpec>())?.cast::<CSiftShredSpec>();
+        let ncols = spec.cols.len();
+        let ngroups = spec.groups.len();
+        let cols = host_alloc_zero(ncols.max(1) * core::mem::size_of::<CSiftShredColDef>())?
+            .cast::<CSiftShredColDef>();
+        for (i, c) in spec.cols.iter().enumerate() {
+            let name = host_dup_str(&c.name)?;
+
             ptr::write(
                 cols.add(i),
                 CSiftShredColDef {
@@ -125,30 +115,21 @@ unsafe fn materialize_spec(spec: &ShredSpec) -> Result<*mut CSiftShredSpec, Sift
                 },
             );
         }
-    }
-    // SAFETY: allocates `ngroups` `CSiftShredGroupDef`s.
-    let groups =
-        unsafe { host_alloc_zero(ngroups.max(1) * core::mem::size_of::<CSiftShredGroupDef>())? }
+        let groups = host_alloc_zero(ngroups.max(1) * core::mem::size_of::<CSiftShredGroupDef>())?
             .cast::<CSiftShredGroupDef>();
-    for (g, gd) in spec.groups.iter().enumerate() {
-        // SAFETY: duplicates group name.
-        let name = unsafe { host_dup_str(&gd.name)? };
-        // SAFETY: allocates `ncols + 1` ints for group columns.
-        let gcols = unsafe { host_alloc_zero((ncols + 1) * core::mem::size_of::<c_int>())? }
-            .cast::<c_int>();
-        for (i, &cidx) in gd.cols.iter().enumerate() {
-            // SAFETY: `i <= ncols`.
-            unsafe { *gcols.add(i) = cidx as c_int };
-        }
-        // SAFETY: allocates `ngroups` ints for child groups.
-        let gch = unsafe { host_alloc_zero(ngroups.max(1) * core::mem::size_of::<c_int>())? }
-            .cast::<c_int>();
-        for (i, &ch) in gd.children.iter().enumerate() {
-            // SAFETY: `i < ngroups`.
-            unsafe { *gch.add(i) = ch as c_int };
-        }
-        // SAFETY: `g < ngroups`.
-        unsafe {
+        for (g, gd) in spec.groups.iter().enumerate() {
+            let name = host_dup_str(&gd.name)?;
+            let gcols =
+                host_alloc_zero((ncols + 1) * core::mem::size_of::<c_int>())?.cast::<c_int>();
+            for (i, &cidx) in gd.cols.iter().enumerate() {
+                *gcols.add(i) = cidx as c_int;
+            }
+            let gch =
+                host_alloc_zero(ngroups.max(1) * core::mem::size_of::<c_int>())?.cast::<c_int>();
+            for (i, &ch) in gd.children.iter().enumerate() {
+                *gch.add(i) = ch as c_int;
+            }
+
             ptr::write(
                 groups.add(g),
                 CSiftShredGroupDef {
@@ -162,13 +143,9 @@ unsafe fn materialize_spec(spec: &ShredSpec) -> Result<*mut CSiftShredSpec, Sift
                 },
             );
         }
-    }
-    // SAFETY: duplicates canonical string and materializes node tree.
-    let canonical = unsafe { host_dup_str(&spec.canonical)? };
-    // SAFETY: materializes compiled root node tree.
-    let root = unsafe { materialize_node(&spec.root)? };
-    // SAFETY: `out` is valid writable memory.
-    unsafe {
+        let canonical = host_dup_str(&spec.canonical)?;
+        let root = materialize_node(&spec.root)?;
+
         ptr::write(
             out,
             CSiftShredSpec {
@@ -181,8 +158,9 @@ unsafe fn materialize_spec(spec: &ShredSpec) -> Result<*mut CSiftShredSpec, Sift
                 root,
             },
         );
+
+        Ok(out)
     }
-    Ok(out)
 }
 
 /// Returns the canonical deparsed string of a parsed `SiftShredSpec` (`sift_shred_spec_deparse`).
@@ -208,56 +186,45 @@ pub unsafe extern "C" fn find_member(
     len: c_int,
     pos: *mut c_int,
 ) -> *mut CSiftShredMember {
-    if n.is_null() {
-        if !pos.is_null() {
-            // SAFETY: caller guarantees `pos` is writable.
-            unsafe { *pos = 0 };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n.is_null() {
+            sift_pg_base::guard::write_opt(pos, 0);
+            return ptr::null_mut();
         }
-        return ptr::null_mut();
-    }
-    // SAFETY: caller guarantees `n` points to a valid `CSiftShredNode`.
-    let node = unsafe { &*n };
-    let nm = node.nmembers.max(0) as usize;
-    let key_bytes: &[u8] = if len <= 0 || key.is_null() {
-        &[]
-    } else {
-        // SAFETY: caller guarantees `key` holds `len` readable bytes.
-        unsafe { slice::from_raw_parts(key.cast::<u8>(), len as usize) }
-    };
-    let mut lo = 0usize;
-    let mut hi = nm;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        // SAFETY: `mid < nm` and `node.members` holds `nm` valid entries.
-        let m = unsafe { &*node.members.add(mid) };
-        let m_bytes = if m.len <= 0 || m.key.is_null() {
+        let node = &*n;
+        let nm = node.nmembers.max(0) as usize;
+        let key_bytes: &[u8] = if len <= 0 || key.is_null() {
             &[]
         } else {
-            // SAFETY: `m.key` holds `m.len` readable bytes.
-            unsafe { slice::from_raw_parts(m.key.cast::<u8>(), m.len as usize) }
+            slice::from_raw_parts(key.cast::<u8>(), len as usize)
         };
-        let ord = m_bytes
-            .len()
-            .cmp(&key_bytes.len())
-            .then_with(|| m_bytes.cmp(key_bytes));
-        match ord {
-            Ordering::Less => lo = mid + 1,
-            Ordering::Greater => hi = mid,
-            Ordering::Equal => {
-                if !pos.is_null() {
-                    // SAFETY: caller guarantees `pos` is writable.
-                    unsafe { *pos = mid as c_int };
+        let mut lo = 0usize;
+        let mut hi = nm;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let m = &*node.members.add(mid);
+            let m_bytes = if m.len <= 0 || m.key.is_null() {
+                &[]
+            } else {
+                slice::from_raw_parts(m.key.cast::<u8>(), m.len as usize)
+            };
+            let ord = m_bytes
+                .len()
+                .cmp(&key_bytes.len())
+                .then_with(|| m_bytes.cmp(key_bytes));
+            match ord {
+                Ordering::Less => lo = mid + 1,
+                Ordering::Greater => hi = mid,
+                Ordering::Equal => {
+                    sift_pg_base::guard::write_opt(pos, mid as c_int);
+                    return node.members.add(mid);
                 }
-                // SAFETY: `mid < nm`.
-                return unsafe { node.members.add(mid) };
             }
         }
+        sift_pg_base::guard::write_opt(pos, lo as c_int);
+        ptr::null_mut()
     }
-    if !pos.is_null() {
-        // SAFETY: caller guarantees `pos` is writable.
-        unsafe { *pos = lo as c_int };
-    }
-    ptr::null_mut()
 }
 
 /// Parses a shredder path spec into a `CurrentMemoryContext`-allocated `SiftShredSpec`.
@@ -270,26 +237,25 @@ pub unsafe fn sift_rs_shred_spec_parse(
     out_spec: *mut *mut CSiftShredSpec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if out_spec.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_shred_spec_parse: null output pointer".to_owned(),
-            });
-        }
-        let s = if text.is_null() {
-            ""
-        } else {
-            // SAFETY: caller guarantees `text` is a NUL-terminated C string.
-            unsafe { CStr::from_ptr(text) }
-                .to_str()
-                .map_err(|_| SiftError::Syntax {
-                    msg: "sift shred paths: invalid UTF-8".to_owned(),
-                })?
-        };
-        let def = SpecLimits::default();
-        // SAFETY: `sift_host_limit_get` reads a NUL-terminated static limit name.
-        let limits = unsafe {
-            SpecLimits {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            if out_spec.is_null() {
+                return Err(SiftError::InvalidParam {
+                    msg: "sift_shred_spec_parse: null output pointer".to_owned(),
+                });
+            }
+            let s = if text.is_null() {
+                ""
+            } else {
+                CStr::from_ptr(text)
+                    .to_str()
+                    .map_err(|_| SiftError::Syntax {
+                        msg: "sift shred paths: invalid UTF-8".to_owned(),
+                    })?
+            };
+            let def = SpecLimits::default();
+            let limits = SpecLimits {
                 max_spec_bytes: sift_host_limit_get(
                     c"shred_spec_bytes".as_ptr(),
                     def.max_spec_bytes as i64,
@@ -306,25 +272,25 @@ pub unsafe fn sift_rs_shred_spec_parse(
                     i64::from(def.max_text_len),
                 )
                 .max(1) as u32,
-            }
+            };
+            let parsed = match parse_spec_with_limits(s, one_level, limits) {
+                #[cfg(feature = "host-pg")]
+                Err(SiftError::Syntax { msg })
+                    if msg.contains("expected a type after the path") =>
+                {
+                    const SHRED_TYPE_HINT: &str = "Name the type of every path, 'doc.id int4, doc.items[]{sku text}'; 'auto' lets the build choose the paths from the documents.";
+                    return Err(crate::storage::root::host::pg_sqlstate_err(
+                        *b"42601",
+                        msg,
+                        SHRED_TYPE_HINT,
+                    ));
+                }
+                other => other?,
+            };
+            let c_spec = materialize_spec(&parsed)?;
+            *out_spec = c_spec;
+            Ok(())
         };
-        let parsed = match parse_spec_with_limits(s, one_level, limits) {
-            #[cfg(feature = "host-pg")]
-            Err(SiftError::Syntax { msg }) if msg.contains("expected a type after the path") => {
-                const SHRED_TYPE_HINT: &str = "Name the type of every path, 'doc.id int4, doc.items[]{sku text}'; 'auto' lets the build choose the paths from the documents.";
-                return Err(crate::storage::root::host::pg_sqlstate_err(
-                    *b"42601",
-                    msg,
-                    SHRED_TYPE_HINT,
-                ));
-            }
-            other => other?,
-        };
-        // SAFETY: allocates C mirror structs via `sift_host_alloc`.
-        let c_spec = unsafe { materialize_spec(&parsed)? };
-        // SAFETY: `out_spec` checked non-null.
-        unsafe { *out_spec = c_spec };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        crate::guard::run_ffi(err, _f)
+    }
 }

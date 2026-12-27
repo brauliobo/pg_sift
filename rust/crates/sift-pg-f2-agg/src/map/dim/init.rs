@@ -116,7 +116,7 @@ pub(crate) unsafe fn map_notnull_col_rs(spec: *const CSiftAggSpec) -> c_int {
     }
 }
 
-unsafe fn kdim_key_ok(
+fn kdim_key_ok(
     u: &CMapUnRun,
     xd: &CSiftAggXDim,
     dim: &CSiftStarDim,
@@ -160,7 +160,7 @@ unsafe fn kdim_key_ok(
     }
 }
 
-unsafe fn dim_kdim_ok(u: &CMapUnRun, d: usize, kdim_out: &mut c_int) -> bool {
+fn dim_kdim_ok(u: &CMapUnRun, d: usize, kdim_out: &mut c_int) -> bool {
     // SAFETY: `u.pipe` and `u.x` are valid.
     unsafe {
         let dim = &*(*u.pipe).dim[d].cast::<CSiftStarDim>();
@@ -354,7 +354,7 @@ fn set_map_shifted_month(
     mr.dim_ctx.month_const_iv = const_iv;
 }
 
-unsafe fn sort_in_vals(dc: &mut CMapDimCtx, p: &SiftColPred) {
+fn sort_in_vals(dc: &mut CMapDimCtx, p: &SiftColPred) {
     let nv = p.nvals.max(0) as usize;
     if nv == 0 {
         return;

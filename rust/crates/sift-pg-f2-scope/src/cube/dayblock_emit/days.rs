@@ -12,161 +12,143 @@ pub(super) unsafe fn pack_day_table(
     dir_mcxt: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if dt.is_null() {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `dt` is non-null.
-    let dtr = unsafe { &*dt };
-    if dtr.n == 0 {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: sorts `dt`.
-    unsafe { sift_sday_sort(dt) };
-    if !sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed) {
-        // SAFETY: allocates temporary StringInfo buffer for key-pack attempt.
-        let kp_data = unsafe { palloc(1024, false) }.cast::<c_char>();
-        let mut kp_si = StringInfoDataC {
-            data: kp_data,
-            len: 0,
-            maxlen: 1024,
-            cursor: 0,
-        };
-        // SAFETY: NUL-terminates empty StringInfo.
-        unsafe { *kp_data = 0 };
-        let mut kp_entry = SiftScopeDayBlockEntryC::default();
-        let mut kp_ok = false;
-        // SAFETY: attempts key-pack encoding.
-        let st = unsafe {
-            sift_rs_f2a_dayblock_pack_key(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if dt.is_null() {
+            return SiftStatus::Ok;
+        }
+        let dtr = &*dt;
+        if dtr.n == 0 {
+            return SiftStatus::Ok;
+        }
+        sift_sday_sort(dt);
+        if !sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed) {
+            let kp_data = palloc(1024, false).cast::<c_char>();
+            let mut kp_si = StringInfoDataC {
+                data: kp_data,
+                len: 0,
+                maxlen: 1024,
+                cursor: 0,
+            };
+            *kp_data = 0;
+            let mut kp_entry = SiftScopeDayBlockEntryC::default();
+            let mut kp_ok = false;
+            let st = sift_rs_f2a_dayblock_pack_key(
                 key_ord,
                 dt,
                 ptr::from_mut(&mut kp_si).cast::<c_void>(),
                 &mut kp_entry,
                 &mut kp_ok,
                 err,
-            )
-        };
-        if !st.is_ok() {
-            // SAFETY: frees temporary buffer.
-            unsafe { pfree(kp_si.data) };
-            return st;
-        }
-        if kp_ok {
-            let mut pm_buf = Vec::new();
-            let mut pm_entries: Vec<SiftScopeDayBlockEntryC> = Vec::with_capacity(16);
-            let mut k = 0u32;
-            while k < dtr.n {
-                // SAFETY: finds contiguous day range for one month.
-                let (mid, j) = unsafe { month_run_end(dtr, k) };
-                let mut e = SiftScopeDayBlockEntryC::default();
-                let off_now = pm_buf.len() as u64;
-                let st = dayblock_pack_month_vec(
-                    key_ord,
-                    mid,
-                    dtr,
-                    k,
-                    j - k,
-                    off_now,
-                    &mut pm_buf,
-                    &mut e,
-                    err,
-                );
-                if !st.is_ok() {
-                    // SAFETY: frees temporary buffer.
-                    unsafe { pfree(kp_si.data) };
-                    return st;
-                }
-                pm_entries.push(e);
-                k = j;
+            );
+            if !st.is_ok() {
+                pfree(kp_si.data);
+                return st;
             }
-            let kp_cost = size_of::<SiftScopeDayBlockEntryC>() as u64 + kp_si.len as u64;
-            let pm_cost = (pm_entries.len() as u64) * (size_of::<SiftScopeDayBlockEntryC>() as u64)
-                + pm_buf.len() as u64;
-            let st = if kp_cost < pm_cost {
-                // SAFETY: reads write offset.
-                kp_entry.off = unsafe { sift_f2a_write_len(out) } - base;
-                // SAFETY: writes key-packed bytes.
-                let mut wst = unsafe {
-                    sift_f2a_scope_write(out, kp_si.data.cast::<c_void>(), kp_si.len as u64, err)
-                };
-                if wst.is_ok() {
-                    // SAFETY: appends entry to `entries`.
-                    wst = unsafe { excl::dir_push(dir_mcxt, entries, ne, cap, 64, kp_entry, err) };
+            if kp_ok {
+                let mut pm_buf = Vec::new();
+                let mut pm_entries: Vec<SiftScopeDayBlockEntryC> = Vec::with_capacity(16);
+                let mut k = 0u32;
+                while k < dtr.n {
+                    let (mid, j) = month_run_end(dtr, k);
+                    let mut e = SiftScopeDayBlockEntryC::default();
+                    let off_now = pm_buf.len() as u64;
+                    let st = dayblock_pack_month_vec(
+                        key_ord,
+                        mid,
+                        dtr,
+                        k,
+                        j - k,
+                        off_now,
+                        &mut pm_buf,
+                        &mut e,
+                        err,
+                    );
+                    if !st.is_ok() {
+                        pfree(kp_si.data);
+                        return st;
+                    }
+                    pm_entries.push(e);
+                    k = j;
                 }
-                wst
-            } else {
-                // SAFETY: reads write offset.
-                let at = unsafe { sift_f2a_write_len(out) } - base;
-                let mut wst = if !pm_buf.is_empty() {
-                    // SAFETY: writes per-month buffer.
-                    unsafe { crate::f2::cube::write_bytes_st(out, &pm_buf, err) }
+                let kp_cost = size_of::<SiftScopeDayBlockEntryC>() as u64 + kp_si.len as u64;
+                let pm_cost = (pm_entries.len() as u64)
+                    * (size_of::<SiftScopeDayBlockEntryC>() as u64)
+                    + pm_buf.len() as u64;
+                let st = if kp_cost < pm_cost {
+                    kp_entry.off = sift_f2a_write_len(out) - base;
+                    let mut wst = sift_f2a_scope_write(
+                        out,
+                        kp_si.data.cast::<c_void>(),
+                        kp_si.len as u64,
+                        err,
+                    );
+                    if wst.is_ok() {
+                        wst = excl::dir_push(dir_mcxt, entries, ne, cap, 64, kp_entry, err);
+                    }
+                    wst
                 } else {
-                    SiftStatus::Ok
-                };
-                if wst.is_ok() {
-                    for mut pme in pm_entries {
-                        pme.off += at;
-                        // SAFETY: appends entry to `entries`.
-                        wst = unsafe { excl::dir_push(dir_mcxt, entries, ne, cap, 64, pme, err) };
-                        if !wst.is_ok() {
-                            break;
+                    let at = sift_f2a_write_len(out) - base;
+                    let mut wst = if !pm_buf.is_empty() {
+                        crate::f2::cube::write_bytes_st(out, &pm_buf, err)
+                    } else {
+                        SiftStatus::Ok
+                    };
+                    if wst.is_ok() {
+                        for mut pme in pm_entries {
+                            pme.off += at;
+                            wst = excl::dir_push(dir_mcxt, entries, ne, cap, 64, pme, err);
+                            if !wst.is_ok() {
+                                break;
+                            }
                         }
                     }
-                }
-                wst
-            };
-            // SAFETY: frees temporary key-pack buffer.
-            unsafe { pfree(kp_si.data) };
-            return st;
+                    wst
+                };
+                pfree(kp_si.data);
+                return st;
+            }
+            pfree(kp_si.data);
         }
-        // SAFETY: frees temporary key-pack buffer.
-        unsafe { pfree(kp_si.data) };
+        let mut i = 0u32;
+        while i < dtr.n {
+            let (mid, j) = month_run_end(dtr, i);
+            let at = sift_f2a_write_len(out) - base;
+            let mut buf = Vec::new();
+            let mut e = SiftScopeDayBlockEntryC::default();
+            crate::try_status!(dayblock_pack_month_vec(
+                key_ord,
+                mid,
+                dtr,
+                i,
+                j - i,
+                at,
+                &mut buf,
+                &mut e,
+                err
+            ));
+            crate::try_status!(crate::f2::cube::write_bytes_st(out, &buf, err));
+            crate::try_status!(excl::dir_push(dir_mcxt, entries, ne, cap, 64, e, err));
+            i = j;
+        }
+        SiftStatus::Ok
     }
-    let mut i = 0u32;
-    while i < dtr.n {
-        // SAFETY: finds contiguous day range for one month.
-        let (mid, j) = unsafe { month_run_end(dtr, i) };
-        // SAFETY: reads write offset.
-        let at = unsafe { sift_f2a_write_len(out) } - base;
-        let mut buf = Vec::new();
-        let mut e = SiftScopeDayBlockEntryC::default();
-        crate::try_status!(dayblock_pack_month_vec(
-            key_ord,
-            mid,
-            dtr,
-            i,
-            j - i,
-            at,
-            &mut buf,
-            &mut e,
-            err
-        ));
-        // SAFETY: writes month dayblock.
-        crate::try_status!(unsafe { crate::f2::cube::write_bytes_st(out, &buf, err) });
-        // SAFETY: appends entry to `entries`.
-        crate::try_status!(unsafe { excl::dir_push(dir_mcxt, entries, ne, cap, 64, e, err) });
-        i = j;
-    }
-    SiftStatus::Ok
 }
 
-unsafe fn month_run_end(dtr: &SiftScopeDayTableC, start: u32) -> (i32, u32) {
-    // SAFETY: `start < dtr.n`.
-    let mid = scope_month_of(sift_scope_day_start(unsafe {
-        (*dtr.e.add(start as usize)).day_id
-    }));
-    let mut j = start + 1;
-    while j < dtr.n {
-        // SAFETY: `j < dtr.n`.
-        let jm = scope_month_of(sift_scope_day_start(unsafe {
-            (*dtr.e.add(j as usize)).day_id
-        }));
-        if jm != mid {
-            break;
+fn month_run_end(dtr: &SiftScopeDayTableC, start: u32) -> (i32, u32) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mid = scope_month_of(sift_scope_day_start((*dtr.e.add(start as usize)).day_id));
+        let mut j = start + 1;
+        while j < dtr.n {
+            let jm = scope_month_of(sift_scope_day_start((*dtr.e.add(j as usize)).day_id));
+            if jm != mid {
+                break;
+            }
+            j += 1;
         }
-        j += 1;
+        (mid, j)
     }
-    (mid, j)
 }
 
 /// FFI entrypoint for `sift_emit_dayblocks_key`.
@@ -185,49 +167,39 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
     dir_mcxt: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `r` is valid.
-    let rr = unsafe { &*r };
-    if !rr.l2_days.is_null() {
-        // SAFETY: packs day table.
-        return unsafe {
-            pack_day_table(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rr = &*r;
+        if !rr.l2_days.is_null() {
+            return pack_day_table(
                 key_ord, rr.l2_days, out, base, entries, ne, cap, dir_mcxt, err,
-            )
-        };
-    }
-    if !rr.from.is_null() {
-        let mut l2_year = ptr::null();
-        let mut dayblocks = ptr::null();
-        let mut excl = ptr::null();
-        // SAFETY: queries sections from `rr.from`.
-        unsafe {
-            sift_f2a_meta_dayblock_emit_secs(rr.from, &mut l2_year, &mut dayblocks, &mut excl)
-        };
-        // SAFETY: `dayblocks` is valid.
-        if unsafe { sift_f2a_section_len(dayblocks) } == 0 {
-            return SiftStatus::Ok;
+            );
         }
-        let mut cnt = 0u32;
-        let mut pool = 0u64;
-        let mut off = 0u64;
-        // SAFETY: reads dayblocks footer.
-        let ok = match unsafe {
-            read_sec_footer(
+        if !rr.from.is_null() {
+            let mut l2_year = ptr::null();
+            let mut dayblocks = ptr::null();
+            let mut excl = ptr::null();
+
+            sift_f2a_meta_dayblock_emit_secs(rr.from, &mut l2_year, &mut dayblocks, &mut excl);
+            if sift_f2a_section_len(dayblocks) == 0 {
+                return SiftStatus::Ok;
+            }
+            let mut cnt = 0u32;
+            let mut pool = 0u64;
+            let mut off = 0u64;
+            let ok = match read_sec_footer(
                 dayblocks,
                 size_of::<SiftScopeDayBlockEntryC>() as u64,
                 &mut cnt,
                 &mut pool,
                 &mut off,
                 err,
-            )
-        } {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        if ok && cnt > 0 {
-            // SAFETY: copies dayblock run.
-            return unsafe {
-                copy_dayblock_run(
+            ) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+            if ok && cnt > 0 {
+                return copy_dayblock_run(
                     dayblocks,
                     off,
                     cnt,
@@ -240,11 +212,11 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
                     cap,
                     dir_mcxt,
                     err,
-                )
-            };
+                );
+            }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_emit_dayblocks`.

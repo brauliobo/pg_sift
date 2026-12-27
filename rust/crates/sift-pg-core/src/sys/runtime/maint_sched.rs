@@ -655,36 +655,36 @@ pub unsafe fn sift_rs_maint_clean_get(
     relnum: u32,
     out: *mut CMaintCleanStamp,
 ) -> bool {
-    if relnum == 0 || out.is_null() {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if relnum == 0 || out.is_null() {
+            return false;
+        }
+        let _ = (CleanStamp::default(), MAX_WORKERS);
+        if slots.is_null() {
+            return LOCAL_CLEAN.with(|cell| {
+                let ring = cell.borrow();
+                if let Some(s) = ring
+                    .slots
+                    .iter()
+                    .find(|s| s.relnum == relnum && s.db == db && s.spc == spc)
+                {
+                    *out = *s;
+                    return true;
+                }
+                false
+            });
+        }
+        let arr = slice::from_raw_parts(slots, MAINT_CLEAN_SLOTS_CAP);
+        if let Some(s) = arr
+            .iter()
+            .find(|s| s.relnum == relnum && s.db == db && s.spc == spc)
+        {
+            *out = *s;
+            return true;
+        }
+        false
     }
-    let _ = (CleanStamp::default(), MAX_WORKERS);
-    if slots.is_null() {
-        return LOCAL_CLEAN.with(|cell| {
-            let ring = cell.borrow();
-            if let Some(s) = ring
-                .slots
-                .iter()
-                .find(|s| s.relnum == relnum && s.db == db && s.spc == spc)
-            {
-                // SAFETY: `out` validated non-null.
-                unsafe { *out = *s };
-                return true;
-            }
-            false
-        });
-    }
-    // SAFETY: caller holds `m->lock` and `slots` holds 256 entries.
-    let arr = unsafe { slice::from_raw_parts(slots, MAINT_CLEAN_SLOTS_CAP) };
-    if let Some(s) = arr
-        .iter()
-        .find(|s| s.relnum == relnum && s.db == db && s.spc == spc)
-    {
-        // SAFETY: `out` validated non-null.
-        unsafe { *out = *s };
-        return true;
-    }
-    false
 }
 
 /// Store clean-relation stamp into SHM `clean[256]` (or backend-local 32-slot ring when `slots == NULL`).

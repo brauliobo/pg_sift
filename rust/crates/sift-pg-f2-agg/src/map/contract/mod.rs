@@ -85,21 +85,20 @@ unsafe fn load_enum_dict<'a>(
     enum_leaf: c_int,
     err: *mut SiftErrBuf,
 ) -> Option<(&'a [u32], &'a [u8], *const c_void)> {
-    let mut dict = CMapPartDict {
-        n: 0,
-        off: ptr::null(),
-        bytes: ptr::null(),
-    };
-    let mut raw_pd = ptr::null();
-    // SAFETY: `sift_pg_map_load_part_dict` is `SIFT_HOST_TRY`-wrapped.
-    if !unsafe { sift_pg_map_load_part_dict(o, enum_leaf, &mut dict, &mut raw_pd, err) }
-        || err_failed(err)
-    {
-        return None;
-    }
-    let nd = dict.n as usize;
-    // SAFETY: `dict.off` covers `nd + 1` and `dict.bytes` covers `off[nd]`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut dict = CMapPartDict {
+            n: 0,
+            off: ptr::null(),
+            bytes: ptr::null(),
+        };
+        let mut raw_pd = ptr::null();
+        if !sift_pg_map_load_part_dict(o, enum_leaf, &mut dict, &mut raw_pd, err) || err_failed(err)
+        {
+            return None;
+        }
+        let nd = dict.n as usize;
+
         let offs = opt_slice(dict.off, nd + 1);
         let blen = offs.get(nd).copied().unwrap_or(0) as usize;
         Some((offs, opt_slice(dict.bytes, blen), raw_pd))
@@ -126,58 +125,53 @@ unsafe fn map_plan_match_cubes_rs(
     cov_out: *mut CMapCubeCoverage,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let nc = ncubes.max(0) as usize;
-    let ne = nelem.max(0) as usize;
-    // SAFETY: caller provides slices matching `nc`, `ne`.
-    let (cs, eleaves) = unsafe { (opt_slice(cubes, nc), opt_slice(elem_leaves, ne)) };
-    let is_map = want_kind == SIFT_PCUBE_ELEMENTS;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nc = ncubes.max(0) as usize;
+        let ne = nelem.max(0) as usize;
+        let (cs, eleaves) = (opt_slice(cubes, nc), opt_slice(elem_leaves, ne));
+        let is_map = want_kind == SIFT_PCUBE_ELEMENTS;
 
-    let mut matched = vec![false; nc];
-    let mut refuses = vec![AGG_REFUSE_DERIVED_SHAPE; nc];
-    let mut dim_directs = vec![true; nc];
-    let mut grains = vec![255u8; nc];
-    let mut costs = vec![f64::MAX; nc];
+        let mut matched = vec![false; nc];
+        let mut refuses = vec![AGG_REFUSE_DERIVED_SHAPE; nc];
+        let mut dim_directs = vec![true; nc];
+        let mut grains = vec![255u8; nc];
+        let mut costs = vec![f64::MAX; nc];
 
-    for (k, cd) in cs.iter().enumerate() {
-        return_on_error!(err, false);
-        if (cd.flags & SIFT_PCUBE_KIND) != want_kind || (is_map && cd.ndims < 1) {
-            refuses[k] = AGG_REFUSE_DERIVED_SHAPE;
-            continue;
-        }
-        let mut dd = true;
-        // SAFETY: `actx` and `cd` are live.
-        if !unsafe { plan_cube_ast_ok_rs(actx, cd, is_map, &mut dd, err) } {
+        for (k, cd) in cs.iter().enumerate() {
             return_on_error!(err, false);
-            refuses[k] = AGG_REFUSE_DERIVED_SHAPE;
-            continue;
+            if (cd.flags & SIFT_PCUBE_KIND) != want_kind || (is_map && cd.ndims < 1) {
+                refuses[k] = AGG_REFUSE_DERIVED_SHAPE;
+                continue;
+            }
+            let mut dd = true;
+            if !plan_cube_ast_ok_rs(actx, cd, is_map, &mut dd, err) {
+                return_on_error!(err, false);
+                refuses[k] = AGG_REFUSE_DERIVED_SHAPE;
+                continue;
+            }
+            refuses[k] = AGG_REFUSE_NO_MATCHING_CUBE;
+            if !plan_cube_matches_map_core(
+                &cube_info(cd),
+                want_kind,
+                eleaves,
+                dims,
+                fonly,
+                nn_col,
+                plan_aggs,
+            ) {
+                continue;
+            }
+            matched[k] = true;
+            dim_directs[k] = dd;
+            let (gr, co) = plan_cube_score_rs(actx, k, cd);
+            grains[k] = gr;
+            costs[k] = co;
         }
-        refuses[k] = AGG_REFUSE_NO_MATCHING_CUBE;
-        if !plan_cube_matches_map_core(
-            &cube_info(cd),
-            want_kind,
-            eleaves,
-            dims,
-            fonly,
-            nn_col,
-            plan_aggs,
-        ) {
-            continue;
-        }
-        matched[k] = true;
-        dim_directs[k] = dd;
-        // SAFETY: `actx` and `cd` are valid.
-        let (gr, co) = unsafe { plan_cube_score_rs(actx, k, cd) };
-        grains[k] = gr;
-        costs[k] = co;
-    }
 
-    match select_best_plan_cube(&matched, &refuses, &grains, &costs) {
-        Ok(best) => {
-            // SAFETY: out pointers checked non-null.
-            unsafe {
-                if !matched_cube.is_null() {
-                    *matched_cube = best as c_int;
-                }
+        match select_best_plan_cube(&matched, &refuses, &grains, &costs) {
+            Ok(best) => {
+                sift_pg_base::guard::write_opt(matched_cube, best as c_int);
                 if !cov_out.is_null() {
                     *cov_out = CMapCubeCoverage {
                         dim_direct: dim_directs[best],
@@ -185,15 +179,15 @@ unsafe fn map_plan_match_cubes_rs(
                         refuse: 0,
                     };
                 }
+
+                true
             }
-            true
-        }
-        Err(refuse) => {
-            if !cov_out.is_null() {
-                // SAFETY: `cov_out` is writable.
-                unsafe { (*cov_out).refuse = refuse };
+            Err(refuse) => {
+                if !cov_out.is_null() {
+                    (*cov_out).refuse = refuse;
+                }
+                false
             }
-            false
         }
     }
 }
@@ -470,42 +464,39 @@ pub(crate) unsafe fn map_enum_bind_rs(
     ectx: &CMapEnumBindCtx,
     err: *mut SiftErrBuf,
 ) -> bool {
-    if o.is_null() || cd.is_null() || m.is_null() || pb.is_null() {
-        return false;
-    }
-    // SAFETY: pointers checked non-null.
-    let (mr, or, cdr, ec) = unsafe { (&*m, &*o, &*cd, &*ectx) };
-    if ec.enum_direct {
-        return false;
-    }
-    let Some(need_nn) = enum_cube_ready(cdr.flags, cdr.bin_meas, ec.nn_col, ec.nn_meas) else {
-        return false;
-    };
-    let na = ec.naggs.max(0) as usize;
-    // SAFETY: `agg_kinds` and `agg_fclause` cover `na`.
-    let (kinds, fclauses) = unsafe { (opt_slice(ec.agg_kinds, na), opt_slice(ec.agg_fclause, na)) };
-    let enum_leaf = c_int::from(cdr.enum_leaf);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if o.is_null() || cd.is_null() || m.is_null() || pb.is_null() {
+            return false;
+        }
+        let (mr, or, cdr, ec) = (&*m, &*o, &*cd, &*ectx);
+        if ec.enum_direct {
+            return false;
+        }
+        let Some(need_nn) = enum_cube_ready(cdr.flags, cdr.bin_meas, ec.nn_col, ec.nn_meas) else {
+            return false;
+        };
+        let na = ec.naggs.max(0) as usize;
+        let (kinds, fclauses) = (opt_slice(ec.agg_kinds, na), opt_slice(ec.agg_fclause, na));
+        let enum_leaf = c_int::from(cdr.enum_leaf);
 
-    match mode {
-        0 => {
-            if ec.nfilters <= 0 || ec.nfilters > 64 {
-                return false;
-            }
-            // SAFETY: `o` valid.
-            let Some((offs, bytes, _)) = (unsafe { load_enum_dict(o, enum_leaf, err) }) else {
-                return false;
-            };
-            let mut clause_hash = [0u64; 64];
-            for (f, slot) in clause_hash
-                .iter_mut()
-                .enumerate()
-                .take(ec.nfilters as usize)
-            {
-                let mut sp = ptr::null();
-                let mut slen = 0u32;
-                // SAFETY: `sift_pg_map_filter_eq_str` is `SIFT_HOST_TRY`-wrapped.
-                if !unsafe {
-                    sift_pg_map_filter_eq_str(
+        match mode {
+            0 => {
+                if ec.nfilters <= 0 || ec.nfilters > 64 {
+                    return false;
+                }
+                let Some((offs, bytes, _)) = load_enum_dict(o, enum_leaf, err) else {
+                    return false;
+                };
+                let mut clause_hash = [0u64; 64];
+                for (f, slot) in clause_hash
+                    .iter_mut()
+                    .enumerate()
+                    .take(ec.nfilters as usize)
+                {
+                    let mut sp = ptr::null();
+                    let mut slen = 0u32;
+                    if !sift_pg_map_filter_eq_str(
                         mr.spec.cast(),
                         o,
                         f as c_int,
@@ -513,96 +504,84 @@ pub(crate) unsafe fn map_enum_bind_rs(
                         &mut sp,
                         &mut slen,
                         err,
-                    )
-                } || err_failed(err)
+                    ) || err_failed(err)
+                    {
+                        return false;
+                    }
+                    let val = opt_slice(sp, slen as usize);
+                    let Some(th) = enum_hash_collision_free(offs, bytes, val) else {
+                        return false;
+                    };
+                    *slot = th;
+                }
+                let mut agg_hashes = vec![0u64; na];
+                for j in 0..na {
+                    let fc = fclauses[j];
+                    if fc > 0 && (fc as usize) <= 64 {
+                        agg_hashes[j] = clause_hash[(fc - 1) as usize];
+                    }
+                }
+
+                set_pb_enum(pb, need_nn, false, 0, -1, ptr::null(), Some(&agg_hashes));
+
+                true
+            }
+            1 => {
+                if col < 0
+                    || !enum_aggs_count_only(kinds, SAGG_COUNT_STAR, SAGG_COUNT_ROWS, SAGG_GROUPING)
                 {
                     return false;
                 }
-                // SAFETY: `sp` covers `slen` bytes.
-                let val = unsafe { opt_slice(sp, slen as usize) };
+                let raw_leaf = *ec.elem_col_leaf.add(col as usize);
+                if or.offer_leaf(raw_leaf) != enum_leaf {
+                    return false;
+                }
+                let mut sp = ptr::null();
+                let mut slen = 0u32;
+                if !sift_pg_map_where_eq_str(mr.eev, col, &mut sp, &mut slen, err)
+                    || err_failed(err)
+                {
+                    return false;
+                }
+                let Some((offs, bytes, _)) = load_enum_dict(o, enum_leaf, err) else {
+                    return false;
+                };
+                let val = opt_slice(sp, slen as usize);
                 let Some(th) = enum_hash_collision_free(offs, bytes, val) else {
                     return false;
                 };
-                *slot = th;
-            }
-            let mut agg_hashes = vec![0u64; na];
-            for j in 0..na {
-                let fc = fclauses[j];
-                if fc > 0 && (fc as usize) <= 64 {
-                    agg_hashes[j] = clause_hash[(fc - 1) as usize];
-                }
-            }
-            // SAFETY: `pb` valid.
-            unsafe {
-                set_pb_enum(pb, need_nn, false, 0, -1, ptr::null(), Some(&agg_hashes));
-            }
-            true
-        }
-        1 => {
-            if col < 0
-                || !enum_aggs_count_only(kinds, SAGG_COUNT_STAR, SAGG_COUNT_ROWS, SAGG_GROUPING)
-            {
-                return false;
-            }
-            // SAFETY: `elem_col_leaf` covers `col`.
-            let raw_leaf = unsafe { *ec.elem_col_leaf.add(col as usize) };
-            // SAFETY: `or.offer_leaf` reads physical leaf mapping.
-            if unsafe { or.offer_leaf(raw_leaf) } != enum_leaf {
-                return false;
-            }
-            let mut sp = ptr::null();
-            let mut slen = 0u32;
-            // SAFETY: `sift_pg_map_where_eq_str` is `SIFT_HOST_TRY`-wrapped.
-            if !unsafe { sift_pg_map_where_eq_str(mr.eev, col, &mut sp, &mut slen, err) }
-                || err_failed(err)
-            {
-                return false;
-            }
-            // SAFETY: `o` valid.
-            let Some((offs, bytes, _)) = (unsafe { load_enum_dict(o, enum_leaf, err) }) else {
-                return false;
-            };
-            // SAFETY: `sp` covers `slen` bytes.
-            let val = unsafe { opt_slice(sp, slen as usize) };
-            let Some(th) = enum_hash_collision_free(offs, bytes, val) else {
-                return false;
-            };
-            // SAFETY: `pb` valid.
-            unsafe {
+
                 set_pb_enum(pb, need_nn, true, th, -1, ptr::null(), None);
+
+                true
             }
-            true
-        }
-        2 => {
-            if ec.enum_group_col >= 0
-                || ec.has_eev
-                || ec.nfilters > 0
-                || !ec.ev_is_strview
-                || col < 0
-                || !enum_aggs_count_only(kinds, SAGG_COUNT_STAR, SAGG_COUNT_ROWS, SAGG_GROUPING)
-            {
-                return false;
-            }
-            // SAFETY: `elem_col_leaf` covers `col`.
-            let raw_leaf = unsafe { *ec.elem_col_leaf.add(col as usize) };
-            // SAFETY: `or.offer_leaf` reads physical leaf mapping.
-            if unsafe { or.offer_leaf(raw_leaf) } != enum_leaf {
-                return false;
-            }
-            // SAFETY: `o` valid.
-            let Some((offs, bytes, raw_pd)) = (unsafe { load_enum_dict(o, enum_leaf, err) }) else {
-                return false;
-            };
-            if !enum_dict_all_collision_free(offs, bytes) {
-                return false;
-            }
-            // SAFETY: `pb` valid.
-            unsafe {
+            2 => {
+                if ec.enum_group_col >= 0
+                    || ec.has_eev
+                    || ec.nfilters > 0
+                    || !ec.ev_is_strview
+                    || col < 0
+                    || !enum_aggs_count_only(kinds, SAGG_COUNT_STAR, SAGG_COUNT_ROWS, SAGG_GROUPING)
+                {
+                    return false;
+                }
+                let raw_leaf = *ec.elem_col_leaf.add(col as usize);
+                if or.offer_leaf(raw_leaf) != enum_leaf {
+                    return false;
+                }
+                let Some((offs, bytes, raw_pd)) = load_enum_dict(o, enum_leaf, err) else {
+                    return false;
+                };
+                if !enum_dict_all_collision_free(offs, bytes) {
+                    return false;
+                }
+
                 set_pb_enum(pb, need_nn, false, 0, col, raw_pd, None);
+
+                true
             }
-            true
+            _ => false,
         }
-        _ => false,
     }
 }
 

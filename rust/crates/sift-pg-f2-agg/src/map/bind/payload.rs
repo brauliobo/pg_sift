@@ -329,9 +329,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             mr.bcx.cast()
         };
 
-        if !schema_incompat.is_null() {
-            *schema_incompat = false;
-        }
+        sift_pg_base::guard::write_opt(schema_incompat, false);
         if !ce.is_null()
             && (*ce).derived_gen == dgen
             && (!mr.list_ext.is_null()

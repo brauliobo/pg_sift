@@ -93,46 +93,46 @@ pub unsafe fn sift_rs_fsm_move_meta_below(
     pages: u32,
     out_ok: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let exclusive = unsafe { sift_fsm_meta_move_active(rel) };
-    let hrel = rel;
-    let lack = sift_pg_base::guard::host_out(0u32, |output, eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { sift_rs_fsm_meta_move_short_below(hrel, cut, pages, exclusive, output, eb) }
-    })?;
-    if lack == 0 {
-        *out_ok = true;
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let exclusive = sift_fsm_meta_move_active(rel);
+        let hrel = rel;
+        let lack = sift_pg_base::guard::host_out(0u32, |output, eb| {
+            sift_rs_fsm_meta_move_short_below(hrel, cut, pages, exclusive, output, eb)
+        })?;
+        if lack == 0 {
+            *out_ok = true;
+            return Ok(());
+        }
+        if lack > SIFT_FSM_META_SLAB {
+            *out_ok = false;
+            return Ok(());
+        }
+        let want = next_power_of_two_u32(lack.max(SIFT_FSM_SLAB_FIRST)).min(SIFT_FSM_META_SLAB);
+        let mut ext = [CSiftExtent::default(); 16];
+        let mut n = alloc_below_inner(rel, u64::from(want), cut, true, ext.as_mut_ptr(), 1)?;
+        if n == 0 {
+            let max_pieces = lack.min(ext.len() as u32) as c_int;
+            n = alloc_below_inner(
+                rel,
+                u64::from(lack),
+                cut,
+                true,
+                ext.as_mut_ptr(),
+                max_pieces,
+            )?;
+        }
+        if n == 0 {
+            *out_ok = false;
+            return Ok(());
+        }
+        adopt_below(rel, ext.as_ptr(), n)?;
+        let rem = sift_pg_base::guard::host_out(0u32, |output, eb| {
+            sift_rs_fsm_meta_move_short_below(hrel, cut, pages, exclusive, output, eb)
+        })?;
+        *out_ok = rem == 0;
+        Ok(())
     }
-    if lack > SIFT_FSM_META_SLAB {
-        *out_ok = false;
-        return Ok(());
-    }
-    let want = next_power_of_two_u32(lack.max(SIFT_FSM_SLAB_FIRST)).min(SIFT_FSM_META_SLAB);
-    let mut ext = [CSiftExtent::default(); 16];
-    let mut n = alloc_below_inner(rel, u64::from(want), cut, true, ext.as_mut_ptr(), 1)?;
-    if n == 0 {
-        let max_pieces = lack.min(ext.len() as u32) as c_int;
-        n = alloc_below_inner(
-            rel,
-            u64::from(lack),
-            cut,
-            true,
-            ext.as_mut_ptr(),
-            max_pieces,
-        )?;
-    }
-    if n == 0 {
-        *out_ok = false;
-        return Ok(());
-    }
-    unsafe { adopt_below(rel, ext.as_ptr(), n)? };
-    let rem = sift_pg_base::guard::host_out(0u32, |output, eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { sift_rs_fsm_meta_move_short_below(hrel, cut, pages, exclusive, output, eb) }
-    })?;
-    *out_ok = rem == 0;
-    Ok(())
 }
 
 /// FFI entrypoint for `sift_fsm_slab_room_below`.
@@ -144,38 +144,38 @@ pub unsafe fn sift_rs_fsm_slab_room_below(
     from: u32,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let hrel = rel;
-    let needed = sift_pg_base::guard::host_out(0u32, |output, eb| {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_rs_fsm_meta_short_below(hrel, from, false, output, eb) }
-    })?;
-    let target = if needed != 0 {
-        needed
-    } else {
-        let m = sift_pg_base::guard::host_out(0u32, |output, eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_rs_fsm_meta_short_below(hrel, from, true, output, eb) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let hrel = rel;
+        let needed = sift_pg_base::guard::host_out(0u32, |output, eb| {
+            sift_rs_fsm_meta_short_below(hrel, from, false, output, eb)
         })?;
-        m
-    };
-    let aligned =
-        ((target + SIFT_FSM_SLAB_FIRST - 1) & !(SIFT_FSM_SLAB_FIRST - 1)).min(SIFT_FSM_META_SLAB);
-    let mut want = aligned;
-    let mut ext = CSiftExtent::default();
-    let mut n: c_int = 0;
-    while want > 0 && n == 0 {
-        n = alloc_below_inner(rel, u64::from(want), from, true, &mut ext, 1)?;
-        want /= 2;
+        let target = if needed != 0 {
+            needed
+        } else {
+            let m = sift_pg_base::guard::host_out(0u32, |output, eb| {
+                sift_rs_fsm_meta_short_below(hrel, from, true, output, eb)
+            })?;
+            m
+        };
+        let aligned = ((target + SIFT_FSM_SLAB_FIRST - 1) & !(SIFT_FSM_SLAB_FIRST - 1))
+            .min(SIFT_FSM_META_SLAB);
+        let mut want = aligned;
+        let mut ext = CSiftExtent::default();
+        let mut n: c_int = 0;
+        while want > 0 && n == 0 {
+            n = alloc_below_inner(rel, u64::from(want), from, true, &mut ext, 1)?;
+            want /= 2;
+        }
+        if n > 0 {
+            adopt_below(rel, &ext, n)?;
+        }
+        let rem = sift_pg_base::guard::host_out(0u32, |output, eb| {
+            sift_rs_fsm_meta_short_below(hrel, from, false, output, eb)
+        })?;
+        *out_ok = rem == 0;
+        Ok(())
     }
-    if n > 0 {
-        unsafe { adopt_below(rel, &ext, n)? };
-    }
-    let rem = sift_pg_base::guard::host_out(0u32, |output, eb| {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_rs_fsm_meta_short_below(hrel, from, false, output, eb) }
-    })?;
-    *out_ok = rem == 0;
-    Ok(())
 }
 
 /// # Safety
@@ -210,7 +210,7 @@ pub unsafe fn sift_rs_fsm_rehome_lists(
             while blk != INVALID_BLOCK_NUMBER {
                 let next = list_next(rel, cls, blk)?;
                 let at = if blk >= from {
-                    unsafe { rehome_list_page(&mut ctx, cls, prev, blk)? }
+                    rehome_list_page(&mut ctx, cls, prev, blk)?
                 } else {
                     blk
                 };
@@ -390,8 +390,7 @@ pub unsafe fn sift_rs_fsm_coalesce_window(
         }
 
         let entries = data.len();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_f2_pg_phase_visit(if data.is_empty() { 20 } else { 21 }) };
+        sift_f2_pg_phase_visit(if data.is_empty() { 20 } else { 21 });
         let byclass = coalesce_into_classes(&data)?;
         let mut merged_cnt = 0usize;
         let mut nnew = 0usize;
@@ -487,7 +486,7 @@ pub unsafe fn sift_rs_fsm_coalesce_window(
         added_counts[k] = byclass[k].len() as u32;
     }
 
-    unsafe {
+    {
         coalesce_commit(
             c,
             merge,

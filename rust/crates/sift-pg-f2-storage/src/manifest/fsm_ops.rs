@@ -80,23 +80,22 @@ pub struct CRsStructDrainEval {
 unsafe fn slab_table_slice<'a>(
     t: *const CSiftFsmSlabTableHdr,
 ) -> Option<(CSiftFsmSlabTableHdr, &'a [SiftFsmSlab])> {
-    if t.is_null() {
-        return None;
-    }
-    // SAFETY: caller guarantees `t` points to a valid `SiftFsmSlabTable` header.
-    let hdr = unsafe { ptr::read(t) };
-    let slabs = if hdr.nslabs == 0 {
-        &[]
-    } else {
-        // SAFETY: `slab[]` immediately follows the 8-byte header with `hdr.nslabs` entries.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if t.is_null() {
+            return None;
+        }
+        let hdr = ptr::read(t);
+        let slabs = if hdr.nslabs == 0 {
+            &[]
+        } else {
             let base = t
                 .byte_add(core::mem::size_of::<CSiftFsmSlabTableHdr>())
                 .cast::<SiftFsmSlab>();
             slice::from_raw_parts(base, hdr.nslabs as usize)
-        }
-    };
-    Some((hdr, slabs))
+        };
+        Some((hdr, slabs))
+    }
 }
 
 /// Shared slab-directory planner wrapper for `plan_empty_slabs` and `plan_suffix_trims`.
@@ -180,18 +179,17 @@ pub unsafe fn sift_rs_fsm_slab_take_window(
     out_lo: *mut u32,
     out_mask: *mut u32,
 ) -> u32 {
-    // SAFETY: caller passes valid writable pointers.
-    let (Some(s), Some(lo), Some(mask)) = (
-        unsafe { slab.as_mut() },
-        unsafe { out_lo.as_mut() },
-        unsafe { out_mask.as_mut() },
-    ) else {
-        return 0;
-    };
-    let (res_lo, res_mask, got) = slab_take_window(s, max_take);
-    *lo = res_lo;
-    *mask = res_mask;
-    got
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(s), Some(lo), Some(mask)) = (slab.as_mut(), out_lo.as_mut(), out_mask.as_mut())
+        else {
+            return 0;
+        };
+        let (res_lo, res_mask, got) = slab_take_window(s, max_take);
+        *lo = res_lo;
+        *mask = res_mask;
+        got
+    }
 }
 
 /// Live `meta_below_reserve` backed by `sift_f2_fsm::slab::meta_below_reserve_raw`.
@@ -396,22 +394,22 @@ pub unsafe fn sift_rs_fsm_list_insert_sorted(
     n: i32,
     out_taken: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes a valid writable `out_taken`.
-    let Some(taken_dst) = (unsafe { out_taken.as_mut() }) else {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_fsm_list_insert_sorted: out_taken must not be null".to_owned(),
-        });
-    };
-    if n <= 0 {
-        *taken_dst = 0;
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(taken_dst) = out_taken.as_mut() else {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_rs_fsm_list_insert_sorted: out_taken must not be null".to_owned(),
+            });
+        };
+        if n <= 0 {
+            *taken_dst = 0;
+            return Ok(());
+        }
+        let slice = in_slice(ext, n as usize, "sift_rs_fsm_list_insert_sorted")?;
+        let buf = page_mut(page, "sift_rs_fsm_list_insert_sorted")?;
+        *taken_dst = FsmListPage::insert_sorted_desc_in_buf(buf, slice)? as i32;
+        Ok(())
     }
-    // SAFETY: `ext` holds `n` readable entries.
-    let slice = unsafe { in_slice(ext, n as usize, "sift_rs_fsm_list_insert_sorted") }?;
-    // SAFETY: `page` points to `BLCKSZ` writable bytes.
-    let buf = unsafe { page_mut(page, "sift_rs_fsm_list_insert_sorted") }?;
-    *taken_dst = FsmListPage::insert_sorted_desc_in_buf(buf, slice)? as i32;
-    Ok(())
 }
 
 /// Live `append_entries` (`struct_queue.c`) backed by `append_entries_to_page_buf`.
@@ -428,21 +426,21 @@ pub unsafe fn sift_rs_fsm_append_queue_entries(
     format_version: u16,
     out_is_queue: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `page` points to `BLCKSZ` writable bytes.
-    let buf = unsafe { page_mut(page, "sift_rs_fsm_append_queue_entries") }?;
-    // SAFETY: `ext` holds `n.max(0)` readable `CSiftExtent`s.
-    let slice = unsafe { in_slice(ext, n.max(0) as usize, "sift_rs_fsm_append_queue_entries") }?;
-    let mut ranges = Vec::with_capacity(slice.len());
-    for e in slice {
-        ranges.push(ExtentRange::new(BlockNo::new(e.start), e.nblocks)?);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let buf = page_mut(page, "sift_rs_fsm_append_queue_entries")?;
+        let slice = in_slice(ext, n.max(0) as usize, "sift_rs_fsm_append_queue_entries")?;
+        let mut ranges = Vec::with_capacity(slice.len());
+        for e in slice {
+            ranges.push(ExtentRange::new(BlockNo::new(e.start), e.nblocks)?);
+        }
+        let is_q =
+            append_entries_to_page_buf(buf, &ranges, fence, f24_ext_write_allowed, format_version)?;
+        if let Some(dst) = out_is_queue.as_mut() {
+            *dst = is_q;
+        }
+        Ok(())
     }
-    let is_q =
-        append_entries_to_page_buf(buf, &ranges, fence, f24_ext_write_allowed, format_version)?;
-    // SAFETY: `out_is_queue` checked non-null.
-    if let Some(dst) = unsafe { out_is_queue.as_mut() } {
-        *dst = is_q;
-    }
-    Ok(())
 }
 
 /// Live `sift_fsm_walk_struct_queue` entry validation (`struct_queue.c`).
@@ -482,80 +480,80 @@ pub unsafe fn sift_rs_fsm_eval_struct_head_drain(
     meta_compat_flags: u64,
     out: *mut CRsStructDrainEval,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes readable `BLCKSZ` pages and writable `out`.
-    let root_buf = unsafe { page_ref(root_page, "sift_rs_fsm_eval_struct_head_drain") }?;
-    // SAFETY: caller passes readable `BLCKSZ` head page.
-    let head_buf = unsafe { page_ref(head_page, "sift_rs_fsm_eval_struct_head_drain") }?;
-    // SAFETY: caller passes writable `out`.
-    let Some(dst) = (unsafe { out.as_mut() }) else {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_fsm_eval_struct_head_drain: out must not be null".to_owned(),
-        });
-    };
-    let root = FsmRootPage::decode(root_buf)?;
-    let mut head = FsmListPage::decode(head_buf, SIFT_FSM_CLASS_STRUCT_Q)?;
-    head.page_lsn = page_lsn;
-    let dec = evaluate_struct_head_drain(
-        &root,
-        &head,
-        BlockNo::new(head_blk),
-        limit as usize,
-        oldest_reader_epoch,
-        replayed_lsn,
-        root_lsn,
-        drain_tail,
-        f24_ext_write_allowed,
-        format_version,
-        meta_format_minor,
-        meta_compat_flags,
-    );
-    let fill_fence = |dst: &mut CRsStructDrainEval, f: Option<SiftFsmStructFence>| {
-        if let Some(fence) = f {
-            dst.has_fence = true;
-            dst.fence_epoch = fence.epoch;
-            dst.fence_lsn = fence.lsn;
-        }
-    };
-    *dst = CRsStructDrainEval::default();
-    match dec {
-        StructQueueDrainDecision::Empty => dst.kind = 0,
-        StructQueueDrainDecision::BlockedByReader { through, .. } => {
-            dst.kind = 1;
-            dst.through = through;
-        }
-        StructQueueDrainDecision::BlockedByReplay {
-            fence,
-            freshly_fenced,
-            ..
-        } => {
-            dst.kind = 2;
-            dst.freshly_fenced = freshly_fenced;
-            fill_fence(dst, Some(fence));
-        }
-        StructQueueDrainDecision::NeedHeadCapBit51 {
-            through,
-            freshly_fenced,
-        } => {
-            dst.kind = 3;
-            dst.through = through;
-            dst.freshly_fenced = freshly_fenced;
-            if freshly_fenced {
-                let mut sim = root;
-                let _ = record_replay_fence(&mut sim, &head, root_lsn, page_lsn, replayed_lsn);
-                fill_fence(dst, Some(sim.fence));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let root_buf = page_ref(root_page, "sift_rs_fsm_eval_struct_head_drain")?;
+        let head_buf = page_ref(head_page, "sift_rs_fsm_eval_struct_head_drain")?;
+        let Some(dst) = out.as_mut() else {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_rs_fsm_eval_struct_head_drain: out must not be null".to_owned(),
+            });
+        };
+        let root = FsmRootPage::decode(root_buf)?;
+        let mut head = FsmListPage::decode(head_buf, SIFT_FSM_CLASS_STRUCT_Q)?;
+        head.page_lsn = page_lsn;
+        let dec = evaluate_struct_head_drain(
+            &root,
+            &head,
+            BlockNo::new(head_blk),
+            limit as usize,
+            oldest_reader_epoch,
+            replayed_lsn,
+            root_lsn,
+            drain_tail,
+            f24_ext_write_allowed,
+            format_version,
+            meta_format_minor,
+            meta_compat_flags,
+        );
+        let fill_fence = |dst: &mut CRsStructDrainEval, f: Option<SiftFsmStructFence>| {
+            if let Some(fence) = f {
+                dst.has_fence = true;
+                dst.fence_epoch = fence.epoch;
+                dst.fence_lsn = fence.lsn;
+            }
+        };
+        *dst = CRsStructDrainEval::default();
+        match dec {
+            StructQueueDrainDecision::Empty => dst.kind = 0,
+            StructQueueDrainDecision::BlockedByReader { through, .. } => {
+                dst.kind = 1;
+                dst.through = through;
+            }
+            StructQueueDrainDecision::BlockedByReplay {
+                fence,
+                freshly_fenced,
+                ..
+            } => {
+                dst.kind = 2;
+                dst.freshly_fenced = freshly_fenced;
+                fill_fence(dst, Some(fence));
+            }
+            StructQueueDrainDecision::NeedHeadCapBit51 {
+                through,
+                freshly_fenced,
+            } => {
+                dst.kind = 3;
+                dst.through = through;
+                dst.freshly_fenced = freshly_fenced;
+                if freshly_fenced {
+                    let mut sim = root;
+                    let _ = record_replay_fence(&mut sim, &head, root_lsn, page_lsn, replayed_lsn);
+                    fill_fence(dst, Some(sim.fence));
+                }
+            }
+            StructQueueDrainDecision::Drain {
+                through,
+                freshly_fenced,
+                fence,
+                ..
+            } => {
+                dst.kind = 4;
+                dst.through = through;
+                dst.freshly_fenced = freshly_fenced;
+                fill_fence(dst, fence);
             }
         }
-        StructQueueDrainDecision::Drain {
-            through,
-            freshly_fenced,
-            fence,
-            ..
-        } => {
-            dst.kind = 4;
-            dst.through = through;
-            dst.freshly_fenced = freshly_fenced;
-            fill_fence(dst, fence);
-        }
+        Ok(())
     }
-    Ok(())
 }

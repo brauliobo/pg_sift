@@ -131,46 +131,45 @@ pub(crate) unsafe fn map_cube_time_grain(
     cd: &CSiftPreaggCubeDesc,
     schema: *const CSiftColSchema,
 ) -> u8 {
-    let mut finest = 0u8;
-    for d in 0..(cd.ndims as usize) {
-        let kind = cd.dim_kind[d];
-        let g = if kind == 4 {
-            3
-        } else if kind == SIFT_PDIM_INT64 && !schema.is_null() {
-            // SAFETY: `schema` checked non-null.
-            let sr = unsafe { &*schema };
-            if c_int::from(cd.dim_leaf[d]) < sr.ncols {
-                // SAFETY: `dim_leaf[d] < ncols`.
-                let ct = unsafe {
-                    (*sr.cols.cast::<SiftColDef>().add(cd.dim_leaf[d] as usize)).col_type
-                };
-                if ct == SIFT_COLT_DATE {
-                    5
-                } else if ct == SIFT_COLT_TIMESTAMP || ct == SIFT_COLT_TIMESTAMPTZ {
-                    8
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut finest = 0u8;
+        for d in 0..(cd.ndims as usize) {
+            let kind = cd.dim_kind[d];
+            let g = if kind == 4 {
+                3
+            } else if kind == SIFT_PDIM_INT64 && !schema.is_null() {
+                let sr = &*schema;
+                if c_int::from(cd.dim_leaf[d]) < sr.ncols {
+                    let ct = (*sr.cols.cast::<SiftColDef>().add(cd.dim_leaf[d] as usize)).col_type;
+                    if ct == SIFT_COLT_DATE {
+                        5
+                    } else if ct == SIFT_COLT_TIMESTAMP || ct == SIFT_COLT_TIMESTAMPTZ {
+                        8
+                    } else {
+                        0
+                    }
                 } else {
                     0
                 }
             } else {
-                0
+                match crate::common::preagg_trunc_stride(kind) {
+                    SIFT_DATEBIN_YEAR => 1,
+                    SIFT_DATEBIN_QUARTER => 2,
+                    SIFT_DATEBIN_MONTH => 3,
+                    SIFT_DATEBIN_WEEK => 4,
+                    SIFT_DATEBIN_DAY => 5,
+                    SIFT_DATEBIN_HOUR => 6,
+                    SIFT_DATEBIN_MINUTE => 7,
+                    _ => 0,
+                }
+            };
+            if g > finest {
+                finest = g;
             }
-        } else {
-            match crate::common::preagg_trunc_stride(kind) {
-                SIFT_DATEBIN_YEAR => 1,
-                SIFT_DATEBIN_QUARTER => 2,
-                SIFT_DATEBIN_MONTH => 3,
-                SIFT_DATEBIN_WEEK => 4,
-                SIFT_DATEBIN_DAY => 5,
-                SIFT_DATEBIN_HOUR => 6,
-                SIFT_DATEBIN_MINUTE => 7,
-                _ => 0,
-            }
-        };
-        if g > finest {
-            finest = g;
         }
+        finest
     }
-    finest
 }
 
 /// Pure Rust equivalent of `sift_agg_map_preagg_spec_ok`.
@@ -200,9 +199,7 @@ pub(crate) unsafe fn map_preagg_spec_ok_rs(
         if !sift_pg_map_elem_cells_ok_f2(spec, eev, &mut dims, err) || err_failed(err) {
             return false;
         }
-        if !dims_out.is_null() {
-            *dims_out = dims;
-        }
+        sift_pg_base::guard::write_opt(dims_out, dims);
         true
     }
 }
@@ -276,7 +273,7 @@ unsafe fn schema_zone_const_col_ok(schema: *const CSiftColSchema, leaf: c_int) -
     }
 }
 
-unsafe fn cube_has_day_or_month_dim(
+fn cube_has_day_or_month_dim(
     cd: &CSiftPreaggCubeDesc,
     schema: &CSiftColSchema,
     leaf: c_int,
@@ -334,9 +331,7 @@ unsafe fn cube_req_leaf_ok(
             return true;
         }
         if !is_str && schema_zone_const_col_ok(schema, leaf) {
-            if !direct_out.is_null() {
-                *direct_out = false;
-            }
+            sift_pg_base::guard::write_opt(direct_out, false);
             return true;
         }
         false
@@ -395,9 +390,7 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
     let mut direct = true;
     // SAFETY: optional pointers checked before deref.
     unsafe {
-        if !dim_direct_out.is_null() {
-            *dim_direct_out = true;
-        }
+        sift_pg_base::guard::write_opt(dim_direct_out, true);
         if spec.is_null() || schema.is_null() || cd.is_null() {
             return true;
         }
@@ -534,9 +527,7 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
                 }
             }
         }
-        if !dim_direct_out.is_null() {
-            *dim_direct_out = direct;
-        }
+        sift_pg_base::guard::write_opt(dim_direct_out, direct);
         true
     }
 }
@@ -730,11 +721,7 @@ pub(super) unsafe fn plan_cube_ast_ok_rs(
     }
 }
 
-pub(super) unsafe fn plan_cube_score_rs(
-    c: &PlanAstCtx,
-    k: usize,
-    cd: &CSiftPreaggCubeDesc,
-) -> (u8, f64) {
+pub(super) fn plan_cube_score_rs(c: &PlanAstCtx, k: usize, cd: &CSiftPreaggCubeDesc) -> (u8, f64) {
     // SAFETY: `c.schema` and `c.cube_stats` valid when non-null.
     unsafe {
         let grain = map_cube_time_grain(cd, c.schema);

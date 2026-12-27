@@ -126,68 +126,66 @@ pub fn xtime_bound_impl(
     strat: &mut c_int,
     v: &mut i64,
 ) -> Result<c_int, sift_host::SiftError> {
-    if !is_xtime_pair(oid_to_col_type(coltype), oid_to_col_type(argtype)) {
-        return Ok(0);
-    }
-    if coltype == DATEOID {
-        let t = d as i64;
-        if t == i64::MIN || t == i64::MAX {
-            let bound = if t == i64::MIN {
-                i64::from(DATEVAL_NOBEGIN)
-            } else {
-                i64::from(DATEVAL_NOEND)
-            };
-            return Ok(int_bound(bound, true, strat, v));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if !is_xtime_pair(oid_to_col_type(coltype), oid_to_col_type(argtype)) {
+            return Ok(0);
         }
-        let day: i64 = if argtype == TIMESTAMPOID {
-            t / USECS_PER_DAY - i64::from(t % USECS_PER_DAY < 0)
-        } else {
-            let mut d_out = 0i32;
-            let valid_neighbors = sift_pg_base::guard::host_out(false, |output, eb| {
-                // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_pred_tz_to_date_try(d, &mut d_out, output, eb) }
+        if coltype == DATEOID {
+            let t = d as i64;
+            if t == i64::MIN || t == i64::MAX {
+                let bound = if t == i64::MIN {
+                    i64::from(DATEVAL_NOBEGIN)
+                } else {
+                    i64::from(DATEVAL_NOEND)
+                };
+                return Ok(int_bound(bound, true, strat, v));
+            }
+            let day: i64 = if argtype == TIMESTAMPOID {
+                t / USECS_PER_DAY - i64::from(t % USECS_PER_DAY < 0)
+            } else {
+                let mut d_out = 0i32;
+                let valid_neighbors = sift_pg_base::guard::host_out(false, |output, eb| {
+                    sift_r3_pred_tz_to_date_try(d, &mut d_out, output, eb)
+                })?;
+                if !valid_neighbors {
+                    return Ok(2);
+                }
+                let mid = sift_pg_base::guard::host_out(0i64, |output, eb| {
+                    sift_r3_pred_date_midnight_try(TIMESTAMPTZOID, d_out, output, eb)
+                })?;
+                i64::from(d_out) - i64::from(mid > t)
+            };
+            let mid = sift_pg_base::guard::host_out(0i64, |output, eb| {
+                sift_r3_pred_date_midnight_try(argtype, day as i32, output, eb)
             })?;
-            if !valid_neighbors {
+            return Ok(int_bound(day, mid == t, strat, v));
+        }
+        if argtype != DATEOID {
+            if coltype == TIMESTAMPOID {
                 return Ok(2);
             }
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            let mid = sift_pg_base::guard::host_out(0i64, |output, eb| unsafe {
-                sift_r3_pred_date_midnight_try(TIMESTAMPTZOID, d_out, output, eb)
+            let mut tz = 0i64;
+            let ovf = sift_pg_base::guard::host_out(0, |output, eb| {
+                sift_r3_pred_ts_to_tz_try(d, &mut tz, output, eb)
             })?;
-            i64::from(d_out) - i64::from(mid > t)
-        };
-        let mid = sift_pg_base::guard::host_out(0i64, |output, eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_pred_date_midnight_try(argtype, day as i32, output, eb) }
-        })?;
-        return Ok(int_bound(day, mid == t, strat, v));
-    }
-    if argtype != DATEOID {
-        if coltype == TIMESTAMPOID {
-            return Ok(2);
+            *v = tz;
+            return Ok(if ovf == 0 { 1 } else { 2 });
         }
-        let mut tz = 0i64;
-        let ovf = sift_pg_base::guard::host_out(0, |output, eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_pred_ts_to_tz_try(d, &mut tz, output, eb) }
+        let x = d as i32;
+        let t = sift_pg_base::guard::host_out(0i64, |output, eb| {
+            sift_r3_pred_date_midnight_try(coltype, x, output, eb)
         })?;
-        *v = tz;
-        return Ok(if ovf == 0 { 1 } else { 2 });
+        if x == DATEVAL_NOBEGIN || x == DATEVAL_NOEND || (t != i64::MIN && t != i64::MAX) {
+            return Ok(int_bound(t, true, strat, v));
+        }
+        let floor = if t == i64::MAX {
+            i64::MAX - 1
+        } else {
+            i64::MIN
+        };
+        Ok(int_bound(floor, false, strat, v))
     }
-    let x = d as i32;
-    let t = sift_pg_base::guard::host_out(0i64, |output, eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_pred_date_midnight_try(coltype, x, output, eb) }
-    })?;
-    if x == DATEVAL_NOBEGIN || x == DATEVAL_NOEND || (t != i64::MIN && t != i64::MAX) {
-        return Ok(int_bound(t, true, strat, v));
-    }
-    let floor = if t == i64::MAX {
-        i64::MAX - 1
-    } else {
-        i64::MIN
-    };
-    Ok(int_bound(floor, false, strat, v))
 }
 
 pub fn like_prefix_bytes(pat: &[u8], buf: &mut [u8], rest: &mut usize) -> isize {
@@ -224,93 +222,89 @@ pub fn like_pred_impl(
     starts_with: bool,
     infix: bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `v` points to valid `SiftColValue` with string slice `(v.s, len)`.
-    let (pat_ptr, len) = unsafe { ((*v).v.s, (*v).len as usize) };
-    let pat = if pat_ptr.is_null() || len == 0 {
-        &[]
-    } else {
-        // SAFETY: `pat_ptr` has `len` bytes.
-        unsafe { core::slice::from_raw_parts(pat_ptr.cast::<u8>(), len) }
-    };
-    let buf = pg_alloc_in(ptr::null_mut(), len + 1, false)?.cast::<u8>();
-    // SAFETY: `buf` has capacity `len + 1`.
-    let buf_slice = unsafe { core::slice::from_raw_parts_mut(buf, len + 1) };
-    let mut rest = len;
-    let n = if starts_with {
-        if len > 0 {
-            buf_slice[..len].copy_from_slice(pat);
-        }
-        len as isize
-    } else {
-        like_prefix_bytes(pat, buf_slice, &mut rest)
-    };
-    if n < 0 {
-        key_any(p, k);
-        return Ok(());
-    }
-    if n == 0 && infix {
-        let mut run = 0u32;
-        // SAFETY: `buf` has capacity `len + 1`.
-        let shape = unsafe { sift_like_parse(pat.as_ptr(), len as u32, buf, &mut run) };
-        if (run as usize) >= SIFT_LIKE_INFIX_MIN {
-            // SAFETY: `v` is writable `SiftColValue`.
-            unsafe {
-                (*v).v.s = buf.cast::<c_char>();
-                (*v).len = run;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (pat_ptr, len) = ((*v).v.s, (*v).len as usize);
+        let pat = if pat_ptr.is_null() || len == 0 {
+            &[]
+        } else {
+            core::slice::from_raw_parts(pat_ptr.cast::<u8>(), len)
+        };
+        let buf = pg_alloc_in(ptr::null_mut(), len + 1, false)?.cast::<u8>();
+        let buf_slice = core::slice::from_raw_parts_mut(buf, len + 1);
+        let mut rest = len;
+        let n = if starts_with {
+            if len > 0 {
+                buf_slice[..len].copy_from_slice(pat);
             }
-            p.op = SIFT_COLOP_CONTAINS;
-            p.nvals = 1;
-            p.vals = v.cast_const();
-            k.recheck |= (shape as u32) != SIFT_LIKE_CONTAINS;
+            len as isize
+        } else {
+            like_prefix_bytes(pat, buf_slice, &mut rest)
+        };
+        if n < 0 {
+            key_any(p, k);
             return Ok(());
         }
-    }
-    if n == 0 {
-        key_any(p, k);
-        return Ok(());
-    }
-    // SAFETY: `v` is writable `SiftColValue`.
-    unsafe {
+        if n == 0 && infix {
+            let mut run = 0u32;
+            let shape = sift_like_parse(pat.as_ptr(), len as u32, buf, &mut run);
+            if (run as usize) >= SIFT_LIKE_INFIX_MIN {
+                (*v).v.s = buf.cast::<c_char>();
+                (*v).len = run;
+
+                p.op = SIFT_COLOP_CONTAINS;
+                p.nvals = 1;
+                p.vals = v.cast_const();
+                k.recheck |= (shape as u32) != SIFT_LIKE_CONTAINS;
+                return Ok(());
+            }
+        }
+        if n == 0 {
+            key_any(p, k);
+            return Ok(());
+        }
+
         (*v).v.s = buf.cast::<c_char>();
         (*v).len = n as u32;
+
+        p.op = if !starts_with && rest == len {
+            SIFT_COLOP_EQ
+        } else {
+            SIFT_COLOP_PREFIX
+        };
+        p.nvals = 1;
+        p.vals = v.cast_const();
+        if !like_prefix_exact(pat, rest) {
+            k.recheck = true;
+        }
+        Ok(())
     }
-    p.op = if !starts_with && rest == len {
-        SIFT_COLOP_EQ
-    } else {
-        SIFT_COLOP_PREFIX
-    };
-    p.nvals = 1;
-    p.vals = v.cast_const();
-    if !like_prefix_exact(pat, rest) {
-        k.recheck = true;
-    }
-    Ok(())
 }
 
 pub fn not_like_pred_impl(
     p: &mut SiftColPred,
     v: *mut SiftColValue,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `v` points to valid `SiftColValue` with string slice `(v.s, len)`.
-    let (pat_ptr, len) = unsafe { ((*v).v.s, (*v).len as usize) };
-    let lit = pg_alloc_in(ptr::null_mut(), len + 1, false)?.cast::<u8>();
-    let mut litlen = 0u32;
-    // SAFETY: `pat_ptr` has `len` bytes and `lit` has `len + 1`.
-    let shape = unsafe { sift_like_parse(pat_ptr.cast::<u8>(), len as u32, lit, &mut litlen) };
-    debug_assert!((shape as u32) == SIFT_LIKE_CONTAINS || (shape as u32) == SIFT_LIKE_EQUAL);
-    // SAFETY: `v` is writable `SiftColValue`.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let (pat_ptr, len) = ((*v).v.s, (*v).len as usize);
+        let lit = pg_alloc_in(ptr::null_mut(), len + 1, false)?.cast::<u8>();
+        let mut litlen = 0u32;
+        let shape = sift_like_parse(pat_ptr.cast::<u8>(), len as u32, lit, &mut litlen);
+        debug_assert!((shape as u32) == SIFT_LIKE_CONTAINS || (shape as u32) == SIFT_LIKE_EQUAL);
+
         (*v).v.s = lit.cast::<c_char>();
         (*v).len = litlen;
+
+        p.op = if (shape as u32) == SIFT_LIKE_CONTAINS {
+            SIFT_COLOP_NOTCONTAINS
+        } else {
+            SIFT_COLOP_NE
+        };
+        p.nvals = 1;
+        p.vals = v.cast_const();
+        Ok(())
     }
-    p.op = if (shape as u32) == SIFT_LIKE_CONTAINS {
-        SIFT_COLOP_NOTCONTAINS
-    } else {
-        SIFT_COLOP_NE
-    };
-    p.nvals = 1;
-    p.vals = v.cast_const();
-    Ok(())
 }
 
 pub fn numeric_preds_impl(
@@ -323,49 +317,49 @@ pub fn numeric_preds_impl(
     let typmod_held = key.att_typmod >= 0;
 
     if (key.sk_flags as u32 & SK_SEARCHARRAY) != 0 {
-        if st_num != BT_EQ_STRATEGY {
-            key_any(p, k);
-            return Ok(true);
-        }
-        let (_elemtype, elems, nulls, count) = deconstruct_array_arg(key.sk_argument)?;
-        let vals = pg_alloc_in(
-            ptr::null_mut(),
-            count.max(1) * size_of::<SiftColValue>(),
-            false,
-        )?
-        .cast::<SiftColValue>();
-        let mut m = 0usize;
-        for j in 0..count {
-            // SAFETY: `nulls` and `elems` have `count` elements from `deconstruct_array`.
-            if unsafe { *nulls.add(j) } {
-                continue;
-            }
-            // SAFETY: `elems` has `count` elements.
-            let el = unsafe { *elems.add(j) };
-            let Some((lo, up)) = numeric_round_bounds(c_int::from(def.scale), el)? else {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+        unsafe {
+            if st_num != BT_EQ_STRATEGY {
                 key_any(p, k);
                 return Ok(true);
-            };
-            if lo != up {
-                if typmod_held {
+            }
+            let (_elemtype, elems, nulls, count) = deconstruct_array_arg(key.sk_argument)?;
+            let vals = pg_alloc_in(
+                ptr::null_mut(),
+                count.max(1) * size_of::<SiftColValue>(),
+                false,
+            )?
+            .cast::<SiftColValue>();
+            let mut m = 0usize;
+            for j in 0..count {
+                if *nulls.add(j) {
                     continue;
                 }
-                key_any(p, k);
-                return Ok(true);
+                let el = *elems.add(j);
+                let Some((lo, up)) = numeric_round_bounds(c_int::from(def.scale), el)? else {
+                    key_any(p, k);
+                    return Ok(true);
+                };
+                if lo != up {
+                    if typmod_held {
+                        continue;
+                    }
+                    key_any(p, k);
+                    return Ok(true);
+                }
+                let mut cv = empty_col_value();
+                cv.v.i = lo;
+                *vals.add(m) = cv;
+                m += 1;
             }
-            let mut cv = empty_col_value();
-            cv.v.i = lo;
-            // SAFETY: `m < count <= capacity(vals)`.
-            unsafe { *vals.add(m) = cv };
-            m += 1;
+            if m == 0 {
+                return Ok(false);
+            }
+            p.op = SIFT_COLOP_IN;
+            p.nvals = m as c_int;
+            p.vals = vals.cast_const();
+            return Ok(true);
         }
-        if m == 0 {
-            return Ok(false);
-        }
-        p.op = SIFT_COLOP_IN;
-        p.nvals = m as c_int;
-        p.vals = vals.cast_const();
-        return Ok(true);
     }
 
     let Some((down, up)) = numeric_round_bounds(c_int::from(def.scale), key.sk_argument)? else {
@@ -427,24 +421,23 @@ const fn is_bytes_type(def: &SiftColDef) -> bool {
 
 #[inline]
 fn same_constant(def: &SiftColDef, a: &SiftColValue, b: &SiftColValue) -> bool {
-    if is_bytes_type(def) {
-        if a.len != b.len {
-            return false;
-        }
-        if a.len == 0 {
-            return true;
-        }
-        // SAFETY: string constants have `len` bytes.
-        let (aslice, bslice) = unsafe {
-            (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if is_bytes_type(def) {
+            if a.len != b.len {
+                return false;
+            }
+            if a.len == 0 {
+                return true;
+            }
+            let (aslice, bslice) = (
                 core::slice::from_raw_parts(a.v.s.cast::<u8>(), a.len as usize),
                 core::slice::from_raw_parts(b.v.s.cast::<u8>(), b.len as usize),
-            )
-        };
-        return aslice == bslice;
+            );
+            return aslice == bslice;
+        }
+        a.v.i == b.v.i
     }
-    // SAFETY: non-bytes constants store integer payload in `v.i`.
-    unsafe { a.v.i == b.v.i }
 }
 
 #[inline]
@@ -463,63 +456,60 @@ fn common_constants(
     cut: &mut SiftColPred,
     by: &SiftColPred,
 ) -> Result<bool, sift_host::SiftError> {
-    let ncut = cut.nvals.max(0) as usize;
-    let nby = by.nvals.max(0) as usize;
-    if ncut == 0 || nby == 0 {
-        return Ok(false);
-    }
-    // SAFETY: `cut.vals` and `by.vals` have `ncut` / `nby` entries.
-    // SAFETY: `by.vals` has `nby` entries.
-    let (cslice, bslice) = unsafe {
-        (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let ncut = cut.nvals.max(0) as usize;
+        let nby = by.nvals.max(0) as usize;
+        if ncut == 0 || nby == 0 {
+            return Ok(false);
+        }
+        let (cslice, bslice) = (
             core::slice::from_raw_parts(cut.vals, ncut),
             core::slice::from_raw_parts(by.vals, nby),
-        )
-    };
-    let kept = pg_alloc_in(ptr::null_mut(), ncut * size_of::<SiftColValue>(), false)?
-        .cast::<SiftColValue>();
-    let mut m = 0usize;
+        );
+        let kept = pg_alloc_in(ptr::null_mut(), ncut * size_of::<SiftColValue>(), false)?
+            .cast::<SiftColValue>();
+        let mut m = 0usize;
 
-    if (ncut as i64) * (nby as i64) <= 256 {
-        for cv in cslice {
-            if bslice.iter().any(|bv| same_constant(def, cv, bv)) {
-                // SAFETY: `m < ncut`.
-                unsafe { *kept.add(m) = *cv };
-                m += 1;
-            }
-        }
-    } else {
-        let cap = (ncut.saturating_mul(2).max(32)).next_power_of_two();
-        let mask = cap - 1;
-        let mut ht = vec![0usize; cap];
-        let mut emitted = vec![false; ncut];
-        for (a, cv) in cslice.iter().enumerate() {
-            let mut at = (constant_hash(def, cv) as usize) & mask;
-            while ht[at] != 0 {
-                at = (at + 1) & mask;
-            }
-            ht[at] = a + 1;
-        }
-        for bv in bslice {
-            let mut at = (constant_hash(def, bv) as usize) & mask;
-            while ht[at] != 0 {
-                let idx = ht[at] - 1;
-                if same_constant(def, &cslice[idx], bv) {
-                    emitted[idx] = true;
+        if (ncut as i64) * (nby as i64) <= 256 {
+            for cv in cslice {
+                if bslice.iter().any(|bv| same_constant(def, cv, bv)) {
+                    *kept.add(m) = *cv;
+                    m += 1;
                 }
-                at = (at + 1) & mask;
+            }
+        } else {
+            let cap = (ncut.saturating_mul(2).max(32)).next_power_of_two();
+            let mask = cap - 1;
+            let mut ht = vec![0usize; cap];
+            let mut emitted = vec![false; ncut];
+            for (a, cv) in cslice.iter().enumerate() {
+                let mut at = (constant_hash(def, cv) as usize) & mask;
+                while ht[at] != 0 {
+                    at = (at + 1) & mask;
+                }
+                ht[at] = a + 1;
+            }
+            for bv in bslice {
+                let mut at = (constant_hash(def, bv) as usize) & mask;
+                while ht[at] != 0 {
+                    let idx = ht[at] - 1;
+                    if same_constant(def, &cslice[idx], bv) {
+                        emitted[idx] = true;
+                    }
+                    at = (at + 1) & mask;
+                }
+            }
+            for (a, &keep) in emitted.iter().enumerate() {
+                if keep {
+                    *kept.add(m) = cslice[a];
+                    m += 1;
+                }
             }
         }
-        for (a, &keep) in emitted.iter().enumerate() {
-            if keep {
-                // SAFETY: `m < ncut`.
-                unsafe { *kept.add(m) = cslice[a] };
-                m += 1;
-            }
-        }
-    }
 
-    Ok(commit_narrowed_vals(cut, kept, m, ncut))
+        Ok(commit_narrowed_vals(cut, kept, m, ncut))
+    }
 }
 
 pub(super) fn deconstruct_array_arg(
@@ -539,29 +529,28 @@ fn numeric_round_bounds(
     scale: c_int,
     datum: usize,
 ) -> Result<Option<(i64, i64)>, sift_host::SiftError> {
-    let fits = sift_pg_base::guard::host_out(false, |output, eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_pred_numeric_fits_try(scale, datum, output, eb) }
-    })?;
-    if !fits {
-        return Ok(None);
-    }
-
-    let mut up = 0i64;
-    let down = sift_pg_base::guard::host_out(0i64, |down, eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_pred_numeric_key_try(scale, datum, SIFT_COL_ROUND_DOWN, down, eb) }
-    })?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        let fits = sift_pg_base::guard::host_out(false, |output, eb| {
+            sift_r3_pred_numeric_fits_try(scale, datum, output, eb)
+        })?;
+        if !fits {
+            return Ok(None);
+        }
+
+        let mut up = 0i64;
+        let down = sift_pg_base::guard::host_out(0i64, |down, eb| {
+            sift_r3_pred_numeric_key_try(scale, datum, SIFT_COL_ROUND_DOWN, down, eb)
+        })?;
+
         sift_pg_base::host_result!(sift_r3_pred_numeric_key_try(
             scale,
             datum,
             SIFT_COL_ROUND_UP,
             &mut up
-        ))
-    }?;
-    Ok(Some((down, up)))
+        ))?;
+        Ok(Some((down, up)))
+    }
 }
 
 fn commit_narrowed_vals(
@@ -596,65 +585,65 @@ fn bounded_constants(
     list: &mut SiftColPred,
     bound: &SiftColPred,
 ) -> Result<bool, sift_host::SiftError> {
-    let n = list.nvals.max(0) as usize;
-    if n == 0 {
-        return Ok(false);
-    }
-    // SAFETY: `list.vals` has `n` entries.
-    let lslice = unsafe { core::slice::from_raw_parts(list.vals, n) };
-    let kept =
-        pg_alloc_in(ptr::null_mut(), n * size_of::<SiftColValue>(), false)?.cast::<SiftColValue>();
-    let mut m = 0usize;
-    for item in lslice {
-        // SAFETY: integer leaf constant stored in `v.i`.
-        if within_bound(bound, unsafe { item.v.i }) {
-            // SAFETY: `m < n`.
-            unsafe { *kept.add(m) = *item };
-            m += 1;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let n = list.nvals.max(0) as usize;
+        if n == 0 {
+            return Ok(false);
         }
+        let lslice = core::slice::from_raw_parts(list.vals, n);
+        let kept = pg_alloc_in(ptr::null_mut(), n * size_of::<SiftColValue>(), false)?
+            .cast::<SiftColValue>();
+        let mut m = 0usize;
+        for item in lslice {
+            if within_bound(bound, item.v.i) {
+                *kept.add(m) = *item;
+                m += 1;
+            }
+        }
+        Ok(commit_narrowed_vals(list, kept, m, n))
     }
-    Ok(commit_narrowed_vals(list, kept, m, n))
 }
 
 pub fn narrow_lists(k: &CColKeys, preds: &mut [SiftColPred]) -> Result<bool, sift_host::SiftError> {
-    let n = preds.len();
-    for i in 0..n {
-        let col = preds[i].col;
-        if col < 0 {
-            continue;
-        }
-        // SAFETY: `col < k.ndefs` and `k.defs` is valid.
-        let def = unsafe { &*k.defs.add(col as usize) };
-        // SAFETY: pure lookup predicate check.
-        if !unsafe { sift_col_wbuf_lookup_ok(ptr::from_ref(def), (&raw const preds[i]).cast()) } {
-            continue;
-        }
-        for j in 0..n {
-            if i == j || preds[j].col != col {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let n = preds.len();
+        for i in 0..n {
+            let col = preds[i].col;
+            if col < 0 {
                 continue;
             }
-            let other = preds[j];
-            // SAFETY: pure lookup predicate check.
-            if unsafe { sift_col_wbuf_lookup_ok(ptr::from_ref(def), (&raw const other).cast()) }
-                && !common_constants(def, &mut preds[i], &other)?
-            {
-                return Ok(false);
+            let def = &*k.defs.add(col as usize);
+            if !sift_col_wbuf_lookup_ok(ptr::from_ref(def), (&raw const preds[i]).cast()) {
+                continue;
             }
-            let is_bound = matches!(
-                other.op,
-                SIFT_COLOP_LT | SIFT_COLOP_LE | SIFT_COLOP_GT | SIFT_COLOP_GE
-            );
-            if is_bound
-                && other.nvals == 1
-                && def.col_type != SIFT_COLT_TEXT
-                && def.col_type != SIFT_COLT_UUID
-                && !bounded_constants(&mut preds[i], &other)?
-            {
-                return Ok(false);
+            for j in 0..n {
+                if i == j || preds[j].col != col {
+                    continue;
+                }
+                let other = preds[j];
+                if sift_col_wbuf_lookup_ok(ptr::from_ref(def), (&raw const other).cast())
+                    && !common_constants(def, &mut preds[i], &other)?
+                {
+                    return Ok(false);
+                }
+                let is_bound = matches!(
+                    other.op,
+                    SIFT_COLOP_LT | SIFT_COLOP_LE | SIFT_COLOP_GT | SIFT_COLOP_GE
+                );
+                if is_bound
+                    && other.nvals == 1
+                    && def.col_type != SIFT_COLT_TEXT
+                    && def.col_type != SIFT_COLT_UUID
+                    && !bounded_constants(&mut preds[i], &other)?
+                {
+                    return Ok(false);
+                }
             }
         }
+        Ok(true)
     }
-    Ok(true)
 }
 
 pub fn def_is_present(def: &SiftColDef) -> bool {

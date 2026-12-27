@@ -26,7 +26,7 @@ fn sbdocs_start(e: &CSBDocs, page: usize) -> u32 {
     e.slots.base[page / 64] + u32::from(e.slots.start[page])
 }
 
-unsafe fn sbdocs_layout(dm: &CDocMap, bits: usize, slots: &mut CSBDocSlots) -> u32 {
+fn sbdocs_layout(dm: &CDocMap, bits: usize, slots: &mut CSBDocSlots) -> u32 {
     let mut start = 0u32;
     let shift = bits.trailing_zeros();
     // SAFETY: `dm.ix` is valid.
@@ -46,7 +46,7 @@ unsafe fn sbdocs_layout(dm: &CDocMap, bits: usize, slots: &mut CSBDocSlots) -> u
 }
 
 #[inline]
-unsafe fn sbdocs_slot_dl(e: &CSBDocs, slot: usize) -> u16 {
+fn sbdocs_slot_dl(e: &CSBDocs, slot: usize) -> u16 {
     // SAFETY: `e.dl` holds `total * bits / 8` bytes.
     unsafe {
         match e.bits {
@@ -232,8 +232,7 @@ pub(super) unsafe fn sbdocs_raw_rs(
     if off >= 0 && (off as u32) < sbdocs_start(e, page + 1) - sbdocs_start(e, page) {
         let sl = sbdocs_start(e, page) + (off as u32);
         *slot_out = sl;
-        // SAFETY: `sl` is within `e.dl`.
-        dl = unsafe { sbdocs_slot_dl(e, sl as usize) };
+        dl = sbdocs_slot_dl(e, sl as usize);
     }
     if dl == 0 {
         // SAFETY: `dc.seg` is valid.

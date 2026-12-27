@@ -76,76 +76,75 @@ pub unsafe extern "C" fn sift_rs_colb_compact_pick(
     pick_out: *mut c_int,
     level_out: *mut c_int,
 ) -> c_int {
-    let nsegs_u = nsegs.max(0) as usize;
-    if nsegs_u < 2 || segs.is_null() || lvl.is_null() {
-        return 0;
-    }
-    // SAFETY: `segs` and `lvl` have `nsegs_u` valid elements.
-    // SAFETY: `lvl` has `nsegs_u` elements.
-    let (seg_s, lvl_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nsegs_u = nsegs.max(0) as usize;
+        if nsegs_u < 2 || segs.is_null() || lvl.is_null() {
+            return 0;
+        }
+        let (seg_s, lvl_s) = (
             core::slice::from_raw_parts(segs, nsegs_u),
             core::slice::from_raw_parts(lvl, nsegs_u),
-        )
-    };
-    let fan = ((maxruns - 1) / 4).clamp(2, 32) as usize;
+        );
+        let fan = ((maxruns - 1) / 4).clamp(2, 32) as usize;
 
-    let mut count = [0usize; 16];
-    for &l in lvl_s {
-        count[usize::from(l.min(15))] += 1;
-    }
-    let mut level: i32 = -1;
-    for (l, &c) in count.iter().enumerate() {
-        if c >= fan {
-            level = l as i32;
-            break;
+        let mut count = [0usize; 16];
+        for &l in lvl_s {
+            count[usize::from(l.min(15))] += 1;
         }
-    }
-
-    let mut pick = [0i32; 32];
-    let mut n = 0usize;
-    if level >= 0 {
-        let mut bytes: u64 = 0;
-        let max_take = fan.min(count[level as usize]);
-        let limit = (2 * budget) as u64;
-        for i in 0..nsegs_u {
-            if n >= max_take {
+        let mut level: i32 = -1;
+        for (l, &c) in count.iter().enumerate() {
+            if c >= fan {
+                level = l as i32;
                 break;
             }
-            if i32::from(lvl_s[i]) == level {
-                if n >= 2 && 4 * bytes.saturating_add(seg_s[i].bytes) > limit {
+        }
+
+        let mut pick = [0i32; 32];
+        let mut n = 0usize;
+        if level >= 0 {
+            let mut bytes: u64 = 0;
+            let max_take = fan.min(count[level as usize]);
+            let limit = (2 * budget) as u64;
+            for i in 0..nsegs_u {
+                if n >= max_take {
                     break;
                 }
-                bytes = bytes.saturating_add(seg_s[i].bytes);
-                pick[n] = i as i32;
-                n += 1;
-            }
-        }
-    } else {
-        for k in 0..2 {
-            let mut low: i32 = -1;
-            for i in 0..nsegs_u {
-                if (k == 0 || i as i32 != pick[0]) && (low < 0 || lvl_s[i] < lvl_s[low as usize]) {
-                    low = i as i32;
+                if i32::from(lvl_s[i]) == level {
+                    if n >= 2 && 4 * bytes.saturating_add(seg_s[i].bytes) > limit {
+                        break;
+                    }
+                    bytes = bytes.saturating_add(seg_s[i].bytes);
+                    pick[n] = i as i32;
+                    n += 1;
                 }
             }
-            pick[n] = low;
-            n += 1;
+        } else {
+            for k in 0..2 {
+                let mut low: i32 = -1;
+                for i in 0..nsegs_u {
+                    if (k == 0 || i as i32 != pick[0])
+                        && (low < 0 || lvl_s[i] < lvl_s[low as usize])
+                    {
+                        low = i as i32;
+                    }
+                }
+                pick[n] = low;
+                n += 1;
+            }
+            level = i32::from(lvl_s[pick[0] as usize].max(lvl_s[pick[1] as usize]));
+            if pick[0] > pick[1] {
+                pick.swap(0, 1);
+            }
         }
-        level = i32::from(lvl_s[pick[0] as usize].max(lvl_s[pick[1] as usize]));
-        if pick[0] > pick[1] {
-            pick.swap(0, 1);
-        }
-    }
 
-    // SAFETY: `pick_out` has space for 32 ints and `level_out` is non-null.
-    unsafe {
         for (i, &val) in pick.iter().enumerate().take(n) {
             *pick_out.add(i) = val;
         }
         *level_out = level;
+
+        n as c_int
     }
-    n as c_int
 }
 
 /// Pure-Rust open-unit victim selector (largest open unit by bytes).

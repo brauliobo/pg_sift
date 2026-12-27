@@ -260,12 +260,8 @@ pub unsafe fn write_opt_pair(val: Option<(i64, i64)>, lo_out: *mut i64, hi_out: 
     };
     // SAFETY: out pointers are nullable or writable.
     unsafe {
-        if !lo_out.is_null() {
-            *lo_out = lo;
-        }
-        if !hi_out.is_null() {
-            *hi_out = hi;
-        }
+        sift_pg_base::guard::write_opt(lo_out, lo);
+        sift_pg_base::guard::write_opt(hi_out, hi);
     }
     true
 }

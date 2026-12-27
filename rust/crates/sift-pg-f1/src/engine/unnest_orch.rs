@@ -91,49 +91,45 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_apply_tests(
     flag_data: *const *mut i64,
     flag_valid: *const *mut u64,
 ) {
-    let words = n.div_ceil(64);
-    let count = ntests.max(0) as usize;
-    // SAFETY: test metadata has one entry per test.
-    let (needs, nullables, yes_arr, known_arr, flag_needed) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let words = n.div_ceil(64);
+        let count = ntests.max(0) as usize;
+        let (needs, nullables, yes_arr, known_arr, flag_needed) = (
             opt_slice(needs, count),
             opt_slice(nullables, count),
             opt_slice(yes_arr, count),
             opt_slice(known_arr, count),
             opt_slice(flag_needed, count),
-        )
-    };
-    for (k, &need) in needs.iter().enumerate() {
-        let nullable = nullables[k];
-        let yes = yes_arr[k];
-        let known = known_arr[k];
-        unsafe { sift_rs_eng_unnest_apply_need(need, nullable, words, held, yes, known, mask) };
-        if !flag_needed[k] {
-            continue;
-        }
-        let (fd, fv) = unsafe { (*flag_data.add(k), *flag_valid.add(k)) };
-        // SAFETY: materialized flags have n data slots and one validity word per 64 rows.
-        let (data, valid, yes, held) = unsafe {
-            (
+        );
+        for (k, &need) in needs.iter().enumerate() {
+            let nullable = nullables[k];
+            let yes = yes_arr[k];
+            let known = known_arr[k];
+            sift_rs_eng_unnest_apply_need(need, nullable, words, held, yes, known, mask);
+            if !flag_needed[k] {
+                continue;
+            }
+            let (fd, fv) = (*flag_data.add(k), *flag_valid.add(k));
+            let (data, valid, yes, held) = (
                 opt_slice_mut(fd, n as usize),
                 opt_slice_mut(fv, words as usize),
                 opt_slice(yes, words as usize),
                 opt_slice(held, words as usize),
-            )
-        };
-        for (chunk, &bits) in data.chunks_mut(64).zip(yes) {
-            for (bit, value) in chunk.iter_mut().enumerate() {
-                *value = ((bits >> bit) & 1) as i64;
+            );
+            for (chunk, &bits) in data.chunks_mut(64).zip(yes) {
+                for (bit, value) in chunk.iter_mut().enumerate() {
+                    *value = ((bits >> bit) & 1) as i64;
+                }
             }
-        }
-        if nullable {
-            // SAFETY: nullable tests supply a known mask of the same length.
-            let known = unsafe { opt_slice(known, words as usize) };
-            for ((dst, &h), &k) in valid.iter_mut().zip(held).zip(known) {
-                *dst = h & k;
+            if nullable {
+                let known = opt_slice(known, words as usize);
+                for ((dst, &h), &k) in valid.iter_mut().zip(held).zip(known) {
+                    *dst = h & k;
+                }
+            } else {
+                valid.copy_from_slice(held);
             }
-        } else {
-            valid.copy_from_slice(held);
         }
     }
 }
@@ -489,104 +485,84 @@ pub unsafe extern "C" fn sift_rs_eng_un_cube_run_tuples(
     emit_cb: unsafe extern "C" fn(ctx: *mut c_void, n: u32),
     ctx: *mut c_void,
 ) {
-    let rr = unsafe { &*r };
-    let nel_u = nel.max(0) as usize;
-    let naggs_u = naggs.max(0) as usize;
-    let zero_valid = || {
-        for &vp in unsafe { opt_slice(ev_valid, nel_u) } {
-            // SAFETY: each validity map has vec_words writable words.
-            unsafe { opt_slice_mut(vp, vec_words) }.fill(0);
-        }
-    };
-    zero_valid();
-    let mut n = 0u32;
-    for t in 0..rr.ntuples {
-        let tu = t as usize;
-        let cnt = unsafe { *rr.count.add(tu) };
-        if cnt == 0 {
-            continue;
-        }
-        for e in 0..nel_u {
-            if ((dims_mask >> e) & 1) == 0 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rr = &*r;
+        let nel_u = nel.max(0) as usize;
+        let naggs_u = naggs.max(0) as usize;
+        let zero_valid = || {
+            for &vp in opt_slice(ev_valid, nel_u) {
+                opt_slice_mut(vp, vec_words).fill(0);
+            }
+        };
+        zero_valid();
+        let mut n = 0u32;
+        for t in 0..rr.ntuples {
+            let tu = t as usize;
+            let cnt = *rr.count.add(tu);
+            if cnt == 0 {
                 continue;
             }
-            let d = unsafe { *cdim.add(e) } as usize;
-            if !rr.isnull[d].is_null() && unsafe { *rr.isnull[d].add(tu) } != 0 {
-                continue;
-            }
-            let k = unsafe { *rr.key[d].add(tu) };
-            if !rr.dict[d].is_null() {
-                unsafe { strview_cb(ctx, e as c_int, n, rr.dict[d].cast(), k as u32) };
-            } else {
-                let dp = unsafe { (*ev_data.add(e)).cast::<i64>() };
-                unsafe { *dp.add(n as usize) = k };
-            }
-            let vp = unsafe { *ev_valid.add(e) };
-            unsafe { *vp.add((n >> 6) as usize) |= 1u64 << (n & 63) };
-        }
-        for j in 0..naggs_u {
-            let kind = unsafe { *agg_kind.add(j) } as u32;
-            let (m, flt) = unsafe { (*meas.add(j), *agg_is_f64.add(j)) };
-            let out = unsafe { acc.add((n as usize) * naggs_u + j) };
-            unsafe { *out = AggAccC::default() };
-            if m == UN_ROWS_ONLY {
-                unsafe { (*out).n = i64::from(cnt) };
-            } else if m < UN_ROWS_ONLY {
-                let dd = (-2 - m) as usize;
-                let is_n = !rr.isnull[dd].is_null() && unsafe { *rr.isnull[dd].add(tu) } != 0;
-                unsafe { (*out).n = if is_n { 0 } else { i64::from(cnt) } };
-            } else {
-                let mu = m as usize;
-                let nn = i64::from(unsafe { *rr.nn[mu].add(tu) });
-                if kind == SAGG_COUNT {
-                    unsafe { (*out).n = nn };
-                } else if kind == SAGG_MIN || kind == SAGG_MAX {
-                    let imin = if flt {
-                        0
-                    } else {
-                        unsafe { *rr.min[mu].add(tu) }
-                    };
-                    let imax = if flt {
-                        0
-                    } else {
-                        unsafe { *rr.max[mu].add(tu) }
-                    };
-                    let fmin = if flt {
-                        unsafe { *rr.minf[mu].add(tu) }
-                    } else {
-                        0.0
-                    };
-                    let fmax = if flt {
-                        unsafe { *rr.maxf[mu].add(tu) }
-                    } else {
-                        0.0
-                    };
-                    extreme_acc(flt, kind == SAGG_MIN, nn, imin, imax, fmin, fmax, unsafe {
-                        &mut *out
-                    });
+            for e in 0..nel_u {
+                if ((dims_mask >> e) & 1) == 0 {
+                    continue;
+                }
+                let d = (*cdim.add(e)) as usize;
+                if !rr.isnull[d].is_null() && *rr.isnull[d].add(tu) != 0 {
+                    continue;
+                }
+                let k = *rr.key[d].add(tu);
+                if !rr.dict[d].is_null() {
+                    strview_cb(ctx, e as c_int, n, rr.dict[d].cast(), k as u32);
                 } else {
-                    let isum = if flt {
-                        0
+                    let dp = (*ev_data.add(e)).cast::<i64>();
+                    *dp.add(n as usize) = k;
+                }
+                let vp = *ev_valid.add(e);
+                *vp.add((n >> 6) as usize) |= 1u64 << (n & 63);
+            }
+            for j in 0..naggs_u {
+                let kind = (*agg_kind.add(j)) as u32;
+                let (m, flt) = (*meas.add(j), *agg_is_f64.add(j));
+                let out = acc.add((n as usize) * naggs_u + j);
+                *out = AggAccC::default();
+                if m == UN_ROWS_ONLY {
+                    (*out).n = i64::from(cnt);
+                } else if m < UN_ROWS_ONLY {
+                    let dd = (-2 - m) as usize;
+                    let is_n = !rr.isnull[dd].is_null() && *rr.isnull[dd].add(tu) != 0;
+                    (*out).n = if is_n { 0 } else { i64::from(cnt) };
+                } else {
+                    let mu = m as usize;
+                    let nn = i64::from(*rr.nn[mu].add(tu));
+                    if kind == SAGG_COUNT {
+                        (*out).n = nn;
+                    } else if kind == SAGG_MIN || kind == SAGG_MAX {
+                        let imin = if flt { 0 } else { *rr.min[mu].add(tu) };
+                        let imax = if flt { 0 } else { *rr.max[mu].add(tu) };
+                        let fmin = if flt { *rr.minf[mu].add(tu) } else { 0.0 };
+                        let fmax = if flt { *rr.maxf[mu].add(tu) } else { 0.0 };
+                        extreme_acc(flt, kind == SAGG_MIN, nn, imin, imax, fmin, fmax, &mut *out);
                     } else {
-                        unsafe { *rr.sum[mu].cast::<i128>().add(tu) }
-                    };
-                    let fsum = if flt {
-                        unsafe { *rr.sumf[mu].add(tu) }
-                    } else {
-                        0.0
-                    };
-                    unsafe { sift_f1_sum_acc(flt, nn, isum, fsum, out) };
+                        let isum = if flt {
+                            0
+                        } else {
+                            *rr.sum[mu].cast::<i128>().add(tu)
+                        };
+                        let fsum = if flt { *rr.sumf[mu].add(tu) } else { 0.0 };
+                        sift_f1_sum_acc(flt, nn, isum, fsum, out);
+                    }
                 }
             }
+            n += 1;
+            if n == vec_len {
+                emit_cb(ctx, n);
+                zero_valid();
+                n = 0;
+            }
         }
-        n += 1;
-        if n == vec_len {
-            unsafe { emit_cb(ctx, n) };
-            zero_valid();
-            n = 0;
+        if n > 0 {
+            emit_cb(ctx, n);
         }
-    }
-    if n > 0 {
-        unsafe { emit_cb(ctx, n) };
     }
 }

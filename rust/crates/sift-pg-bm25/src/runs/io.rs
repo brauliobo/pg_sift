@@ -51,8 +51,7 @@ pub(crate) const fn batch_pos_limit(budget: usize) -> usize {
 pub fn sift_merge_fanin(budget: usize) -> c_int {
     let mut available = budget / 2;
     let mut reader = size_of::<CRunReader>() + BLCKSZ;
-    // SAFETY: pure feature/knob query helpers.
-    unsafe {
+    {
         if pg_lz4_supported() {
             let bound = pg_lz4_bound(IO_BUF as c_int).max(0) as usize;
             available -= available.min(bound);
@@ -297,12 +296,12 @@ pub(super) unsafe fn io_refill_rs(io: &mut CRunIO, err: *mut SiftErrBuf) -> Resu
 
 #[inline]
 pub(super) unsafe fn io_byte_rs(io: &mut CRunIO, err: *mut SiftErrBuf) -> Result<u8, SiftStatus> {
-    if io.pos == io.len {
-        // SAFETY: forwarded to refill.
-        return unsafe { io_refill_rs(io, err) };
-    }
-    // SAFETY: `io.pos < io.len <= io.cap`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if io.pos == io.len {
+            return io_refill_rs(io, err);
+        }
+
         let b = *io.buf.add(io.pos as usize);
         io.pos += 1;
         Ok(b)

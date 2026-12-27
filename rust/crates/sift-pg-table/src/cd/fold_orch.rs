@@ -199,12 +199,8 @@ unsafe fn trail_finish(
                 &mut rs_why,
             )
         });
-        if !ent.is_null() {
-            sift_host_free(ent);
-        }
-        if !dir_blks.is_null() {
-            sift_host_free(dir_blks);
-        }
+        sift_pg_base::guard::free_opt(ent);
+        sift_pg_base::guard::free_opt(dir_blks);
         if !rs_why.is_null() {
             sift_pg_cd_corrupt_why(rel, rs_why, pid);
         }
@@ -434,11 +430,11 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
 }
 
 unsafe extern "C" fn fold_state_drop(ptr: *mut c_void) {
-    if !ptr.is_null() {
-        // SAFETY: allocated via `Box::into_raw` in `sift_tbl_cd_fo_open`.
-        let mut f = unsafe { Box::from_raw(ptr.cast::<FoldState>()) };
-        // SAFETY: cleans up any still-open trail handles on memory context reset.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !ptr.is_null() {
+            let mut f = Box::from_raw(ptr.cast::<FoldState>());
+
             trail_free(&mut f.trail);
             trail_free(&mut f.pre);
         }
@@ -480,7 +476,7 @@ fn fo_active_trail(f: &mut FoldState) -> *mut Trail {
 }
 
 #[inline]
-unsafe fn fo_pos_and_trail(f: &mut FoldState, pg: u64) -> (*mut Trail, c_int, c_int) {
+fn fo_pos_and_trail(f: &mut FoldState, pg: u64) -> (*mut Trail, c_int, c_int) {
     // SAFETY: reads active trail and binary-searches `f.gens`.
     unsafe {
         let t = fo_active_trail(f);
@@ -492,7 +488,7 @@ unsafe fn fo_pos_and_trail(f: &mut FoldState, pg: u64) -> (*mut Trail, c_int, c_
 
 /// # Safety
 /// `f` must be a valid `FoldState`.
-unsafe fn fo_gran_map(f: &mut FoldState, pg: u64, gid: u32, tids_only: bool) -> *const c_void {
+fn fo_gran_map(f: &mut FoldState, pg: u64, gid: u32, tids_only: bool) -> *const c_void {
     // SAFETY: reads active trail and queries fold index for `(pg, gid)`.
     unsafe {
         let (t, np, pos) = fo_pos_and_trail(f, pg);
@@ -548,9 +544,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_gran_state(
             if !co.is_null() {
                 *co = ptr::null_mut();
             }
-            if !nc.is_null() {
-                *nc = 0;
-            }
+            sift_pg_base::guard::write_opt(nc, 0);
             return false;
         }
         let pos = f.gens.partition_point(|&x| x < pg) as c_int;
@@ -711,9 +705,7 @@ pub unsafe fn fo_carry_plan(
                 pg_result(f.rel, || {
                     sift_rs_fold_store_leaf_apply(plan.want, id, pl.cast(), npl, &mut leaf_dup)
                 });
-                if !pl.is_null() {
-                    sift_host_free(pl);
-                }
+                sift_pg_base::guard::free_opt(pl);
                 if twice || leaf_dup {
                     return false;
                 }

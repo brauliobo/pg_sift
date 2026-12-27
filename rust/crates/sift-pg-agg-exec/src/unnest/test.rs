@@ -116,35 +116,34 @@ pub unsafe fn sift_rs_un_elem_eval_chunks(
     step_cb: EvalStepCb,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if lo >= hi || keep.is_null() {
-        return SiftStatus::Ok;
-    }
-    let total_words = (hi as usize).div_ceil(64);
-    // SAFETY: `active` (when non-null) and `keep` cover `total_words` u64s.
-    let (act_opt, keep_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if lo >= hi || keep.is_null() {
+            return SiftStatus::Ok;
+        }
+        let total_words = (hi as usize).div_ceil(64);
+        let (act_opt, keep_s) = (
             if active.is_null() {
                 None
             } else {
                 Some(slice::from_raw_parts(active, total_words))
             },
             slice::from_raw_parts_mut(keep, total_words),
-        )
-    };
+        );
 
-    let mut at = lo - (lo % 64);
-    while at < hi {
-        let mut chunk = [0u64; VEC_WORDS];
-        let (cnt, words) = init_chunk_mask(lo, hi, at, act_opt, &mut chunk);
-        for k in 0..nsteps {
-            // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C step evaluator.
-            crate::try_status!(unsafe { step_cb(cb_ctx, k, ev, at, cnt, chunk.as_mut_ptr(), err) });
+        let mut at = lo - (lo % 64);
+        while at < hi {
+            let mut chunk = [0u64; VEC_WORDS];
+            let (cnt, words) = init_chunk_mask(lo, hi, at, act_opt, &mut chunk);
+            for k in 0..nsteps {
+                crate::try_status!(step_cb(cb_ctx, k, ev, at, cnt, chunk.as_mut_ptr(), err));
+            }
+            let base_w = (at / 64) as usize;
+            keep_s[base_w..base_w + (words as usize)].copy_from_slice(&chunk[..words as usize]);
+            at = at.saturating_add(VEC_LEN as u32);
         }
-        let base_w = (at / 64) as usize;
-        keep_s[base_w..base_w + (words as usize)].copy_from_slice(&chunk[..words as usize]);
-        at = at.saturating_add(VEC_LEN as u32);
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Evaluates comparison `cmp` over `[lo, hi)` between element vec `e` and gathered `outer` vec.
@@ -306,99 +305,87 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
     dim_cb: EvalDimCb,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if buf_ptr.is_null() || x_ptr.is_null() {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: caller guarantees valid `RowTestsScratch`, `SiftAggExt`, and arrays.
-    let (buf, x) = unsafe { (&mut *buf_ptr.cast::<RowTestsScratch>(), &*x_ptr) };
-    let ntests = x.ntests.max(0) as usize;
-    let mut par_of: c_int = -1;
-
-    for k in 0..ntests {
-        if ((test_mask >> k) & 1) == 0 {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if buf_ptr.is_null() || x_ptr.is_null() {
+            return SiftStatus::Ok;
         }
-        let xt = &x.test[k];
-        // SAFETY: `streams_in` covers `xt.stream` and `st_in.lay` is valid.
-        let (st_in, src_lay) = unsafe {
-            let si = &*streams_in.add(xt.stream as usize);
-            (si, &*si.lay)
-        };
-        let np_plus1 = (src_lay.n_parents as usize) + 1;
-        let mut offsets = [0u32; VEC_LEN + 1];
-        // SAFETY: `src_lay.offsets` covers `n_parents + 1`.
-        let src_offs = unsafe { slice::from_raw_parts(src_lay.offsets, np_plus1) };
-        let (base, lo, hi) = rebase_offsets(src_offs, &mut offsets[..np_plus1]);
+        let (buf, x) = (&mut *buf_ptr.cast::<RowTestsScratch>(), &*x_ptr);
+        let ntests = x.ntests.max(0) as usize;
+        let mut par_of: c_int = -1;
 
-        let lay = CSiftArrayLayout {
-            n_parents: src_lay.n_parents,
-            n_elems: src_lay.n_elems,
-            block_elem_off: src_lay.block_elem_off,
-            lengths: src_lay.lengths,
-            offsets: offsets.as_ptr(),
-        };
-        // SAFETY: `yes` and `known` cover `ntests` entries of `[u64; VEC_WORDS]`.
-        let (yes_k, known_k) =
-            unsafe { ((*yes.add(k)).as_mut_ptr(), (*known.add(k)).as_mut_ptr()) };
-
-        if lo == hi {
-            // SAFETY: `lay`, `rows`, `st_in.doc_valid`, `yes_k`, `known_k` are valid.
-            unsafe {
-                sift_unnest_any(&lay, ptr::null(), rows, st_in.doc_valid, yes_k, known_k);
+        for k in 0..ntests {
+            if ((test_mask >> k) & 1) == 0 {
+                continue;
             }
-            continue;
-        }
-        buf.reserve(hi as usize);
-        let stream_elem = if xt.stream == 0 {
-            &x.elem
-        } else {
-            &x.streams[(xt.stream - 1) as usize]
-        };
-        let stream_ncols = stream_elem.ncols.max(0) as usize;
-        // SAFETY: zero-initialized `CSiftVec` array; all active entries are overwritten below.
-        let mut ev = unsafe {
-            [core::mem::MaybeUninit::<CSiftVec>::zeroed().assume_init(); SIFT_AGG_XELEM_COLS]
-        };
-        for (e, dst) in ev.iter_mut().enumerate().take(stream_ncols) {
-            // SAFETY: `st_in.ev` covers `stream_ncols`; `base` is within `v.data` and 64-aligned.
-            let v = unsafe {
-                let mut v = *st_in.ev.add(e);
-                if !v.data.is_null() {
-                    let w = sift_gather_width(v.r#type);
-                    v.data = v.data.byte_add((base as usize) * w);
-                }
-                if !v.valid.is_null() {
-                    v.valid = v.valid.add((base / 64) as usize);
-                }
-                v
+            let xt = &x.test[k];
+            let (st_in, src_lay) = {
+                let si = &*streams_in.add(xt.stream as usize);
+                (si, &*si.lay)
             };
-            *dst = v;
-        }
-        if (xt.ncmps > 0 || xt.dim >= 0) && par_of != xt.stream {
-            buf.fill_parents(&offsets[..np_plus1]);
-        }
-        if xt.ncmps > 0 || xt.dim >= 0 {
-            par_of = xt.stream;
-        }
-        let mut outer_cols = [ptr::null::<CSiftVec>(); SIFT_AGG_XCMPS];
-        for (c, dst) in outer_cols
-            .iter_mut()
-            .enumerate()
-            .take(xt.ncmps.max(0) as usize)
-        {
-            // SAFETY: `outer` covers `ntests * SIFT_AGG_XCMPS` and `col` covers `idx`.
-            *dst = unsafe {
-                let idx = *outer.add(k * SIFT_AGG_XCMPS + c);
-                col.add(idx as usize)
-            };
-        }
-        // SAFETY: `nparts` and `n_ors` cover `ntests`.
-        let (np_k, no_k) = unsafe { (*nparts.add(k), *n_ors.add(k)) };
+            let np_plus1 = (src_lay.n_parents as usize) + 1;
+            let mut offsets = [0u32; VEC_LEN + 1];
+            let src_offs = slice::from_raw_parts(src_lay.offsets, np_plus1);
+            let (base, lo, hi) = rebase_offsets(src_offs, &mut offsets[..np_plus1]);
 
-        for i in 0..np_k {
-            // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C part qual evaluator.
-            crate::try_status!(unsafe {
-                part_cb(
+            let lay = CSiftArrayLayout {
+                n_parents: src_lay.n_parents,
+                n_elems: src_lay.n_elems,
+                block_elem_off: src_lay.block_elem_off,
+                lengths: src_lay.lengths,
+                offsets: offsets.as_ptr(),
+            };
+            let (yes_k, known_k) = ((*yes.add(k)).as_mut_ptr(), (*known.add(k)).as_mut_ptr());
+
+            if lo == hi {
+                sift_unnest_any(&lay, ptr::null(), rows, st_in.doc_valid, yes_k, known_k);
+
+                continue;
+            }
+            buf.reserve(hi as usize);
+            let stream_elem = if xt.stream == 0 {
+                &x.elem
+            } else {
+                &x.streams[(xt.stream - 1) as usize]
+            };
+            let stream_ncols = stream_elem.ncols.max(0) as usize;
+            let mut ev =
+                [core::mem::MaybeUninit::<CSiftVec>::zeroed().assume_init(); SIFT_AGG_XELEM_COLS];
+            for (e, dst) in ev.iter_mut().enumerate().take(stream_ncols) {
+                let v = {
+                    let mut v = *st_in.ev.add(e);
+                    if !v.data.is_null() {
+                        let w = sift_gather_width(v.r#type);
+                        v.data = v.data.byte_add((base as usize) * w);
+                    }
+                    if !v.valid.is_null() {
+                        v.valid = v.valid.add((base / 64) as usize);
+                    }
+                    v
+                };
+                *dst = v;
+            }
+            if (xt.ncmps > 0 || xt.dim >= 0) && par_of != xt.stream {
+                buf.fill_parents(&offsets[..np_plus1]);
+            }
+            if xt.ncmps > 0 || xt.dim >= 0 {
+                par_of = xt.stream;
+            }
+            let mut outer_cols = [ptr::null::<CSiftVec>(); SIFT_AGG_XCMPS];
+            for (c, dst) in outer_cols
+                .iter_mut()
+                .enumerate()
+                .take(xt.ncmps.max(0) as usize)
+            {
+                *dst = {
+                    let idx = *outer.add(k * SIFT_AGG_XCMPS + c);
+                    col.add(idx as usize)
+                };
+            }
+            let (np_k, no_k) = (*nparts.add(k), *n_ors.add(k));
+
+            for i in 0..np_k {
+                crate::try_status!(part_cb(
                     cb_ctx,
                     k as c_int,
                     i,
@@ -407,11 +394,8 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
                     hi,
                     buf.keep.as_mut_ptr(),
                     err,
-                )
-            });
-            // SAFETY: evaluates comparisons and OR groups.
-            crate::try_status!(unsafe {
-                eval_keep_cmps(
+                ));
+                crate::try_status!(eval_keep_cmps(
                     buf,
                     x,
                     k as c_int,
@@ -424,12 +408,9 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
                     cb_ctx,
                     or_cb,
                     err,
-                )
-            });
-            if xt.dim >= 0 {
-                // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C dim residual evaluator.
-                crate::try_status!(unsafe {
-                    dim_cb(
+                ));
+                if xt.dim >= 0 {
+                    crate::try_status!(dim_cb(
                         cb_ctx,
                         k as c_int,
                         ev.as_ptr(),
@@ -440,17 +421,15 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
                         hi,
                         buf.keep.as_mut_ptr(),
                         err,
-                    )
-                });
-            }
-            let r_in = if i == 0 { rows } else { buf.prior.as_ptr() };
-            let kn_out = if i == 0 {
-                known_k
-            } else {
-                buf.scratch.as_mut_ptr()
-            };
-            // SAFETY: `lay`, `buf.keep`, `r_in`, `st_in.doc_valid`, `yes_k`, `kn_out` are valid.
-            unsafe {
+                    ));
+                }
+                let r_in = if i == 0 { rows } else { buf.prior.as_ptr() };
+                let kn_out = if i == 0 {
+                    known_k
+                } else {
+                    buf.scratch.as_mut_ptr()
+                };
+
                 sift_unnest_any(
                     &lay,
                     buf.keep.as_ptr(),
@@ -463,8 +442,8 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
                     .copy_from_slice(slice::from_raw_parts(yes_k, VEC_WORDS));
             }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Full Rust driver for `sift_agg_row_test_one` (`src/agg/unnest/test.c`).
@@ -494,41 +473,44 @@ pub unsafe fn sift_rs_un_row_test_one(
     late_err_idx_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *passed_out = false;
-    *late_err_idx_out = -1;
-    if buf_ptr.is_null() || x_ptr.is_null() {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: caller provides valid `RowTestsScratch` and `SiftAggExt`.
-    let (buf, x) = unsafe { (&mut *buf_ptr.cast::<RowTestsScratch>(), &*x_ptr) };
-    let xt = &x.test[k as usize];
-    buf.reserve(nel as usize);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *passed_out = false;
+        *late_err_idx_out = -1;
+        if buf_ptr.is_null() || x_ptr.is_null() {
+            return SiftStatus::Ok;
+        }
+        let (buf, x) = (&mut *buf_ptr.cast::<RowTestsScratch>(), &*x_ptr);
+        let xt = &x.test[k as usize];
+        buf.reserve(nel as usize);
 
-    let mut outer_cols = [ptr::null::<CSiftVec>(); SIFT_AGG_XCMPS];
-    for (c, dst) in outer_cols
-        .iter_mut()
-        .enumerate()
-        .take(xt.ncmps.max(0) as usize)
-    {
-        // SAFETY: `outer` covers `xt.ncmps`.
-        *dst = unsafe { outer.add(c) };
-    }
-    let late_flags: Option<Vec<bool>> = if late_ptrs.is_null() || nel == 0 {
-        None
-    } else {
-        // SAFETY: `late_ptrs` covers `nel` entries.
-        let s = unsafe { slice::from_raw_parts(late_ptrs, nel as usize) };
-        Some(s.iter().map(|p| !p.is_null()).collect())
-    };
+        let mut outer_cols = [ptr::null::<CSiftVec>(); SIFT_AGG_XCMPS];
+        for (c, dst) in outer_cols
+            .iter_mut()
+            .enumerate()
+            .take(xt.ncmps.max(0) as usize)
+        {
+            *dst = outer.add(c);
+        }
+        let late_flags: Option<Vec<bool>> = if late_ptrs.is_null() || nel == 0 {
+            None
+        } else {
+            let s = slice::from_raw_parts(late_ptrs, nel as usize);
+            Some(s.iter().map(|p| !p.is_null()).collect())
+        };
 
-    for i in 0..nparts_k {
-        // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C part qual evaluator.
-        crate::try_status!(unsafe {
-            part_cb(cb_ctx, k, i, ev, 0, nel, buf.keep.as_mut_ptr(), err)
-        });
-        // SAFETY: evaluates comparisons and OR groups.
-        crate::try_status!(unsafe {
-            eval_keep_cmps(
+        for i in 0..nparts_k {
+            crate::try_status!(part_cb(
+                cb_ctx,
+                k,
+                i,
+                ev,
+                0,
+                nel,
+                buf.keep.as_mut_ptr(),
+                err
+            ));
+            crate::try_status!(eval_keep_cmps(
                 buf,
                 x,
                 k,
@@ -541,12 +523,9 @@ pub unsafe fn sift_rs_un_row_test_one(
                 cb_ctx,
                 or_cb,
                 err,
-            )
-        });
-        if xt.dim >= 0 {
-            // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C dim residual evaluator.
-            crate::try_status!(unsafe {
-                dim_cb(
+            ));
+            if xt.dim >= 0 {
+                crate::try_status!(dim_cb(
                     cb_ctx,
                     k,
                     ev,
@@ -557,20 +536,20 @@ pub unsafe fn sift_rs_un_row_test_one(
                     nel,
                     buf.keep.as_mut_ptr(),
                     err,
-                )
-            });
-        }
-        match find_first_pass_or_late_err(&buf.keep, nel, late_flags.as_deref()) {
-            Ok(true) => {}
-            Ok(false) => return SiftStatus::Ok,
-            Err(e_idx) => {
-                *late_err_idx_out = e_idx as c_int;
-                return SiftStatus::Ok;
+                ));
+            }
+            match find_first_pass_or_late_err(&buf.keep, nel, late_flags.as_deref()) {
+                Ok(true) => {}
+                Ok(false) => return SiftStatus::Ok,
+                Err(e_idx) => {
+                    *late_err_idx_out = e_idx as c_int;
+                    return SiftStatus::Ok;
+                }
             }
         }
+        *passed_out = true;
+        SiftStatus::Ok
     }
-    *passed_out = true;
-    SiftStatus::Ok
 }
 
 /// Maps `(is_native, agg_class)` to `SiftVecType` (`dim_pay_vec_type` in `test_dim_exec.c`).
@@ -594,13 +573,13 @@ pub unsafe fn sift_rs_un_dim_filter_on(
     eval_cb: DimOnPredCb,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let words = (cnt as usize).div_ceil(64).min(VEC_WORDS);
-    if words == 0 || bs_mask.is_null() || matches.is_null() {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: caller provides `words` mask words, `cnt` match entries, and `dim_nrows` next chain.
-    let (bs_m, mat, next_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let words = (cnt as usize).div_ceil(64).min(VEC_WORDS);
+        if words == 0 || bs_mask.is_null() || matches.is_null() {
+            return SiftStatus::Ok;
+        }
+        let (bs_m, mat, next_s) = (
             slice::from_raw_parts(bs_mask, words),
             slice::from_raw_parts_mut(matches, cnt as usize),
             if dense || next_chain.is_null() {
@@ -608,46 +587,40 @@ pub unsafe fn sift_rs_un_dim_filter_on(
             } else {
                 slice::from_raw_parts(next_chain, dim_nrows as usize)
             },
-        )
-    };
-    let mut obs_mask = [0u64; VEC_WORDS];
-    let mut pending = build_matched_mask(bs_m, words, mat, &mut obs_mask);
-    let mut truthy = [false; VEC_LEN];
+        );
+        let mut obs_mask = [0u64; VEC_WORDS];
+        let mut pending = build_matched_mask(bs_m, words, mat, &mut obs_mask);
+        let mut truthy = [false; VEC_LEN];
 
-    while pending != 0 {
-        let mut isnull_ptr = ptr::null();
-        let mut vals_ptr = ptr::null();
-        // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C `eval_pred` callback.
-        crate::try_status!(unsafe {
-            eval_cb(
+        while pending != 0 {
+            let mut isnull_ptr = ptr::null();
+            let mut vals_ptr = ptr::null();
+            crate::try_status!(eval_cb(
                 cb_ctx,
                 obs_mask.as_ptr(),
                 &mut isnull_ptr,
                 &mut vals_ptr,
                 err,
-            )
-        });
-        // SAFETY: `isnull_ptr` and `vals_ptr` cover `cnt` PG Datum entries.
-        let (nul_s, val_s) = unsafe {
-            (
+            ));
+            let (nul_s, val_s) = (
                 slice::from_raw_parts(isnull_ptr, cnt as usize),
                 slice::from_raw_parts(vals_ptr, cnt as usize),
-            )
-        };
-        for r in 0..(cnt as usize) {
-            truthy[r] = val_s[r] != 0;
+            );
+            for r in 0..(cnt as usize) {
+                truthy[r] = val_s[r] != 0;
+            }
+            pending = advance_lookup_on_retry(
+                &mut obs_mask,
+                words,
+                nul_s,
+                &truthy[..cnt as usize],
+                mat,
+                dense,
+                next_s,
+            );
         }
-        pending = advance_lookup_on_retry(
-            &mut obs_mask,
-            words,
-            nul_s,
-            &truthy[..cnt as usize],
-            mat,
-            dense,
-            next_s,
-        );
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Applies evaluated PG residual predicate `(isnull, vals)` to `keep` (`sift_agg_dim_test_eval`).

@@ -95,7 +95,7 @@ pub fn sift_par_budget_chunks() -> u32 {
     sift_rs_par_budget_chunks(lim)
 }
 
-unsafe fn coord_reset_parts(c: &mut CSiftParCoord) -> Result<(), SiftError> {
+fn coord_reset_parts(c: &mut CSiftParCoord) -> Result<(), SiftError> {
     // SAFETY: `c` is a valid aligned `CSiftParCoord`.
     unsafe {
         c.next_part.store(0, Ordering::Relaxed);

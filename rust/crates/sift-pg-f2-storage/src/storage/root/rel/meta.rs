@@ -311,7 +311,7 @@ pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
         }
     });
     if should_unreg {
-        unsafe { sift_f2s3_meta_reg_seal_xact(true) };
+        sift_f2s3_meta_reg_seal_xact(true);
     }
 }
 
@@ -334,6 +334,6 @@ pub unsafe fn sift_f2_track_defer_seal(index: *mut HostRel, witness: u32, reinde
         }
     });
     if need_reg {
-        unsafe { sift_f2s3_meta_reg_seal_xact(false) };
+        sift_f2s3_meta_reg_seal_xact(false);
     }
 }

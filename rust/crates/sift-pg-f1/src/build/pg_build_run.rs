@@ -56,7 +56,7 @@ use crate::seg_write::types::{sift_colw_full, sift_colw_set_index_rows};
 use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_fill, sift_rs_colw_set_preagg};
 use crate::store::eng::sift_colk_run_rows;
 
-pub(super) unsafe fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftError> {
+pub(super) fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftError> {
     let arr: Vec<*mut SiftColBatchC> = core::mem::take(&mut b.held);
     let n = arr.len() as c_int;
     b.aim = if b.spill_aim > 0 {
@@ -64,7 +64,7 @@ pub(super) unsafe fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), 
     } else {
         unsafe { sift_colk_run_rows(b.index, arr.as_ptr().cast(), n) }
     };
-    b.w = unsafe { colb_writer_begin(b, b.budget)? };
+    b.w = colb_writer_begin(b, b.budget)?;
     let old = unsafe { mcxt_switch(b.wcxt) };
     let mut written = 0i32;
     let mut eb = SiftErrBuf::zeroed();
@@ -99,23 +99,23 @@ pub(super) unsafe fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), 
         mcxt_reset(b.heldcxt);
     }
     if !last {
-        unsafe { colb_make_room(b)? };
+        colb_make_room(b)?;
     }
     Ok(())
 }
 
 unsafe fn colb_scope_feed(b: &mut ColBuild, src: *const SiftColBatchC) -> Result<(), SiftError> {
-    for s in 0..b.scopes.len() {
-        let fk_leaf = unsafe { sift_scope_fill_fk_leaf(b.sfill, s as c_int) } as usize;
-        let mut members = ptr::null();
-        let mut eb = SiftErrBuf::zeroed();
-        let st1 =
-            unsafe { sift_rs_scope_fill_members(b.sfill, s as c_int, src, &mut members, &mut eb) };
-        check_host_st(st1, &eb)?;
-        let (nulls, nrows) = unsafe { ((*(*src).col.add(fk_leaf)).nulls, (*src).nrows) };
-        let mut n = 0u32;
-        let st2 = unsafe {
-            crate::guard::run_ffi(&mut eb, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        for s in 0..b.scopes.len() {
+            let fk_leaf = sift_scope_fill_fk_leaf(b.sfill, s as c_int) as usize;
+            let mut members = ptr::null();
+            let mut eb = SiftErrBuf::zeroed();
+            let st1 = sift_rs_scope_fill_members(b.sfill, s as c_int, src, &mut members, &mut eb);
+            check_host_st(st1, &eb)?;
+            let (nulls, nrows) = ((*(*src).col.add(fk_leaf)).nulls, (*src).nrows);
+            let mut n = 0u32;
+            let st2 = crate::guard::run_ffi(&mut eb, || {
                 sift_rs_scope_fill_expand(
                     b.sfill,
                     s as c_int,
@@ -127,20 +127,17 @@ unsafe fn colb_scope_feed(b: &mut ColBuild, src: *const SiftColBatchC) -> Result
                     &mut b.scap,
                     &mut n,
                 )
-            })
-        };
-        check_host_st(st2, &eb)?;
-        let sb = &mut *b.scopes[s];
-        unsafe {
+            });
+            check_host_st(st2, &eb)?;
+            let sb = &mut *b.scopes[s];
+
             (*sb.batch).keyed = true;
             (*sb.batch).unsorted = true;
-        }
-        let scols = unsafe {
-            sb.r.scope_cols
-                .add(s * crate::pagg::types::SIFT_COL_MAX_COLS)
-        };
-        for i in 0..n as usize {
-            unsafe {
+
+            let scols =
+                sb.r.scope_cols
+                    .add(s * crate::pagg::types::SIFT_COL_MAX_COLS);
+            for i in 0..n as usize {
                 pg::cbatch_add_scoped(
                     sb.batch.cast(),
                     src.cast_mut().cast(),
@@ -148,15 +145,15 @@ unsafe fn colb_scope_feed(b: &mut ColBuild, src: *const SiftColBatchC) -> Result
                     sb.scope_leaf,
                     *b.skey.add(i),
                     scols.cast_mut().cast(),
-                )
-            }?;
+                )?;
+            }
+            colb_flush_batch(sb)?;
         }
-        unsafe { colb_flush_batch(sb)? };
+        Ok(())
     }
-    Ok(())
 }
 
-pub(super) unsafe fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError> {
+pub(super) fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError> {
     if b.batch.is_null() || unsafe { (*b.batch).nrows } == 0 {
         return Ok(());
     }
@@ -183,10 +180,10 @@ pub(super) unsafe fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError>
                 true
             } else {
                 b.spill_tried = true;
-                !unsafe { colb_spill_start(b)? }
+                !colb_spill_start(b)?
             };
             if do_write {
-                unsafe { colb_write_run(b, false)? };
+                colb_write_run(b, false)?;
             }
         }
         b.batch = unsafe { sift_cbatch_create(b.heldcxt, b.r.schema) };
@@ -217,13 +214,13 @@ pub(super) unsafe fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError>
     }
     unsafe { sift_rs_colw_add(b.w, b.batch) }?;
     if unsafe { sift_colw_full(b.w) } {
-        unsafe { end_segment(b)? };
+        end_segment(b)?;
     }
     unsafe { sift_cbatch_reset(b.batch, 0) };
     Ok(())
 }
 
-unsafe fn flush_page(b: &mut ColBuild) -> Result<(), SiftError> {
+fn flush_page(b: &mut ColBuild) -> Result<(), SiftError> {
     if b.nrows == 0 {
         return Ok(());
     }
@@ -246,9 +243,9 @@ unsafe fn flush_page(b: &mut ColBuild) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub(super) unsafe fn colb_report_rows(b: &mut ColBuild) {
+pub(super) fn colb_report_rows(b: &mut ColBuild) {
     let delta = (b.indexed - b.reported) as i64;
-    unsafe { pg_progress_incr(F1_PROGRESS_TUPLES_DONE, delta) };
+    pg_progress_incr(F1_PROGRESS_TUPLES_DONE, delta);
     b.reported = b.indexed;
 }
 
@@ -263,7 +260,7 @@ pub(super) unsafe fn build_cb_impl(
     let t = unsafe { &*tid };
     let blk = ((u32::from(t.bi_hi)) << 16) | u32::from(t.bi_lo);
     if blk != b.page {
-        unsafe { flush_page(b)? };
+        flush_page(b)?;
         b.page = blk;
         b.pages_seen += 1;
     }
@@ -281,7 +278,7 @@ pub(super) unsafe fn build_cb_impl(
     }
     b.indexed += 1.0;
     if b.indexed - b.reported >= 1024.0 {
-        unsafe { colb_report_rows(b) };
+        colb_report_rows(b);
     }
     Ok(())
 }
@@ -481,37 +478,34 @@ pub(super) unsafe fn colb_begin(
     nslots: c_int,
     scopes: bool,
 ) -> Result<Box<ColBuild>, SiftError> {
-    let nscope = if scopes {
-        unsafe { col_rel_info(index, ptr::null_mut())?.nscope }
-    } else {
-        0
-    };
-    let eff_budget = if nscope > 0 {
-        budget / (1 + nscope as usize)
-    } else {
-        budget
-    };
-    let mut b = unsafe {
-        colb_alloc(
-            index, wt, eff_budget, segs, segcap, shared, nslots, -1, nscope,
-        )?
-    };
-    let rf = unsafe { pg::conn_fill_begin(index.cast(), b.cxt.cast(), b.share) }?;
-    b.fill = rf;
-    if nscope > 0 {
-        b.nscope = b.r.nscope;
-        b.metagen = true;
-        let mut eb = SiftErrBuf::zeroed();
-        let st = unsafe {
-            crate::guard::run_ffi(&mut eb, || {
-                sift_rs_scope_fill_begin(b.index, b.cxt, b.share, &mut b.sfill)
-            })
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nscope = if scopes {
+            col_rel_info(index, ptr::null_mut())?.nscope
+        } else {
+            0
         };
-        check_host_st(st, &eb)?;
-        b.fill = unsafe { sift_scope_fill_hook(b.sfill, b.fill, b.r.nconn).cast() };
-        for s in 0..b.nscope {
-            let mut sb = unsafe {
-                colb_alloc(
+        let eff_budget = if nscope > 0 {
+            budget / (1 + nscope as usize)
+        } else {
+            budget
+        };
+        let mut b = colb_alloc(
+            index, wt, eff_budget, segs, segcap, shared, nslots, -1, nscope,
+        )?;
+        let rf = pg::conn_fill_begin(index.cast(), b.cxt.cast(), b.share)?;
+        b.fill = rf;
+        if nscope > 0 {
+            b.nscope = b.r.nscope;
+            b.metagen = true;
+            let mut eb = SiftErrBuf::zeroed();
+            let st = crate::guard::run_ffi(&mut eb, || {
+                sift_rs_scope_fill_begin(b.index, b.cxt, b.share, &mut b.sfill)
+            });
+            check_host_st(st, &eb)?;
+            b.fill = sift_scope_fill_hook(b.sfill, b.fill, b.r.nconn).cast();
+            for s in 0..b.nscope {
+                let mut sb = colb_alloc(
                     b.index,
                     b.wt,
                     b.budget,
@@ -521,15 +515,15 @@ pub(super) unsafe fn colb_begin(
                     1,
                     s,
                     b.nscope,
-                )?
-            };
-            sb.fill = b.fill;
-            sb.share = b.total_rows * SCOPE_ROWS_FACTOR;
-            sb.entries = sb.share;
-            b.scopes.push(sb);
+                )?;
+                sb.fill = b.fill;
+                sb.share = b.total_rows * SCOPE_ROWS_FACTOR;
+                sb.entries = sb.share;
+                b.scopes.push(sb);
+            }
         }
+        Ok(b)
     }
-    Ok(b)
 }
 
 pub(super) unsafe fn colb_scan(
@@ -560,7 +554,7 @@ pub(super) unsafe fn colb_scan(
     })();
     unsafe { mcxt_switch(old) };
     let tuples = res?;
-    unsafe { colb_report_rows(b) };
+    colb_report_rows(b);
     Ok(tuples)
 }
 
@@ -592,27 +586,27 @@ pub(super) unsafe fn colb_scan_sb(
     })();
     unsafe { mcxt_switch(old) };
     let tuples = res?;
-    unsafe {
-        pg_progress_incr(PROGRESS_SCAN_BLOCKS_DONE, i64::from(cnt));
-        colb_report_rows(b);
-    }
+
+    pg_progress_incr(PROGRESS_SCAN_BLOCKS_DONE, i64::from(cnt));
+    colb_report_rows(b);
+
     Ok(tuples)
 }
 
-unsafe fn finish_runs(b: &mut ColBuild) -> Result<(), SiftError> {
+fn finish_runs(b: &mut ColBuild) -> Result<(), SiftError> {
     if !b.open.is_null() {
-        unsafe { colb_open_finish(b)? };
+        colb_open_finish(b)?;
     }
     if b.spill.is_some() {
-        unsafe { colb_spill_finish(b)? };
+        colb_spill_finish(b)?;
     }
     if !b.held.is_empty() {
-        unsafe { colb_write_run(b, true)? };
+        colb_write_run(b, true)?;
     }
-    unsafe { end_segment(b) }
+    end_segment(b)
 }
 
-pub(super) unsafe fn colb_end(b: &mut ColBuild) -> Result<c_int, SiftError> {
+pub(super) fn colb_end(b: &mut ColBuild) -> Result<c_int, SiftError> {
     unsafe {
         flush_page(b)?;
         colb_flush_batch(b)?;
@@ -646,7 +640,7 @@ pub(super) unsafe fn colb_end(b: &mut ColBuild) -> Result<c_int, SiftError> {
     Ok(b.nsegs)
 }
 
-pub(super) unsafe fn colb_free(mut b: Box<ColBuild>) {
+pub(super) fn colb_free(mut b: Box<ColBuild>) {
     for sb in b.scopes.drain(..) {
         unsafe { mcxt_delete(sb.cxt) };
     }
@@ -659,25 +653,24 @@ pub(super) unsafe fn serial_build(
     info: *mut sift_abi::PgIndexInfo,
     plan: *const BtPlan,
 ) -> Result<*mut c_void, SiftError> {
-    let cr = unsafe { col_rel_info(index, ptr::null_mut())? };
-    let key_cut = cr.key_cut || cr.nscope > 0;
-    if key_cut {
-        unsafe { sift_rs_colb_init_meta(index, false) }?;
-    }
-    let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
-    let is_conc = rii.0;
-    let wt = unsafe {
-        pg_wt_begin(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cr = col_rel_info(index, ptr::null_mut())?;
+        let key_cut = cr.key_cut || cr.nscope > 0;
+        if key_cut {
+            sift_rs_colb_init_meta(index, false)?;
+        }
+        let rii = pg::ii_broken_hot_chain(info, false, false);
+        let is_conc = rii.0;
+        let wt = pg_wt_begin(
             index,
             if key_cut {
                 SIFT_WRITE_SHARED
             } else {
                 SIFT_WRITE_BULK
             },
-        )?
-    };
-    let mut b = unsafe {
-        colb_begin(
+        )?;
+        let mut b = colb_begin(
             index,
             wt,
             sift_rs_colb_budget(1),
@@ -686,53 +679,47 @@ pub(super) unsafe fn serial_build(
             false,
             1,
             !is_conc,
-        )?
-    };
-    b.btree = if plan.is_null() {
-        0
-    } else {
-        unsafe { (*plan).btree }
-    };
-    let mut rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7);
-    unsafe { rsz.try_call()? };
-    let acc = unsafe { palloc_cur(rsz.u64s_4 as usize, true)? };
-    let mut rsl = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 3, p0: acc);
-    unsafe { rsl.try_call()? };
-    let mut mt = SiftMemTrackerC::default();
-    unsafe { pg_mem_init_sub(&mut mt, c"col_build", b.cxt, pg_mem_budget(1))? };
+        )?;
+        b.btree = if plan.is_null() { 0 } else { (*plan).btree };
+        let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
+        let acc = palloc_cur(rsz.u64s_4 as usize, true)?;
+        let _rsl = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 3, p0: acc).try_run()?;
+        let mut mt = SiftMemTrackerC::default();
+        pg_mem_init_sub(&mut mt, c"col_build", b.cxt, pg_mem_budget(1))?;
 
-    let env = unsafe { build_env_info() };
-    let run_res = (|| -> Result<(f64, c_int), SiftError> {
-        unsafe {
-            colb_scan_watch(acc.cast());
-            pg_build_heap_total(heap)?;
-            pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_SCAN);
-            pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_SCAN)?;
-            let heap_tuples = if env.journal_empty {
-                0.0
-            } else {
-                colb_scan(&mut b, heap, info)?
-            };
-            pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_WRITE);
-            pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_WRITE)?;
-            let nsegs = colb_end(&mut b)?;
-            pg_mem_assert_within(&mut mt)?;
-            Ok((heap_tuples, nsegs))
+        let env = build_env_info();
+        let run_res = (|| -> Result<(f64, c_int), SiftError> {
+            {
+                colb_scan_watch(acc.cast());
+                pg_build_heap_total(heap)?;
+                pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_SCAN);
+                pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_SCAN)?;
+                let heap_tuples = if env.journal_empty {
+                    0.0
+                } else {
+                    colb_scan(&mut b, heap, info)?
+                };
+                pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_WRITE);
+                pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_WRITE)?;
+                let nsegs = colb_end(&mut b)?;
+                pg_mem_assert_within(&mut mt)?;
+                Ok((heap_tuples, nsegs))
+            }
+        })();
+        colb_scan_watch(ptr::null_mut());
+        let (heap_tuples, nsegs) = run_res?;
+        colb_scan_report(index, acc.cast())?;
+        let index_tuples = b.indexed;
+        if !key_cut {
+            let hash = (*b.r.schema).hash;
+
+            pg::store_init_meta_ex(wt, hash)?;
         }
-    })();
-    unsafe { colb_scan_watch(ptr::null_mut()) };
-    let (heap_tuples, nsegs) = run_res?;
-    unsafe { colb_scan_report(index, acc.cast())? };
-    let index_tuples = b.indexed;
-    if !key_cut {
-        let hash = unsafe { (*b.r.schema).hash };
-
-        unsafe { pg::store_init_meta_ex(wt, hash) }?;
+        pg_wt_finish(wt)?;
+        let stamped = !is_conc && sift_col_track_on(index);
+        sift_rs_colb_publish(index, b.segs, nsegs, stamped)?;
+        colb_free(b);
+        let rres = pg::build_alloc(heap_tuples, index_tuples)?;
+        Ok(rres)
     }
-    unsafe { pg_wt_finish(wt)? };
-    let stamped = !is_conc && unsafe { sift_col_track_on(index) };
-    unsafe { sift_rs_colb_publish(index, b.segs, nsegs, stamped) }?;
-    unsafe { colb_free(b) };
-    let rres = unsafe { pg::build_alloc(heap_tuples, index_tuples) }?;
-    Ok(rres)
 }

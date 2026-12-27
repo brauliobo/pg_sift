@@ -67,34 +67,34 @@ pub unsafe extern "C" fn sift_rs_admit_take_bytes(
     limit: u64,
     count_denial: bool,
 ) -> bool {
-    if committed.is_null() || spills.is_null() || denials.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid DSM `pg_atomic_uint64` pointers.
-    let comm_a = unsafe { &*committed.cast::<AtomicU64>() };
-    // SAFETY: caller guarantees valid DSM `pg_atomic_uint64` pointers.
-    let spill_a = unsafe { &*spills.cast::<AtomicU64>() };
-    // SAFETY: caller guarantees valid DSM `pg_atomic_uint64` pointers.
-    let deny_a = unsafe { &*denials.cast::<AtomicU64>() };
-
-    let mut used = comm_a.load(Ordering::Acquire);
-    loop {
-        if bytes > limit || used > limit - bytes {
-            if count_denial {
-                deny_a.fetch_add(1, Ordering::Relaxed);
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if committed.is_null() || spills.is_null() || denials.is_null() {
             return false;
         }
-        let after = used + bytes;
-        match comm_a.compare_exchange_weak(used, after, Ordering::AcqRel, Ordering::Acquire) {
-            Ok(_) => {
-                let soft = (limit / 100).saturating_mul(ADMIT_SOFT_PCT);
-                if after >= soft {
-                    spill_a.fetch_add(1, Ordering::Relaxed);
+        let comm_a = &*committed.cast::<AtomicU64>();
+        let spill_a = &*spills.cast::<AtomicU64>();
+        let deny_a = &*denials.cast::<AtomicU64>();
+
+        let mut used = comm_a.load(Ordering::Acquire);
+        loop {
+            if bytes > limit || used > limit - bytes {
+                if count_denial {
+                    deny_a.fetch_add(1, Ordering::Relaxed);
                 }
-                return true;
+                return false;
             }
-            Err(actual) => used = actual,
+            let after = used + bytes;
+            match comm_a.compare_exchange_weak(used, after, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => {
+                    let soft = (limit / 100).saturating_mul(ADMIT_SOFT_PCT);
+                    if after >= soft {
+                        spill_a.fetch_add(1, Ordering::Relaxed);
+                    }
+                    return true;
+                }
+                Err(actual) => used = actual,
+            }
         }
     }
 }

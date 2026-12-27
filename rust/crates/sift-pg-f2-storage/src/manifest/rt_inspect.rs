@@ -333,9 +333,8 @@ pub unsafe extern "C" fn sift_f2_quarantine_info(
         else {
             return Ok(false);
         };
-        if !sqlerrcode.is_null() {
-            unsafe { *sqlerrcode = code };
-        }
+        // SAFETY: caller guarantees `sqlerrcode` is writable when non-null.
+        unsafe { sift_pg_base::guard::write_opt(sqlerrcode, code) };
         if reason_len > 0 && !reason.is_null() {
             let dst = unsafe { opt_slice_mut(reason.cast::<u8>(), reason_len) };
             if !dst.is_empty() {
@@ -356,97 +355,96 @@ pub unsafe extern "C" fn sift_rs_f2_preagg_bytes(secs: *const CSecDirEntry, nsec
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CInspectSpace) {
-    let rel_info = unsafe { &*r };
-    let rel = rel_info.rel;
-    pg_call_res(rel, || {
-        let sp = unsafe { &mut *s };
-        let derived = rel_info.am >= SIFT_API_PROJ && rel_info.am <= SIFT_API_SCOPE;
-        let _hg = if derived {
-            Some(InspectHorizonGuard::enter(rel)?)
-        } else {
-            None
-        };
-        let meta = col_meta_read(rel)?;
-        let st = inspect_free_inner(rel)?;
-        let rel_blks = sp.relation_blocks as u32;
-        sp.has_largest = true;
-        sp.reusable_blocks = st.reusable_blocks as i64;
-        sp.largest_free_extent = st.largest_extent as i64;
-        sp.struct_pending_blocks = st.struct_pending_blocks as i64;
-        let mut tail_blks = 0u64;
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rel_info = &*r;
+        let rel = rel_info.rel;
+        pg_call_res(rel, || {
+            let sp = &mut *s;
+            let derived = rel_info.am >= SIFT_API_PROJ && rel_info.am <= SIFT_API_SCOPE;
+            let _hg = if derived {
+                Some(InspectHorizonGuard::enter(rel)?)
+            } else {
+                None
+            };
+            let meta = col_meta_read(rel)?;
+            let st = inspect_free_inner(rel)?;
+            let rel_blks = sp.relation_blocks as u32;
+            sp.has_largest = true;
+            sp.reusable_blocks = st.reusable_blocks as i64;
+            sp.largest_free_extent = st.largest_extent as i64;
+            sp.struct_pending_blocks = st.struct_pending_blocks as i64;
+            let mut tail_blks = 0u64;
+
             sift_rs_fsm_tail_blocks_and_slab(
                 rel,
                 meta.high_water,
                 rel_blks,
                 ptr::null_mut(),
                 &mut tail_blks,
-            )
-        }?;
-        sp.tail_blocks = tail_blks as i64;
-        let mut eff_hw = meta.high_water;
-        if meta.high_water > rel_blks {
-            unsafe {
+            )?;
+            sp.tail_blocks = tail_blks as i64;
+            let mut eff_hw = meta.high_water;
+            if meta.high_water > rel_blks {
                 sift_pg_base::host_result!(sift_rs_fsm_effective_high_water(
                     rel,
                     meta.high_water,
                     rel_blks,
                     &mut eff_hw
-                ))
-            }?;
-        }
-        sp.high_water = i64::from(eff_hw);
-        let mut cow_dead = 0u64;
-        if derived {
-            let mut nparts = 0i32;
-            unsafe {
+                ))?;
+            }
+            sp.high_water = i64::from(eff_hw);
+            let mut cow_dead = 0u64;
+            if derived {
+                let mut nparts = 0i32;
+
                 sift_f2i_pg_derived_space_try(
                     rel,
                     &meta,
                     rel_info.am == SIFT_API_SCOPE,
                     &mut nparts,
                     &mut cow_dead,
-                )
-            }?;
-            sp.parts = nparts;
-        } else {
-            let cnt = inspect_partitions_with(rel, false, |_, _, _| Ok(true))?;
-            sp.parts = cnt.parts as i32;
-        }
-        let (fe, pb, fb, ub) = compute_space_f2_blocks(
-            st.reusable_blocks,
-            st.reusable_extents,
-            st.quarantine_blocks,
-            st.quarantine_extents,
-            st.struct_pending_blocks,
-            sp.high_water as u32,
-            rel_blks,
-            cow_dead,
-        );
-        sp.free_extents = fe;
-        sp.pending_blocks = pb;
-        sp.free_blocks = fb;
-        sp.used_blocks = ub;
-        drop(_hg);
-        sp.rows = meta.total_rows as i64;
-        sp.dead_rows = meta.total_dead as i64;
-        sp.bytes = meta.total_bytes as i64;
-        sp.last_shrink = meta.last_shrink_at;
-        let mut sb: c_int = 0;
-        unsafe { sift_rs_fsm_shrink_block(rel, meta.shrink_blocked, &mut sb) }?;
-        let mut sb_str = ptr::null();
-        let mut cursor = 0u64;
-        unsafe { sift_f2i_pg_space_extras(rel, sb as u16, &mut sb_str, &mut cursor) };
-        sp.shrink_blocked_by = sb_str;
-        if rel_info.am == SIFT_API_TABLE {
-            let used = meta.next_vblock.min(cursor);
-            sp.has_vblocks = true;
-            sp.vblocks_left = INSPECT_MAX_BLOCK as i64 - used.min(INSPECT_MAX_BLOCK) as i64;
-        }
-        let busy = unsafe { sift_f2_maintenance_busy(rel) };
-        unsafe { sift_f2i_pg_set_busy(s, busy) };
-        Ok(())
-    });
+                )?;
+                sp.parts = nparts;
+            } else {
+                let cnt = inspect_partitions_with(rel, false, |_, _, _| Ok(true))?;
+                sp.parts = cnt.parts as i32;
+            }
+            let (fe, pb, fb, ub) = compute_space_f2_blocks(
+                st.reusable_blocks,
+                st.reusable_extents,
+                st.quarantine_blocks,
+                st.quarantine_extents,
+                st.struct_pending_blocks,
+                sp.high_water as u32,
+                rel_blks,
+                cow_dead,
+            );
+            sp.free_extents = fe;
+            sp.pending_blocks = pb;
+            sp.free_blocks = fb;
+            sp.used_blocks = ub;
+            drop(_hg);
+            sp.rows = meta.total_rows as i64;
+            sp.dead_rows = meta.total_dead as i64;
+            sp.bytes = meta.total_bytes as i64;
+            sp.last_shrink = meta.last_shrink_at;
+            let mut sb: c_int = 0;
+            sift_rs_fsm_shrink_block(rel, meta.shrink_blocked, &mut sb)?;
+            let mut sb_str = ptr::null();
+            let mut cursor = 0u64;
+            sift_f2i_pg_space_extras(rel, sb as u16, &mut sb_str, &mut cursor);
+            sp.shrink_blocked_by = sb_str;
+            if rel_info.am == SIFT_API_TABLE {
+                let used = meta.next_vblock.min(cursor);
+                sp.has_vblocks = true;
+                sp.vblocks_left = INSPECT_MAX_BLOCK as i64 - used.min(INSPECT_MAX_BLOCK) as i64;
+            }
+            let busy = sift_f2_maintenance_busy(rel);
+            sift_f2i_pg_set_busy(s, busy);
+            Ok(())
+        });
+    }
 }
 
 #[unsafe(no_mangle)]

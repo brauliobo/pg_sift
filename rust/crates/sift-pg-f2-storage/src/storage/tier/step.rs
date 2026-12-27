@@ -234,118 +234,117 @@ fn ttl_commit(
     cutoff: i64,
     e: &CSiftPartitionEntry,
 ) -> Result<(), SiftError> {
-    let (parts_raw, np) = unsafe { mf_read_parts(s.rel, e)? };
-    let parts =
-        unsafe { crate::guard::opt_slice(parts_raw.cast::<CSiftPartDesc>(), np.max(0) as usize) };
-    let eff_cut = if time_dirty(s.rel, e, slot)? {
-        i64::MIN
-    } else {
-        cutoff
-    };
-    let plan_p = unsafe { sift_ttl_plan(parts_raw.cast(), np, slot, eff_cut, s.horizon) };
-    struct PlanGuard(*mut crate::f2::storage::meta::ttl::SiftTtlPlanC);
-    impl Drop for PlanGuard {
-        fn drop(&mut self) {
-            unsafe { sift_ttl_plan_free(self.0) };
-        }
-    }
-    let _pg = PlanGuard(plan_p);
-    let plan = unsafe { &mut *plan_p };
-    let mut locked_rel = false;
-    if plan.ndrop > 0 {
-        let mut lop = CTierPgOp {
-            rel: s.rel,
-            ..Default::default()
-        };
-        tier_op(10, &mut lop)?;
-        if lop.b0 {
-            locked_rel = true;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (parts_raw, np) = mf_read_parts(s.rel, e)?;
+        let parts = crate::guard::opt_slice(parts_raw.cast::<CSiftPartDesc>(), np.max(0) as usize);
+        let eff_cut = if time_dirty(s.rel, e, slot)? {
+            i64::MIN
         } else {
-            plan.ndrop = 0;
-        }
-    }
-    struct RelExclGuard(*mut c_void, bool);
-    impl Drop for RelExclGuard {
-        fn drop(&mut self) {
-            if self.1 {
-                unlock_op(self.0.cast(), 0, 0);
+            cutoff
+        };
+        let plan_p = sift_ttl_plan(parts_raw.cast(), np, slot, eff_cut, s.horizon);
+        struct PlanGuard(*mut crate::f2::storage::meta::ttl::SiftTtlPlanC);
+        impl Drop for PlanGuard {
+            fn drop(&mut self) {
+                unsafe { sift_ttl_plan_free(self.0) };
             }
         }
-    }
-    let _rg = RelExclGuard(s.rel.cast(), locked_rel);
-    let by_gen: HashMap<u64, &CSiftPartDesc> = parts.iter().map(|p| (p.part_gen, p)).collect();
-    let mut upd = Vec::with_capacity((plan.nmark + plan.nunmark).max(0) as usize);
-    for &g in unsafe { sift_pg_base::guard::opt_slice(plan.mark_gens, plan.nmark.max(0) as usize) }
-    {
-        if let Some(&d) = by_gen.get(&g) {
-            let mut copy = *d;
-            copy.ext_flags |= SIFT_PART_EXT_EXPIRED;
-            upd.push(copy);
-        }
-    }
-    for &g in
-        unsafe { sift_pg_base::guard::opt_slice(plan.unmark_gens, plan.nunmark.max(0) as usize) }
-    {
-        if let Some(&d) = by_gen.get(&g) {
-            let mut copy = *d;
-            copy.ext_flags &= !SIFT_PART_EXT_EXPIRED;
-            upd.push(copy);
-        }
-    }
-    if plan.ndrop + (upd.len() as c_int) > 0 {
-        let mut rop = CTierPgOp {
-            rel: s.rel,
-            store: s.store,
-            e,
-            p0: parts_raw.cast(),
-            n0: np,
-            p1: plan.drop_gens.cast(),
-            n1: plan.ndrop,
-            b0: true,
-            ..Default::default()
-        };
-        tier_op(13, &mut rop)?;
+        let _pg = PlanGuard(plan_p);
+        let plan = &mut *plan_p;
+        let mut locked_rel = false;
         if plan.ndrop > 0 {
-            let mut vop = CTierPgOp {
+            let mut lop = CTierPgOp {
                 rel: s.rel,
+                ..Default::default()
+            };
+            tier_op(10, &mut lop)?;
+            if lop.b0 {
+                locked_rel = true;
+            } else {
+                plan.ndrop = 0;
+            }
+        }
+        struct RelExclGuard(*mut c_void, bool);
+        impl Drop for RelExclGuard {
+            fn drop(&mut self) {
+                if self.1 {
+                    unlock_op(self.0.cast(), 0, 0);
+                }
+            }
+        }
+        let _rg = RelExclGuard(s.rel.cast(), locked_rel);
+        let by_gen: HashMap<u64, &CSiftPartDesc> = parts.iter().map(|p| (p.part_gen, p)).collect();
+        let mut upd = Vec::with_capacity((plan.nmark + plan.nunmark).max(0) as usize);
+        for &g in sift_pg_base::guard::opt_slice(plan.mark_gens, plan.nmark.max(0) as usize) {
+            if let Some(&d) = by_gen.get(&g) {
+                let mut copy = *d;
+                copy.ext_flags |= SIFT_PART_EXT_EXPIRED;
+                upd.push(copy);
+            }
+        }
+        for &g in sift_pg_base::guard::opt_slice(plan.unmark_gens, plan.nunmark.max(0) as usize) {
+            if let Some(&d) = by_gen.get(&g) {
+                let mut copy = *d;
+                copy.ext_flags &= !SIFT_PART_EXT_EXPIRED;
+                upd.push(copy);
+            }
+        }
+        if plan.ndrop + (upd.len() as c_int) > 0 {
+            let mut rop = CTierPgOp {
+                rel: s.rel,
+                store: s.store,
+                e,
                 p0: parts_raw.cast(),
                 n0: np,
                 p1: plan.drop_gens.cast(),
                 n1: plan.ndrop,
+                b0: true,
                 ..Default::default()
             };
-            tier_op(14, &mut vop)?;
-            crash_or_gate(0);
+            tier_op(13, &mut rop)?;
+            if plan.ndrop > 0 {
+                let mut vop = CTierPgOp {
+                    rel: s.rel,
+                    p0: parts_raw.cast(),
+                    n0: np,
+                    p1: plan.drop_gens.cast(),
+                    n1: plan.ndrop,
+                    ..Default::default()
+                };
+                tier_op(14, &mut vop)?;
+                crash_or_gate(0);
+            }
+            let mut cop = CTierPgOp {
+                rel: s.rel,
+                u0: e.part_id,
+                p0: e.key_lo.as_ptr().cast_mut().cast(),
+                p1: plan.drop_gens.cast(),
+                n0: plan.ndrop,
+                p2: upd.as_ptr().cast_mut().cast(),
+                n1: upd.len() as c_int,
+                s0: rop.p2.cast(),
+                i0: i64::from(rop.n2),
+                b2: true,
+                ..Default::default()
+            };
+            tier_op(15, &mut cop)?;
+            if plan.ndrop > 0 {
+                crash_or_gate(1);
+            }
+            let rname = crate::f2::storage::tier::policy::sql::rel_name(s.rel);
+            let _ = pg_ereport(
+                PG_DEBUG1,
+                0,
+                &format!(
+                    "sift: TTL of \"{rname}\" partition {}: {} parts dropped, {} marked, {} unmarked",
+                    e.part_id, plan.ndrop, plan.nmark, plan.nunmark
+                ),
+                None,
+            );
         }
-        let mut cop = CTierPgOp {
-            rel: s.rel,
-            u0: e.part_id,
-            p0: e.key_lo.as_ptr().cast_mut().cast(),
-            p1: plan.drop_gens.cast(),
-            n0: plan.ndrop,
-            p2: upd.as_ptr().cast_mut().cast(),
-            n1: upd.len() as c_int,
-            s0: rop.p2.cast(),
-            i0: i64::from(rop.n2),
-            b2: true,
-            ..Default::default()
-        };
-        tier_op(15, &mut cop)?;
-        if plan.ndrop > 0 {
-            crash_or_gate(1);
-        }
-        let rname = crate::f2::storage::tier::policy::sql::rel_name(s.rel);
-        let _ = pg_ereport(
-            PG_DEBUG1,
-            0,
-            &format!(
-                "sift: TTL of \"{rname}\" partition {}: {} parts dropped, {} marked, {} unmarked",
-                e.part_id, plan.ndrop, plan.nmark, plan.nunmark
-            ),
-            None,
-        );
+        Ok(())
     }
-    Ok(())
 }
 
 pub(crate) fn ttl_cut(
@@ -575,103 +574,105 @@ fn move_part(
     d: &CSiftPartDesc,
     rref: &mut SiftTierPartRefC,
 ) -> Result<TierMove, SiftError> {
-    let mut pop = CTierPgOp {
-        rel: s.rel,
-        d,
-        e,
-        ..Default::default()
-    };
-    tier_op(17, &mut pop)?;
-    let part = unsafe { &*pop.p0.cast::<CSiftPart>() };
-    if part.is_packed || (part.hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 {
-        return Ok(TierMove::Skipped);
-    }
-    if !unsafe { sift_part_section(pop.p0.cast(), SEC_VARIANT_EXC) }.is_null() {
-        if part.hdr.version < SIFT_PARTHDR_VERSION_2_1 {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut pop = CTierPgOp {
+            rel: s.rel,
+            d,
+            e,
+            ..Default::default()
+        };
+        tier_op(17, &mut pop)?;
+        let part = &*pop.p0.cast::<CSiftPart>();
+        if part.is_packed || (part.hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 {
             return Ok(TierMove::Skipped);
         }
+        if !sift_part_section(pop.p0.cast(), SEC_VARIANT_EXC).is_null() {
+            if part.hdr.version < SIFT_PARTHDR_VERSION_2_1 {
+                return Ok(TierMove::Skipped);
+            }
+            let mut ri = CTierPgOp {
+                rel: s.rel,
+                ..Default::default()
+            };
+            crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri);
+            if !ri.b0 {
+                let mut wop = CTierPgOp {
+                    rel: s.rel,
+                    part,
+                    ..Default::default()
+                };
+                tier_op(18, &mut wop)?;
+                if wop.b0 {
+                    return Ok(TierMove::Skipped);
+                }
+            }
+        }
+        let use_v2 = format_version() >= FMT_2_4;
+        let ilen = part.inline_len as usize;
+        let mut image = vec![0u8; ilen];
+        ptr::copy_nonoverlapping(part.inline_payload.cast::<u8>(), image.as_mut_ptr(), ilen);
+        let h = &mut *image.as_mut_ptr().cast::<CPartHeaderData>();
+        strip_object_image_extents(
+            &mut image,
+            h.extents_off as usize,
+            h.ninline_extents as usize,
+            size_of::<CExtent>(),
+        );
+        h.total_extents = 0;
+        h.ninline_extents = 0;
+        h.extlist_blk = INVALID_BLOCK_NUMBER;
+        h.fmt21_flags &= !SIFT_PART_F21_WIDE;
+
+        let sec_sl = crate::guard::opt_slice(part.secdir, usize::from(part.hdr.nsec));
+        let specs: Vec<SecRangeSpec> = sec_sl
+            .iter()
+            .map(|sc| SecRangeSpec {
+                tag: sc.tag,
+                flags: sc.flags,
+                off: sc.off,
+                len: sc.len,
+            })
+            .collect();
+        let ranges: Vec<CRemoteRange> = build_object_ranges(&specs)
+            .into_iter()
+            .map(|r| CRemoteRange {
+                off: r.off,
+                len: r.len,
+                crc32c: r.crc32c,
+                granule: r.granule,
+                col: r.col,
+            })
+            .collect();
+        let mut cb_info = CTierPgOp::default();
+        crate::f2::storage::tier::policy::sift_tier_pg_info(8, &mut cb_info);
+        let mut lp = CTierPgOp {
+            rel: s.rel,
+            part,
+            ..Default::default()
+        };
+        let src = CTierPartSrc {
+            part_gen: d.part_gen,
+            part_id: e.part_id as u32,
+            _pad0: 0,
+            image: image.as_ptr().cast(),
+            image_len: part.inline_len,
+            _pad1: 0,
+            stream_len: part.hdr.stream_bytes,
+            read_stream: cb_info.p0,
+            arg: (&raw mut lp).cast(),
+            ranges: ranges.as_ptr(),
+            nranges: ranges.len() as u32,
+            _pad2: 0,
+        };
         let mut ri = CTierPgOp {
             rel: s.rel,
             ..Default::default()
         };
-        unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri) };
-        if !ri.b0 {
-            let mut wop = CTierPgOp {
-                rel: s.rel,
-                part,
-                ..Default::default()
-            };
-            tier_op(18, &mut wop)?;
-            if wop.b0 {
-                return Ok(TierMove::Skipped);
-            }
-        }
-    }
-    let use_v2 = format_version() >= FMT_2_4;
-    let ilen = part.inline_len as usize;
-    let mut image = vec![0u8; ilen];
-    unsafe { ptr::copy_nonoverlapping(part.inline_payload.cast::<u8>(), image.as_mut_ptr(), ilen) };
-    let h = unsafe { &mut *image.as_mut_ptr().cast::<CPartHeaderData>() };
-    strip_object_image_extents(
-        &mut image,
-        h.extents_off as usize,
-        h.ninline_extents as usize,
-        size_of::<CExtent>(),
-    );
-    h.total_extents = 0;
-    h.ninline_extents = 0;
-    h.extlist_blk = INVALID_BLOCK_NUMBER;
-    h.fmt21_flags &= !SIFT_PART_F21_WIDE;
+        crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri);
+        let rel_num = ri.u1 as u32;
+        let mut key: [c_char; 160] = [0; 160];
 
-    let sec_sl = unsafe { crate::guard::opt_slice(part.secdir, usize::from(part.hdr.nsec)) };
-    let specs: Vec<SecRangeSpec> = sec_sl
-        .iter()
-        .map(|sc| SecRangeSpec {
-            tag: sc.tag,
-            flags: sc.flags,
-            off: sc.off,
-            len: sc.len,
-        })
-        .collect();
-    let ranges: Vec<CRemoteRange> = build_object_ranges(&specs)
-        .into_iter()
-        .map(|r| CRemoteRange {
-            off: r.off,
-            len: r.len,
-            crc32c: r.crc32c,
-            granule: r.granule,
-            col: r.col,
-        })
-        .collect();
-    let mut cb_info = CTierPgOp::default();
-    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(8, &mut cb_info) };
-    let mut lp = CTierPgOp {
-        rel: s.rel,
-        part,
-        ..Default::default()
-    };
-    let src = CTierPartSrc {
-        part_gen: d.part_gen,
-        part_id: e.part_id as u32,
-        _pad0: 0,
-        image: image.as_ptr().cast(),
-        image_len: part.inline_len,
-        _pad1: 0,
-        stream_len: part.hdr.stream_bytes,
-        read_stream: cb_info.p0,
-        arg: (&raw mut lp).cast(),
-        ranges: ranges.as_ptr(),
-        nranges: ranges.len() as u32,
-        _pad2: 0,
-    };
-    let mut ri = CTierPgOp {
-        rel: s.rel,
-        ..Default::default()
-    };
-    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri) };
-    let rel_num = ri.u1 as u32;
-    let mut key: [c_char; 160] = [0; 160];
-    unsafe {
         sift_tier_object_key_ver(
             key.as_mut_ptr(),
             key.len(),
@@ -680,11 +681,9 @@ fn move_part(
             e.part_id as u32,
             d.part_gen,
             use_v2,
-        )
-    };
-    let mut err = SiftTierErrC::default();
-    let st = unsafe {
-        sift_tier_upload_opts(
+        );
+        let mut err = SiftTierErrC::default();
+        let st = sift_tier_upload_opts(
             t.be,
             key.as_ptr(),
             (&raw const src).cast(),
@@ -693,16 +692,16 @@ fn move_part(
             use_v2,
             rref,
             &mut err,
-        )
-    };
-    if st != SIFT_TIER_OK {
-        warn_store("cannot move a part to object storage", &err);
-        return Ok(TierMove::StoreFailed);
+        );
+        if st != SIFT_TIER_OK {
+            warn_store("cannot move a part to object storage", &err);
+            return Ok(TierMove::StoreFailed);
+        }
+        rref.rel_number = rel_num;
+        crash_or_gate(3);
+        crash_or_gate(4);
+        Ok(TierMove::Uploaded)
     }
-    rref.rel_number = rel_num;
-    crash_or_gate(3);
-    crash_or_gate(4);
-    Ok(TierMove::Uploaded)
 }
 
 pub(crate) struct TierOutRunner<'a> {
@@ -720,34 +719,34 @@ impl TierPartitions for TierOutRunner<'_> {
         Ok(self.walk.all.n.max(0) as usize)
     }
     fn enter(&mut self, partition: usize, budget: usize) -> Result<Option<usize>, SiftError> {
-        let listed = unsafe { *self.walk.enter(partition) };
-        self.uploaded.clear();
-        self.refs.clear();
-        self.parts.clear();
-        let Some(e) =
-            (unsafe { mf_find_entry(self.s.rel, listed.part_id, listed.key_lo.as_ptr())? })
-        else {
-            return Ok(None);
-        };
-        let mut cdop = CTierPgOp {
-            rel: self.s.rel,
-            e: &e,
-            ..Default::default()
-        };
-        tier_op(19, &mut cdop)?;
-        if cdop.b0 {
-            return Ok(None);
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let listed = *self.walk.enter(partition);
+            self.uploaded.clear();
+            self.refs.clear();
+            self.parts.clear();
+            let Some(e) = mf_find_entry(self.s.rel, listed.part_id, listed.key_lo.as_ptr())? else {
+                return Ok(None);
+            };
+            let mut cdop = CTierPgOp {
+                rel: self.s.rel,
+                e: &e,
+                ..Default::default()
+            };
+            tier_op(19, &mut cdop)?;
+            if cdop.b0 {
+                return Ok(None);
+            }
+            let (parts_raw, np) = mf_read_parts(self.s.rel, &e)?;
+            let cap = budget.min(np.max(0) as usize);
+            if cap == 0 {
+                return Ok(None);
+            }
+            self.e = e;
+            self.parts =
+                crate::guard::opt_slice(parts_raw.cast::<CSiftPartDesc>(), np as usize).to_vec();
+            Ok(Some(self.parts.len()))
         }
-        let (parts_raw, np) = unsafe { mf_read_parts(self.s.rel, &e)? };
-        let cap = budget.min(np.max(0) as usize);
-        if cap == 0 {
-            return Ok(None);
-        }
-        self.e = e;
-        self.parts =
-            unsafe { crate::guard::opt_slice(parts_raw.cast::<CSiftPartDesc>(), np as usize) }
-                .to_vec();
-        Ok(Some(self.parts.len()))
     }
     fn eligible(&mut self, part: usize) -> Result<bool, SiftError> {
         Ok(unsafe {

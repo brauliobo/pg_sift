@@ -48,7 +48,7 @@ pub(crate) unsafe fn rel_tuples(rel: *const c_void) -> f64 {
 }
 
 #[inline]
-pub(crate) unsafe fn dict_full_cb()
+pub(crate) fn dict_full_cb()
 -> unsafe extern "C" fn(gctx: *const c_void, self_ptr: *mut SiftSrcDictC) {
     let p = unsafe { pg::a_dict_full_cb() } as usize;
 
@@ -138,12 +138,12 @@ pub(crate) unsafe fn colw_alts_try(
     unsafe { cpg_out(call, out, |c| c as i64 as c_int) }
 }
 
-pub(crate) unsafe fn num_class_try(d: usize) -> Result<c_int, sift_host::SiftError> {
+pub(crate) fn num_class_try(d: usize) -> Result<c_int, sift_host::SiftError> {
     let c = unsafe { pg::datum_get_numeric(d as u64) }?;
     Ok(c as i64 as c_int)
 }
 
-pub(crate) unsafe fn numeric_wide_key_try(
+pub(crate) fn numeric_wide_key_try(
     scale: c_int,
     d: usize,
     round: c_int,
@@ -355,7 +355,7 @@ pub(crate) unsafe fn col_att_expr_try(
 }
 
 #[inline]
-pub(crate) unsafe fn inval_counter() -> u64 {
+pub(crate) fn inval_counter() -> u64 {
     unsafe { pg::a_inval_counter() }
 }
 
@@ -395,7 +395,7 @@ pub(crate) unsafe fn col_view_export_try(
     unsafe { sift_col_view_export(cs, buf) };
 }
 
-pub(crate) unsafe fn col_maint_tick_try(
+pub(crate) fn col_maint_tick_try(
     indexoid: u32,
     dirty_rows: i64,
 ) -> Result<(), sift_host::SiftError> {

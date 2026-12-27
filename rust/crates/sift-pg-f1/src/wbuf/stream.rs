@@ -67,7 +67,7 @@ unsafe fn rec_sb(rec: *const u8) -> u32 {
     block_sb(key_block(unsafe { rec_key(rec) }))
 }
 
-unsafe fn note_inserter(s: &mut SiftCWbufStreamC, xmin: u32, st: u8) {
+fn note_inserter(s: &mut SiftCWbufStreamC, xmin: u32, st: u8) {
     if s.xbad {
         return;
     }
@@ -85,31 +85,31 @@ unsafe fn note_inserter(s: &mut SiftCWbufStreamC, xmin: u32, st: u8) {
     }
 }
 
-unsafe fn sort_next(s: &mut SiftCWbufStreamC) -> Result<Option<(*mut u8, usize)>, SiftError> {
-    loop {
-        let mut p = ptr::null_mut();
-        let mut len: usize = 0;
-        // SAFETY: reads next bytea payload from tuplesort via `SIFT_HOST_TRY`.
-        let got = host_out(false, |output, err| unsafe {
-            tuplesort_get_try(s.ts, &mut p, &mut len, output, err)
-        })?;
-        if !got {
-            return Ok(None);
+fn sort_next(s: &mut SiftCWbufStreamC) -> Result<Option<(*mut u8, usize)>, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        loop {
+            let mut p = ptr::null_mut();
+            let mut len: usize = 0;
+            let got = host_out(false, |output, err| {
+                tuplesort_get_try(s.ts, &mut p, &mut len, output, err)
+            })?;
+            if !got {
+                return Ok(None);
+            }
+            let key = rec_key(p);
+            if s.have_prev && key == s.prev {
+                pg_free(p);
+                continue;
+            }
+            s.have_prev = true;
+            s.prev = key;
+            return Ok(Some((p, len)));
         }
-        // SAFETY: `p` starts with 8-byte key.
-        let key = unsafe { rec_key(p) };
-        if s.have_prev && key == s.prev {
-            // SAFETY: frees returned datum copy.
-            unsafe { pg_free(p) };
-            continue;
-        }
-        s.have_prev = true;
-        s.prev = key;
-        return Ok(Some((p, len)));
     }
 }
 
-unsafe fn stream_rewind_impl(s: &mut SiftCWbufStreamC) -> Result<(), SiftError> {
+fn stream_rewind_impl(s: &mut SiftCWbufStreamC) -> Result<(), SiftError> {
     // SAFETY: `s.ahead` is null or a valid PG allocation.
     unsafe { pg_free(s.ahead) };
     s.ahead = ptr::null_mut();
@@ -123,56 +123,47 @@ unsafe fn stream_next_impl(
     s: &mut SiftCWbufStreamC,
     b: *mut SiftColBatchC,
 ) -> Result<bool, SiftError> {
-    let mut cur = if !s.ahead.is_null() {
-        let p = s.ahead;
-        let l = s.ahead_len;
-        s.ahead = ptr::null_mut();
-        s.ahead_len = 0;
-        Some((p, l))
-    } else {
-        // SAFETY: pulls next unique record from tuplesort.
-        unsafe { sort_next(s)? }
-    };
-    let Some((first_p, _)) = cur else {
-        return Ok(false);
-    };
-    // SAFETY: `first_p` holds valid key header.
-    let sb = unsafe { rec_sb(first_p) };
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: resets batch `b` for `sb` via `SIFT_HOST_TRY`.
-    unsafe { cbatch_reset_try(b, sb) }?;
-    while let Some((rec_p, rec_len)) = cur {
-        // SAFETY: `rec_p` holds valid key header.
-        if unsafe { rec_sb(rec_p) } != sb {
-            s.ahead = rec_p;
-            s.ahead_len = rec_len;
-            return Ok(true);
-        }
-        // SAFETY: decodes `RawRecC` fields packed at `REC_TID`, `REC_XMIN`, `REC_HEAD`.
-        let raw = unsafe {
-            RawRecC {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut cur = if !s.ahead.is_null() {
+            let p = s.ahead;
+            let l = s.ahead_len;
+            s.ahead = ptr::null_mut();
+            s.ahead_len = 0;
+            Some((p, l))
+        } else {
+            sort_next(s)?
+        };
+        let Some((first_p, _)) = cur else {
+            return Ok(false);
+        };
+        let sb = rec_sb(first_p);
+        let mut eb = SiftErrBuf::zeroed();
+        cbatch_reset_try(b, sb)?;
+        while let Some((rec_p, rec_len)) = cur {
+            if rec_sb(rec_p) != sb {
+                s.ahead = rec_p;
+                s.ahead_len = rec_len;
+                return Ok(true);
+            }
+            let raw = RawRecC {
                 tid: ptr::read_unaligned(rec_p.add(REC_TID) as *const CItemPointerData),
                 deleted: false,
                 xmin: ptr::read_unaligned(rec_p.add(REC_XMIN) as *const u32),
                 payload: rec_p.add(REC_HEAD),
                 len: rec_len - REC_HEAD,
+            };
+            let mut row: SiftColRowC = core::mem::zeroed();
+            wbuf_decode_row_impl(&mut *s.r, &raw, &mut row)?;
+            let st = cbatch_add_try(b, &row, &mut eb);
+            pg_free(rec_p);
+            if !st.is_ok() {
+                return Err(err_from_buf(st, &eb));
             }
-        };
-        // SAFETY: zero-init `SiftColRowC`.
-        let mut row: SiftColRowC = unsafe { core::mem::zeroed() };
-        // SAFETY: decodes row payload.
-        unsafe { wbuf_decode_row_impl(&mut *s.r, &raw, &mut row)? };
-        // SAFETY: appends row to batch via `SIFT_HOST_TRY`.
-        let st = unsafe { cbatch_add_try(b, &row, &mut eb) };
-        // SAFETY: frees temporary datum copy regardless of error.
-        unsafe { pg_free(rec_p) };
-        if !st.is_ok() {
-            return Err(err_from_buf(st, &eb));
+            cur = sort_next(s)?;
         }
-        // SAFETY: pulls next record.
-        cur = unsafe { sort_next(s)? };
+        Ok(true)
     }
-    Ok(true)
 }
 
 /// Direct infallible C-ABI export of `sift_cwbuf_stream_batches`.
@@ -238,47 +229,40 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
     stamp: *mut SiftXWaitC,
     out: &mut *mut SiftCWbufStreamC,
 ) -> Result<(), SiftError> {
-    {
-        let cx = crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer stream")?;
-        // SAFETY: switches into `cx` and always restores `old`.
-        let old = unsafe { sift_r3_mcxt_switch(cx) };
-        let res = (|| -> Result<*mut SiftCWbufStreamC, SiftError> {
-            // SAFETY: allocates stream state in `cx`.
-            let s_ptr = unsafe { pg_alloc(cx, size_of::<SiftCWbufStreamC>(), 8, true)? }
-                as *mut SiftCWbufStreamC;
-            // SAFETY: `s_ptr` was just allocated.
-            let s = unsafe { &mut *s_ptr };
-            s.cx = cx;
-            // SAFETY: queries maintenance memory budget.
-            let budget = unsafe {
-                sift_host_mem_budget_bytes(sift_alloc::BudgetClass::MaintMem as u8, 1, 2)
-            };
-            // SAFETY: opens write buffer reader.
-            s.r = unsafe { wbuf_open_impl(index, &*entry, schema, cx)? };
-            let work_kb = (budget / 2048).max(64) as c_int;
-            // SAFETY: initializes tuplesort via `SIFT_HOST_TRY`.
-            unsafe { host_result!(tuplesort_begin_try(work_kb, &mut s.ts)) }?;
-            s.xwait.top = INVALID_XID;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let cx =
+                crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer stream")?;
+            let old = sift_r3_mcxt_switch(cx);
+            let res = (|| -> Result<*mut SiftCWbufStreamC, SiftError> {
+                let s_ptr =
+                    pg_alloc(cx, size_of::<SiftCWbufStreamC>(), 8, true)? as *mut SiftCWbufStreamC;
+                let s = &mut *s_ptr;
+                s.cx = cx;
+                let budget =
+                    sift_host_mem_budget_bytes(sift_alloc::BudgetClass::MaintMem as u8, 1, 2);
+                s.r = wbuf_open_impl(index, &*entry, schema, cx)?;
+                let work_kb = (budget / 2048).max(64) as c_int;
+                host_result!(tuplesort_begin_try(work_kb, &mut s.ts))?;
+                s.xwait.top = INVALID_XID;
 
-            // stream_fill
-            let mut lanes = [WbufLaneC {
-                blk: INVALID_BLOCK_NUMBER,
-                pos: 0,
-            }; SIFT_LANES];
-            // SAFETY: resets xid status cache and loads heads.
-            unsafe {
+                // stream_fill
+                let mut lanes = [WbufLaneC {
+                    blk: INVALID_BLOCK_NUMBER,
+                    pos: 0,
+                }; SIFT_LANES];
+
                 crate::core::misc_state::wbuf_xst_forget();
                 wbuf_load_heads_impl(&mut *s.r)?;
-            }
-            let mut rec_buf = Vec::<u8>::with_capacity(256);
-            for (l, lane_st) in lanes.iter_mut().enumerate() {
-                // SAFETY: `s.r` is valid.
-                let head = unsafe { (*s.r).it.head[l] };
-                if head == INVALID_BLOCK_NUMBER {
-                    continue;
-                }
-                // SAFETY: iterates lane records into tuplesort.
-                unsafe {
+
+                let mut rec_buf = Vec::<u8>::with_capacity(256);
+                for (l, lane_st) in lanes.iter_mut().enumerate() {
+                    let head = (*s.r).it.head[l];
+                    if head == INVALID_BLOCK_NUMBER {
+                        continue;
+                    }
+
                     wbuf_read_lane_impl(&mut *s.r, head, lane_st, |_rr, rec| {
                         let xst = wbuf_xst_of(rec.xmin);
                         if xst == XST_ABORTED {
@@ -306,50 +290,38 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
                         tuplesort_put_try(s.ts, rec_buf.as_ptr(), rec_buf.len())
                     })?;
                 }
-            }
-            // SAFETY: performs sort via `SIFT_HOST_TRY`.
-            unsafe { tuplesort_sort_try(s.ts) }?;
+                tuplesort_sort_try(s.ts)?;
 
-            // stream_count
-            let mut sb = 0u32;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sort_next`.
-            while let Some((rec_p, _)) = unsafe { sort_next(s)? } {
-                // SAFETY: `rec_p` holds valid key header.
-                let rsb = unsafe { rec_sb(rec_p) };
-                if s.rows == 0 || rsb != sb {
-                    s.nbatches += 1;
+                // stream_count
+                let mut sb = 0u32;
+                while let Some((rec_p, _)) = sort_next(s)? {
+                    let rsb = rec_sb(rec_p);
+                    if s.rows == 0 || rsb != sb {
+                        s.nbatches += 1;
+                    }
+                    sb = rsb;
+                    s.rows += 1;
+                    pg_free(rec_p);
                 }
-                sb = rsb;
-                s.rows += 1;
-                // SAFETY: frees temporary datum copy.
-                unsafe { pg_free(rec_p) };
-            }
-            // SAFETY: rewinds tuplesort.
-            unsafe { stream_rewind_impl(s)? };
-            s.kinds_exact = true;
-            // SAFETY: `s.r` is valid.
-            if u16::from(unsafe { (*s.r).entry.format }) < SIFT_COL_FORMAT_KINDS && s.rows > 0 {
-                // SAFETY: creates temporary batch in `s.cx`.
-                let b: *mut SiftColBatchC = host_out(ptr::null_mut(), |output, err| unsafe {
-                    cbatch_create_try(s.cx, (*s.r).schema, output, err)
-                })?;
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `stream_next_impl`.
-                while unsafe { stream_next_impl(s, b)? } {
-                    // SAFETY: pure batch inspection.
-                    s.kinds_exact &= unsafe { crate::core::batch_copy::sift_cbatch_kinds_exact(b) };
+                stream_rewind_impl(s)?;
+                s.kinds_exact = true;
+                if u16::from((*s.r).entry.format) < SIFT_COL_FORMAT_KINDS && s.rows > 0 {
+                    let b: *mut SiftColBatchC = host_out(ptr::null_mut(), |output, err| {
+                        cbatch_create_try(s.cx, (*s.r).schema, output, err)
+                    })?;
+                    while stream_next_impl(s, b)? {
+                        s.kinds_exact &= crate::core::batch_copy::sift_cbatch_kinds_exact(b);
+                    }
+                    stream_rewind_impl(s)?;
                 }
-                // SAFETY: rewinds tuplesort.
-                unsafe { stream_rewind_impl(s)? };
-            }
-            // SAFETY: `stamp` is valid.
-            unsafe { *stamp = s.xwait };
-            Ok(s_ptr)
-        })();
-        // SAFETY: always restores previous MemoryContext.
-        unsafe { sift_r3_mcxt_switch(old) };
-        let s_ptr = res?;
-        *out = s_ptr;
-        Ok(())
+                *stamp = s.xwait;
+                Ok(s_ptr)
+            })();
+            sift_r3_mcxt_switch(old);
+            let s_ptr = res?;
+            *out = s_ptr;
+            Ok(())
+        }
     }
 }
 
@@ -362,35 +334,31 @@ pub(crate) unsafe fn sift_rs_cwbuf_stream_collect(
     mcxt: *mut HostMemCtx,
     out: &mut *mut *mut SiftColBatchC,
 ) -> Result<(), SiftError> {
-    // SAFETY: `s` is valid.
-    let sref = unsafe { &mut *s };
-    let nb = sref.nbatches.max(0) as usize;
-    // SAFETY: allocates output batch array in `mcxt`.
-    let arr = unsafe { pg_alloc(mcxt, nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)? }
-        as *mut *mut SiftColBatchC;
-    for i in 0..nb {
-        // SAFETY: creates batch in `mcxt`.
-        let b: *mut SiftColBatchC = host_out(ptr::null_mut(), |output, err| unsafe {
-            cbatch_create_try(mcxt, (*sref.r).schema, output, err)
-        })?;
-        // SAFETY: `arr[i]` is valid.
-        unsafe { *arr.add(i) = b };
-        // SAFETY: fills batch `b`.
-        if !unsafe { stream_next_impl(sref, b)? } {
-            // SAFETY: `sref.r` is valid.
-            let seg_gen = unsafe { (*sref.r).entry.r#gen };
-            return Err(corrupt_index(format!(
-                "The sorted records of write buffer {seg_gen} ended before its {} superblocks.",
-                sref.nbatches
-            )));
-        }
-    }
-    // SAFETY: rewinds stream and writes `out`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let sref = &mut *s;
+        let nb = sref.nbatches.max(0) as usize;
+        let arr = pg_alloc(mcxt, nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)?
+            as *mut *mut SiftColBatchC;
+        for i in 0..nb {
+            let b: *mut SiftColBatchC = host_out(ptr::null_mut(), |output, err| {
+                cbatch_create_try(mcxt, (*sref.r).schema, output, err)
+            })?;
+            *arr.add(i) = b;
+            if !stream_next_impl(sref, b)? {
+                let seg_gen = (*sref.r).entry.r#gen;
+                return Err(corrupt_index(format!(
+                    "The sorted records of write buffer {seg_gen} ended before its {} superblocks.",
+                    sref.nbatches
+                )));
+            }
+        }
+
         stream_rewind_impl(sref)?;
         *out = arr;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_stream_close`.
@@ -398,15 +366,15 @@ pub(crate) unsafe fn sift_rs_cwbuf_stream_collect(
 /// # Safety
 /// `s` must be valid pointers.
 pub unsafe fn sift_rs_cwbuf_stream_close(s: *mut SiftCWbufStreamC) -> Result<(), SiftError> {
-    // SAFETY: `s` is valid.
-    let (ts, cx) = unsafe { ((*s).ts, (*s).cx) };
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: ends tuplesort via `SIFT_HOST_TRY`.
-    let st = unsafe { tuplesort_end_try(ts, &mut eb) };
-    // SAFETY: deletes stream context.
-    unsafe { sift_r3_mcxt_delete(cx) };
-    if !st.is_ok() {
-        return Err(err_from_buf(st, &eb));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (ts, cx) = ((*s).ts, (*s).cx);
+        let mut eb = SiftErrBuf::zeroed();
+        let st = tuplesort_end_try(ts, &mut eb);
+        sift_r3_mcxt_delete(cx);
+        if !st.is_ok() {
+            return Err(err_from_buf(st, &eb));
+        }
+        Ok(())
     }
-    Ok(())
 }

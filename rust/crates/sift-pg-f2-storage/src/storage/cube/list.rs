@@ -183,46 +183,42 @@ pub unsafe fn sift_rs_slc_builder_add(
     vals: *const f64,
     val_nulls: *const bool,
 ) {
-    if b.is_null() {
-        return;
-    }
-    // SAFETY: caller passes a valid `RsListCubeBuilder`.
-    let Some(bld) = (unsafe { (*b.cast::<RsListCubeBuilder>()).inner.as_mut() }) else {
-        return;
-    };
-    let mut str_opts: [Option<&[u8]>; 3] = [None; 3];
-    let mut val_opts: [Option<f64>; 2] = [None; 2];
-    if !strs.is_null() && !str_lens.is_null() && !str_nulls.is_null() {
-        for (i, slot) in str_opts.iter_mut().enumerate() {
-            // SAFETY: caller guarantees arrays hold at least `group.nstr <= 3` entries;
-            // `ListCubeBuilder::add` only reads `0..group.nstr`.
-            let is_null = unsafe { *str_nulls.add(i) };
-            if !is_null {
-                // SAFETY: valid when non-null.
-                let sp = unsafe { *strs.add(i) };
-                // SAFETY: valid when non-null.
-                let sl = unsafe { *str_lens.add(i) } as usize;
-                let bytes = if sl == 0 || sp.is_null() {
-                    &[][..]
-                } else {
-                    // SAFETY: caller guarantees `sp` holds `sl` readable bytes.
-                    unsafe { slice::from_raw_parts(sp.cast::<u8>(), sl) }
-                };
-                *slot = Some(bytes);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if b.is_null() {
+            return;
+        }
+        let Some(bld) = (*b.cast::<RsListCubeBuilder>()).inner.as_mut() else {
+            return;
+        };
+        let mut str_opts: [Option<&[u8]>; 3] = [None; 3];
+        let mut val_opts: [Option<f64>; 2] = [None; 2];
+        if !strs.is_null() && !str_lens.is_null() && !str_nulls.is_null() {
+            for (i, slot) in str_opts.iter_mut().enumerate() {
+                // `ListCubeBuilder::add` only reads `0..group.nstr`.
+                let is_null = *str_nulls.add(i);
+                if !is_null {
+                    let sp = *strs.add(i);
+                    let sl = (*str_lens.add(i)) as usize;
+                    let bytes = if sl == 0 || sp.is_null() {
+                        &[][..]
+                    } else {
+                        slice::from_raw_parts(sp.cast::<u8>(), sl)
+                    };
+                    *slot = Some(bytes);
+                }
             }
         }
-    }
-    if !vals.is_null() && !val_nulls.is_null() {
-        for (i, slot) in val_opts.iter_mut().enumerate() {
-            // SAFETY: caller guarantees arrays hold at least `group.nval <= 2` entries.
-            let is_null = unsafe { *val_nulls.add(i) };
-            if !is_null {
-                // SAFETY: valid when non-null.
-                *slot = Some(unsafe { *vals.add(i) });
+        if !vals.is_null() && !val_nulls.is_null() {
+            for (i, slot) in val_opts.iter_mut().enumerate() {
+                let is_null = *val_nulls.add(i);
+                if !is_null {
+                    *slot = Some(*vals.add(i));
+                }
             }
         }
+        bld.add(group_idx, scope_key, month, &str_opts, &val_opts);
     }
-    bld.add(group_idx, scope_key, month, &str_opts, &val_opts);
 }
 
 /// # Safety
@@ -234,25 +230,21 @@ pub unsafe fn sift_rs_slc_builder_finish(
     out_len: &mut usize,
     out_cap: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    if !wrote_out.is_null() {
-        // SAFETY: caller guarantees `wrote_out` is writable.
-        unsafe { *wrote_out = false };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_pg_base::guard::write_opt(wrote_out, false);
+        if b.is_null() {
+            export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
+            return Ok(());
+        }
+        let Some(bld) = (*b.cast::<RsListCubeBuilder>()).inner.take() else {
+            export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
+            return Ok(());
+        };
+        let buf = bld.finish(Some(&CAbiHost))?;
+        export_opt_cube(buf, wrote_out, out_ptr, out_len, out_cap);
+        Ok(())
     }
-    if b.is_null() {
-        // SAFETY: caller guarantees `out_*` are writable.
-        unsafe { export_vec_buf(Vec::new(), out_ptr, out_len, out_cap) };
-        return Ok(());
-    }
-    // SAFETY: caller passes a valid `RsListCubeBuilder`.
-    let Some(bld) = (unsafe { (*b.cast::<RsListCubeBuilder>()).inner.take() }) else {
-        // SAFETY: caller guarantees `out_*` are writable.
-        unsafe { export_vec_buf(Vec::new(), out_ptr, out_len, out_cap) };
-        return Ok(());
-    };
-    let buf = bld.finish(Some(&CAbiHost))?;
-    // SAFETY: caller guarantees `wrote_out` and `out_*` are writable.
-    unsafe { export_opt_cube(buf, wrote_out, out_ptr, out_len, out_cap) };
-    Ok(())
 }
 
 unsafe fn export_opt_cube(
@@ -286,35 +278,28 @@ pub(crate) unsafe fn sift_rs_slc_merge(
     out_cap: &mut usize,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if !wrote_out.is_null() {
-            // SAFETY: caller guarantees `wrote_out` is writable.
-            unsafe { *wrote_out = false };
-        }
-        if nsrc == 0 || secs.is_null() || lens.is_null() {
-            // SAFETY: caller guarantees `out_*` are writable.
-            unsafe { export_vec_buf(Vec::new(), out_ptr, out_len, out_cap) };
-            return Ok(());
-        }
-        // SAFETY: caller guarantees `secs` and `lens` hold `nsrc` entries.
-        // SAFETY: caller guarantees `lens` holds `nsrc` entries.
-        let (sp, sl) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            sift_pg_base::guard::write_opt(wrote_out, false);
+            if nsrc == 0 || secs.is_null() || lens.is_null() {
+                export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
+                return Ok(());
+            }
+            let (sp, sl) = (
                 slice::from_raw_parts(secs, nsrc as usize),
                 slice::from_raw_parts(lens, nsrc as usize),
-            )
+            );
+            let mut slices: Vec<&[u8]> = Vec::with_capacity(nsrc as usize);
+            for (&p, &l) in sp.iter().zip(sl.iter()) {
+                slices.push(crate::guard::opt_slice(p, l as usize));
+            }
+            let buf = merge_list_cubes(&slices, Some(&CAbiHost))?;
+            export_opt_cube(buf, wrote_out, out_ptr, out_len, out_cap);
+            Ok(())
         };
-        let mut slices: Vec<&[u8]> = Vec::with_capacity(nsrc as usize);
-        for (&p, &l) in sp.iter().zip(sl.iter()) {
-            // SAFETY: caller guarantees `p` holds `l` readable bytes when non-null.
-            slices.push(unsafe { crate::guard::opt_slice(p, l as usize) });
-        }
-        let buf = merge_list_cubes(&slices, Some(&CAbiHost))?;
-        // SAFETY: caller guarantees `wrote_out` and `out_*` are writable.
-        unsafe { export_opt_cube(buf, wrote_out, out_ptr, out_len, out_cap) };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// # Safety
@@ -325,23 +310,23 @@ pub unsafe fn sift_rs_slc_read_header(
     hdr_out: *mut CListCubeHdr,
     groups_out: *mut CListCubeGroup,
 ) -> bool {
-    if bytes.is_null() || len == 0 || hdr_out.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees `bytes` holds `len` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(bytes, len as usize) };
-    let Ok(r) = ListCubeReader::open(raw) else {
-        return false;
-    };
-    // SAFETY: `hdr_out` checked non-null.
-    unsafe { ptr::write(hdr_out, CListCubeHdr::from(r.hdr)) };
-    if !groups_out.is_null() {
-        for (i, &g) in r.groups.iter().enumerate() {
-            // SAFETY: caller guarantees `groups_out` holds `SIFT_SLC_MAX_GROUPS` entries.
-            unsafe { ptr::write(groups_out.add(i), CListCubeGroup::from(g)) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if bytes.is_null() || len == 0 || hdr_out.is_null() {
+            return false;
         }
+        let raw = slice::from_raw_parts(bytes, len as usize);
+        let Ok(r) = ListCubeReader::open(raw) else {
+            return false;
+        };
+        ptr::write(hdr_out, CListCubeHdr::from(r.hdr));
+        if !groups_out.is_null() {
+            for (i, &g) in r.groups.iter().enumerate() {
+                ptr::write(groups_out.add(i), CListCubeGroup::from(g));
+            }
+        }
+        true
     }
-    true
 }
 
 /// # Safety
@@ -352,23 +337,22 @@ pub(crate) unsafe fn sift_rs_slc_read_dict(
     offs_out: *mut *mut u32,
     data_out: *mut *mut c_char,
 ) -> bool {
-    if bytes.is_null() || len == 0 || offs_out.is_null() || data_out.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees `bytes` holds `len` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(bytes, len as usize) };
-    let Ok(r) = ListCubeReader::open(raw) else {
-        return false;
-    };
-    let Ok(dict) = r.read_dict() else {
-        return false;
-    };
-    let n = dict.len();
-    let total_bytes: usize = dict.iter().map(|s| s.len()).sum();
-    let mut eb = SiftErrBuf::default();
-    // SAFETY: allocates `(n + 1)` u32s in `CurrentMemoryContext`.
-    let offs_p = unsafe {
-        sift_host_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if bytes.is_null() || len == 0 || offs_out.is_null() || data_out.is_null() {
+            return false;
+        }
+        let raw = slice::from_raw_parts(bytes, len as usize);
+        let Ok(r) = ListCubeReader::open(raw) else {
+            return false;
+        };
+        let Ok(dict) = r.read_dict() else {
+            return false;
+        };
+        let n = dict.len();
+        let total_bytes: usize = dict.iter().map(|s| s.len()).sum();
+        let mut eb = SiftErrBuf::default();
+        let offs_p = sift_host_alloc(
             ptr::null_mut(),
             ptr::null_mut(),
             (n + 1) * core::mem::size_of::<u32>(),
@@ -376,14 +360,11 @@ pub(crate) unsafe fn sift_rs_slc_read_dict(
             false,
             &mut eb,
         )
-    }
-    .cast::<u32>();
-    if offs_p.is_null() {
-        return false;
-    }
-    // SAFETY: allocates `max(total_bytes, 1)` bytes in `CurrentMemoryContext`.
-    let data_p = unsafe {
-        sift_host_alloc(
+        .cast::<u32>();
+        if offs_p.is_null() {
+            return false;
+        }
+        let data_p = sift_host_alloc(
             ptr::null_mut(),
             ptr::null_mut(),
             total_bytes.max(1),
@@ -391,16 +372,13 @@ pub(crate) unsafe fn sift_rs_slc_read_dict(
             false,
             &mut eb,
         )
-    }
-    .cast::<u8>();
-    if data_p.is_null() {
-        // SAFETY: frees `offs_p` allocated above.
-        unsafe { sift_host_free(offs_p) };
-        return false;
-    }
-    let mut off = 0usize;
-    // SAFETY: `offs_p` has `n + 1` slots and `data_p` has `total_bytes` writable bytes.
-    unsafe {
+        .cast::<u8>();
+        if data_p.is_null() {
+            sift_host_free(offs_p);
+            return false;
+        }
+        let mut off = 0usize;
+
         *offs_p = 0;
         for (i, s) in dict.iter().enumerate() {
             if !s.is_empty() {
@@ -411,8 +389,9 @@ pub(crate) unsafe fn sift_rs_slc_read_dict(
         }
         *offs_out = offs_p;
         *data_out = data_p.cast::<c_char>();
+
+        true
     }
-    true
 }
 
 /// # Safety
@@ -424,32 +403,27 @@ pub(crate) unsafe fn sift_rs_slc_read_key(
     cells_out: *mut *mut CListCubeCell,
     ncells_out: *mut u32,
 ) -> bool {
-    if !cells_out.is_null() {
-        // SAFETY: caller guarantees `cells_out` is writable.
-        unsafe { *cells_out = ptr::null_mut() };
-    }
-    if !ncells_out.is_null() {
-        // SAFETY: caller guarantees `ncells_out` is writable.
-        unsafe { *ncells_out = 0 };
-    }
-    if bytes.is_null() || len == 0 || cells_out.is_null() || ncells_out.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees `bytes` holds `len` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(bytes, len as usize) };
-    let Ok(r) = ListCubeReader::open(raw) else {
-        return false;
-    };
-    let Ok(cells) = r.read_key(scope_key, Some(&CAbiHost)) else {
-        return false;
-    };
-    if cells.is_empty() {
-        return false;
-    }
-    let mut eb = SiftErrBuf::default();
-    // SAFETY: allocates `cells.len()` `CListCubeCell`s in `CurrentMemoryContext`.
-    let dst = unsafe {
-        sift_host_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !cells_out.is_null() {
+            *cells_out = ptr::null_mut();
+        }
+        sift_pg_base::guard::write_opt(ncells_out, 0);
+        if bytes.is_null() || len == 0 || cells_out.is_null() || ncells_out.is_null() {
+            return false;
+        }
+        let raw = slice::from_raw_parts(bytes, len as usize);
+        let Ok(r) = ListCubeReader::open(raw) else {
+            return false;
+        };
+        let Ok(cells) = r.read_key(scope_key, Some(&CAbiHost)) else {
+            return false;
+        };
+        if cells.is_empty() {
+            return false;
+        }
+        let mut eb = SiftErrBuf::default();
+        let dst = sift_host_alloc(
             ptr::null_mut(),
             ptr::null_mut(),
             cells.len() * core::mem::size_of::<CListCubeCell>(),
@@ -457,19 +431,17 @@ pub(crate) unsafe fn sift_rs_slc_read_key(
             false,
             &mut eb,
         )
-    }
-    .cast::<CListCubeCell>();
-    if dst.is_null() {
-        return false;
-    }
-    for (i, c) in cells.iter().copied().enumerate() {
-        // SAFETY: `i < cells.len()`.
-        unsafe { ptr::write(dst.add(i), CListCubeCell::from(c)) };
-    }
-    // SAFETY: `cells_out` and `ncells_out` checked non-null.
-    unsafe {
+        .cast::<CListCubeCell>();
+        if dst.is_null() {
+            return false;
+        }
+        for (i, c) in cells.iter().copied().enumerate() {
+            ptr::write(dst.add(i), CListCubeCell::from(c));
+        }
+
         *cells_out = dst;
         *ncells_out = cells.len() as u32;
+
+        true
     }
-    true
 }

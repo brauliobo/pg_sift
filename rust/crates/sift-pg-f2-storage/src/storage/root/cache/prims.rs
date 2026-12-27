@@ -53,7 +53,7 @@ pub(super) unsafe fn sift_f2s3_cache_init_cx_try(
     unsafe { leaf::f2r_cache_init(cx_out, err) }
 }
 
-pub(super) unsafe fn sift_f2s3_cache_counted_note(hit: bool) -> bool {
+pub(super) fn sift_f2s3_cache_counted_note(hit: bool) -> bool {
     unsafe { leaf::f2r_cache_note(hit) }
 }
 
@@ -101,18 +101,14 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
         *meta = crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel, &page);
         if want_scopes {
             *scopes = sc_ptr.cast();
-            if !nscopes.is_null() {
-                *nscopes = ns;
-            }
+            sift_pg_base::guard::write_opt(nscopes, ns);
         }
         Ok(())
     }
 }
 
 pub(super) unsafe fn sift_f2s3_cache_struct_end(sread: *mut c_void) {
-    unsafe {
-        crate::f2::manifest::mf_rt_read::struct_read_end_inner(&*sread.cast());
-    }
+    unsafe { crate::f2::manifest::mf_rt_read::struct_read_end_inner(&*sread.cast()) };
 }
 
 pub(super) unsafe fn sift_f2s3_cache_meta_shm_try(
@@ -126,7 +122,7 @@ pub(super) unsafe fn sift_f2s3_cache_meta_shm_try(
     }
 }
 
-pub(super) unsafe fn sift_f2s3_cache_scope_map_sizeof() -> usize {
+pub(super) fn sift_f2s3_cache_scope_map_sizeof() -> usize {
     unsafe { leaf::f2r_scope_map_size() }
 }
 
@@ -162,9 +158,9 @@ pub(super) unsafe fn sift_f2s3_cache_scope_map_read(
         });
     }
     if c.found {
-        unsafe { *schema_hash = c.schema_hash };
-        if !has_bb.is_null() {
-            unsafe { *has_bb = c.has_bins };
+        unsafe {
+            *schema_hash = c.schema_hash;
+            sift_pg_base::guard::write_opt(has_bb, c.has_bins);
         }
     }
     c.found

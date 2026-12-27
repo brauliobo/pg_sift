@@ -122,7 +122,7 @@ pub unsafe fn sift_gpu_units_rank(us_raw: *const c_void, topk: *mut CSiftVkTopk)
 }
 
 #[inline]
-unsafe fn gpu_slot_is_text(q: &CSiftGpuQueryFull, slot: c_int) -> bool {
+fn gpu_slot_is_text(q: &CSiftGpuQueryFull, slot: c_int) -> bool {
     if slot < 0 {
         return false;
     }
@@ -135,7 +135,7 @@ unsafe fn gpu_slot_is_text(q: &CSiftGpuQueryFull, slot: c_int) -> bool {
 }
 
 #[inline]
-unsafe fn gpu_query_slot(q: &CSiftGpuQueryFull, attno: c_int) -> c_int {
+fn gpu_query_slot(q: &CSiftGpuQueryFull, attno: c_int) -> c_int {
     // SAFETY: `attno` indexes `att_first`.
     let leaf = unsafe { *q.sch.att_first.add(attno as usize) };
     for c in 0..(q.ncols as usize) {

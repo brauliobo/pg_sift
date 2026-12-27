@@ -427,7 +427,7 @@ pub(crate) unsafe fn bm25a_build_publish_dir_try(
     }?;
     Ok(())
 }
-pub(crate) unsafe fn bm25a_build_result_alloc_try(
+pub(crate) fn bm25a_build_result_alloc_try(
     heap_tuples: f64,
     index_tuples: f64,
 ) -> Result<*mut c_void, SiftError> {
@@ -438,7 +438,7 @@ pub(crate) unsafe fn bm25a_build_result_alloc_try(
     }?;
     Ok(a.p[0])
 }
-pub(crate) unsafe fn bm25a_build_merge_limits(
+pub(crate) fn bm25a_build_merge_limits(
     budget: usize,
     f21: bool,
     df_out: &mut u64,

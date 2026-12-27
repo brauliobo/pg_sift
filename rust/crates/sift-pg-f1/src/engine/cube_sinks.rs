@@ -506,8 +506,10 @@ pub(crate) unsafe fn sift_rs_f1_ktab_begin(
         read: Vec::new(),
     };
     let raw = register_box(cx, state)?;
-    unsafe { (*raw).sink.arg = raw.cast() };
-    unsafe { *out_sink = raw.cast() };
+    unsafe {
+        (*raw).sink.arg = raw.cast();
+        *out_sink = raw.cast();
+    }
     Ok(())
 }
 
@@ -552,8 +554,10 @@ pub(crate) unsafe fn sift_rs_f1_ktab_offer(
             return Ok(());
         }
     }
-    unsafe { sift_cpg_f1_stats_add(k.stats, 0, 1, 0, 0, 0, 0) };
-    unsafe { *out_done = true };
+    unsafe {
+        sift_cpg_f1_stats_add(k.stats, 0, 1, 0, 0, 0, 0);
+        *out_done = true;
+    }
     Ok(())
 }
 

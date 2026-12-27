@@ -490,9 +490,7 @@ pub unsafe fn sift_scube_view(
     leaf: *mut SiftScopeLeafAggC,
 ) {
     // SAFETY: delegates via `rs_void` to `cube::sift_rs_f2a_scube_view`.
-    unsafe {
-        rs_void(|eb| crate::f2::cube::cube::sift_rs_f2a_scube_view(a, shape, leaf, eb));
-    }
+    unsafe { rs_void(|eb| crate::f2::cube::cube::sift_rs_f2a_scube_view(a, shape, leaf, eb)) };
 }
 
 /// Direct C-ABI entrypoint `sift_spm_range_hits` (called from `col/f2/cube/pair_ckpt.h`).

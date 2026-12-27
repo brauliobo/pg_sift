@@ -174,22 +174,22 @@ pub unsafe fn sift_rs_util_val_remember(
     heap_file: *const RelFileLocator,
     index_file: *const RelFileLocator,
 ) {
-    // SAFETY: caller guarantees locator pointers are valid.
-    let (Some(&hf), Some(&ixf)) = (unsafe { heap_file.as_ref() }, unsafe {
-        index_file.as_ref()
-    }) else {
-        return;
-    };
-    UTIL.with(|cell| {
-        cell.borrow_mut().validations.push(ValidationEntry {
-            handle,
-            portal,
-            heap,
-            index,
-            heap_file: hf,
-            index_file: ixf,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(&hf), Some(&ixf)) = (heap_file.as_ref(), index_file.as_ref()) else {
+            return;
+        };
+        UTIL.with(|cell| {
+            cell.borrow_mut().validations.push(ValidationEntry {
+                handle,
+                portal,
+                heap,
+                index,
+                heap_file: hf,
+                index_file: ixf,
+            });
         });
-    });
+    }
 }
 
 /// Finds the newest registered validation snapshot matching `(portal, heap, index, locators)`.
@@ -203,26 +203,26 @@ pub unsafe fn sift_rs_util_val_find(
     heap_file: *const RelFileLocator,
     index_file: *const RelFileLocator,
 ) -> *mut c_void {
-    // SAFETY: caller guarantees locator pointers are valid.
-    let (Some(&hf), Some(&ixf)) = (unsafe { heap_file.as_ref() }, unsafe {
-        index_file.as_ref()
-    }) else {
-        return ptr::null_mut();
-    };
-    UTIL.with(|cell| {
-        let st = cell.borrow();
-        st.validations
-            .iter()
-            .rev()
-            .find(|e| {
-                e.portal == portal
-                    && e.heap == heap
-                    && e.index == index
-                    && loc_eq(e.heap_file, hf)
-                    && loc_eq(e.index_file, ixf)
-            })
-            .map_or(ptr::null_mut(), |e| e.handle)
-    })
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(&hf), Some(&ixf)) = (heap_file.as_ref(), index_file.as_ref()) else {
+            return ptr::null_mut();
+        };
+        UTIL.with(|cell| {
+            let st = cell.borrow();
+            st.validations
+                .iter()
+                .rev()
+                .find(|e| {
+                    e.portal == portal
+                        && e.heap == heap
+                        && e.index == index
+                        && loc_eq(e.heap_file, hf)
+                        && loc_eq(e.index_file, ixf)
+                })
+                .map_or(ptr::null_mut(), |e| e.handle)
+        })
+    }
 }
 
 /// Removes `handle` from the validation build registry.

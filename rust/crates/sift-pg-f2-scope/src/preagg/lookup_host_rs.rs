@@ -212,7 +212,7 @@ pub(crate) use crate::host::sift_meta_is_f2;
 use crate::f2::preagg::derived_host_ops::sift_col_meta_read;
 
 #[inline]
-unsafe fn schema_ncols_override(src: &CColSchema, ncols: c_int) -> CColSchema {
+fn schema_ncols_override(src: &CColSchema, ncols: c_int) -> CColSchema {
     // SAFETY: `SiftColSchema.ncols` is `c_int` at offset 0.
     unsafe {
         let mut copy = *src;
@@ -472,9 +472,7 @@ pub(crate) unsafe fn sift_derived_list_dirty_view_for_view(
             MemoryContextSwitchTo(old);
             return ptr::null();
         }
-        if !fk_out.is_null() {
-            *fk_out = r.fk;
-        }
+        sift_pg_base::guard::write_opt(fk_out, r.fk);
         let entry =
             host_alloc_bytes(size_of::<CLookupDirtyView>(), true).cast::<CLookupDirtyView>();
         let ok = sift_host_lookup_fill_dirty_view(entry, &r, (*view).snapshot.cast(), h);

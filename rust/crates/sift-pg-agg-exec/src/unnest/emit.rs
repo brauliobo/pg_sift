@@ -321,56 +321,53 @@ pub unsafe fn sift_rs_un_emit_chunk(
     count_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let nel_u = nel as usize;
-    let cap_u = batch_cap as usize;
-    let words = nel_u.div_ceil(64);
-    // SAFETY: caller guarantees valid slices for `keep`, `late`, `pidx`, and `eidx`.
-    let (keep_s, late_flags, pidx_s, eidx_s) = unsafe {
-        let keep_s = (!keep.is_null() && words > 0).then(|| slice::from_raw_parts(keep, words));
-        let late_flags: Option<Vec<bool>> = if !late.is_null() && nel_u > 0 {
-            Some(
-                slice::from_raw_parts(late, nel_u)
-                    .iter()
-                    .map(|p| !p.is_null())
-                    .collect(),
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nel_u = nel as usize;
+        let cap_u = batch_cap as usize;
+        let words = nel_u.div_ceil(64);
+        let (keep_s, late_flags, pidx_s, eidx_s) = {
+            let keep_s = (!keep.is_null() && words > 0).then(|| slice::from_raw_parts(keep, words));
+            let late_flags: Option<Vec<bool>> = if !late.is_null() && nel_u > 0 {
+                Some(
+                    slice::from_raw_parts(late, nel_u)
+                        .iter()
+                        .map(|p| !p.is_null())
+                        .collect(),
+                )
+            } else {
+                None
+            };
+            (
+                keep_s,
+                late_flags,
+                slice::from_raw_parts_mut(pidx, cap_u),
+                slice::from_raw_parts_mut(eidx, cap_u),
             )
-        } else {
-            None
         };
-        (
+        let mut err_st = SiftStatus::Ok;
+        let cnt = drive_unnest_chunk(
+            nel_u,
+            row,
+            cap_u,
             keep_s,
-            late_flags,
-            slice::from_raw_parts_mut(pidx, cap_u),
-            slice::from_raw_parts_mut(eidx, cap_u),
-        )
-    };
-    let mut err_st = SiftStatus::Ok;
-    let cnt = drive_unnest_chunk(
-        nel_u,
-        row,
-        cap_u,
-        keep_s,
-        late_flags.as_deref(),
-        pidx_s,
-        eidx_s,
-        |step| {
-            if !err_st.is_ok() {
-                return;
-            }
-            // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C callback.
-            err_st = unsafe {
-                match step {
+            late_flags.as_deref(),
+            pidx_s,
+            eidx_s,
+            |step| {
+                if !err_st.is_ok() {
+                    return;
+                }
+                err_st = match step {
                     ChunkStep::FlushPairs(m) => flush_fn(ctx, m, err),
                     ChunkStep::LatePair(k) => late_fn(ctx, k, err),
-                }
-            };
-        },
-    );
-    if !err_st.is_ok() {
-        return err_st;
+                };
+            },
+        );
+        sift_pg_base::try_status!(err_st);
+        *count_out = cnt;
+        SiftStatus::Ok
     }
-    *count_out = cnt;
-    SiftStatus::Ok
 }
 
 type PairDatumCopyFn =
@@ -428,71 +425,69 @@ unsafe fn flush_pair_buf_inner(
     flush_fn: PairFlushFn,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if buf.n == 0 {
-        return SiftStatus::Ok;
-    }
-    let m = buf.n;
-    let nel = buf.nel;
-    let mut vecs = [CSiftVec {
-        data: core::ptr::null_mut(),
-        valid: core::ptr::null_mut(),
-        sel: core::ptr::null_mut(),
-        len: 0,
-        all_valid: false,
-        dense: true,
-        r#type: 0,
-        scale: 0,
-        dict: core::ptr::null(),
-        nan: core::ptr::null(),
-        typid: 0,
-        typlen: 0,
-        typbyval: false,
-    }; 16];
-    for (c, vec) in vecs.iter_mut().enumerate().take(nel) {
-        if buf.types[c] == UNNEST_VEC_STRVIEW {
-            // SAFETY: `buf.data[c]` is sized for `UNNEST_PAIR_BATCH * 16` bytes.
-            let dst = unsafe {
-                slice::from_raw_parts_mut(buf.data[c].as_mut_ptr().cast::<CSiftStrView>(), m)
-            };
-            for (r, slot) in dst.iter_mut().enumerate() {
-                if ((buf.valid[c][r >> 6] >> (r & 63)) & 1) != 0 {
-                    *slot = make_strview(buf.str_bytes(c, r));
-                }
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if buf.n == 0 {
+            return SiftStatus::Ok;
         }
-        *vec = CSiftVec {
-            data: buf.data[c].as_mut_ptr().cast(),
-            valid: buf.valid[c].as_mut_ptr(),
+        let m = buf.n;
+        let nel = buf.nel;
+        let mut vecs = [CSiftVec {
+            data: core::ptr::null_mut(),
+            valid: core::ptr::null_mut(),
             sel: core::ptr::null_mut(),
-            len: m as u16,
+            len: 0,
             all_valid: false,
             dense: true,
-            r#type: buf.types[c],
+            r#type: 0,
             scale: 0,
             dict: core::ptr::null(),
             nan: core::ptr::null(),
-            typid: if buf.types[c] == UNNEST_VEC_DATUM {
-                buf.typids[c]
-            } else {
-                0
-            },
-            typlen: buf.typlen[c],
-            typbyval: buf.typbyval[c],
-        };
-    }
-    // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C `emit_pairs` trampoline.
-    let st = unsafe {
-        flush_fn(
+            typid: 0,
+            typlen: 0,
+            typbyval: false,
+        }; 16];
+        for (c, vec) in vecs.iter_mut().enumerate().take(nel) {
+            if buf.types[c] == UNNEST_VEC_STRVIEW {
+                let dst =
+                    slice::from_raw_parts_mut(buf.data[c].as_mut_ptr().cast::<CSiftStrView>(), m);
+                for (r, slot) in dst.iter_mut().enumerate() {
+                    if ((buf.valid[c][r >> 6] >> (r & 63)) & 1) != 0 {
+                        *slot = make_strview(buf.str_bytes(c, r));
+                    }
+                }
+            }
+            *vec = CSiftVec {
+                data: buf.data[c].as_mut_ptr().cast(),
+                valid: buf.valid[c].as_mut_ptr(),
+                sel: core::ptr::null_mut(),
+                len: m as u16,
+                all_valid: false,
+                dense: true,
+                r#type: buf.types[c],
+                scale: 0,
+                dict: core::ptr::null(),
+                nan: core::ptr::null(),
+                typid: if buf.types[c] == UNNEST_VEC_DATUM {
+                    buf.typids[c]
+                } else {
+                    0
+                },
+                typlen: buf.typlen[c],
+                typbyval: buf.typbyval[c],
+            };
+        }
+        let st = flush_fn(
             cb_ctx,
             buf.pidx.as_ptr(),
             buf.eidx.as_ptr(),
             vecs.as_ptr(),
             m as u32,
             err,
-        )
-    };
-    buf.clear();
-    st
+        );
+        buf.clear();
+        st
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -506,64 +501,58 @@ unsafe fn push_pair_buf_inner(
     copy_fn: PairDatumCopyFn,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if buf.is_full() {
-        // SAFETY: flushes full buffer via `SIFT_HOST_TRY`-wrapped C callback.
-        crate::try_status!(unsafe { flush_pair_buf_inner(buf, cb_ctx, flush_fn, err) });
-    }
-    if k == UNNEST_GATHER_NONE {
-        buf.push_none(row);
-        return SiftStatus::Ok;
-    }
-    let nel = buf.nel;
-    let ku = k as usize;
-    // SAFETY: `ev` covers `nel` readable `CSiftVec`s.
-    let evs = unsafe { slice::from_raw_parts(ev, nel) };
-    let mut col_valid = [false; 16];
-    let mut copied_datums = [[0u8; 8]; 16];
-    let mut copied_mask = 0u32;
-    let mut raw_cells = [&[][..]; 16];
-    let mut str_slices = [&[][..]; 16];
-    for c in 0..nel {
-        let src = &evs[c];
-        // SAFETY: `src.valid` covers `(ku >> 6) + 1` words when non-null.
-        let v = src.all_valid
-            || (!src.valid.is_null()
-                && ((unsafe { *src.valid.add(ku >> 6) } >> (ku & 63)) & 1) != 0);
-        if !v {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if buf.is_full() {
+            crate::try_status!(flush_pair_buf_inner(buf, cb_ctx, flush_fn, err));
         }
-        col_valid[c] = true;
-        if buf.types[c] == UNNEST_VEC_STRVIEW {
-            // SAFETY: `src.data` holds `CSiftStrView` elements.
-            let sv = unsafe { &*src.data.cast::<CSiftStrView>().add(ku) };
-            // SAFETY: `sv` is valid per caller batch contract.
-            str_slices[c] = unsafe { sv.as_bytes() };
-        } else if buf.types[c] == UNNEST_VEC_DATUM && !buf.typbyval[c] {
-            // SAFETY: `src.data` holds `u64` Datums.
-            let orig = unsafe { *src.data.cast::<u64>().add(ku) };
-            let mut cp = 0u64;
-            // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C `datumCopy` trampoline.
-            crate::try_status!(unsafe { copy_fn(cb_ctx, c as c_int, orig, &mut cp, err) });
-            copied_datums[c] = cp.to_ne_bytes();
-            copied_mask |= 1u32 << c;
-        } else {
-            let w = buf.widths[c];
-            // SAFETY: `src.data` holds elements of width `w`.
-            raw_cells[c] = unsafe { slice::from_raw_parts(src.data.cast::<u8>().add(ku * w), w) };
+        if k == UNNEST_GATHER_NONE {
+            buf.push_none(row);
+            return SiftStatus::Ok;
         }
-    }
-    for c in 0..nel {
-        if ((copied_mask >> c) & 1) != 0 {
-            raw_cells[c] = &copied_datums[c];
+        let nel = buf.nel;
+        let ku = k as usize;
+        let evs = slice::from_raw_parts(ev, nel);
+        let mut col_valid = [false; 16];
+        let mut copied_datums = [[0u8; 8]; 16];
+        let mut copied_mask = 0u32;
+        let mut raw_cells = [&[][..]; 16];
+        let mut str_slices = [&[][..]; 16];
+        for c in 0..nel {
+            let src = &evs[c];
+            let v = src.all_valid
+                || (!src.valid.is_null() && (((*src.valid.add(ku >> 6)) >> (ku & 63)) & 1) != 0);
+            if !v {
+                continue;
+            }
+            col_valid[c] = true;
+            if buf.types[c] == UNNEST_VEC_STRVIEW {
+                let sv = &*src.data.cast::<CSiftStrView>().add(ku);
+                str_slices[c] = sv.as_bytes();
+            } else if buf.types[c] == UNNEST_VEC_DATUM && !buf.typbyval[c] {
+                let orig = *src.data.cast::<u64>().add(ku);
+                let mut cp = 0u64;
+                crate::try_status!(copy_fn(cb_ctx, c as c_int, orig, &mut cp, err));
+                copied_datums[c] = cp.to_ne_bytes();
+                copied_mask |= 1u32 << c;
+            } else {
+                let w = buf.widths[c];
+                raw_cells[c] = slice::from_raw_parts(src.data.cast::<u8>().add(ku * w), w);
+            }
         }
+        for c in 0..nel {
+            if ((copied_mask >> c) & 1) != 0 {
+                raw_cells[c] = &copied_datums[c];
+            }
+        }
+        buf.push_row(
+            row,
+            &col_valid[..nel],
+            &raw_cells[..nel],
+            &str_slices[..nel],
+        );
+        SiftStatus::Ok
     }
-    buf.push_row(
-        row,
-        &col_valid[..nel],
-        &raw_cells[..nel],
-        &str_slices[..nel],
-    );
-    SiftStatus::Ok
 }
 
 /// Flushes buffered cross-row pairs via `flush_fn`.
@@ -632,29 +621,26 @@ pub unsafe fn sift_rs_un_emit_chunk_batched(
     count_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let nel_u = nel as usize;
-    let words = nel_u.div_ceil(64);
-    // SAFETY: `p`, `keep`, and `late` cover their declared lengths.
-    let (buf, keep_s, late_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nel_u = nel as usize;
+        let words = nel_u.div_ceil(64);
+        let (buf, keep_s, late_s) = (
             &mut *p.cast::<UnnestPairBuf>(),
             (!keep.is_null() && words > 0).then(|| slice::from_raw_parts(keep, words)),
             (!late.is_null() && nel_u > 0).then(|| slice::from_raw_parts(late, nel_u)),
-        )
-    };
-    for k in 0..nel_u {
-        if late_s.is_some_and(|l| !l[k].is_null()) {
-            // SAFETY: flushes via `SIFT_HOST_TRY`-wrapped C trampoline.
-            crate::try_status!(unsafe { flush_pair_buf_inner(buf, cb_ctx, flush_fn, err) });
-            // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C `emit_late_pair` trampoline.
-            crate::try_status!(unsafe { late_fn(cb_ctx, k as u32, err) });
-        } else if keep_s.is_none_or(|b| ((b[k >> 6] >> (k & 63)) & 1) != 0) {
-            // SAFETY: pushes into `buf` with `SIFT_HOST_TRY`-wrapped callbacks.
-            crate::try_status!(unsafe {
-                push_pair_buf_inner(buf, ev, row, k as u32, cb_ctx, flush_fn, copy_fn, err)
-            });
+        );
+        for k in 0..nel_u {
+            if late_s.is_some_and(|l| !l[k].is_null()) {
+                crate::try_status!(flush_pair_buf_inner(buf, cb_ctx, flush_fn, err));
+                crate::try_status!(late_fn(cb_ctx, k as u32, err));
+            } else if keep_s.is_none_or(|b| ((b[k >> 6] >> (k & 63)) & 1) != 0) {
+                crate::try_status!(push_pair_buf_inner(
+                    buf, ev, row, k as u32, cb_ctx, flush_fn, copy_fn, err
+                ));
+            }
         }
+        *count_out = unnest_count_keep_bits(keep_s, nel_u);
+        SiftStatus::Ok
     }
-    *count_out = unnest_count_keep_bits(keep_s, nel_u);
-    SiftStatus::Ok
 }

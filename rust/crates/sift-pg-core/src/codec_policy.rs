@@ -103,26 +103,26 @@ pub unsafe extern "C" fn sift_cc_policy_parse(
     spec: *const c_char,
     p: *mut SiftCcPolicy,
 ) -> *const c_char {
-    if !p.is_null() {
-        // SAFETY: caller guarantees `p` is writable.
-        unsafe { ptr::write(p, SiftCcPolicy::from(CcPolicy::auto())) };
-    }
-    if spec.is_null() {
-        return ERR_EMPTY.as_ptr();
-    }
-    // SAFETY: caller guarantees `spec` is NUL-terminated.
-    let Ok(s) = unsafe { CStr::from_ptr(spec) }.to_str() else {
-        return ERR_UNKNOWN.as_ptr();
-    };
-    match CcPolicy::parse(s) {
-        Ok(pol) => {
-            if !p.is_null() {
-                // SAFETY: caller guarantees `p` is writable.
-                unsafe { ptr::write(p, SiftCcPolicy::from(pol)) };
-            }
-            ptr::null()
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !p.is_null() {
+            ptr::write(p, SiftCcPolicy::from(CcPolicy::auto()));
         }
-        Err(ref e) => map_policy_err(e),
+        if spec.is_null() {
+            return ERR_EMPTY.as_ptr();
+        }
+        let Ok(s) = CStr::from_ptr(spec).to_str() else {
+            return ERR_UNKNOWN.as_ptr();
+        };
+        match CcPolicy::parse(s) {
+            Ok(pol) => {
+                if !p.is_null() {
+                    ptr::write(p, SiftCcPolicy::from(pol));
+                }
+                ptr::null()
+            }
+            Err(ref e) => map_policy_err(e),
+        }
     }
 }
 
@@ -157,51 +157,47 @@ pub unsafe extern "C" fn sift_cc_policy_for_columns(
     policies: *mut SiftCcPolicy,
     def_out: *mut SiftCcPolicy,
 ) -> *const c_char {
-    if !def_out.is_null() {
-        // SAFETY: caller guarantees `def_out` is writable.
-        unsafe { ptr::write(def_out, SiftCcPolicy::from(CcPolicy::auto())) };
-    }
-    if spec.is_null() {
-        return ptr::null();
-    }
-    // SAFETY: caller guarantees `spec` is NUL-terminated.
-    let Ok(s) = unsafe { CStr::from_ptr(spec) }.to_str() else {
-        return ERR_UNKNOWN.as_ptr();
-    };
-    let n = if ncols > 0 && !policies.is_null() && !colnames.is_null() {
-        ncols as usize
-    } else {
-        0
-    };
-    let mut owned_names = Vec::with_capacity(n);
-    for &cptr in unsafe { sift_pg_base::guard::opt_slice(colnames, n) } {
-        let name = if cptr.is_null() {
-            String::new()
-        } else {
-            // SAFETY: `cptr` is a valid NUL-terminated string.
-            unsafe { CStr::from_ptr(cptr) }
-                .to_string_lossy()
-                .into_owned()
-        };
-        owned_names.push(name);
-    }
-    let name_refs: Vec<&str> = owned_names.iter().map(String::as_str).collect();
-    match policy_for_columns(s, &name_refs) {
-        Ok((pols, def)) => {
-            if !def_out.is_null() {
-                // SAFETY: caller guarantees `def_out` is writable.
-                unsafe { ptr::write(def_out, SiftCcPolicy::from(def)) };
-            }
-            if n > 0 {
-                // SAFETY: `policies` holds `n` writable entries.
-                let dst = unsafe { slice::from_raw_parts_mut(policies, n) };
-                for (slot, pol) in dst.iter_mut().zip(pols) {
-                    *slot = SiftCcPolicy::from(pol);
-                }
-            }
-            ptr::null()
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !def_out.is_null() {
+            ptr::write(def_out, SiftCcPolicy::from(CcPolicy::auto()));
         }
-        Err(ref e) => map_policy_err(e),
+        if spec.is_null() {
+            return ptr::null();
+        }
+        let Ok(s) = CStr::from_ptr(spec).to_str() else {
+            return ERR_UNKNOWN.as_ptr();
+        };
+        let n = if ncols > 0 && !policies.is_null() && !colnames.is_null() {
+            ncols as usize
+        } else {
+            0
+        };
+        let mut owned_names = Vec::with_capacity(n);
+        for &cptr in sift_pg_base::guard::opt_slice(colnames, n) {
+            let name = if cptr.is_null() {
+                String::new()
+            } else {
+                CStr::from_ptr(cptr).to_string_lossy().into_owned()
+            };
+            owned_names.push(name);
+        }
+        let name_refs: Vec<&str> = owned_names.iter().map(String::as_str).collect();
+        match policy_for_columns(s, &name_refs) {
+            Ok((pols, def)) => {
+                if !def_out.is_null() {
+                    ptr::write(def_out, SiftCcPolicy::from(def));
+                }
+                if n > 0 {
+                    let dst = slice::from_raw_parts_mut(policies, n);
+                    for (slot, pol) in dst.iter_mut().zip(pols) {
+                        *slot = SiftCcPolicy::from(pol);
+                    }
+                }
+                ptr::null()
+            }
+            Err(ref e) => map_policy_err(e),
+        }
     }
 }
 
@@ -225,18 +221,17 @@ pub unsafe extern "C" fn sift_cc_policy_for_column(
 /// `p` must point to a valid `SiftCcPolicy`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_policy_name(p: *const SiftCcPolicy) -> *mut c_char {
-    let pol = if p.is_null() {
-        CcPolicy::auto()
-    } else {
-        // SAFETY: caller guarantees `p` is valid.
-        CcPolicy::from(unsafe { *p })
-    };
-    let name = pol.canonical_name();
-    let bytes = name.as_bytes();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates `bytes.len() + 1` bytes in `CurrentMemoryContext`.
-    let out = unsafe {
-        sift_host_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pol = if p.is_null() {
+            CcPolicy::auto()
+        } else {
+            CcPolicy::from(*p)
+        };
+        let name = pol.canonical_name();
+        let bytes = name.as_bytes();
+        let mut eb = SiftErrBuf::zeroed();
+        let out = sift_host_alloc(
             ptr::null_mut(),
             ptr::null_mut(),
             bytes.len() + 1,
@@ -244,14 +239,13 @@ pub unsafe extern "C" fn sift_cc_policy_name(p: *const SiftCcPolicy) -> *mut c_c
             false,
             &mut eb,
         )
-        .cast::<u8>()
-    };
-    if out.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `out` has `bytes.len() + 1` writable bytes.
-    unsafe {
+        .cast::<u8>();
+        if out.is_null() {
+            return ptr::null_mut();
+        }
+
         sift_pg_base::guard::write_cstr(out, bytes.as_ref());
+
+        out.cast::<c_char>()
     }
-    out.cast::<c_char>()
 }

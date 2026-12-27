@@ -41,7 +41,7 @@ pub fn seg_within(room: u64, off: u64, a: u64, b: u64) -> bool {
     off <= room && a <= room - off && b <= room - off - a
 }
 
-unsafe fn zones_end(seg: &SiftColSegmentC) -> usize {
+fn zones_end(seg: &SiftColSegmentC) -> usize {
     // SAFETY: `seg.schema` is valid.
     let ncols = unsafe { (*seg.schema).ncols as usize };
     let mut at = align8(2 * size_of::<u32>() + ncols * size_of::<u64>());
@@ -55,128 +55,122 @@ unsafe fn zones_end(seg: &SiftColSegmentC) -> usize {
 pub(crate) unsafe fn seg_pagg_header_impl(
     seg: *mut SiftColSegmentC,
 ) -> Result<*const PaggHeaderHeadC, SiftError> {
-    // SAFETY: `seg` and `seg.priv_ptr` are valid.
-    let s = unsafe { &*seg };
-    // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
-    let pv = unsafe { &mut *s.priv_ptr };
-    if !pv.pagg.is_null() {
-        return Ok(pv.pagg);
-    }
-    // SAFETY: `s.hdr` and `s.schema` are valid.
-    let sec = unsafe { seg_sec_ref(s, SIFT_SEC_DICTIDX) };
-    // SAFETY: `s.schema` is valid and non-null per caller contract.
-    let ncols = unsafe { (*s.schema).ncols as usize };
-    let ver = sift_f1_store::f1_preagg::pagg_version_for_minor(s.entry.format);
-    // SAFETY: `s` is valid.
-    let end = unsafe { zones_end(s) };
-    let hsz = sift_f1_store::f1_preagg::pagg_hdr_size(ver, ncols);
-    if (end as u64) + (hsz as u64) > sec.len {
-        return Err(super::segment_damage(
-            s,
-            format!(
-                "The ZONES section holds {} bytes, no room for the pre-aggregates after {end}.",
-                sec.len
-            ),
-        ));
-    }
-    // SAFETY: allocates `PaggHeader` in `s.mcxt`.
-    let h: *mut PaggHeaderHeadC = unsafe { host_alloc(s.mcxt, hsz, 8, false) }.cast();
-    // SAFETY: reads `hsz` bytes into `h`.
-    unsafe { seg_read_impl(seg, sec.off + (end as u64), hsz, h.cast()) }?;
-    // SAFETY: `h` has `hsz` valid bytes.
-    let hr = unsafe { &*h };
-    if hr.magic != PAGG_MAGIC || hr.version != ver || hr.ncols != (ncols as u32) || hr.nsb != s.nsb
-    {
-        return Err(super::segment_damage(
-            s,
-            format!(
-                "The pre-aggregates start with 0x{:08x}, version {}, {} leaves, {} units; a segment of column format 1.{} has version {ver}.",
-                hr.magic, hr.version, hr.ncols, hr.nsb, s.entry.format
-            ),
-        ));
-    }
-    let room = sec.len - (end as u64);
-    let lb_sz = lagg_block_size(s.nsb) as u64;
-    let dir_sz = u64::from(s.nsb + 1) * 8;
-    for c in 0..ncols {
-        // SAFETY: `c < ncols`.
-        let loff = unsafe { hr.lagg_off(c) };
-        if !loff.is_multiple_of(8) || (loff != 0 && !seg_within(room, loff, lb_sz, 0)) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*seg;
+        let pv = &mut *s.priv_ptr;
+        if !pv.pagg.is_null() {
+            return Ok(pv.pagg);
+        }
+        let sec = seg_sec_ref(s, SIFT_SEC_DICTIDX);
+        let ncols = (*s.schema).ncols as usize;
+        let ver = sift_f1_store::f1_preagg::pagg_version_for_minor(s.entry.format);
+        let end = zones_end(s);
+        let hsz = sift_f1_store::f1_preagg::pagg_hdr_size(ver, ncols);
+        if (end as u64) + (hsz as u64) > sec.len {
             return Err(super::segment_damage(
                 s,
-                format!("The sums of leaf {c} lie outside the section."),
+                format!(
+                    "The ZONES section holds {} bytes, no room for the pre-aggregates after {end}.",
+                    sec.len
+                ),
             ));
         }
-    }
-    if hr.cubedir_off != 0
-        && (!hr.cubedir_off.is_multiple_of(8)
-            || !seg_within(room, hr.cubedir_off, dir_sz, hr.cube_bytes))
-    {
-        return Err(super::segment_damage(
-            s,
-            format!(
-                "The cubes ({} bytes at {}) lie outside the section.",
-                hr.cube_bytes, hr.cubedir_off
-            ),
-        ));
-    }
-    let check_sub =
-        |slot: usize, dir_extra: u64, min_bytes: u64, label: &str| -> Result<(), SiftError> {
-            // SAFETY: caller verified `ver` supports `slot..=slot+1`.
-            let (off, bytes) = unsafe { (hr.lagg_off(slot), hr.lagg_off(slot + 1)) };
-            if off != 0
-                && (!off.is_multiple_of(8)
-                    || bytes < min_bytes
-                    || !seg_within(room, off, dir_extra, bytes))
-            {
+        let h: *mut PaggHeaderHeadC = host_alloc(s.mcxt, hsz, 8, false).cast();
+        seg_read_impl(seg, sec.off + (end as u64), hsz, h.cast())?;
+        let hr = &*h;
+        if hr.magic != PAGG_MAGIC
+            || hr.version != ver
+            || hr.ncols != (ncols as u32)
+            || hr.nsb != s.nsb
+        {
+            return Err(super::segment_damage(
+                s,
+                format!(
+                    "The pre-aggregates start with 0x{:08x}, version {}, {} leaves, {} units; a segment of column format 1.{} has version {ver}.",
+                    hr.magic, hr.version, hr.ncols, hr.nsb, s.entry.format
+                ),
+            ));
+        }
+        let room = sec.len - (end as u64);
+        let lb_sz = lagg_block_size(s.nsb) as u64;
+        let dir_sz = u64::from(s.nsb + 1) * 8;
+        for c in 0..ncols {
+            let loff = hr.lagg_off(c);
+            if !loff.is_multiple_of(8) || (loff != 0 && !seg_within(room, loff, lb_sz, 0)) {
                 return Err(super::segment_damage(
                     s,
-                    format!("The {label} ({bytes} bytes at {off}) lie outside the section."),
+                    format!("The sums of leaf {c} lie outside the section."),
                 ));
             }
-            Ok(())
-        };
-    let sets_min = (size_of::<SetsHeaderC>() + size_of::<SetsLeafC>()) as u64;
-    if ver > 1 {
-        check_sub(ncols, dir_sz, 0, "element cubes")?;
-    }
-    if ver > 2 {
-        check_sub(ncols + 2, 0, sets_min, "small-set summaries")?;
-    }
-    if ver > 3 {
-        check_sub(
-            ncols + 4,
-            0,
-            size_of::<SuperHeaderC>() as u64,
-            "superunit block",
-        )?;
-        // SAFETY: `ver > 3` has slots `ncols+4..=ncols+5`.
-        let (off, bytes) = unsafe { (hr.lagg_off(ncols + 4), hr.lagg_off(ncols + 5)) };
-        if off == 0 && bytes != 0 {
+        }
+        if hr.cubedir_off != 0
+            && (!hr.cubedir_off.is_multiple_of(8)
+                || !seg_within(room, hr.cubedir_off, dir_sz, hr.cube_bytes))
+        {
             return Err(super::segment_damage(
                 s,
-                format!("The superunit block has {bytes} bytes and no offset."),
+                format!(
+                    "The cubes ({} bytes at {}) lie outside the section.",
+                    hr.cube_bytes, hr.cubedir_off
+                ),
             ));
         }
+        let check_sub =
+            |slot: usize, dir_extra: u64, min_bytes: u64, label: &str| -> Result<(), SiftError> {
+                let (off, bytes) = (hr.lagg_off(slot), hr.lagg_off(slot + 1));
+                if off != 0
+                    && (!off.is_multiple_of(8)
+                        || bytes < min_bytes
+                        || !seg_within(room, off, dir_extra, bytes))
+                {
+                    return Err(super::segment_damage(
+                        s,
+                        format!("The {label} ({bytes} bytes at {off}) lie outside the section."),
+                    ));
+                }
+                Ok(())
+            };
+        let sets_min = (size_of::<SetsHeaderC>() + size_of::<SetsLeafC>()) as u64;
+        if ver > 1 {
+            check_sub(ncols, dir_sz, 0, "element cubes")?;
+        }
+        if ver > 2 {
+            check_sub(ncols + 2, 0, sets_min, "small-set summaries")?;
+        }
+        if ver > 3 {
+            check_sub(
+                ncols + 4,
+                0,
+                size_of::<SuperHeaderC>() as u64,
+                "superunit block",
+            )?;
+            let (off, bytes) = (hr.lagg_off(ncols + 4), hr.lagg_off(ncols + 5));
+            if off == 0 && bytes != 0 {
+                return Err(super::segment_damage(
+                    s,
+                    format!("The superunit block has {bytes} bytes and no offset."),
+                ));
+            }
+        }
+        if ver > 4 {
+            check_sub(ncols + 6, 0, sets_min, "sorted runs")?;
+        }
+        if ver > 5 {
+            check_sub(ncols + 8, dir_sz, 0, "exception cubes")?;
+            check_sub(ncols + 10, dir_sz, 0, "exception element blobs")?;
+        }
+        if ver > 6 {
+            check_sub(ncols + 12, 0, sets_min, "sketches")?;
+        }
+        if ver > 7 {
+            check_sub(ncols + 14, 0, 8, "key tables")?;
+        }
+        pv.pagg_end = end;
+        pv.pagg = h;
+        pv.lagg = host_alloc(s.mcxt, ncols.max(1) * size_of::<*const u64>(), 8, true).cast();
+        Ok(h)
     }
-    if ver > 4 {
-        check_sub(ncols + 6, 0, sets_min, "sorted runs")?;
-    }
-    if ver > 5 {
-        check_sub(ncols + 8, dir_sz, 0, "exception cubes")?;
-        check_sub(ncols + 10, dir_sz, 0, "exception element blobs")?;
-    }
-    if ver > 6 {
-        check_sub(ncols + 12, 0, sets_min, "sketches")?;
-    }
-    if ver > 7 {
-        check_sub(ncols + 14, 0, 8, "key tables")?;
-    }
-    pv.pagg_end = end;
-    pv.pagg = h;
-    // SAFETY: allocates per-leaf `lagg` cache array in `s.mcxt`.
-    pv.lagg = unsafe { host_alloc(s.mcxt, ncols.max(1) * size_of::<*const u64>(), 8, true) }.cast();
-    Ok(h)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -193,42 +187,36 @@ pub(crate) unsafe fn seg_unit_blob_part(
     to: u64,
     len_out: *mut u32,
 ) -> Result<*const u8, SiftError> {
-    // SAFETY: `len_out` is valid.
-    unsafe { *len_out = 0 };
-    if dir_off == 0 {
-        return Ok(ptr::null());
-    }
-    // SAFETY: `seg` and `seg.priv_ptr` are valid.
-    let s = unsafe { &*seg };
-    let at =
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
-        unsafe { seg_sec_ref(s, SIFT_SEC_DICTIDX).off + ((*s.priv_ptr).pagg_end as u64) } + dir_off;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: loads directory on first use.
-    if unsafe { (*dir).is_null() } {
-        // SAFETY: reads and validates monotone directory in `s.mcxt`.
-        unsafe { *dir = read_monotone_u64_dir(seg, s.mcxt, at, n, bytes, "cube directory")? };
-    }
-    // SAFETY: `u + 1 <= n`.
-    let (u0, u1) = unsafe {
-        let dp = *dir;
-        (*dp.add(u as usize), *dp.add(u as usize + 1))
-    };
-    let ulen = u1 - u0;
-    if from > ulen || (to != u64::MAX && to > ulen) {
-        return Err(seg_corrupt(format!(
-            "The cube of group {u} is cut at {} of {ulen} bytes.",
-            from.max(to)
-        )));
-    }
-    let b0 = u0 + from;
-    let b1 = u0 + to.min(ulen);
-    if b1 <= b0 {
-        return Ok(ptr::null());
-    }
-    let need = (b1 - b0) as usize;
-    // SAFETY: grows scratch buffer in `s.mcxt` if needed.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        *len_out = 0;
+        if dir_off == 0 {
+            return Ok(ptr::null());
+        }
+        let s = &*seg;
+        let at = (seg_sec_ref(s, SIFT_SEC_DICTIDX).off + ((*s.priv_ptr).pagg_end as u64)) + dir_off;
+        let mut eb = SiftErrBuf::zeroed();
+        if (*dir).is_null() {
+            *dir = read_monotone_u64_dir(seg, s.mcxt, at, n, bytes, "cube directory")?;
+        }
+        let (u0, u1) = {
+            let dp = *dir;
+            (*dp.add(u as usize), *dp.add(u as usize + 1))
+        };
+        let ulen = u1 - u0;
+        if from > ulen || (to != u64::MAX && to > ulen) {
+            return Err(seg_corrupt(format!(
+                "The cube of group {u} is cut at {} of {ulen} bytes.",
+                from.max(to)
+            )));
+        }
+        let b0 = u0 + from;
+        let b1 = u0 + to.min(ulen);
+        if b1 <= b0 {
+            return Ok(ptr::null());
+        }
+        let need = (b1 - b0) as usize;
+
         if need > *cap {
             *cap = need.max(2 * (*cap));
             *buf = if (*buf).is_null() {
@@ -253,12 +241,11 @@ pub(crate) unsafe fn cseg_cube_impl(
     u: u32,
     len_out: *mut u32,
 ) -> Result<*const u8, SiftError> {
-    // SAFETY: loads preagg header.
-    let h = unsafe { &*seg_pagg_header_impl(seg)? };
-    // SAFETY: `seg` and `seg.priv_ptr` are valid.
-    let (nsb, pv) = unsafe { ((*seg).nsb, &mut *(*seg).priv_ptr) };
-    // SAFETY: delegates to `seg_unit_blob_part`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let h = &*seg_pagg_header_impl(seg)?;
+        let (nsb, pv) = ((*seg).nsb, &mut *(*seg).priv_ptr);
+
         seg_unit_blob_part(
             seg,
             nsb,
@@ -280,20 +267,17 @@ pub(crate) unsafe fn cseg_ecube_impl(
     u: u32,
     len_out: *mut u32,
 ) -> Result<*const u8, SiftError> {
-    // SAFETY: loads preagg header.
-    let h = unsafe { &*seg_pagg_header_impl(seg)? };
-    if h.version < 2 {
-        // SAFETY: `len_out` is valid.
-        unsafe { *len_out = 0 };
-        return Ok(ptr::null());
-    }
-    let ncols = h.ncols as usize;
-    // SAFETY: `version >= 2` has slots `ncols..=ncols+1`.
-    let (off, bytes) = unsafe { (h.lagg_off(ncols), h.lagg_off(ncols + 1)) };
-    // SAFETY: `seg` and `seg.priv_ptr` are valid.
-    let (nsb, pv) = unsafe { ((*seg).nsb, &mut *(*seg).priv_ptr) };
-    // SAFETY: delegates to `seg_unit_blob_part`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let h = &*seg_pagg_header_impl(seg)?;
+        if h.version < 2 {
+            *len_out = 0;
+            return Ok(ptr::null());
+        }
+        let ncols = h.ncols as usize;
+        let (off, bytes) = (h.lagg_off(ncols), h.lagg_off(ncols + 1));
+        let (nsb, pv) = ((*seg).nsb, &mut *(*seg).priv_ptr);
+
         seg_unit_blob_part(
             seg,
             nsb,
@@ -316,23 +300,22 @@ pub(crate) unsafe fn cseg_rollup_impl(
     list: c_int,
     len_out: *mut u32,
 ) -> Result<*const u8, SiftError> {
-    let mut elen = 0u32;
-    // SAFETY: reads element cube blob.
-    let e = unsafe { cseg_ecube_impl(seg, u, &mut elen)? };
-    if e.is_null() {
-        // SAFETY: `len_out` is valid.
-        unsafe { *len_out = 0 };
-        return Ok(ptr::null());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut elen = 0u32;
+        let e = cseg_ecube_impl(seg, u, &mut elen)?;
+        if e.is_null() {
+            *len_out = 0;
+            return Ok(ptr::null());
+        }
+        let r = sift_cpagg_elem_cube((*seg).schema, e, elen, list, len_out);
+        if *len_out == u32::MAX {
+            return Err(seg_corrupt(format!(
+                "The rollups of unit {u} do not decode."
+            )));
+        }
+        Ok(r)
     }
-    // SAFETY: `sift_cpagg_elem_cube` is a Rust FFI helper.
-    let r = unsafe { sift_cpagg_elem_cube((*seg).schema, e, elen, list, len_out) };
-    // SAFETY: `len_out` is valid.
-    if unsafe { *len_out } == u32::MAX {
-        return Err(seg_corrupt(format!(
-            "The rollups of unit {u} do not decode."
-        )));
-    }
-    Ok(r)
 }
 
 /* ---------- FFI entrypoints ---------- */
@@ -364,12 +347,12 @@ pub unsafe fn sift_rs_seg_unit_blob(
     len: *mut u32,
     out: *mut *const u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: delegates to `seg_unit_blob_part`.
-    let p =
-        unsafe { seg_unit_blob_part(seg, n, u, dir_off, bytes, dir, buf, cap, 0, u64::MAX, len)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = p };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = seg_unit_blob_part(seg, n, u, dir_off, bytes, dir, buf, cap, 0, u64::MAX, len)?;
+        *out = p;
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -380,58 +363,45 @@ pub unsafe fn sift_rs_cseg_agg(
     u: u32,
     a: *mut SiftCAggC,
 ) -> Result<(), SiftError> {
-    // SAFETY: loads preagg header and zone arrays.
-    let h = unsafe { &*seg_pagg_header_impl(seg)? };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `zone_arrays_impl`.
-    let z = unsafe { &*zone_arrays_impl(seg, col)? };
-    // SAFETY: `seg` and `seg.schema` are valid.
-    let s = unsafe { &*seg };
-    let c = col as usize;
-    // SAFETY: `s.schema` is valid and non-null per caller contract.
-    let def = unsafe { &*(*s.schema).cols.add(c) };
-    let idx = u as usize;
-    // SAFETY: `idx < s.nsb` and `a` is valid.
-    let ar = unsafe { &mut *a };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `from_bits`.
-    *ar = unsafe {
-        let sv = *z.sum.add(idx);
-        SiftCAggC {
-            nvals: *z.nvals.add(idx),
-            nnull: *z.nnull.add(idx),
-            min: *z.min.add(idx),
-            max: *z.max.add(idx),
-            sum_f: if def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8 {
-                f64::from_bits(sv as u64)
-            } else {
-                0.0
-            },
-            zflags: *z.flags.add(idx),
-            ..Default::default()
-        }
-    };
-    // SAFETY: `c < ncols`.
-    let loff = unsafe { h.lagg_off(c) };
-    if loff != 0 {
-        // SAFETY: `s.priv_ptr` is valid.
-        let pv = unsafe { &mut *s.priv_ptr };
-        // SAFETY: `pv.lagg.add` is valid and within bounds per caller contract.
-        let mut b = unsafe { *pv.lagg.add(c) };
-        if b.is_null() {
-            let sz = lagg_block_size(s.nsb);
-            // SAFETY: allocates lagg block in `s.mcxt`.
-            let blk: *mut u64 = unsafe { host_alloc(s.mcxt, sz, 8, false) }.cast();
-            let off =
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
-                    unsafe { seg_sec_ref(s, SIFT_SEC_DICTIDX).off } + (pv.pagg_end as u64) + loff;
-            // SAFETY: reads `sz` bytes into `blk`.
-            unsafe { seg_read_impl(seg, off, sz, blk.cast()) }?;
-            // SAFETY: caches `blk`.
-            unsafe { *pv.lagg.add(c) = blk };
-            b = blk;
-        }
-        let nsb = s.nsb as usize;
-        // SAFETY: `b` has `4 * nsb` u64s followed by `nsb` u32s.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = &*seg_pagg_header_impl(seg)?;
+        let z = &*zone_arrays_impl(seg, col)?;
+        let s = &*seg;
+        let c = col as usize;
+        let def = &*(*s.schema).cols.add(c);
+        let idx = u as usize;
+        let ar = &mut *a;
+        *ar = {
+            let sv = *z.sum.add(idx);
+            SiftCAggC {
+                nvals: *z.nvals.add(idx),
+                nnull: *z.nnull.add(idx),
+                min: *z.min.add(idx),
+                max: *z.max.add(idx),
+                sum_f: if def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8 {
+                    f64::from_bits(sv as u64)
+                } else {
+                    0.0
+                },
+                zflags: *z.flags.add(idx),
+                ..Default::default()
+            }
+        };
+        let loff = h.lagg_off(c);
+        if loff != 0 {
+            let pv = &mut *s.priv_ptr;
+            let mut b = *pv.lagg.add(c);
+            if b.is_null() {
+                let sz = lagg_block_size(s.nsb);
+                let blk: *mut u64 = host_alloc(s.mcxt, sz, 8, false).cast();
+                let off = seg_sec_ref(s, SIFT_SEC_DICTIDX).off + (pv.pagg_end as u64) + loff;
+                seg_read_impl(seg, off, sz, blk.cast())?;
+                *pv.lagg.add(c) = blk;
+                b = blk;
+            }
+            let nsb = s.nsb as usize;
+
             ar.sum = SiftW128C {
                 lo: *b.add(idx),
                 hi: *b.add(nsb + idx) as i64,
@@ -443,8 +413,8 @@ pub unsafe fn sift_rs_cseg_agg(
             ar.flags = *b.add(4 * nsb).cast::<u32>().add(idx);
             ar.has_sums = true;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_cube`.
@@ -491,21 +461,21 @@ pub(super) unsafe fn read_monotone_u64_dir(
     bytes: u64,
     label: &str,
 ) -> Result<*mut u64, SiftError> {
-    let dbytes = ((n as usize) + 1) * size_of::<u64>();
-    // SAFETY: allocates directory in `mcxt`.
-    let dptr: *mut u64 = unsafe { host_alloc(mcxt, dbytes, 8, false) }.cast();
-    // SAFETY: reads directory from segment.
-    unsafe { seg_read_impl(seg, at, dbytes, dptr.cast()) }?;
-    for i in 0..n {
-        // SAFETY: `i + 1 <= n`.
-        let (d0, d1) = unsafe { (*dptr.add(i as usize), *dptr.add(i as usize + 1)) };
-        if d0 > d1 || d1 > bytes {
-            return Err(seg_corrupt(format!(
-                "The {label} is out of order at unit {i}."
-            )));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let dbytes = ((n as usize) + 1) * size_of::<u64>();
+        let dptr: *mut u64 = host_alloc(mcxt, dbytes, 8, false).cast();
+        seg_read_impl(seg, at, dbytes, dptr.cast())?;
+        for i in 0..n {
+            let (d0, d1) = (*dptr.add(i as usize), *dptr.add(i as usize + 1));
+            if d0 > d1 || d1 > bytes {
+                return Err(seg_corrupt(format!(
+                    "The {label} is out of order at unit {i}."
+                )));
+            }
         }
+        Ok(dptr)
     }
-    Ok(dptr)
 }
 
 unsafe fn read_xcube_blob(
@@ -515,33 +485,28 @@ unsafe fn read_xcube_blob(
     len: *mut u32,
     out: *mut *const u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: loads preagg header.
-    let h = unsafe { &*seg_pagg_header_impl(seg)? };
-    if h.version < 6 {
-        // SAFETY: `len` and `out` are valid.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = &*seg_pagg_header_impl(seg)?;
+        if h.version < 6 {
             *len = 0;
             *out = ptr::null();
+
+            return Ok(());
         }
-        return Ok(());
+        let ncols = h.ncols as usize;
+        let base = if is_elem { ncols + 10 } else { ncols + 8 };
+        let (off, bytes) = (h.lagg_off(base), h.lagg_off(base + 1));
+        let (nsb, pv) = ((*seg).nsb, &mut *(*seg).priv_ptr);
+        let (dir, buf, cap) = if is_elem {
+            (&mut pv.xecubedir, &mut pv.xecubebuf, &mut pv.xecubecap)
+        } else {
+            (&mut pv.xcubedir, &mut pv.xcubebuf, &mut pv.xcubecap)
+        };
+        let p = seg_unit_blob_part(seg, nsb, u, off, bytes, dir, buf, cap, 0, u64::MAX, len)?;
+        *out = p;
+        Ok(())
     }
-    let ncols = h.ncols as usize;
-    let base = if is_elem { ncols + 10 } else { ncols + 8 };
-    // SAFETY: `version >= 6` has slots `base..=base+1`.
-    let (off, bytes) = unsafe { (h.lagg_off(base), h.lagg_off(base + 1)) };
-    // SAFETY: `seg` and `seg.priv_ptr` are valid.
-    let (nsb, pv) = unsafe { ((*seg).nsb, &mut *(*seg).priv_ptr) };
-    let (dir, buf, cap) = if is_elem {
-        (&mut pv.xecubedir, &mut pv.xecubebuf, &mut pv.xecubecap)
-    } else {
-        (&mut pv.xcubedir, &mut pv.xcubebuf, &mut pv.xcubecap)
-    };
-    // SAFETY: reads exception cube blob.
-    let p =
-        unsafe { seg_unit_blob_part(seg, nsb, u, off, bytes, dir, buf, cap, 0, u64::MAX, len)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = p };
-    Ok(())
 }
 
 /// # Safety
@@ -591,29 +556,28 @@ pub(crate) unsafe fn sift_rs_cseg_rollup_bytes(
     sample: u32,
     out: &mut f64,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` is valid.
-    let nsb = unsafe { (*seg).nsb };
-    let n = nsb.min(sample);
-    let mut bytes = 0.0f64;
-    // SAFETY: counts key-group rollup bytes.
-    let nsu = unsafe { cseg_super_count_impl(seg)? };
-    for k in 0..nsu {
-        let mut len = 0u32;
-        // SAFETY: reads group `k` rollup.
-        if !unsafe { cseg_super_rollup_impl(seg, k, &mut len)? }.is_null() {
-            bytes += f64::from(len);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nsb = (*seg).nsb;
+        let n = nsb.min(sample);
+        let mut bytes = 0.0f64;
+        let nsu = cseg_super_count_impl(seg)?;
+        for k in 0..nsu {
+            let mut len = 0u32;
+            if !cseg_super_rollup_impl(seg, k, &mut len)?.is_null() {
+                bytes += f64::from(len);
+            }
         }
-    }
-    for i in 0..n {
-        let u = (u64::from(i) * u64::from(nsb) / u64::from(n)) as u32;
-        let mut len = 0u32;
-        // SAFETY: reads unit `u` row rollup.
-        if !unsafe { cseg_rollup_impl(seg, u, -1, &mut len)? }.is_null() {
-            bytes += f64::from(len) * f64::from(nsb) / f64::from(n);
+        for i in 0..n {
+            let u = (u64::from(i) * u64::from(nsb) / u64::from(n)) as u32;
+            let mut len = 0u32;
+            if !cseg_rollup_impl(seg, u, -1, &mut len)?.is_null() {
+                bytes += f64::from(len) * f64::from(nsb) / f64::from(n);
+            }
         }
+        *out = bytes;
+        Ok(())
     }
-    *out = bytes;
-    Ok(())
 }
 
 /// # Safety
@@ -625,19 +589,17 @@ pub(crate) unsafe fn sift_rs_cseg_dim_cube(
     len: *mut u32,
     out: *mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `seg.schema` is valid.
-    let list = unsafe { (*(*(*seg).schema).cols.add(dim as usize)).parent };
-    // SAFETY: routes to cube or element rollup.
-    let p = if list < 0 {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_cube_impl`.
-        unsafe { cseg_cube_impl(seg, u, len)? }
-    } else {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_rollup_impl`.
-        unsafe { cseg_rollup_impl(seg, u, list.into(), len)? }
-    };
-    // SAFETY: `out` is valid.
-    unsafe { *out = p };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let list = (*(*(*seg).schema).cols.add(dim as usize)).parent;
+        let p = if list < 0 {
+            cseg_cube_impl(seg, u, len)?
+        } else {
+            cseg_rollup_impl(seg, u, list.into(), len)?
+        };
+        *out = p;
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -700,34 +662,30 @@ pub unsafe fn sift_rs_cseg_preagg_bytes(
     seg: *mut SiftColSegmentC,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: loads preagg header.
-    let h = unsafe { &*seg_pagg_header_impl(seg)? };
-    let ncols = h.ncols as usize;
-    // SAFETY: reads optional section byte sizes.
-    let sb = if h.version > 2 {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `lagg_off`.
-        unsafe { h.lagg_off(ncols + 3) }
-    } else {
-        0
-    };
-    let rb = if h.version > 4 {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `lagg_off`.
-        unsafe { h.lagg_off(ncols + 7) }
-    } else {
-        0
-    };
-    let hb = if h.version > 6 {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `lagg_off`.
-        unsafe { h.lagg_off(ncols + 13) }
-    } else {
-        0
-    };
-    // SAFETY: `seg`, `seg.hdr`, `seg.priv_ptr` are valid.
-    let total = unsafe {
-        let s = &*seg;
-        seg_sec_ref(s, SIFT_SEC_DICTIDX).len - ((*s.priv_ptr).pagg_end as u64) - sb - rb - hb
-    };
-    // SAFETY: `out` is valid.
-    unsafe { *out = total };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = &*seg_pagg_header_impl(seg)?;
+        let ncols = h.ncols as usize;
+        let sb = if h.version > 2 {
+            h.lagg_off(ncols + 3)
+        } else {
+            0
+        };
+        let rb = if h.version > 4 {
+            h.lagg_off(ncols + 7)
+        } else {
+            0
+        };
+        let hb = if h.version > 6 {
+            h.lagg_off(ncols + 13)
+        } else {
+            0
+        };
+        let total = {
+            let s = &*seg;
+            seg_sec_ref(s, SIFT_SEC_DICTIDX).len - ((*s.priv_ptr).pagg_end as u64) - sb - rb - hb
+        };
+        *out = total;
+        Ok(())
+    }
 }

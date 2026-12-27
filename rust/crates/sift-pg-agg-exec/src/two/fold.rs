@@ -499,20 +499,14 @@ unsafe fn fold_row_in_bcx(
             for i in 0..(*f).ninputs as usize {
                 let (mut d, mut isnull) = (0usize, false);
                 let st = eval_input(i, &mut d, &mut isnull);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                sift_pg_base::try_status!(st);
                 let st = put_input(&mut *(*f).inp.add(i), (*f).n, d, isnull, err);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                sift_pg_base::try_status!(st);
             }
             SiftStatus::Ok
         })();
         crate::shared::externs::sift_cpg_mcxt_switch(old);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         (*f).cells += 1;
         (*f).n += 1;
         if (*f).n as usize == SIFT_VEC_LEN {
@@ -627,9 +621,7 @@ pub unsafe fn sift_two_fold_cells(f: *const TwoFold) -> u64 {
 /// `f` must be valid per the C-ABI contract.
 pub unsafe fn sift_two_fold_set_stream_parallel_batches(f: *mut TwoFold, batches: u64) {
     // SAFETY: f points to a valid TwoFold.
-    unsafe {
-        (*f).stream_parallel_batches = batches;
-    }
+    unsafe { (*f).stream_parallel_batches = batches };
 }
 
 /// # Safety

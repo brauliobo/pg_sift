@@ -104,30 +104,27 @@ pub unsafe fn sift_tier_plan_ranges(
     nin: i32,
     out: *mut *mut SiftTierPlanRangeC,
 ) -> i32 {
-    if out.is_null() {
-        return 0;
-    }
-    // SAFETY: `out` is valid writable pointer.
-    unsafe { *out = ptr::null_mut() };
-    if nin <= 0 || input.is_null() {
-        return 0;
-    }
-    // SAFETY: `input` holds `nin` entries.
-    let raw_c = unsafe { slice::from_raw_parts(input, nin as usize) };
-    let raw: Vec<RawRange> = raw_c.iter().map(|r| RawRange::new(r.off, r.len)).collect();
-    let plan = PrefetchPlan::plan_default(&raw);
-    if plan.ranges.is_empty() {
-        return 0;
-    }
-    let bytes = plan.ranges.len() * core::mem::size_of::<SiftTierPlanRangeC>();
-    // SAFETY: allocates output array in `CurrentMemoryContext` (caller `pfree()`s `*out`).
-    let dst = unsafe { host_palloc(bytes, false) }.cast::<SiftTierPlanRangeC>();
-    if dst.is_null() {
-        return 0;
-    }
-    for (i, r) in plan.ranges.iter().enumerate() {
-        // SAFETY: `dst` has space for `plan.ranges.len()` entries.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out.is_null() {
+            return 0;
+        }
+        *out = ptr::null_mut();
+        if nin <= 0 || input.is_null() {
+            return 0;
+        }
+        let raw_c = slice::from_raw_parts(input, nin as usize);
+        let raw: Vec<RawRange> = raw_c.iter().map(|r| RawRange::new(r.off, r.len)).collect();
+        let plan = PrefetchPlan::plan_default(&raw);
+        if plan.ranges.is_empty() {
+            return 0;
+        }
+        let bytes = plan.ranges.len() * core::mem::size_of::<SiftTierPlanRangeC>();
+        let dst = host_palloc(bytes, false).cast::<SiftTierPlanRangeC>();
+        if dst.is_null() {
+            return 0;
+        }
+        for (i, r) in plan.ranges.iter().enumerate() {
             ptr::write(
                 dst.add(i),
                 SiftTierPlanRangeC {
@@ -138,8 +135,7 @@ pub unsafe fn sift_tier_plan_ranges(
                 },
             );
         }
+        *out = dst;
+        plan.ranges.len() as i32
     }
-    // SAFETY: `out` is valid writable pointer.
-    unsafe { *out = dst };
-    plan.ranges.len() as i32
 }

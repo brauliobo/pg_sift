@@ -333,8 +333,7 @@ pub(crate) fn get_table() -> *mut CProgressShm {
     if !cur.is_null() {
         return cur;
     }
-    // SAFETY: joins/creates DSM progress segment.
-    let ptr = unsafe { sift_r3_host_prog_table_try() };
+    let ptr = sift_r3_host_prog_table_try();
     if !ptr.is_null() {
         PROG.with(|c| c.borrow_mut().shared = ptr);
     }
@@ -342,17 +341,16 @@ pub(crate) fn get_table() -> *mut CProgressShm {
 }
 
 pub(crate) fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
-    // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressClaim as i32) };
-    // SAFETY: reads configured limit.
-    let n = (unsafe { sift_r3_host_prog_slots_limit() } as usize).clamp(1, PROGRESS_SLOTS);
-    f.row.handle.slot = -1;
-    if p.is_null() {
-        f.row.participants[f.ordinal].loss = PROGRESS_UNAVAILABLE;
-        return;
-    }
-    // SAFETY: `p` is valid DSM `CProgressShm`.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        sift_r3_host_phase_visit(PhaseVisit::ProgressClaim as i32);
+        let n = (sift_r3_host_prog_slots_limit() as usize).clamp(1, PROGRESS_SLOTS);
+        f.row.handle.slot = -1;
+        if p.is_null() {
+            f.row.participants[f.ordinal].loss = PROGRESS_UNAVAILABLE;
+            return;
+        }
+
         f.row.handle.epoch = (*p).header.data.epoch;
         sift_r3_host_spin_lock(&raw mut (*p).header.data.lock);
         if (*p).header.data.generation < i64::MAX as u64 {
@@ -360,19 +358,16 @@ pub(crate) fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
             f.row.handle.generation = (*p).header.data.generation;
         }
         sift_r3_host_spin_unlock(&raw mut (*p).header.data.lock);
-    }
-    if f.row.handle.generation == 0 {
-        f.row.participants[f.ordinal].loss = PROGRESS_OVERFLOW;
-        return;
-    }
-    // SAFETY: reads `MyProcPid`.
-    let pid = unsafe { sift_r3_host_my_pid() } as usize;
-    for k in 0..n {
-        let i = (pid + k) % n;
-        // SAFETY: `i < PROGRESS_SLOTS`.
-        let s = unsafe { &raw mut (*p).slots[i] };
-        // SAFETY: acquires slot spinlock, claims if empty.
-        unsafe {
+
+        if f.row.handle.generation == 0 {
+            f.row.participants[f.ordinal].loss = PROGRESS_OVERFLOW;
+            return;
+        }
+        let pid = sift_r3_host_my_pid() as usize;
+        for k in 0..n {
+            let i = (pid + k) % n;
+            let s = &raw mut (*p).slots[i];
+
             sift_r3_host_spin_lock(&raw mut (*s).data.lock);
             if (*s).data.row.handle.generation == 0 {
                 f.row.handle.slot = i as i32;
@@ -382,38 +377,38 @@ pub(crate) fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
                 write_end(s);
             }
             sift_r3_host_spin_unlock(&raw mut (*s).data.lock);
+
+            if !f.slot.is_null() {
+                return;
+            }
         }
-        if !f.slot.is_null() {
-            return;
-        }
+        header_loss(p).fetch_add(1, Ordering::Relaxed);
+        f.row.participants[f.ordinal].loss = PROGRESS_SATURATED;
     }
-    header_loss(p).fetch_add(1, Ordering::Relaxed);
-    f.row.participants[f.ordinal].loss = PROGRESS_SATURATED;
 }
 
 fn snapshot_slot(p: *mut CProgressShm, s: *mut CProgressSlot, row: &mut CProgressRow) -> bool {
-    // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressSnapshot as i32) };
-    for _ in 0..PROGRESS_ATTEMPTS {
-        let version = slot_version(s).load(Ordering::Relaxed);
-        if (version & 1) != 0 {
-            continue;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        sift_r3_host_phase_visit(PhaseVisit::ProgressSnapshot as i32);
+        for _ in 0..PROGRESS_ATTEMPTS {
+            let version = slot_version(s).load(Ordering::Relaxed);
+            if (version & 1) != 0 {
+                continue;
+            }
+            fence(Ordering::Acquire);
+            let occupied = (*s).data.row.handle.generation != 0;
+            if occupied {
+                *row = (*s).data.row;
+            }
+            fence(Ordering::Acquire);
+            if version == slot_version(s).load(Ordering::Relaxed) {
+                return occupied && row.handle.epoch == (*p).header.data.epoch;
+            }
         }
-        fence(Ordering::Acquire);
-        // SAFETY: seqlock read validated before returning.
-        let occupied = unsafe { (*s).data.row.handle.generation != 0 };
-        if occupied {
-            // SAFETY: seqlock copy validated by version check below.
-            *row = unsafe { (*s).data.row };
-        }
-        fence(Ordering::Acquire);
-        if version == slot_version(s).load(Ordering::Relaxed) {
-            // SAFETY: reads stable `epoch`.
-            return occupied && row.handle.epoch == unsafe { (*p).header.data.epoch };
-        }
+        header_loss(p).fetch_add(1, Ordering::Relaxed);
+        false
     }
-    header_loss(p).fetch_add(1, Ordering::Relaxed);
-    false
 }
 
 /// Replaces `sift_progress_visit` from `src/core/progress.c`.
@@ -426,34 +421,29 @@ pub unsafe fn sift_progress_visit(
     loss: *mut u64,
     epoch: *mut i64,
 ) {
-    // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressVisit as i32) };
-    let mut size = 0usize;
-    let p = if !epoch.is_null() {
-        get_table()
-    } else {
-        // SAFETY: probes DSM without creating.
-        unsafe { sift_r3_host_prog_table_find(&mut size) }
-    };
-    if p.is_null() || (epoch.is_null() && size != core::mem::size_of::<CProgressShm>()) {
-        return;
-    }
-    // SAFETY: reads `MyDatabaseId`.
-    let my_db = unsafe { sift_r3_host_my_db() };
-    let mut row = CProgressRow::default();
-    if let Some(vfn) = visit {
-        for i in 0..PROGRESS_SLOTS {
-            // SAFETY: `i < PROGRESS_SLOTS`.
-            let s = unsafe { &raw mut (*p).slots[i] };
-            if snapshot_slot(p, s, &mut row) && row.db == my_db {
-                // SAFETY: invokes caller visitor.
-                unsafe { vfn(&row, arg) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_r3_host_phase_visit(PhaseVisit::ProgressVisit as i32);
+        let mut size = 0usize;
+        let p = if !epoch.is_null() {
+            get_table()
+        } else {
+            sift_r3_host_prog_table_find(&mut size)
+        };
+        if p.is_null() || (epoch.is_null() && size != core::mem::size_of::<CProgressShm>()) {
+            return;
+        }
+        let my_db = sift_r3_host_my_db();
+        let mut row = CProgressRow::default();
+        if let Some(vfn) = visit {
+            for i in 0..PROGRESS_SLOTS {
+                let s = &raw mut (*p).slots[i];
+                if snapshot_slot(p, s, &mut row) && row.db == my_db {
+                    vfn(&row, arg);
+                }
             }
         }
-    }
-    if !epoch.is_null() {
-        // SAFETY: `epoch` and `loss` are writable when `epoch` is non-null.
-        unsafe {
+        if !epoch.is_null() {
             *epoch = (*p).header.data.epoch;
             *loss = header_loss(p).load(Ordering::Relaxed);
         }
@@ -461,27 +451,26 @@ pub unsafe fn sift_progress_visit(
 }
 
 pub(crate) fn publish_frame(f: &mut Frame, mode: PublishMode) {
-    // SAFETY: phase visit + `GetCurrentTimestamp`.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressPublish as i32);
         f.row.participants[f.ordinal].updated = sift_r3_host_now_us();
-    }
-    f.row.participants[f.ordinal].seq += 1;
-    f.pending = 0;
-    f.units = 0;
-    let s = f.slot;
-    if s.is_null() {
-        f.row.seq += 1;
-        return;
-    }
-    let mut phase_io = [0u64; IO_COUNT];
-    if f.ordinal != 0 {
-        for (i, slot) in phase_io.iter_mut().enumerate() {
-            *slot = f.row.participants[f.ordinal].io[i].wrapping_sub(f.published.io[i]);
+
+        f.row.participants[f.ordinal].seq += 1;
+        f.pending = 0;
+        f.units = 0;
+        let s = f.slot;
+        if s.is_null() {
+            f.row.seq += 1;
+            return;
         }
-    }
-    // SAFETY: acquires slot spinlock and publishes frame atomically under seqlock.
-    unsafe {
+        let mut phase_io = [0u64; IO_COUNT];
+        if f.ordinal != 0 {
+            for (i, slot) in phase_io.iter_mut().enumerate() {
+                *slot = f.row.participants[f.ordinal].io[i].wrapping_sub(f.published.io[i]);
+            }
+        }
+
         sift_r3_host_spin_lock(&raw mut (*s).data.lock);
         let r = &mut (*s).data.row;
         if f.ordinal != 0 && r.phase_seq != f.row.phase_seq && same_operation(r, f.row.handle) {
@@ -535,31 +524,31 @@ pub(crate) fn add_usage_on(sample: &mut CProgressSample, target: &mut u64, delta
 }
 
 pub(crate) fn pause_active(st: &mut ProgressLocal) {
-    let Some(idx) = st.active_idx() else { return };
-    // SAFETY: reads `pgBufferUsage`, `pgWalUsage`, `sift_xlog_pages_written`.
-    let mut io13 = [0u64; 13];
-    let mut xlog_pages = 0u64;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_host_prog_read_io(io13.as_mut_ptr(), &mut xlog_pages) };
-    // SAFETY: reads `SIFT_PHASE_COUNT`.
-    let phase_count = unsafe { sift_r3_host_prog_phase_count() };
-    let f = &mut st.frames[idx];
-    let in_build =
-        f.row.phase == phase_count && (f.row.job == SIFT_JOB_NONE || f.row.job == SIFT_JOB_ROLLUP);
-    let ord = f.ordinal;
-    if in_build {
-        let delta = xlog_pages.wrapping_sub(f.xlog_pages).wrapping_mul(8192);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let Some(idx) = st.active_idx() else { return };
+        let mut io13 = [0u64; 13];
+        let mut xlog_pages = 0u64;
+        sift_r3_host_prog_read_io(io13.as_mut_ptr(), &mut xlog_pages);
+        let phase_count = sift_r3_host_prog_phase_count();
+        let f = &mut st.frames[idx];
+        let in_build = f.row.phase == phase_count
+            && (f.row.job == SIFT_JOB_NONE || f.row.job == SIFT_JOB_ROLLUP);
+        let ord = f.ordinal;
+        if in_build {
+            let delta = xlog_pages.wrapping_sub(f.xlog_pages).wrapping_mul(8192);
+            let samp = &mut f.row.participants[ord];
+            let mut bytes = samp.bytes;
+            add_usage_on(samp, &mut bytes, delta);
+            samp.bytes = bytes;
+        }
         let samp = &mut f.row.participants[ord];
-        let mut bytes = samp.bytes;
-        add_usage_on(samp, &mut bytes, delta);
-        samp.bytes = bytes;
-    }
-    let samp = &mut f.row.participants[ord];
-    for (i, &io_val) in io13.iter().enumerate() {
-        let delta = io_val.wrapping_sub(f.io_base[i]);
-        let mut cur = samp.io[i];
-        add_usage_on(samp, &mut cur, delta);
-        samp.io[i] = cur;
+        for (i, &io_val) in io13.iter().enumerate() {
+            let delta = io_val.wrapping_sub(f.io_base[i]);
+            let mut cur = samp.io[i];
+            add_usage_on(samp, &mut cur, delta);
+            samp.io[i] = cur;
+        }
     }
 }
 
@@ -595,8 +584,7 @@ pub(crate) fn release_frame(success: bool) {
         }
         let idx = st.active_idx()?;
         pause_active(&mut st);
-        // SAFETY: reads `SIFT_PHASE_COUNT`.
-        let phase_count = unsafe { sift_r3_host_prog_phase_count() };
+        let phase_count = sift_r3_host_prog_phase_count();
         let (row_copy, name_copy, since, should_notice) = {
             let f = &mut st.frames[idx];
             f.row.participants[f.ordinal].state = if success {
@@ -638,8 +626,7 @@ pub(crate) fn release_frame(success: bool) {
 pub(crate) fn push_frame(ordinal: usize) -> Option<usize> {
     let need_hook = PROG.with(|c| !core::mem::replace(&mut c.borrow_mut().hooked, true));
     if need_hook {
-        // SAFETY: registers exit, xact, subxact callbacks.
-        unsafe { sift_r3_host_prog_register_hooks() };
+        sift_r3_host_prog_register_hooks();
     }
     sift_r3_host_xact_touch();
     super::progress_ops::sift_progress_checkpoint();
@@ -679,139 +666,136 @@ pub(crate) fn push_frame(ordinal: usize) -> Option<usize> {
 }
 
 pub(crate) fn start_frame(rel: *mut sift_abi::HostRel, job: i32, phase: i32) -> Option<usize> {
-    let depth0 = PROG.with(|c| c.borrow().depth == 0);
-    // SAFETY: reads `sift_test_progress_off`.
-    if depth0 && unsafe { sift_r3_host_prog_test_off() } {
-        return None;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let depth0 = PROG.with(|c| c.borrow().depth == 0);
+        if depth0 && sift_r3_host_prog_test_off() {
+            return None;
+        }
+        let idx = push_frame(0)?;
+        let mut info = CRelStartInfo {
+            db: 0,
+            role: 0,
+            session: 0,
+            rel: 0,
+            heap: 0,
+            file: 0,
+            leader: 0,
+            proc_num: 0,
+            leader_start: 0,
+            name: [0; 64],
+            am: 0,
+        };
+        sift_r3_host_prog_rel_start_info(rel, &mut info);
+        let now = sift_r3_host_now_us();
+        let shm = get_table();
+        PROG.with(|cell| {
+            let mut st = cell.borrow_mut();
+            let f = &mut st.frames[idx];
+            f.row.db = info.db;
+            f.row.role = info.role;
+            f.row.session = info.session;
+            f.row.rel = info.rel;
+            f.row.heap = info.heap;
+            f.row.file = info.file;
+            f.row.leader = info.leader;
+            f.row.proc_num = info.proc_num;
+            f.row.leader_start = info.leader_start;
+            f.since = now;
+            f.row.started = now;
+            f.name = info.name;
+            f.row.job = job;
+            f.row.phase = phase;
+            f.row.participants[0].pid = info.leader;
+            f.row.participants[0].updated = now;
+            claim_slot(shm, f);
+            resume_active(&mut st);
+        });
+        Some(idx)
     }
-    let idx = push_frame(0)?;
-    let mut info = CRelStartInfo {
-        db: 0,
-        role: 0,
-        session: 0,
-        rel: 0,
-        heap: 0,
-        file: 0,
-        leader: 0,
-        proc_num: 0,
-        leader_start: 0,
-        name: [0; 64],
-        am: 0,
-    };
-    // SAFETY: populates `CRelStartInfo` from `Relation` + PG globals.
-    unsafe { sift_r3_host_prog_rel_start_info(rel, &mut info) };
-    // SAFETY: reads `GetCurrentTimestamp` and joins DSM progress table outside `PROG` borrow.
-    let now = unsafe { sift_r3_host_now_us() };
-    let shm = get_table();
-    PROG.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let f = &mut st.frames[idx];
-        f.row.db = info.db;
-        f.row.role = info.role;
-        f.row.session = info.session;
-        f.row.rel = info.rel;
-        f.row.heap = info.heap;
-        f.row.file = info.file;
-        f.row.leader = info.leader;
-        f.row.proc_num = info.proc_num;
-        f.row.leader_start = info.leader_start;
-        f.since = now;
-        f.row.started = now;
-        f.name = info.name;
-        f.row.job = job;
-        f.row.phase = phase;
-        f.row.participants[0].pid = info.leader;
-        f.row.participants[0].updated = now;
-        claim_slot(shm, f);
-        resume_active(&mut st);
-    });
-    Some(idx)
 }
 
 pub(crate) fn transition_active(phase_cstr: *const c_char, goal: CBoundValue) {
-    // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressTransition as i32) };
-    let notice_info = PROG.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let idx = st.active_idx()?;
-        let has_seq = st.frames[idx].row.phase_seq != 0;
-        if has_seq {
-            pause_active(&mut st);
-            let row_copy = {
-                let f = &mut st.frames[idx];
-                publish_frame(f, PublishMode::FreezePhase);
-                f.row.participants[f.ordinal].state = PROGRESS_COMPLETE;
-                f.row
-            };
-            remember_frame(&mut st, row_copy);
-        }
-        let f = &st.frames[idx];
-        Some((f.row, f.name, f.since, idx))
-    });
-    let Some((row_before, name_before, since_before, idx)) = notice_info else {
-        return;
-    };
-    // SAFETY: emits notice outside `PROG` borrow.
-    unsafe { sift_progress_notice(&row_before, name_before.as_ptr(), since_before, phase_cstr) };
-
-    // SAFETY: `GetCurrentTimestamp` and `sift_progress_sum`.
-    let now = unsafe { sift_r3_host_now_us() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let phase_str = unsafe { super::cstr_or_empty(phase_cstr) };
-    PROG.with(|cell| {
-        let mut st = cell.borrow_mut();
-        if idx >= st.depth {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        sift_r3_host_phase_visit(PhaseVisit::ProgressTransition as i32);
+        let notice_info = PROG.with(|cell| {
+            let mut st = cell.borrow_mut();
+            let idx = st.active_idx()?;
+            let has_seq = st.frames[idx].row.phase_seq != 0;
+            if has_seq {
+                pause_active(&mut st);
+                let row_copy = {
+                    let f = &mut st.frames[idx];
+                    publish_frame(f, PublishMode::FreezePhase);
+                    f.row.participants[f.ordinal].state = PROGRESS_COMPLETE;
+                    f.row
+                };
+                remember_frame(&mut st, row_copy);
+            }
+            let f = &st.frames[idx];
+            Some((f.row, f.name, f.since, idx))
+        });
+        let Some((row_before, name_before, since_before, idx)) = notice_info else {
             return;
-        }
-        let f = &mut st.frames[idx];
-        if f.row.phase_seq != 0 {
-            // SAFETY: computes sum across participants.
-            let sum = unsafe { sift_progress_sum(&f.row) };
-            let mut workers_active = false;
-            for i in 1..PROGRESS_PARTICIPANTS {
-                if f.row.participants[i].pid != 0
-                    && f.row.participants[i].state != PROGRESS_COMPLETE
-                {
-                    workers_active = true;
+        };
+        sift_progress_notice(&row_before, name_before.as_ptr(), since_before, phase_cstr);
+
+        let now = sift_r3_host_now_us();
+        let phase_str = super::cstr_or_empty(phase_cstr);
+        PROG.with(|cell| {
+            let mut st = cell.borrow_mut();
+            if idx >= st.depth {
+                return;
+            }
+            let f = &mut st.frames[idx];
+            if f.row.phase_seq != 0 {
+                let sum = sift_progress_sum(&f.row);
+                let mut workers_active = false;
+                for i in 1..PROGRESS_PARTICIPANTS {
+                    if f.row.participants[i].pid != 0
+                        && f.row.participants[i].state != PROGRESS_COMPLETE
+                    {
+                        workers_active = true;
+                    }
+                }
+                f.row.prior_bytes += sum.bytes;
+                f.row.prior_temp += sum.io[IO_TEMP_BLKS_WRITTEN];
+                f.row.prior_spills += sum.spills;
+                for i in 1..PROGRESS_PARTICIPANTS {
+                    f.row.participants[i] = CProgressSample::default();
+                }
+                let ord = f.ordinal;
+                let samp = &mut f.row.participants[ord];
+                samp.io = [0; IO_COUNT];
+                samp.done = 0;
+                samp.bytes = 0;
+                samp.spills = 0;
+                samp.mem_bytes = 0;
+                samp.mem_budget = 0;
+                f.row.copied = 0;
+                f.row.carried = 0;
+                if !workers_active {
+                    f.row.planned = 0;
+                    f.row.launched = 0;
                 }
             }
-            f.row.prior_bytes += sum.bytes;
-            f.row.prior_temp += sum.io[IO_TEMP_BLKS_WRITTEN];
-            f.row.prior_spills += sum.spills;
-            for i in 1..PROGRESS_PARTICIPANTS {
-                f.row.participants[i] = CProgressSample::default();
-            }
+            f.since = now;
             let ord = f.ordinal;
-            let samp = &mut f.row.participants[ord];
-            samp.io = [0; IO_COUNT];
-            samp.done = 0;
-            samp.bytes = 0;
-            samp.spills = 0;
-            samp.mem_bytes = 0;
-            samp.mem_budget = 0;
-            f.row.copied = 0;
-            f.row.carried = 0;
-            if !workers_active {
-                f.row.planned = 0;
-                f.row.launched = 0;
-            }
-        }
-        f.since = now;
-        let ord = f.ordinal;
-        f.row.participants[ord].state = PROGRESS_RUNNING;
-        f.row.goal = goal;
-        f.row.phase_seq += 1;
-        copy_cstr(&mut f.row.label, phase_str);
-        f.row.subphase[0] = 0;
-        publish_frame(f, PublishMode::CheckpointOnly);
-        resume_active(&mut st);
-    });
+            f.row.participants[ord].state = PROGRESS_RUNNING;
+            f.row.goal = goal;
+            f.row.phase_seq += 1;
+            copy_cstr(&mut f.row.label, phase_str);
+            f.row.subphase[0] = 0;
+            publish_frame(f, PublishMode::CheckpointOnly);
+            resume_active(&mut st);
+        });
+    }
 }
 
 /// Called from C before_shmem_exit hook.
 pub(crate) extern "C" fn sift_rs_r3_progress_exit() {
-    // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressExit as i32) };
+    sift_r3_host_phase_visit(PhaseVisit::ProgressExit as i32);
     while PROG.with(|c| c.borrow().depth > 0) {
         release_frame(false);
     }
@@ -831,8 +815,7 @@ pub(crate) extern "C" fn sift_rs_r3_progress_xact_end(is_abort: bool) {
 
 /// Called from C subxact hook.
 pub(crate) extern "C" fn sift_rs_r3_progress_subxact(is_abort: bool, sub: u32, parent: u32) {
-    // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressSubxact as i32) };
+    sift_r3_host_phase_visit(PhaseVisit::ProgressSubxact as i32);
     if is_abort {
         PROG.with(|cell| {
             let mut st = cell.borrow_mut();

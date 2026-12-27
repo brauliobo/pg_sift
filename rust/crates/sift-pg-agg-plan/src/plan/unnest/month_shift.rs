@@ -338,18 +338,10 @@ pub unsafe fn month_expr_derive_inner(
         {
             return Ok(false);
         }
-        if !unit_out.is_null() {
-            *unit_out = munit;
-        }
-        if !date_col_out.is_null() {
-            *date_col_out = date_col;
-        }
-        if !iv_pay_out.is_null() {
-            *iv_pay_out = -1;
-        }
-        if !const_iv_out.is_null() {
-            *const_iv_out = iv;
-        }
+        sift_pg_base::guard::write_opt(unit_out, munit);
+        sift_pg_base::guard::write_opt(date_col_out, date_col);
+        sift_pg_base::guard::write_opt(iv_pay_out, -1);
+        sift_pg_base::guard::write_opt(const_iv_out, iv);
         Ok(true)
     }
 }
@@ -437,18 +429,10 @@ pub unsafe fn month_expr_jexpr_inner(
                 return Ok(false);
             }
         }
-        if !unit_out.is_null() {
-            *unit_out = munit;
-        }
-        if !date_rcol_out.is_null() {
-            *date_rcol_out = date_rcol;
-        }
-        if !iv_pay_out.is_null() {
-            *iv_pay_out = iv_pay;
-        }
-        if !const_iv_out.is_null() {
-            *const_iv_out = iv;
-        }
+        sift_pg_base::guard::write_opt(unit_out, munit);
+        sift_pg_base::guard::write_opt(date_rcol_out, date_rcol);
+        sift_pg_base::guard::write_opt(iv_pay_out, iv_pay);
+        sift_pg_base::guard::write_opt(const_iv_out, iv);
         Ok(true)
     }
 }

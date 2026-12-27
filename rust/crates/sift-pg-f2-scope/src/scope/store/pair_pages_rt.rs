@@ -401,21 +401,19 @@ unsafe extern "C" fn pcls_cb(a: *mut crate::scope::store::structs::CScopeParts) 
     Phase::ClosePages.visit();
     #[cfg(feature = "testing")]
     unsafe {
-        sift_pg_debug1(c"scope pair view close".as_ptr());
-    }
+        sift_pg_debug1(c"scope pair view close".as_ptr())
+    };
     if !p.packed {
-        unsafe {
-            sift_pg_file_close(p.mem.file);
-            sift_pg_file_close(p.keys.file);
-            sift_pg_file_close(p.ords.file);
-        }
+        sift_pg_file_close(p.mem.file);
+        sift_pg_file_close(p.keys.file);
+        sift_pg_file_close(p.ords.file);
     }
     let cx = unsafe { sift_pg_mcxt_of(a) };
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { sift_host_pg_mcxt_delete(cx, &mut eb) };
 }
 
-unsafe fn pil(p: &mut PPages) {
+fn pil(p: &mut PPages) {
     unsafe {
         Phase::IndexLayout.visit();
         sift_rs_f2b_pair_pages_layout(
@@ -539,7 +537,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_attach_run(
         p.mem.tag.fill(u64::MAX);
         p.keys.tag.fill(u64::MAX);
         p.ords.tag.fill(u64::MAX);
-        unsafe { pil(p) };
+        pil(p);
     }
     unsafe { ptr::write(out, pview(p)) };
     SiftStatus::Ok
@@ -727,7 +725,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
     if (p.sref.npairs as usize) % F2B_ORDS_PER_BLK != 0 {
         crate::try_status!(unsafe { flush_col0(p, 2, err) });
     }
-    unsafe { pil(p) };
+    pil(p);
     for lv in 1..=(p.top.max(0) as usize).min(F2B_LVL - 1) {
         let mut ls = u64::MAX;
         let cnt_lv = p.cnt[lv];

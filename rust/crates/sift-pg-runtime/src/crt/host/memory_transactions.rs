@@ -21,7 +21,7 @@ use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 
 #[inline]
 pub unsafe fn sift_r3_host_maint_is_autovacuum() -> bool {
-    unsafe { super::leaf_q_rt::maint_autovac() != 0 }
+    super::leaf_q_rt::maint_autovac() != 0
 }
 
 #[inline]
@@ -30,35 +30,33 @@ pub unsafe fn sift_r3_host_guc_work_mem() -> i32 {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_guc_maint_work_mem() -> i32 {
+pub(crate) fn sift_r3_host_guc_maint_work_mem() -> i32 {
     unsafe { super::pg_syms::maintenance_work_mem }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_guc_autovac_work_mem() -> i32 {
+pub(crate) fn sift_r3_host_guc_autovac_work_mem() -> i32 {
     unsafe { super::pg_syms::autovacuum_work_mem }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_guc_sift_maint_work_mem() -> i32 {
+pub(crate) fn sift_r3_host_guc_sift_maint_work_mem() -> i32 {
     unsafe { super::pg_syms::sift_maintenance_work_mem }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_guc_max_server_mem_kb() -> i32 {
+pub(crate) fn sift_r3_host_guc_max_server_mem_kb() -> i32 {
     unsafe { super::pg_syms::sift_max_server_memory_usage }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_hash_mem_limit() -> usize {
+pub(crate) fn sift_r3_host_hash_mem_limit() -> usize {
     unsafe { (super::pg_syms::get_hash_memory_limit() as u64) as usize }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_mcxt_reset(cx: *mut HostMemCtx) {
-    unsafe {
-        super::leaf_q::mcxt_reset(cx);
-    }
+    unsafe { super::leaf_q::mcxt_reset(cx) };
 }
 
 #[inline]
@@ -73,8 +71,8 @@ pub(crate) unsafe fn sift_r3_host_mcxt_alloc_nooom(
 pub(crate) unsafe fn sift_r3_host_memtrack_begin(t: *mut CMemTracker) {
     #[cfg(feature = "testing")]
     unsafe {
-        crate::crt::test_pg::mem_leak::sift_memtrack_begin(t.cast());
-    }
+        crate::crt::test_pg::mem_leak::sift_memtrack_begin(t.cast())
+    };
     #[cfg(not(feature = "testing"))]
     let _ = t;
 }
@@ -83,22 +81,20 @@ pub(crate) unsafe fn sift_r3_host_memtrack_begin(t: *mut CMemTracker) {
 pub(crate) unsafe fn sift_r3_host_memtrack_note(t: *mut CMemTracker, used: usize) {
     #[cfg(feature = "testing")]
     unsafe {
-        crate::crt::test_pg::mem_leak::sift_memtrack_note(t.cast(), used);
-    }
+        crate::crt::test_pg::mem_leak::sift_memtrack_note(t.cast(), used)
+    };
     #[cfg(not(feature = "testing"))]
     let _ = (t, used);
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_malloc_trim() {
-    unsafe {
-        super::leaf_q_rt::malloc_trim();
-    }
+pub(crate) fn sift_r3_host_malloc_trim() {
+    super::leaf_q_rt::malloc_trim();
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_heap_free_bytes() -> usize {
-    unsafe { super::leaf_q_rt::heap_free_bytes() as usize }
+pub(crate) fn sift_r3_host_heap_free_bytes() -> usize {
+    super::leaf_q_rt::heap_free_bytes() as usize
 }
 
 #[inline]
@@ -176,19 +172,17 @@ pub unsafe extern "C" fn sift_mem_alloc(
 // ---- ErrCtx / ExtLock / Subxact / Check host adapters & direct C-ABI exports ----
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_errctx_stack_get() -> *mut CErrorContextCallback {
+pub(crate) fn sift_r3_host_errctx_stack_get() -> *mut CErrorContextCallback {
     unsafe { (super::pg_syms::error_context_stack).cast() }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_errctx_stack_set(top: *mut CErrorContextCallback) {
-    unsafe {
-        super::leaf_q_rt::errctx_set(top.cast());
-    }
+    unsafe { super::leaf_q_rt::errctx_set(top.cast()) };
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_errctx_can_lookup() -> bool {
+pub(crate) fn sift_r3_host_errctx_can_lookup() -> bool {
     unsafe { pg::sift_crt_pg_can_interrupt() != 0 }
 }
 
@@ -269,21 +263,17 @@ pub(crate) unsafe fn sift_r3_host_lock_rel_ext(
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_unlock_rel_ext(rel: *mut HostRel) {
-    unsafe {
-        super::leaf_q_rt::unlock_rel_ext(rel.cast());
-    }
+    unsafe { super::leaf_q_rt::unlock_rel_ext(rel.cast()) };
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_ext_held(id: CLockRelId) -> bool {
+pub(crate) fn sift_r3_host_ext_held(id: CLockRelId) -> bool {
     unsafe { super::leaf_q_rt::ext_held((&raw const id).cast()) != 0 }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_dir_test_unlocked() {
-    unsafe {
-        pg::sift_crt_pg_dir_unlocked();
-    }
+pub(crate) fn sift_r3_host_dir_test_unlocked() {
+    unsafe { pg::sift_crt_pg_dir_unlocked() };
 }
 
 #[inline]

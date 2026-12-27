@@ -545,8 +545,8 @@ pub(crate) unsafe fn seg_docdir_ready(handle: *mut c_void) {
     crate::pg_cache_api::sift_docdir_ready(handle);
     #[cfg(not(feature = "host-pg"))]
     unsafe {
-        embed_docdir_ready(handle);
-    }
+        embed_docdir_ready(handle)
+    };
 }
 
 #[inline]
@@ -599,12 +599,12 @@ pub(crate) unsafe fn segcache_ready(handle: *mut c_void) {
     crate::pg_cache_api::sift_segcache_ready(handle);
     #[cfg(not(feature = "host-pg"))]
     unsafe {
-        embed_segcache_ready(handle);
-    }
+        embed_segcache_ready(handle)
+    };
 }
 
 #[inline]
-pub(crate) unsafe fn pg_segcache_can_keep(bytes: usize) -> bool {
+pub(crate) fn pg_segcache_can_keep(bytes: usize) -> bool {
     #[cfg(feature = "host-pg")]
     {
         crate::pg_cache_api::sift_segcache_can_keep(bytes)
@@ -650,22 +650,22 @@ pub(crate) unsafe fn pg_rel_locator(rel: *mut HostRel) -> *const CRelFileLocator
 }
 
 #[inline]
-pub(crate) unsafe fn pg_cache_limit_bytes() -> usize {
+pub(crate) fn pg_cache_limit_bytes() -> usize {
     unsafe { pg_leaf!(crate::host_ops::Bm25Cache; i0: 7).run() }.u0 as usize
 }
 
 #[inline]
-pub(crate) unsafe fn pg_cache_tick() -> u64 {
+pub(crate) fn pg_cache_tick() -> u64 {
     unsafe { pg_leaf!(crate::host_ops::Bm25Cache; i0: 7).run() }.u1
 }
 
 #[inline]
-pub(crate) unsafe fn pg_cache_stress() -> bool {
+pub(crate) fn pg_cache_stress() -> bool {
     unsafe { pg_leaf!(crate::host_ops::Bm25Cache; i0: 7).run() }.b0
 }
 
 #[inline]
-pub(crate) unsafe fn pg_cache_lock() {
+pub(crate) fn pg_cache_lock() {
     #[cfg(not(feature = "host-pg"))]
     unsafe {
         sift_host_cache_lock()
@@ -673,7 +673,7 @@ pub(crate) unsafe fn pg_cache_lock() {
 }
 
 #[inline]
-pub(crate) unsafe fn pg_cache_unlock() {
+pub(crate) fn pg_cache_unlock() {
     #[cfg(not(feature = "host-pg"))]
     unsafe {
         sift_host_cache_unlock()

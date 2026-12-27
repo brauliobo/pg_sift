@@ -73,30 +73,30 @@ unsafe fn copy_meas_from_c(
     sum: &[*mut SiftW128C],
     sumf: &[*mut f64],
 ) -> Vec<OwnedMergeMeas> {
-    let mut out = Vec::with_capacity(nmeas);
-    for m in 0..nmeas {
-        // SAFETY: `nn[m]` covers `len` elements when non-null.
-        let nn_v = unsafe { crate::guard::opt_slice(nn[m], len) }.to_vec();
-        let sum_v = if sum[m].is_null() {
-            None
-        } else {
-            // SAFETY: `sum[m]` covers `len` elements.
-            let s = unsafe { slice::from_raw_parts(sum[m], len) };
-            Some(s.iter().map(|w| w.to_i128()).collect())
-        };
-        let sumf_v = if sumf[m].is_null() {
-            None
-        } else {
-            // SAFETY: `sumf[m]` covers `len` elements.
-            Some(unsafe { slice::from_raw_parts(sumf[m], len) }.to_vec())
-        };
-        out.push(OwnedMergeMeas {
-            nn: nn_v,
-            sum: sum_v,
-            sumf: sumf_v,
-        });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut out = Vec::with_capacity(nmeas);
+        for m in 0..nmeas {
+            let nn_v = crate::guard::opt_slice(nn[m], len).to_vec();
+            let sum_v = if sum[m].is_null() {
+                None
+            } else {
+                let s = slice::from_raw_parts(sum[m], len);
+                Some(s.iter().map(|w| w.to_i128()).collect())
+            };
+            let sumf_v = if sumf[m].is_null() {
+                None
+            } else {
+                Some(slice::from_raw_parts(sumf[m], len).to_vec())
+            };
+            out.push(OwnedMergeMeas {
+                nn: nn_v,
+                sum: sum_v,
+                sumf: sumf_v,
+            });
+        }
+        out
     }
-    out
 }
 
 struct MeasTargets<'a> {
@@ -111,48 +111,43 @@ struct MeasTargets<'a> {
     maxf: Option<&'a mut [*mut f64]>,
 }
 
-unsafe fn write_back_and_drop(
-    mut t: MeasTargets<'_>,
-    bad: &[bool],
-    owned: &[OwnedMergeMeas],
-    len: usize,
-) {
-    let n = (*t.nmeas).max(0) as usize;
-    let mut to = 0usize;
-    for m in 0..n {
-        if bad[m] {
-            continue;
-        }
-        if !t.nn[m].is_null() {
-            // SAFETY: `t.nn[m]` holds `len` writable elements.
-            unsafe { slice::from_raw_parts_mut(t.nn[m], len) }.copy_from_slice(&owned[m].nn);
-        }
-        if let (false, Some(sv)) = (t.sum[m].is_null(), &owned[m].sum) {
-            // SAFETY: `t.sum[m]` holds `len` writable elements.
-            let dst = unsafe { slice::from_raw_parts_mut(t.sum[m], len) };
-            for (d, &v) in dst.iter_mut().zip(sv) {
-                *d = SiftW128C::from_i128(v);
+fn write_back_and_drop(mut t: MeasTargets<'_>, bad: &[bool], owned: &[OwnedMergeMeas], len: usize) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = (*t.nmeas).max(0) as usize;
+        let mut to = 0usize;
+        for m in 0..n {
+            if bad[m] {
+                continue;
             }
+            if !t.nn[m].is_null() {
+                slice::from_raw_parts_mut(t.nn[m], len).copy_from_slice(&owned[m].nn);
+            }
+            if let (false, Some(sv)) = (t.sum[m].is_null(), &owned[m].sum) {
+                let dst = slice::from_raw_parts_mut(t.sum[m], len);
+                for (d, &v) in dst.iter_mut().zip(sv) {
+                    *d = SiftW128C::from_i128(v);
+                }
+            }
+            if let (false, Some(sf)) = (t.sumf[m].is_null(), &owned[m].sumf) {
+                slice::from_raw_parts_mut(t.sumf[m], len).copy_from_slice(sf);
+            }
+            t.meas[to] = t.meas[m];
+            t.nn[to] = t.nn[m];
+            t.sum[to] = t.sum[m];
+            t.sumf[to] = t.sumf[m];
+            t.min[to] = ptr::null_mut();
+            t.max[to] = ptr::null_mut();
+            if let Some(ref mut mnf) = t.minf {
+                mnf[to] = ptr::null_mut();
+            }
+            if let Some(ref mut mxf) = t.maxf {
+                mxf[to] = ptr::null_mut();
+            }
+            to += 1;
         }
-        if let (false, Some(sf)) = (t.sumf[m].is_null(), &owned[m].sumf) {
-            // SAFETY: `t.sumf[m]` holds `len` writable elements.
-            unsafe { slice::from_raw_parts_mut(t.sumf[m], len) }.copy_from_slice(sf);
-        }
-        t.meas[to] = t.meas[m];
-        t.nn[to] = t.nn[m];
-        t.sum[to] = t.sum[m];
-        t.sumf[to] = t.sumf[m];
-        t.min[to] = ptr::null_mut();
-        t.max[to] = ptr::null_mut();
-        if let Some(ref mut mnf) = t.minf {
-            mnf[to] = ptr::null_mut();
-        }
-        if let Some(ref mut mxf) = t.maxf {
-            mxf[to] = ptr::null_mut();
-        }
-        to += 1;
+        *t.nmeas = to as c_int;
     }
-    *t.nmeas = to as c_int;
 }
 
 /// Rust backend for `src/col/f1/pagg.c:hist_subtract`.
@@ -163,57 +158,55 @@ pub(crate) unsafe extern "C" fn sift_rs_col_hist_subtract(
     h: *mut SiftCHistDimC,
     x: *const SiftCHistDimC,
 ) -> bool {
-    if h.is_null() || x.is_null() {
-        return false;
-    }
-    // SAFETY: `h` and `x` verified non-null and valid per caller contract.
-    let (hr, xr) = unsafe { (&mut *h, &*x) };
-    let h_len = hr.ngroups as usize;
-    let x_len = xr.ngroups as usize;
-    let h_nm = hr.nmeas.max(0) as usize;
-    let x_nm = xr.nmeas.max(0) as usize;
-    // SAFETY: slice bounds match `ngroups` and `nmeas`.
-    let (h_keys, h_count, x_keys, x_count, mut h_owned, x_owned) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if h.is_null() || x.is_null() {
+            return false;
+        }
+        let (hr, xr) = (&mut *h, &*x);
+        let h_len = hr.ngroups as usize;
+        let x_len = xr.ngroups as usize;
+        let h_nm = hr.nmeas.max(0) as usize;
+        let x_nm = xr.nmeas.max(0) as usize;
+        let (h_keys, h_count, x_keys, x_count, mut h_owned, x_owned) = (
             crate::guard::opt_slice(hr.key, h_len),
             crate::guard::opt_slice_mut(hr.count, h_len),
             crate::guard::opt_slice(xr.key, x_len),
             crate::guard::opt_slice(xr.count, x_len),
             copy_meas_from_c(h_nm, h_len, &hr.nn, &hr.sum, &hr.sumf),
             copy_meas_from_c(x_nm, x_len, &xr.nn, &xr.sum, &xr.sumf),
-        )
-    };
-    let mut h_views = meas_views_mut(&mut h_owned);
-    let x_views = meas_views_ref(&x_owned);
-    let Some(bad) = hist_subtract_groups(
-        h_keys,
-        hr.has_null,
-        h_count,
-        &hr.meas[..h_nm],
-        &mut h_views,
-        x_keys,
-        xr.has_null,
-        x_count,
-        &xr.meas[..x_nm],
-        &x_views,
-    ) else {
-        return false;
-    };
-    hr.minmax = false;
-    let targets = MeasTargets {
-        nmeas: &mut hr.nmeas,
-        meas: &mut hr.meas,
-        nn: &mut hr.nn,
-        sum: &mut hr.sum,
-        sumf: &mut hr.sumf,
-        min: &mut hr.min,
-        max: &mut hr.max,
-        minf: None,
-        maxf: None,
-    };
-    // SAFETY: writes updated measures back into `hr` and drops cancelled/missing ones.
-    unsafe { write_back_and_drop(targets, &bad, &h_owned, h_len) };
-    true
+        );
+        let mut h_views = meas_views_mut(&mut h_owned);
+        let x_views = meas_views_ref(&x_owned);
+        let Some(bad) = hist_subtract_groups(
+            h_keys,
+            hr.has_null,
+            h_count,
+            &hr.meas[..h_nm],
+            &mut h_views,
+            x_keys,
+            xr.has_null,
+            x_count,
+            &xr.meas[..x_nm],
+            &x_views,
+        ) else {
+            return false;
+        };
+        hr.minmax = false;
+        let targets = MeasTargets {
+            nmeas: &mut hr.nmeas,
+            meas: &mut hr.meas,
+            nn: &mut hr.nn,
+            sum: &mut hr.sum,
+            sumf: &mut hr.sumf,
+            min: &mut hr.min,
+            max: &mut hr.max,
+            minf: None,
+            maxf: None,
+        };
+        write_back_and_drop(targets, &bad, &h_owned, h_len);
+        true
+    }
 }
 
 unsafe fn rollup_dims_from_c<'a>(
@@ -246,58 +239,56 @@ pub(crate) unsafe extern "C" fn sift_rs_col_rollup_subtract(
     r: *mut SiftCRollupC,
     x: *const SiftCRollupC,
 ) -> bool {
-    if r.is_null() || x.is_null() {
-        return false;
-    }
-    // SAFETY: `r` and `x` verified non-null and valid per caller contract.
-    let (rr, xr) = unsafe { (&mut *r, &*x) };
-    let r_nd = rr.ndims.max(0) as usize;
-    let x_nd = xr.ndims.max(0) as usize;
-    let r_len = rr.ntuples as usize;
-    let x_len = xr.ntuples as usize;
-    let r_nm = rr.nmeas.max(0) as usize;
-    let x_nm = xr.nmeas.max(0) as usize;
-    // SAFETY: slice bounds match `ndims`, `ntuples`, and `nmeas`.
-    let (r_dims, x_dims, r_count, x_count, mut r_owned, x_owned) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if r.is_null() || x.is_null() {
+            return false;
+        }
+        let (rr, xr) = (&mut *r, &*x);
+        let r_nd = rr.ndims.max(0) as usize;
+        let x_nd = xr.ndims.max(0) as usize;
+        let r_len = rr.ntuples as usize;
+        let x_len = xr.ntuples as usize;
+        let r_nm = rr.nmeas.max(0) as usize;
+        let x_nm = xr.nmeas.max(0) as usize;
+        let (r_dims, x_dims, r_count, x_count, mut r_owned, x_owned) = (
             rollup_dims_from_c(r_nd, r_len, &rr.key, &rr.isnull),
             rollup_dims_from_c(x_nd, x_len, &xr.key, &xr.isnull),
             crate::guard::opt_slice_mut(rr.count, r_len),
             crate::guard::opt_slice(xr.count, x_len),
             copy_meas_from_c(r_nm, r_len, &rr.nn, &rr.sum, &rr.sumf),
             copy_meas_from_c(x_nm, x_len, &xr.nn, &xr.sum, &xr.sumf),
-        )
-    };
-    let mut r_views = meas_views_mut(&mut r_owned);
-    let x_views = meas_views_ref(&x_owned);
-    let Some(bad) = rollup_subtract_tuples(
-        &rr.dim[..r_nd],
-        &r_dims,
-        r_count,
-        &rr.meas[..r_nm],
-        &mut r_views,
-        &xr.dim[..x_nd],
-        &x_dims,
-        x_count,
-        &xr.meas[..x_nm],
-        &x_views,
-    ) else {
-        return false;
-    };
-    let targets = MeasTargets {
-        nmeas: &mut rr.nmeas,
-        meas: &mut rr.meas,
-        nn: &mut rr.nn,
-        sum: &mut rr.sum,
-        sumf: &mut rr.sumf,
-        min: &mut rr.min,
-        max: &mut rr.max,
-        minf: Some(&mut rr.minf),
-        maxf: Some(&mut rr.maxf),
-    };
-    // SAFETY: writes updated measures back into `rr` and drops cancelled/missing ones.
-    unsafe { write_back_and_drop(targets, &bad, &r_owned, r_len) };
-    true
+        );
+        let mut r_views = meas_views_mut(&mut r_owned);
+        let x_views = meas_views_ref(&x_owned);
+        let Some(bad) = rollup_subtract_tuples(
+            &rr.dim[..r_nd],
+            &r_dims,
+            r_count,
+            &rr.meas[..r_nm],
+            &mut r_views,
+            &xr.dim[..x_nd],
+            &x_dims,
+            x_count,
+            &xr.meas[..x_nm],
+            &x_views,
+        ) else {
+            return false;
+        };
+        let targets = MeasTargets {
+            nmeas: &mut rr.nmeas,
+            meas: &mut rr.meas,
+            nn: &mut rr.nn,
+            sum: &mut rr.sum,
+            sumf: &mut rr.sumf,
+            min: &mut rr.min,
+            max: &mut rr.max,
+            minf: Some(&mut rr.minf),
+            maxf: Some(&mut rr.maxf),
+        };
+        write_back_and_drop(targets, &bad, &r_owned, r_len);
+        true
+    }
 }
 
 /// Flat descriptor of one `RollupDone` entry in `src/col/f1/rollup.c`.

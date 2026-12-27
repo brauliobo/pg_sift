@@ -194,7 +194,7 @@ pub unsafe fn pg_alloc_cx(
 }
 
 #[inline]
-unsafe fn query_slot(q: &CSiftGpuQueryFull, attno: c_int) -> c_int {
+fn query_slot(q: &CSiftGpuQueryFull, attno: c_int) -> c_int {
     // SAFETY: `attno` is a valid attribute index into `q.sch.att_first`.
     let leaf = unsafe { *q.sch.att_first.add(attno as usize) };
     for c in 0..q.ncols {
@@ -246,10 +246,10 @@ unsafe extern "C" fn h_open_plan(
 }
 
 unsafe extern "C" fn h_free_plan(a: *mut c_void) {
-    // SAFETY: `a` points to live `ScanHostCtx`.
-    let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
-    // SAFETY: checks and frees `h.run->plan`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let h = &mut *a.cast::<ScanHostCtx>();
+
         if !(*h.run).plan.is_null() {
             let _ = pg::sift_gpu_pg_free((*h.run).plan, ptr::null_mut());
             (*h.run).plan = ptr::null_mut();
@@ -265,25 +265,23 @@ unsafe extern "C" fn h_open_units(
     why: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a` points to live `ScanHostCtx`.
-    let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
-    // SAFETY: The query, plan, and output storage belong to this scan.
-    try_status!(unsafe {
-        pg::sift_gpu_pg_units(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = &mut *a.cast::<ScanHostCtx>();
+        try_status!(pg::sift_gpu_pg_units(
             h.q.cast_mut().cast(),
             h.plan.cast(),
             h.cx.cast(),
             (&raw mut h.units).cast(),
             why.cast(),
             err,
-        )
-    });
-    // SAFETY: writes outputs.
-    unsafe {
+        ));
+
         *nu = if h.units.is_null() { 0 } else { (*h.units).n };
         *to_run = sift_gpu_units_to_run(h.units.cast()) as u32;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 unsafe extern "C" fn h_units_rank(a: *mut c_void) -> bool {
@@ -436,38 +434,37 @@ unsafe extern "C" fn h_open_conn(
     why: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a` points to live `ScanHostCtx`.
-    let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
-    let mut wptr = ptr::null();
-    // SAFETY: opens GPU connection directly in Rust.
-    let conn = match unsafe { gpu_conn_open(allow_local, &mut wptr, err) } {
-        Ok(c) => c,
-        Err(st) => return st,
-    };
-    // SAFETY: writes `why`.
-    unsafe { *why = wptr };
-    h.conn = conn;
-    if !conn.is_null() {
-        // SAFETY: reads plan counts and allocates keys/resident arrays in `h.cx`.
-        unsafe {
-            let n = (u64::from((*h.plan).ngran) * u64::from((*h.plan).ncols)).max(1) as usize;
-            let keys = match pg_alloc_cx(h.cx, n * size_of::<SiftVkKey>(), false, err) {
-                Ok(p) => p.cast::<SiftVkKey>(),
-                Err(st) => return st,
-            };
-            let res = match pg_alloc_cx(h.cx, n, true, err) {
-                Ok(p) => p.cast::<u8>(),
-                Err(st) => return st,
-            };
-            h.keys = keys;
-            h.resident = res;
-            try_status!(pg::sift_gpu_pg_keys(h.plan.cast(), keys.cast(), err));
-            *caps_out = gpu_conn_caps(conn);
-            *shared_out = gpu_conn_shared(conn);
-            *batch_out = gpu_conn_batch_bytes(conn);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = &mut *a.cast::<ScanHostCtx>();
+        let mut wptr = ptr::null();
+        let conn = match gpu_conn_open(allow_local, &mut wptr, err) {
+            Ok(c) => c,
+            Err(st) => return st,
+        };
+        *why = wptr;
+        h.conn = conn;
+        if !conn.is_null() {
+            {
+                let n = (u64::from((*h.plan).ngran) * u64::from((*h.plan).ncols)).max(1) as usize;
+                let keys = match pg_alloc_cx(h.cx, n * size_of::<SiftVkKey>(), false, err) {
+                    Ok(p) => p.cast::<SiftVkKey>(),
+                    Err(st) => return st,
+                };
+                let res = match pg_alloc_cx(h.cx, n, true, err) {
+                    Ok(p) => p.cast::<u8>(),
+                    Err(st) => return st,
+                };
+                h.keys = keys;
+                h.resident = res;
+                try_status!(pg::sift_gpu_pg_keys(h.plan.cast(), keys.cast(), err));
+                *caps_out = gpu_conn_caps(conn);
+                *shared_out = gpu_conn_shared(conn);
+                *batch_out = gpu_conn_batch_bytes(conn);
+            }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 unsafe extern "C" fn h_close_conn(a: *mut c_void) {
@@ -491,24 +488,22 @@ unsafe extern "C" fn h_check_resident(
     out: *mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a` points to live `ScanHostCtx`.
-    let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
-    // SAFETY: queries residency directly in Rust.
-    if let Err(st) = unsafe {
-        gpu_conn_resident(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = &mut *a.cast::<ScanHostCtx>();
+        if let Err(st) = gpu_conn_resident(
             h.conn,
             tables,
             h.keys.add(first as usize),
             n,
             h.resident.add(first as usize),
             err,
-        )
-    } {
-        return st;
+        ) {
+            return st;
+        }
+        *out = h.resident.add(first as usize).cast_const();
+        SiftStatus::Ok
     }
-    // SAFETY: writes output pointer.
-    unsafe { *out = h.resident.add(first as usize).cast_const() };
-    SiftStatus::Ok
 }
 
 type GpuStreamEmitFn = unsafe extern "C" fn(*mut c_void, u32, *const c_void, u32, u32, u64);
@@ -563,18 +558,17 @@ unsafe extern "C" fn h_run_job_range(
     emit: GpuStreamEmitFn,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a` points to live `ScanHostCtx`.
-    let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
-    let resident = if elide {
-        h.resident.cast()
-    } else {
-        ptr::null_mut()
-    };
-    let mut loaded = false;
-    let mut end = 0;
-    // SAFETY: The plan owns the granule range and resident bitmap.
-    try_status!(unsafe {
-        pg::sift_gpu_pg_load(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = &mut *a.cast::<ScanHostCtx>();
+        let resident = if elide {
+            h.resident.cast()
+        } else {
+            ptr::null_mut()
+        };
+        let mut loaded = false;
+        let mut end = 0;
+        try_status!(pg::sift_gpu_pg_load(
             h.plan.cast(),
             g0.into(),
             gmax.into(),
@@ -584,21 +578,17 @@ unsafe extern "C" fn h_run_job_range(
             &mut end,
             why.cast(),
             err,
-        )
-    });
-    let g1 = end as u32;
-    // SAFETY: g1_out is the caller's output.
-    unsafe {
+        ));
+        let g1 = end as u32;
+
         *g1_out = g1;
-    }
-    if !loaded {
-        // SAFETY: sets decode status.
-        unsafe { *st_out = SIFT_VK_DECODE };
-        return SiftStatus::Ok;
-    }
-    let j = &mut h.jobs[w as usize];
-    // SAFETY: binds granule slice and computes tab key.
-    unsafe {
+
+        if !loaded {
+            *st_out = SIFT_VK_DECODE;
+            return SiftStatus::Ok;
+        }
+        let j = &mut h.jobs[w as usize];
+
         j.gran = (*h.plan).gran.add(g0 as usize);
         j.ngran = g1 - g0;
         try_status!(pg::sift_gpu_pg_tab_key(
@@ -608,25 +598,23 @@ unsafe extern "C" fn h_run_job_range(
             (&raw mut j.tab).cast(),
             err
         ));
-    }
-    let mut sw = StreamWrap {
-        job: j as *const CSiftVkJob,
-        rctx,
-        emit,
-    };
-    let sink: Option<crate::gpu::worker_api::GpuResSink> =
-        if has_take { Some(h_stream_sink) } else { None };
-    // SAFETY: runs stream job on GPU connection.
-    let run_res = unsafe { gpu_conn_run_stream(h.conn, j, r_out, sink, (&raw mut sw).cast(), err) };
-    // SAFETY: unloads granule chunks regardless of run status.
-    let _ = unsafe { pg::sift_gpu_pg_unload(h.plan.cast(), ptr::null_mut()) };
-    match run_res {
-        Ok(vk_st) => {
-            // SAFETY: writes `st_out`.
-            unsafe { *st_out = vk_st };
-            SiftStatus::Ok
+
+        let mut sw = StreamWrap {
+            job: j as *const CSiftVkJob,
+            rctx,
+            emit,
+        };
+        let sink: Option<crate::gpu::worker_api::GpuResSink> =
+            if has_take { Some(h_stream_sink) } else { None };
+        let run_res = gpu_conn_run_stream(h.conn, j, r_out, sink, (&raw mut sw).cast(), err);
+        let _ = pg::sift_gpu_pg_unload(h.plan.cast(), ptr::null_mut());
+        match run_res {
+            Ok(vk_st) => {
+                *st_out = vk_st;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
 
@@ -639,10 +627,10 @@ unsafe extern "C" fn h_fold_group(
     chk: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a` points to live `ScanHostCtx`.
-    let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
-    // SAFETY: The scan owns the group and the current batch.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let h = &mut *a.cast::<ScanHostCtx>();
+
         pg::sift_gpu_pg_fold(
             h.q.cast_mut().cast(),
             h.plan.cast(),
@@ -670,12 +658,12 @@ unsafe extern "C" fn h_locate_gran(
     pgen: *mut u64,
     g: *mut u32,
 ) {
-    // SAFETY: `a` points to live `ScanHostCtx`.
-    let h = unsafe { &*a.cast::<ScanHostCtx>() };
-    let mut id = 0;
-    let mut group = 0;
-    // SAFETY: The plan is live and the caller supplies all three outputs.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let h = &*a.cast::<ScanHostCtx>();
+        let mut id = 0;
+        let mut group = 0;
+
         let _ = pg::sift_gpu_pg_locate(
             h.plan.cast(),
             gi.into(),
@@ -723,16 +711,16 @@ unsafe extern "C" fn h_alloc_cands(
     out: *mut *mut CSiftGpuCand,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a` points to live `ScanHostCtx`.
-    let h = unsafe { &*a.cast::<ScanHostCtx>() };
-    let ptr_p =
-        match unsafe { pg_alloc_cx(h.cx, (n as usize) * size_of::<CSiftGpuCand>(), false, err) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = &*a.cast::<ScanHostCtx>();
+        let ptr_p = match pg_alloc_cx(h.cx, (n as usize) * size_of::<CSiftGpuCand>(), false, err) {
             Ok(p) => p.cast::<CSiftGpuCand>(),
             Err(st) => return st,
         };
-    // SAFETY: `out` is writable.
-    unsafe { *out = ptr_p };
-    SiftStatus::Ok
+        *out = ptr_p;
+        SiftStatus::Ok
+    }
 }
 
 static HOST_VTBL: CGpuScanHostVtbl = CGpuScanHostVtbl {
@@ -755,7 +743,7 @@ static HOST_VTBL: CGpuScanHostVtbl = CGpuScanHostVtbl {
     alloc_cands: h_alloc_cands,
 };
 
-unsafe fn fill_cfg(
+fn fill_cfg(
     h: &ScanHostCtx,
     bin_slots: &mut [c_int; SIFT_VK_MAXKEYS],
     agg_kinds: &mut [u32; SIFT_VK_MAXAGGS],
@@ -815,21 +803,20 @@ unsafe fn fill_cfg(
 }
 
 unsafe fn report_diag(run: &CSiftGpuRun, d: &CGpuDriveDiag, eb: *mut SiftErrBuf) -> SiftStatus {
-    if d.prog_err_sqlstate != 0 {
-        // SAFETY: The diagnostic carries a live message.
-        return unsafe {
-            pg::sift_gpu_pg_error(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if d.prog_err_sqlstate != 0 {
+            return pg::sift_gpu_pg_error(
                 d.prog_err_msg.cast_mut().cast(),
                 d.prog_err_sqlstate.into(),
                 eb,
-            )
-        };
+            );
+        }
+        if d.warn_cpu_fallback {
+            return pg::sift_gpu_pg_warn(run.why.as_ptr().cast_mut().cast(), eb);
+        }
+        SiftStatus::Ok
     }
-    if d.warn_cpu_fallback {
-        // SAFETY: The scan owns the warning string.
-        return unsafe { pg::sift_gpu_pg_warn(run.why.as_ptr().cast_mut().cast(), eb) };
-    }
-    SiftStatus::Ok
 }
 
 unsafe fn init_scan_host(
@@ -873,7 +860,7 @@ where
 {
     let mut bin_slots = [0; SIFT_VK_MAXKEYS];
     let mut agg_kinds = [0u32; SIFT_VK_MAXAGGS];
-    let cfg = unsafe { fill_cfg(h, &mut bin_slots, &mut agg_kinds) };
+    let cfg = fill_cfg(h, &mut bin_slots, &mut agg_kinds);
     let mut diag: CGpuDriveDiag = unsafe { core::mem::zeroed() };
     let st = drive(&cfg, h, &mut diag);
     if st != SiftStatus::Ok {
@@ -944,20 +931,20 @@ pub unsafe fn gpu_topn_run(
     ncand_out: &mut u32,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut h = unsafe { init_scan_host(q, cx, ptr::null_mut(), runp, eb) }?;
-    let (mut cands, mut nc): (*mut CSiftGpuCand, u32) = (ptr::null_mut(), 0);
-    if unsafe { sift_gpu_mode } != SIFT_GPU_OFF {
-        let why = unsafe {
-            sift_gpu_emit_topn(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut h = init_scan_host(q, cx, ptr::null_mut(), runp, eb)?;
+        let (mut cands, mut nc): (*mut CSiftGpuCand, u32) = (ptr::null_mut(), 0);
+        if sift_gpu_mode != SIFT_GPU_OFF {
+            let why = sift_gpu_emit_topn(
                 h.em,
                 q.cast(),
                 (&raw mut h.jobs[0]).cast(),
                 k,
                 desc,
                 nulls_first,
-            )
-        };
-        unsafe {
+            );
+
             run_drive_with_diag(&mut h, eb, |cfg, host, diag| {
                 let run = host.run;
                 sift_rs_gpu_drive_topn(
@@ -977,12 +964,12 @@ pub unsafe fn gpu_topn_run(
                 )
             })?;
         }
+        let used = (*h.run).used;
+        (*cand_out, *ncand_out) = if used {
+            (cands, nc)
+        } else {
+            (ptr::null_mut(), 0)
+        };
+        Ok(used)
     }
-    let used = unsafe { (*h.run).used };
-    (*cand_out, *ncand_out) = if used {
-        (cands, nc)
-    } else {
-        (ptr::null_mut(), 0)
-    };
-    Ok(used)
 }

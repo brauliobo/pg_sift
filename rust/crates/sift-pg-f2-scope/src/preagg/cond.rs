@@ -191,130 +191,118 @@ pub(crate) unsafe extern "C" fn sift_preagg_cond_eval_batch(
     selected: *const bool,
     bits: *mut u64,
 ) {
-    let n = nrows.max(0) as usize;
-    if n == 0 || pred.is_null() || cols.is_null() || bits.is_null() {
-        return;
-    }
-    let nwords = n.div_ceil(64);
-    // SAFETY: `pred`, `bits[..nwords]`, and optional `selected[..n]` are valid per caller contract.
-    let (p, bm, sel) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = nrows.max(0) as usize;
+        if n == 0 || pred.is_null() || cols.is_null() || bits.is_null() {
+            return;
+        }
+        let nwords = n.div_ceil(64);
+        let (p, bm, sel) = (
             &*pred,
             opt_slice_mut(bits, nwords),
             (!selected.is_null()).then(|| opt_slice(selected, n)),
-        )
-    };
-    bm.fill(u64::MAX);
-    let rem = n & 63;
-    if rem > 0 {
-        bm[nwords - 1] = (1u64 << rem) - 1;
-    }
-    if let Some(s) = sel {
-        filter_bm(bm, |r| s[r]);
-    }
+        );
+        bm.fill(u64::MAX);
+        let rem = n & 63;
+        if rem > 0 {
+            bm[nwords - 1] = (1u64 << rem) - 1;
+        }
+        if let Some(s) = sel {
+            filter_bm(bm, |r| s[r]);
+        }
 
-    let nterms = usize::from(p.nterms).min(SIFT_PREAGG_COND_MAX_TERMS);
-    for t in &p.terms[..nterms] {
-        if !bm.iter().any(|&w| w != 0) {
-            break;
-        }
-        // SAFETY: `t.leaf` is a valid leaf index in `cols`; optional `c.isnull` covers `n`.
-        let (c, isn) = unsafe {
-            let col = &*cols.add(usize::from(t.leaf));
-            let isnull = (!col.isnull.is_null()).then(|| opt_slice(col.isnull, n));
-            (col, isnull)
-        };
-        if t.op == SIFT_PCOND_ISNULL {
-            match isn {
-                Some(arr) => filter_bm(bm, |r| arr[r]),
-                None => {
-                    bm.fill(0);
-                    break;
-                }
-            }
-            continue;
-        }
-        if t.op == SIFT_PCOND_NOTNULL {
-            if let Some(arr) = isn {
-                filter_bm(bm, |r| !arr[r]);
-            }
-            continue;
-        }
-        if let Some(arr) = isn {
-            filter_bm(bm, |r| !arr[r]);
+        let nterms = usize::from(p.nterms).min(SIFT_PREAGG_COND_MAX_TERMS);
+        for t in &p.terms[..nterms] {
             if !bm.iter().any(|&w| w != 0) {
                 break;
             }
-        }
-        match t.val_kind {
-            SIFT_PCOND_VAL_I64 => {
-                // SAFETY: `c.i` holds `n` `i64`s.
-                let vals = unsafe { opt_slice(c.i, n) };
-                let rhs = t.val_i64;
-                filter_bm(bm, |r| cmp_ord(vals[r].cmp(&rhs), t.op));
+            let (c, isn) = {
+                let col = &*cols.add(usize::from(t.leaf));
+                let isnull = (!col.isnull.is_null()).then(|| opt_slice(col.isnull, n));
+                (col, isnull)
+            };
+            if t.op == SIFT_PCOND_ISNULL {
+                match isn {
+                    Some(arr) => filter_bm(bm, |r| arr[r]),
+                    None => {
+                        bm.fill(0);
+                        break;
+                    }
+                }
+                continue;
             }
-            SIFT_PCOND_VAL_F64 => {
-                // SAFETY: `c.f` holds `n` `f64`s.
-                let vals = unsafe { opt_slice(c.f, n) };
-                let rhs = f64::from_bits(t.val_i64 as u64);
-                filter_bm(bm, |r| cmp_f64(vals[r], t.op, rhs));
+            if t.op == SIFT_PCOND_NOTNULL {
+                if let Some(arr) = isn {
+                    filter_bm(bm, |r| !arr[r]);
+                }
+                continue;
             }
-            SIFT_PCOND_VAL_STR => {
-                let rhs = &t.str_val[..(t.str_len as usize).min(SIFT_PREAGG_COND_STR_MAX)];
-                // SAFETY: `dicts` (when non-null) holds entry `t.leaf`.
-                let dict_opt = unsafe {
-                    if dicts.is_null() {
+            if let Some(arr) = isn {
+                filter_bm(bm, |r| !arr[r]);
+                if !bm.iter().any(|&w| w != 0) {
+                    break;
+                }
+            }
+            match t.val_kind {
+                SIFT_PCOND_VAL_I64 => {
+                    let vals = opt_slice(c.i, n);
+                    let rhs = t.val_i64;
+                    filter_bm(bm, |r| cmp_ord(vals[r].cmp(&rhs), t.op));
+                }
+                SIFT_PCOND_VAL_F64 => {
+                    let vals = opt_slice(c.f, n);
+                    let rhs = f64::from_bits(t.val_i64 as u64);
+                    filter_bm(bm, |r| cmp_f64(vals[r], t.op, rhs));
+                }
+                SIFT_PCOND_VAL_STR => {
+                    let rhs = &t.str_val[..(t.str_len as usize).min(SIFT_PREAGG_COND_STR_MAX)];
+                    let dict_opt = if dicts.is_null() {
                         None
                     } else {
                         (*dicts.add(usize::from(t.leaf))).as_ref()
-                    }
-                };
-                if c.kind == SIFT_CELL_STR
-                    && let Some(d) = dict_opt
-                    && !c.dcode.is_null()
-                {
-                    let dn = d.n as usize;
-                    // SAFETY: `d.p`, `d.len` cover `dn` entries; `c.dcode` covers `n`.
-                    let (ps, ls, dcodes) = unsafe {
-                        (
+                    };
+                    if c.kind == SIFT_CELL_STR
+                        && let Some(d) = dict_opt
+                        && !c.dcode.is_null()
+                    {
+                        let dn = d.n as usize;
+                        let (ps, ls, dcodes) = (
                             opt_slice(d.p.cast_const(), dn),
                             opt_slice(d.len.cast_const(), dn),
                             opt_slice(c.dcode, n),
-                        )
-                    };
-                    let mut lut = vec![false; dn];
-                    let mut any_match = false;
-                    for (code, slot) in lut.iter_mut().enumerate() {
-                        // SAFETY: `ps[code]` holds `ls[code]` readable bytes when non-null.
-                        let sb = unsafe { opt_slice(ps[code].cast::<u8>(), ls[code] as usize) };
-                        if cmp_ord(sb.cmp(rhs), t.op) {
-                            *slot = true;
-                            any_match = true;
+                        );
+                        let mut lut = vec![false; dn];
+                        let mut any_match = false;
+                        for (code, slot) in lut.iter_mut().enumerate() {
+                            let sb = opt_slice(ps[code].cast::<u8>(), ls[code] as usize);
+                            if cmp_ord(sb.cmp(rhs), t.op) {
+                                *slot = true;
+                                any_match = true;
+                            }
                         }
-                    }
-                    if !any_match {
-                        bm.fill(0);
-                    } else {
+                        if !any_match {
+                            bm.fill(0);
+                        } else {
+                            filter_bm(bm, |r| {
+                                let code = dcodes[r] as usize;
+                                code < dn && lut[code]
+                            });
+                        }
+                    } else if !c.s.is_null() && !c.slen.is_null() {
+                        let (sp_arr, sl_arr) = (opt_slice(c.s, n), opt_slice(c.slen, n));
                         filter_bm(bm, |r| {
-                            let code = dcodes[r] as usize;
-                            code < dn && lut[code]
+                            let sb = opt_slice(sp_arr[r].cast::<u8>(), sl_arr[r] as usize);
+                            cmp_ord(sb.cmp(rhs), t.op)
                         });
+                    } else {
+                        bm.fill(0);
                     }
-                } else if !c.s.is_null() && !c.slen.is_null() {
-                    // SAFETY: `c.s` and `c.slen` hold `n` entries.
-                    let (sp_arr, sl_arr) = unsafe { (opt_slice(c.s, n), opt_slice(c.slen, n)) };
-                    filter_bm(bm, |r| {
-                        // SAFETY: `sp_arr[r]` holds `sl_arr[r]` readable bytes when non-null.
-                        let sb = unsafe { opt_slice(sp_arr[r].cast::<u8>(), sl_arr[r] as usize) };
-                        cmp_ord(sb.cmp(rhs), t.op)
-                    });
-                } else {
-                    bm.fill(0);
                 }
-            }
-            _ => {
-                bm.fill(0);
-                break;
+                _ => {
+                    bm.fill(0);
+                    break;
+                }
             }
         }
     }

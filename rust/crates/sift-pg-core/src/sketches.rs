@@ -34,31 +34,31 @@ pub unsafe extern "C" fn sift_bits_scatter_valid(
     valid_bits: *const u64,
     nrows: u32,
 ) {
-    if nrows == 0 || row_bits.is_null() || valid_bits.is_null() {
-        return;
-    }
-    let nwords = (nrows as usize).div_ceil(64);
-    // SAFETY: caller guarantees `row_bits` is valid for `nwords` writable u64s.
-    let row_slice = unsafe { slice::from_raw_parts_mut(row_bits, nwords) };
-    // SAFETY: caller guarantees `valid_bits` is valid for `nwords` readable u64s.
-    let valid_slice = unsafe { slice::from_raw_parts(valid_bits, nwords) };
-    let Ok(total_valid) = count_valid(valid_slice, nrows as usize) else {
-        return;
-    };
-    let dense_words = total_valid.div_ceil(64);
-    let dense_slice = if dense_words == 0 {
-        &[][..]
-    } else if dense_bits.is_null() {
-        return;
-    } else {
-        // SAFETY: caller guarantees `dense_bits` holds at least `dense_words` u64s.
-        unsafe { slice::from_raw_parts(dense_bits, dense_words) }
-    };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if nrows == 0 || row_bits.is_null() || valid_bits.is_null() {
+            return;
+        }
+        let nwords = (nrows as usize).div_ceil(64);
+        let row_slice = slice::from_raw_parts_mut(row_bits, nwords);
+        let valid_slice = slice::from_raw_parts(valid_bits, nwords);
+        let Ok(total_valid) = count_valid(valid_slice, nrows as usize) else {
+            return;
+        };
+        let dense_words = total_valid.div_ceil(64);
+        let dense_slice = if dense_words == 0 {
+            &[][..]
+        } else if dense_bits.is_null() {
+            return;
+        } else {
+            slice::from_raw_parts(dense_bits, dense_words)
+        };
 
-    if sift_simd::cpu_state().use_avx2_bmi2_fast() {
-        sift_simd::bits::bitscatter_valid(row_slice, dense_slice, valid_slice, nrows);
-    } else {
-        let _ = scatter_valid(row_slice, dense_slice, valid_slice, nrows as usize);
+        if sift_simd::cpu_state().use_avx2_bmi2_fast() {
+            sift_simd::bits::bitscatter_valid(row_slice, dense_slice, valid_slice, nrows);
+        } else {
+            let _ = scatter_valid(row_slice, dense_slice, valid_slice, nrows as usize);
+        }
     }
 }
 
@@ -109,14 +109,13 @@ pub unsafe extern "C" fn sift_sbbf_hash_bytes(p: *const c_void, len: u32) -> u64
 /// `blocks` must point to `nblocks * 32` writable bytes (`nblocks >= 1`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_insert_scalar(blocks: *mut c_void, nblocks: u32, hash: u64) {
-    if blocks.is_null() || nblocks == 0 {
-        return;
-    }
-    // SAFETY: `blocks` has `nblocks` 32-byte blocks.
-    let b = unsafe { sbbf_block_ptr(blocks, hash, nblocks) };
-    for j in 0..8usize {
-        // SAFETY: `4 * j + 4 <= 32` inside the selected block; unaligned load/store supported.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if blocks.is_null() || nblocks == 0 {
+            return;
+        }
+        let b = sbbf_block_ptr(blocks, hash, nblocks);
+        for j in 0..8usize {
             let p = b.add(4 * j).cast::<u32>();
             let w = ptr::read_unaligned(p) | bit_mask(hash, j);
             ptr::write_unaligned(p, w);
@@ -530,32 +529,32 @@ pub unsafe extern "C" fn sift_sbbf_probe_batch_at(
     io_mask: *mut u64,
     n: u16,
 ) -> u16 {
-    if ops.is_null() || io_mask.is_null() || n == 0 {
-        return 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ops.is_null() || io_mask.is_null() || n == 0 {
+            return 0;
+        }
+        let probe_word = (*ops).probe_word;
+        let nw = usize::from(n).div_ceil(64);
+        let rem = usize::from(n) & 63;
+        let mut left = 0u32;
+        for w in 0..nw {
+            let mask_slot = &mut *io_mask.add(w);
+            let live = if w + 1 == nw && rem != 0 {
+                *mask_slot & ((1u64 << rem) - 1)
+            } else {
+                *mask_slot
+            };
+            let out = if live != 0 {
+                probe_word(blocks, nblocks, hashes.add(w * 64), live)
+            } else {
+                0
+            };
+            *mask_slot = out;
+            left += sift_simd::popcount_u64(out);
+        }
+        left as u16
     }
-    // SAFETY: caller guarantees valid `ops`.
-    let probe_word = unsafe { (*ops).probe_word };
-    let nw = usize::from(n).div_ceil(64);
-    let rem = usize::from(n) & 63;
-    let mut left = 0u32;
-    for w in 0..nw {
-        // SAFETY: `io_mask` has at least `nw` writable words.
-        let mask_slot = unsafe { &mut *io_mask.add(w) };
-        let live = if w + 1 == nw && rem != 0 {
-            *mask_slot & ((1u64 << rem) - 1)
-        } else {
-            *mask_slot
-        };
-        let out = if live != 0 {
-            // SAFETY: `hashes` holds `n` entries, and `live` only has set bits within `n - w * 64`.
-            unsafe { probe_word(blocks, nblocks, hashes.add(w * 64), live) }
-        } else {
-            0
-        };
-        *mask_slot = out;
-        left += sift_simd::popcount_u64(out);
-    }
-    left as u16
 }
 
 unsafe fn sbbf_probe_groups(

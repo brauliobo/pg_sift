@@ -72,80 +72,75 @@ pub unsafe extern "C" fn sift_par_distinct_each(
     fn_cb: EachRowFn,
     arg: *mut c_void,
 ) {
-    // SAFETY: `d_raw` is valid.
-    let d = unsafe { &*d_raw.cast::<CSiftParDistinct>() };
-    if !d.grouped {
-        // SAFETY: zeroed row.
-        let mut row: CSiftParDistinctRow = unsafe { core::mem::zeroed() };
-        let mut mm = [0u64; 3 * SIFT_PAR_DISTINCT_MM_MAX];
-        for t in 0..(d.nw as usize) {
-            // SAFETY: reads worker `t`'s key 0 payload and count.
-            unsafe {
-                let wt = &*d.w.add(t);
-                row_add(
-                    d,
-                    &mut row,
-                    &mut mm,
-                    keytab_pay(&wt.keys, keytab_at(&wt.keys, 0)),
-                );
-                row.distinct = row.distinct.wrapping_add(wt.cnt);
-            }
-        }
-        // SAFETY: emits final ungrouped row.
-        unsafe { row_emit(d, &mut row, &mm, fn_cb, arg) };
-        return;
-    }
-    if d.direct {
-        for id in 0..d.sp.direct_n {
-            // SAFETY: zeroed row.
-            let mut row: CSiftParDistinctRow = unsafe { core::mem::zeroed() };
-            row.key[0] = (d.sp.direct_lo as u64).wrapping_add(u64::from(id));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let d = &*d_raw.cast::<CSiftParDistinct>();
+        if !d.grouped {
+            let mut row: CSiftParDistinctRow = core::mem::zeroed();
             let mut mm = [0u64; 3 * SIFT_PAR_DISTINCT_MM_MAX];
             for t in 0..(d.nw as usize) {
-                // SAFETY: folds worker `t`'s direct entry `id`.
-                unsafe {
+                {
                     let wt = &*d.w.add(t);
                     row_add(
                         d,
                         &mut row,
                         &mut mm,
-                        keytab_pay(&wt.keys, keytab_at(&wt.keys, id)),
+                        keytab_pay(&wt.keys, keytab_at(&wt.keys, 0)),
                     );
+                    row.distinct = row.distinct.wrapping_add(wt.cnt);
                 }
             }
-            if row.rows > 0 {
-                // SAFETY: emits row.
-                unsafe { row_emit(d, &mut row, &mm, fn_cb, arg) };
-            }
+            row_emit(d, &mut row, &mm, fn_cb, arg);
+            return;
         }
-        return;
-    }
-    for t in 0..(d.nw as usize) {
-        // SAFETY: walks `d.w[t].out` list.
-        unsafe {
-            let wt = &*d.w.add(t);
-            let ew = wt.keys.ew as usize;
-            let mut o = wt.out;
-            while !o.is_null() {
-                let on = (*o).n as usize;
-                let base = (*o).ent.as_ptr();
-                for i in 0..on {
-                    let e = base.add(i * ew);
-                    let k = keytab_key(e);
-                    let mut row: CSiftParDistinctRow = core::mem::zeroed();
-                    row.str_p = k.p;
-                    row.len = k.len;
-                    ptr::copy_nonoverlapping(k.w, row.key.as_mut_ptr(), usize::from(d.sp.kw));
-                    let mut mm = [0u64; 3 * SIFT_PAR_DISTINCT_MM_MAX];
-                    row_add(
-                        d,
-                        &mut row,
-                        &mut mm,
-                        e.add(SIFT_KEY_HEAD + usize::from(d.sp.kw)),
-                    );
+        if d.direct {
+            for id in 0..d.sp.direct_n {
+                let mut row: CSiftParDistinctRow = core::mem::zeroed();
+                row.key[0] = (d.sp.direct_lo as u64).wrapping_add(u64::from(id));
+                let mut mm = [0u64; 3 * SIFT_PAR_DISTINCT_MM_MAX];
+                for t in 0..(d.nw as usize) {
+                    {
+                        let wt = &*d.w.add(t);
+                        row_add(
+                            d,
+                            &mut row,
+                            &mut mm,
+                            keytab_pay(&wt.keys, keytab_at(&wt.keys, id)),
+                        );
+                    }
+                }
+                if row.rows > 0 {
                     row_emit(d, &mut row, &mm, fn_cb, arg);
                 }
-                o = (*o).next;
+            }
+            return;
+        }
+        for t in 0..(d.nw as usize) {
+            {
+                let wt = &*d.w.add(t);
+                let ew = wt.keys.ew as usize;
+                let mut o = wt.out;
+                while !o.is_null() {
+                    let on = (*o).n as usize;
+                    let base = (*o).ent.as_ptr();
+                    for i in 0..on {
+                        let e = base.add(i * ew);
+                        let k = keytab_key(e);
+                        let mut row: CSiftParDistinctRow = core::mem::zeroed();
+                        row.str_p = k.p;
+                        row.len = k.len;
+                        ptr::copy_nonoverlapping(k.w, row.key.as_mut_ptr(), usize::from(d.sp.kw));
+                        let mut mm = [0u64; 3 * SIFT_PAR_DISTINCT_MM_MAX];
+                        row_add(
+                            d,
+                            &mut row,
+                            &mut mm,
+                            e.add(SIFT_KEY_HEAD + usize::from(d.sp.kw)),
+                        );
+                        row_emit(d, &mut row, &mm, fn_cb, arg);
+                    }
+                    o = (*o).next;
+                }
             }
         }
     }
@@ -158,12 +153,7 @@ struct DistInputCtx {
     arg: *mut c_void,
 }
 
-unsafe fn input_key(
-    d: &CSiftParDistinct,
-    w: &DistWorker,
-    id: u32,
-    direct: &mut u64,
-) -> CSiftTabKey {
+fn input_key(d: &CSiftParDistinct, w: &DistWorker, id: u32, direct: &mut u64) -> CSiftTabKey {
     if d.direct {
         *direct = (d.sp.direct_lo as u64).wrapping_add(u64::from(id));
         CSiftTabKey {
@@ -179,38 +169,33 @@ unsafe fn input_key(
 }
 
 unsafe extern "C" fn input_values_chunk(arg: *mut c_void, bytes: *const u8, len: u32) -> bool {
-    // SAFETY: `arg` is `DistInputCtx *`.
-    let ctx = unsafe { &*arg.cast::<DistInputCtx>() };
-    // SAFETY: `ctx.d` and `ctx.w` are valid.
-    // SAFETY: `ctx.w` is valid.
-    let (d, w) = unsafe { (&*ctx.d, &*ctx.w) };
-    let rb = rec_bytes(d);
-    let mut at = 0usize;
-    while at < (len as usize) {
-        let mut pair = CSiftDuPair::default();
-        // SAFETY: copies `rb` bytes into `pair`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ctx = &*arg.cast::<DistInputCtx>();
+        let (d, w) = (&*ctx.d, &*ctx.w);
+        let rb = rec_bytes(d);
+        let mut at = 0usize;
+        while at < (len as usize) {
+            let mut pair = CSiftDuPair::default();
+
             ptr::copy_nonoverlapping(bytes.add(at), ptr::from_mut(&mut pair).cast::<u8>(), rb);
-        }
-        let mut direct = 0u64;
-        let id = if d.grouped { pair.gid1 - 1 } else { 0 };
-        // SAFETY: fetches key for `id`.
-        let key = unsafe { input_key(d, w, id, &mut direct) };
-        let str_val = if d.sp.vstr {
-            // SAFETY: fetches value string from `w.vals`.
-            let vk = unsafe { keytab_key(keytab_at(&w.vals, pair.val as u32)) };
-            CSiftStrRef {
-                p: vk.p,
-                len: vk.len,
-            }
-        } else {
-            CSiftStrRef {
-                p: ptr::null(),
-                len: 0,
-            }
-        };
-        // SAFETY: invokes value callback.
-        unsafe {
+
+            let mut direct = 0u64;
+            let id = if d.grouped { pair.gid1 - 1 } else { 0 };
+            let key = input_key(d, w, id, &mut direct);
+            let str_val = if d.sp.vstr {
+                let vk = keytab_key(keytab_at(&w.vals, pair.val as u32));
+                CSiftStrRef {
+                    p: vk.p,
+                    len: vk.len,
+                }
+            } else {
+                CSiftStrRef {
+                    p: ptr::null(),
+                    len: 0,
+                }
+            };
+
             (ctx.fn_val)(
                 ctx.arg,
                 key.w,
@@ -221,10 +206,11 @@ unsafe extern "C" fn input_values_chunk(arg: *mut c_void, bytes: *const u8, len:
                 pair.val,
                 str_val,
             );
+
+            at += rb;
         }
-        at += rb;
+        true
     }
-    true
 }
 
 /// Drains raw phase-1 inputs after overflow (`sift_par_distinct_each_input`).
@@ -237,40 +223,33 @@ pub unsafe extern "C" fn sift_par_distinct_each_input(
     val_cb: EachValueFn,
     arg: *mut c_void,
 ) {
-    // SAFETY: `d_raw` is valid.
-    let d = unsafe { &*d_raw.cast::<CSiftParDistinct>() };
-    for w in unsafe { sift_pg_base::guard::opt_slice(d.w, d.nw as usize) } {
-        let mut input = DistInputCtx {
-            d,
-            w,
-            fn_val: val_cb,
-            arg,
-        };
-        for id in 0..w.keys.count {
-            // SAFETY: reads payload for `id`.
-            let pay = unsafe { keytab_pay(&w.keys, keytab_at(&w.keys, id)) };
-            // SAFETY: checks `pay[0] == 0`.
-            if unsafe { *pay } == 0 {
-                continue;
-            }
-            let mut direct = 0u64;
-            let mut mm = [0u64; 3 * SIFT_PAR_DISTINCT_MM_MAX];
-            // SAFETY: fetches key for `id`.
-            let k = unsafe { input_key(d, w, id, &mut direct) };
-            // SAFETY: zeroed row.
-            let mut r: CSiftParDistinctRow = unsafe { core::mem::zeroed() };
-            r.str_p = k.p;
-            r.len = k.len;
-            // SAFETY: copies key words, adds payload, and emits row.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let d = &*d_raw.cast::<CSiftParDistinct>();
+        for w in sift_pg_base::guard::opt_slice(d.w, d.nw as usize) {
+            let mut input = DistInputCtx {
+                d,
+                w,
+                fn_val: val_cb,
+                arg,
+            };
+            for id in 0..w.keys.count {
+                let pay = keytab_pay(&w.keys, keytab_at(&w.keys, id));
+                if *pay == 0 {
+                    continue;
+                }
+                let mut direct = 0u64;
+                let mut mm = [0u64; 3 * SIFT_PAR_DISTINCT_MM_MAX];
+                let k = input_key(d, w, id, &mut direct);
+                let mut r: CSiftParDistinctRow = core::mem::zeroed();
+                r.str_p = k.p;
+                r.len = k.len;
+
                 ptr::copy_nonoverlapping(k.w, r.key.as_mut_ptr(), usize::from(d.sp.kw));
                 row_add(d, &mut r, &mut mm, pay);
                 row_emit(d, &mut r, &mm, row_cb, arg);
             }
-        }
-        for p in 0..SIFT_RADIX_PARTS {
-            // SAFETY: scans worker `t`'s `raw` stream for partition `p`.
-            unsafe {
+            for p in 0..SIFT_RADIX_PARTS {
                 sift_radix_scan(
                     ptr::from_ref(&w.raw).cast(),
                     p as u32,

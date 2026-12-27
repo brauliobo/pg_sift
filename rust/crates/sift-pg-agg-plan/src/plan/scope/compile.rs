@@ -109,124 +109,124 @@ unsafe fn compile_agg_arg_rs(p: *mut CScopePlan, arg: *const c_void, g: &mut CSi
 }
 
 pub unsafe fn sift_rs_scope_plan_compile_agg(p: *mut CScopePlan, written: *mut c_void) -> bool {
-    let mut ok = false;
-    let _: Result<(), sift_host::SiftError> = (|| {
-        let Some(plan) = (unsafe { p.as_mut() }) else {
-            return Ok(());
-        };
-        let mut star_buf = [0u64; 32];
-        let (a, restype, has_distinct, aggfilter, single_arg) =
-            plan_agg_prep(p, written, star_buf.as_mut_ptr())?;
-        plan.has_distinct_agg |= has_distinct;
-        // `a.is_null()` means `rows_counted` folded `written` into synthetic `count(*)`.
-        let is_star_folded = a.is_null();
-        if !is_star_folded && key_count(p, a)? {
-            unsafe { sift_rs_scope_plan_add_col(p, written, SCOPE_COL_KEYS) };
-            ok = true;
-            return Ok(());
-        }
-        let mut g: CSiftAggCall = unsafe { MaybeUninit::zeroed().assume_init() };
-        g.restype = restype;
-        let handled_map =
-            plan.spec.map_each && unsafe { sift_agg_scope_map_each_agg(p, written, a, &mut g) };
-        if !handled_map {
-            if plan.spec.list_cube {
-                if is_star_folded || !list_cube_agg(p, written, a, &mut g)? {
-                    return Ok(());
-                }
-            } else if is_star_folded {
-                g.kind = SAGG_COUNT_STAR;
-                if !aggfilter.is_null() {
-                    let is_arr_or_dim = unsafe {
-                        sift_agg_scope_compile_arr_filter(p, aggfilter, &mut g.fclause)
-                            || sift_agg_scope_compile_dim_filter(p, aggfilter, &mut g.fclause)
-                    };
-                    if !is_arr_or_dim {
-                        let (mut m, mut bmask) = (0, 0);
-                        if !bin_filter(p, aggfilter, &mut m, &mut bmask)? {
-                            return Ok(());
-                        }
-                        g.kind = SAGG_COUNT;
-                        g.arg = plain_agg_col(m, OID_INT8, 0);
-                        g.fclause = bmask + 1;
-                    }
-                }
-            } else {
-                let kr0 = cat(5, p2u(a), 0, 0, &[])?;
-                let plain_ok = kr0[0] != 0;
-                if plain_ok {
-                    g.kind = kr0[1] as u32;
-                }
-                let case_arg = if plain_ok {
-                    case_count(a, g.kind)?
-                } else {
-                    ptr::null()
-                };
-                if !case_arg.is_null() {
-                    let (mut m, mut bmask) = (0, 0);
-                    if !bin_filter(p, case_arg, &mut m, &mut bmask)? {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ok = false;
+        let _: Result<(), sift_host::SiftError> = (|| {
+            let Some(plan) = p.as_mut() else {
+                return Ok(());
+            };
+            let mut star_buf = [0u64; 32];
+            let (a, restype, has_distinct, aggfilter, single_arg) =
+                plan_agg_prep(p, written, star_buf.as_mut_ptr())?;
+            plan.has_distinct_agg |= has_distinct;
+            // `a.is_null()` means `rows_counted` folded `written` into synthetic `count(*)`.
+            let is_star_folded = a.is_null();
+            if !is_star_folded && key_count(p, a)? {
+                sift_rs_scope_plan_add_col(p, written, SCOPE_COL_KEYS);
+                ok = true;
+                return Ok(());
+            }
+            let mut g: CSiftAggCall = MaybeUninit::zeroed().assume_init();
+            g.restype = restype;
+            let handled_map =
+                plan.spec.map_each && sift_agg_scope_map_each_agg(p, written, a, &mut g);
+            if !handled_map {
+                if plan.spec.list_cube {
+                    if is_star_folded || !list_cube_agg(p, written, a, &mut g)? {
                         return Ok(());
                     }
-                    g.arg = plain_agg_col(m, OID_INT8, 0);
-                    g.fclause = bmask + 1;
-                } else if distinct_count(p, a, &mut g)? {
-                    // Handled by `distinct_count`.
-                } else if !aggfilter.is_null() {
-                    let kr1 = cat(5, p2u(a), 1, 0, &[])?;
-                    if kr1[0] == 0 {
-                        return Ok(());
-                    }
-                    g.kind = kr1[1] as u32;
-                    if is_distinct_kind(g.kind) {
-                        return Ok(());
-                    }
-                    let is_arr_or_dim = unsafe {
-                        sift_agg_scope_compile_arr_filter(p, aggfilter, &mut g.fclause)
-                            || sift_agg_scope_compile_dim_filter(p, aggfilter, &mut g.fclause)
-                    };
-                    if is_arr_or_dim {
-                        if g.kind != SAGG_COUNT_STAR
-                            && !unsafe { compile_agg_arg_rs(p, single_arg, &mut g) }
-                        {
-                            return Ok(());
-                        }
-                    } else {
-                        let (mut m, mut bmask) = (0, 0);
-                        if (g.kind != SAGG_COUNT_STAR && g.kind != SAGG_COUNT)
-                            || !bin_filter(p, aggfilter, &mut m, &mut bmask)?
-                        {
-                            return Ok(());
-                        }
-                        if g.kind == SAGG_COUNT {
-                            if single_arg.is_null() || measure_of(p, single_arg)? != m {
+                } else if is_star_folded {
+                    g.kind = SAGG_COUNT_STAR;
+                    if !aggfilter.is_null() {
+                        let is_arr_or_dim =
+                            sift_agg_scope_compile_arr_filter(p, aggfilter, &mut g.fclause)
+                                || sift_agg_scope_compile_dim_filter(p, aggfilter, &mut g.fclause);
+                        if !is_arr_or_dim {
+                            let (mut m, mut bmask) = (0, 0);
+                            if !bin_filter(p, aggfilter, &mut m, &mut bmask)? {
                                 return Ok(());
                             }
-                            bmask &= 31;
+                            g.kind = SAGG_COUNT;
+                            g.arg = plain_agg_col(m, OID_INT8, 0);
+                            g.fclause = bmask + 1;
                         }
-                        g.kind = SAGG_COUNT;
+                    }
+                } else {
+                    let kr0 = cat(5, p2u(a), 0, 0, &[])?;
+                    let plain_ok = kr0[0] != 0;
+                    if plain_ok {
+                        g.kind = kr0[1] as u32;
+                    }
+                    let case_arg = if plain_ok {
+                        case_count(a, g.kind)?
+                    } else {
+                        ptr::null()
+                    };
+                    if !case_arg.is_null() {
+                        let (mut m, mut bmask) = (0, 0);
+                        if !bin_filter(p, case_arg, &mut m, &mut bmask)? {
+                            return Ok(());
+                        }
                         g.arg = plain_agg_col(m, OID_INT8, 0);
                         g.fclause = bmask + 1;
+                    } else if distinct_count(p, a, &mut g)? {
+                        // Handled by `distinct_count`.
+                    } else if !aggfilter.is_null() {
+                        let kr1 = cat(5, p2u(a), 1, 0, &[])?;
+                        if kr1[0] == 0 {
+                            return Ok(());
+                        }
+                        g.kind = kr1[1] as u32;
+                        if is_distinct_kind(g.kind) {
+                            return Ok(());
+                        }
+                        let is_arr_or_dim =
+                            sift_agg_scope_compile_arr_filter(p, aggfilter, &mut g.fclause)
+                                || sift_agg_scope_compile_dim_filter(p, aggfilter, &mut g.fclause);
+                        if is_arr_or_dim {
+                            if g.kind != SAGG_COUNT_STAR
+                                && !compile_agg_arg_rs(p, single_arg, &mut g)
+                            {
+                                return Ok(());
+                            }
+                        } else {
+                            let (mut m, mut bmask) = (0, 0);
+                            if (g.kind != SAGG_COUNT_STAR && g.kind != SAGG_COUNT)
+                                || !bin_filter(p, aggfilter, &mut m, &mut bmask)?
+                            {
+                                return Ok(());
+                            }
+                            if g.kind == SAGG_COUNT {
+                                if single_arg.is_null() || measure_of(p, single_arg)? != m {
+                                    return Ok(());
+                                }
+                                bmask &= 31;
+                            }
+                            g.kind = SAGG_COUNT;
+                            g.arg = plain_agg_col(m, OID_INT8, 0);
+                            g.fclause = bmask + 1;
+                        }
+                    } else if !plain_ok
+                        || is_distinct_kind(g.kind)
+                        || (g.kind != SAGG_COUNT_STAR && !compile_agg_arg_rs(p, single_arg, &mut g))
+                    {
+                        return Ok(());
                     }
-                } else if !plain_ok
-                    || is_distinct_kind(g.kind)
-                    || (g.kind != SAGG_COUNT_STAR
-                        && !unsafe { compile_agg_arg_rs(p, single_arg, &mut g) })
-                {
-                    return Ok(());
                 }
             }
-        }
-        unsafe {
+
             pg_regrow_array(&mut plan.spec.agg, plan.spec.naggs, &mut plan.cap_aggs, 16);
             let idx = plan.spec.naggs;
             opt_slice_mut(plan.spec.agg, (idx + 1) as usize)[idx as usize] = g;
             plan.spec.naggs += 1;
             sift_rs_scope_plan_add_col(p, written, idx);
-        }
-        ok = true;
-        Ok(())
-    })();
-    ok
+
+            ok = true;
+            Ok(())
+        })();
+        ok
+    }
 }
 
 pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
@@ -310,121 +310,113 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
 }
 
 unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
-    let mut ok = false;
-    let _: Result<(), sift_host::SiftError> = (|| {
-        let Some(plan) = (unsafe { p.as_mut() }) else {
-            return Ok(());
-        };
-        let mut grouped = false;
-        let r6 = pg(10, p2u(plan.root), 0, 6)?;
-        let tlist = pg(8, r6[0], 0, 0)?[3];
-        let ng = list_len(r6[2])?;
-        let nkr = list_len(p2u(plan.key_rel_group_exprs))?;
-        for gi in 0..ng {
-            let g = cat(2, list_nth(r6[2], gi)?, tlist, 0, &[0, 0, 0, 0, 0, 0, 0, 5])?[0];
-            let mut kr_idx = -1;
-            for ki in 0..nkr {
-                if expr_eq(g, list_nth(p2u(plan.key_rel_group_exprs), ki)?)? {
-                    kr_idx = ki;
-                    break;
-                }
-            }
-            let mut slot_idx = 0;
-            if key_var(p, u2p(g))? && !plan.spec.by_key {
-                plan.spec.by_key = true;
-                unsafe { sift_rs_scope_plan_add_col(p, u2p(g), SCOPE_COL_KEY) };
-            } else if month_group(p, u2p(g))? {
-                unsafe { sift_rs_scope_plan_add_col(p, u2p(g), SCOPE_COL_MONTH) };
-            } else if !plan.spec.by_member
-                && member_var(p, g)?
-                && is_int_oid(expr_type_mod_coll(g)?.0)
-            {
-                plan.spec.by_member = true;
-                unsafe { sift_rs_scope_plan_add_col(p, u2p(g), SCOPE_COL_MEMBER) };
-            } else if unsafe {
-                sift_agg_scope_compile_dim_group(p, u2p(g))
-                    || sift_agg_scope_compile_dim_out_group(p, u2p(g))
-            } {
-                let ndg = plan.spec.ngroup_dims;
-                let mut slot = ndg - 1;
-                let dgs = unsafe { opt_slice(plan.spec.dim_groups, ndg.max(0) as usize) };
-                for (i, dg) in dgs.iter().enumerate() {
-                    if expr_eq(g, p2u(dg.expr))? {
-                        slot = i as c_int;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ok = false;
+        let _: Result<(), sift_host::SiftError> = (|| {
+            let Some(plan) = p.as_mut() else {
+                return Ok(());
+            };
+            let mut grouped = false;
+            let r6 = pg(10, p2u(plan.root), 0, 6)?;
+            let tlist = pg(8, r6[0], 0, 0)?[3];
+            let ng = list_len(r6[2])?;
+            let nkr = list_len(p2u(plan.key_rel_group_exprs))?;
+            for gi in 0..ng {
+                let g = cat(2, list_nth(r6[2], gi)?, tlist, 0, &[0, 0, 0, 0, 0, 0, 0, 5])?[0];
+                let mut kr_idx = -1;
+                for ki in 0..nkr {
+                    if expr_eq(g, list_nth(p2u(plan.key_rel_group_exprs), ki)?)? {
+                        kr_idx = ki;
+                        break;
                     }
                 }
-                unsafe { sift_rs_scope_plan_add_col(p, u2p(g), scope_col_slot(KIND_DIM, slot)) };
-            } else if kr_idx >= 0 {
-                unsafe {
+                let mut slot_idx = 0;
+                if key_var(p, u2p(g))? && !plan.spec.by_key {
+                    plan.spec.by_key = true;
+                    sift_rs_scope_plan_add_col(p, u2p(g), SCOPE_COL_KEY);
+                } else if month_group(p, u2p(g))? {
+                    sift_rs_scope_plan_add_col(p, u2p(g), SCOPE_COL_MONTH);
+                } else if !plan.spec.by_member
+                    && member_var(p, g)?
+                    && is_int_oid(expr_type_mod_coll(g)?.0)
+                {
+                    plan.spec.by_member = true;
+                    sift_rs_scope_plan_add_col(p, u2p(g), SCOPE_COL_MEMBER);
+                } else if sift_agg_scope_compile_dim_group(p, u2p(g))
+                    || sift_agg_scope_compile_dim_out_group(p, u2p(g))
+                {
+                    let ndg = plan.spec.ngroup_dims;
+                    let mut slot = ndg - 1;
+                    let dgs = opt_slice(plan.spec.dim_groups, ndg.max(0) as usize);
+                    for (i, dg) in dgs.iter().enumerate() {
+                        if expr_eq(g, p2u(dg.expr))? {
+                            slot = i as c_int;
+                        }
+                    }
+                    sift_rs_scope_plan_add_col(p, u2p(g), scope_col_slot(KIND_DIM, slot));
+                } else if kr_idx >= 0 {
                     sift_rs_scope_plan_add_col(
                         p,
                         u2p(g),
                         scope_col_slot(KIND_KEY_REL_GROUP, kr_idx),
                     );
-                }
-            } else {
-                let pcol = period_col(p, u2p(g))?;
-                if pcol != 0 {
-                    unsafe { sift_rs_scope_plan_add_col(p, u2p(g), pcol) };
-                } else if plan.spec.map_each && unsafe { sift_agg_scope_map_each_group(p, u2p(g)) }
-                {
-                    let s = plan.spec.nmap_groups - 1;
-                    unsafe {
+                } else {
+                    let pcol = period_col(p, u2p(g))?;
+                    if pcol != 0 {
+                        sift_rs_scope_plan_add_col(p, u2p(g), pcol);
+                    } else if plan.spec.map_each && sift_agg_scope_map_each_group(p, u2p(g)) {
+                        let s = plan.spec.nmap_groups - 1;
+
                         sift_rs_scope_plan_add_col(p, u2p(g), scope_col_slot(KIND_MAP_KEY, s));
-                    }
-                } else if plan.spec.list_cube && list_cube_group(p, u2p(g), &mut slot_idx)? {
-                    unsafe {
+                    } else if plan.spec.list_cube && list_cube_group(p, u2p(g), &mut slot_idx)? {
                         sift_rs_scope_plan_add_col(
                             p,
                             u2p(g),
                             scope_col_slot(KIND_LC_STR, slot_idx),
                         );
-                    }
-                } else if plan.nlookup_rels > 0
-                    && unsafe { sift_agg_scope_compile_lookup_group(p, u2p(g), &mut slot_idx) }
-                {
-                    unsafe {
+                    } else if plan.nlookup_rels > 0
+                        && sift_agg_scope_compile_lookup_group(p, u2p(g), &mut slot_idx)
+                    {
                         sift_rs_scope_plan_add_col(
                             p,
                             u2p(g),
                             scope_col_slot(KIND_LOOKUP, slot_idx),
                         );
-                    }
-                } else if crate::plan::pb::scope::scope_compile_bin_band_rs(p.cast(), u2p(g))
-                    .unwrap_or(false)
-                {
-                    unsafe {
+                    } else if crate::plan::pb::scope::scope_compile_bin_band_rs(p.cast(), u2p(g))
+                        .unwrap_or(false)
+                    {
                         sift_rs_scope_plan_add_col(p, u2p(g), scope_col_slot(KIND_BIN_BAND, 0));
+                    } else if runtime_stable_expr(u2p(g))? {
+                        continue;
+                    } else {
+                        return Ok(());
                     }
-                } else if runtime_stable_expr(u2p(g))? {
-                    continue;
-                } else {
-                    return Ok(());
                 }
+                grouped = true;
             }
-            grouped = true;
-        }
-        plan.spec.nkey_rel_groups = nkr;
-        plan.spec.nkey_rel_key_groups = nkr;
-        if nkr > 0 {
-            let kgs = pg_alloc_typed::<CScopeKeyGroup>(nkr as usize, false)?;
-            let dst = unsafe { opt_slice_mut(kgs, nkr as usize) };
-            for (i, slot) in dst.iter_mut().enumerate() {
-                let ke = list_nth(p2u(plan.key_rel_group_exprs), i as c_int)?;
-                let (ty, _, coll) = expr_type_mod_coll(ke)?;
-                *slot = CScopeKeyGroup { r#type: ty, coll };
+            plan.spec.nkey_rel_groups = nkr;
+            plan.spec.nkey_rel_key_groups = nkr;
+            if nkr > 0 {
+                let kgs = pg_alloc_typed::<CScopeKeyGroup>(nkr as usize, false)?;
+                let dst = opt_slice_mut(kgs, nkr as usize);
+                for (i, slot) in dst.iter_mut().enumerate() {
+                    let ke = list_nth(p2u(plan.key_rel_group_exprs), i as c_int)?;
+                    let (ty, _, coll) = expr_type_mod_coll(ke)?;
+                    *slot = CScopeKeyGroup { r#type: ty, coll };
+                }
+                plan.spec.key_rel_groups = kgs.cast();
             }
-            plan.spec.key_rel_groups = kgs.cast();
-        }
-        let q2 = pg(8, r6[0], 0, 2)?;
-        plan.spec.grouped_const = !grouped && q2[1] != 0;
-        if q2[2] != 0 && cat(5, p2u(p), 3, 3, &[tlist])?[0] == 0 {
-            return Ok(());
-        }
-        ok = true;
-        Ok(())
-    })();
-    ok
+            let q2 = pg(8, r6[0], 0, 2)?;
+            plan.spec.grouped_const = !grouped && q2[1] != 0;
+            if q2[2] != 0 && cat(5, p2u(p), 3, 3, &[tlist])?[0] == 0 {
+                return Ok(());
+            }
+            ok = true;
+            Ok(())
+        })();
+        ok
+    }
 }
 
 pub unsafe fn compile_target_rs(

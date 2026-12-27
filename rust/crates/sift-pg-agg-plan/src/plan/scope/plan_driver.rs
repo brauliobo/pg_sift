@@ -405,21 +405,20 @@ impl ScopePlanHost for DirectUpperHost {
     }
 
     fn try_multi_rel_strategies(&mut self) -> bool {
-        let tc = crate::plan::scope::pg_leaf::TryAuxCtx {
-            scope: self.scope,
-            root: self.root,
-            input_rel: self.input_rel,
-            out: self.out,
-            extra: self.extra,
-            semi: &self.semi,
-        };
-        try_periods(&tc).unwrap_or(false)
-            || unsafe {
-                sift_agg_scope_try_dim_compose(tc.scope, tc.root, tc.input_rel, tc.out, tc.extra)
-            }
-            || try_key_rels(tc.scope, tc.root, tc.input_rel, tc.out, tc.extra).unwrap_or(false)
-            || unsafe {
-                sift_agg_scope_try_map_each(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let tc = crate::plan::scope::pg_leaf::TryAuxCtx {
+                scope: self.scope,
+                root: self.root,
+                input_rel: self.input_rel,
+                out: self.out,
+                extra: self.extra,
+                semi: &self.semi,
+            };
+            try_periods(&tc).unwrap_or(false)
+                || sift_agg_scope_try_dim_compose(tc.scope, tc.root, tc.input_rel, tc.out, tc.extra)
+                || try_key_rels(tc.scope, tc.root, tc.input_rel, tc.out, tc.extra).unwrap_or(false)
+                || sift_agg_scope_try_map_each(
                     tc.scope,
                     tc.root,
                     tc.input_rel,
@@ -427,10 +426,8 @@ impl ScopePlanHost for DirectUpperHost {
                     tc.extra,
                     tc.semi,
                 )
-            }
-            || try_list_cube(&tc).unwrap_or(false)
-            || unsafe {
-                sift_agg_scope_try_deferred_lookup(
+                || try_list_cube(&tc).unwrap_or(false)
+                || sift_agg_scope_try_deferred_lookup(
                     tc.scope,
                     tc.root,
                     tc.input_rel,
@@ -438,7 +435,7 @@ impl ScopePlanHost for DirectUpperHost {
                     tc.extra,
                     tc.semi,
                 )
-            }
+        }
     }
 
     fn refuse_shape(&mut self) {

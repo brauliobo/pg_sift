@@ -332,9 +332,8 @@ unsafe fn alloc_fill(
     Ok(head)
 }
 
-pub(super) unsafe fn run_trim(p: &mut ScopeProbe) {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_maint_work_mem_kb`.
-    let budget = unsafe { sift_r3_scope_maint_work_mem_kb() } * 1024 / PROBE_CACHE_DIVISOR;
+pub(super) fn run_trim(p: &mut ScopeProbe) {
+    let budget = sift_r3_scope_maint_work_mem_kb() * 1024 / PROBE_CACHE_DIVISOR;
     let used = p.seen.len() * SCOPE_SEEN_ENTRY_BYTES + p.pool.len() * size_of::<SiftScopePairC>();
     if used > budget {
         p.seen.clear();
@@ -420,19 +419,18 @@ pub unsafe fn sift_rs_scope_fill_begin(
     rows: u64,
     out: *mut *mut SiftScopeFillHeadC,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let (snap, is_par) = host_out((ptr::null_mut(), false), |(snap, is_par), eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_snap_begin`.
-        unsafe { sift_r3_scope_snap_begin(snap, is_par, eb) }
-    })?;
-    let mut n: c_int = 0;
-    let mut nsrc = [0; SIFT_SCOPE_MAX];
-    let mut srcs = [ScopeSrcC::default(); SIFT_SCOPE_MAX * 3];
-    let mut stamps = [SiftConnStampC::default(); SIFT_SCOPE_MAX * SIFT_SCOPE_JOURNALS];
-    let mut fk_leaves = [0; SIFT_SCOPE_MAX];
-    let res = (|| -> Result<*mut SiftScopeFillHeadC, SiftError> {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_open_all`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let (snap, is_par) = host_out((ptr::null_mut(), false), |(snap, is_par), eb| {
+            sift_r3_scope_snap_begin(snap, is_par, eb)
+        })?;
+        let mut n: c_int = 0;
+        let mut nsrc = [0; SIFT_SCOPE_MAX];
+        let mut srcs = [ScopeSrcC::default(); SIFT_SCOPE_MAX * 3];
+        let mut stamps = [SiftConnStampC::default(); SIFT_SCOPE_MAX * SIFT_SCOPE_JOURNALS];
+        let mut fk_leaves = [0; SIFT_SCOPE_MAX];
+        let res = (|| -> Result<*mut SiftScopeFillHeadC, SiftError> {
             host_result!(sift_r3_scope_open_all(
                 index,
                 mcxt,
@@ -442,41 +440,35 @@ pub unsafe fn sift_rs_scope_fill_begin(
                 srcs.as_mut_ptr(),
                 stamps.as_mut_ptr(),
                 fk_leaves.as_mut_ptr()
-            ))
-        }?;
-        if n == 0 {
-            if !is_par && !snap.is_null() {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_snap_end`.
-                let _ = unsafe { sift_r3_scope_snap_end(snap, &mut eb) };
+            ))?;
+            if n == 0 {
+                if !is_par && !snap.is_null() {
+                    let _ = sift_r3_scope_snap_end(snap, &mut eb);
+                }
+                return Ok(ptr::null_mut());
             }
-            return Ok(ptr::null_mut());
-        }
-        let mut maps = Vec::with_capacity(n as usize);
-        let mut probing = false;
-        for i in 0..(n as usize) {
-            let ns = nsrc[i] as usize;
-            let sslice = &srcs[i * 3..i * 3 + ns];
-            let tslice = &stamps[i * SIFT_SCOPE_JOURNALS..(i + 1) * SIFT_SCOPE_JOURNALS];
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `map_begin`.
-            let m = unsafe { map_begin(mcxt, sslice, snap, rows, tslice, fk_leaves[i])? };
-            probing |= m.d.is_some();
-            for src in sslice {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_close_rel`.
-                unsafe { sift_r3_scope_close_rel(src.rel) }?;
+            let mut maps = Vec::with_capacity(n as usize);
+            let mut probing = false;
+            for i in 0..(n as usize) {
+                let ns = nsrc[i] as usize;
+                let sslice = &srcs[i * 3..i * 3 + ns];
+                let tslice = &stamps[i * SIFT_SCOPE_JOURNALS..(i + 1) * SIFT_SCOPE_JOURNALS];
+                let m = map_begin(mcxt, sslice, snap, rows, tslice, fk_leaves[i])?;
+                probing |= m.d.is_some();
+                for src in sslice {
+                    sift_r3_scope_close_rel(src.rel)?;
+                }
+                maps.push(m);
             }
-            maps.push(m);
-        }
-        if !probing && !is_par && !snap.is_null() {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_snap_end`.
-            unsafe { host_result!(sift_r3_scope_snap_end(snap)) }?;
-        }
-        let kept_snap = if !probing || is_par {
-            ptr::null_mut()
-        } else {
-            snap
-        };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `alloc_fill`.
-        unsafe {
+            if !probing && !is_par && !snap.is_null() {
+                host_result!(sift_r3_scope_snap_end(snap))?;
+            }
+            let kept_snap = if !probing || is_par {
+                ptr::null_mut()
+            } else {
+                snap
+            };
+
             alloc_fill(
                 mcxt,
                 ScopeFillState {
@@ -485,13 +477,12 @@ pub unsafe fn sift_rs_scope_fill_begin(
                     maps,
                 },
             )
-        }
-    })();
-    let head = res?;
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = head };
-    let _ = SIFT_CONN_OK;
-    Ok(())
+        })();
+        let head = res?;
+        *out = head;
+        let _ = SIFT_CONN_OK;
+        Ok(())
+    }
 }
 
 /// FFI entrypoint for `sift_scope_fill_begin_rel` (testing).
@@ -509,54 +500,49 @@ pub unsafe extern "C" fn sift_rs_scope_fill_begin_rel(
     out: *mut *mut SiftScopeFillHeadC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let mut snap = ptr::null_mut();
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_snap_begin`.
-        let is_par = host_out(false, |output, err| unsafe {
-            sift_r3_scope_snap_begin(&mut snap, output, err)
-        })?;
-        let src = ScopeSrcC {
-            rel,
-            btree,
-            a: member,
-            b: key,
-            km: ptr::null_mut(),
-            kma: ptr::null_mut(),
-        };
-        let stamp = SiftConnStampC {
-            lineage: 0,
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_snap_xmin`.
-            xmin: unsafe { sift_r3_scope_snap_xmin(snap) },
-            reserved: 0,
-        };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `map_begin`.
-        let m = unsafe { map_begin(mcxt, &[src], snap, rows, &[stamp], 0)? };
-        let probing = m.d.is_some();
-        if !probing && !is_par && !snap.is_null() {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_snap_end`.
-            unsafe { host_result!(sift_r3_scope_snap_end(snap)) }?;
-        }
-        let kept_snap = if !probing || is_par {
-            ptr::null_mut()
-        } else {
-            snap
-        };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `alloc_fill`.
-        let head = unsafe {
-            alloc_fill(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let mut snap = ptr::null_mut();
+            let is_par = host_out(false, |output, err| {
+                sift_r3_scope_snap_begin(&mut snap, output, err)
+            })?;
+            let src = ScopeSrcC {
+                rel,
+                btree,
+                a: member,
+                b: key,
+                km: ptr::null_mut(),
+                kma: ptr::null_mut(),
+            };
+            let stamp = SiftConnStampC {
+                lineage: 0,
+                xmin: sift_r3_scope_snap_xmin(snap),
+                reserved: 0,
+            };
+            let m = map_begin(mcxt, &[src], snap, rows, &[stamp], 0)?;
+            let probing = m.d.is_some();
+            if !probing && !is_par && !snap.is_null() {
+                host_result!(sift_r3_scope_snap_end(snap))?;
+            }
+            let kept_snap = if !probing || is_par {
+                ptr::null_mut()
+            } else {
+                snap
+            };
+            let head = alloc_fill(
                 mcxt,
                 ScopeFillState {
                     _cx: mcxt,
                     snap: kept_snap,
                     maps: vec![m],
                 },
-            )?
+            )?;
+            *out = head;
+            Ok(())
         };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = head };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// FFI entrypoint for `sift_scope_fill_carry`.
@@ -570,47 +556,44 @@ pub unsafe fn sift_rs_scope_fill_carry(
     out: *mut *mut SiftScopeFillHeadC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let mut n: c_int = 0;
-        let mut nj = [0; SIFT_SCOPE_MAX];
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_carry_info`.
-        unsafe { host_result!(sift_r3_scope_carry_info(index, &mut n, nj.as_mut_ptr())) }?;
-        let mut maps = Vec::with_capacity(n as usize);
-        for (i, &nj_i) in nj.iter().enumerate().take(n as usize) {
-            let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-            let c = nj_i as usize;
-            // SAFETY: `stamps.add` is valid and properly aligned per caller contract.
-            let src = unsafe { &*stamps.add(i) };
-            st[..c].copy_from_slice(&src[..c]);
-            maps.push(ScopeMap {
-                njournals: c,
-                stamp: st,
-                fk_leaf: 0,
-                kma: ptr::null_mut(),
-                ids: Vec::new(),
-                pairs: None,
-                hops: false,
-                d: None,
-                v: None,
-                g: None,
-            });
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `alloc_fill`, `null_mut`.
-        let head = unsafe {
-            alloc_fill(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let mut n: c_int = 0;
+            let mut nj = [0; SIFT_SCOPE_MAX];
+            host_result!(sift_r3_scope_carry_info(index, &mut n, nj.as_mut_ptr()))?;
+            let mut maps = Vec::with_capacity(n as usize);
+            for (i, &nj_i) in nj.iter().enumerate().take(n as usize) {
+                let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
+                let c = nj_i as usize;
+                let src = &*stamps.add(i);
+                st[..c].copy_from_slice(&src[..c]);
+                maps.push(ScopeMap {
+                    njournals: c,
+                    stamp: st,
+                    fk_leaf: 0,
+                    kma: ptr::null_mut(),
+                    ids: Vec::new(),
+                    pairs: None,
+                    hops: false,
+                    d: None,
+                    v: None,
+                    g: None,
+                });
+            }
+            let head = alloc_fill(
                 mcxt,
                 ScopeFillState {
                     _cx: mcxt,
                     snap: ptr::null_mut(),
                     maps,
                 },
-            )?
+            )?;
+            *out = head;
+            Ok(())
         };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = head };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// # Safety
@@ -722,25 +705,23 @@ pub unsafe fn sift_rs_scope_fill_members(
     out: *mut *const i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `f` is valid and non-null per caller contract.
-        let st = unsafe { &mut *(*f).state.cast::<ScopeFillState>() };
-        let m = &mut st.maps[scope as usize];
-        if m.kma.is_null() {
-            // SAFETY: `b` is valid and non-null per caller contract.
-            unsafe { *out = (*(*b).col.add(m.fk_leaf as usize)).key };
-            return Ok(());
-        }
-        // SAFETY: `b` is valid and non-null per caller contract.
-        let nrows = unsafe { (*b).nrows as usize };
-        if m.ids.len() < nrows {
-            m.ids.resize(nrows, 0);
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_keymap_batch_codes`.
-        unsafe { sift_r3_scope_keymap_batch_codes(m.kma, b, m.fk_leaf, m.ids.as_mut_ptr()) }?;
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = m.ids.as_ptr() };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let st = &mut *(*f).state.cast::<ScopeFillState>();
+            let m = &mut st.maps[scope as usize];
+            if m.kma.is_null() {
+                *out = (*(*b).col.add(m.fk_leaf as usize)).key;
+                return Ok(());
+            }
+            let nrows = (*b).nrows as usize;
+            if m.ids.len() < nrows {
+                m.ids.resize(nrows, 0);
+            }
+            sift_r3_scope_keymap_batch_codes(m.kma, b, m.fk_leaf, m.ids.as_mut_ptr())?;
+            *out = m.ids.as_ptr();
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }

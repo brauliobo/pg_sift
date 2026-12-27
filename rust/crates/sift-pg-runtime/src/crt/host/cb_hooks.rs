@@ -34,7 +34,7 @@ use super::cb_sql::PREV_OA_HOOK;
 use crate::abi::pg_types::CDependEdge;
 use crate::abi::pg_types::CObjectAccessDrop;
 
-unsafe fn scan_index_oids(heapoid: u32, mut pred: impl FnMut(u32) -> bool) -> bool {
+fn scan_index_oids(heapoid: u32, mut pred: impl FnMut(u32) -> bool) -> bool {
     let mut eb = SiftErrBuf::default();
     // SAFETY: opens heap with `NoLock`, fetches its index OIDs, evaluates `pred`, closes.
     unsafe {
@@ -68,12 +68,11 @@ unsafe fn scan_index_oids(heapoid: u32, mut pred: impl FnMut(u32) -> bool) -> bo
     }
 }
 
-unsafe fn has_index_am(heapoid: u32, am: u32) -> bool {
-    // SAFETY: checks whether any index of `heapoid` has access method `am`.
-    unsafe { scan_index_oids(heapoid, |id| super::leaf_queries::relid_relam(id) == am) }
+fn has_index_am(heapoid: u32, am: u32) -> bool {
+    scan_index_oids(heapoid, |id| super::leaf_queries::relid_relam(id) == am)
 }
 
-unsafe fn has_col_deps(target: u32) -> bool {
+fn has_col_deps(target: u32) -> bool {
     let mut sc = [0u64; 4];
     let mut e = CDependEdge {
         rel: 0,
@@ -101,15 +100,12 @@ unsafe fn has_col_deps(target: u32) -> bool {
     found
 }
 
-unsafe fn btree_col_deps(heapoid: u32, ixoid: u32) -> bool {
-    // SAFETY: checks direct deps on heap/index and any btree indexes of heap.
-    unsafe {
-        has_col_deps(heapoid)
-            || has_col_deps(ixoid)
-            || scan_index_oids(heapoid, |id| {
-                super::leaf_queries::relid_relam(id) == BTREE_AM_OID && has_col_deps(id)
-            })
-    }
+fn btree_col_deps(heapoid: u32, ixoid: u32) -> bool {
+    has_col_deps(heapoid)
+        || has_col_deps(ixoid)
+        || scan_index_oids(heapoid, |id| {
+            super::leaf_queries::relid_relam(id) == BTREE_AM_OID && has_col_deps(id)
+        })
 }
 
 pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) {

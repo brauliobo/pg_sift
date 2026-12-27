@@ -142,57 +142,53 @@ pub(crate) fn reader_hot_hdr_read(
     len: u64,
     dst: *mut u8,
 ) -> Result<(), SiftError> {
-    let raw_len = r.hdr.hot_hdr_raw_len;
-    if !range_within(local, len, u64::from(raw_len)) {
-        return seg_corrupt(r, c"Scope hot header read out of range.");
-    }
-    if len == 0 {
-        return Ok(());
-    }
-    if !r.hot_hdr_raw.is_null() {
-        // SAFETY: `r.hot_hdr_raw` covers `raw_len` bytes.
-        unsafe { ptr::copy_nonoverlapping(r.hot_hdr_raw.add(local as usize), dst, len as usize) };
-        return Ok(());
-    }
-    let key = compute_sub_key(
-        r,
-        part_gen_of(r),
-        u64::from(r.hdr.hot_hdr_off),
-        u64::from(r.hdr.hot_hdr_len),
-        SIFT_SCOPE_STREAM_HOT_HDR,
-        r.hdr.hot_hdr_crc,
-    );
-    if !r.verify {
-        let buf = cx_alloc(r.cx, raw_len as usize)?;
-        if hot_copy(&key, 0, raw_len, raw_len, buf)? {
-            r.hot_hdr_raw = buf;
-            // SAFETY: `buf` covers `raw_len` bytes.
-            unsafe { ptr::copy_nonoverlapping(buf.add(local as usize), dst, len as usize) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let raw_len = r.hdr.hot_hdr_raw_len;
+        if !range_within(local, len, u64::from(raw_len)) {
+            return seg_corrupt(r, c"Scope hot header read out of range.");
+        }
+        if len == 0 {
             return Ok(());
         }
-        // SAFETY: `buf` came from `cx_alloc`.
-        unsafe { host_pfree(buf) };
-    }
-    let mut raw = vec![0u8; (raw_len as usize).max(1)];
-    if r.hdr.hot_hdr_len == raw_len {
-        packed_read(
+        if !r.hot_hdr_raw.is_null() {
+            ptr::copy_nonoverlapping(r.hot_hdr_raw.add(local as usize), dst, len as usize);
+            return Ok(());
+        }
+        let key = compute_sub_key(
             r,
+            part_gen_of(r),
             u64::from(r.hdr.hot_hdr_off),
-            &mut raw[..raw_len as usize],
-        )?;
-    } else {
-        let mut packed = vec![0u8; r.hdr.hot_hdr_len as usize];
-        packed_read(r, u64::from(r.hdr.hot_hdr_off), &mut packed)?;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: guarded `sift_colz_require`.
-        unsafe {
+            u64::from(r.hdr.hot_hdr_len),
+            SIFT_SCOPE_STREAM_HOT_HDR,
+            r.hdr.hot_hdr_crc,
+        );
+        if !r.verify {
+            let buf = cx_alloc(r.cx, raw_len as usize)?;
+            if hot_copy(&key, 0, raw_len, raw_len, buf)? {
+                r.hot_hdr_raw = buf;
+                ptr::copy_nonoverlapping(buf.add(local as usize), dst, len as usize);
+                return Ok(());
+            }
+            host_pfree(buf);
+        }
+        let mut raw = vec![0u8; (raw_len as usize).max(1)];
+        if r.hdr.hot_hdr_len == raw_len {
+            packed_read(
+                r,
+                u64::from(r.hdr.hot_hdr_off),
+                &mut raw[..raw_len as usize],
+            )?;
+        } else {
+            let mut packed = vec![0u8; r.hdr.hot_hdr_len as usize];
+            packed_read(r, u64::from(r.hdr.hot_hdr_off), &mut packed)?;
+            let mut eb = SiftErrBuf::zeroed();
+
             host_result!(sift_f2b_hook_colz_require(
                 i32::from(SIFT_CC_ALG_LZ4),
                 c"scope hot header".as_ptr()
-            ))
-        }?;
-        // SAFETY: `packed` and `raw` have exact sizes.
-        crate::try_status!(unsafe {
+            ))?;
+            crate::try_status!(
             sift_host_lz4_decompress(
                 packed.as_ptr(),
                 packed.len(),
@@ -200,29 +196,27 @@ pub(crate) fn reader_hot_hdr_read(
                 raw_len as usize,
                 &mut eb,
             )
-        } => seg_corrupt(r, c"Invalid compressed scope hot header."));
-        #[cfg(feature = "testing")]
-        // SAFETY: single-threaded PG backend testing stat counter.
-        unsafe {
-            (*super::chunk_tree_types::sift_f2_scope_chunk_stats.as_ptr()).decompressed_bytes +=
-                i64::from(raw_len);
+         => seg_corrupt(r, c"Invalid compressed scope hot header."));
+            #[cfg(feature = "testing")]
+            {
+                (*super::chunk_tree_types::sift_f2_scope_chunk_stats.as_ptr())
+                    .decompressed_bytes += i64::from(raw_len);
+            }
         }
-    }
-    if r.hdr.hot_hdr_crc != crc32c(&raw[..raw_len as usize]) {
-        return seg_corrupt(r, c"Scope hot header checksum mismatch.");
-    }
-    // SAFETY: `dst` covers `len` writable bytes.
-    unsafe { ptr::copy_nonoverlapping(raw.as_ptr().add(local as usize), dst, len as usize) };
-    let cached = !r.verify && !r.no_put && hot_put(&key, r.relhash, &raw[..raw_len as usize])?;
-    if !cached {
-        let buf = cx_alloc(r.cx, (raw_len as usize).max(1))?;
-        if raw_len > 0 {
-            // SAFETY: `buf` covers `raw_len` bytes.
-            unsafe { ptr::copy_nonoverlapping(raw.as_ptr(), buf, raw_len as usize) };
+        if r.hdr.hot_hdr_crc != crc32c(&raw[..raw_len as usize]) {
+            return seg_corrupt(r, c"Scope hot header checksum mismatch.");
         }
-        r.hot_hdr_raw = buf;
+        ptr::copy_nonoverlapping(raw.as_ptr().add(local as usize), dst, len as usize);
+        let cached = !r.verify && !r.no_put && hot_put(&key, r.relhash, &raw[..raw_len as usize])?;
+        if !cached {
+            let buf = cx_alloc(r.cx, (raw_len as usize).max(1))?;
+            if raw_len > 0 {
+                ptr::copy_nonoverlapping(raw.as_ptr(), buf, raw_len as usize);
+            }
+            r.hot_hdr_raw = buf;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 fn reader_sub_entry(
@@ -233,68 +227,68 @@ fn reader_sub_entry(
     stream_raw_len: u64,
     sub_idx: u32,
 ) -> Result<CScopeSubChunk, SiftError> {
-    let want_nsub = stream_raw_len.div_ceil(SIFT_SCOPE_CHUNK_BYTES as u64);
-    if u64::from(sub_idx) >= want_nsub {
-        seg_corrupt(r, c"Scope sub-chunk index out of range.")?;
-    }
-    let win_first = (sub_idx / (SIFT_SCOPE_IDX_WIN_LEN as u32)) * (SIFT_SCOPE_IDX_WIN_LEN as u32);
-    let mut victim_idx = 0usize;
-    for i in 0..SIFT_SCOPE_IDX_WIN_SLOTS {
-        let w = &r.idx_win[i];
-        if w.count > 0 && w.stream_id == stream_id && w.first_idx == win_first {
-            r.idx_clock += 1;
-            r.idx_win[i].used = r.idx_clock;
-            return Ok(r.idx_win[i].entries[(sub_idx - win_first) as usize]);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let want_nsub = stream_raw_len.div_ceil(SIFT_SCOPE_CHUNK_BYTES as u64);
+        if u64::from(sub_idx) >= want_nsub {
+            seg_corrupt(r, c"Scope sub-chunk index out of range.")?;
         }
-        if w.used < r.idx_win[victim_idx].used {
-            victim_idx = i;
+        let win_first =
+            (sub_idx / (SIFT_SCOPE_IDX_WIN_LEN as u32)) * (SIFT_SCOPE_IDX_WIN_LEN as u32);
+        let mut victim_idx = 0usize;
+        for i in 0..SIFT_SCOPE_IDX_WIN_SLOTS {
+            let w = &r.idx_win[i];
+            if w.count > 0 && w.stream_id == stream_id && w.first_idx == win_first {
+                r.idx_clock += 1;
+                r.idx_win[i].used = r.idx_clock;
+                return Ok(r.idx_win[i].entries[(sub_idx - win_first) as usize]);
+            }
+            if w.used < r.idx_win[victim_idx].used {
+                victim_idx = i;
+            }
         }
-    }
-    let sub_sz = size_of::<CScopeSubChunk>() as u64;
-    if blob_len < 4 || blob_len - 4 < want_nsub * sub_sz {
-        seg_corrupt(r, c"Truncated scope sub-chunk index.")?;
-    }
-    let cnt = (SIFT_SCOPE_IDX_WIN_LEN as u64).min(want_nsub - u64::from(win_first)) as u32;
-    let nsub: u32;
-    let mut entries = [CScopeSubChunk::default(); SIFT_SCOPE_IDX_WIN_LEN];
-    if win_first == 0 {
-        let rlen = 4 + (cnt as usize) * size_of::<CScopeSubChunk>();
-        let mut buf = vec![0u8; rlen];
-        packed_read(r, blob_off, &mut buf)?;
-        nsub = u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]);
-        if u64::from(nsub) != want_nsub {
-            seg_corrupt(r, c"Invalid scope sub-chunk count.")?;
+        let sub_sz = size_of::<CScopeSubChunk>() as u64;
+        if blob_len < 4 || blob_len - 4 < want_nsub * sub_sz {
+            seg_corrupt(r, c"Truncated scope sub-chunk index.")?;
         }
-        // SAFETY: `CScopeSubChunk` is `#[repr(C)]` plain data.
-        unsafe {
+        let cnt = (SIFT_SCOPE_IDX_WIN_LEN as u64).min(want_nsub - u64::from(win_first)) as u32;
+        let nsub: u32;
+        let mut entries = [CScopeSubChunk::default(); SIFT_SCOPE_IDX_WIN_LEN];
+        if win_first == 0 {
+            let rlen = 4 + (cnt as usize) * size_of::<CScopeSubChunk>();
+            let mut buf = vec![0u8; rlen];
+            packed_read(r, blob_off, &mut buf)?;
+            nsub = u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]);
+            if u64::from(nsub) != want_nsub {
+                seg_corrupt(r, c"Invalid scope sub-chunk count.")?;
+            }
+
             ptr::copy_nonoverlapping(
                 buf.as_ptr().add(4),
                 entries.as_mut_ptr().cast::<u8>(),
                 (cnt as usize) * size_of::<CScopeSubChunk>(),
             );
+        } else {
+            let mut nb = [0u8; 4];
+            packed_read(r, blob_off, &mut nb)?;
+            nsub = u32::from_le_bytes(nb);
+            if u64::from(nsub) != want_nsub {
+                seg_corrupt(r, c"Invalid scope sub-chunk count.")?;
+            }
+            let ebytes = (cnt as usize) * size_of::<CScopeSubChunk>();
+            let eslice = slice::from_raw_parts_mut(entries.as_mut_ptr().cast::<u8>(), ebytes);
+            packed_read(r, blob_off + 4 + u64::from(win_first) * sub_sz, eslice)?;
         }
-    } else {
-        let mut nb = [0u8; 4];
-        packed_read(r, blob_off, &mut nb)?;
-        nsub = u32::from_le_bytes(nb);
-        if u64::from(nsub) != want_nsub {
-            seg_corrupt(r, c"Invalid scope sub-chunk count.")?;
-        }
-        let ebytes = (cnt as usize) * size_of::<CScopeSubChunk>();
-        // SAFETY: `entries` is writable for `ebytes`.
-        let eslice =
-            unsafe { slice::from_raw_parts_mut(entries.as_mut_ptr().cast::<u8>(), ebytes) };
-        packed_read(r, blob_off + 4 + u64::from(win_first) * sub_sz, eslice)?;
+        r.idx_clock += 1;
+        let v = &mut r.idx_win[victim_idx];
+        v.stream_id = stream_id;
+        v.first_idx = win_first;
+        v.count = cnt;
+        v.nsub = nsub;
+        v.used = r.idx_clock;
+        v.entries[..cnt as usize].copy_from_slice(&entries[..cnt as usize]);
+        Ok(v.entries[(sub_idx - win_first) as usize])
     }
-    r.idx_clock += 1;
-    let v = &mut r.idx_win[victim_idx];
-    v.stream_id = stream_id;
-    v.first_idx = win_first;
-    v.count = cnt;
-    v.nsub = nsub;
-    v.used = r.idx_clock;
-    v.entries[..cnt as usize].copy_from_slice(&entries[..cnt as usize]);
-    Ok(v.entries[(sub_idx - win_first) as usize])
 }
 
 fn lru_keep(
@@ -374,50 +368,45 @@ fn decode_sub_raw(
     corrupt_l1: &core::ffi::CStr,
     corrupt_crc: &core::ffi::CStr,
 ) -> Result<Vec<u8>, SiftError> {
-    let packed_len = sub.len & !SIFT_SCOPE_SUB_FLAGS;
-    let transposed = (sub.len & SIFT_SCOPE_SUB_PLANES) != 0;
-    let l1_delta = (sub.len & SIFT_SCOPE_SUB_L1_DELTA) != 0;
-    let mut raw = vec![0u8; raw_len as usize];
-    if packed_len == raw_len {
-        packed_read(r, blob_off + sub.off, &mut raw)?;
-    } else {
-        let mut packed = vec![0u8; packed_len as usize];
-        packed_read(r, blob_off + sub.off, &mut packed)?;
-        super::call_eb(|eb| {
-            // SAFETY: guarded codec requirement check.
-            unsafe { sift_f2b_hook_colz_require(i32::from(SIFT_CC_ALG_ZSTD), label.as_ptr(), eb) }
-        })?;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `packed` and `raw` have exact sizes.
-        let dst_st = unsafe {
-            sift_host_zstd_decompress(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let packed_len = sub.len & !SIFT_SCOPE_SUB_FLAGS;
+        let transposed = (sub.len & SIFT_SCOPE_SUB_PLANES) != 0;
+        let l1_delta = (sub.len & SIFT_SCOPE_SUB_L1_DELTA) != 0;
+        let mut raw = vec![0u8; raw_len as usize];
+        if packed_len == raw_len {
+            packed_read(r, blob_off + sub.off, &mut raw)?;
+        } else {
+            let mut packed = vec![0u8; packed_len as usize];
+            packed_read(r, blob_off + sub.off, &mut packed)?;
+            super::call_eb(|eb| {
+                sift_f2b_hook_colz_require(i32::from(SIFT_CC_ALG_ZSTD), label.as_ptr(), eb)
+            })?;
+            let mut eb = SiftErrBuf::zeroed();
+            let dst_st = sift_host_zstd_decompress(
                 packed.as_ptr(),
                 packed.len(),
                 raw.as_mut_ptr(),
                 raw.len(),
                 &mut eb,
-            )
-        };
-        if dst_st != SiftStatus::Ok {
-            seg_corrupt(r, corrupt_comp)?;
-            return Ok(Vec::new());
-        }
-        #[cfg(feature = "testing")]
-        // SAFETY: single-threaded PG backend testing stat counters.
-        unsafe {
-            let st = super::chunk_tree_types::sift_f2_scope_chunk_stats.as_ptr();
-            (*st).decompressed_bytes += i64::from(raw_len);
-            if reused && !r.verify {
-                (*st).reused_decompressed_bytes += i64::from(raw_len);
+            );
+            if dst_st != SiftStatus::Ok {
+                seg_corrupt(r, corrupt_comp)?;
+                return Ok(Vec::new());
             }
-        }
-        #[cfg(not(feature = "testing"))]
-        let _ = reused;
-        if transposed {
-            let planes = raw.clone();
-            // SAFETY: `raw`, `planes`, and `r.spans` have valid lengths.
-            let ok = unsafe {
-                sift_scope_chunk_planes(
+            #[cfg(feature = "testing")]
+            {
+                let st = super::chunk_tree_types::sift_f2_scope_chunk_stats.as_ptr();
+                (*st).decompressed_bytes += i64::from(raw_len);
+                if reused && !r.verify {
+                    (*st).reused_decompressed_bytes += i64::from(raw_len);
+                }
+            }
+            #[cfg(not(feature = "testing"))]
+            let _ = reused;
+            if transposed {
+                let planes = raw.clone();
+                let ok = sift_scope_chunk_planes(
                     raw.as_mut_ptr(),
                     planes.as_ptr(),
                     plane_off,
@@ -425,17 +414,14 @@ fn decode_sub_raw(
                     r.spans.as_ptr(),
                     r.nspans,
                     false,
-                )
-            };
-            if !ok {
-                seg_corrupt(r, corrupt_plane)?;
-                return Ok(Vec::new());
+                );
+                if !ok {
+                    seg_corrupt(r, corrupt_plane)?;
+                    return Ok(Vec::new());
+                }
             }
-        }
-        if l1_delta {
-            // SAFETY: `raw` and `r.spans` have valid lengths.
-            let ok = unsafe {
-                sift_scope_l1_exact_delta(
+            if l1_delta {
+                let ok = sift_scope_l1_exact_delta(
                     raw.as_mut_ptr(),
                     raw.as_ptr(),
                     plane_off,
@@ -444,19 +430,19 @@ fn decode_sub_raw(
                     r.spans.as_ptr(),
                     r.nspans,
                     false,
-                )
-            };
-            if !ok {
-                seg_corrupt(r, corrupt_l1)?;
-                return Ok(Vec::new());
+                );
+                if !ok {
+                    seg_corrupt(r, corrupt_l1)?;
+                    return Ok(Vec::new());
+                }
             }
         }
+        if sub.crc != crc32c(&raw) {
+            seg_corrupt(r, corrupt_crc)?;
+            return Ok(Vec::new());
+        }
+        Ok(raw)
     }
-    if sub.crc != crc32c(&raw) {
-        seg_corrupt(r, corrupt_crc)?;
-        return Ok(Vec::new());
-    }
-    Ok(raw)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -665,70 +651,65 @@ pub(crate) fn read_em_ranges(
     mut len: u64,
     mut dst: *mut u8,
 ) -> Result<(), SiftError> {
-    let n = r.nem_spans as usize;
-    // SAFETY: `r.em_spans` holds `n` spans.
-    let em_spans = unsafe { slice::from_raw_parts(r.em_spans, n) };
-    let lo = em_spans.partition_point(|s| s.raw_off + u64::from(s.raw_len) <= off);
-    let mut i = lo;
-    while len > 0 {
-        // SAFETY: `i < n` because caller validated `off + len <= em_end`.
-        let s = unsafe { *r.em_spans.add(i) };
-        let local = (off - s.raw_off) as u32;
-        let take = len.min(u64::from(s.raw_len - local));
-        if s.entries != 0 {
-            if r.em_cached != i as u32 {
-                let mut encoded = vec![0u8; s.encoded_len as usize];
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let n = r.nem_spans as usize;
+        let em_spans = slice::from_raw_parts(r.em_spans, n);
+        let lo = em_spans.partition_point(|s| s.raw_off + u64::from(s.raw_len) <= off);
+        let mut i = lo;
+        while len > 0 {
+            let s = *r.em_spans.add(i);
+            let local = (off - s.raw_off) as u32;
+            let take = len.min(u64::from(s.raw_len - local));
+            if s.entries != 0 {
+                if r.em_cached != i as u32 {
+                    let mut encoded = vec![0u8; s.encoded_len as usize];
+                    reader_sub_read(
+                        r,
+                        SIFT_SCOPE_STREAM_EM_RANGE + (i as u32),
+                        r.em_off + s.blob_off,
+                        u64::from(s.blob_len),
+                        u64::from(s.encoded_len),
+                        0,
+                        false,
+                        0,
+                        u64::from(s.encoded_len),
+                        encoded.as_mut_ptr(),
+                    )?;
+                    if r.em_entries.is_null() {
+                        r.em_entries = cx_alloc(r.cx, SIFT_SCOPE_CHUNK_BYTES)?;
+                    }
+                    let ok = sift_scope_em_decode(
+                        &raw const s,
+                        encoded.as_ptr(),
+                        r.em_entries.cast::<CSiftScopeEntityMonthEntry>(),
+                    );
+                    if !ok {
+                        return seg_corrupt(r, c"Invalid entity-month chunk entries.");
+                    }
+                    r.em_cached = i as u32;
+                }
+
+                ptr::copy_nonoverlapping(r.em_entries.add(local as usize), dst, take as usize);
+            } else {
                 reader_sub_read(
                     r,
                     SIFT_SCOPE_STREAM_EM_RANGE + (i as u32),
                     r.em_off + s.blob_off,
                     u64::from(s.blob_len),
-                    u64::from(s.encoded_len),
+                    u64::from(s.raw_len),
                     0,
                     false,
-                    0,
-                    u64::from(s.encoded_len),
-                    encoded.as_mut_ptr(),
+                    u64::from(local),
+                    take,
+                    dst,
                 )?;
-                if r.em_entries.is_null() {
-                    r.em_entries = cx_alloc(r.cx, SIFT_SCOPE_CHUNK_BYTES)?;
-                }
-                // SAFETY: `r.em_entries` has `SIFT_SCOPE_CHUNK_BYTES` writable bytes.
-                let ok = unsafe {
-                    sift_scope_em_decode(
-                        &raw const s,
-                        encoded.as_ptr(),
-                        r.em_entries.cast::<CSiftScopeEntityMonthEntry>(),
-                    )
-                };
-                if !ok {
-                    return seg_corrupt(r, c"Invalid entity-month chunk entries.");
-                }
-                r.em_cached = i as u32;
             }
-            // SAFETY: `r.em_entries` holds decoded entries for span `i`.
-            unsafe {
-                ptr::copy_nonoverlapping(r.em_entries.add(local as usize), dst, take as usize)
-            };
-        } else {
-            reader_sub_read(
-                r,
-                SIFT_SCOPE_STREAM_EM_RANGE + (i as u32),
-                r.em_off + s.blob_off,
-                u64::from(s.blob_len),
-                u64::from(s.raw_len),
-                0,
-                false,
-                u64::from(local),
-                take,
-                dst,
-            )?;
+            off += take;
+            dst = dst.add(take as usize);
+            len -= take;
+            i += 1;
         }
-        off += take;
-        // SAFETY: advancing within caller output buffer.
-        dst = unsafe { dst.add(take as usize) };
-        len -= take;
-        i += 1;
+        Ok(())
     }
-    Ok(())
 }

@@ -163,7 +163,7 @@ unsafe fn range_buffer(sh: &DerivedParallelC, ranges: *const CPreaggRange) -> *m
     unsafe { ranges.add(sh.nranges as usize).cast_mut().cast::<u8>() }
 }
 
-unsafe fn reserve_range(sh: &mut DerivedParallelC, len: usize) -> u64 {
+fn reserve_range(sh: &mut DerivedParallelC, len: usize) -> u64 {
     let bytes = maxalign(len) as u64;
     // SAFETY: `sh` points to shared DSM.
     {
@@ -360,7 +360,7 @@ pub unsafe fn sift_rs_derived_par_zero_ranges(
     }
 }
 
-unsafe fn par_claim_next(sh: &mut DerivedParallelC, limit: u32) -> Option<u32> {
+fn par_claim_next(sh: &mut DerivedParallelC, limit: u32) -> Option<u32> {
     // SAFETY: atomic claim on shared parallel work counter.
     {
         if sift_maint_step_lock_waiter() {

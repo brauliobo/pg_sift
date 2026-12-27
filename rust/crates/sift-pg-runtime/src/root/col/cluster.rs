@@ -27,30 +27,30 @@ pub unsafe extern "C" fn sift_col_leaf_clustering(
     width: f64,
     o: *mut SiftLeafClust,
 ) {
-    // SAFETY: caller guarantees `o` is writable and `za` holds `n.max(0)` writable elements.
-    let (Some(out), zones) = (unsafe { o.as_mut() }, unsafe {
-        opt_slice_mut(za, n.max(0) as usize)
-    }) else {
-        return;
-    };
-    let s = compute_leaf_clustering(zones, n, nbad, width);
-    *out = SiftLeafClust {
-        n: s.n,
-        useful_pct: s.useful_pct,
-        point: s.point,
-        range: s.range,
-        ideal: s.ideal,
-        depth: s.depth,
-        corr: s.corr,
-        has_range: s.has_range,
-        has_corr: s.has_corr,
-        verdict: match s.verdict {
-            ClusterVerdict::None => ptr::null(),
-            ClusterVerdict::Clustered => c"clustered".as_ptr(),
-            ClusterVerdict::Partial => c"partial".as_ptr(),
-            ClusterVerdict::Scattered => c"scattered".as_ptr(),
-        },
-    };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(out), zones) = (o.as_mut(), opt_slice_mut(za, n.max(0) as usize)) else {
+            return;
+        };
+        let s = compute_leaf_clustering(zones, n, nbad, width);
+        *out = SiftLeafClust {
+            n: s.n,
+            useful_pct: s.useful_pct,
+            point: s.point,
+            range: s.range,
+            ideal: s.ideal,
+            depth: s.depth,
+            corr: s.corr,
+            has_range: s.has_range,
+            has_corr: s.has_corr,
+            verdict: match s.verdict {
+                ClusterVerdict::None => ptr::null(),
+                ClusterVerdict::Clustered => c"clustered".as_ptr(),
+                ClusterVerdict::Partial => c"partial".as_ptr(),
+                ClusterVerdict::Scattered => c"scattered".as_ptr(),
+            },
+        };
+    }
 }
 
 /// Emits one row of `sift.col_clustering` into `rsi->setResult`.

@@ -147,24 +147,23 @@ pub unsafe extern "C" fn sift_cgord_leaf_array_ok(
     s: *const SiftColSchema,
     d: *const SiftColDef,
 ) -> bool {
-    if d.is_null() {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if d.is_null() {
+            return false;
+        }
+        if sift_cgord_leaf_ok(s, d) || sift_cgord_leaf_numeric(s, d) {
+            return true;
+        }
+        let dr = &*d;
+        let has_path = def_has_path(dr);
+        let is_text = sift_cgord_leaf_text(d);
+        dr.kind == SIFT_COLK_SCALAR
+            && dr.parent < 0
+            && !has_path
+            && (dr.flags & SIFT_COLD_LOSSY) == 0
+            && is_text
     }
-    // SAFETY: caller guarantees valid `s` and `d`.
-    if unsafe { sift_cgord_leaf_ok(s, d) || sift_cgord_leaf_numeric(s, d) } {
-        return true;
-    }
-    // SAFETY: `d` is valid.
-    let dr = unsafe { &*d };
-    // SAFETY: `dr.path` is valid.
-    let has_path = unsafe { def_has_path(dr) };
-    // SAFETY: `d` is valid.
-    let is_text = unsafe { sift_cgord_leaf_text(d) };
-    dr.kind == SIFT_COLK_SCALAR
-        && dr.parent < 0
-        && !has_path
-        && (dr.flags & SIFT_COLD_LOSSY) == 0
-        && is_text
 }
 
 /// # Safety
@@ -211,101 +210,91 @@ pub unsafe fn sift_cgord_layout_parse(
     names: *const *const c_char,
     want: *mut u8,
 ) -> *const c_char {
-    let raw = if opt.is_null() {
-        ""
-    } else {
-        // SAFETY: caller guarantees valid C string.
-        match core::str::from_utf8(unsafe { cstr_bytes(opt) }) {
-            Ok(v) => v,
-            Err(_) => return c"invalid order_layout option".as_ptr(),
-        }
-    };
-    let p = raw.trim_matches(' ');
-    if p.is_empty() {
-        return ptr::null();
-    }
-    if !p.contains(':') {
-        let layout = match parse_layout_word(p) {
-            Ok(l) => l,
-            Err(msg) => {
-                // SAFETY: allocates in `CurrentMemoryContext`.
-                return unsafe { host_strdup_bytes(ptr::null_mut(), msg.as_bytes()) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let raw = if opt.is_null() {
+            ""
+        } else {
+            match core::str::from_utf8(cstr_bytes(opt)) {
+                Ok(v) => v,
+                Err(_) => return c"invalid order_layout option".as_ptr(),
             }
         };
-        if !s.is_null() && !want.is_null() {
-            // SAFETY: `s` is valid.
-            let sr = unsafe { &*s };
-            for c in 0..(sr.ncols.max(0) as usize) {
-                // SAFETY: `c < sr.ncols`.
-                if unsafe { sift_cgord_leaf_ok(s, sr.cols.add(c)) } {
-                    // SAFETY: `c < sr.ncols`.
-                    unsafe { *want.add(c) = layout };
+        let p = raw.trim_matches(' ');
+        if p.is_empty() {
+            return ptr::null();
+        }
+        if !p.contains(':') {
+            let layout = match parse_layout_word(p) {
+                Ok(l) => l,
+                Err(msg) => {
+                    return host_strdup_bytes(ptr::null_mut(), msg.as_bytes());
+                }
+            };
+            if !s.is_null() && !want.is_null() {
+                let sr = &*s;
+                for c in 0..(sr.ncols.max(0) as usize) {
+                    if sift_cgord_leaf_ok(s, sr.cols.add(c)) {
+                        *want.add(c) = layout;
+                    }
                 }
             }
+            return ptr::null();
         }
-        return ptr::null();
-    }
-    let mut seen = [false; SIFT_COL_MAX_COLS];
-    for item in p.split(';') {
-        if item.is_empty() {
-            continue;
-        }
-        let Some((lhs, rhs)) = item.split_once(':') else {
-            return c"expected 'layout: column, column; layout: column'".as_ptr();
-        };
-        let layout = match parse_layout_word(lhs.trim_matches(' ')) {
-            Ok(l) => l,
-            Err(msg) => {
-                // SAFETY: allocates in `CurrentMemoryContext`.
-                return unsafe { host_strdup_bytes(ptr::null_mut(), msg.as_bytes()) };
+        let mut seen = [false; SIFT_COL_MAX_COLS];
+        for item in p.split(';') {
+            if item.is_empty() {
+                continue;
             }
-        };
-        let list = rhs.trim_matches(' ');
-        if list.is_empty() {
-            return c"empty column list".as_ptr();
-        }
-        let mut on = [false; SIFT_COL_MAX_COLS];
-        let mut nul = Vec::with_capacity(list.len() + 1);
-        nul.extend_from_slice(list.as_bytes());
-        nul.push(0);
-        // SAFETY: `nul` is NUL-terminated; `s`, `names` valid.
-        let err = unsafe {
-            resolve_leaf_list_c(
+            let Some((lhs, rhs)) = item.split_once(':') else {
+                return c"expected 'layout: column, column; layout: column'".as_ptr();
+            };
+            let layout = match parse_layout_word(lhs.trim_matches(' ')) {
+                Ok(l) => l,
+                Err(msg) => {
+                    return host_strdup_bytes(ptr::null_mut(), msg.as_bytes());
+                }
+            };
+            let list = rhs.trim_matches(' ');
+            if list.is_empty() {
+                return c"empty column list".as_ptr();
+            }
+            let mut on = [false; SIFT_COL_MAX_COLS];
+            let mut nul = Vec::with_capacity(list.len() + 1);
+            nul.extend_from_slice(list.as_bytes());
+            nul.push(0);
+            let err = resolve_leaf_list_c(
                 nul.as_ptr().cast::<c_char>(),
                 s,
                 names,
                 on.as_mut_ptr(),
                 |sc, def| sift_cgord_leaf_ok(sc, def),
                 c"not an integer, date or timestamp column".as_ptr(),
-            )
-        };
-        if !err.is_null() {
-            return err;
-        }
-        if !s.is_null() && !want.is_null() {
-            // SAFETY: `s` is valid.
-            let sr = unsafe { &*s };
-            for (c, &is_on) in on
-                .iter()
-                .enumerate()
-                .take((sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS))
-            {
-                if is_on {
-                    if seen[c] {
-                        // SAFETY: `names` has `sr.ncols` C strings.
-                        let cname = String::from_utf8_lossy(unsafe { cstr_bytes(*names.add(c)) });
-                        let msg = format!("column \"{cname}\" is in two layouts");
-                        // SAFETY: allocates in `CurrentMemoryContext`.
-                        return unsafe { host_strdup_bytes(ptr::null_mut(), msg.as_bytes()) };
+            );
+            if !err.is_null() {
+                return err;
+            }
+            if !s.is_null() && !want.is_null() {
+                let sr = &*s;
+                for (c, &is_on) in on
+                    .iter()
+                    .enumerate()
+                    .take((sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS))
+                {
+                    if is_on {
+                        if seen[c] {
+                            let cname = String::from_utf8_lossy(cstr_bytes(*names.add(c)));
+                            let msg = format!("column \"{cname}\" is in two layouts");
+                            return host_strdup_bytes(ptr::null_mut(), msg.as_bytes());
+                        }
+                        seen[c] = true;
+                        *want.add(c) = layout;
                     }
-                    seen[c] = true;
-                    // SAFETY: `c < sr.ncols`.
-                    unsafe { *want.add(c) = layout };
                 }
             }
         }
+        ptr::null()
     }
-    ptr::null()
 }
 
 // ============================================================================
@@ -330,73 +319,67 @@ pub unsafe extern "C" fn sift_cgord_str_order(
     lb: u32,
     collid: u32,
 ) -> c_int {
-    // SAFETY: `a` readable for `la` bytes.
-    // SAFETY: `b` readable for `lb` bytes.
-    let (sa, sb) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sa, sb) = (
             opt_slice(a.cast::<u8>(), la as usize),
             opt_slice(b.cast::<u8>(), lb as usize),
-        )
-    };
-    let cmp_fn = load_cgord_strcmp();
-    let c = match cmp_fn {
-        Some(f) => {
-            // SAFETY: invokes host collation comparator.
-            unsafe { f(a, la, b, lb, collid) }
-        }
-        None => cmp_bytes(sa, sb),
-    };
-    if c != 0 { c } else { cmp_bytes(sa, sb) }
+        );
+        let cmp_fn = load_cgord_strcmp();
+        let c = match cmp_fn {
+            Some(f) => f(a, la, b, lb, collid),
+            None => cmp_bytes(sa, sb),
+        };
+        if c != 0 { c } else { cmp_bytes(sa, sb) }
+    }
 }
 
 /// # Safety
 /// `d` must be a valid `SiftCDictC`.
 pub unsafe extern "C" fn sift_cgord_text_order(d: *const SiftCDictC, collid: u32) -> *mut u32 {
-    if d.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: caller guarantees valid `d`.
-    let dr = unsafe { &*d };
-    let n = dr.n as usize;
-    let mut ents: Vec<(*const c_char, u32, u32)> = Vec::with_capacity(n);
-    for code in 0..dr.n {
-        let mut slen = 0u32;
-        // SAFETY: `code < dr.n`.
-        let sp = unsafe { sift_cdict_str(d, code, &mut slen) };
-        ents.push((sp, slen, code));
-    }
-    ents.sort_unstable_by(|&(pa, la, _), &(pb, lb, _)| {
-        // SAFETY: `pa` and `pb` point into `dr.bytes`.
-        let c = unsafe { sift_cgord_str_order(pa, la, pb, lb, collid) };
-        c.cmp(&0)
-    });
-    // SAFETY: allocates `(n + 1) * 4` bytes in `CurrentMemoryContext`.
-    let order = unsafe { host_alloc(ptr::null_mut(), (n + 1) * 4, 4, false) }.cast::<u32>();
-    if !order.is_null() {
-        for (r, &(_, _, code)) in ents.iter().enumerate() {
-            // SAFETY: `r < n`.
-            unsafe { *order.add(r) = code };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if d.is_null() {
+            return ptr::null_mut();
         }
+        let dr = &*d;
+        let n = dr.n as usize;
+        let mut ents: Vec<(*const c_char, u32, u32)> = Vec::with_capacity(n);
+        for code in 0..dr.n {
+            let mut slen = 0u32;
+            let sp = sift_cdict_str(d, code, &mut slen);
+            ents.push((sp, slen, code));
+        }
+        ents.sort_unstable_by(|&(pa, la, _), &(pb, lb, _)| {
+            let c = sift_cgord_str_order(pa, la, pb, lb, collid);
+            c.cmp(&0)
+        });
+        let order = host_alloc(ptr::null_mut(), (n + 1) * 4, 4, false).cast::<u32>();
+        if !order.is_null() {
+            for (r, &(_, _, code)) in ents.iter().enumerate() {
+                *order.add(r) = code;
+            }
+        }
+        order
     }
-    order
 }
 
 /// # Safety
 /// `order` must have `nstr` readable entries.
 pub unsafe fn sift_cgord_text_ranks(order: *const u32, nstr: u32) -> *mut i64 {
-    let n = nstr as usize;
-    // SAFETY: allocates `(n + 1) * 8` bytes in `CurrentMemoryContext`.
-    let rank = unsafe { host_alloc(ptr::null_mut(), (n + 1) * 8, 8, false) }.cast::<i64>();
-    if rank.is_null() || order.is_null() {
-        return rank;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = nstr as usize;
+        let rank = host_alloc(ptr::null_mut(), (n + 1) * 8, 8, false).cast::<i64>();
+        if rank.is_null() || order.is_null() {
+            return rank;
+        }
+        for r in 0..n {
+            let code = (*order.add(r)) as usize;
+            *rank.add(code) = r as i64;
+        }
+        rank
     }
-    for r in 0..n {
-        // SAFETY: `order[r] < n`.
-        let code = unsafe { *order.add(r) } as usize;
-        // SAFETY: `code < n`.
-        unsafe { *rank.add(code) = r as i64 };
-    }
-    rank
 }
 
 // ============================================================================

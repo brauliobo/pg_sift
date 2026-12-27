@@ -92,45 +92,42 @@ fn group_runs(ent: &[OrdEnt], from: usize, n: usize, nulls: bool) -> Vec<SiftCGO
     out
 }
 
-unsafe fn entry_positions(plain: &SiftCGOrdPlainC, ent: &[OrdEnt]) -> Vec<i64> {
-    let nvals = plain.nvals as usize;
-    let nnull = plain.nnull as usize;
-    let mut pe = Vec::with_capacity(nvals + nnull);
-    for i in 0..nvals {
-        // SAFETY: `plain.key` and `plain.tid` have `nvals` entries.
-        unsafe {
+fn entry_positions(plain: &SiftCGOrdPlainC, ent: &[OrdEnt]) -> Vec<i64> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nvals = plain.nvals as usize;
+        let nnull = plain.nnull as usize;
+        let mut pe = Vec::with_capacity(nvals + nnull);
+        for i in 0..nvals {
             pe.push(OrdEnt {
                 group: 0,
                 key: *plain.key.add(i),
                 code: cpoint_tid_code(*plain.tid.add(i)),
             });
         }
-    }
-    for i in 0..nnull {
-        // SAFETY: `plain.ntid` has `nnull` entries.
-        unsafe {
+        for i in 0..nnull {
             pe.push(OrdEnt {
                 group: 0,
                 key: 0,
                 code: cpoint_tid_code(*plain.ntid.add(i)),
             });
         }
-    }
-    pe[..nvals].sort_unstable();
-    pe[nvals..].sort_unstable();
-    for (idx, item) in pe.iter_mut().enumerate() {
-        item.group = idx as i64;
-    }
-    pe.sort_unstable_by_key(|x| x.code);
-    let mut pv = Vec::with_capacity(ent.len());
-    for item in ent {
-        if let Ok(pos) = pe.binary_search_by_key(&item.code, |x| x.code) {
-            pv.push(pe[pos].group);
-        } else {
-            pv.push(0);
+        pe[..nvals].sort_unstable();
+        pe[nvals..].sort_unstable();
+        for (idx, item) in pe.iter_mut().enumerate() {
+            item.group = idx as i64;
         }
+        pe.sort_unstable_by_key(|x| x.code);
+        let mut pv = Vec::with_capacity(ent.len());
+        for item in ent {
+            if let Ok(pos) = pe.binary_search_by_key(&item.code, |x| x.code) {
+                pv.push(pe[pos].group);
+            } else {
+                pv.push(0);
+            }
+        }
+        pv
     }
-    pv
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -152,255 +149,248 @@ unsafe fn build_block(
     layout: c_int,
     plain: *const SiftCGOrdPlainC,
 ) {
-    if out.is_null() {
-        return;
-    }
-    let compact = !grouped && layout != SIFT_CGORD_L_WHOLE;
-    let gcompact = grouped && layout != SIFT_CGORD_L_WHOLE;
-    let mut anycompact = false;
-    let n = u64::from(nvals) + u64::from(nnull);
-    let crows = sift_cgord_rows();
-    let nchunks = n.div_ceil(u64::from(crows)) as u32;
-    let mut hdr: [u32; 8] = [
-        SIFT_CGORD_MAGIC,
-        if strs.is_some() {
-            strver
-        } else {
-            SIFT_CGORD_VERSION
-        },
-        n as u32,
-        nvals,
-        nchunks,
-        crows,
-        head,
-        vtotal,
-    ];
-    if compact {
-        hdr[1] = SIFT_CGORD_VERSION_COMPACT;
-        hdr[6] = SIFT_GQ_Q;
-        hdr[7] = 0;
-    }
-    if let Some(sb) = strs {
-        hdr[6] = collid;
-        hdr[7] = sb.len() as u32;
-    }
-    if let Some(ref mut ev) = ent {
-        ev[..nvals as usize].sort_unstable();
-        ev[nvals as usize..].sort_unstable();
-    }
-
-    let mut gs: Vec<SiftCGOrdGrpC> = Vec::new();
-    let mut gtab: Vec<u8> = Vec::new();
-    let mut pv: Option<Vec<i64>> = None;
-    if grouped && let Some(ref ev) = ent {
-        let gv = group_runs(ev, 0, nvals as usize, false);
-        let gn = group_runs(ev, nvals as usize, nnull as usize, true);
-        let mut i = 0usize;
-        let mut j = 0usize;
-        while i < gv.len() || j < gn.len() {
-            if j >= gn.len() || (i < gv.len() && gv[i].group < gn[j].group) {
-                gs.push(gv[i]);
-                i += 1;
-            } else if i >= gv.len() || gn[j].group < gv[i].group {
-                gs.push(gn[j]);
-                j += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out.is_null() {
+            return;
+        }
+        let compact = !grouped && layout != SIFT_CGORD_L_WHOLE;
+        let gcompact = grouped && layout != SIFT_CGORD_L_WHOLE;
+        let mut anycompact = false;
+        let n = u64::from(nvals) + u64::from(nnull);
+        let crows = sift_cgord_rows();
+        let nchunks = n.div_ceil(u64::from(crows)) as u32;
+        let mut hdr: [u32; 8] = [
+            SIFT_CGORD_MAGIC,
+            if strs.is_some() {
+                strver
             } else {
-                let mut merged = gv[i];
-                merged.nstart = gn[j].nstart;
-                merged.ncount = gn[j].ncount;
-                gs.push(merged);
-                i += 1;
-                j += 1;
-            }
+                SIFT_CGORD_VERSION
+            },
+            n as u32,
+            nvals,
+            nchunks,
+            crows,
+            head,
+            vtotal,
+        ];
+        if compact {
+            hdr[1] = SIFT_CGORD_VERSION_COMPACT;
+            hdr[6] = SIFT_GQ_Q;
+            hdr[7] = 0;
         }
-        let mut vnext = 0u32;
-        let mut nnext = nvals;
-        for g in &mut gs {
-            if g.vcount == 0 {
-                g.vstart = vnext;
-            }
-            if g.ncount == 0 {
-                g.nstart = nnext;
-            }
-            vnext = g.vstart + g.vcount;
-            nnext = g.nstart + g.ncount;
+        if let Some(sb) = strs {
+            hdr[6] = collid;
+            hdr[7] = sb.len() as u32;
         }
-        hdr[1] = SIFT_CGORD_VERSION_GROUP;
-        hdr[6] = gs.len() as u32;
-        hdr[7] = (gcol as u32) + 1;
-        if nnull == 0 {
-            hdr[7] |= encode_grp_pack_vec(&mut gtab, &gs, nvals);
+        if let Some(ref mut ev) = ent {
+            ev[..nvals as usize].sort_unstable();
+            ev[nvals as usize..].sort_unstable();
         }
-        let max_gap = host_limit(c"gord_pos_gap", SIFT_CGORD_POS_MAX_GAP).max(0) as u64;
-        if !plain.is_null() && (gs.len() as u64) <= 4 * max_gap {
-            // SAFETY: caller guarantees valid `plain`.
-            pv = Some(unsafe { entry_positions(&*plain, ev) });
-        }
-    }
 
-    let pol = CcPolicy::default();
-    // SAFETY: caller guarantees valid `out`.
-    let out_ref = unsafe { &mut *out };
-    let mem_limit = out_ref.mem;
-    let mut sink_mem: Vec<u8> = Vec::new();
-    let mut sink_file: *mut HostBufFile = ptr::null_mut();
-    let mut sink_len = 0u64;
-    let mut dir = vec![crate::col::gorder_seek::SiftCGOrdDirC::default(); nchunks as usize];
-    let mut kv = vec![0i64; crows as usize];
-    let mut av = vec![0i64; crows as usize];
-    let mut es = vec![SiftEntC::default(); crows as usize];
-    let mut cb = Vec::new();
-
-    for c in 0..nchunks {
-        let at = u64::from(c) * u64::from(crows);
-        let m = u64::from(crows).min(n - at) as usize;
-        if let Some(ref ev) = ent {
-            for i in 0..m {
-                kv[i] = ev[at as usize + i].key;
-                av[i] = ev[at as usize + i].code as i64;
+        let mut gs: Vec<SiftCGOrdGrpC> = Vec::new();
+        let mut gtab: Vec<u8> = Vec::new();
+        let mut pv: Option<Vec<i64>> = None;
+        if grouped && let Some(ref ev) = ent {
+            let gv = group_runs(ev, 0, nvals as usize, false);
+            let gn = group_runs(ev, nvals as usize, nnull as usize, true);
+            let mut i = 0usize;
+            let mut j = 0usize;
+            while i < gv.len() || j < gn.len() {
+                if j >= gn.len() || (i < gv.len() && gv[i].group < gn[j].group) {
+                    gs.push(gv[i]);
+                    i += 1;
+                } else if i >= gv.len() || gn[j].group < gv[i].group {
+                    gs.push(gn[j]);
+                    j += 1;
+                } else {
+                    let mut merged = gv[i];
+                    merged.nstart = gn[j].nstart;
+                    merged.ncount = gn[j].ncount;
+                    gs.push(merged);
+                    i += 1;
+                    j += 1;
+                }
             }
-        } else if let Some(rf) = read_fn {
-            // SAFETY: reads `m` entries from caller's `SiftEntSrc`.
-            let _ = unsafe { rf(src, es.as_mut_ptr(), m as u32) };
-            for i in 0..m {
-                kv[i] = es[i].key;
-                av[i] = es[i].code as i64;
+            let mut vnext = 0u32;
+            let mut nnext = nvals;
+            for g in &mut gs {
+                if g.vcount == 0 {
+                    g.vstart = vnext;
+                }
+                if g.ncount == 0 {
+                    g.nstart = nnext;
+                }
+                vnext = g.vstart + g.vcount;
+                nnext = g.nstart + g.ncount;
             }
-        }
-        dir[c as usize].first = kv[0];
-        dir[c as usize].off = sink_len as u32;
-        cb.clear();
-        let want_compact = if grouped {
-            gcompact && at + (m as u64) <= u64::from(nvals)
-        } else {
-            let ends = u64::from(sift_cgord_ends());
-            compact && at >= 2 * ends && at + (m as u64) + 2 * ends <= u64::from(nvals)
-        };
-        let mut cmp = false;
-        if want_compact {
-            let eslice = ent.as_ref().map(|v| &v[at as usize..at as usize + m]);
-            cmp = compact_smaller(
-                &mut cb,
-                &mut dir[c as usize],
-                eslice,
-                &kv[..m],
-                &av[..m],
-                dense,
-                layout == SIFT_CGORD_L_COMPACT,
-                pol,
-            );
-        } else {
-            encode_plain_chunk(
-                &mut cb,
-                &mut dir[c as usize],
-                &kv[..m],
-                &av[..m],
-                dense,
-                pol,
-            );
-            seek_upgrade(&mut cb, &mut dir[c as usize], &kv[..m], &av[..m], dense);
-        }
-        if let (Some(pvs), Some(ev)) = (&pv, &ent)
-            && pos_smaller(
-                &mut cb,
-                &mut dir[c as usize],
-                &ev[at as usize..at as usize + m],
-                &pvs[at as usize..at as usize + m],
-            )
-        {
-            cmp = false;
-        }
-        anycompact |= cmp;
-        sink_mem.extend_from_slice(&cb);
-        sink_len += cb.len() as u64;
-        if sink_mem.len() >= mem_limit {
-            if sink_file.is_null() {
-                let mut eb = SiftErrBuf::zeroed();
-                // SAFETY: creates temp BufFile via safe host callback.
-                let _ = unsafe { sift_host_buffile_create_temp(false, &mut sink_file, &mut eb) };
+            hdr[1] = SIFT_CGORD_VERSION_GROUP;
+            hdr[6] = gs.len() as u32;
+            hdr[7] = (gcol as u32) + 1;
+            if nnull == 0 {
+                hdr[7] |= encode_grp_pack_vec(&mut gtab, &gs, nvals);
             }
-            if !sink_file.is_null() {
-                let mut eb = SiftErrBuf::zeroed();
-                // SAFETY: writes `sink_mem` into `sink_file`.
-                let _ = unsafe {
-                    sift_host_buffile_write(sink_file, sink_mem.as_ptr(), sink_mem.len(), &mut eb)
-                };
-                sink_mem.clear();
+            let max_gap = host_limit(c"gord_pos_gap", SIFT_CGORD_POS_MAX_GAP).max(0) as u64;
+            if !plain.is_null() && (gs.len() as u64) <= 4 * max_gap {
+                pv = Some(entry_positions(&*plain, ev));
             }
         }
-    }
 
-    if grouped && anycompact {
-        hdr[1] = SIFT_CGORD_VERSION_GROUPQ;
-    }
-    if compact && !anycompact {
-        hdr[1] = SIFT_CGORD_VERSION;
-        hdr[6] = head;
-        hdr[7] = vtotal;
-    }
+        let pol = CcPolicy::default();
+        let out_ref = &mut *out;
+        let mem_limit = out_ref.mem;
+        let mut sink_mem: Vec<u8> = Vec::new();
+        let mut sink_file: *mut HostBufFile = ptr::null_mut();
+        let mut sink_len = 0u64;
+        let mut dir = vec![crate::col::gorder_seek::SiftCGOrdDirC::default(); nchunks as usize];
+        let mut kv = vec![0i64; crows as usize];
+        let mut av = vec![0i64; crows as usize];
+        let mut es = vec![SiftEntC::default(); crows as usize];
+        let mut cb = Vec::new();
 
-    let mut head_bytes =
-        Vec::with_capacity((SIFT_CGORD_HDR + u64::from(nchunks) * SIFT_CGORD_DIRENT) as usize);
-    for &w in &hdr {
-        head_bytes.extend_from_slice(&w.to_le_bytes());
-    }
-    let body_base = (SIFT_CGORD_HDR + u64::from(nchunks) * SIFT_CGORD_DIRENT) as u32;
-    for d in &mut dir {
-        d.off += body_base;
-        head_bytes.extend_from_slice(&d.first.to_le_bytes());
-        head_bytes.extend_from_slice(&d.off.to_le_bytes());
-        head_bytes.extend_from_slice(&d.klen.to_le_bytes());
-        head_bytes.extend_from_slice(&d.alen.to_le_bytes());
-        head_bytes.extend_from_slice(&d.pad.to_le_bytes());
-    }
-
-    let head_si = (&raw mut out_ref.head).cast::<c_void>();
-    let tail_si = (&raw mut out_ref.tail).cast::<c_void>();
-    // SAFETY: `head_si` is a valid `StringInfo`.
-    let _ = unsafe { si_append(head_si, &head_bytes) };
-    let last_si = if !sink_file.is_null() {
-        if !sink_mem.is_empty() {
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: flushes final buffer to `sink_file`.
-            let _ = unsafe {
-                sift_host_buffile_write(sink_file, sink_mem.as_ptr(), sink_mem.len(), &mut eb)
+        for c in 0..nchunks {
+            let at = u64::from(c) * u64::from(crows);
+            let m = u64::from(crows).min(n - at) as usize;
+            if let Some(ref ev) = ent {
+                for i in 0..m {
+                    kv[i] = ev[at as usize + i].key;
+                    av[i] = ev[at as usize + i].code as i64;
+                }
+            } else if let Some(rf) = read_fn {
+                let _ = rf(src, es.as_mut_ptr(), m as u32);
+                for i in 0..m {
+                    kv[i] = es[i].key;
+                    av[i] = es[i].code as i64;
+                }
+            }
+            dir[c as usize].first = kv[0];
+            dir[c as usize].off = sink_len as u32;
+            cb.clear();
+            let want_compact = if grouped {
+                gcompact && at + (m as u64) <= u64::from(nvals)
+            } else {
+                let ends = u64::from(sift_cgord_ends());
+                compact && at >= 2 * ends && at + (m as u64) + 2 * ends <= u64::from(nvals)
             };
-        }
-        out_ref.file = sink_file;
-        out_ref.flen = sink_len;
-        tail_si
-    } else {
-        // SAFETY: `head_si` is a valid `StringInfo`.
-        let _ = unsafe { si_append(head_si, &sink_mem) };
-        head_si
-    };
-
-    let total_so_far = (out_ref.head.len as u64) + out_ref.flen + (out_ref.tail.len as u64);
-    let rem = (total_so_far % 8) as usize;
-    if rem != 0 {
-        let zeros = [0u8; 8];
-        // SAFETY: `last_si` is a valid `StringInfo`.
-        let _ = unsafe { si_append(last_si, &zeros[..8 - rem]) };
-    }
-    if let Some(sb) = strs {
-        // SAFETY: `last_si` is a valid `StringInfo`.
-        let _ = unsafe { si_append(last_si, sb) };
-    }
-    if grouped {
-        if !gtab.is_empty() {
-            // SAFETY: `last_si` is a valid `StringInfo`.
-            let _ = unsafe { si_append(last_si, &gtab) };
-        } else {
-            let mut gbytes = Vec::with_capacity(gs.len() * 24);
-            for g in &gs {
-                gbytes.extend_from_slice(&g.group.to_le_bytes());
-                gbytes.extend_from_slice(&g.vstart.to_le_bytes());
-                gbytes.extend_from_slice(&g.vcount.to_le_bytes());
-                gbytes.extend_from_slice(&g.nstart.to_le_bytes());
-                gbytes.extend_from_slice(&g.ncount.to_le_bytes());
+            let mut cmp = false;
+            if want_compact {
+                let eslice = ent.as_ref().map(|v| &v[at as usize..at as usize + m]);
+                cmp = compact_smaller(
+                    &mut cb,
+                    &mut dir[c as usize],
+                    eslice,
+                    &kv[..m],
+                    &av[..m],
+                    dense,
+                    layout == SIFT_CGORD_L_COMPACT,
+                    pol,
+                );
+            } else {
+                encode_plain_chunk(
+                    &mut cb,
+                    &mut dir[c as usize],
+                    &kv[..m],
+                    &av[..m],
+                    dense,
+                    pol,
+                );
+                seek_upgrade(&mut cb, &mut dir[c as usize], &kv[..m], &av[..m], dense);
             }
-            // SAFETY: `last_si` is a valid `StringInfo`.
-            let _ = unsafe { si_append(last_si, &gbytes) };
+            if let (Some(pvs), Some(ev)) = (&pv, &ent)
+                && pos_smaller(
+                    &mut cb,
+                    &mut dir[c as usize],
+                    &ev[at as usize..at as usize + m],
+                    &pvs[at as usize..at as usize + m],
+                )
+            {
+                cmp = false;
+            }
+            anycompact |= cmp;
+            sink_mem.extend_from_slice(&cb);
+            sink_len += cb.len() as u64;
+            if sink_mem.len() >= mem_limit {
+                if sink_file.is_null() {
+                    let mut eb = SiftErrBuf::zeroed();
+                    let _ = sift_host_buffile_create_temp(false, &mut sink_file, &mut eb);
+                }
+                if !sink_file.is_null() {
+                    let mut eb = SiftErrBuf::zeroed();
+                    let _ = sift_host_buffile_write(
+                        sink_file,
+                        sink_mem.as_ptr(),
+                        sink_mem.len(),
+                        &mut eb,
+                    );
+                    sink_mem.clear();
+                }
+            }
+        }
+
+        if grouped && anycompact {
+            hdr[1] = SIFT_CGORD_VERSION_GROUPQ;
+        }
+        if compact && !anycompact {
+            hdr[1] = SIFT_CGORD_VERSION;
+            hdr[6] = head;
+            hdr[7] = vtotal;
+        }
+
+        let mut head_bytes =
+            Vec::with_capacity((SIFT_CGORD_HDR + u64::from(nchunks) * SIFT_CGORD_DIRENT) as usize);
+        for &w in &hdr {
+            head_bytes.extend_from_slice(&w.to_le_bytes());
+        }
+        let body_base = (SIFT_CGORD_HDR + u64::from(nchunks) * SIFT_CGORD_DIRENT) as u32;
+        for d in &mut dir {
+            d.off += body_base;
+            head_bytes.extend_from_slice(&d.first.to_le_bytes());
+            head_bytes.extend_from_slice(&d.off.to_le_bytes());
+            head_bytes.extend_from_slice(&d.klen.to_le_bytes());
+            head_bytes.extend_from_slice(&d.alen.to_le_bytes());
+            head_bytes.extend_from_slice(&d.pad.to_le_bytes());
+        }
+
+        let head_si = (&raw mut out_ref.head).cast::<c_void>();
+        let tail_si = (&raw mut out_ref.tail).cast::<c_void>();
+        let _ = si_append(head_si, &head_bytes);
+        let last_si = if !sink_file.is_null() {
+            if !sink_mem.is_empty() {
+                let mut eb = SiftErrBuf::zeroed();
+                let _ =
+                    sift_host_buffile_write(sink_file, sink_mem.as_ptr(), sink_mem.len(), &mut eb);
+            }
+            out_ref.file = sink_file;
+            out_ref.flen = sink_len;
+            tail_si
+        } else {
+            let _ = si_append(head_si, &sink_mem);
+            head_si
+        };
+
+        let total_so_far = (out_ref.head.len as u64) + out_ref.flen + (out_ref.tail.len as u64);
+        let rem = (total_so_far % 8) as usize;
+        if rem != 0 {
+            let zeros = [0u8; 8];
+            let _ = si_append(last_si, &zeros[..8 - rem]);
+        }
+        if let Some(sb) = strs {
+            let _ = si_append(last_si, sb);
+        }
+        if grouped {
+            if !gtab.is_empty() {
+                let _ = si_append(last_si, &gtab);
+            } else {
+                let mut gbytes = Vec::with_capacity(gs.len() * 24);
+                for g in &gs {
+                    gbytes.extend_from_slice(&g.group.to_le_bytes());
+                    gbytes.extend_from_slice(&g.vstart.to_le_bytes());
+                    gbytes.extend_from_slice(&g.vcount.to_le_bytes());
+                    gbytes.extend_from_slice(&g.nstart.to_le_bytes());
+                    gbytes.extend_from_slice(&g.ncount.to_le_bytes());
+                }
+                let _ = si_append(last_si, &gbytes);
+            }
         }
     }
 }
@@ -554,12 +544,11 @@ pub unsafe extern "C" fn sift_cgord_build_grouped(
     plain: *const SiftCGOrdPlainC,
     out: *mut SiftBlobC,
 ) {
-    let mut ent = Vec::with_capacity((nvals + nnull) as usize);
-    for i in 0..(n as usize) {
-        // SAFETY: `ok`, `group`, `key`, `tid` have `n` entries.
-        if unsafe { *ok.add(i) } != 0 {
-            // SAFETY: `i < n`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ent = Vec::with_capacity((nvals + nnull) as usize);
+        for i in 0..(n as usize) {
+            if *ok.add(i) != 0 {
                 ent.push(OrdEnt {
                     group: *group.add(i),
                     key: *key.add(i),
@@ -567,12 +556,8 @@ pub unsafe extern "C" fn sift_cgord_build_grouped(
                 });
             }
         }
-    }
-    for i in 0..(nn as usize) {
-        // SAFETY: `nok`, `ngroup`, `ntid` have `nn` entries.
-        if unsafe { *nok.add(i) } != 0 {
-            // SAFETY: `i < nn`.
-            unsafe {
+        for i in 0..(nn as usize) {
+            if *nok.add(i) != 0 {
                 ent.push(OrdEnt {
                     group: *ngroup.add(i),
                     key: 0,
@@ -580,15 +565,15 @@ pub unsafe extern "C" fn sift_cgord_build_grouped(
                 });
             }
         }
-    }
-    let eff_layout =
-        if dense && nvals > 8 * sift_cgord_ends() && sift_cgord_rows() == SIFT_CGORD_ROWS_FINE {
+        let eff_layout = if dense
+            && nvals > 8 * sift_cgord_ends()
+            && sift_cgord_rows() == SIFT_CGORD_ROWS_FINE
+        {
             layout
         } else {
             SIFT_CGORD_L_WHOLE
         };
-    // SAFETY: caller upholds preconditions.
-    unsafe {
+
         build_block(
             Some(ent),
             ptr::null_mut(),
@@ -627,61 +612,58 @@ pub unsafe extern "C" fn sift_rs_cgord_build_text(
     perm: bool,
     out: *mut SiftBlobC,
 ) {
-    if d.is_null() || order.is_null() || out.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid `d` and `order[..d.n]`.
-    let dr = unsafe { &*d };
-    let nstr = dr.n;
-    // SAFETY: `order` has `nstr` entries.
-    let ord_slice = unsafe { core::slice::from_raw_parts(order, nstr as usize) };
-    let mut strs = Vec::new();
-    if perm {
-        let bits = perm_bits(nstr);
-        strs.extend_from_slice(&nstr.to_le_bytes());
-        strs.extend_from_slice(&bits.to_le_bytes());
-        strs.extend_from_slice(&0u32.to_le_bytes());
-        strs.extend_from_slice(&0u32.to_le_bytes());
-        pack_u32_bits(&mut strs, ord_slice, bits);
-    } else {
-        let nblk = nstr.div_ceil(SIFT_CGORD_STR_BLK) as usize;
-        let mut boff = vec![0u32; nblk + 1];
-        let mut body = Vec::new();
-        let mut prev: &[u8] = &[];
-        for (r, &code) in ord_slice.iter().enumerate() {
-            let mut slen = 0u32;
-            // SAFETY: `code < nstr`.
-            let sp = unsafe { sift_cdict_str(d, code, &mut slen) };
-            // SAFETY: `sp` readable for `slen`.
-            let cur = unsafe { opt_slice(sp.cast::<u8>(), slen as usize) };
-            let shared = if r % (SIFT_CGORD_STR_BLK as usize) == 0 {
-                boff[r / (SIFT_CGORD_STR_BLK as usize)] = body.len() as u32;
-                0usize
-            } else {
-                cur.iter()
-                    .zip(prev.iter())
-                    .take_while(|(a, b)| a == b)
-                    .count()
-            };
-            put_varint(&mut body, shared as u64);
-            put_varint(&mut body, (cur.len() - shared) as u64);
-            body.extend_from_slice(&cur[shared..]);
-            prev = cur;
-        }
-        boff[nblk] = body.len() as u32;
-        strs.extend_from_slice(&nstr.to_le_bytes());
-        strs.extend_from_slice(&SIFT_CGORD_STR_BLK.to_le_bytes());
-        strs.extend_from_slice(&(nblk as u32).to_le_bytes());
-        strs.extend_from_slice(&0u32.to_le_bytes());
-        let base = 16 + ((nblk + 1) as u32) * 4;
-        for &o in &boff {
-            strs.extend_from_slice(&(o + base).to_le_bytes());
-        }
-        strs.extend_from_slice(&body);
-    }
-    pad8(&mut strs);
-    // SAFETY: caller upholds preconditions.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if d.is_null() || order.is_null() || out.is_null() {
+            return;
+        }
+        let dr = &*d;
+        let nstr = dr.n;
+        let ord_slice = core::slice::from_raw_parts(order, nstr as usize);
+        let mut strs = Vec::new();
+        if perm {
+            let bits = perm_bits(nstr);
+            strs.extend_from_slice(&nstr.to_le_bytes());
+            strs.extend_from_slice(&bits.to_le_bytes());
+            strs.extend_from_slice(&0u32.to_le_bytes());
+            strs.extend_from_slice(&0u32.to_le_bytes());
+            pack_u32_bits(&mut strs, ord_slice, bits);
+        } else {
+            let nblk = nstr.div_ceil(SIFT_CGORD_STR_BLK) as usize;
+            let mut boff = vec![0u32; nblk + 1];
+            let mut body = Vec::new();
+            let mut prev: &[u8] = &[];
+            for (r, &code) in ord_slice.iter().enumerate() {
+                let mut slen = 0u32;
+                let sp = sift_cdict_str(d, code, &mut slen);
+                let cur = opt_slice(sp.cast::<u8>(), slen as usize);
+                let shared = if r % (SIFT_CGORD_STR_BLK as usize) == 0 {
+                    boff[r / (SIFT_CGORD_STR_BLK as usize)] = body.len() as u32;
+                    0usize
+                } else {
+                    cur.iter()
+                        .zip(prev.iter())
+                        .take_while(|(a, b)| a == b)
+                        .count()
+                };
+                put_varint(&mut body, shared as u64);
+                put_varint(&mut body, (cur.len() - shared) as u64);
+                body.extend_from_slice(&cur[shared..]);
+                prev = cur;
+            }
+            boff[nblk] = body.len() as u32;
+            strs.extend_from_slice(&nstr.to_le_bytes());
+            strs.extend_from_slice(&SIFT_CGORD_STR_BLK.to_le_bytes());
+            strs.extend_from_slice(&(nblk as u32).to_le_bytes());
+            strs.extend_from_slice(&0u32.to_le_bytes());
+            let base = 16 + ((nblk + 1) as u32) * 4;
+            for &o in &boff {
+                strs.extend_from_slice(&(o + base).to_le_bytes());
+            }
+            strs.extend_from_slice(&body);
+        }
+        pad8(&mut strs);
+
         build_block(
             None,
             src,

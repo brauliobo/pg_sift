@@ -52,7 +52,7 @@ pub(crate) unsafe fn may_inspect_rel_inner(
     rel: u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let heap = unsafe { super::leaf_q_rt::heap_of_rel(rel) };
+    let heap = super::leaf_q_rt::heap_of_rel(rel);
     unsafe { may_inspect_inner(heap, err) }
 }
 
@@ -80,9 +80,7 @@ pub(crate) unsafe fn inspect_require_ready_inner(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inspect_require_ready(index: *mut HostRel) {
-    unsafe {
-        pg_rs_call(index, |eb| inspect_require_ready_inner(index, eb));
-    }
+    unsafe { pg_rs_call(index, |eb| inspect_require_ready_inner(index, eb)) };
 }
 
 #[unsafe(no_mangle)]
@@ -104,7 +102,7 @@ pub unsafe extern "C" fn sift_may_inspect_as(user: u32, heap: u32) -> bool {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_may_read_stats() -> bool {
-    unsafe { super::leaf_q::may_read_stats() != 0 }
+    super::leaf_q::may_read_stats() != 0
 }
 
 #[unsafe(no_mangle)]
@@ -273,9 +271,7 @@ pub(crate) unsafe fn check_inspect_inner(relid: u32, eb: *mut SiftErrBuf) -> Sif
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_check_inspect(relid: u32) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| check_inspect_inner(relid, eb));
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| check_inspect_inner(relid, eb)) };
 }
 
 #[unsafe(no_mangle)]
@@ -381,29 +377,27 @@ pub(crate) unsafe fn sift_crt_require_owner(
     relid: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let oid = if isnull { 0 } else { relid };
-    let user = unsafe { super::pg_syms::GetOuterUserId() };
-    if oid == 0 {
-        let mut is_su = false;
-        st_try!(unsafe {
-            super::return_value(&mut is_su, |result| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let oid = if isnull { 0 } else { relid };
+        let user = super::pg_syms::GetOuterUserId();
+        if oid == 0 {
+            let mut is_su = false;
+            st_try!(super::return_value(&mut is_su, |result| {
                 pg::sift_crt_pg_superuser(u64::from(user), result, err)
-            })
-        });
-        if !is_su {
-            return unsafe {
-                set_pg_err(
+            }));
+            if !is_su {
+                return set_pg_err(
                     err,
                     ERRCODE_INSUFFICIENT_PRIVILEGE,
                     "must be superuser to change the definition of a table that does not exist",
                     None,
                     None,
-                )
-            };
+                );
+            }
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    unsafe {
+
         require_rel_acl(
             oid,
             |rel, ok| pg::sift_crt_pg_is_owner(u64::from(user), rel, ok, err),
@@ -434,20 +428,20 @@ pub(crate) unsafe fn sift_crt_require_select(
     relid: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let oid = if isnull { 0 } else { relid };
-    if oid == 0 {
-        return unsafe {
-            set_pg_err(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let oid = if isnull { 0 } else { relid };
+        if oid == 0 {
+            return set_pg_err(
                 err,
                 ERRCODE_UNDEFINED_TABLE,
                 "the relation does not exist",
                 None,
                 None,
-            )
-        };
-    }
-    let user = unsafe { super::pg_syms::GetOuterUserId() };
-    unsafe {
+            );
+        }
+        let user = super::pg_syms::GetOuterUserId();
+
         require_rel_acl(
             oid,
             |rel, ok| pg::sift_crt_pg_acl_check(u64::from(user), rel, 1 << 1, ok, err),
@@ -474,19 +468,19 @@ pub(crate) unsafe fn sift_crt_json_build_object(
     out_isnull: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe {
-        super::outputs(|(result_ret, result_u0)| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match super::outputs(|(result_ret, result_u0)| {
             super::leaf_actions::jsonb_build_obj(fcinfo.cast(), result_ret, result_u0, err)
-        })
-    } {
-        Ok((result_ret, result_u0)) => {
-            unsafe {
+        }) {
+            Ok((result_ret, result_u0)) => {
                 *out_datum = result_ret as usize;
                 *out_isnull = result_u0 != 0;
+
+                SiftStatus::Ok
             }
-            SiftStatus::Ok
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
 
@@ -521,33 +515,31 @@ pub(crate) unsafe fn sift_crt_argext_trans(
     out_isnull: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut cx = ptr::null_mut();
-    st_try!(unsafe {
-        super::return_value(&mut cx, |result| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut cx = ptr::null_mut();
+        st_try!(super::return_value(&mut cx, |result| {
             pg::sift_crt_pg_arg_init(fcinfo.cast(), result, err)
-        })
-    });
-    let s_null = unsafe { pg::sift_crt_pg_arg_null(fcinfo.cast(), 0) != 0 };
-    let mut s: *mut CSiftArgState = if s_null {
-        ptr::null_mut()
-    } else {
-        unsafe { pg::sift_crt_pg_arg(fcinfo.cast(), 0) as usize as *mut CSiftArgState }
-    };
-    if unsafe { pg::sift_crt_pg_arg_null(fcinfo.cast(), 2) != 0 } {
-        unsafe {
+        }));
+        let s_null = pg::sift_crt_pg_arg_null(fcinfo.cast(), 0) != 0;
+        let mut s: *mut CSiftArgState = if s_null {
+            ptr::null_mut()
+        } else {
+            pg::sift_crt_pg_arg(fcinfo.cast(), 0) as usize as *mut CSiftArgState
+        };
+        if pg::sift_crt_pg_arg_null(fcinfo.cast(), 2) != 0 {
             *out_isnull = s.is_null();
             *out_datum = s as usize;
+
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    let cmp_arg = unsafe { pg::sift_crt_pg_arg(fcinfo.cast(), 2) };
-    if s.is_null() {
-        let cmp_type = unsafe { pg::sift_crt_pg_arg_type(fcinfo.cast(), 2) as u32 };
-        let val_type = unsafe { pg::sift_crt_pg_arg_type(fcinfo.cast(), 1) as u32 };
-        let coll = unsafe { pg::sift_crt_pg_collation(fcinfo.cast()) as u32 };
-        let mut meta = ptr::null_mut();
-        st_try!(unsafe {
-            super::return_value(&mut meta, |result| {
+        let cmp_arg = pg::sift_crt_pg_arg(fcinfo.cast(), 2);
+        if s.is_null() {
+            let cmp_type = pg::sift_crt_pg_arg_type(fcinfo.cast(), 2) as u32;
+            let val_type = pg::sift_crt_pg_arg_type(fcinfo.cast(), 1) as u32;
+            let coll = pg::sift_crt_pg_collation(fcinfo.cast()) as u32;
+            let mut meta = ptr::null_mut();
+            st_try!(super::return_value(&mut meta, |result| {
                 pg::sift_crt_pg_arg_meta(
                     fcinfo.cast(),
                     u64::from(cmp_type),
@@ -556,46 +548,43 @@ pub(crate) unsafe fn sift_crt_argext_trans(
                     result,
                     err,
                 )
-            })
-        });
-        s = match unsafe { argext_alloc_state(cx, meta, err) } {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
-    } else if unsafe { (*s).has } {
-        match unsafe { argext_is_better(s, cmp_arg, dir, err) } {
-            Ok(true) => {}
-            Ok(false) => {
-                unsafe {
+            }));
+            s = match argext_alloc_state(cx, meta, err) {
+                Ok(p) => p,
+                Err(st) => return st,
+            };
+        } else if (*s).has {
+            match argext_is_better(s, cmp_arg, dir, err) {
+                Ok(true) => {}
+                Ok(false) => {
                     *out_isnull = false;
                     *out_datum = s as usize;
+
+                    return SiftStatus::Ok;
                 }
-                return SiftStatus::Ok;
+                Err(st) => return st,
             }
-            Err(st) => return st,
         }
-    }
-    let val_null = unsafe { pg::sift_crt_pg_arg_null(fcinfo.cast(), 1) != 0 };
-    let val_arg = if val_null {
-        0
-    } else {
-        unsafe { pg::sift_crt_pg_arg(fcinfo.cast(), 1) }
-    };
-    st_try!(unsafe {
-        super::leaf_actions::argext_state_set(
+        let val_null = pg::sift_crt_pg_arg_null(fcinfo.cast(), 1) != 0;
+        let val_arg = if val_null {
+            0
+        } else {
+            pg::sift_crt_pg_arg(fcinfo.cast(), 1)
+        };
+        st_try!(super::leaf_actions::argext_state_set(
             s.cast(),
             cx,
             cmp_arg,
             val_arg,
             u64::from(val_null),
             err,
-        )
-    });
-    unsafe {
+        ));
+
         *out_isnull = false;
         *out_datum = s as usize;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_crt_argext_combine(
@@ -605,60 +594,58 @@ pub(crate) unsafe fn sift_crt_argext_combine(
     out_isnull: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut cx = ptr::null_mut();
-    st_try!(unsafe {
-        super::return_value(&mut cx, |result| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut cx = ptr::null_mut();
+        st_try!(super::return_value(&mut cx, |result| {
             pg::sift_crt_pg_arg_init(fcinfo.cast(), result, err)
-        })
-    });
-    let mut a: *mut CSiftArgState = if unsafe { pg::sift_crt_pg_arg_null(fcinfo.cast(), 0) != 0 } {
-        ptr::null_mut()
-    } else {
-        unsafe { pg::sift_crt_pg_arg(fcinfo.cast(), 0) as usize as *mut CSiftArgState }
-    };
-    let b: *mut CSiftArgState = if unsafe { pg::sift_crt_pg_arg_null(fcinfo.cast(), 1) != 0 } {
-        ptr::null_mut()
-    } else {
-        unsafe { pg::sift_crt_pg_arg(fcinfo.cast(), 1) as usize as *mut CSiftArgState }
-    };
-    if b.is_null() || !unsafe { (*b).has } {
-        unsafe {
+        }));
+        let mut a: *mut CSiftArgState = if pg::sift_crt_pg_arg_null(fcinfo.cast(), 0) != 0 {
+            ptr::null_mut()
+        } else {
+            pg::sift_crt_pg_arg(fcinfo.cast(), 0) as usize as *mut CSiftArgState
+        };
+        let b: *mut CSiftArgState = if pg::sift_crt_pg_arg_null(fcinfo.cast(), 1) != 0 {
+            ptr::null_mut()
+        } else {
+            pg::sift_crt_pg_arg(fcinfo.cast(), 1) as usize as *mut CSiftArgState
+        };
+        if b.is_null() || !(*b).has {
             *out_isnull = a.is_null();
             *out_datum = a as usize;
+
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    if a.is_null() {
-        a = match unsafe { argext_alloc_state(cx, (*b).m, err) } {
-            Ok(p) => p,
-            Err(st) => return st,
+        if a.is_null() {
+            a = match argext_alloc_state(cx, (*b).m, err) {
+                Ok(p) => p,
+                Err(st) => return st,
+            };
+        }
+        let take_b = if !(*a).has {
+            true
+        } else {
+            match argext_is_better(a, (*b).cmp as u64, dir, err) {
+                Ok(v) => v,
+                Err(st) => return st,
+            }
         };
-    }
-    let take_b = if !unsafe { (*a).has } {
-        true
-    } else {
-        match unsafe { argext_is_better(a, (*b).cmp as u64, dir, err) } {
-            Ok(v) => v,
-            Err(st) => return st,
-        }
-    };
-    if take_b {
-        st_try!(unsafe {
-            super::leaf_actions::argext_state_set(
+        if take_b {
+            st_try!(super::leaf_actions::argext_state_set(
                 a.cast(),
                 cx,
                 (*b).cmp as u64,
                 (*b).val as u64,
                 u64::from((*b).val_null),
                 err,
-            )
-        });
-    }
-    unsafe {
+            ));
+        }
+
         *out_isnull = false;
         *out_datum = a as usize;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 unsafe fn argext_alloc_state(

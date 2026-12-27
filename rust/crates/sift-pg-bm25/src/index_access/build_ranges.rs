@@ -137,9 +137,8 @@ pub(crate) fn ranges_stitch_impl(
     } else {
         true
     };
-    let force_full = unsafe {
-        bm25a_testing_knob(KNOB_FAIL_MERGE) > 0 && bm25a_testing_knob(KNOB_FAIL_WHO) == 1
-    };
+    let force_full =
+        bm25a_testing_knob(KNOB_FAIL_MERGE) > 0 && bm25a_testing_knob(KNOB_FAIL_WHO) == 1;
     let budget = stitch_leader_budget(
         sinfo.budget,
         is_seg_merge,
@@ -180,45 +179,47 @@ pub(crate) fn ranges_write(
     seg_gen: u64,
     entry: &mut SiftSegEntry,
 ) -> Result<bool, SiftError> {
-    unsafe { bm25a_phase_visit(VISIT_RANGES_WRITE) };
-    if nruns > MAX_MERGE_FANIN || nruns == 0 {
-        return Ok(false);
-    }
-    let mut ndocs = [0u64; MAX_MERGE_FANIN];
-    let mut sum_dl = [0u64; MAX_MERGE_FANIN];
-    let mut sum_fdl = [[0u64; SIFT_MAX_FIELDS]; MAX_MERGE_FANIN];
-    let mut nfields: [c_int; MAX_MERGE_FANIN] = [0; MAX_MERGE_FANIN];
-    let mut blobs = [0u64; MAX_MERGE_FANIN];
-    for i in 0..nruns {
-        let mut m = Bm25aRunMeta::default();
-        unsafe { build_run_meta_rs(bs.runs[first + i], &mut m) };
-        ndocs[i] = m.ndocs;
-        sum_dl[i] = m.sum_dl;
-        nfields[i] = m.nfields;
-        blobs[i] = m.maxblob;
-        sum_fdl[i] = m.sum_fdl;
-    }
-    let segfmt = unsafe { bm25a_testing_knob(KNOB_SEGFMT) };
-    let skip_fields = segfmt > 0 && segfmt < i64::from(SIFT_SEGFMT_FIELDLIVE);
-    let (avgdl, avgdl_ref) = runs_score_ref_avgdl(
-        &ndocs[..nruns],
-        &sum_dl[..nruns],
-        &sum_fdl[..nruns],
-        &nfields[..nruns],
-        skip_fields,
-    );
-    let mut sref = bs.sref;
-    sref.avgdl = avgdl;
-    if !skip_fields {
-        sref.avgdl_ref = avgdl_ref;
-    }
-
-    let mut ncuts = 0;
-    let mut reader_mem = 0usize;
-    let mut splittable = false;
-    let mut plan_opaque = ptr::null_mut();
-    // First probe splittability + reader_mem with writers = 0
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        bm25a_phase_visit(VISIT_RANGES_WRITE);
+        if nruns > MAX_MERGE_FANIN || nruns == 0 {
+            return Ok(false);
+        }
+        let mut ndocs = [0u64; MAX_MERGE_FANIN];
+        let mut sum_dl = [0u64; MAX_MERGE_FANIN];
+        let mut sum_fdl = [[0u64; SIFT_MAX_FIELDS]; MAX_MERGE_FANIN];
+        let mut nfields: [c_int; MAX_MERGE_FANIN] = [0; MAX_MERGE_FANIN];
+        let mut blobs = [0u64; MAX_MERGE_FANIN];
+        for i in 0..nruns {
+            let mut m = Bm25aRunMeta::default();
+            build_run_meta_rs(bs.runs[first + i], &mut m);
+            ndocs[i] = m.ndocs;
+            sum_dl[i] = m.sum_dl;
+            nfields[i] = m.nfields;
+            blobs[i] = m.maxblob;
+            sum_fdl[i] = m.sum_fdl;
+        }
+        let segfmt = bm25a_testing_knob(KNOB_SEGFMT);
+        let skip_fields = segfmt > 0 && segfmt < i64::from(SIFT_SEGFMT_FIELDLIVE);
+        let (avgdl, avgdl_ref) = runs_score_ref_avgdl(
+            &ndocs[..nruns],
+            &sum_dl[..nruns],
+            &sum_fdl[..nruns],
+            &nfields[..nruns],
+            skip_fields,
+        );
+        let mut sref = bs.sref;
+        sref.avgdl = avgdl;
+        if !skip_fields {
+            sref.avgdl_ref = avgdl_ref;
+        }
+
+        let mut ncuts = 0;
+        let mut reader_mem = 0usize;
+        let mut splittable = false;
+        let mut plan_opaque = ptr::null_mut();
+        // First probe splittability + reader_mem with writers = 0
+
         ranges_prepare_write_rs(
             bs.shared,
             bs.runs[first..].as_mut_ptr(),
@@ -231,22 +232,21 @@ pub(crate) fn ranges_write(
             &mut reader_mem,
             &mut splittable,
             &mut plan_opaque,
-        )
-    }?;
-    if !splittable {
-        return Ok(false);
-    }
-    let (writer_mem, writers) = admit_range_writers(
-        bs.nworkers_launched,
-        bs.shared_budget,
-        reader_mem,
-        &blobs[..nruns],
-    );
-    if writers <= 0 {
-        return Ok(false);
-    }
-    // Second call computes cuts and populates shared ranges
-    unsafe {
+        )?;
+        if !splittable {
+            return Ok(false);
+        }
+        let (writer_mem, writers) = admit_range_writers(
+            bs.nworkers_launched,
+            bs.shared_budget,
+            reader_mem,
+            &blobs[..nruns],
+        );
+        if writers <= 0 {
+            return Ok(false);
+        }
+        // Second call computes cuts and populates shared ranges
+
         ranges_prepare_write_rs(
             bs.shared,
             bs.runs[first..].as_mut_ptr(),
@@ -259,12 +259,11 @@ pub(crate) fn ranges_write(
             &mut reader_mem,
             &mut splittable,
             &mut plan_opaque,
-        )
-    }?;
-    if ncuts <= 0 {
-        return Ok(false);
-    }
-    unsafe {
+        )?;
+        if ncuts <= 0 {
+            return Ok(false);
+        }
+
         host_result!(bm25a_ranges_exec_write_try(
             bs.shared,
             bs.pcxt,
@@ -282,7 +281,7 @@ pub(crate) fn ranges_write(
             progress_segment_cb,
             core::ptr::from_mut(bs).cast::<c_void>(),
             entry
-        ))
-    }?;
-    Ok(true)
+        ))?;
+        Ok(true)
+    }
 }

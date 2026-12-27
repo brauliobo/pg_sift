@@ -130,8 +130,6 @@ static SHRED_INIT_DONE: AtomicBool = AtomicBool::new(false);
 pub extern "C" fn sift_shred_init() {
     if !SHRED_INIT_DONE.swap(true, Ordering::AcqRel) {
         // SAFETY: `sift_cpu_register` accepts a valid C callback pointer.
-        unsafe {
-            sift_cpu_register(shred_rebind);
-        }
+        unsafe { sift_cpu_register(shred_rebind) };
     }
 }

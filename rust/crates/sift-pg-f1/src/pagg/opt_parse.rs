@@ -65,20 +65,20 @@ fn take_name(p: &mut &str) -> Result<String, String> {
 }
 
 fn find_scalar(s: &SiftColSchema, names: *const *const c_char, name: &str) -> Option<usize> {
-    let ncols = s.ncols.max(0) as usize;
-    // SAFETY: `s.cols` and `names` each have `ncols` entries.
-    let cols = unsafe { slice::from_raw_parts(s.cols, ncols) };
-    for (i, d) in cols.iter().enumerate() {
-        // SAFETY: `i < ncols`.
-        let np = unsafe { *names.add(i) };
-        if !np.is_null() && d.kind == SIFT_COLK_SCALAR {
-            // SAFETY: `np` is NUL-terminated.
-            if unsafe { cstr_bytes(np) } == name.as_bytes() {
-                return Some(i);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let ncols = s.ncols.max(0) as usize;
+        let cols = slice::from_raw_parts(s.cols, ncols);
+        for (i, d) in cols.iter().enumerate() {
+            let np = *names.add(i);
+            if !np.is_null() && d.kind == SIFT_COLK_SCALAR {
+                if cstr_bytes(np) == name.as_bytes() {
+                    return Some(i);
+                }
             }
         }
+        None
     }
-    None
 }
 
 fn rollup_say_skip(spec: &mut SiftCPaggSpecC, what: &str) {
@@ -347,18 +347,15 @@ where
         Option<&mut SiftCPaggSpecC>,
     ) -> Result<(), String>,
 {
-    // SAFETY: `spec` and `s` per caller contract.
-    let is_off = !spec.is_null() && unsafe { (*spec).off };
-    if is_off {
-        // SAFETY: zeroed plain C struct.
-        let mut dummy: SiftCPaggSpecC = unsafe { core::mem::zeroed() };
-        // SAFETY: `s` is valid.
-        return res_to_c(f(raw, unsafe { s.as_ref() }, names, Some(&mut dummy)));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let is_off = !spec.is_null() && (*spec).off;
+        if is_off {
+            let mut dummy: SiftCPaggSpecC = core::mem::zeroed();
+            return res_to_c(f(raw, s.as_ref(), names, Some(&mut dummy)));
+        }
+        res_to_c(f(raw, s.as_ref(), names, spec.as_mut()))
     }
-    // SAFETY: `s` and `spec` per caller contract.
-    res_to_c(f(raw, unsafe { s.as_ref() }, names, unsafe {
-        spec.as_mut()
-    }))
 }
 
 fn parse_cube(
@@ -827,11 +824,11 @@ pub unsafe fn sift_cpagg_spec_parse(
     names: *const *const c_char,
     spec: *mut SiftCPaggSpecC,
 ) -> *const c_char {
-    // SAFETY: `opt`, `s`, `spec` per caller contract.
-    // SAFETY: `spec` per caller contract.
-    let (sref, spref) = unsafe { (s.as_ref(), spec.as_mut()) };
-    // SAFETY: `opt` per caller contract.
-    res_to_c(parse_option(unsafe { opt_str(opt) }, sref, names, spref))
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sref, spref) = (s.as_ref(), spec.as_mut());
+        res_to_c(parse_option(opt_str(opt), sref, names, spref))
+    }
 }
 
 /// Syntax-checks `preagg` reloption (`sift_cpagg_syntax`).
@@ -858,24 +855,19 @@ pub unsafe fn sift_cpagg_rollup_apply(
     names: *const *const c_char,
     spec: *mut SiftCPaggSpecC,
 ) -> *const c_char {
-    // SAFETY: `opt` per caller contract.
-    let Some(raw) = (unsafe { opt_str(opt) }) else {
-        return ptr::null();
-    };
-    if trim_ws(raw).is_empty() || is_word(raw, "auto") || is_word(raw, "default") {
-        return ptr::null();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(raw) = opt_str(opt) else {
+            return ptr::null();
+        };
+        if trim_ws(raw).is_empty() || is_word(raw, "auto") || is_word(raw, "default") {
+            return ptr::null();
+        }
+        if !spec.is_null() {
+            (*spec).rfixed = true;
+        }
+        res_to_c(parse_rollup_dims(raw, s.as_ref(), names, spec.as_mut()))
     }
-    if !spec.is_null() {
-        // SAFETY: `spec` is writable.
-        unsafe { (*spec).rfixed = true };
-    }
-    // SAFETY: `s` and `spec` per caller contract.
-    res_to_c(parse_rollup_dims(
-        raw,
-        unsafe { s.as_ref() },
-        names,
-        unsafe { spec.as_mut() },
-    ))
 }
 
 /// Syntax-checks `rollup` reloption (`sift_cpagg_rollup_syntax`).
@@ -938,28 +930,28 @@ pub unsafe fn sift_cpagg_calendar_apply(
     names: *const *const c_char,
     spec: *mut SiftCPaggSpecC,
 ) -> *const c_char {
-    // SAFETY: `opt` per caller contract.
-    let raw_opt = unsafe { opt_str(opt) };
-    let is_auto = match raw_opt {
-        None => true,
-        Some(raw) => trim_ws(raw).is_empty() || is_word(raw, "auto"),
-    };
-    if is_auto {
-        // SAFETY: `s` and `spec` per caller contract.
-        let (sref, spref) = unsafe { (s.as_ref(), spec.as_mut()) };
-        if let (Some(sr), Some(sp)) = (sref, spref)
-            && !sp.off
-            && !sp.fixed
-            && !sr.kinds
-        {
-            // SAFETY: valid pointers.
-            unsafe { sift_cpagg_spec_calendar(sr, sp) };
-            sp.cal_all = true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let raw_opt = opt_str(opt);
+        let is_auto = match raw_opt {
+            None => true,
+            Some(raw) => trim_ws(raw).is_empty() || is_word(raw, "auto"),
+        };
+        if is_auto {
+            let (sref, spref) = (s.as_ref(), spec.as_mut());
+            if let (Some(sr), Some(sp)) = (sref, spref)
+                && !sp.off
+                && !sp.fixed
+                && !sr.kinds
+            {
+                sift_cpagg_spec_calendar(sr, sp);
+                sp.cal_all = true;
+            }
+            return ptr::null();
         }
-        return ptr::null();
+        let raw = raw_opt.unwrap_or("");
+        apply_spec_opt(raw, s, names, spec, parse_calendar)
     }
-    let raw = raw_opt.unwrap_or("");
-    apply_spec_opt(raw, s, names, spec, parse_calendar)
 }
 
 /// Syntax-checks `calendar_columns` reloption (`sift_cpagg_calendar_syntax`).

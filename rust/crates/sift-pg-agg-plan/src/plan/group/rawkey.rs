@@ -50,26 +50,26 @@ pub unsafe extern "C" fn sift_rs_rawkeys_code(
     out: *mut *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: caller passes valid `m`, `out`, and `p[..len]` pointers.
-            let (rk, out_slot, key) = unsafe {
-                (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                let (rk, out_slot, key) = (
                     req_mut(m, "sift_rs_rawkeys_code")?,
                     req_mut(out, "sift_rs_rawkeys_code: out")?,
                     c_slice(p.cast::<u8>(), len as usize),
-                )
+                );
+                let slot = rk.0.code_mut(key, hash_bytes).map_err(|_| {
+                    SiftError::limit(
+                        "an aggregate key column has more distinct values than one interner holds",
+                        "Group by fewer keys, or run the statement with sift.enable_agg = off.",
+                    )
+                })?;
+                *out_slot = core::ptr::from_mut(slot);
+                Ok(())
             };
-            let slot = rk.0.code_mut(key, hash_bytes).map_err(|_| {
-                SiftError::limit(
-                    "an aggregate key column has more distinct values than one interner holds",
-                    "Group by fewer keys, or run the statement with sift.enable_agg = off.",
-                )
-            })?;
-            *out_slot = core::ptr::from_mut(slot);
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 

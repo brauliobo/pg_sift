@@ -449,30 +449,30 @@ unsafe fn native_attr(
     value: i64,
     out: &mut CTwoKeyValue,
 ) -> bool {
-    if v.r#type == TWO_SVEC_STRVIEW {
-        // SAFETY: `dict` is valid for string dims.
-        let dr = unsafe { &*dict };
-        if value < 0 || value >= i64::from(dr.d.n) {
-            return false;
-        }
-        let idx = value as usize;
-        // SAFETY: `idx < dr.d.n` so `off[idx]` and `off[idx + 1]` are valid.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if v.r#type == TWO_SVEC_STRVIEW {
+            let dr = &*dict;
+            if value < 0 || value >= i64::from(dr.d.n) {
+                return false;
+            }
+            let idx = value as usize;
+
             let o0 = *dr.d.off.add(idx);
             let o1 = *dr.d.off.add(idx + 1);
             *out = vstr_make(dr.d.bytes.cast::<u8>().add(o0 as usize), o1 - o0);
+        } else if v.r#type == TWO_SVEC_I32 {
+            out.words[0] = (value as i32 as u32) as u64;
+        } else if v.r#type == TWO_SVEC_BOOL {
+            out.words[0] = u64::from(value != 0);
+        } else {
+            out.words[0] = value as u64;
         }
-    } else if v.r#type == TWO_SVEC_I32 {
-        out.words[0] = (value as i32 as u32) as u64;
-    } else if v.r#type == TWO_SVEC_BOOL {
-        out.words[0] = u64::from(value != 0);
-    } else {
-        out.words[0] = value as u64;
+        true
     }
-    true
 }
 
-unsafe fn project_native(
+fn project_native(
     ctx: &CTwoPreaggCtx,
     f: &mut TwoFoldGran,
     grp: &CSiftPreaggGroupHdr,
@@ -612,7 +612,7 @@ pub(super) unsafe fn fold_gran(ctx: &mut CTwoPreaggCtx, f: &TwoFoldGran, err: *m
     }
 }
 
-unsafe fn str_view_bytes(raw: &RawTwoKey) -> &[u8] {
+fn str_view_bytes(raw: &RawTwoKey) -> &[u8] {
     let len = u32::from_ne_bytes([raw[0], raw[1], raw[2], raw[3]]) as usize;
     if len <= 12 {
         return &raw[4..4 + len];
@@ -624,20 +624,19 @@ unsafe fn str_view_bytes(raw: &RawTwoKey) -> &[u8] {
     unsafe { opt_slice(p, len) }
 }
 
-unsafe fn push_two_key(key: &mut KeyBuf, vtype: u8, raw: &RawTwoKey) {
+fn push_two_key(key: &mut KeyBuf, vtype: u8, raw: &RawTwoKey) {
     let word = |b: [u8; 8]| KeyPart::Word(u64::from_ne_bytes(b));
     key.push(match u32::from(vtype) {
         SVEC_I32 => word([raw[0], raw[1], raw[2], raw[3], 0, 0, 0, 0]),
         SVEC_BOOL => KeyPart::Word(u64::from(raw[0] != 0)),
-        // SAFETY: forwarded caller contract.
-        SVEC_STRVIEW => KeyPart::Bytes(unsafe { str_view_bytes(raw) }),
+        SVEC_STRVIEW => KeyPart::Bytes(str_view_bytes(raw)),
         _ => word([
             raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7],
         ]),
     });
 }
 
-unsafe fn worker_reduce_gran(batch: &TwoPreaggBatchBox, worker_idx: usize, f: &mut TwoFoldGran) {
+fn worker_reduce_gran(batch: &TwoPreaggBatchBox, worker_idx: usize, f: &mut TwoFoldGran) {
     // SAFETY: each worker exclusively accesses `batch.workers[worker_idx]`; all buffers valid.
     unsafe {
         let ctx = &*batch.ctx;
@@ -704,7 +703,7 @@ unsafe fn worker_reduce_gran(batch: &TwoPreaggBatchBox, worker_idx: usize, f: &m
     }
 }
 
-unsafe fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
+fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
     // SAFETY: runs on worker or main thread with zero PG throwing calls; all buffers preallocated.
     unsafe {
         let cd_ptr =
@@ -775,7 +774,7 @@ unsafe fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran)
     }
 }
 
-pub(super) unsafe fn prep_next(batch: &TwoPreaggBatchBox, worker_idx: i32) -> bool {
+pub(super) fn prep_next(batch: &TwoPreaggBatchBox, worker_idx: i32) -> bool {
     let i = batch.next.fetch_add(1, Ordering::AcqRel);
     if i >= batch.n {
         return false;
@@ -800,7 +799,7 @@ pub(super) unsafe extern "C" fn batch_worker(worker: c_int, arg: *mut c_void) {
     } else {
         -1
     };
-    while unsafe { prep_next(batch, wi) } {}
+    while prep_next(batch, wi) {}
 }
 
 pub(super) unsafe extern "C" fn batch_stop(arg: *mut c_void) {

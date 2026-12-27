@@ -119,7 +119,7 @@ pub(crate) unsafe fn sift_f2e_pg_group_merge_count(
     count: u32,
     err: *mut SiftErrBuf,
 ) {
-    let mut acc: CAggAcc = unsafe { zeroed() };
+    let mut acc: CAggAcc = CAggAcc::default();
     acc.n = i64::from(count);
     let mut a = leaf::preaggregate_pg::AggGroupMergeCells::new(group, (&raw mut acc).cast());
     unsafe { a.call(err) };
@@ -395,105 +395,103 @@ pub(crate) unsafe fn sift_f2e_pg_soa_build_read_spec_masks(
     nquals_out: &mut c_int,
     qual_dim_out: &mut *const c_int,
 ) {
-    let a0 = unsafe { leaf::preaggregate_pg::Spec::new(pa.cast_mut(), pb.cast_mut()).query() };
-    let a1 =
-        unsafe { leaf::preaggregate_pg::KeyDim::new(1, ptr::null_mut(), pb.cast_mut()).query() };
-    let a9 = unsafe {
-        leaf::preaggregate_pg::AggSpecNvec {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let a0 = leaf::preaggregate_pg::Spec::new(pa.cast_mut(), pb.cast_mut()).query();
+        let a1 = leaf::preaggregate_pg::KeyDim::new(1, ptr::null_mut(), pb.cast_mut()).query();
+        let a9 = leaf::preaggregate_pg::AggSpecNvec {
             index0: 9,
             arg0: pa.cast_mut(),
             ..Default::default()
         }
-        .query()
-    };
+        .query();
 
-    let naggs = a0.index0;
-    let nkeys = a0.index1;
-    let ext_ndims = a0.index2;
-    let has_ext = a0.flag0;
-    let has_dist = a0.flag1;
-    let has_fc = !a0.arg2.is_null();
-    let nfcols = a9.index0;
-    let has_scope_w = a9.flag0;
+        let naggs = a0.index0;
+        let nkeys = a0.index1;
+        let ext_ndims = a0.index2;
+        let has_ext = a0.flag0;
+        let has_dist = a0.flag1;
+        let has_fc = !a0.arg2.is_null();
+        let nfcols = a9.index0;
+        let has_scope_w = a9.flag0;
 
-    let key_dim: *const c_int = a1.arg0.cast();
-    let qual_dim: *const c_int = a1.arg5.cast();
-    let fcol_dim: *const c_int = a1.arg7.cast();
-    let nqual_leaves = a1.index2;
-    let map_dim = a1.index3;
-    let is_wire_soa = a1.flag1;
+        let key_dim: *const c_int = a1.arg0.cast();
+        let qual_dim: *const c_int = a1.arg5.cast();
+        let fcol_dim: *const c_int = a1.arg7.cast();
+        let nqual_leaves = a1.index2;
+        let map_dim = a1.index3;
+        let is_wire_soa = a1.flag1;
 
-    *cd_out = a0.arg4.cast();
-    *dict_out = a1.arg2.cast();
-    *pred_dim_out = a1.arg4.cast();
-    *quals_out = a1.arg6.cast();
-    *nquals_out = a1.index0;
-    *qual_dim_out = qual_dim;
-    let sp = unsafe { &mut *spec };
-    for &d in unsafe { sift_pg_base::guard::opt_slice(key_dim, nkeys as usize) } {
-        if d >= 0 {
-            sp.dim_mask |= 1u16 << d;
-        }
-    }
-    for &d in unsafe { sift_pg_base::guard::opt_slice(qual_dim, nqual_leaves as usize) } {
-        if d >= 0 {
-            sp.dim_mask |= 1u16 << d;
-        }
-    }
-    if has_fc && !fcol_dim.is_null() {
-        for &d in unsafe { sift_pg_base::guard::opt_slice(fcol_dim, nfcols as usize) } {
+        *cd_out = a0.arg4.cast();
+        *dict_out = a1.arg2.cast();
+        *pred_dim_out = a1.arg4.cast();
+        *quals_out = a1.arg6.cast();
+        *nquals_out = a1.index0;
+        *qual_dim_out = qual_dim;
+        let sp = &mut *spec;
+        for &d in sift_pg_base::guard::opt_slice(key_dim, nkeys as usize) {
             if d >= 0 {
                 sp.dim_mask |= 1u16 << d;
             }
         }
-    }
-    let scope_dim = a1.oid2 as c_int;
-    if scope_dim >= 0 {
-        sp.dim_mask |= 1u16 << scope_dim;
-    }
-    if map_dim >= 0 {
-        sp.dim_mask |= 1u16 << map_dim;
-        sp.need_bins = true;
-    }
-    if has_ext {
-        for d in 0..ext_ndims {
-            let sd = unsafe {
-                leaf::preaggregate_pg::StarKeyDim::new(8, d, pa.cast_mut(), pb.cast_mut()).query()
-            };
-            let skd: *const c_int = sd.arg0.cast();
-            for &kd in unsafe { sift_pg_base::guard::opt_slice(skd, sd.index0 as usize) } {
-                if kd >= 0 {
-                    sp.dim_mask |= 1u16 << kd;
+        for &d in sift_pg_base::guard::opt_slice(qual_dim, nqual_leaves as usize) {
+            if d >= 0 {
+                sp.dim_mask |= 1u16 << d;
+            }
+        }
+        if has_fc && !fcol_dim.is_null() {
+            for &d in sift_pg_base::guard::opt_slice(fcol_dim, nfcols as usize) {
+                if d >= 0 {
+                    sp.dim_mask |= 1u16 << d;
                 }
             }
         }
-    }
-    let mut has_hll = false;
-    for j in 0..naggs {
-        let aj = unsafe {
-            leaf::preaggregate_pg::AggClass::new(3, j, pa.cast_mut(), pb.cast_mut()).query()
-        };
-        let src = aj.oid1;
-        let idx = aj.index3;
-        match src {
-            ASRC_MEAS => sp.meas_mask |= 1u16 << idx,
-            ASRC_DIM | ASRC_DIM_DIST => sp.dim_mask |= 1u16 << idx,
-            ASRC_DIST => sp.dist_mask |= 1u64 << idx,
-            ASRC_HLL => {
-                sp.sketch_mask |= 1u16 << idx;
-                has_hll = true;
-            }
-            _ => {}
+        let scope_dim = a1.oid2 as c_int;
+        if scope_dim >= 0 {
+            sp.dim_mask |= 1u16 << scope_dim;
         }
+        if map_dim >= 0 {
+            sp.dim_mask |= 1u16 << map_dim;
+            sp.need_bins = true;
+        }
+        if has_ext {
+            for d in 0..ext_ndims {
+                let sd = leaf::preaggregate_pg::StarKeyDim::new(8, d, pa.cast_mut(), pb.cast_mut())
+                    .query();
+                let skd: *const c_int = sd.arg0.cast();
+                for &kd in sift_pg_base::guard::opt_slice(skd, sd.index0 as usize) {
+                    if kd >= 0 {
+                        sp.dim_mask |= 1u16 << kd;
+                    }
+                }
+            }
+        }
+        let mut has_hll = false;
+        for j in 0..naggs {
+            let aj =
+                leaf::preaggregate_pg::AggClass::new(3, j, pa.cast_mut(), pb.cast_mut()).query();
+            let src = aj.oid1;
+            let idx = aj.index3;
+            match src {
+                ASRC_MEAS => sp.meas_mask |= 1u16 << idx,
+                ASRC_DIM | ASRC_DIM_DIST => sp.dim_mask |= 1u16 << idx,
+                ASRC_DIST => sp.dist_mask |= 1u64 << idx,
+                ASRC_HLL => {
+                    sp.sketch_mask |= 1u16 << idx;
+                    has_hll = true;
+                }
+                _ => {}
+            }
+        }
+        sp.soa_only = allow_soa_only
+            && is_wire_soa
+            && map_dim < 0
+            && !has_ext
+            && !has_dist
+            && !has_scope_w
+            && !has_fc
+            && !has_hll;
     }
-    sp.soa_only = allow_soa_only
-        && is_wire_soa
-        && map_dim < 0
-        && !has_ext
-        && !has_dist
-        && !has_scope_w
-        && !has_fc
-        && !has_hll;
 }
 
 pub(crate) unsafe fn sift_f2e_pg_soa_fold_prepare(

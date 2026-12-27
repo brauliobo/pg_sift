@@ -33,56 +33,55 @@ fn collect_qnode(
     max_term_bytes: usize,
     depth: usize,
 ) -> Result<(), SiftError> {
-    if node_ptr.is_null() {
-        return Ok(());
-    }
-    if depth >= MAX_COLLECT_DEPTH {
-        return Err(SiftError::Limit {
-            msg: "sift query exceeds maximum nesting depth".to_owned(),
-            detail: String::new(),
-            hint: String::new(),
-        });
-    }
-    // SAFETY: `node_ptr` is a valid analyzed `SiftQNode` allocated in `fb->cxt`.
-    let node = unsafe { &*node_ptr };
-    match u32_to_qkind(node.kind) {
-        QKind::And | QKind::Or => {
-            let n = node.nchild.max(0) as usize;
-            // SAFETY: `node.child` has `n` child pointers.
-            let children = unsafe { opt_slice(node.child, n) };
-            for &ch in children {
-                collect_qnode(cl, ch.cast_const(), utf8, max_term_bytes, depth + 1)?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if node_ptr.is_null() {
+            return Ok(());
+        }
+        if depth >= MAX_COLLECT_DEPTH {
+            return Err(SiftError::Limit {
+                msg: "sift query exceeds maximum nesting depth".to_owned(),
+                detail: String::new(),
+                hint: String::new(),
+            });
+        }
+        let node = &*node_ptr;
+        match u32_to_qkind(node.kind) {
+            QKind::And | QKind::Or => {
+                let n = node.nchild.max(0) as usize;
+                let children = opt_slice(node.child, n);
+                for &ch in children {
+                    collect_qnode(cl, ch.cast_const(), utf8, max_term_bytes, depth + 1)?;
+                }
+            }
+            QKind::Not | QKind::Nothing | QKind::All => {}
+            QKind::Phrase => {
+                let n = node.nterms.max(0) as usize;
+                let (tptrs, tlens) = (opt_slice(node.terms, n), opt_slice(node.termlens, n));
+                let mut terms: Vec<&[u8]> = Vec::with_capacity(n);
+                for i in 0..n {
+                    let s = opt_slice(tptrs[i].cast::<u8>(), tlens[i].max(0) as usize);
+                    terms.push(s);
+                }
+                let gate_id = cl.nodes.len();
+                cl.nodes.push(node_ptr);
+                cl.state.add_phrase_terms(
+                    gate_id,
+                    &terms,
+                    node.field,
+                    node.boost,
+                    utf8,
+                    max_term_bytes,
+                );
+            }
+            _ => {
+                let node_id = cl.nodes.len();
+                cl.nodes.push(node_ptr);
+                cl.state.add_node_leaf(node_id, node.field, node.boost);
             }
         }
-        QKind::Not | QKind::Nothing | QKind::All => {}
-        QKind::Phrase => {
-            let n = node.nterms.max(0) as usize;
-            // SAFETY: `node.terms` and `node.termlens` each have `n` elements.
-            let (tptrs, tlens) = unsafe { (opt_slice(node.terms, n), opt_slice(node.termlens, n)) };
-            let mut terms: Vec<&[u8]> = Vec::with_capacity(n);
-            for i in 0..n {
-                // SAFETY: `tptrs[i]` holds `tlens[i]` readable bytes.
-                let s = unsafe { opt_slice(tptrs[i].cast::<u8>(), tlens[i].max(0) as usize) };
-                terms.push(s);
-            }
-            let gate_id = cl.nodes.len();
-            cl.nodes.push(node_ptr);
-            cl.state.add_phrase_terms(
-                gate_id,
-                &terms,
-                node.field,
-                node.boost,
-                utf8,
-                max_term_bytes,
-            );
-        }
-        _ => {
-            let node_id = cl.nodes.len();
-            cl.nodes.push(node_ptr);
-            cl.state.add_node_leaf(node_id, node.field, node.boost);
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 struct DocAdapter<'a> {

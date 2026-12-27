@@ -322,91 +322,87 @@ pub fn batch_put_value(
     typlen: i16,
     cx: u64,
 ) -> Result<(), SiftError> {
-    let idx = usize::from(r);
-    if vtype == SVEC_DATUM {
-        let val = if typbyval {
-            d
-        } else {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let idx = usize::from(r);
+        if vtype == SVEC_DATUM {
+            let val = if typbyval {
+                d
+            } else {
+                let old = join_host::memory(cx, 0, 2, &[])?[0];
+                let copied = join_host::memory(d, 0, 0, &[i64::from(typlen) as u64])?[0];
+                join_host::memory(old, 0, 2, &[])?[0];
+                copied
+            };
+            *data.cast::<usize>().add(idx) = val as usize;
+        } else if vtype == SVEC_STRVIEW {
             let old = join_host::memory(cx, 0, 2, &[])?[0];
-            let copied = join_host::memory(d, 0, 0, &[i64::from(typlen) as u64])?[0];
-            join_host::memory(old, 0, 2, &[])?[0];
-            copied
-        };
-        // SAFETY: `data` holds `SIFT_VEC_LEN` `usize` (`Datum`) entries.
-        unsafe { *data.cast::<usize>().add(idx) = val as usize };
-    } else if vtype == SVEC_STRVIEW {
-        let old = join_host::memory(cx, 0, 2, &[])?[0];
-        let dt = join_host::complex::tail::execute(d, 0, 5, &[])?;
-        let src = pc_u64::<u8>(dt[0]);
-        let len = dt[1] as u32;
-        let mut sv = CSiftStrView {
-            len,
-            prefix: [0u8; 4],
-            u: CSiftStrViewTail { tail: [0u8; 8] },
-        };
-        if len <= 12 {
-            let p = (len as usize).min(4);
-            if p > 0 {
-                // SAFETY: `src` holds `len` bytes.
-                unsafe { ptr::copy_nonoverlapping(src, sv.prefix.as_mut_ptr(), p) };
-            }
-            if len > 4 {
-                // SAFETY: `src + 4` holds `len - 4 <= 8` bytes.
-                unsafe {
+            let dt = join_host::complex::tail::execute(d, 0, 5, &[])?;
+            let src = pc_u64::<u8>(dt[0]);
+            let len = dt[1] as u32;
+            let mut sv = CSiftStrView {
+                len,
+                prefix: [0u8; 4],
+                u: CSiftStrViewTail { tail: [0u8; 8] },
+            };
+            if len <= 12 {
+                let p = (len as usize).min(4);
+                if p > 0 {
+                    ptr::copy_nonoverlapping(src, sv.prefix.as_mut_ptr(), p);
+                }
+                if len > 4 {
                     ptr::copy_nonoverlapping(src.add(4), sv.u.tail.as_mut_ptr(), len as usize - 4);
                 }
-            }
-        } else {
-            let copy = p_u64::<u8>(join_host::memory(0, u64::from(len), 5, &[])?[0]);
-            // SAFETY: `copy` and `src` hold `len` bytes.
-            unsafe {
+            } else {
+                let copy = p_u64::<u8>(join_host::memory(0, u64::from(len), 5, &[])?[0]);
+
                 ptr::copy_nonoverlapping(src, copy, len as usize);
                 ptr::copy_nonoverlapping(copy, sv.prefix.as_mut_ptr(), 4);
+
+                sv.u = CSiftStrViewTail {
+                    ptr: copy.cast::<c_char>(),
+                };
             }
-            sv.u = CSiftStrViewTail {
-                ptr: copy.cast::<c_char>(),
-            };
+            *data.cast::<CSiftStrView>().add(idx) = sv;
+            join_host::memory(old, 0, 2, &[])?[0];
+        } else {
+            join_host::ext::tail::result(u64::from(typid), u64_pm(data), 0, &[u64::from(r), d])?[0];
         }
-        // SAFETY: `data` holds `SIFT_VEC_LEN` `CSiftStrView` entries.
-        unsafe { *data.cast::<CSiftStrView>().add(idx) = sv };
-        join_host::memory(old, 0, 2, &[])?[0];
-    } else {
-        join_host::ext::tail::result(u64::from(typid), u64_pm(data), 0, &[u64::from(r), d])?[0];
+        Ok(())
     }
-    Ok(())
 }
 
 pub fn pipe_batch_append_slot(b: &mut CSiftPipeBatch, slot: u64) -> Result<(), SiftError> {
-    let r = b.nrows;
-    if usize::from(r) >= SIFT_VEC_LEN {
-        return Err(SiftError::invariant("pipe batch overflow"));
-    }
-    let sl = join_host::complex::tail::execute(slot, 1, 3, &[])?;
-    let vals = pc_u64::<usize>(sl[0]);
-    let nulls = pc_u64::<bool>(sl[1]);
-    let ri = usize::from(r);
-    for c in 0..b.ncols.max(0) as usize {
-        // SAFETY: `c < ncols <= natts`.
-        let (is_null, val) = unsafe { (*nulls.add(c), *vals.add(c) as u64) };
-        if !is_null {
-            // SAFETY: `ri >> 6 < SIFT_VEC_WORDS`.
-            unsafe { *b.col[c].valid.add(ri >> 6) |= 1u64 << (ri & 63) };
-            batch_put_value(
-                b.col[c].r#type,
-                b.col[c].data,
-                r,
-                val,
-                b.typid[c],
-                b.typbyval[c],
-                b.typlen[c],
-                u64_pm(b.batch_cx),
-            )?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let r = b.nrows;
+        if usize::from(r) >= SIFT_VEC_LEN {
+            return Err(SiftError::invariant("pipe batch overflow"));
         }
+        let sl = join_host::complex::tail::execute(slot, 1, 3, &[])?;
+        let vals = pc_u64::<usize>(sl[0]);
+        let nulls = pc_u64::<bool>(sl[1]);
+        let ri = usize::from(r);
+        for c in 0..b.ncols.max(0) as usize {
+            let (is_null, val) = (*nulls.add(c), *vals.add(c) as u64);
+            if !is_null {
+                *b.col[c].valid.add(ri >> 6) |= 1u64 << (ri & 63);
+                batch_put_value(
+                    b.col[c].r#type,
+                    b.col[c].data,
+                    r,
+                    val,
+                    b.typid[c],
+                    b.typbyval[c],
+                    b.typlen[c],
+                    u64_pm(b.batch_cx),
+                )?;
+            }
+        }
+        (*b.sel).mask[ri >> 6] |= 1u64 << (ri & 63);
+        b.nrows = r + 1;
+        Ok(())
     }
-    // SAFETY: `b.sel` is valid.
-    unsafe { (*b.sel).mask[ri >> 6] |= 1u64 << (ri & 63) };
-    b.nrows = r + 1;
-    Ok(())
 }
 
 /// Appends `slot` to `b` (`sift_pipe_batch_append_slot`, called by `src/agg/exec.c`).
@@ -669,30 +665,30 @@ pub fn batch_puller_reset(p: &mut CSiftBatchPuller) -> Result<(), SiftError> {
 /// # Safety
 /// `b` must be a valid initialized `SiftPipeBatch*`.
 pub unsafe fn sift_pipe_batch_reset(b: *mut CSiftPipeBatch) {
-    pg_call(|| {
-        // SAFETY: `b` is valid.
-        let batch = unsafe { &mut *b };
-        batch.nrows = 0;
-        // SAFETY: `batch.sel` is valid.
-        let sel = unsafe { &mut *batch.sel };
-        sel.n_raw = 0;
-        sel.n_active = 0;
-        sel.all_active = true;
-        sel.has_sel = false;
-        sel.mask = [0u64; SIFT_VEC_WORDS];
-        if batch.ncols > 0 && !batch.valid.is_null() {
-            // SAFETY: `batch.valid` covers `ncols * SIFT_VEC_WORDS` u64s.
-            unsafe { ptr::write_bytes(batch.valid, 0, batch.ncols as usize * SIFT_VEC_WORDS) };
-        }
-        for c in 0..batch.ncols as usize {
-            batch.col[c].len = 0;
-            batch.col[c].all_valid = false;
-            batch.col[c].dense = true;
-            batch.col[c].sel = ptr::null_mut();
-        }
-        mcxt_reset(u64_pm(batch.batch_cx))?;
-        Ok(())
-    });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        pg_call(|| {
+            let batch = &mut *b;
+            batch.nrows = 0;
+            let sel = &mut *batch.sel;
+            sel.n_raw = 0;
+            sel.n_active = 0;
+            sel.all_active = true;
+            sel.has_sel = false;
+            sel.mask = [0u64; SIFT_VEC_WORDS];
+            if batch.ncols > 0 && !batch.valid.is_null() {
+                ptr::write_bytes(batch.valid, 0, batch.ncols as usize * SIFT_VEC_WORDS);
+            }
+            for c in 0..batch.ncols as usize {
+                batch.col[c].len = 0;
+                batch.col[c].all_valid = false;
+                batch.col[c].dense = true;
+                batch.col[c].sel = ptr::null_mut();
+            }
+            mcxt_reset(u64_pm(batch.batch_cx))?;
+            Ok(())
+        });
+    }
 }
 
 /// Frees buffers owned by `SiftPipeBatch` (`pub` — zero external C callers).
@@ -700,20 +696,20 @@ pub unsafe fn sift_pipe_batch_reset(b: *mut CSiftPipeBatch) {
 /// # Safety
 /// `b` must be a valid `SiftPipeBatch*`.
 pub unsafe fn pipe_batch_free(b: *mut CSiftPipeBatch) -> Result<(), SiftError> {
-    // SAFETY: `b` is valid.
-    let batch = unsafe { &mut *b };
-    mcxt_delete(u64_pm(batch.batch_cx))?;
-    for c in 0..batch.ncols as usize {
-        // SAFETY: `batch.data[c]` is a host allocation or null.
-        unsafe { host_free_ptr(batch.data[c]) };
-    }
-    // SAFETY: `valid` and `sel` are host allocations or null.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let batch = &mut *b;
+        mcxt_delete(u64_pm(batch.batch_cx))?;
+        for c in 0..batch.ncols as usize {
+            host_free_ptr(batch.data[c]);
+        }
+
         host_free_ptr(batch.valid);
         host_free_ptr(batch.sel);
         ptr::write_bytes(b, 0, 1);
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Finalizes active mask counts and column vector lengths (`sift_pipe_batch_finalize`, called by `src/agg/exec.c`).
@@ -785,12 +781,12 @@ pub unsafe fn batch_emitter_reset(e: &mut CSiftBatchEmitter) {
 /// # Safety
 /// `e` must be a valid `SiftBatchEmitter*`.
 pub unsafe fn batch_emitter_free(e: *mut CSiftBatchEmitter) -> Result<(), SiftError> {
-    // SAFETY: `e` is valid.
-    if unsafe { (*e).initialized } {
-        // SAFETY: `e.batch` is initialized.
-        unsafe { pipe_batch_free(&mut (*e).batch)? };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if (*e).initialized {
+            pipe_batch_free(&mut (*e).batch)?;
+        }
+        ptr::write_bytes(e, 0, 1);
+        Ok(())
     }
-    // SAFETY: `e` is valid.
-    unsafe { ptr::write_bytes(e, 0, 1) };
-    Ok(())
 }

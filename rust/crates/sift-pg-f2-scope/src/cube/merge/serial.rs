@@ -17,149 +17,131 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
     root_cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit and borrows `job`.
-    let jr = unsafe {
-        sift_f2a_phase_visit_merge(5);
-        &*job
-    };
-    let nsrc = jr.nsrc as usize;
-    let mut src_meta: Vec<SiftScopeMetaC> = Vec::with_capacity(nsrc.max(1));
-    let mut src_win: Vec<MergeSrcWin> = (0..nsrc.max(1)).map(|_| MergeSrcWin::new()).collect();
-    for s in 0..nsrc {
-        // SAFETY: copies source metadata struct for local windowed reader overrides.
-        src_meta.push(unsafe { *(*jr.src.add(s)).meta });
-    }
-    for (s, meta) in src_meta.iter_mut().enumerate().take(nsrc) {
-        // SAFETY: `src_win` is fixed-size and not reallocated after this loop.
-        unsafe { merge_win_setup(meta, src_win.as_mut_ptr().add(s)) };
-    }
-    let mut js: Vec<SiftJoinSrcC> = vec![
-        // SAFETY: `SiftJoinSrcC` is POD.
-        unsafe { MaybeUninit::zeroed().assume_init() };
-        nsrc.max(1)
-    ];
-    let mut rbuf = vec![SiftScopeL2RootC::default(); nsrc.max(1)];
-    let mut cursor = vec![0u32; nsrc.max(1)];
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let jr = {
+            sift_f2a_phase_visit_merge(5);
+            &*job
+        };
+        let nsrc = jr.nsrc as usize;
+        let mut src_meta: Vec<SiftScopeMetaC> = Vec::with_capacity(nsrc.max(1));
+        let mut src_win: Vec<MergeSrcWin> = (0..nsrc.max(1)).map(|_| MergeSrcWin::new()).collect();
+        for s in 0..nsrc {
+            src_meta.push(*(*jr.src.add(s)).meta);
+        }
+        for (s, meta) in src_meta.iter_mut().enumerate().take(nsrc) {
+            merge_win_setup(meta, src_win.as_mut_ptr().add(s));
+        }
+        let mut js: Vec<SiftJoinSrcC> = vec![MaybeUninit::zeroed().assume_init(); nsrc.max(1)];
+        let mut rbuf = vec![SiftScopeL2RootC::default(); nsrc.max(1)];
+        let mut cursor = vec![0u32; nsrc.max(1)];
 
-    let cur_cx = sift_host_current_mcxt();
-    let mut key_cx = ptr::null_mut();
-    // SAFETY: creates `key_cx`.
-    crate::try_status!(unsafe {
-        sift_f2a_allocset_exact_create(cur_cx, c"scope merge key".as_ptr(), &mut key_cx, err)
-    });
+        let cur_cx = sift_host_current_mcxt();
+        let mut key_cx = ptr::null_mut();
+        crate::try_status!(sift_f2a_allocset_exact_create(
+            cur_cx,
+            c"scope merge key".as_ptr(),
+            &mut key_cx,
+            err
+        ));
 
-    // SAFETY: `jr.pm` is valid.
-    let pmr = unsafe { &*jr.pm };
-    let mut status = SiftStatus::Ok;
-    if key_lo < key_hi && key_lo > 0 {
-        let mut start_key = 0i64;
-        // SAFETY: reads starting key.
-        status = unsafe { spm_key_of_res(pmr, key_lo, &mut start_key, err) };
-        if status.is_ok() {
-            for s in 0..nsrc {
-                // SAFETY: seeks source `s` to `start_key`.
-                status =
-                    unsafe { find_first_root_ge(&src_meta[s], start_key, &mut cursor[s], err) };
-                if !status.is_ok() {
-                    break;
+        let pmr = &*jr.pm;
+        let mut status = SiftStatus::Ok;
+        if key_lo < key_hi && key_lo > 0 {
+            let mut start_key = 0i64;
+            status = spm_key_of_res(pmr, key_lo, &mut start_key, err);
+            if status.is_ok() {
+                for s in 0..nsrc {
+                    status = find_first_root_ge(&src_meta[s], start_key, &mut cursor[s], err);
+                    if !status.is_ok() {
+                        break;
+                    }
                 }
             }
         }
-    }
 
-    let sliced_cb = sift_f2a_merge_sliced_ref_cb();
+        let sliced_cb = sift_f2a_merge_sliced_ref_cb();
 
-    for o in key_lo..key_hi {
-        if !status.is_ok() {
-            break;
-        }
-        // SAFETY: checks interrupts.
-        status = unsafe { sift_host_check_interrupts(err) };
-        if !status.is_ok() {
-            break;
-        }
-        let mut key = 0i64;
-        // SAFETY: reads key `o` from pairmap.
-        status = unsafe { spm_key_of_res(pmr, o, &mut key, err) };
-        if !status.is_ok() {
-            break;
-        }
-        let mut nhave = 0u32;
-        let mut only = 0usize;
-        for (s, jsrc) in unsafe { sift_pg_base::guard::opt_slice(jr.src, nsrc) }
-            .iter()
-            .enumerate()
-        {
-            // SAFETY: `s < nsrc`.
-            let sb = unsafe { *slice_base.add(s) };
-            js[s] = SiftJoinSrcC {
-                meta: &src_meta[s],
-                root: ptr::null(),
-                root_ord: cursor[s],
-                gidx_shift: jsrc.gidx_shift,
-                part_gidx_map: jsrc.part_gidx_map,
-                npart_gidx_map: jsrc.npart_gidx_map,
-                slice_base: sb,
-                dirty_node: ptr::null(),
-                dirty_refs: ptr::null(),
-                patched_nodes: ptr::null(),
-                drop: ptr::null(),
-                ndrop: 0,
-                pad0: 0,
-                taken: ptr::null(),
-                ntaken: 0,
-                pad1: 0,
-                kept_cube: ptr::null(),
-                kept_months: ptr::null(),
-                kept_days: ptr::null(),
-                kept_excl: ptr::null(),
-            };
-            if cursor[s] < src_meta[s].hdr.nkeys {
-                // SAFETY: reads root at `cursor[s]`.
-                status = unsafe { scope_root_at(&src_meta[s], cursor[s], &mut rbuf[s], err) };
-                if !status.is_ok() {
-                    break;
-                }
-                if rbuf[s].scope_key == key {
-                    js[s].root = &rbuf[s];
-                    only = s;
-                    nhave += 1;
+        for o in key_lo..key_hi {
+            if !status.is_ok() {
+                break;
+            }
+            status = sift_host_check_interrupts(err);
+            if !status.is_ok() {
+                break;
+            }
+            let mut key = 0i64;
+            status = spm_key_of_res(pmr, o, &mut key, err);
+            if !status.is_ok() {
+                break;
+            }
+            let mut nhave = 0u32;
+            let mut only = 0usize;
+            for (s, jsrc) in sift_pg_base::guard::opt_slice(jr.src, nsrc)
+                .iter()
+                .enumerate()
+            {
+                let sb = *slice_base.add(s);
+                js[s] = SiftJoinSrcC {
+                    meta: &src_meta[s],
+                    root: ptr::null(),
+                    root_ord: cursor[s],
+                    gidx_shift: jsrc.gidx_shift,
+                    part_gidx_map: jsrc.part_gidx_map,
+                    npart_gidx_map: jsrc.npart_gidx_map,
+                    slice_base: sb,
+                    dirty_node: ptr::null(),
+                    dirty_refs: ptr::null(),
+                    patched_nodes: ptr::null(),
+                    drop: ptr::null(),
+                    ndrop: 0,
+                    pad0: 0,
+                    taken: ptr::null(),
+                    ntaken: 0,
+                    pad1: 0,
+                    kept_cube: ptr::null(),
+                    kept_months: ptr::null(),
+                    kept_days: ptr::null(),
+                    kept_excl: ptr::null(),
+                };
+                if cursor[s] < src_meta[s].hdr.nkeys {
+                    status = scope_root_at(&src_meta[s], cursor[s], &mut rbuf[s], err);
+                    if !status.is_ok() {
+                        break;
+                    }
+                    if rbuf[s].scope_key == key {
+                        js[s].root = &rbuf[s];
+                        only = s;
+                        nhave += 1;
+                    }
                 }
             }
-        }
-        if !status.is_ok() {
-            break;
-        }
-        if nhave > 0 {
-            // SAFETY: switches into `key_cx`.
-            let old = unsafe { sift_f2a_mcxt_switch(key_cx) };
-            let mut can_copy =
-                nhave == 1 && js[only].gidx_shift == 0 && js[only].part_gidx_map.is_null();
-            if can_copy {
-                let mut has_coal = false;
-                // SAFETY: checks whether single source has coalescible L1 nodes.
-                status = unsafe {
-                    sift_rs_f2a_join_key_has_coalescible(
+            if !status.is_ok() {
+                break;
+            }
+            if nhave > 0 {
+                let old = sift_f2a_mcxt_switch(key_cx);
+                let mut can_copy =
+                    nhave == 1 && js[only].gidx_shift == 0 && js[only].part_gidx_map.is_null();
+                if can_copy {
+                    let mut has_coal = false;
+                    status = sift_rs_f2a_join_key_has_coalescible(
                         js[only].meta,
                         js[only].root,
                         &mut has_coal,
                         err,
-                    )
-                };
-                if !status.is_ok() {
-                    // SAFETY: restores context.
-                    unsafe { sift_f2a_mcxt_switch(old) };
-                    break;
+                    );
+                    if !status.is_ok() {
+                        sift_f2a_mcxt_switch(old);
+                        break;
+                    }
+                    if has_coal {
+                        can_copy = false;
+                    }
                 }
-                if has_coal {
-                    can_copy = false;
-                }
-            }
-            if can_copy {
-                let mut sb_val = js[only].slice_base;
-                // SAFETY: copies single-source key directly to stream.
-                status = unsafe {
-                    sift_rs_f2a_join_rec_copy_stream(
+                if can_copy {
+                    let mut sb_val = js[only].slice_base;
+                    status = sift_rs_f2a_join_rec_copy_stream(
                         st,
                         js[only].meta,
                         cursor[only],
@@ -167,13 +149,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                         if sb_val != 0 { sliced_cb } else { ptr::null() },
                         ptr::from_mut(&mut sb_val).cast::<c_void>(),
                         err,
-                    )
-                };
-            } else {
-                let mut _em = false;
-                // SAFETY: joins key across sources into stream.
-                status = unsafe {
-                    sift_rs_f2a_join_key_stream(
+                    );
+                } else {
+                    let mut _em = false;
+                    status = sift_rs_f2a_join_key_stream(
                         st,
                         jr.spec,
                         key,
@@ -187,82 +166,77 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                         ptr::null_mut(),
                         &mut _em,
                         err,
-                    )
-                };
-            }
-            if status.is_ok() && ((o & 63) == 0 || o + 1 == key_hi) {
-                // SAFETY: samples peak memory.
-                unsafe { merge_sample_peak(jr, root_cx) };
-            }
-            // SAFETY: restores context and resets `key_cx`.
-            unsafe {
+                    );
+                }
+                if status.is_ok() && ((o & 63) == 0 || o + 1 == key_hi) {
+                    merge_sample_peak(jr, root_cx);
+                }
+
                 sift_f2a_mcxt_switch(old);
                 sift_f2a_mcxt_reset(key_cx);
-            }
-            if !status.is_ok() {
-                break;
-            }
-        }
-        for s in 0..nsrc {
-            if !js[s].root.is_null() {
-                cursor[s] += 1;
-            }
-        }
-        if jr.range_done.is_null() && ((o & 63) == 63 || o + 1 == key_hi) {
-            sift_f2a_progress_build_count(o + 1, key_hi);
-        }
-    }
 
-    if status.is_ok() {
-        if key_lo == 0 && key_hi == pmr.nkeys {
-            for s in 0..nsrc {
-                if cursor[s] != src_meta[s].hdr.nkeys {
-                    let msg = format!(
-                        "scope merge: source {s} has a key the pair map does not order ({} of {})",
-                        cursor[s], src_meta[s].hdr.nkeys
-                    );
-                    status = set_err(err, SiftStatus::ErrInvariant, &msg);
+                if !status.is_ok() {
                     break;
                 }
             }
-        } else if key_lo < key_hi {
-            let mut end_key = 0i64;
-            // SAFETY: reads end key of range.
-            status = unsafe { spm_key_of_res(pmr, key_hi - 1, &mut end_key, err) };
-            if status.is_ok() {
+            for s in 0..nsrc {
+                if !js[s].root.is_null() {
+                    cursor[s] += 1;
+                }
+            }
+            if jr.range_done.is_null() && ((o & 63) == 63 || o + 1 == key_hi) {
+                sift_f2a_progress_build_count(o + 1, key_hi);
+            }
+        }
+
+        if status.is_ok() {
+            if key_lo == 0 && key_hi == pmr.nkeys {
                 for s in 0..nsrc {
-                    let m = &src_meta[s];
-                    if key_hi == pmr.nkeys {
-                        if cursor[s] != m.hdr.nkeys {
-                            let msg = format!(
-                                "scope merge: source {s} has a key past pair map ({} of {})",
-                                cursor[s], m.hdr.nkeys
-                            );
-                            status = set_err(err, SiftStatus::ErrInvariant, &msg);
-                            break;
-                        }
-                    } else if cursor[s] < m.hdr.nkeys {
-                        // SAFETY: checks next root key exceeds `end_key`.
-                        status = unsafe { scope_root_at(m, cursor[s], &mut rbuf[s], err) };
-                        if !status.is_ok() {
-                            break;
-                        }
-                        if rbuf[s].scope_key <= end_key {
-                            let msg = format!(
-                                "scope merge: source {s} has a key the pair map does not order"
-                            );
-                            status = set_err(err, SiftStatus::ErrInvariant, &msg);
-                            break;
+                    if cursor[s] != src_meta[s].hdr.nkeys {
+                        let msg = format!(
+                            "scope merge: source {s} has a key the pair map does not order ({} of {})",
+                            cursor[s], src_meta[s].hdr.nkeys
+                        );
+                        status = set_err(err, SiftStatus::ErrInvariant, &msg);
+                        break;
+                    }
+                }
+            } else if key_lo < key_hi {
+                let mut end_key = 0i64;
+                status = spm_key_of_res(pmr, key_hi - 1, &mut end_key, err);
+                if status.is_ok() {
+                    for s in 0..nsrc {
+                        let m = &src_meta[s];
+                        if key_hi == pmr.nkeys {
+                            if cursor[s] != m.hdr.nkeys {
+                                let msg = format!(
+                                    "scope merge: source {s} has a key past pair map ({} of {})",
+                                    cursor[s], m.hdr.nkeys
+                                );
+                                status = set_err(err, SiftStatus::ErrInvariant, &msg);
+                                break;
+                            }
+                        } else if cursor[s] < m.hdr.nkeys {
+                            status = scope_root_at(m, cursor[s], &mut rbuf[s], err);
+                            if !status.is_ok() {
+                                break;
+                            }
+                            if rbuf[s].scope_key <= end_key {
+                                let msg = format!(
+                                    "scope merge: source {s} has a key the pair map does not order"
+                                );
+                                status = set_err(err, SiftStatus::ErrInvariant, &msg);
+                                break;
+                            }
                         }
                     }
                 }
             }
         }
-    }
 
-    // SAFETY: deletes `key_cx` releasing memory.
-    unsafe { sift_f2a_mcxt_delete_release(key_cx) };
-    status
+        sift_f2a_mcxt_delete_release(key_cx);
+        status
+    }
 }
 
 unsafe fn merge_entity_months(
@@ -272,36 +246,33 @@ unsafe fn merge_entity_months(
     res_out: &mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut secs = Vec::with_capacity(job.nsrc as usize);
-    for s in 0..(job.nsrc as usize) {
-        // SAFETY: `s < job.nsrc`.
-        let em_sec = unsafe { (*(*job.src.add(s)).meta).entity_month };
-        if em_sec.len > 0 {
-            secs.push(em_sec);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut secs = Vec::with_capacity(job.nsrc as usize);
+        for s in 0..(job.nsrc as usize) {
+            let em_sec = (*(*job.src.add(s)).meta).entity_month;
+            if em_sec.len > 0 {
+                secs.push(em_sec);
+            }
         }
-    }
-    if secs.len() == 1 {
-        *res_out = secs[0];
-        return SiftStatus::Ok;
-    }
-    if secs.len() > 1 {
-        let mcxt = sift_host_current_mcxt();
-        // SAFETY: initializes `pool`.
-        crate::try_status!(unsafe { sift_rs_f2a_scpool_init(pool, mcxt, pool_limit, err) });
-        let mut em_wr = crate::f2::cube::pool_append_writer(pool);
-        // SAFETY: k-way merges entity-month sections.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_em_merge_sections(
+        if secs.len() == 1 {
+            *res_out = secs[0];
+            return SiftStatus::Ok;
+        }
+        if secs.len() > 1 {
+            let mcxt = sift_host_current_mcxt();
+            crate::try_status!(sift_rs_f2a_scpool_init(pool, mcxt, pool_limit, err));
+            let mut em_wr = crate::f2::cube::pool_append_writer(pool);
+            crate::try_status!(sift_rs_f2a_em_merge_sections(
                 secs.as_ptr(),
                 secs.len() as u32,
                 ptr::from_mut(&mut em_wr),
                 err,
-            )
-        });
-        // SAFETY: gets section view over `pool`.
-        *res_out = unsafe { sift_scpool_section(pool) };
+            ));
+            *res_out = sift_scpool_section(pool);
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_scope_merge_with`.
@@ -732,15 +703,14 @@ pub unsafe fn sift_rs_f2a_merge_keys_serial(
     root_cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `job` and `job.src[0].meta` are valid.
-    let (jr, m0, nkeys) = unsafe { (&*job, &*(*(*job).src).meta, (*(*job).pm).nkeys) };
-    let mut depth = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
-    for r in 0..m0.ntopk_rings {
-        // SAFETY: computes ring depth for `r`.
-        depth[r as usize] = unsafe { sift_f2a_scope_ring_depth(jr.spec, nkeys, r) };
-    }
-    // SAFETY: streams all keys `[0, nkeys)`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (jr, m0, nkeys) = (&*job, &*(*(*job).src).meta, (*(*job).pm).nkeys);
+        let mut depth = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
+        for r in 0..m0.ntopk_rings {
+            depth[r as usize] = sift_f2a_scope_ring_depth(jr.spec, nkeys, r);
+        }
+
         sift_rs_f2a_scope_merge_key_range(
             job,
             slice_base,

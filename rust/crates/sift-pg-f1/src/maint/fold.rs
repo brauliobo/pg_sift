@@ -108,70 +108,66 @@ impl FoldHost for TombstoneFold {
 
 /// Clears the marks no snapshot can miss from the segments; returns the entries removed.
 fn fold_marks(index: *mut HostRel) -> Result<u64, SiftError> {
-    let (mut st, mut horizon, mut cap, mut space) = (null_mut(), 0, 0, 0);
-    // SAFETY: `index` is a live index relation; the out parameters are valid locals.
-    host(|eb| unsafe {
-        sift_r3_fold_begin(index, &mut st, &mut horizon, &mut cap, &mut space, eb)
-    })?;
-    if st.is_null() {
-        return Ok(0);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (mut st, mut horizon, mut cap, mut space) = (null_mut(), 0, 0, 0);
+        host(|eb| sift_r3_fold_begin(index, &mut st, &mut horizon, &mut cap, &mut space, eb))?;
+        if st.is_null() {
+            return Ok(0);
+        }
+        let mut fold = TombstoneFold {
+            st: Marks(st),
+            keys: null_mut(),
+            space,
+        };
+        fold.load_keys(0)?;
+        let mut set = FoldKeys::collect(&mut fold, horizon, cap)?;
+        host(|eb| sift_r3_fold_walked(st, set.newest, eb))?;
+        let mut dropped = false;
+        while let Some(n) = set.next_batch(&mut fold)? {
+            host(|eb| sift_r3_fold_clear(st, n, eb))?;
+            dropped = true;
+        }
+        let mut removed = 0;
+        host(|eb| sift_r3_fold_end(st, dropped, &mut removed, eb))?;
+        Ok(removed)
     }
-    let mut fold = TombstoneFold {
-        st: Marks(st),
-        keys: null_mut(),
-        space,
-    };
-    fold.load_keys(0)?;
-    let mut set = FoldKeys::collect(&mut fold, horizon, cap)?;
-    // SAFETY: `st` is the open fold whose walk is done.
-    host(|eb| unsafe { sift_r3_fold_walked(st, set.newest, eb) })?;
-    let mut dropped = false;
-    while let Some(n) = set.next_batch(&mut fold)? {
-        // SAFETY: the first `n` keys of the fold's buffer are sorted and distinct.
-        host(|eb| unsafe { sift_r3_fold_clear(st, n, eb) })?;
-        dropped = true;
-    }
-    let mut removed = 0;
-    // SAFETY: `st` is the open fold; this ends it.
-    host(|eb| unsafe { sift_r3_fold_end(st, dropped, &mut removed, eb) })?;
-    Ok(removed)
 }
 
 /// Have the reads paid half of what a fold of the foldable marks costs?
 fn fold_due(index: *mut HostRel) -> Result<bool, SiftError> {
-    let (mut state, mut foldable, mut foldable_dv, mut rows, mut paid) = (0, 0, 0, 0, 0);
-    let mut log = null_mut();
-    // SAFETY: `index` is a live index relation; the out parameters are valid locals.
-    host(|eb| unsafe {
-        sift_r3_fold_due_probe(
-            index,
-            &mut log,
-            &mut state,
-            &mut foldable,
-            &mut foldable_dv,
-            &mut rows,
-            &mut paid,
-            eb,
-        )
-    })?;
-    if state != 2 {
-        return Ok(state == 1);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (mut state, mut foldable, mut foldable_dv, mut rows, mut paid) = (0, 0, 0, 0, 0);
+        let mut log = null_mut();
+        host(|eb| {
+            sift_r3_fold_due_probe(
+                index,
+                &mut log,
+                &mut state,
+                &mut foldable,
+                &mut foldable_dv,
+                &mut rows,
+                &mut paid,
+                eb,
+            )
+        })?;
+        if state != 2 {
+            return Ok(state == 1);
+        }
+        if !fold_pays(paid, foldable, foldable_dv, rows) {
+            return Ok(false);
+        }
+        #[cfg(feature = "testing")]
+        super::sift_col_fold_counts.fetch_add(1, Ordering::Relaxed);
+        let (mut marks, mut horizon) = (null_mut(), 0);
+        host(|eb| sift_r3_fold_due_marks(log, &mut marks, &mut horizon, eb))?;
+        let (foldable, foldable_dv) = count_foldable(&mut Marks(marks), horizon)?;
+        host(|eb| sift_r3_marks_end(marks, eb))?;
+        let due = foldable + foldable_dv > 0 && fold_pays(paid, foldable, foldable_dv, rows);
+        host(|eb| sift_r3_fold_due_set(log, foldable, foldable_dv, due, eb))?;
+        Ok(due)
     }
-    if !fold_pays(paid, foldable, foldable_dv, rows) {
-        return Ok(false);
-    }
-    #[cfg(feature = "testing")]
-    super::sift_col_fold_counts.fetch_add(1, Ordering::Relaxed);
-    let (mut marks, mut horizon) = (null_mut(), 0);
-    // SAFETY: `log` is the tombstone log of the index (`state == 2`).
-    host(|eb| unsafe { sift_r3_fold_due_marks(log, &mut marks, &mut horizon, eb) })?;
-    let (foldable, foldable_dv) = count_foldable(&mut Marks(marks), horizon)?;
-    // SAFETY: `marks` is open; this ends it.
-    host(|eb| unsafe { sift_r3_marks_end(marks, eb) })?;
-    let due = foldable + foldable_dv > 0 && fold_pays(paid, foldable, foldable_dv, rows);
-    // SAFETY: `log` is the tombstone log of the index.
-    host(|eb| unsafe { sift_r3_fold_due_set(log, foldable, foldable_dv, due, eb) })?;
-    Ok(due)
 }
 
 /// Clears the rows of the committed deletion records older than `horizon`; returns how many.

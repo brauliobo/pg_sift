@@ -66,22 +66,22 @@ pub unsafe extern "C" fn sift_col_numimg_from_text(
     out: *mut u8,
     dscale: *mut i32,
 ) -> u32 {
-    if txt.is_null() || out.is_null() || dscale.is_null() {
-        return 0;
-    }
-    // SAFETY: `dscale` is valid and writable.
-    unsafe { *dscale = 0 };
-    // SAFETY: caller guarantees `txt` is NUL-terminated.
-    let raw = unsafe { CStr::from_ptr(txt) }.to_bytes();
-    let Some((img, ds)) = numimg_from_text(raw) else {
-        return 0;
-    };
-    // SAFETY: `dscale` is writable and `out` holds at least `img.len()` bytes.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if txt.is_null() || out.is_null() || dscale.is_null() {
+            return 0;
+        }
+        *dscale = 0;
+        let raw = CStr::from_ptr(txt).to_bytes();
+        let Some((img, ds)) = numimg_from_text(raw) else {
+            return 0;
+        };
+
         *dscale = ds;
         slice::from_raw_parts_mut(out, img.len()).copy_from_slice(&img);
+
+        img.len() as u32
     }
-    img.len() as u32
 }
 
 /// Validates whether `img[0..len]` is a canonical numeric image.
@@ -136,36 +136,33 @@ pub unsafe extern "C" fn sift_col_numimg_digits(
     cap: u32,
     nd: *mut u32,
 ) -> c_int {
-    if img.is_null() || len == 0 {
-        return 0;
-    }
-    // SAFETY: caller guarantees `img` has `len` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(img, len as usize) };
-    if raw[0] == sift_f1_col::wide_codec::SIFT_NIMG_ZERO {
-        return i32::from(len == 1);
-    }
-    if dig.is_null() || neg.is_null() || nd.is_null() {
-        return 0;
-    }
-    // SAFETY: caller guarantees `dig` has `cap` writable bytes.
-    let out = unsafe { crate::guard::opt_slice_mut(dig, cap as usize) };
-    match numimg_digits(raw, out) {
-        NumImgDigits::InvalidOrSpecial => 0,
-        NumImgDigits::Zero => 1,
-        NumImgDigits::Finite {
-            neg: n_val,
-            exp10: e_val,
-            nd: nd_val,
-        } => {
-            // SAFETY: `neg`, `nd`, and optional `exp10` are valid writable pointers.
-            unsafe {
-                if !exp10.is_null() {
-                    *exp10 = e_val;
-                }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if img.is_null() || len == 0 {
+            return 0;
+        }
+        let raw = slice::from_raw_parts(img, len as usize);
+        if raw[0] == sift_f1_col::wide_codec::SIFT_NIMG_ZERO {
+            return i32::from(len == 1);
+        }
+        if dig.is_null() || neg.is_null() || nd.is_null() {
+            return 0;
+        }
+        let out = crate::guard::opt_slice_mut(dig, cap as usize);
+        match numimg_digits(raw, out) {
+            NumImgDigits::InvalidOrSpecial => 0,
+            NumImgDigits::Zero => 1,
+            NumImgDigits::Finite {
+                neg: n_val,
+                exp10: e_val,
+                nd: nd_val,
+            } => {
+                sift_pg_base::guard::write_opt(exp10, e_val);
                 *neg = n_val;
                 *nd = nd_val;
+
+                2
             }
-            2
         }
     }
 }

@@ -197,7 +197,7 @@ unsafe fn open_batch_cursors(
     }
 }
 
-unsafe fn part_sink_finish_part(es: &mut StagePartSink) -> Result<(), SiftError> {
+fn part_sink_finish_part(es: &mut StagePartSink) -> Result<(), SiftError> {
     // SAFETY: `es` is valid.
     unsafe {
         let sw = es.writer;
@@ -268,7 +268,7 @@ unsafe fn part_sink_push_row(
     }
 }
 
-unsafe fn part_sink_abort(es: &mut StagePartSink) {
+fn part_sink_abort(es: &mut StagePartSink) {
     // SAFETY: `es` is valid; called only on error unwind.
     unsafe {
         if !es.writer.is_null() {
@@ -544,11 +544,7 @@ unsafe fn reduce_into(
     }
 }
 
-unsafe fn reduce_append(
-    st: &mut CF2Stage,
-    rd: &mut CStageReduce,
-    rslot: usize,
-) -> Result<(), SiftError> {
+fn reduce_append(st: &mut CF2Stage, rd: &mut CStageReduce, rslot: usize) -> Result<(), SiftError> {
     // SAFETY: `rslot < 2`.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();

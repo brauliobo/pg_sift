@@ -161,10 +161,8 @@ pub unsafe fn sift_rs_two_arm_scope_cost(
     fold_cells_out: *mut f64,
 ) -> f64 {
     let (fc, cost) = two_arm_scope_cost(arm_rows, stored, read_cost, stream_cost);
-    if !fold_cells_out.is_null() {
-        // SAFETY: `fold_cells_out` is writable.
-        unsafe { *fold_cells_out = fc };
-    }
+    // SAFETY: caller guarantees `fold_cells_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(fold_cells_out, fc) };
     cost
 }
 

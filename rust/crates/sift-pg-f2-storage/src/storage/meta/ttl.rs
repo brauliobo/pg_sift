@@ -134,15 +134,12 @@ pub(crate) unsafe fn sift_ttl_cut_gens(
     let metas: Vec<PartMeta> = slice_p.iter().map(|d| desc_to_part_meta(d, slot)).collect();
     let out_gens = ttl_cut_gens(&metas, cutoff, horizon);
     // SAFETY: `gens` has room for `n >= out_gens.len()` u64s.
-    unsafe {
-        sift_pg_base::guard::write_slice(gens, out_gens.as_ref());
-    }
+    unsafe { sift_pg_base::guard::write_slice(gens, out_gens.as_ref()) };
     out_gens.len() as i32
 }
 
-unsafe fn alloc_gens_buf(cap: usize, vals: &[u64]) -> *mut u64 {
-    // SAFETY: allocates `cap` u64 slots in `CurrentMemoryContext`.
-    let dst = unsafe { host_palloc(cap * 8, false) }.cast::<u64>();
+fn alloc_gens_buf(cap: usize, vals: &[u64]) -> *mut u64 {
+    let dst = host_palloc(cap * 8, false).cast::<u64>();
     if !vals.is_empty() && !dst.is_null() {
         // SAFETY: `vals.len() <= cap`.
         unsafe { sift_pg_base::guard::write_slice(dst, vals.as_ref()) };
@@ -159,20 +156,20 @@ pub unsafe fn sift_ttl_plan(
     cutoff: i64,
     horizon: u64,
 ) -> *mut SiftTtlPlanC {
-    let count = n.max(0) as usize;
-    let metas: Vec<PartMeta> = if count == 0 || parts.is_null() {
-        Vec::new()
-    } else {
-        // SAFETY: `parts` holds `count` valid entries.
-        unsafe { slice::from_raw_parts(parts, count) }
-            .iter()
-            .map(|d| desc_to_part_meta(d, slot))
-            .collect()
-    };
-    let plan = plan_ttl(&metas, cutoff, horizon);
-    let cap = count.max(1);
-    // SAFETY: allocates `SiftTtlPlanC` and arrays in `CurrentMemoryContext`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let count = n.max(0) as usize;
+        let metas: Vec<PartMeta> = if count == 0 || parts.is_null() {
+            Vec::new()
+        } else {
+            slice::from_raw_parts(parts, count)
+                .iter()
+                .map(|d| desc_to_part_meta(d, slot))
+                .collect()
+        };
+        let plan = plan_ttl(&metas, cutoff, horizon);
+        let cap = count.max(1);
+
         let p = host_palloc(core::mem::size_of::<SiftTtlPlanC>(), true).cast::<SiftTtlPlanC>();
         if p.is_null() {
             return ptr::null_mut();
@@ -230,8 +227,6 @@ pub(crate) unsafe fn sift_ttl_due_deletes(
         .collect();
     let due = ttl_due_deletes(&wire_refs, now);
     // SAFETY: `gens` has room for `n >= due.len()` u64s.
-    unsafe {
-        sift_pg_base::guard::write_slice(gens, due.as_ref());
-    }
+    unsafe { sift_pg_base::guard::write_slice(gens, due.as_ref()) };
     due.len() as i32
 }

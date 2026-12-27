@@ -453,22 +453,22 @@ pub unsafe fn sift_cpagg_cal_rows(
     c: *const SiftCPaggColC,
     cells: *mut i64,
 ) -> bool {
-    if s.is_null() || c.is_null() || cells.is_null() || leaf < 0 {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || c.is_null() || cells.is_null() || leaf < 0 {
+            return false;
+        }
+        let (sr, cr) = (&*s, &*c);
+        let date = (*sr.cols.add(leaf as usize)).col_type == SIFT_COLT_DATE;
+        let n = cr.n as usize;
+        let mut days = vec![0i64; n.max(1)];
+        if !cal_days_inner(cr, date, cr.n, &mut days) {
+            return false;
+        }
+        let dst = slice::from_raw_parts_mut(cells, n);
+        cal_cells_inner(cr, cr.n, grain, &days, dst);
+        true
     }
-    // SAFETY: caller guarantees valid `s` and `c`.
-    let (sr, cr) = unsafe { (&*s, &*c) };
-    // SAFETY: `leaf < sr.ncols`.
-    let date = unsafe { (*sr.cols.add(leaf as usize)).col_type } == SIFT_COLT_DATE;
-    let n = cr.n as usize;
-    let mut days = vec![0i64; n.max(1)];
-    if !cal_days_inner(cr, date, cr.n, &mut days) {
-        return false;
-    }
-    // SAFETY: caller guarantees `cells` holds `n` writable `i64`s.
-    let dst = unsafe { slice::from_raw_parts_mut(cells, n) };
-    cal_cells_inner(cr, cr.n, grain, &days, dst);
-    true
 }
 
 // ============================================================================
@@ -533,104 +533,96 @@ pub unsafe extern "C" fn sift_cdsets_build(
     nleaf: c_int,
     out: *mut c_void,
 ) {
-    if out.is_null() {
-        return;
-    }
-    // SAFETY: `out` is a valid `StringInfo`.
-    unsafe { si_reset(out) };
-    if s.is_null() || cols.is_null() || leaf.is_null() || cal < 0 || nleaf <= 0 {
-        return;
-    }
-    // SAFETY: `cal < s.ncols`.
-    let date = unsafe { &*cols.add(cal as usize) };
-    if !date.ready || date.key.is_null() {
-        return;
-    }
-    let nr = nrows as usize;
-    let mut cell = vec![0i64; nr.max(1)];
-    // SAFETY: `s` and `date` are valid.
-    if !unsafe { sift_cpagg_cal_rows(s, cal, SIFT_CAL_MONTH, date, cell.as_mut_ptr()) } {
-        return;
-    }
-    let mut months: Vec<i64> = Vec::with_capacity(nr);
-    for (i, &cval) in cell.iter().take(nr).enumerate() {
-        // SAFETY: `date.nulls` covers `nrows` bits when non-null.
-        if !unsafe { bit_test(date.nulls, i as u32) } {
-            months.push(cval);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out.is_null() {
+            return;
         }
-    }
-    months.sort_unstable();
-    months.dedup();
-    if months.is_empty() {
-        return;
-    }
-    let nmonths = months.len() as u32;
-    let mut buf = Vec::new();
-    buf.extend_from_slice(&0u32.to_le_bytes());
-    buf.extend_from_slice(&nmonths.to_le_bytes());
-    buf.extend_from_slice(&(cal as u32).to_le_bytes());
-    buf.extend_from_slice(&0u32.to_le_bytes());
-    for &m in &months {
-        buf.extend_from_slice(&m.to_le_bytes());
-    }
-    let mut built_leaves = 0u32;
-    // SAFETY: `leaf` holds `nleaf` entries.
-    let leaves = unsafe { slice::from_raw_parts(leaf, nleaf as usize) };
-    for &lf in leaves {
-        // SAFETY: `lf < s.ncols`.
-        let c = unsafe { &*cols.add(lf as usize) };
-        if !c.ready || c.key.is_null() || has_ovf(c) {
-            continue;
+        si_reset(out);
+        if s.is_null() || cols.is_null() || leaf.is_null() || cal < 0 || nleaf <= 0 {
+            return;
         }
-        let mut lo = i64::MAX;
-        let mut hi = i64::MIN;
-        for i in 0..nr {
-            // SAFETY: `c.nulls` and `date.nulls` cover `nrows` bits when non-null.
-            let is_n = unsafe { bit_test(c.nulls, i as u32) || bit_test(date.nulls, i as u32) };
-            if !is_n {
-                // SAFETY: `c.key` holds `nrows` entries.
-                let v = unsafe { *c.key.add(i) };
-                lo = lo.min(v);
-                hi = hi.max(v);
+        let date = &*cols.add(cal as usize);
+        if !date.ready || date.key.is_null() {
+            return;
+        }
+        let nr = nrows as usize;
+        let mut cell = vec![0i64; nr.max(1)];
+        if !sift_cpagg_cal_rows(s, cal, SIFT_CAL_MONTH, date, cell.as_mut_ptr()) {
+            return;
+        }
+        let mut months: Vec<i64> = Vec::with_capacity(nr);
+        for (i, &cval) in cell.iter().take(nr).enumerate() {
+            if !bit_test(date.nulls, i as u32) {
+                months.push(cval);
             }
         }
-        if lo < 0 || hi < lo || hi - lo >= DSETS_SPAN {
-            continue;
+        months.sort_unstable();
+        months.dedup();
+        if months.is_empty() {
+            return;
         }
-        let wbase = lo >> 6;
-        let nwords = ((hi >> 6) - wbase + 1) as u32;
-        if u64::from(nmonths) * u64::from(nwords) * 8 > u64::from(nrows) {
-            continue;
+        let nmonths = months.len() as u32;
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&0u32.to_le_bytes());
+        buf.extend_from_slice(&nmonths.to_le_bytes());
+        buf.extend_from_slice(&(cal as u32).to_le_bytes());
+        buf.extend_from_slice(&0u32.to_le_bytes());
+        for &m in &months {
+            buf.extend_from_slice(&m.to_le_bytes());
         }
-        let mut words = vec![0u64; (nmonths as usize) * (nwords as usize)];
-        let mut m = 0usize;
-        for (i, &cval) in cell.iter().take(nr).enumerate() {
-            // SAFETY: `c.nulls` and `date.nulls` cover `nrows` bits when non-null.
-            let is_n = unsafe { bit_test(c.nulls, i as u32) || bit_test(date.nulls, i as u32) };
-            if is_n {
+        let mut built_leaves = 0u32;
+        let leaves = slice::from_raw_parts(leaf, nleaf as usize);
+        for &lf in leaves {
+            let c = &*cols.add(lf as usize);
+            if !c.ready || c.key.is_null() || has_ovf(c) {
                 continue;
             }
-            // SAFETY: `c.key` holds `nrows` entries.
-            let v = (unsafe { *c.key.add(i) } - wbase * 64) as usize;
-            if cval != months[m]
-                && let Ok(pos) = months.binary_search(&cval)
-            {
-                m = pos;
+            let mut lo = i64::MAX;
+            let mut hi = i64::MIN;
+            for i in 0..nr {
+                let is_n = bit_test(c.nulls, i as u32) || bit_test(date.nulls, i as u32);
+                if !is_n {
+                    let v = *c.key.add(i);
+                    lo = lo.min(v);
+                    hi = hi.max(v);
+                }
             }
-            words[m * (nwords as usize) + v / 64] |= 1u64 << (v % 64);
+            if lo < 0 || hi < lo || hi - lo >= DSETS_SPAN {
+                continue;
+            }
+            let wbase = lo >> 6;
+            let nwords = ((hi >> 6) - wbase + 1) as u32;
+            if u64::from(nmonths) * u64::from(nwords) * 8 > u64::from(nrows) {
+                continue;
+            }
+            let mut words = vec![0u64; (nmonths as usize) * (nwords as usize)];
+            let mut m = 0usize;
+            for (i, &cval) in cell.iter().take(nr).enumerate() {
+                let is_n = bit_test(c.nulls, i as u32) || bit_test(date.nulls, i as u32);
+                if is_n {
+                    continue;
+                }
+                let v = ((*c.key.add(i)) - wbase * 64) as usize;
+                if cval != months[m]
+                    && let Ok(pos) = months.binary_search(&cval)
+                {
+                    m = pos;
+                }
+                words[m * (nwords as usize) + v / 64] |= 1u64 << (v % 64);
+            }
+            buf.extend_from_slice(&(lf as u32).to_le_bytes());
+            buf.extend_from_slice(&nwords.to_le_bytes());
+            buf.extend_from_slice(&wbase.to_le_bytes());
+            for &w in &words {
+                buf.extend_from_slice(&w.to_le_bytes());
+            }
+            built_leaves += 1;
         }
-        buf.extend_from_slice(&(lf as u32).to_le_bytes());
-        buf.extend_from_slice(&nwords.to_le_bytes());
-        buf.extend_from_slice(&wbase.to_le_bytes());
-        for &w in &words {
-            buf.extend_from_slice(&w.to_le_bytes());
+        if built_leaves > 0 {
+            buf[0..4].copy_from_slice(&built_leaves.to_le_bytes());
+            let _ = si_append(out, &buf);
         }
-        built_leaves += 1;
-    }
-    if built_leaves > 0 {
-        buf[0..4].copy_from_slice(&built_leaves.to_le_bytes());
-        // SAFETY: `out` is a valid `StringInfo`.
-        let _ = unsafe { si_append(out, &buf) };
     }
 }
 
@@ -645,48 +637,47 @@ pub unsafe extern "C" fn sift_cdsets_leaves(
     cal: *mut c_int,
     leaf: *mut c_int,
 ) -> c_int {
-    if s.is_null() || b.is_null() || cal.is_null() || leaf.is_null() || len < 16 {
-        return -1;
-    }
-    // SAFETY: caller guarantees valid `s` and `b[0..len]`.
-    // SAFETY: `b` holds `len` readable bytes.
-    let (sr, raw) = unsafe { (&*s, slice::from_raw_parts(b, len as usize)) };
-    let nleaf = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
-    let nmonths = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]);
-    let cal_id = u32::from_le_bytes([raw[8], raw[9], raw[10], raw[11]]);
-    let mbytes = u64::from(nmonths) * 8;
-    if nleaf == 0 || nmonths == 0 || mbytes > u64::from(len) - 16 || cal_id >= (sr.ncols as u32) {
-        return -1;
-    }
-    // SAFETY: `cal` is writable.
-    unsafe { *cal = cal_id as c_int };
-    let mut at = 16u64 + mbytes;
-    let mut prev = -1i32;
-    for i in 0..nleaf {
-        if at + 16 > u64::from(len) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || b.is_null() || cal.is_null() || leaf.is_null() || len < 16 {
             return -1;
         }
-        let o = at as usize;
-        let lf = u32::from_le_bytes([raw[o], raw[o + 1], raw[o + 2], raw[o + 3]]);
-        let nwords = u32::from_le_bytes([raw[o + 4], raw[o + 5], raw[o + 6], raw[o + 7]]);
-        let bytes = u64::from(nmonths) * u64::from(nwords) * 8;
-        if nwords == 0
-            || bytes > u64::from(len) - at - 16
-            || lf >= (sr.ncols as u32)
-            // SAFETY: `s` is valid.
-            || !unsafe { sift_cdsets_leaf_ok(s, lf as c_int) }
-            || (i > 0 && (lf as i32) <= prev)
+        let (sr, raw) = (&*s, slice::from_raw_parts(b, len as usize));
+        let nleaf = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
+        let nmonths = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]);
+        let cal_id = u32::from_le_bytes([raw[8], raw[9], raw[10], raw[11]]);
+        let mbytes = u64::from(nmonths) * 8;
+        if nleaf == 0 || nmonths == 0 || mbytes > u64::from(len) - 16 || cal_id >= (sr.ncols as u32)
         {
             return -1;
         }
-        at += 16 + bytes;
-        prev = lf as i32;
-        // SAFETY: `leaf` has room for `s.ncols` entries and `i < nleaf <= s.ncols`.
-        unsafe { *leaf.add(i as usize) = lf as c_int };
-    }
-    if at == u64::from(len) {
-        nleaf as c_int
-    } else {
-        -1
+        *cal = cal_id as c_int;
+        let mut at = 16u64 + mbytes;
+        let mut prev = -1i32;
+        for i in 0..nleaf {
+            if at + 16 > u64::from(len) {
+                return -1;
+            }
+            let o = at as usize;
+            let lf = u32::from_le_bytes([raw[o], raw[o + 1], raw[o + 2], raw[o + 3]]);
+            let nwords = u32::from_le_bytes([raw[o + 4], raw[o + 5], raw[o + 6], raw[o + 7]]);
+            let bytes = u64::from(nmonths) * u64::from(nwords) * 8;
+            if nwords == 0
+                || bytes > u64::from(len) - at - 16
+                || lf >= (sr.ncols as u32)
+                || !sift_cdsets_leaf_ok(s, lf as c_int)
+                || (i > 0 && (lf as i32) <= prev)
+            {
+                return -1;
+            }
+            at += 16 + bytes;
+            prev = lf as i32;
+            *leaf.add(i as usize) = lf as c_int;
+        }
+        if at == u64::from(len) {
+            nleaf as c_int
+        } else {
+            -1
+        }
     }
 }

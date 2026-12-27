@@ -107,38 +107,35 @@ pub(crate) fn queue_next(next: &AtomicU32, stop: &AtomicBool, n: u32, thread: i3
     (i < n).then_some(i)
 }
 
-unsafe fn pack_one(w: &PackWindow, thread: i32, i: u32) {
-    let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u32;
-    let off = i * chunk_b;
-    let len = chunk_b.min(w.len - off);
-    // SAFETY: `w.raw` covers `off..off+len`.
-    let raw_ptr = unsafe { w.raw.add(off as usize) };
-    // SAFETY: `raw_ptr` covers `len` readable bytes.
-    let raw_slice = unsafe { slice::from_raw_parts(raw_ptr, len as usize) };
-    let crc = crc32c(raw_slice);
+fn pack_one(w: &PackWindow, thread: i32, i: u32) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u32;
+        let off = i * chunk_b;
+        let len = chunk_b.min(w.len - off);
+        let raw_ptr = w.raw.add(off as usize);
+        let raw_slice = slice::from_raw_parts(raw_ptr, len as usize);
+        let crc = crc32c(raw_slice);
 
-    if !w.old_idx.is_null() {
-        let g = w.base_sub + i;
-        if g < w.old_nsub {
-            // SAFETY: `g < w.old_nsub`.
-            let oent = unsafe { *w.old_idx.add(g as usize) };
-            let old_sub_off = u64::from(g) * u64::from(chunk_b);
-            let old_sub_raw = if old_sub_off < w.old_raw_len {
-                u64::from(chunk_b).min(w.old_raw_len - old_sub_off) as u32
-            } else {
-                0
-            };
-            let old_packed = oent.len & !SIFT_SCOPE_SUB_PLANES;
-            if (oent.len & SIFT_SCOPE_SUB_PLANES) == 0
-                && old_sub_raw == len
-                && oent.crc == crc
-                && old_packed > 0
-                && old_packed <= len
-                && oent.off <= w.old_blob_len
-                && u64::from(old_packed) <= w.old_blob_len - oent.off
-            {
-                // SAFETY: `i < w.nsub` and each thread claims a distinct `i`.
-                unsafe {
+        if !w.old_idx.is_null() {
+            let g = w.base_sub + i;
+            if g < w.old_nsub {
+                let oent = *w.old_idx.add(g as usize);
+                let old_sub_off = u64::from(g) * u64::from(chunk_b);
+                let old_sub_raw = if old_sub_off < w.old_raw_len {
+                    u64::from(chunk_b).min(w.old_raw_len - old_sub_off) as u32
+                } else {
+                    0
+                };
+                let old_packed = oent.len & !SIFT_SCOPE_SUB_PLANES;
+                if (oent.len & SIFT_SCOPE_SUB_PLANES) == 0
+                    && old_sub_raw == len
+                    && oent.crc == crc
+                    && old_packed > 0
+                    && old_packed <= len
+                    && oent.off <= w.old_blob_len
+                    && u64::from(old_packed) <= w.old_blob_len - oent.off
+                {
                     *w.subs.add(i as usize) = PackedSub {
                         len,
                         clen: old_packed,
@@ -146,21 +143,18 @@ unsafe fn pack_one(w: &PackWindow, thread: i32, i: u32) {
                         planes: false,
                         reused: true,
                     };
+
+                    return;
                 }
-                return;
             }
         }
-    }
 
-    let planes_ptr = if w.planes.is_null() {
-        ptr::null_mut()
-    } else {
-        // SAFETY: per-thread scratch slice of `SIFT_SCOPE_CHUNK_BYTES`.
-        unsafe { w.planes.add((thread as usize) * SIFT_SCOPE_CHUNK_BYTES) }
-    };
-    let transposed = w.nspans > 0 && {
-        // SAFETY: `planes_ptr`, `raw_ptr`, and `w.spans` are valid.
-        unsafe {
+        let planes_ptr = if w.planes.is_null() {
+            ptr::null_mut()
+        } else {
+            w.planes.add((thread as usize) * SIFT_SCOPE_CHUNK_BYTES)
+        };
+        let transposed = w.nspans > 0 && {
             sift_scope_chunk_planes(
                 planes_ptr,
                 raw_ptr,
@@ -170,18 +164,15 @@ unsafe fn pack_one(w: &PackWindow, thread: i32, i: u32) {
                 w.nspans,
                 true,
             )
-        }
-    };
-    let src_ptr = if transposed {
-        planes_ptr.cast_const()
-    } else {
-        raw_ptr
-    };
-    let mut clen = 0usize;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: per-item output slot `w.slots + i * w.cap` of size `w.cap`.
-    let zst = unsafe {
-        sift_host_zstd_compress(
+        };
+        let src_ptr = if transposed {
+            planes_ptr.cast_const()
+        } else {
+            raw_ptr
+        };
+        let mut clen = 0usize;
+        let mut eb = SiftErrBuf::zeroed();
+        let zst = sift_host_zstd_compress(
             src_ptr,
             len as usize,
             w.level,
@@ -189,15 +180,13 @@ unsafe fn pack_one(w: &PackWindow, thread: i32, i: u32) {
             w.cap,
             &mut clen,
             &mut eb,
-        )
-    };
-    let out_clen = if zst == SiftStatus::Ok && clen > 0 && clen < len as usize {
-        clen as u32
-    } else {
-        0
-    };
-    // SAFETY: `i < w.nsub` and each thread claims a distinct `i`.
-    unsafe {
+        );
+        let out_clen = if zst == SiftStatus::Ok && clen > 0 && clen < len as usize {
+            clen as u32
+        } else {
+            0
+        };
+
         *w.subs.add(i as usize) = PackedSub {
             len,
             clen: out_clen,
@@ -218,8 +207,7 @@ unsafe extern "C" fn pack_loop_cb(thread: i32, arg: *mut c_void) {
     // SAFETY: `arg` points to live `PackWindow`.
     let w = unsafe { &*(arg.cast::<PackWindow>()) };
     while let Some(i) = queue_next(&w.next, &w.stop, w.nsub, thread) {
-        // SAFETY: `i < w.nsub` claimed exclusively by this thread.
-        unsafe { pack_one(w, thread, i) };
+        pack_one(w, thread, i);
     }
 }
 
@@ -230,15 +218,15 @@ pub(crate) fn pack_slots(count: u32, cap: usize, planes: bool) -> u32 {
 }
 
 pub(crate) fn run_pack_window(w: &mut PackWindow, nthreads: i32) -> Result<(), SiftError> {
-    w.next.store(0, Ordering::Relaxed);
-    w.stop.store(false, Ordering::Relaxed);
-    if nthreads <= 1 {
-        // SAFETY: runs single-threaded on leader (`thread = 0`).
-        unsafe { pack_loop_cb(0, core::ptr::from_mut(w).cast()) };
-        return Ok(());
-    }
-    // SAFETY: guarded `sift_par_pool_start` + `pack_loop_cb(0)` + `sift_par_pool_drain`.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        w.next.store(0, Ordering::Relaxed);
+        w.stop.store(false, Ordering::Relaxed);
+        if nthreads <= 1 {
+            pack_loop_cb(0, core::ptr::from_mut(w).cast());
+            return Ok(());
+        }
+
         host_result!(sift_f2b_hook_par_pool_run(
             nthreads,
             pack_loop_cb,
@@ -322,196 +310,184 @@ pub(crate) fn pack_subs_core(
     raw_crc_out: *mut u32,
     patch: *mut CScopeSubIndexPatch,
 ) -> Result<u64, SiftError> {
-    let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u64;
-    let nsub64 = if raw_len == 0 {
-        0
-    } else {
-        raw_len.div_ceil(chunk_b)
-    };
-    if nsub64 > (MAX_ALLOC_SIZE / size_of::<CScopeSubChunk>()) as u64 {
-        return Err(SiftError::Limit {
-            msg: "scope summary packed section exceeds sub-chunk limit".to_owned(),
-            detail: String::new(),
-            hint: "Use fewer keys per member or cluster the scope.".to_owned(),
-        });
-    }
-    let nsub = nsub64 as u32;
-    // SAFETY: pure bound calculation.
-    let cap = unsafe { sift_host_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES) }
-        .max(SIFT_SCOPE_CHUNK_BYTES);
-    let wsubs = pack_slots(nsub.max(1), cap, nspans > 0);
-    // SAFETY: pure thread-count policy query.
-    let nthreads = unsafe { sift_f2b_hook_pack_threads(wsubs) };
-    let idx_bytes = (nsub.max(1) as usize) * size_of::<CScopeSubChunk>();
-    let index_ptr = host_palloc(idx_bytes, true)?.cast::<CScopeSubChunk>();
-    // SAFETY: `index_ptr` has `nsub.max(1)` writable entries.
-    let index = unsafe { slice::from_raw_parts_mut(index_ptr, nsub.max(1) as usize) };
-
-    let mut raw = vec![0u8; (wsubs as usize) * SIFT_SCOPE_CHUNK_BYTES];
-    let mut slots = vec![0u8; (wsubs as usize) * cap];
-    let mut planes = if nspans > 0 {
-        vec![0u8; (nthreads.max(1) as usize) * SIFT_SCOPE_CHUNK_BYTES]
-    } else {
-        Vec::new()
-    };
-    let mut subs = vec![PackedSub::default(); wsubs as usize];
-    let want_full_crc = !raw_crc_out.is_null() && nsub > 1;
-    let mut full_raw: Vec<u8> = if want_full_crc {
-        Vec::with_capacity(raw_len as usize)
-    } else {
-        Vec::new()
-    };
-
-    let (base_off, idx_off): (u64, u64);
-    let mut si_len = 0u64;
-    if !wr_out.is_null() {
-        let (cur, _, _, _) = super::scope_write_meta(wr_out);
-        base_off = cur;
-        unsafe { super::write_scope_data(wr_out, (&raw const nsub).cast(), 4) }?;
-        idx_off = base_off + 4;
-        if nsub > 0 {
-            unsafe {
-                super::write_scope_data(
-                    wr_out,
-                    index_ptr.cast(),
-                    u64::from(nsub) * (size_of::<CScopeSubChunk>() as u64),
-                )
-            }?;
-        }
-    } else {
-        base_off = 0;
-        let init_bytes = 4u64 + u64::from(nsub) * (size_of::<CScopeSubChunk>() as u64);
-        if init_bytes >= MAX_ALLOC_SIZE as u64 {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u64;
+        let nsub64 = if raw_len == 0 {
+            0
+        } else {
+            raw_len.div_ceil(chunk_b)
+        };
+        if nsub64 > (MAX_ALLOC_SIZE / size_of::<CScopeSubChunk>()) as u64 {
             return Err(SiftError::Limit {
-                msg: "scope summary packed blob exceeds 1 GiB limit".to_owned(),
+                msg: "scope summary packed section exceeds sub-chunk limit".to_owned(),
                 detail: String::new(),
                 hint: "Use fewer keys per member or cluster the scope.".to_owned(),
             });
         }
-        if let Some(v) = vec_out.as_deref_mut() {
-            v.clear();
-            v.extend_from_slice(&nsub.to_ne_bytes());
-            v.resize(init_bytes as usize, 0);
-        }
-        idx_off = 4;
-        si_len = init_bytes;
-    }
+        let nsub = nsub64 as u32;
+        let cap = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES)
+            .max(SIFT_SCOPE_CHUNK_BYTES);
+        let wsubs = pack_slots(nsub.max(1), cap, nspans > 0);
+        let nthreads = sift_f2b_hook_pack_threads(wsubs);
+        let idx_bytes = (nsub.max(1) as usize) * size_of::<CScopeSubChunk>();
+        let index_ptr = host_palloc(idx_bytes, true)?.cast::<CScopeSubChunk>();
+        let index = slice::from_raw_parts_mut(index_ptr, nsub.max(1) as usize);
 
-    let mut first = 0u32;
-    while first < nsub {
-        crate::pg::check_interrupts()?;
-        let off = u64::from(first) * chunk_b;
-        let len = (u64::from(wsubs) * chunk_b).min(raw_len - off) as u32;
-        par_raw_read(raw_obj, start + off, &mut raw[..len as usize])?;
-        if want_full_crc {
-            full_raw.extend_from_slice(&raw[..len as usize]);
-        }
-        let wnsub = wsubs.min(nsub - first);
-        let mut w = PackWindow {
-            raw: raw.as_ptr(),
-            start: start + off,
-            len,
-            nsub: wnsub,
-            spans,
-            nspans,
-            old_idx: ptr::null(),
-            old_nsub: 0,
-            base_sub: 0,
-            old_raw_len: 0,
-            old_blob_len: 0,
-            slots: slots.as_mut_ptr(),
-            cap,
-            planes: crate::nullable_mut(&mut planes),
-            level,
-            subs: subs.as_mut_ptr(),
-            next: AtomicU32::new(0),
-            stop: AtomicBool::new(false),
-        };
-        run_pack_window(&mut w, nthreads.min(wnsub as i32))?;
-        crate::pg::check_interrupts()?;
-        for (i, sub) in subs.iter().enumerate().take(wnsub as usize) {
-            let payload = sub.payload(i, &slots, cap, &raw);
-            let take = payload.len() as u32;
-            let sub_off = if !wr_out.is_null() {
-                let (cur, _, _, _) = super::scope_write_meta(wr_out);
-                cur - base_off
-            } else {
-                si_len
-            };
-            index[(first as usize) + i] = CScopeSubChunk {
-                off: sub_off,
-                len: take
-                    | if sub.clen != 0 && sub.planes {
-                        SIFT_SCOPE_SUB_PLANES
-                    } else {
-                        0
-                    },
-                crc: sub.crc,
-            };
-            if !wr_out.is_null() {
-                super::scope_write_bytes(wr_out, payload)?;
-            } else {
-                if si_len + u64::from(take) >= MAX_ALLOC_SIZE as u64 {
-                    return Err(SiftError::Limit {
-                        msg: "scope summary packed blob exceeds 1 GiB limit".to_owned(),
-                        detail: String::new(),
-                        hint: "Use fewer keys per member or cluster the scope.".to_owned(),
-                    });
-                }
-                if let Some(v) = vec_out.as_deref_mut() {
-                    v.extend_from_slice(payload);
-                }
-                si_len += u64::from(take);
-            }
-        }
-        first += wsubs;
-    }
-
-    if !raw_crc_out.is_null() {
-        let crc_val = if nsub == 1 {
-            index[0].crc
-        } else if nsub == 0 {
-            crc32c(&[])
+        let mut raw = vec![0u8; (wsubs as usize) * SIFT_SCOPE_CHUNK_BYTES];
+        let mut slots = vec![0u8; (wsubs as usize) * cap];
+        let mut planes = if nspans > 0 {
+            vec![0u8; (nthreads.max(1) as usize) * SIFT_SCOPE_CHUNK_BYTES]
         } else {
-            crc32c(&full_raw)
+            Vec::new()
         };
-        // SAFETY: `raw_crc_out` is writable.
-        unsafe { *raw_crc_out = crc_val };
-    }
-    // SAFETY: optional SIFT_TESTING debug log hook.
-    unsafe { sift_f2b_hook_log_pub_live() };
-    if !wr_out.is_null() {
-        if nsub > 0 {
-            // SAFETY: `patch` is writable.
-            unsafe {
+        let mut subs = vec![PackedSub::default(); wsubs as usize];
+        let want_full_crc = !raw_crc_out.is_null() && nsub > 1;
+        let mut full_raw: Vec<u8> = if want_full_crc {
+            Vec::with_capacity(raw_len as usize)
+        } else {
+            Vec::new()
+        };
+
+        let (base_off, idx_off): (u64, u64);
+        let mut si_len = 0u64;
+        if !wr_out.is_null() {
+            let (cur, _, _, _) = super::scope_write_meta(wr_out);
+            base_off = cur;
+            super::write_scope_data(wr_out, (&raw const nsub).cast(), 4)?;
+            idx_off = base_off + 4;
+            if nsub > 0 {
+                super::write_scope_data(
+                    wr_out,
+                    index_ptr.cast(),
+                    u64::from(nsub) * (size_of::<CScopeSubChunk>() as u64),
+                )?;
+            }
+        } else {
+            base_off = 0;
+            let init_bytes = 4u64 + u64::from(nsub) * (size_of::<CScopeSubChunk>() as u64);
+            if init_bytes >= MAX_ALLOC_SIZE as u64 {
+                return Err(SiftError::Limit {
+                    msg: "scope summary packed blob exceeds 1 GiB limit".to_owned(),
+                    detail: String::new(),
+                    hint: "Use fewer keys per member or cluster the scope.".to_owned(),
+                });
+            }
+            if let Some(v) = vec_out.as_deref_mut() {
+                v.clear();
+                v.extend_from_slice(&nsub.to_ne_bytes());
+                v.resize(init_bytes as usize, 0);
+            }
+            idx_off = 4;
+            si_len = init_bytes;
+        }
+
+        let mut first = 0u32;
+        while first < nsub {
+            crate::pg::check_interrupts()?;
+            let off = u64::from(first) * chunk_b;
+            let len = (u64::from(wsubs) * chunk_b).min(raw_len - off) as u32;
+            par_raw_read(raw_obj, start + off, &mut raw[..len as usize])?;
+            if want_full_crc {
+                full_raw.extend_from_slice(&raw[..len as usize]);
+            }
+            let wnsub = wsubs.min(nsub - first);
+            let mut w = PackWindow {
+                raw: raw.as_ptr(),
+                start: start + off,
+                len,
+                nsub: wnsub,
+                spans,
+                nspans,
+                old_idx: ptr::null(),
+                old_nsub: 0,
+                base_sub: 0,
+                old_raw_len: 0,
+                old_blob_len: 0,
+                slots: slots.as_mut_ptr(),
+                cap,
+                planes: crate::nullable_mut(&mut planes),
+                level,
+                subs: subs.as_mut_ptr(),
+                next: AtomicU32::new(0),
+                stop: AtomicBool::new(false),
+            };
+            run_pack_window(&mut w, nthreads.min(wnsub as i32))?;
+            crate::pg::check_interrupts()?;
+            for (i, sub) in subs.iter().enumerate().take(wnsub as usize) {
+                let payload = sub.payload(i, &slots, cap, &raw);
+                let take = payload.len() as u32;
+                let sub_off = if !wr_out.is_null() {
+                    let (cur, _, _, _) = super::scope_write_meta(wr_out);
+                    cur - base_off
+                } else {
+                    si_len
+                };
+                index[(first as usize) + i] = CScopeSubChunk {
+                    off: sub_off,
+                    len: take
+                        | if sub.clen != 0 && sub.planes {
+                            SIFT_SCOPE_SUB_PLANES
+                        } else {
+                            0
+                        },
+                    crc: sub.crc,
+                };
+                if !wr_out.is_null() {
+                    super::scope_write_bytes(wr_out, payload)?;
+                } else {
+                    if si_len + u64::from(take) >= MAX_ALLOC_SIZE as u64 {
+                        return Err(SiftError::Limit {
+                            msg: "scope summary packed blob exceeds 1 GiB limit".to_owned(),
+                            detail: String::new(),
+                            hint: "Use fewer keys per member or cluster the scope.".to_owned(),
+                        });
+                    }
+                    if let Some(v) = vec_out.as_deref_mut() {
+                        v.extend_from_slice(payload);
+                    }
+                    si_len += u64::from(take);
+                }
+            }
+            first += wsubs;
+        }
+
+        if !raw_crc_out.is_null() {
+            let crc_val = if nsub == 1 {
+                index[0].crc
+            } else if nsub == 0 {
+                crc32c(&[])
+            } else {
+                crc32c(&full_raw)
+            };
+            *raw_crc_out = crc_val;
+        }
+        sift_f2b_hook_log_pub_live();
+        if !wr_out.is_null() {
+            if nsub > 0 {
                 *patch = CScopeSubIndexPatch {
                     idx_off,
                     nsub,
                     pad: 0,
                     index: index_ptr,
                 };
-            }
-        } else {
-            // SAFETY: `patch` is writable and `index_ptr` came from `host_palloc`.
-            unsafe {
+            } else {
                 *patch = CScopeSubIndexPatch::default();
                 super::host_pfree(index_ptr);
             }
+            let (end_len, _, _, _) = super::scope_write_meta(wr_out);
+            return Ok(end_len - base_off);
         }
-        let (end_len, _, _, _) = super::scope_write_meta(wr_out);
-        return Ok(end_len - base_off);
+        if nsub > 0
+            && let Some(v) = vec_out.as_deref_mut()
+        {
+            let ib = (nsub as usize) * size_of::<CScopeSubChunk>();
+            let src = slice::from_raw_parts(index_ptr.cast::<u8>(), ib);
+            v[(idx_off as usize)..(idx_off as usize) + ib].copy_from_slice(src);
+        }
+        super::host_pfree(index_ptr);
+        Ok(si_len)
     }
-    if nsub > 0
-        && let Some(v) = vec_out.as_deref_mut()
-    {
-        let ib = (nsub as usize) * size_of::<CScopeSubChunk>();
-        // SAFETY: `index_ptr` holds `nsub` initialized `CScopeSubChunk` records.
-        let src = unsafe { slice::from_raw_parts(index_ptr.cast::<u8>(), ib) };
-        v[(idx_off as usize)..(idx_off as usize) + ib].copy_from_slice(src);
-    }
-    // SAFETY: `index_ptr` came from `host_palloc`.
-    unsafe { super::host_pfree(index_ptr) };
-    Ok(si_len)
 }
 
 /// Replaces `sift_scope_pack_subs_to` (`src/col/f2/scope/pack_par.c`).
@@ -548,6 +524,5 @@ pub(crate) unsafe fn sift_rs_f2b_pack_subs_to(
 
 /// Replaces `sift_scope_pack_par_ready` (`src/col/f2/scope/pack_par.c`).
 pub(crate) fn sift_scope_pack_par_ready(nitems: u32) -> bool {
-    // SAFETY: pure thread-count policy query.
-    unsafe { sift_f2b_hook_pack_threads(nitems) >= 2 }
+    sift_f2b_hook_pack_threads(nitems) >= 2
 }

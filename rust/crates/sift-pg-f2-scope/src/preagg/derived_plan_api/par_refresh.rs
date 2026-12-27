@@ -112,9 +112,7 @@ pub(crate) unsafe fn derived_plan_from_sorted(
             scan_cap,
             out,
         );
-        if !raw.is_null() {
-            sift_host_free(raw);
-        }
+        sift_pg_base::guard::free_opt(raw);
     }
 }
 
@@ -470,9 +468,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
         if !split.priors.is_null() {
             sift_host_free(split.priors);
         }
-        if !dirty_parts.is_null() {
-            sift_host_free(dirty_parts);
-        }
+        sift_pg_base::guard::free_opt(dirty_parts);
         sift_host_free(state);
         sift_host_free(parts);
         ran

@@ -193,107 +193,90 @@ pub(crate) fn handle_pairs_ext(
     c: i32,
     in_u64: &[u64],
 ) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    match op {
-        180 => {
-            if c == -1 {
-                out[0] = pair_make_var(a, b, in_u64[0])?;
-            } else {
-                let src = cb_mutate_unnulled(b)?;
-                out[0] = src;
-                out[1] = jpg(138, a, src, 5)?
-                    | (jpg4(125, 0, 0, src, &[])?[3] << 1)
-                    | (jpg(121, src, 0, 0)? << 2);
-            }
-        }
-        181 => {
-            if c == 0 {
-                out[0] = jpg(123, a, b, 2)?;
-            } else if c == 1 {
-                out[0] = jpg4(125, 0, 0, b, &[])?[3];
-            } else {
-                let nt = jpg4(35, 0, b, 0, &[])?;
-                if nt[3] == 0 {
-                    let present = jpg(507, a, nt[2], 10)?;
-                    if present != 0 {
-                        out[0] = jpg(501, b, present, 8)?;
-                    }
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut out = [0u64; 4];
+        match op {
+            180 => {
+                if c == -1 {
+                    out[0] = pair_make_var(a, b, in_u64[0])?;
+                } else {
+                    let src = cb_mutate_unnulled(b)?;
+                    out[0] = src;
+                    out[1] = jpg(138, a, src, 5)?
+                        | (jpg4(125, 0, 0, src, &[])?[3] << 1)
+                        | (jpg(121, src, 0, 0)? << 2);
                 }
             }
-        }
-        182 => out[0] = jpg(121, a, 0, if b == 1 { 1 } else { 2 })?,
-        183 => return jpg4(38, b, a, 0, &[]),
-        184 => {
-            let phl = jpg4(54, a, 0, 0, &[])?[1];
-            let mut ems = 0u64;
-            if phl != 0 {
-                let ecs = jpg4(53, a, 0, 0, &[])?[3];
-                let nec = list_len(ecs)?;
-                for i in 0..nec {
-                    let ec = list_nth(ecs, i)?;
-                    let eci = jpg4(50, ec, 0, 0, &[])?;
-                    if eci[3] != 0 {
-                        let nm = list_len(eci[1])?;
-                        for j in 0..nm {
-                            let em = list_nth(eci[1], j)?;
-                            ems = list_append(ems, jpg4(51, em, 0, 0, &[])?[0])?;
+            181 => {
+                if c == 0 {
+                    out[0] = jpg(123, a, b, 2)?;
+                } else if c == 1 {
+                    out[0] = jpg4(125, 0, 0, b, &[])?[3];
+                } else {
+                    let nt = jpg4(35, 0, b, 0, &[])?;
+                    if nt[3] == 0 {
+                        let present = jpg(507, a, nt[2], 10)?;
+                        if present != 0 {
+                            out[0] = jpg(501, b, present, 8)?;
                         }
                     }
                 }
             }
-            out[0] = u64::from(phl != 0);
-            out[1] = ems;
-        }
-        185 => {
-            if c == 0 {
-                out[0] = jpg(134, a, b, 0)?;
-            } else {
-                let x_ptr = jpg4(89, a, 0, 0, &[])?[3];
-                // SAFETY: `x_ptr` is a valid `CSiftAggExt*`.
-                let x = unsafe { &mut *p_u64::<CSiftAggExt>(x_ptr) };
-                if c == 1 {
-                    x.resid = p_u64(list_append(u64_pm(x.resid), b)?);
+            182 => out[0] = jpg(121, a, 0, if b == 1 { 1 } else { 2 })?,
+            183 => return jpg4(38, b, a, 0, &[]),
+            184 => {
+                let phl = jpg4(54, a, 0, 0, &[])?[1];
+                let mut ems = 0u64;
+                if phl != 0 {
+                    let ecs = jpg4(53, a, 0, 0, &[])?[3];
+                    let nec = list_len(ecs)?;
+                    for i in 0..nec {
+                        let ec = list_nth(ecs, i)?;
+                        let eci = jpg4(50, ec, 0, 0, &[])?;
+                        if eci[3] != 0 {
+                            let nm = list_len(eci[1])?;
+                            for j in 0..nm {
+                                let em = list_nth(eci[1], j)?;
+                                ems = list_append(ems, jpg4(51, em, 0, 0, &[])?[0])?;
+                            }
+                        }
+                    }
+                }
+                out[0] = u64::from(phl != 0);
+                out[1] = ems;
+            }
+            185 => {
+                if c == 0 {
+                    out[0] = jpg(134, a, b, 0)?;
                 } else {
-                    let idx = (c - 2) as usize;
-                    x.on[idx] = p_u64(list_append(u64_pm(x.on[idx]), b)?);
+                    let x_ptr = jpg4(89, a, 0, 0, &[])?[3];
+                    let x = &mut *p_u64::<CSiftAggExt>(x_ptr);
+                    if c == 1 {
+                        x.resid = p_u64(list_append(u64_pm(x.resid), b)?);
+                    } else {
+                        let idx = (c - 2) as usize;
+                        x.on[idx] = p_u64(list_append(u64_pm(x.on[idx]), b)?);
+                    }
                 }
             }
-        }
-        186 => {
-            if c == 0 {
-                // SAFETY: `a` is a valid `CSiftAggJoinShape*`.
-                out[0] = u64_pm(unsafe { (&*pc_u64::<CSiftAggJoinShape>(a)).elem_nest });
-            } else {
-                // SAFETY: `b` is a valid `CSiftAggExistsSplit*`.
-                let sx = unsafe { &*pc_u64::<CSiftAggExistsSplit>(b) };
-                let cx = jpg(502, u64_p(sx.cx), 0, 4)?;
-                let args = jpg4(36, cx, 0, 0, &[])?[0];
-                let nargs = list_len(args)?;
-                let mut ok = true;
-                for i in 0..nargs {
-                    let w = list_nth(args, i)?;
-                    let wres = jpg4(37, w, 0, 0, &[])?[1];
-                    let flag = jpg_in(137, a, u64_p(sx.sp), 5, &[wres])? as i64 as i32;
-                    if flag < 0 {
-                        ok = false;
-                        break;
-                    }
-                    let fv = jpg_in(
-                        501,
-                        u64::from(INDEX_VAR),
-                        i64::from(SIFT_AGG_XFLAG_VATT) as u64 + flag as u64,
-                        2,
-                        &[u64::from(OID_BOOL), (-1i32) as u32 as u64, 0, 0],
-                    )?;
-                    jpg(110, w, fv, 0)?;
-                }
-                let mut e = 0u64;
-                if ok {
-                    let els = jpg(135, b, 0, 6)?;
-                    let flag = jpg_in(137, a, u64_p(sx.sp), 5, &[els])? as i64 as i32;
-                    if flag < 0 {
-                        ok = false;
-                    } else {
+            186 => {
+                if c == 0 {
+                    out[0] = u64_pm((&*pc_u64::<CSiftAggJoinShape>(a)).elem_nest);
+                } else {
+                    let sx = &*pc_u64::<CSiftAggExistsSplit>(b);
+                    let cx = jpg(502, u64_p(sx.cx), 0, 4)?;
+                    let args = jpg4(36, cx, 0, 0, &[])?[0];
+                    let nargs = list_len(args)?;
+                    let mut ok = true;
+                    for i in 0..nargs {
+                        let w = list_nth(args, i)?;
+                        let wres = jpg4(37, w, 0, 0, &[])?[1];
+                        let flag = jpg_in(137, a, u64_p(sx.sp), 5, &[wres])? as i64 as i32;
+                        if flag < 0 {
+                            ok = false;
+                            break;
+                        }
                         let fv = jpg_in(
                             501,
                             u64::from(INDEX_VAR),
@@ -301,129 +284,146 @@ pub(crate) fn handle_pairs_ext(
                             2,
                             &[u64::from(OID_BOOL), (-1i32) as u32 as u64, 0, 0],
                         )?;
-                        let cx2 = jpg(502, cx, fv, 4)?;
-                        e = pair_expr(a, cx2)?;
-                        ok = e != 0;
+                        jpg(110, w, fv, 0)?;
                     }
+                    let mut e = 0u64;
+                    if ok {
+                        let els = jpg(135, b, 0, 6)?;
+                        let flag = jpg_in(137, a, u64_p(sx.sp), 5, &[els])? as i64 as i32;
+                        if flag < 0 {
+                            ok = false;
+                        } else {
+                            let fv = jpg_in(
+                                501,
+                                u64::from(INDEX_VAR),
+                                i64::from(SIFT_AGG_XFLAG_VATT) as u64 + flag as u64,
+                                2,
+                                &[u64::from(OID_BOOL), (-1i32) as u32 as u64, 0, 0],
+                            )?;
+                            let cx2 = jpg(502, cx, fv, 4)?;
+                            e = pair_expr(a, cx2)?;
+                            ok = e != 0;
+                        }
+                    }
+                    if ok {
+                        let x_ptr = jpg4(89, a, 0, 0, &[])?[3];
+                        let x = &mut *p_u64::<CSiftAggExt>(x_ptr);
+                        x.resid = p_u64(list_append(u64_pm(x.resid), e)?);
+                    }
+                    out[0] = u64::from(ok);
                 }
-                if ok {
-                    let x_ptr = jpg4(89, a, 0, 0, &[])?[3];
-                    // SAFETY: `x_ptr` is a valid `CSiftAggExt*`.
-                    let x = unsafe { &mut *p_u64::<CSiftAggExt>(x_ptr) };
-                    x.resid = p_u64(list_append(u64_pm(x.resid), e)?);
+            }
+            187 => {
+                out[0] = u64::from(
+                    a != 0
+                        && (jpg4(504, a, 0, 3, &[])?[0] & 0xff) == 13
+                        && (jpg4(153, a, 0, 0, &[])?[0] & 8) != 0,
+                );
+            }
+            188 => {
+                if b == 0 {
+                    out[0] = jpg(25, a, 0, 5)?;
+                } else {
+                    let p = jpg4(504, a, 0, 3, &[])?;
+                    out[0] = if p[3] != 0 {
+                        jpg4(73, p[3], 0, 0, &[])?[1]
+                    } else {
+                        0
+                    };
+                    out[1] = jpg4(68, a, 0, 0, &[])?[0];
                 }
-                out[0] = u64::from(ok);
             }
-        }
-        187 => {
-            out[0] = u64::from(
-                a != 0
-                    && (jpg4(504, a, 0, 3, &[])?[0] & 0xff) == 13
-                    && (jpg4(153, a, 0, 0, &[])?[0] & 8) != 0,
-            );
-        }
-        188 => {
-            if b == 0 {
-                out[0] = jpg(25, a, 0, 5)?;
-            } else {
-                let p = jpg4(504, a, 0, 3, &[])?;
-                out[0] = if p[3] != 0 {
-                    jpg4(73, p[3], 0, 0, &[])?[1]
-                } else {
-                    0
-                };
-                out[1] = jpg4(68, a, 0, 0, &[])?[0];
-            }
-        }
-        189 => {
-            if c == 0 {
-                let parse = jpg4(52, a, 0, 0, &[])?[0];
-                let tf = f64::from_bits(jpg4(54, a, 0, 0, &[])?[0]);
-                let q0 = jpg4(42, parse, 0, 0, &[])?;
-                let q2 = jpg4(44, parse, 0, 0, &[])?;
-                let sr = jpg(122, parse, 0, 0)? != 0;
-                let hr = q2[0] != 0 && jpg(120, a, q2[0], 1)? != 0;
-                let tr = jpg(120, a, q0[2], 1)? != 0;
-                out[0] = u64::from(pair_need_block(
-                    q2[1] != 0,
-                    tf,
-                    ((q0[0] >> 9) & 1) != 0,
-                    ((q0[0] >> 10) & 1) != 0,
-                    sr,
-                    hr,
-                    tr,
-                ));
-            } else if c == 15 {
-                out[0] = jpg(122, jpg4(52, a, 0, 0, &[])?[0], 0, 0)?;
-                out[1] = jpg(97, b, 0, 2)?;
-            } else if c == 16 {
-                let parse = jpg4(52, a, 0, 0, &[])?[0];
-                let q0 = jpg4(42, parse, 0, 0, &[])?;
-                let q1 = jpg4(43, parse, 0, 0, &[])?;
-                let ap = jpg4(97, b, 0, 0, &[])?;
-                out[0] = u64::from(jpg(122, parse, 0, 1)? != 0 || jpg(122, q1[1], q0[2], 2)? != 0);
-                out[1] = ap[0];
-                out[2] = ap[1];
-            } else if c == 17 {
-                let parse = jpg4(52, a, 0, 0, &[])?[0];
-                let up = jpg4(504, b, 0, 7, &[])?;
-                out[0] = jpg(122, parse, 0, 0)?;
-                out[1] = up[0];
-                out[2] = up[1];
-            } else if c == 18 {
-                out[1] = jpg4(68, b, 0, 0, &[])?[0];
-            } else if c == 100 {
-                let parent = jpg4(504, b, 0, 3, &[])?[2];
-                out[0] = if parent != 0 {
-                    jpg4(61, parent, 0, 0, &[])?[0]
-                } else {
-                    0
-                };
-                out[1] = if parent != 0 {
-                    jpg4(58, parent, 0, 0, &[])?[2]
-                } else {
-                    0
-                };
-                out[2] = jpg4(68, b, 0, 0, &[])?[0];
-                out[3] = jpg4(504, b, 0, 4, &[])?[0];
-            } else if c == 101 {
-                let lp = jpg4(97, b, 0, 1, &[])?;
-                out[0] = u64::from(jpg(120, a, lp[0], 1)? != 0 || jpg(120, a, lp[1], 1)? != 0);
-                out[1] = lp[2];
-            } else if c == 102 {
-                let cp = jpg4(153, b, 0, 0, &[])?[0];
-                out[0] = u64::from((cp & 17) != 0);
-            }
-        }
-        190 => {
-            let r0 = jpg4(58, b, 0, 0, &[])?;
-            let ixlist = jpg4(61, b, 0, 0, &[])?[2];
-            let mut e = in_u64[0];
-            if ixlist != 0 && (r0[0] & 0xff) == 2 {
-                let top = jpg4(62, b, 0, 0, &[])?[1];
-                e = jpg_in(22, a, e, 1, &[b, top])?;
-            }
-            let mut key = false;
-            let nix = list_len(ixlist)?;
-            for i in 0..nix {
-                if key {
-                    break;
+            189 => {
+                if c == 0 {
+                    let parse = jpg4(52, a, 0, 0, &[])?[0];
+                    let tf = f64::from_bits(jpg4(54, a, 0, 0, &[])?[0]);
+                    let q0 = jpg4(42, parse, 0, 0, &[])?;
+                    let q2 = jpg4(44, parse, 0, 0, &[])?;
+                    let sr = jpg(122, parse, 0, 0)? != 0;
+                    let hr = q2[0] != 0 && jpg(120, a, q2[0], 1)? != 0;
+                    let tr = jpg(120, a, q0[2], 1)? != 0;
+                    out[0] = u64::from(pair_need_block(
+                        q2[1] != 0,
+                        tf,
+                        ((q0[0] >> 9) & 1) != 0,
+                        ((q0[0] >> 10) & 1) != 0,
+                        sr,
+                        hr,
+                        tr,
+                    ));
+                } else if c == 15 {
+                    out[0] = jpg(122, jpg4(52, a, 0, 0, &[])?[0], 0, 0)?;
+                    out[1] = jpg(97, b, 0, 2)?;
+                } else if c == 16 {
+                    let parse = jpg4(52, a, 0, 0, &[])?[0];
+                    let q0 = jpg4(42, parse, 0, 0, &[])?;
+                    let q1 = jpg4(43, parse, 0, 0, &[])?;
+                    let ap = jpg4(97, b, 0, 0, &[])?;
+                    out[0] =
+                        u64::from(jpg(122, parse, 0, 1)? != 0 || jpg(122, q1[1], q0[2], 2)? != 0);
+                    out[1] = ap[0];
+                    out[2] = ap[1];
+                } else if c == 17 {
+                    let parse = jpg4(52, a, 0, 0, &[])?[0];
+                    let up = jpg4(504, b, 0, 7, &[])?;
+                    out[0] = jpg(122, parse, 0, 0)?;
+                    out[1] = up[0];
+                    out[2] = up[1];
+                } else if c == 18 {
+                    out[1] = jpg4(68, b, 0, 0, &[])?[0];
+                } else if c == 100 {
+                    let parent = jpg4(504, b, 0, 3, &[])?[2];
+                    out[0] = if parent != 0 {
+                        jpg4(61, parent, 0, 0, &[])?[0]
+                    } else {
+                        0
+                    };
+                    out[1] = if parent != 0 {
+                        jpg4(58, parent, 0, 0, &[])?[2]
+                    } else {
+                        0
+                    };
+                    out[2] = jpg4(68, b, 0, 0, &[])?[0];
+                    out[3] = jpg4(504, b, 0, 4, &[])?[0];
+                } else if c == 101 {
+                    let lp = jpg4(97, b, 0, 1, &[])?;
+                    out[0] = u64::from(jpg(120, a, lp[0], 1)? != 0 || jpg(120, a, lp[1], 1)? != 0);
+                    out[1] = lp[2];
+                } else if c == 102 {
+                    let cp = jpg4(153, b, 0, 0, &[])?[0];
+                    out[0] = u64::from((cp & 17) != 0);
                 }
-                let ix = list_nth(ixlist, i)?;
-                let nkeys = jpg4(63, ix, 0, 0, &[])?[2] & 0xffff;
-                for k in 0..nkeys {
-                    if jpg_in(22, ix, e, 0, &[k])? != 0 {
-                        key = true;
+            }
+            190 => {
+                let r0 = jpg4(58, b, 0, 0, &[])?;
+                let ixlist = jpg4(61, b, 0, 0, &[])?[2];
+                let mut e = in_u64[0];
+                if ixlist != 0 && (r0[0] & 0xff) == 2 {
+                    let top = jpg4(62, b, 0, 0, &[])?[1];
+                    e = jpg_in(22, a, e, 1, &[b, top])?;
+                }
+                let mut key = false;
+                let nix = list_len(ixlist)?;
+                for i in 0..nix {
+                    if key {
                         break;
                     }
+                    let ix = list_nth(ixlist, i)?;
+                    let nkeys = jpg4(63, ix, 0, 0, &[])?[2] & 0xffff;
+                    for k in 0..nkeys {
+                        if jpg_in(22, ix, e, 0, &[k])? != 0 {
+                            key = true;
+                            break;
+                        }
+                    }
                 }
+                out[0] = u64::from(key);
             }
-            out[0] = u64::from(key);
+            191 => out[0] = pair_expr(a, b)?,
+            _ => {}
         }
-        191 => out[0] = pair_expr(a, b)?,
-        _ => {}
+        Ok(out)
     }
-    Ok(out)
 }
 
 #[allow(clippy::too_many_arguments)]

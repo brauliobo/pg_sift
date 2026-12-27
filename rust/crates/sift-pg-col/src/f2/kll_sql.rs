@@ -30,7 +30,7 @@ pub struct CR3KllTarget {
 }
 
 #[inline]
-unsafe fn sift_r3_kll_sql_current_cx() -> *mut HostMemCtx {
+fn sift_r3_kll_sql_current_cx() -> *mut HostMemCtx {
     // SAFETY: delegates to canonical `sift_f2d_current_mcxt`.
     unsafe { crate::host::f2_store::sift_f2d_current_mcxt() }
 }
@@ -84,113 +84,95 @@ pub unsafe fn sift_rs_approx_quantile(
     exact_out: &mut usize,
     mode_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let ps_slice = if np == 0 {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `ps` holds `np` readable f64s.
-        unsafe { slice::from_raw_parts(ps, np as usize) }
-    };
-    for &p in ps_slice {
-        if !(0.0..=1.0).contains(&p) {
-            // SAFETY: raises ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE via PG hook.
-            let st = unsafe { sift_r3_kll_sql_out_of_range(p, &mut eb) };
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
-    }
-    let mut target = CR3KllTarget {
-        heap: INVALID_OID,
-        index: INVALID_OID,
-        colname: col,
-        heap_att: 0,
-        leaf: -1,
-        typid: INVALID_OID,
-    };
-    // SAFETY: resolves relation, ACLs, attribute, and candidate F2/preagg index.
-    unsafe { sift_r3_kll_sql_resolve_target(relid, col, &mut target) }?;
-    if !sift_f2_kll_type_ok(target.typid) {
-        // SAFETY: raises ERRCODE_DATATYPE_MISMATCH via PG hook.
-        let st = unsafe { sift_r3_kll_sql_type_mismatch(col, &mut eb) };
-        return Err(SiftError::from_err_buf(st, &eb));
-    }
-    if np == 0 {
-        *mode_out = 1;
-        return Ok(());
-    }
-
-    if where_sql.is_null() && target.index != INVALID_OID {
-        let mut can = false;
-        // SAFETY: checks IsolationIsSerializable and RLS.
-        unsafe { sift_r3_kll_sql_can_sketch(target.heap, &mut can) }?;
-        if can {
-            let mut sk = core::mem::MaybeUninit::<SiftKll>::zeroed();
-            // SAFETY: initializes KLL sketch in `CurrentMemoryContext`.
-            let cxt = unsafe { sift_r3_kll_sql_current_cx() };
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            if !unsafe { sift_kll_init(sk.as_mut_ptr(), SIFT_KLL_K_DEFAULT, cxt) } {
-                return Err(SiftError::Invariant {
-                    msg: "sift: the default sketch parameter k is out of range".to_owned(),
-                });
-            }
-            // SAFETY: C-ABI POD struct is valid when zero-initialized or initialized by FFI call.
-            let mut sk = unsafe { sk.assume_init() };
-            let mut ok = false;
-            // SAFETY: collects/merges sketches across parts or preagg index.
-            let st = unsafe { sift_r3_kll_sql_index_sketch(&target, &mut sk, &mut ok, &mut eb) };
-            if !st.is_ok() {
-                // SAFETY: frees sketch allocations before returning error.
-                unsafe { sift_kll_free(&mut sk) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let ps_slice = if np == 0 {
+            &[][..]
+        } else {
+            slice::from_raw_parts(ps, np as usize)
+        };
+        for &p in ps_slice {
+            if !(0.0..=1.0).contains(&p) {
+                let st = sift_r3_kll_sql_out_of_range(p, &mut eb);
                 return Err(SiftError::from_err_buf(st, &eb));
             }
-            let empty = ok && sk.n == 0;
-            let answered =
-// SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-ok && (empty || unsafe { sift_kll_quantiles(&sk, ps, np, out_vals) });
-            // SAFETY: always frees sketch allocations.
-            unsafe { sift_kll_free(&mut sk) };
-            if answered {
-                *mode_out = if empty { 0 } else { 1 };
-                return Ok(());
+        }
+        let mut target = CR3KllTarget {
+            heap: INVALID_OID,
+            index: INVALID_OID,
+            colname: col,
+            heap_att: 0,
+            leaf: -1,
+            typid: INVALID_OID,
+        };
+        sift_r3_kll_sql_resolve_target(relid, col, &mut target)?;
+        if !sift_f2_kll_type_ok(target.typid) {
+            let st = sift_r3_kll_sql_type_mismatch(col, &mut eb);
+            return Err(SiftError::from_err_buf(st, &eb));
+        }
+        if np == 0 {
+            *mode_out = 1;
+            return Ok(());
+        }
+
+        if where_sql.is_null() && target.index != INVALID_OID {
+            let mut can = false;
+            sift_r3_kll_sql_can_sketch(target.heap, &mut can)?;
+            if can {
+                let mut sk = core::mem::MaybeUninit::<SiftKll>::zeroed();
+                let cxt = sift_r3_kll_sql_current_cx();
+                if !sift_kll_init(sk.as_mut_ptr(), SIFT_KLL_K_DEFAULT, cxt) {
+                    return Err(SiftError::Invariant {
+                        msg: "sift: the default sketch parameter k is out of range".to_owned(),
+                    });
+                }
+                let mut sk = sk.assume_init();
+                let mut ok = false;
+                let st = sift_r3_kll_sql_index_sketch(&target, &mut sk, &mut ok, &mut eb);
+                if !st.is_ok() {
+                    sift_kll_free(&mut sk);
+                    return Err(SiftError::from_err_buf(st, &eb));
+                }
+                let empty = ok && sk.n == 0;
+                let answered = ok && (empty || sift_kll_quantiles(&sk, ps, np, out_vals));
+                sift_kll_free(&mut sk);
+                if answered {
+                    *mode_out = if empty { 0 } else { 1 };
+                    return Ok(());
+                }
             }
         }
-    }
 
-    // Exact fallback via SPI `percentile_disc`
-    let mut qcol = ptr::null();
-    // SAFETY: quotes column identifier via PG `quote_identifier`.
-    unsafe { sift_r3_kll_sql_quote_ident(target.colname, &mut qcol) }?;
-    // SAFETY: `qcol` is a NUL-terminated C string.
-    let qcol_s = unsafe { CStr::from_ptr(qcol) }.to_string_lossy();
+        // Exact fallback via SPI `percentile_disc`
+        let mut qcol = ptr::null();
+        sift_r3_kll_sql_quote_ident(target.colname, &mut qcol)?;
+        let qcol_s = CStr::from_ptr(qcol).to_string_lossy();
 
-    let mut qrel = ptr::null_mut();
-    // SAFETY: checks heap existence and builds qualified table name.
-    unsafe { sift_r3_kll_sql_heap_qualname(target.heap, &mut qrel) }?;
-    // SAFETY: `qrel` is a palloc'd NUL-terminated C string.
-    let qrel_s = unsafe { CStr::from_ptr(qrel).to_string_lossy().into_owned() };
-    // SAFETY: frees `qrel`.
-    unsafe { sift_host_free(qrel) };
+        let mut qrel = ptr::null_mut();
+        sift_r3_kll_sql_heap_qualname(target.heap, &mut qrel)?;
+        let qrel_s = CStr::from_ptr(qrel).to_string_lossy().into_owned();
+        sift_host_free(qrel);
 
-    let where_s = if where_sql.is_null() {
-        "true".to_owned()
-    } else {
-        // SAFETY: `where_sql` is a NUL-terminated C string.
-        unsafe { CStr::from_ptr(where_sql).to_string_lossy().into_owned() }
-    };
-    let (expr, finite) = value_expr(target.typid, &qcol_s);
-    let query = format!(
-        "SELECT pg_catalog.percentile_disc($1) WITHIN GROUP (ORDER BY v) FROM (SELECT {expr} AS v FROM {qrel_s} WHERE ({where_s}){finite}) s WHERE v < 'Infinity'::float8 AND v > '-Infinity'::float8\0"
-    );
-    let mut found = false;
-    // SAFETY: executes read-only SPI query and transfers result Datum.
-    unsafe {
+        let where_s = if where_sql.is_null() {
+            "true".to_owned()
+        } else {
+            CStr::from_ptr(where_sql).to_string_lossy().into_owned()
+        };
+        let (expr, finite) = value_expr(target.typid, &qcol_s);
+        let query = format!(
+            "SELECT pg_catalog.percentile_disc($1) WITHIN GROUP (ORDER BY v) FROM (SELECT {expr} AS v FROM {qrel_s} WHERE ({where_s}){finite}) s WHERE v < 'Infinity'::float8 AND v > '-Infinity'::float8\0"
+        );
+        let mut found = false;
+
         sift_r3_kll_sql_exec_exact(
             query.as_ptr().cast(),
             scalar,
             ps_datum,
             exact_out,
             &mut found,
-        )
-    }?;
-    *mode_out = if found { 2 } else { 0 };
-    Ok(())
+        )?;
+        *mode_out = if found { 2 } else { 0 };
+        Ok(())
+    }
 }

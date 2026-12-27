@@ -95,26 +95,26 @@ pub unsafe extern "C" fn sift_f2_scan_bridge_part_skip(
     has_col_delta: bool,
     d: *const CSiftPartDesc,
 ) -> bool {
-    if s.is_null() || d.is_null() {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || d.is_null() {
+            return false;
+        }
+        let Some(bv) = CF2ScanBridgeView::load(s) else {
+            return Default::default();
+        };
+        if bv.bridge.is_null() {
+            return false;
+        }
+        let dr = &*d;
+        if !sift_f2_bridge_part_excluded(bv.bridge, dr.tid_min, dr.tid_max, has_col_delta) {
+            return false;
+        }
+        if !bv.bridge_parts_skipped.is_null() {
+            *bv.bridge_parts_skipped += 1;
+        }
+        true
     }
-    let Some(bv) = CF2ScanBridgeView::load(s) else {
-        return Default::default();
-    };
-    if bv.bridge.is_null() {
-        return false;
-    }
-    // SAFETY: `d` is valid.
-    let dr = unsafe { &*d };
-    // SAFETY: checks bridge exclusion.
-    if !unsafe { sift_f2_bridge_part_excluded(bv.bridge, dr.tid_min, dr.tid_max, has_col_delta) } {
-        return false;
-    }
-    if !bv.bridge_parts_skipped.is_null() {
-        // SAFETY: increments counter.
-        unsafe { *bv.bridge_parts_skipped += 1 };
-    }
-    true
 }
 
 /// Checks whether the scan's TID bridge excludes granule `g` (`sift_f2_scan_bridge_granule_miss`).
@@ -226,49 +226,40 @@ pub unsafe extern "C" fn sift_f2_scan_bridge_probe(
     any_dead_out: *mut bool,
     dv_done_out: *mut bool,
 ) -> c_int {
-    if !tids_out.is_null() {
-        // SAFETY: `tids_out` is valid.
-        unsafe { *tids_out = ptr::null_mut() };
-    }
-    if !any_dead_out.is_null() {
-        // SAFETY: `any_dead_out` is valid.
-        unsafe { *any_dead_out = false };
-    }
-    if !dv_done_out.is_null() {
-        // SAFETY: `dv_done_out` is valid.
-        unsafe { *dv_done_out = false };
-    }
-    let Some(bv) = CF2ScanBridgeView::load(s) else {
-        return Default::default();
-    };
-    // SAFETY: non-throwing accessor.
-    let n = unsafe { sift_f2e_pg_lg_nrows(lg) };
-    if bv.bridge.is_null() {
-        if bv.preloaded.is_null() {
-            // SAFETY: updates scan granule counters.
-            unsafe { sift_f2e_pg_f2scan_note_bridge_probe(s, 0, n, true) };
-        }
-        return n;
-    }
-
-    let nalloc = n.max(1) as usize;
-    // SAFETY: allocates `tids` in `CurrentMemoryContext`.
-    let tids = unsafe { host_alloc_in(ptr::null_mut(), nalloc * size_of::<u64>(), 8, false) }
-        .cast::<u64>();
-    if tids.is_null() {
-        return 0;
-    }
-    let mut dead_local = [0u64; SIFT_DV_MASK_WORDS];
-    let dead = if dead_out.is_null() {
-        dead_local.as_mut_ptr()
-    } else {
-        dead_out
-    };
-    let mut loaded_n = n;
-    let mut bytes_comp = 0u64;
-    let mut any_dead = false;
-    // SAFETY: PG_TRY-guarded C hook loads `_tid` chunk, decodes TIDs, remaps col_delta, and builds DV mask.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if !tids_out.is_null() {
+            *tids_out = ptr::null_mut();
+        }
+        sift_pg_base::guard::write_opt(any_dead_out, false);
+        sift_pg_base::guard::write_opt(dv_done_out, false);
+        let Some(bv) = CF2ScanBridgeView::load(s) else {
+            return Default::default();
+        };
+        let n = sift_f2e_pg_lg_nrows(lg);
+        if bv.bridge.is_null() {
+            if bv.preloaded.is_null() {
+                sift_f2e_pg_f2scan_note_bridge_probe(s, 0, n, true);
+            }
+            return n;
+        }
+
+        let nalloc = n.max(1) as usize;
+        let tids =
+            host_alloc_in(ptr::null_mut(), nalloc * size_of::<u64>(), 8, false).cast::<u64>();
+        if tids.is_null() {
+            return 0;
+        }
+        let mut dead_local = [0u64; SIFT_DV_MASK_WORDS];
+        let dead = if dead_out.is_null() {
+            dead_local.as_mut_ptr()
+        } else {
+            dead_out
+        };
+        let mut loaded_n = n;
+        let mut bytes_comp = 0u64;
+        let mut any_dead = false;
+
         sift_f2e_pg_bridge_load_tids(
             rel,
             cd_map,
@@ -284,28 +275,18 @@ pub unsafe extern "C" fn sift_f2_scan_bridge_probe(
             &mut any_dead,
             SiftErrBuf::uninit_header().as_mut_ptr(),
         );
-    }
-    if !any_dead_out.is_null() {
-        // SAFETY: `any_dead_out` is valid.
-        unsafe { *any_dead_out = any_dead };
-    }
-    if !dv_done_out.is_null() {
-        // SAFETY: `dv_done_out` is valid.
-        unsafe { *dv_done_out = true };
-    }
-    // SAFETY: allocates `bscores` in `CurrentMemoryContext`.
-    let bscores = unsafe { host_alloc_in(ptr::null_mut(), nalloc * size_of::<f32>(), 4, false) }
-        .cast::<f32>();
-    // SAFETY: stores `bscores` on `s`.
-    unsafe { sift_f2e_pg_f2scan_set_bscores(s, bscores) };
-    let cb = if pend_hit {
-        Some(pend_dead_cb as _)
-    } else {
-        None
-    };
-    // SAFETY: probes TIDs against bridge.
-    let kept = unsafe {
-        sift_f2_bridge_probe_rows(
+
+        sift_pg_base::guard::write_opt(any_dead_out, any_dead);
+        sift_pg_base::guard::write_opt(dv_done_out, true);
+        let bscores =
+            host_alloc_in(ptr::null_mut(), nalloc * size_of::<f32>(), 4, false).cast::<f32>();
+        sift_f2e_pg_f2scan_set_bscores(s, bscores);
+        let cb = if pend_hit {
+            Some(pend_dead_cb as _)
+        } else {
+            None
+        };
+        let kept = sift_f2_bridge_probe_rows(
             bv.bridge,
             tids,
             loaded_n,
@@ -314,22 +295,18 @@ pub unsafe extern "C" fn sift_f2_scan_bridge_probe(
             px.cast_mut().cast(),
             active,
             bscores,
-        )
-    };
-    // SAFETY: updates scan granule counters.
-    unsafe { sift_f2e_pg_f2scan_note_bridge_probe(s, bytes_comp, kept, false) };
-    if kept == 0 && !bv.bridge_skipped.is_null() {
-        // SAFETY: increments counter.
-        unsafe { *bv.bridge_skipped += 1 };
+        );
+        sift_f2e_pg_f2scan_note_bridge_probe(s, bytes_comp, kept, false);
+        if kept == 0 && !bv.bridge_skipped.is_null() {
+            *bv.bridge_skipped += 1;
+        }
+        if kept > 0 && !tids_out.is_null() {
+            *tids_out = tids;
+        } else {
+            host_free_ptr(tids);
+        }
+        kept
     }
-    if kept > 0 && !tids_out.is_null() {
-        // SAFETY: `tids_out` is valid.
-        unsafe { *tids_out = tids };
-    } else {
-        // SAFETY: frees temporary `tids`.
-        unsafe { host_free_ptr(tids) };
-    }
-    kept
 }
 
 /// Probes slab TIDs against `s->bridge` (`sift_f2_scan_slab_bridge`).
@@ -341,26 +318,25 @@ pub unsafe extern "C" fn sift_f2_scan_slab_bridge(
     tids: *const u64,
     n: c_int,
 ) -> *mut u64 {
-    if s.is_null() {
-        return ptr::null_mut();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() {
+            return ptr::null_mut();
+        }
+        let Some(bv) = CF2ScanBridgeView::load(s) else {
+            return Default::default();
+        };
+        if bv.bridge.is_null() {
+            return ptr::null_mut();
+        }
+        let mwords = ((n.max(0) as usize).div_ceil(64)) + 1;
+        let mask = host_alloc_in(bv.cx, mwords * size_of::<u64>(), 8, false).cast::<u64>();
+        let bscores =
+            host_alloc_in(bv.cx, (n.max(1) as usize) * size_of::<f32>(), 4, false).cast::<f32>();
+        sift_f2e_pg_f2scan_set_bscores(s, bscores);
+        let _ = sift_f2_bridge_slab_rows(bv.bridge, tids, n, mask, bscores);
+        mask
     }
-    let Some(bv) = CF2ScanBridgeView::load(s) else {
-        return Default::default();
-    };
-    if bv.bridge.is_null() {
-        return ptr::null_mut();
-    }
-    let mwords = ((n.max(0) as usize).div_ceil(64)) + 1;
-    // SAFETY: allocates in `bv.cx`.
-    let mask = unsafe { host_alloc_in(bv.cx, mwords * size_of::<u64>(), 8, false) }.cast::<u64>();
-    // SAFETY: allocates in `bv.cx`.
-    let bscores = unsafe { host_alloc_in(bv.cx, (n.max(1) as usize) * size_of::<f32>(), 4, false) }
-        .cast::<f32>();
-    // SAFETY: stores `bscores` on `s`.
-    unsafe { sift_f2e_pg_f2scan_set_bscores(s, bscores) };
-    // SAFETY: probes slab rows against bridge.
-    let _ = unsafe { sift_f2_bridge_slab_rows(bv.bridge, tids, n, mask, bscores) };
-    mask
 }
 
 /// Appends hybrid ext predicates after `s->preds[0..kept]` (`sift_f2_scan_append_ext`).

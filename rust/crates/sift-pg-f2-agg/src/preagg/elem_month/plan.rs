@@ -51,56 +51,56 @@ pub unsafe fn sift_agg_preagg_date_span_to_dim(
     lo_out: &mut i64,
     hi_out: &mut i64,
 ) -> bool {
-    let kind = kind as u8;
-    if kind == SIFT_PDIM_INT64 {
-        *lo_out = dlo;
-        *hi_out = dhi;
-        return true;
-    }
-    if trunc_is_date(kind) {
-        if kind == SIFT_PDIM_DATE_DAY {
-            let (Some(tlo), Some(thi)) =
-                (calendar_date_timestamp(dlo), calendar_date_timestamp(dhi))
-            else {
-                return false;
-            };
-            *lo_out = tlo;
-            *hi_out = thi;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let kind = kind as u8;
+        if kind == SIFT_PDIM_INT64 {
+            *lo_out = dlo;
+            *hi_out = dhi;
             return true;
         }
-        if kind == SIFT_PDIM_DATE_MONTH
-            && dlo >= SIFT_PAG_MONTH_DAY_MIN
-            && dhi <= SIFT_PAG_MONTH_DAY_MAX
-        {
-            let mut ok1 = false;
-            let mut ok2 = false;
-            // SAFETY: calls `sift_agg_preagg_month_start_date`.
-            let mlo =
-                unsafe { sift_agg_preagg_month_start_date(pag_date_month(dlo as i32), &mut ok1) };
-            // SAFETY: calls `sift_agg_preagg_month_start_date`.
-            let mhi =
-                unsafe { sift_agg_preagg_month_start_date(pag_date_month(dhi as i32), &mut ok2) };
-            if !ok1 || !ok2 {
-                return false;
+        if trunc_is_date(kind) {
+            if kind == SIFT_PDIM_DATE_DAY {
+                let (Some(tlo), Some(thi)) =
+                    (calendar_date_timestamp(dlo), calendar_date_timestamp(dhi))
+                else {
+                    return false;
+                };
+                *lo_out = tlo;
+                *hi_out = thi;
+                return true;
             }
-            let (Some(tlo), Some(thi)) = (
-                calendar_date_timestamp(i64::from(mlo)),
-                calendar_date_timestamp(i64::from(mhi)),
-            ) else {
-                return false;
-            };
-            *lo_out = tlo;
-            *hi_out = thi;
+            if kind == SIFT_PDIM_DATE_MONTH
+                && dlo >= SIFT_PAG_MONTH_DAY_MIN
+                && dhi <= SIFT_PAG_MONTH_DAY_MAX
+            {
+                let mut ok1 = false;
+                let mut ok2 = false;
+                let mlo = sift_agg_preagg_month_start_date(pag_date_month(dlo as i32), &mut ok1);
+                let mhi = sift_agg_preagg_month_start_date(pag_date_month(dhi as i32), &mut ok2);
+                if !ok1 || !ok2 {
+                    return false;
+                }
+                let (Some(tlo), Some(thi)) = (
+                    calendar_date_timestamp(i64::from(mlo)),
+                    calendar_date_timestamp(i64::from(mhi)),
+                ) else {
+                    return false;
+                };
+                *lo_out = tlo;
+                *hi_out = thi;
+                return true;
+            }
+            return false;
+        }
+        if kind == SIFT_PDIM_MONTH && dlo >= SIFT_PAG_MONTH_DAY_MIN && dhi <= SIFT_PAG_MONTH_DAY_MAX
+        {
+            *lo_out = i64::from(pag_date_month(dlo as i32));
+            *hi_out = i64::from(pag_date_month(dhi as i32));
             return true;
         }
-        return false;
+        false
     }
-    if kind == SIFT_PDIM_MONTH && dlo >= SIFT_PAG_MONTH_DAY_MIN && dhi <= SIFT_PAG_MONTH_DAY_MAX {
-        *lo_out = i64::from(pag_date_month(dlo as i32));
-        *hi_out = i64::from(pag_date_month(dhi as i32));
-        return true;
-    }
-    false
 }
 
 /// Plans interior full months of a granule that can be answered directly from a month-grain cube
@@ -129,7 +129,7 @@ pub unsafe extern "C" fn sift_agg_preagg_partial_months(
     match_cap: *mut u32,
     out: *mut CSiftPreaggMonthPlan,
 ) -> bool {
-    // SAFETY: `out` is valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out = CSiftPreaggMonthPlan {
             partial: false,
@@ -139,186 +139,169 @@ pub unsafe extern "C" fn sift_agg_preagg_partial_months(
             nmonths: 0,
             months: ptr::null_mut(),
         };
-    }
-    let dleaf = if date_leaf >= 0 {
-        date_leaf
-    } else {
-        range_leaf
-    };
-    if o.is_null() || cd.is_null() || dleaf < 0 || month_dim < 0 {
-        return false;
-    }
-    // SAFETY: `o` and `cd` are non-null.
-    // SAFETY: `cd` is non-null.
-    let (or, cdr) = unsafe { (&*o, &*cd) };
-    // SAFETY: `dleaf >= 0` within `or.phys`.
-    let phys = unsafe { or.offer_leaf(dleaf) };
-    if phys < 0
-        || !is_month_dim(cdr.dim_kind[month_dim as usize])
-        || c_int::from(cdr.dim_leaf[month_dim as usize]) != phys
-    {
-        return false;
-    }
-    if !rdim.is_null() && range_leaf >= 0 && range_leaf != dleaf {
-        return false;
-    }
-    // SAFETY: `or.schema` is valid and `dleaf` is in bounds.
-    let def = unsafe { &*(*or.schema).cols.add(dleaf as usize) };
-    if def.lanes > 1
-        || def.parent >= 0
-        || def.lane != 0
-        || def.store != SIFT_COLS_INT
-        || def.col_type != SIFT_COLT_DATE
-    {
-        return false;
-    }
-    // SAFETY: `def` is valid.
-    if unsafe { def_has_kinds(def) } {
-        return false;
-    }
-    let mut part_z = SiftZone::default();
-    let mut z = ptr::null();
-    let mut empty = false;
-    // SAFETY: calls `sift_agg_preagg_load_range_zone`.
-    if !unsafe {
-        sift_agg_preagg_load_range_zone(o, pcx, phys, pb.cast(), &mut part_z, &mut z, &mut empty)
-    } || empty
-        || z.is_null()
-    {
-        return false;
-    }
-    // SAFETY: `z` is non-null.
-    let zr = unsafe { &*z };
-    if !zone_has_int_range(zr) {
-        return false;
-    }
-    let zmin = zr.min_bits as i64;
-    let zmax = zr.max_bits as i64;
-    if zmin < SIFT_PAG_MONTH_DAY_MIN || zmax > SIFT_PAG_MONTH_DAY_MAX {
-        return false;
-    }
-    let z_mlo = pag_date_month(zmin as i32);
-    let z_mhi = pag_date_month(zmax as i32);
-    if i64::from(z_mhi) - i64::from(z_mlo) > 4096 {
-        return false;
-    }
-    let rdim_nrng = if rdim.is_null() {
-        0
-    } else {
-        // SAFETY: non-throwing C accessor.
-        unsafe { crate::abi_readers::rdim_nrng(rdim) }
-    };
-    if !rdim.is_null()
-        && !match_rows.is_null()
-        && !match_cap.is_null()
-        // SAFETY: ensures `match_rows` holds at least `rdim_nrng` entries in `pcx`.
-        && !unsafe { crate::common::ensure_u32_buf(pcx, match_rows, match_cap, rdim_nrng) }
-    {
-        return false;
-    }
 
-    // SAFETY: non-throwing C accessors.
-    let pred_class = unsafe { sift_f2e_pg_pbind_pred_class(pb) };
-    // SAFETY: non-throwing C accessor.
-    let active_vq = unsafe { sift_f2e_pg_eb_vqual_active(eb) };
-
-    let mut months: *mut i32 = ptr::null_mut();
-    let mut nmonths = 0i32;
-
-    for m in z_mlo..=z_mhi {
-        let m_lo = i64::from(pag_month_first_day(m));
-        let m_hi = i64::from(pag_month_first_day(m + 1)) - 1;
-        let mut m_empty = false;
-        let mut boundary = false;
-
-        for k in 0..npred.max(0) as usize {
-            let cls = if pred_class.is_null() {
-                SIFT_PPRED_UNRESOLVED
-            } else {
-                // SAFETY: `k < npred`.
-                unsafe { *pred_class.add(k) }
-            };
-            let has_pdim = if pred_dim.is_null() {
-                false
-            } else {
-                // SAFETY: `k < npred` within `pred_dim`.
-                unsafe { *pred_dim.add(k) >= 0 }
-            };
-            if cls != SIFT_PPRED_UNRESOLVED || has_pdim {
-                continue;
-            }
-            // SAFETY: `k < npred` within `preds`.
-            let v = unsafe { sift_agg_preagg_month_pred_verdict(preds.add(k), m) };
-            if v == ZoneVerdict::ZNone {
-                m_empty = true;
-                break;
-            }
-            if v != ZoneVerdict::ZAll {
-                boundary = true;
-            }
+        let dleaf = if date_leaf >= 0 {
+            date_leaf
+        } else {
+            range_leaf
+        };
+        if o.is_null() || cd.is_null() || dleaf < 0 || month_dim < 0 {
+            return false;
         }
-        if m_empty {
-            continue;
+        let (or, cdr) = (&*o, &*cd);
+        let phys = or.offer_leaf(dleaf);
+        if phys < 0
+            || !is_month_dim(cdr.dim_kind[month_dim as usize])
+            || c_int::from(cdr.dim_leaf[month_dim as usize]) != phys
+        {
+            return false;
         }
-        if !rdim.is_null() {
-            let mut nm = 0u32;
-            // SAFETY: `match_rows` was grown to hold at least `rdim_nrng` entries.
-            let mrows = unsafe { *match_rows };
-            // SAFETY: matches month `[m_lo, m_hi]` against `rdim`.
-            let straddle =
-                unsafe { match_range_span_month(rdim, rdim_nrng, m_lo, m_hi, mrows, &mut nm) };
-            if straddle {
-                boundary = true;
-            } else if nm == 0 {
-                continue;
-            } else if nm > 1 && distinct_pay {
-                // SAFETY: `mrows` holds `nm` entries.
-                if !unsafe { sift_agg_preagg_range_rows_distinct_ok(rdim, rpay, nkeys, mrows, nm) }
-                {
+        if !rdim.is_null() && range_leaf >= 0 && range_leaf != dleaf {
+            return false;
+        }
+        let def = &*(*or.schema).cols.add(dleaf as usize);
+        if def.lanes > 1
+            || def.parent >= 0
+            || def.lane != 0
+            || def.store != SIFT_COLS_INT
+            || def.col_type != SIFT_COLT_DATE
+        {
+            return false;
+        }
+        if def_has_kinds(def) {
+            return false;
+        }
+        let mut part_z = SiftZone::default();
+        let mut z = ptr::null();
+        let mut empty = false;
+        if !sift_agg_preagg_load_range_zone(
+            o,
+            pcx,
+            phys,
+            pb.cast(),
+            &mut part_z,
+            &mut z,
+            &mut empty,
+        ) || empty
+            || z.is_null()
+        {
+            return false;
+        }
+        let zr = &*z;
+        if !zone_has_int_range(zr) {
+            return false;
+        }
+        let zmin = zr.min_bits as i64;
+        let zmax = zr.max_bits as i64;
+        if zmin < SIFT_PAG_MONTH_DAY_MIN || zmax > SIFT_PAG_MONTH_DAY_MAX {
+            return false;
+        }
+        let z_mlo = pag_date_month(zmin as i32);
+        let z_mhi = pag_date_month(zmax as i32);
+        if i64::from(z_mhi) - i64::from(z_mlo) > 4096 {
+            return false;
+        }
+        let rdim_nrng = if rdim.is_null() {
+            0
+        } else {
+            crate::abi_readers::rdim_nrng(rdim)
+        };
+        if !rdim.is_null()
+            && !match_rows.is_null()
+            && !match_cap.is_null()
+            && !crate::common::ensure_u32_buf(pcx, match_rows, match_cap, rdim_nrng)
+        {
+            return false;
+        }
+
+        let pred_class = sift_f2e_pg_pbind_pred_class(pb);
+        let active_vq = sift_f2e_pg_eb_vqual_active(eb);
+
+        let mut months: *mut i32 = ptr::null_mut();
+        let mut nmonths = 0i32;
+
+        for m in z_mlo..=z_mhi {
+            let m_lo = i64::from(pag_month_first_day(m));
+            let m_hi = i64::from(pag_month_first_day(m + 1)) - 1;
+            let mut m_empty = false;
+            let mut boundary = false;
+
+            for k in 0..npred.max(0) as usize {
+                let cls = if pred_class.is_null() {
+                    SIFT_PPRED_UNRESOLVED
+                } else {
+                    *pred_class.add(k)
+                };
+                let has_pdim = if pred_dim.is_null() {
+                    false
+                } else {
+                    *pred_dim.add(k) >= 0
+                };
+                if cls != SIFT_PPRED_UNRESOLVED || has_pdim {
+                    continue;
+                }
+                let v = sift_agg_preagg_month_pred_verdict(preds.add(k), m);
+                if v == ZoneVerdict::ZNone {
+                    m_empty = true;
+                    break;
+                }
+                if v != ZoneVerdict::ZAll {
                     boundary = true;
                 }
             }
-        }
-        if !boundary && !active_vq.is_null() {
-            // SAFETY: `active_vq` is a non-null `SiftPreaggVqual`.
-            let vv = unsafe { sift_agg_preagg_vqual_month(active_vq, m) };
-            if vv == ZoneVerdict::ZNone {
+            if m_empty {
                 continue;
             }
-            if vv != ZoneVerdict::ZAll {
-                boundary = true;
+            if !rdim.is_null() {
+                let mut nm = 0u32;
+                let mrows = *match_rows;
+                let straddle = match_range_span_month(rdim, rdim_nrng, m_lo, m_hi, mrows, &mut nm);
+                if straddle {
+                    boundary = true;
+                } else if nm == 0 {
+                    continue;
+                } else if nm > 1 && distinct_pay {
+                    if !sift_agg_preagg_range_rows_distinct_ok(rdim, rpay, nkeys, mrows, nm) {
+                        boundary = true;
+                    }
+                }
             }
-        }
-        if boundary {
-            // SAFETY: `out` is valid.
-            unsafe { (*out).any_boundary = true };
-            continue;
-        }
-        if months.is_null() {
-            let cap = ((z_mhi - z_mlo + 1) as usize) * size_of::<i32>();
-            // SAFETY: allocates month array in `pcx`.
-            months = unsafe { host_alloc_in(pcx, cap, 4, false) }.cast::<i32>();
+            if !boundary && !active_vq.is_null() {
+                let vv = sift_agg_preagg_vqual_month(active_vq, m);
+                if vv == ZoneVerdict::ZNone {
+                    continue;
+                }
+                if vv != ZoneVerdict::ZAll {
+                    boundary = true;
+                }
+            }
+            if boundary {
+                (*out).any_boundary = true;
+                continue;
+            }
             if months.is_null() {
-                return false;
+                let cap = ((z_mhi - z_mlo + 1) as usize) * size_of::<i32>();
+                months = host_alloc_in(pcx, cap, 4, false).cast::<i32>();
+                if months.is_null() {
+                    return false;
+                }
             }
+            *months.add(nmonths as usize) = m;
+            nmonths += 1;
         }
-        // SAFETY: `nmonths <= z_mhi - z_mlo`.
-        unsafe { *months.add(nmonths as usize) = m };
-        nmonths += 1;
-    }
 
-    if nmonths == 0 {
-        return false;
-    }
-    // SAFETY: `out` is valid.
-    unsafe {
+        if nmonths == 0 {
+            return false;
+        }
+
         (*out).partial = true;
         (*out).month_dim = month_dim;
         (*out).date_leaf = dleaf;
         (*out).nmonths = nmonths;
         (*out).months = months;
+
+        true
     }
-    true
 }
 
 const TZ_TRUNC_CACHE_LEN: usize = 64;
@@ -351,7 +334,7 @@ thread_local! {
 }
 
 #[inline(never)]
-unsafe fn cal_start_date_slow(tz: usize, slot: usize, d0: i32, stride: i64) -> bool {
+fn cal_start_date_slow(tz: usize, slot: usize, d0: i32, stride: i64) -> bool {
     let d1 = if stride == SIFT_DATEBIN_WEEK {
         d0 + 6
     } else if stride == SIFT_DATEBIN_MONTH {
@@ -380,7 +363,7 @@ unsafe fn cal_start_date_slow(tz: usize, slot: usize, d0: i32, stride: i64) -> b
 /// # Safety
 /// Must be called on a PostgreSQL backend thread where `session_timezone` is readable.
 #[inline(always)]
-pub(crate) unsafe fn cal_start_date_inner(d0: i32, stride: i64) -> Option<i32> {
+pub(crate) fn cal_start_date_inner(d0: i32, stride: i64) -> Option<i32> {
     // SAFETY: `session_timezone` is a PostgreSQL global pointer readable on the backend thread.
     let tz = unsafe { ptr::read_volatile(&raw const session_timezone) } as usize;
     let slot = (((d0 as u32).wrapping_mul(0x9E37_79B1)) ^ (stride as u32)) as usize
@@ -394,8 +377,7 @@ pub(crate) unsafe fn cal_start_date_inner(d0: i32, stride: i64) -> Option<i32> {
             return ok.then_some(d0);
         }
     }
-    // SAFETY: caller upholds backend thread contract.
-    unsafe { cal_start_date_slow(tz, slot, d0, stride) }.then_some(d0)
+    cal_start_date_slow(tz, slot, d0, stride).then_some(d0)
 }
 
 /// Validates calendar start date `d0` under `stride` and session timezone
@@ -408,17 +390,17 @@ pub unsafe extern "C" fn sift_agg_preagg_cal_start_date(
     stride: i64,
     ok: *mut bool,
 ) -> i32 {
-    // SAFETY: calls `cal_start_date_inner` and writes caller-owned `ok`.
-    match unsafe { cal_start_date_inner(d0, stride) } {
-        Some(v) => {
-            // SAFETY: `ok` is valid.
-            unsafe { *ok = true };
-            v
-        }
-        None => {
-            // SAFETY: `ok` is valid.
-            unsafe { *ok = false };
-            0
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match cal_start_date_inner(d0, stride) {
+            Some(v) => {
+                *ok = true;
+                v
+            }
+            None => {
+                *ok = false;
+                0
+            }
         }
     }
 }
@@ -429,18 +411,18 @@ pub unsafe extern "C" fn sift_agg_preagg_cal_start_date(
 /// # Safety
 /// `ok` must be a valid writable pointer.
 pub unsafe extern "C" fn sift_agg_preagg_month_start_date(month_id: i32, ok: *mut bool) -> i32 {
-    let d0 = pag_month_first_day(month_id);
-    // SAFETY: forwards to `cal_start_date_inner` and writes caller-owned `ok`.
-    match unsafe { cal_start_date_inner(d0, SIFT_DATEBIN_MONTH) } {
-        Some(v) => {
-            // SAFETY: `ok` is valid.
-            unsafe { *ok = true };
-            v
-        }
-        None => {
-            // SAFETY: `ok` is valid.
-            unsafe { *ok = false };
-            0
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let d0 = pag_month_first_day(month_id);
+        match cal_start_date_inner(d0, SIFT_DATEBIN_MONTH) {
+            Some(v) => {
+                *ok = true;
+                v
+            }
+            None => {
+                *ok = false;
+                0
+            }
         }
     }
 }
@@ -469,21 +451,20 @@ unsafe fn range_gather(
     v: &mut CSiftVec,
     pos: usize,
 ) -> bool {
-    let mut nn = [0u64; VEC_WORDS];
-    if v.r#type == SVEC_STRVIEW {
-        let mut sv = CSiftStrView::empty();
-        // SAFETY: gathers 1 string payload value into `sv`.
-        unsafe { sift_star_gather_str(dim.cast(), pay, &dr, 1, &mut sv, nn.as_mut_ptr()) };
-        // SAFETY: `pos < VEC_LEN` within `v.data`.
-        unsafe { *v.data.cast::<CSiftStrView>().add(pos) = sv };
-    } else {
-        let mut val = 0u64;
-        // SAFETY: gathers 1 scalar payload value into `val`.
-        unsafe { sift_star_gather_bits(dim.cast(), pay, &dr, 1, &mut val, nn.as_mut_ptr()) };
-        // SAFETY: `pos < VEC_LEN` within `v.data`.
-        unsafe { *v.data.cast::<u64>().add(pos) = val };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut nn = [0u64; VEC_WORDS];
+        if v.r#type == SVEC_STRVIEW {
+            let mut sv = CSiftStrView::empty();
+            sift_star_gather_str(dim.cast(), pay, &dr, 1, &mut sv, nn.as_mut_ptr());
+            *v.data.cast::<CSiftStrView>().add(pos) = sv;
+        } else {
+            let mut val = 0u64;
+            sift_star_gather_bits(dim.cast(), pay, &dr, 1, &mut val, nn.as_mut_ptr());
+            *v.data.cast::<u64>().add(pos) = val;
+        }
+        (nn[0] & 1) != 0
     }
-    (nn[0] & 1) != 0
 }
 
 /// Broadcasts period `row`'s payload columns across all `VEC_LEN` lanes of `rvec`
@@ -499,33 +480,29 @@ pub(crate) unsafe fn sift_agg_preagg_range_set_period(
     rvec: *mut CSiftVec,
     rvalid: *mut *mut u64,
 ) {
-    for (i, &pay) in unsafe { sift_pg_base::guard::opt_slice(rpay, nkeys.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        if pay < 0 {
-            continue;
-        }
-        // SAFETY: `i < nkeys` within `rvec`.
-        let v = unsafe { &mut *rvec.add(i) };
-        // SAFETY: gathers period `row + 1` into lane 0.
-        let valid = unsafe { range_gather(dim, pay, row + 1, v, 0) };
-        if v.r#type == SVEC_STRVIEW {
-            // SAFETY: `v.data` holds `VEC_LEN` `CSiftStrView` lanes.
-            let dst = unsafe { slice::from_raw_parts_mut(v.data.cast::<CSiftStrView>(), VEC_LEN) };
-            let v0 = dst[0];
-            dst[1..].fill(v0);
-        } else {
-            // SAFETY: `v.data` holds `VEC_LEN` `u64` lanes.
-            let dst = unsafe { slice::from_raw_parts_mut(v.data.cast::<u64>(), VEC_LEN) };
-            let v0 = dst[0];
-            dst[1..].fill(v0);
-        }
-        v.all_valid = valid;
-        // SAFETY: `rvalid[i]` holds `VEC_WORDS` writable `u64` words.
-        let rv = unsafe { *rvalid.add(i) };
-        // SAFETY: fills `VEC_WORDS` words with all-ones or all-zeros.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        for (i, &pay) in sift_pg_base::guard::opt_slice(rpay, nkeys.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
+            if pay < 0 {
+                continue;
+            }
+            let v = &mut *rvec.add(i);
+            let valid = range_gather(dim, pay, row + 1, v, 0);
+            if v.r#type == SVEC_STRVIEW {
+                let dst = slice::from_raw_parts_mut(v.data.cast::<CSiftStrView>(), VEC_LEN);
+                let v0 = dst[0];
+                dst[1..].fill(v0);
+            } else {
+                let dst = slice::from_raw_parts_mut(v.data.cast::<u64>(), VEC_LEN);
+                let v0 = dst[0];
+                dst[1..].fill(v0);
+            }
+            v.all_valid = valid;
+            let rv = *rvalid.add(i);
+
             ptr::write_bytes(rv, if valid { 0xff } else { 0x00 }, VEC_WORDS);
         }
     }
@@ -545,20 +522,18 @@ pub unsafe extern "C" fn sift_agg_preagg_range_set_period_row(
     rvalid: *mut *mut u64,
     pos: u32,
 ) {
-    let p = pos as usize;
-    for (i, &pay) in unsafe { sift_pg_base::guard::opt_slice(rpay, nkeys.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        if pay < 0 {
-            continue;
-        }
-        // SAFETY: `i < nkeys` within `rvec`.
-        let v = unsafe { &mut *rvec.add(i) };
-        // SAFETY: gathers period `row + 1` into lane `p`.
-        if unsafe { range_gather(dim, pay, row + 1, v, p) } {
-            // SAFETY: `rvalid[i]` covers bit `p`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = pos as usize;
+        for (i, &pay) in sift_pg_base::guard::opt_slice(rpay, nkeys.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
+            if pay < 0 {
+                continue;
+            }
+            let v = &mut *rvec.add(i);
+            if range_gather(dim, pay, row + 1, v, p) {
                 *(*rvalid.add(i)).add(p >> 6) |= 1u64 << (p & 63);
             }
         }

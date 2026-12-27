@@ -539,9 +539,7 @@ pub fn lateral_memo_find_dim_impl(
                         subpath: u64_ptr(plan.subpath),
                     };
                 }
-                if !ok_out.is_null() {
-                    *ok_out = ok;
-                }
+                sift_pg_base::guard::write_opt(ok_out, ok);
             }
             Ok(true)
         }

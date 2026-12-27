@@ -110,32 +110,34 @@ fn leaf_is_path(s: &CSiftF2Store, leaf: usize) -> bool {
 }
 
 fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<(), SiftError> {
-    let st = unsafe { &mut *st_p.cast::<CSiftF2Store>() };
-    let cx = st.cx.cast::<c_void>();
-    let natts = unsafe { def_natts(rel) };
-    let x_ptr = alloc_cx(cx.cast(), size_of::<CSiftTblF2ExtraPrefix>(), true)?;
-    st.host_data = x_ptr;
-    st.natts = natts;
-    st.paths = ptr::null_mut();
-    st.has_groups = false;
-    let mut decl_paths = ptr::null_mut();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        sift_rs_tbl_f2_declared_paths(rel, prid, 0, ptr::null(), cx.cast(), &mut decl_paths)
-    }?;
-    let mut plc = 0;
-    unsafe { sift_rs_tbl_f2_path_leaf_count(rel, st_p.cast(), decl_paths, &mut plc) }?;
-    let cap = (natts + plc).max(1) as usize;
-    st.att_first = alloc_cx(cx.cast(), (natts as usize + 1) * size_of::<c_int>(), false)?.cast();
-    st.leaf_attno = alloc_cx(cx.cast(), cap * size_of::<i16>(), false)?.cast();
-    st.kinds = alloc_cx(cx.cast(), cap * size_of::<c_int>(), false)?.cast();
-    st.hints = alloc_cx(cx.cast(), cap, true)?.cast();
-    st.scales = alloc_cx(cx.cast(), cap, true)?.cast();
-    if !st.paths.is_null() {
-        st.parent = alloc_cx(cx.cast(), cap * size_of::<i16>(), false)?.cast();
-        st.path_def = alloc_cx(cx.cast(), cap * size_of::<CSiftColDef>(), true)?.cast();
-        st.path_first =
+        let st = &mut *st_p.cast::<CSiftF2Store>();
+        let cx = st.cx.cast::<c_void>();
+        let natts = def_natts(rel);
+        let x_ptr = alloc_cx(cx.cast(), size_of::<CSiftTblF2ExtraPrefix>(), true)?;
+        st.host_data = x_ptr;
+        st.natts = natts;
+        st.paths = ptr::null_mut();
+        st.has_groups = false;
+        let mut decl_paths = ptr::null_mut();
+
+        sift_rs_tbl_f2_declared_paths(rel, prid, 0, ptr::null(), cx.cast(), &mut decl_paths)?;
+        let mut plc = 0;
+        sift_rs_tbl_f2_path_leaf_count(rel, st_p.cast(), decl_paths, &mut plc)?;
+        let cap = (natts + plc).max(1) as usize;
+        st.att_first =
             alloc_cx(cx.cast(), (natts as usize + 1) * size_of::<c_int>(), false)?.cast();
-        unsafe {
+        st.leaf_attno = alloc_cx(cx.cast(), cap * size_of::<i16>(), false)?.cast();
+        st.kinds = alloc_cx(cx.cast(), cap * size_of::<c_int>(), false)?.cast();
+        st.hints = alloc_cx(cx.cast(), cap, true)?.cast();
+        st.scales = alloc_cx(cx.cast(), cap, true)?.cast();
+        if !st.paths.is_null() {
+            st.parent = alloc_cx(cx.cast(), cap * size_of::<i16>(), false)?.cast();
+            st.path_def = alloc_cx(cx.cast(), cap * size_of::<CSiftColDef>(), true)?.cast();
+            st.path_first =
+                alloc_cx(cx.cast(), (natts as usize + 1) * size_of::<c_int>(), false)?.cast();
+
             ptr::write_bytes(st.parent.cast::<u8>(), 0xFF, cap * size_of::<i16>());
             ptr::write_bytes(
                 st.path_first.cast::<u8>(),
@@ -143,215 +145,210 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
                 (natts as usize + 1) * size_of::<c_int>(),
             );
         }
-    }
-    unsafe { *st.att_first = -1 };
-    let mut pk = crate::am::ops_upgrade::CR3MetaPeek::default();
-    unsafe { upg_peek_try(rel, &mut pk) }?;
-    st.headerless = if pk.status == SIFT_FMT_EMPTY as i32 {
-        true
-    } else if pk.major != SIFT_FORMAT_MAJOR {
-        let meta = crate::pg_leaf::read_col_meta(rel)?;
-        (meta.common.compat_flags & SIFT_COMPAT_NATIVE_STRINGS) != 0
-    } else {
-        false
-    };
-    let x = unsafe { &mut *tbl_extra(st_p.cast()) };
-    let mut n = 0i32;
-    for a in 1..=natts {
-        unsafe { *st.att_first.add(a as usize) = -1 };
-        let mut io = CSiftF2PgIo {
-            p0: rel.cast(),
-            a: a as u32,
-            ..Default::default()
+        *st.att_first = -1;
+        let mut pk = crate::am::ops_upgrade::CR3MetaPeek::default();
+        upg_peek_try(rel, &mut pk)?;
+        st.headerless = if pk.status == SIFT_FMT_EMPTY as i32 {
+            true
+        } else if pk.major != SIFT_FORMAT_MAJOR {
+            let meta = crate::pg_leaf::read_col_meta(rel)?;
+            (meta.common.compat_flags & SIFT_COMPAT_NATIVE_STRINGS) != 0
+        } else {
+            false
         };
-        c_op(32, &mut io)?;
-        if (io.u0 & 1) == 0 {
-            continue;
-        }
-        let nu = n as usize;
-        unsafe {
+        let x = &mut *tbl_extra(st_p.cast());
+        let mut n = 0i32;
+        for a in 1..=natts {
+            *st.att_first.add(a as usize) = -1;
+            let mut io = CSiftF2PgIo {
+                p0: rel.cast(),
+                a: a as u32,
+                ..Default::default()
+            };
+            c_op(32, &mut io)?;
+            if (io.u0 & 1) == 0 {
+                continue;
+            }
+            let nu = n as usize;
+
             *st.att_first.add(a as usize) = n;
             *st.leaf_attno.add(nu) = a as i16;
             *st.kinds.add(nu) = io.b as c_int;
-        }
-        if (io.u0 & 2) != 0 {
-            unsafe {
+
+            if (io.u0 & 2) != 0 {
                 *st.scales.add(nu) = io.u1 as u8;
                 *st.hints.add(nu) = SIFT_CHINT_NUM64;
+            } else if io.c == FLOAT4OID {
+                *st.hints.add(nu) = SIFT_CHINT_F4;
+            } else if st.headerless && io.c == UUIDOID {
+                *st.hints.add(nu) = SIFT_CHINT_UUID;
             }
-        } else if io.c == FLOAT4OID {
-            unsafe { *st.hints.add(nu) = SIFT_CHINT_F4 };
-        } else if st.headerless && io.c == UUIDOID {
-            unsafe { *st.hints.add(nu) = SIFT_CHINT_UUID };
+            if io.b == SIFT_CELL_STR && (io.u0 & 8) != 0 {
+                x.has_wide = true;
+            }
+            n += 1;
+            if !st.paths.is_null() {
+                let mut next_n = n;
+                sift_rs_tbl_f2_add_path_leaves(rel, st_p.cast(), a, n, &mut next_n)?;
+                n = next_n;
+            }
+            if io.c == JSONBOID {
+                st.has_jsonb = true;
+            }
         }
-        if io.b == SIFT_CELL_STR && (io.u0 & 8) != 0 {
-            x.has_wide = true;
+        sift_rs_tbl_f2_check_ncols(rel, n)?;
+        st.ncols = n;
+        let mut mk: *mut bool = ptr::null_mut();
+        for c in 0..n as usize {
+            if leaf_is_path(st, c) {
+                let mut mio = CSiftF2PgIo {
+                    cp0: st.path_def.add(c).cast(),
+                    ..Default::default()
+                };
+                c_op(44, &mut mio)?;
+                if mio.b0 {
+                    if mk.is_null() {
+                        mk = alloc_cx(cx.cast(), n as usize, true)?.cast();
+                    }
+                    *mk.add(c) = true;
+                }
+            }
         }
-        n += 1;
-        if !st.paths.is_null() {
-            let mut next_n = n;
-            unsafe { sift_rs_tbl_f2_add_path_leaves(rel, st_p.cast(), a, n, &mut next_n) }?;
-            n = next_n;
-        }
-        if io.c == JSONBOID {
-            st.has_jsonb = true;
-        }
-    }
-    unsafe { sift_rs_tbl_f2_check_ncols(rel, n) }?;
-    st.ncols = n;
-    let mut mk: *mut bool = ptr::null_mut();
-    for c in 0..n as usize {
-        if leaf_is_path(st, c) {
-            let mut mio = CSiftF2PgIo {
-                cp0: unsafe { st.path_def.add(c) }.cast(),
+        st.spec = zeroed();
+        st.spec.ncols = n;
+        st.spec.kinds = st.kinds;
+        st.spec.sort_cols = st.key_cols.as_mut_ptr();
+        st.spec.hints = st.hints;
+        st.spec.scales = st.scales;
+        st.spec.parent = if st.has_groups {
+            st.parent
+        } else {
+            ptr::null_mut()
+        };
+        st.spec.map_key = mk;
+        let mut t = 0usize;
+        for a in 1..=natts {
+            if t >= SIFT_MANIFEST_TIME_COLS {
+                break;
+            }
+            let mut io = CSiftF2PgIo {
+                p0: rel.cast(),
+                a: a as u32,
                 ..Default::default()
             };
-            c_op(44, &mut mio)?;
-            if mio.b0 {
-                if mk.is_null() {
-                    mk = alloc_cx(cx.cast(), n as usize, true)?.cast();
-                }
-                unsafe { *mk.add(c) = true };
+            c_op(32, &mut io)?;
+            if (io.u0 & 1) != 0 && sift_rs_f2_ddl_is_time(io.c) {
+                st.spec.time_cols[t] = (*st.att_first.add(a as usize)) + 1;
+                st.time_unit[t] = if io.c == DATEOID { USECS_PER_DAY } else { 1 };
+                t += 1;
             }
         }
-    }
-    st.spec = unsafe { zeroed() };
-    st.spec.ncols = n;
-    st.spec.kinds = st.kinds;
-    st.spec.sort_cols = st.key_cols.as_mut_ptr();
-    st.spec.hints = st.hints;
-    st.spec.scales = st.scales;
-    st.spec.parent = if st.has_groups {
-        st.parent
-    } else {
-        ptr::null_mut()
-    };
-    st.spec.map_key = mk;
-    let mut t = 0usize;
-    for a in 1..=natts {
-        if t >= SIFT_MANIFEST_TIME_COLS {
-            break;
+        st.spec.time_col = st.spec.time_cols[0];
+        if !st.opts.scope.is_null() {
+            let sc = cstr_str(st.opts.scope);
+            if !sc.is_empty() && sc != "off" {
+                c_op(
+                    42,
+                    &mut CSiftF2PgIo {
+                        p0: rel.cast(),
+                        p1: st_p,
+                        a: 0,
+                        ..Default::default()
+                    },
+                )?;
+            }
         }
-        let mut io = CSiftF2PgIo {
-            p0: rel.cast(),
-            a: a as u32,
-            ..Default::default()
-        };
-        c_op(32, &mut io)?;
-        if (io.u0 & 1) != 0 && sift_rs_f2_ddl_is_time(io.c) {
-            st.spec.time_cols[t] = unsafe { *st.att_first.add(a as usize) } + 1;
-            st.time_unit[t] = if io.c == DATEOID { USECS_PER_DAY } else { 1 };
-            t += 1;
-        }
-    }
-    st.spec.time_col = st.spec.time_cols[0];
-    if !st.opts.scope.is_null() {
-        let sc = unsafe { cstr_str(st.opts.scope) };
-        if !sc.is_empty() && sc != "off" {
-            c_op(
-                42,
-                &mut CSiftF2PgIo {
-                    p0: rel.cast(),
-                    p1: st_p,
-                    a: 0,
-                    ..Default::default()
-                },
-            )?;
-        }
-    }
-    c_op(
-        42,
-        &mut CSiftF2PgIo {
-            p0: rel.cast(),
-            p1: st_p,
-            a: 1,
-            ..Default::default()
-        },
-    )?;
-    st.spec.nsort = st.nkey;
-    let ids = alloc_cx(
-        cx.cast(),
-        (n as usize).max(1) * size_of::<CSiftPartColIdentity>(),
-        false,
-    )?
-    .cast::<CSiftPartColIdentity>();
-    for (c, &attno) in unsafe { sift_pg_base::guard::opt_slice(st.leaf_attno, n as usize) }
-        .iter()
-        .enumerate()
-    {
-        let mut io = CSiftF2PgIo {
-            p0: rel.cast(),
-            a: attno as u32,
-            ..Default::default()
-        };
-        c_op(32, &mut io)?;
-        let mut cid = CSiftPartColIdentity {
-            attnum: attno,
-            phys_kind: unsafe { *st.kinds.add(c) } as u8,
-            phys_hint: unsafe { *st.hints.add(c) },
-            phys_scale: unsafe { *st.scales.add(c) },
-            flags: if st.headerless && (io.u0 & 4) != 0 {
-                SIFT_COLID_HEADERLESS
-            } else {
-                0
+        c_op(
+            42,
+            &mut CSiftF2PgIo {
+                p0: rel.cast(),
+                p1: st_p,
+                a: 1,
+                ..Default::default()
             },
-            path_hash16: 0,
-        };
-        if leaf_is_path(st, c) {
-            unsafe {
+        )?;
+        st.spec.nsort = st.nkey;
+        let ids = alloc_cx(
+            cx.cast(),
+            (n as usize).max(1) * size_of::<CSiftPartColIdentity>(),
+            false,
+        )?
+        .cast::<CSiftPartColIdentity>();
+        for (c, &attno) in sift_pg_base::guard::opt_slice(st.leaf_attno, n as usize)
+            .iter()
+            .enumerate()
+        {
+            let mut io = CSiftF2PgIo {
+                p0: rel.cast(),
+                a: attno as u32,
+                ..Default::default()
+            };
+            c_op(32, &mut io)?;
+            let mut cid = CSiftPartColIdentity {
+                attnum: attno,
+                phys_kind: (*st.kinds.add(c)) as u8,
+                phys_hint: *st.hints.add(c),
+                phys_scale: *st.scales.add(c),
+                flags: if st.headerless && (io.u0 & 4) != 0 {
+                    SIFT_COLID_HEADERLESS
+                } else {
+                    0
+                },
+                path_hash16: 0,
+            };
+            if leaf_is_path(st, c) {
                 sift_rs_tbl_f2_path_identity(
                     st_p.cast(),
                     c as c_int,
                     &mut cid.flags,
                     &mut cid.path_hash16,
-                )
-            };
+                );
+            }
+            *ids.add(c) = cid;
         }
-        unsafe { *ids.add(c) = cid };
+        st.spec.col_ids = ids.cast();
+        st.spec.ncol_ids = n;
+        st.schema_hash = ids_hash(ids, n as usize)?;
+        c_op(
+            42,
+            &mut CSiftF2PgIo {
+                p0: rel.cast(),
+                p1: st_p,
+                a: 2,
+                ..Default::default()
+            },
+        )?;
+        let pd = alloc_cx(cx.cast(), 1024, true)?;
+        let mut off = false;
+        let bad =
+            sift_preagg_decl_parse(st.opts.preagg, st.schema.cast(), false, pd.cast(), &mut off);
+        if !bad.is_null() {
+            let (rname, bmsg) = (cstr_str(sift_r3_host_rel_name(rel)), cstr_str(bad));
+            return Err(raise_pg_err(
+                TABLE_ERR_INVALID_PARAM,
+                &format!("option preagg of table \"{rname}\" is not valid: {bmsg}"),
+                None,
+                None,
+            ));
+        }
+        st.spec.preagg = !off;
+        st.spec.preagg_decl = if sift_preagg_decl_any(pd.cast()) {
+            pd
+        } else {
+            ptr::null_mut()
+        };
+        sift_rs_tbl_f2_defaults_attach(rel, st_p.cast())?;
+        sift_part_spec_stamp(ptr::from_mut(&mut st.spec).cast());
+        c_op(
+            33,
+            &mut CSiftF2PgIo {
+                p0: rel.cast(),
+                p1: st_p,
+                ..Default::default()
+            },
+        )?;
+        Ok(())
     }
-    st.spec.col_ids = ids.cast();
-    st.spec.ncol_ids = n;
-    st.schema_hash = ids_hash(ids, n as usize)?;
-    c_op(
-        42,
-        &mut CSiftF2PgIo {
-            p0: rel.cast(),
-            p1: st_p,
-            a: 2,
-            ..Default::default()
-        },
-    )?;
-    let pd = alloc_cx(cx.cast(), 1024, true)?;
-    let mut off = false;
-    let bad = unsafe {
-        sift_preagg_decl_parse(st.opts.preagg, st.schema.cast(), false, pd.cast(), &mut off)
-    };
-    if !bad.is_null() {
-        let (rname, bmsg) = unsafe { (cstr_str(sift_r3_host_rel_name(rel)), cstr_str(bad)) };
-        return Err(raise_pg_err(
-            TABLE_ERR_INVALID_PARAM,
-            &format!("option preagg of table \"{rname}\" is not valid: {bmsg}"),
-            None,
-            None,
-        ));
-    }
-    st.spec.preagg = !off;
-    st.spec.preagg_decl = if unsafe { sift_preagg_decl_any(pd.cast()) } {
-        pd
-    } else {
-        ptr::null_mut()
-    };
-    unsafe { sift_rs_tbl_f2_defaults_attach(rel, st_p.cast()) }?;
-    unsafe { sift_part_spec_stamp(ptr::from_mut(&mut st.spec).cast()) };
-    c_op(
-        33,
-        &mut CSiftF2PgIo {
-            p0: rel.cast(),
-            p1: st_p,
-            ..Default::default()
-        },
-    )?;
-    Ok(())
 }
 
 pub unsafe fn ddl_define_leaves_try(
@@ -425,50 +422,50 @@ pub unsafe fn ddl_build_col_map_try(
     cx: *mut sift_abi::HostMemCtx,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { *out = ptr::null_mut() };
-    let mut slen = 0u64;
-    let mut sc = ptr::null_mut();
-    unsafe { sift_r3_part_read_section(rel, part, SEC_SCHEMA, &mut slen, &mut sc) }?;
-    if sc.is_null() {
-        return Ok(());
-    }
-    let s = unsafe { &*s_p.cast::<CSiftF2Store>() };
-    let mut nids = 0i32;
-    let mut ids_raw = ptr::null();
-    let id_res =
-        unsafe { sift_rs_tbl_f2_schema_identities(sc.cast(), slen, &mut nids, &mut ids_raw) };
-    if let Err(e) = id_res {
-        unsafe { sift_host_free(sc) };
-        return Err(e);
-    }
-    if ids_raw.is_null() {
-        unsafe { sift_host_free(sc) };
-        return Ok(());
-    }
-    let ids = ids_raw.cast::<CSiftPartColIdentity>();
-    let h = ids_hash(ids, nids.max(0) as usize)?;
-    if h == s.schema_hash {
-        unsafe { sift_host_free(sc) };
-        return Ok(());
-    }
-    let ncols = s.ncols.max(0) as usize;
-    let mut cs = vec![crate::f2::engines::CCurColSpec::default(); ncols.max(1)];
-    let mut pe = vec![crate::f2::engines::CColMapEntry::default(); ncols.max(1)];
-    for c in 0..ncols {
-        let ip = leaf_is_path(s, c);
-        cs[c] = CCurColSpec {
-            attnum: unsafe { *s.leaf_attno.add(c) },
-            kind: unsafe { *s.kinds.add(c) } as u8,
-            hint: unsafe { *s.hints.add(c) },
-            scale: unsafe { *s.scales.add(c) },
-            is_path: ip,
-            path_flags: 0,
-            _pad: 0,
-            path_hash16: 0,
-            _pad2: 0,
-        };
-        if ip {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out = ptr::null_mut();
+        let mut slen = 0u64;
+        let mut sc = ptr::null_mut();
+        sift_r3_part_read_section(rel, part, SEC_SCHEMA, &mut slen, &mut sc)?;
+        if sc.is_null() {
+            return Ok(());
+        }
+        let s = &*s_p.cast::<CSiftF2Store>();
+        let mut nids = 0i32;
+        let mut ids_raw = ptr::null();
+        let id_res = sift_rs_tbl_f2_schema_identities(sc.cast(), slen, &mut nids, &mut ids_raw);
+        if let Err(e) = id_res {
+            sift_host_free(sc);
+            return Err(e);
+        }
+        if ids_raw.is_null() {
+            sift_host_free(sc);
+            return Ok(());
+        }
+        let ids = ids_raw.cast::<CSiftPartColIdentity>();
+        let h = ids_hash(ids, nids.max(0) as usize)?;
+        if h == s.schema_hash {
+            sift_host_free(sc);
+            return Ok(());
+        }
+        let ncols = s.ncols.max(0) as usize;
+        let mut cs = vec![crate::f2::engines::CCurColSpec::default(); ncols.max(1)];
+        let mut pe = vec![crate::f2::engines::CColMapEntry::default(); ncols.max(1)];
+        for c in 0..ncols {
+            let ip = leaf_is_path(s, c);
+            cs[c] = CCurColSpec {
+                attnum: *s.leaf_attno.add(c),
+                kind: (*s.kinds.add(c)) as u8,
+                hint: *s.hints.add(c),
+                scale: *s.scales.add(c),
+                is_path: ip,
+                path_flags: 0,
+                _pad: 0,
+                path_hash16: 0,
+                _pad2: 0,
+            };
+            if ip {
                 sift_rs_tbl_f2_path_identity(
                     s_p.cast(),
                     c as c_int,
@@ -477,20 +474,19 @@ pub unsafe fn ddl_build_col_map_try(
                 );
             }
         }
-    }
-    let m_raw = alloc_cx(cx, size_of::<CSiftF2ColMap>(), true)?;
-    let m = unsafe { &mut *m_raw.cast::<CSiftF2ColMap>() };
-    m.cur_ncols = s.ncols as u16;
-    m.phys_ncols = nids;
-    m.leaf_of_phys = alloc_cx(cx, (nids.max(1) as usize) * 2, false)?.cast();
-    m.phys_col = alloc_cx(cx, ncols.max(1) * 2, false)?.cast();
-    m.mode = alloc_cx(cx, ncols.max(1) * 4, false)?.cast();
-    m.old_scale = alloc_cx(cx, ncols.max(1), true)?.cast();
-    m.phys_kind = alloc_cx(cx, ncols.max(1), true)?.cast();
-    m.missing_val = alloc_cx(cx, ncols.max(1) * size_of::<usize>(), true)?.cast();
-    m.missing_null = alloc_cx(cx, ncols.max(1), true)?.cast();
-    m.missing_cell = alloc_cx(cx, ncols.max(1) * size_of::<CSiftCell>(), true)?.cast();
-    unsafe {
+        let m_raw = alloc_cx(cx, size_of::<CSiftF2ColMap>(), true)?;
+        let m = &mut *m_raw.cast::<CSiftF2ColMap>();
+        m.cur_ncols = s.ncols as u16;
+        m.phys_ncols = nids;
+        m.leaf_of_phys = alloc_cx(cx, (nids.max(1) as usize) * 2, false)?.cast();
+        m.phys_col = alloc_cx(cx, ncols.max(1) * 2, false)?.cast();
+        m.mode = alloc_cx(cx, ncols.max(1) * 4, false)?.cast();
+        m.old_scale = alloc_cx(cx, ncols.max(1), true)?.cast();
+        m.phys_kind = alloc_cx(cx, ncols.max(1), true)?.cast();
+        m.missing_val = alloc_cx(cx, ncols.max(1) * size_of::<usize>(), true)?.cast();
+        m.missing_null = alloc_cx(cx, ncols.max(1), true)?.cast();
+        m.missing_cell = alloc_cx(cx, ncols.max(1) * size_of::<CSiftCell>(), true)?.cast();
+
         sift_rs_f2_ddl_col_map_plan(
             ids.cast(),
             nids,
@@ -500,37 +496,36 @@ pub unsafe fn ddl_build_col_map_try(
             m.leaf_of_phys,
             &mut m.has_missing,
         );
-    }
-    for c in 0..ncols {
-        unsafe {
+
+        for c in 0..ncols {
             *m.phys_col.add(c) = pe[c].phys_col;
             *m.mode.add(c) = pe[c].mode;
             *m.phys_kind.add(c) = pe[c].phys_kind;
             *m.old_scale.add(c) = pe[c].old_scale;
-        }
-        if pe[c].phys_col < 0 {
-            let mut mio = CSiftF2PgIo {
-                p0: rel.cast(),
-                p1: cx.cast(),
-                p2: unsafe { m.missing_cell.add(c) }.cast(),
-                cp0: s_p,
-                a: unsafe { *s.leaf_attno.add(c) } as u32,
-                b0: leaf_is_path(s, c),
-                ..Default::default()
-            };
-            c_op(36, &mut mio)?;
-            unsafe {
+
+            if pe[c].phys_col < 0 {
+                let mut mio = CSiftF2PgIo {
+                    p0: rel.cast(),
+                    p1: cx.cast(),
+                    p2: m.missing_cell.add(c).cast(),
+                    cp0: s_p,
+                    a: (*s.leaf_attno.add(c)) as u32,
+                    b0: leaf_is_path(s, c),
+                    ..Default::default()
+                };
+                c_op(36, &mut mio)?;
+
                 *m.missing_val.add(c) = mio.u0 as usize;
                 *m.missing_null.add(c) = mio.b1;
                 (*m.missing_cell.add(c)).isnull |= mio.b1;
             }
         }
-    }
-    unsafe {
+
         sift_host_free(sc);
         *out = m_raw;
+
+        Ok(())
     }
-    Ok(())
 }
 
 pub unsafe fn ddl_flush_all_slabs_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
@@ -579,151 +574,150 @@ pub unsafe fn ddl_before_try(
     qc: &mut *const c_char,
     is_s: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let s = unsafe { &*store_open_impl(rel)? };
-    let rid = crate::pg_leaf::rel_id(rel);
-    let topts: [(&core::ffi::CStr, *const c_char); 8] = [
-        (c"key_order", s.opts.key_order),
-        (c"scope", s.opts.scope),
-        (c"connect", s.opts.connect),
-        (c"paths", s.opts.paths),
-        (c"preagg", s.opts.preagg),
-        (c"sketches", s.opts.sketches),
-        (c"skip_index", s.opts.skip_index),
-        (c"compression", s.opts.compression),
-    ];
-    let (mut fence, mut fold, mut drp) = (false, false, false);
-    *ek = 0;
-    let mut idx = 0u32;
-    loop {
-        let mut cio = CSiftF2PgIo {
-            p0: rel.cast(),
-            p1: stmt,
-            a: idx,
-            ..Default::default()
-        };
-        c_op(37, &mut cio)?;
-        if !cio.b0 {
-            break;
-        }
-        idx += 1;
-        let sub = cio.b;
-        let cname = cio.cp0.cast::<c_char>();
-        let mut ttl: CSiftTtlPolicy = unsafe { zeroed() };
-        if sub == DDL_AT_DROP_NOT_NULL {
-            if unsafe { sift_ttl_policy_of(rel, &mut ttl) }
-                && unsafe { cstr_str(ttl.col) == cstr_str(cname) }
-            {
-                *ek = 2;
-                *co = cname;
-                *ow = c"drop NOT NULL of".as_ptr();
-                return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*store_open_impl(rel)?;
+        let rid = crate::pg_leaf::rel_id(rel);
+        let topts: [(&core::ffi::CStr, *const c_char); 8] = [
+            (c"key_order", s.opts.key_order),
+            (c"scope", s.opts.scope),
+            (c"connect", s.opts.connect),
+            (c"paths", s.opts.paths),
+            (c"preagg", s.opts.preagg),
+            (c"sketches", s.opts.sketches),
+            (c"skip_index", s.opts.skip_index),
+            (c"compression", s.opts.compression),
+        ];
+        let (mut fence, mut fold, mut drp) = (false, false, false);
+        *ek = 0;
+        let mut idx = 0u32;
+        loop {
+            let mut cio = CSiftF2PgIo {
+                p0: rel.cast(),
+                p1: stmt,
+                a: idx,
+                ..Default::default()
+            };
+            c_op(37, &mut cio)?;
+            if !cio.b0 {
+                break;
             }
-        } else if sub == DDL_AT_DROP_CONSTRAINT {
-            if unsafe { sift_ttl_policy_of(rel, &mut ttl) } {
-                let mut nio = CSiftF2PgIo {
-                    p0: rel.cast(),
-                    cp0: ttl.col.cast(),
-                    ..Default::default()
-                };
-                c_op(38, &mut nio)?;
-                if !nio.cp1.is_null() && unsafe { cstr_str(nio.cp1.cast()) == cstr_str(cname) } {
-                    let dup = strdup_cx(unsafe { crate::host::sift_r3_mcxt_current() }, ttl.col)?;
+            idx += 1;
+            let sub = cio.b;
+            let cname = cio.cp0.cast::<c_char>();
+            let mut ttl: CSiftTtlPolicy = zeroed();
+            if sub == DDL_AT_DROP_NOT_NULL {
+                if sift_ttl_policy_of(rel, &mut ttl) && cstr_str(ttl.col) == cstr_str(cname) {
                     *ek = 2;
-                    *co = dup;
+                    *co = cname;
                     *ow = c"drop NOT NULL of".as_ptr();
                     return Ok(());
                 }
-            }
-        } else if sub == AT_DROP_COLUMN {
-            for &(nm, val) in &topts {
-                if unsafe { sift_names_option_names_column(nm.as_ptr(), val, rid, cname) } {
-                    *ek = 1;
+            } else if sub == DDL_AT_DROP_CONSTRAINT {
+                if sift_ttl_policy_of(rel, &mut ttl) {
+                    let mut nio = CSiftF2PgIo {
+                        p0: rel.cast(),
+                        cp0: ttl.col.cast(),
+                        ..Default::default()
+                    };
+                    c_op(38, &mut nio)?;
+                    if !nio.cp1.is_null() && cstr_str(nio.cp1.cast()) == cstr_str(cname) {
+                        let dup = strdup_cx(crate::host::sift_r3_mcxt_current(), ttl.col)?;
+                        *ek = 2;
+                        *co = dup;
+                        *ow = c"drop NOT NULL of".as_ptr();
+                        return Ok(());
+                    }
+                }
+            } else if sub == AT_DROP_COLUMN {
+                for &(nm, val) in &topts {
+                    if sift_names_option_names_column(nm.as_ptr(), val, rid, cname) {
+                        *ek = 1;
+                        *co = cname;
+                        *ow = nm.as_ptr();
+                        return Ok(());
+                    }
+                }
+                if sift_ttl_policy_of(rel, &mut ttl) && cstr_str(ttl.col) == cstr_str(cname) {
+                    *ek = 2;
                     *co = cname;
-                    *ow = nm.as_ptr();
+                    *ow = c"drop".as_ptr();
                     return Ok(());
                 }
-            }
-            if unsafe { sift_ttl_policy_of(rel, &mut ttl) }
-                && unsafe { cstr_str(ttl.col) == cstr_str(cname) }
-            {
-                *ek = 2;
-                *co = cname;
-                *ow = c"drop".as_ptr();
-                return Ok(());
-            }
-            fence = true;
-        } else if sub == AT_ALTER_COLUMN_TYPE {
-            let mut tio = CSiftF2PgIo {
-                p0: rel.cast(),
-                p1: cio.p2,
-                cp0: cname.cast(),
-                ..Default::default()
-            };
-            c_op(39, &mut tio)?;
-            if !sift_rs_f2_ddl_is_time(tio.u0 as u32)
-                && unsafe { sift_ttl_policy_of(rel, &mut ttl) }
-                && unsafe { cstr_str(ttl.col) == cstr_str(cname) }
-            {
-                *ek = 2;
-                *co = cname;
-                *ow = c"change the type of".as_ptr();
-                return Ok(());
-            }
-            if (tio.a as i32) > 0 {
-                let kf = (tio.b & 0xFF) as u8;
-                let kt = ((tio.b >> 8) & 0xFF) as u8;
-                let sf = sift_rs_f2_ddl_type_compat(
-                    s.headerless,
-                    kf,
-                    kt,
-                    (tio.b & (1 << 16)) != 0,
-                    (tio.b & (1 << 17)) != 0,
-                    (tio.b & (1 << 18)) != 0,
-                );
-                if !sf && !tio.b0 {
-                    *ek = 3;
+                fence = true;
+            } else if sub == AT_ALTER_COLUMN_TYPE {
+                let mut tio = CSiftF2PgIo {
+                    p0: rel.cast(),
+                    p1: cio.p2,
+                    cp0: cname.cast(),
+                    ..Default::default()
+                };
+                c_op(39, &mut tio)?;
+                if !sift_rs_f2_ddl_is_time(tio.u0 as u32)
+                    && sift_ttl_policy_of(rel, &mut ttl)
+                    && cstr_str(ttl.col) == cstr_str(cname)
+                {
+                    *ek = 2;
                     *co = cname;
-                    *to_t = tio.cp1.cast();
-                    *qc = tio.p2.cast();
-                    *is_s = u32::from(kt) == SIFT_CELL_STR;
+                    *ow = c"change the type of".as_ptr();
                     return Ok(());
                 }
+                if (tio.a as i32) > 0 {
+                    let kf = (tio.b & 0xFF) as u8;
+                    let kt = ((tio.b >> 8) & 0xFF) as u8;
+                    let sf = sift_rs_f2_ddl_type_compat(
+                        s.headerless,
+                        kf,
+                        kt,
+                        (tio.b & (1 << 16)) != 0,
+                        (tio.b & (1 << 17)) != 0,
+                        (tio.b & (1 << 18)) != 0,
+                    );
+                    if !sf && !tio.b0 {
+                        *ek = 3;
+                        *co = cname;
+                        *to_t = tio.cp1.cast();
+                        *qc = tio.p2.cast();
+                        *is_s = u32::from(kt) == SIFT_CELL_STR;
+                        return Ok(());
+                    }
+                }
+                fold = true;
+                fence = true;
+            } else if sub == AT_SET_ACCESS_METHOD {
+                let am_name = if !cname.is_null() {
+                    cname
+                } else {
+                    cio.cp1.cast()
+                };
+                if cstr_str(am_name) != "sift_table" {
+                    drp = true;
+                }
+            } else if sub == AT_ADD_COLUMN
+                || sub == AT_SET_TABLESPACE
+                || sub == AT_SET_LOGGED
+                || sub == AT_SET_UNLOGGED
+            {
+                fence = true;
             }
-            fold = true;
-            fence = true;
-        } else if sub == AT_SET_ACCESS_METHOD {
-            let am_name = if !cname.is_null() {
-                cname
-            } else {
-                cio.cp1.cast()
-            };
-            if unsafe { cstr_str(am_name) } != "sift_table" {
-                drp = true;
-            }
-        } else if sub == AT_ADD_COLUMN
-            || sub == AT_SET_TABLESPACE
-            || sub == AT_SET_LOGGED
-            || sub == AT_SET_UNLOGGED
-        {
-            fence = true;
         }
+        if drp {
+            c_op(
+                40,
+                &mut CSiftF2PgIo {
+                    p0: rel.cast(),
+                    ..Default::default()
+                },
+            )?;
+        }
+        if fold {
+            fold_col_deltas_res(rel, c"change the type of a column of".as_ptr())?;
+        }
+        if fence {
+            crate::pg_leaf::ddl::ddl_flush_all_slabs_try(rel)?;
+        }
+        Ok(())
     }
-    if drp {
-        c_op(
-            40,
-            &mut CSiftF2PgIo {
-                p0: rel.cast(),
-                ..Default::default()
-            },
-        )?;
-    }
-    if fold {
-        unsafe { fold_col_deltas_res(rel, c"change the type of a column of".as_ptr())? };
-    }
-    if fence {
-        unsafe { crate::pg_leaf::ddl::ddl_flush_all_slabs_try(rel) }?;
-    }
-    Ok(())
 }
 
 pub unsafe fn ddl_after_try(

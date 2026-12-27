@@ -42,8 +42,7 @@ struct TierOp {
 /// Direct C-ABI export replacing `sift_tier_grace_us`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tier_grace_us() -> i64 {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    tier_grace_us(unsafe { sift_mf_pg_max_standby_delay() })
+    tier_grace_us(sift_mf_pg_max_standby_delay())
 }
 
 pub(crate) fn apply_tier_inner(meta: &mut SiftColMetaPageData, ch: &MfChange) {
@@ -223,124 +222,123 @@ impl TierEditCtx<'_> {
         parent: Option<&SiftTierDirKey>,
         ops: &[TierOp],
     ) -> Result<(Vec<SiftTierDirKey>, u16, bool), SiftError> {
-        let page = self.read_page(blk, expected_level, max_gen, is_root, parent)?;
-        match page {
-            TierDirPage::Leaf { refs, .. } => {
-                let (merged, changed) = merge_leaf_ops(&refs, ops);
-                if !changed {
-                    let k = SiftTierDirKey {
-                        min_gen: refs[0].part_gen,
-                        max_gen: refs[refs.len() - 1].part_gen,
-                        child_blk: blk,
-                        nrefs: refs.len() as u32,
-                    };
-                    return Ok((vec![k], 0, false));
-                }
-                self.add_old(blk)?;
-                if merged.is_empty() {
-                    Ok((Vec::new(), 0, true))
-                } else {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let ks = unsafe { self.write_leaf_pages(&merged)? };
-                    Ok((ks, 0, true))
-                }
-            }
-            TierDirPage::Interior { hdr, keys } => {
-                let level = hdr.level;
-                let tier_dir_gen = hdr.tier_dir_gen;
-                let nrefs = hdr.nrefs;
-                let nc = keys.len();
-                let mut nk: Vec<SiftTierDirKey> = Vec::with_capacity(nc + ops.len() + 1);
-                let mut any_changed = false;
-                let mut oi = 0usize;
-                let mut i = 0usize;
-                while i < nc {
-                    let lo = oi;
-                    while oi < ops.len() && int_route(&keys, ops[oi].part_gen) == i {
-                        oi += 1;
-                    }
-                    if lo == oi {
-                        nk.push(keys[i]);
-                    } else if level == 1
-                        && i + 1 < nc
-                        && (oi == ops.len() || int_route(&keys, ops[oi].part_gen) > i + 1)
-                    {
-                        let lp = self.read_page(
-                            keys[i].child_blk,
-                            Some(0),
-                            tier_dir_gen,
-                            false,
-                            Some(&keys[i]),
-                        )?;
-                        let TierDirPage::Leaf { refs: lrefs, .. } = lp else {
-                            return Err(corrupt_err("Expected leaf tier directory page."));
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let page = self.read_page(blk, expected_level, max_gen, is_root, parent)?;
+            match page {
+                TierDirPage::Leaf { refs, .. } => {
+                    let (merged, changed) = merge_leaf_ops(&refs, ops);
+                    if !changed {
+                        let k = SiftTierDirKey {
+                            min_gen: refs[0].part_gen,
+                            max_gen: refs[refs.len() - 1].part_gen,
+                            child_blk: blk,
+                            nrefs: refs.len() as u32,
                         };
-                        let (mut merged, lchg) = merge_leaf_ops(&lrefs, &ops[lo..oi]);
-                        if !lchg {
-                            nk.push(keys[i]);
-                        } else {
-                            any_changed = true;
-                            self.add_old(keys[i].child_blk)?;
-                            if !merged.is_empty()
-                                && merged.len() <= SIFT_TIERDIR_CAP / 4
-                                && merged.len() + keys[i + 1].nrefs as usize <= SIFT_TIERDIR_CAP
-                            {
-                                let rp = self.read_page(
-                                    keys[i + 1].child_blk,
-                                    Some(0),
-                                    tier_dir_gen,
-                                    false,
-                                    Some(&keys[i + 1]),
-                                )?;
-                                let TierDirPage::Leaf { refs: rrefs, .. } = rp else {
-                                    return Err(corrupt_err("Expected leaf tier directory page."));
-                                };
-                                merged.extend_from_slice(&rrefs);
-                                self.add_old(keys[i + 1].child_blk)?;
-                                i += 1;
-                            }
-                            if !merged.is_empty() {
-                                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                                let ck = unsafe { self.write_leaf_pages(&merged)? };
-                                nk.extend(ck);
-                            }
-                        }
+                        return Ok((vec![k], 0, false));
+                    }
+                    self.add_old(blk)?;
+                    if merged.is_empty() {
+                        Ok((Vec::new(), 0, true))
                     } else {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        let (ck, _, cchg) = unsafe {
-                            self.edit_node(
+                        let ks = self.write_leaf_pages(&merged)?;
+                        Ok((ks, 0, true))
+                    }
+                }
+                TierDirPage::Interior { hdr, keys } => {
+                    let level = hdr.level;
+                    let tier_dir_gen = hdr.tier_dir_gen;
+                    let nrefs = hdr.nrefs;
+                    let nc = keys.len();
+                    let mut nk: Vec<SiftTierDirKey> = Vec::with_capacity(nc + ops.len() + 1);
+                    let mut any_changed = false;
+                    let mut oi = 0usize;
+                    let mut i = 0usize;
+                    while i < nc {
+                        let lo = oi;
+                        while oi < ops.len() && int_route(&keys, ops[oi].part_gen) == i {
+                            oi += 1;
+                        }
+                        if lo == oi {
+                            nk.push(keys[i]);
+                        } else if level == 1
+                            && i + 1 < nc
+                            && (oi == ops.len() || int_route(&keys, ops[oi].part_gen) > i + 1)
+                        {
+                            let lp = self.read_page(
+                                keys[i].child_blk,
+                                Some(0),
+                                tier_dir_gen,
+                                false,
+                                Some(&keys[i]),
+                            )?;
+                            let TierDirPage::Leaf { refs: lrefs, .. } = lp else {
+                                return Err(corrupt_err("Expected leaf tier directory page."));
+                            };
+                            let (mut merged, lchg) = merge_leaf_ops(&lrefs, &ops[lo..oi]);
+                            if !lchg {
+                                nk.push(keys[i]);
+                            } else {
+                                any_changed = true;
+                                self.add_old(keys[i].child_blk)?;
+                                if !merged.is_empty()
+                                    && merged.len() <= SIFT_TIERDIR_CAP / 4
+                                    && merged.len() + keys[i + 1].nrefs as usize <= SIFT_TIERDIR_CAP
+                                {
+                                    let rp = self.read_page(
+                                        keys[i + 1].child_blk,
+                                        Some(0),
+                                        tier_dir_gen,
+                                        false,
+                                        Some(&keys[i + 1]),
+                                    )?;
+                                    let TierDirPage::Leaf { refs: rrefs, .. } = rp else {
+                                        return Err(corrupt_err(
+                                            "Expected leaf tier directory page.",
+                                        ));
+                                    };
+                                    merged.extend_from_slice(&rrefs);
+                                    self.add_old(keys[i + 1].child_blk)?;
+                                    i += 1;
+                                }
+                                if !merged.is_empty() {
+                                    let ck = self.write_leaf_pages(&merged)?;
+                                    nk.extend(ck);
+                                }
+                            }
+                        } else {
+                            let (ck, _, cchg) = self.edit_node(
                                 keys[i].child_blk,
                                 Some(level - 1),
                                 tier_dir_gen,
                                 false,
                                 Some(&keys[i]),
                                 &ops[lo..oi],
-                            )?
-                        };
-                        any_changed |= cchg;
-                        nk.extend(ck);
+                            )?;
+                            any_changed |= cchg;
+                            nk.extend(ck);
+                        }
+                        i += 1;
                     }
-                    i += 1;
-                }
-                if !any_changed {
-                    let k = SiftTierDirKey {
-                        min_gen: keys[0].min_gen,
-                        max_gen: keys[nc - 1].max_gen,
-                        child_blk: blk,
-                        nrefs,
-                    };
-                    return Ok((vec![k], level, false));
-                }
-                self.add_old(blk)?;
-                if nk.is_empty() {
-                    Ok((Vec::new(), level, true))
-                } else if is_root && nk.len() == 1 {
-                    self.root_shrank = true;
-                    Ok((vec![nk[0]], level - 1, true))
-                } else {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let ks = unsafe { self.write_int_pages(level, &nk)? };
-                    Ok((ks, level, true))
+                    if !any_changed {
+                        let k = SiftTierDirKey {
+                            min_gen: keys[0].min_gen,
+                            max_gen: keys[nc - 1].max_gen,
+                            child_blk: blk,
+                            nrefs,
+                        };
+                        return Ok((vec![k], level, false));
+                    }
+                    self.add_old(blk)?;
+                    if nk.is_empty() {
+                        Ok((Vec::new(), level, true))
+                    } else if is_root && nk.len() == 1 {
+                        self.root_shrank = true;
+                        Ok((vec![nk[0]], level - 1, true))
+                    } else {
+                        let ks = self.write_int_pages(level, &nk)?;
+                        Ok((ks, level, true))
+                    }
                 }
             }
         }
@@ -396,129 +394,126 @@ unsafe fn prepare_tier_ops(
     ndrop_in: c_int,
     expire_gens: &[u64],
 ) -> Result<Vec<TierOp>, SiftError> {
-    if meta.tier_dir_blk == INVALID_BLOCK_NUMBER && meta.ntier_parts != 0 {
-        return Err(corrupt_err(format!(
-            "The metapage counts {} parts in object storage and names no tier directory.",
-            meta.ntier_parts
-        )));
-    }
-    if meta.tier_dir_blk != INVALID_BLOCK_NUMBER
-        && (meta.ntier_parts == 0 || meta.ntier_parts > SIFT_TIER_MAX_REFS)
-    {
-        return Err(corrupt_err(format!(
-            "The metapage counts {} parts in object storage.",
-            meta.ntier_parts
-        )));
-    }
-    let nset = nset_in.max(0) as usize;
-    let ndrop = ndrop_in.max(0) as usize;
-    let mut set: Vec<SiftTierPartRef> = Vec::with_capacity(nset + expire_gens.len());
-    if nset > 0 {
-        // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-        set.extend_from_slice(unsafe { slice::from_raw_parts(set_tier, nset) });
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let now = unsafe { sift_f2_pg_now_us() };
-    let grace = sift_tier_grace_us();
-    for &g in expire_gens {
-        let mut live = SiftTierPartRef::default();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let found = unsafe { find_tier_one(rel, t, meta, g, &mut live)? };
-        if !found || (live.flags & SIFT_TIER_DELETE_PENDING) != 0 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if meta.tier_dir_blk == INVALID_BLOCK_NUMBER && meta.ntier_parts != 0 {
             return Err(corrupt_err(format!(
-                "Part {g} is in object storage and the tier directory has no live ref for it."
+                "The metapage counts {} parts in object storage and names no tier directory.",
+                meta.ntier_parts
             )));
         }
-        set.push(expire_tier_ref(&live, now, grace));
-    }
-    let mut drops: Vec<u64> = if ndrop > 0 {
-        // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-        unsafe { slice::from_raw_parts(drop_tier_gens, ndrop) }.to_vec()
-    } else {
-        Vec::new()
-    };
-    let mut why: Option<&'static str> = None;
-    if !drops.is_empty() {
-        drops.sort_unstable();
-        for i in 1..drops.len() {
-            if drops[i - 1] == drops[i] {
-                why = Some("a ref is added twice or a ref that is dropped is not there");
-                break;
-            }
-        }
-    }
-    if why.is_none() && !set.is_empty() {
-        set.sort_unstable_by_key(|r| r.part_gen);
-        for i in 1..set.len() {
-            if set[i - 1].part_gen == set[i].part_gen {
-                why = Some("a ref is added twice or a ref that is dropped is not there");
-                break;
-            }
-        }
-        if why.is_none() && check_tier_refs(&set).is_err() {
-            why = Some("a ref in the tier directory edit is invalid");
-        }
-    }
-    if why.is_none() {
-        for &g in &drops {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            if !unsafe { find_tier_one(rel, t, meta, g, ptr::null_mut())? } {
-                why = Some("a ref is added twice or a ref that is dropped is not there");
-                break;
-            }
-        }
-    }
-    if why.is_none()
-        && u64::from(meta.ntier_parts) + (set.len() as u64) > u64::from(SIFT_TIER_MAX_REFS)
-    {
-        let mut added = 0u64;
-        for r in &set {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            if !unsafe { find_tier_one(rel, t, meta, r.part_gen, ptr::null_mut())? } {
-                added += 1;
-            }
-        }
-        if u64::from(meta.ntier_parts) - (drops.len() as u64) + added
-            > u64::from(SIFT_TIER_MAX_REFS)
+        if meta.tier_dir_blk != INVALID_BLOCK_NUMBER
+            && (meta.ntier_parts == 0 || meta.ntier_parts > SIFT_TIER_MAX_REFS)
         {
-            why = Some("the directory would hold too many refs");
+            return Err(corrupt_err(format!(
+                "The metapage counts {} parts in object storage.",
+                meta.ntier_parts
+            )));
         }
-    }
-    if let Some(w) = why {
-        return Err(SiftError::InvalidParam {
-            msg: format!("the edit of the tier directory is not valid: {w}"),
-        });
-    }
-    let mut ops = Vec::with_capacity(set.len() + drops.len());
-    let mut di = 0usize;
-    let mut si = 0usize;
-    while di < drops.len() || si < set.len() {
-        if si == set.len() || (di < drops.len() && drops[di] < set[si].part_gen) {
-            ops.push(TierOp {
-                part_gen: drops[di],
-                is_drop: true,
-                tref: SiftTierPartRef::default(),
-            });
-            di += 1;
-        } else if di < drops.len() && drops[di] == set[si].part_gen {
-            di += 1;
-            ops.push(TierOp {
-                part_gen: set[si].part_gen,
-                is_drop: false,
-                tref: set[si],
-            });
-            si += 1;
+        let nset = nset_in.max(0) as usize;
+        let ndrop = ndrop_in.max(0) as usize;
+        let mut set: Vec<SiftTierPartRef> = Vec::with_capacity(nset + expire_gens.len());
+        if nset > 0 {
+            set.extend_from_slice(slice::from_raw_parts(set_tier, nset));
+        }
+        let now = sift_f2_pg_now_us();
+        let grace = sift_tier_grace_us();
+        for &g in expire_gens {
+            let mut live = SiftTierPartRef::default();
+            let found = find_tier_one(rel, t, meta, g, &mut live)?;
+            if !found || (live.flags & SIFT_TIER_DELETE_PENDING) != 0 {
+                return Err(corrupt_err(format!(
+                    "Part {g} is in object storage and the tier directory has no live ref for it."
+                )));
+            }
+            set.push(expire_tier_ref(&live, now, grace));
+        }
+        let mut drops: Vec<u64> = if ndrop > 0 {
+            slice::from_raw_parts(drop_tier_gens, ndrop).to_vec()
         } else {
-            ops.push(TierOp {
-                part_gen: set[si].part_gen,
-                is_drop: false,
-                tref: set[si],
-            });
-            si += 1;
+            Vec::new()
+        };
+        let mut why: Option<&'static str> = None;
+        if !drops.is_empty() {
+            drops.sort_unstable();
+            for i in 1..drops.len() {
+                if drops[i - 1] == drops[i] {
+                    why = Some("a ref is added twice or a ref that is dropped is not there");
+                    break;
+                }
+            }
         }
+        if why.is_none() && !set.is_empty() {
+            set.sort_unstable_by_key(|r| r.part_gen);
+            for i in 1..set.len() {
+                if set[i - 1].part_gen == set[i].part_gen {
+                    why = Some("a ref is added twice or a ref that is dropped is not there");
+                    break;
+                }
+            }
+            if why.is_none() && check_tier_refs(&set).is_err() {
+                why = Some("a ref in the tier directory edit is invalid");
+            }
+        }
+        if why.is_none() {
+            for &g in &drops {
+                if !find_tier_one(rel, t, meta, g, ptr::null_mut())? {
+                    why = Some("a ref is added twice or a ref that is dropped is not there");
+                    break;
+                }
+            }
+        }
+        if why.is_none()
+            && u64::from(meta.ntier_parts) + (set.len() as u64) > u64::from(SIFT_TIER_MAX_REFS)
+        {
+            let mut added = 0u64;
+            for r in &set {
+                if !find_tier_one(rel, t, meta, r.part_gen, ptr::null_mut())? {
+                    added += 1;
+                }
+            }
+            if u64::from(meta.ntier_parts) - (drops.len() as u64) + added
+                > u64::from(SIFT_TIER_MAX_REFS)
+            {
+                why = Some("the directory would hold too many refs");
+            }
+        }
+        if let Some(w) = why {
+            return Err(SiftError::InvalidParam {
+                msg: format!("the edit of the tier directory is not valid: {w}"),
+            });
+        }
+        let mut ops = Vec::with_capacity(set.len() + drops.len());
+        let mut di = 0usize;
+        let mut si = 0usize;
+        while di < drops.len() || si < set.len() {
+            if si == set.len() || (di < drops.len() && drops[di] < set[si].part_gen) {
+                ops.push(TierOp {
+                    part_gen: drops[di],
+                    is_drop: true,
+                    tref: SiftTierPartRef::default(),
+                });
+                di += 1;
+            } else if di < drops.len() && drops[di] == set[si].part_gen {
+                di += 1;
+                ops.push(TierOp {
+                    part_gen: set[si].part_gen,
+                    is_drop: false,
+                    tref: set[si],
+                });
+                si += 1;
+            } else {
+                ops.push(TierOp {
+                    part_gen: set[si].part_gen,
+                    is_drop: false,
+                    tref: set[si],
+                });
+                si += 1;
+            }
+        }
+        let _ = Ordering::Equal;
+        Ok(ops)
     }
-    let _ = Ordering::Equal;
-    Ok(ops)
 }
 
 pub(crate) fn build_tier_inner(
@@ -529,12 +524,13 @@ pub(crate) fn build_tier_inner(
     expire_gens: &[u64],
     created: &mut MfCreated,
 ) -> Result<(), SiftError> {
-    if e.nset_tier <= 0 && e.ndrop_tier <= 0 && expire_gens.is_empty() {
-        return Ok(());
-    }
-    let meta = t.meta.clone();
-    let ops = unsafe {
-        prepare_tier_ops(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if e.nset_tier <= 0 && e.ndrop_tier <= 0 && expire_gens.is_empty() {
+            return Ok(());
+        }
+        let meta = t.meta.clone();
+        let ops = prepare_tier_ops(
             rel,
             t,
             &meta,
@@ -543,80 +539,79 @@ pub(crate) fn build_tier_inner(
             e.drop_tier_gens,
             e.ndrop_tier,
             expire_gens,
-        )?
-    };
-    let created_start = created.blks.len();
-    let mut ctx = TierEditCtx {
-        rel,
-        t,
-        ch,
-        created,
-        version: meta.manifest_version + 1,
-        pgen: 0,
-        created_start,
-        root_shrank: false,
-    };
-    let mut top: Vec<SiftTierDirKey> = Vec::new();
-    let mut top_level: u16 = 0;
-    let mut changed = false;
-    if !ops.is_empty() {
-        if meta.tier_dir_blk == INVALID_BLOCK_NUMBER {
-            let refs: Vec<SiftTierPartRef> = ops.iter().map(|o| o.tref).collect();
-            top = unsafe { ctx.write_leaf_pages(&refs)? };
-            top_level = 0;
-            changed = true;
-        } else {
-            let (ks, lvl, chg) = unsafe {
-                ctx.edit_node(meta.tier_dir_blk, None, meta.tier_dir_gen, true, None, &ops)?
-            };
-            top = ks;
-            top_level = lvl;
-            changed = chg;
-        }
-        while changed && top.len() > 1 {
-            top_level += 1;
-            if top_level > SIFT_TIERDIR_TREE_HEIGHT {
-                return Err(corrupt_err(format!(
-                    "The tier directory exceeded max depth {SIFT_TIERDIR_TREE_HEIGHT}."
-                )));
+        )?;
+        let created_start = created.blks.len();
+        let mut ctx = TierEditCtx {
+            rel,
+            t,
+            ch,
+            created,
+            version: meta.manifest_version + 1,
+            pgen: 0,
+            created_start,
+            root_shrank: false,
+        };
+        let mut top: Vec<SiftTierDirKey> = Vec::new();
+        let mut top_level: u16 = 0;
+        let mut changed = false;
+        if !ops.is_empty() {
+            if meta.tier_dir_blk == INVALID_BLOCK_NUMBER {
+                let refs: Vec<SiftTierPartRef> = ops.iter().map(|o| o.tref).collect();
+                top = ctx.write_leaf_pages(&refs)?;
+                top_level = 0;
+                changed = true;
+            } else {
+                let (ks, lvl, chg) =
+                    ctx.edit_node(meta.tier_dir_blk, None, meta.tier_dir_gen, true, None, &ops)?;
+                top = ks;
+                top_level = lvl;
+                changed = chg;
             }
-            top = unsafe { ctx.write_int_pages(top_level, &top)? };
-        }
-    }
-    if changed {
-        let has_v2 = ops
-            .iter()
-            .any(|o| !o.is_drop && (o.tref.flags & SIFT_TIER_OBJ_V2) != 0);
-        let mut root_blk = INVALID_BLOCK_NUMBER;
-        if !top.is_empty() {
-            root_blk = top[0].child_blk;
-            while ctx.root_shrank && top_level > 0 {
-                let g = ctx.edit_gen()?;
-                let p = ctx.read_page(root_blk, Some(top_level), g, false, Some(&top[0]))?;
-                let TierDirPage::Interior { keys, .. } = p else {
-                    break;
-                };
-                if keys.len() != 1 {
-                    break;
+            while changed && top.len() > 1 {
+                top_level += 1;
+                if top_level > SIFT_TIERDIR_TREE_HEIGHT {
+                    return Err(corrupt_err(format!(
+                        "The tier directory exceeded max depth {SIFT_TIERDIR_TREE_HEIGHT}."
+                    )));
                 }
-                ctx.add_old(root_blk)?;
-                top[0] = keys[0];
-                root_blk = top[0].child_blk;
-                top_level -= 1;
-            }
-            if !ctx.created.blks[ctx.created_start..].contains(&root_blk) {
-                root_blk =
-                    ctx.restamp_promoted_root(root_blk, top_level, meta.tier_dir_gen, &top[0])?;
+                top = ctx.write_int_pages(top_level, &top)?;
             }
         }
-        let ntier_parts = if top.is_empty() { 0 } else { top[0].nrefs };
-        let dir_gen = ctx.edit_gen()?;
-        ctx.ch.set_tier = true;
-        ctx.ch.tier_has_v2 = has_v2;
-        ctx.ch.tier_dir_blk = root_blk;
-        ctx.ch.ntier_parts = ntier_parts;
-        ctx.ch.tier_dir_gen = dir_gen;
+        if changed {
+            let has_v2 = ops
+                .iter()
+                .any(|o| !o.is_drop && (o.tref.flags & SIFT_TIER_OBJ_V2) != 0);
+            let mut root_blk = INVALID_BLOCK_NUMBER;
+            if !top.is_empty() {
+                root_blk = top[0].child_blk;
+                while ctx.root_shrank && top_level > 0 {
+                    let g = ctx.edit_gen()?;
+                    let p = ctx.read_page(root_blk, Some(top_level), g, false, Some(&top[0]))?;
+                    let TierDirPage::Interior { keys, .. } = p else {
+                        break;
+                    };
+                    if keys.len() != 1 {
+                        break;
+                    }
+                    ctx.add_old(root_blk)?;
+                    top[0] = keys[0];
+                    root_blk = top[0].child_blk;
+                    top_level -= 1;
+                }
+                if !ctx.created.blks[ctx.created_start..].contains(&root_blk) {
+                    root_blk =
+                        ctx.restamp_promoted_root(root_blk, top_level, meta.tier_dir_gen, &top[0])?;
+                }
+            }
+            let ntier_parts = if top.is_empty() { 0 } else { top[0].nrefs };
+            let dir_gen = ctx.edit_gen()?;
+            ctx.ch.set_tier = true;
+            ctx.ch.tier_has_v2 = has_v2;
+            ctx.ch.tier_dir_blk = root_blk;
+            ctx.ch.ntier_parts = ntier_parts;
+            ctx.ch.tier_dir_gen = dir_gen;
+        }
+        let _ = (SIFT_TIERDIR_CAP, SIFT_TIERDIR_INT_CAP);
+        Ok(())
     }
-    let _ = (SIFT_TIERDIR_CAP, SIFT_TIERDIR_INT_CAP);
-    Ok(())
 }

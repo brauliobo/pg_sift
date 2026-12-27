@@ -546,12 +546,13 @@ pub fn t1_point_prepare_rows() {
 /* ---- Escalation helpers ---- */
 
 pub unsafe fn esc_attach_shm(create: bool, pglm_out: *mut bool) -> *mut c_void {
-    let mut raw = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    let name = c"sift_rowlock".as_ptr();
-    if create {
-        let _ = unsafe {
-            sift_rs_dsm_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut raw = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let name = c"sift_rowlock".as_ptr();
+        if create {
+            let _ = sift_rs_dsm_try(
                 name,
                 esc_table_bytes(),
                 esc_shm_init_cb,
@@ -559,42 +560,40 @@ pub unsafe fn esc_attach_shm(create: bool, pglm_out: *mut bool) -> *mut c_void {
                 0,
                 &mut raw,
                 &mut eb,
-            )
-        };
-    } else {
-        let build = unsafe { sift_dsm_host_code_id() };
-        let _ = unsafe { sift_rs_dsm_find_build(name, build, ptr::null_mut(), &mut raw, &mut eb) };
-    }
-    unsafe { *pglm_out = false };
-    if !raw.is_null() {
-        let aligned = (((raw as usize) + 127) & !127) as *mut c_void;
-        let sl = unsafe { &*aligned.cast::<CSiftRowLockShmLayout>() };
-        let rtr = c_int::from(u16::from_ne_bytes([
-            sl.rows.area_lock[0],
-            sl.rows.area_lock[1],
-        ]));
-        let etr = c_int::from(u16::from_ne_bytes([sl.esc[0].lock[0], sl.esc[0].lock[1]]));
-        unsafe {
-            let _ = sift_f2_pg_tranche(rtr, c"sift_rowlock".as_ptr());
-            let _ = sift_f2_pg_tranche(etr, c"sift_lock_esc".as_ptr());
+            );
+        } else {
+            let build = sift_dsm_host_code_id();
+            let _ = sift_rs_dsm_find_build(name, build, ptr::null_mut(), &mut raw, &mut eb);
         }
-        aligned
-    } else {
-        if create {
-            unsafe { *pglm_out = true };
-            let why = sift_dsm_why();
-            if unsafe { sift_shm_first(name, why) } {
-                let s = unsafe { core::ffi::CStr::from_ptr(why) }
-                    .to_str()
-                    .unwrap_or("");
-                if let Ok(msg) = std::ffi::CString::new(format!(
-                    "sift_table row locks use the lock manager of the server: {s}"
-                )) {
-                    unsafe { sift_tbl_f2_pg_log(19, msg.as_ptr()) };
+        *pglm_out = false;
+        if !raw.is_null() {
+            let aligned = (((raw as usize) + 127) & !127) as *mut c_void;
+            let sl = &*aligned.cast::<CSiftRowLockShmLayout>();
+            let rtr = c_int::from(u16::from_ne_bytes([
+                sl.rows.area_lock[0],
+                sl.rows.area_lock[1],
+            ]));
+            let etr = c_int::from(u16::from_ne_bytes([sl.esc[0].lock[0], sl.esc[0].lock[1]]));
+            {
+                let _ = sift_f2_pg_tranche(rtr, c"sift_rowlock".as_ptr());
+                let _ = sift_f2_pg_tranche(etr, c"sift_lock_esc".as_ptr());
+            }
+            aligned
+        } else {
+            if create {
+                *pglm_out = true;
+                let why = sift_dsm_why();
+                if sift_shm_first(name, why) {
+                    let s = core::ffi::CStr::from_ptr(why).to_str().unwrap_or("");
+                    if let Ok(msg) = std::ffi::CString::new(format!(
+                        "sift_table row locks use the lock manager of the server: {s}"
+                    )) {
+                        sift_tbl_f2_pg_log(19, msg.as_ptr());
+                    }
                 }
             }
+            ptr::null_mut()
         }
-        ptr::null_mut()
     }
 }
 pub fn esc_reset_txn_cx() {

@@ -63,103 +63,100 @@ pub unsafe fn sift_scope_l1_exact_delta(
     nspans: u32,
     put: bool,
 ) -> bool {
-    if to.is_null() || from.is_null() || spans_ptr.is_null() || nspans == 0 {
-        return false;
-    }
-    // SAFETY: caller provides `nspans` valid `ScopePlaneSpan` records.
-    let spans = unsafe { slice::from_raw_parts(spans_ptr, nspans as usize) };
-    let Some(l1_span) = spans
-        .iter()
-        .find(|s| s.width == L1_NODE_SIZE && u64::from(s.off) < cold_end)
-    else {
-        return false;
-    };
-    if l1_span.nrec == 0 {
-        return false;
-    }
-    let span_off = u64::from(l1_span.off);
-    let footer_off = span_off + u64::from(l1_span.nrec) * (L1_NODE_SIZE as u64);
-    if span_off < off || footer_off + 16 > off + u64::from(len) {
-        return false;
-    }
-    // SAFETY: `from` holds `len` readable bytes.
-    let from_slice = unsafe { slice::from_raw_parts(from, len as usize) };
-    let fpos = (footer_off - off) as usize;
-    let footer_nrec = le_u32(from_slice, fpos);
-    let footer_flags = le_u32(from_slice, fpos + 4);
-    let pool_len = le_u64(from_slice, fpos + 8);
-    let padded_pool = (pool_len + 7) & !7;
-    if footer_nrec != l1_span.nrec || (footer_flags & SIFT_SEC_FOOTER_OFF64) != 0 {
-        return false;
-    }
-    let Some(l1_off) = span_off.checked_sub(padded_pool) else {
-        return false;
-    };
-    if pool_len > span_off || l1_off < off {
-        return false;
-    }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if to.is_null() || from.is_null() || spans_ptr.is_null() || nspans == 0 {
+            return false;
+        }
+        let spans = slice::from_raw_parts(spans_ptr, nspans as usize);
+        let Some(l1_span) = spans
+            .iter()
+            .find(|s| s.width == L1_NODE_SIZE && u64::from(s.off) < cold_end)
+        else {
+            return false;
+        };
+        if l1_span.nrec == 0 {
+            return false;
+        }
+        let span_off = u64::from(l1_span.off);
+        let footer_off = span_off + u64::from(l1_span.nrec) * (L1_NODE_SIZE as u64);
+        if span_off < off || footer_off + 16 > off + u64::from(len) {
+            return false;
+        }
+        let from_slice = slice::from_raw_parts(from, len as usize);
+        let fpos = (footer_off - off) as usize;
+        let footer_nrec = le_u32(from_slice, fpos);
+        let footer_flags = le_u32(from_slice, fpos + 4);
+        let pool_len = le_u64(from_slice, fpos + 8);
+        let padded_pool = (pool_len + 7) & !7;
+        if footer_nrec != l1_span.nrec || (footer_flags & SIFT_SEC_FOOTER_OFF64) != 0 {
+            return false;
+        }
+        let Some(l1_off) = span_off.checked_sub(padded_pool) else {
+            return false;
+        };
+        if pool_len > span_off || l1_off < off {
+            return false;
+        }
 
-    let mut moved = false;
-    let mut tmp: Vec<u64> = Vec::new();
-    for r in 0..l1_span.nrec {
-        let nd_pos = (span_off - off) as usize + (r as usize) * L1_NODE_SIZE as usize;
-        let nd_flags = le_u32(from_slice, nd_pos + 12);
-        let bloom_off = le_u32(from_slice, nd_pos + 64);
-        let bloom_len = le_u32(from_slice, nd_pos + 68);
-        if bloom_len == 0 || (nd_flags & SIFT_L1_HAS_BLOOM) != 0 || (bloom_len & 7) != 0 {
-            continue;
-        }
-        let nm = (bloom_len / 8) as usize;
-        if nm <= 1 || u64::from(bloom_off) + u64::from(bloom_len) > pool_len {
-            continue;
-        }
-        if !moved {
-            if !ptr::eq(to, from) {
-                // SAFETY: `to` and `from` each cover `len` bytes.
-                unsafe { ptr::copy_nonoverlapping(from, to, len as usize) };
+        let mut moved = false;
+        let mut tmp: Vec<u64> = Vec::new();
+        for r in 0..l1_span.nrec {
+            let nd_pos = (span_off - off) as usize + (r as usize) * L1_NODE_SIZE as usize;
+            let nd_flags = le_u32(from_slice, nd_pos + 12);
+            let bloom_off = le_u32(from_slice, nd_pos + 64);
+            let bloom_len = le_u32(from_slice, nd_pos + 68);
+            if bloom_len == 0 || (nd_flags & SIFT_L1_HAS_BLOOM) != 0 || (bloom_len & 7) != 0 {
+                continue;
             }
-            moved = true;
-        }
-        let at = (l1_off + u64::from(bloom_off) - off) as usize;
-        tmp.clear();
-        tmp.resize(nm, 0);
-        // SAFETY: `to` covers `len` writable bytes (may alias `from` when `to == from`).
-        let to_slice = unsafe { slice::from_raw_parts_mut(to, len as usize) };
-        if put {
-            let mut prev = 0u64;
-            for (j, slot) in tmp.iter_mut().enumerate() {
-                // SAFETY: read directly from `from` before mutating `to` in-place.
-                let v = unsafe {
-                    let p = from.add(at + j * 8);
-                    u64::from_le_bytes(*p.cast::<[u8; 8]>())
-                };
-                *slot = v.wrapping_sub(prev);
-                prev = v;
+            let nm = (bloom_len / 8) as usize;
+            if nm <= 1 || u64::from(bloom_off) + u64::from(bloom_len) > pool_len {
+                continue;
             }
-            for (j, &val) in tmp.iter().enumerate() {
-                let bytes = val.to_le_bytes();
-                for (b, &byte) in bytes.iter().enumerate() {
-                    to_slice[at + b * nm + j] = byte;
+            if !moved {
+                if !ptr::eq(to, from) {
+                    ptr::copy_nonoverlapping(from, to, len as usize);
+                }
+                moved = true;
+            }
+            let at = (l1_off + u64::from(bloom_off) - off) as usize;
+            tmp.clear();
+            tmp.resize(nm, 0);
+            let to_slice = slice::from_raw_parts_mut(to, len as usize);
+            if put {
+                let mut prev = 0u64;
+                for (j, slot) in tmp.iter_mut().enumerate() {
+                    let v = {
+                        let p = from.add(at + j * 8);
+                        u64::from_le_bytes(*p.cast::<[u8; 8]>())
+                    };
+                    *slot = v.wrapping_sub(prev);
+                    prev = v;
+                }
+                for (j, &val) in tmp.iter().enumerate() {
+                    let bytes = val.to_le_bytes();
+                    for (b, &byte) in bytes.iter().enumerate() {
+                        to_slice[at + b * nm + j] = byte;
+                    }
+                }
+            } else {
+                // Copy from `from` (which may alias `to`) into `tmp`, then write back.
+                for (j, slot) in tmp.iter_mut().enumerate() {
+                    let mut bytes = [0u8; 8];
+                    for (b, dst) in bytes.iter_mut().enumerate() {
+                        *dst = *from.add(at + b * nm + j);
+                    }
+                    *slot = u64::from_le_bytes(bytes);
+                }
+                let mut acc = 0u64;
+                for (j, &delta) in tmp.iter().enumerate() {
+                    acc = acc.wrapping_add(delta);
+                    to_slice[at + j * 8..at + (j + 1) * 8].copy_from_slice(&acc.to_le_bytes());
                 }
             }
-        } else {
-            // Copy from `from` (which may alias `to`) into `tmp`, then write back.
-            for (j, slot) in tmp.iter_mut().enumerate() {
-                let mut bytes = [0u8; 8];
-                for (b, dst) in bytes.iter_mut().enumerate() {
-                    // SAFETY: `at + b * nm + j < len`.
-                    *dst = unsafe { *from.add(at + b * nm + j) };
-                }
-                *slot = u64::from_le_bytes(bytes);
-            }
-            let mut acc = 0u64;
-            for (j, &delta) in tmp.iter().enumerate() {
-                acc = acc.wrapping_add(delta);
-                to_slice[at + j * 8..at + (j + 1) * 8].copy_from_slice(&acc.to_le_bytes());
-            }
         }
+        moved
     }
-    moved
 }
 
 /// Replaces `sift_scope_lz4_pack` (`src/col/f2/scope/chunk_part_pack.c`).
@@ -171,43 +168,40 @@ pub(crate) unsafe fn sift_rs_f2b_lz4_pack(
     len: u64,
     out: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    if len >= MAX_ALLOC_SIZE as u64 {
-        return Err(SiftError::Limit {
-            msg: "scope summary hot header exceeds size limit".to_owned(),
-            detail: String::new(),
-            hint: "Use fewer keys per member or cluster the scope.".to_owned(),
-        });
-    }
-    let len_usize = len as usize;
-    // SAFETY: pure availability check.
-    let has_lz4 = len_usize > 0 && unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) };
-    let mut packed: Vec<u8> = Vec::new();
-    let mut clen = 0usize;
-    if has_lz4 {
-        // SAFETY: pure bound calculation.
-        let cap = unsafe { sift_host_colz_bound(SIFT_CC_ALG_LZ4, len_usize) };
-        if cap > 0 && cap <= MAX_ALLOC_SIZE {
-            packed.resize(cap, 0);
-            // SAFETY: `raw` has `len_usize` bytes and `packed` has `cap` bytes; matches `sift_scope_lz4_pack` HC level 9.
-            clen = unsafe {
-                sift_colz_compress(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if len >= MAX_ALLOC_SIZE as u64 {
+            return Err(SiftError::Limit {
+                msg: "scope summary hot header exceeds size limit".to_owned(),
+                detail: String::new(),
+                hint: "Use fewer keys per member or cluster the scope.".to_owned(),
+            });
+        }
+        let len_usize = len as usize;
+        let has_lz4 = len_usize > 0 && sift_host_colz_available(SIFT_CC_ALG_LZ4);
+        let mut packed: Vec<u8> = Vec::new();
+        let mut clen = 0usize;
+        if has_lz4 {
+            let cap = sift_host_colz_bound(SIFT_CC_ALG_LZ4, len_usize);
+            if cap > 0 && cap <= MAX_ALLOC_SIZE {
+                packed.resize(cap, 0);
+                clen = sift_colz_compress(
                     i32::from(SIFT_CC_ALG_LZ4),
                     9,
                     raw.cast(),
                     len_usize,
                     packed.as_mut_ptr().cast(),
                     cap,
-                )
-            };
+                );
+            }
         }
+        let (src_ptr, src_len) = if clen > 0 && clen < len_usize {
+            (packed.as_ptr(), clen as i32)
+        } else {
+            (raw, len_usize as i32)
+        };
+        host_result!(sift_f2b_hook_stringinfo_init_set(out, src_ptr, src_len))
     }
-    let (src_ptr, src_len) = if clen > 0 && clen < len_usize {
-        (packed.as_ptr(), clen as i32)
-    } else {
-        (raw, len_usize as i32)
-    };
-    // SAFETY: `sift_f2b_hook_stringinfo_init_set` guards PG StringInfo alloc in `SIFT_HOST_TRY`.
-    unsafe { host_result!(sift_f2b_hook_stringinfo_init_set(out, src_ptr, src_len)) }
 }
 
 /// Replaces `sift_scope_chunk_next_reusable` (`src/col/f2/scope/chunk_part_pack.c`).
@@ -230,15 +224,16 @@ pub(crate) unsafe fn sift_scope_chunk_next_reusable_keys(
     key_first_out: *mut u32,
     key_count_out: *mut u32,
 ) -> bool {
-    let mut refs_raw = ptr::null();
-    let mut nrefs = 0u32;
-    let mut start_ptr = ptr::null();
-    let mut nchunks = 0u16;
-    let mut base = 0u64;
-    let mut chunks_ptr = ptr::null();
-    let mut cow_ptr = ptr::null();
-    // SAFETY: reads `SiftScopePool` and `ScopeChunkReader` fields cleanly.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut refs_raw = ptr::null();
+        let mut nrefs = 0u32;
+        let mut start_ptr = ptr::null();
+        let mut nchunks = 0u16;
+        let mut base = 0u64;
+        let mut chunks_ptr = ptr::null();
+        let mut cow_ptr = ptr::null();
+
         sift_f2b_hook_pool_refs(obj, &mut refs_raw, &mut nrefs);
         sift_f2b_hook_ctree_reuse_meta(
             old.cast(),
@@ -249,78 +244,66 @@ pub(crate) unsafe fn sift_scope_chunk_next_reusable_keys(
             &mut chunks_ptr,
             &mut cow_ptr,
         );
-    }
-    if start_ptr.is_null() || chunks_ptr.is_null() {
-        return false;
-    }
-    // SAFETY: `start` has `nchunks + 1` entries, `chunks` has `nchunks` entries.
-    let (starts, chunks, obj_off) = unsafe {
-        (
+
+        if start_ptr.is_null() || chunks_ptr.is_null() {
+            return false;
+        }
+        let (starts, chunks, obj_off) = (
             slice::from_raw_parts(start_ptr, usize::from(nchunks) + 1),
             slice::from_raw_parts(chunks_ptr, usize::from(nchunks)),
             (*obj).off,
-        )
-    };
-    let (ri, ck) = (&mut *ref_i, &mut *chunk_k);
-    while *ri < nrefs {
-        // SiftScopePoolRef (64 bytes): off@0 (8), len@8 (8), source.off@40 (24 + 16 = 40)
-        // SAFETY: `refs_raw` holds `nrefs` 64-byte `SiftScopePoolRef` records.
-        let rbytes = unsafe { slice::from_raw_parts(refs_raw.add((*ri as usize) * 64), 64) };
-        let r_off = le_u64(rbytes, 0);
-        let r_len = le_u64(rbytes, 8);
-        let r_src_off = le_u64(rbytes, 40);
-        if *ck == u16::MAX {
-            let want = r_src_off.max(base) - base;
-            let pos = starts[..usize::from(nchunks)].partition_point(|&v| v < want);
-            *ck = pos as u16;
-        }
-        while *ck < nchunks && base + starts[usize::from(*ck) + 1] <= r_src_off + r_len {
-            let k = *ck;
-            *ck += 1;
-            let was = &chunks[usize::from(k)];
-            let src = base + starts[usize::from(k)];
-            let len = starts[usize::from(k) + 1] - starts[usize::from(k)];
-            let dst = r_off + (src - r_src_off) - obj_off;
-            let packed = if hot { was.hot_off } else { was.cold_off };
-            let packed_len = if hot { was.hot_len } else { was.cold_len };
-            // SAFETY: `selected` holds at least `nchunks` booleans.
-            let is_sel = unsafe { *selected.add(usize::from(k)) };
-            if is_sel || (skip_empty && len == 0) || dst < cursor || dst + len > limit {
-                continue;
+        );
+        let (ri, ck) = (&mut *ref_i, &mut *chunk_k);
+        while *ri < nrefs {
+            // SiftScopePoolRef (64 bytes): off@0 (8), len@8 (8), source.off@40 (24 + 16 = 40)
+            let rbytes = slice::from_raw_parts(refs_raw.add((*ri as usize) * 64), 64);
+            let r_off = le_u64(rbytes, 0);
+            let r_len = le_u64(rbytes, 8);
+            let r_src_off = le_u64(rbytes, 40);
+            if *ck == u16::MAX {
+                let want = r_src_off.max(base) - base;
+                let pos = starts[..usize::from(nchunks)].partition_point(|&v| v < want);
+                *ck = pos as u16;
             }
-            let cow_ok = !cow_ptr.is_null() && packed_len > 0 && {
-                // SAFETY: `cow_ptr` is a valid non-null `ScopeCowDir *`.
-                unsafe {
+            while *ck < nchunks && base + starts[usize::from(*ck) + 1] <= r_src_off + r_len {
+                let k = *ck;
+                *ck += 1;
+                let was = &chunks[usize::from(k)];
+                let src = base + starts[usize::from(k)];
+                let len = starts[usize::from(k) + 1] - starts[usize::from(k)];
+                let dst = r_off + (src - r_src_off) - obj_off;
+                let packed = if hot { was.hot_off } else { was.cold_off };
+                let packed_len = if hot { was.hot_len } else { was.cold_len };
+                let is_sel = *selected.add(usize::from(k));
+                if is_sel || (skip_empty && len == 0) || dst < cursor || dst + len > limit {
+                    continue;
+                }
+                let cow_ok = !cow_ptr.is_null() && packed_len > 0 && {
                     sift_scope_cow_has_range(
                         cow_ptr,
                         packed,
                         u64::from(packed_len),
                         SEC_SCOPE_COW_CHUNK,
                     )
+                };
+                let has_cow = (packed & SIFT_SCOPE_EXTENT_BIT) != 0 || cow_ok;
+                if !has_cow {
+                    continue;
                 }
-            };
-            let has_cow = (packed & SIFT_SCOPE_EXTENT_BIT) != 0 || cow_ok;
-            if !has_cow {
-                continue;
-            }
-            // SAFETY: output pointers are valid.
-            unsafe {
+
                 *k_out = k;
                 *len_out = len;
                 *dst_out = dst;
-                if !key_first_out.is_null() {
-                    *key_first_out = was.key_first;
-                }
-                if !key_count_out.is_null() {
-                    *key_count_out = was.key_count;
-                }
+                sift_pg_base::guard::write_opt(key_first_out, was.key_first);
+                sift_pg_base::guard::write_opt(key_count_out, was.key_count);
+
+                return true;
             }
-            return true;
+            *ri += 1;
+            *ck = u16::MAX;
         }
-        *ri += 1;
-        *ck = u16::MAX;
+        false
     }
-    false
 }
 
 /// Replaces `sift_scope_opt_prepare_sub` (`src/col/f2/scope/chunk_part_pack.c`).
@@ -337,25 +320,23 @@ pub(crate) unsafe fn sift_rs_f2b_opt_prepare_sub(
     raw_cap: &mut usize,
     crc_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ent`, `raw_buf`, `raw_cap` are valid pointers.
-    let (e, cap_ref, buf_ref) = unsafe { (&mut *ent, &mut *raw_cap, &mut *raw_buf) };
-    let rlen = e.raw_len as usize;
-    // SAFETY: grows PG buffer in `CurrentMemoryContext`.
-    unsafe { super::host_grow_buf(ptr::null_mut(), buf_ref, cap_ref, rlen)? };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        super::read_section_into(raw_obj, raw_off, rlen as u64, (*buf_ref).cast::<c_void>())
-    }?;
-    // SAFETY: `*buf_ref` holds `rlen` readable bytes.
-    let raw_slice = unsafe { slice::from_raw_parts(*buf_ref, rlen) };
-    let crc = crc32c(raw_slice);
-    let mut out_len = 0u64;
-    let (mut hm, mut hmr, mut rr) = (false, false, false);
-    // SAFETY: reads `out->len`.
-    unsafe { sift_f2b_hook_write_meta(out, &mut out_len, &mut hm, &mut hmr, &mut rr) };
-    e.crc = crc;
-    e.blob_off = out_len - base_off;
-    *crc_out = crc;
-    Ok(())
+        let (e, cap_ref, buf_ref) = (&mut *ent, &mut *raw_cap, &mut *raw_buf);
+        let rlen = e.raw_len as usize;
+        super::host_grow_buf(ptr::null_mut(), buf_ref, cap_ref, rlen)?;
+
+        super::read_section_into(raw_obj, raw_off, rlen as u64, (*buf_ref).cast::<c_void>())?;
+        let raw_slice = slice::from_raw_parts(*buf_ref, rlen);
+        let crc = crc32c(raw_slice);
+        let mut out_len = 0u64;
+        let (mut hm, mut hmr, mut rr) = (false, false, false);
+        sift_f2b_hook_write_meta(out, &mut out_len, &mut hm, &mut hmr, &mut rr);
+        e.crc = crc;
+        e.blob_off = out_len - base_off;
+        *crc_out = crc;
+        Ok(())
+    }
 }
 
 /// Replaces `sift_scope_opt_read_old_ents` (`src/col/f2/scope/chunk_part_pack.c`).
@@ -369,50 +350,50 @@ pub(crate) unsafe fn sift_rs_f2b_opt_read_old_ents(
     old_cnt_out: &mut u32,
     ents_out: &mut *mut CScopeOptSubEntry,
 ) -> Result<(), sift_host::SiftError> {
-    *old_cnt_out = 0;
-    *ents_out = ptr::null_mut();
-    if old_ctree.is_null() || old_blob_len < 8 {
-        return Ok(());
-    }
-    let mut om = 0u32;
-    let mut oc = 0u32;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        *old_cnt_out = 0;
+        *ents_out = ptr::null_mut();
+        if old_ctree.is_null() || old_blob_len < 8 {
+            return Ok(());
+        }
+        let mut om = 0u32;
+        let mut oc = 0u32;
+
         crate::scope::store::pg_leaf::ctree_packed_read(
             old_ctree,
             old_blob_off,
             4,
             (&raw mut om).cast(),
-        )
-    }?;
-    if om != SIFT_SCOPE_OPT_VAR_BIT {
-        return Ok(());
-    }
-    unsafe {
+        )?;
+        if om != SIFT_SCOPE_OPT_VAR_BIT {
+            return Ok(());
+        }
+
         crate::scope::store::pg_leaf::ctree_packed_read(
             old_ctree,
             old_blob_off + old_blob_len - 4,
             4,
             (&raw mut oc).cast(),
-        )
-    }?;
-    let esz = size_of::<CScopeOptSubEntry>() as u64;
-    if oc == 0 || u64::from(oc) * esz + 8 > old_blob_len {
-        return Ok(());
-    }
-    let oidx = old_blob_off + old_blob_len - 4 - u64::from(oc) * esz;
-    let ents = host_palloc((oc as usize) * size_of::<CScopeOptSubEntry>(), false)?
-        .cast::<CScopeOptSubEntry>();
-    unsafe {
+        )?;
+        let esz = size_of::<CScopeOptSubEntry>() as u64;
+        if oc == 0 || u64::from(oc) * esz + 8 > old_blob_len {
+            return Ok(());
+        }
+        let oidx = old_blob_off + old_blob_len - 4 - u64::from(oc) * esz;
+        let ents = host_palloc((oc as usize) * size_of::<CScopeOptSubEntry>(), false)?
+            .cast::<CScopeOptSubEntry>();
+
         crate::scope::store::pg_leaf::ctree_packed_read(
             old_ctree,
             oidx,
             u64::from(oc) * esz,
             ents.cast::<c_void>(),
-        )
-    }?;
-    *old_cnt_out = oc;
-    *ents_out = ents;
-    Ok(())
+        )?;
+        *old_cnt_out = oc;
+        *ents_out = ents;
+        Ok(())
+    }
 }
 
 /// Replaces `sift_scope_opt_compress_sub` (`src/col/f2/scope/chunk_part_pack.c`).
@@ -428,27 +409,25 @@ pub(crate) unsafe fn sift_rs_f2b_opt_compress_sub(
     comp_buf: &mut *mut u8,
     comp_cap: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    let rlen_u = rlen as usize;
-    // SAFETY: pure bound calculation.
-    let bound = unsafe { sift_host_colz_bound(SIFT_CC_ALG_ZSTD, rlen_u) }.max(rlen_u);
-    // SAFETY: `ent`, `comp_buf`, `comp_cap` are valid.
-    let (e, cap_ref, buf_ref) = unsafe { (&mut *ent, &mut *comp_cap, &mut *comp_buf) };
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: grows PG buffer in `CurrentMemoryContext`.
-    unsafe { super::host_grow_buf(ptr::null_mut(), buf_ref, cap_ref, bound)? };
-    let mut clen = 0usize;
-    // SAFETY: `raw_buf` has `rlen_u` bytes and `*buf_ref` has `bound` bytes.
-    let zst = unsafe {
-        sift_host_zstd_compress(raw_buf, rlen_u, level, *buf_ref, bound, &mut clen, &mut eb)
-    };
-    if zst == SiftStatus::Ok && clen > 0 && clen < rlen_u {
-        unsafe { super::write_scope_data(out, (*buf_ref).cast(), clen as u64) }?;
-        e.comp_len = clen as u32;
-    } else {
-        unsafe { super::write_scope_data(out, raw_buf.cast(), u64::from(rlen)) }?;
-        e.comp_len = rlen | SIFT_SCOPE_OPT_RAW_BIT;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rlen_u = rlen as usize;
+        let bound = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, rlen_u).max(rlen_u);
+        let (e, cap_ref, buf_ref) = (&mut *ent, &mut *comp_cap, &mut *comp_buf);
+        let mut eb = SiftErrBuf::zeroed();
+        super::host_grow_buf(ptr::null_mut(), buf_ref, cap_ref, bound)?;
+        let mut clen = 0usize;
+        let zst =
+            sift_host_zstd_compress(raw_buf, rlen_u, level, *buf_ref, bound, &mut clen, &mut eb);
+        if zst == SiftStatus::Ok && clen > 0 && clen < rlen_u {
+            super::write_scope_data(out, (*buf_ref).cast(), clen as u64)?;
+            e.comp_len = clen as u32;
+        } else {
+            super::write_scope_data(out, raw_buf.cast(), u64::from(rlen))?;
+            e.comp_len = rlen | SIFT_SCOPE_OPT_RAW_BIT;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Replaces `sift_scope_preserve_stream_direct` (`src/col/f2/scope/chunk_part_pack.c`).
@@ -463,17 +442,17 @@ pub unsafe fn sift_scope_preserve_stream_direct(
     stream_end: u64,
     segs_ptr: *mut CScopeStreamSeg,
 ) -> u16 {
-    if stream_end <= stream_start || old.is_null() {
-        return 0;
-    }
-    // SAFETY: checks `old` and `obj->arg` borrow invariants.
-    if !unsafe { sift_f2b_hook_preserve_check(obj, old, hot) } {
-        return 0;
-    }
-    let (mut start_ptr, mut nchunks, mut base, mut chunks_ptr, mut cow_ptr) =
-        (ptr::null(), 0u16, 0u64, ptr::null(), ptr::null());
-    // SAFETY: reads `old` metadata fields.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if stream_end <= stream_start || old.is_null() {
+            return 0;
+        }
+        if !sift_f2b_hook_preserve_check(obj, old, hot) {
+            return 0;
+        }
+        let (mut start_ptr, mut nchunks, mut base, mut chunks_ptr, mut cow_ptr) =
+            (ptr::null(), 0u16, 0u64, ptr::null(), ptr::null());
+
         sift_f2b_hook_ctree_reuse_meta(
             old.cast(),
             hot,
@@ -483,32 +462,27 @@ pub unsafe fn sift_scope_preserve_stream_direct(
             &mut chunks_ptr,
             &mut cow_ptr,
         );
-    }
-    if chunks_ptr.is_null() {
-        return 0;
-    }
-    // SAFETY: `chunks` has `nchunks` entries and `segs_ptr` has `SIFT_SCOPE_CTREE_MAX_CHUNKS`.
-    let (chunks, segs) = unsafe {
-        (
+
+        if chunks_ptr.is_null() {
+            return 0;
+        }
+        let (chunks, segs) = (
             slice::from_raw_parts(chunks_ptr, usize::from(nchunks)),
             slice::from_raw_parts_mut(segs_ptr, SIFT_SCOPE_CTREE_MAX_CHUNKS),
-        )
-    };
-    let mut selected = [false; SIFT_SCOPE_CTREE_MAX_CHUNKS];
-    let mut cursor = stream_start;
-    let mut reused_bytes = 0u64;
-    let mut n = 0usize;
-    let mut ref_i = 0u32;
-    let mut chunk_k = u16::MAX;
-    let mut k = 0u16;
-    let mut len = 0u64;
-    let mut dst = 0u64;
-    let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u64;
+        );
+        let mut selected = [false; SIFT_SCOPE_CTREE_MAX_CHUNKS];
+        let mut cursor = stream_start;
+        let mut reused_bytes = 0u64;
+        let mut n = 0usize;
+        let mut ref_i = 0u32;
+        let mut chunk_k = u16::MAX;
+        let mut k = 0u16;
+        let mut len = 0u64;
+        let mut dst = 0u64;
+        let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u64;
 
-    loop {
-        // SAFETY: `obj`, `old`, and stack buffers satisfy `sift_scope_chunk_next_reusable`.
-        let found = unsafe {
-            sift_scope_chunk_next_reusable_keys(
+        loop {
+            let found = sift_scope_chunk_next_reusable_keys(
                 obj,
                 old,
                 hot,
@@ -523,14 +497,16 @@ pub unsafe fn sift_scope_preserve_stream_direct(
                 &mut dst,
                 ptr::null_mut(),
                 ptr::null_mut(),
-            )
-        };
-        if !found {
-            break;
-        }
-        let was = &chunks[usize::from(k)];
-        let push_raw_gap =
-            |segs: &mut [CScopeStreamSeg], n: &mut usize, cursor: &mut u64, limit: u64| -> bool {
+            );
+            if !found {
+                break;
+            }
+            let was = &chunks[usize::from(k)];
+            let push_raw_gap = |segs: &mut [CScopeStreamSeg],
+                                n: &mut usize,
+                                cursor: &mut u64,
+                                limit: u64|
+             -> bool {
                 while *cursor < limit {
                     if *n >= SIFT_SCOPE_CTREE_MAX_CHUNKS {
                         return false;
@@ -546,41 +522,42 @@ pub unsafe fn sift_scope_preserve_stream_direct(
                 }
                 true
             };
-        if !push_raw_gap(segs, &mut n, &mut cursor, dst) || n >= SIFT_SCOPE_CTREE_MAX_CHUNKS {
+            if !push_raw_gap(segs, &mut n, &mut cursor, dst) || n >= SIFT_SCOPE_CTREE_MAX_CHUNKS {
+                return 0;
+            }
+            segs[n] = CScopeStreamSeg {
+                off: dst,
+                len,
+                k0: was.key_first,
+                k1: was.key_first + was.key_count,
+                has_keys: was.key_count > 0,
+                pad0: 0,
+                reused: k + 1,
+                pad1: 0,
+            };
+            n += 1;
+            selected[usize::from(k)] = true;
+            reused_bytes += len;
+            cursor = dst + len;
+        }
+        while cursor < stream_end {
+            if n >= SIFT_SCOPE_CTREE_MAX_CHUNKS {
+                return 0;
+            }
+            let take = (stream_end - cursor).min(chunk_b);
+            segs[n] = CScopeStreamSeg {
+                off: cursor,
+                len: take,
+                ..CScopeStreamSeg::default()
+            };
+            n += 1;
+            cursor += take;
+        }
+        if reused_bytes == 0 || reused_bytes * 4 < (stream_end - stream_start) * 3 {
             return 0;
         }
-        segs[n] = CScopeStreamSeg {
-            off: dst,
-            len,
-            k0: was.key_first,
-            k1: was.key_first + was.key_count,
-            has_keys: was.key_count > 0,
-            pad0: 0,
-            reused: k + 1,
-            pad1: 0,
-        };
-        n += 1;
-        selected[usize::from(k)] = true;
-        reused_bytes += len;
-        cursor = dst + len;
+        n as u16
     }
-    while cursor < stream_end {
-        if n >= SIFT_SCOPE_CTREE_MAX_CHUNKS {
-            return 0;
-        }
-        let take = (stream_end - cursor).min(chunk_b);
-        segs[n] = CScopeStreamSeg {
-            off: cursor,
-            len: take,
-            ..CScopeStreamSeg::default()
-        };
-        n += 1;
-        cursor += take;
-    }
-    if reused_bytes == 0 || reused_bytes * 4 < (stream_end - stream_start) * 3 {
-        return 0;
-    }
-    n as u16
 }
 
 /// Replaces `sift_scope_fill_chunk_keys` (`src/col/f2/scope/chunk_part_pack.c`).
@@ -600,34 +577,31 @@ pub(crate) unsafe fn sift_rs_f2b_fill_chunk_keys(
     chunks_ptr: *mut CScopeKeyRangeChunk,
     nchunks: u16,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `kl_ptr` is valid.
-    let kl = unsafe { *kl_ptr };
-    if kl.l2_roots_base == 0 || nchunks == 0 {
-        return Ok(());
-    }
-    let hot_segs = if nhot_segs == 0 || hot_segs_ptr.is_null() {
-        &[]
-    } else {
-        // SAFETY: `hot_segs_ptr` has `nhot_segs` entries.
-        unsafe { slice::from_raw_parts(hot_segs_ptr, usize::from(nhot_segs)) }
-    };
-    let cold_segs = if ncold_segs == 0 || cold_segs_ptr.is_null() {
-        &[]
-    } else {
-        // SAFETY: `cold_segs_ptr` has `ncold_segs` entries.
-        unsafe { slice::from_raw_parts(cold_segs_ptr, usize::from(ncold_segs)) }
-    };
-    // SAFETY: `chunks_ptr` holds `nchunks` writable entries.
-    let chunks = unsafe { slice::from_raw_parts_mut(chunks_ptr, usize::from(nchunks)) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let kl = *kl_ptr;
+        if kl.l2_roots_base == 0 || nchunks == 0 {
+            return Ok(());
+        }
+        let hot_segs = if nhot_segs == 0 || hot_segs_ptr.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(hot_segs_ptr, usize::from(nhot_segs))
+        };
+        let cold_segs = if ncold_segs == 0 || cold_segs_ptr.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(cold_segs_ptr, usize::from(ncold_segs))
+        };
+        let chunks = slice::from_raw_parts_mut(chunks_ptr, usize::from(nchunks));
 
-    let old_chunks: &[CScopeKeyRangeChunk] = if !old_ctree.is_null() {
-        let mut sp = ptr::null();
-        let mut onc = 0u16;
-        let mut base = 0u64;
-        let mut ocp = ptr::null();
-        let mut cow = ptr::null();
-        // SAFETY: reads `old_ctree` chunks pointer.
-        unsafe {
+        let old_chunks: &[CScopeKeyRangeChunk] = if !old_ctree.is_null() {
+            let mut sp = ptr::null();
+            let mut onc = 0u16;
+            let mut base = 0u64;
+            let mut ocp = ptr::null();
+            let mut cow = ptr::null();
+
             sift_f2b_hook_ctree_reuse_meta(
                 old_ctree.cast(),
                 true,
@@ -637,99 +611,97 @@ pub(crate) unsafe fn sift_rs_f2b_fill_chunk_keys(
                 &mut ocp,
                 &mut cow,
             );
-        }
-        if ocp.is_null() {
-            &[]
-        } else {
-            // SAFETY: `ocp` holds `onc` entries.
-            unsafe { slice::from_raw_parts(ocp, usize::from(onc)) }
-        }
-    } else {
-        &[]
-    };
 
-    let mut min_k = 0u32;
-    for c in 0..usize::from(nchunks) {
-        let use_hot = c < hot_segs.len() && hot_segs[c].has_keys;
-        let arr = if use_hot { hot_segs } else { cold_segs };
-        let ks = if use_hot {
-            Some(hot_segs[c])
-        } else if c < cold_segs.len() && cold_segs[c].has_keys {
-            Some(cold_segs[c])
+            if ocp.is_null() {
+                &[]
+            } else {
+                slice::from_raw_parts(ocp, usize::from(onc))
+            }
         } else {
-            None
+            &[]
         };
-        let Some(ks) = ks else {
-            continue;
-        };
-        if ks.reused > 0 && direct && !old_chunks.is_empty() {
-            let was = &old_chunks[usize::from(ks.reused - 1)];
-            if was.key_count > 0 && was.key_first + was.key_count <= kl.nkeys {
-                chunks[c].key_first = was.key_first;
-                chunks[c].key_count = was.key_count;
-                chunks[c].key_lo = was.key_lo;
-                chunks[c].key_hi = was.key_hi;
-                chunks[c].l1_first = was.l1_first;
-                chunks[c].l1_count = was.l1_count;
-                min_k = min_k.max(was.key_first + was.key_count);
+
+        let mut min_k = 0u32;
+        for c in 0..usize::from(nchunks) {
+            let use_hot = c < hot_segs.len() && hot_segs[c].has_keys;
+            let arr = if use_hot { hot_segs } else { cold_segs };
+            let ks = if use_hot {
+                Some(hot_segs[c])
+            } else if c < cold_segs.len() && cold_segs[c].has_keys {
+                Some(cold_segs[c])
+            } else {
+                None
+            };
+            let Some(ks) = ks else {
                 continue;
-            }
-        }
-        let mut k0 = ks.k0;
-        let mut k1 = ks.k1;
-        if ks.reused > 0 && !old_chunks.is_empty() {
-            let was = &old_chunks[usize::from(ks.reused - 1)];
-            unsafe { sift_rs_f2b_chunk_key_bound(kl_ptr, was.key_lo, false, &mut k0) }?;
-            unsafe { sift_rs_f2b_chunk_key_bound(kl_ptr, was.key_hi, true, &mut k1) }?;
-        } else if stable_cow && !old_chunks.is_empty() {
-            if k0 < min_k {
-                k0 = min_k;
-            }
-            for seg in &arr[(c + 1)..] {
-                if seg.reused > 0 && seg.has_keys {
-                    let nxt = &old_chunks[usize::from(seg.reused - 1)];
-                    let mut upper = 0u32;
-                    unsafe { sift_rs_f2b_chunk_key_bound(kl_ptr, nxt.key_lo, false, &mut upper) }?;
-                    if k1 > upper {
-                        k1 = upper;
-                    }
-                    break;
+            };
+            if ks.reused > 0 && direct && !old_chunks.is_empty() {
+                let was = &old_chunks[usize::from(ks.reused - 1)];
+                if was.key_count > 0 && was.key_first + was.key_count <= kl.nkeys {
+                    chunks[c].key_first = was.key_first;
+                    chunks[c].key_count = was.key_count;
+                    chunks[c].key_lo = was.key_lo;
+                    chunks[c].key_hi = was.key_hi;
+                    chunks[c].l1_first = was.l1_first;
+                    chunks[c].l1_count = was.l1_count;
+                    min_k = min_k.max(was.key_first + was.key_count);
+                    continue;
                 }
             }
-        }
-        if k0 >= k1 {
-            continue;
-        }
-        min_k = min_k.max(k1);
-        chunks[c].key_first = k0;
-        chunks[c].key_count = k1 - k0;
-        let mut r0 = [0u8; L2_ROOT_SIZE as usize];
-        let mut r1 = [0u8; L2_ROOT_SIZE as usize];
-        unsafe {
+            let mut k0 = ks.k0;
+            let mut k1 = ks.k1;
+            if ks.reused > 0 && !old_chunks.is_empty() {
+                let was = &old_chunks[usize::from(ks.reused - 1)];
+                sift_rs_f2b_chunk_key_bound(kl_ptr, was.key_lo, false, &mut k0)?;
+                sift_rs_f2b_chunk_key_bound(kl_ptr, was.key_hi, true, &mut k1)?;
+            } else if stable_cow && !old_chunks.is_empty() {
+                if k0 < min_k {
+                    k0 = min_k;
+                }
+                for seg in &arr[(c + 1)..] {
+                    if seg.reused > 0 && seg.has_keys {
+                        let nxt = &old_chunks[usize::from(seg.reused - 1)];
+                        let mut upper = 0u32;
+                        sift_rs_f2b_chunk_key_bound(kl_ptr, nxt.key_lo, false, &mut upper)?;
+                        if k1 > upper {
+                            k1 = upper;
+                        }
+                        break;
+                    }
+                }
+            }
+            if k0 >= k1 {
+                continue;
+            }
+            min_k = min_k.max(k1);
+            chunks[c].key_first = k0;
+            chunks[c].key_count = k1 - k0;
+            let mut r0 = [0u8; L2_ROOT_SIZE as usize];
+            let mut r1 = [0u8; L2_ROOT_SIZE as usize];
+
             super::read_section_into(
                 raw_obj,
                 kl.l2_roots_base + u64::from(k0) * L2_ROOT_SIZE as u64,
                 L2_ROOT_SIZE as u64,
                 r0.as_mut_ptr().cast(),
-            )
-        }?;
-        unsafe {
+            )?;
+
             super::read_section_into(
                 raw_obj,
                 kl.l2_roots_base + u64::from(k1 - 1) * L2_ROOT_SIZE as u64,
                 L2_ROOT_SIZE as u64,
                 r1.as_mut_ptr().cast(),
-            )
-        }?;
-        let key_lo = i64::from_le_bytes(r0[0..8].try_into().unwrap_or([0; 8]));
-        let key_hi = i64::from_le_bytes(r1[0..8].try_into().unwrap_or([0; 8]));
-        let r0_l1_first = le_u32(&r0, 20);
-        let r1_l1_first = le_u32(&r1, 20);
-        let r1_l1_count = le_u32(&r1, 24);
-        chunks[c].key_lo = key_lo;
-        chunks[c].key_hi = key_hi;
-        chunks[c].l1_first = r0_l1_first;
-        chunks[c].l1_count = (r1_l1_first + r1_l1_count).saturating_sub(r0_l1_first);
+            )?;
+            let key_lo = i64::from_le_bytes(r0[0..8].try_into().unwrap_or([0; 8]));
+            let key_hi = i64::from_le_bytes(r1[0..8].try_into().unwrap_or([0; 8]));
+            let r0_l1_first = le_u32(&r0, 20);
+            let r1_l1_first = le_u32(&r1, 20);
+            let r1_l1_count = le_u32(&r1, 24);
+            chunks[c].key_lo = key_lo;
+            chunks[c].key_hi = key_hi;
+            chunks[c].l1_first = r0_l1_first;
+            chunks[c].l1_count = (r1_l1_first + r1_l1_count).saturating_sub(r0_l1_first);
+        }
+        Ok(())
     }
-    Ok(())
 }

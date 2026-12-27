@@ -95,7 +95,7 @@ fn calendar_unit_name(stride_us: i64) -> &'static CStr {
     }
 }
 
-unsafe fn month_buffer(em: &mut CSiftUnEmit, i: usize) -> Result<(), SiftError> {
+fn month_buffer(em: &mut CSiftUnEmit, i: usize) -> Result<(), SiftError> {
     if em.months.is_null() {
         let sz = size_of::<SiftUnMonths>() + (em.ncols as usize) * size_of::<SiftUnMonthVec>();
         let m = mcxt_alloc(ptr::null_mut(), sz, true)?.cast::<SiftUnMonths>();
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn sift_un_month_column(
     })
 }
 
-unsafe fn un_slot_of(
+fn un_slot_of(
     em: &CSiftUnEmit,
     layout: &CSiftUnLayout,
     c: &CSiftAggCol,
@@ -770,9 +770,7 @@ pub unsafe fn late_row_gate_inner(
                 col = rc;
                 break;
             }
-            if !lazy_out.is_null() {
-                *lazy_out = true;
-            }
+            sift_pg_base::guard::write_opt(lazy_out, true);
         }
         for k in 0..spec.nkeys as usize {
             if col >= 0 {

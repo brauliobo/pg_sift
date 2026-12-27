@@ -132,7 +132,7 @@ pub(crate) fn sift_cd_att_bit(attnum: i16) -> u64 {
 }
 
 #[inline]
-unsafe fn offer_leaf(o: &CSiftF2GranOffer, leaf: c_int) -> c_int {
+fn offer_leaf(o: &CSiftF2GranOffer, leaf: c_int) -> c_int {
     if o.phys.is_null() {
         leaf
     } else {
@@ -198,32 +198,31 @@ pub unsafe extern "C" fn sift_agg_preagg_fcols_cubeable(spec: *const c_void) -> 
 /// # Safety
 /// `spec` must point to a valid `SiftAggSpec`.
 pub(crate) unsafe fn sift_agg_preagg_fcols_begin(spec: *const c_void) -> *mut SiftPreaggFcols {
-    let mut nfcols: c_int = 0;
-    let mut nfilters: c_int = 0;
-    let mut ndims: c_int = 0;
-    // SAFETY: `spec` is valid.
-    unsafe { crate::abi_readers::fcol_spec_counts(spec, &mut nfcols, &mut nfilters, &mut ndims) };
-    if nfilters == 0 {
-        return ptr::null_mut();
-    }
-    // SAFETY: allocates in PG `CurrentMemoryContext`.
-    let f = unsafe {
-        crate::common::host_alloc_in(ptr::null_mut(), size_of::<SiftPreaggFcols>(), 8, true)
-    }
-    .cast::<SiftPreaggFcols>();
-    if f.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `f` is newly allocated and writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut nfcols: c_int = 0;
+        let mut nfilters: c_int = 0;
+        let mut ndims: c_int = 0;
+        crate::abi_readers::fcol_spec_counts(spec, &mut nfcols, &mut nfilters, &mut ndims);
+        if nfilters == 0 {
+            return ptr::null_mut();
+        }
+        let f =
+            crate::common::host_alloc_in(ptr::null_mut(), size_of::<SiftPreaggFcols>(), 8, true)
+                .cast::<SiftPreaggFcols>();
+        if f.is_null() {
+            return ptr::null_mut();
+        }
+
         (*f).spec = spec;
         (*f).nfcols = nfcols;
         (*f).nfilters = nfilters;
         if !sift_f2e_pg_fcols_alloc_init(spec, f, SiftErrBuf::uninit_header().as_mut_ptr()) {
             return ptr::null_mut();
         }
+
+        f
     }
-    f
 }
 
 unsafe fn bind_one_fcol(
@@ -232,46 +231,43 @@ unsafe fn bind_one_fcol(
     o: &CSiftF2GranOffer,
     cd: &CSiftPreaggCubeDesc,
 ) -> Option<c_int> {
-    if fc.src == SAGG_SRC_DIM {
-        return Some(-2);
-    }
-    let fleaf = if fc.jleaf > 0 {
-        fc.jleaf - 1
-    } else {
-        // SAFETY: `fc.attno` indexes `first`.
-        unsafe { *first.offset(fc.attno as isize) }
-    };
-    let mut defs = ptr::null();
-    let mut ndefs: c_int = 0;
-    // SAFETY: `o.schema` is valid.
-    unsafe { sift_f2e_pg_schema_defs(o.schema.cast::<c_void>(), &mut defs, &mut ndefs) };
-    if fleaf < 0 || fleaf >= ndefs {
-        return None;
-    }
-    // SAFETY: `fleaf < ndefs`.
-    let d = unsafe { &*defs.add(fleaf as usize) };
-    // SAFETY: `d` is valid.
-    let kind = unsafe { sift_preagg_dimension_kind(ptr::from_ref(d)) } as u8;
-    // SAFETY: `d` is valid.
-    let is_row_dim = unsafe { sift_agg_preagg_row_dim(d) };
-    if (cd.flags & SIFT_PCUBE_ELEMENTS) != 0
-        || !is_row_dim
-        || kind == 0
-        || (kind == SIFT_PDIM_INT64 && d.col_type == SIFT_COLT_NUMERIC)
-    {
-        return None;
-    }
-    // SAFETY: `fleaf` is a valid scan leaf.
-    let leaf = unsafe { offer_leaf(o, fleaf) };
-    for k in 0..(cd.ndims as usize) {
-        if i32::from(cd.dim_leaf[k]) == leaf
-            && (cd.dim_kind[k] == kind
-                || (d.col_type == SIFT_COLT_DATE && cd.dim_kind[k] == SIFT_PDIM_DATE_DAY))
-        {
-            return Some(k as c_int);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if fc.src == SAGG_SRC_DIM {
+            return Some(-2);
         }
+        let fleaf = if fc.jleaf > 0 {
+            fc.jleaf - 1
+        } else {
+            *first.offset(fc.attno as isize)
+        };
+        let mut defs = ptr::null();
+        let mut ndefs: c_int = 0;
+        sift_f2e_pg_schema_defs(o.schema.cast::<c_void>(), &mut defs, &mut ndefs);
+        if fleaf < 0 || fleaf >= ndefs {
+            return None;
+        }
+        let d = &*defs.add(fleaf as usize);
+        let kind = sift_preagg_dimension_kind(ptr::from_ref(d)) as u8;
+        let is_row_dim = sift_agg_preagg_row_dim(d);
+        if (cd.flags & SIFT_PCUBE_ELEMENTS) != 0
+            || !is_row_dim
+            || kind == 0
+            || (kind == SIFT_PDIM_INT64 && d.col_type == SIFT_COLT_NUMERIC)
+        {
+            return None;
+        }
+        let leaf = offer_leaf(o, fleaf);
+        for k in 0..(cd.ndims as usize) {
+            if i32::from(cd.dim_leaf[k]) == leaf
+                && (cd.dim_kind[k] == kind
+                    || (d.col_type == SIFT_COLT_DATE && cd.dim_kind[k] == SIFT_PDIM_DATE_DAY))
+            {
+                return Some(k as c_int);
+            }
+        }
+        None
     }
-    None
 }
 
 pub(crate) unsafe fn checked_fclause<'a>(
@@ -303,50 +299,44 @@ pub unsafe fn sift_agg_preagg_fcols_bind_clause(
     fclause: c_int,
     fcol_dim_of: *mut c_int,
 ) -> bool {
-    // SAFETY: validates `f` and `fclause`.
-    let Some((fr, fidx)) = (unsafe { checked_fclause(f, fclause) }) else {
-        return false;
-    };
-    // SAFETY: `fr.clauses` has `nfilters` entries.
-    let npred = unsafe { sift_f2e_pg_clause_npred(fr.clauses, fidx) };
-    let mut bound = [0i32; SIFT_CLAUSE_MAX_PREDS];
-    let mut vecs = [0i32; SIFT_CLAUSE_MAX_PREDS];
-    // SAFETY: `o` and `cd` are valid.
-    // SAFETY: `cd` is valid.
-    let (oref, cdref) = unsafe { (&*o, &*cd) };
-
-    for p in 0..npred {
-        let mut pred_ptr = ptr::null();
-        let mut _grp: c_int = 0;
-        let mut c: c_int = -1;
-        // SAFETY: `p < npred`.
-        unsafe {
-            sift_f2e_pg_clause_pred_at(fr.clauses, fidx, p, &mut pred_ptr, &mut _grp, &mut c);
-        }
-        if c < 0 || c >= fr.nfcols {
-            return false;
-        }
-        vecs[p as usize] = c;
-        // SAFETY: `c < fr.nfcols`.
-        let cur = unsafe { *fcol_dim_of.add(c as usize) };
-        if cur != -1 {
-            bound[p as usize] = cur;
-            continue;
-        }
-        let mut fc = CFcolInfo::default();
-        // SAFETY: `c < fr.nfcols`.
-        unsafe { crate::abi_readers::fcol_at(fr.spec, c, &mut fc) };
-        // SAFETY: `first`, `oref`, `cdref` are valid.
-        let Some(dim) = (unsafe { bind_one_fcol(&fc, first, oref, cdref) }) else {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some((fr, fidx)) = checked_fclause(f, fclause) else {
             return false;
         };
-        bound[p as usize] = dim;
+        let npred = sift_f2e_pg_clause_npred(fr.clauses, fidx);
+        let mut bound = [0i32; SIFT_CLAUSE_MAX_PREDS];
+        let mut vecs = [0i32; SIFT_CLAUSE_MAX_PREDS];
+        let (oref, cdref) = (&*o, &*cd);
+
+        for p in 0..npred {
+            let mut pred_ptr = ptr::null();
+            let mut _grp: c_int = 0;
+            let mut c: c_int = -1;
+
+            sift_f2e_pg_clause_pred_at(fr.clauses, fidx, p, &mut pred_ptr, &mut _grp, &mut c);
+
+            if c < 0 || c >= fr.nfcols {
+                return false;
+            }
+            vecs[p as usize] = c;
+            let cur = *fcol_dim_of.add(c as usize);
+            if cur != -1 {
+                bound[p as usize] = cur;
+                continue;
+            }
+            let mut fc = CFcolInfo::default();
+            crate::abi_readers::fcol_at(fr.spec, c, &mut fc);
+            let Some(dim) = bind_one_fcol(&fc, first, oref, cdref) else {
+                return false;
+            };
+            bound[p as usize] = dim;
+        }
+        for p in 0..npred {
+            *fcol_dim_of.add(vecs[p as usize] as usize) = bound[p as usize];
+        }
+        true
     }
-    for p in 0..npred {
-        // SAFETY: `vecs[p] < fr.nfcols`.
-        unsafe { *fcol_dim_of.add(vecs[p as usize] as usize) = bound[p as usize] };
-    }
-    true
 }
 
 /// Bind a filtered aggregate to a stored conditional stream when one matches.
@@ -360,35 +350,33 @@ pub unsafe fn sift_agg_preagg_bind_cond_agg(
     j: c_int,
     out: *mut c_void,
 ) -> bool {
-    let mut info = CFilterAggBindInfo::default();
-    // SAFETY: `pa`, `pb` are valid.
-    unsafe { sift_f2e_pg_filter_agg_info(pa, pb, j, &mut info) };
-    if info.fclause <= 0 || !info.has_cond_streams {
-        return false;
-    }
-    let is_count_star = info.agg_kind == SAGG_COUNT_STAR;
-    if !is_count_star
-        && info.agg_kind != SAGG_COUNT
-        && info.agg_kind != SAGG_SUM
-        && info.agg_kind != SAGG_AVG
-        && info.agg_kind != SAGG_MIN
-        && info.agg_kind != SAGG_MAX
-    {
-        return false;
-    }
-    // SAFETY: `o` is valid.
-    let oref = unsafe { &*o };
-    let leaf = if info.agg_leaf < 0 {
-        info.agg_leaf
-    } else {
-        // SAFETY: `info.agg_leaf` is a valid scan leaf.
-        unsafe { offer_leaf(oref, info.agg_leaf) }
-    };
-    if !is_count_star && (leaf < 0 || info.arg_jleaf > 0 || info.arg_derive != 0) {
-        return false;
-    }
-    // SAFETY: delegated to PG_TRY-guarded C hook.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut info = CFilterAggBindInfo::default();
+        sift_f2e_pg_filter_agg_info(pa, pb, j, &mut info);
+        if info.fclause <= 0 || !info.has_cond_streams {
+            return false;
+        }
+        let is_count_star = info.agg_kind == SAGG_COUNT_STAR;
+        if !is_count_star
+            && info.agg_kind != SAGG_COUNT
+            && info.agg_kind != SAGG_SUM
+            && info.agg_kind != SAGG_AVG
+            && info.agg_kind != SAGG_MIN
+            && info.agg_kind != SAGG_MAX
+        {
+            return false;
+        }
+        let oref = &*o;
+        let leaf = if info.agg_leaf < 0 {
+            info.agg_leaf
+        } else {
+            offer_leaf(oref, info.agg_leaf)
+        };
+        if !is_count_star && (leaf < 0 || info.arg_jleaf > 0 || info.arg_derive != 0) {
+            return false;
+        }
+
         sift_f2e_pg_bind_cond_stream(
             pa,
             o,
@@ -415,12 +403,11 @@ pub unsafe fn sift_agg_preagg_bind_agg_filter(
     bound: bool,
     allow_residual: bool,
 ) -> bool {
-    let mut info = CFilterAggBindInfo::default();
-    // SAFETY: `pa`, `pb` are valid.
-    unsafe { sift_f2e_pg_filter_agg_info(pa, pb, j, &mut info) };
-    if bound && info.pb_src == ASRC_COND_STREAM {
-        // SAFETY: updates `pb` fields.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut info = CFilterAggBindInfo::default();
+        sift_f2e_pg_filter_agg_info(pa, pb, j, &mut info);
+        if bound && info.pb_src == ASRC_COND_STREAM {
             sift_f2e_pg_pb_set_agg_filter_state(
                 pb,
                 j,
@@ -431,12 +418,10 @@ pub unsafe fn sift_agg_preagg_bind_agg_filter(
                 false,
                 SIFT_CELL_AGG_DIRECT,
             );
+
+            return true;
         }
-        return true;
-    }
-    if info.fclause == 0 {
-        // SAFETY: sets cell mode to DIRECT.
-        unsafe {
+        if info.fclause == 0 {
             sift_f2e_pg_pb_set_agg_filter_state(
                 pb,
                 j,
@@ -447,44 +432,34 @@ pub unsafe fn sift_agg_preagg_bind_agg_filter(
                 false,
                 SIFT_CELL_AGG_DIRECT,
             );
+
+            return bound;
         }
-        return bound;
-    }
-    let bit = 1u64 << ((info.fclause - 1) as u32);
-    // SAFETY: `info.fc` checked for null inside callee.
-    let bound_fcols = bound
-        && !info.fc.is_null()
-        && unsafe {
-            sift_agg_preagg_fcols_bind_clause(
+        let bit = 1u64 << ((info.fclause - 1) as u32);
+        let bound_fcols = bound
+            && !info.fc.is_null()
+            && sift_agg_preagg_fcols_bind_clause(
                 info.fc,
                 info.first,
                 o,
                 cd,
                 info.fclause,
                 info.fcol_dim,
-            )
-        };
-    if bound_fcols {
-        // SAFETY: updates eval mask and mode.
-        unsafe {
+            );
+        if bound_fcols {
             sift_f2e_pg_pb_set_agg_filter_state(pb, j, false, false, bit, true, false, CELL_FILTER);
+
+            return true;
         }
-        return true;
-    }
-    // SAFETY: `o` is valid.
-    let schema = unsafe { (*o).schema.cast::<c_void>() };
-    // SAFETY: checks clause zone provability.
-    let zone_ok = allow_residual
-        && !info.fc.is_null()
-        && unsafe {
-            sift_agg_preagg_clause_zone_provable(info.fc, info.first, schema, info.fclause)
-        };
-    if zone_ok {
-        // SAFETY: marks residual bind and SKIP mode.
-        unsafe {
+        let schema = (*o).schema.cast::<c_void>();
+        let zone_ok = allow_residual
+            && !info.fc.is_null()
+            && sift_agg_preagg_clause_zone_provable(info.fc, info.first, schema, info.fclause);
+        if zone_ok {
             sift_f2e_pg_pb_set_agg_filter_state(pb, j, false, true, bit, false, true, CELL_SKIP);
+
+            return true;
         }
-        return true;
+        false
     }
-    false
 }

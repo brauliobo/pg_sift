@@ -55,13 +55,13 @@ pub(super) unsafe fn pck2_begin_open<T>(
     out: *mut *mut T,
     err: *mut SiftErrBuf,
 ) -> Result<Option<SiftPairCkptV2HdrC>, SiftStatus> {
-    // SAFETY: records phase visit and initializes `*out`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_pck2(phase);
         *out = ptr::null_mut();
+
+        pck2_read_hdr_opt(s, err)
     }
-    // SAFETY: reads v2 checkpoint header.
-    unsafe { pck2_read_hdr_opt(s, err) }
 }
 
 /// Reads a v2 pair-checkpoint header, returning `Ok(None)` if invalid/absent.
@@ -166,10 +166,10 @@ pub(crate) unsafe fn pck2_finish_and_cleanup(
     pool: *mut crate::cube::abi::SiftScopePoolC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if status.is_ok() {
-        // SAFETY: writes assembled checkpoint section.
-        status = unsafe {
-            sift_rs_f2a_pck2_write_assembled(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if status.is_ok() {
+            status = sift_rs_f2a_pck2_write_assembled(
                 out,
                 total_members,
                 total_pairs,
@@ -178,19 +178,17 @@ pub(crate) unsafe fn pck2_finish_and_cleanup(
                 nblocks,
                 pool,
                 err,
-            )
-        };
-    }
-    // SAFETY: frees temporary buffers and closes pool.
-    unsafe {
+            );
+        }
+
         pfree(blocks);
         pfree(stage_keys);
         pfree(stage_mults);
+
+        let mut eb_c = SiftErrBuf::zeroed();
+        let _ = sift_f2a_scpool_close(pool, false, &mut eb_c);
+        status
     }
-    let mut eb_c = SiftErrBuf::zeroed();
-    // SAFETY: closes pool.
-    let _ = unsafe { sift_f2a_scpool_close(pool, false, &mut eb_c) };
-    status
 }
 
 pub(crate) mod iter;
@@ -212,41 +210,41 @@ pub unsafe fn sift_rs_f2a_pck2_read_hdr(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `s`, `h`, `ok_out` are valid.
-    let (sr, hr) = unsafe {
-        *ok_out = false;
-        (&*s, &mut *h)
-    };
-    let hsz = size_of::<SiftPairCkptV2HdrC>() as u64;
-    if sr.len < hsz {
-        return SiftStatus::Ok;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sr, hr) = {
+            *ok_out = false;
+            (&*s, &mut *h)
+        };
+        let hsz = size_of::<SiftPairCkptV2HdrC>() as u64;
+        if sr.len < hsz {
+            return SiftStatus::Ok;
+        }
+        crate::try_status!(sift_f2a_bytes_read(s, 0, hsz, h.cast::<c_void>(), err));
+        if hr.magic != SIFT_PAIR_CKPT_V2_MAGIC
+            || hr.version != SIFT_PAIR_CKPT_V2_VER
+            || (hr.flags & !(SIFT_PCK2_EXACT | SIFT_PCK2_MULT)) != 0
+            || hr.blocks_off != hsz
+            || hr.blocks_off > sr.len
+        {
+            return SiftStatus::Ok;
+        }
+        let bsz = size_of::<SiftPairBlockV2C>() as u64;
+        let max_blocks = (sr.len - hr.blocks_off) / bsz;
+        if hr.nblocks > max_blocks {
+            return SiftStatus::Ok;
+        }
+        if hr.data_off != hr.blocks_off + hr.nblocks * bsz || hr.data_off > sr.len {
+            return SiftStatus::Ok;
+        }
+        let ok = if hr.nmembers == 0 {
+            hr.nblocks == 0 && hr.npairs == 0
+        } else {
+            hr.nblocks > 0
+        };
+        *ok_out = ok;
+        SiftStatus::Ok
     }
-    // SAFETY: reads header bytes.
-    crate::try_status!(unsafe { sift_f2a_bytes_read(s, 0, hsz, h.cast::<c_void>(), err) });
-    if hr.magic != SIFT_PAIR_CKPT_V2_MAGIC
-        || hr.version != SIFT_PAIR_CKPT_V2_VER
-        || (hr.flags & !(SIFT_PCK2_EXACT | SIFT_PCK2_MULT)) != 0
-        || hr.blocks_off != hsz
-        || hr.blocks_off > sr.len
-    {
-        return SiftStatus::Ok;
-    }
-    let bsz = size_of::<SiftPairBlockV2C>() as u64;
-    let max_blocks = (sr.len - hr.blocks_off) / bsz;
-    if hr.nblocks > max_blocks {
-        return SiftStatus::Ok;
-    }
-    if hr.data_off != hr.blocks_off + hr.nblocks * bsz || hr.data_off > sr.len {
-        return SiftStatus::Ok;
-    }
-    let ok = if hr.nmembers == 0 {
-        hr.nblocks == 0 && hr.npairs == 0
-    } else {
-        hr.nblocks > 0
-    };
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = ok };
-    SiftStatus::Ok
 }
 
 #[inline]
@@ -279,43 +277,42 @@ pub unsafe fn sift_rs_f2a_pck2_check(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit, initializes `*ok_out`, borrows `s`.
-    let sr = unsafe {
-        sift_f2a_phase_visit_pck2(0);
-        *ok_out = false;
-        &*s
-    };
-    let mut h = SiftPairCkptV2HdrC::default();
-    let mut hok = false;
-    // SAFETY: reads header.
-    let st = unsafe { sift_rs_f2a_pck2_read_hdr(s, &mut h, &mut hok, err) };
-    if !st.is_ok() || !hok {
-        return st;
-    }
-    let data_cap = sr.len - h.data_off;
-    let mut sum_mem = 0u64;
-    let mut prev_first = 0i64;
-    for i in 0..h.nblocks {
-        let mut blk = SiftPairBlockV2C::default();
-        // SAFETY: reads block `i`.
-        crate::try_status!(unsafe { pck2_read_block(s, &h, i, &mut blk, err) });
-        if blk.nmembers == 0
-            || u32::from(blk.nmembers) > SIFT_PAIR_CKPT_V2_BLOCK
-            || (blk.flags & !(SIFT_PCK2_BLK_SINGLETON | SIFT_PCK2_BLK_HAS_MULT)) != 0
-            || blk.data_off > data_cap
-            || u64::from(blk.data_len) > data_cap - blk.data_off
-        {
-            return SiftStatus::Ok;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sr = {
+            sift_f2a_phase_visit_pck2(0);
+            *ok_out = false;
+            &*s
+        };
+        let mut h = SiftPairCkptV2HdrC::default();
+        let mut hok = false;
+        let st = sift_rs_f2a_pck2_read_hdr(s, &mut h, &mut hok, err);
+        if !st.is_ok() || !hok {
+            return st;
         }
-        if i > 0 && blk.first_member <= prev_first {
-            return SiftStatus::Ok;
+        let data_cap = sr.len - h.data_off;
+        let mut sum_mem = 0u64;
+        let mut prev_first = 0i64;
+        for i in 0..h.nblocks {
+            let mut blk = SiftPairBlockV2C::default();
+            crate::try_status!(pck2_read_block(s, &h, i, &mut blk, err));
+            if blk.nmembers == 0
+                || u32::from(blk.nmembers) > SIFT_PAIR_CKPT_V2_BLOCK
+                || (blk.flags & !(SIFT_PCK2_BLK_SINGLETON | SIFT_PCK2_BLK_HAS_MULT)) != 0
+                || blk.data_off > data_cap
+                || u64::from(blk.data_len) > data_cap - blk.data_off
+            {
+                return SiftStatus::Ok;
+            }
+            if i > 0 && blk.first_member <= prev_first {
+                return SiftStatus::Ok;
+            }
+            prev_first = blk.first_member;
+            sum_mem += u64::from(blk.nmembers);
         }
-        prev_first = blk.first_member;
-        sum_mem += u64::from(blk.nmembers);
+        *ok_out = sum_mem == h.nmembers;
+        SiftStatus::Ok
     }
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = sum_mem == h.nmembers };
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_pck2_exact`.
@@ -351,90 +348,79 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
     any_mult: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit and borrows `st`.
-    let str_m = unsafe {
-        sift_f2a_phase_visit_pck2(1);
-        &mut *st
-    };
-    if str_m.nmembers == 0 {
-        return SiftStatus::Ok;
-    }
-    let mut bflags = 0u16;
-    if str_m.all_single {
-        bflags |= SIFT_PCK2_BLK_SINGLETON;
-    }
-    if str_m.has_mult {
-        bflags |= SIFT_PCK2_BLK_HAS_MULT;
-        // SAFETY: `any_mult` is valid.
-        unsafe { *any_mult = true };
-    }
-    let mut encoded = Vec::with_capacity(1024);
-    for i in 0..(str_m.nmembers as usize) {
-        let r0 = str_m.run_off[i] as usize;
-        let r1 = str_m.run_off[i + 1] as usize;
-        let nd = r1 - r0;
-        if i > 0 {
-            put_var(
-                &mut encoded,
-                (str_m.members[i] as u64).wrapping_sub(str_m.members[i - 1] as u64),
-            );
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let str_m = {
+            sift_f2a_phase_visit_pck2(1);
+            &mut *st
+        };
+        if str_m.nmembers == 0 {
+            return SiftStatus::Ok;
         }
-        if (bflags & SIFT_PCK2_BLK_SINGLETON) == 0 {
-            put_var(&mut encoded, nd as u64);
+        let mut bflags = 0u16;
+        if str_m.all_single {
+            bflags |= SIFT_PCK2_BLK_SINGLETON;
         }
-        for j in 0..nd {
-            // SAFETY: `r0 + j < str_m.nruns`.
-            let k = unsafe { *str_m.keys.add(r0 + j) };
-            if j == 0 {
-                put_var(&mut encoded, wire_zig(k));
-            } else {
-                // SAFETY: `r0 + j - 1 < str_m.nruns`.
-                let prev = unsafe { *str_m.keys.add(r0 + j - 1) };
-                put_var(&mut encoded, (k as u64).wrapping_sub(prev as u64));
+        if str_m.has_mult {
+            bflags |= SIFT_PCK2_BLK_HAS_MULT;
+            *any_mult = true;
+        }
+        let mut encoded = Vec::with_capacity(1024);
+        for i in 0..(str_m.nmembers as usize) {
+            let r0 = str_m.run_off[i] as usize;
+            let r1 = str_m.run_off[i + 1] as usize;
+            let nd = r1 - r0;
+            if i > 0 {
+                put_var(
+                    &mut encoded,
+                    (str_m.members[i] as u64).wrapping_sub(str_m.members[i - 1] as u64),
+                );
             }
-            if (bflags & SIFT_PCK2_BLK_HAS_MULT) != 0 {
-                // SAFETY: `r0 + j < str_m.nruns`.
-                let mult = unsafe { *str_m.mults.add(r0 + j) };
-                put_var(&mut encoded, mult - 1);
+            if (bflags & SIFT_PCK2_BLK_SINGLETON) == 0 {
+                put_var(&mut encoded, nd as u64);
+            }
+            for j in 0..nd {
+                let k = *str_m.keys.add(r0 + j);
+                if j == 0 {
+                    put_var(&mut encoded, wire_zig(k));
+                } else {
+                    let prev = *str_m.keys.add(r0 + j - 1);
+                    put_var(&mut encoded, (k as u64).wrapping_sub(prev as u64));
+                }
+                if (bflags & SIFT_PCK2_BLK_HAS_MULT) != 0 {
+                    let mult = *str_m.mults.add(r0 + j);
+                    put_var(&mut encoded, mult - 1);
+                }
             }
         }
-    }
 
-    if !buf.is_null() {
-        // SAFETY: resets caller's scratch `buf` and copies encoded bytes for compatibility.
-        unsafe {
+        if !buf.is_null() {
             (*buf).len = 0;
             (*buf).cursor = 0;
             if !(*buf).data.is_null() {
                 *(*buf).data = 0;
             }
-        }
-        // SAFETY: appends encoded bytes to `buf`.
-        crate::try_status!(unsafe { si_append(buf.cast::<c_void>(), &encoded, err) });
-    }
 
-    // SAFETY: reads `pool->len`.
-    let data_off = unsafe { sift_f2a_scpool_len(pool) };
-    let blk = SiftPairBlockV2C {
-        first_member: str_m.members[0],
-        data_off,
-        data_len: encoded.len() as u32,
-        nmembers: str_m.nmembers,
-        flags: bflags,
-    };
-    if !encoded.is_empty() {
-        // SAFETY: appends encoded block to `pool`.
-        crate::try_status!(unsafe {
-            sift_f2a_scpool_append(
+            crate::try_status!(si_append(buf.cast::<c_void>(), &encoded, err));
+        }
+
+        let data_off = sift_f2a_scpool_len(pool);
+        let blk = SiftPairBlockV2C {
+            first_member: str_m.members[0],
+            data_off,
+            data_len: encoded.len() as u32,
+            nmembers: str_m.nmembers,
+            flags: bflags,
+        };
+        if !encoded.is_empty() {
+            crate::try_status!(sift_f2a_scpool_append(
                 pool,
                 encoded.as_ptr().cast::<c_void>(),
                 encoded.len() as u64,
                 err,
-            )
-        });
-    }
-    // SAFETY: appends `blk` to `*blocks`.
-    unsafe {
+            ));
+        }
+
         if *nblocks == *bcap {
             *bcap = if *bcap == 0 { 16 } else { *bcap * 2 };
             *blocks = repalloc_or_alloc(
@@ -445,13 +431,14 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
         }
         *(*blocks).add(*nblocks as usize) = blk;
         *nblocks += 1;
+
+        str_m.nmembers = 0;
+        str_m.nruns = 0;
+        str_m.run_off[0] = 0;
+        str_m.all_single = true;
+        str_m.has_mult = false;
+        SiftStatus::Ok
     }
-    str_m.nmembers = 0;
-    str_m.nruns = 0;
-    str_m.run_off[0] = 0;
-    str_m.all_single = true;
-    str_m.has_mult = false;
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_pck2_write_assembled`.
@@ -517,60 +504,59 @@ pub unsafe fn sift_rs_f2a_pck2_write_iter(
     pool_limit: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_pck2(2) };
-    let mut pool = [0u64; 184];
-    // SAFETY: initializes temporary pool.
-    crate::try_status!(unsafe {
-        sift_f2a_scpool_init(pool.as_mut_ptr().cast::<c_void>(), mcxt, pool_limit, err)
-    });
-    let mut stage = SiftPck2StageC::default_empty();
-    let mut blocks: *mut SiftPairBlockV2C = ptr::null_mut();
-    let mut nblocks = 0u64;
-    let mut bcap = 0u64;
-    let mut total_members = 0u64;
-    let mut total_pairs = 0u64;
-    let mut any_mult = false;
-    let mut have_cur = false;
-    let mut cur_member = 0i64;
-    let mut cur_start = 0u32;
-    let mut status = SiftStatus::Ok;
-    loop {
-        // SAFETY: advances pair iterator `it`.
-        let next_res = unsafe { pck2_iter_next_opt(it, err) };
-        let run = match next_res {
-            Ok(Some(r)) => r,
-            Ok(None) => break,
-            Err(st) => {
-                status = st;
-                break;
-            }
-        };
-        if have_cur && run.member != cur_member {
-            let nd = stage.nruns - cur_start;
-            if (stage.nmembers as usize) >= SIFT_PAIR_CKPT_V2_BLOCK as usize {
-                status = set_err(
-                    err,
-                    SiftStatus::ErrInvariant,
-                    "pair checkpoint block capacity",
-                );
-                break;
-            }
-            stage.members[stage.nmembers as usize] = cur_member;
-            stage.nmembers += 1;
-            stage.run_off[stage.nmembers as usize] = stage.nruns;
-            // SAFETY: `cur_start < stage.nruns`.
-            let first_mult = unsafe { *stage.mults.add(cur_start as usize) };
-            if nd != 1 || first_mult != 1 {
-                stage.all_single = false;
-            }
-            total_members += 1;
-            if u32::from(stage.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK
-                || stage.nruns >= PCK2_STAGE_RUNS
-            {
-                // SAFETY: flushes staged block.
-                status = unsafe {
-                    pck2_stage_flush_pool(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2a_phase_visit_pck2(2);
+        let mut pool = [0u64; 184];
+        crate::try_status!(sift_f2a_scpool_init(
+            pool.as_mut_ptr().cast::<c_void>(),
+            mcxt,
+            pool_limit,
+            err
+        ));
+        let mut stage = SiftPck2StageC::default_empty();
+        let mut blocks: *mut SiftPairBlockV2C = ptr::null_mut();
+        let mut nblocks = 0u64;
+        let mut bcap = 0u64;
+        let mut total_members = 0u64;
+        let mut total_pairs = 0u64;
+        let mut any_mult = false;
+        let mut have_cur = false;
+        let mut cur_member = 0i64;
+        let mut cur_start = 0u32;
+        let mut status = SiftStatus::Ok;
+        loop {
+            let next_res = pck2_iter_next_opt(it, err);
+            let run = match next_res {
+                Ok(Some(r)) => r,
+                Ok(None) => break,
+                Err(st) => {
+                    status = st;
+                    break;
+                }
+            };
+            if have_cur && run.member != cur_member {
+                let nd = stage.nruns - cur_start;
+                if (stage.nmembers as usize) >= SIFT_PAIR_CKPT_V2_BLOCK as usize {
+                    status = set_err(
+                        err,
+                        SiftStatus::ErrInvariant,
+                        "pair checkpoint block capacity",
+                    );
+                    break;
+                }
+                stage.members[stage.nmembers as usize] = cur_member;
+                stage.nmembers += 1;
+                stage.run_off[stage.nmembers as usize] = stage.nruns;
+                let first_mult = *stage.mults.add(cur_start as usize);
+                if nd != 1 || first_mult != 1 {
+                    stage.all_single = false;
+                }
+                total_members += 1;
+                if u32::from(stage.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK
+                    || stage.nruns >= PCK2_STAGE_RUNS
+                {
+                    status = pck2_stage_flush_pool(
                         &mut stage,
                         pool.as_mut_ptr().cast(),
                         &mut blocks,
@@ -578,63 +564,57 @@ pub unsafe fn sift_rs_f2a_pck2_write_iter(
                         &mut bcap,
                         &mut any_mult,
                         err,
-                    )
-                };
-                if !status.is_ok() {
-                    break;
+                    );
+                    if !status.is_ok() {
+                        break;
+                    }
                 }
+                cur_start = stage.nruns;
             }
-            cur_start = stage.nruns;
-        }
-        if !have_cur || run.member != cur_member {
-            have_cur = true;
-            cur_member = run.member;
-            cur_start = stage.nruns;
-        }
-        if stage.nruns + 1 > stage.rcap {
-            let ncap = (stage.rcap * 2).max(stage.nruns + 1).max(64);
-            // SAFETY: grows `stage.keys` and `stage.mults`.
-            unsafe {
+            if !have_cur || run.member != cur_member {
+                have_cur = true;
+                cur_member = run.member;
+                cur_start = stage.nruns;
+            }
+            if stage.nruns + 1 > stage.rcap {
+                let ncap = (stage.rcap * 2).max(stage.nruns + 1).max(64);
+
                 stage.keys = repalloc_or_alloc(stage.keys.cast::<c_void>(), (ncap as usize) * 8)
                     .cast::<i64>();
                 stage.mults = repalloc_or_alloc(stage.mults.cast::<c_void>(), (ncap as usize) * 8)
                     .cast::<u64>();
+
+                stage.rcap = ncap;
             }
-            stage.rcap = ncap;
-        }
-        // SAFETY: `stage.nruns < stage.rcap`.
-        unsafe {
+
             *stage.keys.add(stage.nruns as usize) = run.key;
             *stage.mults.add(stage.nruns as usize) = run.mult;
-        }
-        stage.nruns += 1;
-        if run.mult > 1 {
-            stage.has_mult = true;
-        }
-        total_pairs += run.mult;
-    }
 
-    if status.is_ok() && have_cur {
-        let nd = stage.nruns - cur_start;
-        if (stage.nmembers as usize) >= SIFT_PAIR_CKPT_V2_BLOCK as usize {
-            status = set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "pair checkpoint block capacity",
-            );
-        } else {
-            stage.members[stage.nmembers as usize] = cur_member;
-            stage.nmembers += 1;
-            stage.run_off[stage.nmembers as usize] = stage.nruns;
-            // SAFETY: `cur_start < stage.nruns`.
-            let first_mult = unsafe { *stage.mults.add(cur_start as usize) };
-            if nd != 1 || first_mult != 1 {
-                stage.all_single = false;
+            stage.nruns += 1;
+            if run.mult > 1 {
+                stage.has_mult = true;
             }
-            total_members += 1;
-            // SAFETY: flushes final staged block.
-            status = unsafe {
-                sift_rs_f2a_pck2_stage_flush(
+            total_pairs += run.mult;
+        }
+
+        if status.is_ok() && have_cur {
+            let nd = stage.nruns - cur_start;
+            if (stage.nmembers as usize) >= SIFT_PAIR_CKPT_V2_BLOCK as usize {
+                status = set_err(
+                    err,
+                    SiftStatus::ErrInvariant,
+                    "pair checkpoint block capacity",
+                );
+            } else {
+                stage.members[stage.nmembers as usize] = cur_member;
+                stage.nmembers += 1;
+                stage.run_off[stage.nmembers as usize] = stage.nruns;
+                let first_mult = *stage.mults.add(cur_start as usize);
+                if nd != 1 || first_mult != 1 {
+                    stage.all_single = false;
+                }
+                total_members += 1;
+                status = sift_rs_f2a_pck2_stage_flush(
                     &mut stage,
                     pool.as_mut_ptr().cast(),
                     ptr::null_mut(),
@@ -643,13 +623,10 @@ pub unsafe fn sift_rs_f2a_pck2_write_iter(
                     &mut bcap,
                     &mut any_mult,
                     err,
-                )
-            };
+                );
+            }
         }
-    }
 
-    // SAFETY: writes assembled checkpoint and frees temporary buffers/pool.
-    unsafe {
         pck2_finish_and_cleanup(
             status,
             out,
@@ -675,22 +652,21 @@ pub unsafe fn sift_rs_f2a_pck2_write_pairs(
     pm: *const SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut handled = false;
-    // SAFETY: uses probe's fast `write_pck2` if available.
-    let st = unsafe { sift_f2a_pck2_probe_write(pm, out, &mut handled, err) };
-    if !st.is_ok() || handled {
-        return st;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut handled = false;
+        let st = sift_f2a_pck2_probe_write(pm, out, &mut handled, err);
+        if !st.is_ok() || handled {
+            return st;
+        }
+        let mut it = ptr::null_mut();
+        crate::try_status!(sift_rs_f2a_spm_iter_open(pm, &mut it, err));
+        let mcxt = sift_host_current_mcxt();
+        let st = sift_rs_f2a_pck2_write_iter(out, it, mcxt, SIFT_SCOPE_POOL_INLINE, err);
+        let mut eb_c = SiftErrBuf::zeroed();
+        let _ = sift_f2a_pair_iter_close(it, &mut eb_c);
+        st
     }
-    let mut it = ptr::null_mut();
-    // SAFETY: opens pairmap iterator.
-    crate::try_status!(unsafe { sift_rs_f2a_spm_iter_open(pm, &mut it, err) });
-    let mcxt = sift_host_current_mcxt();
-    // SAFETY: writes checkpoint from iterator.
-    let st = unsafe { sift_rs_f2a_pck2_write_iter(out, it, mcxt, SIFT_SCOPE_POOL_INLINE, err) };
-    let mut eb_c = SiftErrBuf::zeroed();
-    // SAFETY: closes iterator.
-    let _ = unsafe { sift_f2a_pair_iter_close(it, &mut eb_c) };
-    st
 }
 
 /// FFI entrypoint for `sift_pck2_find_block`.
@@ -706,33 +682,33 @@ pub unsafe fn sift_rs_f2a_pck2_find_block(
     found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit, borrows `h`, initializes `*found_out`.
-    let hr = unsafe {
-        sift_f2a_phase_visit_pck2(3);
-        *found_out = false;
-        &*h
-    };
-    let mut lo = 0u64;
-    let mut hi = hr.nblocks;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let mut b = SiftPairBlockV2C::default();
-        // SAFETY: reads block `mid`.
-        crate::try_status!(unsafe { pck2_read_block(s, hr, mid, &mut b, err) });
-        if b.first_member <= member {
-            lo = mid + 1;
-        } else {
-            hi = mid;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let hr = {
+            sift_f2a_phase_visit_pck2(3);
+            *found_out = false;
+            &*h
+        };
+        let mut lo = 0u64;
+        let mut hi = hr.nblocks;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let mut b = SiftPairBlockV2C::default();
+            crate::try_status!(pck2_read_block(s, hr, mid, &mut b, err));
+            if b.first_member <= member {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
         }
+        if lo == 0 {
+            return SiftStatus::Ok;
+        }
+        *bidx_out = lo - 1;
+        if !blk_out.is_null() {
+            crate::try_status!(pck2_read_block(s, hr, lo - 1, &mut *blk_out, err));
+        }
+        *found_out = true;
+        SiftStatus::Ok
     }
-    if lo == 0 {
-        return SiftStatus::Ok;
-    }
-    *bidx_out = lo - 1;
-    if !blk_out.is_null() {
-        // SAFETY: reads final block into `blk_out`.
-        crate::try_status!(unsafe { pck2_read_block(s, hr, lo - 1, &mut *blk_out, err) });
-    }
-    *found_out = true;
-    SiftStatus::Ok
 }

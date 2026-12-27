@@ -59,28 +59,24 @@ pub(crate) unsafe fn sift_rs_f1_par_begin(
     emit_arg: *mut c_void,
     out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    if index.is_null() == quals.is_null() {
-        return Err(invariant_err(
-            "a parallel scan of Format 1 reads a sift_col index by its scan keys or a sift_table by its quals",
-        ));
-    }
-    let cx = crate::common::allocset_create(ptr::null_mut(), c"sift f1 parallel scan")?;
-    // SAFETY: allocates `F1ParScanC` in `cx`.
-    let s = unsafe { pg_alloc(cx, size_of::<F1ParScanC>(), 8, true)? } as *mut F1ParScanC;
-    // SAFETY: zero-init `SiftF1ScanC`.
-    let mut key_scan: SiftF1ScanC = if !index.is_null() {
-        // SAFETY: `index`, `keys`, `spec` are valid.
-        unsafe { f1_key_scan_impl(index, keys, nkeys, spec)? }
-    } else {
-        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        unsafe { core::mem::zeroed() }
-    };
-    if !index.is_null() {
-        // SAFETY: `index`, `star`, `key_scan` are valid.
-        unsafe { f1_star_prunes_impl(index, star, &mut key_scan)? };
-    }
-    // SAFETY: `s` was just allocated; `out` is valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if index.is_null() == quals.is_null() {
+            return Err(invariant_err(
+                "a parallel scan of Format 1 reads a sift_col index by its scan keys or a sift_table by its quals",
+            ));
+        }
+        let cx = crate::common::allocset_create(ptr::null_mut(), c"sift f1 parallel scan")?;
+        let s = pg_alloc(cx, size_of::<F1ParScanC>(), 8, true)? as *mut F1ParScanC;
+        let mut key_scan: SiftF1ScanC = if !index.is_null() {
+            f1_key_scan_impl(index, keys, nkeys, spec)?
+        } else {
+            core::mem::zeroed()
+        };
+        if !index.is_null() {
+            f1_star_prunes_impl(index, star, &mut key_scan)?;
+        }
+
         *s = F1ParScanC {
             spec,
             heap,
@@ -101,8 +97,9 @@ pub(crate) unsafe fn sift_rs_f1_par_begin(
             cube: ptr::null_mut(),
         };
         *out = s.cast();
+
+        Ok(())
     }
-    Ok(())
 }
 
 pub(crate) unsafe fn f1_par_plan_impl(
@@ -112,50 +109,42 @@ pub(crate) unsafe fn f1_par_plan_impl(
     cx: *mut HostMemCtx,
     out: &mut SiftParPlanC,
 ) -> Result<(), SiftError> {
-    // SAFETY: static reader vtable pointer.
-    let rd = unsafe {
-        if index.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rd = if index.is_null() {
             f1_tbl_reader_ptr()
         } else {
             f1_idx_reader_ptr()
+        };
+        let src: *mut c_void = host_out(ptr::null_mut(), |output, err| {
+            rd_open_try(rd, heap, index, snap, cx, ptr::null(), output, err)
+        })?;
+        let nsb = rd_nsb_try(rd, src)?;
+        let bytes = rd_view_size(rd, src);
+        let rref = pg_alloc(ptr::null_mut(), size_of::<CSiftParPartHdr>(), 8, true)?
+            as *mut CSiftParPartHdr;
+        (*rref).ngranules = nsb;
+        *out = core::mem::zeroed();
+        out.refs = rref.cast();
+        out.ref_bytes = size_of::<CSiftParPartHdr>();
+        out.nrefs = c_int::from(nsb != 0);
+        if nsb == 0 {
+            rd_close_try(rd, src)?;
+            return Ok(());
         }
-    };
-    // SAFETY: `rd`, `heap`, `index`, `snap`, `cx` are valid.
-    let src: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-        rd_open_try(rd, heap, index, snap, cx, ptr::null(), output, err)
-    })?;
-    // SAFETY: `rd`, `src` are valid.
-    let nsb = unsafe { rd_nsb_try(rd, src) }?;
-    // SAFETY: `rd`, `src` are valid.
-    let bytes = unsafe { rd_view_size(rd, src) };
-    // SAFETY: allocates in CurrentMemoryContext.
-    let rref = unsafe { pg_alloc(ptr::null_mut(), size_of::<CSiftParPartHdr>(), 8, true)? }
-        as *mut CSiftParPartHdr;
-    // SAFETY: `rref` was just allocated.
-    unsafe { (*rref).ngranules = nsb };
-    // SAFETY: zero-init `out`.
-    *out = unsafe { core::mem::zeroed() };
-    out.refs = rref.cast();
-    out.ref_bytes = size_of::<CSiftParPartHdr>();
-    out.nrefs = c_int::from(nsb != 0);
-    if nsb == 0 {
-        // SAFETY: `rd`, `src` are valid.
-        unsafe { rd_close_try(rd, src) }?;
-        return Ok(());
+        let nstaged = bytes.div_ceil(size_of::<u64>()) as u32;
+        out.nstaged = nstaged;
+        out.staged_dead = pg_alloc(
+            ptr::null_mut(),
+            (nstaged.max(1) as usize) * size_of::<u64>(),
+            8,
+            true,
+        )? as *mut u64;
+        if bytes > 0 {
+            rd_view_export_try(rd, src, out.staged_dead.cast())?;
+        }
+        rd_close_try(rd, src)
     }
-    let nstaged = bytes.div_ceil(size_of::<u64>()) as u32;
-    out.nstaged = nstaged;
-    // SAFETY: allocates in CurrentMemoryContext.
-    out.staged_dead =
-        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        unsafe { pg_alloc(ptr::null_mut(), (nstaged.max(1) as usize) * size_of::<u64>(), 8, true)? }
-            as *mut u64;
-    if bytes > 0 {
-        // SAFETY: `rd`, `src`, `out.staged_dead` are valid.
-        unsafe { rd_view_export_try(rd, src, out.staged_dead.cast()) }?;
-    }
-    // SAFETY: `rd`, `src` are valid.
-    unsafe { rd_close_try(rd, src) }
 }
 
 /// # Safety
@@ -221,85 +210,68 @@ pub(crate) unsafe fn sift_rs_f1_par_zones(
     out: *mut SiftUnitZoneC,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `scan` and `plan` are valid.
-    // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-    let (s, pl) = unsafe { (&*(scan as *const F1ParScanC), &*plan) };
-    // SAFETY: static reader pointer.
-    let rd = unsafe {
-        if s.index.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (s, pl) = (&*(scan as *const F1ParScanC), &*plan);
+        let rd = if s.index.is_null() {
             f1_tbl_reader_ptr()
         } else {
             f1_idx_reader_ptr()
+        };
+        let leaf = if s.index.is_null() {
+            -1
+        } else {
+            col_rel_first_att(s.index, attno)
+        };
+        if !rd_has_zone(rd) || leaf < 0 {
+            *ok_out = false;
+            return Ok(());
         }
-    };
-    // SAFETY: `s.index` is null or valid Relation.
-    let leaf = if s.index.is_null() {
-        -1
-    } else {
-        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        unsafe { col_rel_first_att(s.index, attno) }
-    };
-    // SAFETY: `rd` is valid.
-    if !unsafe { rd_has_zone(rd) } || leaf < 0 {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = false };
-        return Ok(());
-    }
-    let view = if pl.nstaged > 0 {
-        pl.staged_dead.cast()
-    } else {
-        ptr::null()
-    };
-    // SAFETY: `rd`, `s` fields are valid.
-    let src: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-        rd_open_try(rd, s.heap, s.index, s.snap, s.cx, view, output, err)
-    })?;
-    let ngran = if pl.nrefs > 0 {
-        // SAFETY: `pl.refs` points to `CSiftParPartHdr`.
-        unsafe { (*(pl.refs as *const CSiftParPartHdr)).ngranules }
-    } else {
-        0
-    };
-    for sb in 0..ngran {
-        // SAFETY: `out[sb]` is valid.
-        let uz = unsafe { &mut *out.add(sb as usize) };
-        // SAFETY: zero-init `SiftUnitZoneC`.
-        *uz = unsafe { core::mem::zeroed() };
-        uz.exact = true;
-        // SAFETY: `rd`, `src` are valid.
-        unsafe { rd_begin_try(rd, src, sb, sb + 1, ptr::null(), 0) }?;
-        loop {
-            // SAFETY: zero-init `SiftSrcUnitC`.
-            let mut unit: SiftSrcUnitC = unsafe { core::mem::zeroed() };
-            // SAFETY: `rd`, `src`, `unit`, `has` are valid.
-            let has = unsafe { rd_next_try(rd, src, &mut unit) }?;
-            if !has {
-                break;
-            }
-            // SAFETY: zero-init `SiftSrcZoneC`.
-            let mut z: SiftSrcZoneC = unsafe { core::mem::zeroed() };
-            // SAFETY: `rd`, `src`, `unit`, `z` are valid.
-            unsafe { host_result!(rd_zone_try(rd, src, &unit, leaf, &mut z)) }?;
-            uz.exact &= !z.inexact;
-            if z.nvals > z.nnull {
-                if uz.rows > uz.nnull {
-                    uz.min = uz.min.min(z.min);
-                    uz.max = uz.max.max(z.max);
-                } else {
-                    uz.min = z.min;
-                    uz.max = z.max;
+        let view = if pl.nstaged > 0 {
+            pl.staged_dead.cast()
+        } else {
+            ptr::null()
+        };
+        let src: *mut c_void = host_out(ptr::null_mut(), |output, err| {
+            rd_open_try(rd, s.heap, s.index, s.snap, s.cx, view, output, err)
+        })?;
+        let ngran = if pl.nrefs > 0 {
+            (*(pl.refs as *const CSiftParPartHdr)).ngranules
+        } else {
+            0
+        };
+        for sb in 0..ngran {
+            let uz = &mut *out.add(sb as usize);
+            *uz = core::mem::zeroed();
+            uz.exact = true;
+            rd_begin_try(rd, src, sb, sb + 1, ptr::null(), 0)?;
+            loop {
+                let mut unit: SiftSrcUnitC = core::mem::zeroed();
+                let has = rd_next_try(rd, src, &mut unit)?;
+                if !has {
+                    break;
                 }
+                let mut z: SiftSrcZoneC = core::mem::zeroed();
+                host_result!(rd_zone_try(rd, src, &unit, leaf, &mut z))?;
+                uz.exact &= !z.inexact;
+                if z.nvals > z.nnull {
+                    if uz.rows > uz.nnull {
+                        uz.min = uz.min.min(z.min);
+                        uz.max = uz.max.max(z.max);
+                    } else {
+                        uz.min = z.min;
+                        uz.max = z.max;
+                    }
+                }
+                uz.rows += z.nvals;
+                uz.nnull += z.nnull;
             }
-            uz.rows += z.nvals;
-            uz.nnull += z.nnull;
+            uz.vals = uz.rows > uz.nnull;
         }
-        uz.vals = uz.rows > uz.nnull;
+        rd_close_try(rd, src)?;
+        *ok_out = true;
+        Ok(())
     }
-    // SAFETY: `rd`, `src` are valid.
-    unsafe { rd_close_try(rd, src) }?;
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = true };
-    Ok(())
 }
 
 /// C-ABI FFI entrypoint.

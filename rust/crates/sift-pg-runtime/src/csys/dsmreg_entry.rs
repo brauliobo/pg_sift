@@ -143,9 +143,7 @@ pub unsafe extern "C" fn sift_dsm_try_warm(
 /// `name` must be a valid NUL-terminated string.
 pub unsafe fn sift_dsm_unmap(name: *const c_char, size: usize) {
     // SAFETY: pushes/pops `SiftFfiFrame` and calls `sift_rs_dsm_unmap`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_rs_dsm_unmap(name, size, eb));
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_dsm_unmap(name, size, eb)) };
 }
 
 /// Direct C-ABI export replacing `sift_dsm_find_build` (`core/shm/dsmreg.h`).

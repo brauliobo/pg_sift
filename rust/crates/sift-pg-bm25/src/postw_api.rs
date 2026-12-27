@@ -61,7 +61,7 @@ struct TermSpoolHost {
 }
 
 unsafe extern "C" fn pw_blob_max(fmt64: bool) -> u64 {
-    unsafe { pg_blob_max(fmt64) }
+    pg_blob_max(fmt64)
 }
 
 unsafe extern "C" fn pw_sw_tell(c: *mut c_void) -> u64 {
@@ -302,9 +302,7 @@ unsafe extern "C" fn pw_raw_reset_write(
         if (*w).rawfile.is_null() {
             let (st, res) =
                 pg_leaf!(crate::host_ops::Bm25Spool; i0: 2, p0: (*w).mcxt).with_status(e);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             (*w).rawfile = res.p1;
         }
         pw_raw_io(&mut *(w), 3, d, n, e)
@@ -414,25 +412,23 @@ static POSTW_HOST_OPS: SiftPostwHostOps = SiftPostwHostOps {
 use crate::consts::{SIFT_KERN_PAD, SIFT_SIMD_ALIGN};
 
 unsafe extern "C" fn postw_mem_alloc_cb(arg: *mut c_void, len: usize) -> *mut u8 {
-    let mut raw = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates SIMD-aligned padded blob in `arg` (`MemoryContext`).
-    let st = unsafe {
-        pg_alloc_aligned(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut raw = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = pg_alloc_aligned(
             arg.cast(),
             len + SIFT_KERN_PAD,
             SIFT_SIMD_ALIGN,
             false,
             &mut raw,
             &mut eb,
-        )
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { pw_check(st, &eb) };
-    let blob = raw.cast::<u8>();
-    // SAFETY: zeroes trailing `SIFT_KERN_PAD` bytes.
-    unsafe { ptr::write_bytes(blob.add(len), 0, SIFT_KERN_PAD) };
-    blob
+        );
+        pw_check(st, &eb);
+        let blob = raw.cast::<u8>();
+        ptr::write_bytes(blob.add(len), 0, SIFT_KERN_PAD);
+        blob
+    }
 }
 
 pub(crate) unsafe fn postw_add_status(
@@ -583,7 +579,7 @@ unsafe extern "C" fn pw_drop_void(p: *mut c_void) {
 }
 
 #[inline]
-unsafe fn pw_check(st: SiftStatus, eb: &SiftErrBuf) {
+fn pw_check(st: SiftStatus, eb: &SiftErrBuf) {
     if st != SiftStatus::Ok {
         // SAFETY: no Rust `Drop` values are live on this stack frame; `pg_raise_err` diverges.
         unsafe { pg_raise_err(st, eb) };
@@ -701,8 +697,7 @@ pub unsafe extern "C" fn sift_postw_add(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to status helper.
     let st = unsafe { postw_add_status(w, keys, tf, dl, n, pos, poslen, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { pw_check(st, &eb) };
+    pw_check(st, &eb);
 }
 
 /// Finalizes the current term into a memory buffer allocated in `mcxt` (`sift_postw_end_term_mem`).
@@ -719,7 +714,6 @@ pub unsafe extern "C" fn sift_postw_end_term_mem(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to status helper.
     let st = unsafe { postw_end_term_mem_status(w, info, mcxt, &mut blob, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { pw_check(st, &eb) };
+    pw_check(st, &eb);
     blob
 }

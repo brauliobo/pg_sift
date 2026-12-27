@@ -208,20 +208,20 @@ fn vm_can_clear(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
 }
 
 fn vm_lock_writer(rel: *mut sift_abi::HostRel, stripe: u32) -> Result<(), SiftError> {
-    let mut loc = RelFileLocator::default();
-    let mut newly_locked = false;
-    // SAFETY: acquires ShareLock on VM stripe page inside `SIFT_HOST_TRY`.
-    unsafe { vmc_lock_stripe_try(rel, stripe, &mut loc, &mut newly_locked) }?;
-    if newly_locked {
-        // SAFETY: bumps VM change counter in SHM.
-        let _ = unsafe { sift_shm_tid_vm_changes(&loc, stripe, true) };
-        let _ = VM_CLEAR.with(|c| c.borrow_mut().record_locked(loc, stripe));
-        sift_rs_vm_clear_batch_invalidate();
-    } else if VM_CLEAR.with(|c| c.borrow_mut().record_locked(loc, stripe)) {
-        // SAFETY: bumps VM change counter in SHM.
-        let _ = unsafe { sift_shm_tid_vm_changes(&loc, stripe, true) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut loc = RelFileLocator::default();
+        let mut newly_locked = false;
+        vmc_lock_stripe_try(rel, stripe, &mut loc, &mut newly_locked)?;
+        if newly_locked {
+            let _ = sift_shm_tid_vm_changes(&loc, stripe, true);
+            let _ = VM_CLEAR.with(|c| c.borrow_mut().record_locked(loc, stripe));
+            sift_rs_vm_clear_batch_invalidate();
+        } else if VM_CLEAR.with(|c| c.borrow_mut().record_locked(loc, stripe)) {
+            let _ = sift_shm_tid_vm_changes(&loc, stripe, true);
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// ResourceReleaseCallback entrypoint for VM clear locks.

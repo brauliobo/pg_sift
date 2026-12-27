@@ -275,12 +275,13 @@ unsafe extern "C" fn elem_cols_mut_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let res = (|| -> Result<*mut c_void, SiftError> {
-        if n.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        // SAFETY: `ctx` is `AggPlan *`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let res = (|| -> Result<*mut c_void, SiftError> {
+            if n.is_null() {
+                return Ok(ptr::null_mut());
+            }
+
             let e = if node_inspect(n)?.tag == TAG_VAR {
                 ptr::null_mut()
             } else {
@@ -293,10 +294,9 @@ unsafe extern "C" fn elem_cols_mut_cb(
                 return make_var(relid, en.i32s[1], en.u32s[0], en.i32s[3], en.u32s[1], 0);
             }
             mutator_recurse(n, elem_cols_mut_cb as *mut c_void, ctx)
-        }
-    })();
-    // SAFETY: `st` and `err` are valid C callback error slots.
-    unsafe { cb_finish(res, n, st, err) }
+        })();
+        cb_finish(res, n, st, err)
+    }
 }
 
 unsafe fn elem_pg_step(p: *mut c_void, clause: *mut c_void) -> Result<*mut c_void, SiftError> {

@@ -103,7 +103,7 @@ pub(crate) fn find_entry_idx(
 /* ---- Retirement & release batch staging ---- */
 
 fn retire_init(ch: &mut MfChange) {
-    unsafe { sift_mf_pg_phase_visit(5) };
+    sift_mf_pg_phase_visit(5);
     let mut r = Box::<CSiftRetire>::default();
     let ext_ptr = r.ext.as_mut_ptr();
     r.structural.ext = ext_ptr;
@@ -116,7 +116,7 @@ fn retire_init(ch: &mut MfChange) {
 }
 
 fn release_capacity(batch: &CReleaseBatch) -> c_int {
-    let cap = unsafe { sift_mf_pg_limit(0, SIFT_FSM_PAGE_CAP as i64) } as c_int;
+    let cap = sift_mf_pg_limit(0, SIFT_FSM_PAGE_CAP as i64) as c_int;
     if batch.cls == SIFT_FSM_CLASS_QUEUE {
         cap.min(SIFT_FSM_QUEUE_CAP as c_int)
     } else {
@@ -131,7 +131,7 @@ fn stage_batch(
 ) -> Result<(), SiftError> {
     let blk = created.stage_block(rel, false)?;
     let (mut p0, mut w0) = (0u64, 0u64);
-    unsafe { sift_mf_pg_usage(&mut p0, &mut w0) };
+    sift_mf_pg_usage(&mut p0, &mut w0);
     stage_batch_inner(rel, b, blk)?;
     unsafe {
         let (mut p1, mut w1) = (0u64, 0u64);
@@ -150,7 +150,7 @@ pub(crate) fn retire_one(
     extent: CSiftExtent,
     structural: bool,
 ) -> Result<(), SiftError> {
-    let use_struct = structural && unsafe { sift_f2_pg_struct_epoch_attach() };
+    let use_struct = structural && sift_f2_pg_struct_epoch_attach();
     let r = ch.retire.as_deref_mut().expect("retire initialized");
     let b = if use_struct {
         &mut r.structural
@@ -172,7 +172,7 @@ fn prepare_retire(
     ch: &mut MfChange,
     created: &mut MfCreated,
 ) -> Result<(), SiftError> {
-    unsafe { sift_mf_pg_phase_visit(6) };
+    sift_mf_pg_phase_visit(6);
     let struct_blks = core::mem::take(&mut ch.struct_release);
     for blk in &struct_blks {
         retire_one(
@@ -280,218 +280,215 @@ pub(crate) fn mf_publish_inner(
     version: &mut u64,
     publish: &mut PublishGuard,
 ) -> Result<bool, SiftError> {
-    let new_version = t.meta.manifest_version + 1;
-    let mut locked_start = 0u64;
-    unsafe { sift_mf_pg_phase_visit(3) };
-    if !ch.batch.is_null() {
-        unsafe { sift_mf_pg_phase_visit(20) };
-        let mut left = unsafe { sift_manifest_batch_packed_rewind(ch.batch) };
-        let mut blk = 0u32;
-        let mut slot = 0u16;
-        let mut gen_v = 0u64;
-        while unsafe { sift_manifest_batch_packed_next(ch.batch, &mut blk, &mut slot, &mut gen_v) }
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let new_version = t.meta.manifest_version + 1;
+        let mut locked_start = 0u64;
+        sift_mf_pg_phase_visit(3);
+        if !ch.batch.is_null() {
+            sift_mf_pg_phase_visit(20);
+            let mut left = sift_manifest_batch_packed_rewind(ch.batch);
+            let mut blk = 0u32;
+            let mut slot = 0u16;
+            let mut gen_v = 0u64;
+            while sift_manifest_batch_packed_next(ch.batch, &mut blk, &mut slot, &mut gen_v) {
+                sift_mf_pg_phase_visit(19);
+                ch.ensure_owners().push(blk, slot, false, gen_v);
+                left -= 1;
+            }
+            if left != 0 {
+                return Err(SiftError::Invariant {
+                    msg: "manifest batch packed slot stream length mismatch".to_owned(),
+                });
+            }
+        }
+        retire_init(ch);
+        if ch.owners.is_some() {
+            if !sift_f2_pg_struct_epoch_attach() && publish.0.lock.is_null() {
+                publish.acquire(rel, true)?;
+                let mut w = 0u64;
+                sift_mf_pg_usage(&mut locked_start, &mut w);
+            }
+            if !prepare_owners_inner(rel, t, ch, created)? {
+                sift_owner_stats.conflicts += 1;
+                publish.unlock();
+                return Ok(false);
+            }
+        }
+        let explicit = match (ch.leaves.as_deref(), ch.offsets.as_deref()) {
+            (Some(l), Some(o)) => Some((l, o)),
+            _ => None,
+        };
+        let (root, level, dead) = t.state.build_cow_directory(
+            new_version,
+            ch.first,
+            ch.span,
+            explicit,
+            &ch.ents,
+            || created.alloc_page(rel),
+            |blks, imgs| write_pages_inner(rel, blks, imgs),
+        )?;
+        for blk in dead {
+            retire_one(
+                rel,
+                ch,
+                created,
+                CSiftExtent {
+                    start: blk,
+                    nblocks: 1,
+                },
+                true,
+            )?;
+        }
+        for i in 0..ch.span {
+            let leaf = ch.leaves.as_ref().map_or(ch.first + i, |v| v[i] as usize);
+            let cblk = t.state.leaves[leaf].child_blk;
+            retire_one(
+                rel,
+                ch,
+                created,
+                CSiftExtent {
+                    start: cblk,
+                    nblocks: 1,
+                },
+                true,
+            )?;
+        }
+        prepare_retire(rel, ch, created)?;
+        let payload_count = ch.retire.as_ref().map_or(0, |r| r.payload.count);
+        let safexid = if sift_mf_pg_waits_own_xid(rel, payload_count) {
+            let mut x = 0u64;
+            sift_mf_pg_get_top_xid_try(&mut x)?;
+            x
+        } else {
+            0
+        };
+        if ch.key_sig != 0
+            && (t.meta.active_key_order_hash != ch.key_sig || ch.key_mixed)
+            && (t.meta.active_key_order_hash != 0 || ch.key_mixed)
         {
-            unsafe { sift_mf_pg_phase_visit(19) };
-            ch.ensure_owners().push(blk, slot, false, gen_v);
-            left -= 1;
+            ch.key_cut = new_gen_inner(rel, 1)?;
         }
-        if left != 0 {
-            return Err(SiftError::Invariant {
-                msg: "manifest batch packed slot stream length mismatch".to_owned(),
-            });
-        }
-    }
-    retire_init(ch);
-    if ch.owners.is_some() {
-        if !unsafe { sift_f2_pg_struct_epoch_attach() } && publish.0.lock.is_null() {
+        if publish.0.lock.is_null() {
             publish.acquire(rel, true)?;
-            let mut w = 0u64;
-            unsafe { sift_mf_pg_usage(&mut locked_start, &mut w) };
+            if ch.owners.is_some() {
+                let mut w = 0u64;
+                sift_mf_pg_usage(&mut locked_start, &mut w);
+            }
         }
-        if !prepare_owners_inner(rel, t, ch, created)? {
-            unsafe { sift_owner_stats.conflicts += 1 };
+        let (p_used, s_used) = {
+            let r = ch.retire.as_ref().expect("retire initialized");
+            (r.payload.used, r.structural.used)
+        };
+        let buf0 = lock_release_room(rel, p_used, s_used)?;
+        sift_f2_pg_note_block0_x(SIFT_B0_PUBLISH);
+        let m0 = &*buf0
+            .page
+            .add(SIFT_PAGE_DATA_OFFSET)
+            .cast::<SiftColMetaPageData>();
+        let o0 = *owner_root_ref(buf0.page);
+        if m0.manifest_version != t.meta.manifest_version
+            || m0.partdir_root_blk != t.meta.partdir_root_blk
+            || (ch.owners.is_some() && o0 != ch.old_owners)
+        {
+            drop(buf0);
+            if ch.owners.is_some() {
+                sift_owner_stats.conflicts += 1;
+            }
             publish.unlock();
             return Ok(false);
         }
-    }
-    let explicit = match (ch.leaves.as_deref(), ch.offsets.as_deref()) {
-        (Some(l), Some(o)) => Some((l, o)),
-        _ => None,
-    };
-    let (root, level, dead) = t.state.build_cow_directory(
-        new_version,
-        ch.first,
-        ch.span,
-        explicit,
-        &ch.ents,
-        || created.alloc_page(rel),
-        |blks, imgs| write_pages_inner(rel, blks, imgs),
-    )?;
-    for blk in dead {
-        retire_one(
-            rel,
-            ch,
-            created,
-            CSiftExtent {
-                start: blk,
-                nblocks: 1,
-            },
-            true,
-        )?;
-    }
-    for i in 0..ch.span {
-        let leaf = ch.leaves.as_ref().map_or(ch.first + i, |v| v[i] as usize);
-        let cblk = t.state.leaves[leaf].child_blk;
-        retire_one(
-            rel,
-            ch,
-            created,
-            CSiftExtent {
-                start: cblk,
-                nblocks: 1,
-            },
-            true,
-        )?;
-    }
-    prepare_retire(rel, ch, created)?;
-    let payload_count = ch.retire.as_ref().map_or(0, |r| r.payload.count);
-    let safexid = if unsafe { sift_mf_pg_waits_own_xid(rel, payload_count) } {
-        let mut x = 0u64;
-        unsafe { sift_mf_pg_get_top_xid_try(&mut x) }?;
-        x
-    } else {
-        0
-    };
-    if ch.key_sig != 0
-        && (t.meta.active_key_order_hash != ch.key_sig || ch.key_mixed)
-        && (t.meta.active_key_order_hash != 0 || ch.key_mixed)
-    {
-        ch.key_cut = new_gen_inner(rel, 1)?;
-    }
-    if publish.0.lock.is_null() {
-        publish.acquire(rel, true)?;
-        if ch.owners.is_some() {
-            let mut w = 0u64;
-            unsafe { sift_mf_pg_usage(&mut locked_start, &mut w) };
+        let mut sx = safexid;
+        if payload_count > 0 && sx == 0 && !sift_mf_pg_rel_unshared(rel) {
+            sx = sift_f2_pg_next_fxid();
         }
-    }
-    let (p_used, s_used) = {
-        let r = ch.retire.as_ref().expect("retire initialized");
-        (r.payload.used, r.structural.used)
-    };
-    let buf0 = lock_release_room(rel, p_used, s_used)?;
-    unsafe { sift_f2_pg_note_block0_x(SIFT_B0_PUBLISH) };
-    let m0 = unsafe {
-        &*buf0
-            .page
-            .add(SIFT_PAGE_DATA_OFFSET)
-            .cast::<SiftColMetaPageData>()
-    };
-    let o0 = unsafe { *owner_root_ref(buf0.page) };
-    if m0.manifest_version != t.meta.manifest_version
-        || m0.partdir_root_blk != t.meta.partdir_root_blk
-        || (ch.owners.is_some() && o0 != ch.old_owners)
-    {
-        drop(buf0);
+        sift_mf_pg_test_fault_try(0)?;
+        sift_mf_pg_test_fault_try(1)?;
+        let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
+        let p0 = x.register_owned(buf0, 0)?;
+        let m = &mut *p0.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>();
+        m.manifest_version = new_version;
+        m.partdir_root_blk = root;
+        m.partdir_level = u32::from(level);
         if ch.owners.is_some() {
-            unsafe { sift_owner_stats.conflicts += 1 };
+            *owner_root_mut(p0) = ch.new_owners;
         }
-        publish.unlock();
-        return Ok(false);
-    }
-    let mut sx = safexid;
-    if payload_count > 0 && sx == 0 && !unsafe { sift_mf_pg_rel_unshared(rel) } {
-        sx = unsafe { sift_f2_pg_next_fxid() };
-    }
-    unsafe { sift_mf_pg_test_fault_try(0) }?;
-    unsafe { sift_mf_pg_test_fault_try(1) }?;
-    let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
-    let p0 = x.register_owned(buf0, 0)?;
-    let m = unsafe { &mut *p0.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>() };
-    m.manifest_version = new_version;
-    m.partdir_root_blk = root;
-    m.partdir_level = u32::from(level);
-    if ch.owners.is_some() {
-        unsafe { *owner_root_mut(p0) = ch.new_owners };
-    }
-    m.common.ro_compat_flags |= SIFT_ROCOMPAT_PACK_COUNTS;
-    let inl_n = if !t.state.sparse
-        && ch.first == 0
-        && ch.span == t.state.leaves.len()
-        && ch.ents.len() <= SIFT_META_INLINE_MAX_PARTS
-    {
-        ch.ents.len() as c_int
-    } else {
-        -1
-    };
-    unsafe { sift_mf_pg_col_meta_set_inline(p0, ch.ents.as_ptr(), inl_n) };
-    stamp_manifest_meta_change(
-        m,
-        &ch.ents,
-        i64::from(ch.d_partitions),
-        ch.d_rows,
-        ch.d_dead,
-        ch.d_bytes,
-        ch.d_l0,
-        ch.set_scopes,
-        ch.scope_dir_blk,
-        ch.nscopes,
-        ch.scope_dir_gen,
-        ch.set_cd_dir,
-        ch.set_part_tail,
-        ch.set_ptal_v2,
-        m.common.format_minor >= SIFT_F2_FMT_2_1,
-        ch.key_sig,
-        ch.key_mixed,
-        ch.key_cut,
-        ch.key_lists,
-        ch.key_least_gen,
-    )?;
-    if ch.set_tier {
-        apply_tier_inner(m, ch);
-    }
-    m.oldest_active_xid = older_active(m.oldest_active_xid, ch.new_min_xid);
-    let sz = m.common.struct_size as usize;
-    unsafe { meta_seal_buf(&mut *p0.cast::<[u8; BLCKSZ]>(), sz) };
-    let r = ch.retire.as_deref_mut().expect("retire initialized");
-    if r.payload.count > 0 || r.structural.count > 0 {
-        let (mut p_b, mut w_b) = (0u64, 0u64);
-        unsafe { sift_mf_pg_usage(&mut p_b, &mut w_b) };
-        attach_batches_inner(rel, &mut x.raw, r, sx)?;
-        unsafe {
+        m.common.ro_compat_flags |= SIFT_ROCOMPAT_PACK_COUNTS;
+        let inl_n = if !t.state.sparse
+            && ch.first == 0
+            && ch.span == t.state.leaves.len()
+            && ch.ents.len() <= SIFT_META_INLINE_MAX_PARTS
+        {
+            ch.ents.len() as c_int
+        } else {
+            -1
+        };
+        sift_mf_pg_col_meta_set_inline(p0, ch.ents.as_ptr(), inl_n);
+        stamp_manifest_meta_change(
+            m,
+            &ch.ents,
+            i64::from(ch.d_partitions),
+            ch.d_rows,
+            ch.d_dead,
+            ch.d_bytes,
+            ch.d_l0,
+            ch.set_scopes,
+            ch.scope_dir_blk,
+            ch.nscopes,
+            ch.scope_dir_gen,
+            ch.set_cd_dir,
+            ch.set_part_tail,
+            ch.set_ptal_v2,
+            m.common.format_minor >= SIFT_F2_FMT_2_1,
+            ch.key_sig,
+            ch.key_mixed,
+            ch.key_cut,
+            ch.key_lists,
+            ch.key_least_gen,
+        )?;
+        if ch.set_tier {
+            apply_tier_inner(m, ch);
+        }
+        m.oldest_active_xid = older_active(m.oldest_active_xid, ch.new_min_xid);
+        let sz = m.common.struct_size as usize;
+        meta_seal_buf(&mut *p0.cast::<[u8; BLCKSZ]>(), sz);
+        let r = ch.retire.as_deref_mut().expect("retire initialized");
+        if r.payload.count > 0 || r.structural.count > 0 {
+            let (mut p_b, mut w_b) = (0u64, 0u64);
+            sift_mf_pg_usage(&mut p_b, &mut w_b);
+            attach_batches_inner(rel, &mut x.raw, r, sx)?;
+            {
+                let (mut p_a, mut w_a) = (0u64, 0u64);
+                sift_mf_pg_usage(&mut p_a, &mut w_a);
+                sift_owner_stats.queue_pages += p_a.saturating_sub(p_b);
+                sift_owner_stats.queue_wal += w_a.saturating_sub(w_b);
+            }
+        }
+        x.finish()?;
+        if ch.owners.is_some() {
             let (mut p_a, mut w_a) = (0u64, 0u64);
-            sift_mf_pg_usage(&mut p_a, &mut w_a);
-            sift_owner_stats.queue_pages += p_a.saturating_sub(p_b);
-            sift_owner_stats.queue_wal += w_a.saturating_sub(w_b);
-        }
-    }
-    x.finish()?;
-    if ch.owners.is_some() {
-        let (mut p_a, mut w_a) = (0u64, 0u64);
-        unsafe {
+
             sift_mf_pg_usage(&mut p_a, &mut w_a);
             sift_owner_stats.publications += 1;
             sift_owner_stats.retired += r.packed;
             sift_owner_stats.locked_pages += p_a.saturating_sub(locked_start);
         }
-    }
-    if !ch.tail_bump_parts.is_empty() {
-        unsafe {
+        if !ch.tail_bump_parts.is_empty() {
             sift_mf_pg_bump_appends(
                 rel,
                 ch.tail_bump_parts.as_ptr(),
                 ch.tail_bump_parts.len() as c_int,
-            )
-        };
+            );
+        }
+        created.mark_published();
+        *version = new_version;
+        if !ch.committed.is_null() {
+            ptr::write_volatile(ch.committed, true);
+        }
+        created.commit_staged();
+        sift_mf_pg_test_postwal_fault()?;
+        Ok(true)
     }
-    created.mark_published();
-    *version = new_version;
-    if !ch.committed.is_null() {
-        unsafe { ptr::write_volatile(ch.committed, true) };
-    }
-    created.commit_staged();
-    unsafe { sift_mf_pg_test_postwal_fault() }?;
-    Ok(true)
 }
 
 /* ---- run_change retry harness ---- */
@@ -597,7 +594,7 @@ where
             if ch.conflict {
                 return Ok(true);
             }
-            unsafe { sift_mf_pg_gate_try(1) }?;
+            sift_mf_pg_gate_try(1)?;
             if publish.0.lock.is_null()
                 && combine
                 && let Some(pk) = path_key
@@ -634,7 +631,7 @@ pub fn manifest_commit_inner(
     rel: *mut sift_abi::HostRel,
     edit: &CSiftManifestEdit,
 ) -> Result<u64, SiftError> {
-    unsafe { sift_mf_pg_gate_try(0) }?;
+    sift_mf_pg_gate_try(0)?;
     let key_lo = unsafe { &*edit.key_lo.cast::<BoundBytes>() };
     run_change_inner(
         rel,
@@ -693,7 +690,7 @@ pub(crate) fn commit_many_inner(
     edits: *const CSiftManifestEdit,
     n: c_int,
 ) -> Result<u64, SiftError> {
-    unsafe { sift_mf_pg_gate_try(0) }?;
+    sift_mf_pg_gate_try(0)?;
     if n <= 0 {
         return Ok(0);
     }

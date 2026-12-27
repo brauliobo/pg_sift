@@ -28,7 +28,7 @@ use super::{
     CSiftSegCursor, CSiftSegReaders, STREAM_SLICES, doccache_release, sift_seg_cursor_close,
 };
 
-pub(super) unsafe fn term_close(c: &mut CSiftSegCursor) {
+pub(super) fn term_close(c: &mut CSiftSegCursor) {
     // SAFETY: `c.pool` and `c.s.w` are valid when non-null.
     unsafe {
         if !c.s.w.is_null() {

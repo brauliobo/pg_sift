@@ -265,92 +265,88 @@ thread_local! {
 }
 
 #[cfg(feature = "host-pg")]
-unsafe fn zstd_cctx_for(need: usize) -> *mut c_void {
-    ZSTD_TLS.with(|cell| {
-        let mut st = cell.borrow_mut();
-        if is_worker_thread(st.pool_thread) {
-            if st.cctx.is_null() {
-                // SAFETY: allocates an independent thread-owned zstd CCtx.
-                st.cctx = unsafe { ZSTD_createCCtx() };
+fn zstd_cctx_for(need: usize) -> *mut c_void {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        ZSTD_TLS.with(|cell| {
+            let mut st = cell.borrow_mut();
+            if is_worker_thread(st.pool_thread) {
+                if st.cctx.is_null() {
+                    st.cctx = ZSTD_createCCtx();
+                }
+                return st.cctx;
             }
-            return st.cctx;
-        }
-        if need <= st.cctx_size {
-            return st.cctx;
-        }
-        if !st.cctx_work.is_null() {
-            // SAFETY: `cctx_work` was allocated via `sift_host_alloc` in `sift_host_codec_context`.
-            unsafe { sift_host_free(st.cctx_work) };
-        }
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `sift_host_codec_context()` returns the backend codec MemoryContext;
-        // `sift_host_alloc` uses `MCXT_ALLOC_NO_OOM` inside `SIFT_HOST_TRY`.
-        let work = unsafe {
-            let cx = sift_host_codec_context();
-            sift_host_alloc(cx, ptr::null_mut(), need, 8, false, &mut eb)
-        };
-        st.cctx_work = work;
-        if !work.is_null() {
-            // SAFETY: `work` is 8-byte aligned and `need` bytes long.
-            st.cctx = unsafe { ZSTD_initStaticCCtx(work, need) };
-        } else {
-            st.cctx = ptr::null_mut();
-        }
-        st.cctx_size = if st.cctx.is_null() { 0 } else { need };
-        st.cctx
-    })
+            if need <= st.cctx_size {
+                return st.cctx;
+            }
+            if !st.cctx_work.is_null() {
+                sift_host_free(st.cctx_work);
+            }
+            let mut eb = SiftErrBuf::zeroed();
+            // `sift_host_alloc` uses `MCXT_ALLOC_NO_OOM` inside `SIFT_HOST_TRY`.
+            let work = {
+                let cx = sift_host_codec_context();
+                sift_host_alloc(cx, ptr::null_mut(), need, 8, false, &mut eb)
+            };
+            st.cctx_work = work;
+            if !work.is_null() {
+                st.cctx = ZSTD_initStaticCCtx(work, need);
+            } else {
+                st.cctx = ptr::null_mut();
+            }
+            st.cctx_size = if st.cctx.is_null() { 0 } else { need };
+            st.cctx
+        })
+    }
 }
 
 #[cfg(feature = "host-pg")]
-unsafe fn zstd_dctx_get() -> *mut c_void {
-    let (pool_thread, existing) = ZSTD_TLS.with(|cell| {
-        let st = cell.borrow();
-        (st.pool_thread, st.dctx)
-    });
-    if !existing.is_null() {
-        return existing;
-    }
-    if is_worker_thread(pool_thread) {
-        // SAFETY: allocates an independent thread-owned zstd DCtx.
-        let dctx = unsafe { ZSTD_createDCtx() };
-        ZSTD_TLS.with(|cell| {
-            cell.borrow_mut().dctx = dctx;
+fn zstd_dctx_get() -> *mut c_void {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (pool_thread, existing) = ZSTD_TLS.with(|cell| {
+            let st = cell.borrow();
+            (st.pool_thread, st.dctx)
         });
-        return dctx;
-    }
-    // SAFETY: pure size computation in libzstd.
-    let need = unsafe { ZSTD_estimateDCtxSize() };
-    if need == 0 {
-        return ptr::null_mut();
-    }
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_host_codec_context()` returns the backend codec MemoryContext
-    // (a child of `SiftBackendCacheContext`, matching `zstd_cctx_for`); `sift_host_alloc`
-    // uses `MCXT_ALLOC_NO_OOM` inside `SIFT_HOST_TRY`.
-    let work = unsafe {
-        let cx = sift_host_codec_context();
-        sift_host_alloc(cx, ptr::null_mut(), need, 8, false, &mut eb)
-    };
-    if work.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `work` is 8-byte aligned and `need` bytes long.
-    let dctx = unsafe { ZSTD_initStaticDCtx(work, need) };
-    if dctx.is_null() {
-        // SAFETY: `work` was allocated via `sift_host_alloc`.
-        unsafe { sift_host_free(work) };
-        return ptr::null_mut();
-    }
-    ZSTD_TLS.with(|cell| {
-        let mut st = cell.borrow_mut();
-        if !st.dctx_work.is_null() {
-            // SAFETY: free any workspace installed re-entrantly before replacing.
-            unsafe { sift_host_free(st.dctx_work) };
+        if !existing.is_null() {
+            return existing;
         }
-        st.dctx_work = work;
-        st.dctx = dctx;
-    });
-    dctx
+        if is_worker_thread(pool_thread) {
+            let dctx = ZSTD_createDCtx();
+            ZSTD_TLS.with(|cell| {
+                cell.borrow_mut().dctx = dctx;
+            });
+            return dctx;
+        }
+        let need = ZSTD_estimateDCtxSize();
+        if need == 0 {
+            return ptr::null_mut();
+        }
+        let mut eb = SiftErrBuf::zeroed();
+        // (a child of `SiftBackendCacheContext`, matching `zstd_cctx_for`); `sift_host_alloc`
+        // uses `MCXT_ALLOC_NO_OOM` inside `SIFT_HOST_TRY`.
+        let work = {
+            let cx = sift_host_codec_context();
+            sift_host_alloc(cx, ptr::null_mut(), need, 8, false, &mut eb)
+        };
+        if work.is_null() {
+            return ptr::null_mut();
+        }
+        let dctx = ZSTD_initStaticDCtx(work, need);
+        if dctx.is_null() {
+            sift_host_free(work);
+            return ptr::null_mut();
+        }
+        ZSTD_TLS.with(|cell| {
+            let mut st = cell.borrow_mut();
+            if !st.dctx_work.is_null() {
+                sift_host_free(st.dctx_work);
+            }
+            st.dctx_work = work;
+            st.dctx = dctx;
+        });
+        dctx
+    }
 }
 
 #[unsafe(no_mangle)]

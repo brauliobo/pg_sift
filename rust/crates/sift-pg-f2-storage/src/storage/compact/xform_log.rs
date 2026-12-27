@@ -303,8 +303,7 @@ pub(crate) fn write_root_merged_inner(
     )?;
     note_root_write();
     let raw_p = if keep_raw {
-        // SAFETY: duplicates `wire` in PG MemoryContext.
-        unsafe { pg_dup_slice(&wire)? }
+        pg_dup_slice(&wire)?
     } else {
         ptr::null_mut()
     };
@@ -321,32 +320,31 @@ pub(crate) unsafe fn sift_rs_xform_encode_inline_full(
     raw_out: *mut *mut c_void,
     len_out: *mut u64,
 ) -> Result<(), SiftError> {
-    if raw_out.is_null() || len_out.is_null() {
-        return Err(invalid_err("null encode_inline out"));
-    }
-    // SAFETY: zero-init outputs.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if raw_out.is_null() || len_out.is_null() {
+            return Err(invalid_err("null encode_inline out"));
+        }
+
         *raw_out = ptr::null_mut();
         *len_out = 0;
-    }
-    if d.is_null() {
-        return Ok(());
-    }
-    // SAFETY: `d` non-null.
-    let dr = unsafe { &mut *d };
-    if !dr.populated || dr.nout != 1 || dr.outs.is_null() {
-        return Ok(());
-    }
-    // SAFETY: `dr.outs` holds 1 `SiftTransformPart`.
-    unsafe { (*dr.outs.cast::<SiftTransformPart>()).ngranules = ngranules };
-    dr.embedded = true;
-    let wire = encode_draft_wire(dr, 0, 0, 0);
-    // SAFETY: allocates wire copy in PG MemoryContext.
-    unsafe {
+
+        if d.is_null() {
+            return Ok(());
+        }
+        let dr = &mut *d;
+        if !dr.populated || dr.nout != 1 || dr.outs.is_null() {
+            return Ok(());
+        }
+        (*dr.outs.cast::<SiftTransformPart>()).ngranules = ngranules;
+        dr.embedded = true;
+        let wire = encode_draft_wire(dr, 0, 0, 0);
+
         *raw_out = pg_dup_slice(&wire)?.cast();
         *len_out = wire.len() as u64;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Replaces `sift_transform_prepare_batch` (`transform_log.c`).
@@ -361,39 +359,36 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
     has_dep: bool,
     prep_out: *mut CSiftTransformPrepared,
 ) -> Result<(), SiftError> {
-    if prep_out.is_null() {
-        return Err(invalid_err("null prep_out"));
-    }
-    // SAFETY: zero-init output.
-    unsafe { *prep_out = zeroed() };
-    if ndrafts <= 0 {
-        return Ok(());
-    }
-    let nd = ndrafts as usize;
-    // SAFETY: `drafts` holds `nd` entries.
-    let ds = unsafe { opt_slice(drafts, nd) };
-    let summaries: Vec<(u32, u32, u16)> = ds
-        .iter()
-        .map(|d| (d.nstates, d.ncorrections, d.flags))
-        .collect();
-    if should_skip_noop_drafts(has_consumers, has_dep, &summaries) {
-        return Ok(());
-    }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if prep_out.is_null() {
+            return Err(invalid_err("null prep_out"));
+        }
+        *prep_out = zeroed();
+        if ndrafts <= 0 {
+            return Ok(());
+        }
+        let nd = ndrafts as usize;
+        let ds = opt_slice(drafts, nd);
+        let summaries: Vec<(u32, u32, u16)> = ds
+            .iter()
+            .map(|d| (d.nstates, d.ncorrections, d.flags))
+            .collect();
+        if should_skip_noop_drafts(has_consumers, has_dep, &summaries) {
+            return Ok(());
+        }
 
-    let mut meta_buf = [0u8; 512];
-    let (manifest_version, nscopes, scope_dir_blk, scope_dir_gen) =
-        read_meta_dir_try(rel, &mut meta_buf)?;
-    let mut eb = SiftErrBuf::default();
+        let mut meta_buf = [0u8; 512];
+        let (manifest_version, nscopes, scope_dir_blk, scope_dir_gen) =
+            read_meta_dir_try(rel, &mut meta_buf)?;
+        let mut eb = SiftErrBuf::default();
 
-    // SAFETY: POD zero-init.
-    let mut prev: CSiftTransformRootView = unsafe { zeroed() };
-    let mut old_ref = CSiftManifestScopeRef::default();
-    let mut old_ext = ptr::null_mut();
-    let mut nold_ext: c_int = 0;
-    let mut found_ref = false;
-    // SAFETY: non-throwing root cache lookup.
-    let mut have_prev = unsafe {
-        rcache_lookup_try(
+        let mut prev: CSiftTransformRootView = zeroed();
+        let mut old_ref = CSiftManifestScopeRef::default();
+        let mut old_ext = ptr::null_mut();
+        let mut nold_ext: c_int = 0;
+        let mut found_ref = false;
+        let mut have_prev = rcache_lookup_try(
             rel,
             meta_buf.as_ptr(),
             nscopes,
@@ -404,33 +399,31 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
             &mut old_ext,
             &mut nold_ext,
             &mut found_ref,
-        )?
-    };
-    let mut next_seq = 1u64;
-    let mut retired_seq = 0u64;
+        )?;
+        let mut next_seq = 1u64;
+        let mut retired_seq = 0u64;
 
-    let mut legacy_dir: Vec<CSiftTransformDirEntry> = Vec::new();
-    let mut legacy_out: Vec<CSiftTransformOutEntry> = Vec::new();
-    let mut new_events: Vec<CSiftManifestScopeRef> = Vec::with_capacity(nd);
+        let mut legacy_dir: Vec<CSiftTransformDirEntry> = Vec::new();
+        let mut legacy_out: Vec<CSiftTransformOutEntry> = Vec::new();
+        let mut new_events: Vec<CSiftManifestScopeRef> = Vec::with_capacity(nd);
 
-    if have_prev {
-        if nold_ext == 0 {
-            let (_, exts, n) = part_open_and_blocks(rel, old_ref.header_blk, old_ref.meta_gen)?;
-            old_ext = exts;
-            nold_ext = n;
-        }
-        next_seq = next_seq.max(prev.root.next_seq);
-        retired_seq = prev.dir_hdr.retired_seq;
-    } else if found_ref {
-        let (old_part, oe, noe) = part_open_and_blocks(rel, old_ref.header_blk, old_ref.meta_gen)?;
-        old_ext = oe;
-        nold_ext = noe;
-        let (raw, len) = read_sec_raw_try(rel, old_part, SEC_TRANSFORM_EVENT)?;
-        note_root_read();
-        if !raw.is_null() {
-            // SAFETY: installs into root cache without throwing.
-            let res = unsafe {
-                rcache_install_try(
+        if have_prev {
+            if nold_ext == 0 {
+                let (_, exts, n) = part_open_and_blocks(rel, old_ref.header_blk, old_ref.meta_gen)?;
+                old_ext = exts;
+                nold_ext = n;
+            }
+            next_seq = next_seq.max(prev.root.next_seq);
+            retired_seq = prev.dir_hdr.retired_seq;
+        } else if found_ref {
+            let (old_part, oe, noe) =
+                part_open_and_blocks(rel, old_ref.header_blk, old_ref.meta_gen)?;
+            old_ext = oe;
+            nold_ext = noe;
+            let (raw, len) = read_sec_raw_try(rel, old_part, SEC_TRANSFORM_EVENT)?;
+            note_root_read();
+            if !raw.is_null() {
+                let res = rcache_install_try(
                     rel,
                     scope_dir_gen,
                     scope_dir_blk,
@@ -440,207 +433,183 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                     old_ext,
                     nold_ext,
                     &mut prev,
-                )
-            };
-            // SAFETY: frees temporary section buffer.
-            unsafe { pg_free(raw) };
-            have_prev = res?;
-        }
-        if have_prev {
-            next_seq = next_seq.max(prev.root.next_seq);
-            retired_seq = prev.dir_hdr.retired_seq;
-        } else {
-            // SAFETY: POD zero-init.
-            let mut llog: CSiftLineageLog = unsafe { zeroed() };
-            let mut lok = false;
-            // SAFETY: reads legacy SLNG log under `ffi_guard!`.
-            unsafe { sift_rs_f2b_lineage_read(rel, &mut llog, &mut lok) }?;
-            if lok && llog.hdr.nevents > 0 {
-                let nev = llog.hdr.nevents as usize;
-                next_seq = next_seq.max(llog.hdr.next_seq);
-                let res = (|| -> Result<(), SiftError> {
-                    // SAFETY: `llog.events` points to `nev` entries.
-                    let levs = unsafe { opt_slice(llog.events, nev) };
-                    for lev in levs {
-                        // SAFETY: legacy lineage arrays cover `nold`, `nnew`, `nmap`.
-                        let (old_s, new_s, gmap_s) = unsafe {
-                            (
+                );
+                pg_free(raw);
+                have_prev = res?;
+            }
+            if have_prev {
+                next_seq = next_seq.max(prev.root.next_seq);
+                retired_seq = prev.dir_hdr.retired_seq;
+            } else {
+                let mut llog: CSiftLineageLog = zeroed();
+                let mut lok = false;
+                sift_rs_f2b_lineage_read(rel, &mut llog, &mut lok)?;
+                if lok && llog.hdr.nevents > 0 {
+                    let nev = llog.hdr.nevents as usize;
+                    next_seq = next_seq.max(llog.hdr.next_seq);
+                    let res = (|| -> Result<(), SiftError> {
+                        let levs = opt_slice(llog.events, nev);
+                        for lev in levs {
+                            let (old_s, new_s, gmap_s) = (
                                 opt_slice(lev.old_parts, lev.hdr.nold as usize),
                                 opt_slice(lev.new_parts, lev.hdr.nnew as usize),
                                 opt_slice(lev.gran_map, lev.hdr.nmap as usize),
-                            )
-                        };
-                        let to_tup = |s: &[CSiftLineagePartRef]| -> Vec<(u64, u64, u64, u32)> {
-                            compact_visit(CompactVisit::CopyLegacyPartRefs);
-                            s.iter()
-                                .map(|p| (p.part_gen, p.nrows, p.ndead, p.ngranules))
-                                .collect()
-                        };
-                        let old_t = to_tup(old_s);
-                        let new_t = to_tup(new_s);
-                        let gm_t: Vec<(u64, u32, u32, u32)> = gmap_s
-                            .iter()
-                            .map(|g| (g.old_gen, g.old_granule, g.new_granule, g.ngranules))
-                            .collect();
-                        compact_visit(CompactVisit::DraftFromLegacyEvent);
-                        let built = draft_from_legacy_slng(lev.hdr.flags, &old_t, &new_t, &gm_t);
-                        // SAFETY: zero-init temporary draft.
-                        let mut ld: CSiftTransformDraft = unsafe { zeroed() };
-                        // SAFETY: populates `ld` with PG-allocated arrays.
-                        unsafe { write_draft_build_out(&mut ld, lev.hdr.part_id, &built)? };
-                        let ev_gen = manifest_new_gen(rel)?;
-                        let eref = write_one_event_part(
-                            rel,
-                            &ld,
-                            ev_gen,
-                            lev.hdr.seq,
-                            lev.hdr.base_manifest_version,
-                            lev.hdr.base_manifest_version.wrapping_add(1),
-                        )?;
-                        new_events.push(eref);
-                        let dir_idx = legacy_dir.len() as u32;
-                        legacy_dir.push(CSiftTransformDirEntry {
-                            seq: lev.hdr.seq,
-                            event_gen: eref.meta_gen,
-                            header_blk: eref.header_blk,
-                            flags: u32::from(ld.flags),
-                            manifest_after: lev.hdr.base_manifest_version.wrapping_add(1),
-                        });
-                        // SAFETY: `ld.outs` holds `ld.nout` entries.
-                        let outs = unsafe {
-                            opt_slice(ld.outs.cast::<SiftTransformPart>(), ld.nout as usize)
-                        };
-                        for (o, op) in outs.iter().enumerate() {
-                            legacy_out.push(CSiftTransformOutEntry {
-                                out_gen: op.generation,
-                                dir_idx,
-                                dst_idx: o as u32,
+                            );
+                            let to_tup = |s: &[CSiftLineagePartRef]| -> Vec<(u64, u64, u64, u32)> {
+                                compact_visit(CompactVisit::CopyLegacyPartRefs);
+                                s.iter()
+                                    .map(|p| (p.part_gen, p.nrows, p.ndead, p.ngranules))
+                                    .collect()
+                            };
+                            let old_t = to_tup(old_s);
+                            let new_t = to_tup(new_s);
+                            let gm_t: Vec<(u64, u32, u32, u32)> = gmap_s
+                                .iter()
+                                .map(|g| (g.old_gen, g.old_granule, g.new_granule, g.ngranules))
+                                .collect();
+                            compact_visit(CompactVisit::DraftFromLegacyEvent);
+                            let built =
+                                draft_from_legacy_slng(lev.hdr.flags, &old_t, &new_t, &gm_t);
+                            let mut ld: CSiftTransformDraft = zeroed();
+                            write_draft_build_out(&mut ld, lev.hdr.part_id, &built)?;
+                            let ev_gen = manifest_new_gen(rel)?;
+                            let eref = write_one_event_part(
+                                rel,
+                                &ld,
+                                ev_gen,
+                                lev.hdr.seq,
+                                lev.hdr.base_manifest_version,
+                                lev.hdr.base_manifest_version.wrapping_add(1),
+                            )?;
+                            new_events.push(eref);
+                            let dir_idx = legacy_dir.len() as u32;
+                            legacy_dir.push(CSiftTransformDirEntry {
+                                seq: lev.hdr.seq,
+                                event_gen: eref.meta_gen,
+                                header_blk: eref.header_blk,
+                                flags: u32::from(ld.flags),
+                                manifest_after: lev.hdr.base_manifest_version.wrapping_add(1),
                             });
+                            let outs =
+                                opt_slice(ld.outs.cast::<SiftTransformPart>(), ld.nout as usize);
+                            for (o, op) in outs.iter().enumerate() {
+                                legacy_out.push(CSiftTransformOutEntry {
+                                    out_gen: op.generation,
+                                    dir_idx,
+                                    dst_idx: o as u32,
+                                });
+                            }
+                            sift_transform_draft_free(&mut ld);
                         }
-                        // SAFETY: frees temporary draft arrays.
-                        unsafe { sift_transform_draft_free(&mut ld) };
-                    }
-                    if legacy_out.len() > 1 {
-                        // SAFETY: `CSiftTransformOutEntry` and `OutIdxEntry` share layout.
-                        sort_out_idx_entries(unsafe {
-                            core::slice::from_raw_parts_mut(
+                        if legacy_out.len() > 1 {
+                            sort_out_idx_entries(core::slice::from_raw_parts_mut(
                                 legacy_out.as_mut_ptr().cast::<OutIdxEntry>(),
                                 legacy_out.len(),
-                            )
-                        });
-                        note_full_sort();
-                    }
-                    Ok(())
-                })();
-                // SAFETY: frees legacy log unconditionally.
-                unsafe { sift_f2s_lineage_free(&mut llog) };
-                res?;
-            } else {
-                // SAFETY: frees legacy log unconditionally.
-                unsafe { sift_f2s_lineage_free(&mut llog) };
+                            ));
+                            note_full_sort();
+                        }
+                        Ok(())
+                    })();
+                    sift_f2s_lineage_free(&mut llog);
+                    res?;
+                } else {
+                    sift_f2s_lineage_free(&mut llog);
+                }
             }
         }
-    }
 
-    let prev_dir_sl = if have_prev {
-        // SAFETY: `prev.dir` holds `prev.dir_hdr.ndir` entries.
-        unsafe { opt_slice(prev.dir, prev.dir_hdr.ndir as usize) }
-    } else {
-        &legacy_dir
-    };
-    let prev_out_sl = if have_prev {
-        // SAFETY: `prev.out_idx` holds `prev.dir_hdr.nout_idx` entries.
-        unsafe { opt_slice(prev.out_idx, prev.dir_hdr.nout_idx as usize) }
-    } else {
-        &legacy_out
-    };
-    let prev_ndir = prev_dir_sl.len() as u32;
-    let m_after = manifest_version.wrapping_add(1);
-    let mut new_dir = Vec::with_capacity(nd);
-    let mut new_out_r: Vec<OutIdxEntry> = Vec::new();
-    let mut any_col_lineage = false;
-
-    let build_res = (|| -> Result<(CSiftManifestScopeRef, *mut u8, u64), SiftError> {
-        for (i, d) in ds.iter().enumerate() {
-            any_col_lineage |= (d.flags & SIFT_XFORM_F_COL_LINEAGE) != 0 || d.ncol_digests > 0;
-            let ev_gen = manifest_new_gen(rel)?;
-            let seq = next_seq.max(ev_gen);
-            next_seq = seq.wrapping_add(1);
-            let eref = write_one_event_part(rel, d, ev_gen, seq, manifest_version, m_after)?;
-            new_events.push(eref);
-            let dir_idx = prev_ndir + i as u32;
-            new_dir.push(CSiftTransformDirEntry {
-                seq,
-                event_gen: eref.meta_gen,
-                header_blk: eref.header_blk,
-                flags: u32::from(d.flags),
-                manifest_after: m_after,
-            });
-            // SAFETY: `d.outs` holds `d.nout` entries.
-            let outs = unsafe { opt_slice(d.outs.cast::<SiftTransformPart>(), d.nout as usize) };
-            for (o, op) in outs.iter().enumerate() {
-                new_out_r.push(OutIdxEntry {
-                    out_gen: op.generation,
-                    dir_idx,
-                    dst_idx: o as u32,
-                });
-            }
-        }
-        if new_out_r.len() > 1 {
-            sort_out_idx_entries(&mut new_out_r);
-        }
-        // SAFETY: upgrades minor format under `SIFT_HOST_TRY`.
-        let st = unsafe {
-            sift_f2d_meta_upgrade_minor_try(rel, SIFT_F2_FMT_2_3, SIFT_F23_TRANSFORM_LOG, &mut eb)
+        let prev_dir_sl = if have_prev {
+            opt_slice(prev.dir, prev.dir_hdr.ndir as usize)
+        } else {
+            &legacy_dir
         };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        if any_col_lineage {
-            // SAFETY: upgrades minor format under `SIFT_HOST_TRY`.
-            let st = unsafe {
-                sift_f2d_meta_upgrade_minor_try(
+        let prev_out_sl = if have_prev {
+            opt_slice(prev.out_idx, prev.dir_hdr.nout_idx as usize)
+        } else {
+            &legacy_out
+        };
+        let prev_ndir = prev_dir_sl.len() as u32;
+        let m_after = manifest_version.wrapping_add(1);
+        let mut new_dir = Vec::with_capacity(nd);
+        let mut new_out_r: Vec<OutIdxEntry> = Vec::new();
+        let mut any_col_lineage = false;
+
+        let build_res = (|| -> Result<(CSiftManifestScopeRef, *mut u8, u64), SiftError> {
+            for (i, d) in ds.iter().enumerate() {
+                any_col_lineage |= (d.flags & SIFT_XFORM_F_COL_LINEAGE) != 0 || d.ncol_digests > 0;
+                let ev_gen = manifest_new_gen(rel)?;
+                let seq = next_seq.max(ev_gen);
+                next_seq = seq.wrapping_add(1);
+                let eref = write_one_event_part(rel, d, ev_gen, seq, manifest_version, m_after)?;
+                new_events.push(eref);
+                let dir_idx = prev_ndir + i as u32;
+                new_dir.push(CSiftTransformDirEntry {
+                    seq,
+                    event_gen: eref.meta_gen,
+                    header_blk: eref.header_blk,
+                    flags: u32::from(d.flags),
+                    manifest_after: m_after,
+                });
+                let outs = opt_slice(d.outs.cast::<SiftTransformPart>(), d.nout as usize);
+                for (o, op) in outs.iter().enumerate() {
+                    new_out_r.push(OutIdxEntry {
+                        out_gen: op.generation,
+                        dir_idx,
+                        dst_idx: o as u32,
+                    });
+                }
+            }
+            if new_out_r.len() > 1 {
+                sort_out_idx_entries(&mut new_out_r);
+            }
+            let st = sift_f2d_meta_upgrade_minor_try(
+                rel,
+                SIFT_F2_FMT_2_3,
+                SIFT_F23_TRANSFORM_LOG,
+                &mut eb,
+            );
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+            if any_col_lineage {
+                let st = sift_f2d_meta_upgrade_minor_try(
                     rel,
                     SIFT_F2_FMT_2_4,
                     SIFT_F25_COL_LINEAGE_DIGEST,
                     &mut eb,
-                )
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
+                );
+                if st != SiftStatus::Ok {
+                    return Err(err_from_buf(st, &eb));
+                }
             }
-        }
-        let new_out_c: Vec<CSiftTransformOutEntry> = new_out_r
-            .iter()
-            .map(|o| CSiftTransformOutEntry {
-                out_gen: o.out_gen,
-                dir_idx: o.dir_idx,
-                dst_idx: o.dst_idx,
-            })
-            .collect();
-        write_root_merged_inner(
-            rel,
-            next_seq,
-            retired_seq,
-            prev_dir_sl,
-            &new_dir,
-            prev_out_sl,
-            &new_out_c,
-            true,
-        )
-    })();
-    // SAFETY: always releases `prev` root view before returning.
-    unsafe { sift_transform_root_free(&mut prev) };
-    let (root_ref, root_raw, root_raw_len) = build_res?;
+            let new_out_c: Vec<CSiftTransformOutEntry> = new_out_r
+                .iter()
+                .map(|o| CSiftTransformOutEntry {
+                    out_gen: o.out_gen,
+                    dir_idx: o.dir_idx,
+                    dst_idx: o.dst_idx,
+                })
+                .collect();
+            write_root_merged_inner(
+                rel,
+                next_seq,
+                retired_seq,
+                prev_dir_sl,
+                &new_dir,
+                prev_out_sl,
+                &new_out_c,
+                true,
+            )
+        })();
+        sift_transform_root_free(&mut prev);
+        let (root_ref, root_raw, root_raw_len) = build_res?;
 
-    let evs_ptr = if new_events.is_empty() {
-        ptr::null_mut()
-    } else {
-        // SAFETY: allocates `new_events` in PG MemoryContext.
-        unsafe { pg_dup_slice(&new_events)? }
-    };
-    // SAFETY: `prep_out` non-null.
-    unsafe {
+        let evs_ptr = if new_events.is_empty() {
+            ptr::null_mut()
+        } else {
+            pg_dup_slice(&new_events)?
+        };
+
         *prep_out = CSiftTransformPrepared {
             active: true,
             _pad0: [0; 7],
@@ -654,8 +623,9 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
             root_raw: root_raw.cast(),
             root_raw_len,
         };
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Replaces `sift_transform_commit` + `sift_transform_abort` (`transform_log.c`).
@@ -667,18 +637,18 @@ pub(crate) unsafe fn sift_rs_xform_finish_prepared(
     prep: *mut CSiftTransformPrepared,
     commit: bool,
 ) -> Result<(), SiftError> {
-    if prep.is_null() {
-        return Ok(());
-    }
-    // SAFETY: `prep` non-null.
-    let p = unsafe { &mut *prep };
-    if p.active {
-        let mut sref_local = p.sref;
-        let new_evs = p.new_events;
-        let nnew_evs = p.nnew_events;
-        let sref_p = &raw mut sref_local;
-        // SAFETY: runs scope commit/abort side effects under `pg_try`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if prep.is_null() {
+            return Ok(());
+        }
+        let p = &mut *prep;
+        if p.active {
+            let mut sref_local = p.sref;
+            let new_evs = p.new_events;
+            let nnew_evs = p.nnew_events;
+            let sref_p = &raw mut sref_local;
+
             pg_try_void(move || {
                 if !commit {
                     sift_f2s_release_made_quiet(rel, sref_p, 1);
@@ -688,11 +658,9 @@ pub(crate) unsafe fn sift_rs_xform_finish_prepared(
                 }
                 sift_f2s_unnamed_named(rel);
             })?;
-        }
-        if commit && !p.root_raw.is_null() {
-            // SAFETY: installs newly committed root bytes into root cache.
-            let _ = unsafe {
-                rcache_install_try(
+
+            if commit && !p.root_raw.is_null() {
+                let _ = rcache_install_try(
                     rel,
                     0,
                     INVALID_BLOCK_NUMBER,
@@ -702,13 +670,11 @@ pub(crate) unsafe fn sift_rs_xform_finish_prepared(
                     ptr::null(),
                     0,
                     ptr::null_mut(),
-                )
-            };
+                );
+            }
+            p.active = false;
         }
-        p.active = false;
-    }
-    // SAFETY: frees PG-allocated buffers and zeroes `prep`.
-    unsafe {
+
         if !p.root_raw.is_null() {
             pg_free(p.root_raw);
         }
@@ -719,6 +685,7 @@ pub(crate) unsafe fn sift_rs_xform_finish_prepared(
             pg_free(p.old_ext);
         }
         *p = zeroed();
+
+        Ok(())
     }
-    Ok(())
 }

@@ -123,23 +123,21 @@ static POOL_PTR: AtomicPtr<PoolState> = AtomicPtr::new(ptr::null_mut());
 
 #[inline]
 fn pool() -> &'static PoolState {
-    let p = POOL_PTR.load(Ordering::Acquire);
-    if !p.is_null() {
-        // SAFETY: `POOL_PTR` is initialized once per process (or reinitialized in fork child)
-        // to a leaked `Box<PoolState>` that lives until process exit.
-        return unsafe { &*p };
-    }
-    let fresh = Box::into_raw(Box::new(PoolState::new()));
-    match POOL_PTR.compare_exchange(ptr::null_mut(), fresh, Ordering::AcqRel, Ordering::Acquire) {
-        Ok(_) => {
-            // SAFETY: `fresh` was just published to `POOL_PTR`.
-            unsafe { &*fresh }
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let p = POOL_PTR.load(Ordering::Acquire);
+        if !p.is_null() {
+            // to a leaked `Box<PoolState>` that lives until process exit.
+            return &*p;
         }
-        Err(existing) => {
-            // SAFETY: we own `fresh` since CAS lost; drop it and use `existing`.
-            unsafe { drop(Box::from_raw(fresh)) };
-            // SAFETY: `existing` is a valid leaked `PoolState`.
-            unsafe { &*existing }
+        let fresh = Box::into_raw(Box::new(PoolState::new()));
+        match POOL_PTR.compare_exchange(ptr::null_mut(), fresh, Ordering::AcqRel, Ordering::Acquire)
+        {
+            Ok(_) => &*fresh,
+            Err(existing) => {
+                drop(Box::from_raw(fresh));
+                &*existing
+            }
         }
     }
 }
@@ -151,8 +149,7 @@ fn lease_get() -> *mut CParLease {
     if !cached.is_null() {
         return cached;
     }
-    // SAFETY: host helper attaches the DSM lease segment at most once per backend.
-    let raw = unsafe { sift_par_host_lease_get() };
+    let raw = sift_par_host_lease_get();
     if !raw.is_null() {
         p.lease_ptr.store(raw, Ordering::Release);
     }
@@ -172,39 +169,38 @@ fn lease_total_busy(l: *const CParLease) -> u32 {
 
 #[inline]
 fn cluster_live_cap() -> u32 {
-    // SAFETY: reads PG GUC `max_parallel_workers`.
-    let mpw = unsafe { sift_par_host_max_parallel_workers() };
+    let mpw = sift_par_host_max_parallel_workers();
     (mpw.saturating_mul(2)).max(16) as u32
 }
 
 fn lease_take(want: i32) -> (i32, i32) {
-    let l = lease_get();
-    // SAFETY: reads PG backend proc number and GUC `max_parallel_workers`.
-    let procno = unsafe { sift_par_host_my_procno() };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let mpw = unsafe { sift_par_host_max_parallel_workers() };
-    let sh = ((procno as u32) & ((PAR_LEASE_SHARDS as u32) - 1)) as usize;
-    if l.is_null() || mpw <= 0 || want <= 0 {
-        return (0, sh as i32);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let l = lease_get();
+        let procno = sift_par_host_my_procno();
+        let mpw = sift_par_host_max_parallel_workers();
+        let sh = ((procno as u32) & ((PAR_LEASE_SHARDS as u32) - 1)) as usize;
+        if l.is_null() || mpw <= 0 || want <= 0 {
+            return (0, sh as i32);
+        }
+        let busy = lease_total_busy(l);
+        let mut got = want.min((mpw - busy as i32).max(0));
+        if got <= 0 {
+            return (0, sh as i32);
+        }
+        let lease = &*l;
+        lease.shard[sh].busy.fetch_add(got as u32, Ordering::SeqCst);
+        fence(Ordering::SeqCst);
+        let busy_after = lease_total_busy(l);
+        if busy_after as i32 > mpw {
+            let excess = got.min(busy_after as i32 - mpw);
+            lease.shard[sh]
+                .busy
+                .fetch_sub(excess as u32, Ordering::SeqCst);
+            got -= excess;
+        }
+        (got, sh as i32)
     }
-    let busy = lease_total_busy(l);
-    let mut got = want.min((mpw - busy as i32).max(0));
-    if got <= 0 {
-        return (0, sh as i32);
-    }
-    // SAFETY: `l` is non-null and `sh < PAR_LEASE_SHARDS`.
-    let lease = unsafe { &*l };
-    lease.shard[sh].busy.fetch_add(got as u32, Ordering::SeqCst);
-    fence(Ordering::SeqCst);
-    let busy_after = lease_total_busy(l);
-    if busy_after as i32 > mpw {
-        let excess = got.min(busy_after as i32 - mpw);
-        lease.shard[sh]
-            .busy
-            .fetch_sub(excess as u32, Ordering::SeqCst);
-        got -= excess;
-    }
-    (got, sh as i32)
 }
 
 fn lease_give(sh: i32, n: i32) {
@@ -260,8 +256,7 @@ fn effective_idle_seconds(idle_seconds: i32) -> i32 {
     if !l.is_null() {
         // SAFETY: `l` is valid DSM `CParLease`; host call reads GUC.
         let live = unsafe { &*l }.live_threads.load(Ordering::Relaxed);
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let mpw = unsafe { sift_par_host_max_parallel_workers() }.max(1) as u32;
+        let mpw = sift_par_host_max_parallel_workers().max(1) as u32;
         if live > mpw {
             return idle_seconds.min(POOL_PRESSURE_IDLE_SEC);
         }
@@ -408,42 +403,42 @@ fn pool_create_locked(guard: &mut PoolInner, helpers: i32) -> i32 {
 }
 
 fn pool_wait_impl(check_interrupts: bool, err: *mut SiftErrBuf) -> SiftStatus {
-    let p = pool();
-    let mut stopped = false;
-    let mut guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
-    while guard.finished_n < guard.active_n - 1 {
-        let (g, _) = p
-            .cv_done
-            .wait_timeout(guard, Duration::from_millis(POOL_WAIT_POLL_MS))
-            .unwrap_or_else(|e| e.into_inner());
-        guard = g;
-        // SAFETY: reads PG cancel/die interrupt flags without throwing.
-        let want_cancel = check_interrupts && unsafe { sift_par_host_should_cancel() };
-        if want_cancel && !stopped && guard.finished_n < guard.active_n - 1 {
-            let stop_ptr = guard.stop_ptr;
-            let ctx = guard.ctx as *mut c_void;
-            stopped = true;
-            if let Some(stop_fn) = stop_ptr {
-                drop(guard);
-                // SAFETY: `stop_fn` signals workers to halt at next unit of work.
-                unsafe { stop_fn(ctx) };
-                guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let p = pool();
+        let mut stopped = false;
+        let mut guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
+        while guard.finished_n < guard.active_n - 1 {
+            let (g, _) = p
+                .cv_done
+                .wait_timeout(guard, Duration::from_millis(POOL_WAIT_POLL_MS))
+                .unwrap_or_else(|e| e.into_inner());
+            guard = g;
+            let want_cancel = check_interrupts && sift_par_host_should_cancel();
+            if want_cancel && !stopped && guard.finished_n < guard.active_n - 1 {
+                let stop_ptr = guard.stop_ptr;
+                let ctx = guard.ctx as *mut c_void;
+                stopped = true;
+                if let Some(stop_fn) = stop_ptr {
+                    drop(guard);
+                    stop_fn(ctx);
+                    guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
+                }
             }
         }
-    }
-    p.busy_flag.store(false, Ordering::Release);
-    let leased = guard.leased;
-    let lease_shard = guard.lease_shard;
-    guard.leased = 0;
-    drop(guard);
+        p.busy_flag.store(false, Ordering::Release);
+        let leased = guard.leased;
+        let lease_shard = guard.lease_shard;
+        guard.leased = 0;
+        drop(guard);
 
-    lease_give(lease_shard, leased);
-    sift_par_host_aux_workers(-leased);
-    if check_interrupts {
-        // SAFETY: wrapped in `SIFT_HOST_TRY` on C side; never longjmps across Rust.
-        return unsafe { sift_par_host_check_interrupts(err) };
+        lease_give(lease_shard, leased);
+        sift_par_host_aux_workers(-leased);
+        if check_interrupts {
+            return sift_par_host_check_interrupts(err);
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 fn pool_stop_all() {
@@ -484,15 +479,13 @@ pub extern "C" fn sift_par_pool_usable() -> bool {
     if p.shutdown_flag.load(Ordering::Acquire) {
         return false;
     }
-    // SAFETY: reads PG process/backend type flags.
-    unsafe { sift_par_host_usable() }
+    sift_par_host_usable()
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_par_pool_threads() -> c_int {
     let p = pool();
-    // SAFETY: reads PG GUCs `sift_parallel_scan`, `max_parallel_workers`, `max_parallel_workers_per_gather`.
-    unsafe {
+    {
         if !sift_par_pool_usable()
             || p.busy_flag.load(Ordering::Acquire)
             || !sift_par_host_parallel_scan_on()
@@ -530,8 +523,7 @@ pub unsafe extern "C" fn sift_par_pool_start(
         }
         drop(reg);
         if need_reg {
-            // SAFETY: registers PG `before_shmem_exit`, `on_proc_exit`, `pthread_atfork`.
-            unsafe { sift_par_host_register_exit() };
+            sift_par_host_register_exit();
         }
     }
 

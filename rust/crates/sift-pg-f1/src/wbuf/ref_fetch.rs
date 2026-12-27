@@ -21,48 +21,42 @@ use crate::wbuf::{
 };
 use sift_pg_agg_exec::sift_host_current_mcxt;
 
-unsafe fn ref_collect(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
-    let mut c = PageCursorC {
-        index: r.cur.index,
-        page: ptr::null_mut(),
-        hs: r.hs,
-        pos: 0,
-        used: 0,
-    };
-    // SAFETY: `r.page` is valid.
-    unsafe { wbuf_cursor_set(&mut c, r.page) };
-    c.pos = from;
-    r.nref = 0;
-    r.refnext = 0;
-    while c.pos < c.used {
-        let mut sz = 0usize;
-        // SAFETY: validates record header at `c.pos`.
-        let h = unsafe { &*wbuf_rec_at_impl(&c, &mut sz)? };
-        if (h.flags & SIFT_COLR_REF) != 0 && (h.flags & SIFT_COLR_DELETED) == 0 {
-            if (h.flags & SIFT_COLR_XMIN) == 0 || (h.len as usize) != size_of::<u32>() {
-                return Err(corrupt_index(format!(
-                    "A reference record of segment {} has flags {:x} and {} payload bytes.",
-                    r.entry.r#gen, h.flags, h.len
-                )));
-            }
-            if r.nref == r.refcap {
-                let grown = 64.max(2 * r.refcap);
-                let bytes = (grown as usize) * size_of::<RefRowC>();
-                // SAFETY: allocates or regrows `r.ref_rows` in `r.mcxt`.
-                r.ref_rows = if r.ref_rows.is_null() {
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `pg_alloc`.
-                    unsafe { pg_alloc(r.mcxt, bytes, 8, true)? }.cast()
-                } else {
-                    // SAFETY: `r.ref_rows` is a valid PG allocation.
-                    unsafe { pg_realloc(r.ref_rows.cast(), bytes)? }.cast()
-                };
-                r.refcap = grown;
-            }
-            // SAFETY: `h + 1` holds 4-byte `xmin`.
-            let xmin =
-                unsafe { ptr::read_unaligned((h as *const _ as *const u8).add(12) as *const u32) };
-            // SAFETY: `r.nref < r.refcap`.
-            unsafe {
+fn ref_collect(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut c = PageCursorC {
+            index: r.cur.index,
+            page: ptr::null_mut(),
+            hs: r.hs,
+            pos: 0,
+            used: 0,
+        };
+        wbuf_cursor_set(&mut c, r.page);
+        c.pos = from;
+        r.nref = 0;
+        r.refnext = 0;
+        while c.pos < c.used {
+            let mut sz = 0usize;
+            let h = &*wbuf_rec_at_impl(&c, &mut sz)?;
+            if (h.flags & SIFT_COLR_REF) != 0 && (h.flags & SIFT_COLR_DELETED) == 0 {
+                if (h.flags & SIFT_COLR_XMIN) == 0 || (h.len as usize) != size_of::<u32>() {
+                    return Err(corrupt_index(format!(
+                        "A reference record of segment {} has flags {:x} and {} payload bytes.",
+                        r.entry.r#gen, h.flags, h.len
+                    )));
+                }
+                if r.nref == r.refcap {
+                    let grown = 64.max(2 * r.refcap);
+                    let bytes = (grown as usize) * size_of::<RefRowC>();
+                    r.ref_rows = if r.ref_rows.is_null() {
+                        pg_alloc(r.mcxt, bytes, 8, true)?.cast()
+                    } else {
+                        pg_realloc(r.ref_rows.cast(), bytes)?.cast()
+                    };
+                    r.refcap = grown;
+                }
+                let xmin = ptr::read_unaligned((h as *const _ as *const u8).add(12) as *const u32);
+
                 *r.ref_rows.add(r.nref as usize) = RefRowC {
                     pos: c.pos,
                     tid: h.tid,
@@ -73,105 +67,94 @@ unsafe fn ref_collect(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftE
                     gone: false,
                     got: false,
                 };
+
+                r.nref += 1;
             }
-            r.nref += 1;
+            c.pos += sz;
         }
-        c.pos += sz;
+        Ok(())
     }
-    Ok(())
 }
 
-unsafe fn ref_missing(r: &mut SiftCWbufReaderC) -> Vec<*mut RefRowC> {
-    let mut ord = Vec::<*mut RefRowC>::new();
-    for i in 0..(r.nref as usize) {
-        // SAFETY: `i < r.nref`.
-        let row = unsafe { r.ref_rows.add(i) };
-        // SAFETY: `row` is valid.
-        let rr = unsafe { &*row };
-        if !rr.live && !rr.gone {
-            ord.push(row);
+fn ref_missing(r: &mut SiftCWbufReaderC) -> Vec<*mut RefRowC> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ord = Vec::<*mut RefRowC>::new();
+        for i in 0..(r.nref as usize) {
+            let row = r.ref_rows.add(i);
+            let rr = &*row;
+            if !rr.live && !rr.gone {
+                ord.push(row);
+            }
         }
+        ord.sort_by(|&a, &b| tid_cmp((*a).tid, (*b).tid));
+        ord
     }
-    ord.sort_by(|&a, &b| {
-        // SAFETY: `a` and `b` point to `r.ref_rows` entries.
-        unsafe { tid_cmp((*a).tid, (*b).tid) }
-    });
-    ord
 }
 
-unsafe fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
-    if r.refpay.data.is_null() {
-        let cx = if r.mcxt.is_null() {
-            sift_host_current_mcxt()
-        } else {
-            r.mcxt
-        };
-        // SAFETY: `cx` and `&mut r.refpay` are valid PG handles.
-        unsafe { sift_r3_si_init(cx, (&raw mut r.refpay)) }?;
-    }
-    // SAFETY: resets `r.refpay`.
-    unsafe { sift_host_stringinfo_reset((&raw mut r.refpay).cast()) };
-    // SAFETY: collects REF records on current page.
-    unsafe { ref_collect(r, from)? };
-    let index = r.cur.index;
-    // SAFETY: reads cached payloads from shared arena.
-    unsafe { wbuf_arena_read_impl(index, r.entry.r#gen, r.ref_rows, r.nref, &mut r.refpay)? };
-    // SAFETY: gathers missing rows sorted by TID.
-    let mut ord = unsafe { ref_missing(r) };
-    if !ord.is_empty() {
-        let mut slot: c_int = -1;
-        // SAFETY: enters rebuild serialization on shared arena slot.
-        let state = unsafe { wbuf_arena_rebuild_enter_impl(index, r.entry.r#gen, &mut slot)? };
-        let mut rebuilt: u64 = ord.len() as u64;
-        let res = (|| -> Result<(), SiftError> {
-            // SAFETY: optional test gate via `SIFT_HOST_TRY`.
-            unsafe { host_result!(ref_rebuild_gate_try()) }?;
-            if state != ARENA_REBUILD_NO_SLOT {
-                // SAFETY: re-reads arena in case another backend rebuilt while we waited.
-                unsafe {
+fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if r.refpay.data.is_null() {
+            let cx = if r.mcxt.is_null() {
+                sift_host_current_mcxt()
+            } else {
+                r.mcxt
+            };
+            sift_r3_si_init(cx, (&raw mut r.refpay))?;
+        }
+        sift_host_stringinfo_reset((&raw mut r.refpay).cast());
+        ref_collect(r, from)?;
+        let index = r.cur.index;
+        wbuf_arena_read_impl(index, r.entry.r#gen, r.ref_rows, r.nref, &mut r.refpay)?;
+        let mut ord = ref_missing(r);
+        if !ord.is_empty() {
+            let mut slot: c_int = -1;
+            let state = wbuf_arena_rebuild_enter_impl(index, r.entry.r#gen, &mut slot)?;
+            let mut rebuilt: u64 = ord.len() as u64;
+            let res = (|| -> Result<(), SiftError> {
+                host_result!(ref_rebuild_gate_try())?;
+                if state != ARENA_REBUILD_NO_SLOT {
                     wbuf_arena_read_impl(index, r.entry.r#gen, r.ref_rows, r.nref, &mut r.refpay)?;
+
+                    ord = ref_missing(r);
+                    rebuilt = ord.len() as u64;
                 }
-                // SAFETY: recomputes missing rows.
-                ord = unsafe { ref_missing(r) };
-                rebuilt = ord.len() as u64;
-            }
-            if !ord.is_empty() {
-                // SAFETY: fetches remaining tuples from heap via `SIFT_HOST_TRY`.
-                unsafe { host_result!(ref_fetch_try(r, ord.as_ptr(), ord.len() as c_int)) }?;
-            }
-            Ok(())
-        })();
-        // SAFETY: always releases rebuild ownership on both Ok and Err.
-        unsafe { wbuf_arena_rebuild_exit_impl(slot, rebuilt) };
-        res?;
+                if !ord.is_empty() {
+                    host_result!(ref_fetch_try(r, ord.as_ptr(), ord.len() as c_int))?;
+                }
+                Ok(())
+            })();
+            wbuf_arena_rebuild_exit_impl(slot, rebuilt);
+            res?;
+        }
+        r.refready = true;
+        Ok(())
     }
-    r.refready = true;
-    Ok(())
 }
 
-pub(crate) unsafe fn wbuf_ref_values_impl(
+pub(crate) fn wbuf_ref_values_impl(
     r: &mut SiftCWbufReaderC,
     pos: usize,
     rec: &mut RawRecC,
 ) -> Result<bool, SiftError> {
-    if !r.refready {
-        // SAFETY: populates `r.ref_rows` and `r.refpay` for current page.
-        unsafe { ref_page(r, pos)? };
-    }
-    while r.refnext < r.nref {
-        // SAFETY: `r.refnext < r.nref`.
-        if unsafe { (*r.ref_rows.add(r.refnext as usize)).pos } < pos {
-            r.refnext += 1;
-        } else {
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !r.refready {
+            ref_page(r, pos)?;
         }
+        while r.refnext < r.nref {
+            if (*r.ref_rows.add(r.refnext as usize)).pos < pos {
+                r.refnext += 1;
+            } else {
+                break;
+            }
+        }
+        let idx = r.refnext as usize;
+        r.refnext += 1;
+        let x = &*r.ref_rows.add(idx);
+        rec.payload = (r.refpay.data as *const u8).add(x.off);
+        rec.len = x.len;
+        Ok(x.live)
     }
-    let idx = r.refnext as usize;
-    r.refnext += 1;
-    // SAFETY: `idx < r.nref`.
-    let x = unsafe { &*r.ref_rows.add(idx) };
-    // SAFETY: `r.refpay.data` holds `x.off + x.len` bytes.
-    rec.payload = unsafe { (r.refpay.data as *const u8).add(x.off) };
-    rec.len = x.len;
-    Ok(x.live)
 }

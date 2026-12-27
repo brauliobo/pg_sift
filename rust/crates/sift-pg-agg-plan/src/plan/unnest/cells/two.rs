@@ -198,7 +198,7 @@ fn two_elem_where_cols(elem_where: *const c_void) -> Result<(u64, u64, u64), Sif
     Ok((other_cols, notnull_cols, other_cols & !single_cols))
 }
 
-unsafe fn two_inner_raises(inner: &CSiftAggSpec, skip_derive_mask: u32) -> Result<bool, SiftError> {
+fn two_inner_raises(inner: &CSiftAggSpec, skip_derive_mask: u32) -> Result<bool, SiftError> {
     // SAFETY: `inner.ext` is valid.
     unsafe {
         if elem_where_may_raise((*inner.ext).elem_where)? {
@@ -377,25 +377,25 @@ pub unsafe fn two_bin_pred(
     map_only: &mut bool,
     bp: &mut CSiftTwoBinPred,
 ) -> Result<bool, SiftError> {
-    let mut ia_idx = -1;
-    *bp = CSiftTwoBinPred::default();
-    *map_only = false;
-    let s = strip_relabel_const(pred)?;
-    let sn = node_inspect(s)?;
-    if sn.tag == TAG_BOOLEXPR {
-        let alen = list_len(sn.ptrs[0])?;
-        if (sn.i32s[0] != AND_EXPR && sn.i32s[0] != OR_EXPR)
-            || alen < 1
-            || alen as usize > SIFT_TWO_BIN_MAX_CLAUSES
-        {
-            return Ok(false);
-        }
-        bp.is_or = sn.i32s[0] == OR_EXPR;
-        for i in 0..alen {
-            let idx = bp.nclauses as usize;
-            // SAFETY: valid `inner`.
-            if !unsafe {
-                two_bin_atom(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ia_idx = -1;
+        *bp = CSiftTwoBinPred::default();
+        *map_only = false;
+        let s = strip_relabel_const(pred)?;
+        let sn = node_inspect(s)?;
+        if sn.tag == TAG_BOOLEXPR {
+            let alen = list_len(sn.ptrs[0])?;
+            if (sn.i32s[0] != AND_EXPR && sn.i32s[0] != OR_EXPR)
+                || alen < 1
+                || alen as usize > SIFT_TWO_BIN_MAX_CLAUSES
+            {
+                return Ok(false);
+            }
+            bp.is_or = sn.i32s[0] == OR_EXPR;
+            for i in 0..alen {
+                let idx = bp.nclauses as usize;
+                if !two_bin_atom(
                     list_nth(sn.ptrs[0], i)?,
                     sub_tlist,
                     inner_tlist,
@@ -404,16 +404,13 @@ pub unsafe fn two_bin_pred(
                     map_only,
                     &mut bp.op[idx],
                     &mut bp.val[idx],
-                )?
-            } {
-                return Ok(false);
+                )? {
+                    return Ok(false);
+                }
+                bp.nclauses += 1;
             }
-            bp.nclauses += 1;
-        }
-    } else {
-        // SAFETY: valid `inner`.
-        if !unsafe {
-            two_bin_atom(
+        } else {
+            if !two_bin_atom(
                 s,
                 sub_tlist,
                 inner_tlist,
@@ -422,21 +419,20 @@ pub unsafe fn two_bin_pred(
                 map_only,
                 &mut bp.op[0],
                 &mut bp.val[0],
-            )?
-        } {
+            )? {
+                return Ok(false);
+            }
+            bp.nclauses = 1;
+        }
+        if ia_idx < 0 {
             return Ok(false);
         }
-        bp.nclauses = 1;
+        bp.ecol = (*inner.agg.add(ia_idx as usize)).arg.slot;
+        if let Some(o) = inner_agg_out {
+            *o = ia_idx;
+        }
+        Ok(true)
     }
-    if ia_idx < 0 {
-        return Ok(false);
-    }
-    // SAFETY: `ia_idx < inner.naggs`.
-    bp.ecol = unsafe { (*inner.agg.add(ia_idx as usize)).arg.slot };
-    if let Some(o) = inner_agg_out {
-        *o = ia_idx;
-    }
-    Ok(true)
 }
 
 fn set_ext_month(

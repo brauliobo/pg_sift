@@ -188,26 +188,24 @@ unsafe fn read_ext(p: *const u8, i: u32) -> SiftFsmExtent {
 }
 
 unsafe fn note_page(summary: &mut SiftFsmRootV2, p: *const u8, valid_only: bool) {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_f2_pg_phase_visit(PV_NOTE_PAGE) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let h = unsafe { read_hdr(p) };
-    let slot = h.pad & 0xFFFF;
-    let count = h.pad >> 16;
-    if count != 0 && slot < h.nentries {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let sx = unsafe { read_ext(p, slot) }.fence;
-        if !valid_only || sx != INVALID_FULL_XID {
-            note_min(summary, sx, count);
-            return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2_pg_phase_visit(PV_NOTE_PAGE);
+        let h = read_hdr(p);
+        let slot = h.pad & 0xFFFF;
+        let count = h.pad >> 16;
+        if count != 0 && slot < h.nentries {
+            let sx = read_ext(p, slot).fence;
+            if !valid_only || sx != INVALID_FULL_XID {
+                note_min(summary, sx, count);
+                return;
+            }
         }
-    }
-    for i in 0..h.nentries {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let sx = unsafe { read_ext(p, i) }.fence;
-        if !valid_only || sx != INVALID_FULL_XID {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_fsm_quarantine_note(summary, sx) };
+        for i in 0..h.nentries {
+            let sx = read_ext(p, i).fence;
+            if !valid_only || sx != INVALID_FULL_XID {
+                sift_fsm_quarantine_note(summary, sx);
+            }
         }
     }
 }
@@ -252,8 +250,7 @@ unsafe fn queue_tree(blk: u32, p: *const u8) -> CFsmQueueTree {
 }
 
 unsafe fn read_tree(rel: *mut HostRel, blk: u32) -> Result<CFsmQueueTree, SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_f2_pg_phase_visit(PV_READ_TREE) };
+    sift_f2_pg_phase_visit(PV_READ_TREE);
     let mut img = [0u8; BLCKSZ];
     read_list_page_copy(rel, blk, SIFT_FSM_CLASS_QUEUE, &mut img)?;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -325,47 +322,46 @@ pub unsafe fn sift_rs_fsm_queue_push(
 }
 
 unsafe fn repair_path(rel: *mut HostRel, mut head: CFsmQueueTree) -> Result<(), SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_f2_pg_phase_visit(PV_REPAIR_PATH) };
-    let mut path = head.dir.repair_path;
-    let mut blk = head.dir.repair_tree;
-    let mut parents = [CFsmQueueTree::default(); 32];
-    let mut n = 0usize;
-    while path > 1 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let tree = unsafe { read_tree(rel, blk)? };
-        if tree.dir.rank == 0 || tree.dir.rank >= 32 || n >= parents.len() {
-            return Err(corrupt_err(format!(
-                "Invalid quarantine directory path at block {blk}."
-            )));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2_pg_phase_visit(PV_REPAIR_PATH);
+        let mut path = head.dir.repair_path;
+        let mut blk = head.dir.repair_tree;
+        let mut parents = [CFsmQueueTree::default(); 32];
+        let mut n = 0usize;
+        while path > 1 {
+            let tree = read_tree(rel, blk)?;
+            if tree.dir.rank == 0 || tree.dir.rank >= 32 || n >= parents.len() {
+                return Err(corrupt_err(format!(
+                    "Invalid quarantine directory path at block {blk}."
+                )));
+            }
+            parents[n] = tree;
+            n += 1;
+            blk = if (path & 1) != 0 {
+                tree.dir.right
+            } else {
+                tree.next
+            };
+            path >>= 1;
         }
-        parents[n] = tree;
-        n += 1;
-        blk = if (path & 1) != 0 {
-            tree.dir.right
-        } else {
-            tree.next
-        };
-        path >>= 1;
-    }
-    while n > 0 {
-        n -= 1;
-        let mut tree = parents[n];
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let left = unsafe { read_tree(rel, tree.next)? };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let right = unsafe { read_tree(rel, tree.dir.right)? };
-        join_children(&mut tree.dir, &left, &right);
-        if tree.blk != head.blk {
-            write_tree(rel, tree.blk, &tree.dir, INVALID_BLOCK_NUMBER)?;
-        } else {
-            head.dir = tree.dir;
+        while n > 0 {
+            n -= 1;
+            let mut tree = parents[n];
+            let left = read_tree(rel, tree.next)?;
+            let right = read_tree(rel, tree.dir.right)?;
+            join_children(&mut tree.dir, &left, &right);
+            if tree.blk != head.blk {
+                write_tree(rel, tree.blk, &tree.dir, INVALID_BLOCK_NUMBER)?;
+            } else {
+                head.dir = tree.dir;
+            }
         }
+        head.dir.repair_path = 0;
+        head.dir.repair_tree = 0;
+        write_tree(rel, head.blk, &head.dir, INVALID_BLOCK_NUMBER)?;
+        Ok(())
     }
-    head.dir.repair_path = 0;
-    head.dir.repair_tree = 0;
-    write_tree(rel, head.blk, &head.dir, INVALID_BLOCK_NUMBER)?;
-    Ok(())
 }
 
 unsafe fn queue_load_inner(
@@ -373,35 +369,33 @@ unsafe fn queue_load_inner(
     head: u32,
     forest: &mut CFsmQueueForest,
 ) -> Result<(), SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_f2_pg_phase_visit(PV_QUEUE_LOAD) };
-    forest.n = 0;
-    if head == INVALID_BLOCK_NUMBER {
-        return Ok(());
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let mut tree = unsafe { read_tree(rel, head)? };
-    if tree.dir.repair_path != 0 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { repair_path(rel, tree)? };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        tree = unsafe { read_tree(rel, head)? };
-    }
-    loop {
-        if forest.n as usize == forest.trees.len() {
-            return Err(corrupt_err("Too many quarantine directory roots."));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2_pg_phase_visit(PV_QUEUE_LOAD);
+        forest.n = 0;
+        if head == INVALID_BLOCK_NUMBER {
+            return Ok(());
         }
-        forest.trees[forest.n as usize] = tree;
-        forest.n += 1;
-        if tree.dir.rank == u32::MAX || tree.dir.after == INVALID_BLOCK_NUMBER {
-            break;
+        let mut tree = read_tree(rel, head)?;
+        if tree.dir.repair_path != 0 {
+            repair_path(rel, tree)?;
+            tree = read_tree(rel, head)?;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        tree = unsafe { read_tree(rel, tree.dir.after)? };
+        loop {
+            if forest.n as usize == forest.trees.len() {
+                return Err(corrupt_err("Too many quarantine directory roots."));
+            }
+            forest.trees[forest.n as usize] = tree;
+            forest.n += 1;
+            if tree.dir.rank == u32::MAX || tree.dir.after == INVALID_BLOCK_NUMBER {
+                break;
+            }
+            tree = read_tree(rel, tree.dir.after)?;
+        }
+        let n = forest.n as usize;
+        forest.trees[..n].reverse();
+        Ok(())
     }
-    let n = forest.n as usize;
-    forest.trees[..n].reverse();
-    Ok(())
 }
 
 /// FFI entrypoint for `sift_fsm_queue_load`.

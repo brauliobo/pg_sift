@@ -337,89 +337,83 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
     ngran_out: &mut u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut locator = CRelFileLocator::default();
-    let mut part_gen = 0u64;
-    let mut ng = 0u32;
-    // SAFETY: reads slot fields cleanly.
-    unsafe { sift_f2b_hook_tid_slot_info(p, s.cast(), &mut locator, &mut part_gen, &mut ng) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut locator = CRelFileLocator::default();
+        let mut part_gen = 0u64;
+        let mut ng = 0u32;
+        sift_f2b_hook_tid_slot_info(p, s.cast(), &mut locator, &mut part_gen, &mut ng);
 
-    let mut tids: Vec<u64> = if n_in == 0 || tids_ptr.is_null() {
-        Vec::new()
-    } else {
-        // SAFETY: `tids_ptr` holds `n_in` writable entries.
-        let sl = unsafe { slice::from_raw_parts_mut(tids_ptr, n_in as usize) };
-        sl.sort_unstable();
-        let mut v = sl.to_vec();
-        v.dedup();
-        sl[..v.len()].copy_from_slice(&v);
-        v
-    };
-    let _ = &mut tids;
-
-    let (had_ptr, pin, had_pairs): (
-        *const MemoSlot,
-        *mut crate::shared::SiftCachePin,
-        Vec<MemoPair>,
-    ) = with_memo(|st| {
-        let mut found: *mut MemoSlot = ptr::null_mut();
-        for sl in st.slots.iter_mut() {
-            if sl.slot.in_use && !sl.slot.stale && sl.part_gen == part_gen && sl.locator == locator
-            {
-                found = sl as *mut MemoSlot;
-                break;
-            }
-        }
-        if found.is_null() {
-            st.counts.misses += 1;
-            return (ptr::null(), ptr::null_mut(), Vec::new());
-        }
-        st.counts.hits += 1;
-        let pool = &raw mut *st.cache;
-        // SAFETY: pins `found` in `CurrentMemoryContext`.
-        let pn = unsafe {
-            sift_pin_cache_pin(pool, &raw mut (*found).slot, sift_f2b_hook_current_mcxt())
+        let mut tids: Vec<u64> = if n_in == 0 || tids_ptr.is_null() {
+            Vec::new()
+        } else {
+            let sl = slice::from_raw_parts_mut(tids_ptr, n_in as usize);
+            sl.sort_unstable();
+            let mut v = sl.to_vec();
+            v.dedup();
+            sl[..v.len()].copy_from_slice(&v);
+            v
         };
-        // SAFETY: `found` is pinned and has `(*found).n` pairs.
-        let pairs = unsafe {
-            if (*found).n == 0 || (*found).pair.is_null() {
+        let _ = &mut tids;
+
+        let (had_ptr, pin, had_pairs): (
+            *const MemoSlot,
+            *mut crate::shared::SiftCachePin,
+            Vec<MemoPair>,
+        ) = with_memo(|st| {
+            let mut found: *mut MemoSlot = ptr::null_mut();
+            for sl in st.slots.iter_mut() {
+                if sl.slot.in_use
+                    && !sl.slot.stale
+                    && sl.part_gen == part_gen
+                    && sl.locator == locator
+                {
+                    found = sl as *mut MemoSlot;
+                    break;
+                }
+            }
+            if found.is_null() {
+                st.counts.misses += 1;
+                return (ptr::null(), ptr::null_mut(), Vec::new());
+            }
+            st.counts.hits += 1;
+            let pool = &raw mut *st.cache;
+            let pn = sift_pin_cache_pin(pool, &raw mut (*found).slot, sift_f2b_hook_current_mcxt());
+            let pairs = if (*found).n == 0 || (*found).pair.is_null() {
                 Vec::new()
             } else {
                 slice::from_raw_parts((*found).pair, (*found).n as usize).to_vec()
-            }
-        };
-        (found.cast_const(), pn, pairs)
-    });
+            };
+            (found.cast_const(), pn, pairs)
+        });
 
-    let mut miss: Vec<u64> = Vec::new();
-    let mut grans: Vec<u32> = Vec::new();
-    for &tid in &tids {
-        let mut at = had_pairs.partition_point(|mp| mp.tid < tid);
-        if at == had_pairs.len() || had_pairs[at].tid != tid {
-            miss.push(tid);
-        } else {
-            while at < had_pairs.len() && had_pairs[at].tid == tid {
-                if had_pairs[at].gran != MEMO_NONE {
-                    grans.push(had_pairs[at].gran);
+        let mut miss: Vec<u64> = Vec::new();
+        let mut grans: Vec<u32> = Vec::new();
+        for &tid in &tids {
+            let mut at = had_pairs.partition_point(|mp| mp.tid < tid);
+            if at == had_pairs.len() || had_pairs[at].tid != tid {
+                miss.push(tid);
+            } else {
+                while at < had_pairs.len() && had_pairs[at].tid == tid {
+                    if had_pairs[at].gran != MEMO_NONE {
+                        grans.push(had_pairs[at].gran);
+                    }
+                    at += 1;
                 }
-                at += 1;
             }
         }
-    }
-    if xs_on() {
-        // SAFETY: updates optional EXPLAIN counter.
-        unsafe { (*sift_scope_xs.as_ptr()).pd_memo += (tids.len() - miss.len()) as u64 };
-    }
+        if xs_on() {
+            (*sift_scope_xs.as_ptr()).pd_memo += (tids.len() - miss.len()) as u64;
+        }
 
-    let mut named = true;
-    if !miss.is_empty() {
-        let mut h_tids = ptr::null_mut();
-        let mut h_grans = ptr::null_mut();
-        let mut nhits = 0u32;
-        let mut resolved = false;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: guarded `sift_tid_hash_find` loop inside `SIFT_HOST_TRY`.
-        let st = unsafe {
-            sift_f2b_hook_tid_resolve(
+        let mut named = true;
+        if !miss.is_empty() {
+            let mut h_tids = ptr::null_mut();
+            let mut h_grans = ptr::null_mut();
+            let mut nhits = 0u32;
+            let mut resolved = false;
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_f2b_hook_tid_resolve(
                 p,
                 s,
                 miss.as_ptr(),
@@ -429,183 +423,155 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                 &mut nhits,
                 &mut resolved,
                 &mut eb,
-            )
-        };
-        if let Err(e) = status_to_err(st, &eb) {
-            if !pin.is_null() {
-                // SAFETY: releases pin before unwinding error.
-                unsafe { sift_pin_cache_unpin(pin) };
+            );
+            if let Err(e) = status_to_err(st, &eb) {
+                if !pin.is_null() {
+                    sift_pin_cache_unpin(pin);
+                }
+                return Err(e);
             }
-            return Err(e);
-        }
-        if resolved {
-            let mut hits: Vec<MemoPair> = Vec::with_capacity(nhits as usize);
-            if nhits > 0 && !h_tids.is_null() && !h_grans.is_null() {
-                // SAFETY: `h_tids`/`h_grans` hold `nhits` entries.
-                let (ts, gs) = unsafe {
-                    (
+            if resolved {
+                let mut hits: Vec<MemoPair> = Vec::with_capacity(nhits as usize);
+                if nhits > 0 && !h_tids.is_null() && !h_grans.is_null() {
+                    let (ts, gs) = (
                         slice::from_raw_parts(h_tids, nhits as usize),
                         slice::from_raw_parts(h_grans, nhits as usize),
-                    )
-                };
-                for i in 0..(nhits as usize) {
-                    hits.push(MemoPair {
-                        tid: ts[i],
-                        gran: gs[i],
-                    });
-                }
-                // SAFETY: `h_tids` and `h_grans` came from PG `palloc`.
-                unsafe {
+                    );
+                    for i in 0..(nhits as usize) {
+                        hits.push(MemoPair {
+                            tid: ts[i],
+                            gran: gs[i],
+                        });
+                    }
+
                     super::host_pfree(h_tids);
                     super::host_pfree(h_grans);
                 }
-            }
-            hits.sort_unstable();
-            hits.dedup();
-            let mut add: Vec<MemoPair> = Vec::with_capacity(hits.len() + miss.len());
-            let mut j = 0usize;
-            for &m in &miss {
-                if j == hits.len() || hits[j].tid != m {
-                    add.push(MemoPair {
-                        tid: m,
-                        gran: MEMO_NONE,
-                    });
-                }
-                while j < hits.len() && hits[j].tid == m {
-                    if hits[j].gran != MEMO_NONE {
-                        grans.push(hits[j].gran);
+                hits.sort_unstable();
+                hits.dedup();
+                let mut add: Vec<MemoPair> = Vec::with_capacity(hits.len() + miss.len());
+                let mut j = 0usize;
+                for &m in &miss {
+                    if j == hits.len() || hits[j].tid != m {
+                        add.push(MemoPair {
+                            tid: m,
+                            gran: MEMO_NONE,
+                        });
                     }
-                    add.push(hits[j]);
-                    j += 1;
+                    while j < hits.len() && hits[j].tid == m {
+                        if hits[j].gran != MEMO_NONE {
+                            grans.push(hits[j].gran);
+                        }
+                        add.push(hits[j]);
+                        j += 1;
+                    }
                 }
-            }
-            // Merge `had_pairs` + `add` into cache slot
-            let total = had_pairs.len() + add.len();
-            if total <= MEMO_PAIRS_MAX && total > 0 {
-                let bytes = total * size_of::<MemoPair>();
-                memo_ensure_registered();
-                // SAFETY: checks cache budget room with `MEMO` unborrowed.
-                if unsafe { sift_cache_room(bytes) } {
-                    let mut cx: *mut HostMemCtx = ptr::null_mut();
-                    // SAFETY: creates PG cache context inside `SIFT_HOST_TRY`.
-                    let cst = unsafe {
-                        sift_f2b_hook_cache_create_cx_in_current(
+                // Merge `had_pairs` + `add` into cache slot
+                let total = had_pairs.len() + add.len();
+                if total <= MEMO_PAIRS_MAX && total > 0 {
+                    let bytes = total * size_of::<MemoPair>();
+                    memo_ensure_registered();
+                    if sift_cache_room(bytes) {
+                        let mut cx: *mut HostMemCtx = ptr::null_mut();
+                        let cst = sift_f2b_hook_cache_create_cx_in_current(
                             c"sift cache scope tid memo".as_ptr(),
                             &mut cx,
                             &mut eb,
-                        )
-                    };
-                    if cst == SiftStatus::Ok && !cx.is_null() {
-                        // SAFETY: allocates merged pair array inside `cx`.
-                        let kept = unsafe {
-                            sift_host_alloc(cx, ptr::null_mut(), bytes, 8, false, &mut eb)
-                        }
-                        .cast::<MemoPair>();
-                        if !kept.is_null() {
-                            let mut i = 0usize;
-                            let mut k = 0usize;
-                            for out_i in 0..total {
-                                let mp = if k == add.len()
-                                    || (i < had_pairs.len() && had_pairs[i] <= add[k])
-                                {
-                                    let v = had_pairs[i];
-                                    i += 1;
-                                    v
-                                } else {
-                                    let v = add[k];
-                                    k += 1;
-                                    v
-                                };
-                                // SAFETY: `out_i < total`.
-                                unsafe { *kept.add(out_i) = mp };
-                            }
-                            // SAFETY: adopts `cx` into cache hierarchy with `MEMO` unborrowed.
-                            unsafe { sift_cache_adopt(cx) };
-                            let claimed = with_memo(|st| {
-                                // SAFETY: zero-initialized probe key.
-                                let mut probe: MemoSlot = unsafe { core::mem::zeroed() };
-                                probe.locator = locator;
-                                probe.part_gen = part_gen;
-                                let pool = &raw mut *st.cache;
-                                // SAFETY: replaces slot inside `MEMO`.
-                                let slot = unsafe {
-                                    sift_pin_cache_replace(
+                        );
+                        if cst == SiftStatus::Ok && !cx.is_null() {
+                            let kept =
+                                sift_host_alloc(cx, ptr::null_mut(), bytes, 8, false, &mut eb)
+                                    .cast::<MemoPair>();
+                            if !kept.is_null() {
+                                let mut i = 0usize;
+                                let mut k = 0usize;
+                                for out_i in 0..total {
+                                    let mp = if k == add.len()
+                                        || (i < had_pairs.len() && had_pairs[i] <= add[k])
+                                    {
+                                        let v = had_pairs[i];
+                                        i += 1;
+                                        v
+                                    } else {
+                                        let v = add[k];
+                                        k += 1;
+                                        v
+                                    };
+                                    *kept.add(out_i) = mp;
+                                }
+                                sift_cache_adopt(cx);
+                                let claimed = with_memo(|st| {
+                                    let mut probe: MemoSlot = core::mem::zeroed();
+                                    probe.locator = locator;
+                                    probe.part_gen = part_gen;
+                                    let pool = &raw mut *st.cache;
+                                    let slot = sift_pin_cache_replace(
                                         pool,
                                         memo_same,
                                         (&raw const probe).cast(),
                                     )
-                                }
-                                .cast::<MemoSlot>();
-                                if slot.is_null() {
-                                    return None;
-                                }
-                                // SAFETY: fills claimed memo slot.
-                                unsafe {
+                                    .cast::<MemoSlot>();
+                                    if slot.is_null() {
+                                        return None;
+                                    }
+
                                     sift_pin_cache_fill(pool, &raw mut (*slot).slot, cx);
                                     (*slot).locator = locator;
                                     (*slot).part_gen = part_gen;
                                     (*slot).n = total as u32;
                                     (*slot).pair = kept;
                                     Some((pool, slot, (*slot).slot.used))
-                                }
-                            });
-                            match claimed {
-                                None => {
-                                    // SAFETY: deletes unowned `cx` when all slots are pinned.
-                                    unsafe { sift_cache_delete_context(cx) };
-                                }
-                                Some((pool, slot, used)) => {
-                                    commit_or_drop_slot(|| {
-                                        with_memo(|_| {
-                                            // SAFETY: verifies slot identity before drop.
-                                            unsafe {
+                                });
+                                match claimed {
+                                    None => {
+                                        sift_cache_delete_context(cx);
+                                    }
+                                    Some((pool, slot, used)) => {
+                                        commit_or_drop_slot(|| {
+                                            with_memo(|_| {
                                                 drop_if_unchanged(
                                                     pool,
                                                     &raw mut (*slot).slot,
                                                     cx,
                                                     used,
                                                 );
-                                            }
+                                            });
                                         });
-                                    });
+                                    }
                                 }
+                            } else {
+                                sift_cache_delete_context(cx);
                             }
-                        } else {
-                            // SAFETY: frees `cx` on OOM.
-                            unsafe { sift_cache_delete_context(cx) };
                         }
                     }
                 }
-            }
-        } else {
-            named = false;
-            if xs_on() {
-                // SAFETY: updates optional EXPLAIN counter.
-                unsafe { (*sift_scope_xs.as_ptr()).pd_granule += miss.len() as u64 };
+            } else {
+                named = false;
+                if xs_on() {
+                    (*sift_scope_xs.as_ptr()).pd_granule += miss.len() as u64;
+                }
             }
         }
+        let _ = had_ptr;
+        if !pin.is_null() {
+            sift_pin_cache_unpin(pin);
+        }
+        if !named {
+            *gran_out = ptr::null_mut();
+            *ngran_out = 0;
+            *ok_out = false;
+            return Ok(());
+        }
+        grans.sort_unstable();
+        grans.dedup();
+        let n = grans.len();
+        let gbuf = host_palloc(n.max(1) * size_of::<u32>(), false)?.cast::<u32>();
+        if n > 0 {
+            ptr::copy_nonoverlapping(grans.as_ptr(), gbuf, n);
+        }
+        *gran_out = gbuf;
+        *ngran_out = n as u32;
+        *ok_out = true;
+        Ok(())
     }
-    let _ = had_ptr;
-    if !pin.is_null() {
-        // SAFETY: unpins memo slot.
-        unsafe { sift_pin_cache_unpin(pin) };
-    }
-    if !named {
-        *gran_out = ptr::null_mut();
-        *ngran_out = 0;
-        *ok_out = false;
-        return Ok(());
-    }
-    grans.sort_unstable();
-    grans.dedup();
-    let n = grans.len();
-    let gbuf = host_palloc(n.max(1) * size_of::<u32>(), false)?.cast::<u32>();
-    if n > 0 {
-        // SAFETY: `gbuf` covers `n` entries.
-        unsafe { ptr::copy_nonoverlapping(grans.as_ptr(), gbuf, n) };
-    }
-    *gran_out = gbuf;
-    *ngran_out = n as u32;
-    *ok_out = true;
-    Ok(())
 }

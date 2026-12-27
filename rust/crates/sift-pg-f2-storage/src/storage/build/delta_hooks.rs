@@ -80,40 +80,34 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
     res: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut joined: CSiftPartDesc = unsafe { zeroed() };
-    let mut result: CCompactResult = unsafe { zeroed() };
-    let mut done = false;
-    {
-        let _sc = match unsafe { ScratchCx::enter(c"sift compact output join".as_ptr(), err) } {
-            Ok(s) => s,
-            Err(st) => return st,
-        };
-        let out_p = out.cast::<CSiftPartDesc>();
-        let at: Vec<*const c_void> = (0..n.max(0) as usize)
-            .map(|i| {
-                unsafe { out_p.add(*slots.add(i) as usize) }
-                    .cast_const()
-                    .cast()
-            })
-            .collect();
-        let mut given =
-            unsafe { pg_alloc(ptr::null_mut(), core::mem::size_of::<CExtent>(), false) }
-                .cast::<CExtent>();
-        let mut ngiven = 0;
-        let allow_micro = n > 0
-            && unsafe {
-                u32::from((*at[0].cast::<CSiftPartDesc>()).flags)
-                    & sift_abi::format::SIFT_PART_FLAG_UNKEYED
-                    != 0
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut joined: CSiftPartDesc = zeroed();
+        let mut result: CCompactResult = zeroed();
+        let mut done = false;
+        {
+            let _sc = match ScratchCx::enter(c"sift compact output join".as_ptr(), err) {
+                Ok(s) => s,
+                Err(st) => return st,
             };
-        let try_join = |cnt: c_int,
-                        given_p: &mut *mut CExtent,
-                        ngiven_p: &mut c_int,
-                        res_cur: &mut CCompactResult,
-                        joined_cur: &mut CSiftPartDesc,
-                        done_cur: &mut bool|
-         -> SiftStatus {
-            unsafe {
+            let out_p = out.cast::<CSiftPartDesc>();
+            let at: Vec<*const c_void> = (0..n.max(0) as usize)
+                .map(|i| out_p.add(*slots.add(i) as usize).cast_const().cast())
+                .collect();
+            let mut given =
+                pg_alloc(ptr::null_mut(), core::mem::size_of::<CExtent>(), false).cast::<CExtent>();
+            let mut ngiven = 0;
+            let allow_micro = n > 0
+                && u32::from((*at[0].cast::<CSiftPartDesc>()).flags)
+                    & sift_abi::format::SIFT_PART_FLAG_UNKEYED
+                    != 0;
+            let try_join = |cnt: c_int,
+                            given_p: &mut *mut CExtent,
+                            ngiven_p: &mut c_int,
+                            res_cur: &mut CCompactResult,
+                            joined_cur: &mut CSiftPartDesc,
+                            done_cur: &mut bool|
+             -> SiftStatus {
                 crate::f2::storage::compact::exec_core::sift_rs_compact_join_parts(
                     rel,
                     part_id,
@@ -132,44 +126,43 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
                     done_cur,
                     err,
                 )
-            }
-        };
-        sift_pg_base::try_status!(try_join(
-            n,
-            &mut given,
-            &mut ngiven,
-            &mut result,
-            &mut joined,
-            &mut done,
-        ));
-        if !done && n > 2 {
-            ngiven = 0;
-            result = unsafe { zeroed() };
+            };
             sift_pg_base::try_status!(try_join(
-                n - 1,
+                n,
                 &mut given,
                 &mut ngiven,
                 &mut result,
                 &mut joined,
                 &mut done,
             ));
+            if !done && n > 2 {
+                ngiven = 0;
+                result = zeroed();
+                sift_pg_base::try_status!(try_join(
+                    n - 1,
+                    &mut given,
+                    &mut ngiven,
+                    &mut result,
+                    &mut joined,
+                    &mut done,
+                ));
+                if done {
+                    n -= 1;
+                }
+            }
             if done {
-                n -= 1;
+                let st = sift_f2d_fsm_release_try(rel, given, ngiven, err);
+                if st != SiftStatus::Ok {
+                    return st;
+                }
             }
         }
         if done {
-            let st = unsafe { sift_f2d_fsm_release_try(rel, given, ngiven, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
-        }
-    }
-    if done {
-        let rr = unsafe { &mut *res.cast::<CCompactResult>() };
-        rr.bytes_out += joined.nbytes;
-        rr.granules_written += result.granules_written;
-        let out_p = out.cast::<CSiftPartDesc>();
-        unsafe {
+            let rr = &mut *res.cast::<CCompactResult>();
+            rr.bytes_out += joined.nbytes;
+            rr.granules_written += result.granules_written;
+            let out_p = out.cast::<CSiftPartDesc>();
+
             *out_p.add(*slots as usize) = joined;
             for i in 1..n as usize {
                 let s = &mut *out_p.add(*slots.add(i) as usize);
@@ -177,8 +170,8 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
                 s.header_blk = INVALID_BLOCK_NUMBER;
             }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 #[inline]
@@ -205,7 +198,7 @@ pub unsafe fn sift_f2d_parts_joinable_try(
     }
 }
 
-unsafe fn w4b_can_freeze(part: &CSiftPartDesc, horizon: u64) -> bool {
+fn w4b_can_freeze(part: &CSiftPartDesc, horizon: u64) -> bool {
     if (part.flags & (SIFT_PART_FLAG_UNFROZEN as u16)) == 0
         || part.dv_blk != INVALID_BLOCK_NUMBER
         || part.min_xid != part.max_xid
@@ -278,104 +271,97 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
     joined_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *joined_out = false };
-    let _sc = match unsafe { ScratchCx::enter(c"sift compact join inputs".as_ptr(), err) } {
-        Ok(s) => s,
-        Err(st) => return st,
-    };
-    let n_us = n.max(0) as usize;
-    if n_us == 0 {
-        return SiftStatus::Ok;
-    }
-    let mut at: Vec<*const CSiftPartDesc> = (0..n_us)
-        .map(|i| unsafe { (*at_in.add(i)).cast::<CSiftPartDesc>() })
-        .collect();
-    let spec = unsafe { &*spec_p };
-    let cut = unsafe { &*cut_p.cast::<CSiftCompactCut>() };
-    let split = unsafe {
-        crate::f2::storage::compact::epoch::sift_epoch_cut_splits(cut_p.cast(), spec_p.cast())
-    };
-    let mut ep0 = 0i64;
-    if split
-        && !unsafe {
-            crate::f2::storage::compact::epoch::sift_epoch_of_part(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *joined_out = false;
+        let _sc = match ScratchCx::enter(c"sift compact join inputs".as_ptr(), err) {
+            Ok(s) => s,
+            Err(st) => return st,
+        };
+        let n_us = n.max(0) as usize;
+        if n_us == 0 {
+            return SiftStatus::Ok;
+        }
+        let mut at: Vec<*const CSiftPartDesc> = (0..n_us)
+            .map(|i| (*at_in.add(i)).cast::<CSiftPartDesc>())
+            .collect();
+        let spec = &*spec_p;
+        let cut = &*cut_p.cast::<CSiftCompactCut>();
+        let split =
+            crate::f2::storage::compact::epoch::sift_epoch_cut_splits(cut_p.cast(), spec_p.cast());
+        let mut ep0 = 0i64;
+        if split
+            && !crate::f2::storage::compact::epoch::sift_epoch_of_part(
                 at[0].cast(),
                 cut_p.cast(),
                 bounds_hold,
                 &mut ep0,
             )
+        {
+            return SiftStatus::Ok;
         }
-    {
-        return SiftStatus::Ok;
-    }
-    let tier_mask = (SIFT_PART_FLAG_TIME_HOT | SIFT_PART_FLAG_TIME_COLD) as u16;
-    let tier0 = unsafe { (*at[0]).flags } & tier_mask;
-    let freeze = n == 1 && unsafe { w4b_can_freeze(&*at[0], horizon) };
-    let side = if split {
-        (unsafe { crate::f2::storage::compact::epoch::sift_epoch_part_flag(cut_p.cast(), ep0) })
-            as u16
-    } else {
-        0
-    };
-    at.sort_by(|&a, &b| unsafe { (*a).key_lo.cmp(&(*b).key_lo) });
-    let mut src: Vec<*mut c_void> = Vec::with_capacity(n_us);
-    let mut sorted: Vec<CSiftPartDesc> = Vec::with_capacity(n_us);
-    let mut nrows: Vec<u64> = Vec::with_capacity(n_us);
-    let mut ndead: Vec<u64> = Vec::with_capacity(n_us);
-    let mut level = 0u16;
-    for i in 0..n_us {
-        let d = unsafe { &*at[i] };
-        let tier = d.flags & tier_mask;
-        let mut ep = 0i64;
-        if (i > 0
-            && !unsafe {
-                crate::f2::storage::compact::exec_core::sift_compact_part_follows(
+        let tier_mask = (SIFT_PART_FLAG_TIME_HOT | SIFT_PART_FLAG_TIME_COLD) as u16;
+        let tier0 = (*at[0]).flags & tier_mask;
+        let freeze = n == 1 && w4b_can_freeze(&*at[0], horizon);
+        let side = if split {
+            (crate::f2::storage::compact::epoch::sift_epoch_part_flag(cut_p.cast(), ep0)) as u16
+        } else {
+            0
+        };
+        at.sort_by(|&a, &b| (*a).key_lo.cmp(&(*b).key_lo));
+        let mut src: Vec<*mut c_void> = Vec::with_capacity(n_us);
+        let mut sorted: Vec<CSiftPartDesc> = Vec::with_capacity(n_us);
+        let mut nrows: Vec<u64> = Vec::with_capacity(n_us);
+        let mut ndead: Vec<u64> = Vec::with_capacity(n_us);
+        let mut level = 0u16;
+        for i in 0..n_us {
+            let d = &*at[i];
+            let tier = d.flags & tier_mask;
+            let mut ep = 0i64;
+            if (i > 0
+                && !crate::f2::storage::compact::exec_core::sift_compact_part_follows(
                     at[i - 1].cast(),
                     at[i].cast(),
-                )
-            })
-            || (split
-                && (!unsafe {
-                    crate::f2::storage::compact::epoch::sift_epoch_of_part(
+                ))
+                || (split
+                    && (!crate::f2::storage::compact::epoch::sift_epoch_of_part(
                         at[i].cast(),
                         cut_p.cast(),
                         bounds_hold,
                         &mut ep,
-                    )
-                } || ep != ep0))
-            || (if split && cut.tier && cut.at != i64::MIN {
-                tier != 0 && tier != side
-            } else {
-                tier != tier0
-            })
-        {
-            return SiftStatus::Ok;
-        }
-        let mut sd = *d;
-        sd.flags = (sd.flags & !tier_mask) | side;
-        sd.dv_blk = INVALID_BLOCK_NUMBER;
-        let mut part = ptr::null_mut();
-        let st = unsafe { open_maint_part(rel, d, part_id as u32, &mut part, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        if split && cut.epoch_kind != 0 {
-            match unsafe { w4b_mixed_time_nulls(rel, d, part, spec, cut, err) } {
-                Ok(true) => return SiftStatus::Ok,
-                Ok(false) => {}
-                Err(st) => return st,
+                    ) || ep != ep0))
+                || (if split && cut.tier && cut.at != i64::MIN {
+                    tier != 0 && tier != side
+                } else {
+                    tier != tier0
+                })
+            {
+                return SiftStatus::Ok;
             }
+            let mut sd = *d;
+            sd.flags = (sd.flags & !tier_mask) | side;
+            sd.dv_blk = INVALID_BLOCK_NUMBER;
+            let mut part = ptr::null_mut();
+            let st = open_maint_part(rel, d, part_id as u32, &mut part, err);
+            if st != SiftStatus::Ok {
+                return st;
+            }
+            if split && cut.epoch_kind != 0 {
+                match w4b_mixed_time_nulls(rel, d, part, spec, cut, err) {
+                    Ok(true) => return SiftStatus::Ok,
+                    Ok(false) => {}
+                    Err(st) => return st,
+                }
+            }
+            level = level.max(u16::from(d.level));
+            nrows.push(d.nrows);
+            ndead.push(d.ndead);
+            sorted.push(sd);
+            src.push(part.cast());
         }
-        level = level.max(u16::from(d.level));
-        nrows.push(d.nrows);
-        ndead.push(d.ndead);
-        sorted.push(sd);
-        src.push(part.cast());
-    }
-    let at_void: Vec<*const c_void> = at.iter().map(|p| p.cast()).collect();
-    let mut joinable = false;
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
+        let at_void: Vec<*const c_void> = at.iter().map(|p| p.cast()).collect();
+        let mut joinable = false;
+        let st = crate::guard::run_ffi(err, || {
             crate::f2::storage::compact::exec_core::sift_rs_compact_parts_joinable(
                 rel,
                 src.as_ptr().cast(),
@@ -385,70 +371,62 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
                 allow_micro,
                 &mut joinable,
             )
-        })
-    };
-    if st != SiftStatus::Ok || !joinable {
-        return st;
-    }
-    let mut p0_sig = 0u32;
-    let st = unsafe { sift_rs_f2_part_key_sig(rel, src[0].cast(), &mut p0_sig, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    if p0_sig != unsafe { sift_f2_spec_key_sig(spec_p) }
-        || (spec.preagg && unsafe { sift_f2d_part_section(src[0].cast(), SEC_PREAGG) }.is_null())
-        || !unsafe { sift_dv_join_sparse(nrows.as_ptr(), ndead.as_ptr(), n, sift_dead_rewrite_pct) }
-    {
-        return SiftStatus::Ok;
-    }
-    let res = unsafe { &mut *res_p.cast::<CCompactResult>() };
-    let st = unsafe {
-        crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try(
+        });
+        if st != SiftStatus::Ok || !joinable {
+            return st;
+        }
+        let mut p0_sig = 0u32;
+        let st = sift_rs_f2_part_key_sig(rel, src[0].cast(), &mut p0_sig, err);
+        if st != SiftStatus::Ok {
+            return st;
+        }
+        if p0_sig != sift_f2_spec_key_sig(spec_p)
+            || (spec.preagg && sift_f2d_part_section(src[0].cast(), SEC_PREAGG).is_null())
+            || !sift_dv_join_sparse(nrows.as_ptr(), ndead.as_ptr(), n, sift_dead_rewrite_pct)
+        {
+            return SiftStatus::Ok;
+        }
+        let res = &mut *res_p.cast::<CCompactResult>();
+        let st = crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try(
             rel,
             1,
             &mut res.new_gen,
             err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let mut kll = ptr::null_mut();
-    if !spec.kll.is_null()
-        && !unsafe { sift_f2d_part_section(src[0].cast(), SEC_KLL) }.is_null()
-        && unsafe { sift_dv_join_keeps_sketch(nrows.as_ptr(), ndead.as_ptr(), n) }
-    {
-        let cur_cx = unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() };
-        let st = unsafe {
-            crate::guard::run_ffi(err, || {
-                crate::host::sift_rs_f2_kll_begin(cur_cx, spec.kll.cast(), res.new_gen, &mut kll)
-            })
-        };
+        );
         if st != SiftStatus::Ok {
             return st;
         }
-        for i in 0..n_us {
-            let mut ok = false;
-            let st = unsafe {
-                crate::guard::run_ffi(err, || {
-                    crate::host::sift_rs_f2_kll_merge_part(kll, rel, src[i], at[i].cast(), &mut ok)
-                })
-            };
-            if st != SiftStatus::Ok || !ok {
-                unsafe { crate::host::sift_f2_kll_free(kll) };
+        let mut kll = ptr::null_mut();
+        if !spec.kll.is_null()
+            && !sift_f2d_part_section(src[0].cast(), SEC_KLL).is_null()
+            && sift_dv_join_keeps_sketch(nrows.as_ptr(), ndead.as_ptr(), n)
+        {
+            let cur_cx = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
+            let st = crate::guard::run_ffi(err, || {
+                crate::host::sift_rs_f2_kll_begin(cur_cx, spec.kll.cast(), res.new_gen, &mut kll)
+            });
+            if st != SiftStatus::Ok {
                 return st;
             }
+            for i in 0..n_us {
+                let mut ok = false;
+                let st = crate::guard::run_ffi(err, || {
+                    crate::host::sift_rs_f2_kll_merge_part(kll, rel, src[i], at[i].cast(), &mut ok)
+                });
+                if st != SiftStatus::Ok || !ok {
+                    crate::host::sift_f2_kll_free(kll);
+                    return st;
+                }
+            }
         }
-    }
-    let mut ngranules = 0u64;
-    let mut writer_bytes = 0u64;
-    let out_level = if keep_level {
-        level
-    } else {
-        (level + 1).min(SIFT_MAX_PART_LEVEL)
-    };
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
+        let mut ngranules = 0u64;
+        let mut writer_bytes = 0u64;
+        let out_level = if keep_level {
+            level
+        } else {
+            (level + 1).min(SIFT_MAX_PART_LEVEL)
+        };
+        let st = crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::part::sift_r3_part_write_joined(
                 rel,
                 part_id as u32,
@@ -464,105 +442,95 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
                 &mut writer_bytes,
                 out_p.cast(),
             )
-        })
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let out_desc = unsafe { &mut *out_p.cast::<CSiftPartDesc>() };
-    let mut dvin: Vec<CDvJoinIn> = Vec::with_capacity(n_us);
-    for i in 0..n_us {
-        let d = unsafe { &*at[i] };
-        res.rows_in += d.nrows;
-        let st = unsafe { sift_f2d_compact_release_part_try(src[i].cast(), rel_ext, nrel, err) };
+        });
         if st != SiftStatus::Ok {
             return st;
         }
-        let mut dir = ptr::null_mut();
-        let st = unsafe { sift_f2d_part_granule_dir_try(rel, src[i].cast(), &mut dir, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let ng = unsafe { (*src[i].cast::<CSiftPart>()).hdr.ngranules };
-        let grows: Vec<u16> = (0..ng as usize)
-            .map(|g| unsafe { (*dir.add(g)).nrows })
-            .collect();
-        let mut dv = ptr::null_mut();
-        if d.dv_blk != INVALID_BLOCK_NUMBER {
-            let st = unsafe {
-                sift_f2d_dv_read_try(
+        let out_desc = &mut *out_p.cast::<CSiftPartDesc>();
+        let mut dvin: Vec<CDvJoinIn> = Vec::with_capacity(n_us);
+        for i in 0..n_us {
+            let d = &*at[i];
+            res.rows_in += d.nrows;
+            let st = sift_f2d_compact_release_part_try(src[i].cast(), rel_ext, nrel, err);
+            if st != SiftStatus::Ok {
+                return st;
+            }
+            let mut dir = ptr::null_mut();
+            let st = sift_f2d_part_granule_dir_try(rel, src[i].cast(), &mut dir, err);
+            if st != SiftStatus::Ok {
+                return st;
+            }
+            let ng = (*src[i].cast::<CSiftPart>()).hdr.ngranules;
+            let grows: Vec<u16> = (0..ng as usize).map(|g| (*dir.add(g)).nrows).collect();
+            let mut dv = ptr::null_mut();
+            if d.dv_blk != INVALID_BLOCK_NUMBER {
+                let st = sift_f2d_dv_read_try(
                     rel,
                     at[i].cast(),
                     part_id as u32,
                     grows.as_ptr(),
                     &mut dv,
                     err,
-                )
-            };
-            if st != SiftStatus::Ok {
-                return st;
+                );
+                if st != SiftStatus::Ok {
+                    return st;
+                }
             }
+            dvin.push(CDvJoinIn {
+                dv: dv,
+                ngranules: ng,
+                _pad: 0,
+            });
         }
-        dvin.push(CDvJoinIn {
-            dv: dv,
-            ngranules: ng,
-            _pad: 0,
-        });
-    }
-    let mut dv_gen = 0u64;
-    let st = unsafe {
-        crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try(
+        let mut dv_gen = 0u64;
+        let st = crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try(
             rel,
             1,
             &mut dv_gen,
             err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let mut stripped = 0u64;
-    let dv = unsafe {
-        sift_dv_concat_shifted(
+        );
+        if st != SiftStatus::Ok {
+            return st;
+        }
+        let mut stripped = 0u64;
+        let dv = sift_dv_concat_shifted(
             dvin.as_ptr(),
             n,
             out_desc.part_gen,
             dv_gen,
             horizon,
             &mut stripped,
-        )
-    };
-    if !dv.is_null() {
-        let mut ext_ign = CExtent::default();
-        let st = unsafe {
-            crate::guard::run_ffi(err, || {
+        );
+        if !dv.is_null() {
+            let mut ext_ign = CExtent::default();
+            let st = crate::guard::run_ffi(err, || {
                 sift_r3_dv_write(rel, dv, part_id as u32, out_p.cast(), &mut ext_ign)
-            })
-        };
-        if st != SiftStatus::Ok {
-            return st;
+            });
+            if st != SiftStatus::Ok {
+                return st;
+            }
         }
-    }
-    if stripped > res.stripped {
-        res.stripped = stripped;
-    }
-    if freeze {
-        let mx = unsafe { (*at[0]).max_xid };
-        if mx > res.stripped {
-            res.stripped = mx;
+        if stripped > res.stripped {
+            res.stripped = stripped;
         }
-        res.frozen = unsafe { (*at[0]).nrows };
-    }
-    res.rows_out = res.rows_in;
-    res.granules_copied = ngranules;
-    res.granules_written = ngranules;
-    res.writer_bytes = writer_bytes;
-    res.bytes_out = out_desc.nbytes;
-    unsafe {
+        if freeze {
+            let mx = (*at[0]).max_xid;
+            if mx > res.stripped {
+                res.stripped = mx;
+            }
+            res.frozen = (*at[0]).nrows;
+        }
+        res.rows_out = res.rows_in;
+        res.granules_copied = ngranules;
+        res.granules_written = ngranules;
+        res.writer_bytes = writer_bytes;
+        res.bytes_out = out_desc.nbytes;
+
         sift_maint_objects(out_desc.nbytes);
         *joined_out = true;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /* ---- Dict / Digest / CorrRow tiny hooks ---- */
@@ -618,9 +586,7 @@ pub unsafe fn sift_f2d_corr_row_enabled_try(
     }
     let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
     let st = unsafe { read_col_meta_page(rel, &mut meta, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     unsafe {
         *enabled_out = (meta.common.compat_flags & SIFT_F24_LOGICAL_LINEAGE) != 0
             && sift_transform_has_preagg(rel);

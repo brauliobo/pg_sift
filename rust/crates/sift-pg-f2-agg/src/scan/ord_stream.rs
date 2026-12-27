@@ -318,9 +318,9 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_gettuple(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res: bool = 'body: {
-        // SAFETY: `scan`, `s`, and `err` are valid per C-ABI contract.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _res: bool = 'body: {
             let mut os: *mut c_void = rd(s, OFF_S_ORD);
             let mut ord_off: bool = rd(s, OFF_S_ORD_OFF);
             if os.is_null() && !ord_off {
@@ -368,10 +368,9 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_gettuple(
             };
             sift_f2as_pg_scan_errctx(ptr::null_mut(), errctx.as_mut_ptr().cast(), false);
             found
-        }
-    };
-    // SAFETY: caller provides a valid writable `out` pointer (or null).
-    unsafe { finish_out(out, err, _res) }
+        };
+        finish_out(out, err, _res)
+    }
 }
 
 /// Rust cutover for `sift_f2_ord_markpos`.

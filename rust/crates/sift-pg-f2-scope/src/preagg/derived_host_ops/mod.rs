@@ -426,7 +426,7 @@ pub(crate) unsafe fn sift_host_derived_ops_build_or_merge_one(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_host_derived_alloc_build() -> *mut SiftDerivedBuildPrefix {
+pub(crate) fn sift_host_derived_alloc_build() -> *mut SiftDerivedBuildPrefix {
     // SAFETY: `SiftDerivedBuild` is 1920 bytes, zero-initialized in current PG context.
     unsafe { host_alloc_bytes(1920, true).cast() }
 }
@@ -625,7 +625,7 @@ pub(crate) fn sift_host_derived_maint_budget_div(div: c_int) -> usize {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_host_derived_bsort_begin(budget: usize) -> *mut c_void {
+pub(crate) fn sift_host_derived_bsort_begin(budget: usize) -> *mut c_void {
     // SAFETY: direct call.
     unsafe {
         shims::sift_bsort_begin_raw(

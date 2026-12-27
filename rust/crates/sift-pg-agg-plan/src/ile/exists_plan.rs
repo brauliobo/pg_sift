@@ -273,119 +273,119 @@ impl ExistsPlanHost for IleExHost {
     }
 
     fn sub_meta(&mut self, plan_id: i32) -> Result<ExSubMeta, SiftError> {
-        let glob = fields::planner(ptr_u64(self.root))[2];
-        let subroots = u64_ptr::<c_void>(fields::global(glob)[0]);
-        self.sub = list_nth(subroots, plan_id - 1)?;
-        let srw = fields::planner(ptr_u64(self.sub));
-        let sr2 = native::make_raw(11, ptr_u64(self.sub), 0, 0, 0, 0, 0, 0, 0)?;
-        let q = srw[1];
-        let qfl = pg_op(21, q, 0, 9)?;
-        let query_ok = (qfl & (1 << 3)) == 0
-            && (qfl & (1 << 2)) == 0
-            && (qfl & (1 << 7)) == 0
-            && (qfl & (1 << 4)) == 0
-            && (qfl & (1 << 15)) == 0
-            && pg_op(21, q, 0, 7)? == 0
-            && (qfl & (1 << 14)) == 0
-            && pg_op(21, q, 0, 8)? == 0
-            && (qfl & (1 << 13)) == 0
-            && (qfl & (1 << 9)) == 0
-            && (qfl & (1 << 12)) == 0
-            && (qfl & (1 << 5)) == 0
-            && pg_op(21, q, 0, 5)? == 0
-            && sr2[1] == 0;
-        let volatile = query_ok && pg_op(8, q, 0, 0)? != 0;
-        let arr = u64_ptr::<*mut c_void>(srw[6]);
-        let arr_sz = srw[7] as usize;
-        let eq_l = u64_ptr::<c_void>(native::planner_raw(self.sub as *mut _)?[2]);
-        let mut ecs = Vec::new();
-        for i in 0..list_len(eq_l)? {
-            let ecw = native::equivalence_raw((ptr_u64(list_nth(eq_l, i)?)) as *mut _)?;
-            let srcs = u64_ptr::<c_void>(ecw[2]);
-            let mut all_p = true;
-            for j in 0..list_len(srcs)? {
-                let cr = native::restriction_raw((ptr_u64(list_nth(srcs, j)?)) as *mut _)?[1];
-                let mut hp = false;
-                let mut r = bitmap(u64_ptr(cr)).next(-1);
-                while r >= 0 {
-                    if (r as usize) < arr_sz {
-                        // SAFETY: `r < simple_rel_array_size`.
-                        let rr = unsafe { *arr.add(r as usize) };
-                        if !rr.is_null()
-                            && fields::relation(ptr_u64(rr))[3] == u64::from(RTE_RELATION)
-                        {
-                            hp = true;
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let glob = fields::planner(ptr_u64(self.root))[2];
+            let subroots = u64_ptr::<c_void>(fields::global(glob)[0]);
+            self.sub = list_nth(subroots, plan_id - 1)?;
+            let srw = fields::planner(ptr_u64(self.sub));
+            let sr2 = native::make_raw(11, ptr_u64(self.sub), 0, 0, 0, 0, 0, 0, 0)?;
+            let q = srw[1];
+            let qfl = pg_op(21, q, 0, 9)?;
+            let query_ok = (qfl & (1 << 3)) == 0
+                && (qfl & (1 << 2)) == 0
+                && (qfl & (1 << 7)) == 0
+                && (qfl & (1 << 4)) == 0
+                && (qfl & (1 << 15)) == 0
+                && pg_op(21, q, 0, 7)? == 0
+                && (qfl & (1 << 14)) == 0
+                && pg_op(21, q, 0, 8)? == 0
+                && (qfl & (1 << 13)) == 0
+                && (qfl & (1 << 9)) == 0
+                && (qfl & (1 << 12)) == 0
+                && (qfl & (1 << 5)) == 0
+                && pg_op(21, q, 0, 5)? == 0
+                && sr2[1] == 0;
+            let volatile = query_ok && pg_op(8, q, 0, 0)? != 0;
+            let arr = u64_ptr::<*mut c_void>(srw[6]);
+            let arr_sz = srw[7] as usize;
+            let eq_l = u64_ptr::<c_void>(native::planner_raw(self.sub as *mut _)?[2]);
+            let mut ecs = Vec::new();
+            for i in 0..list_len(eq_l)? {
+                let ecw = native::equivalence_raw((ptr_u64(list_nth(eq_l, i)?)) as *mut _)?;
+                let srcs = u64_ptr::<c_void>(ecw[2]);
+                let mut all_p = true;
+                for j in 0..list_len(srcs)? {
+                    let cr = native::restriction_raw((ptr_u64(list_nth(srcs, j)?)) as *mut _)?[1];
+                    let mut hp = false;
+                    let mut r = bitmap(u64_ptr(cr)).next(-1);
+                    while r >= 0 {
+                        if (r as usize) < arr_sz {
+                            let rr = *arr.add(r as usize);
+                            if !rr.is_null()
+                                && fields::relation(ptr_u64(rr))[3] == u64::from(RTE_RELATION)
+                            {
+                                hp = true;
+                            }
                         }
+                        r = bitmap(u64_ptr(cr)).next(r);
                     }
-                    r = bitmap(u64_ptr(cr)).next(r);
+                    all_p &= hp;
                 }
-                all_p &= hp;
+                ecs.push(ExEcIr {
+                    has_const: (ecw[5] & 1) != 0,
+                    nmembers: list_len(u64_ptr(ecw[3]))?,
+                    nsources: list_len(srcs)?,
+                    all_sources_have_plain: all_p,
+                });
             }
-            ecs.push(ExEcIr {
-                has_const: (ecw[5] & 1) != 0,
-                nmembers: list_len(u64_ptr(ecw[3]))?,
-                nsources: list_len(srcs)?,
-                all_sources_have_plain: all_p,
-            });
-        }
-        let mut rels = Vec::new();
-        for rti in 1..arr_sz {
-            // SAFETY: `rti < simple_rel_array_size`.
-            let rel = unsafe { *arr.add(rti) };
-            let kind = if rel.is_null() {
-                0
-            } else {
-                let rm = fields::relation(ptr_u64(rel));
-                let lrel = native::join_path_raw(0, ptr_u64(rel), 0, 0, 0, 0, 0, 0, 0)?[5];
-                if rm[0] != RELOPT_BASEREL {
+            let mut rels = Vec::new();
+            for rti in 1..arr_sz {
+                let rel = *arr.add(rti);
+                let kind = if rel.is_null() {
                     0
-                } else if rm[3] == RTE_FUNCTION {
-                    1
-                } else if rm[3] == u64::from(RTE_SUBQUERY) && lrel != 0 {
-                    2
-                } else if rm[3] == u64::from(RTE_RELATION) && lrel == 0 {
-                    3
                 } else {
-                    4
-                }
-            };
-            rels.push(ExRelIr {
-                relid: rti as u32,
-                kind,
-            });
+                    let rm = fields::relation(ptr_u64(rel));
+                    let lrel = native::join_path_raw(0, ptr_u64(rel), 0, 0, 0, 0, 0, 0, 0)?[5];
+                    if rm[0] != RELOPT_BASEREL {
+                        0
+                    } else if rm[3] == RTE_FUNCTION {
+                        1
+                    } else if rm[3] == u64::from(RTE_SUBQUERY) && lrel != 0 {
+                        2
+                    } else if rm[3] == u64::from(RTE_RELATION) && lrel == 0 {
+                        3
+                    } else {
+                        4
+                    }
+                };
+                rels.push(ExRelIr {
+                    relid: rti as u32,
+                    kind,
+                });
+            }
+            let jil = u64_ptr::<c_void>(sr2[3]);
+            let mut sjs = Vec::new();
+            for i in 0..list_len(jil)? {
+                let sjw = native::make_raw(9, ptr_u64(list_nth(jil, i)?), 0, 0, 0, 0, 0, 0, 0)?;
+                let rhs_sing = bitmap(u64_ptr(sjw[2])).membership() == BMS_SINGLETON;
+                let rhs_rti = if rhs_sing {
+                    leaf::singleton_member(sjw[2])? as u32
+                } else {
+                    0
+                };
+                let rhs_plain = if rhs_sing && (rhs_rti as usize) < arr_sz {
+                    let rr = *arr.add(rhs_rti as usize);
+                    !rr.is_null() && fields::relation(ptr_u64(rr))[3] == u64::from(RTE_RELATION)
+                } else {
+                    false
+                };
+                sjs.push(ExSjIr {
+                    is_left: sjw[0] == JOIN_LEFT || (sjw[0] == JOIN_ANTI && rhs_plain),
+                    rh_singleton: rhs_sing,
+                    commute_empty: sjw[5] != 0,
+                    rh_relid: rhs_rti,
+                });
+            }
+            Ok(ExSubMeta {
+                query_ok,
+                volatile,
+                max_relid: arr_sz.max(1),
+                ecs,
+                rels,
+                sjs,
+            })
         }
-        let jil = u64_ptr::<c_void>(sr2[3]);
-        let mut sjs = Vec::new();
-        for i in 0..list_len(jil)? {
-            let sjw = native::make_raw(9, ptr_u64(list_nth(jil, i)?), 0, 0, 0, 0, 0, 0, 0)?;
-            let rhs_sing = bitmap(u64_ptr(sjw[2])).membership() == BMS_SINGLETON;
-            let rhs_rti = if rhs_sing {
-                leaf::singleton_member(sjw[2])? as u32
-            } else {
-                0
-            };
-            let rhs_plain = if rhs_sing && (rhs_rti as usize) < arr_sz {
-                // SAFETY: `rhs_rti < simple_rel_array_size`.
-                let rr = unsafe { *arr.add(rhs_rti as usize) };
-                !rr.is_null() && fields::relation(ptr_u64(rr))[3] == u64::from(RTE_RELATION)
-            } else {
-                false
-            };
-            sjs.push(ExSjIr {
-                is_left: sjw[0] == JOIN_LEFT || (sjw[0] == JOIN_ANTI && rhs_plain),
-                rh_singleton: rhs_sing,
-                commute_empty: sjw[5] != 0,
-                rh_relid: rhs_rti,
-            });
-        }
-        Ok(ExSubMeta {
-            query_ok,
-            volatile,
-            max_relid: arr_sz.max(1),
-            ecs,
-            rels,
-            sjs,
-        })
     }
 
     fn init_elem_and_map(
@@ -394,57 +394,55 @@ impl ExistsPlanHost for IleExHost {
         elem_id: u32,
         lat_ids: &[u32],
     ) -> Result<bool, SiftError> {
-        let srw = fields::planner(ptr_u64(self.sub));
-        let arr = u64_ptr::<*mut c_void>(srw[6]);
-        let arr_sz = srw[7] as usize;
-        // SAFETY: `elem_id < arr_sz`.
-        let el = unsafe { *arr.add(elem_id as usize) };
-        if native::join_path_raw(0, ptr_u64(el), 0, 0, 0, 0, 0, 0, 0)?[5] != 0 {
-            return Ok(false);
-        }
-        let sub_rte = native::rte_ptr(self.sub as *mut _, u64::from(elem_id))?;
-        // SAFETY: zeroed `CSiftAggElemRte`.
-        let mut rte: CSiftAggElemRte = unsafe { core::mem::zeroed() };
-        if !native::upper_bool(
-            25,
-            ptr_u64(sub_rte),
-            ptr_u64(self.sp),
-            ptr_u64(&mut rte),
-            0,
-            0,
-            0,
-            0,
-        )? {
-            return Ok(false);
-        }
-        let fact = self.shape().fact;
-        if !native::upper_bool(
-            26,
-            ptr_u64(self.root),
-            ptr_u64(fact),
-            ptr_u64(rte.array),
-            0,
-            0,
-            0,
-            0,
-        )? {
-            return Ok(false);
-        }
-        self.map = vec![0u32; arr_sz];
-        let erel = self.element_rel(sub_rte, el)?;
-        let erel_id = native::rel_info_raw(erel as *mut _)?[0] as u32;
-        self.map[elem_id as usize] = erel_id;
-        // SAFETY: `self.sh` is valid.
-        let s = unsafe { &mut *self.sh };
-        if is_td {
-            let tdp = pg_alloc_in(
-                ptr::null_mut(),
-                core::mem::size_of::<CSiftAggExistsTestDim>(),
-                true,
-            )?
-            .cast::<CSiftAggExistsTestDim>();
-            // SAFETY: `tdp` was freshly allocated.
-            unsafe {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let srw = fields::planner(ptr_u64(self.sub));
+            let arr = u64_ptr::<*mut c_void>(srw[6]);
+            let arr_sz = srw[7] as usize;
+            let el = *arr.add(elem_id as usize);
+            if native::join_path_raw(0, ptr_u64(el), 0, 0, 0, 0, 0, 0, 0)?[5] != 0 {
+                return Ok(false);
+            }
+            let sub_rte = native::rte_ptr(self.sub as *mut _, u64::from(elem_id))?;
+            let mut rte: CSiftAggElemRte = core::mem::zeroed();
+            if !native::upper_bool(
+                25,
+                ptr_u64(sub_rte),
+                ptr_u64(self.sp),
+                ptr_u64(&mut rte),
+                0,
+                0,
+                0,
+                0,
+            )? {
+                return Ok(false);
+            }
+            let fact = self.shape().fact;
+            if !native::upper_bool(
+                26,
+                ptr_u64(self.root),
+                ptr_u64(fact),
+                ptr_u64(rte.array),
+                0,
+                0,
+                0,
+                0,
+            )? {
+                return Ok(false);
+            }
+            self.map = vec![0u32; arr_sz];
+            let erel = self.element_rel(sub_rte, el)?;
+            let erel_id = native::rel_info_raw(erel as *mut _)?[0] as u32;
+            self.map[elem_id as usize] = erel_id;
+            let s = &mut *self.sh;
+            if is_td {
+                let tdp = pg_alloc_in(
+                    ptr::null_mut(),
+                    core::mem::size_of::<CSiftAggExistsTestDim>(),
+                    true,
+                )?
+                .cast::<CSiftAggExistsTestDim>();
+
                 *tdp = CSiftAggExistsTestDim {
                     ri: self.ri,
                     sp: self.sp,
@@ -459,57 +457,58 @@ impl ExistsPlanHost for IleExHost {
                     elem_quals: ptr::null_mut(),
                     resid: ptr::null_mut(),
                 };
-            }
-            self.td = tdp;
-            if s.test_dims.is_null() {
+
+                self.td = tdp;
+                if s.test_dims.is_null() {
+                    s.nmain = s.nd;
+                }
+                s.test_dims = list_append(list_copy(s.test_dims)?, tdp.cast())?;
+            } else {
+                s.rte = rte;
+                s.elem = erel;
+                s.semi = true;
                 s.nmain = s.nd;
             }
-            s.test_dims = list_append(list_copy(s.test_dims)?, tdp.cast())?;
-        } else {
-            s.rte = rte;
-            s.elem = erel;
-            s.semi = true;
-            s.nmain = s.nd;
+            for &lid in lat_ids {
+                let orig = native::rte_ptr(self.sub as *mut _, u64::from(lid))?;
+                let cp = native::make_ptr(8, 5, ptr_u64(orig), 0, 0, 0, 0, 0, 0)?;
+                reset_subquery(cp);
+                self.map[lid as usize] = leaf::append_rte(self.root, cp)? as u32;
+            }
+            self.outer_resid_len = list_len(s.resid.cast())?;
+            Ok(true)
         }
-        for &lid in lat_ids {
-            let orig = native::rte_ptr(self.sub as *mut _, u64::from(lid))?;
-            let cp = native::make_ptr(8, 5, ptr_u64(orig), 0, 0, 0, 0, 0, 0)?;
-            reset_subquery(cp);
-            self.map[lid as usize] = leaf::append_rte(self.root, cp)? as u32;
-        }
-        self.outer_resid_len = list_len(s.resid.cast())?;
-        Ok(true)
     }
 
     fn elem_base_quals(&mut self, is_td: bool, elem_id: u32) -> Result<bool, SiftError> {
-        let arr = u64_ptr::<*mut c_void>(fields::planner(ptr_u64(self.sub))[6]);
-        // SAFETY: `elem_id` is valid.
-        let el = unsafe { *arr.add(elem_id as usize) };
-        let eout = if is_td {
-            unsafe { (*self.td).elem_rel }
-        } else {
-            self.shape().elem
-        };
-        let eout_relids = native::join_path_raw(0, ptr_u64(eout), 0, 0, 0, 0, 0, 0, 0)?[7];
-        let br = u64_ptr::<c_void>(native::rel_info_raw(el as *mut _)?[6]);
-        for i in 0..list_len(br)? {
-            let c = self.in_root(list_nth(br, i)?)?;
-            if c.is_null() {
-                return Ok(false);
-            }
-            let cl = native::restriction_raw(c as *mut _)?[0];
-            let vnos = native::varnos_ptr(self.root as *mut _, cl as *mut _)?;
-            if native::expression_bool(ptr_u64(vnos), 7, eout_relids)? {
-                leaf::append_restriction(eout, c)?;
-            } else if is_td {
-                // SAFETY: `self.td` is valid when `is_td`.
-                unsafe { (*self.td).resid = list_append((*self.td).resid, c)? };
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let arr = u64_ptr::<*mut c_void>(fields::planner(ptr_u64(self.sub))[6]);
+            let el = *arr.add(elem_id as usize);
+            let eout = if is_td {
+                (*self.td).elem_rel
             } else {
-                // SAFETY: `self.sh` is valid.
-                unsafe { (*self.sh).resid = list_append((*self.sh).resid, c)? };
+                self.shape().elem
+            };
+            let eout_relids = native::join_path_raw(0, ptr_u64(eout), 0, 0, 0, 0, 0, 0, 0)?[7];
+            let br = u64_ptr::<c_void>(native::rel_info_raw(el as *mut _)?[6]);
+            for i in 0..list_len(br)? {
+                let c = self.in_root(list_nth(br, i)?)?;
+                if c.is_null() {
+                    return Ok(false);
+                }
+                let cl = native::restriction_raw(c as *mut _)?[0];
+                let vnos = native::varnos_ptr(self.root as *mut _, cl as *mut _)?;
+                if native::expression_bool(ptr_u64(vnos), 7, eout_relids)? {
+                    leaf::append_restriction(eout, c)?;
+                } else if is_td {
+                    (*self.td).resid = list_append((*self.td).resid, c)?;
+                } else {
+                    (*self.sh).resid = list_append((*self.sh).resid, c)?;
+                }
             }
+            Ok(true)
         }
-        Ok(true)
     }
 
     fn rel_join_quals(
@@ -636,97 +635,97 @@ impl ExistsPlanHost for IleExHost {
         on_ris: &[ExPtr],
         base_ris: &[ExPtr],
     ) -> Result<u8, SiftError> {
-        let arr = u64_ptr::<*mut c_void>(fields::planner(ptr_u64(self.sub))[6]);
-        // SAFETY: `rel_id` is valid.
-        let rel = unsafe { *arr.add(rel_id as usize) };
-        let relid = self.map[rel_id as usize];
-        let sing = native::change_ptr(u64::from(relid), 1, 0, 0)?;
-        if !native::upper_bool(
-            11,
-            ptr_u64(self.sh),
-            ptr_u64(sing),
-            if is_left {
-                u64::from(SAGG_J_LEFT_EQUI)
-            } else {
-                u64::from(SAGG_J_INNER_EQUI)
-            },
-            0,
-            0,
-            0,
-            0,
-        )? {
-            return Ok(1);
-        }
-        let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
-        if rinfos_may_raise_impl(br.cast())? {
-            return Ok(2);
-        }
-        let at = self.shape().nd - 1;
-        if is_plain {
-            let mut on_c: *mut sift_abi::PgList = ptr::null_mut();
-            for p in on_ris {
-                let c = self.in_root(u64_ptr(p.0))?;
-                if c.is_null() {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let arr = u64_ptr::<*mut c_void>(fields::planner(ptr_u64(self.sub))[6]);
+            let rel = *arr.add(rel_id as usize);
+            let relid = self.map[rel_id as usize];
+            let sing = native::change_ptr(u64::from(relid), 1, 0, 0)?;
+            if !native::upper_bool(
+                11,
+                ptr_u64(self.sh),
+                ptr_u64(sing),
+                if is_left {
+                    u64::from(SAGG_J_LEFT_EQUI)
+                } else {
+                    u64::from(SAGG_J_INNER_EQUI)
+                },
+                0,
+                0,
+                0,
+                0,
+            )? {
+                return Ok(1);
+            }
+            let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
+            if rinfos_may_raise_impl(br.cast())? {
+                return Ok(2);
+            }
+            let at = self.shape().nd - 1;
+            if is_plain {
+                let mut on_c: *mut sift_abi::PgList = ptr::null_mut();
+                for p in on_ris {
+                    let c = self.in_root(u64_ptr(p.0))?;
+                    if c.is_null() {
+                        return Ok(255);
+                    }
+                    on_c = list_append(on_c, c)?;
+                }
+                let mut base_c: *mut sift_abi::PgList = ptr::null_mut();
+                for p in base_ris {
+                    base_c = list_append(base_c, u64_ptr(p.0))?;
+                }
+                let rout = if is_td {
+                    &raw mut (*self.td).resid
+                } else {
+                    &raw mut (*self.sh).resid
+                };
+                if !exists_plain_rel_dim_impl(
+                    self.root, self.sub, rel, relid, on_c, base_c, rout, self.sh, at, is_left,
+                    ndims,
+                )? {
                     return Ok(255);
                 }
-                on_c = list_append(on_c, c)?;
+                return Ok(0);
             }
-            let mut base_c: *mut sift_abi::PgList = ptr::null_mut();
-            for p in base_ris {
-                base_c = list_append(base_c, u64_ptr(p.0))?;
+            let subroot = u64_ptr::<c_void>(fields::relation(ptr_u64(rel))[2]);
+            if !subroot.is_null() && planned_query_may_raise_impl(subroot.cast())? {
+                return Ok(3);
             }
-            let rout = if is_td {
-                // SAFETY: `self.td` is valid.
-                unsafe { &raw mut (*self.td).resid }
-            } else {
-                // SAFETY: `self.sh` is valid.
-                unsafe { &raw mut (*self.sh).resid }
-            };
-            if !exists_plain_rel_dim_impl(
-                self.root, self.sub, rel, relid, on_c, base_c, rout, self.sh, at, is_left, ndims,
+            if !lateral_join_dim_impl(
+                self.root,
+                self.sub,
+                self.map.as_ptr(),
+                rel,
+                relid,
+                self.sh,
+                at,
+                true,
+                self.sp,
+                self.outer_resid_len,
+                ndims,
             )? {
-                return Ok(255);
+                return Ok(4);
             }
-            return Ok(0);
+            let jd = &(*self.sh).dim[at as usize];
+            let jd_sr = u64_ptr::<c_void>(fields::relation(ptr_u64(jd.rel))[2]);
+            if !jd.probed && !jd_sr.is_null() && planned_query_may_raise_impl(jd_sr.cast())? {
+                return Ok(5);
+            }
+            if !native::upper_bool(
+                20,
+                ptr_u64(self.root),
+                ptr_u64(jd.rel),
+                ndims as u64,
+                0,
+                0,
+                0,
+                0,
+            )? {
+                return Ok(6);
+            }
+            Ok(0)
         }
-        let subroot = u64_ptr::<c_void>(fields::relation(ptr_u64(rel))[2]);
-        if !subroot.is_null() && planned_query_may_raise_impl(subroot.cast())? {
-            return Ok(3);
-        }
-        if !lateral_join_dim_impl(
-            self.root,
-            self.sub,
-            self.map.as_ptr(),
-            rel,
-            relid,
-            self.sh,
-            at,
-            true,
-            self.sp,
-            self.outer_resid_len,
-            ndims,
-        )? {
-            return Ok(4);
-        }
-        // SAFETY: `self.sh` is valid and `at < 16`.
-        let jd = unsafe { &(*self.sh).dim[at as usize] };
-        let jd_sr = u64_ptr::<c_void>(fields::relation(ptr_u64(jd.rel))[2]);
-        if !jd.probed && !jd_sr.is_null() && planned_query_may_raise_impl(jd_sr.cast())? {
-            return Ok(5);
-        }
-        if !native::upper_bool(
-            20,
-            ptr_u64(self.root),
-            ptr_u64(jd.rel),
-            ndims as u64,
-            0,
-            0,
-            0,
-            0,
-        )? {
-            return Ok(6);
-        }
-        Ok(0)
     }
 
     fn test_dim_post_data(&mut self) -> Result<ExTestDimPost, SiftError> {

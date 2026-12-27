@@ -56,20 +56,19 @@ pub unsafe fn sift_rs_f2a_refresh_kept_init(
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut pool_limit = 0u64;
-    let mut pool_budget = ptr::null_mut();
-    // SAFETY: reads `pool_limit` and `pool_budget`.
-    unsafe { sift_f2a_spec_pool_info(spec, &mut pool_limit, &mut pool_budget) };
-    let job = job;
-    let kept_pool = unsafe { (&raw mut (*job).kept).cast::<c_void>() };
-    // SAFETY: computes inline limit and gets current memory context.
-    let limit = unsafe { sift_refresh_pool_inline(spec) };
-    let mcxt = sift_host_current_mcxt();
-    // SAFETY: initializes pool in current context.
-    crate::try_status!(unsafe { sift_f2a_scpool_init(kept_pool, mcxt, limit, err) });
-    // SAFETY: attaches pool budget.
-    unsafe { sift_f2a_scpool_attach_budget(kept_pool.cast(), pool_budget) };
-    SiftStatus::Ok
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut pool_limit = 0u64;
+        let mut pool_budget = ptr::null_mut();
+        sift_f2a_spec_pool_info(spec, &mut pool_limit, &mut pool_budget);
+        let job = job;
+        let kept_pool = (&raw mut (*job).kept).cast::<c_void>();
+        let limit = sift_refresh_pool_inline(spec);
+        let mcxt = sift_host_current_mcxt();
+        crate::try_status!(sift_f2a_scpool_init(kept_pool, mcxt, limit, err));
+        sift_f2a_scpool_attach_budget(kept_pool.cast(), pool_budget);
+        SiftStatus::Ok
+    }
 }
 
 /// Frees inner resources of a PG-allocated object `p` via `free_inner` and frees `p` itself.
@@ -91,28 +90,26 @@ pub(crate) unsafe fn free_pg_table<T>(p: *mut T, free_inner: unsafe extern "C" f
 /// # Safety
 /// `p` must be a valid `SiftCubeKeyPlanC` pointer.
 pub unsafe fn sift_plan_free_kept(p: *mut SiftCubeKeyPlanC) {
-    // SAFETY: `p` is valid.
-    let pr = unsafe { &mut *p };
-    // SAFETY: frees kept cube, month, and day tables.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let pr = &mut *p;
+
         free_pg_table(pr.kept_cube, sift_scube_free);
         free_pg_table(pr.kept_months, sift_smonth_free);
         free_pg_table(pr.kept_days, sift_sday_free);
-    }
-    if !pr.kept_excl.is_null() {
-        // SAFETY: frees excl tables and struct.
-        unsafe {
+
+        if !pr.kept_excl.is_null() {
             let ex = &mut *pr.kept_excl;
             sift_scube_free(&mut ex.all);
             sift_smonth_free(&mut ex.months);
             sift_sday_free(&mut ex.days);
             pfree(pr.kept_excl);
         }
+        pr.kept_cube = ptr::null_mut();
+        pr.kept_months = ptr::null_mut();
+        pr.kept_days = ptr::null_mut();
+        pr.kept_excl = ptr::null_mut();
     }
-    pr.kept_cube = ptr::null_mut();
-    pr.kept_months = ptr::null_mut();
-    pr.kept_days = ptr::null_mut();
-    pr.kept_excl = ptr::null_mut();
 }
 
 /// FFI entrypoint for `sift_refresh_kept_spool`.
@@ -124,100 +121,86 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
     p: *mut SiftCubeKeyPlanC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `p` is valid.
-    let pr = unsafe { &mut *p };
-    if pr.kept_cube.is_null() {
-        return SiftStatus::Ok;
-    }
-    if pr.kept_months.is_null() != pr.kept_days.is_null() {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope refresh: kept months without days",
-        );
-    }
-    let flags: u8 = (if !pr.kept_months.is_null() {
-        KEPT_TIME
-    } else {
-        0
-    }) | (if !pr.kept_excl.is_null() {
-        KEPT_EXCL
-    } else {
-        0
-    });
-
-    let mut no_months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
-    let mut no_days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
-    // SAFETY: initializes empty month/day tables.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let pr = &mut *p;
+        if pr.kept_cube.is_null() {
+            return SiftStatus::Ok;
+        }
+        if pr.kept_months.is_null() != pr.kept_days.is_null() {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope refresh: kept months without days",
+            );
+        }
+        let flags: u8 = (if !pr.kept_months.is_null() {
+            KEPT_TIME
+        } else {
+            0
+        }) | (if !pr.kept_excl.is_null() {
+            KEPT_EXCL
+        } else {
+            0
+        });
+
+        let mut no_months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
+        let mut no_days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
+
         sift_smonth_init(no_months.as_mut_ptr());
         sift_sday_init(no_days.as_mut_ptr());
-    }
-    // SAFETY: both tables are initialized.
-    let no_months = unsafe { no_months.assume_init() };
-    // SAFETY: day table is initialized.
-    let no_days = unsafe { no_days.assume_init() };
 
-    // SAFETY: allocates StringInfo buffer.
-    let mut buf = unsafe { crate::f2::cube::stringinfo_new(1024) };
+        let no_months = no_months.assume_init();
+        let no_days = no_days.assume_init();
 
-    // SAFETY: appends flags byte.
-    let st = unsafe { si_append(ptr::from_mut(&mut buf).cast::<c_void>(), &[flags], err) };
-    if !st.is_ok() {
-        // SAFETY: frees buffer.
-        unsafe { pfree(buf.data) };
-        return st;
-    }
-    let mp = if !pr.kept_months.is_null() {
-        pr.kept_months as *const SiftScopeMonthTableC
-    } else {
-        ptr::from_ref(&no_months)
-    };
-    let dp = if !pr.kept_days.is_null() {
-        pr.kept_days as *const SiftScopeDayTableC
-    } else {
-        ptr::from_ref(&no_days)
-    };
-    // SAFETY: serializes primary kept tables.
-    let st = unsafe { sift_f2a_key_tables_put(&mut buf, pr.kept_cube, mp, dp, err) };
-    if !st.is_ok() {
-        // SAFETY: frees buffer.
-        unsafe { pfree(buf.data) };
-        return st;
-    }
-    if !pr.kept_excl.is_null() {
-        // SAFETY: `kept_excl` is valid; serializes excluded kept tables.
-        let st = unsafe {
-            let ex = &*pr.kept_excl;
-            sift_f2a_key_tables_put(&mut buf, &ex.all, &ex.months, &ex.days, err)
-        };
+        let mut buf = crate::f2::cube::stringinfo_new(1024);
+
+        let st = si_append(ptr::from_mut(&mut buf).cast::<c_void>(), &[flags], err);
         if !st.is_ok() {
-            // SAFETY: frees buffer.
-            unsafe { pfree(buf.data) };
+            pfree(buf.data);
             return st;
         }
-    }
+        let mp = if !pr.kept_months.is_null() {
+            pr.kept_months as *const SiftScopeMonthTableC
+        } else {
+            ptr::from_ref(&no_months)
+        };
+        let dp = if !pr.kept_days.is_null() {
+            pr.kept_days as *const SiftScopeDayTableC
+        } else {
+            ptr::from_ref(&no_days)
+        };
+        let st = sift_f2a_key_tables_put(&mut buf, pr.kept_cube, mp, dp, err);
+        if !st.is_ok() {
+            pfree(buf.data);
+            return st;
+        }
+        if !pr.kept_excl.is_null() {
+            let st = {
+                let ex = &*pr.kept_excl;
+                sift_f2a_key_tables_put(&mut buf, &ex.all, &ex.months, &ex.days, err)
+            };
+            if !st.is_ok() {
+                pfree(buf.data);
+                return st;
+            }
+        }
 
-    let job = job;
-    let kept_pool = unsafe { (&raw mut (*job).kept).cast::<c_void>() };
-    // SAFETY: reads pool length.
-    pr.kept_off = unsafe { sift_f2a_scpool_len(kept_pool.cast()) };
-    pr.kept_len = buf.len as u32;
-    // SAFETY: appends serialized record to pool.
-    let st = unsafe {
-        sift_f2a_scpool_append(
+        let job = job;
+        let kept_pool = (&raw mut (*job).kept).cast::<c_void>();
+        pr.kept_off = sift_f2a_scpool_len(kept_pool.cast());
+        pr.kept_len = buf.len as u32;
+        let st = sift_f2a_scpool_append(
             kept_pool.cast(),
             buf.data.cast::<c_void>(),
             buf.len as u64,
             err,
-        )
-    };
-    // SAFETY: frees StringInfo buffer.
-    unsafe { pfree(buf.data) };
-    crate::try_status!(st);
-    // SAFETY: releases in-memory kept tables now spooled.
-    unsafe { sift_plan_free_kept(p) };
-    SiftStatus::Ok
+        );
+        pfree(buf.data);
+        crate::try_status!(st);
+        sift_plan_free_kept(p);
+        SiftStatus::Ok
+    }
 }
 
 /// FFI entrypoint for `sift_refresh_kept_load`.
@@ -229,138 +212,116 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
     pr: &mut SiftCubeKeyPlanC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if pr.kept_len == 0 {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: records refresh phase visit counter.
-    unsafe { sift_f2a_phase_visit_kept_load() };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if pr.kept_len == 0 {
+            return SiftStatus::Ok;
+        }
+        sift_f2a_phase_visit_kept_load();
 
-    let job = job;
-    let kept_pool = unsafe { (&raw const (*job).kept).cast_mut().cast::<c_void>() };
-    let shape = unsafe { (*job).spec.shape };
+        let job = job;
+        let kept_pool = (&raw const (*job).kept).cast_mut().cast::<c_void>();
+        let shape = (*job).spec.shape;
 
-    let klen = pr.kept_len as usize;
-    // SAFETY: allocates read buffer in PG context.
-    let buf = unsafe { palloc(klen, false) }.cast::<c_char>();
-    // SAFETY: reads spooled record from pool.
-    let st = unsafe {
-        sift_f2a_scpool_read(
+        let klen = pr.kept_len as usize;
+        let buf = palloc(klen, false).cast::<c_char>();
+        let st = sift_f2a_scpool_read(
             kept_pool,
             pr.kept_off,
             u64::from(pr.kept_len),
             buf.cast::<c_void>(),
             err,
-        )
-    };
-    if !st.is_ok() {
-        // SAFETY: frees read buffer.
-        unsafe { pfree(buf) };
-        return st;
-    }
-    // SAFETY: `klen >= 1`.
-    let flags = unsafe { *buf.cast::<u8>() };
+        );
+        if !st.is_ok() {
+            pfree(buf);
+            return st;
+        }
+        let flags = *buf.cast::<u8>();
 
-    // SAFETY: allocates `kept_cube`.
-    pr.kept_cube =
-        unsafe { palloc(size_of::<SiftScopeCubeAccC>(), false) }.cast::<SiftScopeCubeAccC>();
-    // SAFETY: initializes `kept_cube`.
-    let st = unsafe { scube_init_inner(pr.kept_cube, shape, err) };
-    if !st.is_ok() {
-        // SAFETY: frees read buffer.
-        unsafe { pfree(buf) };
-        return st;
-    }
+        pr.kept_cube = palloc(size_of::<SiftScopeCubeAccC>(), false).cast::<SiftScopeCubeAccC>();
+        let st = scube_init_inner(pr.kept_cube, shape, err);
+        if !st.is_ok() {
+            pfree(buf);
+            return st;
+        }
 
-    let mut no_months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
-    let mut no_days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
-    if (flags & KEPT_TIME) != 0 {
-        // SAFETY: allocates `kept_months` and `kept_days`.
-        pr.kept_months = unsafe { palloc(size_of::<SiftScopeMonthTableC>(), false) }
-            .cast::<SiftScopeMonthTableC>();
-        // SAFETY: allocates `kept_days`.
-        pr.kept_days =
-            unsafe { palloc(size_of::<SiftScopeDayTableC>(), false) }.cast::<SiftScopeDayTableC>();
-    }
-    let mp = if !pr.kept_months.is_null() {
-        pr.kept_months
-    } else {
-        no_months.as_mut_ptr()
-    };
-    let dp = if !pr.kept_days.is_null() {
-        pr.kept_days
-    } else {
-        no_days.as_mut_ptr()
-    };
-    // SAFETY: initializes month and day tables.
-    unsafe {
+        let mut no_months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
+        let mut no_days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
+        if (flags & KEPT_TIME) != 0 {
+            pr.kept_months =
+                palloc(size_of::<SiftScopeMonthTableC>(), false).cast::<SiftScopeMonthTableC>();
+            pr.kept_days =
+                palloc(size_of::<SiftScopeDayTableC>(), false).cast::<SiftScopeDayTableC>();
+        }
+        let mp = if !pr.kept_months.is_null() {
+            pr.kept_months
+        } else {
+            no_months.as_mut_ptr()
+        };
+        let dp = if !pr.kept_days.is_null() {
+            pr.kept_days
+        } else {
+            no_days.as_mut_ptr()
+        };
+
         sift_smonth_init(mp);
         sift_sday_init(dp);
-    }
 
-    // SAFETY: pointer arithmetic within `buf[0..klen]`.
-    let end = unsafe { buf.add(klen) };
-    let mut at = ptr::null();
-    // SAFETY: folds primary kept tables.
-    let st = unsafe {
-        sift_f2a_key_tables_fold(buf.add(1), end, shape, pr.kept_cube, mp, dp, &mut at, err)
-    };
-    if !st.is_ok() {
-        // SAFETY: frees read buffer.
-        unsafe { pfree(buf) };
-        return st;
-    }
+        let end = buf.add(klen);
+        let mut at = ptr::null();
+        let st =
+            sift_f2a_key_tables_fold(buf.add(1), end, shape, pr.kept_cube, mp, dp, &mut at, err);
+        if !st.is_ok() {
+            pfree(buf);
+            return st;
+        }
 
-    if (flags & KEPT_EXCL) != 0 {
-        // SAFETY: allocates zeroed `kept_excl`.
-        pr.kept_excl = unsafe { palloc(size_of::<SiftKeyExclC>(), true) }.cast::<SiftKeyExclC>();
-        // SAFETY: initializes excl tables.
-        let st = unsafe {
-            let ex = &mut *pr.kept_excl;
-            let st = scube_init_inner(&mut ex.all, shape, err);
-            if st.is_ok() {
-                sift_smonth_init(&mut ex.months);
-                sift_sday_init(&mut ex.days);
+        if (flags & KEPT_EXCL) != 0 {
+            pr.kept_excl = palloc(size_of::<SiftKeyExclC>(), true).cast::<SiftKeyExclC>();
+            let st = {
+                let ex = &mut *pr.kept_excl;
+                let st = scube_init_inner(&mut ex.all, shape, err);
+                if st.is_ok() {
+                    sift_smonth_init(&mut ex.months);
+                    sift_sday_init(&mut ex.days);
+                }
+                st
+            };
+            if !st.is_ok() {
+                pfree(buf);
+                return st;
             }
-            st
-        };
-        if !st.is_ok() {
-            // SAFETY: frees read buffer.
-            unsafe { pfree(buf) };
-            return st;
+            let mut at2 = ptr::null();
+            let st = {
+                let ex = &mut *pr.kept_excl;
+                sift_f2a_key_tables_fold(
+                    at,
+                    end,
+                    shape,
+                    &mut ex.all,
+                    &mut ex.months,
+                    &mut ex.days,
+                    &mut at2,
+                    err,
+                )
+            };
+            if !st.is_ok() {
+                pfree(buf);
+                return st;
+            }
+            at = at2;
         }
-        let mut at2 = ptr::null();
-        // SAFETY: folds excl kept tables.
-        let st = unsafe {
-            let ex = &mut *pr.kept_excl;
-            sift_f2a_key_tables_fold(
-                at,
-                end,
-                shape,
-                &mut ex.all,
-                &mut ex.months,
-                &mut ex.days,
-                &mut at2,
-                err,
-            )
-        };
-        if !st.is_ok() {
-            // SAFETY: frees read buffer.
-            unsafe { pfree(buf) };
-            return st;
-        }
-        at = at2;
-    }
 
-    // SAFETY: frees read buffer.
-    unsafe { pfree(buf) };
-    if at != end {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope refresh: a damaged kept record",
-        );
+        pfree(buf);
+        if at != end {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope refresh: a damaged kept record",
+            );
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_refresh_free_plans`.
@@ -371,65 +332,54 @@ pub unsafe fn sift_rs_f2a_refresh_free_plans(
     job: *mut crate::cube::abi::RustRefreshJob,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let job = job;
-    let kept_pool = unsafe { (&raw mut (*job).kept).cast::<c_void>() };
-    let (plans, nplans) = unsafe { ((*job).plans, (*job).nplans) };
-    if !plans.is_null() {
-        for i in 0..(nplans as usize) {
-            // SAFETY: `i < nplans`.
-            let p = unsafe { plans.add(i) };
-            // SAFETY: frees kept tables.
-            unsafe { sift_plan_free_kept(p) };
-            // SAFETY: `p` is valid.
-            let pr = unsafe { &mut *p };
-            if !pr.patched_nodes.is_null() {
-                if !pr.old.is_null() {
-                    // SAFETY: `pr.old` is valid.
-                    let l1_count = unsafe { (*pr.old).l1_count } as usize;
-                    for j in 0..l1_count {
-                        // SAFETY: `j < l1_count`.
-                        let blk = unsafe { (*pr.patched_nodes.add(j)).block };
-                        if !blk.is_null() {
-                            // SAFETY: frees patched node block.
-                            unsafe { pfree(blk.cast_mut()) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let job = job;
+        let kept_pool = (&raw mut (*job).kept).cast::<c_void>();
+        let (plans, nplans) = ((*job).plans, (*job).nplans);
+        if !plans.is_null() {
+            for i in 0..(nplans as usize) {
+                let p = plans.add(i);
+                sift_plan_free_kept(p);
+                let pr = &mut *p;
+                if !pr.patched_nodes.is_null() {
+                    if !pr.old.is_null() {
+                        let l1_count = (*pr.old).l1_count as usize;
+                        for j in 0..l1_count {
+                            let blk = (*pr.patched_nodes.add(j)).block;
+                            if !blk.is_null() {
+                                pfree(blk.cast_mut());
+                            }
                         }
                     }
+                    pfree(pr.patched_nodes);
                 }
-                // SAFETY: frees patched_nodes array.
-                unsafe { pfree(pr.patched_nodes) };
-            }
-            let ptrs: [*mut c_void; 6] = [
-                pr.dirty_refs.cast::<c_void>(),
-                pr.dirty_node.cast::<c_void>(),
-                pr.drop.cast::<c_void>(),
-                pr.dead_slices.cast::<c_void>(),
-                pr.mask.cast::<c_void>(),
-                pr.rebuilt_parts.cast::<c_void>(),
-            ];
-            for ptr_item in ptrs {
-                if !ptr_item.is_null() {
-                    // SAFETY: frees plan array.
-                    unsafe { pfree(ptr_item) };
-                }
-            }
-            // SAFETY: frees taken/slices fields of `p`.
-            unsafe { sift_f2a_scope_free_taken(p) };
-            if !pr.patched_pcontrib.is_null() {
-                for j in 0..(pr.npatched_pcontrib as usize) {
-                    // SAFETY: `j < npatched_pcontrib`.
-                    let b = unsafe { (*pr.patched_pcontrib.add(j)).bytes };
-                    if !b.is_null() {
-                        // SAFETY: frees patched pcontrib bytes.
-                        unsafe { pfree(b) };
+                let ptrs: [*mut c_void; 6] = [
+                    pr.dirty_refs.cast::<c_void>(),
+                    pr.dirty_node.cast::<c_void>(),
+                    pr.drop.cast::<c_void>(),
+                    pr.dead_slices.cast::<c_void>(),
+                    pr.mask.cast::<c_void>(),
+                    pr.rebuilt_parts.cast::<c_void>(),
+                ];
+                for ptr_item in ptrs {
+                    if !ptr_item.is_null() {
+                        pfree(ptr_item);
                     }
                 }
-                // SAFETY: frees patched_pcontrib array.
-                unsafe { pfree(pr.patched_pcontrib) };
+                sift_f2a_scope_free_taken(p);
+                if !pr.patched_pcontrib.is_null() {
+                    for j in 0..(pr.npatched_pcontrib as usize) {
+                        let b = (*pr.patched_pcontrib.add(j)).bytes;
+                        if !b.is_null() {
+                            pfree(b);
+                        }
+                    }
+                    pfree(pr.patched_pcontrib);
+                }
             }
+            pfree(plans);
         }
-        // SAFETY: frees plans array.
-        unsafe { pfree(plans) };
+        sift_f2a_scpool_close(kept_pool.cast(), false, err)
     }
-    // SAFETY: closes kept pool.
-    unsafe { sift_f2a_scpool_close(kept_pool.cast(), false, err) }
 }

@@ -54,7 +54,7 @@ fn pred_comparable(vt: u32, ct: u32) -> bool {
         || (vt == ct && matches!(vt, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | BOOLOID))
 }
 
-unsafe fn pred_cmp_op(opno: u32) -> Result<c_int, SiftError> {
+fn pred_cmp_op(opno: u32) -> Result<c_int, SiftError> {
     let r = unsafe { pg::operator_name(opno) }?;
     Ok(unsafe { sift_rs_eng_pred_cmp_op_name(r.cast()) })
 }
@@ -157,7 +157,7 @@ unsafe fn leaf_pred_of(
         let Some((vi, ki)) = (unsafe { comparison_args(ni.3.cast()) }) else {
             return Ok(false);
         };
-        let op = unsafe { pred_cmp_op(ni.1)? };
+        let op = pred_cmp_op(ni.1)?;
         let l = unsafe { pred_qual_leaf(host, lay, vi.8)? };
         if op == 0 || l.is_null() {
             return Ok(false);
@@ -185,10 +185,7 @@ unsafe fn leaf_pred_of(
         return Ok(true);
     }
     if tag == TAG_SAO_EXPR {
-        if !ni.4
-            || unsafe { pred_cmp_op(ni.1)? } != SF1O_EQ
-            || unsafe { list_len(ni.3.cast()) } != 2
-        {
+        if !ni.4 || pred_cmp_op(ni.1)? != SF1O_EQ || unsafe { list_len(ni.3.cast()) } != 2 {
             return Ok(false);
         }
         let Some((vi, ki)) = (unsafe { comparison_args(ni.3.cast()) }) else {
@@ -251,8 +248,9 @@ unsafe fn cal_pred_of(
     clause: *mut c_void,
     p: &mut SiftF1PredC,
 ) -> Result<bool, SiftError> {
-    let mut rv = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 5, p0: clause);
-    unsafe { rv.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rv =
+        unsafe { pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 5, p0: clause).try_run()? };
     if !rv.b0 || unsafe { list_len(rv.p1.cast()) } != 1 {
         return Ok(false);
     }
@@ -268,23 +266,29 @@ unsafe fn cal_pred_of(
     }
     let ret = unsafe { pg::expr_type(clause) }?;
     let rvol = unsafe { pg::contain_volatile_functions(clause) }?;
-    let mut rpw = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 1, p0: clause);
-    unsafe { rpw.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rpw = unsafe {
+        pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 1, p0: clause).try_run()?
+    };
     if ret != BOOLOID || rvol || rpw.b0 {
         return Ok(false);
     }
-    let mut rrn = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 4, p0: clause, p1: vars);
-    unsafe { rrn.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rrn = unsafe {
+        pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 4, p0: clause, p1: vars).try_run()?
+    };
     let e = rrn.p2;
-    let mut rcg = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 1, p0: e);
-    unsafe { rcg.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rcg = unsafe { pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 1, p0: e).try_run()? };
     let cells = rcg.i32s_3;
     if cells == 0 {
         return Ok(false);
     }
     let typid = unsafe { (*l).typid };
-    let mut rop = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 3, p0: unsafe { crate::root::pg_callbacks::cur_mcxt() }, p1: e, u32s_0: typid);
-    unsafe { rop.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rop = unsafe {
+        pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 3, p0:  crate::root::pg_callbacks::cur_mcxt() , p1: e, u32s_0: typid).try_run()?
+    };
     let ct = unsafe { palloc_cur(size_of::<SiftF1CalTestC>(), false)? }.cast::<SiftF1CalTestC>();
     unsafe {
         *ct = SiftF1CalTestC {
@@ -323,17 +327,17 @@ pub(crate) unsafe fn pred_of_impl(
     mut clause: *mut c_void,
     p: &mut SiftF1PredC,
 ) -> Result<bool, SiftError> {
-    let mut ni = unsafe { pg::inspect_node(clause) }.unwrap_or_default();
-    if ni.0 == TAG_RESTRICT_INFO {
-        clause = ni.3;
-        ni = unsafe { pg::inspect_node(clause) }.unwrap_or_default();
-    }
-    if !(ni.0 == TAG_BOOL_EXPR && ni.5) {
-        return Ok(unsafe {
-            leaf_pred_of(host, lay, clause, p)? || cal_pred_of(host, lay, clause, p)?
-        });
-    }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut ni = pg::inspect_node(clause).unwrap_or_default();
+        if ni.0 == TAG_RESTRICT_INFO {
+            clause = ni.3;
+            ni = pg::inspect_node(clause).unwrap_or_default();
+        }
+        if !(ni.0 == TAG_BOOL_EXPR && ni.5) {
+            return Ok(leaf_pred_of(host, lay, clause, p)? || cal_pred_of(host, lay, clause, p)?);
+        }
+
         compound_pred(ni.3.cast(), p, F1P_OR, |arg, k| {
             pred_and_of(host, lay, arg, k)
         })

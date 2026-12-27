@@ -57,7 +57,7 @@ pub(crate) fn sift_derived_granules_agree(
 ///
 /// # Safety
 /// `ledger` is readable and its `records` cover `n` entries.
-pub(crate) unsafe fn sift_derived_totals_agree(
+pub(crate) fn sift_derived_totals_agree(
     ledger: &SiftDerivedLedger,
     meta_rows: u64,
     meta_bytes: u64,

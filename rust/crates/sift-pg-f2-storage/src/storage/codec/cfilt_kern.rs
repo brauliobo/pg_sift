@@ -110,58 +110,54 @@ unsafe fn offsets_in_range(
     span: u64,
     out: &mut [u64],
 ) {
-    let total = ((n as usize) * (bits as usize)).div_ceil(8);
-    let bytes = if total == 0 {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `packed` holds `total` readable bytes.
-        unsafe { slice::from_raw_parts(packed, total) }
-    };
-    match bits {
-        8 => {
-            // SAFETY: delegates to `sift_cf_simd->range_w8` with valid `packed` and `out`.
-            unsafe {
-                (active_cf_simd().range_w8)(packed, n, a as u8, span as u8, out.as_mut_ptr())
-            };
-            return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let total = ((n as usize) * (bits as usize)).div_ceil(8);
+        let bytes = if total == 0 {
+            &[][..]
+        } else {
+            slice::from_raw_parts(packed, total)
+        };
+        match bits {
+            8 => {
+                (active_cf_simd().range_w8)(packed, n, a as u8, span as u8, out.as_mut_ptr());
+                return;
+            }
+            16 => {
+                range_width_u16(bytes, n, a as u16, span as u16, out);
+                return;
+            }
+            32 => {
+                range_width_u32(bytes, n, a as u32, span as u32, out);
+                return;
+            }
+            64 => {
+                range_width_u64(bytes, n, a, span, out);
+                return;
+            }
+            _ => {}
         }
-        16 => {
-            range_width_u16(bytes, n, a as u16, span as u16, out);
-            return;
-        }
-        32 => {
-            range_width_u32(bytes, n, a as u32, span as u32, out);
-            return;
-        }
-        64 => {
-            range_width_u64(bytes, n, a, span, out);
-            return;
-        }
-        _ => {}
-    }
-    let done = if (1..=32).contains(&bits) {
-        // SAFETY: delegates to `sift_cf_simd->range_hpack` with valid `packed` and `out`.
-        unsafe {
+        let done = if (1..=32).contains(&bits) {
             (active_cf_simd().range_hpack)(packed, bits, n, a as u32, span as u32, out.as_mut_ptr())
+        } else {
+            0
+        };
+        let mut u = [0u64; BLOCK as usize];
+        for (w, slot) in out
+            .iter_mut()
+            .enumerate()
+            .take(words_of(n))
+            .skip((done / 64) as usize)
+        {
+            let cnt = BLOCK.min(n - (w as u32) * BLOCK);
+            let off = w * (bits as usize) * 8;
+            unpack_block(&bytes[off..], bits, cnt, &mut u);
+            let mut m = 0u64;
+            for (j, &val) in u.iter().take(cnt as usize).enumerate() {
+                m |= u64::from(val.wrapping_sub(a) <= span) << j;
+            }
+            *slot = m;
         }
-    } else {
-        0
-    };
-    let mut u = [0u64; BLOCK as usize];
-    for (w, slot) in out
-        .iter_mut()
-        .enumerate()
-        .take(words_of(n))
-        .skip((done / 64) as usize)
-    {
-        let cnt = BLOCK.min(n - (w as u32) * BLOCK);
-        let off = w * (bits as usize) * 8;
-        unpack_block(&bytes[off..], bits, cnt, &mut u);
-        let mut m = 0u64;
-        for (j, &val) in u.iter().take(cnt as usize).enumerate() {
-            m |= u64::from(val.wrapping_sub(a) <= span) << j;
-        }
-        *slot = m;
     }
 }
 
@@ -346,38 +342,35 @@ pub unsafe extern "C" fn sift_cf_for(
 /// `c` and `out` (with `ceil(c.n / 64)` writable `u64`s) must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cf_dict(c: *const SiftCfDict, out: *mut u64) -> SiftCfResult {
-    if c.is_null() {
-        return SiftCfResult::Unsupported;
-    }
-    // SAFETY: caller guarantees valid `c`.
-    let d = unsafe { &*c };
-    let bits = u32::from(d.bits);
-    // SAFETY: caller guarantees `d.match_bits` holds `ceil(d.dict_n / 64)` readable `u64`s.
-    let (match_slice, k, first, last) =
-        match unsafe { dict_preflight(d.dict_n, bits, d.n, d.match_bits, true) } {
-            DictPreflight::Done(res) => return res,
-            DictPreflight::Scan {
-                match_slice,
-                k,
-                first,
-                last,
-            } => (match_slice, k, first, last),
-        };
-    if out.is_null() {
-        return SiftCfResult::Unsupported;
-    }
-    // SAFETY: caller guarantees `out` and optional `d.live` hold `words_of(d.n)` words.
-    let (out_slice, live) = unsafe { prepare_out_and_live(out, d.live, d.n) };
-    if bits == 0 {
-        return if (match_slice[0] & 1) != 0 {
-            SiftCfResult::True
-        } else {
-            SiftCfResult::False
-        };
-    }
-    if last - first + 1 == k {
-        // SAFETY: `d.packed` holds `ceil(n * bits / 8)` readable bytes.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if c.is_null() {
+            return SiftCfResult::Unsupported;
+        }
+        let d = &*c;
+        let bits = u32::from(d.bits);
+        let (match_slice, k, first, last) =
+            match dict_preflight(d.dict_n, bits, d.n, d.match_bits, true) {
+                DictPreflight::Done(res) => return res,
+                DictPreflight::Scan {
+                    match_slice,
+                    k,
+                    first,
+                    last,
+                } => (match_slice, k, first, last),
+            };
+        if out.is_null() {
+            return SiftCfResult::Unsupported;
+        }
+        let (out_slice, live) = prepare_out_and_live(out, d.live, d.n);
+        if bits == 0 {
+            return if (match_slice[0] & 1) != 0 {
+                SiftCfResult::True
+            } else {
+                SiftCfResult::False
+            };
+        }
+        if last - first + 1 == k {
             offsets_in_range(
                 d.packed,
                 bits,
@@ -385,14 +378,11 @@ pub unsafe extern "C" fn sift_cf_dict(c: *const SiftCfDict, out: *mut u64) -> Si
                 u64::from(first),
                 u64::from(last - first),
                 out_slice,
-            )
-        };
-        return finish_live(out_slice, live, d.n);
-    }
-    let lim = u64::from(d.dict_n - 1);
-    let done = if (1..=32).contains(&bits) {
-        // SAFETY: delegates to `sift_cf_simd->bitmap_hpack` with valid slices.
-        unsafe {
+            );
+            return finish_live(out_slice, live, d.n);
+        }
+        let lim = u64::from(d.dict_n - 1);
+        let done = if (1..=32).contains(&bits) {
             (active_cf_simd().bitmap_hpack)(
                 d.packed,
                 bits,
@@ -401,29 +391,28 @@ pub unsafe extern "C" fn sift_cf_dict(c: *const SiftCfDict, out: *mut u64) -> Si
                 lim,
                 out_slice.as_mut_ptr(),
             )
-        }
-    } else {
-        0
-    };
-    let total = ((d.n as usize) * (bits as usize)).div_ceil(8);
-    let bytes = if total == 0 {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `d.packed` holds `total` readable bytes.
-        unsafe { slice::from_raw_parts(d.packed, total) }
-    };
-    hpack_tail_test(
-        bytes,
-        bits,
-        d.n,
-        done,
-        live,
-        Some((match_slice, lim)),
-        None,
-        0,
-        out_slice,
-    );
-    finish_live(out_slice, live, d.n)
+        } else {
+            0
+        };
+        let total = ((d.n as usize) * (bits as usize)).div_ceil(8);
+        let bytes = if total == 0 {
+            &[][..]
+        } else {
+            slice::from_raw_parts(d.packed, total)
+        };
+        hpack_tail_test(
+            bytes,
+            bits,
+            d.n,
+            done,
+            live,
+            Some((match_slice, lim)),
+            None,
+            0,
+            out_slice,
+        );
+        finish_live(out_slice, live, d.n)
+    }
 }
 
 /// # Safety

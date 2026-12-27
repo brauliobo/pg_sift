@@ -77,7 +77,7 @@ pub struct CSiftWinSpill {
 }
 
 #[inline]
-unsafe fn ord_kind(sp: &CSiftWinSpill, k: usize) -> u8 {
+fn ord_kind(sp: &CSiftWinSpill, k: usize) -> u8 {
     // SAFETY: reads `spec.r#type[spec.ord[k].slot]`.
     unsafe {
         let slot = (*sp.spec.ord.add(k)).slot as usize;
@@ -175,7 +175,7 @@ unsafe fn key_datum(t: u32, scale: i16, cell: *const c_char) -> Result<u64, Sift
     }
 }
 
-unsafe fn empty_key(kind: u8) -> Result<u64, SiftError> {
+fn empty_key(kind: u8) -> Result<u64, SiftError> {
     // SAFETY: produces non-null dummy key Datum for NULL/NaN sort rows.
     unsafe {
         if kind == KEY_BYTEA {
@@ -360,18 +360,16 @@ unsafe fn encode_row<'a>(
     states: *const u8,
     cells: *const *const c_char,
 ) -> Result<&'a [u8], SiftError> {
-    let nc = codec.ncols;
-    // SAFETY: The input batch supplies one state and cell per codec column.
-    let (st_s, cell_ptrs) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nc = codec.ncols;
+        let (st_s, cell_ptrs) = (
             slice::from_raw_parts(states, nc),
             slice::from_raw_parts(cells, nc),
-        )
-    };
-    let mut raw_cells = [&[][..]; 64];
-    let mut long_strs = [&[][..]; 64];
-    // SAFETY: cell pointers cover `esz[c]` bytes when `st_s[c] == CELL_VALUE`.
-    unsafe {
+        );
+        let mut raw_cells = [&[][..]; 64];
+        let mut long_strs = [&[][..]; 64];
+
         for c in 0..nc {
             if st_s[c] != CELL_VALUE {
                 continue;
@@ -385,15 +383,13 @@ unsafe fn encode_row<'a>(
                 }
             }
         }
-    }
-    codec.encode_payload(
-        tag,
-        st_s,
-        &raw_cells[..nc],
-        &long_strs[..nc],
-        |col, d, dst| {
-            // SAFETY: PostgreSQL sizes and serializes the same datum in the current row context.
-            unsafe {
+
+        codec.encode_payload(
+            tag,
+            st_s,
+            &raw_cells[..nc],
+            &long_strs[..nc],
+            |col, d, dst| {
                 let tl = i32::from(typlen[col]);
                 let est = c_try(|| datumEstimateSpace(d, false, false, tl))?;
                 let buf = palloc(est)?.cast::<c_char>();
@@ -403,10 +399,11 @@ unsafe fn encode_row<'a>(
                     buf.cast(),
                     end.offset_from(buf) as usize,
                 ));
-            }
-            Ok(())
-        },
-    )
+
+                Ok(())
+            },
+        )
+    }
 }
 
 pub unsafe fn sift_win_spill_put(
@@ -491,12 +488,10 @@ pub unsafe fn sift_win_spill_put(
 
 pub unsafe fn sift_win_spill_sort(sp: *mut CSiftWinSpill) {
     // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe {
-        pwt_pg_entry(|| c_try(|| sift_bsort_finish(((*sp).ts).cast())));
-    }
+    unsafe { pwt_pg_entry(|| c_try(|| sift_bsort_finish(((*sp).ts).cast()))) };
 }
 
-unsafe fn decode_row(
+fn decode_row(
     codec: &WinSpillCodec,
     payload: &[u8],
     out: &CSiftWinSpillOut,
@@ -593,10 +588,7 @@ unsafe fn step_peers(
     Ok(())
 }
 
-unsafe fn next_payload(
-    sp: &mut CSiftWinSpill,
-    len_out: &mut usize,
-) -> Result<*const u8, SiftError> {
+fn next_payload(sp: &mut CSiftWinSpill, len_out: &mut usize) -> Result<*const u8, SiftError> {
     // SAFETY: reads next sorted row from `sp->ts` and returns pointer to serialized payload.
     unsafe {
         let keys = 2 * (sp.spec.n_ord as usize);

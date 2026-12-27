@@ -181,11 +181,11 @@ pub(crate) unsafe fn sift_r3_bs_rowbuf_cluster_gated_try(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_bs_granule_rows() -> c_int {
+pub(crate) fn sift_r3_bs_granule_rows() -> c_int {
     unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_granule_rows() }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_bs_format_version() -> u32 {
+pub(crate) fn sift_r3_bs_format_version() -> u32 {
     unsafe { crate::f2::storage::abi::base::sift_f2d_format_version() as u32 }
 }
 #[inline]
@@ -435,9 +435,7 @@ pub(crate) unsafe fn sift_r3_bs_uniq_filter_finish_try(
     len_out: &mut u64,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *out = crate::f2::storage::l0::gc_retire::sift_uniq_filter_finish(uf, len_out);
-    }
+    unsafe { *out = crate::f2::storage::l0::gc_retire::sift_uniq_filter_finish(uf, len_out) };
     Ok(())
 }
 #[inline]

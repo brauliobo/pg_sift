@@ -91,57 +91,53 @@ pub unsafe fn sift_rs_cache_stats(
     fcinfo: *mut sift_abi::HostCallInfo,
     scope: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller guarantees `scope` is a NUL-terminated C string.
-    let scope_s = unsafe { CStr::from_ptr(scope) }.to_string_lossy();
-    let all = scope_s == "all";
-    let shared = all || scope_s == "shared";
-    let backend = all || scope_s == "backend";
-    if !shared && !backend {
-        return Err(SiftError::InvalidParam {
-            msg: format!(
-                "sift.cache_stats: scope must be 'all', 'shared' or 'backend', not \"{scope_s}\""
-            ),
-        });
-    }
-    if !all && shared {
-        // SAFETY: checks stats-reader privilege under `SIFT_HOST_TRY`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let scope_s = CStr::from_ptr(scope).to_string_lossy();
+        let all = scope_s == "all";
+        let shared = all || scope_s == "shared";
+        let backend = all || scope_s == "backend";
+        if !shared && !backend {
+            return Err(SiftError::InvalidParam {
+                msg: format!(
+                    "sift.cache_stats: scope must be 'all', 'shared' or 'backend', not \"{scope_s}\""
+                ),
+            });
+        }
+        if !all && shared {
             sift_pg_base::host_result!(sift_r3_require_stats_reader(
                 c"sift.cache_stats('shared')".as_ptr()
-            ))
-        }?;
-    }
-    // SAFETY: initializes materialized SRF and checks tuple descriptor.
-    unsafe { host_result!(sift_r3_cache_stats_init(fcinfo)) }?;
-    if backend {
-        let mut i = 0;
-        loop {
-            let mut row = CR3CacheRow {
-                scope: c"backend".as_ptr(),
-                name: ptr::null(),
-                counted: false,
-                hits: 0,
-                misses: 0,
-                evictions: 0,
-                sized: false,
-                bytes_used: 0,
-                bytes_budget: 0,
-                standby: false,
-                standby_bypassed: 0,
-            };
-            let mut found = false;
-            // SAFETY: reads `i`-th registered backend cache kind.
-            unsafe { sift_r3_cache_kind_next(i, &mut row, &mut found) };
-            if !found {
-                break;
-            }
-            row.scope = c"backend".as_ptr();
-            // SAFETY: inserts row into SRF tuplestore.
-            unsafe { host_result!(sift_r3_cache_stats_put(fcinfo, &row)) }?;
-            i += 1;
+            ))?;
         }
+        host_result!(sift_r3_cache_stats_init(fcinfo))?;
+        if backend {
+            let mut i = 0;
+            loop {
+                let mut row = CR3CacheRow {
+                    scope: c"backend".as_ptr(),
+                    name: ptr::null(),
+                    counted: false,
+                    hits: 0,
+                    misses: 0,
+                    evictions: 0,
+                    sized: false,
+                    bytes_used: 0,
+                    bytes_budget: 0,
+                    standby: false,
+                    standby_bypassed: 0,
+                };
+                let mut found = false;
+                sift_r3_cache_kind_next(i, &mut row, &mut found);
+                if !found {
+                    break;
+                }
+                row.scope = c"backend".as_ptr();
+                host_result!(sift_r3_cache_stats_put(fcinfo, &row))?;
+                i += 1;
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 // =========================================================================
@@ -184,42 +180,37 @@ fn cbytes_of(buf: &[u8]) -> &[u8] {
 pub unsafe fn sift_rs_shared_memory(
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: checks stats-reader privilege and initializes materialized SRF.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_pg_base::host_result!(sift_r3_require_stats_reader(
             c"sift.shared_memory()".as_ptr()
-        ))
-    }?;
-    // SAFETY: initializes materialized SRF.
-    unsafe { crate::pg_prim::init_srf(fcinfo) }?;
-    let mut copy = [CR3ShmNote {
-        name: [0u8; SIFT_DSM_NAME_LEN],
-        reason: [0u8; NOTE_REASON_LEN],
-    }; NOTES_MAX];
-    // SAFETY: copies up to `NOTES_MAX` notes under DSM spinlock.
-    let ncopy = (unsafe { sift_r3_shm_notes_copy(copy.as_mut_ptr()) }).clamp(0, NOTES_MAX as c_int)
-        as usize;
-    let mut listed = [false; NOTES_MAX];
-    let mut table = [0u8; SIFT_DSM_NAME_LEN];
-    let mut size = 0u64;
-    let mut i = 0;
-    // SAFETY: `sift_dsm_list` writes a NUL-terminated table name into `table`.
-    while unsafe { crate::host::sys::sift_dsm_list(i, table.as_mut_ptr().cast(), &mut size) } {
-        i += 1;
-        let tbytes = cbytes_of(&table);
-        if tbytes.is_empty() || tbytes == b"sift_shm_notes_1" {
-            continue;
-        }
-        let dname = display_name(tbytes);
-        let mut reason: *const c_char = ptr::null();
-        for j in 0..ncopy {
-            if cbytes_of(&copy[j].name) == tbytes {
-                reason = copy[j].reason.as_ptr().cast();
-                listed[j] = true;
+        ))?;
+        crate::pg_prim::init_srf(fcinfo)?;
+        let mut copy = [CR3ShmNote {
+            name: [0u8; SIFT_DSM_NAME_LEN],
+            reason: [0u8; NOTE_REASON_LEN],
+        }; NOTES_MAX];
+        let ncopy =
+            (sift_r3_shm_notes_copy(copy.as_mut_ptr())).clamp(0, NOTES_MAX as c_int) as usize;
+        let mut listed = [false; NOTES_MAX];
+        let mut table = [0u8; SIFT_DSM_NAME_LEN];
+        let mut size = 0u64;
+        let mut i = 0;
+        while crate::host::sys::sift_dsm_list(i, table.as_mut_ptr().cast(), &mut size) {
+            i += 1;
+            let tbytes = cbytes_of(&table);
+            if tbytes.is_empty() || tbytes == b"sift_shm_notes_1" {
+                continue;
             }
-        }
-        // SAFETY: emits DSM row to tuplestore.
-        unsafe {
+            let dname = display_name(tbytes);
+            let mut reason: *const c_char = ptr::null();
+            for j in 0..ncopy {
+                if cbytes_of(&copy[j].name) == tbytes {
+                    reason = copy[j].reason.as_ptr().cast();
+                    listed[j] = true;
+                }
+            }
+
             sift_pg_base::host_result!(sift_r3_shm_put_row(
                 fcinfo,
                 dname.as_ptr().cast(),
@@ -227,16 +218,14 @@ pub unsafe fn sift_rs_shared_memory(
                 size,
                 true,
                 reason
-            ))
-        }?;
-    }
-    for j in 0..ncopy {
-        if listed[j] {
-            continue;
+            ))?;
         }
-        let dname = display_name(cbytes_of(&copy[j].name));
-        // SAFETY: emits unshared-note row to tuplestore.
-        unsafe {
+        for j in 0..ncopy {
+            if listed[j] {
+                continue;
+            }
+            let dname = display_name(cbytes_of(&copy[j].name));
+
             host_result!(sift_r3_shm_put_row(
                 fcinfo,
                 dname.as_ptr().cast(),
@@ -244,10 +233,10 @@ pub unsafe fn sift_rs_shared_memory(
                 0,
                 false,
                 copy[j].reason.as_ptr().cast()
-            ))
-        }?;
+            ))?;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 // =========================================================================
@@ -284,86 +273,74 @@ pub unsafe fn sift_rs_col_projection_index_sql(
     out_sql: *mut *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: resolves and qualifies `source_oid` under `SIFT_HOST_TRY`.
-        let qname = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_r3_proj_source_qualname(source_oid, output, eb)
-        })?;
-        // SAFETY: `qname` is a palloc'd NUL-terminated string.
-        let qname_s = unsafe { CStr::from_ptr(qname).to_string_lossy().into_owned() };
-        // SAFETY: frees `qname`.
-        unsafe { sift_host_free(qname) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let mut eb = SiftErrBuf::zeroed();
+            let qname = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                sift_r3_proj_source_qualname(source_oid, output, eb)
+            })?;
+            let qname_s = CStr::from_ptr(qname).to_string_lossy().into_owned();
+            sift_host_free(qname);
 
-        // SAFETY: quotes `index_name` via PG `quote_identifier`.
-        let qidx = sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
-            sift_r3_proj_quote_ident(index_name, output, eb)
-        })?;
-        // SAFETY: `qidx` is a NUL-terminated C string.
-        let qidx_s = unsafe { CStr::from_ptr(qidx).to_string_lossy().into_owned() };
+            let qidx = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+                sift_r3_proj_quote_ident(index_name, output, eb)
+            })?;
+            let qidx_s = CStr::from_ptr(qidx).to_string_lossy().into_owned();
 
-        let mut sql = String::with_capacity(128);
-        sql.push_str("CREATE INDEX ");
-        if concurrently {
-            sql.push_str("CONCURRENTLY ");
-        }
-        sql.push_str(&qidx_s);
-        sql.push_str(" ON ");
-        sql.push_str(&qname_s);
-        sql.push_str(" USING sift_col (");
+            let mut sql = String::with_capacity(128);
+            sql.push_str("CREATE INDEX ");
+            if concurrently {
+                sql.push_str("CONCURRENTLY ");
+            }
+            sql.push_str(&qidx_s);
+            sql.push_str(" ON ");
+            sql.push_str(&qname_s);
+            sql.push_str(" USING sift_col (");
 
-        for (i, &lp) in unsafe { sift_pg_base::guard::opt_slice(leaves, nleaves.max(0) as usize) }
-            .iter()
-            .enumerate()
-        {
-            let leaf = if lp.is_null() {
-                ""
-            } else {
-                // SAFETY: `lp` is a NUL-terminated C string.
-                unsafe { CStr::from_ptr(lp) }.to_str().unwrap_or("")
-            };
-            let probe = format!("CREATE INDEX ON t USING sift_col ({leaf})\0");
-            // SAFETY: validates single index element via PG `raw_parser`.
-            unsafe {
+            for (i, &lp) in sift_pg_base::guard::opt_slice(leaves, nleaves.max(0) as usize)
+                .iter()
+                .enumerate()
+            {
+                let leaf = if lp.is_null() {
+                    ""
+                } else {
+                    CStr::from_ptr(lp).to_str().unwrap_or("")
+                };
+                let probe = format!("CREATE INDEX ON t USING sift_col ({leaf})\0");
+
                 sift_pg_base::host_result!(sift_r3_proj_validate_stmt(
                     probe.as_ptr().cast(),
                     1,
                     false,
                     false
-                ))
-            }?;
-            if i > 0 {
-                sql.push_str(", ");
+                ))?;
+                if i > 0 {
+                    sql.push_str(", ");
+                }
+                sql.push_str(leaf);
             }
-            sql.push_str(leaf);
-        }
-        sql.push(')');
-        if !options.is_null() {
-            // SAFETY: `options` is a NUL-terminated C string.
-            let opt_s = unsafe { CStr::from_ptr(options) }.to_string_lossy();
-            sql.push_str(" WITH (");
-            sql.push_str(&opt_s);
             sql.push(')');
-        }
-        if !filter.is_null() {
-            // SAFETY: `filter` is a NUL-terminated C string.
-            let flt_s = unsafe { CStr::from_ptr(filter) }.to_string_lossy();
-            sql.push_str(" WHERE ");
-            sql.push_str(&flt_s);
-        }
-        sql.push('\0');
-        // SAFETY: validates complete statement via PG `raw_parser`.
-        unsafe {
+            if !options.is_null() {
+                let opt_s = CStr::from_ptr(options).to_string_lossy();
+                sql.push_str(" WITH (");
+                sql.push_str(&opt_s);
+                sql.push(')');
+            }
+            if !filter.is_null() {
+                let flt_s = CStr::from_ptr(filter).to_string_lossy();
+                sql.push_str(" WHERE ");
+                sql.push_str(&flt_s);
+            }
+            sql.push('\0');
+
             host_result!(sift_r3_proj_validate_stmt(
                 sql.as_ptr().cast(),
                 nleaves,
                 !options.is_null(),
                 !filter.is_null()
-            ))
-        }?;
-        // SAFETY: allocates NUL-terminated SQL copy in `CurrentMemoryContext`.
-        let dst = unsafe {
-            crate::c_host::sift_host_alloc(
+            ))?;
+            let dst = crate::c_host::sift_host_alloc(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 sql.len(),
@@ -371,23 +348,21 @@ pub unsafe fn sift_rs_col_projection_index_sql(
                 false,
                 &mut eb,
             )
-        }
-        .cast::<c_char>();
-        if dst.is_null() {
-            return Err(SiftError::from_err_buf(
-                SiftStatus::from_u32(eb.status),
-                &eb,
-            ));
-        }
-        // SAFETY: `dst` has `sql.len()` writable bytes.
-        unsafe {
+            .cast::<c_char>();
+            if dst.is_null() {
+                return Err(SiftError::from_err_buf(
+                    SiftStatus::from_u32(eb.status),
+                    &eb,
+                ));
+            }
+
             ptr::copy_nonoverlapping(sql.as_ptr().cast(), dst, sql.len());
             *out_sql = dst;
-        }
-        Ok(())
-    };
-    // SAFETY: caller upholds `err` contract.
-    unsafe { crate::guard::run_ffi(err, _f) }
+
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 // =========================================================================
@@ -464,43 +439,38 @@ pub unsafe fn sift_rs_ixscan_rescan(
 }
 
 unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, SiftError> {
-    // SAFETY: `s` is initialized.
-    if !unsafe { (*s).ios } {
-        // SAFETY: calls `index_getnext_slot`.
-        let slot = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_r3_ixscan_next_non_ios(s, output, eb)
-        })?;
-        return Ok(slot.cast());
-    }
-    loop {
-        let mut has_tid = false;
-        // SAFETY: calls `index_getnext_tid`.
-        let blk = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
-            sift_r3_ixscan_next_tid(s, &mut has_tid, output, eb)
-        })?;
-        if !has_tid {
-            return Ok(ptr::null_mut());
-        }
-        // SAFETY: checks PG interrupts under `SIFT_HOST_TRY`.
-        sift_pg_base::pg::check_interrupts()?;
-        // SAFETY: checks `VM_ALL_VISIBLE`.
-        let vis = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-            sift_r3_ixscan_vm_all_visible(s, blk, output, eb)
-        })?;
-        if vis {
-            // SAFETY: takes predicate lock and populates virtual index slot.
-            let slot = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                sift_r3_ixscan_index_row(s, blk, output, eb)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !(*s).ios {
+            let slot = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                sift_r3_ixscan_next_non_ios(s, output, eb)
             })?;
             return Ok(slot.cast());
         }
-        // SAFETY: fetches visible heap tuple via `index_fetch_heap`.
-        let found = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-            sift_r3_ixscan_fetch_heap(s, output, eb)
-        })?;
-        if found {
-            // SAFETY: `s.slot` holds the fetched heap tuple.
-            return Ok(unsafe { (*s).slot.cast() });
+        loop {
+            let mut has_tid = false;
+            let blk = sift_pg_base::guard::host_out(0u32, |output, eb| {
+                sift_r3_ixscan_next_tid(s, &mut has_tid, output, eb)
+            })?;
+            if !has_tid {
+                return Ok(ptr::null_mut());
+            }
+            sift_pg_base::pg::check_interrupts()?;
+            let vis = sift_pg_base::guard::host_out(false, |output, eb| {
+                sift_r3_ixscan_vm_all_visible(s, blk, output, eb)
+            })?;
+            if vis {
+                let slot = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                    sift_r3_ixscan_index_row(s, blk, output, eb)
+                })?;
+                return Ok(slot.cast());
+            }
+            let found = sift_pg_base::guard::host_out(false, |output, eb| {
+                sift_r3_ixscan_fetch_heap(s, output, eb)
+            })?;
+            if found {
+                return Ok((*s).slot.cast());
+            }
         }
     }
 }
@@ -528,15 +498,14 @@ pub unsafe fn sift_rs_ixscan_next(
     nb: *mut bool,
     found_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `s` is initialized.
-    let slot = unsafe { ixscan_next_slot_impl(s)? };
-    if slot.is_null() {
-        // SAFETY: `found_out` is writable.
-        unsafe { *found_out = false };
-        return Ok(());
-    }
-    // SAFETY: extracts `att[0]` and `att[1]` from `slot`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let slot = ixscan_next_slot_impl(s)?;
+        if slot.is_null() {
+            *found_out = false;
+            return Ok(());
+        }
+
         sift_pg_base::host_result!(sift_r3_ixscan_slot_pair(
             slot.cast(),
             (*s).att[0],
@@ -545,11 +514,10 @@ pub unsafe fn sift_rs_ixscan_next(
             na,
             b,
             nb
-        ))
-    }?;
-    // SAFETY: `found_out` is writable.
-    unsafe { *found_out = true };
-    Ok(())
+        ))?;
+        *found_out = true;
+        Ok(())
+    }
 }
 
 /// # Safety

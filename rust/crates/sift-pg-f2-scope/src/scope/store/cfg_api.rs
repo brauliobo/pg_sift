@@ -26,9 +26,7 @@ pub(crate) unsafe fn sift_f2s_cfg(
     sc: *mut c_void,
 ) {
     // SAFETY: invokes `sift_rs_f2b_cfg` under `pg_rs_call`.
-    unsafe {
-        crate::pg_status(rel, |eb| sift_rs_f2b_cfg(rel, store, ord, sc.cast(), eb));
-    }
+    unsafe { crate::pg_status(rel, |eb| sift_rs_f2b_cfg(rel, store, ord, sc.cast(), eb)) };
 }
 
 /// Direct C-ABI entrypoint `sift_scope_validate_dims`.

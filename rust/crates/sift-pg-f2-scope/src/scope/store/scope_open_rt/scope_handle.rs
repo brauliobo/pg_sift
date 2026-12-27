@@ -119,23 +119,24 @@ pub unsafe fn sift_f2_scope_layout_storage(
     ord: i32,
     out_ptr: *mut CScopeLayoutFull,
 ) -> bool {
-    let storage = unsafe { &*storage_ptr };
-    let (rel, owner) = (storage.base, storage.summaries);
-    let store_ptr = unsafe { open_store(rel.cast()) };
-    let store = unsafe { &*store_ptr };
-    if owner == rel && !unsafe { sift_f2s_supported(rel, store_ptr.cast(), ord) } {
-        return false;
-    }
-    let mut sc: CScopeCfgFull = unsafe { core::mem::zeroed() };
-    unsafe { sift_f2s_storage_cfg(storage_ptr, store_ptr, ord, &mut sc) };
-    let base_nmeas = sc.shape.nmeas;
-    let mut cached_maps: CScopeMapMeasures = unsafe { core::mem::zeroed() };
-    let mut dims_layout: CScopeLayoutFull = unsafe { core::mem::zeroed() };
-    let mut base_bins: SiftScopeBaseBinsC = unsafe { core::mem::zeroed() };
-    let (mut has_base_bins, mut summary_gen, mut topk, mut rings) =
-        (false, 0u64, 0i32, ptr::null_mut::<c_void>());
-    let mut have_meta = if owner != rel {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let storage = &*storage_ptr;
+        let (rel, owner) = (storage.base, storage.summaries);
+        let store_ptr = open_store(rel.cast());
+        let store = &*store_ptr;
+        if owner == rel && !sift_f2s_supported(rel, store_ptr.cast(), ord) {
+            return false;
+        }
+        let mut sc: CScopeCfgFull = core::mem::zeroed();
+        sift_f2s_storage_cfg(storage_ptr, store_ptr, ord, &mut sc);
+        let base_nmeas = sc.shape.nmeas;
+        let mut cached_maps: CScopeMapMeasures = core::mem::zeroed();
+        let mut dims_layout: CScopeLayoutFull = core::mem::zeroed();
+        let mut base_bins: SiftScopeBaseBinsC = core::mem::zeroed();
+        let (mut has_base_bins, mut summary_gen, mut topk, mut rings) =
+            (false, 0u64, 0i32, ptr::null_mut::<c_void>());
+        let mut have_meta = if owner != rel {
             sift_scope_plan_synopsis_fill_layout(
                 rel.cast(),
                 owner,
@@ -148,13 +149,12 @@ pub unsafe fn sift_f2_scope_layout_storage(
                 &mut topk,
                 &mut rings,
             )
-        }
-    } else {
-        false
-    };
-    if !have_meta {
-        let (mut plan, mut owner_plan) = (ptr::null::<c_void>(), ptr::null::<c_void>());
-        unsafe {
+        } else {
+            false
+        };
+        if !have_meta {
+            let (mut plan, mut owner_plan) = (ptr::null::<c_void>(), ptr::null::<c_void>());
+
             pg_rs_call(rel.cast(), |eb| {
                 sift_pg_w4_plan_cache_get(rel.cast(), &mut plan, eb)
             });
@@ -165,13 +165,12 @@ pub unsafe fn sift_f2_scope_layout_storage(
                     sift_pg_w4_plan_cache_get(owner.cast(), &mut owner_plan, eb)
                 });
             }
-        }
-        let sref = unsafe { sift_scope_storage_ref(storage_ptr, plan, ord) };
-        if !sref.is_null() {
-            let mut schema_hash = 0u32;
-            let meta_gen = unsafe { (*sref).meta_gen };
-            if unsafe {
-                sift_plan_scope_map_get(
+
+            let sref = sift_scope_storage_ref(storage_ptr, plan, ord);
+            if !sref.is_null() {
+                let mut schema_hash = 0u32;
+                let meta_gen = (*sref).meta_gen;
+                if sift_plan_scope_map_get(
                     owner_plan,
                     ord,
                     meta_gen,
@@ -180,38 +179,34 @@ pub unsafe fn sift_f2_scope_layout_storage(
                     &mut dims_layout,
                     &mut has_base_bins,
                     &mut base_bins,
-                )
-            } {
-                have_meta = true;
-                if !unsafe { sift_pg_store_is_table(store_ptr.cast()) }
-                    || schema_hash == unsafe { (*store.schema).hash }
-                {
-                    if unsafe { sift_f2s_maps_possible(store_ptr.cast(), (&raw const sc).cast()) } {
-                        let _ = unsafe {
-                            sift_f2s_bind_maps(
+                ) {
+                    have_meta = true;
+                    if !sift_pg_store_is_table(store_ptr.cast())
+                        || schema_hash == (*store.schema).hash
+                    {
+                        if sift_f2s_maps_possible(store_ptr.cast(), (&raw const sc).cast()) {
+                            let _ = sift_f2s_bind_maps(
                                 (&raw mut sc).cast(),
                                 store_ptr.cast(),
                                 (&raw const cached_maps).cast(),
-                            )
-                        };
-                    }
-                    if owner != rel {
-                        summary_gen = meta_gen;
-                        topk = sc.topk;
-                        rings = dims_layout.ring_cols;
+                            );
+                        }
+                        if owner != rel {
+                            summary_gen = meta_gen;
+                            topk = sc.topk;
+                            rings = dims_layout.ring_cols;
+                        }
+                    } else {
+                        dims_layout.has_entity_month = false;
+                        dims_layout.has_em_day_masks = false;
+                        dims_layout.has_dsets = false;
+                        dims_layout.ndims = 0;
+                        dims_layout.nrollups = 0;
+                        dims_layout.nlist_cubes = 0;
+                        has_base_bins = false;
+                        base_bins = core::mem::zeroed();
                     }
                 } else {
-                    dims_layout.has_entity_month = false;
-                    dims_layout.has_em_day_masks = false;
-                    dims_layout.has_dsets = false;
-                    dims_layout.ndims = 0;
-                    dims_layout.nrollups = 0;
-                    dims_layout.nlist_cubes = 0;
-                    has_base_bins = false;
-                    base_bins = unsafe { core::mem::zeroed() };
-                }
-            } else {
-                unsafe {
                     pg_rs_call(owner.cast(), |eb| {
                         crate::try_status!(sift_pg_w4_horizon_begin(owner.cast(), eb));
                         let st = (|| -> SiftStatus {
@@ -325,12 +320,10 @@ pub unsafe fn sift_f2_scope_layout_storage(
                 }
             }
         }
-    }
-    if owner != rel && !have_meta {
-        return false;
-    }
-    if have_meta {
-        unsafe {
+        if owner != rel && !have_meta {
+            return false;
+        }
+        if have_meta {
             sift_rs_f2b_layout_apply_base_bins(
                 u32::from(base_nmeas),
                 has_base_bins,
@@ -340,71 +333,71 @@ pub unsafe fn sift_f2_scope_layout_storage(
                 sc.bin_cut.as_mut_ptr(),
             );
         }
-    }
-    let cols = unsafe { (*store.schema).cols };
-    unsafe { ptr::write_bytes(out_ptr, 0, 1) };
-    let out = unsafe { &mut *out_ptr };
-    out.summary_gen = summary_gen;
-    out.ring_cols = rings;
-    out.topk = topk;
-    out.member_col = i32::from(unsafe { (*cols.add(sc.member_leaf as usize)).attno });
-    out.time_col = if sc.time_leaf >= 0 {
-        i32::from(unsafe { (*cols.add(sc.time_leaf as usize)).attno })
-    } else {
-        0
-    };
-    out.has_entity_month = dims_layout.has_entity_month;
-    out.has_em_day_masks = dims_layout.has_em_day_masks;
-    out.has_dsets = dims_layout.has_dsets;
-    out.nmeas = i32::from(sc.shape.nmeas);
-    out.float_meas = CSiftMeasMask {
-        w: sc.shape.float_meas.w,
-    };
-    out.ndims = dims_layout.ndims;
-    out.nrollups = dims_layout.nrollups;
-    out.nlist_cubes = dims_layout.nlist_cubes;
-    out.dims = dims_layout.dims;
-    out.rollups = dims_layout.rollups;
-    out.list_cubes = dims_layout.list_cubes;
-    let bin_mask = CSiftMeasMask {
-        w: sc.shape.bin_meas.w,
-    };
-    for m in 0..usize::from(sc.shape.nmeas).min(SIFT_SCOPE_MEAS_CAP) {
-        let lf = sc.meas_leaf[m];
-        let cd = unsafe { &*cols.add(lf as usize) };
-        out.meas_col[m] = i32::from(cd.attno);
-        out.meas_path[m] = if sc.path_meas.test(m as u32) {
-            lf + 1
+        let cols = (*store.schema).cols;
+        ptr::write_bytes(out_ptr, 0, 1);
+        let out = &mut *out_ptr;
+        out.summary_gen = summary_gen;
+        out.ring_cols = rings;
+        out.topk = topk;
+        out.member_col = i32::from((*cols.add(sc.member_leaf as usize)).attno);
+        out.time_col = if sc.time_leaf >= 0 {
+            i32::from((*cols.add(sc.time_leaf as usize)).attno)
         } else {
             0
         };
-        out.meas_scale[m] = cd.scale as i8;
-        if bin_mask.test(m as u32) {
-            out.bin_meas.set(m as u32);
-            out.bin_cut[m] = sc.bin_cut[m];
+        out.has_entity_month = dims_layout.has_entity_month;
+        out.has_em_day_masks = dims_layout.has_em_day_masks;
+        out.has_dsets = dims_layout.has_dsets;
+        out.nmeas = i32::from(sc.shape.nmeas);
+        out.float_meas = CSiftMeasMask {
+            w: sc.shape.float_meas.w,
+        };
+        out.ndims = dims_layout.ndims;
+        out.nrollups = dims_layout.nrollups;
+        out.nlist_cubes = dims_layout.nlist_cubes;
+        out.dims = dims_layout.dims;
+        out.rollups = dims_layout.rollups;
+        out.list_cubes = dims_layout.list_cubes;
+        let bin_mask = CSiftMeasMask {
+            w: sc.shape.bin_meas.w,
+        };
+        for m in 0..usize::from(sc.shape.nmeas).min(SIFT_SCOPE_MEAS_CAP) {
+            let lf = sc.meas_leaf[m];
+            let cd = &*cols.add(lf as usize);
+            out.meas_col[m] = i32::from(cd.attno);
+            out.meas_path[m] = if sc.path_meas.test(m as u32) {
+                lf + 1
+            } else {
+                0
+            };
+            out.meas_scale[m] = cd.scale as i8;
+            if bin_mask.test(m as u32) {
+                out.bin_meas.set(m as u32);
+                out.bin_cut[m] = sc.bin_cut[m];
+            }
         }
-    }
-    if !sc.map_meas.is_null() {
-        let mm = unsafe { &*sc.map_meas };
-        for i in 0..usize::from(mm.n).min(SIFT_SCOPE_MEAS_CAP) {
-            let m = &mm.entry[i];
-            let sl = usize::from(m.slot);
-            if m.key[0] == 0 {
-                out.meas_col[sl] = 0;
-                continue;
-            }
-            out.meas_path[sl] = i32::from(m.val_leaf) + 1;
-            out.meas_key[sl] = m.key;
-            if m.has_bins != 0 {
-                out.bin_meas.set(u32::from(m.slot));
-                out.bin_cut[sl] = m.bin_cut;
-            }
-            if m.complete != 0 {
-                out.complete_map_meas.set(u32::from(m.slot));
+        if !sc.map_meas.is_null() {
+            let mm = &*sc.map_meas;
+            for i in 0..usize::from(mm.n).min(SIFT_SCOPE_MEAS_CAP) {
+                let m = &mm.entry[i];
+                let sl = usize::from(m.slot);
+                if m.key[0] == 0 {
+                    out.meas_col[sl] = 0;
+                    continue;
+                }
+                out.meas_path[sl] = i32::from(m.val_leaf) + 1;
+                out.meas_key[sl] = m.key;
+                if m.has_bins != 0 {
+                    out.bin_meas.set(u32::from(m.slot));
+                    out.bin_cut[sl] = m.bin_cut;
+                }
+                if m.complete != 0 {
+                    out.complete_map_meas.set(u32::from(m.slot));
+                }
             }
         }
+        true
     }
-    true
 }
 
 /// Replaces `sift_f2_scope_layout` (`src/col/f2/scope/scope.c`).
@@ -469,27 +462,26 @@ pub unsafe extern "C" fn sift_f2_scope_open_plan(
     complete_maps: bool,
     dim_bins: bool,
 ) -> *mut CScopeHandle {
-    let mut summary = rel;
-    if summary_oid != INVALID_OID {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut summary = rel;
+        if summary_oid != INVALID_OID {
             pg_rs_call(rel, |eb| {
                 sift_pg_w4_try_index_open(summary_oid, &mut summary, eb)
-            })
+            });
+        }
+        if summary.is_null() {
+            sift_pg_w4_xs_fallback(c"summary index is missing".as_ptr());
+            return ptr::null_mut();
+        }
+        let st = CSiftScopeStorage {
+            base: rel.cast(),
+            summaries: summary.cast(),
+            summary_gen,
+            build: core::ptr::null_mut(),
+            publication_cost: 0,
         };
-    }
-    if summary.is_null() {
-        unsafe { sift_pg_w4_xs_fallback(c"summary index is missing".as_ptr()) };
-        return ptr::null_mut();
-    }
-    let st = CSiftScopeStorage {
-        base: rel.cast(),
-        summaries: summary.cast(),
-        summary_gen,
-        build: core::ptr::null_mut(),
-        publication_cost: 0,
-    };
-    let sc = unsafe {
-        sift_f2_scope_open_storage(
+        let sc = sift_f2_scope_open_storage(
             &st,
             ord,
             snap,
@@ -504,10 +496,10 @@ pub unsafe extern "C" fn sift_f2_scope_open_plan(
             distinct,
             complete_maps,
             dim_bins,
-        )
-    };
-    if summary != rel && sc.is_null() {
-        unsafe { sift_pg_w4_index_close_nolock(summary) };
+        );
+        if summary != rel && sc.is_null() {
+            sift_pg_w4_index_close_nolock(summary);
+        }
+        sc
     }
-    sc
 }

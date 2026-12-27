@@ -70,7 +70,7 @@ fn shard_idx(dh: u64, hi: u64, lo: u64, idx: u32) -> usize {
     (sh as usize) % FC_SHARDS
 }
 
-unsafe fn run_shard_locked<F>(v: &CFcShmView, si: usize, f: F)
+fn run_shard_locked<F>(v: &CFcShmView, si: usize, f: F)
 where
     F: FnOnce(&CFcShmView, usize, *mut u64) -> Result<(), sift_host::SiftError>,
 {
@@ -147,7 +147,7 @@ pub(crate) fn sift_fc_directory_ready(hash: u64, publish: bool) -> bool {
 ///
 /// # Safety
 /// `last_seg_id` may be null or writable.
-pub(crate) unsafe fn sift_fc_recover_begin(hash: u64, last_seg_id: &mut u32) -> bool {
+pub(crate) fn sift_fc_recover_begin(hash: u64, last_seg_id: &mut u32) -> bool {
     let mut claimed = false;
     let mut last = 0u32;
     // SAFETY: acquires exclusive dir lock.
@@ -262,7 +262,7 @@ pub(crate) fn sift_fc_dir_next_seg_id(hash: u64) -> u32 {
     seg
 }
 
-unsafe fn run_key_shard_bool<F>(dh: u64, hi: u64, lo: u64, idx: u32, default: bool, f: F) -> bool
+fn run_key_shard_bool<F>(dh: u64, hi: u64, lo: u64, idx: u32, default: bool, f: F) -> bool
 where
     F: FnOnce(&CFcShmView, usize, *mut bool, *mut u64) -> Result<(), sift_host::SiftError>,
 {
@@ -271,8 +271,7 @@ where
     };
     let si = shard_idx(dh, hi, lo, idx);
     let mut out = default;
-    // SAFETY: locks shard `si` exclusively around `f`.
-    unsafe { run_shard_locked(&v, si, |v, si, delta| f(v, si, &mut out, delta)) };
+    run_shard_locked(&v, si, |v, si, delta| f(v, si, &mut out, delta));
     out
 }
 
@@ -309,7 +308,7 @@ pub(crate) unsafe extern "C" fn sift_fc_shm_pin_loc(
 ///
 /// # Safety
 /// `unlink_out` may be null or writable.
-pub(crate) unsafe fn sift_fc_shm_unpin(
+pub(crate) fn sift_fc_shm_unpin(
     dh: u64,
     hi: u64,
     lo: u64,
@@ -453,7 +452,5 @@ pub(crate) fn sift_fc_shm_remove_seg(dh: u64, seg_id: u32) {
 /// `dir` must be a valid NUL-terminated string.
 pub(crate) unsafe fn sift_fc_sweep_dead_tmp_files(dir: *const c_char) {
     // SAFETY: delegates to `sift_rs_fc_sweep_dead_tmp` via `pg_result`.
-    unsafe {
-        pg_result(ptr::null_mut(), || sift_rs_fc_sweep_dead_tmp(dir));
-    }
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_fc_sweep_dead_tmp(dir)) };
 }

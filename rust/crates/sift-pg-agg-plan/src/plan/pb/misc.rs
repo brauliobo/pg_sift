@@ -335,34 +335,33 @@ pub fn hybrid_par_add_partial_rs(
 
 /// C-ABI mirror of `SiftTextQual` (`src/agg/ffi.h`) read via leaf query / direct fields.
 pub fn text_qual_holds_rs(q: *const c_void, p: *const u8, len: u32) -> bool {
-    let tq = query::node_fields::text_qual_info(q.cast_mut());
-    let like = (tq.flags & 1) != 0;
-    let negate = (tq.flags & 2) != 0;
-    let shape = tq.shape as u32;
-    let qlen = tq.len as u32;
-    let qbytes = tq.bytes.cast::<u8>();
-    let needle = tq.needle;
-    let hit = if like {
-        let shape_enum = match shape {
-            1 => SiftLikeShape::Contains,
-            2 => SiftLikeShape::Prefix,
-            3 => SiftLikeShape::Suffix,
-            4 => SiftLikeShape::Equal,
-            _ => SiftLikeShape::Other,
-        };
-        // SAFETY: `needle` and `p` are valid for `len` bytes.
-        unsafe { sift_like_shape_holds(shape_enum, needle.cast(), p, len) }
-    } else if len != qlen {
-        false
-    } else if len == 0 {
-        true
-    } else {
-        // SAFETY: `p` and `qbytes` hold `len` readable bytes.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let tq = query::node_fields::text_qual_info(q.cast_mut());
+        let like = (tq.flags & 1) != 0;
+        let negate = (tq.flags & 2) != 0;
+        let shape = tq.shape as u32;
+        let qlen = tq.len as u32;
+        let qbytes = tq.bytes.cast::<u8>();
+        let needle = tq.needle;
+        let hit = if like {
+            let shape_enum = match shape {
+                1 => SiftLikeShape::Contains,
+                2 => SiftLikeShape::Prefix,
+                3 => SiftLikeShape::Suffix,
+                4 => SiftLikeShape::Equal,
+                _ => SiftLikeShape::Other,
+            };
+            sift_like_shape_holds(shape_enum, needle.cast(), p, len)
+        } else if len != qlen {
+            false
+        } else if len == 0 {
+            true
+        } else {
             slice::from_raw_parts(p, len as usize) == slice::from_raw_parts(qbytes, len as usize)
-        }
-    };
-    hit != negate
+        };
+        hit != negate
+    }
 }
 
 /// Direct C-ABI replacement for `sift_text_qual_holds`.

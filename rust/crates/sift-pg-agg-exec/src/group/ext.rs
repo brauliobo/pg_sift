@@ -91,54 +91,52 @@ pub unsafe extern "C" fn group_sum_f64_batch(
     mask: *const u64,
     n: u16,
 ) -> bool {
-    // SAFETY: `acc` is valid.
-    let a = unsafe { &mut *acc };
-    if fsum_has_nan(a) {
-        return false;
-    }
-    let mut bin = -1i32;
-    let mut saw_pzero = 0u8;
-    let n_u = usize::from(n);
-    let words = n_u.div_ceil(64);
-    for w in 0..words {
-        // SAFETY: `mask` covers `words`.
-        let mut bits = unsafe { *mask.add(w) };
-        if w + 1 == words && (n_u & 63) != 0 {
-            bits &= (1u64 << (n_u & 63)) - 1;
-        }
-        while bits != 0 {
-            let r = (w << 6) + bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            // SAFETY: `v` covers `r`.
-            let b = unsafe { *v.add(r) }.to_bits();
-            if (b << 1) == 0 {
-                if b == 0 {
-                    saw_pzero = 1;
-                }
-                continue;
-            }
-            if !fsum_fast_bin_ok(b, &mut bin) {
-                return false;
-            }
-        }
-    }
-    if saw_pzero != 0 {
-        a.n |= (SIFT_AGG_FSUM_POS_ZERO << SIFT_AGG_FSUM_FLAG_SHIFT) as i64;
-    }
-    if bin >= 0 {
-        // SAFETY: invokes `sum_f64_fast` from `sift_aggk` with valid arrays.
-        let sum = unsafe { (crate::common::aggk().sum_f64_fast)(v, mask, n, 0.0) };
-        if !sum.is_finite() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let a = &mut *acc;
+        if fsum_has_nan(a) {
             return false;
         }
-        // SAFETY: deposits bin sum without bumping row count (caller counts rows).
-        unsafe { gid_fsum_deposit(a, sum, bin, 0, 0) };
+        let mut bin = -1i32;
+        let mut saw_pzero = 0u8;
+        let n_u = usize::from(n);
+        let words = n_u.div_ceil(64);
+        for w in 0..words {
+            let mut bits = *mask.add(w);
+            if w + 1 == words && (n_u & 63) != 0 {
+                bits &= (1u64 << (n_u & 63)) - 1;
+            }
+            while bits != 0 {
+                let r = (w << 6) + bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let b = (*v.add(r)).to_bits();
+                if (b << 1) == 0 {
+                    if b == 0 {
+                        saw_pzero = 1;
+                    }
+                    continue;
+                }
+                if !fsum_fast_bin_ok(b, &mut bin) {
+                    return false;
+                }
+            }
+        }
+        if saw_pzero != 0 {
+            a.n |= (SIFT_AGG_FSUM_POS_ZERO << SIFT_AGG_FSUM_FLAG_SHIFT) as i64;
+        }
+        if bin >= 0 {
+            let sum = (crate::common::aggk().sum_f64_fast)(v, mask, n, 0.0);
+            if !sum.is_finite() {
+                return false;
+            }
+            gid_fsum_deposit(a, sum, bin, 0, 0);
+        }
+        true
     }
-    true
 }
 
 #[inline]
-unsafe fn mom_add(acc: &mut CAggAcc, x: f64, fused: bool) {
+fn mom_add(acc: &mut CAggAcc, x: f64, fused: bool) {
     let n0 = acc.n as f64;
     let n = n0 + 1.0;
     let cur_sx = f64::from_bits(acc.v0);
@@ -229,18 +227,17 @@ fn merge_rows(d: &mut CAggAcc, s: &CAggAcc) {
 
 #[inline]
 unsafe fn varlena_bytes(p: *const u8) -> (*const u8, usize) {
-    // SAFETY: `p` points to a packed PG `text` varlena.
-    let b0 = unsafe { *p };
-    if (b0 & 1) != 0 {
-        let sz = usize::from(b0 >> 1);
-        // SAFETY: skips 1-byte header.
-        (unsafe { p.add(1) }, sz.saturating_sub(1))
-    } else {
-        // SAFETY: reads 4-byte header.
-        let h = u32::from_ne_bytes(unsafe { *(p.cast::<[u8; 4]>()) });
-        let sz = (h >> 2) as usize;
-        // SAFETY: skips 4-byte header.
-        (unsafe { p.add(4) }, sz.saturating_sub(4))
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let b0 = *p;
+        if (b0 & 1) != 0 {
+            let sz = usize::from(b0 >> 1);
+            (p.add(1), sz.saturating_sub(1))
+        } else {
+            let h = u32::from_ne_bytes(*(p.cast::<[u8; 4]>()));
+            let sz = (h >> 2) as usize;
+            (p.add(4), sz.saturating_sub(4))
+        }
     }
 }
 
@@ -261,40 +258,37 @@ unsafe fn tslot_set(
     p: *const u8,
     len: usize,
 ) -> Result<(), SiftError> {
-    let room = ((s.aux as u64) >> 8) as usize;
-    if len <= SIFT_TSLOT_INLINE_MAX {
-        if room > 0 {
-            // SAFETY: The old chunk has exactly room bytes in this arena.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let room = ((s.aux as u64) >> 8) as usize;
+        if len <= SIFT_TSLOT_INLINE_MAX {
+            if room > 0 {
                 resize_text(ar, s.v0 as usize as *mut c_void, room, 0)?;
             }
+            s.v0 = 0;
+            s.aux = SIFT_TSLOT_INLINE as i64;
+            if len > 0 {
+                ptr::copy_nonoverlapping(p, ptr::from_mut(&mut s.v0).cast::<u8>(), len);
+            }
+            s.v1 = len as i64;
+            return Ok(());
         }
-        s.v0 = 0;
-        s.aux = SIFT_TSLOT_INLINE as i64;
-        if len > 0 {
-            // SAFETY: copies `len <= 8` bytes inline into `s.v0`.
-            unsafe { ptr::copy_nonoverlapping(p, ptr::from_mut(&mut s.v0).cast::<u8>(), len) };
-        }
-        s.v1 = len as i64;
-        return Ok(());
-    }
-    let dst = if room >= len {
-        s.v0 as usize as *mut u8
-    } else {
-        let old = if room != 0 {
-            s.v0 as usize as *mut c_void
+        let dst = if room >= len {
+            s.v0 as usize as *mut u8
         } else {
-            ptr::null_mut()
+            let old = if room != 0 {
+                s.v0 as usize as *mut c_void
+            } else {
+                ptr::null_mut()
+            };
+            resize_text(ar, old, room, len)?.cast::<u8>()
         };
-        // SAFETY: A non-null old pointer belongs to this arena.
-        unsafe { resize_text(ar, old, room, len)?.cast::<u8>() }
-    };
-    s.v0 = dst as usize as u64;
-    s.aux = (room.max(len) as i64) << 8;
-    // SAFETY: `dst` has at least `len` writable bytes.
-    unsafe { ptr::copy_nonoverlapping(p, dst, len) };
-    s.v1 = len as i64;
-    Ok(())
+        s.v0 = dst as usize as u64;
+        s.aux = (room.max(len) as i64) << 8;
+        ptr::copy_nonoverlapping(p, dst, len);
+        s.v1 = len as i64;
+        Ok(())
+    }
 }
 
 unsafe fn tslot_offer(
@@ -304,31 +298,29 @@ unsafe fn tslot_offer(
     p: *const u8,
     len: usize,
 ) -> Result<(), SiftError> {
-    if s.n > 0 {
-        let (wp, wlen) = tslot_bytes(s);
-        // SAFETY: both slices are valid for their lengths.
-        // SAFETY: `wp` covers `wlen`.
-        let (a, b) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.n > 0 {
+            let (wp, wlen) = tslot_bytes(s);
+            let (a, b) = (
                 slice::from_raw_parts(p, len),
                 slice::from_raw_parts(wp, wlen),
-            )
-        };
-        let c = a.cmp(b);
-        let skip = if is_min {
-            c != core::cmp::Ordering::Less
-        } else {
-            c != core::cmp::Ordering::Greater
-        };
-        if skip {
-            s.n += 1;
-            return Ok(());
+            );
+            let c = a.cmp(b);
+            let skip = if is_min {
+                c != core::cmp::Ordering::Less
+            } else {
+                c != core::cmp::Ordering::Greater
+            };
+            if skip {
+                s.n += 1;
+                return Ok(());
+            }
         }
+        tslot_set(ar, s, p, len)?;
+        s.n += 1;
+        Ok(())
     }
-    // SAFETY: stores new winner into `s`.
-    unsafe { tslot_set(ar, s, p, len)? };
-    s.n += 1;
-    Ok(())
 }
 
 unsafe fn string_append(
@@ -339,52 +331,51 @@ unsafe fn string_append(
     len: usize,
     add_n: i64,
 ) -> Result<(), SiftError> {
-    let (sep_b, seplen) = if s.n == 0 || sep_ptr.is_null() {
-        (ptr::null(), 0usize)
-    } else {
-        // SAFETY: `sep_ptr` is a valid PG `text *`.
-        unsafe { varlena_bytes(sep_ptr) }
-    };
-    let oldlen = s.v1 as usize;
-    let need = oldlen + seplen + len;
-    let room = ((s.aux as u64) >> 8) as usize;
-    if need > PG_MAX_ALLOC_SIZE - (VARHDRSZ as usize) {
-        return Err(SiftError::limit("string_agg result is over 1 GB", ""));
-    }
-    if need > room.max(SIFT_TSLOT_INLINE_MAX) {
-        let grow = need.max((PG_MAX_ALLOC_SIZE - (VARHDRSZ as usize)).min(room.saturating_mul(2)));
-        let old = if room != 0 {
-            s.v0 as usize as *mut c_void
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sep_b, seplen) = if s.n == 0 || sep_ptr.is_null() {
+            (ptr::null(), 0usize)
         } else {
-            ptr::null_mut()
+            varlena_bytes(sep_ptr)
         };
-        // SAFETY: A non-null old pointer belongs to this arena.
-        let dst = unsafe { resize_text(ar, old, room, grow)?.cast::<u8>() };
-        if room == 0 && oldlen > 0 {
-            // SAFETY: copies inline bytes out of `s.v0`.
-            unsafe { ptr::copy_nonoverlapping(ptr::from_ref(&s.v0).cast::<u8>(), dst, oldlen) };
+        let oldlen = s.v1 as usize;
+        let need = oldlen + seplen + len;
+        let room = ((s.aux as u64) >> 8) as usize;
+        if need > PG_MAX_ALLOC_SIZE - (VARHDRSZ as usize) {
+            return Err(SiftError::limit("string_agg result is over 1 GB", ""));
         }
-        s.v0 = dst as usize as u64;
-        s.aux = (grow as i64) << 8;
-    } else if room == 0 {
-        s.aux = SIFT_TSLOT_INLINE as i64;
+        if need > room.max(SIFT_TSLOT_INLINE_MAX) {
+            let grow =
+                need.max((PG_MAX_ALLOC_SIZE - (VARHDRSZ as usize)).min(room.saturating_mul(2)));
+            let old = if room != 0 {
+                s.v0 as usize as *mut c_void
+            } else {
+                ptr::null_mut()
+            };
+            let dst = resize_text(ar, old, room, grow)?.cast::<u8>();
+            if room == 0 && oldlen > 0 {
+                ptr::copy_nonoverlapping(ptr::from_ref(&s.v0).cast::<u8>(), dst, oldlen);
+            }
+            s.v0 = dst as usize as u64;
+            s.aux = (grow as i64) << 8;
+        } else if room == 0 {
+            s.aux = SIFT_TSLOT_INLINE as i64;
+        }
+        let dst = if (s.aux & SIFT_TSLOT_INLINE as i64) != 0 {
+            ptr::from_mut(&mut s.v0).cast::<u8>()
+        } else {
+            s.v0 as usize as *mut u8
+        };
+        if seplen > 0 {
+            ptr::copy_nonoverlapping(sep_b, dst.add(oldlen), seplen);
+        }
+        if len > 0 {
+            ptr::copy_nonoverlapping(p, dst.add(oldlen + seplen), len);
+        }
+        s.v1 = need as i64;
+        s.n += add_n;
+        Ok(())
     }
-    let dst = if (s.aux & SIFT_TSLOT_INLINE as i64) != 0 {
-        ptr::from_mut(&mut s.v0).cast::<u8>()
-    } else {
-        s.v0 as usize as *mut u8
-    };
-    if seplen > 0 {
-        // SAFETY: `dst + oldlen` has `seplen` writable bytes.
-        unsafe { ptr::copy_nonoverlapping(sep_b, dst.add(oldlen), seplen) };
-    }
-    if len > 0 {
-        // SAFETY: `dst + oldlen + seplen` has `len` writable bytes.
-        unsafe { ptr::copy_nonoverlapping(p, dst.add(oldlen + seplen), len) };
-    }
-    s.v1 = need as i64;
-    s.n += add_n;
-    Ok(())
 }
 
 /// Folds one row into an extended aggregate accumulator (`sift_rs_group_ext_fold_row`).
@@ -414,68 +405,60 @@ pub unsafe fn sift_rs_group_ext_fold_row(
     }
 }
 
-unsafe fn fold_row(
+fn fold_row(
     ar: &mut CSiftTextArena,
     a: &CSiftAggCall,
     acc: &mut CAggAcc,
     v: &CSiftVec,
     r: u16,
 ) -> Result<(), SiftError> {
-    let kind = a.kind;
-    let ru = usize::from(r);
-    match kind {
-        SAGG_STDDEV_POP | SAGG_STDDEV_SAMP | SAGG_VAR_POP | SAGG_VAR_SAMP => {
-            // SAFETY: `v.data` holds `f64`s; `osa_accum_fused` is cached bool.
-            let x = unsafe { *v.data.cast::<f64>().add(ru) };
-            let fused = osa_accum_fused_val();
-            // SAFETY: updates moment accumulator.
-            unsafe { mom_add(acc, x, fused) };
-            Ok(())
-        }
-        SAGG_BOOL_OR | SAGG_BOOL_AND => {
-            // SAFETY: reads integer boolean at `ru`.
-            let x = u64::from(unsafe { vec_int_at(v, ru) } != 0);
-            let is_or = kind == SAGG_BOOL_OR;
-            acc.v0 = if acc.n == 0 {
-                x
-            } else if is_or {
-                acc.v0 | x
-            } else {
-                acc.v0 & x
-            };
-            acc.n += 1;
-            Ok(())
-        }
-        SAGG_COUNT_ROWS => {
-            // SAFETY: reads integer row key at `ru`.
-            count_row(acc, unsafe { vec_int_at(v, ru) });
-            Ok(())
-        }
-        _ => {
-            let (p, len) = if v.r#type == SVEC_DICT32 {
-                // SAFETY: `v.dict` and `v.data` are valid.
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let kind = a.kind;
+        let ru = usize::from(r);
+        match kind {
+            SAGG_STDDEV_POP | SAGG_STDDEV_SAMP | SAGG_VAR_POP | SAGG_VAR_SAMP => {
+                let x = *v.data.cast::<f64>().add(ru);
+                let fused = osa_accum_fused_val();
+                mom_add(acc, x, fused);
+                Ok(())
+            }
+            SAGG_BOOL_OR | SAGG_BOOL_AND => {
+                let x = u64::from(vec_int_at(v, ru) != 0);
+                let is_or = kind == SAGG_BOOL_OR;
+                acc.v0 = if acc.n == 0 {
+                    x
+                } else if is_or {
+                    acc.v0 | x
+                } else {
+                    acc.v0 & x
+                };
+                acc.n += 1;
+                Ok(())
+            }
+            SAGG_COUNT_ROWS => {
+                count_row(acc, vec_int_at(v, ru));
+                Ok(())
+            }
+            _ => {
+                let (p, len) = if v.r#type == SVEC_DICT32 {
                     let d = &*v.dict.cast::<CSiftGranuleDict>();
                     let code = *v.data.cast::<u32>().add(ru) as usize;
                     let off0 = *d.off.add(code) as usize;
                     let off1 = *d.off.add(code + 1) as usize;
                     (d.bytes.cast::<u8>().add(off0), off1 - off0)
-                }
-            } else {
-                // SAFETY: `v.data` holds `CSiftStrView`.
-                let sv = unsafe { &*v.data.cast::<CSiftStrView>().add(ru) };
-                // SAFETY: `sv.as_bytes()` is valid.
-                let b = unsafe { sv.as_bytes() };
-                (b.as_ptr(), b.len())
-            };
+                } else {
+                    let sv = &*v.data.cast::<CSiftStrView>().add(ru);
+                    let b = sv.as_bytes();
+                    (b.as_ptr(), b.len())
+                };
 
-            if kind == SAGG_STRING_AGG {
-                let sep = a.sep.cast::<u8>();
-                // SAFETY: appends string with separator.
-                unsafe { string_append(ar, acc, sep, p, len, 1) }
-            } else {
-                // SAFETY: offers candidate string to MIN/MAX slot.
-                unsafe { tslot_offer(ar, acc, kind == SAGG_MIN, p, len) }
+                if kind == SAGG_STRING_AGG {
+                    let sep = a.sep.cast::<u8>();
+                    string_append(ar, acc, sep, p, len, 1)
+                } else {
+                    tslot_offer(ar, acc, kind == SAGG_MIN, p, len)
+                }
             }
         }
     }
@@ -620,55 +603,52 @@ pub unsafe extern "C" fn sift_rs_group_ext_final(
     p_out: *mut *const c_char,
     len_out: *mut u32,
 ) -> c_int {
-    // SAFETY: `a_raw` is valid.
-    // SAFETY: `acc_raw` is valid.
-    let (kind, acc) = unsafe { ((*a_raw.cast::<CSiftAggCall>()).kind, &*acc_raw) };
-    if kind == SAGG_COUNT_ROWS {
-        // SAFETY: `i_out` is writable.
-        unsafe { *i_out = acc.n };
-        return 1;
-    }
-    if acc.n == 0 {
-        return 0;
-    }
-    match kind {
-        SAGG_STDDEV_POP | SAGG_STDDEV_SAMP | SAGG_VAR_POP | SAGG_VAR_SAMP => {
-            if (acc.aux & SIFT_MOM_OVERFLOW) != 0 {
-                return -1;
-            }
-            let samp = kind == SAGG_VAR_SAMP || kind == SAGG_STDDEV_SAMP;
-            if samp && acc.n == 1 {
-                return 0;
-            }
-            let sxx = f64::from_bits(acc.v1 as u64);
-            let denom = if samp {
-                (acc.n as f64) - 1.0
-            } else {
-                acc.n as f64
-            };
-            let v = sxx / denom;
-            let res = if kind == SAGG_STDDEV_POP || kind == SAGG_STDDEV_SAMP {
-                v.sqrt()
-            } else {
-                v
-            };
-            // SAFETY: `f_out` is writable.
-            unsafe { *f_out = res };
-            2
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (kind, acc) = ((*a_raw.cast::<CSiftAggCall>()).kind, &*acc_raw);
+        if kind == SAGG_COUNT_ROWS {
+            *i_out = acc.n;
+            return 1;
         }
-        SAGG_BOOL_OR | SAGG_BOOL_AND => {
-            // SAFETY: `i_out` is writable.
-            unsafe { *i_out = i64::from(acc.v0 != 0) };
-            3
+        if acc.n == 0 {
+            return 0;
         }
-        _ => {
-            let (p, len) = tslot_bytes(acc);
-            // SAFETY: outputs are writable.
-            unsafe {
+        match kind {
+            SAGG_STDDEV_POP | SAGG_STDDEV_SAMP | SAGG_VAR_POP | SAGG_VAR_SAMP => {
+                if (acc.aux & SIFT_MOM_OVERFLOW) != 0 {
+                    return -1;
+                }
+                let samp = kind == SAGG_VAR_SAMP || kind == SAGG_STDDEV_SAMP;
+                if samp && acc.n == 1 {
+                    return 0;
+                }
+                let sxx = f64::from_bits(acc.v1 as u64);
+                let denom = if samp {
+                    (acc.n as f64) - 1.0
+                } else {
+                    acc.n as f64
+                };
+                let v = sxx / denom;
+                let res = if kind == SAGG_STDDEV_POP || kind == SAGG_STDDEV_SAMP {
+                    v.sqrt()
+                } else {
+                    v
+                };
+                *f_out = res;
+                2
+            }
+            SAGG_BOOL_OR | SAGG_BOOL_AND => {
+                *i_out = i64::from(acc.v0 != 0);
+                3
+            }
+            _ => {
+                let (p, len) = tslot_bytes(acc);
+
                 *p_out = p.cast();
                 *len_out = len as u32;
+
+                4
             }
-            4
         }
     }
 }

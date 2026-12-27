@@ -109,17 +109,16 @@ unsafe fn resolve_stripe_pair(
     part_b: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, usize, usize), SiftStatus> {
-    let mut base = core::ptr::null_mut();
-    // SAFETY: host helper joins DSM stripe table.
-    check_status(unsafe { sift_r3_host_part_stripes(&mut base, err) })?;
-    // SAFETY: computes stripe indices from caller-validated `locator`.
-    let (sa, sb) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut base = core::ptr::null_mut();
+        check_status(sift_r3_host_part_stripes(&mut base, err))?;
+        let (sa, sb) = (
             sift_part_lock_stripe(locator, part_a) as usize,
             sift_part_lock_stripe(locator, part_b) as usize,
-        )
-    };
-    Ok((base, sa.min(sb), sa.max(sb)))
+        );
+        Ok((base, sa.min(sb), sa.max(sb)))
+    }
 }
 
 #[inline]
@@ -278,8 +277,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_part_appends_read(
     st_try!(unsafe { sift_rs_r3_part_append_counter(locator, part_id, cd, &mut ctr, err) });
     fence(Ordering::SeqCst);
     // SAFETY: `ctr` is a valid shared-memory `AtomicU64` and `out_val` is writable.
-    unsafe {
-        *out_val = (*ctr).load(Ordering::Relaxed);
-    }
+    unsafe { *out_val = (*ctr).load(Ordering::Relaxed) };
     SiftStatus::Ok
 }

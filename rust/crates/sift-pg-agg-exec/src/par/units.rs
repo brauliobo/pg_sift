@@ -104,7 +104,7 @@ unsafe fn units_arena(u: *mut UnitsHdr) -> *mut CSiftSpoolArena {
     unsafe { u.add(1).cast() }
 }
 
-unsafe fn spec_zord(
+fn spec_zord(
     sp: &CSiftAggSpec,
     desc: &mut bool,
     nf: &mut bool,

@@ -69,30 +69,30 @@ pub(crate) unsafe fn sift_rs_hyb_choose_splits(
     max_cuts: c_int,
     ncuts_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    if ncuts_out.is_null() {
-        return Err(invalid_err("null ncuts_out"));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ncuts_out.is_null() {
+            return Err(invalid_err("null ncuts_out"));
+        }
+        let gs = opt_slice(grans, ng as usize);
+        let lens: Vec<u32> = gs.iter().map(|g| g.gd.data_len).collect();
+        let los: Vec<[u8; SIFT_KEY_BYTES_MAX]> = gs.iter().map(|g| g.key_lo).collect();
+        let his: Vec<[u8; SIFT_KEY_BYTES_MAX]> = gs.iter().map(|g| g.key_hi).collect();
+        let cuts = choose_subrange_splits(
+            nkey_cols,
+            lead_kind,
+            key_bytes,
+            &lens,
+            &los,
+            &his,
+            max_cuts.max(0) as usize,
+        );
+        let dst = opt_slice_mut(cuts_out, max_cuts.max(0) as usize);
+        let n = cuts.len().min(dst.len());
+        dst[..n].copy_from_slice(&cuts[..n]);
+        *ncuts_out = n as c_int;
+        Ok(())
     }
-    // SAFETY: `grans` holds `ng` entries.
-    let gs = unsafe { opt_slice(grans, ng as usize) };
-    let lens: Vec<u32> = gs.iter().map(|g| g.gd.data_len).collect();
-    let los: Vec<[u8; SIFT_KEY_BYTES_MAX]> = gs.iter().map(|g| g.key_lo).collect();
-    let his: Vec<[u8; SIFT_KEY_BYTES_MAX]> = gs.iter().map(|g| g.key_hi).collect();
-    let cuts = choose_subrange_splits(
-        nkey_cols,
-        lead_kind,
-        key_bytes,
-        &lens,
-        &los,
-        &his,
-        max_cuts.max(0) as usize,
-    );
-    // SAFETY: `cuts_out` holds at least `max_cuts` entries.
-    let dst = unsafe { opt_slice_mut(cuts_out, max_cuts.max(0) as usize) };
-    let n = cuts.len().min(dst.len());
-    dst[..n].copy_from_slice(&cuts[..n]);
-    // SAFETY: `ncuts_out` is non-null.
-    unsafe { *ncuts_out = n as c_int };
-    Ok(())
 }
 
 /// Checks if `at[0..ngens)` are keyed and strictly key-disjoint (`sift_compact_hybrid_parts_disjoint`).
@@ -251,16 +251,15 @@ pub(crate) unsafe fn sift_rs_hyb_classify_xids(
     out: *mut CHybXidOut,
     vers_out: *mut *mut CRowVer,
 ) -> Result<(), sift_host::SiftError> {
-    if out.is_null() {
-        return Err(invalid_err("null xid out"));
-    }
-    let n = cnt.max(0) as usize;
-    // SAFETY: `xmin` and `cmin` hold `n` entries.
-    // SAFETY: `cmin` holds `n` entries.
-    let (xs, cs) = unsafe { (opt_slice(xmin, n), opt_slice(cmin, n)) };
-    let s = classify_granule_xids(xs, cs);
-    // SAFETY: `out` is non-null.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if out.is_null() {
+            return Err(invalid_err("null xid out"));
+        }
+        let n = cnt.max(0) as usize;
+        let (xs, cs) = (opt_slice(xmin, n), opt_slice(cmin, n));
+        let s = classify_granule_xids(xs, cs);
+
         *out = CHybXidOut {
             all_frozen: s.all_frozen,
             single_xact: s.single_xact,
@@ -269,23 +268,22 @@ pub(crate) unsafe fn sift_rs_hyb_classify_xids(
             hi_xid: s.hi_xid,
             single_cmin: s.single_cmin,
         };
-    }
-    if !vers_out.is_null() {
-        if !s.all_frozen && !s.single_xact && n > 0 {
-            let vers: Vec<CRowVer> = (0..n)
-                .map(|r| CRowVer {
-                    xmin: xs[r],
-                    cmin: cs[r],
-                })
-                .collect();
-            // SAFETY: allocates `vers` in PG MemoryContext.
-            unsafe { *vers_out = pg_dup_slice(&vers)? };
-        } else {
-            // SAFETY: `vers_out` is non-null.
-            unsafe { *vers_out = ptr::null_mut() };
+
+        if !vers_out.is_null() {
+            if !s.all_frozen && !s.single_xact && n > 0 {
+                let vers: Vec<CRowVer> = (0..n)
+                    .map(|r| CRowVer {
+                        xmin: xs[r],
+                        cmin: cs[r],
+                    })
+                    .collect();
+                *vers_out = pg_dup_slice(&vers)?;
+            } else {
+                *vers_out = ptr::null_mut();
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Computes per-column zone maps, `km_broken`, and optional time strides for `sift_hybrid_encode_slice`.
@@ -306,126 +304,113 @@ pub(crate) unsafe fn sift_rs_hyb_encode_zones_and_strides(
     tstrides_out: *mut *mut CSiftTimeStride,
     ntstrides_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    if zones_out.is_null() || km_broken_out.is_null() {
-        return Err(invalid_err("null zones/km_broken out"));
-    }
-    let ncols = nc.max(0) as usize;
-    let nrows = cnt.max(0) as usize;
-    // SAFETY: `gcols` holds `ncols` entries; `chunk_encs` holds `ncols` entries.
-    // SAFETY: `chunk_encs` holds `ncols` entries.
-    let (cols, encs) = unsafe { (opt_slice(gcols, ncols), opt_slice(chunk_encs, ncols)) };
-    let mut zones = vec![CSiftZone::default(); ncols.max(1)];
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if zones_out.is_null() || km_broken_out.is_null() {
+            return Err(invalid_err("null zones/km_broken out"));
+        }
+        let ncols = nc.max(0) as usize;
+        let nrows = cnt.max(0) as usize;
+        let (cols, encs) = (opt_slice(gcols, ncols), opt_slice(chunk_encs, ncols));
+        let mut zones = vec![CSiftZone::default(); ncols.max(1)];
 
-    for c in 0..ncols {
-        let col = &cols[c];
-        let nv = if col.group1 > 0 {
-            let g = (col.group1 - 1) as usize;
-            // SAFETY: `eoff` holds `nrows + 1` offsets for grouped column.
-            let eoff = unsafe { opt_slice(cols[g].eoff, nrows + 1) };
-            (eoff[nrows] - eoff[0]) as usize
-        } else {
-            nrows
-        };
-        let null_mask = if col.isnull.is_null() {
-            None
-        } else {
-            // SAFETY: `isnull` holds `nv` bool bytes.
-            Some(unsafe { opt_slice(col.isnull.cast::<u8>(), nv) })
-        };
-        if col.kind == (SIFT_CELL_INT as i32) {
-            // SAFETY: `i` holds `nv` i64 values.
-            let vals = unsafe { opt_slice(col.i, nv) };
-            let z = compute_zone_int(vals, null_mask, encs[c]);
-            zones[c] = CSiftZone {
-                lo_bits: z.min as u64,
-                hi_bits: z.max as u64,
-                nnull: z.nnull,
-                flags: z.flags,
+        for c in 0..ncols {
+            let col = &cols[c];
+            let nv = if col.group1 > 0 {
+                let g = (col.group1 - 1) as usize;
+                let eoff = opt_slice(cols[g].eoff, nrows + 1);
+                (eoff[nrows] - eoff[0]) as usize
+            } else {
+                nrows
             };
-        } else if col.kind == (SIFT_CELL_F8 as i32) {
-            // SAFETY: `f` holds `nv` f64 values.
-            let vals = unsafe { opt_slice(col.f, nv) };
-            let z = compute_zone_f8(vals, null_mask, encs[c]);
-            zones[c] = CSiftZone {
-                lo_bits: z.fmin.to_bits(),
-                hi_bits: z.fmax.to_bits(),
-                nnull: z.nnull,
-                flags: z.flags,
-            };
-        } else {
-            let mut z = compute_zone_int(&[], None, encs[c]);
-            if let Some(m) = null_mask {
-                z.nnull = m.iter().filter(|&&b| b != 0).count() as u32;
-            }
-            zones[c] = CSiftZone {
-                lo_bits: 0,
-                hi_bits: 0,
-                nnull: z.nnull,
-                flags: z.flags,
-            };
-        }
-    }
-
-    // Check `key_rows_unorderable`.
-    let nsk = nsort_km.max(0) as usize;
-    // SAFETY: `sort_cols` holds `nsk` entries.
-    let scols = unsafe { opt_slice(sort_cols, nsk) };
-    let mut broken = false;
-    for &sc in scols {
-        let idx = sc as usize;
-        if idx >= ncols {
-            continue;
-        }
-        let col = &cols[idx];
-        if !col.tag.is_null() {
-            // SAFETY: `tag` holds `nrows` bytes.
-            if unsafe { opt_slice(col.tag, nrows) }.iter().any(|&t| t != 0) {
-                broken = true;
-                break;
-            }
-        }
-        if col.kind == (SIFT_CELL_F8 as i32) && !col.f.is_null() {
-            // SAFETY: `f` holds `nrows` f64 values.
-            let fs = unsafe { opt_slice(col.f, nrows) };
-            let ns = if col.isnull.is_null() {
+            let null_mask = if col.isnull.is_null() {
                 None
             } else {
-                // SAFETY: `isnull` holds `nrows` bytes.
-                Some(unsafe { opt_slice(col.isnull.cast::<u8>(), nrows) })
+                Some(opt_slice(col.isnull.cast::<u8>(), nv))
             };
-            if (0..nrows).any(|r| ns.is_none_or(|m| m[r] == 0) && fs[r].is_nan()) {
-                broken = true;
-                break;
+            if col.kind == (SIFT_CELL_INT as i32) {
+                let vals = opt_slice(col.i, nv);
+                let z = compute_zone_int(vals, null_mask, encs[c]);
+                zones[c] = CSiftZone {
+                    lo_bits: z.min as u64,
+                    hi_bits: z.max as u64,
+                    nnull: z.nnull,
+                    flags: z.flags,
+                };
+            } else if col.kind == (SIFT_CELL_F8 as i32) {
+                let vals = opt_slice(col.f, nv);
+                let z = compute_zone_f8(vals, null_mask, encs[c]);
+                zones[c] = CSiftZone {
+                    lo_bits: z.fmin.to_bits(),
+                    hi_bits: z.fmax.to_bits(),
+                    nnull: z.nnull,
+                    flags: z.flags,
+                };
+            } else {
+                let mut z = compute_zone_int(&[], None, encs[c]);
+                if let Some(m) = null_mask {
+                    z.nnull = m.iter().filter(|&&b| b != 0).count() as u32;
+                }
+                zones[c] = CSiftZone {
+                    lo_bits: 0,
+                    hi_bits: 0,
+                    nnull: z.nnull,
+                    flags: z.flags,
+                };
             }
         }
-    }
 
-    // SAFETY: allocates zones in PG MemoryContext.
-    unsafe {
+        // Check `key_rows_unorderable`.
+        let nsk = nsort_km.max(0) as usize;
+        let scols = opt_slice(sort_cols, nsk);
+        let mut broken = false;
+        for &sc in scols {
+            let idx = sc as usize;
+            if idx >= ncols {
+                continue;
+            }
+            let col = &cols[idx];
+            if !col.tag.is_null() {
+                if opt_slice(col.tag, nrows).iter().any(|&t| t != 0) {
+                    broken = true;
+                    break;
+                }
+            }
+            if col.kind == (SIFT_CELL_F8 as i32) && !col.f.is_null() {
+                let fs = opt_slice(col.f, nrows);
+                let ns = if col.isnull.is_null() {
+                    None
+                } else {
+                    Some(opt_slice(col.isnull.cast::<u8>(), nrows))
+                };
+                if (0..nrows).any(|r| ns.is_none_or(|m| m[r] == 0) && fs[r].is_nan()) {
+                    broken = true;
+                    break;
+                }
+            }
+        }
+
         *zones_out = pg_dup_slice(&zones)?;
         *km_broken_out = broken;
-    }
-    if time_col > 0 && !tstrides_out.is_null() && !ntstrides_out.is_null() {
-        let tc = &cols[(time_col - 1) as usize];
-        // SAFETY: `i` holds `nrows` i64 timestamps.
-        let vals = unsafe { opt_slice(tc.i, nrows) };
-        let ns = if tc.isnull.is_null() {
-            None
-        } else {
-            // SAFETY: `isnull` holds `nrows` bytes.
-            Some(unsafe { opt_slice(tc.isnull.cast::<u8>(), nrows) })
-        };
-        let ts: Vec<CSiftTimeStride> = compute_time_strides(vals, ns)
-            .into_iter()
-            .map(|(time_min, time_max)| CSiftTimeStride { time_min, time_max })
-            .collect();
-        // SAFETY: allocates time strides in PG MemoryContext.
-        unsafe {
+
+        if time_col > 0 && !tstrides_out.is_null() && !ntstrides_out.is_null() {
+            let tc = &cols[(time_col - 1) as usize];
+            let vals = opt_slice(tc.i, nrows);
+            let ns = if tc.isnull.is_null() {
+                None
+            } else {
+                Some(opt_slice(tc.isnull.cast::<u8>(), nrows))
+            };
+            let ts: Vec<CSiftTimeStride> = compute_time_strides(vals, ns)
+                .into_iter()
+                .map(|(time_min, time_max)| CSiftTimeStride { time_min, time_max })
+                .collect();
+
             *tstrides_out = pg_dup_slice(&ts)?;
             *ntstrides_out = ts.len() as u32;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Lays out a remapped granule header, CRC32C, `tid_end`, and optional record (`remap_layout`).
@@ -439,38 +424,34 @@ pub(crate) unsafe fn sift_rs_hyb_pack_str_dict_flat(
     off_out: *mut *mut u32,
     bytes_out: *mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
-    if enc.is_null() || off_out.is_null() || bytes_out.is_null() {
-        return Err(invalid_err("null pack_str_dict_flat arg"));
-    }
-    // SAFETY: `enc` is non-null.
-    let d = unsafe { &*enc };
-    let n = d.n as usize;
-    // SAFETY: `d.p` and `d.len` hold `n` entries.
-    // SAFETY: `d.len` holds `n` entries.
-    let (ptrs, lens) = unsafe { (opt_slice(d.p, n), opt_slice(d.len, n)) };
-    let mut entries = Vec::with_capacity(n);
-    for i in 0..n {
-        // SAFETY: `ptrs[i]` holds `lens[i]` bytes.
-        entries.push(unsafe { opt_slice(ptrs[i].cast::<u8>(), lens[i] as usize) });
-    }
-    let (offs, mut bytes) = pack_str_dict_flat(&entries);
-    if bytes.is_empty() {
-        bytes.push(0);
-    }
-    // SAFETY: allocates PG-owned copies.
-    let o_ptr = unsafe { pg_dup_slice(&offs)? };
-    // SAFETY: allocates PG-owned byte buffer.
-    let b_ptr = unsafe { pg_alloc(ptr::null_mut(), bytes.len(), false) };
-    if b_ptr.is_null() {
-        return Err(oom_err());
-    }
-    // SAFETY: copies `bytes` into allocated buffer.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if enc.is_null() || off_out.is_null() || bytes_out.is_null() {
+            return Err(invalid_err("null pack_str_dict_flat arg"));
+        }
+        let d = &*enc;
+        let n = d.n as usize;
+        let (ptrs, lens) = (opt_slice(d.p, n), opt_slice(d.len, n));
+        let mut entries = Vec::with_capacity(n);
+        for i in 0..n {
+            entries.push(opt_slice(ptrs[i].cast::<u8>(), lens[i] as usize));
+        }
+        let (offs, mut bytes) = pack_str_dict_flat(&entries);
+        if bytes.is_empty() {
+            bytes.push(0);
+        }
+        let o_ptr = pg_dup_slice(&offs)?;
+        let b_ptr = pg_alloc(ptr::null_mut(), bytes.len(), false);
+        if b_ptr.is_null() {
+            return Err(oom_err());
+        }
+
         sift_pg_base::guard::write_slice(b_ptr, bytes.as_ref());
         *off_out = o_ptr;
         *bytes_out = b_ptr.cast();
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Populates `dir[0..ng)`, `tix[0..ng)`, `tid_end[0..ng)` and computes emit totals (`emit_subpart`).
@@ -494,66 +475,60 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_emit_dir_layout(
     all_concat_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if gtotal_out.is_null()
-            || nrows_out.is_null()
-            || pmin_out.is_null()
-            || pmax_out.is_null()
-            || unfrozen_out.is_null()
-            || all_concat_out.is_null()
-        {
-            return Err(invalid_err("null emit_dir_layout out"));
-        }
-        let n = ng as usize;
-        // SAFETY: `grans` holds `n` entries; `in_ngranules` holds `ngens` entries.
-        // SAFETY: `in_ngranules` holds `ngens` entries.
-        let (gs, ing) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            if gtotal_out.is_null()
+                || nrows_out.is_null()
+                || pmin_out.is_null()
+                || pmax_out.is_null()
+                || unfrozen_out.is_null()
+                || all_concat_out.is_null()
+            {
+                return Err(invalid_err("null emit_dir_layout out"));
+            }
+            let n = ng as usize;
+            let (gs, ing) = (
                 opt_slice(grans, n),
                 opt_slice(in_ngranules, ngens.max(0) as usize),
-            )
-        };
-        let summaries: Vec<EmitGranSummary> = gs
-            .iter()
-            .map(|g| EmitGranSummary {
-                is_pass: g.is_pass,
-                src_part: g.src_part,
-                src_g: g.src_g,
-                data_len: g.gd.data_len,
-                nrows: u32::from(g.gd.nrows),
-                flags: u32::from(g.gd.flags),
-                min_xid: g.gd.min_xid,
-                max_xid: g.gd.max_xid,
-            })
-            .collect();
-        let lay = compute_emit_dir_layout(&summaries, ing);
-        // SAFETY: output arrays hold `n` entries.
-        // SAFETY: output array holds `n` entries.
-        let (d_dst, t_dst, e_dst) = unsafe {
-            (
+            );
+            let summaries: Vec<EmitGranSummary> = gs
+                .iter()
+                .map(|g| EmitGranSummary {
+                    is_pass: g.is_pass,
+                    src_part: g.src_part,
+                    src_g: g.src_g,
+                    data_len: g.gd.data_len,
+                    nrows: u32::from(g.gd.nrows),
+                    flags: u32::from(g.gd.flags),
+                    min_xid: g.gd.min_xid,
+                    max_xid: g.gd.max_xid,
+                })
+                .collect();
+            let lay = compute_emit_dir_layout(&summaries, ing);
+            let (d_dst, t_dst, e_dst) = (
                 opt_slice_mut(dir_out, n),
                 opt_slice_mut(tix_out, n),
                 opt_slice_mut(tid_end_out, n),
-            )
-        };
-        for i in 0..n {
-            let mut gd = gs[i].gd;
-            gd.data_off = lay.data_offs[i];
-            gd.row_base = lay.row_bases[i];
-            d_dst[i] = gd;
-            t_dst[i] = gs[i].tix;
-            e_dst[i] = gs[i].tid_end;
-        }
-        // SAFETY: output scalars checked non-null above.
-        unsafe {
+            );
+            for i in 0..n {
+                let mut gd = gs[i].gd;
+                gd.data_off = lay.data_offs[i];
+                gd.row_base = lay.row_bases[i];
+                d_dst[i] = gd;
+                t_dst[i] = gs[i].tix;
+                e_dst[i] = gs[i].tid_end;
+            }
+
             *gtotal_out = lay.gtotal;
             *nrows_out = lay.nrows;
             *pmin_out = lay.pmin;
             *pmax_out = lay.pmax;
             *unfrozen_out = lay.unfrozen;
             *all_concat_out = lay.all_concat;
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }

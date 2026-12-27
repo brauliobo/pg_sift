@@ -149,28 +149,28 @@ pub unsafe extern "C" fn sift_cgord_str_head(
     nstr: *mut u32,
     nblk: *mut u32,
 ) -> bool {
-    if h.is_null() || nstr.is_null() || nblk.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `h` and `sec[..h.strbytes]`.
-    let hr = unsafe { &*h };
-    // SAFETY: `sec` covers `hr.strbytes`.
-    let Some([w0, w1, w2, w3]) = (unsafe { read_4_u32(sec, hr.strbytes) }) else {
-        return false;
-    };
-    if w1 != SIFT_CGORD_STR_BLK
-        || w2 != w0.div_ceil(w1)
-        || w3 != 0
-        || 16 + (u64::from(w2) + 1) * 4 > u64::from(hr.strbytes)
-    {
-        return false;
-    }
-    // SAFETY: `nstr` and `nblk` are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if h.is_null() || nstr.is_null() || nblk.is_null() {
+            return false;
+        }
+        let hr = &*h;
+        let Some([w0, w1, w2, w3]) = read_4_u32(sec, hr.strbytes) else {
+            return false;
+        };
+        if w1 != SIFT_CGORD_STR_BLK
+            || w2 != w0.div_ceil(w1)
+            || w3 != 0
+            || 16 + (u64::from(w2) + 1) * 4 > u64::from(hr.strbytes)
+        {
+            return false;
+        }
+
         *nstr = w0;
         *nblk = w2;
+
+        true
     }
-    true
 }
 
 /// # Safety
@@ -181,25 +181,25 @@ pub unsafe extern "C" fn sift_cgord_perm_head(
     nstr: *mut u32,
     bits: *mut u32,
 ) -> bool {
-    if h.is_null() || nstr.is_null() || bits.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `h`.
-    let hr = unsafe { &*h };
-    // SAFETY: `sec` covers `hr.strbytes`.
-    let Some([w0, w1, w2, w3]) = (unsafe { read_4_u32(sec, hr.strbytes) }) else {
-        return false;
-    };
-    let expect = align8_u64(16 + (u64::from(w0) * u64::from(w1)).div_ceil(8));
-    if w1 != perm_bits(w0) || w2 != 0 || w3 != 0 || u64::from(hr.strbytes) != expect {
-        return false;
-    }
-    // SAFETY: `nstr` and `bits` are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if h.is_null() || nstr.is_null() || bits.is_null() {
+            return false;
+        }
+        let hr = &*h;
+        let Some([w0, w1, w2, w3]) = read_4_u32(sec, hr.strbytes) else {
+            return false;
+        };
+        let expect = align8_u64(16 + (u64::from(w0) * u64::from(w1)).div_ceil(8));
+        if w1 != perm_bits(w0) || w2 != 0 || w3 != 0 || u64::from(hr.strbytes) != expect {
+            return false;
+        }
+
         *nstr = w0;
         *bits = w1;
+
+        true
     }
-    true
 }
 
 /// # Safety
@@ -212,87 +212,84 @@ pub unsafe extern "C" fn sift_cgord_str_get(
     out: *mut c_char,
     slen: *mut u32,
 ) -> bool {
-    if b.is_null() || st.is_null() || out.is_null() || slen.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees `b` has `len` readable bytes and `st`/`out` are valid.
-    // SAFETY: `st` is writable.
-    let (bytes, sr) = unsafe { (core::slice::from_raw_parts(b, len as usize), &mut *st) };
-    if idx + 1 < sr.next {
-        *sr = SiftCStrPosC::default();
-    }
-    let mut pos = sr.pos as usize;
-    let mut olen = sr.olen as usize;
-    let mut i = sr.next;
-    while i <= idx {
-        let Some((sh_v, p1)) = get_varint_upto(bytes, pos, 35) else {
-            return false;
-        };
-        let Some((own_v, p2)) = get_varint_upto(bytes, p1, 35) else {
-            return false;
-        };
-        let shared = sh_v as usize;
-        let own = own_v as usize;
-        pos = p2;
-        if shared > olen
-            || shared.saturating_add(own) >= SIFT_CGORD_STR_MAX
-            || pos.saturating_add(own) > bytes.len()
-        {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if b.is_null() || st.is_null() || out.is_null() || slen.is_null() {
             return false;
         }
-        if own > 0 {
-            // SAFETY: `shared + own < SIFT_CGORD_STR_MAX` and `pos + own <= len`.
-            unsafe {
+        let (bytes, sr) = (core::slice::from_raw_parts(b, len as usize), &mut *st);
+        if idx + 1 < sr.next {
+            *sr = SiftCStrPosC::default();
+        }
+        let mut pos = sr.pos as usize;
+        let mut olen = sr.olen as usize;
+        let mut i = sr.next;
+        while i <= idx {
+            let Some((sh_v, p1)) = get_varint_upto(bytes, pos, 35) else {
+                return false;
+            };
+            let Some((own_v, p2)) = get_varint_upto(bytes, p1, 35) else {
+                return false;
+            };
+            let shared = sh_v as usize;
+            let own = own_v as usize;
+            pos = p2;
+            if shared > olen
+                || shared.saturating_add(own) >= SIFT_CGORD_STR_MAX
+                || pos.saturating_add(own) > bytes.len()
+            {
+                return false;
+            }
+            if own > 0 {
                 ptr::copy_nonoverlapping(
                     bytes.as_ptr().add(pos),
                     out.cast::<u8>().add(shared),
                     own,
                 );
             }
+            pos += own;
+            olen = shared + own;
+            *sr = SiftCStrPosC {
+                next: i + 1,
+                pos: pos as u32,
+                olen: olen as u32,
+            };
+            i += 1;
         }
-        pos += own;
-        olen = shared + own;
-        *sr = SiftCStrPosC {
-            next: i + 1,
-            pos: pos as u32,
-            olen: olen as u32,
-        };
-        i += 1;
+        *slen = olen as u32;
+        true
     }
-    // SAFETY: `slen` is writable.
-    unsafe { *slen = olen as u32 };
-    true
 }
 
 /// # Safety
 /// `blk` must have `len` readable bytes; `h` must be writable.
 pub unsafe extern "C" fn sift_cgord_head(blk: *const u8, len: u64, h: *mut SiftCGOrdHdrC) -> bool {
-    if blk.is_null() || h.is_null() || len < SIFT_CGORD_HDR {
-        return false;
-    }
-    // SAFETY: `blk` has at least 32 readable bytes.
-    let b = unsafe { core::slice::from_raw_parts(blk, 32) };
-    let mut w = [0u32; 8];
-    for (i, slot) in w.iter_mut().enumerate() {
-        *slot = u32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
-    }
-    let grouped = w[1] == SIFT_CGORD_VERSION_GROUP || w[1] == SIFT_CGORD_VERSION_GROUPQ;
-    let text = w[1] == SIFT_CGORD_VERSION_TEXT || w[1] == SIFT_CGORD_VERSION_TEXTPERM;
-    if w[1] == SIFT_CGORD_VERSION_COMPACT {
-        let expect_chunks = u64::from(w[2]).div_ceil(u64::from(w[5])) as u32;
-        if w[0] != SIFT_CGORD_MAGIC
-            || w[3] > w[2]
-            || w[5] != SIFT_CGORD_ROWS_FINE
-            || w[6] < 1
-            || w[6] > 16
-            || w[7] != 0
-            || w[4] != expect_chunks
-            || SIFT_CGORD_HDR + u64::from(w[4]) * SIFT_CGORD_DIRENT > len
-        {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if blk.is_null() || h.is_null() || len < SIFT_CGORD_HDR {
             return false;
         }
-        // SAFETY: `h` is writable.
-        unsafe {
+        let b = core::slice::from_raw_parts(blk, 32);
+        let mut w = [0u32; 8];
+        for (i, slot) in w.iter_mut().enumerate() {
+            *slot = u32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+        }
+        let grouped = w[1] == SIFT_CGORD_VERSION_GROUP || w[1] == SIFT_CGORD_VERSION_GROUPQ;
+        let text = w[1] == SIFT_CGORD_VERSION_TEXT || w[1] == SIFT_CGORD_VERSION_TEXTPERM;
+        if w[1] == SIFT_CGORD_VERSION_COMPACT {
+            let expect_chunks = u64::from(w[2]).div_ceil(u64::from(w[5])) as u32;
+            if w[0] != SIFT_CGORD_MAGIC
+                || w[3] > w[2]
+                || w[5] != SIFT_CGORD_ROWS_FINE
+                || w[6] < 1
+                || w[6] > 16
+                || w[7] != 0
+                || w[4] != expect_chunks
+                || SIFT_CGORD_HDR + u64::from(w[4]) * SIFT_CGORD_DIRENT > len
+            {
+                return false;
+            }
+
             *h = SiftCGOrdHdrC {
                 entries: w[2],
                 values: w[3],
@@ -309,49 +306,48 @@ pub unsafe extern "C" fn sift_cgord_head(blk: *const u8, len: u64, h: *mut SiftC
                 gbits: 0,
                 sbits: 0,
             };
+
+            return true;
         }
-        return true;
-    }
-    if w[0] != SIFT_CGORD_MAGIC
-        || (w[1] != SIFT_CGORD_VERSION && !grouped && !text)
-        || w[3] > w[2]
-        || (w[5] != SIFT_CGORD_ROWS && w[5] != SIFT_CGORD_ROWS_FINE)
-    {
-        return false;
-    }
-    let spec_bad = if grouped {
-        w[6] == 0
-            || (w[7] & 0xFFFF) == 0
-            || (w[7] & 0xFFFF) as usize > SIFT_COL_MAX_COLS
-            || (w[7] >> 29) != 0
-            || grp_flags_bad(w[7])
-    } else if text {
-        w[7] == 0 || !w[7].is_multiple_of(8)
-    } else if w[7] == 0 {
-        w[6] != 0
-    } else {
-        w[6] > w[3]
-            || w[7] <= w[3]
-            || w[3] - w[6] > SIFT_CGORD_ENDS
-            || w[6] > SIFT_CGORD_ENDS
-            || w[2] - w[3] > SIFT_CGORD_ENDS
-    };
-    let expect_chunks = u64::from(w[2]).div_ceil(u64::from(w[5])) as u32;
-    let tail_bytes = if text {
-        u64::from(w[7])
-    } else if grouped {
-        grp_bytes(w[6], grp_gbits(w[7]), grp_sbits(w[7]))
-    } else {
-        0
-    };
-    if spec_bad
-        || w[4] != expect_chunks
-        || SIFT_CGORD_HDR + u64::from(w[4]) * SIFT_CGORD_DIRENT + tail_bytes > len
-    {
-        return false;
-    }
-    // SAFETY: `h` is writable.
-    unsafe {
+        if w[0] != SIFT_CGORD_MAGIC
+            || (w[1] != SIFT_CGORD_VERSION && !grouped && !text)
+            || w[3] > w[2]
+            || (w[5] != SIFT_CGORD_ROWS && w[5] != SIFT_CGORD_ROWS_FINE)
+        {
+            return false;
+        }
+        let spec_bad = if grouped {
+            w[6] == 0
+                || (w[7] & 0xFFFF) == 0
+                || (w[7] & 0xFFFF) as usize > SIFT_COL_MAX_COLS
+                || (w[7] >> 29) != 0
+                || grp_flags_bad(w[7])
+        } else if text {
+            w[7] == 0 || !w[7].is_multiple_of(8)
+        } else if w[7] == 0 {
+            w[6] != 0
+        } else {
+            w[6] > w[3]
+                || w[7] <= w[3]
+                || w[3] - w[6] > SIFT_CGORD_ENDS
+                || w[6] > SIFT_CGORD_ENDS
+                || w[2] - w[3] > SIFT_CGORD_ENDS
+        };
+        let expect_chunks = u64::from(w[2]).div_ceil(u64::from(w[5])) as u32;
+        let tail_bytes = if text {
+            u64::from(w[7])
+        } else if grouped {
+            grp_bytes(w[6], grp_gbits(w[7]), grp_sbits(w[7]))
+        } else {
+            0
+        };
+        if spec_bad
+            || w[4] != expect_chunks
+            || SIFT_CGORD_HDR + u64::from(w[4]) * SIFT_CGORD_DIRENT + tail_bytes > len
+        {
+            return false;
+        }
+
         *h = SiftCGOrdHdrC {
             entries: w[2],
             values: w[3],
@@ -376,8 +372,9 @@ pub unsafe extern "C" fn sift_cgord_head(blk: *const u8, len: u64, h: *mut SiftC
             gbits: if grouped { grp_gbits(w[7]) as u8 } else { 0 },
             sbits: if grouped { grp_sbits(w[7]) as u8 } else { 0 },
         };
+
+        true
     }
-    true
 }
 
 /// # Safety
@@ -388,34 +385,34 @@ pub unsafe extern "C" fn sift_cgord_groups_check(
     e: *const SiftCGOrdGrpC,
     n: u32,
 ) -> bool {
-    if h.is_null() || st.is_null() || (n > 0 && e.is_null()) {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `h`, `st`, and `e[..n]`.
-    // SAFETY: `st` is writable.
-    let (hr, sr) = unsafe { (&*h, &mut *st) };
-    let gs = if n == 0 {
-        &[][..]
-    } else {
-        // SAFETY: `e` has `n` entries.
-        unsafe { core::slice::from_raw_parts(e, n as usize) }
-    };
-    for g in gs {
-        if (sr.started && g.group <= sr.prev)
-            || g.vstart != sr.vnext
-            || g.nstart != sr.nnext
-            || (g.vcount == 0 && g.ncount == 0)
-            || u64::from(g.vstart) + u64::from(g.vcount) > u64::from(hr.values)
-            || u64::from(g.nstart) + u64::from(g.ncount) > u64::from(hr.entries)
-        {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if h.is_null() || st.is_null() || (n > 0 && e.is_null()) {
             return false;
         }
-        sr.prev = g.group;
-        sr.started = true;
-        sr.vnext += g.vcount;
-        sr.nnext += g.ncount;
+        let (hr, sr) = (&*h, &mut *st);
+        let gs = if n == 0 {
+            &[][..]
+        } else {
+            core::slice::from_raw_parts(e, n as usize)
+        };
+        for g in gs {
+            if (sr.started && g.group <= sr.prev)
+                || g.vstart != sr.vnext
+                || g.nstart != sr.nnext
+                || (g.vcount == 0 && g.ncount == 0)
+                || u64::from(g.vstart) + u64::from(g.vcount) > u64::from(hr.values)
+                || u64::from(g.nstart) + u64::from(g.ncount) > u64::from(hr.entries)
+            {
+                return false;
+            }
+            sr.prev = g.group;
+            sr.started = true;
+            sr.vnext += g.vcount;
+            sr.nnext += g.ncount;
+        }
+        true
     }
-    true
 }
 
 /// # Safety
@@ -441,57 +438,57 @@ pub unsafe extern "C" fn sift_cgord_dirent(
     c: u32,
     d: *mut SiftCGOrdDirC,
 ) -> bool {
-    if ent.is_null() || h.is_null() || d.is_null() {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ent.is_null() || h.is_null() || d.is_null() {
+            return false;
+        }
+        let hr = &*h;
+        if c >= hr.chunks {
+            return false;
+        }
+        let b = core::slice::from_raw_parts(ent, 24);
+        let dir = SiftCGOrdDirC {
+            first: i64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]),
+            off: u32::from_le_bytes([b[8], b[9], b[10], b[11]]),
+            klen: u32::from_le_bytes([b[12], b[13], b[14], b[15]]),
+            alen: u32::from_le_bytes([b[16], b[17], b[18], b[19]]),
+            pad: u32::from_le_bytes([b[20], b[21], b[22], b[23]]),
+        };
+        *d = dir;
+        let pad = dir.pad;
+        let allowed = SIFT_CGORD_GAPS
+            | SIFT_CGORD_COMPACT
+            | SIFT_CGORD_TIES
+            | SIFT_CGORD_SEEK
+            | if hr.gcol >= 0 { SIFT_CGORD_POS } else { 0 }
+            | 0xF00u32
+            | if hr.gcol >= 0 { 0xFF_0000u32 } else { 0 };
+        let anchors = (pad >> SIFT_CGORD_RUNS_SHIFT) & 0xFF;
+        let ob = (pad >> 8) & 0xF;
+        let pad_ok = pad == 0
+            || ((pad & !allowed) == 0
+                && ((pad & SIFT_CGORD_POS) == 0
+                    || (pad == (SIFT_CGORD_POS | (1u32 << 8))
+                        && dir.alen == 8
+                        && hr.crows == SIFT_CGORD_ROWS_FINE))
+                && (anchors == 0 || (pad & SIFT_CGORD_COMPACT) != 0)
+                && !((pad & SIFT_CGORD_COMPACT) != 0
+                    && ((pad & SIFT_CGORD_GAPS) != 0 || hr.quant == 0))
+                && ((pad & SIFT_CGORD_TIES) == 0 || (pad & SIFT_CGORD_COMPACT) != 0)
+                && ((pad & SIFT_CGORD_SEEK) == 0
+                    || ((pad & (SIFT_CGORD_GAPS | SIFT_CGORD_COMPACT | SIFT_CGORD_TIES)) == 0
+                        && hr.crows == SIFT_CGORD_ROWS_FINE))
+                && (1..=9).contains(&ob));
+        let end = u64::from(dir.off)
+            + align8_u64(u64::from(dir.klen))
+            + align8_u64(u64::from(dir.alen))
+            + anchor_bytes(anchors);
+        pad_ok
+            && dir.off.is_multiple_of(8)
+            && end <= len
+            && u64::from(dir.off) >= SIFT_CGORD_HDR + u64::from(hr.chunks) * SIFT_CGORD_DIRENT
     }
-    // SAFETY: caller guarantees valid `h`.
-    let hr = unsafe { &*h };
-    if c >= hr.chunks {
-        return false;
-    }
-    // SAFETY: `ent` has 24 readable bytes.
-    let b = unsafe { core::slice::from_raw_parts(ent, 24) };
-    let dir = SiftCGOrdDirC {
-        first: i64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]),
-        off: u32::from_le_bytes([b[8], b[9], b[10], b[11]]),
-        klen: u32::from_le_bytes([b[12], b[13], b[14], b[15]]),
-        alen: u32::from_le_bytes([b[16], b[17], b[18], b[19]]),
-        pad: u32::from_le_bytes([b[20], b[21], b[22], b[23]]),
-    };
-    // SAFETY: `d` is writable.
-    unsafe { *d = dir };
-    let pad = dir.pad;
-    let allowed = SIFT_CGORD_GAPS
-        | SIFT_CGORD_COMPACT
-        | SIFT_CGORD_TIES
-        | SIFT_CGORD_SEEK
-        | if hr.gcol >= 0 { SIFT_CGORD_POS } else { 0 }
-        | 0xF00u32
-        | if hr.gcol >= 0 { 0xFF_0000u32 } else { 0 };
-    let anchors = (pad >> SIFT_CGORD_RUNS_SHIFT) & 0xFF;
-    let ob = (pad >> 8) & 0xF;
-    let pad_ok = pad == 0
-        || ((pad & !allowed) == 0
-            && ((pad & SIFT_CGORD_POS) == 0
-                || (pad == (SIFT_CGORD_POS | (1u32 << 8))
-                    && dir.alen == 8
-                    && hr.crows == SIFT_CGORD_ROWS_FINE))
-            && (anchors == 0 || (pad & SIFT_CGORD_COMPACT) != 0)
-            && !((pad & SIFT_CGORD_COMPACT) != 0
-                && ((pad & SIFT_CGORD_GAPS) != 0 || hr.quant == 0))
-            && ((pad & SIFT_CGORD_TIES) == 0 || (pad & SIFT_CGORD_COMPACT) != 0)
-            && ((pad & SIFT_CGORD_SEEK) == 0
-                || ((pad & (SIFT_CGORD_GAPS | SIFT_CGORD_COMPACT | SIFT_CGORD_TIES)) == 0
-                    && hr.crows == SIFT_CGORD_ROWS_FINE))
-            && (1..=9).contains(&ob));
-    let end = u64::from(dir.off)
-        + align8_u64(u64::from(dir.klen))
-        + align8_u64(u64::from(dir.alen))
-        + anchor_bytes(anchors);
-    pad_ok
-        && dir.off.is_multiple_of(8)
-        && end <= len
-        && u64::from(dir.off) >= SIFT_CGORD_HDR + u64::from(hr.chunks) * SIFT_CGORD_DIRENT
 }
 
 /// # Safety
@@ -534,17 +531,17 @@ pub unsafe extern "C" fn sift_cgord_grp_span(
     off: *mut u64,
     len: *mut u32,
 ) {
-    if h.is_null() || off.is_null() || len.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid `h`.
-    let hr = unsafe { &*h };
-    let w = u64::from(hr.gbits) + u64::from(hr.sbits);
-    let last = if i + n < hr.ngroups { i + n } else { i + n - 1 };
-    let lo_byte = (u64::from(i) * w) >> 3;
-    let hi_byte = (u64::from(last) * w) >> 3;
-    // SAFETY: `off` and `len` are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if h.is_null() || off.is_null() || len.is_null() {
+            return;
+        }
+        let hr = &*h;
+        let w = u64::from(hr.gbits) + u64::from(hr.sbits);
+        let last = if i + n < hr.ngroups { i + n } else { i + n - 1 };
+        let lo_byte = (u64::from(i) * w) >> 3;
+        let hi_byte = (u64::from(last) * w) >> 3;
+
         *off = 8 + lo_byte;
         *len = (hi_byte - lo_byte) as u32 + 8;
     }
@@ -560,28 +557,25 @@ pub unsafe extern "C" fn sift_cgord_grp_unpack(
     win: *const u8,
     out: *mut SiftCGOrdGrpC,
 ) {
-    if h.is_null() || win.is_null() || out.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid `h`, `win`, and `out[..n]`.
-    let hr = unsafe { &*h };
-    let gb = u32::from(hr.gbits);
-    let sb = u32::from(hr.sbits);
-    let w = u64::from(gb + sb);
-    let mut bit = (u64::from(i) * w) & 7;
-    // SAFETY: `win` covers the span returned by `sift_cgord_grp_span`.
-    let mut start = unsafe { bits_get(win, bit + u64::from(gb), sb) } as u32;
-    for k in 0..n {
-        let next = if i + k + 1 < hr.ngroups {
-            // SAFETY: within `win`.
-            unsafe { bits_get(win, bit + w + u64::from(gb), sb) as u32 }
-        } else {
-            hr.values
-        };
-        // SAFETY: within `win`.
-        let gdist = unsafe { bits_get(win, bit, gb) };
-        // SAFETY: `k < n`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if h.is_null() || win.is_null() || out.is_null() {
+            return;
+        }
+        let hr = &*h;
+        let gb = u32::from(hr.gbits);
+        let sb = u32::from(hr.sbits);
+        let w = u64::from(gb + sb);
+        let mut bit = (u64::from(i) * w) & 7;
+        let mut start = bits_get(win, bit + u64::from(gb), sb) as u32;
+        for k in 0..n {
+            let next = if i + k + 1 < hr.ngroups {
+                bits_get(win, bit + w + u64::from(gb), sb) as u32
+            } else {
+                hr.values
+            };
+            let gdist = bits_get(win, bit, gb);
+
             *out.add(k as usize) = SiftCGOrdGrpC {
                 group: first.wrapping_add(gdist as i64),
                 vstart: start,
@@ -589,9 +583,10 @@ pub unsafe extern "C" fn sift_cgord_grp_unpack(
                 nstart: hr.values,
                 ncount: 0,
             };
+
+            start = next;
+            bit += w;
         }
-        start = next;
-        bit += w;
     }
 }
 
@@ -602,69 +597,68 @@ unsafe fn seek_open_keys(
     m: u32,
     first: i64,
 ) -> bool {
-    let nb = m.div_ceil(SIFT_CGORD_SUB as u32);
-    if kb.is_null() || m == 0 || (nb as usize) > SIFT_CGORD_SUBS || klen < 2 {
-        return false;
-    }
-    // SAFETY: caller guarantees `kb` has `klen` readable bytes (+ `SIFT_COL_PAD`).
-    let bytes = unsafe { core::slice::from_raw_parts(kb, klen as usize) };
-    let fw = u32::from(bytes[0]);
-    let fzz = ((bytes[1] >> 1) & 1) != 0;
-    s.scale = 1;
-    let mut p = 2usize;
-    if (bytes[1] & 1) != 0 {
-        if (klen as usize) < p + 8 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nb = m.div_ceil(SIFT_CGORD_SUB as u32);
+        if kb.is_null() || m == 0 || (nb as usize) > SIFT_CGORD_SUBS || klen < 2 {
             return false;
         }
-        s.scale = u64::from_le_bytes([
-            bytes[p],
-            bytes[p + 1],
-            bytes[p + 2],
-            bytes[p + 3],
-            bytes[p + 4],
-            bytes[p + 5],
-            bytes[p + 6],
-            bytes[p + 7],
-        ]);
-        p += 8;
-        if s.scale < 2 {
+        let bytes = core::slice::from_raw_parts(kb, klen as usize);
+        let fw = u32::from(bytes[0]);
+        let fzz = ((bytes[1] >> 1) & 1) != 0;
+        s.scale = 1;
+        let mut p = 2usize;
+        if (bytes[1] & 1) != 0 {
+            if (klen as usize) < p + 8 {
+                return false;
+            }
+            s.scale = u64::from_le_bytes([
+                bytes[p],
+                bytes[p + 1],
+                bytes[p + 2],
+                bytes[p + 3],
+                bytes[p + 4],
+                bytes[p + 5],
+                bytes[p + 6],
+                bytes[p + 7],
+            ]);
+            p += 8;
+            if s.scale < 2 {
+                return false;
+            }
+        }
+        s.kb = kb;
+        s.m = m;
+        s.nb = nb;
+        s.kw = kb.add(p);
+        p += nb as usize;
+        let fence_bytes = ((u64::from(nb - 1) * u64::from(fw)).div_ceil(8)) as usize;
+        if fw > 64 || p + fence_bytes > (klen as usize) {
             return false;
         }
-    }
-    s.kb = kb;
-    s.m = m;
-    s.nb = nb;
-    // SAFETY: `p <= klen`.
-    s.kw = unsafe { kb.add(p) };
-    p += nb as usize;
-    let fence_bytes = ((u64::from(nb - 1) * u64::from(fw)).div_ceil(8)) as usize;
-    if fw > 64 || p + fence_bytes > (klen as usize) {
-        return false;
-    }
-    s.fence[0] = first;
-    for b in 1..(nb as usize) {
-        // SAFETY: `kb.add(p)` has `fence_bytes` + pad readable.
-        let v = unsafe { bits_get(kb.add(p), ((b - 1) as u64) * u64::from(fw), fw) };
-        let delta = if fzz {
-            unzigzag(v) as u64
-        } else {
-            v.wrapping_mul(s.scale)
-        };
-        s.fence[b] = (s.fence[b - 1] as u64).wrapping_add(delta) as i64;
-    }
-    let mut at = (p + fence_bytes) as u32;
-    for b in 0..(nb as usize) {
-        let n = (SIFT_CGORD_SUB as u32).min(m - (b as u32) * (SIFT_CGORD_SUB as u32));
-        // SAFETY: `b < nb` within `s.kw`.
-        let w = u32::from(unsafe { *s.kw.add(b) } & 0x7F);
-        if w > 64 {
-            return false;
+        s.fence[0] = first;
+        for b in 1..(nb as usize) {
+            let v = bits_get(kb.add(p), ((b - 1) as u64) * u64::from(fw), fw);
+            let delta = if fzz {
+                unzigzag(v) as u64
+            } else {
+                v.wrapping_mul(s.scale)
+            };
+            s.fence[b] = (s.fence[b - 1] as u64).wrapping_add(delta) as i64;
         }
-        s.koff[b] = at;
-        at += ((u64::from(n - 1) * u64::from(w)).div_ceil(8)) as u32;
+        let mut at = (p + fence_bytes) as u32;
+        for b in 0..(nb as usize) {
+            let n = (SIFT_CGORD_SUB as u32).min(m - (b as u32) * (SIFT_CGORD_SUB as u32));
+            let w = u32::from((*s.kw.add(b)) & 0x7F);
+            if w > 64 {
+                return false;
+            }
+            s.koff[b] = at;
+            at += ((u64::from(n - 1) * u64::from(w)).div_ceil(8)) as u32;
+        }
+        s.koff[nb as usize] = at;
+        at <= klen
     }
-    s.koff[nb as usize] = at;
-    at <= klen
 }
 
 /// # Safety
@@ -679,40 +673,39 @@ pub unsafe extern "C" fn sift_cgord_seek_open(
     m: u32,
     first: i64,
 ) -> bool {
-    if s.is_null() || ab.is_null() {
-        return false;
-    }
-    // SAFETY: `s` is writable.
-    let sr = unsafe { &mut *s };
-    let nb = m.div_ceil(SIFT_CGORD_SUB as u32);
-    // SAFETY: `kb` is readable for `klen` (+ pad).
-    if !unsafe { seek_open_keys(sr, kb, klen, m, first) } || alen < 9 + 2 * nb {
-        return false;
-    }
-    // SAFETY: `ab` is readable for `alen` (+ pad).
-    let abytes = unsafe { core::slice::from_raw_parts(ab, alen as usize) };
-    sr.ab = ab;
-    sr.ob = (pad >> 8) & 0xF;
-    sr.wa = u32::from(abytes[0]);
-    sr.amin = u64::from_le_bytes([
-        abytes[1], abytes[2], abytes[3], abytes[4], abytes[5], abytes[6], abytes[7], abytes[8],
-    ]);
-    // SAFETY: `alen >= 9 + 2 * nb`.
-    sr.am = unsafe { ab.add(9) };
-    if sr.wa > 56 {
-        return false;
-    }
-    let mut at = 9 + 2 * nb;
-    for b in 0..(nb as usize) {
-        let gw = abytes[9 + 2 * b];
-        if gw != 0xFF && gw > 56 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || ab.is_null() {
             return false;
         }
-        sr.aoff[b] = at;
-        at += u32::from(abytes[9 + 2 * b + 1]);
+        let sr = &mut *s;
+        let nb = m.div_ceil(SIFT_CGORD_SUB as u32);
+        if !seek_open_keys(sr, kb, klen, m, first) || alen < 9 + 2 * nb {
+            return false;
+        }
+        let abytes = core::slice::from_raw_parts(ab, alen as usize);
+        sr.ab = ab;
+        sr.ob = (pad >> 8) & 0xF;
+        sr.wa = u32::from(abytes[0]);
+        sr.amin = u64::from_le_bytes([
+            abytes[1], abytes[2], abytes[3], abytes[4], abytes[5], abytes[6], abytes[7], abytes[8],
+        ]);
+        sr.am = ab.add(9);
+        if sr.wa > 56 {
+            return false;
+        }
+        let mut at = 9 + 2 * nb;
+        for b in 0..(nb as usize) {
+            let gw = abytes[9 + 2 * b];
+            if gw != 0xFF && gw > 56 {
+                return false;
+            }
+            sr.aoff[b] = at;
+            at += u32::from(abytes[9 + 2 * b + 1]);
+        }
+        sr.aoff[nb as usize] = at;
+        at <= alen
     }
-    sr.aoff[nb as usize] = at;
-    at <= alen
 }
 
 /// # Safety
@@ -751,42 +744,40 @@ pub unsafe extern "C" fn sift_cgord_pos_open(
     alen: u32,
     m: u32,
 ) -> bool {
-    if s.is_null() || ab.is_null() || alen != 8 {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || ab.is_null() || alen != 8 {
+            return false;
+        }
+        let b = core::slice::from_raw_parts(ab, 4);
+        let first = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        let sr = &mut *s;
+        sr.ab = ptr::null();
+        seek_open_keys(sr, kb, klen, m, i64::from(first))
     }
-    // SAFETY: `ab` has 8 readable bytes.
-    let b = unsafe { core::slice::from_raw_parts(ab, 4) };
-    let first = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-    // SAFETY: `s` is writable.
-    let sr = unsafe { &mut *s };
-    sr.ab = ptr::null();
-    // SAFETY: `kb` has `klen` readable bytes (+ pad).
-    unsafe { seek_open_keys(sr, kb, klen, m, i64::from(first)) }
 }
 
 unsafe fn seek_decode_keys(s: &SiftCGOrdSeekC, b: usize, n: usize, key: *mut i64) {
-    // SAFETY: `b < s.nb` and `s.kw`/`s.kb` validated in `seek_open_keys`.
-    let kw = unsafe { *s.kw.add(b) };
-    let w = u32::from(kw & 0x7F);
-    let zz = (kw >> 7) != 0;
-    let mut k = s.fence[b] as u64;
-    let mut bit = 0u64;
-    // SAFETY: `s.koff[b] <= klen`.
-    let p = unsafe { s.kb.add(s.koff[b] as usize) };
-    // SAFETY: `key` has `n >= 1` writable entries.
-    unsafe { *key = s.fence[b] };
-    for i in 1..n {
-        // SAFETY: within validated sub-block + pad.
-        let v = unsafe { bits_get(p, bit, w) };
-        let delta = if zz {
-            unzigzag(v) as u64
-        } else {
-            v.wrapping_mul(s.scale)
-        };
-        k = k.wrapping_add(delta);
-        // SAFETY: `i < n`.
-        unsafe { *key.add(i) = k as i64 };
-        bit += u64::from(w);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let kw = *s.kw.add(b);
+        let w = u32::from(kw & 0x7F);
+        let zz = (kw >> 7) != 0;
+        let mut k = s.fence[b] as u64;
+        let mut bit = 0u64;
+        let p = s.kb.add(s.koff[b] as usize);
+        *key = s.fence[b];
+        for i in 1..n {
+            let v = bits_get(p, bit, w);
+            let delta = if zz {
+                unzigzag(v) as u64
+            } else {
+                v.wrapping_mul(s.scale)
+            };
+            k = k.wrapping_add(delta);
+            *key.add(i) = k as i64;
+            bit += u64::from(w);
+        }
     }
 }
 
@@ -805,33 +796,28 @@ pub unsafe extern "C" fn sift_cgord_pos_decode(s: *const SiftCGOrdSeekC, b: u32,
 }
 
 unsafe fn seek_sub(s: &SiftCGOrdSeekC, b: usize, n: usize, key: *mut i64, addr: *mut u64) -> bool {
-    // SAFETY: `b < s.nb`.
-    let gw = u32::from(unsafe { *s.am.add(2 * b) });
-    // SAFETY: `b < s.nb`.
-    let max_bytes = u64::from(unsafe { *s.am.add(2 * b + 1) });
-    let mask = (1u64 << s.ob) - 1;
-    // SAFETY: `s.aoff[b] <= alen`.
-    let p = unsafe { s.ab.add(s.aoff[b] as usize) };
-    // SAFETY: `key` has `n` writable entries.
-    unsafe { seek_decode_keys(s, b, n, key) };
-    let mut bit = 0u64;
-    let mut prev = 0u64;
-    for i in 0..n {
-        // SAFETY: `key[..n]` was just initialized above.
-        let same_key = i > 0 && unsafe { *key.add(i) == *key.add(i - 1) };
-        if gw != 0xFF && same_key {
-            // SAFETY: within validated sub-block + pad.
-            prev = prev.wrapping_add(unsafe { bits_get(p, bit, gw) } + 1);
-            bit += u64::from(gw);
-        } else {
-            // SAFETY: within validated sub-block + pad.
-            prev = s.amin.wrapping_add(unsafe { bits_get(p, bit, s.wa) });
-            bit += u64::from(s.wa);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let gw = u32::from(*s.am.add(2 * b));
+        let max_bytes = u64::from(*s.am.add(2 * b + 1));
+        let mask = (1u64 << s.ob) - 1;
+        let p = s.ab.add(s.aoff[b] as usize);
+        seek_decode_keys(s, b, n, key);
+        let mut bit = 0u64;
+        let mut prev = 0u64;
+        for i in 0..n {
+            let same_key = i > 0 && *key.add(i) == *key.add(i - 1);
+            if gw != 0xFF && same_key {
+                prev = prev.wrapping_add(bits_get(p, bit, gw) + 1);
+                bit += u64::from(gw);
+            } else {
+                prev = s.amin.wrapping_add(bits_get(p, bit, s.wa));
+                bit += u64::from(s.wa);
+            }
+            *addr.add(i) = ((prev >> s.ob) << 16) | (prev & mask);
         }
-        // SAFETY: `i < n`.
-        unsafe { *addr.add(i) = ((prev >> s.ob) << 16) | (prev & mask) };
+        bit <= max_bytes * 8
     }
-    bit <= max_bytes * 8
 }
 
 /// # Safety
@@ -861,23 +847,23 @@ pub unsafe extern "C" fn sift_cgord_seek_get(
     key: *mut i64,
     addr: *mut u64,
 ) -> bool {
-    if s.is_null() || key.is_null() || addr.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `s`.
-    let sr = unsafe { &*s };
-    let mut k = [0i64; SIFT_CGORD_SUB];
-    let mut a = [0u64; SIFT_CGORD_SUB];
-    let b = (i as usize) / SIFT_CGORD_SUB;
-    let r = (i as usize) % SIFT_CGORD_SUB;
-    // SAFETY: stack arrays hold `SIFT_CGORD_SUB >= r + 1`.
-    if !unsafe { seek_sub(sr, b, r + 1, k.as_mut_ptr(), a.as_mut_ptr()) } {
-        return false;
-    }
-    // SAFETY: `key` and `addr` are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if s.is_null() || key.is_null() || addr.is_null() {
+            return false;
+        }
+        let sr = &*s;
+        let mut k = [0i64; SIFT_CGORD_SUB];
+        let mut a = [0u64; SIFT_CGORD_SUB];
+        let b = (i as usize) / SIFT_CGORD_SUB;
+        let r = (i as usize) % SIFT_CGORD_SUB;
+        if !seek_sub(sr, b, r + 1, k.as_mut_ptr(), a.as_mut_ptr()) {
+            return false;
+        }
+
         *key = k[r];
         *addr = a[r];
+
+        true
     }
-    true
 }

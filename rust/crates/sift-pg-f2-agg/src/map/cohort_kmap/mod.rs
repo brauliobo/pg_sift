@@ -323,25 +323,25 @@ unsafe fn cohort_eval_arm(
     arm_month_only: &mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    *arm_work = 0.0;
-    *arm_pages = 0.0;
-    *arm_month_only = false;
-    // SAFETY: `sp.ext` checked non-null before reading `elem.group_leaf`.
-    let group_leaf = if sp.ext.is_null() {
-        -1
-    } else {
-        unsafe { (*sp.ext).elem.group_leaf }
-    };
-    if group_leaf < 0 {
-        return false;
-    }
-    let pref = if sp.derived_list_preagg != 0 {
-        sp.derived_list_preagg
-    } else {
-        sp.derived_preagg
-    };
-    // SAFETY: PG leaf calls are `F2AGG_TRY`-guarded.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        *arm_work = 0.0;
+        *arm_pages = 0.0;
+        *arm_month_only = false;
+        let group_leaf = if sp.ext.is_null() {
+            -1
+        } else {
+            (*sp.ext).elem.group_leaf
+        };
+        if group_leaf < 0 {
+            return false;
+        }
+        let pref = if sp.derived_list_preagg != 0 {
+            sp.derived_list_preagg
+        } else {
+            sp.derived_preagg
+        };
+
         let oids_list =
             sift_f2pg_two_stored_candidates(heap.cast(), pref, sp.derived_list_veto, err);
         if oids_list.is_null() || err_failed(err) {

@@ -114,62 +114,58 @@ pub(crate) unsafe fn sift_rs_f1_freeze_pick_adjacent(
     sel: *mut CSiftSegEntry,
     n: i32,
 ) -> i32 {
-    if na <= 0 || all.is_null() || sel.is_null() {
-        return n;
-    }
-    // SAFETY: `all` holds `na` valid entries.
-    let sl = unsafe { slice::from_raw_parts_mut(all, na as usize) };
-    sl.sort_by_key(|e| e.sb_lo);
-    let target_gen = if n == 1 {
-        // SAFETY: `sel[0]` is valid when `n == 1`.
-        unsafe { (*sel).generation }
-    } else {
-        0
-    };
-    let mut lo: Option<usize> = None;
-    for i in 0..sl.len() {
-        let hit = if n == 1 {
-            sl[i].generation == target_gen
-        } else {
-            sl[i].bytes < small && i + 1 < sl.len() && sl[i + 1].bytes < small
-        };
-        if hit {
-            lo = Some(i);
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if na <= 0 || all.is_null() || sel.is_null() {
+            return n;
         }
-    }
-    let Some(mut l) = lo else {
-        return n;
-    };
-    let mut r = l;
-    let mut room = small.saturating_mul(2);
-    if n == 0 {
-        room = room.saturating_sub(sl[l].bytes);
-    }
-    while r + 1 < sl.len()
-        && r - l + 1 < SIFT_MERGE_FANIN as usize
-        && sl[r + 1].bytes < small
-        && sl[r + 1].bytes <= room
-    {
-        r += 1;
-        room -= sl[r].bytes;
-    }
-    while l > 0
-        && r - l + 1 < SIFT_MERGE_FANIN as usize
-        && sl[l - 1].bytes < small
-        && sl[l - 1].bytes <= room
-    {
-        l -= 1;
-        room -= sl[l].bytes;
-    }
-    if r > l {
-        let count = r - l + 1;
-        // SAFETY: `sel` has room for `count` entries.
-        let out = unsafe { slice::from_raw_parts_mut(sel, count) };
-        out.copy_from_slice(&sl[l..=r]);
-        count as i32
-    } else {
-        n
+        let sl = slice::from_raw_parts_mut(all, na as usize);
+        sl.sort_by_key(|e| e.sb_lo);
+        let target_gen = if n == 1 { (*sel).generation } else { 0 };
+        let mut lo: Option<usize> = None;
+        for i in 0..sl.len() {
+            let hit = if n == 1 {
+                sl[i].generation == target_gen
+            } else {
+                sl[i].bytes < small && i + 1 < sl.len() && sl[i + 1].bytes < small
+            };
+            if hit {
+                lo = Some(i);
+                break;
+            }
+        }
+        let Some(mut l) = lo else {
+            return n;
+        };
+        let mut r = l;
+        let mut room = small.saturating_mul(2);
+        if n == 0 {
+            room = room.saturating_sub(sl[l].bytes);
+        }
+        while r + 1 < sl.len()
+            && r - l + 1 < SIFT_MERGE_FANIN as usize
+            && sl[r + 1].bytes < small
+            && sl[r + 1].bytes <= room
+        {
+            r += 1;
+            room -= sl[r].bytes;
+        }
+        while l > 0
+            && r - l + 1 < SIFT_MERGE_FANIN as usize
+            && sl[l - 1].bytes < small
+            && sl[l - 1].bytes <= room
+        {
+            l -= 1;
+            room -= sl[l].bytes;
+        }
+        if r > l {
+            let count = r - l + 1;
+            let out = slice::from_raw_parts_mut(sel, count);
+            out.copy_from_slice(&sl[l..=r]);
+            count as i32
+        } else {
+            n
+        }
     }
 }
 

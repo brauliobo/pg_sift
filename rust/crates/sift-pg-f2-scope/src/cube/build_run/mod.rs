@@ -109,34 +109,33 @@ struct RawRd {
 }
 
 #[inline]
-unsafe fn sbld_pool_limit(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -> u64 {
-    // SAFETY: reads `temp_file_limit`, `budget`, `room`.
-    let tfl = unsafe { sift_f2a_temp_file_limit() };
-    let def = if tfl == 0 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        (unsafe { *v.budget }) as u64
-    } else {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        (unsafe { *v.room } / 8) as u64
-    }
-    .max(BLCKSZ as u64);
-    if tfl != 0 && sp.pool_limit > 0 {
-        sp.pool_limit.min(def).max(BLCKSZ as u64)
-    } else {
-        def
+fn sbld_pool_limit(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -> u64 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let tfl = sift_f2a_temp_file_limit();
+        let def = if tfl == 0 {
+            (*v.budget) as u64
+        } else {
+            ((*v.room) / 8) as u64
+        }
+        .max(BLCKSZ as u64);
+        if tfl != 0 && sp.pool_limit > 0 {
+            sp.pool_limit.min(def).max(BLCKSZ as u64)
+        } else {
+            def
+        }
     }
 }
 
 #[inline]
-unsafe fn sbld_merge_pool_limit(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -> u64 {
+fn sbld_merge_pool_limit(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -> u64 {
     // SAFETY: reads `budget`.
     unsafe { sbld_pool_limit(v, sp).max(*v.budget as u64) }
 }
 
 #[inline]
-unsafe fn merge_fan_in(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -> u32 {
-    // SAFETY: computes read slots from merge pool limit.
-    let lim = unsafe { sbld_merge_pool_limit(v, sp) };
+fn merge_fan_in(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -> u32 {
+    let lim = sbld_merge_pool_limit(v, sp);
     sift_scpool_read_slots(lim, RUN_POOL_BLK).max(2)
 }
 
@@ -146,18 +145,16 @@ unsafe fn raw_pool_init(
     p: *mut SiftScopePoolC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: initializes raw pool with budget attachment.
-    let pool_limit = unsafe { sbld_pool_limit(v, sp) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let fan = unsafe { merge_fan_in(v, sp) };
-    let st =
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_rs_f2a_scpool_init_blk(p, v.run_cx, pool_limit, RUN_POOL_BLK, fan, err) };
-    if st.is_ok() {
-        // SAFETY: attaches pool budget.
-        unsafe { sift_scpool_attach_budget(p, *v.pool_budget_ptr) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pool_limit = sbld_pool_limit(v, sp);
+        let fan = merge_fan_in(v, sp);
+        let st = sift_rs_f2a_scpool_init_blk(p, v.run_cx, pool_limit, RUN_POOL_BLK, fan, err);
+        if st.is_ok() {
+            sift_scpool_attach_budget(p, *v.pool_budget_ptr);
+        }
+        st
     }
-    st
 }
 
 #[inline]
@@ -173,89 +170,86 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
     b: *mut crate::cube::abi::RustScopeBuild,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads view and spec.
-    let (v, sp) = unsafe {
-        let v = bld_view(b);
-        let sp = bld_spec(&v);
-        (v, sp)
-    };
-    // SAFETY: initializes run-lifetime room/limits and pool budget.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let used = sift_f2a_bld_mem_used(b);
-        let room = sift_rs_f2a_sbld_room(b, used);
-        *v.room = room;
-        *v.env_cap = room;
-        *v.acc_limit = room / 2;
-        *v.acc_room = room / 2;
-        *v.local_pool_budget = SiftScopePoolBudgetC {
-            used: 0,
-            peak: 0,
-            limit: room as u64,
-            live_cx: ptr::null_mut(),
+        let (v, sp) = {
+            let v = bld_view(b);
+            let sp = bld_spec(&v);
+            (v, sp)
         };
-        let pb = if !sp.pool_budget.is_null() {
-            sp.pool_budget
-        } else {
-            v.local_pool_budget
-        };
-        *v.pool_budget_ptr = pb;
-        if (*pb).live_cx.is_null() {
-            (*pb).live_cx = v.mcxt;
+        {
+            let used = sift_f2a_bld_mem_used(b);
+            let room = sift_rs_f2a_sbld_room(b, used);
+            *v.room = room;
+            *v.env_cap = room;
+            *v.acc_limit = room / 2;
+            *v.acc_room = room / 2;
+            *v.local_pool_budget = SiftScopePoolBudgetC {
+                used: 0,
+                peak: 0,
+                limit: room as u64,
+                live_cx: ptr::null_mut(),
+            };
+            let pb = if !sp.pool_budget.is_null() {
+                sp.pool_budget
+            } else {
+                v.local_pool_budget
+            };
+            *v.pool_budget_ptr = pb;
+            if (*pb).live_cx.is_null() {
+                (*pb).live_cx = v.mcxt;
+            }
         }
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let pool_limit = unsafe { sbld_pool_limit(&v, &sp) };
-    // SAFETY: initializes L0, entries, and L1 pools.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scpool_init_blk(v.l0pool, v.run_cx, pool_limit, SIFT_SCOPE_SPILL_BLK, 1, err)
-    });
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    crate::try_status!(unsafe { sift_rs_f2a_scpool_init_entries(v.entries_pool, v.run_cx, err) });
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if unsafe { sift_f2a_temp_file_limit() } == 0 {
-        // SAFETY: updates `entries_pool.limit`.
-        unsafe { (*v.entries_pool).limit = (*v.budget as u64).max((*v.entries_pool).limit) };
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scpool_init_blk(
+        let pool_limit = sbld_pool_limit(&v, &sp);
+        crate::try_status!(sift_rs_f2a_scpool_init_blk(
+            v.l0pool,
+            v.run_cx,
+            pool_limit,
+            SIFT_SCOPE_SPILL_BLK,
+            1,
+            err
+        ));
+        crate::try_status!(sift_rs_f2a_scpool_init_entries(
+            v.entries_pool,
+            v.run_cx,
+            err
+        ));
+        if sift_f2a_temp_file_limit() == 0 {
+            (*v.entries_pool).limit = (*v.budget as u64).max((*v.entries_pool).limit);
+        }
+        crate::try_status!(sift_rs_f2a_scpool_init_blk(
             v.l1pool,
             v.run_cx,
             pool_limit,
             SIFT_SCOPE_SPILL_BLK,
             SIFT_SCOPE_SPILL_SLOTS,
             err,
-        )
-    });
-    // SAFETY: attaches pool budget to L0, entries, and L1 pools.
-    unsafe {
-        let pb = *v.pool_budget_ptr;
-        sift_scpool_attach_budget(v.l0pool, pb);
-        sift_scpool_attach_budget(v.entries_pool, pb);
-        sift_scpool_attach_budget(v.l1pool, pb);
-    }
-    if (sp.flags & SIFT_SMETA_CLUSTERED) != 0 {
-        // SAFETY: initializes entity homes.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_homes_init(
+        ));
+        {
+            let pb = *v.pool_budget_ptr;
+            sift_scpool_attach_budget(v.l0pool, pb);
+            sift_scpool_attach_budget(v.entries_pool, pb);
+            sift_scpool_attach_budget(v.l1pool, pb);
+        }
+        if (sp.flags & SIFT_SMETA_CLUSTERED) != 0 {
+            crate::try_status!(sift_rs_f2a_homes_init(
                 v.homes,
                 v.run_cx,
                 (*v.pool_budget_ptr).cast::<c_void>(),
                 err,
-            )
-        });
-    }
-    if sp.key_shard_id == 0 {
-        // SAFETY: initializes member postings accumulator.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_mpost_init(v.mpost, v.run_cx, *v.pool_budget_ptr, err)
-        });
-    }
-    if (sp.flags & SIFT_SMETA_ENTITY_MONTH) != 0 {
-        let mut em = ptr::null_mut();
-        // SAFETY: begins entity-month accumulator.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_em_begin(
+            ));
+        }
+        if sp.key_shard_id == 0 {
+            crate::try_status!(sift_rs_f2a_mpost_init(
+                v.mpost,
+                v.run_cx,
+                *v.pool_budget_ptr,
+                err
+            ));
+        }
+        if (sp.flags & SIFT_SMETA_ENTITY_MONTH) != 0 {
+            let mut em = ptr::null_mut();
+            crate::try_status!(sift_rs_f2a_em_begin(
                 v.run_cx,
                 sp.shape,
                 sp.bin_cut_ptr,
@@ -263,10 +257,8 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
                 sp.nrows,
                 &mut em,
                 err,
-            )
-        });
-        // SAFETY: stores `em` and configures shared abort/sharding.
-        unsafe {
+            ));
+
             *v.em_ptr = em;
             if !sp.em_dropped.is_null() {
                 sift_em_share(em, sp.em_dropped, sp.em_hll);
@@ -275,13 +267,10 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
                 sift_em_set_shard(em, sp.key_shard_id, sp.key_shard_n);
             }
         }
+        crate::try_status!(raw_pool_init(&v, &sp, v.raw0, err));
+        sift_f2a_bld_register_run_cb(b);
+        sift_rs_f2a_sbld_run_begin(b, err)
     }
-    // SAFETY: initializes raw[0], registers run reset callback, and begins first run.
-    crate::try_status!(unsafe { raw_pool_init(&v, &sp, v.raw0, err) });
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_f2a_bld_register_run_cb(b) };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_rs_f2a_sbld_run_begin(b, err) }
 }
 
 /// FFI entrypoint for `sift_scope_build_em_live`.
@@ -307,15 +296,12 @@ pub unsafe fn sift_rs_f2a_sbld_run_begin(
     b: *mut crate::cube::abi::RustScopeBuild,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads view and switches into `acc_cx`.
-    let v = unsafe { bld_view(b) };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let old = unsafe { sift_f2a_mcxt_switch(v.acc_cx) };
-    // SAFETY: initializes `key_index` and `excl_cx` in PG.
-    let st = unsafe { sift_f2a_bld_run_init_pg(b, err) };
-    if st.is_ok() {
-        // SAFETY: allocates run arrays and initializes max-heaps.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let v = bld_view(b);
+        let old = sift_f2a_mcxt_switch(v.acc_cx);
+        let st = sift_f2a_bld_run_init_pg(b, err);
+        if st.is_ok() {
             *v.nactive = 0;
             *v.capkeys = KEYS_INIT;
             let cap = KEYS_INIT as usize;
@@ -333,13 +319,12 @@ pub unsafe fn sift_rs_f2a_sbld_run_begin(
             *v.capnodes = 0;
             *v.run_granules = 0;
         }
+        sift_f2a_mcxt_switch(old);
+        st
     }
-    // SAFETY: restores memory context.
-    unsafe { sift_f2a_mcxt_switch(old) };
-    st
 }
 
-unsafe fn keys_grow(v: &SiftBuildViewC) {
+fn keys_grow(v: &SiftBuildViewC) {
     // SAFETY: doubles key arrays and grows heaps.
     unsafe {
         let old_cap = *v.capkeys as usize;
@@ -378,26 +363,20 @@ pub unsafe fn sift_rs_f2a_sbld_key_new(
     out: &mut *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads view and spec.
-    let (v, sp) = unsafe {
-        let v = bld_view(b.cast_mut());
-        let sp = bld_spec(&v);
-        (v, sp)
-    };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let nrings = unsafe { *v.nrings } as usize;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ring_order = unsafe { *v.ring_order_ptr };
-    let mut sk = 0i64;
-    // SAFETY: resolves scope key for `ord`.
-    crate::try_status!(unsafe { spm_key_of_res(&*v.pm, ord, &mut sk, err) });
-    // SAFETY: allocates zeroed `KeyAcc` and ring headers in `CurrentMemoryContext`.
-    let k = unsafe { palloc(size_of::<KeyAccC>(), true) }.cast::<KeyAccC>();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ring = unsafe { palloc(size_of::<SiftTopKHeapC>() * nrings, true) }.cast::<SiftTopKHeapC>();
-    for q in 0..nrings {
-        // SAFETY: `q < nrings`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (v, sp) = {
+            let v = bld_view(b.cast_mut());
+            let sp = bld_spec(&v);
+            (v, sp)
+        };
+        let nrings = (*v.nrings) as usize;
+        let ring_order = *v.ring_order_ptr;
+        let mut sk = 0i64;
+        crate::try_status!(spm_key_of_res(&*v.pm, ord, &mut sk, err));
+        let k = palloc(size_of::<KeyAccC>(), true).cast::<KeyAccC>();
+        let ring = palloc(size_of::<SiftTopKHeapC>() * nrings, true).cast::<SiftTopKHeapC>();
+        for q in 0..nrings {
             *ring.add(q) = SiftTopKHeapC {
                 e: ptr::null_mut(),
                 n: 0,
@@ -409,29 +388,27 @@ pub unsafe fn sift_rs_f2a_sbld_key_new(
                 order: ring_order.cast::<SiftTopKOrderC>(),
             };
         }
-    }
-    // SAFETY: initializes key fields and accumulators.
-    unsafe {
+
         (*k).ring = ring;
         (*k).ord = ord;
         (*k).scope_key = sk;
         (*k).spill_file = -1;
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    crate::try_status!(unsafe {
-        scube_init_group_inner(&mut (*k).l1_all, sbld_l1_shape(&sp), err)
-    });
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    crate::try_status!(unsafe { scube_init_group_inner(&mut (*k).l2_all, sp.shape, err) });
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
+
+        crate::try_status!(scube_init_group_inner(
+            &mut (*k).l1_all,
+            sbld_l1_shape(&sp),
+            err
+        ));
+        crate::try_status!(scube_init_group_inner(&mut (*k).l2_all, sp.shape, err));
+
         sift_smonth_init(&mut (*k).l1_months);
         sift_smonth_init(&mut (*k).l2_months);
         sift_sday_init(&mut (*k).l1_days);
         sift_sday_init(&mut (*k).l2_days);
         *out = k;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_sbld_key_acc`.
@@ -444,32 +421,28 @@ pub unsafe fn sift_rs_f2a_sbld_key_acc(
     out: &mut *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads view and spec.
-    let (v, sp) = unsafe {
-        let v = bld_view(b);
-        let sp = bld_spec(&v);
-        (v, sp)
-    };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let mut idx = unsafe { *v.nactive };
-    let mut found = false;
-    // SAFETY: looks up or inserts `ord` in `b.key_index`.
-    crate::try_status!(unsafe { sift_f2a_bld_key_index_insert(b, ord, &mut idx, &mut found, err) });
-    if found {
-        // SAFETY: `idx < nactive`.
-        unsafe { *out = *(*v.keys_ptr).add(idx as usize) };
-        return SiftStatus::Ok;
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    if unsafe { *v.nactive == *v.capkeys } {
-        // SAFETY: grows key arrays.
-        unsafe { keys_grow(&v) };
-    }
-    let mut k = ptr::null_mut();
-    // SAFETY: constructs new `KeyAcc`.
-    crate::try_status!(unsafe { sift_rs_f2a_sbld_key_new(b, ord, &mut k, err) });
-    // SAFETY: stores new key at `idx` and advances `nactive`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (v, sp) = {
+            let v = bld_view(b);
+            let sp = bld_spec(&v);
+            (v, sp)
+        };
+        let mut idx = *v.nactive;
+        let mut found = false;
+        crate::try_status!(sift_f2a_bld_key_index_insert(
+            b, ord, &mut idx, &mut found, err
+        ));
+        if found {
+            *out = *(*v.keys_ptr).add(idx as usize);
+            return SiftStatus::Ok;
+        }
+        if *v.nactive == *v.capkeys {
+            keys_grow(&v);
+        }
+        let mut k = ptr::null_mut();
+        crate::try_status!(sift_rs_f2a_sbld_key_new(b, ord, &mut k, err));
+
         *v.nactive = idx + 1;
         *(*v.keys_ptr).add(idx as usize) = k;
         (*k).idx = idx;
@@ -477,8 +450,9 @@ pub unsafe fn sift_rs_f2a_sbld_key_acc(
             (*k).l2_from_l1 = true;
         }
         *out = k;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_scope_ring_depth`.
@@ -571,41 +545,35 @@ pub unsafe fn sift_rs_f2a_sbld_cut_if_full(
     b: *mut crate::cube::abi::RustScopeBuild,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads view and spec.
-    let (v, sp) = unsafe {
-        let v = bld_view(b);
-        let sp = bld_spec(&v);
-        (v, sp)
-    };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if unsafe { *v.nactive == 0 } || !unsafe { sift_rs_f2a_sbld_runs_allowed(b) } {
-        return SiftStatus::Ok;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (v, sp) = {
+            let v = bld_view(b);
+            let sp = bld_spec(&v);
+            (v, sp)
+        };
+        if *v.nactive == 0 || !sift_rs_f2a_sbld_runs_allowed(b) {
+            return SiftStatus::Ok;
+        }
+        let need = {
+            let peak = v.stats_core.add(ST_PEAK_LIVE);
+            *peak = (*peak).max(*v.live as u64);
+            *v.live >= *v.acc_room || sift_rs_f2a_sbld_over_budget(b)
+        };
+        if !need {
+            return SiftStatus::Ok;
+        }
+        let mut over = false;
+        crate::try_status!(sift_rs_f2a_sbld_evict_if_over(b, &mut over, err));
+        let hard = sbld_hard_cap(b, &v, &sp);
+        let cut = over
+            || (sift_f2a_mcxt_mem_allocated(v.mcxt, true) > hard
+                && sift_f2a_mcxt_mem_allocated(v.acc_cx, true) >= (hard / 2).min(512 * 1024));
+        if cut {
+            return sift_rs_f2a_sbld_run_cut(b, err);
+        }
+        SiftStatus::Ok
     }
-    // SAFETY: updates `peak_live` and checks room/budget.
-    let need = unsafe {
-        let peak = v.stats_core.add(ST_PEAK_LIVE);
-        *peak = (*peak).max(*v.live as u64);
-        *v.live >= *v.acc_room || sift_rs_f2a_sbld_over_budget(b)
-    };
-    if !need {
-        return SiftStatus::Ok;
-    }
-    let mut over = false;
-    // SAFETY: attempts eviction first.
-    crate::try_status!(unsafe { sift_rs_f2a_sbld_evict_if_over(b, &mut over, err) });
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let hard = unsafe { sbld_hard_cap(b, &v, &sp) };
-    let cut = over
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        || (unsafe { sift_f2a_mcxt_mem_allocated(v.mcxt, true) } > hard
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            && unsafe { sift_f2a_mcxt_mem_allocated(v.acc_cx, true) }
-                >= (hard / 2).min(512 * 1024));
-    if cut {
-        // SAFETY: cuts run.
-        return unsafe { sift_rs_f2a_sbld_run_cut(b, err) };
-    }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_sbld_runs_allowed`.

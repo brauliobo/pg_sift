@@ -67,36 +67,36 @@ pub unsafe fn sift_col_point_tids(
 /// # Safety
 /// `def` and `p` must be valid pointers.
 pub unsafe fn sift_col_wbuf_lookup_ok(def: *const SiftColDef, p: *const SiftColPredC) -> bool {
-    // SAFETY: `def` and `p` are valid.
-    let (d, pr) = unsafe { (&*def, &*p) };
-    if ((pr.op as u32) != SIFT_COLOP_EQ && (pr.op as u32) != SIFT_COLOP_IN)
-        || pr.nvals < 1
-        || pr.nvals > SIFT_CWBUF_LOOKUP_MAX
-    {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (d, pr) = (&*def, &*p);
+        if ((pr.op as u32) != SIFT_COLOP_EQ && (pr.op as u32) != SIFT_COLOP_IN)
+            || pr.nvals < 1
+            || pr.nvals > SIFT_CWBUF_LOOKUP_MAX
+        {
+            return false;
+        }
+        if d.parent >= 0
+            || d.kind != SIFT_COLK_SCALAR
+            || d.lanes != 0
+            || d.lane != 0
+            || (d.flags & (SIFT_COLD_LOSSY | SIFT_COLD_ASTEXT)) != 0
+            || def_has_kinds(def)
+        {
+            return false;
+        }
+        matches!(
+            d.col_type,
+            SIFT_COLT_INT2
+                | SIFT_COLT_INT4
+                | SIFT_COLT_INT8
+                | SIFT_COLT_DATE
+                | SIFT_COLT_TIMESTAMP
+                | SIFT_COLT_TIMESTAMPTZ
+                | SIFT_COLT_TEXT
+                | SIFT_COLT_UUID
+        )
     }
-    // SAFETY: pure leaf check.
-    if d.parent >= 0
-        || d.kind != SIFT_COLK_SCALAR
-        || d.lanes != 0
-        || d.lane != 0
-        || (d.flags & (SIFT_COLD_LOSSY | SIFT_COLD_ASTEXT)) != 0
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `def_has_kinds`.
-        || unsafe { def_has_kinds(def) }
-    {
-        return false;
-    }
-    matches!(
-        d.col_type,
-        SIFT_COLT_INT2
-            | SIFT_COLT_INT4
-            | SIFT_COLT_INT8
-            | SIFT_COLT_DATE
-            | SIFT_COLT_TIMESTAMP
-            | SIFT_COLT_TIMESTAMPTZ
-            | SIFT_COLT_TEXT
-            | SIFT_COLT_UUID
-    )
 }
 
 /// C-ABI FFI entrypoint for `sift_col_wbuf_lookup`.
@@ -110,76 +110,64 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
     n_out: *mut u32,
     out: *mut *mut CItemPointerData,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `n_out` and `out` are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *n_out = 0;
         *out = ptr::null_mut();
-    }
-    let sp = src as *mut SiftColSourceC;
-    // SAFETY: `sp` points to a valid `SiftColSource`.
-    let (flags, index, heap, schema, src_mcxt, dir) = unsafe {
-        (
+
+        let sp = src as *mut SiftColSourceC;
+        let (flags, index, heap, schema, src_mcxt, dir) = (
             (*sp).flags,
             (*sp).index,
             (*sp).heap,
             (*sp).schema,
             (*sp).mcxt,
             (*sp).dir,
-        )
-    };
-    if (flags & SIFT_COLO_NOWBUF) == 0 {
-        return Ok(());
-    }
-    // SAFETY: `dir` points to a valid `SiftDirSnapshot`.
-    let (nsegs, segs) = unsafe {
-        let d = &*dir;
-        (d.nsegs as usize, d.segs_ptr())
-    };
-    let mut all = Vec::<CItemPointerData>::new();
-    let mut rows: u64 = 0;
-    for seg in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs) } {
-        if seg.kind != SIFT_SEG_WBUF_OPEN && seg.kind != SIFT_SEG_WBUF_SEALED {
-            continue;
+        );
+        if (flags & SIFT_COLO_NOWBUF) == 0 {
+            return Ok(());
         }
-        let mut m = 0u32;
-        let mut r = 0u64;
-        let mut t = ptr::null_mut();
-        // SAFETY: invokes `sift_rs_cwbuf_lookup`.
-        unsafe { sift_rs_cwbuf_lookup(index, seg, schema, p, src_mcxt, &mut m, &mut r, &mut t) }?;
-        rows += r;
-        if m > 0 {
-            // SAFETY: `t` holds `m` valid `CItemPointerData` entries.
-            let sl = unsafe { core::slice::from_raw_parts(t, m as usize) };
-            all.extend_from_slice(sl);
+        let (nsegs, segs) = {
+            let d = &*dir;
+            (d.nsegs as usize, d.segs_ptr())
+        };
+        let mut all = Vec::<CItemPointerData>::new();
+        let mut rows: u64 = 0;
+        for seg in sift_pg_base::guard::opt_slice(segs, nsegs) {
+            if seg.kind != SIFT_SEG_WBUF_OPEN && seg.kind != SIFT_SEG_WBUF_SEALED {
+                continue;
+            }
+            let mut m = 0u32;
+            let mut r = 0u64;
+            let mut t = ptr::null_mut();
+            sift_rs_cwbuf_lookup(index, seg, schema, p, src_mcxt, &mut m, &mut r, &mut t)?;
+            rows += r;
+            if m > 0 {
+                let sl = core::slice::from_raw_parts(t, m as usize);
+                all.extend_from_slice(sl);
+            }
         }
-    }
-    if (all.len() as u64) * 4 > rows {
-        // SAFETY: clears `SIFT_COLO_NOWBUF` on `sp`.
-        unsafe { (*sp).flags = flags & !SIFT_COLO_NOWBUF };
-        return Ok(());
-    }
-    if !all.is_empty() {
-        // SAFETY: queries heap relation blocks via `SIFT_HOST_TRY`.
-        let nblocks: u32 = host_out(0, |output, err| unsafe {
-            sift_cpg_rel_nblocks(heap, output, err)
-        })?;
-        all.retain(|tid| {
-            let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
-            blk < nblocks
-        });
-    }
-    if !all.is_empty() {
-        // SAFETY: allocates output array in `mcxt`.
-        let dst = unsafe { pg_alloc(mcxt, all.len() * size_of::<CItemPointerData>(), 8, false)? }
-            as *mut CItemPointerData;
-        // SAFETY: copies kept TIDs into `dst`.
-        unsafe {
+        if (all.len() as u64) * 4 > rows {
+            (*sp).flags = flags & !SIFT_COLO_NOWBUF;
+            return Ok(());
+        }
+        if !all.is_empty() {
+            let nblocks: u32 = host_out(0, |output, err| sift_cpg_rel_nblocks(heap, output, err))?;
+            all.retain(|tid| {
+                let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
+                blk < nblocks
+            });
+        }
+        if !all.is_empty() {
+            let dst = pg_alloc(mcxt, all.len() * size_of::<CItemPointerData>(), 8, false)?
+                as *mut CItemPointerData;
+
             sift_pg_base::guard::write_slice(dst, all.as_ref());
             *n_out = all.len() as u32;
             *out = dst;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Direct infallible C-ABI export of `sift_col_point_lazy`.
@@ -209,105 +197,90 @@ pub(crate) unsafe fn sift_rs_col_point_next(
     max: u32,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let sp = src as *mut SiftColSourceC;
-    // SAFETY: `sp` points to a valid `SiftColSource`.
-    let (nseg, seg_arr, mut pstream) = unsafe { ((*sp).nseg, (*sp).seg, (*sp).pstream) };
-    let mut n = 0u32;
-    let mut buf = [0u64; 128];
-    let mut eb = SiftErrBuf::zeroed();
-    while n < max && pstream < nseg {
-        // SAFETY: `pstream < nseg`.
-        let c = unsafe { &mut *seg_arr.add(pstream as usize) };
-        if c.ps.is_null() {
-            pstream += 1;
-            continue;
-        }
-        let seg = c.seg;
-        // SAFETY: `seg` points to a valid `SiftColSegment`.
-        let nsb = unsafe { (*(seg as *const SiftColSegmentC)).nsb };
-        let want = (max - n).min(buf.len() as u32);
-        let mut got = 0u32;
-        // SAFETY: pulls next batch of keys from point stream via `SIFT_HOST_TRY`.
-        let st = unsafe {
-            crate::guard::run_ffi(&mut eb, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sp = src as *mut SiftColSourceC;
+        let (nseg, seg_arr, mut pstream) = ((*sp).nseg, (*sp).seg, (*sp).pstream);
+        let mut n = 0u32;
+        let mut buf = [0u64; 128];
+        let mut eb = SiftErrBuf::zeroed();
+        while n < max && pstream < nseg {
+            let c = &mut *seg_arr.add(pstream as usize);
+            if c.ps.is_null() {
+                pstream += 1;
+                continue;
+            }
+            let seg = c.seg;
+            let nsb = (*(seg as *const SiftColSegmentC)).nsb;
+            let want = (max - n).min(buf.len() as u32);
+            let mut got = 0u32;
+            let st = crate::guard::run_ffi(&mut eb, || {
                 crate::seg::points_stream::sift_rs_cseg_point_stream_next(
                     c.ps,
                     buf.as_mut_ptr(),
                     want,
                     &mut got,
                 )
-            })
-        };
-        if !st.is_ok() {
-            // SAFETY: saves `pstream` before returning error.
-            unsafe { (*sp).pstream = pstream };
-            return Err(err_from_buf(st, &eb));
-        }
-        let mut sb = u32::MAX;
-        let mut mode = 0i32;
-        for &key in buf.iter().take(got as usize) {
-            let b = block_sb(key_block(key));
-            if b != sb {
-                sb = b;
-                // SAFETY: queries unit of superblock.
-                let u = unsafe { crate::seg::seg_core::sift_cseg_unit_of_sb(seg, sb) };
-                if u == SIFT_CUNIT_UNKNOWN {
-                    // SAFETY: saves `pstream`.
-                    unsafe { (*sp).pstream = pstream };
-                    return Err(invariant_err(
-                        "sift_col: the addresses of a segment cut by key name no unit",
-                    ));
-                }
-                // SAFETY: checks `c.pkept` and `sift_cseg_dirty`.
-                let kept = u < nsb && unsafe { bit_test(c.pkept, u) };
-                if !kept {
-                    mode = 0;
-                } else {
-                    let mut dirty = false;
-                    // SAFETY: queries liveness via `SIFT_HOST_TRY`.
-                    let st = unsafe {
-                        crate::guard::run_ffi(&mut eb, || {
+            });
+            if !st.is_ok() {
+                (*sp).pstream = pstream;
+                return Err(err_from_buf(st, &eb));
+            }
+            let mut sb = u32::MAX;
+            let mut mode = 0i32;
+            for &key in buf.iter().take(got as usize) {
+                let b = block_sb(key_block(key));
+                if b != sb {
+                    sb = b;
+                    let u = crate::seg::seg_core::sift_cseg_unit_of_sb(seg, sb);
+                    if u == SIFT_CUNIT_UNKNOWN {
+                        (*sp).pstream = pstream;
+                        return Err(invariant_err(
+                            "sift_col: the addresses of a segment cut by key name no unit",
+                        ));
+                    }
+                    let kept = u < nsb && bit_test(c.pkept, u);
+                    if !kept {
+                        mode = 0;
+                    } else {
+                        let mut dirty = false;
+                        let st = crate::guard::run_ffi(&mut eb, || {
                             crate::seg::seg_core_exports::sift_rs_unit_dirty(
                                 seg.cast(),
                                 u,
                                 &mut dirty,
                             )
-                        })
-                    };
-                    if !st.is_ok() {
-                        // SAFETY: saves `pstream`.
-                        unsafe { (*sp).pstream = pstream };
-                        return Err(err_from_buf(st, &eb));
-                    }
-                    if dirty {
-                        mode = 2;
-                        // SAFETY: marks unit `u` pending in `c.ppend`.
-                        unsafe { bit_set(c.ppend, u) };
-                    } else {
-                        mode = 1;
+                        });
+                        if !st.is_ok() {
+                            (*sp).pstream = pstream;
+                            return Err(err_from_buf(st, &eb));
+                        }
+                        if dirty {
+                            mode = 2;
+                            bit_set(c.ppend, u);
+                        } else {
+                            mode = 1;
+                        }
                     }
                 }
+                if mode == 1 {
+                    *out_tids.add(n as usize) = key;
+                    n += 1;
+                }
             }
-            if mode == 1 {
-                // SAFETY: `n < max`.
-                unsafe { *out_tids.add(n as usize) = key };
-                n += 1;
+            if got == 0 {
+                let nw = col_nwords(nsb as usize);
+                ptr::copy_nonoverlapping(c.ppend, c.keep, nw);
+                c.ps = ptr::null_mut();
+                pstream += 1;
             }
         }
-        if got == 0 {
-            let nw = col_nwords(nsb as usize);
-            // SAFETY: copies `c.ppend` into `c.keep`.
-            unsafe { ptr::copy_nonoverlapping(c.ppend, c.keep, nw) };
-            c.ps = ptr::null_mut();
-            pstream += 1;
-        }
-    }
-    // SAFETY: updates `sp->pstream` and `n_out`.
-    unsafe {
+
         (*sp).pstream = pstream;
         *n_out = n;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `sift_col_point_sel`.
@@ -320,42 +293,36 @@ pub unsafe fn sift_rs_col_point_sel(
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `unit` and `unit.priv_ptr` are valid.
-        let cu = unsafe { &*((*unit).priv_ptr as *const ColUnitC) };
-        if cu.prow.is_null() {
-            // SAFETY: `out` is valid.
-            unsafe { *out = -1 };
-            return Ok(());
-        }
-        // SAFETY: `sel` and `cu.src` are valid.
-        let (sel_ref, arena) = unsafe { (&mut *sel, (*(cu.src as *const SiftColSourceC)).arena) };
-        let nw = sel_ref.nwords as usize;
-        // SAFETY: allocates zeroed bitmap in `arena`.
-        let keep = unsafe { pg_alloc(arena, nw * size_of::<u64>(), 8, true)? } as *mut u64;
-        // SAFETY: `cu.seg` points to a valid `SiftColSegment`.
-        let base = unsafe {
-            let sbdir = (*(cu.seg as *const SiftColSegmentC)).sbdir;
-            (*sbdir.add(cu.u as usize)).rank_base
-        };
-        for k in 0..(cu.nprow as usize) {
-            // SAFETY: `cu.prow[k]` is valid.
-            let r = (u64::from(unsafe { *cu.prow.add(k) }).wrapping_sub(base)) as u32;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `bit_test`.
-            if r < sel_ref.n && unsafe { bit_test(sel_ref.bits, r) } {
-                // SAFETY: `r < sel_ref.n`.
-                unsafe { bit_set(keep, r) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let cu = &*((*unit).priv_ptr as *const ColUnitC);
+            if cu.prow.is_null() {
+                *out = -1;
+                return Ok(());
             }
-        }
-        // SAFETY: writes `keep` into `sel.bits`, recounts, and writes `out`.
-        unsafe {
+            let (sel_ref, arena) = (&mut *sel, (*(cu.src as *const SiftColSourceC)).arena);
+            let nw = sel_ref.nwords as usize;
+            let keep = pg_alloc(arena, nw * size_of::<u64>(), 8, true)? as *mut u64;
+            let base = {
+                let sbdir = (*(cu.seg as *const SiftColSegmentC)).sbdir;
+                (*sbdir.add(cu.u as usize)).rank_base
+            };
+            for k in 0..(cu.nprow as usize) {
+                let r = (u64::from(*cu.prow.add(k)).wrapping_sub(base)) as u32;
+                if r < sel_ref.n && bit_test(sel_ref.bits, r) {
+                    bit_set(keep, r);
+                }
+            }
+
             ptr::copy_nonoverlapping(keep, sel_ref.bits, nw);
             sift_col_sel_count(sel);
             *out = cu.ppred;
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// C-ABI FFI entrypoint for `sift_col_point_narrow`.
@@ -366,62 +333,54 @@ pub(crate) unsafe fn sift_rs_col_point_narrow(
     unit: *const SiftColUnitC,
     sel: &mut SiftColSelC,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `unit` and `unit.priv_ptr` are valid.
-    let cu = unsafe { &*((*unit).priv_ptr as *const ColUnitC) };
-    if cu.prow.is_null() && cu.ptid.is_null() {
-        return Ok(());
-    }
-    // SAFETY: `sel` and `cu.src` are valid.
-    let (sel_ref, arena) = unsafe { (&mut *sel, (*(cu.src as *const SiftColSourceC)).arena) };
-    let nw = sel_ref.nwords as usize;
-    // SAFETY: allocates zeroed bitmap in `arena`.
-    let keep = unsafe { pg_alloc(arena, nw * size_of::<u64>(), 8, true)? } as *mut u64;
-    if !cu.prow.is_null() {
-        // SAFETY: `cu.seg` points to a valid `SiftColSegment`.
-        let base = unsafe {
-            let sbdir = (*(cu.seg as *const SiftColSegmentC)).sbdir;
-            (*sbdir.add(cu.u as usize)).rank_base
-        };
-        for k in 0..(cu.nprow as usize) {
-            // SAFETY: `cu.prow[k]` is valid.
-            let r = (u64::from(unsafe { *cu.prow.add(k) }).wrapping_sub(base)) as u32;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `bit_test`.
-            if r < sel_ref.n && unsafe { bit_test(sel_ref.bits, r) } {
-                // SAFETY: `r < sel_ref.n`.
-                unsafe { bit_set(keep, r) };
-            }
-        }
-    } else {
-        let mut rows = vec![0u32; (cu.nptid as usize).max(1)];
-        // SAFETY: resolves TIDs to row ordinals via `SIFT_HOST_TRY`.
-        let n = host_out(0u32, |output, err| unsafe {
-            cunit_find_rows_try(
-                &cu.v,
-                cu.sb,
-                cu.ptid,
-                cu.nptid,
-                rows.as_mut_ptr(),
-                output,
-                err,
-            )
-        })?;
-        for &row in rows.iter().take(n as usize) {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `bit_test`.
-            if row < sel_ref.n && unsafe { bit_test(sel_ref.bits, row) } {
-                // SAFETY: `row < sel_ref.n`.
-                unsafe { bit_set(keep, row) };
-            }
-        }
-    }
-    // SAFETY: copies narrowed bits, recounts, and updates counters.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let cu = &*((*unit).priv_ptr as *const ColUnitC);
+        if cu.prow.is_null() && cu.ptid.is_null() {
+            return Ok(());
+        }
+        let (sel_ref, arena) = (&mut *sel, (*(cu.src as *const SiftColSourceC)).arena);
+        let nw = sel_ref.nwords as usize;
+        let keep = pg_alloc(arena, nw * size_of::<u64>(), 8, true)? as *mut u64;
+        if !cu.prow.is_null() {
+            let base = {
+                let sbdir = (*(cu.seg as *const SiftColSegmentC)).sbdir;
+                (*sbdir.add(cu.u as usize)).rank_base
+            };
+            for k in 0..(cu.nprow as usize) {
+                let r = (u64::from(*cu.prow.add(k)).wrapping_sub(base)) as u32;
+                if r < sel_ref.n && bit_test(sel_ref.bits, r) {
+                    bit_set(keep, r);
+                }
+            }
+        } else {
+            let mut rows = vec![0u32; (cu.nptid as usize).max(1)];
+            let n = host_out(0u32, |output, err| {
+                cunit_find_rows_try(
+                    &cu.v,
+                    cu.sb,
+                    cu.ptid,
+                    cu.nptid,
+                    rows.as_mut_ptr(),
+                    output,
+                    err,
+                )
+            })?;
+            for &row in rows.iter().take(n as usize) {
+                if row < sel_ref.n && bit_test(sel_ref.bits, row) {
+                    bit_set(keep, row);
+                }
+            }
+        }
+
         ptr::copy_nonoverlapping(keep, sel_ref.bits, nw);
         let cnt = sift_col_sel_count(sel);
         let sp = cu.src as *mut SiftColSourceC;
         (*sp).cnt.point_units += 1;
         (*sp).cnt.point_rows += u64::from(cnt);
+
+        Ok(())
     }
-    Ok(())
 }
 
 // ---- scope.c ----

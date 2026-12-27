@@ -568,35 +568,34 @@ pub(crate) unsafe fn sift_f2s_dims_slab_exact(
     rb_ptr: *const CRowBuf,
     want: u32,
 ) -> u32 {
-    let p = unsafe { &*p_ptr };
-    let (sc, store, rb) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = &*p_ptr;
+        let (sc, store, rb) = (
             &*p.sc.cast::<CScopeCfgFull>(),
             &*p.store.cast::<CF2Store>(),
             &*rb_ptr,
-        )
-    };
-    let mut exact = want;
-    for d in 0..usize::from(sc.shape.ndims).min(SIFT_SCOPE_DIMS_CAP) {
-        if ((want >> d) & 1) == 0 {
-            continue;
-        }
-        let desc = &sc.dim_desc[d];
-        let leaf = usize::from(desc.leaf as u16);
-        let col = unsafe { &*(*store.schema).cols.add(leaf) };
-        let ok = if desc.kind == SIFT_SDIM_DICT
-            && !col.path.is_null()
-            && unsafe { *col.path } != 0
-            && !rb.tag.is_null()
-            && !unsafe { *rb.tag.add(leaf) }.is_null()
-        {
-            unsafe { sift_rs_f2b_dim_slab_dict_exact(*rb.tag.add(leaf), rb.n as u32) }
-        } else if desc.kind == SIFT_SDIM_ARR_FLAGS {
-            let parent = i32::from(col.parent);
-            parent >= 0
-                && unsafe { sift_pg_rowbuf_is_group(rb_ptr.cast(), parent) }
-                && unsafe {
-                    sift_rs_f2b_dim_slab_arr_exact(
+        );
+        let mut exact = want;
+        for d in 0..usize::from(sc.shape.ndims).min(SIFT_SCOPE_DIMS_CAP) {
+            if ((want >> d) & 1) == 0 {
+                continue;
+            }
+            let desc = &sc.dim_desc[d];
+            let leaf = usize::from(desc.leaf as u16);
+            let col = &*(*store.schema).cols.add(leaf);
+            let ok = if desc.kind == SIFT_SDIM_DICT
+                && !col.path.is_null()
+                && *col.path != 0
+                && !rb.tag.is_null()
+                && !(*rb.tag.add(leaf)).is_null()
+            {
+                sift_rs_f2b_dim_slab_dict_exact(*rb.tag.add(leaf), rb.n as u32)
+            } else if desc.kind == SIFT_SDIM_ARR_FLAGS {
+                let parent = i32::from(col.parent);
+                parent >= 0
+                    && sift_pg_rowbuf_is_group(rb_ptr.cast(), parent)
+                    && sift_rs_f2b_dim_slab_arr_exact(
                         rb.n as u32,
                         *rb.estart.add(parent as usize),
                         if !rb.tag.is_null() {
@@ -610,15 +609,15 @@ pub(crate) unsafe fn sift_f2s_dims_slab_exact(
                             ptr::null()
                         },
                     )
-                }
-        } else {
-            true
-        };
-        if !ok {
-            exact &= !(1u32 << d);
+            } else {
+                true
+            };
+            if !ok {
+                exact &= !(1u32 << d);
+            }
         }
+        exact
     }
-    exact
 }
 
 unsafe fn load_granule_str_codes(
@@ -627,13 +626,13 @@ unsafe fn load_granule_str_codes(
     n: usize,
     eb: *mut sift_abi::SiftErrBuf,
 ) -> Result<(Vec<u32>, Vec<bool>, CSiftGranuleDict, bool), SiftStatus> {
-    let mut codes = vec![0u32; n];
-    let mut nl = vec![false; n];
-    // SAFETY: zero-initializes C POD dict descriptor and fills via `SIFT_HOST_TRY`.
-    let mut gd: CSiftGranuleDict = unsafe { core::mem::zeroed() };
-    let mut coded = false;
-    let rs = unsafe {
-        sift_pg_granule_str_codes(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut codes = vec![0u32; n];
+        let mut nl = vec![false; n];
+        let mut gd: CSiftGranuleDict = core::mem::zeroed();
+        let mut coded = false;
+        let rs = sift_pg_granule_str_codes(
             v,
             phys,
             codes.as_mut_ptr(),
@@ -641,12 +640,12 @@ unsafe fn load_granule_str_codes(
             &mut gd,
             &mut coded,
             eb,
-        )
-    };
-    if rs != SiftStatus::Ok {
-        Err(rs)
-    } else {
-        Ok((codes, nl, gd, coded))
+        );
+        if rs != SiftStatus::Ok {
+            Err(rs)
+        } else {
+            Ok((codes, nl, gd, coded))
+        }
     }
 }
 

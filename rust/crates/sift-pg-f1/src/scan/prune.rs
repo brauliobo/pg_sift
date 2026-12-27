@@ -84,26 +84,24 @@ unsafe fn range_hint(
     lo: &[i64],
     hi: &[i64],
 ) -> Result<u32, SiftError> {
-    // SAFETY: `c.seg` points to a valid `SiftColSegment`.
-    let ncols = unsafe { (*(*(c.seg as *const SiftColSegmentC)).schema).ncols as usize };
-    // SAFETY: builds merged per-column range bounds.
-    let rc = unsafe { range_cols(ncols, preds, npreds, range, lo, hi) };
-    let mut best = u32::MAX;
-    for (i, &is_range) in range.iter().enumerate().take(npreds) {
-        if is_range && rc.first[i] == i {
-            let mut cnt = u32::MAX;
-            // SAFETY: queries gorder count via `SIFT_HOST_TRY`.
-            let col = unsafe { (*preds.add(i)).col };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_gorder_count_try`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ncols = (*(*(c.seg as *const SiftColSegmentC)).schema).ncols as usize;
+        let rc = range_cols(ncols, preds, npreds, range, lo, hi);
+        let mut best = u32::MAX;
+        for (i, &is_range) in range.iter().enumerate().take(npreds) {
+            if is_range && rc.first[i] == i {
+                let mut cnt = u32::MAX;
+                let col = (*preds.add(i)).col;
+
                 sift_pg_base::host_result!(cseg_gorder_count_try(
                     c.seg, col, false, rc.l[i], rc.h[i], &mut cnt
-                ))
-            }?;
-            best = best.min(cnt);
+                ))?;
+                best = best.min(cnt);
+            }
         }
+        Ok(best)
     }
-    Ok(best)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -119,44 +117,38 @@ unsafe fn prune_groups(
     keep: *mut u64,
     gdone: &mut [bool],
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` points to a valid `SiftColSegment`.
-    let ncols = unsafe { (*(*(seg as *const SiftColSegmentC)).schema).ncols as usize };
-    // SAFETY: builds merged range bounds.
-    let rc = unsafe { range_cols(ncols, preds, npreds, range, lo, hi) };
-    for i in 0..npreds {
-        if !(range[i] && rc.first[i] == i) {
-            continue;
-        }
-        // SAFETY: `preds[i]` is valid.
-        let icol = unsafe { (*preds.add(i)).col };
-        for e in 0..npreds {
-            if !range[e] || gdone[e] || lo[e] != hi[e] {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ncols = (*(*(seg as *const SiftColSegmentC)).schema).ncols as usize;
+        let rc = range_cols(ncols, preds, npreds, range, lo, hi);
+        for i in 0..npreds {
+            if !(range[i] && rc.first[i] == i) {
                 continue;
             }
-            // SAFETY: `preds[e]` is valid.
-            let ecol = unsafe { (*preds.add(e)).col };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_gorder_grouped_by`.
-            if ecol == icol || !unsafe { cseg_gorder_grouped_by(seg, icol, ecol) } {
-                continue;
-            }
-            // SAFETY: prunes grouped range TIDs.
-            if unsafe {
-                scan_prune_group_tids_impl(
-                    src, c, i as c_int, icol, ecol, lo[e], rc.l[i], rc.h[i], keep,
-                )?
-            } {
-                gdone[e] = true;
-                for (j, gd) in gdone.iter_mut().enumerate().take(npreds) {
-                    // SAFETY: `preds[j]` is valid.
-                    if unsafe { (*preds.add(j)).col } == icol {
-                        *gd = true;
-                    }
+            let icol = (*preds.add(i)).col;
+            for e in 0..npreds {
+                if !range[e] || gdone[e] || lo[e] != hi[e] {
+                    continue;
                 }
-                break;
+                let ecol = (*preds.add(e)).col;
+                if ecol == icol || !cseg_gorder_grouped_by(seg, icol, ecol) {
+                    continue;
+                }
+                if scan_prune_group_tids_impl(
+                    src, c, i as c_int, icol, ecol, lo[e], rc.l[i], rc.h[i], keep,
+                )? {
+                    gdone[e] = true;
+                    for (j, gd) in gdone.iter_mut().enumerate().take(npreds) {
+                        if (*preds.add(j)).col == icol {
+                            *gd = true;
+                        }
+                    }
+                    break;
+                }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 unsafe fn make_test(
@@ -181,38 +173,30 @@ unsafe fn num_test(
     sig: bool,
     t: &mut SiftCTestC,
 ) -> Result<(), SiftError> {
-    let sp = src as *const SiftColSourceC;
-    // SAFETY: `preds[i]` and `sp` are valid.
-    let (p, nsig) = unsafe { (preds.add(i), (*sp).nsig as usize) };
-    // SAFETY: `p` is valid and non-null per caller contract.
-    if !sig || unsafe { (*p).nvals } < SIG_TEST_NVALS || i >= nsig {
-        // SAFETY: compiles uncached numeric test.
-        return unsafe { make_test(src, def, p, t) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sp = src as *const SiftColSourceC;
+        let (p, nsig) = (preds.add(i), (*sp).nsig as usize);
+        if !sig || (*p).nvals < SIG_TEST_NVALS || i >= nsig {
+            return make_test(src, def, p, t);
+        }
+        let (sigtest, sigcx) = ((*sp).sigtest, (*sp).sigcx);
+        let mut slot = *sigtest.add(i);
+        if slot.is_null() {
+            let old = sift_r3_mcxt_switch(sigcx);
+            let res = (|| -> Result<*mut SiftCTestC, SiftError> {
+                let st_ptr =
+                    pg_alloc(ptr::null_mut(), size_of::<SiftCTestC>(), 8, true)? as *mut SiftCTestC;
+                make_test(src, def, p, st_ptr)?;
+                Ok(st_ptr)
+            })();
+            sift_r3_mcxt_switch(old);
+            slot = res?;
+            *sigtest.add(i) = slot;
+        }
+        *t = *slot;
+        Ok(())
     }
-    // SAFETY: `sp` points to a valid `SiftColSource`.
-    let (sigtest, sigcx) = unsafe { ((*sp).sigtest, (*sp).sigcx) };
-    // SAFETY: `i < nsig`.
-    let mut slot = unsafe { *sigtest.add(i) };
-    if slot.is_null() {
-        // SAFETY: switches into `sigcx` and always restores `old`.
-        let old = unsafe { sift_r3_mcxt_switch(sigcx) };
-        let res = (|| -> Result<*mut SiftCTestC, SiftError> {
-            // SAFETY: allocates `SiftCTestC` in `sigcx`.
-            let st_ptr = unsafe { pg_alloc(ptr::null_mut(), size_of::<SiftCTestC>(), 8, true)? }
-                as *mut SiftCTestC;
-            // SAFETY: compiles test into `st_ptr`.
-            unsafe { make_test(src, def, p, st_ptr)? };
-            Ok(st_ptr)
-        })();
-        // SAFETY: restores MemoryContext.
-        unsafe { sift_r3_mcxt_switch(old) };
-        slot = res?;
-        // SAFETY: stores cached pointer.
-        unsafe { *sigtest.add(i) = slot };
-    }
-    // SAFETY: copies cached test into `t`.
-    unsafe { *t = *slot };
-    Ok(())
 }
 
 #[inline]
@@ -238,75 +222,63 @@ unsafe fn prune_set_meets(
     pr: &PruneRangeC,
     sig: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` points to a valid `SiftColSegment`.
-    let cols = unsafe { (*(*(seg as *const SiftColSegmentC)).schema).cols };
-    for i in 0..npreds {
-        // SAFETY: checks if range is empty.
-        if unsafe { scan_window_empty(keep, pr) } {
-            break;
-        }
-        // SAFETY: `preds[i]` and `cols[col]` are valid.
-        let pi = unsafe { &*preds.add(i) };
-        // SAFETY: Caller guarantees raw pointer validity and FFI invariants.
-        let def = unsafe { cols.add(pi.col as usize) };
-        // SAFETY: `def` is valid and non-null per caller contract.
-        if unsafe { (*def).store } != SIFT_COLS_INT || unsafe { sift_colw_is_wide_pred(def, pi) } {
-            continue;
-        }
-        // SAFETY: zero-init `SiftCTestC`.
-        let mut t: SiftCTestC = unsafe { core::mem::zeroed() };
-        // SAFETY: builds numeric test.
-        unsafe { num_test(src, def, preds, i, sig, &mut t)? };
-        if t.kind != COL_TEST_SET || t.chain {
-            continue;
-        }
-        // SAFETY: copies `t.set[0..t.nset]`.
-        let mut vals = unsafe { core::slice::from_raw_parts(t.set, t.nset as usize) }.to_vec();
-        for j in 0..npreds {
-            if vals.is_empty() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cols = (*(*(seg as *const SiftColSegmentC)).schema).cols;
+        for i in 0..npreds {
+            if scan_window_empty(keep, pr) {
                 break;
             }
-            if j == i {
+            let pi = &*preds.add(i);
+            let def = cols.add(pi.col as usize);
+            if (*def).store != SIFT_COLS_INT || sift_colw_is_wide_pred(def, pi) {
                 continue;
             }
-            // SAFETY: `preds[j]` is valid.
-            let pj = unsafe { &*preds.add(j) };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_colw_is_wide_pred`.
-            if pj.col != pi.col || unsafe { sift_colw_is_wide_pred(def, pj) } {
+            let mut t: SiftCTestC = core::mem::zeroed();
+            num_test(src, def, preds, i, sig, &mut t)?;
+            if t.kind != COL_TEST_SET || t.chain {
                 continue;
             }
-            // SAFETY: zero-init `SiftCTestC`.
-            let mut u: SiftCTestC = unsafe { core::mem::zeroed() };
-            // SAFETY: builds numeric test.
-            unsafe { num_test(src, def, preds, j, sig, &mut u)? };
-            if !is_key_test(&u) {
-                continue;
+            let mut vals = core::slice::from_raw_parts(t.set, t.nset as usize).to_vec();
+            for j in 0..npreds {
+                if vals.is_empty() {
+                    break;
+                }
+                if j == i {
+                    continue;
+                }
+                let pj = &*preds.add(j);
+                if pj.col != pi.col || sift_colw_is_wide_pred(def, pj) {
+                    continue;
+                }
+                let mut u: SiftCTestC = core::mem::zeroed();
+                num_test(src, def, preds, j, sig, &mut u)?;
+                if !is_key_test(&u) {
+                    continue;
+                }
+                vals.retain(|&v| crate::core::ctest::sift_ctest_key((&raw const u), v));
             }
-            // SAFETY: filters `vals` by `sift_ctest_key`.
-            vals.retain(|&v| unsafe { crate::core::ctest::sift_ctest_key((&raw const u), v) });
-        }
-        if vals.len() < t.nset as usize {
-            t.kind = if vals.is_empty() {
-                COL_TEST_NONE
-            } else {
-                COL_TEST_SET
-            };
-            t.set = vals.as_ptr();
-            t.nset = vals.len() as u32;
-            if !vals.is_empty() {
-                t.lo = vals[0];
-                t.hi = vals[vals.len() - 1];
-            }
-            t.fold_valid = false;
-            // SAFETY: prunes segment units via `SIFT_HOST_TRY`.
-            unsafe {
+            if vals.len() < t.nset as usize {
+                t.kind = if vals.is_empty() {
+                    COL_TEST_NONE
+                } else {
+                    COL_TEST_SET
+                };
+                t.set = vals.as_ptr();
+                t.nset = vals.len() as u32;
+                if !vals.is_empty() {
+                    t.lo = vals[0];
+                    t.hi = vals[vals.len() - 1];
+                }
+                t.fold_valid = false;
+
                 sift_pg_base::host_result!(cseg_prune_full_try(
                     seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, true
-                ))
-            }?;
+                ))?;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 unsafe fn prune_preds(
@@ -318,171 +290,127 @@ unsafe fn prune_preds(
     pr: &PruneRangeC,
     sig: bool,
 ) -> Result<(), SiftError> {
-    let mut lo = vec![0i64; npreds.max(1)];
-    let mut hi = vec![0i64; npreds.max(1)];
-    let mut range = vec![false; npreds.max(1)];
-    let mut late = vec![false; npreds.max(1)];
-    let mut gdone = vec![false; npreds.max(1)];
-    let mut set_ptrs = vec![ptr::null::<i64>(); npreds.max(1)];
-    let mut nset = vec![0u32; npreds.max(1)];
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut lo = vec![0i64; npreds.max(1)];
+        let mut hi = vec![0i64; npreds.max(1)];
+        let mut range = vec![false; npreds.max(1)];
+        let mut late = vec![false; npreds.max(1)];
+        let mut gdone = vec![false; npreds.max(1)];
+        let mut set_ptrs = vec![ptr::null::<i64>(); npreds.max(1)];
+        let mut nset = vec![0u32; npreds.max(1)];
 
-    // SAFETY: `seg` and `src` point to valid `SiftColSegment` / `SiftColSource`.
-    let (cols, flags) = unsafe {
-        (
+        let (cols, flags) = (
             (*(*(seg as *const SiftColSegmentC)).schema).cols,
             (*(src as *const SiftColSourceC)).flags,
-        )
-    };
-    if !pr.top.is_null() {
-        // SAFETY: `pr.top` is valid.
-        unsafe {
+        );
+        if !pr.top.is_null() {
             (*pr.top).others = npreds > 1;
             (*pr.top).rhint = u32::MAX;
         }
-    }
-    for pass in 0..2 {
-        if pass == 1
-            && npreds > 1
-            && !pr.top.is_null()
-            && (flags & SIFT_COLO_POINT_TIDS) != 0
-            && (flags & SIFT_COLO_POINT_ROWS) == 0
-        {
-            let mut first: c_int = -1;
-            let mut keys = false;
+        for pass in 0..2 {
+            if pass == 1
+                && npreds > 1
+                && !pr.top.is_null()
+                && (flags & SIFT_COLO_POINT_TIDS) != 0
+                && (flags & SIFT_COLO_POINT_ROWS) == 0
+            {
+                let mut first: c_int = -1;
+                let mut keys = false;
+                for i in 0..npreds {
+                    let pi = &*preds.add(i);
+                    let def = cols.add(pi.col as usize);
+                    if range[i]
+                        || sift_colw_is_wide_pred(def, pi)
+                        || cseg_point_count(seg, pi.col) == 0
+                    {
+                        continue;
+                    }
+                    if first < 0 {
+                        first = pi.col;
+                    }
+                    keys |= pi.col != first;
+                    if (*def).store == SIFT_COLS_STR {
+                        continue;
+                    }
+                    let mut t: SiftCTestC = core::mem::zeroed();
+                    num_test(src, def, preds, i, sig, &mut t)?;
+                    range[i] = t.kind == COL_TEST_RANGE;
+                    lo[i] = t.lo;
+                    hi[i] = t.hi;
+                }
+                if keys {
+                    let rh = range_hint(&*pr.top, preds, npreds, &range, &lo, &hi)?;
+                    (*pr.top).rhint = rh;
+                }
+            }
             for i in 0..npreds {
-                // SAFETY: `preds[i]` and `cols[col]` are valid.
-                let pi = unsafe { &*preds.add(i) };
-                // SAFETY: Caller guarantees raw pointer validity and FFI invariants.
-                let def = unsafe { cols.add(pi.col as usize) };
-                if range[i]
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_colw_is_wide_pred`.
-                    || unsafe { sift_colw_is_wide_pred(def, pi) }
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_point_count`.
-                    || unsafe { cseg_point_count(seg, pi.col) } == 0
+                let pi = &*preds.add(i);
+                let def = cols.add(pi.col as usize);
+                let has_pt = !pr.top.is_null() && cseg_point_count(seg, pi.col) > 0;
+                if has_pt != (pass == 1) {
+                    continue;
+                }
+                if scan_window_empty(keep, pr) {
+                    break;
+                }
+                if sift_colw_is_wide_pred(def, pi) {
+                    sift_rs_colw_prune(seg, pi, keep)?;
+                    continue;
+                }
+                if pass == 1
+                    && (*def).store == SIFT_COLS_STR
+                    && !pr.top.is_null()
+                    && scan_prune_places_impl(src, &mut *pr.top, i as c_int, pi.col, pi, keep)?
                 {
                     continue;
                 }
-                if first < 0 {
-                    first = pi.col;
+                let mut t: SiftCTestC = core::mem::zeroed();
+                if (*def).store == SIFT_COLS_STR {
+                    seg_test_impl(src, seg, def, pi, &mut t)?;
+                } else {
+                    num_test(src, def, preds, i, sig, &mut t)?;
                 }
-                keys |= pi.col != first;
-                // SAFETY: `def` is valid and non-null per caller contract.
-                if unsafe { (*def).store } == SIFT_COLS_STR {
-                    continue;
+                let pt_done = pass == 1
+                    && !pr.top.is_null()
+                    && scan_prune_point_impl(src, seg, &mut *pr.top, i as c_int, pi.col, &t, keep)?;
+                if !pt_done {
+                    late[i] = npreds > 1 && cseg_set_kinds(seg, pi.col) != 0;
+
+                    host_result!(cseg_prune_full_try(
+                        seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, !late[i]
+                    ))?;
                 }
-                // SAFETY: zero-init `SiftCTestC`.
-                let mut t: SiftCTestC = unsafe { core::mem::zeroed() };
-                // SAFETY: builds numeric test.
-                unsafe { num_test(src, def, preds, i, sig, &mut t)? };
                 range[i] = t.kind == COL_TEST_RANGE;
                 lo[i] = t.lo;
                 hi[i] = t.hi;
-            }
-            if keys {
-                // SAFETY: computes range hint.
-                let rh = unsafe { range_hint(&*pr.top, preds, npreds, &range, &lo, &hi)? };
-                // SAFETY: `pr.top` is valid.
-                unsafe { (*pr.top).rhint = rh };
+                if t.kind == COL_TEST_SET && pass == 0 {
+                    set_ptrs[i] = t.set;
+                    nset[i] = t.nset;
+                }
             }
         }
-        for i in 0..npreds {
-            // SAFETY: `preds[i]` and `cols[col]` are valid.
-            let pi = unsafe { &*preds.add(i) };
-            // SAFETY: Caller guarantees raw pointer validity and FFI invariants.
-            let def = unsafe { cols.add(pi.col as usize) };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_point_count`.
-            let has_pt = !pr.top.is_null() && unsafe { cseg_point_count(seg, pi.col) } > 0;
-            if has_pt != (pass == 1) {
+        for (i, &is_late) in late.iter().enumerate().take(npreds) {
+            if !is_late {
                 continue;
             }
-            // SAFETY: checks if window is empty.
-            if unsafe { scan_window_empty(keep, pr) } {
+            if scan_window_empty(keep, pr) {
                 break;
             }
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_colw_is_wide_pred`.
-            if unsafe { sift_colw_is_wide_pred(def, pi) } {
-                // SAFETY: invokes `sift_rs_colw_prune`.
-                unsafe { sift_rs_colw_prune(seg, pi, keep) }?;
-                continue;
-            }
-            if pass == 1
-                // SAFETY: `def` is valid and non-null per caller contract.
-                && unsafe { (*def).store } == SIFT_COLS_STR
-                && !pr.top.is_null()
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `scan_prune_places_impl`.
-                && unsafe {
-                    scan_prune_places_impl(src, &mut *pr.top, i as c_int, pi.col, pi, keep)?
-                }
-            {
-                continue;
-            }
-            // SAFETY: zero-init `SiftCTestC`.
-            let mut t: SiftCTestC = unsafe { core::mem::zeroed() };
-            // SAFETY: `def` is valid and non-null per caller contract.
-            if unsafe { (*def).store } == SIFT_COLS_STR {
-                // SAFETY: builds segment-cached string test.
-                unsafe { seg_test_impl(src, seg, def, pi, &mut t)? };
+            let pi = &*preds.add(i);
+            let def = cols.add(pi.col as usize);
+            let mut t: SiftCTestC = core::mem::zeroed();
+            if (*def).store == SIFT_COLS_STR {
+                seg_test_impl(src, seg, def, pi, &mut t)?;
             } else {
-                // SAFETY: builds numeric test.
-                unsafe { num_test(src, def, preds, i, sig, &mut t)? };
+                num_test(src, def, preds, i, sig, &mut t)?;
             }
-            let pt_done = pass == 1
-                && !pr.top.is_null()
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `scan_prune_point_impl`.
-                && unsafe {
-                    scan_prune_point_impl(src, seg, &mut *pr.top, i as c_int, pi.col, &t, keep)?
-                };
-            if !pt_done {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_set_kinds`.
-                late[i] = npreds > 1 && unsafe { cseg_set_kinds(seg, pi.col) } != 0;
-                // SAFETY: prunes segment units via `SIFT_HOST_TRY`.
-                unsafe {
-                    host_result!(cseg_prune_full_try(
-                        seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, !late[i]
-                    ))
-                }?;
-            }
-            range[i] = t.kind == COL_TEST_RANGE;
-            lo[i] = t.lo;
-            hi[i] = t.hi;
-            if t.kind == COL_TEST_SET && pass == 0 {
-                set_ptrs[i] = t.set;
-                nset[i] = t.nset;
-            }
-        }
-    }
-    for (i, &is_late) in late.iter().enumerate().take(npreds) {
-        if !is_late {
-            continue;
-        }
-        // SAFETY: checks if window is empty.
-        if unsafe { scan_window_empty(keep, pr) } {
-            break;
-        }
-        // SAFETY: `preds[i]` and `cols[col]` are valid.
-        let pi = unsafe { &*preds.add(i) };
-        // SAFETY: Caller guarantees raw pointer validity and FFI invariants.
-        let def = unsafe { cols.add(pi.col as usize) };
-        // SAFETY: zero-init `SiftCTestC`.
-        let mut t: SiftCTestC = unsafe { core::mem::zeroed() };
-        // SAFETY: `def` is valid and non-null per caller contract.
-        if unsafe { (*def).store } == SIFT_COLS_STR {
-            // SAFETY: builds segment-cached string test.
-            unsafe { seg_test_impl(src, seg, def, pi, &mut t)? };
-        } else {
-            // SAFETY: builds numeric test.
-            unsafe { num_test(src, def, preds, i, sig, &mut t)? };
-        }
-        // SAFETY: prunes segment units with set summaries enabled.
-        unsafe {
+
             sift_pg_base::host_result!(cseg_prune_full_try(
                 seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, true
-            ))
-        }?;
-    }
-    if !pr.top.is_null() {
-        // SAFETY: prunes grouped range TIDs.
-        unsafe {
+            ))?;
+        }
+        if !pr.top.is_null() {
             prune_groups(
                 src,
                 seg,
@@ -496,63 +424,55 @@ unsafe fn prune_preds(
                 &mut gdone,
             )?;
         }
-    }
-    for i in 0..npreds {
-        if !range[i] {
-            continue;
-        }
-        // SAFETY: checks if window is empty.
-        if unsafe { scan_window_empty(keep, pr) } {
-            break;
-        }
-        // SAFETY: `preds[i]` is valid.
-        let icol = unsafe { (*preds.add(i)).col };
-        // SAFETY: zero-init `SiftCTestC`.
-        let mut t: SiftCTestC = unsafe { core::mem::zeroed() };
-        t.kind = COL_TEST_RANGE;
-        t.lo = lo[i];
-        t.hi = hi[i];
-        let mut n = 1;
-        for j in (i + 1)..npreds {
-            // SAFETY: `preds.add` is valid and within bounds per caller contract.
-            if range[j] && unsafe { (*preds.add(j)).col } == icol {
-                t.lo = t.lo.max(lo[j]);
-                t.hi = t.hi.min(hi[j]);
-                range[j] = false;
-                n += 1;
-            }
-        }
-        if n > 1 && t.lo <= t.hi {
-            // SAFETY: prunes set summaries on merged range via `SIFT_HOST_TRY`.
-            unsafe {
-                sift_pg_base::host_result!(cseg_prune_sets_try(
-                    seg, icol, &t, keep, pr.ulo, pr.uhi, pr.setcut
-                ))
-            }?;
-        }
-        if !pr.top.is_null() && !gdone[i] {
-            // SAFETY: prunes global-order range TIDs.
-            let _ = unsafe {
-                scan_prune_range_tids_impl(src, &mut *pr.top, i as c_int, icol, t.lo, t.hi, keep)?
-            };
-        }
-    }
-    // SAFETY: intersects integer IN-sets against other conjuncts.
-    unsafe { prune_set_meets(src, seg, preds, npreds, keep, pr, sig)? };
-    if !pr.top.is_null() {
         for i in 0..npreds {
-            if set_ptrs[i].is_null() {
+            if !range[i] {
                 continue;
             }
-            // SAFETY: checks if window is empty.
-            if unsafe { scan_window_empty(keep, pr) } {
+            if scan_window_empty(keep, pr) {
                 break;
             }
-            // SAFETY: `preds[i]` is valid.
-            let icol = unsafe { (*preds.add(i)).col };
-            // SAFETY: prunes gorder IN-set TIDs.
-            let _ = unsafe {
-                scan_prune_set_tids_impl(
+            let icol = (*preds.add(i)).col;
+            let mut t: SiftCTestC = core::mem::zeroed();
+            t.kind = COL_TEST_RANGE;
+            t.lo = lo[i];
+            t.hi = hi[i];
+            let mut n = 1;
+            for j in (i + 1)..npreds {
+                if range[j] && (*preds.add(j)).col == icol {
+                    t.lo = t.lo.max(lo[j]);
+                    t.hi = t.hi.min(hi[j]);
+                    range[j] = false;
+                    n += 1;
+                }
+            }
+            if n > 1 && t.lo <= t.hi {
+                sift_pg_base::host_result!(cseg_prune_sets_try(
+                    seg, icol, &t, keep, pr.ulo, pr.uhi, pr.setcut
+                ))?;
+            }
+            if !pr.top.is_null() && !gdone[i] {
+                let _ = scan_prune_range_tids_impl(
+                    src,
+                    &mut *pr.top,
+                    i as c_int,
+                    icol,
+                    t.lo,
+                    t.hi,
+                    keep,
+                )?;
+            }
+        }
+        prune_set_meets(src, seg, preds, npreds, keep, pr, sig)?;
+        if !pr.top.is_null() {
+            for i in 0..npreds {
+                if set_ptrs[i].is_null() {
+                    continue;
+                }
+                if scan_window_empty(keep, pr) {
+                    break;
+                }
+                let icol = (*preds.add(i)).col;
+                let _ = scan_prune_set_tids_impl(
                     src,
                     &mut *pr.top,
                     i as c_int,
@@ -560,11 +480,11 @@ unsafe fn prune_preds(
                     set_ptrs[i],
                     nset[i],
                     keep,
-                )?
-            };
+                )?;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 unsafe fn prune_zone(
@@ -574,32 +494,29 @@ unsafe fn prune_zone(
     keep: *mut u64,
     pr: &PruneRangeC,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` points to a valid `SiftColSegment`.
-    let nsb = unsafe { (*(seg as *const SiftColSegmentC)).nsb };
-    let nw = col_nwords(nsb as usize);
-    // SAFETY: prunes predicates on `z`.
-    unsafe { prune_preds(src, seg, z.preds, z.npreds.max(0) as usize, keep, pr, false)? };
-    if z.any {
-        let mut any = vec![0u64; nw];
-        let mut kid = vec![0u64; nw];
-        for i in 0..(z.nkids.max(0) as usize) {
-            // SAFETY: copies `keep` into `kid`.
-            unsafe { ptr::copy_nonoverlapping(keep, kid.as_mut_ptr(), nw) };
-            // SAFETY: recurses on kid `i`.
-            unsafe { prune_zone(src, seg, &*z.kids.add(i), kid.as_mut_ptr(), pr)? };
-            for w in 0..nw {
-                any[w] |= kid[w];
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nsb = (*(seg as *const SiftColSegmentC)).nsb;
+        let nw = col_nwords(nsb as usize);
+        prune_preds(src, seg, z.preds, z.npreds.max(0) as usize, keep, pr, false)?;
+        if z.any {
+            let mut any = vec![0u64; nw];
+            let mut kid = vec![0u64; nw];
+            for i in 0..(z.nkids.max(0) as usize) {
+                ptr::copy_nonoverlapping(keep, kid.as_mut_ptr(), nw);
+                prune_zone(src, seg, &*z.kids.add(i), kid.as_mut_ptr(), pr)?;
+                for w in 0..nw {
+                    any[w] |= kid[w];
+                }
+            }
+            ptr::copy_nonoverlapping(any.as_ptr(), keep, nw);
+        } else {
+            for i in 0..(z.nkids.max(0) as usize) {
+                prune_zone(src, seg, &*z.kids.add(i), keep, pr)?;
             }
         }
-        // SAFETY: writes union `any` back to `keep`.
-        unsafe { ptr::copy_nonoverlapping(any.as_ptr(), keep, nw) };
-    } else {
-        for i in 0..(z.nkids.max(0) as usize) {
-            // SAFETY: recurses on kid `i` in place.
-            unsafe { prune_zone(src, seg, &*z.kids.add(i), keep, pr)? };
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 #[inline]
@@ -617,73 +534,67 @@ unsafe fn sig_same(
     p: *const SiftColPredC,
     n: c_int,
 ) -> bool {
-    // SAFETY: `src` points to a valid `SiftColSource`.
-    let (nsig, sig, sigsrc) = unsafe {
-        let sp = &*(src as *const SiftColSourceC);
-        (
-            sp.nsig,
-            sp.sig as *const SiftColPredC,
-            sp.sigsrc as *const *const SiftColValueC,
-        )
-    };
-    if nsig != n {
-        return false;
-    }
-    for i in 0..(n as usize) {
-        // SAFETY: `sig[i]` and `p[i]` are valid.
-        let (a, b) = unsafe { (&*sig.add(i), &*p.add(i)) };
-        if a.col != b.col || a.op != b.op || a.nvals != b.nvals {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (nsig, sig, sigsrc) = {
+            let sp = &*(src as *const SiftColSourceC);
+            (
+                sp.nsig,
+                sp.sig as *const SiftColPredC,
+                sp.sigsrc as *const *const SiftColValueC,
+            )
+        };
+        if nsig != n {
             return false;
         }
-        // SAFETY: `sigsrc[i]` is valid.
-        if b.nvals >= SIG_TEST_NVALS && b.vals == unsafe { *sigsrc.add(i) } {
-            continue;
-        }
-        // SAFETY: checks whether column stores bytes.
-        let is_str = unsafe { pred_bytes(src, b.col) };
-        let nv = b.nvals.max(0) as usize;
-        if !is_str && nv > 0 {
-            // SAFETY: compares value arrays bytewise.
-            let ab = unsafe {
-                core::slice::from_raw_parts(a.vals as *const u8, nv * size_of::<SiftColValueC>())
-            };
-            // SAFETY: `b.vals as *const u8` is valid and readable for the slice length.
-            let bb = unsafe {
-                core::slice::from_raw_parts(b.vals as *const u8, nv * size_of::<SiftColValueC>())
-            };
-            if ab == bb {
+        for i in 0..(n as usize) {
+            let (a, b) = (&*sig.add(i), &*p.add(i));
+            if a.col != b.col || a.op != b.op || a.nvals != b.nvals {
+                return false;
+            }
+            if b.nvals >= SIG_TEST_NVALS && b.vals == *sigsrc.add(i) {
                 continue;
             }
-        }
-        for j in 0..nv {
-            // SAFETY: `j < nv`.
-            let (x, y) = unsafe { (&*a.vals.add(j), &*b.vals.add(j)) };
-            if x.len != y.len
-                || x.lo != y.lo
-                || x.isnull != y.isnull
-                || x.overflow != y.overflow
-                || x.tag != y.tag
-            {
-                return false;
+            let is_str = pred_bytes(src, b.col);
+            let nv = b.nvals.max(0) as usize;
+            if !is_str && nv > 0 {
+                let ab = core::slice::from_raw_parts(
+                    a.vals as *const u8,
+                    nv * size_of::<SiftColValueC>(),
+                );
+                let bb = core::slice::from_raw_parts(
+                    b.vals as *const u8,
+                    nv * size_of::<SiftColValueC>(),
+                );
+                if ab == bb {
+                    continue;
+                }
             }
-            if is_str && y.len > 0 {
-                // SAFETY: compares string bytes.
-                // SAFETY: `y.v as *const u8` is valid and readable for the slice length.
-                let (xs, ys) = unsafe {
-                    (
-                        core::slice::from_raw_parts(x.v as *const u8, y.len as usize),
-                        core::slice::from_raw_parts(y.v as *const u8, y.len as usize),
-                    )
-                };
-                if xs != ys {
+            for j in 0..nv {
+                let (x, y) = (&*a.vals.add(j), &*b.vals.add(j));
+                if x.len != y.len
+                    || x.lo != y.lo
+                    || x.isnull != y.isnull
+                    || x.overflow != y.overflow
+                    || x.tag != y.tag
+                {
                     return false;
                 }
-            } else if x.v != y.v {
-                return false;
+                if is_str && y.len > 0 {
+                    let (xs, ys) = (
+                        core::slice::from_raw_parts(x.v as *const u8, y.len as usize),
+                        core::slice::from_raw_parts(y.v as *const u8, y.len as usize),
+                    );
+                    if xs != ys {
+                        return false;
+                    }
+                } else if x.v != y.v {
+                    return false;
+                }
             }
         }
+        true
     }
-    true
 }
 
 mod seg;

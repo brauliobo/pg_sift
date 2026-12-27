@@ -113,49 +113,44 @@ pub(crate) unsafe fn sift_drop_plan(
     time_dirty: bool,
     tally: &mut SiftDropResult,
 ) -> *mut SiftTtlPlan {
-    // SAFETY: `sift_ttl_plan` is a pure descriptor planner in `col/f2/ttl.c`.
-    let plan = unsafe {
-        sift_ttl_plan(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let plan = sift_ttl_plan(
             parts.cast(),
             np,
             slot,
             if time_dirty { i64::MIN } else { cutoff },
             horizon,
         )
-        .cast::<SiftTtlPlan>()
-    };
-    if plan.is_null() || np <= 0 || parts.is_null() {
-        return plan;
-    }
-    // SAFETY: `plan`, `tally`, and `parts[..np]` are valid.
-    let (plan_r, tally_r, parts_s) = unsafe {
-        (
+        .cast::<SiftTtlPlan>();
+        if plan.is_null() || np <= 0 || parts.is_null() {
+            return plan;
+        }
+        let (plan_r, tally_r, parts_s) = (
             &*plan,
             &mut *tally,
             slice::from_raw_parts(parts, np as usize),
-        )
-    };
-    let drop_gens = if plan_r.ndrop > 0 && !plan_r.drop_gens.is_null() {
-        // SAFETY: `plan_r.drop_gens` holds `plan_r.ndrop` entries.
-        unsafe { slice::from_raw_parts(plan_r.drop_gens, plan_r.ndrop as usize) }
-    } else {
-        &[]
-    };
-    let mut next = 0usize;
-    for d in parts_s {
-        // SAFETY: `sift_ttl_classify` is pure over `d`.
-        let v = unsafe { sift_ttl_classify((d as *const SiftPartDesc).cast(), slot, cutoff) };
-        tally_r.parts_partial += i32::from(v == SIFT_TTL_PARTIAL);
-        if next < drop_gens.len() && drop_gens[next] == d.part_gen {
-            next += 1;
-            tally_r.parts_dropped += 1;
-            tally_r.rows_dropped += (d.nrows - d.ndead) as i64;
-            tally_r.bytes_reclaimed += d.nbytes as i64;
+        );
+        let drop_gens = if plan_r.ndrop > 0 && !plan_r.drop_gens.is_null() {
+            slice::from_raw_parts(plan_r.drop_gens, plan_r.ndrop as usize)
         } else {
-            tally_r.parts_unsettled += i32::from(v == SIFT_TTL_EXPIRED);
+            &[]
+        };
+        let mut next = 0usize;
+        for d in parts_s {
+            let v = sift_ttl_classify((d as *const SiftPartDesc).cast(), slot, cutoff);
+            tally_r.parts_partial += i32::from(v == SIFT_TTL_PARTIAL);
+            if next < drop_gens.len() && drop_gens[next] == d.part_gen {
+                next += 1;
+                tally_r.parts_dropped += 1;
+                tally_r.rows_dropped += (d.nrows - d.ndead) as i64;
+                tally_r.bytes_reclaimed += d.nbytes as i64;
+            } else {
+                tally_r.parts_unsettled += i32::from(v == SIFT_TTL_EXPIRED);
+            }
         }
+        plan
     }
-    plan
 }
 
 // ============================================================================
@@ -255,77 +250,69 @@ pub unsafe fn sift_compact_merge_begin(
     n: c_int,
     sequential: bool,
 ) -> *mut SiftCompactMerge {
-    let cnt = n.max(0) as usize;
-    let alloc_n = cnt.max(1);
-    // SAFETY: host allocations match C `palloc`/`palloc0`.
-    let m = unsafe { host_alloc_bytes(core::mem::size_of::<SiftCompactMerge>(), false) }
-        .cast::<SiftCompactMerge>();
-    // SAFETY: host allocation for `bound`.
-    let bound = unsafe { host_alloc_bytes(alloc_n * SIFT_BOUND_BYTES, false) }
-        .cast::<[u8; SIFT_BOUND_BYTES]>();
-    // SAFETY: host zeroed allocation for `done`.
-    let done = unsafe { host_alloc_bytes(alloc_n, true) }.cast::<bool>();
-    if m.is_null() || bound.is_null() || done.is_null() {
-        return ptr::null_mut();
-    }
-    if cnt > 0 && !at.is_null() {
-        // SAFETY: `at` holds `cnt` valid pointers; `bound` holds `alloc_n >= cnt` entries.
-        // SAFETY: `bound` is valid for `cnt` writable entries.
-        let (at_s, bound_s) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cnt = n.max(0) as usize;
+        let alloc_n = cnt.max(1);
+        let m = host_alloc_bytes(core::mem::size_of::<SiftCompactMerge>(), false)
+            .cast::<SiftCompactMerge>();
+        let bound =
+            host_alloc_bytes(alloc_n * SIFT_BOUND_BYTES, false).cast::<[u8; SIFT_BOUND_BYTES]>();
+        let done = host_alloc_bytes(alloc_n, true).cast::<bool>();
+        if m.is_null() || bound.is_null() || done.is_null() {
+            return ptr::null_mut();
+        }
+        if cnt > 0 && !at.is_null() {
+            let (at_s, bound_s) = (
                 slice::from_raw_parts(at, cnt),
                 slice::from_raw_parts_mut(bound, cnt),
-            )
-        };
-        for i in 0..cnt {
-            // SAFETY: caller guarantees `at[i]` points to a valid `SiftPartDesc`.
-            bound_s[i] = unsafe { (*at_s[i]).key_lo };
+            );
+            for i in 0..cnt {
+                bound_s[i] = (*at_s[i]).key_lo;
+            }
         }
-    }
-    // SAFETY: `m` was just allocated.
-    unsafe {
+
         *m = SiftCompactMerge {
             n,
             bound,
             done,
             sequential,
         };
+
+        m
     }
-    m
 }
 
 /// # Safety
 /// `m` must point to a valid `SiftCompactMerge`.
 pub unsafe fn sift_compact_merge_next(m: *const SiftCompactMerge) -> c_int {
-    // SAFETY: caller passes a valid `SiftCompactMerge`.
-    let Some(mr) = (unsafe { m.as_ref() }) else {
-        return -1;
-    };
-    let cnt = mr.n.max(0) as usize;
-    if cnt == 0 || mr.done.is_null() || mr.bound.is_null() {
-        return -1;
-    }
-    // SAFETY: `done` and `bound` hold `cnt` elements.
-    // SAFETY: `bound` holds `cnt` elements.
-    let (done, bound) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(mr) = m.as_ref() else {
+            return -1;
+        };
+        let cnt = mr.n.max(0) as usize;
+        if cnt == 0 || mr.done.is_null() || mr.bound.is_null() {
+            return -1;
+        }
+        let (done, bound) = (
             slice::from_raw_parts(mr.done, cnt),
             slice::from_raw_parts(mr.bound, cnt),
-        )
-    };
-    let mut least: Option<usize> = None;
-    for i in 0..cnt {
-        if done[i] {
-            continue;
+        );
+        let mut least: Option<usize> = None;
+        for i in 0..cnt {
+            if done[i] {
+                continue;
+            }
+            if mr.sequential {
+                return i as c_int;
+            }
+            if least.is_none_or(|l| bound[i] < bound[l]) {
+                least = Some(i);
+            }
         }
-        if mr.sequential {
-            return i as c_int;
-        }
-        if least.is_none_or(|l| bound[i] < bound[l]) {
-            least = Some(i);
-        }
+        least.map_or(-1, |l| l as c_int)
     }
-    least.map_or(-1, |l| l as c_int)
 }
 
 /// # Safety
@@ -364,59 +351,52 @@ pub(crate) unsafe fn sift_compact_merge_under(
     m: *const SiftCompactMerge,
     rb: *const SiftRowBufKeysView,
 ) -> bool {
-    // SAFETY: `m` is valid.
-    let next = unsafe { sift_compact_merge_next(m) };
-    if next < 0 {
-        return false;
-    }
-    // SAFETY: `m` and `rb` are valid.
-    let (Some(mr), Some(rbr)) = (unsafe { m.as_ref() }, unsafe { rb.as_ref() }) else {
-        return false;
-    };
-    if rbr.n <= 0 || rbr.keys.is_null() || mr.bound.is_null() {
-        return false;
-    }
-    // SAFETY: `0 <= next < mr.n`.
-    // SAFETY: `rbr.keys` holds `rbr.n` keys.
-    let (b, keys) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let next = sift_compact_merge_next(m);
+        if next < 0 {
+            return false;
+        }
+        let (Some(mr), Some(rbr)) = (m.as_ref(), rb.as_ref()) else {
+            return false;
+        };
+        if rbr.n <= 0 || rbr.keys.is_null() || mr.bound.is_null() {
+            return false;
+        }
+        let (b, keys) = (
             &*mr.bound.add(next as usize),
             slice::from_raw_parts(rbr.keys, rbr.n as usize),
-        )
-    };
-    keys.iter().any(|k| *k > *b)
+        );
+        keys.iter().any(|k| *k > *b)
+    }
 }
 
 /// # Safety
 /// `at` must hold `n` valid pointers to `SiftPartDesc` when `n > 0`.
 pub unsafe fn sift_compact_key_order(at: *const *const SiftPartDesc, n: c_int) -> *mut c_int {
-    let cnt = n.max(0) as usize;
-    let alloc_n = cnt.max(1);
-    // SAFETY: host allocation for caller-owned `pfree`-able order array.
-    let out =
-        unsafe { host_alloc_bytes(alloc_n * core::mem::size_of::<c_int>(), false) }.cast::<c_int>();
-    if out.is_null() {
-        return ptr::null_mut();
-    }
-    if cnt > 0 && !at.is_null() {
-        // SAFETY: `at` holds `cnt` valid pointers; `out` holds `alloc_n >= cnt` ints.
-        // SAFETY: `out` is valid for `cnt` writable ints.
-        let (at_s, ord) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cnt = n.max(0) as usize;
+        let alloc_n = cnt.max(1);
+        let out = host_alloc_bytes(alloc_n * core::mem::size_of::<c_int>(), false).cast::<c_int>();
+        if out.is_null() {
+            return ptr::null_mut();
+        }
+        if cnt > 0 && !at.is_null() {
+            let (at_s, ord) = (
                 slice::from_raw_parts(at, cnt),
                 slice::from_raw_parts_mut(out, cnt),
-            )
-        };
-        for (i, slot) in ord.iter_mut().enumerate() {
-            *slot = i as c_int;
+            );
+            for (i, slot) in ord.iter_mut().enumerate() {
+                *slot = i as c_int;
+            }
+            ord.sort_by(|&a, &b| {
+                let (ka, kb) = (&(*at_s[a as usize]).key_lo, &(*at_s[b as usize]).key_lo);
+                ka.cmp(kb).then_with(|| a.cmp(&b))
+            });
         }
-        ord.sort_by(|&a, &b| {
-            // SAFETY: `a` and `b` are valid indices in `0..cnt`.
-            let (ka, kb) = unsafe { (&(*at_s[a as usize]).key_lo, &(*at_s[b as usize]).key_lo) };
-            ka.cmp(kb).then_with(|| a.cmp(&b))
-        });
+        out
     }
-    out
 }
 
 // ============================================================================
@@ -510,39 +490,37 @@ pub unsafe fn sift_compact_group_l0(
     dead_only: bool,
     scale: f64,
 ) -> bool {
-    // SAFETY: caller passes valid `group`.
-    let Some(gr) = (unsafe { group.as_ref() }) else {
-        return false;
-    };
-    if gr.join {
-        return false;
-    }
-    let gn = gr.n.max(0) as usize;
-    let pn = nparts.max(0) as usize;
-    if gn == 0 || pn == 0 || gr.gens.is_null() || parts.is_null() {
-        return true;
-    }
-    // SAFETY: `gr.gens` holds `gn` elements and `parts` holds `pn` elements.
-    // SAFETY: `parts` holds `pn` elements.
-    let (gens, parts_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(gr) = group.as_ref() else {
+            return false;
+        };
+        if gr.join {
+            return false;
+        }
+        let gn = gr.n.max(0) as usize;
+        let pn = nparts.max(0) as usize;
+        if gn == 0 || pn == 0 || gr.gens.is_null() || parts.is_null() {
+            return true;
+        }
+        let (gens, parts_s) = (
             slice::from_raw_parts(gr.gens, gn),
             slice::from_raw_parts(parts, pn),
-        )
-    };
-    for &g in gens {
-        for p in parts_s {
-            if p.part_gen == g
-                && (p.level != 0
-                    || (dead_only
-                        && !(plannable(p, 0, part_is_cold(p))
-                            && dead_due(p.ndead, p.nrows, scale))))
-            {
-                return false;
+        );
+        for &g in gens {
+            for p in parts_s {
+                if p.part_gen == g
+                    && (p.level != 0
+                        || (dead_only
+                            && !(plannable(p, 0, part_is_cold(p))
+                                && dead_due(p.ndead, p.nrows, scale))))
+                {
+                    return false;
+                }
             }
         }
+        true
     }
-    true
 }
 
 /// # Safety

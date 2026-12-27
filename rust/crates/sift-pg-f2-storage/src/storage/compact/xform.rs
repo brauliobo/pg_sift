@@ -85,53 +85,53 @@ pub(crate) unsafe fn sift_rs_xform_parse_root(
     ver_out: *mut u16,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `raw` holds `len` bytes.
-        let bytes = unsafe { opt_slice(raw.cast_const(), len as usize) };
-        let (rc, ver) = match parse_root_bytes_layout(bytes) {
-            Ok(l) => {
-                // SAFETY: `out_view` is writable and offsets are verified within `raw[..len]`.
-                unsafe {
-                    let v = &mut *out_view;
-                    ptr::copy_nonoverlapping(
-                        raw.cast::<CSiftTransformRoot>(),
-                        &mut v.root as *mut CSiftTransformRoot,
-                        1,
-                    );
-                    ptr::copy_nonoverlapping(
-                        raw.add(size_of::<CSiftTransformRoot>())
-                            .cast::<CSiftTransformDirHdr>(),
-                        &mut v.dir_hdr as *mut CSiftTransformDirHdr,
-                        1,
-                    );
-                    v.dir = if l.ndir > 0 {
-                        raw.add(l.dir_off).cast()
-                    } else {
-                        ptr::null()
-                    };
-                    v.out_idx = if l.nout_idx > 0 {
-                        raw.add(l.out_idx_off).cast()
-                    } else {
-                        ptr::null()
-                    };
-                    v.backing = raw.cast();
-                    v.cache_pin = ptr::null_mut();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let bytes = opt_slice(raw.cast_const(), len as usize);
+            let (rc, ver) = match parse_root_bytes_layout(bytes) {
+                Ok(l) => {
+                    {
+                        let v = &mut *out_view;
+                        ptr::copy_nonoverlapping(
+                            raw.cast::<CSiftTransformRoot>(),
+                            &mut v.root as *mut CSiftTransformRoot,
+                            1,
+                        );
+                        ptr::copy_nonoverlapping(
+                            raw.add(size_of::<CSiftTransformRoot>())
+                                .cast::<CSiftTransformDirHdr>(),
+                            &mut v.dir_hdr as *mut CSiftTransformDirHdr,
+                            1,
+                        );
+                        v.dir = if l.ndir > 0 {
+                            raw.add(l.dir_off).cast()
+                        } else {
+                            ptr::null()
+                        };
+                        v.out_idx = if l.nout_idx > 0 {
+                            raw.add(l.out_idx_off).cast()
+                        } else {
+                            ptr::null()
+                        };
+                        v.backing = raw.cast();
+                        v.cache_pin = ptr::null_mut();
+                    }
+                    (0, 0)
                 }
-                (0, 0)
-            }
-            Err(RootParseErr::NotRoot) => (1, 0),
-            Err(RootParseErr::UnsupportedVersion(v)) => (2, v),
-            Err(RootParseErr::Truncated) => (3, 0),
-            Err(RootParseErr::InvalidLength) => (4, 0),
-        };
-        // SAFETY: out pointers are writable.
-        unsafe {
+                Err(RootParseErr::NotRoot) => (1, 0),
+                Err(RootParseErr::UnsupportedVersion(v)) => (2, v),
+                Err(RootParseErr::Truncated) => (3, 0),
+                Err(RootParseErr::InvalidLength) => (4, 0),
+            };
+
             rc_out.write(rc);
             ver_out.write(ver);
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// C-ABI descriptor for one parallel share slice (`share_of` in `par.c`).
@@ -160,25 +160,25 @@ pub(crate) unsafe fn sift_rs_compact_par_share(
     n_out: *mut c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let n = nin.max(0) as usize;
-        // SAFETY: `granule_counts` holds `n` readable elements.
-        let counts = unsafe { opt_slice(granule_counts, n) };
-        let slices = compact_par_share_slices(counts, total, s, nshares);
-        // SAFETY: `out_slices` holds at least `n >= slices.len()` writable elements.
-        let dst = unsafe { opt_slice_mut(out_slices, n) };
-        for (i, sl) in slices.iter().enumerate() {
-            dst[i] = CParShareSlice {
-                input_idx: sl.input_idx,
-                count: sl.count,
-                off: sl.off,
-                lo: sl.lo,
-                hi: sl.hi,
-            };
-        }
-        // SAFETY: `n_out` is writable.
-        unsafe { n_out.write(slices.len() as c_int) };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let n = nin.max(0) as usize;
+            let counts = opt_slice(granule_counts, n);
+            let slices = compact_par_share_slices(counts, total, s, nshares);
+            let dst = opt_slice_mut(out_slices, n);
+            for (i, sl) in slices.iter().enumerate() {
+                dst[i] = CParShareSlice {
+                    input_idx: sl.input_idx,
+                    count: sl.count,
+                    off: sl.off,
+                    lo: sl.lo,
+                    hi: sl.hi,
+                };
+            }
+            n_out.write(slices.len() as c_int);
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }

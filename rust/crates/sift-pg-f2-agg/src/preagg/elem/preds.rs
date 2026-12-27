@@ -81,109 +81,102 @@ pub(crate) unsafe fn sift_agg_preagg_pred_on_dim(
     p: *const SiftColPred,
     kind: u32,
 ) -> bool {
-    let kind = kind as u8;
-    // SAFETY: caller upholds `d` and `p` pointer contract.
-    let Some((dr, pr)) = (unsafe { valid_row_dim_pred(d, p) }) else {
-        return false;
-    };
-    if kind == SIFT_PDIM_IMAGE32 || kind == SIFT_PDIM_NULLFLAG {
-        return pr.op == SIFT_COLOP_ISNULL || pr.op == SIFT_COLOP_NOTNULL;
-    }
-    if kind != SIFT_PDIM_DICT32 && dr.store != SIFT_COLS_INT {
-        return false;
-    }
-    if kind == SIFT_PDIM_DICT32 && (dr.store != SIFT_COLS_STR || dr.col_type != SIFT_COLT_TEXT) {
-        return false;
-    }
-    if kind == SIFT_PDIM_MONTH || trunc_stride(kind) != 0 {
-        let is_date = kind == SIFT_PDIM_MONTH || trunc_is_date(kind);
-        // SAFETY: `dr` is valid.
-        if unsafe { def_has_kinds(dr) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let kind = kind as u8;
+        let Some((dr, pr)) = valid_row_dim_pred(d, p) else {
             return false;
-        }
-        let type_ok = if is_date {
-            dr.col_type == SIFT_COLT_DATE
-        } else {
-            dr.col_type == SIFT_COLT_TIMESTAMP || dr.col_type == SIFT_COLT_TIMESTAMPTZ
         };
-        if !type_ok {
+        if kind == SIFT_PDIM_IMAGE32 || kind == SIFT_PDIM_NULLFLAG {
+            return pr.op == SIFT_COLOP_ISNULL || pr.op == SIFT_COLOP_NOTNULL;
+        }
+        if kind != SIFT_PDIM_DICT32 && dr.store != SIFT_COLS_INT {
             return false;
         }
-        if pr.op == SIFT_COLOP_ISNULL || pr.op == SIFT_COLOP_NOTNULL {
-            return true;
-        }
-        if kind == SIFT_PDIM_DATE_DAY
-            && matches!(
-                pr.op,
-                SIFT_COLOP_EQ | SIFT_COLOP_NE | SIFT_COLOP_IN | SIFT_COLOP_NOTIN
-            )
+        if kind == SIFT_PDIM_DICT32 && (dr.store != SIFT_COLS_STR || dr.col_type != SIFT_COLT_TEXT)
         {
-            if pr.nvals > 0 && !pr.vals.is_null() {
-                // SAFETY: `pr.vals` holds `pr.nvals` entries.
-                let vals = unsafe { slice::from_raw_parts(pr.vals, pr.nvals as usize) };
-                if vals.iter().any(|v| v.isnull || v.overflow) {
-                    return false;
+            return false;
+        }
+        if kind == SIFT_PDIM_MONTH || trunc_stride(kind) != 0 {
+            let is_date = kind == SIFT_PDIM_MONTH || trunc_is_date(kind);
+            if def_has_kinds(dr) {
+                return false;
+            }
+            let type_ok = if is_date {
+                dr.col_type == SIFT_COLT_DATE
+            } else {
+                dr.col_type == SIFT_COLT_TIMESTAMP || dr.col_type == SIFT_COLT_TIMESTAMPTZ
+            };
+            if !type_ok {
+                return false;
+            }
+            if pr.op == SIFT_COLOP_ISNULL || pr.op == SIFT_COLOP_NOTNULL {
+                return true;
+            }
+            if kind == SIFT_PDIM_DATE_DAY
+                && matches!(
+                    pr.op,
+                    SIFT_COLOP_EQ | SIFT_COLOP_NE | SIFT_COLOP_IN | SIFT_COLOP_NOTIN
+                )
+            {
+                if pr.nvals > 0 && !pr.vals.is_null() {
+                    let vals = slice::from_raw_parts(pr.vals, pr.nvals as usize);
+                    if vals.iter().any(|v| v.isnull || v.overflow) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            if pr.nvals != 1 || pr.vals.is_null() {
+                return false;
+            }
+            let v0 = &*pr.vals;
+            return !v0.isnull && !v0.overflow && trunc_boundary_aligned(kind, pr.op, v0.v.i);
+        }
+
+        if pr.nvals > 0 && !pr.vals.is_null() {
+            let vals = slice::from_raw_parts(pr.vals, pr.nvals as usize);
+            if vals.iter().any(|v| v.isnull || v.overflow) {
+                return false;
+            }
+        }
+        match pr.op {
+            SIFT_COLOP_ISNULL | SIFT_COLOP_NOTNULL => true,
+            SIFT_COLOP_EQ | SIFT_COLOP_NE | SIFT_COLOP_IN | SIFT_COLOP_NOTIN => {
+                if kind == SIFT_PDIM_INT64 {
+                    true
+                } else {
+                    !sift_f2_collation_undecided(p)
                 }
             }
-            return true;
-        }
-        if pr.nvals != 1 || pr.vals.is_null() {
-            return false;
-        }
-        // SAFETY: `pr.vals[0]` is valid.
-        let v0 = unsafe { &*pr.vals };
-        // SAFETY: integer/date predicate constant uses union field `i`.
-        return !v0.isnull
-            && !v0.overflow
-            && trunc_boundary_aligned(kind, pr.op, unsafe { v0.v.i });
-    }
-
-    if pr.nvals > 0 && !pr.vals.is_null() {
-        // SAFETY: `pr.vals` holds `pr.nvals` entries.
-        let vals = unsafe { slice::from_raw_parts(pr.vals, pr.nvals as usize) };
-        if vals.iter().any(|v| v.isnull || v.overflow) {
-            return false;
-        }
-    }
-    match pr.op {
-        SIFT_COLOP_ISNULL | SIFT_COLOP_NOTNULL => true,
-        SIFT_COLOP_EQ | SIFT_COLOP_NE | SIFT_COLOP_IN | SIFT_COLOP_NOTIN => {
-            if kind == SIFT_PDIM_INT64 {
-                true
-            } else {
-                // SAFETY: `p` is valid.
-                !unsafe { sift_f2_collation_undecided(p) }
+            SIFT_COLOP_LT | SIFT_COLOP_LE | SIFT_COLOP_GT | SIFT_COLOP_GE => {
+                kind == SIFT_PDIM_INT64
             }
+            SIFT_COLOP_PREFIX
+            | SIFT_COLOP_CONTAINS
+            | SIFT_COLOP_NOTCONTAINS
+            | SIFT_COLOP_SUFFIX => kind == SIFT_PDIM_DICT32 && pr.nvals == 1,
+            _ => false,
         }
-        SIFT_COLOP_LT | SIFT_COLOP_LE | SIFT_COLOP_GT | SIFT_COLOP_GE => kind == SIFT_PDIM_INT64,
-        SIFT_COLOP_PREFIX | SIFT_COLOP_CONTAINS | SIFT_COLOP_NOTCONTAINS | SIFT_COLOP_SUFFIX => {
-            kind == SIFT_PDIM_DICT32 && pr.nvals == 1
-        }
-        _ => false,
     }
 }
 
 #[inline(always)]
 unsafe fn int_dim_pred(ps: *mut CSiftPredSet, p: *const SiftColPred, x: i64) -> bool {
-    // SAFETY: `p` is valid.
-    let pr = unsafe { &*p };
-    match pr.op {
-        // SAFETY: `pr.vals[0]` holds integer constant.
-        SIFT_COLOP_EQ => x == unsafe { (*pr.vals).v.i },
-        // SAFETY: `pr.vals[0]` holds integer constant.
-        SIFT_COLOP_NE => x != unsafe { (*pr.vals).v.i },
-        // SAFETY: `pr.vals[0]` holds integer constant.
-        SIFT_COLOP_LT => x < unsafe { (*pr.vals).v.i },
-        // SAFETY: `pr.vals[0]` holds integer constant.
-        SIFT_COLOP_LE => x <= unsafe { (*pr.vals).v.i },
-        // SAFETY: `pr.vals[0]` holds integer constant.
-        SIFT_COLOP_GT => x > unsafe { (*pr.vals).v.i },
-        // SAFETY: `pr.vals[0]` holds integer constant.
-        SIFT_COLOP_GE => x >= unsafe { (*pr.vals).v.i },
-        _ => {
-            // SAFETY: `ps` and `p` are valid.
-            let found = unsafe { pred_in_i64_inner(ps, p, x) };
-            found == (pr.op == SIFT_COLOP_IN)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pr = &*p;
+        match pr.op {
+            SIFT_COLOP_EQ => x == (*pr.vals).v.i,
+            SIFT_COLOP_NE => x != (*pr.vals).v.i,
+            SIFT_COLOP_LT => x < (*pr.vals).v.i,
+            SIFT_COLOP_LE => x <= (*pr.vals).v.i,
+            SIFT_COLOP_GT => x > (*pr.vals).v.i,
+            SIFT_COLOP_GE => x >= (*pr.vals).v.i,
+            _ => {
+                let found = pred_in_i64_inner(ps, p, x);
+                found == (pr.op == SIFT_COLOP_IN)
+            }
         }
     }
 }
@@ -201,65 +194,57 @@ pub(crate) unsafe fn dim_passes_inner(
     p: *const SiftColPred,
     ps: *mut CSiftPredSet,
 ) -> bool {
-    if cd.is_null() || grp.is_null() || p.is_null() || d < 0 {
-        return false;
-    }
-    let dim = d as usize;
-    // SAFETY: `cd`, `grp`, `p` are non-null.
-    // SAFETY: `grp` is non-null.
-    // SAFETY: `p` is non-null.
-    let (cdr, gr, pr) = unsafe { (&*cd, &*grp, &*p) };
-    let kind = cdr.dim_kind[dim];
-    let is_null = if kind == SIFT_PDIM_NULLFLAG {
-        gr.keys[dim] == 0
-    } else {
-        ((gr.dim_null_mask >> dim) & 1) != 0
-    };
-    if pr.op == SIFT_COLOP_ISNULL || pr.op == SIFT_COLOP_NOTNULL {
-        return is_null == (pr.op == SIFT_COLOP_ISNULL);
-    }
-    if kind == SIFT_PDIM_NULLFLAG {
-        return false;
-    }
-    if is_null {
-        return pr.op == SIFT_COLOP_NOTIN && pr.nvals == 0;
-    }
-    if kind == SIFT_PDIM_INT64 || (trunc_stride(kind) != 0 && !trunc_is_date(kind)) {
-        // SAFETY: `ps` and `p` are valid.
-        return unsafe { int_dim_pred(ps, p, gr.keys[dim]) };
-    }
-    if trunc_is_date(kind) {
-        let key = gr.keys[dim];
-        let day = if !ts_finite(key) {
-            if key < 0 {
-                i64::from(i32::MIN)
-            } else {
-                i64::from(i32::MAX)
-            }
-        } else {
-            pag_floor_div(key, SIFT_DATEBIN_DAY)
-        };
-        // SAFETY: `ps` and `p` are valid.
-        return unsafe { int_dim_pred(ps, p, day) };
-    }
-    if kind == SIFT_PDIM_MONTH {
-        // SAFETY: `cd` and `grp` are valid.
-        let m = unsafe { sift_agg_preagg_cell_month(cd, grp, d) };
-        // SAFETY: `p` is valid.
-        return unsafe { sift_agg_preagg_month_pred_verdict(p, m) } == ZoneVerdict::ZAll;
-    }
-    if kind == SIFT_PDIM_DICT32 && !dicts.is_null() {
-        // SAFETY: `dim < cd.ndims` within `dicts`.
-        let dict = unsafe { &(*dicts.add(dim)).d };
-        // SAFETY: `dict` is valid for `dict.n` entries.
-        let Some((sptr, slen)) = (unsafe { crate::common::dict_lookup_str(dict, gr.keys[dim]) })
-        else {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if cd.is_null() || grp.is_null() || p.is_null() || d < 0 {
             return false;
+        }
+        let dim = d as usize;
+        let (cdr, gr, pr) = (&*cd, &*grp, &*p);
+        let kind = cdr.dim_kind[dim];
+        let is_null = if kind == SIFT_PDIM_NULLFLAG {
+            gr.keys[dim] == 0
+        } else {
+            ((gr.dim_null_mask >> dim) & 1) != 0
         };
-        // SAFETY: `sptr` holds `slen` readable bytes.
-        return unsafe { str_pred_in_inner(ps, p, sptr, slen) };
+        if pr.op == SIFT_COLOP_ISNULL || pr.op == SIFT_COLOP_NOTNULL {
+            return is_null == (pr.op == SIFT_COLOP_ISNULL);
+        }
+        if kind == SIFT_PDIM_NULLFLAG {
+            return false;
+        }
+        if is_null {
+            return pr.op == SIFT_COLOP_NOTIN && pr.nvals == 0;
+        }
+        if kind == SIFT_PDIM_INT64 || (trunc_stride(kind) != 0 && !trunc_is_date(kind)) {
+            return int_dim_pred(ps, p, gr.keys[dim]);
+        }
+        if trunc_is_date(kind) {
+            let key = gr.keys[dim];
+            let day = if !ts_finite(key) {
+                if key < 0 {
+                    i64::from(i32::MIN)
+                } else {
+                    i64::from(i32::MAX)
+                }
+            } else {
+                pag_floor_div(key, SIFT_DATEBIN_DAY)
+            };
+            return int_dim_pred(ps, p, day);
+        }
+        if kind == SIFT_PDIM_MONTH {
+            let m = sift_agg_preagg_cell_month(cd, grp, d);
+            return sift_agg_preagg_month_pred_verdict(p, m) == ZoneVerdict::ZAll;
+        }
+        if kind == SIFT_PDIM_DICT32 && !dicts.is_null() {
+            let dict = &(*dicts.add(dim)).d;
+            let Some((sptr, slen)) = crate::common::dict_lookup_str(dict, gr.keys[dim]) else {
+                return false;
+            };
+            return str_pred_in_inner(ps, p, sptr, slen);
+        }
+        false
     }
-    false
 }
 
 /// Evaluates predicate `p` on cube dimension `d` of cell `grp` (`sift_agg_preagg_dim_passes`).
@@ -286,17 +271,16 @@ unsafe fn pred_dim_exc_ok(
     hdr: &mut *const c_void,
     rec: &mut *mut c_void,
 ) -> bool {
-    // SAFETY: `o` is valid.
-    let or = unsafe { &*o };
-    if or.gd.is_null() || (d.flags & SIFT_COLD_ASTEXT) == 0 || kind != SIFT_PDIM_DICT32 {
-        return false;
-    }
-    // SAFETY: `d` is valid.
-    if !unsafe { def_has_kinds(d) } {
-        return false;
-    }
-    // SAFETY: PG_TRY-guarded C hook opens granule header lazily and checks chunk overflow bit.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let or = &*o;
+        if or.gd.is_null() || (d.flags & SIFT_COLD_ASTEXT) == 0 || kind != SIFT_PDIM_DICT32 {
+            return false;
+        }
+        if !def_has_kinds(d) {
+            return false;
+        }
+
         sift_f2e_pg_gran_hdr_chunk_no_overflow(
             o,
             phys,
@@ -320,128 +304,98 @@ unsafe fn classify_pred(
     hdr: &mut *const c_void,
     rec: &mut *mut c_void,
 ) -> u8 {
-    // SAFETY: `o` and `p` are valid.
-    // SAFETY: `p` is valid.
-    let (or, pr) = unsafe { (&*o, &*p) };
-    // SAFETY: `pr.col` indexes `or.phys`.
-    let phys = unsafe { or.offer_leaf(pr.col) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (or, pr) = (&*o, &*p);
+        let phys = or.offer_leaf(pr.col);
 
-    // SAFETY: non-throwing bitmapset check.
-    if unsafe { sift_f2e_pg_bms_is_member(k as c_int, pb.implied) } {
-        return SIFT_PPRED_IMPLIED;
-    }
+        if sift_f2e_pg_bms_is_member(k as c_int, pb.implied) {
+            return SIFT_PPRED_IMPLIED;
+        }
 
-    let mut exc = false;
-    if phys >= 0 {
-        if !or.gd.is_null() {
-            // SAFETY: `pb.exc` holds `pb.nexc` entries.
-            exc = unsafe { sift_f2_exc_has(pb.exc.cast(), pb.nexc, or.g, phys) };
-        } else {
-            // SAFETY: non-throwing accessor for `or.desc->ngranules`.
-            let ng = unsafe { crate::abi_readers::desc_ngranules(or.desc.cast()) };
-            for g in 0..ng {
-                // SAFETY: `pb.exc` holds `pb.nexc` entries.
-                if unsafe { sift_f2_exc_has(pb.exc.cast(), pb.nexc, g, phys) } {
-                    exc = true;
-                    break;
+        let mut exc = false;
+        if phys >= 0 {
+            if !or.gd.is_null() {
+                exc = sift_f2_exc_has(pb.exc.cast(), pb.nexc, or.g, phys);
+            } else {
+                let ng = crate::abi_readers::desc_ngranules(or.desc.cast());
+                for g in 0..ng {
+                    if sift_f2_exc_has(pb.exc.cast(), pb.nexc, g, phys) {
+                        exc = true;
+                        break;
+                    }
                 }
             }
         }
-    }
 
-    // SAFETY: `k` indexes `pb.pred_nf_dim`.
-    if unsafe { *pb.pred_nf_dim.add(k) } >= 0 && !exc {
-        return SIFT_PPRED_CELL;
-    }
-    if pdim >= 0 {
-        // SAFETY: `pr.col` indexes `or.schema.cols`.
-        let d = unsafe { (*or.schema).cols.add(pr.col as usize) };
-        let exc_ok = if !exc {
-            true
-        } else if !cd.is_null() {
-            // SAFETY: `d` and `cd` are valid.
-            unsafe { pred_dim_exc_ok(o, &*d, phys, (*cd).dim_kind[pdim as usize], hdr, rec) }
-        } else {
-            false
-        };
-        if exc_ok {
-            let on_dim = if cd.is_null() {
+        if *pb.pred_nf_dim.add(k) >= 0 && !exc {
+            return SIFT_PPRED_CELL;
+        }
+        if pdim >= 0 {
+            let d = (*or.schema).cols.add(pr.col as usize);
+            let exc_ok = if !exc {
                 true
+            } else if !cd.is_null() {
+                pred_dim_exc_ok(o, &*d, phys, (*cd).dim_kind[pdim as usize], hdr, rec)
             } else {
-                // SAFETY: `d`, `p`, and `cd` are valid.
-                unsafe {
+                false
+            };
+            if exc_ok {
+                let on_dim = if cd.is_null() {
+                    true
+                } else {
                     sift_agg_preagg_pred_on_dim(d, p, u32::from((*cd).dim_kind[pdim as usize]))
+                };
+                if on_dim {
+                    return SIFT_PPRED_CELL;
                 }
-            };
-            if on_dim {
-                return SIFT_PPRED_CELL;
             }
         }
-    }
-    if or.gd.is_null() {
-        return SIFT_PPRED_UNRESOLVED;
-    }
-    // SAFETY: pointer comparison matching `o->preds == p - k`.
-    if !or.preds.is_null() && unsafe { or.preds.add(k) } == p && (k as c_int) < or.npreds {
-        if !or.decided.is_null() {
-            // SAFETY: `k < or.npreds`.
-            if unsafe { *or.decided.add(k) } {
-                return SIFT_PPRED_ZONE;
-            }
+        if or.gd.is_null() {
+            return SIFT_PPRED_UNRESOLVED;
         }
-        if !or.zones.is_null() {
-            let zexc = if or.exceptions.is_null() {
-                exc
-            } else {
-                // SAFETY: `k < or.npreds`.
-                unsafe { *or.exceptions.add(k) }
-            };
-            // SAFETY: `k < or.npreds`.
-            let z = unsafe { *or.zones.add(k) };
-            if !z.is_null() {
-                // SAFETY: non-throwing accessor for `or.gd->nrows`.
-                let nrows = unsafe { crate::abi_readers::gd_nrows(or.gd.cast()) };
-                // SAFETY: `or.schema.cols[pr.col]` and `z` are valid.
-                let d = unsafe { (*or.schema).cols.add(pr.col as usize) };
-                // SAFETY: calls Rust `sift_f2_zone_verdict`.
-                if unsafe { sift_f2_zone_verdict(d, p, z, nrows, zexc, ps.cast()) }
-                    == ZoneVerdict::ZAll
-                {
+        if !or.preds.is_null() && or.preds.add(k) == p && (k as c_int) < or.npreds {
+            if !or.decided.is_null() {
+                if *or.decided.add(k) {
                     return SIFT_PPRED_ZONE;
                 }
             }
-            return SIFT_PPRED_UNRESOLVED;
+            if !or.zones.is_null() {
+                let zexc = if or.exceptions.is_null() {
+                    exc
+                } else {
+                    *or.exceptions.add(k)
+                };
+                let z = *or.zones.add(k);
+                if !z.is_null() {
+                    let nrows = crate::abi_readers::gd_nrows(or.gd.cast());
+                    let d = (*or.schema).cols.add(pr.col as usize);
+                    if sift_f2_zone_verdict(d, p, z, nrows, zexc, ps.cast()) == ZoneVerdict::ZAll {
+                        return SIFT_PPRED_ZONE;
+                    }
+                }
+                return SIFT_PPRED_UNRESOLVED;
+            }
         }
-    }
-    // SAFETY: `k` indexes `pb.pred_zones_done`.
-    if !unsafe { *pb.pred_zones_done.add(k) } {
-        // SAFETY: PG_TRY-guarded C hook reads zones.
-        let zs = unsafe { crate::preagg::dist::sift_agg_preagg_read_zones(o, pcx, phys) };
-        // SAFETY: `k` indexes `pb.pred_zones` and `pb.pred_zones_done`.
-        unsafe {
+        if !*pb.pred_zones_done.add(k) {
+            let zs = crate::preagg::dist::sift_agg_preagg_read_zones(o, pcx, phys);
+
             *pb.pred_zones.add(k) = zs;
             *pb.pred_zones_done.add(k) = true;
         }
-    }
-    // SAFETY: `k` indexes `pb.pred_zones`.
-    let zs = unsafe { *pb.pred_zones.add(k) };
-    if !zs.is_null() {
-        // SAFETY: non-throwing accessor for `or.gd->nrows`.
-        let nrows = unsafe { crate::abi_readers::gd_nrows(or.gd.cast()) };
-        // SAFETY: `or.schema.cols[pr.col]` and `zs[or.g]` are valid.
-        // SAFETY: `or.g` indexes `zs`.
-        let (d, zg) = unsafe {
-            (
+        let zs = *pb.pred_zones.add(k);
+        if !zs.is_null() {
+            let nrows = crate::abi_readers::gd_nrows(or.gd.cast());
+            let (d, zg) = (
                 (*or.schema).cols.add(pr.col as usize),
                 zs.add(or.g as usize),
-            )
-        };
-        // SAFETY: calls Rust `sift_f2_zone_verdict`.
-        if unsafe { sift_f2_zone_verdict(d, p, zg, nrows, exc, ps.cast()) } == ZoneVerdict::ZAll {
-            return SIFT_PPRED_ZONE;
+            );
+            if sift_f2_zone_verdict(d, p, zg, nrows, exc, ps.cast()) == ZoneVerdict::ZAll {
+                return SIFT_PPRED_ZONE;
+            }
         }
+        SIFT_PPRED_UNRESOLVED
     }
-    SIFT_PPRED_UNRESOLVED
 }
 
 /// Checks whether `p` is a date bound eligible for partial-month splitting on a month dimension
@@ -454,34 +408,33 @@ pub unsafe extern "C" fn sift_agg_preagg_pred_partial_month_dim(
     p: *const SiftColPred,
     kind: u32,
 ) -> bool {
-    let kind = kind as u8;
-    // SAFETY: caller upholds `d` and `p` pointer contract.
-    let Some((dr, pr)) = (unsafe { valid_row_dim_pred(d, p) }) else {
-        return false;
-    };
-    if dr.store != SIFT_COLS_INT || dr.col_type != SIFT_COLT_DATE || !is_month_dim(kind) {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let kind = kind as u8;
+        let Some((dr, pr)) = valid_row_dim_pred(d, p) else {
+            return false;
+        };
+        if dr.store != SIFT_COLS_INT || dr.col_type != SIFT_COLT_DATE || !is_month_dim(kind) {
+            return false;
+        }
+        if def_has_kinds(dr) {
+            return false;
+        }
+        if !matches!(
+            pr.op,
+            SIFT_COLOP_LT | SIFT_COLOP_LE | SIFT_COLOP_GT | SIFT_COLOP_GE
+        ) || pr.nvals != 1
+            || pr.vals.is_null()
+        {
+            return false;
+        }
+        let v0 = &*pr.vals;
+        if v0.isnull || v0.overflow {
+            return false;
+        }
+        let vi = v0.v.i;
+        (SIFT_PAG_MONTH_DAY_MIN..=SIFT_PAG_MONTH_DAY_MAX).contains(&vi)
     }
-    // SAFETY: `dr` is valid.
-    if unsafe { def_has_kinds(dr) } {
-        return false;
-    }
-    if !matches!(
-        pr.op,
-        SIFT_COLOP_LT | SIFT_COLOP_LE | SIFT_COLOP_GT | SIFT_COLOP_GE
-    ) || pr.nvals != 1
-        || pr.vals.is_null()
-    {
-        return false;
-    }
-    // SAFETY: `pr.vals[0]` is valid.
-    let v0 = unsafe { &*pr.vals };
-    if v0.isnull || v0.overflow {
-        return false;
-    }
-    // SAFETY: integer date bound uses union field `i`.
-    let vi = unsafe { v0.v.i };
-    (SIFT_PAG_MONTH_DAY_MIN..=SIFT_PAG_MONTH_DAY_MAX).contains(&vi)
 }
 
 unsafe fn find_partial_month_dim(
@@ -490,44 +443,38 @@ unsafe fn find_partial_month_dim(
     p: *const SiftColPred,
     pb: &CSiftPreaggPredBind,
 ) -> c_int {
-    if cd.is_null() || p.is_null() {
-        return -1;
-    }
-    // SAFETY: `p` is valid.
-    let pr = unsafe { &*p };
-    // SAFETY: `pr.col` indexes `o.phys`.
-    let phys = unsafe { o.offer_leaf(pr.col) };
-    if phys < 0 {
-        return -1;
-    }
-    if !o.gd.is_null() {
-        // SAFETY: `pb.exc` holds `pb.nexc` entries.
-        if unsafe { sift_f2_exc_has(pb.exc.cast(), pb.nexc, o.g, phys) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if cd.is_null() || p.is_null() {
             return -1;
         }
-    } else {
-        // SAFETY: non-throwing accessor.
-        let ng = unsafe { crate::abi_readers::desc_ngranules(o.desc.cast()) };
-        for g in 0..ng {
-            // SAFETY: `pb.exc` holds `pb.nexc` entries.
-            if unsafe { sift_f2_exc_has(pb.exc.cast(), pb.nexc, g, phys) } {
+        let pr = &*p;
+        let phys = o.offer_leaf(pr.col);
+        if phys < 0 {
+            return -1;
+        }
+        if !o.gd.is_null() {
+            if sift_f2_exc_has(pb.exc.cast(), pb.nexc, o.g, phys) {
                 return -1;
             }
-        }
-    }
-    // SAFETY: `cd` is non-null.
-    // SAFETY: `pr.col` indexes `o.schema.cols`.
-    let (cdr, def) = unsafe { (&*cd, (*o.schema).cols.add(pr.col as usize)) };
-    for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
-        if c_int::from(cdr.dim_leaf[d]) == phys {
-            // SAFETY: `def` and `p` are valid.
-            if unsafe { sift_agg_preagg_pred_partial_month_dim(def, p, u32::from(cdr.dim_kind[d])) }
-            {
-                return d as c_int;
+        } else {
+            let ng = crate::abi_readers::desc_ngranules(o.desc.cast());
+            for g in 0..ng {
+                if sift_f2_exc_has(pb.exc.cast(), pb.nexc, g, phys) {
+                    return -1;
+                }
             }
         }
+        let (cdr, def) = (&*cd, (*o.schema).cols.add(pr.col as usize));
+        for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
+            if c_int::from(cdr.dim_leaf[d]) == phys {
+                if sift_agg_preagg_pred_partial_month_dim(def, p, u32::from(cdr.dim_kind[d])) {
+                    return d as c_int;
+                }
+            }
+        }
+        -1
     }
-    -1
 }
 
 /// Classifies all predicates of an offered granule or whole part (`sift_agg_preagg_preds_pass_or_partial`).
@@ -548,90 +495,70 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_pass_or_partial(
     month_dim_out: *mut c_int,
     date_leaf_out: *mut c_int,
 ) -> u32 {
-    if !month_dim_out.is_null() {
-        // SAFETY: `month_dim_out` is valid.
-        unsafe { *month_dim_out = -1 };
-    }
-    if !date_leaf_out.is_null() {
-        // SAFETY: `date_leaf_out` is valid.
-        unsafe { *date_leaf_out = -1 };
-    }
-    if o.is_null() || pb.is_null() {
-        return SIFT_PPASS_NONE;
-    }
-    // SAFETY: `o` is non-null.
-    let or = unsafe { &*o };
-    if npred == 0 || or.rows_pass {
-        return SIFT_PPASS_FULL;
-    }
-    // SAFETY: `pb` is non-null.
-    let pbr = unsafe { &mut *pb };
-    if pbr.pred_class.is_null() {
-        // SAFETY: allocates `npred.max(1)` zeroed bytes in `pcx`.
-        pbr.pred_class = unsafe { host_alloc_in(pcx, npred.max(1) as usize, 1, true) }.cast::<u8>();
-        if pbr.pred_class.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_pg_base::guard::write_opt(month_dim_out, -1);
+        sift_pg_base::guard::write_opt(date_leaf_out, -1);
+        if o.is_null() || pb.is_null() {
             return SIFT_PPASS_NONE;
         }
-    }
-
-    let mut hdr = ptr::null();
-    let mut rec = ptr::null_mut();
-    let mut res = SIFT_PPASS_FULL;
-    let mut mdim = -1i32;
-    let mut dleaf = -1i32;
-
-    for k in 0..npred.max(0) as usize {
-        // SAFETY: `k < npred`.
-        let pk = unsafe { preds.add(k) };
-        let psk = if psets.is_null() {
-            ptr::null_mut()
-        } else {
-            // SAFETY: `k < npred`.
-            unsafe { psets.add(k) }
-        };
-        let pdim = if pred_dim.is_null() {
-            -1
-        } else {
-            // SAFETY: `k < npred`.
-            unsafe { *pred_dim.add(k) }
-        };
-        // SAFETY: classifies predicate `k`.
-        let cls = unsafe { classify_pred(o, pcx, pk, k, psk, pdim, cd, pbr, &mut hdr, &mut rec) };
-        // SAFETY: `k < npred`.
-        unsafe { *pbr.pred_class.add(k) = cls };
-        if cls == SIFT_PPRED_UNRESOLVED {
-            let d = if allow_partial {
-                // SAFETY: `or`, `cd`, `pk`, `pbr` are valid.
-                unsafe { find_partial_month_dim(or, cd, pk, pbr) }
-            } else {
-                -1
-            };
-            // SAFETY: `pk` is valid.
-            let pcol = unsafe { (*pk).col };
-            if d < 0 || (dleaf >= 0 && dleaf != pcol) {
-                res = SIFT_PPASS_NONE;
-                break;
+        let or = &*o;
+        if npred == 0 || or.rows_pass {
+            return SIFT_PPASS_FULL;
+        }
+        let pbr = &mut *pb;
+        if pbr.pred_class.is_null() {
+            pbr.pred_class = host_alloc_in(pcx, npred.max(1) as usize, 1, true).cast::<u8>();
+            if pbr.pred_class.is_null() {
+                return SIFT_PPASS_NONE;
             }
-            mdim = d;
-            dleaf = pcol;
-            res = SIFT_PPASS_PARTIAL_MONTH;
         }
-    }
-    if !rec.is_null() {
-        // SAFETY: `rec` was allocated in PG when opening lazy granule header.
-        unsafe { host_free_ptr(rec) };
-    }
-    if res == SIFT_PPASS_PARTIAL_MONTH {
-        if !month_dim_out.is_null() {
-            // SAFETY: `month_dim_out` is valid.
-            unsafe { *month_dim_out = mdim };
+
+        let mut hdr = ptr::null();
+        let mut rec = ptr::null_mut();
+        let mut res = SIFT_PPASS_FULL;
+        let mut mdim = -1i32;
+        let mut dleaf = -1i32;
+
+        for k in 0..npred.max(0) as usize {
+            let pk = preds.add(k);
+            let psk = if psets.is_null() {
+                ptr::null_mut()
+            } else {
+                psets.add(k)
+            };
+            let pdim = if pred_dim.is_null() {
+                -1
+            } else {
+                *pred_dim.add(k)
+            };
+            let cls = classify_pred(o, pcx, pk, k, psk, pdim, cd, pbr, &mut hdr, &mut rec);
+            *pbr.pred_class.add(k) = cls;
+            if cls == SIFT_PPRED_UNRESOLVED {
+                let d = if allow_partial {
+                    find_partial_month_dim(or, cd, pk, pbr)
+                } else {
+                    -1
+                };
+                let pcol = (*pk).col;
+                if d < 0 || (dleaf >= 0 && dleaf != pcol) {
+                    res = SIFT_PPASS_NONE;
+                    break;
+                }
+                mdim = d;
+                dleaf = pcol;
+                res = SIFT_PPASS_PARTIAL_MONTH;
+            }
         }
-        if !date_leaf_out.is_null() {
-            // SAFETY: `date_leaf_out` is valid.
-            unsafe { *date_leaf_out = dleaf };
+        if !rec.is_null() {
+            host_free_ptr(rec);
         }
+        if res == SIFT_PPASS_PARTIAL_MONTH {
+            sift_pg_base::guard::write_opt(month_dim_out, mdim);
+            sift_pg_base::guard::write_opt(date_leaf_out, dleaf);
+        }
+        res
     }
-    res
 }
 
 /// Checks whether every predicate passes directly (`sift_agg_preagg_preds_pass_dims`).
@@ -684,131 +611,108 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part_ex(
     pb: *mut CSiftPreaggPredBind,
     allow_partial: bool,
 ) -> bool {
-    if o.is_null() || pb.is_null() || npred == 0 {
-        return false;
-    }
-    // SAFETY: `o` and `pb` are non-null.
-    // SAFETY: `pb` is non-null.
-    let (or, pbr) = unsafe { (&*o, &mut *pb) };
-    if or.gd.is_null() || !or.phys.is_null() || or.rows_pass || pbr.pred_class.is_null() {
-        return false;
-    }
-
-    let mut dir: *const c_void = ptr::null();
-    let mut hdr: *const c_void = ptr::null();
-    let mut rec = ptr::null_mut();
-    let mut unusable = false;
-    // SAFETY: non-throwing accessor.
-    let ng = unsafe { crate::abi_readers::desc_ngranules(or.desc.cast()) };
-
-    for k in 0..npred.max(0) as usize {
-        // SAFETY: `k < npred`.
-        let p = unsafe { preds.add(k) };
-        // SAFETY: `p` is valid.
-        let pcol = unsafe { (*p).col };
-        // SAFETY: `pcol` indexes `or.phys`.
-        let phys = unsafe { or.offer_leaf(pcol) };
-        let psk = if psets.is_null() {
-            ptr::null_mut()
-        } else {
-            // SAFETY: `k < npred`.
-            unsafe { psets.add(k) }
-        };
-        let zones_done = if pbr.pred_zones_done.is_null() {
-            false
-        } else {
-            // SAFETY: `k < npred` within `pbr.pred_zones_done`.
-            unsafe { *pbr.pred_zones_done.add(k) }
-        };
-        let cls = if zones_done {
-            // SAFETY: `k < npred`.
-            unsafe { *pbr.pred_class.add(k) }
-        } else {
-            let pdim = if pred_dim.is_null() {
-                -1
-            } else {
-                // SAFETY: `k < npred`.
-                unsafe { *pred_dim.add(k) }
-            };
-            // SAFETY: classifies predicate `k`.
-            unsafe { classify_pred(o, pcx, p, k, psk, pdim, cd, pbr, &mut hdr, &mut rec) }
-        };
-        if cls != SIFT_PPRED_UNRESOLVED {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if o.is_null() || pb.is_null() || npred == 0 {
+            return false;
         }
-        if allow_partial {
-            // SAFETY: `or`, `cd`, `p`, `pbr` are valid.
-            if unsafe { find_partial_month_dim(or, cd, p, pbr) } >= 0 {
+        let (or, pbr) = (&*o, &mut *pb);
+        if or.gd.is_null() || !or.phys.is_null() || or.rows_pass || pbr.pred_class.is_null() {
+            return false;
+        }
+
+        let mut dir: *const c_void = ptr::null();
+        let mut hdr: *const c_void = ptr::null();
+        let mut rec = ptr::null_mut();
+        let mut unusable = false;
+        let ng = crate::abi_readers::desc_ngranules(or.desc.cast());
+
+        for k in 0..npred.max(0) as usize {
+            let p = preds.add(k);
+            let pcol = (*p).col;
+            let phys = or.offer_leaf(pcol);
+            let psk = if psets.is_null() {
+                ptr::null_mut()
+            } else {
+                psets.add(k)
+            };
+            let zones_done = if pbr.pred_zones_done.is_null() {
+                false
+            } else {
+                *pbr.pred_zones_done.add(k)
+            };
+            let cls = if zones_done {
+                *pbr.pred_class.add(k)
+            } else {
+                let pdim = if pred_dim.is_null() {
+                    -1
+                } else {
+                    *pred_dim.add(k)
+                };
+                classify_pred(o, pcx, p, k, psk, pdim, cd, pbr, &mut hdr, &mut rec)
+            };
+            if cls != SIFT_PPRED_UNRESOLVED {
                 continue;
             }
-        }
-        if !pbr.pred_zones.is_null() && !pbr.pred_zones_done.is_null() {
-            // SAFETY: `k < npred`.
-            let (cur_z, cur_done) =
-                unsafe { (*pbr.pred_zones.add(k), *pbr.pred_zones_done.add(k)) };
-            if cur_z.is_null() && !cur_done {
-                // SAFETY: PG_TRY-guarded C hook reads zones.
-                let zs = unsafe { crate::preagg::dist::sift_agg_preagg_read_zones(o, pcx, phys) };
-                // SAFETY: `k < npred`.
-                unsafe {
+            if allow_partial {
+                if find_partial_month_dim(or, cd, p, pbr) >= 0 {
+                    continue;
+                }
+            }
+            if !pbr.pred_zones.is_null() && !pbr.pred_zones_done.is_null() {
+                let (cur_z, cur_done) = (*pbr.pred_zones.add(k), *pbr.pred_zones_done.add(k));
+                if cur_z.is_null() && !cur_done {
+                    let zs = crate::preagg::dist::sift_agg_preagg_read_zones(o, pcx, phys);
+
                     *pbr.pred_zones.add(k) = zs;
                     *pbr.pred_zones_done.add(k) = true;
                 }
             }
-        }
-        let kz = if pbr.pred_zones.is_null() {
-            ptr::null()
-        } else {
-            // SAFETY: `k < npred`.
-            unsafe { *pbr.pred_zones.add(k) }
-        };
-        if kz.is_null() {
-            unusable = true;
-            break;
-        }
-        let mut any_all = false;
-        let mut any_maybe = false;
-        // SAFETY: `pcol` indexes `or.schema.cols`.
-        let def = unsafe { (*or.schema).cols.add(pcol as usize) };
-        for g in 0..ng {
-            // SAFETY: PG_TRY-guarded C hook loads granule dir lazily and returns `dir[g].nrows`.
-            let nrows = unsafe {
-                sift_f2e_pg_part_gran_nrows(
+            let kz = if pbr.pred_zones.is_null() {
+                ptr::null()
+            } else {
+                *pbr.pred_zones.add(k)
+            };
+            if kz.is_null() {
+                unusable = true;
+                break;
+            }
+            let mut any_all = false;
+            let mut any_maybe = false;
+            let def = (*or.schema).cols.add(pcol as usize);
+            for g in 0..ng {
+                let nrows = sift_f2e_pg_part_gran_nrows(
                     or.rel,
                     or.part.cast(),
                     &mut dir,
                     g,
                     SiftErrBuf::uninit_header().as_mut_ptr(),
-                )
-            };
-            let exc = if phys >= 0 {
-                // SAFETY: `pbr.exc` holds `pbr.nexc` entries.
-                unsafe { sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, g, phys) }
-            } else {
-                false
-            };
-            // SAFETY: `g < ng` within `kz`.
-            let zg = unsafe { kz.add(g as usize) };
-            // SAFETY: calls Rust `sift_f2_zone_verdict`.
-            let v = unsafe { sift_f2_zone_verdict(def, p, zg, nrows, exc, psk.cast()) };
-            if v == ZoneVerdict::ZAll {
-                any_all = true;
+                );
+                let exc = if phys >= 0 {
+                    sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, g, phys)
+                } else {
+                    false
+                };
+                let zg = kz.add(g as usize);
+                let v = sift_f2_zone_verdict(def, p, zg, nrows, exc, psk.cast());
+                if v == ZoneVerdict::ZAll {
+                    any_all = true;
+                    break;
+                }
+                if v == ZoneVerdict::ZMaybe {
+                    any_maybe = true;
+                }
+            }
+            if !any_all && any_maybe {
+                unusable = true;
                 break;
             }
-            if v == ZoneVerdict::ZMaybe {
-                any_maybe = true;
-            }
         }
-        if !any_all && any_maybe {
-            unusable = true;
-            break;
+        if !rec.is_null() {
+            host_free_ptr(rec);
         }
+        unusable
     }
-    if !rec.is_null() {
-        // SAFETY: frees temporary granule record.
-        unsafe { host_free_ptr(rec) };
-    }
-    unusable
 }
 
 /// Wrapper for `sift_agg_preagg_preds_unusable_in_part_ex(..., allow_partial = false)`
@@ -927,28 +831,28 @@ pub(crate) unsafe fn cell_preds_pass_inner(
     pred_dim: *const c_int,
     psets: *mut CSiftPredSet,
 ) -> bool {
-    if !o.is_null() {
-        // SAFETY: `o` is non-null.
-        if unsafe { (*o).rows_pass } {
-            return true;
-        }
-    }
-    for (k, &d) in unsafe { sift_pg_base::guard::opt_slice(pred_dim, npred.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        if d >= 0 {
-            let ps = if psets.is_null() {
-                ptr::null_mut()
-            } else {
-                // SAFETY: `k < npred`.
-                unsafe { psets.add(k) }
-            };
-            // SAFETY: `k < npred` within `preds`.
-            if !unsafe { dim_passes_inner(cd, dicts, grp, d, preds.add(k), ps) } {
-                return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !o.is_null() {
+            if (*o).rows_pass {
+                return true;
             }
         }
+        for (k, &d) in sift_pg_base::guard::opt_slice(pred_dim, npred.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
+            if d >= 0 {
+                let ps = if psets.is_null() {
+                    ptr::null_mut()
+                } else {
+                    psets.add(k)
+                };
+                if !dim_passes_inner(cd, dicts, grp, d, preds.add(k), ps) {
+                    return false;
+                }
+            }
+        }
+        true
     }
-    true
 }

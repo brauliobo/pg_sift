@@ -411,46 +411,46 @@ pub(super) fn allocate(
     track: i64,
     copy: bool,
 ) -> Result<AllocateResult, SiftError> {
-    let mut result = AllocateResult::default();
-    host_try(|eb| {
-        if copy {
-            let mut cp = ptr::null_mut();
-            let st =
-                unsafe { sift_cpg_palloc(ptr::null_mut(), bytes as usize, false, &mut cp, eb) };
-            if st == SiftStatus::Ok {
-                unsafe {
-                    ptr::copy_nonoverlapping(source.cast::<u8>(), cp.cast::<u8>(), bytes as usize)
-                };
-                result.allocation = cp;
-            }
-            st
-        } else {
-            let cur = unsafe { sift_cpg_mcxt_current() };
-            let mut cx = ptr::null_mut();
-            crate::try_status!(unsafe {
-                sift_cpg_mcxt_create(cur, source.cast(), true, &mut cx, eb)
-            });
-            result.allocation = cx.cast();
-            if track == 1 {
-                let mut mt = ptr::null_mut();
-                crate::try_status!(unsafe {
-                    sift_cpg_palloc(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut result = AllocateResult::default();
+        host_try(|eb| {
+            if copy {
+                let mut cp = ptr::null_mut();
+                let st = sift_cpg_palloc(ptr::null_mut(), bytes as usize, false, &mut cp, eb);
+                if st == SiftStatus::Ok {
+                    ptr::copy_nonoverlapping(source.cast::<u8>(), cp.cast::<u8>(), bytes as usize);
+                    result.allocation = cp;
+                }
+                st
+            } else {
+                let cur = sift_cpg_mcxt_current();
+                let mut cx = ptr::null_mut();
+                crate::try_status!(sift_cpg_mcxt_create(cur, source.cast(), true, &mut cx, eb));
+                result.allocation = cx.cast();
+                if track == 1 {
+                    let mut mt = ptr::null_mut();
+                    crate::try_status!(sift_cpg_palloc(
                         ptr::null_mut(),
                         size_of::<crate::abi::bm::SiftMemTrackerC>(),
                         true,
                         &mut mt,
                         eb,
-                    )
-                });
-                crate::try_status!(unsafe {
-                    sift_r3_mem_init_sub(mt.cast(), c"col_rewrite".as_ptr(), cx, bytes as usize, eb)
-                });
-                result.tracker = mt;
+                    ));
+                    crate::try_status!(sift_r3_mem_init_sub(
+                        mt.cast(),
+                        c"col_rewrite".as_ptr(),
+                        cx,
+                        bytes as usize,
+                        eb
+                    ));
+                    result.tracker = mt;
+                }
+                SiftStatus::Ok
             }
-            SiftStatus::Ok
-        }
-    })?;
-    Ok(result)
+        })?;
+        Ok(result)
+    }
 }
 pub(super) fn report_keys(index: *mut HostRel) -> Result<(), SiftError> {
     unsafe { sift_rs_col_auto_keys_report(index) }

@@ -154,9 +154,8 @@ pub fn measure_col(
     arg: *const c_void,
     is_f8_leaf: *mut bool,
 ) -> Result<i32, SiftError> {
-    if !is_f8_leaf.is_null() {
-        unsafe { *is_f8_leaf = false };
-    }
+    // SAFETY: caller guarantees `is_f8_leaf` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(is_f8_leaf, false) };
     if tag(p2u(arg))? == 1 {
         let col = index_col(p, arg)?;
         // SAFETY: `p` is valid readable `CScopePlan`.

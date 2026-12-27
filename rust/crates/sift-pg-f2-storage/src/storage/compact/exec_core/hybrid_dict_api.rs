@@ -150,13 +150,13 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
     dp: *mut CSiftHybridDictPlan,
     nc: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: reads codec dicts and adopts FSST/ZSTD tables into `dp->codecs`.
-    let ds = unsafe { pg_try(move || sift_part_codec_dicts(rel, dom_part))? };
-    if ds.is_null() {
-        return Ok(());
-    }
-    let bad_col = unsafe {
-        pg_try(move || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ds = pg_try(move || sift_part_codec_dicts(rel, dom_part))?;
+        if ds.is_null() {
+            return Ok(());
+        }
+        let bad_col = pg_try(move || {
             let dsr = &*ds;
             let dpr = &mut *dp;
             let nc_u = nc.max(1) as usize;
@@ -211,14 +211,14 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
             }
             dpr.codecs = pc.cast();
             -1
-        })?
-    };
-    if bad_col >= 0 {
-        return Err(corrupt_err(format!(
-            "A dictionary names column {bad_col} of {nc}."
-        )));
+        })?;
+        if bad_col >= 0 {
+            return Err(corrupt_err(format!(
+                "A dictionary names column {bad_col} of {nc}."
+            )));
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Replaces `sift_w14_hyb_remap_chunk_try` directly in Rust.

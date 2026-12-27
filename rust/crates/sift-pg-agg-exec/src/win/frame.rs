@@ -175,7 +175,7 @@ unsafe fn vec_int_at(v: &CSiftVec, r: usize) -> i64 {
 }
 
 #[inline]
-unsafe fn strview_ptr(sv: &CSiftStrView) -> *const u8 {
+fn strview_ptr(sv: &CSiftStrView) -> *const u8 {
     if sv.len > 12 {
         // SAFETY: `len > 12` selects pointer representation.
         unsafe { sv.u.ptr.cast() }

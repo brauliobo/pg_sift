@@ -121,11 +121,7 @@ pub(crate) unsafe fn schema_matches_store(store: *const CF2Store, meta: &SiftSco
     }
 }
 
-pub(super) unsafe fn layout_dim_reads_leaf(
-    store: &CF2Store,
-    l: &CScopeLayoutFull,
-    leaf: i32,
-) -> bool {
+pub(super) fn layout_dim_reads_leaf(store: &CF2Store, l: &CScopeLayoutFull, leaf: i32) -> bool {
     let cols = unsafe { (*store.schema).cols };
     for d in 0..(l.ndims.max(0) as usize) {
         let ld = &l.dims[d];
@@ -217,7 +213,7 @@ pub unsafe fn sift_f2_scope_reads_any(rel: *mut HostRel, leaves: *const i16, n: 
 
 /// Replaces `sift_f2s_pair_types` (`src/col/f2/scope/scope.c`).
 pub unsafe extern "C" fn sift_f2s_pair_types(member: u32, key: u32) -> bool {
-    unsafe { sift_pg_w4_pair_types(member, key) }
+    sift_pg_w4_pair_types(member, key)
 }
 
 /// Replaces `sift_f2_scope_keymap` (`src/col/f2/scope/scope.c`).
@@ -468,31 +464,30 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
     complete_maps: bool,
     dim_bins: bool,
 ) -> *mut CScopeHandle {
-    let storage = unsafe { &*storage_ptr };
-    let (rel, summary) = (storage.base, storage.summaries);
-    let store = unsafe { open_store(rel.cast()) };
-    let mut readiness = 0i32;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let storage = &*storage_ptr;
+        let (rel, summary) = (storage.base, storage.summaries);
+        let store = open_store(rel.cast());
+        let mut readiness = 0i32;
+
         pg_rs_call(rel.cast(), |eb| {
             sift_pg_w4_readiness(rel.cast(), snap, &mut readiness, eb)
-        })
-    };
-    if readiness != 0 || (summary == rel && !unsafe { sift_f2s_supported(rel, store.cast(), ord) })
-    {
-        let reason = match readiness {
-            0 => c"scope layout is unsupported",
-            1 => c"scope index is stale",
-            2 => c"serializable transactions require a join",
-            3 => c"scope change tracking is not sealed",
-            4 => c"scope reads require an MVCC snapshot",
-            _ => c"scope index has staged changes",
-        };
-        unsafe { sift_pg_w4_xs_fallback(reason.as_ptr()) };
-        return ptr::null_mut();
-    }
-    let mut sc = ptr::null_mut();
-    if summary != rel {
-        unsafe {
+        });
+        if readiness != 0 || (summary == rel && !sift_f2s_supported(rel, store.cast(), ord)) {
+            let reason = match readiness {
+                0 => c"scope layout is unsupported",
+                1 => c"scope index is stale",
+                2 => c"serializable transactions require a join",
+                3 => c"scope change tracking is not sealed",
+                4 => c"scope reads require an MVCC snapshot",
+                _ => c"scope index has staged changes",
+            };
+            sift_pg_w4_xs_fallback(reason.as_ptr());
+            return ptr::null_mut();
+        }
+        let mut sc = ptr::null_mut();
+        if summary != rel {
             pg_rs_call(rel.cast(), |eb| {
                 crate::try_status!(sift_pg_w4_horizon_begin(rel.cast(), eb));
                 let s2 = sift_pg_w4_horizon_begin(summary.cast(), eb);
@@ -532,10 +527,10 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
             } else {
                 (*sc).summary = summary;
             }
+
+            return sc;
         }
-        return sc;
-    }
-    unsafe {
+
         pg_rs_call(rel.cast(), |eb| {
             sift_pg_w4_scope_open_raw(
                 storage_ptr,
@@ -557,6 +552,7 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
                 eb,
             )
         });
+
+        sc
     }
-    sc
 }

@@ -162,113 +162,106 @@ pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
     index: *mut HostRel,
     snap_out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut oid = 0u32;
-    let mut file = 0u32;
-    // SAFETY: reads relation OID and relNumber.
-    unsafe { sift_f1c_rel_oid_file(index, &mut oid, &mut file) };
-    let candidate_ver = DIR_MEMO.with(|cell| {
-        let c = cell.borrow();
-        c.slots
-            .iter()
-            .flatten()
-            .find(|s| s.index_oid == oid && s.rel_file == file)
-            .map(|s| s.version)
-    });
-    if let Some(ver) = candidate_ver {
-        // SAFETY: checks quarantine state under SIFT_HOST_TRY.
-        let known_out = unsafe { crate::host::sift_index_known_out(index) };
-        if !known_out {
-            // SAFETY: pins block 1 and peeks version under SIFT_HOST_TRY.
-            let cur_ver = host_out(0u32, |output, err| unsafe {
-                sift_f1c_dir_version_pin_peek_try(index, output, err)
-            })?;
-            if cur_ver == ver {
-                let tick = sift_cache_tick();
-                let bytes = DIR_MEMO.with(|cell| {
-                    let mut c = cell.borrow_mut();
-                    for slot in &mut c.slots {
-                        if let Some(s) = slot
-                            && s.index_oid == oid
-                            && s.rel_file == file
-                        {
-                            s.used = tick;
-                            return Some(s.bytes.clone());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut oid = 0u32;
+        let mut file = 0u32;
+        sift_f1c_rel_oid_file(index, &mut oid, &mut file);
+        let candidate_ver = DIR_MEMO.with(|cell| {
+            let c = cell.borrow();
+            c.slots
+                .iter()
+                .flatten()
+                .find(|s| s.index_oid == oid && s.rel_file == file)
+                .map(|s| s.version)
+        });
+        if let Some(ver) = candidate_ver {
+            let known_out = crate::host::sift_index_known_out(index);
+            if !known_out {
+                let cur_ver = host_out(0u32, |output, err| {
+                    sift_f1c_dir_version_pin_peek_try(index, output, err)
+                })?;
+                if cur_ver == ver {
+                    let tick = sift_cache_tick();
+                    let bytes = DIR_MEMO.with(|cell| {
+                        let mut c = cell.borrow_mut();
+                        for slot in &mut c.slots {
+                            if let Some(s) = slot
+                                && s.index_oid == oid
+                                && s.rel_file == file
+                            {
+                                s.used = tick;
+                                return Some(s.bytes.clone());
+                            }
                         }
-                    }
-                    None
-                });
-                if let Some(b) = bytes {
-                    // SAFETY: copies cached snapshot bytes into CurrentMemoryContext.
-                    unsafe {
+                        None
+                    });
+                    if let Some(b) = bytes {
                         sift_pg_base::host_result!(sift_f1c_dir_snap_copy_bytes_try(
                             b.as_ptr(),
                             b.len(),
                             snap_out
-                        ))
-                    }?;
-                    return Ok(());
+                        ))?;
+                        return Ok(());
+                    }
                 }
             }
         }
-    }
-    let mut snap = ptr::null_mut();
-    let mut nbytes: usize = 0;
-    let mut ver: u32 = 0;
-    // SAFETY: reads full directory snapshot under SIFT_HOST_TRY.
-    let cacheable = host_out(false, |output, err| unsafe {
-        sift_f1c_dir_read_raw_try(
-            index,
-            true,
-            ptr::null(),
-            &mut snap,
-            &mut nbytes,
-            &mut ver,
-            output,
-            err,
-        )
-    })?;
-    if cacheable && nbytes > 0 {
-        // SAFETY: checks backend cache room.
-        if sift_cache_room(nbytes) {
-            // SAFETY: `snap` is valid for `nbytes` bytes.
-            let raw = unsafe { slice::from_raw_parts(snap.cast::<u8>(), nbytes) }.to_vec();
-            let tick = sift_cache_tick();
-            let need_reg = DIR_MEMO.with(|cell| {
-                let mut c = cell.borrow_mut();
-                let first = !c.registered;
-                c.registered = true;
-                let target = c
-                    .slots
-                    .iter()
-                    .position(|s| {
-                        s.as_ref()
-                            .is_some_and(|e| e.index_oid == oid && e.rel_file == file)
-                    })
-                    .or_else(|| c.slots.iter().position(Option::is_none))
-                    .unwrap_or_else(|| {
-                        c.slots
-                            .iter()
-                            .enumerate()
-                            .min_by_key(|(_, s)| s.as_ref().map_or(u64::MAX, |e| e.used))
-                            .map_or(0, |(i, _)| i)
+        let mut snap = ptr::null_mut();
+        let mut nbytes: usize = 0;
+        let mut ver: u32 = 0;
+        let cacheable = host_out(false, |output, err| {
+            sift_f1c_dir_read_raw_try(
+                index,
+                true,
+                ptr::null(),
+                &mut snap,
+                &mut nbytes,
+                &mut ver,
+                output,
+                err,
+            )
+        })?;
+        if cacheable && nbytes > 0 {
+            if sift_cache_room(nbytes) {
+                let raw = slice::from_raw_parts(snap.cast::<u8>(), nbytes).to_vec();
+                let tick = sift_cache_tick();
+                let need_reg = DIR_MEMO.with(|cell| {
+                    let mut c = cell.borrow_mut();
+                    let first = !c.registered;
+                    c.registered = true;
+                    let target = c
+                        .slots
+                        .iter()
+                        .position(|s| {
+                            s.as_ref()
+                                .is_some_and(|e| e.index_oid == oid && e.rel_file == file)
+                        })
+                        .or_else(|| c.slots.iter().position(Option::is_none))
+                        .unwrap_or_else(|| {
+                            c.slots
+                                .iter()
+                                .enumerate()
+                                .min_by_key(|(_, s)| s.as_ref().map_or(u64::MAX, |e| e.used))
+                                .map_or(0, |(i, _)| i)
+                        });
+                    c.slots[target] = Some(DirMemoSlot {
+                        index_oid: oid,
+                        rel_file: file,
+                        used: tick,
+                        version: ver,
+                        bytes: raw,
                     });
-                c.slots[target] = Some(DirMemoSlot {
-                    index_oid: oid,
-                    rel_file: file,
-                    used: tick,
-                    version: ver,
-                    bytes: raw,
+                    first
                 });
-                first
-            });
-            if need_reg {
-                sift_f1c_dir_memo_cache_register();
+                if need_reg {
+                    sift_f1c_dir_memo_cache_register();
+                }
             }
         }
+        *snap_out = snap;
+        Ok(())
     }
-    // SAFETY: `snap_out` is writable.
-    unsafe { *snap_out = snap };
-    Ok(())
 }
 
 /// # Safety
@@ -280,35 +273,33 @@ pub(crate) unsafe fn sift_rs_f1_dir_corpus_stats(
     seg_bytes_out: *mut u64,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    let mut snap = ptr::null_mut();
-    unsafe { sift_rs_f1_dir_read_memo(index, &mut snap) }?;
-    if snap.is_null() {
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = false };
-        return Ok(());
-    }
-    let mut ndocs = 0u64;
-    let mut sum_dl = 0u64;
-    let mut nsegs = 0i32;
-    let mut segs_ptr = ptr::null();
-    // SAFETY: reads snapshot header and segment slice.
-    unsafe { sift_f1c_dir_snap_info(snap, &mut ndocs, &mut sum_dl, &mut nsegs, &mut segs_ptr) };
-    if ndocs == 0 || sum_dl == 0 {
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = false };
-        return Ok(());
-    }
-    // SAFETY: `segs_ptr` holds `nsegs` entries.
-    let segs = unsafe { opt_slice(segs_ptr, nsegs.max(0) as usize) };
-    let bytes: u64 = segs.iter().map(|s| s.bytes).sum();
-    // SAFETY: output pointers are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut snap = ptr::null_mut();
+        sift_rs_f1_dir_read_memo(index, &mut snap)?;
+        if snap.is_null() {
+            *ok_out = false;
+            return Ok(());
+        }
+        let mut ndocs = 0u64;
+        let mut sum_dl = 0u64;
+        let mut nsegs = 0i32;
+        let mut segs_ptr = ptr::null();
+        sift_f1c_dir_snap_info(snap, &mut ndocs, &mut sum_dl, &mut nsegs, &mut segs_ptr);
+        if ndocs == 0 || sum_dl == 0 {
+            *ok_out = false;
+            return Ok(());
+        }
+        let segs = opt_slice(segs_ptr, nsegs.max(0) as usize);
+        let bytes: u64 = segs.iter().map(|s| s.bytes).sum();
+
         *ndocs_out = ndocs;
         *sum_dl_out = sum_dl;
         *seg_bytes_out = bytes;
         *ok_out = true;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -321,67 +312,62 @@ pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
     listed_out: *mut u64,
     shared_out: &mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: `segs_ptr` holds `nsegs` entries.
-    let segs = unsafe { opt_slice(segs_ptr, nsegs.max(0) as usize) };
-    let mut edges: Vec<(u64, i32)> = Vec::with_capacity(segs.len() * 2);
-    for s in segs {
-        if s.kind == SiftSegKind::Immutable as u8 {
-            edges.push((u64::from(s.sb_lo), 1));
-            edges.push((u64::from(s.sb_hi) + 1, -1));
-        }
-    }
-    edges.sort_unstable_by_key(|&(sb, _)| sb);
-    let mut ranges: Vec<CSiftSbRange> = Vec::new();
-    let mut cover = 0i32;
-    let mut shared = 0u64;
-    let mut listed = 0u64;
-    let mut i = 0usize;
-    while i < edges.len() {
-        let sb = edges[i].0;
-        let before = cover;
-        while i < edges.len() && edges[i].0 == sb {
-            cover += edges[i].1;
-            i += 1;
-        }
-        if !ranges_out.is_null() {
-            if before < 2 && cover >= 2 {
-                ranges.push(CSiftSbRange {
-                    lo: sb as u32,
-                    hi: 0,
-                });
-            } else if before >= 2
-                && cover < 2
-                && let Some(last) = ranges.last_mut()
-            {
-                last.hi = (sb - 1) as u32;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let segs = opt_slice(segs_ptr, nsegs.max(0) as usize);
+        let mut edges: Vec<(u64, i32)> = Vec::with_capacity(segs.len() * 2);
+        for s in segs {
+            if s.kind == SiftSegKind::Immutable as u8 {
+                edges.push((u64::from(s.sb_lo), 1));
+                edges.push((u64::from(s.sb_hi) + 1, -1));
             }
         }
-        if cover >= 2 && i < edges.len() {
-            let span = edges[i].0 - sb;
-            shared += span;
-            listed += span * (cover as u64);
+        edges.sort_unstable_by_key(|&(sb, _)| sb);
+        let mut ranges: Vec<CSiftSbRange> = Vec::new();
+        let mut cover = 0i32;
+        let mut shared = 0u64;
+        let mut listed = 0u64;
+        let mut i = 0usize;
+        while i < edges.len() {
+            let sb = edges[i].0;
+            let before = cover;
+            while i < edges.len() && edges[i].0 == sb {
+                cover += edges[i].1;
+                i += 1;
+            }
+            if !ranges_out.is_null() {
+                if before < 2 && cover >= 2 {
+                    ranges.push(CSiftSbRange {
+                        lo: sb as u32,
+                        hi: 0,
+                    });
+                } else if before >= 2
+                    && cover < 2
+                    && let Some(last) = ranges.last_mut()
+                {
+                    last.hi = (sb - 1) as u32;
+                }
+            }
+            if cover >= 2 && i < edges.len() {
+                let span = edges[i].0 - sb;
+                shared += span;
+                listed += span * (cover as u64);
+            }
         }
-    }
-    if !ranges_out.is_null() {
-        let alloc_n = ranges.len().max(segs.len()).max(1);
-        // SAFETY: allocates output range array in CurrentMemoryContext.
-        let out_p =
-            unsafe { pg_alloc(ptr::null_mut(), alloc_n * size_of::<CSiftSbRange>(), false) }?
+        if !ranges_out.is_null() {
+            let alloc_n = ranges.len().max(segs.len()).max(1);
+            let out_p = pg_alloc(ptr::null_mut(), alloc_n * size_of::<CSiftSbRange>(), false)?
                 .cast::<CSiftSbRange>();
-        unsafe { sift_pg_base::guard::write_slice(out_p, ranges.as_ref()) };
-        // SAFETY: `ranges_out` is writable.
-        unsafe { *ranges_out = out_p };
+            sift_pg_base::guard::write_slice(out_p, ranges.as_ref());
+            *ranges_out = out_p;
+        }
+        if !nranges_out.is_null() {
+            *nranges_out = ranges.len() as i32;
+        }
+        sift_pg_base::guard::write_opt(listed_out, listed);
+        *shared_out = shared;
+        Ok(())
     }
-    if !nranges_out.is_null() {
-        // SAFETY: `nranges_out` is writable.
-        unsafe { *nranges_out = ranges.len() as i32 };
-    }
-    if !listed_out.is_null() {
-        // SAFETY: `listed_out` is writable.
-        unsafe { *listed_out = listed };
-    }
-    *shared_out = shared;
-    Ok(())
 }
 
 /// # Safety
@@ -623,9 +609,9 @@ pub unsafe fn sift_rs_f1_store_new_gen(
     gen_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: reserves next generation atomically under SIFT_HOST_TRY.
-        unsafe { host_result!(sift_f1c_new_gen_try(index, gen_out)) }
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || host_result!(sift_f1c_new_gen_try(index, gen_out));
+        crate::guard::run_ffi(err, _f)
+    }
 }

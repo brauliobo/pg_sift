@@ -217,26 +217,26 @@ pub fn dimcache_same_storage(e: &DimEnt, t: &SiftDimTry) -> Result<bool, SiftErr
 }
 
 pub unsafe extern "C" fn dimcache_pin_release_cb(arg: *mut c_void) {
-    if arg.is_null() {
-        return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if arg.is_null() {
+            return;
+        }
+        let pin = &mut *arg.cast::<DimPin>();
+        if pin.ent.is_null() {
+            return;
+        }
+        let ent = &mut *pin.ent;
+        let mut pins = 0i32;
+        let tick = sift_cache_tick();
+        let drop_cx = dimcache_unpin_inner(pin.ent.cast(), ent.dead, tick, &mut pins);
+        if !drop_cx.is_null() {
+            sift_cache_delete_context(drop_cx.cast::<HostMemCtx>());
+        } else {
+            ent.pins = pins;
+        }
+        pin.ent = ptr::null_mut();
     }
-    // SAFETY: `arg` points to a `DimPin` allocated in `mcx`.
-    let pin = unsafe { &mut *arg.cast::<DimPin>() };
-    if pin.ent.is_null() {
-        return;
-    }
-    // SAFETY: `pin.ent` is a live `DimEnt`.
-    let ent = unsafe { &mut *pin.ent };
-    let mut pins = 0i32;
-    let tick = unsafe { sift_cache_tick() };
-    let drop_cx = dimcache_unpin_inner(pin.ent.cast(), ent.dead, tick, &mut pins);
-    if !drop_cx.is_null() {
-        // SAFETY: `drop_cx` is the retired `DimEnt` cache context.
-        unsafe { sift_cache_delete_context(drop_cx.cast::<HostMemCtx>()) };
-    } else {
-        ent.pins = pins;
-    }
-    pin.ent = ptr::null_mut();
 }
 
 pub fn dimcache_ent_pin(e: *mut DimEnt, mcx: *mut HostMemCtx) -> Result<*mut DimPin, SiftError> {

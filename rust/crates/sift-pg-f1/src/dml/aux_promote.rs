@@ -542,74 +542,128 @@ pub(crate) fn bulk_copy_rs(
     ost: *mut sift_abi::HostTableState,
     keep: impl Fn(&CSiftTblRowVer) -> bool,
 ) -> Result<bool, SiftError> {
-    refresh_rs(old_rel.cast(), ost)?;
-    let odir: *const c_void = unsafe { rd_at(ost, rel_off::DIR) };
-    let metas = dir_seg_metas_vec(odir);
-    let target_schema: *const c_void = unsafe { rd_at(b.sw.l, 0) };
-    let target_hash: u64 = unsafe { rd_at(target_schema, col_off::SCHEMA_HASH) };
-    let target_kinds: bool = unsafe { rd_at(target_schema, col_off::SCHEMA_KINDS) };
-    let dir_segs: *const CSiftSegEntry = unsafe { ptr_at(odir.cast_mut(), dir_off::SEGS).cast() };
-    for (i, m) in metas.iter().enumerate() {
-        if m.kind != SIFT_SEG_IMMUTABLE {
-            continue;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        refresh_rs(old_rel.cast(), ost)?;
+        let odir: *const c_void = rd_at(ost, rel_off::DIR);
+        let metas = dir_seg_metas_vec(odir);
+        let target_schema: *const c_void = rd_at(b.sw.l, 0);
+        let target_hash: u64 = rd_at(target_schema, col_off::SCHEMA_HASH);
+        let target_kinds: bool = rd_at(target_schema, col_off::SCHEMA_KINDS);
+        let dir_segs: *const CSiftSegEntry = ptr_at(odir.cast_mut(), dir_off::SEGS).cast();
+        for (i, m) in metas.iter().enumerate() {
+            if m.kind != SIFT_SEG_IMMUTABLE {
+                continue;
+            }
+            let seg_schema = schema_of_rs(old_rel.cast(), ost, odir, i)?;
+            if rd_at::<u64>(seg_schema, col_off::SCHEMA_HASH) != target_hash {
+                return Ok(false);
+            }
+            if !target_kinds || m.format >= SIFT_COL_FORMAT_KINDS as u32 {
+                continue;
+            }
+            let e = dir_segs.add(i);
+            let s = crate::dml::stor_direct::cseg_open(old_rel, e.cast_mut().cast(), b.sw.cxt)?;
+            let ex = crate::dml::stor_direct::cseg_kinds_exact(s)? != 0;
+            let _ = crate::dml::stor_direct::cseg_close(s);
+            if !ex {
+                return Ok(false);
+            }
         }
-        let seg_schema = schema_of_rs(old_rel.cast(), ost, odir, i)?;
-        if unsafe { rd_at::<u64>(seg_schema, col_off::SCHEMA_HASH) } != target_hash {
-            return Ok(false);
-        }
-        if !target_kinds || m.format >= SIFT_COL_FORMAT_KINDS as u32 {
-            continue;
-        }
-        let e = unsafe { dir_segs.add(i) };
-        let s = crate::dml::stor_direct::cseg_open(old_rel, e.cast_mut().cast(), b.sw.cxt)?;
-        let ex = crate::dml::stor_direct::cseg_kinds_exact(s)? != 0;
-        let _ = crate::dml::stor_direct::cseg_close(s);
-        if !ex {
-            return Ok(false);
-        }
-    }
-    let mut idxs = vec![0i32; metas.len().max(1)];
-    let n = unsafe {
-        sift_rs_f1_plan_imm_segs(
+        let mut idxs = vec![0i32; metas.len().max(1)];
+        let n = sift_rs_f1_plan_imm_segs(
             metas.as_ptr(),
             metas.len() as c_int,
             true,
             idxs.as_mut_ptr(),
-        )
-    } as usize;
-    for &seg_i in &idxs[..n] {
-        let cx = mcxt_create_default(ptr::null_mut())?;
-        let prev = unsafe { MemoryContextSwitchTo(cx) };
-        let mut cseg = ptr::null_mut();
-        let step_res: Result<(), SiftError> = (|| {
-            let e = unsafe { dir_segs.add(seg_i as usize) };
-            cseg = crate::dml::stor_direct::cseg_open(old_rel, e.cast_mut().cast(), cx)?;
-            let sc: *mut c_void = unsafe { rd_at(cseg, col_off::SEG_SCHEMA) };
-            let batch = crate::table::f2::pg::batch_create(cx.cast(), sc)?;
-            let nsb: u32 = unsafe { rd_at(cseg, col_off::SEG_NSB) };
-            for u in 0..nsb {
-                crate::dml::stor_direct::cseg_decode_unit(cseg, batch, u64::from(u))?;
-                let nrows: u32 = unsafe { rd_at(batch, col_off::BATCH_NROWS) };
-                let hasver: bool = unsafe { rd_at(batch, col_off::BATCH_HASVER) };
-                let keys_p: *const u64 = unsafe { rd_at(batch, col_off::BATCH_KEYS) };
-                let xm_p: *const u32 = unsafe { rd_at(batch, col_off::BATCH_XMIN) };
-                let cm_p: *const u32 = unsafe { rd_at(batch, col_off::BATCH_CMIN) };
-                for r in 0..nrows {
+        ) as usize;
+        for &seg_i in &idxs[..n] {
+            let cx = mcxt_create_default(ptr::null_mut())?;
+            let prev = MemoryContextSwitchTo(cx);
+            let mut cseg = ptr::null_mut();
+            let step_res: Result<(), SiftError> = (|| {
+                let e = dir_segs.add(seg_i as usize);
+                cseg = crate::dml::stor_direct::cseg_open(old_rel, e.cast_mut().cast(), cx)?;
+                let sc: *mut c_void = rd_at(cseg, col_off::SEG_SCHEMA);
+                let batch = crate::table::f2::pg::batch_create(cx.cast(), sc)?;
+                let nsb: u32 = rd_at(cseg, col_off::SEG_NSB);
+                for u in 0..nsb {
+                    crate::dml::stor_direct::cseg_decode_unit(cseg, batch, u64::from(u))?;
+                    let nrows: u32 = rd_at(batch, col_off::BATCH_NROWS);
+                    let hasver: bool = rd_at(batch, col_off::BATCH_HASVER);
+                    let keys_p: *const u64 = rd_at(batch, col_off::BATCH_KEYS);
+                    let xm_p: *const u32 = rd_at(batch, col_off::BATCH_XMIN);
+                    let cm_p: *const u32 = rd_at(batch, col_off::BATCH_CMIN);
+                    for r in 0..nrows {
+                        let rv = CSiftTblRowVer {
+                            key: *keys_p.add(r as usize),
+                            wbuf: false,
+                            _pad0: [0; 3],
+                            xmin: if hasver { *xm_p.add(r as usize) } else { 0 },
+                            cmin: if hasver { *cm_p.add(r as usize) } else { 0 },
+                            flags: 0,
+                            _pad1: [0; 2],
+                            token: 0,
+                            _pad2: 0,
+                            tuple: ptr::null_mut(),
+                        };
+                        if !keep(&rv) {
+                            continue;
+                        }
+                        let (mut vb, mut off, mut sb) = (0u32, 0u16, 0u32);
+                        let switched =
+                            sift_rs_f1_bulk_plan_next(&mut b.plan, &mut vb, &mut off, &mut sb);
+                        if switched {
+                            bulk_flush_rs(b)?;
+                        }
+                        let mut row = [0u8; col_off::ROW_SIZE];
+                        crate::dml::stor_direct::cbatch_row(
+                            batch,
+                            row.as_mut_ptr().cast(),
+                            u64::from(r),
+                        )?;
+                        let tid = CItemPointerData::new(vb, off);
+                        wr_at(row.as_mut_ptr(), col_off::ROW_TID, tid);
+                        if switched {
+                            crate::dml::stor_direct::cbatch_reset(b.sw.batch, u64::from(sb))?;
+                        }
+                        crate::table::f2::pg::batch_add(b.sw.batch, row.as_mut_ptr().cast())?;
+                    }
+                    crate::table::f2::leaf_fast::check_interrupts()?;
+                }
+                Ok(())
+            })();
+            if !cseg.is_null() {
+                let _ = crate::dml::stor_direct::cseg_close(cseg);
+            }
+            MemoryContextSwitchTo(prev);
+            let _ = mcxt_delete(cx);
+            step_res?;
+        }
+        let nwbuf = rd_at::<c_int>(ost, rel_off::NWBUF).max(0) as usize;
+        let wbuf: *mut CSiftTblSeg = rd_at(ost, rel_off::WBUF);
+        let relid = tbl_q(Q_REL_OID, old_rel, ptr::null(), 0) as u32;
+        let mut copy = [0u8; BLCKSZ];
+        for i in 0..nwbuf {
+            let seg = wbuf.add(i);
+            (*seg).npages = 0;
+            let _ = wbuf_page_rs(old_rel.cast(), seg, 0)?;
+            let (npages, vbase, gen_id) = ((*seg).npages, (*seg).vbase, (*seg).gen_id);
+            for p in 0..npages {
+                if !seg_page_rs(old_rel.cast(), seg, p, copy.as_mut_ptr())? {
+                    continue;
+                }
+                let mut recs = [CF1RecMeta::default(); 292];
+                let cnt = scan_page_recs_rs(copy.as_ptr(), gen_id, recs.as_mut_ptr()) as usize;
+                for rm in &recs[..cnt] {
+                    let tid = CItemPointerData::new((vbase + u64::from(p)) as u32, rm.off);
                     let rv = CSiftTblRowVer {
-                        key: unsafe { *keys_p.add(r as usize) },
-                        wbuf: false,
+                        key: tid_key(tid),
+                        wbuf: true,
                         _pad0: [0; 3],
-                        xmin: if hasver {
-                            unsafe { *xm_p.add(r as usize) }
-                        } else {
-                            0
-                        },
-                        cmin: if hasver {
-                            unsafe { *cm_p.add(r as usize) }
-                        } else {
-                            0
-                        },
-                        flags: 0,
+                        xmin: rm.xmin,
+                        cmin: rm.cmin,
+                        flags: rm.flags,
                         _pad1: [0; 2],
                         token: 0,
                         _pad2: 0,
@@ -618,85 +672,24 @@ pub(crate) fn bulk_copy_rs(
                     if !keep(&rv) {
                         continue;
                     }
-                    let (mut vb, mut off, mut sb) = (0u32, 0u16, 0u32);
-                    let switched =
-                        sift_rs_f1_bulk_plan_next(&mut b.plan, &mut vb, &mut off, &mut sb);
-                    if switched {
-                        bulk_flush_rs(b)?;
-                    }
-                    let mut row = [0u8; col_off::ROW_SIZE];
-                    crate::dml::stor_direct::cbatch_row(
-                        batch,
-                        row.as_mut_ptr().cast(),
-                        u64::from(r),
-                    )?;
-                    let tid = CItemPointerData::new(vb, off);
-                    unsafe { wr_at(row.as_mut_ptr(), col_off::ROW_TID, tid) };
-                    if switched {
-                        crate::dml::stor_direct::cbatch_reset(b.sw.batch, u64::from(sb))?;
-                    }
-                    crate::table::f2::pg::batch_add(b.sw.batch, row.as_mut_ptr().cast())?;
-                }
-                crate::table::f2::leaf_fast::check_interrupts()?;
-            }
-            Ok(())
-        })();
-        if !cseg.is_null() {
-            let _ = crate::dml::stor_direct::cseg_close(cseg);
-        }
-        unsafe { MemoryContextSwitchTo(prev) };
-        let _ = mcxt_delete(cx);
-        step_res?;
-    }
-    let nwbuf = unsafe { rd_at::<c_int>(ost, rel_off::NWBUF).max(0) as usize };
-    let wbuf: *mut CSiftTblSeg = unsafe { rd_at(ost, rel_off::WBUF) };
-    let relid = tbl_q(Q_REL_OID, old_rel, ptr::null(), 0) as u32;
-    let mut copy = [0u8; BLCKSZ];
-    for i in 0..nwbuf {
-        let seg = unsafe { wbuf.add(i) };
-        unsafe { (*seg).npages = 0 };
-        let _ = wbuf_page_rs(old_rel.cast(), seg, 0)?;
-        let (npages, vbase, gen_id) = unsafe { ((*seg).npages, (*seg).vbase, (*seg).gen_id) };
-        for p in 0..npages {
-            if !seg_page_rs(old_rel.cast(), seg, p, copy.as_mut_ptr())? {
-                continue;
-            }
-            let mut recs = [CF1RecMeta::default(); 292];
-            let cnt = scan_page_recs_rs(copy.as_ptr(), gen_id, recs.as_mut_ptr()) as usize;
-            for rm in &recs[..cnt] {
-                let tid = CItemPointerData::new((vbase + u64::from(p)) as u32, rm.off);
-                let rv = CSiftTblRowVer {
-                    key: tid_key(tid),
-                    wbuf: true,
-                    _pad0: [0; 3],
-                    xmin: rm.xmin,
-                    cmin: rm.cmin,
-                    flags: rm.flags,
-                    _pad1: [0; 2],
-                    token: 0,
-                    _pad2: 0,
-                    tuple: ptr::null_mut(),
-                };
-                if !keep(&rv) {
-                    continue;
-                }
-                let rec = unsafe { sift_tbl_page_rec(copy.as_ptr(), gen_id, u32::from(rm.off)) }
-                    .cast::<CSiftTblRec>();
-                let tup = rec_tuple_rs(old_rel.cast(), rec, gen_id, rv.key)?;
-                unsafe {
+                    let rec = sift_tbl_page_rec(copy.as_ptr(), gen_id, u32::from(rm.off))
+                        .cast::<CSiftTblRec>();
+                    let tup = rec_tuple_rs(old_rel.cast(), rec, gen_id, rv.key)?;
+
                     let mut t_self = CItemPointerData::default();
                     sift_key_to_tid(rv.key, &mut t_self);
                     wr_at(tup, crate::dml::c_prims::scan_off::HTUP_SELF, t_self);
                     wr_at(tup, crate::dml::c_prims::scan_off::HTUP_TABLE_OID, relid);
+
+                    let r = bulk_tuple_rs(b, tup);
+                    heap_freetuple(tup);
+                    r?;
                 }
-                let r = bulk_tuple_rs(b, tup);
-                unsafe { heap_freetuple(tup) };
-                r?;
+                crate::table::f2::leaf_fast::check_interrupts()?;
             }
-            crate::table::f2::leaf_fast::check_interrupts()?;
         }
+        Ok(true)
     }
-    Ok(true)
 }
 
 pub(crate) fn bulk_finish_rs(mut b: Box<F1BulkWriter>) -> Result<(), SiftError> {

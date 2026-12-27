@@ -178,115 +178,101 @@ pub(crate) unsafe fn conn_changed_impl(
     tags: *mut SiftConnTagsC,
     out: *mut SiftConnKeysC,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = SiftConnKeysC::default() };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `conn_vouch_impl`.
-    let (why, log, tagatt) = unsafe { conn_vouch_impl(heap, index, stamp, snap)? };
-    if why != SIFT_CONN_OK {
-        return Ok(why);
-    }
-    let mut walk = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_walk_begin`.
-    unsafe { sift_r3_conn_walk_begin(index, log, stamp.xmin, adds, tags, tagatt, &mut walk) }?;
-    let mut map: HashMap<i64, (bool, bool)> = HashMap::with_capacity(64);
-    let mut nkept = 0u64;
-    let mut last_xid = 0u32;
-    let mut last_void = false;
-    let mut overflow = false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out = SiftConnKeysC::default();
+        let (why, log, tagatt) = conn_vouch_impl(heap, index, stamp, snap)?;
+        if why != SIFT_CONN_OK {
+            return Ok(why);
+        }
+        let mut walk = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        sift_r3_conn_walk_begin(index, log, stamp.xmin, adds, tags, tagatt, &mut walk)?;
+        let mut map: HashMap<i64, (bool, bool)> = HashMap::with_capacity(64);
+        let mut nkept = 0u64;
+        let mut last_xid = 0u32;
+        let mut last_void = false;
+        let mut overflow = false;
 
-    let walk_res = (|| -> Result<(), SiftError> {
-        loop {
-            let mut rec = ConnTombRecC::default();
-            let mut has = false;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_walk_next`.
-            unsafe { sift_r3_conn_walk_next(walk, &mut rec, &mut has) }?;
-            if !has {
-                break;
-            }
-            let witness = (rec.flags & SIFT_TOMB_KEY_WITNESS) != 0;
-            let keeps = (rec.flags & SIFT_TOMB_KEPT) != 0;
-            if (rec.kind != SIFT_TOMB_KEYCHG && !(adds && rec.kind == SIFT_TOMB_KEYADD))
-                || xid_precedes(rec.xid, stamp.xmin)
-                || (witness && mode != 1)
-            {
-                continue;
-            }
-            if !tags.is_null() {
-                // SAFETY: `tags` is valid and properly aligned per caller contract.
-                let tr = unsafe { &mut *tags };
-                let tag = (rec.flags >> SIFT_TOMB_TAG_SHIFT) & (SIFT_TOMB_TAG_MAX as u16);
-                let wanted = if tag == 0 || tr.att != tagatt {
-                    tr.saw_untagged = true;
-                    true
-                } else {
-                    if tr.fill.is_some() {
-                        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_tags_fill_cb`.
-                        unsafe { host_result!(sift_r3_conn_tags_fill_cb(tags, index.cast())) }?;
-                    }
-                    tr.all || ((tr.map[(tag / 8) as usize] >> (tag % 8)) & 1) != 0
-                };
-                if !wanted {
-                    continue;
-                }
-            }
-            if mode == 2 && keeps {
-                nkept += 1;
-                continue;
-            }
-            if rec.xid != last_xid {
-                last_xid = rec.xid;
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_xid_aborted`.
-                unsafe { sift_r3_conn_xid_aborted(last_xid, &mut last_void) };
-            }
-            if last_void {
-                continue;
-            }
-            let key = rec.succ as i64;
-            let is_add = rec.kind == SIFT_TOMB_KEYADD;
-            let kept_flag = keeps || witness;
-            if let Some(e) = map.get_mut(&key) {
-                e.0 &= kept_flag;
-                e.1 |= is_add;
-            } else {
-                if map.len() as u32 >= cap {
-                    overflow = true;
+        let walk_res = (|| -> Result<(), SiftError> {
+            loop {
+                let mut rec = ConnTombRecC::default();
+                let mut has = false;
+                sift_r3_conn_walk_next(walk, &mut rec, &mut has)?;
+                if !has {
                     break;
                 }
-                map.insert(key, (kept_flag, is_add));
+                let witness = (rec.flags & SIFT_TOMB_KEY_WITNESS) != 0;
+                let keeps = (rec.flags & SIFT_TOMB_KEPT) != 0;
+                if (rec.kind != SIFT_TOMB_KEYCHG && !(adds && rec.kind == SIFT_TOMB_KEYADD))
+                    || xid_precedes(rec.xid, stamp.xmin)
+                    || (witness && mode != 1)
+                {
+                    continue;
+                }
+                if !tags.is_null() {
+                    let tr = &mut *tags;
+                    let tag = (rec.flags >> SIFT_TOMB_TAG_SHIFT) & (SIFT_TOMB_TAG_MAX as u16);
+                    let wanted = if tag == 0 || tr.att != tagatt {
+                        tr.saw_untagged = true;
+                        true
+                    } else {
+                        if tr.fill.is_some() {
+                            host_result!(sift_r3_conn_tags_fill_cb(tags, index.cast()))?;
+                        }
+                        tr.all || ((tr.map[(tag / 8) as usize] >> (tag % 8)) & 1) != 0
+                    };
+                    if !wanted {
+                        continue;
+                    }
+                }
+                if mode == 2 && keeps {
+                    nkept += 1;
+                    continue;
+                }
+                if rec.xid != last_xid {
+                    last_xid = rec.xid;
+                    sift_r3_conn_xid_aborted(last_xid, &mut last_void);
+                }
+                if last_void {
+                    continue;
+                }
+                let key = rec.succ as i64;
+                let is_add = rec.kind == SIFT_TOMB_KEYADD;
+                let kept_flag = keeps || witness;
+                if let Some(e) = map.get_mut(&key) {
+                    e.0 &= kept_flag;
+                    e.1 |= is_add;
+                } else {
+                    if map.len() as u32 >= cap {
+                        overflow = true;
+                        break;
+                    }
+                    map.insert(key, (kept_flag, is_add));
+                }
             }
+            Ok(())
+        })();
+        let _ = sift_r3_conn_walk_end(walk, &mut eb);
+        walk_res?;
+        if overflow {
+            return Ok(SIFT_CONN_OVERFLOW);
         }
-        Ok(())
-    })();
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_walk_end`.
-    let _ = unsafe { sift_r3_conn_walk_end(walk, &mut eb) };
-    walk_res?;
-    if overflow {
-        return Ok(SIFT_CONN_OVERFLOW);
-    }
-    let nk = map.len();
-    if nk > 0 {
-        let mut items: Vec<(i64, bool, bool)> =
-            map.into_iter().map(|(k, (kp, ad))| (k, kp, ad)).collect();
-        items.sort_unstable_by_key(|&(k, _, _)| k);
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.
-        let cur = unsafe { sift_r3_mcxt_current() };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_alloc`.
-        let kbuf: *mut i64 = unsafe { host_alloc(cur, nk * size_of::<i64>(), 8, false) }.cast();
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_alloc`.
-        let kpbuf: *mut bool = unsafe { host_alloc(cur, nk * size_of::<bool>(), 1, false) }.cast();
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_alloc`.
-        let adbuf: *mut bool = unsafe { host_alloc(cur, nk * size_of::<bool>(), 1, false) }.cast();
-        for (i, &(k, kp, ad)) in items.iter().enumerate() {
-            // SAFETY: `kbuf.add` is valid and within bounds per caller contract.
-            unsafe {
+        let nk = map.len();
+        if nk > 0 {
+            let mut items: Vec<(i64, bool, bool)> =
+                map.into_iter().map(|(k, (kp, ad))| (k, kp, ad)).collect();
+            items.sort_unstable_by_key(|&(k, _, _)| k);
+            let cur = sift_r3_mcxt_current();
+            let kbuf: *mut i64 = host_alloc(cur, nk * size_of::<i64>(), 8, false).cast();
+            let kpbuf: *mut bool = host_alloc(cur, nk * size_of::<bool>(), 1, false).cast();
+            let adbuf: *mut bool = host_alloc(cur, nk * size_of::<bool>(), 1, false).cast();
+            for (i, &(k, kp, ad)) in items.iter().enumerate() {
                 *kbuf.add(i) = k;
                 *kpbuf.add(i) = kp;
                 *adbuf.add(i) = ad;
             }
-        }
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe {
+
             *out = SiftConnKeysC {
                 keys: kbuf,
                 kept: kpbuf,
@@ -295,13 +281,12 @@ pub(crate) unsafe fn conn_changed_impl(
                 cap: nk as u32,
                 nkept,
             };
+        } else {
+            (*out).nkept = nkept;
         }
-    } else {
-        // SAFETY: `out` is valid and non-null per caller contract.
-        unsafe { (*out).nkept = nkept };
+        let _ = SIFT_SEG_IMMUTABLE;
+        Ok(SIFT_CONN_OK)
     }
-    let _ = SIFT_SEG_IMMUTABLE;
-    Ok(SIFT_CONN_OK)
 }
 
 /* ---------- FFI entrypoints ---------- */
@@ -394,18 +379,17 @@ pub unsafe extern "C" fn sift_conn_tags_lazy(
     fill: Option<unsafe extern "C" fn(*mut SiftConnTagsC, *mut c_void)>,
     arg: *mut c_void,
 ) -> *mut SiftConnTagsC {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.
-    let cur = unsafe { sift_r3_mcxt_current() };
-    let t: *mut SiftConnTagsC =
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_alloc`.
-        unsafe { host_alloc(cur, size_of::<SiftConnTagsC>(), 8, true) }.cast();
-    // SAFETY: `t` is valid and non-null per caller contract.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let cur = sift_r3_mcxt_current();
+        let t: *mut SiftConnTagsC = host_alloc(cur, size_of::<SiftConnTagsC>(), 8, true).cast();
+
         (*t).att = att;
         (*t).fill = fill;
         (*t).arg = arg;
+
+        t
     }
-    t
 }
 
 /// # Safety
@@ -417,26 +401,23 @@ pub unsafe fn sift_rs_conn_tags(
     km: *mut c_void,
     out: *mut *mut SiftConnTagsC,
 ) -> Result<(), SiftError> {
-    if nkeys > CONN_TAGS_MAX_KEYS {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
-        unsafe { *out = ptr::null_mut() };
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if nkeys > CONN_TAGS_MAX_KEYS {
+            *out = ptr::null_mut();
+            return Ok(());
+        }
+        let t = sift_conn_tags_lazy(att, None, ptr::null_mut());
+        if km.is_null() {
+            sift_conn_tags_add(t, keys, nkeys);
+        } else if nkeys > 0 {
+            let mut words = vec![0i64; nkeys as usize];
+            sift_r3_conn_keymap_hashes(km, keys, nkeys, words.as_mut_ptr());
+            sift_conn_tags_add(t, words.as_ptr(), nkeys);
+        }
+        *out = t;
+        Ok(())
     }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_conn_tags_lazy`, `null_mut`.
-    let t = unsafe { sift_conn_tags_lazy(att, None, ptr::null_mut()) };
-    if km.is_null() {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_conn_tags_add`.
-        unsafe { sift_conn_tags_add(t, keys, nkeys) };
-    } else if nkeys > 0 {
-        let mut words = vec![0i64; nkeys as usize];
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_keymap_hashes`.
-        unsafe { sift_r3_conn_keymap_hashes(km, keys, nkeys, words.as_mut_ptr()) };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_conn_tags_add`.
-        unsafe { sift_conn_tags_add(t, words.as_ptr(), nkeys) };
-    }
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = t };
-    Ok(())
 }
 
 /// # Safety
@@ -449,42 +430,39 @@ pub unsafe fn sift_rs_conn_take(
     gen_out: *mut SiftConnGenC,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `heap`, `index`, `resolve` are valid.
-    let ConnJournalInfo {
-        why,
-        lineage,
-        trim,
-        tagatt: _,
-        snap_xmin,
-        next_xid: _,
-        log: _,
-    } = unsafe { read_conn_journal_info(heap, index, resolve)? };
-    if why != SIFT_CONN_OK {
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = why };
-        return Ok(());
-    }
-    if xid_is_normal(trim) && xid_precedes(snap_xmin, trim) {
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = ConnWhy::Trimmed as c_int };
-        return Ok(());
-    }
-    // SAFETY: `stamp` is valid and within bounds per caller contract.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let ConnJournalInfo {
+            why,
+            lineage,
+            trim,
+            tagatt: _,
+            snap_xmin,
+            next_xid: _,
+            log: _,
+        } = read_conn_journal_info(heap, index, resolve)?;
+        if why != SIFT_CONN_OK {
+            *out = why;
+            return Ok(());
+        }
+        if xid_is_normal(trim) && xid_precedes(snap_xmin, trim) {
+            *out = ConnWhy::Trimmed as c_int;
+            return Ok(());
+        }
+
         *stamp = SiftConnStampC {
             lineage,
             xmin: snap_xmin,
             reserved: 0,
         };
+
+        if !gen_out.is_null() {
+            let mut ok = false;
+            sift_r3_conn_gen_of(index, gen_out, &mut ok)?;
+        }
+        *out = SIFT_CONN_OK;
+        Ok(())
     }
-    if !gen_out.is_null() {
-        let mut ok = false;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_gen_of`.
-        unsafe { sift_r3_conn_gen_of(index, gen_out, &mut ok) }?;
-    }
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = SIFT_CONN_OK };
-    Ok(())
 }
 
 /// # Safety
@@ -529,10 +507,10 @@ pub unsafe fn sift_rs_conn_changed(
     keys_out: *mut SiftConnKeysC,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `conn_changed_impl`.
-    let why =
-        unsafe { conn_changed_impl(heap, index, &*stamp, snap, cap, adds, mode, tags, keys_out)? };
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = why };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let why = conn_changed_impl(heap, index, &*stamp, snap, cap, adds, mode, tags, keys_out)?;
+        *out = why;
+        Ok(())
+    }
 }

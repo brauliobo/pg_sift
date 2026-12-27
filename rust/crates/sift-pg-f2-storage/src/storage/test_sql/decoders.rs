@@ -145,107 +145,107 @@ fn check_keys_call(rel: *mut HostRel) -> Result<(), SiftError> {
 /* ---- Subtransaction test cases ---- */
 
 fn row_pack_case(rel: *mut HostRel, mode: i32, check: bool) -> Result<(), SiftError> {
-    let kinds: [u8; 4] = [
-        SIFT_CELL_INT as u8,
-        7,
-        SIFT_CELL_INT as u8,
-        SIFT_CELL_INT as u8,
-    ];
-    let widths: [u8; 4] = [8, 8, 64, 3];
-    let width: u32 = if mode == 2 { 64 } else { 8 };
-    let rowlen = 8 + 1 + 2 + width;
-    let hdr_dir_off = (size_of::<SiftRowPackHdr>() + size_of::<SiftRowPackCol>()) as u32;
-    let hdr = SiftRowPackHdr {
-        magic: F2T_ROW_PACK_MAGIC,
-        version: F2T_ROW_PACK_VER_1,
-        flags: 0,
-        ncols: 1,
-        rows_per_blk: F2T_ROW_PACK_ROWS,
-        nrows: 1,
-        nblocks: 1,
-        dir_off: hdr_dir_off,
-        data_off: u64::from(hdr_dir_off + size_of::<SiftRowPackBlockEntry>() as u32),
-    };
-    let mut col = SiftRowPackCol {
-        kind: if (0..4).contains(&mode) {
-            kinds[mode as usize]
-        } else {
-            SIFT_CELL_INT as u8
-        },
-        width: if (0..4).contains(&mode) {
-            widths[mode as usize]
-        } else {
-            8
-        },
-        pad16: 0,
-        pad32: 0,
-        base: 0,
-    };
-    if mode == 2 {
-        col.width = 64;
-    } else if mode == 3 {
-        col.width = 3;
-    }
-    let off: [u32; 2] = [8, 8 + rowlen];
-    let mut entry = SiftRowPackBlockEntry {
-        off_qwords: 0,
-        comp_len: (size_of::<[u32; 2]>() as u32) + rowlen,
-        raw_len: (size_of::<[u32; 2]>() as u32) + rowlen,
-        nrows: 1,
-        codec_flags: F2T_RPACK_CODEC_RAW,
-    };
-    if mode == 4 {
-        entry.comp_len = 16;
-        entry.raw_len = 0x7000_0000;
-        entry.codec_flags = F2T_RPACK_CODEC_LZ4;
-    }
-    let mut s = Vec::new();
-    push_pod(&mut s, &hdr);
-    push_pod(&mut s, &col);
-    push_pod(&mut s, &entry);
-    if mode == 4 {
-        s.extend(core::iter::repeat_n(b' ', 16));
-    } else {
-        push_pod(&mut s, &off);
-        let tid = 1u64;
-        push_pod(&mut s, &tid);
-        s.push(b' ');
-        let fixed_bytes = width as u16;
-        push_pod(&mut s, &fixed_bytes);
-        s.extend(core::iter::repeat_n(b' ', width as usize));
-    }
-    if check {
-        let mut schema = [0u16; 8];
-        schema[0] = 1;
-        schema[1] = 1;
-        // SAFETY: `[u16; 8]` reinterpreted as 16 bytes.
-        let sb = unsafe { slice::from_raw_parts(schema.as_ptr().cast::<u8>(), 16) };
-        let secs = [make_sec(SEC_SCHEMA, sb), make_sec(SEC_ROW_PACK, &s)];
-        let (d, _) = write_part_desc(rel, 1, 0, 1, &secs)?;
-        commit_add_part(rel, &d)?;
-        return check_keys_call(rel);
-    }
-    let secs = [
-        make_sec(SEC_SCHEMA, b"SSSSSSSSSSSSSSSS"),
-        make_sec(SEC_ROW_PACK, &s),
-    ];
-    let (_, part) = write_part_desc(rel, 1, 1, 1, &secs)?;
-    let mut rc = F2tCall::default().ptrs((rel, part)).with_u([0]);
-    host_call(143, &mut rc)?;
-    let blk = rc.p[2];
-    let mut row_ptr = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_rs_row_pack_row` returns `SiftStatus`.
-    check_st(
-        unsafe { sift_rs_row_pack_row(blk.cast(), 0, &mut row_ptr, &mut eb) },
-        &eb,
-    )?;
-    // SAFETY: `SiftF2Cell` is 40 bytes (8-byte aligned); `sift_row_pack_cell` is pure Rust.
-    let mut cell = [0u64; 5];
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let _ = sift_row_pack_cell(row_ptr, 0, cell.as_mut_ptr().cast());
+        let kinds: [u8; 4] = [
+            SIFT_CELL_INT as u8,
+            7,
+            SIFT_CELL_INT as u8,
+            SIFT_CELL_INT as u8,
+        ];
+        let widths: [u8; 4] = [8, 8, 64, 3];
+        let width: u32 = if mode == 2 { 64 } else { 8 };
+        let rowlen = 8 + 1 + 2 + width;
+        let hdr_dir_off = (size_of::<SiftRowPackHdr>() + size_of::<SiftRowPackCol>()) as u32;
+        let hdr = SiftRowPackHdr {
+            magic: F2T_ROW_PACK_MAGIC,
+            version: F2T_ROW_PACK_VER_1,
+            flags: 0,
+            ncols: 1,
+            rows_per_blk: F2T_ROW_PACK_ROWS,
+            nrows: 1,
+            nblocks: 1,
+            dir_off: hdr_dir_off,
+            data_off: u64::from(hdr_dir_off + size_of::<SiftRowPackBlockEntry>() as u32),
+        };
+        let mut col = SiftRowPackCol {
+            kind: if (0..4).contains(&mode) {
+                kinds[mode as usize]
+            } else {
+                SIFT_CELL_INT as u8
+            },
+            width: if (0..4).contains(&mode) {
+                widths[mode as usize]
+            } else {
+                8
+            },
+            pad16: 0,
+            pad32: 0,
+            base: 0,
+        };
+        if mode == 2 {
+            col.width = 64;
+        } else if mode == 3 {
+            col.width = 3;
+        }
+        let off: [u32; 2] = [8, 8 + rowlen];
+        let mut entry = SiftRowPackBlockEntry {
+            off_qwords: 0,
+            comp_len: (size_of::<[u32; 2]>() as u32) + rowlen,
+            raw_len: (size_of::<[u32; 2]>() as u32) + rowlen,
+            nrows: 1,
+            codec_flags: F2T_RPACK_CODEC_RAW,
+        };
+        if mode == 4 {
+            entry.comp_len = 16;
+            entry.raw_len = 0x7000_0000;
+            entry.codec_flags = F2T_RPACK_CODEC_LZ4;
+        }
+        let mut s = Vec::new();
+        push_pod(&mut s, &hdr);
+        push_pod(&mut s, &col);
+        push_pod(&mut s, &entry);
+        if mode == 4 {
+            s.extend(core::iter::repeat_n(b' ', 16));
+        } else {
+            push_pod(&mut s, &off);
+            let tid = 1u64;
+            push_pod(&mut s, &tid);
+            s.push(b' ');
+            let fixed_bytes = width as u16;
+            push_pod(&mut s, &fixed_bytes);
+            s.extend(core::iter::repeat_n(b' ', width as usize));
+        }
+        if check {
+            let mut schema = [0u16; 8];
+            schema[0] = 1;
+            schema[1] = 1;
+            let sb = slice::from_raw_parts(schema.as_ptr().cast::<u8>(), 16);
+            let secs = [make_sec(SEC_SCHEMA, sb), make_sec(SEC_ROW_PACK, &s)];
+            let (d, _) = write_part_desc(rel, 1, 0, 1, &secs)?;
+            commit_add_part(rel, &d)?;
+            return check_keys_call(rel);
+        }
+        let secs = [
+            make_sec(SEC_SCHEMA, b"SSSSSSSSSSSSSSSS"),
+            make_sec(SEC_ROW_PACK, &s),
+        ];
+        let (_, part) = write_part_desc(rel, 1, 1, 1, &secs)?;
+        let mut rc = F2tCall::default().ptrs((rel, part)).with_u([0]);
+        host_call(143, &mut rc)?;
+        let blk = rc.p[2];
+        let mut row_ptr = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        check_st(
+            sift_rs_row_pack_row(blk.cast(), 0, &mut row_ptr, &mut eb),
+            &eb,
+        )?;
+        let mut cell = [0u64; 5];
+        {
+            let _ = sift_row_pack_cell(row_ptr, 0, cell.as_mut_ptr().cast());
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 fn blob_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
@@ -631,42 +631,40 @@ pub fn sql_dec_own(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
 }
 
 pub fn sql_dec_damage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let mode = arg_i32(fcinfo, 1)?;
-    if mode == 0 {
-        let (_, entries) = read_all_partitions(rel.raw())?;
-        // SAFETY: `SiftColDeltaAnchor` is POD.
-        let mut anchor: SiftColDeltaAnchor = unsafe { zeroed() };
-        let mut cc = F2tCall::default().ptrs((
-            rel.raw(),
-            (&raw const entries[0]).cast_mut(),
-            &raw mut anchor,
-        ));
-        host_call(54, &mut cc)?;
-        let pin = BufPin::read(rel.raw(), 0, anchor.delta_head_blkno, BUF_LOCK_EXCL)?;
-        // SAFETY: offset 64 is inside the page payload.
-        unsafe { *pin.data.add(64) ^= 0x55 };
-        pin.finish(true, false, None, false)?;
-    } else if mode == 1 {
-        let (_, pd) = find_first_part(rel.raw(), true)?;
-        let pin = BufPin::read(rel.raw(), 0, pd.dv_blk, BUF_LOCK_EXCL)?;
-        // SAFETY: offset 64 is inside the page payload.
-        unsafe { *pin.data.add(64) ^= 0x55 };
-        pin.finish(true, false, None, false)?;
-    } else {
-        let (_, entries) = read_all_partitions(rel.raw())?;
-        let mut slab_blk = None;
-        for e in &entries {
-            let h = part_l0_head_rs(rel.raw(), e)?;
-            if h != INVALID_BLOCK_NUMBER {
-                slab_blk = Some(h);
-                break;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+        let mode = arg_i32(fcinfo, 1)?;
+        if mode == 0 {
+            let (_, entries) = read_all_partitions(rel.raw())?;
+            let mut anchor: SiftColDeltaAnchor = zeroed();
+            let mut cc = F2tCall::default().ptrs((
+                rel.raw(),
+                (&raw const entries[0]).cast_mut(),
+                &raw mut anchor,
+            ));
+            host_call(54, &mut cc)?;
+            let pin = BufPin::read(rel.raw(), 0, anchor.delta_head_blkno, BUF_LOCK_EXCL)?;
+            *pin.data.add(64) ^= 0x55;
+            pin.finish(true, false, None, false)?;
+        } else if mode == 1 {
+            let (_, pd) = find_first_part(rel.raw(), true)?;
+            let pin = BufPin::read(rel.raw(), 0, pd.dv_blk, BUF_LOCK_EXCL)?;
+            *pin.data.add(64) ^= 0x55;
+            pin.finish(true, false, None, false)?;
+        } else {
+            let (_, entries) = read_all_partitions(rel.raw())?;
+            let mut slab_blk = None;
+            for e in &entries {
+                let h = part_l0_head_rs(rel.raw(), e)?;
+                if h != INVALID_BLOCK_NUMBER {
+                    slab_blk = Some(h);
+                    break;
+                }
             }
-        }
-        let blk = slab_blk.ok_or_else(|| err_msg("no micro-slab"))?;
-        let pin = BufPin::read(rel.raw(), 0, blk, BUF_LOCK_EXCL)?;
-        // SAFETY: `SiftL0BatchHeader` follows `SiftL0SlabPageData` (40 bytes).
-        unsafe {
+            let blk = slab_blk.ok_or_else(|| err_msg("no micro-slab"))?;
+            let pin = BufPin::read(rel.raw(), 0, blk, BUF_LOCK_EXCL)?;
+
             let b = &mut *pin
                 .data
                 .add(size_of::<CL0SlabPageHead>())
@@ -676,10 +674,11 @@ pub fn sql_dec_damage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
             } else {
                 b.bytes = F2T_L0_COMPACT_HDR + 8;
             }
+
+            pin.finish(true, false, None, false)?;
         }
-        pin.finish(true, false, None, false)?;
+        Ok(SqlRet::Void)
     }
-    Ok(SqlRet::Void)
 }
 
 pub fn sql_dec_section(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {

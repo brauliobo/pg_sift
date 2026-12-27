@@ -186,7 +186,7 @@ pub(super) unsafe fn where_key(
             )
         });
         let (mut wm_kb, mut hm, mut ef) = (0, 0, false);
-        unsafe { u_pg_globals(&mut wm_kb, &mut hm, &mut ef) };
+        u_pg_globals(&mut wm_kb, &mut hm, &mut ef);
         let pv_lim = unsafe {
             crate::c_host::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES)
         } as usize;
@@ -243,15 +243,16 @@ pub(super) unsafe fn where_or_keys(
     nout_out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *empty_out = false;
-    *nout_out = 0;
-    if let Some(ex) = exact_out.as_deref_mut() {
-        *ex = false;
-    }
-    let mut store_io = store;
-    let mut natts = 0i32;
-    crate::try_status!(unsafe {
-        u_pg_rel_meta(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *empty_out = false;
+        *nout_out = 0;
+        if let Some(ex) = exact_out.as_deref_mut() {
+            *ex = false;
+        }
+        let mut store_io = store;
+        let mut natts = 0i32;
+        crate::try_status!(u_pg_rel_meta(
             host,
             &mut store_io,
             false,
@@ -259,95 +260,90 @@ pub(super) unsafe fn where_or_keys(
             ptr::null_mut(),
             &mut natts,
             err,
-        )
-    });
-    let lim = unsafe {
-        crate::c_host::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES)
-    }
-    .max(1) as usize;
-    let mut oi = CUNodeInfo::default();
-    unsafe { u_pg_node_unpack(or_expr, false, &mut oi) };
-    if natts <= 0
-        || (natts as usize) > INDEX_MAX_KEYS
-        || oi.p1.is_null()
-        || unsafe { t_pg_node_pred(or_expr, ptr::null(), 7) }
-    {
-        return SiftStatus::Ok;
-    }
-    let mut arms: Vec<*const c_void> = Vec::new();
-    if !unsafe { flatten_bool(or_expr, UN_BOOL_OR, &mut arms, lim) } {
-        return SiftStatus::Ok;
-    }
-    let na = natts as usize;
-    let mut cands: Vec<OrAttr> = vec![OrAttr::default(); na];
-    let mut have = false;
-    let mut all_es = true;
-    let mut all_ex = true;
-    for arm in arms {
-        let mut terms: Vec<*const c_void> = Vec::new();
-        let mut att: Vec<OrAttr> = vec![OrAttr::default(); na];
-        let mut a_empty = false;
-        let mut a_safe = true;
-        let mut a_exact;
-        if !unsafe { flatten_bool(arm, UN_BOOL_AND, &mut terms, lim) } {
-            a_safe = false;
-            a_exact = false;
-        } else {
-            a_exact = terms.len() == 1;
-            for t in terms {
-                let mut ti = CUNodeInfo::default();
-                unsafe { u_pg_node_unpack(t, true, &mut ti) };
-                if t.is_null() {
-                    a_safe = false;
-                    a_exact = false;
-                    continue;
-                }
-                if ti.kind == UN_NODE_CONST {
-                    if ti.oid == UN_OID_BOOL && (ti.b1 || ti.val == 0) {
-                        a_empty = true;
-                    } else {
+        ));
+        let lim =
+            crate::c_host::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES)
+                .max(1) as usize;
+        let mut oi = CUNodeInfo::default();
+        u_pg_node_unpack(or_expr, false, &mut oi);
+        if natts <= 0
+            || (natts as usize) > INDEX_MAX_KEYS
+            || oi.p1.is_null()
+            || t_pg_node_pred(or_expr, ptr::null(), 7)
+        {
+            return SiftStatus::Ok;
+        }
+        let mut arms: Vec<*const c_void> = Vec::new();
+        if !flatten_bool(or_expr, UN_BOOL_OR, &mut arms, lim) {
+            return SiftStatus::Ok;
+        }
+        let na = natts as usize;
+        let mut cands: Vec<OrAttr> = vec![OrAttr::default(); na];
+        let mut have = false;
+        let mut all_es = true;
+        let mut all_ex = true;
+        for arm in arms {
+            let mut terms: Vec<*const c_void> = Vec::new();
+            let mut att: Vec<OrAttr> = vec![OrAttr::default(); na];
+            let mut a_empty = false;
+            let mut a_safe = true;
+            let mut a_exact;
+            if !flatten_bool(arm, UN_BOOL_AND, &mut terms, lim) {
+                a_safe = false;
+                a_exact = false;
+            } else {
+                a_exact = terms.len() == 1;
+                for t in terms {
+                    let mut ti = CUNodeInfo::default();
+                    u_pg_node_unpack(t, true, &mut ti);
+                    if t.is_null() {
+                        a_safe = false;
                         a_exact = false;
+                        continue;
                     }
-                    continue;
-                }
-                let mut k: CScanKeyData = unsafe { core::mem::zeroed() };
-                let mut wk_ok = false;
-                crate::try_status!(unsafe {
-                    where_key(host, store, es, t, bq, &mut k, &mut wk_ok, err)
-                });
-                if !wk_ok {
-                    a_safe = false;
-                    a_exact = false;
-                    continue;
-                }
-                let s = &mut att[(k.sk_attno - 1) as usize];
-                if (k.sk_flags & UN_SK_SEARCHNULL) != 0 {
-                    if s.active && !s.allow_null {
+                    if ti.kind == UN_NODE_CONST {
+                        if ti.oid == UN_OID_BOOL && (ti.b1 || ti.val == 0) {
+                            a_empty = true;
+                        } else {
+                            a_exact = false;
+                        }
+                        continue;
+                    }
+                    let mut k: CScanKeyData = core::mem::zeroed();
+                    let mut wk_ok = false;
+                    crate::try_status!(where_key(host, store, es, t, bq, &mut k, &mut wk_ok, err));
+                    if !wk_ok {
+                        a_safe = false;
+                        a_exact = false;
+                        continue;
+                    }
+                    let s = &mut att[(k.sk_attno - 1) as usize];
+                    if (k.sk_flags & UN_SK_SEARCHNULL) != 0 {
+                        if s.active && !s.allow_null {
+                            a_empty = true;
+                        } else if !s.active {
+                            s.active = true;
+                            s.allow_null = true;
+                        }
+                    } else if (k.sk_flags & UN_SK_SEARCHNOTNULL) != 0 {
+                        if s.active && s.allow_null {
+                            a_empty = true;
+                        }
+                        a_exact = false;
+                    } else if (k.sk_flags & UN_SK_ISNULL) != 0 {
                         a_empty = true;
-                    } else if !s.active {
-                        s.active = true;
-                        s.allow_null = true;
-                    }
-                } else if (k.sk_flags & UN_SK_SEARCHNOTNULL) != 0 {
-                    if s.active && s.allow_null {
-                        a_empty = true;
-                    }
-                    a_exact = false;
-                } else if (k.sk_flags & UN_SK_ISNULL) != 0 {
-                    a_empty = true;
-                } else if k.sk_strategy != UN_BT_EQUAL_STRAT {
-                    if s.active && s.allow_null {
-                        a_empty = true;
-                    }
-                    a_exact = false;
-                } else if (k.sk_flags & UN_SK_SEARCHARRAY) != 0 {
-                    let mut et = 0u32;
-                    let mut el_p = ptr::null_mut();
-                    let mut nl_p = ptr::null_mut();
-                    let mut n_el = 0i32;
-                    let (mut ao, mut at) = (0usize, 0u32);
-                    crate::try_status!(unsafe {
-                        u_pg_where_array_ops(
+                    } else if k.sk_strategy != UN_BT_EQUAL_STRAT {
+                        if s.active && s.allow_null {
+                            a_empty = true;
+                        }
+                        a_exact = false;
+                    } else if (k.sk_flags & UN_SK_SEARCHARRAY) != 0 {
+                        let mut et = 0u32;
+                        let mut el_p = ptr::null_mut();
+                        let mut nl_p = ptr::null_mut();
+                        let mut n_el = 0i32;
+                        let (mut ao, mut at) = (0usize, 0u32);
+                        crate::try_status!(u_pg_where_array_ops(
                             0,
                             k.sk_argument,
                             0,
@@ -360,137 +356,135 @@ pub(super) unsafe fn where_or_keys(
                             &mut ao,
                             &mut at,
                             err,
-                        )
-                    });
-                    let mut vals = Vec::new();
-                    for j in 0..(n_el.max(0) as usize) {
-                        if !unsafe { *nl_p.add(j) } {
-                            vals.push(unsafe { *el_p.add(j) });
+                        ));
+                        let mut vals = Vec::new();
+                        for j in 0..(n_el.max(0) as usize) {
+                            if !*nl_p.add(j) {
+                                vals.push(*el_p.add(j));
+                            }
                         }
-                    }
-                    if vals.is_empty() || (s.active && s.allow_null) {
+                        if vals.is_empty() || (s.active && s.allow_null) {
+                            a_empty = true;
+                        } else if vals.len() <= lim && (!s.active || vals.len() < s.vals.len()) {
+                            *s = OrAttr {
+                                elemtype: et,
+                                collid: k.sk_collation,
+                                vals,
+                                active: true,
+                                allow_null: false,
+                            };
+                        }
+                    } else if s.active && s.allow_null {
                         a_empty = true;
-                    } else if vals.len() <= lim && (!s.active || vals.len() < s.vals.len()) {
+                    } else if !s.active || 1 < s.vals.len() {
                         *s = OrAttr {
-                            elemtype: et,
+                            elemtype: k.sk_subtype,
                             collid: k.sk_collation,
-                            vals,
+                            vals: vec![k.sk_argument],
                             active: true,
                             allow_null: false,
                         };
                     }
-                } else if s.active && s.allow_null {
-                    a_empty = true;
-                } else if !s.active || 1 < s.vals.len() {
-                    *s = OrAttr {
-                        elemtype: k.sk_subtype,
-                        collid: k.sk_collation,
-                        vals: vec![k.sk_argument],
-                        active: true,
-                        allow_null: false,
-                    };
                 }
             }
-        }
-        if a_empty {
-            all_es &= a_safe;
-            all_ex &= a_safe;
-            continue;
-        }
-        all_es = false;
-        all_ex &= a_exact;
-        if !have {
-            for i in 0..na {
-                if att[i].active {
-                    let ok = att[i].vals.len() <= lim;
-                    cands[i] = OrAttr {
-                        elemtype: att[i].elemtype,
-                        collid: att[i].collid,
-                        vals: if ok { att[i].vals.clone() } else { Vec::new() },
-                        active: ok,
-                        allow_null: att[i].allow_null,
-                    };
-                }
-            }
-            have = true;
-        } else {
-            let mut any = false;
-            for i in 0..na {
-                if !cands[i].active {
-                    continue;
-                }
-                if !att[i].active {
-                    cands[i].active = false;
-                    continue;
-                }
-                cands[i].allow_null |= att[i].allow_null;
-                if !att[i].vals.is_empty() {
-                    if cands[i].vals.is_empty() {
-                        cands[i].elemtype = att[i].elemtype;
-                        cands[i].collid = att[i].collid;
-                    } else if att[i].elemtype != cands[i].elemtype
-                        || att[i].collid != cands[i].collid
-                    {
-                        cands[i].active = false;
-                        continue;
-                    }
-                    if cands[i].vals.len() + att[i].vals.len() > lim {
-                        cands[i].active = false;
-                        continue;
-                    }
-                    cands[i].vals.extend_from_slice(&att[i].vals);
-                }
-                any = true;
-            }
-            if !any {
-                return SiftStatus::Ok;
-            }
-        }
-    }
-    if !have {
-        *empty_out = all_es;
-        return SiftStatus::Ok;
-    }
-    let mut nout = 0usize;
-    for (i, c) in cands.iter_mut().enumerate() {
-        if !c.active {
-            continue;
-        }
-        if c.vals.is_empty() {
-            if !c.allow_null {
+            if a_empty {
+                all_es &= a_safe;
+                all_ex &= a_safe;
                 continue;
             }
-            if let Some(an) = allow_null.as_deref_mut() {
-                an[nout] = false;
+            all_es = false;
+            all_ex &= a_exact;
+            if !have {
+                for i in 0..na {
+                    if att[i].active {
+                        let ok = att[i].vals.len() <= lim;
+                        cands[i] = OrAttr {
+                            elemtype: att[i].elemtype,
+                            collid: att[i].collid,
+                            vals: if ok { att[i].vals.clone() } else { Vec::new() },
+                            active: ok,
+                            allow_null: att[i].allow_null,
+                        };
+                    }
+                }
+                have = true;
+            } else {
+                let mut any = false;
+                for i in 0..na {
+                    if !cands[i].active {
+                        continue;
+                    }
+                    if !att[i].active {
+                        cands[i].active = false;
+                        continue;
+                    }
+                    cands[i].allow_null |= att[i].allow_null;
+                    if !att[i].vals.is_empty() {
+                        if cands[i].vals.is_empty() {
+                            cands[i].elemtype = att[i].elemtype;
+                            cands[i].collid = att[i].collid;
+                        } else if att[i].elemtype != cands[i].elemtype
+                            || att[i].collid != cands[i].collid
+                        {
+                            cands[i].active = false;
+                            continue;
+                        }
+                        if cands[i].vals.len() + att[i].vals.len() > lim {
+                            cands[i].active = false;
+                            continue;
+                        }
+                        cands[i].vals.extend_from_slice(&att[i].vals);
+                    }
+                    any = true;
+                }
+                if !any {
+                    return SiftStatus::Ok;
+                }
             }
-            let mut k: CScanKeyData = unsafe { core::mem::zeroed() };
-            k.sk_attno = (i + 1) as i16;
-            k.sk_flags = UN_SK_ISNULL | UN_SK_SEARCHNULL;
-            out[nout] = k;
-            nout += 1;
-            continue;
         }
-        if c.allow_null && allow_null.is_none() {
-            continue;
+        if !have {
+            *empty_out = all_es;
+            return SiftStatus::Ok;
         }
-        if c.vals.len() == 1 {
-            if let Some(an) = allow_null.as_deref_mut() {
-                an[nout] = c.allow_null;
+        let mut nout = 0usize;
+        for (i, c) in cands.iter_mut().enumerate() {
+            if !c.active {
+                continue;
             }
-            let mut k: CScanKeyData = unsafe { core::mem::zeroed() };
-            k.sk_attno = (i + 1) as i16;
-            k.sk_strategy = UN_BT_EQUAL_STRAT;
-            k.sk_subtype = c.elemtype;
-            k.sk_collation = c.collid;
-            k.sk_argument = c.vals[0];
-            out[nout] = k;
-            nout += 1;
-        } else {
-            let mut arr_d = 0usize;
-            let mut at = 0u32;
-            let (mut et, mut vp, mut np, mut no) = (0, ptr::null_mut(), ptr::null_mut(), 0);
-            crate::try_status!(unsafe {
-                u_pg_where_array_ops(
+            if c.vals.is_empty() {
+                if !c.allow_null {
+                    continue;
+                }
+                if let Some(an) = allow_null.as_deref_mut() {
+                    an[nout] = false;
+                }
+                let mut k: CScanKeyData = core::mem::zeroed();
+                k.sk_attno = (i + 1) as i16;
+                k.sk_flags = UN_SK_ISNULL | UN_SK_SEARCHNULL;
+                out[nout] = k;
+                nout += 1;
+                continue;
+            }
+            if c.allow_null && allow_null.is_none() {
+                continue;
+            }
+            if c.vals.len() == 1 {
+                if let Some(an) = allow_null.as_deref_mut() {
+                    an[nout] = c.allow_null;
+                }
+                let mut k: CScanKeyData = core::mem::zeroed();
+                k.sk_attno = (i + 1) as i16;
+                k.sk_strategy = UN_BT_EQUAL_STRAT;
+                k.sk_subtype = c.elemtype;
+                k.sk_collation = c.collid;
+                k.sk_argument = c.vals[0];
+                out[nout] = k;
+                nout += 1;
+            } else {
+                let mut arr_d = 0usize;
+                let mut at = 0u32;
+                let (mut et, mut vp, mut np, mut no) = (0, ptr::null_mut(), ptr::null_mut(), 0);
+                crate::try_status!(u_pg_where_array_ops(
                     1,
                     0,
                     c.elemtype,
@@ -503,30 +497,30 @@ pub(super) unsafe fn where_or_keys(
                     &mut arr_d,
                     &mut at,
                     err,
-                )
-            });
-            if at == 0 {
-                continue;
+                ));
+                if at == 0 {
+                    continue;
+                }
+                if let Some(an) = allow_null.as_deref_mut() {
+                    an[nout] = c.allow_null;
+                }
+                let mut k: CScanKeyData = core::mem::zeroed();
+                k.sk_attno = (i + 1) as i16;
+                k.sk_strategy = UN_BT_EQUAL_STRAT;
+                k.sk_subtype = at;
+                k.sk_collation = c.collid;
+                k.sk_argument = arr_d;
+                k.sk_flags = UN_SK_SEARCHARRAY;
+                out[nout] = k;
+                nout += 1;
             }
-            if let Some(an) = allow_null.as_deref_mut() {
-                an[nout] = c.allow_null;
-            }
-            let mut k: CScanKeyData = unsafe { core::mem::zeroed() };
-            k.sk_attno = (i + 1) as i16;
-            k.sk_strategy = UN_BT_EQUAL_STRAT;
-            k.sk_subtype = at;
-            k.sk_collation = c.collid;
-            k.sk_argument = arr_d;
-            k.sk_flags = UN_SK_SEARCHARRAY;
-            out[nout] = k;
-            nout += 1;
         }
+        if let Some(ex) = exact_out.as_deref_mut() {
+            *ex = all_ex && nout == 1;
+        }
+        *nout_out = nout;
+        SiftStatus::Ok
     }
-    if let Some(ex) = exact_out.as_deref_mut() {
-        *ex = all_ex && nout == 1;
-    }
-    *nout_out = nout;
-    SiftStatus::Ok
 }
 
 pub(super) unsafe fn or_empty_zone(

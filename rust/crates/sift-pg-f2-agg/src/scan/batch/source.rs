@@ -276,7 +276,7 @@ unsafe extern "C" fn src_close_cb(base: *mut CSiftAggSource) {
 }
 
 #[inline]
-unsafe fn leaf_of(st: &CSiftF2Store, attno: i16) -> c_int {
+fn leaf_of(st: &CSiftF2Store, attno: i16) -> c_int {
     // SAFETY: `attno` is validated against `st.natts`.
     unsafe {
         let _n = if attno >= 1 && c_int::from(attno) <= st.natts {

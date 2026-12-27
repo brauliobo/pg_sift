@@ -43,9 +43,7 @@ pub(crate) fn host_err_from_buf(
 pub(crate) unsafe fn read_pod<T: Default>(src: *const u8) -> T {
     let mut out = T::default();
     // SAFETY: caller guarantees `src` covers `size_of::<T>()` readable bytes.
-    unsafe {
-        ptr::copy_nonoverlapping(src, (&raw mut out).cast::<u8>(), size_of::<T>());
-    }
+    unsafe { ptr::copy_nonoverlapping(src, (&raw mut out).cast::<u8>(), size_of::<T>()) };
     out
 }
 
@@ -164,7 +162,7 @@ pub fn format_24_ext_write_allowed() -> bool {
 /// # Safety
 /// `A` and `B` must have identical ABI layout.
 #[inline]
-pub(crate) unsafe fn pod_cast<A, B>(v: A) -> B {
+pub(crate) fn pod_cast<A, B>(v: A) -> B {
     const { assert!(size_of::<A>() == size_of::<B>()) };
     let md = core::mem::ManuallyDrop::new(v);
     // SAFETY: caller guarantees `A` and `B` share identical `#[repr(C)]` layout.
@@ -220,9 +218,7 @@ pub unsafe fn sift_part_read_granule_into(
     a4: *const core::ffi::c_void,
     a5: *mut core::ffi::c_void,
 ) {
-    unsafe {
-        crate::host::sift_part_read_granule_into(a0, a1, a2, a3, a4, a5.cast());
-    }
+    unsafe { crate::host::sift_part_read_granule_into(a0, a1, a2, a3, a4, a5.cast()) };
 }
 
 // Deduplicated domain constants.

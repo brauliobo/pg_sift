@@ -58,45 +58,44 @@ unsafe fn sift_array_layout_from_lengths(
 /* ---- ext_table.c ---- */
 
 #[inline]
-unsafe fn view_cell(cv: &CColView, at: usize) -> CSiftCell {
-    match cv.kind {
-        SIFT_CELL_INT => {
-            // SAFETY: `at` indexes `cv.i`.
-            let iv = unsafe { *cv.i.add(at) };
-            CSiftCell {
+fn view_cell(cv: &CColView, at: usize) -> CSiftCell {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match cv.kind {
+            SIFT_CELL_INT => {
+                let iv = *cv.i.add(at);
+                CSiftCell {
+                    isnull: false,
+                    tag: 0,
+                    i: iv,
+                    f: iv as f64,
+                    s: ptr::null(),
+                    slen: 0,
+                    xp: ptr::null(),
+                    xplen: 0,
+                }
+            }
+            SIFT_CELL_F8 => CSiftCell {
                 isnull: false,
                 tag: 0,
-                i: iv,
-                f: iv as f64,
+                i: 0,
+                f: *cv.f.add(at),
                 s: ptr::null(),
                 slen: 0,
                 xp: ptr::null(),
                 xplen: 0,
-            }
+            },
+            _ => CSiftCell {
+                isnull: false,
+                tag: 0,
+                i: 0,
+                f: 0.0,
+                s: *cv.s.add(at),
+                slen: *cv.slen.add(at),
+                xp: ptr::null(),
+                xplen: 0,
+            },
         }
-        SIFT_CELL_F8 => CSiftCell {
-            isnull: false,
-            tag: 0,
-            i: 0,
-            // SAFETY: `at` indexes `cv.f`.
-            f: unsafe { *cv.f.add(at) },
-            s: ptr::null(),
-            slen: 0,
-            xp: ptr::null(),
-            xplen: 0,
-        },
-        _ => CSiftCell {
-            isnull: false,
-            tag: 0,
-            i: 0,
-            f: 0.0,
-            // SAFETY: `at` indexes `cv.s` and `cv.slen`.
-            s: unsafe { *cv.s.add(at) },
-            // SAFETY: `at` indexes `cv.slen`.
-            slen: unsafe { *cv.slen.add(at) },
-            xp: ptr::null(),
-            xplen: 0,
-        },
     }
 }
 
@@ -110,73 +109,69 @@ pub(crate) unsafe fn pull_table_fill_slice_impl(
     cnt: u16,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: reads `p->spec`, `p->vec`, `p->valid`, `p->bools`, and current table batch views.
-    let spec = unsafe { pull_spec(p) };
-    let (vec_arr, valid_arr, bools_arr, tbl) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let spec = pull_spec(p);
+        let (vec_arr, valid_arr, bools_arr, tbl) = (
             pull_field::<*mut CSiftVec>(p, OFF_VEC),
             pull_field::<*mut *mut u64>(p, OFF_VALID),
             pull_field::<*mut *mut i64>(p, OFF_BOOLS),
             &*pull_field::<*const CPullTable>(p, OFF_TBL),
-        )
-    };
-    let views = tbl.b.views;
+        );
+        let views = tbl.b.views;
 
-    for i in 0..spec.ncols.max(0) {
-        let idx = i as usize;
-        let col_spec = unsafe { *spec.col.add(idx) };
-        let (cv, v, p_valid) = unsafe {
-            (
+        for i in 0..spec.ncols.max(0) {
+            let idx = i as usize;
+            let col_spec = *spec.col.add(idx);
+            let (cv, v, p_valid) = (
                 &*views.add(col_spec.leaf as usize),
                 &mut *vec_arr.add(idx),
                 *valid_arr.add(idx),
-            )
-        };
-        let is_bools = unsafe { !(*bools_arr.add(idx)).is_null() };
+            );
+            let is_bools = !(*bools_arr.add(idx)).is_null();
 
-        unsafe {
             ptr::write_bytes(p_valid, 0, VEC_WORDS);
             sift_f2_pull_nan_reset(p, i);
-        }
-        let mut nulls = false;
-        for j in 0..u32::from(cnt) {
-            let ju = j as usize;
-            let row_at = usize::from(off) + ju;
-            let isnull = unsafe { *cv.isnull.add(row_at) };
-            let tag = if cv.tag.is_null() {
-                0
-            } else {
-                unsafe { *cv.tag.add(row_at) }
-            };
-            if col_spec.jtype {
-                let mut ok_tag = false;
-                let sv =
-                    unsafe { sift_f2_pull_jtype_view(tag, isnull, col_spec.jbase, &mut ok_tag) };
-                unsafe { *v.data.cast::<CSiftStrView>().add(ju) = sv };
-                if ok_tag {
-                    unsafe { *p_valid.add(ju >> 6) |= 1u64 << (ju & 63) };
+
+            let mut nulls = false;
+            for j in 0..u32::from(cnt) {
+                let ju = j as usize;
+                let row_at = usize::from(off) + ju;
+                let isnull = *cv.isnull.add(row_at);
+                let tag = if cv.tag.is_null() {
+                    0
+                } else {
+                    *cv.tag.add(row_at)
+                };
+                if col_spec.jtype {
+                    let mut ok_tag = false;
+                    let sv = sift_f2_pull_jtype_view(tag, isnull, col_spec.jbase, &mut ok_tag);
+                    *v.data.cast::<CSiftStrView>().add(ju) = sv;
+                    if ok_tag {
+                        *p_valid.add(ju >> 6) |= 1u64 << (ju & 63);
+                    } else {
+                        nulls = true;
+                    }
+                    continue;
+                }
+                if !isnull {
+                    *p_valid.add(ju >> 6) |= 1u64 << (ju & 63);
                 } else {
                     nulls = true;
                 }
-                continue;
+                sift_f2_pull_put_nan(p, i, j, isnull, tag);
+                if !isnull {
+                    let cell = view_cell(cv, row_at);
+                    pull_put_cell_impl(p, v.r#type, v.data, j, &cell, is_bools, err);
+                    return_on_error!(err);
+                }
             }
-            if !isnull {
-                unsafe { *p_valid.add(ju >> 6) |= 1u64 << (ju & 63) };
-            } else {
-                nulls = true;
-            }
-            unsafe { sift_f2_pull_put_nan(p, i, j, isnull, tag) };
-            if !isnull {
-                let cell = unsafe { view_cell(cv, row_at) };
-                unsafe { pull_put_cell_impl(p, v.r#type, v.data, j, &cell, is_bools, err) };
-                return_on_error!(err);
-            }
+            v.valid = if nulls { p_valid } else { ptr::null_mut() };
+            v.all_valid = !nulls;
+            v.len = cnt;
+            v.dense = true;
+            v.sel = ptr::null_mut();
         }
-        v.valid = if nulls { p_valid } else { ptr::null_mut() };
-        v.all_valid = !nulls;
-        v.len = cnt;
-        v.dense = true;
-        v.sel = ptr::null_mut();
     }
 }
 
@@ -214,67 +209,50 @@ unsafe fn table_granule(
     bn: u32,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: resets granule context and switches into `p->gcx`.
-    unsafe { pull_reset_granule_impl(p, err) };
-    return_on_error!(err);
-    // SAFETY: reads `p->gcx` and switches into it.
-    let gcx = unsafe { pull_field::<*mut HostMemCtx>(p, OFF_GCX) };
-    // SAFETY: switches context.
-    let old = unsafe { sift_r3_pg_mcxt_switch(gcx) };
-
-    let words = (bn as usize).div_ceil(64) + 1;
-    // SAFETY: populates `p->n`, `p->off`, `p->tids`, `p->live`, `p->poison`.
-    let p_live =
-        unsafe { host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, true) }.cast::<u64>();
-    // SAFETY: allocates zeroed `p->poison`.
-    let p_poison =
-        unsafe { host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, true) }.cast::<u64>();
-    if !p_live.is_null() && !live.is_null() && bn > 0 {
-        // SAFETY: copies `(bn + 63) / 64` words of `live`.
-        unsafe { ptr::copy_nonoverlapping(live, p_live, (bn as usize).div_ceil(64)) };
-    }
-    // SAFETY: writes `p->n`, `p->off`, `p->tids`, `p->live`, `p->poison`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        *pull_field_mut::<u32>(p, OFF_N) = bn;
-        *pull_field_mut::<u32>(p, OFF_OFF) = 0;
-        *pull_field_mut::<*const u64>(p, OFF_TIDS) = tid;
-        *pull_field_mut::<*mut u64>(p, OFF_LIVE) = p_live;
-        *pull_field_mut::<*mut u64>(p, OFF_POISON) = p_poison;
-    }
+        pull_reset_granule_impl(p, err);
+        return_on_error!(err);
+        let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
+        let old = sift_r3_pg_mcxt_switch(gcx);
 
-    // SAFETY: reads `p->spec`, `p->grp`, `p->key_leaf`.
-    let spec = unsafe { pull_spec(p) };
-    // SAFETY: reads `p->grp`.
-    let grp_arr = unsafe { pull_field::<*mut CPullGroup>(p, OFF_GRP) };
-    for g in 0..spec.ngroups.max(0) {
-        let gu = g as usize;
-        // SAFETY: `gu < spec.ngroups`.
-        let sg = unsafe { &*spec.group.add(gu) };
-        if sg.image != 0 {
-            // SAFETY: `sg.leaf` indexes `views`.
-            let cv = unsafe { &*views.add(sg.leaf as usize) };
-            // SAFETY: allocates temporary `img` and `tag` arrays in `gcx`.
-            let img = unsafe {
-                host_alloc_in(
+        let words = (bn as usize).div_ceil(64) + 1;
+        let p_live =
+            host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, true).cast::<u64>();
+        let p_poison =
+            host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, true).cast::<u64>();
+        if !p_live.is_null() && !live.is_null() && bn > 0 {
+            ptr::copy_nonoverlapping(live, p_live, (bn as usize).div_ceil(64));
+        }
+        {
+            *pull_field_mut::<u32>(p, OFF_N) = bn;
+            *pull_field_mut::<u32>(p, OFF_OFF) = 0;
+            *pull_field_mut::<*const u64>(p, OFF_TIDS) = tid;
+            *pull_field_mut::<*mut u64>(p, OFF_LIVE) = p_live;
+            *pull_field_mut::<*mut u64>(p, OFF_POISON) = p_poison;
+        }
+
+        let spec = pull_spec(p);
+        let grp_arr = pull_field::<*mut CPullGroup>(p, OFF_GRP);
+        for g in 0..spec.ngroups.max(0) {
+            let gu = g as usize;
+            let sg = &*spec.group.add(gu);
+            if sg.image != 0 {
+                let cv = &*views.add(sg.leaf as usize);
+                let img = host_alloc_in(
                     ptr::null_mut(),
                     (bn as usize).max(1) * size_of::<CSiftStrCell>(),
                     8,
                     false,
                 )
-            }
-            .cast::<CSiftStrCell>();
-            // SAFETY: allocates temporary `tag` array.
-            let tag = unsafe { host_alloc_in(ptr::null_mut(), (bn as usize).max(1), 1, false) }
-                .cast::<u8>();
-            if !img.is_null() && !tag.is_null() {
-                // SAFETY: `cv.isnull` covers the input range.
-                for (r, &isnull) in
-                    unsafe { sift_pg_base::guard::opt_slice(cv.isnull, bn as usize) }
+                .cast::<CSiftStrCell>();
+                let tag =
+                    host_alloc_in(ptr::null_mut(), (bn as usize).max(1), 1, false).cast::<u8>();
+                if !img.is_null() && !tag.is_null() {
+                    for (r, &isnull) in sift_pg_base::guard::opt_slice(cv.isnull, bn as usize)
                         .iter()
                         .enumerate()
-                {
-                    // SAFETY: writes `CSiftStrCell` and `tag`.
-                    unsafe {
+                    {
                         *img.add(r) = CSiftStrCell {
                             p: if isnull { ptr::null() } else { *cv.s.add(r) },
                             len: if isnull { 0 } else { *cv.slen.add(r) },
@@ -282,103 +260,78 @@ unsafe fn table_granule(
                         };
                         *tag.add(r) = if cv.tag.is_null() { 0 } else { *cv.tag.add(r) };
                     }
+                    sift_f2_pull_image_elems(p, g, img, tag);
                 }
-                // SAFETY: decodes image group elements via `f2e_f2agg_ffi::sink_ext_image`.
-                unsafe { sift_f2_pull_image_elems(p, g, img, tag) };
+                continue;
             }
-            continue;
-        }
-        // `table_layout(p, g)`
-        // SAFETY: `gu < spec.ngroups`.
-        let gr = unsafe { &mut *grp_arr.add(gu) };
-        if sg.leaf < 0 {
-            // SAFETY: marks group without layout.
-            unsafe { pull_no_layout_impl(p, g) };
-            continue;
-        }
-        // SAFETY: `sg.leaf` indexes `views`.
-        let lcv = unsafe { &*views.add(sg.leaf as usize) };
-        // SAFETY: allocates `doc_valid` bitmap.
-        gr.doc_valid = unsafe { host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, true) }
-            .cast::<u64>();
-        gr.has_layout = true;
-        for r in 0..bn as usize {
-            if !lcv.tag.is_null() {
-                // SAFETY: `r < bn`.
-                let tg = unsafe { *lcv.tag.add(r) };
-                if pull_array_unheld(
-                    tg,
-                    sg.absent_empty,
-                    SIFT_COLTAG_UNKNOWN,
-                    SIFT_COLTAG_NONE,
-                    SIFT_COLTAG_ROOTKEY,
-                ) {
-                    // SAFETY: sets poison bit `r`.
-                    unsafe { *p_poison.add(r >> 6) |= 1u64 << (r & 63) };
-                }
+            // `table_layout(p, g)`
+            let gr = &mut *grp_arr.add(gu);
+            if sg.leaf < 0 {
+                pull_no_layout_impl(p, g);
+                continue;
             }
-            // SAFETY: `r < bn`.
-            if unsafe { !*lcv.isnull.add(r) } {
-                // SAFETY: sets `doc_valid` bit `r`.
-                unsafe { *gr.doc_valid.add(r >> 6) |= 1u64 << (r & 63) };
-            }
-        }
-        // SAFETY: computes prefix-sum array layout from lengths.
-        unsafe { sift_array_layout_from_lengths(lcv.i, lcv.isnull, bn, &mut gr.lay) };
-        gr.n_elems = gr.lay.n_elems;
-
-        // `table_child(p, g, c)` for each child column
-        for c in 0..sg.nchild.max(0) {
-            let cu = c as usize;
-            let pc = sg.child[cu];
-            // SAFETY: `pc.leaf` indexes `views`.
-            let ccv = unsafe { &*views.add(pc.leaf as usize) };
-            let ne = gr.n_elems as usize;
-            let vt = if pc.kind {
-                SVEC_I64
-            } else if pc.vec_type == SVEC_DICT32 {
-                SVEC_STRVIEW
-            } else {
-                pc.vec_type
-            };
-            gr.child_type[cu] = vt;
-            gr.child_dict[cu] = ptr::null_mut();
-            let ewords = ne.div_ceil(64) + 1;
-            // SAFETY: allocates element validity bitmap.
-            gr.child_valid[cu] =
-                unsafe { host_alloc_in(ptr::null_mut(), ewords * size_of::<u64>(), 8, true) }
-                    .cast::<u64>();
-            // SAFETY: reads cell width for `vt`.
-            let es = crate::sink::slice::vec_cell_size(vt);
-            // SAFETY: allocates aligned element data buffer.
-            gr.child_data[cu] = unsafe {
-                host_alloc_in(ptr::null_mut(), (ne * es).max(1) + VEC_PAD, VEC_ALIGN, true)
-            };
+            let lcv = &*views.add(sg.leaf as usize);
+            gr.doc_valid =
+                host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, true).cast::<u64>();
+            gr.has_layout = true;
             for r in 0..bn as usize {
-                // SAFETY: `r + 1 <= bn` within `gr.lay.offsets`.
-                let lo = unsafe { *gr.lay.offsets.add(r) } as usize;
-                // SAFETY: `r + 1 <= bn`.
-                let hi = unsafe { *gr.lay.offsets.add(r + 1) } as usize;
-                for e in lo..hi {
-                    // SAFETY: `e < ne` within `ccv.isnull`.
-                    let isnull = unsafe { *ccv.isnull.add(e) };
-                    let tg = if ccv.tag.is_null() {
-                        0
-                    } else {
-                        // SAFETY: `e < ne`.
-                        unsafe { *ccv.tag.add(e) }
-                    };
-                    if pc.kind {
-                        // SAFETY: writes element kind i64.
-                        unsafe {
+                if !lcv.tag.is_null() {
+                    let tg = *lcv.tag.add(r);
+                    if pull_array_unheld(
+                        tg,
+                        sg.absent_empty,
+                        SIFT_COLTAG_UNKNOWN,
+                        SIFT_COLTAG_NONE,
+                        SIFT_COLTAG_ROOTKEY,
+                    ) {
+                        *p_poison.add(r >> 6) |= 1u64 << (r & 63);
+                    }
+                }
+                if !*lcv.isnull.add(r) {
+                    *gr.doc_valid.add(r >> 6) |= 1u64 << (r & 63);
+                }
+            }
+            sift_array_layout_from_lengths(lcv.i, lcv.isnull, bn, &mut gr.lay);
+            gr.n_elems = gr.lay.n_elems;
+
+            // `table_child(p, g, c)` for each child column
+            for c in 0..sg.nchild.max(0) {
+                let cu = c as usize;
+                let pc = sg.child[cu];
+                let ccv = &*views.add(pc.leaf as usize);
+                let ne = gr.n_elems as usize;
+                let vt = if pc.kind {
+                    SVEC_I64
+                } else if pc.vec_type == SVEC_DICT32 {
+                    SVEC_STRVIEW
+                } else {
+                    pc.vec_type
+                };
+                gr.child_type[cu] = vt;
+                gr.child_dict[cu] = ptr::null_mut();
+                let ewords = ne.div_ceil(64) + 1;
+                gr.child_valid[cu] =
+                    host_alloc_in(ptr::null_mut(), ewords * size_of::<u64>(), 8, true)
+                        .cast::<u64>();
+                let es = crate::sink::slice::vec_cell_size(vt);
+                gr.child_data[cu] =
+                    host_alloc_in(ptr::null_mut(), (ne * es).max(1) + VEC_PAD, VEC_ALIGN, true);
+                for r in 0..bn as usize {
+                    let lo = (*gr.lay.offsets.add(r)) as usize;
+                    let hi = (*gr.lay.offsets.add(r + 1)) as usize;
+                    for e in lo..hi {
+                        let isnull = *ccv.isnull.add(e);
+                        let tg = if ccv.tag.is_null() {
+                            0
+                        } else {
+                            *ccv.tag.add(e)
+                        };
+                        if pc.kind {
                             *gr.child_data[cu].cast::<i64>().add(e) =
                                 elem_kind_val(isnull, tg, SIFT_COLTAG_JNULL);
-                        }
-                    } else if !isnull {
-                        // SAFETY: extracts cell from `ccv`.
-                        let cell = unsafe { view_cell(ccv, e) };
-                        // SAFETY: writes typed element cell.
-                        unsafe {
+                        } else if !isnull {
+                            let cell = view_cell(ccv, e);
+
                             pull_put_cell_impl(
                                 p,
                                 vt,
@@ -388,65 +341,55 @@ unsafe fn table_granule(
                                 false,
                                 err,
                             );
+
+                            if err_failed(err) {
+                                break;
+                            }
                         }
-                        if err_failed(err) {
-                            break;
+                        if !pc.kind && elem_unheld(isnull, tg, SIFT_COLTAG_JNULL) {
+                            *p_poison.add(r >> 6) |= 1u64 << (r & 63);
+                        }
+                        if pc.kind || !isnull {
+                            *gr.child_valid[cu].add(e >> 6) |= 1u64 << (e & 63);
                         }
                     }
-                    if !pc.kind && elem_unheld(isnull, tg, SIFT_COLTAG_JNULL) {
-                        // SAFETY: poisons parent row `r`.
-                        unsafe { *p_poison.add(r >> 6) |= 1u64 << (r & 63) };
-                    }
-                    if pc.kind || !isnull {
-                        // SAFETY: sets element validity bit `e`.
-                        unsafe { *gr.child_valid[cu].add(e >> 6) |= 1u64 << (e & 63) };
+                    if err_failed(err) {
+                        break;
                     }
                 }
                 if err_failed(err) {
                     break;
                 }
+                sift_f2_pull_child_ints(p, g, c);
             }
             if err_failed(err) {
                 break;
             }
-            // SAFETY: applies optional int-cast conversion & null-raises poisoning.
-            unsafe { sift_f2_pull_child_ints(p, g, c) };
         }
-        if err_failed(err) {
-            break;
-        }
-    }
 
-    if !err_failed(err) && spec.ngroups > 0 {
-        // `poison_key_rows(p)`
-        // SAFETY: reads `p->key_leaf`.
-        let key_leaf = unsafe { pull_field::<*const bool>(p, OFF_KEY_LEAF) };
-        for i in 0..spec.ncols.max(0) as usize {
-            // SAFETY: `i < spec.ncols`.
-            let leaf = unsafe { (*spec.col.add(i)).leaf } as usize;
-            // SAFETY: `leaf` indexes `key_leaf` and `views`.
-            if unsafe { !*key_leaf.add(leaf) } {
-                continue;
-            }
-            // SAFETY: `leaf` indexes `views`.
-            let cv = unsafe { &*views.add(leaf) };
-            if cv.tag.is_null() {
-                continue;
-            }
-            // SAFETY: `cv.tag` covers the input range.
-            for (r, &tg) in unsafe { sift_pg_base::guard::opt_slice(cv.tag, bn as usize) }
-                .iter()
-                .enumerate()
-            {
-                if tg != 0 && tg != SIFT_COLTAG_JNULL {
-                    // SAFETY: poisons row `r`.
-                    unsafe { *p_poison.add(r >> 6) |= 1u64 << (r & 63) };
+        if !err_failed(err) && spec.ngroups > 0 {
+            // `poison_key_rows(p)`
+            let key_leaf = { pull_field::<*const bool>(p, OFF_KEY_LEAF) };
+            for i in 0..spec.ncols.max(0) as usize {
+                let leaf = (*spec.col.add(i)).leaf as usize;
+                if !*key_leaf.add(leaf) {
+                    continue;
+                }
+                let cv = &*views.add(leaf);
+                if cv.tag.is_null() {
+                    continue;
+                }
+                for (r, &tg) in sift_pg_base::guard::opt_slice(cv.tag, bn as usize)
+                    .iter()
+                    .enumerate()
+                {
+                    if tg != 0 && tg != SIFT_COLTAG_JNULL {
+                        *p_poison.add(r >> 6) |= 1u64 << (r & 63);
+                    }
                 }
             }
         }
-    }
-    // SAFETY: increments `stats.granules_read` and restores context.
-    unsafe {
+
         pull_stat_add(p, STAT_GRANULES_READ, 1);
         sift_r3_pg_mcxt_switch(old);
     }
@@ -503,9 +446,10 @@ static TABLE_HOST: CSiftF2PullHost = CSiftF2PullHost {
 /// # Safety
 /// `p` must be a valid `SiftF2Pull *`.
 pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf) {
-    let spec = unsafe { pull_spec(p) };
-    if spec.nmasks != 0 {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let spec = pull_spec(p);
+        if spec.nmasks != 0 {
             sift_f2as_pg_err_raise(
                 2,
                 ptr::null_mut(),
@@ -514,54 +458,52 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf)
                 c"".as_ptr(),
                 err,
             );
+
+            return;
         }
-        return;
-    }
-    let max_leaves = ((spec.ncols.max(0) as usize)
-        + (spec.ngroups.max(0) as usize) * (1 + SIFT_F2_PULL_MAX_CHILD))
-        .max(1);
-    let mut leaves = vec![0i32; max_leaves];
-    let mut nleaves = 0usize;
-    for i in 0..spec.ncols.max(0) as usize {
-        let leaf = unsafe { (*spec.col.add(i)).leaf };
-        push_unique_leaf(&mut leaves, &mut nleaves, leaf);
-    }
-    for sg in unsafe { sift_pg_base::guard::opt_slice(spec.group, spec.ngroups.max(0) as usize) } {
-        if sg.leaf >= 0 {
-            push_unique_leaf(&mut leaves, &mut nleaves, sg.leaf);
-            for c in 0..sg.nchild.max(0) as usize {
-                push_unique_leaf(&mut leaves, &mut nleaves, sg.child[c].leaf);
+        let max_leaves = ((spec.ncols.max(0) as usize)
+            + (spec.ngroups.max(0) as usize) * (1 + SIFT_F2_PULL_MAX_CHILD))
+            .max(1);
+        let mut leaves = vec![0i32; max_leaves];
+        let mut nleaves = 0usize;
+        for i in 0..spec.ncols.max(0) as usize {
+            let leaf = (*spec.col.add(i)).leaf;
+            push_unique_leaf(&mut leaves, &mut nleaves, leaf);
+        }
+        for sg in sift_pg_base::guard::opt_slice(spec.group, spec.ngroups.max(0) as usize) {
+            if sg.leaf >= 0 {
+                push_unique_leaf(&mut leaves, &mut nleaves, sg.leaf);
+                for c in 0..sg.nchild.max(0) as usize {
+                    push_unique_leaf(&mut leaves, &mut nleaves, sg.child[c].leaf);
+                }
             }
         }
-    }
-    let rel = unsafe { pull_field::<*mut c_void>(p, OFF_INDEX) };
-    let snap = unsafe { pull_field::<*mut c_void>(p, OFF_SNAP) };
-    let store = unsafe { sift_f2as_pg_store_open(rel.cast(), err) };
-    if err_failed(err) || store.is_null() {
-        return;
-    }
-    let t = unsafe { host_alloc_in(ptr::null_mut(), size_of::<CPullTable>(), 8, true) }
-        .cast::<CPullTable>();
-    let lbuf = unsafe {
-        host_alloc_in(
+        let rel = pull_field::<*mut c_void>(p, OFF_INDEX);
+        let snap = pull_field::<*mut c_void>(p, OFF_SNAP);
+        let store = sift_f2as_pg_store_open(rel.cast(), err);
+        if err_failed(err) || store.is_null() {
+            return;
+        }
+        let t =
+            host_alloc_in(ptr::null_mut(), size_of::<CPullTable>(), 8, true).cast::<CPullTable>();
+        let lbuf = host_alloc_in(
             ptr::null_mut(),
             nleaves.max(1) * size_of::<c_int>(),
             4,
             false,
         )
-    }
-    .cast::<c_int>();
-    if nleaves > 0 {
-        unsafe { ptr::copy_nonoverlapping(leaves.as_ptr(), lbuf, nleaves) };
-    }
-    let ncols = unsafe { (*store).ncols }.max(1) as usize;
-    let nan = unsafe { host_alloc_in(ptr::null_mut(), ncols, 1, true) }.cast::<bool>();
-    for &cs in unsafe { sift_pg_base::guard::opt_slice(spec.col, spec.ncols.max(0) as usize) } {
-        if cs.nan && cs.leaf >= 0 && (cs.leaf as usize) < ncols {
-            unsafe { *nan.add(cs.leaf as usize) = true };
+        .cast::<c_int>();
+        if nleaves > 0 {
+            ptr::copy_nonoverlapping(leaves.as_ptr(), lbuf, nleaves);
         }
-    }
-    unsafe {
+        let ncols = (*store).ncols.max(1) as usize;
+        let nan = host_alloc_in(ptr::null_mut(), ncols, 1, true).cast::<bool>();
+        for &cs in sift_pg_base::guard::opt_slice(spec.col, spec.ncols.max(0) as usize) {
+            if cs.nan && cs.leaf >= 0 && (cs.leaf as usize) < ncols {
+                *nan.add(cs.leaf as usize) = true;
+            }
+        }
+
         let o = &mut (*t).o;
         o.rel = rel.cast();
         o.store = store;
@@ -580,12 +522,13 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf)
         o.nskip_gens = spec.nskip_gens;
         o.plan = spec.plan.cast();
         (*t).scan = sift_f2as_pg_store_scan_open(o, err);
-    }
-    return_on_error!(err);
-    unsafe {
-        *pull_field_mut::<*mut CPullTable>(p, OFF_TBL) = t;
-        *pull_field_mut::<*const CSiftF2PullHost>(p, OFF_HOST) = &TABLE_HOST;
-        *pull_field_mut::<*const u32>(p, OFF_KINDS) = (*store).kinds.cast();
-        *pull_field_mut::<*const bool>(p, OFF_KEY_LEAF) = sift_f2as_pg_path_key_leaves(store);
+
+        return_on_error!(err);
+        {
+            *pull_field_mut::<*mut CPullTable>(p, OFF_TBL) = t;
+            *pull_field_mut::<*const CSiftF2PullHost>(p, OFF_HOST) = &TABLE_HOST;
+            *pull_field_mut::<*const u32>(p, OFF_KINDS) = (*store).kinds.cast();
+            *pull_field_mut::<*const bool>(p, OFF_KEY_LEAF) = sift_f2as_pg_path_key_leaves(store);
+        }
     }
 }

@@ -81,109 +81,101 @@ pub unsafe extern "C" fn sift_vers_v2_encode(
     out_buf: *mut *mut c_char,
     out_len: *mut u64,
 ) -> bool {
-    if !out_buf.is_null() {
-        // SAFETY: caller guarantees `out_buf` is writable.
-        unsafe { *out_buf = ptr::null_mut() };
-    }
-    if !out_len.is_null() {
-        // SAFETY: caller guarantees `out_len` is writable.
-        unsafe { *out_len = 0 };
-    }
-    if rows.is_null()
-        || nrows == 0
-        || nrows > u64::from(u32::MAX)
-        || out_buf.is_null()
-        || out_len.is_null()
-    {
-        return false;
-    }
-    let raw_len = nrows * (core::mem::size_of::<SiftRowVer>() as u64);
-    // SAFETY: caller guarantees `rows` holds `nrows` readable `SiftRowVer`s.
-    let row_slice = unsafe { slice::from_raw_parts(rows, nrows as usize) };
-
-    let mut palette: Vec<SiftRowVer> = Vec::with_capacity(64);
-    let mut map: HashMap<u64, u16> = HashMap::with_capacity(128);
-    let mut idxs: Vec<u16> = Vec::with_capacity(nrows as usize);
-
-    for &rv in row_slice {
-        let key = vers_key(rv);
-        if let Some(&idx) = map.get(&key) {
-            idxs.push(idx);
-        } else {
-            if palette.len() >= SIFT_VERS_V2_PALETTE_MAX as usize {
-                return false;
-            }
-            let idx = palette.len() as u16;
-            palette.push(rv);
-            map.insert(key, idx);
-            idxs.push(idx);
-        }
-    }
-
-    let palette_n = palette.len() as u32;
-    let bw = vers_bit_width(palette_n);
-    let idx_bytes = vers_v2_idx_bytes(nrows, bw);
-    let indices_off = vers_v2_indices_off(palette_n);
-    let total_len = indices_off + idx_bytes;
-    if total_len >= raw_len {
-        return false;
-    }
-
-    // SAFETY: allocates `total_len` zeroed bytes in host `CurrentMemoryContext` without longjmp.
-    let raw_ptr = unsafe { host_alloc_raw(ptr::null_mut(), total_len as usize, 8, true) };
-    if raw_ptr.is_null() {
-        return false;
-    }
-    // SAFETY: `raw_ptr` points to `total_len` writable bytes.
-    let buf = unsafe { slice::from_raw_parts_mut(raw_ptr.cast::<u8>(), total_len as usize) };
-    let hdr = SiftVersV2Hdr {
-        magic: SIFT_VERS_V2_MAGIC,
-        version: SIFT_VERS_V2_VERSION,
-        bit_width: bw,
-        flags: 0,
-        palette_n,
-        total_rows: nrows as u32,
-    };
-    // SAFETY: `buf` is at least 16 bytes; writes unaligned `SiftVersV2Hdr`.
-    unsafe { ptr::write_unaligned(buf.as_mut_ptr().cast::<SiftVersV2Hdr>(), hdr) };
-    let pal_bytes = (palette_n as usize) * core::mem::size_of::<SiftRowVer>();
-    // SAFETY: `palette` and `buf[16..16+pal_bytes]` are non-overlapping.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if !out_buf.is_null() {
+            *out_buf = ptr::null_mut();
+        }
+        sift_pg_base::guard::write_opt(out_len, 0);
+        if rows.is_null()
+            || nrows == 0
+            || nrows > u64::from(u32::MAX)
+            || out_buf.is_null()
+            || out_len.is_null()
+        {
+            return false;
+        }
+        let raw_len = nrows * (core::mem::size_of::<SiftRowVer>() as u64);
+        let row_slice = slice::from_raw_parts(rows, nrows as usize);
+
+        let mut palette: Vec<SiftRowVer> = Vec::with_capacity(64);
+        let mut map: HashMap<u64, u16> = HashMap::with_capacity(128);
+        let mut idxs: Vec<u16> = Vec::with_capacity(nrows as usize);
+
+        for &rv in row_slice {
+            let key = vers_key(rv);
+            if let Some(&idx) = map.get(&key) {
+                idxs.push(idx);
+            } else {
+                if palette.len() >= SIFT_VERS_V2_PALETTE_MAX as usize {
+                    return false;
+                }
+                let idx = palette.len() as u16;
+                palette.push(rv);
+                map.insert(key, idx);
+                idxs.push(idx);
+            }
+        }
+
+        let palette_n = palette.len() as u32;
+        let bw = vers_bit_width(palette_n);
+        let idx_bytes = vers_v2_idx_bytes(nrows, bw);
+        let indices_off = vers_v2_indices_off(palette_n);
+        let total_len = indices_off + idx_bytes;
+        if total_len >= raw_len {
+            return false;
+        }
+
+        let raw_ptr = host_alloc_raw(ptr::null_mut(), total_len as usize, 8, true);
+        if raw_ptr.is_null() {
+            return false;
+        }
+        let buf = slice::from_raw_parts_mut(raw_ptr.cast::<u8>(), total_len as usize);
+        let hdr = SiftVersV2Hdr {
+            magic: SIFT_VERS_V2_MAGIC,
+            version: SIFT_VERS_V2_VERSION,
+            bit_width: bw,
+            flags: 0,
+            palette_n,
+            total_rows: nrows as u32,
+        };
+        ptr::write_unaligned(buf.as_mut_ptr().cast::<SiftVersV2Hdr>(), hdr);
+        let pal_bytes = (palette_n as usize) * core::mem::size_of::<SiftRowVer>();
+
         ptr::copy_nonoverlapping(
             palette.as_ptr().cast::<u8>(),
             buf.as_mut_ptr().add(core::mem::size_of::<SiftVersV2Hdr>()),
             pal_bytes,
         );
-    }
-    let packed = &mut buf[indices_off as usize..];
-    match bw {
-        1 | 2 | 4 => {
-            for (r, &idx) in idxs.iter().enumerate() {
-                let bit = (r as u64) * u64::from(bw);
-                packed[(bit >> 3) as usize] |= (idx as u8) << (bit & 7);
-            }
-        }
-        8 => {
-            for (r, &idx) in idxs.iter().enumerate() {
-                packed[r] = idx as u8;
-            }
-        }
-        16 => {
-            for (r, &idx) in idxs.iter().enumerate() {
-                let le = idx.to_le_bytes();
-                packed[r * 2] = le[0];
-                packed[r * 2 + 1] = le[1];
-            }
-        }
-        _ => {}
-    }
 
-    // SAFETY: caller guarantees `out_buf` and `out_len` are writable.
-    unsafe {
+        let packed = &mut buf[indices_off as usize..];
+        match bw {
+            1 | 2 | 4 => {
+                for (r, &idx) in idxs.iter().enumerate() {
+                    let bit = (r as u64) * u64::from(bw);
+                    packed[(bit >> 3) as usize] |= (idx as u8) << (bit & 7);
+                }
+            }
+            8 => {
+                for (r, &idx) in idxs.iter().enumerate() {
+                    packed[r] = idx as u8;
+                }
+            }
+            16 => {
+                for (r, &idx) in idxs.iter().enumerate() {
+                    let le = idx.to_le_bytes();
+                    packed[r * 2] = le[0];
+                    packed[r * 2 + 1] = le[1];
+                }
+            }
+            _ => {}
+        }
+
         *out_buf = raw_ptr.cast::<c_char>();
         *out_len = total_len;
+
+        true
     }
-    true
 }
 
 /// # Safety
@@ -222,10 +214,8 @@ pub unsafe extern "C" fn sift_vers_v2_validate_hdr(
     if sec_len != expect_len {
         return c"the compact row versions section length does not match its header".as_ptr();
     }
-    if !out_hdr.is_null() {
-        // SAFETY: caller guarantees `out_hdr` is valid writable.
-        unsafe { *out_hdr = h };
-    }
+    // SAFETY: caller guarantees `out_hdr` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(out_hdr, h) };
     ptr::null()
 }
 
@@ -294,68 +284,66 @@ pub unsafe extern "C" fn sift_vers_v2_decode_slice(
     nrows: u32,
     out: *mut SiftRowVer,
 ) -> bool {
-    if nrows == 0 {
-        return true;
-    }
-    if palette.is_null() || out.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `palette` and `out`.
-    // SAFETY: caller guarantees `out` holds `nrows` writable entries.
-    let (pal, dst) = unsafe {
-        (
-            slice::from_raw_parts(palette, palette_n as usize),
-            slice::from_raw_parts_mut(out, nrows as usize),
-        )
-    };
-    if bit_width == 0 {
-        if palette_n < 1 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if nrows == 0 {
+            return true;
+        }
+        if palette.is_null() || out.is_null() {
             return false;
         }
-        dst.fill(pal[0]);
-        return true;
-    }
-    if packed_bytes.is_null() {
-        return false;
-    }
-    let total_bytes =
-        (u64::from(bit_off) + u64::from(nrows) * u64::from(bit_width)).div_ceil(8) as usize;
-    // SAFETY: caller guarantees `packed_bytes` holds `total_bytes` readable bytes.
-    let packed = unsafe { slice::from_raw_parts(packed_bytes, total_bytes) };
-    match bit_width {
-        1 | 2 | 4 => {
-            let mask = (1u32 << bit_width) - 1;
-            for (r, slot) in dst.iter_mut().enumerate() {
-                let bit = u64::from(bit_off) + (r as u64) * u64::from(bit_width);
-                let idx = (u32::from(packed[(bit >> 3) as usize]) >> (bit & 7)) & mask;
-                if idx >= palette_n {
-                    return false;
-                }
-                *slot = pal[idx as usize];
+        let (pal, dst) = (
+            slice::from_raw_parts(palette, palette_n as usize),
+            slice::from_raw_parts_mut(out, nrows as usize),
+        );
+        if bit_width == 0 {
+            if palette_n < 1 {
+                return false;
             }
-            true
+            dst.fill(pal[0]);
+            return true;
         }
-        8 => {
-            for (r, slot) in dst.iter_mut().enumerate() {
-                let idx = u32::from(packed[r]);
-                if idx >= palette_n {
-                    return false;
+        if packed_bytes.is_null() {
+            return false;
+        }
+        let total_bytes =
+            (u64::from(bit_off) + u64::from(nrows) * u64::from(bit_width)).div_ceil(8) as usize;
+        let packed = slice::from_raw_parts(packed_bytes, total_bytes);
+        match bit_width {
+            1 | 2 | 4 => {
+                let mask = (1u32 << bit_width) - 1;
+                for (r, slot) in dst.iter_mut().enumerate() {
+                    let bit = u64::from(bit_off) + (r as u64) * u64::from(bit_width);
+                    let idx = (u32::from(packed[(bit >> 3) as usize]) >> (bit & 7)) & mask;
+                    if idx >= palette_n {
+                        return false;
+                    }
+                    *slot = pal[idx as usize];
                 }
-                *slot = pal[idx as usize];
+                true
             }
-            true
-        }
-        16 => {
-            for (r, slot) in dst.iter_mut().enumerate() {
-                let idx = u32::from(u16::from_le_bytes([packed[r * 2], packed[r * 2 + 1]]));
-                if idx >= palette_n {
-                    return false;
+            8 => {
+                for (r, slot) in dst.iter_mut().enumerate() {
+                    let idx = u32::from(packed[r]);
+                    if idx >= palette_n {
+                        return false;
+                    }
+                    *slot = pal[idx as usize];
                 }
-                *slot = pal[idx as usize];
+                true
             }
-            true
+            16 => {
+                for (r, slot) in dst.iter_mut().enumerate() {
+                    let idx = u32::from(u16::from_le_bytes([packed[r * 2], packed[r * 2 + 1]]));
+                    if idx >= palette_n {
+                        return false;
+                    }
+                    *slot = pal[idx as usize];
+                }
+                true
+            }
+            _ => false,
         }
-        _ => false,
     }
 }
 
@@ -367,36 +355,33 @@ pub unsafe extern "C" fn sift_vers_v2_maybe_compact(
     vers: *mut SiftPartBuf,
     fmt21_flags: *mut u32,
 ) -> bool {
-    if !allow_compact || vers.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `vers`.
-    let vb = unsafe { &mut *vers };
-    let rv_sz = core::mem::size_of::<SiftRowVer>() as u64;
-    if vb.len == 0 || !vb.len.is_multiple_of(rv_sz) || vb.data.is_null() {
-        return false;
-    }
-    let mut enc = ptr::null_mut();
-    let mut enc_len = 0u64;
-    // SAFETY: `vb.data` holds `vb.len / 8` `SiftRowVer` entries.
-    if !unsafe {
-        sift_vers_v2_encode(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !allow_compact || vers.is_null() {
+            return false;
+        }
+        let vb = &mut *vers;
+        let rv_sz = core::mem::size_of::<SiftRowVer>() as u64;
+        if vb.len == 0 || !vb.len.is_multiple_of(rv_sz) || vb.data.is_null() {
+            return false;
+        }
+        let mut enc = ptr::null_mut();
+        let mut enc_len = 0u64;
+        if !sift_vers_v2_encode(
             vb.data.cast::<SiftRowVer>(),
             vb.len / rv_sz,
             &mut enc,
             &mut enc_len,
-        )
-    } {
-        return false;
+        ) {
+            return false;
+        }
+        sift_host_free(vb.data);
+        vb.data = enc.cast();
+        vb.len = enc_len;
+        vb.cap = enc_len;
+        if !fmt21_flags.is_null() {
+            *fmt21_flags |= SIFT_PART_F24_COMPACT_VERS;
+        }
+        true
     }
-    // SAFETY: `vb.data` was allocated by the host allocator (`palloc`).
-    unsafe { sift_host_free(vb.data) };
-    vb.data = enc.cast();
-    vb.len = enc_len;
-    vb.cap = enc_len;
-    if !fmt21_flags.is_null() {
-        // SAFETY: caller guarantees `fmt21_flags` is writable.
-        unsafe { *fmt21_flags |= SIFT_PART_F24_COMPACT_VERS };
-    }
-    true
 }

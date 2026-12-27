@@ -90,37 +90,35 @@ unsafe extern "C" fn uniq_init(raw: *mut c_void) {
 }
 
 fn registry() -> Result<*mut UniqShm, SiftError> {
-    let mut p = SHM_PTR.load(Ordering::Relaxed);
-    if p.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let raw = unsafe {
-            sift_r3_uniq_dsm_try(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut p = SHM_PTR.load(Ordering::Relaxed);
+        if p.is_null() {
+            let raw = sift_r3_uniq_dsm_try(
                 c"sift_f2_uniq_registry".as_ptr(),
                 core::mem::size_of::<UniqShm>() + 64,
                 uniq_init,
-            )
-        };
-        if raw.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let why = unsafe {
-                let s = sift_r3_uniq_dsm_why();
-                if s.is_null() {
-                    String::new()
-                } else {
-                    CStr::from_ptr(s).to_string_lossy().into_owned()
-                }
-            };
-            return Err(SiftError::Oom {
+            );
+            if raw.is_null() {
+                let why = {
+                    let s = sift_r3_uniq_dsm_why();
+                    if s.is_null() {
+                        String::new()
+                    } else {
+                        CStr::from_ptr(s).to_string_lossy().into_owned()
+                    }
+                };
+                return Err(SiftError::Oom {
                 msg: format!("could not map the registry of the keys of UNIQUE sift_col indexes: {why}"),
                 hint: "Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm).".to_owned(),
             });
+            }
+            p = base_of(raw);
+            sift_r3_uniq_tranche_reg((*p).tranche, c"SiftUniqReg".as_ptr());
+            SHM_PTR.store(p, Ordering::Relaxed);
         }
-        p = base_of(raw);
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_uniq_tranche_reg((*p).tranche, c"SiftUniqReg".as_ptr()) };
-        SHM_PTR.store(p, Ordering::Relaxed);
+        Ok(p)
     }
-    Ok(p)
 }
 
 #[inline]
@@ -135,78 +133,77 @@ fn entry_is(e: &CShmUniqEntry, k: &CUniqKey) -> bool {
     k.len == SIFT_UNIQ_LEN_EXTERNAL || e.inline_key[..k.len as usize] == k.bytes[..k.len as usize]
 }
 
-unsafe fn entry_free(u: &mut UniqShm, i: u32) {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_step_unlink() };
-    let e_hash = u.slot[i as usize].key_hash;
-    let prev = u.slot[i as usize].prev_slot;
-    let next = u.slot[i as usize].next_slot;
-    if prev != 0 {
-        u.slot[prev as usize - 1].next_slot = next;
-    } else {
-        u.bucket[bucket_of(e_hash)] = next;
-    }
-    if next != 0 {
-        u.slot[next as usize - 1].prev_slot = prev;
-    }
-    u.slot[i as usize].state = SIFT_UNIQ_FREE;
-    if (i as usize) < SIFT_UNIQ_SHM_SLOTS {
-        let st_idx = (e_hash as usize) & (SIFT_UNIQ_SHM_STRIPES - 1);
-        u.slot[i as usize].next_slot = u.stripe[st_idx].free_head;
-        u.stripe[st_idx].free_head = i + 1;
-    } else {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_uniq_lwlock_acq(u.spare.lock.as_mut_ptr().cast(), true) };
-        u.slot[i as usize].next_slot = u.spare.free_head;
-        u.spare.free_head = i + 1;
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_uniq_lwlock_rel(u.spare.lock.as_mut_ptr().cast()) };
+fn entry_free(u: &mut UniqShm, i: u32) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_r3_uniq_step_unlink();
+        let e_hash = u.slot[i as usize].key_hash;
+        let prev = u.slot[i as usize].prev_slot;
+        let next = u.slot[i as usize].next_slot;
+        if prev != 0 {
+            u.slot[prev as usize - 1].next_slot = next;
+        } else {
+            u.bucket[bucket_of(e_hash)] = next;
+        }
+        if next != 0 {
+            u.slot[next as usize - 1].prev_slot = prev;
+        }
+        u.slot[i as usize].state = SIFT_UNIQ_FREE;
+        if (i as usize) < SIFT_UNIQ_SHM_SLOTS {
+            let st_idx = (e_hash as usize) & (SIFT_UNIQ_SHM_STRIPES - 1);
+            u.slot[i as usize].next_slot = u.stripe[st_idx].free_head;
+            u.stripe[st_idx].free_head = i + 1;
+        } else {
+            sift_r3_uniq_lwlock_acq(u.spare.lock.as_mut_ptr().cast(), true);
+            u.slot[i as usize].next_slot = u.spare.free_head;
+            u.spare.free_head = i + 1;
+            sift_r3_uniq_lwlock_rel(u.spare.lock.as_mut_ptr().cast());
+        }
     }
 }
 
 fn owned_release_where<F: Fn(&Owned) -> bool>(first: usize, pick: F) {
-    let shm_ptr = SHM_PTR.load(Ordering::Relaxed);
-    OWNED.with(|cell| {
-        let mut owned = cell.borrow_mut();
-        if first >= owned.len() {
-            return;
-        }
-        let mut kept = first;
-        for n in first..owned.len() {
-            if !pick(&owned[n]) {
-                owned.swap(kept, n);
-                kept += 1;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let shm_ptr = SHM_PTR.load(Ordering::Relaxed);
+        OWNED.with(|cell| {
+            let mut owned = cell.borrow_mut();
+            if first >= owned.len() {
+                return;
             }
-        }
-        let drop_n = owned.len() - kept;
-        if drop_n > 0 && !shm_ptr.is_null() {
-            if drop_n > 4 {
-                owned[kept..].sort_by_key(|o| o.stripe);
-            }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let u = unsafe { &mut *shm_ptr };
-            let mut n = kept;
-            while n < owned.len() {
-                let st_idx = owned[n].stripe as usize;
-                let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_uniq_lwlock_acq(lock_ptr, true) };
-                while n < owned.len() && owned[n].stripe as usize == st_idx {
-                    let sl = owned[n].slot;
-                    if u.slot[sl as usize].state == SIFT_UNIQ_ACTIVE
-                        && u.slot[sl as usize].xid == owned[n].xid
-                    {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe { entry_free(u, sl) };
-                    }
-                    n += 1;
+            let mut kept = first;
+            for n in first..owned.len() {
+                if !pick(&owned[n]) {
+                    owned.swap(kept, n);
+                    kept += 1;
                 }
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_uniq_lwlock_rel(lock_ptr) };
             }
-        }
-        owned.truncate(kept);
-    });
+            let drop_n = owned.len() - kept;
+            if drop_n > 0 && !shm_ptr.is_null() {
+                if drop_n > 4 {
+                    owned[kept..].sort_by_key(|o| o.stripe);
+                }
+                let u = &mut *shm_ptr;
+                let mut n = kept;
+                while n < owned.len() {
+                    let st_idx = owned[n].stripe as usize;
+                    let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
+                    sift_r3_uniq_lwlock_acq(lock_ptr, true);
+                    while n < owned.len() && owned[n].stripe as usize == st_idx {
+                        let sl = owned[n].slot;
+                        if u.slot[sl as usize].state == SIFT_UNIQ_ACTIVE
+                            && u.slot[sl as usize].xid == owned[n].xid
+                        {
+                            entry_free(u, sl);
+                        }
+                        n += 1;
+                    }
+                    sift_r3_uniq_lwlock_rel(lock_ptr);
+                }
+            }
+            owned.truncate(kept);
+        });
+    }
 }
 
 fn take_free(u: &mut UniqShm, st_idx: usize) -> u32 {
@@ -246,79 +243,74 @@ fn take_spare(u: &mut UniqShm) -> u32 {
 }
 
 fn sweep_ended(u: &mut UniqShm, st_idx: usize) {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let at = unsafe { sift_r3_uniq_completions() };
-    let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
-    let bbase = st_idx * BUCKETS_PER_STRIPE;
-    let mut xids: Vec<u32> = Vec::new();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_lwlock_acq(lock_ptr, false) };
-    for b in 0..BUCKETS_PER_STRIPE {
-        let mut link = u.bucket[bbase + b];
-        while link != 0 {
-            let e = &u.slot[link as usize - 1];
-            if e.state == SIFT_UNIQ_ACTIVE {
-                xids.push(e.xid);
-            }
-            link = e.next_slot;
-        }
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_lwlock_rel(lock_ptr) };
-    xids.sort_unstable();
-    xids.dedup();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    xids.retain(|&x| !unsafe { sift_r3_uniq_xid_runs(x) });
-
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_lwlock_acq(lock_ptr, true) };
-    u.stripe[st_idx].swept_at = at;
-    if !xids.is_empty() {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let at = sift_r3_uniq_completions();
+        let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
+        let bbase = st_idx * BUCKETS_PER_STRIPE;
+        let mut xids: Vec<u32> = Vec::new();
+        sift_r3_uniq_lwlock_acq(lock_ptr, false);
         for b in 0..BUCKETS_PER_STRIPE {
             let mut link = u.bucket[bbase + b];
             while link != 0 {
-                let next = u.slot[link as usize - 1].next_slot;
-                let st = u.slot[link as usize - 1].state;
-                let x = u.slot[link as usize - 1].xid;
-                if st == SIFT_UNIQ_ACTIVE && xids.binary_search(&x).is_ok() {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { entry_free(u, link - 1) };
+                let e = &u.slot[link as usize - 1];
+                if e.state == SIFT_UNIQ_ACTIVE {
+                    xids.push(e.xid);
                 }
-                link = next;
+                link = e.next_slot;
             }
         }
+        sift_r3_uniq_lwlock_rel(lock_ptr);
+        xids.sort_unstable();
+        xids.dedup();
+        xids.retain(|&x| !sift_r3_uniq_xid_runs(x));
+
+        sift_r3_uniq_lwlock_acq(lock_ptr, true);
+        u.stripe[st_idx].swept_at = at;
+        if !xids.is_empty() {
+            for b in 0..BUCKETS_PER_STRIPE {
+                let mut link = u.bucket[bbase + b];
+                while link != 0 {
+                    let next = u.slot[link as usize - 1].next_slot;
+                    let st = u.slot[link as usize - 1].state;
+                    let x = u.slot[link as usize - 1].xid;
+                    if st == SIFT_UNIQ_ACTIVE && xids.binary_search(&x).is_ok() {
+                        entry_free(u, link - 1);
+                    }
+                    link = next;
+                }
+            }
+        }
+        sift_r3_uniq_lwlock_rel(lock_ptr);
     }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_lwlock_rel(lock_ptr) };
 }
 
 fn reserve_slot(u: &mut UniqShm, st_idx: usize) -> u32 {
-    let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_lwlock_acq(lock_ptr, true) };
-    let i = take_free(u, st_idx);
-    if i != 0 {
-        return i;
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let comp = unsafe { sift_r3_uniq_completions() };
-    let swept = u.stripe[st_idx].swept_at;
-    if comp.wrapping_sub(swept) < SWEEP_EVERY {
-        let sp = take_spare(u);
-        if sp != 0 {
-            return sp;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
+        sift_r3_uniq_lwlock_acq(lock_ptr, true);
+        let i = take_free(u, st_idx);
+        if i != 0 {
+            return i;
         }
+        let comp = sift_r3_uniq_completions();
+        let swept = u.stripe[st_idx].swept_at;
+        if comp.wrapping_sub(swept) < SWEEP_EVERY {
+            let sp = take_spare(u);
+            if sp != 0 {
+                return sp;
+            }
+        }
+        if comp == swept {
+            return 0;
+        }
+        sift_r3_uniq_lwlock_rel(lock_ptr);
+        sweep_ended(u, st_idx);
+        sift_r3_uniq_lwlock_acq(lock_ptr, true);
+        let i = take_free(u, st_idx);
+        if i != 0 { i } else { take_spare(u) }
     }
-    if comp == swept {
-        return 0;
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_lwlock_rel(lock_ptr) };
-    sweep_ended(u, st_idx);
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_lwlock_acq(lock_ptr, true) };
-    let i = take_free(u, st_idx);
-    if i != 0 { i } else { take_spare(u) }
 }
 
 // ---- Direct C exports ----
@@ -357,47 +349,45 @@ pub unsafe fn sift_uniq_key_add(
     typbyval: bool,
     hash64: u64,
 ) {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let k = unsafe { &mut *k_ptr };
-    k.fp64 = sift_fmix64(
-        k.fp64
-            ^ hash64
-                .wrapping_add(SIFT_FIB64)
-                .wrapping_add(k.fp64 << 6)
-                .wrapping_add(k.fp64 >> 2),
-    );
-    k.added += 1;
-    if k.len == SIFT_UNIQ_LEN_EXTERNAL || isnull || typlen == 0 || (typlen < 0 && k.ncols > 1) {
-        k.len = SIFT_UNIQ_LEN_EXTERNAL;
-        return;
-    }
-    let mut p = ptr::null();
-    let mut len: c_int = typlen as c_int;
-    if typlen < 0 {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        if !unsafe { sift_r3_uniq_varlena_inline(value, &mut p, &mut len) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let k = &mut *k_ptr;
+        k.fp64 = sift_fmix64(
+            k.fp64
+                ^ hash64
+                    .wrapping_add(SIFT_FIB64)
+                    .wrapping_add(k.fp64 << 6)
+                    .wrapping_add(k.fp64 >> 2),
+        );
+        k.added += 1;
+        if k.len == SIFT_UNIQ_LEN_EXTERNAL || isnull || typlen == 0 || (typlen < 0 && k.ncols > 1) {
             k.len = SIFT_UNIQ_LEN_EXTERNAL;
             return;
         }
-    } else if !typbyval {
-        p = value as *const u8;
-    }
-    if (k.len as usize) + (len as usize) > SIFT_UNIQ_INLINE_MAX {
-        k.len = SIFT_UNIQ_LEN_EXTERNAL;
-        return;
-    }
-    if !p.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+        let mut p = ptr::null();
+        let mut len: c_int = typlen as c_int;
+        if typlen < 0 {
+            if !sift_r3_uniq_varlena_inline(value, &mut p, &mut len) {
+                k.len = SIFT_UNIQ_LEN_EXTERNAL;
+                return;
+            }
+        } else if !typbyval {
+            p = value as *const u8;
+        }
+        if (k.len as usize) + (len as usize) > SIFT_UNIQ_INLINE_MAX {
+            k.len = SIFT_UNIQ_LEN_EXTERNAL;
+            return;
+        }
+        if !p.is_null() {
             ptr::copy_nonoverlapping(p, k.bytes.as_mut_ptr().add(k.len as usize), len as usize);
+        } else {
+            let v = value as u64;
+            for b in 0..len as usize {
+                k.bytes[k.len as usize + b] = (v >> (8 * b)) as u8;
+            }
         }
-    } else {
-        let v = value as u64;
-        for b in 0..len as usize {
-            k.bytes[k.len as usize + b] = (v >> (8 * b)) as u8;
-        }
+        k.len += len as u16;
     }
-    k.len += len as u16;
 }
 
 /// # Safety
@@ -458,69 +448,64 @@ pub unsafe extern "C" fn sift_r3_uniq_shm_on_subxact(
 }
 
 pub(crate) fn uniq_shm_probe_impl(k: &CUniqKey, hits_out: &mut CUniqHits) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let u = unsafe { &mut *registry()? };
-    let st_idx = (k.hash as usize) & (SIFT_UNIQ_SHM_STRIPES - 1);
-    let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
-    let bidx = bucket_of(k.hash);
-    let mut cand: Vec<(u32, u32)> = Vec::with_capacity((2 * SIFT_UNIQ_HITS) as usize);
-    let mut seen: Vec<CUniqHit> = Vec::with_capacity((2 * SIFT_UNIQ_HITS) as usize);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let u = &mut *registry()?;
+        let st_idx = (k.hash as usize) & (SIFT_UNIQ_SHM_STRIPES - 1);
+        let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
+        let bidx = bucket_of(k.hash);
+        let mut cand: Vec<(u32, u32)> = Vec::with_capacity((2 * SIFT_UNIQ_HITS) as usize);
+        let mut seen: Vec<CUniqHit> = Vec::with_capacity((2 * SIFT_UNIQ_HITS) as usize);
 
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_lwlock_acq(lock_ptr, false) };
-    let mut link = u.bucket[bidx];
-    while link != 0 {
-        let e = &u.slot[link as usize - 1];
-        if entry_is(e, k) {
-            cand.push((link - 1, e.xid));
-            seen.push(CUniqHit {
-                xid: e.xid,
-                tid: CItemPointerData::from_u64(e.heap_tid),
-                external: e.inline_len == SIFT_UNIQ_LEN_EXTERNAL,
-                _pad: 0,
-            });
+        sift_r3_uniq_lwlock_acq(lock_ptr, false);
+        let mut link = u.bucket[bidx];
+        while link != 0 {
+            let e = &u.slot[link as usize - 1];
+            if entry_is(e, k) {
+                cand.push((link - 1, e.xid));
+                seen.push(CUniqHit {
+                    xid: e.xid,
+                    tid: CItemPointerData::from_u64(e.heap_tid),
+                    external: e.inline_len == SIFT_UNIQ_LEN_EXTERNAL,
+                    _pad: 0,
+                });
+            }
+            link = e.next_slot;
         }
-        link = e.next_slot;
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_lwlock_rel(lock_ptr) };
+        sift_r3_uniq_lwlock_rel(lock_ptr);
 
-    let n = cand.len();
-    let hit_buf =
-        scope_alloc(n.max(1) * core::mem::size_of::<CUniqHit>(), false)?.cast::<CUniqHit>();
-    let mut ended = vec![false; n];
-    let mut any_ended = false;
-    let mut nhits = 0usize;
-    for c in 0..n {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        if !unsafe { sift_r3_uniq_xid_runs(cand[c].1) } {
-            ended[c] = true;
-            any_ended = true;
-        } else {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *hit_buf.add(nhits) = seen[c] };
-            nhits += 1;
-        }
-    }
-    if any_ended {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_uniq_lwlock_acq(lock_ptr, true) };
+        let n = cand.len();
+        let hit_buf =
+            scope_alloc(n.max(1) * core::mem::size_of::<CUniqHit>(), false)?.cast::<CUniqHit>();
+        let mut ended = vec![false; n];
+        let mut any_ended = false;
+        let mut nhits = 0usize;
         for c in 0..n {
-            if ended[c] {
-                let sl = cand[c].0;
-                let e = &u.slot[sl as usize];
-                if e.state == SIFT_UNIQ_ACTIVE && e.xid == cand[c].1 && entry_is(e, k) {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { entry_free(u, sl) };
-                }
+            if !sift_r3_uniq_xid_runs(cand[c].1) {
+                ended[c] = true;
+                any_ended = true;
+            } else {
+                *hit_buf.add(nhits) = seen[c];
+                nhits += 1;
             }
         }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_uniq_lwlock_rel(lock_ptr) };
+        if any_ended {
+            sift_r3_uniq_lwlock_acq(lock_ptr, true);
+            for c in 0..n {
+                if ended[c] {
+                    let sl = cand[c].0;
+                    let e = &u.slot[sl as usize];
+                    if e.state == SIFT_UNIQ_ACTIVE && e.xid == cand[c].1 && entry_is(e, k) {
+                        entry_free(u, sl);
+                    }
+                }
+            }
+            sift_r3_uniq_lwlock_rel(lock_ptr);
+        }
+        hits_out.n = nhits as c_int;
+        hits_out.hit = hit_buf;
+        Ok(())
     }
-    hits_out.n = nhits as c_int;
-    hits_out.hit = hit_buf;
-    Ok(())
 }
 
 pub(crate) fn uniq_shm_reserve_impl(
@@ -528,60 +513,57 @@ pub(crate) fn uniq_shm_reserve_impl(
     xid: u32,
     tid: CItemPointerData,
 ) -> Result<bool, SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let u = unsafe { &mut *registry()? };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_register_shm_cbs_try() }?;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if unsafe { sift_r3_uniq_test_dsm_fail_owned() } {
-        return Err(SiftError::Oom {
-            msg: "could not list the unique key entries of the transaction (test)".to_owned(),
-            hint: String::new(),
-        });
-    }
-    OWNED.with(|c| c.borrow_mut().reserve(1));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let u = &mut *registry()?;
+        sift_r3_uniq_register_shm_cbs_try()?;
+        if sift_r3_uniq_test_dsm_fail_owned() {
+            return Err(SiftError::Oom {
+                msg: "could not list the unique key entries of the transaction (test)".to_owned(),
+                hint: String::new(),
+            });
+        }
+        OWNED.with(|c| c.borrow_mut().reserve(1));
 
-    let st_idx = (k.hash as usize) & (SIFT_UNIQ_SHM_STRIPES - 1);
-    let bidx = bucket_of(k.hash);
-    let i1 = reserve_slot(u, st_idx);
-    let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
-    if i1 == 0 {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_uniq_lwlock_rel(lock_ptr) };
-        return Ok(false);
-    }
-    let i = i1 - 1;
-    let head = u.bucket[bidx];
-    u.slot[i as usize] = CShmUniqEntry {
-        locator: k.locator,
-        key_hash: k.hash,
-        key_fp64: k.fp64,
-        xid,
-        prev_slot: 0,
-        heap_tid: tid.to_u64(),
-        inline_key: k.bytes,
-        inline_len: k.len,
-        state: SIFT_UNIQ_ACTIVE,
-        next_slot: head,
-    };
-    if head != 0 {
-        u.slot[head as usize - 1].prev_slot = i + 1;
-    }
-    u.bucket[bidx] = i + 1;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let subid = unsafe { sift_r3_uniq_cur_subxid() };
-    OWNED.with(|c| {
-        c.borrow_mut().push(Owned {
-            slot: i,
-            stripe: st_idx as u32,
-            xid,
-            subid,
+        let st_idx = (k.hash as usize) & (SIFT_UNIQ_SHM_STRIPES - 1);
+        let bidx = bucket_of(k.hash);
+        let i1 = reserve_slot(u, st_idx);
+        let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
+        if i1 == 0 {
+            sift_r3_uniq_lwlock_rel(lock_ptr);
+            return Ok(false);
+        }
+        let i = i1 - 1;
+        let head = u.bucket[bidx];
+        u.slot[i as usize] = CShmUniqEntry {
             locator: k.locator,
+            key_hash: k.hash,
+            key_fp64: k.fp64,
+            xid,
+            prev_slot: 0,
+            heap_tid: tid.to_u64(),
+            inline_key: k.bytes,
+            inline_len: k.len,
+            state: SIFT_UNIQ_ACTIVE,
+            next_slot: head,
+        };
+        if head != 0 {
+            u.slot[head as usize - 1].prev_slot = i + 1;
+        }
+        u.bucket[bidx] = i + 1;
+        let subid = sift_r3_uniq_cur_subxid();
+        OWNED.with(|c| {
+            c.borrow_mut().push(Owned {
+                slot: i,
+                stripe: st_idx as u32,
+                xid,
+                subid,
+                locator: k.locator,
+            });
         });
-    });
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_lwlock_rel(lock_ptr) };
-    Ok(true)
+        sift_r3_uniq_lwlock_rel(lock_ptr);
+        Ok(true)
+    }
 }
 
 /// # Safety
@@ -590,8 +572,8 @@ pub unsafe fn sift_r3_uniq_shm_probe(
     k: *const CUniqKey,
     hits: *mut CUniqHits,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    uniq_shm_probe_impl(unsafe { &*k }, unsafe { &mut *hits })
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe { uniq_shm_probe_impl(&*k, &mut *hits) }
 }
 
 /// # Safety

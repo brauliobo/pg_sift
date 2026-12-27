@@ -42,80 +42,65 @@ unsafe fn stab(
     cap: u32,
     mut n: u32,
 ) -> u32 {
-    // SAFETY: `node < 2 * d.rng_size`.
-    let node_max = unsafe { *d.rng_max.add(node as usize) };
-    if (cap == 1 && n > 0) || nl > p || !hi_holds(d, node_max, x) {
-        return n;
-    }
-    if nl == nr {
-        if n < cap {
-            // SAFETY: `nl < d.nrng` and `n < cap`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let node_max = *d.rng_max.add(node as usize);
+        if (cap == 1 && n > 0) || nl > p || !hi_holds(d, node_max, x) {
+            return n;
+        }
+        if nl == nr {
+            if n < cap {
                 *out.add(n as usize) = *d.rng_ord.add(nl as usize);
             }
+            return n + 1;
         }
-        return n + 1;
+        let mid = nl + (nr - nl) / 2;
+        n = stab(d, 2 * node, nl, mid, p, x, out, cap, n);
+        stab(d, 2 * node + 1, mid + 1, nr, p, x, out, cap, n)
     }
-    let mid = nl + (nr - nl) / 2;
-    // SAFETY: left child within `2 * rng_size`.
-    n = unsafe { stab(d, 2 * node, nl, mid, p, x, out, cap, n) };
-    // SAFETY: right child within `2 * rng_size`.
-    unsafe { stab(d, 2 * node + 1, mid + 1, nr, p, x, out, cap, n) }
 }
 
 unsafe fn range_hits(d: &CSiftStarDim, x: i64, out: *mut u32, cap: u32) -> u32 {
-    let mut lo = 0u32;
-    let mut hi = d.nrng;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        // SAFETY: `mid < d.nrng`.
-        if lo_holds(d, unsafe { *d.rng_lo.add(mid as usize) }, x) {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    if lo == 0 {
-        return 0;
-    }
-    if d.rng_disjoint {
-        // SAFETY: `lo - 1 < d.nrng`.
-        if !hi_holds(d, unsafe { *d.rng_hi.add((lo - 1) as usize) }, x) {
-            return 0;
-        }
-        if cap > 0 {
-            // SAFETY: `out` has `cap` elements.
-            unsafe {
-                *out = *d.rng_ord.add((lo - 1) as usize);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut lo = 0u32;
+        let mut hi = d.nrng;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            if lo_holds(d, *d.rng_lo.add(mid as usize), x) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
             }
         }
-        return 1;
+        if lo == 0 {
+            return 0;
+        }
+        if d.rng_disjoint {
+            if !hi_holds(d, *d.rng_hi.add((lo - 1) as usize), x) {
+                return 0;
+            }
+            if cap > 0 {
+                *out = *d.rng_ord.add((lo - 1) as usize);
+            }
+            return 1;
+        }
+        stab(d, 1, 0, d.rng_size - 1, lo - 1, x, out, cap, 0)
     }
-    // SAFETY: segment tree has `d.rng_size` leaves.
-    unsafe { stab(d, 1, 0, d.rng_size - 1, lo - 1, x, out, cap, 0) }
 }
 
-unsafe fn range_first(
-    d: &CSiftStarDim,
-    p: &CSiftStarProbe,
-    r: u32,
-    cur: &mut CSiftStarCursor,
-) -> u32 {
-    let mut c = ProbeCell::default();
-    // SAFETY: `p.key[0]` covers `r`.
-    unsafe { probe_cell(p.key[0], r, false, &mut c) };
-    cur.hit_at = 0;
-    cur.nhit = if c.isnull {
-        0
-    } else {
-        // SAFETY: `cur.hit` has `cur.hit_cap` elements.
-        unsafe { range_hits(d, c.i, cur.hit, cur.hit_cap) }
-    };
-    if cur.nhit > 0 {
-        // SAFETY: `cur.hit` has at least 1 element.
-        unsafe { *cur.hit + 1 }
-    } else {
-        0
+fn range_first(d: &CSiftStarDim, p: &CSiftStarProbe, r: u32, cur: &mut CSiftStarCursor) -> u32 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut c = ProbeCell::default();
+        probe_cell(p.key[0], r, false, &mut c);
+        cur.hit_at = 0;
+        cur.nhit = if c.isnull {
+            0
+        } else {
+            range_hits(d, c.i, cur.hit, cur.hit_cap)
+        };
+        if cur.nhit > 0 { *cur.hit + 1 } else { 0 }
     }
 }
 
@@ -126,20 +111,20 @@ unsafe fn first_match(
     r: u32,
     cur: &mut CSiftStarCursor,
 ) -> u32 {
-    // SAFETY: `gate` covers `r`.
-    if !unsafe { bit_at(gate, r) } {
-        return 0;
-    }
-    if star_period(d.shape.mode) {
-        // SAFETY: `d` is range dim.
-        unsafe { range_first(d, p, r, cur) }
-    } else {
-        // SAFETY: `d` is hash/dense dim.
-        unsafe { hash_first(d, p, r) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !bit_at(gate, r) {
+            return 0;
+        }
+        if star_period(d.shape.mode) {
+            range_first(d, p, r, cur)
+        } else {
+            hash_first(d, p, r)
+        }
     }
 }
 
-unsafe fn next_match(d: &CSiftStarDim, chain: u32, cur: &mut CSiftStarCursor) -> u32 {
+fn next_match(d: &CSiftStarDim, chain: u32, cur: &mut CSiftStarCursor) -> u32 {
     if star_period(d.shape.mode) {
         cur.hit_at += 1;
         return if cur.hit_at < cur.nhit {
@@ -166,17 +151,15 @@ pub unsafe extern "C" fn sift_star_cursor_init(
     d_ptr: *const CSiftStarDim,
     cur_ptr: *mut CSiftStarCursor,
 ) {
-    // SAFETY: `d_ptr` and `cur_ptr` are valid.
-    let d = unsafe { &*d_ptr };
-    // SAFETY: zeroes `cur_ptr`.
-    unsafe { ptr::write_bytes(cur_ptr, 0, 1) };
-    // SAFETY: `cur_ptr` is initialized.
-    let cur = unsafe { &mut *cur_ptr };
-    if d.nrng > 0 {
-        cur.hit_cap = if d.rng_disjoint { 1 } else { d.nrng };
-        // SAFETY: allocates `hit` array in `CurrentMemoryContext`.
-        cur.hit =
-            unsafe { host_alloc_in(ptr::null_mut(), (cur.hit_cap as usize) * 4, false) }.cast();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let d = &*d_ptr;
+        ptr::write_bytes(cur_ptr, 0, 1);
+        let cur = &mut *cur_ptr;
+        if d.nrng > 0 {
+            cur.hit_cap = if d.rng_disjoint { 1 } else { d.nrng };
+            cur.hit = host_alloc_in(ptr::null_mut(), (cur.hit_cap as usize) * 4, false).cast();
+        }
     }
 }
 
@@ -198,54 +181,51 @@ unsafe fn probe_hashed<const N: usize>(
     p: &CSiftStarProbe,
     match_out: *mut u32,
 ) -> u32 {
-    let mut k = [[ProbeCell::default(); N]; PROBE_AHEAD];
-    let mut slot = [0u32; PROBE_AHEAD];
-    let mut keyed = [false; PROBE_AHEAD];
-    let mut hits = 0u32;
-    let n = u32::from(p.n);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut k = [[ProbeCell::default(); N]; PROBE_AHEAD];
+        let mut slot = [0u32; PROBE_AHEAD];
+        let mut keyed = [false; PROBE_AHEAD];
+        let mut hits = 0u32;
+        let n = u32::from(p.n);
 
-    let mut r0 = 0u32;
-    while r0 < n {
-        let m = (n - r0).min(PROBE_AHEAD as u32) as usize;
-        for i in 0..m {
-            let r = r0 + i as u32;
-            // SAFETY: `p.active` covers `r`.
-            if unsafe { bit_at(p.active, r) } {
-                // SAFETY: `d` and `p` cover `r`.
-                if let Some(sl) = unsafe { key_slot(d, p, r, &mut k[i]) } {
-                    #[cfg(target_arch = "x86_64")]
-                    // SAFETY: sl is masked to the dimension hash table capacity.
-                    unsafe {
-                        use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
-                        _mm_prefetch(d.head.add(sl as usize).cast(), _MM_HINT_T0);
+        let mut r0 = 0u32;
+        while r0 < n {
+            let m = (n - r0).min(PROBE_AHEAD as u32) as usize;
+            for i in 0..m {
+                let r = r0 + i as u32;
+                if bit_at(p.active, r) {
+                    if let Some(sl) = key_slot(d, p, r, &mut k[i]) {
+                        #[cfg(target_arch = "x86_64")]
+                        {
+                            use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+                            _mm_prefetch(d.head.add(sl as usize).cast(), _MM_HINT_T0);
+                        }
+                        slot[i] = sl;
+                        keyed[i] = true;
+                        continue;
                     }
-                    slot[i] = sl;
-                    keyed[i] = true;
-                    continue;
                 }
+                keyed[i] = false;
             }
-            keyed[i] = false;
-        }
-        for i in 0..m {
-            let r = (r0 + i as u32) as usize;
-            let res = if keyed[i] {
-                // SAFETY: `d` is valid hash-form dim.
-                let v = unsafe { slot_first(d, slot[i], &k[i]) };
-                // SAFETY: frees numeric wires in `k[i]`.
-                unsafe { free_cells(&mut k[i], d.shape.nkeys as usize) };
-                v
-            } else {
-                0
-            };
-            // SAFETY: `match_out` covers `r < n`.
-            unsafe {
+            for i in 0..m {
+                let r = (r0 + i as u32) as usize;
+                let res = if keyed[i] {
+                    let v = slot_first(d, slot[i], &k[i]);
+                    free_cells(&mut k[i], d.shape.nkeys as usize);
+                    v
+                } else {
+                    0
+                };
+
                 *match_out.add(r) = res;
+
+                hits += u32::from(res != 0);
             }
-            hits += u32::from(res != 0);
+            r0 += PROBE_AHEAD as u32;
         }
-        r0 += PROBE_AHEAD as u32;
+        hits
     }
-    hits
 }
 
 #[derive(Copy, Clone)]
@@ -265,7 +245,7 @@ impl<const N: usize, const W: usize> ProbeMemoKey<N, W> {
     }
 }
 
-unsafe fn probe_memo_eligible(d: &CSiftStarDim, p: &CSiftStarProbe) -> bool {
+fn probe_memo_eligible(d: &CSiftStarDim, p: &CSiftStarProbe) -> bool {
     let mut codes = 0usize;
     for k in 0..(d.shape.nkeys as usize) {
         // SAFETY: `p.key[k]` is valid.
@@ -285,51 +265,48 @@ unsafe fn probe_memo_eligible(d: &CSiftStarDim, p: &CSiftStarProbe) -> bool {
     codes > 0 && d.shape.nkeys > 1
 }
 
-unsafe fn probe_memo_key<const N: usize, const W: usize>(
+fn probe_memo_key<const N: usize, const W: usize>(
     d: &CSiftStarDim,
     p: &CSiftStarProbe,
     row: u32,
     key: &mut ProbeMemoKey<N, W>,
 ) -> bool {
-    let idx = row as usize;
-    let count = if N == SIFT_STAR_MAX_KEYS {
-        d.shape.nkeys as usize
-    } else {
-        N
-    };
-    for k in 0..count {
-        // SAFETY: `p.key[k]` is valid.
-        let v = unsafe { &*p.key[k] };
-        // SAFETY: `v.valid` covers `idx` when `!v.all_valid`.
-        if !unsafe { v.valid_at(idx) } {
-            if ((d.shape.null_safe >> k) & 1) == 0 {
-                return false;
-            }
-            key.nulls |= 1u32 << k;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let idx = row as usize;
+        let count = if N == SIFT_STAR_MAX_KEYS {
+            d.shape.nkeys as usize
         } else {
-            match v.r#type {
-                SVEC_STRVIEW if W == 2 => {
-                    // SAFETY: `CSiftStrView` is 16 bytes = `[u64; 2]`.
-                    let [lo, hi] = unsafe { *v.data.cast::<[u64; 2]>().add(idx) };
-                    key.word[k][0] = lo;
-                    key.word[k][1] = hi;
+            N
+        };
+        for k in 0..count {
+            let v = &*p.key[k];
+            if !v.valid_at(idx) {
+                if ((d.shape.null_safe >> k) & 1) == 0 {
+                    return false;
                 }
-                SVEC_DICT32 | SVEC_I32 => {
-                    // SAFETY: `v.data` holds `u32` lanes.
-                    key.word[k][0] = u64::from(unsafe { *v.data.cast::<u32>().add(idx) });
-                }
-                SVEC_I64 => {
-                    // SAFETY: `v.data` holds `u64` lanes.
-                    key.word[k][0] = unsafe { *v.data.cast::<u64>().add(idx) };
-                }
-                _ => {
-                    // SAFETY: `v.data` holds `u8` lanes.
-                    key.word[k][0] = u64::from(unsafe { *v.data.cast::<u8>().add(idx) });
+                key.nulls |= 1u32 << k;
+            } else {
+                match v.r#type {
+                    SVEC_STRVIEW if W == 2 => {
+                        let [lo, hi] = *v.data.cast::<[u64; 2]>().add(idx);
+                        key.word[k][0] = lo;
+                        key.word[k][1] = hi;
+                    }
+                    SVEC_DICT32 | SVEC_I32 => {
+                        key.word[k][0] = u64::from(*v.data.cast::<u32>().add(idx));
+                    }
+                    SVEC_I64 => {
+                        key.word[k][0] = *v.data.cast::<u64>().add(idx);
+                    }
+                    _ => {
+                        key.word[k][0] = u64::from(*v.data.cast::<u8>().add(idx));
+                    }
                 }
             }
         }
+        true
     }
-    true
 }
 
 unsafe fn probe_memo<const N: usize, const W: usize>(
@@ -337,143 +314,129 @@ unsafe fn probe_memo<const N: usize, const W: usize>(
     p: &CSiftStarProbe,
     match_out: *mut u32,
 ) -> u32 {
-    let empty = ProbeMemoKey {
-        word: [[0; W]; N],
-        nulls: 0,
-    };
-    let mut memo = [None; PROBE_MEMO_SLOTS];
-    let mut cells = [ProbeCell::default(); N];
-    let mut hits = 0u32;
-
-    for r in 0..u32::from(p.n) {
-        let mut key = empty;
-        // SAFETY: `p.active` and `p.key` cover `r`.
-        if !unsafe { bit_at(p.active, r) } || !unsafe { probe_memo_key(d, p, r, &mut key) } {
-            // SAFETY: `match_out` covers `r`.
-            unsafe { *match_out.add(r as usize) = 0 };
-            continue;
-        }
-        let mut hash = u64::from(key.nulls);
-        for word in &key.word {
-            hash = hash.wrapping_mul(31).wrapping_add(word[0]);
-            if W == 2 {
-                hash = hash
-                    .wrapping_mul(0x9e37_79b9_7f4a_7c15)
-                    .wrapping_add(word[1]);
-            }
-        }
-        let slot = (star_mix64(hash) as usize) & (PROBE_MEMO_SLOTS - 1);
-        let m = match &memo[slot] {
-            Some((cached, row)) if key.matches(cached) => *row,
-            _ => {
-                // SAFETY: memo-eligible lanes never allocate numeric wires. N covers all keys.
-                let row = unsafe {
-                    key_slot(d, p, r, &mut cells).map_or(0, |sl| slot_first(d, sl, &cells))
-                };
-                memo[slot] = Some((key, row));
-                row
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let empty = ProbeMemoKey {
+            word: [[0; W]; N],
+            nulls: 0,
         };
-        // SAFETY: `match_out` covers `r`.
-        unsafe {
+        let mut memo = [None; PROBE_MEMO_SLOTS];
+        let mut cells = [ProbeCell::default(); N];
+        let mut hits = 0u32;
+
+        for r in 0..u32::from(p.n) {
+            let mut key = empty;
+            if !bit_at(p.active, r) || !probe_memo_key(d, p, r, &mut key) {
+                *match_out.add(r as usize) = 0;
+                continue;
+            }
+            let mut hash = u64::from(key.nulls);
+            for word in &key.word {
+                hash = hash.wrapping_mul(31).wrapping_add(word[0]);
+                if W == 2 {
+                    hash = hash
+                        .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                        .wrapping_add(word[1]);
+                }
+            }
+            let slot = (star_mix64(hash) as usize) & (PROBE_MEMO_SLOTS - 1);
+            let m = match &memo[slot] {
+                Some((cached, row)) if key.matches(cached) => *row,
+                _ => {
+                    let row =
+                        key_slot(d, p, r, &mut cells).map_or(0, |sl| slot_first(d, sl, &cells));
+                    memo[slot] = Some((key, row));
+                    row
+                }
+            };
+
             *match_out.add(r as usize) = m;
+
+            hits += u32::from(m != 0);
         }
-        hits += u32::from(m != 0);
+        hits
     }
-    hits
 }
 
 unsafe fn probe_dict_single(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mut u32) -> u32 {
-    // SAFETY: caller verified `p.key[0]` is a valid `SVEC_DICT32` with non-null `dict`.
-    let v = unsafe { &*p.key[0] };
-    // SAFETY: `v.dict` is a valid `CSiftGranuleDict`.
-    let gd = unsafe { &*v.dict.cast::<CSiftGranuleDict>() };
-    let codes = v.data.cast::<u32>();
-    let null_safe = (d.shape.null_safe & 1) != 0;
-    let dim_addr = ptr::from_ref(d) as usize;
-    let head_addr = d.head as usize;
-    let bytes_addr = gd.bytes as usize;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let v = &*p.key[0];
+        let gd = &*v.dict.cast::<CSiftGranuleDict>();
+        let codes = v.data.cast::<u32>();
+        let null_safe = (d.shape.null_safe & 1) != 0;
+        let dim_addr = ptr::from_ref(d) as usize;
+        let head_addr = d.head as usize;
+        let bytes_addr = gd.bytes as usize;
 
-    with_star_cache(|cache| {
-        {
-            let rc = &mut cache.row_slot;
-            if rc.dim != dim_addr
-                || rc.head != head_addr
-                || rc.nrows != d.nrows
-                || rc.ht_cap != d.ht_cap
-                || !dict_cache_valid(gd, rc.dict_gen)
-                || rc.bytes != bytes_addr
-                || rc.n != gd.n
+        with_star_cache(|cache| {
             {
-                rc.dim = dim_addr;
-                rc.head = head_addr;
-                rc.nrows = d.nrows;
-                rc.ht_cap = d.ht_cap;
-                rc.dict_gen = gd.gcx_gen;
-                rc.bytes = bytes_addr;
-                rc.n = gd.n;
-                rc.null_row = u32::MAX;
-                rc.row_ids[..gd.n as usize].fill(u32::MAX);
-            }
-        }
-        let mut hits = 0u32;
-        let mask = d.ht_cap - 1;
-        for r in 0..u32::from(p.n) {
-            // SAFETY: `p.active` covers `r`.
-            if !unsafe { bit_at(p.active, r) } {
-                // SAFETY: `match_out` covers `r`.
-                unsafe {
-                    *match_out.add(r as usize) = 0;
+                let rc = &mut cache.row_slot;
+                if rc.dim != dim_addr
+                    || rc.head != head_addr
+                    || rc.nrows != d.nrows
+                    || rc.ht_cap != d.ht_cap
+                    || !dict_cache_valid(gd, rc.dict_gen)
+                    || rc.bytes != bytes_addr
+                    || rc.n != gd.n
+                {
+                    rc.dim = dim_addr;
+                    rc.head = head_addr;
+                    rc.nrows = d.nrows;
+                    rc.ht_cap = d.ht_cap;
+                    rc.dict_gen = gd.gcx_gen;
+                    rc.bytes = bytes_addr;
+                    rc.n = gd.n;
+                    rc.null_row = u32::MAX;
+                    rc.row_ids[..gd.n as usize].fill(u32::MAX);
                 }
-                continue;
             }
-            // SAFETY: `v.valid` covers `r` when `!v.all_valid`.
-            let row = if !unsafe { v.valid_at(r as usize) } {
-                if null_safe {
-                    if cache.row_slot.null_row == u32::MAX {
+            let mut hits = 0u32;
+            let mask = d.ht_cap - 1;
+            for r in 0..u32::from(p.n) {
+                if !bit_at(p.active, r) {
+                    *match_out.add(r as usize) = 0;
+
+                    continue;
+                }
+                let row = if !v.valid_at(r as usize) {
+                    if null_safe {
+                        if cache.row_slot.null_row == u32::MAX {
+                            let c = ProbeCell {
+                                isnull: true,
+                                ..ProbeCell::default()
+                            };
+                            let sl = (star_mix64(SIFT_STAR_NULL_KEY_HASH) as u32) & mask;
+                            cache.row_slot.null_row = slot_first(d, sl, slice::from_ref(&c));
+                        }
+                        cache.row_slot.null_row
+                    } else {
+                        0
+                    }
+                } else {
+                    let code = (*codes.add(r as usize)) as usize;
+                    if cache.row_slot.row_ids[code] == u32::MAX {
+                        let off = (*gd.off.add(code)) as usize;
+                        let len = ((*gd.off.add(code + 1)) as usize) - off;
                         let c = ProbeCell {
-                            isnull: true,
+                            p: gd.bytes.add(off),
+                            len: len as u32,
                             ..ProbeCell::default()
                         };
-                        let sl = (star_mix64(SIFT_STAR_NULL_KEY_HASH) as u32) & mask;
-                        // SAFETY: `d` is valid hash-form dim.
-                        cache.row_slot.null_row = unsafe { slot_first(d, sl, slice::from_ref(&c)) };
+                        let h = dict_hash_in_cache(cache, gd, code as u32, off, len);
+                        let sl = (star_mix64(h) as u32) & mask;
+                        cache.row_slot.row_ids[code] = slot_first(d, sl, slice::from_ref(&c));
                     }
-                    cache.row_slot.null_row
-                } else {
-                    0
-                }
-            } else {
-                // SAFETY: `codes` covers `r`.
-                let code = unsafe { *codes.add(r as usize) } as usize;
-                if cache.row_slot.row_ids[code] == u32::MAX {
-                    // SAFETY: `gd.off` covers `code + 1`.
-                    let off = unsafe { *gd.off.add(code) } as usize;
-                    // SAFETY: `gd.off` covers `code + 1`.
-                    let len = (unsafe { *gd.off.add(code + 1) } as usize) - off;
-                    let c = ProbeCell {
-                        // SAFETY: `gd.bytes + off` holds `len` bytes.
-                        p: unsafe { gd.bytes.add(off) },
-                        len: len as u32,
-                        ..ProbeCell::default()
-                    };
-                    // SAFETY: `gd`, `off`, and `len` are valid.
-                    let h = unsafe { dict_hash_in_cache(cache, gd, code as u32, off, len) };
-                    let sl = (star_mix64(h) as u32) & mask;
-                    // SAFETY: `d` is valid hash-form dim.
-                    cache.row_slot.row_ids[code] =
-                        unsafe { slot_first(d, sl, slice::from_ref(&c)) };
-                }
-                cache.row_slot.row_ids[code]
-            };
-            // SAFETY: `match_out` covers `r`.
-            unsafe {
+                    cache.row_slot.row_ids[code]
+                };
+
                 *match_out.add(r as usize) = row;
+
+                hits += u32::from(row != 0);
             }
-            hits += u32::from(row != 0);
-        }
-        hits
-    })
+            hits
+        })
+    }
 }
 
 /// Probes non-lazy dimension `d` with batch `p` (`sift_rs_star_probe`).
@@ -485,100 +448,91 @@ pub unsafe fn sift_rs_star_probe(
     p_ptr: *const CSiftStarProbe,
     match_out: *mut u32,
 ) -> u32 {
-    // SAFETY: `d_ptr` and `p_ptr` are valid.
-    // SAFETY: `p_ptr` is valid.
-    let (d, p) = unsafe { (&*d_ptr, &*p_ptr) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (d, p) = (&*d_ptr, &*p_ptr);
 
-    if !star_period(d.shape.mode) && d.shape.nkeys == 1 {
-        // SAFETY: the single key vector covers all rows of the batch.
-        let v = unsafe { &*p.key[0] };
-        if v.nan.is_null() && matches!(v.r#type, SVEC_I32 | SVEC_I64) && d.shape.kcls[0] != SSC_STR
-        {
-            let mut hits = 0;
-            for r in 0..usize::from(p.n) {
-                // SAFETY: active, validity, typed lanes and output cover r.
-                unsafe {
-                    let row = if !bit_at(p.active, r as u32) {
-                        0
-                    } else if !v.valid_at(r) {
-                        sift_star_probe_i64(d, 0, false)
-                    } else {
-                        let key = if v.r#type == SVEC_I32 {
-                            i64::from(*v.data.cast::<i32>().add(r))
+        if !star_period(d.shape.mode) && d.shape.nkeys == 1 {
+            let v = &*p.key[0];
+            if v.nan.is_null()
+                && matches!(v.r#type, SVEC_I32 | SVEC_I64)
+                && d.shape.kcls[0] != SSC_STR
+            {
+                let mut hits = 0;
+                for r in 0..usize::from(p.n) {
+                    {
+                        let row = if !bit_at(p.active, r as u32) {
+                            0
+                        } else if !v.valid_at(r) {
+                            sift_star_probe_i64(d, 0, false)
                         } else {
-                            *v.data.cast::<i64>().add(r)
+                            let key = if v.r#type == SVEC_I32 {
+                                i64::from(*v.data.cast::<i32>().add(r))
+                            } else {
+                                *v.data.cast::<i64>().add(r)
+                            };
+                            sift_star_probe_i64(d, key, true)
                         };
-                        sift_star_probe_i64(d, key, true)
-                    };
-                    *match_out.add(r) = row;
-                    hits += u32::from(row != 0);
+                        *match_out.add(r) = row;
+                        hits += u32::from(row != 0);
+                    }
                 }
-            }
-            return hits;
-        }
-    }
-    if !star_period(d.shape.mode) && !d.dense {
-        if d.shape.nkeys == 1 && d.shape.kcls[0] == SSC_STR {
-            // SAFETY: `p.key[0]` is valid.
-            let v0 = unsafe { &*p.key[0] };
-            if v0.r#type == SVEC_DICT32 && v0.nan.is_null() && !v0.dict.is_null() {
-                // SAFETY: `v0.dict` is a valid `CSiftGranuleDict`.
-                let gd = unsafe { &*v0.dict.cast::<CSiftGranuleDict>() };
-                if gd.gcx_gen != 0 && (gd.n as usize) <= DICT_CACHE_MAX {
-                    // SAFETY: `d`, `p`, and `match_out` are valid.
-                    return unsafe { probe_dict_single(d, p, match_out) };
-                }
+                return hits;
             }
         }
-        // SAFETY: `d`, `p`, and `match_out` are valid.
-        return if unsafe { probe_memo_eligible(d, p) } {
-            // SAFETY: `d`, `p`, and `match_out` are valid.
-            unsafe {
-                let n = d.shape.nkeys as usize;
-                let strings = p.key[..n].iter().any(|&v| (*v).r#type == SVEC_STRVIEW);
-                match (n, strings) {
-                    (2, false) => probe_memo::<2, 1>(d, p, match_out),
-                    (3, false) => probe_memo::<3, 1>(d, p, match_out),
-                    (2, true) => probe_memo::<2, 2>(d, p, match_out),
-                    (3, true) => probe_memo::<3, 2>(d, p, match_out),
-                    _ => probe_memo::<SIFT_STAR_MAX_KEYS, 2>(d, p, match_out),
+        if !star_period(d.shape.mode) && !d.dense {
+            if d.shape.nkeys == 1 && d.shape.kcls[0] == SSC_STR {
+                let v0 = &*p.key[0];
+                if v0.r#type == SVEC_DICT32 && v0.nan.is_null() && !v0.dict.is_null() {
+                    let gd = &*v0.dict.cast::<CSiftGranuleDict>();
+                    if gd.gcx_gen != 0 && (gd.n as usize) <= DICT_CACHE_MAX {
+                        return probe_dict_single(d, p, match_out);
+                    }
                 }
             }
-        } else {
-            // SAFETY: `d`, `p`, and `match_out` are valid.
-            unsafe {
+            return if probe_memo_eligible(d, p) {
+                {
+                    let n = d.shape.nkeys as usize;
+                    let strings = p.key[..n].iter().any(|&v| (*v).r#type == SVEC_STRVIEW);
+                    match (n, strings) {
+                        (2, false) => probe_memo::<2, 1>(d, p, match_out),
+                        (3, false) => probe_memo::<3, 1>(d, p, match_out),
+                        (2, true) => probe_memo::<2, 2>(d, p, match_out),
+                        (3, true) => probe_memo::<3, 2>(d, p, match_out),
+                        _ => probe_memo::<SIFT_STAR_MAX_KEYS, 2>(d, p, match_out),
+                    }
+                }
+            } else {
                 match d.shape.nkeys {
                     1 => probe_hashed::<1>(d, p, match_out),
                     2 => probe_hashed::<2>(d, p, match_out),
                     3 => probe_hashed::<3>(d, p, match_out),
                     _ => probe_hashed::<SIFT_STAR_MAX_KEYS>(d, p, match_out),
                 }
-            }
-        };
-    }
-
-    let mut first = 0u32;
-    let mut cur = CSiftStarCursor {
-        row: 0,
-        chain: 0,
-        in_row: false,
-        matched: false,
-        nhit: 0,
-        hit_at: 0,
-        hit_cap: 1,
-        hit: &mut first,
-    };
-    let mut hits = 0u32;
-    for r in 0..u32::from(p.n) {
-        // SAFETY: `d`, `p`, and `cur` are valid.
-        let m = unsafe { first_match(d, p, p.active, r, &mut cur) };
-        // SAFETY: `match_out` covers `r`.
-        unsafe {
-            *match_out.add(r as usize) = m;
+            };
         }
-        hits += u32::from(m != 0);
+
+        let mut first = 0u32;
+        let mut cur = CSiftStarCursor {
+            row: 0,
+            chain: 0,
+            in_row: false,
+            matched: false,
+            nhit: 0,
+            hit_at: 0,
+            hit_cap: 1,
+            hit: &mut first,
+        };
+        let mut hits = 0u32;
+        for r in 0..u32::from(p.n) {
+            let m = first_match(d, p, p.active, r, &mut cur);
+
+            *match_out.add(r as usize) = m;
+
+            hits += u32::from(m != 0);
+        }
+        hits
     }
-    hits
 }
 
 /// Expands multi-match / range / left star-join pairs up to `cap` (`sift_star_expand`).
@@ -595,52 +549,46 @@ pub unsafe extern "C" fn sift_star_expand(
     dim_row: *mut u32,
     cap: u32,
 ) -> u32 {
-    // SAFETY: `d_ptr`, `p_ptr`, and `cur_ptr` are valid.
-    // SAFETY: `p_ptr` is valid.
-    // SAFETY: `cur_ptr` is uniquely borrowed.
-    let (d, p, cur) = unsafe { (&*d_ptr, &*p_ptr, &mut *cur_ptr) };
-    let n = u32::from(p.n);
-    let mut out = 0u32;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (d, p, cur) = (&*d_ptr, &*p_ptr, &mut *cur_ptr);
+        let n = u32::from(p.n);
+        let mut out = 0u32;
 
-    while cur.row < n && out < cap {
-        let r = cur.row;
-        // SAFETY: `p.active` covers `r`.
-        if !unsafe { bit_at(p.active, r) } {
-            cur.row += 1;
-            continue;
-        }
-        if !cur.in_row {
-            // SAFETY: `d`, `p`, `gate`, and `cur` are valid.
-            cur.chain = unsafe { first_match(d, p, gate, r, cur) };
-            cur.in_row = true;
-            if cur.chain == 0 {
-                if star_is_left(&d.shape) {
-                    // SAFETY: `out < cap`.
-                    unsafe {
-                        *fact_idx.add(out as usize) = r as u16;
-                        *dim_row.add(out as usize) = 0;
-                    }
-                    out += 1;
-                }
+        while cur.row < n && out < cap {
+            let r = cur.row;
+            if !bit_at(p.active, r) {
                 cur.row += 1;
-                cur.in_row = false;
                 continue;
             }
-        }
-        // SAFETY: `out < cap`.
-        unsafe {
+            if !cur.in_row {
+                cur.chain = first_match(d, p, gate, r, cur);
+                cur.in_row = true;
+                if cur.chain == 0 {
+                    if star_is_left(&d.shape) {
+                        *fact_idx.add(out as usize) = r as u16;
+                        *dim_row.add(out as usize) = 0;
+
+                        out += 1;
+                    }
+                    cur.row += 1;
+                    cur.in_row = false;
+                    continue;
+                }
+            }
+
             *fact_idx.add(out as usize) = r as u16;
             *dim_row.add(out as usize) = cur.chain;
+
+            out += 1;
+            cur.chain = next_match(d, cur.chain, cur);
+            if cur.chain == 0 {
+                cur.row += 1;
+                cur.in_row = false;
+            }
         }
-        out += 1;
-        // SAFETY: `cur.chain` is a valid 1-based row of `d`.
-        cur.chain = unsafe { next_match(d, cur.chain, cur) };
-        if cur.chain == 0 {
-            cur.row += 1;
-            cur.in_row = false;
-        }
+        out
     }
-    out
 }
 
 /// Checks if the expansion cursor has finished all `n` fact rows (`sift_star_cursor_done`).

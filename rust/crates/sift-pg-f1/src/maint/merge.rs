@@ -17,38 +17,37 @@ pub(crate) unsafe fn sift_rs_col_view_overlays(
     n: c_int,
     over: *mut bool,
 ) {
-    let n = n.max(0) as usize;
-    if n == 0 {
-        return;
-    }
-    // SAFETY: each pointer holds `n` entries (caller contract).
-    let (imm, units, spans, over) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = n.max(0) as usize;
+        if n == 0 {
+            return;
+        }
+        let (imm, units, spans, over) = (
             core::slice::from_raw_parts(imm, n),
             core::slice::from_raw_parts(units, n),
             core::slice::from_raw_parts(spans, n),
             core::slice::from_raw_parts_mut(over, n),
-        )
-    };
-    let docs: Vec<u64> = imm.iter().map(|e| e.ndocs).collect();
-    let generation: Vec<u64> = imm.iter().map(|e| e.seg_gen).collect();
-    let by_tid: Vec<bool> = spans.iter().map(|s| s.by_tid).collect();
-    let spans: Vec<Vec<(u32, u32)>> = spans
-        .iter()
-        .map(|s| {
-            // SAFETY: `s.r` holds `s.n` spans.
-            let r = unsafe { crate::guard::opt_slice(s.r, s.n as usize) };
-            r.iter().map(|s| (s.lo, s.hi)).collect()
-        })
-        .collect();
-    let segs = ViewSegs {
-        docs: &docs,
-        generation: &generation,
-        units,
-        spans: &spans,
-        by_tid: &by_tid,
-    };
-    mark_overlays(&segs, over);
+        );
+        let docs: Vec<u64> = imm.iter().map(|e| e.ndocs).collect();
+        let generation: Vec<u64> = imm.iter().map(|e| e.seg_gen).collect();
+        let by_tid: Vec<bool> = spans.iter().map(|s| s.by_tid).collect();
+        let spans: Vec<Vec<(u32, u32)>> = spans
+            .iter()
+            .map(|s| {
+                let r = crate::guard::opt_slice(s.r, s.n as usize);
+                r.iter().map(|s| (s.lo, s.hi)).collect()
+            })
+            .collect();
+        let segs = ViewSegs {
+            docs: &docs,
+            generation: &generation,
+            units,
+            spans: &spans,
+            by_tid: &by_tid,
+        };
+        mark_overlays(&segs, over);
+    }
 }
 
 /// # Safety
@@ -75,23 +74,22 @@ pub(crate) unsafe fn sift_rs_col_view_key_overlap(
     over: *mut bool,
     key_over: *mut bool,
 ) -> c_int {
-    let n = n.max(0) as usize;
-    if n == 0 {
-        return 0;
-    }
-    // SAFETY: each pointer holds `n` entries (caller contract).
-    let (keys, over, key_over) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = n.max(0) as usize;
+        if n == 0 {
+            return 0;
+        }
+        let (keys, over, key_over) = (
             key_ranges(lo, hi, n),
             core::slice::from_raw_parts_mut(over, n),
             core::slice::from_raw_parts_mut(key_over, n),
-        )
-    };
-    let partition: Vec<bool> = (0..n)
-        // SAFETY: `imm` holds `n` entries.
-        .map(|i| unsafe { sift_rs_maint_is_partition(imm.add(i)) })
-        .collect();
-    mark_key_overlap(&keys, &partition, after_build, over, key_over) as c_int
+        );
+        let partition: Vec<bool> = (0..n)
+            .map(|i| sift_rs_maint_is_partition(imm.add(i)))
+            .collect();
+        mark_key_overlap(&keys, &partition, after_build, over, key_over) as c_int
+    }
 }
 
 /// # Safety

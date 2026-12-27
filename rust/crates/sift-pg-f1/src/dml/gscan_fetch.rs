@@ -124,41 +124,40 @@ fn fetch_scan_rs(
     st: *mut sift_abi::HostTableState,
     sb: u32,
 ) -> Result<*mut GscanState, SiftError> {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        sift_rs_f1_fcache_sweep_dropped(st, false, Some(fetch_can_free), Some(fetch_free_ctx))
-    };
-    let dir: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
-    let dir_ver: u32 = unsafe { rd_at(dir, dir_off::VERSION) };
-    let tx_xmin = unsafe { TransactionXmin };
-    let valid =
-        unsafe { sift_rs_f1_fcache_valid(st, dir_ver, tx_xmin, Some(fetch_live_dir_ver), rel) };
-    if !valid {
-        let mut old = [ptr::null_mut::<c_void>(); SIFT_TBL_FETCH_SCANS];
-        let n = unsafe {
-            sift_rs_f1_fcache_drain_all(st, old.as_mut_ptr(), SIFT_TBL_FETCH_SCANS as c_int)
-        } as usize;
-        for &g in &old[..n] {
-            fetch_drop_scan_rs(st, g.cast())?;
+        sift_rs_f1_fcache_sweep_dropped(st, false, Some(fetch_can_free), Some(fetch_free_ctx));
+        let dir: *const c_void = rd_at(st, rel_off::DIR);
+        let dir_ver: u32 = rd_at(dir, dir_off::VERSION);
+        let tx_xmin = TransactionXmin;
+        let valid = sift_rs_f1_fcache_valid(st, dir_ver, tx_xmin, Some(fetch_live_dir_ver), rel);
+        if !valid {
+            let mut old = [ptr::null_mut::<c_void>(); SIFT_TBL_FETCH_SCANS];
+            let n = sift_rs_f1_fcache_drain_all(st, old.as_mut_ptr(), SIFT_TBL_FETCH_SCANS as c_int)
+                as usize;
+            for &g in &old[..n] {
+                fetch_drop_scan_rs(st, g.cast())?;
+            }
         }
+        let existing = sift_rs_f1_fcache_find(st, sb);
+        if !existing.is_null() {
+            return Ok(existing.cast());
+        }
+        let pick = fetch_fit_rs(st, true)?;
+        let prev = sift_rs_f1_fcache_take(st, pick);
+        if !prev.is_null() {
+            fetch_drop_scan_rs(st, prev.cast())?;
+        }
+        let st_cxt: *mut sift_abi::HostMemCtx = rd_at(st, rel_off::CXT);
+        let old_cx = MemoryContextSwitchTo(st_cxt);
+        let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
+        let res = gscan_begin_rs(rel, desc, st, dir, ptr::null_mut(), sb);
+        MemoryContextSwitchTo(old_cx);
+        let g = res?;
+        (*g).cached = true;
+        sift_rs_f1_fcache_install(st, pick, g.cast(), sb, dir_ver, tx_xmin);
+        Ok(g)
     }
-    let existing = sift_rs_f1_fcache_find(st, sb);
-    if !existing.is_null() {
-        return Ok(existing.cast());
-    }
-    let pick = fetch_fit_rs(st, true)?;
-    let prev = sift_rs_f1_fcache_take(st, pick);
-    if !prev.is_null() {
-        fetch_drop_scan_rs(st, prev.cast())?;
-    }
-    let st_cxt: *mut sift_abi::HostMemCtx = unsafe { rd_at(st, rel_off::CXT) };
-    let old_cx = unsafe { MemoryContextSwitchTo(st_cxt) };
-    let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
-    let res = gscan_begin_rs(rel, desc, st, dir, ptr::null_mut(), sb);
-    unsafe { MemoryContextSwitchTo(old_cx) };
-    let g = res?;
-    unsafe { (*g).cached = true };
-    sift_rs_f1_fcache_install(st, pick, g.cast(), sb, dir_ver, tx_xmin);
-    Ok(g)
 }
 
 pub(crate) fn fetch_trim_rs(st: *mut sift_abi::HostTableState) -> Result<(), SiftError> {

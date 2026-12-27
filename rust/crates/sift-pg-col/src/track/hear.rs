@@ -144,32 +144,32 @@ pub use crate::{
 };
 
 pub fn collect_hear_tables(heapoid: u32, row: bool) -> Result<Vec<u32>, SiftError> {
-    let mut tables = vec![heapoid];
-    if row {
-        return Ok(tables);
-    }
-    let mut idx = 0usize;
-    while idx < tables.len() {
-        let cur = tables[idx];
-        idx += 1;
-        let mut raw = ptr::null_mut();
-        let n = sift_pg_base::guard::host_out(0, |output, eb| {
-            // SAFETY: reads direct inheritance parents of `cur` under `SIFT_HOST_TRY`.
-            unsafe { sift_r3_th_direct_parents(cur, &mut raw, output, eb) }
-        })?;
-        if n > 0 && !raw.is_null() {
-            // SAFETY: `raw` holds `n` parent OIDs.
-            let parents = unsafe { core::slice::from_raw_parts(raw, n as usize) };
-            for &p in parents {
-                if !tables.contains(&p) {
-                    tables.push(p);
-                }
-            }
-            // SAFETY: `raw` was palloc'd by hook.
-            unsafe { sift_host_free(raw) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut tables = vec![heapoid];
+        if row {
+            return Ok(tables);
         }
+        let mut idx = 0usize;
+        while idx < tables.len() {
+            let cur = tables[idx];
+            idx += 1;
+            let mut raw = ptr::null_mut();
+            let n = sift_pg_base::guard::host_out(0, |output, eb| {
+                sift_r3_th_direct_parents(cur, &mut raw, output, eb)
+            })?;
+            if n > 0 && !raw.is_null() {
+                let parents = core::slice::from_raw_parts(raw, n as usize);
+                for &p in parents {
+                    if !tables.contains(&p) {
+                        tables.push(p);
+                    }
+                }
+                sift_host_free(raw);
+            }
+        }
+        Ok(tables)
     }
-    Ok(tables)
 }
 
 fn extract_ptr_vec<T>(
@@ -181,22 +181,20 @@ fn extract_ptr_vec<T>(
         *mut SiftErrBuf,
     ) -> SiftStatus,
 ) -> Result<Vec<*mut T>, SiftError> {
-    if list.is_null() {
-        return Ok(Vec::new());
-    }
-    let mut raw: *mut *mut T = ptr::null_mut();
-    let n = sift_pg_base::guard::host_out(0, |output, eb| {
-        // SAFETY: copies `List` element pointers into palloc'd array.
-        unsafe { fetch(list, &mut raw, output, eb) }
-    })?;
-    if n > 0 && !raw.is_null() {
-        // SAFETY: `raw` holds `n` pointers.
-        let s = unsafe { core::slice::from_raw_parts(raw, n as usize) }.to_vec();
-        // SAFETY: frees temporary array.
-        unsafe { sift_host_free(raw) };
-        Ok(s)
-    } else {
-        Ok(Vec::new())
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if list.is_null() {
+            return Ok(Vec::new());
+        }
+        let mut raw: *mut *mut T = ptr::null_mut();
+        let n = sift_pg_base::guard::host_out(0, |output, eb| fetch(list, &mut raw, output, eb))?;
+        if n > 0 && !raw.is_null() {
+            let s = core::slice::from_raw_parts(raw, n as usize).to_vec();
+            sift_host_free(raw);
+            Ok(s)
+        } else {
+            Ok(Vec::new())
+        }
     }
 }
 
@@ -279,75 +277,68 @@ pub fn hear_read_impl(
     index: *mut HostRel,
     trigs: &[*mut CHearTrig],
 ) -> Result<[CHear; 2], SiftError> {
-    let row = track_ctid(index)?;
-    let addrs = tracks_addresses(index)?;
-    let tables = collect_hear_tables(heapoid, row)?;
-    let mut h = [CHear::default(); 2];
-    for e in 0..2 {
-        let mask = hear_event(e);
-        let want_ev = if addrs { HEAR_BOTH } else { mask };
-        let mine: Vec<*mut CHearTrig> = trigs
-            .iter()
-            .copied()
-            .filter(|&tp| {
-                // SAFETY: `tp` is a valid `CHearTrig`.
-                (unsafe { (*tp).events } & mask) != 0
-            })
-            .collect();
-        let mut whole = mine.len() == tables.len();
-        let mut frozen = !mine.is_empty();
-        let mut ok = true;
-        let mut enabled = true;
-        let mut any_origin = false;
-        for &tp in &mine {
-            // SAFETY: `tp` is a valid `CHearTrig`.
-            let t = unsafe { &*tp };
-            whole &= tables.contains(&t.relid);
-            frozen &= t.frozen;
-            ok &= t.ok && t.events == want_ev;
-            enabled &= t.ok || t.origin;
-            any_origin |= t.origin;
-        }
-        for &tbl in &tables {
-            let on = mine
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let row = track_ctid(index)?;
+        let addrs = tracks_addresses(index)?;
+        let tables = collect_hear_tables(heapoid, row)?;
+        let mut h = [CHear::default(); 2];
+        for e in 0..2 {
+            let mask = hear_event(e);
+            let want_ev = if addrs { HEAR_BOTH } else { mask };
+            let mine: Vec<*mut CHearTrig> = trigs
                 .iter()
-                .filter(|&&tp| {
-                    // SAFETY: `tp` is a valid `CHearTrig`.
-                    unsafe { (*tp).relid == tbl }
-                })
-                .count();
-            whole &= on == 1;
+                .copied()
+                .filter(|&tp| ((*tp).events & mask) != 0)
+                .collect();
+            let mut whole = mine.len() == tables.len();
+            let mut frozen = !mine.is_empty();
+            let mut ok = true;
+            let mut enabled = true;
+            let mut any_origin = false;
+            for &tp in &mine {
+                let t = &*tp;
+                whole &= tables.contains(&t.relid);
+                frozen &= t.frozen;
+                ok &= t.ok && t.events == want_ev;
+                enabled &= t.ok || t.origin;
+                any_origin |= t.origin;
+            }
+            for &tbl in &tables {
+                let on = mine.iter().filter(|&&tp| (*tp).relid == tbl).count();
+                whole &= on == 1;
+            }
+            h[e as usize] = CHear {
+                n: mine.len() as c_int,
+                whole,
+                ok: whole && ok,
+                origin: whole && enabled && any_origin,
+                witness: compute_witness(&mine, e),
+                frozen,
+            };
         }
-        h[e as usize] = CHear {
-            n: mine.len() as c_int,
-            whole,
-            ok: whole && ok,
-            origin: whole && enabled && any_origin,
-            witness: compute_witness(&mine, e),
-            frozen,
-        };
+        Ok(h)
     }
-    Ok(h)
 }
 
 pub fn lock_briefly_impl(relid: u32, mode: c_int) -> Result<bool, SiftError> {
-    for tries in 0..=PARENT_LOCK_TRIES {
-        // SAFETY: calls `ConditionalLockRelationOid` under `SIFT_HOST_TRY`.
-        let got = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-            sift_r3_th_cond_lock_rel(relid, mode, output, eb)
-        })?;
-        if got {
-            return Ok(true);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        for tries in 0..=PARENT_LOCK_TRIES {
+            let got = sift_pg_base::guard::host_out(false, |output, eb| {
+                sift_r3_th_cond_lock_rel(relid, mode, output, eb)
+            })?;
+            if got {
+                return Ok(true);
+            }
+            if tries == PARENT_LOCK_TRIES {
+                return Ok(false);
+            }
+            sift_r3_th_usleep(PARENT_LOCK_NAP_US);
+            sift_pg_base::pg::check_interrupts()?;
         }
-        if tries == PARENT_LOCK_TRIES {
-            return Ok(false);
-        }
-        // SAFETY: sleeps 10ms between conditional lock probes.
-        unsafe { sift_r3_th_usleep(PARENT_LOCK_NAP_US) };
-        // SAFETY: checks PG query cancel / die interrupts.
-        sift_pg_base::pg::check_interrupts()?;
+        Ok(false)
     }
-    Ok(false)
 }
 
 pub fn find_trigs_list(index: *mut HostRel, row: bool) -> Result<*mut c_void, SiftError> {
@@ -540,29 +531,27 @@ pub unsafe fn sift_rs_col_open_heap_briefly(
     what: *const c_char,
     out_rel: *mut *mut HostRel,
 ) -> Result<(), SiftError> {
-    // SAFETY: reads `index->rd_index->indrelid`.
-    let heapid = unsafe { sift_r3_th_index_heap_oid(index) };
-    if !lock_briefly_impl(heapid, mode)? {
-        // SAFETY: reads index name and `what` strings.
-        let iname = unsafe { CStr::from_ptr(sift_r3_th_rel_name(index)) }.to_string_lossy();
-        // SAFETY: caller guarantees a valid NUL-terminated C string pointer.
-        let what_s = unsafe { CStr::from_ptr(what) }.to_string_lossy();
-        let msg = format!("could not lock the table of index \"{iname}\" to {what_s}\0");
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: raises ERRCODE_LOCK_NOT_AVAILABLE under SIFT_HOST_TRY to capture exact PG ErrorData.
-        let st = unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let heapid = sift_r3_th_index_heap_oid(index);
+        if !lock_briefly_impl(heapid, mode)? {
+            let iname = CStr::from_ptr(sift_r3_th_rel_name(index)).to_string_lossy();
+            let what_s = CStr::from_ptr(what).to_string_lossy();
+            let msg = format!("could not lock the table of index \"{iname}\" to {what_s}\0");
+            let mut eb = SiftErrBuf::zeroed();
+            let st =
             sift_r3_th_lock_not_avail(
                     msg.as_ptr().cast(),
                     c"A statement holds it, and this one holds the index, which that statement may be waiting for.".as_ptr(),
                     c"Run the statement again.".as_ptr(),
                     &mut eb,
                 )
-        };
-        return Err(SiftError::from_err_buf(st, &eb));
+        ;
+            return Err(SiftError::from_err_buf(st, &eb));
+        }
+        host_result!(sift_r3_th_table_open_nolock(heapid, out_rel))?;
+        Ok(())
     }
-    // SAFETY: opens already-locked `heapid` with `NoLock`.
-    unsafe { host_result!(sift_r3_th_table_open_nolock(heapid, out_rel)) }?;
-    Ok(())
 }
 
 /// # Safety

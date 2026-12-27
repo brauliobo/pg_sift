@@ -315,9 +315,7 @@ pub unsafe fn sift_merge_build_gran_runs(
                 dst.rec = *pl.rec_ptr.cast::<SiftDerivedRecord>();
             }
         }
-        if !folded_flags.is_null() {
-            sift_host_free(folded_flags);
-        }
+        sift_pg_base::guard::free_opt(folded_flags);
         sift_host_free(planned);
         if nruns >= 0 {
             *any_rewrite_out = any_rw;
@@ -440,9 +438,7 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
                 || r.link.src_dv_gen != 0
                 || r.link.src_ndead != 0
             {
-                if !carried.is_null() {
-                    sift_host_free(carried);
-                }
+                sift_pg_base::guard::free_opt(carried);
                 return false;
             }
             if (r.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
@@ -462,9 +458,7 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
                         &mut ncodes,
                     );
                     if unmapped || !cm.is_null() {
-                        if !carried.is_null() {
-                            sift_host_free(carried);
-                        }
+                        sift_pg_base::guard::free_opt(carried);
                         return false;
                     }
                 }
@@ -492,9 +486,7 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
             total_rows += r.part.nrows;
         }
         if ncarried == 0 || covered != ng || total_rows != (*desc).nrows {
-            if !carried.is_null() {
-                sift_host_free(carried);
-            }
+            sift_pg_base::guard::free_opt(carried);
             return false;
         }
         for i in 0..(ncarried as usize) {

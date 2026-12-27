@@ -40,7 +40,7 @@ fn unpack_key0(ps: &CSiftPackSpec, key: [u64; 2]) -> Option<i64> {
 }
 
 #[inline]
-unsafe fn slot_key0(
+fn slot_key0(
     ht: &CSiftSaltedHt,
     slot: &CSiftAggSlot64,
     packed: bool,
@@ -79,52 +79,47 @@ pub unsafe extern "C" fn sift_lock_set_build(
     ps: *const CSiftPackSpec,
     int_key0: bool,
 ) {
-    if ls.is_null() || ht.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid pointers.
-    // SAFETY: caller guarantees valid pointer.
-    // SAFETY: `ps` is null or points to a valid `CSiftPackSpec`.
-    let (dst, table, pack_ref) = unsafe { (&mut *ls, &*ht, ps.as_ref()) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ls.is_null() || ht.is_null() {
+            return;
+        }
+        let (dst, table, pack_ref) = (&mut *ls, &*ht, ps.as_ref());
 
-    let mut lock_set = LockSet::new();
-    let mut keys = Vec::new();
-    let mut ok = int_key0;
-    if ok && !table.ctrl.is_null() && !table.slots.is_null() {
-        let cap = table.capacity as usize;
-        // SAFETY: `table.ctrl` has at least `cap` readable bytes.
-        // SAFETY: `table.slots` has at least `cap` readable `CSiftAggSlot64` slots.
-        let (ctrl, slots) = unsafe {
-            (
+        let mut lock_set = LockSet::new();
+        let mut keys = Vec::new();
+        let mut ok = int_key0;
+        if ok && !table.ctrl.is_null() && !table.slots.is_null() {
+            let cap = table.capacity as usize;
+            let (ctrl, slots) = (
                 slice::from_raw_parts(table.ctrl, cap),
                 slice::from_raw_parts(table.slots, cap),
-            )
-        };
-        for i in 0..cap {
-            if (ctrl[i] & 0x80) == 0 {
-                continue;
-            }
-            // SAFETY: slot `i` is occupied in `table`.
-            match unsafe { slot_key0(table, &slots[i], packed, pack_ref) } {
-                Some(x) => keys.push(Some(x)),
-                None => {
-                    ok = false;
-                    break;
+            );
+            for i in 0..cap {
+                if (ctrl[i] & 0x80) == 0 {
+                    continue;
+                }
+                match slot_key0(table, &slots[i], packed, pack_ref) {
+                    Some(x) => keys.push(Some(x)),
+                    None => {
+                        ok = false;
+                        break;
+                    }
                 }
             }
         }
-    }
-    if ok {
-        lock_set.build_from_values(&keys);
-    } else {
-        lock_set.build_from_values(&[]);
-    }
+        if ok {
+            lock_set.build_from_values(&keys);
+        } else {
+            lock_set.build_from_values(&[]);
+        }
 
-    dst.built = lock_set.is_built();
-    dst.usable = lock_set.is_usable();
-    let vals = lock_set.values();
-    dst.n = vals.len() as u8;
-    dst.v[..vals.len()].copy_from_slice(vals);
+        dst.built = lock_set.is_built();
+        dst.usable = lock_set.is_usable();
+        let vals = lock_set.values();
+        dst.n = vals.len() as u8;
+        dst.v[..vals.len()].copy_from_slice(vals);
+    }
 }
 
 /// Filters active rows in `mask` whose `k0` value belongs to `ls` (`sift_lock_set_rows`).
@@ -138,51 +133,46 @@ pub unsafe extern "C" fn sift_lock_set_rows(
     n_raw: u16,
     out: *mut u64,
 ) -> u16 {
-    if ls.is_null() || k0.is_null() || mask.is_null() || out.is_null() || n_raw == 0 {
-        return 0;
-    }
-    // SAFETY: caller guarantees valid pointers.
-    // SAFETY: caller guarantees valid pointer.
-    let (set, vec) = unsafe { (&*ls, &*k0) };
-    let n = usize::from(n_raw).min(VEC_LEN);
-    let nw = n.div_ceil(64);
-    // SAFETY: `vec.data` holds `n` readable `i64`s.
-    // SAFETY: `mask` holds `nw` readable u64 words.
-    // SAFETY: `out` holds `nw` writable u64 words.
-    let (vals, in_mask, out_mask) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ls.is_null() || k0.is_null() || mask.is_null() || out.is_null() || n_raw == 0 {
+            return 0;
+        }
+        let (set, vec) = (&*ls, &*k0);
+        let n = usize::from(n_raw).min(VEC_LEN);
+        let nw = n.div_ceil(64);
+        let (vals, in_mask, out_mask) = (
             slice::from_raw_parts(vec.data.cast::<i64>(), n),
             slice::from_raw_parts(mask, nw),
             slice::from_raw_parts_mut(out, nw),
-        )
-    };
-    let valid_opt = if !vec.all_valid && !vec.valid.is_null() {
-        // SAFETY: `vec.valid` holds `nw` readable u64 words.
-        Some(unsafe { slice::from_raw_parts(vec.valid, nw) })
-    } else {
-        None
-    };
+        );
+        let valid_opt = if !vec.all_valid && !vec.valid.is_null() {
+            Some(slice::from_raw_parts(vec.valid, nw))
+        } else {
+            None
+        };
 
-    let set_vals = &set.v[..usize::from(set.n).min(LOCK_SET_MAX)];
-    let mut kept = 0u16;
-    for w in 0..nw {
-        let mut active = in_mask[w];
-        if let Some(vwords) = valid_opt {
-            active &= vwords[w];
-        }
-        let mut word = 0u64;
-        while active != 0 {
-            let bit = active.trailing_zeros() as usize;
-            active &= active - 1;
-            let r = w * 64 + bit;
-            if r < n && set_vals.contains(&vals[r]) {
-                word |= 1u64 << bit;
-                kept += 1;
+        let set_vals = &set.v[..usize::from(set.n).min(LOCK_SET_MAX)];
+        let mut kept = 0u16;
+        for w in 0..nw {
+            let mut active = in_mask[w];
+            if let Some(vwords) = valid_opt {
+                active &= vwords[w];
             }
+            let mut word = 0u64;
+            while active != 0 {
+                let bit = active.trailing_zeros() as usize;
+                active &= active - 1;
+                let r = w * 64 + bit;
+                if r < n && set_vals.contains(&vals[r]) {
+                    word |= 1u64 << bit;
+                    kept += 1;
+                }
+            }
+            out_mask[w] = word;
         }
-        out_mask[w] = word;
+        kept
     }
-    kept
 }
 
 /// Compacts `(sel[k], slots[k])` to the front for all non-null slots (`sift_lock_compact`).

@@ -59,34 +59,34 @@ unsafe fn hot_flush_read_write_part(
     adm_ptr: *const c_void,
     budgeted_gate: bool,
 ) -> Result<bool, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_pg_base::host_result!(sift_r3_rowbuf_new_named(
             spec.cast(),
             c"sift f2 rowbuf".as_ptr(),
             rb
-        ))
-    }?;
-    let _dummy_ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_r3_l0_slab_read_full(
-            rel,
-            part_id,
-            anchor,
-            (*rb).cast(),
-            spec,
-            ptr::null_mut(),
-            0,
-            ptr::null(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            output,
-            eb,
-        )
-    })?;
-    if budgeted_gate {
-        unsafe { hot_gate(1)? };
-    }
-    let mut adm = false;
-    unsafe {
+        ))?;
+        let _dummy_ok = sift_pg_base::guard::host_out(false, |output, eb| {
+            sift_r3_l0_slab_read_full(
+                rel,
+                part_id,
+                anchor,
+                (*rb).cast(),
+                spec,
+                ptr::null_mut(),
+                0,
+                ptr::null(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                output,
+                eb,
+            )
+        })?;
+        if budgeted_gate {
+            hot_gate(1)?;
+        }
+        let mut adm = false;
+
         sift_r3_l0_slab_write_part(
             rel,
             part_id,
@@ -95,9 +95,9 @@ unsafe fn hot_flush_read_write_part(
             part,
             adm_ptr.cast(),
             &mut adm,
-        )
-    }?;
-    Ok(adm)
+        )?;
+        Ok(adm)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -115,39 +115,36 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
     part_out: &mut CPartDesc,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    *admitted_out = false;
-    *has_part_out = false;
-    let res = (|| -> Result<(), SiftError> {
-        let mut hf = HotFlushCtx {
-            rel,
-            part_id,
-            key_lo,
-            part: unsafe { core::mem::zeroed() },
-            has_part: false,
-            seal_committed: false,
-            committed: false,
-            seal_dir: INVALID_BLOCK_NUMBER,
-            key_sig: unsafe { sift_f2_spec_key_sig(spec) },
-            shards: ptr::null_mut(),
-            epoch: 0,
-            started: if started.is_null() {
-                0
-            } else {
-                unsafe { *started }
-            },
-            stamp: DirFlushStamp::default(),
-        };
-        let mut h = CHrefIo::zeroed();
-        unsafe { sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32) };
-        let old_cx = unsafe { sift_r3_mcxt_current() };
-        let budgeted = !started.is_null();
-        let mut loc = CRelFileLocator::default();
-        unsafe { stor_rel_info(rel, (&raw mut loc).cast()) };
-        let mut rb = ptr::null_mut();
-        if shm.is_null() && !budgeted {
-            let run = (|| -> Result<(), SiftError> {
-                let adm = unsafe {
-                    hot_flush_read_write_part(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *admitted_out = false;
+        *has_part_out = false;
+        let res = (|| -> Result<(), SiftError> {
+            let mut hf = HotFlushCtx {
+                rel,
+                part_id,
+                key_lo,
+                part: core::mem::zeroed(),
+                has_part: false,
+                seal_committed: false,
+                committed: false,
+                seal_dir: INVALID_BLOCK_NUMBER,
+                key_sig: sift_f2_spec_key_sig(spec),
+                shards: ptr::null_mut(),
+                epoch: 0,
+                started: if started.is_null() { 0 } else { *started },
+                stamp: DirFlushStamp::default(),
+            };
+            let mut h = CHrefIo::zeroed();
+            sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32);
+            let old_cx = sift_r3_mcxt_current();
+            let budgeted = !started.is_null();
+            let mut loc = CRelFileLocator::default();
+            stor_rel_info(rel, (&raw mut loc).cast());
+            let mut rb = ptr::null_mut();
+            if shm.is_null() && !budgeted {
+                let run = (|| -> Result<(), SiftError> {
+                    let adm = hot_flush_read_write_part(
                         rel,
                         part_id,
                         anchor,
@@ -156,68 +153,64 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                         &mut hf.part,
                         ptr::null(),
                         false,
-                    )?
-                };
-                *admitted_out = adm;
-                if adm {
-                    hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;
-                    unsafe { hot_flush_commit_clear(rel, &mut hf)? };
-                    unsafe { sift_l0_dir_release((&raw const h.io).cast(), anchor, true) };
-                }
-                Ok(())
-            })();
-            if let Err(e) = run {
-                unsafe { sift_r3_mcxt_switch(old_cx) };
-                if hf.committed {
-                    unsafe { sift_l0_dir_release((&raw const h.io).cast(), anchor, true) };
-                } else if hf.has_part {
-                    unsafe {
+                    )?;
+                    *admitted_out = adm;
+                    if adm {
+                        hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;
+                        hot_flush_commit_clear(rel, &mut hf)?;
+                        sift_l0_dir_release((&raw const h.io).cast(), anchor, true);
+                    }
+                    Ok(())
+                })();
+                if let Err(e) = run {
+                    sift_r3_mcxt_switch(old_cx);
+                    if hf.committed {
+                        sift_l0_dir_release((&raw const h.io).cast(), anchor, true);
+                    } else if hf.has_part {
                         sift_compact_release_outputs_quiet(
                             rel,
                             part_id,
                             (&raw mut hf.part).cast(),
                             1,
-                        )
-                    };
+                        );
+                    }
+                    if !rb.is_null() {
+                        sift_rowbuf_free(rb);
+                    }
+                    sift_fsm_note_orphans((&raw const loc));
+                    return Err(e);
                 }
                 if !rb.is_null() {
-                    unsafe { sift_rowbuf_free(rb) };
+                    sift_rowbuf_free(rb);
                 }
-                unsafe { sift_fsm_note_orphans((&raw const loc)) };
-                return Err(e);
-            }
-            if !rb.is_null() {
-                unsafe { sift_rowbuf_free(rb) };
-            }
-        } else {
-            let mut f = CL0Flush {
-                io: &raw const h.io,
-                gc: t,
-                shm: shm.cast(),
-                old_dir: anchor,
-                active_dir: INVALID_BLOCK_NUMBER,
-                replacement: INVALID_BLOCK_NUMBER,
-                _pad0: 0,
-                floor: 0,
-                flush_now_pages: 0,
-                _pad1: 0,
-            };
-            hf.shards = &raw mut f;
-            let adm_cfg = crate::f2::storage::granule::part::write_abi::CPartAdmission {
-                started: 0,
-                before_write: Some(rs_admit_hot_part),
-                arg: (&raw mut hf).cast(),
-            };
-            let run = (|| -> Result<(), SiftError> {
-                f.floor = unsafe { hot_xid_floor() };
-                if !shm.is_null() {
-                    unsafe { hot_shm_load_sync(t, &h.io, shm.cast(), rel, part_id, anchor)? };
-                }
-                if budgeted {
+            } else {
+                let mut f = CL0Flush {
+                    io: &raw const h.io,
+                    gc: t,
+                    shm: shm.cast(),
+                    old_dir: anchor,
+                    active_dir: INVALID_BLOCK_NUMBER,
+                    replacement: INVALID_BLOCK_NUMBER,
+                    _pad0: 0,
+                    floor: 0,
+                    flush_now_pages: 0,
+                    _pad1: 0,
+                };
+                hf.shards = &raw mut f;
+                let adm_cfg = crate::f2::storage::granule::part::write_abi::CPartAdmission {
+                    started: 0,
+                    before_write: Some(rs_admit_hot_part),
+                    arg: (&raw mut hf).cast(),
+                };
+                let run = (|| -> Result<(), SiftError> {
+                    f.floor = hot_xid_floor();
                     if !shm.is_null() {
-                        hf.epoch = unsafe { sift_l0_flush_epoch(&mut f) };
-                    } else {
-                        unsafe {
+                        hot_shm_load_sync(t, &h.io, shm.cast(), rel, part_id, anchor)?;
+                    }
+                    if budgeted {
+                        if !shm.is_null() {
+                            hf.epoch = sift_l0_flush_epoch(&mut f);
+                        } else {
                             sift_r3_l0_hot_scan_dir_try(
                                 rel,
                                 part_id,
@@ -225,20 +218,16 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                                 Some(rs_add_flush_stamp),
                                 None,
                                 (&raw mut hf.stamp).cast(),
-                            )
-                        }?;
+                            )?;
+                        }
+                    } else {
+                        sift_r3_l0_flush_seal(&mut f, rs_flush_anchor, (&raw mut hf).cast())?;
                     }
-                } else {
-                    unsafe {
-                        sift_r3_l0_flush_seal(&mut f, rs_flush_anchor, (&raw mut hf).cast())
-                    }?;
-                }
-                unsafe { hot_part_lock_release(rel, part_id) };
-                if !budgeted {
-                    unsafe { hot_gate(0)? };
-                }
-                let adm = unsafe {
-                    hot_flush_read_write_part(
+                    hot_part_lock_release(rel, part_id);
+                    if !budgeted {
+                        hot_gate(0)?;
+                    }
+                    let adm = hot_flush_read_write_part(
                         rel,
                         part_id,
                         anchor,
@@ -251,85 +240,84 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                             ptr::null()
                         },
                         budgeted,
-                    )?
-                };
-                *admitted_out = adm;
-                if adm {
-                    hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;
-                    if unsafe { bl_dsm_fail(c"l0_hot_flush") } {
-                        return Err(SiftError::Limit {
+                    )?;
+                    *admitted_out = adm;
+                    if adm {
+                        hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;
+                        if bl_dsm_fail(c"l0_hot_flush") {
+                            return Err(SiftError::Limit {
                             msg: "sift test: the part of a hot flush was written and its publication failed (l0_hot_flush)".to_owned(),
                             detail: String::new(),
                             hint: String::new(),
                         });
-                    }
-                    if !shm.is_null() {
-                        let _got = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-                            sift_r3_l0_part_lock_acquire_try(rel, part_id, 0, false, output, eb)
-                        })?;
-                        f.flush_now_pages = if unsafe { sift_r3_sf_maint_here_available() } {
-                            SIFT_L0_SLAB_ADAPT_MAX_PAGES
+                        }
+                        if !shm.is_null() {
+                            let _got = sift_pg_base::guard::host_out(false, |output, eb| {
+                                sift_r3_l0_part_lock_acquire_try(rel, part_id, 0, false, output, eb)
+                            })?;
+                            f.flush_now_pages = if sift_r3_sf_maint_here_available() {
+                                SIFT_L0_SLAB_ADAPT_MAX_PAGES
+                            } else {
+                                SIFT_L0_SLAB_WATCHDOG_PAGES
+                            };
+                            let pr = sift_r3_l0_flush_publish(
+                                &mut f,
+                                rs_flush_publish,
+                                (&raw mut hf).cast(),
+                            );
+                            hot_part_lock_release(rel, part_id);
+                            pr?;
+                            sift_l0_flush_retire((&raw mut f).cast());
                         } else {
-                            SIFT_L0_SLAB_WATCHDOG_PAGES
-                        };
-                        let pr = unsafe {
-                            sift_r3_l0_flush_publish(&mut f, rs_flush_publish, (&raw mut hf).cast())
-                        };
-                        unsafe { hot_part_lock_release(rel, part_id) };
-                        pr?;
-                        unsafe { sift_l0_flush_retire((&raw mut f).cast()) };
-                    } else {
-                        let pr = unsafe { hot_flush_commit_clear(rel, &mut hf) };
-                        unsafe { hot_part_lock_release(rel, part_id) };
-                        pr?;
-                        unsafe { sift_l0_dir_release((&raw const h.io).cast(), anchor, true) };
+                            let pr = hot_flush_commit_clear(rel, &mut hf);
+                            hot_part_lock_release(rel, part_id);
+                            pr?;
+                            sift_l0_dir_release((&raw const h.io).cast(), anchor, true);
+                        }
                     }
-                }
-                unsafe { sift_rowbuf_free(rb) };
-                rb = ptr::null_mut();
-                Ok(())
-            })();
-            if let Err(e) = run {
-                unsafe { sift_r3_mcxt_switch(old_cx) };
-                if hf.has_part && !hf.committed {
-                    unsafe {
+                    sift_rowbuf_free(rb);
+                    rb = ptr::null_mut();
+                    Ok(())
+                })();
+                if let Err(e) = run {
+                    sift_r3_mcxt_switch(old_cx);
+                    if hf.has_part && !hf.committed {
                         sift_compact_release_outputs_quiet(
                             rel,
                             part_id,
                             (&raw mut hf.part).cast(),
                             1,
-                        )
-                    };
-                }
-                if !shm.is_null()
-                    && !hf.committed
-                    && (hf.seal_committed
-                        || unsafe { (*shm.cast::<CL0ShardShm>()).dir_blk.load(Ordering::Relaxed) }
-                            == INVALID_BLOCK_NUMBER)
-                {
-                    let target = if hf.seal_committed {
-                        hf.seal_dir
-                    } else {
-                        anchor
-                    };
-                    let _ =
-                        unsafe { hot_shm_load_sync(t, &h.io, shm.cast(), rel, part_id, target) };
-                    if hf.seal_committed {
-                        unsafe { requeue_draining_flush(rel, part_id, key_lo, shm.cast()) };
+                        );
                     }
+                    if !shm.is_null()
+                        && !hf.committed
+                        && (hf.seal_committed
+                            || (*shm.cast::<CL0ShardShm>()).dir_blk.load(Ordering::Relaxed)
+                                == INVALID_BLOCK_NUMBER)
+                    {
+                        let target = if hf.seal_committed {
+                            hf.seal_dir
+                        } else {
+                            anchor
+                        };
+                        let _ = hot_shm_load_sync(t, &h.io, shm.cast(), rel, part_id, target);
+                        if hf.seal_committed {
+                            requeue_draining_flush(rel, part_id, key_lo, shm.cast());
+                        }
+                    }
+                    if !rb.is_null() {
+                        sift_rowbuf_free(rb);
+                    }
+                    sift_fsm_note_orphans((&raw const loc));
+                    return Err(e);
                 }
-                if !rb.is_null() {
-                    unsafe { sift_rowbuf_free(rb) };
-                }
-                unsafe { sift_fsm_note_orphans((&raw const loc)) };
-                return Err(e);
             }
-        }
-        *has_part_out = hf.has_part;
-        *part_out = hf.part;
-        Ok(())
-    })();
-    unsafe { unit_to_status(res, err) }
+            *has_part_out = hf.has_part;
+            *part_out = hf.part;
+            Ok(())
+        })();
+        unit_to_status(res, err)
+    }
 }
 
 pub unsafe fn sift_r3_l0_hot_flush_post_try(

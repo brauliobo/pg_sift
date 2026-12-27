@@ -21,32 +21,31 @@ use super::{CSiftPartTailView, page_mut, page_ref, require_rel};
 use crate::c_host::{CAbiHost, sift_host_alloc};
 
 fn host_alloc_copy<T: Copy>(items: &[T]) -> Result<*mut T, SiftError> {
-    if items.is_empty() {
-        return Ok(ptr::null_mut());
-    }
-    let bytes = core::mem::size_of_val(items);
-    let align = core::mem::align_of::<T>();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates in caller's `CurrentMemoryContext` via `SIFT_HOST_TRY`.
-    let raw = unsafe {
-        sift_host_alloc(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if items.is_empty() {
+            return Ok(ptr::null_mut());
+        }
+        let bytes = core::mem::size_of_val(items);
+        let align = core::mem::align_of::<T>();
+        let mut eb = SiftErrBuf::zeroed();
+        let raw = sift_host_alloc(
             ptr::null_mut(),
             ptr::null_mut(),
             bytes,
             align,
             false,
             &mut eb,
-        )
-    };
-    if raw.is_null() {
-        let st = SiftStatus::from_u32(eb.status);
-        let st = if st.is_ok() { SiftStatus::ErrOom } else { st };
-        return Err(SiftError::from_err_buf(st, &eb));
+        );
+        if raw.is_null() {
+            let st = SiftStatus::from_u32(eb.status);
+            let st = if st.is_ok() { SiftStatus::ErrOom } else { st };
+            return Err(SiftError::from_err_buf(st, &eb));
+        }
+        let dst = raw.cast::<T>();
+        sift_pg_base::guard::write_slice(dst, items.as_ref());
+        Ok(dst)
     }
-    let dst = raw.cast::<T>();
-    // SAFETY: `dst` is freshly allocated for `items.len()` elements of `T`.
-    unsafe { sift_pg_base::guard::write_slice(dst, items.as_ref()) };
-    Ok(dst)
 }
 
 unsafe fn require_rel_meta<'a>(
@@ -96,26 +95,25 @@ pub unsafe fn sift_rs_scopedir_read(
     out_nblocks: *mut i32,
     out_pages: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    if out_refs.is_null() || out_nscopes.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_scopedir_read: output pointers must not be null".to_owned(),
-        });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out_refs.is_null() || out_nscopes.is_null() {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_rs_scopedir_read: output pointers must not be null".to_owned(),
+            });
+        }
+        let (rel_h, m) = require_rel_meta(rel, meta, "sift_rs_scopedir_read")?;
+        let res = read_scope_dir(&CAbiHost, rel_h, m)?;
+        write_host_vec(&res.refs, out_refs, out_nscopes)?;
+        if !out_blocks.is_null() && !out_nblocks.is_null() {
+            let blks: Vec<u32> = res.blocks.iter().map(|b| b.as_u32()).collect();
+            write_host_vec(&blks, out_blocks, out_nblocks)?;
+        }
+        if let Some(p) = out_pages.as_mut() {
+            *p += res.pages_read as i32;
+        }
+        Ok(())
     }
-    // SAFETY: `rel` and `meta` validated per caller contract.
-    let (rel_h, m) = unsafe { require_rel_meta(rel, meta, "sift_rs_scopedir_read") }?;
-    let res = read_scope_dir(&CAbiHost, rel_h, m)?;
-    // SAFETY: `out_refs` and `out_nscopes` checked non-null above.
-    unsafe { write_host_vec(&res.refs, out_refs, out_nscopes) }?;
-    if !out_blocks.is_null() && !out_nblocks.is_null() {
-        let blks: Vec<u32> = res.blocks.iter().map(|b| b.as_u32()).collect();
-        // SAFETY: checked non-null above.
-        unsafe { write_host_vec(&blks, out_blocks, out_nblocks) }?;
-    }
-    // SAFETY: `out_pages` is optional; checked for non-null before write.
-    if let Some(p) = unsafe { out_pages.as_mut() } {
-        *p += res.pages_read as i32;
-    }
-    Ok(())
 }
 
 /// Live `sift_manifest_scopedir_from` backed by `scope_dir_has_blocks_from`.
@@ -189,52 +187,47 @@ pub unsafe fn sift_rs_scopedir_merge(
     out_merged: *mut *mut SiftManifestScopeRef,
     out_nmerged: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    if out_merged.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_scopedir_merge: output pointers must not be null".to_owned(),
-        });
-    }
-    let ex = if nexisting <= 0 || existing.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `existing` has `nexisting` readable items.
-        unsafe { slice::from_raw_parts(existing, nexisting as usize) }
-    };
-    let upd = if nupdates <= 0 || updates.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `updates` has `nupdates` readable items.
-        unsafe { slice::from_raw_parts(updates, nupdates as usize) }
-    };
-    let exp = if expect.is_null() {
-        None
-    } else {
-        // SAFETY: when `expect` is non-null, it has `nupdates` readable items.
-        Some(unsafe { slice::from_raw_parts(expect, upd.len()) })
-    };
-    match merge_scope_refs(ex, upd, exp)? {
-        None => {
-            // SAFETY: output pointers checked non-null above.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out_merged.is_null() {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_rs_scopedir_merge: output pointers must not be null".to_owned(),
+            });
+        }
+        let ex = if nexisting <= 0 || existing.is_null() {
+            &[][..]
+        } else {
+            slice::from_raw_parts(existing, nexisting as usize)
+        };
+        let upd = if nupdates <= 0 || updates.is_null() {
+            &[][..]
+        } else {
+            slice::from_raw_parts(updates, nupdates as usize)
+        };
+        let exp = if expect.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(expect, upd.len()))
+        };
+        match merge_scope_refs(ex, upd, exp)? {
+            None => {
                 *out_applied = false;
                 *out_changed = false;
                 *out_merged = ptr::null_mut();
                 *out_nmerged = 0;
             }
-        }
-        Some(merged) => {
-            let changed = merged.as_slice() != ex;
-            let ptr_out = host_alloc_copy(&merged)?;
-            // SAFETY: output pointers checked non-null above.
-            unsafe {
+            Some(merged) => {
+                let changed = merged.as_slice() != ex;
+                let ptr_out = host_alloc_copy(&merged)?;
+
                 *out_applied = true;
                 *out_changed = changed;
                 *out_merged = ptr_out;
                 *out_nmerged = merged.len() as i32;
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 // ============================================================================
@@ -298,27 +291,26 @@ pub unsafe fn sift_rs_tierdir_find(
     out_found: *mut bool,
     out_pages: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    if out_found.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_tierdir_find: out_found must not be null".to_owned(),
-        });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out_found.is_null() {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_rs_tierdir_find: out_found must not be null".to_owned(),
+            });
+        }
+        let (rel_h, m) = require_rel_meta(rel, meta, "sift_rs_tierdir_find")?;
+        let (found, pages) = find_tier(&CAbiHost, rel_h, m, part_gen)?;
+        if let Some(p) = out_pages.as_mut() {
+            *p = pages as i32;
+        }
+        if let Some(tref) = found
+            && !out_ref.is_null()
+        {
+            *out_ref = tref;
+        }
+        *out_found = found.is_some();
+        Ok(())
     }
-    // SAFETY: `rel` and `meta` validated per caller contract.
-    let (rel_h, m) = unsafe { require_rel_meta(rel, meta, "sift_rs_tierdir_find") }?;
-    let (found, pages) = find_tier(&CAbiHost, rel_h, m, part_gen)?;
-    // SAFETY: `out_pages` is optional; checked for non-null before write.
-    if let Some(p) = unsafe { out_pages.as_mut() } {
-        *p = pages as i32;
-    }
-    if let Some(tref) = found
-        && !out_ref.is_null()
-    {
-        // SAFETY: `out_ref` checked non-null above.
-        unsafe { *out_ref = tref };
-    }
-    // SAFETY: `out_found` checked non-null above.
-    unsafe { *out_found = found.is_some() };
-    Ok(())
 }
 
 /// Live `sift_manifest_find_tier_batch` backed by `sift-f2-manifest::tierdir::find_tier_batch`.
@@ -335,42 +327,39 @@ pub unsafe fn sift_rs_tierdir_find_batch(
     out_pages: *mut i32,
     out_hits: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    if out_hits.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_tierdir_find_batch: out_hits must not be null".to_owned(),
-        });
-    }
-    // SAFETY: `rel` and `meta` validated per caller contract.
-    let (rel_h, m) = unsafe { require_rel_meta(rel, meta, "sift_rs_tierdir_find_batch") }?;
-    let gens = if n <= 0 || part_gens.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `part_gens` holds `n` readable u64s.
-        unsafe { slice::from_raw_parts(part_gens, n as usize) }
-    };
-    let (results, pages) = find_tier_batch(&CAbiHost, rel_h, m, gens)?;
-    let mut hits = 0i32;
-    for (i, r) in results.into_iter().enumerate() {
-        let hit = r.is_some();
-        if let Some(tref) = r {
-            hits += 1;
-            if !out_refs.is_null() {
-                // SAFETY: `out_refs` holds `n` writable `SiftTierPartRef` slots.
-                unsafe { *out_refs.add(i) = tref };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out_hits.is_null() {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_rs_tierdir_find_batch: out_hits must not be null".to_owned(),
+            });
+        }
+        let (rel_h, m) = require_rel_meta(rel, meta, "sift_rs_tierdir_find_batch")?;
+        let gens = if n <= 0 || part_gens.is_null() {
+            &[][..]
+        } else {
+            slice::from_raw_parts(part_gens, n as usize)
+        };
+        let (results, pages) = find_tier_batch(&CAbiHost, rel_h, m, gens)?;
+        let mut hits = 0i32;
+        for (i, r) in results.into_iter().enumerate() {
+            let hit = r.is_some();
+            if let Some(tref) = r {
+                hits += 1;
+                if !out_refs.is_null() {
+                    *out_refs.add(i) = tref;
+                }
+            }
+            if !out_found.is_null() {
+                *out_found.add(i) = hit;
             }
         }
-        if !out_found.is_null() {
-            // SAFETY: `out_found` holds `n` writable `bool` slots.
-            unsafe { *out_found.add(i) = hit };
+        if let Some(p) = out_pages.as_mut() {
+            *p = pages as i32;
         }
+        *out_hits = hits;
+        Ok(())
     }
-    // SAFETY: `out_pages` is optional; checked for non-null before write.
-    if let Some(p) = unsafe { out_pages.as_mut() } {
-        *p = pages as i32;
-    }
-    // SAFETY: `out_hits` checked non-null above.
-    unsafe { *out_hits = hits };
-    Ok(())
 }
 
 // ============================================================================

@@ -41,14 +41,13 @@ thread_local! {
 }
 
 #[inline]
-unsafe fn leaf_wide(def: &SiftColDef) -> bool {
+fn leaf_wide(def: &SiftColDef) -> bool {
     // SAFETY: `def` is a valid `SiftColDef`.
     def.lane == 0 && (def.lanes > 0 || unsafe { def_is_image(def) })
 }
 
-unsafe fn leaf_vtype(def: &SiftColDef) -> Result<c_int, SiftError> {
-    // SAFETY: `def` is valid.
-    if unsafe { leaf_wide(def) } {
+fn leaf_vtype(def: &SiftColDef) -> Result<c_int, SiftError> {
+    if leaf_wide(def) {
         return Ok(SCV_CODE);
     }
     match def.store {
@@ -73,7 +72,7 @@ unsafe fn leaf_vtype(def: &SiftColDef) -> Result<c_int, SiftError> {
 }
 
 #[inline]
-unsafe fn leaf_hidden(def: &SiftColDef) -> bool {
+fn leaf_hidden(def: &SiftColDef) -> bool {
     // SAFETY: `def` is valid.
     (def.lane > 0 && !unsafe { def_arrlen_lane(def) }) || (def.flags & SIFT_COLD_FOUND) != 0
 }
@@ -82,55 +81,52 @@ unsafe fn path_below(
     path_ptr: *const c_char,
     att_ptr: *const c_char,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: `path_ptr` and `att_ptr` are NUL-terminated C strings.
-    // SAFETY: `att_ptr` is NUL-terminated.
-    let (path, att) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (path, att) = (
             CStr::from_ptr(path_ptr).to_bytes(),
             CStr::from_ptr(att_ptr).to_bytes(),
-        )
-    };
-    if path.is_empty() {
-        return Ok(ptr::null_mut());
-    }
-    if !path.starts_with(att) {
-        return Err(invariant_err(format!(
-            "sift: leaf path \"{}\" does not start with its attribute \"{}\"",
-            String::from_utf8_lossy(path),
-            String::from_utf8_lossy(att)
-        )));
-    }
-    let mut keys: *mut sift_abi::PgList = ptr::null_mut();
-    let mut cur = Vec::<u8>::new();
-    let mut p = att.len();
-    while p < path.len() {
-        let ch = path[p];
-        if ch == b'.'
-            || (ch == b'-' && p + 1 < path.len() && path[p + 1] == b'>')
-            || ch == b'['
-            || ch == b'#'
-        {
-            if !cur.is_empty() {
-                // SAFETY: `cur` bytes are valid; appends a PG String node.
-                keys = unsafe { list_append_str_try(keys, cur.as_ptr().cast(), cur.len()) }?;
-                cur.clear();
-            }
-            if ch == b'[' || ch == b'#' {
-                break;
-            }
-            p += if ch == b'.' { 1 } else { 2 };
-        } else if ch == b'*' {
-            break;
-        } else {
-            cur.push(ch);
-            p += 1;
+        );
+        if path.is_empty() {
+            return Ok(ptr::null_mut());
         }
+        if !path.starts_with(att) {
+            return Err(invariant_err(format!(
+                "sift: leaf path \"{}\" does not start with its attribute \"{}\"",
+                String::from_utf8_lossy(path),
+                String::from_utf8_lossy(att)
+            )));
+        }
+        let mut keys: *mut sift_abi::PgList = ptr::null_mut();
+        let mut cur = Vec::<u8>::new();
+        let mut p = att.len();
+        while p < path.len() {
+            let ch = path[p];
+            if ch == b'.'
+                || (ch == b'-' && p + 1 < path.len() && path[p + 1] == b'>')
+                || ch == b'['
+                || ch == b'#'
+            {
+                if !cur.is_empty() {
+                    keys = list_append_str_try(keys, cur.as_ptr().cast(), cur.len())?;
+                    cur.clear();
+                }
+                if ch == b'[' || ch == b'#' {
+                    break;
+                }
+                p += if ch == b'.' { 1 } else { 2 };
+            } else if ch == b'*' {
+                break;
+            } else {
+                cur.push(ch);
+                p += 1;
+            }
+        }
+        if !cur.is_empty() {
+            keys = list_append_str_try(keys, cur.as_ptr().cast(), cur.len())?;
+        }
+        Ok(keys.cast())
     }
-    if !cur.is_empty() {
-        // SAFETY: `cur` bytes are valid; appends a PG String node.
-        keys = unsafe { list_append_str_try(keys, cur.as_ptr().cast(), cur.len()) }?;
-    }
-    Ok(keys.cast())
 }
 
 fn copy_cstr_buf(src: &[u8], dst: &mut [c_char; NAMEDATALEN]) {
@@ -155,13 +151,11 @@ fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
-unsafe fn pg_strdup_bytes(bytes: &[u8]) -> Result<*const c_char, SiftError> {
+fn pg_strdup_bytes(bytes: &[u8]) -> Result<*const c_char, SiftError> {
     // SAFETY: allocates in `CurrentMemoryContext`.
     let dst = unsafe { pg_alloc(ptr::null_mut(), bytes.len() + 1, 1, false)? } as *mut u8;
     // SAFETY: `dst` has `bytes.len() + 1` bytes.
-    unsafe {
-        sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
-    }
+    unsafe { sift_pg_base::guard::write_cstr(dst, bytes.as_ref()) };
     Ok(dst.cast())
 }
 
@@ -171,115 +165,98 @@ pub(crate) unsafe fn src_def_leaf_impl(
     desc: *const c_void,
     l: &mut SiftSrcLeafC,
 ) -> Result<(), SiftError> {
-    // SAFETY: `cols` has at least `i + 1` elements.
-    let def = unsafe { &*cols.add(i as usize) };
-    // SAFETY: `desc` is a valid TupleDesc and `def.attno >= 1`.
-    let att_ptr = unsafe { tupdesc_attname(desc.cast(), c_int::from(def.attno)) };
-    // SAFETY: `def.path` is NUL-terminated.
-    let path_bytes = unsafe { CStr::from_ptr(def.path).to_bytes() };
-    let is_map = if def.parent >= 0 {
-        // SAFETY: `def.parent` indexes `cols`.
-        let ppath = unsafe { CStr::from_ptr((*cols.add(def.parent as usize)).path).to_bytes() };
-        contains_bytes(ppath, b".*")
-    } else {
-        false
-    };
-
-    l.id = c_int::from(def.id);
-    l.attno = c_int::from(def.attno);
-    l.parent = c_int::from(def.parent);
-    // SAFETY: `def` is valid.
-    l.typid = if unsafe { leaf_hidden(def) } {
-        0
-    } else {
-        // SAFETY: `desc`, `def`, `t` are valid.
-        let t = unsafe { def_typid_try(desc, def) }?;
-        t
-    };
-    // SAFETY: `def` is valid.
-    l.arrhead = unsafe { def_arrlen_head(def) };
-    l.noimage = l.arrhead && (def.flags & SIFT_COLD_NOIMAGE) != 0;
-    // SAFETY: `def` is valid.
-    l.arrlen = if unsafe { def_arrlen_lane(def) } {
-        c_int::from(def.lane)
-    } else {
-        0
-    };
-    // SAFETY: `def` is valid.
-    l.wide = unsafe { leaf_wide(def) };
-    // SAFETY: `def` is valid.
-    l.shape = unsafe { def_shape(def) };
-    // SAFETY: `def` is valid.
-    l.wtypid = if unsafe { def_lane_tested(def) } {
-        // SAFETY: `desc`, `def`, `t` are valid.
-        let t = unsafe { def_typid_try(desc, def) }?;
-        t
-    } else {
-        0
-    };
-    l.scale = c_int::from(def.scale);
-    l.lossy = (def.flags & SIFT_COLD_LOSSY) != 0;
-    l.astext = (def.flags & SIFT_COLD_ASTEXT) != 0;
-    l.scope = (def.flags & SIFT_COLD_SCOPE) != 0;
-
-    if def.kind == SIFT_COLK_GROUP {
-        l.kind = if contains_bytes(path_bytes, b".*") {
-            SCL_OBJECT
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let def = &*cols.add(i as usize);
+        let att_ptr = tupdesc_attname(desc.cast(), c_int::from(def.attno));
+        let path_bytes = CStr::from_ptr(def.path).to_bytes();
+        let is_map = if def.parent >= 0 {
+            let ppath = CStr::from_ptr((*cols.add(def.parent as usize)).path).to_bytes();
+            contains_bytes(ppath, b".*")
         } else {
-            SCL_ARRAY
+            false
         };
-        l.vtype = SCV_I32;
-        // SAFETY: `def.path` and `att_ptr` are valid C strings.
-        l.path = unsafe { path_below(def.path, att_ptr)? };
-    } else {
-        l.kind = SCL_SCALAR;
-        let shape_lane = def.lane > 0
-            && i >= c_int::from(def.lane)
-            // SAFETY: `i - def.lane >= 0` indexes `cols`.
-            && unsafe { def_shape(cols.add((i - c_int::from(def.lane)) as usize)) != 0 };
-        l.vtype = if def.store == SIFT_COLS_VAR || shape_lane {
-            SCV_I64
+
+        l.id = c_int::from(def.id);
+        l.attno = c_int::from(def.attno);
+        l.parent = c_int::from(def.parent);
+        l.typid = if leaf_hidden(def) {
+            0
         } else {
-            // SAFETY: `def` is valid.
-            unsafe { leaf_vtype(def)? }
+            let t = def_typid_try(desc, def)?;
+            t
         };
-        l.lossy |= def.store == SIFT_COLS_VAR;
-        if def.parent < 0 && (def.flags & SIFT_COLD_DERIVED) == 0 {
-            // SAFETY: `def.path` and `att_ptr` are valid C strings.
-            l.path = unsafe { path_below(def.path, att_ptr)? };
-        } else if (def.flags & SIFT_COLD_SCOPE) != 0 {
-            // SAFETY: appends a single String node.
-            let list = unsafe {
-                list_append_str_try(
+        l.arrhead = def_arrlen_head(def);
+        l.noimage = l.arrhead && (def.flags & SIFT_COLD_NOIMAGE) != 0;
+        l.arrlen = if def_arrlen_lane(def) {
+            c_int::from(def.lane)
+        } else {
+            0
+        };
+        l.wide = leaf_wide(def);
+        l.shape = def_shape(def);
+        l.wtypid = if def_lane_tested(def) {
+            let t = def_typid_try(desc, def)?;
+            t
+        } else {
+            0
+        };
+        l.scale = c_int::from(def.scale);
+        l.lossy = (def.flags & SIFT_COLD_LOSSY) != 0;
+        l.astext = (def.flags & SIFT_COLD_ASTEXT) != 0;
+        l.scope = (def.flags & SIFT_COLD_SCOPE) != 0;
+
+        if def.kind == SIFT_COLK_GROUP {
+            l.kind = if contains_bytes(path_bytes, b".*") {
+                SCL_OBJECT
+            } else {
+                SCL_ARRAY
+            };
+            l.vtype = SCV_I32;
+            l.path = path_below(def.path, att_ptr)?;
+        } else {
+            l.kind = SCL_SCALAR;
+            let shape_lane = def.lane > 0
+                && i >= c_int::from(def.lane)
+                && def_shape(cols.add((i - c_int::from(def.lane)) as usize)) != 0;
+            l.vtype = if def.store == SIFT_COLS_VAR || shape_lane {
+                SCV_I64
+            } else {
+                leaf_vtype(def)?
+            };
+            l.lossy |= def.store == SIFT_COLS_VAR;
+            if def.parent < 0 && (def.flags & SIFT_COLD_DERIVED) == 0 {
+                l.path = path_below(def.path, att_ptr)?;
+            } else if (def.flags & SIFT_COLD_SCOPE) != 0 {
+                let list = list_append_str_try(
                     ptr::null_mut(),
                     path_bytes.as_ptr().cast(),
                     path_bytes.len(),
-                )
-            }?;
-            l.path = list.cast();
-        }
-        if is_map {
-            let nm: &[u8] = if contains_bytes(path_bytes, b"#key") {
-                b"key"
+                )?;
+                l.path = list.cast();
+            }
+            if is_map {
+                let nm: &[u8] = if contains_bytes(path_bytes, b"#key") {
+                    b"key"
+                } else {
+                    b"value"
+                };
+                copy_cstr_buf(nm, &mut l.name);
+            } else if let Some(pos) = find_bytes(path_bytes, b"[].") {
+                copy_cstr_buf(&path_bytes[pos + 3..], &mut l.name);
+            } else if contains_bytes(path_bytes, b"#present") {
+                copy_cstr_buf(b"#present", &mut l.name);
             } else {
-                b"value"
-            };
-            copy_cstr_buf(nm, &mut l.name);
-        } else if let Some(pos) = find_bytes(path_bytes, b"[].") {
-            copy_cstr_buf(&path_bytes[pos + 3..], &mut l.name);
-        } else if contains_bytes(path_bytes, b"#present") {
-            copy_cstr_buf(b"#present", &mut l.name);
-        } else {
-            l.name[0] = 0;
+                l.name[0] = 0;
+            }
         }
+        l.colpath = if l.kind != SCL_SCALAR || !l.path.is_null() || l.parent >= 0 {
+            pg_strdup_bytes(path_bytes)?
+        } else {
+            ptr::null()
+        };
+        Ok(())
     }
-    l.colpath = if l.kind != SCL_SCALAR || !l.path.is_null() || l.parent >= 0 {
-        // SAFETY: allocates in `CurrentMemoryContext`.
-        unsafe { pg_strdup_bytes(path_bytes)? }
-    } else {
-        ptr::null()
-    };
-    Ok(())
 }
 
 /// # Safety
@@ -297,27 +274,24 @@ pub(crate) unsafe fn sift_rs_src_def_leaf(
 unsafe fn idx_layout_build(
     index: *mut sift_abi::HostRel,
 ) -> Result<*mut SiftSrcLayoutC, SiftError> {
-    let (mut heapoid, mut natts, mut ncols): (u32, c_int, c_int) = (0, 0, 0);
-    let mut cols = ptr::null();
-    // SAFETY: `index` is a valid PG Relation.
-    let tupdesc: *const sift_abi::PgTupleDesc = host_out(ptr::null(), |output, err| unsafe {
-        index_meta_copy_try(
-            index,
-            &mut heapoid,
-            &mut natts,
-            &mut ncols,
-            &mut cols,
-            output,
-            err,
-        )
-    })?;
-    // SAFETY: allocates in `CurrentMemoryContext`.
-    let lay =
-        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        unsafe { pg_alloc(ptr::null_mut(), size_of::<SiftSrcLayoutC>(), 8, true)? }
-            as *mut SiftSrcLayoutC;
-    // SAFETY: `lay` was just allocated.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (mut heapoid, mut natts, mut ncols): (u32, c_int, c_int) = (0, 0, 0);
+        let mut cols = ptr::null();
+        let tupdesc: *const sift_abi::PgTupleDesc = host_out(ptr::null(), |output, err| {
+            index_meta_copy_try(
+                index,
+                &mut heapoid,
+                &mut natts,
+                &mut ncols,
+                &mut cols,
+                output,
+                err,
+            )
+        })?;
+        let lay =
+            pg_alloc(ptr::null_mut(), size_of::<SiftSrcLayoutC>(), 8, true)? as *mut SiftSrcLayoutC;
+
         (*lay).heapoid = heapoid;
         (*lay).natts = natts;
         let mut attexprs: *mut c_void = ptr::null_mut();
@@ -337,56 +311,53 @@ unsafe fn idx_layout_build(
         for i in 0..ncols {
             src_def_leaf_impl(cols, i, tupdesc.cast(), &mut *leaf_arr.add(i as usize))?;
         }
+
+        Ok(lay)
     }
-    Ok(lay)
 }
 
 pub(crate) unsafe fn f1_idx_layout_impl(
     index: *mut sift_abi::HostRel,
 ) -> Result<*mut SiftSrcLayoutC, SiftError> {
-    let mut plan: u64 = 0;
-    // SAFETY: queries planner memo context.
-    let cx = unsafe { sift_col_plan_memo(&mut plan) };
-    if cx.is_null() {
-        // SAFETY: `index` is valid.
-        return unsafe { idx_layout_build(index) };
-    }
-    // SAFETY: queries RelationGetRelid and SharedInvalidMessageCounter.
-    let oid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(index) };
-    // SAFETY: infallible counter read.
-    let inval = unsafe { inval_counter() };
-
-    if let Some(hit) = LAYOUT_MEMO.with(|cell| {
-        let mut cache = cell.borrow_mut();
-        if cache.plan != plan {
-            cache.entries.clear();
-            cache.plan = plan;
-            return None;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut plan: u64 = 0;
+        let cx = sift_col_plan_memo(&mut plan);
+        if cx.is_null() {
+            return idx_layout_build(index);
         }
-        cache
-            .entries
-            .get(&oid)
-            .and_then(|&(v, p)| if v == inval { Some(p) } else { None })
-    }) {
-        return Ok(hit);
-    }
+        let oid = crate::col::pg_prim::sift_cpg_rel_oid(index);
+        let inval = inval_counter();
 
-    // SAFETY: switches into `cx` and always restores `old` on both Ok and Err.
-    let old = unsafe { sift_r3_mcxt_switch(cx) };
-    // SAFETY: `index` is valid.
-    let built = unsafe { idx_layout_build(index) };
-    // SAFETY: restores caller memory context.
-    unsafe { sift_r3_mcxt_switch(old) };
-    let lay = built?;
-    LAYOUT_MEMO.with(|cell| {
-        let mut cache = cell.borrow_mut();
-        if cache.plan != plan {
-            cache.entries.clear();
-            cache.plan = plan;
+        if let Some(hit) = LAYOUT_MEMO.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            if cache.plan != plan {
+                cache.entries.clear();
+                cache.plan = plan;
+                return None;
+            }
+            cache
+                .entries
+                .get(&oid)
+                .and_then(|&(v, p)| if v == inval { Some(p) } else { None })
+        }) {
+            return Ok(hit);
         }
-        cache.entries.insert(oid, (inval, lay));
-    });
-    Ok(lay)
+
+        let old = sift_r3_mcxt_switch(cx);
+        let built = idx_layout_build(index);
+        sift_r3_mcxt_switch(old);
+        let lay = built?;
+        LAYOUT_MEMO.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            if cache.plan != plan {
+                cache.entries.clear();
+                cache.plan = plan;
+            }
+            cache.entries.insert(oid, (inval, lay));
+        });
+        Ok(lay)
+    }
 }
 
 /// # Safety
@@ -582,41 +553,40 @@ pub(crate) unsafe fn f1_idx_stats_impl(
     index: *mut sift_abi::HostRel,
     st: *mut SiftSrcStatsC,
 ) -> Result<(), SiftError> {
-    // SAFETY: `index` is valid.
-    let (memo, ncols, cols, stats) = unsafe { fetch_col_index_meta(index)? };
-    // SAFETY: zero-init `st`.
-    unsafe { ptr::write_bytes(st, 0, 1) };
-    // SAFETY: `st` is valid.
-    let st_ref = unsafe { &mut *st };
-    st_ref.nrows = stats.nrows as f64;
-    st_ref.nunits = f64::from(stats.nunits);
-    st_ref.bytes = stats.bytes as f64;
-    st_ref.keyed_frac = stats.keyed_frac;
-    st_ref.allvisible_frac = stats.allvisible_frac;
-    st_ref.exact_frac = (1.0 - stats.keyed_frac) * stats.clean_frac
-        + if stats.clean_frac >= 1.0 {
-            stats.keyed_frac
-        } else {
-            0.0
-        };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (memo, ncols, cols, stats) = fetch_col_index_meta(index)?;
+        ptr::write_bytes(st, 0, 1);
+        let st_ref = &mut *st;
+        st_ref.nrows = stats.nrows as f64;
+        st_ref.nunits = f64::from(stats.nunits);
+        st_ref.bytes = stats.bytes as f64;
+        st_ref.keyed_frac = stats.keyed_frac;
+        st_ref.allvisible_frac = stats.allvisible_frac;
+        st_ref.exact_frac = (1.0 - stats.keyed_frac) * stats.clean_frac
+            + if stats.clean_frac >= 1.0 {
+                stats.keyed_frac
+            } else {
+                0.0
+            };
 
-    let max_leaves = max_layout_leaves();
-    let n = (ncols.max(0) as usize).min(max_leaves);
-    let mut wovf = [false; SIFT_COLSRC_MAX_LEAVES];
-    let mut wjnull = [false; SIFT_COLSRC_MAX_LEAVES];
-    for i in 0..n {
-        let bit = col_ovf_bit(i as c_int);
-        wovf[i] = (stats.wbuf_ovf & bit) != 0;
-        wjnull[i] = (stats.wbuf_jnull & bit) != 0;
-    }
-    // SAFETY: `cols`, `memo.leaves`, `wovf`, `wjnull`, `st` are valid.
-    unsafe { sift_src_leaf_stats(cols, ncols, memo.leaves, wovf.as_ptr(), wjnull.as_ptr(), st) };
-    for (i, wv) in wovf.iter().enumerate().take(n) {
-        if *wv && st_ref.ovf[i] {
-            st_ref.unheld_rows[i] += stats.wbuf_ovf_rows as f64;
+        let max_leaves = max_layout_leaves();
+        let n = (ncols.max(0) as usize).min(max_leaves);
+        let mut wovf = [false; SIFT_COLSRC_MAX_LEAVES];
+        let mut wjnull = [false; SIFT_COLSRC_MAX_LEAVES];
+        for i in 0..n {
+            let bit = col_ovf_bit(i as c_int);
+            wovf[i] = (stats.wbuf_ovf & bit) != 0;
+            wjnull[i] = (stats.wbuf_jnull & bit) != 0;
         }
+        sift_src_leaf_stats(cols, ncols, memo.leaves, wovf.as_ptr(), wjnull.as_ptr(), st);
+        for (i, wv) in wovf.iter().enumerate().take(n) {
+            if *wv && st_ref.ovf[i] {
+                st_ref.unheld_rows[i] += stats.wbuf_ovf_rows as f64;
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -636,30 +606,26 @@ pub(crate) unsafe fn sift_rs_f1_idx_scope_stats(
     st: *mut SiftSrcStatsC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `index` is valid.
-    let (memo, ncols, cols, stats) = unsafe { fetch_col_index_meta(index)? };
-    if memo.scope_leaves.is_null() {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    // SAFETY: zero-init `st`.
-    unsafe { ptr::write_bytes(st, 0, 1) };
-    let clean_frac = stats.clean_frac;
-    // SAFETY: `st` and `cols` are valid.
-    let st_ref = unsafe { &mut *st };
-    st_ref.scope = true;
-    // SAFETY: `cols` has `ncols` entries.
-    let has_time = unsafe { sift_scope_time_leaf(cols, ncols) >= 0 };
-    st_ref.exact_frac = if has_time || clean_frac >= 1.0 {
-        clean_frac
-    } else {
-        0.0
-    };
-    let wovf = [false; SIFT_COLSRC_MAX_LEAVES];
-    let wjnull = [false; SIFT_COLSRC_MAX_LEAVES];
-    // SAFETY: `cols`, `memo.scope_leaves`, `wovf`, `wjnull`, `st` are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (memo, ncols, cols, stats) = fetch_col_index_meta(index)?;
+        if memo.scope_leaves.is_null() {
+            *out = false;
+            return Ok(());
+        }
+        ptr::write_bytes(st, 0, 1);
+        let clean_frac = stats.clean_frac;
+        let st_ref = &mut *st;
+        st_ref.scope = true;
+        let has_time = sift_scope_time_leaf(cols, ncols) >= 0;
+        st_ref.exact_frac = if has_time || clean_frac >= 1.0 {
+            clean_frac
+        } else {
+            0.0
+        };
+        let wovf = [false; SIFT_COLSRC_MAX_LEAVES];
+        let wjnull = [false; SIFT_COLSRC_MAX_LEAVES];
+
         sift_src_leaf_stats(
             cols,
             ncols,
@@ -669,6 +635,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_scope_stats(
             st,
         );
         *out = true;
+
+        Ok(())
     }
-    Ok(())
 }

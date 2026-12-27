@@ -28,7 +28,7 @@ unsafe fn run_view(r: *const c_void) -> CStarRunParView {
 }
 
 #[inline]
-unsafe fn dim_flat_bytes(v: &CStarRunParView, d: usize) -> u64 {
+fn dim_flat_bytes(v: &CStarRunParView, d: usize) -> u64 {
     // SAFETY: `d < v.ndims`.
     unsafe {
         let f = *v.found.add(d);
@@ -54,8 +54,7 @@ pub unsafe fn sift_agg_star_flat_bytes(r: *const c_void) -> u64 {
     let ndims = v.ndims as usize;
     let mut bytes = maxalign((2 * ndims * core::mem::size_of::<u64>()) as u64);
     for d in 0..ndims {
-        // SAFETY: `d < ndims`.
-        bytes += unsafe { dim_flat_bytes(&v, d) };
+        bytes += dim_flat_bytes(&v, d);
     }
     bytes
 }
@@ -65,16 +64,15 @@ pub unsafe fn sift_agg_star_flat_bytes(r: *const c_void) -> u64 {
 /// # Safety
 /// `r` must be valid and `dst` must have at least `sift_agg_star_flat_bytes(r)` writable bytes.
 pub unsafe extern "C" fn sift_agg_star_flat_write(r: *const c_void, dst: *mut c_char) -> u64 {
-    // SAFETY: `r` is valid.
-    let v = unsafe { run_view(r) };
-    let ndims = v.ndims as usize;
-    let off = dst.cast::<u64>();
-    let mut at = maxalign((2 * ndims * core::mem::size_of::<u64>()) as u64);
-    let mut rows = 0u64;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let v = run_view(r);
+        let ndims = v.ndims as usize;
+        let off = dst.cast::<u64>();
+        let mut at = maxalign((2 * ndims * core::mem::size_of::<u64>()) as u64);
+        let mut rows = 0u64;
 
-    for d in 0..ndims {
-        // SAFETY: `d < ndims` and `dst` has enough space.
-        unsafe {
+        for d in 0..ndims {
             *off.add(2 * d) = at;
             let f = *v.found.add(d);
             let dim = v.dim.add(d);
@@ -90,6 +88,6 @@ pub unsafe extern "C" fn sift_agg_star_flat_write(r: *const c_void, dst: *mut c_
             }
             at += dim_flat_bytes(&v, d);
         }
+        rows
     }
-    rows
 }

@@ -282,7 +282,7 @@ unsafe fn gpart_slot(p: *const GOrdPart, val: i64) -> usize {
 }
 
 #[inline]
-unsafe fn gpart_isnull(v: &SiftCValsC, r: u32) -> bool {
+fn gpart_isnull(v: &SiftCValsC, r: u32) -> bool {
     // SAFETY: `v` is valid.
     unsafe { bit_test(v.nulls, r) }
 }

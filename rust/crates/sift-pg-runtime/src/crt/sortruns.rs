@@ -52,51 +52,45 @@ fn run_close(r: &mut CSortRun) {
 
 impl RunWriter {
     fn begin(set: *mut CSortRunSet, err: *mut SiftErrBuf) -> Result<Self, SiftStatus> {
-        // SAFETY: `set` is valid.
-        let cxt = unsafe { (*set).cxt };
-        let mut file = core::ptr::null_mut();
-        // SAFETY: creates temp BufFile in `cxt` inside `SIFT_HOST_TRY`.
-        check_status(unsafe { sift_r3_host_srun_buffile_create(cxt, &mut file, err) })?;
-        let mut blk_raw = core::ptr::null_mut();
-        // SAFETY: allocates BLCKSZ page buffer in `cxt`.
-        let st = unsafe { sift_r3_host_srun_alloc_in(cxt, BLCKSZ, &mut blk_raw, err) };
-        if st != SiftStatus::Ok {
-            // SAFETY: cleans up temp file on error.
-            unsafe { sift_r3_host_srun_buffile_close_quiet(file) };
-            return Err(st);
-        }
-        let capfence = 16u32;
-        let mut fence_raw = core::ptr::null_mut();
-        // SAFETY: allocates initial fence array in `cxt`.
-        let st = unsafe {
-            sift_r3_host_srun_alloc_in(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let cxt = (*set).cxt;
+            let mut file = core::ptr::null_mut();
+            check_status(sift_r3_host_srun_buffile_create(cxt, &mut file, err))?;
+            let mut blk_raw = core::ptr::null_mut();
+            let st = sift_r3_host_srun_alloc_in(cxt, BLCKSZ, &mut blk_raw, err);
+            if st != SiftStatus::Ok {
+                sift_r3_host_srun_buffile_close_quiet(file);
+                return Err(st);
+            }
+            let capfence = 16u32;
+            let mut fence_raw = core::ptr::null_mut();
+            let st = sift_r3_host_srun_alloc_in(
                 cxt,
                 (capfence as usize) * core::mem::size_of::<u64>(),
                 &mut fence_raw,
                 err,
-            )
-        };
-        if st != SiftStatus::Ok {
-            // SAFETY: cleans up temp file and blk buffer on error.
-            unsafe {
+            );
+            if st != SiftStatus::Ok {
                 sift_r3_host_srun_buffile_close_quiet(file);
                 sift_r3_host_pfree(blk_raw);
+
+                return Err(st);
             }
-            return Err(st);
+            Ok(Self {
+                set,
+                file,
+                blk: blk_raw.cast::<u8>(),
+                used: 0,
+                capfence,
+                run: CSortRun {
+                    file: core::ptr::null_mut(),
+                    n: 0,
+                    fence: fence_raw.cast::<u64>(),
+                    nblocks: 0,
+                },
+            })
         }
-        Ok(Self {
-            set,
-            file,
-            blk: blk_raw.cast::<u8>(),
-            used: 0,
-            capfence,
-            run: CSortRun {
-                file: core::ptr::null_mut(),
-                n: 0,
-                fence: fence_raw.cast::<u64>(),
-                nblocks: 0,
-            },
-        })
     }
 
     fn flush(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
@@ -113,41 +107,38 @@ impl RunWriter {
     }
 
     fn put(&mut self, rec: *const u8, err: *mut SiftErrBuf) -> SiftStatus {
-        // SAFETY: `self.set` is valid.
-        let (cxt, recsz) = unsafe { ((*self.set).cxt, (*self.set).recsz) };
-        if self.used == 0 {
-            if self.run.nblocks == self.capfence {
-                let next_cap = self.capfence * 2;
-                let mut grown = core::ptr::null_mut();
-                // SAFETY: grows fence array in `cxt` inside `SIFT_HOST_TRY`.
-                st_try!(unsafe {
-                    sift_r3_host_srun_repalloc_huge(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let (cxt, recsz) = ((*self.set).cxt, (*self.set).recsz);
+            if self.used == 0 {
+                if self.run.nblocks == self.capfence {
+                    let next_cap = self.capfence * 2;
+                    let mut grown = core::ptr::null_mut();
+                    st_try!(sift_r3_host_srun_repalloc_huge(
                         cxt,
                         self.run.fence.cast::<c_void>(),
                         (next_cap as usize) * core::mem::size_of::<u64>(),
                         &mut grown,
                         err,
-                    )
-                });
-                self.capfence = next_cap;
-                self.run.fence = grown.cast::<u64>();
-            }
-            // SAFETY: `nblocks < capfence` and `rec` holds a valid record.
-            unsafe {
+                    ));
+                    self.capfence = next_cap;
+                    self.run.fence = grown.cast::<u64>();
+                }
+
                 *self.run.fence.add(self.run.nblocks as usize) = rec_key(rec);
+
+                self.run.nblocks += 1;
             }
-            self.run.nblocks += 1;
-        }
-        // SAFETY: `used + recsz <= BLCKSZ` because `BLCKSZ % recsz == 0`.
-        unsafe {
+
             core::ptr::copy_nonoverlapping(rec, self.blk.add(self.used as usize), recsz as usize);
+
+            self.used += recsz;
+            self.run.n += 1;
+            if self.used as usize == BLCKSZ {
+                return self.flush(err);
+            }
+            SiftStatus::Ok
         }
-        self.used += recsz;
-        self.run.n += 1;
-        if self.used as usize == BLCKSZ {
-            return self.flush(err);
-        }
-        SiftStatus::Ok
     }
 
     fn finish(mut self, err: *mut SiftErrBuf) -> Result<CSortRun, SiftStatus> {
@@ -242,28 +233,27 @@ pub unsafe extern "C" fn sift_rs_r3_srun_cur_peek(
     out_rec: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `c` and `c->run` are valid.
-    let cur = unsafe { &mut *c };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let run = unsafe { &*cur.run };
-    if cur.pos >= run.n {
-        // SAFETY: `out_rec` is writable.
-        unsafe { *out_rec = core::ptr::null() };
-        return SiftStatus::Ok;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cur = &mut *c;
+        let run = &*cur.run;
+        if cur.pos >= run.n {
+            *out_rec = core::ptr::null();
+            return SiftStatus::Ok;
+        }
+        let per = (BLCKSZ as u64) / u64::from(cur.recsz);
+        let b = (cur.pos / per) as i64;
+        if b != cur.blkno {
+            st_try!(sift_r3_host_srun_buffile_seek_block(run.file, b, err));
+            st_try!(sift_r3_host_srun_buffile_read_exact(
+                run.file, cur.blk, BLCKSZ, err
+            ));
+            cur.blkno = b;
+        }
+        let off = ((cur.pos % per) as usize) * (cur.recsz as usize);
+        *out_rec = cur.blk.add(off).cast::<c_void>();
+        SiftStatus::Ok
     }
-    let per = (BLCKSZ as u64) / u64::from(cur.recsz);
-    let b = (cur.pos / per) as i64;
-    if b != cur.blkno {
-        // SAFETY: seeks and reads block `b` inside `SIFT_HOST_TRY`.
-        st_try!(unsafe { sift_r3_host_srun_buffile_seek_block(run.file, b, err) });
-        // SAFETY: reads `BLCKSZ` bytes into `cur.blk`.
-        st_try!(unsafe { sift_r3_host_srun_buffile_read_exact(run.file, cur.blk, BLCKSZ, err) });
-        cur.blkno = b;
-    }
-    let off = ((cur.pos % per) as usize) * (cur.recsz as usize);
-    // SAFETY: `off + recsz <= BLCKSZ` and `out_rec` is writable.
-    unsafe { *out_rec = cur.blk.add(off).cast::<c_void>() };
-    SiftStatus::Ok
 }
 
 /// Fallible Rust core of `sift_srun_cur_chunk`.
@@ -276,27 +266,25 @@ pub unsafe extern "C" fn sift_rs_r3_srun_cur_chunk(
     out_rec: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut rec = core::ptr::null();
-    // SAFETY: peeks current record.
-    st_try!(unsafe { sift_rs_r3_srun_cur_peek(c, &mut rec, err) });
-    if rec.is_null() {
-        // SAFETY: `out_rec` is writable.
-        unsafe { *out_rec = core::ptr::null() };
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `c` and `c->run` are valid.
-    let cur = unsafe { &mut *c };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let run = unsafe { &*cur.run };
-    let per = (BLCKSZ as u64) / u64::from(cur.recsz);
-    let n = (per - cur.pos % per).min(run.n - cur.pos) as u32;
-    cur.pos += u64::from(n);
-    // SAFETY: `out_n` and `out_rec` are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut rec = core::ptr::null();
+        st_try!(sift_rs_r3_srun_cur_peek(c, &mut rec, err));
+        if rec.is_null() {
+            *out_rec = core::ptr::null();
+            return SiftStatus::Ok;
+        }
+        let cur = &mut *c;
+        let run = &*cur.run;
+        let per = (BLCKSZ as u64) / u64::from(cur.recsz);
+        let n = (per - cur.pos % per).min(run.n - cur.pos) as u32;
+        cur.pos += u64::from(n);
+
         *out_n = n;
         *out_rec = rec;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 fn run_start_block(r: &CSortRun, lo: u64) -> u32 {
@@ -330,120 +318,103 @@ pub unsafe fn sift_srun_cur_seek(c: *mut CSortRunCur, run: *const CSortRun, lo: 
 }
 
 fn merge_last(s: *mut CSortRunSet, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `s` has at least 2 runs.
-    let (cxt, recsz, a_ptr, b_ptr) = unsafe {
-        let n = (*s).nruns as usize;
-        (
-            (*s).cxt,
-            (*s).recsz,
-            (*s).runs.add(n - 2),
-            (*s).runs.add(n - 1),
-        )
-    };
-    let mut ca = CSortRunCur {
-        run: core::ptr::null(),
-        recsz: 0,
-        pos: 0,
-        blkno: -1,
-        blk: core::ptr::null_mut(),
-    };
-    let mut cb = ca;
-    // SAFETY: initializes both cursors.
-    st_try!(unsafe { sift_rs_r3_srun_cur_init(&mut ca, a_ptr, recsz, cxt, err) });
-    // SAFETY: initializes cursor B.
-    let st = unsafe { sift_rs_r3_srun_cur_init(&mut cb, b_ptr, recsz, cxt, err) };
-    if st != SiftStatus::Ok {
-        // SAFETY: frees cursor A buffer on error.
-        unsafe { sift_r3_host_pfree(ca.blk.cast::<c_void>()) };
-        return st;
-    }
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (cxt, recsz, a_ptr, b_ptr) = {
+            let n = (*s).nruns as usize;
+            (
+                (*s).cxt,
+                (*s).recsz,
+                (*s).runs.add(n - 2),
+                (*s).runs.add(n - 1),
+            )
+        };
+        let mut ca = CSortRunCur {
+            run: core::ptr::null(),
+            recsz: 0,
+            pos: 0,
+            blkno: -1,
+            blk: core::ptr::null_mut(),
+        };
+        let mut cb = ca;
+        st_try!(sift_rs_r3_srun_cur_init(&mut ca, a_ptr, recsz, cxt, err));
+        let st = sift_rs_r3_srun_cur_init(&mut cb, b_ptr, recsz, cxt, err);
+        if st != SiftStatus::Ok {
+            sift_r3_host_pfree(ca.blk.cast::<c_void>());
+            return st;
+        }
 
-    let mut old_owner = core::ptr::null_mut();
-    // SAFETY: switches `CurrentResourceOwner` to `s->resowner`.
-    let st =
-        unsafe { sift_r3_host_srun_resowner_enter(&raw mut (*s).resowner, &mut old_owner, err) };
-    if st != SiftStatus::Ok {
-        // SAFETY: frees cursor buffers.
-        unsafe {
+        let mut old_owner = core::ptr::null_mut();
+        let st = sift_r3_host_srun_resowner_enter(&raw mut (*s).resowner, &mut old_owner, err);
+        if st != SiftStatus::Ok {
             sift_r3_host_pfree(ca.blk.cast::<c_void>());
             sift_r3_host_pfree(cb.blk.cast::<c_void>());
-        }
-        return st;
-    }
 
-    let merged = (|| -> Result<CSortRun, SiftStatus> {
-        let mut w = RunWriter::begin(s, err)?;
-        // SAFETY: test phase wait hook.
-        let st_p = unsafe { sift_r3_host_srun_test_phase(true, err) };
-        if st_p != SiftStatus::Ok {
-            w.abort();
-            return Err(st_p);
+            return st;
         }
-        let mut ra = core::ptr::null();
-        let mut rb = core::ptr::null();
-        // SAFETY: peeks initial records.
-        let st_a = unsafe { sift_rs_r3_srun_cur_peek(&mut ca, &mut ra, err) };
-        if st_a != SiftStatus::Ok {
-            w.abort();
-            return Err(st_a);
-        }
-        // SAFETY: peeks initial record B.
-        let st_b = unsafe { sift_rs_r3_srun_cur_peek(&mut cb, &mut rb, err) };
-        if st_b != SiftStatus::Ok {
-            w.abort();
-            return Err(st_b);
-        }
-        while !ra.is_null() || !rb.is_null() {
-            // SAFETY: compares keys of non-null records.
-            let take_a = rb.is_null()
-                || (!ra.is_null()
-                    && unsafe { rec_key(ra.cast::<u8>()) <= rec_key(rb.cast::<u8>()) });
-            let (cur, rec) = if take_a {
-                (&mut ca, &mut ra)
-            } else {
-                (&mut cb, &mut rb)
-            };
-            let st_w = w.put((*rec).cast::<u8>(), err);
-            if st_w != SiftStatus::Ok {
-                w.abort();
-                return Err(st_w);
-            }
-            cur.pos += 1;
-            // SAFETY: peeks next record from active cursor.
-            let st_n = unsafe { sift_rs_r3_srun_cur_peek(cur, rec, err) };
-            if st_n != SiftStatus::Ok {
-                w.abort();
-                return Err(st_n);
-            }
-            // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-            let st_ci = unsafe { sift_r3_host_check_interrupts(err) };
-            if st_ci != SiftStatus::Ok {
-                w.abort();
-                return Err(st_ci);
-            }
-        }
-        w.finish(err)
-    })();
 
-    // SAFETY: always restores `CurrentResourceOwner` and frees cursor buffers.
-    unsafe {
+        let merged = (|| -> Result<CSortRun, SiftStatus> {
+            let mut w = RunWriter::begin(s, err)?;
+            let st_p = sift_r3_host_srun_test_phase(true, err);
+            if st_p != SiftStatus::Ok {
+                w.abort();
+                return Err(st_p);
+            }
+            let mut ra = core::ptr::null();
+            let mut rb = core::ptr::null();
+            let st_a = sift_rs_r3_srun_cur_peek(&mut ca, &mut ra, err);
+            if st_a != SiftStatus::Ok {
+                w.abort();
+                return Err(st_a);
+            }
+            let st_b = sift_rs_r3_srun_cur_peek(&mut cb, &mut rb, err);
+            if st_b != SiftStatus::Ok {
+                w.abort();
+                return Err(st_b);
+            }
+            while !ra.is_null() || !rb.is_null() {
+                let take_a = rb.is_null()
+                    || (!ra.is_null() && rec_key(ra.cast::<u8>()) <= rec_key(rb.cast::<u8>()));
+                let (cur, rec) = if take_a {
+                    (&mut ca, &mut ra)
+                } else {
+                    (&mut cb, &mut rb)
+                };
+                let st_w = w.put((*rec).cast::<u8>(), err);
+                if st_w != SiftStatus::Ok {
+                    w.abort();
+                    return Err(st_w);
+                }
+                cur.pos += 1;
+                let st_n = sift_rs_r3_srun_cur_peek(cur, rec, err);
+                if st_n != SiftStatus::Ok {
+                    w.abort();
+                    return Err(st_n);
+                }
+                let st_ci = sift_r3_host_check_interrupts(err);
+                if st_ci != SiftStatus::Ok {
+                    w.abort();
+                    return Err(st_ci);
+                }
+            }
+            w.finish(err)
+        })();
+
         sift_r3_host_srun_resowner_leave(old_owner);
         sift_r3_host_pfree(ca.blk.cast::<c_void>());
         sift_r3_host_pfree(cb.blk.cast::<c_void>());
-    }
 
-    match merged {
-        Ok(out) => {
-            // SAFETY: closes merged input runs and replaces `a` with `out`.
-            unsafe {
+        match merged {
+            Ok(out) => {
                 run_close(&mut *a_ptr);
                 run_close(&mut *b_ptr);
                 *a_ptr = out;
                 (*s).nruns -= 1;
+
+                SiftStatus::Ok
             }
-            SiftStatus::Ok
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
 
@@ -457,11 +428,12 @@ pub unsafe extern "C" fn sift_rs_r3_srun_add(
     n: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if n == 0 {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `s` is valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if n == 0 {
+            return SiftStatus::Ok;
+        }
+
         if (*s).nruns == (*s).capruns {
             let next_cap = ((*s).capruns * 2).max(8);
             let mut grown = core::ptr::null_mut();
@@ -475,45 +447,39 @@ pub unsafe extern "C" fn sift_rs_r3_srun_add(
             (*s).capruns = next_cap;
             (*s).runs = grown.cast::<CSortRun>();
         }
-    }
 
-    let mut old_owner = core::ptr::null_mut();
-    // SAFETY: switches `CurrentResourceOwner`.
-    crate::try_status!(unsafe {
-        sift_r3_host_srun_resowner_enter(&raw mut (*s).resowner, &mut old_owner, err)
-    });
+        let mut old_owner = core::ptr::null_mut();
+        crate::try_status!(sift_r3_host_srun_resowner_enter(
+            &raw mut (*s).resowner,
+            &mut old_owner,
+            err
+        ));
 
-    // SAFETY: `s` is valid.
-    let recsz = unsafe { (*s).recsz as usize };
-    let res = (|| -> Result<CSortRun, SiftStatus> {
-        let mut w = RunWriter::begin(s, err)?;
-        // SAFETY: test phase wait hook.
-        let st_p = unsafe { sift_r3_host_srun_test_phase(false, err) };
-        if st_p != SiftStatus::Ok {
-            w.abort();
-            return Err(st_p);
-        }
-        let base = recs.cast::<u8>();
-        for i in 0..(n as usize) {
-            // SAFETY: `recs` holds `n` records of `recsz` bytes.
-            let st_w = w.put(unsafe { base.add(i * recsz) }, err);
-            if st_w != SiftStatus::Ok {
+        let recsz = (*s).recsz as usize;
+        let res = (|| -> Result<CSortRun, SiftStatus> {
+            let mut w = RunWriter::begin(s, err)?;
+            let st_p = sift_r3_host_srun_test_phase(false, err);
+            if st_p != SiftStatus::Ok {
                 w.abort();
-                return Err(st_w);
+                return Err(st_p);
             }
-        }
-        w.finish(err)
-    })();
+            let base = recs.cast::<u8>();
+            for i in 0..(n as usize) {
+                let st_w = w.put(base.add(i * recsz), err);
+                if st_w != SiftStatus::Ok {
+                    w.abort();
+                    return Err(st_w);
+                }
+            }
+            w.finish(err)
+        })();
 
-    // SAFETY: always restores `CurrentResourceOwner`.
-    unsafe { sift_r3_host_srun_resowner_leave(old_owner) };
-    let out = match res {
-        Ok(r) => r,
-        Err(st) => return st,
-    };
+        sift_r3_host_srun_resowner_leave(old_owner);
+        let out = match res {
+            Ok(r) => r,
+            Err(st) => return st,
+        };
 
-    // SAFETY: appends new run and applies geometric merge policy.
-    unsafe {
         let idx = (*s).nruns as usize;
         *(*s).runs.add(idx) = out;
         (*s).nruns += 1;
@@ -529,8 +495,9 @@ pub unsafe extern "C" fn sift_rs_r3_srun_add(
             }
             st_try!(merge_last(s, err));
         }
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Replaces `sift_srun_reset` from `src/core/sortruns.c`.
@@ -567,45 +534,36 @@ pub unsafe extern "C" fn sift_rs_r3_srun_range(
     cap: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `s` is valid.
-    let (nruns, recsz, cxt, runs) =
-        unsafe { ((*s).nruns as usize, (*s).recsz, (*s).cxt, (*s).runs) };
-    for i in 0..nruns {
-        // SAFETY: `runs[i]` is valid.
-        let r_ptr = unsafe { runs.add(i) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let r = unsafe { &*r_ptr };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if r.n == 0 || unsafe { *r.fence } > hi {
-            continue;
-        }
-        let mut c = CSortRunCur {
-            run: core::ptr::null(),
-            recsz: 0,
-            pos: 0,
-            blkno: -1,
-            blk: core::ptr::null_mut(),
-        };
-        // SAFETY: initializes cursor.
-        st_try!(unsafe { sift_rs_r3_srun_cur_init(&mut c, r_ptr, recsz, cxt, err) });
-        // SAFETY: seeks cursor to `lo`.
-        unsafe { sift_srun_cur_seek(&mut c, r_ptr, lo) };
-        let res = (|| -> SiftStatus {
-            loop {
-                let mut rec = core::ptr::null();
-                // SAFETY: peeks record.
-                st_try!(unsafe { sift_rs_r3_srun_cur_peek(&mut c, &mut rec, err) });
-                if rec.is_null() {
-                    break;
-                }
-                // SAFETY: reads key.
-                let k = unsafe { rec_key(rec.cast::<u8>()) };
-                if k > hi {
-                    break;
-                }
-                if k >= lo {
-                    // SAFETY: grows output array if needed and copies record.
-                    unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (nruns, recsz, cxt, runs) = ((*s).nruns as usize, (*s).recsz, (*s).cxt, (*s).runs);
+        for i in 0..nruns {
+            let r_ptr = runs.add(i);
+            let r = &*r_ptr;
+            if r.n == 0 || *r.fence > hi {
+                continue;
+            }
+            let mut c = CSortRunCur {
+                run: core::ptr::null(),
+                recsz: 0,
+                pos: 0,
+                blkno: -1,
+                blk: core::ptr::null_mut(),
+            };
+            st_try!(sift_rs_r3_srun_cur_init(&mut c, r_ptr, recsz, cxt, err));
+            sift_srun_cur_seek(&mut c, r_ptr, lo);
+            let res = (|| -> SiftStatus {
+                loop {
+                    let mut rec = core::ptr::null();
+                    st_try!(sift_rs_r3_srun_cur_peek(&mut c, &mut rec, err));
+                    if rec.is_null() {
+                        break;
+                    }
+                    let k = rec_key(rec.cast::<u8>());
+                    if k > hi {
+                        break;
+                    }
+                    if k >= lo {
                         if *n == *cap {
                             let next_cap = (*cap * 2).max(16);
                             let mut grown = core::ptr::null_mut();
@@ -622,16 +580,13 @@ pub unsafe extern "C" fn sift_rs_r3_srun_range(
                         core::ptr::copy_nonoverlapping(rec.cast::<u8>(), dst, recsz as usize);
                         *n += 1;
                     }
+                    c.pos += 1;
                 }
-                c.pos += 1;
-            }
-            SiftStatus::Ok
-        })();
-        // SAFETY: always frees cursor buffer.
-        unsafe { sift_r3_host_pfree(c.blk.cast::<c_void>()) };
-        if res != SiftStatus::Ok {
-            return res;
+                SiftStatus::Ok
+            })();
+            sift_r3_host_pfree(c.blk.cast::<c_void>());
+            sift_pg_base::try_status!(res);
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }

@@ -76,15 +76,14 @@ unsafe extern "C" fn gc_op_cb(
     a: *mut CGcOpArg,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if op == 12 {
-        // SAFETY: reads WAL page counter.
-        unsafe { (*a).u64_a = sift_pg_cd_xlog_pages_written() };
-        return SiftStatus::Ok;
-    }
-    {
-        let _f = || {
-            // SAFETY: executes GC host step on active `GcHostCtx`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if op == 12 {
+            (*a).u64_a = sift_pg_cd_xlog_pages_written();
+            return SiftStatus::Ok;
+        }
+        {
+            let _f = || {
                 let g = &mut *ctx.cast::<GcHostCtx>();
                 let arg = &mut *a;
                 if op == 1 {
@@ -147,12 +146,8 @@ unsafe extern "C" fn gc_op_cb(
                     let rl = sift_rs_trail_extents(g.t.rs, 0, 0, &mut nr);
                     let db = sift_rs_trail_copy_dir_blks(g.t.rs, &mut ndir);
                     sift_pg_cd_gc_commit_empty(g.rel, g.pid, g.e.as_ptr().cast(), rl, nr, db, ndir);
-                    if !db.is_null() {
-                        sift_host_free(db);
-                    }
-                    if !rl.is_null() {
-                        sift_host_free(rl);
-                    }
+                    sift_pg_base::guard::free_opt(db);
+                    sift_pg_base::guard::free_opt(rl);
                 } else if op == 9 {
                     let none = CSiftColDeltaAnchor {
                         delta_head_blkno: u32::MAX,
@@ -248,10 +243,11 @@ unsafe extern "C" fn gc_op_cb(
                         &g.shrink_prefix,
                     );
                 }
-            }
-            Ok(())
-        };
-        unsafe { crate::guard::run_ffi(err, _f) }
+
+                Ok(())
+            };
+            crate::guard::run_ffi(err, _f)
+        }
     }
 }
 
@@ -440,9 +436,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
         };
         let parts = sift_pg_cd_manifest_read_parts(f.rel, f.pre_entry, &mut f.pre_nlive);
         f.pre_live = sift_col_delta_sorted_gens(parts, f.pre_nlive);
-        if !parts.is_null() {
-            sift_host_free(parts);
-        }
+        sift_pg_base::guard::free_opt(parts);
         sift_pg_cd_fo_hz_reinit(f.hc);
         let mut plan = core::mem::MaybeUninit::<CSiftColDeltaCompactPlan>::zeroed().assume_init();
         sift_col_delta_compact_stream(
@@ -582,9 +576,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
             stripped,
             f.stripped,
         );
-        if !fr.is_null() {
-            sift_host_free(fr);
-        }
+        sift_pg_base::guard::free_opt(fr);
         trail_free(&mut t);
         true
     }

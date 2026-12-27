@@ -216,27 +216,26 @@ pub unsafe fn sift_rs_dw_add(
     dict_max: u64,
     max_block_bytes: u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let (wr, ops_v, inf, tbytes) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (wr, ops_v, inf, tbytes) = (
             &mut (*w).0,
             *ops,
             &*info,
             opt_slice(term.cast::<u8>(), len.max(0) as usize),
+        );
+        let meta = c_info_to_meta(inf);
+        let inline_pos = opt_slice(inf.inline_pos, inf.pos_len as usize);
+        let mut host = WriteHostAdapter { ctx, ops: ops_v };
+        wr.add(
+            &mut host,
+            tbytes,
+            &meta,
+            inline_pos,
+            dict_max,
+            max_block_bytes,
         )
-    };
-    let meta = c_info_to_meta(inf);
-    // SAFETY: `inline_pos` is valid for `pos_len` bytes when inline+pos.
-    let inline_pos = unsafe { opt_slice(inf.inline_pos, inf.pos_len as usize) };
-    let mut host = WriteHostAdapter { ctx, ops: ops_v };
-    wr.add(
-        &mut host,
-        tbytes,
-        &meta,
-        inline_pos,
-        dict_max,
-        max_block_bytes,
-    )
+    }
 }
 
 /// Flushes any partial block and reports final section sizes and root slice.
@@ -359,10 +358,8 @@ pub unsafe extern "C" fn sift_rs_dr_fst_meta(
         (fst_len_out, dr.fst_len),
         (nblocks_out, dr.nblocks),
     ] {
-        if !slot.is_null() {
-            // SAFETY: `slot` checked non-null.
-            unsafe { *slot = val };
-        }
+        // SAFETY: caller guarantees `slot` is writable when non-null.
+        unsafe { sift_pg_base::guard::write_opt(slot, val) };
     }
 }
 
@@ -380,18 +377,16 @@ pub unsafe fn sift_rs_dr_lookup(
     info: *mut SiftTermInfo,
     found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let (dr, ops_v, tbytes) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (dr, ops_v, tbytes) = (
             &mut (*d).0,
             *ops,
             opt_slice(term.cast::<u8>(), len.max(0) as usize),
-        )
-    };
-    let mut host = ReadHostAdapter { ctx, ops: ops_v };
-    let res = dr.lookup(&mut host, tbytes)?;
-    // SAFETY: `info` and `found_out` are writable.
-    unsafe {
+        );
+        let mut host = ReadHostAdapter { ctx, ops: ops_v };
+        let res = dr.lookup(&mut host, tbytes)?;
+
         match res {
             Some(entry) => {
                 *info = entry_to_c(&entry, &dr.blk_buf);
@@ -399,8 +394,9 @@ pub unsafe fn sift_rs_dr_lookup(
             }
             None => *found_out = false,
         }
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Visits uniformly spaced dictionary samples.
@@ -425,30 +421,29 @@ pub unsafe fn sift_rs_dr_samples(
     >,
     visit_arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let (dr, ops_v) = unsafe { (&mut (*d).0, *ops) };
-    let cb = visit_try.ok_or_else(|| SiftError::Invariant {
-        msg: "missing sample callback".to_owned(),
-    })?;
-    let mut host = ReadHostAdapter { ctx, ops: ops_v };
-    dr.samples(&mut host, max_samples.max(1) as usize, |t, post, cnt| {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps C sample visitor in `PG_TRY`.
-        let st = unsafe {
-            cb(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (dr, ops_v) = (&mut (*d).0, *ops);
+        let cb = visit_try.ok_or_else(|| SiftError::Invariant {
+            msg: "missing sample callback".to_owned(),
+        })?;
+        let mut host = ReadHostAdapter { ctx, ops: ops_v };
+        dr.samples(&mut host, max_samples.max(1) as usize, |t, post, cnt| {
+            let mut eb = SiftErrBuf::default();
+            let st = cb(
                 visit_arg,
                 t.as_ptr().cast::<c_char>(),
                 t.len() as c_int,
                 post,
                 cnt,
                 &mut eb,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(errbuf_to_sift(st, &eb));
-        }
-        Ok(())
-    })
+            );
+            if st != SiftStatus::Ok {
+                return Err(errbuf_to_sift(st, &eb));
+            }
+            Ok(())
+        })
+    }
 }
 
 /// Visits matching terms inside one block (used by FST block scan).
@@ -484,65 +479,60 @@ pub unsafe extern "C" fn sift_rs_dr_visit_block(
     cont_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: caller provides valid pointers.
-        let (dr, ops_v) = unsafe { (&(*d).0, *ops) };
-        let mcb = match_try.ok_or_else(|| SiftError::Invariant {
-            msg: "missing match_try".to_owned(),
-        })?;
-        let vcb = visit_try.ok_or_else(|| SiftError::Invariant {
-            msg: "missing visit_try".to_owned(),
-        })?;
-        let mut host = ReadHostAdapter { ctx, ops: ops_v };
-        let mut buf = Vec::new();
-        let cont = dr.visit_block_matching(
-            &mut host,
-            block_id,
-            &mut buf,
-            |t| {
-                let mut ok = false;
-                let mut eb = SiftErrBuf::default();
-                // SAFETY: `mcb` wraps C matcher in `PG_TRY`.
-                let st = unsafe {
-                    mcb(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let (dr, ops_v) = (&(*d).0, *ops);
+            let mcb = match_try.ok_or_else(|| SiftError::Invariant {
+                msg: "missing match_try".to_owned(),
+            })?;
+            let vcb = visit_try.ok_or_else(|| SiftError::Invariant {
+                msg: "missing visit_try".to_owned(),
+            })?;
+            let mut host = ReadHostAdapter { ctx, ops: ops_v };
+            let mut buf = Vec::new();
+            let cont = dr.visit_block_matching(
+                &mut host,
+                block_id,
+                &mut buf,
+                |t| {
+                    let mut ok = false;
+                    let mut eb = SiftErrBuf::default();
+                    let st = mcb(
                         cb_arg,
                         t.as_ptr().cast::<c_char>(),
                         t.len() as c_int,
                         &mut ok,
                         &mut eb,
-                    )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(errbuf_to_sift(st, &eb));
-                }
-                Ok(ok)
-            },
-            |t, entry, blk_buf| {
-                let info = entry_to_c(entry, blk_buf);
-                let mut keep = true;
-                let mut eb = SiftErrBuf::default();
-                // SAFETY: `vcb` wraps C visitor in `PG_TRY`.
-                let st = unsafe {
-                    vcb(
+                    );
+                    if st != SiftStatus::Ok {
+                        return Err(errbuf_to_sift(st, &eb));
+                    }
+                    Ok(ok)
+                },
+                |t, entry, blk_buf| {
+                    let info = entry_to_c(entry, blk_buf);
+                    let mut keep = true;
+                    let mut eb = SiftErrBuf::default();
+                    let st = vcb(
                         cb_arg,
                         t.as_ptr().cast::<c_char>(),
                         t.len() as c_int,
                         &info,
                         &mut keep,
                         &mut eb,
-                    )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(errbuf_to_sift(st, &eb));
-                }
-                Ok(keep)
-            },
-        )?;
-        // SAFETY: `cont_out` is writable.
-        unsafe { *cont_out = cont };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+                    );
+                    if st != SiftStatus::Ok {
+                        return Err(errbuf_to_sift(st, &eb));
+                    }
+                    Ok(keep)
+                },
+            )?;
+            *cont_out = cont;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// Opens a `RsDictIter` positioned at `lo[..lolen]` (or start if `lo` is null).
@@ -558,19 +548,19 @@ pub unsafe fn sift_rs_di_open(
     lolen: c_int,
     out: *mut *mut RsDictIter,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let (dr, ops_v) = unsafe { (&mut (*d).0, *ops) };
-    let lo_opt = if lo.is_null() {
-        None
-    } else {
-        // SAFETY: `lo` is readable for `lolen` bytes.
-        Some(unsafe { opt_slice(lo.cast::<u8>(), lolen.max(0) as usize) })
-    };
-    let mut host = ReadHostAdapter { ctx, ops: ops_v };
-    let iter = DictIterState::open(dr, &mut host, lo_opt)?;
-    // SAFETY: `out` is writable.
-    unsafe { *out = Box::into_raw(Box::new(RsDictIter(iter))) };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (dr, ops_v) = (&mut (*d).0, *ops);
+        let lo_opt = if lo.is_null() {
+            None
+        } else {
+            Some(opt_slice(lo.cast::<u8>(), lolen.max(0) as usize))
+        };
+        let mut host = ReadHostAdapter { ctx, ops: ops_v };
+        let iter = DictIterState::open(dr, &mut host, lo_opt)?;
+        *out = Box::into_raw(Box::new(RsDictIter(iter)));
+        Ok(())
+    }
 }
 
 /// Drops a `RsDictIter`.
@@ -613,28 +603,26 @@ pub unsafe fn sift_rs_di_next(
     info_out: *mut SiftTermInfo,
     has_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let (itr, dr, ops_v) = unsafe { (&mut (*it).0, &mut (*d).0, *ops) };
-    let hi_opt = if hi.is_null() {
-        None
-    } else {
-        // SAFETY: `hi` is readable for `hilen` bytes.
-        Some(unsafe { opt_slice(hi.cast::<u8>(), hilen.max(0) as usize) })
-    };
-    let mut host = ReadHostAdapter { ctx, ops: ops_v };
-    let res = if let Some(scb) = skip_try {
-        itr.next_skipping(
-            dr,
-            &mut host,
-            hi_opt,
-            Some(|t: &[u8]| {
-                let mut next_p = ptr::null();
-                let mut next_len: c_int = 0;
-                let mut did_skip = false;
-                let mut eb = SiftErrBuf::default();
-                // SAFETY: `scb` wraps C skip callback in `PG_TRY`.
-                let st = unsafe {
-                    scb(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (itr, dr, ops_v) = (&mut (*it).0, &mut (*d).0, *ops);
+        let hi_opt = if hi.is_null() {
+            None
+        } else {
+            Some(opt_slice(hi.cast::<u8>(), hilen.max(0) as usize))
+        };
+        let mut host = ReadHostAdapter { ctx, ops: ops_v };
+        let res = if let Some(scb) = skip_try {
+            itr.next_skipping(
+                dr,
+                &mut host,
+                hi_opt,
+                Some(|t: &[u8]| {
+                    let mut next_p = ptr::null();
+                    let mut next_len: c_int = 0;
+                    let mut did_skip = false;
+                    let mut eb = SiftErrBuf::default();
+                    let st = scb(
                         skip_arg,
                         t.as_ptr().cast::<c_char>(),
                         t.len() as c_int,
@@ -642,29 +630,26 @@ pub unsafe fn sift_rs_di_next(
                         &mut next_len,
                         &mut did_skip,
                         &mut eb,
-                    )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(errbuf_to_sift(st, &eb));
-                }
-                if !did_skip {
-                    return Ok(None);
-                }
-                if next_len <= 0 || next_p.is_null() {
-                    return Ok(Some(Vec::new()));
-                }
-                // SAFETY: `next_p[..next_len]` is readable.
-                let slice = unsafe { opt_slice(next_p.cast::<u8>(), next_len as usize) };
-                Ok(Some(slice.to_vec()))
-            }),
-        )?
-    } else {
-        itr.next_skipping::<_, fn(&[u8]) -> Result<Option<Vec<u8>>, SiftError>>(
-            dr, &mut host, hi_opt, None,
-        )?
-    };
-    // SAFETY: output pointers are writable.
-    unsafe {
+                    );
+                    if st != SiftStatus::Ok {
+                        return Err(errbuf_to_sift(st, &eb));
+                    }
+                    if !did_skip {
+                        return Ok(None);
+                    }
+                    if next_len <= 0 || next_p.is_null() {
+                        return Ok(Some(Vec::new()));
+                    }
+                    let slice = opt_slice(next_p.cast::<u8>(), next_len as usize);
+                    Ok(Some(slice.to_vec()))
+                }),
+            )?
+        } else {
+            itr.next_skipping::<_, fn(&[u8]) -> Result<Option<Vec<u8>>, SiftError>>(
+                dr, &mut host, hi_opt, None,
+            )?
+        };
+
         match res {
             Some(entry) => {
                 *info_out = entry_to_c(&entry, &itr.blk_buf);
@@ -674,8 +659,9 @@ pub unsafe fn sift_rs_di_next(
             }
             None => *has_out = false,
         }
+
+        Ok(())
     }
-    Ok(())
 }
 
 /* ---- TermMatcher exports ---- */
@@ -694,17 +680,16 @@ pub unsafe fn sift_rs_tm_new(
     raw_pfx_len: c_int,
     out: *mut *mut RsTermMatcher,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: input slices are readable when non-null.
-    let (t, pfx) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (t, pfx) = (
             opt_slice(text.cast::<u8>(), textlen.max(0) as usize),
             opt_slice(raw_pfx.cast::<u8>(), raw_pfx_len.max(0) as usize),
-        )
-    };
-    let tm = TermMatcherState::new(kind, t, field_num, pfx)?;
-    // SAFETY: `out` is writable.
-    unsafe { *out = Box::into_raw(Box::new(RsTermMatcher(tm))) };
-    Ok(())
+        );
+        let tm = TermMatcherState::new(kind, t, field_num, pfx)?;
+        *out = Box::into_raw(Box::new(RsTermMatcher(tm)));
+        Ok(())
+    }
 }
 
 /// Drops a `RsTermMatcher`.
@@ -780,18 +765,18 @@ pub unsafe extern "C" fn sift_rs_tm_strip(
     stripped_out: *mut *const c_char,
     slen_out: *mut c_int,
 ) -> bool {
-    // SAFETY: caller provides valid pointers.
-    let (tm, tbytes) = unsafe { (&(*m).0, opt_slice(term.cast::<u8>(), len.max(0) as usize)) };
-    match tm.strip_for_match(tbytes) {
-        Some(s) => {
-            // SAFETY: output pointers are writable.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (tm, tbytes) = (&(*m).0, opt_slice(term.cast::<u8>(), len.max(0) as usize));
+        match tm.strip_for_match(tbytes) {
+            Some(s) => {
                 *stripped_out = s.as_ptr().cast::<c_char>();
                 *slen_out = s.len() as c_int;
+
+                true
             }
-            true
+            None => false,
         }
-        None => false,
     }
 }
 
@@ -807,17 +792,17 @@ pub unsafe extern "C" fn sift_rs_tm_finish_skip(
     next_out: *mut *const c_char,
     nextlen_out: *mut c_int,
 ) -> bool {
-    // SAFETY: caller provides valid pointers.
-    let (tm, tbytes) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (tm, tbytes) = (
             &mut (*m).0,
             opt_slice(term.cast::<u8>(), len.max(0) as usize),
-        )
-    };
-    if dead <= 0 {
-        return false;
+        );
+        if dead <= 0 {
+            return false;
+        }
+        let res = tm.finish_skip(tbytes, dead as usize);
+        write_opt_cstr(res, next_out, &mut *(nextlen_out));
+        true
     }
-    let res = tm.finish_skip(tbytes, dead as usize);
-    write_opt_cstr(res, next_out, unsafe { &mut *(nextlen_out) });
-    true
 }

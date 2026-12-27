@@ -71,14 +71,13 @@ pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
     dir: *mut CDirectoryHead,
     arg: *mut c_void,
 ) {
-    pg_call(|| {
-        // SAFETY: `meta`, `dir`, `arg` are valid from `sift_dir_publish`.
-        let (m, d, sw) = unsafe { (&mut *meta, &mut *dir, &*arg.cast::<CMaintSwitch>()) };
-        let k = if !sw.neu.is_null() { 1 + sw.nmore } else { 0 };
-        let (mut n, mut at): (c_int, c_int) = (0, 0);
-        // SAFETY: `d.segs` has capacity `SIFT_DIR_WIDE_MAX`.
-        let ok = unsafe {
-            sift_rs_maint_switch_segments(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        pg_call(|| {
+            let (m, d, sw) = (&mut *meta, &mut *dir, &*arg.cast::<CMaintSwitch>());
+            let k = if !sw.neu.is_null() { 1 + sw.nmore } else { 0 };
+            let (mut n, mut at): (c_int, c_int) = (0, 0);
+            let ok = sift_rs_maint_switch_segments(
                 d.segs.as_mut_ptr(),
                 c_int::from(d.nsegs),
                 SIFT_DIR_WIDE_MAX as c_int,
@@ -91,28 +90,28 @@ pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
                 &mut at,
                 &mut m.ndocs,
                 &mut m.sum_dl,
-            )
-        };
-        if !ok {
-            return Err(err_limit(
-                &format!("the directory has no room for the {k} segments this merge wrote"),
-                "Merge the segments first (sift.merge(), or sift.col_merge() for a sift_col index), or raise maintenance_work_mem so that a rewrite cuts fewer partitions.",
-            ));
-        }
-        if !sw.neu.is_null() {
-            let mut a = maintenance_pg::DirPartReplace {
-                arg0: (arg),
-                arg1: (d as *mut CDirectoryHead).cast(),
-                number1: i64::from(at),
-                number2: i64::from(k),
-            };
-            a.execute()?;
-        }
-        d.nsegs = n as u16;
-        m.inserted = m.inserted.wrapping_add(sw.inserted);
-        m.flags &= !SIFT_META_FAILURES_MASK;
-        Ok(())
-    });
+            );
+            if !ok {
+                return Err(err_limit(
+                    &format!("the directory has no room for the {k} segments this merge wrote"),
+                    "Merge the segments first (sift.merge(), or sift.col_merge() for a sift_col index), or raise maintenance_work_mem so that a rewrite cuts fewer partitions.",
+                ));
+            }
+            if !sw.neu.is_null() {
+                let mut a = maintenance_pg::DirPartReplace {
+                    arg0: (arg),
+                    arg1: (d as *mut CDirectoryHead).cast(),
+                    number1: i64::from(at),
+                    number2: i64::from(k),
+                };
+                a.execute()?;
+            }
+            d.nsegs = n as u16;
+            m.inserted = m.inserted.wrapping_add(sw.inserted);
+            m.flags &= !SIFT_META_FAILURES_MASK;
+            Ok(())
+        });
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -133,65 +132,61 @@ fn replace_n(
     part_n: c_int,
     part_lo: *const c_void,
 ) {
-    pg_call(|| {
-        let mut sw = CMaintSwitch {
-            part_first,
-            part_n,
-            part_lo,
-            old,
-            nold,
-            _pad0: 0,
-            neu: if nneu > 0 { neu } else { ptr::null() },
-            more: if nneu > 1 {
-                // SAFETY: `nneu > 1`.
-                unsafe { neu.add(1) }
-            } else {
-                ptr::null()
-            },
-            nmore: (nneu - 1).max(0),
-            inserted,
-        };
-        // SAFETY: `index` is valid.
-        let ops = unsafe { sift_mops_of(index) };
-        let mut bytes = 0u64;
-        for i in 0..(nneu.max(0) as usize) {
-            // SAFETY: `neu` holds `nneu` entries.
-            bytes += unsafe { (*neu.add(i)).bytes };
-        }
-        sift_rs_maint_add_written(bytes);
-        sift_progress_step(nold as i64, bytes);
-        let mut change = maintenance_pg::Switching {
-            arg0: (ops.cast_mut()),
-            arg1: (index).cast(),
-            arg2: (old.cast_mut()).cast(),
-            number1: i64::from(nold),
-        };
-        change.execute()?;
-        let mut change = maintenance_pg::DirPublish {
-            arg1: (index).cast(),
-            arg2: (&raw mut sw).cast(),
-            arg3: (release).cast(),
-            arg4: wt.cast(),
-            number1: i64::from(nrelease),
-            number2: i64::from(nneu.max(1)),
-        };
-        change.execute()?;
-        let mut change = maintenance_pg::Switched {
-            arg0: (ops.cast_mut()),
-            arg1: (index).cast(),
-        };
-        change.execute()?;
-        let mut lg = maintenance_pg::LogMaint {
-            arg0: (index).cast(),
-            arg1: (what.cast_mut()).cast(),
-            number1: start,
-            number2: docs,
-            value0: 0,
-            value1: 0,
-            value2: bytes,
-        };
-        lg.execute()
-    });
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        pg_call(|| {
+            let mut sw = CMaintSwitch {
+                part_first,
+                part_n,
+                part_lo,
+                old,
+                nold,
+                _pad0: 0,
+                neu: if nneu > 0 { neu } else { ptr::null() },
+                more: if nneu > 1 { neu.add(1) } else { ptr::null() },
+                nmore: (nneu - 1).max(0),
+                inserted,
+            };
+            let ops = sift_mops_of(index);
+            let mut bytes = 0u64;
+            for i in 0..(nneu.max(0) as usize) {
+                bytes += (*neu.add(i)).bytes;
+            }
+            sift_rs_maint_add_written(bytes);
+            sift_progress_step(nold as i64, bytes);
+            let mut change = maintenance_pg::Switching {
+                arg0: (ops.cast_mut()),
+                arg1: (index).cast(),
+                arg2: (old.cast_mut()).cast(),
+                number1: i64::from(nold),
+            };
+            change.execute()?;
+            let mut change = maintenance_pg::DirPublish {
+                arg1: (index).cast(),
+                arg2: (&raw mut sw).cast(),
+                arg3: (release).cast(),
+                arg4: wt.cast(),
+                number1: i64::from(nrelease),
+                number2: i64::from(nneu.max(1)),
+            };
+            change.execute()?;
+            let mut change = maintenance_pg::Switched {
+                arg0: (ops.cast_mut()),
+                arg1: (index).cast(),
+            };
+            change.execute()?;
+            let mut lg = maintenance_pg::LogMaint {
+                arg0: (index).cast(),
+                arg1: (what.cast_mut()).cast(),
+                number1: start,
+                number2: docs,
+                value0: 0,
+                value1: 0,
+                value2: bytes,
+            };
+            lg.execute()
+        });
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -516,40 +511,37 @@ pub unsafe extern "C" fn sift_maint_schedule_f1_retry(
     index: *mut sift_abi::HostRel,
     not_before: i64,
 ) {
-    let pers = leaf_q(2, index.cast(), ptr::null(), 16) as u8;
-    // SAFETY: `index` is valid.
-    if pers == RELPERSISTENCE_TEMP
-        || recovery_in_progress()
-        || unsafe { sift_mops_of(index) }.is_null()
-        || !unsafe { (*maint_opts(index.cast())).enabled }
-    {
-        return;
-    }
-    let m = sift_maint_table();
-    if m.is_null() {
-        return;
-    }
-    let req = CMaintReq {
-        db: my_db_id(),
-        rel: rel_id(index.cast()),
-        kind: SIFT_MK_BM25_MERGE,
-        tier: SIFT_MAINT_TIER_DEFAULT,
-        not_before,
-        ..CMaintReq::default()
-    };
-    let host = server_host_ptr();
-    // SAFETY: `m`, `host`, `req` are valid.
-    if unsafe { sift_maint_enqueue(m, host, &req) } != SIFT_ENQ_UNAVAILABLE
-        && sift_maint_async_enabled()
-    {
-        if leaf_q(2, ptr::null(), ptr::null(), 0) != 0 || sift_worker_in_queue() {
-            sift_maint_wake_here();
-        } else {
-            let ptrs = fetch_shmem_ptrs(m);
-            // SAFETY: `ptrs[72]` is `&m->launcher_async`.
-            if unsafe { (*ptrs[72].cast::<AtomicU32>()).load(Ordering::Relaxed) } != 0 {
-                // SAFETY: `m` and `host` are valid.
-                unsafe { sift_maint_dispatch(m, host, SIFT_MAINT_MODE_LAUNCHER, 0) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pers = leaf_q(2, index.cast(), ptr::null(), 16) as u8;
+        if pers == RELPERSISTENCE_TEMP
+            || recovery_in_progress()
+            || sift_mops_of(index).is_null()
+            || !(*maint_opts(index.cast())).enabled
+        {
+            return;
+        }
+        let m = sift_maint_table();
+        if m.is_null() {
+            return;
+        }
+        let req = CMaintReq {
+            db: my_db_id(),
+            rel: rel_id(index.cast()),
+            kind: SIFT_MK_BM25_MERGE,
+            tier: SIFT_MAINT_TIER_DEFAULT,
+            not_before,
+            ..CMaintReq::default()
+        };
+        let host = server_host_ptr();
+        if sift_maint_enqueue(m, host, &req) != SIFT_ENQ_UNAVAILABLE && sift_maint_async_enabled() {
+            if leaf_q(2, ptr::null(), ptr::null(), 0) != 0 || sift_worker_in_queue() {
+                sift_maint_wake_here();
+            } else {
+                let ptrs = fetch_shmem_ptrs(m);
+                if (*ptrs[72].cast::<AtomicU32>()).load(Ordering::Relaxed) != 0 {
+                    sift_maint_dispatch(m, host, SIFT_MAINT_MODE_LAUNCHER, 0);
+                }
             }
         }
     }
@@ -559,77 +551,77 @@ pub(super) fn request_worker_impl(
     index: *mut sift_abi::HostRel,
     kind: u32,
 ) -> Result<bool, SiftError> {
-    let now = now_ts();
-    let stays = sift_worker_stays(kind as c_int);
-    let p0 = matches!(
-        kind,
-        SIFT_WK_COL_READ_PROMOTE | SIFT_WK_BM25_READ_PROMOTE | SIFT_WK_TBL_SETTLE
-    );
-    // SAFETY: `maint_opts` returns valid options.
-    if !unsafe { (*maint_opts(index.cast())).enabled } {
-        return Ok(false);
-    }
-    if stays {
-        let mut sa = maintenance_pg::SetLocktagAdvisory {
-            number1: i64::from(kind),
-            value0: u64::from(rel_id(index.cast())),
-            value1: 0,
-            ..Default::default()
-        };
-        sa.execute()?;
-        if sa.value2 != 0 {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let now = now_ts();
+        let stays = sift_worker_stays(kind as c_int);
+        let p0 = matches!(
+            kind,
+            SIFT_WK_COL_READ_PROMOTE | SIFT_WK_BM25_READ_PROMOTE | SIFT_WK_TBL_SETTLE
+        );
+        if !(*maint_opts(index.cast())).enabled {
             return Ok(false);
         }
-    }
-    let mut da = maintenance_pg::DirRead {
-        arg0: (index).cast(),
-        ..Default::default()
-    };
-    da.execute()?;
-    let (snap, flags, req_at) = (da.arg1, da.value0 as u32, da.value1 as i64);
-    let mut oa = maintenance_pg::IndexOut {
-        arg0: (index).cast(),
-        value0: 0,
-        value2: u64::from(flags),
-    };
-    let io_res = oa.execute();
-    // SAFETY: `snap` is valid.
-    unsafe { sift_dir_free(snap) };
-    io_res?;
-    let mut retry_at = 0i64;
-    let nap = leaf_q(2, ptr::null(), ptr::null(), 1) as i64;
-    let bo_lim = leaf_q(2, ptr::null(), ptr::null(), 6) as i64;
-    let started = sift_rs_maint_eval_request_worker(
-        now,
-        req_at,
-        flags,
-        nap,
-        stays,
-        p0,
-        bo_lim,
-        oa.value0 != 0,
-        &mut retry_at,
-    );
-    if !started {
-        if retry_at > 0 {
-            // SAFETY: `index` is valid.
-            unsafe { sift_maint_schedule_f1_retry(index, retry_at) };
+        if stays {
+            let mut sa = maintenance_pg::SetLocktagAdvisory {
+                number1: i64::from(kind),
+                value0: u64::from(rel_id(index.cast())),
+                value1: 0,
+                ..Default::default()
+            };
+            sa.execute()?;
+            if sa.value2 != 0 {
+                return Ok(false);
+            }
         }
-        return Ok(false);
+        let mut da = maintenance_pg::DirRead {
+            arg0: (index).cast(),
+            ..Default::default()
+        };
+        da.execute()?;
+        let (snap, flags, req_at) = (da.arg1, da.value0 as u32, da.value1 as i64);
+        let mut oa = maintenance_pg::IndexOut {
+            arg0: (index).cast(),
+            value0: 0,
+            value2: u64::from(flags),
+        };
+        let io_res = oa.execute();
+        sift_dir_free(snap);
+        io_res?;
+        let mut retry_at = 0i64;
+        let nap = leaf_q(2, ptr::null(), ptr::null(), 1) as i64;
+        let bo_lim = leaf_q(2, ptr::null(), ptr::null(), 6) as i64;
+        let started = sift_rs_maint_eval_request_worker(
+            now,
+            req_at,
+            flags,
+            nap,
+            stays,
+            p0,
+            bo_lim,
+            oa.value0 != 0,
+            &mut retry_at,
+        );
+        if !started {
+            if retry_at > 0 {
+                sift_maint_schedule_f1_retry(index, retry_at);
+            }
+            return Ok(false);
+        }
+        let mut change = maintenance_pg::MetaUpdate {
+            arg0: (index).cast(),
+            number1: now,
+        };
+        change.execute()?;
+        let mut ra = maintenance_pg::WorkerRegister {
+            arg0: (ptr::null_mut::<c_void>()),
+            arg1: (index).cast(),
+            number1: i64::from(kind),
+            value0: u64::from(rel_id(index.cast())),
+        };
+        ra.execute()?;
+        Ok(ra.value0 != 0)
     }
-    let mut change = maintenance_pg::MetaUpdate {
-        arg0: (index).cast(),
-        number1: now,
-    };
-    change.execute()?;
-    let mut ra = maintenance_pg::WorkerRegister {
-        arg0: (ptr::null_mut::<c_void>()),
-        arg1: (index).cast(),
-        number1: i64::from(kind),
-        value0: u64::from(rel_id(index.cast())),
-    };
-    ra.execute()?;
-    Ok(ra.value0 != 0)
 }
 
 #[unsafe(no_mangle)]

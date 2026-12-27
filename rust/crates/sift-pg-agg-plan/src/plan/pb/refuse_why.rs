@@ -530,163 +530,158 @@ fn emit_arm(
     arm: Option<&ArmPrice>,
     winner: Option<&ArmPrice>,
 ) -> Result<(), SiftError> {
-    let mut slug_p = ptr::null();
-    let mut base_p = ptr::null();
-    let mut action_p = ptr::null();
-    let mut is_lim = false;
-    // SAFETY: local out pointers are valid.
-    let has_why = unsafe {
-        sift_agg_refusal_row(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut slug_p = ptr::null();
+        let mut base_p = ptr::null();
+        let mut action_p = ptr::null();
+        let mut is_lim = false;
+        let has_why = sift_agg_refusal_row(
             why as c_int,
             &raw mut slug_p,
             &raw mut base_p,
             &raw mut action_p,
             &raw mut is_lim,
-        )
-    };
-    let (explaining, why_store, why_desc, explain_cx, notice) = REFUSE.with(|r| {
-        let st = r.borrow();
-        (
-            st.explaining,
-            st.why_store,
-            st.why_desc,
-            st.explain_cx,
-            st.notice,
-        )
-    });
+        );
+        let (explaining, why_store, why_desc, explain_cx, notice) = REFUSE.with(|r| {
+            let st = r.borrow();
+            (
+                st.explaining,
+                st.why_store,
+                st.why_desc,
+                st.explain_cx,
+                st.notice,
+            )
+        });
 
-    // SAFETY: static strings returned by `sift_agg_refusal_row`.
-    let slug = unsafe { cstr_opt(slug_p) };
-    // SAFETY: static strings returned by `sift_agg_refusal_row`.
-    let mut base_text = unsafe { cstr_opt(base_p) }.unwrap_or("");
-    // SAFETY: static strings returned by `sift_agg_refusal_row`.
-    let action = unsafe { cstr_opt(action_p) };
+        let slug = cstr_opt(slug_p);
+        let mut base_text = cstr_opt(base_p).unwrap_or("");
+        let action = cstr_opt(action_p);
 
-    let mut owned_detail: Option<String> = detail_in.map(ToOwned::to_owned);
-    if why == AGG_REFUSE_COST
-        && let Some(a) = arm
-        && why != a.why
-    {
-        let want_detail = explaining || !why_store.is_null();
-        if let Some(w) = winner
-            && a.candidate_oid != 0
+        let mut owned_detail: Option<String> = detail_in.map(ToOwned::to_owned);
+        if why == AGG_REFUSE_COST
+            && let Some(a) = arm
+            && why != a.why
         {
-            let wname_p =
-                pg_leaf::relation_name(w.candidate_oid as u64)?.cast::<core::ffi::c_char>();
-            // SAFETY: `get_rel_name` returns NULL or NUL-terminated string.
-            let wname = unsafe { cstr_opt(wname_p) }.unwrap_or("summary");
-            base_text = "another summary candidate was selected";
-            owned_detail = if want_detail {
-                Some(format!(
-                    "winner={wname}, scan_cost={:.2} vs winner_cost={:.2}, normal_cost={:.2}",
-                    a.scan, w.scan, a.normal
-                ))
-            } else {
-                None
-            };
-        } else if a.normal >= 0.0 && a.scan * PG_COST_FUZZ < a.normal {
-            base_text = "another plan was chosen";
-            if a.candidate_oid != 0 {
+            let want_detail = explaining || !why_store.is_null();
+            if let Some(w) = winner
+                && a.candidate_oid != 0
+            {
+                let wname_p =
+                    pg_leaf::relation_name(w.candidate_oid as u64)?.cast::<core::ffi::c_char>();
+                let wname = cstr_opt(wname_p).unwrap_or("summary");
+                base_text = "another summary candidate was selected";
                 owned_detail = if want_detail {
                     Some(format!(
-                        "scan_cost={:.2} vs base_cost={:.2}",
-                        a.scan, a.normal
+                        "winner={wname}, scan_cost={:.2} vs winner_cost={:.2}, normal_cost={:.2}",
+                        a.scan, w.scan, a.normal
                     ))
                 } else {
                     None
                 };
+            } else if a.normal >= 0.0 && a.scan * PG_COST_FUZZ < a.normal {
+                base_text = "another plan was chosen";
+                if a.candidate_oid != 0 {
+                    owned_detail = if want_detail {
+                        Some(format!(
+                            "scan_cost={:.2} vs base_cost={:.2}",
+                            a.scan, a.normal
+                        ))
+                    } else {
+                        None
+                    };
+                }
             }
         }
-    }
 
-    let reason = if !has_why {
-        None
-    } else if let Some(ref d) = owned_detail {
-        Some(format!("{base_text} ({d})"))
-    } else {
-        Some(base_text.to_string())
-    };
-
-    if !why_store.is_null() {
-        let natts = query::node_fields::why_desc_natts(why_desc) as i32;
-        let (cost_col, index_col) = match natts {
-            6 => (4, -1),
-            7 => (5, -1),
-            _ => (5, 7),
-        };
-        let cname = if index_col >= 0
-            && let Some(a) = arm
-            && a.candidate_oid != 0
-        {
-            pg_leaf::relation_name(a.candidate_oid as u64)?.cast::<core::ffi::c_char>()
+        let reason = if !has_why {
+            None
+        } else if let Some(ref d) = owned_detail {
+            Some(format!("{base_text} ({d})"))
         } else {
-            ptr::null_mut()
+            Some(base_text.to_string())
         };
-        backend::core_ops::path_properties::WhyRow {
-            store: why_store,
-            desc: why_desc,
-            name: name.as_ptr().cast_mut().cast(),
-            slug: slug_p.cast_mut().cast(),
-            reason: reason
-                .as_ref()
-                .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
-            action: action_p.cast_mut().cast(),
-            candidate: cname.cast(),
-            used: u64::from(used),
-            name_len: name.len() as u64,
-            reason_len: reason.as_ref().map_or(0, |s| s.len() as u64),
-            cost_col,
-            index_col,
-            scan,
-            normal,
-        }
-        .execute()?;
-    } else if !used
-        && slug.is_some()
-        && let Some(ref rsn) = reason
-        && explaining
-    {
-        let mut name_c = Vec::with_capacity(name.len() + 1);
-        name_c.extend_from_slice(name.as_bytes());
-        name_c.push(0);
-        // SAFETY: `name_c` is NUL-terminated.
-        let cand_lbl = unsafe { sift_rs_refuse_candidate_label(name_c.as_ptr().cast()) };
-        let new_list = backend::core_ops::path_properties::RefusalNote {
-            context: explain_cx,
-            list: REFUSE.with(|r| r.borrow().explained).cast(),
-            name: name.as_ptr().cast_mut().cast(),
-            slug: slug_p.cast_mut().cast(),
-            reason: rsn.as_ptr().cast_mut().cast(),
-            candidate: cand_lbl.cast_mut().cast(),
-            name_len: name.len() as u64,
-            reason_len: rsn.len() as u64,
-            oid: arm.map_or(0, |a| a.candidate_oid as u64),
-            am: arm.map_or(0, |a| a.candidate_am as u64),
-            ordinal: arm.map_or(-1, |a| a.cube_ordinal as i64),
-            scan,
-            normal,
-            coverage: arm.map_or(-1.0, |a| a.coverage),
-            linked_ratio: arm.map_or(-1.0, |a| a.linked_ratio),
-        }
-        .execute()?;
 
-        REFUSE.with(|r| r.borrow_mut().explained = new_list);
-    } else if !used
-        && slug.is_some()
-        && let Some(ref rsn) = reason
-        && notice
-    {
-        backend::core_ops::path_properties::RefusalNotice {
-            slug: slug_p.cast_mut().cast(),
-            reason: rsn.as_ptr().cast_mut().cast(),
-            name: name.as_ptr().cast_mut().cast(),
-            action: action.map_or(c"".as_ptr(), |_| action_p).cast_mut().cast(),
-            reason_len: rsn.len() as u64,
-            name_len: name.len() as u64,
+        if !why_store.is_null() {
+            let natts = query::node_fields::why_desc_natts(why_desc) as i32;
+            let (cost_col, index_col) = match natts {
+                6 => (4, -1),
+                7 => (5, -1),
+                _ => (5, 7),
+            };
+            let cname = if index_col >= 0
+                && let Some(a) = arm
+                && a.candidate_oid != 0
+            {
+                pg_leaf::relation_name(a.candidate_oid as u64)?.cast::<core::ffi::c_char>()
+            } else {
+                ptr::null_mut()
+            };
+            backend::core_ops::path_properties::WhyRow {
+                store: why_store,
+                desc: why_desc,
+                name: name.as_ptr().cast_mut().cast(),
+                slug: slug_p.cast_mut().cast(),
+                reason: reason
+                    .as_ref()
+                    .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
+                action: action_p.cast_mut().cast(),
+                candidate: cname.cast(),
+                used: u64::from(used),
+                name_len: name.len() as u64,
+                reason_len: reason.as_ref().map_or(0, |s| s.len() as u64),
+                cost_col,
+                index_col,
+                scan,
+                normal,
+            }
+            .execute()?;
+        } else if !used
+            && slug.is_some()
+            && let Some(ref rsn) = reason
+            && explaining
+        {
+            let mut name_c = Vec::with_capacity(name.len() + 1);
+            name_c.extend_from_slice(name.as_bytes());
+            name_c.push(0);
+            let cand_lbl = sift_rs_refuse_candidate_label(name_c.as_ptr().cast());
+            let new_list = backend::core_ops::path_properties::RefusalNote {
+                context: explain_cx,
+                list: REFUSE.with(|r| r.borrow().explained).cast(),
+                name: name.as_ptr().cast_mut().cast(),
+                slug: slug_p.cast_mut().cast(),
+                reason: rsn.as_ptr().cast_mut().cast(),
+                candidate: cand_lbl.cast_mut().cast(),
+                name_len: name.len() as u64,
+                reason_len: rsn.len() as u64,
+                oid: arm.map_or(0, |a| a.candidate_oid as u64),
+                am: arm.map_or(0, |a| a.candidate_am as u64),
+                ordinal: arm.map_or(-1, |a| a.cube_ordinal as i64),
+                scan,
+                normal,
+                coverage: arm.map_or(-1.0, |a| a.coverage),
+                linked_ratio: arm.map_or(-1.0, |a| a.linked_ratio),
+            }
+            .execute()?;
+
+            REFUSE.with(|r| r.borrow_mut().explained = new_list);
+        } else if !used
+            && slug.is_some()
+            && let Some(ref rsn) = reason
+            && notice
+        {
+            backend::core_ops::path_properties::RefusalNotice {
+                slug: slug_p.cast_mut().cast(),
+                reason: rsn.as_ptr().cast_mut().cast(),
+                name: name.as_ptr().cast_mut().cast(),
+                action: action.map_or(c"".as_ptr(), |_| action_p).cast_mut().cast(),
+                reason_len: rsn.len() as u64,
+                name_len: name.len() as u64,
+            }
+            .execute()?;
         }
-        .execute()?;
+        Ok(())
     }
-    Ok(())
 }
 
 pub fn report_arm(

@@ -256,7 +256,7 @@ pub(super) fn parse_cond_binop(
     let mut t = unsafe { core::mem::zeroed::<SiftPreaggCondTermC>() };
     t.leaf = leaf as u16;
     t.op = unsafe { sift_preagg_cond_op(opname, swapped) };
-    if !unsafe { sift_preagg_cond_value(&mut t, col.store, col.col_type, &lit) } {
+    if !sift_preagg_cond_value(&mut t, col.store, col.col_type, &lit) {
         return Ok(false);
     }
     let idx = out.nterms as usize;
@@ -473,9 +473,7 @@ pub(crate) unsafe fn sift_host_preagg_verdict_cert_info(
     if verdict.is_null() || !unsafe { (*verdict).lookup_certified } {
         return false;
     }
-    unsafe {
-        ptr::copy_nonoverlapping((*verdict).certified_lookup.as_ptr(), stamps_out, 2);
-    }
+    unsafe { ptr::copy_nonoverlapping((*verdict).certified_lookup.as_ptr(), stamps_out, 2) };
     true
 }
 

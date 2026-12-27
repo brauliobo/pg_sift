@@ -511,7 +511,7 @@ pub(crate) unsafe fn status(result: Result<(), SiftError>, err: *mut SiftErrBuf)
 }
 
 #[inline]
-pub(crate) unsafe fn ht_next_occupied(ht: &crate::abi::vec::CSiftSaltedHT, mut pos: u32) -> u32 {
+pub(crate) fn ht_next_occupied(ht: &crate::abi::vec::CSiftSaltedHT, mut pos: u32) -> u32 {
     while pos < ht.capacity {
         // SAFETY: The control array has a mirrored group after the final slot.
         let word = unsafe { ht.ctrl.add(pos as usize).cast::<u64>().read_unaligned() };

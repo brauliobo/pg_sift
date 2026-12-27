@@ -62,41 +62,37 @@ pub unsafe fn sift_rs_part_prefer_extents(
     ext: *const CExtent,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let need_reg = PREFERRED.with(|cell| !cell.borrow().registered);
-    if need_reg {
-        // SAFETY: registers transaction/subxact end callbacks under SIFT_HOST_TRY.
-        unsafe { sift_f2d_register_preferred_cbs(preferred_clear_cb, preferred_clear_cb) }?;
-        PREFERRED.with(|cell| cell.borrow_mut().registered = true);
-    }
-    let count = n.max(0) as usize;
-    // SAFETY: allocates in TopTransactionContext so PG frees at xact end.
-    let top_cx = unsafe { sift_f2d_top_xact_mcxt() };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let copy = unsafe {
-        pg_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let need_reg = PREFERRED.with(|cell| !cell.borrow().registered);
+        if need_reg {
+            sift_f2d_register_preferred_cbs(preferred_clear_cb, preferred_clear_cb)?;
+            PREFERRED.with(|cell| cell.borrow_mut().registered = true);
+        }
+        let count = n.max(0) as usize;
+        let top_cx = sift_f2d_top_xact_mcxt();
+        let copy = pg_alloc(
             top_cx,
             count.max(1) * core::mem::size_of::<CExtent>(),
             false,
         )
+        .cast::<CExtent>();
+        if copy.is_null() {
+            return Err(oom_err());
+        }
+        if count > 0 && !ext.is_null() {
+            ptr::copy_nonoverlapping(ext, copy, count);
+        }
+        let mut loc = CRelFileLocator::default();
+        sift_f2d_rel_locator(rel, &mut loc);
+        PREFERRED.with(|cell| {
+            let mut st = cell.borrow_mut();
+            st.ptr = copy;
+            st.n = n;
+            st.locator = loc;
+        });
+        Ok(())
     }
-    .cast::<CExtent>();
-    if copy.is_null() {
-        return Err(oom_err());
-    }
-    if count > 0 && !ext.is_null() {
-        // SAFETY: copies `count` extents.
-        unsafe { ptr::copy_nonoverlapping(ext, copy, count) };
-    }
-    let mut loc = CRelFileLocator::default();
-    // SAFETY: reads `rel->rd_locator`.
-    unsafe { sift_f2d_rel_locator(rel, &mut loc) };
-    PREFERRED.with(|cell| {
-        let mut st = cell.borrow_mut();
-        st.ptr = copy;
-        st.n = n;
-        st.locator = loc;
-    });
-    Ok(())
 }
 
 /// # Safety
@@ -152,60 +148,60 @@ pub unsafe fn sift_part_take_preferred(
     chunk: u64,
     out: *mut CExtent,
 ) -> c_int {
-    if out.is_null() {
-        return 0;
-    }
-    PREFERRED.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let mut taken = 0usize;
-        let mut rem = *want;
-        while rem > 0 && rel_matches(rel, &st) && !st.ptr.is_null() {
-            // SAFETY: `st.ptr` points to the head preferred extent.
-            let head = unsafe { &mut *st.ptr };
-            let take = u64::from(head.nblocks).min(rem).min(chunk);
-            // SAFETY: `out` has capacity for taken extents.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out.is_null() {
+            return 0;
+        }
+        PREFERRED.with(|cell| {
+            let mut st = cell.borrow_mut();
+            let mut taken = 0usize;
+            let mut rem = *want;
+            while rem > 0 && rel_matches(rel, &st) && !st.ptr.is_null() {
+                let head = &mut *st.ptr;
+                let take = u64::from(head.nblocks).min(rem).min(chunk);
+
                 *out.add(taken) = CExtent {
                     start: head.start,
                     nblocks: take as u32,
                 };
-            }
-            taken += 1;
-            rem -= take;
-            head.start += take as u32;
-            head.nblocks -= take as u32;
-            if head.nblocks == 0 {
-                // SAFETY: advances to next preferred extent in array.
-                st.ptr = unsafe { st.ptr.add(1) };
-                st.n -= 1;
-                if st.n == 0 {
-                    st.ptr = ptr::null_mut();
+
+                taken += 1;
+                rem -= take;
+                head.start += take as u32;
+                head.nblocks -= take as u32;
+                if head.nblocks == 0 {
+                    st.ptr = st.ptr.add(1);
+                    st.n -= 1;
+                    if st.n == 0 {
+                        st.ptr = ptr::null_mut();
+                    }
                 }
             }
-        }
-        *want = rem;
-        let _ = slice::from_raw_parts::<CExtent>;
-        taken as c_int
-    })
+            *want = rem;
+            let _ = slice::from_raw_parts::<CExtent>;
+            taken as c_int
+        })
+    }
 }
 
 /// # Safety
 /// `blk` is a valid writable `BlockNumber*`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_take_preferred_page(rel: *mut HostRel, blk: *mut u32) -> bool {
-    if blk.is_null() {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if blk.is_null() {
+            return false;
+        }
+        let mut want = 1u64;
+        let mut one = CExtent::default();
+        if !sift_part_preferred_of(rel)
+            || sift_part_take_preferred(rel, &mut want, 1, &mut one) == 0
+        {
+            return false;
+        }
+        *blk = one.start;
+        true
     }
-    let mut want = 1u64;
-    let mut one = CExtent::default();
-    // SAFETY: calls `sift_part_preferred_of` / `sift_part_take_preferred`.
-    if !unsafe { sift_part_preferred_of(rel) }
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        || unsafe { sift_part_take_preferred(rel, &mut want, 1, &mut one) } == 0
-    {
-        return false;
-    }
-    // SAFETY: `blk` is writable.
-    unsafe { *blk = one.start };
-    true
 }

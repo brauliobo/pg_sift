@@ -80,104 +80,104 @@ pub unsafe fn sift_rs_test_seg_inspect(
     op_code: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let mut kv = if which == 6 {
-            vec![0i64; SIFT_CGORD_CAP]
-        } else {
-            Vec::new()
-        };
-        let mut av = if which == 6 {
-            vec![0u64; SIFT_CGORD_CAP]
-        } else {
-            Vec::new()
-        };
-        for (i, e) in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) }
-            .iter()
-            .enumerate()
-        {
-            if e.kind != SIFT_SEG_IMMUTABLE {
-                continue;
-            }
-            if which == 10 {
-                put_row(
-                    rsi,
-                    [
-                        e.seg_gen as usize,
-                        usize::from(e.format),
-                        usize::from((e.flags & SIFT_SEG_LSTATS) != 0),
-                        usize::from((e.flags & SIFT_SEG_ROOTS) != 0),
-                    ],
-                    [false; 4],
-                )?;
-                continue;
-            }
-            if which == 0 && (e.flags & SIFT_SEG_BYKEY) == 0 {
-                continue;
-            }
-            with_open_seg(index, e, mcxt, |seg| {
-                let sg = unsafe { &*seg };
-                match which {
-                    0 => {
-                        let (mut lo, mut hi) = (i64::MAX, i64::MIN);
-                        for u in 0..sg.nsb {
-                            let mut z: SiftCZoneC = unsafe { MaybeUninit::zeroed().assume_init() };
-                            unsafe { sift_rs_cseg_zone(seg, sg.cut[0], u, &mut z) }?;
-                            if z.nvals == z.nnull {
-                                continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let mut kv = if which == 6 {
+                vec![0i64; SIFT_CGORD_CAP]
+            } else {
+                Vec::new()
+            };
+            let mut av = if which == 6 {
+                vec![0u64; SIFT_CGORD_CAP]
+            } else {
+                Vec::new()
+            };
+            for (i, e) in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize)
+                .iter()
+                .enumerate()
+            {
+                if e.kind != SIFT_SEG_IMMUTABLE {
+                    continue;
+                }
+                if which == 10 {
+                    put_row(
+                        rsi,
+                        [
+                            e.seg_gen as usize,
+                            usize::from(e.format),
+                            usize::from((e.flags & SIFT_SEG_LSTATS) != 0),
+                            usize::from((e.flags & SIFT_SEG_ROOTS) != 0),
+                        ],
+                        [false; 4],
+                    )?;
+                    continue;
+                }
+                if which == 0 && (e.flags & SIFT_SEG_BYKEY) == 0 {
+                    continue;
+                }
+                with_open_seg(index, e, mcxt, |seg| {
+                    let sg = &*seg;
+                    match which {
+                        0 => {
+                            let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+                            for u in 0..sg.nsb {
+                                let mut z: SiftCZoneC = MaybeUninit::zeroed().assume_init();
+                                sift_rs_cseg_zone(seg, sg.cut[0], u, &mut z)?;
+                                if z.nvals == z.nnull {
+                                    continue;
+                                }
+                                lo = lo.min(z.min);
+                                hi = hi.max(z.max);
                             }
-                            lo = lo.min(z.min);
-                            hi = hi.max(z.max);
-                        }
-                        put_row(
-                            rsi,
-                            [
-                                e.seg_gen as usize,
-                                sg.nsb as usize,
-                                e.ndocs as usize,
-                                lo as usize,
-                                hi as usize,
-                            ],
-                            [false; 5],
-                        )?;
-                    }
-                    1 => {
-                        let arr = host_out(0usize, |output, err| unsafe {
-                            sift_cpg_int4_array_datum(sg.cut.as_ptr(), sg.ncut, output, err)
-                        })?;
-                        put_row(
-                            rsi,
-                            [
-                                e.seg_gen as usize,
-                                usize::from((e.flags & SIFT_SEG_BYKEY) != 0),
-                                usize::from((e.flags & SIFT_SEG_BYTID) != 0),
-                                arr,
-                            ],
-                            [false; 4],
-                        )?;
-                    }
-                    2 => {
-                        let mut r = 0u32;
-                        let (mut off, mut len, mut blk) = (0u64, 0u32, 0u32);
-                        while unsafe {
-                            sift_cseg_mirror_range(seg, r, &mut off, &mut len, &mut blk)
-                        } {
                             put_row(
                                 rsi,
                                 [
                                     e.seg_gen as usize,
-                                    r as usize,
-                                    off as usize,
-                                    len as usize,
-                                    blk as usize,
+                                    sg.nsb as usize,
+                                    e.ndocs as usize,
+                                    lo as usize,
+                                    hi as usize,
                                 ],
                                 [false; 5],
                             )?;
-                            r += 1;
                         }
-                    }
-                    3 => {
-                        let (mut passed, mut total, mut signed_) = (0u32, 0u32, false);
-                        unsafe {
+                        1 => {
+                            let arr = host_out(0usize, |output, err| {
+                                sift_cpg_int4_array_datum(sg.cut.as_ptr(), sg.ncut, output, err)
+                            })?;
+                            put_row(
+                                rsi,
+                                [
+                                    e.seg_gen as usize,
+                                    usize::from((e.flags & SIFT_SEG_BYKEY) != 0),
+                                    usize::from((e.flags & SIFT_SEG_BYTID) != 0),
+                                    arr,
+                                ],
+                                [false; 4],
+                            )?;
+                        }
+                        2 => {
+                            let mut r = 0u32;
+                            let (mut off, mut len, mut blk) = (0u64, 0u32, 0u32);
+                            while sift_cseg_mirror_range(seg, r, &mut off, &mut len, &mut blk) {
+                                put_row(
+                                    rsi,
+                                    [
+                                        e.seg_gen as usize,
+                                        r as usize,
+                                        off as usize,
+                                        len as usize,
+                                        blk as usize,
+                                    ],
+                                    [false; 5],
+                                )?;
+                                r += 1;
+                            }
+                        }
+                        3 => {
+                            let (mut passed, mut total, mut signed_) = (0u32, 0u32, false);
+
                             sift_rs_cseg_dict_tsig(
                                 seg,
                                 leaf,
@@ -186,26 +186,24 @@ pub unsafe fn sift_rs_test_seg_inspect(
                                 &mut passed,
                                 &mut total,
                                 &mut signed_,
-                            )
-                        }?;
-                        put_row(
-                            rsi,
-                            [
-                                e.seg_gen as usize,
-                                usize::from(signed_),
-                                passed as usize,
-                                total as usize,
-                            ],
-                            [false; 4],
-                        )?;
-                    }
-                    4 => {
-                        let mut cval: SiftColValueC =
-                            unsafe { MaybeUninit::zeroed().assume_init() };
-                        cval.v = s_ptr as usize;
-                        cval.len = s_len;
-                        let (mut rows, mut counted) = (0u64, false);
-                        unsafe {
+                            )?;
+                            put_row(
+                                rsi,
+                                [
+                                    e.seg_gen as usize,
+                                    usize::from(signed_),
+                                    passed as usize,
+                                    total as usize,
+                                ],
+                                [false; 4],
+                            )?;
+                        }
+                        4 => {
+                            let mut cval: SiftColValueC = MaybeUninit::zeroed().assume_init();
+                            cval.v = s_ptr as usize;
+                            cval.len = s_len;
+                            let (mut rows, mut counted) = (0u64, false);
+
                             sift_rs_cseg_dict_count(
                                 seg,
                                 leaf,
@@ -213,42 +211,40 @@ pub unsafe fn sift_rs_test_seg_inspect(
                                 &cval,
                                 &mut rows,
                                 &mut counted,
-                            )
-                        }?;
-                        put_row(
-                            rsi,
-                            [e.seg_gen as usize, usize::from(counted), rows as usize],
-                            [false; 3],
-                        )?;
-                    }
-                    5 => {
-                        let u = unsafe { cseg_unit_of_block(seg, arg_i64 as u32) };
-                        let keyed = (sg.entry.flags & SIFT_SEG_KEYED) != 0
-                            || sg.entry.format == SIFT_COL_FORMAT_KEYED;
-                        let kname = if u == u32::MAX {
-                            "unknown"
-                        } else if u >= sg.nsb {
-                            "none"
-                        } else {
-                            "unit"
-                        };
-                        let kd = cstr_datum(kname)?;
-                        put_row(
-                            rsi,
-                            [i, usize::from(keyed), u as usize, kd],
-                            [false, false, u >= sg.nsb, false],
-                        )?;
-                    }
-                    6 => {
-                        let (mut entries, mut values, mut has) = (0u32, 0u32, false);
-                        unsafe {
-                            sift_rs_cseg_gorder(seg, leaf, &mut entries, &mut values, &mut has)
-                        }?;
-                        if has {
-                            let (mut c, mut base) = (0u32, 0u32);
-                            while base < entries {
-                                let mut m = 0u32;
-                                unsafe {
+                            )?;
+                            put_row(
+                                rsi,
+                                [e.seg_gen as usize, usize::from(counted), rows as usize],
+                                [false; 3],
+                            )?;
+                        }
+                        5 => {
+                            let u = cseg_unit_of_block(seg, arg_i64 as u32);
+                            let keyed = (sg.entry.flags & SIFT_SEG_KEYED) != 0
+                                || sg.entry.format == SIFT_COL_FORMAT_KEYED;
+                            let kname = if u == u32::MAX {
+                                "unknown"
+                            } else if u >= sg.nsb {
+                                "none"
+                            } else {
+                                "unit"
+                            };
+                            let kd = cstr_datum(kname)?;
+                            put_row(
+                                rsi,
+                                [i, usize::from(keyed), u as usize, kd],
+                                [false, false, u >= sg.nsb, false],
+                            )?;
+                        }
+                        6 => {
+                            let (mut entries, mut values, mut has) = (0u32, 0u32, false);
+
+                            sift_rs_cseg_gorder(seg, leaf, &mut entries, &mut values, &mut has)?;
+                            if has {
+                                let (mut c, mut base) = (0u32, 0u32);
+                                while base < entries {
+                                    let mut m = 0u32;
+
                                     sift_rs_cseg_gorder_chunk(
                                         seg,
                                         leaf,
@@ -256,98 +252,98 @@ pub unsafe fn sift_rs_test_seg_inspect(
                                         kv.as_mut_ptr(),
                                         av.as_mut_ptr(),
                                         &mut m,
-                                    )
-                                }?;
-                                for k in 0..(m as usize) {
-                                    let pos = base + (k as u32);
-                                    let td = host_out(0usize, |output, err| unsafe {
-                                        sift_cpg_tid_datum(
-                                            (av[k] >> 16) as u32,
-                                            (av[k] & 0xFFFF) as u16,
-                                            output,
-                                            err,
-                                        )
-                                    })?;
-                                    put_row(
-                                        rsi,
-                                        [
-                                            i,
-                                            pos as usize,
-                                            kv[k] as usize,
-                                            td,
-                                            usize::from(pos >= values),
-                                        ],
-                                        [false, false, pos >= values, false, false],
                                     )?;
+                                    for k in 0..(m as usize) {
+                                        let pos = base + (k as u32);
+                                        let td = host_out(0usize, |output, err| {
+                                            sift_cpg_tid_datum(
+                                                (av[k] >> 16) as u32,
+                                                (av[k] & 0xFFFF) as u16,
+                                                output,
+                                                err,
+                                            )
+                                        })?;
+                                        put_row(
+                                            rsi,
+                                            [
+                                                i,
+                                                pos as usize,
+                                                kv[k] as usize,
+                                                td,
+                                                usize::from(pos >= values),
+                                            ],
+                                            [false, false, pos >= values, false, false],
+                                        )?;
+                                    }
+                                    base += m;
+                                    c += 1;
                                 }
-                                base += m;
-                                c += 1;
                             }
                         }
-                    }
-                    7 => {
-                        let is_sc = (e.flags & SIFT_SEG_SCOPE) != 0;
-                        let ord = if is_sc { e.pad as i32 } else { -1 };
-                        let kind_d = cstr_datum(if is_sc { "scope" } else { "base" })?;
-                        for s in 0..(sg.nscope.max(0) as usize) {
-                            put_row(
-                                rsi,
-                                [
-                                    e.seg_gen as usize,
-                                    kind_d,
-                                    ord as u32 as usize,
-                                    s,
-                                    sg.scope[s][0].lineage as usize,
-                                    sg.scope[s][0].xmin as usize,
-                                ],
-                                [false; 6],
-                            )?;
-                        }
-                    }
-                    8 => {
-                        let is_sc = (e.flags & SIFT_SEG_SCOPE) != 0;
-                        let kind_d = cstr_datum(if is_sc { "scope" } else { "base" })?;
-                        for s in 0..(sg.nscope.max(0) as usize) {
-                            for j in 0..(sg.scope_journals[s].max(0) as usize) {
+                        7 => {
+                            let is_sc = (e.flags & SIFT_SEG_SCOPE) != 0;
+                            let ord = if is_sc { e.pad as i32 } else { -1 };
+                            let kind_d = cstr_datum(if is_sc { "scope" } else { "base" })?;
+                            for s in 0..(sg.nscope.max(0) as usize) {
                                 put_row(
                                     rsi,
                                     [
                                         e.seg_gen as usize,
                                         kind_d,
+                                        ord as u32 as usize,
                                         s,
-                                        j,
-                                        sg.scope[s][j].lineage as usize,
-                                        sg.scope[s][j].xmin as usize,
+                                        sg.scope[s][0].lineage as usize,
+                                        sg.scope[s][0].xmin as usize,
                                     ],
                                     [false; 6],
                                 )?;
                             }
                         }
-                    }
-                    9 => {
-                        let nconn = sg.nconn.max(0) as usize;
-                        let nscope = sg.nscope.max(0) as usize;
-                        for c in 0..(nconn + nscope) {
-                            let st = if c < nconn {
-                                &sg.conn[c]
-                            } else {
-                                &sg.scope[c - nconn][0]
-                            };
-                            put_row(
-                                rsi,
-                                [e.seg_gen as usize, c, st.lineage as usize, st.xmin as usize],
-                                [false; 4],
-                            )?;
+                        8 => {
+                            let is_sc = (e.flags & SIFT_SEG_SCOPE) != 0;
+                            let kind_d = cstr_datum(if is_sc { "scope" } else { "base" })?;
+                            for s in 0..(sg.nscope.max(0) as usize) {
+                                for j in 0..(sg.scope_journals[s].max(0) as usize) {
+                                    put_row(
+                                        rsi,
+                                        [
+                                            e.seg_gen as usize,
+                                            kind_d,
+                                            s,
+                                            j,
+                                            sg.scope[s][j].lineage as usize,
+                                            sg.scope[s][j].xmin as usize,
+                                        ],
+                                        [false; 6],
+                                    )?;
+                                }
+                            }
                         }
+                        9 => {
+                            let nconn = sg.nconn.max(0) as usize;
+                            let nscope = sg.nscope.max(0) as usize;
+                            for c in 0..(nconn + nscope) {
+                                let st = if c < nconn {
+                                    &sg.conn[c]
+                                } else {
+                                    &sg.scope[c - nconn][0]
+                                };
+                                put_row(
+                                    rsi,
+                                    [e.seg_gen as usize, c, st.lineage as usize, st.xmin as usize],
+                                    [false; 4],
+                                )?;
+                            }
+                        }
+                        _ => {}
                     }
-                    _ => {}
-                }
-                Ok(())
-            })?;
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// Rust implementation of `sift_test_col_part_bounds` loop.

@@ -68,7 +68,7 @@ use crate::plan::cte::scan::{
 use crate::plan::cte::tree::{child_cols_read, planner_replaces};
 
 #[inline]
-unsafe fn write_ptr<T>(addr: u64, val: T) {
+fn write_ptr<T>(addr: u64, val: T) {
     if addr != 0 {
         // SAFETY: caller passed a valid writable pointer from C.
         unsafe { *(addr as usize as *mut T) = val };
@@ -76,7 +76,7 @@ unsafe fn write_ptr<T>(addr: u64, val: T) {
 }
 
 #[inline]
-unsafe fn read_ptr<T: Copy>(addr: u64) -> T {
+fn read_ptr<T: Copy>(addr: u64) -> T {
     // SAFETY: caller passed a valid readable pointer from C.
     unsafe { *(addr as usize as *const T) }
 }
@@ -133,8 +133,7 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
             40 => out[0] = run_collect_deferred_fences(&mut h, PgPtr(g(0)), PgPtr(g(1)))?.0,
             41 => {
                 let (bms, aout) = child_cols_read(g(0), g(1) as u32, g(2) != 0, g(3), 0, false)?;
-                // SAFETY: `g(4)` is `bool *all_out`.
-                unsafe { write_ptr::<bool>(g(4), aout) };
+                write_ptr::<bool>(g(4), aout);
                 out[0] = bms;
             }
             42 => {
@@ -145,16 +144,13 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
                 )?)
             }
             43 => {
-                // SAFETY: `g(2)` and `g(3)` are `&d->has_cte` and `&d->scannable`.
-                let mut hc = unsafe { read_ptr::<bool>(g(2)) };
-                // SAFETY: `g(3)` is `&d->scannable`.
-                let mut sc = unsafe { read_ptr::<bool>(g(3)) };
+                let mut hc = read_ptr::<bool>(g(2));
+                let mut sc = read_ptr::<bool>(g(3));
                 let found = run_discover_scans(&mut h, PgPtr(g(0)), PgPtr(g(1)), &mut hc, &mut sc)?;
-                // SAFETY: `g(2)` and `g(3)` are writable `&d->has_cte` and `&d->scannable`.
-                unsafe {
-                    write_ptr::<bool>(g(2), hc);
-                    write_ptr::<bool>(g(3), sc);
-                }
+
+                write_ptr::<bool>(g(2), hc);
+                write_ptr::<bool>(g(3), sc);
+
                 out[0] = u64::from(found);
             }
             44 => out[0] = enter_proof_cx_rs(g(0))?,
@@ -175,8 +171,7 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
             }
             47 => {
                 let (ok, res) = run_fold_consts(&mut h, PgPtr(g(0)), 0, 0)?;
-                // SAFETY: `g(1)` is `Node **out`.
-                unsafe { write_ptr::<*mut c_void>(g(1), res.0 as usize as *mut c_void) };
+                write_ptr::<*mut c_void>(g(1), res.0 as usize as *mut c_void);
                 out[0] = u64::from(ok);
             }
             48 => out[0] = folded_cache_new()?,
@@ -237,11 +232,9 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
                     PgPtr(g(5)),
                 )?;
                 if let Some((es, fwr)) = res {
-                    // SAFETY: `g(6)` is `List **eval_safe`, `g(7)` is `bool *force_where_raises`.
-                    unsafe {
-                        write_ptr::<*mut c_void>(g(6), es.0 as usize as *mut c_void);
-                        write_ptr::<bool>(g(7), fwr);
-                    }
+                    write_ptr::<*mut c_void>(g(6), es.0 as usize as *mut c_void);
+                    write_ptr::<bool>(g(7), fwr);
+
                     out[0] = 1;
                 } else {
                     out[0] = 0;
@@ -281,44 +274,41 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
                     g(12) != 0,
                     g(13) != 0,
                 )?;
-                // SAFETY: caller passed optional output pointers from `sift_cte_readers_raise_alike`.
-                unsafe {
-                    if res.ok {
-                        write_ptr::<i32>(g(6), res.copies);
-                        write_ptr::<bool>(g(9), res.serial_append);
-                        if g(10) != 0 {
-                            let prev = read_ptr::<bool>(g(10));
-                            write_ptr::<bool>(g(10), prev || res.full_join_order);
-                        }
-                        write_ptr::<*mut c_void>(g(12), res.fence_rtes as usize as *mut c_void);
-                        write_ptr::<*mut c_void>(
-                            g(13),
-                            res.deferred_fence_rtes as usize as *mut c_void,
-                        );
+
+                if res.ok {
+                    write_ptr::<i32>(g(6), res.copies);
+                    write_ptr::<bool>(g(9), res.serial_append);
+                    if g(10) != 0 {
+                        let prev = read_ptr::<bool>(g(10));
+                        write_ptr::<bool>(g(10), prev || res.full_join_order);
                     }
-                    if res.keep_mat {
-                        write_ptr::<*mut c_void>(g(11), res.mat_barriers as usize as *mut c_void);
-                    }
+                    write_ptr::<*mut c_void>(g(12), res.fence_rtes as usize as *mut c_void);
+                    write_ptr::<*mut c_void>(
+                        g(13),
+                        res.deferred_fence_rtes as usize as *mut c_void,
+                    );
                 }
+                if res.keep_mat {
+                    write_ptr::<*mut c_void>(g(11), res.mat_barriers as usize as *mut c_void);
+                }
+
                 out[0] = u64::from(res.ok);
             }
             71 => {
                 let (sc, ma, cp, rs) =
                     run_reads_scannable_walk(&mut h, PgPtr(g(0)), PgPtr(g(1)), PgPtr(g(2)))?;
-                // SAFETY: `g(3..7)` point to `ScanWalk` output fields.
-                unsafe {
-                    write_ptr::<bool>(g(3), sc);
-                    write_ptr::<bool>(g(4), ma);
-                    write_ptr::<i32>(g(5), cp);
-                    write_ptr::<bool>(g(6), rs);
-                }
+
+                write_ptr::<bool>(g(3), sc);
+                write_ptr::<bool>(g(4), ma);
+                write_ptr::<i32>(g(5), cp);
+                write_ptr::<bool>(g(6), rs);
+
                 out[0] = 0;
             }
             72 => {
                 let oq = p_list_vec(g(2));
                 let rows = run_resolve_rte_values_rows_rs(g(0), g(1), &oq, g(3) as i32)?;
-                // SAFETY: `g(4)` is `List **rows_out`.
-                unsafe { write_ptr::<*mut c_void>(g(4), rows as usize as *mut c_void) };
+                write_ptr::<*mut c_void>(g(4), rows as usize as *mut c_void);
                 out[0] = u64::from(rows != 0);
             }
             73 => match g(1) {

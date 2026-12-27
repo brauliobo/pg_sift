@@ -208,9 +208,7 @@ pub unsafe extern "C" fn sift_agg_par_launched(
     b: *mut crate::abi::par::CSiftParMemBudget,
 ) {
     // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe {
-        pwt_pg_entry(|| par_launched_inner(&mut *(o), cx, b));
-    }
+    unsafe { pwt_pg_entry(|| par_launched_inner(&mut *(o), cx, b)) };
 }
 
 #[unsafe(no_mangle)]
@@ -400,9 +398,7 @@ unsafe fn par_node_end_inner(pn: *mut CSiftAggParNode) -> Result<(), SiftError> 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_node_end(pn: *mut CSiftAggParNode) {
     // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe {
-        pwt_pg_entry(|| par_node_end_inner(pn));
-    }
+    unsafe { pwt_pg_entry(|| par_node_end_inner(pn)) };
 }
 
 pub unsafe fn sift_agg_par_node_shutdown(pn: *mut CSiftAggParNode) {

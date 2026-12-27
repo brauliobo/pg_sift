@@ -79,7 +79,7 @@ pub(crate) unsafe fn used_dim_mask_rs(m: *const CMapPreagg, pb: *const CMapBind)
 }
 
 #[inline]
-unsafe fn mark_leaf(used: &mut [u64], store: &CMapF2Store, leaf: c_int) {
+fn mark_leaf(used: &mut [u64], store: &CMapF2Store, leaf: c_int) {
     if leaf < 0 || leaf >= store.ncols {
         return;
     }
@@ -101,27 +101,20 @@ unsafe fn mark_leaf(used: &mut [u64], store: &CMapF2Store, leaf: c_int) {
 }
 
 #[inline]
-unsafe fn mark_cube(
-    used: &mut [u64],
-    store: &CMapF2Store,
-    cd: &CSiftPreaggCubeDesc,
-    bail: &mut bool,
-) {
+fn mark_cube(used: &mut [u64], store: &CMapF2Store, cd: &CSiftPreaggCubeDesc, bail: &mut bool) {
     if cd.nsketches > 0 {
         *bail = true;
         return;
     }
-    // SAFETY: `cd` counts are within fixed array bounds.
-    unsafe {
-        for i in 0..(cd.nmeasures as usize) {
-            mark_leaf(used, store, c_int::from(cd.meas_leaf[i]));
-        }
-        for i in 0..(cd.ndistinct as usize) {
-            mark_leaf(used, store, c_int::from(cd.dist_leaf[i]));
-        }
-        if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
-            mark_leaf(used, store, c_int::from(cd.enum_leaf));
-        }
+
+    for i in 0..(cd.nmeasures as usize) {
+        mark_leaf(used, store, c_int::from(cd.meas_leaf[i]));
+    }
+    for i in 0..(cd.ndistinct as usize) {
+        mark_leaf(used, store, c_int::from(cd.dist_leaf[i]));
+    }
+    if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
+        mark_leaf(used, store, c_int::from(cd.enum_leaf));
     }
 }
 

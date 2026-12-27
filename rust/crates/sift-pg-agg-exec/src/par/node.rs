@@ -151,7 +151,7 @@ pub unsafe extern "C" fn sift_agg_par_node_lookup_rows(pn: *const CSiftAggParNod
     unsafe { if (*pn).alone { 0 } else { (*pn).lookup_rows } }
 }
 
-unsafe fn keys_reset(pn: &mut CSiftAggParNode, k: usize) -> Result<(), SiftError> {
+fn keys_reset(pn: &mut CSiftAggParNode, k: usize) -> Result<(), SiftError> {
     // SAFETY: resets source `k` keys to base keys.
     unsafe {
         let s = pn.sources.add(k);

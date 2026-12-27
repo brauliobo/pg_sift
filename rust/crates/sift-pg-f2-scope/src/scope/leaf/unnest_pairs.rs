@@ -90,38 +90,37 @@ pub(crate) unsafe fn t_pg_same_expr(
     a0: *mut c_void,
     b0: *mut c_void,
 ) -> bool {
-    let x = unsafe {
-        leaf::custom_scan_pg::LeafCExprMut {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let x = leaf::custom_scan_pg::LeafCExprMut {
             index0: 1,
             arg0: a0,
             ..Default::default()
         }
-        .query()
-    };
-    let y = unsafe {
-        leaf::custom_scan_pg::LeafCExprMut {
+        .query();
+        let y = leaf::custom_scan_pg::LeafCExprMut {
             index0: 1,
             arg0: b0,
             ..Default::default()
         }
-        .query()
-    };
-    if x.flag1 || y.flag1 || !unsafe { t_pg_node_pred(x.arg0, y.arg0, 0) } {
-        return false;
-    }
-    let nx = unsafe { pg_list_len(x.arg1.cast()) };
-    let ny = unsafe { pg_list_len(y.arg1.cast()) };
-    if nx != ny {
-        return false;
-    }
-    for i in 0..nx {
-        let pa = unsafe { pg_list_nth_int(x.arg1.cast(), i) };
-        let pb = unsafe { pg_list_nth_int(y.arg1.cast(), i) };
-        if !unsafe { t_same_lookup(ast, pa, pb) } {
+        .query();
+        if x.flag1 || y.flag1 || !t_pg_node_pred(x.arg0, y.arg0, 0) {
             return false;
         }
+        let nx = pg_list_len(x.arg1.cast());
+        let ny = pg_list_len(y.arg1.cast());
+        if nx != ny {
+            return false;
+        }
+        for i in 0..nx {
+            let pa = pg_list_nth_int(x.arg1.cast(), i);
+            let pb = pg_list_nth_int(y.arg1.cast(), i);
+            if !t_same_lookup(ast, pa, pb) {
+                return false;
+            }
+        }
+        true
     }
-    true
 }
 
 pub(crate) unsafe fn t_pg_same_resid(
@@ -132,9 +131,10 @@ pub(crate) unsafe fn t_pg_same_resid(
     sc_cb: unsafe extern "C" fn(*mut c_void, *const CSiftAggCol, *const CSiftAggCol) -> bool,
     arg: *mut c_void,
 ) -> bool {
-    let ax = unsafe { (*(*ast).spec).ext };
-    let m = unsafe {
-        leaf::custom_scan_pg::LeafCExprMut {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ax = (*(*ast).spec).ext;
+        let m = leaf::custom_scan_pg::LeafCExprMut {
             index0: 2,
             arg0: l.cast(),
             arg1: ax.cast(),
@@ -143,26 +143,22 @@ pub(crate) unsafe fn t_pg_same_resid(
             arg4: arg,
             ..Default::default()
         }
-        .query()
-    };
-    if !m.flag0 {
-        return false;
-    }
-    let cr = unsafe {
-        leaf::custom_scan_pg::LeafCExprMut {
+        .query();
+        if !m.flag0 {
+            return false;
+        }
+        let cr = leaf::custom_scan_pg::LeafCExprMut {
             index0: 3,
             arg0: r,
             arg1: ptr::null_mut(),
             arg2: bx.cast_mut().cast(),
             ..Default::default()
         }
-        .query()
-    };
-    if !unsafe { t_pg_node_pred(m.arg0, ptr::null(), 6) || t_pg_node_pred(cr.arg0, ptr::null(), 6) }
-    {
-        return unsafe { t_pg_node_pred(m.arg0, cr.arg0, 0) };
-    }
-    unsafe {
+        .query();
+        if !(t_pg_node_pred(m.arg0, ptr::null(), 6) || t_pg_node_pred(cr.arg0, ptr::null(), 6)) {
+            return t_pg_node_pred(m.arg0, cr.arg0, 0);
+        }
+
         t_pg_node_pred(m.arg0, ptr::null(), 5)
             && t_pg_node_pred(cr.arg0, ptr::null(), 5)
             && t_pg_same_expr(ast, m.arg0, cr.arg0)
@@ -221,13 +217,9 @@ pub(crate) unsafe fn t_pg_unique_id(
     }
     let (st, rm) =
         unsafe { leaf::primitives_pg::RelationGetDescr::new(sr.heap.cast()).with_status(err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let (st, tc) = unsafe { leaf::primitives_pg::LookupTypeCache::new(5, typid).with_status(err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let (st, uq) = unsafe {
         leaf::custom_scan_pg::AggUniqueColumn::new(rm.oid0, tc.oid0, att).with_status(err)
     };
@@ -239,9 +231,8 @@ pub(crate) unsafe fn t_pg_unique_id(
 
 pub(crate) unsafe fn t_pg_node_natts(ps: *mut c_void, td_out: *mut *mut c_void) -> c_int {
     let a = unsafe { leaf::custom_scan_pg::ExecGetResultType::new(ps).query() };
-    if !td_out.is_null() {
-        unsafe { *td_out = a.arg0 };
-    }
+    // SAFETY: caller guarantees `td_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(td_out, a.arg0) };
     a.index1
 }
 
@@ -253,12 +244,8 @@ pub(crate) unsafe fn t_pg_ast_meta(
 ) -> *mut sift_abi::HostSnap {
     let a = unsafe { leaf::custom_scan_pg::Css::new(ast.cast_mut().cast()).query() };
     unsafe {
-        if !qcx_out.is_null() {
-            *qcx_out = a.arg1;
-        }
-        if !started_out.is_null() {
-            *started_out = a.flag0;
-        }
+        sift_pg_base::guard::write_opt(qcx_out, a.arg1);
+        sift_pg_base::guard::write_opt(started_out, a.flag0);
         if !in_keys_max_out.is_null() && (*ast).nsources > 0 {
             *in_keys_max_out = a.index0;
         }
@@ -451,24 +438,23 @@ pub(crate) unsafe fn t_pg_star_open_route(
 }
 
 pub(crate) unsafe fn t_pg_explain(arms: i32, batches: u64, es: *mut sift_abi::PgExplainState) {
-    if arms > 0 {
-        let _a = unsafe {
-            leaf::custom_scan_pg::ExplainPropertyInteger::new(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if arms > 0 {
+            let _a = leaf::custom_scan_pg::ExplainPropertyInteger::new(
                 i64::from(arms),
                 es.cast(),
                 (c"Streamed Arms".as_ptr().cast_mut()).cast(),
             )
-            .query()
-        };
-    }
-    if batches > 0 {
-        let _a = unsafe {
-            leaf::custom_scan_pg::ExplainPropertyUinteger::new(
+            .query();
+        }
+        if batches > 0 {
+            let _a = leaf::custom_scan_pg::ExplainPropertyUinteger::new(
                 batches,
                 es.cast(),
                 (c"Parallel Stream Batches".as_ptr().cast_mut()).cast(),
             )
-            .query()
-        };
+            .query();
+        }
     }
 }

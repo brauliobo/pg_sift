@@ -67,12 +67,12 @@ fn lower_bound_u32(len: usize, sb: u32, sb_at: impl Fn(usize) -> u32) -> usize {
     lo
 }
 
-unsafe fn filter_first_sb(f: &CSiftFilter, sb: u32) -> i64 {
+fn filter_first_sb(f: &CSiftFilter, sb: u32) -> i64 {
     // SAFETY: `f.sb[0..f.nsb]` is sorted ascending by `sb`.
     lower_bound_u32(f.nsb.max(0) as usize, sb, |i| unsafe { (*f.sb.add(i)).sb }) as i64
 }
 
-unsafe fn bridge_first_sb(br: &CSiftTidBridge, sb: u32) -> u32 {
+fn bridge_first_sb(br: &CSiftTidBridge, sb: u32) -> u32 {
     // SAFETY: `br.sbs[0..br.nsbs]` is sorted ascending by `sb`.
     lower_bound_u32(br.nsbs as usize, sb, |i| unsafe { (*br.sbs.add(i)).sb }) as u32
 }
@@ -148,7 +148,7 @@ pub(crate) unsafe fn cand_iter_init_rs(
     }
 }
 
-pub(crate) unsafe fn cand_iter_next_rs(it: &mut CandIter) -> u32 {
+pub(crate) fn cand_iter_next_rs(it: &mut CandIter) -> u32 {
     // SAFETY: `it.flt` and `it.br` are valid when non-null.
     unsafe {
         if !it.flt.is_null() && !it.br.is_null() {
@@ -242,7 +242,7 @@ pub(crate) unsafe fn term_bound_find_rs(
 }
 
 #[inline]
-pub(crate) unsafe fn ub_accum_max(
+pub(crate) fn ub_accum_max(
     ub: &mut [f32; SIFT_BLKS_PER_SB],
     bb: &[u8; SIFT_BLKS_PER_SB],
     ubw: f32,
@@ -322,7 +322,7 @@ unsafe fn tree_present(
     }
 }
 
-pub(crate) unsafe fn unit_make_rs(
+pub(crate) fn unit_make_rs(
     p: &CSiftPlan,
     s: usize,
     gid: u32,

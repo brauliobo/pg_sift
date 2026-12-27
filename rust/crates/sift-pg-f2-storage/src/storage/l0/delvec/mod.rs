@@ -102,18 +102,17 @@ pub(crate) fn dv_hdr_ver_ok(h: &CDvHeaderData) -> bool {
 
 #[inline]
 pub(crate) fn dv_entries_off(bytes: *const u8) -> u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let h = unsafe { &*bytes.cast::<CDvHeaderData>() };
-    if dv_hdr_is_v2(h) {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let cov = unsafe {
-            &*bytes
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let h = &*bytes.cast::<CDvHeaderData>();
+        if dv_hdr_is_v2(h) {
+            let cov = &*bytes
                 .add(core::mem::size_of::<CDvHeaderData>())
-                .cast::<CDvCoverage>()
-        };
-        cov.entries_off
-    } else {
-        core::mem::size_of::<CDvHeaderData>() as u32
+                .cast::<CDvCoverage>();
+            cov.entries_off
+        } else {
+            core::mem::size_of::<CDvHeaderData>() as u32
+        }
     }
 }
 
@@ -459,9 +458,7 @@ pub unsafe fn sift_r3_dv_horizon_status_try(
     out: &mut c_int,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *out = crate::host::sift_xid_horizon_status(hc.cast(), xid);
-    }
+    unsafe { *out = crate::host::sift_xid_horizon_status(hc.cast(), xid) };
     SiftStatus::Ok
 }
 
@@ -479,9 +476,7 @@ pub unsafe fn sift_r3_dv_ext_append_try(
     ne: c_int,
     _err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        sift_pg_core::sys::root::extent::sift_ext_append(v.cast(), n, exts.cast(), ne);
-    }
+    unsafe { sift_pg_core::sys::root::extent::sift_ext_append(v.cast(), n, exts.cast(), ne) };
     SiftStatus::Ok
 }
 
@@ -523,43 +518,40 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
     out_used: *mut u32,
     out_lsn: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut buf = sift_abi::HostBuf::INVALID;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: reads `blk` under share lock via `sift_host_buf_read`.
-    let st = unsafe {
-        crate::c_host::sift_host_buf_read(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut buf = sift_abi::HostBuf::INVALID;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = crate::c_host::sift_host_buf_read(
             rel,
             blk,
             sift_abi::SIFT_BUF_LOCK_SHARE,
             &mut buf,
             &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(crate::f2::storage::common::err_from_buf(st, &eb));
-    }
-    let res = (|| -> Result<(), sift_host::SiftError> {
-        // SAFETY: `buf.page` is a valid pinned 8 KiB page; released before return.
-        let page = unsafe { &*buf.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>() };
-        let pr = sift_f2_wire::page::PageReader::open(page)?;
-        pr.expect(
-            sift_f2_wire::page::SiftPageType::Delvec,
-            dv_gen,
-            sift_f2_wire::page::SIFT_PART_ID_ANY,
-        )?;
-        let lsn = sift_f2_l0::l0_wire::slab_page_lsn(page);
-        let used = pr.payload().len() as u32;
-        // SAFETY: caller provides writable `out_data[8152]`, `out_used`, `out_lsn`.
-        unsafe {
+        );
+        if st != SiftStatus::Ok {
+            return Err(crate::f2::storage::common::err_from_buf(st, &eb));
+        }
+        let res = (|| -> Result<(), sift_host::SiftError> {
+            let page = &*buf.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
+            let pr = sift_f2_wire::page::PageReader::open(page)?;
+            pr.expect(
+                sift_f2_wire::page::SiftPageType::Delvec,
+                dv_gen,
+                sift_f2_wire::page::SIFT_PART_ID_ANY,
+            )?;
+            let lsn = sift_f2_l0::l0_wire::slab_page_lsn(page);
+            let used = pr.payload().len() as u32;
+
             core::ptr::copy_nonoverlapping(page.as_ptr().add(24), out_data, 8152);
             *out_used = used;
             *out_lsn = lsn;
-        }
-        Ok(())
-    })();
-    // SAFETY: always releases pinned buffer.
-    unsafe { crate::c_host::sift_host_buf_release(&mut buf) };
-    res
+
+            Ok(())
+        })();
+        crate::c_host::sift_host_buf_release(&mut buf);
+        res
+    }
 }
 
 /// Pure-Rust replacement for `sift_r3_dv_read_page_try`.

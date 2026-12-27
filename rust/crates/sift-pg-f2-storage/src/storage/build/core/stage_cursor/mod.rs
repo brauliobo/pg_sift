@@ -92,7 +92,7 @@ pub(crate) unsafe fn stage_group_parents_impl(
     }
 }
 
-unsafe fn cursor_free_ovf(cur: &mut CStageSliceCursor) {
+fn cursor_free_ovf(cur: &mut CStageSliceCursor) {
     // SAFETY: `cur.scratch_ovf` is null or a valid chain of `CStageScratchSlab`.
     unsafe {
         let mut slab = cur.scratch_ovf.cast::<CStageScratchSlab>();
@@ -106,10 +106,7 @@ unsafe fn cursor_free_ovf(cur: &mut CStageSliceCursor) {
     }
 }
 
-unsafe fn cursor_arena_alloc(
-    cur: &mut CStageSliceCursor,
-    bytes: usize,
-) -> Result<*mut u8, SiftError> {
+fn cursor_arena_alloc(cur: &mut CStageSliceCursor, bytes: usize) -> Result<*mut u8, SiftError> {
     // SAFETY: `cur` is a valid `StageSliceCursor`.
     unsafe {
         let need = maxalign(bytes);
@@ -141,7 +138,7 @@ unsafe fn cursor_arena_alloc(
     }
 }
 
-unsafe fn cursor_seek(cur: &mut CStageSliceCursor) -> Result<(), SiftError> {
+fn cursor_seek(cur: &mut CStageSliceCursor) -> Result<(), SiftError> {
     // SAFETY: `cur.spill_file` is a valid `BufFile`.
     unsafe {
         if cur.owns_file {
@@ -255,7 +252,7 @@ unsafe fn read_bytes(
 }
 
 #[inline]
-unsafe fn cursor_set_key_prefix(cur: &mut CStageSliceCursor) {
+fn cursor_set_key_prefix(cur: &mut CStageSliceCursor) {
     // SAFETY: `cur.keys` has `cur.row` in bounds.
     unsafe {
         let k = (*cur.keys.add(cur.row as usize)).as_ptr();
@@ -449,16 +446,13 @@ unsafe fn ensure_chunk_buf(
     }
 }
 
-unsafe fn cursor_ensure_raw(cur: &mut CStageSliceCursor, need: u32) -> Result<(), SiftError> {
+fn cursor_ensure_raw(cur: &mut CStageSliceCursor, need: u32) -> Result<(), SiftError> {
     let cur_ptr: *const CStageSliceCursor = cur;
     // SAFETY: `cur` is valid.
     unsafe { ensure_chunk_buf(cur_ptr, &mut cur.raw_buf, &mut cur.raw_cap, need) }
 }
 
-unsafe fn cursor_ensure_comp(
-    cur: &mut CStageSliceCursor,
-    need: u32,
-) -> Result<*mut c_char, SiftError> {
+fn cursor_ensure_comp(cur: &mut CStageSliceCursor, need: u32) -> Result<*mut c_char, SiftError> {
     // SAFETY: `cur` is valid.
     unsafe {
         if !cur.comp_scratch.is_null() {

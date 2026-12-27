@@ -87,12 +87,12 @@ pub(crate) unsafe fn sift_r3_sort_pg_put_tuple(
     buf: &mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: packs row into `buf` in Rust, then puts slot into PG tuplesort under `SIFT_HOST_TRY`.
-    unsafe { pack_sort_row(schema, row, &*(k), buf) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        pack_sort_row(schema, row, &*(k), buf);
 
-    // SAFETY: `buf` is valid after `pack_sort_row`.
-
-    unsafe { pg::raw::sort_put(pg_ts, k.cast_mut().cast(), (*buf).data.cast(), err).0 }
+        pg::raw::sort_put(pg_ts, k.cast_mut().cast(), (*buf).data.cast(), err).0
+    }
 }
 
 pub(crate) unsafe fn sift_r3_sort_pg_pack_len(
@@ -151,7 +151,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_drop(pg_ts: *mut c_void, err: &mut SiftErrB
     unsafe { pg::raw::sort_drop(pg_ts, err).0 }
 }
 
-pub(crate) unsafe fn sift_r3_sort_spill_gate(
+pub(crate) fn sift_r3_sort_spill_gate(
     rows: u64,
     nranges: c_int,
 ) -> Result<(), sift_host::SiftError> {

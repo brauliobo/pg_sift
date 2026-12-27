@@ -105,43 +105,40 @@ pub extern "C" fn sift_rs_f2b_unnamed_subxact_end(
 pub(crate) unsafe fn sift_rs_f2b_unnamed_written(
     rel: *mut sift_abi::HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    let need_reg = UNNAMED_REGISTERED.with(|reg| {
-        let mut r = reg.borrow_mut();
-        if !*r {
-            *r = true;
-            true
-        } else {
-            false
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let need_reg = UNNAMED_REGISTERED.with(|reg| {
+            let mut r = reg.borrow_mut();
+            if !*r {
+                *r = true;
+                true
+            } else {
+                false
+            }
+        });
+        if need_reg {
+            sift_f2b_hook_unnamed_register();
         }
-    });
-    if need_reg {
-        // SAFETY: registers PG xact/subxact callbacks once per backend with `RefCell` unborrowed.
-        unsafe { sift_f2b_hook_unnamed_register() };
+        sift_f2b_hook_unnamed_xact_touch();
+        let mut loc = CRelFileLocator::default();
+        let mut subid = 0u32;
+        sift_f2b_hook_unnamed_rel_info(rel, &mut loc, &mut subid);
+        let overflow = UNNAMED.with(|cell| {
+            let mut list = cell.borrow_mut();
+            if list.iter().any(|e| e.loc == loc && e.subid == subid) {
+                return None;
+            }
+            if list.len() >= UNNAMED_MAX {
+                return Some((list.len() + 1) as i32);
+            }
+            list.push(UnnamedEntry { loc, subid });
+            None
+        });
+        if let Some(count) = overflow {
+            return sift_pg_base::host_result!(sift_f2b_hook_unnamed_invariant(count));
+        }
+        Ok(())
     }
-    // SAFETY: touches xact state (infallible).
-    unsafe { sift_f2b_hook_unnamed_xact_touch() };
-    let mut loc = CRelFileLocator::default();
-    let mut subid = 0u32;
-    // SAFETY: reads `rel->rd_locator` and `GetCurrentSubTransactionId()`.
-    unsafe { sift_f2b_hook_unnamed_rel_info(rel, &mut loc, &mut subid) };
-    let overflow = UNNAMED.with(|cell| {
-        let mut list = cell.borrow_mut();
-        if list.iter().any(|e| e.loc == loc && e.subid == subid) {
-            return None;
-        }
-        if list.len() >= UNNAMED_MAX {
-            return Some((list.len() + 1) as i32);
-        }
-        list.push(UnnamedEntry { loc, subid });
-        None
-    });
-    if let Some(count) = overflow {
-        return unsafe {
-            // SAFETY: raises `SIFT_INVARIANT` inside `SIFT_HOST_TRY`.
-            sift_pg_base::host_result!(sift_f2b_hook_unnamed_invariant(count))
-        };
-    }
-    Ok(())
 }
 
 /// Replaces `sift_f2s_unnamed_named` (`src/col/f2/scope/unnamed.c`).
@@ -340,118 +337,117 @@ pub(crate) unsafe fn sift_rs_f2b_xs_explain(
     x: *const CSiftScopeExecStats,
     es: *mut sift_abi::PgExplainState,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `x` is valid.
-    let xs = unsafe { &*x };
-    let mut details = false;
-    let mut is_text = true;
-    // SAFETY: pure inspection of `ExplainState`.
-    unsafe { sift_f2b_hook_xs_explain_info(es, &mut details, &mut is_text) };
-    // SiftDeltaStats offsets: updates=32 (idx 4), peak=64 (idx 8), partitions=72 (idx 9), pages=80 (idx 10).
-    let delta_updates = xs.delta[4];
-    let delta_peak = xs.delta[8];
-    let delta_partitions = xs.delta[9];
-    let delta_pages = xs.delta[10];
-    if !details && is_text && delta_partitions == 0 {
-        return Ok(());
-    }
-    emit_u64(es.cast(), c"Column Delta Partitions Read", delta_partitions)?;
-    emit_u64(es.cast(), c"Column Delta Pages Read", delta_pages)?;
-    emit_u64(es.cast(), c"Column Delta Rows Corrected", delta_updates)?;
-    emit_u64(es.cast(), c"Overlay Peak Bytes", delta_peak)?;
-    if !details {
-        return Ok(());
-    }
-    if !is_text {
-        emit_group(es.cast(), c"Scope Summary Work", true)?;
-        emit_u64(es.cast(), c"Years", xs.years)?;
-        emit_u64(es.cast(), c"Months", xs.months)?;
-        emit_u64(es.cast(), c"Day Blocks", xs.dayblocks)?;
-        emit_u64(es.cast(), c"Slice Fallbacks", xs.slice_fallbacks)?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let xs = &*x;
+        let mut details = false;
+        let mut is_text = true;
+        sift_f2b_hook_xs_explain_info(es, &mut details, &mut is_text);
+        // SiftDeltaStats offsets: updates=32 (idx 4), peak=64 (idx 8), partitions=72 (idx 9), pages=80 (idx 10).
+        let delta_updates = xs.delta[4];
+        let delta_peak = xs.delta[8];
+        let delta_partitions = xs.delta[9];
+        let delta_pages = xs.delta[10];
+        if !details && is_text && delta_partitions == 0 {
+            return Ok(());
+        }
+        emit_u64(es.cast(), c"Column Delta Partitions Read", delta_partitions)?;
+        emit_u64(es.cast(), c"Column Delta Pages Read", delta_pages)?;
+        emit_u64(es.cast(), c"Column Delta Rows Corrected", delta_updates)?;
+        emit_u64(es.cast(), c"Overlay Peak Bytes", delta_peak)?;
+        if !details {
+            return Ok(());
+        }
+        if !is_text {
+            emit_group(es.cast(), c"Scope Summary Work", true)?;
+            emit_u64(es.cast(), c"Years", xs.years)?;
+            emit_u64(es.cast(), c"Months", xs.months)?;
+            emit_u64(es.cast(), c"Day Blocks", xs.dayblocks)?;
+            emit_u64(es.cast(), c"Slice Fallbacks", xs.slice_fallbacks)?;
+            if !xs.slice_why.is_null() {
+                emit_text(es.cast(), c"Slice Fallback Reason", xs.slice_why)?;
+            }
+            emit_u64(es.cast(), c"L1 Mask Scans", xs.l1_mask_scans)?;
+            emit_u64(es.cast(), c"L1 Mask Granules", xs.l1_mask_granules)?;
+            emit_u64(es.cast(), c"Pending Delete TIDs From Memo", xs.pd_memo)?;
+            emit_u64(es.cast(), c"Pending Delete TIDs From Hash", xs.pd_hash)?;
+            emit_u64(
+                es.cast(),
+                c"Pending Delete TIDs From Granules",
+                xs.pd_granule,
+            )?;
+            emit_u64(es.cast(), c"Overlay Added Rows", xs.added_rows)?;
+            emit_u64(es.cast(), c"Overlay Added Parts", xs.added_parts)?;
+            emit_u64(es.cast(), c"Overlay Added Slabs", xs.added_slabs)?;
+            emit_u64(es.cast(), c"Overlay Gone Rows", xs.gone_rows)?;
+            emit_u64(es.cast(), c"Overlay Gone Granules", xs.gone_grans)?;
+            emit_u64(es.cast(), c"DV Rows Decoded", xs.dv_rows_decoded)?;
+            emit_group(es.cast(), c"Scope Summary Work", false)?;
+            emit_group(es.cast(), c"Scope Caches", true)?;
+            emit_cache_structured(es.cast(), c"DV Delta", &xs.dv_delta)?;
+            emit_cache_structured(es.cast(), c"Slab", &xs.slab)?;
+            emit_cache_structured(es.cast(), c"Gone", &xs.gone)?;
+            emit_cache_structured(es.cast(), c"Hot Sub", &xs.hot_sub)?;
+            emit_cache_structured(es.cast(), c"Live Cube", &xs.live_cube)?;
+            if !xs.bypass.is_null() {
+                emit_text(es.cast(), c"Bypass", xs.bypass)?;
+            }
+            emit_group(es.cast(), c"Scope Caches", false)?;
+            return Ok(());
+        }
+
+        let mut work = String::with_capacity(256);
+        let _ = write!(
+            work,
+            "years={}, months={}, dayblocks={}, slice_fallbacks={}",
+            xs.years, xs.months, xs.dayblocks, xs.slice_fallbacks
+        );
         if !xs.slice_why.is_null() {
-            emit_text(es.cast(), c"Slice Fallback Reason", xs.slice_why)?;
+            let s = CStr::from_ptr(xs.slice_why).to_string_lossy();
+            let _ = write!(work, " ({s})");
         }
-        emit_u64(es.cast(), c"L1 Mask Scans", xs.l1_mask_scans)?;
-        emit_u64(es.cast(), c"L1 Mask Granules", xs.l1_mask_granules)?;
-        emit_u64(es.cast(), c"Pending Delete TIDs From Memo", xs.pd_memo)?;
-        emit_u64(es.cast(), c"Pending Delete TIDs From Hash", xs.pd_hash)?;
-        emit_u64(
-            es.cast(),
-            c"Pending Delete TIDs From Granules",
+        let _ = write!(
+            work,
+            ", l1_mask_scans={} (granules={}), pend_del_tids: memo={} hash={} granule={}, overlay: added={} rows ({} parts, {} slabs), gone={} rows ({} grans)\0",
+            xs.l1_mask_scans,
+            xs.l1_mask_granules,
+            xs.pd_memo,
+            xs.pd_hash,
             xs.pd_granule,
+            xs.added_rows,
+            xs.added_parts,
+            xs.added_slabs,
+            xs.gone_rows,
+            xs.gone_grans
+        );
+        emit_text(
+            es.cast(),
+            c"Scope Summary Work",
+            work.as_ptr().cast::<c_char>(),
         )?;
-        emit_u64(es.cast(), c"Overlay Added Rows", xs.added_rows)?;
-        emit_u64(es.cast(), c"Overlay Added Parts", xs.added_parts)?;
-        emit_u64(es.cast(), c"Overlay Added Slabs", xs.added_slabs)?;
-        emit_u64(es.cast(), c"Overlay Gone Rows", xs.gone_rows)?;
-        emit_u64(es.cast(), c"Overlay Gone Granules", xs.gone_grans)?;
-        emit_u64(es.cast(), c"DV Rows Decoded", xs.dv_rows_decoded)?;
-        emit_group(es.cast(), c"Scope Summary Work", false)?;
-        emit_group(es.cast(), c"Scope Caches", true)?;
-        emit_cache_structured(es.cast(), c"DV Delta", &xs.dv_delta)?;
-        emit_cache_structured(es.cast(), c"Slab", &xs.slab)?;
-        emit_cache_structured(es.cast(), c"Gone", &xs.gone)?;
-        emit_cache_structured(es.cast(), c"Hot Sub", &xs.hot_sub)?;
-        emit_cache_structured(es.cast(), c"Live Cube", &xs.live_cube)?;
+
+        let mut caches = String::with_capacity(160);
+        let _ = write!(
+            caches,
+            "dv_delta={}/{}, slab={}/{}, gone={}/{}, hot_sub={}/{}, live_cube={}/{}",
+            xs.dv_delta.hit,
+            xs.dv_delta.miss,
+            xs.slab.hit,
+            xs.slab.miss,
+            xs.gone.hit,
+            xs.gone.miss,
+            xs.hot_sub.hit,
+            xs.hot_sub.miss,
+            xs.live_cube.hit,
+            xs.live_cube.miss
+        );
         if !xs.bypass.is_null() {
-            emit_text(es.cast(), c"Bypass", xs.bypass)?;
+            let s = CStr::from_ptr(xs.bypass).to_string_lossy();
+            let _ = write!(caches, ", bypass: {s}");
         }
-        emit_group(es.cast(), c"Scope Caches", false)?;
-        return Ok(());
+        caches.push('\0');
+        emit_text(es.cast(), c"Scope Caches", caches.as_ptr().cast::<c_char>())
     }
-
-    let mut work = String::with_capacity(256);
-    let _ = write!(
-        work,
-        "years={}, months={}, dayblocks={}, slice_fallbacks={}",
-        xs.years, xs.months, xs.dayblocks, xs.slice_fallbacks
-    );
-    if !xs.slice_why.is_null() {
-        // SAFETY: `slice_why` is a static NUL-terminated C string.
-        let s = unsafe { CStr::from_ptr(xs.slice_why) }.to_string_lossy();
-        let _ = write!(work, " ({s})");
-    }
-    let _ = write!(
-        work,
-        ", l1_mask_scans={} (granules={}), pend_del_tids: memo={} hash={} granule={}, overlay: added={} rows ({} parts, {} slabs), gone={} rows ({} grans)\0",
-        xs.l1_mask_scans,
-        xs.l1_mask_granules,
-        xs.pd_memo,
-        xs.pd_hash,
-        xs.pd_granule,
-        xs.added_rows,
-        xs.added_parts,
-        xs.added_slabs,
-        xs.gone_rows,
-        xs.gone_grans
-    );
-    emit_text(
-        es.cast(),
-        c"Scope Summary Work",
-        work.as_ptr().cast::<c_char>(),
-    )?;
-
-    let mut caches = String::with_capacity(160);
-    let _ = write!(
-        caches,
-        "dv_delta={}/{}, slab={}/{}, gone={}/{}, hot_sub={}/{}, live_cube={}/{}",
-        xs.dv_delta.hit,
-        xs.dv_delta.miss,
-        xs.slab.hit,
-        xs.slab.miss,
-        xs.gone.hit,
-        xs.gone.miss,
-        xs.hot_sub.hit,
-        xs.hot_sub.miss,
-        xs.live_cube.hit,
-        xs.live_cube.miss
-    );
-    if !xs.bypass.is_null() {
-        // SAFETY: `bypass` is a static NUL-terminated C string.
-        let s = unsafe { CStr::from_ptr(xs.bypass) }.to_string_lossy();
-        let _ = write!(caches, ", bypass: {s}");
-    }
-    caches.push('\0');
-    emit_text(es.cast(), c"Scope Caches", caches.as_ptr().cast::<c_char>())
 }
 
 /* ---- par_build.c ---- */
@@ -511,13 +507,13 @@ pub(crate) unsafe fn sift_f2s_par_defer_ok(
     heap: *mut sift_abi::HostRel,
     nmap_meas: i32,
 ) -> bool {
-    let mut env = CParBgPolicyEnv::default();
-    // SAFETY: pure PG inspection.
-    unsafe { sift_f2b_hook_par_bg_env(storage, heap, &mut env) };
-    if env.standalone {
-        // SAFETY: delegates to `sift_f2s_par_bg_workers`.
-        return unsafe { sift_f2s_par_bg_workers(storage, heap) } > 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut env = CParBgPolicyEnv::default();
+        sift_f2b_hook_par_bg_env(storage, heap, &mut env);
+        if env.standalone {
+            return sift_f2s_par_bg_workers(storage, heap) > 0;
+        }
+        nmap_meas == 0 && sift_f2b_hook_par_maint_ok(storage, heap)
     }
-    // SAFETY: delegates to `sift_f2s_par_maint_ok`.
-    nmap_meas == 0 && unsafe { sift_f2b_hook_par_maint_ok(storage, heap) }
 }

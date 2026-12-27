@@ -122,7 +122,7 @@ pub(super) struct DecodedChunk {
     pub lengths: *mut u32,
 }
 
-pub(super) unsafe fn decode_chunk(
+pub(super) fn decode_chunk(
     ck: &CChunk,
     vclass: c_int,
 ) -> Result<DecodedChunk, sift_host::SiftError> {
@@ -170,19 +170,19 @@ pub(crate) unsafe fn sift_f2s3_chk_fsst_open_try(
     ok_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ok = false;
-    let st =
-        unsafe { crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_open(ck, f, &mut ok, err) };
-    *ok_out = ok;
-    if st == SiftStatus::Ok && ok {
-        let nn = unsafe { (*ck).nnonnull as u32 };
-        return unsafe {
-            crate::guard::run_ffi(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ok = false;
+        let st = crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_open(ck, f, &mut ok, err);
+        *ok_out = ok;
+        if st == SiftStatus::Ok && ok {
+            let nn = (*ck).nnonnull as u32;
+            return crate::guard::run_ffi(err, || {
                 crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_offsets(f, nn)
-            })
-        };
+            });
+        }
+        st
     }
-    st
 }
 
 pub(crate) unsafe fn sift_f2s3_chk_array_layout_try(

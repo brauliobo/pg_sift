@@ -139,39 +139,38 @@ pub unsafe extern "C" fn sift_agg_explain(
     workers_launched: c_int,
     workers_planned: c_int,
 ) {
-    rs_void(|| {
-        // SAFETY: caller guarantees `st_ptr` is valid.
-        let s = unsafe { &*st_ptr };
-        let (is_text, verbose, _, sift_wanted) = explain_meta(es)?;
-        let need_names =
-            (s.planned_preagg_oid != 0 || s.actual_preagg_oid != 0) && (sift_wanted || !is_text);
-        let pname = if need_names {
-            rel_name_opt(s.planned_preagg_oid)?
-        } else {
-            None
-        };
-        let aoid = if s.derived_preagg_used {
-            if s.actual_preagg_oid != 0 {
-                s.actual_preagg_oid
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        rs_void(|| {
+            let s = &*st_ptr;
+            let (is_text, verbose, _, sift_wanted) = explain_meta(es)?;
+            let need_names = (s.planned_preagg_oid != 0 || s.actual_preagg_oid != 0)
+                && (sift_wanted || !is_text);
+            let pname = if need_names {
+                rel_name_opt(s.planned_preagg_oid)?
             } else {
-                s.planned_preagg_oid
-            }
-        } else {
-            0
-        };
-        let aname = if need_names {
-            rel_name_opt(aoid)?
-        } else {
-            None
-        };
-        let flags = ExplainFlags {
-            is_text,
-            verbose,
-            sift_wanted,
-        };
-        // SAFETY: `s` and `simd` satisfy C-ABI contracts.
-        let ops = unsafe {
-            build_explain_ops_from_c(
+                None
+            };
+            let aoid = if s.derived_preagg_used {
+                if s.actual_preagg_oid != 0 {
+                    s.actual_preagg_oid
+                } else {
+                    s.planned_preagg_oid
+                }
+            } else {
+                0
+            };
+            let aname = if need_names {
+                rel_name_opt(aoid)?
+            } else {
+                None
+            };
+            let flags = ExplainFlags {
+                is_text,
+                verbose,
+                sift_wanted,
+            };
+            let ops = build_explain_ops_from_c(
                 s,
                 simd,
                 pname.as_deref(),
@@ -179,8 +178,8 @@ pub unsafe extern "C" fn sift_agg_explain(
                 workers_launched,
                 workers_planned,
                 flags,
-            )
-        };
-        emit_explain_ops(es, &ops)
-    });
+            );
+            emit_explain_ops(es, &ops)
+        });
+    }
 }

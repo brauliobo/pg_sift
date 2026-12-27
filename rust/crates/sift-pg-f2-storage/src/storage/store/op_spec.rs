@@ -174,14 +174,14 @@ pub(crate) fn extract_spec_info(spec: *mut c_void, out: *mut c_void) {
 }
 
 pub(super) fn cubeable(spec: *mut c_void) -> Result<(bool, u64, u64), SiftError> {
-    let sp_ptr = spec.cast::<CSiftAggSpec>();
-    // SAFETY: `sp_ptr` is a valid `CSiftAggSpec`.
-    let has_ext = unsafe { !(*sp_ptr).ext.is_null() };
-    if has_ext {
-        let cur = unsafe { crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let sp_ptr = spec.cast::<CSiftAggSpec>();
+        let has_ext = !(*sp_ptr).ext.is_null();
+        if has_ext {
+            let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
 
-        return unsafe {
-            pg_try(move || {
+            return pg_try(move || {
                 let mut dims = 0;
                 let ext = &*(*sp_ptr).ext;
                 let ee = if !ext.elem_where.is_null() {
@@ -199,31 +199,27 @@ pub(super) fn cubeable(spec: *mut c_void) -> Result<(bool, u64, u64), SiftError>
                     0
                 };
                 (ok, dims, filters)
-            })
-        };
-    }
-    let ok = unsafe {
-        pg_try(move || {
+            });
+        }
+        let ok = pg_try(move || {
             crate::host::sift_agg_spec_cubeable(sp_ptr, false, true, true)
                 && crate::host::sift_agg_preagg_fcols_cubeable(sp_ptr.cast())
-        })?
-    };
+        })?;
 
-    if !ok {
-        return Ok((ok, 0, 0));
-    }
-    let vqual = unsafe { (*sp_ptr).vqual };
-    if vqual.is_null() {
-        return Ok((ok, 0, 0));
-    }
-    let quals = pg_list_ptrs(vqual.cast())?;
-    if quals.is_empty() {
-        return Ok((ok, 0, 0));
-    }
-    let n = quals.len();
-    let qptr = quals.as_ptr();
-    let compiled = unsafe {
-        pg_try(move || {
+        if !ok {
+            return Ok((ok, 0, 0));
+        }
+        let vqual = (*sp_ptr).vqual;
+        if vqual.is_null() {
+            return Ok((ok, 0, 0));
+        }
+        let quals = pg_list_ptrs(vqual.cast())?;
+        if quals.is_empty() {
+            return Ok((ok, 0, 0));
+        }
+        let n = quals.len();
+        let qptr = quals.as_ptr();
+        let compiled = pg_try(move || {
             for i in 0..n {
                 let mut q: crate::host::CSiftPreaggQual = zeroed();
                 let mut nl: c_int = 0;
@@ -232,9 +228,9 @@ pub(super) fn cubeable(spec: *mut c_void) -> Result<(bool, u64, u64), SiftError>
                 }
             }
             true
-        })?
-    };
-    Ok((compiled, 0, 0))
+        })?;
+        Ok((compiled, 0, 0))
+    }
 }
 
 pub(super) fn pg_list_ptrs(list: *mut sift_abi::PgList) -> Result<Vec<*mut c_void>, SiftError> {

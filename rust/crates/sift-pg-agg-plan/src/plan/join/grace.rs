@@ -337,23 +337,22 @@ impl GjTab {
     }
 
     pub unsafe fn free_all(&mut self) {
-        let mut c = self.chunks;
-        while !c.is_null() {
-            // SAFETY: `c` is a live host allocation.
-            let next = unsafe { (*c).next };
-            // SAFETY: frees chunk.
-            unsafe { sift_host_free(c) };
-            c = next;
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let mut c = self.chunks;
+            while !c.is_null() {
+                let next = (*c).next;
+                sift_host_free(c);
+                c = next;
+            }
+            if !self.rows.is_null() {
+                sift_host_free(self.rows);
+            }
+            if !self.head.is_null() {
+                sift_host_free(self.head);
+            }
+            *self = Self::default();
         }
-        if !self.rows.is_null() {
-            // SAFETY: frees rows array.
-            unsafe { sift_host_free(self.rows) };
-        }
-        if !self.head.is_null() {
-            // SAFETY: frees head array.
-            unsafe { sift_host_free(self.head) };
-        }
-        *self = Self::default();
     }
 
     pub fn row_cost(&self, klen: u32, plen: u32) -> u64 {
@@ -371,39 +370,37 @@ impl GjTab {
         hcap: u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        if !self.head.is_null() {
-            // SAFETY: frees old head table.
-            unsafe { sift_host_free(self.head) };
-            self.head = ptr::null_mut();
-            self.hcap = 0;
-        }
-        // SAFETY: PG_TRY-wrapped huge zeroed alloc in `cx`.
-        let h =
-            unsafe { sift_host_alloc_huge(cx, (hcap as usize) * 4, 8, true, err) }.cast::<u32>();
-        if h.is_null() {
-            return SiftStatus::ErrOom;
-        }
-        let mask = hcap - 1;
-        for i in 0..self.nrows {
-            if (i & 1023) == 0 {
-                let st = check_interrupt(err);
-                if st != SiftStatus::Ok {
-                    // SAFETY: frees partial head table.
-                    unsafe { sift_host_free(h) };
-                    return st;
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            if !self.head.is_null() {
+                sift_host_free(self.head);
+                self.head = ptr::null_mut();
+                self.hcap = 0;
+            }
+            let h = sift_host_alloc_huge(cx, (hcap as usize) * 4, 8, true, err).cast::<u32>();
+            if h.is_null() {
+                return SiftStatus::ErrOom;
+            }
+            let mask = hcap - 1;
+            for i in 0..self.nrows {
+                if (i & 1023) == 0 {
+                    let st = check_interrupt(err);
+                    if st != SiftStatus::Ok {
+                        sift_host_free(h);
+                        return st;
+                    }
+                }
+                {
+                    let r = &mut *self.rows.add(i as usize);
+                    let b = (r.hash as u32) & mask;
+                    r.next = *h.add(b as usize);
+                    *h.add(b as usize) = i + 1;
                 }
             }
-            // SAFETY: `i < self.nrows <= self.rcap` and `b < hcap`.
-            unsafe {
-                let r = &mut *self.rows.add(i as usize);
-                let b = (r.hash as u32) & mask;
-                r.next = *h.add(b as usize);
-                *h.add(b as usize) = i + 1;
-            }
+            self.head = h;
+            self.hcap = hcap;
+            SiftStatus::Ok
         }
-        self.head = h;
-        self.hcap = hcap;
-        SiftStatus::Ok
     }
 
     pub unsafe fn insert(
@@ -416,64 +413,57 @@ impl GjTab {
         plen: u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        let len = (klen as usize) + (plen as usize);
-        if self.nrows == self.rcap {
-            let ncap = self.rcap.saturating_mul(2).max(64);
-            let bytes = (ncap as usize) * size_of::<GjRow>();
-            // SAFETY: PG_TRY-wrapped huge alloc/realloc in `cx`.
-            let nr = unsafe {
-                if self.rows.is_null() {
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let len = (klen as usize) + (plen as usize);
+            if self.nrows == self.rcap {
+                let ncap = self.rcap.saturating_mul(2).max(64);
+                let bytes = (ncap as usize) * size_of::<GjRow>();
+                let nr = (if self.rows.is_null() {
                     sift_host_alloc_huge(cx, bytes, 8, false, err)
                 } else {
                     sift_host_realloc_huge(self.rows.cast(), bytes, err)
+                })
+                .cast::<GjRow>();
+                if nr.is_null() {
+                    return SiftStatus::ErrOom;
                 }
+                self.rows = nr;
+                self.rcap = ncap;
             }
-            .cast::<GjRow>();
-            if nr.is_null() {
-                return SiftStatus::ErrOom;
+            if self.hcap < self.rcap {
+                crate::try_status!(self.rehash(cx, self.rcap, err));
             }
-            self.rows = nr;
-            self.rcap = ncap;
-        }
-        if self.hcap < self.rcap {
-            // SAFETY: rehashes to `self.rcap`.
-            crate::try_status!(unsafe { self.rehash(cx, self.rcap, err) });
-        }
-        let mut c = self.chunks;
-        // SAFETY: `c` is valid when non-null.
-        let need_chunk = c.is_null() || unsafe { ((*c).size - (*c).used) as usize } < len;
-        if need_chunk {
-            let sz = (self.chunk_size as usize).max(size_of::<GjChunkHdr>() + len);
-            // SAFETY: PG_TRY-wrapped alloc in `cx`.
-            let nc = unsafe { sift_host_alloc_huge(cx, sz, 8, false, err) }.cast::<GjChunkHdr>();
-            if nc.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            // SAFETY: initializes new chunk header.
-            unsafe {
+            let mut c = self.chunks;
+            let need_chunk = c.is_null() || (((*c).size - (*c).used) as usize) < len;
+            if need_chunk {
+                let sz = (self.chunk_size as usize).max(size_of::<GjChunkHdr>() + len);
+                let nc = sift_host_alloc_huge(cx, sz, 8, false, err).cast::<GjChunkHdr>();
+                if nc.is_null() {
+                    return SiftStatus::ErrOom;
+                }
+
                 (*nc).size = (sz - size_of::<GjChunkHdr>()) as u32;
                 (*nc).used = 0;
                 (*nc).next = self.chunks;
+
+                self.chunks = nc;
+                self.arena_bytes += sz as u64;
+                c = nc;
             }
-            self.chunks = nc;
-            self.arena_bytes += sz as u64;
-            c = nc;
-        }
-        // SAFETY: `c` has at least `len` writable bytes past header + `used`.
-        let dst = unsafe {
-            let base = c.add(1).cast::<u8>().add((*c).used as usize);
-            if klen > 0 {
-                ptr::copy_nonoverlapping(key, base, klen as usize);
-            }
-            if plen > 0 {
-                ptr::copy_nonoverlapping(payload, base.add(klen as usize), plen as usize);
-            }
-            (*c).used += len as u32;
-            base
-        };
-        let b = ((hash as u32) & (self.hcap - 1)) as usize;
-        // SAFETY: `self.nrows < self.rcap` and `b < self.hcap`.
-        unsafe {
+            let dst = {
+                let base = c.add(1).cast::<u8>().add((*c).used as usize);
+                if klen > 0 {
+                    ptr::copy_nonoverlapping(key, base, klen as usize);
+                }
+                if plen > 0 {
+                    ptr::copy_nonoverlapping(payload, base.add(klen as usize), plen as usize);
+                }
+                (*c).used += len as u32;
+                base
+            };
+            let b = ((hash as u32) & (self.hcap - 1)) as usize;
+
             let r = &mut *self.rows.add(self.nrows as usize);
             r.hash = hash;
             r.data = dst;
@@ -483,8 +473,9 @@ impl GjTab {
             r.next = *self.head.add(b);
             self.nrows += 1;
             *self.head.add(b) = self.nrows;
+
+            SiftStatus::Ok
         }
-        SiftStatus::Ok
     }
 }
 
@@ -552,22 +543,22 @@ impl GraceJoin {
         plen: u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        self.rec.clear();
-        self.rec.reserve(8 + klen as usize + plen as usize);
-        self.rec.extend_from_slice(&klen.to_ne_bytes());
-        self.rec.extend_from_slice(&plen.to_ne_bytes());
-        if klen > 0 {
-            // SAFETY: `key` has `klen` readable bytes.
-            self.rec
-                .extend_from_slice(unsafe { slice::from_raw_parts(key, klen as usize) });
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            self.rec.clear();
+            self.rec.reserve(8 + klen as usize + plen as usize);
+            self.rec.extend_from_slice(&klen.to_ne_bytes());
+            self.rec.extend_from_slice(&plen.to_ne_bytes());
+            if klen > 0 {
+                self.rec
+                    .extend_from_slice(slice::from_raw_parts(key, klen as usize));
+            }
+            if plen > 0 {
+                self.rec
+                    .extend_from_slice(slice::from_raw_parts(payload, plen as usize));
+            }
+            sift_agg2_spill_put(s, part, hash, self.rec.as_ptr(), self.rec.len() as u32, err)
         }
-        if plen > 0 {
-            // SAFETY: `payload` has `plen` readable bytes.
-            self.rec
-                .extend_from_slice(unsafe { slice::from_raw_parts(payload, plen as usize) });
-        }
-        // SAFETY: PG_TRY-wrapped spill put.
-        unsafe { sift_agg2_spill_put(s, part, hash, self.rec.as_ptr(), self.rec.len() as u32, err) }
     }
 
     pub unsafe fn next_rec(
@@ -576,31 +567,30 @@ impl GraceJoin {
         sc: &mut GjScan,
         err: *mut SiftErrBuf,
     ) -> Result<Option<(u64, GjRecHdr, *const u8, *const u8)>, SiftStatus> {
-        let st = check_interrupt(err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
-        // SAFETY: PG_TRY-wrapped spill get.
-        let Some((hash, _len)) =
-            (unsafe { spill_get_next(s, part, &mut sc.buf, &mut sc.cap, err)? })
-        else {
-            return Ok(None);
-        };
-        // SAFETY: `sc.buf` has at least 8 + klen + plen readable bytes.
-        let (h, key, pay) = unsafe {
-            let mut kb = [0u8; 4];
-            let mut pb = [0u8; 4];
-            ptr::copy_nonoverlapping(sc.buf, kb.as_mut_ptr(), 4);
-            ptr::copy_nonoverlapping(sc.buf.add(4), pb.as_mut_ptr(), 4);
-            let h = GjRecHdr {
-                klen: u32::from_ne_bytes(kb),
-                plen: u32::from_ne_bytes(pb),
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let st = check_interrupt(err);
+            if st != SiftStatus::Ok {
+                return Err(st);
+            }
+            let Some((hash, _len)) = spill_get_next(s, part, &mut sc.buf, &mut sc.cap, err)? else {
+                return Ok(None);
             };
-            let key = sc.buf.add(8);
-            let pay = key.add(h.klen as usize);
-            (h, key, pay)
-        };
-        Ok(Some((hash, h, key, pay)))
+            let (h, key, pay) = {
+                let mut kb = [0u8; 4];
+                let mut pb = [0u8; 4];
+                ptr::copy_nonoverlapping(sc.buf, kb.as_mut_ptr(), 4);
+                ptr::copy_nonoverlapping(sc.buf.add(4), pb.as_mut_ptr(), 4);
+                let h = GjRecHdr {
+                    klen: u32::from_ne_bytes(kb),
+                    plen: u32::from_ne_bytes(pb),
+                };
+                let key = sc.buf.add(8);
+                let pay = key.add(h.klen as usize);
+                (h, key, pay)
+            };
+            Ok(Some((hash, h, key, pay)))
+        }
     }
 
     pub unsafe fn probe_step(
@@ -608,53 +598,47 @@ impl GraceJoin {
         pair_out: *mut CSiftJoinPair,
         err: *mut SiftErrBuf,
     ) -> c_int {
-        while self.cursor.next != 0 {
-            if check_interrupt(err) != SiftStatus::Ok {
-                return GJ_ACT_ERR;
-            }
-            // SAFETY: `self.cursor.tab` is valid and `next - 1 < tab.nrows`.
-            let r_ptr = unsafe { (*self.cursor.tab).rows.add((self.cursor.next - 1) as usize) };
-            // SAFETY: `r_ptr` is valid.
-            let r = unsafe { *r_ptr };
-            self.cursor.next = r.next;
-            if r.hash != self.cursor.hash || r.klen != self.cursor.klen {
-                continue;
-            }
-            if self.cursor.klen > 0 {
-                // SAFETY: both key buffers have `klen` readable bytes.
-                let eq = unsafe {
-                    slice::from_raw_parts(r.data, self.cursor.klen as usize)
-                        == slice::from_raw_parts(self.cursor.key, self.cursor.klen as usize)
-                };
-                if !eq {
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            while self.cursor.next != 0 {
+                if check_interrupt(err) != SiftStatus::Ok {
+                    return GJ_ACT_ERR;
+                }
+                let r_ptr = (*self.cursor.tab).rows.add((self.cursor.next - 1) as usize);
+                let r = *r_ptr;
+                self.cursor.next = r.next;
+                if r.hash != self.cursor.hash || r.klen != self.cursor.klen {
                     continue;
                 }
-            }
-            let mut cand = self.cursor.pair;
-            // SAFETY: `r.data + klen` points to `r.plen` build payload bytes.
-            cand.build = unsafe { r.data.add(self.cursor.klen as usize) };
-            cand.blen = r.plen;
-            if self.has_filter {
-                self.cursor.pending_row = r_ptr;
-                self.cursor.pending_cand = cand;
-                // SAFETY: `pair_out` is writable.
-                unsafe {
-                    *pair_out = cand;
+                if self.cursor.klen > 0 {
+                    let eq = slice::from_raw_parts(r.data, self.cursor.klen as usize)
+                        == slice::from_raw_parts(self.cursor.key, self.cursor.klen as usize);
+                    if !eq {
+                        continue;
+                    }
                 }
-                return GJ_ACT_EVAL_MATCH;
+                let mut cand = self.cursor.pair;
+                cand.build = r.data.add(self.cursor.klen as usize);
+                cand.blen = r.plen;
+                if self.has_filter {
+                    self.cursor.pending_row = r_ptr;
+                    self.cursor.pending_cand = cand;
+
+                    *pair_out = cand;
+
+                    return GJ_ACT_EVAL_MATCH;
+                }
+                return self.record_match(r_ptr, cand, pair_out, err);
             }
-            // SAFETY: records matched pair directly.
-            return unsafe { self.record_match(r_ptr, cand, pair_out, err) };
-        }
-        if !self.cursor.unmatched {
-            return GJ_ACT_NONE;
-        }
-        self.cursor.unmatched = false;
-        // SAFETY: `pair_out` is writable.
-        unsafe {
+            if !self.cursor.unmatched {
+                return GJ_ACT_NONE;
+            }
+            self.cursor.unmatched = false;
+
             *pair_out = self.cursor.pair;
+
+            GJ_ACT_EMIT
         }
-        GJ_ACT_EMIT
     }
 
     pub unsafe fn record_match(
@@ -664,32 +648,31 @@ impl GraceJoin {
         pair_out: *mut CSiftJoinPair,
         err: *mut SiftErrBuf,
     ) -> c_int {
-        // SAFETY: `r_ptr` is valid.
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             (*r_ptr).matched = 1;
-        }
-        self.cursor.unmatched = false;
-        if !self.cursor.bits.is_null() {
-            // SAFETY: PG_TRY-wrapped bit set.
-            crate::try_status!(unsafe { sift_agg2_gj_bits_set(self.cursor.bits, self.cursor.ord, err) } => GJ_ACT_ERR);
-            self.cursor.bits = ptr::null_mut();
-        }
-        if self.jtype == SGJ_SEMI || self.jtype == SGJ_ANTI {
-            self.cursor.next = 0;
-        }
-        if self.jtype == SGJ_ANTI {
-            return GJ_ACT_NONE;
-        }
-        let mut out = self.cursor.pair;
-        if self.jtype != SGJ_SEMI {
-            out.build = cand.build;
-            out.blen = cand.blen;
-        }
-        // SAFETY: `pair_out` is writable.
-        unsafe {
+
+            self.cursor.unmatched = false;
+            if !self.cursor.bits.is_null() {
+                crate::try_status!( sift_agg2_gj_bits_set(self.cursor.bits, self.cursor.ord, err)  => GJ_ACT_ERR);
+                self.cursor.bits = ptr::null_mut();
+            }
+            if self.jtype == SGJ_SEMI || self.jtype == SGJ_ANTI {
+                self.cursor.next = 0;
+            }
+            if self.jtype == SGJ_ANTI {
+                return GJ_ACT_NONE;
+            }
+            let mut out = self.cursor.pair;
+            if self.jtype != SGJ_SEMI {
+                out.build = cand.build;
+                out.blen = cand.blen;
+            }
+
             *pair_out = out;
+
+            GJ_ACT_EMIT
         }
-        GJ_ACT_EMIT
     }
 
     unsafe fn cleanup(&mut self) {
@@ -783,9 +766,7 @@ pub unsafe extern "C" fn sift_rs_gjoin_drop(p: *mut c_void) {
 /// `h` must be valid.
 pub unsafe fn sift_rs_gjoin_set_has_filter(h: *mut GraceJoinHandle, has_filter: bool) {
     // SAFETY: `h` is valid.
-    unsafe {
-        (*h).inner.has_filter = has_filter;
-    }
+    unsafe { (*h).inner.has_filter = has_filter };
 }
 
 /// Inserts one build-side row into the Grace hash join.
@@ -801,57 +782,53 @@ pub unsafe fn sift_rs_gjoin_build(
     plen: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `h` is valid.
-    let j = unsafe { &mut *(*h).inner };
-    if j.probing {
-        set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "hash join: build row after the probe began",
-        );
-        return SiftStatus::ErrInvariant;
-    }
-    if key_null {
-        if !gj_preserves_build(j.jtype) {
-            return SiftStatus::Ok;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let j = &mut *(*h).inner;
+        if j.probing {
+            set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "hash join: build row after the probe began",
+            );
+            return SiftStatus::ErrInvariant;
         }
-        crate::try_status!(gj_check_row(0, plen, err));
-        j.st.build_rows += 1;
-        if j.null_bset.is_null() {
-            // SAFETY: PG_TRY-wrapped spill create.
-            crate::try_status!(unsafe { sift_agg2_spill_create(j.cx, 2, &mut j.null_bset, err) });
-        }
-        // SAFETY: writes NULL-key build row.
-        return unsafe { j.put_rec(j.null_bset, 0, 0, ptr::null(), 0, payload, plen, err) };
-    }
-    crate::try_status!(gj_check_row(klen, plen, err));
-    j.st.build_rows += 1;
-    let hash = gj_hash(j.level, key, klen);
-    loop {
-        if !j.bset.is_null() {
-            // SAFETY: `j.bset` is valid.
-            let part = spill_part_of(hash, unsafe { sift_spill_nparts_of(j.bset) });
-            if part != j.resident {
-                // SAFETY: spills non-resident row.
-                return unsafe { j.put_rec(j.bset, part, hash, key, klen, payload, plen, err) };
+        if key_null {
+            if !gj_preserves_build(j.jtype) {
+                return SiftStatus::Ok;
             }
+            crate::try_status!(gj_check_row(0, plen, err));
+            j.st.build_rows += 1;
+            if j.null_bset.is_null() {
+                crate::try_status!(sift_agg2_spill_create(j.cx, 2, &mut j.null_bset, err));
+            }
+            return j.put_rec(j.null_bset, 0, 0, ptr::null(), 0, payload, plen, err);
         }
-        if j.level < SIFT_GJOIN_MAX_LEVEL
-            && j.tab.nrows > 0
-            && gj_tab_bytes(&j.tab) + j.tab.row_cost(klen, plen) > j.budget
-        {
-            // SAFETY: evicts build table into partitions.
-            crate::try_status!(unsafe { j.evict(err) });
-            continue;
+        crate::try_status!(gj_check_row(klen, plen, err));
+        j.st.build_rows += 1;
+        let hash = gj_hash(j.level, key, klen);
+        loop {
+            if !j.bset.is_null() {
+                let part = spill_part_of(hash, sift_spill_nparts_of(j.bset));
+                if part != j.resident {
+                    return j.put_rec(j.bset, part, hash, key, klen, payload, plen, err);
+                }
+            }
+            if j.level < SIFT_GJOIN_MAX_LEVEL
+                && j.tab.nrows > 0
+                && gj_tab_bytes(&j.tab) + j.tab.row_cost(klen, plen) > j.budget
+            {
+                crate::try_status!(j.evict(err));
+                continue;
+            }
+            break;
         }
-        break;
+        let st = j.tab.insert(j.cx, hash, key, klen, payload, plen, err);
+        if st == SiftStatus::Ok {
+            j.note_peak();
+        }
+        st
     }
-    // SAFETY: inserts build row into resident table.
-    let st = unsafe { j.tab.insert(j.cx, hash, key, klen, payload, plen, err) };
-    if st == SiftStatus::Ok {
-        j.note_peak();
-    }
-    st
 }
 
 /// Completes build phase and creates probe spill set if build spilled.
@@ -862,16 +839,16 @@ pub unsafe fn sift_rs_gjoin_build_done(
     h: *mut GraceJoinHandle,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `h` is valid.
-    let j = unsafe { &mut *(*h).inner };
-    j.probing = true;
-    if !j.bset.is_null() {
-        // SAFETY: `j.bset` is valid.
-        let nparts = unsafe { sift_spill_nparts_of(j.bset) };
-        // SAFETY: PG_TRY-wrapped spill create.
-        return unsafe { sift_agg2_spill_create(j.cx, nparts, &mut j.pset, err) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let j = &mut *(*h).inner;
+        j.probing = true;
+        if !j.bset.is_null() {
+            let nparts = sift_spill_nparts_of(j.bset);
+            return sift_agg2_spill_create(j.cx, nparts, &mut j.pset, err);
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Feeds one probe-side row.
@@ -887,21 +864,20 @@ pub unsafe fn sift_rs_gjoin_probe(
     plen: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `h` is valid.
-    let j = unsafe { &mut *(*h).inner };
-    if !j.probing {
-        set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "hash join: probe row before the build side is done",
-        );
-        return SiftStatus::ErrInvariant;
-    }
-    j.st.probe_rows += 1;
-    if key_null {
-        // SAFETY: starts cursor with no build table.
-        return unsafe {
-            j.cursor_start(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let j = &mut *(*h).inner;
+        if !j.probing {
+            set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "hash join: probe row before the build side is done",
+            );
+            return SiftStatus::ErrInvariant;
+        }
+        j.st.probe_rows += 1;
+        if key_null {
+            return j.cursor_start(
                 ptr::null_mut(),
                 0,
                 ptr::null(),
@@ -911,22 +887,18 @@ pub unsafe fn sift_rs_gjoin_probe(
                 ptr::null_mut(),
                 0,
                 err,
-            )
-        };
-    }
-    crate::try_status!(gj_check_row(klen, plen, err));
-    let hash = gj_hash(j.level, key, klen);
-    if !j.pset.is_null() {
-        // SAFETY: `j.pset` is valid.
-        let part = spill_part_of(hash, unsafe { sift_spill_nparts_of(j.pset) });
-        if part != j.resident {
-            // SAFETY: spills non-resident probe row.
-            return unsafe { j.put_rec(j.pset, part, hash, key, klen, payload, plen, err) };
+            );
         }
-    }
-    let tab_ptr = ptr::addr_of_mut!(j.tab);
-    // SAFETY: starts probe cursor against resident table.
-    unsafe {
+        crate::try_status!(gj_check_row(klen, plen, err));
+        let hash = gj_hash(j.level, key, klen);
+        if !j.pset.is_null() {
+            let part = spill_part_of(hash, sift_spill_nparts_of(j.pset));
+            if part != j.resident {
+                return j.put_rec(j.pset, part, hash, key, klen, payload, plen, err);
+            }
+        }
+        let tab_ptr = ptr::addr_of_mut!(j.tab);
+
         j.cursor_start(
             tab_ptr,
             hash,

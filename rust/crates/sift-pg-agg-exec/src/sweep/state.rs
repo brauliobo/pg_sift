@@ -295,135 +295,130 @@ pub unsafe fn sift_rs_sweep_plan_new(
     n: u32,
     hash_budget: u64,
 ) -> *mut c_void {
-    if n < 2 {
-        return ptr::null_mut();
-    }
-    // SAFETY: `lead_raw` is valid.
-    let lead = unsafe { &*lead_raw };
-    let n_u = n as usize;
-    let mut units = Vec::with_capacity(n_u);
-    let mut total_rows = 0.0f64;
-    let mut most = 0u32;
-    let mut inexact_units = 0u32;
-    let mut inexact_rows = 0u64;
-    let null_p = SweepPlace {
-        tier: if lead.nulls_first { 0 } else { 2 },
-        u: 0,
-    };
-
-    for (i, z) in unsafe { sift_pg_base::guard::opt_slice(zones, n_u) }
-        .iter()
-        .enumerate()
-    {
-        // SAFETY: reads `unit_refs[i]` and `unit_gs[i]`.
-        // SAFETY: reads `unit_gs[i]`.
-        let (r, g) = unsafe { (*unit_refs.add(i), *unit_gs.add(i)) };
-        let nnull = z.nnull.min(z.rows - z.loose.min(z.rows));
-        let mut u = SweepUnit {
-            ref_idx: r,
-            g,
-            rows: z.rows,
-            lrows: 0,
-            exact: false,
-            lo: SweepPlace { tier: 0, u: 0 },
-            dlo: -SWEEP_FAR,
-            dhi: SWEEP_FAR,
-            llo: 0.0,
-            lhi: 0.0,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n < 2 {
+            return ptr::null_mut();
+        }
+        let lead = &*lead_raw;
+        let n_u = n as usize;
+        let mut units = Vec::with_capacity(n_u);
+        let mut total_rows = 0.0f64;
+        let mut most = 0u32;
+        let mut inexact_units = 0u32;
+        let mut inexact_rows = 0u64;
+        let null_p = SweepPlace {
+            tier: if lead.nulls_first { 0 } else { 2 },
+            u: 0,
         };
-        if z.exact {
-            let ab = if !z.vals {
-                Some((0, 0))
-            } else {
-                // SAFETY: converts zone min via `lead.bin`.
-                let lo_v = unsafe { lead_value(lead.bin, z.min) };
-                // SAFETY: converts zone max via `lead.bin`.
-                let hi_v = unsafe { lead_value(lead.bin, z.max) };
-                lo_v.zip(hi_v)
+
+        for (i, z) in sift_pg_base::guard::opt_slice(zones, n_u)
+            .iter()
+            .enumerate()
+        {
+            let (r, g) = (*unit_refs.add(i), *unit_gs.add(i));
+            let nnull = z.nnull.min(z.rows - z.loose.min(z.rows));
+            let mut u = SweepUnit {
+                ref_idx: r,
+                g,
+                rows: z.rows,
+                lrows: 0,
+                exact: false,
+                lo: SweepPlace { tier: 0, u: 0 },
+                dlo: -SWEEP_FAR,
+                dhi: SWEEP_FAR,
+                llo: 0.0,
+                lhi: 0.0,
             };
-            let lab = if z.loose == 0 {
-                Some((0, 0))
-            } else {
-                // SAFETY: converts loose zone min via `lead.bin`.
-                let lo_v = unsafe { lead_value(lead.bin, z.lmin) };
-                // SAFETY: converts loose zone max via `lead.bin`.
-                let hi_v = unsafe { lead_value(lead.bin, z.lmax) };
-                lo_v.zip(hi_v)
-            };
-            if let (Some((a, b)), Some((la, lb))) = (ab, lab) {
-                u.exact = true;
-                u.rows = z.rows - nnull - z.loose;
-                u.lrows = z.loose;
-                u.lo = null_p;
-                u.dlo = null_p.as_f64();
-                u.dhi = u.dlo;
-                if z.vals {
-                    let (lo, dlo, dhi) = places_of(lead.desc, a, b);
-                    u.lo = lo;
-                    u.dlo = dlo;
-                    u.dhi = dhi;
-                }
-                if z.loose > 0 {
-                    let (llo_p, llo, lhi) = places_of(lead.desc, la, lb);
-                    u.llo = llo;
-                    u.lhi = lhi;
-                    if !z.vals || llo_p.cmp_place(u.lo) == core::cmp::Ordering::Less {
-                        u.lo = llo_p;
+            if z.exact {
+                let ab = if !z.vals {
+                    Some((0, 0))
+                } else {
+                    let lo_v = lead_value(lead.bin, z.min);
+                    let hi_v = lead_value(lead.bin, z.max);
+                    lo_v.zip(hi_v)
+                };
+                let lab = if z.loose == 0 {
+                    Some((0, 0))
+                } else {
+                    let lo_v = lead_value(lead.bin, z.lmin);
+                    let hi_v = lead_value(lead.bin, z.lmax);
+                    lo_v.zip(hi_v)
+                };
+                if let (Some((a, b)), Some((la, lb))) = (ab, lab) {
+                    u.exact = true;
+                    u.rows = z.rows - nnull - z.loose;
+                    u.lrows = z.loose;
+                    u.lo = null_p;
+                    u.dlo = null_p.as_f64();
+                    u.dhi = u.dlo;
+                    if z.vals {
+                        let (lo, dlo, dhi) = places_of(lead.desc, a, b);
+                        u.lo = lo;
+                        u.dlo = dlo;
+                        u.dhi = dhi;
+                    }
+                    if z.loose > 0 {
+                        let (llo_p, llo, lhi) = places_of(lead.desc, la, lb);
+                        u.llo = llo;
+                        u.lhi = lhi;
+                        if !z.vals || llo_p.cmp_place(u.lo) == core::cmp::Ordering::Less {
+                            u.lo = llo_p;
+                        }
+                    }
+                    if nnull > 0 && lead.nulls_first {
+                        u.lo = null_p;
                     }
                 }
-                if nnull > 0 && lead.nulls_first {
-                    u.lo = null_p;
-                }
             }
+            total_rows += f64::from(z.rows);
+            most = most.max(z.rows);
+            if !u.exact {
+                inexact_units += 1;
+                inexact_rows += u64::from(u.rows) + u64::from(u.lrows);
+            }
+            units.push(u);
         }
-        total_rows += f64::from(z.rows);
-        most = most.max(z.rows);
-        if !u.exact {
-            inexact_units += 1;
-            inexact_rows += u64::from(u.rows) + u64::from(u.lrows);
-        }
-        units.push(u);
-    }
 
-    if lead.value_rows > f64::from(most) {
-        return ptr::null_mut();
+        if lead.value_rows > f64::from(most) {
+            return ptr::null_mut();
+        }
+        let inexact_clamped = inexact_rows.min(u64::from(u32::MAX)) as u32;
+        let min_band = if wide_sweep_key(spec_raw.cast()) {
+            16_384u64
+        } else {
+            4_096u64
+        };
+        if inexact_units > 0 && u64::from(n.min(inexact_clamped)) * min_band > hash_budget {
+            return ptr::null_mut();
+        }
+        units.sort_by(|x, y| {
+            x.lo.cmp_place(y.lo)
+                .then_with(|| x.ref_idx.cmp(&y.ref_idx))
+                .then_with(|| x.g.cmp(&y.g))
+        });
+        if !sweep_pays(&mut units) {
+            return ptr::null_mut();
+        }
+        let mut front = Vec::with_capacity(n_u);
+        for i in 0..(n_u - 1) {
+            front.push(units[i + 1].lo);
+        }
+        front.push(SweepPlace { tier: 3, u: 0 });
+        Box::into_raw(Box::new(RsSweepPlan {
+            desc: lead.desc,
+            nulls_first: lead.nulls_first,
+            units,
+            front,
+            read: 0,
+            total_rows,
+            inexact_rows: inexact_clamped,
+            band_head: vec![-1i32; n_u],
+            next_row: [-1i16; VEC_LEN],
+            seen: [0u32; VEC_LEN],
+        }))
+        .cast()
     }
-    let inexact_clamped = inexact_rows.min(u64::from(u32::MAX)) as u32;
-    // SAFETY: reads `spec->key`.
-    let min_band = if unsafe { wide_sweep_key(spec_raw.cast()) } {
-        16_384u64
-    } else {
-        4_096u64
-    };
-    if inexact_units > 0 && u64::from(n.min(inexact_clamped)) * min_band > hash_budget {
-        return ptr::null_mut();
-    }
-    units.sort_by(|x, y| {
-        x.lo.cmp_place(y.lo)
-            .then_with(|| x.ref_idx.cmp(&y.ref_idx))
-            .then_with(|| x.g.cmp(&y.g))
-    });
-    if !sweep_pays(&mut units) {
-        return ptr::null_mut();
-    }
-    let mut front = Vec::with_capacity(n_u);
-    for i in 0..(n_u - 1) {
-        front.push(units[i + 1].lo);
-    }
-    front.push(SweepPlace { tier: 3, u: 0 });
-    Box::into_raw(Box::new(RsSweepPlan {
-        desc: lead.desc,
-        nulls_first: lead.nulls_first,
-        units,
-        front,
-        read: 0,
-        total_rows,
-        inexact_rows: inexact_clamped,
-        band_head: vec![-1i32; n_u],
-        next_row: [-1i16; VEC_LEN],
-        seen: [0u32; VEC_LEN],
-    }))
-    .cast()
 }
 
 /// Drops a `RsSweepPlan` handle (`sift_rs_sweep_plan_drop`).
@@ -450,59 +445,52 @@ pub unsafe fn sift_rs_sweep_route_batch(
     masks_out: *mut u64,
     counts_out: *mut u16,
 ) -> u32 {
-    // SAFETY: `p`, `bs`, `v` are valid.
-    // SAFETY: `bs` and `v` are valid.
-    // SAFETY: `v` is valid.
-    let (plan, sel, vec) = unsafe { (&mut *p.cast::<RsSweepPlan>(), &*bs, &*v) };
-    let mut n_seen = 0usize;
-    let n_words = usize::from(sel.n_raw).div_ceil(64);
-    for w in 0..n_words {
-        let mut bits = sel.mask[w];
-        if w + 1 == n_words && (sel.n_raw & 63) != 0 {
-            bits &= (1u64 << (sel.n_raw & 63)) - 1;
-        }
-        while bits != 0 {
-            let r = (w << 6) + bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            // SAFETY: checks validity and reads integer lead value at `r`.
-            let pl = if unsafe { vec_is_valid(vec, r) } {
-                // SAFETY: reads integer value at `r`.
-                plan.value_place(unsafe { vec_int_at(vec, r) })
-            } else {
-                plan.null_place()
-            };
-            let b = plan.band_of(pl);
-            if plan.band_head[b] < 0 {
-                plan.seen[n_seen] = b as u32;
-                n_seen += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (plan, sel, vec) = (&mut *p.cast::<RsSweepPlan>(), &*bs, &*v);
+        let mut n_seen = 0usize;
+        let n_words = usize::from(sel.n_raw).div_ceil(64);
+        for w in 0..n_words {
+            let mut bits = sel.mask[w];
+            if w + 1 == n_words && (sel.n_raw & 63) != 0 {
+                bits &= (1u64 << (sel.n_raw & 63)) - 1;
             }
-            plan.next_row[r] = plan.band_head[b] as i16;
-            plan.band_head[b] = r as i32;
+            while bits != 0 {
+                let r = (w << 6) + bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let pl = if vec_is_valid(vec, r) {
+                    plan.value_place(vec_int_at(vec, r))
+                } else {
+                    plan.null_place()
+                };
+                let b = plan.band_of(pl);
+                if plan.band_head[b] < 0 {
+                    plan.seen[n_seen] = b as u32;
+                    n_seen += 1;
+                }
+                plan.next_row[r] = plan.band_head[b] as i16;
+                plan.band_head[b] = r as i32;
+            }
         }
-    }
-    for i in 0..n_seen {
-        let b = plan.seen[i] as usize;
-        let mut cur = plan.band_head[b];
-        plan.band_head[b] = -1;
-        // SAFETY: `masks_out + i * VEC_WORDS` has `VEC_WORDS` writable `u64`s.
-        let m_ptr = unsafe { masks_out.add(i * VEC_WORDS) };
-        // SAFETY: zeroes sub-batch mask.
-        unsafe { ptr::write_bytes(m_ptr, 0, VEC_WORDS) };
-        let mut cnt = 0u16;
-        while cur >= 0 {
-            let cu = cur as usize;
-            // SAFETY: sets bit `cu` in mask.
-            unsafe { *m_ptr.add(cu >> 6) |= 1u64 << (cu & 63) };
-            cnt += 1;
-            cur = i32::from(plan.next_row[cu]);
-        }
-        // SAFETY: writes `bands_out[i]` and `counts_out[i]`.
-        unsafe {
+        for i in 0..n_seen {
+            let b = plan.seen[i] as usize;
+            let mut cur = plan.band_head[b];
+            plan.band_head[b] = -1;
+            let m_ptr = masks_out.add(i * VEC_WORDS);
+            ptr::write_bytes(m_ptr, 0, VEC_WORDS);
+            let mut cnt = 0u16;
+            while cur >= 0 {
+                let cu = cur as usize;
+                *m_ptr.add(cu >> 6) |= 1u64 << (cu & 63);
+                cnt += 1;
+                cur = i32::from(plan.next_row[cu]);
+            }
+
             *bands_out.add(i) = b as u32;
             *counts_out.add(i) = cnt;
         }
+        n_seen as u32
     }
-    n_seen as u32
 }
 
 /// Returns the next unit `(ref_idx, granule)` and advances `read` (`sift_rs_sweep_next_unit`).
@@ -580,19 +568,15 @@ pub unsafe fn sift_rs_sweep_info(
     read_out: *mut u32,
     rows_out: *mut f64,
 ) {
-    // SAFETY: `p` is valid.
-    let plan = unsafe { &*p.cast::<RsSweepPlan>() };
-    // SAFETY: outputs are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let plan = &*p.cast::<RsSweepPlan>();
+
         if !n_out.is_null() {
             *n_out = plan.units.len() as u32;
         }
-        if !read_out.is_null() {
-            *read_out = plan.read as u32;
-        }
-        if !rows_out.is_null() {
-            *rows_out = plan.total_rows;
-        }
+        sift_pg_base::guard::write_opt(read_out, plan.read as u32);
+        sift_pg_base::guard::write_opt(rows_out, plan.total_rows);
     }
 }
 
@@ -606,48 +590,47 @@ pub unsafe fn sift_agg_sweep_lead_col(
     key: c_int,
     lead_out: *mut CSiftAggSweepLead,
 ) -> bool {
-    // SAFETY: caller guarantees `spec_raw` and `c_raw` point to valid structs.
-    let (spec, c) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (spec, c) = (
             &*spec_raw.cast::<CSiftAggSpec>(),
             &*c_raw.cast::<CSiftAggCol>(),
-        )
-    };
-    let cls = agg_class_of_oid(c.typid);
-    if c.src != SAGG_SRC_ATTR
-        || c.attno <= 0
-        || c.jleaf != 0
-        || c.jmember != 0
-        || c.derive != 0
-        || c.scale != 0
-        || (cls != SAGG_C_I32 && cls != SAGG_C_I64)
-    {
-        return false;
-    }
-    let mut lead = CSiftAggSweepLead {
-        key,
-        agg: -1,
-        attno: c.attno as i16,
-        _pad0: [0; 6],
-        bin: ptr::null(),
-        desc: false,
-        nulls_first: false,
-        _pad1: [0; 6],
-        value_rows: 0.0,
-    };
-    if key >= 0 {
-        for b in &spec.bin[..(spec.nbins as usize)] {
-            if b.key == key {
-                if b.status != SDB_OK || b.date_source {
-                    return false;
+        );
+        let cls = agg_class_of_oid(c.typid);
+        if c.src != SAGG_SRC_ATTR
+            || c.attno <= 0
+            || c.jleaf != 0
+            || c.jmember != 0
+            || c.derive != 0
+            || c.scale != 0
+            || (cls != SAGG_C_I32 && cls != SAGG_C_I64)
+        {
+            return false;
+        }
+        let mut lead = CSiftAggSweepLead {
+            key,
+            agg: -1,
+            attno: c.attno as i16,
+            _pad0: [0; 6],
+            bin: ptr::null(),
+            desc: false,
+            nulls_first: false,
+            _pad1: [0; 6],
+            value_rows: 0.0,
+        };
+        if key >= 0 {
+            for b in &spec.bin[..(spec.nbins as usize)] {
+                if b.key == key {
+                    if b.status != SDB_OK || b.date_source {
+                        return false;
+                    }
+                    lead.bin = ptr::from_ref(b).cast();
                 }
-                lead.bin = ptr::from_ref(b).cast();
             }
         }
+        *lead_out = lead;
+        true
     }
-    // SAFETY: `lead_out` is writable.
-    unsafe { *lead_out = lead };
-    true
 }
 
 /// Finds the single COUNT(DISTINCT) integer aggregate eligible for ordered-distinct sweep

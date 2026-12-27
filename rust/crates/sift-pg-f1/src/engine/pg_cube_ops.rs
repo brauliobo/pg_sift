@@ -143,11 +143,15 @@ unsafe fn cube_extract_body(
     unsafe { rlay.try_call()? };
     let lay = rlay.p3.cast::<SiftSrcLayoutC>();
     let mut pa: SiftSrcPreaggC = unsafe { MaybeUninit::zeroed().assume_init() };
-    let mut rcaps = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut());
-    unsafe { rcaps.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rcaps = unsafe {
+        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut()).try_run()?
+    };
     if rcaps.b4 {
-        let mut rpa = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: a.host, p3: ptr::from_mut(&mut pa), b0: a.is_table);
-        unsafe { rpa.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let _rpa = unsafe {
+            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: a.host, p3: ptr::from_mut(&mut pa), b0: a.is_table).try_run()?
+        };
     }
     out.group = a.group;
     out.stats = a.stats;
@@ -221,13 +225,17 @@ unsafe fn cube_extract_body(
             dst.linear = unsafe { sift_agg_agg_linear(a.spec.cast(), ac, lin_p.cast()) };
             if ac.fclause > 0 {
                 let clause = unsafe { list_nth_ptr(spec.filter.cast(), ac.fclause - 1) };
-                let mut rce = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 2, p0: clause, p1: a.host);
-                unsafe { rce.try_call()? };
+                // SAFETY: caller upholds PG leaf call invariants.
+                let rce = unsafe {
+                    pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 2, p0: clause, p1: a.host).try_run()?
+                };
                 if ac.kind == SAGG_COUNT_DISTINCT || rce.b0 {
                     return Ok(false);
                 }
-                let mut rhq = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 3, p0: a.host, p1: clause, b1: true);
-                unsafe { rhq.try_call()? };
+                // SAFETY: caller upholds PG leaf call invariants.
+                let rhq = unsafe {
+                    pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 3, p0: a.host, p1: clause, b1: true).try_run()?
+                };
                 let quals = rhq.p2;
                 let nq = unsafe { list_len(quals.cast()) } as usize;
                 let fp = unsafe { palloc_cur(nq.max(1) * size_of::<SiftF1PredC>(), true)? }
@@ -406,45 +414,45 @@ pub(crate) unsafe fn sift_cpg_f1_dc_extract(
     out: &mut DcBindInC,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let a = unsafe { &*va.cast::<SiftSrcFoldArgsC>() };
-    let out = &mut *out;
-    let rd = unsafe { count_only_reader_impl(a, vscan.cast()) };
-    if rd.is_null() {
-        *ok_out = false;
-        return Ok(());
-    }
-    let mut rcaps = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut());
-    unsafe { rcaps.try_call()? };
-    if !rcaps.b2 {
-        *ok_out = false;
-        return Ok(());
-    }
-    let spec = unsafe { &*a.spec.cast::<CSiftAggSpec>() };
-    let n1 = unsafe { list_len(spec.vqual.cast()) } as usize;
-    let n2 = unsafe { list_len(a.quals) } as usize;
-    if n1 + n2 == 0 {
-        *ok_out = false;
-        return Ok(());
-    }
-    let old = unsafe { mcxt_switch(cx) };
-    let res = (|| -> Result<bool, SiftError> {
-        let mut rlay =
-            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table);
-        unsafe { rlay.try_call()? };
-        let lay = rlay.p3.cast::<SiftSrcLayoutC>();
-        let mut bound = true;
-        for idx in 0..(n1 + n2) {
-            if !bound {
-                break;
-            }
-            let t = if idx < n1 {
-                unsafe { list_nth_ptr(spec.vqual.cast(), idx as i32) }
-            } else {
-                unsafe { list_nth_ptr(a.quals, (idx - n1) as i32) }
-            };
-            if idx == 0 {
-                bound = unsafe {
-                    dc_bind_one(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let a = &*va.cast::<SiftSrcFoldArgsC>();
+        let out = &mut *out;
+        let rd = count_only_reader_impl(a, vscan.cast());
+        if rd.is_null() {
+            *ok_out = false;
+            return Ok(());
+        }
+        let mut rcaps =
+            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut());
+        rcaps.try_call()?;
+        if !rcaps.b2 {
+            *ok_out = false;
+            return Ok(());
+        }
+        let spec = &*a.spec.cast::<CSiftAggSpec>();
+        let n1 = list_len(spec.vqual.cast()) as usize;
+        let n2 = list_len(a.quals) as usize;
+        if n1 + n2 == 0 {
+            *ok_out = false;
+            return Ok(());
+        }
+        let old = mcxt_switch(cx);
+        let res = (|| -> Result<bool, SiftError> {
+            let rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table).try_run()?;
+            let lay = rlay.p3.cast::<SiftSrcLayoutC>();
+            let mut bound = true;
+            for idx in 0..(n1 + n2) {
+                if !bound {
+                    break;
+                }
+                let t = if idx < n1 {
+                    list_nth_ptr(spec.vqual.cast(), idx as i32)
+                } else {
+                    list_nth_ptr(a.quals, (idx - n1) as i32)
+                };
+                if idx == 0 {
+                    bound = dc_bind_one(
                         a.host,
                         lay,
                         t,
@@ -452,12 +460,10 @@ pub(crate) unsafe fn sift_cpg_f1_dc_extract(
                         &mut out.op,
                         &mut out.val_ptr,
                         &mut out.val_len,
-                    )?
-                };
-            } else {
-                let (mut ol, mut oop, mut ovp, mut ovl) = (0, 0, ptr::null(), 0);
-                bound = unsafe {
-                    dc_bind_one(a.host, lay, t, &mut ol, &mut oop, &mut ovp, &mut ovl)?
+                    )?;
+                } else {
+                    let (mut ol, mut oop, mut ovp, mut ovl) = (0, 0, ptr::null(), 0);
+                    bound = dc_bind_one(a.host, lay, t, &mut ol, &mut oop, &mut ovp, &mut ovl)?
                         && sift_rs_eng_dc_implies(
                             out.leaf,
                             out.op,
@@ -467,21 +473,21 @@ pub(crate) unsafe fn sift_cpg_f1_dc_extract(
                             oop,
                             ovp,
                             ovl,
-                        )
-                };
+                        );
+                }
             }
+            Ok(bound)
+        })();
+        mcxt_switch(old);
+        let ok = res?;
+        if ok {
+            out.group = a.group;
+            out.stats = a.stats;
+            out.offer_tramp = dc_offer_tramp;
         }
-        Ok(bound)
-    })();
-    unsafe { mcxt_switch(old) };
-    let ok = res?;
-    if ok {
-        out.group = a.group;
-        out.stats = a.stats;
-        out.offer_tramp = dc_offer_tramp;
+        *ok_out = ok;
+        Ok(())
     }
-    *ok_out = ok;
-    Ok(())
 }
 
 /* ---- Public C sink constructors & `f1_preagg_ops` callbacks ---- */
@@ -623,8 +629,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
                 }
                 let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
                 if cov > 0.0 {
-                    let mut rst = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: rel.rel, p3: ptr::from_mut(&mut st), b0: is_table);
-                    rst.try_call()?;
+                    let _rst = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: rel.rel, p3: ptr::from_mut(&mut st), b0: is_table).try_run()?;
                 }
                 Ok((st.exact_frac + cov - 1.0).max(0.0))
             });
@@ -646,7 +651,9 @@ pub(super) unsafe fn preagg_info(
     is_table: bool,
 ) -> Result<SiftSrcPreaggC, SiftError> {
     let mut pa: SiftSrcPreaggC = unsafe { MaybeUninit::zeroed().assume_init() };
-    let mut rpa = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: rel, p3: ptr::from_mut(&mut pa), b0: is_table);
-    unsafe { rpa.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let _rpa = unsafe {
+        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: rel, p3: ptr::from_mut(&mut pa), b0: is_table).try_run()?
+    };
     Ok(pa)
 }

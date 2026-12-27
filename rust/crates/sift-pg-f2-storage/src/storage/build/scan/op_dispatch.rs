@@ -394,7 +394,7 @@ pub(crate) unsafe fn scan_pg_gran_stat(s: *mut sift_abi::HostF2Scan, field: c_in
 }
 
 #[inline]
-pub(crate) unsafe fn scan_pg_stat(field: c_int, add: u64) {
+pub(crate) fn scan_pg_stat(field: c_int, add: u64) {
     #[cfg(feature = "testing")]
     {
         const IDX: [usize; 14] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14];

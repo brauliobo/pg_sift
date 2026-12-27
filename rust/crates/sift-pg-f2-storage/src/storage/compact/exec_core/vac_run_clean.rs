@@ -205,7 +205,7 @@ pub(crate) unsafe extern "C" fn owed_tail(rel: *mut HostRel, _arg: *const c_void
     }
 }
 
-unsafe fn fsm_reusable_from_stats(fs: &CSiftFsmStats) -> u64 {
+fn fsm_reusable_from_stats(fs: &CSiftFsmStats) -> u64 {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         pg_result_out(ptr::null_mut(), 0u64, |reusable| {

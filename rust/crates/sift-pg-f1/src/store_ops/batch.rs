@@ -49,22 +49,18 @@ unsafe fn src_int(data: *const c_void, vtype: c_int, r: u32) -> i64 {
 }
 
 unsafe fn types_pass(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
-    let s = sp.cast::<c_void>();
-    // SAFETY: `sp` points to a valid `SiftF1Src`.
-    let (ntypes, lay, bits) = unsafe { ((*sp).ntypes as usize, (*sp).lay, (*sp).bits) };
-    let mut eb = SiftErrBuf::zeroed();
-    for t in 0..ntypes {
-        // SAFETY: `t < ntypes <= SIFT_F1_MAX_TYPE_TESTS`.
-        let tt = unsafe { ptr::addr_of!((*sp).types[t]) };
-        // SAFETY: `tt` points to a valid `SiftF1TypeTestC`.
-        let is_key = unsafe { (*tt).key };
-        let mut ok = false;
-        let st = if is_key {
-            // SAFETY: `s`, `tt`, `bits` are valid.
-            unsafe { src_filter_key_try(s, tt, bits, &mut ok, &mut eb) }
-        } else {
-            // SAFETY: `lay.leaf[tt.leaf]` is valid.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = sp.cast::<c_void>();
+        let (ntypes, lay, bits) = ((*sp).ntypes as usize, (*sp).lay, (*sp).bits);
+        let mut eb = SiftErrBuf::zeroed();
+        for t in 0..ntypes {
+            let tt = ptr::addr_of!((*sp).types[t]);
+            let is_key = (*tt).key;
+            let mut ok = false;
+            let st = if is_key {
+                src_filter_key_try(s, tt, bits, &mut ok, &mut eb)
+            } else {
                 src_filter_types_try(
                     s,
                     (*lay).leaf.add((*tt).leaf as usize),
@@ -73,23 +69,23 @@ unsafe fn types_pass(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
                     &mut ok,
                     &mut eb,
                 )
+            };
+            if !st.is_ok() {
+                return Err(err_from_buf(st, &eb));
             }
-        };
-        if !st.is_ok() {
-            return Err(err_from_buf(st, &eb));
+            if !ok {
+                return Ok(false);
+            }
         }
-        if !ok {
-            return Ok(false);
-        }
+        Ok(true)
     }
-    Ok(true)
 }
 
 unsafe fn unit_next(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
-    let s = sp.cast::<c_void>();
-    // SAFETY: `sp` points to a valid `SiftF1Src`.
-    let (unit_cx, cube, rd, src, ncols, nread, nelem, unit_ptr, read_vec) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = sp.cast::<c_void>();
+        let (unit_cx, cube, rd, src, ncols, nread, nelem, unit_ptr, read_vec) = (
             (*sp).unit_cx,
             (*sp).cube,
             (*sp).rd,
@@ -99,116 +95,91 @@ unsafe fn unit_next(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
             (*sp).nelem as usize,
             ptr::addr_of_mut!((*sp).unit),
             ptr::addr_of_mut!((*sp).read_vec).cast::<SiftSrcVecC>(),
-        )
-    };
+        );
 
-    loop {
-        // SAFETY: resets per-unit MemoryContext.
-        unsafe { sift_r3_mcxt_reset(unit_cx) };
-        // SAFETY: advances delta reader via `SIFT_HOST_TRY`.
-        let has_next = unsafe { delta_next_try(s) }?;
-        if !has_next {
-            return Ok(false);
-        }
-        if !cube.is_null() {
-            // SAFETY: offers unit to cube sink via `SIFT_HOST_TRY`.
-            let handled = unsafe { cube_offer_try(cube, rd, src, unit_ptr) }?;
-            if handled {
+        loop {
+            sift_r3_mcxt_reset(unit_cx);
+            let has_next = delta_next_try(s)?;
+            if !has_next {
+                return Ok(false);
+            }
+            if !cube.is_null() {
+                let handled = cube_offer_try(cube, rd, src, unit_ptr)?;
+                if handled {
+                    continue;
+                }
+            }
+            let unit = *unit_ptr;
+            if unit.nsu > 0 {
+                rd_split_try(rd, src, unit_ptr)?;
                 continue;
             }
-        }
-        // SAFETY: reads `s->unit`.
-        let unit = unsafe { *unit_ptr };
-        if unit.nsu > 0 {
-            // SAFETY: splits superunit via `SIFT_HOST_TRY`.
-            unsafe { rd_split_try(rd, src, unit_ptr) }?;
-            continue;
-        }
-        // SAFETY: checks bridge unit pruning via `SIFT_HOST_TRY`.
-        let bridge_ok = unsafe { src_bridge_unit_try(s) }?;
-        if !bridge_ok {
-            continue;
-        }
-        let nw = (unit.nrow as usize).div_ceil(64);
-        // SAFETY: reads delta liveness bits via `SIFT_HOST_TRY`.
-        let bits = unsafe { delta_changes_try(s, unit.sb) }?;
-        // SAFETY: checks `rd->vet_needed` via `SIFT_HOST_TRY`.
-        let vet_unit = unsafe { rd_vet_needed_try(rd, src, unit_ptr) }?;
-        // SAFETY: `sp` points to a valid `SiftF1Src`.
-        unsafe {
+            let bridge_ok = src_bridge_unit_try(s)?;
+            if !bridge_ok {
+                continue;
+            }
+            let nw = (unit.nrow as usize).div_ceil(64);
+            let bits = delta_changes_try(s, unit.sb)?;
+            let vet_unit = rd_vet_needed_try(rd, src, unit_ptr)?;
+
             (*sp).bits = bits;
             (*sp).vet_unit = vet_unit;
-        }
-        // SAFETY: applies type tests.
-        if !unsafe { types_pass(sp)? } {
-            continue;
-        }
-        // SAFETY: applies text filter via `SIFT_HOST_TRY`.
-        let text_ok = unsafe { src_text_pass_try(s) }?;
-        if !text_ok {
-            continue;
-        }
-        let mut any_live = false;
-        for w in 0..nw {
-            // SAFETY: `bits` holds `nw` words.
-            if unsafe { *bits.add(w) } != 0 {
-                any_live = true;
-                break;
+
+            if !types_pass(sp)? {
+                continue;
             }
-        }
-        if !any_live {
-            continue;
-        }
-        for i in 0..ncols {
-            // SAFETY: `i < ncols <= SIFT_AGG_MAX_COLS`.
-            let jk = unsafe { (*sp).jkind[i] };
-            if jk == SIFT_F1_JSON_TYPE {
-                // SAFETY: reads JSON types via `SIFT_HOST_TRY`.
-                unsafe { src_read_types_try(s, i as c_int) }?;
-            } else if jk == SIFT_F1_JSON_PRESENT {
-                // SAFETY: reads JSON presence via `SIFT_HOST_TRY`.
-                unsafe { src_read_presence_try(s, i as c_int) }?;
+            let text_ok = src_text_pass_try(s)?;
+            if !text_ok {
+                continue;
             }
-        }
-        // SAFETY: updates `units_read` and `rows_read`.
-        unsafe {
+            let mut any_live = false;
+            for w in 0..nw {
+                if *bits.add(w) != 0 {
+                    any_live = true;
+                    break;
+                }
+            }
+            if !any_live {
+                continue;
+            }
+            for i in 0..ncols {
+                let jk = (*sp).jkind[i];
+                if jk == SIFT_F1_JSON_TYPE {
+                    src_read_types_try(s, i as c_int)?;
+                } else if jk == SIFT_F1_JSON_PRESENT {
+                    src_read_presence_try(s, i as c_int)?;
+                }
+            }
+
             (*sp).units_read += 1;
             (*sp).rows_read += unit.nrow as u64;
-        }
-        for k in 0..nread {
-            unsafe {
-                // SAFETY: reads leaf `read_leaf[k]` into `read_vec[k]`.
+
+            for k in 0..nread {
                 sift_pg_base::host_result!(rd_read_try(
                     rd,
                     src,
                     unit_ptr,
                     (*sp).read_leaf[k],
                     read_vec.add(k)
-                ))
-            }?;
-        }
-        for i in 0..ncols {
-            // SAFETY: `col_mem[i]` is null or valid `SiftF1MemberC*`.
-            let m = unsafe { (*sp).col_mem[i] };
-            if !m.is_null() {
-                // SAFETY: updates member for current unit.
-                unsafe { f1_member_unit_impl(&mut *m, read_vec)? };
+                ))?;
             }
-        }
-        for a in 0..nelem {
-            // SAFETY: updates shredded array reader for current unit.
-            unsafe {
+            for i in 0..ncols {
+                let m = (*sp).col_mem[i];
+                if !m.is_null() {
+                    f1_member_unit_impl(&mut *m, read_vec)?;
+                }
+            }
+            for a in 0..nelem {
                 let el = (*sp).elem[a].elems as *mut SiftF1ElemsC;
                 f1_elems_unit_impl(&mut *el, rd, src, &unit, bits, unit_cx)?;
             }
+            (*sp).pos = 0;
+            return Ok(true);
         }
-        // SAFETY: resets `s->pos = 0`.
-        unsafe { (*sp).pos = 0 };
-        return Ok(true);
     }
 }
 
-unsafe fn unit_take(sp: &mut SiftF1SrcC, cap: usize) -> usize {
+fn unit_take(sp: &mut SiftF1SrcC, cap: usize) -> usize {
     // SAFETY: `sp` points to a valid `SiftF1Src`.
     let (nrow, pos, bits) = (sp.unit.nrow as usize, sp.pos as usize, sp.bits);
     let nw = nrow.div_ceil(64);
@@ -242,23 +213,22 @@ unsafe fn unit_take(sp: &mut SiftF1SrcC, cap: usize) -> usize {
     k
 }
 
-pub(crate) unsafe fn srcdict_lookup(
+pub(crate) fn srcdict_lookup(
     dict: &SiftSrcDictC,
     code: u32,
     buf: &mut [c_char; SIFT_SRC_DICT_ENTRY],
 ) -> Result<(*const c_char, u32), SiftError> {
-    if !dict.off.is_null() {
-        // SAFETY: `dict.off` has `dict.n + 1` entries.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !dict.off.is_null() {
             let o0 = *dict.off.add(code as usize) as usize;
             let o1 = *dict.off.add(code as usize + 1) as usize;
             return Ok((dict.bytes.add(o0), (o1 - o0) as u32));
         }
+        let mut l = 0u32;
+        let ptr_out = srcdict_get_try(dict, code, &mut l, buf.as_mut_ptr())?;
+        Ok((ptr_out, l))
     }
-    let mut l = 0u32;
-    // SAFETY: `dict`, `buf` are valid.
-    let ptr_out = unsafe { srcdict_get_try(dict, code, &mut l, buf.as_mut_ptr()) }?;
-    Ok((ptr_out, l))
 }
 
 unsafe fn src_vet_batch(base: *mut c_void, out: &mut SiftAggBatchC) -> Result<bool, SiftError> {
@@ -288,175 +258,140 @@ unsafe fn code_datum(
     r: u32,
     image: bool,
 ) -> Result<usize, SiftError> {
-    // SAFETY: `v.data` holds `u32` codes and `v.dict` is valid.
-    // SAFETY: `v.dict` is valid.
-    let (code, dict) = unsafe { (*(v.data as *const u32).add(r as usize), &*v.dict) };
-    let mut buf: [c_char; SIFT_SRC_DICT_ENTRY] = [0; SIFT_SRC_DICT_ENTRY];
-    // SAFETY: `dict` and `code` are valid.
-    let (p, len) = unsafe { srcdict_lookup(dict, code, &mut buf)? };
-    if image {
-        let l = len as usize;
-        // SAFETY: allocates in `batch_cx` and copies `l` bytes.
-        let dst = unsafe { pg_alloc(batch_cx, l.max(1), 8, false)? } as *mut u8;
-        if l > 0 {
-            // SAFETY: `p` is valid for `l` bytes.
-            unsafe { ptr::copy_nonoverlapping(p as *const u8, dst, l) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (code, dict) = (*(v.data as *const u32).add(r as usize), &*v.dict);
+        let mut buf: [c_char; SIFT_SRC_DICT_ENTRY] = [0; SIFT_SRC_DICT_ENTRY];
+        let (p, len) = srcdict_lookup(dict, code, &mut buf)?;
+        if image {
+            let l = len as usize;
+            let dst = pg_alloc(batch_cx, l.max(1), 8, false)? as *mut u8;
+            if l > 0 {
+                ptr::copy_nonoverlapping(p as *const u8, dst, l);
+            }
+            return Ok(dst as usize);
         }
-        return Ok(dst as usize);
+        let base_typid = get_base_type_try(typid)?;
+        if base_typid != NAMEOID {
+            let out = cstring_to_text_datum_try(p, len)?;
+            return Ok(out);
+        }
+        let name = pg_alloc(batch_cx, NAMEDATALEN, 8, true)? as *mut u8;
+        let copy_len = (len as usize).min(NAMEDATALEN - 1);
+        if copy_len > 0 {
+            ptr::copy_nonoverlapping(p as *const u8, name, copy_len);
+        }
+        Ok(name as usize)
     }
-    // SAFETY: queries `getBaseType` via `SIFT_HOST_TRY`.
-    let base_typid = unsafe { get_base_type_try(typid) }?;
-    if base_typid != NAMEOID {
-        // SAFETY: allocates PG text datum via `SIFT_HOST_TRY`.
-        let out = unsafe { cstring_to_text_datum_try(p, len) }?;
-        return Ok(out);
-    }
-    // SAFETY: allocates `NameData` in `batch_cx`.
-    let name = unsafe { pg_alloc(batch_cx, NAMEDATALEN, 8, true)? } as *mut u8;
-    let copy_len = (len as usize).min(NAMEDATALEN - 1);
-    if copy_len > 0 {
-        // SAFETY: `p` is valid for `copy_len` bytes.
-        unsafe { ptr::copy_nonoverlapping(p as *const u8, name, copy_len) };
-    }
-    Ok(name as usize)
 }
 
-unsafe fn datum_of(
+fn datum_of(
     sp: &mut SiftF1SrcC,
     i: usize,
     l: &SiftSrcLeafC,
     v: &SiftSrcVecC,
     r: u32,
 ) -> Result<usize, SiftError> {
-    // SAFETY: `sp` points to a valid `SiftF1Src` and `i < SIFT_AGG_MAX_COLS`.
-    let (typid, is_table, batch_cx) = (sp.r#in.col[i].typid, sp.r#in.is_table, sp.batch_cx);
-    if l.vtype == SCV_CODE {
-        // SAFETY: `v` and `batch_cx` are valid.
-        return unsafe { code_datum(batch_cx, typid, v, r, l.wide || l.arrhead) };
-    }
-    if typid == NUMERICOID {
-        // SAFETY: `v.ovf` is null or covers `r`.
-        let is_nan = !v.ovf.is_null() && unsafe { src_bit(v.ovf, r) };
-        // SAFETY: `v.data` covers `r`.
-        let val = if is_nan {
-            0
-        } else {
-            // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-            unsafe { src_int(v.data, l.vtype, r) }
-        };
-        // SAFETY: constructs PG Numeric datum via `SIFT_HOST_TRY`.
-        let out = unsafe { numeric_datum_try(l.scale, val, is_nan) }?;
-        return Ok(out);
-    }
-    match typid {
-        BOOLOID => {
-            // SAFETY: `v.data` covers `r`.
-            Ok(usize::from(unsafe { src_int(v.data, l.vtype, r) } != 0))
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (typid, is_table, batch_cx) = (sp.r#in.col[i].typid, sp.r#in.is_table, sp.batch_cx);
+        if l.vtype == SCV_CODE {
+            return code_datum(batch_cx, typid, v, r, l.wide || l.arrhead);
         }
-        INT2OID => {
-            // SAFETY: `v.data` covers `r`.
-            Ok(((unsafe { src_int(v.data, l.vtype, r) } as i16) as u16) as usize)
-        }
-        INT4OID | DATEOID => {
-            // SAFETY: `v.data` covers `r`.
-            Ok(((unsafe { src_int(v.data, l.vtype, r) } as i32) as u32) as usize)
-        }
-        FLOAT4OID => {
-            // SAFETY: `v.ovf` and `v.data` cover `r`.
-            let f = if is_table && !v.ovf.is_null() && unsafe { src_bit(v.ovf, r) } {
-                f64::NAN
+        if typid == NUMERICOID {
+            let is_nan = !v.ovf.is_null() && src_bit(v.ovf, r);
+            let val = if is_nan {
+                0
             } else {
-                // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-                unsafe { *(v.data as *const f64).add(r as usize) }
+                src_int(v.data, l.vtype, r)
             };
-            Ok(f4_datum(f))
+            let out = numeric_datum_try(l.scale, val, is_nan)?;
+            return Ok(out);
         }
-        FLOAT8OID => {
-            // SAFETY: `v.ovf` and `v.data` cover `r`.
-            let f = if is_table && !v.ovf.is_null() && unsafe { src_bit(v.ovf, r) } {
-                f64::NAN
-            } else {
-                // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-                unsafe { *(v.data as *const f64).add(r as usize) }
-            };
-            Ok(f8_datum(f))
-        }
-        _ => {
-            // SAFETY: queries `get_typtype` via `SIFT_HOST_TRY`.
-            let tt = unsafe { get_typtype_try(typid) }?;
-            // SAFETY: `v.data` covers `r`.
-            let iv = unsafe { src_int(v.data, l.vtype, r) };
-            if tt == PG_ENUM_TYPE_KIND {
-                Ok((iv as u32) as usize)
-            } else {
-                Ok(iv as usize)
+        match typid {
+            BOOLOID => Ok(usize::from(src_int(v.data, l.vtype, r) != 0)),
+            INT2OID => Ok(((src_int(v.data, l.vtype, r) as i16) as u16) as usize),
+            INT4OID | DATEOID => Ok(((src_int(v.data, l.vtype, r) as i32) as u32) as usize),
+            FLOAT4OID => {
+                let f = if is_table && !v.ovf.is_null() && src_bit(v.ovf, r) {
+                    f64::NAN
+                } else {
+                    *(v.data as *const f64).add(r as usize)
+                };
+                Ok(f4_datum(f))
+            }
+            FLOAT8OID => {
+                let f = if is_table && !v.ovf.is_null() && src_bit(v.ovf, r) {
+                    f64::NAN
+                } else {
+                    *(v.data as *const f64).add(r as usize)
+                };
+                Ok(f8_datum(f))
+            }
+            _ => {
+                let tt = get_typtype_try(typid)?;
+                let iv = src_int(v.data, l.vtype, r);
+                if tt == PG_ENUM_TYPE_KIND {
+                    Ok((iv as u32) as usize)
+                } else {
+                    Ok(iv as usize)
+                }
             }
         }
     }
 }
 
 unsafe fn put_col(sp: *mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(), SiftError> {
-    let s = sp.cast::<c_void>();
-    // SAFETY: `sp` points to a valid `SiftF1Src` and `i < SIFT_AGG_MAX_COLS`.
-    let (read_slot, l_ptr, col_type, jkind, is_table, indexoid) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = sp.cast::<c_void>();
+        let (read_slot, l_ptr, col_type, jkind, is_table, indexoid) = (
             (*sp).col_read[i] as usize,
             (*sp).col_leaf[i],
             (*sp).r#in.col[i].r#type,
             (*sp).jkind[i],
             (*sp).r#in.is_table,
             (*sp).r#in.indexoid,
-        )
-    };
-    if jkind == SIFT_F1_JSON_NUM_MATCH {
-        // SAFETY: delegates num_match via `SIFT_HOST_TRY`.
-        unsafe { src_put_num_match_try(s, i as c_int, r, n as c_int) }?;
-        return Ok(());
-    }
-    // SAFETY: `read_slot` indexes `sp->read_vec` and `l_ptr` is non-null.
-    let v = unsafe { &*ptr::addr_of!((*sp).read_vec[read_slot]) };
-    // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-    let l = unsafe { &*l_ptr };
-    let is_datum = (col_type as u32) == SVEC_DATUM;
-    // SAFETY: `v.ovf` is null or covers `r`.
-    let ovf = !v.ovf.is_null() && unsafe { src_bit(v.ovf, r) };
-    let keyed = ovf && jkind != 0;
-    let float_nan = ovf && is_table && (l.typid == FLOAT4OID || l.typid == FLOAT8OID);
-    let unheld = (keyed && jkind == SIFT_F1_JSON_VALUE) || float_nan;
-    let nan = ovf && !keyed && !is_datum && !float_nan;
-    // SAFETY: `v.isnull` is null or covers `r`.
-    let valid = (v.isnull.is_null() || unsafe { *v.isnull.add(r as usize) } == 0 || float_nan)
-        && !keyed
-        && !nan;
+        );
+        if jkind == SIFT_F1_JSON_NUM_MATCH {
+            src_put_num_match_try(s, i as c_int, r, n as c_int)?;
+            return Ok(());
+        }
+        let v = &*ptr::addr_of!((*sp).read_vec[read_slot]);
+        let l = &*l_ptr;
+        let is_datum = (col_type as u32) == SVEC_DATUM;
+        let ovf = !v.ovf.is_null() && src_bit(v.ovf, r);
+        let keyed = ovf && jkind != 0;
+        let float_nan = ovf && is_table && (l.typid == FLOAT4OID || l.typid == FLOAT8OID);
+        let unheld = (keyed && jkind == SIFT_F1_JSON_VALUE) || float_nan;
+        let nan = ovf && !keyed && !is_datum && !float_nan;
+        let valid =
+            (v.isnull.is_null() || *v.isnull.add(r as usize) == 0 || float_nan) && !keyed && !nan;
 
-    if nan && !(l.typid == NUMERICOID && l.kind == SCL_SCALAR) {
-        // SAFETY: queries `get_attname` via `SIFT_HOST_TRY`.
-        let attname = unsafe { get_attname_try(indexoid, l.attno as i16) }?;
-        // SAFETY: `attname` is NUL-terminated.
-        let nm = unsafe { CStr::from_ptr(attname).to_string_lossy() };
-        return Err(unsupported_err(
-            format!("column \"{nm}\" holds a value the stored form cannot hold"),
-            "Run the statement with sift.enable_agg = off.",
-        ));
-    }
-    if valid && jkind == SIFT_F1_JSON_VALUE && l.vtype == SCV_F64 && (col_type as u32) == SVEC_I64 {
-        // SAFETY: `v.data` holds `f64` entries.
-        let fv = unsafe { *(v.data as *const f64).add(r as usize) };
-        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        unsafe { host_result!(src_put_f8_int_try(s, i as c_int, n as c_int, fv)) }?;
-        return Ok(());
-    }
-    let w = n >> 6;
-    let bit = 1u64 << (n & 63);
-    if unheld {
-        // SAFETY: `sp->unheld[i]` and `sp->has_unheld[i]` are valid.
-        unsafe {
+        if nan && !(l.typid == NUMERICOID && l.kind == SCL_SCALAR) {
+            let attname = get_attname_try(indexoid, l.attno as i16)?;
+            let nm = CStr::from_ptr(attname).to_string_lossy();
+            return Err(unsupported_err(
+                format!("column \"{nm}\" holds a value the stored form cannot hold"),
+                "Run the statement with sift.enable_agg = off.",
+            ));
+        }
+        if valid
+            && jkind == SIFT_F1_JSON_VALUE
+            && l.vtype == SCV_F64
+            && (col_type as u32) == SVEC_I64
+        {
+            let fv = *(v.data as *const f64).add(r as usize);
+            host_result!(src_put_f8_int_try(s, i as c_int, n as c_int, fv))?;
+            return Ok(());
+        }
+        let w = n >> 6;
+        let bit = 1u64 << (n & 63);
+        if unheld {
             *(*sp).unheld[i].add(w) |= bit;
             (*sp).has_unheld[i] = true;
         }
-    }
-    // SAFETY: updates `valid[i]`, `nan[i]`, `has_nan[i]`, and `data[i]`.
-    unsafe {
+
         if valid {
             *(*sp).valid[i].add(w) |= bit;
         }
@@ -521,8 +456,9 @@ unsafe fn put_col(sp: *mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
                 };
             }
         }
+
+        Ok(())
     }
-    Ok(())
 }
 
 #[inline]
@@ -541,7 +477,7 @@ fn strview_inline(bytes: &[u8]) -> SiftStrViewC {
     }
 }
 
-unsafe fn batch_start(sp: &mut SiftF1SrcC) {
+fn batch_start(sp: &mut SiftF1SrcC) {
     // SAFETY: `sp` points to a valid `SiftF1Src`.
     unsafe {
         let (batch_cx, ncols, nmasks) =
@@ -574,55 +510,46 @@ unsafe fn batch_start(sp: &mut SiftF1SrcC) {
 }
 
 unsafe fn batch_fill(sp: *mut SiftF1SrcC) -> Result<usize, SiftError> {
-    let s = sp.cast::<c_void>();
-    // SAFETY: resets batch buffers.
-    unsafe { batch_start(&mut *(sp)) };
-    // SAFETY: sets `vet_from = -1` and reads loop invariants.
-    let (rd, src, batch_cx, ncols, nmasks, nelem, score_col, unit_ptr, ords, tids, has_raises) = unsafe {
-        (*sp).vet_from = -1;
-        (
-            (*sp).rd,
-            (*sp).src,
-            (*sp).batch_cx,
-            (*sp).r#in.ncols as usize,
-            (*sp).r#in.nmasks as usize,
-            (*sp).nelem,
-            (*sp).score_col,
-            ptr::addr_of!((*sp).unit),
-            ptr::addr_of!((*sp).ords).cast::<u32>(),
-            ptr::addr_of_mut!((*sp).tids).cast(),
-            ptr::addr_of_mut!((*sp).has_raises),
-        )
-    };
-    let mut n = 0usize;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = sp.cast::<c_void>();
+        batch_start(&mut *(sp));
+        let (rd, src, batch_cx, ncols, nmasks, nelem, score_col, unit_ptr, ords, tids, has_raises) = {
+            (*sp).vet_from = -1;
+            (
+                (*sp).rd,
+                (*sp).src,
+                (*sp).batch_cx,
+                (*sp).r#in.ncols as usize,
+                (*sp).r#in.nmasks as usize,
+                (*sp).nelem,
+                (*sp).score_col,
+                ptr::addr_of!((*sp).unit),
+                ptr::addr_of!((*sp).ords).cast::<u32>(),
+                ptr::addr_of_mut!((*sp).tids).cast(),
+                ptr::addr_of_mut!((*sp).has_raises),
+            )
+        };
+        let mut n = 0usize;
 
-    while n < SIFT_VEC_LEN {
-        // SAFETY: reads `sp->in_unit`.
-        let mut in_unit = unsafe { (*sp).in_unit };
-        if !in_unit {
-            // SAFETY: fetches next unit.
-            in_unit = unsafe { unit_next(sp)? };
-            // SAFETY: writes `sp->in_unit`.
-            unsafe { (*sp).in_unit = in_unit };
+        while n < SIFT_VEC_LEN {
+            let mut in_unit = (*sp).in_unit;
             if !in_unit {
-                break;
+                in_unit = unit_next(sp)?;
+                (*sp).in_unit = in_unit;
+                if !in_unit {
+                    break;
+                }
             }
-        }
-        let cap = SIFT_VEC_LEN - n;
-        // SAFETY: extracts up to `cap` ordinals into `sp->ords`.
-        let k = unsafe { unit_take(&mut *(sp), cap) };
-        // SAFETY: reads TIDs for the `k` ordinals.
-        unsafe { rd_tids_try(rd, src, unit_ptr, ords, k as c_int, tids) }?;
-        for j in 0..k {
-            // SAFETY: `ords[j]` is valid.
-            let ord = unsafe { (*sp).ords[j] };
-            let dst_n = n + j;
-            for i in 0..ncols {
-                // SAFETY: reads per-column descriptors.
-                let (mp, jk, lp) = unsafe { ((*sp).col_mem[i], (*sp).jkind[i], (*sp).col_leaf[i]) };
-                if !mp.is_null() {
-                    // SAFETY: fills member value into batch slot `dst_n`.
-                    unsafe {
+            let cap = SIFT_VEC_LEN - n;
+            let k = unit_take(&mut *(sp), cap);
+            rd_tids_try(rd, src, unit_ptr, ords, k as c_int, tids)?;
+            for j in 0..k {
+                let ord = (*sp).ords[j];
+                let dst_n = n + j;
+                for i in 0..ncols {
+                    let (mp, jk, lp) = ((*sp).col_mem[i], (*sp).jkind[i], (*sp).col_leaf[i]);
+                    if !mp.is_null() {
                         f1_member_put_impl(
                             &mut *mp,
                             batch_cx,
@@ -633,84 +560,73 @@ unsafe fn batch_fill(sp: *mut SiftF1SrcC) -> Result<usize, SiftError> {
                             (*sp).raises[i],
                             has_raises,
                         )?;
-                    }
-                } else if jk == SIFT_F1_JSON_TYPE {
-                    const JT_NAMES: [Option<&[u8]>; 7] = [
-                        Some(b"string"),
-                        Some(b"number"),
-                        Some(b"boolean"),
-                        Some(b"object"),
-                        Some(b"array"),
-                        None,
-                        Some(b"null"),
-                    ];
-                    // SAFETY: writes JSON type StrView directly into batch slot `dst_n`.
-                    unsafe {
-                        let tag = *(*sp).jtag[i].add(ord as usize) as usize;
-                        let sv = (*sp).data[i].cast::<SiftStrViewC>().add(dst_n);
-                        if let Some(bytes) = JT_NAMES.get(tag).copied().flatten() {
-                            *(*sp).valid[i].add(dst_n >> 6) |= 1u64 << (dst_n & 63);
-                            *sv = strview_inline(bytes);
-                        } else {
-                            ptr::write_bytes(sv, 0, 1);
+                    } else if jk == SIFT_F1_JSON_TYPE {
+                        const JT_NAMES: [Option<&[u8]>; 7] = [
+                            Some(b"string"),
+                            Some(b"number"),
+                            Some(b"boolean"),
+                            Some(b"object"),
+                            Some(b"array"),
+                            None,
+                            Some(b"null"),
+                        ];
+                        {
+                            let tag = *(*sp).jtag[i].add(ord as usize) as usize;
+                            let sv = (*sp).data[i].cast::<SiftStrViewC>().add(dst_n);
+                            if let Some(bytes) = JT_NAMES.get(tag).copied().flatten() {
+                                *(*sp).valid[i].add(dst_n >> 6) |= 1u64 << (dst_n & 63);
+                                *sv = strview_inline(bytes);
+                            } else {
+                                ptr::write_bytes(sv, 0, 1);
+                            }
                         }
-                    }
-                } else if jk == SIFT_F1_JSON_PRESENT {
-                    // SAFETY: writes JSON key presence directly into batch slot `dst_n`.
-                    unsafe {
+                    } else if jk == SIFT_F1_JSON_PRESENT {
                         *(*sp).valid[i].add(dst_n >> 6) |= 1u64 << (dst_n & 63);
                         *(*sp).data[i].cast::<i64>().add(dst_n) =
                             i64::from(*(*sp).jtag[i].add(ord as usize));
+                    } else if (i as c_int) != score_col && !lp.is_null() {
+                        put_col(sp, i, ord, dst_n)?;
                     }
-                } else if (i as c_int) != score_col && !lp.is_null() {
-                    // SAFETY: puts leaf value into batch slot `dst_n`.
-                    unsafe { put_col(sp, i, ord, dst_n)? };
                 }
-            }
-            for m in 0..nmasks {
-                // SAFETY: puts mask value into `mbits[m]` / `mvalid[m]`.
-                unsafe {
-                    let mr = (*sp).mask_read[m] as usize;
-                    let ml = (*sp).mask_leaf[m];
-                    let mv = &*ptr::addr_of!((*sp).read_vec[mr]);
-                    let valid = mv.isnull.is_null() || *mv.isnull.add(ord as usize) == 0;
-                    let mw = dst_n >> 6;
-                    let mbit = 1u64 << (dst_n & 63);
-                    if valid {
-                        *(*sp).mvalid[m].add(mw) |= mbit;
-                        if src_int(mv.data, (*ml).vtype, ord) != 0 {
-                            *(*sp).mbits[m].add(mw) |= mbit;
+                for m in 0..nmasks {
+                    {
+                        let mr = (*sp).mask_read[m] as usize;
+                        let ml = (*sp).mask_leaf[m];
+                        let mv = &*ptr::addr_of!((*sp).read_vec[mr]);
+                        let valid = mv.isnull.is_null() || *mv.isnull.add(ord as usize) == 0;
+                        let mw = dst_n >> 6;
+                        let mbit = 1u64 << (dst_n & 63);
+                        if valid {
+                            *(*sp).mvalid[m].add(mw) |= mbit;
+                            if src_int(mv.data, (*ml).vtype, ord) != 0 {
+                                *(*sp).mbits[m].add(mw) |= mbit;
+                            }
                         }
                     }
                 }
-            }
-            // SAFETY: packs `ItemPointerData` into `tag[dst_n]`.
-            unsafe {
+
                 let tid = (*sp).tids[j];
                 let blk = (u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo);
                 (*sp).tag[dst_n] = (blk << 16) | u64::from(tid.ip_posid);
             }
+            n += k;
+            let vet_unit = {
+                (*sp).in_unit = k == cap;
+                (*sp).vet_unit
+            };
+            if k > 0 && vet_unit {
+                (*sp).vet_from = (n - k) as c_int;
+                break;
+            }
+            if n > 0 && nelem > 0 {
+                break;
+            }
         }
-        n += k;
-        // SAFETY: updates `in_unit` and checks `vet_unit`.
-        let vet_unit = unsafe {
-            (*sp).in_unit = k == cap;
-            (*sp).vet_unit
-        };
-        if k > 0 && vet_unit {
-            // SAFETY: records `vet_from`.
-            unsafe { (*sp).vet_from = (n - k) as c_int };
-            break;
+        for i in 0..ncols {
+            agg_in_vec_fill(s, i as c_int, n as u16);
         }
-        if n > 0 && nelem > 0 {
-            break;
-        }
+        Ok(n)
     }
-    for i in 0..ncols {
-        // SAFETY: initializes `s->vec[i]`.
-        unsafe { agg_in_vec_fill(s, i as c_int, n as u16) };
-    }
-    Ok(n)
 }
 
 /// C-ABI FFI entrypoint.
@@ -724,12 +640,12 @@ pub unsafe extern "C" fn sift_rs_f1_next(
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            let sp = base as *mut SiftF1SrcC;
-            // SAFETY: `sp` points to a valid `SiftF1Src`.
-            let (ndocs, quals, bridge, tid_range, vec_ptr, masks_ptr, mask_ptr, tag_ptr) = unsafe {
-                (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                let sp = base as *mut SiftF1SrcC;
+                let (ndocs, quals, bridge, tid_range, vec_ptr, masks_ptr, mask_ptr, tag_ptr) = (
                     (*sp).ndocs,
                     (*sp).quals as *const c_void,
                     (*sp).bridge,
@@ -738,20 +654,16 @@ pub unsafe extern "C" fn sift_rs_f1_next(
                     ptr::addr_of!((*sp).masks).cast(),
                     ptr::addr_of!((*sp).mask).cast::<u64>(),
                     ptr::addr_of!((*sp).tag).cast::<u64>(),
-                )
-            };
+                );
 
-            loop {
-                // SAFETY: fills next batch from units.
-                let n = unsafe { batch_fill(sp)? };
-                if n == 0 {
-                    // SAFETY: `got_out` is valid.
-                    unsafe { *got_out = false };
-                    return Ok(());
-                }
-                let docs_before_quals = ndocs > 0 && !quals.is_null();
-                // SAFETY: writes `out`.
-                unsafe {
+                loop {
+                    let n = batch_fill(sp)?;
+                    if n == 0 {
+                        *got_out = false;
+                        return Ok(());
+                    }
+                    let docs_before_quals = ndocs > 0 && !quals.is_null();
+
                     *out = SiftAggBatchC {
                         n: n as u16,
                         col: vec_ptr,
@@ -760,84 +672,71 @@ pub unsafe extern "C" fn sift_rs_f1_next(
                         tag: tag_ptr,
                         pad_40: 0,
                     };
-                }
-                if !bridge.is_null() {
-                    // SAFETY: calls `sift_rs_f1_src_bridge_narrow` directly in Rust.
-                    let kept: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
-                        let sc = (*sp).score_col;
-                        let (sdst, sval) = if sc >= 0 {
-                            (
-                                (*sp).data[sc as usize].cast::<f64>(),
-                                (*sp).valid[sc as usize],
+
+                    if !bridge.is_null() {
+                        let kept: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
+                            let sc = (*sp).score_col;
+                            let (sdst, sval) = if sc >= 0 {
+                                (
+                                    (*sp).data[sc as usize].cast::<f64>(),
+                                    (*sp).valid[sc as usize],
+                                )
+                            } else {
+                                (ptr::null_mut(), ptr::null_mut())
+                            };
+                            crate::engine::misc_driver::sift_rs_f1_src_bridge_narrow(
+                                base,
+                                c_int::from((*out).n),
+                                (*out).tag,
+                                sc,
+                                (*sp).score.as_ptr(),
+                                sdst,
+                                sval,
+                                output,
+                                eb,
                             )
-                        } else {
-                            (ptr::null_mut(), ptr::null_mut())
-                        };
-                        crate::engine::misc_driver::sift_rs_f1_src_bridge_narrow(
-                            base,
-                            c_int::from((*out).n),
-                            (*out).tag,
-                            sc,
-                            (*sp).score.as_ptr(),
-                            sdst,
-                            sval,
-                            output,
-                            eb,
-                        )
-                    })?;
-                    if kept <= 0 {
+                        })?;
+                        if kept <= 0 {
+                            continue;
+                        }
+                        (*out).mask = (*sp).kept.as_ptr();
+                    }
+                    let vet_from = (*sp).vet_from;
+                    if docs_before_quals {
+                        if vet_from >= 0 && !src_vet_batch(base, &mut *(out))? {
+                            continue;
+                        }
+                        src_fill_docs_try(base, out)?;
+                    }
+                    if !quals.is_null() {
+                        let kept = vexpr_filter_try(base, out)?;
+                        if kept == 0 {
+                            continue;
+                        }
+                        (*out).mask = mask_ptr;
+                    }
+                    if tid_range {
+                        let ok = src_tid_narrow_try(base, out)?;
+                        if !ok {
+                            continue;
+                        }
+                    }
+                    if !docs_before_quals && vet_from >= 0 && !src_vet_batch(base, &mut *(out))? {
                         continue;
                     }
-                    unsafe { (*out).mask = (*sp).kept.as_ptr() };
-                }
-                // SAFETY: reads `sp->vet_from`.
-                let vet_from = unsafe { (*sp).vet_from };
-                if docs_before_quals {
-                    // SAFETY: vets batch when `vet_from >= 0`.
-                    if vet_from >= 0 && !unsafe { src_vet_batch(base, &mut *(out))? } {
-                        continue;
-                    }
-                    // SAFETY: fills jsonb docs via `SIFT_HOST_TRY`.
-                    unsafe { src_fill_docs_try(base, out) }?;
-                }
-                if !quals.is_null() {
-                    // SAFETY: covers & evaluates vexpr quals via `SIFT_HOST_TRY`.
-                    let kept = unsafe { vexpr_filter_try(base, out) }?;
-                    if kept == 0 {
-                        continue;
-                    }
-                    // SAFETY: sets `out->mask`.
-                    unsafe { (*out).mask = mask_ptr };
-                }
-                if tid_range {
-                    // SAFETY: narrows batch by TID range via `SIFT_HOST_TRY`.
-                    let ok = unsafe { src_tid_narrow_try(base, out) }?;
-                    if !ok {
-                        continue;
-                    }
-                }
-                // SAFETY: vets batch when `vet_from >= 0`.
-                if !docs_before_quals
-                    && vet_from >= 0
-                    && !unsafe { src_vet_batch(base, &mut *(out))? }
-                {
-                    continue;
-                }
-                unsafe {
+
                     crate::engine::misc_driver::sift_rs_f1_src_fill_heap(
                         base,
                         out.cast(),
                         !docs_before_quals,
-                    )
-                }?;
-                // SAFETY: fills shredded array elements.
-                unsafe { f1_src_fill_elems_impl(base, &*out)? };
-                // SAFETY: `got_out` is valid.
-                unsafe { *got_out = true };
-                return Ok(());
-            }
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+                    )?;
+                    f1_src_fill_elems_impl(base, &*out)?;
+                    *got_out = true;
+                    return Ok(());
+                }
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 

@@ -23,6 +23,7 @@ unsafe fn table_init_in_ctx(
     shape: &CSiftRadixShape,
     cxt: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         table::init(
             ht,
@@ -30,19 +31,18 @@ unsafe fn table_init_in_ctx(
             shape.wide_key,
             shape.ext_stride,
             shape.ext_dist_off,
-        )?
-    };
-    // SAFETY: `ht` is initialized; sets `inline_ext` and overrides `cxt` if specified.
-    unsafe {
+        )?;
+
         (*ht).inline_ext = shape.inline_ext;
         if !cxt.is_null() {
             (*ht).cxt = cxt;
         }
+
+        Ok(())
     }
-    Ok(())
 }
 
-unsafe fn ensure_bucket(
+fn ensure_bucket(
     tl: &mut CSiftTwoLevelHT,
     b: usize,
     min_slots: u32,
@@ -114,7 +114,7 @@ pub(crate) unsafe fn init(
     }
 }
 
-pub(crate) unsafe fn convert(t: &mut CSiftTwoLevelHT) -> Result<(), SiftError> {
+pub(crate) fn convert(t: &mut CSiftTwoLevelHT) -> Result<(), SiftError> {
     if t.two_level {
         return Ok(());
     }
@@ -254,14 +254,12 @@ pub unsafe extern "C" fn sift_tlht_bytes(tl: *const CSiftTwoLevelHT) -> u64 {
     total
 }
 
-pub(crate) unsafe fn plan_evict(
+pub(crate) fn plan_evict(
     t: &mut CSiftTwoLevelHT,
     target_bytes: u64,
     out: &mut [u32; SIFT_TWOLEVEL_BUCKETS],
 ) -> Result<usize, SiftError> {
-    unsafe {
-        convert(t)?;
-    }
+    convert(t)?;
     let mut cur_bytes = unsafe { sift_tlht_bytes(t) };
     if cur_bytes <= target_bytes {
         return Ok(0);
@@ -321,22 +319,21 @@ pub unsafe extern "C" fn sift_rs_tlht_finish_evict_bucket(
 /// `tl` must be a valid `CSiftTwoLevelHT` pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tlht_destroy(tl: *mut CSiftTwoLevelHT) {
-    if tl.is_null() {
-        return;
-    }
-    // SAFETY: `tl` is valid.
-    let t = unsafe { &mut *tl };
-    if !t.two_level {
-        // SAFETY: destroys single-level table.
-        unsafe { sift_ht_destroy(&mut t.single) };
-    } else {
-        for b in 0..SIFT_TWOLEVEL_BUCKETS {
-            if t.bucket_init[b] {
-                // SAFETY: destroys initialized bucket table.
-                unsafe { sift_ht_destroy(&mut t.buckets[b]) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if tl.is_null() {
+            return;
+        }
+        let t = &mut *tl;
+        if !t.two_level {
+            sift_ht_destroy(&mut t.single);
+        } else {
+            for b in 0..SIFT_TWOLEVEL_BUCKETS {
+                if t.bucket_init[b] {
+                    sift_ht_destroy(&mut t.buckets[b]);
+                }
             }
         }
+        ptr::write_bytes(tl, 0, 1);
     }
-    // SAFETY: zeroes `tl`.
-    unsafe { ptr::write_bytes(tl, 0, 1) };
 }

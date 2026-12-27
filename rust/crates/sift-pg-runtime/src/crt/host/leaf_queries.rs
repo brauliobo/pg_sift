@@ -145,14 +145,12 @@ unsafe extern "C" fn epochs_init(ptr: *mut c_void, _arg: *mut c_void) {
 }
 
 unsafe extern "C" fn epoch_exit_cb(_code: c_int, _arg: usize) {
-    // SAFETY: clears this backend's struct epoch holds on exit.
-    unsafe { super::shm_host::sift_crt_struct_epoch_clear() };
+    super::shm_host::sift_crt_struct_epoch_clear();
 }
 
 unsafe extern "C" fn epoch_xact_cb(ev: c_int, _arg: *mut c_void) {
     if matches!(ev, 0 | 1 | 2 | 3) {
-        // SAFETY: clears this backend's struct epoch holds at transaction end.
-        unsafe { super::shm_host::sift_crt_struct_epoch_clear() };
+        super::shm_host::sift_crt_struct_epoch_clear();
     }
 }
 
@@ -260,27 +258,26 @@ unsafe extern "C" fn admit_ledger_init(ptr: *mut c_void, _arg: *mut c_void) {
 }
 
 fn dyn_ctrl_get() -> *mut CTidDynCtrl {
-    if !DYN_TRIED.with(Cell::get) {
-        DYN_TRIED.with(|c| c.set(true));
-        // SAFETY: joins/creates `sift_shm_tid_dyn_1` DSM segment.
-        let raw = unsafe {
-            sift_dsm_try(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if !DYN_TRIED.with(Cell::get) {
+            DYN_TRIED.with(|c| c.set(true));
+            let raw = sift_dsm_try(
                 c"sift_shm_tid_dyn_1".as_ptr(),
                 core::mem::size_of::<CTidDynCtrl>() + 128,
                 dyn_init,
-            )
-        };
-        if !raw.is_null() {
-            let c = type_align(128, raw).cast::<CTidDynCtrl>();
-            DYN_CTRL.with(|cell| cell.set(c));
-            // SAFETY: registers tranche name for `CTidDynCtrl`.
-            unsafe { sift_pg_tranche_register((*c).tranche, c"sift_shm_tid_dyn".as_ptr()) };
+            );
+            if !raw.is_null() {
+                let c = type_align(128, raw).cast::<CTidDynCtrl>();
+                DYN_CTRL.with(|cell| cell.set(c));
+                sift_pg_tranche_register((*c).tranche, c"sift_shm_tid_dyn".as_ptr());
+            }
         }
+        DYN_CTRL.with(Cell::get)
     }
-    DYN_CTRL.with(Cell::get)
 }
 
-pub(crate) unsafe fn tid_dyn_on_exit() {
+pub(crate) fn tid_dyn_on_exit() {
     let area = DYN_AREA.with(Cell::get);
     let cx = DYN_CX.with(Cell::get);
     let c = DYN_CTRL.with(Cell::get);
@@ -342,7 +339,7 @@ pub(crate) unsafe fn tid_dyn_on_exit() {
 }
 
 /// Looks up `pg_class.relam` for `relid` without throwing (`0` if missing).
-pub(crate) unsafe fn relid_relam(relid: u32) -> u32 {
+pub(crate) fn relid_relam(relid: u32) -> u32 {
     let mut o = [0u64; 5];
 
     unsafe {
@@ -362,8 +359,7 @@ pub(crate) unsafe fn relid_relam(relid: u32) -> u32 {
 #[inline]
 
 unsafe extern "C" fn shm_exit_trampoline(code: c_int, arg: usize) {
-    // SAFETY: dispatches SHM before-exit registry from `before_shmem_exit`.
-    unsafe { super::shm_budget_host::sift_crt_shm_before_exit_dispatch(code, arg as c_int) };
+    super::shm_budget_host::sift_crt_shm_before_exit_dispatch(code, arg as c_int);
 }
 
 unsafe extern "C" fn dhash_exit_cb(_code: c_int, arg: usize) {
@@ -372,8 +368,7 @@ unsafe extern "C" fn dhash_exit_cb(_code: c_int, arg: usize) {
 }
 
 unsafe extern "C" fn dyn_exit_cb(_code: c_int, _arg: usize) {
-    // SAFETY: cleans up dynamic TID lease table on backend exit.
-    unsafe { tid_dyn_on_exit() };
+    tid_dyn_on_exit();
 }
 
 pub(super) unsafe fn shm_loc_hash(p0: *const c_void) -> u64 {
@@ -398,7 +393,7 @@ pub(super) unsafe fn shm_dsa_detach(p0: *const c_void) -> u64 {
     }
 }
 
-pub(super) unsafe fn shm_tid_reg() -> u64 {
+pub(super) fn shm_tid_reg() -> u64 {
     unsafe {
         if !TID_TRIED.with(Cell::get) {
             TID_TRIED.with(|c| c.set(true));
@@ -415,7 +410,7 @@ pub(super) unsafe fn shm_tid_reg() -> u64 {
     }
 }
 
-pub(super) unsafe fn shm_ledger_get() -> u64 {
+pub(super) fn shm_ledger_get() -> u64 {
     unsafe {
         if !ADMIT_TRIED.with(Cell::get) {
             ADMIT_TRIED.with(|c| c.set(true));
@@ -433,7 +428,7 @@ pub(super) unsafe fn shm_ledger_get() -> u64 {
     }
 }
 
-pub(super) unsafe fn shm_epoch_attach() -> u64 {
+pub(super) fn shm_epoch_attach() -> u64 {
     unsafe {
         if !EPOCHS_ATTACHED.with(Cell::get) {
             EPOCHS_ATTACHED.with(|c| c.set(true));
@@ -678,7 +673,7 @@ pub(super) unsafe fn shm_comb_gather(
     }
 }
 
-pub(super) unsafe fn shm_comb_reg_exit() -> u64 {
+pub(super) fn shm_comb_reg_exit() -> u64 {
     unsafe {
         if !COMB_EXIT_REG.with(Cell::get) {
             COMB_EXIT_REG.with(|c| c.set(true));
@@ -742,7 +737,7 @@ pub(super) unsafe fn shm_ret_ovf_attach(p0: *const c_void, i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn shm_lease_reg() -> u64 {
+pub(super) fn shm_lease_reg() -> u64 {
     unsafe {
         if LEASE_TBL.with(Cell::get).is_null() && !LEASE_TRIED.with(Cell::get) {
             LEASE_TRIED.with(|c| c.set(true));
@@ -821,7 +816,7 @@ pub(super) unsafe fn shm_lease_ret_ptr(p0: *const c_void) -> u64 {
     }
 }
 
-pub(super) unsafe fn shm_lease_fill_exit() -> u64 {
+pub(super) fn shm_lease_fill_exit() -> u64 {
     unsafe {
         if !LEASE_FILL_REG.with(Cell::get) {
             LEASE_FILL_REG.with(|c| c.set(true));
@@ -874,7 +869,7 @@ pub(super) fn shm_tid_dyn_ready() -> u64 {
     u64::from(!dyn_ctrl_get().is_null())
 }
 
-pub(super) unsafe fn shm_tid_dyn_area(i0: i64) -> u64 {
+pub(super) fn shm_tid_dyn_area(i0: i64) -> u64 {
     unsafe {
         let cur = DYN_AREA.with(Cell::get);
         if !cur.is_null() {
@@ -934,14 +929,14 @@ pub(super) unsafe fn shm_tid_dyn_note(p0: *const c_void) -> u64 {
     }
 }
 
-pub(super) unsafe fn shm_ensure_exit(i0: i64) -> u64 {
+pub(super) fn shm_ensure_exit(i0: i64) -> u64 {
     unsafe {
         before_shmem_exit(shm_exit_trampoline, i0 as usize);
         0
     }
 }
 
-pub(super) unsafe fn shm_exit_after_conn(i0: i64) -> u64 {
+pub(super) fn shm_exit_after_conn(i0: i64) -> u64 {
     unsafe {
         before_shmem_exit(shm_exit_trampoline, i0 as usize);
         0

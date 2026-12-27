@@ -122,29 +122,28 @@ pub(crate) unsafe fn sift_r3_kc_col_stats(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let c =
-        crate::pg_value!(unsafe { pg::raw::attribute_stats(heap.cast(), i64::from(hatt), err) });
-    if c.0 == 0 {
-        // SAFETY: valid out pointer.
-        unsafe { *ok_out = false };
-        return SiftStatus::Ok;
-    }
-    let mut nd = c.5;
-    if nd < 0.0 {
-        let mut hr = 0.0f64;
-        // SAFETY: computes heap rows.
-        crate::try_status!(unsafe { sift_r3_kc_heap_rows(heap, &mut hr, err) });
-        nd = -nd * hr;
-    }
-    let cv = if c.3 { f64::from_bits(c.8) } else { 1.0 };
-    // SAFETY: valid out pointers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let c = crate::pg_value!(pg::raw::attribute_stats(heap.cast(), i64::from(hatt), err));
+        if c.0 == 0 {
+            *ok_out = false;
+            return SiftStatus::Ok;
+        }
+        let mut nd = c.5;
+        if nd < 0.0 {
+            let mut hr = 0.0f64;
+            crate::try_status!(sift_r3_kc_heap_rows(heap, &mut hr, err));
+            nd = -nd * hr;
+        }
+        let cv = if c.3 { f64::from_bits(c.8) } else { 1.0 };
+
         *ndistinct = nd;
         *width = c.6 as i32;
         *corr = cv;
         *ok_out = true;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_r3_kc_col_nullfrac(
@@ -221,42 +220,42 @@ pub(crate) unsafe fn sift_r3_kc_analyze_if_unknown(
     index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (_, q) = unsafe { index_attribute(index, 0) };
-    let hatt0 = q.1 as i16;
-    let indnatts = q.6 as c_int;
-    let (st, c) =
-        unsafe { pg::raw::catalog_write_ok(heap.cast(), index.cast(), i64::from(hatt0), err) };
-    if st != SiftStatus::Ok || c.0 == 0 {
-        return st;
-    }
-    let mut hr = 0.0f64;
-    // SAFETY: compute heap rows.
-    let st = unsafe { sift_r3_kc_heap_rows(heap, &mut hr, err) };
-    if st != SiftStatus::Ok || hr < GORD_AUTO_ROWS {
-        return st;
-    }
-    // SAFETY: `p[2]` and `p[3]` are valid PG quoted identifiers.
-    let ns = unsafe { CStr::from_ptr(c.1.cast()) }.to_string_lossy();
-    let rel = unsafe { CStr::from_ptr(c.2.cast()) }.to_string_lossy();
-    let mut cmd = format!("ANALYZE {ns}.{rel} (");
-    let mut sep = "";
-    for i in 0..indnatts {
-        let (_, qi) = unsafe { index_attribute(index, i64::from(i)) };
-        let att = qi.1 as i16;
-        if att == 0 {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (_, q) = index_attribute(index, 0);
+        let hatt0 = q.1 as i16;
+        let indnatts = q.6 as c_int;
+        let (st, c) = pg::raw::catalog_write_ok(heap.cast(), index.cast(), i64::from(hatt0), err);
+        if st != SiftStatus::Ok || c.0 == 0 {
+            return st;
         }
-        let ac = crate::pg_value!(unsafe { pg::raw::quote_identifier(heap, i64::from(att), err) });
-        let aname = unsafe { CStr::from_ptr(ac as *const c_char) }.to_string_lossy();
-        cmd.push_str(sep);
-        cmd.push_str(&aname);
-        sep = ", ";
+        let mut hr = 0.0f64;
+        let st = sift_r3_kc_heap_rows(heap, &mut hr, err);
+        if st != SiftStatus::Ok || hr < GORD_AUTO_ROWS {
+            return st;
+        }
+        let ns = CStr::from_ptr(c.1.cast()).to_string_lossy();
+        let rel = CStr::from_ptr(c.2.cast()).to_string_lossy();
+        let mut cmd = format!("ANALYZE {ns}.{rel} (");
+        let mut sep = "";
+        for i in 0..indnatts {
+            let (_, qi) = index_attribute(index, i64::from(i));
+            let att = qi.1 as i16;
+            if att == 0 {
+                continue;
+            }
+            let ac = crate::pg_value!(pg::raw::quote_identifier(heap, i64::from(att), err));
+            let aname = CStr::from_ptr(ac as *const c_char).to_string_lossy();
+            cmd.push_str(sep);
+            cmd.push_str(&aname);
+            sep = ", ";
+        }
+        cmd.push(')');
+        let Ok(cs) = CString::new(cmd) else {
+            return SiftStatus::Ok;
+        };
+        pg::raw::spi_connect(cs.as_ptr().cast_mut().cast(), err).0
     }
-    cmd.push(')');
-    let Ok(cs) = CString::new(cmd) else {
-        return SiftStatus::Ok;
-    };
-    unsafe { pg::raw::spi_connect(cs.as_ptr().cast_mut().cast(), err) }.0
 }
 
 pub(crate) unsafe fn sift_r3_kc_set_option(
@@ -314,15 +313,15 @@ pub(crate) unsafe fn sift_r3_kc_open_heap(
     pushed_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe { pg::raw::sample_open(index.cast(), push_snap, err) };
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointers.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (st, c) = pg::raw::sample_open(index.cast(), push_snap, err);
+        if st == SiftStatus::Ok {
             *heap_out = c.0.cast();
             *pushed_out = c.1;
         }
+        st
     }
-    st
 }
 
 pub(crate) unsafe fn sift_r3_kc_close_heap(
@@ -357,18 +356,19 @@ pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
     len_out: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (_, q0) = unsafe { index_attribute(index, 0) };
-    let indnkeyatts = q0.7 as c_int;
-    let mut spec = Vec::<u8>::new();
-    let (mut ncols, mut ngroups) = (0, 0);
-    for i in 0..indnkeyatts {
-        let (typid, q) = unsafe { index_attribute(index, i64::from(i)) };
-        let hatt = q.1 as i16;
-        if typid != JSONBOID || hatt == 0 {
-            continue;
-        }
-        let c = crate::pg_value!(unsafe {
-            pg::raw::col_suggest_spec(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (_, q0) = index_attribute(index, 0);
+        let indnkeyatts = q0.7 as c_int;
+        let mut spec = Vec::<u8>::new();
+        let (mut ncols, mut ngroups) = (0, 0);
+        for i in 0..indnkeyatts {
+            let (typid, q) = index_attribute(index, i64::from(i));
+            let hatt = q.1 as i16;
+            if typid != JSONBOID || hatt == 0 {
+                continue;
+            }
+            let c = crate::pg_value!(pg::raw::col_suggest_spec(
                 heap,
                 i64::from(hatt),
                 q.4,
@@ -377,30 +377,28 @@ pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
                 (&raw mut ngroups).cast(),
                 sample.cast_mut(),
                 err,
-            )
-        });
-        let one_p = c as *const c_char;
-        if !one_p.is_null() {
-            // SAFETY: valid C string returned by `sift_col_suggest_spec`.
-            let one = unsafe { CStr::from_ptr(one_p) }.to_bytes();
-            let sep_len = if spec.is_empty() { 0 } else { 2 };
-            if spec.len() + sep_len + one.len() <= cap {
-                if sep_len > 0 {
-                    spec.extend_from_slice(b", ");
+            ));
+            let one_p = c as *const c_char;
+            if !one_p.is_null() {
+                let one = CStr::from_ptr(one_p).to_bytes();
+                let sep_len = if spec.is_empty() { 0 } else { 2 };
+                if spec.len() + sep_len + one.len() <= cap {
+                    if sep_len > 0 {
+                        spec.extend_from_slice(b", ");
+                    }
+                    spec.extend_from_slice(one);
                 }
-                spec.extend_from_slice(one);
             }
         }
-    }
-    let n = spec.len().min(cap);
-    // SAFETY: writes `n <= cap` bytes to caller buffer.
-    unsafe {
+        let n = spec.len().min(cap);
+
         *len_out = n;
         if n > 0 {
             ptr::copy_nonoverlapping(spec.as_ptr(), buf.cast::<u8>(), n);
         }
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_r3_kc_unique_corr(
@@ -552,58 +550,58 @@ pub(crate) unsafe fn sift_r3_kc_point_base_bytes(
     out: &mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let info = match pg::checked(unsafe { pg::raw::keycols_info(index, err) }) {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    // SAFETY: valid schema.
-    let sr = unsafe { &*info.schema };
-    let mut bytes = 0.4f64;
-    for i in 0..info.indnatts {
-        let (typid, q) = unsafe { index_attribute(index, i64::from(i)) };
-
-        let hatt = q.1 as i16;
-        let attlen = q.2 as i16;
-        let attbyval = q.3;
-        let mut paths = 0i32;
-        if typid == JSONBOID {
-            for c_idx in 0..(sr.ncols.max(0) as usize) {
-                // SAFETY: valid col entry.
-                let col = unsafe { &*sr.cols.add(c_idx) };
-                if col.attno == (i + 1) as i16 && col.kind == 2 {
-                    paths += 1;
-                }
-            }
-        }
-        if paths > 0 {
-            bytes += f64::from(paths);
-            continue;
-        }
-        let (d, corr, width, ok) = match unsafe { kc_col_stats_or_none(heap, hatt, err) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let info = match pg::checked(pg::raw::keycols_info(index, err)) {
             Ok(v) => v,
             Err(st) => return st,
         };
-        if !ok {
-            bytes += if attlen > 0 { f64::from(attlen) } else { 16.0 };
-        } else if attbyval && attlen > 0 && typid != FLOAT4OID && typid != FLOAT8OID {
-            if corr >= 0.9 {
-                bytes += 1.5;
-            } else {
-                let (_, bits) = match unsafe { int_range_bits(heap, hatt, err) } {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
-                bytes += (bits / 8.0).min(f64::from(attlen));
+        let sr = &*info.schema;
+        let mut bytes = 0.4f64;
+        for i in 0..info.indnatts {
+            let (typid, q) = index_attribute(index, i64::from(i));
+
+            let hatt = q.1 as i16;
+            let attlen = q.2 as i16;
+            let attbyval = q.3;
+            let mut paths = 0i32;
+            if typid == JSONBOID {
+                for c_idx in 0..(sr.ncols.max(0) as usize) {
+                    let col = &*sr.cols.add(c_idx);
+                    if col.attno == (i + 1) as i16 && col.kind == 2 {
+                        paths += 1;
+                    }
+                }
             }
-        } else {
-            let mut hr = 0.0;
-            // SAFETY: fetch heap rows.
-            crate::try_status!(unsafe { sift_r3_kc_heap_rows(heap, &mut hr, err) });
-            bytes += est_col_bytes_calc(hr, attbyval, d, width).max(1.0);
+            if paths > 0 {
+                bytes += f64::from(paths);
+                continue;
+            }
+            let (d, corr, width, ok) = match kc_col_stats_or_none(heap, hatt, err) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+            if !ok {
+                bytes += if attlen > 0 { f64::from(attlen) } else { 16.0 };
+            } else if attbyval && attlen > 0 && typid != FLOAT4OID && typid != FLOAT8OID {
+                if corr >= 0.9 {
+                    bytes += 1.5;
+                } else {
+                    let (_, bits) = match int_range_bits(heap, hatt, err) {
+                        Ok(v) => v,
+                        Err(st) => return st,
+                    };
+                    bytes += (bits / 8.0).min(f64::from(attlen));
+                }
+            } else {
+                let mut hr = 0.0;
+                crate::try_status!(sift_r3_kc_heap_rows(heap, &mut hr, err));
+                bytes += est_col_bytes_calc(hr, attbyval, d, width).max(1.0);
+            }
         }
+        *out = bytes;
+        SiftStatus::Ok
     }
-    *out = bytes;
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_r3_kc_heap_tuples_est(

@@ -435,9 +435,7 @@ pub unsafe fn sc_analyze_next_tuple_try(
                         ptr::null_mut(),
                     )
                 }?;
-                unsafe {
-                    *lv += 1.0;
-                }
+                unsafe { *lv += 1.0 };
                 return Ok(true);
             }
         }

@@ -106,38 +106,36 @@ pub unsafe fn sift_rs_cc_encode(
     out_len: *mut usize,
     out_cap: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    let cc_kind = kind_from_c(kind)?;
-    let key_slice = if n == 0 {
-        &[]
-    } else if keys.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_cc_encode: null keys pointer".to_owned(),
-        });
-    } else {
-        // SAFETY: caller guarantees `keys` holds `n` readable i64s.
-        unsafe { slice::from_raw_parts(keys, n as usize) }
-    };
-    let null_slice = if nulls.is_null() || n == 0 {
-        None
-    } else {
-        // SAFETY: caller guarantees `nulls` holds `ceil(n/64)` readable u64s.
-        Some(unsafe { slice::from_raw_parts(nulls, bit_words(n)) })
-    };
-    let policy = if pol.is_null() {
-        CcPolicy::auto()
-    } else {
-        // SAFETY: caller guarantees `pol` is valid.
-        CcPolicy::from(unsafe { *pol })
-    };
-    let mut out = Vec::new();
-    let cc_info = encode_chunk(&mut out, cc_kind, key_slice, null_slice, &policy, &CAbiHost)?;
-    if !info.is_null() {
-        // SAFETY: caller guarantees `info` is writable.
-        unsafe { ptr::write(info, CSiftCcInfo::from(cc_info)) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cc_kind = kind_from_c(kind)?;
+        let key_slice = if n == 0 {
+            &[]
+        } else if keys.is_null() {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_cc_encode: null keys pointer".to_owned(),
+            });
+        } else {
+            slice::from_raw_parts(keys, n as usize)
+        };
+        let null_slice = if nulls.is_null() || n == 0 {
+            None
+        } else {
+            Some(slice::from_raw_parts(nulls, bit_words(n)))
+        };
+        let policy = if pol.is_null() {
+            CcPolicy::auto()
+        } else {
+            CcPolicy::from(*pol)
+        };
+        let mut out = Vec::new();
+        let cc_info = encode_chunk(&mut out, cc_kind, key_slice, null_slice, &policy, &CAbiHost)?;
+        if !info.is_null() {
+            ptr::write(info, CSiftCcInfo::from(cc_info));
+        }
+        export_vec_buf(out, out_ptr, out_len, out_cap);
+        Ok(())
     }
-    // SAFETY: caller guarantees `out_ptr`, `out_len`, `out_cap` are writable.
-    unsafe { export_vec_buf(out, out_ptr, out_len, out_cap) };
-    Ok(())
 }
 
 /// Opens and validates a `0xC5` chunk blob into an opaque `RsCcHandle`.
@@ -284,15 +282,15 @@ pub unsafe fn sift_rs_cc_decode_u32(
     p: *const c_void,
     dst: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: validated by `handle_ref`.
-    let h = unsafe { handle_ref(p)? };
-    let n = h.chunk.nrows() as usize;
-    if n == 0 {
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = handle_ref(p)?;
+        let n = h.chunk.nrows() as usize;
+        if n == 0 {
+            return Ok(());
+        }
+        h.chunk.decode_u32(slice::from_raw_parts_mut(dst, n))
     }
-    // SAFETY: caller guarantees `dst` has at least `n` writable slots.
-    h.chunk
-        .decode_u32(unsafe { slice::from_raw_parts_mut(dst, n) })
 }
 
 /// # Safety
@@ -301,15 +299,15 @@ pub unsafe fn sift_rs_cc_decode_f8(
     p: *const c_void,
     dst: *mut f64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: validated by `handle_ref`.
-    let h = unsafe { handle_ref(p)? };
-    let n = h.chunk.nrows() as usize;
-    if n == 0 {
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = handle_ref(p)?;
+        let n = h.chunk.nrows() as usize;
+        if n == 0 {
+            return Ok(());
+        }
+        h.chunk.decode_f8(slice::from_raw_parts_mut(dst, n))
     }
-    // SAFETY: caller guarantees `dst` has at least `n` writable slots.
-    h.chunk
-        .decode_f8(unsafe { slice::from_raw_parts_mut(dst, n) })
 }
 
 /// # Safety
@@ -319,21 +317,19 @@ pub unsafe fn sift_rs_cc_decode_off32(
     dst: *mut u32,
     fits_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: validated by `handle_ref`.
-    let h = unsafe { handle_ref(p)? };
-    let n = h.chunk.nrows() as usize;
-    let fits = if n == 0 {
-        h.chunk.is_off32()
-    } else {
-        // SAFETY: caller guarantees `dst` has at least `n` writable slots.
-        let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-        h.chunk.decode_off32(out)?
-    };
-    if !fits_out.is_null() {
-        // SAFETY: caller guarantees `fits_out` is writable.
-        unsafe { *fits_out = fits };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = handle_ref(p)?;
+        let n = h.chunk.nrows() as usize;
+        let fits = if n == 0 {
+            h.chunk.is_off32()
+        } else {
+            let out = slice::from_raw_parts_mut(dst, n);
+            h.chunk.decode_off32(out)?
+        };
+        sift_pg_base::guard::write_opt(fits_out, fits);
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -367,19 +363,18 @@ pub unsafe fn sift_rs_cc_decode_sel(
     m: u32,
     dst: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: validated by `handle_ref`.
-    let h = unsafe { handle_ref(p)? };
-    if m == 0 {
-        return Ok(());
-    }
-    // SAFETY: caller guarantees `idx` and `dst` hold `m` entries.
-    let (idxs, out) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = handle_ref(p)?;
+        if m == 0 {
+            return Ok(());
+        }
+        let (idxs, out) = (
             slice::from_raw_parts(idx, m as usize),
             slice::from_raw_parts_mut(dst, m as usize),
-        )
-    };
-    h.chunk.decode_sel(idxs, out)
+        );
+        h.chunk.decode_sel(idxs, out)
+    }
 }
 
 /// # Safety
@@ -394,10 +389,8 @@ pub unsafe fn sift_rs_cc_get(
         // SAFETY: validated by `handle_ref`.
         let h = unsafe { handle_ref(p)? };
         let val = h.chunk.get(row)?;
-        if !out_key.is_null() {
-            // SAFETY: caller guarantees `out_key` is writable.
-            unsafe { *out_key = val };
-        }
+        // SAFETY: caller guarantees `out_key` is writable when non-null.
+        unsafe { sift_pg_base::guard::write_opt(out_key, val) };
         Ok(())
     };
     unsafe { crate::guard::run_ffi(err, _f) }
@@ -409,25 +402,23 @@ unsafe fn run_cc_filter_live(
     bits: *mut u64,
     f: impl FnOnce(&RsCcHandle, Option<&[u64]>, &mut [u64]) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    // SAFETY: validated by `handle_ref`.
-    let h = unsafe { handle_ref(p)? };
-    let n = h.chunk.nrows();
-    if n == 0 {
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = handle_ref(p)?;
+        let n = h.chunk.nrows();
+        if n == 0 {
+            return Ok(());
+        }
+        let total_w = col_nwords(n);
+        let used_w = bit_words(n);
+        let out = slice::from_raw_parts_mut(bits, total_w);
+        let live_s = (!live.is_null()).then(|| slice::from_raw_parts(live, used_w));
+        f(h, live_s, &mut out[..used_w])?;
+        if used_w < total_w {
+            out[used_w..].fill(0);
+        }
+        Ok(())
     }
-    let total_w = col_nwords(n);
-    let used_w = bit_words(n);
-    // SAFETY: caller guarantees `bits` holds `SIFT_COL_NWORDS(n)` writable u64s.
-    let out = unsafe { slice::from_raw_parts_mut(bits, total_w) };
-    let live_s = (!live.is_null()).then(|| {
-        // SAFETY: caller guarantees `live` holds `ceil(n/64)` readable u64s.
-        unsafe { slice::from_raw_parts(live, used_w) }
-    });
-    f(h, live_s, &mut out[..used_w])?;
-    if used_w < total_w {
-        out[used_w..].fill(0);
-    }
-    Ok(())
 }
 
 /// Direct in-crate `CcChunk::filter_live` without FFI `catch_unwind` or `SiftErrBuf`.
@@ -472,11 +463,11 @@ pub unsafe fn sift_rs_cc_filter_member_live(
     live: *const u64,
     bits: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let mem_w = bit_words(nmember);
-    // SAFETY: caller guarantees `member` holds `mem_w` readable elements when non-null.
-    let mem_s = unsafe { crate::guard::opt_slice(member, mem_w) };
-    // SAFETY: forwarded to `run_cc_filter_live`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mem_w = bit_words(nmember);
+        let mem_s = crate::guard::opt_slice(member, mem_w);
+
         run_cc_filter_live(p, live, bits, |h, live_s, dst| {
             h.chunk.filter_member_live(mem_s, nmember, live_s, dst)
         })

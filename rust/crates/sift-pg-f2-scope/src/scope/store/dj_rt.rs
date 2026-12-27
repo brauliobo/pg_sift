@@ -64,10 +64,10 @@ pub(crate) unsafe fn sift_f2b_hook_dj_sec_info(
     sec_len_out: &mut u64,
     has_sec_out: &mut bool,
 ) {
-    // SAFETY: queries section directory of `part`.
-    let sec = unsafe { sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL) };
-    // SAFETY: output pointers are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let sec = sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL);
+
         *has_sec_out = !sec.is_null();
         *sec_len_out = if sec.is_null() { 0 } else { (*sec).len };
     }
@@ -97,95 +97,95 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `ok_out` and `hdr_ptr` are valid.
-    unsafe { *ok_out = false };
-    let hdr = unsafe { &*hdr_ptr };
-    let mut ctree_ok = false;
-    crate::try_status!(unsafe {
-        super::ctree_open_rt::open_part_then(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *ok_out = false;
+        let hdr = &*hdr_ptr;
+        let mut ctree_ok = false;
+        crate::try_status!(super::ctree_open_rt::open_part_then(
             rel,
             hdr.base_header_blk,
             hdr.base_part_gen,
             err,
             |part| sift_rs_f2b_ctree_open(rel, part, m_ptr, flags, &mut ctree_ok, err),
-        )
-    });
-    if !ctree_ok {
-        unsafe { sift_host_free(raw) };
-        return SiftStatus::Ok;
-    }
-    let dm_raw = unsafe {
-        crate::f2::scope::store::common::host_alloc_cur(size_of::<SiftScopeMetaC>(), true, err)
-    };
-    if dm_raw.is_null() {
-        return SiftStatus::ErrOom;
-    }
-    let dm = dm_raw.cast::<SiftScopeMetaC>();
-    let dsec = SiftScopeSectionC {
-        p: raw.cast::<c_char>(),
-        off: 0,
-        len: u64::from(hdr.raw_len),
-        read: ptr::null(),
-        arg: ptr::null_mut(),
-    };
-    let mut dm_ok = false;
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scope_meta_open_range(dm, &dsec, flags, &mut dm_ok, err)
-    });
-    let m = unsafe { &mut *m_ptr.cast::<SiftScopeMetaC>() };
-    if !dm_ok {
-        let _ = unsafe { sift_rs_f2a_scope_meta_close(m, err) };
-        unsafe {
+        ));
+        if !ctree_ok {
+            sift_host_free(raw);
+            return SiftStatus::Ok;
+        }
+        let dm_raw =
+            crate::f2::scope::store::common::host_alloc_cur(size_of::<SiftScopeMetaC>(), true, err);
+        if dm_raw.is_null() {
+            return SiftStatus::ErrOom;
+        }
+        let dm = dm_raw.cast::<SiftScopeMetaC>();
+        let dsec = SiftScopeSectionC {
+            p: raw.cast::<c_char>(),
+            off: 0,
+            len: u64::from(hdr.raw_len),
+            read: ptr::null(),
+            arg: ptr::null_mut(),
+        };
+        let mut dm_ok = false;
+        crate::try_status!(sift_rs_f2a_scope_meta_open_range(
+            dm, &dsec, flags, &mut dm_ok, err
+        ));
+        let m = &mut *m_ptr.cast::<SiftScopeMetaC>();
+        if !dm_ok {
+            let _ = sift_rs_f2a_scope_meta_close(m, err);
+
             sift_host_free(dm_raw);
             sift_host_free(raw);
+
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    let dmr = unsafe { &mut *dm };
-    let m_v3 = (m.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
-    let dm_v3 = (dmr.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
-    if m_v3 != dm_v3 {
-        let _ = unsafe { sift_rs_f2a_scope_meta_close(dm, err) };
-        let _ = unsafe { sift_rs_f2a_scope_meta_close(m, err) };
-        unsafe {
+        let dmr = &mut *dm;
+        let m_v3 = (m.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
+        let dm_v3 = (dmr.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
+        if m_v3 != dm_v3 {
+            let _ = sift_rs_f2a_scope_meta_close(dm, err);
+            let _ = sift_rs_f2a_scope_meta_close(m, err);
+
             sift_host_free(dm_raw);
             sift_host_free(raw);
+
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
+        if dmr.l0.len == 0 && m.l0.len > 0 {
+            dmr.l0 = m.l0;
+            dmr.slices_off = m.slices_off;
+            dmr.l0_off64 = m.l0_off64;
+            dmr.hdr.nl0_slices = m.hdr.nl0_slices;
+        }
+        m.delta_overlay = dm;
+        m.delta_buf = raw.cast::<c_char>();
+        m.delta_base_gen = hdr.base_part_gen;
+        m.delta_base_blk = hdr.base_header_blk;
+        m.delta_base_nbytes = hdr.base_nbytes;
+        m.delta_journal_bytes =
+            (size_of::<CScopeDeltaJournalHdr>() as u64) + u64::from(hdr.comp_len);
+        m.hdr.nparts = dmr.hdr.nparts;
+        m.hdr.max_part_gen = dmr.hdr.max_part_gen;
+        m.hdr.total_granules = dmr.hdr.total_granules;
+        m.hdr.meta_epoch = dmr.hdr.meta_epoch;
+        m.hdr.stamps = dmr.hdr.stamps;
+        m.parts = dmr.parts;
+        m.partmap = dmr.partmap;
+        if dmr.part_owner.len > 0 {
+            m.part_owner = dmr.part_owner;
+        }
+        if dmr.part_dir.len > 0 {
+            m.part_dir = dmr.part_dir;
+            m.root_v3 = dmr.root_v3;
+        }
+        if dmr.dict.len > 0 {
+            m.dict = dmr.dict;
+            m.hdr.flags = (m.hdr.flags & !SIFT_SMETA_DICT64) | (dmr.hdr.flags & SIFT_SMETA_DICT64);
+        }
+        m.absorbed = dmr.absorbed;
+        *ok_out = true;
+        SiftStatus::Ok
     }
-    if dmr.l0.len == 0 && m.l0.len > 0 {
-        dmr.l0 = m.l0;
-        dmr.slices_off = m.slices_off;
-        dmr.l0_off64 = m.l0_off64;
-        dmr.hdr.nl0_slices = m.hdr.nl0_slices;
-    }
-    m.delta_overlay = dm;
-    m.delta_buf = raw.cast::<c_char>();
-    m.delta_base_gen = hdr.base_part_gen;
-    m.delta_base_blk = hdr.base_header_blk;
-    m.delta_base_nbytes = hdr.base_nbytes;
-    m.delta_journal_bytes = (size_of::<CScopeDeltaJournalHdr>() as u64) + u64::from(hdr.comp_len);
-    m.hdr.nparts = dmr.hdr.nparts;
-    m.hdr.max_part_gen = dmr.hdr.max_part_gen;
-    m.hdr.total_granules = dmr.hdr.total_granules;
-    m.hdr.meta_epoch = dmr.hdr.meta_epoch;
-    m.hdr.stamps = dmr.hdr.stamps;
-    m.parts = dmr.parts;
-    m.partmap = dmr.partmap;
-    if dmr.part_owner.len > 0 {
-        m.part_owner = dmr.part_owner;
-    }
-    if dmr.part_dir.len > 0 {
-        m.part_dir = dmr.part_dir;
-        m.root_v3 = dmr.root_v3;
-    }
-    if dmr.dict.len > 0 {
-        m.dict = dmr.dict;
-        m.hdr.flags = (m.hdr.flags & !SIFT_SMETA_DICT64) | (dmr.hdr.flags & SIFT_SMETA_DICT64);
-    }
-    m.absorbed = dmr.absorbed;
-    unsafe { *ok_out = true };
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_f2b_hook_dj_verify_finish(
@@ -195,47 +195,44 @@ pub(crate) unsafe fn sift_f2b_hook_dj_verify_finish(
     raw: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let hdr = unsafe { &*hdr_ptr };
-    let mut dm: SiftScopeMetaC = unsafe { core::mem::zeroed() };
-    let dsec = SiftScopeSectionC {
-        p: raw.cast::<c_char>(),
-        off: 0,
-        len: u64::from(hdr.raw_len),
-        read: ptr::null(),
-        arg: ptr::null_mut(),
-    };
-    let mut ok = false;
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scope_meta_open_range(&mut dm, &dsec, 0, &mut ok, err)
-    });
-    if !ok {
-        let pgen = unsafe { (*part).part_gen };
-        return unsafe {
-            sift_pg_seg_corrupt(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let hdr = &*hdr_ptr;
+        let mut dm: SiftScopeMetaC = core::mem::zeroed();
+        let dsec = SiftScopeSectionC {
+            p: raw.cast::<c_char>(),
+            off: 0,
+            len: u64::from(hdr.raw_len),
+            read: ptr::null(),
+            arg: ptr::null_mut(),
+        };
+        let mut ok = false;
+        crate::try_status!(sift_rs_f2a_scope_meta_open_range(
+            &mut dm, &dsec, 0, &mut ok, err
+        ));
+        if !ok {
+            let pgen = (*part).part_gen;
+            return sift_pg_seg_corrupt(
                 rel,
                 pgen,
                 c"Invalid scope delta journal object.".as_ptr(),
                 err,
-            )
-        };
-    }
-    let st = unsafe { sift_rs_f2a_scope_meta_close(&mut dm, err) };
-    unsafe { sift_host_free(raw) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let mut base_part = ptr::null_mut();
-    crate::try_status!(unsafe {
-        sift_pg_part_open(
+            );
+        }
+        let st = sift_rs_f2a_scope_meta_close(&mut dm, err);
+        sift_host_free(raw);
+        sift_pg_base::try_status!(st);
+        let mut base_part = ptr::null_mut();
+        crate::try_status!(sift_pg_part_open(
             rel,
             hdr.base_header_blk,
             hdr.base_part_gen,
             0,
             &mut base_part,
             err,
-        )
-    });
-    unsafe { sift_rs_f2b_ctree_verify(rel, base_part, err) }
+        ));
+        sift_rs_f2b_ctree_verify(rel, base_part, err)
+    }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_dj_corrupt(

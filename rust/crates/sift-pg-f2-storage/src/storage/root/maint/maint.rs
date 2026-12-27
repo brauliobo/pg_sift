@@ -41,16 +41,17 @@ unsafe fn read_granule_hdr_buf(
     index: *mut HostRel,
     part: *const CSiftPart,
 ) -> Result<Option<(Vec<u8>, u32, u32, u32, u64)>, SiftError> {
-    let mut ng = 0u32;
-    let mut ncols = 0u32;
-    let mut part_gen = 0u64;
-    let mut has_sec = false;
-    let mut sec_off = 0u64;
-    let mut sec_len = 0u64;
-    let mut gdir = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_f2s3_maint_gran_meta_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ng = 0u32;
+        let mut ncols = 0u32;
+        let mut part_gen = 0u64;
+        let mut has_sec = false;
+        let mut sec_off = 0u64;
+        let mut sec_len = 0u64;
+        let mut gdir = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_f2s3_maint_gran_meta_try(
             index,
             part,
             &mut ng,
@@ -61,52 +62,47 @@ unsafe fn read_granule_hdr_buf(
             &mut sec_len,
             &mut gdir,
             &mut eb,
-        )
-    };
-    check_eb(st, &eb)?;
-    let nchunks = ncols + 1;
-    let hdrlen = SIFT_GRANULE_HEADER_BASE + nchunks * CHUNK_REF_BYTES;
-    if ng == 0 {
-        if !gdir.is_null() {
-            unsafe { sift_host_free(gdir) };
+        );
+        check_eb(st, &eb)?;
+        let nchunks = ncols + 1;
+        let hdrlen = SIFT_GRANULE_HEADER_BASE + nchunks * CHUNK_REF_BYTES;
+        if ng == 0 {
+            sift_pg_base::guard::free_opt(gdir);
+            return Ok(None);
         }
-        return Ok(None);
-    }
-    let gslice = unsafe { opt_slice(gdir, ng as usize) };
-    let ranges = match plan_granule_hdr_ranges_gdir(gslice, has_sec, sec_off, sec_len, hdrlen) {
-        Ok(rs) => {
-            unsafe { sift_host_free(gdir) };
-            rs
-        }
-        Err(bad_g) => {
-            unsafe { sift_host_free(gdir) };
-            let st = unsafe {
-                sift_f2s3_maint_seg_corrupt_try(index.cast(), part_gen, bad_g, true, &mut eb)
-            };
-            return Err(err_from_buf(st, &eb));
-        }
-    };
-    let cranges: Vec<CByteRange> = ranges
-        .iter()
-        .map(|r| CByteRange {
-            off: r.off,
-            len: r.len,
-            dst_off: r.dst_off,
-        })
-        .collect();
-    let mut buf = vec![0u8; (ng as usize) * (hdrlen as usize)];
-    let st = unsafe {
-        sift_f2s3_maint_read_ranges_try(
+        let gslice = opt_slice(gdir, ng as usize);
+        let ranges = match plan_granule_hdr_ranges_gdir(gslice, has_sec, sec_off, sec_len, hdrlen) {
+            Ok(rs) => {
+                sift_host_free(gdir);
+                rs
+            }
+            Err(bad_g) => {
+                sift_host_free(gdir);
+                let st =
+                    sift_f2s3_maint_seg_corrupt_try(index.cast(), part_gen, bad_g, true, &mut eb);
+                return Err(err_from_buf(st, &eb));
+            }
+        };
+        let cranges: Vec<CByteRange> = ranges
+            .iter()
+            .map(|r| CByteRange {
+                off: r.off,
+                len: r.len,
+                dst_off: r.dst_off,
+            })
+            .collect();
+        let mut buf = vec![0u8; (ng as usize) * (hdrlen as usize)];
+        let st = sift_f2s3_maint_read_ranges_try(
             index,
             part,
             cranges.as_ptr(),
             ng as c_int,
             buf.as_mut_ptr(),
             &mut eb,
-        )
-    };
-    check_eb(st, &eb)?;
-    Ok(Some((buf, ng, nchunks, hdrlen, part_gen)))
+        );
+        check_eb(st, &eb)?;
+        Ok(Some((buf, ng, nchunks, hdrlen, part_gen)))
+    }
 }
 
 pub unsafe fn sift_f2_part_chunk_refs(
@@ -202,22 +198,22 @@ pub unsafe extern "C" fn sift_f2_check(ck: *mut c_void, indexoid: u32, heapallin
 }
 
 unsafe fn run_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, SiftError> {
-    let mut index = ptr::null_mut();
-    let mut ncols: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
-    unsafe { sift_f2s3_maint_leaves_begin_try(fcinfo, &mut index, &mut ncols) }?;
-    let nc = usize::try_from(ncols).unwrap_or(0);
-    let mut lc = vec![LeafCensusC::default(); nc.max(1)];
-    let mut mr: CSiftManifestRead = unsafe { zeroed() };
-    let st =
-        unsafe { sift_f2_pg_mf_read_range_try(index, ptr::null(), ptr::null(), &mut mr, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let ents = mr.entries;
-    let nents = mr.n;
-    let walk_res = unsafe {
-        super::walk_entry_parts(index, ents, nents, c"sift leaves part", |e, d| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut index = ptr::null_mut();
+        let mut ncols: c_int = 0;
+        let mut eb = SiftErrBuf::zeroed();
+        sift_f2s3_maint_leaves_begin_try(fcinfo, &mut index, &mut ncols)?;
+        let nc = usize::try_from(ncols).unwrap_or(0);
+        let mut lc = vec![LeafCensusC::default(); nc.max(1)];
+        let mut mr: CSiftManifestRead = zeroed();
+        let st = sift_f2_pg_mf_read_range_try(index, ptr::null(), ptr::null(), &mut mr, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let ents = mr.entries;
+        let nents = mr.n;
+        let walk_res = super::walk_entry_parts(index, ents, nents, c"sift leaves part", |e, d| {
             let mut part = ptr::null_mut();
             let mut ceb = SiftErrBuf::zeroed();
             check_eb(
@@ -259,17 +255,15 @@ unsafe fn run_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, Si
                 }
             }
             Ok(())
-        })
-    };
-    unsafe { sift_host_free(ents) };
-    walk_res?;
-    let st = unsafe {
-        sift_f2s3_maint_leaves_emit_close_try(fcinfo, index, lc.as_ptr(), ncols, &mut eb)
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
+        });
+        sift_host_free(ents);
+        walk_res?;
+        let st = sift_f2s3_maint_leaves_emit_close_try(fcinfo, index, lc.as_ptr(), ncols, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        Ok(0)
     }
-    Ok(0)
 }
 
 pub unsafe fn sift_col_v2_sql(fn_id: c_int, fcinfo: *mut sift_abi::HostCallInfo) -> usize {

@@ -64,23 +64,24 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
     cells: *mut u8,
     out: *mut sift_abi::HostMemCtx,
 ) {
-    let p = unsafe { &*p_ptr };
-    let (a, sref) = unsafe { (&*p.added.cast::<CScopeRowSetFull>(), &*sref_ptr) };
-    let mut rb = ptr::null_mut();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let p = &*p_ptr;
+        let (a, sref) = (&*p.added.cast::<CScopeRowSetFull>(), &*sref_ptr);
+        let mut rb = ptr::null_mut();
+
         pg_rs_call(p.rel, |eb| {
             sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb, eb)
-        })
-    };
-    let cnt = count.max(0) as usize;
-    let cell_stride = (nleaves as usize) * 32;
-    if sref.is_href {
-        let want_tids: Vec<u64> = (0..cnt)
-            .map(|q| unsafe { *a.tid.add((*(*order.add(q))).row as usize) })
-            .collect();
-        let mut at_arr = vec![0u32; cnt.max(1)];
-        let mut missing_tid = 0u64;
-        unsafe {
+        });
+        let cnt = count.max(0) as usize;
+        let cell_stride = (nleaves as usize) * 32;
+        if sref.is_href {
+            let want_tids: Vec<u64> = (0..cnt)
+                .map(|q| *a.tid.add((*(*order.add(q))).row as usize))
+                .collect();
+            let mut at_arr = vec![0u32; cnt.max(1)];
+            let mut missing_tid = 0u64;
+
             pg_rs_call(p.rel, |eb| {
                 crate::try_status!(sift_pg_w5a_href_rows(
                     p.rel,
@@ -118,10 +119,9 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
                 }
                 SiftStatus::Ok
             });
-        }
-    } else {
-        let mut href = false;
-        unsafe {
+        } else {
+            let mut href = false;
+
             pg_rs_call(p.rel, |eb| {
                 crate::try_status!(sift_pg_w5a_l0_slab_read(
                     p.rel,
@@ -155,8 +155,8 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
                 SiftStatus::Ok
             });
         }
+        sift_pg_w5a_rowbuf_free(rb);
     }
-    unsafe { sift_pg_w5a_rowbuf_free(rb) };
 }
 
 pub(super) unsafe fn fold_dv_entry(
@@ -166,38 +166,35 @@ pub(super) unsafe fn fold_dv_entry(
     span: CSiftScopeSpan,
     k: *mut c_void,
 ) {
-    let p = unsafe { &*p_ptr };
-    let (sc, e) = unsafe { (&*p.sc.cast::<CScopeCfgFull>(), &*e_ptr) };
-    let mut rows = unsafe { sift_f2s_dv_entry_rows(e_ptr.cast()) };
-    let comb = CSiftMeasMask {
-        w: p.need.meas_mask.w,
-    }
-    .or(CSiftMeasMask {
-        w: p.need.map_mask.w,
-    });
-    rows.dset_filter_meas_p1 = if sc.shape.ndsets >= 2
-        && sc.dset_filter_meas >= 0
-        && comb.test(sc.dset_filter_meas as u32)
-    {
-        (sc.dset_filter_meas + 1) as u8
-    } else {
-        0
-    };
-    for i in 0..e.nrows as usize {
-        if !unsafe { sift_f2s_owns(p_ptr, *e.member.add(i), scope_key) } {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = &*p_ptr;
+        let (sc, e) = (&*p.sc.cast::<CScopeCfgFull>(), &*e_ptr);
+        let mut rows = sift_f2s_dv_entry_rows(e_ptr.cast());
+        let comb = CSiftMeasMask {
+            w: p.need.meas_mask.w,
         }
-        let t = if !e.time.is_null() {
-            unsafe { *e.time.add(i) }
+        .or(CSiftMeasMask {
+            w: p.need.map_mask.w,
+        });
+        rows.dset_filter_meas_p1 = if sc.shape.ndsets >= 2
+            && sc.dset_filter_meas >= 0
+            && comb.test(sc.dset_filter_meas as u32)
+        {
+            (sc.dset_filter_meas + 1) as u8
         } else {
             0
         };
-        if !span.all
-            && (e.time.is_null() || !span_has(&span, t, unsafe { *e.time_null.add(i) } != 0))
-        {
-            continue;
+        for i in 0..e.nrows as usize {
+            if !sift_f2s_owns(p_ptr, *e.member.add(i), scope_key) {
+                continue;
+            }
+            let t = if !e.time.is_null() { *e.time.add(i) } else { 0 };
+            if !span.all && (e.time.is_null() || !span_has(&span, t, *e.time_null.add(i) != 0)) {
+                continue;
+            }
+            sift_f2s_sink_add(k.cast(), (&raw const rows).cast(), i as u32, t);
         }
-        unsafe { sift_f2s_sink_add(k.cast(), (&raw const rows).cast(), i as u32, t) };
     }
 }
 
@@ -250,7 +247,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
             return false;
         }
     }
-    let nbase = unsafe { base_measures_of(sc) }.max(0) as u32;
+    let nbase = base_measures_of(sc).max(0) as u32;
     let base_mask = crate::f2::scope::store::common::meas_mask_low_bits(nbase);
     let plain_mask = CSiftMeasMask {
         w: [
@@ -423,40 +420,39 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
 }
 
 pub(super) unsafe fn ensure_live_sig(p_ptr: *mut CScopeParts) -> bool {
-    let p = unsafe { &*p_ptr };
-    if p.nchanged != 0 || p.need_summary_excl {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = &*p_ptr;
+        if p.nchanged != 0 || p.need_summary_excl {
             sift_pg_w5a_xs_bypass(if p.nchanged != 0 {
                 c"changed_pairs".as_ptr()
             } else {
                 c"null_filter".as_ptr()
-            })
-        };
-    }
-    if !p.any_dirty
-        || p.pair_gen == 0
-        || p.nchanged != 0
-        || p.need_summary_excl
-        || !unsafe { sift_f2s_snap_cacheable(p_ptr) }
-    {
-        return false;
-    }
-    let ready = unsafe { parts_field::<bool>(p_ptr, OFF_PARTS_LIVE_SIG_READY) };
-    let dv_sig = unsafe { parts_field::<u64>(p_ptr, OFF_PARTS_LIVE_DV_SIG) };
-    if unsafe { *ready } {
-        return unsafe { *dv_sig } != 0;
-    }
-    let snap_xmin = unsafe { sift_pg_vis_snap_xmin(p.snap) };
-    let (mut all_settled, mut settled_after) = (snap_xmin != 0, 0u64);
-    let mut stamps = Vec::with_capacity(p.n.max(1) as usize);
-    for i in 0..p.n.max(0) as usize {
-        let s_ptr = unsafe { p.s.add(i) };
-        let s = unsafe { &*s_ptr.cast::<CScopeSlotFull>() };
-        if s.part_gen == 0 || !unsafe { sift_f2s_slot_dirty(p_ptr, s_ptr.cast()) } {
-            continue;
+            });
         }
-        if s.unseen || s.d.dv_blk == INVALID_BLOCK_NUMBER {
-            unsafe {
+        if !p.any_dirty
+            || p.pair_gen == 0
+            || p.nchanged != 0
+            || p.need_summary_excl
+            || !sift_f2s_snap_cacheable(p_ptr)
+        {
+            return false;
+        }
+        let ready = parts_field::<bool>(p_ptr, OFF_PARTS_LIVE_SIG_READY);
+        let dv_sig = parts_field::<u64>(p_ptr, OFF_PARTS_LIVE_DV_SIG);
+        if *ready {
+            return *dv_sig != 0;
+        }
+        let snap_xmin = sift_pg_vis_snap_xmin(p.snap);
+        let (mut all_settled, mut settled_after) = (snap_xmin != 0, 0u64);
+        let mut stamps = Vec::with_capacity(p.n.max(1) as usize);
+        for i in 0..p.n.max(0) as usize {
+            let s_ptr = p.s.add(i);
+            let s = &*s_ptr.cast::<CScopeSlotFull>();
+            if s.part_gen == 0 || !sift_f2s_slot_dirty(p_ptr, s_ptr.cast()) {
+                continue;
+            }
+            if s.unseen || s.d.dv_blk == INVALID_BLOCK_NUMBER {
                 sift_pg_w5a_xs_bypass(if s.unseen {
                     c"unsettled_xid".as_ptr()
                 } else {
@@ -464,33 +460,33 @@ pub(super) unsafe fn ensure_live_sig(p_ptr: *mut CScopeParts) -> bool {
                 });
                 *ready = true;
                 *dv_sig = 0;
+
+                return false;
             }
-            return false;
-        }
-        let st = unsafe { slot_dv_stamp(p_ptr, s_ptr) };
-        stamps.push(DvSigStampFfi {
-            part_gen: s.part_gen,
-            dv_gen: s.d.dv_gen,
-            lsn: st.lsn,
-            count: st.count,
-            pages: st.pages,
-            pad: 0,
-        });
-        all_settled &=
-            unsafe { sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), snap_xmin) }
+            let st = slot_dv_stamp(p_ptr, s_ptr);
+            stamps.push(DvSigStampFfi {
+                part_gen: s.part_gen,
+                dv_gen: s.d.dv_gen,
+                lsn: st.lsn,
+                count: st.count,
+                pages: st.pages,
+                pad: 0,
+            });
+            all_settled &= sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), snap_xmin)
                 && (st.max_xid == 0 || st.max_xid < snap_xmin);
-        if all_settled {
-            settled_after = max_fxid(settled_after, max_fxid(s.d.max_xid, st.max_xid));
+            if all_settled {
+                settled_after = max_fxid(settled_after, max_fxid(s.d.max_xid, st.max_xid));
+            }
         }
-    }
-    unsafe {
+
         *dv_sig = sift_rs_f2b_live_dv_sig(stamps.as_ptr(), stamps.len() as u32);
         *parts_field::<bool>(p_ptr, OFF_PARTS_LIVE_ALL_SETTLED) = all_settled;
         *parts_field::<u64>(p_ptr, OFF_PARTS_LIVE_SETTLED_AFTER) =
             if all_settled { settled_after } else { 0 };
         *ready = true;
+
+        true
     }
-    true
 }
 
 pub(super) unsafe fn live_key(

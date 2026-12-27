@@ -352,7 +352,7 @@ unsafe fn ensure_prior_source(
     }
 }
 
-unsafe fn lookup_stale_at(prior: &PackedPreaggSource, rec: &SiftDerivedRecord, g: u32) -> bool {
+fn lookup_stale_at(prior: &PackedPreaggSource, rec: &SiftDerivedRecord, g: u32) -> bool {
     let pslot = record_range_slot(record_payload_range(rec), g);
     if prior.lookup.is_null() || prior.lookup_current {
         return false;

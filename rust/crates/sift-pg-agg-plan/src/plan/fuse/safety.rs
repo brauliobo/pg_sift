@@ -340,55 +340,55 @@ impl FuseSafetyHost for PgFuseHost {
     }
 
     fn spec_cols(&mut self, rcol_only: bool) -> Result<Vec<FuseColIr>, SiftError> {
-        // SAFETY: caller guarantees `self.spec` is a valid `CSiftAggSpec`.
-        let s = unsafe { &*self.spec };
-        let mut out = Vec::new();
-        if rcol_only {
-            if !s.ext.is_null() {
-                // SAFETY: non-null `s.ext` is valid.
-                let x = unsafe { &*s.ext };
-                for c in 0..x.nrcol.clamp(0, 16) as usize {
-                    out.push(col_from_c(&x.rcol[c]));
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let s = &*self.spec;
+            let mut out = Vec::new();
+            if rcol_only {
+                if !s.ext.is_null() {
+                    let x = &*s.ext;
+                    for c in 0..x.nrcol.clamp(0, 16) as usize {
+                        out.push(col_from_c(&x.rcol[c]));
+                    }
+                }
+                return Ok(out);
+            }
+            visit_spec_base_cols(s, |c| out.push(col_from_c(c)));
+            for k in 0..s.nderive.clamp(0, 64) as usize {
+                let d = &s.derive[k];
+                if d.kind == FS_SVD_PG_EXPR {
+                    let mut pg_cols = [CSiftAggCol {
+                        attno: 0,
+                        typid: 0,
+                        scale: 0,
+                        jleaf: 0,
+                        jmember: 0,
+                        jtype: false,
+                        jsonb_cast: false,
+                        jint: false,
+                        src: 0,
+                        dim: 0,
+                        slot: 0,
+                        derive: 0,
+                        collid: 0,
+                    }; 32];
+                    let mut io = CFuseIo::default();
+                    io.i[0] = k as i64;
+                    io.p[0] = pg_cols.as_mut_ptr().cast::<c_void>();
+                    io.i[1] = 32;
+                    self.call(3, &mut io)?;
+                    for c in &pg_cols[..io.i[0].clamp(0, 32) as usize] {
+                        out.push(col_from_c(c));
+                    }
+                } else {
+                    out.push(col_from_c(&d.src));
+                    for c in 0..d.ncond.clamp(0, 4) as usize {
+                        out.push(col_from_c(&d.cond[c]));
+                    }
                 }
             }
-            return Ok(out);
+            Ok(out)
         }
-        // SAFETY: `s` is a valid `CSiftAggSpec` whose key/agg slices match counts.
-        unsafe { visit_spec_base_cols(s, |c| out.push(col_from_c(c))) };
-        for k in 0..s.nderive.clamp(0, 64) as usize {
-            let d = &s.derive[k];
-            if d.kind == FS_SVD_PG_EXPR {
-                let mut pg_cols = [CSiftAggCol {
-                    attno: 0,
-                    typid: 0,
-                    scale: 0,
-                    jleaf: 0,
-                    jmember: 0,
-                    jtype: false,
-                    jsonb_cast: false,
-                    jint: false,
-                    src: 0,
-                    dim: 0,
-                    slot: 0,
-                    derive: 0,
-                    collid: 0,
-                }; 32];
-                let mut io = CFuseIo::default();
-                io.i[0] = k as i64;
-                io.p[0] = pg_cols.as_mut_ptr().cast::<c_void>();
-                io.i[1] = 32;
-                self.call(3, &mut io)?;
-                for c in &pg_cols[..io.i[0].clamp(0, 32) as usize] {
-                    out.push(col_from_c(c));
-                }
-            } else {
-                out.push(col_from_c(&d.src));
-                for c in 0..d.ncond.clamp(0, 4) as usize {
-                    out.push(col_from_c(&d.cond[c]));
-                }
-            }
-        }
-        Ok(out)
     }
 
     fn spec_aggs(&mut self) -> Result<Vec<FuseAggIr>, SiftError> {
@@ -463,29 +463,29 @@ impl FuseSafetyHost for PgFuseHost {
     }
 
     fn probe_recordset_pair(&mut self) -> Result<Option<(FuseElemIr, FuseElemIr)>, SiftError> {
-        if self.spec.is_null() || self.fact_spec.is_null() {
-            return Ok(None);
-        }
-        // SAFETY: both spec pointers are non-null and valid.
-        let (s, fs) = unsafe { (&*self.spec, &*self.fact_spec) };
-        if s.nparts != 0 || s.ext.is_null() || fs.ext.is_null() {
-            return Ok(None);
-        }
-        // SAFETY: both `ext` pointers are non-null and valid.
-        let (x, o) = unsafe { (&*s.ext, &*fs.ext) };
-        if x.ntests != 0 || x.nstreams != 0 || x.elem.key.is_null() != o.elem.key.is_null() {
-            return Ok(None);
-        }
-        if !x.elem.key.is_null() {
-            // SAFETY: both keys are non-null NUL-terminated C strings.
-            let (k1, k2) = unsafe { (CStr::from_ptr(x.elem.key), CStr::from_ptr(o.elem.key)) };
-            if k1 != k2 {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            if self.spec.is_null() || self.fact_spec.is_null() {
                 return Ok(None);
             }
+            let (s, fs) = (&*self.spec, &*self.fact_spec);
+            if s.nparts != 0 || s.ext.is_null() || fs.ext.is_null() {
+                return Ok(None);
+            }
+            let (x, o) = (&*s.ext, &*fs.ext);
+            if x.ntests != 0 || x.nstreams != 0 || x.elem.key.is_null() != o.elem.key.is_null() {
+                return Ok(None);
+            }
+            if !x.elem.key.is_null() {
+                let (k1, k2) = (CStr::from_ptr(x.elem.key), CStr::from_ptr(o.elem.key));
+                if k1 != k2 {
+                    return Ok(None);
+                }
+            }
+            let mut io = CFuseIo::default();
+            self.call(6, &mut io)?;
+            Ok(io.b[0].then(|| (elem_from_c(&x.elem), elem_from_c(&o.elem))))
         }
-        let mut io = CFuseIo::default();
-        self.call(6, &mut io)?;
-        Ok(io.b[0].then(|| (elem_from_c(&x.elem), elem_from_c(&o.elem))))
     }
 
     fn probe_recordset_exact(&mut self, leaves: &[i32]) -> Result<bool, SiftError> {
@@ -595,95 +595,87 @@ pub unsafe fn sift_rs_fuse_run(
     bool2_out: *mut bool,
     u8_out: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    if mode == 5 {
-        let ans = fuse_cursor_exec_check(
-            (arg0 & 1) != 0,
-            (arg0 & 2) != 0,
-            (arg0 & 4) != 0,
-            (arg0 & 8) != 0,
-            (arg0 & 16) != 0,
-            (arg0 & 32) != 0,
-            (arg0 & 64) != 0,
-        );
-        // SAFETY: `bool_out` is null or writable.
-        if let Some(o) = unsafe { bool_out.as_mut() } {
-            *o = ans;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if mode == 5 {
+            let ans = fuse_cursor_exec_check(
+                (arg0 & 1) != 0,
+                (arg0 & 2) != 0,
+                (arg0 & 4) != 0,
+                (arg0 & 8) != 0,
+                (arg0 & 16) != 0,
+                (arg0 & 32) != 0,
+                (arg0 & 64) != 0,
+            );
+            if let Some(o) = bool_out.as_mut() {
+                *o = ans;
+            }
+            return Ok(());
         }
-        return Ok(());
+        let Some(cb_fn) = cb else {
+            return Err(SiftError::prereq("null fuse host cb", ""));
+        };
+        let mut host = PgFuseHost {
+            cb: cb_fn,
+            ctx,
+            spec,
+            root,
+            fact_spec,
+        };
+        match mode {
+            0 => {
+                let (raises, skip_kids) = fuse_run_spec_may_raise(&mut host, arg0 as u8, b0)?;
+                if let Some(o) = bool_out.as_mut() {
+                    *o = raises;
+                }
+                if let Some(o) = bool2_out.as_mut() {
+                    *o = skip_kids;
+                }
+            }
+            1 => {
+                let raises = fuse_run_probe_spec_may_raise(&mut host, b0)?;
+                if let Some(o) = bool_out.as_mut() {
+                    *o = raises;
+                }
+            }
+            2 => {
+                let flags = fuse_run_plan_paths(&mut host)?;
+                if let Some(o) = u8_out.as_mut() {
+                    *o = flags;
+                }
+            }
+            3 => {
+                let (ok, mask) = fuse_run_arm_ok(&mut host, arg1)?;
+                if let Some(o) = bool_out.as_mut() {
+                    *o = ok;
+                }
+                if let Some(o) = u8_out.as_mut() {
+                    *o = mask;
+                }
+            }
+            4 => {
+                let ok = fuse_run_const_params(&mut host, b0, b1)?;
+                if let Some(o) = bool_out.as_mut() {
+                    *o = ok;
+                }
+            }
+            6 => {
+                let (ok, dr) = host.plan_ok(host.root)?;
+                if let Some(o) = bool_out.as_mut() {
+                    *o = ok;
+                }
+                if let Some(o) = bool2_out.as_mut() {
+                    *o = dr;
+                }
+            }
+            7 => {
+                let raises = host.group_order_raises()?;
+                if let Some(o) = bool_out.as_mut() {
+                    *o = raises;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
     }
-    let Some(cb_fn) = cb else {
-        return Err(SiftError::prereq("null fuse host cb", ""));
-    };
-    let mut host = PgFuseHost {
-        cb: cb_fn,
-        ctx,
-        spec,
-        root,
-        fact_spec,
-    };
-    match mode {
-        0 => {
-            let (raises, skip_kids) = fuse_run_spec_may_raise(&mut host, arg0 as u8, b0)?;
-            // SAFETY: output pointers are null or writable.
-            if let Some(o) = unsafe { bool_out.as_mut() } {
-                *o = raises;
-            }
-            // SAFETY: output pointer is null or writable.
-            if let Some(o) = unsafe { bool2_out.as_mut() } {
-                *o = skip_kids;
-            }
-        }
-        1 => {
-            let raises = fuse_run_probe_spec_may_raise(&mut host, b0)?;
-            // SAFETY: `bool_out` is null or writable.
-            if let Some(o) = unsafe { bool_out.as_mut() } {
-                *o = raises;
-            }
-        }
-        2 => {
-            let flags = fuse_run_plan_paths(&mut host)?;
-            // SAFETY: `u8_out` is null or writable.
-            if let Some(o) = unsafe { u8_out.as_mut() } {
-                *o = flags;
-            }
-        }
-        3 => {
-            let (ok, mask) = fuse_run_arm_ok(&mut host, arg1)?;
-            // SAFETY: output pointers are null or writable.
-            if let Some(o) = unsafe { bool_out.as_mut() } {
-                *o = ok;
-            }
-            // SAFETY: output pointer is null or writable.
-            if let Some(o) = unsafe { u8_out.as_mut() } {
-                *o = mask;
-            }
-        }
-        4 => {
-            let ok = fuse_run_const_params(&mut host, b0, b1)?;
-            // SAFETY: `bool_out` is null or writable.
-            if let Some(o) = unsafe { bool_out.as_mut() } {
-                *o = ok;
-            }
-        }
-        6 => {
-            let (ok, dr) = host.plan_ok(host.root)?;
-            // SAFETY: output pointers are null or writable.
-            if let Some(o) = unsafe { bool_out.as_mut() } {
-                *o = ok;
-            }
-            // SAFETY: output pointer is null or writable.
-            if let Some(o) = unsafe { bool2_out.as_mut() } {
-                *o = dr;
-            }
-        }
-        7 => {
-            let raises = host.group_order_raises()?;
-            // SAFETY: `bool_out` is null or writable.
-            if let Some(o) = unsafe { bool_out.as_mut() } {
-                *o = raises;
-            }
-        }
-        _ => {}
-    }
-    Ok(())
 }

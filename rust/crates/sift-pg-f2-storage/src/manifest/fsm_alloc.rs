@@ -578,41 +578,40 @@ pub unsafe fn sift_rs_fsm_slab_pick(
     out_slab_idx: &mut i32,
     out_new_hint: &mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides readable `BLCKSZ` root page and writable outputs.
-    let (rbuf, f_dst, o_dst, i_dst, h_dst) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (rbuf, f_dst, o_dst, i_dst, h_dst) = (
             super::page_ref(root_page, "sift_rs_fsm_slab_pick")?,
             req_mut(out_found, "sift_rs_fsm_slab_pick")?,
             req_mut(out_owner_blk, "sift_rs_fsm_slab_pick")?,
             req_mut(out_slab_idx, "sift_rs_fsm_slab_pick")?,
             req_mut(out_new_hint, "sift_rs_fsm_slab_pick")?,
-        )
-    };
-    let Some(cb) = read_chain_cb else {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_fsm_slab_pick: null read_chain_cb".to_owned(),
-        });
-    };
-    match pick_free_slab_owner(rbuf, prefer_partial, skip_hint, |blk| {
-        let mut buf = [0u8; sift_f2_wire::page::BLCKSZ];
-        // SAFETY: `cb` and `read_ctx` come from the C caller; `buf` is writable `BLCKSZ`.
-        unsafe { sift_pg_base::host_result!(cb(read_ctx, blk, buf.as_mut_ptr())) }?;
-        Ok(buf)
-    })? {
-        Some((owner, idx, hint)) => {
-            *f_dst = true;
-            *o_dst = owner;
-            *i_dst = idx as i32;
-            *h_dst = hint;
+        );
+        let Some(cb) = read_chain_cb else {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_rs_fsm_slab_pick: null read_chain_cb".to_owned(),
+            });
+        };
+        match pick_free_slab_owner(rbuf, prefer_partial, skip_hint, |blk| {
+            let mut buf = [0u8; sift_f2_wire::page::BLCKSZ];
+            sift_pg_base::host_result!(cb(read_ctx, blk, buf.as_mut_ptr()))?;
+            Ok(buf)
+        })? {
+            Some((owner, idx, hint)) => {
+                *f_dst = true;
+                *o_dst = owner;
+                *i_dst = idx as i32;
+                *h_dst = hint;
+            }
+            None => {
+                *f_dst = false;
+                *o_dst = 0;
+                *i_dst = -1;
+                *h_dst = 0;
+            }
         }
-        None => {
-            *f_dst = false;
-            *o_dst = 0;
-            *i_dst = -1;
-            *h_dst = 0;
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Live `check_owner` in `src/core/f2/fsm/release.c` over `CAbiHost`.

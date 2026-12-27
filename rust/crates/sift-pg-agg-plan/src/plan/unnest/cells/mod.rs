@@ -82,31 +82,31 @@ pub unsafe fn derive_dims(
     k: usize,
     dims: &mut u64,
 ) -> Result<bool, SiftError> {
-    let d = &spec.derive[k];
-    if d.kind != SVD_PG_EXPR {
-        for c in 0..d.ncond as usize {
-            // SAFETY: valid `spec`.
-            if !unsafe { col_dims(spec, &d.cond[c], dims)? } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let d = &spec.derive[k];
+        if d.kind != SVD_PG_EXPR {
+            for c in 0..d.ncond as usize {
+                if !col_dims(spec, &d.cond[c], dims)? {
+                    return Ok(false);
+                }
+            }
+            return col_dims(spec, &d.src, dims);
+        }
+        let mut it = CSiftAggPgItem {
+            expr: ptr::null_mut(),
+            restype: 0,
+            nin: 0,
+            col: [CSiftAggCol::zeroed(); SIFT_AGG_MAX_COLS],
+        };
+        pgexpr_item(spec, d, &mut it)?;
+        for c in 0..it.nin as usize {
+            if !col_dims(spec, &it.col[c], dims)? {
                 return Ok(false);
             }
         }
-        // SAFETY: valid `spec`.
-        return unsafe { col_dims(spec, &d.src, dims) };
+        Ok(true)
     }
-    let mut it = CSiftAggPgItem {
-        expr: ptr::null_mut(),
-        restype: 0,
-        nin: 0,
-        col: [CSiftAggCol::zeroed(); SIFT_AGG_MAX_COLS],
-    };
-    pgexpr_item(spec, d, &mut it)?;
-    for c in 0..it.nin as usize {
-        // SAFETY: valid `spec`.
-        if !unsafe { col_dims(spec, &it.col[c], dims)? } {
-            return Ok(false);
-        }
-    }
-    Ok(true)
 }
 
 pub unsafe fn dist_notnull_elem_inner(
@@ -407,23 +407,23 @@ unsafe fn derive_pgexpr_inputs_ok(
     k: c_int,
     mut check: impl FnMut(&CSiftAggCol) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `spec_ptr` is valid per caller contract.
-    let Some(it) = (unsafe { load_derive_pgexpr(spec_ptr, k, false)? }) else {
-        return Ok(false);
-    };
-    // SAFETY: `spec_ptr` is valid per caller contract.
-    if it.nin == 0
-        || (unsafe { !month_invariant_derive_inner(spec_ptr, k)? }
-            && !cells_pgexpr_ok_inner(it.expr)?)
-    {
-        return Ok(false);
-    }
-    for c in 0..it.nin as usize {
-        if !check(&it.col[c])? {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(it) = load_derive_pgexpr(spec_ptr, k, false)? else {
+            return Ok(false);
+        };
+        if it.nin == 0
+            || (!month_invariant_derive_inner(spec_ptr, k)? && !cells_pgexpr_ok_inner(it.expr)?)
+        {
             return Ok(false);
         }
+        for c in 0..it.nin as usize {
+            if !check(&it.col[c])? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
-    Ok(true)
 }
 
 pub unsafe fn cells_derive_inputs_ok_inner(

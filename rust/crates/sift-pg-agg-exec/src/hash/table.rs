@@ -149,7 +149,7 @@ fn ht_new_gen(ht: &mut CSiftSaltedHT) {
 }
 
 #[inline]
-unsafe fn ctrl_set(ht: &mut CSiftSaltedHT, i: u32, salt: u8) {
+fn ctrl_set(ht: &mut CSiftSaltedHT, i: u32, salt: u8) {
     // SAFETY: `i < ht.capacity` and `ht.ctrl` has `capacity + 16` bytes.
     unsafe {
         *ht.ctrl.add(i as usize) = salt;
@@ -159,7 +159,7 @@ unsafe fn ctrl_set(ht: &mut CSiftSaltedHT, i: u32, salt: u8) {
     }
 }
 
-unsafe fn ht_arena_clear(ht: &mut CSiftSaltedHT) {
+fn ht_arena_clear(ht: &mut CSiftSaltedHT) {
     let mut chunk = ht.arena.cast::<HtChunkHdr>();
     // SAFETY: walks and frees linked chunks allocated in `ht.cxt`.
     unsafe {
@@ -174,7 +174,7 @@ unsafe fn ht_arena_clear(ht: &mut CSiftSaltedHT) {
     ht.arena_used = 0;
 }
 
-unsafe fn ht_free_sets(ht: &mut CSiftSaltedHT) {
+fn ht_free_sets(ht: &mut CSiftSaltedHT) {
     if ht.ext_dist_off == SIFT_HT_NO_EXT || ht.ext_slab.is_null() {
         return;
     }
@@ -192,7 +192,7 @@ unsafe fn ht_free_sets(ht: &mut CSiftSaltedHT) {
     }
 }
 
-unsafe fn ht_alloc(ht: &mut CSiftSaltedHT, capacity: u32) -> Result<(), SiftError> {
+fn ht_alloc(ht: &mut CSiftSaltedHT, capacity: u32) -> Result<(), SiftError> {
     let slots_bytes = (capacity as usize) * size_of::<CSiftAggSlot64>();
     let ctrl_bytes = (capacity as usize) + SIFT_HT_GROUP_WIDTH;
     // SAFETY: allocates 64B-aligned slots and zeroed ctrl in `ht.cxt`.
@@ -216,7 +216,7 @@ unsafe fn ht_alloc(ht: &mut CSiftSaltedHT, capacity: u32) -> Result<(), SiftErro
 }
 
 #[inline]
-unsafe fn ht_find_empty(ht: &CSiftSaltedHT, hash: u64) -> u32 {
+fn ht_find_empty(ht: &CSiftSaltedHT, hash: u64) -> u32 {
     let (mut pos, mut step) = ((hash as u32) & ht.mask, SIFT_HT_GROUP_WIDTH as u32);
     loop {
         // SAFETY: `pos < ht.capacity` and `ht.ctrl` has 16 mirror bytes at the end.
@@ -257,7 +257,7 @@ fn ht_capacity_for(mut cap: u32, n: u64) -> Result<u32, SiftError> {
     Ok(cap)
 }
 
-unsafe fn ht_grow(ht: &mut CSiftSaltedHT, capacity: u32) -> Result<(), SiftError> {
+fn ht_grow(ht: &mut CSiftSaltedHT, capacity: u32) -> Result<(), SiftError> {
     let (old_ctrl, old_slots, old_cap) = (ht.ctrl, ht.slots, ht.capacity);
     // SAFETY: allocates new arrays, rehashes occupied slots, and frees old arrays.
     unsafe {
@@ -278,7 +278,7 @@ unsafe fn ht_grow(ht: &mut CSiftSaltedHT, capacity: u32) -> Result<(), SiftError
     Ok(())
 }
 
-unsafe fn ext_resize(ht: &mut CSiftSaltedHT, cap: u32) -> Result<(), SiftError> {
+fn ext_resize(ht: &mut CSiftSaltedHT, cap: u32) -> Result<(), SiftError> {
     let bytes = (cap as usize) * (ht.ext_stride as usize);
     // SAFETY: allocates 64B-aligned zeroed slab, copies existing entries, frees old slab.
     unsafe {
@@ -297,7 +297,7 @@ unsafe fn ext_resize(ht: &mut CSiftSaltedHT, cap: u32) -> Result<(), SiftError> 
     Ok(())
 }
 
-unsafe fn ht_ext_new(ht: &mut CSiftSaltedHT) -> Result<u32, SiftError> {
+fn ht_ext_new(ht: &mut CSiftSaltedHT) -> Result<u32, SiftError> {
     if ht.ext_used == ht.ext_cap {
         if ht.ext_cap > u32::MAX / 2 {
             return Err(ht_err_limit());
@@ -307,8 +307,7 @@ unsafe fn ht_ext_new(ht: &mut CSiftSaltedHT) -> Result<u32, SiftError> {
         } else {
             SIFT_HT_MIN_SLOTS
         };
-        // SAFETY: resizes extended state slab.
-        unsafe { ext_resize(ht, next) }?;
+        ext_resize(ht, next)?;
     }
     let idx = ht.ext_used;
     // SAFETY: zeroes the new state block.
@@ -434,7 +433,7 @@ unsafe fn key_eq(a: *const u8, b: *const u8, len: usize) -> bool {
 
 #[cold]
 #[inline(never)]
-unsafe fn ht_insert_miss(
+fn ht_insert_miss(
     ht: &mut CSiftSaltedHT,
     at: u32,
     hash: u64,
@@ -639,7 +638,7 @@ pub unsafe extern "C" fn sift_ht_clear(ht: *mut CSiftSaltedHT) {
     }
 }
 
-pub(crate) unsafe fn shrink_to(t: &mut CSiftSaltedHT, min_slots: u32) -> Result<(), SiftError> {
+pub(crate) fn shrink_to(t: &mut CSiftSaltedHT, min_slots: u32) -> Result<(), SiftError> {
     let cap = ht_clamp_cap(min_slots);
     // SAFETY: `ht` is valid; frees ext slab, arena, and shrinks ctrl/slots if oversized.
     unsafe {
@@ -657,19 +656,19 @@ pub(crate) unsafe fn shrink_to(t: &mut CSiftSaltedHT, min_slots: u32) -> Result<
     }
 }
 
-pub(crate) unsafe fn reserve(t: &mut CSiftSaltedHT, n: u32) -> Result<(), SiftError> {
+pub(crate) fn reserve(t: &mut CSiftSaltedHT, n: u32) -> Result<(), SiftError> {
     let cap = ht_capacity_for(t.capacity, u64::from(t.count) + u64::from(n))?;
     if cap != t.capacity {
-        unsafe { ht_grow(t, cap)? };
+        ht_grow(t, cap)?;
     }
     Ok(())
 }
 
-pub(crate) unsafe fn reserve_batch(t: &mut CSiftSaltedHT, mut n: u32) -> Result<(), SiftError> {
+pub(crate) fn reserve_batch(t: &mut CSiftSaltedHT, mut n: u32) -> Result<(), SiftError> {
     if t.lock_at != 0 {
         n = n.min(t.lock_at.saturating_sub(t.count));
     }
-    unsafe { reserve(t, n) }
+    reserve(t, n)
 }
 
 /// Probe the first SSE2 group before entering the cold insertion path.
@@ -773,11 +772,7 @@ pub(crate) unsafe fn upsert_str(
 }
 
 #[inline(always)]
-unsafe fn probe_inline_slot(
-    t: &CSiftSaltedHT,
-    hash: u64,
-    key_v: [u64; 2],
-) -> (*mut CSiftAggSlot64, u32) {
+fn probe_inline_slot(t: &CSiftSaltedHT, hash: u64, key_v: [u64; 2]) -> (*mut CSiftAggSlot64, u32) {
     let (salt, mask, ctrl, slots) = (hash_salt(hash), t.mask, t.ctrl, t.slots);
     let (mut pos, mut step) = ((hash as u32) & mask, SIFT_HT_GROUP_WIDTH as u32);
     // SAFETY: `pos < t.capacity`, 16 mirror bytes present; matched slots are occupied.
@@ -816,7 +811,7 @@ pub unsafe extern "C" fn sift_ht_find(
 
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
-pub(crate) unsafe fn prefetch_probe(t: &CSiftSaltedHT, hash: u64) {
+pub(crate) fn prefetch_probe(t: &CSiftSaltedHT, hash: u64) {
     use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
     let pos = ((hash as u32) & t.mask) as usize;
     // SAFETY: the table mask bounds both arrays.

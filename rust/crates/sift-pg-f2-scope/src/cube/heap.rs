@@ -268,37 +268,34 @@ pub unsafe fn sift_topk_offer_excl(
     row_ord: u32,
     excl: bool,
 ) {
-    // SAFETY: `h` is valid.
-    let hr = unsafe { &mut *h };
-    if hr.invalid {
-        return;
-    }
-    let cand = TopKNewest {
-        time,
-        gidx,
-        row_ord,
-    };
-    let depth = topk_depth(hr.depth);
-    // SAFETY: borrows optional part-order slices for duration of this call.
-    let ord = unsafe { order_view(hr.order) };
-    if hr.n < depth {
-        let idx = hr.n as usize;
-        hr.n += 1;
-        if idx as u32 == hr.cap {
-            hr.cap = (hr.cap * 4).max(4).min(depth);
-            let bytes = (hr.cap as usize) * size_of::<SiftScopeNewestC>();
-            // SAFETY: allocates or grows `hr.e` in `CurrentMemoryContext`.
-            hr.e = unsafe { repalloc_or_alloc(hr.e.cast::<c_void>(), bytes) }
-                .cast::<SiftScopeNewestC>();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let hr = &mut *h;
+        if hr.invalid {
+            return;
         }
-        // SAFETY: `hr.e` has at least `hr.n` writable elements.
-        let entries = unsafe { slice::from_raw_parts_mut(hr.e, hr.n as usize) };
-        topk_insert_sift_up(entries, &mut hr.excl_bits, ord, idx, cand, excl);
-    } else {
-        hr.dropped = true;
-        // SAFETY: `hr.e` has `hr.n` initialized elements.
-        let entries = unsafe { slice::from_raw_parts_mut(hr.e, hr.n as usize) };
-        topk_offer_full(entries, hr.n as usize, &mut hr.excl_bits, ord, cand, excl);
+        let cand = TopKNewest {
+            time,
+            gidx,
+            row_ord,
+        };
+        let depth = topk_depth(hr.depth);
+        let ord = order_view(hr.order);
+        if hr.n < depth {
+            let idx = hr.n as usize;
+            hr.n += 1;
+            if idx as u32 == hr.cap {
+                hr.cap = (hr.cap * 4).max(4).min(depth);
+                let bytes = (hr.cap as usize) * size_of::<SiftScopeNewestC>();
+                hr.e = repalloc_or_alloc(hr.e.cast::<c_void>(), bytes).cast::<SiftScopeNewestC>();
+            }
+            let entries = slice::from_raw_parts_mut(hr.e, hr.n as usize);
+            topk_insert_sift_up(entries, &mut hr.excl_bits, ord, idx, cand, excl);
+        } else {
+            hr.dropped = true;
+            let entries = slice::from_raw_parts_mut(hr.e, hr.n as usize);
+            topk_offer_full(entries, hr.n as usize, &mut hr.excl_bits, ord, cand, excl);
+        }
     }
 }
 
@@ -366,9 +363,7 @@ pub unsafe fn sift_rs_f2a_topk_write(
             sift_host_stringinfo_append(out, encoded.as_ptr(), encoded.len(), err)
         });
     }
-    if !n_out.is_null() {
-        // SAFETY: `n_out` is valid and writable.
-        unsafe { *n_out = total_n };
-    }
+    // SAFETY: caller guarantees `n_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(n_out, total_n) };
     SiftStatus::Ok
 }

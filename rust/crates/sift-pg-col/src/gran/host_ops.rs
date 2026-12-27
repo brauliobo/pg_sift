@@ -91,64 +91,61 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
     mode: c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if n <= 0 {
-        return SiftStatus::Ok;
-    }
-    if mode != SIFT_IOS_FULL_SEQ
-        || (part_flags(part.cast()) & SIFT_PART_FLAG_INLINE_STREAM) != 0
-        || !part_remote(part.cast()).is_null()
-        || n == 1
-    {
-        return unsafe {
-            sift_r3_part_read_ranges(rel, part.cast(), ranges, n, dst_base, mode, eb)
-        };
-    }
-    let mut sorted = unsafe { core::slice::from_raw_parts(ranges, n as usize) }.to_vec();
-    sorted.sort_unstable_by_key(|r| r.off);
-    let page_pay = SIFT_PAGE_PAYLOAD as u64;
-    let mut cap = 0u64;
-    for r in &sorted {
-        if r.len > 0 {
-            cap = cap
-                .saturating_add((r.off + u64::from(r.len) - 1) / page_pay - r.off / page_pay + 1);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n <= 0 {
+            return SiftStatus::Ok;
         }
-    }
-    if cap == 0 {
-        return SiftStatus::Ok;
-    }
-    let cap_n = cap as usize;
-    let mut reqs = vec![
-        CBlockReq {
-            blkno: 0,
-            logical_page: 0,
-            slice_first: 0,
-            slice_count: 0,
-        };
-        cap_n
-    ];
-    let mut slices = vec![
-        CCopySlice {
-            dst_off: 0,
-            page_off: 0,
-            len: 0,
-        };
-        cap_n
-    ];
-    let nreqs = unsafe {
-        sift_part_slice_ranges(
+        if mode != SIFT_IOS_FULL_SEQ
+            || (part_flags(part.cast()) & SIFT_PART_FLAG_INLINE_STREAM) != 0
+            || !part_remote(part.cast()).is_null()
+            || n == 1
+        {
+            return sift_r3_part_read_ranges(rel, part.cast(), ranges, n, dst_base, mode, eb);
+        }
+        let mut sorted = core::slice::from_raw_parts(ranges, n as usize).to_vec();
+        sorted.sort_unstable_by_key(|r| r.off);
+        let page_pay = SIFT_PAGE_PAYLOAD as u64;
+        let mut cap = 0u64;
+        for r in &sorted {
+            if r.len > 0 {
+                cap = cap.saturating_add(
+                    (r.off + u64::from(r.len) - 1) / page_pay - r.off / page_pay + 1,
+                );
+            }
+        }
+        if cap == 0 {
+            return SiftStatus::Ok;
+        }
+        let cap_n = cap as usize;
+        let mut reqs = vec![
+            CBlockReq {
+                blkno: 0,
+                logical_page: 0,
+                slice_first: 0,
+                slice_count: 0,
+            };
+            cap_n
+        ];
+        let mut slices = vec![
+            CCopySlice {
+                dst_off: 0,
+                page_off: 0,
+                len: 0,
+            };
+            cap_n
+        ];
+        let nreqs = sift_part_slice_ranges(
             part.cast(),
             sorted.as_ptr(),
             n,
             reqs.as_mut_ptr(),
             slices.as_mut_ptr(),
-        )
-    };
-    if nreqs <= 1 {
-        return unsafe {
-            sift_r3_part_read_ranges(rel, part.cast(), ranges, n, dst_base, mode, eb)
-        };
-    }
-    unsafe {
+        );
+        if nreqs <= 1 {
+            return sift_r3_part_read_ranges(rel, part.cast(), ranges, n, dst_base, mode, eb);
+        }
+
         granules::sift_cm_gp_visit_read_ranges(
             rel.cast(),
             part.cast_mut(),

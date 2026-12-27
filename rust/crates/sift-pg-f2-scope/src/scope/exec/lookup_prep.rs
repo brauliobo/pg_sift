@@ -286,94 +286,90 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: frees any prior lookup state cleanly.
-    unsafe { sift_f2_scope_lookup_free(out) };
-    let mut info = ScopeSpecInfo::default();
-    // SAFETY: `sp` is valid.
-    unsafe { read_spec_info(sp, ptr::null(), &mut info) };
-    let mut budget = 0usize;
-    let mut pg_ctx = ptr::null_mut();
-    // SAFETY: creates PG lookup MemoryContext under `SIFT_HOST_TRY`.
-    crate::try_status!(unsafe { pg_lookup_ctx_new(css, sp.cast(), &mut budget, &mut pg_ctx, err) });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2_scope_lookup_free(out);
+        let mut info = ScopeSpecInfo::default();
+        read_spec_info(sp, ptr::null(), &mut info);
+        let mut budget = 0usize;
+        let mut pg_ctx = ptr::null_mut();
+        crate::try_status!(pg_lookup_ctx_new(
+            css,
+            sp.cast(),
+            &mut budget,
+            &mut pg_ctx,
+            err
+        ));
 
-    let nlookups = info.nlookups.max(0) as usize;
-    let nlg = info.nlookup_groups.max(0) as usize;
-    let nmap = info.nmap_active.max(0) as usize;
-    let mut used_bytes = size_of::<LookupState>() + nlookups * size_of::<LookupTable>() + nlg * 32;
-    let mut map_key_datums = vec![0usize; if info.map_each { nmap } else { 0 }];
-    if info.map_each && nmap > 0 {
-        used_bytes += nmap * size_of::<Datum>();
-        // SAFETY: populates `map_key_datums` under `SIFT_HOST_TRY`.
-        let st = unsafe {
-            pg_lookup_map_keys_init(pg_ctx.cast(), sp.cast(), map_key_datums.as_mut_ptr(), err)
-        };
-        if st != SiftStatus::Ok {
-            // SAFETY: cleanup PG context.
-            unsafe { pg_lookup_ctx_free(pg_ctx.cast()) };
-            return st;
-        }
-    }
-
-    let mut tables = Vec::with_capacity(nlookups);
-    let mut failed = false;
-    for k in 0..nlookups {
-        let mut spec = LookupJoinSpec::default();
-        // SAFETY: `k < nlookups`.
-        unsafe { super::run::abi::read_lookup_join_spec(sp.cast(), k as i32, &mut spec) };
-        let nk = spec.nkeys.max(0) as usize;
-        let no = spec.nout.max(0) as usize;
-        let cap = 16usize;
-        let init_bytes = lookup_table_array_bytes(cap as u32, nk, no);
-        if used_bytes + init_bytes > budget {
-            failed = true;
-            break;
-        }
-        used_bytes += init_bytes;
-        let mut tbl_ok = false;
-        // SAFETY: validates child tupledesc & type cache under `SIFT_HOST_TRY`.
-        let st =
-            unsafe { pg_lookup_begin_table(pg_ctx, css, sp.cast(), k as i32, &mut tbl_ok, err) };
-        if st != SiftStatus::Ok {
-            // SAFETY: cleanup PG context.
-            unsafe { pg_lookup_ctx_free(pg_ctx.cast()) };
-            return st;
-        }
-        if !tbl_ok {
-            failed = true;
-            break;
-        }
-        let mut tbl = LookupTable {
-            nkeys: nk,
-            nout: no,
-            key_kind: spec.key_kind,
-            key_coll: spec.key_coll,
-            cap,
-            nrows: 0,
-            used: vec![0u8; cap],
-            ikeys: vec![0i64; cap * nk],
-            tkeys: vec![0usize; cap * nk],
-            vals: vec![0usize; cap * no],
-            nulls: vec![false; cap * no],
-        };
-        let mut ik = [0i64; SCOPE_LOOKUP_MAX_KEYS];
-        let mut tk = [0usize; SCOPE_LOOKUP_MAX_KEYS];
-        let mut ov = vec![0usize; no];
-        let mut on = vec![false; no];
-        let mk_ptr = if map_key_datums.is_empty() {
-            ptr::null()
-        } else {
-            map_key_datums.as_ptr()
-        };
-        loop {
-            if let Err(st) = check_interrupts(err) {
-                // SAFETY: cleanup PG context.
-                unsafe { pg_lookup_ctx_free(pg_ctx.cast()) };
+        let nlookups = info.nlookups.max(0) as usize;
+        let nlg = info.nlookup_groups.max(0) as usize;
+        let nmap = info.nmap_active.max(0) as usize;
+        let mut used_bytes =
+            size_of::<LookupState>() + nlookups * size_of::<LookupTable>() + nlg * 32;
+        let mut map_key_datums = vec![0usize; if info.map_each { nmap } else { 0 }];
+        if info.map_each && nmap > 0 {
+            used_bytes += nmap * size_of::<Datum>();
+            let st =
+                pg_lookup_map_keys_init(pg_ctx.cast(), sp.cast(), map_key_datums.as_mut_ptr(), err);
+            if st != SiftStatus::Ok {
+                pg_lookup_ctx_free(pg_ctx.cast());
                 return st;
             }
-            let mut row_st = 0i32;
-            // SAFETY: reads next lookup child tuple under `SIFT_HOST_TRY`.
-            let st = unsafe {
-                pg_lookup_next_row(
+        }
+
+        let mut tables = Vec::with_capacity(nlookups);
+        let mut failed = false;
+        for k in 0..nlookups {
+            let mut spec = LookupJoinSpec::default();
+            super::run::abi::read_lookup_join_spec(sp.cast(), k as i32, &mut spec);
+            let nk = spec.nkeys.max(0) as usize;
+            let no = spec.nout.max(0) as usize;
+            let cap = 16usize;
+            let init_bytes = lookup_table_array_bytes(cap as u32, nk, no);
+            if used_bytes + init_bytes > budget {
+                failed = true;
+                break;
+            }
+            used_bytes += init_bytes;
+            let mut tbl_ok = false;
+            let st = pg_lookup_begin_table(pg_ctx, css, sp.cast(), k as i32, &mut tbl_ok, err);
+            if st != SiftStatus::Ok {
+                pg_lookup_ctx_free(pg_ctx.cast());
+                return st;
+            }
+            if !tbl_ok {
+                failed = true;
+                break;
+            }
+            let mut tbl = LookupTable {
+                nkeys: nk,
+                nout: no,
+                key_kind: spec.key_kind,
+                key_coll: spec.key_coll,
+                cap,
+                nrows: 0,
+                used: vec![0u8; cap],
+                ikeys: vec![0i64; cap * nk],
+                tkeys: vec![0usize; cap * nk],
+                vals: vec![0usize; cap * no],
+                nulls: vec![false; cap * no],
+            };
+            let mut ik = [0i64; SCOPE_LOOKUP_MAX_KEYS];
+            let mut tk = [0usize; SCOPE_LOOKUP_MAX_KEYS];
+            let mut ov = vec![0usize; no];
+            let mut on = vec![false; no];
+            let mk_ptr = if map_key_datums.is_empty() {
+                ptr::null()
+            } else {
+                map_key_datums.as_ptr()
+            };
+            loop {
+                if let Err(st) = check_interrupts(err) {
+                    pg_lookup_ctx_free(pg_ctx.cast());
+                    return st;
+                }
+                let mut row_st = 0i32;
+                let st = pg_lookup_next_row(
                     pg_ctx.cast(),
                     sp.cast(),
                     k as i32,
@@ -387,77 +383,69 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                     budget,
                     &mut row_st,
                     err,
-                )
-            };
-            if st != SiftStatus::Ok {
-                // SAFETY: cleanup PG context.
-                unsafe { pg_lookup_ctx_free(pg_ctx.cast()) };
-                return st;
-            }
-            match row_st {
-                0 => break,
-                2 => continue,
-                1 => {
-                    if tbl.nrows >= SIFT_SCOPE_LOOKUP_MAX_ROWS {
-                        failed = true;
-                        break;
-                    }
-                    match table_insert(
-                        pg_ctx,
-                        &mut tbl,
-                        &mut used_bytes,
-                        budget,
-                        &ik,
-                        &tk,
-                        &ov,
-                        &on,
-                        err,
-                    ) {
-                        Ok(true) => {}
-                        Ok(false) => {
+                );
+                if st != SiftStatus::Ok {
+                    pg_lookup_ctx_free(pg_ctx.cast());
+                    return st;
+                }
+                match row_st {
+                    0 => break,
+                    2 => continue,
+                    1 => {
+                        if tbl.nrows >= SIFT_SCOPE_LOOKUP_MAX_ROWS {
                             failed = true;
                             break;
                         }
-                        Err(st) => {
-                            // SAFETY: cleanup PG context.
-                            unsafe { pg_lookup_ctx_free(pg_ctx.cast()) };
-                            return st;
+                        match table_insert(
+                            pg_ctx,
+                            &mut tbl,
+                            &mut used_bytes,
+                            budget,
+                            &ik,
+                            &tk,
+                            &ov,
+                            &on,
+                            err,
+                        ) {
+                            Ok(true) => {}
+                            Ok(false) => {
+                                failed = true;
+                                break;
+                            }
+                            Err(st) => {
+                                pg_lookup_ctx_free(pg_ctx.cast());
+                                return st;
+                            }
                         }
                     }
-                }
-                _ => {
-                    failed = true;
-                    break;
+                    _ => {
+                        failed = true;
+                        break;
+                    }
                 }
             }
+            if failed {
+                break;
+            }
+            tables.push(tbl);
         }
         if failed {
-            break;
-        }
-        tables.push(tbl);
-    }
-    if failed {
-        // SAFETY: cleanup PG context.
-        unsafe {
             pg_lookup_ctx_free(pg_ctx.cast());
             *ok_out = false;
-        }
-        return SiftStatus::Ok;
-    }
 
-    let mut group_specs = Vec::with_capacity(nlg);
-    for s in 0..nlg {
-        let mut gs = LookupGroupSpec::default();
-        // SAFETY: `s < nlg`.
-        unsafe { super::run::abi::read_lookup_group_spec(sp.cast(), s as i32, &mut gs) };
-        group_specs.push(gs);
-    }
-    let mut group_null_val = vec![0usize; nlg];
-    let mut group_null_isnull = vec![false; nlg];
-    let mut grp_ok = false;
-    // SAFETY: initializes lookup group hash/eq cache and non-map null expressions under `SIFT_HOST_TRY`.
-    let st = unsafe {
-        pg_lookup_init_groups(
+            return SiftStatus::Ok;
+        }
+
+        let mut group_specs = Vec::with_capacity(nlg);
+        for s in 0..nlg {
+            let mut gs = LookupGroupSpec::default();
+            super::run::abi::read_lookup_group_spec(sp.cast(), s as i32, &mut gs);
+            group_specs.push(gs);
+        }
+        let mut group_null_val = vec![0usize; nlg];
+        let mut group_null_isnull = vec![false; nlg];
+        let mut grp_ok = false;
+        let st = pg_lookup_init_groups(
             pg_ctx.cast(),
             css,
             sp.cast(),
@@ -465,37 +453,30 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
             crate::nullable_mut(&mut group_null_isnull),
             &mut grp_ok,
             err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        // SAFETY: cleanup PG context.
-        unsafe { pg_lookup_ctx_free(pg_ctx.cast()) };
-        return st;
-    }
-    if !grp_ok {
-        // SAFETY: cleanup PG context.
-        unsafe {
+        );
+        if st != SiftStatus::Ok {
+            pg_lookup_ctx_free(pg_ctx.cast());
+            return st;
+        }
+        if !grp_ok {
             pg_lookup_ctx_free(pg_ctx.cast());
             *ok_out = false;
-        }
-        return SiftStatus::Ok;
-    }
 
-    let mut map_null_vals = vec![Vec::new(); nlg];
-    let mut map_null_nulls = vec![Vec::new(); nlg];
-    for (s, gs) in group_specs.iter().enumerate() {
-        let mut lspec = LookupJoinSpec::default();
-        // SAFETY: `gs.lookup < nlookups`.
-        unsafe { super::run::abi::read_lookup_join_spec(sp.cast(), gs.lookup, &mut lspec) };
-        if !lspec.left || !gs.has_map_key || nmap == 0 {
-            continue;
+            return SiftStatus::Ok;
         }
-        let mut mv = vec![0usize; nmap];
-        let mut mn = vec![false; nmap];
-        for ms in 0..nmap {
-            // SAFETY: evaluates per-map-slot null expression under `SIFT_HOST_TRY`.
-            let st = unsafe {
-                pg_lookup_eval_map_null(
+
+        let mut map_null_vals = vec![Vec::new(); nlg];
+        let mut map_null_nulls = vec![Vec::new(); nlg];
+        for (s, gs) in group_specs.iter().enumerate() {
+            let mut lspec = LookupJoinSpec::default();
+            super::run::abi::read_lookup_join_spec(sp.cast(), gs.lookup, &mut lspec);
+            if !lspec.left || !gs.has_map_key || nmap == 0 {
+                continue;
+            }
+            let mut mv = vec![0usize; nmap];
+            let mut mn = vec![false; nmap];
+            for ms in 0..nmap {
+                let st = pg_lookup_eval_map_null(
                     pg_ctx.cast(),
                     css,
                     sp,
@@ -504,29 +485,28 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                     &mut mv[ms],
                     &mut mn[ms],
                     err,
-                )
-            };
-            if st != SiftStatus::Ok {
-                // SAFETY: cleanup PG context.
-                unsafe { pg_lookup_ctx_free(pg_ctx.cast()) };
-                return st;
+                );
+                if st != SiftStatus::Ok {
+                    pg_lookup_ctx_free(pg_ctx.cast());
+                    return st;
+                }
             }
+            map_null_vals[s] = mv;
+            map_null_nulls[s] = mn;
         }
-        map_null_vals[s] = mv;
-        map_null_nulls[s] = mn;
-    }
 
-    let state = Box::new(LookupState {
-        pg_ctx,
-        tables,
-        group_specs,
-        group_null_val,
-        group_null_isnull,
-        map_key_datums,
-        map_null_vals,
-        map_null_nulls,
-    });
-    *out = Box::into_raw(state).cast::<c_void>();
-    *ok_out = true;
-    SiftStatus::Ok
+        let state = Box::new(LookupState {
+            pg_ctx,
+            tables,
+            group_specs,
+            group_null_val,
+            group_null_isnull,
+            map_key_datums,
+            map_null_vals,
+            map_null_nulls,
+        });
+        *out = Box::into_raw(state).cast::<c_void>();
+        *ok_out = true;
+        SiftStatus::Ok
+    }
 }

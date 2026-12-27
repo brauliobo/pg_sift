@@ -29,26 +29,26 @@ pub(crate) fn sift_derived_epoch_pages(n: u32) -> c_int {
 /// # Safety
 /// `epochs` must hold `count` readable `SiftDerivedEpoch`s when `count > 0`.
 pub(crate) unsafe fn sift_derived_epoch_digest(epochs: *const SiftDerivedEpoch, count: u32) -> u64 {
-    if count == 0 || epochs.is_null() {
-        return 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if count == 0 || epochs.is_null() {
+            return 0;
+        }
+        let n = count as usize;
+        let raw = slice::from_raw_parts(epochs.cast::<u8>(), n * size_of::<SiftDerivedEpoch>());
+        let lo = crc32c(raw);
+        let mut h = (u64::from(count) << 32) ^ u64::from(lo) ^ 0x9e37_79b9_7f4a_7c15;
+        let items = slice::from_raw_parts(epochs, n);
+        for e in items {
+            let x = e.src_gen
+                ^ e.dv_gen.wrapping_mul(0xbf58_476d_1ce4_e5b9)
+                ^ e.ndead.wrapping_mul(0x94d0_49bb_1331_11eb)
+                ^ ((u64::from(e.part_id) << 32) | u64::from(e.settled));
+            h ^= x
+                .wrapping_add(0x9e37_79b9_7f4a_7c15)
+                .wrapping_add(h << 6)
+                .wrapping_add(h >> 2);
+        }
+        if h != 0 { h } else { 1 }
     }
-    let n = count as usize;
-    // SAFETY: `epochs` holds `n * 32` readable bytes.
-    let raw =
-        unsafe { slice::from_raw_parts(epochs.cast::<u8>(), n * size_of::<SiftDerivedEpoch>()) };
-    let lo = crc32c(raw);
-    let mut h = (u64::from(count) << 32) ^ u64::from(lo) ^ 0x9e37_79b9_7f4a_7c15;
-    // SAFETY: `epochs` holds `n` `SiftDerivedEpoch` entries.
-    let items = unsafe { slice::from_raw_parts(epochs, n) };
-    for e in items {
-        let x = e.src_gen
-            ^ e.dv_gen.wrapping_mul(0xbf58_476d_1ce4_e5b9)
-            ^ e.ndead.wrapping_mul(0x94d0_49bb_1331_11eb)
-            ^ ((u64::from(e.part_id) << 32) | u64::from(e.settled));
-        h ^= x
-            .wrapping_add(0x9e37_79b9_7f4a_7c15)
-            .wrapping_add(h << 6)
-            .wrapping_add(h >> 2);
-    }
-    if h != 0 { h } else { 1 }
 }

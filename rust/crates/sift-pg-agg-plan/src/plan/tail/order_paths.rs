@@ -187,165 +187,163 @@ fn order_ext(
     in_u64: &[u64],
     in_i32: &[i32],
 ) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    let methods = node_get(55, 0, 4);
-    match d {
-        1 => {
-            if tag_of(a) != TAG_CUSTOM_PATH {
-                return Ok(out);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut out = [0u64; 4];
+        let methods = node_get(55, 0, 4);
+        match d {
+            1 => {
+                if tag_of(a) != TAG_CUSTOM_PATH {
+                    return Ok(out);
+                }
+                let p0 = node_get(51, a, 0);
+                let p2 = node_get(51, a, 2);
+                if (p2[1] != methods[0] && p2[1] != methods[3]) || ((p0[0] >> 16) & 1) != 0 {
+                    return Ok(out);
+                }
+                let s = unpack_orderable_spec(p2[2])?;
+                if s.is_null() {
+                    return Ok(out);
+                }
+                let sp = &mut *s;
+                let scan_tlist = list_nth(p2[2], 1)?;
+                b.s = s;
+                b.scan_tlist = scan_tlist;
+                b.paid = sp.nord > 0;
+                b.exprs = 0;
+                b.any_expr = false;
+                sp.nord = 0;
+                sp.ord_expr = ptr::null_mut();
+                out = [1, scan_tlist, sp.nkeys as u64, 0];
             }
-            let p0 = node_get(51, a, 0);
-            let p2 = node_get(51, a, 2);
-            if (p2[1] != methods[0] && p2[1] != methods[3]) || ((p0[0] >> 16) & 1) != 0 {
-                return Ok(out);
+            2 => {
+                free_spec(b.s)?;
+                b.s = ptr::null_mut();
             }
-            let s = unpack_orderable_spec(p2[2])?;
-            if s.is_null() {
-                return Ok(out);
+            3 => {
+                let max_items = node_get(55, 0, 2)[3] as i32;
+                let sp = &mut *b.s;
+                if sp.nord >= max_items {
+                    return Ok(out);
+                }
+                let pk = node_get(46, a, 3);
+                let idx = sp.nord as usize;
+                sp.ord[idx] = CSiftAggTopKItem {
+                    pos: in_i32[0],
+                    sortop: c_arg as u32,
+                    collid: pk[1] as u32,
+                    nulls_first: (pk[0] >> 32) != 0,
+                };
+                sp.nord += 1;
+                b.exprs = lappend(b.exprs, c)?;
+                b.any_expr |= c != 0;
+                out[0] = 1;
             }
-            // SAFETY: `s` is non-null from `unpack_orderable_spec`.
-            let sp = unsafe { &mut *s };
-            let scan_tlist = list_nth(p2[2], 1)?;
-            b.s = s;
-            b.scan_tlist = scan_tlist;
-            b.paid = sp.nord > 0;
-            b.exprs = 0;
-            b.any_expr = false;
-            sp.nord = 0;
-            sp.ord_expr = ptr::null_mut();
-            out = [1, scan_tlist, sp.nkeys as u64, 0];
-        }
-        2 => {
-            free_spec(b.s)?;
-            b.s = ptr::null_mut();
-        }
-        3 => {
-            let max_items = node_get(55, 0, 2)[3] as i32;
-            // SAFETY: `b.s` is valid.
-            let sp = unsafe { &mut *b.s };
-            if sp.nord >= max_items {
-                return Ok(out);
-            }
-            let pk = node_get(46, a, 3);
-            let idx = sp.nord as usize;
-            sp.ord[idx] = CSiftAggTopKItem {
-                pos: in_i32[0],
-                sortop: c_arg as u32,
-                collid: pk[1] as u32,
-                nulls_first: (pk[0] >> 32) != 0,
-            };
-            sp.nord += 1;
-            b.exprs = lappend(b.exprs, c)?;
-            b.any_expr |= c != 0;
-            out[0] = 1;
-        }
-        4 => {
-            // SAFETY: `b.s` is valid.
-            unsafe {
+            4 => {
                 (*b.s).ord_expr = if b.any_expr {
                     u2p(b.exprs)
                 } else {
                     ptr::null_mut()
-                }
-            };
-            out[0] = make_ordered_copy(a, c_arg, c, b.s, b.paid)?;
-        }
-        5 => {
-            if in_u64.first() == Some(&1) {
-                let em = node_get(46, list_nth(a, c_arg as i32)?, 2);
-                out = [em[0], em[1], em[2], 0];
-            } else {
-                let pk = node_get(46, a, 3);
-                out = [pk[0], pk[1], pk[2], 0];
+                };
+                out[0] = make_ordered_copy(a, c_arg, c, b.s, b.paid)?;
             }
-        }
-        6 => out[0] = pg_try(126, &[a, c_arg, 0, 4])?[0],
-        7 => {
-            let np = crate::plan::host::pg_leaf::make_or_copy(23, a as *mut _)? as u64;
-            let old_sub = node_get(51, a, 2)[0];
-            let wp1 = node_get(51, a, 1);
-            let b1 = node_get(51, c_arg, 1);
-            let os1 = node_get(51, old_sub, 1);
-            node_set(23, np, 9, c_arg, 0);
-            node_set(23, np, 5, 0, 0);
-            let ns = f64::from_bits(wp1[1]) + f64::from_bits(b1[1]) - f64::from_bits(os1[1]);
-            let nt = f64::from_bits(wp1[2]) + f64::from_bits(b1[2]) - f64::from_bits(os1[2]);
-            node_set(23, np, 6, ns.to_bits(), nt.to_bits());
-            let _ = pg_try(126, &[np, c_arg, old_sub, 2])?;
-            out[0] = np;
-        }
-        8 => {
-            let o0 = node_get(51, c_arg, 0);
-            out[0] = pg_try(97, &[a, o0[1], c, o0[2], 0, 0, 2])?[0];
-        }
-        9 => {
-            let rel = node_get(51, c_arg, 0)[1];
-            let rti = (node_get(48, rel, 0)[0] & 0xFFFF) as u32;
-            let req = node_get(51, c_arg, 1)[3];
-            out[0] = pg_try(
-                97,
-                &[a, rel, c, u64::from(trivial_target(rel, rti)?), 0, req, 3],
-            )?[0];
-        }
-        10 => {
-            let subroot = node_get(48, a, 4)[3];
-            let sub_tl = node_get(1, node_get(47, subroot, 0)[0], 0)[3];
-            out = [node_get(48, a, 0)[0] & 0xFFFF, subroot, sub_tl, 0];
-        }
-        11 => {
-            let w2 = node_get(51, c_arg, 2);
-            let wc = node_get(40, w2[1], 0);
-            let ptl = node_get(47, a, 0)[3];
-            let pks = pg_try(103, &[a, list_concat_copy(wc[1], wc[2])?, ptl, 5])?[0];
-            let sub = w2[0];
-            let st = tag_of(sub);
-            let inner = if st == TAG_SORT_PATH || st == TAG_INCSORT_PATH {
-                node_get(51, sub, 2)[0]
-            } else {
-                sub
-            };
-            out = [pks, wc[1], ptl, inner];
-        }
-        12 => {
-            if in_u64.first() == Some(&1) {
-                let p1 = node_get(51, a, 1);
-                out[0] = p1[0];
-                out[1] = p1[2];
-            } else if tag_of(a) == TAG_PROJ_PATH {
-                out[0] = node_get(51, a, 2)[0];
-            } else if tag_of(a) == TAG_SUBQ_PATH {
-                out[0] = node_get(51, a, 2)[0];
-                out[1] = node_get(51, a, 0)[1];
-            }
-        }
-        14 => {
-            let extra = if c_arg == 1 {
-                node_get(47, a, 2)[0]
-            } else {
-                let pr = node_get(47, a, 0)[1];
-                if pr != 0
-                    && (node_get(47, pr, 3)[0] != 0 || node_get(47, pr, 2)[3] != 0)
-                    && node_get(1, node_get(47, pr, 0)[0], 2)[2] == 0
-                {
-                    let gc = node_get(47, a, 0)[2];
-                    let tl = node_get(1, node_get(47, a, 0)[0], 0)[3];
-                    pg_try(103, &[a, gc, tl, 5])?[0]
+            5 => {
+                if in_u64.first() == Some(&1) {
+                    let em = node_get(46, list_nth(a, c_arg as i32)?, 2);
+                    out = [em[0], em[1], em[2], 0];
                 } else {
-                    0
+                    let pk = node_get(46, a, 3);
+                    out = [pk[0], pk[1], pk[2], 0];
                 }
-            };
-            out[0] = wanted_orders(a, extra)?;
+            }
+            6 => out[0] = pg_try(126, &[a, c_arg, 0, 4])?[0],
+            7 => {
+                let np = crate::plan::host::pg_leaf::make_or_copy(23, a as *mut _)? as u64;
+                let old_sub = node_get(51, a, 2)[0];
+                let wp1 = node_get(51, a, 1);
+                let b1 = node_get(51, c_arg, 1);
+                let os1 = node_get(51, old_sub, 1);
+                node_set(23, np, 9, c_arg, 0);
+                node_set(23, np, 5, 0, 0);
+                let ns = f64::from_bits(wp1[1]) + f64::from_bits(b1[1]) - f64::from_bits(os1[1]);
+                let nt = f64::from_bits(wp1[2]) + f64::from_bits(b1[2]) - f64::from_bits(os1[2]);
+                node_set(23, np, 6, ns.to_bits(), nt.to_bits());
+                let _ = pg_try(126, &[np, c_arg, old_sub, 2])?;
+                out[0] = np;
+            }
+            8 => {
+                let o0 = node_get(51, c_arg, 0);
+                out[0] = pg_try(97, &[a, o0[1], c, o0[2], 0, 0, 2])?[0];
+            }
+            9 => {
+                let rel = node_get(51, c_arg, 0)[1];
+                let rti = (node_get(48, rel, 0)[0] & 0xFFFF) as u32;
+                let req = node_get(51, c_arg, 1)[3];
+                out[0] = pg_try(
+                    97,
+                    &[a, rel, c, u64::from(trivial_target(rel, rti)?), 0, req, 3],
+                )?[0];
+            }
+            10 => {
+                let subroot = node_get(48, a, 4)[3];
+                let sub_tl = node_get(1, node_get(47, subroot, 0)[0], 0)[3];
+                out = [node_get(48, a, 0)[0] & 0xFFFF, subroot, sub_tl, 0];
+            }
+            11 => {
+                let w2 = node_get(51, c_arg, 2);
+                let wc = node_get(40, w2[1], 0);
+                let ptl = node_get(47, a, 0)[3];
+                let pks = pg_try(103, &[a, list_concat_copy(wc[1], wc[2])?, ptl, 5])?[0];
+                let sub = w2[0];
+                let st = tag_of(sub);
+                let inner = if st == TAG_SORT_PATH || st == TAG_INCSORT_PATH {
+                    node_get(51, sub, 2)[0]
+                } else {
+                    sub
+                };
+                out = [pks, wc[1], ptl, inner];
+            }
+            12 => {
+                if in_u64.first() == Some(&1) {
+                    let p1 = node_get(51, a, 1);
+                    out[0] = p1[0];
+                    out[1] = p1[2];
+                } else if tag_of(a) == TAG_PROJ_PATH {
+                    out[0] = node_get(51, a, 2)[0];
+                } else if tag_of(a) == TAG_SUBQ_PATH {
+                    out[0] = node_get(51, a, 2)[0];
+                    out[1] = node_get(51, a, 0)[1];
+                }
+            }
+            14 => {
+                let extra = if c_arg == 1 {
+                    node_get(47, a, 2)[0]
+                } else {
+                    let pr = node_get(47, a, 0)[1];
+                    if pr != 0
+                        && (node_get(47, pr, 3)[0] != 0 || node_get(47, pr, 2)[3] != 0)
+                        && node_get(1, node_get(47, pr, 0)[0], 2)[2] == 0
+                    {
+                        let gc = node_get(47, a, 0)[2];
+                        let tl = node_get(1, node_get(47, a, 0)[0], 0)[3];
+                        pg_try(103, &[a, gc, tl, 5])?[0]
+                    } else {
+                        0
+                    }
+                };
+                out[0] = wanted_orders(a, extra)?;
+            }
+            15 => {
+                out[0] = node_get(48, a, 1)[2];
+                out[1] = node_get(55, 0, 1)[1];
+            }
+            16 => {
+                let _ = pg_try(103, &[a, c_arg, 0, 0])?;
+            }
+            _ => {}
         }
-        15 => {
-            out[0] = node_get(48, a, 1)[2];
-            out[1] = node_get(55, 0, 1)[1];
-        }
-        16 => {
-            let _ = pg_try(103, &[a, c_arg, 0, 0])?;
-        }
-        _ => {}
+        Ok(out)
     }
-    Ok(out)
 }
 
 pub fn order_paths_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {

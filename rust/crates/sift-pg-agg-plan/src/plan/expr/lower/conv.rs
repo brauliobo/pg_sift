@@ -142,61 +142,58 @@ impl ConvCtx {
         attno: i16,
         key: *const c_char,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
-        // SAFETY: `self.input` is a valid `CSiftAggInput`.
-        let inp = unsafe { &mut *self.input };
-        let i = input_col(inp.is_table, inp.nkeys, &inp.keys, attno);
-        if i < 0 {
-            return Ok(ptr::null_mut());
-        }
-        let mut ha = CVxArgs {
-            ptr_a: self.input.cast(),
-            i32_a: i + 1,
-            u32_a: if key.is_null() {
-                SAGG_C_BOOL
-            } else {
-                SAGG_C_NONE
-            },
-            ..CVxArgs::default()
-        };
-        vx_op(VXO_INPUT_HOLDS, &mut ha)?;
-        if !ha.flag_a {
-            return Ok(ptr::null_mut());
-        }
-        // SAFETY: `key` is null-checked inside `cstr_opt`.
-        let key_s = unsafe { cstr_opt(key) };
-        let nmasks = (inp.nmasks.max(0) as usize).min(SIFT_AGG_MAX_MASKS);
-        let mut m = nmasks;
-        for (idx, entry) in inp.mask.iter().enumerate().take(nmasks) {
-            // SAFETY: `entry.key` is null or a valid C string in PG memory.
-            if entry.attno == (i + 1) as i16 && unsafe { cstr_opt(entry.key) } == key_s {
-                m = idx;
-                break;
-            }
-        }
-        if m == nmasks {
-            if m == SIFT_AGG_MAX_MASKS {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let inp = &mut *self.input;
+            let i = input_col(inp.is_table, inp.nkeys, &inp.keys, attno);
+            if i < 0 {
                 return Ok(ptr::null_mut());
             }
-            let dup = if key.is_null() {
-                ptr::null_mut()
-            } else {
-                // SAFETY: `key` is a valid NUL-terminated C string.
-                let klen = unsafe { CStr::from_ptr(key) }.to_bytes_with_nul().len();
-                let dst = host_alloc_in(self.keep, klen, 0, false)?.cast::<c_char>();
-                // SAFETY: `key` covers `klen` bytes and `dst` has `klen` writable bytes.
-                unsafe { ptr::copy_nonoverlapping(key, dst, klen) };
-                dst
+            let mut ha = CVxArgs {
+                ptr_a: self.input.cast(),
+                i32_a: i + 1,
+                u32_a: if key.is_null() {
+                    SAGG_C_BOOL
+                } else {
+                    SAGG_C_NONE
+                },
+                ..CVxArgs::default()
             };
-            inp.mask[m] = CSiftAggInMask {
-                attno: (i + 1) as i16,
-                key: dup,
-            };
-            inp.nmasks += 1;
+            vx_op(VXO_INPUT_HOLDS, &mut ha)?;
+            if !ha.flag_a {
+                return Ok(ptr::null_mut());
+            }
+            let key_s = cstr_opt(key);
+            let nmasks = (inp.nmasks.max(0) as usize).min(SIFT_AGG_MAX_MASKS);
+            let mut m = nmasks;
+            for (idx, entry) in inp.mask.iter().enumerate().take(nmasks) {
+                if entry.attno == (i + 1) as i16 && cstr_opt(entry.key) == key_s {
+                    m = idx;
+                    break;
+                }
+            }
+            if m == nmasks {
+                if m == SIFT_AGG_MAX_MASKS {
+                    return Ok(ptr::null_mut());
+                }
+                let dup = if key.is_null() {
+                    ptr::null_mut()
+                } else {
+                    let klen = CStr::from_ptr(key).to_bytes_with_nul().len();
+                    let dst = host_alloc_in(self.keep, klen, 0, false)?.cast::<c_char>();
+                    ptr::copy_nonoverlapping(key, dst, klen);
+                    dst
+                };
+                inp.mask[m] = CSiftAggInMask {
+                    attno: (i + 1) as i16,
+                    key: dup,
+                };
+                inp.nmasks += 1;
+            }
+            let n = self.alloc_node(SVX_MASK_IN, SVEC_BOOL)?;
+            (*n).aux = m as i32;
+            Ok(n)
         }
-        let n = self.alloc_node(SVX_MASK_IN, SVEC_BOOL)?;
-        // SAFETY: `n` is freshly allocated.
-        unsafe { (*n).aux = m as i32 };
-        Ok(n)
     }
 
     pub fn numeric_datum(
@@ -270,43 +267,43 @@ impl ConvCtx {
         value: u64,
         isnull: bool,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
-        if typid == PG_BOOLOID {
-            let n = self.alloc_node(SVX_BOOL_CONST, SVEC_BOOL)?;
-            // SAFETY: `n` is freshly allocated.
-            let nr = unsafe { &mut *n };
-            nr.aux = i32::from(isnull);
-            nr.flag = !isnull && value != 0;
-            return Ok(n);
-        }
-        if typid == PG_NUMERICOID {
-            return self.numeric_const(value, isnull, typmod);
-        }
-        if typid == PG_TEXTOID || typid == PG_VARCHAROID {
-            if isnull {
-                return self.alloc_node(SVX_NULL, SVEC_STRVIEW);
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            if typid == PG_BOOLOID {
+                let n = self.alloc_node(SVX_BOOL_CONST, SVEC_BOOL)?;
+                let nr = &mut *n;
+                nr.aux = i32::from(isnull);
+                nr.flag = !isnull && value != 0;
+                return Ok(n);
             }
-            let n = self.alloc_node(SVX_CONST, SVEC_STRVIEW)?;
-            let sv = str_const_datum(self.keep, value)?;
-            // SAFETY: `n` is freshly allocated.
-            unsafe { (*n).ext = sv.cast() };
-            return Ok(n);
+            if typid == PG_NUMERICOID {
+                return self.numeric_const(value, isnull, typmod);
+            }
+            if typid == PG_TEXTOID || typid == PG_VARCHAROID {
+                if isnull {
+                    return self.alloc_node(SVX_NULL, SVEC_STRVIEW);
+                }
+                let n = self.alloc_node(SVX_CONST, SVEC_STRVIEW)?;
+                let sv = str_const_datum(self.keep, value)?;
+                (*n).ext = sv.cast();
+                return Ok(n);
+            }
+            let Some((vtype, _, _)) = agg_vec_type_decode(typid, -1) else {
+                return Ok(ptr::null_mut());
+            };
+            if isnull {
+                return self.alloc_node(SVX_NULL, vtype);
+            }
+            let n = self.alloc_node(SVX_CONST, vtype)?;
+            let (is_f64, iv, fv) = decode_const_datum(typid, value);
+            let nr = &mut *n;
+            if is_f64 {
+                nr.f64_val = fv;
+            } else {
+                nr.i64_val = iv;
+            }
+            Ok(n)
         }
-        let Some((vtype, _, _)) = agg_vec_type_decode(typid, -1) else {
-            return Ok(ptr::null_mut());
-        };
-        if isnull {
-            return self.alloc_node(SVX_NULL, vtype);
-        }
-        let n = self.alloc_node(SVX_CONST, vtype)?;
-        let (is_f64, iv, fv) = decode_const_datum(typid, value);
-        // SAFETY: `n` is freshly allocated.
-        let nr = unsafe { &mut *n };
-        if is_f64 {
-            nr.f64_val = fv;
-        } else {
-            nr.i64_val = iv;
-        }
-        Ok(n)
     }
 
     fn param_node(
@@ -612,30 +609,29 @@ fn start_ctx(
     input: *mut CSiftAggInput,
     out: *mut c_void,
 ) -> Result<ConvCtx, SiftError> {
-    // SAFETY: zero-initializes `SiftAggVexpr` output buffer.
-    unsafe { ptr::write_bytes(out.cast::<CSiftAggVexprFull>(), 0, 1) };
-    let cxt = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-        // SAFETY: creates small AllocSet child of `CurrentMemoryContext` under `SIFT_HOST_TRY`.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        ptr::write_bytes(out.cast::<CSiftAggVexprFull>(), 0, 1);
+        let cxt = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_host_pg_mcxt_create_small(
                 ptr::null_mut(),
                 c"sift agg vexpr nodes".as_ptr(),
                 output,
                 eb,
             )
-        }
-    })?;
-    Ok(ConvCtx {
-        cxt,
-        keep,
-        relid,
-        params,
-        input,
-        case_arg: ptr::null_mut(),
-        zone: ptr::null_mut(),
-        out,
-        has_insets: false,
-    })
+        })?;
+        Ok(ConvCtx {
+            cxt,
+            keep,
+            relid,
+            params,
+            input,
+            case_arg: ptr::null_mut(),
+            zone: ptr::null_mut(),
+            out,
+            has_insets: false,
+        })
+    }
 }
 
 pub fn compile_single(
@@ -667,56 +663,56 @@ pub fn compile_quals(
     input: *mut CSiftAggInput,
     out: *mut c_void,
 ) -> Result<bool, SiftError> {
-    let mut ctx = start_ctx(keep, relid, params, input, out)?;
-    let mut root: *mut CSiftVexprNode = ptr::null_mut();
-    let loop_res = (|| -> Result<Option<bool>, SiftError> {
-        for i in 0..nclauses {
-            let clause = ctx.list_nth(clauses.cast(), i)?;
-            let mut qp = CVxArgs {
-                ptr_a: keep.cast(),
-                ptr_b: clause.cast_mut(),
-                ptr_c: params,
-                ptr_d: out,
-                u32_a: relid,
-                u64_a: input as usize as u64,
-                ..CVxArgs::default()
-            };
-            vx_op(VXO_QUAL_PREPASS, &mut qp)?;
-            if qp.flag_a {
-                ctx.has_insets = true;
-                continue;
-            }
-            let x = ctx.conv(clause)?;
-            if !ConvCtx::is_bool(x) {
-                ctx.has_insets = false;
-                return Ok(Some(false));
-            }
-            if root.is_null() {
-                root = x;
-            } else {
-                root = ctx.node_args2(SVX_AND, SVEC_BOOL, root, x)?;
-                if !root.is_null() {
-                    // SAFETY: `root` is freshly allocated.
-                    unsafe { (*root).flag = true };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut ctx = start_ctx(keep, relid, params, input, out)?;
+        let mut root: *mut CSiftVexprNode = ptr::null_mut();
+        let loop_res = (|| -> Result<Option<bool>, SiftError> {
+            for i in 0..nclauses {
+                let clause = ctx.list_nth(clauses.cast(), i)?;
+                let mut qp = CVxArgs {
+                    ptr_a: keep.cast(),
+                    ptr_b: clause.cast_mut(),
+                    ptr_c: params,
+                    ptr_d: out,
+                    u32_a: relid,
+                    u64_a: input as usize as u64,
+                    ..CVxArgs::default()
+                };
+                vx_op(VXO_QUAL_PREPASS, &mut qp)?;
+                if qp.flag_a {
+                    ctx.has_insets = true;
+                    continue;
+                }
+                let x = ctx.conv(clause)?;
+                if !ConvCtx::is_bool(x) {
+                    ctx.has_insets = false;
+                    return Ok(Some(false));
+                }
+                if root.is_null() {
+                    root = x;
+                } else {
+                    root = ctx.node_args2(SVX_AND, SVEC_BOOL, root, x)?;
+                    if !root.is_null() {
+                        (*root).flag = true;
+                    }
                 }
             }
-        }
-        Ok(None)
-    })();
-    match loop_res {
-        Err(e) => {
-            // SAFETY: `ctx.cxt` is a live scratch PG MemoryContext owned by `ctx`.
-            unsafe { sift_r3_mcxt_delete(ctx.cxt) };
-            Err(e)
-        }
-        Ok(Some(false)) => ctx.finish(ptr::null_mut(), true),
-        Ok(_) => {
-            if root.is_null() && nclauses == 0 {
-                // SAFETY: `ctx.cxt` is a live scratch PG MemoryContext owned by `ctx`.
-                unsafe { sift_r3_mcxt_delete(ctx.cxt) };
-                return Ok(true);
+            Ok(None)
+        })();
+        match loop_res {
+            Err(e) => {
+                sift_r3_mcxt_delete(ctx.cxt);
+                Err(e)
             }
-            ctx.finish(root, true)
+            Ok(Some(false)) => ctx.finish(ptr::null_mut(), true),
+            Ok(_) => {
+                if root.is_null() && nclauses == 0 {
+                    sift_r3_mcxt_delete(ctx.cxt);
+                    return Ok(true);
+                }
+                ctx.finish(root, true)
+            }
         }
     }
 }

@@ -10,126 +10,111 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
     len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    if m.is_null() {
-        return Ok(false);
-    }
-    // SAFETY: queries optional stream sections and caches from `m`.
-    let MetaOptInfo {
-        dset_sec,
-        group_sec,
-        opt_dir,
-        cache0,
-        cache1,
-    } = unsafe { meta_opt_info(m) };
-    let sec = if is_dset { dset_sec } else { group_sec };
-    // SAFETY: `opt_dir` is valid.
-    let use_dir = unsafe { (*opt_dir).len } > 0;
-    let dir_sec = if use_dir { opt_dir } else { sec };
-    // SAFETY: `cache0`/`cache1` are valid.
-    let cache = unsafe { &mut *(if is_dset { cache0 } else { cache1 }) };
-    if !cache.ft_valid {
-        let ok = if use_dir {
-            let mut r = false;
-            // SAFETY: reads v2 directory footer.
-            crate::check_status(unsafe {
-                sift_f2a_opt_dir_read_footer(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if m.is_null() {
+            return Ok(false);
+        }
+        let MetaOptInfo {
+            dset_sec,
+            group_sec,
+            opt_dir,
+            cache0,
+            cache1,
+        } = meta_opt_info(m);
+        let sec = if is_dset { dset_sec } else { group_sec };
+        let use_dir = (*opt_dir).len > 0;
+        let dir_sec = if use_dir { opt_dir } else { sec };
+        let cache = &mut *(if is_dset { cache0 } else { cache1 });
+        if !cache.ft_valid {
+            let ok = if use_dir {
+                let mut r = false;
+                crate::check_status(sift_f2a_opt_dir_read_footer(
                     dir_sec.cast::<c_void>(),
                     expect_magic,
                     &mut cache.ft,
                     &mut r,
                     err,
-                )
-            })?;
-            r
-        } else {
-            // SAFETY: reads v1 footer.
-            unsafe { opt_read_footer(sec, expect_magic, &mut cache.ft, err)? }
-        };
-        if !ok {
+                ))?;
+                r
+            } else {
+                opt_read_footer(sec, expect_magic, &mut cache.ft, err)?
+            };
+            if !ok {
+                return Ok(false);
+            }
+            cache.ft_valid = true;
+            cache.block_valid = false;
+        }
+        if cache.ft.magic != expect_magic || ordinal >= cache.ft.nframes {
             return Ok(false);
         }
-        cache.ft_valid = true;
-        cache.block_valid = false;
-    }
-    if cache.ft.magic != expect_magic || ordinal >= cache.ft.nframes {
-        return Ok(false);
-    }
-    let pay_lim = if use_dir {
-        // SAFETY: `sec` is valid.
-        unsafe { (*sec).len }
-    } else {
-        cache.ft.restarts_off
-    };
-    let block = ordinal / SIFT_OPT_STREAM_RESTART;
-    let in_block = (ordinal % SIFT_OPT_STREAM_RESTART) as usize;
-    if !cache.block_valid || cache.block != block {
-        let cnt = SIFT_OPT_STREAM_RESTART.min(cache.ft.nframes - block * SIFT_OPT_STREAM_RESTART);
-        // SAFETY: reads block start offset.
-        crate::check_status(unsafe {
-            sift_f2a_bytes_read(
+        let pay_lim = if use_dir {
+            (*sec).len
+        } else {
+            cache.ft.restarts_off
+        };
+        let block = ordinal / SIFT_OPT_STREAM_RESTART;
+        let in_block = (ordinal % SIFT_OPT_STREAM_RESTART) as usize;
+        if !cache.block_valid || cache.block != block {
+            let cnt =
+                SIFT_OPT_STREAM_RESTART.min(cache.ft.nframes - block * SIFT_OPT_STREAM_RESTART);
+            crate::check_status(sift_f2a_bytes_read(
                 dir_sec,
                 cache.ft.restarts_off + u64::from(block) * 8,
                 8,
                 ptr::from_mut(&mut cache.block_off).cast::<c_void>(),
                 err,
-            )
-        })?;
-        // SAFETY: reads block frame lengths.
-        crate::check_status(unsafe {
-            sift_f2a_bytes_read(
+            ))?;
+            crate::check_status(sift_f2a_bytes_read(
                 dir_sec,
                 cache.ft.lengths_off + u64::from(block) * u64::from(SIFT_OPT_STREAM_RESTART) * 4,
                 u64::from(cnt) * 4,
                 cache.lens.as_mut_ptr().cast::<c_void>(),
                 err,
-            )
-        })?;
-        cache.block = block;
-        cache.block_valid = true;
-    }
-    let mut off = cache.block_off;
-    for &l in &cache.lens[..in_block] {
-        if off > pay_lim || u64::from(l) > pay_lim - off {
+            ))?;
+            cache.block = block;
+            cache.block_valid = true;
+        }
+        let mut off = cache.block_off;
+        for &l in &cache.lens[..in_block] {
+            if off > pay_lim || u64::from(l) > pay_lim - off {
+                return Ok(false);
+            }
+            off += u64::from(l);
+        }
+        let flen = cache.lens[in_block];
+        if off > pay_lim || u64::from(flen) > pay_lim - off {
             return Ok(false);
         }
-        off += u64::from(l);
-    }
-    let flen = cache.lens[in_block];
-    if off > pay_lim || u64::from(flen) > pay_lim - off {
-        return Ok(false);
-    }
-    // SAFETY: allocates frame buffer in `CurrentMemoryContext`.
-    let buf = unsafe { palloc(flen.max(1) as usize, false) };
-    if flen > 0 {
-        // SAFETY: reads frame payload.
-        let st =
-            unsafe { sift_f2a_bytes_read(sec, off, u64::from(flen), buf.cast::<c_void>(), err) };
-        if !st.is_ok() {
-            // SAFETY: frees buffer on error.
-            unsafe { pfree(buf) };
-            return Err(st);
-        }
-    }
-    #[cfg(feature = "testing")]
-    if count_stats {
-        // SAFETY: single-threaded PG backend stats counter.
-        unsafe {
-            let st = sift_f2_scope_opt_stats.as_ptr();
-            if is_dset {
-                (*st).dset_stream_reads += 1;
-                (*st).dset_stream_bytes += i64::from(flen);
-            } else {
-                (*st).lazy_group_reads += 1;
-                (*st).lazy_group_bytes += i64::from(flen);
+        let buf = palloc(flen.max(1) as usize, false);
+        if flen > 0 {
+            let st = sift_f2a_bytes_read(sec, off, u64::from(flen), buf.cast::<c_void>(), err);
+            if !st.is_ok() {
+                pfree(buf);
+                return Err(st);
             }
         }
-    }
-    #[cfg(not(feature = "testing"))]
-    let _ = count_stats;
+        #[cfg(feature = "testing")]
+        if count_stats {
+            {
+                let st = sift_f2_scope_opt_stats.as_ptr();
+                if is_dset {
+                    (*st).dset_stream_reads += 1;
+                    (*st).dset_stream_bytes += i64::from(flen);
+                } else {
+                    (*st).lazy_group_reads += 1;
+                    (*st).lazy_group_bytes += i64::from(flen);
+                }
+            }
+        }
+        #[cfg(not(feature = "testing"))]
+        let _ = count_stats;
 
-    *buf_out = buf.cast::<c_char>();
-    *len_out = flen;
-    Ok(true)
+        *buf_out = buf.cast::<c_char>();
+        *len_out = flen;
+        Ok(true)
+    }
 }
 
 /// FFI entrypoint for `sift_opt_stream_verify`.
@@ -142,36 +127,34 @@ pub unsafe fn sift_rs_f2a_opt_stream_verify(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `sec` is valid.
-    if unsafe { (*sec).len } == 0 {
-        *ok_out = true;
-        return SiftStatus::Ok;
-    }
-    let mut ft = SiftScopeOptStreamFooterC::default();
-    // SAFETY: reads footer.
-    let ok = match unsafe { opt_read_footer(sec, expect_magic, &mut ft, err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    if !ok {
-        *ok_out = false;
-        return SiftStatus::Ok;
-    }
-    let mut off = 0u64;
-    let mut vok = false;
-    // SAFETY: verifies restart/length ranges via `SIFT_HOST_TRY`.
-    crate::try_status!(unsafe {
-        sift_f2a_opt_stream_verify_ranges(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if (*sec).len == 0 {
+            *ok_out = true;
+            return SiftStatus::Ok;
+        }
+        let mut ft = SiftScopeOptStreamFooterC::default();
+        let ok = match opt_read_footer(sec, expect_magic, &mut ft, err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        if !ok {
+            *ok_out = false;
+            return SiftStatus::Ok;
+        }
+        let mut off = 0u64;
+        let mut vok = false;
+        crate::try_status!(sift_f2a_opt_stream_verify_ranges(
             sec.cast::<c_void>(),
             &ft,
             ft.restarts_off,
             &mut off,
             &mut vok,
             err,
-        )
-    });
-    *ok_out = vok && off <= ft.restarts_off && (ft.restarts_off - off) < MAXIMUM_ALIGNOF;
-    SiftStatus::Ok
+        ));
+        *ok_out = vok && off <= ft.restarts_off && (ft.restarts_off - off) < MAXIMUM_ALIGNOF;
+        SiftStatus::Ok
+    }
 }
 
 /// # Safety
@@ -254,54 +237,54 @@ pub unsafe fn sift_opt_get_one_dset(
     d: u32,
     signed64: bool,
 ) -> bool {
-    // SAFETY: `c` is valid.
-    let cr = unsafe { &mut *c };
-    let n = cr.get_var();
-    if cr.bad {
-        return false;
-    }
-    if n == u64::MAX {
-        // SAFETY: marks distinct set overflow.
-        unsafe { sift_scube_dset_append(a, d, ptr::null(), 1) };
-        return true;
-    }
-    if n > u64::from(SIFT_SCOPE_DSET_CAP) || n > cr.avail() as u64 {
-        return false;
-    }
-    let mut ids = Vec::with_capacity(n as usize);
-    let mut prev = 0i64;
-    for i in 0..n {
-        let v = cr.get_var();
-        if cr.bad || (i > 0 && v == 0) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cr = &mut *c;
+        let n = cr.get_var();
+        if cr.bad {
             return false;
         }
-        if signed64 {
-            let next = if i == 0 {
-                wire_unzig(v)
-            } else {
-                (prev as u64).wrapping_add(v) as i64
-            };
-            if i > 0 && next <= prev {
-                return false;
-            }
-            prev = next;
-            ids.push(next);
-        } else {
-            let next = if i == 0 {
-                v
-            } else {
-                (prev as u64).wrapping_add(v)
-            };
-            if next > u64::from(u32::MAX) {
-                return false;
-            }
-            prev = next as i64;
-            ids.push(prev);
+        if n == u64::MAX {
+            sift_scube_dset_append(a, d, ptr::null(), 1);
+            return true;
         }
+        if n > u64::from(SIFT_SCOPE_DSET_CAP) || n > cr.avail() as u64 {
+            return false;
+        }
+        let mut ids = Vec::with_capacity(n as usize);
+        let mut prev = 0i64;
+        for i in 0..n {
+            let v = cr.get_var();
+            if cr.bad || (i > 0 && v == 0) {
+                return false;
+            }
+            if signed64 {
+                let next = if i == 0 {
+                    wire_unzig(v)
+                } else {
+                    (prev as u64).wrapping_add(v) as i64
+                };
+                if i > 0 && next <= prev {
+                    return false;
+                }
+                prev = next;
+                ids.push(next);
+            } else {
+                let next = if i == 0 {
+                    v
+                } else {
+                    (prev as u64).wrapping_add(v)
+                };
+                if next > u64::from(u32::MAX) {
+                    return false;
+                }
+                prev = next as i64;
+                ids.push(prev);
+            }
+        }
+        sift_scube_dset_append(a, d, ids.as_ptr(), n as u32);
+        true
     }
-    // SAFETY: appends decoded ids into distinct set `d`.
-    unsafe { sift_scube_dset_append(a, d, ids.as_ptr(), n as u32) };
-    true
 }
 
 pub(super) fn read_sub_lens(c: &mut WireCurC, mask: u16, n: u32, sub_len: &mut [u64]) -> bool {
@@ -337,28 +320,27 @@ pub unsafe fn sift_opt_get_dset_frame(
     expect_mask: u8,
     want_mask: u8,
 ) -> bool {
-    // SAFETY: `a` is valid.
-    let ndsets = unsafe { u32::from((*a).shape.ndsets) };
-    let mut c = WireCurC::from_raw(p, len as usize);
-    let mask = c.get_u8();
-    if c.bad || mask != expect_mask || (mask >> ndsets) != 0 {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ndsets = u32::from((*a).shape.ndsets);
+        let mut c = WireCurC::from_raw(p, len as usize);
+        let mask = c.get_u8();
+        if c.bad || mask != expect_mask || (mask >> ndsets) != 0 {
+            return false;
+        }
+        let mut sub_len = [0u64; SIFT_SCOPE_DSETS_CAP];
+        if !read_sub_lens(&mut c, u16::from(mask), ndsets, &mut sub_len) {
+            return false;
+        }
+        for_each_masked_subframe(
+            &mut c,
+            u16::from(mask),
+            u16::from(want_mask),
+            ndsets,
+            &sub_len,
+            |d, sub| sift_opt_get_one_dset(sub, a, d, true),
+        )
     }
-    let mut sub_len = [0u64; SIFT_SCOPE_DSETS_CAP];
-    if !read_sub_lens(&mut c, u16::from(mask), ndsets, &mut sub_len) {
-        return false;
-    }
-    for_each_masked_subframe(
-        &mut c,
-        u16::from(mask),
-        u16::from(want_mask),
-        ndsets,
-        &sub_len,
-        |d, sub| {
-            // SAFETY: decodes distinct set `d`.
-            unsafe { sift_opt_get_one_dset(sub, a, d, true) }
-        },
-    )
 }
 
 pub(super) fn for_each_masked_subframe(
@@ -394,140 +376,129 @@ pub(crate) fn put_dim_sparse_vec(
     float_bits: bool,
     ext_mode: u8,
 ) {
-    let ndims = u32::from(a.shape.ndims);
-    let d_ptr: *const SiftScopeDimC = if i < ndims {
-        &a.dim[i as usize]
-    } else {
-        &a.rollup[(i - ndims) as usize]
-    };
-    // SAFETY: lazy sort of dim/rollup before serialization.
-    unsafe { sift_sdim_sort(&a.shape, d_ptr.cast_mut()) };
-    // SAFETY: `d_ptr` is valid.
-    let d = unsafe { &*d_ptr };
-    let nk = u32::from(d.nk);
-    let ng = d.ngroups;
-    let mask_bytes = (ng as usize).div_ceil(8);
-    let mut nn_bits = vec![0u8; mask_bytes];
-
-    if i >= ndims {
-        let def = &a.shape.rollup[(i - ndims) as usize];
-        put_u8(out, def.nd);
-        out.extend_from_slice(&def.dim[..usize::from(def.nd)]);
-    }
-    put_var(out, u64::from(ng));
-    put_u8(out, u8::from(d.overflow));
-    let mut previous: &[i64] = &[];
-    for g in 0..ng {
-        let keys = unsafe {
-            let k = rec_key(dim_rec(&a.shape, d, g));
-            sift_pg_base::guard::opt_slice(k, nk as usize)
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let ndims = u32::from(a.shape.ndims);
+        let d_ptr: *const SiftScopeDimC = if i < ndims {
+            &a.dim[i as usize]
+        } else {
+            &a.rollup[(i - ndims) as usize]
         };
-        if g == 0 {
-            for &key in keys {
-                put_var(out, wire_zig(key));
-            }
-        } else {
-            for (&key, &prev) in keys.iter().zip(previous) {
-                let delta = key.wrapping_sub(prev);
-                put_var(
-                    out,
-                    if nk == 1 {
-                        delta as u64
-                    } else {
-                        wire_zig(delta)
-                    },
-                );
-            }
+        sift_sdim_sort(&a.shape, d_ptr.cast_mut());
+        let d = &*d_ptr;
+        let nk = u32::from(d.nk);
+        let ng = d.ngroups;
+        let mask_bytes = (ng as usize).div_ceil(8);
+        let mut nn_bits = vec![0u8; mask_bytes];
+
+        if i >= ndims {
+            let def = &a.shape.rollup[(i - ndims) as usize];
+            put_u8(out, def.nd);
+            out.extend_from_slice(&def.dim[..usize::from(def.nd)]);
         }
-        previous = keys;
-    }
-    for g in 0..ng {
-        // SAFETY: `g < ng`.
-        let cnt = unsafe { *rec_cnt_mut(dim_rec(&a.shape, d, g), nk) };
-        put_var(out, cnt);
-    }
-    for m in 0..u32::from(a.shape.nmeas) {
-        let mi = m as usize;
-        let mut nn_cnt = 0u32;
-        nn_bits.fill(0);
+        put_var(out, u64::from(ng));
+        put_u8(out, u8::from(d.overflow));
+        let mut previous: &[i64] = &[];
         for g in 0..ng {
-            // SAFETY: `g < ng` and `mi < nmeas`.
-            let nn = unsafe { (*rec_m_mut(dim_rec(&a.shape, d, g), nk).add(mi)).nn };
-            if nn > 0 {
-                nn_bits[(g >> 3) as usize] |= 1u8 << (g & 7);
-                nn_cnt += 1;
+            let keys = {
+                let k = rec_key(dim_rec(&a.shape, d, g));
+                sift_pg_base::guard::opt_slice(k, nk as usize)
+            };
+            if g == 0 {
+                for &key in keys {
+                    put_var(out, wire_zig(key));
+                }
+            } else {
+                for (&key, &prev) in keys.iter().zip(previous) {
+                    let delta = key.wrapping_sub(prev);
+                    put_var(
+                        out,
+                        if nk == 1 {
+                            delta as u64
+                        } else {
+                            wire_zig(delta)
+                        },
+                    );
+                }
             }
-        }
-        if nn_cnt == 0 {
-            put_u8(out, 0);
-            continue;
-        }
-        if nn_cnt == ng {
-            put_u8(out, 1);
-        } else {
-            put_u8(out, 2);
-            out.extend_from_slice(&nn_bits);
+            previous = keys;
         }
         for g in 0..ng {
-            // SAFETY: `g < ng` and `mi < nmeas`.
-            let nn = unsafe { (*rec_m_mut(dim_rec(&a.shape, d, g), nk).add(mi)).nn };
-            if nn > 0 {
-                put_var(out, nn - 1);
-            }
+            let cnt = *rec_cnt_mut(dim_rec(&a.shape, d, g), nk);
+            put_var(out, cnt);
         }
-        let is_flt = mm_test(a.shape.float_meas, m);
-        for g in 0..ng {
-            // SAFETY: `g < ng` and `mi < nmeas`.
-            let gm = unsafe { &*rec_m_mut(dim_rec(&a.shape, d, g), nk).add(mi) };
-            if gm.nn == 0 {
+        for m in 0..u32::from(a.shape.nmeas) {
+            let mi = m as usize;
+            let mut nn_cnt = 0u32;
+            nn_bits.fill(0);
+            for g in 0..ng {
+                let nn = (*rec_m_mut(dim_rec(&a.shape, d, g), nk).add(mi)).nn;
+                if nn > 0 {
+                    nn_bits[(g >> 3) as usize] |= 1u8 << (g & 7);
+                    nn_cnt += 1;
+                }
+            }
+            if nn_cnt == 0 {
+                put_u8(out, 0);
                 continue;
             }
-            if is_flt {
-                // SAFETY: float measure uses `sum_f`.
-                let sf = unsafe { gm.val.sum_f };
-                out.extend_from_slice(&sf.to_ne_bytes());
+            if nn_cnt == ng {
+                put_u8(out, 1);
             } else {
-                // SAFETY: int measure uses `sum`.
-                let sum = unsafe { i128_from_a8(gm.val.sum) };
-                put_var128(out, wire_zig128(sum));
+                put_u8(out, 2);
+                out.extend_from_slice(&nn_bits);
             }
-        }
-        if a.shape.minmax {
             for g in 0..ng {
-                // SAFETY: `g < ng`.
-                let rec = unsafe { dim_rec(&a.shape, d, g) };
-                // SAFETY: `mi < nmeas`.
-                if unsafe { (*rec_m_mut(rec, nk).add(mi)).nn } == 0 {
+                let nn = (*rec_m_mut(dim_rec(&a.shape, d, g), nk).add(mi)).nn;
+                if nn > 0 {
+                    put_var(out, nn - 1);
+                }
+            }
+            let is_flt = mm_test(a.shape.float_meas, m);
+            for g in 0..ng {
+                let gm = &*rec_m_mut(dim_rec(&a.shape, d, g), nk).add(mi);
+                if gm.nn == 0 {
                     continue;
                 }
-                // SAFETY: `a.shape.minmax` is true.
-                let ext = unsafe { *rec_ext_mut(&a.shape, rec, nk).add(mi) };
-                if float_bits && is_flt {
-                    out.extend_from_slice(&ext.min.to_ne_bytes());
-                    out.extend_from_slice(&ext.max.to_ne_bytes());
+                if is_flt {
+                    let sf = gm.val.sum_f;
+                    out.extend_from_slice(&sf.to_ne_bytes());
                 } else {
-                    put_var(out, wire_zig(ext.min));
-                    put_var(out, wire_zig(ext.max));
+                    let sum = i128_from_a8(gm.val.sum);
+                    put_var128(out, wire_zig128(sum));
                 }
             }
-            if (ext_mode & SIFT_EXT_WIRE_COUNTS) != 0 {
-                put_dim_ext_counts(out, a, d, m);
-            }
-            if (ext_mode & SIFT_EXT_WIRE_TOP2) != 0 {
-                put_dim_ext_top2(out, a, d, m, ext_top2_min_rows(ext_mode));
-            }
-        }
-        if mm_test(wire_bin_meas, m) {
-            let ord = shape_bin_ord(&a.shape, m) as usize;
-            for b in 0..5 {
+            if a.shape.minmax {
                 for g in 0..ng {
-                    // SAFETY: `g < ng`.
-                    let rec = unsafe { dim_rec(&a.shape, d, g) };
-                    // SAFETY: `mi < nmeas`.
-                    if unsafe { (*rec_m_mut(rec, nk).add(mi)).nn } > 0 {
-                        // SAFETY: `ord < shape_nbins`.
-                        let bv = unsafe { (*rec_bins_mut(&a.shape, rec, nk).add(ord)).bin_n[b] };
-                        put_var(out, bv);
+                    let rec = dim_rec(&a.shape, d, g);
+                    if (*rec_m_mut(rec, nk).add(mi)).nn == 0 {
+                        continue;
+                    }
+                    let ext = *rec_ext_mut(&a.shape, rec, nk).add(mi);
+                    if float_bits && is_flt {
+                        out.extend_from_slice(&ext.min.to_ne_bytes());
+                        out.extend_from_slice(&ext.max.to_ne_bytes());
+                    } else {
+                        put_var(out, wire_zig(ext.min));
+                        put_var(out, wire_zig(ext.max));
+                    }
+                }
+                if (ext_mode & SIFT_EXT_WIRE_COUNTS) != 0 {
+                    put_dim_ext_counts(out, a, d, m);
+                }
+                if (ext_mode & SIFT_EXT_WIRE_TOP2) != 0 {
+                    put_dim_ext_top2(out, a, d, m, ext_top2_min_rows(ext_mode));
+                }
+            }
+            if mm_test(wire_bin_meas, m) {
+                let ord = shape_bin_ord(&a.shape, m) as usize;
+                for b in 0..5 {
+                    for g in 0..ng {
+                        let rec = dim_rec(&a.shape, d, g);
+                        if (*rec_m_mut(rec, nk).add(mi)).nn > 0 {
+                            let bv = (*rec_bins_mut(&a.shape, rec, nk).add(ord)).bin_n[b];
+                            put_var(out, bv);
+                        }
                     }
                 }
             }

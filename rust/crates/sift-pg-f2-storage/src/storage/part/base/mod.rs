@@ -201,41 +201,19 @@ pub(crate) fn part_total_extents(p: *const sift_pg_col::host::types::CSiftPart) 
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(72).cast::<u32>() }
 }
-#[inline]
-pub(crate) fn part_secdir(p: *const sift_pg_col::host::types::CSiftPart) -> *const CSecDirEntry {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.byte_add(112).cast() }
-}
-#[inline]
-pub(crate) fn part_extents(p: *const sift_pg_col::host::types::CSiftPart) -> *const CExtent {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.byte_add(120).cast() }
-}
-#[inline]
-pub(crate) fn part_pagestart(p: *const sift_pg_col::host::types::CSiftPart) -> *const u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.byte_add(128).cast() }
-}
+
 #[inline]
 pub(crate) fn part_header_blk(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(136).cast::<u32>() }
 }
-#[inline]
-pub(crate) fn part_extlist_pages(p: *const sift_pg_col::host::types::CSiftPart) -> *const u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.byte_add(144).cast() }
-}
+
 #[inline]
 pub(crate) fn part_nextlist_pages(p: *const sift_pg_col::host::types::CSiftPart) -> c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(152).cast::<c_int>() }
 }
-#[inline]
-pub(crate) fn part_inline_payload(p: *const sift_pg_col::host::types::CSiftPart) -> *const c_char {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.byte_add(160).cast() }
-}
+
 #[inline]
 pub(crate) fn part_inline_len(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -246,16 +224,7 @@ pub(crate) fn part_is_packed(p: *const sift_pg_col::host::types::CSiftPart) -> b
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(172).cast::<bool>() }
 }
-#[inline]
-pub fn part_remote(p: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.byte_add(176).cast() }
-}
-#[inline]
-pub(crate) fn part_wide(p: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.byte_add(184).cast() }
-}
+
 #[inline]
 pub(crate) fn part_decoded_slot(
     p: *const sift_pg_col::host::types::CSiftPart,
@@ -421,3 +390,13 @@ pub use crate::f2::storage::root::stor_pg::{
     sift_r3_wide_colz_require_try, sift_r3_wide_note_disk, sift_r3_wide_note_stream,
     sift_r3_wide_read_block_try,
 };
+
+sift_pg_base::ptr_field_accessors! { val;
+    pub(crate) fn part_secdir(p: *const sift_pg_col::host::types::CSiftPart) -> *const CSecDirEntry = @112;
+    pub(crate) fn part_extents(p: *const sift_pg_col::host::types::CSiftPart) -> *const CExtent = @120;
+    pub(crate) fn part_pagestart(p: *const sift_pg_col::host::types::CSiftPart) -> *const u64 = @128;
+    pub(crate) fn part_extlist_pages(p: *const sift_pg_col::host::types::CSiftPart) -> *const u32 = @144;
+    pub(crate) fn part_inline_payload(p: *const sift_pg_col::host::types::CSiftPart) -> *const c_char = @160;
+    pub fn part_remote(p: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void = @176;
+    pub(crate) fn part_wide(p: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void = @184;
+}

@@ -29,25 +29,25 @@ pub(crate) unsafe fn grp_scan_tail(
     (mut np, mut mo, mut last): (u32, u32, u32),
     out: GrpScanOut,
 ) {
-    while j < n {
-        // SAFETY: `j < n` within `t`.
-        let v = unsafe { *t.add(j as usize) };
-        if ((v >> (16 + SIFT_GROUP_SHIFT)) as u32) != gid {
-            break;
-        }
-        let pg = ((v >> 16) as u32) & (SIFT_GROUP_PAGES as u32 - 1);
-        let o = (v & 0xFFFF) as u32;
-        if pg != last {
-            np += 1;
-            last = pg;
-        }
-        if o > mo {
-            mo = o;
-        }
-        j += 1;
-    }
-    // SAFETY: caller guarantees valid writable output pointers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        while j < n {
+            let v = *t.add(j as usize);
+            if ((v >> (16 + SIFT_GROUP_SHIFT)) as u32) != gid {
+                break;
+            }
+            let pg = ((v >> 16) as u32) & (SIFT_GROUP_PAGES as u32 - 1);
+            let o = (v & 0xFFFF) as u32;
+            if pg != last {
+                np += 1;
+                last = pg;
+            }
+            if o > mo {
+                mo = o;
+            }
+            j += 1;
+        }
+
         *out.cnt = j;
         *out.npages = np;
         *out.maxoff = mo;
@@ -56,62 +56,61 @@ pub(crate) unsafe fn grp_scan_tail(
 
 #[inline(always)]
 unsafe fn ef_flush_lows(lo_buf: &[u64; SIFT_LIST_BLOCK], cnt: u32, l: u32, lows: *mut u8) {
-    let (mut acc, mut nb, mut p) = (0u64, 0u32, lows);
-    for &v in lo_buf.iter().take(cnt as usize) {
-        if nb + l >= 64 {
-            acc |= v << nb;
-            // SAFETY: caller guarantees `lows` has room for `ceil(cnt * l / 8)` bytes.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (mut acc, mut nb, mut p) = (0u64, 0u32, lows);
+        for &v in lo_buf.iter().take(cnt as usize) {
+            if nb + l >= 64 {
+                acc |= v << nb;
+
                 st8(p, acc);
                 p = p.add(8);
+
+                acc = v >> (64 - nb);
+                nb = nb + l - 64;
+            } else {
+                acc |= v << nb;
+                nb += l;
             }
-            acc = v >> (64 - nb);
-            nb = nb + l - 64;
-        } else {
-            acc |= v << nb;
-            nb += l;
         }
-    }
-    while nb >= 8 {
-        // SAFETY: within `lows` byte capacity.
-        unsafe {
+        while nb >= 8 {
             *p = acc as u8;
             p = p.add(1);
+
+            acc >>= 8;
+            nb -= 8;
         }
-        acc >>= 8;
-        nb -= 8;
-    }
-    if nb != 0 {
-        // SAFETY: within `lows` byte capacity.
-        unsafe { *p = acc as u8 };
+        if nb != 0 {
+            *p = acc as u8;
+        }
     }
 }
 
 #[inline(always)]
-pub(crate) unsafe fn ef_pack_tail(
+pub(crate) fn ef_pack_tail(
     args: &EfPackArgs,
     mut k: u32,
     lo_buf: &mut [u64; SIFT_LIST_BLOCK],
     hi_buf: &mut [u64; SIFT_LIST_BLOCK],
 ) {
-    let mask = (1u64 << args.l) - 1;
-    while k < args.cnt {
-        // SAFETY: `k < args.cnt` within `args.t`.
-        let tk = unsafe { *args.t.add(k as usize) };
-        let blk = (tk >> 16) as u32;
-        let off = (tk & 0xFFFF) as u32;
-        let v = ((u64::from(blk) << args.ob) | u64::from(off - 1)).wrapping_sub(args.x0);
-        lo_buf[k as usize] = v & mask;
-        hi_buf[k as usize] = (v >> args.l) + u64::from(k);
-        k += 1;
-    }
-    if args.l != 0 {
-        // SAFETY: caller guarantees `args.lows` capacity.
-        unsafe { ef_flush_lows(lo_buf, args.cnt, args.l, args.lows) };
-    }
-    for &h in hi_buf.iter().take(args.cnt as usize) {
-        // SAFETY: caller guarantees `args.highs` has room for all high bits.
-        unsafe { *args.highs.add((h >> 3) as usize) |= 1u8 << (h & 7) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mask = (1u64 << args.l) - 1;
+        while k < args.cnt {
+            let tk = *args.t.add(k as usize);
+            let blk = (tk >> 16) as u32;
+            let off = (tk & 0xFFFF) as u32;
+            let v = ((u64::from(blk) << args.ob) | u64::from(off - 1)).wrapping_sub(args.x0);
+            lo_buf[k as usize] = v & mask;
+            hi_buf[k as usize] = (v >> args.l) + u64::from(k);
+            k += 1;
+        }
+        if args.l != 0 {
+            ef_flush_lows(lo_buf, args.cnt, args.l, args.lows);
+        }
+        for &h in hi_buf.iter().take(args.cnt as usize) {
+            *args.highs.add((h >> 3) as usize) |= 1u8 << (h & 7);
+        }
     }
 }
 
@@ -124,20 +123,20 @@ pub(crate) unsafe fn om_scan_tail(
     count: *mut u32,
     maxbit: *mut u32,
 ) {
-    while k < nwords {
-        // SAFETY: `k < nwords` within `om`.
-        let w = unsafe { *om.add(k as usize) };
-        if w != 0 {
-            let top = (k & 7) * 64 + nbits64(w);
-            c += w.count_ones();
-            if top > hi {
-                hi = top;
-            }
-        }
-        k += 1;
-    }
-    // SAFETY: caller guarantees valid writable output pointers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        while k < nwords {
+            let w = *om.add(k as usize);
+            if w != 0 {
+                let top = (k & 7) * 64 + nbits64(w);
+                c += w.count_ones();
+                if top > hi {
+                    hi = top;
+                }
+            }
+            k += 1;
+        }
+
         *count = c;
         *maxbit = hi;
     }

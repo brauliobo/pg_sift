@@ -44,9 +44,10 @@ impl SpillReadBuf {
         spill: *mut c_void,
         part: u32,
     ) -> Result<Option<(u64, &[u8])>, sift_host::SiftError> {
-        let (mut tag, mut len, mut found, mut _ci) = (0u64, 0u32, false, false);
-        // SAFETY: reads next spilled record into `self.ptr`/`self.cap`.
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
+            let (mut tag, mut len, mut found, mut _ci) = (0u64, 0u32, false, false);
+
             spill_get(
                 spill,
                 part,
@@ -56,15 +57,12 @@ impl SpillReadBuf {
                 &mut len,
                 &mut found,
                 &mut _ci,
-            )
-        }?;
-        if !found {
-            return Ok(None);
+            )?;
+            if !found {
+                return Ok(None);
+            }
+            Ok(Some((tag, slice::from_raw_parts(self.ptr, len as usize))))
         }
-        // SAFETY: `self.ptr` covers `len` readable bytes on `found`.
-        Ok(Some((tag, unsafe {
-            slice::from_raw_parts(self.ptr, len as usize)
-        })))
     }
 }
 
@@ -82,21 +80,21 @@ pub struct BsortGuard(pub *mut CSiftBlockSort);
 
 impl BsortGuard {
     pub unsafe fn next_raw<'a>(&self) -> Result<Option<&'a [u8]>, sift_host::SiftError> {
-        let (mut rptr, mut rlen, mut has_row) = (ptr::null(), 0u32, false);
-        // SAFETY: streams next sorted record from active `CSiftBlockSort`.
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
+            let (mut rptr, mut rlen, mut has_row) = (ptr::null(), 0u32, false);
+
             sift_pg_base::host_result!(sift_rs_bsort_next_raw(
                 self.0,
                 &mut rptr,
                 &mut rlen,
                 &mut has_row
-            ))
-        }?;
-        if !has_row {
-            return Ok(None);
+            ))?;
+            if !has_row {
+                return Ok(None);
+            }
+            Ok(Some(slice::from_raw_parts(rptr, rlen as usize)))
         }
-        // SAFETY: `rptr` covers `rlen` readable bytes.
-        Ok(Some(unsafe { slice::from_raw_parts(rptr, rlen as usize) }))
     }
 
     pub unsafe fn spilled_bytes(&self) -> u64 {

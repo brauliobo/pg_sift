@@ -184,7 +184,7 @@ pub(crate) unsafe extern "C" fn sift_fsm_init_list_page(
     unsafe { sift_rs_fsm_init_list_page(page, size_class, flags, next) };
 }
 
-pub(crate) unsafe fn set_high_water_inner(
+pub(crate) fn set_high_water_inner(
     c: &CFsmCtx,
     x: &mut CSiftXlog,
     high_water: u32,
@@ -250,43 +250,43 @@ pub(crate) unsafe fn pop_class_in_inner(
     e: &mut SiftFsmExtent,
     emptied: &mut u32,
 ) -> Result<bool, SiftError> {
-    *emptied = INVALID_BLOCK_NUMBER;
-    // SAFETY: reads class head and free extent count from root.
-    let m = unsafe { fsm_meta_mut(root) };
-    let head = m.class_head[cls as usize];
-    let cnt = m.class_free_extents[cls as usize];
-    if head == INVALID_BLOCK_NUMBER && cnt == 0 {
-        return Ok(false);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *emptied = INVALID_BLOCK_NUMBER;
+        let m = fsm_meta_mut(root);
+        let head = m.class_head[cls as usize];
+        let cnt = m.class_free_extents[cls as usize];
+        if head == INVALID_BLOCK_NUMBER && cnt == 0 {
+            return Ok(false);
+        }
+        if head == INVALID_BLOCK_NUMBER || cnt == 0 {
+            return Err(SiftError::CorruptIndex {
+                msg: format!("The allocator has no free extent of class {cls}."),
+                detail: String::new(),
+            });
+        }
+        let hbuf = read_list_page_inner(c.rel, head, cls as u16, BUFFER_LOCK_EXCLUSIVE)?;
+        let mut hp = ptr::null_mut();
+        let raw_hbuf = hbuf.buf;
+        let r = sift_f2_pg_xlog_register_try(x, raw_hbuf, 0, &mut hp);
+        if r.is_ok() {
+            let _ = hbuf.into_raw();
+        }
+        r?;
+        let mut is_empty = false;
+        let mut next_blk = INVALID_BLOCK_NUMBER;
+        sift_rs_fsm_pop_list_head(hp, cls as u16, e, &mut is_empty, &mut next_blk)?;
+        if is_empty {
+            m.class_head[cls as usize] = next_blk;
+            window_popped(root, cls, head);
+            *emptied = head;
+        }
+        m.class_free_extents[cls as usize] -= 1;
+        Ok(true)
     }
-    if head == INVALID_BLOCK_NUMBER || cnt == 0 {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("The allocator has no free extent of class {cls}."),
-            detail: String::new(),
-        });
-    }
-    let hbuf = read_list_page_inner(c.rel, head, cls as u16, BUFFER_LOCK_EXCLUSIVE)?;
-    let mut hp = ptr::null_mut();
-    let raw_hbuf = hbuf.buf;
-    let r = unsafe { sift_f2_pg_xlog_register_try(x, raw_hbuf, 0, &mut hp) };
-    if r.is_ok() {
-        let _ = hbuf.into_raw();
-    }
-    r?;
-    let mut is_empty = false;
-    let mut next_blk = INVALID_BLOCK_NUMBER;
-    // SAFETY: pops last extent from head list page.
-    unsafe { sift_rs_fsm_pop_list_head(hp, cls as u16, e, &mut is_empty, &mut next_blk) }?;
-    if is_empty {
-        m.class_head[cls as usize] = next_blk;
-        // SAFETY: clears window cache if head was popped.
-        unsafe { window_popped(root, cls, head) };
-        *emptied = head;
-    }
-    m.class_free_extents[cls as usize] -= 1;
-    Ok(true)
 }
 
-pub(crate) unsafe fn pop_class_inner(
+pub(crate) fn pop_class_inner(
     c: &mut CFsmCtx,
     cls: c_int,
     e: &mut SiftFsmExtent,
@@ -309,12 +309,11 @@ pub(crate) unsafe fn pop_class_inner(
     Ok(true)
 }
 
-pub(crate) unsafe fn ctx_lock_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
+pub(crate) fn ctx_lock_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
     // SAFETY: tracks allocator touch and captures horizon before locking block 0.
     unsafe { sift_fsm_track_alloc(c.rel) };
     ctx_horizon_inner(c)?;
-    // SAFETY: records block 0 exclusive lock telemetry.
-    unsafe { sift_f2_pg_note_block0_x(SIFT_B0_FSM) };
+    sift_f2_pg_note_block0_x(SIFT_B0_FSM);
     let buf0 = PgBuf::lock_meta(c.rel, BUFFER_LOCK_EXCLUSIVE)?;
     c.buf0 = buf0.into_raw();
     Ok(())
@@ -334,7 +333,7 @@ pub(crate) unsafe fn ctx_open_shared_inner(
     })
 }
 
-pub(crate) unsafe fn ctx_exclusive_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
+pub(crate) fn ctx_exclusive_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
     if !c.shared {
         return Ok(());
     }
@@ -342,7 +341,7 @@ pub(crate) unsafe fn ctx_exclusive_inner(c: &mut CFsmCtx) -> Result<(), SiftErro
     unsafe { sift_f2_pg_buf_unlock_release(c.buf0) };
     c.buf0 = INVALID_BUFFER;
     c.shared = false;
-    unsafe { ctx_lock_inner(c) }
+    ctx_lock_inner(c)
 }
 
 /// Direct C-ABI export replacing `sift_fsm_ctx_open`.
@@ -356,7 +355,7 @@ pub unsafe extern "C" fn sift_fsm_ctx_open(rel: *mut sift_abi::HostRel) -> CFsmC
             rel,
             ..CFsmCtx::default()
         };
-        unsafe { ctx_lock_inner(&mut c)? };
+        ctx_lock_inner(&mut c)?;
         Ok(c)
     })
 }
@@ -421,7 +420,7 @@ pub(crate) unsafe fn fsm_h_op_rs(
     let c = unsafe { &mut *ctx.cast::<CFsmCtx>() };
     let (mut o0, mut o1) = (0u64, 0u64);
     match op {
-        1 => unsafe { ctx_exclusive_inner(c)? },
+        1 => ctx_exclusive_inner(c)?,
         2 => reclaim_batch_inner(c)?,
         3 => {
             let _ = reclaim_locked_inner(c, ptr::null_mut())?;
@@ -434,16 +433,16 @@ pub(crate) unsafe fn fsm_h_op_rs(
                 nblocks: 0,
                 fence: 0,
             };
-            o0 = u64::from(unsafe { pop_class_inner(c, a0 as c_int, &mut e)? });
+            o0 = u64::from(pop_class_inner(c, a0 as c_int, &mut e)?);
             o1 = u64::from(e.start);
         }
         7 => o0 = u64::from(push_free_run_step_inner(c, a0 as u32, a1 as u32)?),
         8 => {
-            unsafe { ctx_exclusive_inner(c)? };
+            ctx_exclusive_inner(c)?;
             let start = unsafe { sift_fsm_high_water(c) };
             high_water_check_inner(start, a0 as u32)?;
             let mut x = PgXlog::start(c.rel, c.buf0)?;
-            unsafe { set_high_water_inner(c, &mut x.raw, start + a0 as u32)? };
+            set_high_water_inner(c, &mut x.raw, start + a0 as u32)?;
             x.finish()?;
             o0 = u64::from(start);
         }
@@ -517,7 +516,7 @@ pub(crate) fn alloc_below_inner(
         keep_empty: true,
         ..CFsmCtx::default()
     });
-    unsafe { ctx_lock_inner(&mut cg.0)? };
+    ctx_lock_inner(&mut cg.0)?;
     let mut n: i32 = 0;
     unsafe {
         sift_rs_fsm_alloc_below_locked(

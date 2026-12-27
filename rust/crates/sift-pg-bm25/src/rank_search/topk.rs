@@ -118,8 +118,7 @@ fn tie_hit(r: &Ranker, tk: &SiftTopK, score: f32) -> bool {
 }
 
 pub(super) fn rank_fits(bytes: usize) -> bool {
-    // SAFETY: reads `work_mem` GUC.
-    let wm = unsafe { rank_work_mem_kb().max(1) as usize };
+    let wm = rank_work_mem_kb().max(1) as usize;
     bytes <= wm * 1024 / 2
 }
 
@@ -143,7 +142,7 @@ pub(super) fn hot_take(r: &mut Ranker, vis: u64) -> u64 {
     r.hot.remove(&vis).unwrap_or(vis)
 }
 
-pub(super) unsafe fn rank_spill_end_rs(r: &mut Ranker) {
+pub(super) fn rank_spill_end_rs(r: &mut Ranker) {
     if !r.spill.is_null() {
         // SAFETY: `r.spill` is a valid `SiftHitSpill`.
         unsafe { rank_hitspill_end(r.spill) };

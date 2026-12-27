@@ -173,9 +173,7 @@ pub(crate) fn sweep_rs(index: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> C
     };
     unsafe {
         bms_free(orphans.cast());
-        if !ext.is_null() {
-            sift_host_free(ext);
-        }
+        sift_pg_base::guard::free_opt(ext);
     }
     maint_unlock(index, true);
     if st.is_ok() { Ok(blocks) } else { Err(st) }

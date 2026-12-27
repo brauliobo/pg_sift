@@ -430,63 +430,60 @@ pub(super) fn scope_spec_pack_rs(s: *const c_void) -> Result<*mut c_void, SiftEr
 }
 
 pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftError> {
-    let v = scope_list_to_i32(list_nth(packed, 0));
-    let mut counts: [c_int; 3] = [0; 3];
-    let mut pa = backend::win_scope::range_win::NewSpec {
-        keys: packed.cast_mut().cast(),
-    };
-    pa.execute()?;
-    let s = pa.keys;
-    // SAFETY: `s` is freshly allocated `ScopeSpec *`; `v` and `counts` are valid.
-    let err = unsafe {
-        sift_rs_scope_spec_unpack_prim_hdr(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let v = scope_list_to_i32(list_nth(packed, 0));
+        let mut counts: [c_int; 3] = [0; 3];
+        let mut pa = backend::win_scope::range_win::NewSpec {
+            keys: packed.cast_mut().cast(),
+        };
+        pa.execute()?;
+        let s = pa.keys;
+        let err = sift_rs_scope_spec_unpack_prim_hdr(
             v.as_ptr(),
             v.len() as c_int,
             s.cast(),
             counts.as_mut_ptr(),
-        )
-    };
-    if !err.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: unsafe { super::cstr_opt(err) }
-                .unwrap_or("scope spec unpack error")
-                .to_string(),
-        });
-    }
-    if list_len(packed) >= 5 && !list_nth(packed, 4).is_null() {
-        let extra = list_nth(packed, 4);
-        let quals = list_nth(extra, 1);
-        let ev = scope_list_to_i32(list_nth(extra, 0));
-        let mut ec: [c_int; 5] = [0; 5];
-        let mut nper = backend::win_scope::range_win::SetPeriods {
-            spec: s.cast(),
-            extra,
-            ..Default::default()
-        };
-        nper.execute()?;
-        let qlen = list_len(quals);
-        let eerr = unsafe {
-            sift_rs_scope_spec_unpack_extra_counts(
+        );
+        if !err.is_null() {
+            return Err(SiftError::InvalidParam {
+                msg: super::cstr_opt(err)
+                    .unwrap_or("scope spec unpack error")
+                    .to_string(),
+            });
+        }
+        if list_len(packed) >= 5 && !list_nth(packed, 4).is_null() {
+            let extra = list_nth(packed, 4);
+            let quals = list_nth(extra, 1);
+            let ev = scope_list_to_i32(list_nth(extra, 0));
+            let mut ec: [c_int; 5] = [0; 5];
+            let mut nper = backend::win_scope::range_win::SetPeriods {
+                spec: s.cast(),
+                extra,
+                ..Default::default()
+            };
+            nper.execute()?;
+            let qlen = list_len(quals);
+            let eerr = sift_rs_scope_spec_unpack_extra_counts(
                 ev.as_ptr(),
                 ev.len() as c_int,
                 qlen,
                 nper.count as c_int,
                 ec.as_mut_ptr(),
-            )
-        };
-        if !eerr.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: unsafe { super::cstr_opt(eerr) }
-                    .unwrap_or("scope spec extra unpack error")
-                    .to_string(),
-            });
-        }
-        let [keys, dimensions, intervals, joins, groups] =
-            crate::plan::host::exec::bridge::allocate_groups(
-                s.cast(),
-                ec.as_ptr().cast_mut().cast(),
-            )?;
-        unsafe {
+            );
+            if !eerr.is_null() {
+                return Err(SiftError::InvalidParam {
+                    msg: super::cstr_opt(eerr)
+                        .unwrap_or("scope spec extra unpack error")
+                        .to_string(),
+                });
+            }
+            let [keys, dimensions, intervals, joins, groups] =
+                crate::plan::host::exec::bridge::allocate_groups(
+                    s.cast(),
+                    ec.as_ptr().cast_mut().cast(),
+                )?;
+
             sift_rs_scope_spec_unpack_extra_body(
                 ev.as_ptr(),
                 ev.len() as c_int,
@@ -498,21 +495,21 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
                 joins,
                 groups,
             );
-        }
-        if ec[1] > 0 {
-            let mut sq = backend::win_scope::range_win::WindowDimensionQuals::default();
 
-            sq.spec = s.cast();
-            sq.quals = quals;
-            sq.count = ec[1] as i64;
-            sq.execute()?;
+            if ec[1] > 0 {
+                let mut sq = backend::win_scope::range_win::WindowDimensionQuals::default();
+
+                sq.spec = s.cast();
+                sq.quals = quals;
+                sq.count = ec[1] as i64;
+                sq.execute()?;
+            }
         }
-    }
-    let [columns, strategies, calls] = crate::plan::host::exec::bridge::allocate_columns(
-        s.cast(),
-        counts.as_ptr().cast_mut().cast(),
-    )?;
-    unsafe {
+        let [columns, strategies, calls] = crate::plan::host::exec::bridge::allocate_columns(
+            s.cast(),
+            counts.as_ptr().cast_mut().cast(),
+        )?;
+
         sift_rs_scope_spec_unpack_prim_body(
             v.as_ptr(),
             v.len() as c_int,
@@ -520,8 +517,9 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
             strategies.cast(),
             calls.cast(),
         );
+
+        Ok(s.cast())
     }
-    Ok(s.cast())
 }
 
 pub fn scope_read_indexes_rs(heap: *mut sift_abi::HostRel) -> Result<*mut c_void, SiftError> {

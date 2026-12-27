@@ -42,31 +42,28 @@ pub struct SiftCfDeltaVert {
 }
 
 unsafe fn cf_unpack_rows(src: *const u8, w: u32, rows: u32, dst: &mut [u32; VBLOCK as usize]) {
-    let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
-    for r in 0..rows {
-        let bp = r * w;
-        let sh = bp & 31;
-        // SAFETY: `src` holds at least `ceil(rows * w / 32) * 128` bytes.
-        let a = unsafe { src.add(((bp >> 5) as usize) * 128) };
-        let d = &mut dst[(r as usize) * 32..(r as usize) * 32 + 32];
-        if sh + w > 32 {
-            // SAFETY: crossing row reads from `a + 128`, within the block's packed words.
-            let b = unsafe { a.add(128) };
-            for (l, slot) in d.iter_mut().enumerate() {
-                // SAFETY: `4 * l + 4 <= 128`, unaligned u32 read supported.
-                let (x, y) = unsafe {
-                    (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
+        for r in 0..rows {
+            let bp = r * w;
+            let sh = bp & 31;
+            let a = src.add(((bp >> 5) as usize) * 128);
+            let d = &mut dst[(r as usize) * 32..(r as usize) * 32 + 32];
+            if sh + w > 32 {
+                let b = a.add(128);
+                for (l, slot) in d.iter_mut().enumerate() {
+                    let (x, y) = (
                         u32::from_le(ptr::read_unaligned(a.add(4 * l).cast::<u32>())),
                         u32::from_le(ptr::read_unaligned(b.add(4 * l).cast::<u32>())),
-                    )
-                };
-                *slot = ((x >> sh) | (y << (32 - sh))) & mask;
-            }
-        } else {
-            for (l, slot) in d.iter_mut().enumerate() {
-                // SAFETY: `4 * l + 4 <= 128`, unaligned u32 read supported.
-                let x = unsafe { u32::from_le(ptr::read_unaligned(a.add(4 * l).cast::<u32>())) };
-                *slot = (x >> sh) & mask;
+                    );
+                    *slot = ((x >> sh) | (y << (32 - sh))) & mask;
+                }
+            } else {
+                for (l, slot) in d.iter_mut().enumerate() {
+                    let x = u32::from_le(ptr::read_unaligned(a.add(4 * l).cast::<u32>()));
+                    *slot = (x >> sh) & mask;
+                }
             }
         }
     }
@@ -89,96 +86,89 @@ pub unsafe extern "C" fn sift_cf_for_vert(
     t: *const SiftCfTest,
     out: *mut u64,
 ) -> SiftCfResult {
-    if c.is_null() || t.is_null() {
-        return SiftCfResult::Unsupported;
-    }
-    // SAFETY: caller guarantees valid `c` and `t`.
-    let (cf, test) = unsafe { (&*c, &*t) };
-    let bits = u32::from(cf.bits);
-    if !(1..=32).contains(&bits) {
-        return SiftCfResult::Unsupported;
-    }
-    if cf.n == 0 {
-        return SiftCfResult::False;
-    }
-    let bv = bounds_verdict(test, &cf.range);
-    if bv != SiftCfResult::Bits {
-        return bv;
-    }
-    let (a, span) = if is_range(test) {
-        match offset_window(test, cf.base, width_mask(bits)) {
-            Ok(w) => w,
-            Err(res) => return res,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if c.is_null() || t.is_null() {
+            return SiftCfResult::Unsupported;
         }
-    } else {
-        (0, 0)
-    };
-    let bm = set_bitmap(test, cf.base, width_mask(bits), &cf.range);
-    let mut vals = [0u32; 16];
-    let mut nvals = 0u32;
-    if bm.is_none()
-        && (test.kind == SiftCfKind::Set || test.kind == SiftCfKind::NSet)
-        && test.nset <= 16
-    {
-        nvals = collect_set_offsets(test, cf.base, bits, &mut vals);
-        if nvals == 0 {
-            return if test.kind == SiftCfKind::Set {
-                SiftCfResult::False
-            } else {
-                SiftCfResult::True
-            };
+        let (cf, test) = (&*c, &*t);
+        let bits = u32::from(cf.bits);
+        if !(1..=32).contains(&bits) {
+            return SiftCfResult::Unsupported;
         }
-    }
-    if out.is_null() || cf.words.is_null() {
-        return SiftCfResult::Unsupported;
-    }
-    // SAFETY: caller guarantees `out` and optional `cf.live` hold `words_of(cf.n)` words.
-    let (out_slice, live) = unsafe { prepare_out_and_live(out, cf.live, cf.n) };
-    let rt = test_to_rust(test);
-    let mut tmp = [0u32; VBLOCK as usize];
-    let nblks = cf.n.div_ceil(VBLOCK);
-
-    for blk in 0..nblks {
-        if !vblock_is_live(live, blk, cf.n) {
-            cfstat_add(4, 1);
-            continue;
+        if cf.n == 0 {
+            return SiftCfResult::False;
         }
-        cfstat_add(2, 1);
-        cfstat_add(3, 1);
-        let cnt = VBLOCK.min(cf.n - blk * VBLOCK);
-        let rows = cnt.div_ceil(32);
-        // SAFETY: block `blk` starts at `blk * VROWS * bits * 4` bytes inside `cf.words`.
-        let bsrc = unsafe {
-            cf.words
-                .add((blk as usize) * (VROWS as usize) * (bits as usize) * 4)
+        let bv = bounds_verdict(test, &cf.range);
+        if bv != SiftCfResult::Bits {
+            return bv;
+        }
+        let (a, span) = if is_range(test) {
+            match offset_window(test, cf.base, width_mask(bits)) {
+                Ok(w) => w,
+                Err(res) => return res,
+            }
+        } else {
+            (0, 0)
         };
-        let w0 = (blk as usize) * VBLOCK_WORDS;
-        let bout_nw = words_of(cnt);
-        let bout = &mut out_slice[w0..w0 + bout_nw];
-
-        if is_range(test) {
-            // SAFETY: `bsrc` holds `rows` vertical-packed rows of width `bits`.
-            unsafe { cf_unpack_rows(bsrc, bits, rows, &mut tmp) };
-            // SAFETY: `tmp` holds `cnt` `u32` values (`4 * cnt` LE bytes on LE hosts).
-            let tmp_bytes =
-                unsafe { slice::from_raw_parts(tmp.as_ptr().cast::<u8>(), (cnt as usize) * 4) };
-            range_width_u32(tmp_bytes, cnt, a as u32, span as u32, bout);
-        } else if bm.is_some()
-            || (test.kind == SiftCfKind::Member && cf.base == 0 && test.nmember > 0)
+        let bm = set_bitmap(test, cf.base, width_mask(bits), &cf.range);
+        let mut vals = [0u32; 16];
+        let mut nvals = 0u32;
+        if bm.is_none()
+            && (test.kind == SiftCfKind::Set || test.kind == SiftCfKind::NSet)
+            && test.nset <= 16
         {
-            let (mb_ptr, mlim) = match bm {
-                Some((ref b, lim)) => (b.as_ptr(), lim),
-                None => (test.member, u64::from(test.nmember - 1)),
-            };
-            cfstat_add(8, 1);
-            // SAFETY: delegates to `sift_cf_simd->vblock_bitmap` with valid block pointers.
-            unsafe {
-                (active_cf_simd().vblock_bitmap)(bsrc, bits, rows, mb_ptr, mlim, bout.as_mut_ptr())
-            };
-        } else if nvals > 0 {
-            cfstat_add(7, 1);
-            // SAFETY: delegates to `sift_cf_simd->vblock_set` with valid block pointers.
-            unsafe {
+            nvals = collect_set_offsets(test, cf.base, bits, &mut vals);
+            if nvals == 0 {
+                return if test.kind == SiftCfKind::Set {
+                    SiftCfResult::False
+                } else {
+                    SiftCfResult::True
+                };
+            }
+        }
+        if out.is_null() || cf.words.is_null() {
+            return SiftCfResult::Unsupported;
+        }
+        let (out_slice, live) = prepare_out_and_live(out, cf.live, cf.n);
+        let rt = test_to_rust(test);
+        let mut tmp = [0u32; VBLOCK as usize];
+        let nblks = cf.n.div_ceil(VBLOCK);
+
+        for blk in 0..nblks {
+            if !vblock_is_live(live, blk, cf.n) {
+                cfstat_add(4, 1);
+                continue;
+            }
+            cfstat_add(2, 1);
+            cfstat_add(3, 1);
+            let cnt = VBLOCK.min(cf.n - blk * VBLOCK);
+            let rows = cnt.div_ceil(32);
+            let bsrc = cf
+                .words
+                .add((blk as usize) * (VROWS as usize) * (bits as usize) * 4);
+            let w0 = (blk as usize) * VBLOCK_WORDS;
+            let bout_nw = words_of(cnt);
+            let bout = &mut out_slice[w0..w0 + bout_nw];
+
+            if is_range(test) {
+                cf_unpack_rows(bsrc, bits, rows, &mut tmp);
+                let tmp_bytes =
+                    slice::from_raw_parts(tmp.as_ptr().cast::<u8>(), (cnt as usize) * 4);
+                range_width_u32(tmp_bytes, cnt, a as u32, span as u32, bout);
+            } else if bm.is_some()
+                || (test.kind == SiftCfKind::Member && cf.base == 0 && test.nmember > 0)
+            {
+                let (mb_ptr, mlim) = match bm {
+                    Some((ref b, lim)) => (b.as_ptr(), lim),
+                    None => (test.member, u64::from(test.nmember - 1)),
+                };
+                cfstat_add(8, 1);
+
+                (active_cf_simd().vblock_bitmap)(bsrc, bits, rows, mb_ptr, mlim, bout.as_mut_ptr());
+            } else if nvals > 0 {
+                cfstat_add(7, 1);
+
                 (active_cf_simd().vblock_set)(
                     bsrc,
                     bits,
@@ -186,24 +176,23 @@ pub unsafe extern "C" fn sift_cf_for_vert(
                     vals.as_ptr(),
                     nvals,
                     bout.as_mut_ptr(),
-                )
-            };
-        } else {
-            // SAFETY: `bsrc` holds `rows` vertical-packed rows of width `bits`.
-            unsafe { cf_unpack_rows(bsrc, bits, rows, &mut tmp) };
-            for (j, &off) in tmp.iter().take(cnt as usize).enumerate() {
-                let v = (cf.base as u64).wrapping_add(u64::from(off)) as i64;
-                bout[j >> 6] |= u64::from(rt.test_value(v)) << (j & 63);
+                );
+            } else {
+                cf_unpack_rows(bsrc, bits, rows, &mut tmp);
+                for (j, &off) in tmp.iter().take(cnt as usize).enumerate() {
+                    let v = (cf.base as u64).wrapping_add(u64::from(off)) as i64;
+                    bout[j >> 6] |= u64::from(rt.test_value(v)) << (j & 63);
+                }
             }
         }
-    }
 
-    if test.kind == SiftCfKind::NRange
-        || ((bm.is_some() || nvals > 0) && test.kind == SiftCfKind::NSet)
-    {
-        invert_bits(out_slice, cf.n);
+        if test.kind == SiftCfKind::NRange
+            || ((bm.is_some() || nvals > 0) && test.kind == SiftCfKind::NSet)
+        {
+            invert_bits(out_slice, cf.n);
+        }
+        finish_live(out_slice, live, cf.n)
     }
-    finish_live(out_slice, live, cf.n)
 }
 
 /// # Safety

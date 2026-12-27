@@ -275,12 +275,8 @@ pub(crate) unsafe fn sift_pg_manifest_commit_scopes(
             ed.nrelease = nrelease;
             let _ = crate::host::sift_manifest_commit_directory(rel, &mut ed);
         });
-        if !applied_out.is_null() {
-            *applied_out = app;
-        }
-        if !committed_out.is_null() {
-            *committed_out = com;
-        }
+        sift_pg_base::guard::write_opt(applied_out, app);
+        sift_pg_base::guard::write_opt(committed_out, com);
         st
     }
 }

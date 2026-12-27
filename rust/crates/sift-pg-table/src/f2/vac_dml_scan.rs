@@ -352,10 +352,8 @@ pub unsafe extern "C" fn sift_rs_f2_val_bmp_new(
     step_out: *mut u64,
 ) -> *mut c_void {
     let bmp = F2ValidateBitmap::new(nb, budget_bytes);
-    if !step_out.is_null() {
-        // SAFETY: writable pointer.
-        unsafe { *step_out = bmp.step };
-    }
+    // SAFETY: caller guarantees `step_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(step_out, bmp.step) };
     Box::into_raw(Box::new(bmp)).cast::<c_void>()
 }
 

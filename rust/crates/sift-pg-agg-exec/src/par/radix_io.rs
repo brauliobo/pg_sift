@@ -156,7 +156,7 @@ unsafe fn reserve_chunk(
     }
 }
 
-unsafe fn spill_close(l: &mut CSiftRadixLocal) -> Result<(), SiftError> {
+fn spill_close(l: &mut CSiftRadixLocal) -> Result<(), SiftError> {
     // SAFETY: closes spill BufFile and deletes spill MemoryContext if open.
     unsafe {
         if !l.spill_file.is_null() {
@@ -237,11 +237,11 @@ pub unsafe fn radix_put_inner(
     hash: u64,
     rec: &[u8],
 ) -> Result<(), SiftError> {
-    // SAFETY: `(*l).stage` is a valid `RadixStageBuf`.
-    let stage = unsafe { &mut *(*l).stage };
-    stage.put_rec(hash, rec, |part, blk, _n_items| unsafe {
-        append_block(l, part, blk)
-    })
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let stage = &mut *(*l).stage;
+        stage.put_rec(hash, rec, |part, blk, _n_items| append_block(l, part, blk))
+    }
 }
 
 pub unsafe fn radix_stage_slot_inner(
@@ -445,9 +445,7 @@ pub unsafe fn sift_radix_local_finish(l: *mut CSiftRadixLocal) {
 
 pub unsafe fn sift_radix_local_abort(l: *mut CSiftRadixLocal) {
     // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe {
-        pwt_pg_entry(|| local_free(l));
-    }
+    unsafe { pwt_pg_entry(|| local_free(l)) };
 }
 
 /* ---- SiftRadixSpillReader & scan_part ---- */
@@ -588,9 +586,7 @@ pub unsafe fn sift_radix_scan_part_with(
     arg: *mut c_void,
 ) {
     // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe {
-        pwt_pg_entry(|| radix_scan_part_inner(c, sr, part, keep, fn_cb, arg));
-    }
+    unsafe { pwt_pg_entry(|| radix_scan_part_inner(c, sr, part, keep, fn_cb, arg)) };
 }
 
 pub unsafe fn sift_radix_scan_part(

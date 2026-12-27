@@ -335,7 +335,7 @@ pub unsafe fn sift_f2as_pg_pa_call_zone_sink(
     unsafe { pa_call_sink_at(s, 40, d, zone.cast_mut(), err) }
 }
 pub unsafe fn sift_f2as_pg_work_mem_kb() -> usize {
-    unsafe { cbs_ext().u64s[0] as usize }
+    cbs_ext().u64s[0] as usize
 }
 pub unsafe fn sift_f2as_pg_ord_check_interrupts(err: *mut SiftErrBuf) {
     let mut r = SiftF2AsPgReq::default();
@@ -352,7 +352,7 @@ pub unsafe fn sift_f2as_pg_ord_sort_begin(s: *mut c_void, os: *const c_void, err
     unsafe { crate::preagg::ord::f2_sort_begin_err(s, os, err) };
 }
 pub unsafe fn sift_f2as_pg_ord_sink_fn() -> *const c_void {
-    unsafe { cbs_main()[0] }
+    cbs_main()[0]
 }
 pub unsafe fn sift_f2as_pg_view_datum_idx(
     d: *const c_void,
@@ -412,7 +412,7 @@ pub unsafe fn sift_f2as_pg_ord_qsort_rows(
     stride: usize,
     os: *mut c_void,
 ) {
-    let cmp = unsafe { cbs_main2()[2] }; // f2as_ord_row_qcmp
+    let cmp = cbs_main2()[2]; // f2as_ord_row_qcmp
     unsafe { qsort_arg(rows, nrows, stride, cmp, os) };
 }
 pub unsafe fn sift_f2as_pg_ord_reg_release(
@@ -424,7 +424,7 @@ pub unsafe fn sift_f2as_pg_ord_reg_release(
     if crate::common::err_failed(err) {
         return;
     }
-    let cbs = unsafe { cbs_main() };
+    let cbs = cbs_main();
     unsafe {
         wr_off(cb, 0, cbs[7]); // f2as_ord_release_cb
         wr_off(cb, 8, os);
@@ -572,7 +572,7 @@ pub unsafe fn sift_f2as_pg_scan_sort_drain_begin(s: *mut c_void, err: *mut SiftE
     if crate::common::err_failed(err) {
         return;
     }
-    let cbs = unsafe { cbs_main() };
+    let cbs = cbs_main();
     let mut r = SiftF2AsPgReq::default().p(0, s).p(1, cbs[11]);
     let _ = unsafe { sift_f2as_drain(&mut r, err) };
 }
@@ -592,8 +592,10 @@ pub unsafe fn sift_f2as_pg_scan_survey(scan: *mut HostF2Scan, err: *mut SiftErrB
     let s: *mut c_void = unsafe { rd_off(scan, 56) };
     unsafe { wr_off(s, 4038, true) };
     let mut ctx = [0u64; 32];
-    unsafe { sift_f2as_pg_scan_errctx(scan, ctx.as_mut_ptr().cast(), true) };
-    unsafe { sift_f2as_pg_scan_prepare_run(scan, s, err) };
+    unsafe {
+        sift_f2as_pg_scan_errctx(scan, ctx.as_mut_ptr().cast(), true);
+        sift_f2as_pg_scan_prepare_run(scan, s, err);
+    }
     if !crate::common::err_failed(err) {
         unsafe { sift_f2as_pg_scan_collect(scan, s, err) };
     }

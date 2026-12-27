@@ -112,34 +112,32 @@ pub unsafe fn sift_rs_fsm_apply_empty_victim(
     truncating: bool,
     out: &mut CRsEmptyDropOut,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid writable page buffers and victim/out pointers.
-    let root_buf = unsafe { page_mut(root_page, "sift_rs_fsm_apply_empty_victim") }?;
-    // SAFETY: caller provides optional writable `owner_page` and `prev_page`.
-    let owner_buf = unsafe { opt_page_mut(owner_page, "owner_page") }?;
-    // SAFETY: caller provides optional writable `prev_page`.
-    let prev_buf = unsafe { opt_page_mut(prev_page, "prev_page") }?;
-    // SAFETY: caller provides readable `victim` and writable `out`.
-    let v = unsafe { req_ref(victim, "sift_rs_fsm_apply_empty_victim") }?;
-    // SAFETY: caller provides writable `out`.
-    let dst = unsafe { req_mut(out, "sift_rs_fsm_apply_empty_victim") }?;
-    let ev = EmptySlabVictim {
-        start: BlockNo::new(v.start),
-        nblocks: v.nblocks,
-        owner_blk: BlockNo::new(v.owner_blk),
-        prev_blk: BlockNo::new(v.prev_blk),
-        lone_host: v.lone_host,
-        nslabs_after: v.nslabs_after,
-    };
-    let res = apply_empty_victim_on_pages(root_buf, owner_buf, prev_buf, &ev, hw, truncating)?;
-    *dst = CRsEmptyDropOut {
-        accepted: res.accepted,
-        at_end: res.at_end,
-        clear_chain_flag: res.clear_chain_flag,
-        _pad: 0,
-        new_hw: res.new_hw,
-        nblocks: res.nblocks,
-    };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let root_buf = page_mut(root_page, "sift_rs_fsm_apply_empty_victim")?;
+        let owner_buf = opt_page_mut(owner_page, "owner_page")?;
+        let prev_buf = opt_page_mut(prev_page, "prev_page")?;
+        let v = req_ref(victim, "sift_rs_fsm_apply_empty_victim")?;
+        let dst = req_mut(out, "sift_rs_fsm_apply_empty_victim")?;
+        let ev = EmptySlabVictim {
+            start: BlockNo::new(v.start),
+            nblocks: v.nblocks,
+            owner_blk: BlockNo::new(v.owner_blk),
+            prev_blk: BlockNo::new(v.prev_blk),
+            lone_host: v.lone_host,
+            nslabs_after: v.nslabs_after,
+        };
+        let res = apply_empty_victim_on_pages(root_buf, owner_buf, prev_buf, &ev, hw, truncating)?;
+        *dst = CRsEmptyDropOut {
+            accepted: res.accepted,
+            at_end: res.at_end,
+            clear_chain_flag: res.clear_chain_flag,
+            _pad: 0,
+            new_hw: res.new_hw,
+            nblocks: res.nblocks,
+        };
+        Ok(())
+    }
 }
 
 /// Validates and applies one planned suffix trim directly onto PG page buffers.
@@ -153,37 +151,34 @@ pub unsafe fn sift_rs_fsm_apply_suffix_victim(
     hw: u32,
     out: &mut CRsSuffixTrimOut,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid writable page buffers and victim/out pointers.
-    let (root_buf, owner_buf) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (root_buf, owner_buf) = (
             page_mut(root_page, "sift_rs_fsm_apply_suffix_victim")?,
             opt_page_mut(owner_page, "owner_page")?,
-        )
-    };
-    // SAFETY: caller provides readable `victim` and writable `out`.
-    let (v, dst) = unsafe {
-        (
+        );
+        let (v, dst) = (
             req_ref(victim, "sift_rs_fsm_apply_suffix_victim")?,
             req_mut(out, "sift_rs_fsm_apply_suffix_victim")?,
-        )
-    };
-    let sv = SuffixTrimVictim {
-        start: BlockNo::new(v.start),
-        old_nblocks: v.old_nblocks,
-        keep: v.keep,
-        owner_blk: BlockNo::new(v.owner_blk),
-        nslabs: v.nslabs,
-    };
-    let res = apply_suffix_victim_on_pages(root_buf, owner_buf, &sv, hw)?;
-    *dst = CRsSuffixTrimOut {
-        accepted: res.accepted,
-        at_end: res.at_end,
-        _pad: [0; 2],
-        new_hw: res.new_hw,
-        trim_start: res.trim_start,
-        trim_nblocks: res.trim_nblocks,
-    };
-    Ok(())
+        );
+        let sv = SuffixTrimVictim {
+            start: BlockNo::new(v.start),
+            old_nblocks: v.old_nblocks,
+            keep: v.keep,
+            owner_blk: BlockNo::new(v.owner_blk),
+            nslabs: v.nslabs,
+        };
+        let res = apply_suffix_victim_on_pages(root_buf, owner_buf, &sv, hw)?;
+        *dst = CRsSuffixTrimOut {
+            accepted: res.accepted,
+            at_end: res.at_end,
+            _pad: [0; 2],
+            new_hw: res.new_hw,
+            trim_start: res.trim_start,
+            trim_nblocks: res.trim_nblocks,
+        };
+        Ok(())
+    }
 }
 
 /// Checks whether a host-move target is still valid and returns `(target_idx, new_blk)`.
@@ -197,28 +192,27 @@ pub unsafe fn sift_rs_fsm_validate_host_move(
     out_target_idx: &mut u32,
     out_new_blk: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid readable page and writable output pointers.
-    let (obuf, v_dst) =
-        unsafe { page_ref_and_out(owner_page, out_valid, "sift_rs_fsm_validate_host_move") }?;
-    // SAFETY: caller provides valid `plan` and writable outputs.
-    let hp = HostMovePlan::from(unsafe { req_ref(plan, "sift_rs_fsm_validate_host_move") }?);
-    // SAFETY: caller provides writable `out_target_idx` and `out_new_blk`.
-    let idx_dst = unsafe { req_mut(out_target_idx, "sift_rs_fsm_validate_host_move") }?;
-    // SAFETY: caller provides writable `out_new_blk`.
-    let blk_dst = unsafe { req_mut(out_new_blk, "sift_rs_fsm_validate_host_move") }?;
-    match validate_host_move_target(obuf, &hp)? {
-        Some((at, nb)) => {
-            *v_dst = true;
-            *idx_dst = at as u32;
-            *blk_dst = nb.as_u32();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (obuf, v_dst) =
+            page_ref_and_out(owner_page, out_valid, "sift_rs_fsm_validate_host_move")?;
+        let hp = HostMovePlan::from(req_ref(plan, "sift_rs_fsm_validate_host_move")?);
+        let idx_dst = req_mut(out_target_idx, "sift_rs_fsm_validate_host_move")?;
+        let blk_dst = req_mut(out_new_blk, "sift_rs_fsm_validate_host_move")?;
+        match validate_host_move_target(obuf, &hp)? {
+            Some((at, nb)) => {
+                *v_dst = true;
+                *idx_dst = at as u32;
+                *blk_dst = nb.as_u32();
+            }
+            None => {
+                *v_dst = false;
+                *idx_dst = 0;
+                *blk_dst = BlockNo::INVALID.as_u32();
+            }
         }
-        None => {
-            *v_dst = false;
-            *idx_dst = 0;
-            *blk_dst = BlockNo::INVALID.as_u32();
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Applies a validated chain host move to `root_page`, optional `prev_page`, and `new_page`.
@@ -236,27 +230,24 @@ pub unsafe fn sift_rs_fsm_apply_host_move(
     new_blk: u32,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid readable `owner_page`, writable `out_ok`, and valid `plan`.
-    let (obuf, ok_dst) =
-        unsafe { page_ref_and_out(owner_page, out_ok, "sift_rs_fsm_apply_host_move") }?;
-    // SAFETY: caller provides valid writable page buffers and `plan`.
-    let hp = HostMovePlan::from(unsafe { req_ref(plan, "sift_rs_fsm_apply_host_move") }?);
-    // SAFETY: caller provides valid writable `root_page`, optional `prev_page`, and `new_page`.
-    let rbuf = unsafe { page_mut(root_page, "root_page") }?;
-    // SAFETY: caller provides optional writable `prev_page`.
-    let pbuf = unsafe { opt_page_mut(prev_page, "prev_page") }?;
-    // SAFETY: caller provides writable `new_page`.
-    let nbuf = unsafe { page_mut(new_page, "new_page") }?;
-    *ok_dst = apply_host_move_on_pages(
-        rbuf,
-        obuf,
-        pbuf,
-        nbuf,
-        &hp,
-        target_idx as usize,
-        BlockNo::new(new_blk),
-    )?;
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (obuf, ok_dst) = page_ref_and_out(owner_page, out_ok, "sift_rs_fsm_apply_host_move")?;
+        let hp = HostMovePlan::from(req_ref(plan, "sift_rs_fsm_apply_host_move")?);
+        let rbuf = page_mut(root_page, "root_page")?;
+        let pbuf = opt_page_mut(prev_page, "prev_page")?;
+        let nbuf = page_mut(new_page, "new_page")?;
+        *ok_dst = apply_host_move_on_pages(
+            rbuf,
+            obuf,
+            pbuf,
+            nbuf,
+            &hp,
+            target_idx as usize,
+            BlockNo::new(new_blk),
+        )?;
+        Ok(())
+    }
 }
 
 /// Patches remaining `prev_blk` links in a C `EmptyVictim` array after unlinking `plan[from_idx]`.

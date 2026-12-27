@@ -129,29 +129,26 @@ pub unsafe fn pres_word(s: &SiftCSetC, w: u64) -> u64 {
 
 #[inline]
 unsafe fn runs_get(p: *const u8, w: u8, i: u32) -> u64 {
-    let off = (i as usize) * usize::from(w);
-    match w {
-        1 => {
-            // SAFETY: caller validated bounds in `sift_cset_open`.
-            u64::from(unsafe { *p.add(off) })
-        }
-        2 => {
-            let mut b = [0u8; 2];
-            // SAFETY: bounds validated.
-            unsafe { ptr::copy_nonoverlapping(p.add(off), b.as_mut_ptr(), 2) };
-            u64::from(u16::from_le_bytes(b))
-        }
-        4 => {
-            let mut b = [0u8; 4];
-            // SAFETY: bounds validated.
-            unsafe { ptr::copy_nonoverlapping(p.add(off), b.as_mut_ptr(), 4) };
-            u64::from(u32::from_le_bytes(b))
-        }
-        _ => {
-            let mut b = [0u8; 8];
-            // SAFETY: bounds validated.
-            unsafe { ptr::copy_nonoverlapping(p.add(off), b.as_mut_ptr(), 8) };
-            u64::from_le_bytes(b)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let off = (i as usize) * usize::from(w);
+        match w {
+            1 => u64::from(*p.add(off)),
+            2 => {
+                let mut b = [0u8; 2];
+                ptr::copy_nonoverlapping(p.add(off), b.as_mut_ptr(), 2);
+                u64::from(u16::from_le_bytes(b))
+            }
+            4 => {
+                let mut b = [0u8; 4];
+                ptr::copy_nonoverlapping(p.add(off), b.as_mut_ptr(), 4);
+                u64::from(u32::from_le_bytes(b))
+            }
+            _ => {
+                let mut b = [0u8; 8];
+                ptr::copy_nonoverlapping(p.add(off), b.as_mut_ptr(), 8);
+                u64::from_le_bytes(b)
+            }
         }
     }
 }
@@ -216,23 +213,23 @@ pub unsafe extern "C" fn sift_cset_pres_leaf_ok(
     s: *const SiftColSchema,
     d: *const SiftColDef,
 ) -> bool {
-    if d.is_null() {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if d.is_null() {
+            return false;
+        }
+        if !cpagg_dim_ok(s, d) {
+            return false;
+        }
+        let dr = &*d;
+        dr.parent < 0
+            && dr.store == SIFT_COLS_INT
+            && !def_has_kinds(dr)
+            && matches!(
+                dr.col_type,
+                SIFT_COLT_INT2 | SIFT_COLT_INT4 | SIFT_COLT_INT8 | SIFT_COLT_DATE
+            )
     }
-    // SAFETY: caller guarantees valid `s` and `d`.
-    if !unsafe { cpagg_dim_ok(s, d) } {
-        return false;
-    }
-    // SAFETY: `d` is valid.
-    let dr = unsafe { &*d };
-    // SAFETY: `dr.path` is valid.
-    dr.parent < 0
-        && dr.store == SIFT_COLS_INT
-        && !unsafe { def_has_kinds(dr) }
-        && matches!(
-            dr.col_type,
-            SIFT_COLT_INT2 | SIFT_COLT_INT4 | SIFT_COLT_INT8 | SIFT_COLT_DATE
-        )
 }
 
 /// # Safety
@@ -263,14 +260,13 @@ pub unsafe fn sift_cset_keys_parse(
     names: *const *const c_char,
     spec: *mut SiftCPaggSpecHeadC,
 ) -> *const c_char {
-    if spec.is_null() {
-        return ptr::null();
-    }
-    // SAFETY: caller guarantees valid writable `spec`.
-    let sp = unsafe { &mut *spec };
-    // SAFETY: caller guarantees valid pointers.
-    let err = unsafe {
-        resolve_auto_leaf_list_c(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if spec.is_null() {
+            return ptr::null();
+        }
+        let sp = &mut *spec;
+        let err = resolve_auto_leaf_list_c(
             opt,
             s,
             names,
@@ -278,52 +274,49 @@ pub unsafe fn sift_cset_keys_parse(
             Some(&mut sp.keyauto),
             |sc, def| sift_cset_leaf_ok(sc, def),
             c"not a plain integer, text or uuid column".as_ptr(),
-        )
-    };
-    if err.is_null() && !s.is_null() {
-        // SAFETY: `s` is valid.
-        let sr = unsafe { &*s };
-        let ncols = (sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS);
-        for c in 0..ncols {
-            // SAFETY: `c < sr.ncols`.
-            sp.pres[c] = sp.set[c] && unsafe { sift_cset_pres_leaf_ok(s, sr.cols.add(c)) };
+        );
+        if err.is_null() && !s.is_null() {
+            let sr = &*s;
+            let ncols = (sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS);
+            for c in 0..ncols {
+                sp.pres[c] = sp.set[c] && sift_cset_pres_leaf_ok(s, sr.cols.add(c));
+            }
         }
+        err
     }
-    err
 }
 
 /// # Safety
 /// `c` must be valid; `out` must have room for `c.n` i64 values.
 pub unsafe fn sift_cset_keys(c: *const SiftCPaggColC, out: *mut i64) -> u32 {
-    if c.is_null() || out.is_null() {
-        return 0;
-    }
-    // SAFETY: caller guarantees valid `c`.
-    let cr = unsafe { &*c };
-    let mut m = 0usize;
-    for i in 0..cr.n {
-        // SAFETY: `cr.nulls`, `cr.ovf`, `cr.key` cover `0..cr.n`.
-        if unsafe { bit_test(cr.nulls, i) || bit_test(cr.ovf, i) } {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if c.is_null() || out.is_null() {
+            return 0;
         }
-        // SAFETY: `i < cr.n` and `m < cr.n`.
-        unsafe { *out.add(m) = *cr.key.add(i as usize) };
-        m += 1;
-    }
-    if m > 1 {
-        // SAFETY: `out[..m]` was just populated.
-        let sl = unsafe { core::slice::from_raw_parts_mut(out, m) };
-        sl.sort_unstable();
-        let mut d = 1usize;
-        for i in 1..m {
-            if sl[i] != sl[d - 1] {
-                sl[d] = sl[i];
-                d += 1;
+        let cr = &*c;
+        let mut m = 0usize;
+        for i in 0..cr.n {
+            if bit_test(cr.nulls, i) || bit_test(cr.ovf, i) {
+                continue;
             }
+            *out.add(m) = *cr.key.add(i as usize);
+            m += 1;
         }
-        m = d;
+        if m > 1 {
+            let sl = core::slice::from_raw_parts_mut(out, m);
+            sl.sort_unstable();
+            let mut d = 1usize;
+            for i in 1..m {
+                if sl[i] != sl[d - 1] {
+                    sl[d] = sl[i];
+                    d += 1;
+                }
+            }
+            m = d;
+        }
+        m as u32
     }
-    m as u32
 }
 
 /// # Safety
@@ -420,7 +413,7 @@ pub unsafe extern "C" fn sift_cset_build_filter(
     true
 }
 
-unsafe fn distinct_offsets(c: &SiftCPaggColC, lo: i64, cap: u64) -> Option<Vec<u64>> {
+fn distinct_offsets(c: &SiftCPaggColC, lo: i64, cap: u64) -> Option<Vec<u64>> {
     let mut size = 16usize;
     while (size as u64) < cap.saturating_mul(2).saturating_add(2) {
         size *= 2;
@@ -526,100 +519,92 @@ pub unsafe extern "C" fn sift_cset_build_pres(
     max_bytes: usize,
     out: *mut c_void,
 ) -> bool {
-    if c.is_null() || out.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `c`.
-    let cr = unsafe { &*c };
-    let mut lo = i64::MAX;
-    let mut hi = i64::MIN;
-    let mut nd = 0u64;
-    for i in 0..cr.n {
-        // SAFETY: `cr.nulls`, `cr.ovf`, `cr.key` cover `0..cr.n`.
-        if unsafe { bit_test(cr.nulls, i) || bit_test(cr.ovf, i) } {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if c.is_null() || out.is_null() {
+            return false;
         }
-        // SAFETY: `i < cr.n`.
-        let k = unsafe { *cr.key.add(i as usize) };
-        lo = lo.min(k);
-        hi = hi.max(k);
-        nd += 1;
-    }
-    if nd == 0 {
-        return false;
-    }
-    let base = lo & !63i64;
-    let nwords = ((hi as u64).wrapping_sub(base as u64) / 64) + 1;
-    let w = offset_width((hi as u64).wrapping_sub(lo as u64));
-    let bitmap_fits = (nwords as usize)
-        .saturating_mul(8)
-        .saturating_add(SIFT_CSET_HDR)
-        <= max_bytes;
-    if !bitmap_fits {
-        let cap = if max_bytes > SIFT_CSET_HDR {
-            ((max_bytes - SIFT_CSET_HDR) / usize::from(w)) as u64
-        } else {
-            0
-        };
-        if cap > 0 {
-            // SAFETY: `cr` is valid.
-            if let Some(off) = unsafe { distinct_offsets(cr, lo, cap) } {
-                let buf = encode_list(w, lo, &off);
-                // SAFETY: `out` is a valid `StringInfo`.
-                let _ = unsafe { si_append(out, &buf) };
-                return true;
+        let cr = &*c;
+        let mut lo = i64::MAX;
+        let mut hi = i64::MIN;
+        let mut nd = 0u64;
+        for i in 0..cr.n {
+            if bit_test(cr.nulls, i) || bit_test(cr.ovf, i) {
+                continue;
             }
+            let k = *cr.key.add(i as usize);
+            lo = lo.min(k);
+            hi = hi.max(k);
+            nd += 1;
         }
-        if max_bytes > SIFT_CSET_HDR {
-            // SAFETY: `cr` is valid.
-            if let Some(off) = unsafe { distinct_offsets(cr, lo, u64::from(cr.n)) }
-                && let Some(buf) = encode_runs(lo, &off, max_bytes)
-            {
-                // SAFETY: `out` is a valid `StringInfo`.
-                let _ = unsafe { si_append(out, &buf) };
-                return true;
+        if nd == 0 {
+            return false;
+        }
+        let base = lo & !63i64;
+        let nwords = ((hi as u64).wrapping_sub(base as u64) / 64) + 1;
+        let w = offset_width((hi as u64).wrapping_sub(lo as u64));
+        let bitmap_fits = (nwords as usize)
+            .saturating_mul(8)
+            .saturating_add(SIFT_CSET_HDR)
+            <= max_bytes;
+        if !bitmap_fits {
+            let cap = if max_bytes > SIFT_CSET_HDR {
+                ((max_bytes - SIFT_CSET_HDR) / usize::from(w)) as u64
+            } else {
+                0
+            };
+            if cap > 0 {
+                if let Some(off) = distinct_offsets(cr, lo, cap) {
+                    let buf = encode_list(w, lo, &off);
+                    let _ = si_append(out, &buf);
+                    return true;
+                }
             }
+            if max_bytes > SIFT_CSET_HDR {
+                if let Some(off) = distinct_offsets(cr, lo, u64::from(cr.n))
+                    && let Some(buf) = encode_runs(lo, &off, max_bytes)
+                {
+                    let _ = si_append(out, &buf);
+                    return true;
+                }
+            }
+            return false;
         }
-        return false;
-    }
 
-    let mut bits = vec![0u64; nwords as usize];
-    for i in 0..cr.n {
-        // SAFETY: `cr.nulls`, `cr.ovf`, `cr.key` cover `0..cr.n`.
-        if unsafe { bit_test(cr.nulls, i) || bit_test(cr.ovf, i) } {
-            continue;
-        }
-        // SAFETY: `i < cr.n`.
-        let k = unsafe { *cr.key.add(i as usize) };
-        let d = (k as u64).wrapping_sub(base as u64);
-        bits[(d / 64) as usize] |= 1u64 << (d % 64);
-    }
-    let mut pop = 0u64;
-    for &word in &bits {
-        pop += u64::from(word.count_ones());
-    }
-    if pop * u64::from(w) < nwords * 8 {
-        let mut off = Vec::with_capacity(pop as usize);
-        let delta = (base as u64).wrapping_sub(lo as u64);
-        for (x, &word) in bits.iter().enumerate() {
-            let mut m = word;
-            while m != 0 {
-                let b = m.trailing_zeros();
-                off.push(delta.wrapping_add((x as u64) * 64 + u64::from(b)));
-                m &= m - 1;
+        let mut bits = vec![0u64; nwords as usize];
+        for i in 0..cr.n {
+            if bit_test(cr.nulls, i) || bit_test(cr.ovf, i) {
+                continue;
             }
+            let k = *cr.key.add(i as usize);
+            let d = (k as u64).wrapping_sub(base as u64);
+            bits[(d / 64) as usize] |= 1u64 << (d % 64);
         }
-        let buf = encode_list(w, lo, &off);
-        // SAFETY: `out` is a valid `StringInfo`.
-        let _ = unsafe { si_append(out, &buf) };
-    } else {
-        let mut buf = Vec::with_capacity(SIFT_CSET_HDR + bits.len() * 8);
-        push_head(&mut buf, SIFT_CSET_PRES, 0, pop as u32, base as u64);
+        let mut pop = 0u64;
         for &word in &bits {
-            buf.extend_from_slice(&word.to_le_bytes());
+            pop += u64::from(word.count_ones());
         }
-        // SAFETY: `out` is a valid `StringInfo`.
-        let _ = unsafe { si_append(out, &buf) };
+        if pop * u64::from(w) < nwords * 8 {
+            let mut off = Vec::with_capacity(pop as usize);
+            let delta = (base as u64).wrapping_sub(lo as u64);
+            for (x, &word) in bits.iter().enumerate() {
+                let mut m = word;
+                while m != 0 {
+                    let b = m.trailing_zeros();
+                    off.push(delta.wrapping_add((x as u64) * 64 + u64::from(b)));
+                    m &= m - 1;
+                }
+            }
+            let buf = encode_list(w, lo, &off);
+            let _ = si_append(out, &buf);
+        } else {
+            let mut buf = Vec::with_capacity(SIFT_CSET_HDR + bits.len() * 8);
+            push_head(&mut buf, SIFT_CSET_PRES, 0, pop as u32, base as u64);
+            for &word in &bits {
+                buf.extend_from_slice(&word.to_le_bytes());
+            }
+            let _ = si_append(out, &buf);
+        }
+        true
     }
-    true
 }

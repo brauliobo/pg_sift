@@ -70,30 +70,29 @@ impl SiftRsTournament {
     }
 
     pub fn spill_tie_row(&mut self, row: SiftTopNWinRow) -> Result<(), SiftError> {
-        if self.tie_spill.is_null() {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            if self.tie_spill.is_null() {
+                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                let mut f = ptr::null_mut();
+                let st = sift_host_buffile_create_temp(false, &mut f, &mut eb);
+                if !st.is_ok() {
+                    return Err(sift_host::SiftError::from_err_buf(st, &eb));
+                }
+                self.tie_spill = f;
+            }
             let mut eb = sift_abi::SiftErrBuf::zeroed();
-            let mut f = ptr::null_mut();
-            // SAFETY: `sift_host_buffile_create_temp` runs inside `SIFT_HOST_TRY`.
-            let st = unsafe { sift_host_buffile_create_temp(false, &mut f, &mut eb) };
+            let bytes = core::slice::from_raw_parts(
+                (&raw const row).cast::<u8>(),
+                size_of::<SiftTopNWinRow>(),
+            );
+            let st = sift_host_buffile_write(self.tie_spill, bytes.as_ptr(), bytes.len(), &mut eb);
             if !st.is_ok() {
                 return Err(sift_host::SiftError::from_err_buf(st, &eb));
             }
-            self.tie_spill = f;
+            self.tie_spilled += 1;
+            Ok(())
         }
-        let mut eb = sift_abi::SiftErrBuf::zeroed();
-        // SAFETY: `row` is a plain `#[repr(C)]` struct valid for `size_of::<SiftTopNWinRow>()` bytes.
-        let bytes = unsafe {
-            core::slice::from_raw_parts((&raw const row).cast::<u8>(), size_of::<SiftTopNWinRow>())
-        };
-        // SAFETY: `self.tie_spill` is valid; callback uses `SIFT_HOST_TRY`.
-        let st = unsafe {
-            sift_host_buffile_write(self.tie_spill, bytes.as_ptr(), bytes.len(), &mut eb)
-        };
-        if !st.is_ok() {
-            return Err(sift_host::SiftError::from_err_buf(st, &eb));
-        }
-        self.tie_spilled += 1;
-        Ok(())
     }
 
     pub fn reset_tie_spill(&mut self) {

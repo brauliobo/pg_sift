@@ -36,37 +36,34 @@ pub unsafe extern "C" fn sift_rs_walk_verify_live_legacy(
     dirty_flag: bool,
     live_out: *mut u64,
 ) -> c_int {
-    // SAFETY: caller provides readable byte slices.
-    let (db, lb) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (db, lb) = (
             opt_slice(dirty_bytes, dirty_len),
             opt_slice(live_bytes, live_len),
-        )
-    };
-    let res = verify_live_legacy(
-        nsb,
-        live_npages,
-        ndocs,
-        lh_nsb,
-        lh_ndead,
-        db,
-        lb,
-        dirty_flag,
-    );
-    if live_bytes.is_null() {
-        return match res {
-            Err((1, _)) => 1,
-            _ => 0,
-        };
-    }
-    match res {
-        Ok(()) => 0,
-        Err((code, live)) => {
-            if !live_out.is_null() {
-                // SAFETY: `live_out` is verified non-null.
-                unsafe { *live_out = live };
+        );
+        let res = verify_live_legacy(
+            nsb,
+            live_npages,
+            ndocs,
+            lh_nsb,
+            lh_ndead,
+            db,
+            lb,
+            dirty_flag,
+        );
+        if live_bytes.is_null() {
+            return match res {
+                Err((1, _)) => 1,
+                _ => 0,
+            };
+        }
+        match res {
+            Ok(()) => 0,
+            Err((code, live)) => {
+                sift_pg_base::guard::write_opt(live_out, live);
+                code
             }
-            code
         }
     }
 }
@@ -101,36 +98,32 @@ pub unsafe extern "C" fn sift_rs_walk_verify_group_bounds(
     bad_idx_out: *mut u32,
     bad_ub_out: *mut u8,
 ) -> bool {
-    let ku = k as usize;
-    let mut blks = [0u8; SIFT_BLKS_PER_SB];
-    // SAFETY: caller provides `ku` readable elements and 16 `blk_bound` bytes.
-    let res = unsafe {
-        blks.copy_from_slice(opt_slice(blk_bound, SIFT_BLKS_PER_SB));
-        verify_group_bounds(
-            k1,
-            b,
-            avgdl,
-            opt_slice(tids, ku),
-            opt_slice(tfs, ku),
-            opt_slice(dls, ku),
-            max_bound,
-            grp_bound,
-            &blks,
-        )
-    };
-    match res {
-        Ok(()) => true,
-        Err((idx, ub)) => {
-            // SAFETY: out pointers are writable when non-null.
-            unsafe {
-                if !bad_idx_out.is_null() {
-                    *bad_idx_out = idx as u32;
-                }
-                if !bad_ub_out.is_null() {
-                    *bad_ub_out = ub;
-                }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ku = k as usize;
+        let mut blks = [0u8; SIFT_BLKS_PER_SB];
+        let res = {
+            blks.copy_from_slice(opt_slice(blk_bound, SIFT_BLKS_PER_SB));
+            verify_group_bounds(
+                k1,
+                b,
+                avgdl,
+                opt_slice(tids, ku),
+                opt_slice(tfs, ku),
+                opt_slice(dls, ku),
+                max_bound,
+                grp_bound,
+                &blks,
+            )
+        };
+        match res {
+            Ok(()) => true,
+            Err((idx, ub)) => {
+                sift_pg_base::guard::write_opt(bad_idx_out, idx as u32);
+                sift_pg_base::guard::write_opt(bad_ub_out, ub);
+
+                false
             }
-            false
         }
     }
 }
@@ -180,10 +173,8 @@ pub unsafe extern "C" fn sift_rs_post_blob_len(
     let Some(len) = post_blob_len(flags, post_len, pos_len) else {
         return false;
     };
-    if !out.is_null() {
-        // SAFETY: `out` is verified non-null.
-        unsafe { *out = len };
-    }
+    // SAFETY: caller guarantees `out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(out, len) };
     true
 }
 
@@ -244,18 +235,10 @@ pub unsafe extern "C" fn sift_rs_post_bmw128_ub_params(
     };
     // SAFETY: output pointers are writable per caller contract.
     unsafe {
-        if !blo_out.is_null() {
-            *blo_out = blo;
-        }
-        if !cnt_out.is_null() {
-            *cnt_out = cnt;
-        }
-        if !k1_1mb_out.is_null() {
-            *k1_1mb_out = k1_1mb;
-        }
-        if !k1_b_inv_out.is_null() {
-            *k1_b_inv_out = k1_b_inv;
-        }
+        sift_pg_base::guard::write_opt(blo_out, blo);
+        sift_pg_base::guard::write_opt(cnt_out, cnt);
+        sift_pg_base::guard::write_opt(k1_1mb_out, k1_1mb);
+        sift_pg_base::guard::write_opt(k1_b_inv_out, k1_b_inv);
     }
     true
 }
@@ -270,9 +253,7 @@ pub unsafe extern "C" fn sift_rs_post_bounds_span_plan(
     count_out: *mut usize,
 ) -> c_int {
     let (mode, cnt) = post_bounds_span_plan(has_blob, df, lo, hi);
-    if !count_out.is_null() {
-        // SAFETY: `count_out` is verified non-null.
-        unsafe { *count_out = cnt };
-    }
+    // SAFETY: caller guarantees `count_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(count_out, cnt) };
     mode
 }

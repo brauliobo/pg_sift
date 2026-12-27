@@ -689,7 +689,7 @@ unsafe fn par_next_granule(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
     }
 }
 
-unsafe fn cmp_runs(s: &CF2Src, a: c_int, b: c_int) -> bool {
+fn cmp_runs(s: &CF2Src, a: c_int, b: c_int) -> bool {
     // SAFETY: `a` and `b` index `s.runs`.
     unsafe {
         let ra = &*s.runs.add(a as usize);
@@ -730,27 +730,25 @@ unsafe fn run_live_row(s: *mut CF2Src, r: *mut F2Run, err: *mut SiftErrBuf) -> b
     }
 }
 
-unsafe fn heap_sift_down(s: &CF2Src, heap: &mut [c_int], mut idx: usize) {
+fn heap_sift_down(s: &CF2Src, heap: &mut [c_int], mut idx: usize) {
     let len = heap.len();
-    // SAFETY: live heap entries index initialized runs.
-    unsafe {
-        loop {
-            let l = 2 * idx + 1;
-            if l >= len {
-                break;
-            }
-            let r = l + 1;
-            let best = if r < len && cmp_runs(s, heap[r], heap[l]) {
-                r
-            } else {
-                l
-            };
-            if cmp_runs(s, heap[best], heap[idx]) {
-                heap.swap(idx, best);
-                idx = best;
-            } else {
-                break;
-            }
+
+    loop {
+        let l = 2 * idx + 1;
+        if l >= len {
+            break;
+        }
+        let r = l + 1;
+        let best = if r < len && cmp_runs(s, heap[r], heap[l]) {
+            r
+        } else {
+            l
+        };
+        if cmp_runs(s, heap[best], heap[idx]) {
+            heap.swap(idx, best);
+            idx = best;
+        } else {
+            break;
         }
     }
 }

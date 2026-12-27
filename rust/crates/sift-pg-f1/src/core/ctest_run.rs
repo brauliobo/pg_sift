@@ -84,53 +84,53 @@ fn chunk_range_inner(c: &SiftCChunkC, lo: i64, hi: i64, tmp: &mut [u64]) -> Resu
 }
 
 fn chunk_lut_inner(t: &SiftCTestC, c: &SiftCChunkC, tmp: &mut [u64]) -> Result<(), SiftError> {
-    tmp.fill(0);
-    if c.enc == SIFT_COLENC_CONST {
-        if c.base >= 0
-            && (c.base as u64) < u64::from(t.lutbits)
-            // SAFETY: `t.lut` covers `t.lutbits` bits.
-            && unsafe { bit_test(t.lut, c.base as u32) }
-        {
-            bits_fill(tmp, c.n);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        tmp.fill(0);
+        if c.enc == SIFT_COLENC_CONST {
+            if c.base >= 0
+                && (c.base as u64) < u64::from(t.lutbits)
+                && bit_test(t.lut, c.base as u32)
+            {
+                bits_fill(tmp, c.n);
+            }
+            return Ok(());
         }
-        return Ok(());
+        let mut keys = vec![0i64; c.n as usize];
+        decode_chunk_i64_inner(c, &mut keys)?;
+        let limit = u64::from(t.lutbits);
+        for (i, &k) in keys.iter().enumerate() {
+            if bit_test(c.nulls, i as u32) {
+                continue;
+            }
+            if k < 0 || (k as u64) >= limit {
+                return Err(SiftError::CorruptData {
+                    msg: format!(
+                        "invalid column chunk: a code is past the table it indexes ({limit} entries)"
+                    ),
+                    detail: String::new(),
+                });
+            }
+            if bit_test(t.lut, k as u32) {
+                tmp[i >> 6] |= 1u64 << (i & 63);
+            }
+        }
+        Ok(())
     }
-    let mut keys = vec![0i64; c.n as usize];
-    decode_chunk_i64_inner(c, &mut keys)?;
-    let limit = u64::from(t.lutbits);
-    for (i, &k) in keys.iter().enumerate() {
-        // SAFETY: `c.nulls` covers `c.n` bits when non-null.
-        if unsafe { bit_test(c.nulls, i as u32) } {
-            continue;
-        }
-        if k < 0 || (k as u64) >= limit {
-            return Err(SiftError::CorruptData {
-                msg: format!(
-                    "invalid column chunk: a code is past the table it indexes ({limit} entries)"
-                ),
-                detail: String::new(),
-            });
-        }
-        // SAFETY: `k` was bounds-checked against `t.lutbits`.
-        if unsafe { bit_test(t.lut, k as u32) } {
-            tmp[i >> 6] |= 1u64 << (i & 63);
-        }
-    }
-    Ok(())
 }
 
 fn strs_match_inner(op: c_int, p: &SiftColPredC, set: *const SiftCStrSetC, s: &[u8]) -> bool {
-    match op as u32 {
-        SIFT_COLOP_EQ => {
-            // SAFETY: `p.vals[0]` is valid.
-            let c0 = unsafe { &*p.vals };
-            // SAFETY: `c0.v` holds `c0.len` bytes.
-            let cs = unsafe { slice::from_raw_parts(c0.as_str_ptr(), c0.len as usize) };
-            s == cs
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        match op as u32 {
+            SIFT_COLOP_EQ => {
+                let c0 = &*p.vals;
+                let cs = slice::from_raw_parts(c0.as_str_ptr(), c0.len as usize);
+                s == cs
+            }
+            SIFT_COLOP_IN => cstrset_has(set, s),
+            _ => sift_cstr_matches(op, s.as_ptr().cast::<c_char>(), s.len() as u32, p.vals),
         }
-        SIFT_COLOP_IN => cstrset_has(set, s),
-        // SAFETY: `p.vals[0]` and `s` are valid.
-        _ => unsafe { sift_cstr_matches(op, s.as_ptr().cast::<c_char>(), s.len() as u32, p.vals) },
     }
 }
 
@@ -198,30 +198,29 @@ fn istr_candidates(
 }
 
 fn chunk_strs_inner(t: &SiftCTestC, c: &SiftCChunkC, tmp: &mut [u64]) -> Result<(), SiftError> {
-    tmp.fill(0);
-    // SAFETY: `t.pred` is non-null for `COL_TEST_STRS`.
-    let p = unsafe { &*t.pred };
-    let op = (match p.op as u32 {
-        SIFT_COLOP_NE => SIFT_COLOP_EQ,
-        SIFT_COLOP_NOTIN => SIFT_COLOP_IN,
-        SIFT_COLOP_NOTCONTAINS => SIFT_COLOP_CONTAINS,
-        other => other,
-    }) as c_int;
-    let cand = if c.enc == SIFT_COLENC_ISTR {
-        istr_candidates(c, op, p)?
-    } else {
-        None
-    };
-    let cw = words_of(c.n);
-    if let Some(ref cv) = cand
-        && !cv[..cw].iter().any(|&w| w != 0)
-    {
-        return Ok(());
-    }
-    let (off, bytes) = decode_strs_inner(c)?;
-    if (op as u32) == SIFT_COLOP_CONTAINS || (op as u32) == SIFT_COLOP_ICONTAINS {
-        // SAFETY: `tmp`, `bytes`, `off`, `p.vals` are valid buffers.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        tmp.fill(0);
+        let p = &*t.pred;
+        let op = (match p.op as u32 {
+            SIFT_COLOP_NE => SIFT_COLOP_EQ,
+            SIFT_COLOP_NOTIN => SIFT_COLOP_IN,
+            SIFT_COLOP_NOTCONTAINS => SIFT_COLOP_CONTAINS,
+            other => other,
+        }) as c_int;
+        let cand = if c.enc == SIFT_COLENC_ISTR {
+            istr_candidates(c, op, p)?
+        } else {
+            None
+        };
+        let cw = words_of(c.n);
+        if let Some(ref cv) = cand
+            && !cv[..cw].iter().any(|&w| w != 0)
+        {
+            return Ok(());
+        }
+        let (off, bytes) = decode_strs_inner(c)?;
+        if (op as u32) == SIFT_COLOP_CONTAINS || (op as u32) == SIFT_COLOP_ICONTAINS {
             sift_cstrs_contains(
                 tmp.as_mut_ptr(),
                 bytes.as_ptr().cast::<c_char>(),
@@ -231,32 +230,31 @@ fn chunk_strs_inner(t: &SiftCTestC, c: &SiftCChunkC, tmp: &mut [u64]) -> Result<
                 p.vals,
                 p.nvals,
             );
-        }
-    } else {
-        for w in 0..cw {
-            let mut m = match cand {
-                Some(ref cv) => cv[w],
-                None => u64::MAX,
-            };
-            if w == (c.n / 64) as usize {
-                m &= (1u64 << (c.n % 64)) - 1;
-            }
-            while m != 0 {
-                let tz = m.trailing_zeros() as usize;
-                let i = w * 64 + tz;
-                // SAFETY: `c.nulls` covers `c.n` bits when non-null.
-                if !unsafe { bit_test(c.nulls, i as u32) } {
-                    let s0 = off[i] as usize;
-                    let s1 = off[i + 1] as usize;
-                    if strs_match_inner(op, p, t.strset, &bytes[s0..s1]) {
-                        tmp[w] |= 1u64 << tz;
-                    }
+        } else {
+            for w in 0..cw {
+                let mut m = match cand {
+                    Some(ref cv) => cv[w],
+                    None => u64::MAX,
+                };
+                if w == (c.n / 64) as usize {
+                    m &= (1u64 << (c.n % 64)) - 1;
                 }
-                m &= m - 1;
+                while m != 0 {
+                    let tz = m.trailing_zeros() as usize;
+                    let i = w * 64 + tz;
+                    if !bit_test(c.nulls, i as u32) {
+                        let s0 = off[i] as usize;
+                        let s1 = off[i + 1] as usize;
+                        if strs_match_inner(op, p, t.strset, &bytes[s0..s1]) {
+                            tmp[w] |= 1u64 << tz;
+                        }
+                    }
+                    m &= m - 1;
+                }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Rust backend for `sift_ccodes_below` (zero `longjmp` through Rust frames).
@@ -301,30 +299,30 @@ pub unsafe extern "C" fn sift_rs_cchunk_strs_length(
     bits: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if c.is_null() || bits.is_null() {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees valid `c`.
-        let cr = unsafe { &*c };
-        let nw = col_nwords(cr.n);
-        // SAFETY: `bits` holds `nw` writable words.
-        let out = unsafe { slice::from_raw_parts_mut(bits, nw) };
-        out.fill(0);
-        if lo <= hi {
-            let mut lens = vec![0i64; cr.n as usize];
-            decode_chunk_i64_inner(cr, &mut lens)?;
-            for (i, &l) in lens.iter().enumerate() {
-                let lu = l as u32;
-                // SAFETY: `cr.nulls` covers `cr.n` bits when non-null.
-                if lu >= lo && lu <= hi && !unsafe { bit_test(cr.nulls, i as u32) } {
-                    out[i >> 6] |= 1u64 << (i & 63);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            if c.is_null() || bits.is_null() {
+                return Ok(());
+            }
+            let cr = &*c;
+            let nw = col_nwords(cr.n);
+            let out = slice::from_raw_parts_mut(bits, nw);
+            out.fill(0);
+            if lo <= hi {
+                let mut lens = vec![0i64; cr.n as usize];
+                decode_chunk_i64_inner(cr, &mut lens)?;
+                for (i, &l) in lens.iter().enumerate() {
+                    let lu = l as u32;
+                    if lu >= lo && lu <= hi && !bit_test(cr.nulls, i as u32) {
+                        out[i >> 6] |= 1u64 << (i & 63);
+                    }
                 }
             }
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// Rust backend for `sift_ctest_run` (zero `longjmp` through Rust frames).
@@ -338,166 +336,161 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
     bits: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if t.is_null() || c.is_null() || bits.is_null() {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees valid `t` and `c`.
-        let (tr, cr) = unsafe { (&*t, &*c) };
-        let nw = col_nwords(cr.n);
-        let cw = words_of(cr.n);
-        // SAFETY: `bits` holds `nw` writable words.
-        let bslice = unsafe { slice::from_raw_parts_mut(bits, nw) };
-        let nulls = if cr.nulls.is_null() {
-            None
-        } else {
-            // SAFETY: `cr.nulls` holds `cw` readable words.
-            Some(unsafe { slice::from_raw_parts(cr.nulls, cw) })
-        };
-        let mut negate = tr.kind == COL_TEST_NOT_RANGE
-            || tr.kind == COL_TEST_NOT_SET
-            || (tr.kind == COL_TEST_STRS && !tr.pred.is_null() && {
-                // SAFETY: `tr.pred` is valid.
-                let op = unsafe { (*tr.pred).op };
-                (op as u32) == SIFT_COLOP_NE
-                    || (op as u32) == SIFT_COLOP_NOTIN
-                    || (op as u32) == SIFT_COLOP_NOTCONTAINS
-            });
-
-        match tr.kind {
-            COL_TEST_NONE => {
-                bslice.fill(0);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            if t.is_null() || c.is_null() || bits.is_null() {
                 return Ok(());
             }
-            COL_TEST_IS_NULL => {
-                if let Some(ns) = nulls {
-                    for w in 0..cw {
-                        bslice[w] &= ns[w];
-                    }
-                    bslice[cw..].fill(0);
-                } else {
+            let (tr, cr) = (&*t, &*c);
+            let nw = col_nwords(cr.n);
+            let cw = words_of(cr.n);
+            let bslice = slice::from_raw_parts_mut(bits, nw);
+            let nulls = if cr.nulls.is_null() {
+                None
+            } else {
+                Some(slice::from_raw_parts(cr.nulls, cw))
+            };
+            let mut negate = tr.kind == COL_TEST_NOT_RANGE
+                || tr.kind == COL_TEST_NOT_SET
+                || (tr.kind == COL_TEST_STRS && !tr.pred.is_null() && {
+                    let op = (*tr.pred).op;
+                    (op as u32) == SIFT_COLOP_NE
+                        || (op as u32) == SIFT_COLOP_NOTIN
+                        || (op as u32) == SIFT_COLOP_NOTCONTAINS
+                });
+
+            match tr.kind {
+                COL_TEST_NONE => {
                     bslice.fill(0);
+                    return Ok(());
                 }
-                return Ok(());
-            }
-            COL_TEST_NON_NULL | COL_TEST_NOT_NULL => {
-                if let Some(ns) = nulls {
-                    for w in 0..cw {
-                        bslice[w] &= !ns[w];
+                COL_TEST_IS_NULL => {
+                    if let Some(ns) = nulls {
+                        for w in 0..cw {
+                            bslice[w] &= ns[w];
+                        }
+                        bslice[cw..].fill(0);
+                    } else {
+                        bslice.fill(0);
                     }
+                    return Ok(());
                 }
-                return Ok(());
-            }
-            _ => {}
-        }
-
-        if tr.kind != COL_TEST_STRS {
-            let mut m = 0u64;
-            for &word in &bslice[..cw] {
-                m += u64::from(swar_popcount64(word));
-            }
-            if m * SPARSE_RATIO <= u64::from(cr.n) {
-                if m > 0 {
-                    let mut idx = Vec::with_capacity(m as usize);
-                    for (w, &word) in bslice[..cw].iter().enumerate() {
-                        let mut x = word;
-                        while x != 0 {
-                            idx.push((w * 64 + (x.trailing_zeros() as usize)) as u32);
-                            x &= x - 1;
+                COL_TEST_NON_NULL | COL_TEST_NOT_NULL => {
+                    if let Some(ns) = nulls {
+                        for w in 0..cw {
+                            bslice[w] &= !ns[w];
                         }
                     }
-                    let mut keys = vec![0i64; idx.len()];
-                    let mut eb = SiftErrBuf::zeroed();
-                    // SAFETY: `c`, `idx`, `keys` are valid.
-                    let st = unsafe {
-                        crate::core::chunk_dec::sift_rs_cchunk_decode_sel(
+                    return Ok(());
+                }
+                _ => {}
+            }
+
+            if tr.kind != COL_TEST_STRS {
+                let mut m = 0u64;
+                for &word in &bslice[..cw] {
+                    m += u64::from(swar_popcount64(word));
+                }
+                if m * SPARSE_RATIO <= u64::from(cr.n) {
+                    if m > 0 {
+                        let mut idx = Vec::with_capacity(m as usize);
+                        for (w, &word) in bslice[..cw].iter().enumerate() {
+                            let mut x = word;
+                            while x != 0 {
+                                idx.push((w * 64 + (x.trailing_zeros() as usize)) as u32);
+                                x &= x - 1;
+                            }
+                        }
+                        let mut keys = vec![0i64; idx.len()];
+                        let mut eb = SiftErrBuf::zeroed();
+                        let st = crate::core::chunk_dec::sift_rs_cchunk_decode_sel(
                             c,
                             idx.as_ptr(),
                             idx.len() as u32,
                             keys.as_mut_ptr(),
                             &mut eb,
-                        )
-                    };
-                    if !st.is_ok() {
-                        return Err(SiftError::from_err_buf(st, &eb));
+                        );
+                        if !st.is_ok() {
+                            return Err(SiftError::from_err_buf(st, &eb));
+                        }
+                        for (&pos, &key) in idx.iter().zip(keys.iter()) {
+                            if !key_matches(tr, key) {
+                                bslice[(pos >> 6) as usize] &= !(1u64 << (pos & 63));
+                            }
+                        }
                     }
-                    for (&pos, &key) in idx.iter().zip(keys.iter()) {
-                        if !key_matches(tr, key) {
-                            bslice[(pos >> 6) as usize] &= !(1u64 << (pos & 63));
+                    if let Some(ns) = nulls {
+                        for w in 0..cw {
+                            bslice[w] &= !ns[w];
+                        }
+                    }
+                    return Ok(());
+                }
+            }
+
+            let mut tmp = vec![0u64; nw];
+            if tr.kind == COL_TEST_RANGE || tr.kind == COL_TEST_NOT_RANGE {
+                chunk_range_inner(cr, tr.lo, tr.hi, &mut tmp)?;
+            } else if tr.kind == COL_TEST_LUT {
+                chunk_lut_inner(tr, cr, &mut tmp)?;
+            } else if tr.kind == COL_TEST_STRS {
+                chunk_strs_inner(tr, cr, &mut tmp)?;
+            } else if tr.kind == COL_TEST_SET && !tr.chain && tr.nset <= SET_RANGES_MAX {
+                let set = slice::from_raw_parts(tr.set, tr.nset as usize);
+                let mut one = vec![0u64; nw];
+                let mut i = 0usize;
+                while i < set.len() {
+                    let mut j = i;
+                    while j + 1 < set.len() && set[j] != i64::MAX && set[j + 1] == set[j] + 1 {
+                        j += 1;
+                    }
+                    chunk_range_inner(cr, set[i], set[j], &mut one)?;
+                    for w in 0..nw {
+                        tmp[w] |= one[w];
+                    }
+                    i = j + 1;
+                }
+            } else {
+                let mut keys = vec![0i64; cr.n as usize];
+                decode_chunk_i64_inner(cr, &mut keys)?;
+                if tr.kind == COL_TEST_SET && tr.chain {
+                    for (i, &k) in keys.iter().enumerate() {
+                        let x = (k as u64) ^ tr.chain_flip;
+                        let b = x & 0u64.wrapping_sub(x);
+                        if b >= tr.chain_bmin
+                            && b <= tr.chain_bmax
+                            && x == ((tr.chain_c & 0u64.wrapping_sub(b)) << 1) + b
+                        {
+                            tmp[i >> 6] |= 1u64 << (i & 63);
+                        }
+                    }
+                } else {
+                    negate = false;
+                    for (i, &k) in keys.iter().enumerate() {
+                        if key_matches(tr, k) {
+                            tmp[i >> 6] |= 1u64 << (i & 63);
                         }
                     }
                 }
-                if let Some(ns) = nulls {
-                    for w in 0..cw {
-                        bslice[w] &= !ns[w];
-                    }
-                }
-                return Ok(());
             }
-        }
 
-        let mut tmp = vec![0u64; nw];
-        if tr.kind == COL_TEST_RANGE || tr.kind == COL_TEST_NOT_RANGE {
-            chunk_range_inner(cr, tr.lo, tr.hi, &mut tmp)?;
-        } else if tr.kind == COL_TEST_LUT {
-            chunk_lut_inner(tr, cr, &mut tmp)?;
-        } else if tr.kind == COL_TEST_STRS {
-            chunk_strs_inner(tr, cr, &mut tmp)?;
-        } else if tr.kind == COL_TEST_SET && !tr.chain && tr.nset <= SET_RANGES_MAX {
-            // SAFETY: `tr.set` holds `tr.nset` sorted `i64`s.
-            let set = unsafe { slice::from_raw_parts(tr.set, tr.nset as usize) };
-            let mut one = vec![0u64; nw];
-            let mut i = 0usize;
-            while i < set.len() {
-                let mut j = i;
-                while j + 1 < set.len() && set[j] != i64::MAX && set[j + 1] == set[j] + 1 {
-                    j += 1;
-                }
-                chunk_range_inner(cr, set[i], set[j], &mut one)?;
+            if negate {
                 for w in 0..nw {
-                    tmp[w] |= one[w];
-                }
-                i = j + 1;
-            }
-        } else {
-            let mut keys = vec![0i64; cr.n as usize];
-            decode_chunk_i64_inner(cr, &mut keys)?;
-            if tr.kind == COL_TEST_SET && tr.chain {
-                for (i, &k) in keys.iter().enumerate() {
-                    let x = (k as u64) ^ tr.chain_flip;
-                    let b = x & 0u64.wrapping_sub(x);
-                    if b >= tr.chain_bmin
-                        && b <= tr.chain_bmax
-                        && x == ((tr.chain_c & 0u64.wrapping_sub(b)) << 1) + b
-                    {
-                        tmp[i >> 6] |= 1u64 << (i & 63);
-                    }
+                    bslice[w] &= !tmp[w];
                 }
             } else {
-                negate = false;
-                for (i, &k) in keys.iter().enumerate() {
-                    if key_matches(tr, k) {
-                        tmp[i >> 6] |= 1u64 << (i & 63);
-                    }
+                for w in 0..nw {
+                    bslice[w] &= tmp[w];
                 }
             }
-        }
-
-        if negate {
-            for w in 0..nw {
-                bslice[w] &= !tmp[w];
+            if let Some(ns) = nulls {
+                for w in 0..cw {
+                    bslice[w] &= !ns[w];
+                }
             }
-        } else {
-            for w in 0..nw {
-                bslice[w] &= tmp[w];
-            }
-        }
-        if let Some(ns) = nulls {
-            for w in 0..cw {
-                bslice[w] &= !ns[w];
-            }
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }

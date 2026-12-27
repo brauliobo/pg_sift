@@ -128,7 +128,7 @@ unsafe fn const_int4(n: *const c_void) -> Result<Option<i32>, SiftError> {
     Ok(Some(cf[2] as i32))
 }
 
-pub(crate) unsafe fn numeric_scaled(d: u64, scale: i32) -> Result<Option<i64>, SiftError> {
+pub(crate) fn numeric_scaled(d: u64, scale: i32) -> Result<Option<i64>, SiftError> {
     // SAFETY: invokes PostgreSQL numeric builtin functions via `DirectFunctionCall*Coll` under `c_try`.
     unsafe {
         let p10 = sift_rs_winx_pow10(scale);
@@ -422,7 +422,7 @@ pub unsafe fn sift_agg_winx_filters(
     }
 }
 
-unsafe fn var_numeric(fs: &CSiftWinxFunc, v: &CSiftWinxVal) -> Result<u64, SiftError> {
+fn var_numeric(fs: &CSiftWinxFunc, v: &CSiftWinxVal) -> Result<u64, SiftError> {
     // SAFETY: computes exact PostgreSQL numeric variance / stddev.
     unsafe {
         if (v.var.num.w[0] | v.var.num.w[1] | v.var.num.w[2] | v.var.num.w[3]) == 0 {

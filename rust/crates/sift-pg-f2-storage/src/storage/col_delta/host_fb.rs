@@ -78,15 +78,15 @@ unsafe fn host_load_options_impl(
     s: *mut CSiftF2Store,
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    let mut r_raw = ptr::null();
-    let mut f_raw = ptr::null();
-    let mut skip_s = ptr::null();
-    let mut tslice_s = ptr::null();
-    let mut track = false;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_cd_pg_host_load_info_try` wraps PG reloption lookups in `SIFT_HOST_TRY`.
-    let st = unsafe {
-        sift_cd_pg_host_load_info_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut r_raw = ptr::null();
+        let mut f_raw = ptr::null();
+        let mut skip_s = ptr::null();
+        let mut tslice_s = ptr::null();
+        let mut track = false;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_cd_pg_host_load_info_try(
             rel,
             cx,
             &mut r_raw,
@@ -95,14 +95,12 @@ unsafe fn host_load_options_impl(
             &mut tslice_s,
             &mut track,
             &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let mut schema = ptr::null();
-    // SAFETY: `r_raw` is valid `SiftColRel`.
-    unsafe {
+        );
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let mut schema = ptr::null();
+
         sift_cd_pg_col_info(
             ptr::null_mut(),
             r_raw,
@@ -112,49 +110,46 @@ unsafe fn host_load_options_impl(
             ptr::null_mut(),
             ptr::null_mut(),
         );
-    }
-    // SAFETY: `s`, `f_raw`, and `schema` are valid pointers.
-    let (st_ref, f) = unsafe { (&mut *s, &*f_raw) };
-    let empty = dup_cstr_in_cx(cx, ptr::null())?;
-    st_ref.opts.key_order = empty;
-    st_ref.opts.paths = empty;
-    st_ref.opts.compression = empty;
-    st_ref.opts.scope = empty;
-    st_ref.opts.connect = empty;
-    st_ref.opts.preagg = empty;
-    st_ref.opts.sketches = empty;
-    st_ref.opts.skip_index = dup_cstr_in_cx(cx, skip_s)?;
-    st_ref.opts.time_slice = dup_cstr_in_cx(cx, tslice_s)?;
-    st_ref.opts.auto_maint = true;
-    st_ref.opts.vacuum_truncate = true;
-    st_ref.opts.track_changes = track;
-    st_ref.host_data = r_raw.cast_mut();
-    st_ref.schema = schema.cast_mut();
-    st_ref.ncols = f.ncols;
-    let nc = f.ncols.max(0) as usize;
-    st_ref.kinds = copy_in_cx(cx, f.kinds.cast(), nc * core::mem::size_of::<i32>())?.cast();
-    st_ref.hints = copy_in_cx(cx, f.hints, nc)?;
-    st_ref.scales = copy_in_cx(cx, f.scales, nc)?;
-    st_ref.parent = copy_in_cx(cx, f.parent.cast(), nc * core::mem::size_of::<i16>())?.cast();
-    st_ref.has_groups = f.has_groups;
-    st_ref.time_unit = f.time_unit;
-    st_ref.epoch_kind = f.epoch_kind;
-    st_ref.epoch_mult = f.epoch_mult;
 
-    let natts = st_ref.natts.max(0) as usize;
-    let att_first =
-        pg_alloc_in(cx, (natts + 1) * core::mem::size_of::<c_int>(), false)?.cast::<c_int>();
-    let leaf_attno = pg_alloc_in(cx, nc.max(1) * core::mem::size_of::<i16>(), false)?.cast::<i16>();
-    for a in 0..=natts {
-        // SAFETY: `att_first` has `natts + 1` elements.
-        unsafe { *att_first.add(a) = -1 };
-    }
-    for i in (0..nc).rev() {
-        // SAFETY: `schema` has `nc` columns.
-        let a = unsafe { (*(*schema).cols.add(i)).attno } as usize;
-        let mut is_json = false;
-        // SAFETY: reads `r->json[a]`.
-        unsafe {
+        let (st_ref, f) = (&mut *s, &*f_raw);
+        let empty = dup_cstr_in_cx(cx, ptr::null())?;
+        st_ref.opts.key_order = empty;
+        st_ref.opts.paths = empty;
+        st_ref.opts.compression = empty;
+        st_ref.opts.scope = empty;
+        st_ref.opts.connect = empty;
+        st_ref.opts.preagg = empty;
+        st_ref.opts.sketches = empty;
+        st_ref.opts.skip_index = dup_cstr_in_cx(cx, skip_s)?;
+        st_ref.opts.time_slice = dup_cstr_in_cx(cx, tslice_s)?;
+        st_ref.opts.auto_maint = true;
+        st_ref.opts.vacuum_truncate = true;
+        st_ref.opts.track_changes = track;
+        st_ref.host_data = r_raw.cast_mut();
+        st_ref.schema = schema.cast_mut();
+        st_ref.ncols = f.ncols;
+        let nc = f.ncols.max(0) as usize;
+        st_ref.kinds = copy_in_cx(cx, f.kinds.cast(), nc * core::mem::size_of::<i32>())?.cast();
+        st_ref.hints = copy_in_cx(cx, f.hints, nc)?;
+        st_ref.scales = copy_in_cx(cx, f.scales, nc)?;
+        st_ref.parent = copy_in_cx(cx, f.parent.cast(), nc * core::mem::size_of::<i16>())?.cast();
+        st_ref.has_groups = f.has_groups;
+        st_ref.time_unit = f.time_unit;
+        st_ref.epoch_kind = f.epoch_kind;
+        st_ref.epoch_mult = f.epoch_mult;
+
+        let natts = st_ref.natts.max(0) as usize;
+        let att_first =
+            pg_alloc_in(cx, (natts + 1) * core::mem::size_of::<c_int>(), false)?.cast::<c_int>();
+        let leaf_attno =
+            pg_alloc_in(cx, nc.max(1) * core::mem::size_of::<i16>(), false)?.cast::<i16>();
+        for a in 0..=natts {
+            *att_first.add(a) = -1;
+        }
+        for i in (0..nc).rev() {
+            let a = (*(*schema).cols.add(i)).attno as usize;
+            let mut is_json = false;
+
             sift_cd_pg_col_info(
                 ptr::null_mut(),
                 r_raw,
@@ -166,58 +161,54 @@ unsafe fn host_load_options_impl(
             );
             *leaf_attno.add(i) = a as i16;
             *att_first.add(a) = i as c_int;
-        }
-        st_ref.has_jsonb = st_ref.has_jsonb || is_json;
-    }
-    st_ref.att_first = att_first;
-    st_ref.leaf_attno = leaf_attno;
 
-    st_ref.key_leaf = copy_in_cx(cx, f.key_leaf.cast(), nc * core::mem::size_of::<bool>())?.cast();
-    st_ref.key_len = copy_in_cx(cx, f.key_len.cast(), nc * core::mem::size_of::<u16>())?.cast();
-    st_ref.key_attno = copy_in_cx(cx, f.key_attno.cast(), nc * core::mem::size_of::<i16>())?.cast();
-    let key_name = pg_alloc_in(cx, nc.max(1) * core::mem::size_of::<*const c_char>(), true)?
-        .cast::<*const c_char>();
-    for (i, &kptr) in unsafe { sift_pg_base::guard::opt_slice(f.key, nc) }
-        .iter()
-        .enumerate()
-    {
-        if !kptr.is_null() {
-            // SAFETY: `f.key_len[i]` is byte length of key string.
-            let klen = unsafe { *f.key_len.add(i) } as usize;
-            let buf = pg_alloc_in(cx, klen + 1, true)?;
-            // SAFETY: copies `klen` bytes into NUL-terminated buffer.
-            unsafe {
+            st_ref.has_jsonb = st_ref.has_jsonb || is_json;
+        }
+        st_ref.att_first = att_first;
+        st_ref.leaf_attno = leaf_attno;
+
+        st_ref.key_leaf =
+            copy_in_cx(cx, f.key_leaf.cast(), nc * core::mem::size_of::<bool>())?.cast();
+        st_ref.key_len = copy_in_cx(cx, f.key_len.cast(), nc * core::mem::size_of::<u16>())?.cast();
+        st_ref.key_attno =
+            copy_in_cx(cx, f.key_attno.cast(), nc * core::mem::size_of::<i16>())?.cast();
+        let key_name = pg_alloc_in(cx, nc.max(1) * core::mem::size_of::<*const c_char>(), true)?
+            .cast::<*const c_char>();
+        for (i, &kptr) in sift_pg_base::guard::opt_slice(f.key, nc).iter().enumerate() {
+            if !kptr.is_null() {
+                let klen = (*f.key_len.add(i)) as usize;
+                let buf = pg_alloc_in(cx, klen + 1, true)?;
+
                 ptr::copy_nonoverlapping(kptr.cast::<u8>(), buf, klen);
                 *key_name.add(i) = buf.cast::<c_char>();
             }
         }
-    }
-    st_ref.key_name = key_name;
-    st_ref.has_keys = f.has_keys;
-    st_ref.nkey = f.nkey;
-    st_ref.key_cols = f.key_cols;
+        st_ref.key_name = key_name;
+        st_ref.has_keys = f.has_keys;
+        st_ref.nkey = f.nkey;
+        st_ref.key_cols = f.key_cols;
 
-    let mut eb2 = SiftErrBuf::zeroed();
-    // SAFETY: clones `SiftPartSpec` options into `cx` under `SIFT_HOST_TRY`.
-    let st2 = unsafe { sift_cd_pg_part_spec_clone_try(&f.spec, cx, &mut st_ref.spec, &mut eb2) };
-    if st2 != SiftStatus::Ok {
-        return Err(err_from_buf(st2, &eb2));
+        let mut eb2 = SiftErrBuf::zeroed();
+        let st2 = sift_cd_pg_part_spec_clone_try(&f.spec, cx, &mut st_ref.spec, &mut eb2);
+        if st2 != SiftStatus::Ok {
+            return Err(err_from_buf(st2, &eb2));
+        }
+        st_ref.spec.kinds = st_ref.kinds;
+        st_ref.spec.hints = st_ref.hints;
+        st_ref.spec.scales = st_ref.scales;
+        st_ref.spec.sort_cols = st_ref.key_cols.as_mut_ptr();
+        st_ref.spec.key_leaf = if st_ref.has_keys {
+            st_ref.key_leaf
+        } else {
+            ptr::null_mut()
+        };
+        st_ref.spec.parent = if st_ref.has_groups {
+            st_ref.parent
+        } else {
+            ptr::null_mut()
+        };
+        Ok(())
     }
-    st_ref.spec.kinds = st_ref.kinds;
-    st_ref.spec.hints = st_ref.hints;
-    st_ref.spec.scales = st_ref.scales;
-    st_ref.spec.sort_cols = st_ref.key_cols.as_mut_ptr();
-    st_ref.spec.key_leaf = if st_ref.has_keys {
-        st_ref.key_leaf
-    } else {
-        ptr::null_mut()
-    };
-    st_ref.spec.parent = if st_ref.has_groups {
-        st_ref.parent
-    } else {
-        ptr::null_mut()
-    };
-    Ok(())
 }
 
 /// # Safety
@@ -266,19 +257,16 @@ pub unsafe extern "C" fn sift_rs_cd_host_key_leaf(
     key: *const c_char,
     len: c_int,
 ) -> c_int {
-    if s.is_null() || key.is_null() || len < 0 {
-        return -1;
-    }
-    // SAFETY: `s` is a valid store; `key` has `len` readable bytes.
-    let (st, want) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || key.is_null() || len < 0 {
+            return -1;
+        }
+        let (st, want) = (
             &*s,
             core::slice::from_raw_parts(key.cast::<u8>(), len as usize),
-        )
-    };
-    for c in 0..st.ncols.max(0) as usize {
-        // SAFETY: `key_leaf`, `key_attno`, `key_len`, `key_name` have `st.ncols` entries.
-        unsafe {
+        );
+        for c in 0..st.ncols.max(0) as usize {
             if *st.key_leaf.add(c)
                 && (*st.key_attno.add(c) as c_int) == attno
                 && (*st.key_len.add(c) as usize) == want.len()
@@ -290,8 +278,8 @@ pub unsafe extern "C" fn sift_rs_cd_host_key_leaf(
                 }
             }
         }
+        -1
     }
-    -1
 }
 
 unsafe fn record_new_tid(rec: *const u8) -> Result<u64, SiftError> {
@@ -338,52 +326,46 @@ unsafe fn restore_rows_impl(
     mut lo: c_int,
     hi: c_int,
 ) -> Result<(), SiftError> {
-    let mut rc = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: opens heap/executor state under `SIFT_HOST_TRY`.
-    let open_st = unsafe { sift_cd_pg_restore_open_try(index, &mut rc, &mut eb) };
-    if open_st != SiftStatus::Ok {
-        return Err(err_from_buf(open_st, &eb));
-    }
-    let guard = RestoreGuard { rc };
-    while cd.is_null() || lo < hi {
-        check_interrupts()?;
-        let (new_tid, old_tid, by) = if cd.is_null() {
-            let mut ntid = 0u64;
-            // SAFETY: `CStageBy` is POD.
-            let mut by: CStageBy = unsafe { zeroed() };
-            let mut popped = false;
-            // SAFETY: pops next update from Rust stage.
-            unsafe { sift_r3_stage_pop_update(st, &mut ntid, &mut by, &mut popped) }?;
-            if !popped {
-                break;
-            }
-            (ntid, 0u64, by)
-        } else {
-            // SAFETY: `ord[lo]` indexes `cd.items`.
-            let idx = unsafe { *ord.add(lo as usize) } as usize;
-            lo += 1;
-            // SAFETY: `cd` is non-null and `idx` is in bounds.
-            let it = unsafe { &*(*cd).items.add(idx) };
-            if it.rec.is_null() {
-                continue;
-            }
-            // SAFETY: `it.rec` points to valid entry header.
-            let h = unsafe { ptr::read_unaligned(it.rec.cast::<SiftColDeltaEntryHdr>()) };
-            let old_tid = ((h.tid_blk as u64) << 16) | (h.tid_off as u64);
-            let new_tid = unsafe { record_new_tid(it.rec)? };
-            let by = CStageBy {
-                xid: h.xmin,
-                cid: h.cid,
-                sub: it.subxid,
-                ..Default::default()
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut rc = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let open_st = sift_cd_pg_restore_open_try(index, &mut rc, &mut eb);
+        if open_st != SiftStatus::Ok {
+            return Err(err_from_buf(open_st, &eb));
+        }
+        let guard = RestoreGuard { rc };
+        while cd.is_null() || lo < hi {
+            check_interrupts()?;
+            let (new_tid, old_tid, by) = if cd.is_null() {
+                let mut ntid = 0u64;
+                let mut by: CStageBy = zeroed();
+                let mut popped = false;
+                sift_r3_stage_pop_update(st, &mut ntid, &mut by, &mut popped)?;
+                if !popped {
+                    break;
+                }
+                (ntid, 0u64, by)
+            } else {
+                let idx = (*ord.add(lo as usize)) as usize;
+                lo += 1;
+                let it = &*(*cd).items.add(idx);
+                if it.rec.is_null() {
+                    continue;
+                }
+                let h = ptr::read_unaligned(it.rec.cast::<SiftColDeltaEntryHdr>());
+                let old_tid = ((h.tid_blk as u64) << 16) | (h.tid_off as u64);
+                let new_tid = record_new_tid(it.rec)?;
+                let by = CStageBy {
+                    xid: h.xmin,
+                    cid: h.cid,
+                    sub: it.subxid,
+                    ..Default::default()
+                };
+                (new_tid, old_tid, by)
             };
-            (new_tid, old_tid, by)
-        };
-        let mut step_eb = SiftErrBuf::zeroed();
-        // SAFETY: fetches heap row and stages index insert (+ optional delete) under `SIFT_HOST_TRY`.
-        let sst = unsafe {
-            sift_cd_pg_restore_step_try(
+            let mut step_eb = SiftErrBuf::zeroed();
+            let sst = sift_cd_pg_restore_step_try(
                 guard.rc,
                 st,
                 new_tid,
@@ -391,13 +373,13 @@ unsafe fn restore_rows_impl(
                 !cd.is_null(),
                 by,
                 &mut step_eb,
-            )
-        };
-        if sst != SiftStatus::Ok {
-            return Err(err_from_buf(sst, &step_eb));
+            );
+            if sst != SiftStatus::Ok {
+                return Err(err_from_buf(sst, &step_eb));
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety

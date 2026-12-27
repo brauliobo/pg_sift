@@ -61,21 +61,11 @@ pub unsafe fn sift_rs_argext_wire_decode(
     };
     // SAFETY: caller provides writable output pointers.
     unsafe {
-        if !cmp_type_out.is_null() {
-            *cmp_type_out = h.cmp_type;
-        }
-        if !val_type_out.is_null() {
-            *val_type_out = h.val_type;
-        }
-        if !collation_out.is_null() {
-            *collation_out = h.collation;
-        }
-        if !has_out.is_null() {
-            *has_out = h.has;
-        }
-        if !val_null_out.is_null() {
-            *val_null_out = h.val_null;
-        }
+        sift_pg_base::guard::write_opt(cmp_type_out, h.cmp_type);
+        sift_pg_base::guard::write_opt(val_type_out, h.val_type);
+        sift_pg_base::guard::write_opt(collation_out, h.collation);
+        sift_pg_base::guard::write_opt(has_out, h.has);
+        sift_pg_base::guard::write_opt(val_null_out, h.val_null);
     }
     true
 }

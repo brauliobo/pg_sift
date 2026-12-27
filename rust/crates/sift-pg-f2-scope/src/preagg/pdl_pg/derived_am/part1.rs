@@ -398,8 +398,8 @@ pub unsafe extern "C" fn sift_rs_pdl_ambuild(
         }
         #[cfg(feature = "testing")]
         unsafe {
-            crate::host::sift_f2_build_stats_reset();
-        }
+            crate::host::sift_f2_build_stats_reset()
+        };
         sift_pdl_pg_f2_progress_parts(index.cast(), 0, 0)?;
         sift_pdl_pg_f2_progress_heap(heap.cast())?;
         if base.rel.is_null() {

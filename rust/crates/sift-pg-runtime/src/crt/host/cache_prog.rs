@@ -92,17 +92,13 @@ pub(crate) unsafe fn sift_r3_host_mcxt_nextchild(cx: *mut HostMemCtx) -> *mut Ho
 #[inline]
 pub(crate) unsafe fn sift_r3_host_mcxt_set_parent(cx: *mut HostMemCtx, parent: *mut HostMemCtx) {
     // SAFETY: non-throwing PG MemoryContextSetParent.
-    unsafe {
-        super::leaf_q::mcxt_set_parent(cx, parent.cast());
-    }
+    unsafe { super::leaf_q::mcxt_set_parent(cx, parent.cast()) };
 }
 
 #[inline]
 pub unsafe fn sift_r3_host_mcxt_delete(cx: *mut HostMemCtx) {
     // SAFETY: non-throwing PG MemoryContextDelete.
-    unsafe {
-        super::leaf_q::mcxt_delete(cx);
-    }
+    unsafe { super::leaf_q::mcxt_delete(cx) };
 }
 
 #[inline]
@@ -111,9 +107,7 @@ pub(crate) unsafe fn sift_r3_host_mcxt_register_cb(
     cb: *mut CMemContextCallback,
 ) {
     // SAFETY: non-throwing PG MemoryContextRegisterResetCallback.
-    unsafe {
-        super::leaf_q::mcxt_reg_cb(cx, cb.cast());
-    }
+    unsafe { super::leaf_q::mcxt_reg_cb(cx, cb.cast()) };
 }
 
 #[inline]
@@ -125,35 +119,30 @@ pub(crate) unsafe fn sift_r3_host_pfree(ptr: *mut c_void) {
 #[inline]
 pub(crate) unsafe fn sift_r3_host_hash_destroy(hash: *mut c_void) {
     // SAFETY: non-throwing PG `hash_destroy`.
-    unsafe {
-        super::leaf_q::pg_hash_destroy(hash);
-    }
+    unsafe { super::leaf_q::pg_hash_destroy(hash) };
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_cache_step_lookup() {
+pub(crate) fn sift_r3_host_cache_step_lookup() {
     // SAFETY: increments test step counter under `SIFT_TESTING`.
-    unsafe {
-        pg::sift_crt_pg_track_lookup();
-    }
+    unsafe { pg::sift_crt_pg_track_lookup() };
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_cache_guc_kb() -> i32 {
+pub(crate) fn sift_r3_host_cache_guc_kb() -> i32 {
     // SAFETY: reads `sift_backend_cache_kb`.
     unsafe { super::pg_syms::sift_backend_cache_kb }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_cache_max_conns() -> i32 {
+pub(crate) fn sift_r3_host_cache_max_conns() -> i32 {
     // SAFETY: reads `MaxConnections`.
     unsafe { super::pg_syms::MaxConnections }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_cache_stress() -> bool {
-    // SAFETY: reads `sift_cache_stress`.
-    unsafe { super::leaf_q::cache_stress() != 0 }
+pub(crate) fn sift_r3_host_cache_stress() -> bool {
+    super::leaf_q::cache_stress() != 0
 }
 
 pub(crate) unsafe fn sift_r3_host_cache_create_slab(
@@ -250,27 +239,26 @@ pub(crate) unsafe fn sift_r3_host_cache_call_evict_all(
 // ---- Progress host adapters ----
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_prog_phase_count() -> i32 {
+pub(crate) fn sift_r3_host_prog_phase_count() -> i32 {
     // SAFETY: returns `SIFT_PHASE_COUNT`.
     unsafe { pg::sift_crt_pg_phase_count() as i32 }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_prog_resource_count() -> i32 {
+pub(crate) fn sift_r3_host_prog_resource_count() -> i32 {
     // SAFETY: returns `SIFT_RESOURCE_COUNT`.
     unsafe { pg::sift_crt_pg_resource_count() as i32 }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_prog_slots_limit() -> i32 {
+pub(crate) fn sift_r3_host_prog_slots_limit() -> i32 {
     // SAFETY: returns `sift_limit(progress_slots, PROGRESS_SLOTS)`.
     unsafe { pg::sift_crt_pg_progress_slots() as i32 }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_prog_table_try() -> *mut CProgressShm {
-    // SAFETY: attaches/creates `sift_progress_3` DSM table.
-    unsafe { (super::leaf_q::prog_table_try() as usize as *mut c_void).cast() }
+pub(crate) fn sift_r3_host_prog_table_try() -> *mut CProgressShm {
+    (super::leaf_q::prog_table_try() as usize as *mut c_void).cast()
 }
 
 #[inline]
@@ -292,45 +280,37 @@ pub(crate) unsafe fn sift_r3_host_spin_unlock(lock: *mut SlockT) {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_my_pid() -> i32 {
+pub(crate) fn sift_r3_host_my_pid() -> i32 {
     // SAFETY: returns `MyProcPid`.
     unsafe { sift_fc_host_my_pid() }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_my_db() -> u32 {
+pub(crate) fn sift_r3_host_my_db() -> u32 {
     // SAFETY: returns `MyDatabaseId`.
     unsafe { u64::from(super::pg_syms::MyDatabaseId) as u32 }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_prog_register_hooks() {
-    // SAFETY: registers exit/xact/subxact hooks for progress.
-    unsafe {
-        super::leaf_q::prog_reg_hooks();
-    }
+pub(crate) fn sift_r3_host_prog_register_hooks() {
+    super::leaf_q::prog_reg_hooks();
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_prog_read_io(out_io13: *mut u64, out_xlog: *mut u64) {
     // SAFETY: copies `pgBufferUsage`/`pgWalUsage` and `sift_xlog_pages_written`.
-    unsafe {
-        pg::sift_crt_pg_read_usage(out_io13.cast(), out_xlog.cast());
-    }
+    unsafe { pg::sift_crt_pg_read_usage(out_io13.cast(), out_xlog.cast()) };
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_prog_rel_start_info(rel: *mut HostRel, out: *mut CRelStartInfo) {
     // SAFETY: fills `CRelStartInfo` from PG relation and globals.
-    unsafe {
-        super::leaf_q::prog_rel_start(rel.cast(), out.cast());
-    }
+    unsafe { super::leaf_q::prog_rel_start(rel.cast(), out.cast()) };
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_prog_test_off() -> bool {
-    // SAFETY: reads `sift_test_progress_off`.
-    unsafe { super::leaf_q::prog_test_off() != 0 }
+pub(crate) fn sift_r3_host_prog_test_off() -> bool {
+    super::leaf_q::prog_test_off() != 0
 }
 
 pub(crate) unsafe fn sift_r3_host_prog_phase_total_for(
@@ -365,9 +345,8 @@ pub(crate) unsafe fn sift_r3_host_prog_rel_name_am(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_prog_resource_phase(res_id: i32) -> i32 {
-    // SAFETY: returns `sift_resources[res_id].phase`.
-    unsafe { super::leaf_q::prog_res_phase(i64::from(res_id)) as i32 }
+pub(crate) fn sift_r3_host_prog_resource_phase(res_id: i32) -> i32 {
+    super::leaf_q::prog_res_phase(i64::from(res_id)) as i32
 }
 
 pub(crate) unsafe fn sift_r3_host_prog_resource_bound(
@@ -405,23 +384,19 @@ pub(crate) unsafe fn sift_r3_host_prog_copy_row(
     dst.cast()
 }
 
-pub(crate) unsafe fn sift_r3_host_prog_gate_check_maint(phase_seq: u64) {
-    // SAFETY: checks testing progress gate for maintenance worker.
-    let gate = unsafe { super::leaf_q::prog_test_gate() as i32 };
+pub(crate) fn sift_r3_host_prog_gate_check_maint(phase_seq: u64) {
+    let gate = super::leaf_q::prog_test_gate() as i32;
     let is_bgw = crate::crt::vis_dsm_ops::dsm_host_is_bgworker();
     if gate > 0 && gate == phase_seq as i32 && is_bgw {
         sift_rs_r3_progress_set_waiting(true);
         // SAFETY: waits on test gate 12.
-        unsafe {
-            pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_test_wait(12, eb));
-        }
+        unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_test_wait(12, eb)) };
         sift_rs_r3_progress_set_waiting(false);
     }
 }
 
-pub(crate) unsafe fn sift_r3_host_prog_gate_check_build(key: i32) {
-    // SAFETY: checks testing progress gate for build.
-    let gate = unsafe { super::leaf_q::prog_test_gate() as i32 };
+pub(crate) fn sift_r3_host_prog_gate_check_build(key: i32) {
+    let gate = super::leaf_q::prog_test_gate() as i32;
     if gate == 10 {
         sift_rs_r3_progress_set_waiting(true);
         // SAFETY: waits on test gate `key`.
@@ -435,13 +410,13 @@ pub(crate) unsafe fn sift_r3_host_prog_gate_check_build(key: i32) {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_prog_mutant1() -> bool {
+pub(crate) fn sift_r3_host_prog_mutant1() -> bool {
     // SAFETY: checks `SIFT_TEST_MUTANT(1)`.
     unsafe { pg::sift_crt_pg_progress_mutant() != 0 }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_prog_notices_enabled() -> bool {
+pub(crate) fn sift_r3_host_prog_notices_enabled() -> bool {
     // SAFETY: checks `sift_progress_notices && message_level_is_interesting(NOTICE)`.
     unsafe { pg::sift_crt_pg_notices() != 0 }
 }
@@ -456,23 +431,18 @@ pub(crate) unsafe fn sift_r3_host_prog_emit_notice(msg: *const c_char) {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_prog_phase_op(phase: i32) -> *const c_char {
-    // SAFETY: returns `sift_phases[phase].operation`.
-    unsafe { (super::leaf_q::prog_phase_op(i64::from(phase)) as usize as *mut c_void).cast() }
+pub(crate) fn sift_r3_host_prog_phase_op(phase: i32) -> *const c_char {
+    (super::leaf_q::prog_phase_op(i64::from(phase)) as usize as *mut c_void).cast()
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_prog_am_op(am: u32) -> *const c_char {
-    // SAFETY: maps AM OID to build operation name.
-    unsafe { (super::leaf_q::prog_am_op(i64::from(am)) as usize as *mut c_void).cast() }
+pub(crate) fn sift_r3_host_prog_am_op(am: u32) -> *const c_char {
+    (super::leaf_q::prog_am_op(i64::from(am)) as usize as *mut c_void).cast()
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_phase_visit(which: i32) {
-    // SAFETY: bumps backend visit counter under `SIFT_TESTING`.
-    unsafe {
-        super::leaf_q::phase_visit(i64::from(which));
-    }
+pub(crate) fn sift_r3_host_phase_visit(which: i32) {
+    super::leaf_q::phase_visit(i64::from(which));
 }
 
 // ---- Direct public C-ABI entrypoints replacing `core_cache_prog.c` ----
@@ -585,8 +555,7 @@ pub unsafe extern "C" fn sift_cache_discard_all() {
 }
 
 pub unsafe fn sift_cache_budget_define_gucs() {
-    // SAFETY: registers xact/reclaim callbacks and `sift.backend_cache_kb` GUC.
-    unsafe { super::leaf_op_par::init_cache() };
+    super::leaf_op_par::init_cache();
 }
 
 // ---- Callback entrypoints invoked from thin C hook wrappers in `core_rt_pg.c` ----

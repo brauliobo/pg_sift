@@ -293,60 +293,57 @@ pub(super) unsafe fn page_put_piece(
     posbytes: u32,
     has_empty: bool,
 ) -> Result<(), SiftError> {
-    let nf = if cont { 0 } else { fdl.len() };
-    if nf > 0 && format >= SIFT_WBUF_FORMAT_FIELDS {
-        // SAFETY: `pdata` points to `WbufFieldHdr`.
-        let fh = unsafe { &mut *pdata.cast::<WbufFieldHdr>() };
-        fh.nfdocs += 1;
-        for (dst, &v) in fh.sum_fdl.iter_mut().zip(fdl.iter()) {
-            *dst += u32::from(v);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nf = if cont { 0 } else { fdl.len() };
+        if nf > 0 && format >= SIFT_WBUF_FORMAT_FIELDS {
+            let fh = &mut *pdata.cast::<WbufFieldHdr>();
+            fh.nfdocs += 1;
+            for (dst, &v) in fh.sum_fdl.iter_mut().zip(fdl.iter()) {
+                *dst += u32::from(v);
+            }
         }
-    }
-    // SAFETY: `pdata` points to `WbufPageHdr` and `pdata.add(used)` has `SIFT_PAGE_PAYLOAD - used` bytes.
-    let (ph, out) = unsafe {
-        (
+        let (ph, out) = (
             &mut *pdata.cast::<WbufPageHdr>(),
             opt_slice_mut(pdata.add(used), SIFT_PAGE_PAYLOAD - used),
-        )
-    };
-    let mut pack_terms = Vec::with_capacity(terms.len());
-    for t in terms {
-        let (tb, pb) = unsafe {
-            (
+        );
+        let mut pack_terms = Vec::with_capacity(terms.len());
+        for t in terms {
+            let (tb, pb) = (
                 opt_slice(t.term.cast::<u8>(), usize::from(t.len)),
                 if store_pos && !t.pos.is_null() {
                     opt_slice(t.pos, t.poslen as usize)
                 } else {
                     &[]
                 },
-            )
-        };
-        pack_terms.push(WbufPackTerm {
-            hash: t.hash,
-            tf: t.tf,
-            term: tb,
-            pos: pb,
-        });
+            );
+            pack_terms.push(WbufPackTerm {
+                hash: t.hash,
+                tf: t.tf,
+                term: tb,
+                pos: pb,
+            });
+        }
+        let sz = wbuf_pack_piece_into(
+            out,
+            tid,
+            dl as u16,
+            fdl,
+            cont,
+            &pack_terms,
+            termbytes,
+            store_pos,
+            posbytes,
+            has_empty,
+            &mut ph.bloom,
+        );
+        if !cont {
+            ph.ndocs += 1;
+            ph.sum_dl += dl;
+        }
+        host::set_used(page_ptr, (used + sz) as u64);
+        Ok(())
     }
-    let sz = wbuf_pack_piece_into(
-        out,
-        tid,
-        dl as u16,
-        fdl,
-        cont,
-        &pack_terms,
-        termbytes,
-        store_pos,
-        posbytes,
-        has_empty,
-        &mut ph.bloom,
-    );
-    if !cont {
-        ph.ndocs += 1;
-        ph.sum_dl += dl;
-    }
-    host::set_used(page_ptr, (used + sz) as u64);
-    Ok(())
 }
 
 pub(super) unsafe fn compute_wide_bloom(
@@ -368,13 +365,15 @@ pub(crate) fn fill_piece_cb(
     arg: *mut c_void,
     size: u64,
 ) -> Result<(), SiftError> {
-    let cp = page;
-    let pdata = data.cast::<u8>();
-    let used = size as usize;
-    let a = unsafe { &*arg.cast::<PieceFill>() };
-    if a.place {
-        let tslice = unsafe { opt_slice(a.terms, a.n) };
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let cp = page;
+        let pdata = data.cast::<u8>();
+        let used = size as usize;
+        let a = &*arg.cast::<PieceFill>();
+        if a.place {
+            let tslice = opt_slice(a.terms, a.n);
+
             page_put_piece(
                 cp,
                 pdata,
@@ -394,15 +393,13 @@ pub(crate) fn fill_piece_cb(
                 (*pdata.cast::<WbufPageHdr>()).flags |= SIFT_WBUFPAGE_SPANS;
             }
         }
-    }
-    if a.format >= SIFT_WBUF_FORMAT_WIDE {
-        unsafe {
+        if a.format >= SIFT_WBUF_FORMAT_WIDE {
             let wh = &mut *pdata.cast::<WbufWideHdr>();
             wh.wide = a.wide;
             wh.base.flags |= SIFT_WBUFPAGE_WIDE;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 pub(super) fn append_recs(

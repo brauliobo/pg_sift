@@ -111,19 +111,18 @@ pub unsafe fn sift_rs_mf_batch_put(
     ptr: *mut c_void,
     part: *const SiftPartDesc,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid pointers.
-    let (Some(h), Some(p)) = (
-        unsafe { ptr.cast::<ManifestBatchHandle>().as_mut() },
-        unsafe { part.as_ref() },
-    ) else {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_mf_batch_put: null pointer".to_owned(),
-        });
-    };
-    if h.state.page_buf.len() >= sift_f2_manifest::wire::SIFT_PARTLIST_CAP {
-        h.flush_page(false)?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(h), Some(p)) = (ptr.cast::<ManifestBatchHandle>().as_mut(), part.as_ref()) else {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_rs_mf_batch_put: null pointer".to_owned(),
+            });
+        };
+        if h.state.page_buf.len() >= sift_f2_manifest::wire::SIFT_PARTLIST_CAP {
+            h.flush_page(false)?;
+        }
+        h.state.push_part(*p)
     }
-    h.state.push_part(*p)
 }
 
 /// Flushes any buffered final page for `sift_manifest_batch_publish`, returning whether a flush occurred.

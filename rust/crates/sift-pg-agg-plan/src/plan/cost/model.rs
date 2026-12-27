@@ -282,44 +282,40 @@ impl<'a> BorrowedCardStatsView<'a> {
     /// zone pointers in `s.col_zones`) are valid for `'a` and `ensure_col` has already
     /// been invoked in C for all referenced columns.
     unsafe fn from_c(s: &'a SiftCardStatsView) -> Self {
-        let ncols = s.ncols as usize;
-        let n_sample = s.n_sample as usize;
-        // SAFETY: caller guarantees all non-null C array pointers match their lengths for `'a`.
-        let cols = unsafe { c_slice(s.cols, ncols) };
-        // SAFETY: caller guarantees `s.parts` holds `s.nparts` readable items for `'a`.
-        let parts = unsafe { c_slice(s.parts, s.nparts as usize) };
-        // SAFETY: caller guarantees `s.sample` holds `n_sample` readable items for `'a`.
-        let sample = unsafe { c_slice(s.sample, n_sample) };
-        let zones = if ncols > 0 && n_sample > 0 {
-            if !s.col_zones.is_null() {
-                // SAFETY: caller guarantees `s.col_zones` holds `ncols` pointers,
-                // each non-null pointer holding `n_sample` readable `SiftCardZone`s for `'a`.
-                BorrowedZones::PerCol(unsafe { slice::from_raw_parts(s.col_zones, ncols) })
-            } else if !s.sample_zones.is_null() {
-                let total = ncols.saturating_mul(n_sample);
-                // SAFETY: caller guarantees `s.sample_zones` holds `total` zones for `'a`.
-                BorrowedZones::Flat(unsafe { slice::from_raw_parts(s.sample_zones, total) })
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let ncols = s.ncols as usize;
+            let n_sample = s.n_sample as usize;
+            let cols = c_slice(s.cols, ncols);
+            let parts = c_slice(s.parts, s.nparts as usize);
+            let sample = c_slice(s.sample, n_sample);
+            let zones = if ncols > 0 && n_sample > 0 {
+                if !s.col_zones.is_null() {
+                    // each non-null pointer holding `n_sample` readable `SiftCardZone`s for `'a`.
+                    BorrowedZones::PerCol(slice::from_raw_parts(s.col_zones, ncols))
+                } else if !s.sample_zones.is_null() {
+                    let total = ncols.saturating_mul(n_sample);
+                    BorrowedZones::Flat(slice::from_raw_parts(s.sample_zones, total))
+                } else {
+                    BorrowedZones::Empty
+                }
             } else {
                 BorrowedZones::Empty
+            };
+            let scope = c_slice(s.scope, s.n_scope as usize);
+            let joints = c_slice(s.joints, s.n_joints as usize);
+            Self {
+                total_live_rows: s.total_live_rows,
+                total_granules: s.total_granules,
+                has_l0: s.has_l0,
+                cols,
+                parts,
+                sample,
+                zones,
+                scope,
+                scope_total_rows: s.scope_total_rows,
+                joints,
             }
-        } else {
-            BorrowedZones::Empty
-        };
-        // SAFETY: caller guarantees `s.scope` holds `s.n_scope` readable items for `'a`.
-        let scope = unsafe { c_slice(s.scope, s.n_scope as usize) };
-        // SAFETY: caller guarantees `s.joints` holds `s.n_joints` readable items for `'a`.
-        let joints = unsafe { c_slice(s.joints, s.n_joints as usize) };
-        Self {
-            total_live_rows: s.total_live_rows,
-            total_granules: s.total_granules,
-            has_l0: s.has_l0,
-            cols,
-            parts,
-            sample,
-            zones,
-            scope,
-            scope_total_rows: s.scope_total_rows,
-            joints,
         }
     }
 
@@ -523,36 +519,33 @@ pub unsafe extern "C" fn sift_rs_card_estimate(
     q: *const SiftCardQuery,
     out: *mut SiftCardEst,
 ) {
-    // SAFETY: caller passes valid pointers.
-    let (Some(sv), Some(qv), Some(ov)) = (unsafe { s.as_ref() }, unsafe { q.as_ref() }, unsafe {
-        out.as_mut()
-    }) else {
-        return;
-    };
-    // SAFETY: slices referenced by `sv` and `qv` are valid for the duration of this call.
-    let (view, query) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(sv), Some(qv), Some(ov)) = (s.as_ref(), q.as_ref(), out.as_mut()) else {
+            return;
+        };
+        let (view, query) = (
             BorrowedCardStatsView::from_c(sv),
             BorrowedCardQuery::from_c(qv),
-        )
-    };
-    let est = card_estimate_from(&view, &query);
-    *ov = SiftCardEst {
-        total_live_rows: est.total_live_rows,
-        est_rows: est.est_rows,
-        selectivity: est.selectivity,
-        g_eff: est.g_eff,
-        g_total: est.g_total,
-        b_pred_comp: est.b_pred_comp,
-        b_pay_dec: est.b_pay_dec,
-        key_correlation: est.key_correlation,
-        confidence: est.confidence,
-        exact_zero: est.exact_zero,
-        used_scope_l2: est.used_scope_l2,
-        decided: est.decided,
-        shared: est.shared,
-        has_uncovered_quals: est.has_uncovered_quals,
-    };
+        );
+        let est = card_estimate_from(&view, &query);
+        *ov = SiftCardEst {
+            total_live_rows: est.total_live_rows,
+            est_rows: est.est_rows,
+            selectivity: est.selectivity,
+            g_eff: est.g_eff,
+            g_total: est.g_total,
+            b_pred_comp: est.b_pred_comp,
+            b_pay_dec: est.b_pay_dec,
+            key_correlation: est.key_correlation,
+            confidence: est.confidence,
+            exact_zero: est.exact_zero,
+            used_scope_l2: est.used_scope_l2,
+            decided: est.decided,
+            shared: est.shared,
+            has_uncovered_quals: est.has_uncovered_quals,
+        };
+    }
 }
 
 /// Evaluates sampled granule survival (`sift_card_sample_kept`).
@@ -564,23 +557,21 @@ pub unsafe fn sift_rs_card_sample_kept(
     q: *const SiftCardQuery,
     kept: *mut bool,
 ) {
-    // SAFETY: caller passes valid pointers.
-    let (Some(sv), Some(qv)) = (unsafe { s.as_ref() }, unsafe { q.as_ref() }) else {
-        return;
-    };
-    if sv.n_sample == 0 || kept.is_null() {
-        return;
-    }
-    // SAFETY: slices referenced by `sv` and `qv` are valid for the duration of this call.
-    let (view, query) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(sv), Some(qv)) = (s.as_ref(), q.as_ref()) else {
+            return;
+        };
+        if sv.n_sample == 0 || kept.is_null() {
+            return;
+        }
+        let (view, query) = (
             BorrowedCardStatsView::from_c(sv),
             BorrowedCardQuery::from_c(qv),
-        )
-    };
-    // SAFETY: caller guarantees `kept` holds `sv.n_sample` writable `bool`s.
-    let dst = unsafe { slice::from_raw_parts_mut(kept, sv.n_sample as usize) };
-    card_sample_kept_into(&view, &query, dst);
+        );
+        let dst = slice::from_raw_parts_mut(kept, sv.n_sample as usize);
+        card_sample_kept_into(&view, &query, dst);
+    }
 }
 
 /// Direct C export: mean of non-NULL values (`sift_card_mean`).
@@ -628,21 +619,21 @@ pub unsafe extern "C" fn sift_card_scope_rows(
     nkeys: u32,
     exact: *mut bool,
 ) -> f64 {
-    // SAFETY: caller passes valid pointers.
-    let (Some(sv), Some(ex)) = (unsafe { s.as_ref() }, unsafe { exact.as_mut() }) else {
-        return 0.0;
-    };
-    if nkeys == 0 || sv.n_scope == 0 || sv.scope.is_null() || keys.is_null() {
-        *ex = true;
-        return 0.0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(sv), Some(ex)) = (s.as_ref(), exact.as_mut()) else {
+            return 0.0;
+        };
+        if nkeys == 0 || sv.n_scope == 0 || sv.scope.is_null() || keys.is_null() {
+            *ex = true;
+            return 0.0;
+        }
+        let view = BorrowedCardStatsView::scope_only(sv);
+        let ks = slice::from_raw_parts(keys, nkeys as usize);
+        let (rows, is_exact) = card_scope_rows(&view, ks);
+        *ex = is_exact;
+        rows
     }
-    // SAFETY: `sv.scope` holds `sv.n_scope` sorted readable roots.
-    let view = unsafe { BorrowedCardStatsView::scope_only(sv) };
-    // SAFETY: `keys` holds `nkeys` readable `u64`s.
-    let ks = unsafe { slice::from_raw_parts(keys, nkeys as usize) };
-    let (rows, is_exact) = card_scope_rows(&view, ks);
-    *ex = is_exact;
-    rows
 }
 
 // ============================================================================

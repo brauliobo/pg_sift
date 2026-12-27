@@ -117,58 +117,51 @@ pub unsafe fn sift_rs_sip_filter_batch(
     mask: *mut u64,
     stats: *mut CSiftSipStats,
 ) -> bool {
-    // SAFETY: caller guarantees valid `batch`, `mask`, `ps`.
-    let b = unsafe { &mut *batch };
-    let words = usize::from(b.n).div_ceil(64);
-    // SAFETY: `mask` holds `SIFT_VEC_WORDS` u64s.
-    let m = unsafe { core::slice::from_raw_parts_mut(mask, SIFT_VEC_WORDS) };
-    m.fill(0);
-    if !b.mask.is_null() {
-        // SAFETY: `b.mask` holds `words` readable u64s.
-        let src = unsafe { core::slice::from_raw_parts(b.mask, words) };
-        m[..words].copy_from_slice(src);
-    } else {
-        for i in 0..usize::from(b.n) {
-            m[i / 64] |= 1u64 << (i & 63);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let b = &mut *batch;
+        let words = usize::from(b.n).div_ceil(64);
+        let m = core::slice::from_raw_parts_mut(mask, SIFT_VEC_WORDS);
+        m.fill(0);
+        if !b.mask.is_null() {
+            let src = core::slice::from_raw_parts(b.mask, words);
+            m[..words].copy_from_slice(src);
+        } else {
+            for i in 0..usize::from(b.n) {
+                m[i / 64] |= 1u64 << (i & 63);
+            }
         }
-    }
-    // SAFETY: `b.col[key_slot]` is valid; `sift_sip_probe_vec_adapt` is pure SIMD/scalar probe.
-    let kept =
-        unsafe { sift_sip_probe_vec_adapt(sip.cast(), ps, b.col.add(key_slot as usize), mask) };
-    if !stats.is_null() {
-        // SAFETY: caller guarantees valid `stats` and `ps`.
-        unsafe {
+        let kept = sift_sip_probe_vec_adapt(sip.cast(), ps, b.col.add(key_slot as usize), mask);
+        if !stats.is_null() {
             (*stats).rows_in = (*ps).stats.rows_in;
             (*stats).rows_out = (*ps).stats.rows_out;
         }
+        if kept == 0 {
+            return false;
+        }
+        b.mask = mask;
+        true
     }
-    if kept == 0 {
-        return false;
-    }
-    b.mask = mask;
-    true
 }
 
 unsafe extern "C" fn wrap_next(s: *mut CSiftAggSource, out: *mut CSiftAggBatch) -> bool {
-    // SAFETY: `s` is the first field of `CSipSource`.
-    let w = unsafe { &mut *s.cast::<CSipSource>() };
-    // SAFETY: calls inner source `next` (same C vtable call as original C wrapper).
-    while unsafe { ((*w.inner).next)(w.inner, out) } {
-        // SAFETY: `w` holds valid `sip`, `ps`, `mask`, `stats`.
-        if unsafe {
-            sift_rs_sip_filter_batch(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let w = &mut *s.cast::<CSipSource>();
+        while ((*w.inner).next)(w.inner, out) {
+            if sift_rs_sip_filter_batch(
                 w.sip,
                 &mut w.ps,
                 out,
                 w.key_slot,
                 w.mask.as_mut_ptr(),
                 w.stats,
-            )
-        } {
-            return true;
+            ) {
+                return true;
+            }
         }
+        false
     }
-    false
 }
 
 unsafe extern "C" fn wrap_skip(
@@ -176,12 +169,12 @@ unsafe extern "C" fn wrap_skip(
     part_key: *const i64,
     part_nulls: *const bool,
 ) {
-    // SAFETY: `s` is `CSipSource`.
-    let inner = unsafe { (*s.cast::<CSipSource>()).inner };
-    // SAFETY: calls optional `skip` vtable hook on `inner`.
-    if let Some(f) = unsafe { (*inner).skip } {
-        // SAFETY: forwards validated pointers.
-        unsafe { f(inner, part_key, part_nulls) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let inner = (*s.cast::<CSipSource>()).inner;
+        if let Some(f) = (*inner).skip {
+            f(inner, part_key, part_nulls);
+        }
     }
 }
 
@@ -200,10 +193,10 @@ unsafe extern "C" fn wrap_fetch(
 }
 
 unsafe extern "C" fn wrap_close(s: *mut CSiftAggSource) {
-    // SAFETY: `s` is `CSipSource`.
-    let inner = unsafe { (*s.cast::<CSipSource>()).inner };
-    // SAFETY: closes inner source and frees `CSipSource`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let inner = (*s.cast::<CSipSource>()).inner;
+
         ((*inner).close)(inner);
         sift_host_free(s);
     }
@@ -222,40 +215,38 @@ pub unsafe extern "C" fn sift_rs_agg_sip_wrap(
     out: *mut *mut CSiftAggSource,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: allocates zeroed `CSipSource` in `cxt` under `SIFT_HOST_TRY`.
-    let raw = unsafe {
-        sift_host_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let raw = sift_host_alloc(
             cxt,
             ptr::null_mut(),
             core::mem::size_of::<CSipSource>(),
             8,
             true,
             err,
-        )
-    };
-    if raw.is_null() {
-        return SiftStatus::ErrOom;
+        );
+        if raw.is_null() {
+            return SiftStatus::ErrOom;
+        }
+        let base = CSiftAggSource {
+            next: wrap_next,
+            skip: Some(wrap_skip),
+            fetch: wrap_fetch,
+            close: wrap_close,
+            _pad: [0; 2],
+        };
+        let w = {
+            let ptr = raw.cast::<CSipSource>();
+            (&raw mut (*ptr).base).write(base);
+            &mut *ptr
+        };
+        w.inner = inner;
+        w.sip = sip;
+        w.key_slot = key_slot;
+        w.stats = stats;
+        *out = &raw mut w.base;
+        SiftStatus::Ok
     }
-    let base = CSiftAggSource {
-        next: wrap_next,
-        skip: Some(wrap_skip),
-        fetch: wrap_fetch,
-        close: wrap_close,
-        _pad: [0; 2],
-    };
-    // SAFETY: initialize the required callbacks before borrowing the zeroed allocation.
-    let w = unsafe {
-        let ptr = raw.cast::<CSipSource>();
-        (&raw mut (*ptr).base).write(base);
-        &mut *ptr
-    };
-    w.inner = inner;
-    w.sip = sip;
-    w.key_slot = key_slot;
-    w.stats = stats;
-    // SAFETY: caller guarantees `out` is writable.
-    unsafe { *out = &raw mut w.base };
-    SiftStatus::Ok
 }
 
 /// Finds next active row in `batch` starting at `*pos`, returning row index or `-1`.
@@ -390,10 +381,8 @@ pub unsafe extern "C" fn sift_rs_sip_kept_share(
     } else {
         -(per_key * (-osel).ln_1p()).exp_m1()
     };
-    if !top_excess_out.is_null() {
-        // SAFETY: caller provides writable `top_excess_out` (returns `share` for excess lookup).
-        unsafe { *top_excess_out = share };
-    }
+    // SAFETY: caller guarantees `top_excess_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(top_excess_out, share) };
     kept * share
 }
 

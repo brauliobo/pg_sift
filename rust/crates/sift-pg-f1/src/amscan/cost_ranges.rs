@@ -596,6 +596,5 @@ pub unsafe fn sift_rs_col_amcostestimate(
 /// Called during extension init.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_scan_init() {
-    // SAFETY: Installs PG planner hooks.
-    unsafe { scan_init_pg() }
+    scan_init_pg()
 }

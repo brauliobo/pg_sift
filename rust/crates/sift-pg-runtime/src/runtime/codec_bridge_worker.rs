@@ -235,26 +235,19 @@ pub unsafe extern "C" fn sift_cc_sum_a(
     sum: *mut i64,
     count: *mut u64,
 ) -> bool {
-    let mut s = 0i64;
-    let mut cnt = 0u64;
-    // SAFETY: forwarded through `cc_call_a`.
-    let ok = unsafe {
-        cc_call_a(a, err, c, |rs, eb| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut s = 0i64;
+        let mut cnt = 0u64;
+        let ok = cc_call_a(a, err, c, |rs, eb| {
             crate::guard::run_ffi(eb, || sift_rs_cc_sum(rs, bits, &mut s, &mut cnt))
-        })
-    };
-    if ok {
-        // SAFETY: writes caller outputs when non-null.
-        unsafe {
-            if !sum.is_null() {
-                *sum = s;
-            }
-            if !count.is_null() {
-                *count = cnt;
-            }
+        });
+        if ok {
+            sift_pg_base::guard::write_opt(sum, s);
+            sift_pg_base::guard::write_opt(count, cnt);
         }
+        ok
     }
-    ok
 }
 
 /// # Safety

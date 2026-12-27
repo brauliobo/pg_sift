@@ -25,7 +25,7 @@ const REC_STATE_FIXED: usize = REC_HDR_SIZE + size_of::<CSiftAggSlot64>(); // 72
 const REC_DIST_FIXED: usize = REC_HDR_SIZE + 8 + 16 + 8; // 40
 
 #[inline]
-unsafe fn slot_key_bytes(ht: &CSiftSaltedHT, s: &CSiftAggSlot64) -> (*const u8, u32) {
+fn slot_key_bytes(ht: &CSiftSaltedHT, s: &CSiftAggSlot64) -> (*const u8, u32) {
     if !ht.key_is_wide {
         return (ptr::null(), 0);
     }
@@ -37,7 +37,7 @@ unsafe fn slot_key_bytes(ht: &CSiftSaltedHT, s: &CSiftAggSlot64) -> (*const u8, 
     (kb, klen)
 }
 
-unsafe fn rec_buf_reserve(b: &mut CSiftRecBuf, len: usize) -> Result<(), SiftError> {
+fn rec_buf_reserve(b: &mut CSiftRecBuf, len: usize) -> Result<(), SiftError> {
     if len <= b.cap as usize {
         return Ok(());
     }
@@ -74,18 +74,16 @@ unsafe fn build_state(
     sh: &CSiftRadixShape,
     s: *const CSiftAggSlot64,
 ) -> Result<u32, SiftError> {
-    // SAFETY: `s` is an occupied slot in `ht`.
-    let sr = unsafe { &*s };
-    // SAFETY: extracts wide key bytes if wide.
-    let (kb, klen) = unsafe { slot_key_bytes(ht, sr) };
-    let len = align_up(
-        REC_STATE_FIXED + (ht.ext_stride as usize) + (klen as usize),
-        8,
-    );
-    // SAFETY: ensures `b.p` has `len` bytes.
-    unsafe { rec_buf_reserve(b, len) }?;
-    // SAFETY: `b.p` has `len` writable bytes.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let sr = &*s;
+        let (kb, klen) = slot_key_bytes(ht, sr);
+        let len = align_up(
+            REC_STATE_FIXED + (ht.ext_stride as usize) + (klen as usize),
+            8,
+        );
+        rec_buf_reserve(b, len)?;
+
         ptr::write_bytes(b.p, 0, len);
         ptr::copy_nonoverlapping((len as u32).to_ne_bytes().as_ptr(), b.p, 4);
         ptr::copy_nonoverlapping(REC_STATE.to_ne_bytes().as_ptr(), b.p.add(4), 4);
@@ -109,8 +107,9 @@ unsafe fn build_state(
         if klen > 0 && !kb.is_null() {
             ptr::copy_nonoverlapping(kb, at, klen as usize);
         }
+
+        Ok(len as u32)
     }
-    Ok(len as u32)
 }
 
 unsafe fn build_distinct(
@@ -122,15 +121,13 @@ unsafe fn build_distinct(
     vbytes: *const u8,
     vlen: u32,
 ) -> Result<u32, SiftError> {
-    // SAFETY: `s` is occupied.
-    let sr = unsafe { &*s };
-    // SAFETY: extracts wide key bytes if wide.
-    let (kb, klen) = unsafe { slot_key_bytes(ht, sr) };
-    let len = align_up(REC_DIST_FIXED + (klen as usize) + (vlen as usize), 8);
-    // SAFETY: ensures `b.p` has `len` bytes.
-    unsafe { rec_buf_reserve(b, len) }?;
-    // SAFETY: `b.p` has `len` writable bytes.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let sr = &*s;
+        let (kb, klen) = slot_key_bytes(ht, sr);
+        let len = align_up(REC_DIST_FIXED + (klen as usize) + (vlen as usize), 8);
+        rec_buf_reserve(b, len)?;
+
         ptr::write_bytes(b.p, 0, len);
         let mut at = b.p;
         ptr::copy_nonoverlapping((len as u32).to_ne_bytes().as_ptr(), at, 4);
@@ -152,8 +149,9 @@ unsafe fn build_distinct(
         if vlen > 0 && !vbytes.is_null() {
             ptr::copy_nonoverlapping(vbytes, at.add(klen as usize), vlen as usize);
         }
+
+        Ok(len as u32)
     }
-    Ok(len as u32)
 }
 
 pub(crate) unsafe fn flush(
@@ -238,46 +236,43 @@ pub unsafe extern "C" fn sift_rec_order_key(
     sh: *const CSiftRadixShape,
     rec: *const u8,
 ) -> CSiftRecOrderKey {
-    // SAFETY: `sh` and `rec` are valid.
-    let (shape, kind, key_at) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (shape, kind, key_at) = (
             &*sh,
             rec.add(4).cast::<u32>().read_unaligned(),
             rec.add(REC_HDR_SIZE + 8),
-        )
-    };
-    let key_words = unsafe { key_at.cast::<[u64; 2]>().read_unaligned() };
-    let mut out = CSiftRecOrderKey {
-        kind,
-        nulls: 0,
-        key: key_at,
-        klen: 16,
-        value: ptr::null(),
-        vlen: 0,
-    };
-    if shape.wide_key {
-        out.nulls = key_words[1];
-        out.klen = key_words[0] as u32;
-        let off = if kind == REC_STATE {
-            REC_STATE_FIXED + shape.ext_stride as usize
-        } else {
-            REC_DIST_FIXED
+        );
+        let key_words = key_at.cast::<[u64; 2]>().read_unaligned();
+        let mut out = CSiftRecOrderKey {
+            kind,
+            nulls: 0,
+            key: key_at,
+            klen: 16,
+            value: ptr::null(),
+            vlen: 0,
         };
-        // SAFETY: wide key starts at `off`.
-        out.key = unsafe { rec.add(off) };
+        if shape.wide_key {
+            out.nulls = key_words[1];
+            out.klen = key_words[0] as u32;
+            let off = if kind == REC_STATE {
+                REC_STATE_FIXED + shape.ext_stride as usize
+            } else {
+                REC_DIST_FIXED
+            };
+            out.key = rec.add(off);
+        }
+        if kind == REC_DISTINCT {
+            out.value = key_at.add(16);
+            out.vlen = 8;
+        } else if kind == REC_DISTINCT_BYTES {
+            let vlen = (key_at.add(16).cast::<u64>().read_unaligned()) as u32;
+            let voff = REC_DIST_FIXED + if shape.wide_key { out.klen as usize } else { 0 };
+            out.value = rec.add(voff);
+            out.vlen = vlen;
+        }
+        out
     }
-    if kind == REC_DISTINCT {
-        // SAFETY: value sits right after key.
-        out.value = unsafe { key_at.add(16) };
-        out.vlen = 8;
-    } else if kind == REC_DISTINCT_BYTES {
-        let vlen = unsafe { key_at.add(16).cast::<u64>().read_unaligned() } as u32;
-        let voff = REC_DIST_FIXED + if shape.wide_key { out.klen as usize } else { 0 };
-        // SAFETY: value bytes follow key bytes.
-        out.value = unsafe { rec.add(voff) };
-        out.vlen = vlen;
-    }
-    out
 }
 
 pub(crate) unsafe fn set_distinct_count(

@@ -95,33 +95,31 @@ unsafe fn expr_false_when_mapped(
     mapped_rcol_io: &mut c_int,
     exact: bool,
 ) -> Result<bool, SiftError> {
-    let s = strip_bool_is_true(n)?;
-    if s.is_null() {
-        return Ok(false);
-    }
-    let ni = node_inspect(s)?;
-    if ni.tag == TAG_BOOLEXPR && ni.i32s[0] == NOT_EXPR && list_len(ni.ptrs[0])? > 0 {
-        // SAFETY: valid `x`.
-        return unsafe { expr_true_when_mapped(list_nth(ni.ptrs[0], 0)?, x, mapped_rcol_io) };
-    }
-    if ni.tag == TAG_BOOLEANTEST && ni.i32s[0] == IS_FALSE {
-        // SAFETY: valid `x`.
-        return unsafe { expr_true_when_mapped(ni.ptrs[0], x, mapped_rcol_io) };
-    }
-    if !exact && ni.tag == TAG_BOOLEXPR && ni.i32s[0] == AND_EXPR {
-        if agg_node_may_raise(s)? || contain_volatile(s)? {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = strip_bool_is_true(n)?;
+        if s.is_null() {
             return Ok(false);
         }
-        for i in 0..list_len(ni.ptrs[0])? {
-            // SAFETY: valid `x`.
-            if unsafe {
-                expr_false_when_mapped(list_nth(ni.ptrs[0], i)?, x, mapped_rcol_io, false)?
-            } {
-                return Ok(true);
+        let ni = node_inspect(s)?;
+        if ni.tag == TAG_BOOLEXPR && ni.i32s[0] == NOT_EXPR && list_len(ni.ptrs[0])? > 0 {
+            return expr_true_when_mapped(list_nth(ni.ptrs[0], 0)?, x, mapped_rcol_io);
+        }
+        if ni.tag == TAG_BOOLEANTEST && ni.i32s[0] == IS_FALSE {
+            return expr_true_when_mapped(ni.ptrs[0], x, mapped_rcol_io);
+        }
+        if !exact && ni.tag == TAG_BOOLEXPR && ni.i32s[0] == AND_EXPR {
+            if agg_node_may_raise(s)? || contain_volatile(s)? {
+                return Ok(false);
+            }
+            for i in 0..list_len(ni.ptrs[0])? {
+                if expr_false_when_mapped(list_nth(ni.ptrs[0], i)?, x, mapped_rcol_io, false)? {
+                    return Ok(true);
+                }
             }
         }
+        Ok(false)
     }
-    Ok(false)
 }
 
 fn direct_col<'a>(
@@ -168,11 +166,7 @@ unsafe fn gated_key(
     }
 }
 
-unsafe fn dead_left_ok(
-    x: &CSiftAggExt,
-    d: usize,
-    mapped_rcol_io: &mut c_int,
-) -> Result<bool, SiftError> {
+fn dead_left_ok(x: &CSiftAggExt, d: usize, mapped_rcol_io: &mut c_int) -> Result<bool, SiftError> {
     let xd = &x.dim[d];
     if xd.mode != SAGG_J_LEFT_EQUI || xd.nkeys < 1 {
         return Ok(false);
@@ -402,94 +396,89 @@ fn resid_arg(q_raw: *const c_void) -> Result<*mut c_void, SiftError> {
     Ok(ptr::null_mut())
 }
 
-unsafe fn build_dead_lookup(
+fn build_dead_lookup(
     x: &CSiftAggExt,
     d: c_int,
     mut mapped_rcol: c_int,
     ext: &mut CSiftTwoExtPlan,
 ) -> Result<(), SiftError> {
-    let njexpr = list_len(x.jexpr)?;
-    ext.dead_left_dim = d;
-    ext.njexpr = njexpr;
-    let out = &mut ext.dead_lookup;
-    out.jexpr_dead_pay = mcxt_alloc(ptr::null_mut(), njexpr.max(1) as usize, false)?.cast();
-    // SAFETY: newly allocated `njexpr` bytes.
-    unsafe { ptr::write_bytes(out.jexpr_dead_pay, 0xff, njexpr as usize) };
-    out.resid_dead_pay.fill(-1);
-    if d < 0 || mapped_rcol < 0 {
-        return Ok(());
-    }
-    for i in 0..list_len(x.on[d as usize])? {
-        // SAFETY: valid `x`.
-        if !unsafe {
-            expr_false_when_mapped(list_nth(x.on[d as usize], i)?, x, &mut mapped_rcol, true)?
-        } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let njexpr = list_len(x.jexpr)?;
+        ext.dead_left_dim = d;
+        ext.njexpr = njexpr;
+        let out = &mut ext.dead_lookup;
+        out.jexpr_dead_pay = mcxt_alloc(ptr::null_mut(), njexpr.max(1) as usize, false)?.cast();
+        ptr::write_bytes(out.jexpr_dead_pay, 0xff, njexpr as usize);
+        out.resid_dead_pay.fill(-1);
+        if d < 0 || mapped_rcol < 0 {
             return Ok(());
         }
-    }
-    let dim = &x.dim[d as usize];
-    for k in 0..dim.nkeys as usize {
-        if dim.kx[k] == 0 {
-            out.key[k] = xdim_key_col(dim, k as i32)?;
-            out.key_mask |= 1u32 << (k as u32);
-            continue;
+        for i in 0..list_len(x.on[d as usize])? {
+            if !expr_false_when_mapped(list_nth(x.on[d as usize], i)?, x, &mut mapped_rcol, true)? {
+                return Ok(());
+            }
         }
-        let expr = list_nth(x.kexpr, dim.kx[k] - 1)?;
-        let mut mr = mapped_rcol;
-        // SAFETY: valid `x`.
-        let key = unsafe { gated_key(expr, x, &mut mr, true)? };
-        if let Some(col) = direct_col(x, if !key.is_null() { key } else { expr })? {
-            out.key[k] = *col;
-            out.key_mask |= 1u32 << (k as u32);
+        let dim = &x.dim[d as usize];
+        for k in 0..dim.nkeys as usize {
+            if dim.kx[k] == 0 {
+                out.key[k] = xdim_key_col(dim, k as i32)?;
+                out.key_mask |= 1u32 << (k as u32);
+                continue;
+            }
+            let expr = list_nth(x.kexpr, dim.kx[k] - 1)?;
+            let mut mr = mapped_rcol;
+            let key = gated_key(expr, x, &mut mr, true)?;
+            if let Some(col) = direct_col(x, if !key.is_null() { key } else { expr })? {
+                out.key[k] = *col;
+                out.key_mask |= 1u32 << (k as u32);
+            }
         }
-    }
-    for s in 0..njexpr {
-        let expr = list_nth(x.jexpr, s)?;
-        let mut other = ptr::null_mut();
-        // SAFETY: valid `x`.
-        if unsafe { mapped_elem(x, mapped_rcol, expr, &mut other, true)? }.is_none() {
-            continue;
+        for s in 0..njexpr {
+            let expr = list_nth(x.jexpr, s)?;
+            let mut other = ptr::null_mut();
+            if mapped_elem(x, mapped_rcol, expr, &mut other, true)?.is_none() {
+                continue;
+            }
+            if let Some(col) = direct_col(x, other)?
+                && col.src == SAGG_SRC_DIM
+                && col.dim == d
+            {
+                *out.jexpr_dead_pay.add(s as usize) = col.slot as i8;
+            }
         }
-        if let Some(col) = direct_col(x, other)?
-            && col.src == SAGG_SRC_DIM
-            && col.dim == d
-        {
-            // SAFETY: `s < njexpr`.
-            unsafe { *out.jexpr_dead_pay.add(s as usize) = col.slot as i8 };
-        }
-    }
-    for i in 0..list_len(x.resid)? {
-        let q = list_nth(x.resid, i)?;
-        let expr = resid_arg(q)?;
-        let mut other = ptr::null_mut();
-        // SAFETY: valid `x`.
-        let raw_opt = unsafe { mapped_elem(x, mapped_rcol, expr, &mut other, true)? };
-        let mapped_opt = if raw_opt.is_some() {
-            direct_col(x, other)?
-        } else {
-            None
-        };
-        if let (Some(raw), Some(mapped)) = (raw_opt, mapped_opt)
-            && mapped.src == SAGG_SRC_DIM
-            && mapped.dim == d
-        {
-            let pay = &mut out.resid_dead_pay[raw.slot as usize];
-            if *pay >= 0 && i32::from(*pay) != mapped.slot {
+        for i in 0..list_len(x.resid)? {
+            let q = list_nth(x.resid, i)?;
+            let expr = resid_arg(q)?;
+            let mut other = ptr::null_mut();
+            let raw_opt = mapped_elem(x, mapped_rcol, expr, &mut other, true)?;
+            let mapped_opt = if raw_opt.is_some() {
+                direct_col(x, other)?
+            } else {
+                None
+            };
+            if let (Some(raw), Some(mapped)) = (raw_opt, mapped_opt)
+                && mapped.src == SAGG_SRC_DIM
+                && mapped.dim == d
+            {
+                let pay = &mut out.resid_dead_pay[raw.slot as usize];
+                if *pay >= 0 && i32::from(*pay) != mapped.slot {
+                    out.key_mask = 0;
+                    return Ok(());
+                }
+                *pay = mapped.slot as i8;
+            } else if let Some(raw) = direct_col(x, expr)? {
+                out.raw_elem_cols |= 1u64 << (raw.slot as u32);
+            } else {
                 out.key_mask = 0;
                 return Ok(());
             }
-            *pay = mapped.slot as i8;
-        } else if let Some(raw) = direct_col(x, expr)? {
-            out.raw_elem_cols |= 1u64 << (raw.slot as u32);
-        } else {
-            out.key_mask = 0;
-            return Ok(());
         }
+        Ok(())
     }
-    Ok(())
 }
 
-unsafe fn dead_resid_ok(
+fn dead_resid_ok(
     x: &CSiftAggExt,
     mapped_rcol: c_int,
     ext: &mut CSiftTwoExtPlan,

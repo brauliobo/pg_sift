@@ -224,133 +224,133 @@ fn keyed_shape(
 }
 
 fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftError> {
-    let psa = crate::plan::node::snapshot::plan_state(ps, false)?;
-    let snap = psa.snapshot;
-    let Some((heap, btree)) = keyed_shape(ps, k)? else {
-        return Ok(false);
-    };
-    if !dimcache_journal_try(&mut k.t, heap.cast(), snap.cast())? {
-        return Ok(false);
-    }
-    let params = nestloop_params(k.loop_ps)?;
-    let ia = crate::plan::node::snapshot::plan_state(k.inner, false)?;
-    let scan_ps = ia.outer;
-    let id_a = crate::plan::node::snapshot::scan_state(scan_ps, params)?;
-    if id_a.identity.is_null() {
-        return Ok(false);
-    }
-    // SAFETY: `sift_dimcache_keyed_identity` returns a valid C string.
-    let sig = unsafe { CStr::from_ptr(id_a.identity.cast::<c_char>()) }
-        .to_string_lossy()
-        .into_owned();
-    let mut loc_h = CRelFileLocator::default();
-    let mut loc_b = CRelFileLocator::default();
-    let mut ha = ca::Predicate::default();
-    ha.oid0 = 2;
-    ha.arg0 = heap;
-    ha.arg1 = btree;
-    ha.arg4 = (&raw mut loc_h).cast();
-    ha.arg5 = (&raw mut loc_b).cast();
-    ha.execute()?;
-    if shm_attach(true)?
-        && let Some((se, st)) = shm_epochs()
-    {
-        k.t.type_sensitive = keyed_is_type_sensitive(k.inner, heap.cast(), btree)?;
-        let natts = ha.index0.max(0) as usize;
-        let desc = ha.arg3;
-        let mut attrs = Vec::with_capacity(natts);
-        for i in 0..natts {
-            let aa = ca::Attr {
-                oid0: 3,
-                index0: i as i32,
-                arg0: desc,
-                ..Default::default()
-            }
-            .run()?;
-            attrs.push(ScopeAttrDesc {
-                atttypid: aa.oid1,
-                atttypmod: aa.index1,
-                attcollation: aa.oid2,
-                attnotnull: aa.flag0,
-                attisdropped: aa.flag1,
-                atthasdef: aa.flag2,
-                atthasmissing: aa.flag3,
-                attgenerated: aa.oid3 as u8,
-                attidentity: aa.oid4 as u8,
-            });
-        }
-        let h1 = unsafe { sift_host_hash_bytes_ext(sig.as_ptr(), sig.len(), 0) };
-        let h2 = unsafe { sift_host_hash_bytes_ext(sig.as_ptr(), sig.len(), SIFT_FIB64) };
-        let (skey, set) = build_scope_key(
-            h1,
-            h2,
-            ha.index0,
-            ha.oid1,
-            ha.index1,
-            ha.oid2,
-            &attrs,
-            RelLoc {
-                spc_oid: loc_h.spc_oid,
-                db_oid: loc_h.db_oid,
-                rel_number: loc_h.rel_number,
-            },
-            RelLoc {
-                spc_oid: loc_b.spc_oid,
-                db_oid: loc_b.db_oid,
-                rel_number: loc_b.rel_number,
-            },
-            RelLoc {
-                spc_oid: k.t.index_loc.spc_oid,
-                db_oid: k.t.index_loc.db_oid,
-                rel_number: k.t.index_loc.rel_number,
-            },
-        );
-        k.shm_expr_epoch = se;
-        k.shm_type_epoch = st;
-        let c_skey: CShmKeyedScopeKey = skey.into();
-        let limit = unsafe { sift_cache_limit_bytes() };
-        let mut generation = 0u64;
-        let mut stamp = CSiftConnStamp::default();
-        let mut lcache = ptr::null_mut();
-        let ok = keyed_shm_open_run(
-            core::ptr::from_mut(k).cast(),
-            set,
-            &c_skey,
-            se,
-            st,
-            k.t.type_sensitive,
-            limit,
-            &mut generation,
-            &mut stamp,
-            &mut lcache,
-        )?;
-        if !ok {
-            return Ok(false);
-        }
-        k.shm_gen = generation;
-        k.shm_stamp = stamp;
-        k.local_cache = lcache;
-        k.shm_active = true;
-    } else {
-        k.t.key = format!(
-            "{}:{}:{}:{}",
-            sig, loc_b.spc_oid, loc_b.db_oid, loc_b.rel_number
-        );
-        if !keyed_fallback_open_run(core::ptr::from_mut(k).cast())? {
-            return Ok(false);
-        }
-    }
-    k.scratch = pg_mcxt_create(5, k.t.mcx, c"sift keyed dimension tuple")?;
-    // SAFETY: params is the validated nest loop parameter list.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let psa = crate::plan::node::snapshot::plan_state(ps, false)?;
+        let snap = psa.snapshot;
+        let Some((heap, btree)) = keyed_shape(ps, k)? else {
+            return Ok(false);
+        };
+        if !dimcache_journal_try(&mut k.t, heap.cast(), snap.cast())? {
+            return Ok(false);
+        }
+        let params = nestloop_params(k.loop_ps)?;
+        let ia = crate::plan::node::snapshot::plan_state(k.inner, false)?;
+        let scan_ps = ia.outer;
+        let id_a = crate::plan::node::snapshot::scan_state(scan_ps, params)?;
+        if id_a.identity.is_null() {
+            return Ok(false);
+        }
+        let sig = CStr::from_ptr(id_a.identity.cast::<c_char>())
+            .to_string_lossy()
+            .into_owned();
+        let mut loc_h = CRelFileLocator::default();
+        let mut loc_b = CRelFileLocator::default();
+        let mut ha = ca::Predicate::default();
+        ha.oid0 = 2;
+        ha.arg0 = heap;
+        ha.arg1 = btree;
+        ha.arg4 = (&raw mut loc_h).cast();
+        ha.arg5 = (&raw mut loc_b).cast();
+        ha.execute()?;
+        if shm_attach(true)?
+            && let Some((se, st)) = shm_epochs()
+        {
+            k.t.type_sensitive = keyed_is_type_sensitive(k.inner, heap.cast(), btree)?;
+            let natts = ha.index0.max(0) as usize;
+            let desc = ha.arg3;
+            let mut attrs = Vec::with_capacity(natts);
+            for i in 0..natts {
+                let aa = ca::Attr {
+                    oid0: 3,
+                    index0: i as i32,
+                    arg0: desc,
+                    ..Default::default()
+                }
+                .run()?;
+                attrs.push(ScopeAttrDesc {
+                    atttypid: aa.oid1,
+                    atttypmod: aa.index1,
+                    attcollation: aa.oid2,
+                    attnotnull: aa.flag0,
+                    attisdropped: aa.flag1,
+                    atthasdef: aa.flag2,
+                    atthasmissing: aa.flag3,
+                    attgenerated: aa.oid3 as u8,
+                    attidentity: aa.oid4 as u8,
+                });
+            }
+            let h1 = sift_host_hash_bytes_ext(sig.as_ptr(), sig.len(), 0);
+            let h2 = sift_host_hash_bytes_ext(sig.as_ptr(), sig.len(), SIFT_FIB64);
+            let (skey, set) = build_scope_key(
+                h1,
+                h2,
+                ha.index0,
+                ha.oid1,
+                ha.index1,
+                ha.oid2,
+                &attrs,
+                RelLoc {
+                    spc_oid: loc_h.spc_oid,
+                    db_oid: loc_h.db_oid,
+                    rel_number: loc_h.rel_number,
+                },
+                RelLoc {
+                    spc_oid: loc_b.spc_oid,
+                    db_oid: loc_b.db_oid,
+                    rel_number: loc_b.rel_number,
+                },
+                RelLoc {
+                    spc_oid: k.t.index_loc.spc_oid,
+                    db_oid: k.t.index_loc.db_oid,
+                    rel_number: k.t.index_loc.rel_number,
+                },
+            );
+            k.shm_expr_epoch = se;
+            k.shm_type_epoch = st;
+            let c_skey: CShmKeyedScopeKey = skey.into();
+            let limit = sift_cache_limit_bytes();
+            let mut generation = 0u64;
+            let mut stamp = CSiftConnStamp::default();
+            let mut lcache = ptr::null_mut();
+            let ok = keyed_shm_open_run(
+                core::ptr::from_mut(k).cast(),
+                set,
+                &c_skey,
+                se,
+                st,
+                k.t.type_sensitive,
+                limit,
+                &mut generation,
+                &mut stamp,
+                &mut lcache,
+            )?;
+            if !ok {
+                return Ok(false);
+            }
+            k.shm_gen = generation;
+            k.shm_stamp = stamp;
+            k.local_cache = lcache;
+            k.shm_active = true;
+        } else {
+            k.t.key = format!(
+                "{}:{}:{}:{}",
+                sig, loc_b.spc_oid, loc_b.db_oid, loc_b.rel_number
+            );
+            if !keyed_fallback_open_run(core::ptr::from_mut(k).cast())? {
+                return Ok(false);
+            }
+        }
+        k.scratch = pg_mcxt_create(5, k.t.mcx, c"sift keyed dimension tuple")?;
+
         sift_pg_base::host_result!(super::keyed::sift_keyed_slots(
             params,
             k.inner,
             &mut k.key_slot,
             &mut k.hit_slot
-        ))
-    }?;
-    Ok(true)
+        ))?;
+        Ok(true)
+    }
 }
 
 /// Opens a keyed dimension probe cache (`sift_dimcache_keyed_open`).

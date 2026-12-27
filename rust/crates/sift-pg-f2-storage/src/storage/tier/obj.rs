@@ -327,13 +327,13 @@ pub unsafe extern "C" fn sift_tier_ref_key(
     scope_id: u64,
     ref_p: *const SiftTierPartRefC,
 ) -> i32 {
-    if ref_p.is_null() {
-        return -1;
-    }
-    // SAFETY: `ref_p` is valid.
-    let r = unsafe { &*ref_p };
-    // SAFETY: forwards to `sift_tier_object_key_ver`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if ref_p.is_null() {
+            return -1;
+        }
+        let r = &*ref_p;
+
         sift_tier_object_key_ver(
             out,
             cap,
@@ -346,7 +346,7 @@ pub unsafe extern "C" fn sift_tier_ref_key(
     }
 }
 
-unsafe fn stream_crc_feed(o: &mut SiftTierObjC, off: u64, buf: &[u8]) {
+fn stream_crc_feed(o: &mut SiftTierObjC, off: u64, buf: &[u8]) {
     let end = off + (buf.len() as u64);
     // SAFETY: `o.part` is valid while `o` is alive.
     let nranges = unsafe { (*o.part).nranges };
@@ -369,173 +369,160 @@ unsafe fn stream_crc_feed(o: &mut SiftTierObjC, off: u64, buf: &[u8]) {
     o.stream_hashed = end;
 }
 
-unsafe fn v2_finalize_tail(o: &mut SiftTierObjC) {
-    if o.tail_ready {
-        return;
-    }
-    // SAFETY: `o.part` is valid while `o` is alive.
-    let part = unsafe { &*o.part };
-    let (levels, idx_bytes, root_n) = v2_index_plan(part.nranges);
-    let mut cur_obj_off = part.stream_len;
-    let mut p = o.tail;
+fn v2_finalize_tail(o: &mut SiftTierObjC) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if o.tail_ready {
+            return;
+        }
+        let part = &*o.part;
+        let (levels, idx_bytes, root_n) = v2_index_plan(part.nranges);
+        let mut cur_obj_off = part.stream_len;
+        let mut p = o.tail;
 
-    let mut entries: Vec<RemoteIdxEntry> = Vec::new();
-    if levels > 0 {
-        let nleaves = part.nranges.div_ceil(SIFT_REMOTE_V2_LEAF_RANGES);
-        entries.reserve(nleaves as usize);
-        for i in 0..nleaves {
-            let first = i * SIFT_REMOTE_V2_LEAF_RANGES;
-            let cnt = SIFT_REMOTE_V2_LEAF_RANGES.min(part.nranges - first);
-            let pay_bytes = (cnt as usize) * RemoteRange::WIRE_SIZE;
-            let blk_len = RemoteIdxBlockHdr::WIRE_SIZE + pay_bytes;
-            // SAFETY: `o.work_ranges[first..first+cnt]` is valid.
-            let r_slice = unsafe {
-                slice::from_raw_parts(o.work_ranges.add(first as usize).cast::<u8>(), pay_bytes)
-            };
-            let bh_bytes = encode_idx_hdr(0, cnt, crc32c_extend(0, r_slice));
-            // SAFETY: `p` lies inside `o.tail[..o.tail_len]`.
-            unsafe {
+        let mut entries: Vec<RemoteIdxEntry> = Vec::new();
+        if levels > 0 {
+            let nleaves = part.nranges.div_ceil(SIFT_REMOTE_V2_LEAF_RANGES);
+            entries.reserve(nleaves as usize);
+            for i in 0..nleaves {
+                let first = i * SIFT_REMOTE_V2_LEAF_RANGES;
+                let cnt = SIFT_REMOTE_V2_LEAF_RANGES.min(part.nranges - first);
+                let pay_bytes = (cnt as usize) * RemoteRange::WIRE_SIZE;
+                let blk_len = RemoteIdxBlockHdr::WIRE_SIZE + pay_bytes;
+                let r_slice = slice::from_raw_parts(
+                    o.work_ranges.add(first as usize).cast::<u8>(),
+                    pay_bytes,
+                );
+                let bh_bytes = encode_idx_hdr(0, cnt, crc32c_extend(0, r_slice));
+
                 ptr::copy_nonoverlapping(bh_bytes.as_ptr(), p, RemoteIdxBlockHdr::WIRE_SIZE);
                 ptr::copy_nonoverlapping(
                     r_slice.as_ptr(),
                     p.add(RemoteIdxBlockHdr::WIRE_SIZE),
                     pay_bytes,
                 );
+
+                let blk_crc = crc32c_extend(0, slice::from_raw_parts(p, blk_len));
+                let (first_off, last_end) = {
+                    let f = &*o.work_ranges.add(first as usize);
+                    let l = &*o.work_ranges.add((first + cnt - 1) as usize);
+                    (f.off, l.off + u64::from(l.len))
+                };
+                entries.push(RemoteIdxEntry {
+                    first_off,
+                    last_end,
+                    blk_off: cur_obj_off,
+                    blk_len: blk_len as u32,
+                    blk_crc32c: blk_crc,
+                });
+                p = p.add(blk_len);
+                cur_obj_off += blk_len as u64;
             }
-            // SAFETY: `p[..blk_len]` was just written.
-            let blk_crc = crc32c_extend(0, unsafe { slice::from_raw_parts(p, blk_len) });
-            // SAFETY: `first` and `first + cnt - 1` are `< part.nranges`.
-            let (first_off, last_end) = unsafe {
-                let f = &*o.work_ranges.add(first as usize);
-                let l = &*o.work_ranges.add((first + cnt - 1) as usize);
-                (f.off, l.off + u64::from(l.len))
-            };
-            entries.push(RemoteIdxEntry {
-                first_off,
-                last_end,
-                blk_off: cur_obj_off,
-                blk_len: blk_len as u32,
-                blk_crc32c: blk_crc,
-            });
-            // SAFETY: advancing within `o.tail`.
-            p = unsafe { p.add(blk_len) };
-            cur_obj_off += blk_len as u64;
-        }
-        for lvl in 1..levels {
-            let nent = entries.len() as u32;
-            let np = nent.div_ceil(SIFT_REMOTE_V2_INT_FANOUT);
-            let mut next = Vec::with_capacity(np as usize);
-            for i in 0..np {
-                let first = (i * SIFT_REMOTE_V2_INT_FANOUT) as usize;
-                let cnt = (SIFT_REMOTE_V2_INT_FANOUT as usize).min(entries.len() - first);
-                let pay_bytes = cnt * RemoteIdxEntry::WIRE_SIZE;
-                let blk_len = RemoteIdxBlockHdr::WIRE_SIZE + pay_bytes;
-                let mut pay = vec![0u8; pay_bytes];
-                for (k, e) in entries[first..first + cnt].iter().enumerate() {
-                    e.encode(&mut pay[k * RemoteIdxEntry::WIRE_SIZE..]);
-                }
-                let bh_bytes = encode_idx_hdr(lvl, cnt as u32, crc32c_extend(0, &pay));
-                // SAFETY: `p` lies inside `o.tail[..o.tail_len]`.
-                unsafe {
+            for lvl in 1..levels {
+                let nent = entries.len() as u32;
+                let np = nent.div_ceil(SIFT_REMOTE_V2_INT_FANOUT);
+                let mut next = Vec::with_capacity(np as usize);
+                for i in 0..np {
+                    let first = (i * SIFT_REMOTE_V2_INT_FANOUT) as usize;
+                    let cnt = (SIFT_REMOTE_V2_INT_FANOUT as usize).min(entries.len() - first);
+                    let pay_bytes = cnt * RemoteIdxEntry::WIRE_SIZE;
+                    let blk_len = RemoteIdxBlockHdr::WIRE_SIZE + pay_bytes;
+                    let mut pay = vec![0u8; pay_bytes];
+                    for (k, e) in entries[first..first + cnt].iter().enumerate() {
+                        e.encode(&mut pay[k * RemoteIdxEntry::WIRE_SIZE..]);
+                    }
+                    let bh_bytes = encode_idx_hdr(lvl, cnt as u32, crc32c_extend(0, &pay));
+
                     ptr::copy_nonoverlapping(bh_bytes.as_ptr(), p, RemoteIdxBlockHdr::WIRE_SIZE);
                     ptr::copy_nonoverlapping(
                         pay.as_ptr(),
                         p.add(RemoteIdxBlockHdr::WIRE_SIZE),
                         pay_bytes,
                     );
-                }
-                // SAFETY: `p[..blk_len]` was just written.
-                let blk_crc = crc32c_extend(0, unsafe { slice::from_raw_parts(p, blk_len) });
-                next.push(RemoteIdxEntry {
-                    first_off: entries[first].first_off,
-                    last_end: entries[first + cnt - 1].last_end,
-                    blk_off: cur_obj_off,
-                    blk_len: blk_len as u32,
-                    blk_crc32c: blk_crc,
-                });
-                // SAFETY: advancing within `o.tail`.
-                p = unsafe { p.add(blk_len) };
-                cur_obj_off += blk_len as u64;
-            }
-            entries = next;
-        }
-    }
 
-    let root_ptr = p;
-    let hdr_bytes = encode_hdr(&o.hdr);
-    // SAFETY: `p` lies inside `o.tail[..o.tail_len]`.
-    unsafe {
+                    let blk_crc = crc32c_extend(0, slice::from_raw_parts(p, blk_len));
+                    next.push(RemoteIdxEntry {
+                        first_off: entries[first].first_off,
+                        last_end: entries[first + cnt - 1].last_end,
+                        blk_off: cur_obj_off,
+                        blk_len: blk_len as u32,
+                        blk_crc32c: blk_crc,
+                    });
+                    p = p.add(blk_len);
+                    cur_obj_off += blk_len as u64;
+                }
+                entries = next;
+            }
+        }
+
+        let root_ptr = p;
+        let hdr_bytes = encode_hdr(&o.hdr);
+
         ptr::copy_nonoverlapping(hdr_bytes.as_ptr(), p, RemotePartHeader::WIRE_SIZE);
         p = p.add(RemotePartHeader::WIRE_SIZE);
         ptr::copy_nonoverlapping(part.image.cast::<u8>(), p, part.image_len as usize);
         p = p.add(part.image_len as usize);
-    }
 
-    let mut ent_bytes = Vec::new();
-    if levels == 0 && root_n > 0 {
-        let len_b = (root_n as usize) * RemoteRange::WIRE_SIZE;
-        // SAFETY: `o.work_ranges` holds `root_n` entries.
-        let rs = unsafe { slice::from_raw_parts(o.work_ranges.cast::<u8>(), len_b) };
-        ent_bytes.extend_from_slice(rs);
-    } else {
-        ent_bytes.resize(entries.len() * RemoteIdxEntry::WIRE_SIZE, 0);
-        for (k, e) in entries.iter().enumerate() {
-            e.encode(&mut ent_bytes[k * RemoteIdxEntry::WIRE_SIZE..]);
-        }
-    }
-    let mut rmeta_bytes = [0u8; RemoteRootMeta::WIRE_SIZE];
-    RemoteRootMeta {
-        magic: SIFT_REMOTE_V2_ROOT_MAGIC,
-        index_levels: levels,
-        pad: 0,
-        nentries: root_n,
-        entries_crc32c: if ent_bytes.is_empty() {
-            0
+        let mut ent_bytes = Vec::new();
+        if levels == 0 && root_n > 0 {
+            let len_b = (root_n as usize) * RemoteRange::WIRE_SIZE;
+            let rs = slice::from_raw_parts(o.work_ranges.cast::<u8>(), len_b);
+            ent_bytes.extend_from_slice(rs);
         } else {
-            crc32c_extend(0, &ent_bytes)
-        },
-        idx_off: part.stream_len,
-        idx_len: idx_bytes,
-    }
-    .encode(&mut rmeta_bytes);
-    // SAFETY: `p` lies inside `o.tail[..o.tail_len]`.
-    unsafe {
+            ent_bytes.resize(entries.len() * RemoteIdxEntry::WIRE_SIZE, 0);
+            for (k, e) in entries.iter().enumerate() {
+                e.encode(&mut ent_bytes[k * RemoteIdxEntry::WIRE_SIZE..]);
+            }
+        }
+        let mut rmeta_bytes = [0u8; RemoteRootMeta::WIRE_SIZE];
+        RemoteRootMeta {
+            magic: SIFT_REMOTE_V2_ROOT_MAGIC,
+            index_levels: levels,
+            pad: 0,
+            nentries: root_n,
+            entries_crc32c: if ent_bytes.is_empty() {
+                0
+            } else {
+                crc32c_extend(0, &ent_bytes)
+            },
+            idx_off: part.stream_len,
+            idx_len: idx_bytes,
+        }
+        .encode(&mut rmeta_bytes);
+
         ptr::copy_nonoverlapping(rmeta_bytes.as_ptr(), p, RemoteRootMeta::WIRE_SIZE);
         p = p.add(RemoteRootMeta::WIRE_SIZE);
         if !ent_bytes.is_empty() {
             sift_pg_base::guard::write_slice(p, ent_bytes.as_ref());
             p = p.add(ent_bytes.len());
         }
-    }
-    // SAFETY: `p >= root_ptr` within `o.tail`.
-    let before_tr = unsafe { p.offset_from(root_ptr) } as usize;
-    // SAFETY: `root_ptr[..before_tr]` was just written.
-    let root_pre_crc = crc32c_extend(0, unsafe { slice::from_raw_parts(root_ptr, before_tr) });
-    let mut tr_bytes = [0u8; RemoteTrailerV2::WIRE_SIZE];
-    RemoteTrailerV2 {
-        magic: SIFT_REMOTE_TRAILER_V2_MAGIC,
-        version: u32::from(SIFT_REMOTE_PART_VERSION_V2),
-        root_off: o.root_off,
-        root_len: o.root_len,
-        root_crc32c: root_pre_crc,
-        total_len: o.hdr.total_len,
-    }
-    .encode(&mut tr_bytes);
-    // SAFETY: `p` has room for `RemoteTrailerV2::WIRE_SIZE`.
-    unsafe {
+
+        let before_tr = p.offset_from(root_ptr) as usize;
+        let root_pre_crc = crc32c_extend(0, slice::from_raw_parts(root_ptr, before_tr));
+        let mut tr_bytes = [0u8; RemoteTrailerV2::WIRE_SIZE];
+        RemoteTrailerV2 {
+            magic: SIFT_REMOTE_TRAILER_V2_MAGIC,
+            version: u32::from(SIFT_REMOTE_PART_VERSION_V2),
+            root_off: o.root_off,
+            root_len: o.root_len,
+            root_crc32c: root_pre_crc,
+            total_len: o.hdr.total_len,
+        }
+        .encode(&mut tr_bytes);
+
         ptr::copy_nonoverlapping(tr_bytes.as_ptr(), p, RemoteTrailerV2::WIRE_SIZE);
+
+        let root_slice = slice::from_raw_parts(root_ptr, o.root_len as usize);
+        o.root_crc32c = crc32c_extend(0, root_slice);
+        let mut sha = Sha256::new();
+        sha.update(root_slice);
+        let rdigest = sha.finalize();
+        o.root_digest = u64::from_le_bytes(rdigest[0..8].try_into().unwrap_or([0; 8]));
+        o.tail_ready = true;
     }
-    // SAFETY: `root_ptr[..o.root_len]` is completely written.
-    let root_slice = unsafe { slice::from_raw_parts(root_ptr, o.root_len as usize) };
-    o.root_crc32c = crc32c_extend(0, root_slice);
-    let mut sha = Sha256::new();
-    sha.update(root_slice);
-    let rdigest = sha.finalize();
-    o.root_digest = u64::from_le_bytes(rdigest[0..8].try_into().unwrap_or([0; 8]));
-    o.tail_ready = true;
 }
 
-unsafe fn finalize_base_tail(o: &mut SiftTierObjC, nranges: u32) {
+fn finalize_base_tail(o: &mut SiftTierObjC, nranges: u32) {
     let table_len = (nranges as usize) * RemoteRange::WIRE_SIZE;
     // SAFETY: `o.tail` has `table_len + RemoteFooter::WIRE_SIZE` writable bytes.
     unsafe {
@@ -554,158 +541,139 @@ unsafe fn finalize_base_tail(o: &mut SiftTierObjC, nranges: u32) {
 }
 
 unsafe extern "C" fn obj_read_base(arg: *mut c_void, mut off: u64, mut n: u64, dst: *mut c_void) {
-    // SAFETY: `arg` points to `SiftTierObjC`.
-    let o = unsafe { &mut *arg.cast::<SiftTierObjC>() };
-    // SAFETY: `o.part` is valid.
-    let part = unsafe { &*o.part };
-    let image_at = RemotePartHeader::WIRE_SIZE as u64;
-    let stream_at = image_at + u64::from(o.hdr.header_len);
-    let tail_at = o.hdr.footer_off;
-    let mut out = dst.cast::<u8>();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let o = &mut *arg.cast::<SiftTierObjC>();
+        let part = &*o.part;
+        let image_at = RemotePartHeader::WIRE_SIZE as u64;
+        let stream_at = image_at + u64::from(o.hdr.header_len);
+        let tail_at = o.hdr.footer_off;
+        let mut out = dst.cast::<u8>();
 
-    while n > 0 {
-        let take: u64;
-        if off < image_at {
-            take = n.min(image_at - off);
-            let hbuf = encode_hdr(&o.hdr);
-            // SAFETY: `out` has room for `take` bytes.
-            unsafe {
+        while n > 0 {
+            let take: u64;
+            if off < image_at {
+                take = n.min(image_at - off);
+                let hbuf = encode_hdr(&o.hdr);
+
                 ptr::copy_nonoverlapping(hbuf.as_ptr().add(off as usize), out, take as usize);
-            }
-        } else if off < stream_at {
-            take = n.min(stream_at - off);
-            // SAFETY: `part.image` has `header_len` readable bytes.
-            unsafe {
+            } else if off < stream_at {
+                take = n.min(stream_at - off);
+
                 ptr::copy_nonoverlapping(
                     part.image.cast::<u8>().add((off - image_at) as usize),
                     out,
                     take as usize,
                 );
-            }
-        } else if off < tail_at {
-            take = n.min(tail_at - off);
-            if let Some(read_fn) = part.read_stream {
-                // SAFETY: invokes caller's `read_stream` callback.
-                unsafe { read_fn(part.arg, off - stream_at, take, out.cast()) };
-            }
-            if !o.tail_ready && !o.work_ranges.is_null() && off - stream_at == o.stream_hashed {
-                // SAFETY: `out` holds `take` freshly read bytes.
-                let slice_b = unsafe { slice::from_raw_parts(out, take as usize) };
-                // SAFETY: updates per-range CRCs in `o.work_ranges`.
-                unsafe { stream_crc_feed(o, off - stream_at, slice_b) };
-            }
-        } else {
-            if !o.tail_ready && !o.work_ranges.is_null() {
-                // SAFETY: finalizes v1 range table and footer CRC.
-                unsafe { finalize_base_tail(o, part.nranges) };
-            }
-            take = n;
-            // SAFETY: `off - tail_at + take <= o.tail_len`.
-            unsafe {
+            } else if off < tail_at {
+                take = n.min(tail_at - off);
+                if let Some(read_fn) = part.read_stream {
+                    read_fn(part.arg, off - stream_at, take, out.cast());
+                }
+                if !o.tail_ready && !o.work_ranges.is_null() && off - stream_at == o.stream_hashed {
+                    let slice_b = slice::from_raw_parts(out, take as usize);
+                    stream_crc_feed(o, off - stream_at, slice_b);
+                }
+            } else {
+                if !o.tail_ready && !o.work_ranges.is_null() {
+                    finalize_base_tail(o, part.nranges);
+                }
+                take = n;
+
                 ptr::copy_nonoverlapping(o.tail.add((off - tail_at) as usize), out, take as usize);
             }
+            out = out.add(take as usize);
+            off += take;
+            n -= take;
         }
-        // SAFETY: advancing output pointer within caller's buffer.
-        out = unsafe { out.add(take as usize) };
-        off += take;
-        n -= take;
     }
 }
 
 unsafe extern "C" fn obj_read_v2(arg: *mut c_void, mut off: u64, mut n: u64, dst: *mut c_void) {
-    // SAFETY: `arg` points to `SiftTierObjC`.
-    let o = unsafe { &mut *arg.cast::<SiftTierObjC>() };
-    // SAFETY: `o.part` is valid.
-    let part = unsafe { &*o.part };
-    let stream_len = part.stream_len;
-    let mut out = dst.cast::<u8>();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let o = &mut *arg.cast::<SiftTierObjC>();
+        let part = &*o.part;
+        let stream_len = part.stream_len;
+        let mut out = dst.cast::<u8>();
 
-    while n > 0 {
-        let take: u64;
-        if off < stream_len {
-            take = n.min(stream_len - off);
-            if let Some(read_fn) = part.read_stream {
-                // SAFETY: invokes caller's `read_stream` callback.
-                unsafe { read_fn(part.arg, off, take, out.cast()) };
-            }
-            if !o.tail_ready && off == o.stream_hashed {
-                // SAFETY: `out` holds `take` freshly read bytes.
-                let slice_b = unsafe { slice::from_raw_parts(out, take as usize) };
-                // SAFETY: updates per-range CRCs.
-                unsafe { stream_crc_feed(o, off, slice_b) };
-            }
-        } else {
-            if !o.tail_ready {
-                // SAFETY: finalizes v2 tail.
-                unsafe { v2_finalize_tail(o) };
-            }
-            take = n;
-            // SAFETY: `off - stream_len + take <= o.tail_len`.
-            unsafe {
+        while n > 0 {
+            let take: u64;
+            if off < stream_len {
+                take = n.min(stream_len - off);
+                if let Some(read_fn) = part.read_stream {
+                    read_fn(part.arg, off, take, out.cast());
+                }
+                if !o.tail_ready && off == o.stream_hashed {
+                    let slice_b = slice::from_raw_parts(out, take as usize);
+                    stream_crc_feed(o, off, slice_b);
+                }
+            } else {
+                if !o.tail_ready {
+                    v2_finalize_tail(o);
+                }
+                take = n;
+
                 ptr::copy_nonoverlapping(
                     o.tail.add((off - stream_len) as usize),
                     out,
                     take as usize,
                 );
             }
+            out = out.add(take as usize);
+            off += take;
+            n -= take;
         }
-        // SAFETY: advancing output pointer within caller's buffer.
-        out = unsafe { out.add(take as usize) };
-        off += take;
-        n -= take;
     }
 }
 
 unsafe fn check_part(p: &SiftTierPartSrcC, v2: bool, err: *mut SiftTierErrC) -> i32 {
-    if p.image.is_null()
-        || p.image_len == 0
-        || p.image_len > (BLCKSZ as u32)
-        || p.read_stream.is_none()
-        || p.part_gen == 0
-        || (!v2 && p.nranges > MAX_RANGES_BASE)
-        || (p.nranges > 0 && p.ranges.is_null())
-    {
-        // SAFETY: `err` is null or valid.
-        return unsafe {
-            write_tier_err(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if p.image.is_null()
+            || p.image_len == 0
+            || p.image_len > (BLCKSZ as u32)
+            || p.read_stream.is_none()
+            || p.part_gen == 0
+            || (!v2 && p.nranges > MAX_RANGES_BASE)
+            || (p.nranges > 0 && p.ranges.is_null())
+        {
+            return write_tier_err(
                 err,
                 SIFT_TIER_E_ARG,
                 "the part to tier has no image of at most a page, stream reader or generation",
-            )
-        };
-    }
-    let mut end = 0u64;
-    for i in 0..p.nranges {
-        // SAFETY: `p.ranges` holds `p.nranges` entries.
-        let r = unsafe { &*p.ranges.add(i as usize) };
-        if r.len == 0
-            || r.len > SIFT_TIER_MAX_RUN_BYTES
-            || r.off < end
-            || r.off > p.stream_len
-            || u64::from(r.len) > p.stream_len - r.off
-        {
-            let msg = format!(
-                "range {i} of the part is empty, longer than a read run, overlaps the one before or ends past the stream"
             );
-            // SAFETY: `err` is null or valid.
-            return unsafe { write_tier_err(err, SIFT_TIER_E_ARG, &msg) };
         }
-        end = r.off + u64::from(r.len);
-    }
-    if !v2 {
-        let fixed = (RemotePartHeader::WIRE_SIZE as u64)
-            + u64::from(p.image_len)
-            + u64::from(p.nranges) * (RemoteRange::WIRE_SIZE as u64)
-            + (RemoteFooter::WIRE_SIZE as u64);
-        if p.stream_len > SIFT_REMOTE_MAX_BYTES.saturating_sub(fixed) {
-            let msg = format!(
-                "the part is larger than one object ({SIFT_REMOTE_MAX_BYTES} bytes) can hold"
-            );
-            // SAFETY: `err` is null or valid.
-            return unsafe { write_tier_err(err, SIFT_TIER_E_TOO_LARGE, &msg) };
+        let mut end = 0u64;
+        for i in 0..p.nranges {
+            let r = &*p.ranges.add(i as usize);
+            if r.len == 0
+                || r.len > SIFT_TIER_MAX_RUN_BYTES
+                || r.off < end
+                || r.off > p.stream_len
+                || u64::from(r.len) > p.stream_len - r.off
+            {
+                let msg = format!(
+                    "range {i} of the part is empty, longer than a read run, overlaps the one before or ends past the stream"
+                );
+                return write_tier_err(err, SIFT_TIER_E_ARG, &msg);
+            }
+            end = r.off + u64::from(r.len);
         }
+        if !v2 {
+            let fixed = (RemotePartHeader::WIRE_SIZE as u64)
+                + u64::from(p.image_len)
+                + u64::from(p.nranges) * (RemoteRange::WIRE_SIZE as u64)
+                + (RemoteFooter::WIRE_SIZE as u64);
+            if p.stream_len > SIFT_REMOTE_MAX_BYTES.saturating_sub(fixed) {
+                let msg = format!(
+                    "the part is larger than one object ({SIFT_REMOTE_MAX_BYTES} bytes) can hold"
+                );
+                return write_tier_err(err, SIFT_TIER_E_TOO_LARGE, &msg);
+            }
+        }
+        SIFT_TIER_OK
     }
-    SIFT_TIER_OK
 }
 
 unsafe fn init_obj_common(
@@ -770,22 +738,21 @@ pub unsafe fn sift_tier_obj_build(
     part: *const SiftTierPartSrcC,
     err: *mut SiftTierErrC,
 ) -> i32 {
-    if obj.is_null() || part.is_null() {
-        // SAFETY: `err` is null or valid.
-        return unsafe { write_tier_err(err, SIFT_TIER_E_ARG, "null tier object or part") };
-    }
-    // SAFETY: `part` is valid.
-    let p = unsafe { &*part };
-    // SAFETY: validates `p`.
-    let st = unsafe { check_part(p, false, err) };
-    if st != SIFT_TIER_OK {
-        return st;
-    }
-    let table_len = u64::from(p.nranges) * (RemoteRange::WIRE_SIZE as u64);
-    let tail_len = table_len + (RemoteFooter::WIRE_SIZE as u64);
-    let footer_off = (RemotePartHeader::WIRE_SIZE as u64) + u64::from(p.image_len) + p.stream_len;
-    // SAFETY: initializes `obj` and writes the initial v1 footer.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if obj.is_null() || part.is_null() {
+            return write_tier_err(err, SIFT_TIER_E_ARG, "null tier object or part");
+        }
+        let p = &*part;
+        let st = check_part(p, false, err);
+        if st != SIFT_TIER_OK {
+            return st;
+        }
+        let table_len = u64::from(p.nranges) * (RemoteRange::WIRE_SIZE as u64);
+        let tail_len = table_len + (RemoteFooter::WIRE_SIZE as u64);
+        let footer_off =
+            (RemotePartHeader::WIRE_SIZE as u64) + u64::from(p.image_len) + p.stream_len;
+
         init_obj_common(
             obj,
             part,
@@ -803,8 +770,9 @@ pub unsafe fn sift_tier_obj_build(
             (*obj).tail.add(table_len as usize),
             RemoteFooter::WIRE_SIZE,
         );
+
+        SIFT_TIER_OK
     }
-    SIFT_TIER_OK
 }
 
 /// # Safety
@@ -814,57 +782,51 @@ pub unsafe fn sift_tier_obj_build_v2(
     part: *const SiftTierPartSrcC,
     err: *mut SiftTierErrC,
 ) -> i32 {
-    if obj.is_null() || part.is_null() {
-        // SAFETY: `err` is null or valid.
-        return unsafe { write_tier_err(err, SIFT_TIER_E_ARG, "null tier object or part") };
-    }
-    // SAFETY: `part` is valid.
-    let p = unsafe { &*part };
-    // SAFETY: validates `p`.
-    let st = unsafe { check_part(p, true, err) };
-    if st != SIFT_TIER_OK {
-        return st;
-    }
-    let (levels, idx_bytes, root_n) = v2_index_plan(p.nranges);
-    if levels > SIFT_REMOTE_V2_MAX_LEVELS {
-        // SAFETY: `err` is null or valid.
-        return unsafe {
-            write_tier_err(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if obj.is_null() || part.is_null() {
+            return write_tier_err(err, SIFT_TIER_E_ARG, "null tier object or part");
+        }
+        let p = &*part;
+        let st = check_part(p, true, err);
+        if st != SIFT_TIER_OK {
+            return st;
+        }
+        let (levels, idx_bytes, root_n) = v2_index_plan(p.nranges);
+        if levels > SIFT_REMOTE_V2_MAX_LEVELS {
+            return write_tier_err(
                 err,
                 SIFT_TIER_E_TOO_LARGE,
                 "the part exceeds the maximum Remote Object v2 index depth",
-            )
+            );
+        }
+        let entries_bytes = if levels == 0 {
+            root_n * (RemoteRange::WIRE_SIZE as u32)
+        } else {
+            root_n * (RemoteIdxEntry::WIRE_SIZE as u32)
         };
-    }
-    let entries_bytes = if levels == 0 {
-        root_n * (RemoteRange::WIRE_SIZE as u32)
-    } else {
-        root_n * (RemoteIdxEntry::WIRE_SIZE as u32)
-    };
-    let root_len = (RemotePartHeader::WIRE_SIZE as u32)
-        + p.image_len
-        + (RemoteRootMeta::WIRE_SIZE as u32)
-        + entries_bytes
-        + (RemoteTrailerV2::WIRE_SIZE as u32);
-    if root_len > SIFT_REMOTE_V2_ROOT_MAX {
-        let msg = format!(
-            "the v2 metadata root ({root_len} bytes) exceeds {SIFT_REMOTE_V2_ROOT_MAX} bytes"
-        );
-        // SAFETY: `err` is null or valid.
-        return unsafe { write_tier_err(err, SIFT_TIER_E_TOO_LARGE, &msg) };
-    }
-    if p.stream_len > SIFT_REMOTE_MAX_BYTES
-        || idx_bytes + u64::from(root_len) > SIFT_REMOTE_MAX_BYTES - p.stream_len
-    {
-        let msg =
-            format!("the part is larger than one object ({SIFT_REMOTE_MAX_BYTES} bytes) can hold");
-        // SAFETY: `err` is null or valid.
-        return unsafe { write_tier_err(err, SIFT_TIER_E_TOO_LARGE, &msg) };
-    }
-    let root_off = p.stream_len + idx_bytes;
-    let tail_len = idx_bytes + u64::from(root_len);
-    // SAFETY: initializes `obj` and records v2 root locator.
-    unsafe {
+        let root_len = (RemotePartHeader::WIRE_SIZE as u32)
+            + p.image_len
+            + (RemoteRootMeta::WIRE_SIZE as u32)
+            + entries_bytes
+            + (RemoteTrailerV2::WIRE_SIZE as u32);
+        if root_len > SIFT_REMOTE_V2_ROOT_MAX {
+            let msg = format!(
+                "the v2 metadata root ({root_len} bytes) exceeds {SIFT_REMOTE_V2_ROOT_MAX} bytes"
+            );
+            return write_tier_err(err, SIFT_TIER_E_TOO_LARGE, &msg);
+        }
+        if p.stream_len > SIFT_REMOTE_MAX_BYTES
+            || idx_bytes + u64::from(root_len) > SIFT_REMOTE_MAX_BYTES - p.stream_len
+        {
+            let msg = format!(
+                "the part is larger than one object ({SIFT_REMOTE_MAX_BYTES} bytes) can hold"
+            );
+            return write_tier_err(err, SIFT_TIER_E_TOO_LARGE, &msg);
+        }
+        let root_off = p.stream_len + idx_bytes;
+        let tail_len = idx_bytes + u64::from(root_len);
+
         init_obj_common(
             obj,
             part,
@@ -878,8 +840,9 @@ pub unsafe fn sift_tier_obj_build_v2(
         );
         (*obj).root_off = root_off;
         (*obj).root_len = root_len;
+
+        SIFT_TIER_OK
     }
-    SIFT_TIER_OK
 }
 
 /// # Safety
@@ -900,64 +863,54 @@ pub unsafe fn sift_tier_obj_free(obj: *mut SiftTierObjC) {
 /// # Safety
 /// `obj` must be initialized; `crc` must be writable u32; `sha` must hold 32 writable bytes.
 pub unsafe fn sift_tier_obj_digest(obj: *mut SiftTierObjC, crc: *mut u32, sha: *mut u8) {
-    if obj.is_null() || crc.is_null() || sha.is_null() {
-        return;
-    }
-    // SAFETY: `obj` and `obj.part` are valid.
-    let o = unsafe { &mut *obj };
-    // SAFETY: `o.part` is valid.
-    let part = unsafe { &*o.part };
-    let mut hasher = Sha256::new();
-    let mut c = 0u32;
-    o.stream_hashed = 0;
-    o.range_cursor = 0;
-    o.tail_ready = false;
-    for i in 0..(part.nranges as usize) {
-        // SAFETY: `o.work_ranges` holds `part.nranges` entries.
-        unsafe { (*o.work_ranges.add(i)).crc32c = 0 };
-    }
-    if !o.is_v2 {
-        let hbuf = encode_hdr(&o.hdr);
-        hasher.update(&hbuf);
-        c = crc32c_extend(c, &hbuf);
-        // SAFETY: `part.image` holds `part.image_len` readable bytes.
-        let img =
-            unsafe { slice::from_raw_parts(part.image.cast::<u8>(), part.image_len as usize) };
-        hasher.update(img);
-        c = crc32c_extend(c, img);
-    }
-    let mut buf = vec![0u8; DIGEST_CHUNK as usize];
-    let mut off = 0u64;
-    while off < part.stream_len {
-        let n = DIGEST_CHUNK.min(part.stream_len - off);
-        let mut eb = sift_abi::SiftErrBuf::zeroed();
-        // SAFETY: `sift_host_check_interrupts` wraps PG `CHECK_FOR_INTERRUPTS` without longjmp.
-        let _ = unsafe { sift_host_check_interrupts(&mut eb) };
-        if let Some(read_fn) = part.read_stream {
-            // SAFETY: `buf` holds `n <= DIGEST_CHUNK` writable bytes.
-            unsafe { read_fn(part.arg, off, n, buf.as_mut_ptr().cast()) };
-        }
-        let chunk = &buf[..n as usize];
-        hasher.update(chunk);
-        c = crc32c_extend(c, chunk);
-        // SAFETY: feeds stream chunk into `o.work_ranges`.
-        unsafe { stream_crc_feed(o, off, chunk) };
-        off += n;
-    }
-    if o.is_v2 {
-        // SAFETY: finalizes v2 tail.
-        unsafe { v2_finalize_tail(o) };
-    } else {
-        // SAFETY: writes v1 range table and footer CRC into `o.tail`.
-        unsafe { finalize_base_tail(o, part.nranges) };
-    }
-    // SAFETY: `o.tail` holds `o.tail_len` initialized bytes.
-    let tail_slice = unsafe { slice::from_raw_parts(o.tail, o.tail_len as usize) };
-    hasher.update(tail_slice);
-    c = crc32c_extend(c, tail_slice);
-    let digest = hasher.finalize();
-    // SAFETY: `crc` and `sha` are valid writable outputs.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if obj.is_null() || crc.is_null() || sha.is_null() {
+            return;
+        }
+        let o = &mut *obj;
+        let part = &*o.part;
+        let mut hasher = Sha256::new();
+        let mut c = 0u32;
+        o.stream_hashed = 0;
+        o.range_cursor = 0;
+        o.tail_ready = false;
+        for i in 0..(part.nranges as usize) {
+            (*o.work_ranges.add(i)).crc32c = 0;
+        }
+        if !o.is_v2 {
+            let hbuf = encode_hdr(&o.hdr);
+            hasher.update(&hbuf);
+            c = crc32c_extend(c, &hbuf);
+            let img = slice::from_raw_parts(part.image.cast::<u8>(), part.image_len as usize);
+            hasher.update(img);
+            c = crc32c_extend(c, img);
+        }
+        let mut buf = vec![0u8; DIGEST_CHUNK as usize];
+        let mut off = 0u64;
+        while off < part.stream_len {
+            let n = DIGEST_CHUNK.min(part.stream_len - off);
+            let mut eb = sift_abi::SiftErrBuf::zeroed();
+            let _ = sift_host_check_interrupts(&mut eb);
+            if let Some(read_fn) = part.read_stream {
+                read_fn(part.arg, off, n, buf.as_mut_ptr().cast());
+            }
+            let chunk = &buf[..n as usize];
+            hasher.update(chunk);
+            c = crc32c_extend(c, chunk);
+            stream_crc_feed(o, off, chunk);
+            off += n;
+        }
+        if o.is_v2 {
+            v2_finalize_tail(o);
+        } else {
+            finalize_base_tail(o, part.nranges);
+        }
+        let tail_slice = slice::from_raw_parts(o.tail, o.tail_len as usize);
+        hasher.update(tail_slice);
+        c = crc32c_extend(c, tail_slice);
+        let digest = hasher.finalize();
+
         *crc = c;
         ptr::copy_nonoverlapping(digest.as_ptr(), sha, SHA256_LEN);
     }

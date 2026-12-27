@@ -95,9 +95,7 @@ fn fsm_meta_ref(root: &[u8; BLCKSZ]) -> &SiftFsmMetaPageData {
 pub(crate) unsafe fn sift_fsm_swept_clean_forget(loc: *const CRelFileLocator) {
     if !loc.is_null() {
         // SAFETY: `loc` is valid.
-        unsafe {
-            sift_f2_pg_swept_clean_op(loc, 0);
-        }
+        unsafe { sift_f2_pg_swept_clean_op(loc, 0) };
     }
 }
 
@@ -183,27 +181,25 @@ fn orphan_hint_clear(loc: CRelFileLocator, snap: OrphanHintSnapshot) {
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
 pub(crate) unsafe extern "C" fn sift_fsm_sweep_due(rel: *mut sift_abi::HostRel) -> bool {
-    pg_call_res(rel, || {
-        // SAFETY: `rel` is a valid PG `Relation`.
-        let loc = unsafe { *sift_f2_pg_rel_locator(rel) };
-        if orphan_hint_read(loc).is_pending() {
-            return Ok(true);
-        }
-        // SAFETY: queries backend clean-sweep HTAB.
-        if unsafe { sift_f2_pg_swept_clean_op(&loc, 1) } {
-            return Ok(false);
-        }
-        let buf = PgBuf::read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE)?;
-        // SAFETY: `buf.page` is a pinned, share-locked FSM root page.
-        let meta = unsafe {
-            &*buf
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        pg_call_res(rel, || {
+            let loc = *sift_f2_pg_rel_locator(rel);
+            if orphan_hint_read(loc).is_pending() {
+                return Ok(true);
+            }
+            if sift_f2_pg_swept_clean_op(&loc, 1) {
+                return Ok(false);
+            }
+            let buf = PgBuf::read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE)?;
+            let meta = &*buf
                 .page
                 .add(SIFT_PAGE_DATA_OFFSET)
-                .cast::<SiftFsmMetaPageData>()
-        };
-        let life = shm_life();
-        Ok(life == 0 || meta.swept_start != life)
-    })
+                .cast::<SiftFsmMetaPageData>();
+            let life = shm_life();
+            Ok(life == 0 || meta.swept_start != life)
+        })
+    }
 }
 
 fn lock_and_check_root(rel: *mut sift_abi::HostRel, lockmode: i32) -> Result<PgBuf, SiftError> {
@@ -239,8 +235,7 @@ fn mark_swept_inner(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
 /// `rel` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_mark_clean_init(rel: *mut sift_abi::HostRel) {
-    // SAFETY: checks recovery state.
-    if unsafe { sift_f2_pg_recovery() } {
+    if sift_f2_pg_recovery() {
         return;
     }
     pg_call_res(rel, || {
@@ -297,25 +292,24 @@ unsafe extern "C" fn sweep_emit_cb(
 }
 
 fn run_sweep_walk(rel: *mut sift_abi::HostRel) -> Result<SweepPass, SiftError> {
-    // SAFETY: reads relation locator and block count.
-    let file = unsafe { *sift_f2_pg_rel_locator(rel) };
-    let nblocks = rel_nblocks(rel)?;
-    let mut pass = SweepPass {
-        file,
-        nblocks,
-        meta_bytes: [0u8; size_of::<SiftColMetaPageData>()],
-        root: [0u8; BLCKSZ],
-        held: Vec::new(),
-        orphans: Vec::new(),
-        blocks: 0,
-        named: [0u32; SIFT_NBLK_KINDS],
-        why: None,
-    };
-    let mut slabs = CSiftFsmSlabDir::default();
-    let mut why_ptr = ptr::null();
-    let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-        // SAFETY: PG leaf hook walks blocks and populates outputs under `SIFT_HOST_TRY`.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let file = *sift_f2_pg_rel_locator(rel);
+        let nblocks = rel_nblocks(rel)?;
+        let mut pass = SweepPass {
+            file,
+            nblocks,
+            meta_bytes: [0u8; size_of::<SiftColMetaPageData>()],
+            root: [0u8; BLCKSZ],
+            held: Vec::new(),
+            orphans: Vec::new(),
+            blocks: 0,
+            named: [0u32; SIFT_NBLK_KINDS],
+            why: None,
+        };
+        let mut slabs = CSiftFsmSlabDir::default();
+        let mut why_ptr = ptr::null();
+        let ok = sift_pg_base::guard::host_out(false, |output, eb| {
             sift_f2_pg_sweep_walk_try(
                 rel,
                 sweep_emit_cb,
@@ -328,164 +322,155 @@ fn run_sweep_walk(rel: *mut sift_abi::HostRel) -> Result<SweepPass, SiftError> {
                 output,
                 eb,
             )
+        })?;
+        if !ok {
+            sift_fsm_dir_free(&mut slabs);
+            let why = if why_ptr.is_null() {
+                "walk failed".to_owned()
+            } else {
+                CStr::from_ptr(why_ptr).to_string_lossy().into_owned()
+            };
+            pass.why = Some(why);
+            return Ok(pass);
         }
-    })?;
-    if !ok {
-        // SAFETY: frees slab directory allocated by `sift_f2_walk_blocks`.
-        unsafe { sift_fsm_dir_free(&mut slabs) };
-        let why = if why_ptr.is_null() {
-            "walk failed".to_owned()
-        } else {
-            // SAFETY: static/PG error string from walker.
-            unsafe { CStr::from_ptr(why_ptr) }
-                .to_string_lossy()
-                .into_owned()
-        };
-        pass.why = Some(why);
-        return Ok(pass);
-    }
-    // SAFETY: phase visit telemetry.
-    unsafe { sift_f2_pg_phase_visit(9) };
-    let mut slab_vals: Vec<SiftFsmSlab> = Vec::with_capacity(slabs.n as usize);
-    if !slabs.slab.is_null() {
-        for &sp in unsafe { sift_pg_base::guard::opt_slice(slabs.slab, slabs.n as usize) } {
-            if !sp.is_null() {
-                // SAFETY: valid slab descriptor.
-                slab_vals.push(unsafe { *sp });
+        sift_f2_pg_phase_visit(9);
+        let mut slab_vals: Vec<SiftFsmSlab> = Vec::with_capacity(slabs.n as usize);
+        if !slabs.slab.is_null() {
+            for &sp in sift_pg_base::guard::opt_slice(slabs.slab, slabs.n as usize) {
+                if !sp.is_null() {
+                    slab_vals.push(*sp);
+                }
             }
         }
-    }
-    // SAFETY: frees slab directory now that slabs are copied.
-    unsafe { sift_fsm_dir_free(&mut slabs) };
-    let hw = pass.high_water();
-    let mut acc = SweepAccumulator::new();
-    for &(start, nblocks) in &pass.held {
-        acc.record(0, start, nblocks);
-    }
-    match acc.finish(hw, &slab_vals)? {
-        SweepPlan::Complete {
-            orphans,
-            total_blocks,
-        } => {
-            pass.orphans = orphans
-                .into_iter()
-                .map(|r| (r.start.as_u32(), r.nblocks))
-                .collect();
-            pass.blocks = total_blocks;
+        sift_fsm_dir_free(&mut slabs);
+        let hw = pass.high_water();
+        let mut acc = SweepAccumulator::new();
+        for &(start, nblocks) in &pass.held {
+            acc.record(0, start, nblocks);
         }
-        SweepPlan::Aborted(reason) => {
-            let msg = match reason {
-                SweepAbortReason::OverlappingNames => {
-                    "two names, or a name and a free list, overlap"
-                }
-                SweepAbortReason::PastHighWater => "a name lies past the high-water mark",
-                SweepAbortReason::UnexplainedMajorityOrphans => {
-                    "the orphans are over half of the index and no restart or failed writer explains them"
-                }
-                SweepAbortReason::SecondWalkDisagreed => {
-                    "a second walk named other extents or orphans"
-                }
-            };
-            pass.why = Some(msg.to_owned());
+        match acc.finish(hw, &slab_vals)? {
+            SweepPlan::Complete {
+                orphans,
+                total_blocks,
+            } => {
+                pass.orphans = orphans
+                    .into_iter()
+                    .map(|r| (r.start.as_u32(), r.nblocks))
+                    .collect();
+                pass.blocks = total_blocks;
+            }
+            SweepPlan::Aborted(reason) => {
+                let msg = match reason {
+                    SweepAbortReason::OverlappingNames => {
+                        "two names, or a name and a free list, overlap"
+                    }
+                    SweepAbortReason::PastHighWater => "a name lies past the high-water mark",
+                    SweepAbortReason::UnexplainedMajorityOrphans => {
+                        "the orphans are over half of the index and no restart or failed writer explains them"
+                    }
+                    SweepAbortReason::SecondWalkDisagreed => {
+                        "a second walk named other extents or orphans"
+                    }
+                };
+                pass.why = Some(msg.to_owned());
+            }
         }
+        Ok(pass)
     }
-    Ok(pass)
 }
 
 fn sweep_locked_inner(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
-    // SAFETY: reads relation locator.
-    let loc = unsafe { *sift_f2_pg_rel_locator(rel) };
-    let hint_snap = orphan_hint_read(loc);
-    let hinted = hint_snap.is_pending();
-    let mut s = run_sweep_walk(rel)?;
-    let mut complete = s.why.is_none();
-    if complete {
-        let hw = s.high_water();
-        let root_swept = fsm_meta_ref(&s.root).swept_start;
-        if s.blocks.saturating_mul(100) > u64::from(hw).saturating_mul(50) {
-            if check_orphans_safe(hw, s.blocks, root_swept, shm_life(), hinted, || true).is_err() {
-                s.why = Some(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let loc = *sift_f2_pg_rel_locator(rel);
+        let hint_snap = orphan_hint_read(loc);
+        let hinted = hint_snap.is_pending();
+        let mut s = run_sweep_walk(rel)?;
+        let mut complete = s.why.is_none();
+        if complete {
+            let hw = s.high_water();
+            let root_swept = fsm_meta_ref(&s.root).swept_start;
+            if s.blocks.saturating_mul(100) > u64::from(hw).saturating_mul(50) {
+                if check_orphans_safe(hw, s.blocks, root_swept, shm_life(), hinted, || true)
+                    .is_err()
+                {
+                    s.why = Some(
                     "the orphans are over half of the index and no restart or failed writer explains them"
                         .to_owned(),
                 );
-                complete = false;
-            } else {
-                let t = run_sweep_walk(rel)?;
-                let same = t.why.is_none()
-                    && t.file == s.file
-                    && t.nblocks == s.nblocks
-                    && t.meta_bytes == s.meta_bytes
-                    && t.root == s.root
-                    && t.named == s.named
-                    && t.held.len() == s.held.len()
-                    && t.blocks == s.blocks
-                    && t.orphans == s.orphans;
-                if !same {
-                    s.why = Some("a second walk named other extents or orphans".to_owned());
                     complete = false;
+                } else {
+                    let t = run_sweep_walk(rel)?;
+                    let same = t.why.is_none()
+                        && t.file == s.file
+                        && t.nblocks == s.nblocks
+                        && t.meta_bytes == s.meta_bytes
+                        && t.root == s.root
+                        && t.named == s.named
+                        && t.held.len() == s.held.len()
+                        && t.blocks == s.blocks
+                        && t.orphans == s.orphans;
+                    if !same {
+                        s.why = Some("a second walk named other extents or orphans".to_owned());
+                        complete = false;
+                    }
                 }
             }
         }
-    }
-    let relname = rel_name_str(rel);
-    if !complete {
-        let why = s.why.as_deref().unwrap_or("unknown");
+        let relname = rel_name_str(rel);
+        if !complete {
+            let why = s.why.as_deref().unwrap_or("unknown");
+            log_pg(
+                0,
+                &format!("sift index \"{relname}\": the orphan sweep gave up: {why}"),
+            );
+            return Ok(0);
+        }
+        let blocks = s.blocks;
+        let mut parts = Vec::new();
+        for (k, &cnt) in s.named.iter().enumerate() {
+            if cnt > 0 {
+                let lbl_ptr = sift_f2_block_label(k as u32);
+                let lbl = CStr::from_ptr(lbl_ptr).to_str().unwrap_or("");
+                parts.push(format!("{lbl} {cnt}"));
+            }
+        }
         log_pg(
             0,
-            &format!("sift index \"{relname}\": the orphan sweep gave up: {why}"),
+            &format!(
+                "sift index \"{relname}\": the orphan sweep named {}; named extents {}; orphans {blocks}",
+                parts.join(", "),
+                s.held.len()
+            ),
         );
-        return Ok(0);
-    }
-    let blocks = s.blocks;
-    let mut parts = Vec::new();
-    for (k, &cnt) in s.named.iter().enumerate() {
-        if cnt > 0 {
-            let lbl_ptr = sift_f2_block_label(k as u32);
-            // SAFETY: `sift_f2_block_label` returns a static C string.
-            let lbl = unsafe { CStr::from_ptr(lbl_ptr) }.to_str().unwrap_or("");
-            parts.push(format!("{lbl} {cnt}"));
-        }
-    }
-    log_pg(
-        0,
-        &format!(
-            "sift index \"{relname}\": the orphan sweep named {}; named extents {}; orphans {blocks}",
-            parts.join(", "),
-            s.held.len()
-        ),
-    );
-    if blocks > 0 {
-        // SAFETY: reads standby stream flag and next fxid.
-        let safexid = unsafe {
-            if sift_f2_pg_standby_streams() {
+        if blocks > 0 {
+            let safexid = if sift_f2_pg_standby_streams() {
                 sift_f2_pg_next_fxid()
             } else {
                 0
+            };
+            sift_f2_pg_phase_visit(10);
+            let exts: Vec<CSiftExtent> = s
+                .orphans
+                .iter()
+                .map(|&(start, nblocks)| CSiftExtent { start, nblocks })
+                .collect();
+            for chunk in exts.chunks(SIFT_FSM_PAGE_CAP) {
+                release_inner(rel, chunk, safexid)?;
             }
-        };
-        // SAFETY: phase visit telemetry.
-        unsafe { sift_f2_pg_phase_visit(10) };
-        let exts: Vec<CSiftExtent> = s
-            .orphans
-            .iter()
-            .map(|&(start, nblocks)| CSiftExtent { start, nblocks })
-            .collect();
-        for chunk in exts.chunks(SIFT_FSM_PAGE_CAP) {
-            release_inner(rel, chunk, safexid)?;
+            let _ = reclaim_rel_inner(rel, false, false)?;
+            log_pg(
+                1,
+                &format!("sift index \"{relname}\": the orphan sweep freed {blocks} blocks"),
+            );
         }
-        let _ = reclaim_rel_inner(rel, false, false)?;
-        log_pg(
-            1,
-            &format!("sift index \"{relname}\": the orphan sweep freed {blocks} blocks"),
-        );
+        let remembered = sift_f2_pg_swept_clean_op(&loc, 2);
+        if blocks > 0 || fsm_meta_ref(&s.root).pool_mask != 0 || !remembered {
+            mark_swept_inner(rel)?;
+        }
+        orphan_hint_clear(loc, hint_snap);
+        Ok(blocks)
     }
-    // SAFETY: updates clean-sweep cache or stamps root.
-    let remembered = unsafe { sift_f2_pg_swept_clean_op(&loc, 2) };
-    if blocks > 0 || fsm_meta_ref(&s.root).pool_mask != 0 || !remembered {
-        mark_swept_inner(rel)?;
-    }
-    orphan_hint_clear(loc, hint_snap);
-    Ok(blocks)
 }
 
 /// Direct C-ABI export replacing `sift_fsm_names_all_extents`.

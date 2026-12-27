@@ -18,7 +18,7 @@ use crate::core::store_card::SiftSrcLeafC;
 use crate::reader::sift_f1_idx_colsource;
 
 #[inline]
-unsafe fn int_leaf(s: &SiftF1SrcC, slot: c_int) -> *const SiftSrcLeafC {
+fn int_leaf(s: &SiftF1SrcC, slot: c_int) -> *const SiftSrcLeafC {
     // SAFETY: `s` is a valid `SiftF1Src` and `slot` indexes `col_leaf`.
     let l = s.col_leaf[slot as usize];
     if l.is_null() {
@@ -71,65 +71,53 @@ unsafe fn set_entry(
     set: c_int,
     out: &mut SiftSrcPruneC,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `quals` is valid.
-    let nranges = unsafe { sift_srcfold_nranges(quals, set) };
-    // SAFETY: allocates in `CurrentMemoryContext`.
-    let kids = unsafe {
-        pg_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nranges = sift_srcfold_nranges(quals, set);
+        let kids = pg_alloc(
             ptr::null_mut(),
             (nranges.max(1) as usize) * size_of::<SiftSrcPruneC>(),
             8,
             false,
-        )?
-    } as *mut SiftSrcPruneC;
-    for i in 0..nranges {
-        // SAFETY: zero-init `SiftSrcBoundC` array.
-        let mut bd: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = unsafe { core::mem::zeroed() };
-        // SAFETY: `quals`, `bd`, `nb` are valid.
-        let nb = unsafe { srcfold_range_try(quals, set, i, bd.as_mut_ptr()) }?;
-        // SAFETY: allocates in `CurrentMemoryContext`.
-        let ands = unsafe {
-            pg_alloc(
+        )? as *mut SiftSrcPruneC;
+        for i in 0..nranges {
+            let mut bd: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = core::mem::zeroed();
+            let nb = srcfold_range_try(quals, set, i, bd.as_mut_ptr())?;
+            let ands = pg_alloc(
                 ptr::null_mut(),
                 (nb.max(1) as usize) * size_of::<SiftSrcPruneC>(),
                 8,
                 false,
-            )?
-        } as *mut SiftSrcPruneC;
-        let mut n: c_int = 0;
-        for b in bd.iter().take(nb.max(0) as usize) {
-            // SAFETY: `s` is valid.
-            let l = unsafe { int_leaf(&*(s), b.slot) };
-            if !l.is_null() {
-                // SAFETY: `l` is valid.
-                let lr = unsafe { &*l };
-                let item = if b.isnull {
-                    SiftSrcPruneC {
-                        leaf: lr.id,
-                        lo: 0,
-                        hi: 0,
-                        nvals: 0,
-                        vals: ptr::null(),
-                        any: false,
-                        nkids: 0,
-                        kids: ptr::null(),
-                        nulltest: SSN_ISNULL,
-                        strs: ptr::null_mut(),
-                    }
-                } else {
-                    // SAFETY: `lr` is valid.
-                    unsafe { bound_entry(lr, b.has_lo, b.lo, b.has_hi, b.hi, 0, ptr::null())? }
-                };
-                // SAFETY: `n < nb`.
-                unsafe { *ands.add(n as usize) = item };
-                n += 1;
+            )? as *mut SiftSrcPruneC;
+            let mut n: c_int = 0;
+            for b in bd.iter().take(nb.max(0) as usize) {
+                let l = int_leaf(&*(s), b.slot);
+                if !l.is_null() {
+                    let lr = &*l;
+                    let item = if b.isnull {
+                        SiftSrcPruneC {
+                            leaf: lr.id,
+                            lo: 0,
+                            hi: 0,
+                            nvals: 0,
+                            vals: ptr::null(),
+                            any: false,
+                            nkids: 0,
+                            kids: ptr::null(),
+                            nulltest: SSN_ISNULL,
+                            strs: ptr::null_mut(),
+                        }
+                    } else {
+                        bound_entry(lr, b.has_lo, b.lo, b.has_hi, b.hi, 0, ptr::null())?
+                    };
+                    *ands.add(n as usize) = item;
+                    n += 1;
+                }
             }
-        }
-        if n == 0 {
-            return Ok(false);
-        }
-        // SAFETY: `i < nranges` and `n >= 1`.
-        unsafe {
+            if n == 0 {
+                return Ok(false);
+            }
+
             *kids.add(i as usize) = if n == 1 {
                 *ands
             } else {
@@ -147,43 +135,41 @@ unsafe fn set_entry(
                 }
             };
         }
+        *out = SiftSrcPruneC {
+            leaf: 0,
+            lo: 0,
+            hi: 0,
+            nvals: 0,
+            vals: ptr::null(),
+            any: true,
+            nkids: nranges,
+            kids,
+            nulltest: 0,
+            strs: ptr::null_mut(),
+        };
+        Ok(nranges > 0)
     }
-    *out = SiftSrcPruneC {
-        leaf: 0,
-        lo: 0,
-        hi: 0,
-        nvals: 0,
-        vals: ptr::null(),
-        any: true,
-        nkids: nranges,
-        kids,
-        nulltest: 0,
-        strs: ptr::null_mut(),
-    };
-    Ok(nranges > 0)
 }
 
-unsafe fn bind_bound(s: &mut SiftF1SrcC, scan: &SiftF1ScanC) {
-    // SAFETY: `s` points to a valid `SiftF1Src`.
-    let lay = s.lay;
-    // SAFETY: `lay` is non-null.
-    let nleaves = unsafe { (*lay).nleaves } as usize;
-    for i in 0..nleaves {
-        // SAFETY: `lay.leaf[i]` is valid.
-        let l = unsafe { &*(*lay).leaf.add(i) };
-        if l.attno == scan.bound_att
-            && l.parent < 0
-            && l.path.is_null()
-            && !l.lossy
-            && !l.wide
-            && l.scale == 0
-            && (l.vtype == SCV_I32 || l.vtype == SCV_I64)
-        {
-            // SAFETY: `s->src` is a valid `SiftF1Idx*`.
-            unsafe {
+fn bind_bound(s: &mut SiftF1SrcC, scan: &SiftF1ScanC) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let lay = s.lay;
+        let nleaves = (*lay).nleaves as usize;
+        for i in 0..nleaves {
+            let l = &*(*lay).leaf.add(i);
+            if l.attno == scan.bound_att
+                && l.parent < 0
+                && l.path.is_null()
+                && !l.lossy
+                && !l.wide
+                && l.scale == 0
+                && (l.vtype == SCV_I32 || l.vtype == SCV_I64)
+            {
                 sift_col_set_bound(sift_f1_idx_colsource(s.src), l.id, scan.bound.cast());
+
+                return;
             }
-            return;
         }
     }
 }
@@ -192,79 +178,67 @@ pub(crate) unsafe fn f1_src_prune_begin_impl(
     s: *mut c_void,
     scan: &SiftF1ScanC,
 ) -> Result<(), SiftError> {
-    let sp = s as *mut SiftF1SrcC;
-    // SAFETY: `sp` points to a valid `SiftF1Src`.
-    let (rd, src, quals, is_table) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sp = s as *mut SiftF1SrcC;
+        let (rd, src, quals, is_table) = (
             (*sp).rd,
             (*sp).src,
             (*sp).quals as *const c_void,
             (*sp).r#in.is_table,
-        )
-    };
-    // SAFETY: `rd`, `src`, `nsb` are valid.
-    let nsb = unsafe { rd_nsb_try(rd, src) }?;
-    let cap = SIFT_SRC_MAX_BOUNDS + SIFT_SRC_MAX_SETS + (scan.nprunes.max(0) as usize);
-    // SAFETY: allocates in `CurrentMemoryContext`.
-    let prune =
-        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        unsafe { pg_alloc(ptr::null_mut(), cap.max(1) * size_of::<SiftSrcPruneC>(), 8, true)? }
-            as *mut SiftSrcPruneC;
+        );
+        let nsb = rd_nsb_try(rd, src)?;
+        let cap = SIFT_SRC_MAX_BOUNDS + SIFT_SRC_MAX_SETS + (scan.nprunes.max(0) as usize);
+        let prune = pg_alloc(
+            ptr::null_mut(),
+            cap.max(1) * size_of::<SiftSrcPruneC>(),
+            8,
+            true,
+        )? as *mut SiftSrcPruneC;
 
-    // SAFETY: zero-init `SiftSrcBoundC` array.
-    let mut bound: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = unsafe { core::mem::zeroed() };
-    let mut nb: c_int = 0;
-    if !quals.is_null() {
-        // SAFETY: `quals`, `bound`, `nb` are valid.
-        nb = unsafe { srcfold_bounds_try(quals, bound.as_mut_ptr()) }?;
-    }
-    let mut np: c_int = 0;
-    for b in bound.iter().take(nb.max(0) as usize) {
-        // SAFETY: `sp` is valid.
-        let l = unsafe { int_leaf(&*(sp), b.slot) };
-        if !l.is_null() {
-            // SAFETY: `l` is valid and `np < cap`.
-            let e = unsafe { bound_entry(&*l, b.has_lo, b.lo, b.has_hi, b.hi, b.nvals, b.vals)? };
-            // SAFETY: `np < cap`.
-            unsafe { *prune.add(np as usize) = e };
-            np += 1;
+        let mut bound: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = core::mem::zeroed();
+        let mut nb: c_int = 0;
+        if !quals.is_null() {
+            nb = srcfold_bounds_try(quals, bound.as_mut_ptr())?;
         }
-    }
-    if !quals.is_null() {
-        // SAFETY: `quals` is valid.
-        let nsets = unsafe { sift_srcfold_nsets(quals) };
-        for i in 0..nsets {
-            // SAFETY: `prune[np]` is within `cap`.
-            if unsafe { set_entry(sp, quals, i, &mut *prune.add(np as usize))? } {
+        let mut np: c_int = 0;
+        for b in bound.iter().take(nb.max(0) as usize) {
+            let l = int_leaf(&*(sp), b.slot);
+            if !l.is_null() {
+                let e = bound_entry(&*l, b.has_lo, b.lo, b.has_hi, b.hi, b.nvals, b.vals)?;
+                *prune.add(np as usize) = e;
                 np += 1;
             }
         }
-    }
-    if !is_table {
-        for i in 0..(scan.nprunes.max(0) as usize) {
-            // SAFETY: `scan.prunes[i]` and `prune[np]` are valid.
-            unsafe { *prune.add(np as usize) = *scan.prunes.add(i) };
-            np += 1;
+        if !quals.is_null() {
+            let nsets = sift_srcfold_nsets(quals);
+            for i in 0..nsets {
+                if set_entry(sp, quals, i, &mut *prune.add(np as usize))? {
+                    np += 1;
+                }
+            }
         }
-        if !scan.bound.is_null() {
-            // SAFETY: `sp` and `scan` are valid.
-            unsafe { bind_bound(&mut *(sp), scan) };
+        if !is_table {
+            for i in 0..(scan.nprunes.max(0) as usize) {
+                *prune.add(np as usize) = *scan.prunes.add(i);
+                np += 1;
+            }
+            if !scan.bound.is_null() {
+                bind_bound(&mut *(sp), scan);
+            }
         }
+        {
+            (*sp).prune = prune as *const SiftSrcPruneC;
+            (*sp).nprune = np;
+        }
+        let (sb_lo, sb_hi) = if scan.range.is_null() {
+            (0, nsb)
+        } else {
+            let r = &*scan.range;
+            (r.sb_lo, r.sb_hi.min(nsb))
+        };
+        rd_begin_try(rd, src, sb_lo, sb_hi, prune, np)
     }
-    // SAFETY: `sp` points to a valid `SiftF1Src`.
-    unsafe {
-        (*sp).prune = prune as *const SiftSrcPruneC;
-        (*sp).nprune = np;
-    }
-    let (sb_lo, sb_hi) = if scan.range.is_null() {
-        (0, nsb)
-    } else {
-        // SAFETY: `scan.range` is non-null.
-        let r = unsafe { &*scan.range };
-        (r.sb_lo, r.sb_hi.min(nsb))
-    };
-    // SAFETY: `rd`, `src`, `prune` are valid.
-    unsafe { rd_begin_try(rd, src, sb_lo, sb_hi, prune, np) }
 }
 
 pub(crate) unsafe fn f1_source_range_impl(
@@ -272,10 +246,10 @@ pub(crate) unsafe fn f1_source_range_impl(
     range: &SiftF1RangeC,
     cube: *const c_void,
 ) -> Result<(), SiftError> {
-    let sp = s as *const SiftF1SrcC;
-    // SAFETY: `sp` points to a valid `SiftF1Src`.
-    let (s_view, s_cube, in_unit, indexoid, rd, src, prune, nprune) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sp = s as *const SiftF1SrcC;
+        let (s_view, s_cube, in_unit, indexoid, rd, src, prune, nprune) = (
             (*sp).view,
             (*sp).cube,
             (*sp).in_unit,
@@ -284,18 +258,15 @@ pub(crate) unsafe fn f1_source_range_impl(
             (*sp).src,
             (*sp).prune,
             (*sp).nprune,
-        )
-    };
-    if range.view != s_view || cube != s_cube || in_unit {
-        return Err(invariant_err(format!(
-            "a Format 1 source of relation {indexoid} begins a range of another view or sink, or before its last range ended"
-        )));
+        );
+        if range.view != s_view || cube != s_cube || in_unit {
+            return Err(invariant_err(format!(
+                "a Format 1 source of relation {indexoid} begins a range of another view or sink, or before its last range ended"
+            )));
+        }
+        let nsb = rd_nsb_try(rd, src)?;
+        rd_begin_try(rd, src, range.sb_lo, range.sb_hi.min(nsb), prune, nprune)
     }
-    // SAFETY: `rd`, `src`, `nsb` are valid.
-    let nsb = unsafe { rd_nsb_try(rd, src) }?;
-    // SAFETY: `rd`, `src`, `prune` are valid.
-    // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-    unsafe { rd_begin_try(rd, src, range.sb_lo, range.sb_hi.min(nsb), prune, nprune) }
 }
 
 /// # Safety

@@ -36,62 +36,55 @@ pub(crate) unsafe fn rk_check_column_rs(
     build: bool,
     repack: bool,
 ) -> Result<(), SiftError> {
-    let hmeta = unsafe { rel_meta_info(heap)? };
-    let imeta = unsafe { rel_meta_info(index)? };
-    let mut r_an = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: hmeta.oid, p0: name.cast_mut());
-    unsafe { r_an.try_call()? };
-    let att = r_an.i32s_2 as i16;
-    let nm_s = unsafe { CStr::from_ptr(name) }.to_str().unwrap_or("");
-    let hnm_s = unsafe { CStr::from_ptr(hmeta.name) }.to_str().unwrap_or("");
-    let inm_s = unsafe { CStr::from_ptr(imeta.name) }.to_str().unwrap_or("");
-    if att == 0 {
-        return unsafe {
-            pg_error(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let hmeta = rel_meta_info(heap)?;
+        let imeta = rel_meta_info(index)?;
+        let r_an =
+            pg_leaf!(RootFormat; i32s_0: 10, u32s_0: hmeta.oid, p0: name.cast_mut()).try_run()?;
+        let att = r_an.i32s_2 as i16;
+        let nm_s = CStr::from_ptr(name).to_str().unwrap_or("");
+        let hnm_s = CStr::from_ptr(hmeta.name).to_str().unwrap_or("");
+        let inm_s = CStr::from_ptr(imeta.name).to_str().unwrap_or("");
+        if att == 0 {
+            return pg_error(
                 ERRCODE_UNDEFINED_COLUMN as u32,
                 &format!("track_changes: table \"{hnm_s}\" has no column \"{nm_s}\""),
                 None,
                 None,
-            )
-        };
-    }
-    let mut covered = false;
-    for i in 0..(imeta.nkeyatts.max(0) as usize) {
-        if unsafe { *imeta.indkey.add(i) } == att {
-            covered = true;
-            break;
+            );
         }
-    }
-    if !covered {
-        return unsafe {
-            pg_error(
+        let mut covered = false;
+        for i in 0..(imeta.nkeyatts.max(0) as usize) {
+            if *imeta.indkey.add(i) == att {
+                covered = true;
+                break;
+            }
+        }
+        if !covered {
+            return pg_error(
                 ERRCODE_INVALID_PARAM,
                 &format!("track_changes: column \"{nm_s}\" is not a plain column of the index"),
                 None,
                 Some("Name a column the index holds, or add it to the column list of the index."),
-            )
-        };
-    }
-    if !repack {
-        if !unsafe { row_key_notnull_impl(heap, att)? } {
-            return unsafe {
-                pg_error(
+            );
+        }
+        if !repack {
+            if !row_key_notnull_impl(heap, att)? {
+                return pg_error(
                     ERRCODE_INVALID_PARAM,
                     &format!("track_changes: column \"{nm_s}\" can be NULL"),
                     None,
                     Some(
                         "A row is found by its key: declare the column NOT NULL, or use its primary key.",
                     ),
-                )
-            };
-        }
-        if unsafe { row_key_unique_impl(heap, att)? } == INVALID_OID {
-            if build {
-                let mut r_ref = pg_leaf!(RootFormat; i32s_0: 5, p0: index);
-                unsafe { r_ref.try_call()? };
-                let iref = unsafe { CStr::from_ptr(r_ref.p1.cast()) }
-                    .to_str()
-                    .unwrap_or("");
-                unsafe {
+                );
+            }
+            if row_key_unique_impl(heap, att)? == INVALID_OID {
+                if build {
+                    let r_ref = pg_leaf!(RootFormat; i32s_0: 5, p0: index).try_run()?;
+                    let iref = CStr::from_ptr(r_ref.p1.cast()).to_str().unwrap_or("");
+
                     pg_notice(
                         &format!(
                             "sift_col index \"{inm_s}\": track_changes column \"{nm_s}\" has no unique index of its own yet"
@@ -103,10 +96,8 @@ pub(crate) unsafe fn rk_check_column_rs(
                             "REINDEX INDEX {iref} gives it a baseline once the constraint exists."
                         )),
                     )?;
-                }
-            } else {
-                return unsafe {
-                    pg_error(
+                } else {
+                    return pg_error(
                         ERRCODE_INVALID_PARAM,
                         &format!("track_changes: column \"{nm_s}\" has no unique index of its own"),
                         Some(
@@ -115,12 +106,12 @@ pub(crate) unsafe fn rk_check_column_rs(
                         Some(
                             "Create a UNIQUE or PRIMARY KEY constraint on the column alone: not deferrable, not partial, not on an expression, not on several columns.",
                         ),
-                    )
-                };
+                    );
+                }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 pub(crate) unsafe fn rk_add_point_tid_rs(
@@ -128,8 +119,10 @@ pub(crate) unsafe fn rk_add_point_tid_rs(
     rk: *const c_char,
 ) -> Result<(), SiftError> {
     let tid = unsafe { opt_str(index, 1) };
-    let mut r_has = pg_leaf!(RootPredicate; i32s_0: 2, p0: tid.cast_mut(), p1: rk.cast_mut());
-    unsafe { r_has.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r_has = unsafe {
+        pg_leaf!(RootPredicate; i32s_0: 2, p0: tid.cast_mut(), p1: rk.cast_mut()).try_run()?
+    };
     if r_has.b0 {
         return Ok(());
     }
@@ -161,7 +154,7 @@ unsafe fn own_tomb_entry(log: *mut c_void, key: u64) -> bool {
     let mut n: c_int = 0;
     let ptr = unsafe { crate::tomb::entry::sift_tomb_find(log.cast(), key, &mut n) };
     let slice = unsafe { crate::guard::opt_slice(ptr.cast::<SiftTombC>(), n.max(0) as usize) };
-    slice.iter().any(|e| unsafe { xid_is_current(e.xid) })
+    slice.iter().any(|e| xid_is_current(e.xid))
 }
 
 unsafe fn other_tracker_rs(
@@ -171,8 +164,8 @@ unsafe fn other_tracker_rs(
 ) -> Result<bool, SiftError> {
     let imeta = unsafe { rel_meta_info(index)? };
     let hmeta = unsafe { rel_meta_info(heap)? };
-    let mut r_il = pg_leaf!(RootFormat; i32s_0: 7, p0: heap);
-    unsafe { r_il.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r_il = unsafe { pg_leaf!(RootFormat; i32s_0: 7, p0: heap).try_run()? };
     let oids = r_il.p1;
     let n = unsafe { list_len(oids.cast()) };
     let mut found = false;
@@ -219,14 +212,14 @@ unsafe fn other_tracker_rs(
 
 pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftError> {
     let dk = unsafe { &*(arg.cast::<DeadKeysReq>()) };
-    let mut r_cr = pg_leaf!(RootOptions; i32s_0: 2, p0: dk.index);
-    unsafe { r_cr.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r_cr = unsafe { pg_leaf!(RootOptions; i32s_0: 2, p0: dk.index).try_run()? };
     let rk_att = r_cr.i32s_2;
     let imeta = unsafe { rel_meta_info(dk.index)? };
     let hatt = unsafe { *imeta.indkey.add((rk_att - 1) as usize) };
     let oatt = unsafe { row_key_attno_impl(dk.index, dk.old_rel.cast())? };
-    let mut r_fl = pg_leaf!(RootWriteBuffer; i32s_0: 4, p0: dk.index);
-    unsafe { r_fl.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r_fl = unsafe { pg_leaf!(RootWriteBuffer; i32s_0: 4, p0: dk.index).try_run()? };
     let journal = r_fl.b2;
     let write = dk.tombstone || journal;
     let uoid = if write {
@@ -238,11 +231,13 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
     if !unsafe { row_key_notnull_impl(dk.heap, hatt)? } || (write && uoid == INVALID_OID) {
         let log = col_log_impl(dk.index, true)?;
         if !log.is_null() {
-            let mut r_l = pg_leaf!(RootCache; i32s_0: 2, p0: log);
-            unsafe { r_l.try_call()? };
+            // SAFETY: caller upholds PG leaf call invariants.
+            let r_l = unsafe { pg_leaf!(RootCache; i32s_0: 2, p0: log).try_run()? };
             if r_l.u32s_4 != 0 {
-                let mut r_sc = pg_leaf!(RootCache; i32s_0: 3, p0: dk.index, p1: log, b1: true);
-                unsafe { r_sc.try_call()? };
+                // SAFETY: caller upholds PG leaf call invariants.
+                let _r_sc = unsafe {
+                    pg_leaf!(RootCache; i32s_0: 3, p0: dk.index, p1: log, b1: true).try_run()?
+                };
             }
         }
         return Ok(());
@@ -260,19 +255,27 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
             log = col_log_impl(dk.index, true)?;
         }
         if journal {
-            let mut r_oa = pg_leaf!(RootDescriptor; i32s_0: i32::from(oatt), p0: dk.old_rel);
-            unsafe { r_oa.try_call()? };
+            // SAFETY: caller upholds PG leaf call invariants.
+            let r_oa = unsafe {
+                pg_leaf!(RootDescriptor; i32s_0: i32::from(oatt), p0: dk.old_rel).try_run()?
+            };
             let typid = r_oa.u32s_0;
-            let mut r_sl = pg_leaf!(RootPage; i32s_0: 8, p0: dk.old_rel, b0: true);
-            unsafe { r_sl.try_call()? };
+            // SAFETY: caller upholds PG leaf call invariants.
+            let r_sl =
+                unsafe { pg_leaf!(RootPage; i32s_0: 8, p0: dk.old_rel, b0: true).try_run()? };
             let old_slot = r_sl.p1;
             let mut recs = Vec::<SiftTombC>::with_capacity(DEAD_KEYS_CHUNK);
             let jres = (|| -> Result<(), SiftError> {
-                let mut r_rs = pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, b1: true);
-                unsafe { r_rs.try_call()? };
+                // SAFETY: caller upholds PG leaf call invariants.
+                let _r_rs = unsafe {
+                    pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, b1: true).try_run()?
+                };
                 loop {
-                    let mut r_gt = pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, p1: old_slot);
-                    unsafe { r_gt.try_call()? };
+                    // SAFETY: caller upholds PG leaf call invariants.
+                    let r_gt = unsafe {
+                        pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, p1: old_slot)
+                            .try_run()?
+                    };
                     if !r_gt.b0 {
                         break;
                     }
@@ -281,8 +284,10 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
                     unsafe { r_ga.try_call()? };
                     if !r_ga.b0 {
                         let mut rec = SiftTombC::default();
-                        let mut r_cr2 = pg_leaf!(RootPage; i32s_0: 1, p0: dk.index, p1: (&raw mut rec), u32s_0: typid, u32s_1: 0, u64s_0: r_ga.u64s_0);
-                        unsafe { r_cr2.try_call()? };
+                        // SAFETY: caller upholds PG leaf call invariants.
+                        let r_cr2 = unsafe {
+                            pg_leaf!(RootPage; i32s_0: 1, p0: dk.index, p1: (&raw mut rec), u32s_0: typid, u32s_1: 0, u64s_0: r_ga.u64s_0).try_run()?
+                        };
                         if r_cr2.b0 {
                             recs.push(rec);
                             if recs.len() == DEAD_KEYS_CHUNK {
@@ -294,8 +299,10 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
                     }
                 }
                 if !recs.is_empty() {
-                    let mut r_am = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 10, i32s_3: recs.len() as i32, p0: dk.index, p1: log, p2: recs.as_ptr().cast_mut());
-                    unsafe { r_am.try_call()? };
+                    // SAFETY: caller upholds PG leaf call invariants.
+                    let _r_am = unsafe {
+                        pg_leaf!(RootCache; i32s_0: 7, i32s_2: 10, i32s_3: recs.len() as i32, p0: dk.index, p1: log, p2: recs.as_ptr().cast_mut()).try_run()?
+                    };
                 }
                 Ok(())
             })();
@@ -328,8 +335,8 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
             for &kk in sl {
                 unsafe { add_dead_key(log, dead, kk)? };
             }
-            let mut r_de = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, p0: dead);
-            unsafe { r_de.try_call()? };
+            // SAFETY: caller upholds PG leaf call invariants.
+            let _r_de = unsafe { pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, p0: dead).try_run()? };
             return Ok(());
         }
     }
@@ -339,41 +346,44 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
         dead_share_begin_impl()?;
     }
 
-    let (uidx, intype, coll0, eq) = unsafe { open_unique_index(uoid)? };
+    let (uidx, intype, coll0, eq) = open_unique_index(uoid)?;
 
-    let mut r_drt = pg_leaf!(RootPage; i32s_0: 3);
-    unsafe { r_drt.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r_drt = unsafe { pg_leaf!(RootPage; i32s_0: 3).try_run()? };
     let dirty_snap = r_drt.p1;
     let mut snap = ptr::null_mut();
     if dead.is_null() {
-        let mut r_sn = pg_leaf!(RootPage; i32s_0: 3, u32s_0: dk.cid, b0: true);
-        unsafe { r_sn.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let r_sn = unsafe { pg_leaf!(RootPage; i32s_0: 3, u32s_0: dk.cid, b0: true).try_run()? };
         snap = r_sn.p1;
     }
 
     let (scan, _) = unsafe { begin_unique_scan(dk.heap, uidx, snap.cast())? };
     let fetch = if !dead.is_null() {
-        let mut r_fb = pg_leaf!(RootPage; i32s_0: 8, p0: dk.heap);
-        unsafe { r_fb.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let r_fb = unsafe { pg_leaf!(RootPage; i32s_0: 8, p0: dk.heap).try_run()? };
         r_fb.p1
     } else {
         ptr::null_mut()
     };
-    let mut r_so = pg_leaf!(RootPage; i32s_0: 8, p0: dk.old_rel, b0: true);
-    unsafe { r_so.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r_so = unsafe { pg_leaf!(RootPage; i32s_0: 8, p0: dk.old_rel, b0: true).try_run()? };
     let old_slot = r_so.p1;
-    let mut r_ss = pg_leaf!(RootPage; i32s_0: 8, p0: dk.heap, b1: true);
-    unsafe { r_ss.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r_ss = unsafe { pg_leaf!(RootPage; i32s_0: 8, p0: dk.heap, b1: true).try_run()? };
     let seen_slot = r_ss.p1;
     let chunk_cxt = unsafe { mcxt_create(ptr::null_mut(), c"sift dead keys", false)? };
 
     let loop_res = (|| -> Result<(), SiftError> {
-        let mut r_rs = pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, b1: true);
-        unsafe { r_rs.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let _r_rs =
+            unsafe { pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, b1: true).try_run()? };
         let mut more = true;
         let seen_typid = if dead.is_null() {
-            let mut r_ha = pg_leaf!(RootDescriptor; i32s_0: i32::from(hatt), p0: dk.heap);
-            unsafe { r_ha.try_call()? };
+            // SAFETY: caller upholds PG leaf call invariants.
+            let r_ha = unsafe {
+                pg_leaf!(RootDescriptor; i32s_0: i32::from(hatt), p0: dk.heap).try_run()?
+            };
             r_ha.u32s_0
         } else {
             INVALID_OID
@@ -382,15 +392,19 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
             let mut arr_st = ptr::null_mut::<core::ffi::c_void>();
             let mut nkeys = 0usize;
             while nkeys < DEAD_KEYS_CHUNK {
-                let mut r_gt = pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, p1: old_slot);
-                unsafe { r_gt.try_call()? };
+                // SAFETY: caller upholds PG leaf call invariants.
+                let r_gt = unsafe {
+                    pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, p1: old_slot).try_run()?
+                };
                 more = r_gt.b0;
                 if !more {
                     break;
                 }
                 if !dead.is_null() {
-                    let mut r_nr = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, i32s_3: i32::from(oatt), p0: dead, p1: old_slot, b1: true);
-                    unsafe { r_nr.try_call()? };
+                    // SAFETY: caller upholds PG leaf call invariants.
+                    let _r_nr = unsafe {
+                        pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, i32s_3: i32::from(oatt), p0: dead, p1: old_slot, b1: true).try_run()?
+                    };
                 }
                 let mut r_ga =
                     pg_leaf!(RootPage; i32s_0: 10, p0: old_slot, i32s_2: i32::from(oatt));
@@ -398,16 +412,22 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
                 if r_ga.b0 {
                     continue;
                 }
-                let mut r_ac = pg_leaf!(RootPage; i32s_0: 8, p0: arr_st, p1: chunk_cxt, u32s_0: intype, u64s_0: r_ga.u64s_0, b2: true);
-                unsafe { r_ac.try_call()? };
+                // SAFETY: caller upholds PG leaf call invariants.
+                let r_ac = unsafe {
+                    pg_leaf!(RootPage; i32s_0: 8, p0: arr_st, p1: chunk_cxt, u32s_0: intype, u64s_0: r_ga.u64s_0, b2: true).try_run()?
+                };
                 arr_st = r_ac.p1;
                 nkeys += 1;
             }
             if nkeys > 0 {
-                let mut r_ma = pg_leaf!(RootPage; i32s_0: 10, p0: arr_st, p1: chunk_cxt, b1: true);
-                unsafe { r_ma.try_call()? };
-                let mut r_sc = pg_leaf!(RootPage; i32s_0: 5, p0: scan, i32s_2: SK_SEARCHARRAY as i32, i32s_3: 1, u32s_0: intype, u32s_1: coll0, u32s_2: eq, u64s_0: r_ma.u64s_0);
-                unsafe { r_sc.try_call()? };
+                // SAFETY: caller upholds PG leaf call invariants.
+                let r_ma = unsafe {
+                    pg_leaf!(RootPage; i32s_0: 10, p0: arr_st, p1: chunk_cxt, b1: true).try_run()?
+                };
+                // SAFETY: caller upholds PG leaf call invariants.
+                let _r_sc = unsafe {
+                    pg_leaf!(RootPage; i32s_0: 5, p0: scan, i32s_2: SK_SEARCHARRAY as i32, i32s_3: 1, u32s_0: intype, u32s_1: coll0, u32s_2: eq, u64s_0: r_ma.u64s_0).try_run()?
+                };
                 if dead.is_null() {
                     loop {
                         let mut r_ns =
@@ -418,15 +438,16 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
                         }
                         let mut r_hd = pg_leaf!(RootPage; i32s_0: 11, p0: seen_slot);
                         unsafe { r_hd.try_call()? };
-                        if r_hd.b0
-                            && r_hd.u32s_3 == dk.cid
-                            && unsafe { xid_is_current(r_hd.u32s_2) }
-                        {
-                            let mut r_ga = pg_leaf!(RootPage; i32s_0: 10, p0: seen_slot, i32s_2: i32::from(hatt));
-                            unsafe { r_ga.try_call()? };
+                        if r_hd.b0 && r_hd.u32s_3 == dk.cid && xid_is_current(r_hd.u32s_2) {
+                            // SAFETY: caller upholds PG leaf call invariants.
+                            let r_ga = unsafe {
+                                pg_leaf!(RootPage; i32s_0: 10, p0: seen_slot, i32s_2: i32::from(hatt)).try_run()?
+                            };
                             let mut rec = SiftTombC::default();
-                            let mut r_cr2 = pg_leaf!(RootPage; i32s_0: 1, p0: dk.index, p1: (&raw mut rec), u32s_0: seen_typid, u32s_1: u32::from(SIFT_TOMB_KEY_WITNESS), u64s_0: r_ga.u64s_0);
-                            unsafe { r_cr2.try_call()? };
+                            // SAFETY: caller upholds PG leaf call invariants.
+                            let r_cr2 = unsafe {
+                                pg_leaf!(RootPage; i32s_0: 1, p0: dk.index, p1: (&raw mut rec), u32s_0: seen_typid, u32s_1: u32::from(SIFT_TOMB_KEY_WITNESS), u64s_0: r_ga.u64s_0).try_run()?
+                            };
                             if r_cr2.b0 {
                                 tomb_hold_impl(dk.index, &rec)?;
                             }
@@ -434,14 +455,16 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
                     }
                 } else {
                     loop {
-                        let mut r_nt = pg_leaf!(RootPage; i32s_0: 6, p0: scan);
-                        unsafe { r_nt.try_call()? };
+                        // SAFETY: caller upholds PG leaf call invariants.
+                        let r_nt = unsafe { pg_leaf!(RootPage; i32s_0: 6, p0: scan).try_run()? };
                         if !r_nt.b0 {
                             break;
                         }
                         let (tblk, toff) = (r_nt.u32s_0, r_nt.u32s_1 as u16);
-                        let mut r_ft = pg_leaf!(RootPage; i32s_0: 9, p0: fetch, p1: dirty_snap, p2: seen_slot, u32s_0: tblk, u32s_1: u32::from(toff));
-                        unsafe { r_ft.try_call()? };
+                        // SAFETY: caller upholds PG leaf call invariants.
+                        let r_ft = unsafe {
+                            pg_leaf!(RootPage; i32s_0: 9, p0: fetch, p1: dirty_snap, p2: seen_slot, u32s_0: tblk, u32s_1: u32::from(toff)).try_run()?
+                        };
                         if r_ft.b0 {
                             continue;
                         }
@@ -461,8 +484,8 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
             dead_share_reset_impl();
         }
         if !dead.is_null() {
-            let mut r_de = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, p0: dead);
-            unsafe { r_de.try_call()? };
+            // SAFETY: caller upholds PG leaf call invariants.
+            let _r_de = unsafe { pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, p0: dead).try_run()? };
         }
         Ok(())
     })();
@@ -489,17 +512,19 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
 
 unsafe fn add_dead_key(log: *mut c_void, dead: *mut c_void, kk: u64) -> Result<(), SiftError> {
     if !unsafe { own_tomb_entry(log, kk) } {
-        let mut r_da = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, p0: dead, u64s_0: kk, b0: true);
-        unsafe { r_da.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let _r_da = unsafe {
+            pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, p0: dead, u64s_0: kk, b0: true).try_run()?
+        };
     }
     Ok(())
 }
 
-pub(super) unsafe fn open_unique_index(
-    uoid: u32,
-) -> Result<(*mut c_void, u32, u32, u32), SiftError> {
-    let mut r_op = pg_leaf!(RootOpen; i32s_0: 3, u32s_0: uoid, i32s_2: ACCESS_SHARE_LOCK);
-    unsafe { r_op.try_call()? };
+pub(super) fn open_unique_index(uoid: u32) -> Result<(*mut c_void, u32, u32, u32), SiftError> {
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r_op = unsafe {
+        pg_leaf!(RootOpen; i32s_0: 3, u32s_0: uoid, i32s_2: ACCESS_SHARE_LOCK).try_run()?
+    };
     let uidx = r_op.p0;
     let umeta = unsafe { rel_meta_info(uidx.cast())? };
     let intype = umeta.opcintype0;
@@ -516,7 +541,9 @@ pub(super) unsafe fn begin_unique_scan(
     uidx: *mut c_void,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
-    let mut r_bs = pg_leaf!(RootPage; i32s_0: 4, p0: heap, p1: uidx, p2: snap, i32s_2: 1);
-    unsafe { r_bs.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r_bs = unsafe {
+        pg_leaf!(RootPage; i32s_0: 4, p0: heap, p1: uidx, p2: snap, i32s_2: 1).try_run()?
+    };
     Ok((r_bs.p3, r_bs.p4))
 }

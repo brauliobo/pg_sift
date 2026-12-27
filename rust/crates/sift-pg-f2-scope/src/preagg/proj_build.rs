@@ -65,22 +65,22 @@ pub unsafe extern "C" fn sift_proj_layout_width(
     s: *const SiftProjSpec,
     cols: *const SiftProjColumns,
 ) -> c_int {
-    // SAFETY: `s` and `cols` are valid per caller contract.
-    // SAFETY: `cols` is valid per caller contract.
-    let (spec, cdesc) = unsafe { (&*s, &*cols) };
-    let cslice = if cdesc.n <= 0 || cdesc.col.is_null() {
-        &[]
-    } else {
-        // SAFETY: `cdesc.col` holds `cdesc.n` entries.
-        unsafe { slice::from_raw_parts(cdesc.col, cdesc.n as usize) }
-    };
-    let mut n = spec.nkeys;
-    for c in 0..cslice.len() {
-        if sort_keeps(spec, cslice, c) {
-            n += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (spec, cdesc) = (&*s, &*cols);
+        let cslice = if cdesc.n <= 0 || cdesc.col.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(cdesc.col, cdesc.n as usize)
+        };
+        let mut n = spec.nkeys;
+        for c in 0..cslice.len() {
+            if sort_keeps(spec, cslice, c) {
+                n += 1;
+            }
         }
+        n
     }
-    n
 }
 
 /// Computes the ordered layout of key and include columns for a projection part.
@@ -92,42 +92,39 @@ pub(crate) unsafe fn sift_proj_layout(
     cols: *const SiftProjColumns,
     out: *mut SiftProjLayoutCol,
 ) -> c_int {
-    // SAFETY: `s` and `cols` are valid per caller contract.
-    // SAFETY: `cols` is valid per caller contract.
-    let (spec, cdesc) = unsafe { (&*s, &*cols) };
-    let cslice = if cdesc.n <= 0 || cdesc.col.is_null() {
-        &[]
-    } else {
-        // SAFETY: `cdesc.col` holds `cdesc.n` entries.
-        unsafe { slice::from_raw_parts(cdesc.col, cdesc.n as usize) }
-    };
-    let mut n = 0usize;
-    for i in 0..(spec.nkeys.max(0) as usize) {
-        let leaf = spec.key[i].leaf;
-        // SAFETY: `out` has capacity for all layout columns.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (spec, cdesc) = (&*s, &*cols);
+        let cslice = if cdesc.n <= 0 || cdesc.col.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(cdesc.col, cdesc.n as usize)
+        };
+        let mut n = 0usize;
+        for i in 0..(spec.nkeys.max(0) as usize) {
+            let leaf = spec.key[i].leaf;
+
             *out.add(n) = SiftProjLayoutCol {
                 role: SPR_KEY,
                 kind: cslice[leaf as usize].kind,
                 leaf,
             };
+
+            n += 1;
         }
-        n += 1;
-    }
-    for c in 0..cslice.len() {
-        if sort_keeps(spec, cslice, c) {
-            // SAFETY: `out` has capacity for all layout columns.
-            unsafe {
+        for c in 0..cslice.len() {
+            if sort_keeps(spec, cslice, c) {
                 *out.add(n) = SiftProjLayoutCol {
                     role: SPR_INCLUDE,
                     kind: cslice[c].kind,
                     leaf: c as i16,
                 };
+
+                n += 1;
             }
-            n += 1;
         }
+        n as c_int
     }
-    n as c_int
 }
 
 /// Populates a `SiftProjPartSpec` from `store`, `s`, and `cols`.
@@ -141,56 +138,39 @@ pub unsafe extern "C" fn sift_proj_part_spec(
     cols: *const SiftProjColumns,
     out: *mut c_void,
 ) {
-    // SAFETY: `out` points to a 2536-byte writable `SiftProjPartSpec`.
-    let base = out.cast::<u8>();
-    // SAFETY: zero-initializing `SiftProjPartSpec`.
-    unsafe { ptr::write_bytes(base, 0, PROJ_PARTSPEC_SIZE) };
-    // SAFETY: `lay` starts at offset `PROJ_PARTSPEC_OFF_LAY`.
-    let lay_ptr = unsafe { base.add(PROJ_PARTSPEC_OFF_LAY).cast::<SiftProjLayoutCol>() };
-    // SAFETY: `s`, `cols`, `lay_ptr` are valid.
-    let nlay = unsafe { sift_proj_layout(s, cols, lay_ptr) };
-    // SAFETY: `nlay` field at verified offset.
-    unsafe { base.add(PROJ_PARTSPEC_OFF_NLAY).cast::<c_int>().write(nlay) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let base = out.cast::<u8>();
+        ptr::write_bytes(base, 0, PROJ_PARTSPEC_SIZE);
+        let lay_ptr = base.add(PROJ_PARTSPEC_OFF_LAY).cast::<SiftProjLayoutCol>();
+        let nlay = sift_proj_layout(s, cols, lay_ptr);
+        base.add(PROJ_PARTSPEC_OFF_NLAY).cast::<c_int>().write(nlay);
 
-    // SAFETY: reading `store->hints` and `store->scales` at verified offsets.
-    // SAFETY: reading `store->scales` at verified offset.
-    let (store_hints, store_scales) = unsafe {
-        (
+        let (store_hints, store_scales) = (
             store.byte_add(STORE_OFF_HINTS).cast::<*const u8>().read(),
             store.byte_add(STORE_OFF_SCALES).cast::<*const u8>().read(),
-        )
-    };
+        );
 
-    // SAFETY: embedded arrays at verified offsets inside `SiftProjPartSpec`.
-    // SAFETY: embedded `hints` array at verified offset.
-    // SAFETY: embedded `scales` array at verified offset.
-    // SAFETY: embedded `sort` array at verified offset.
-    let (kinds_ptr, hints_ptr, scales_ptr, sort_ptr) = unsafe {
-        (
+        let (kinds_ptr, hints_ptr, scales_ptr, sort_ptr) = (
             base.add(PROJ_PARTSPEC_OFF_KINDS).cast::<u32>(),
             base.add(PROJ_PARTSPEC_OFF_HINTS),
             base.add(PROJ_PARTSPEC_OFF_SCALES),
             base.add(PROJ_PARTSPEC_OFF_SORT).cast::<u16>(),
-        )
-    };
+        );
 
-    for (i, &lc) in unsafe { sift_pg_base::guard::opt_slice(lay_ptr, nlay.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        let leaf = lc.leaf as usize;
-        // SAFETY: `i < nlay` lies within `kinds`, `hints`, `scales`.
-        unsafe {
+        for (i, &lc) in sift_pg_base::guard::opt_slice(lay_ptr, nlay.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
+            let leaf = lc.leaf as usize;
+
             *kinds_ptr.add(i) = lc.kind;
             *hints_ptr.add(i) = *store_hints.add(leaf);
             *scales_ptr.add(i) = *store_scales.add(leaf);
         }
-    }
 
-    // SAFETY: `s` is valid.
-    let spec = unsafe { &*s };
-    // SAFETY: writing `out->spec` fields at verified offsets.
-    unsafe {
+        let spec = &*s;
+
         base.add(PARTSPEC_OFF_NCOLS).cast::<c_int>().write(nlay);
         base.add(PARTSPEC_OFF_KINDS)
             .cast::<*mut u32>()

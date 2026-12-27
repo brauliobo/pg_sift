@@ -56,11 +56,12 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
     u0: u64,
     u1: u64,
 ) {
-    match id {
-        0 => {
-            // SAFETY: `dir_mut_cb` dispatches based on `DirMutArg.kind`.
-            let arg = unsafe { &*c.cast::<DirMutArg>() };
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match id {
+            0 => {
+                let arg = &*c.cast::<DirMutArg>();
+
                 pg_rs_call(ptr::null_mut(), |eb| match arg.kind {
                     0 => maint_adopt_switch_rs(b, arg.data, eb),
                     1 => maint_stamp_settled_rs(b, arg.data),
@@ -68,10 +69,7 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
                     _ => maint_set_roots_rs(b, arg.data),
                 });
             }
-        }
-        1 => {
-            // SAFETY: `net_write_cb` writes net pre-aggregates for one segment.
-            unsafe {
+            1 => {
                 pg_rs_call(a.cast(), |eb| {
                     let st = &mut *c.cast::<NetStepC>();
                     let cur = crate::col::pg_prim::sift_cpg_mcxt_current();
@@ -104,10 +102,7 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
                     sift_rs_cseg_close(seg, eb)
                 });
             }
-        }
-        _ => {
-            // SAFETY: `case 69` PG_TRY worker body wrapper.
-            unsafe {
+            _ => {
                 pg_rs_call(ptr::null_mut(), |eb| {
                     run_worker_body_rs(a, b, c, u0 as u32, u1 as c_int, eb)
                 });
@@ -129,46 +124,43 @@ pub unsafe extern "C" fn sift_rs_b2_cb_u64(
     u0: u64,
     _c: *mut c_void,
 ) -> u64 {
-    match id {
-        0 => {
-            let mut o = false;
-            // SAFETY: `mrg_mostly_dead`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match id {
+            0 => {
+                let mut o = false;
+
                 pg_rs_call(a.cast(), |eb| {
                     mrg_mostly_dead_rs(a.cast(), b.cast(), &mut o, eb)
-                })
-            };
-            u64::from(o)
-        }
-        1 => {
-            let mut o = false;
-            // SAFETY: `reads_wbuf_due`.
-            unsafe {
+                });
+                u64::from(o)
+            }
+            1 => {
+                let mut o = false;
+
                 sift_pg_base::pg::frame::pg_result(a.cast(), || {
                     maint_wbuf_read_due_rs(a.cast(), &mut o)
-                })
-            };
-            u64::from(o)
-        }
-        2 => {
-            let mut o = false;
-            // SAFETY: `reads_fold_due`.
-            unsafe {
+                });
+                u64::from(o)
+            }
+            2 => {
+                let mut o = false;
+
                 sift_pg_base::pg::frame::pg_result(a.cast(), || {
                     crate::maint::fold::sift_rs_col_fold_due(a.cast(), &mut o)
                 });
+
+                u64::from(o)
             }
-            u64::from(o)
-        }
-        _ => {
-            let mut o = false;
-            // SAFETY: `still_orphan` inside `drop_worker_drop_one_inner`.
-            unsafe {
+            _ => {
+                let mut o = false;
+
                 pg_rs_call(ptr::null_mut(), |eb| {
                     still_orphan_rs(i0 as u32, u0 as u32, &mut o, eb)
                 });
+
+                u64::from(o)
             }
-            u64::from(o)
         }
     }
 }
@@ -473,9 +465,7 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
     crate::try_status!(unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, err) });
     let relid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
     let (st, oc) = unsafe { pg::raw::inspect_expect(u64::from(relid), core::ptr::null_mut(), err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let index = oc as usize as *mut c_void;
     let CpgDirRead {
         snap, segs, nsegs, ..

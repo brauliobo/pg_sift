@@ -79,7 +79,7 @@ unsafe fn stripe_of(loc: *const RelFileLocator, part_id: u64) -> usize {
 }
 
 #[inline]
-unsafe fn proc_active(p: &CFastProc) -> bool {
+fn proc_active(p: &CFastProc) -> bool {
     // SAFETY: `p` points to a valid `CFastProc`.
     p.used.iter().any(|u| u.load(Ordering::Relaxed) != 0)
 }
@@ -118,7 +118,7 @@ unsafe fn slot_write(v: &CFastLayoutView, p: *mut CFastProc, j: usize, mode: u32
     }
 }
 
-unsafe fn mine_proc(v: &CFastLayoutView) -> *mut CFastProc {
+fn mine_proc(v: &CFastLayoutView) -> *mut CFastProc {
     if v.my_procno >= 0 && v.my_procno < v.nprocs {
         // SAFETY: `my_procno < nprocs`.
         unsafe { v.procs.add(v.my_procno as usize) }
@@ -127,7 +127,7 @@ unsafe fn mine_proc(v: &CFastLayoutView) -> *mut CFastProc {
     }
 }
 
-unsafe fn free_slot(p: &CFastProc) -> i32 {
+fn free_slot(p: &CFastProc) -> i32 {
     // SAFETY: `p` is valid.
     {
         for (w, u) in p.used.iter().enumerate() {

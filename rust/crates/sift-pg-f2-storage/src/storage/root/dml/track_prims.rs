@@ -31,7 +31,7 @@ const fn xid_is_normal(x: u32) -> bool {
     x >= 3
 }
 
-pub(super) unsafe fn sift_f2s3_trk_reg_xact_cbs(
+pub(super) fn sift_f2s3_trk_reg_xact_cbs(
     xact_cb: unsafe extern "C" fn(),
     subxact_cb: unsafe extern "C" fn(u32),
 ) {
@@ -125,33 +125,29 @@ pub(crate) unsafe fn sift_f2s3_trk_install_try(
     concurrent: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut sc = leaf::RootOriginEvidence::default();
-    let st =
-        unsafe { leaf::f2r_origin_evidence(heap, index.cast(), true, concurrent, &mut sc, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    if concurrent {
-        let whole_addr = sc.whole_address;
-        let ric = sc.ric;
-        let first_trig = sc.trigger;
-        if sc.found && sc.in_service && whole_addr && (!ric || first_trig != 0) {
-            if ric && first_trig != 0 {
-                return unsafe {
-                    crate::guard::run_ffi(err, || set_copy_trigger_inner(index, first_trig))
-                };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut sc = leaf::RootOriginEvidence::default();
+        let st = leaf::f2r_origin_evidence(heap, index.cast(), true, concurrent, &mut sc, err);
+        sift_pg_base::try_status!(st);
+        if concurrent {
+            let whole_addr = sc.whole_address;
+            let ric = sc.ric;
+            let first_trig = sc.trigger;
+            if sc.found && sc.in_service && whole_addr && (!ric || first_trig != 0) {
+                if ric && first_trig != 0 {
+                    return crate::guard::run_ffi(err, || {
+                        set_copy_trigger_inner(index, first_trig)
+                    });
+                }
+                return SiftStatus::Ok;
             }
-            return SiftStatus::Ok;
         }
-    }
-    let mut c = false;
-    let st = unsafe { leaf::f2r_install_hear(heap, index.cast(), concurrent, &mut c, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    if c {
-        return unsafe {
-            crate::guard::run_ffi(err, || {
+        let mut c = false;
+        let st = leaf::f2r_install_hear(heap, index.cast(), concurrent, &mut c, err);
+        sift_pg_base::try_status!(st);
+        if c {
+            return crate::guard::run_ffi(err, || {
                 let name = crate::f2::storage::root::journal::prims::rel_or_att_name(index, 0)?;
                 Err(sift_host::SiftError::HostSqlState {
                     sqlstate: sift_col_am::am_orch::make_sqlstate(b'5', b'5', b'P', b'0', b'3')
@@ -162,10 +158,10 @@ pub(crate) unsafe fn sift_f2s3_trk_install_try(
                     detail: String::new(),
                     hint: "Run the statement again.".to_owned(),
                 })
-            })
-        };
+            });
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(super) unsafe fn sift_f2s3_trk_swap_witness_try(
@@ -178,9 +174,7 @@ pub(super) unsafe fn sift_f2s3_trk_swap_witness_try(
 ) -> SiftStatus {
     let mut c = leaf::RootOriginEvidence::default();
     let st = unsafe { leaf::f2r_origin_evidence(heap, index.cast(), false, false, &mut c, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     if !c.found || !c.in_service {
         unsafe { *ok_out = false };
         return SiftStatus::Ok;
@@ -204,9 +198,7 @@ pub(super) unsafe fn sift_f2s3_trk_swap_witness_try(
                 Ok(())
             })
         };
-        if st2 != SiftStatus::Ok {
-            return st2;
-        }
+        sift_pg_base::try_status!(st2);
         res
     };
     unsafe {
@@ -250,9 +242,7 @@ unsafe fn trk_set_heard(
         };
         let mut info = CJrnlXactInfo::default();
         let st = unsafe { sift_f2s3_jrnl_xid_info_try(false, true, false, &mut info, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         txid = info.top_xid;
     }
     unsafe { crate::guard::run_ffi(err, || set_heard_inner(index, heard, witness, txid)) }
@@ -297,53 +287,51 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
     step_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut env = leaf::RootSealState::default();
-    let st = unsafe { leaf::f2r_seal_state(index, &mut env, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    if !env.ready {
-        unsafe { *step_out = SIFT_MSTEP_DONE };
-        return SiftStatus::Ok;
-    }
-    if env.unassignable {
-        unsafe { *step_out = SIFT_MSTEP_BUSY };
-        return SiftStatus::Ok;
-    }
-    if !env.valid {
-        let busy = env.busy || (enqueued_at != 0 && env.now - enqueued_at < 60 * USECS_PER_SEC);
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut env = leaf::RootSealState::default();
+        let st = leaf::f2r_seal_state(index, &mut env, err);
+        sift_pg_base::try_status!(st);
+        if !env.ready {
+            *step_out = SIFT_MSTEP_DONE;
+            return SiftStatus::Ok;
+        }
+        if env.unassignable {
+            *step_out = SIFT_MSTEP_BUSY;
+            return SiftStatus::Ok;
+        }
+        if !env.valid {
+            let busy = env.busy || (enqueued_at != 0 && env.now - enqueued_at < 60 * USECS_PER_SEC);
+
             *step_out = if busy {
                 SIFT_MSTEP_BUSY
             } else {
                 SIFT_MSTEP_DONE
-            }
-        };
-        return SiftStatus::Ok;
-    }
-    let heap = env.heap;
-    if heap.is_null() {
-        unsafe { *step_out = MAINT_STEP_GONE };
-        return SiftStatus::Ok;
-    }
-    let res = (|| -> Result<c_int, SiftStatus> {
-        let (whole, w, deaf, _) = unsafe { hear_whole_info(heap, index, err)? };
-        if deaf {
-            return Ok(SIFT_MSTEP_DONE);
+            };
+            return SiftStatus::Ok;
         }
-        if !whole {
-            if !allow_rearm {
+        let heap = env.heap;
+        if heap.is_null() {
+            *step_out = MAINT_STEP_GONE;
+            return SiftStatus::Ok;
+        }
+        let res = (|| -> Result<c_int, SiftStatus> {
+            let (whole, w, deaf, _) = hear_whole_info(heap, index, err)?;
+            if deaf {
                 return Ok(SIFT_MSTEP_DONE);
             }
-            let mut rc = 0;
-            let st = unsafe { leaf::f2r_hear_step(heap, index.cast(), &mut rc, err) };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
-            let step = rc;
-            if step == SIFT_MSTEP_MORE {
-                let st2 = unsafe {
-                    crate::guard::run_ffi(err, || {
+            if !whole {
+                if !allow_rearm {
+                    return Ok(SIFT_MSTEP_DONE);
+                }
+                let mut rc = 0;
+                let st = leaf::f2r_hear_step(heap, index.cast(), &mut rc, err);
+                if st != SiftStatus::Ok {
+                    return Err(st);
+                }
+                let step = rc;
+                if step == SIFT_MSTEP_MORE {
+                    let st2 = crate::guard::run_ffi(err, || {
                         let bound =
                             crate::f2::storage::root::journal::identity::peek_bound_att(index)?;
                         if bound != 0 {
@@ -357,102 +345,99 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
                             set_heard_inner(index, false, 0, 0)?;
                         }
                         Ok(())
-                    })
-                };
-                if st2 != SiftStatus::Ok {
-                    return Err(st2);
+                    });
+                    if st2 != SiftStatus::Ok {
+                        return Err(st2);
+                    }
                 }
+                return Ok(step);
             }
-            return Ok(step);
-        }
-        let mut m = SiftColMetaPageData::default();
-        let st = unsafe { sift_f2s3_meta_read_direct_try(index, &mut m, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
-        let mut xc = leaf::RootXidBounds::default();
-        let st = unsafe { leaf::f2r_xid_bounds(heap, &mut xc, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
-        let oldest = xc.oldest;
-        let next_fxid = xc.next;
-        let next_ep = (next_fxid >> 32) as u32;
-        let next_xid = next_fxid as u32;
-        let oldest_ep = if oldest > next_xid {
-            next_ep.wrapping_sub(1)
-        } else {
-            next_ep
-        };
-        let hz_fxid = (u64::from(oldest_ep) << 32) | u64::from(oldest);
-        let seal_ep = next_ep.wrapping_sub(u32::from(m.track_xid >= next_xid));
-        let seal_fxid = (u64::from(seal_ep) << 32) | u64::from(m.track_xid);
-        let w_xmin_prec = (w.xmin.wrapping_sub(oldest) as i32) < 0;
-        let seal_prec = seal_fxid < hz_fxid;
-        if (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) != 0 && m.track_witness == w.id {
-            if xid_is_normal(m.track_xid) && seal_prec {
-                let st = unsafe { leaf::f2r_snapshot_conflict(index, seal_fxid, err) };
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
-                let st = unsafe { trk_set_heard(index, true, w.id, FROZEN_XID, false, err) };
-                if st != SiftStatus::Ok {
-                    return Err(st);
-                }
+            let mut m = SiftColMetaPageData::default();
+            let st = sift_f2s3_meta_read_direct_try(index, &mut m, err);
+            if st != SiftStatus::Ok {
+                return Err(st);
             }
-            return Ok(SIFT_MSTEP_DONE);
-        }
-        if xid_is_normal(w.xmin) && !w_xmin_prec {
-            return Ok(SIFT_MSTEP_BUSY);
-        }
-        let probed_ok = (m.state_flags & SIFT_META_FLAG_TRACK_PROBED) != 0
-            && xid_is_normal(m.track_xid)
-            && w.id != 0
-            && m.track_witness == w.id;
-        if !probed_ok {
-            if !allow_probe {
-                unsafe {
+            let mut xc = leaf::RootXidBounds::default();
+            let st = leaf::f2r_xid_bounds(heap, &mut xc, err);
+            if st != SiftStatus::Ok {
+                return Err(st);
+            }
+            let oldest = xc.oldest;
+            let next_fxid = xc.next;
+            let next_ep = (next_fxid >> 32) as u32;
+            let next_xid = next_fxid as u32;
+            let oldest_ep = if oldest > next_xid {
+                next_ep.wrapping_sub(1)
+            } else {
+                next_ep
+            };
+            let hz_fxid = (u64::from(oldest_ep) << 32) | u64::from(oldest);
+            let seal_ep = next_ep.wrapping_sub(u32::from(m.track_xid >= next_xid));
+            let seal_fxid = (u64::from(seal_ep) << 32) | u64::from(m.track_xid);
+            let w_xmin_prec = (w.xmin.wrapping_sub(oldest) as i32) < 0;
+            let seal_prec = seal_fxid < hz_fxid;
+            if (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) != 0 && m.track_witness == w.id {
+                if xid_is_normal(m.track_xid) && seal_prec {
+                    let st = leaf::f2r_snapshot_conflict(index, seal_fxid, err);
+                    if st != SiftStatus::Ok {
+                        return Err(st);
+                    }
+                    let st = trk_set_heard(index, true, w.id, FROZEN_XID, false, err);
+                    if st != SiftStatus::Ok {
+                        return Err(st);
+                    }
+                }
+                return Ok(SIFT_MSTEP_DONE);
+            }
+            if xid_is_normal(w.xmin) && !w_xmin_prec {
+                return Ok(SIFT_MSTEP_BUSY);
+            }
+            let probed_ok = (m.state_flags & SIFT_META_FLAG_TRACK_PROBED) != 0
+                && xid_is_normal(m.track_xid)
+                && w.id != 0
+                && m.track_witness == w.id;
+            if !probed_ok {
+                if !allow_probe {
                     crate::f2::storage::compact::exec_core::vac_req_plan_api::sift_f2_maint_request(
                         index,
                         12, // SIFT_MK_TRACK_PROBE
                         0,
                         core::ptr::null(),
                     );
+
+                    return Ok(SIFT_MSTEP_DONE);
                 }
-                return Ok(SIFT_MSTEP_DONE);
+                let st =
+                    crate::f2::storage::root::dml::write::track_probe_heap_try(index, heap, err);
+                if st != SiftStatus::Ok {
+                    return Err(st);
+                }
+                let st = trk_set_heard(index, true, w.id, 0, true, err);
+                if st != SiftStatus::Ok {
+                    return Err(st);
+                }
+            } else {
+                let st = trk_set_heard(index, true, w.id, m.track_xid, m.track_xid == 0, err);
+                if st != SiftStatus::Ok {
+                    return Err(st);
+                }
             }
-            let st = unsafe {
-                crate::f2::storage::root::dml::write::track_probe_heap_try(index, heap, err)
-            };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
-            let st = unsafe { trk_set_heard(index, true, w.id, 0, true, err) };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
-        } else {
-            let st =
-                unsafe { trk_set_heard(index, true, w.id, m.track_xid, m.track_xid == 0, err) };
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
-        }
 
-        let st = unsafe { leaf::f2r_invalidate(heap, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
-        Ok(SIFT_MSTEP_DONE)
-    })();
+            let st = leaf::f2r_invalidate(heap, err);
+            if st != SiftStatus::Ok {
+                return Err(st);
+            }
+            Ok(SIFT_MSTEP_DONE)
+        })();
 
-    unsafe { leaf::f2r_close_hear(heap) };
-    match res {
-        Ok(step) => {
-            unsafe { *step_out = step };
-            SiftStatus::Ok
+        leaf::f2r_close_hear(heap);
+        match res {
+            Ok(step) => {
+                *step_out = step;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
 
@@ -471,7 +456,7 @@ pub(super) unsafe fn sift_f2s3_trk_catmemo_begin(
     c.generation
 }
 
-pub(super) unsafe fn sift_f2s3_trk_catmemo_valid(r#gen: u64) -> bool {
+pub(super) fn sift_f2s3_trk_catmemo_valid(r#gen: u64) -> bool {
     unsafe { leaf::f2r_memo_valid(r#gen) }
 }
 
@@ -641,9 +626,7 @@ pub(super) unsafe fn sift_f2s3_trk_reconcile_try(
 ) -> SiftStatus {
     let mut rc = leaf::RootHearState::default();
     let st = unsafe { leaf::f2r_hear_state(index.cast(), &mut rc, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let leaf::RootHearState {
         init,
         track_on,
@@ -669,9 +652,7 @@ pub(super) unsafe fn sift_f2s3_trk_reconcile_try(
     }
     let mut oc = core::ptr::null_mut();
     let st = unsafe { leaf::f2r_open_hear(index.cast(), &mut oc, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let heap = oc;
     let res = (|| -> Result<(), SiftStatus> {
         let st = unsafe { sift_f2s3_trk_install_try(heap.cast(), index, false, err) };
@@ -685,8 +666,8 @@ pub(super) unsafe fn sift_f2s3_trk_reconcile_try(
             && w.id == m.track_witness
             && !deaf)
         {
-            unsafe { clear_heard_if_set(index, m.state_flags, err)? };
             unsafe {
+                clear_heard_if_set(index, m.state_flags, err)?;
                 crate::f2::storage::compact::exec_core::vac_req_plan_api::sift_f2_maint_request(
                     index,
                     crate::f2::storage::compact::exec_core::vac_maint_api::SIFT_MK_TRACK_SEAL,

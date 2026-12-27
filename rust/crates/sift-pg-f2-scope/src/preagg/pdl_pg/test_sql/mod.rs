@@ -224,9 +224,7 @@ pub unsafe extern "C" fn sift_rs_pdl_test_list_visit_desc(
         };
         if v.mode == 0 {
             let sn = sift_pdl_pg_get_active_snapshot()?;
-            unsafe {
-                sift_rs_test_derived_list_report_part(rel, part, v.rsi, sn, v.paired);
-            }
+            unsafe { sift_rs_test_derived_list_report_part(rel, part, v.rsi, sn, v.paired) };
         } else if v.mode == 1 {
             unsafe { sift_rs_test_derived_list_report_cubes(rel, part, v.rsi) };
         } else {

@@ -86,24 +86,24 @@ pub unsafe extern "C" fn sift_rs_pend_probe_step(
     blk: *mut u32,
     held: *mut usize,
 ) -> c_int {
-    // SAFETY: the caller's contract.
-    let (probe, pair) = unsafe { (&mut *probe, opt_slice_mut(pair, 2)) };
-    match probe.step() {
-        Step::Found {
-            pair: found,
-            count: n,
-        } => {
-            pair.copy_from_slice(&found);
-            // SAFETY: the caller's contract.
-            unsafe { *count = n as c_int };
-            PROBE_FOUND
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (probe, pair) = (&mut *probe, opt_slice_mut(pair, 2));
+        match probe.step() {
+            Step::Found {
+                pair: found,
+                count: n,
+            } => {
+                pair.copy_from_slice(&found);
+                *count = n as c_int;
+                PROBE_FOUND
+            }
+            Step::Load { blk: b, held: h } => {
+                (*blk, *held) = (b, usize::from(h));
+                PROBE_LOAD
+            }
+            Step::Done => PROBE_DONE,
         }
-        Step::Load { blk: b, held: h } => {
-            // SAFETY: the caller's contract.
-            unsafe { (*blk, *held) = (b, usize::from(h)) };
-            PROBE_LOAD
-        }
-        Step::Done => PROBE_DONE,
     }
 }
 
@@ -217,10 +217,8 @@ pub unsafe fn sift_rs_f2_orphan_batch_take(
     // SAFETY: `b` is a valid `F2OrphanBatch`.
     let ob = unsafe { &mut *b.cast::<F2OrphanBatch>() };
     let ok = ob.take(tid);
-    if !deferred_out.is_null() {
-        // SAFETY: caller provides writable `deferred_out`.
-        unsafe { *deferred_out = ob.deferred };
-    }
+    // SAFETY: caller guarantees `deferred_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(deferred_out, ob.deferred) };
     ok
 }
 

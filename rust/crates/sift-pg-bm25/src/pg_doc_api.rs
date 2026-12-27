@@ -41,56 +41,56 @@ pub unsafe extern "C" fn sift_bm25_unique_terms(
     dl: *mut u32,
     out: *mut *mut SiftTermFreq,
 ) -> c_int {
-    let n = nterms.max(0) as usize;
-    // SAFETY: allocates spare term array in analyzer.
-    let merged = unsafe { sift_analyzer_spare_terms(an, n + 1) };
-    if merged.is_null() {
-        return -1;
-    }
-    let key_ptr = UNIQUE_KEY_BUF.with(|cell| {
-        let mut buf = cell.borrow_mut();
-        buf[0] = 0;
-        buf[1..9].copy_from_slice(&key.to_be_bytes());
-        buf.as_ptr().cast::<c_char>()
-    });
-    // SAFETY: `key_ptr` points to 9 readable bytes in thread-local buffer.
-    let khash = unsafe { sift_term_hash(key_ptr, SIFT_UNIQUE_TERM_BYTES as c_int) };
-    let kentry = SiftTermFreq {
-        term: key_ptr,
-        len: SIFT_UNIQUE_TERM_BYTES as u16,
-        tf: 1,
-        hash: khash,
-        pos: ptr::null(),
-        poslen: 0,
-        r#ref: 0,
-    };
-    let mut at = 0usize;
-    // SAFETY: `terms[..n]` is sorted by `(hash, bytes)` and `key_ptr` has 9 bytes.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let kslice = core::slice::from_raw_parts(key_ptr.cast::<u8>(), SIFT_UNIQUE_TERM_BYTES);
-        while at < n {
-            let t = &*terms.add(at);
-            if t.hash < khash {
-                at += 1;
-                continue;
-            }
-            if t.hash == khash {
-                let ts = core::slice::from_raw_parts(t.term.cast::<u8>(), usize::from(t.len));
-                let cmp_len = ts.len().min(kslice.len());
-                if ts[..cmp_len] < kslice[..cmp_len] {
+        let n = nterms.max(0) as usize;
+        let merged = sift_analyzer_spare_terms(an, n + 1);
+        if merged.is_null() {
+            return -1;
+        }
+        let key_ptr = UNIQUE_KEY_BUF.with(|cell| {
+            let mut buf = cell.borrow_mut();
+            buf[0] = 0;
+            buf[1..9].copy_from_slice(&key.to_be_bytes());
+            buf.as_ptr().cast::<c_char>()
+        });
+        let khash = sift_term_hash(key_ptr, SIFT_UNIQUE_TERM_BYTES as c_int);
+        let kentry = SiftTermFreq {
+            term: key_ptr,
+            len: SIFT_UNIQUE_TERM_BYTES as u16,
+            tf: 1,
+            hash: khash,
+            pos: ptr::null(),
+            poslen: 0,
+            r#ref: 0,
+        };
+        let mut at = 0usize;
+        {
+            let kslice = core::slice::from_raw_parts(key_ptr.cast::<u8>(), SIFT_UNIQUE_TERM_BYTES);
+            while at < n {
+                let t = &*terms.add(at);
+                if t.hash < khash {
                     at += 1;
                     continue;
                 }
+                if t.hash == khash {
+                    let ts = core::slice::from_raw_parts(t.term.cast::<u8>(), usize::from(t.len));
+                    let cmp_len = ts.len().min(kslice.len());
+                    if ts[..cmp_len] < kslice[..cmp_len] {
+                        at += 1;
+                        continue;
+                    }
+                }
+                break;
             }
-            break;
+            if n > 0 {
+                ptr::copy_nonoverlapping(terms, merged, at);
+                ptr::copy_nonoverlapping(terms.add(at), merged.add(at + 1), n - at);
+            }
+            *merged.add(at) = kentry;
+            *dl = (*dl).max(1);
+            *out = merged;
         }
-        if n > 0 {
-            ptr::copy_nonoverlapping(terms, merged, at);
-            ptr::copy_nonoverlapping(terms.add(at), merged.add(at + 1), n - at);
-        }
-        *merged.add(at) = kentry;
-        *dl = (*dl).max(1);
-        *out = merged;
+        (n + 1) as c_int
     }
-    (n + 1) as c_int
 }

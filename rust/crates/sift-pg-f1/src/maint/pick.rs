@@ -105,22 +105,20 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_share_superblock(
     b: *const SbSpansC,
     allowed: c_int,
 ) -> bool {
-    if a.is_null() || b.is_null() {
-        return false;
-    }
-    // SAFETY: `a` and `b` are valid non-null pointers.
-    let (ar, br) = unsafe { (&*a, &*b) };
-    // SAFETY: `ar.r` and `br.r` cover `ar.n` and `br.n` elements when non-null.
-    // SAFETY: `br.r` covers `br.n` elements when non-null.
-    let (sa, sb) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if a.is_null() || b.is_null() {
+            return false;
+        }
+        let (ar, br) = (&*a, &*b);
+        let (sa, sb) = (
             crate::guard::opt_slice(ar.r, ar.n as usize),
             crate::guard::opt_slice(br.r, br.n as usize),
-        )
-    };
-    let va: Vec<(u32, u32)> = sa.iter().map(|s| (s.lo, s.hi)).collect();
-    let vb: Vec<(u32, u32)> = sb.iter().map(|s| (s.lo, s.hi)).collect();
-    share_superblock(&va, &vb, allowed.max(0) as u64)
+        );
+        let va: Vec<(u32, u32)> = sa.iter().map(|s| (s.lo, s.hi)).collect();
+        let vb: Vec<(u32, u32)> = sb.iter().map(|s| (s.lo, s.hi)).collect();
+        share_superblock(&va, &vb, allowed.max(0) as u64)
+    }
 }
 
 /// Pure-Rust sweep-line check: do all `n` segments share at most `allowed` superblocks pairwise?

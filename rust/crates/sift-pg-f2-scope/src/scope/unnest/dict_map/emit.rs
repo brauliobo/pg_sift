@@ -77,30 +77,31 @@ pub(crate) unsafe fn dict_elem_keep(
     keep_out: &mut *const u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *keep_out = ptr::null();
-    if u.dict_map.is_null() || u.eev.is_null() {
-        return SiftStatus::Ok;
-    }
-    let es = unsafe { &*b.elem.cast::<CSiftF2ElemStream>() };
-    if es.child_type[0] != SVEC_DICT32
-        || es.child_dict[0].is_null()
-        || unsafe { sift_agg_elem_eval_cols(u.eev) } != 1
-    {
-        return SiftStatus::Ok;
-    }
-    let dm = unsafe { &mut *u.dict_map.cast::<UnDictMapState>() };
-    let dict = es.child_dict[0];
-    let dref = unsafe { &*dict };
-    if !dict_cache_valid(dict, dm.keep_gen) || dm.dict_keep.is_null() {
-        let mut ok = false;
-        crate::try_status!(unsafe { use_dict_inner(u, dm, dict, &mut ok, err) });
-        if !ok {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *keep_out = ptr::null();
+        if u.dict_map.is_null() || u.eev.is_null() {
             return SiftStatus::Ok;
         }
-        let nent = (dref.n + 1) as usize;
-        let kw = nent.div_ceil(64) + 1;
-        let sv = unsafe {
-            u_pg_alloc(
+        let es = &*b.elem.cast::<CSiftF2ElemStream>();
+        if es.child_type[0] != SVEC_DICT32
+            || es.child_dict[0].is_null()
+            || sift_agg_elem_eval_cols(u.eev) != 1
+        {
+            return SiftStatus::Ok;
+        }
+        let dm = &mut *u.dict_map.cast::<UnDictMapState>();
+        let dict = es.child_dict[0];
+        let dref = &*dict;
+        if !dict_cache_valid(dict, dm.keep_gen) || dm.dict_keep.is_null() {
+            let mut ok = false;
+            crate::try_status!(use_dict_inner(u, dm, dict, &mut ok, err));
+            if !ok {
+                return SiftStatus::Ok;
+            }
+            let nent = (dref.n + 1) as usize;
+            let kw = nent.div_ceil(64) + 1;
+            let sv = u_pg_alloc(
                 u.bcx,
                 ptr::null_mut(),
                 0,
@@ -109,10 +110,8 @@ pub(crate) unsafe fn dict_elem_keep(
                 true,
                 err,
             )
-        }
-        .cast::<CSiftStrView>();
-        let sv_valid = unsafe {
-            u_pg_alloc(
+            .cast::<CSiftStrView>();
+            let sv_valid = u_pg_alloc(
                 u.bcx,
                 ptr::null_mut(),
                 0,
@@ -121,10 +120,8 @@ pub(crate) unsafe fn dict_elem_keep(
                 true,
                 err,
             )
-        }
-        .cast::<u64>();
-        dm.dict_keep = unsafe {
-            u_pg_alloc(
+            .cast::<u64>();
+            dm.dict_keep = u_pg_alloc(
                 dm.gcx,
                 ptr::null_mut(),
                 0,
@@ -133,32 +130,34 @@ pub(crate) unsafe fn dict_elem_keep(
                 true,
                 err,
             )
-        }
-        .cast::<u64>();
-        if sv.is_null() || sv_valid.is_null() || dm.dict_keep.is_null() {
-            return status_from_err(err);
-        }
-        for c in 0..(dref.n as usize) {
-            unsafe {
+            .cast::<u64>();
+            if sv.is_null() || sv_valid.is_null() || dm.dict_keep.is_null() {
+                return status_from_err(err);
+            }
+            for c in 0..(dref.n as usize) {
                 *sv.add(c) = *dm.dict_sv.add(c);
                 *sv_valid.add(c >> 6) |= 1u64 << (c & 63);
             }
+            let mut dv: CSiftVec = core::mem::zeroed();
+            dv.r#type = SVEC_STRVIEW;
+            dv.data = sv.cast();
+            dv.valid = sv_valid;
+            dv.len = nent.min(usize::from(u16::MAX)) as u16;
+            dv.dense = true;
+            crate::try_status!(u_pg_elem_eval(
+                u.eev,
+                &dv,
+                0,
+                nent as u32,
+                ptr::null(),
+                dm.dict_keep,
+                err
+            ));
+            dm.keep_gen = dref.gcx_gen;
         }
-        let mut dv: CSiftVec = unsafe { core::mem::zeroed() };
-        dv.r#type = SVEC_STRVIEW;
-        dv.data = sv.cast();
-        dv.valid = sv_valid;
-        dv.len = nent.min(usize::from(u16::MAX)) as u16;
-        dv.dense = true;
-        crate::try_status!(unsafe {
-            u_pg_elem_eval(u.eev, &dv, 0, nent as u32, ptr::null(), dm.dict_keep, err)
-        });
-        dm.keep_gen = dref.gcx_gen;
-    }
-    let words = ((es.n_elems as usize).div_ceil(64) + 1) as u32;
-    if words > dm.batch_keep_cap {
-        dm.batch_keep = unsafe {
-            u_pg_alloc(
+        let words = ((es.n_elems as usize).div_ceil(64) + 1) as u32;
+        if words > dm.batch_keep_cap {
+            dm.batch_keep = u_pg_alloc(
                 dm.cx,
                 ptr::null_mut(),
                 0,
@@ -167,65 +166,63 @@ pub(crate) unsafe fn dict_elem_keep(
                 true,
                 err,
             )
+            .cast();
+            if dm.batch_keep.is_null() {
+                return status_from_err(err);
+            }
+            dm.batch_keep_cap = words;
         }
-        .cast();
-        if dm.batch_keep.is_null() {
-            return status_from_err(err);
+        {
+            sift_rs_unnest_dict_scatter_keep(
+                es.child_data[0].cast::<u32>(),
+                es.child_valid[0],
+                dref.n,
+                dm.dict_keep,
+                es.elem_lo,
+                es.elem_hi,
+                dm.batch_keep,
+            );
         }
-        dm.batch_keep_cap = words;
+        *keep_out = dm.batch_keep;
+        SiftStatus::Ok
     }
-    // SAFETY: direct Rust `sift_rs_unnest_dict_scatter_keep`.
-    unsafe {
-        sift_rs_unnest_dict_scatter_keep(
-            es.child_data[0].cast::<u32>(),
-            es.child_valid[0],
-            dref.n,
-            dm.dict_keep,
-            es.elem_lo,
-            es.elem_hi,
-            dm.batch_keep,
-        );
-    }
-    *keep_out = dm.batch_keep;
-    SiftStatus::Ok
 }
 
-unsafe fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) {
-    let slot0 = u.ncols as usize;
-    let (n, dst, valid) = unsafe {
-        (
+fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let slot0 = u.ncols as usize;
+        let (n, dst, valid) = (
             (*dm.dict).n,
             (*u.em.out_data.add(slot0)).cast::<CSiftStrView>(),
             *u.em.out_valid.add(slot0),
-        )
-    };
-    unsafe { ptr::write_bytes(valid, 0, VEC_WORDS) };
-    let mut all_valid = true;
-    for i in 0..(m as usize) {
-        let code = dm.codes_out[i];
-        if code < n {
-            unsafe {
+        );
+        ptr::write_bytes(valid, 0, VEC_WORDS);
+        let mut all_valid = true;
+        for i in 0..(m as usize) {
+            let code = dm.codes_out[i];
+            if code < n {
                 *dst.add(i) = *dm.dict_sv.add(code as usize);
                 *valid.add(i >> 6) |= 1u64 << (i & 63);
+            } else {
+                *dst.add(i) = CSiftStrView::empty();
+                all_valid = false;
             }
-        } else {
-            unsafe { *dst.add(i) = CSiftStrView::empty() };
-            all_valid = false;
         }
-    }
-    unsafe {
-        let out0 = &mut **u.em.out.add(slot0);
-        *out0 = core::mem::zeroed();
-        out0.data = dst.cast();
-        out0.valid = valid;
-        out0.len = m as u16;
-        out0.all_valid = all_valid;
-        out0.dense = true;
-        out0.r#type = SVEC_STRVIEW;
+        {
+            let out0 = &mut **u.em.out.add(slot0);
+            *out0 = core::mem::zeroed();
+            out0.data = dst.cast();
+            out0.valid = valid;
+            out0.len = m as u16;
+            out0.all_valid = all_valid;
+            out0.dense = true;
+            out0.r#type = SVEC_STRVIEW;
+        }
     }
 }
 
-unsafe fn bind_elem0_dict(
+fn bind_elem0_dict(
     u: &mut CUnRun,
     dm: &mut UnDictMapState,
     elem0: &CSiftVec,
@@ -257,19 +254,20 @@ unsafe fn resolve_2key_matches(
     d: usize,
     m: u32,
 ) -> bool {
-    let dim_p = unsafe { (*u.pipe).dim[d] };
-    let (dim, dn) = unsafe { (&*dim_p, (*dm.dict).n) };
-    let dd = &mut dm.dims[d];
-    let av = unsafe { &*fact.add(dd.attr_slot as usize) };
-    let mut miss_row = [0u16; VEC_LEN];
-    let mut miss_uid = [0u16; VEC_LEN];
-    let mut uniq_attr = [0i64; VEC_LEN];
-    let mut uniq_code = [0u32; VEC_LEN];
-    let mut uniq_slot = [0u32; VEC_LEN];
-    let mut nuniq = 0u32;
-    let mut nmiss = 0u32;
-    let mut has_multi = unsafe {
-        sift_f2rs_unnest_dict_pair_lookup(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let dim_p = (*u.pipe).dim[d];
+        let (dim, dn) = (&*dim_p, (*dm.dict).n);
+        let dd = &mut dm.dims[d];
+        let av = &*fact.add(dd.attr_slot as usize);
+        let mut miss_row = [0u16; VEC_LEN];
+        let mut miss_uid = [0u16; VEC_LEN];
+        let mut uniq_attr = [0i64; VEC_LEN];
+        let mut uniq_code = [0u32; VEC_LEN];
+        let mut uniq_slot = [0u32; VEC_LEN];
+        let mut nuniq = 0u32;
+        let mut nmiss = 0u32;
+        let mut has_multi = sift_f2rs_unnest_dict_pair_lookup(
             u.pidx,
             dm.codes_out.as_ptr(),
             m,
@@ -291,26 +289,25 @@ unsafe fn resolve_2key_matches(
             miss_uid.as_mut_ptr(),
             &mut nuniq,
             &mut nmiss,
-        )
-    };
-    if nuniq > 0 {
-        let mut ma = [0i64; VEC_LEN];
-        let mut ms = [CSiftStrView::empty(); VEC_LEN];
-        let mut mk = [0u8; VEC_LEN * 32 + UN_VEC_PAD];
-        let mut active = [0u64; VEC_WORDS];
-        let mut mmatch = [0u32; VEC_LEN];
-        fill_dense_mask(&mut active, nuniq as usize);
-        for j in 0..(nuniq as usize) {
-            ma[j] = uniq_attr[j];
-            if dd.dim_kexpr.is_null() {
-                ms[j] = unsafe { *dm.dict_sv.add(uniq_code[j] as usize) };
-            } else {
-                let dst = if dd.dim_ktype == SVEC_STRVIEW {
-                    ms.as_mut_ptr().cast::<u8>()
+        );
+        if nuniq > 0 {
+            let mut ma = [0i64; VEC_LEN];
+            let mut ms = [CSiftStrView::empty(); VEC_LEN];
+            let mut mk = [0u8; VEC_LEN * 32 + UN_VEC_PAD];
+            let mut active = [0u64; VEC_WORDS];
+            let mut mmatch = [0u32; VEC_LEN];
+            fill_dense_mask(&mut active, nuniq as usize);
+            for j in 0..(nuniq as usize) {
+                ma[j] = uniq_attr[j];
+                if dd.dim_kexpr.is_null() {
+                    ms[j] = *dm.dict_sv.add(uniq_code[j] as usize);
                 } else {
-                    mk.as_mut_ptr()
-                };
-                unsafe {
+                    let dst = if dd.dim_ktype == SVEC_STRVIEW {
+                        ms.as_mut_ptr().cast::<u8>()
+                    } else {
+                        mk.as_mut_ptr()
+                    };
+
                     ptr::copy_nonoverlapping(
                         dd.kexpr_data
                             .cast::<u8>()
@@ -320,44 +317,42 @@ unsafe fn resolve_2key_matches(
                     );
                 }
             }
-        }
-        let mut va: CSiftVec = unsafe { core::mem::zeroed() };
-        va.r#type = SVEC_I64;
-        va.data = ma.as_mut_ptr().cast();
-        va.len = nuniq as u16;
-        va.all_valid = true;
-        va.dense = true;
-        let mut ve: CSiftVec = unsafe { core::mem::zeroed() };
-        ve.len = nuniq as u16;
-        ve.all_valid = true;
-        ve.dense = true;
-        if dd.dim_kexpr.is_null() {
-            ve.r#type = SVEC_STRVIEW;
-            ve.data = ms.as_mut_ptr().cast();
-        } else {
-            ve.r#type = dd.dim_ktype;
-            ve.data = if dd.dim_ktype == SVEC_STRVIEW {
-                ms.as_mut_ptr().cast()
+            let mut va: CSiftVec = core::mem::zeroed();
+            va.r#type = SVEC_I64;
+            va.data = ma.as_mut_ptr().cast();
+            va.len = nuniq as u16;
+            va.all_valid = true;
+            va.dense = true;
+            let mut ve: CSiftVec = core::mem::zeroed();
+            ve.len = nuniq as u16;
+            ve.all_valid = true;
+            ve.dense = true;
+            if dd.dim_kexpr.is_null() {
+                ve.r#type = SVEC_STRVIEW;
+                ve.data = ms.as_mut_ptr().cast();
             } else {
-                mk.as_mut_ptr().cast()
-            };
-            if dd.dim_ktype == SVEC_DATUM {
-                ve.typid = unsafe { (*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype };
+                ve.r#type = dd.dim_ktype;
+                ve.data = if dd.dim_ktype == SVEC_STRVIEW {
+                    ms.as_mut_ptr().cast()
+                } else {
+                    mk.as_mut_ptr().cast()
+                };
+                if dd.dim_ktype == SVEC_DATUM {
+                    ve.typid = (*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype;
+                }
+                ve.typlen = dd.dim_ktyplen;
+                ve.typbyval = dd.dim_ktypbyval;
             }
-            ve.typlen = dd.dim_ktyplen;
-            ve.typbyval = dd.dim_ktypbyval;
-        }
-        let mut pr: crate::shared::CSiftStarProbe = unsafe { core::mem::zeroed() };
-        pr.n = nuniq as u16;
-        pr.active = active.as_ptr();
-        pr.key[dd.attr_key_idx as usize] = &raw const va;
-        pr.key[dd.elem_key_idx as usize] = &raw const ve;
-        unsafe {
+            let mut pr: crate::shared::CSiftStarProbe = core::mem::zeroed();
+            pr.n = nuniq as u16;
+            pr.active = active.as_ptr();
+            pr.key[dd.attr_key_idx as usize] = &raw const va;
+            pr.key[dd.elem_key_idx as usize] = &raw const ve;
+
             (*u.stats).dim_probes += u64::from(nuniq);
             sift_rs_star_probe(dim_p, &pr, mmatch.as_mut_ptr());
-        }
-        has_multi |= unsafe {
-            sift_f2rs_unnest_dict_pair_finish(
+
+            has_multi |= sift_f2rs_unnest_dict_pair_finish(
                 mmatch.as_ptr(),
                 nuniq,
                 dim.unique_keys,
@@ -370,10 +365,10 @@ unsafe fn resolve_2key_matches(
                 dd.pair_ht,
                 dd.match_buf.as_mut_ptr(),
                 m,
-            )
-        };
+            );
+        }
+        has_multi
     }
-    has_multi
 }
 
 #[inline]
@@ -459,9 +454,9 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
     }
     if u.eused[0] && dm.need_elem0_sv {
         if !elem0.dict.is_null() {
-            unsafe { bind_elem0_dict(u, dm, elem0, m, elem0_all_valid) };
+            bind_elem0_dict(u, dm, elem0, m, elem0_all_valid);
         } else {
-            unsafe { gather_elem0_sv(u, dm, m) };
+            gather_elem0_sv(u, dm, m);
         }
     }
     for c in 1..(u.nel as usize) {
@@ -626,9 +621,9 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
     }
     if any_multi && u.eused[0] && !dm.need_elem0_sv {
         if !elem0.dict.is_null() {
-            unsafe { bind_elem0_dict(u, dm, elem0, m, elem0_all_valid) };
+            bind_elem0_dict(u, dm, elem0, m, elem0_all_valid);
         } else {
-            unsafe { gather_elem0_sv(u, dm, m) };
+            gather_elem0_sv(u, dm, m);
         }
     }
     if pre_mask != 0 {

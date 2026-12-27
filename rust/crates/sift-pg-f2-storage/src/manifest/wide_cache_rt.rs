@@ -111,9 +111,7 @@ unsafe fn load_slice(
             ),
         });
     }
-    unsafe {
-        ptr::copy_nonoverlapping(raw.add(slice_off as usize), dst, slice_len as usize);
-    }
+    unsafe { ptr::copy_nonoverlapping(raw.add(slice_off as usize), dst, slice_len as usize) };
     Ok(got)
 }
 

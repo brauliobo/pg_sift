@@ -429,9 +429,7 @@ pub(crate) unsafe fn sift_f2i_pg_col_meta_read_now_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_shm_mf_invalidate(rel: *mut HostRel) {
-    unsafe {
-        crate::host::sift_shm_manifest_invalidate(sift_f2_pg_rel_locator(rel).cast());
-    }
+    unsafe { crate::host::sift_shm_manifest_invalidate(sift_f2_pg_rel_locator(rel).cast()) };
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_maintain_acl_and_lock_try(
@@ -466,7 +464,7 @@ pub(crate) unsafe fn sift_f2i_pg_maintain_unlock(rel: *mut HostRel, col: bool) {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_fsm_repack_phase_visit(kind: i32) {
+pub(crate) fn sift_fsm_repack_phase_visit(kind: i32) {
     let mut a = PeekPhase {
         n1: kind as u32,
         n0: 2,

@@ -53,7 +53,7 @@ fn key_hash(key: &[i64]) -> u32 {
     (h ^ (h >> 32)) as u32
 }
 
-pub(crate) unsafe fn sift_sdim_search(
+pub(crate) fn sift_sdim_search(
     sr: &SiftScopeShapeC,
     dr: &SiftScopeDimC,
     key: &[i64],
@@ -75,58 +75,56 @@ pub(crate) unsafe fn sift_sdim_search(
     Err(lo)
 }
 
-unsafe fn ht_put(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, idx: u32) {
-    let mask = d.ht_cap - 1;
-    // SAFETY: `idx < d.ngroups`.
-    let rec = unsafe { dim_rec(s, d, idx) };
-    // SAFETY: hashes `d.nk` keys.
-    let mut at = key_hash(unsafe { record_key(rec, u32::from(d.nk)) }) & mask;
-    let slots = unsafe { opt_slice_mut(d.ht, d.ht_cap as usize) };
-    // SAFETY: open-addressed probe within `d.ht_cap`.
-    while slots[at as usize] != 0 {
-        at = (at + 1) & mask;
-    }
-    // SAFETY: `at < d.ht_cap`.
-    slots[at as usize] = (idx + 1) as u16;
-}
-
-unsafe fn ht_build(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, want: u32) {
-    let mut cap = SDIM_HT_MIN;
-    while cap < want * 2 {
-        cap *= 2;
-    }
-    if !d.ht.is_null() {
-        // SAFETY: frees old hash table.
-        unsafe { pfree(d.ht) };
-    }
-    // SAFETY: allocates zeroed `u16` hash table.
-    d.ht = unsafe { palloc((cap as usize) * size_of::<u16>(), true) }.cast::<u16>();
-    d.ht_cap = cap;
-    for i in 0..d.ngroups {
-        // SAFETY: `i < d.ngroups`.
-        unsafe { ht_put(s, d, i) };
+fn ht_put(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, idx: u32) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mask = d.ht_cap - 1;
+        let rec = dim_rec(s, d, idx);
+        let mut at = key_hash(record_key(rec, u32::from(d.nk))) & mask;
+        let slots = opt_slice_mut(d.ht, d.ht_cap as usize);
+        while slots[at as usize] != 0 {
+            at = (at + 1) & mask;
+        }
+        slots[at as usize] = (idx + 1) as u16;
     }
 }
 
-unsafe fn ht_find(s: &SiftScopeShapeC, d: &SiftScopeDimC, key: &[i64]) -> *mut c_char {
-    let mask = d.ht_cap - 1;
-    let nk = u32::from(d.nk);
-    // SAFETY: hashes `nk` keys.
-    let mut at = key_hash(key) & mask;
-    let slots = unsafe { opt_slice(d.ht, d.ht_cap as usize) };
-    loop {
-        // SAFETY: `at < d.ht_cap`.
-        let slot = slots[at as usize];
-        if slot == 0 {
-            return ptr::null_mut();
+fn ht_build(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, want: u32) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut cap = SDIM_HT_MIN;
+        while cap < want * 2 {
+            cap *= 2;
         }
-        // SAFETY: `slot - 1 < d.ngroups`.
-        let rec = unsafe { dim_rec(s, d, u32::from(slot - 1)) };
-        // SAFETY: compares `nk` keys.
-        if unsafe { record_key(rec, nk) } == key {
-            return rec;
+        if !d.ht.is_null() {
+            pfree(d.ht);
         }
-        at = (at + 1) & mask;
+        d.ht = palloc((cap as usize) * size_of::<u16>(), true).cast::<u16>();
+        d.ht_cap = cap;
+        for i in 0..d.ngroups {
+            ht_put(s, d, i);
+        }
+    }
+}
+
+fn ht_find(s: &SiftScopeShapeC, d: &SiftScopeDimC, key: &[i64]) -> *mut c_char {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mask = d.ht_cap - 1;
+        let nk = u32::from(d.nk);
+        let mut at = key_hash(key) & mask;
+        let slots = opt_slice(d.ht, d.ht_cap as usize);
+        loop {
+            let slot = slots[at as usize];
+            if slot == 0 {
+                return ptr::null_mut();
+            }
+            let rec = dim_rec(s, d, u32::from(slot - 1));
+            if record_key(rec, nk) == key {
+                return rec;
+            }
+            at = (at + 1) & mask;
+        }
     }
 }
 
@@ -154,36 +152,32 @@ pub unsafe fn sift_sdim_release(d: *mut SiftScopeDimC) {
 /// # Safety
 /// `s` and `d` must be valid.
 pub unsafe fn sift_sdim_sort(s: *const SiftScopeShapeC, d: *mut SiftScopeDimC) {
-    // SAFETY: `s` and `d` are valid.
-    let (sr, dr) = unsafe { (&*s, &mut *d) };
-    if !dr.unsorted {
-        return;
-    }
-    let ng = dr.ngroups as usize;
-    let nk = u32::from(dr.nk);
-    let gs = rec_size(sr, nk);
-    if ng > 1 {
-        let mut order: Vec<usize> = (0..ng).collect();
-        order.sort_unstable_by(|&a, &b| {
-            // SAFETY: `a, b < ng`.
-            // SAFETY: `b < ng`.
-            let (ra, rb) = unsafe { (dr.groups.add(a * gs), dr.groups.add(b * gs)) };
-            // SAFETY: compares `nk` keys.
-            unsafe { record_key(ra, nk).cmp(record_key(rb, nk)) }
-        });
-        // SAFETY: reorders `ng` records of size `gs` in place.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sr, dr) = (&*s, &mut *d);
+        if !dr.unsorted {
+            return;
+        }
+        let ng = dr.ngroups as usize;
+        let nk = u32::from(dr.nk);
+        let gs = rec_size(sr, nk);
+        if ng > 1 {
+            let mut order: Vec<usize> = (0..ng).collect();
+            order.sort_unstable_by(|&a, &b| {
+                let (ra, rb) = (dr.groups.add(a * gs), dr.groups.add(b * gs));
+                record_key(ra, nk).cmp(record_key(rb, nk))
+            });
+
             crate::f2::cube::permute_fixed_records(dr.groups.cast::<u8>(), ng, gs, &order);
         }
+        pfree(dr.ht);
+        dr.ht = ptr::null_mut();
+        dr.ht_cap = 0;
+        dr.unsorted = false;
     }
-    // SAFETY: frees hash table.
-    unsafe { pfree(dr.ht) };
-    dr.ht = ptr::null_mut();
-    dr.ht_cap = 0;
-    dr.unsorted = false;
 }
 
-unsafe fn dim_grow(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, need: u32) {
+fn dim_grow(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, need: u32) {
     if need <= d.cap {
         return;
     }
@@ -211,71 +205,63 @@ pub unsafe fn sift_sdim_group_for(
     d: *mut SiftScopeDimC,
     key: *const i64,
 ) -> *mut c_char {
-    // SAFETY: `s` and `d` are valid.
-    let (sr, dr) = unsafe { (&*s, &mut *d) };
-    let nk = u32::from(dr.nk);
-    let gs = rec_size(sr, nk);
-    if dr.overflow {
-        return ptr::null_mut();
-    }
-    let key = unsafe { opt_slice(key, nk as usize) };
-    let mut at;
-    if dr.unsorted {
-        // SAFETY: probes hash table.
-        let rec = unsafe { ht_find(sr, dr, key) };
-        if !rec.is_null() {
-            return rec;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sr, dr) = (&*s, &mut *d);
+        let nk = u32::from(dr.nk);
+        let gs = rec_size(sr, nk);
+        if dr.overflow {
+            return ptr::null_mut();
         }
-        at = dr.ngroups;
-    } else {
-        match unsafe { sift_sdim_search(sr, dr, key) } {
-            Ok(idx) => return unsafe { dim_rec(sr, dr, idx) },
-            Err(idx) => at = idx,
+        let key = opt_slice(key, nk as usize);
+        let mut at;
+        if dr.unsorted {
+            let rec = ht_find(sr, dr, key);
+            if !rec.is_null() {
+                return rec;
+            }
+            at = dr.ngroups;
+        } else {
+            match sift_sdim_search(sr, dr, key) {
+                Ok(idx) => return dim_rec(sr, dr, idx),
+                Err(idx) => at = idx,
+            }
         }
-    }
-    if dr.ngroups >= dim_limit_of(dr) {
-        // SAFETY: marks overflow.
-        unsafe { sift_sdim_overflow(d) };
-        return ptr::null_mut();
-    }
-    // SAFETY: ensures capacity for `ngroups + 1`.
-    unsafe { dim_grow(sr, dr, dr.ngroups + 1) };
-    if !dr.unsorted && at < dr.ngroups {
-        if dr.ngroups < SDIM_SORTED_MAX {
-            let tail = (dr.ngroups - at) as usize;
-            // SAFETY: shifts records right by 1.
-            unsafe {
+        if dr.ngroups >= dim_limit_of(dr) {
+            sift_sdim_overflow(d);
+            return ptr::null_mut();
+        }
+        dim_grow(sr, dr, dr.ngroups + 1);
+        if !dr.unsorted && at < dr.ngroups {
+            if dr.ngroups < SDIM_SORTED_MAX {
+                let tail = (dr.ngroups - at) as usize;
+
                 ptr::copy(
                     dr.groups.add((at as usize) * gs),
                     dr.groups.add((at as usize + 1) * gs),
                     tail * gs,
                 );
+            } else {
+                dr.unsorted = true;
+                ht_build(sr, dr, dr.ngroups + 1);
+                at = dr.ngroups;
             }
-        } else {
-            dr.unsorted = true;
-            // SAFETY: switches to hash-indexed append mode.
-            unsafe { ht_build(sr, dr, dr.ngroups + 1) };
-            at = dr.ngroups;
         }
-    }
-    dr.ngroups += 1;
-    // SAFETY: `at < dr.ngroups <= dr.cap`.
-    let rec = unsafe { dim_rec(sr, dr, at) };
-    // SAFETY: initializes new record.
-    unsafe {
+        dr.ngroups += 1;
+        let rec = dim_rec(sr, dr, at);
+
         ptr::write_bytes(rec.cast::<u8>(), 0, gs);
         opt_slice_mut(rec.cast::<i64>(), nk as usize).copy_from_slice(key);
-    }
-    if dr.unsorted {
-        if dr.ngroups * 2 > dr.ht_cap {
-            // SAFETY: rehashes.
-            unsafe { ht_build(sr, dr, dr.ngroups) };
-        } else {
-            // SAFETY: inserts new index into hash table.
-            unsafe { ht_put(sr, dr, at) };
+
+        if dr.unsorted {
+            if dr.ngroups * 2 > dr.ht_cap {
+                ht_build(sr, dr, dr.ngroups);
+            } else {
+                ht_put(sr, dr, at);
+            }
         }
+        rec
     }
-    rec
 }
 
 /// # Safety
@@ -286,86 +272,74 @@ pub unsafe fn sift_sdim_merge(
     sd: *mut SiftScopeDimC,
     fn_cb: SiftGroupFnC,
 ) {
-    // SAFETY: `a`, `dd`, `sd` are valid.
-    let (ar, ddr, sdr) = unsafe { (&*a, &mut *dd, &mut *sd) };
-    let s = &ar.shape;
-    let nk = u32::from(ddr.nk);
-    let gs = rec_size(s, nk);
-    let limit = dim_limit_of(ddr);
-    // SAFETY: sorts both tables before linear merge.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (ar, ddr, sdr) = (&*a, &mut *dd, &mut *sd);
+        let s = &ar.shape;
+        let nk = u32::from(ddr.nk);
+        let gs = rec_size(s, nk);
+        let limit = dim_limit_of(ddr);
+
         sift_sdim_sort(s, dd);
         sift_sdim_sort(s, sd);
-    }
-    if sdr.ngroups == 0 {
-        return;
-    }
-    if sdr.ngroups == 1 && ddr.ngroups == 1 {
-        // SAFETY: compares single keys.
-        if unsafe { record_key(ddr.groups, nk).cmp(record_key(sdr.groups, nk)) } == Ordering::Equal
-        {
-            // SAFETY: `fn_cb` is our non-throwing group merge function.
-            unsafe { fn_cb(a, ddr.groups, sdr.groups, nk) };
+
+        if sdr.ngroups == 0 {
             return;
         }
-    }
-    let total = (ddr.ngroups + sdr.ngroups) as usize;
-    // SAFETY: allocates merged output array.
-    let out = unsafe { palloc(total * gs, false) }.cast::<c_char>();
-    let mut i = 0u32;
-    let mut j = 0u32;
-    let mut n = 0u32;
-    while i < ddr.ngroups || j < sdr.ngroups {
-        let x = if i < ddr.ngroups {
-            // SAFETY: `i < ddr.ngroups`.
-            unsafe { dim_rec(s, ddr, i) }
-        } else {
-            ptr::null_mut()
-        };
-        let y = if j < sdr.ngroups {
-            // SAFETY: `j < sdr.ngroups`.
-            unsafe { dim_rec(s, sdr, j) }
-        } else {
-            ptr::null_mut()
-        };
-        let c = if x.is_null() {
-            Ordering::Greater
-        } else if y.is_null() {
-            Ordering::Less
-        } else {
-            // SAFETY: both `x` and `y` are valid.
-            unsafe { record_key(x, nk).cmp(record_key(y, nk)) }
-        };
-        if n >= limit {
-            // SAFETY: frees temporary buffer and marks overflow.
-            unsafe {
+        if sdr.ngroups == 1 && ddr.ngroups == 1 {
+            if record_key(ddr.groups, nk).cmp(record_key(sdr.groups, nk)) == Ordering::Equal {
+                fn_cb(a, ddr.groups, sdr.groups, nk);
+                return;
+            }
+        }
+        let total = (ddr.ngroups + sdr.ngroups) as usize;
+        let out = palloc(total * gs, false).cast::<c_char>();
+        let mut i = 0u32;
+        let mut j = 0u32;
+        let mut n = 0u32;
+        while i < ddr.ngroups || j < sdr.ngroups {
+            let x = if i < ddr.ngroups {
+                dim_rec(s, ddr, i)
+            } else {
+                ptr::null_mut()
+            };
+            let y = if j < sdr.ngroups {
+                dim_rec(s, sdr, j)
+            } else {
+                ptr::null_mut()
+            };
+            let c = if x.is_null() {
+                Ordering::Greater
+            } else if y.is_null() {
+                Ordering::Less
+            } else {
+                record_key(x, nk).cmp(record_key(y, nk))
+            };
+            if n >= limit {
                 pfree(out);
                 sift_sdim_overflow(dd);
+
+                return;
             }
-            return;
+            let dst = out.add((n as usize) * gs);
+            let pick = if c != Ordering::Greater { x } else { y };
+            ptr::copy_nonoverlapping(pick.cast::<u8>(), dst.cast::<u8>(), gs);
+            if c == Ordering::Equal {
+                fn_cb(a, dst, y, nk);
+            }
+            if c != Ordering::Greater {
+                i += 1;
+            }
+            if c != Ordering::Less {
+                j += 1;
+            }
+            n += 1;
         }
-        // SAFETY: `n < total`.
-        let dst = unsafe { out.add((n as usize) * gs) };
-        let pick = if c != Ordering::Greater { x } else { y };
-        // SAFETY: copies `gs` bytes.
-        unsafe { ptr::copy_nonoverlapping(pick.cast::<u8>(), dst.cast::<u8>(), gs) };
-        if c == Ordering::Equal {
-            // SAFETY: merges matching group record.
-            unsafe { fn_cb(a, dst, y, nk) };
-        }
-        if c != Ordering::Greater {
-            i += 1;
-        }
-        if c != Ordering::Less {
-            j += 1;
-        }
-        n += 1;
+        pfree(ddr.groups);
+        ddr.groups = out;
+        ddr.cap = ddr.ngroups + sdr.ngroups;
+        ddr.ngroups = n;
     }
-    // SAFETY: replaces `ddr.groups`.
-    unsafe { pfree(ddr.groups) };
-    ddr.groups = out;
-    ddr.cap = ddr.ngroups + sdr.ngroups;
-    ddr.ngroups = n;
 }
 
 unsafe fn sdim_sub_with(
@@ -375,54 +349,48 @@ unsafe fn sdim_sub_with(
     err: *mut SiftErrBuf,
     mut on_match: impl FnMut(*mut c_char, *const c_char, u32) -> SiftStatus,
 ) -> SiftStatus {
-    // SAFETY: `dd` and `sd` are valid.
-    let (ddr, sdr) = unsafe { (&mut *dd, &mut *sd) };
-    let nk = u32::from(ddr.nk);
-    let gs = rec_size(s, nk);
-    // SAFETY: sorts both dims.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (ddr, sdr) = (&mut *dd, &mut *sd);
+        let nk = u32::from(ddr.nk);
+        let gs = rec_size(s, nk);
+
         sift_sdim_sort(s, dd);
         sift_sdim_sort(s, sd);
-    }
-    let mut w = 0u32;
-    let mut j = 0u32;
-    for r in 0..ddr.ngroups {
-        // SAFETY: `r < ddr.ngroups`.
-        let drec = unsafe { dim_rec(s, ddr, r) };
-        if j < sdr.ngroups {
-            // SAFETY: `j < sdr.ngroups`.
-            let srec = unsafe { dim_rec(s, sdr, j) };
-            // SAFETY: compares keys.
-            if unsafe { record_key(drec, nk).cmp(record_key(srec, nk)) } == Ordering::Equal {
-                crate::try_status!(on_match(drec, srec, nk));
-                j += 1;
-                // SAFETY: reads updated row count.
-                if unsafe { *rec_cnt_mut(drec, nk) } == 0 {
-                    continue;
+
+        let mut w = 0u32;
+        let mut j = 0u32;
+        for r in 0..ddr.ngroups {
+            let drec = dim_rec(s, ddr, r);
+            if j < sdr.ngroups {
+                let srec = dim_rec(s, sdr, j);
+                if record_key(drec, nk).cmp(record_key(srec, nk)) == Ordering::Equal {
+                    crate::try_status!(on_match(drec, srec, nk));
+                    j += 1;
+                    if *rec_cnt_mut(drec, nk) == 0 {
+                        continue;
+                    }
                 }
             }
-        }
-        if w != r {
-            // SAFETY: compacts surviving group record left.
-            unsafe {
+            if w != r {
                 ptr::copy(
                     drec.cast::<u8>(),
                     ddr.groups.add((w as usize) * gs).cast::<u8>(),
                     gs,
                 );
             }
+            w += 1;
         }
-        w += 1;
+        if j != sdr.ngroups {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope cube subtract: a group that is not in the cube",
+            );
+        }
+        ddr.ngroups = w;
+        SiftStatus::Ok
     }
-    if j != sdr.ngroups {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope cube subtract: a group that is not in the cube",
-        );
-    }
-    ddr.ngroups = w;
-    SiftStatus::Ok
 }
 
 /// Internal fallible dim subtraction used by `cube.rs` (zero longjmp).

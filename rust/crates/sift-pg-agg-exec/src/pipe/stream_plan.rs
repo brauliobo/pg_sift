@@ -103,7 +103,7 @@ unsafe fn stream_bin_of_rs(
                 },
                 origin: a.u2 as i64,
             };
-            let mut bin: SiftDateBin = unsafe { core::mem::zeroed() };
+            let mut bin: SiftDateBin = SiftDateBin::default();
             if unsafe { sift_shape_datebin(&shape, &mut bin) } != 0 {
                 return Ok(None);
             }
@@ -145,193 +145,193 @@ unsafe fn stream_query_eligible(
 /// # Safety
 /// `a` and `a.ctx` must be a valid `StreamPlanCxRs *`.
 pub unsafe fn stream_host_rs(op: u32, a: &mut CStreamArgs) -> Result<(), SiftError> {
-    // SAFETY: `a.ctx` is a valid `StreamPlanCxRs *`.
-    let cx = unsafe { &mut *a.ctx.cast::<StreamPlanCxRs>() };
-    let mut ast = PgAstBridge;
-    match op {
-        1 => {
-            let (mut ok, _) = unsafe { stream_query_eligible(cx.root, cx.stage, cx.rel)? };
-            if ok {
-                let mut chk = SiftCoreBArgs {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cx = &mut *a.ctx.cast::<StreamPlanCxRs>();
+        let mut ast = PgAstBridge;
+        match op {
+            1 => {
+                let (mut ok, _) = stream_query_eligible(cx.root, cx.stage, cx.rel)?;
+                if ok {
+                    let mut chk = SiftCoreBArgs {
+                        p0: cx.root.cast(),
+                        p1: cx.out,
+                        i0: i64::from(cx.stage),
+                        u0: 3,
+                        ..SiftCoreBArgs::default()
+                    };
+                    cb_sql_stream(STR_OP_PLAN_LEAF, &mut chk)?;
+                    ok = chk.b0;
+                }
+                a.flag_a = ok;
+                Ok(())
+            }
+            2 => {
+                let mut args = SiftCoreBArgs {
                     p0: cx.root.cast(),
-                    p1: cx.out,
-                    i0: i64::from(cx.stage),
-                    u0: 3,
+                    p1: cx.rel.cast(),
+                    u0: 4,
                     ..SiftCoreBArgs::default()
                 };
-                cb_sql_stream(STR_OP_PLAN_LEAF, &mut chk)?;
-                ok = chk.b0;
+                cb_sql_stream(STR_OP_PLAN_LEAF, &mut args)?;
+                cx.srcs = args.p0.cast::<CSiftAggRelSource>();
+                cx.nsrc = args.i0 as c_int;
+                a.i32_a = cx.nsrc;
+                Ok(())
             }
-            a.flag_a = ok;
-            Ok(())
-        }
-        2 => {
-            let mut args = SiftCoreBArgs {
-                p0: cx.root.cast(),
-                p1: cx.rel.cast(),
-                u0: 4,
-                ..SiftCoreBArgs::default()
-            };
-            cb_sql_stream(STR_OP_PLAN_LEAF, &mut args)?;
-            cx.srcs = args.p0.cast::<CSiftAggRelSource>();
-            cx.nsrc = args.i0 as c_int;
-            a.i32_a = cx.nsrc;
-            Ok(())
-        }
-        3 => {
-            let src = unsafe { &*cx.srcs.add(a.i32_a as usize) };
-            a.flag_a = unsafe {
-                sift_agg_source_usable(core::ptr::from_ref(src))
-                    && sift_agg_rel_ordered(src.reloid, src.is_table)
-            };
-            Ok(())
-        }
-        4 => unsafe { stream_try_source_rs(cx, a.i32_a) },
-        5 => {
-            let priv_p = cx.priv_list as usize as u64;
-            let ints = ast.list_nth(priv_p, PRIV_INTS)?;
-            let indexoid = ast.list_nth_int(ints, 0)? as u32;
-            let rti = ast.list_nth_int(ints, 1)? as u32;
-            unsafe {
+            3 => {
+                let src = &*cx.srcs.add(a.i32_a as usize);
+                a.flag_a = sift_agg_source_usable(core::ptr::from_ref(src))
+                    && sift_agg_rel_ordered(src.reloid, src.is_table);
+                Ok(())
+            }
+            4 => stream_try_source_rs(cx, a.i32_a),
+            5 => {
+                let priv_p = cx.priv_list as usize as u64;
+                let ints = ast.list_nth(priv_p, PRIV_INTS)?;
+                let indexoid = ast.list_nth_int(ints, 0)? as u32;
+                let rti = ast.list_nth_int(ints, 1)? as u32;
+
                 *cx.spec = core::mem::zeroed();
                 (*cx.spec).indexoid = indexoid;
                 (*cx.spec).rti = rti;
+
+                let keys_l = ast.list_nth(priv_p, PRIV_KEYS)?;
+                let aggs_l = ast.list_nth(priv_p, PRIV_AGGS)?;
+                a.i32_a = ast.list_len(keys_l)? as i32;
+                a.i32_b = ast.list_len(aggs_l)? as i32;
+                Ok(())
             }
-            let keys_l = ast.list_nth(priv_p, PRIV_KEYS)?;
-            let aggs_l = ast.list_nth(priv_p, PRIV_AGGS)?;
-            a.i32_a = ast.list_len(keys_l)? as i32;
-            a.i32_b = ast.list_len(aggs_l)? as i32;
-            Ok(())
-        }
-        6 => {
-            let nk = a.i32_a.max(0) as usize;
-            let na = a.i32_b.max(0) as usize;
-            unsafe {
-                let sp = &mut *cx.spec;
-                sp.key_slot = pg_alloc_in::<c_int>(ptr::null_mut(), nk, 0, false)?;
-                sp.key_typid = pg_alloc_in::<u32>(ptr::null_mut(), nk, 0, false)?;
-                sp.bin = pg_alloc_in::<CStreamBinSpec>(ptr::null_mut(), nk, 0, false)?;
-                sp.filter = pg_alloc_in::<*const c_void>(ptr::null_mut(), na, 0, false)?;
-                sp.val = pg_alloc_in::<CStreamValSpec>(
-                    ptr::null_mut(),
-                    na,
-                    core::mem::align_of::<CStreamValSpec>(),
-                    false,
-                )?;
-                sp.agg = pg_alloc_in::<CStreamAggSpec>(ptr::null_mut(), na, 0, false)?;
-            }
-            Ok(())
-        }
-        7 => {
-            let keys = ast.list_nth(cx.priv_list as usize as u64, PRIV_KEYS)?;
-            let k_ptr = ast.list_nth(keys, a.i32_a as usize)? as usize as *const c_void;
-            let mut va = SiftCoreBArgs {
-                p0: cx.in_data.cast::<c_void>(),
-                p1: k_ptr.cast_mut(),
-                u0: 1,
-                ..SiftCoreBArgs::default()
-            };
-            cb_sql_stream(STR_OP_AGG_INFO, &mut va)?;
-            let is_var = va.b0;
-            let mut slot = va.i0 as c_int;
-            let mut is_bin = false;
-            if !is_var
-                && let Some((bslot, stride, origin)) =
-                    unsafe { stream_bin_of_rs(cx.in_data, k_ptr.cast())? }
-            {
-                is_bin = true;
-                slot = bslot;
-                a.i64_a = stride;
-                a.i64_b = origin;
-            }
-            a.flag_b = is_bin;
-            a.flag_a = (is_var || is_bin) && slot >= 0;
-            if a.flag_a {
-                a.i32_b = slot;
-                a.u32_a = unsafe { (*cx.in_data).col[slot as usize].r#type };
-                a.u32_b = ast.expr_type(k_ptr as usize as u64)?;
-            }
-            Ok(())
-        }
-        8 => {
-            let aggs = ast.list_nth(cx.priv_list as usize as u64, PRIV_AGGS)?;
-            let ar = ast.list_nth(aggs, a.i32_a as usize)? as usize as *mut c_void;
-            let mut ai = SiftCoreBArgs {
-                p0: ar,
-                p1: cx.in_data.cast::<c_void>(),
-                u0: 2,
-                ..SiftCoreBArgs::default()
-            };
-            cb_sql_stream(STR_OP_AGG_INFO, &mut ai)?;
-            let kind = if ai.b0 && !ai.p0.is_null() {
-                let name = unsafe { cstr_or_empty(ai.p0.cast::<c_char>()) };
-                classify_stream_agg(name, ai.b1).unwrap_or(-1)
-            } else {
-                -1
-            };
-            a.flag_a = kind >= 0;
-            if !a.flag_a {
-                return Ok(());
-            }
-            a.i32_b = kind;
-            a.u32_a = ai.u0 as u32;
-            a.i32_c = ai.i0 as i32;
-            a.ptr_a = ai.p1;
-            a.i32_d = -1;
-            if (kind as u32) != SAGG_COUNT_STAR {
-                let slot = ai.i1 as c_int;
-                if slot >= 0 {
-                    let col = unsafe { (*cx.in_data).col[slot as usize] };
-                    a.i32_d = slot;
-                    a.u32_b = col.r#type;
-                    a.u32_c = col.typid;
-                    a.i64_a = i64::from(col.scale);
+            6 => {
+                let nk = a.i32_a.max(0) as usize;
+                let na = a.i32_b.max(0) as usize;
+                {
+                    let sp = &mut *cx.spec;
+                    sp.key_slot = pg_alloc_in::<c_int>(ptr::null_mut(), nk, 0, false)?;
+                    sp.key_typid = pg_alloc_in::<u32>(ptr::null_mut(), nk, 0, false)?;
+                    sp.bin = pg_alloc_in::<CStreamBinSpec>(ptr::null_mut(), nk, 0, false)?;
+                    sp.filter = pg_alloc_in::<*const c_void>(ptr::null_mut(), na, 0, false)?;
+                    sp.val = pg_alloc_in::<CStreamValSpec>(
+                        ptr::null_mut(),
+                        na,
+                        core::mem::align_of::<CStreamValSpec>(),
+                        false,
+                    )?;
+                    sp.agg = pg_alloc_in::<CStreamAggSpec>(ptr::null_mut(), na, 0, false)?;
                 }
+                Ok(())
             }
-            Ok(())
-        }
-        9 => {
-            let sp = unsafe { &mut *cx.spec };
-            let f = a.ptr_a as usize as u64;
-            let nf = sp.nfilters.max(0) as usize;
-            let mut found = -1i32;
-            for i in 0..nf {
-                if ast.equal_nodes(unsafe { *sp.filter.add(i) } as usize as u64, f)? {
-                    found = i as i32;
-                    break;
+            7 => {
+                let keys = ast.list_nth(cx.priv_list as usize as u64, PRIV_KEYS)?;
+                let k_ptr = ast.list_nth(keys, a.i32_a as usize)? as usize as *const c_void;
+                let mut va = SiftCoreBArgs {
+                    p0: cx.in_data.cast::<c_void>(),
+                    p1: k_ptr.cast_mut(),
+                    u0: 1,
+                    ..SiftCoreBArgs::default()
+                };
+                cb_sql_stream(STR_OP_AGG_INFO, &mut va)?;
+                let is_var = va.b0;
+                let mut slot = va.i0 as c_int;
+                let mut is_bin = false;
+                if !is_var
+                    && let Some((bslot, stride, origin)) =
+                        stream_bin_of_rs(cx.in_data, k_ptr.cast())?
+                {
+                    is_bin = true;
+                    slot = bslot;
+                    a.i64_a = stride;
+                    a.i64_b = origin;
                 }
+                a.flag_b = is_bin;
+                a.flag_a = (is_var || is_bin) && slot >= 0;
+                if a.flag_a {
+                    a.i32_b = slot;
+                    a.u32_a = (*cx.in_data).col[slot as usize].r#type;
+                    a.u32_b = ast.expr_type(k_ptr as usize as u64)?;
+                }
+                Ok(())
             }
-            if found < 0 {
-                found = sp.nfilters;
-                unsafe { *sp.filter.add(found as usize) = a.ptr_a };
-                sp.nfilters += 1;
-            }
-            a.i32_a = found;
-            Ok(())
-        }
-        10 => {
-            unsafe {
-                unsafe fn copy_if<T>(src: *const c_void, dst: *mut T, n: i32) {
-                    if n > 0 {
-                        unsafe { ptr::copy_nonoverlapping(src.cast::<T>(), dst, n as usize) };
+            8 => {
+                let aggs = ast.list_nth(cx.priv_list as usize as u64, PRIV_AGGS)?;
+                let ar = ast.list_nth(aggs, a.i32_a as usize)? as usize as *mut c_void;
+                let mut ai = SiftCoreBArgs {
+                    p0: ar,
+                    p1: cx.in_data.cast::<c_void>(),
+                    u0: 2,
+                    ..SiftCoreBArgs::default()
+                };
+                cb_sql_stream(STR_OP_AGG_INFO, &mut ai)?;
+                let kind = if ai.b0 && !ai.p0.is_null() {
+                    let name = cstr_or_empty(ai.p0.cast::<c_char>());
+                    classify_stream_agg(name, ai.b1).unwrap_or(-1)
+                } else {
+                    -1
+                };
+                a.flag_a = kind >= 0;
+                if !a.flag_a {
+                    return Ok(());
+                }
+                a.i32_b = kind;
+                a.u32_a = ai.u0 as u32;
+                a.i32_c = ai.i0 as i32;
+                a.ptr_a = ai.p1;
+                a.i32_d = -1;
+                if (kind as u32) != SAGG_COUNT_STAR {
+                    let slot = ai.i1 as c_int;
+                    if slot >= 0 {
+                        let col = (*cx.in_data).col[slot as usize];
+                        a.i32_d = slot;
+                        a.u32_b = col.r#type;
+                        a.u32_c = col.typid;
+                        a.i64_a = i64::from(col.scale);
                     }
                 }
-                let sp = &mut *cx.spec;
-                let ptrs = a.ptr_a.cast::<*const c_void>();
-                (sp.nkeys, sp.nbins, sp.nvals, sp.naggs) = (a.i32_a, a.i32_b, a.i32_c, a.i32_d);
-                copy_if(*ptrs.add(0), sp.key_slot, a.i32_a);
-                copy_if(*ptrs.add(1), sp.key_typid, a.i32_a);
-                copy_if(*ptrs.add(2), sp.bin, a.i32_b);
-                copy_if(*ptrs.add(3), sp.val, a.i32_c);
-                copy_if(*ptrs.add(4), sp.agg, a.i32_d);
+                Ok(())
             }
-            Ok(())
+            9 => {
+                let sp = &mut *cx.spec;
+                let f = a.ptr_a as usize as u64;
+                let nf = sp.nfilters.max(0) as usize;
+                let mut found = -1i32;
+                for i in 0..nf {
+                    if ast.equal_nodes((*sp.filter.add(i)) as usize as u64, f)? {
+                        found = i as i32;
+                        break;
+                    }
+                }
+                if found < 0 {
+                    found = sp.nfilters;
+                    *sp.filter.add(found as usize) = a.ptr_a;
+                    sp.nfilters += 1;
+                }
+                a.i32_a = found;
+                Ok(())
+            }
+            10 => {
+                {
+                    unsafe fn copy_if<T>(src: *const c_void, dst: *mut T, n: i32) {
+                        if n > 0 {
+                            unsafe { ptr::copy_nonoverlapping(src.cast::<T>(), dst, n as usize) };
+                        }
+                    }
+                    let sp = &mut *cx.spec;
+                    let ptrs = a.ptr_a.cast::<*const c_void>();
+                    (sp.nkeys, sp.nbins, sp.nvals, sp.naggs) = (a.i32_a, a.i32_b, a.i32_c, a.i32_d);
+                    copy_if(*ptrs.add(0), sp.key_slot, a.i32_a);
+                    copy_if(*ptrs.add(1), sp.key_typid, a.i32_a);
+                    copy_if(*ptrs.add(2), sp.bin, a.i32_b);
+                    copy_if(*ptrs.add(3), sp.val, a.i32_c);
+                    copy_if(*ptrs.add(4), sp.agg, a.i32_d);
+                }
+                Ok(())
+            }
+            _ => Ok(()),
         }
-        _ => Ok(()),
     }
 }
 
-unsafe fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftError> {
+fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftError> {
     let mut ast = PgAstBridge;
     let src = unsafe { &*p.srcs.add(idx as usize) };
     let (_, group_clause) = unsafe { stream_query_eligible(p.root, p.stage, p.rel)? };

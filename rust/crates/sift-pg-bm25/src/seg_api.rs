@@ -222,14 +222,14 @@ pub unsafe fn sift_segw_range_entry(
     term: *mut c_char,
     info: &mut SiftTermInfo,
 ) -> c_int {
-    let mut len: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to Rust writer.
-    let st =
-        unsafe { sift_rs_r3_segw_range_entry(ent, term.cast::<u8>(), info, &mut len, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    len
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut len: c_int = 0;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_rs_r3_segw_range_entry(ent, term.cast::<u8>(), info, &mut len, &mut eb);
+        check_r3(st, &eb);
+        len
+    }
 }
 
 /// # Safety

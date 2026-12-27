@@ -126,54 +126,53 @@ pub extern "C" fn sift_agg_scope_repair_reason(
 }
 
 pub unsafe extern "C" fn sift_agg_scope_const_keys(c: *const c_void) -> c_int {
-    let mut u = 0;
-    crate::plan::bridge::pg_common::pg_call(|| {
-        let mut ci = [0u64; 4];
-        let _ = leaf_q(2, c, ci.as_mut_ptr().cast(), 0);
-        if ci[0] != 0 {
-            return Ok(());
-        }
-        let mut a = planner_pg::GetElementType253::default();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut u = 0;
+        crate::plan::bridge::pg_common::pg_call(|| {
+            let mut ci = [0u64; 4];
+            let _ = leaf_q(2, c, ci.as_mut_ptr().cast(), 0);
+            if ci[0] != 0 {
+                return Ok(());
+            }
+            let mut a = planner_pg::GetElementType253::default();
 
-        a.arg0 = c.cast_mut();
-        a.execute()?;
-        if a.value0 == 0 {
-            u = 1;
-            return Ok(());
-        }
-        let vals = a.arg1.cast::<usize>();
-        let nulls = a.arg2.cast::<bool>();
-        let n = a.number1 as usize;
-        let typlen = a.number2;
-        let typbyval = a.value1;
-        for i in 0..n {
-            // SAFETY: `nulls` has `n` entries.
-            let mut seen = unsafe { *nulls.add(i) };
-            for j in 0..i {
-                if seen {
-                    break;
+            a.arg0 = c.cast_mut();
+            a.execute()?;
+            if a.value0 == 0 {
+                u = 1;
+                return Ok(());
+            }
+            let vals = a.arg1.cast::<usize>();
+            let nulls = a.arg2.cast::<bool>();
+            let n = a.number1 as usize;
+            let typlen = a.number2;
+            let typbyval = a.value1;
+            for i in 0..n {
+                let mut seen = *nulls.add(i);
+                for j in 0..i {
+                    if seen {
+                        break;
+                    }
+                    if !*nulls.add(j) {
+                        let mut eq = planner_pg::DatumIsEqual::default();
+
+                        eq.number1 = typlen;
+                        eq.value0 = (*vals.add(i)) as u64;
+                        eq.value1 = (*vals.add(j)) as u64;
+                        eq.value2 = typbyval;
+                        eq.execute()?;
+                        seen = eq.value0 != 0;
+                    }
                 }
-                // SAFETY: `nulls` and `vals` have `n` entries.
-                if !unsafe { *nulls.add(j) } {
-                    let mut eq = planner_pg::DatumIsEqual::default();
-
-                    eq.number1 = typlen;
-                    // SAFETY: `vals` has `n` entries.
-                    eq.value0 = unsafe { *vals.add(i) } as u64;
-                    // SAFETY: `vals` has `n` entries.
-                    eq.value1 = unsafe { *vals.add(j) } as u64;
-                    eq.value2 = typbyval;
-                    eq.execute()?;
-                    seen = eq.value0 != 0;
+                if !seen {
+                    u += 1;
                 }
             }
-            if !seen {
-                u += 1;
-            }
-        }
-        Ok(())
-    });
-    u
+            Ok(())
+        });
+        u
+    }
 }
 
 #[unsafe(no_mangle)]

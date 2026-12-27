@@ -34,7 +34,7 @@ pub unsafe fn sift_f2a_l0_dir_debug_log(
     entry_hash: u64,
 ) {
     #[cfg(feature = "testing")]
-    unsafe {
+    {
         let mut a = SiftF2aPgArgs::new(&[2], &[em.cast_mut().cast()]);
         f2a_q(6, &mut a);
         let msg = format!(
@@ -471,12 +471,12 @@ pub unsafe fn sift_f2a_par_worker_budgets(
 
 #[inline]
 pub unsafe fn sift_f2a_handoff_write_cb() -> *const c_void {
-    unsafe { f2a_cb_ptr(4) }
+    f2a_cb_ptr(4)
 }
 
 #[inline]
 pub unsafe fn sift_f2a_handoff_read_cb() -> *const c_void {
-    unsafe { f2a_cb_ptr(5) }
+    f2a_cb_ptr(5)
 }
 
 #[inline]

@@ -96,72 +96,66 @@ pub(crate) unsafe fn sift_rs_xform_draft_add_folds(
     nupd: u32,
     overflow: bool,
 ) -> Result<(), SiftError> {
-    if d.is_null() {
-        return Ok(());
-    }
-    // SAFETY: `d` is non-null.
-    let dr = unsafe { &mut *d };
-    if overflow {
-        dr.fold_overflow = true;
-        return Ok(());
-    }
-    if nrows == 0 {
-        return Ok(());
-    }
-    let mut frows = Vec::with_capacity(nrows as usize);
-    // SAFETY: `rows` holds `nrows` entries.
-    let rows_sl = unsafe { opt_slice(rows, nrows as usize) };
-    for r in rows_sl {
-        frows.push(FoldedRowInput {
-            old_gen: r.old_gen,
-            tid: r.tid,
-            old_granule: r.old_granule,
-            old_row: r.old_row,
-            flags: r.flags,
-        });
-    }
-    dr.nfolded_del = ndel;
-    dr.nfolded_upd = nupd;
-    let (new_corrs, new_pay) = build_fold_corrections(dr.corr_payload_bytes, &frows);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if d.is_null() {
+            return Ok(());
+        }
+        let dr = &mut *d;
+        if overflow {
+            dr.fold_overflow = true;
+            return Ok(());
+        }
+        if nrows == 0 {
+            return Ok(());
+        }
+        let mut frows = Vec::with_capacity(nrows as usize);
+        let rows_sl = opt_slice(rows, nrows as usize);
+        for r in rows_sl {
+            frows.push(FoldedRowInput {
+                old_gen: r.old_gen,
+                tid: r.tid,
+                old_granule: r.old_granule,
+                old_row: r.old_row,
+                flags: r.flags,
+            });
+        }
+        dr.nfolded_del = ndel;
+        dr.nfolded_upd = nupd;
+        let (new_corrs, new_pay) = build_fold_corrections(dr.corr_payload_bytes, &frows);
 
-    // SAFETY: existing arrays match stored lengths.
-    let old_corrs = unsafe {
-        opt_slice(
+        let old_corrs = opt_slice(
             dr.corrs.cast::<SiftTransformCorrection>(),
             dr.ncorrections as usize,
-        )
-    };
-    let mut all_corrs = Vec::with_capacity(old_corrs.len() + new_corrs.len());
-    all_corrs.extend_from_slice(old_corrs);
-    all_corrs.extend_from_slice(&new_corrs);
+        );
+        let mut all_corrs = Vec::with_capacity(old_corrs.len() + new_corrs.len());
+        all_corrs.extend_from_slice(old_corrs);
+        all_corrs.extend_from_slice(&new_corrs);
 
-    // SAFETY: existing payload matches stored length.
-    let old_pay = unsafe { opt_slice(dr.corr_payload, dr.corr_payload_bytes as usize) };
-    let mut all_pay = Vec::with_capacity(old_pay.len() + new_pay.len());
-    all_pay.extend_from_slice(old_pay);
-    all_pay.extend_from_slice(&new_pay);
+        let old_pay = opt_slice(dr.corr_payload, dr.corr_payload_bytes as usize);
+        let mut all_pay = Vec::with_capacity(old_pay.len() + new_pay.len());
+        all_pay.extend_from_slice(old_pay);
+        all_pay.extend_from_slice(&new_pay);
 
-    // SAFETY: allocates combined arrays in PG MemoryContext.
-    let corrs_p = unsafe { pg_dup_slice(&all_corrs)? };
-    // SAFETY: allocates combined payload.
-    let pay_p = unsafe { pg_dup_slice(&all_pay)? };
-    // SAFETY: frees replaced PG allocations if non-null.
-    unsafe {
+        let corrs_p = pg_dup_slice(&all_corrs)?;
+        let pay_p = pg_dup_slice(&all_pay)?;
+
         if !dr.corrs.is_null() {
             pg_free(dr.corrs);
         }
         if !dr.corr_payload.is_null() {
             pg_free(dr.corr_payload);
         }
+
+        dr.corrs = corrs_p.cast();
+        dr.ncorrections = all_corrs.len() as u32;
+        dr.corr_payload = pay_p;
+        dr.corr_payload_bytes = all_pay.len() as u32;
+        if !dr.fold_overflow {
+            dr.flags |= sift_f2_wire::transform_log::SIFT_XFORM_F_COMPLETE_CORR;
+        }
+        Ok(())
     }
-    dr.corrs = corrs_p.cast();
-    dr.ncorrections = all_corrs.len() as u32;
-    dr.corr_payload = pay_p;
-    dr.corr_payload_bytes = all_pay.len() as u32;
-    if !dr.fold_overflow {
-        dr.flags |= sift_f2_wire::transform_log::SIFT_XFORM_F_COMPLETE_CORR;
-    }
-    Ok(())
 }
 
 /// Deep-clones `SiftTransformDraft` in the current PG MemoryContext (`sift_transform_draft_clone`).

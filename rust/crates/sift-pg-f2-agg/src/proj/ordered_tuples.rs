@@ -37,24 +37,25 @@ unsafe fn f2_sort_put_slot_row(
     row: *const c_void,
     err: *mut SiftErrBuf,
 ) {
-    let old = unsafe { f2_mcxt_switch(rowcx) };
-    let _ = unsafe { f2_slot_op(slot, 0, err) };
-    let (_, sinfo) = unsafe { f2_ext1(sift_f2as_slot_info, slot.cast(), err) };
-    let vals = sinfo.p[2].cast::<usize>();
-    let nulls = sinfo.p[3].cast::<bool>();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let old = f2_mcxt_switch(rowcx);
+        let _ = f2_slot_op(slot, 0, err);
+        let (_, sinfo) = f2_ext1(sift_f2as_slot_info, slot.cast(), err);
+        let vals = sinfo.p[2].cast::<usize>();
+        let nulls = sinfo.p[3].cast::<bool>();
+
         *vals = key0 as usize;
         *nulls = false;
-    }
-    let nret: c_int = unsafe { rd_off(s, 2076) };
-    let itupdesc: *mut c_void = unsafe { rd_off(s, 2048) };
-    for j in 0..nret.max(0) as usize {
-        let rl: c_int = unsafe { rd_off(s, 2208 + j * 4) };
-        let ra: c_int = unsafe { rd_off(s, 2080 + j * 4) };
-        let (_, ar) = unsafe { f2_attr_info(itupdesc, ra - 1, err) };
-        let mut dv = 0usize;
-        let ok = unsafe {
-            f2_view_datum_err(
+
+        let nret: c_int = rd_off(s, 2076);
+        let itupdesc: *mut c_void = rd_off(s, 2048);
+        for j in 0..nret.max(0) as usize {
+            let rl: c_int = rd_off(s, 2208 + j * 4);
+            let ra: c_int = rd_off(s, 2080 + j * 4);
+            let (_, ar) = f2_attr_info(itupdesc, ra - 1, err);
+            let mut dv = 0usize;
+            let ok = f2_view_datum_err(
                 (*schema).cols.add(rl as usize),
                 views.add(rl as usize),
                 r_idx,
@@ -62,30 +63,28 @@ unsafe fn f2_sort_put_slot_row(
                 ar.b[0],
                 ar.i32s[4] as i16,
                 err,
-            )
-        };
-        unsafe {
+            );
+
             *vals.add(j + 1) = dv;
             *nulls.add(j + 1) = !ok;
         }
-    }
-    if !row.is_null() {
-        let knull: u8 = unsafe { rd_off(row, 40) };
-        for k in 0..nkey.max(0) as usize {
-            let kv: i64 = unsafe { rd_off(row, 8 + k * 8) };
-            unsafe {
+        if !row.is_null() {
+            let knull: u8 = rd_off(row, 40);
+            for k in 0..nkey.max(0) as usize {
+                let kv: i64 = rd_off(row, 8 + k * 8);
+
                 *nulls.add(nret as usize + 1 + k) = ((knull >> k) & 1) != 0;
                 *vals.add(nret as usize + 1 + k) = kv as usize;
             }
         }
-    }
-    let _ = unsafe { f2_slot_op(slot, 1, err) };
-    let mut pr = SiftF2AsPgReq::default().p(0, sort).p(1, slot);
-    let _ = unsafe { sift_f2as_sort_put(&mut pr, err) };
-    let _ = unsafe { f2_slot_op(slot, 0, err) };
-    unsafe {
-        let _ = f2_mcxt_switch(old);
-        MemoryContextReset(rowcx);
+        let _ = f2_slot_op(slot, 1, err);
+        let mut pr = SiftF2AsPgReq::default().p(0, sort).p(1, slot);
+        let _ = sift_f2as_sort_put(&mut pr, err);
+        let _ = f2_slot_op(slot, 0, err);
+        {
+            let _ = f2_mcxt_switch(old);
+            MemoryContextReset(rowcx);
+        }
     }
 }
 
@@ -98,43 +97,39 @@ pub unsafe fn sift_f2as_pg_ord_sort_slot_put(
     r_idx: c_int,
     err: *mut SiftErrBuf,
 ) {
-    let s: *mut c_void = unsafe { rd_off(os, 0) };
-    let nkey: c_int = unsafe { rd_off(os, 64) };
-    if to_slab && unsafe { rd_off::<*mut c_void>(c, 512) }.is_null() {
-        let pcx: *mut HostMemCtx = unsafe { rd_off(os, 672) };
-        let old = unsafe { f2_mcxt_switch(pcx) };
-        let sfwd: bool = unsafe { rd_off(c, 560) };
-        if let Some((put, get, sort)) = unsafe { f2_sort_alloc_state(s, os, sfwd, 4, err) } {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s: *mut c_void = rd_off(os, 0);
+        let nkey: c_int = rd_off(os, 64);
+        if to_slab && (rd_off::<*mut c_void>(c, 512)).is_null() {
+            let pcx: *mut HostMemCtx = rd_off(os, 672);
+            let old = f2_mcxt_switch(pcx);
+            let sfwd: bool = rd_off(c, 560);
+            if let Some((put, get, sort)) = f2_sort_alloc_state(s, os, sfwd, 4, err) {
                 wr_off(c, 520, put);
                 wr_off(c, 528, get);
                 wr_off(c, 512, sort);
             }
+            let _ = f2_mcxt_switch(old);
+            if crate::common::err_failed(err) {
+                return;
+            }
         }
-        let _ = unsafe { f2_mcxt_switch(old) };
-        if crate::common::err_failed(err) {
-            return;
-        }
-    }
-    let sort: *mut c_void = unsafe {
-        if to_slab {
+        let sort: *mut c_void = if to_slab {
             rd_off(c, 512)
         } else {
             rd_off(s, 2352)
-        }
-    };
-    let slot: *mut sift_abi::HostSlot = unsafe {
-        if to_slab {
+        };
+        let slot: *mut sift_abi::HostSlot = if to_slab {
             rd_off(c, 520)
         } else {
             rd_off(s, 2360)
-        }
-    };
-    let rowcx: *mut HostMemCtx = unsafe { rd_off(os, 680) };
-    let schema: *const CSiftColSchema = unsafe { rd_off(os, 40) };
-    let tid: u64 = unsafe { rd_off(row, 0) };
-    let maybe: u8 = unsafe { rd_off(row, 41) };
-    unsafe {
+        };
+        let rowcx: *mut HostMemCtx = rd_off(os, 680);
+        let schema: *const CSiftColSchema = rd_off(os, 40);
+        let tid: u64 = rd_off(row, 0);
+        let maybe: u8 = rd_off(row, 41);
+
         f2_sort_put_slot_row(
             s,
             schema,
@@ -284,72 +279,70 @@ pub unsafe fn sift_f2as_pg_ord_form_tuple(
     from_slab: bool,
     err: *mut SiftErrBuf,
 ) {
-    // sift_f2_tid_set(&scan->xs_heaptid, tid)
-    let blk = (tid >> 16) as u32;
-    let off = (tid & 0xffff) as u16;
-    let tid_off = pg_off::get(pg_off::ISCAN_HEAPTID);
-    let recheck_off = pg_off::get(pg_off::ISCAN_RECHECK);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        // sift_f2_tid_set(&scan->xs_heaptid, tid)
+        let blk = (tid >> 16) as u32;
+        let off = (tid & 0xffff) as u16;
+        let tid_off = pg_off::get(pg_off::ISCAN_HEAPTID);
+        let recheck_off = pg_off::get(pg_off::ISCAN_RECHECK);
+
         wr_off(scan, tid_off, (blk >> 16) as u16);
         wr_off(scan, tid_off + 2, (blk & 0xffff) as u16);
         wr_off(scan, tid_off + 4, off);
         wr_off(scan, recheck_off, maybe);
-    }
-    let want_itup: bool = unsafe { rd_off(scan, 48) };
-    if !want_itup {
-        return;
-    }
-    let s: *mut c_void = unsafe { rd_off(os, 0) };
-    let scx: *mut HostMemCtx = unsafe { rd_off(s, 128) };
-    let old = unsafe { f2_mcxt_switch(scx) };
-    let mut vals = [0usize; 32];
-    let mut nulls = [true; 32];
-    let (vp, np) = if from_slab {
-        let slab_get: *mut c_void = unsafe { rd_off(c, 528) };
-        let (_, sinfo) = unsafe { f2_ext1(sift_f2as_slot_info, slab_get, err) };
-        let sv = sinfo.p[2].cast::<usize>();
-        let sn = sinfo.p[3].cast::<bool>();
-        let nret: c_int = unsafe { rd_off(s, 2076) };
-        for j in 0..nret.max(0) as usize {
-            let ra: c_int = unsafe { rd_off(s, 2080 + j * 4) };
-            let idx = (ra - 1) as usize;
-            vals[idx] = unsafe { *sv.add(j + 1) };
-            nulls[idx] = unsafe { *sn.add(j + 1) };
+
+        let want_itup: bool = rd_off(scan, 48);
+        if !want_itup {
+            return;
         }
-        (vals.as_ptr(), nulls.as_ptr())
-    } else {
-        (vals_in.cast::<usize>(), nulls_in)
-    };
-    let itup_ok: bool = unsafe { rd_off(os, 912) };
-    if itup_ok {
-        let prev: *mut c_void = unsafe { rd_off(os, 920) };
-        if !prev.is_null() {
-            unsafe { pfree(prev) };
-        }
-        if let Some(it) = unsafe { form_tuple(scan, true, pg_off::ISCAN_ITUPDESC, vp, np, err) } {
-            unsafe {
+        let s: *mut c_void = rd_off(os, 0);
+        let scx: *mut HostMemCtx = rd_off(s, 128);
+        let old = f2_mcxt_switch(scx);
+        let mut vals = [0usize; 32];
+        let mut nulls = [true; 32];
+        let (vp, np) = if from_slab {
+            let slab_get: *mut c_void = rd_off(c, 528);
+            let (_, sinfo) = f2_ext1(sift_f2as_slot_info, slab_get, err);
+            let sv = sinfo.p[2].cast::<usize>();
+            let sn = sinfo.p[3].cast::<bool>();
+            let nret: c_int = rd_off(s, 2076);
+            for j in 0..nret.max(0) as usize {
+                let ra: c_int = rd_off(s, 2080 + j * 4);
+                let idx = (ra - 1) as usize;
+                vals[idx] = *sv.add(j + 1);
+                nulls[idx] = *sn.add(j + 1);
+            }
+            (vals.as_ptr(), nulls.as_ptr())
+        } else {
+            (vals_in.cast::<usize>(), nulls_in)
+        };
+        let itup_ok: bool = rd_off(os, 912);
+        if itup_ok {
+            let prev: *mut c_void = rd_off(os, 920);
+            if !prev.is_null() {
+                pfree(prev);
+            }
+            if let Some(it) = form_tuple(scan, true, pg_off::ISCAN_ITUPDESC, vp, np, err) {
                 publish_tuple(scan, os, 920, pg_off::ISCAN_ITUP, it);
                 ptr::copy_nonoverlapping(scan.cast::<u8>().add(tid_off), it.cast::<u8>(), 6);
             }
-        }
-    } else {
-        let prev: *mut c_void = unsafe { rd_off(s, 2056) };
-        if !prev.is_null() {
-            let mut hr = SiftF2AsPgReq::default().p(0, prev);
-            let _ = unsafe { sift_f2as_tuple_free(&mut hr, err) };
-        }
-        if let Some(hit) = unsafe { form_tuple(scan, false, pg_off::ISCAN_HITUPDESC, vp, np, err) }
-        {
-            unsafe {
+        } else {
+            let prev: *mut c_void = rd_off(s, 2056);
+            if !prev.is_null() {
+                let mut hr = SiftF2AsPgReq::default().p(0, prev);
+                let _ = sift_f2as_tuple_free(&mut hr, err);
+            }
+            if let Some(hit) = form_tuple(scan, false, pg_off::ISCAN_HITUPDESC, vp, np, err) {
                 publish_tuple(scan, s, 2056, pg_off::ISCAN_HITUP, hit);
             }
+            if !from_slab {
+                let rowcx: *mut HostMemCtx = rd_off(os, 680);
+                MemoryContextReset(rowcx);
+            }
         }
-        if !from_slab {
-            let rowcx: *mut HostMemCtx = unsafe { rd_off(os, 680) };
-            unsafe { MemoryContextReset(rowcx) };
-        }
+        let _ = f2_mcxt_switch(old);
     }
-    let _ = unsafe { f2_mcxt_switch(old) };
 }
 
 pub unsafe fn sift_f2as_pg_scan_sort_put_row(
@@ -438,7 +431,7 @@ pub unsafe fn sift_r3_pg_scan_col_keys(
     }
     let r_rel = cr.p[1];
     let schema: *const CSiftColSchema = unsafe { rd_off(r_rel, 8) };
-    let cbs = unsafe { cbs_main() };
+    let cbs = cbs_main();
     let kl_fn: unsafe extern "C" fn(*const c_void, c_int, *const c_char, c_int) -> c_int =
         unsafe { *(&raw const cbs[10]).cast() };
     unsafe {
@@ -458,7 +451,7 @@ pub unsafe fn sift_r3_pg_scan_col_keys(
 }
 
 #[inline]
-unsafe fn spec_int_keys_rs(sp: &CSiftPartSpec) -> c_int {
+fn spec_int_keys_rs(sp: &CSiftPartSpec) -> c_int {
     let mut n = 0;
     while n < sp.nsort {
         let col = unsafe { *sp.sort_cols.add(n as usize) } as usize;

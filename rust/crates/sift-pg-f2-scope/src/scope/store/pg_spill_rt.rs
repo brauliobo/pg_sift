@@ -183,10 +183,10 @@ unsafe fn lz4_write_col(
     mut left: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if !spool.is_null() {
-        // SAFETY: positions `spool` at offset 0.
-        crate::try_status!(unsafe {
-            sift_pg_spill_op(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !spool.is_null() {
+            crate::try_status!(sift_pg_spill_op(
                 w.cast(),
                 4,
                 spool,
@@ -196,22 +196,19 @@ unsafe fn lz4_write_col(
                 ptr::null_mut(),
                 0,
                 err,
-            )
-        });
-    }
-    while left > 0 {
-        let n = (left as usize).min(cap);
-        // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-        if !spool.is_null() {
-            // SAFETY: reads `n` bytes from `spool`.
-            crate::try_status!(unsafe { sift_host_buffile_read_exact(spool, buf, n, err) });
+            ));
         }
-        // SAFETY: writes `n` bytes to `w->file`.
-        crate::try_status!(unsafe { sift_host_buffile_write((*w).file, buf, n, err) });
-        left -= n as u64;
+        while left > 0 {
+            let n = (left as usize).min(cap);
+            crate::try_status!(sift_host_check_interrupts(err));
+            if !spool.is_null() {
+                crate::try_status!(sift_host_buffile_read_exact(spool, buf, n, err));
+            }
+            crate::try_status!(sift_host_buffile_write((*w).file, buf, n, err));
+            left -= n as u64;
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_f2b_hook_spill_finish_lz4(
@@ -219,10 +216,10 @@ pub(crate) unsafe fn sift_f2b_hook_spill_finish_lz4(
     total_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let w = w_ptr.cast::<CSiftScopeSpill>();
-    // SAFETY: seals spill writer.
-    crate::try_status!(unsafe {
-        sift_pg_spill_op(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let w = w_ptr.cast::<CSiftScopeSpill>();
+        crate::try_status!(sift_pg_spill_op(
             w_ptr,
             2,
             ptr::null_mut(),
@@ -232,15 +229,11 @@ pub(crate) unsafe fn sift_f2b_hook_spill_finish_lz4(
             ptr::null_mut(),
             0,
             err,
-        )
-    });
-    // SAFETY: `w` is a valid `CSiftScopeSpill`.
-    let sp = unsafe { &mut *w };
-    if sp.need_seek {
-        let dlen = sp.disk_len;
-        // SAFETY: seeks spill file to `disk_len`.
-        crate::try_status!(unsafe {
-            sift_pg_spill_op(
+        ));
+        let sp = &mut *w;
+        if sp.need_seek {
+            let dlen = sp.disk_len;
+            crate::try_status!(sift_pg_spill_op(
                 w_ptr,
                 3,
                 ptr::null_mut(),
@@ -250,54 +243,44 @@ pub(crate) unsafe fn sift_f2b_hook_spill_finish_lz4(
                 ptr::null_mut(),
                 0,
                 err,
-            )
-        });
-    }
-    if sp.nblks > 0 {
-        let off_bytes = (u64::from(sp.nblks) + 1) * (size_of::<u64>() as u64);
-        // SAFETY: writes block offsets column.
-        crate::try_status!(unsafe {
-            lz4_write_col(
+            ));
+        }
+        if sp.nblks > 0 {
+            let off_bytes = (u64::from(sp.nblks) + 1) * (size_of::<u64>() as u64);
+            crate::try_status!(lz4_write_col(
                 w,
                 sp.offsets,
                 sp.blk_off.as_mut_ptr().cast::<u8>(),
                 size_of::<[u64; SIFT_SCOPE_SPILL_PAGE + 1]>(),
                 off_bytes,
                 err,
-            )
-        });
-        // SAFETY: writes block flags column.
-        crate::try_status!(unsafe {
-            lz4_write_col(
+            ));
+            crate::try_status!(lz4_write_col(
                 w,
                 sp.flags,
                 sp.blk_lz4.as_mut_ptr(),
                 SIFT_SCOPE_SPILL_PAGE,
                 u64::from(sp.nblks),
                 err,
-            )
-        });
-    }
-    let dir_off = sp.disk_len - sp.disk_len.min(sp.prefix_cap);
-    let ft = Lz4Footer {
-        magic: SIFT_LZ4F_MAGIC,
-        nblks: sp.nblks,
-        raw_len: sp.raw_len,
-        dir_off,
-    };
-    // SAFETY: writes 24-byte LZ4 footer.
-    crate::try_status!(unsafe {
-        sift_host_buffile_write(
+            ));
+        }
+        let dir_off = sp.disk_len - sp.disk_len.min(sp.prefix_cap);
+        let ft = Lz4Footer {
+            magic: SIFT_LZ4F_MAGIC,
+            nblks: sp.nblks,
+            raw_len: sp.raw_len,
+            dir_off,
+        };
+        crate::try_status!(sift_host_buffile_write(
             sp.file,
             (&raw const ft).cast::<u8>(),
             size_of::<Lz4Footer>(),
             err,
-        )
-    });
-    let dir_bytes = lz4_dir_bytes(sp.nblks);
-    *total_out = ft.dir_off + dir_bytes + (size_of::<Lz4Footer>() as u64);
-    // SAFETY: frees spill buffers.
-    unsafe { sift_f2b_hook_spill_free(w_ptr, err) }
+        ));
+        let dir_bytes = lz4_dir_bytes(sp.nblks);
+        *total_out = ft.dir_off + dir_bytes + (size_of::<Lz4Footer>() as u64);
+        sift_f2b_hook_spill_free(w_ptr, err)
+    }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_spill_open_lz4(
@@ -306,24 +289,21 @@ pub(crate) unsafe fn sift_f2b_hook_spill_open_lz4(
     disk_len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let cur_cx = sift_host_current_mcxt();
-    crate::try_status!(unsafe { sift_f2b_hook_spill_init(r_ptr, f, cur_cx, err) });
-    let ft_sz = size_of::<Lz4Footer>() as u64;
-    if disk_len < ft_sz {
-        let msg = format!("lz4file: truncated file ({disk_len} bytes)");
-        let cmsg = CString::new(msg).unwrap_or_default();
-        // SAFETY: raises `SIFT_DAMAGE_OTHER_DATA` inside `SIFT_HOST_TRY`.
-        return unsafe {
-            sift_pg_damage_other_data(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cur_cx = sift_host_current_mcxt();
+        crate::try_status!(sift_f2b_hook_spill_init(r_ptr, f, cur_cx, err));
+        let ft_sz = size_of::<Lz4Footer>() as u64;
+        if disk_len < ft_sz {
+            let msg = format!("lz4file: truncated file ({disk_len} bytes)");
+            let cmsg = CString::new(msg).unwrap_or_default();
+            return sift_pg_damage_other_data(
                 cmsg.as_ptr(),
                 c"Retry the scope build and check temporary storage.".as_ptr(),
                 err,
-            )
-        };
-    }
-    // SAFETY: seeks to footer position.
-    crate::try_status!(unsafe {
-        sift_pg_spill_op(
+            );
+        }
+        crate::try_status!(sift_pg_spill_op(
             r_ptr,
             3,
             ptr::null_mut(),
@@ -333,36 +313,34 @@ pub(crate) unsafe fn sift_f2b_hook_spill_open_lz4(
             ptr::null_mut(),
             0,
             err,
-        )
-    });
-    let mut ft = Lz4Footer::default();
-    // SAFETY: reads LZ4 footer.
-    crate::try_status!(unsafe {
-        sift_host_buffile_read_exact(f, (&raw mut ft).cast::<u8>(), size_of::<Lz4Footer>(), err)
-    });
-    let dir_bytes = lz4_dir_bytes(ft.nblks);
-    // SAFETY: `r_ptr` is a valid `CSiftScopeSpill`.
-    let sp = unsafe { &mut *r_ptr.cast::<CSiftScopeSpill>() };
-    let expect_nblks =
-        ft.raw_len / u64::from(sp.blk) + u64::from(ft.raw_len % u64::from(sp.blk) != 0);
-    if ft.magic != SIFT_LZ4F_MAGIC
-        || ft.dir_off > disk_len - ft_sz
-        || (disk_len - ft_sz - ft.dir_off) != dir_bytes
-        || expect_nblks != u64::from(ft.nblks)
-    {
-        // SAFETY: raises `SIFT_DAMAGE_OTHER_DATA` inside `SIFT_HOST_TRY`.
-        return unsafe {
-            sift_pg_damage_other_data(
+        ));
+        let mut ft = Lz4Footer::default();
+        crate::try_status!(sift_host_buffile_read_exact(
+            f,
+            (&raw mut ft).cast::<u8>(),
+            size_of::<Lz4Footer>(),
+            err
+        ));
+        let dir_bytes = lz4_dir_bytes(ft.nblks);
+        let sp = &mut *r_ptr.cast::<CSiftScopeSpill>();
+        let expect_nblks =
+            ft.raw_len / u64::from(sp.blk) + u64::from(ft.raw_len % u64::from(sp.blk) != 0);
+        if ft.magic != SIFT_LZ4F_MAGIC
+            || ft.dir_off > disk_len - ft_sz
+            || (disk_len - ft_sz - ft.dir_off) != dir_bytes
+            || expect_nblks != u64::from(ft.nblks)
+        {
+            return sift_pg_damage_other_data(
                 c"lz4file: bad footer".as_ptr(),
                 c"Retry the scope build and check temporary storage.".as_ptr(),
                 err,
-            )
-        };
+            );
+        }
+        sp.nblks = ft.nblks;
+        sp.raw_len = ft.raw_len;
+        sp.disk_len = ft.dir_off;
+        SiftStatus::Ok
     }
-    sp.nblks = ft.nblks;
-    sp.raw_len = ft.raw_len;
-    sp.disk_len = ft.dir_off;
-    SiftStatus::Ok
 }
 
 /* ---- Debug1 logging helpers (replaces 6 C hooks via single sift_pg_debug1) ---- */
@@ -437,7 +415,7 @@ pub(crate) fn sift_f2b_hook_log_dirty_chunks(total: u32, dirty: u32, visits: u32
     ));
 }
 
-pub(crate) unsafe fn sift_f2b_hook_log_pub_live() {
+pub(crate) fn sift_f2b_hook_log_pub_live() {
     if cfg!(feature = "testing") {
         // SAFETY: reads current memory context allocation bytes.
         let live = unsafe { sift_pg_mcxt_allocated(sift_host_current_mcxt()) };

@@ -50,122 +50,109 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
     excl: *mut *mut SiftKeyExclC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let hsz_min = size_of::<SiftScopePartContribBlobHdrC>();
-    if (len as usize) < hsz_min {
-        return Ok(false);
-    }
-    // SAFETY: `bytes` spans `len` bytes.
-    let sl = unsafe { slice::from_raw_parts(bytes.cast::<u8>(), len as usize) };
-    let mut hdr = SiftScopePartContribBlobHdrC::default();
-    // SAFETY: copies POD header.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let hsz_min = size_of::<SiftScopePartContribBlobHdrC>();
+        if (len as usize) < hsz_min {
+            return Ok(false);
+        }
+        let sl = slice::from_raw_parts(bytes.cast::<u8>(), len as usize);
+        let mut hdr = SiftScopePartContribBlobHdrC::default();
+
         ptr::copy_nonoverlapping(sl.as_ptr(), ptr::from_mut(&mut hdr).cast::<u8>(), hsz_min);
-    }
-    let mut pos = pcontrib_hdr_size(&hdr) as usize;
-    if (len as usize) < pos
-        || (pos as u64)
-            + u64::from(hdr.all_len)
-            + u64::from(hdr.months_len)
-            + u64::from(hdr.days_len)
-            + u64::from(hdr.excl_len)
-            != u64::from(len)
-    {
-        return Ok(false);
-    }
-    if hdr.all_len > 0 {
-        let mut c = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        // SAFETY: decodes `all` cube.
-        let ok = unsafe {
-            scube_read_slice(
+
+        let mut pos = pcontrib_hdr_size(&hdr) as usize;
+        if (len as usize) < pos
+            || (pos as u64)
+                + u64::from(hdr.all_len)
+                + u64::from(hdr.months_len)
+                + u64::from(hdr.days_len)
+                + u64::from(hdr.excl_len)
+                != u64::from(len)
+        {
+            return Ok(false);
+        }
+        if hdr.all_len > 0 {
+            let mut c = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+            let ok = scube_read_slice(
                 &sl[pos..pos + hdr.all_len as usize],
                 true,
                 true,
                 c.as_mut_ptr(),
                 err,
-            )?
-        };
-        if !ok {
-            return Ok(false);
+            )?;
+            if !ok {
+                return Ok(false);
+            }
+            let mut c = c.assume_init();
+            let st = scube_merge_inner(all, &c, ptr::null(), err);
+            sift_scube_free(&mut c);
+            if !st.is_ok() {
+                return Err(st);
+            }
+            pos += hdr.all_len as usize;
         }
-        // SAFETY: `c` initialized.
-        let mut c = unsafe { c.assume_init() };
-        // SAFETY: merges `c` into `all`.
-        let st = unsafe { scube_merge_inner(all, &c, ptr::null(), err) };
-        // SAFETY: frees `c`.
-        unsafe { sift_scube_free(&mut c) };
-        if !st.is_ok() {
-            return Err(st);
-        }
-        pos += hdr.all_len as usize;
-    }
-    if hdr.months_len > 0 {
-        if (has_time && !months.is_null()) || hdr.all_len == 0 {
-            let mp = if has_time { months } else { ptr::null_mut() };
-            let ap = if hdr.all_len == 0 {
-                all
-            } else {
-                ptr::null_mut()
-            };
-            // SAFETY: folds months blob.
-            if !unsafe {
-                fold_months_blob(
+        if hdr.months_len > 0 {
+            if (has_time && !months.is_null()) || hdr.all_len == 0 {
+                let mp = if has_time { months } else { ptr::null_mut() };
+                let ap = if hdr.all_len == 0 {
+                    all
+                } else {
+                    ptr::null_mut()
+                };
+                if !fold_months_blob(
                     &sl[pos..pos + hdr.months_len as usize],
                     hdr.nmonths,
                     shape,
                     mp,
                     ap,
                     err,
-                )?
-            } {
-                return Ok(false);
+                )? {
+                    return Ok(false);
+                }
             }
+            pos += hdr.months_len as usize;
         }
-        pos += hdr.months_len as usize;
-    }
-    if hdr.days_len > 0 {
-        if has_time && !days.is_null() {
-            let mut dok = false;
-            // SAFETY: decodes L1 days blob.
-            crate::check_status(unsafe {
-                sift_rs_f2a_l1_days_read(bytes.add(pos), hdr.days_len, days, &mut dok, err)
-            })?;
-            if !dok {
-                return Ok(false);
+        if hdr.days_len > 0 {
+            if has_time && !days.is_null() {
+                let mut dok = false;
+                crate::check_status(sift_rs_f2a_l1_days_read(
+                    bytes.add(pos),
+                    hdr.days_len,
+                    days,
+                    &mut dok,
+                    err,
+                ))?;
+                if !dok {
+                    return Ok(false);
+                }
             }
+            pos += hdr.days_len as usize;
         }
-        pos += hdr.days_len as usize;
-    }
-    if hdr.excl_len > 0 && dual_excl && !excl.is_null() {
-        // SAFETY: ensures `*excl` is allocated.
-        crate::check_status(unsafe { pcontrib_ensure_excl(excl, shape, err) })?;
-        // SAFETY: `*excl` is non-null.
-        let ex = unsafe { &mut **excl };
-        let mut ea = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        // SAFETY: folds excluded blob.
-        let eok = unsafe {
-            l1_excl_fold_inner(
+        if hdr.excl_len > 0 && dual_excl && !excl.is_null() {
+            crate::check_status(pcontrib_ensure_excl(excl, shape, err))?;
+            let ex = &mut **excl;
+            let mut ea = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+            let eok = l1_excl_fold_inner(
                 bytes.add(pos),
                 hdr.excl_len,
                 ea.as_mut_ptr(),
                 &mut ex.months,
                 &mut ex.days,
                 err,
-            )?
-        };
-        if !eok {
-            return Ok(false);
+            )?;
+            if !eok {
+                return Ok(false);
+            }
+            let mut ea = ea.assume_init();
+            let st = scube_merge_inner(&mut ex.all, &ea, ptr::null(), err);
+            sift_scube_free(&mut ea);
+            if !st.is_ok() {
+                return Err(st);
+            }
         }
-        // SAFETY: `ea` initialized.
-        let mut ea = unsafe { ea.assume_init() };
-        // SAFETY: merges excluded all-time cube.
-        let st = unsafe { scube_merge_inner(&mut ex.all, &ea, ptr::null(), err) };
-        // SAFETY: frees `ea`.
-        unsafe { sift_scube_free(&mut ea) };
-        if !st.is_ok() {
-            return Err(st);
-        }
+        Ok(true)
     }
-    Ok(true)
 }
 
 /// FFI entrypoint for `sift_pcontrib_fold_blob`.
@@ -249,32 +236,32 @@ pub(crate) unsafe fn pcontrib_key_range_inner(
     hi_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let e_sz = size_of::<SiftScopePartContribEntryC>() as u64;
-    let mut lo = match crate::f2::cube::lower_bound_u32(hdr.nentries, |mid| {
-        // SAFETY: reads `SiftScopePartContribEntryC` from section.
-        let e: SiftScopePartContribEntryC =
-            unsafe { crate::f2::cube::read_pod(sec, hdr.dir_off + u64::from(mid) * e_sz, err)? };
-        Ok(e.key_ord < key_ord)
-    }) {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    *lo_out = lo;
-    while lo < hdr.nentries {
-        // SAFETY: reads `SiftScopePartContribEntryC` from section.
-        let e: SiftScopePartContribEntryC = match unsafe {
-            crate::f2::cube::read_pod(sec, hdr.dir_off + u64::from(lo) * e_sz, err)
-        } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let e_sz = size_of::<SiftScopePartContribEntryC>() as u64;
+        let mut lo = match crate::f2::cube::lower_bound_u32(hdr.nentries, |mid| {
+            let e: SiftScopePartContribEntryC =
+                crate::f2::cube::read_pod(sec, hdr.dir_off + u64::from(mid) * e_sz, err)?;
+            Ok(e.key_ord < key_ord)
+        }) {
             Ok(v) => v,
             Err(st) => return st,
         };
-        if e.key_ord != key_ord {
-            break;
+        *lo_out = lo;
+        while lo < hdr.nentries {
+            let e: SiftScopePartContribEntryC =
+                match crate::f2::cube::read_pod(sec, hdr.dir_off + u64::from(lo) * e_sz, err) {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
+            if e.key_ord != key_ord {
+                break;
+            }
+            lo += 1;
         }
-        lo += 1;
+        *hi_out = lo;
+        SiftStatus::Ok
     }
-    *hi_out = lo;
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_pcontrib_key_range`.
@@ -307,33 +294,29 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
     kept_excl: *mut *mut SiftKeyExclC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: initializes outputs.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *kept_all = ptr::null_mut();
         *kept_months = ptr::null_mut();
         *kept_days = ptr::null_mut();
         *kept_excl = ptr::null_mut();
-    }
-    // SAFETY: queries metadata flags.
-    let MetaPcontribInfo {
-        is_part_aligned,
-        has_time,
-        dual,
-        ..
-    } = unsafe { meta_pcontrib_info(old) };
-    if !is_part_aligned || r.is_null() {
-        return Ok(false);
-    }
-    // SAFETY: records phase visit.
-    unsafe { crate::f2::cube::abi::sift_f2a_phase_visit_pcontrib(14) };
-    let mut blob_sec = ptr::null();
-    let mut dir_off = 0u64;
-    let mut is_v3 = false;
-    let mut lo = 0u32;
-    let mut hi = 0u32;
-    // SAFETY: looks up contribution span for `old_ord`.
-    crate::check_status(unsafe {
-        v3_contrib_span_inner(
+
+        let MetaPcontribInfo {
+            is_part_aligned,
+            has_time,
+            dual,
+            ..
+        } = meta_pcontrib_info(old);
+        if !is_part_aligned || r.is_null() {
+            return Ok(false);
+        }
+        crate::f2::cube::abi::sift_f2a_phase_visit_pcontrib(14);
+        let mut blob_sec = ptr::null();
+        let mut dir_off = 0u64;
+        let mut is_v3 = false;
+        let mut lo = 0u32;
+        let mut hi = 0u32;
+        crate::check_status(v3_contrib_span_inner(
             old,
             old_ord,
             &mut blob_sec,
@@ -342,19 +325,15 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
             &mut lo,
             &mut hi,
             err,
-        )
-    })?;
-    if lo == hi {
-        // SAFETY: `r` is non-null.
-        let rflags = unsafe { (*r).flags };
-        if (rflags & SIFT_L2_PART_LOCAL) != 0 && shape_needs_pcontrib(&shape) {
-            return Ok(false);
-        }
-        if !shape_needs_pcontrib(&shape) {
-            let mut fok = false;
-            // SAFETY: folds cold L1 nodes via `SIFT_HOST_TRY`.
-            crate::check_status(unsafe {
-                sift_f2a_pcontrib_fold_cold_l1(
+        ))?;
+        if lo == hi {
+            let rflags = (*r).flags;
+            if (rflags & SIFT_L2_PART_LOCAL) != 0 && shape_needs_pcontrib(&shape) {
+                return Ok(false);
+            }
+            if !shape_needs_pcontrib(&shape) {
+                let mut fok = false;
+                crate::check_status(sift_f2a_pcontrib_fold_cold_l1(
                     old,
                     r,
                     dirty_parts,
@@ -369,63 +348,48 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
                     kept_excl,
                     &mut fok,
                     err,
-                )
-            })?;
-            if !fok {
-                return Ok(false);
-            }
-        } else {
-            let mut pid = 0u64;
-            // SAFETY: reads single part id.
-            crate::check_status(unsafe {
-                sift_rs_f2a_pcontrib_single_part_id(old, r, &mut pid, err)
-            })?;
-            if pid == 0 || u64_in_sorted(dirty_parts, ndirty_parts, pid) {
-                return Ok(true);
-            }
-            // Encode L2 using a temporary PG StringInfo via our own `sift_rs_f2a_pcontrib_encode_l2`
-            // Wait: simpler! Call `sift_f2a_pcontrib_encode_l2_buf` or use `palloc`-backed `StringInfoData`!
-            // SAFETY: allocates temporary StringInfo backing buffer.
-            let mut buf_data = unsafe { palloc(1024, false) }.cast::<c_char>();
-            let mut si = crate::f2::cube::abi::StringInfoDataC {
-                data: buf_data,
-                len: 0,
-                maxlen: 1024,
-                cursor: 0,
-            };
-            // SAFETY: NUL-terminates empty StringInfo.
-            unsafe { *buf_data = 0 };
-            let mut ok = false;
-            // SAFETY: encodes L2 into `si`.
-            let st = unsafe {
-                sift_rs_f2a_pcontrib_encode_l2(
+                ))?;
+                if !fok {
+                    return Ok(false);
+                }
+            } else {
+                let mut pid = 0u64;
+                crate::check_status(sift_rs_f2a_pcontrib_single_part_id(old, r, &mut pid, err))?;
+                if pid == 0 || u64_in_sorted(dirty_parts, ndirty_parts, pid) {
+                    return Ok(true);
+                }
+                // Encode L2 using a temporary PG StringInfo via our own `sift_rs_f2a_pcontrib_encode_l2`
+                // Wait: simpler! Call `sift_f2a_pcontrib_encode_l2_buf` or use `palloc`-backed `StringInfoData`!
+                let mut buf_data = palloc(1024, false).cast::<c_char>();
+                let mut si = crate::f2::cube::abi::StringInfoDataC {
+                    data: buf_data,
+                    len: 0,
+                    maxlen: 1024,
+                    cursor: 0,
+                };
+                *buf_data = 0;
+                let mut ok = false;
+                let st = sift_rs_f2a_pcontrib_encode_l2(
                     old,
                     r,
                     old_ord,
                     ptr::from_mut(&mut si).cast::<c_void>(),
                     &mut ok,
                     err,
-                )
-            };
-            buf_data = si.data;
-            if !st.is_ok() {
-                // SAFETY: frees temporary buffer.
-                unsafe { pfree(buf_data) };
-                return Err(st);
-            }
-            if ok {
-                // SAFETY: initializes kept containers.
-                let st = unsafe {
-                    pcontrib_init_kept(shape, has_time, kept_all, kept_months, kept_days, err)
-                };
+                );
+                buf_data = si.data;
                 if !st.is_ok() {
-                    // SAFETY: frees temporary buffer.
-                    unsafe { pfree(buf_data) };
+                    pfree(buf_data);
                     return Err(st);
                 }
-                // SAFETY: folds encoded L2 blob.
-                let fres = unsafe {
-                    pcontrib_fold_blob_inner(
+                if ok {
+                    let st =
+                        pcontrib_init_kept(shape, has_time, kept_all, kept_months, kept_days, err);
+                    if !st.is_ok() {
+                        pfree(buf_data);
+                        return Err(st);
+                    }
+                    let fres = pcontrib_fold_blob_inner(
                         buf_data,
                         si.len as u32,
                         shape,
@@ -436,19 +400,14 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
                         *kept_days,
                         kept_excl,
                         err,
-                    )
-                };
-                // SAFETY: frees temporary buffer.
-                unsafe { pfree(buf_data) };
-                ok = fres?;
-            } else {
-                // SAFETY: frees temporary buffer.
-                unsafe { pfree(buf_data) };
-            }
-            if ok && has_time {
-                // SAFETY: folds cold L1 days.
-                ok = unsafe {
-                    fold_cold_l1_days(
+                    );
+                    pfree(buf_data);
+                    ok = fres?;
+                } else {
+                    pfree(buf_data);
+                }
+                if ok && has_time {
+                    ok = fold_cold_l1_days(
                         old,
                         r,
                         dirty_parts,
@@ -460,25 +419,21 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
                         kept_days,
                         kept_excl,
                         err,
-                    )?
-                };
+                    )?;
+                }
+                if !ok {
+                    return Ok(false);
+                }
             }
-            if !ok {
-                return Ok(false);
-            }
-        }
-    } else {
-        let mut any_blob_days = false;
-        // SAFETY: `blob_sec` is valid.
-        let bsec_len = unsafe { sift_f2a_section_len(blob_sec) };
-        let bh_sz = size_of::<SiftScopePartContribBlobHdrC>();
-        for i in lo..hi {
-            let mut part_id = 0u64;
-            let mut cube_off = 0u64;
-            let mut cube_len = 0u32;
-            // SAFETY: reads contribution entry `i`.
-            crate::check_status(unsafe {
-                v3_contrib_entry_at_inner(
+        } else {
+            let mut any_blob_days = false;
+            let bsec_len = sift_f2a_section_len(blob_sec);
+            let bh_sz = size_of::<SiftScopePartContribBlobHdrC>();
+            for i in lo..hi {
+                let mut part_id = 0u64;
+                let mut cube_off = 0u64;
+                let mut cube_len = 0u32;
+                crate::check_status(v3_contrib_entry_at_inner(
                     old,
                     is_v3,
                     dir_off,
@@ -487,39 +442,37 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
                     &mut cube_off,
                     &mut cube_len,
                     err,
-                )
-            })?;
-            if u64_in_sorted(dirty_parts, ndirty_parts, part_id) {
-                continue;
-            }
-            // SAFETY: initializes kept containers.
-            crate::check_status(unsafe {
-                pcontrib_init_kept(shape, has_time, kept_all, kept_months, kept_days, err)
-            })?;
-            if cube_off > bsec_len || u64::from(cube_len) > bsec_len - cube_off {
-                return Ok(false);
-            }
-            // SAFETY: views section bytes.
-            let (owned, bytes) = unsafe {
-                crate::f2::cube::bytes_view(blob_sec, cube_off, u64::from(cube_len), err)?
-            };
-            if (cube_len as usize) >= bh_sz {
-                let mut bhdr = SiftScopePartContribBlobHdrC::default();
-                // SAFETY: copies header.
-                unsafe {
+                ))?;
+                if u64_in_sorted(dirty_parts, ndirty_parts, part_id) {
+                    continue;
+                }
+                crate::check_status(pcontrib_init_kept(
+                    shape,
+                    has_time,
+                    kept_all,
+                    kept_months,
+                    kept_days,
+                    err,
+                ))?;
+                if cube_off > bsec_len || u64::from(cube_len) > bsec_len - cube_off {
+                    return Ok(false);
+                }
+                let (owned, bytes) =
+                    crate::f2::cube::bytes_view(blob_sec, cube_off, u64::from(cube_len), err)?;
+                if (cube_len as usize) >= bh_sz {
+                    let mut bhdr = SiftScopePartContribBlobHdrC::default();
+
                     ptr::copy_nonoverlapping(
                         bytes.cast::<u8>(),
                         ptr::from_mut(&mut bhdr).cast::<u8>(),
                         bh_sz,
                     );
+
+                    if bhdr.days_len > 0 {
+                        any_blob_days = true;
+                    }
                 }
-                if bhdr.days_len > 0 {
-                    any_blob_days = true;
-                }
-            }
-            // SAFETY: folds contribution blob.
-            let fres = unsafe {
-                pcontrib_fold_blob_inner(
+                let fres = pcontrib_fold_blob_inner(
                     bytes,
                     cube_len,
                     shape,
@@ -530,21 +483,16 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
                     *kept_days,
                     kept_excl,
                     err,
-                )
-            };
-            if !owned.is_null() {
-                // SAFETY: frees view buffer.
-                unsafe { pfree(owned) };
+                );
+                if !owned.is_null() {
+                    pfree(owned);
+                }
+                if !fres? {
+                    return Ok(false);
+                }
             }
-            if !fres? {
-                return Ok(false);
-            }
-        }
-        // SAFETY: `kept_all` is valid.
-        if has_time && !any_blob_days && !unsafe { (*kept_all).is_null() } {
-            // SAFETY: folds cold L1 days.
-            if !unsafe {
-                fold_cold_l1_days(
+            if has_time && !any_blob_days && !(*kept_all).is_null() {
+                if !fold_cold_l1_days(
                     old,
                     r,
                     dirty_parts,
@@ -556,14 +504,12 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
                     kept_days,
                     kept_excl,
                     err,
-                )?
-            } {
-                return Ok(false);
+                )? {
+                    return Ok(false);
+                }
             }
         }
-    }
-    // SAFETY: sorts populated kept tables.
-    unsafe {
+
         if !(*kept_months).is_null() {
             sift_smonth_sort(*kept_months);
         }
@@ -574,8 +520,9 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
             sift_smonth_sort(&(**kept_excl).months);
             sift_sday_sort(&(**kept_excl).days);
         }
+
+        Ok(true)
     }
-    Ok(true)
 }
 
 /// FFI entrypoint for `sift_pcontrib_load_cold`.

@@ -11,7 +11,6 @@ use core::ptr;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::{
     SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopePoolC, SiftScopeSectionC, StringInfoDataC,
 };
@@ -264,9 +263,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_free(plan: *mut CScopeHandoffPlan) {
             p.remap.cast(),
         ];
         for ptr in ptrs {
-            if !ptr.is_null() {
-                sift_host_free(ptr);
-            }
+            sift_pg_base::guard::free_opt(ptr);
         }
         ptr::write_bytes(plan, 0, 1);
     }
@@ -281,20 +278,22 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
     allow_extra_added: bool,
     plan_ptr: *mut CScopeHandoffPlan,
 ) -> bool {
-    let plan = unsafe { &mut *plan_ptr };
-    let saved_pb = plan.pool_budget;
-    unsafe { ptr::write_bytes(plan_ptr, 0, 1) };
-    plan.pool_budget = saved_pb;
-    let mut log: CSiftLineageLog = unsafe { core::mem::zeroed() };
-    if unsafe { (*diff).nretired } == 0 || !unsafe { sift_f2s_lineage_read(rel, &mut log) } {
-        return false;
-    }
-    let old = unsafe { &*old_ptr };
-    plan.is_v3 = (old.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0 && old.part_dir.len > 0;
-    Phase::CompactPlanHandoffMap.visit();
-    let mut absorbed = [0u64; 8];
-    let mut out: CLineageHandoffOut = unsafe { core::mem::zeroed() };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let plan = &mut *plan_ptr;
+        let saved_pb = plan.pool_budget;
+        ptr::write_bytes(plan_ptr, 0, 1);
+        plan.pool_budget = saved_pb;
+        let mut log: CSiftLineageLog = core::mem::zeroed();
+        if (*diff).nretired == 0 || !sift_f2s_lineage_read(rel, &mut log) {
+            return false;
+        }
+        let old = &*old_ptr;
+        plan.is_v3 = (old.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0 && old.part_dir.len > 0;
+        Phase::CompactPlanHandoffMap.visit();
+        let mut absorbed = [0u64; 8];
+        let mut out: CLineageHandoffOut = core::mem::zeroed();
+
         (if plan.is_v3 {
             Phase::PlanHandoffV3
         } else {
@@ -309,9 +308,8 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
             )
         });
         Phase::HandoffProduced.visit();
-    }
-    let ok = if plan.is_v3 {
-        unsafe {
+
+        let ok = if plan.is_v3 {
             crate::pg_result(ptr::null_mut(), || {
                 sift_rs_f2b_lineage_plan_v3_exec(
                     old_ptr,
@@ -339,9 +337,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
             #[cfg(feature = "testing")]
             sift_pg_debug1(c"scope handoff v3 complete".as_ptr());
             out.ok
-        }
-    } else {
-        unsafe {
+        } else {
             crate::pg_result(ptr::null_mut(), || {
                 sift_rs_f2b_lineage_plan_map_exec(
                     (&raw const old.partmap).cast(),
@@ -362,10 +358,10 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
                 handoff_plan_fill(plan, &out);
             }
             out.ok
-        }
-    };
-    unsafe { sift_f2s_lineage_free(&mut log) };
-    ok
+        };
+        sift_f2s_lineage_free(&mut log);
+        ok
+    }
 }
 
 /// Replaces `sift_f2s_lineage_apply_meta` (`src/col/f2/scope/lineage_handoff.c`).
@@ -374,17 +370,17 @@ pub(crate) unsafe fn sift_f2s_lineage_apply_meta(
     plan_ptr: *mut CScopeHandoffPlan,
     out_ptr: *mut SiftScopeMetaC,
 ) -> bool {
-    let (plan, old) = unsafe { (&mut *plan_ptr, &*old_ptr) };
-    if !plan.is_v3 && plan.any_remapped {
-        let mut sw = unsafe {
-            handoff_pool_open(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (plan, old) = (&mut *plan_ptr, &*old_ptr);
+        if !plan.is_v3 && plan.any_remapped {
+            let mut sw = handoff_pool_open(
                 &raw mut plan.remap_pool,
                 &mut plan.has_remap_pool,
                 sift_f2s_obj_limit(),
                 plan.pool_budget,
-            )
-        };
-        unsafe {
+            );
+
             sift_f2s_handoff_build_object(
                 old_ptr.cast(),
                 plan_ptr.cast(),
@@ -397,61 +393,57 @@ pub(crate) unsafe fn sift_f2s_lineage_apply_meta(
             if !sift_scope_meta_open_range(out_ptr, &remapped_sec, 0) {
                 return false;
             }
+
+            plan.has_remapped_meta = true;
+            return true;
         }
-        plan.has_remapped_meta = true;
-        return true;
-    }
-    unsafe { ptr::copy_nonoverlapping(old_ptr, out_ptr, 1) };
-    let out = unsafe { &mut *out_ptr };
-    out.hdr.nparts = plan.new_nparts;
-    out.hdr.total_granules = plan.new_total_g;
-    out.hdr.max_part_gen = plan.new_max_gen;
-    if plan.is_v3 {
-        out.part_dir = SiftScopeSectionC {
-            p: plan.v3_part_dir.data,
-            off: 0,
-            len: plan.v3_part_dir.len as u64,
-            read: ptr::null(),
-            arg: ptr::null_mut(),
-        };
-        unsafe {
+        ptr::copy_nonoverlapping(old_ptr, out_ptr, 1);
+        let out = &mut *out_ptr;
+        out.hdr.nparts = plan.new_nparts;
+        out.hdr.total_granules = plan.new_total_g;
+        out.hdr.max_part_gen = plan.new_max_gen;
+        if plan.is_v3 {
+            out.part_dir = SiftScopeSectionC {
+                p: plan.v3_part_dir.data,
+                off: 0,
+                len: plan.v3_part_dir.len as u64,
+                read: ptr::null(),
+                arg: ptr::null_mut(),
+            };
+
             ptr::copy_nonoverlapping(
                 plan.v3_part_dir.data.cast::<u8>(),
                 (&raw mut out.root_v3).cast::<u8>(),
                 size_of::<crate::f2::cube::abi::ScopeRootV3C>(),
             );
-        }
-    } else {
-        out.partmap = SiftScopeSectionC {
-            p: plan.new_parts.cast(),
-            off: 0,
-            len: u64::from(plan.new_nparts) * (size_of::<CSiftScopePartMapEntry>() as u64),
-            read: ptr::null(),
-            arg: ptr::null_mut(),
-        };
-        if !plan.owners.is_null() {
-            out.part_owner = SiftScopeSectionC {
-                p: plan.owners.cast(),
+        } else {
+            out.partmap = SiftScopeSectionC {
+                p: plan.new_parts.cast(),
                 off: 0,
-                len: u64::from(plan.new_nparts) * 8,
+                len: u64::from(plan.new_nparts) * (size_of::<CSiftScopePartMapEntry>() as u64),
                 read: ptr::null(),
                 arg: ptr::null_mut(),
             };
+            if !plan.owners.is_null() {
+                out.part_owner = SiftScopeSectionC {
+                    p: plan.owners.cast(),
+                    off: 0,
+                    len: u64::from(plan.new_nparts) * 8,
+                    read: ptr::null(),
+                    arg: ptr::null_mut(),
+                };
+            }
         }
-    }
-    if old.member_postings.len > 0 {
-        out.member_postings = unsafe {
-            rewrite_handoff_section(
+        if old.member_postings.len > 0 {
+            out.member_postings = rewrite_handoff_section(
                 &raw mut plan.mpost_pool,
                 &mut plan.has_mpost_pool,
                 plan.pool_budget,
                 |sw| sift_f2s_handoff_rewrite_mpost(sw, old_ptr.cast(), plan_ptr.cast()),
-            )
-        };
-    }
-    if old.ent_route.len > 0 {
-        out.ent_route = unsafe {
-            rewrite_handoff_section(
+            );
+        }
+        if old.ent_route.len > 0 {
+            out.ent_route = rewrite_handoff_section(
                 &raw mut plan.ent_route_pool,
                 &mut plan.has_ent_route_pool,
                 plan.pool_budget,
@@ -462,10 +454,10 @@ pub(crate) unsafe fn sift_f2s_lineage_apply_meta(
                         plan_ptr.cast(),
                     )
                 },
-            )
-        };
+            );
+        }
+        true
     }
-    true
 }
 
 unsafe fn rewrite_handoff_section(

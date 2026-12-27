@@ -45,7 +45,7 @@ fn rust_cube_to_c(r: &PreaggCubeDesc) -> SiftPreaggCubeDesc {
     }
 }
 
-unsafe fn alloc_c_str(s: &str) -> *const c_char {
+fn alloc_c_str(s: &str) -> *const c_char {
     // SAFETY: active PG MemoryContext.
     unsafe {
         let p = host_alloc_bytes(s.len() + 1, false);
@@ -68,12 +68,11 @@ pub unsafe fn sift_rs_preagg_parse_grouping_sets(
     out_nsets: *mut c_int,
     why_out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `value` is a valid C string.
-    let s = unsafe { CStr::from_ptr(value) }.to_str().unwrap_or("");
-    match parse_grouping_sets(s) {
-        Ok(sets) => {
-            // SAFETY: active PG MemoryContext; output buffers are sized for MAX_CUBES/MAX_DIMS.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = CStr::from_ptr(value).to_str().unwrap_or("");
+        match parse_grouping_sets(s) {
+            Ok(sets) => {
                 if !out_dims.is_null() && !out_ndims.is_null() {
                     let nd_sl = opt_slice_mut(out_ndims, SIFT_PREAGG_MAX_CUBES);
                     let d_sl =
@@ -90,18 +89,13 @@ pub unsafe fn sift_rs_preagg_parse_grouping_sets(
                 }
                 *why_out = ptr::null();
             }
-        }
-        Err(why) => {
-            // SAFETY: active PG MemoryContext; `why_out` is writable.
-            unsafe {
-                if !out_nsets.is_null() {
-                    *out_nsets = 0;
-                }
+            Err(why) => {
+                sift_pg_base::guard::write_opt(out_nsets, 0);
                 *why_out = alloc_c_str(&why);
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Generates per-fact rollup cubes (`per_fact_rollups` in `spec.c`).
@@ -149,51 +143,47 @@ pub unsafe fn sift_rs_preagg_build_grouping_set_cubes(
     out_cubes: *mut SiftPreaggCubeDesc,
     why_out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: inputs cover `nsets` and `ndist` entries.
-    let (tmpl_r, sets_v, dist_v) = unsafe {
-        let ns = nsets.max(0) as usize;
-        let nd_arr = opt_slice(set_ndims, ns);
-        let idx_arr = opt_slice(set_base_idx, ns * SIFT_PREAGG_MAX_DIMS);
-        let mut sv = Vec::with_capacity(ns);
-        for k in 0..ns {
-            let len = nd_arr[k].max(0) as usize;
-            let mut v = Vec::with_capacity(len);
-            for j in 0..len {
-                v.push(idx_arr[k * SIFT_PREAGG_MAX_DIMS + j] as usize);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (tmpl_r, sets_v, dist_v) = {
+            let ns = nsets.max(0) as usize;
+            let nd_arr = opt_slice(set_ndims, ns);
+            let idx_arr = opt_slice(set_base_idx, ns * SIFT_PREAGG_MAX_DIMS);
+            let mut sv = Vec::with_capacity(ns);
+            for k in 0..ns {
+                let len = nd_arr[k].max(0) as usize;
+                let mut v = Vec::with_capacity(len);
+                for j in 0..len {
+                    v.push(idx_arr[k * SIFT_PREAGG_MAX_DIMS + j] as usize);
+                }
+                sv.push(v);
             }
-            sv.push(v);
-        }
-        let nd = ndist.max(0) as usize;
-        let dv: Vec<(u16, u8)> = if nd > 0 {
-            opt_slice(dist_leaves, nd)
-                .iter()
-                .copied()
-                .zip(opt_slice(dist_kinds, nd).iter().copied())
-                .collect()
-        } else {
-            Vec::new()
+            let nd = ndist.max(0) as usize;
+            let dv: Vec<(u16, u8)> = if nd > 0 {
+                opt_slice(dist_leaves, nd)
+                    .iter()
+                    .copied()
+                    .zip(opt_slice(dist_kinds, nd).iter().copied())
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            (c_cube_to_rust(&*tmpl), sv, dv)
         };
-        (c_cube_to_rust(&*tmpl), sv, dv)
-    };
-    match build_grouping_set_cubes(&tmpl_r, nbase_dims.max(0) as usize, &sets_v, &dist_v) {
-        Ok(cubes) => {
-            // SAFETY: `out_cubes` covers `cubes.len()`; `why_out` is writable.
-            unsafe {
+        match build_grouping_set_cubes(&tmpl_r, nbase_dims.max(0) as usize, &sets_v, &dist_v) {
+            Ok(cubes) => {
                 let dst = opt_slice_mut(out_cubes, cubes.len());
                 for (d, c) in dst.iter_mut().zip(cubes.iter()) {
                     *d = rust_cube_to_c(c);
                 }
                 *why_out = ptr::null();
             }
-        }
-        Err(why) => {
-            // SAFETY: active PG MemoryContext; `why_out` is writable.
-            unsafe {
+            Err(why) => {
                 *why_out = alloc_c_str(why);
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Evaluates `synopsis_may_carry_forward` (`cost_synopsis.c`).
@@ -294,30 +284,29 @@ pub type SiftCorrInternFn = unsafe extern "C" fn(
     *mut SiftErrBuf,
 ) -> SiftStatus;
 
-unsafe fn borrow_one_dict<'a>(d: &SiftDictEnc) -> Vec<&'a [u8]> {
-    let n = d.n as usize;
-    if n == 0 || d.p.is_null() || d.len.is_null() {
-        return Vec::new();
-    }
-    // SAFETY: `d.p` and `d.len` cover `n` entries.
-    let (ps, ls) = unsafe {
-        (
+fn borrow_one_dict<'a>(d: &SiftDictEnc) -> Vec<&'a [u8]> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = d.n as usize;
+        if n == 0 || d.p.is_null() || d.len.is_null() {
+            return Vec::new();
+        }
+        let (ps, ls) = (
             opt_slice(d.p.cast_const(), n),
             opt_slice(d.len.cast_const(), n),
-        )
-    };
-    let mut out = Vec::with_capacity(n);
-    for i in 0..n {
-        let l = ls[i] as usize;
-        let b = if l == 0 || ps[i].is_null() {
-            &[][..]
-        } else {
-            // SAFETY: `ps[i]` covers `l` readable bytes.
-            unsafe { opt_slice(ps[i].cast::<u8>(), l) }
-        };
-        out.push(b);
+        );
+        let mut out = Vec::with_capacity(n);
+        for i in 0..n {
+            let l = ls[i] as usize;
+            let b = if l == 0 || ps[i].is_null() {
+                &[][..]
+            } else {
+                opt_slice(ps[i].cast::<u8>(), l)
+            };
+            out.push(b);
+        }
+        out
     }
-    out
 }
 
 /// Scans `corrs` for strings missing from `dicts[leaf]` (when `is_dict_leaf[leaf]`) and calls
@@ -338,54 +327,53 @@ pub(crate) unsafe fn sift_rs_preagg_scan_corr_missing_dicts(
     cb_ctx: *mut core::ffi::c_void,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let nc = ncols.max(0) as usize;
-    // SAFETY: input arrays cover `ncorrs`, `payload_bytes`, and `nc`.
-    let (corr_spans, pay_sl, dict_vecs) = unsafe {
-        let cs: Vec<(u32, u32)> = opt_slice(corrs, ncorrs as usize)
-            .iter()
-            .map(|c| (c.payload_off, c.payload_len))
-            .collect();
-        let ps = if payload.is_null() || payload_bytes == 0 {
-            &[][..]
-        } else {
-            opt_slice(payload, payload_bytes as usize)
-        };
-        let dptrs = opt_slice(dicts, nc);
-        let dl = opt_slice(is_dict_leaf, nc);
-        let mut dv = Vec::with_capacity(nc);
-        for i in 0..nc {
-            if dl[i] && !dptrs[i].is_null() {
-                dv.push(Some(borrow_one_dict(&*dptrs[i])));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nc = ncols.max(0) as usize;
+        let (corr_spans, pay_sl, dict_vecs) = {
+            let cs: Vec<(u32, u32)> = opt_slice(corrs, ncorrs as usize)
+                .iter()
+                .map(|c| (c.payload_off, c.payload_len))
+                .collect();
+            let ps = if payload.is_null() || payload_bytes == 0 {
+                &[][..]
             } else {
-                dv.push(None);
+                opt_slice(payload, payload_bytes as usize)
+            };
+            let dptrs = opt_slice(dicts, nc);
+            let dl = opt_slice(is_dict_leaf, nc);
+            let mut dv = Vec::with_capacity(nc);
+            for i in 0..nc {
+                if dl[i] && !dptrs[i].is_null() {
+                    dv.push(Some(borrow_one_dict(&*dptrs[i])));
+                } else {
+                    dv.push(None);
+                }
             }
-        }
-        (cs, ps, dv)
-    };
-    let dict_refs: Vec<Option<&[&[u8]]>> = dict_vecs.iter().map(|o| o.as_deref()).collect();
-    let missing = find_missing_corr_dict_strings(&corr_spans, pay_sl, &dict_refs);
-    let mut all_ok = true;
-    for (leaf, s) in missing {
-        let mut ok = false;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `intern_cb` wraps PG image interning in `SIFT_HOST_TRY`.
-        let rc = unsafe {
-            intern_cb(
+            (cs, ps, dv)
+        };
+        let dict_refs: Vec<Option<&[&[u8]]>> = dict_vecs.iter().map(|o| o.as_deref()).collect();
+        let missing = find_missing_corr_dict_strings(&corr_spans, pay_sl, &dict_refs);
+        let mut all_ok = true;
+        for (leaf, s) in missing {
+            let mut ok = false;
+            let mut eb = SiftErrBuf::zeroed();
+            let rc = intern_cb(
                 cb_ctx,
                 leaf as c_int,
                 s.as_ptr().cast::<c_char>(),
                 s.len() as u32,
                 &mut ok,
                 &mut eb,
-            )
-        };
-        if rc != SiftStatus::Ok || !ok {
-            all_ok = false;
-            break;
+            );
+            if rc != SiftStatus::Ok || !ok {
+                all_ok = false;
+                break;
+            }
         }
+        *out_ok = all_ok;
+        Ok(())
     }
-    *out_ok = all_ok;
-    Ok(())
 }
 
 /// Builds `old_d -> new_d` dictionary code remap (`extend_dicts_with_corrs` tail in `merge_index.c`).

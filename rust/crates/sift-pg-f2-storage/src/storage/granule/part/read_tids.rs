@@ -58,30 +58,29 @@ fn tid_view(
     rec: *mut c_char,
     end: u32,
 ) -> Result<CGranuleView, SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if !unsafe { sift_part_granule_head_ok(part, rec, gd) } {
-        return Err(corrupt_err(format!(
-            "The row count of granule {g} is invalid."
-        )));
-    }
-    let hdrlen = part_granule_hdrlen(part);
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let tid_ref = unsafe { *rec.add(16).cast::<CChunkRef>() };
-    if tid_ref.off < hdrlen || (tid_ref.off as u64) + (tid_ref.len as u64) != end as u64 {
-        return Err(corrupt_err(format!(
-            "The _tid offset of granule {g} does not match its header."
-        )));
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let mut v = unsafe { core::mem::zeroed::<CGranuleView>() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let vp = (&raw mut v).cast::<u8>();
-        *vp.cast::<*const c_char>() = rec;
-        *vp.add(8).cast::<u32>() = end;
-        *vp.add(16).cast::<*const c_void>() = rec.cast();
+        if !sift_part_granule_head_ok(part, rec, gd) {
+            return Err(corrupt_err(format!(
+                "The row count of granule {g} is invalid."
+            )));
+        }
+        let hdrlen = part_granule_hdrlen(part);
+        let tid_ref = *rec.add(16).cast::<CChunkRef>();
+        if tid_ref.off < hdrlen || (tid_ref.off as u64) + (tid_ref.len as u64) != end as u64 {
+            return Err(corrupt_err(format!(
+                "The _tid offset of granule {g} does not match its header."
+            )));
+        }
+        let mut v = core::mem::zeroed::<CGranuleView>();
+        {
+            let vp = (&raw mut v).cast::<u8>();
+            *vp.cast::<*const c_char>() = rec;
+            *vp.add(8).cast::<u32>() = end;
+            *vp.add(16).cast::<*const c_void>() = rec.cast();
+        }
+        Ok(v)
     }
-    Ok(v)
 }
 
 /// # Safety
@@ -94,34 +93,31 @@ pub unsafe fn sift_r3_part_read_tids(
     out: *mut *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let gs = unsafe { sift_r3_del_part_section(part, SEC_GRANULES) };
-        let ends = part_tid_ends_impl(rel, part)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let gd = unsafe { dir.add(g as usize) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let end = tid_span(part, gs, gd, g, unsafe { *ends.add(g as usize) })?;
-        let mut rec = vec![0u8; end as usize];
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let gs = sift_r3_del_part_section(part, SEC_GRANULES);
+            let ends = part_tid_ends_impl(rel, part)?;
+            let gd = dir.add(g as usize);
+            let end = tid_span(part, gs, gd, g, *ends.add(g as usize))?;
+            let mut rec = vec![0u8; end as usize];
+
             sift_r3_gp_part_read_bytes_try(
                 rel,
                 part,
                 sec_off(gs) + gd_data_off(gd),
                 end as u64,
                 rec.as_mut_ptr().cast(),
-            )
-        }?;
-        let v = tid_view(part, gd, g, rec.as_mut_ptr().cast(), end)?;
-        let nrows = gd_nrows(gd);
-        let res = scope_alloc((nrows as usize).max(1) * 8, false)?.cast::<u64>();
-        unsafe { sift_rs_granule_tids_head(&v, nrows as c_int, res) }?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = res };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            )?;
+            let v = tid_view(part, gd, g, rec.as_mut_ptr().cast(), end)?;
+            let nrows = gd_nrows(gd);
+            let res = scope_alloc((nrows as usize).max(1) * 8, false)?.cast::<u64>();
+            sift_rs_granule_tids_head(&v, nrows as c_int, res)?;
+            *out = res;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// # Safety
@@ -136,44 +132,42 @@ pub unsafe fn sift_r3_part_visit_tids(
     visit: unsafe extern "C" fn(*mut c_void, u32, *const u64, u16),
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    if n == 0 {
-        return Ok(());
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let gs = unsafe { sift_r3_del_part_section(part, SEC_GRANULES) };
-    let ends = part_tid_ends_impl(rel, part)?;
-    let mut tids = vec![0u64; SIFT_GRANULE_ROWS];
-    let mut w0 = 0u32;
-    while w0 < n {
-        let mut wn = 0u32;
-        let mut total = 0usize;
-        while w0 + wn < n && wn < TID_VISIT_BATCH_GRANULES {
-            let g = g0 + w0 + wn;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let gd = unsafe { dir.add(g as usize) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let end = tid_span(part, gs, gd, g, unsafe { *ends.add(g as usize) })?;
-            if wn > 0 && total + (end as usize) > TID_VISIT_BATCH_BYTES {
-                break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n == 0 {
+            return Ok(());
+        }
+        let gs = sift_r3_del_part_section(part, SEC_GRANULES);
+        let ends = part_tid_ends_impl(rel, part)?;
+        let mut tids = vec![0u64; SIFT_GRANULE_ROWS];
+        let mut w0 = 0u32;
+        while w0 < n {
+            let mut wn = 0u32;
+            let mut total = 0usize;
+            while w0 + wn < n && wn < TID_VISIT_BATCH_GRANULES {
+                let g = g0 + w0 + wn;
+                let gd = dir.add(g as usize);
+                let end = tid_span(part, gs, gd, g, *ends.add(g as usize))?;
+                if wn > 0 && total + (end as usize) > TID_VISIT_BATCH_BYTES {
+                    break;
+                }
+                total += align8(end);
+                wn += 1;
             }
-            total += align8(end);
-            wn += 1;
-        }
-        let mut ranges = Vec::with_capacity(wn as usize);
-        let mut buf = vec![0u8; total.max(1)];
-        let mut off_acc = 0usize;
-        for i in 0..wn {
-            let g = g0 + w0 + i;
-            let (gd, end) = unsafe { (dir.add(g as usize), *ends.add(g as usize)) };
-            ranges.push(CByteRange {
-                off: sec_off(gs) + gd_data_off(gd),
-                len: end,
-                dst_off: off_acc as u32,
-            });
-            off_acc += align8(end);
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+            let mut ranges = Vec::with_capacity(wn as usize);
+            let mut buf = vec![0u8; total.max(1)];
+            let mut off_acc = 0usize;
+            for i in 0..wn {
+                let g = g0 + w0 + i;
+                let (gd, end) = (dir.add(g as usize), *ends.add(g as usize));
+                ranges.push(CByteRange {
+                    off: sec_off(gs) + gd_data_off(gd),
+                    len: end,
+                    dst_off: off_acc as u32,
+                });
+                off_acc += align8(end);
+            }
+
             host_result!(sift_r3_gp_visit_read_ranges_try(
                 rel,
                 part.cast(),
@@ -181,33 +175,29 @@ pub unsafe fn sift_r3_part_visit_tids(
                 wn as c_int,
                 buf.as_mut_ptr().cast(),
                 mode
-            ))
-        }?;
-        for i in 0..wn {
-            let g = g0 + w0 + i;
-            let (gd, end) = unsafe { (dir.add(g as usize), *ends.add(g as usize)) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rec = unsafe {
-                buf.as_mut_ptr()
+            ))?;
+            for i in 0..wn {
+                let g = g0 + w0 + i;
+                let (gd, end) = (dir.add(g as usize), *ends.add(g as usize));
+                let rec = buf
+                    .as_mut_ptr()
                     .add(ranges[i as usize].dst_off as usize)
-                    .cast::<c_char>()
-            };
-            let v = tid_view(part, gd, g, rec, end)?;
-            let nr = gd_nrows(gd);
-            unsafe { sift_rs_granule_tids_head(&v, nr as c_int, tids.as_mut_ptr()) }?;
-            unsafe {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                    .cast::<c_char>();
+                let v = tid_view(part, gd, g, rec, end)?;
+                let nr = gd_nrows(gd);
+                sift_rs_granule_tids_head(&v, nr as c_int, tids.as_mut_ptr())?;
+
                 sift_pg_base::host_result!(sift_r3_gp_visit_tids_cb_try(
                     visit,
                     arg,
                     g,
                     tids.as_ptr(),
                     nr
-                ))
-            }?;
+                ))?;
+            }
+            w0 += wn;
         }
-        w0 += wn;
+        let _ = ptr::null::<u8>();
+        Ok(())
     }
-    let _ = ptr::null::<u8>();
-    Ok(())
 }

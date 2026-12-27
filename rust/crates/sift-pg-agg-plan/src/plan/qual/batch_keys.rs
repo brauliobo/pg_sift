@@ -93,43 +93,41 @@ pub unsafe fn apply_pgqual_bool_mask(
 /// # Safety
 /// `q` must point to a valid `SiftTextQual`; `vec_r` and `sel` must be valid for this batch.
 pub unsafe fn apply_bq_text_qual(q: *const c_void, vec_r: &CSiftVec, sel: &mut CSiftBatchSel) {
-    let words = usize::from(sel.n_raw).div_ceil(64);
-    let is_dict = vec_r.r#type == SVEC_DICT32;
-    let mut left = 0u16;
-    for w in 0..words {
-        let mut bits = sel.mask[w];
-        let mut keep = 0u64;
-        while bits != 0 {
-            let bit = bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            let row = w * 64 + bit;
-            // SAFETY: checks validity bitmap for `row`.
-            if !unsafe { vec_r.valid_at(row) } {
-                continue;
-            }
-            let holds = if is_dict {
-                // SAFETY: `vec_r.dict` and `vec_r.data` (u32 codes) are valid.
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let words = usize::from(sel.n_raw).div_ceil(64);
+        let is_dict = vec_r.r#type == SVEC_DICT32;
+        let mut left = 0u16;
+        for w in 0..words {
+            let mut bits = sel.mask[w];
+            let mut keep = 0u64;
+            while bits != 0 {
+                let bit = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let row = w * 64 + bit;
+                if !vec_r.valid_at(row) {
+                    continue;
+                }
+                let holds = if is_dict {
                     let d = &*vec_r.dict.cast::<CSiftGranuleDict>();
                     let c = *vec_r.data.cast::<u32>().add(row) as usize;
                     let off0 = *d.off.add(c);
                     let off1 = *d.off.add(c + 1);
                     sift_text_qual_holds(q, d.bytes.add(off0 as usize).cast::<u8>(), off1 - off0)
+                } else {
+                    {
+                        let sv = &*vec_r.data.cast::<CSiftStrView>().add(row);
+                        let bytes = sv.as_bytes();
+                        sift_text_qual_holds(q, bytes.as_ptr(), bytes.len() as u32)
+                    }
+                };
+                if holds {
+                    keep |= 1u64 << bit;
                 }
-            } else {
-                // SAFETY: `vec_r.data` holds `CSiftStrView` elements.
-                unsafe {
-                    let sv = &*vec_r.data.cast::<CSiftStrView>().add(row);
-                    let bytes = sv.as_bytes();
-                    sift_text_qual_holds(q, bytes.as_ptr(), bytes.len() as u32)
-                }
-            };
-            if holds {
-                keep |= 1u64 << bit;
             }
+            sel.mask[w] = keep;
+            left += keep.count_ones() as u16;
         }
-        sel.mask[w] = keep;
-        left += keep.count_ones() as u16;
+        finish_batch_sel(sel, left);
     }
-    finish_batch_sel(sel, left);
 }

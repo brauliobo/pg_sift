@@ -252,11 +252,11 @@ impl SiftEmitStreamState {
     }
 
     unsafe fn sample_peak(&self) {
-        if !self.peak_bytes.is_null() && !self.peak_root.is_null() {
-            // SAFETY: queries allocated bytes in `peak_root`.
-            let cur = unsafe { sift_f2a_mcxt_mem_allocated(self.peak_root, true) } as u64;
-            // SAFETY: updates `*self.peak_bytes`.
-            unsafe {
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            if !self.peak_bytes.is_null() && !self.peak_root.is_null() {
+                let cur = sift_f2a_mcxt_mem_allocated(self.peak_root, true) as u64;
+
                 if cur > *self.peak_bytes {
                     *self.peak_bytes = cur;
                 }
@@ -297,35 +297,32 @@ pub unsafe fn sift_rs_f2a_scpool_stream_and_close(
     p: *mut SiftScopePoolC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `p` is valid.
-    let pr = unsafe { &mut *p };
-    let st = if pr.nrefs > 0 {
-        let sec = SiftScopeSectionC {
-            p: ptr::null(),
-            len: pr.len,
-            off: 0,
-            read: sift_f2a_scpool_read_fn(),
-            arg: p.cast::<c_void>(),
-        };
-        // SAFETY: streams pool with borrowed refs.
-        unsafe { sift_rs_f2a_scope_stream_range(out, &sec, 0, pr.len, err) }
-    } else if pr.spill.file.is_null() {
-        if pr.len > 0 {
-            // SAFETY: writes inline bytes directly.
-            unsafe { sift_f2a_scope_write(out, pr.bytes.data.cast::<c_void>(), pr.len, err) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pr = &mut *p;
+        let st = if pr.nrefs > 0 {
+            let sec = SiftScopeSectionC {
+                p: ptr::null(),
+                len: pr.len,
+                off: 0,
+                read: sift_f2a_scpool_read_fn(),
+                arg: p.cast::<c_void>(),
+            };
+            sift_rs_f2a_scope_stream_range(out, &sec, 0, pr.len, err)
+        } else if pr.spill.file.is_null() {
+            if pr.len > 0 {
+                sift_f2a_scope_write(out, pr.bytes.data.cast::<c_void>(), pr.len, err)
+            } else {
+                SiftStatus::Ok
+            }
         } else {
-            SiftStatus::Ok
+            sift_f2a_spill_stream_to_write(out, &mut pr.spill, err)
+        };
+        if st.is_ok() {
+            sift_scpool_close(p);
         }
-    } else {
-        // SAFETY: streams compressed spill blocks via thin C helper.
-        unsafe { sift_f2a_spill_stream_to_write(out, &mut pr.spill, err) }
-    };
-    // SAFETY: closes pool regardless of error status? Wait: on error in C it unwinds; close cleanly if Ok.
-    if st.is_ok() {
-        // SAFETY: closes pool.
-        unsafe { sift_scpool_close(p) };
+        st
     }
-    st
 }
 
 unsafe fn stream_and_close_pool(
@@ -368,7 +365,7 @@ fn stream_pool_share_limit(cap: u64, avail: u64) -> u64 {
     (max_m - 1).min(lim_cap)
 }
 
-unsafe fn stream_share_room(s: &mut SiftEmitStreamState) {
+fn stream_share_room(s: &mut SiftEmitStreamState) {
     // SAFETY: queries stream memory usage.
     let used = unsafe { sift_emit_stream_mem_used(s) };
     let avail = s.shared_room.saturating_sub(used);
@@ -387,21 +384,21 @@ pub unsafe fn sift_emit_stream_set_budget(
     st: *mut SiftEmitStreamState,
     budget: *mut SiftScopePoolBudgetC,
 ) {
-    // SAFETY: `st` is valid.
-    let s = unsafe { &mut *st };
-    s.pool_budget = budget;
-    for (p, flag) in s.all_pools_mut() {
-        if *flag {
-            if !budget.is_null() && p.spill.file.is_null() {
-                p.spill.blk = SIFT_SCOPE_SPILL_BLK;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &mut *st;
+        s.pool_budget = budget;
+        for (p, flag) in s.all_pools_mut() {
+            if *flag {
+                if !budget.is_null() && p.spill.file.is_null() {
+                    p.spill.blk = SIFT_SCOPE_SPILL_BLK;
+                }
+                sift_scpool_attach_budget(p, budget);
             }
-            // SAFETY: attaches shared budget.
-            unsafe { sift_scpool_attach_budget(p, budget) };
         }
-    }
-    if !s.opt.is_null() {
-        // SAFETY: attaches shared budget to opt writers.
-        unsafe { sift_opt_writers_set_budget(s.opt, budget.cast::<c_void>()) };
+        if !s.opt.is_null() {
+            sift_opt_writers_set_budget(s.opt, budget.cast::<c_void>());
+        }
     }
 }
 
@@ -414,8 +411,7 @@ pub unsafe fn sift_emit_stream_share_room(st: *mut SiftEmitStreamState, room: u6
     let s = unsafe { &mut *st };
     s.shared_room = room;
     s.sharing_room = true;
-    // SAFETY: recomputes per-pool inline limits.
-    unsafe { stream_share_room(s) };
+    stream_share_room(s);
 }
 
 /// C-ABI export for `sift_emit_stream_set_peak`.
@@ -472,21 +468,19 @@ pub unsafe fn sift_emit_stream_set_opt(st: *mut SiftEmitStreamState, opt: *mut S
 /// # Safety
 /// `arg` must be a live `*mut SiftEmitStreamState` registered by `emit_stream_alloc_init`.
 pub unsafe extern "C" fn sift_rs_f2a_emit_stream_reset_cb(arg: *mut c_void) {
-    if arg.is_null() {
-        return;
-    }
-    // SAFETY: borrows `st` to check `closed`.
-    let st = arg.cast::<SiftEmitStreamState>();
-    // SAFETY: `st` is live until either `stream_close` or this callback drops it.
-    let closed = unsafe { (*st).closed };
-    if closed {
-        return;
-    }
-    // SAFETY: reclaims ownership and unwind-closes all pools before PG deletes `mcxt`.
-    let mut b = unsafe { Box::from_raw(st) };
-    b.closed = true;
-    // SAFETY: closes pools and opt writers in unwind mode.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if arg.is_null() {
+            return;
+        }
+        let st = arg.cast::<SiftEmitStreamState>();
+        let closed = (*st).closed;
+        if closed {
+            return;
+        }
+        let mut b = Box::from_raw(st);
+        b.closed = true;
+
         b.close_all_pools(true);
         if !b.opt.is_null() {
             let mut eb = SiftErrBuf::zeroed();
@@ -496,18 +490,17 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_stream_reset_cb(arg: *mut c_void) {
 }
 
 unsafe fn stream_close(st: *mut SiftEmitStreamState, unwind: bool) {
-    if st.is_null() {
-        return;
-    }
-    // SAFETY: `st` is non-null.
-    if unsafe { (*st).closed } {
-        return;
-    }
-    // SAFETY: marks closed BEFORE `MemoryContextDelete` so the reset callback is a no-op.
-    let mut b = unsafe { Box::from_raw(st) };
-    b.closed = true;
-    // SAFETY: frees buffers, closes pools, deletes `b.mcxt`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if st.is_null() {
+            return;
+        }
+        if (*st).closed {
+            return;
+        }
+        let mut b = Box::from_raw(st);
+        b.closed = true;
+
         if !b.topk_blk.data.is_null() {
             pfree(b.topk_blk.data);
             b.topk_blk = StringInfoDataC::default();

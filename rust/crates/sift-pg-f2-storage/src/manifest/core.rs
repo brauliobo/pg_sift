@@ -59,17 +59,16 @@ pub unsafe extern "C" fn sift_manifest_overlaps(
     qlo: *const u8,
     qhi: *const u8,
 ) -> bool {
-    if lo.is_null() || hi.is_null() {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if lo.is_null() || hi.is_null() {
+            return false;
+        }
+        let (lo_b, hi_b) = (&*lo.cast::<BoundBytes>(), &*hi.cast::<BoundBytes>());
+        let qlo_b = qlo.cast::<BoundBytes>().as_ref();
+        let qhi_b = qhi.cast::<BoundBytes>().as_ref();
+        bound_overlaps(lo_b, hi_b, qlo_b, qhi_b)
     }
-    // SAFETY: caller guarantees `lo` and `hi` point to `SIFT_BOUND_BYTES` readable bytes.
-    // SAFETY: caller guarantees `hi` points to `SIFT_BOUND_BYTES` readable bytes.
-    let (lo_b, hi_b) = unsafe { (&*lo.cast::<BoundBytes>(), &*hi.cast::<BoundBytes>()) };
-    // SAFETY: `qlo` is optional; when non-null it points to `SIFT_BOUND_BYTES` readable bytes.
-    let qlo_b = unsafe { qlo.cast::<BoundBytes>().as_ref() };
-    // SAFETY: `qhi` is optional; when non-null it points to `SIFT_BOUND_BYTES` readable bytes.
-    let qhi_b = unsafe { qhi.cast::<BoundBytes>().as_ref() };
-    bound_overlaps(lo_b, hi_b, qlo_b, qhi_b)
 }
 
 /// Live `sift_manifest_check` backed by `sift_f2_manifest::check::check_manifest_directory`
@@ -86,24 +85,23 @@ pub unsafe fn sift_rs_manifest_check(
     out_nparts: *mut u64,
     out_owner_visits: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    if out_nparts.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_manifest_check: out_nparts must not be null".to_owned(),
-        });
-    }
-    let rel_h = require_rel(rel, "sift_rs_manifest_check")?;
-    let (_meta, report) = check_manifest_directory(&CAbiHost, rel_h, false)?;
-    // SAFETY: `out_nparts` is non-null and writable per caller contract.
-    unsafe { *out_nparts = report.total_parts };
-    if !out_owner_visits.is_null() {
-        // SAFETY: caller guarantees `out_owner_visits` has 3 writable `u64` slots.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out_nparts.is_null() {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_rs_manifest_check: out_nparts must not be null".to_owned(),
+            });
+        }
+        let rel_h = require_rel(rel, "sift_rs_manifest_check")?;
+        let (_meta, report) = check_manifest_directory(&CAbiHost, rel_h, false)?;
+        *out_nparts = report.total_parts;
+        if !out_owner_visits.is_null() {
             *out_owner_visits = u64::from(report.owner_root_visited);
             *out_owner_visits.add(1) = report.owner_nodes_visited;
             *out_owner_visits.add(2) = report.owner_slots_visited;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Formats one sealed `PLST` checkpoint page into `img`.
@@ -119,24 +117,24 @@ pub(crate) unsafe fn sift_rs_partlist_format_page(
     nparts: i32,
     anchor: *const SiftColDeltaAnchor,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `img` is a writable BLCKSZ buffer per caller contract.
-    let page = unsafe { page_mut(img, "sift_rs_partlist_format_page") }?;
-    let slice = if nparts <= 0 || parts.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `parts` holds `nparts` readable descriptors.
-        unsafe { slice::from_raw_parts(parts, nparts as usize) }
-    };
-    // SAFETY: `anchor` is optional; valid when non-null.
-    let anc = unsafe { anchor.as_ref() };
-    format_partlist_checkpoint_page(
-        page,
-        part_id,
-        generation,
-        slice,
-        BlockNo::new(next_blk),
-        anc,
-    )
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let page = page_mut(img, "sift_rs_partlist_format_page")?;
+        let slice = if nparts <= 0 || parts.is_null() {
+            &[][..]
+        } else {
+            slice::from_raw_parts(parts, nparts as usize)
+        };
+        let anc = anchor.as_ref();
+        format_partlist_checkpoint_page(
+            page,
+            part_id,
+            generation,
+            slice,
+            BlockNo::new(next_blk),
+            anc,
+        )
+    }
 }
 
 /// Compile-time guard ensuring bound size matches C `SIFT_BOUND_BYTES`.

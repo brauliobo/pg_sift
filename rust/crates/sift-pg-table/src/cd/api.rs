@@ -374,10 +374,10 @@ pub unsafe fn sift_col_delta_disk_append_in_place(
     b: *mut CSiftColDeltaBatch,
     next: CFullTransactionId,
 ) -> bool {
-    // SAFETY: `d` begins with `Relation rel` at offset 0.
-    let rel = unsafe { *(d.cast::<*mut c_void>()) };
-    // SAFETY: delegates via `rs_out`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let rel = *(d.cast::<*mut c_void>());
+
         crate::common::tbl_pg_out(rel.cast(), false, |ok| {
             sift_rs_col_delta_disk_append_in_place(d, a, b, next.value, ok)
         })

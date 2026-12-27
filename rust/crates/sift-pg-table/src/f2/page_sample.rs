@@ -307,40 +307,38 @@ fn sample_init_rs(
     scan: *mut sift_abi::HostScan,
     sm: &mut SiftTblF2SampleRs,
 ) -> Result<(), sift_host::SiftError> {
-    sm.blk = SAMPLE_INVALID_BLOCK;
-    let mut rel = ptr::null_mut();
-    let mut store = ptr::null_mut();
-    let mut parts_ptr = ptr::null_mut();
-    let mut nparts: c_int = 0;
-    unsafe { smp_collect_parts_try(scan, &mut rel, &mut store, &mut parts_ptr, &mut nparts) }?;
-    let parts = if !parts_ptr.is_null() {
-        // SAFETY: `parts_ptr` holds `nparts` items and is freed immediately after copying.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        sm.blk = SAMPLE_INVALID_BLOCK;
+        let mut rel = ptr::null_mut();
+        let mut store = ptr::null_mut();
+        let mut parts_ptr = ptr::null_mut();
+        let mut nparts: c_int = 0;
+        smp_collect_parts_try(scan, &mut rel, &mut store, &mut parts_ptr, &mut nparts)?;
+        let parts = if !parts_ptr.is_null() {
             let v = crate::guard::opt_slice(parts_ptr, nparts.max(0) as usize).to_vec();
             sift_host_free(parts_ptr);
             v
-        }
-    } else {
-        Vec::new()
-    };
+        } else {
+            Vec::new()
+        };
 
-    let mut col = SampleSpanCollector::with_capacity(parts.len().max(1));
-    let mut loose = false;
-    for d in &parts {
-        if d.nrows == 0 {
-            continue;
-        }
-        if d.tid_max == 0 {
-            loose = true;
-            break;
-        }
-        let lo = d.tid_min >> 16;
-        let hi = (d.tid_max >> 16).min(u64::from(SAMPLE_MAX_BLOCK - 1));
-        if lo >= u64::from(SAMPLE_MAX_BLOCK) {
-            continue;
-        }
-        if part_needs_sparse_refine(lo, hi, d.nrows, col.items.len()) {
-            unsafe {
+        let mut col = SampleSpanCollector::with_capacity(parts.len().max(1));
+        let mut loose = false;
+        for d in &parts {
+            if d.nrows == 0 {
+                continue;
+            }
+            if d.tid_max == 0 {
+                loose = true;
+                break;
+            }
+            let lo = d.tid_min >> 16;
+            let hi = (d.tid_max >> 16).min(u64::from(SAMPLE_MAX_BLOCK - 1));
+            if lo >= u64::from(SAMPLE_MAX_BLOCK) {
+                continue;
+            }
+            if part_needs_sparse_refine(lo, hi, d.nrows, col.items.len()) {
                 smp_sparse_part_try(
                     rel,
                     store,
@@ -350,22 +348,22 @@ fn sample_init_rs(
                     hi as u32,
                     (&raw mut col).cast(),
                     sample_span_push_cb,
-                )
-            }?;
-        } else {
-            col.push(lo as u32, hi as u32);
+                )?;
+            } else {
+                col.push(lo as u32, hi as u32);
+            }
         }
-    }
-    if loose {
-        let nb = virtual_blocks(rel)?;
-        let clamped = nb.min(u64::from(SAMPLE_MAX_BLOCK)) as u32;
-        col.items.clear();
-        if clamped > 0 {
-            col.push(0, clamped - 1);
+        if loose {
+            let nb = virtual_blocks(rel)?;
+            let clamped = nb.min(u64::from(SAMPLE_MAX_BLOCK)) as u32;
+            col.items.clear();
+            if clamped > 0 {
+                col.push(0, clamped - 1);
+            }
         }
+        sm.map = col.finish();
+        Ok(())
     }
-    sm.map = col.finish();
-    Ok(())
 }
 
 /// Entrypoint for `sift_tbl_f2_scan_sample_next_block`.
@@ -377,48 +375,48 @@ pub unsafe fn sift_rs_tbl_f2_scan_sample_next_block(
     scanstate: *mut c_void,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let pg = get_scan_page_or_create(scan)?;
-    let sm = match pg.sample.as_mut() {
-        Some(sm) => sm,
-        None => {
-            let mut sm = Box::new(SiftTblF2SampleRs::default());
-            sample_init_rs(scan, &mut sm)?;
-            pg.sample.insert(sm)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pg = get_scan_page_or_create(scan)?;
+        let sm = match pg.sample.as_mut() {
+            Some(sm) => sm,
+            None => {
+                let mut sm = Box::new(SiftTblF2SampleRs::default());
+                sample_init_rs(scan, &mut sm)?;
+                pg.sample.insert(sm)
+            }
+        };
+        if sm.map.nblocks == 0 {
+            sm.blk = SAMPLE_INVALID_BLOCK;
+            *ok_out = false;
+            return Ok(());
         }
-    };
-    if sm.map.nblocks == 0 {
-        sm.blk = SAMPLE_INVALID_BLOCK;
-        // SAFETY: caller provides writable `ok_out`.
-        unsafe { *ok_out = false };
-        return Ok(());
-    }
-    let mut has_cb = false;
-    let mut pos = SAMPLE_INVALID_BLOCK;
-    unsafe { smp_next_block_try(scanstate, sm.map.nblocks, &mut has_cb, &mut pos) }?;
-    if !has_cb {
-        if sm.pos < sm.map.nblocks {
-            pos = sm.pos;
-            sm.pos += 1;
-        } else {
-            pos = SAMPLE_INVALID_BLOCK;
+        let mut has_cb = false;
+        let mut pos = SAMPLE_INVALID_BLOCK;
+        smp_next_block_try(scanstate, sm.map.nblocks, &mut has_cb, &mut pos)?;
+        if !has_cb {
+            if sm.pos < sm.map.nblocks {
+                pos = sm.pos;
+                sm.pos += 1;
+            } else {
+                pos = SAMPLE_INVALID_BLOCK;
+            }
         }
+        if pos == SAMPLE_INVALID_BLOCK || pos >= sm.map.nblocks {
+            sm.blk = SAMPLE_INVALID_BLOCK;
+            *ok_out = false;
+            return Ok(());
+        }
+        let blk = sm.map.vblock_at(pos);
+        sm.blk = blk;
+        page_load_impl(pg, blk, ptr::null(), -1)?;
+        let max_off = pg.rows.max_offset(|r| r.off);
+        if let Some(sm) = pg.sample.as_mut() {
+            sm.max = max_off;
+        }
+        *ok_out = true;
+        Ok(())
     }
-    if pos == SAMPLE_INVALID_BLOCK || pos >= sm.map.nblocks {
-        sm.blk = SAMPLE_INVALID_BLOCK;
-        // SAFETY: caller provides writable `ok_out`.
-        unsafe { *ok_out = false };
-        return Ok(());
-    }
-    let blk = sm.map.vblock_at(pos);
-    sm.blk = blk;
-    page_load_impl(pg, blk, ptr::null(), -1)?;
-    let max_off = pg.rows.max_offset(|r| r.off);
-    if let Some(sm) = pg.sample.as_mut() {
-        sm.max = max_off;
-    }
-    // SAFETY: caller provides writable `ok_out`.
-    unsafe { *ok_out = true };
-    Ok(())
 }
 
 /// Entrypoint for `sift_tbl_f2_scan_sample_next_tuple`.

@@ -68,30 +68,29 @@ pub fn strip_auto_list(opt: &str) -> (&str, bool) {
 /// # Safety
 /// `s` and `d` must be valid pointers with valid `d.path`.
 pub unsafe fn cpagg_dim_ok(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
-    if s.is_null() || d.is_null() {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || d.is_null() {
+            return false;
+        }
+        let (sr, dr) = (&*s, &*d);
+        if dr.kind != SIFT_COLK_SCALAR {
+            return false;
+        }
+        let depth1 = if dr.parent < 0 {
+            true
+        } else if !sr.cols.is_null() && i32::from(dr.parent) < sr.ncols {
+            (*sr.cols.add(dr.parent as usize)).parent < 0
+        } else {
+            false
+        };
+        if !depth1 || def_needs_wide(dr) {
+            return false;
+        }
+        let path = cstr_bytes(dr.path);
+        let is_present = path.len() > 8 && &path[path.len() - 8..] == b"#present";
+        !is_present && (dr.store == SIFT_COLS_INT || dr.store == SIFT_COLS_STR)
     }
-    // SAFETY: caller guarantees valid `s` and `d`.
-    // SAFETY: caller guarantees valid `d`.
-    let (sr, dr) = unsafe { (&*s, &*d) };
-    if dr.kind != SIFT_COLK_SCALAR {
-        return false;
-    }
-    let depth1 = if dr.parent < 0 {
-        true
-    } else if !sr.cols.is_null() && i32::from(dr.parent) < sr.ncols {
-        // SAFETY: `dr.parent` is in `0..sr.ncols`.
-        unsafe { (*sr.cols.add(dr.parent as usize)).parent < 0 }
-    } else {
-        false
-    };
-    if !depth1 || def_needs_wide(dr) {
-        return false;
-    }
-    // SAFETY: `dr.path` is valid C string.
-    let path = unsafe { cstr_bytes(dr.path) };
-    let is_present = path.len() > 8 && &path[path.len() - 8..] == b"#present";
-    !is_present && (dr.store == SIFT_COLS_INT || dr.store == SIFT_COLS_STR)
 }
 
 /// Shared helper: strips optional `"auto:"` prefix and resolves a leaf list option.
@@ -148,60 +147,56 @@ pub unsafe fn resolve_leaf_list_c<F>(
 where
     F: FnMut(*const SiftColSchema, *const SiftColDef) -> bool,
 {
-    if opt.is_null() {
-        return ptr::null();
-    }
-    // SAFETY: caller guarantees valid C string.
-    let Ok(raw) = core::str::from_utf8(unsafe { cstr_bytes(opt) }) else {
-        return c"invalid list of column names".as_ptr();
-    };
-    let mut p = raw.trim_start_matches(|c: char| c.is_ascii_whitespace());
-    if p.is_empty() || p == "off" {
-        return ptr::null();
-    }
-    loop {
-        let (name, rest) = match ident_take(p, ",") {
-            Ok(pair) => pair,
-            Err(e) => {
-                let msg = e.to_string();
-                // SAFETY: allocates error text in `CurrentMemoryContext`.
-                return unsafe { host_strdup_bytes(ptr::null_mut(), msg.as_bytes()) };
-            }
-        };
-        if name.is_empty() {
-            return c"empty column name".as_ptr();
-        }
-        if !s.is_null() {
-            // SAFETY: caller guarantees valid `s`, `names`, and `leaf`.
-            let sr = unsafe { &*s };
-            let ncols = sr.ncols.max(0) as usize;
-            let mut found = None;
-            for i in 0..ncols {
-                // SAFETY: `names` has `ncols` C strings.
-                let cname = unsafe { cstr_bytes(*names.add(i)) };
-                if cname == name.as_bytes() {
-                    found = Some(i);
-                    break;
-                }
-            }
-            let Some(c) = found else {
-                let msg = format!("\"{name}\" is not a column of the index");
-                // SAFETY: allocates in `CurrentMemoryContext`.
-                return unsafe { host_strdup_bytes(ptr::null_mut(), msg.as_bytes()) };
-            };
-            // SAFETY: `c < ncols` within `sr.cols`.
-            if !ok(s, unsafe { sr.cols.add(c) }) {
-                return bad;
-            }
-            if !leaf.is_null() {
-                // SAFETY: `c < ncols` within `leaf`.
-                unsafe { *leaf.add(c) = true };
-            }
-        }
-        if rest.is_empty() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if opt.is_null() {
             return ptr::null();
         }
-        p = &rest[1..];
+        let Ok(raw) = core::str::from_utf8(cstr_bytes(opt)) else {
+            return c"invalid list of column names".as_ptr();
+        };
+        let mut p = raw.trim_start_matches(|c: char| c.is_ascii_whitespace());
+        if p.is_empty() || p == "off" {
+            return ptr::null();
+        }
+        loop {
+            let (name, rest) = match ident_take(p, ",") {
+                Ok(pair) => pair,
+                Err(e) => {
+                    let msg = e.to_string();
+                    return host_strdup_bytes(ptr::null_mut(), msg.as_bytes());
+                }
+            };
+            if name.is_empty() {
+                return c"empty column name".as_ptr();
+            }
+            if !s.is_null() {
+                let sr = &*s;
+                let ncols = sr.ncols.max(0) as usize;
+                let mut found = None;
+                for i in 0..ncols {
+                    let cname = cstr_bytes(*names.add(i));
+                    if cname == name.as_bytes() {
+                        found = Some(i);
+                        break;
+                    }
+                }
+                let Some(c) = found else {
+                    let msg = format!("\"{name}\" is not a column of the index");
+                    return host_strdup_bytes(ptr::null_mut(), msg.as_bytes());
+                };
+                if !ok(s, sr.cols.add(c)) {
+                    return bad;
+                }
+                if !leaf.is_null() {
+                    *leaf.add(c) = true;
+                }
+            }
+            if rest.is_empty() {
+                return ptr::null();
+            }
+            p = &rest[1..];
+        }
     }
 }
 
@@ -230,13 +225,10 @@ const fn crun_key(def: &SiftColDef, key: i64) -> i64 {
 pub unsafe fn sift_crun_head_counts(heads: u8, n: u32, nlo: *mut u32, nhi: *mut u32) {
     let lo = u32::from(heads).min(n);
     let hi = u32::from(heads).min(n - lo);
-    if !nlo.is_null() {
-        // SAFETY: caller guarantees writable pointer.
-        unsafe { *nlo = lo };
-    }
-    if !nhi.is_null() {
-        // SAFETY: caller guarantees writable pointer.
-        unsafe { *nhi = hi };
+    // SAFETY: caller guarantees `nlo` is writable when non-null.
+    unsafe {
+        sift_pg_base::guard::write_opt(nlo, lo);
+        sift_pg_base::guard::write_opt(nhi, hi);
     }
 }
 

@@ -263,14 +263,16 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
     d1: f64,
     err: *mut SiftErrBuf,
 ) {
-    let mut a = F2AggLeafArgs::default();
-    match op {
-        0 => {
-            let mut a = leaf::preaggregate_pg::AggLimitOf::new(1, root.cast(), rel);
-            if unsafe { a.call(err) } != SiftStatus::Ok {
-                return;
-            }
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut a = F2AggLeafArgs::default();
+        match op {
+            0 => {
+                let mut a = leaf::preaggregate_pg::AggLimitOf::new(1, root.cast(), rel);
+                if a.call(err) != SiftStatus::Ok {
+                    return;
+                }
+
                 *a0.cast::<CPgPlanRelInfo>() = CPgPlanRelInfo {
                     glob: a.arg0,
                     glob_cx: a.arg1.cast(),
@@ -286,17 +288,16 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
                     indexlist: a.arg4,
                 };
             }
-        }
-        1 => {
-            let mut a = F2AggLeafArgs::ws(1, 1).ptrs((
-                ptr::null_mut::<core::ffi::c_void>(),
-                ptr::null_mut::<core::ffi::c_void>(),
-                a0,
-            ));
-            if unsafe { call_b(107, &mut a, err) } != SiftStatus::Ok {
-                return;
-            }
-            unsafe {
+            1 => {
+                let mut a = F2AggLeafArgs::ws(1, 1).ptrs((
+                    ptr::null_mut::<core::ffi::c_void>(),
+                    ptr::null_mut::<core::ffi::c_void>(),
+                    a0,
+                ));
+                if call_b(107, &mut a, err) != SiftStatus::Ok {
+                    return;
+                }
+
                 let u = b0.cast::<u32>();
                 *u = a.w[0];
                 *u.add(1) = a.w[1];
@@ -306,43 +307,36 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
                     *c0.cast::<c_int>().add(2) = a.s[0];
                 }
             }
-        }
-        2 => {
-            let mut a = leaf::preaggregate_pg::ListAppendUniqueOid::new(
-                unsafe { *a0.cast::<u32>() },
-                root.cast(),
-            );
-            unsafe { a.call(err) };
-        }
-        3 | 4 => {
-            let mut a = F2AggLeafArgs::ws(1, op)
-                .ptrs((root, rel, a0, b0, c0))
-                .fs_arr([d0, d1]);
-            unsafe { call_b(107, &mut a, err) };
-        }
-        5 => {
-            let mut a = leaf::preaggregate_pg::AggTablePrune::new(
-                unsafe { *a0.cast::<u32>() },
-                root.cast(),
-                rel,
-            );
-            if unsafe { a.call(err) } == SiftStatus::Ok {
-                unsafe { *c0.cast::<f64>() = a.cost0 };
+            2 => {
+                let mut a =
+                    leaf::preaggregate_pg::ListAppendUniqueOid::new(*a0.cast::<u32>(), root.cast());
+                a.call(err);
             }
-        }
-        6 => {
-            let ptrs = a0.cast::<*mut c_void>();
-            a.w[0] = 6;
-            a.s[0] = 8;
-            a.p[0] = root.cast();
-            a.p[1] = rel;
-            unsafe {
+            3 | 4 => {
+                let mut a = F2AggLeafArgs::ws(1, op)
+                    .ptrs((root, rel, a0, b0, c0))
+                    .fs_arr([d0, d1]);
+                call_b(107, &mut a, err);
+            }
+            5 => {
+                let mut a =
+                    leaf::preaggregate_pg::AggTablePrune::new(*a0.cast::<u32>(), root.cast(), rel);
+                if a.call(err) == SiftStatus::Ok {
+                    *c0.cast::<f64>() = a.cost0;
+                }
+            }
+            6 => {
+                let ptrs = a0.cast::<*mut c_void>();
+                a.w[0] = 6;
+                a.s[0] = 8;
+                a.p[0] = root.cast();
+                a.p[1] = rel;
+
                 a.p[2] = *ptrs;
                 a.p[3] = *ptrs.add(1);
                 a.p[4] = *ptrs.add(2);
-            }
-            if unsafe { call_b(103, &mut a, err) } == SiftStatus::Ok {
-                unsafe {
+
+                if call_b(103, &mut a, err) == SiftStatus::Ok {
                     *b0.cast::<bool>() = a.b[0];
                     let out = c0.cast::<f64>();
                     *out = a.f[0];
@@ -350,26 +344,26 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
                     *out.add(2) = a.f[2];
                 }
             }
-        }
-        _ => {
-            let ptrs = a0.cast::<*mut c_void>();
-            let mut cs = 0.0f64;
-            let mut oid = 0u32;
-            unsafe {
-                let _ = crate::leaf::ops::granule_filter::sift_rs_map_month_day_pair(
-                    root.cast(),
-                    rel.cast(),
-                    (*ptrs).cast(),
-                    *ptrs.add(1),
-                    *ptrs.add(2),
-                    *ptrs.add(3),
-                    d0,
-                    b0.cast(),
-                    &mut cs,
-                    &mut oid,
-                    err,
-                );
-                *c0.cast::<u32>() = oid;
+            _ => {
+                let ptrs = a0.cast::<*mut c_void>();
+                let mut cs = 0.0f64;
+                let mut oid = 0u32;
+                {
+                    let _ = crate::leaf::ops::granule_filter::sift_rs_map_month_day_pair(
+                        root.cast(),
+                        rel.cast(),
+                        (*ptrs).cast(),
+                        *ptrs.add(1),
+                        *ptrs.add(2),
+                        *ptrs.add(3),
+                        d0,
+                        b0.cast(),
+                        &mut cs,
+                        &mut oid,
+                        err,
+                    );
+                    *c0.cast::<u32>() = oid;
+                }
             }
         }
     }

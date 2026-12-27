@@ -381,21 +381,21 @@ pub(crate) unsafe fn sift_f2s_route_deltas_clear(
     with_time: bool,
     version: u64,
 ) -> bool {
-    let bloom = unsafe {
-        sift_pg_w5b_bms_to_bloom(sift_f2s_route_attrs(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let bloom = sift_pg_w5b_bms_to_bloom(sift_f2s_route_attrs(
             rel.cast(),
             store.cast(),
             cfg.cast(),
             with_time,
-        ))
-    };
-    let mut clear = false;
-    unsafe {
+        ));
+        let mut clear = false;
+
         pg_rs_call(rel, |eb| {
             sift_pg_w5b_deltas_clear_ex(rel, version, bloom, true, &mut clear, eb)
-        })
-    };
-    clear
+        });
+        clear
+    }
 }
 
 /// Replaces `sift_f2s_delta_only` (`src/col/f2/scope/cur.c`).
@@ -526,16 +526,17 @@ pub(crate) unsafe fn sift_f2s_all_pair_edits(
     out: *mut *mut i64,
     nout: *mut u32,
 ) -> bool {
-    let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let rel = if !sc.owner.is_null() {
-        sc.owner
-    } else {
-        p.rel.cast()
-    };
-    let mut ch: CConnKeysFull = unsafe { core::mem::zeroed() };
-    if unsafe {
-        pair_changes(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = &*p_ptr;
+        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let rel = if !sc.owner.is_null() {
+            sc.owner
+        } else {
+            p.rel.cast()
+        };
+        let mut ch: CConnKeysFull = core::mem::zeroed();
+        if pair_changes(
             rel.cast(),
             sc.ord,
             p.meta,
@@ -545,12 +546,11 @@ pub(crate) unsafe fn sift_f2s_all_pair_edits(
             0,
             ptr::null_mut(),
             &mut ch,
-        )
-    } != SIFT_CONN_OK
-    {
-        return false;
-    }
-    unsafe {
+        ) != SIFT_CONN_OK
+        {
+            return false;
+        }
+
         *out = ch.keys;
         *nout = ch.n;
         sift_f2s_mem_translate(p.sc.cast(), out, nout, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS)
@@ -569,13 +569,13 @@ pub unsafe extern "C" fn sift_f2s_pair_edits(
     out: *mut *mut i64,
     nout: *mut u32,
 ) -> bool {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out = ptr::null_mut();
         *nout = 0;
-    }
-    let mut ch: CConnKeysFull = unsafe { core::mem::zeroed() };
-    let why = unsafe {
-        pair_changes(
+
+        let mut ch: CConnKeysFull = core::mem::zeroed();
+        let why = pair_changes(
             rel,
             ord,
             m,
@@ -585,10 +585,8 @@ pub unsafe extern "C" fn sift_f2s_pair_edits(
             nkeys,
             km,
             &mut ch,
-        )
-    };
-    if why != SIFT_CONN_OK {
-        unsafe {
+        );
+        if why != SIFT_CONN_OK {
             sift_pg_w4_xs_fallback(if why == SIFT_CONN_OVERFLOW {
                 c"pair edit limit exceeded".as_ptr()
             } else {
@@ -597,29 +595,27 @@ pub unsafe extern "C" fn sift_f2s_pair_edits(
             if why == SIFT_CONN_OVERFLOW {
                 pg_rs_call(rel, |eb| sift_pg_w5b_refresh_for_edits(rel, false, eb));
             }
+
+            return false;
         }
-        return false;
-    }
-    let n = unsafe { sift_rs_f2b_cur_filter_edits(ch.keys, ch.kept.cast(), ch.n, nkeys) };
-    if n >= SIFT_SCOPE_DUE_PAIR_EDITS {
-        if unsafe {
-            sift_pg_w5b_rel_is_scope_am(rel)
+        let n = sift_rs_f2b_cur_filter_edits(ch.keys, ch.kept.cast(), ch.n, nkeys);
+        if n >= SIFT_SCOPE_DUE_PAIR_EDITS {
+            if sift_pg_w5b_rel_is_scope_am(rel)
                 && sift_f2s_pair_journals_current(rel, ord, m, snap, false, ptr::null_mut())
-        } {
-            return true;
+            {
+                return true;
+            }
+            pg_rs_call(rel, |eb| sift_pg_w5b_refresh_for_edits(rel, false, eb));
         }
-        unsafe { pg_rs_call(rel, |eb| sift_pg_w5b_refresh_for_edits(rel, false, eb)) };
-    }
-    if n > 0
-        && unsafe { sift_pg_pairs_multiset(rel.cast(), sift_pg_scope_spec_at(rel, ord).cast()) }
-    {
-        return false;
-    }
-    unsafe {
+        if n > 0 && sift_pg_pairs_multiset(rel.cast(), sift_pg_scope_spec_at(rel, ord).cast()) {
+            return false;
+        }
+
         *out = if n > 0 { ch.keys } else { ptr::null_mut() };
         *nout = n;
+
+        true
     }
-    true
 }
 
 /// Replaces `sift_f2s_pairs_unchanged` (`src/col/f2/scope/cur.c`).
@@ -713,53 +709,50 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
     allow_write: bool,
     fb: *mut *const c_char,
 ) -> *mut SiftScopePairMapC {
-    if !fb.is_null() {
-        unsafe { *fb = ptr::null() };
-    }
-    let ch = unsafe { &mut *ch_ptr };
-    if ch.n == 0 {
-        return ptr::null_mut();
-    }
-    let old = unsafe { &*old_ptr };
-    if old.pair_ckpt_v2.len == 0 && old.member_keys.len == 0 {
-        return unsafe { set_fb(fb, c"missing_pair_checkpoint") };
-    }
-    if (old.hdr.flags & SIFT_SMETA_MULTISET) != 0
-        && !unsafe { sift_scope_member_keys_exact(old_ptr) }
-    {
-        return unsafe { set_fb(fb, c"multiset_inexact_ckpt") };
-    }
-    let spec = unsafe { sift_pg_scope_spec_at(owner.cast(), ord) };
-    let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
-    cfg.owner = owner;
-    cfg.spec = spec;
-    let mut p: CScopeParts = unsafe { core::mem::zeroed() };
-    p.sc = (&raw const cfg).cast();
-    p.snap = snap;
-    p.heap = heap;
-    p.km = unsafe { sift_f2s_key_map(heap, owner.cast(), spec.cast(), allow_write) };
-    let (mut codes, mut ncodes) = (ptr::null_mut::<i64>(), 0u32);
-    if (old.hdr.flags & SIFT_SMETA_CODED_MEM) != 0 {
-        let mut words = vec![0i64; ch.n as usize];
-        unsafe { ptr::copy_nonoverlapping(ch.keys, words.as_mut_ptr(), ch.n as usize) };
-        let nwords = unsafe { sift_f2s_sorted_members(words.as_mut_ptr(), ch.n) };
-        let cap = sift_pg_w5b_maint_mem_cap();
-        cfg.mem = unsafe {
-            sift_f2s_mem_open(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !fb.is_null() {
+            *fb = ptr::null();
+        }
+        let ch = &mut *ch_ptr;
+        if ch.n == 0 {
+            return ptr::null_mut();
+        }
+        let old = &*old_ptr;
+        if old.pair_ckpt_v2.len == 0 && old.member_keys.len == 0 {
+            return set_fb(fb, c"missing_pair_checkpoint");
+        }
+        if (old.hdr.flags & SIFT_SMETA_MULTISET) != 0 && !sift_scope_member_keys_exact(old_ptr) {
+            return set_fb(fb, c"multiset_inexact_ckpt");
+        }
+        let spec = sift_pg_scope_spec_at(owner.cast(), ord);
+        let mut cfg: CScopeCfgFull = core::mem::zeroed();
+        cfg.owner = owner;
+        cfg.spec = spec;
+        let mut p: CScopeParts = core::mem::zeroed();
+        p.sc = (&raw const cfg).cast();
+        p.snap = snap;
+        p.heap = heap;
+        p.km = sift_f2s_key_map(heap, owner.cast(), spec.cast(), allow_write);
+        let (mut codes, mut ncodes) = (ptr::null_mut::<i64>(), 0u32);
+        if (old.hdr.flags & SIFT_SMETA_CODED_MEM) != 0 {
+            let mut words = vec![0i64; ch.n as usize];
+            ptr::copy_nonoverlapping(ch.keys, words.as_mut_ptr(), ch.n as usize);
+            let nwords = sift_f2s_sorted_members(words.as_mut_ptr(), ch.n);
+            let cap = sift_pg_w5b_maint_mem_cap();
+            cfg.mem = sift_f2s_mem_open(
                 heap,
                 owner.cast(),
                 ptr::null_mut(),
                 (&raw mut cfg).cast(),
                 false,
             )
-        }
-        .cast();
-        if cfg.mem.is_null() || unsafe { sift_f2s_mem_map(cfg.mem.cast()) }.is_null() {
-            return unsafe { set_fb(fb, c"coded_member_no_store") };
-        }
-        let mut all_stored = false;
-        if !unsafe {
-            sift_f2s_mem_translate_stored(
+            .cast();
+            if cfg.mem.is_null() || sift_f2s_mem_map(cfg.mem.cast()).is_null() {
+                return set_fb(fb, c"coded_member_no_store");
+            }
+            let mut all_stored = false;
+            if !sift_f2s_mem_translate_stored(
                 (&raw const cfg).cast(),
                 words.as_ptr(),
                 nwords,
@@ -767,40 +760,36 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
                 &mut ncodes,
                 cap,
                 &mut all_stored,
-            )
-        } {
-            return unsafe { set_fb(fb, c"coded_member_limit") };
-        }
-        if !all_stored {
-            if !codes.is_null() {
-                unsafe { sift_host_free(codes) };
+            ) {
+                return set_fb(fb, c"coded_member_limit");
             }
-            return unsafe { set_fb(fb, c"coded_member_unmapped") };
+            if !all_stored {
+                sift_pg_base::guard::free_opt(codes);
+                return set_fb(fb, c"coded_member_unmapped");
+            }
+            p.pair_changed = codes;
+            p.npair_changed = ncodes;
+        } else {
+            ch.n = sift_f2s_sorted_members(ch.keys, ch.n);
+            p.pair_changed = ch.keys;
+            p.npair_changed = ch.n;
         }
-        p.pair_changed = codes;
-        p.npair_changed = ncodes;
-    } else {
-        ch.n = unsafe { sift_f2s_sorted_members(ch.keys, ch.n) };
-        p.pair_changed = ch.keys;
-        p.npair_changed = ch.n;
-    }
-    let edits = unsafe { sift_f2s_probe_edited(&mut p) };
-    if edits.is_null() {
+        let edits = sift_f2s_probe_edited(&mut p);
+        if edits.is_null() {
+            sift_pg_base::guard::free_opt(codes);
+            return set_fb(fb, c"no_probe_index");
+        }
         if !codes.is_null() {
-            unsafe { sift_host_free(codes) };
+            sift_host_free(ch.keys);
+            ch.keys = codes;
+            ch.n = ncodes;
         }
-        return unsafe { set_fb(fb, c"no_probe_index") };
+        let mut dirty = ptr::null_mut();
+        if sift_scope_dirty_fast(old_ptr, edits, ch.keys, ch.n, &mut dirty) == 0 {
+            ch.n = 0;
+        }
+        edits
     }
-    if !codes.is_null() {
-        unsafe { sift_host_free(ch.keys) };
-        ch.keys = codes;
-        ch.n = ncodes;
-    }
-    let mut dirty = ptr::null_mut();
-    if unsafe { sift_scope_dirty_fast(old_ptr, edits, ch.keys, ch.n, &mut dirty) } == 0 {
-        ch.n = 0;
-    }
-    edits
 }
 
 /// Replaces `sift_f2s_changed_pairs` (`src/col/f2/scope/cur.c`).

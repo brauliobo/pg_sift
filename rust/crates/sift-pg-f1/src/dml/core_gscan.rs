@@ -85,27 +85,26 @@ pub(crate) unsafe fn sift_rs_f1_chain_end_step(
     xmax_out: *mut u32,
     cmax_out: *mut u32,
 ) -> bool {
-    match eval_chain_end_step(del_state, del_hot, del_xid, del_cid, del_succ) {
-        ChainEndAction::Follow {
-            next_key,
-            xmax,
-            cmax,
-        } => {
-            // SAFETY: caller provides writable output pointers.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match eval_chain_end_step(del_state, del_hot, del_xid, del_cid, del_succ) {
+            ChainEndAction::Follow {
+                next_key,
+                xmax,
+                cmax,
+            } => {
                 *next_key_out = next_key;
                 *xmax_out = xmax;
                 *cmax_out = cmax;
+
+                true
             }
-            true
-        }
-        ChainEndAction::Done { xmax, cmax } => {
-            // SAFETY: caller provides writable output pointers.
-            unsafe {
+            ChainEndAction::Done { xmax, cmax } => {
                 *xmax_out = xmax;
                 *cmax_out = cmax;
+
+                false
             }
-            false
         }
     }
 }

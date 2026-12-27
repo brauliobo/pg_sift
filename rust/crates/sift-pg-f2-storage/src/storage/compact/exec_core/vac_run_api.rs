@@ -339,7 +339,7 @@ pub(crate) fn release_chunk() {
     sift_mem_trim_os();
 }
 
-unsafe fn rewrite_output_budget(spent: u64) -> u64 {
+fn rewrite_output_budget(spent: u64) -> u64 {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         let budget = sift_f2_step_budget();
@@ -353,13 +353,10 @@ unsafe fn rewrite_output_budget(spent: u64) -> u64 {
 /// # Safety
 /// Always safe to call on a PG backend.
 pub unsafe extern "C" fn sift_f2_vac_output_budget() -> u64 {
-    // SAFETY: returns remaining write budget in maintenance step or `u64::MAX`.
-    unsafe {
-        if sift_maint_step_active() {
-            rewrite_output_budget(0)
-        } else {
-            u64::MAX
-        }
+    if sift_maint_step_active() {
+        rewrite_output_budget(0)
+    } else {
+        u64::MAX
     }
 }
 
@@ -818,9 +815,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             )?;
             fin.vac_done = vd;
             fin.vac_owed = vo;
-            if !step_out.is_null() {
-                *step_out = run_step;
-            }
+            sift_pg_base::guard::write_opt(step_out, run_step);
             Ok(stats)
         })
     }

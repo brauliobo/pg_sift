@@ -190,76 +190,70 @@ pub(crate) unsafe fn read_view_of(
     col: c_int,
     err: *mut SiftErrBuf,
 ) -> CColView {
-    let mut cv: CColView = unsafe { core::mem::zeroed() };
-    let n = unsafe { sift_f2as_pg_gran_read(v, col, 7, ptr::null_mut(), ptr::null_mut(), 0, err) };
-    return_on_error!(err, cv);
-    let nu = n.max(0) as usize;
-    let nl = unsafe { host_alloc_in(ptr::null_mut(), nu.max(1), 1, false) }.cast::<bool>();
-    let tg = unsafe { host_alloc_in(ptr::null_mut(), nu.max(1), 1, false) }.cast::<u8>();
-    cv.kind = if d.store == SIFT_COLS_INT {
-        SIFT_CELL_INT
-    } else if d.store == SIFT_COLS_STR || d.store == SIFT_COLS_VAR {
-        SIFT_CELL_STR
-    } else {
-        SIFT_CELL_F8
-    };
-    if cv.kind == SIFT_CELL_INT {
-        let iv = unsafe { host_alloc_in(ptr::null_mut(), nu.max(1) * size_of::<i64>(), 8, false) }
-            .cast::<i64>();
-        unsafe { sift_f2as_pg_gran_read(v, col, 3, iv.cast(), nl.cast(), 0, err) };
-        cv.i = iv;
-    } else if cv.kind == SIFT_CELL_F8 {
-        let fv = unsafe { host_alloc_in(ptr::null_mut(), nu.max(1) * size_of::<f64>(), 8, false) }
-            .cast::<f64>();
-        unsafe { sift_f2as_pg_gran_read(v, col, 4, fv.cast(), nl.cast(), 0, err) };
-        cv.f = fv;
-    } else {
-        let sc = unsafe {
-            host_alloc_in(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut cv: CColView = core::mem::zeroed();
+        let n = sift_f2as_pg_gran_read(v, col, 7, ptr::null_mut(), ptr::null_mut(), 0, err);
+        return_on_error!(err, cv);
+        let nu = n.max(0) as usize;
+        let nl = host_alloc_in(ptr::null_mut(), nu.max(1), 1, false).cast::<bool>();
+        let tg = host_alloc_in(ptr::null_mut(), nu.max(1), 1, false).cast::<u8>();
+        cv.kind = if d.store == SIFT_COLS_INT {
+            SIFT_CELL_INT
+        } else if d.store == SIFT_COLS_STR || d.store == SIFT_COLS_VAR {
+            SIFT_CELL_STR
+        } else {
+            SIFT_CELL_F8
+        };
+        if cv.kind == SIFT_CELL_INT {
+            let iv = host_alloc_in(ptr::null_mut(), nu.max(1) * size_of::<i64>(), 8, false)
+                .cast::<i64>();
+            sift_f2as_pg_gran_read(v, col, 3, iv.cast(), nl.cast(), 0, err);
+            cv.i = iv;
+        } else if cv.kind == SIFT_CELL_F8 {
+            let fv = host_alloc_in(ptr::null_mut(), nu.max(1) * size_of::<f64>(), 8, false)
+                .cast::<f64>();
+            sift_f2as_pg_gran_read(v, col, 4, fv.cast(), nl.cast(), 0, err);
+            cv.f = fv;
+        } else {
+            let sc = host_alloc_in(
                 ptr::null_mut(),
                 nu.max(1) * size_of::<CSiftStrCell>(),
                 8,
                 false,
             )
-        }
-        .cast::<CSiftStrCell>();
-        let sp = unsafe {
-            host_alloc_in(
+            .cast::<CSiftStrCell>();
+            let sp = host_alloc_in(
                 ptr::null_mut(),
                 nu.max(1) * size_of::<*const c_char>(),
                 8,
                 false,
             )
-        }
-        .cast::<*const c_char>();
-        let sl = unsafe { host_alloc_in(ptr::null_mut(), nu.max(1) * size_of::<u32>(), 4, false) }
-            .cast::<u32>();
-        unsafe { sift_f2as_pg_gran_read(v, col, 5, sc.cast(), ptr::null_mut(), 0, err) };
-        if !err_failed(err) {
-            for (r, &cell) in unsafe { sift_pg_base::guard::opt_slice(sc, nu) }
-                .iter()
-                .enumerate()
-            {
-                unsafe {
+            .cast::<*const c_char>();
+            let sl = host_alloc_in(ptr::null_mut(), nu.max(1) * size_of::<u32>(), 4, false)
+                .cast::<u32>();
+            sift_f2as_pg_gran_read(v, col, 5, sc.cast(), ptr::null_mut(), 0, err);
+            if !err_failed(err) {
+                for (r, &cell) in sift_pg_base::guard::opt_slice(sc, nu).iter().enumerate() {
                     *sp.add(r) = cell.p;
                     *sl.add(r) = cell.len;
                     *nl.add(r) = cell.isnull;
                 }
             }
+            cv.s = sp;
+            cv.slen = sl;
         }
-        cv.s = sp;
-        cv.slen = sl;
+        return_on_error!(err, cv);
+        sift_f2as_pg_gran_read(v, col, 2, tg.cast(), ptr::null_mut(), 0, err);
+        return_on_error!(err, cv);
+        cv.isnull = nl;
+        cv.tag = tg;
+        let has_path = !d.path.is_null() && *d.path != 0;
+        if d.col_type == SIFT_COLT_NUMERIC || has_path {
+            sift_f2_decode_payloads(v.cast(), col, &mut cv);
+        }
+        cv
     }
-    return_on_error!(err, cv);
-    unsafe { sift_f2as_pg_gran_read(v, col, 2, tg.cast(), ptr::null_mut(), 0, err) };
-    return_on_error!(err, cv);
-    cv.isnull = nl;
-    cv.tag = tg;
-    let has_path = !d.path.is_null() && unsafe { *d.path != 0 };
-    if d.col_type == SIFT_COLT_NUMERIC || has_path {
-        unsafe { sift_f2_decode_payloads(v.cast(), col, &mut cv) };
-    }
-    cv
 }
 
 unsafe fn time_window_impl(
@@ -295,38 +289,40 @@ unsafe fn granule_begin_impl(
     st: &mut CF2AggGranState,
     err: *mut SiftErrBuf,
 ) {
-    let index = unsafe { rd_off::<*mut c_void>(c, OFF_CTX_INDEX) };
-    let snap = unsafe { rd_off::<*mut sift_abi::HostSnap>(c, OFF_CTX_SNAP) };
-    let schema = unsafe { &*rd_off::<*const CSiftColSchema>(c, OFF_CTX_SCHEMA) };
-    let d = unsafe { &*rd_off::<*const CSiftPartDesc>(p, OFF_PART_D) };
-    let pin = unsafe { rd_off::<*mut CSiftF2PartPin>(p, OFF_PART_PIN) };
-    let part = unsafe { rd_off::<*const CSiftPart>(p, OFF_PART_PART) };
-    let px = unsafe { rd_off::<*const sift_abi::HostPendingIndex>(p, OFF_PART_PX) };
-    let cd = unsafe { rd_off::<*mut CSiftColDeltaPartMap>(p, OFF_PART_CD) };
-    let dg = if d.dv_blk != u32::MAX {
-        let r = unsafe { sift_f2as_pg_pin_aux(index.cast(), pin, 1, g, err) };
-        return_on_error!(err);
-        r
-    } else {
-        ptr::null()
-    };
-    let gm = unsafe { sift_f2as_pg_cdi_changes(cd, g) };
-    let pend_hit = if !px.is_null() {
-        if unsafe { cdi_gran_remaps(gm) } {
-            true
-        } else {
-            let tix = unsafe { sift_f2as_pg_pin_aux(index.cast(), pin, 2, 0, err) }
-                .cast::<CSiftTidIndexEntry>();
-            return_on_error!(err);
-            !tix.is_null() && unsafe { pdel_may_hit(px, tix.add(g as usize)) }
-        }
-    } else {
-        false
-    };
-    st.p = p;
-    st.g = g;
-    st.gm = gm;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let index = rd_off::<*mut c_void>(c, OFF_CTX_INDEX);
+        let snap = rd_off::<*mut sift_abi::HostSnap>(c, OFF_CTX_SNAP);
+        let schema = { &*rd_off::<*const CSiftColSchema>(c, OFF_CTX_SCHEMA) };
+        let d = { &*rd_off::<*const CSiftPartDesc>(p, OFF_PART_D) };
+        let pin = rd_off::<*mut CSiftF2PartPin>(p, OFF_PART_PIN);
+        let part = { rd_off::<*const CSiftPart>(p, OFF_PART_PART) };
+        let px = { rd_off::<*const sift_abi::HostPendingIndex>(p, OFF_PART_PX) };
+        let cd = rd_off::<*mut CSiftColDeltaPartMap>(p, OFF_PART_CD);
+        let dg = if d.dv_blk != u32::MAX {
+            let r = sift_f2as_pg_pin_aux(index.cast(), pin, 1, g, err);
+            return_on_error!(err);
+            r
+        } else {
+            ptr::null()
+        };
+        let gm = sift_f2as_pg_cdi_changes(cd, g);
+        let pend_hit = if !px.is_null() {
+            if cdi_gran_remaps(gm) {
+                true
+            } else {
+                let tix =
+                    sift_f2as_pg_pin_aux(index.cast(), pin, 2, 0, err).cast::<CSiftTidIndexEntry>();
+                return_on_error!(err);
+                !tix.is_null() && pdel_may_hit(px, tix.add(g as usize))
+            }
+        } else {
+            false
+        };
+        st.p = p;
+        st.g = g;
+        st.gm = gm;
+
         sift_f2as_pg_lazy_gran_open(
             index.cast(),
             part,
@@ -336,36 +332,34 @@ unsafe fn granule_begin_impl(
             st.v.as_mut_ptr().cast(),
             err,
         );
-    }
-    return_on_error!(err);
-    let nrows = c_int::from(st.lg.gd.nrows);
-    st.gran.n = nrows;
-    st.gran.views = unsafe {
-        host_alloc_in(
+
+        return_on_error!(err);
+        let nrows = c_int::from(st.lg.gd.nrows);
+        st.gran.n = nrows;
+        st.gran.views = host_alloc_in(
             ptr::null_mut(),
             (schema.ncols.max(1) as usize) * size_of::<CColView>(),
             8,
             true,
         )
-    }
-    .cast::<CColView>();
-    st.gran.tid = ptr::null_mut();
-    if pend_hit || !gm.is_null() {
-        unsafe { gran_tids(c, st, err) };
+        .cast::<CColView>();
+        st.gran.tid = ptr::null_mut();
+        if pend_hit || !gm.is_null() {
+            gran_tids(c, st, err);
+            return_on_error!(err);
+        }
+        let mut dead = [0u64; SIFT_DV_MASK_WORDS];
+        let any_dead =
+            !dg.is_null() && sift_f2as_pg_dv_mask64(dg, snap, dead.as_mut_ptr(), err) > 0;
         return_on_error!(err);
-    }
-    let mut dead = [0u64; SIFT_DV_MASK_WORDS];
-    let any_dead =
-        !dg.is_null() && unsafe { sift_f2as_pg_dv_mask64(dg, snap, dead.as_mut_ptr(), err) } > 0;
-    return_on_error!(err);
-    if any_dead {
-        let cur = unsafe { rd_off::<u64>(c, OFF_CTX_DIRTY_ROWS) };
-        unsafe { wr_off(c, OFF_CTX_DIRTY_ROWS, cur + (nrows.max(0) as u64)) };
-    }
-    let words = (nrows.max(0) as usize).div_ceil(64).max(1);
-    st.gran.live =
-        unsafe { host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, false) }.cast::<u64>();
-    unsafe {
+        if any_dead {
+            let cur = rd_off::<u64>(c, OFF_CTX_DIRTY_ROWS);
+            wr_off(c, OFF_CTX_DIRTY_ROWS, cur + (nrows.max(0) as u64));
+        }
+        let words = (nrows.max(0) as usize).div_ceil(64).max(1);
+        st.gran.live =
+            host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, false).cast::<u64>();
+
         read_live_rows_impl(
             st.gran.live,
             nrows,
@@ -422,39 +416,40 @@ unsafe fn granule_views_rows_impl(
     nrows: c_int,
     err: *mut SiftErrBuf,
 ) {
-    if nleaves_in <= 0 {
-        return;
-    }
-    let index = unsafe { rd_off::<*mut c_void>(c, OFF_CTX_INDEX) };
-    let f = unsafe { &*rd_off::<*const CSiftF2Rel>(c, OFF_CTX_F) };
-    let schema = unsafe { &*rd_off::<*const CSiftColSchema>(c, OFF_CTX_SCHEMA) };
-    let mut leaves_vec: Vec<c_int> =
-        unsafe { slice::from_raw_parts(leaves_in, nleaves_in as usize) }.to_vec();
-    if !st.gm.is_null() {
-        unsafe { collect_gran_group_leaves(st.gm, f.parent, schema.ncols, &mut leaves_vec, err) };
-        return_on_error!(err);
-    }
-    let mut chunks = Vec::with_capacity(leaves_vec.len() * 2);
-    for &lf in &leaves_vec {
-        let lfu = lf as usize;
-        let pc = if !f.parent.is_null() {
-            c_int::from(unsafe { *f.parent.add(lfu) })
-        } else {
-            -1
-        };
-        let lv = unsafe { &*st.gran.views.add(lfu) };
-        if lv.isnull.is_null() && lv.keyp.is_null() {
-            chunks.push(lf + 1);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if nleaves_in <= 0 {
+            return;
         }
-        if !st.gm.is_null() && pc >= 0 {
-            let pv = unsafe { &*st.gran.views.add(pc as usize) };
-            if pv.isnull.is_null() && pv.keyp.is_null() {
-                chunks.push(pc + 1);
+        let index = rd_off::<*mut c_void>(c, OFF_CTX_INDEX);
+        let f = { &*rd_off::<*const CSiftF2Rel>(c, OFF_CTX_F) };
+        let schema = { &*rd_off::<*const CSiftColSchema>(c, OFF_CTX_SCHEMA) };
+        let mut leaves_vec: Vec<c_int> =
+            slice::from_raw_parts(leaves_in, nleaves_in as usize).to_vec();
+        if !st.gm.is_null() {
+            collect_gran_group_leaves(st.gm, f.parent, schema.ncols, &mut leaves_vec, err);
+            return_on_error!(err);
+        }
+        let mut chunks = Vec::with_capacity(leaves_vec.len() * 2);
+        for &lf in &leaves_vec {
+            let lfu = lf as usize;
+            let pc = if !f.parent.is_null() {
+                c_int::from(*f.parent.add(lfu))
+            } else {
+                -1
+            };
+            let lv = &*st.gran.views.add(lfu);
+            if lv.isnull.is_null() && lv.keyp.is_null() {
+                chunks.push(lf + 1);
+            }
+            if !st.gm.is_null() && pc >= 0 {
+                let pv = &*st.gran.views.add(pc as usize);
+                if pv.isnull.is_null() && pv.keyp.is_null() {
+                    chunks.push(pc + 1);
+                }
             }
         }
-    }
-    if !chunks.is_empty() {
-        unsafe {
+        if !chunks.is_empty() {
             sift_f2as_pg_lazy_gran_load(
                 index.cast(),
                 &mut st.lg,
@@ -462,37 +457,35 @@ unsafe fn granule_views_rows_impl(
                 chunks.len() as c_int,
                 err,
             );
-        }
-        return_on_error!(err);
-    }
-    let cols = schema.cols.cast::<SiftColDef>();
-    for &lf in &leaves_vec {
-        let lfu = lf as usize;
-        let pc = if !f.parent.is_null() {
-            c_int::from(unsafe { *f.parent.add(lfu) })
-        } else {
-            -1
-        };
-        if !st.gm.is_null() && pc >= 0 {
-            let pv = unsafe { &mut *st.gran.views.add(pc as usize) };
-            if pv.isnull.is_null() && pv.keyp.is_null() {
-                *pv =
-                    unsafe { read_view_of(&*cols.add(pc as usize), st.v.as_ptr().cast(), pc, err) };
-                return_on_error!(err);
-            }
-        }
-        let lv = unsafe { &mut *st.gran.views.add(lfu) };
-        if !lv.isnull.is_null() || !lv.keyp.is_null() {
-            continue;
-        }
-        if !f.key_leaf.is_null() && unsafe { *f.key_leaf.add(lfu) } {
-            lv.keyp = unsafe { sift_f2_decode_keyp(st.v.as_ptr().cast(), lf, st.gran.n) };
-        } else if rows.is_null() {
-            *lv = unsafe { read_view_of(&*cols.add(lfu), st.v.as_ptr().cast(), lf, err) };
+
             return_on_error!(err);
-        } else {
-            *lv = unsafe {
-                sift_f2_decode_view(
+        }
+        let cols = schema.cols.cast::<SiftColDef>();
+        for &lf in &leaves_vec {
+            let lfu = lf as usize;
+            let pc = if !f.parent.is_null() {
+                c_int::from(*f.parent.add(lfu))
+            } else {
+                -1
+            };
+            if !st.gm.is_null() && pc >= 0 {
+                let pv = &mut *st.gran.views.add(pc as usize);
+                if pv.isnull.is_null() && pv.keyp.is_null() {
+                    *pv = read_view_of(&*cols.add(pc as usize), st.v.as_ptr().cast(), pc, err);
+                    return_on_error!(err);
+                }
+            }
+            let lv = &mut *st.gran.views.add(lfu);
+            if !lv.isnull.is_null() || !lv.keyp.is_null() {
+                continue;
+            }
+            if !f.key_leaf.is_null() && *f.key_leaf.add(lfu) {
+                lv.keyp = sift_f2_decode_keyp(st.v.as_ptr().cast(), lf, st.gran.n);
+            } else if rows.is_null() {
+                *lv = read_view_of(&*cols.add(lfu), st.v.as_ptr().cast(), lf, err);
+                return_on_error!(err);
+            } else {
+                *lv = sift_f2_decode_view(
                     cols.add(lfu).cast(),
                     st.v.as_ptr().cast(),
                     lf,
@@ -500,12 +493,10 @@ unsafe fn granule_views_rows_impl(
                     false,
                     rows,
                     nrows,
-                )
-            };
+                );
+            }
         }
-    }
-    if !st.gm.is_null() {
-        unsafe {
+        if !st.gm.is_null() {
             sift_f2as_pg_cdi_patch_granule(
                 st.gm,
                 schema.ncols,
@@ -605,16 +596,16 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_pending(
     out: *mut *const sift_abi::HostPendingIndex,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (index, snap, staged_px) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (index, snap, staged_px) = (
             rd_off::<*mut c_void>(c, OFF_CTX_INDEX),
             rd_off::<*mut sift_abi::HostSnap>(c, OFF_CTX_SNAP),
             rd_off::<*const c_void>(c, OFF_CTX_STAGED_PX),
-        )
-    };
-    let res =
-        unsafe { sift_f2as_pg_pending_head(index.cast(), part_id, pd_head, snap, staged_px, err) };
-    unsafe { finish_out(out, err, res.cast_const()) }
+        );
+        let res = sift_f2as_pg_pending_head(index.cast(), part_id, pd_head, snap, staged_px, err);
+        finish_out(out, err, res.cast_const())
+    }
 }
 
 /// # Safety
@@ -639,7 +630,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_entry_meets_time(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut cl: CF2TimeWin = unsafe { core::mem::zeroed() };
+    let mut cl: CF2TimeWin = CF2TimeWin::default();
     unsafe { time_window_impl(c, e, w, &mut cl, err) };
     let ok = !err_failed(err) && unsafe { sift_f2_entry_meets_time(e.cast(), &cl) };
     unsafe { finish_out(out, err, ok) }
@@ -655,7 +646,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_part_meets_time(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut cl: CF2TimeWin = unsafe { core::mem::zeroed() };
+    let mut cl: CF2TimeWin = CF2TimeWin::default();
     unsafe { time_window_impl(c, e, w, &mut cl, err) };
     let ok = !err_failed(err) && unsafe { sift_f2_part_meets_time(d.cast(), &cl) };
     unsafe { finish_out(out, err, ok) }
@@ -671,54 +662,54 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_part_open(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = (|| -> *mut c_void {
-        let cx =
-            unsafe { sift_f2agg_mcxt_create(ptr::null_mut(), c"sift f2 agg part".as_ptr(), err) };
-        if err_failed(err) || cx.is_null() {
-            return ptr::null_mut();
-        }
-        let old = unsafe { sift_r3_pg_mcxt_switch(cx) };
-        let p = unsafe { host_alloc_in(cx, F2AGG_PART_SIZE, 8, true) };
-        let index = unsafe { rd_off::<*mut c_void>(c, OFF_CTX_INDEX) };
-        let plan = unsafe { rd_off::<*const c_void>(c, OFF_CTX_PLAN) };
-        let pin = unsafe {
-            sift_f2as_pg_pin_open(index.cast(), d, (*e).part_id as u32, false, false, err)
-        };
-        if err_failed(err) || pin.is_null() {
-            unsafe { sift_r3_pg_mcxt_switch(old) };
-            return ptr::null_mut();
-        }
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let res = (|| -> *mut c_void {
+            let cx = sift_f2agg_mcxt_create(ptr::null_mut(), c"sift f2 agg part".as_ptr(), err);
+            if err_failed(err) || cx.is_null() {
+                return ptr::null_mut();
+            }
+            let old = sift_r3_pg_mcxt_switch(cx);
+            let p = host_alloc_in(cx, F2AGG_PART_SIZE, 8, true);
+            let index = rd_off::<*mut c_void>(c, OFF_CTX_INDEX);
+            let plan = { rd_off::<*const c_void>(c, OFF_CTX_PLAN) };
+            let pin =
+                sift_f2as_pg_pin_open(index.cast(), d, (*e).part_id as u32, false, false, err);
+            if err_failed(err) || pin.is_null() {
+                sift_r3_pg_mcxt_switch(old);
+                return ptr::null_mut();
+            }
+
             wr_off(p, OFF_PART_CX, cx);
             wr_off(p, OFF_PART_E, e);
             wr_off(p, OFF_PART_D, d);
             wr_off(p, OFF_PART_PX, px);
             sift_f2as_pg_f2agg_pin_attach(pin, p, cx, err);
-        }
-        if err_failed(err) {
-            unsafe { sift_r3_pg_mcxt_switch(old) };
-            return ptr::null_mut();
-        }
-        let (part, dir) = unsafe { ((*pin).part, (*pin).gdir) };
-        let ngranules = unsafe { (*part).hdr.ngranules };
-        let tv = unsafe { sift_f2as_pg_cd_view_tail(plan, e) };
-        let mver = unsafe { rd_off::<u64>(plan, crate::leaf::pg_leaf::OFF_PLAN_MVER) };
-        let xc = unsafe { c.byte_add(OFF_CTX_XC) };
-        let cd = unsafe { sift_f2as_pg_cdi_snapshot_map(index.cast(), e, tv, mver, part, xc, err) };
-        unsafe { sift_r3_pg_mcxt_switch(old) };
-        return_on_error!(err, ptr::null_mut());
-        let untrusted =
-            unsafe { rd_off::<bool>(c, OFF_CTX_VM_UNTRUSTED) } || dvd_part_takes(unsafe { &*d });
-        unsafe {
+
+            if err_failed(err) {
+                sift_r3_pg_mcxt_switch(old);
+                return ptr::null_mut();
+            }
+            let (part, dir) = ((*pin).part, (*pin).gdir);
+            let ngranules = (*part).hdr.ngranules;
+            let tv = sift_f2as_pg_cd_view_tail(plan, e);
+            let mver = rd_off::<u64>(plan, crate::leaf::pg_leaf::OFF_PLAN_MVER);
+            let xc = c.byte_add(OFF_CTX_XC);
+            let cd = sift_f2as_pg_cdi_snapshot_map(index.cast(), e, tv, mver, part, xc, err);
+            sift_r3_pg_mcxt_switch(old);
+            return_on_error!(err, ptr::null_mut());
+            let untrusted = rd_off::<bool>(c, OFF_CTX_VM_UNTRUSTED) || dvd_part_takes(&*d);
+
             wr_off(p, OFF_PART_PART, part);
             wr_off(p, OFF_PART_DIR, dir);
             wr_off(p, OFF_PART_CD, cd);
             wr_off(p, OFF_PART_NGRANULES, ngranules);
             wr_off(c, OFF_CTX_VM_UNTRUSTED, untrusted);
-        }
-        p
-    })();
-    unsafe { finish_out(out, err, res) }
+
+            p
+        })();
+        finish_out(out, err, res)
+    }
 }
 
 /// # Safety

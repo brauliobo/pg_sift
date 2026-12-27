@@ -300,13 +300,13 @@ pub unsafe fn sift_rs_f1_live_audit(
     nunits: u32,
     a_out: *mut CSiftLiveAudit,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `l` is valid.
-    // SAFETY: `units` holds `nunits` elements.
-    let (lv, us) = unsafe { (&*l, opt_slice(units, nunits as usize)) };
-    let w = run_live_walk(lv, us)?;
-    // SAFETY: `a_out` is writable.
-    unsafe { *a_out = w.audit };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (lv, us) = (&*l, opt_slice(units, nunits as usize));
+        let w = run_live_walk(lv, us)?;
+        *a_out = w.audit;
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -317,41 +317,39 @@ pub unsafe fn sift_rs_f1_live_repair(
     nunits: u32,
     a_out: *mut CSiftLiveAudit,
 ) -> Result<(), sift_host::SiftError> {
-    {
-        // SAFETY: `l` is valid.
-        // SAFETY: `units` holds `nunits` elements.
-        let (lv, us) = unsafe { (&*l, opt_slice(units, nunits as usize)) };
-        let mut w = run_live_walk(lv, us)?;
-        let s = live_start(lv.nsb) as u64;
-        for i in 0..lv.npages {
-            let nbytes = page_bytes(lv, i);
-            let p0 = i as u64 * (SIFT_PAGE_PAYLOAD as u64);
-            let (h_ptr, h_len) = if p0 < s {
-                let len = u64::from(nbytes).min(s - p0) as usize;
-                // SAFETY: `p0 + len <= w.head.len()`.
-                (unsafe { w.head.as_ptr().add(p0 as usize) }, len)
-            } else {
-                (core::ptr::null(), 0)
-            };
-            // SAFETY: rewrites page if damaged or modified under SIFT_HOST_TRY.
-            let written = host_out(false, |output, err| unsafe {
-                sift_f1c_live_rewrite_page_try(
-                    lv.index,
-                    lv.first + i,
-                    lv.seg_gen,
-                    nbytes,
-                    h_ptr,
-                    h_len,
-                    output,
-                    err,
-                )
-            })?;
-            if written {
-                w.audit.pages_written += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let (lv, us) = (&*l, opt_slice(units, nunits as usize));
+            let mut w = run_live_walk(lv, us)?;
+            let s = live_start(lv.nsb) as u64;
+            for i in 0..lv.npages {
+                let nbytes = page_bytes(lv, i);
+                let p0 = i as u64 * (SIFT_PAGE_PAYLOAD as u64);
+                let (h_ptr, h_len) = if p0 < s {
+                    let len = u64::from(nbytes).min(s - p0) as usize;
+                    (w.head.as_ptr().add(p0 as usize), len)
+                } else {
+                    (core::ptr::null(), 0)
+                };
+                let written = host_out(false, |output, err| {
+                    sift_f1c_live_rewrite_page_try(
+                        lv.index,
+                        lv.first + i,
+                        lv.seg_gen,
+                        nbytes,
+                        h_ptr,
+                        h_len,
+                        output,
+                        err,
+                    )
+                })?;
+                if written {
+                    w.audit.pages_written += 1;
+                }
             }
+            *a_out = w.audit;
+            Ok(())
         }
-        // SAFETY: `a_out` is writable.
-        unsafe { *a_out = w.audit };
-        Ok(())
     }
 }

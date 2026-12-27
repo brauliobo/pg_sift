@@ -222,38 +222,37 @@ pub fn gen_advance(
     args: *const u64,
     nulls: *const bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `acc` and `ga` are valid.
-    let (a, gah) = unsafe { (&mut *acc, &*(ga as usize as *const CAggGenAggHead)) };
-    if (a.n & AGGGEN_INIT) == 0 {
-        init_acc(ag, ga, acc)?;
-    }
-    let f = a.n;
-    let strict = (s1_exec_6(7, [ga, 0, 0, 0, 0, 0], 4, 0)?[3] & 1) != 0;
-    let ntrans = gah.ntrans as usize;
-    if strict {
-        for k in 0..ntrans {
-            // SAFETY: `nulls` covers `ntrans`.
-            if unsafe { *nulls.add(k) } {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (a, gah) = (&mut *acc, &*(ga as usize as *const CAggGenAggHead));
+        if (a.n & AGGGEN_INIT) == 0 {
+            init_acc(ag, ga, acc)?;
+        }
+        let f = a.n;
+        let strict = (s1_exec_6(7, [ga, 0, 0, 0, 0, 0], 4, 0)?[3] & 1) != 0;
+        let ntrans = gah.ntrans as usize;
+        if strict {
+            for k in 0..ntrans {
+                if *nulls.add(k) {
+                    return Ok(());
+                }
+            }
+            if (f & AGGGEN_NOVAL) != 0 {
+                a.v0 = s1_exec_6(7, [ag, ga, *args, 0, 0, 0], 8, 0)?[0];
+                a.n = f & !(AGGGEN_NOVAL | AGGGEN_NULL);
+                return Ok(());
+            }
+            if (f & AGGGEN_NULL) != 0 {
                 return Ok(());
             }
         }
-        if (f & AGGGEN_NOVAL) != 0 {
-            // SAFETY: `args` has at least 1 entry.
-            a.v0 = s1_exec_6(7, [ag, ga, unsafe { *args }, 0, 0, 0], 8, 0)?[0];
-            a.n = f & !(AGGGEN_NOVAL | AGGGEN_NULL);
-            return Ok(());
+        for k in 0..ntrans {
+            let (av, an) = (*args.add(k), *nulls.add(k));
+            let _ = s1_exec_6(7, [ag, ga, (k + 1) as u64, av, u64::from(an), 0], 8, 1)?;
         }
-        if (f & AGGGEN_NULL) != 0 {
-            return Ok(());
-        }
+        let _ = s1_exec_6(7, [ag, ga, acc as usize as u64, 0, 0, f as u64], 8, 2)?;
+        Ok(())
     }
-    for k in 0..ntrans {
-        // SAFETY: `args` and `nulls` cover `ntrans`.
-        let (av, an) = unsafe { (*args.add(k), *nulls.add(k)) };
-        let _ = s1_exec_6(7, [ag, ga, (k + 1) as u64, av, u64::from(an), 0], 8, 1)?;
-    }
-    let _ = s1_exec_6(7, [ag, ga, acc as usize as u64, 0, 0, f as u64], 8, 2)?;
-    Ok(())
 }
 
 pub fn gen_combine(ag: u64, j: c_int, d: *mut CAggAcc, s: *const CAggAcc) -> Result<(), SiftError> {

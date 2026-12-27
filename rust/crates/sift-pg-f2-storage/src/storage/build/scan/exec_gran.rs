@@ -110,7 +110,7 @@ unsafe fn probe_skips(
         if sqk.is_null() || decided[k] || exceptions[k] {
             continue;
         }
-        unsafe { sift_scan_pg_stat(STAT_SKIP_PROBED, 1) };
+        sift_scan_pg_stat(STAT_SKIP_PROBED, 1);
         let no_nulls =
             !zones[k].is_null() && unsafe { (*zones[k].add((g - g0) as usize)).nnull } == 0;
         let sv = unsafe { skip_probe_one(rel, s, part, pp.skip, sqk, g, no_nulls)? };
@@ -142,132 +142,129 @@ unsafe fn granule_ruled_out(
     decided: &mut [bool],
     exceptions: &mut [bool],
 ) -> Result<bool, SiftError> {
-    let part = unsafe { (*pin).part };
-    let bridge_miss = unsafe { sift_f2_scan_bridge_granule_miss(s, pp.cd_map, g, tix.cast()) };
-    let router_miss = !bridge_miss
-        && !info.router.is_null()
-        && !unsafe { sift_scope_router_wants(info.router.cast(), (*part).hdr.part_gen, g) };
-    if bridge_miss || router_miss {
-        if router_miss {
-            unsafe { sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ROUTER, 1) };
-        }
-        if !info.bridge_seen.is_null() {
-            unsafe { *info.bridge_seen += 1 };
-        }
-        return Ok(true);
-    }
-    let np = info.npreds.max(0) as usize;
-    if pp.npatch > 0 || pp.nexc > 0 {
-        for (k, p) in unsafe { sift_pg_base::guard::opt_slice(info.preds, np) }
-            .iter()
-            .enumerate()
-        {
-            let mut has_exc =
-                pp.npatch > 0 && unsafe { sift_f2_exc_has(pp.patch, pp.npatch, g, p.col) };
-            if !has_exc && pp.nexc > 0 && p.op != COLOP_KEY_EXISTS {
-                has_exc =
-                    unsafe { exc_blocks_pred_op(rel, pin, part, schema, p, pp.exc, pp.nexc, g)? };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let part = (*pin).part;
+        let bridge_miss = sift_f2_scan_bridge_granule_miss(s, pp.cd_map, g, tix.cast());
+        let router_miss = !bridge_miss
+            && !info.router.is_null()
+            && !sift_scope_router_wants(info.router.cast(), (*part).hdr.part_gen, g);
+        if bridge_miss || router_miss {
+            if router_miss {
+                sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ROUTER, 1);
             }
-            exceptions[k] = has_exc;
+            if !info.bridge_seen.is_null() {
+                *info.bridge_seen += 1;
+            }
+            return Ok(true);
         }
-    }
-    let nrows = if dir.is_null() {
-        0
-    } else {
-        u32::from(unsafe { (*dir.add(g as usize)).nrows })
-    };
-    let mut zone_skip = false;
-    for k in 0..np {
-        if zone_skip || zones[k].is_null() {
-            continue;
+        let np = info.npreds.max(0) as usize;
+        if pp.npatch > 0 || pp.nexc > 0 {
+            for (k, p) in sift_pg_base::guard::opt_slice(info.preds, np)
+                .iter()
+                .enumerate()
+            {
+                let mut has_exc = pp.npatch > 0 && sift_f2_exc_has(pp.patch, pp.npatch, g, p.col);
+                if !has_exc && pp.nexc > 0 && p.op != COLOP_KEY_EXISTS {
+                    has_exc = exc_blocks_pred_op(rel, pin, part, schema, p, pp.exc, pp.nexc, g)?;
+                }
+                exceptions[k] = has_exc;
+            }
         }
-        let (p, z) = unsafe { (&*info.preds.add(k), &*zones[k].add((g - g0) as usize)) };
-        let col_def = unsafe { &*(*schema).cols.add(p.col as usize) };
-        let pset = unsafe { info.psets.cast::<crate::host::CSiftPredSet>().add(k) };
-        let zv = unsafe {
-            sift_f2_zone_verdict(
+        let nrows = if dir.is_null() {
+            0
+        } else {
+            u32::from((*dir.add(g as usize)).nrows)
+        };
+        let mut zone_skip = false;
+        for k in 0..np {
+            if zone_skip || zones[k].is_null() {
+                continue;
+            }
+            let (p, z) = (&*info.preds.add(k), &*zones[k].add((g - g0) as usize));
+            let col_def = &*(*schema).cols.add(p.col as usize);
+            let pset = info.psets.cast::<crate::host::CSiftPredSet>().add(k);
+            let zv = sift_f2_zone_verdict(
                 core::ptr::from_ref(col_def).cast(),
                 core::ptr::from_ref(p).cast(),
                 z,
                 nrows,
                 exceptions[k],
                 pset.cast(),
-            )
-        };
-        zone_skip = zv == ZoneVerdict::ZNone;
-        decided[k] = zv == ZoneVerdict::ZAll;
-    }
-    if !zone_skip && info.nzones > 0 {
-        let mut zop = CScanOp {
-            rel,
-            s,
-            schema,
-            pin,
-            g,
-            u0: u64::from(nrows),
-            p0: exc.cast_mut().cast(),
-            n: nexc,
-            ..Default::default()
-        };
-        pg_op(13, &mut zop)?;
-        zone_skip = zop.b0;
-    }
-    if !zone_skip && pp.dm_use && !pp.daymask.is_null() {
-        let mut dm_op = CScanOp {
-            pp: core::ptr::from_ref(pp).cast_mut(),
-            ..Default::default()
-        };
-        unsafe { sift_scan_pg_misc_cb(13, &mut dm_op) };
-        let dm_col = dm_op.k;
-        if !unsafe { sift_f2_exc_has(pp.patch, pp.npatch, g, dm_col) }
-            && !unsafe { sift_f2_exc_has(pp.exc, pp.nexc, g, dm_col) }
-            && !unsafe { sift_daymask_overlaps(pp.daymask.cast(), g, pp.dm_lo, pp.dm_hi) }
-        {
-            zone_skip = true;
+            );
+            zone_skip = zv == ZoneVerdict::ZNone;
+            decided[k] = zv == ZoneVerdict::ZAll;
         }
-    }
-    if !info.bridge_seen.is_null() {
-        unsafe { *info.bridge_seen += 1 };
-    }
-    if zone_skip {
-        unsafe {
+        if !zone_skip && info.nzones > 0 {
+            let mut zop = CScanOp {
+                rel,
+                s,
+                schema,
+                pin,
+                g,
+                u0: u64::from(nrows),
+                p0: exc.cast_mut().cast(),
+                n: nexc,
+                ..Default::default()
+            };
+            pg_op(13, &mut zop)?;
+            zone_skip = zop.b0;
+        }
+        if !zone_skip && pp.dm_use && !pp.daymask.is_null() {
+            let mut dm_op = CScanOp {
+                pp: core::ptr::from_ref(pp).cast_mut(),
+                ..Default::default()
+            };
+            sift_scan_pg_misc_cb(13, &mut dm_op);
+            let dm_col = dm_op.k;
+            if !sift_f2_exc_has(pp.patch, pp.npatch, g, dm_col)
+                && !sift_f2_exc_has(pp.exc, pp.nexc, g, dm_col)
+                && !sift_daymask_overlaps(pp.daymask.cast(), g, pp.dm_lo, pp.dm_hi)
+            {
+                zone_skip = true;
+            }
+        }
+        if !info.bridge_seen.is_null() {
+            *info.bridge_seen += 1;
+        }
+        if zone_skip {
             sift_scan_pg_stat(STAT_ZONE_SKIPPED, 1);
             sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ZONE, 1);
+
+            return Ok(true);
         }
-        return Ok(true);
-    }
-    if unsafe { sift_f2_scan_tid_granule_miss(s, pp.cd_map, g, tix.cast()) } {
-        unsafe { sift_scan_pg_gran_stat(s, GSTAT_PRUNED_TID, 1) };
-        return Ok(true);
-    }
-    if !unsafe { probe_skips(rel, s, info, part, pp, zones, g0, g, exceptions, decided)? } {
-        return Ok(true);
-    }
-    if info.ndyn_preds > 0 {
-        let gm = unsafe { sift_cdi_map_granule(pp.cd_map.cast(), g) };
-        let mut dop = CScanOp {
-            rel,
-            s,
-            schema,
-            pin,
-            g,
-            p0: gm.cast_mut().cast(),
-            ..Default::default()
-        };
-        pg_op(14, &mut dop)?;
-        if dop.n == SIFT_STORE_PRUNE_ZONE {
-            unsafe {
+        if sift_f2_scan_tid_granule_miss(s, pp.cd_map, g, tix.cast()) {
+            sift_scan_pg_gran_stat(s, GSTAT_PRUNED_TID, 1);
+            return Ok(true);
+        }
+        if !probe_skips(rel, s, info, part, pp, zones, g0, g, exceptions, decided)? {
+            return Ok(true);
+        }
+        if info.ndyn_preds > 0 {
+            let gm = sift_cdi_map_granule(pp.cd_map.cast(), g);
+            let mut dop = CScanOp {
+                rel,
+                s,
+                schema,
+                pin,
+                g,
+                p0: gm.cast_mut().cast(),
+                ..Default::default()
+            };
+            pg_op(14, &mut dop)?;
+            if dop.n == SIFT_STORE_PRUNE_ZONE {
                 sift_scan_pg_stat(STAT_ZONE_SKIPPED, 1);
                 sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ZONE, 1);
+
+                return Ok(true);
             }
-            return Ok(true);
+            if dop.n == SIFT_STORE_PRUNE_SKIP {
+                sift_scan_pg_gran_stat(s, GSTAT_PRUNED_SKIP, 1);
+                return Ok(true);
+            }
         }
-        if dop.n == SIFT_STORE_PRUNE_SKIP {
-            unsafe { sift_scan_pg_gran_stat(s, GSTAT_PRUNED_SKIP, 1) };
-            return Ok(true);
-        }
+        Ok(false)
     }
-    Ok(false)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -282,106 +279,107 @@ unsafe fn scan_granules(
     px: *const sift_abi::HostPendingIndex,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
-    let (part, dir, ppr) = unsafe { ((*pin).part, (*pin).gdir, &*pp) };
-    let info = unsafe { CScanPgInfo::load(s) };
-    let mut need_tix = CScanOp {
-        s,
-        px,
-        ..Default::default()
-    };
-    unsafe { sift_scan_pg_misc_cb(6, &mut need_tix) };
-    let tix = if need_tix.b0 {
-        let mut top = CScanOp {
-            rel,
-            pin,
-            k: -1,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (part, dir, ppr) = ((*pin).part, (*pin).gdir, &*pp);
+        let info = CScanPgInfo::load(s);
+        let mut need_tix = CScanOp {
+            s,
+            px,
             ..Default::default()
         };
-        pg_op(12, &mut top)?;
-        top.p0
-    } else {
-        ptr::null_mut()
-    };
-    let np = info.npreds.max(1) as usize;
-    let mut zones = vec![ptr::null::<SiftZone>(); np];
-    for k in 0..info.npreds.max(0) as usize {
-        let col = unsafe { (*info.preds.add(k)).col };
-        let mut zop = CScanOp {
-            rel,
-            pin,
-            k: col,
-            ..Default::default()
-        };
-        pg_op(12, &mut zop)?;
-        zones[k] = if zop.p0.is_null() {
-            ptr::null()
-        } else {
-            unsafe { zop.p0.cast::<SiftZone>().add(g0 as usize) }
-        };
-    }
-    let bound_zones = if !info.bound.is_null() {
-        let bcol = unsafe { *info.sink_leaves.add(info.bound_sink_leaf as usize) };
-        let mut bop = CScanOp {
-            rel,
-            pin,
-            k: bcol,
-            ..Default::default()
-        };
-        pg_op(12, &mut bop)?;
-        bop.p0.cast::<SiftZone>()
-    } else {
-        ptr::null()
-    };
-    let _gcx_guard = ExactCxGuard::new(info.cx, c"sift f2 granule")?;
-    let gcx = _gcx_guard.0;
-    let mut win_dec = vec![false; SIFT_PF_WINDOW_GRANULES * np];
-    let mut win_exc = vec![false; SIFT_PF_WINDOW_GRANULES * np];
-    let mut win = CGranuleWindow {
-        skipped: [false; SIFT_PF_WINDOW_GRANULES],
-        decided: win_dec.as_mut_ptr(),
-        exceptions: win_exc.as_mut_ptr(),
-        base: g0,
-        end: g0,
-    };
-    let mut offer_zones = vec![ptr::null::<SiftZone>(); np];
-    let mut offer_exc = vec![false; np];
-    let mut cand = [0u16; SIFT_GRANULE_ROWS / (SIFT_NULL_SPARSE_MAX_DIV as usize) + 1];
-
-    for g in g0..g1 {
-        check_interrupts()?;
-        let tix_g = if tix.is_null() {
-            ptr::null()
-        } else {
-            unsafe { tix.cast::<u8>().add((g as usize) * 24) }.cast()
-        };
-        let pend_hit = unsafe { sift_f2_pending_granule(ppr.cd_map, g, px, tix_g) };
-        let mask = if info.flag(FLG_HAS_ROW_MASK) {
-            let mut mop = CScanOp {
-                s,
-                g,
+        sift_scan_pg_misc_cb(6, &mut need_tix);
+        let tix = if need_tix.b0 {
+            let mut top = CScanOp {
+                rel,
+                pin,
+                k: -1,
                 ..Default::default()
             };
-            unsafe { sift_scan_pg_misc_cb(10, &mut mop) };
-            mop.p0.cast::<u64>()
+            pg_op(12, &mut top)?;
+            top.p0
+        } else {
+            ptr::null_mut()
+        };
+        let np = info.npreds.max(1) as usize;
+        let mut zones = vec![ptr::null::<SiftZone>(); np];
+        for k in 0..info.npreds.max(0) as usize {
+            let col = (*info.preds.add(k)).col;
+            let mut zop = CScanOp {
+                rel,
+                pin,
+                k: col,
+                ..Default::default()
+            };
+            pg_op(12, &mut zop)?;
+            zones[k] = if zop.p0.is_null() {
+                ptr::null()
+            } else {
+                zop.p0.cast::<SiftZone>().add(g0 as usize)
+            };
+        }
+        let bound_zones = if !info.bound.is_null() {
+            let bcol = *info.sink_leaves.add(info.bound_sink_leaf as usize);
+            let mut bop = CScanOp {
+                rel,
+                pin,
+                k: bcol,
+                ..Default::default()
+            };
+            pg_op(12, &mut bop)?;
+            bop.p0.cast::<SiftZone>()
         } else {
             ptr::null()
         };
-        if g == win.end && info.preloaded.is_null() {
-            {
-                let _mg = unsafe { McxtRestoreGuard::switch_to(gcx.cast()) };
-                let wn = (if g == g0 {
-                    SIFT_PF_FIRST_GRANULES
-                } else {
-                    SIFT_PF_WINDOW_GRANULES as u32
-                })
-                .min(g1 - g);
-                win.base = g;
-                win.end = g + wn;
-                win_dec.fill(false);
-                win_exc.fill(false);
-                for i in 0..wn as usize {
-                    win.skipped[i] = unsafe {
-                        granule_ruled_out(
+        let _gcx_guard = ExactCxGuard::new(info.cx, c"sift f2 granule")?;
+        let gcx = _gcx_guard.0;
+        let mut win_dec = vec![false; SIFT_PF_WINDOW_GRANULES * np];
+        let mut win_exc = vec![false; SIFT_PF_WINDOW_GRANULES * np];
+        let mut win = CGranuleWindow {
+            skipped: [false; SIFT_PF_WINDOW_GRANULES],
+            decided: win_dec.as_mut_ptr(),
+            exceptions: win_exc.as_mut_ptr(),
+            base: g0,
+            end: g0,
+        };
+        let mut offer_zones = vec![ptr::null::<SiftZone>(); np];
+        let mut offer_exc = vec![false; np];
+        let mut cand = [0u16; SIFT_GRANULE_ROWS / (SIFT_NULL_SPARSE_MAX_DIV as usize) + 1];
+
+        for g in g0..g1 {
+            check_interrupts()?;
+            let tix_g = if tix.is_null() {
+                ptr::null()
+            } else {
+                (tix.cast::<u8>().add((g as usize) * 24)).cast()
+            };
+            let pend_hit = sift_f2_pending_granule(ppr.cd_map, g, px, tix_g);
+            let mask = if info.flag(FLG_HAS_ROW_MASK) {
+                let mut mop = CScanOp {
+                    s,
+                    g,
+                    ..Default::default()
+                };
+                sift_scan_pg_misc_cb(10, &mut mop);
+                mop.p0.cast::<u64>()
+            } else {
+                ptr::null()
+            };
+            if g == win.end && info.preloaded.is_null() {
+                {
+                    let _mg = McxtRestoreGuard::switch_to(gcx.cast());
+                    let wn = (if g == g0 {
+                        SIFT_PF_FIRST_GRANULES
+                    } else {
+                        SIFT_PF_WINDOW_GRANULES as u32
+                    })
+                    .min(g1 - g);
+                    win.base = g;
+                    win.end = g + wn;
+                    win_dec.fill(false);
+                    win_exc.fill(false);
+                    for i in 0..wn as usize {
+                        win.skipped[i] = granule_ruled_out(
                             rel,
                             s,
                             &info,
@@ -397,158 +395,151 @@ unsafe fn scan_granules(
                             tix,
                             &mut win_dec[i * np..(i + 1) * np],
                             &mut win_exc[i * np..(i + 1) * np],
-                        )?
-                    };
+                        )?;
+                    }
+                }
+                pg_mcxt_reset(gcx.cast());
+                let mut pfop = CScanOp {
+                    rel,
+                    s,
+                    pin,
+                    pp: pp.cast_mut(),
+                    schema,
+                    g0,
+                    snap,
+                    px,
+                    p0: zones.as_ptr().cast_mut().cast(),
+                    p1: bound_zones.cast_mut().cast(),
+                    p2: (&raw mut win).cast(),
+                    p3: tix,
+                    p4: offer_zones.as_mut_ptr().cast(),
+                    p5: offer_exc.as_mut_ptr().cast(),
+                    ..Default::default()
+                };
+                pg_op(15, &mut pfop)?;
+            }
+            let wi = if info.preloaded.is_null() {
+                (g - win.base) as usize
+            } else {
+                0
+            };
+            if win.skipped[wi] {
+                continue;
+            }
+            if !info.preloaded.is_null() && !bound_zones.is_null() {
+                let bcol = *info.sink_leaves.add(info.bound_sink_leaf as usize);
+                let bexc = sift_f2_exc_has(ppr.exc, ppr.nexc, g, bcol);
+                if sift_f2_bound_excludes(info.bound, bound_zones.add(g as usize), bexc) {
+                    sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ZONE, 1);
+                    continue;
                 }
             }
-            unsafe { pg_mcxt_reset(gcx.cast()) };
-            let mut pfop = CScanOp {
-                rel,
-                s,
-                pin,
-                pp: pp.cast_mut(),
-                schema,
-                g0,
-                snap,
-                px,
-                p0: zones.as_ptr().cast_mut().cast(),
-                p1: bound_zones.cast_mut().cast(),
-                p2: (&raw mut win).cast(),
-                p3: tix,
-                p4: offer_zones.as_mut_ptr().cast(),
-                p5: offer_exc.as_mut_ptr().cast(),
-                ..Default::default()
-            };
-            pg_op(15, &mut pfop)?;
-        }
-        let wi = if info.preloaded.is_null() {
-            (g - win.base) as usize
-        } else {
-            0
-        };
-        if win.skipped[wi] {
-            continue;
-        }
-        if !info.preloaded.is_null() && !bound_zones.is_null() {
-            let bcol = unsafe { *info.sink_leaves.add(info.bound_sink_leaf as usize) };
-            let bexc = unsafe { sift_f2_exc_has(ppr.exc, ppr.nexc, g, bcol) };
-            if unsafe { sift_f2_bound_excludes(info.bound, bound_zones.add(g as usize), bexc) } {
-                unsafe { sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ZONE, 1) };
+            if info.flag(FLG_SURVEY) {
+                sift_scan_pg_gran_stat(s, GSTAT_SURVEY, 1);
                 continue;
             }
-        }
-        if info.flag(FLG_SURVEY) {
-            unsafe { sift_scan_pg_gran_stat(s, GSTAT_SURVEY, 1) };
-            continue;
-        }
-        if !mask.is_null() {
-            let mut eop = CScanOp {
-                p0: mask.cast_mut().cast(),
-                n: c_int::from(unsafe { (*dir.add(g as usize)).nrows }),
-                b0: true,
-                ..Default::default()
-            };
-            unsafe { sift_scan_pg_misc_cb(11, &mut eop) };
-            if eop.b1 {
-                unsafe { sift_scan_pg_gran_stat(s, GSTAT_PRUNED_TID, 1) };
-                continue;
+            if !mask.is_null() {
+                let mut eop = CScanOp {
+                    p0: mask.cast_mut().cast(),
+                    n: c_int::from((*dir.add(g as usize)).nrows),
+                    b0: true,
+                    ..Default::default()
+                };
+                sift_scan_pg_misc_cb(11, &mut eop);
+                if eop.b1 {
+                    sift_scan_pg_gran_stat(s, GSTAT_PRUNED_TID, 1);
+                    continue;
+                }
             }
-        }
-        let mut dvop = CScanOp {
-            rel,
-            pin,
-            k: -2,
-            g,
-            ..Default::default()
-        };
-        pg_op(12, &mut dvop)?;
-        let dg = dvop.p0;
-        if mask.is_null() && info.flag(FLG_HAS_PINWIN) {
-            let mut pwop = CScanOp {
+            let mut dvop = CScanOp {
                 rel,
-                s,
-                schema,
                 pin,
-                pp: pp.cast_mut(),
+                k: -2,
                 g,
-                p0: win_dec[wi * np..].as_mut_ptr().cast(),
-                px,
-                snap,
                 ..Default::default()
             };
-            pg_op(16, &mut pwop)?;
-            if pwop.b0 {
-                if !dg.is_null() && unsafe { *dg.cast::<u16>() } > 0 {
-                    unsafe {
+            pg_op(12, &mut dvop)?;
+            let dg = dvop.p0;
+            if mask.is_null() && info.flag(FLG_HAS_PINWIN) {
+                let mut pwop = CScanOp {
+                    rel,
+                    s,
+                    schema,
+                    pin,
+                    pp: pp.cast_mut(),
+                    g,
+                    p0: win_dec[wi * np..].as_mut_ptr().cast(),
+                    px,
+                    snap,
+                    ..Default::default()
+                };
+                pg_op(16, &mut pwop)?;
+                if pwop.b0 {
+                    if !dg.is_null() && *dg.cast::<u16>() > 0 {
                         sift_scan_pg_gran_stat(
                             s,
                             GSTAT_DIRTY,
                             u64::from((*dir.add(g as usize)).nrows),
-                        )
-                    };
+                        );
+                    }
+                    sift_scan_pg_gran_stat(s, GSTAT_SCANNED, 1);
+                    continue;
                 }
-                unsafe { sift_scan_pg_gran_stat(s, GSTAT_SCANNED, 1) };
-                continue;
             }
-        }
-        let outer_cx = cur_mcxt();
-        {
-            let _mg = unsafe { McxtRestoreGuard::switch_to(gcx.cast()) };
-            let mut mop = CScanOp {
-                cx: gcx.cast(),
-                ..Default::default()
-            };
-            pg_op(17, &mut mop)?;
-            let dec_src =
-                if !info.preloaded.is_null() && !unsafe { (*info.preloaded).decided }.is_null() {
-                    unsafe { (*info.preloaded).decided }
+            let outer_cx = cur_mcxt();
+            {
+                let _mg = McxtRestoreGuard::switch_to(gcx.cast());
+                let mut mop = CScanOp {
+                    cx: gcx.cast(),
+                    ..Default::default()
+                };
+                pg_op(17, &mut mop)?;
+                let dec_src = if !info.preloaded.is_null() && !(*info.preloaded).decided.is_null() {
+                    (*info.preloaded).decided
                 } else {
                     win_dec[wi * np..].as_ptr()
                 };
-            let decided_buf = pg_alloc_in(gcx.cast(), np, false)?;
-            unsafe { ptr::copy_nonoverlapping(dec_src.cast::<u8>(), decided_buf, np) };
-            let exc_ptr: *const bool = if info.preloaded.is_null() {
-                win_exc[wi * np..].as_ptr()
-            } else {
-                let ep = pg_alloc_in(gcx.cast(), np, true)?.cast::<bool>();
-                if ppr.npatch > 0 || ppr.nexc > 0 {
-                    for (k, p) in unsafe {
-                        sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize)
-                    }
-                    .iter()
-                    .enumerate()
-                    {
-                        let mut he = ppr.npatch > 0
-                            && unsafe { sift_f2_exc_has(ppr.patch, ppr.npatch, g, p.col) };
-                        if !he && ppr.nexc > 0 && p.op != COLOP_KEY_EXISTS {
-                            he = unsafe {
-                                exc_blocks_pred_op(rel, pin, part, schema, p, ppr.exc, ppr.nexc, g)?
-                            };
+                let decided_buf = pg_alloc_in(gcx.cast(), np, false)?;
+                ptr::copy_nonoverlapping(dec_src.cast::<u8>(), decided_buf, np);
+                let exc_ptr: *const bool = if info.preloaded.is_null() {
+                    win_exc[wi * np..].as_ptr()
+                } else {
+                    let ep = pg_alloc_in(gcx.cast(), np, true)?.cast::<bool>();
+                    if ppr.npatch > 0 || ppr.nexc > 0 {
+                        for (k, p) in
+                            sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize)
+                                .iter()
+                                .enumerate()
+                        {
+                            let mut he =
+                                ppr.npatch > 0 && sift_f2_exc_has(ppr.patch, ppr.npatch, g, p.col);
+                            if !he && ppr.nexc > 0 && p.op != COLOP_KEY_EXISTS {
+                                he = exc_blocks_pred_op(
+                                    rel, pin, part, schema, p, ppr.exc, ppr.nexc, g,
+                                )?;
+                            }
+                            *ep.add(k) = he;
                         }
-                        unsafe { *ep.add(k) = he };
                     }
-                }
-                ep
-            };
-            unsafe { sift_scan_pg_stat(STAT_READ, 1) };
-            let ncand = if !info.preloaded.is_null() {
-                -1
-            } else if !info.cands.is_null() {
-                unsafe {
+                    ep
+                };
+                sift_scan_pg_stat(STAT_READ, 1);
+                let ncand = if !info.preloaded.is_null() {
+                    -1
+                } else if !info.cands.is_null() {
                     sift_point_cands_rows(
                         info.cands.cast(),
                         g,
                         cand.as_mut_ptr(),
                         cand.len() as c_int,
                     )
-                }
-            } else {
-                let gdp = if dir.is_null() {
-                    ptr::null()
                 } else {
-                    unsafe { dir.add(g as usize) }
-                };
-                unsafe {
+                    let gdp = if dir.is_null() {
+                        ptr::null()
+                    } else {
+                        dir.add(g as usize)
+                    };
+
                     scan_sparse_rows_impl(
                         rel,
                         s,
@@ -559,27 +550,26 @@ unsafe fn scan_granules(
                         decided_buf.cast(),
                         cand.as_mut_ptr(),
                     )?
-                }
-            };
-            if ncand >= 0 {
-                unsafe { sift_scan_pg_stat(STAT_SPARSE, 1) };
-            }
-            let mut lg: CSiftLazyGranule = unsafe { zeroed() };
-            if !info.preloaded.is_null() {
-                lg = unsafe { *(*info.preloaded).granule };
-            } else {
-                let mut lop = CScanOp {
-                    rel,
-                    part,
-                    g,
-                    p0: unsafe { dir.add(g as usize) }.cast(),
-                    lg: &raw mut lg,
-                    ..Default::default()
                 };
-                pg_op(10, &mut lop)?;
-                unsafe { sift_scan_pg_gran_stat(s, GSTAT_BYTES_COMP, u64::from(lg.prefix_len)) };
-            }
-            unsafe {
+                if ncand >= 0 {
+                    sift_scan_pg_stat(STAT_SPARSE, 1);
+                }
+                let mut lg: CSiftLazyGranule = zeroed();
+                if !info.preloaded.is_null() {
+                    lg = *(*info.preloaded).granule;
+                } else {
+                    let mut lop = CScanOp {
+                        rel,
+                        part,
+                        g,
+                        p0: dir.add(g as usize).cast(),
+                        lg: &raw mut lg,
+                        ..Default::default()
+                    };
+                    pg_op(10, &mut lop)?;
+                    sift_scan_pg_gran_stat(s, GSTAT_BYTES_COMP, u64::from(lg.prefix_len));
+                }
+
                 scan_run_granule_impl(
                     rel,
                     s,
@@ -602,10 +592,10 @@ unsafe fn scan_granules(
                     outer_cx,
                 )?;
             }
+            pg_mcxt_reset(gcx.cast());
         }
-        unsafe { pg_mcxt_reset(gcx.cast()) };
+        Ok(())
     }
-    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -776,7 +766,7 @@ pub(crate) unsafe fn part_open_slot_impl(
             &raw mut cxr.pp,
         )?
     } {
-        unsafe { sift_scan_pg_stat(STAT_PART_PRUNED, 1) };
+        sift_scan_pg_stat(STAT_PART_PRUNED, 1);
         return Ok(false);
     }
     let mut sop = CScanOp {

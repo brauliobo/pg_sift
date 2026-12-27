@@ -252,7 +252,7 @@ fn reap_stale(keep: u32) {
     let mut alive = Vec::new();
     let mut dead = Vec::new();
     for k in candidates {
-        if unsafe { rel_exists(k) } {
+        if rel_exists(k) {
             alive.push(k);
         } else {
             dead.push(k);
@@ -307,8 +307,8 @@ fn log_ent_prepare(index: *mut HostRel) -> Result<u32, SiftError> {
     let (relid, relnum, hash) = (meta.oid, meta.relnum, meta.syshash);
 
     if !with_log_state(|st| st.registered) {
-        let mut r_rg = pg_leaf!(RootCallbacks; i32s_0: 1);
-        unsafe { r_rg.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let _r_rg = unsafe { pg_leaf!(RootCallbacks; i32s_0: 1).try_run()? };
         with_log_state(|st| st.registered = true);
     }
     reap_stale(relid);
@@ -326,8 +326,8 @@ fn log_ent_prepare(index: *mut HostRel) -> Result<u32, SiftError> {
     }
 
     if need_new {
-        let mut r_cr = pg_leaf!(RootCache; i32s_0: 0);
-        unsafe { r_cr.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let r_cr = unsafe { pg_leaf!(RootCache; i32s_0: 0).try_run()? };
         let cxt: *mut HostMemCtx = r_cr.p0.cast();
         let log = r_cr.p1;
         let dir_slot = r_cr.p2;
@@ -365,8 +365,8 @@ fn log_ent_prepare(index: *mut HostRel) -> Result<u32, SiftError> {
             .map(|e| e.pin_cx != cur_cx)
     })?;
     if need_pin {
-        let mut r_pin = pg_leaf!(RootCallbacks; i32s_0: 5, u32s_0: relid);
-        unsafe { r_pin.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let _r_pin = unsafe { pg_leaf!(RootCallbacks; i32s_0: 5, u32s_0: relid).try_run()? };
     }
     let tick = crate::host::sift_cache_tick();
     let (cxt, dir_slot) = with_log_state(|st| {
@@ -471,8 +471,8 @@ pub(crate) fn col_log_appender_impl(index: *mut HostRel) -> Result<*mut c_void, 
     let max_read = log_max_read();
     let (relid, found) = check_prepared_seg_format(index, max_read)?;
     if !found {
-        let mut r_cs = pg_leaf!(RootStats; i32s_0: 5, p0: index);
-        unsafe { r_cs.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let _r_cs = unsafe { pg_leaf!(RootStats; i32s_0: 5, p0: index).try_run()? };
         let _ = check_prepared_seg_format(index, max_read)?;
     }
     with_log_state(|st| {
@@ -668,9 +668,7 @@ pub unsafe extern "C" fn sift_col_log_appender(index: *mut HostRel) -> *mut c_vo
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_log_create(index: *mut HostRel) {
-    unsafe {
-        pg_result(ptr::null_mut(), || col_log_create_impl(index));
-    }
+    unsafe { pg_result(ptr::null_mut(), || col_log_create_impl(index)) };
 }
 
 /// Public C entrypoint `maint_bulkdelete_tomb`.
@@ -700,8 +698,7 @@ pub unsafe extern "C" fn maint_bulkdelete_tomb(
 pub unsafe extern "C" fn maint_vacuum_log(info: *mut c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let mut r_v = pg_leaf!(RootCache; i32s_0: 4, p0: info);
-            r_v.try_call()?;
+            let r_v = pg_leaf!(RootCache; i32s_0: 4, p0: info).try_run()?;
             maint_bulkdelete_tomb_impl(r_v.p1.cast(), ptr::null(), ptr::null_mut(), ptr::null_mut())
         });
     }

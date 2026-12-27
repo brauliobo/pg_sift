@@ -42,7 +42,7 @@ pub(super) use super::store_abi::*;
 pub(super) use super::store_host::*;
 pub(super) use super::store_structs::CManifestRead;
 pub(super) use super::{CScopeDeltaJournalHdr, INVALID_BLOCK_NUMBER, SEC_SCOPE_HDR};
-pub(super) use crate::c_host::{sift_host_alloc, sift_host_free};
+pub(super) use crate::c_host::sift_host_alloc;
 pub(super) use crate::f2::cube::abi::SiftScopeMetaC;
 pub(super) use crate::f2::cube::route_api::object::sift_scope_meta_close;
 pub(super) use crate::shared::SiftPartDesc;
@@ -278,52 +278,47 @@ pub(crate) unsafe fn sift_scope_am_ref_header(
     header_out: *mut CDerivedLinkHeader,
     found_out: *mut bool,
 ) -> bool {
-    let st = unsafe { &*storage_ptr };
-    let key = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let st = &*storage_ptr;
+        let key = (
             sift_pg_rel_oid(st.base.cast()),
             sift_pg_rel_oid(st.summaries.cast()),
-        )
-    };
-    let (mut plan, mut inval, mut cid) = (0u64, 0u64, 0u32);
-    let use_memo = unsafe { sift_pg_w6a_plan_memo_ctx(&mut plan, &mut inval, &mut cid) };
-    if use_memo {
-        let hit = AM_REF_MEMO.with(|cell| {
-            let mut m = cell.borrow_mut();
-            if m.plan != plan {
-                m.plan = plan;
-                m.map.clear();
-                return None;
-            }
-            m.map
-                .get(&key)
-                .copied()
-                .filter(|e| e.inval == inval && e.cid == cid)
-        });
-        if let Some(e) = hit {
-            unsafe {
+        );
+        let (mut plan, mut inval, mut cid) = (0u64, 0u64, 0u32);
+        let use_memo = sift_pg_w6a_plan_memo_ctx(&mut plan, &mut inval, &mut cid);
+        if use_memo {
+            let hit = AM_REF_MEMO.with(|cell| {
+                let mut m = cell.borrow_mut();
+                if m.plan != plan {
+                    m.plan = plan;
+                    m.map.clear();
+                    return None;
+                }
+                m.map
+                    .get(&key)
+                    .copied()
+                    .filter(|e| e.inval == inval && e.cid == cid)
+            });
+            if let Some(e) = hit {
                 if e.ok && !ref_out.is_null() {
                     *ref_out = e.ref_val;
                 }
-                if !header_out.is_null() {
-                    *header_out = e.header;
-                }
-                if !found_out.is_null() {
-                    *found_out = e.found;
-                }
+                sift_pg_base::guard::write_opt(header_out, e.header);
+                sift_pg_base::guard::write_opt(found_out, e.found);
+
+                return e.ok;
             }
-            return e.ok;
         }
-    }
-    let mut store = ptr::null_mut();
-    let mut identity: CDerivedLinkHeader = unsafe { core::mem::zeroed() };
-    let mut meta: SiftColMetaPageData = unsafe { core::mem::zeroed() };
-    let mut header: CDerivedLinkHeader = unsafe { core::mem::zeroed() };
-    let mut root: CDerivedRecord = unsafe { core::mem::zeroed() };
-    let mut got = CSiftManifestScopeRef::default();
-    let mut found = false;
-    let mut ok = false;
-    unsafe {
+        let mut store = ptr::null_mut();
+        let mut identity: CDerivedLinkHeader = core::mem::zeroed();
+        let mut meta: SiftColMetaPageData = core::mem::zeroed();
+        let mut header: CDerivedLinkHeader = core::mem::zeroed();
+        let mut root: CDerivedRecord = core::mem::zeroed();
+        let mut got = CSiftManifestScopeRef::default();
+        let mut found = false;
+        let mut ok = false;
+
         pg_rs_call(st.base.cast(), |eb| {
             sift_pg_f2_store_open(st.base.cast(), &mut store, eb)
         });
@@ -399,39 +394,36 @@ pub(crate) unsafe fn sift_scope_am_ref_header(
                 st_meta
             });
         }
-    }
-    if use_memo {
-        AM_REF_MEMO.with(|cell| {
-            let mut m = cell.borrow_mut();
-            if m.plan != plan {
-                m.plan = plan;
-                m.map.clear();
-            }
-            m.map.insert(
-                key,
-                AmRefMemoEntry {
-                    inval,
-                    cid,
-                    ref_val: got,
-                    header,
-                    found,
-                    ok,
-                },
-            );
-        });
-    }
-    unsafe {
+
+        if use_memo {
+            AM_REF_MEMO.with(|cell| {
+                let mut m = cell.borrow_mut();
+                if m.plan != plan {
+                    m.plan = plan;
+                    m.map.clear();
+                }
+                m.map.insert(
+                    key,
+                    AmRefMemoEntry {
+                        inval,
+                        cid,
+                        ref_val: got,
+                        header,
+                        found,
+                        ok,
+                    },
+                );
+            });
+        }
+
         if ok && !ref_out.is_null() {
             *ref_out = got;
         }
-        if !header_out.is_null() {
-            *header_out = header;
-        }
-        if !found_out.is_null() {
-            *found_out = found;
-        }
+        sift_pg_base::guard::write_opt(header_out, header);
+        sift_pg_base::guard::write_opt(found_out, found);
+
+        ok
     }
-    ok
 }
 
 /// Replaces `sift_scope_am_ref` (`src/col/f2/scope/am.c`).
@@ -583,44 +575,43 @@ pub unsafe extern "C" fn sift_scope_am_current(
     summary: *mut c_void,
     meta: *const SiftScopeMetaC,
 ) -> bool {
-    let mut plan = ptr::null();
-    let cm = unsafe { read_col_meta(summary.cast()) };
-    let mut ledger: CDerivedLedger = unsafe { core::mem::zeroed() };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut plan = ptr::null();
+        let cm = read_col_meta(summary.cast());
+        let mut ledger: CDerivedLedger = core::mem::zeroed();
+
         pg_rs_call(base.cast(), |eb| {
             sift_pg_w4_plan_cache_get(base.cast(), &mut plan, eb)
         });
         pg_rs_call(summary.cast(), |eb| {
             sift_pg_w6a_derived_ledger_read(summary, &cm, &mut ledger, true, eb)
         });
-    }
-    let snap = unsafe { sift_f2s_fresh_snapshot() };
-    let mut has_l0 = false;
-    if !snap.is_null()
-        && ledger.header.derived_state == SIFT_DERIVED_READY
-        && !unsafe { sift_pg_w6a_rel_is_index(base.cast()) }
-    {
-        unsafe {
+
+        let snap = sift_f2s_fresh_snapshot();
+        let mut has_l0 = false;
+        if !snap.is_null()
+            && ledger.header.derived_state == SIFT_DERIVED_READY
+            && !sift_pg_w6a_rel_is_index(base.cast())
+        {
             pg_rs_call(base.cast(), |eb| {
                 sift_pg_w6a_plan_has_l0(base, &mut plan, &mut has_l0, eb)
-            })
-        };
-    }
-    let current = !snap.is_null()
-        && ledger.header.derived_state == SIFT_DERIVED_READY
-        && (unsafe { sift_pg_w6a_rel_is_index(base.cast()) } || !has_l0)
-        && (ledger.header.synced_base_manifest_version == unsafe { (*plan).manifest_version }
-            || unsafe { sift_f2s_delta_only(base, summary.cast(), meta, plan) })
-        && unsafe { sift_f2s_pairs_unchanged(summary.cast(), 0, meta, snap) };
-    if !snap.is_null() {
-        unsafe {
+            });
+        }
+        let current = !snap.is_null()
+            && ledger.header.derived_state == SIFT_DERIVED_READY
+            && (sift_pg_w6a_rel_is_index(base.cast()) || !has_l0)
+            && (ledger.header.synced_base_manifest_version == (*plan).manifest_version
+                || sift_f2s_delta_only(base, summary.cast(), meta, plan))
+            && sift_f2s_pairs_unchanged(summary.cast(), 0, meta, snap);
+        if !snap.is_null() {
             sift_pg_base::pg::frame::pg_result(summary.cast(), || {
                 sift_pg_w5b_unregister_snapshot(snap);
                 Ok(())
-            })
-        };
+            });
+        }
+        current
     }
-    current
 }
 
 /// Replaces `sift_scope_am_links_base_rows` (`src/col/f2/scope/am.c`).

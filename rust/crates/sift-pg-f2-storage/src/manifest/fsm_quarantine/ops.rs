@@ -23,61 +23,59 @@ pub unsafe fn sift_rs_fsm_queue_select(
     minimum: u64,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_f2_pg_phase_visit(PV_QUEUE_SELECT) };
-    let mut forest = CFsmQueueForest {
-        trees: [CFsmQueueTree::default(); 32],
-        n: 0,
-    };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { queue_load_inner(rel, head, &mut forest)? };
-    if forest.trees[0].dir.rank == u32::MAX {
-        *out_ok = false;
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2_pg_phase_visit(PV_QUEUE_SELECT);
+        let mut forest = CFsmQueueForest {
+            trees: [CFsmQueueTree::default(); 32],
+            n: 0,
+        };
+        queue_load_inner(rel, head, &mut forest)?;
+        if forest.trees[0].dir.rank == u32::MAX {
+            *out_ok = false;
+            return Ok(());
+        }
+        let mut first = forest.trees[(forest.n - 1) as usize];
+        let mut i = forest.n;
+        while i > 0 {
+            i -= 1;
+            let mut tree = forest.trees[i as usize];
+            if !has_minimum(&tree, minimum) {
+                continue;
+            }
+            let mut path = 0u32;
+            let mut bit = 1u32;
+            first.dir.repair_tree = tree.blk;
+            while tree.dir.min_safexid != minimum || tree.local_count == 0 {
+                if tree.dir.rank == 0 || tree.dir.rank >= 32 || bit == (1u32 << 31) {
+                    return Err(corrupt_err(format!(
+                        "Invalid quarantine minimum at block {}.",
+                        tree.blk
+                    )));
+                }
+                let left = read_tree(rel, tree.next)?;
+                if has_minimum(&left, minimum) {
+                    tree = left;
+                } else {
+                    path |= bit;
+                    tree = read_tree(rel, tree.dir.right)?;
+                }
+                bit <<= 1;
+            }
+            if tree.blk != head {
+                first.dir.repair_path = if bit == 1 { 0 } else { path | bit };
+                write_tree(rel, head, &first.dir, tree.blk)?;
+                if first.dir.repair_path != 0 {
+                    repair_path(rel, first)?;
+                }
+            }
+            *out_ok = true;
+            return Ok(());
+        }
+        Err(corrupt_err(
+            "The quarantine directory disagrees with its root.",
+        ))
     }
-    let mut first = forest.trees[(forest.n - 1) as usize];
-    let mut i = forest.n;
-    while i > 0 {
-        i -= 1;
-        let mut tree = forest.trees[i as usize];
-        if !has_minimum(&tree, minimum) {
-            continue;
-        }
-        let mut path = 0u32;
-        let mut bit = 1u32;
-        first.dir.repair_tree = tree.blk;
-        while tree.dir.min_safexid != minimum || tree.local_count == 0 {
-            if tree.dir.rank == 0 || tree.dir.rank >= 32 || bit == (1u32 << 31) {
-                return Err(corrupt_err(format!(
-                    "Invalid quarantine minimum at block {}.",
-                    tree.blk
-                )));
-            }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let left = unsafe { read_tree(rel, tree.next)? };
-            if has_minimum(&left, minimum) {
-                tree = left;
-            } else {
-                path |= bit;
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                tree = unsafe { read_tree(rel, tree.dir.right)? };
-            }
-            bit <<= 1;
-        }
-        if tree.blk != head {
-            first.dir.repair_path = if bit == 1 { 0 } else { path | bit };
-            write_tree(rel, head, &first.dir, tree.blk)?;
-            if first.dir.repair_path != 0 {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { repair_path(rel, first)? };
-            }
-        }
-        *out_ok = true;
-        return Ok(());
-    }
-    Err(corrupt_err(
-        "The quarantine directory disagrees with its root.",
-    ))
 }
 
 pub(super) unsafe fn queue_summary(
@@ -85,42 +83,40 @@ pub(super) unsafe fn queue_summary(
     head: u32,
     valid_only: bool,
 ) -> Result<SiftFsmRootV2, SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_f2_pg_phase_visit(PV_QUEUE_SUMMARY) };
-    let mut summary = SiftFsmRootV2 {
-        quarantine_min_safexid: 0,
-        quarantine_min_count: 0,
-        window_prev: [0; 3],
-    };
-    let nblocks = rel_nblocks(rel)?;
-    let bound = u64::from(nblocks).max(16) + 1;
-    let mut steps = 0u64;
-    let mut blk = head;
-    let mut img = [0u8; BLCKSZ];
-    while blk != INVALID_BLOCK_NUMBER {
-        steps += 1;
-        if steps > bound {
-            return Err(corrupt_err(
-                "A chain of the allocator quarantine loops or runs past the file.",
-            ));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2_pg_phase_visit(PV_QUEUE_SUMMARY);
+        let mut summary = SiftFsmRootV2 {
+            quarantine_min_safexid: 0,
+            quarantine_min_count: 0,
+            window_prev: [0; 3],
+        };
+        let nblocks = rel_nblocks(rel)?;
+        let bound = u64::from(nblocks).max(16) + 1;
+        let mut steps = 0u64;
+        let mut blk = head;
+        let mut img = [0u8; BLCKSZ];
+        while blk != INVALID_BLOCK_NUMBER {
+            steps += 1;
+            if steps > bound {
+                return Err(corrupt_err(
+                    "A chain of the allocator quarantine loops or runs past the file.",
+                ));
+            }
+            read_list_page_copy(rel, blk, SIFT_FSM_CLASS_QUEUE, &mut img)?;
+            let p = img.as_ptr().add(SIFT_PAGE_DATA_OFFSET);
+            let h = read_hdr(p);
+            if !valid_only && (h.flags & SIFT_FSM_PAGE_DIRECTORY) != 0 {
+                let tree = queue_tree(blk, p);
+                merge_min(&mut summary, &tree);
+                blk = tree.dir.after;
+            } else {
+                note_page(&mut summary, p, valid_only);
+                blk = h.next_blk;
+            }
         }
-        read_list_page_copy(rel, blk, SIFT_FSM_CLASS_QUEUE, &mut img)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let p = unsafe { img.as_ptr().add(SIFT_PAGE_DATA_OFFSET) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let h = unsafe { read_hdr(p) };
-        if !valid_only && (h.flags & SIFT_FSM_PAGE_DIRECTORY) != 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let tree = unsafe { queue_tree(blk, p) };
-            merge_min(&mut summary, &tree);
-            blk = tree.dir.after;
-        } else {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { note_page(&mut summary, p, valid_only) };
-            blk = h.next_blk;
-        }
+        Ok(summary)
     }
-    Ok(summary)
 }
 
 /// FFI entrypoint for `sift_fsm_quarantine_refresh`.
@@ -132,44 +128,39 @@ pub unsafe fn sift_rs_fsm_quarantine_refresh(
     root: *mut u8,
     queue: *const u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_f2_pg_phase_visit(PV_QUARANTINE_REFRESH) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let h = unsafe { read_hdr(queue) };
-    let mut dir = SiftQueueDirectory {
-        min_safexid: 0,
-        children_min: 0,
-        children_count: 0,
-        rank: 0,
-        right: 0,
-        after: 0,
-        repair_tree: 0,
-        repair_path: 0,
-    };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        sift_f2_pg_phase_visit(PV_QUARANTINE_REFRESH);
+        let h = read_hdr(queue);
+        let mut dir = SiftQueueDirectory {
+            min_safexid: 0,
+            children_min: 0,
+            children_count: 0,
+            rank: 0,
+            right: 0,
+            after: 0,
+            repair_tree: 0,
+            repair_path: 0,
+        };
+
         ptr::copy_nonoverlapping(
             fsmq_ptr(queue, h.nentries).cast::<u8>(),
             (&raw mut dir).cast::<u8>(),
             size_of::<SiftQueueDirectory>(),
         );
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let mut summary = unsafe { queue_summary(rel, dir.after, false)? };
-    note_min(&mut summary, dir.children_min, dir.children_count);
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { note_page(&mut summary, queue, false) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let v2_ptr: *mut SiftFsmRootV2 = unsafe {
-        root.add(SIFT_PAGE_DATA_OFFSET + SIFT_FSM_ROOT_V2_OFF)
-            .cast()
-    };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
+
+        let mut summary = queue_summary(rel, dir.after, false)?;
+        note_min(&mut summary, dir.children_min, dir.children_count);
+        note_page(&mut summary, queue, false);
+        let v2_ptr: *mut SiftFsmRootV2 = root
+            .add(SIFT_PAGE_DATA_OFFSET + SIFT_FSM_ROOT_V2_OFF)
+            .cast();
+
         (*v2_ptr).quarantine_min_safexid = summary.quarantine_min_safexid;
         (*v2_ptr).quarantine_min_count = summary.quarantine_min_count;
+
+        Ok(())
     }
-    Ok(())
 }
 
 pub(crate) unsafe fn quarantine_lag_inner(
@@ -301,36 +292,35 @@ pub unsafe fn sift_rs_fsm_reclaim_blocker(
 }
 
 pub(super) unsafe fn tail_blocker_inner(rel: *mut sift_abi::HostRel) -> Result<c_int, SiftError> {
-    let nblocks = rel_nblocks(rel)?;
-    let mut eb = SiftErrBuf::default();
-    if nblocks <= 2 {
-        return Ok(SHRINK_STILL_OPEN);
-    }
-    let hw = read_meta_hw(rel)?;
-    let hrel = rel;
-    let mut eff_hw = hw;
-    if hw > nblocks {
-        let st3 =
-// SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-unsafe { sift_rs_fsm_effective_high_water(hrel, hw, nblocks, &mut eff_hw, &mut eb) };
-        if st3 != SiftStatus::Ok {
-            return Err(err_from_buf(st3, &eb));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nblocks = rel_nblocks(rel)?;
+        let mut eb = SiftErrBuf::default();
+        if nblocks <= 2 {
+            return Ok(SHRINK_STILL_OPEN);
         }
+        let hw = read_meta_hw(rel)?;
+        let hrel = rel;
+        let mut eff_hw = hw;
+        if hw > nblocks {
+            let st3 = sift_rs_fsm_effective_high_water(hrel, hw, nblocks, &mut eff_hw, &mut eb);
+            if st3 != SiftStatus::Ok {
+                return Err(err_from_buf(st3, &eb));
+            }
+        }
+        let mut stats = CSiftFsmStats::default();
+        sift_rs_fsm_stats_fast(hrel, &mut stats)?;
+        let reusable: u64 = stats.class_blocks.iter().sum();
+        if reusable == 0 || !tail_enough(reusable, eff_hw, false) {
+            return Ok(SHRINK_STILL_OPEN);
+        }
+        let mut end_slab = false;
+        let mut tail = 0u64;
+        sift_rs_fsm_tail_blocks_and_slab(hrel, hw, nblocks, &mut end_slab, &mut tail)?;
+        Ok(c_int::from(
+            eval_tail_blocker(nblocks, eff_hw, reusable, tail, end_slab) as u16,
+        ))
     }
-    let mut stats = CSiftFsmStats::default();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_rs_fsm_stats_fast(hrel, &mut stats) }?;
-    let reusable: u64 = stats.class_blocks.iter().sum();
-    if reusable == 0 || !tail_enough(reusable, eff_hw, false) {
-        return Ok(SHRINK_STILL_OPEN);
-    }
-    let mut end_slab = false;
-    let mut tail = 0u64;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { sift_rs_fsm_tail_blocks_and_slab(hrel, hw, nblocks, &mut end_slab, &mut tail) }?;
-    Ok(c_int::from(
-        eval_tail_blocker(nblocks, eff_hw, reusable, tail, end_slab) as u16,
-    ))
 }
 
 /// # Safety

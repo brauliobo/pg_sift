@@ -389,31 +389,30 @@ pub unsafe fn tid_scan_visit_res(
     cb: *const c_void,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut pins = ptr::null_mut();
-    let mut ceb = SiftErrBuf::zeroed();
-    crate::f2::storage::common::check_eb(
-        unsafe { sift_f2s3_chk_mcxt_create_try(c"sift f2 visit".as_ptr(), &mut pins, &mut ceb) },
-        &ceb,
-    )?;
-    let vres = (|| -> Result<(), SiftError> {
-        let (ix_ptr, _owned) = if !sc.index.is_null() {
-            (sc.index, None)
-        } else {
-            unsafe { acquire_tid_index(sc.rel, &*sc.view, pins)? }
-        };
-        let (ix, view, one_block) = unsafe { (&*ix_ptr, &*sc.view, (lo >> 16) == (hi >> 16)) };
-        let mut err_res = Ok(());
-        let _ = ix.visit(lo, hi, |slot| {
-            let (pi, pj) = (slot.partition as usize, slot.part as usize);
-            let (entry, desc, tail) = unsafe {
-                (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut pins = ptr::null_mut();
+        let mut ceb = SiftErrBuf::zeroed();
+        crate::f2::storage::common::check_eb(
+            sift_f2s3_chk_mcxt_create_try(c"sift f2 visit".as_ptr(), &mut pins, &mut ceb),
+            &ceb,
+        )?;
+        let vres = (|| -> Result<(), SiftError> {
+            let (ix_ptr, _owned) = if !sc.index.is_null() {
+                (sc.index, None)
+            } else {
+                acquire_tid_index(sc.rel, &*sc.view, pins)?
+            };
+            let (ix, view, one_block) = (&*ix_ptr, &*sc.view, (lo >> 16) == (hi >> 16));
+            let mut err_res = Ok(());
+            let _ = ix.visit(lo, hi, |slot| {
+                let (pi, pj) = (slot.partition as usize, slot.part as usize);
+                let (entry, desc, tail) = (
                     &*view.partitions.add(pi),
                     &*(*view.partlists.add(pi)).parts.add(pj),
                     sift_f2s3_loc_tail_at(sc.view, slot.partition),
-                )
-            };
-            match unsafe {
-                visit_desc(
+                );
+                match visit_desc(
                     sc.rel,
                     sc.store.cast(),
                     entry,
@@ -427,19 +426,19 @@ pub unsafe fn tid_scan_visit_res(
                     ptr::null(),
                     ptr::null(),
                     ptr::null_mut(),
-                )
-            } {
-                Ok(stop) => stop,
-                Err(e) => {
-                    err_res = Err(e);
-                    true
+                ) {
+                    Ok(stop) => stop,
+                    Err(e) => {
+                        err_res = Err(e);
+                        true
+                    }
                 }
-            }
-        });
-        err_res
-    })();
-    unsafe { pg_mcxt_delete(pins) };
-    vres
+            });
+            err_res
+        })();
+        pg_mcxt_delete(pins);
+        vres
+    }
 }
 
 pub unsafe fn visit_granules_res(

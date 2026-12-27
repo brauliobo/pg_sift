@@ -95,7 +95,7 @@ const fn vec_class(vt: c_int) -> c_int {
 }
 
 #[inline]
-unsafe fn doc_leaf(lay: &SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
+fn doc_leaf(lay: &SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
     if att < JSON_LEAF_ATTR_BASE || vatt_is_json(att) {
         return ptr::null();
     }
@@ -116,36 +116,36 @@ pub unsafe extern "C" fn sift_f1_att_leaf(
     lay: *const SiftSrcLayoutC,
     att: c_int,
 ) -> *const SiftSrcLeafC {
-    // SAFETY: `lay` is valid.
-    let lay_ref = unsafe { &*lay };
-    if att >= JSON_LEAF_ATTR_BASE {
-        // SAFETY: `lay_ref` is valid.
-        let found = unsafe { doc_leaf(lay_ref, att) };
-        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        if !found.is_null() && unsafe { (*found).parent } < 0 {
-            return found;
-        }
-        return ptr::null();
-    }
-    let mut found: *const SiftSrcLeafC = ptr::null();
-    for l in unsafe { sift_pg_base::guard::opt_slice(lay_ref.leaf, lay_ref.nleaves as usize) } {
-        if l.attno != att || l.typid == 0 || l.scope {
-            continue;
-        }
-        if !found.is_null()
-            || l.parent >= 0
-            || l.kind != SCL_SCALAR
-            || !l.path.is_null()
-            || l.arrhead
-            || l.arrlen != 0
-            || l.lossy
-            || l.astext
-        {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let lay_ref = &*lay;
+        if att >= JSON_LEAF_ATTR_BASE {
+            let found = doc_leaf(lay_ref, att);
+            if !found.is_null() && (*found).parent < 0 {
+                return found;
+            }
             return ptr::null();
         }
-        found = l;
+        let mut found: *const SiftSrcLeafC = ptr::null();
+        for l in sift_pg_base::guard::opt_slice(lay_ref.leaf, lay_ref.nleaves as usize) {
+            if l.attno != att || l.typid == 0 || l.scope {
+                continue;
+            }
+            if !found.is_null()
+                || l.parent >= 0
+                || l.kind != SCL_SCALAR
+                || !l.path.is_null()
+                || l.arrhead
+                || l.arrlen != 0
+                || l.lossy
+                || l.astext
+            {
+                return ptr::null();
+            }
+            found = l;
+        }
+        found
     }
-    found
 }
 
 /// Direct infallible C-ABI export of `sift_f1_att_expr`.
@@ -153,15 +153,15 @@ pub unsafe extern "C" fn sift_f1_att_leaf(
 /// # Safety
 /// `lay` must be a valid `SiftSrcLayout*`.
 pub unsafe fn sift_f1_att_expr(lay: *const SiftSrcLayoutC, att: c_int) -> *mut c_void {
-    // SAFETY: `lay` is valid.
-    let exprs = unsafe { (*lay).attexprs };
-    // SAFETY: `exprs` is a valid PG List or NIL.
-    let len = unsafe { list_length(exprs.cast()) };
-    if att >= 1 && att <= len {
-        // SAFETY: `att - 1` is in `0..len`.
-        unsafe { list_nth(exprs.cast(), att - 1) }
-    } else {
-        ptr::null_mut()
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let exprs = (*lay).attexprs;
+        let len = list_length(exprs.cast());
+        if att >= 1 && att <= len {
+            list_nth(exprs.cast(), att - 1)
+        } else {
+            ptr::null_mut()
+        }
     }
 }
 
@@ -179,13 +179,10 @@ pub unsafe fn sift_f1_att_heap_column(lay: *const SiftSrcLayoutC, att: c_int) ->
 /// Direct infallible C-ABI export of `sift_f1_reader_of`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f1_reader_of(is_table: bool) -> *const c_void {
-    // SAFETY: returns static `SiftF1ReaderOps*`.
-    unsafe {
-        if is_table {
-            f1_tbl_reader_ptr()
-        } else {
-            f1_idx_reader_ptr()
-        }
+    if is_table {
+        f1_tbl_reader_ptr()
+    } else {
+        f1_idx_reader_ptr()
     }
 }
 
@@ -195,24 +192,23 @@ pub fn sift_f1_store_ops_init() {
     unsafe { store_ops_register() };
 }
 
-unsafe fn att_typid_impl(lay: &SiftSrcLayoutC, att: c_int) -> Result<u32, SiftError> {
-    // SAFETY: `lay` is valid.
-    let e = unsafe { sift_f1_att_expr(lay, att) };
-    // SAFETY: `lay` is valid.
-    let l = unsafe { doc_leaf(lay, att) };
-    if !l.is_null() {
-        // SAFETY: `l` is non-null.
-        return Ok(unsafe { (*l).typid });
+fn att_typid_impl(lay: &SiftSrcLayoutC, att: c_int) -> Result<u32, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let e = sift_f1_att_expr(lay, att);
+        let l = doc_leaf(lay, att);
+        if !l.is_null() {
+            return Ok((*l).typid);
+        }
+        if e.is_null() {
+            return Ok(0);
+        }
+        let mut base = 0u32;
+        host_out(-1i32, |output, err| {
+            expr_type_try(e, &mut base, output, err)
+        })?;
+        Ok(base)
     }
-    if e.is_null() {
-        return Ok(0);
-    }
-    let mut base = 0u32;
-    // SAFETY: `e` is a valid PG Expr.
-    host_out(-1i32, |output, err| unsafe {
-        expr_type_try(e, &mut base, output, err)
-    })?;
-    Ok(base)
 }
 
 /// # Safety
@@ -239,7 +235,7 @@ fn elem_list(l: &SiftSrcLeafC) -> bool {
     l.parent >= 0 || (l.kind == SCL_ARRAY && l.path.is_null())
 }
 
-unsafe fn datum_head(lay: &SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
+fn datum_head(lay: &SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
     let mut found: *const SiftSrcLeafC = ptr::null();
     for l in unsafe { sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize) } {
         if l.attno != att || l.typid == 0 || l.scope || l.arrlen != 0 || elem_list(l) {
@@ -259,9 +255,8 @@ unsafe fn datum_head(lay: &SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
     found
 }
 
-unsafe fn datum_by_value(l: &SiftSrcLeafC, typid: u32) -> Result<bool, SiftError> {
-    // SAFETY: queries `getBaseType` via `SIFT_HOST_TRY`.
-    let base = unsafe { get_base_type_try(typid) }?;
+fn datum_by_value(l: &SiftSrcLeafC, typid: u32) -> Result<bool, SiftError> {
+    let base = get_base_type_try(typid)?;
     if base == FLOAT4OID || base == FLOAT8OID {
         return Ok(l.vtype == SCV_F64);
     }
@@ -272,8 +267,7 @@ unsafe fn datum_by_value(l: &SiftSrcLeafC, typid: u32) -> Result<bool, SiftError
         return Ok(l.vtype == SCV_CODE);
     }
     if l.vtype == SCV_I32 {
-        // SAFETY: queries `get_typtype` via `SIFT_HOST_TRY`.
-        let tt = unsafe { get_typtype_try(base) }?;
+        let tt = get_typtype_try(base)?;
         if tt == PG_ENUM_TYPE_KIND {
             return Ok(true);
         }
@@ -293,13 +287,12 @@ unsafe fn datum_by_value(l: &SiftSrcLeafC, typid: u32) -> Result<bool, SiftError
     Ok(ok_ty && (l.vtype == SCV_I32 || l.vtype == SCV_I64))
 }
 
-unsafe fn leaf_serves(l: &SiftSrcLeafC, typid: u32, cls: c_int) -> Result<bool, SiftError> {
+fn leaf_serves(l: &SiftSrcLeafC, typid: u32, cls: c_int) -> Result<bool, SiftError> {
     if l.wide || l.arrhead {
         return Ok((cls as u32) == SAGG_C_DATUM && !l.noimage && l.vtype == SCV_CODE);
     }
     if (cls as u32) == SAGG_C_DATUM {
-        // SAFETY: `l` is valid.
-        return unsafe { datum_by_value(l, typid) };
+        return datum_by_value(l, typid);
     }
     Ok(match cls as u32 {
         SAGG_C_F64 => l.vtype == SCV_F64,
@@ -345,7 +338,7 @@ fn with_f1_rel<T>(
     Ok(val)
 }
 
-unsafe fn pg_alloc_typed<T>(n: usize, zero: bool) -> Result<*mut T, SiftError> {
+fn pg_alloc_typed<T>(n: usize, zero: bool) -> Result<*mut T, SiftError> {
     // SAFETY: allocates `n` elements in CurrentMemoryContext.
     Ok(unsafe { pg_alloc(ptr::null_mut(), n * size_of::<T>(), 8, zero)? } as *mut T)
 }
@@ -358,184 +351,157 @@ pub(crate) unsafe fn sift_rs_f1_schema(
     out: *mut SiftStoreSchemaC,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    with_f1_rel(relid, is_table, |r| {
-        let rd = sift_f1_reader_of(is_table);
-        // SAFETY: reads layout via `SIFT_HOST_TRY`.
-        let lay_ptr = unsafe { rd_layout_try(rd, r.rel) }?;
-        // SAFETY: `lay_ptr` is non-null.
-        let lay = unsafe { &*lay_ptr };
-        let natts = lay.natts as usize;
-        // SAFETY: allocates in CurrentMemoryContext.
-        let atts = unsafe { pg_alloc_typed::<SiftStoreAttC>(natts.max(1), true)? };
-        let mut has_jsonb = false;
-        for a in 1..=lay.natts {
-            // SAFETY: `lay` is valid.
-            let l = unsafe { sift_f1_att_leaf(lay, a) };
-            // SAFETY: `lay` is valid.
-            let e = unsafe { sift_f1_att_expr(lay, a) };
-            // SAFETY: `lay` is valid.
-            let typid = unsafe { att_typid_impl(lay, a)? };
-            let mut typmod = -1i32;
-            if !e.is_null() {
-                // SAFETY: queries `exprTypmod` via `SIFT_HOST_TRY`.
-                host_out(0u32, |output, eb| unsafe {
-                    expr_type_try(e, output, &mut typmod, eb)
-                })?;
-            }
-            let mut sa = SiftStoreAttC {
-                attno: a as i16,
-                typid,
-                typmod,
-                vec_type: SVEC_DATUM as c_int,
-                scale: 0,
-                prec: 0,
-                is_jsonb: typid == JSONBOID,
-                is_wide: false,
-            };
-            if !sa.is_jsonb {
-                // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-                if l.is_null() || unsafe { (*l).wide } {
-                    sa.is_wide = !l.is_null();
-                } else {
-                    // SAFETY: `l` is non-null.
-                    let lr = unsafe { &*l };
-                    match lr.vtype {
-                        SCV_I32 => {
-                            sa.vec_type = (if typid == BOOLOID {
-                                SVEC_BOOL
-                            } else {
-                                SVEC_I32
-                            }) as c_int;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        with_f1_rel(relid, is_table, |r| {
+            let rd = sift_f1_reader_of(is_table);
+            let lay_ptr = rd_layout_try(rd, r.rel)?;
+            let lay = &*lay_ptr;
+            let natts = lay.natts as usize;
+            let atts = pg_alloc_typed::<SiftStoreAttC>(natts.max(1), true)?;
+            let mut has_jsonb = false;
+            for a in 1..=lay.natts {
+                let l = sift_f1_att_leaf(lay, a);
+                let e = sift_f1_att_expr(lay, a);
+                let typid = att_typid_impl(lay, a)?;
+                let mut typmod = -1i32;
+                if !e.is_null() {
+                    host_out(0u32, |output, eb| expr_type_try(e, output, &mut typmod, eb))?;
+                }
+                let mut sa = SiftStoreAttC {
+                    attno: a as i16,
+                    typid,
+                    typmod,
+                    vec_type: SVEC_DATUM as c_int,
+                    scale: 0,
+                    prec: 0,
+                    is_jsonb: typid == JSONBOID,
+                    is_wide: false,
+                };
+                if !sa.is_jsonb {
+                    if l.is_null() || (*l).wide {
+                        sa.is_wide = !l.is_null();
+                    } else {
+                        let lr = &*l;
+                        match lr.vtype {
+                            SCV_I32 => {
+                                sa.vec_type = (if typid == BOOLOID {
+                                    SVEC_BOOL
+                                } else {
+                                    SVEC_I32
+                                }) as c_int;
+                            }
+                            SCV_I64 => {
+                                sa.vec_type = (if typid == NUMERICOID {
+                                    SVEC_DATUM
+                                } else {
+                                    SVEC_I64
+                                }) as c_int;
+                                sa.scale = lr.scale as i16;
+                                sa.prec = if typid == NUMERICOID { 18 } else { 0 };
+                            }
+                            SCV_F64 => sa.vec_type = SVEC_F64 as c_int,
+                            SCV_CODE => sa.vec_type = SVEC_STRVIEW as c_int,
+                            _ => {}
                         }
-                        SCV_I64 => {
-                            sa.vec_type = (if typid == NUMERICOID {
-                                SVEC_DATUM
-                            } else {
-                                SVEC_I64
-                            }) as c_int;
-                            sa.scale = lr.scale as i16;
-                            sa.prec = if typid == NUMERICOID { 18 } else { 0 };
-                        }
-                        SCV_F64 => sa.vec_type = SVEC_F64 as c_int,
-                        SCV_CODE => sa.vec_type = SVEC_STRVIEW as c_int,
-                        _ => {}
                     }
                 }
+                has_jsonb |= sa.is_jsonb;
+                *atts.add((a - 1) as usize) = sa;
             }
-            has_jsonb |= sa.is_jsonb;
-            // SAFETY: `a - 1 < natts`.
-            unsafe { *atts.add((a - 1) as usize) = sa };
-        }
-        // leaf_map
-        let nleaves = lay.nleaves as usize;
-        // SAFETY: allocates schema arrays in CurrentMemoryContext.
-        let sc = unsafe { pg_alloc(ptr::null_mut(), size_of::<SiftColSchema>(), 8, true)? }
-            as *mut SiftColSchema;
-        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        let cols = unsafe {
-            pg_alloc(
+            // leaf_map
+            let nleaves = lay.nleaves as usize;
+            let sc = pg_alloc(ptr::null_mut(), size_of::<SiftColSchema>(), 8, true)?
+                as *mut SiftColSchema;
+            let cols = pg_alloc(
                 ptr::null_mut(),
                 nleaves.max(1) * size_of::<SiftColDef>(),
                 8,
                 true,
-            )?
-        } as *mut SiftColDef;
-        // SAFETY: allocates arrays in CurrentMemoryContext.
-        let (first, span, family, kinds, hints) = unsafe {
-            (
+            )? as *mut SiftColDef;
+            let (first, span, family, kinds, hints) = (
                 pg_alloc_typed::<c_int>(natts + 1, false)?,
                 pg_alloc_typed::<c_int>(natts + 1, true)?,
                 pg_alloc_typed::<u32>(natts + 1, true)?,
                 pg_alloc_typed::<c_int>(nleaves.max(1), false)?,
                 pg_alloc_typed::<u8>(nleaves.max(1), true)?,
-            )
-        };
-        // SAFETY: initializes `first` to `-1` and `sc`.
-        unsafe {
+            );
+
             ptr::write_bytes(first, 0xFF, natts + 1);
             (*sc).ncols = lay.nleaves;
             (*sc).cols = cols;
-        }
-        for (i, l) in unsafe { sift_pg_base::guard::opt_slice(lay.leaf, nleaves) }
-            .iter()
-            .enumerate()
-        {
-            let store = if l.wide {
-                SIFT_COLS_STR
-            } else if l.vtype == SCV_F64 {
-                SIFT_COLS_F8
-            } else if l.vtype == SCV_CODE {
-                SIFT_COLS_STR
-            } else {
-                SIFT_COLS_INT
-            };
-            let col_type = if l.typid != 0 {
-                crate::host::sift_col_type_of_oid(l.typid)
-            } else {
-                SIFT_COLT_OTHER
-            };
-            let path_ptr = if !l.colpath.is_null() {
-                l.colpath
-            } else if l.arrhead {
-                c"path".as_ptr()
-            } else {
-                c"".as_ptr()
-            };
-            let mut cd = SiftColDef {
-                id: l.id as i16,
-                parent: l.parent as i16,
-                kind: if l.kind == SCL_SCALAR {
-                    SIFT_COLK_SCALAR
+
+            for (i, l) in sift_pg_base::guard::opt_slice(lay.leaf, nleaves)
+                .iter()
+                .enumerate()
+            {
+                let store = if l.wide {
+                    SIFT_COLS_STR
+                } else if l.vtype == SCV_F64 {
+                    SIFT_COLS_F8
+                } else if l.vtype == SCV_CODE {
+                    SIFT_COLS_STR
                 } else {
-                    SIFT_COLK_GROUP
-                },
-                store,
-                flags: (if l.lossy { SIFT_COLD_LOSSY } else { 0 })
-                    | (if l.astext { SIFT_COLD_ASTEXT } else { 0 }),
-                attno: l.attno as i16,
-                col_type,
-                path: path_ptr,
-                scale: l.scale as u8,
-                lanes: 0,
-                lane: 0,
-                name: ptr::null(),
-            };
-            let ck = if l.vtype == SCV_F64 {
-                SIFT_CELL_F8
-            } else if l.vtype == SCV_CODE {
-                SIFT_CELL_STR
-            } else {
-                SIFT_CELL_INT
-            };
-            if l.attno >= 1 && l.attno <= lay.natts && !l.scope {
-                // SAFETY: queries `get_attname` via `SIFT_HOST_TRY`.
-                let nm = unsafe { get_attname_try(relid, l.attno as i16) }?;
-                cd.name = nm;
-                let ai = l.attno as usize;
-                // SAFETY: `ai <= natts`.
-                unsafe {
+                    SIFT_COLS_INT
+                };
+                let col_type = if l.typid != 0 {
+                    crate::host::sift_col_type_of_oid(l.typid)
+                } else {
+                    SIFT_COLT_OTHER
+                };
+                let path_ptr = if !l.colpath.is_null() {
+                    l.colpath
+                } else if l.arrhead {
+                    c"path".as_ptr()
+                } else {
+                    c"".as_ptr()
+                };
+                let mut cd = SiftColDef {
+                    id: l.id as i16,
+                    parent: l.parent as i16,
+                    kind: if l.kind == SCL_SCALAR {
+                        SIFT_COLK_SCALAR
+                    } else {
+                        SIFT_COLK_GROUP
+                    },
+                    store,
+                    flags: (if l.lossy { SIFT_COLD_LOSSY } else { 0 })
+                        | (if l.astext { SIFT_COLD_ASTEXT } else { 0 }),
+                    attno: l.attno as i16,
+                    col_type,
+                    path: path_ptr,
+                    scale: l.scale as u8,
+                    lanes: 0,
+                    lane: 0,
+                    name: ptr::null(),
+                };
+                let ck = if l.vtype == SCV_F64 {
+                    SIFT_CELL_F8
+                } else if l.vtype == SCV_CODE {
+                    SIFT_CELL_STR
+                } else {
+                    SIFT_CELL_INT
+                };
+                if l.attno >= 1 && l.attno <= lay.natts && !l.scope {
+                    let nm = get_attname_try(relid, l.attno as i16)?;
+                    cd.name = nm;
+                    let ai = l.attno as usize;
+
                     let f = *first.add(ai);
                     let fi = if f < 0 { i as c_int } else { f };
                     *first.add(ai) = fi;
                     *span.add(ai) = (i as c_int) - fi + 1;
                 }
-            }
-            // SAFETY: `i < nleaves`.
-            unsafe {
+
                 *cols.add(i) = cd;
                 *kinds.add(i) = ck as c_int;
             }
-        }
-        for a in 1..=natts {
-            // SAFETY: `atts[a - 1]` is valid.
-            let typid = unsafe { (*atts.add(a - 1)).typid };
-            // SAFETY: queries default btree opfamily via `SIFT_HOST_TRY`.
-            let fam = unsafe { att_opfamily_try(typid) }?;
-            // SAFETY: `a <= natts`.
-            unsafe { *family.add(a) = fam };
-        }
-        // SAFETY: writes `out`.
-        unsafe {
+            for a in 1..=natts {
+                let typid = (*atts.add(a - 1)).typid;
+                let fam = att_opfamily_try(typid)?;
+                *family.add(a) = fam;
+            }
+
             *out = SiftStoreSchemaC {
                 natts: lay.natts,
                 is_table,
@@ -548,12 +514,12 @@ pub(crate) unsafe fn sift_rs_f1_schema(
                 leaf_kinds: kinds,
                 leaf_hints: hints,
             };
-        }
+
+            Ok(())
+        })?;
+        *ok_out = true;
         Ok(())
-    })?;
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = true };
-    Ok(())
+    }
 }
 
 /// # Safety
@@ -564,9 +530,9 @@ pub(crate) unsafe fn sift_rs_f1_stats(
     out: *mut SiftStoreStatsC,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    with_f1_rel(relid, is_table, |r| {
-        // SAFETY: reads F1 relation stats and writes `out`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        with_f1_rel(relid, is_table, |r| {
             let mut st_src: SiftSrcStatsC = core::mem::zeroed();
             let rd = sift_f1_reader_of(is_table);
             rd_stats_try(rd, r.rel, &mut st_src)?;
@@ -588,12 +554,12 @@ pub(crate) unsafe fn sift_rs_f1_stats(
                 row_frac: st_src.row_frac,
                 pad_32: 0,
             };
-        }
+
+            Ok(())
+        })?;
+        *ok_out = true;
         Ok(())
-    })?;
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = true };
-    Ok(())
+    }
 }
 
 /// # Safety
@@ -605,51 +571,42 @@ pub unsafe fn sift_rs_f1_leaf_holds(
     cls: c_int,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    let holds = with_f1_rel(relid, is_table, |r| {
-        let rd = sift_f1_reader_of(is_table);
-        // SAFETY: reads layout via `SIFT_HOST_TRY`.
-        let lay_ptr = unsafe { rd_layout_try(rd, r.rel) }?;
-        // SAFETY: `lay_ptr` is valid.
-        let lay = unsafe { &*lay_ptr };
-        let doc_ok = (cls as u32) == SAGG_C_DATUM
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let holds = with_f1_rel(relid, is_table, |r| {
+            let rd = sift_f1_reader_of(is_table);
+            let lay_ptr = rd_layout_try(rd, r.rel)?;
+            let lay = &*lay_ptr;
+            let doc_ok = (cls as u32) == SAGG_C_DATUM
                 && att >= 1
                 && att <= lay.natts
-                // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-                && unsafe { att_typid_impl(lay, att)? } == JSONBOID
-                // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-                && unsafe { sift_f1_att_heap_column(lay, att) } != 0;
-        if doc_ok {
-            return Ok(true);
-        }
-        let l = if (cls as u32) == SAGG_C_DATUM {
-            // SAFETY: `lay` is valid.
-            unsafe { datum_head(lay, att) }
-        } else {
-            // SAFETY: `lay` is valid.
-            unsafe { sift_f1_att_leaf(lay, att) }
-        };
-        if l.is_null() {
-            return Ok(false);
-        }
-        // SAFETY: `lay` and `l` are valid.
-        let typid = unsafe { att_typid_impl(lay, att)? };
-        // SAFETY: `l` is valid.
-        if !unsafe { leaf_serves(&*l, typid, cls)? } {
-            return Ok(false);
-        }
-        if att >= JSON_LEAF_ATTR_BASE {
-            return Ok(true);
-        }
-        // SAFETY: zero-init `SiftSrcStatsC`.
-        let mut st_src: SiftSrcStatsC = unsafe { core::mem::zeroed() };
-        // SAFETY: reads stats via `SIFT_HOST_TRY`.
-        unsafe { rd_stats_try(rd, r.rel, &mut st_src) }?;
-        // SAFETY: `l.id` is a valid leaf index.
-        Ok(!st_src.ovf[unsafe { (*l).id } as usize])
-    })?;
-    // SAFETY: `out` is valid.
-    unsafe { *out = holds };
-    Ok(())
+                && att_typid_impl(lay, att)? == JSONBOID
+                && sift_f1_att_heap_column(lay, att) != 0;
+            if doc_ok {
+                return Ok(true);
+            }
+            let l = if (cls as u32) == SAGG_C_DATUM {
+                datum_head(lay, att)
+            } else {
+                sift_f1_att_leaf(lay, att)
+            };
+            if l.is_null() {
+                return Ok(false);
+            }
+            let typid = att_typid_impl(lay, att)?;
+            if !leaf_serves(&*l, typid, cls)? {
+                return Ok(false);
+            }
+            if att >= JSON_LEAF_ATTR_BASE {
+                return Ok(true);
+            }
+            let mut st_src: SiftSrcStatsC = core::mem::zeroed();
+            rd_stats_try(rd, r.rel, &mut st_src)?;
+            Ok(!st_src.ovf[(*l).id as usize])
+        })?;
+        *out = holds;
+        Ok(())
+    }
 }
 
 pub(crate) mod open;

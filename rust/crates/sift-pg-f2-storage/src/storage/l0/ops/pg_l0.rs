@@ -159,7 +159,7 @@ pub unsafe fn sift_r3_l0_xlog_redo_try(xr: *mut c_void) -> Result<(), SiftError>
             Ok(())
         })();
         if buf > 0 {
-            unsafe { crate::f2::storage::build::du_pg::unlock_release_buf(buf) };
+            crate::f2::storage::build::du_pg::unlock_release_buf(buf);
         }
         step_res
     })()
@@ -325,7 +325,7 @@ pub unsafe fn sift_r3_l0_spool_read_try(
 
 pub unsafe fn sift_r3_l0_spool_close(sp: *mut c_void) {
     let mut r = SiftF2StorReq::default().with_i32s([8, 7]).p(0, sp);
-    unsafe { st_fast(2, &mut r) };
+    st_fast(2, &mut r);
 }
 
 pub unsafe fn sift_r3_l0_cdi_restore_updates_try(
@@ -511,7 +511,7 @@ pub unsafe fn sift_r3_l0_hot_scan_dir_try(
             ctx,
             ..Default::default()
         };
-        let ho = unsafe { stor_globals().u32s[2] };
+        let ho = stor_globals().u32s[2];
         let r = l0_scan_impl(&h.io, anchor, &v, true);
         if r.is_err() {
             let mut cr = SiftF2BlReq::default();

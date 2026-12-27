@@ -55,20 +55,19 @@ pub(crate) unsafe fn seg_gen_rs_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
     seg_gen: u64,
     f: F,
 ) {
-    // SAFETY: stack `CSiftFfiFrame` zero-initialized via `MaybeUninit::zeroed`.
-    let mut frame: CSiftFfiFrame = unsafe { core::mem::zeroed() };
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: pushes/pops stack `SiftFfiFrame` matching `SEG_GEN_RS_CALL`.
-    unsafe { sift_ffi_frame_push(&mut frame, rel) };
-    let st = f(&mut eb);
-    unsafe { sift_ffi_frame_pop(&mut frame) };
-    if st != SiftStatus::Ok {
-        if st == SiftStatus::ErrCorruptIndex && frame.saved_err.is_null() && !rel.is_null() {
-            // SAFETY: raises `SIFT_DAMAGE_INDEX` matching `SEG_GEN_RS_CALL` with no live Drops.
-            unsafe { sift_f1b1_seg_corrupt_raise(rel, seg_gen, eb.msg.as_ptr().cast()) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut frame: CSiftFfiFrame = core::mem::zeroed();
+        let mut eb = SiftErrBuf::zeroed();
+        sift_ffi_frame_push(&mut frame, rel);
+        let st = f(&mut eb);
+        sift_ffi_frame_pop(&mut frame);
+        if st != SiftStatus::Ok {
+            if st == SiftStatus::ErrCorruptIndex && frame.saved_err.is_null() && !rel.is_null() {
+                sift_f1b1_seg_corrupt_raise(rel, seg_gen, eb.msg.as_ptr().cast());
+            }
+            sift_pg_raise_status((&raw mut frame).cast(), st, &eb);
         }
-        // SAFETY: raises saved or status error with no live Rust Drops on stack.
-        unsafe { sift_pg_raise_status((&raw mut frame).cast(), st, &eb) };
     }
 }
 
@@ -115,43 +114,31 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(
     u1: u32,
     u2: u32,
 ) {
-    match id {
-        0 => {
-            // SAFETY: `hook_end` ends conn fill then scope fill.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match id {
+            0 => {
                 crate::conn::pg_ops::sift_conn_fill_end(b.cast());
                 sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
                     crate::scope::fill::sift_rs_scope_fill_end(a.cast())
                 });
             }
-        }
-        1 => {
-            // SAFETY: `conn_fill_batch_cb` dispatches to Rust conn fill batch.
-            unsafe {
+            1 => {
                 pg_rs_call(ptr::null_mut(), |eb| {
                     crate::conn::pg_ops::conn_fill_batch_rs(a.cast(), b.cast(), eb)
                 });
             }
-        }
-        2 => {
-            // SAFETY: `conn_fill_end_cb` dispatches to Rust conn fill end.
-            unsafe {
+            2 => {
                 pg_rs_call(ptr::null_mut(), |eb| {
                     crate::conn::pg_ops::conn_fill_end_rs(a.cast(), eb)
                 });
             }
-        }
-        3 => {
-            // SAFETY: `unit_view_fill` calls `sift_rs_cseg_unit_fill`.
-            unsafe {
+            3 => {
                 seg_rs_call(a.cast(), |eb| {
                     crate::seg::seg_core_exports::sift_rs_cseg_unit_fill(a.cast(), u0, u1, u2, eb)
                 });
             }
-        }
-        _ => {
-            // SAFETY: `probe_close` closes probe handle.
-            unsafe {
+            _ => {
                 pg_result(ptr::null_mut(), || {
                     crate::seg::probe::sift_rs_probe_close(a)
                 });
@@ -173,11 +160,12 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
     u0: u64,
     c: *mut c_void,
 ) -> u64 {
-    match id {
-        0 => {
-            let mut o = ptr::null_mut();
-            // SAFETY: `dict_load`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match id {
+            0 => {
+                let mut o = ptr::null_mut();
+
                 crate::leaf::segment_callbacks::seg_result(a.cast(), || {
                     crate::seg::dict_exports::sift_rs_dict_load(
                         a.cast_mut().cast(),
@@ -186,15 +174,13 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                         &mut o,
                     )
                 });
+
+                o as usize as u64
             }
-            o as usize as u64
-        }
-        1 => {
-            // SAFETY: `look_find`.
-            let rel = unsafe { (*(*a.cast::<DictLookC>()).seg).index };
-            let mut o = -1i64;
-            // SAFETY: zero live Drops across `pg_rs_call`.
-            unsafe {
+            1 => {
+                let rel = (*(*a.cast::<DictLookC>()).seg).index;
+                let mut o = -1i64;
+
                 pg_result(rel, || {
                     crate::seg::dict_search_exports::sift_rs_look_find(
                         a.cast(),
@@ -203,13 +189,13 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                         &mut o,
                     )
                 });
+
+                o as u64
             }
-            o as u64
-        }
-        2 | 3 => {
-            let rel = unsafe { (*(*a.cast::<DictLookC>()).seg).index };
-            let mut o = 0u32;
-            unsafe {
+            2 | 3 => {
+                let rel = (*(*a.cast::<DictLookC>()).seg).index;
+                let mut o = 0u32;
+
                 pg_rs_call(rel, |eb| {
                     if id == 2 {
                         crate::guard::run_ffi(eb, || {
@@ -235,13 +221,13 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                         })
                     }
                 });
+
+                u64::from(o)
             }
-            u64::from(o)
-        }
-        4 | 5 => {
-            let rel = unsafe { (*(*a.cast::<DictLookC>()).seg).index };
-            let mut o = ptr::null();
-            unsafe {
+            4 | 5 => {
+                let rel = (*(*a.cast::<DictLookC>()).seg).index;
+                let mut o = ptr::null();
+
                 pg_rs_call(rel, |eb| {
                     if id == 4 {
                         crate::guard::run_ffi(eb, || {
@@ -264,12 +250,12 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                         })
                     }
                 });
+
+                o as usize as u64
             }
-            o as usize as u64
-        }
-        6 | 7 => {
-            let mut o_u64 = 0u64;
-            unsafe {
+            6 | 7 => {
+                let mut o_u64 = 0u64;
+
                 seg_rs_call(a.cast(), |eb| {
                     if id == 6 {
                         let mut b_out = false;
@@ -297,18 +283,18 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                         s
                     }
                 });
+
+                o_u64
             }
-            o_u64
-        }
-        _ => {
-            let mut o = false;
-            // SAFETY: `probe_key`.
-            unsafe {
+            _ => {
+                let mut o = false;
+
                 pg_result(ptr::null_mut(), || {
                     crate::seg::probe::sift_rs_probe_key(a.cast_mut(), u0, c.cast(), &mut o)
                 });
+
+                u64::from(o)
             }
-            u64::from(o)
         }
     }
 }
@@ -460,8 +446,9 @@ pub(crate) unsafe fn sift_r3_wt_write_seghdr(
     blk_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let call = unsafe {
-        pg::raw::wt_write_seghdr(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let call = pg::raw::wt_write_seghdr(
             wt,
             hdr.cast_mut().cast(),
             ext.cast_mut().cast(),
@@ -469,10 +456,9 @@ pub(crate) unsafe fn sift_r3_wt_write_seghdr(
             extra.cast_mut(),
             u64::from(extralen),
             err,
-        )
-    };
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, blk_out, |c| c as u32) }
+        );
+        cpg_out(call, blk_out, |c| c as u32)
+    }
 }
 
 pub(crate) unsafe fn sift_r3_fill_batch(
@@ -583,22 +569,20 @@ pub(crate) unsafe fn sift_r3_ord_slice_bounds(
     out: *mut *mut crate::order::BoundKeyC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe {
-        pg::raw::colk_slice_bounds(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (st, c) = pg::raw::colk_slice_bounds(
             ctx.cast_mut().cast(),
             seg.cast_mut().cast(),
             i64::from(nseg),
             err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointers.
-        unsafe {
+        );
+        if st == SiftStatus::Ok {
             *out = c.0 as *mut crate::order::BoundKeyC;
             *n_out = c.1;
         }
+        st
     }
-    st
 }
 
 pub(crate) unsafe fn sift_r3_ord_index_cut(

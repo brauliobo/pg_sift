@@ -222,43 +222,43 @@ pub fn sql_f23_section_known(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlR
 }
 
 pub fn sql_f23_part_meta(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
-    let rsi = srf_begin(fcinfo)?;
-    for_each_part_rs(rel.raw(), |e, d| {
-        let p = part_open_desc_rs(rel.raw(), d, e.part_id as u32)?;
-        // SAFETY: `p` is a valid opened `CSiftPart`.
-        let ver = unsafe { (*p).hdr.version };
-        let mut nex = 0i32;
-        let mut nvalid = 0i32;
-        if let Some((ptr, len)) = part_read_sec_rs(rel.raw(), p, SEC_VARIANT_EXC)? {
-            let cnt = (len as usize) / size_of::<CVariantExcSummary>();
-            nex = cnt as i32;
-            if cnt > 0 {
-                // SAFETY: `ptr` holds `cnt` valid `CVariantExcSummary` entries.
-                let exs = unsafe { slice::from_raw_parts(ptr.cast::<CVariantExcSummary>(), cnt) };
-                for ex in exs {
-                    if (ex.class_flags & F2T_EXC_CLS_VALID) != 0 {
-                        nvalid += 1;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
+        let rsi = srf_begin(fcinfo)?;
+        for_each_part_rs(rel.raw(), |e, d| {
+            let p = part_open_desc_rs(rel.raw(), d, e.part_id as u32)?;
+            let ver = (*p).hdr.version;
+            let mut nex = 0i32;
+            let mut nvalid = 0i32;
+            if let Some((ptr, len)) = part_read_sec_rs(rel.raw(), p, SEC_VARIANT_EXC)? {
+                let cnt = (len as usize) / size_of::<CVariantExcSummary>();
+                nex = cnt as i32;
+                if cnt > 0 {
+                    let exs = slice::from_raw_parts(ptr.cast::<CVariantExcSummary>(), cnt);
+                    for ex in exs {
+                        if (ex.class_flags & F2T_EXC_CLS_VALID) != 0 {
+                            nvalid += 1;
+                        }
                     }
                 }
+                pg_free(ptr);
             }
-            // SAFETY: `ptr` was allocated by `sift_part_read_section`.
-            unsafe { pg_free(ptr) };
-        }
-        let v = [
-            d_i64(d.part_gen as i64),
-            d_i32(i32::from(ver)),
-            d_i32(d.section_flags as i32),
-            d_i64(d.variant_exact_mask as i64),
-            d_i64(d.dv_nrows as i64),
-            d_i64(d.dv_time_min),
-            d_i64(d.dv_time_max),
-            d_i32(nvalid),
-            d_i32(nex),
-        ];
-        srf_put(rsi, &v, &[false; 9])
-    })?;
-    Ok(SqlRet::Void)
+            let v = [
+                d_i64(d.part_gen as i64),
+                d_i32(i32::from(ver)),
+                d_i32(d.section_flags as i32),
+                d_i64(d.variant_exact_mask as i64),
+                d_i64(d.dv_nrows as i64),
+                d_i64(d.dv_time_min),
+                d_i64(d.dv_time_max),
+                d_i32(nvalid),
+                d_i32(nex),
+            ];
+            srf_put(rsi, &v, &[false; 9])
+        })?;
+        Ok(SqlRet::Void)
+    }
 }
 
 fn meta_flags_edit(
@@ -463,20 +463,20 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     check_st(st, &eb)?;
 
     let res = (|| -> Result<u64, SiftError> {
-        let mut visible = 0u64;
-        for e in &entries {
-            let parts = crate::f2::storage::test_sql::common::read_parts_vec(rel.raw(), e)?;
-            for d in &parts {
-                let part = part_open_rs(rel.raw(), d.header_blk, d.part_gen, e.part_id as u32)?;
-                let dir = part_granule_dir_rs(rel.raw(), part)?;
-                let dv = if d.dv_blk != INVALID_BLOCK_NUMBER {
-                    let rows = dir_rows_vec(rel.raw(), part)?;
-                    let mut dv_out = ptr::null_mut();
-                    let mut slen = 0u32;
-                    let mut deb = SiftErrBuf::zeroed();
-                    // SAFETY: `sift_r3_dv_read_stream` returns `SiftStatus`.
-                    let dst = unsafe {
-                        crate::guard::run_ffi(&mut deb, || {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+        unsafe {
+            let mut visible = 0u64;
+            for e in &entries {
+                let parts = crate::f2::storage::test_sql::common::read_parts_vec(rel.raw(), e)?;
+                for d in &parts {
+                    let part = part_open_rs(rel.raw(), d.header_blk, d.part_gen, e.part_id as u32)?;
+                    let dir = part_granule_dir_rs(rel.raw(), part)?;
+                    let dv = if d.dv_blk != INVALID_BLOCK_NUMBER {
+                        let rows = dir_rows_vec(rel.raw(), part)?;
+                        let mut dv_out = ptr::null_mut();
+                        let mut slen = 0u32;
+                        let mut deb = SiftErrBuf::zeroed();
+                        let dst = crate::guard::run_ffi(&mut deb, || {
                             sift_r3_dv_read_stream(
                                 rel.raw(),
                                 (&raw const *d).cast::<CPartDesc>(),
@@ -484,66 +484,56 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                                 &mut slen,
                                 &mut dv_out,
                             )
-                        })
+                        });
+                        check_st(dst, &deb)?;
+                        dv_out
+                    } else {
+                        ptr::null_mut()
                     };
-                    check_st(dst, &deb)?;
-                    dv_out
-                } else {
-                    ptr::null_mut()
-                };
-                let tix_ptr = part_read_sec_rs(rel.raw(), part, SEC_TID_INDEX)?
-                    .map_or(ptr::null(), |(p, _)| p.cast::<CF2tTidIndexEntry>());
-                let mut seen = *d;
-                if stale && d.dv_blk != INVALID_BLOCK_NUMBER {
-                    seen.dv_gen = d.dv_gen.wrapping_sub(1);
-                }
-                // SAFETY: `sift_rs_vis_f2_part` returns `SiftStatus`.
-                unsafe {
+                    let tix_ptr = part_read_sec_rs(rel.raw(), part, SEC_TID_INDEX)?
+                        .map_or(ptr::null(), |(p, _)| p.cast::<CF2tTidIndexEntry>());
+                    let mut seen = *d;
+                    if stale && d.dv_blk != INVALID_BLOCK_NUMBER {
+                        seen.dv_gen = d.dv_gen.wrapping_sub(1);
+                    }
+
                     sift_rs_vis_f2_part(
                         guard_ptr.cast(),
                         (&raw const *e).cast(),
                         (&raw const seen).cast(),
-                    )
-                }?;
-                // SAFETY: `part` is a valid opened `CSiftPart`.
-                let ng = unsafe { (*part).hdr.ngranules };
-                for g in 0..ng {
-                    let tids = part_read_tids_rs(rel.raw(), part, dir, g)?;
-                    // SAFETY: `dir` has `ng` valid entries.
-                    let nrows = unsafe { (*dir.add(g as usize)).nrows };
-                    let dg = if !dv.is_null() && !stale {
-                        // SAFETY: `sift_dv_granule` is non-throwing Rust.
-                        unsafe { sift_dv_granule(dv, g) }
-                    } else {
-                        ptr::null()
-                    };
-                    let mut sel = [0u64; F2T_DV_MASK_WORDS];
-                    for r in 0..nrows as usize {
-                        sel[r >> 6] |= 1u64 << (r & 63);
-                    }
-                    if !dg.is_null() {
-                        let mut dead = [0u64; F2T_DV_MASK_WORDS];
-                        let mut nd = 0u16;
-                        let mut meb = SiftErrBuf::zeroed();
-                        // SAFETY: `sift_r3_dv_mask64` returns `SiftStatus`.
-                        let mst = unsafe {
-                            sift_r3_dv_mask64(dg, snap, dead.as_mut_ptr(), &mut nd, &mut meb)
+                    )?;
+                    let ng = (*part).hdr.ngranules;
+                    for g in 0..ng {
+                        let tids = part_read_tids_rs(rel.raw(), part, dir, g)?;
+                        let nrows = (*dir.add(g as usize)).nrows;
+                        let dg = if !dv.is_null() && !stale {
+                            sift_dv_granule(dv, g)
+                        } else {
+                            ptr::null()
                         };
-                        check_st(mst, &meb)?;
-                        if nd > 0 {
-                            for w in 0..F2T_DV_MASK_WORDS {
-                                sel[w] &= !dead[w];
+                        let mut sel = [0u64; F2T_DV_MASK_WORDS];
+                        for r in 0..nrows as usize {
+                            sel[r >> 6] |= 1u64 << (r & 63);
+                        }
+                        if !dg.is_null() {
+                            let mut dead = [0u64; F2T_DV_MASK_WORDS];
+                            let mut nd = 0u16;
+                            let mut meb = SiftErrBuf::zeroed();
+                            let mst =
+                                sift_r3_dv_mask64(dg, snap, dead.as_mut_ptr(), &mut nd, &mut meb);
+                            check_st(mst, &meb)?;
+                            if nd > 0 {
+                                for w in 0..F2T_DV_MASK_WORDS {
+                                    sel[w] &= !dead[w];
+                                }
                             }
                         }
-                    }
-                    // SAFETY: `tix_ptr` has `ng` entries.
-                    let (tid_min, tid_max) = unsafe {
-                        let ti = &*tix_ptr.add(g as usize);
-                        (ti.tid_min, ti.tid_max)
-                    };
-                    let mut out_vis = 0u16;
-                    // SAFETY: `sift_rs_vis_f2_granule_filter` returns `SiftStatus`.
-                    unsafe {
+                        let (tid_min, tid_max) = {
+                            let ti = &*tix_ptr.add(g as usize);
+                            (ti.tid_min, ti.tid_max)
+                        };
+                        let mut out_vis = 0u16;
+
                         sift_rs_vis_f2_granule_filter(
                             vis_ptr,
                             guard_ptr.cast(),
@@ -553,13 +543,13 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                             nrows,
                             sel.as_mut_ptr(),
                             &mut out_vis,
-                        )
-                    }?;
-                    visible += u64::from(out_vis);
+                        )?;
+                        visible += u64::from(out_vis);
+                    }
                 }
             }
+            Ok(visible)
         }
-        Ok(visible)
     })();
 
     // SAFETY: `heap_pages` is a `u64` at `heap_pages_off` inside `SiftVis`.

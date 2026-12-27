@@ -194,25 +194,23 @@ pub unsafe fn find_tagged_slice(
     k: &RowLockKey,
     tag_out: *mut *mut u8,
 ) -> *mut RowLockEntry {
-    let n_usize = n as usize;
-    if n_usize == 0 || tags.is_null() || entries.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `tags` is 64-byte padded (`SIFT_ROWLOCK_BUCKETS == 64` or `CHUNK_ENTRIES + 1 == 64`),
-    // and `entries` holds at least `n` valid entries under the stripe lock.
-    let (tag_slice, entry_slice) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n_usize = n as usize;
+        if n_usize == 0 || tags.is_null() || entries.is_null() {
+            return ptr::null_mut();
+        }
+        // and `entries` holds at least `n` valid entries under the stripe lock.
+        let (tag_slice, entry_slice) = (
             slice::from_raw_parts(tags, SIFT_ROWLOCK_BUCKETS),
             slice::from_raw_parts(entries, n_usize),
-        )
-    };
-    let Some(i) = find_tagged_index(tag_slice, n_usize, rowlock_tag(k), |idx| {
-        key_eq(&entry_slice[idx].key, k)
-    }) else {
-        return ptr::null_mut();
-    };
-    // SAFETY: `i < n_usize`, within both `tags` and `entries`.
-    unsafe {
+        );
+        let Some(i) = find_tagged_index(tag_slice, n_usize, rowlock_tag(k), |idx| {
+            key_eq(&entry_slice[idx].key, k)
+        }) else {
+            return ptr::null_mut();
+        };
+
         if !tag_out.is_null() {
             *tag_out = tags.add(i);
         }

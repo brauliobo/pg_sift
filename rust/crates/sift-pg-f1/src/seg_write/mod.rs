@@ -71,21 +71,20 @@ pub(crate) const fn tid_code(key: u64) -> u64 {
 }
 
 #[inline]
-pub(crate) unsafe fn eset_add(s: &mut SiftEntSetC, key: i64, code: u64) {
-    if s.n == s.cap {
-        // SAFETY: switches into `s.cxt`, grows `s`, restores context.
-        unsafe {
+pub(crate) fn eset_add(s: &mut SiftEntSetC, key: i64, code: u64) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.n == s.cap {
             let old = sift_r3_mcxt_switch(s.cxt);
             sift_rs_eset_grow(s);
             sift_r3_mcxt_switch(old);
         }
-    }
-    // SAFETY: `s.n < s.cap` after grow.
-    unsafe {
+
         *s.buf.add(s.n as usize) = SiftEntC { key, code };
+
+        s.n += 1;
+        s.total += 1;
     }
-    s.n += 1;
-    s.total += 1;
 }
 
 pub(crate) unsafe fn segw_sw_pad8(sw: *mut c_void) -> Result<(), SiftError> {
@@ -99,14 +98,14 @@ pub(crate) unsafe fn segw_sw_pad8(sw: *mut c_void) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub(crate) unsafe fn segw_set_rows(w: &ColSegWriter) -> u32 {
+pub(crate) fn segw_set_rows(w: &ColSegWriter) -> u32 {
     // SAFETY: `w.schema` is valid.
     let ncols = unsafe { (*w.schema).ncols }.max(1) as usize;
     let denom = ncols * 2 * size_of::<SiftEntC>();
     (w.tracker.budget / 4 / denom).clamp(128, SIFT_ESET_ROWS as usize) as u32
 }
 
-pub(crate) unsafe fn segw_blob_mem(w: &ColSegWriter) -> usize {
+pub(crate) fn segw_blob_mem(w: &ColSegWriter) -> usize {
     // SAFETY: `w.schema` is valid.
     let ncols = unsafe { (*w.schema).ncols }.max(1) as usize;
     (w.tracker.budget / 4 / ncols).max(SIFT_BLOB_MIN)
@@ -139,47 +138,45 @@ pub(crate) fn col_write_minor(s: &SiftColSchema, setting: u8, kinds_exact: bool)
     minor
 }
 
-pub(crate) unsafe fn segw_elem_point(w: &ColSegWriter, c: usize) -> bool {
-    // SAFETY: `w.schema` is valid and `c < ncols`.
-    let s = unsafe { &*w.schema };
-    // SAFETY: pointers and bounds validated by segment writer invariants.
-    let d = unsafe { &*s.cols.add(c) };
-    if w.setting < SIFT_COL_FORMAT_PRESENCE as u8
-        || w.pagg.absent[c]
-        || d.parent < 0
-        || d.kind != SIFT_COLK_SCALAR
-        || !(d.store == SIFT_COLS_STR
-            || d.col_type == SIFT_COLT_INT2
-            || d.col_type == SIFT_COLT_INT4
-            || d.col_type == SIFT_COLT_INT8)
-    {
-        return false;
+pub(crate) fn segw_elem_point(w: &ColSegWriter, c: usize) -> bool {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*w.schema;
+        let d = &*s.cols.add(c);
+        if w.setting < SIFT_COL_FORMAT_PRESENCE as u8
+            || w.pagg.absent[c]
+            || d.parent < 0
+            || d.kind != SIFT_COLK_SCALAR
+            || !(d.store == SIFT_COLS_STR
+                || d.col_type == SIFT_COLT_INT2
+                || d.col_type == SIFT_COLT_INT4
+                || d.col_type == SIFT_COLT_INT8)
+        {
+            return false;
+        }
+        let p = &*s.cols.add(d.parent as usize);
+        if p.kind != SIFT_COLK_GROUP {
+            return false;
+        }
+        let (ppath, dpath) = (cstr_bytes(p.path), cstr_bytes(d.path));
+        !ppath.windows(2).any(|w| w == b".*") && !dpath.windows(4).any(|w| w == b"#key")
     }
-    // SAFETY: `d.parent < ncols`.
-    let p = unsafe { &*s.cols.add(d.parent as usize) };
-    if p.kind != SIFT_COLK_GROUP {
-        return false;
-    }
-    // SAFETY: `p.path` and `d.path` are NUL-terminated C strings.
-    // SAFETY: pointers and bounds validated by segment writer invariants.
-    let (ppath, dpath) = unsafe { (cstr_bytes(p.path), cstr_bytes(d.path)) };
-    !ppath.windows(2).any(|w| w == b".*") && !dpath.windows(4).any(|w| w == b"#key")
 }
 
-pub(crate) unsafe fn segw_gorder_grouped(w: &ColSegWriter, c: usize) -> bool {
-    // SAFETY: `w.schema` is valid and `c < ncols`.
-    let def = unsafe { (*w.schema).cols.add(c) };
-    w.pagg.gorder_group > 0
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        && !unsafe { sift_cgord_leaf_text(def) }
-        && (!w.pagg.gorder_group_auto
-            || (w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
-                // SAFETY: pointers and bounds validated by segment writer invariants.
-                && unsafe { sift_cgord_leaf_ok(w.schema, def) }
-                && (!w.pagg.gorder_listed || w.pagg.gorder_only[c] || w.pagg.gorder_with[c])))
+pub(crate) fn segw_gorder_grouped(w: &ColSegWriter, c: usize) -> bool {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let def = (*w.schema).cols.add(c);
+        w.pagg.gorder_group > 0
+            && !sift_cgord_leaf_text(def)
+            && (!w.pagg.gorder_group_auto
+                || (w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
+                    && sift_cgord_leaf_ok(w.schema, def)
+                    && (!w.pagg.gorder_listed || w.pagg.gorder_only[c] || w.pagg.gorder_with[c])))
+    }
 }
 
-pub(crate) unsafe fn segw_gorder_plain(w: &ColSegWriter, c: usize) -> bool {
+pub(crate) fn segw_gorder_plain(w: &ColSegWriter, c: usize) -> bool {
     // SAFETY: `w.schema` is valid and `c < ncols`.
     w.pagg.gorder_group == 0
         || w.pagg.gorder_group_auto
@@ -187,187 +184,166 @@ pub(crate) unsafe fn segw_gorder_plain(w: &ColSegWriter, c: usize) -> bool {
         || unsafe { sift_cgord_leaf_text((*w.schema).cols.add(c)) }
 }
 
-unsafe fn acc_new(w: &ColSegWriter, want: &[bool]) -> Result<*mut SetAcc, SiftError> {
-    // SAFETY: `w.schema` is valid.
-    let ncols = unsafe { (*w.schema).ncols as usize };
-    let mut acc: *mut SetAcc = ptr::null_mut();
-    for (c, &wanted) in want.iter().enumerate().take(ncols) {
-        if !wanted {
-            continue;
-        }
-        if acc.is_null() {
-            // SAFETY: allocates array in `w.mcxt`.
-            acc = unsafe {
-                host_alloc(
+fn acc_new(w: &ColSegWriter, want: &[bool]) -> Result<*mut SetAcc, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ncols = (*w.schema).ncols as usize;
+        let mut acc: *mut SetAcc = ptr::null_mut();
+        for (c, &wanted) in want.iter().enumerate().take(ncols) {
+            if !wanted {
+                continue;
+            }
+            if acc.is_null() {
+                acc = host_alloc(
                     w.mcxt,
                     ncols * size_of::<SetAcc>(),
                     align_of::<SetAcc>(),
                     true,
                 )
+                .cast();
             }
-            .cast();
-        }
-        // SAFETY: `c < ncols`.
-        let slot = unsafe { &mut *acc.add(c) };
-        // SAFETY: initializes StringInfo in `w.mcxt`.
-        unsafe { sift_r3_si_init(w.mcxt, &mut slot.blobs) }?;
-        // SAFETY: allocates offset table in `w.mcxt`.
-        slot.off = unsafe {
-            host_alloc(
+            let slot = &mut *acc.add(c);
+            sift_r3_si_init(w.mcxt, &mut slot.blobs)?;
+            slot.off = host_alloc(
                 w.mcxt,
                 ((w.capsb as usize) + 1) * size_of::<u64>(),
                 size_of::<u64>(),
                 true,
             )
+            .cast();
         }
-        .cast();
+        Ok(acc)
     }
-    Ok(acc)
 }
 
-unsafe fn map_dicts(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftError> {
-    // SAFETY: `w.schema` is valid.
-    let ncols = unsafe { (*w.schema).ncols as usize };
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `w.dict` covers the input range.
-    for (c, &seg_d) in unsafe { sift_pg_base::guard::opt_slice(w.dict, ncols) }
-        .iter()
-        .enumerate()
-    {
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        if seg_d.is_null() || unsafe { *w.inl.add(c) } {
-            continue;
-        }
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        let bd = unsafe { &**b.dict.add(c) };
-        let need = (bd.n as usize).max(1) * size_of::<u32>();
-        // SAFETY: allocates or reallocates `w.dictmap[c]` in `w.mcxt`.
-        let dm = unsafe {
-            let cur = *w.dictmap.add(c);
-            let p: *mut u32 = if cur.is_null() {
-                host_alloc(w.mcxt, need, size_of::<u32>(), false).cast()
-            } else {
-                host_realloc(cur.cast(), need).cast()
-            };
-            *w.dictmap.add(c) = p;
-            p
-        };
-        for i in 0..(bd.n as usize) {
-            // SAFETY: `bd.off` has `bd.n + 1` entries and `bd.bytes` covers them.
-            let (o0, o1) = unsafe { (*bd.off.add(i), *bd.off.add(i + 1)) };
-            // SAFETY: pointers and bounds validated by segment writer invariants.
-            let sptr = unsafe { bd.bytes.add(o0 as usize) };
-            // SAFETY: pointers and bounds validated by segment writer invariants.
-            let code = unsafe { sift_rs_cdict_intern(seg_d, sptr.cast(), o1 - o0, &mut eb) };
-            if code == u32::MAX {
-                return Err(err_from_buf(status_from_u32(eb.status), &eb));
+fn map_dicts(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ncols = (*w.schema).ncols as usize;
+        let mut eb = SiftErrBuf::zeroed();
+        for (c, &seg_d) in sift_pg_base::guard::opt_slice(w.dict, ncols)
+            .iter()
+            .enumerate()
+        {
+            if seg_d.is_null() || *w.inl.add(c) {
+                continue;
             }
-            // SAFETY: `i < bd.n`.
-            unsafe { *dm.add(i) = code };
+            let bd = &**b.dict.add(c);
+            let need = (bd.n as usize).max(1) * size_of::<u32>();
+            let dm = {
+                let cur = *w.dictmap.add(c);
+                let p: *mut u32 = if cur.is_null() {
+                    host_alloc(w.mcxt, need, size_of::<u32>(), false).cast()
+                } else {
+                    host_realloc(cur.cast(), need).cast()
+                };
+                *w.dictmap.add(c) = p;
+                p
+            };
+            for i in 0..(bd.n as usize) {
+                let (o0, o1) = (*bd.off.add(i), *bd.off.add(i + 1));
+                let sptr = bd.bytes.add(o0 as usize);
+                let code = sift_rs_cdict_intern(seg_d, sptr.cast(), o1 - o0, &mut eb);
+                if code == u32::MAX {
+                    return Err(err_from_buf(status_from_u32(eb.status), &eb));
+                }
+                *dm.add(i) = code;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 
-unsafe fn count_rows(w: &mut ColSegWriter, b: &SiftColBatchC) {
-    if w.cnt.is_null() {
-        return;
-    }
-    // SAFETY: `w.schema` is valid.
-    let ncols = unsafe { (*w.schema).ncols as usize };
-    for c in 0..ncols {
-        if !w.pagg.count[c] {
-            continue;
+fn count_rows(w: &mut ColSegWriter, b: &SiftColBatchC) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if w.cnt.is_null() {
+            return;
         }
-        // SAFETY: `c < ncols`.
-        let a = unsafe { &mut *w.cnt.add(c) };
-        if a.bad {
-            continue;
-        }
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        let (v, dptr, is_inl) = unsafe { (&*b.col.add(c), *w.dict.add(c), *w.inl.add(c)) };
-        if dptr.is_null() || is_inl || !v.ovf.is_null() || v.n != b.nrows {
-            a.bad = true;
-            continue;
-        }
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        let n = unsafe { (*dptr).n };
-        if a.cap < n {
-            let cap = n.max(2 * a.cap);
-            // SAFETY: grows row count array in `w.dcxt` and zeroes new tail.
-            unsafe {
+        let ncols = (*w.schema).ncols as usize;
+        for c in 0..ncols {
+            if !w.pagg.count[c] {
+                continue;
+            }
+            let a = &mut *w.cnt.add(c);
+            if a.bad {
+                continue;
+            }
+            let (v, dptr, is_inl) = (&*b.col.add(c), *w.dict.add(c), *w.inl.add(c));
+            if dptr.is_null() || is_inl || !v.ovf.is_null() || v.n != b.nrows {
+                a.bad = true;
+                continue;
+            }
+            let n = (*dptr).n;
+            if a.cap < n {
+                let cap = n.max(2 * a.cap);
+
                 a.rows = if a.rows.is_null() {
                     host_alloc(w.dcxt, (cap as usize) * size_of::<u32>(), 4, false).cast()
                 } else {
                     host_realloc(a.rows.cast(), (cap as usize) * size_of::<u32>()).cast()
                 };
                 ptr::write_bytes(a.rows.add(a.cap as usize), 0, (cap - a.cap) as usize);
+
+                a.cap = cap;
             }
-            a.cap = cap;
-        }
-        // SAFETY: `w.dictmap[c]` is valid for non-inline STR leaf.
-        let dmap = unsafe { *w.dictmap.add(c) };
-        for i in 0..v.n {
-            // SAFETY: `v.nulls` and `v.key` cover `v.n`.
-            if !unsafe { bit_test(v.nulls, i) } {
-                // SAFETY: pointers and bounds validated by segment writer invariants.
-                let code = unsafe { *dmap.add((*v.key.add(i as usize)) as usize) } as usize;
-                // SAFETY: `code < n <= a.cap`.
-                unsafe { *a.rows.add(code) += 1 };
+            let dmap = *w.dictmap.add(c);
+            for i in 0..v.n {
+                if !bit_test(v.nulls, i) {
+                    let code = (*dmap.add((*v.key.add(i as usize)) as usize)) as usize;
+                    *a.rows.add(code) += 1;
+                }
             }
         }
     }
 }
 
-unsafe fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftError> {
-    // SAFETY: `w.schema` is valid.
-    let s = unsafe { &*w.schema };
-    let ncols = s.ncols as usize;
+fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*w.schema;
+        let ncols = s.ncols as usize;
 
-    // SAFETY: `sift_cbatch_kinds_exact` is a Rust FFI helper.
-    if !unsafe { sift_cbatch_kinds_exact(b) } {
-        if (w.format >= SIFT_COL_FORMAT_MINMAX
-            && !(w.format == SIFT_COL_FORMAT_CALENDAR && !s.kinds))
-            || !w.set.is_null()
-            || !w.run.is_null()
-            || !w.hll.is_null()
-        {
-            let f = if !w.run.is_null() {
-                SIFT_COL_FORMAT_RUNS
-            } else if !w.set.is_null() {
-                SIFT_COL_FORMAT_SETS
-            } else {
-                w.format
-            };
-            return Err(corrupt_err(format!(
-                "sift_col: a unit without its kinds in a segment of column format {f}"
-            )));
+        if !sift_cbatch_kinds_exact(b) {
+            if (w.format >= SIFT_COL_FORMAT_MINMAX
+                && !(w.format == SIFT_COL_FORMAT_CALENDAR && !s.kinds))
+                || !w.set.is_null()
+                || !w.run.is_null()
+                || !w.hll.is_null()
+            {
+                let f = if !w.run.is_null() {
+                    SIFT_COL_FORMAT_RUNS
+                } else if !w.set.is_null() {
+                    SIFT_COL_FORMAT_SETS
+                } else {
+                    w.format
+                };
+                return Err(corrupt_err(format!(
+                    "sift_col: a unit without its kinds in a segment of column format {f}"
+                )));
+            }
+            w.inexact = true;
+            if w.format != SIFT_COL_FORMAT_CALENDAR || s.kinds {
+                w.format = col_write_minor(s, w.format.min(SIFT_COL_FORMAT_TAGS as u8), false);
+            }
         }
-        w.inexact = true;
-        if w.format != SIFT_COL_FORMAT_CALENDAR || s.kinds {
-            w.format = col_write_minor(s, w.format.min(SIFT_COL_FORMAT_TAGS as u8), false);
+        if w.first_fn.is_some() && w.nsb == 0 {
+            host_result!(sift_r3_first_unit_cb(w.first_fn, w.first_arg, b))?;
         }
-    }
-    if w.first_fn.is_some() && w.nsb == 0 {
-        // SAFETY: invokes user callback under `SIFT_HOST_TRY`.
-        unsafe { host_result!(sift_r3_first_unit_cb(w.first_fn, w.first_arg, b)) }?;
-    }
-    if w.nsb > 0 {
-        // SAFETY: `w.nsb - 1 < w.capsb`.
-        let prev_id = unsafe { (*w.sbdir.add((w.nsb - 1) as usize)).id };
-        if b.sb <= prev_id {
-            return Err(corrupt_err(format!(
-                "sift_col: superblock {} added after {}",
-                b.sb, prev_id
-            )));
+        if w.nsb > 0 {
+            let prev_id = (*w.sbdir.add((w.nsb - 1) as usize)).id;
+            if b.sb <= prev_id {
+                return Err(corrupt_err(format!(
+                    "sift_col: superblock {} added after {}",
+                    b.sb, prev_id
+                )));
+            }
         }
-    }
-    if w.nsb == w.capsb {
-        let old_cap = w.capsb as usize;
-        w.capsb *= 2;
-        let cap = w.capsb as usize;
-        // SAFETY: reallocates per-unit arrays inside `w.mcxt`.
-        unsafe {
+        if w.nsb == w.capsb {
+            let old_cap = w.capsb as usize;
+            w.capsb *= 2;
+            let cap = w.capsb as usize;
+
             w.zones = host_realloc(w.zones.cast(), cap * ncols * size_of::<SiftCZoneC>()).cast();
             w.lagg = host_realloc(w.lagg.cast(), cap * ncols * size_of::<SiftCLeafAggC>()).cast();
             w.cubeoff = host_realloc(w.cubeoff.cast(), (cap + 1) * size_of::<u64>()).cast();
@@ -383,28 +359,21 @@ unsafe fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), 
             w.vunit = host_realloc(w.vunit.cast(), cap * size_of::<VersUnitC>()).cast();
             ptr::write_bytes(w.vunit.add(old_cap), 0, cap - old_cap);
         }
-    }
 
-    let dict_max = f1_limit(c"dict_bytes", SIFT_COL_DICT_MAX_BYTES).max(0) as usize;
-    for (c, &dptr) in unsafe { sift_pg_base::guard::opt_slice(w.dict, ncols) }
-        .iter()
-        .enumerate()
-    {
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        let inl =
-            !dptr.is_null() && unsafe { sift_cbatch_str_inline(b, c as c_int, dptr, dict_max) };
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        unsafe { *w.inl.add(c) = inl };
-    }
-    // SAFETY: interns dictionaries and updates counts.
-    unsafe {
+        let dict_max = f1_limit(c"dict_bytes", SIFT_COL_DICT_MAX_BYTES).max(0) as usize;
+        for (c, &dptr) in sift_pg_base::guard::opt_slice(w.dict, ncols)
+            .iter()
+            .enumerate()
+        {
+            let inl = !dptr.is_null() && sift_cbatch_str_inline(b, c as c_int, dptr, dict_max);
+            *w.inl.add(c) = inl;
+        }
+
         map_dicts(w, b)?;
         count_rows(w, b);
         si_reset((&raw mut w.buf).cast());
-    }
-    let start = sift_pg_base::guard::host_out(0usize, |output, eb| {
-        // SAFETY: encodes unit into `w.buf` and writes zones into `w.zones[nsb * ncols..]`.
-        unsafe {
+
+        let start = sift_pg_base::guard::host_out(0usize, |output, eb| {
             sift_rs_cunit_encode(
                 b,
                 w.dictmap,
@@ -418,15 +387,11 @@ unsafe fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), 
                 w.zones.add((w.nsb as usize) * ncols),
                 eb,
             )
-        }
-    })?;
+        })?;
 
-    let unit_len = (w.buf.len as usize) - start;
-    // SAFETY: accumulates pre-aggregates, points, sets, runs, hll, ktab, key groups.
-    unsafe { segw_add_preagg(w, b, unit_len) }?;
+        let unit_len = (w.buf.len as usize) - start;
+        segw_add_preagg(w, b, unit_len)?;
 
-    // SAFETY: copies pagemask / key-cut block span from unit header into `w.pmask`.
-    unsafe {
         let pm_dst = w.pmask.add((w.nsb as usize) * SIFT_PAGEMASK_WORDS);
         let head_src = w.buf.data.cast::<u8>().add(start + 4 * size_of::<u32>());
         if b.keyed {
@@ -441,12 +406,10 @@ unsafe fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), 
         }
         segw_add_vers(w, b);
         segw_sw_pad8(w.sw)?;
-    }
-    // SAFETY: writes encoded unit bytes to stream.
-    let off = unsafe { sift_sw_tell(w.sw) };
-    unsafe { sift_r3_sw_write(w.sw, w.buf.data.byte_add(start).cast(), unit_len) }?;
-    // SAFETY: `w.nsb < w.capsb`.
-    unsafe {
+
+        let off = sift_sw_tell(w.sw);
+        sift_r3_sw_write(w.sw, w.buf.data.byte_add(start).cast(), unit_len)?;
+
         *w.sbdir.add(w.nsb as usize) = SiftColSBRefC {
             id: b.sb,
             nrows: b.nrows,
@@ -455,14 +418,15 @@ unsafe fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), 
             len: unit_len as u32,
             pad: 0,
         };
+
+        if w.nsb == 0 {
+            w.sb_lo = b.sb;
+        }
+        w.sb_hi = b.sb;
+        w.nsb += 1;
+        w.rows += u64::from(b.nrows);
+        Ok(())
     }
-    if w.nsb == 0 {
-        w.sb_lo = b.sb;
-    }
-    w.sb_hi = b.sb;
-    w.nsb += 1;
-    w.rows += u64::from(b.nrows);
-    Ok(())
 }
 
 /// # Safety
@@ -471,125 +435,114 @@ pub unsafe fn sift_rs_colw_set_preagg(
     w: *mut ColSegWriter,
     spec: *const SiftCPaggSpecC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `w` and `spec`.
-    // SAFETY: pointers and bounds validated by segment writer invariants.
-    let (w, spec) = unsafe { (&mut *w, &*spec) };
-    // SAFETY: `w.schema` is valid.
-    let s = unsafe { &*w.schema };
-    let ncols = s.ncols as usize;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (w, spec) = (&mut *w, &*spec);
+        let s = &*w.schema;
+        let ncols = s.ncols as usize;
 
-    w.pagg = *spec;
-    w.excepts = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && !spec.table;
-    w.pagg.minmax = spec.minmax && spec.ndims > 0 && w.setting >= SIFT_COL_FORMAT_MINMAX;
-    if w.pagg.minmax {
-        w.format = SIFT_COL_FORMAT_MINMAX;
-    } else if w.format == SIFT_COL_FORMAT_CALENDAR {
-        w.format = col_write_minor(s, w.setting, true);
-    }
-    w.pagg.ndims = 0;
-    for d in 0..(spec.ndims as usize) {
-        if spec.dim[d].cal && w.setting < SIFT_COL_FORMAT_CALENDAR {
-            continue;
+        w.pagg = *spec;
+        w.excepts = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && !spec.table;
+        w.pagg.minmax = spec.minmax && spec.ndims > 0 && w.setting >= SIFT_COL_FORMAT_MINMAX;
+        if w.pagg.minmax {
+            w.format = SIFT_COL_FORMAT_MINMAX;
+        } else if w.format == SIFT_COL_FORMAT_CALENDAR {
+            w.format = col_write_minor(s, w.setting, true);
         }
-        w.pagg.dim[w.pagg.ndims as usize] = spec.dim[d];
-        w.pagg.ndims += 1;
-        if spec.dim[d].cal {
-            w.format = w.format.max(SIFT_COL_FORMAT_CALENDAR);
-        }
-    }
-    if w.pagg.nrollups > 0 && w.pagg.rollup[0].list < 0 {
-        if w.setting >= SIFT_COL_FORMAT_ROWS {
-            w.format = SIFT_COL_FORMAT_ROWS;
-        } else {
-            w.pagg.nrollups -= 1;
-            for i in 0..(w.pagg.nrollups as usize) {
-                w.pagg.rollup[i] = w.pagg.rollup[i + 1];
+        w.pagg.ndims = 0;
+        for d in 0..(spec.ndims as usize) {
+            if spec.dim[d].cal && w.setting < SIFT_COL_FORMAT_CALENDAR {
+                continue;
+            }
+            w.pagg.dim[w.pagg.ndims as usize] = spec.dim[d];
+            w.pagg.ndims += 1;
+            if spec.dim[d].cal {
+                w.format = w.format.max(SIFT_COL_FORMAT_CALENDAR);
             }
         }
-    }
-    w.pagg.measlen = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
-    if w.setting < SIFT_COL_FORMAT_PRESENCE as u8 {
-        w.pagg.pres = [false; 128];
-    }
-    if w.setting >= SIFT_COL_FORMAT_SETS && w.set.is_null() {
-        let mut want = [false; 128];
-        for (c, slot) in want.iter_mut().enumerate().take(ncols) {
-            *slot = spec.set[c] || w.pagg.pres[c];
+        if w.pagg.nrollups > 0 && w.pagg.rollup[0].list < 0 {
+            if w.setting >= SIFT_COL_FORMAT_ROWS {
+                w.format = SIFT_COL_FORMAT_ROWS;
+            } else {
+                w.pagg.nrollups -= 1;
+                for i in 0..(w.pagg.nrollups as usize) {
+                    w.pagg.rollup[i] = w.pagg.rollup[i + 1];
+                }
+            }
         }
-        // SAFETY: allocates `SetAcc` array in `w.mcxt`.
-        w.set = unsafe { acc_new(w, &want) }?;
-    }
-    let fan_max = f1_limit(c"super_fan_max", SIFT_SUPER_MAX_FAN as i64) as u16;
-    w.pagg.super_fan =
-        if u32::from(spec.super_fan) >= SIFT_SUPER_MIN_FAN && w.setting >= SIFT_COL_FORMAT_SUPER {
+        w.pagg.measlen = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
+        if w.setting < SIFT_COL_FORMAT_PRESENCE as u8 {
+            w.pagg.pres = [false; 128];
+        }
+        if w.setting >= SIFT_COL_FORMAT_SETS && w.set.is_null() {
+            let mut want = [false; 128];
+            for (c, slot) in want.iter_mut().enumerate().take(ncols) {
+                *slot = spec.set[c] || w.pagg.pres[c];
+            }
+            w.set = acc_new(w, &want)?;
+        }
+        let fan_max = f1_limit(c"super_fan_max", SIFT_SUPER_MAX_FAN as i64) as u16;
+        w.pagg.super_fan = if u32::from(spec.super_fan) >= SIFT_SUPER_MIN_FAN
+            && w.setting >= SIFT_COL_FORMAT_SUPER
+        {
             spec.super_fan.min(fan_max)
         } else {
             0
         };
-    if w.pagg.super_fan != 0 {
-        w.format = SIFT_COL_FORMAT_SUPER;
-    }
-    if w.setting >= SIFT_COL_FORMAT_RUNS && w.run.is_null() {
-        // SAFETY: allocates `SetAcc` array in `w.mcxt`.
-        w.run = unsafe { acc_new(w, &spec.run) }?;
-    }
-    if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.hll.is_null() {
-        // SAFETY: allocates `SetAcc` array in `w.mcxt`.
-        w.hll = unsafe { acc_new(w, &spec.hll) }?;
-    }
-    if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.kt.is_null() && spec.key_table {
-        // SAFETY: `sift_ktab_begin` is a Rust FFI helper.
-        w.kt = unsafe { sift_ktab_begin(w.schema, spec.set.as_ptr(), w.mcxt) };
-    }
-    if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.cnt.is_null() {
-        for c in 0..ncols {
-            if spec.count[c] {
-                if w.cnt.is_null() {
-                    // SAFETY: allocates `CountAcc` array in `w.mcxt`.
-                    w.cnt = unsafe {
-                        host_alloc(
+        if w.pagg.super_fan != 0 {
+            w.format = SIFT_COL_FORMAT_SUPER;
+        }
+        if w.setting >= SIFT_COL_FORMAT_RUNS && w.run.is_null() {
+            w.run = acc_new(w, &spec.run)?;
+        }
+        if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.hll.is_null() {
+            w.hll = acc_new(w, &spec.hll)?;
+        }
+        if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.kt.is_null() && spec.key_table {
+            w.kt = sift_ktab_begin(w.schema, spec.set.as_ptr(), w.mcxt);
+        }
+        if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.cnt.is_null() {
+            for c in 0..ncols {
+                if spec.count[c] {
+                    if w.cnt.is_null() {
+                        w.cnt = host_alloc(
                             w.mcxt,
                             ncols * size_of::<CountAcc>(),
                             align_of::<CountAcc>(),
                             true,
                         )
+                        .cast();
                     }
-                    .cast();
+                    break;
                 }
-                break;
             }
         }
-    }
-    if w.setting >= SIFT_COL_FORMAT_DICTIDX && w.pt.is_null() {
-        for c in 0..ncols {
-            // SAFETY: `w` is valid.
-            let want = !spec.lean && (spec.point_tid[c] || unsafe { segw_elem_point(w, c) });
-            let ord = spec.gorder[c] && !spec.unordered;
-            if want || ord {
-                if w.pt.is_null() {
-                    // SAFETY: allocates `PointAcc` array in `w.mcxt`.
-                    w.pt = unsafe {
-                        host_alloc(
+        if w.setting >= SIFT_COL_FORMAT_DICTIDX && w.pt.is_null() {
+            for c in 0..ncols {
+                let want = !spec.lean && (spec.point_tid[c] || segw_elem_point(w, c));
+                let ord = spec.gorder[c] && !spec.unordered;
+                if want || ord {
+                    if w.pt.is_null() {
+                        w.pt = host_alloc(
                             w.mcxt,
                             ncols * size_of::<PointAcc>(),
                             align_of::<PointAcc>(),
                             true,
                         )
+                        .cast();
                     }
-                    .cast();
+                    let pa = &mut *w.pt.add(c);
+                    pa.want = want;
+                    pa.ord = ord && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
+                    pa.tids = want
+                        && spec.point_tid[c]
+                        && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
+                        && !w.keyed;
                 }
-                // SAFETY: `c < ncols`.
-                let pa = unsafe { &mut *w.pt.add(c) };
-                pa.want = want;
-                pa.ord = ord && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
-                pa.tids = want
-                    && spec.point_tid[c]
-                    && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
-                    && !w.keyed;
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -600,53 +553,41 @@ pub unsafe fn sift_rs_colw_set_keyed(
     cut: *const c_int,
     ncut: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `w`.
-    let w = unsafe { &mut *w };
-    if w.nsb != 0 {
-        return Err(corrupt_err(
-            "sift_col: a segment is keyed before its first unit",
-        ));
-    }
-    let ncut_u = ncut.max(0) as usize;
-    let keycol = if ncut_u > 0 {
-        // SAFETY: `cut` has `ncut` entries.
-        unsafe { *cut }
-    } else {
-        -1
-    };
-    w.keyed = true;
-    w.aim_rows = aim_rows;
-    w.keycol = keycol;
-    w.ncut = ncut_u;
-    for i in 0..ncut_u {
-        // SAFETY: `i < ncut`.
-        w.cut[i] = unsafe { *cut.add(i) };
-    }
-    // SAFETY: `w.schema` is valid.
-    let ncols = unsafe { (*w.schema).ncols as usize };
-    if !w.pt.is_null() {
-        for c in 0..ncols {
-            // SAFETY: `c < ncols`.
-            unsafe { (*w.pt.add(c)).tids = false };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let w = &mut *w;
+        if w.nsb != 0 {
+            return Err(corrupt_err(
+                "sift_col: a segment is keyed before its first unit",
+            ));
         }
-    }
-    if keycol >= 0
-            // SAFETY: pointers and bounds validated by segment writer invariants.
-            && (unsafe { (*(*w.schema).cols.add(keycol as usize)).flags } & SIFT_COLD_SCOPE) != 0
-    {
-        w.pagg.dim_rows = SIFT_PAGG_SCOPE_DIM_ROWS;
+        let ncut_u = ncut.max(0) as usize;
+        let keycol = if ncut_u > 0 { *cut } else { -1 };
+        w.keyed = true;
+        w.aim_rows = aim_rows;
+        w.keycol = keycol;
+        w.ncut = ncut_u;
+        for i in 0..ncut_u {
+            w.cut[i] = *cut.add(i);
+        }
+        let ncols = (*w.schema).ncols as usize;
         if !w.pt.is_null() {
             for c in 0..ncols {
-                // SAFETY: `c < ncols`.
-                unsafe {
+                (*w.pt.add(c)).tids = false;
+            }
+        }
+        if keycol >= 0 && ((*(*w.schema).cols.add(keycol as usize)).flags & SIFT_COLD_SCOPE) != 0 {
+            w.pagg.dim_rows = SIFT_PAGG_SCOPE_DIM_ROWS;
+            if !w.pt.is_null() {
+                for c in 0..ncols {
                     let pa = &mut *w.pt.add(c);
                     pa.want = false;
                     pa.ord = false;
                 }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -688,27 +629,22 @@ pub unsafe fn sift_rs_colw_add(
     w: *mut ColSegWriter,
     b: *const SiftColBatchC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `w` and `b`.
-    let w = unsafe { &mut *w };
-    // SAFETY: switches into `w.mcxt`, always restored before returning.
-    let old = unsafe { sift_r3_mcxt_switch(w.mcxt) };
-    let res = if w.fill.is_null() || w.found.is_null() {
-        // SAFETY: `b` is valid.
-        unsafe { colw_add_inner(w, &*b) }
-    } else {
-        // SAFETY: wraps batch in found view, invokes fill callback, adds unit, releases view.
-        let view = unsafe { sift_cfound_view(w.found, b) };
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        let fill_res = unsafe { sift_r3_fill_batch(w.fill, view) };
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        let add_res = fill_res.and_then(|()| unsafe { colw_add_inner(w, &*view) });
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        unsafe { sift_cfound_done(w.found) };
-        add_res
-    };
-    // SAFETY: restores previous MemoryContext.
-    unsafe { sift_r3_mcxt_switch(old) };
-    res
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let w = &mut *w;
+        let old = sift_r3_mcxt_switch(w.mcxt);
+        let res = if w.fill.is_null() || w.found.is_null() {
+            colw_add_inner(w, &*b)
+        } else {
+            let view = sift_cfound_view(w.found, b);
+            let fill_res = sift_r3_fill_batch(w.fill, view);
+            let add_res = fill_res.and_then(|()| colw_add_inner(w, &*view));
+            sift_cfound_done(w.found);
+            add_res
+        };
+        sift_r3_mcxt_switch(old);
+        res
+    }
 }
 
 pub(super) unsafe fn init_si_array(

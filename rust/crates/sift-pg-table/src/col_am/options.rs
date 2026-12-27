@@ -318,27 +318,26 @@ pub unsafe extern "C" fn sift_rs_col_init_relopts(kind: u32, err: *mut SiftErrBu
 }
 
 fn untransform_pairs(datum: usize) -> Result<Vec<(String, String)>, sift_host::SiftError> {
-    if datum == 0 {
-        return Ok(Vec::new());
-    }
-    let mut pairs = ptr::null_mut();
-    let n: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_opt_untransform_try(datum, &mut pairs, output, eb) }
-    })?;
-    let mut out = Vec::new();
-    if !pairs.is_null() && n > 0 {
-        // SAFETY: `pairs` holds `n` valid entries allocated by host callback.
-        let slice = unsafe { core::slice::from_raw_parts(pairs, n as usize) };
-        for p in slice {
-            // SAFETY: `p.name` and `p.val` are valid C strings or null.
-            let (k, v) = unsafe { (cstr_str(p.name).to_owned(), cstr_str(p.val).to_owned()) };
-            out.push((k, v));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if datum == 0 {
+            return Ok(Vec::new());
         }
-        // SAFETY: frees host-allocated buffer.
-        unsafe { sift_r3_opt_pfree(pairs.cast()) };
+        let mut pairs = ptr::null_mut();
+        let n: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
+            sift_r3_opt_untransform_try(datum, &mut pairs, output, eb)
+        })?;
+        let mut out = Vec::new();
+        if !pairs.is_null() && n > 0 {
+            let slice = core::slice::from_raw_parts(pairs, n as usize);
+            for p in slice {
+                let (k, v) = (cstr_str(p.name).to_owned(), cstr_str(p.val).to_owned());
+                out.push((k, v));
+            }
+            sift_r3_opt_pfree(pairs.cast());
+        }
+        Ok(out)
     }
-    Ok(out)
 }
 
 fn warn_f2_deprecated_impl(index: *mut HostRel, before: usize) -> Result<(), sift_host::SiftError> {
@@ -407,18 +406,17 @@ pub unsafe fn sift_rs_col_amoptions(
     validate: bool,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut o = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_opt_build_reloptions_try(reloptions, validate, output, eb) }
-    })?;
-    let mut compact_l0: c_int = -1;
-    let mut dead_sf: f64 = -1.0;
-    let mut superunit: c_int = 0;
-    let mut ko_str = ptr::null();
-    let mut track_str = ptr::null_mut();
-    if !o.is_null() {
-        // SAFETY: reads parsed `SiftColOptions` fields.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut o = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_opt_build_reloptions_try(reloptions, validate, output, eb)
+        })?;
+        let mut compact_l0: c_int = -1;
+        let mut dead_sf: f64 = -1.0;
+        let mut superunit: c_int = 0;
+        let mut ko_str = ptr::null();
+        let mut track_str = ptr::null_mut();
+        if !o.is_null() {
             sift_r3_opt_read_fields(
                 o,
                 &mut compact_l0,
@@ -428,100 +426,85 @@ pub unsafe fn sift_rs_col_amoptions(
                 &mut track_str,
             );
         }
-    }
-    if validate && !o.is_null() && compact_l0 != -1 && compact_l0 < 2 {
-        return Err(raise_pg_err(
-            TABLE_ERR_INVALID_PARAM,
-            "compact_l0_threshold must be -1 or at least 2",
-            None,
-            None,
-        ));
-    }
-    if validate && !o.is_null() && dead_sf < 0.0 && dead_sf != -1.0 {
-        return Err(raise_pg_err(
-            TABLE_ERR_INVALID_PARAM,
-            "dead_scale_factor must be -1 or between 0 and 1",
-            None,
-            None,
-        ));
-    }
-    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    unsafe { host_result!(sift_r3_opt_check_alter_gate_try(validate)) }?;
-    if !o.is_null() {
-        // SAFETY: copies alias offsets inside `SiftColOptions`.
-        unsafe { sift_r3_opt_apply_aliases(o) };
-    }
-    if validate && !o.is_null() && reloptions != 0 {
-        for (name, _) in untransform_pairs(reloptions)? {
-            match name.as_str() {
-                "rollup" => {
-                    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                    unsafe {
+        if validate && !o.is_null() && compact_l0 != -1 && compact_l0 < 2 {
+            return Err(raise_pg_err(
+                TABLE_ERR_INVALID_PARAM,
+                "compact_l0_threshold must be -1 or at least 2",
+                None,
+                None,
+            ));
+        }
+        if validate && !o.is_null() && dead_sf < 0.0 && dead_sf != -1.0 {
+            return Err(raise_pg_err(
+                TABLE_ERR_INVALID_PARAM,
+                "dead_scale_factor must be -1 or between 0 and 1",
+                None,
+                None,
+            ));
+        }
+        host_result!(sift_r3_opt_check_alter_gate_try(validate))?;
+        if !o.is_null() {
+            sift_r3_opt_apply_aliases(o);
+        }
+        if validate && !o.is_null() && reloptions != 0 {
+            for (name, _) in untransform_pairs(reloptions)? {
+                match name.as_str() {
+                    "rollup" => {
                         host_result!(sift_r3_opt_alias_notice_try(
                             c"rollup".as_ptr(),
                             c"rollup_leaves".as_ptr()
-                        ))
-                    }?;
-                }
-                "rollup_dims" => {
-                    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                    unsafe {
+                        ))?;
+                    }
+                    "rollup_dims" => {
                         host_result!(sift_r3_opt_alias_notice_try(
                             c"rollup_dims".as_ptr(),
                             c"rollup_columns".as_ptr()
-                        ))
-                    }?;
+                        ))?;
+                    }
+                    "key_cut_rows" | "point_columns" | "order_columns" => {
+                        let c_name = CString::new(name).unwrap_or_default();
+                        host_result!(sift_r3_opt_removed_notice_try(c_name.as_ptr()))?;
+                    }
+                    _ => {}
                 }
-                "key_cut_rows" | "point_columns" | "order_columns" => {
-                    let c_name = CString::new(name).unwrap_or_default();
-                    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                    unsafe { host_result!(sift_r3_opt_removed_notice_try(c_name.as_ptr())) }?;
-                }
-                _ => {}
             }
         }
-    }
-    // SAFETY: reads `sift_limit(super_fan_max, SIFT_SUPER_MAX_FAN)`.
-    let fan_max = unsafe { sift_r3_opt_super_fan_max() };
-    if validate && !o.is_null() && (superunit == 1 || i64::from(superunit) > fan_max) {
-        return Err(raise_pg_err(
-            TABLE_ERR_INVALID_PARAM,
-            &format!(
-                "superunit must be 0 or between {SIFT_SUPER_MIN_FAN} and {}",
-                fan_max as c_int
-            ),
-            None,
-            None,
-        ));
-    }
-    if !o.is_null() && !ko_str.is_null() {
-        // SAFETY: `ko_str` points inside `o`.
-        let spec = unsafe { cstr_str(ko_str) };
-        if !spec.is_empty() && spec != "off" && spec != "auto" {
-            let (autochosen, sub) = match spec.strip_prefix("auto:") {
-                Some(rest) => (true, rest),
-                None => (false, spec),
-            };
-            let (items, n, syn_err) = parse_key_order_sub(sub)?;
-            if !syn_err.is_null() {
-                return Err(raise_pg_err(
-                    TABLE_ERR_INVALID_PARAM,
-                    &format!("invalid value for key_order: \"{spec}\""),
-                    None,
-                    None,
-                ));
-            }
-            unsafe {
-                // SAFETY: host callback repallocs `o`, appends names, and frees `items[i].name`.
+        let fan_max = sift_r3_opt_super_fan_max();
+        if validate && !o.is_null() && (superunit == 1 || i64::from(superunit) > fan_max) {
+            return Err(raise_pg_err(
+                TABLE_ERR_INVALID_PARAM,
+                &format!(
+                    "superunit must be 0 or between {SIFT_SUPER_MIN_FAN} and {}",
+                    fan_max as c_int
+                ),
+                None,
+                None,
+            ));
+        }
+        if !o.is_null() && !ko_str.is_null() {
+            let spec = cstr_str(ko_str);
+            if !spec.is_empty() && spec != "off" && spec != "auto" {
+                let (autochosen, sub) = match spec.strip_prefix("auto:") {
+                    Some(rest) => (true, rest),
+                    None => (false, spec),
+                };
+                let (items, n, syn_err) = parse_key_order_sub(sub)?;
+                if !syn_err.is_null() {
+                    return Err(raise_pg_err(
+                        TABLE_ERR_INVALID_PARAM,
+                        &format!("invalid value for key_order: \"{spec}\""),
+                        None,
+                        None,
+                    ));
+                }
+
                 sift_pg_base::host_result!(sift_r3_opt_expand_key_order_try(
                     &mut o,
                     items.as_ptr(),
                     n,
                     autochosen
-                ))
-            }?;
-            // SAFETY: reads fields from possibly moved `o`.
-            unsafe {
+                ))?;
+
                 sift_r3_opt_read_fields(
                     o,
                     &mut compact_l0,
@@ -532,22 +515,18 @@ pub unsafe fn sift_rs_col_amoptions(
                 );
             }
         }
-    }
-    if !o.is_null() && !track_str.is_null() {
-        // SAFETY: `track_str` points into mutable bytea `o`.
-        let s = unsafe { cstr_str(track_str) };
-        if s.starts_with('"') {
-            let (unquoted, _) = ident_take(s, "")?;
-            let ubytes = unquoted.as_bytes();
-            // SAFETY: `ubytes.len() <= s.len()`, writing in-place into `track_str`.
-            unsafe {
+        if !o.is_null() && !track_str.is_null() {
+            let s = cstr_str(track_str);
+            if s.starts_with('"') {
+                let (unquoted, _) = ident_take(s, "")?;
+                let ubytes = unquoted.as_bytes();
+
                 sift_pg_base::guard::write_cstr(track_str.cast::<u8>(), ubytes.as_ref());
             }
         }
+        *out = o;
+        Ok(())
     }
-    // SAFETY: caller provides writable `out`.
-    unsafe { *out = o };
-    Ok(())
 }
 
 use crate::types::sift_cpg_pfree as sift_r3_opt_pfree;

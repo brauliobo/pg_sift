@@ -53,28 +53,28 @@ unsafe fn read_dist_via_cb(
     io_ctx: *mut c_void,
     dref: PreaggDistRef,
 ) -> Result<Vec<u8>, SiftError> {
-    let cref = SiftPreaggDistRef {
-        off: dref.off,
-        len: dref.len,
-        mode: dref.mode,
-        count: dref.count,
-    };
-    let (mut ptr_out, mut need_free, mut eb) = (core::ptr::null(), false, SiftErrBuf::zeroed());
-    // SAFETY: `dist_read` wraps PG I/O in `SIFT_HOST_TRY`.
-    let rc = unsafe { dist_read(io_ctx, &cref, &mut ptr_out, &mut need_free, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(host_err_from_buf(rc, &eb));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cref = SiftPreaggDistRef {
+            off: dref.off,
+            len: dref.len,
+            mode: dref.mode,
+            count: dref.count,
+        };
+        let (mut ptr_out, mut need_free, mut eb) = (core::ptr::null(), false, SiftErrBuf::zeroed());
+        let rc = dist_read(io_ctx, &cref, &mut ptr_out, &mut need_free, &mut eb);
+        if rc != SiftStatus::Ok {
+            return Err(host_err_from_buf(rc, &eb));
+        }
+        if ptr_out.is_null() || dref.len == 0 {
+            return Ok(Vec::new());
+        }
+        let v = opt_slice(ptr_out, usize::from(dref.len)).to_vec();
+        if need_free {
+            free_fn(ptr_out.cast_mut().cast::<c_void>());
+        }
+        Ok(v)
     }
-    if ptr_out.is_null() || dref.len == 0 {
-        return Ok(Vec::new());
-    }
-    // SAFETY: `ptr_out` holds `dref.len` readable bytes.
-    let v = unsafe { opt_slice(ptr_out, usize::from(dref.len)) }.to_vec();
-    if need_free {
-        // SAFETY: `free_fn` frees `ptr_out`.
-        unsafe { free_fn(ptr_out.cast_mut().cast::<c_void>()) };
-    }
-    Ok(v)
 }
 
 #[inline]
@@ -142,9 +142,7 @@ pub unsafe extern "C" fn sift_rs_preagg_merge_groups_new(
         };
         let boxed = Box::into_raw(Box::new(state)).cast::<c_void>();
         // SAFETY: `out_handle` is writable.
-        unsafe {
-            *out_handle = boxed;
-        }
+        unsafe { *out_handle = boxed };
         Ok(())
     };
     unsafe { crate::guard::run_ffi(err, _f) }
@@ -158,9 +156,7 @@ pub unsafe extern "C" fn sift_rs_preagg_merge_groups_new(
 pub unsafe extern "C" fn sift_rs_preagg_merge_groups_free(handle: *mut c_void) {
     if !handle.is_null() {
         // SAFETY: `handle` was allocated by `Box::into_raw`.
-        unsafe {
-            drop(Box::from_raw(handle.cast::<MergeGroupsState>()));
-        }
+        unsafe { drop(Box::from_raw(handle.cast::<MergeGroupsState>())) };
     }
 }
 
@@ -185,66 +181,58 @@ pub unsafe extern "C" fn sift_rs_preagg_merge_granule(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `handle` is live; `cells_raw` covers `ncells * cell_size` bytes.
-        let st = unsafe { &mut *handle.cast::<MergeGroupsState>() };
-        let total = (ncells as usize) * st.cd.cell_size();
-        let raw_slice = if total == 0 || cells_raw.is_null() {
-            &[][..]
-        } else {
-            // SAFETY: `cells_raw` covers `total` readable bytes.
-            unsafe { opt_slice(cells_raw, total) }
-        };
-        let remap_cb = |leaf: u16, code: u32| -> u32 {
-            match remap {
-                // SAFETY: caller guarantees `remap` is pure/non-throwing.
-                Some(f) => unsafe { f(remap_arg, leaf, code) },
-                None => code,
-            }
-        };
-        let dict_cb = |leaf: u16| -> Option<u32> {
-            // SAFETY: `dicts` stays valid for the duration of this call.
-            unsafe { merge_dict_len(dicts, leaf) }
-        };
-        let mut read_sketch_cb = |off: u32, len: u32| -> Result<Vec<u8>, SiftError> {
-            let mut ptr_out = core::ptr::null();
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: `sketch_read` wraps PG I/O in `SIFT_HOST_TRY`.
-            let rc = unsafe { sketch_read(io_ctx, off, len, &mut ptr_out, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
-            if ptr_out.is_null() || len == 0 {
-                return Ok(Vec::new());
-            }
-            // SAFETY: `ptr_out` holds `len` readable bytes allocated by C.
-            let v = unsafe { opt_slice(ptr_out, len as usize) }.to_vec();
-            // SAFETY: `free_fn` frees `ptr_out`.
-            unsafe { free_fn(ptr_out.cast_mut().cast::<c_void>()) };
-            Ok(v)
-        };
-        let mut read_dist_cb = |dref: PreaggDistRef| -> Result<Vec<u8>, SiftError> {
-            // SAFETY: caller guarantees `dist_read`, `free_fn`, and `io_ctx` are valid.
-            unsafe { read_dist_via_cb(dist_read, free_fn, io_ctx, dref) }
-        };
-        let ok = st.merge_granule(
-            raw_slice,
-            ncells as usize,
-            &remap_cb,
-            &dict_cb,
-            &mut read_sketch_cb,
-            &mut read_dist_cb,
-        )?;
-        // SAFETY: `ngroups_out` and `ok_out` are writable.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let st = &mut *handle.cast::<MergeGroupsState>();
+            let total = (ncells as usize) * st.cd.cell_size();
+            let raw_slice = if total == 0 || cells_raw.is_null() {
+                &[][..]
+            } else {
+                opt_slice(cells_raw, total)
+            };
+            let remap_cb = |leaf: u16, code: u32| -> u32 {
+                match remap {
+                    Some(f) => f(remap_arg, leaf, code),
+                    None => code,
+                }
+            };
+            let dict_cb = |leaf: u16| -> Option<u32> { merge_dict_len(dicts, leaf) };
+            let mut read_sketch_cb = |off: u32, len: u32| -> Result<Vec<u8>, SiftError> {
+                let mut ptr_out = core::ptr::null();
+                let mut eb = SiftErrBuf::zeroed();
+                let rc = sketch_read(io_ctx, off, len, &mut ptr_out, &mut eb);
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
+                if ptr_out.is_null() || len == 0 {
+                    return Ok(Vec::new());
+                }
+                let v = opt_slice(ptr_out, len as usize).to_vec();
+                free_fn(ptr_out.cast_mut().cast::<c_void>());
+                Ok(v)
+            };
+            let mut read_dist_cb = |dref: PreaggDistRef| -> Result<Vec<u8>, SiftError> {
+                read_dist_via_cb(dist_read, free_fn, io_ctx, dref)
+            };
+            let ok = st.merge_granule(
+                raw_slice,
+                ncells as usize,
+                &remap_cb,
+                &dict_cb,
+                &mut read_sketch_cb,
+                &mut read_dist_cb,
+            )?;
+
             if !ngroups_out.is_null() {
                 *ngroups_out = st.ngroups();
             }
             *ok_out = ok;
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// Emits accumulated groups from `MergeGroupsState` into `cells` and `dist` and resets `handle`.
@@ -302,32 +290,30 @@ pub unsafe fn sift_rs_preagg_pack_subtracted_cells(
     nlive_out: &mut u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `cd` and `dist_out` are valid.
-    let (cd_r, dist_base) = unsafe { (c_cube_to_rust(&*cd), dist_out.len as u32) };
-    let total = (ncells as usize) * cd_r.cell_size();
-    let raw_slice = if total == 0 || cells_raw.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: `cells_raw` covers `total` readable bytes.
-        unsafe { opt_slice(cells_raw, total) }
-    };
-    let mut read_dist_cb = |dref: PreaggDistRef| -> Result<Vec<u8>, SiftError> {
-        // SAFETY: caller guarantees `dist_read`, `free_fn`, and `io_ctx` are valid.
-        unsafe { read_dist_via_cb(dist_read, free_fn, io_ctx, dref) }
-    };
-    let mut c_bytes = Vec::new();
-    let mut d_bytes = Vec::new();
-    let res = pack_subtracted_cells(
-        &cd_r,
-        raw_slice,
-        ncells as usize,
-        dist_base,
-        &mut read_dist_cb,
-        &mut c_bytes,
-        &mut d_bytes,
-    )?;
-    // SAFETY: output pointers and buffers are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (cd_r, dist_base) = (c_cube_to_rust(&*cd), dist_out.len as u32);
+        let total = (ncells as usize) * cd_r.cell_size();
+        let raw_slice = if total == 0 || cells_raw.is_null() {
+            &[][..]
+        } else {
+            opt_slice(cells_raw, total)
+        };
+        let mut read_dist_cb = |dref: PreaggDistRef| -> Result<Vec<u8>, SiftError> {
+            read_dist_via_cb(dist_read, free_fn, io_ctx, dref)
+        };
+        let mut c_bytes = Vec::new();
+        let mut d_bytes = Vec::new();
+        let res = pack_subtracted_cells(
+            &cd_r,
+            raw_slice,
+            ncells as usize,
+            dist_base,
+            &mut read_dist_cb,
+            &mut c_bytes,
+            &mut d_bytes,
+        )?;
+
         if let Some((nlive, new_flags)) = res {
             let ok1 = c_bytes.is_empty() || part_buf_append(&mut *cells_out, &c_bytes);
             let ok2 = d_bytes.is_empty() || part_buf_append(&mut *dist_out, &d_bytes);
@@ -339,8 +325,9 @@ pub unsafe fn sift_rs_preagg_pack_subtracted_cells(
             *nlive_out = 0;
             *ok_out = false;
         }
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// C-ABI mirror of `SiftCompactLineageSrc` in `src/col/f2/f2.h` (40 bytes).

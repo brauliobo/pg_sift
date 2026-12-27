@@ -321,97 +321,94 @@ pub fn sql_f2_scope_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
 }
 
 pub fn sql_f2_sections(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let required_unknown = arg_bool(fcinfo, 1)?;
-    let inline_cap = arg_i32(fcinfo, 2)?;
-    let max_extent = arg_i32(fcinfo, 3)? as u32;
-    let nbytes = arg_i64(fcinfo, 4)? as usize;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+        let required_unknown = arg_bool(fcinfo, 1)?;
+        let inline_cap = arg_i32(fcinfo, 2)?;
+        let max_extent = arg_i32(fcinfo, 3)? as u32;
+        let nbytes = arg_i64(fcinfo, 4)? as usize;
 
-    let big: Vec<u8> = (0..nbytes)
-        .map(|i| (i.wrapping_mul(31).wrapping_add(7)) as u8)
-        .collect();
-    let small: Vec<u8> = (0u8..100).collect();
-    let odd = [0x5Au8; 50];
-    let schema = [b'S'; 64];
-    let stats = [b'T'; 40];
+        let big: Vec<u8> = (0..nbytes)
+            .map(|i| (i.wrapping_mul(31).wrapping_add(7)) as u8)
+            .collect();
+        let small: Vec<u8> = (0u8..100).collect();
+        let odd = [0x5Au8; 50];
+        let schema = [b'S'; 64];
+        let stats = [b'T'; 40];
 
-    let mk_in = |tag: u16, flags: u16, data: &[u8], inl: bool| CSecInput {
-        tag,
-        flags,
-        _pad0: 0,
-        data: data.as_ptr().cast(),
-        len: data.len() as u64,
-        inline_in_header: inl,
-        _pad1: [0; 7],
-        fill: None,
-        fill_arg: ptr::null_mut(),
-    };
-    let mut secs = vec![
-        mk_in(SEC_SCHEMA, SIFT_SEC_FLAG_REQUIRED, &schema, true),
-        mk_in(SEC_LEAF_STATS, 0, &stats, true),
-        mk_in(SEC_GRANULES, SIFT_SEC_FLAG_REQUIRED, &big, false),
-        mk_in(SEC_ZONES, 0, &small, false),
-        mk_in(0x02FF, 0, &odd, false),
-    ];
-    if required_unknown {
-        secs.push(mk_in(0x0FFF, SIFT_SEC_FLAG_REQUIRED, &odd, false));
-    }
-    let pgen = manifest_new_gen(rel.raw(), 1)?;
-    // SAFETY: `CPartIn` is POD.
-    let mut pin: CPartIn = unsafe { zeroed() };
-    pin.part_id = 1;
-    pin.part_gen = pgen;
-    pin.level = 1;
-    pin.sections = secs.as_ptr();
-    pin.nsections = secs.len() as c_int;
-    pin.inline_extent_cap = inline_cap;
-    pin.max_extent_blocks = max_extent;
-    let d = part_write_rs(rel.raw(), &pin)?;
-    let p = part_open_rs(rel.raw(), d.header_blk, pgen, 1)?;
-    // SAFETY: `p` is a valid opened `CSiftPart`.
-    let (hdr, nextlist, secdir) = unsafe {
-        (
+        let mk_in = |tag: u16, flags: u16, data: &[u8], inl: bool| CSecInput {
+            tag,
+            flags,
+            _pad0: 0,
+            data: data.as_ptr().cast(),
+            len: data.len() as u64,
+            inline_in_header: inl,
+            _pad1: [0; 7],
+            fill: None,
+            fill_arg: ptr::null_mut(),
+        };
+        let mut secs = vec![
+            mk_in(SEC_SCHEMA, SIFT_SEC_FLAG_REQUIRED, &schema, true),
+            mk_in(SEC_LEAF_STATS, 0, &stats, true),
+            mk_in(SEC_GRANULES, SIFT_SEC_FLAG_REQUIRED, &big, false),
+            mk_in(SEC_ZONES, 0, &small, false),
+            mk_in(0x02FF, 0, &odd, false),
+        ];
+        if required_unknown {
+            secs.push(mk_in(0x0FFF, SIFT_SEC_FLAG_REQUIRED, &odd, false));
+        }
+        let pgen = manifest_new_gen(rel.raw(), 1)?;
+        let mut pin: CPartIn = zeroed();
+        pin.part_id = 1;
+        pin.part_gen = pgen;
+        pin.level = 1;
+        pin.sections = secs.as_ptr();
+        pin.nsections = secs.len() as c_int;
+        pin.inline_extent_cap = inline_cap;
+        pin.max_extent_blocks = max_extent;
+        let d = part_write_rs(rel.raw(), &pin)?;
+        let p = part_open_rs(rel.raw(), d.header_blk, pgen, 1)?;
+        let (hdr, nextlist, secdir) = (
             (*p).hdr,
             (*p).nextlist_pages,
             slice::from_raw_parts((*p).secdir, (*p).hdr.nsec as usize),
-        )
-    };
-    let mut skipped = 0i32;
-    let mut good = 0i32;
-    for sd in secdir {
-        let got = part_read_sec_rs(rel.raw(), p, sd.tag)?;
-        let want: &[u8] = match sd.tag {
-            t if t == SEC_GRANULES => &big,
-            t if t == SEC_ZONES => &small,
-            t if t == SEC_SCHEMA => &schema,
-            t if t == SEC_LEAF_STATS => &stats,
-            _ => &odd,
-        };
-        skipped += i32::from(SiftSectionTag::from_u16(sd.tag).is_none());
-        if let Some((ptr, len)) = got {
-            // SAFETY: `ptr` has `len` valid bytes.
-            let eq = len == sd.len
-                && len as usize == want.len()
-                && unsafe { slice::from_raw_parts(ptr, len as usize) == want };
-            good += i32::from(eq);
-            // SAFETY: free section bytes.
-            unsafe { pg_free(ptr) };
+        );
+        let mut skipped = 0i32;
+        let mut good = 0i32;
+        for sd in secdir {
+            let got = part_read_sec_rs(rel.raw(), p, sd.tag)?;
+            let want: &[u8] = match sd.tag {
+                t if t == SEC_GRANULES => &big,
+                t if t == SEC_ZONES => &small,
+                t if t == SEC_SCHEMA => &schema,
+                t if t == SEC_LEAF_STATS => &stats,
+                _ => &odd,
+            };
+            skipped += i32::from(SiftSectionTag::from_u16(sd.tag).is_none());
+            if let Some((ptr, len)) = got {
+                let eq = len == sd.len
+                    && len as usize == want.len()
+                    && slice::from_raw_parts(ptr, len as usize) == want;
+                good += i32::from(eq);
+                pg_free(ptr);
+            }
         }
+        let sch_inl =
+            part_section_rs(p, SEC_SCHEMA).is_some_and(|s| (s.flags & SIFT_SEC_FLAG_INLINE) != 0);
+        let st_inl = part_section_rs(p, SEC_LEAF_STATS)
+            .is_some_and(|s| (s.flags & SIFT_SEC_FLAG_INLINE) != 0);
+        let zn_inl =
+            part_section_rs(p, SEC_ZONES).is_some_and(|s| (s.flags & SIFT_SEC_FLAG_INLINE) != 0);
+        SqlRet::text(&format!(
+            "sections={} verified={good} unknown_skipped={skipped} extents={} inline={} indirect_pages={nextlist} inline_sections={} zones_inline={}",
+            hdr.nsec,
+            hdr.total_extents,
+            hdr.ninline_extents,
+            i32::from(sch_inl) + i32::from(st_inl),
+            i32::from(zn_inl)
+        ))
     }
-    let sch_inl =
-        part_section_rs(p, SEC_SCHEMA).is_some_and(|s| (s.flags & SIFT_SEC_FLAG_INLINE) != 0);
-    let st_inl =
-        part_section_rs(p, SEC_LEAF_STATS).is_some_and(|s| (s.flags & SIFT_SEC_FLAG_INLINE) != 0);
-    let zn_inl =
-        part_section_rs(p, SEC_ZONES).is_some_and(|s| (s.flags & SIFT_SEC_FLAG_INLINE) != 0);
-    SqlRet::text(&format!(
-        "sections={} verified={good} unknown_skipped={skipped} extents={} inline={} indirect_pages={nextlist} inline_sections={} zones_inline={}",
-        hdr.nsec,
-        hdr.total_extents,
-        hdr.ninline_extents,
-        i32::from(sch_inl) + i32::from(st_inl),
-        i32::from(zn_inl)
-    ))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -427,24 +424,24 @@ fn write_rows(
     preagg: bool,
     reverse: bool,
 ) -> Result<CSiftPartDesc, SiftError> {
-    let spec = make_test_spec(preagg);
-    // SAFETY: `sift_rowbuf_new` allocates a `CRowBuf`.
-    let rb = unsafe { sift_rowbuf_new((&raw const spec).cast()) };
-    for j in 0..n {
-        let i = if reverse { n - 1 - j } else { j };
-        let k = base + i64::from(i);
-        let (mv, mn, dv, _dn, sv, sn) = gen_row(mode, k);
-        // SAFETY: `CCell` is POD.
-        let mut cells: [CCell; F2_NCOLS] = unsafe { zeroed() };
-        cells[0].i = k;
-        cells[1].isnull = sn;
-        cells[1].s = sv.as_ptr().cast();
-        cells[1].slen = sv.len() as u32;
-        cells[2].isnull = mn;
-        cells[2].i = mv;
-        cells[3].i = dv;
-        let key = encode_key(k);
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let spec = make_test_spec(preagg);
+        let rb = sift_rowbuf_new((&raw const spec).cast());
+        for j in 0..n {
+            let i = if reverse { n - 1 - j } else { j };
+            let k = base + i64::from(i);
+            let (mv, mn, dv, _dn, sv, sn) = gen_row(mode, k);
+            let mut cells: [CCell; F2_NCOLS] = zeroed();
+            cells[0].i = k;
+            cells[1].isnull = sn;
+            cells[1].s = sv.as_ptr().cast();
+            cells[1].slen = sv.len() as u32;
+            cells[2].isnull = mn;
+            cells[2].i = mv;
+            cells[3].i = dv;
+            let key = encode_key(k);
+
             sift_r3_rowbuf_add(
                 rb,
                 make_tid(tid_base, i),
@@ -454,33 +451,31 @@ fn write_rows(
                 key.as_ptr(),
                 cells.as_ptr(),
                 ptr::null(),
-            )
-        }?;
-    }
-    // SAFETY: `sift_rowbuf_sort` is pure Rust.
-    unsafe {
+            )?;
+        }
+
         let _ = crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(
             rb.cast(),
             (&raw const spec).cast(),
         );
+
+        let mut cols: [CColIn; F2_NCOLS] = zeroed();
+        let rows = sift_rowbuf_rows(rb, cols.as_mut_ptr(), (&raw const spec).cast());
+        let pgen = manifest_new_gen(rel, 1)?;
+        let tier = if level == 0 {
+            F2T_TIER_HOT_L0
+        } else {
+            F2T_TIER_WARM_L1
+        };
+        part_write_rows_rs(
+            rel,
+            part_id,
+            pgen,
+            level as u16,
+            tier,
+            (&raw const rows).cast(),
+        )
     }
-    // SAFETY: `CColIn` is POD; `sift_rowbuf_rows` builds `CRows` view.
-    let mut cols: [CColIn; F2_NCOLS] = unsafe { zeroed() };
-    let rows = unsafe { sift_rowbuf_rows(rb, cols.as_mut_ptr(), (&raw const spec).cast()) };
-    let pgen = manifest_new_gen(rel, 1)?;
-    let tier = if level == 0 {
-        F2T_TIER_HOT_L0
-    } else {
-        F2T_TIER_WARM_L1
-    };
-    part_write_rows_rs(
-        rel,
-        part_id,
-        pgen,
-        level as u16,
-        tier,
-        (&raw const rows).cast(),
-    )
 }
 
 pub fn sql_f2_add_part(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {

@@ -637,9 +637,7 @@ pub unsafe fn sift_r3_gtopk_pack_row(
         &[1],
         &[],
     );
-    unsafe {
-        args.dispatch(LOP_GTOPK_ROW)?;
-    }
+    unsafe { args.dispatch(LOP_GTOPK_ROW)? };
     Ok(())
 }
 
@@ -677,9 +675,7 @@ pub unsafe fn sift_r3_gtopk_sort_put(
         &[1],
         &[i64::from(natts)],
     );
-    unsafe {
-        args.dispatch(LOP_GTOPK_SORT)?;
-    }
+    unsafe { args.dispatch(LOP_GTOPK_SORT)? };
     Ok(())
 }
 

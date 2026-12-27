@@ -57,52 +57,50 @@ pub(crate) unsafe fn sift_rs_f2b_impact_base(
     ledger_first_nbytes: u64,
     out: *mut CSiftScopeImpactPlan,
 ) {
-    // SAFETY: slices bounded by caller counts.
-    let (all_sl, dirty_sl, p_sl) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (all_sl, dirty_sl, p_sl) = (
             opt_slice(all_added, nall as usize),
             opt_slice(dirty_added, ndirty as usize),
             opt_slice(parts, nparts as usize),
-        )
-    };
-    let infos: Vec<ImpactPartInfo> = p_sl
-        .iter()
-        .map(
-            |&ImpactPartInfoC {
-                 part_gen,
-                 ngranules,
-                 dirty_granules,
-                 nrows,
-                 ndead,
-                 nbytes,
-                 has_col_delta,
-                 ..
-             }| {
-                ImpactPartInfo {
-                    part_gen,
-                    ngranules,
-                    dirty_granules,
-                    nrows,
-                    ndead,
-                    nbytes,
-                    has_col_delta,
-                }
-            },
-        )
-        .collect();
-    let res = compute_base_impact(
-        all_sl,
-        dirty_sl,
-        &infos,
-        have_handoff,
-        nretired,
-        any_col_delta,
-        meta_part_dir_len,
-        meta_hdr_bytes,
-        ledger_first_nbytes,
-    );
-    // SAFETY: `out` is writable.
-    unsafe {
+        );
+        let infos: Vec<ImpactPartInfo> = p_sl
+            .iter()
+            .map(
+                |&ImpactPartInfoC {
+                     part_gen,
+                     ngranules,
+                     dirty_granules,
+                     nrows,
+                     ndead,
+                     nbytes,
+                     has_col_delta,
+                     ..
+                 }| {
+                    ImpactPartInfo {
+                        part_gen,
+                        ngranules,
+                        dirty_granules,
+                        nrows,
+                        ndead,
+                        nbytes,
+                        has_col_delta,
+                    }
+                },
+            )
+            .collect();
+        let res = compute_base_impact(
+            all_sl,
+            dirty_sl,
+            &infos,
+            have_handoff,
+            nretired,
+            any_col_delta,
+            meta_part_dir_len,
+            meta_hdr_bytes,
+            ledger_first_nbytes,
+        );
+
         let o = &mut *out;
         o.dirty_parts += res.dirty_parts;
         o.dirty_granules += res.dirty_granules;

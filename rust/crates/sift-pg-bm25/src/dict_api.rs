@@ -225,15 +225,13 @@ pub(crate) unsafe fn dict_writer_begin_status(
     out: *mut *mut CSiftDictWriter,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: allocates zeroed `CSiftDictWriter` in `CurrentMemoryContext`.
-    let w =
-        match unsafe { host_alloc_typed::<CSiftDictWriter>(pg_mcxt_current(), 1, true, false, eb) }
-        {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let w = match host_alloc_typed::<CSiftDictWriter>(pg_mcxt_current(), 1, true, false, eb) {
             Ok(p) => p,
             Err(st) => return st,
         };
-    // SAFETY: initializes `w` fields and backing spools.
-    unsafe {
+
         (*w).sw = sw;
         (*w).fmt64 = fmt64;
         (*w).pool = pool;
@@ -263,8 +261,9 @@ pub(crate) unsafe fn dict_writer_begin_status(
         (*w).rs = sift_rs_dw_new(packed, pos2, fmt64, seg_sw_tell(sw));
         (*w).drop_handle = rs_register_drop_handle(pg_mcxt_current(), (*w).rs.cast(), dw_drop_void);
         *out = w;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn dict_add_status(
@@ -296,10 +295,10 @@ pub(crate) unsafe fn dict_add_status(
 /// # Safety
 /// `w` must be valid.
 pub(crate) unsafe fn sift_dict_writer_external_fst(w: *mut CSiftDictWriter) {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: validates precondition and aborts internal FST builder.
-    let st = unsafe {
-        if (*w).fst.is_null() || sift_rs_dw_nterms((*w).rs) != 0 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let st = if (*w).fst.is_null() || sift_rs_dw_nterms((*w).rs) != 0 {
             set_err(
                 &mut eb,
                 SiftStatus::ErrInvariant,
@@ -309,10 +308,9 @@ pub(crate) unsafe fn sift_dict_writer_external_fst(w: *mut CSiftDictWriter) {
             sift_fst_builder_abort((*w).fst);
             (*w).fst = ptr::null_mut();
             SiftStatus::Ok
-        }
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+        };
+        check_r3(st, &eb);
+    }
 }
 
 /// Adopts an externally built FST spool (`sift_dict_writer_adopt_fst`).

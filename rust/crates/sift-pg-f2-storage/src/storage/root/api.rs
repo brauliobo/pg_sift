@@ -58,7 +58,7 @@ unsafe extern "C" {
 }
 
 #[inline]
-pub(crate) unsafe fn check_granule_st(st: SiftStatus, eb: &SiftErrBuf) {
+pub(crate) fn check_granule_st(st: SiftStatus, eb: &SiftErrBuf) {
     if st != SiftStatus::Ok {
         // SAFETY: no live Rust `Drop` locals; `f2e_granule_raise` diverges.
         unsafe { f2e_granule_raise(st, eb) };
@@ -66,7 +66,7 @@ pub(crate) unsafe fn check_granule_st(st: SiftStatus, eb: &SiftErrBuf) {
 }
 
 #[inline]
-pub(crate) unsafe fn check_pg_st(st: SiftStatus, eb: &SiftErrBuf) {
+pub(crate) fn check_pg_st(st: SiftStatus, eb: &SiftErrBuf) {
     if st != SiftStatus::Ok {
         // SAFETY: no live Rust `Drop` locals; `sift_pg_raise_status` diverges.
         unsafe { sift_pg_raise_status(ptr::null_mut(), st, eb) };
@@ -92,7 +92,7 @@ pub(crate) unsafe fn wrap_mcxt_handle(
     let mut handle = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { f2e_wrap(rs, drop_cb, &mut handle, &mut eb) };
-    unsafe { check_pg_st(st, &eb) };
+    check_pg_st(st, &eb);
     handle.cast()
 }
 
@@ -111,7 +111,7 @@ pub(crate) unsafe fn append_and_free(
         SiftStatus::Ok
     };
     unsafe { sift_rs_cc_buf_free(ptr, len, cap) };
-    unsafe { check_pg_st(st, &eb) };
+    check_pg_st(st, &eb);
 }
 
 pub(crate) unsafe fn append_bytes(dst: *mut c_void, ptr: *const u8, len: usize, pad8: bool) {
@@ -120,7 +120,7 @@ pub(crate) unsafe fn append_bytes(dst: *mut c_void, ptr: *const u8, len: usize, 
     }
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { f2e_append_chunk(dst, ptr, len, pad8, &mut eb) };
-    unsafe { check_pg_st(st, &eb) };
+    check_pg_st(st, &eb);
 }
 
 pub(crate) unsafe fn read_scope_sec_bytes(sec: *const c_void) -> (*mut u8, u64) {
@@ -131,7 +131,7 @@ pub(crate) unsafe fn read_scope_sec_bytes(sec: *const c_void) -> (*mut u8, u64) 
     let mut length_out = 0;
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { f2e_scope_copy(sec, &mut data_out, &mut length_out, &mut eb) };
-    unsafe { check_pg_st(st, &eb) };
+    check_pg_st(st, &eb);
     (data_out.cast(), length_out)
 }
 
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_dyn_builder_put_jbv(
             &mut eb,
         )
     };
-    unsafe { check_pg_st(st, &eb) };
+    check_pg_st(st, &eb);
     match kind_out {
         1 => unsafe { sift_dyn_builder_put_null(b, ks, kl) },
         2 => unsafe { sift_dyn_builder_put_bool(b, ks, kl, boolean) },
@@ -340,13 +340,13 @@ pub unsafe extern "C" fn sift_dyn_builder_add_jsonb(b: *mut c_void, jb: *mut c_v
     unsafe { f2e_json_bytes(jb, &mut data_out, &mut length_out) };
     let mut eb = SiftErrBuf::zeroed();
     let st_i = unsafe { sift_host_check_interrupts(&mut eb) };
-    unsafe { check_pg_st(st_i, &eb) };
+    check_pg_st(st_i, &eb);
     let st = unsafe {
         crate::guard::run_ffi(&mut eb, || {
             sift_rs_dyn_builder_add_jsonb_bytes(handle_rs(b), data_out.cast(), length_out)
         })
     };
-    unsafe { check_pg_st(st, &eb) };
+    check_pg_st(st, &eb);
 }
 
 #[unsafe(no_mangle)]
@@ -423,16 +423,16 @@ unsafe fn dyn_serialize_common(
             unsafe { sift_rs_cc_buf_free(ptr, len, cap) };
             let mut eb = SiftErrBuf::zeroed();
             let st = unsafe { crate::guard::run_ffi(&mut eb, || Err(e)) };
-            unsafe { check_pg_st(st, &eb) };
+            check_pg_st(st, &eb);
             unreachable!()
         }
     };
     if len > 0 {
         unsafe { ptr::copy_nonoverlapping(ptr, out, len) };
     }
-    unsafe { sift_rs_cc_buf_free(ptr, len, cap) };
-    if !len_out.is_null() {
-        unsafe { *len_out = len as u64 };
+    unsafe {
+        sift_rs_cc_buf_free(ptr, len, cap);
+        sift_pg_base::guard::write_opt(len_out, len as u64);
     }
     out.cast()
 }

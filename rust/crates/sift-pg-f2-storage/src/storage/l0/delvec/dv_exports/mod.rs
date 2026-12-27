@@ -29,57 +29,56 @@ use sift_pg_base::pg::frame::pg_result;
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_dv_granule(dv: *const CDv, granule: u32) -> *const CDvGran {
-    // SAFETY: `dv` points to a valid `SiftDv`.
-    let dv = unsafe { &*dv };
-    let mut lo: c_int = 0;
-    let mut hi: c_int = dv.ndirty - 1;
-    while lo <= hi {
-        let mid = (lo + hi) / 2;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let g = unsafe { dv.gran.add(mid as usize) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let gid = unsafe { (*g).granule_id };
-        if gid == granule {
-            return g;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let dv = &*dv;
+        let mut lo: c_int = 0;
+        let mut hi: c_int = dv.ndirty - 1;
+        while lo <= hi {
+            let mid = (lo + hi) / 2;
+            let g = dv.gran.add(mid as usize);
+            let gid = (*g).granule_id;
+            if gid == granule {
+                return g;
+            }
+            if gid < granule {
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
         }
-        if gid < granule {
-            lo = mid + 1;
-        } else {
-            hi = mid - 1;
-        }
+        ptr::null()
     }
-    ptr::null()
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_dv_granule_equal(left: *const CDv, lg: u32, right: *const CDv, rg: u32) -> bool {
-    let a = if !left.is_null() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_dv_granule(left, lg) }
-    } else {
-        ptr::null()
-    };
-    let b = if !right.is_null() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_dv_granule(right, rg) }
-    } else {
-        ptr::null()
-    };
-    if a == b {
-        return true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let a = if !left.is_null() {
+            sift_dv_granule(left, lg)
+        } else {
+            ptr::null()
+        };
+        let b = if !right.is_null() {
+            sift_dv_granule(right, rg)
+        } else {
+            ptr::null()
+        };
+        if a == b {
+            return true;
+        }
+        if a.is_null() || b.is_null() {
+            return false;
+        }
+        let (ar, br) = (&*a, &*b);
+        if ar.ndead != br.ndead {
+            return false;
+        }
+        let n = ar.ndead as usize;
+        slice::from_raw_parts(ar.rows, n) == slice::from_raw_parts(br.rows, n)
     }
-    if a.is_null() || b.is_null() {
-        return false;
-    }
-    // SAFETY: `a` and `b` are non-null `CDvGran` pointers.
-    let (ar, br) = unsafe { (&*a, &*b) };
-    if ar.ndead != br.ndead {
-        return false;
-    }
-    let n = ar.ndead as usize;
-    // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-    unsafe { slice::from_raw_parts(ar.rows, n) == slice::from_raw_parts(br.rows, n) }
 }
 
 /// # Safety
@@ -102,33 +101,31 @@ pub unsafe extern "C" fn sift_dv_find(
     row: u16,
     dead: *mut bool,
 ) -> *const CDvXmaxEntry {
-    // SAFETY: `g` and `dead` are valid pointers.
-    let g = unsafe { &*g };
-    let mut lo: c_int = 0;
-    let mut hi: c_int = g.ndead - 1;
-    while lo <= hi {
-        let mid = (lo + hi) / 2;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let r = unsafe { *g.rows.add(mid as usize) };
-        if r == row {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *dead = true };
-            return if g.xmax.is_null() {
-                ptr::null()
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let g = &*g;
+        let mut lo: c_int = 0;
+        let mut hi: c_int = g.ndead - 1;
+        while lo <= hi {
+            let mid = (lo + hi) / 2;
+            let r = *g.rows.add(mid as usize);
+            if r == row {
+                *dead = true;
+                return if g.xmax.is_null() {
+                    ptr::null()
+                } else {
+                    g.xmax.add(mid as usize)
+                };
+            }
+            if r < row {
+                lo = mid + 1;
             } else {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { g.xmax.add(mid as usize) }
-            };
+                hi = mid - 1;
+            }
         }
-        if r < row {
-            lo = mid + 1;
-        } else {
-            hi = mid - 1;
-        }
+        *dead = false;
+        ptr::null()
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *dead = false };
-    ptr::null()
 }
 
 /// # Safety
@@ -157,31 +154,30 @@ pub unsafe fn sift_dv_image_header(image: *const CDvImage) -> *const CDvHeaderDa
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_dv_image_dead(img: *const CDvImage, granule: u32, row: u16) -> bool {
-    // SAFETY: `img` points to a valid `CDvImage`.
-    let img = unsafe { &*img };
-    let mut lo: c_int = 0;
-    let mut hi: c_int = img.n as c_int - 1;
-    while lo <= hi {
-        let mid = (lo + hi) / 2;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let s = unsafe { &*img.g.add(mid as usize) };
-        if s.granule_id == granule {
-            if !s.ent.is_null() {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                return raw_dead(unsafe { &*s.ent }, img.bytes, row);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let img = &*img;
+        let mut lo: c_int = 0;
+        let mut hi: c_int = img.n as c_int - 1;
+        while lo <= hi {
+            let mid = (lo + hi) / 2;
+            let s = &*img.g.add(mid as usize);
+            if s.granule_id == granule {
+                if !s.ent.is_null() {
+                    return raw_dead(&*s.ent, img.bytes, row);
+                }
+                let mut dead = false;
+                let _ = sift_dv_find(&s.patch, row, &mut dead);
+                return dead;
             }
-            let mut dead = false;
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let _ = unsafe { sift_dv_find(&s.patch, row, &mut dead) };
-            return dead;
+            if s.granule_id < granule {
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
         }
-        if s.granule_id < granule {
-            lo = mid + 1;
-        } else {
-            hi = mid - 1;
-        }
+        false
     }
-    false
 }
 
 /// # Safety
@@ -189,25 +185,27 @@ pub unsafe fn sift_dv_image_dead(img: *const CDvImage, granule: u32, row: u16) -
 pub unsafe fn sift_dv_gran_free(g: *mut CDvGran) {
     // SAFETY: `g` points to a `CDvGran` whose arrays were palloc'd.
     let g = unsafe { &*g };
-    unsafe { scope_free(g.rows) };
-    unsafe { scope_free(g.xmax) };
+    unsafe {
+        scope_free(g.rows);
+        scope_free(g.xmax);
+    }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_dv_walk_end(w: *mut CDvWalk) {
-    // SAFETY: `w` was initialized by `sift_dv_walk_begin`.
-    let w = unsafe { &*w };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let tail = unsafe { &*w.tail };
-    for i in 0..tail.ndirty as usize {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_dv_gran_free(tail.gran.add(i)) };
-    }
-    unsafe { scope_free(tail.gran) };
-    unsafe { scope_free(w.tail) };
-    if !w.bytes.is_null() {
-        unsafe { scope_free(w.bytes.cast_mut()) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let w = &*w;
+        let tail = &*w.tail;
+        for i in 0..tail.ndirty as usize {
+            sift_dv_gran_free(tail.gran.add(i));
+        }
+        scope_free(tail.gran);
+        scope_free(w.tail);
+        if !w.bytes.is_null() {
+            scope_free(w.bytes.cast_mut());
+        }
     }
 }
 
@@ -219,30 +217,27 @@ pub unsafe fn sift_r3_dv_row_deleted(
     xc: *mut CXidCacheBuf,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    let mut dead = false;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let x = unsafe { sift_dv_find(g, row, &mut dead) };
-    let res = if !dead {
-        false
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    } else if xc.is_null() || unsafe { (*g).xmax.is_null() } {
-        true
-    } else {
-        let mut seen = false;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let xv = unsafe { *x };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let st =
-            unsafe { sift_r3_dv_vis_deleted_cached_try(xc, xv.xmax, xv.cmax, &mut seen, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        seen
-    };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = res };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut dead = false;
+        let x = sift_dv_find(g, row, &mut dead);
+        let res = if !dead {
+            false
+        } else if xc.is_null() || (*g).xmax.is_null() {
+            true
+        } else {
+            let mut seen = false;
+            let mut eb = SiftErrBuf::zeroed();
+            let xv = *x;
+            let st = sift_r3_dv_vis_deleted_cached_try(xc, xv.xmax, xv.cmax, &mut seen, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+            seen
+        };
+        *out = res;
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -254,37 +249,32 @@ pub unsafe extern "C" fn sift_r3_dv_mask64(
     out: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-        unsafe { ptr::write_bytes(words128, 0, SIFT_DV_MASK_WORDS) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if !snap.is_null() && unsafe { *snap.cast::<c_int>() } == SNAPSHOT_ANY {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out = 0 };
-            return Ok(());
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let g = unsafe { &*g };
-        let mut xc = CXidCacheBuf([0; 536]);
-        if !snap.is_null() && !g.xmax.is_null() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_dv_xid_cache_init(&mut xc, snap) };
-        }
-        let mut n = 0u16;
-        for i in 0..g.ndead as usize {
-            if dv_row_seen(g, i, snap, &mut xc)? {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let r = unsafe { *g.rows.add(i) };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *words128.add((r >> 6) as usize) |= 1u64 << (r & 63) };
-                n += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            ptr::write_bytes(words128, 0, SIFT_DV_MASK_WORDS);
+            if !snap.is_null() && *snap.cast::<c_int>() == SNAPSHOT_ANY {
+                *out = 0;
+                return Ok(());
             }
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = n };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            let g = &*g;
+            let mut xc = CXidCacheBuf([0; 536]);
+            if !snap.is_null() && !g.xmax.is_null() {
+                sift_r3_dv_xid_cache_init(&mut xc, snap);
+            }
+            let mut n = 0u16;
+            for i in 0..g.ndead as usize {
+                if dv_row_seen(g, i, snap, &mut xc)? {
+                    let r = *g.rows.add(i);
+                    *words128.add((r >> 6) as usize) |= 1u64 << (r & 63);
+                    n += 1;
+                }
+            }
+            *out = n;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// # Safety
@@ -296,26 +286,25 @@ pub unsafe fn sift_r3_dv_visible_rows(
     max: u16,
     out: *mut u16,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let g = unsafe { &*g };
-    let mut xc = CXidCacheBuf([0; 536]);
-    if !snap.is_null() && !g.xmax.is_null() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_dv_xid_cache_init(&mut xc, snap) };
-    }
-    let mut n = 0u16;
-    for i in 0..g.ndead as usize {
-        if dv_row_seen(g, i, snap, &mut xc)? {
-            if n < max {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *out_rows.add(n as usize) = *g.rows.add(i) };
-            }
-            n += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let g = &*g;
+        let mut xc = CXidCacheBuf([0; 536]);
+        if !snap.is_null() && !g.xmax.is_null() {
+            sift_r3_dv_xid_cache_init(&mut xc, snap);
         }
+        let mut n = 0u16;
+        for i in 0..g.ndead as usize {
+            if dv_row_seen(g, i, snap, &mut xc)? {
+                if n < max {
+                    *out_rows.add(n as usize) = *g.rows.add(i);
+                }
+                n += 1;
+            }
+        }
+        *out = n;
+        Ok(())
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = n };
-    Ok(())
 }
 
 /// # Safety
@@ -337,31 +326,29 @@ pub unsafe fn sift_r3_dv_conflict_out(
     rel: *mut HostRel,
     snap: *mut HostSnap,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let g = unsafe { &*g };
-    if g.xmax.is_null() {
-        return Ok(());
-    }
-    let mut xc = CXidCacheBuf([0; 536]);
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_dv_xid_cache_init(&mut xc, snap) };
-    let mut last = 0u32;
-    for i in 0..g.ndead as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let xmax = unsafe { (*g.xmax.add(i)).xmax };
-        if xmax == last
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let g = &*g;
+        if g.xmax.is_null() {
+            return Ok(());
+        }
+        let mut xc = CXidCacheBuf([0; 536]);
+        sift_r3_dv_xid_cache_init(&mut xc, snap);
+        let mut last = 0u32;
+        for i in 0..g.ndead as usize {
+            let xmax = (*g.xmax.add(i)).xmax;
+            if xmax == last
                 || !xid_is_normal(xmax)
                 || dv_row_seen(g, i, snap, &mut xc)?
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                || unsafe { sift_r3_dv_xid_is_current(xmax) }
-        {
-            continue;
+                || sift_r3_dv_xid_is_current(xmax)
+            {
+                continue;
+            }
+            sift_r3_dv_conflict_out_try(rel, xmax, snap)?;
+            last = xmax;
         }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_dv_conflict_out_try(rel, xmax, snap) }?;
-        last = xmax;
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -372,15 +359,14 @@ pub unsafe fn sift_r3_dv_settle(
     stripped: &mut u64,
     out_dv: *mut *mut CDv,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let dv = unsafe { &*dv };
-    let out = scope_alloc(core::mem::size_of::<CDv>(), true)?.cast::<CDv>();
-    let mut hc = CXidHorizonCacheBuf([0; 528]);
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_dv_horizon_init_try(&mut hc, horizon) }?;
-    let mut strip = 0u64;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let dv = &*dv;
+        let out = scope_alloc(core::mem::size_of::<CDv>(), true)?.cast::<CDv>();
+        let mut hc = CXidHorizonCacheBuf([0; 528]);
+        sift_r3_dv_horizon_init_try(&mut hc, horizon)?;
+        let mut strip = 0u64;
+
         *out = *dv;
         (*out).ndirty = 0;
         (*out).gran = scope_alloc(
@@ -388,61 +374,54 @@ pub unsafe fn sift_r3_dv_settle(
             true,
         )?
         .cast();
-    }
-    for g in unsafe { sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty as usize) } {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let o = unsafe { &mut *(*out).gran.add((*out).ndirty as usize) };
-        *o = *g;
-        o.ndead = 0;
-        o.rows = scope_alloc((g.ndead as usize) * 2, false)?.cast();
-        o.xmax = scope_alloc(
-            (g.ndead as usize) * core::mem::size_of::<CDvXmaxEntry>(),
-            false,
-        )?
-        .cast();
-        for r in 0..g.ndead as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let mut x = unsafe { *g.xmax.add(r) };
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            if xid_is_valid(x.xmax) && unsafe { sift_r3_dv_horizon_older(&hc, x.xmax) } {
-                let mut hst = 0;
-                let mut eb2 = SiftErrBuf::zeroed();
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let st2 =
-                    unsafe { sift_r3_dv_horizon_status_try(&mut hc, x.xmax, &mut hst, &mut eb2) };
-                if st2 != SiftStatus::Ok {
-                    return Err(err_from_buf(st2, &eb2));
-                }
-                if hst == SIFT_H_COMMITTED_OLD {
-                    let f = sift_r3_dv_xid_fxid_at(hc.next_fxid(), x.xmax);
-                    if !fxid_is_valid(strip) || fxid_follows(f, strip) {
-                        strip = f;
+
+        for g in sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty as usize) {
+            let o = &mut *(*out).gran.add((*out).ndirty as usize);
+            *o = *g;
+            o.ndead = 0;
+            o.rows = scope_alloc((g.ndead as usize) * 2, false)?.cast();
+            o.xmax = scope_alloc(
+                (g.ndead as usize) * core::mem::size_of::<CDvXmaxEntry>(),
+                false,
+            )?
+            .cast();
+            for r in 0..g.ndead as usize {
+                let mut x = *g.xmax.add(r);
+                if xid_is_valid(x.xmax) && sift_r3_dv_horizon_older(&hc, x.xmax) {
+                    let mut hst = 0;
+                    let mut eb2 = SiftErrBuf::zeroed();
+                    let st2 = sift_r3_dv_horizon_status_try(&mut hc, x.xmax, &mut hst, &mut eb2);
+                    if st2 != SiftStatus::Ok {
+                        return Err(err_from_buf(st2, &eb2));
                     }
-                    x = CDvXmaxEntry { xmax: 0, cmax: 0 };
-                } else if hst == SIFT_H_ABORTED {
-                    continue;
+                    if hst == SIFT_H_COMMITTED_OLD {
+                        let f = sift_r3_dv_xid_fxid_at(hc.next_fxid(), x.xmax);
+                        if !fxid_is_valid(strip) || fxid_follows(f, strip) {
+                            strip = f;
+                        }
+                        x = CDvXmaxEntry { xmax: 0, cmax: 0 };
+                    } else if hst == SIFT_H_ABORTED {
+                        continue;
+                    }
                 }
-            }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
+
                 *o.rows.add(o.ndead as usize) = *g.rows.add(r);
                 *o.xmax.add(o.ndead as usize) = x;
+
+                o.ndead += 1;
             }
-            o.ndead += 1;
+            if o.ndead > 0 {
+                let (_, hi) = xmax_bounds(o, hc.next_fxid());
+                o.xid_max = hi;
+                (*out).ndirty += 1;
+            }
         }
-        if o.ndead > 0 {
-            let (_, hi) = xmax_bounds(o, hc.next_fxid());
-            o.xid_max = hi;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { (*out).ndirty += 1 };
-        }
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
+
         *stripped = strip;
         *out_dv = out;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety

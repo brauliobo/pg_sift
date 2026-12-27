@@ -220,65 +220,65 @@ pub(crate) unsafe fn filter_run_window_try(
     sel: *mut SiftColSelC,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    *out = false;
-    let (cur, tr, cr) = unsafe { (&mut *cu, &*t, &*c) };
-    if cur.seg.is_null()
-        || tr.kind != COL_TEST_RANGE
-        || !cr.ovf.is_null()
-        || cr.n < 1024
-        || unsafe { sift_col_sel_count(sel) } < 64
-    {
-        return Ok(());
-    }
-    let schema = unsafe { *cs_ptr::<*const SiftColSchema>(cur.src, CS_OFF_SCHEMA) };
-    if unsafe { (*(*schema).cols.add(col as usize)).store } != SIFT_COLS_INT {
-        return Ok(());
-    }
-    let z = sift_pg_base::guard::result_out(SiftCZoneC::default(), |output| unsafe {
-        sift_rs_cseg_zone(cur.seg, col, cur.u, output)
-    })?;
-    if (z.flags & SIFT_COLZ_INLINE) == 0
-        && z.max > z.min
-        && ((tr.hi.min(z.max) as f64) - (tr.lo.max(z.min) as f64)) * 4.0
-            > (z.max as f64) - (z.min as f64)
-    {
-        return Ok(());
-    }
-    if !cur.run.known || cur.run.col != col {
-        cur.run.col = col;
-        cur.run.known = true;
-        let found = sift_pg_base::guard::result_out(false, |output| unsafe {
-            sift_rs_cseg_run(
-                cur.seg.cast(),
-                col,
-                cur.u,
-                cur.run.r_raw.as_mut_ptr().cast(),
-                &mut cur.run.at,
-                output,
-            )
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out = false;
+        let (cur, tr, cr) = (&mut *cu, &*t, &*c);
+        if cur.seg.is_null()
+            || tr.kind != COL_TEST_RANGE
+            || !cr.ovf.is_null()
+            || cr.n < 1024
+            || sift_col_sel_count(sel) < 64
+        {
+            return Ok(());
+        }
+        let schema = { *cs_ptr::<*const SiftColSchema>(cur.src, CS_OFF_SCHEMA) };
+        if (*(*schema).cols.add(col as usize)).store != SIFT_COLS_INT {
+            return Ok(());
+        }
+        let z = sift_pg_base::guard::result_out(SiftCZoneC::default(), |output| {
+            sift_rs_cseg_zone(cur.seg, col, cur.u, output)
         })?;
-        cur.run.found = found;
-    }
-    if !cur.run.found {
-        return Ok(());
-    }
-    let rr = unsafe { &*cur.run.r_raw.as_ptr().cast::<SiftCRunC>() };
-    if rr.n != cr.n {
-        return Ok(());
-    }
-    let mut buf: Vec<u8> = Vec::new();
-    let ents = if rr.kind == SIFT_CRUN_ORD {
-        buf.resize((rr.nvals as usize) * usize::from(rr.width) + 1, 0);
-        unsafe {
-            sift_rs_cseg_run_bytes_read(cur.seg, cur.run.at, rr, 0, rr.nvals, buf.as_mut_ptr())
-        }?;
-        buf.as_ptr()
-    } else {
-        ptr::null()
-    };
-    let mut cc = ptr::null_mut();
-    if cr.enc == SIFT_COLENC_CC {
-        unsafe {
+        if (z.flags & SIFT_COLZ_INLINE) == 0
+            && z.max > z.min
+            && ((tr.hi.min(z.max) as f64) - (tr.lo.max(z.min) as f64)) * 4.0
+                > (z.max as f64) - (z.min as f64)
+        {
+            return Ok(());
+        }
+        if !cur.run.known || cur.run.col != col {
+            cur.run.col = col;
+            cur.run.known = true;
+            let found = sift_pg_base::guard::result_out(false, |output| {
+                sift_rs_cseg_run(
+                    cur.seg.cast(),
+                    col,
+                    cur.u,
+                    cur.run.r_raw.as_mut_ptr().cast(),
+                    &mut cur.run.at,
+                    output,
+                )
+            })?;
+            cur.run.found = found;
+        }
+        if !cur.run.found {
+            return Ok(());
+        }
+        let rr = &*cur.run.r_raw.as_ptr().cast::<SiftCRunC>();
+        if rr.n != cr.n {
+            return Ok(());
+        }
+        let mut buf: Vec<u8> = Vec::new();
+        let ents = if rr.kind == SIFT_CRUN_ORD {
+            buf.resize((rr.nvals as usize) * usize::from(rr.width) + 1, 0);
+
+            sift_rs_cseg_run_bytes_read(cur.seg, cur.run.at, rr, 0, rr.nvals, buf.as_mut_ptr())?;
+            buf.as_ptr()
+        } else {
+            ptr::null()
+        };
+        let mut cc = ptr::null_mut();
+        if cr.enc == SIFT_COLENC_CC {
             sift_pg_base::host_result!(sift_rs_cc_open(
                 cr.payload,
                 cr.paylen as usize,
@@ -286,56 +286,56 @@ pub(crate) unsafe fn filter_run_window_try(
                 true,
                 cr.n,
                 &mut cc
-            ))
-        }?;
-    }
-    let rp = RunProbe {
-        c: cr,
-        cc,
-        ents,
-        width: u32::from(rr.width),
-        nvals: rr.nvals,
-    };
-    let step = (|| -> Result<bool, SiftError> {
-        let first = rp.bound(0, tr.lo, false)?;
-        let probe_end = first + cr.n / 8;
-        let last = if probe_end >= rp.nvals || rp.key(probe_end)? > tr.hi {
-            rp.bound(first, tr.hi, true)?
-        } else {
-            rp.nvals
-        };
-        if last - first <= cr.n / 8 {
-            let cnt = (last - first) as usize;
-            let mut ords = vec![0u32; cnt.max(1)];
-            let src_p = if buf.is_empty() {
-                ptr::null()
-            } else {
-                unsafe { buf.as_ptr().add((first as usize) * usize::from(rr.width)) }
-            };
-            if !unsafe { sift_crun_entries(rr, src_p, first, last - first, ords.as_mut_ptr()) } {
-                return Err(SiftError::CorruptIndex {
-                    msg: "The sorted run entries are not rows of their unit.".into(),
-                    detail: String::new(),
-                });
-            }
-            let nw = unsafe { (*sel).nwords } as usize;
-            let mut mask = vec![0u64; nw.max(1)];
-            for &ord in &ords[..cnt] {
-                mask[(ord >> 6) as usize] |= 1u64 << (ord & 63);
-            }
-            for w in 0..nw {
-                unsafe { *(*sel).bits.add(w) &= mask[w] };
-            }
-            unsafe { (*cs_ptr::<SiftColCountersC>(cur.src, CS_OFF_CNT)).run_windows += 1 };
-            return Ok(true);
+            ))?;
         }
-        Ok(false)
-    })();
-    if !cc.is_null() {
-        unsafe { sift_rs_cc_drop(cc) };
+        let rp = RunProbe {
+            c: cr,
+            cc,
+            ents,
+            width: u32::from(rr.width),
+            nvals: rr.nvals,
+        };
+        let step = (|| -> Result<bool, SiftError> {
+            let first = rp.bound(0, tr.lo, false)?;
+            let probe_end = first + cr.n / 8;
+            let last = if probe_end >= rp.nvals || rp.key(probe_end)? > tr.hi {
+                rp.bound(first, tr.hi, true)?
+            } else {
+                rp.nvals
+            };
+            if last - first <= cr.n / 8 {
+                let cnt = (last - first) as usize;
+                let mut ords = vec![0u32; cnt.max(1)];
+                let src_p = if buf.is_empty() {
+                    ptr::null()
+                } else {
+                    buf.as_ptr().add((first as usize) * usize::from(rr.width))
+                };
+                if !sift_crun_entries(rr, src_p, first, last - first, ords.as_mut_ptr()) {
+                    return Err(SiftError::CorruptIndex {
+                        msg: "The sorted run entries are not rows of their unit.".into(),
+                        detail: String::new(),
+                    });
+                }
+                let nw = (*sel).nwords as usize;
+                let mut mask = vec![0u64; nw.max(1)];
+                for &ord in &ords[..cnt] {
+                    mask[(ord >> 6) as usize] |= 1u64 << (ord & 63);
+                }
+                for w in 0..nw {
+                    *(*sel).bits.add(w) &= mask[w];
+                }
+                (*cs_ptr::<SiftColCountersC>(cur.src, CS_OFF_CNT)).run_windows += 1;
+                return Ok(true);
+            }
+            Ok(false)
+        })();
+        if !cc.is_null() {
+            sift_rs_cc_drop(cc);
+        }
+        *out = step?;
+        Ok(())
     }
-    *out = step?;
-    Ok(())
 }
 
 ///
@@ -346,104 +346,104 @@ pub(crate) unsafe fn unit_group_pg_try(
     group: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let cur = unsafe { &mut *cu };
-        let g = unsafe { &mut *cur.grp.add(group as usize) };
-        let arena = unsafe { *cs_ptr::<*mut HostMemCtx>(cur.src, CS_OFF_ARENA) };
-        let n = cur.v.nrows;
-        let kept = if !cur.seg.is_null() {
-            unsafe { sift_cseg_lens_find(cur.seg, cur.u, group, arena) }.cast::<SiftCLensC>()
-        } else {
-            ptr::null()
-        };
-        let cap_counts = ((n as usize + 15) & !15) + 17;
-        let cap_eoff = ((n as usize + 16) & !15) + 16;
-        let mut lead_raw = ptr::null_mut();
-        let mut eoff_raw = ptr::null_mut();
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let cur = &mut *cu;
+            let g = &mut *cur.grp.add(group as usize);
+            let arena = *cs_ptr::<*mut HostMemCtx>(cur.src, CS_OFF_ARENA);
+            let n = cur.v.nrows;
+            let kept = if !cur.seg.is_null() {
+                sift_cseg_lens_find(cur.seg, cur.u, group, arena).cast::<SiftCLensC>()
+            } else {
+                ptr::null()
+            };
+            let cap_counts = ((n as usize + 15) & !15) + 17;
+            let cap_eoff = ((n as usize + 16) & !15) + 16;
+            let mut lead_raw = ptr::null_mut();
+            let mut eoff_raw = ptr::null_mut();
+
             sift_pg_base::host_result!(sift_cpg_palloc(
                 arena,
                 cap_counts * size_of::<u32>(),
                 true,
                 &mut lead_raw
-            ))
-        }?;
-        unsafe {
+            ))?;
+
             sift_pg_base::host_result!(sift_cpg_palloc(
                 arena,
                 cap_eoff * size_of::<u32>(),
                 true,
                 &mut eoff_raw
-            ))
-        }?;
-        let lead = lead_raw.cast::<u32>();
-        g.counts = unsafe { lead.add(1) };
-        g.eoff = eoff_raw.cast::<u32>();
-        let mut c = MaybeUninit::<SiftCChunkC>::zeroed();
-        let have = host_out(false, |output, err| unsafe {
-            sift_rs_unit_chunk_sel(cu, group, ptr::null(), 0, c.as_mut_ptr(), output, err)
-        })?;
-        let ch = unsafe { c.assume_init() };
-        if !kept.is_null() && have && ch.n == n {
-            let kr = unsafe { &*kept };
-            let mut acc = 0u32;
-            unsafe { *g.eoff = 0 };
-            for i in 0..(n as usize) {
-                let v = u32::from(unsafe { *kr.counts.add(i) });
-                unsafe { *g.counts.add(i) = v };
-                acc = acc.wrapping_add(v);
-                unsafe { *g.eoff.add(i + 1) = acc };
-            }
-            g.nelems = kr.nelems;
-            g.nulls = ch.nulls;
-            g.ovf = ch.ovf;
-            g.ready = true;
-        } else {
-            if have {
-                if ch.n != n {
+            ))?;
+            let lead = lead_raw.cast::<u32>();
+            g.counts = lead.add(1);
+            g.eoff = eoff_raw.cast::<u32>();
+            let mut c = MaybeUninit::<SiftCChunkC>::zeroed();
+            let have = host_out(false, |output, err| {
+                sift_rs_unit_chunk_sel(cu, group, ptr::null(), 0, c.as_mut_ptr(), output, err)
+            })?;
+            let ch = c.assume_init();
+            if !kept.is_null() && have && ch.n == n {
+                let kr = &*kept;
+                let mut acc = 0u32;
+                *g.eoff = 0;
+                for i in 0..(n as usize) {
+                    let v = u32::from(*kr.counts.add(i));
+                    *g.counts.add(i) = v;
+                    acc = acc.wrapping_add(v);
+                    *g.eoff.add(i + 1) = acc;
+                }
+                g.nelems = kr.nelems;
+                g.nulls = ch.nulls;
+                g.ovf = ch.ovf;
+                g.ready = true;
+            } else {
+                if have {
+                    if ch.n != n {
+                        return Err(SiftError::CorruptIndex {
+                            msg: format!(
+                                "The counts of group {group} hold {} values for {n} rows.",
+                                ch.n
+                            ),
+                            detail: String::new(),
+                        });
+                    }
+                    sift_rs_cchunk_decode_u32(&ch, g.counts)?;
+                    g.nulls = ch.nulls;
+                    g.ovf = ch.ovf;
+
+                    (*cs_ptr::<SiftColCountersC>(cur.src, CS_OFF_CNT)).bytes_decoded +=
+                        u64::from(ch.paylen);
+                }
+                let mut total = 0u64;
+                *g.eoff = 0;
+                for (i, &v) in sift_pg_base::guard::opt_slice(g.counts, n as usize)
+                    .iter()
+                    .enumerate()
+                {
+                    total += u64::from(v);
+                    *g.eoff.add(i + 1) = total as u32;
+                }
+                if total != u64::from(*g.eoff.add(n as usize)) {
                     return Err(SiftError::CorruptIndex {
                         msg: format!(
-                            "The counts of group {group} hold {} values for {n} rows.",
-                            ch.n
+                            "The counts of group {group} add up to more than {} elements.",
+                            u32::MAX
                         ),
                         detail: String::new(),
                     });
                 }
-                unsafe { sift_rs_cchunk_decode_u32(&ch, g.counts) }?;
-                g.nulls = ch.nulls;
-                g.ovf = ch.ovf;
-                unsafe {
-                    (*cs_ptr::<SiftColCountersC>(cur.src, CS_OFF_CNT)).bytes_decoded +=
-                        u64::from(ch.paylen);
+                g.nelems = total as u32;
+                if have && !cur.seg.is_null() {
+                    sift_cseg_lens_keep(cur.seg, cur.u, group, n, g.counts, g.nelems);
                 }
+                g.ready = true;
             }
-            let mut total = 0u64;
-            unsafe { *g.eoff = 0 };
-            for (i, &v) in unsafe { sift_pg_base::guard::opt_slice(g.counts, n as usize) }
-                .iter()
-                .enumerate()
-            {
-                total += u64::from(v);
-                unsafe { *g.eoff.add(i + 1) = total as u32 };
-            }
-            if total != u64::from(unsafe { *g.eoff.add(n as usize) }) {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "The counts of group {group} add up to more than {} elements.",
-                        u32::MAX
-                    ),
-                    detail: String::new(),
-                });
-            }
-            g.nelems = total as u32;
-            if have && !cur.seg.is_null() {
-                unsafe { sift_cseg_lens_keep(cur.seg, cur.u, group, n, g.counts, g.nelems) };
-            }
-            g.ready = true;
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 ///
@@ -527,123 +527,123 @@ pub(crate) unsafe fn load_memory_pg_try(
     m: *const ColMemC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let (cur, mr) = unsafe { (&mut *cu, &*m) };
-        let b = mr.b;
-        let br = unsafe { &mut *b };
-        let mut im = br.image;
-        if im.is_null() {
-            let old = unsafe { sift_cpg_mcxt_switch(br.mcxt) };
-            let enc_res = (|| -> Result<*mut SiftColImageC, SiftError> {
-                let mut buf = StringInfoDataC {
-                    data: ptr::null_mut(),
-                    len: 0,
-                    maxlen: 0,
-                    cursor: 0,
-                };
-                unsafe {
-                    sift_pg_base::host_result!(sift_cpg_strinfo_init((&raw mut buf).cast()))
-                }?;
-                let im_raw = host_out(ptr::null_mut(), |output, err| unsafe {
-                    sift_cpg_palloc(
-                        ptr::null_mut(),
-                        size_of::<SiftColImageC>(),
-                        false,
-                        output,
-                        err,
-                    )
-                })?;
-                let ncols = unsafe { (*br.schema).ncols.max(0) as usize };
-                let zones_raw = host_out(ptr::null_mut(), |output, err| unsafe {
-                    sift_cpg_palloc(
-                        ptr::null_mut(),
-                        ncols.max(1) * size_of::<SiftCZoneC>(),
-                        false,
-                        output,
-                        err,
-                    )
-                })?;
-                #[cfg(feature = "testing")]
-                unsafe {
-                    sift_col_mem_encodes += 1;
-                }
-                let start = host_out(0usize, |output, eb| unsafe {
-                    sift_rs_cunit_encode(
-                        b,
-                        ptr::null(),
-                        ptr::null(),
-                        ptr::null(),
-                        true,
-                        false,
-                        ptr::null(),
-                        (&raw mut buf).cast(),
-                        output,
-                        zones_raw.cast(),
-                        eb,
-                    )
-                })?;
-                let imp = im_raw.cast::<SiftColImageC>();
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let (cur, mr) = (&mut *cu, &*m);
+            let b = mr.b;
+            let br = &mut *b;
+            let mut im = br.image;
+            if im.is_null() {
+                let old = sift_cpg_mcxt_switch(br.mcxt);
+                let enc_res = (|| -> Result<*mut SiftColImageC, SiftError> {
+                    let mut buf = StringInfoDataC {
+                        data: ptr::null_mut(),
+                        len: 0,
+                        maxlen: 0,
+                        cursor: 0,
+                    };
+
+                    sift_pg_base::host_result!(sift_cpg_strinfo_init((&raw mut buf).cast()))?;
+                    let im_raw = host_out(ptr::null_mut(), |output, err| {
+                        sift_cpg_palloc(
+                            ptr::null_mut(),
+                            size_of::<SiftColImageC>(),
+                            false,
+                            output,
+                            err,
+                        )
+                    })?;
+                    let ncols = (*br.schema).ncols.max(0) as usize;
+                    let zones_raw = host_out(ptr::null_mut(), |output, err| {
+                        sift_cpg_palloc(
+                            ptr::null_mut(),
+                            ncols.max(1) * size_of::<SiftCZoneC>(),
+                            false,
+                            output,
+                            err,
+                        )
+                    })?;
+                    #[cfg(feature = "testing")]
+                    {
+                        sift_col_mem_encodes += 1;
+                    }
+                    let start = host_out(0usize, |output, eb| {
+                        sift_rs_cunit_encode(
+                            b,
+                            ptr::null(),
+                            ptr::null(),
+                            ptr::null(),
+                            true,
+                            false,
+                            ptr::null(),
+                            (&raw mut buf).cast(),
+                            output,
+                            zones_raw.cast(),
+                            eb,
+                        )
+                    })?;
+                    let imp = im_raw.cast::<SiftColImageC>();
+
                     (*imp).buf = buf.data;
                     (*imp).off = start;
                     (*imp).len = (buf.len as usize).saturating_sub(start);
                     (*imp).zones = zones_raw.cast();
-                }
-                Ok(imp)
-            })();
-            unsafe { sift_cpg_mcxt_switch(old) };
-            im = enc_res?;
-            br.image = im;
-        }
-        let imr = unsafe { &*im };
-        cur.mzones = imr.zones;
-        if !unsafe {
-            sift_cunit_parse(
+
+                    Ok(imp)
+                })();
+                sift_cpg_mcxt_switch(old);
+                im = enc_res?;
+                br.image = im;
+            }
+            let imr = &*im;
+            cur.mzones = imr.zones;
+            if !sift_cunit_parse(
                 imr.buf.cast::<u8>().add(imr.off),
                 imr.len as u32,
                 br.schema,
                 &mut cur.v,
-            )
-        } {
-            return Err(SiftError::Invariant {
-                msg: "sift_col: an in-memory unit does not parse".into(),
-            });
-        }
-        cur.batch = b;
-        cur.sb = br.sb;
-        cur.memid = mr.id;
-        cur.lane = mr.lane;
-        cur.xstamp = mr.xstamp;
-        cur.roots = mr.roots;
-        cur.clean_ready = true;
-        cur.clean = br.ndead == 0;
-        if !cur.clean {
-            let nw = cur.v.nrows.div_ceil(64) as usize;
-            let alloc_nw = crate::abi::ws::col_nwords(cur.v.nrows as usize).max(1);
-            let live_raw = host_out(ptr::null_mut(), |output, err| unsafe {
-                sift_cpg_palloc(
-                    ptr::null_mut(),
-                    alloc_nw * size_of::<u64>(),
-                    true,
-                    output,
-                    err,
-                )
-            })?;
-            cur.live = live_raw.cast();
-            let dnw = (br.deadrows / 64) as usize;
-            for w in 0..nw {
-                let d = if w < dnw && !br.dead.is_null() {
-                    unsafe { *br.dead.add(w) }
-                } else {
-                    0
-                };
-                unsafe { *cur.live.add(w) = !d };
+            ) {
+                return Err(SiftError::Invariant {
+                    msg: "sift_col: an in-memory unit does not parse".into(),
+                });
             }
-            if (cur.v.nrows & 63) != 0 {
-                unsafe { *cur.live.add(nw - 1) &= (1u64 << (cur.v.nrows & 63)) - 1 };
+            cur.batch = b;
+            cur.sb = br.sb;
+            cur.memid = mr.id;
+            cur.lane = mr.lane;
+            cur.xstamp = mr.xstamp;
+            cur.roots = mr.roots;
+            cur.clean_ready = true;
+            cur.clean = br.ndead == 0;
+            if !cur.clean {
+                let nw = cur.v.nrows.div_ceil(64) as usize;
+                let alloc_nw = crate::abi::ws::col_nwords(cur.v.nrows as usize).max(1);
+                let live_raw = host_out(ptr::null_mut(), |output, err| {
+                    sift_cpg_palloc(
+                        ptr::null_mut(),
+                        alloc_nw * size_of::<u64>(),
+                        true,
+                        output,
+                        err,
+                    )
+                })?;
+                cur.live = live_raw.cast();
+                let dnw = (br.deadrows / 64) as usize;
+                for w in 0..nw {
+                    let d = if w < dnw && !br.dead.is_null() {
+                        *br.dead.add(w)
+                    } else {
+                        0
+                    };
+                    *cur.live.add(w) = !d;
+                }
+                if (cur.v.nrows & 63) != 0 {
+                    *cur.live.add(nw - 1) &= (1u64 << (cur.v.nrows & 63)) - 1;
+                }
             }
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }

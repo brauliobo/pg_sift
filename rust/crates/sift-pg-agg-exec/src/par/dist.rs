@@ -206,7 +206,7 @@ unsafe extern "C" fn put_plain_cb(arg: *mut c_void, v: u64) {
     }
 }
 
-unsafe fn flush_plain(o: &mut CSiftAggParDistOut, s: &mut PlainSink) -> Result<(), SiftError> {
+fn flush_plain(o: &mut CSiftAggParDistOut, s: &mut PlainSink) -> Result<(), SiftError> {
     // SAFETY: drains and frees flat distinct set for `s.slot`.
     unsafe {
         let setp = o.flat.add(s.slot as usize);
@@ -544,7 +544,7 @@ unsafe fn flush_slot_impl(
     Ok(())
 }
 
-unsafe fn flush_fused_impl(
+fn flush_fused_impl(
     d: &mut CSiftAggParDist,
     f: usize,
     b: &mut sift_agg_exec::par::radix_buf::FusedSlotBatch,

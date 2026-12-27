@@ -453,9 +453,7 @@ unsafe fn redo_vm_set(r: *mut c_void) -> Result<(), SiftError> {
     }
     let mut buf = INVALID_BUFFER;
     let loc_ptr: *const c_void = (&raw const rec.locator).cast();
-    unsafe {
-        sift_cf2_redo_conflict(rec.snapshot_conflict_horizon, loc_ptr);
-    }
+    unsafe { sift_cf2_redo_conflict(rec.snapshot_conflict_horizon, loc_ptr) };
     let will_init = unsafe { sift_cf2_redo_will_init(r) };
     if unsafe { sift_cf2_redo_read(r, if will_init { 1 } else { 2 }, &mut buf) } {
         let page = unsafe { buf_page(buf) };

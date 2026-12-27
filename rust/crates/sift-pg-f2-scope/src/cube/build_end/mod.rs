@@ -297,26 +297,22 @@ unsafe fn view_read_cube_from_block(
     err_msg: &str,
     err: *mut SiftErrBuf,
 ) -> Result<SiftScopeCubeAccC, SiftStatus> {
-    // SAFETY: views cube bytes.
-    let (owned, bytes) = unsafe {
-        crate::f2::cube::bytes_view(ptr::from_ref(block), u64::from(off), u64::from(len), err)?
-    };
-    let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-    let mut ok = false;
-    // SAFETY: decodes cube bytes.
-    let st = unsafe {
-        sift_rs_f2a_scube_read_bytes(bytes, len, c.as_mut_ptr(), true, true, &mut ok, err)
-    };
-    // SAFETY: frees temporary view buffer if allocated.
-    unsafe { pfree(owned) };
-    if !st.is_ok() {
-        return Err(st);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (owned, bytes) =
+            crate::f2::cube::bytes_view(ptr::from_ref(block), u64::from(off), u64::from(len), err)?;
+        let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let mut ok = false;
+        let st = sift_rs_f2a_scube_read_bytes(bytes, len, c.as_mut_ptr(), true, true, &mut ok, err);
+        pfree(owned);
+        if !st.is_ok() {
+            return Err(st);
+        }
+        if !ok {
+            return Err(set_err(err, SiftStatus::ErrInvariant, err_msg));
+        }
+        Ok(c.assume_init())
     }
-    if !ok {
-        return Err(set_err(err, SiftStatus::ErrInvariant, err_msg));
-    }
-    // SAFETY: `c` was initialized by `scube_read_bytes`.
-    Ok(unsafe { c.assume_init() })
 }
 
 unsafe fn view_block(
@@ -361,46 +357,36 @@ unsafe fn decode_end_block(
     c_excl: *mut *mut KeyExclAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let l1_sh = sbld_l1_shape(sp);
-    if !c_all.is_null() {
-        // SAFETY: decodes and merges L1 all cube.
-        crate::try_status!(unsafe {
-            decode_merge_block_cube(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let l1_sh = sbld_l1_shape(sp);
+        if !c_all.is_null() {
+            crate::try_status!(decode_merge_block_cube(
                 block,
                 nd.all_cube_off,
                 nd.all_cube_len,
                 "scope build: damaged L1 all cube during coalesce",
                 err,
-                |c| {
-                    // SAFETY: merges decoded cube into `c_all`.
-                    sift_rs_f2a_scube_merge(c_all, c, ptr::null(), err)
-                },
-            )
-        });
-    }
-    let mcsz = size_of::<SiftScopeMonthCellC>() as u64;
-    for j in 0..u32::from(nd.nmonths) {
-        // SAFETY: reads month cell descriptor `j`.
-        let cell: SiftScopeMonthCellC = match unsafe {
-            crate::f2::cube::read_pod(
+                |c| { sift_rs_f2a_scube_merge(c_all, c, ptr::null(), err) },
+            ));
+        }
+        let mcsz = size_of::<SiftScopeMonthCellC>() as u64;
+        for j in 0..u32::from(nd.nmonths) {
+            let cell: SiftScopeMonthCellC = match crate::f2::cube::read_pod(
                 ptr::from_ref(block),
                 u64::from(nd.month_dir_off) + u64::from(j) * mcsz,
                 err,
-            )
-        } {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        // SAFETY: decodes and merges L1 month cube.
-        crate::try_status!(unsafe {
-            decode_merge_block_cube(
+            ) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+            crate::try_status!(decode_merge_block_cube(
                 block,
                 cell.cube_off,
                 cell.cube_len,
                 "scope build: damaged L1 month cube during coalesce",
                 err,
                 |c| {
-                    // SAFETY: merges decoded month cube into `c_months`.
                     sift_rs_f2a_smonth_merge_cube(
                         c_months,
                         l1_sh,
@@ -410,85 +396,67 @@ unsafe fn decode_end_block(
                         err,
                     )
                 },
-            )
-        });
-    }
-    if nd.day_len > 0 {
-        let from_days = (nd.flags & SIFT_L1_MONTHS_FROM_DAYS) != 0;
-        let mut tmp_days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
-        let dtgt = if from_days {
-            // SAFETY: initializes temporary day table.
-            unsafe { sift_sday_init(tmp_days.as_mut_ptr()) };
-            tmp_days.as_mut_ptr()
-        } else {
-            c_days
-        };
-        // SAFETY: views L1 day block.
-        let (owned, bytes) = match unsafe { view_block(block, nd.day_off, nd.day_len, err) } {
-            Ok(v) => v,
-            Err(st) => {
-                if from_days {
-                    // SAFETY: frees temporary day table.
-                    unsafe { sift_sday_free(tmp_days.as_mut_ptr()) };
-                }
-                return st;
-            }
-        };
-        let mut ok = false;
-        // SAFETY: decodes L1 days.
-        let st = unsafe { sift_rs_f2a_l1_days_read(bytes, nd.day_len, dtgt, &mut ok, err) };
-        // SAFETY: frees temporary view buffer.
-        unsafe { pfree(owned) };
-        if !st.is_ok() || !ok {
-            if from_days {
-                // SAFETY: frees temporary day table.
-                unsafe { sift_sday_free(tmp_days.as_mut_ptr()) };
-            }
-            return if !st.is_ok() {
-                st
-            } else {
-                set_err(
-                    err,
-                    SiftStatus::ErrInvariant,
-                    "scope build: damaged L1 day block during coalesce",
-                )
-            };
+            ));
         }
-        if from_days {
-            // SAFETY: rolls days up to `c_months`, merges into `c_days`, and frees `tmp_days`.
-            crate::try_status!(unsafe {
-                crate::f2::cube::join::monthmap::merge_and_free_days(
+        if nd.day_len > 0 {
+            let from_days = (nd.flags & SIFT_L1_MONTHS_FROM_DAYS) != 0;
+            let mut tmp_days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
+            let dtgt = if from_days {
+                sift_sday_init(tmp_days.as_mut_ptr());
+                tmp_days.as_mut_ptr()
+            } else {
+                c_days
+            };
+            let (owned, bytes) = match view_block(block, nd.day_off, nd.day_len, err) {
+                Ok(v) => v,
+                Err(st) => {
+                    if from_days {
+                        sift_sday_free(tmp_days.as_mut_ptr());
+                    }
+                    return st;
+                }
+            };
+            let mut ok = false;
+            let st = sift_rs_f2a_l1_days_read(bytes, nd.day_len, dtgt, &mut ok, err);
+            pfree(owned);
+            if !st.is_ok() || !ok {
+                if from_days {
+                    sift_sday_free(tmp_days.as_mut_ptr());
+                }
+                return if !st.is_ok() {
+                    st
+                } else {
+                    set_err(
+                        err,
+                        SiftStatus::ErrInvariant,
+                        "scope build: damaged L1 day block during coalesce",
+                    )
+                };
+            }
+            if from_days {
+                crate::try_status!(crate::f2::cube::join::monthmap::merge_and_free_days(
                     tmp_days.as_mut_ptr(),
                     l1_sh,
                     c_months,
                     c_days,
                     err,
-                )
-            });
+                ));
+            }
         }
-    }
-    if (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0 && nd.excl_len > 0 {
-        // SAFETY: allocates `KeyExclAccC` if absent.
-        if unsafe { (*c_excl).is_null() } {
-            // SAFETY: allocates zeroed `KeyExclAccC`.
-            let e = unsafe { palloc(size_of::<KeyExclAccC>(), true) }.cast::<KeyExclAccC>();
-            // SAFETY: initializes `e->all`.
-            crate::try_status!(unsafe { scube_init_inner(&mut (*e).all, l1_sh, err) });
-            // SAFETY: writes `*c_excl`.
-            unsafe { *c_excl = e };
-        }
-        let mut ea = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        // SAFETY: views L1 excl block.
-        let (owned, bytes) = match unsafe { view_block(block, nd.excl_off, nd.excl_len, err) } {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        let mut ok = false;
-        // SAFETY: folds L1 excl block.
-        let ce = unsafe { *c_excl };
-        // SAFETY: folds L1 excl block.
-        let st = unsafe {
-            sift_rs_f2a_l1_excl_fold(
+        if (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0 && nd.excl_len > 0 {
+            if (*c_excl).is_null() {
+                let e = palloc(size_of::<KeyExclAccC>(), true).cast::<KeyExclAccC>();
+                crate::try_status!(scube_init_inner(&mut (*e).all, l1_sh, err));
+                *c_excl = e;
+            }
+            let mut ea = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+            let (owned, bytes) = match view_block(block, nd.excl_off, nd.excl_len, err) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+            let mut ok = false;
+            let ce = *c_excl;
+            let st = sift_rs_f2a_l1_excl_fold(
                 bytes,
                 nd.excl_len,
                 if !c_all.is_null() {
@@ -500,29 +468,27 @@ unsafe fn decode_end_block(
                 &mut (*ce).days,
                 &mut ok,
                 err,
-            )
-        };
-        // SAFETY: frees temporary view buffer.
-        unsafe { pfree(owned) };
-        crate::try_status!(st);
-        if !ok {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "scope build: damaged L1 excl block during coalesce",
             );
-        }
-        if !c_all.is_null() {
-            // SAFETY: merges and frees `ea`.
-            let st = unsafe {
-                let st = sift_rs_f2a_scube_merge(&mut (*ce).all, ea.as_ptr(), ptr::null(), err);
-                sift_scube_free(ea.as_mut_ptr());
-                st
-            };
+            pfree(owned);
             crate::try_status!(st);
+            if !ok {
+                return set_err(
+                    err,
+                    SiftStatus::ErrInvariant,
+                    "scope build: damaged L1 excl block during coalesce",
+                );
+            }
+            if !c_all.is_null() {
+                let st = {
+                    let st = sift_rs_f2a_scube_merge(&mut (*ce).all, ea.as_ptr(), ptr::null(), err);
+                    sift_scube_free(ea.as_mut_ptr());
+                    st
+                };
+                crate::try_status!(st);
+            }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_sbld_l2_from_nodes`.
@@ -537,24 +503,20 @@ pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads spec and `l1_sec`.
-    let (sp, l1r) = unsafe {
-        let v = bld_view(b);
-        (bld_spec(&v), &*l1_sec)
-    };
-    for j in 0..n {
-        let mut node = MaybeUninit::<NodeRecC>::zeroed();
-        // SAFETY: C-ABI POD struct is valid when zero-initialized or initialized by FFI call.
-        crate::try_status!(unsafe { sbld_node_at(nodes, j, node.assume_init_mut(), err) });
-        // SAFETY: C-ABI POD struct is valid when zero-initialized or initialized by FFI call.
-        let node = unsafe { node.assume_init() };
-        let mut block = crate::f2::cube::empty_section();
-        crate::try_status!(end_node_section(l1r, &node, &mut block, err));
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        crate::try_status!(unsafe {
-            decode_end_block(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sp, l1r) = {
+            let v = bld_view(b);
+            (bld_spec(&v), &*l1_sec)
+        };
+        for j in 0..n {
+            let mut node = MaybeUninit::<NodeRecC>::zeroed();
+            crate::try_status!(sbld_node_at(nodes, j, node.assume_init_mut(), err));
+            let node = node.assume_init();
+            let mut block = crate::f2::cube::empty_section();
+            crate::try_status!(end_node_section(l1r, &node, &mut block, err));
+            crate::try_status!(sift_host_check_interrupts(err));
+            crate::try_status!(decode_end_block(
                 &sp,
                 &node.d,
                 &block,
@@ -563,14 +525,12 @@ pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
                 &mut (*k).l2_days,
                 &mut (*k).excl,
                 err,
-            )
-        });
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        crate::try_status!(unsafe { sift_rs_f2a_sbld_time_cut(b, k, false, err) });
+            ));
+            crate::try_status!(sift_rs_f2a_sbld_time_cut(b, k, false, err));
+        }
+        (*k).l2_from_l1 = false;
+        SiftStatus::Ok
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { (*k).l2_from_l1 = false };
-    SiftStatus::Ok
 }
 
 pub(crate) mod coalesce;

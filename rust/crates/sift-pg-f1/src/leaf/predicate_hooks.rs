@@ -219,12 +219,12 @@ pub(crate) unsafe fn agg_json_exc_raise_try(
 }
 
 #[inline]
-pub(crate) unsafe fn f1_idx_reader_ptr() -> *const c_void {
+pub(crate) fn f1_idx_reader_ptr() -> *const c_void {
     unsafe { pg::a_f1_idx_reader_ptr() as *const c_void }
 }
 
 #[inline]
-pub(crate) unsafe fn f1_tbl_reader_ptr() -> *const c_void {
+pub(crate) fn f1_tbl_reader_ptr() -> *const c_void {
     unsafe { pg::a_f1_tbl_reader_ptr() as *const c_void }
 }
 
@@ -239,8 +239,9 @@ pub(crate) unsafe fn rd_open_try(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let call = unsafe {
-        pg::raw::reader_open(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let call = pg::raw::reader_open(
             rd.cast_mut(),
             heap,
             index.cast(),
@@ -248,10 +249,9 @@ pub(crate) unsafe fn rd_open_try(
             cx.cast(),
             view.cast_mut(),
             err,
-        )
-    };
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, out, |c| c as usize as *mut c_void) }
+        );
+        cpg_out(call, out, |c| c as usize as *mut c_void)
+    }
 }
 
 #[inline]
@@ -542,7 +542,7 @@ pub(crate) unsafe fn zone_scan_arms_try(
     }
 }
 
-pub(crate) unsafe fn collation_is_det_try(collid: u32) -> Result<bool, sift_host::SiftError> {
+pub(crate) fn collation_is_det_try(collid: u32) -> Result<bool, sift_host::SiftError> {
     let c = unsafe { pg::get_collation_isdeterministic(u64::from(collid)) }?;
     Ok(c != 0)
 }
@@ -572,7 +572,7 @@ pub(crate) unsafe fn text_datum_slice_try(
     st
 }
 
-pub(crate) unsafe fn text_datum_cstring_try(d: usize) -> Result<*mut c_char, sift_host::SiftError> {
+pub(crate) fn text_datum_cstring_try(d: usize) -> Result<*mut c_char, sift_host::SiftError> {
     let c = unsafe { pg::text_datum_get_cstring(d as u64) }?;
     Ok(c as *mut c_char)
 }

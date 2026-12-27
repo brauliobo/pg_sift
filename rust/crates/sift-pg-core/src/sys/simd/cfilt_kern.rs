@@ -42,40 +42,37 @@ unsafe fn vblock_scan_sc(
     lim: u64,
     out: *mut u64,
 ) {
-    let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
-    for r in 0..rows {
-        let bp = r * w;
-        let sh = bp & 31;
-        // SAFETY: `a` lies inside the vertical block buffer.
-        let a = unsafe { src.add(((bp >> 5) as usize) * 128) };
-        let cross = sh + w > 32;
-        let mut rmask = 0u32;
-        for l in 0..32u32 {
-            // SAFETY: each row block has 32 u32 words (128 bytes).
-            let x = unsafe { ptr::read_unaligned(a.add((4 * l) as usize).cast::<u32>()) };
-            let v = if cross {
-                // SAFETY: cross-word row read stays in block.
-                let y = unsafe { ptr::read_unaligned(a.add(128 + (4 * l) as usize).cast::<u32>()) };
-                ((x >> sh) | (y << (32 - sh))) & mask
-            } else {
-                (x >> sh) & mask
-            };
-            let hit = if !vals.is_null() {
-                // SAFETY: `vals` holds `nset` u32s.
-                unsafe { slice::from_raw_parts(vals, nset as usize) }.contains(&v)
-            } else {
-                u64::from(v) <= lim && {
-                    // SAFETY: `v <= lim` is within `bm`.
-                    let bw = unsafe { *bm.add((v >> 6) as usize) };
-                    ((bw >> (v & 63)) & 1) != 0
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
+        for r in 0..rows {
+            let bp = r * w;
+            let sh = bp & 31;
+            let a = src.add(((bp >> 5) as usize) * 128);
+            let cross = sh + w > 32;
+            let mut rmask = 0u32;
+            for l in 0..32u32 {
+                let x = ptr::read_unaligned(a.add((4 * l) as usize).cast::<u32>());
+                let v = if cross {
+                    let y = ptr::read_unaligned(a.add(128 + (4 * l) as usize).cast::<u32>());
+                    ((x >> sh) | (y << (32 - sh))) & mask
+                } else {
+                    (x >> sh) & mask
+                };
+                let hit = if !vals.is_null() {
+                    slice::from_raw_parts(vals, nset as usize).contains(&v)
+                } else {
+                    u64::from(v) <= lim && {
+                        let bw = *bm.add((v >> 6) as usize);
+                        ((bw >> (v & 63)) & 1) != 0
+                    }
+                };
+                if hit {
+                    rmask |= 1u32 << l;
                 }
-            };
-            if hit {
-                rmask |= 1u32 << l;
             }
+            vblock_row_store(out, r, rmask);
         }
-        // SAFETY: `r < rows`.
-        unsafe { vblock_row_store(out, r, rmask) };
     }
 }
 
@@ -483,22 +480,22 @@ mod x86 {
         set1: impl Fn(i32) -> V,
         mut row_mask: impl FnMut(*const u8, *const u8, bool, __m128i, __m128i, V, &[V]) -> u32,
     ) {
-        if nset == 0 || nset > 16 {
-            return;
-        }
-        let mut vkeys = [zero; 16];
-        let vmask = set1(width_mask32(w));
-        for (k, slot) in vkeys.iter_mut().enumerate().take(nset as usize) {
-            // SAFETY: `k < nset`.
-            *slot = set1(unsafe { *vals.add(k) as i32 });
-        }
-        let keys = &vkeys[..nset as usize];
-        for r in 0..rows {
-            // SAFETY: `r < rows`.
-            let (a, b, cross, vsh, vrsh) = unsafe { vblock_row_params(src, w, r) };
-            let rmask = row_mask(a, b, cross, vsh, vrsh, vmask, keys);
-            // SAFETY: `r < rows`.
-            unsafe { vblock_row_store(out, r, rmask) };
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            if nset == 0 || nset > 16 {
+                return;
+            }
+            let mut vkeys = [zero; 16];
+            let vmask = set1(width_mask32(w));
+            for (k, slot) in vkeys.iter_mut().enumerate().take(nset as usize) {
+                *slot = set1(*vals.add(k) as i32);
+            }
+            let keys = &vkeys[..nset as usize];
+            for r in 0..rows {
+                let (a, b, cross, vsh, vrsh) = vblock_row_params(src, w, r);
+                let rmask = row_mask(a, b, cross, vsh, vrsh, vmask, keys);
+                vblock_row_store(out, r, rmask);
+            }
         }
     }
 

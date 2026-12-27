@@ -45,42 +45,40 @@ pub unsafe fn varlena_is_compressed(p: *const u8) -> bool {
 /// Returns `(payload_ptr, payload_len, total_size)` for a non-external PG varlena.
 #[inline]
 pub unsafe fn varlena_parts(p: *const u8) -> (*const u8, usize, usize) {
-    // SAFETY: `p` points to a non-external PG varlena.
-    let b0 = unsafe { *p };
-    if (b0 & 0x01) != 0 {
-        let total = usize::from(b0 >> 1);
-        // SAFETY: 1-byte header followed by `total - 1` payload bytes.
-        (unsafe { p.add(1) }, total.saturating_sub(1), total)
-    } else {
-        // SAFETY: reads 4-byte native header.
-        let h = u32::from_ne_bytes(unsafe { *p.cast::<[u8; 4]>() });
-        let total = (h >> 2) as usize;
-        // SAFETY: 4-byte header followed by `total - 4` payload bytes.
-        (unsafe { p.add(4) }, total.saturating_sub(4), total)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let b0 = *p;
+        if (b0 & 0x01) != 0 {
+            let total = usize::from(b0 >> 1);
+            (p.add(1), total.saturating_sub(1), total)
+        } else {
+            let h = u32::from_ne_bytes(*p.cast::<[u8; 4]>());
+            let total = (h >> 2) as usize;
+            (p.add(4), total.saturating_sub(4), total)
+        }
     }
 }
 
 /// Bytewise equality of two non-external PG varlena datums (same compression flag & payload).
 #[inline]
 pub unsafe fn rank_varlena_eq(a: usize, b: usize) -> bool {
-    let pa = a as *const u8;
-    let pb = b as *const u8;
-    // SAFETY: callers guarantee non-external PG varlena pointers.
-    if unsafe { varlena_is_compressed(pa) != varlena_is_compressed(pb) } {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pa = a as *const u8;
+        let pb = b as *const u8;
+        if varlena_is_compressed(pa) != varlena_is_compressed(pb) {
+            return false;
+        }
+        let (da, la, _) = varlena_parts(pa);
+        let (db, lb, _) = varlena_parts(pb);
+        if la != lb {
+            return false;
+        }
+        if la == 0 {
+            return true;
+        }
+        core::slice::from_raw_parts(da, la) == core::slice::from_raw_parts(db, lb)
     }
-    // SAFETY: reads varlena payload slices.
-    let (da, la, _) = unsafe { varlena_parts(pa) };
-    // SAFETY: reads varlena payload slices.
-    let (db, lb, _) = unsafe { varlena_parts(pb) };
-    if la != lb {
-        return false;
-    }
-    if la == 0 {
-        return true;
-    }
-    // SAFETY: both slices are valid for `la` bytes.
-    unsafe { core::slice::from_raw_parts(da, la) == core::slice::from_raw_parts(db, lb) }
 }
 
 /// Checks whether direct-key row `row` is NULL.
@@ -278,88 +276,77 @@ unsafe fn compare_raw_key(
     nb: bool,
     err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
-    if na != nb {
-        return Ok(if na ^ k.nulls_first { 1 } else { -1 });
-    }
-    if na {
-        return Ok(0);
-    }
-    let mut cmp: c_int = 0;
-    if k.byval {
-        if rank_mask_byval(k.typlen, da as u64) == rank_mask_byval(k.typlen, db as u64) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if na != nb {
+            return Ok(if na ^ k.nulls_first { 1 } else { -1 });
+        }
+        if na {
             return Ok(0);
         }
-        // SAFETY: compares datums inside `SIFT_HOST_TRY`.
-        let st = unsafe { sift_apc_rank_apply_cmp(k.ssup, da, db, &mut cmp, err) };
-        return if st == SiftStatus::Ok {
-            Ok(cmp)
-        } else {
-            Err(st)
-        };
-    }
-    if k.typlen != -1 {
-        // SAFETY: fixed-width pass-by-ref datums have `k.typlen` readable bytes.
-        let eq = unsafe {
-            let sa = core::slice::from_raw_parts(da as *const u8, k.typlen as usize);
-            let sb = core::slice::from_raw_parts(db as *const u8, k.typlen as usize);
-            sa == sb
-        };
-        if eq {
-            return Ok(0);
-        }
-        // SAFETY: compares datums inside `SIFT_HOST_TRY`.
-        let st = unsafe { sift_apc_rank_apply_cmp(k.ssup, da, db, &mut cmp, err) };
-        return if st == SiftStatus::Ok {
-            Ok(cmp)
-        } else {
-            Err(st)
-        };
-    }
-    let mut pa = da;
-    let mut pb = db;
-    // SAFETY: inspects varlena header for external TOAST pointer.
-    if unsafe { varlena_is_external(pa as *const u8) } {
-        // SAFETY: detoasts in `rowcxt` inside `SIFT_HOST_TRY`.
-        check_status(unsafe { sift_apc_rank_detoast(rowcxt, pa, &mut pa, err) })?;
-    }
-    // SAFETY: inspects varlena header for external TOAST pointer.
-    if unsafe { varlena_is_external(pb as *const u8) } {
-        // SAFETY: detoasts in `rowcxt` inside `SIFT_HOST_TRY`.
-        let st = unsafe { sift_apc_rank_detoast(rowcxt, pb, &mut pb, err) };
-        if st != SiftStatus::Ok {
-            if pa != da {
-                // SAFETY: frees temporary detoasted datum.
-                unsafe { sift_apc_rank_pfree(pa as *mut c_void) };
+        let mut cmp: c_int = 0;
+        if k.byval {
+            if rank_mask_byval(k.typlen, da as u64) == rank_mask_byval(k.typlen, db as u64) {
+                return Ok(0);
             }
-            return Err(st);
+            let st = sift_apc_rank_apply_cmp(k.ssup, da, db, &mut cmp, err);
+            return if st == SiftStatus::Ok {
+                Ok(cmp)
+            } else {
+                Err(st)
+            };
         }
-    }
-    // SAFETY: `pa` and `pb` are non-external varlenas.
-    let res = if unsafe { rank_varlena_eq(pa, pb) } {
-        Ok(0)
-    } else {
-        // SAFETY: compares varlena datums inside `SIFT_HOST_TRY`.
-        let st = unsafe { sift_apc_rank_apply_cmp(k.ssup, pa, pb, &mut cmp, err) };
-        if st == SiftStatus::Ok {
-            Ok(cmp)
+        if k.typlen != -1 {
+            let eq = {
+                let sa = core::slice::from_raw_parts(da as *const u8, k.typlen as usize);
+                let sb = core::slice::from_raw_parts(db as *const u8, k.typlen as usize);
+                sa == sb
+            };
+            if eq {
+                return Ok(0);
+            }
+            let st = sift_apc_rank_apply_cmp(k.ssup, da, db, &mut cmp, err);
+            return if st == SiftStatus::Ok {
+                Ok(cmp)
+            } else {
+                Err(st)
+            };
+        }
+        let mut pa = da;
+        let mut pb = db;
+        if varlena_is_external(pa as *const u8) {
+            check_status(sift_apc_rank_detoast(rowcxt, pa, &mut pa, err))?;
+        }
+        if varlena_is_external(pb as *const u8) {
+            let st = sift_apc_rank_detoast(rowcxt, pb, &mut pb, err);
+            if st != SiftStatus::Ok {
+                if pa != da {
+                    sift_apc_rank_pfree(pa as *mut c_void);
+                }
+                return Err(st);
+            }
+        }
+        let res = if rank_varlena_eq(pa, pb) {
+            Ok(0)
         } else {
-            Err(st)
+            let st = sift_apc_rank_apply_cmp(k.ssup, pa, pb, &mut cmp, err);
+            if st == SiftStatus::Ok {
+                Ok(cmp)
+            } else {
+                Err(st)
+            }
+        };
+        if pa != da {
+            sift_apc_rank_pfree(pa as *mut c_void);
         }
-    };
-    if pa != da {
-        // SAFETY: frees temporary detoasted datum.
-        unsafe { sift_apc_rank_pfree(pa as *mut c_void) };
+        if pb != db {
+            sift_apc_rank_pfree(pb as *mut c_void);
+        }
+        if sift_apc_rank_cxt_mem(rowcxt) > 16384 {
+            sift_apc_rank_cxt_reset(rowcxt);
+        }
+        res
     }
-    if pb != db {
-        // SAFETY: frees temporary detoasted datum.
-        unsafe { sift_apc_rank_pfree(pb as *mut c_void) };
-    }
-    // SAFETY: checks scratch memory usage.
-    if unsafe { sift_apc_rank_cxt_mem(rowcxt) } > 16384 {
-        // SAFETY: resets scratch context.
-        unsafe { sift_apc_rank_cxt_reset(rowcxt) };
-    }
-    res
 }
 
 /// Phase 2 tie-group sort over keys `p..nkeys` after prefix sort.
@@ -370,284 +357,250 @@ pub unsafe fn rank_tie_sort(
     pk128: Option<&[PackedRow128]>,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let n = st.nrows as usize;
-    let mut groupcxt = ptr::null_mut();
-    // SAFETY: creates tie-group scratch context.
-    check_status(unsafe {
-        sift_apc_rank_cxt_new(st.cxt, c"sift rank tie group".as_ptr(), &mut groupcxt, err)
-    })?;
-    let mut slot_a = ptr::null_mut();
-    let mut slot_b = ptr::null_mut();
-    // SAFETY: creates temporary MinimalTuple slots.
-    let s1 = unsafe { sift_apc_rank_slot_new(st.desc, &mut slot_a, err) };
-    if s1 != SiftStatus::Ok {
-        // SAFETY: cleans up context on error.
-        unsafe { sift_apc_rank_cxt_delete(groupcxt) };
-        return Err(s1);
-    }
-    // SAFETY: creates second temporary MinimalTuple slot.
-    let s2 = unsafe { sift_apc_rank_slot_new(st.desc, &mut slot_b, err) };
-    if s2 != SiftStatus::Ok {
-        // SAFETY: cleans up slot and context on error.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = st.nrows as usize;
+        let mut groupcxt = ptr::null_mut();
+        check_status(sift_apc_rank_cxt_new(
+            st.cxt,
+            c"sift rank tie group".as_ptr(),
+            &mut groupcxt,
+            err,
+        ))?;
+        let mut slot_a = ptr::null_mut();
+        let mut slot_b = ptr::null_mut();
+        let s1 = sift_apc_rank_slot_new(st.desc, &mut slot_a, err);
+        if s1 != SiftStatus::Ok {
+            sift_apc_rank_cxt_delete(groupcxt);
+            return Err(s1);
+        }
+        let s2 = sift_apc_rank_slot_new(st.desc, &mut slot_b, err);
+        if s2 != SiftStatus::Ok {
             sift_apc_rank_slot_drop(slot_a.cast());
             sift_apc_rank_cxt_delete(groupcxt);
+
+            return Err(s2);
         }
-        return Err(s2);
-    }
 
-    // SAFETY: queries PG `work_mem` and memory allocated in `cxt`/`tupcxt`.
-    let work_bytes = unsafe { sift_apc_rank_work_mem_bytes() };
-    // SAFETY: reads PG memory allocated.
-    let used_bytes = unsafe { sift_apc_rank_cxt_mem(st.cxt) + sift_apc_rank_cxt_mem(st.tupcxt) }
-        + st.bytes
-        + st.key_bytes;
-    let group_budget = work_bytes.saturating_sub(used_bytes);
-    let mut tr: Vec<TailRow> = Vec::new();
-    let mut cmp_count = 0u32;
-    let mut lo = 0usize;
+        let work_bytes = sift_apc_rank_work_mem_bytes();
+        let used_bytes = (sift_apc_rank_cxt_mem(st.cxt) + sift_apc_rank_cxt_mem(st.tupcxt))
+            + st.bytes
+            + st.key_bytes;
+        let group_budget = work_bytes.saturating_sub(used_bytes);
+        let mut tr: Vec<TailRow> = Vec::new();
+        let mut cmp_count = 0u32;
+        let mut lo = 0usize;
 
-    let res: Result<(), SiftStatus> = (|| {
-        while lo < n {
-            // SAFETY: checks interrupts.
-            check_status(unsafe { sift_host_check_interrupts(err) })?;
-            let mut hi = lo + 1;
-            if let Some(pk_slice) = pk {
-                let k = pk_slice[lo].key;
-                while hi < n && pk_slice[hi].key == k {
-                    if ((hi - lo) & 1023) == 0 {
-                        // SAFETY: checks interrupts.
-                        check_status(unsafe { sift_host_check_interrupts(err) })?;
+        let res: Result<(), SiftStatus> = (|| {
+            while lo < n {
+                check_status(sift_host_check_interrupts(err))?;
+                let mut hi = lo + 1;
+                if let Some(pk_slice) = pk {
+                    let k = pk_slice[lo].key;
+                    while hi < n && pk_slice[hi].key == k {
+                        if ((hi - lo) & 1023) == 0 {
+                            check_status(sift_host_check_interrupts(err))?;
+                        }
+                        hi += 1;
                     }
-                    hi += 1;
+                } else if let Some(pk128_slice) = pk128 {
+                    let (h, l) = (pk128_slice[lo].hi, pk128_slice[lo].lo);
+                    while hi < n && pk128_slice[hi].hi == h && pk128_slice[hi].lo == l {
+                        if ((hi - lo) & 1023) == 0 {
+                            check_status(sift_host_check_interrupts(err))?;
+                        }
+                        hi += 1;
+                    }
+                } else {
+                    let rlo = st.perm[lo] as usize;
+                    while hi < n && prefix_cmp_rows(&st.keys, p, rlo, st.perm[hi] as usize) == 0 {
+                        if ((hi - lo) & 1023) == 0 {
+                            check_status(sift_host_check_interrupts(err))?;
+                        }
+                        hi += 1;
+                    }
                 }
-            } else if let Some(pk128_slice) = pk128 {
-                let (h, l) = (pk128_slice[lo].hi, pk128_slice[lo].lo);
-                while hi < n && pk128_slice[hi].hi == h && pk128_slice[hi].lo == l {
-                    if ((hi - lo) & 1023) == 0 {
-                        // SAFETY: checks interrupts.
-                        check_status(unsafe { sift_host_check_interrupts(err) })?;
-                    }
-                    hi += 1;
-                }
-            } else {
-                let rlo = st.perm[lo] as usize;
-                while hi < n && prefix_cmp_rows(&st.keys, p, rlo, st.perm[hi] as usize) == 0 {
-                    if ((hi - lo) & 1023) == 0 {
-                        // SAFETY: checks interrupts.
-                        check_status(unsafe { sift_host_check_interrupts(err) })?;
-                    }
-                    hi += 1;
-                }
-            }
 
-            let m = hi - lo;
-            if m > 1 {
-                st.ntie_groups += 1;
-                tr.clear();
-                tr.reserve(m);
-                let mut detoast_bytes = 0usize;
-                let mut kp_pre = true;
-                let kp_att = st.keys[p].att;
-                let kp_byval = st.keys[p].byval;
-                let kp_typlen = st.keys[p].typlen;
+                let m = hi - lo;
+                if m > 1 {
+                    st.ntie_groups += 1;
+                    tr.clear();
+                    tr.reserve(m);
+                    let mut detoast_bytes = 0usize;
+                    let mut kp_pre = true;
+                    let kp_att = st.keys[p].att;
+                    let kp_byval = st.keys[p].byval;
+                    let kp_typlen = st.keys[p].typlen;
 
-                let mut t = 0usize;
-                while t < m {
-                    if (t & 1023) == 0 {
-                        // SAFETY: checks interrupts.
-                        check_status(unsafe { sift_host_check_interrupts(err) })?;
-                    }
-                    let r = st.perm[lo + t];
-                    let mut d = 0usize;
-                    let mut isnull = false;
-                    // SAFETY: extracts `kp_att` from tuple `r`.
-                    check_status(unsafe {
-                        sift_apc_rank_slot_getattr(
+                    let mut t = 0usize;
+                    while t < m {
+                        if (t & 1023) == 0 {
+                            check_status(sift_host_check_interrupts(err))?;
+                        }
+                        let r = st.perm[lo + t];
+                        let mut d = 0usize;
+                        let mut isnull = false;
+                        check_status(sift_apc_rank_slot_getattr(
                             slot_a.cast(),
                             st.tups[r as usize],
                             kp_att,
                             &mut d,
                             &mut isnull,
                             err,
-                        )
-                    })?;
-                    let need_detoast = if !isnull && !kp_byval && kp_typlen == -1 {
-                        // SAFETY: checks whether datum needs detoasting.
-                        unsafe { varlena_is_extended(d as *const u8) }
-                    } else {
-                        false
-                    };
-                    if need_detoast {
-                        let mut raw_sz = 0usize;
-                        // SAFETY: reads toast raw size in `SIFT_HOST_TRY`.
-                        check_status(unsafe { sift_apc_rank_toast_raw_size(d, &mut raw_sz, err) })?;
-                        if detoast_bytes >= group_budget || raw_sz > group_budget - detoast_bytes {
-                            // SAFETY: resets tie-group context.
-                            unsafe { sift_apc_rank_cxt_reset(groupcxt) };
-                            kp_pre = false;
-                            break;
+                        ))?;
+                        let need_detoast = if !isnull && !kp_byval && kp_typlen == -1 {
+                            varlena_is_extended(d as *const u8)
+                        } else {
+                            false
+                        };
+                        if need_detoast {
+                            let mut raw_sz = 0usize;
+                            check_status(sift_apc_rank_toast_raw_size(d, &mut raw_sz, err))?;
+                            if detoast_bytes >= group_budget
+                                || raw_sz > group_budget - detoast_bytes
+                            {
+                                sift_apc_rank_cxt_reset(groupcxt);
+                                kp_pre = false;
+                                break;
+                            }
+                            check_status(sift_apc_rank_detoast(groupcxt, d, &mut d, err))?;
+                            let (_, _, total_sz) = varlena_parts(d as *const u8);
+                            detoast_bytes += maxalign(total_sz as u64) as usize;
+                            if detoast_bytes > group_budget {
+                                sift_apc_rank_cxt_reset(groupcxt);
+                                kp_pre = false;
+                                tr.push(TailRow {
+                                    row: r,
+                                    val: 0,
+                                    isnull: false,
+                                });
+                                t += 1;
+                                break;
+                            }
                         }
-                        // SAFETY: detoasts into `groupcxt`.
-                        check_status(unsafe { sift_apc_rank_detoast(groupcxt, d, &mut d, err) })?;
-                        // SAFETY: reads total detoasted size.
-                        let (_, _, total_sz) = unsafe { varlena_parts(d as *const u8) };
-                        detoast_bytes += maxalign(total_sz as u64) as usize;
-                        if detoast_bytes > group_budget {
-                            // SAFETY: resets tie-group context.
-                            unsafe { sift_apc_rank_cxt_reset(groupcxt) };
-                            kp_pre = false;
-                            tr.push(TailRow {
-                                row: r,
-                                val: 0,
-                                isnull: false,
-                            });
-                            t += 1;
-                            break;
+                        tr.push(TailRow {
+                            row: r,
+                            val: d,
+                            isnull,
+                        });
+                        t += 1;
+                    }
+                    while t < m {
+                        if (t & 1023) == 0 {
+                            check_status(sift_host_check_interrupts(err))?;
                         }
+                        tr.push(TailRow {
+                            row: st.perm[lo + t],
+                            val: 0,
+                            isnull: false,
+                        });
+                        t += 1;
                     }
-                    tr.push(TailRow {
-                        row: r,
-                        val: d,
-                        isnull,
-                    });
-                    t += 1;
-                }
-                while t < m {
-                    if (t & 1023) == 0 {
-                        // SAFETY: checks interrupts.
-                        check_status(unsafe { sift_host_check_interrupts(err) })?;
-                    }
-                    tr.push(TailRow {
-                        row: st.perm[lo + t],
-                        val: 0,
-                        isnull: false,
-                    });
-                    t += 1;
-                }
 
-                let keys = &st.keys;
-                let tups = &st.tups;
-                let rowcxt = st.rowcxt;
-                fallible_sort(&mut tr, &mut |ta, tb| {
-                    cmp_count = cmp_count.wrapping_add(1);
-                    if (cmp_count & 1023) == 0 {
-                        // SAFETY: checks interrupts and resets scratch context.
-                        check_status(unsafe { sift_host_check_interrupts(err) })?;
-                        // SAFETY: resets rowcxt.
-                        unsafe { sift_apc_rank_cxt_reset(rowcxt) };
-                    }
-                    let ra = ta.row as usize;
-                    let rb = tb.row as usize;
-                    let kp = &keys[p];
-                    let cmp_raw_slot = |key: &RankKeyState| -> Result<i32, SiftStatus> {
-                        let (mut da, mut na, mut db, mut nb) = (0usize, false, 0usize, false);
-                        // SAFETY: extracts `key.att` from tuples `ra` and `rb`.
-                        check_status(unsafe {
-                            sift_apc_rank_slot_getattr(
+                    let keys = &st.keys;
+                    let tups = &st.tups;
+                    let rowcxt = st.rowcxt;
+                    fallible_sort(&mut tr, &mut |ta, tb| {
+                        cmp_count = cmp_count.wrapping_add(1);
+                        if (cmp_count & 1023) == 0 {
+                            check_status(sift_host_check_interrupts(err))?;
+                            sift_apc_rank_cxt_reset(rowcxt);
+                        }
+                        let ra = ta.row as usize;
+                        let rb = tb.row as usize;
+                        let kp = &keys[p];
+                        let cmp_raw_slot = |key: &RankKeyState| -> Result<i32, SiftStatus> {
+                            let (mut da, mut na, mut db, mut nb) = (0usize, false, 0usize, false);
+                            check_status(sift_apc_rank_slot_getattr(
                                 slot_a.cast(),
                                 tups[ra],
                                 key.att,
                                 &mut da,
                                 &mut na,
                                 err,
-                            )
-                        })?;
-                        // SAFETY: extracts `key.att` from tuple `rb`.
-                        check_status(unsafe {
-                            sift_apc_rank_slot_getattr(
+                            ))?;
+                            check_status(sift_apc_rank_slot_getattr(
                                 slot_b.cast(),
                                 tups[rb],
                                 key.att,
                                 &mut db,
                                 &mut nb,
                                 err,
-                            )
-                        })?;
-                        // SAFETY: compares raw key values.
-                        unsafe { compare_raw_key(rowcxt, key, da, na, db, nb, err) }
-                    };
-                    if !kp_pre {
-                        let c = cmp_raw_slot(kp)?;
-                        if c != 0 {
-                            return Ok(c);
-                        }
-                    } else if ta.isnull != tb.isnull {
-                        return Ok(if ta.isnull ^ kp.nulls_first { 1 } else { -1 });
-                    } else if !ta.isnull {
-                        let need_cmp = if kp.byval {
-                            rank_mask_byval(kp.typlen, ta.val as u64)
-                                != rank_mask_byval(kp.typlen, tb.val as u64)
-                        } else if kp.typlen != -1 {
-                            // SAFETY: fixed-width pass-by-ref datums.
-                            unsafe {
+                            ))?;
+                            compare_raw_key(rowcxt, key, da, na, db, nb, err)
+                        };
+                        if !kp_pre {
+                            let c = cmp_raw_slot(kp)?;
+                            if c != 0 {
+                                return Ok(c);
+                            }
+                        } else if ta.isnull != tb.isnull {
+                            return Ok(if ta.isnull ^ kp.nulls_first { 1 } else { -1 });
+                        } else if !ta.isnull {
+                            let need_cmp = if kp.byval {
+                                rank_mask_byval(kp.typlen, ta.val as u64)
+                                    != rank_mask_byval(kp.typlen, tb.val as u64)
+                            } else if kp.typlen != -1 {
                                 core::slice::from_raw_parts(ta.val as *const u8, kp.typlen as usize)
                                     != core::slice::from_raw_parts(
                                         tb.val as *const u8,
                                         kp.typlen as usize,
                                     )
-                            }
-                        } else {
-                            // SAFETY: pre-detoasted varlenas.
-                            !unsafe { rank_varlena_eq(ta.val, tb.val) }
-                        };
-                        if need_cmp {
-                            let mut c: c_int = 0;
-                            // SAFETY: compares datums inside `SIFT_HOST_TRY`.
-                            check_status(unsafe {
-                                sift_apc_rank_apply_cmp(kp.ssup, ta.val, tb.val, &mut c, err)
-                            })?;
-                            if c != 0 {
-                                return Ok(c);
+                            } else {
+                                !rank_varlena_eq(ta.val, tb.val)
+                            };
+                            if need_cmp {
+                                let mut c: c_int = 0;
+                                check_status(sift_apc_rank_apply_cmp(
+                                    kp.ssup, ta.val, tb.val, &mut c, err,
+                                ))?;
+                                if c != 0 {
+                                    return Ok(c);
+                                }
                             }
                         }
-                    }
 
-                    for kj in &keys[(p + 1)..] {
-                        if kj.kind == RankKeyKind::Ranked {
-                            let va = kj.ids[ra];
-                            let vb = kj.ids[rb];
-                            if va != vb {
-                                return Ok(if va < vb { -1 } else { 1 });
-                            }
-                        } else if kj.kind != RankKeyKind::Raw {
-                            let c = rank_cmp_direct(kj, ra, rb);
-                            if c != 0 {
-                                return Ok(c);
-                            }
-                        } else {
-                            let c = cmp_raw_slot(kj)?;
-                            if c != 0 {
-                                return Ok(c);
+                        for kj in &keys[(p + 1)..] {
+                            if kj.kind == RankKeyKind::Ranked {
+                                let va = kj.ids[ra];
+                                let vb = kj.ids[rb];
+                                if va != vb {
+                                    return Ok(if va < vb { -1 } else { 1 });
+                                }
+                            } else if kj.kind != RankKeyKind::Raw {
+                                let c = rank_cmp_direct(kj, ra, rb);
+                                if c != 0 {
+                                    return Ok(c);
+                                }
+                            } else {
+                                let c = cmp_raw_slot(kj)?;
+                                if c != 0 {
+                                    return Ok(c);
+                                }
                             }
                         }
-                    }
-                    Ok(i32::from(ra > rb) - i32::from(ra < rb))
-                })?;
+                        Ok(i32::from(ra > rb) - i32::from(ra < rb))
+                    })?;
 
-                for (i, item) in tr.iter().enumerate() {
-                    if (i & 1023) == 0 {
-                        // SAFETY: checks interrupts.
-                        check_status(unsafe { sift_host_check_interrupts(err) })?;
+                    for (i, item) in tr.iter().enumerate() {
+                        if (i & 1023) == 0 {
+                            check_status(sift_host_check_interrupts(err))?;
+                        }
+                        st.perm[lo + i] = item.row;
                     }
-                    st.perm[lo + i] = item.row;
-                }
-                // SAFETY: resets tie-group and row scratch contexts.
-                unsafe {
+
                     sift_apc_rank_cxt_reset(groupcxt);
                     sift_apc_rank_cxt_reset(st.rowcxt);
                 }
+                lo = hi;
             }
-            lo = hi;
-        }
-        Ok(())
-    })();
+            Ok(())
+        })();
 
-    // SAFETY: releases temporary slots and scratch context unconditionally.
-    unsafe {
         sift_apc_rank_slot_drop(slot_a.cast());
         sift_apc_rank_slot_drop(slot_b.cast());
         sift_apc_rank_cxt_delete(groupcxt);
+
+        res
     }
-    res
 }

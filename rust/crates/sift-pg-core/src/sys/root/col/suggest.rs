@@ -98,37 +98,36 @@ pub unsafe extern "C" fn sift_rs_suggest_emit(
     ncols_io: *mut c_int,
     ngroups_io: *mut c_int,
 ) -> *mut c_char {
-    // SAFETY: caller guarantees `tree` is valid and `col` is null or NUL-terminated.
-    let (t, col_str) = unsafe {
-        let s = if col.is_null() {
-            ""
-        } else {
-            CStr::from_ptr(col).to_str().unwrap_or("")
-        };
-        (&mut *tree, s)
-    };
-    let out = t.emit_spec(col_str, SUGGEST_MAX_SPEC_BYTES);
-    // SAFETY: caller guarantees non-null `ncols_io` and `ngroups_io` are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (t, col_str) = {
+            let s = if col.is_null() {
+                ""
+            } else {
+                CStr::from_ptr(col).to_str().unwrap_or("")
+            };
+            (&mut *tree, s)
+        };
+        let out = t.emit_spec(col_str, SUGGEST_MAX_SPEC_BYTES);
+
         if !ncols_io.is_null() {
             *ncols_io = t.ncols();
         }
         if !ngroups_io.is_null() {
             *ngroups_io = t.ngroups();
         }
-    }
-    if out.is_empty() {
-        return ptr::null_mut();
-    }
-    let bytes = out.as_bytes();
-    // SAFETY: allocates NUL-terminated spec string in `CurrentMemoryContext`.
-    let p = unsafe { host_alloc_in(ptr::null_mut(), bytes.len() + 1, 1, false) }.cast::<u8>();
-    if p.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `p` has `bytes.len() + 1` writable bytes.
-    unsafe {
+
+        if out.is_empty() {
+            return ptr::null_mut();
+        }
+        let bytes = out.as_bytes();
+        let p = host_alloc_in(ptr::null_mut(), bytes.len() + 1, 1, false).cast::<u8>();
+        if p.is_null() {
+            return ptr::null_mut();
+        }
+
         sift_pg_base::guard::write_cstr(p, bytes.as_ref());
+
+        p.cast::<c_char>()
     }
-    p.cast::<c_char>()
 }

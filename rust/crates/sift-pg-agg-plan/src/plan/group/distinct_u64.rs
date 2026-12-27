@@ -159,18 +159,17 @@ pub unsafe extern "C" fn sift_rs_du64_iter_next(
     cursor: *mut u64,
     val_out: *mut u64,
 ) -> bool {
-    // SAFETY: caller passes valid pointers.
-    let (Some(set), Some(cur), Some(out)) =
-        (unsafe { d.as_ref() }, unsafe { cursor.as_mut() }, unsafe {
-            val_out.as_mut()
-        })
-    else {
-        return false;
-    };
-    if let Some(v) = set.0.iter_next(cur) {
-        *out = v;
-        true
-    } else {
-        false
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(set), Some(cur), Some(out)) = (d.as_ref(), cursor.as_mut(), val_out.as_mut())
+        else {
+            return false;
+        };
+        if let Some(v) = set.0.iter_next(cur) {
+            *out = v;
+            true
+        } else {
+            false
+        }
     }
 }

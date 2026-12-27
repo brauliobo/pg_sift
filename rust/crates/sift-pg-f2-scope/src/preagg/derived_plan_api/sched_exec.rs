@@ -358,7 +358,7 @@ pub unsafe fn sift_rs_derived_sched_execute_claims(p: *mut CParticipant) {
     }
 }
 
-unsafe fn part_done(s: &mut CSchedule, rows: u64) {
+fn part_done(s: &mut CSchedule, rows: u64) {
     // SAFETY: `s` is valid.
     unsafe {
         s.completed += 1;
@@ -508,7 +508,7 @@ unsafe extern "C" fn record_order_cb(
     }
 }
 
-unsafe fn least_loaded(s: &CSchedule) -> c_int {
+fn least_loaded(s: &CSchedule) -> c_int {
     let mut at: c_int = 0;
     // SAFETY: calls Rust scheduler helper.
     unsafe {

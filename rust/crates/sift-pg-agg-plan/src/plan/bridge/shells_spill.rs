@@ -340,67 +340,58 @@ pub unsafe extern "C" fn sift_star_radix_stream_nulls(
     emit: *const c_void,
     ctx: *mut c_void,
 ) {
-    crate::plan::bridge::pg_common::pg_call(|| {
-        let mut ca = planner_pg::MemAllocsetCreate::default();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        crate::plan::bridge::pg_common::pg_call(|| {
+            let mut ca = planner_pg::MemAllocsetCreate::default();
 
-        // SAFETY: `rx` is valid.
-        ca.arg0 = unsafe { (*rx).cx }.cast();
-        ca.arg2 = c"sift agg star NULL keys".as_ptr().cast_mut().cast();
-        ca.execute()?;
-        let cx = ca.value0 as usize as *mut c_void;
-        let old = mcxt_switch(cx.cast())?;
-        // SAFETY: `rx` is valid.
-        let nulls = unsafe { (*rx).nulls };
-        let res = (|| -> Result<(), SiftError> {
-            // SAFETY: `nulls` is valid.
-            unsafe { host_result!(spill_rewind(nulls, 0)) }?;
-            // SAFETY: `CSiftStarDim` and `CSiftStarRow` are POD.
-            let mut batch: CSiftStarDim = unsafe { core::mem::zeroed() };
-            let mut row: CSiftStarRow = unsafe { core::mem::zeroed() };
-            // SAFETY: `batch` and `sh` are valid.
-            unsafe { sift_star_dim_init(&mut batch, sh) };
-            loop {
-                let more = sift_pg_base::guard::host_out(false, |output, e2| {
-                    // SAFETY: `rx`, `nulls`, `sh`, `row` are valid.
-                    unsafe { sift_rs_star_radix_get(rx, nulls, 0, sh, &mut row, output, e2) }
-                })?;
-                // SAFETY: `batch` and `row` are valid.
-                if more && unsafe { sift_star_dim_add(&mut batch, &row) } {
-                    continue;
-                }
-                // SAFETY: `batch` is valid.
-                unsafe { host_result!(sift_rs_star_dim_finish(&mut batch)) }?;
-                let _ = mcxt_switch(old)?;
-                let mut ea = planner_pg::SiftStarUnmatchedFn::default();
+            ca.arg0 = (*rx).cx.cast();
+            ca.arg2 = c"sift agg star NULL keys".as_ptr().cast_mut().cast();
+            ca.execute()?;
+            let cx = ca.value0 as usize as *mut c_void;
+            let old = mcxt_switch(cx.cast())?;
+            let nulls = (*rx).nulls;
+            let res = (|| -> Result<(), SiftError> {
+                host_result!(spill_rewind(nulls, 0))?;
+                let mut batch: CSiftStarDim = core::mem::zeroed();
+                let mut row: CSiftStarRow = core::mem::zeroed();
+                sift_star_dim_init(&mut batch, sh);
+                loop {
+                    let more = sift_pg_base::guard::host_out(false, |output, e2| {
+                        sift_rs_star_radix_get(rx, nulls, 0, sh, &mut row, output, e2)
+                    })?;
+                    if more && sift_star_dim_add(&mut batch, &row) {
+                        continue;
+                    }
+                    host_result!(sift_rs_star_dim_finish(&mut batch))?;
+                    let _ = mcxt_switch(old)?;
+                    let mut ea = planner_pg::SiftStarUnmatchedFn::default();
 
-                ea.number1 = i64::from(d);
-                ea.arg0 = emit.cast_mut();
-                ea.arg1 = ctx;
-                ea.arg2 = (&raw mut batch).cast();
-                ea.execute()?;
-                let _ = mcxt_switch(cx.cast())?;
-                // SAFETY: `cx` is valid.
-                unsafe { pg_mcxt_reset(cx.cast()) };
-                // SAFETY: `batch` and `sh` are valid.
-                unsafe { sift_star_dim_init(&mut batch, sh) };
-                // SAFETY: `batch` and `row` are valid.
-                if more && !unsafe { sift_star_dim_add(&mut batch, &row) } {
-                    return Err(err_limit(
-                        "a row of a dimension of the star join does not fit one allocation",
-                        "Run the statement with sift.enable_agg = off.",
-                    ));
+                    ea.number1 = i64::from(d);
+                    ea.arg0 = emit.cast_mut();
+                    ea.arg1 = ctx;
+                    ea.arg2 = (&raw mut batch).cast();
+                    ea.execute()?;
+                    let _ = mcxt_switch(cx.cast())?;
+                    pg_mcxt_reset(cx.cast());
+                    sift_star_dim_init(&mut batch, sh);
+                    if more && !sift_star_dim_add(&mut batch, &row) {
+                        return Err(err_limit(
+                            "a row of a dimension of the star join does not fit one allocation",
+                            "Run the statement with sift.enable_agg = off.",
+                        ));
+                    }
+                    if !more {
+                        break;
+                    }
                 }
-                if !more {
-                    break;
-                }
-            }
-            Ok(())
-        })();
-        let _ = mcxt_switch(old);
-        // SAFETY: `cx` is valid.
-        unsafe { pg_mcxt_delete(cx.cast()) };
-        res
-    });
+                Ok(())
+            })();
+            let _ = mcxt_switch(old);
+            pg_mcxt_delete(cx.cast());
+            res
+        });
+    }
 }
 
 /* ---- jsonb_array_elements_text & array length AST helpers ---- */
@@ -437,62 +428,52 @@ pub unsafe extern "C" fn sift_agg_elems_seed(
     att: c_int,
     names: *mut *mut c_void,
 ) -> bool {
-    let mut ok = false;
-    crate::plan::bridge::pg_common::pg_call(|| {
-        // SAFETY: `r` and `(*r).json` are valid for `att`.
-        if !unsafe { *(*r).json.add(att as usize) } {
-            return Ok(());
-        }
-        // SAFETY: `r` and `key` are valid.
-        let gl = unsafe { sift_agg_unnest_group_of(r, att, key) };
-        // SAFETY: `e` is valid.
-        unsafe { (*e).group_leaf = gl };
-        if gl < 0 {
-            return Ok(());
-        }
-        // SAFETY: `r` is valid.
-        let cl = unsafe { sift_agg_elems_leaf(r, att, gl) };
-        // SAFETY: `e` is valid.
-        unsafe { (*e).col_leaf[0] = cl };
-        if cl < 0 {
-            return Ok(());
-        }
-        // SAFETY: `(*r).schema` and `cols` are valid; `SiftColDef` is 64 B? Query via leaf_holds!
-        // Wait: `sift_agg_leaf_holds` takes `const SiftColDef *`; use `size_of` of `SiftColDef` from f2_part_l0_ffi!
-        let col_ptr = unsafe {
-            (*(*r).schema)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ok = false;
+        crate::plan::bridge::pg_common::pg_call(|| {
+            if !*(*r).json.add(att as usize) {
+                return Ok(());
+            }
+            let gl = sift_agg_unnest_group_of(r, att, key);
+            (*e).group_leaf = gl;
+            if gl < 0 {
+                return Ok(());
+            }
+            let cl = sift_agg_elems_leaf(r, att, gl);
+            (*e).col_leaf[0] = cl;
+            if cl < 0 {
+                return Ok(());
+            }
+            // Wait: `sift_agg_leaf_holds` takes `const SiftColDef *`; use `size_of` of `SiftColDef` from f2_part_l0_ffi!
+            let col_ptr = (*(*r).schema)
                 .cols
                 .cast::<sift_pg_base::abi::SiftColDef>()
-                .add(cl as usize)
-        };
-        // SAFETY: `col_ptr` is valid.
-        let typ = unsafe {
-            sift_rs_un_select_elems_type(
+                .add(cl as usize);
+            let typ = sift_rs_un_select_elems_type(
                 (*e).r#fn,
                 sift_agg_leaf_holds(TEXTOID, -1, col_ptr.cast()),
                 sift_agg_leaf_holds(INT2OID, -1, col_ptr.cast()),
                 sift_agg_leaf_holds(INT4OID, -1, col_ptr.cast()),
                 sift_agg_leaf_holds(INT8OID, -1, col_ptr.cast()),
-            )
-        };
-        // SAFETY: `e` is valid.
-        unsafe { (*e).col_type[0] = typ };
-        if typ == 0 {
-            return Ok(());
-        }
-        let mut a = planner_pg::ListMake1::default();
+            );
+            (*e).col_type[0] = typ;
+            if typ == 0 {
+                return Ok(());
+            }
+            let mut a = planner_pg::ListMake1::default();
 
-        a.arg0 = c"value".as_ptr().cast_mut().cast();
-        a.execute()?;
-        // SAFETY: `e` and `names` are valid.
-        unsafe {
+            a.arg0 = c"value".as_ptr().cast_mut().cast();
+            a.execute()?;
+
             (*e).ncols = 1;
             *names = a.value0 as usize as *mut c_void;
-        }
-        ok = true;
-        Ok(())
-    });
-    ok
+
+            ok = true;
+            Ok(())
+        });
+        ok
+    }
 }
 
 fn length_lane(funcid: u32, args: *const c_void) -> c_int {
@@ -517,40 +498,40 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(
     n: *mut c_void,
     p: *mut c_void,
 ) -> *mut c_void {
-    let mut out = ptr::null_mut();
-    crate::plan::bridge::pg_common::pg_call(|| {
-        if !n.is_null() && node_kind(n) == 3 {
-            let mut fi = [0u64; 5];
-            let _ = leaf_q(2, n, fi.as_mut_ptr().cast(), 1);
-            let args = fi[4] as usize as *const sift_abi::PgList;
-            let lane = length_lane(fi[0] as u32, args.cast());
-            if lane != 0 && list_len(args.cast()) >= 1 {
-                let arg = list_nth(args.cast(), 0);
-                let mut pi = [0u64; 11];
-                let _ = leaf_q(6, p, pi.as_mut_ptr().cast(), 1);
-                let relid = pi[4] as u32;
-                if node_kind(arg) == 1 {
-                    let mut vi = [0u64; 6];
-                    let _ = leaf_q(2, arg, vi.as_mut_ptr().cast(), 3);
-                    let varno = vi[0] as u32;
-                    let varattno = vi[1] as i64 as i16;
-                    let levelsup = vi[2] as u32;
-                    if varno == relid && levelsup == 0 && varattno > 0 {
-                        let nc = (pi[5] as usize).min(INDEX_MAX_KEYS);
-                        let ikeys = pi[6] as usize as *const c_int;
-                        let first_p = pi[8] as usize as *const c_int;
-                        let schema_p = pi[9] as usize as *const c_void;
-                        let mut first = [0; INDEX_MAX_KEYS];
-                        let mut arrlen = [false; INDEX_MAX_KEYS];
-                        for a_i in 0..nc {
-                            // SAFETY: `first_p` has `nc + 1` entries.
-                            let f = unsafe { *first_p.add(a_i + 1) };
-                            first[a_i] = f;
-                            arrlen[a_i] = leaf_q(1, schema_p, f as usize as *const c_void, 12) != 0;
-                        }
-                        // SAFETY: slices are properly sized.
-                        let leaf = unsafe {
-                            sift_rs_un_resolve_length_leaf(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut out = ptr::null_mut();
+        crate::plan::bridge::pg_common::pg_call(|| {
+            if !n.is_null() && node_kind(n) == 3 {
+                let mut fi = [0u64; 5];
+                let _ = leaf_q(2, n, fi.as_mut_ptr().cast(), 1);
+                let args = fi[4] as usize as *const sift_abi::PgList;
+                let lane = length_lane(fi[0] as u32, args.cast());
+                if lane != 0 && list_len(args.cast()) >= 1 {
+                    let arg = list_nth(args.cast(), 0);
+                    let mut pi = [0u64; 11];
+                    let _ = leaf_q(6, p, pi.as_mut_ptr().cast(), 1);
+                    let relid = pi[4] as u32;
+                    if node_kind(arg) == 1 {
+                        let mut vi = [0u64; 6];
+                        let _ = leaf_q(2, arg, vi.as_mut_ptr().cast(), 3);
+                        let varno = vi[0] as u32;
+                        let varattno = vi[1] as i64 as i16;
+                        let levelsup = vi[2] as u32;
+                        if varno == relid && levelsup == 0 && varattno > 0 {
+                            let nc = (pi[5] as usize).min(INDEX_MAX_KEYS);
+                            let ikeys = pi[6] as usize as *const c_int;
+                            let first_p = pi[8] as usize as *const c_int;
+                            let schema_p = pi[9] as usize as *const c_void;
+                            let mut first = [0; INDEX_MAX_KEYS];
+                            let mut arrlen = [false; INDEX_MAX_KEYS];
+                            for a_i in 0..nc {
+                                let f = *first_p.add(a_i + 1);
+                                first[a_i] = f;
+                                arrlen[a_i] =
+                                    leaf_q(1, schema_p, f as usize as *const c_void, 12) != 0;
+                            }
+                            let leaf = sift_rs_un_resolve_length_leaf(
                                 ikeys.is_null(),
                                 varattno,
                                 pi[3] as c_int,
@@ -560,31 +541,31 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(
                                 first.as_ptr(),
                                 arrlen.as_ptr(),
                                 nc as c_int,
-                            )
-                        };
-                        if (0..SIFT_AGG_JVIRT_SPAN).contains(&leaf) {
-                            let mut a = planner_pg::MakeVar::default();
+                            );
+                            if (0..SIFT_AGG_JVIRT_SPAN).contains(&leaf) {
+                                let mut a = planner_pg::MakeVar::default();
 
-                            a.value0 = u64::from(relid);
-                            a.number1 = i64::from(SIFT_AGG_JHELD_VATT + leaf);
-                            a.value1 = u64::from(INT4OID);
-                            a.execute()?;
-                            out = a.value0 as usize as *mut c_void;
-                            return Ok(());
+                                a.value0 = u64::from(relid);
+                                a.number1 = i64::from(SIFT_AGG_JHELD_VATT + leaf);
+                                a.value1 = u64::from(INT4OID);
+                                a.execute()?;
+                                out = a.value0 as usize as *mut c_void;
+                                return Ok(());
+                            }
                         }
                     }
                 }
             }
-        }
-        let mut a = planner_pg::ExpressionTreeMutator::default();
+            let mut a = planner_pg::ExpressionTreeMutator::default();
 
-        a.arg0 = n;
-        a.arg2 = p;
-        a.execute()?;
-        out = a.value0 as usize as *mut c_void;
-        Ok(())
-    });
-    out
+            a.arg0 = n;
+            a.arg2 = p;
+            a.execute()?;
+            out = a.value0 as usize as *mut c_void;
+            Ok(())
+        });
+        out
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_unnest_length_vars(

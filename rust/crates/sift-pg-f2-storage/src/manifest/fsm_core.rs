@@ -212,64 +212,62 @@ pub unsafe extern "C" fn sift_rs_fsm_coalesce_and_cut(
     out_n: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if out_n.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_coalesce_and_cut: out_n must not be null".to_owned(),
-            });
-        }
-        if n == 0 {
-            // SAFETY: `out_n` is non-null and writable.
-            unsafe { *out_n = 0 };
-            return Ok(());
-        }
-        if in_ext.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_coalesce_and_cut: in_ext must not be null".to_owned(),
-            });
-        }
-        // SAFETY: caller guarantees `in_ext` has `n` readable entries.
-        let src = unsafe { slice::from_raw_parts(in_ext, n) };
-        let mut ranges = Vec::with_capacity(n);
-        for e in src {
-            if e.nblocks > 0 {
-                ranges.push(ExtentRange::new(BlockNo::new(e.start), e.nblocks)?);
-            }
-        }
-        let runs = coalesce_extents(ranges)?;
-        let mut pieces: Vec<SiftFsmExtent> = Vec::new();
-        for run in runs {
-            for (cls, blk) in cut_into_classes(run) {
-                pieces.push(SiftFsmExtent {
-                    start: blk.start.as_u32(),
-                    nblocks: 1u32 << cls,
-                    fence: INVALID_FULL_XID,
-                });
-            }
-        }
-        // SAFETY: `out_n` is non-null and writable.
-        unsafe { *out_n = pieces.len() };
-        if pieces.len() > out_cap {
-            return Err(SiftError::Range {
-                msg: format!(
-                    "coalesced piece count {} exceeds output capacity {}",
-                    pieces.len(),
-                    out_cap
-                ),
-            });
-        }
-        if !pieces.is_empty() {
-            if out_ext.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            if out_n.is_null() {
                 return Err(SiftError::InvalidParam {
-                    msg: "sift_rs_fsm_coalesce_and_cut: out_ext must not be null".to_owned(),
+                    msg: "sift_rs_fsm_coalesce_and_cut: out_n must not be null".to_owned(),
                 });
             }
-            // SAFETY: `out_ext` has capacity `out_cap >= pieces.len()`.
-            unsafe {
+            if n == 0 {
+                *out_n = 0;
+                return Ok(());
+            }
+            if in_ext.is_null() {
+                return Err(SiftError::InvalidParam {
+                    msg: "sift_rs_fsm_coalesce_and_cut: in_ext must not be null".to_owned(),
+                });
+            }
+            let src = slice::from_raw_parts(in_ext, n);
+            let mut ranges = Vec::with_capacity(n);
+            for e in src {
+                if e.nblocks > 0 {
+                    ranges.push(ExtentRange::new(BlockNo::new(e.start), e.nblocks)?);
+                }
+            }
+            let runs = coalesce_extents(ranges)?;
+            let mut pieces: Vec<SiftFsmExtent> = Vec::new();
+            for run in runs {
+                for (cls, blk) in cut_into_classes(run) {
+                    pieces.push(SiftFsmExtent {
+                        start: blk.start.as_u32(),
+                        nblocks: 1u32 << cls,
+                        fence: INVALID_FULL_XID,
+                    });
+                }
+            }
+            *out_n = pieces.len();
+            if pieces.len() > out_cap {
+                return Err(SiftError::Range {
+                    msg: format!(
+                        "coalesced piece count {} exceeds output capacity {}",
+                        pieces.len(),
+                        out_cap
+                    ),
+                });
+            }
+            if !pieces.is_empty() {
+                if out_ext.is_null() {
+                    return Err(SiftError::InvalidParam {
+                        msg: "sift_rs_fsm_coalesce_and_cut: out_ext must not be null".to_owned(),
+                    });
+                }
+
                 sift_pg_base::guard::write_slice(out_ext, pieces.as_ref());
             }
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }

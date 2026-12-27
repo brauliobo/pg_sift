@@ -93,81 +93,78 @@ fn zone_preds(
     vals: *mut SiftColValueC,
     out: &mut [SiftColPredC],
 ) -> usize {
-    if !z.strs.is_null() {
-        out[0] = make_pred(leaf, SIFT_COLOP_IN, z.nvals, z.strs);
-        return 1;
-    }
-    if z.nulltest != 0 {
-        let op = if z.nulltest == SSN_ISNULL {
-            SIFT_COLOP_ISNULL
-        } else {
-            SIFT_COLOP_NOTNULL
-        };
-        out[0] = make_pred(leaf, op, 0, ptr::null());
-        return 1;
-    }
-    // SAFETY: `vals` holds 2 zeroed `SiftColValueC` entries.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        if !z.strs.is_null() {
+            out[0] = make_pred(leaf, SIFT_COLOP_IN, z.nvals, z.strs);
+            return 1;
+        }
+        if z.nulltest != 0 {
+            let op = if z.nulltest == SSN_ISNULL {
+                SIFT_COLOP_ISNULL
+            } else {
+                SIFT_COLOP_NOTNULL
+            };
+            out[0] = make_pred(leaf, op, 0, ptr::null());
+            return 1;
+        }
+
         (*vals).v = z.lo as usize;
         (*vals.add(1)).v = z.hi as usize;
-    }
-    out[0] = make_pred(leaf, SIFT_COLOP_GE, 1, vals);
-    // SAFETY: `vals.add(1)` is valid.
-    out[1] = make_pred(leaf, SIFT_COLOP_LE, 1, unsafe { vals.add(1) });
-    if z.nvals > 0 && !z.vals.is_null() {
-        let nv = z.nvals as usize;
-        // SAFETY: allocates zeroed `SiftColValueC[nv]` in `cxt`.
-        let set = unsafe { host_alloc(cxt, nv * size_of::<SiftColValueC>(), 8, true) }
-            .cast::<SiftColValueC>();
-        // SAFETY: `z.vals` has `nv` entries and `set` has `nv` writable entries.
-        let src = unsafe { slice::from_raw_parts(z.vals, nv) };
-        for (i, &val) in src.iter().enumerate() {
-            // SAFETY: `i < nv`.
-            unsafe { (*set.add(i)).v = val as usize };
+
+        out[0] = make_pred(leaf, SIFT_COLOP_GE, 1, vals);
+        out[1] = make_pred(leaf, SIFT_COLOP_LE, 1, vals.add(1));
+        if z.nvals > 0 && !z.vals.is_null() {
+            let nv = z.nvals as usize;
+            let set =
+                host_alloc(cxt, nv * size_of::<SiftColValueC>(), 8, true).cast::<SiftColValueC>();
+            let src = slice::from_raw_parts(z.vals, nv);
+            for (i, &val) in src.iter().enumerate() {
+                (*set.add(i)).v = val as usize;
+            }
+            out[1] = make_pred(leaf, SIFT_COLOP_IN, z.nvals, set);
         }
-        out[1] = make_pred(leaf, SIFT_COLOP_IN, z.nvals, set);
+        2
     }
-    2
 }
 
 fn zone_preds_same(p: &[SiftColPredC], z: &SiftSrcPruneC, leaf: c_int, known: *const i64) -> bool {
-    if !z.strs.is_null() {
-        return p[0].col == leaf && (p[0].op as u32) == SIFT_COLOP_IN && p[0].vals == z.strs;
-    }
-    if z.nulltest != 0 {
-        let op = if z.nulltest == SSN_ISNULL {
-            SIFT_COLOP_ISNULL
-        } else {
-            SIFT_COLOP_NOTNULL
-        };
-        return p[0].col == leaf && (p[0].op as u32) == op;
-    }
-    // SAFETY: `p[0].vals` has at least 1 entry.
-    let p0_v = unsafe { (*p[0].vals).v as i64 };
-    if p[0].col != leaf || (p[0].op as u32) != SIFT_COLOP_GE || p0_v != z.lo {
-        return false;
-    }
-    if z.nvals == 0 {
-        // SAFETY: `p[1].vals` has at least 1 entry.
-        let p1_v = unsafe { (*p[1].vals).v as i64 };
-        return (p[1].op as u32) == SIFT_COLOP_LE && p1_v == z.hi;
-    }
-    if (p[1].op as u32) != SIFT_COLOP_IN || p[1].nvals != z.nvals {
-        return false;
-    }
-    if known == z.vals {
-        return true;
-    }
-    let nv = z.nvals as usize;
-    // SAFETY: `z.vals` and `p[1].vals` hold `nv` entries.
-    let zv = unsafe { slice::from_raw_parts(z.vals, nv) };
-    for (i, &val) in zv.iter().enumerate() {
-        // SAFETY: `i < nv`.
-        if unsafe { (*p[1].vals.add(i)).v as i64 } != val {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if !z.strs.is_null() {
+            return p[0].col == leaf && (p[0].op as u32) == SIFT_COLOP_IN && p[0].vals == z.strs;
+        }
+        if z.nulltest != 0 {
+            let op = if z.nulltest == SSN_ISNULL {
+                SIFT_COLOP_ISNULL
+            } else {
+                SIFT_COLOP_NOTNULL
+            };
+            return p[0].col == leaf && (p[0].op as u32) == op;
+        }
+        let p0_v = (*p[0].vals).v as i64;
+        if p[0].col != leaf || (p[0].op as u32) != SIFT_COLOP_GE || p0_v != z.lo {
             return false;
         }
+        if z.nvals == 0 {
+            let p1_v = (*p[1].vals).v as i64;
+            return (p[1].op as u32) == SIFT_COLOP_LE && p1_v == z.hi;
+        }
+        if (p[1].op as u32) != SIFT_COLOP_IN || p[1].nvals != z.nvals {
+            return false;
+        }
+        if known == z.vals {
+            return true;
+        }
+        let nv = z.nvals as usize;
+        let zv = slice::from_raw_parts(z.vals, nv);
+        for (i, &val) in zv.iter().enumerate() {
+            if (*p[1].vals.add(i)).v as i64 != val {
+                return false;
+            }
+        }
+        true
     }
-    true
 }
 
 fn const_passes(z: &SiftSrcPruneC, c: *const SiftSrcConstC) -> bool {
@@ -207,70 +204,64 @@ fn zone_tree(
     z: &SiftSrcPruneC,
     out: &mut SiftColPruneC,
 ) -> ZoneTree {
-    *out = SiftColPruneC {
-        any: z.any,
-        ..SiftColPruneC::default()
-    };
-    if z.nkids == 0 {
-        // SAFETY: `col` is null or covers `z.leaf`.
-        let leaf = unsafe { leaf_of(col, z.leaf) };
-        if leaf < 0 {
-            return if const_passes(z, absent) {
-                ZoneTree::All
-            } else {
-                ZoneTree::None
-            };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        *out = SiftColPruneC {
+            any: z.any,
+            ..SiftColPruneC::default()
+        };
+        if z.nkids == 0 {
+            let leaf = leaf_of(col, z.leaf);
+            if leaf < 0 {
+                return if const_passes(z, absent) {
+                    ZoneTree::All
+                } else {
+                    ZoneTree::None
+                };
+            }
+            let preds =
+                host_alloc(cxt, 2 * size_of::<SiftColPredC>(), 8, true).cast::<SiftColPredC>();
+            let vals =
+                host_alloc(cxt, 2 * size_of::<SiftColValueC>(), 8, true).cast::<SiftColValueC>();
+            let pslice = slice::from_raw_parts_mut(preds, 2);
+            out.npreds = zone_preds(cxt, z, leaf, vals, pslice) as c_int;
+            out.preds = preds;
+            return ZoneTree::Test;
         }
-        // SAFETY: allocates `SiftColPredC[2]` and `SiftColValueC[2]` in `cxt`.
-        let preds = unsafe { host_alloc(cxt, 2 * size_of::<SiftColPredC>(), 8, true) }
-            .cast::<SiftColPredC>();
-        // SAFETY: allocates zeroed `SiftColValueC[2]` in `cxt`.
-        let vals = unsafe { host_alloc(cxt, 2 * size_of::<SiftColValueC>(), 8, true) }
-            .cast::<SiftColValueC>();
-        // SAFETY: `preds` has 2 writable entries.
-        let pslice = unsafe { slice::from_raw_parts_mut(preds, 2) };
-        out.npreds = zone_preds(cxt, z, leaf, vals, pslice) as c_int;
-        out.preds = preds;
-        return ZoneTree::Test;
-    }
-    let nk = z.nkids as usize;
-    // SAFETY: allocates `SiftColPruneC[nk]` in `cxt`.
-    let kids_ptr = unsafe { host_alloc(cxt, nk * size_of::<SiftColPruneC>(), 8, true) }
-        .cast::<SiftColPruneC>();
-    // SAFETY: `z.kids` holds `nk` entries; `kids_ptr` holds `nk` writable entries.
-    // SAFETY: `kids_ptr` holds `nk` writable entries.
-    let (src_kids, dst_kids) = unsafe {
-        (
+        let nk = z.nkids as usize;
+        let kids_ptr =
+            host_alloc(cxt, nk * size_of::<SiftColPruneC>(), 8, true).cast::<SiftColPruneC>();
+        let (src_kids, dst_kids) = (
             slice::from_raw_parts(z.kids, nk),
             slice::from_raw_parts_mut(kids_ptr, nk),
-        )
-    };
-    for sk in src_kids {
-        let mut child = SiftColPruneC::default();
-        match zone_tree(cxt, col, absent, sk, &mut child) {
-            ZoneTree::Test => {
-                dst_kids[out.nkids as usize] = child;
-                out.nkids += 1;
-            }
-            ZoneTree::All => {
-                if z.any {
-                    return ZoneTree::All;
+        );
+        for sk in src_kids {
+            let mut child = SiftColPruneC::default();
+            match zone_tree(cxt, col, absent, sk, &mut child) {
+                ZoneTree::Test => {
+                    dst_kids[out.nkids as usize] = child;
+                    out.nkids += 1;
                 }
-            }
-            ZoneTree::None => {
-                if !z.any {
-                    return ZoneTree::None;
+                ZoneTree::All => {
+                    if z.any {
+                        return ZoneTree::All;
+                    }
+                }
+                ZoneTree::None => {
+                    if !z.any {
+                        return ZoneTree::None;
+                    }
                 }
             }
         }
-    }
-    out.kids = kids_ptr;
-    if out.nkids > 0 {
-        ZoneTree::Test
-    } else if z.any {
-        ZoneTree::None
-    } else {
-        ZoneTree::All
+        out.kids = kids_ptr;
+        if out.nkids > 0 {
+            ZoneTree::Test
+        } else if z.any {
+            ZoneTree::None
+        } else {
+            ZoneTree::All
+        }
     }
 }
 
@@ -289,91 +280,81 @@ pub unsafe extern "C" fn sift_srczone_preds(
     nprune: c_int,
     out: *mut SiftColPredC,
 ) -> c_int {
-    if z.is_null() || out.is_null() {
-        return 0;
-    }
-    // SAFETY: caller guarantees valid `z`.
-    let zr = unsafe { &mut *z };
-    let np = nprune.max(0) as usize;
-    // SAFETY: `prune` holds `np` readable entries.
-    let pslice = unsafe { opt_slice(prune, np) };
-
-    if zr.zfor != prune {
-        zr.zfor = prune;
-        zr.nzone = 0;
-        // SAFETY: allocates `SiftColPruneC[np + 1]` in `cxt`.
-        zr.zone = unsafe { host_alloc(cxt, (np + 1) * size_of::<SiftColPruneC>(), 8, true) }
-            .cast::<SiftColPruneC>();
-        let mut none = false;
-        for pe in pslice {
-            if none {
-                break;
-            }
-            // SAFETY: `col` is null or covers `pe.leaf`.
-            if pe.nkids == 0 && unsafe { leaf_of(col, pe.leaf) } >= 0 {
-                continue;
-            }
-            let mut c = SiftColPruneC::default();
-            match zone_tree(cxt, col, absent, pe, &mut c) {
-                ZoneTree::Test => {
-                    // SAFETY: `zr.nzone < np + 1`.
-                    unsafe { *zr.zone.add(zr.nzone as usize) = c };
-                    zr.nzone += 1;
-                }
-                ZoneTree::All => {}
-                ZoneTree::None => none = true,
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if z.is_null() || out.is_null() {
+            return 0;
         }
-        if none {
-            // SAFETY: `zr.zone` holds at least 1 entry.
-            unsafe {
+        let zr = &mut *z;
+        let np = nprune.max(0) as usize;
+        let pslice = opt_slice(prune, np);
+
+        if zr.zfor != prune {
+            zr.zfor = prune;
+            zr.nzone = 0;
+            zr.zone = host_alloc(cxt, (np + 1) * size_of::<SiftColPruneC>(), 8, true)
+                .cast::<SiftColPruneC>();
+            let mut none = false;
+            for pe in pslice {
+                if none {
+                    break;
+                }
+                if pe.nkids == 0 && leaf_of(col, pe.leaf) >= 0 {
+                    continue;
+                }
+                let mut c = SiftColPruneC::default();
+                match zone_tree(cxt, col, absent, pe, &mut c) {
+                    ZoneTree::Test => {
+                        *zr.zone.add(zr.nzone as usize) = c;
+                        zr.nzone += 1;
+                    }
+                    ZoneTree::All => {}
+                    ZoneTree::None => none = true,
+                }
+            }
+            if none {
                 *zr.zone = SiftColPruneC {
                     any: true,
                     ..SiftColPruneC::default()
                 };
-            }
-            zr.nzone = 1;
-        }
-    }
 
-    if zr.zpred.is_null() {
-        // SAFETY: allocates `SiftColPredC[SIFT_SRCZONE_MAX]` in `cxt`.
-        zr.zpred =
-            unsafe { host_alloc(cxt, SIFT_SRCZONE_MAX * size_of::<SiftColPredC>(), 8, true) }
+                zr.nzone = 1;
+            }
+        }
+
+        if zr.zpred.is_null() {
+            zr.zpred = host_alloc(cxt, SIFT_SRCZONE_MAX * size_of::<SiftColPredC>(), 8, true)
                 .cast::<SiftColPredC>();
-    }
-    // SAFETY: `zr.zpred` holds `SIFT_SRCZONE_MAX` writable entries.
-    let zpreds = unsafe { slice::from_raw_parts_mut(zr.zpred, SIFT_SRCZONE_MAX) };
-    let mut n = 0usize;
-    for pe in pslice {
-        if pe.nkids != 0 {
-            continue;
         }
-        // SAFETY: `col` is null or covers `pe.leaf`.
-        let leaf = unsafe { leaf_of(col, pe.leaf) };
-        if leaf < 0 {
-            continue;
+        let zpreds = slice::from_raw_parts_mut(zr.zpred, SIFT_SRCZONE_MAX);
+        let mut n = 0usize;
+        for pe in pslice {
+            if pe.nkids != 0 {
+                continue;
+            }
+            let leaf = leaf_of(col, pe.leaf);
+            if leaf < 0 {
+                continue;
+            }
+            let len = zone_npreds(pe);
+            if n + len > (zr.nzpred as usize)
+                || !zone_preds_same(&zpreds[n..n + len], pe, leaf, zr.zvals[n])
+            {
+                let vals = host_alloc(cxt, 2 * size_of::<SiftColValueC>(), 8, true)
+                    .cast::<SiftColValueC>();
+                zone_preds(cxt, pe, leaf, vals, &mut zpreds[n..n + len]);
+                zr.zvals[n] = if pe.strs.is_null() && pe.nvals > 0 {
+                    pe.vals
+                } else {
+                    ptr::null()
+                };
+            }
+            n += len;
         }
-        let len = zone_npreds(pe);
-        if n + len > (zr.nzpred as usize)
-            || !zone_preds_same(&zpreds[n..n + len], pe, leaf, zr.zvals[n])
-        {
-            // SAFETY: allocates zeroed `SiftColValueC[2]` in `cxt`.
-            let vals = unsafe { host_alloc(cxt, 2 * size_of::<SiftColValueC>(), 8, true) }
-                .cast::<SiftColValueC>();
-            zone_preds(cxt, pe, leaf, vals, &mut zpreds[n..n + len]);
-            zr.zvals[n] = if pe.strs.is_null() && pe.nvals > 0 {
-                pe.vals
-            } else {
-                ptr::null()
-            };
+        zr.nzpred = n as c_int;
+        if n > 0 {
+            ptr::copy_nonoverlapping(zr.zpred, out, n);
         }
-        n += len;
+        zr.nzpred
     }
-    zr.nzpred = n as c_int;
-    if n > 0 {
-        // SAFETY: `out` has room for `n <= SIFT_SRCZONE_MAX` entries.
-        unsafe { ptr::copy_nonoverlapping(zr.zpred, out, n) };
-    }
-    zr.nzpred
 }

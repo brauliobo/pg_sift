@@ -284,7 +284,7 @@ unsafe fn phys_cfg(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) -> CScopeCfg
     for d in 0..usize::from(c.shape.ndims).min(8) {
         c.dim_leaf[d] = unsafe { sift_f2s_slot_phys(p_ptr, s_ptr, c.dim_leaf[d]) };
     }
-    for m in 0..unsafe { base_measures_of(&c) }.max(0) as usize {
+    for m in 0..base_measures_of(&c).max(0) as usize {
         c.meas_leaf[m] = unsafe { sift_f2s_slot_phys(p_ptr, s_ptr, c.meas_leaf[m]) };
     }
     c
@@ -335,7 +335,7 @@ pub(crate) unsafe fn sift_f2s_project_want(
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn with_probe_quiet<R>(p: &CScopeParts, f: impl FnOnce() -> R) -> R {
+pub(crate) fn with_probe_quiet<R>(p: &CScopeParts, f: impl FnOnce() -> R) -> R {
     let pr = if !p.pm.is_null() {
         unsafe {
             (*p.pm.cast::<SiftScopePairMapC>())
@@ -396,47 +396,49 @@ pub(crate) unsafe fn decode_sel(
     dflags: u32,
     r_ptr: *mut CScopeRowsFull,
 ) {
-    Phase::DecodeSel.visit();
-    let (p, s) = unsafe { (&*p_ptr, &*s_ptr.cast::<CScopeSlotFull>()) };
-    let ph = unsafe { phys_cfg(p_ptr, s_ptr) };
-    let part = unsafe { slot_part_open(p_ptr, s_ptr) };
-    let ncols = unsafe { (*part).hdr.ncols } as usize;
-    let mut want = vec![false; ncols.max(1)];
-    let want_extra = unsafe { (*r_ptr).want_extra };
-    let mask = if unsafe { (*r_ptr).has_need } {
-        unsafe { (*r_ptr).need }
-    } else {
-        p.need
-    };
-    let em_needed = unsafe { sift_f2s_em_needed(p_ptr) };
-    let din = F2bDecodeSelInC {
-        need,
-        dflags,
-        excl_leaf: p.excl_leaf,
-        g,
-        phys_first: s.phys_first,
-        base: s.base,
-        mem_gidx: unsafe { *parts_field::<u32>(p_ptr, OFF_PARTS_MEM_GIDX) },
-        dset_filter_meas: ph.dset_filter_meas as i16,
-        ndsets: ph.shape.ndsets,
-        has_at: !at.is_null(),
-        r_want_filter: unsafe { (*r_ptr).want_filter },
-        em_needed,
-        has_mem_gidx: unsafe { *parts_field::<bool>(p_ptr, OFF_PARTS_HAS_MEM_GIDX) },
-        has_pm: !p.pm.is_null(),
-        has_mem_codec: !ph.mem.is_null(),
-        pad: [0; 3],
-        meas_mask: mask.meas_mask,
-        map_mask: mask.map_mask,
-    };
-    let mut dp = F2bDecodeSelPlanC::default();
-    sift_rs_f2b_plan_decode_sel(&din, &mut dp);
-    let excl_phys = if dp.want_filter {
-        unsafe { sift_f2s_slot_phys(p_ptr, s_ptr, p.excl_leaf) }
-    } else {
-        -1
-    };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        Phase::DecodeSel.visit();
+        let (p, s) = (&*p_ptr, &*s_ptr.cast::<CScopeSlotFull>());
+        let ph = phys_cfg(p_ptr, s_ptr);
+        let part = slot_part_open(p_ptr, s_ptr);
+        let ncols = (*part).hdr.ncols as usize;
+        let mut want = vec![false; ncols.max(1)];
+        let want_extra = (*r_ptr).want_extra;
+        let mask = if (*r_ptr).has_need {
+            (*r_ptr).need
+        } else {
+            p.need
+        };
+        let em_needed = sift_f2s_em_needed(p_ptr);
+        let din = F2bDecodeSelInC {
+            need,
+            dflags,
+            excl_leaf: p.excl_leaf,
+            g,
+            phys_first: s.phys_first,
+            base: s.base,
+            mem_gidx: *parts_field::<u32>(p_ptr, OFF_PARTS_MEM_GIDX),
+            dset_filter_meas: ph.dset_filter_meas as i16,
+            ndsets: ph.shape.ndsets,
+            has_at: !at.is_null(),
+            r_want_filter: (*r_ptr).want_filter,
+            em_needed,
+            has_mem_gidx: *parts_field::<bool>(p_ptr, OFF_PARTS_HAS_MEM_GIDX),
+            has_pm: !p.pm.is_null(),
+            has_mem_codec: !ph.mem.is_null(),
+            pad: [0; 3],
+            meas_mask: mask.meas_mask,
+            map_mask: mask.map_mask,
+        };
+        let mut dp = F2bDecodeSelPlanC::default();
+        sift_rs_f2b_plan_decode_sel(&din, &mut dp);
+        let excl_phys = if dp.want_filter {
+            sift_f2s_slot_phys(p_ptr, s_ptr, p.excl_leaf)
+        } else {
+            -1
+        };
+
         Phase::ProjectDecodeSel.visit();
         sift_f2s_project_want(
             p_ptr,
@@ -448,9 +450,9 @@ pub(crate) unsafe fn decode_sel(
             excl_phys,
             want.as_mut_ptr(),
         );
-    }
-    let mut gv: CGranViewWrap = unsafe { core::mem::zeroed() };
-    unsafe {
+
+        let mut gv: CGranViewWrap = core::mem::zeroed();
+
         sift_f2s_view_open(
             &mut gv,
             p_ptr,
@@ -462,30 +464,30 @@ pub(crate) unsafe fn decode_sel(
             if dp.reuse { -1 } else { ph.member_leaf },
             excl_phys,
         );
-    }
-    let sel = RowSel {
-        at,
-        n: if !at.is_null() {
-            nat
-        } else {
-            u32::from(gv.gd.nrows)
-        },
-    };
-    unsafe { ptr::write_bytes(r_ptr, 0, 1) };
-    let r = unsafe { &mut *r_ptr };
-    r.n = sel.n;
-    r.want_extra = want_extra;
-    r.want_filter = dp.want_filter;
-    r.dset_filter_meas_p1 = dp.dset_p1;
-    if dp.reuse {
-        r.member = unsafe { *parts_field::<*const i64>(p_ptr, OFF_PARTS_MEM_VALS) };
-        r.member_null = unsafe { *parts_field::<*const u8>(p_ptr, OFF_PARTS_MEM_NULLS) };
-    }
-    if excl_phys >= 0 {
-        let mut enl = ptr::null();
-        let _ = unsafe { col_ints(&gv.v, excl_phys, sel, &mut enl) };
-        let mut ex: *mut u8 = ptr::null_mut();
-        unsafe {
+
+        let sel = RowSel {
+            at,
+            n: if !at.is_null() {
+                nat
+            } else {
+                u32::from(gv.gd.nrows)
+            },
+        };
+        ptr::write_bytes(r_ptr, 0, 1);
+        let r = &mut *r_ptr;
+        r.n = sel.n;
+        r.want_extra = want_extra;
+        r.want_filter = dp.want_filter;
+        r.dset_filter_meas_p1 = dp.dset_p1;
+        if dp.reuse {
+            r.member = *parts_field::<*const i64>(p_ptr, OFF_PARTS_MEM_VALS);
+            r.member_null = *parts_field::<*const u8>(p_ptr, OFF_PARTS_MEM_NULLS);
+        }
+        if excl_phys >= 0 {
+            let mut enl = ptr::null();
+            let _ = col_ints(&gv.v, excl_phys, sel, &mut enl);
+            let mut ex: *mut u8 = ptr::null_mut();
+
             pg_rs_call(p.rel, |eb| {
                 ex = crate::f2::scope::store::common::host_alloc_cur(
                     sel.n.max(1) as usize,
@@ -500,123 +502,108 @@ pub(crate) unsafe fn decode_sel(
                 }
             });
             sift_rs_f2b_invert_nulls(enl, sel.n, ex);
-        }
-        r.excluded = ex;
-    } else if dp.want_filter {
-        let mut mn = false;
-        unsafe {
+
+            r.excluded = ex;
+        } else if dp.want_filter {
+            let mut mn = false;
+
             sift_pg_w5a_col_map_info(
                 s.map,
                 p.excl_leaf,
                 ptr::null_mut(),
                 ptr::null_mut(),
                 &mut mn,
-            )
-        };
-        if !mn {
-            // SAFETY: marks all selected rows excluded.
-            unsafe { mark_all_excluded(p.rel, sel.n.max(1) as usize, r) };
+            );
+            if !mn {
+                mark_all_excluded(p.rel, sel.n.max(1) as usize, r);
+            }
         }
-    }
-    unsafe { sift_f2s_exclude_absorbed(p_ptr, s_ptr.cast(), g, sel.at, sel.n, r_ptr.cast()) };
-    if !p.predicate.is_null()
-        && !unsafe {
-            sift_f2s_predicate_filter(
+        sift_f2s_exclude_absorbed(p_ptr, s_ptr.cast(), g, sel.at, sel.n, r_ptr.cast());
+        if !p.predicate.is_null()
+            && !sift_f2s_predicate_filter(
                 p_ptr,
                 s_ptr.cast(),
                 (&raw const gv.v).cast(),
                 at,
                 r_ptr.cast(),
             )
+        {
+            if dp.batch {
+                r.n = 0;
+                return;
+            }
+            mark_all_excluded(p.rel, sel.n as usize, r);
         }
-    {
-        if dp.batch {
-            r.n = 0;
-            return;
-        }
-        // SAFETY: marks all selected rows excluded after predicate miss.
-        unsafe { mark_all_excluded(p.rel, sel.n as usize, r) };
-    }
-    if dp.member_first {
-        if r.member.is_null() {
-            unsafe { sift_f2s_view_project_member(&mut gv, ph.member_leaf) };
-            r.member =
-                unsafe { decode_member_col(s.part_id, g, &ph, &gv.v, sel, &mut r.member_null) };
-        }
-        if !unsafe { sift_f2s_members_any_owned(p_ptr, r.member, r.member_null, sel.n, r_ptr) } {
-            unsafe {
+        if dp.member_first {
+            if r.member.is_null() {
+                sift_f2s_view_project_member(&mut gv, ph.member_leaf);
+                r.member = decode_member_col(s.part_id, g, &ph, &gv.v, sel, &mut r.member_null);
+            }
+            if !sift_f2s_members_any_owned(p_ptr, r.member, r.member_null, sel.n, r_ptr) {
                 sift_pg_w5a_proj_em_inc(1);
                 sift_pg_w5a_note_decoded(s.part_id, r.n);
+
+                return;
             }
-            return;
         }
-    }
-    unsafe { sift_f2s_view_project_all(&mut gv) };
-    if (need & SIFT_F2S_NEED_MEMBER) != 0 && r.member.is_null() {
-        r.member = unsafe { decode_member_col(s.part_id, g, &ph, &gv.v, sel, &mut r.member_null) };
-    }
-    #[cfg(feature = "testing")]
-    if dp.batch
-        && at.is_null()
-        && !dp.member_first
-        && (need & SIFT_F2S_NEED_MEMBER) != 0
-        && (need & !SIFT_F2S_NEED_MEMBER) != 0
-        && !p.pm.is_null()
-        && !em_needed
-        && !unsafe {
-            with_probe_quiet(p, || {
+        sift_f2s_view_project_all(&mut gv);
+        if (need & SIFT_F2S_NEED_MEMBER) != 0 && r.member.is_null() {
+            r.member = decode_member_col(s.part_id, g, &ph, &gv.v, sel, &mut r.member_null);
+        }
+        #[cfg(feature = "testing")]
+        if dp.batch
+            && at.is_null()
+            && !dp.member_first
+            && (need & SIFT_F2S_NEED_MEMBER) != 0
+            && (need & !SIFT_F2S_NEED_MEMBER) != 0
+            && !p.pm.is_null()
+            && !em_needed
+            && !with_probe_quiet(p, || {
                 sift_f2s_members_any_owned(p_ptr, r.member, r.member_null, sel.n, ptr::null_mut())
             })
+        {
+            sift_pg_w5a_proj_em_inc(2);
         }
-    {
-        unsafe { sift_pg_w5a_proj_em_inc(2) };
-    }
-    if ph.time_leaf >= 0 && (need & SIFT_F2S_NEED_TIME) != 0 {
-        r.time = unsafe { scaled_ints(&gv.v, ph.time_leaf, sel, ph.time_unit, &mut r.time_null) };
-    }
-    for q in 1..(ph.nrings.max(0) as usize).min(4) {
-        if ((want_extra >> (q - 1)) & 1) != 0 {
-            r.extra[q - 1] = unsafe {
-                scaled_ints(
+        if ph.time_leaf >= 0 && (need & SIFT_F2S_NEED_TIME) != 0 {
+            r.time = scaled_ints(&gv.v, ph.time_leaf, sel, ph.time_unit, &mut r.time_null);
+        }
+        for q in 1..(ph.nrings.max(0) as usize).min(4) {
+            if ((want_extra >> (q - 1)) & 1) != 0 {
+                r.extra[q - 1] = scaled_ints(
                     &gv.v,
                     ph.ring_leaf[q - 1],
                     sel,
                     ph.ring_unit[q - 1],
                     &mut r.extra_null[q - 1],
-                )
-            };
-        }
-    }
-    if (need & SIFT_F2S_NEED_DIMS) != 0 {
-        unsafe {
-            sift_f2s_dims_decode(p_ptr, s_ptr, &gv.v, at, sel.n, mask.dim_mask, r_ptr.cast())
-        };
-    }
-    let bm = unsafe { base_measures_of(&ph) }.max(0) as usize;
-    let meas_mm = CSiftMeasMask {
-        w: mask.meas_mask.w,
-    };
-    let float_mm = CSiftMeasMask {
-        w: ph.shape.float_meas.w,
-    };
-    if (need & SIFT_F2S_NEED_MEAS) != 0 {
-        let chunks_hdr = unsafe { gv.v.hdr.add(1).cast::<CChunkRef>() };
-        for m in 0..bm {
-            let phys = ph.meas_leaf[m];
-            if !meas_mm.test(m as u32) || phys < 0 {
-                continue;
+                );
             }
-            r.meas[m] = if float_mm.test(m as u32) {
-                unsafe { col_f8(&gv.v, phys, sel, &mut r.meas_null[m]) }
-            } else {
-                unsafe { col_ints(&gv.v, phys, sel, &mut r.meas_null[m]) }.cast()
-            };
-            if (unsafe { (*chunks_hdr.add((phys + 1) as usize)).flags } & SIFT_CHUNK_HAS_OVERFLOW)
-                != 0
-            {
-                let mut tag = vec![0u8; gv.gd.nrows.max(1) as usize];
-                let mut un: *mut u8 = ptr::null_mut();
-                unsafe {
+        }
+        if (need & SIFT_F2S_NEED_DIMS) != 0 {
+            sift_f2s_dims_decode(p_ptr, s_ptr, &gv.v, at, sel.n, mask.dim_mask, r_ptr.cast());
+        }
+        let bm = base_measures_of(&ph).max(0) as usize;
+        let meas_mm = CSiftMeasMask {
+            w: mask.meas_mask.w,
+        };
+        let float_mm = CSiftMeasMask {
+            w: ph.shape.float_meas.w,
+        };
+        if (need & SIFT_F2S_NEED_MEAS) != 0 {
+            let chunks_hdr = gv.v.hdr.add(1).cast::<CChunkRef>();
+            for m in 0..bm {
+                let phys = ph.meas_leaf[m];
+                if !meas_mm.test(m as u32) || phys < 0 {
+                    continue;
+                }
+                r.meas[m] = if float_mm.test(m as u32) {
+                    col_f8(&gv.v, phys, sel, &mut r.meas_null[m])
+                } else {
+                    col_ints(&gv.v, phys, sel, &mut r.meas_null[m]).cast()
+                };
+                if ((*chunks_hdr.add((phys + 1) as usize)).flags & SIFT_CHUNK_HAS_OVERFLOW) != 0 {
+                    let mut tag = vec![0u8; gv.gd.nrows.max(1) as usize];
+                    let mut un: *mut u8 = ptr::null_mut();
+
                     pg_rs_call(p.rel, |eb| {
                         un = crate::f2::scope::store::common::host_alloc_cur(
                             sel.n.max(1) as usize,
@@ -637,11 +624,11 @@ pub(crate) unsafe fn decode_sel(
                         sel.n,
                         un,
                     );
+
+                    r.meas_null[m] = un;
                 }
-                r.meas_null[m] = un;
             }
-        }
-        unsafe {
+
             sift_f2s_patch_counted(
                 p_ptr.cast(),
                 s_ptr.cast(),
@@ -650,11 +637,9 @@ pub(crate) unsafe fn decode_sel(
                 sel.n,
                 meas_mm,
                 r_ptr.cast(),
-            )
-        };
-        let map_mm = CSiftMeasMask { w: mask.map_mask.w };
-        if map_mm.any() {
-            unsafe {
+            );
+            let map_mm = CSiftMeasMask { w: mask.map_mask.w };
+            if map_mm.any() {
                 sift_f2s_maps_decode(
                     p_ptr,
                     s_ptr.cast(),
@@ -666,8 +651,8 @@ pub(crate) unsafe fn decode_sel(
                 sift_f2s_lists_decode(p_ptr, s_ptr, &gv.v, at, map_mm, r_ptr.cast());
             }
         }
+        sift_pg_w5a_note_decoded(s.part_id, r.n);
     }
-    sift_pg_w5a_note_decoded(s.part_id, r.n);
 }
 
 /// Replaces `sift_f2s_decode_cols` (`src/col/f2/scope/ent.c`).
@@ -777,7 +762,7 @@ pub(crate) unsafe fn sift_f2s_parts_exact(p_ptr: *mut CScopeParts) -> bool {
             return false;
         }
     }
-    for m in 0..unsafe { base_measures_of(sc) }.max(0) as usize {
+    for m in 0..base_measures_of(sc).max(0) as usize {
         if !unsafe { sift_f2s_leaf_direct(p_ptr, sc.meas_leaf[m]) } {
             return false;
         }

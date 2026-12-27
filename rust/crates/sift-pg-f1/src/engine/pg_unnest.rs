@@ -237,7 +237,7 @@ pub(super) fn un_reads_batch(c: &CSiftAggCol) -> bool {
     c.src == SAGG_SRC_ATTR && c.derive == 0 && !sift_agg_col_is_flag(c)
 }
 
-pub(super) unsafe fn un_heap_column(u: &UnRun, att: c_int) -> Result<i16, SiftError> {
+pub(super) fn un_heap_column(u: &UnRun, att: c_int) -> Result<i16, SiftError> {
     if unsafe { (*u.spec).is_table } {
         Ok(att as i16)
     } else {
@@ -263,15 +263,17 @@ pub(super) fn un_heap_att(u: &mut UnRun, att: i16) {
 }
 
 pub(super) unsafe fn un_heap_expr(u: &mut UnRun, e: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut res_es = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: u.estate);
-    unsafe { res_es.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let res_es = unsafe {
+        pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: u.estate).try_run()?
+    };
     let old = unsafe { mcxt_switch(res_es.p1.cast()) };
     let mut rpe = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 3, p0: e, p1: u.estate);
     let st = unsafe { rpe.try_call() };
     unsafe { mcxt_switch(old) };
     st?;
-    let mut rpv = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 0, p0: e);
-    unsafe { rpv.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rpv = unsafe { pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 0, p0: e).try_run()? };
     let n = unsafe { list_len(rpv.p1.cast()) };
     for i in 0..n {
         let v = unsafe { list_nth_ptr(rpv.p1.cast(), i) };
@@ -281,7 +283,7 @@ pub(super) unsafe fn un_heap_expr(u: &mut UnRun, e: *mut c_void) -> Result<*mut 
     Ok(rpe.p2)
 }
 
-pub(super) unsafe fn un_col_index_impl(
+pub(super) fn un_col_index_impl(
     u: &mut UnRun,
     col: &CSiftAggCol,
     month: bool,
@@ -346,13 +348,13 @@ pub(super) unsafe fn un_col_index_impl(
     Ok(idx as c_int)
 }
 
-pub(super) unsafe fn un_add_col(
+pub(super) fn un_add_col(
     u: &mut UnRun,
     col: &CSiftAggCol,
     month: bool,
     takes_nan: bool,
 ) -> Result<(), SiftError> {
-    let idx = unsafe { un_col_index_impl(u, col, month)? } as usize;
+    let idx = un_col_index_impl(u, col, month)? as usize;
     u.cols[idx].nan_refused |= !takes_nan;
     Ok(())
 }
@@ -445,8 +447,10 @@ pub(crate) unsafe fn sift_cpg_un_cube_emit(
     let u = unsafe { &mut *u_p.cast::<UnRun>() };
     unsafe { ptr::write_bytes(keep, 0, SIFT_VEC_WORDS + 1) };
     if !u.eev.is_null() {
-        let mut re = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: u.eev, p1: ev, u32s_0: n, p3: keep, b1: true);
-        unsafe { re.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let _re = unsafe {
+            pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: u.eev, p1: ev, u32s_0: n, p3: keep, b1: true).try_run()?
+        };
     } else {
         for i in 0..n as usize {
             unsafe { *keep.add(i >> 6) |= 1u64 << (i & 63) };

@@ -82,7 +82,7 @@ pub(crate) unsafe fn pg_t(op: u32, a: &mut TestArgs, err: *mut SiftErrBuf) -> Si
 }
 
 #[inline]
-pub(crate) unsafe fn pg_cur_mcxt() -> *mut HostMemCtx {
+pub(crate) fn pg_cur_mcxt() -> *mut HostMemCtx {
     unsafe { pg_reads::sift_f2s_pg_current_memory_context() }
 }
 
@@ -172,13 +172,14 @@ pub(crate) unsafe fn pg_open_keymap_rel(
     oid_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = ptr::null_mut() };
-    let mut a_i1: i64 = 0;
-    let mut a_i2: i64 = 0;
-    let mut a_p3 = core::ptr::null_mut();
-    let mut a_u1: u64 = 0;
-    crate::try_status!(unsafe {
-        match sub {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out = ptr::null_mut();
+        let mut a_i1: i64 = 0;
+        let mut a_i2: i64 = 0;
+        let mut a_p3 = core::ptr::null_mut();
+        let mut a_u1: u64 = 0;
+        crate::try_status!(match sub {
             12 => pg_storage::sift_f2s_pg_scope_relation(
                 heap.cast(),
                 ix,
@@ -199,26 +200,22 @@ pub(crate) unsafe fn pg_open_keymap_rel(
                 err,
             ),
             _ => unreachable!(),
-        }
-    });
-    let rel = a_p3;
-    let att = if second_att { a_i2 } else { a_i1 } as i16;
-    let mut st2 = unsafe {
-        host_try_copy(err, || {
+        });
+        let rel = a_p3;
+        let att = if second_att { a_i2 } else { a_i1 } as i16;
+        let mut st2 = host_try_copy(err, || {
             *out = crate::host::sift_keymap_open(rel, att, write)
-        })
-    };
-    if st2 == SiftStatus::Ok && !oid_out.is_null() {
-        let mut ks_u1: u64 = 0;
-        st2 = unsafe {
-            pg_storage::sift_f2s_pg_keystore_find(i64::from(att), rel, &raw mut ks_u1, err)
-        };
-        if st2 == SiftStatus::Ok {
-            unsafe { *oid_out = ks_u1 as u32 };
+        });
+        if st2 == SiftStatus::Ok && !oid_out.is_null() {
+            let mut ks_u1: u64 = 0;
+            st2 = pg_storage::sift_f2s_pg_keystore_find(i64::from(att), rel, &raw mut ks_u1, err);
+            if st2 == SiftStatus::Ok {
+                *oid_out = ks_u1 as u32;
+            }
         }
+        phase_stats::sift_pg_w4_table_close_nolock(rel.cast());
+        st2
     }
-    unsafe { phase_stats::sift_pg_w4_table_close_nolock(rel.cast()) };
-    st2
 }
 
 #[inline]

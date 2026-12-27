@@ -272,10 +272,10 @@ pub(crate) unsafe fn sift_curl_multi_pop(
     status_out: &mut c_int,
     err: &mut SiftTierErrC,
 ) -> bool {
-    let mut held = ptr::null_mut();
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    let found = unsafe {
-        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |f_out| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut held = ptr::null_mut();
+        let found = sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |f_out| {
             sift_rs_curl_multi_pop(
                 c.cast(),
                 owner,
@@ -286,13 +286,12 @@ pub(crate) unsafe fn sift_curl_multi_pop(
                 f_out,
                 err,
             )
-        })
-    };
-    if !held.is_null() {
-        // SAFETY: zero live `Drop` locals; rethrows PG `ErrorData`.
-        unsafe { sift_curl_c_rethrow(held) };
+        });
+        if !held.is_null() {
+            sift_curl_c_rethrow(held);
+        }
+        found
     }
-    found
 }
 
 /// # Safety
@@ -314,20 +313,18 @@ pub(crate) unsafe fn curl_perform_batch_status(
     rc_out: &mut c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut held = ptr::null_mut();
-    // SAFETY: runs batch transfer in Rust without PG longjmp.
-    sift_pg_base::try_status!(unsafe {
-        crate::guard::run_ffi(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut held = ptr::null_mut();
+        sift_pg_base::try_status!(crate::guard::run_ffi(err, || {
             sift_rs_curl_perform_batch(c, requests, n, tier_err, &mut held, rc_out)
-        })
-    });
-    if !held.is_null() {
-        // SAFETY: frees `ErrorData` on non-longjmp path.
-        unsafe { sift_curl_c_free_err(held) };
-        return SiftStatus::ErrInvalidParam;
+        }));
+        if !held.is_null() {
+            sift_curl_c_free_err(held);
+            return SiftStatus::ErrInvalidParam;
+        }
+        crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(err)
     }
-    // SAFETY: checks PG interrupts under `SIFT_HOST_TRY`.
-    unsafe { crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(err) }
 }
 
 pub(crate) unsafe fn curl_perform_status(
@@ -337,16 +334,16 @@ pub(crate) unsafe fn curl_perform_status(
     rc_out: *mut c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut attempt: c_int = 1;
-    loop {
-        let mut again = false;
-        let mut aborted = false;
-        let mut retry_after_s: c_long = 0;
-        let mut held = ptr::null_mut();
-        let mut tier_rc = SIFT_TIER_OK;
-        // SAFETY: runs single transfer attempt in Rust.
-        let st = unsafe {
-            crate::guard::run_ffi(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut attempt: c_int = 1;
+        loop {
+            let mut again = false;
+            let mut aborted = false;
+            let mut retry_after_s: c_long = 0;
+            let mut held = ptr::null_mut();
+            let mut tier_rc = SIFT_TIER_OK;
+            let st = crate::guard::run_ffi(err, || {
                 sift_rs_curl_perform_once(
                     c,
                     r,
@@ -357,34 +354,30 @@ pub(crate) unsafe fn curl_perform_status(
                     &mut held,
                     &mut tier_rc,
                 )
-            })
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        if !held.is_null() {
-            // SAFETY: frees `ErrorData` on non-longjmp path.
-            unsafe { sift_curl_c_free_err(held) };
-            return SiftStatus::ErrInvalidParam;
-        }
-        if aborted {
-            // SAFETY: checks PG interrupts under `SIFT_HOST_TRY`.
-            sift_pg_base::try_status!(unsafe {
-                crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(err)
             });
+            sift_pg_base::try_status!(st);
+            if !held.is_null() {
+                sift_curl_c_free_err(held);
+                return SiftStatus::ErrInvalidParam;
+            }
+            if aborted {
+                sift_pg_base::try_status!(
+                    crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(err)
+                );
+            }
+            let cleanup = (*r).cleanup;
+            if !again || attempt == CURL_RETRY_ATTEMPTS || cleanup {
+                rc_out.write(tier_rc);
+                return SiftStatus::Ok;
+            }
+            let ms = c_long::try_from(sift_f2_tier::fc_shm::curl_backoff_ms(
+                attempt,
+                retry_after_s,
+            ))
+            .unwrap_or(0);
+            sift_curl_c_wait_nap(ms);
+            attempt += 1;
         }
-        let cleanup = unsafe { (*r).cleanup };
-        if !again || attempt == CURL_RETRY_ATTEMPTS || cleanup {
-            unsafe { rc_out.write(tier_rc) };
-            return SiftStatus::Ok;
-        }
-        let ms = c_long::try_from(sift_f2_tier::fc_shm::curl_backoff_ms(
-            attempt,
-            retry_after_s,
-        ))
-        .unwrap_or(0);
-        unsafe { sift_curl_c_wait_nap(ms) };
-        attempt += 1;
     }
 }
 
@@ -396,46 +389,46 @@ pub unsafe extern "C" fn sift_curl_perform(
     r: *mut CSiftCurlReq,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    let mut attempt: c_int = 1;
-    loop {
-        let mut again = false;
-        let mut aborted = false;
-        let mut retry_after_s: c_long = 0;
-        let mut held = ptr::null_mut();
-        let rc = unsafe {
-            sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |st_out| {
-                sift_rs_curl_perform_once(
-                    c,
-                    r,
-                    err,
-                    &mut again,
-                    &mut retry_after_s,
-                    &mut aborted,
-                    &mut held,
-                    st_out,
-                )
-            })
-        };
-        if !held.is_null() {
-            unsafe { sift_curl_c_rethrow(held) };
-        }
-        if aborted {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut attempt: c_int = 1;
+        loop {
+            let mut again = false;
+            let mut aborted = false;
+            let mut retry_after_s: c_long = 0;
+            let mut held = ptr::null_mut();
+            let rc =
+                sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |st_out| {
+                    sift_rs_curl_perform_once(
+                        c,
+                        r,
+                        err,
+                        &mut again,
+                        &mut retry_after_s,
+                        &mut aborted,
+                        &mut held,
+                        st_out,
+                    )
+                });
+            if !held.is_null() {
+                sift_curl_c_rethrow(held);
+            }
+            if aborted {
                 pg_rs_call(ptr::null_mut(), |eb| {
                     crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(eb)
                 });
             }
+            let cleanup = (*r).cleanup;
+            if !again || attempt == CURL_RETRY_ATTEMPTS || cleanup {
+                return rc;
+            }
+            let ms = c_long::try_from(sift_f2_tier::fc_shm::curl_backoff_ms(
+                attempt,
+                retry_after_s,
+            ))
+            .unwrap_or(0);
+            sift_curl_c_wait_nap(ms);
+            attempt += 1;
         }
-        let cleanup = unsafe { (*r).cleanup };
-        if !again || attempt == CURL_RETRY_ATTEMPTS || cleanup {
-            return rc;
-        }
-        let ms = c_long::try_from(sift_f2_tier::fc_shm::curl_backoff_ms(
-            attempt,
-            retry_after_s,
-        ))
-        .unwrap_or(0);
-        unsafe { sift_curl_c_wait_nap(ms) };
-        attempt += 1;
     }
 }

@@ -6,13 +6,13 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::rel::rel::{CColDefInfo, CRelBuildCtx, CSiftCell, CSiftF2Rel};
 
-pub(super) unsafe fn sift_f2s3_meta_reg_seal_xact(unreg: bool) {
+pub(super) fn sift_f2s3_meta_reg_seal_xact(unreg: bool) {
     unsafe {
         let _ = leaf::f2r_seal_callback(unreg, &mut SiftErrBuf::zeroed());
     }
 }
 
-pub(super) unsafe fn sift_f2s3_meta_run_seal_one_try(
+pub(super) fn sift_f2s3_meta_run_seal_one_try(
     index_oid: u32,
     witness: u32,
     reindex: bool,
@@ -121,7 +121,7 @@ pub(super) unsafe fn sift_f2s3_meta_maybe_24_info_try(
 
 pub(crate) use crate::f2::storage::root::rel::meta_ops::meta_read_direct_try as sift_f2s3_meta_read_direct_try;
 
-pub(super) unsafe fn sift_f2s3_relops_max_leaves() -> c_int {
+pub(super) fn sift_f2s3_relops_max_leaves() -> c_int {
     unsafe { leaf::f2r_max_leaves() }
 }
 
@@ -147,7 +147,7 @@ pub(super) unsafe fn sift_f2s3_relops_hook_try(
     st
 }
 
-pub(super) unsafe fn sift_f2s3_relops_write_hash_try(
+pub(super) fn sift_f2s3_relops_write_hash_try(
     index_oid: u32,
     hash: u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -343,7 +343,7 @@ pub(super) unsafe fn sift_f2s3_rel_build_finish_try(
     unsafe { leaf::f2r_publish_rel(index, f.cast(), err) }
 }
 
-pub(super) unsafe fn sift_f2s3_rel_spec_sizes(
+pub(super) fn sift_f2s3_rel_spec_sizes(
     preagg_sz: &mut usize,
     kll_sz: &mut usize,
     colid_sz: &mut usize,

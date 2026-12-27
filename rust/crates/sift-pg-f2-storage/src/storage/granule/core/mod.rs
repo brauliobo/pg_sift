@@ -33,7 +33,7 @@ unsafe fn chunks_ptr(hdr: *const CGranuleHeader) -> *const CChunkRef {
 }
 
 #[inline]
-unsafe fn check_col(v: &CGranuleView, col: c_int) -> Result<(), sift_host::SiftError> {
+fn check_col(v: &CGranuleView, col: c_int) -> Result<(), sift_host::SiftError> {
     // SAFETY: `v.hdr` is valid.
     let nchunks = c_int::from(unsafe { (*v.hdr).nchunks });
     if col < 0 || col + 1 >= nchunks {
@@ -68,104 +68,97 @@ unsafe fn exc_row_maybe(mask: *const u64, row: u32) -> bool {
     ((unsafe { *mask.add((row >> 6) as usize) } >> (row & 63)) & 1) != 0
 }
 
-unsafe fn exc_seek(er: &mut CExcReader, row: u32) -> *const CVariantExcEntry {
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    if er.entries.is_null() || er.n_entries == 0 || !unsafe { exc_row_maybe(er.mask, row) } {
-        return ptr::null();
-    }
-    let n = er.n_entries as usize;
-    // SAFETY: `er.entries` holds `n` entries sorted by `row_idx`.
-    let e = unsafe { slice::from_raw_parts(er.entries, n) };
-    let mut lo = 0usize;
-    let mut hi = n;
-    let cur = er.cursor as usize;
-    if cur < n && u32::from(e[cur].row_idx) < row {
-        let mut step = 1usize;
-        lo = cur + 1;
-        while lo + step - 1 < n && u32::from(e[lo + step - 1].row_idx) < row {
-            lo += step;
-            step <<= 1;
+fn exc_seek(er: &mut CExcReader, row: u32) -> *const CVariantExcEntry {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if er.entries.is_null() || er.n_entries == 0 || !exc_row_maybe(er.mask, row) {
+            return ptr::null();
         }
-        hi = n.min(lo + step);
-    } else if cur < n {
-        hi = cur + 1;
+        let n = er.n_entries as usize;
+        let e = slice::from_raw_parts(er.entries, n);
+        let mut lo = 0usize;
+        let mut hi = n;
+        let cur = er.cursor as usize;
+        if cur < n && u32::from(e[cur].row_idx) < row {
+            let mut step = 1usize;
+            lo = cur + 1;
+            while lo + step - 1 < n && u32::from(e[lo + step - 1].row_idx) < row {
+                lo += step;
+                step <<= 1;
+            }
+            hi = n.min(lo + step);
+        } else if cur < n {
+            hi = cur + 1;
+        }
+        let pos = lo + e[lo..hi].partition_point(|x| u32::from(x.row_idx) < row);
+        er.cursor = pos as u32;
+        if pos >= n || u32::from(e[pos].row_idx) != row {
+            return ptr::null();
+        }
+        er.cursor = (pos + 1) as u32;
+        er.entries.add(pos)
     }
-    let pos = lo + e[lo..hi].partition_point(|x| u32::from(x.row_idx) < row);
-    er.cursor = pos as u32;
-    if pos >= n || u32::from(e[pos].row_idx) != row {
-        return ptr::null();
-    }
-    er.cursor = (pos + 1) as u32;
-    // SAFETY: `pos < n`.
-    unsafe { er.entries.add(pos) }
 }
 
 /// # Safety
 /// `er` is a valid `SiftExcReader*`.
 pub unsafe fn sift_exc_reader_tag(er: *mut CExcReader, row: u32) -> u8 {
-    if er.is_null() {
-        return 0;
-    }
-    // SAFETY: `er` is valid.
-    let e = unsafe { exc_seek(&mut *er, row) };
-    if e.is_null() {
-        0
-    } else {
-        // SAFETY: `e` points into `er.entries`.
-        unsafe { (*e).reserved }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if er.is_null() {
+            return 0;
+        }
+        let e = exc_seek(&mut *er, row);
+        if e.is_null() { 0 } else { (*e).reserved }
     }
 }
 
 /// # Safety
 /// `er` is a valid `SiftExcReader*`.
 pub unsafe extern "C" fn sift_exc_reader_close(er: *mut CExcReader) {
-    if er.is_null() {
-        return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if er.is_null() {
+            return;
+        }
+        let err = &mut *er;
+        if err.open {
+            sift_chunk_close(&mut err.chunk);
+        }
+        ptr::write_bytes(er, 0, 1);
     }
-    // SAFETY: `er` is valid.
-    let err = unsafe { &mut *er };
-    if err.open {
-        // SAFETY: closes chunk owned by `er`.
-        unsafe { sift_chunk_close(&mut err.chunk) };
-    }
-    // SAFETY: zeroes `er`.
-    unsafe { ptr::write_bytes(er, 0, 1) };
 }
 
 /// # Safety
 /// `v` and `want` are valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_prepare_dicts(v: *mut CGranuleView, want: *const bool) {
-    if v.is_null() || want.is_null() {
-        return;
-    }
-    // SAFETY: `v` and `v.hdr` are valid.
-    let vr = unsafe { &mut *v };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let nchunks = usize::from(unsafe { (*vr.hdr).nchunks });
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let chunks = unsafe { chunks_ptr(vr.hdr) };
-    for c in 1..nchunks {
-        // SAFETY: `want` holds `nchunks - 1` bools and `chunks` holds `nchunks` refs.
-        if !unsafe { *want.add(c - 1) } {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if v.is_null() || want.is_null() {
+            return;
         }
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let enc = unsafe { (*chunks.add(c)).enc };
-        if (enc & SIFT_ENC_PART_DICT) == 0 {
-            continue;
+        let vr = &mut *v;
+        let nchunks = usize::from((*vr.hdr).nchunks);
+        let chunks = chunks_ptr(vr.hdr);
+        for c in 1..nchunks {
+            if !*want.add(c - 1) {
+                continue;
+            }
+            let enc = (*chunks.add(c)).enc;
+            if (enc & SIFT_ENC_PART_DICT) == 0 {
+                continue;
+            }
+            let kind = match enc & SIFT_ENC_MASK {
+                SIFT_CENC_DICT_CODE => SIFT_DICT_KIND_STR,
+                SIFT_CENC_STR_FSST => SIFT_DICT_KIND_FSST,
+                _ => SIFT_DICT_KIND_ZSTD,
+            };
+            let _ = sift_granule_part_dict(vr, (c - 1) as c_int, kind as c_int);
         }
-        let kind = match enc & SIFT_ENC_MASK {
-            SIFT_CENC_DICT_CODE => SIFT_DICT_KIND_STR,
-            SIFT_CENC_STR_FSST => SIFT_DICT_KIND_FSST,
-            _ => SIFT_DICT_KIND_ZSTD,
-        };
-        // SAFETY: warms part dictionary cache for `(c - 1, kind)`.
-        let _ = unsafe { sift_granule_part_dict(vr, (c - 1) as c_int, kind as c_int) };
+        vr.dicts = sift_f2d_gran_part_dicts_of(vr.dict_part);
+        vr.load_dict = None;
     }
-    // SAFETY: reads `v->dict_part->dicts`.
-    vr.dicts = unsafe { sift_f2d_gran_part_dicts_of(vr.dict_part) };
-    vr.load_dict = None;
 }
 
 /// Converts a 32-bit `TransactionId` to a 64-bit `FullTransactionId`.
@@ -229,51 +222,47 @@ pub unsafe fn sift_rs_granule_open(
     desc: *const CGranuleDesc,
     out_view: *mut CGranuleView,
 ) -> Result<(), sift_host::SiftError> {
-    let hdr_base = core::mem::size_of::<CGranuleHeader>() as u32;
-    if rec.is_null() || len < hdr_base {
-        return Err(corrupt_err("A granule does not start with its header."));
-    }
-    // SAFETY: `len >= 16`.
-    let h = unsafe { &*rec.cast::<CGranuleHeader>() };
-    if h.magic != SIFT_GRANULE_MAGIC
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let hdr_base = core::mem::size_of::<CGranuleHeader>() as u32;
+        if rec.is_null() || len < hdr_base {
+            return Err(corrupt_err("A granule does not start with its header."));
+        }
+        let h = &*rec.cast::<CGranuleHeader>();
+        if h.magic != SIFT_GRANULE_MAGIC
             || h.nrows == 0
             || usize::from(h.nrows) > SIFT_GRANULE_ROWS
             || h.nchunks == 0
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            || (!desc.is_null() && h.nrows != unsafe { (*desc).nrows })
-    {
-        return Err(corrupt_err("A granule does not start with its header."));
-    }
-    let hdrlen = hdr_base + u32::from(h.nchunks) * (core::mem::size_of::<CChunkRef>() as u32);
-    if hdrlen > len {
-        return Err(corrupt_err(
-            "The header or the chunk table of a granule does not match its checksum.",
-        ));
-    }
-    if !desc.is_null() {
-        // SAFETY: `hdrlen <= len`.
-        let got = crc32c(unsafe { slice::from_raw_parts(rec.cast::<u8>(), hdrlen as usize) });
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        if got != unsafe { (*desc).crc32c } {
+            || (!desc.is_null() && h.nrows != (*desc).nrows)
+        {
+            return Err(corrupt_err("A granule does not start with its header."));
+        }
+        let hdrlen = hdr_base + u32::from(h.nchunks) * (core::mem::size_of::<CChunkRef>() as u32);
+        if hdrlen > len {
             return Err(corrupt_err(
                 "The header or the chunk table of a granule does not match its checksum.",
             ));
         }
-    }
-    // SAFETY: `hdrlen <= len` covers `h.nchunks` chunk refs.
-    let chunks = unsafe { slice::from_raw_parts(chunks_ptr(h), usize::from(h.nchunks)) };
-    for (c, ch) in chunks.iter().enumerate() {
-        if !ch.off.is_multiple_of(8)
-            || u64::from(ch.off) + u64::from(ch.len) > u64::from(len)
-            || ch.off < hdrlen
-        {
-            return Err(corrupt_err(format!(
-                "Chunk {c} of a granule lies outside it."
-            )));
+        if !desc.is_null() {
+            let got = crc32c(slice::from_raw_parts(rec.cast::<u8>(), hdrlen as usize));
+            if got != (*desc).crc32c {
+                return Err(corrupt_err(
+                    "The header or the chunk table of a granule does not match its checksum.",
+                ));
+            }
         }
-    }
-    // SAFETY: `out_view` is writable.
-    unsafe {
+        let chunks = slice::from_raw_parts(chunks_ptr(h), usize::from(h.nchunks));
+        for (c, ch) in chunks.iter().enumerate() {
+            if !ch.off.is_multiple_of(8)
+                || u64::from(ch.off) + u64::from(ch.len) > u64::from(len)
+                || ch.off < hdrlen
+            {
+                return Err(corrupt_err(format!(
+                    "Chunk {c} of a granule lies outside it."
+                )));
+            }
+        }
+
         *out_view = CGranuleView {
             rec,
             len,
@@ -285,8 +274,9 @@ pub unsafe fn sift_rs_granule_open(
             dict_part: ptr::null(),
             load_dict: None,
         };
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -300,17 +290,16 @@ pub unsafe fn sift_rs_granule_open_part(
     desc: *const CGranuleDesc,
     out_view: *mut CGranuleView,
 ) -> Result<(), sift_host::SiftError> {
-    {
-        // SAFETY: validates granule record and populates `out_view`.
-        unsafe { sift_rs_granule_open(rec, len, desc, out_view) }
-    }?;
-    // SAFETY: attaches lazy part dictionary loader to `out_view`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        { sift_rs_granule_open(rec, len, desc, out_view) }?;
+
         (*out_view).dict_rel = rel.cast();
         (*out_view).dict_part = part.cast();
         (*out_view).load_dict = sift_f2d_gran_part_dict_load_fn();
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -320,22 +309,20 @@ pub unsafe fn sift_rs_granule_tids_head(
     w: c_int,
     out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-    // SAFETY: opens `_tid` chunk 0.
-    unsafe { sift_f2d_gran_chunk_open_try(v, SIFT_COL_TID_IDX, c.as_mut_ptr()) }?;
-    // SAFETY: `c` and `v.hdr` are valid.
-    let cr = unsafe { c.assume_init_mut() };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let nrows = c_int::from(unsafe { (*(*v).hdr).nrows });
-    let mut teb = SiftErrBuf::zeroed();
-    // SAFETY: decodes first `w` TIDs.
-    let tst = unsafe { sift_f2d_gran_chunk_tids_head_try(cr, nrows, w, out, &mut teb) };
-    // SAFETY: closes chunk.
-    unsafe { sift_chunk_close(cr) };
-    if tst != SiftStatus::Ok {
-        return Err(err_from_buf(tst, &teb));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
+        sift_f2d_gran_chunk_open_try(v, SIFT_COL_TID_IDX, c.as_mut_ptr())?;
+        let cr = c.assume_init_mut();
+        let nrows = c_int::from((*(*v).hdr).nrows);
+        let mut teb = SiftErrBuf::zeroed();
+        let tst = sift_f2d_gran_chunk_tids_head_try(cr, nrows, w, out, &mut teb);
+        sift_chunk_close(cr);
+        if tst != SiftStatus::Ok {
+            return Err(err_from_buf(tst, &teb));
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -346,19 +333,17 @@ pub unsafe fn sift_rs_granule_ints(
     out: *mut i64,
     isnull: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-    unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr()) }?;
-    // SAFETY: `c` is initialized.
-    let cr = unsafe { c.assume_init_mut() };
-    let mut k = cr.nnonnull as usize;
-    // SAFETY: decodes all non-null ints into `out[0..k)`.
-    let ist = unsafe { sift_f2d_gran_chunk_ints_try(cr, 0, cr.nnonnull, out) };
-    if ist.is_ok() {
-        for i in (0..(cr.nrows as usize)).rev() {
-            // SAFETY: checks validity and scatters non-nulls into `out[i]`.
-            let valid = unsafe { chunk_row_valid(cr, i as c_int) };
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
+        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
+        let cr = c.assume_init_mut();
+        let mut k = cr.nnonnull as usize;
+        let ist = sift_f2d_gran_chunk_ints_try(cr, 0, cr.nnonnull, out);
+        if ist.is_ok() {
+            for i in (0..(cr.nrows as usize)).rev() {
+                let valid = chunk_row_valid(cr, i as c_int);
+
                 *isnull.add(i) = !valid;
                 if valid {
                     k -= 1;
@@ -368,10 +353,9 @@ pub unsafe fn sift_rs_granule_ints(
                 }
             }
         }
+        sift_chunk_close(cr);
+        ist
     }
-    // SAFETY: closes chunk.
-    unsafe { sift_chunk_close(cr) };
-    ist
 }
 
 unsafe fn valid_ranks(
@@ -381,19 +365,18 @@ unsafe fn valid_ranks(
     idx: &mut Vec<u32>,
     isnull: *mut bool,
 ) {
-    let mut word: c_int = 0;
-    let mut rank: c_int = 0;
-    for j in 0..nrows {
-        // SAFETY: `rows` holds `nrows` entries.
-        let row = c_int::from(unsafe { *rows.add(j) });
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let nul = !unsafe { chunk_row_valid(c, row) };
-        // SAFETY: writes `isnull[j]`.
-        unsafe { *isnull.add(j) = nul };
-        if !nul {
-            // SAFETY: advances rank cursor.
-            let rk = unsafe { sift_chunk_rank_advance(c, &mut word, &mut rank, row) };
-            idx.push(rk as u32);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut word: c_int = 0;
+        let mut rank: c_int = 0;
+        for j in 0..nrows {
+            let row = c_int::from(*rows.add(j));
+            let nul = !chunk_row_valid(c, row);
+            *isnull.add(j) = nul;
+            if !nul {
+                let rk = sift_chunk_rank_advance(c, &mut word, &mut rank, row);
+                idx.push(rk as u32);
+            }
         }
     }
 }
@@ -408,58 +391,46 @@ unsafe fn point_decode_scalar<T: Copy + Default>(
     isnull: *mut bool,
     sel_fn: unsafe fn(*const CChunk, *const u32, c_int, *mut T, *mut SiftErrBuf) -> SiftStatus,
 ) -> Result<(), sift_host::SiftError> {
-    let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-    unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr()) }?;
-    // SAFETY: `c` is initialized.
-    let cr = unsafe { c.assume_init_mut() };
-    let nr = usize::from(nrows);
-    let res = if nr == 1 {
-        // SAFETY: `rows`, `out`, `isnull` hold 1 element; avoids heap allocations for point fetches.
-        let (row, nul) = unsafe {
-            let row = c_int::from(*rows);
-            let nul = !chunk_row_valid(cr, row);
-            *isnull = nul;
-            (row, nul)
-        };
-        if nul {
-            // SAFETY: `out` is writable.
-            unsafe { *out = T::default() };
-            Ok(())
-        } else {
-            let mut word: c_int = 0;
-            let mut rank: c_int = 0;
-            // SAFETY: advances rank cursor to `row`.
-            let rk = unsafe { sift_chunk_rank_advance(cr, &mut word, &mut rank, row) } as u32;
-            let mut val = T::default();
-            let r = unsafe {
-                // SAFETY: decodes 1 scalar into stack `val`.
-                sift_pg_base::host_result!(sel_fn(cr, &rk, 1, &mut val))
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
+        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
+        let cr = c.assume_init_mut();
+        let nr = usize::from(nrows);
+        let res = if nr == 1 {
+            let (row, nul) = {
+                let row = c_int::from(*rows);
+                let nul = !chunk_row_valid(cr, row);
+                *isnull = nul;
+                (row, nul)
             };
-            if r.is_ok() {
-                // SAFETY: `out` is writable.
-                unsafe { *out = val };
+            if nul {
+                *out = T::default();
+                Ok(())
+            } else {
+                let mut word: c_int = 0;
+                let mut rank: c_int = 0;
+                let rk = sift_chunk_rank_advance(cr, &mut word, &mut rank, row) as u32;
+                let mut val = T::default();
+                let r = sift_pg_base::host_result!(sel_fn(cr, &rk, 1, &mut val));
+                if r.is_ok() {
+                    *out = val;
+                }
+                r
             }
-            r
-        }
-    } else {
-        let mut idx = Vec::with_capacity(nr);
-        // SAFETY: collects valid ranks.
-        unsafe { valid_ranks(cr, rows, nr, &mut idx, isnull) };
-        let mut vals = vec![T::default(); idx.len().max(1)];
-        let r = unsafe {
-            // SAFETY: decodes selected scalars into `vals`.
-            sift_pg_base::host_result!(sel_fn(
+        } else {
+            let mut idx = Vec::with_capacity(nr);
+            valid_ranks(cr, rows, nr, &mut idx, isnull);
+            let mut vals = vec![T::default(); idx.len().max(1)];
+            let r = sift_pg_base::host_result!(sel_fn(
                 cr,
                 idx.as_ptr(),
                 idx.len() as c_int,
                 vals.as_mut_ptr()
-            ))
-        };
-        if r.is_ok() {
-            let mut k = 0usize;
-            for j in 0..nr {
-                // SAFETY: scatters decoded values.
-                unsafe {
+            ));
+            if r.is_ok() {
+                let mut k = 0usize;
+                for j in 0..nr {
                     if *isnull.add(j) {
                         *out.add(j) = T::default();
                     } else {
@@ -468,12 +439,11 @@ unsafe fn point_decode_scalar<T: Copy + Default>(
                     }
                 }
             }
-        }
-        r
-    };
-    // SAFETY: closes chunk.
-    unsafe { sift_chunk_close(cr) };
-    res
+            r
+        };
+        sift_chunk_close(cr);
+        res
+    }
 }
 
 /// # Safety
@@ -534,17 +504,16 @@ pub unsafe fn sift_rs_granule_f8(
     out: *mut f64,
     isnull: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-    unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr()) }?;
-    // SAFETY: `c` is initialized.
-    let cr = unsafe { c.assume_init_mut() };
-    let mut vals = vec![0.0f64; (cr.nnonnull as usize).max(1)];
-    let res = unsafe { sift_f2d_gran_chunk_f8_try(cr, 0, cr.nnonnull, vals.as_mut_ptr()) };
-    if res.is_ok() {
-        let mut k = 0usize;
-        for i in 0..(cr.nrows as usize) {
-            // SAFETY: scatters decoded doubles and null flags.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
+        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
+        let cr = c.assume_init_mut();
+        let mut vals = vec![0.0f64; (cr.nnonnull as usize).max(1)];
+        let res = sift_f2d_gran_chunk_f8_try(cr, 0, cr.nnonnull, vals.as_mut_ptr());
+        if res.is_ok() {
+            let mut k = 0usize;
+            for i in 0..(cr.nrows as usize) {
                 let valid = chunk_row_valid(cr, i as c_int);
                 *isnull.add(i) = !valid;
                 *out.add(i) = if valid {
@@ -556,10 +525,9 @@ pub unsafe fn sift_rs_granule_f8(
                 };
             }
         }
+        sift_chunk_close(cr);
+        res
     }
-    // SAFETY: closes chunk.
-    unsafe { sift_chunk_close(cr) };
-    res
 }
 
 pub mod chunk_read;

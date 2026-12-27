@@ -54,55 +54,47 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_bind(
     raw_leaf: c_int,
     out: *mut CSiftPreaggScopeBind,
 ) -> bool {
-    if out.is_null() {
-        return false;
-    }
-    // SAFETY: `out` is valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if out.is_null() {
+            return false;
+        }
+
         *out = CSiftPreaggScopeBind {
             mode: SIFT_PSCOPE_NONE,
             scope_dim: -1,
             weights: ptr::null(),
         };
-    }
-    if weights.is_null() {
-        return true;
-    }
-    if o.is_null() || cd.is_null() {
-        return false;
-    }
-    // SAFETY: `o` is non-null.
-    let or = unsafe { &*o };
-    // SAFETY: `or.schema` is valid.
-    let ncols = unsafe { (*or.schema).ncols };
-    if raw_leaf < 0 || raw_leaf >= ncols {
-        return false;
-    }
-    // SAFETY: `raw_leaf < ncols` within `or.schema.cols`.
-    let sd = unsafe { (*or.schema).cols.add(raw_leaf as usize) };
-    // SAFETY: `sd` is valid.
-    if !unsafe { sift_agg_preagg_row_dim(sd) } {
-        return false;
-    }
-    // SAFETY: `sd` is valid.
-    let skind = unsafe { sift_preagg_dimension_kind(sd) };
-    if skind != u32::from(SIFT_PDIM_INT64) && skind != u32::from(SIFT_PDIM_DICT32) {
-        return false;
-    }
-    // SAFETY: `raw_leaf < ncols` within `or.phys`.
-    let phys = unsafe { or.offer_leaf(raw_leaf) };
-    if phys < 0 {
-        return false;
-    }
-    // SAFETY: `cd` is valid.
-    let dim = unsafe { sift_agg_preagg_find_dim_kind(cd, phys, skind) };
-    if dim < 0 {
-        return false;
-    }
-    // SAFETY: `weights` is non-null.
-    let unit = unsafe { sift_f2_agg_unit_weights(weights) };
-    // SAFETY: `out` is valid.
-    unsafe {
+
+        if weights.is_null() {
+            return true;
+        }
+        if o.is_null() || cd.is_null() {
+            return false;
+        }
+        let or = &*o;
+        let ncols = (*or.schema).ncols;
+        if raw_leaf < 0 || raw_leaf >= ncols {
+            return false;
+        }
+        let sd = (*or.schema).cols.add(raw_leaf as usize);
+        if !sift_agg_preagg_row_dim(sd) {
+            return false;
+        }
+        let skind = sift_preagg_dimension_kind(sd);
+        if skind != u32::from(SIFT_PDIM_INT64) && skind != u32::from(SIFT_PDIM_DICT32) {
+            return false;
+        }
+        let phys = or.offer_leaf(raw_leaf);
+        if phys < 0 {
+            return false;
+        }
+        let dim = sift_agg_preagg_find_dim_kind(cd, phys, skind);
+        if dim < 0 {
+            return false;
+        }
+        let unit = sift_f2_agg_unit_weights(weights);
+
         (*out).mode = if unit {
             SIFT_PSCOPE_MEMBERSHIP
         } else {
@@ -110,8 +102,9 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_bind(
         };
         (*out).scope_dim = dim;
         (*out).weights = weights;
+
+        true
     }
-    true
 }
 
 /// Computes effective cell multiplicity under scope binding `sb` (`sift_agg_preagg_scope_cell_mult`).
@@ -125,53 +118,48 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_cell_mult(
     dicts: *const CSiftKeyDict,
     grp: *const CSiftPreaggGroupHdr,
 ) -> u32 {
-    if sb.is_null() {
-        return 1;
-    }
-    // SAFETY: `sb` is non-null.
-    let sbr = unsafe { &*sb };
-    if sbr.mode == SIFT_PSCOPE_NONE || sbr.weights.is_null() {
-        return 1;
-    }
-    if cd.is_null() || grp.is_null() || sbr.scope_dim < 0 {
-        return 0;
-    }
-    let sd = sbr.scope_dim as usize;
-    // SAFETY: `grp` and `cd` are non-null.
-    // SAFETY: `cd` is non-null.
-    let (gr, cdr) = unsafe { (&*grp, &*cd) };
-    if sd >= SIFT_PREAGG_MAX_DIMS || ((gr.dim_null_mask >> sd) & 1) != 0 {
-        return 0;
-    }
-    let w = if cdr.dim_kind[sd] == SIFT_PDIM_DICT32 {
-        if dicts.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if sb.is_null() {
+            return 1;
+        }
+        let sbr = &*sb;
+        if sbr.mode == SIFT_PSCOPE_NONE || sbr.weights.is_null() {
+            return 1;
+        }
+        if cd.is_null() || grp.is_null() || sbr.scope_dim < 0 {
             return 0;
         }
-        // SAFETY: `sd < cd.ndims` within `dicts`.
-        let d = unsafe { &(*dicts.add(sd)).d };
-        let key = gr.keys[sd];
-        if key < 0 || (key as u64) >= u64::from(d.n) || d.off.is_null() || d.bytes.is_null() {
+        let sd = sbr.scope_dim as usize;
+        let (gr, cdr) = (&*grp, &*cd);
+        if sd >= SIFT_PREAGG_MAX_DIMS || ((gr.dim_null_mask >> sd) & 1) != 0 {
             return 0;
         }
-        let code = key as usize;
-        // SAFETY: `code + 1 <= d.n` within `d.off`.
-        let (start, end) = unsafe { (*d.off.add(code), *d.off.add(code + 1)) };
-        // SAFETY: `d.bytes + start` has `end - start` readable bytes.
-        unsafe {
+        let w = if cdr.dim_kind[sd] == SIFT_PDIM_DICT32 {
+            if dicts.is_null() {
+                return 0;
+            }
+            let d = &(*dicts.add(sd)).d;
+            let key = gr.keys[sd];
+            if key < 0 || (key as u64) >= u64::from(d.n) || d.off.is_null() || d.bytes.is_null() {
+                return 0;
+            }
+            let code = key as usize;
+            let (start, end) = (*d.off.add(code), *d.off.add(code + 1));
+
             sift_agg_scope_weight_str(
                 sbr.weights.cast(),
                 d.bytes.add(start as usize),
                 (end - start) as c_int,
             )
+        } else {
+            sift_agg_scope_weight_i64(sbr.weights.cast(), gr.keys[sd])
+        };
+        if sbr.mode == SIFT_PSCOPE_MEMBERSHIP {
+            u32::from(w > 0)
+        } else {
+            w
         }
-    } else {
-        // SAFETY: `sbr.weights` is valid.
-        unsafe { sift_agg_scope_weight_i64(sbr.weights.cast(), gr.keys[sd]) }
-    };
-    if sbr.mode == SIFT_PSCOPE_MEMBERSHIP {
-        u32::from(w > 0)
-    } else {
-        w
     }
 }
 

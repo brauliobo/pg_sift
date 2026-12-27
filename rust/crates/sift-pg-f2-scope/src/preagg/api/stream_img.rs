@@ -183,7 +183,7 @@ pub(crate) unsafe fn sift_preagg_stream_begin(
     }
 }
 
-unsafe fn stream_fits(s: &CPreaggStream, bytes: u64) -> bool {
+fn stream_fits(s: &CPreaggStream, bytes: u64) -> bool {
     let nc = s.plan.ncubes.max(0) as u32;
     let all_mask = if nc >= 64 { u64::MAX } else { (1u64 << nc) - 1 };
     let mut elements = false;

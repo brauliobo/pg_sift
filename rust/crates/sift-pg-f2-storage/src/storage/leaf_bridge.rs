@@ -252,37 +252,34 @@ pub unsafe fn pg_bind_single_pred(
     fidx: c_int,
     err: *mut SiftErrBuf,
 ) -> Option<F2AggLeafArgs> {
-    let (_, a9) = unsafe {
-        lb(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (_, a9) = lb(
             106,
             0,
             9,
             &[ptr::null_mut(), ptr::null_mut(), spec.cast_mut()],
             err,
-        )
-    };
-    let mut cl_buf = vec![0u8; a9.u[0] as usize];
-    let expr = unsafe { pg_list_nth(a9.p[1].cast(), fidx) };
-    let (st, ba) = unsafe {
-        lb(
+        );
+        let mut cl_buf = vec![0u8; a9.u[0] as usize];
+        let expr = pg_list_nth(a9.p[1].cast(), fidx);
+        let (st, ba) = lb(
             104,
             1,
             0,
             &[expr, spec.cast_mut(), cl_buf.as_mut_ptr().cast()],
             err,
-        )
-    };
-    if st != SiftStatus::Ok || !ba.b[0] {
-        return None;
-    }
-    let (_, pi) = unsafe {
-        F2AggLeafArgs::default()
+        );
+        if st != SiftStatus::Ok || !ba.b[0] {
+            return None;
+        }
+        let (_, pi) = F2AggLeafArgs::default()
             .ws_arr([1])
             .ss_arr([2, 0, 0])
             .ptrs((cl_buf.as_mut_ptr(),))
-            .run_b(106, err)
-    };
-    (pi.s[0] == 1).then_some(pi)
+            .run_b(106, err);
+        (pi.s[0] == 1).then_some(pi)
+    }
 }
 
 #[inline]

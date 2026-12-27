@@ -361,79 +361,76 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
     cbs: *const PredHostCbs,
     out: *mut AggAccC,
 ) -> bool {
-    let hr = unsafe { &*h };
-    let ru = r as usize;
-    let null_group = hr.has_null && r == hr.ngroups.saturating_sub(1);
-    let cnt = i64::from(unsafe { *hr.count.add(ru) });
-    for (j, g) in unsafe { sift_pg_base::guard::opt_slice(aggs, naggs.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        let o = unsafe { out.add(j) };
-        unsafe { *o = AggAccC::default() };
-        let mut passes = true;
-        for fi in 0..(g.nf.max(0) as usize) {
-            if !unsafe { sift_rs_f1_pred_passes(g.f.add(fi), h, r, cbs) } {
-                passes = false;
-                break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let hr = &*h;
+        let ru = r as usize;
+        let null_group = hr.has_null && r == hr.ngroups.saturating_sub(1);
+        let cnt = i64::from(*hr.count.add(ru));
+        for (j, g) in sift_pg_base::guard::opt_slice(aggs, naggs.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
+            let o = out.add(j);
+            *o = AggAccC::default();
+            let mut passes = true;
+            for fi in 0..(g.nf.max(0) as usize) {
+                if !sift_rs_f1_pred_passes(g.f.add(fi), h, r, cbs) {
+                    passes = false;
+                    break;
+                }
             }
-        }
-        if !passes {
-            continue;
-        }
-        let gkind = g.kind as u32;
-        if gkind == SAGG_COUNT_STAR {
-            unsafe { (*o).n = cnt };
-        } else if gkind == SAGG_COUNT_DISTINCT {
-            continue;
-        } else if g.linear {
-            let m = g.slot as usize;
-            let nn = i64::from(unsafe { *hr.nn[m].add(ru) });
-            let (sum, lo, hi) = unsafe {
-                (
+            if !passes {
+                continue;
+            }
+            let gkind = g.kind as u32;
+            if gkind == SAGG_COUNT_STAR {
+                (*o).n = cnt;
+            } else if gkind == SAGG_COUNT_DISTINCT {
+                continue;
+            } else if g.linear {
+                let m = g.slot as usize;
+                let nn = i64::from(*hr.nn[m].add(ru));
+                let (sum, lo, hi) = (
                     *hr.sum[m].cast::<i128>().add(ru),
                     *hr.min[m].add(ru),
                     *hr.max[m].add(ru),
-                )
-            };
-            if !unsafe { sift_f1_line_acc(g.lin, nn, sum, lo, hi, o) } {
-                return false;
-            }
-        } else if g.slot < 0 {
-            unsafe { (*o).n = if null_group { 0 } else { cnt } };
-        } else {
-            let m = g.slot as usize;
-            let nn = i64::from(unsafe { *hr.nn[m].add(ru) });
-            if gkind == SAGG_COUNT {
-                unsafe { (*o).n = nn };
-            } else if gkind == SAGG_MIN || gkind == SAGG_MAX {
-                let (imin, imax) = unsafe { (*hr.min[m].add(ru), *hr.max[m].add(ru)) };
-                extreme_acc(
-                    g.is_float,
-                    gkind == SAGG_MIN,
-                    nn,
-                    imin,
-                    imax,
-                    0.0,
-                    0.0,
-                    unsafe { &mut *o },
                 );
+                if !sift_f1_line_acc(g.lin, nn, sum, lo, hi, o) {
+                    return false;
+                }
+            } else if g.slot < 0 {
+                (*o).n = if null_group { 0 } else { cnt };
             } else {
-                let isum = if g.is_float {
-                    0
+                let m = g.slot as usize;
+                let nn = i64::from(*hr.nn[m].add(ru));
+                if gkind == SAGG_COUNT {
+                    (*o).n = nn;
+                } else if gkind == SAGG_MIN || gkind == SAGG_MAX {
+                    let (imin, imax) = (*hr.min[m].add(ru), *hr.max[m].add(ru));
+                    extreme_acc(
+                        g.is_float,
+                        gkind == SAGG_MIN,
+                        nn,
+                        imin,
+                        imax,
+                        0.0,
+                        0.0,
+                        &mut *o,
+                    );
                 } else {
-                    unsafe { *hr.sum[m].cast::<i128>().add(ru) }
-                };
-                let fsum = if g.is_float {
-                    unsafe { *hr.sumf[m].add(ru) }
-                } else {
-                    0.0
-                };
-                unsafe { sift_f1_sum_acc(g.is_float, nn, isum, fsum, o) };
+                    let isum = if g.is_float {
+                        0
+                    } else {
+                        *hr.sum[m].cast::<i128>().add(ru)
+                    };
+                    let fsum = if g.is_float { *hr.sumf[m].add(ru) } else { 0.0 };
+                    sift_f1_sum_acc(g.is_float, nn, isum, fsum, o);
+                }
             }
         }
+        true
     }
-    true
 }
 
 /// Evaluates `cube_global_acc` for a non-sketch, non-COUNT(*)/DISTINCT aggregate from `SiftSrcUnitAggC`.
@@ -543,38 +540,38 @@ pub unsafe extern "C" fn sift_rs_eng_cube_fold_loop(
     flush_cb: unsafe extern "C" fn(ctx: *mut c_void, n: u16),
     ctx: *mut c_void,
 ) -> bool {
-    let hr = unsafe { &*h };
-    let naggs_u = naggs.max(0) as usize;
-    for r in 0..hr.ngroups {
-        if unsafe { *hr.count.add(r as usize) } > 0
-            && !unsafe { sift_rs_eng_cube_group_acc(aggs, naggs, h, r, cbs, acc) }
-        {
-            return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let hr = &*h;
+        let naggs_u = naggs.max(0) as usize;
+        for r in 0..hr.ngroups {
+            if *hr.count.add(r as usize) > 0
+                && !sift_rs_eng_cube_group_acc(aggs, naggs, h, r, cbs, acc)
+            {
+                return false;
+            }
         }
+        let mut n = 0u32;
+        for r in 0..hr.ngroups {
+            if *hr.count.add(r as usize) == 0 || kept_cb.is_some_and(|f| !f(ctx, r)) {
+                continue;
+            }
+            if let Some(put) = put_key_cb {
+                put(ctx, r, n as c_int);
+            }
+
+            sift_rs_eng_cube_group_acc(aggs, naggs, h, r, cbs, acc.add((n as usize) * naggs_u));
+            n += 1;
+            if n == vec_len {
+                flush_cb(ctx, n as u16);
+                n = 0;
+            }
+        }
+        if n > 0 {
+            flush_cb(ctx, n as u16);
+        }
+        true
     }
-    let mut n = 0u32;
-    for r in 0..hr.ngroups {
-        if unsafe { *hr.count.add(r as usize) } == 0
-            || kept_cb.is_some_and(|f| !unsafe { f(ctx, r) })
-        {
-            continue;
-        }
-        if let Some(put) = put_key_cb {
-            unsafe { put(ctx, r, n as c_int) };
-        }
-        unsafe {
-            sift_rs_eng_cube_group_acc(aggs, naggs, h, r, cbs, acc.add((n as usize) * naggs_u))
-        };
-        n += 1;
-        if n == vec_len {
-            unsafe { flush_cb(ctx, n as u16) };
-            n = 0;
-        }
-    }
-    if n > 0 {
-        unsafe { flush_cb(ctx, n as u16) };
-    }
-    true
 }
 
 /// Packs one tuple's key columns from `SiftSrcRollupC` into `kdata`/`kvalid` (`sift_f1_rollup_put`).

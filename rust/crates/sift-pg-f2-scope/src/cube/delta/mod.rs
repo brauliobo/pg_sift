@@ -181,14 +181,14 @@ unsafe fn fold_gran_cube(
     map: *const SiftScopeDictMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `dst` is valid.
-    let dsh = unsafe { (*dst).shape };
-    if dsh.ndims == 0 && dsh.nrollups == 0 && dsh.ndsets == 0 {
-        // SAFETY: merges leaf measures only.
-        unsafe { sift_rs_f2a_scube_merge_leaves(dst, src, err) }
-    } else {
-        // SAFETY: merges full cube.
-        unsafe { scube_merge_inner(dst, src, map, err) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let dsh = (*dst).shape;
+        if dsh.ndims == 0 && dsh.nrollups == 0 && dsh.ndsets == 0 {
+            sift_rs_f2a_scube_merge_leaves(dst, src, err)
+        } else {
+            scube_merge_inner(dst, src, map, err)
+        }
     }
 }
 
@@ -204,95 +204,82 @@ unsafe fn rows_cube(
     out: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `m` is valid.
-    let mr = unsafe { &*m };
-    let month = q.month;
-    let impure = gref.slice_id != SIFT_SCOPE_PURE_GRANULE;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mr = &*m;
+        let month = q.month;
+        let impure = gref.slice_id != SIFT_SCOPE_PURE_GRANULE;
 
-    let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
-    // SAFETY: initializes `rows`.
-    let rows = unsafe {
-        let p = rows.as_mut_ptr();
-        (*p).want_filter = (mr.hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0
-            && !q.unfiltered_excl;
-        (*p).has_need = q.has_need;
-        (*p).need = q.need;
-        rows.assume_init_mut()
-    };
-    let mut dead = ptr::null();
-    let mut map = ptr::null();
-    crate::try_status!(if mode == RowMode::Dead {
-        // SAFETY: fetches dead rows via `SIFT_HOST_TRY`.
-        unsafe { sift_f2a_ent_dead_rows(e, gref.global_granule_idx, rows, &mut map, err) }
-    } else {
-        // SAFETY: fetches granule rows via `SIFT_HOST_TRY`.
-        unsafe {
+        let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
+        let rows = {
+            let p = rows.as_mut_ptr();
+            (*p).want_filter = (mr.hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
+                != 0
+                && !q.unfiltered_excl;
+            (*p).has_need = q.has_need;
+            (*p).need = q.need;
+            rows.assume_init_mut()
+        };
+        let mut dead = ptr::null();
+        let mut map = ptr::null();
+        crate::try_status!(if mode == RowMode::Dead {
+            sift_f2a_ent_dead_rows(e, gref.global_granule_idx, rows, &mut map, err)
+        } else {
             sift_f2a_ent_granule_rows(e, gref.global_granule_idx, rows, &mut dead, &mut map, err)
-        }
-    });
-    // SAFETY: initializes `out`.
-    crate::try_status!(unsafe { scube_init_inner(out, shape, err) });
-    let slot_cut = meta_slot_cut(mr);
-    let rb = rows.as_rows();
-    for i in 0..rb.n {
-        let idx = i as usize;
-        if !rb.excluded.is_null() {
-            // SAFETY: `idx < rb.n`.
-            if unsafe { *rb.excluded.add(idx) } != 0 {
-                continue;
-            }
-        }
-        if mode == RowMode::Live && !dead.is_null() {
-            // SAFETY: `idx < rb.n`.
-            if unsafe { *dead.add(idx) } != 0 {
-                continue;
-            }
-        }
-        if month != SIFT_SCOPE_NO_MONTH {
-            if rb.time.is_null() {
-                continue;
-            }
-            if !rb.time_null.is_null() {
-                // SAFETY: `idx < rb.n`.
-                if unsafe { *rb.time_null.add(idx) } != 0 {
+        });
+        crate::try_status!(scube_init_inner(out, shape, err));
+        let slot_cut = meta_slot_cut(mr);
+        let rb = rows.as_rows();
+        for i in 0..rb.n {
+            let idx = i as usize;
+            if !rb.excluded.is_null() {
+                if *rb.excluded.add(idx) != 0 {
                     continue;
                 }
             }
-            // SAFETY: `idx < rb.n`.
-            if scope_month_of(unsafe { *rb.time.add(idx) }) != month {
-                continue;
-            }
-        }
-        if impure {
-            if !rb.member_null.is_null() {
-                // SAFETY: `idx < rb.n`.
-                if unsafe { *rb.member_null.add(idx) } != 0 {
+            if mode == RowMode::Live && !dead.is_null() {
+                if *dead.add(idx) != 0 {
                     continue;
                 }
             }
-            // SAFETY: `idx < rb.n`.
-            let mem = unsafe { *rb.member.add(idx) };
-            let mut owns = false;
-            // SAFETY: checks ownership via `SIFT_HOST_TRY`.
-            let st = unsafe { sift_f2a_ent_owns(e, mem, r.scope_key, &mut owns, err) };
+            if month != SIFT_SCOPE_NO_MONTH {
+                if rb.time.is_null() {
+                    continue;
+                }
+                if !rb.time_null.is_null() {
+                    if *rb.time_null.add(idx) != 0 {
+                        continue;
+                    }
+                }
+                if scope_month_of(*rb.time.add(idx)) != month {
+                    continue;
+                }
+            }
+            if impure {
+                if !rb.member_null.is_null() {
+                    if *rb.member_null.add(idx) != 0 {
+                        continue;
+                    }
+                }
+                let mem = *rb.member.add(idx);
+                let mut owns = false;
+                let st = sift_f2a_ent_owns(e, mem, r.scope_key, &mut owns, err);
+                if !st.is_ok() {
+                    sift_scube_free(out);
+                    return st;
+                }
+                if !owns {
+                    continue;
+                }
+            }
+            let st = scube_add_row_inner(out, rb, i, map, slot_cut, err);
             if !st.is_ok() {
-                // SAFETY: frees partially built cube on error.
-                unsafe { sift_scube_free(out) };
+                sift_scube_free(out);
                 return st;
             }
-            if !owns {
-                continue;
-            }
         }
-        // SAFETY: folds row `i` into `out`.
-        let st = unsafe { scube_add_row_inner(out, rb, i, map, slot_cut, err) };
-        if !st.is_ok() {
-            // SAFETY: frees partially built cube on error.
-            unsafe { sift_scube_free(out) };
-            return st;
-        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_scope_cube_take_out`.
@@ -306,18 +293,18 @@ pub unsafe fn sift_rs_f2a_scope_cube_take_out(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `q` is valid.
-    let qr = unsafe { &*q };
-    let need = query_need_mask(qr);
-    let mut loss = crate::f2::cube::abi::SiftScopeSubLossC::default();
-    let mut mask = 0u32;
-    // SAFETY: subtracts `sub` from `acc`.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scube_sub_tracked(acc, sub, need, &mut loss, &mut mask, err)
-    });
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = sub_ok(mask, qr) };
-    SiftStatus::Ok
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let qr = &*q;
+        let need = query_need_mask(qr);
+        let mut loss = crate::f2::cube::abi::SiftScopeSubLossC::default();
+        let mut mask = 0u32;
+        crate::try_status!(sift_rs_f2a_scube_sub_tracked(
+            acc, sub, need, &mut loss, &mut mask, err
+        ));
+        *ok_out = sub_ok(mask, qr);
+        SiftStatus::Ok
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -331,16 +318,15 @@ unsafe fn granule_gross(
     out: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let month = q.month;
-    if gref.slice_id == SIFT_SCOPE_PURE_GRANULE {
-        // SAFETY: initializes `out`.
-        crate::try_status!(unsafe { scube_init_inner(out, shape, err) });
-        let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        let mut map = ptr::null();
-        let mut ok = false;
-        // SAFETY: queries granule pre-aggregate cube.
-        let st = unsafe {
-            sift_f2a_ent_granule_cube(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let month = q.month;
+        if gref.slice_id == SIFT_SCOPE_PURE_GRANULE {
+            crate::try_status!(scube_init_inner(out, shape, err));
+            let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+            let mut map = ptr::null();
+            let mut ok = false;
+            let st = sift_f2a_ent_granule_cube(
                 e,
                 gref.global_granule_idx,
                 month,
@@ -348,59 +334,48 @@ unsafe fn granule_gross(
                 &mut map,
                 &mut ok,
                 err,
-            )
-        };
-        if !st.is_ok() {
-            // SAFETY: frees `out`.
-            unsafe { sift_scube_free(out) };
-            return st;
-        }
-        if ok {
-            // SAFETY: merges `c` into `out` and frees `c`.
-            let st = unsafe { fold_gran_cube(out, c.as_ptr(), map, err) };
-            // SAFETY: frees `c`.
-            unsafe { sift_scube_free(c.as_mut_ptr()) };
+            );
             if !st.is_ok() {
-                // SAFETY: frees `out`.
-                unsafe { sift_scube_free(out) };
+                sift_scube_free(out);
                 return st;
             }
-        }
-        return SiftStatus::Ok;
-    }
-    if month == SIFT_SCOPE_NO_MONTH && ref_sliced(gref.slice_id) && !q.unfiltered_excl {
-        // SAFETY: reads L0 slice cube.
-        let slice_opt = match unsafe { read_slice_cube_opt(m, gref.slice_id, q, err) } {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        if let Some(mut c) = slice_opt {
-            let csh = c.shape;
-            if shape.ndims == 0
-                && shape.nrollups == 0
-                && shape.ndsets == 0
-                && (csh.ndims > 0 || csh.nrollups > 0 || csh.ndsets > 0)
-            {
-                // SAFETY: projects to leaf-only shape.
-                let st = unsafe { scube_init_inner(out, shape, err) };
+            if ok {
+                let st = fold_gran_cube(out, c.as_ptr(), map, err);
+                sift_scube_free(c.as_mut_ptr());
                 if !st.is_ok() {
-                    // SAFETY: frees `c`.
-                    unsafe { sift_scube_free(&mut c) };
+                    sift_scube_free(out);
                     return st;
                 }
-                // SAFETY: merges leaves.
-                let st = unsafe { sift_rs_f2a_scube_merge_leaves(out, &c, err) };
-                // SAFETY: frees `c`.
-                unsafe { sift_scube_free(&mut c) };
-                return st;
             }
-            // SAFETY: moves `c` into `out`.
-            unsafe { *out = c };
             return SiftStatus::Ok;
         }
+        if month == SIFT_SCOPE_NO_MONTH && ref_sliced(gref.slice_id) && !q.unfiltered_excl {
+            let slice_opt = match read_slice_cube_opt(m, gref.slice_id, q, err) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+            if let Some(mut c) = slice_opt {
+                let csh = c.shape;
+                if shape.ndims == 0
+                    && shape.nrollups == 0
+                    && shape.ndsets == 0
+                    && (csh.ndims > 0 || csh.nrollups > 0 || csh.ndsets > 0)
+                {
+                    let st = scube_init_inner(out, shape, err);
+                    if !st.is_ok() {
+                        sift_scube_free(&mut c);
+                        return st;
+                    }
+                    let st = sift_rs_f2a_scube_merge_leaves(out, &c, err);
+                    sift_scube_free(&mut c);
+                    return st;
+                }
+                *out = c;
+                return SiftStatus::Ok;
+            }
+        }
+        rows_cube(m, r, gref, q, e, RowMode::All, shape, out, err)
     }
-    // SAFETY: falls back to scanning all rows.
-    unsafe { rows_cube(m, r, gref, q, e, RowMode::All, shape, out, err) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -414,17 +389,22 @@ unsafe fn replace_granule(
     st_out: &mut SiftScopeDeltaStatsC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `acc` is valid.
-    let shape = unsafe { (*acc).shape };
-    let mut gross = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-    let mut live = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-    // SAFETY: reads granule gross cube.
-    crate::check_status(unsafe {
-        granule_gross(m, r, gref, q, e, shape, gross.as_mut_ptr(), err)
-    })?;
-    // SAFETY: reads granule live rows.
-    let st = unsafe {
-        rows_cube(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let shape = (*acc).shape;
+        let mut gross = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let mut live = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        crate::check_status(granule_gross(
+            m,
+            r,
+            gref,
+            q,
+            e,
+            shape,
+            gross.as_mut_ptr(),
+            err,
+        ))?;
+        let st = rows_cube(
             m,
             r,
             gref,
@@ -434,60 +414,47 @@ unsafe fn replace_granule(
             shape,
             live.as_mut_ptr(),
             err,
-        )
-    };
-    if !st.is_ok() {
-        // SAFETY: frees `gross`.
-        unsafe { sift_scube_free(gross.as_mut_ptr()) };
-        return Err(st);
-    }
-    let mut work = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-    // SAFETY: copies `acc` into `work` so failure leaves `acc` intact (atomic delta fold).
-    unsafe { sift_scube_copy(work.as_mut_ptr(), acc) };
+        );
+        if !st.is_ok() {
+            sift_scube_free(gross.as_mut_ptr());
+            return Err(st);
+        }
+        let mut work = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        sift_scube_copy(work.as_mut_ptr(), acc);
 
-    // Apply negative (gross), then positive (live) onto `work`, matching `sift_delta_fold`.
-    let mut ok = false;
-    // SAFETY: subtracts `gross` from `work`.
-    let st = unsafe {
-        sift_rs_f2a_scope_cube_take_out(work.as_mut_ptr(), gross.as_ptr(), q, &mut ok, err)
-    };
-    if !st.is_ok() {
-        // SAFETY: frees temporaries.
-        unsafe {
+        // Apply negative (gross), then positive (live) onto `work`, matching `sift_delta_fold`.
+        let mut ok = false;
+        let st =
+            sift_rs_f2a_scope_cube_take_out(work.as_mut_ptr(), gross.as_ptr(), q, &mut ok, err);
+        if !st.is_ok() {
             sift_scube_free(work.as_mut_ptr());
             sift_scube_free(gross.as_mut_ptr());
             sift_scube_free(live.as_mut_ptr());
+
+            return Err(st);
         }
-        return Err(st);
-    }
-    if ok {
-        // SAFETY: merges `live` into `work`.
-        let st = unsafe { scube_merge_inner(work.as_mut_ptr(), live.as_ptr(), ptr::null(), err) };
-        if !st.is_ok() {
-            // SAFETY: frees temporaries.
-            unsafe {
+        if ok {
+            let st = scube_merge_inner(work.as_mut_ptr(), live.as_ptr(), ptr::null(), err);
+            if !st.is_ok() {
                 sift_scube_free(work.as_mut_ptr());
                 sift_scube_free(gross.as_mut_ptr());
                 sift_scube_free(live.as_mut_ptr());
+
+                return Err(st);
             }
-            return Err(st);
-        }
-        // SAFETY: commits `work` into `acc` and frees old `acc`.
-        unsafe {
+
             sift_scube_free(acc);
             *acc = work.assume_init();
+        } else {
+            sift_scube_free(work.as_mut_ptr());
         }
-    } else {
-        // SAFETY: discards `work`, keeping original `acc`.
-        unsafe { sift_scube_free(work.as_mut_ptr()) };
-    }
-    // SAFETY: frees `gross` and `live`.
-    unsafe {
+
         sift_scube_free(gross.as_mut_ptr());
         sift_scube_free(live.as_mut_ptr());
+
+        st_out.surgical += 1;
+        Ok(ok)
     }
-    st_out.surgical += 1;
-    Ok(ok)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -503,26 +470,24 @@ unsafe fn apply_dead(
     st_out: &mut SiftScopeDeltaStatsC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let cov = sift_f2a_derived_classify_leaf_full(
-        true,
-        true,
-        ndead > 0,
-        true,
-        !heavy_granule(ndead, nrows),
-    );
-    if cov == SIFT_COV_DIRECT {
-        return Ok(true);
-    }
-    if cov == SIFT_COV_REFOLD {
-        // SAFETY: surgically replaces granule.
-        return unsafe { replace_granule(acc, m, r, gref, q, e, st_out, err) };
-    }
-    // SAFETY: `acc` is valid.
-    let shape = unsafe { (*acc).shape };
-    let mut dead = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-    // SAFETY: reads dead rows into `dead`.
-    crate::check_status(unsafe {
-        rows_cube(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cov = sift_f2a_derived_classify_leaf_full(
+            true,
+            true,
+            ndead > 0,
+            true,
+            !heavy_granule(ndead, nrows),
+        );
+        if cov == SIFT_COV_DIRECT {
+            return Ok(true);
+        }
+        if cov == SIFT_COV_REFOLD {
+            return replace_granule(acc, m, r, gref, q, e, st_out, err);
+        }
+        let shape = (*acc).shape;
+        let mut dead = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        crate::check_status(rows_cube(
             m,
             r,
             gref,
@@ -532,24 +497,20 @@ unsafe fn apply_dead(
             shape,
             dead.as_mut_ptr(),
             err,
-        )
-    })?;
-    // SAFETY: `dead` is initialized.
-    let dead_rc = unsafe { (*dead.as_ptr()).row_count };
-    let mut ok = true;
-    if dead_rc > 0 {
-        // SAFETY: subtracts dead rows from `acc`.
-        let st = unsafe { sift_rs_f2a_scope_cube_take_out(acc, dead.as_ptr(), q, &mut ok, err) };
-        if !st.is_ok() {
-            // SAFETY: frees `dead`.
-            unsafe { sift_scube_free(dead.as_mut_ptr()) };
-            return Err(st);
+        ))?;
+        let dead_rc = (*dead.as_ptr()).row_count;
+        let mut ok = true;
+        if dead_rc > 0 {
+            let st = sift_rs_f2a_scope_cube_take_out(acc, dead.as_ptr(), q, &mut ok, err);
+            if !st.is_ok() {
+                sift_scube_free(dead.as_mut_ptr());
+                return Err(st);
+            }
         }
+        sift_scube_free(dead.as_mut_ptr());
+        st_out.subtracted += 1;
+        Ok(ok)
     }
-    // SAFETY: frees `dead`.
-    unsafe { sift_scube_free(dead.as_mut_ptr()) };
-    st_out.subtracted += 1;
-    Ok(ok)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -565,16 +526,16 @@ unsafe fn granule_contribution(
     st_out: &mut SiftScopeDeltaStatsC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let month = q.month;
-    let pure = gref.slice_id == SIFT_SCOPE_PURE_GRANULE;
-    if ndead == 0 && pure {
-        let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        let mut map = ptr::null();
-        let mut ok = false;
-        let mut has_cb = false;
-        // SAFETY: tries granule pre-aggregate cube.
-        crate::try_status!(unsafe {
-            crate::f2::cube::abi::sift_f2a_ent_granule_cube_opt(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let month = q.month;
+        let pure = gref.slice_id == SIFT_SCOPE_PURE_GRANULE;
+        if ndead == 0 && pure {
+            let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+            let mut map = ptr::null();
+            let mut ok = false;
+            let mut has_cb = false;
+            crate::try_status!(crate::f2::cube::abi::sift_f2a_ent_granule_cube_opt(
                 e,
                 gref.global_granule_idx,
                 month,
@@ -583,71 +544,66 @@ unsafe fn granule_contribution(
                 &mut has_cb,
                 &mut ok,
                 err,
-            )
-        });
-        if has_cb {
-            if ok {
-                // SAFETY: folds granule cube into `acc`.
-                let st = unsafe { fold_gran_cube(acc, c.as_ptr(), map, err) };
-                // SAFETY: frees `c`.
-                unsafe { sift_scube_free(c.as_mut_ptr()) };
-                return st;
-            }
-            return SiftStatus::Ok;
-        }
-    }
-    if ndead == 0 && ref_sliced(gref.slice_id) && !q.unfiltered_excl {
-        // SAFETY: reads L0 slice cube.
-        let slice_opt = match unsafe { read_slice_cube_opt(m, gref.slice_id, q, err) } {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        if let Some(mut c) = slice_opt {
-            if month == SIFT_SCOPE_NO_MONTH {
-                // SAFETY: folds slice cube.
-                let st = unsafe { fold_gran_cube(acc, &c, ptr::null(), err) };
-                // SAFETY: frees `c`.
-                unsafe { sift_scube_free(&mut c) };
-                return st;
-            }
-            if !c.has_time {
-                // SAFETY: frees `c`.
-                unsafe { sift_scube_free(&mut c) };
+            ));
+            if has_cb {
+                if ok {
+                    let st = fold_gran_cube(acc, c.as_ptr(), map, err);
+                    sift_scube_free(c.as_mut_ptr());
+                    return st;
+                }
                 return SiftStatus::Ok;
             }
-            let lo_m = scope_month_of(c.time_min);
-            let hi_m = scope_month_of(c.time_max);
-            if hi_m < month || lo_m > month {
-                // SAFETY: frees `c`.
-                unsafe { sift_scube_free(&mut c) };
-                return SiftStatus::Ok;
-            }
-            if lo_m == month
-                && hi_m == month
-                && (r.flags & SIFT_L2_NULL_TIME_KNOWN) != 0
-                && (r.flags & SIFT_L2_HAS_NULL_TIME) == 0
-            {
-                // SAFETY: folds single-month slice cube.
-                let st = unsafe { fold_gran_cube(acc, &c, ptr::null(), err) };
-                // SAFETY: frees `c`.
-                unsafe { sift_scube_free(&mut c) };
-                return st;
-            }
-            // SAFETY: frees `c`.
-            unsafe { sift_scube_free(&mut c) };
         }
+        if ndead == 0 && ref_sliced(gref.slice_id) && !q.unfiltered_excl {
+            let slice_opt = match read_slice_cube_opt(m, gref.slice_id, q, err) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+            if let Some(mut c) = slice_opt {
+                if month == SIFT_SCOPE_NO_MONTH {
+                    let st = fold_gran_cube(acc, &c, ptr::null(), err);
+                    sift_scube_free(&mut c);
+                    return st;
+                }
+                if !c.has_time {
+                    sift_scube_free(&mut c);
+                    return SiftStatus::Ok;
+                }
+                let lo_m = scope_month_of(c.time_min);
+                let hi_m = scope_month_of(c.time_max);
+                if hi_m < month || lo_m > month {
+                    sift_scube_free(&mut c);
+                    return SiftStatus::Ok;
+                }
+                if lo_m == month
+                    && hi_m == month
+                    && (r.flags & SIFT_L2_NULL_TIME_KNOWN) != 0
+                    && (r.flags & SIFT_L2_HAS_NULL_TIME) == 0
+                {
+                    let st = fold_gran_cube(acc, &c, ptr::null(), err);
+                    sift_scube_free(&mut c);
+                    return st;
+                }
+                sift_scube_free(&mut c);
+            }
+        }
+        let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        crate::try_status!(rows_cube(
+            m,
+            r,
+            gref,
+            q,
+            e,
+            RowMode::Live,
+            shape,
+            c.as_mut_ptr(),
+            err
+        ));
+        st_out.granule_scans += 1;
+        let st = scube_merge_inner(acc, c.as_ptr(), ptr::null(), err);
+        sift_scube_free(c.as_mut_ptr());
+        st
     }
-    let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-    // SAFETY: scans live rows.
-    crate::try_status!(unsafe {
-        rows_cube(m, r, gref, q, e, RowMode::Live, shape, c.as_mut_ptr(), err)
-    });
-    st_out.granule_scans += 1;
-    // SAFETY: merges into `acc` and frees `c`.
-    let st = unsafe { scube_merge_inner(acc, c.as_ptr(), ptr::null(), err) };
-    // SAFETY: frees `c`.
-    unsafe { sift_scube_free(c.as_mut_ptr()) };
-    st
 }
 
 pub(crate) mod live;

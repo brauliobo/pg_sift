@@ -50,7 +50,7 @@ pub unsafe fn sift_derived_range_has_dirty(bits: *const u64, start: u32, span: u
     range_has_dirty(words, start, span)
 }
 
-unsafe fn push_dirty_range(split: &mut SiftPreaggSplitOut, item: SiftPreaggDirtyRange) {
+fn push_dirty_range(split: &mut SiftPreaggSplitOut, item: SiftPreaggDirtyRange) {
     if split.ndirty == split.dirty_cap {
         let next = if split.dirty_cap == 0 {
             16
@@ -85,47 +85,42 @@ pub(crate) unsafe fn sift_derived_split_bisect(
     parts: *const SiftDerivedPartPlan,
     target_ranges: c_int,
 ) {
-    // SAFETY: `split` is valid and writable per caller contract.
-    let Some(sp) = (unsafe { split.as_mut() }) else {
-        return;
-    };
-    while sp.ndirty < target_ranges {
-        let nd = sp.ndirty.max(0) as usize;
-        // SAFETY: `sp.dirty` covers `nd` valid entries.
-        let ranges = unsafe { opt_slice_mut(sp.dirty, nd) };
-        let mut best: Option<(usize, u32)> = None;
-        for (i, r) in ranges.iter().enumerate() {
-            let bits_ptr = if parts.is_null() || r.part_idx < 0 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(sp) = split.as_mut() else {
+            return;
+        };
+        while sp.ndirty < target_ranges {
+            let nd = sp.ndirty.max(0) as usize;
+            let ranges = opt_slice_mut(sp.dirty, nd);
+            let mut best: Option<(usize, u32)> = None;
+            for (i, r) in ranges.iter().enumerate() {
+                let bits_ptr = if parts.is_null() || r.part_idx < 0 {
+                    ptr::null()
+                } else {
+                    (*parts.add(r.part_idx as usize)).dirty_bits.cast_const()
+                };
+                let span = r.end.saturating_sub(r.first);
+                let words = bit_words(bits_ptr, r.end);
+                let dirty = range_count_dirty(words, r.first, span);
+                let best_dirty = best.map_or(1, |(_, d)| d);
+                if dirty > best_dirty {
+                    best = Some((i, dirty));
+                }
+            }
+            let Some((best_idx, best_dirty)) = best else {
+                break;
+            };
+            let orig = ranges[best_idx];
+            let bits_ptr = if parts.is_null() || orig.part_idx < 0 {
                 ptr::null()
             } else {
-                // SAFETY: `r.part_idx` indexes `parts` per caller contract.
-                unsafe { (*parts.add(r.part_idx as usize)).dirty_bits.cast_const() }
+                (*parts.add(orig.part_idx as usize)).dirty_bits.cast_const()
             };
-            let span = r.end.saturating_sub(r.first);
-            // SAFETY: `bits_ptr` covers `[r.first, r.end)` when non-null.
-            let words = unsafe { bit_words(bits_ptr, r.end) };
-            let dirty = range_count_dirty(words, r.first, span);
-            let best_dirty = best.map_or(1, |(_, d)| d);
-            if dirty > best_dirty {
-                best = Some((i, dirty));
-            }
-        }
-        let Some((best_idx, best_dirty)) = best else {
-            break;
-        };
-        let orig = ranges[best_idx];
-        let bits_ptr = if parts.is_null() || orig.part_idx < 0 {
-            ptr::null()
-        } else {
-            // SAFETY: `orig.part_idx` indexes `parts` per caller contract.
-            unsafe { (*parts.add(orig.part_idx as usize)).dirty_bits.cast_const() }
-        };
-        // SAFETY: `bits_ptr` covers `[orig.first, orig.end)` when non-null.
-        let words = unsafe { bit_words(bits_ptr, orig.end) };
-        let mid = dirty_range_bisect_mid(words, orig.first, orig.end, best_dirty);
-        ranges[best_idx].end = mid;
-        // SAFETY: pushes second half onto `sp.dirty`.
-        unsafe {
+            let words = bit_words(bits_ptr, orig.end);
+            let mid = dirty_range_bisect_mid(words, orig.first, orig.end, best_dirty);
+            ranges[best_idx].end = mid;
+
             push_dirty_range(
                 sp,
                 SiftPreaggDirtyRange {

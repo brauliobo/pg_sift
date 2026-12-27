@@ -136,7 +136,7 @@ pub(super) fn loc_eq(a: CRelFileLocator, b: CRelFileLocator) -> bool {
 }
 
 #[inline]
-pub(super) unsafe fn bridge_get(create: bool) -> *mut BridgeShmState {
+pub(super) fn bridge_get(create: bool) -> *mut BridgeShmState {
     let mut ptr_out = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -147,26 +147,26 @@ pub(super) unsafe fn bridge_get(create: bool) -> *mut BridgeShmState {
 }
 
 #[inline]
-pub(super) unsafe fn owner_alive(e: &BridgeEntry) -> bool {
-    unsafe { sift_pg_w6a_proc_alive(e.owner_pid, e.owner_procno) }
+pub(super) fn owner_alive(e: &BridgeEntry) -> bool {
+    sift_pg_w6a_proc_alive(e.owner_pid, e.owner_procno)
 }
 
-pub(super) unsafe fn bridge_reap_dead_builds(st: &mut BridgeStripeState) {
+pub(super) fn bridge_reap_dead_builds(st: &mut BridgeStripeState) {
     Phase::ReapDeadBuilds.visit();
     for b in &mut st.builds {
-        if b.in_use && !unsafe { sift_pg_w6a_proc_alive(b.owner_pid, b.owner_procno) } {
+        if b.in_use && !sift_pg_w6a_proc_alive(b.owner_pid, b.owner_procno) {
             b.in_use = false;
         }
     }
 }
 
-pub(super) unsafe fn bridge_min_build_serial(st: &BridgeStripeState, loc: CRelFileLocator) -> u64 {
+pub(super) fn bridge_min_build_serial(st: &BridgeStripeState, loc: CRelFileLocator) -> u64 {
     let mut min_serial = u64::MAX;
     Phase::MinBuildSerial.visit();
     for b in &st.builds {
         if b.in_use
             && loc_eq(b.locator, loc)
-            && unsafe { sift_pg_w6a_proc_alive(b.owner_pid, b.owner_procno) }
+            && sift_pg_w6a_proc_alive(b.owner_pid, b.owner_procno)
             && b.since_serial < min_serial
         {
             min_serial = b.since_serial;
@@ -175,14 +175,14 @@ pub(super) unsafe fn bridge_min_build_serial(st: &BridgeStripeState, loc: CRelFi
     min_serial
 }
 
-pub(super) unsafe fn bridge_reap_dead(st: &mut BridgeStripeState) {
+pub(super) fn bridge_reap_dead(st: &mut BridgeStripeState) {
     for e in &mut st.entries {
-        if e.in_use && !e.ready && !unsafe { owner_alive(e) } {
+        if e.in_use && !e.ready && !owner_alive(e) {
             e.in_use = false;
         }
     }
     for c in &mut st.consumers {
-        if c.in_use && !unsafe { sift_pg_w6a_proc_alive(c.owner_pid, c.owner_procno) } {
+        if c.in_use && !sift_pg_w6a_proc_alive(c.owner_pid, c.owner_procno) {
             c.in_use = false;
         }
     }
@@ -193,9 +193,9 @@ pub(super) unsafe fn bridge_lock_stripe(
     loc: CRelFileLocator,
 ) -> (i32, *mut BridgeStripeState) {
     let si = unsafe { sift_pg_w6a_bridge_stripe(&loc) };
-    unsafe { sift_pg_w6a_bridge_lock(si, true, false) };
+    sift_pg_w6a_bridge_lock(si, true, false);
     let st = unsafe { &mut (*s).stripe[si as usize] };
-    unsafe { bridge_reap_dead(st) };
+    bridge_reap_dead(st);
     (si, st as *mut BridgeStripeState)
 }
 
@@ -205,24 +205,21 @@ pub(super) unsafe fn with_locked_stripe<R>(
     exclusive: bool,
     f: impl FnOnce(&mut BridgeStripeState) -> R,
 ) -> R {
-    unsafe { sift_pg_w6a_bridge_lock(si, exclusive, false) };
+    sift_pg_w6a_bridge_lock(si, exclusive, false);
     let res = f(unsafe { &mut (*s).stripe[si as usize] });
-    unsafe { sift_pg_w6a_bridge_unlock(si, false) };
+    sift_pg_w6a_bridge_unlock(si, false);
     res
 }
 
-pub(super) unsafe fn consumer_slot_update(slot: i32, set_ver: bool, snap_version: u64) {
+pub(super) fn consumer_slot_update(slot: i32, set_ver: bool, snap_version: u64) {
     if slot < 0 {
         return;
     }
-    let s = unsafe { bridge_get(false) };
+    let s = bridge_get(false);
     if s.is_null() {
         return;
     }
-    let si = slot / SIFT_BRIDGE_CONSUMER_SLOTS as i32;
-    let idx = (slot % SIFT_BRIDGE_CONSUMER_SLOTS as i32) as usize;
-    let (mut pid, mut procno) = (0i32, 0i32);
-    unsafe { sift_pg_w6a_proc_self(&mut pid, &mut procno) };
+    let (si, idx, pid) = slot_stripe_pid(slot, SIFT_BRIDGE_CONSUMER_SLOTS);
     unsafe {
         with_locked_stripe(s, si, true, |st| {
             let c = &mut st.consumers[idx];
@@ -237,6 +234,16 @@ pub(super) unsafe fn consumer_slot_update(slot: i32, set_ver: bool, snap_version
     }
 }
 
+pub(super) fn slot_stripe_pid(slot: i32, per_stripe: usize) -> (i32, usize, i32) {
+    let (mut pid, mut procno) = (0i32, 0i32);
+    sift_pg_w6a_proc_self(&mut pid, &mut procno);
+    (
+        slot / per_stripe as i32,
+        (slot % per_stripe as i32) as usize,
+        pid,
+    )
+}
+
 pub(super) unsafe fn bridge_input_extents(
     rel: *mut HostRel,
     part_id: u64,
@@ -245,9 +252,11 @@ pub(super) unsafe fn bridge_input_extents(
     ndesc: i32,
     ext: &mut CExtVec,
 ) -> bool {
-    let mut cx = ptr::null_mut();
-    let cur = sift_host_current_mcxt();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut cx = ptr::null_mut();
+        let cur = sift_host_current_mcxt();
+
         pg_rs_call(rel, |eb| {
             sift_pg_mcxt_create(
                 cur,
@@ -256,20 +265,18 @@ pub(super) unsafe fn bridge_input_extents(
                 &mut cx,
                 eb,
             )
-        })
-    };
-    let mut ok = true;
-    for i in 0..ndesc.max(0) as usize {
-        if !ok {
-            break;
-        }
-        let desc = unsafe { &*inputs.add(i * stride).cast::<SiftPartDesc>() };
-        let old = unsafe { sift_pg_mcxt_switch(cx) };
-        let (mut dvext, mut ndv, mut blocks, mut nblocks) =
-            (ptr::null_mut(), 0i32, ptr::null_mut(), 0i32);
-        let mut eb = SiftErrBuf::zeroed();
-        let st = unsafe {
-            sift_pg_w6a_bridge_part_extents(
+        });
+        let mut ok = true;
+        for i in 0..ndesc.max(0) as usize {
+            if !ok {
+                break;
+            }
+            let desc = &*inputs.add(i * stride).cast::<SiftPartDesc>();
+            let old = sift_pg_mcxt_switch(cx);
+            let (mut dvext, mut ndv, mut blocks, mut nblocks) =
+                (ptr::null_mut(), 0i32, ptr::null_mut(), 0i32);
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_pg_w6a_bridge_part_extents(
                 rel,
                 part_id,
                 desc,
@@ -278,24 +285,22 @@ pub(super) unsafe fn bridge_input_extents(
                 &mut blocks,
                 &mut nblocks,
                 &mut eb,
-            )
-        };
-        unsafe {
-            let _ = sift_pg_mcxt_switch(old);
-        }
-        if st != SiftStatus::Ok {
-            unsafe {
-                let mut eb2 = SiftErrBuf::zeroed();
-                let _ = sift_host_pg_mcxt_delete(cx, &mut eb2);
-                pg_rs_call(rel, |e| {
-                    *e = eb;
-                    st
-                });
+            );
+            {
+                let _ = sift_pg_mcxt_switch(old);
             }
-        }
-        ok = (ext.n + nblocks + ndv + 1) as usize <= SIFT_BRIDGE_MAX_EXTENTS;
-        if ok {
-            unsafe {
+            if st != SiftStatus::Ok {
+                {
+                    let mut eb2 = SiftErrBuf::zeroed();
+                    let _ = sift_host_pg_mcxt_delete(cx, &mut eb2);
+                    pg_rs_call(rel, |e| {
+                        *e = eb;
+                        st
+                    });
+                }
+            }
+            ok = (ext.n + nblocks + ndv + 1) as usize <= SIFT_BRIDGE_MAX_EXTENTS;
+            if ok {
                 for &e in sift_pg_base::guard::opt_slice(blocks, nblocks.max(0) as usize) {
                     pg_rs_call(rel, |e2| {
                         sift_pg_w6a_ext_vec_add(ext, e.start, e.nblocks, e2)
@@ -312,11 +317,11 @@ pub(super) unsafe fn bridge_input_extents(
                     });
                 }
             }
+            pg_rs_call(rel, |eb| sift_host_pg_mcxt_reset(cx, eb));
         }
-        unsafe { pg_rs_call(rel, |eb| sift_host_pg_mcxt_reset(cx, eb)) };
+        pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(cx, eb));
+        ok
     }
-    unsafe { pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(cx, eb)) };
-    ok
 }
 
 #[inline]
@@ -334,93 +339,92 @@ pub unsafe fn sift_f2s_bridge_begin(
     outputs: *const SiftPartDesc,
     nnew: i32,
 ) -> i32 {
-    Phase::BridgeBegin.visit();
-    if nold <= 0 || nold as usize > SIFT_BRIDGE_MAX_OLD || nnew as usize > SIFT_BRIDGE_MAX_NEW {
-        return -1;
-    }
-    let s = unsafe { bridge_get(true) };
-    if s.is_null() {
-        return -1;
-    }
-    let mut ext = CExtVec {
-        ext: ptr::null_mut(),
-        n: 0,
-        cap: 0,
-    };
-    if !unsafe { bridge_input_extents(rel, part_id, inputs, stride, nold, &mut ext) } {
-        if !ext.ext.is_null() {
-            unsafe { sift_host_free(ext.ext) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        Phase::BridgeBegin.visit();
+        if nold <= 0 || nold as usize > SIFT_BRIDGE_MAX_OLD || nnew as usize > SIFT_BRIDGE_MAX_NEW {
+            return -1;
         }
-        return -1;
-    }
-    let mut new_sigs = [0u64; SIFT_BRIDGE_MAX_NEW];
-    for (i, out_d) in unsafe { sift_pg_base::guard::opt_slice(outputs, nnew.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        let mut slen = 0u32;
-        if out_d.dv_blk != INVALID_BLOCK_NUMBER {
-            unsafe {
+        let s = bridge_get(true);
+        if s.is_null() {
+            return -1;
+        }
+        let mut ext = CExtVec {
+            ext: ptr::null_mut(),
+            n: 0,
+            cap: 0,
+        };
+        if !bridge_input_extents(rel, part_id, inputs, stride, nold, &mut ext) {
+            if !ext.ext.is_null() {
+                sift_host_free(ext.ext);
+            }
+            return -1;
+        }
+        let mut new_sigs = [0u64; SIFT_BRIDGE_MAX_NEW];
+        for (i, out_d) in sift_pg_base::guard::opt_slice(outputs, nnew.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
+            let mut slen = 0u32;
+            if out_d.dv_blk != INVALID_BLOCK_NUMBER {
                 pg_rs_call(rel, |eb| {
                     sift_pg_w6a_dv_stream_len(rel, out_d.dv_blk, &mut slen, eb)
-                })
-            };
+                });
+            }
+            new_sigs[i] = part_dv_sig(out_d, slen);
         }
-        new_sigs[i] = part_dv_sig(out_d, slen);
-    }
-    let fence = unsafe { sift_pg_w6a_top_fxid() };
-    let loc = unsafe { sift_pg_rel_locator(rel) };
-    let (mut pid, mut procno) = (0i32, 0i32);
-    unsafe { sift_pg_w6a_proc_self(&mut pid, &mut procno) };
-    let (si, st_ptr) = unsafe { bridge_lock_stripe(s, loc) };
-    let st = unsafe { &mut *st_ptr };
-    let mut slot = -1i32;
-    for i in 0..SIFT_BRIDGE_STRIPE_SLOTS {
-        if !st.entries[i].in_use {
-            slot = i as i32;
-            break;
+        let fence = sift_pg_w6a_top_fxid();
+        let loc = sift_pg_rel_locator(rel);
+        let (mut pid, mut procno) = (0i32, 0i32);
+        sift_pg_w6a_proc_self(&mut pid, &mut procno);
+        let (si, st_ptr) = bridge_lock_stripe(s, loc);
+        let st = &mut *st_ptr;
+        let mut slot = -1i32;
+        for i in 0..SIFT_BRIDGE_STRIPE_SLOTS {
+            if !st.entries[i].in_use {
+                slot = i as i32;
+                break;
+            }
         }
-    }
-    if slot >= 0 {
-        st.serial += 1;
-        let serial = st.serial;
-        let e = &mut st.entries[slot as usize];
-        e.in_use = true;
-        e.ready = false;
-        e.serial = serial;
-        e.fence = fence;
-        e.owner_pid = pid;
-        e.owner_procno = procno;
-        e.locator = loc;
-        e.part_id = part_id;
-        e.nold = nold as u32;
-        e.nnew = nnew as u32;
-        e.nextents = ext.n as u32;
-        if ext.n > 0 {
-            unsafe { ptr::copy_nonoverlapping(ext.ext, e.extents.as_mut_ptr(), ext.n as usize) };
-        }
-        for j in 0..nold as usize {
-            unsafe {
+        if slot >= 0 {
+            st.serial += 1;
+            let serial = st.serial;
+            let e = &mut st.entries[slot as usize];
+            e.in_use = true;
+            e.ready = false;
+            e.serial = serial;
+            e.fence = fence;
+            e.owner_pid = pid;
+            e.owner_procno = procno;
+            e.locator = loc;
+            e.part_id = part_id;
+            e.nold = nold as u32;
+            e.nnew = nnew as u32;
+            e.nextents = ext.n as u32;
+            if ext.n > 0 {
+                ptr::copy_nonoverlapping(ext.ext, e.extents.as_mut_ptr(), ext.n as usize);
+            }
+            for j in 0..nold as usize {
                 ptr::copy_nonoverlapping(
                     inputs.add(j * stride).cast::<SiftPartDesc>(),
                     &mut e.old_parts[j],
                     1,
-                )
-            };
+                );
+            }
+            for j in 0..nnew as usize {
+                e.new_gens[j] = (*outputs.add(j)).part_gen;
+                e.new_dv_sigs[j] = new_sigs[j];
+            }
+            slot += si * SIFT_BRIDGE_STRIPE_SLOTS as i32;
         }
-        for j in 0..nnew as usize {
-            e.new_gens[j] = unsafe { (*outputs.add(j)).part_gen };
-            e.new_dv_sigs[j] = new_sigs[j];
-        }
-        slot += si * SIFT_BRIDGE_STRIPE_SLOTS as i32;
-    }
-    unsafe {
+
         sift_pg_w6a_bridge_unlock(si, false);
         if !ext.ext.is_null() {
             sift_host_free(ext.ext);
         }
+
+        slot
     }
-    slot
 }
 
 /// Replaces `sift_f2s_bridge_finish` (`src/col/f2/scope/bridge.c`).
@@ -429,7 +433,7 @@ pub unsafe extern "C" fn sift_f2s_bridge_finish(slot: i32, committed: bool) {
     if slot < 0 {
         return;
     }
-    let s = unsafe { bridge_get(false) };
+    let s = bridge_get(false);
     if s.is_null() {
         return;
     }
@@ -453,7 +457,7 @@ pub unsafe extern "C" fn sift_f2s_bridge_fence(
     nblocks: u32,
     release: u64,
 ) -> bool {
-    let s = unsafe { sift_pg_w6a_bridge_shm_cached().cast::<BridgeShmState>() };
+    let s = sift_pg_w6a_bridge_shm_cached().cast::<BridgeShmState>();
     if s.is_null() {
         return false;
     }
@@ -484,7 +488,7 @@ pub unsafe extern "C" fn sift_f2s_bridge_fence(
 
 /// Replaces `sift_f2s_bridge_attach` (`src/col/f2/scope/bridge.c`).
 pub unsafe fn sift_f2s_bridge_attach() {
-    let _ = unsafe { bridge_get(false) };
+    let _ = bridge_get(false);
 }
 
 /// Replaces `sift_f2s_bridge_needed` (`src/col/f2/scope/bridge.c`).
@@ -502,7 +506,7 @@ pub unsafe extern "C" fn sift_f2s_bridge_needed(rel: *mut HostRel) -> bool {
     if is_scoped || has_deps || unsafe { sift_f2s_lineage_has_consumers(rel.cast()) } {
         return true;
     }
-    let s = unsafe { bridge_get(false) };
+    let s = bridge_get(false);
     if s.is_null() {
         return false;
     }
@@ -518,13 +522,13 @@ pub unsafe extern "C" fn sift_f2s_bridge_needed(rel: *mut HostRel) -> bool {
 
 /// Replaces `sift_f2s_lineage_consumer_begin` (`src/col/f2/scope/bridge.c`).
 pub(crate) unsafe fn sift_f2s_lineage_consumer_begin(base: *mut c_void, index_oid: u32) -> i32 {
-    let s = unsafe { bridge_get(true) };
+    let s = bridge_get(true);
     if s.is_null() {
         return -1;
     }
     let loc = unsafe { sift_pg_rel_locator(base.cast()) };
     let (mut pid, mut procno) = (0i32, 0i32);
-    unsafe { sift_pg_w6a_proc_self(&mut pid, &mut procno) };
+    sift_pg_w6a_proc_self(&mut pid, &mut procno);
     let (si, st_ptr) = unsafe { bridge_lock_stripe(s, loc) };
     let st = unsafe { &mut *st_ptr };
     let mut slot = -1i32;
@@ -542,23 +546,23 @@ pub(crate) unsafe fn sift_f2s_lineage_consumer_begin(base: *mut c_void, index_oi
             break;
         }
     }
-    unsafe { sift_pg_w6a_bridge_unlock(si, false) };
+    sift_pg_w6a_bridge_unlock(si, false);
     slot
 }
 
 /// Replaces `sift_f2s_lineage_consumer_set_version` (`src/col/f2/scope/bridge.c`).
-pub(crate) unsafe fn sift_f2s_lineage_consumer_set_version(slot: i32, snap_version: u64) {
-    unsafe { consumer_slot_update(slot, true, snap_version) };
+pub(crate) fn sift_f2s_lineage_consumer_set_version(slot: i32, snap_version: u64) {
+    consumer_slot_update(slot, true, snap_version);
 }
 
 /// Replaces `sift_f2s_lineage_consumer_end` (`src/col/f2/scope/bridge.c`).
-pub(crate) unsafe fn sift_f2s_lineage_consumer_end(slot: i32) {
-    unsafe { consumer_slot_update(slot, false, 0) };
+pub(crate) fn sift_f2s_lineage_consumer_end(slot: i32) {
+    consumer_slot_update(slot, false, 0);
 }
 
 /// Replaces `sift_f2s_lineage_has_consumers` (`src/col/f2/scope/bridge.c`).
 pub unsafe extern "C" fn sift_f2s_lineage_has_consumers(base: *mut c_void) -> bool {
-    let s = unsafe { bridge_get(false) };
+    let s = bridge_get(false);
     if s.is_null() {
         return false;
     }
@@ -614,7 +618,7 @@ pub(super) unsafe extern "C" fn mark_summary_cb(
 /// Replaces `sift_f2s_bridge_prune` (`src/col/f2/scope/bridge.c`).
 pub unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel) {
     let prune_lineage = !BRIDGE_SKIP_LINEAGE.with(Cell::get);
-    let s = unsafe { bridge_get(false) };
+    let s = bridge_get(false);
     if s.is_null() {
         if prune_lineage {
             unsafe { sift_f2s_lineage_prune(rel) };

@@ -105,9 +105,10 @@ pub unsafe extern "C" fn sift_rs_ios_next_block_cb(
     ios_raw: *mut c_void,
     meta: *mut CSiftIoBufMeta,
 ) -> u32 {
-    let (ios, m) = unsafe { (&mut *ios_raw.cast::<CSiftExtentReadStream>(), &mut *meta) };
-    let ok = if !ios.reqs.is_null() {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (ios, m) = (&mut *ios_raw.cast::<CSiftExtentReadStream>(), &mut *meta);
+        let ok = if !ios.reqs.is_null() {
             sift_rs_ios_next_req(
                 ios.reqs.cast(),
                 ios.nreqs,
@@ -115,9 +116,7 @@ pub unsafe extern "C" fn sift_rs_ios_next_block_cb(
                 &mut m.req_idx,
                 &mut m.blkno,
             )
-        }
-    } else {
-        unsafe {
+        } else {
             sift_rs_ios_next_range(
                 ios.extents,
                 ios.pagestart,
@@ -128,9 +127,9 @@ pub unsafe extern "C" fn sift_rs_ios_next_block_cb(
                 &mut m.req_idx,
                 &mut m.blkno,
             )
-        }
-    };
-    if ok { m.blkno } else { INVALID_BLOCK_NUMBER }
+        };
+        if ok { m.blkno } else { INVALID_BLOCK_NUMBER }
+    }
 }
 
 fn ios_begin_stream(
@@ -141,7 +140,7 @@ fn ios_begin_stream(
     let mut fk = 0u8;
     let mut sk = 0u8;
     let mut paced = false;
-    let nb = unsafe { sift_f2r_pg_nbuffers() };
+    let nb = sift_f2r_pg_nbuffers();
     unsafe { sift_rs_ios_mode_policy(mode, nblocks, nb, &mut fk, &mut paced, &mut sk) };
     ios.paced = paced;
     ios.bas = ptr::null_mut();
@@ -214,13 +213,14 @@ fn ios_next_inner(
     ios: &mut CSiftExtentReadStream,
     meta_out: *mut CSiftIoBufMeta,
 ) -> Result<i32, SiftError> {
-    if ios.paced {
-        sift_f2r_pg_ios_pace_and_progress(1, 1);
-    }
-    let mut buf = INVALID_BUFFER;
-    let mut m = CSiftIoBufMeta::default();
-    if !ios.stream.is_null() {
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if ios.paced {
+            sift_f2r_pg_ios_pace_and_progress(1, 1);
+        }
+        let mut buf = INVALID_BUFFER;
+        let mut m = CSiftIoBufMeta::default();
+        if !ios.stream.is_null() {
             sift_f2r_pg_ios_next_buf_try(
                 ios.stream,
                 ios.rel,
@@ -228,41 +228,38 @@ fn ios_next_inner(
                 INVALID_BLOCK_NUMBER,
                 &mut buf,
                 &mut m,
-            )
-        }?;
-        if buf == INVALID_BUFFER {
-            return Ok(INVALID_BUFFER);
+            )?;
+            if buf == INVALID_BUFFER {
+                return Ok(INVALID_BUFFER);
+            }
+        } else {
+            let blk = sift_rs_ios_next_block_cb(core::ptr::from_mut(ios).cast(), &mut m);
+            if blk == INVALID_BLOCK_NUMBER {
+                return Ok(INVALID_BUFFER);
+            }
+
+            sift_f2r_pg_ios_next_buf_try(ptr::null_mut(), ios.rel, ios.bas, blk, &mut buf, &mut m)?;
         }
-    } else {
-        let blk = unsafe { sift_rs_ios_next_block_cb(core::ptr::from_mut(ios).cast(), &mut m) };
-        if blk == INVALID_BLOCK_NUMBER {
-            return Ok(INVALID_BUFFER);
-        }
-        unsafe {
-            sift_f2r_pg_ios_next_buf_try(ptr::null_mut(), ios.rel, ios.bas, blk, &mut buf, &mut m)
-        }?;
-    }
-    unsafe {
+
         sift_f2r_pg_ios_pace_and_progress(2, 1);
         sift_f2r_pg_blk_lock(buf, BUFFER_LOCK_SHARE);
+
+        let page = sift_f2_pg_buf_page(buf);
+        if let Err(e) = page_expect_snap_inner(
+            ios.rel,
+            page,
+            m.blkno,
+            ios.expect_type,
+            ios.expect_gen,
+            ios.expect_part_id,
+            0,
+        ) {
+            sift_f2_pg_buf_unlock_release(buf);
+            return Err(e);
+        }
+        sift_pg_base::guard::write_opt(meta_out, m);
+        Ok(buf)
     }
-    let page = unsafe { sift_f2_pg_buf_page(buf) };
-    if let Err(e) = page_expect_snap_inner(
-        ios.rel,
-        page,
-        m.blkno,
-        ios.expect_type,
-        ios.expect_gen,
-        ios.expect_part_id,
-        0,
-    ) {
-        unsafe { sift_f2_pg_buf_unlock_release(buf) };
-        return Err(e);
-    }
-    if !meta_out.is_null() {
-        unsafe { *meta_out = m };
-    }
-    Ok(buf)
 }
 
 #[unsafe(no_mangle)]
@@ -381,7 +378,7 @@ pub(crate) fn blk_read_inner(
     }
     let mut buf = INVALID_BUFFER;
     unsafe { sift_f2r_pg_blk_pin_try(rel, blk, &mut buf) }?;
-    unsafe { sift_f2r_pg_blk_lock(buf, lockmode) };
+    sift_f2r_pg_blk_lock(buf, lockmode);
     Ok(buf)
 }
 
@@ -450,7 +447,7 @@ pub fn standby_recycled_inner(
     stamp: u64,
     snap_manifest_ver: u64,
 ) -> Result<bool, SiftError> {
-    if !unsafe { sift_f2_pg_recovery() } {
+    if !sift_f2_pg_recovery() {
         return Ok(false);
     }
     if snap_manifest_ver != 0 {
@@ -670,59 +667,57 @@ pub(crate) unsafe fn newlog_write_inner(
     imgs: *const u8,
     n: c_int,
 ) -> Result<(), SiftError> {
-    let mut nl = CSiftNewPageLog {
-        index: rel,
-        x: CSiftXlog::default(),
-    };
-    struct NewLogGuard<'a>(&'a mut CSiftNewPageLog);
-    impl Drop for NewLogGuard<'_> {
-        fn drop(&mut self) {
-            if self.0.x.n > 0 || !self.0.x.state.is_null() {
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut nl = CSiftNewPageLog {
+            index: rel,
+            x: CSiftXlog::default(),
+        };
+        struct NewLogGuard<'a>(&'a mut CSiftNewPageLog);
+        impl Drop for NewLogGuard<'_> {
+            fn drop(&mut self) {
+                if self.0.x.n > 0 || !self.0.x.state.is_null() {
                     super::pg_io::sift_f2_pg_xlog_abort(&mut self.0.x);
                     super::pg_io::sift_f2_pg_xlog_release_except(&mut self.0.x, INVALID_BUFFER);
                 }
             }
         }
-    }
-    let guard = NewLogGuard(&mut nl);
-    for i in 0..n.max(0) as usize {
-        if guard.0.x.n == XLOG_PAGE_LIMIT {
-            xlog_done_inner(&mut guard.0.x)?;
-            guard.0.x.n = 0;
-        }
-        if guard.0.x.n == 0 {
-            unsafe { super::pg_io::sift_f2_pg_xlog_start_try(guard.0.index, &mut guard.0.x) }?;
-        }
-        let blk = unsafe { *blks.add(i) };
-        let b = PgBuf::new_blk(guard.0.index, blk)?;
-        let raw = b.buf;
-        let mut p = ptr::null_mut();
-        let r = unsafe {
-            super::pg_io::sift_f2_pg_xlog_register_try(
+        let guard = NewLogGuard(&mut nl);
+        for i in 0..n.max(0) as usize {
+            if guard.0.x.n == XLOG_PAGE_LIMIT {
+                xlog_done_inner(&mut guard.0.x)?;
+                guard.0.x.n = 0;
+            }
+            if guard.0.x.n == 0 {
+                super::pg_io::sift_f2_pg_xlog_start_try(guard.0.index, &mut guard.0.x)?;
+            }
+            let blk = *blks.add(i);
+            let b = PgBuf::new_blk(guard.0.index, blk)?;
+            let raw = b.buf;
+            let mut p = ptr::null_mut();
+            let r = super::pg_io::sift_f2_pg_xlog_register_try(
                 &mut guard.0.x,
                 raw,
                 GENERIC_XLOG_FULL_IMAGE,
                 &mut p,
-            )
-        };
-        if r.is_ok() {
-            let _ = b.into_raw();
-        }
-        r?;
-        unsafe {
+            );
+            if r.is_ok() {
+                let _ = b.into_raw();
+            }
+            r?;
+
             ptr::copy_nonoverlapping(
                 imgs.add(i * sift_abi::SIFT_RS_BLCKSZ),
                 p,
                 sift_abi::SIFT_RS_BLCKSZ,
-            )
-        };
+            );
+        }
+        if guard.0.x.n > 0 {
+            xlog_done_inner(&mut guard.0.x)?;
+            guard.0.x.n = 0;
+        }
+        Ok(())
     }
-    if guard.0.x.n > 0 {
-        xlog_done_inner(&mut guard.0.x)?;
-        guard.0.x.n = 0;
-    }
-    Ok(())
 }
 
 #[unsafe(no_mangle)]

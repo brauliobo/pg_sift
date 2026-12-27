@@ -114,7 +114,7 @@ unsafe fn emit_parts_inner(
     }
 }
 
-unsafe fn barrier_wait(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
+fn barrier_wait(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     let ev = par_barrier_event()?;
     // SAFETY: waits on `phase_barrier` under `c_try`.
     unsafe {

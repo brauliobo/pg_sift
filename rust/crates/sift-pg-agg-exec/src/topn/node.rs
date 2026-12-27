@@ -462,7 +462,7 @@ unsafe fn topn_sort_rows(
     }
 }
 
-unsafe fn topn_tie(st: &mut TopNState) -> Result<bool, SiftError> {
+fn topn_tie(st: &mut TopNState) -> Result<bool, SiftError> {
     // SAFETY: compares all sort keys between `st.last` and `st.sorted`.
     unsafe {
         let spec = &*st.spec;

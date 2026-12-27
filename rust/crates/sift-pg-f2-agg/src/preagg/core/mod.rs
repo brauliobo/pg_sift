@@ -94,7 +94,7 @@ pub(crate) const SLUG_TOO_MANY_DEAD: &[u8] = b"too_many_dead_rows\0";
 pub(crate) const SLUG_DEAD_UNSUB: &[u8] = b"dead_rows_unsubtractable\0";
 
 #[inline]
-pub(crate) unsafe fn col_def_info(d: &SiftColDef) -> ColDefInfo {
+pub(crate) fn col_def_info(d: &SiftColDef) -> ColDefInfo {
     // SAFETY: `d.path` is null or valid NUL-terminated string.
     let has_path = !d.path.is_null() && unsafe { *d.path != 0 };
     ColDefInfo {

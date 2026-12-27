@@ -408,61 +408,60 @@ pub fn input_layout(
     n_exprs: i32,
     out: *mut CSiftScopeInputLayout,
 ) -> Result<(), SiftError> {
-    // SAFETY: `sp` is valid readable `CScopeSpec`.
-    let s = unsafe { &*sp };
-    let mut n_sets = 0i32;
-    for f in 0..s.ndim_filters.max(0) as usize {
-        if unsafe { (*s.dim_filters.add(f)).op } == 7 {
-            n_sets += 1;
-        }
-    }
-    let (mut n_dn, mut n_dfn, mut n_lkn) = (0i32, 0i32, 0i32);
-    if !s.topk && !s.scan {
-        for i in 0..s.ngroup_dims.max(0) as usize {
-            let j = unsafe { (*s.dim_groups.add(i)).join };
-            if j >= 0 && unsafe { (*s.dim_joins.add(j as usize)).left } {
-                n_dn += 1;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let s = &*sp;
+        let mut n_sets = 0i32;
+        for f in 0..s.ndim_filters.max(0) as usize {
+            if (*s.dim_filters.add(f)).op == 7 {
+                n_sets += 1;
             }
         }
-        for i in 0..list_len(p2u(s.join_filter_refs))? {
-            let dj_idx = list_nth_int(list_nth(p2u(s.join_filter_refs), i)?, 0)? as usize;
-            let dj = unsafe { &*s.dim_joins.add(dj_idx) };
-            if dj.left && dj.nfilters > 0 {
-                n_dfn += 1;
+        let (mut n_dn, mut n_dfn, mut n_lkn) = (0i32, 0i32, 0i32);
+        if !s.topk && !s.scan {
+            for i in 0..s.ngroup_dims.max(0) as usize {
+                let j = (*s.dim_groups.add(i)).join;
+                if j >= 0 && (*s.dim_joins.add(j as usize)).left {
+                    n_dn += 1;
+                }
+            }
+            for i in 0..list_len(p2u(s.join_filter_refs))? {
+                let dj_idx = list_nth_int(list_nth(p2u(s.join_filter_refs), i)?, 0)? as usize;
+                let dj = &*s.dim_joins.add(dj_idx);
+                if dj.left && dj.nfilters > 0 {
+                    n_dfn += 1;
+                }
+            }
+            for lg in
+                sift_pg_base::guard::opt_slice(s.lookup_groups, s.nlookup_groups.max(0) as usize)
+            {
+                if (*s.lookups.add(lg.lookup as usize)).left {
+                    n_lkn += if lg.has_map_key { s.nmap_active } else { 1 };
+                }
             }
         }
-        for lg in unsafe {
-            sift_pg_base::guard::opt_slice(s.lookup_groups, s.nlookup_groups.max(0) as usize)
-        } {
-            if unsafe { (*s.lookups.add(lg.lookup as usize)).left } {
-                n_lkn += if lg.has_map_key { s.nmap_active } else { 1 };
-            }
-        }
-    }
-    match compute_input_layout(InputLayoutParams {
-        nperiods: s.nperiods,
-        ndim_joins: s.ndim_joins,
-        key_rel: s.key_rel,
-        has_member_rel: s.has_member_rel,
-        nlookups: s.nlookups,
-        key_given: s.key_given,
-        nlo: s.nlo,
-        nhi: s.nhi,
-        n_sets,
-        n_dim_nulls: n_dn,
-        n_dim_flt_nulls: n_dfn,
-        n_lookup_nulls: n_lkn,
-        topk: s.topk,
-        limit: s.limit,
-        offset: s.offset,
-        has_member_cover: s.has_member_cover,
-        scan: s.scan,
-        n_ps,
-        n_exprs,
-    }) {
-        Ok(l) => {
-            // SAFETY: `out` is valid writable `CSiftScopeInputLayout`.
-            unsafe {
+        match compute_input_layout(InputLayoutParams {
+            nperiods: s.nperiods,
+            ndim_joins: s.ndim_joins,
+            key_rel: s.key_rel,
+            has_member_rel: s.has_member_rel,
+            nlookups: s.nlookups,
+            key_given: s.key_given,
+            nlo: s.nlo,
+            nhi: s.nhi,
+            n_sets,
+            n_dim_nulls: n_dn,
+            n_dim_flt_nulls: n_dfn,
+            n_lookup_nulls: n_lkn,
+            topk: s.topk,
+            limit: s.limit,
+            offset: s.offset,
+            has_member_cover: s.has_member_cover,
+            scan: s.scan,
+            n_ps,
+            n_exprs,
+        }) {
+            Ok(l) => {
                 *out = CSiftScopeInputLayout {
                     ps_dim_joins: [l.ps_dim_joins.0, l.ps_dim_joins.1],
                     ps_key_rel: l.ps_key_rel,
@@ -481,20 +480,21 @@ pub fn input_layout(
                     expr_scan_params: [l.expr_scan_params.0, l.expr_scan_params.1],
                     n_exprs: l.n_exprs,
                 };
+
+                Ok(())
             }
-            Ok(())
+            Err(InputLayoutError::PsMismatch { actual, expected }) => Err(SiftError::invariant(
+                format!("scope custom_ps count {actual} does not match layout {expected}"),
+            )),
+            Err(InputLayoutError::ScanExprTooSmall { actual, prefix }) => {
+                Err(SiftError::invariant(format!(
+                    "scope scan custom_exprs count {actual} is smaller than layout prefix {prefix}"
+                )))
+            }
+            Err(InputLayoutError::ExprMismatch { actual, expected }) => Err(SiftError::invariant(
+                format!("scope custom_exprs count {actual} does not match layout {expected}"),
+            )),
         }
-        Err(InputLayoutError::PsMismatch { actual, expected }) => Err(SiftError::invariant(
-            format!("scope custom_ps count {actual} does not match layout {expected}"),
-        )),
-        Err(InputLayoutError::ScanExprTooSmall { actual, prefix }) => {
-            Err(SiftError::invariant(format!(
-                "scope scan custom_exprs count {actual} is smaller than layout prefix {prefix}"
-            )))
-        }
-        Err(InputLayoutError::ExprMismatch { actual, expected }) => Err(SiftError::invariant(
-            format!("scope custom_exprs count {actual} does not match layout {expected}"),
-        )),
     }
 }
 

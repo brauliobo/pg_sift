@@ -121,45 +121,41 @@ pub unsafe extern "C" fn sift_rs_dictseen_batch(
     valid: *const u64,
     n_raw: u16,
 ) -> bool {
-    // SAFETY: `d` is a live `SiftRsDictSeen` handle.
-    let Some(st) = (unsafe { d.as_mut() }) else {
-        return false;
-    };
-    // SAFETY: `src` is a valid `CSiftDictSrc`.
-    let Some(dsrc) = (unsafe { to_dict_src(src) }) else {
-        return false;
-    };
-    if !dsrc.fits() {
-        return false;
-    }
-    st.reset_pending();
-    let n_rows = n_raw as usize;
-    let n_words = n_rows.div_ceil(64);
-    // SAFETY: caller guarantees `code` holds `n_rows` readable elements when non-null.
-    // SAFETY: caller guarantees `take` holds `n_words` readable elements when non-null.
-    let (codes, take_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(st) = d.as_mut() else {
+            return false;
+        };
+        let Some(dsrc) = to_dict_src(src) else {
+            return false;
+        };
+        if !dsrc.fits() {
+            return false;
+        }
+        st.reset_pending();
+        let n_rows = n_raw as usize;
+        let n_words = n_rows.div_ceil(64);
+        let (codes, take_s) = (
             crate::guard::opt_slice(code, n_rows),
             crate::guard::opt_slice(take, n_words),
-        )
-    };
-    let valid_s = if n_words == 0 || valid.is_null() {
-        None
-    } else {
-        // SAFETY: `valid` has at least `n_words` readable `u64` words.
-        Some(unsafe { slice::from_raw_parts(valid, n_words) })
-    };
-    let mut tmp_data = core::mem::take(&mut st.pending_data);
-    let mut tmp_lens = core::mem::take(&mut st.pending_lens);
-    let ok = st
-        .inner
-        .add_batch(&dsrc, codes, take_s, valid_s, n_rows, |bytes| {
-            tmp_data.extend_from_slice(bytes);
-            tmp_lens.push(bytes.len() as u32);
-        });
-    st.pending_data = tmp_data;
-    st.pending_lens = tmp_lens;
-    ok
+        );
+        let valid_s = if n_words == 0 || valid.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(valid, n_words))
+        };
+        let mut tmp_data = core::mem::take(&mut st.pending_data);
+        let mut tmp_lens = core::mem::take(&mut st.pending_lens);
+        let ok = st
+            .inner
+            .add_batch(&dsrc, codes, take_s, valid_s, n_rows, |bytes| {
+                tmp_data.extend_from_slice(bytes);
+                tmp_lens.push(bytes.len() as u32);
+            });
+        st.pending_data = tmp_data;
+        st.pending_lens = tmp_lens;
+        ok
+    }
 }
 
 /// Folds a whole part dictionary, queueing any spilled strings for pull-drain in C.
@@ -205,10 +201,8 @@ pub unsafe extern "C" fn sift_rs_dictseen_exact(d: *mut SiftRsDictSeen, count: *
     st.pending_data = tmp_data;
     st.pending_lens = tmp_lens;
     let cnt = exact.unwrap_or_else(|| st.inner.count());
-    if !count.is_null() {
-        // SAFETY: `count` is a valid writable `u64`.
-        unsafe { *count = cnt };
-    }
+    // SAFETY: caller guarantees `count` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(count, cnt) };
     exact.is_some()
 }
 
@@ -241,33 +235,28 @@ pub unsafe extern "C" fn sift_rs_dictseen_next_emit(
     bytes_out: *mut *const u8,
     len_out: *mut u32,
 ) -> bool {
-    // SAFETY: `d` is a live `SiftRsDictSeen` handle.
-    let Some(st) = (unsafe { d.as_mut() }) else {
-        return false;
-    };
-    if st.cursor_idx >= st.pending_lens.len() {
-        st.reset_pending();
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(st) = d.as_mut() else {
+            return false;
+        };
+        if st.cursor_idx >= st.pending_lens.len() {
+            st.reset_pending();
+            return false;
+        }
+        let len = st.pending_lens[st.cursor_idx];
+        let off = st.cursor_off;
+        st.cursor_idx += 1;
+        st.cursor_off = off + len as usize;
+        let ptr_val = if len == 0 {
+            ptr::null()
+        } else {
+            st.pending_data.as_ptr().add(off)
+        };
+        sift_pg_base::guard::write_opt(bytes_out, ptr_val);
+        sift_pg_base::guard::write_opt(len_out, len);
+        true
     }
-    let len = st.pending_lens[st.cursor_idx];
-    let off = st.cursor_off;
-    st.cursor_idx += 1;
-    st.cursor_off = off + len as usize;
-    let ptr_val = if len == 0 {
-        ptr::null()
-    } else {
-        // SAFETY: `off..off+len` is within `st.pending_data`.
-        unsafe { st.pending_data.as_ptr().add(off) }
-    };
-    if !bytes_out.is_null() {
-        // SAFETY: `bytes_out` is valid and writable.
-        unsafe { *bytes_out = ptr_val };
-    }
-    if !len_out.is_null() {
-        // SAFETY: `len_out` is valid and writable.
-        unsafe { *len_out = len };
-    }
-    true
 }
 
 /// Returns resident distinct string count.

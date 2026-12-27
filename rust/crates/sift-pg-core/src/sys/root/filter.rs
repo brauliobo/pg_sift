@@ -113,7 +113,7 @@ unsafe fn open_sb(f: &mut SiftFilter, sb: u32) -> Option<&mut SiftFilterSB> {
     unsafe { append_slot(f.mcxt, &mut f.sb, &mut f.nsb, &mut f.capsb, init) }
 }
 
-unsafe fn new_row(f: &mut SiftFilter) -> Option<&mut [u64; SIFT_OFFMASK_WORDS]> {
+fn new_row(f: &mut SiftFilter) -> Option<&mut [u64; SIFT_OFFMASK_WORDS]> {
     // SAFETY: appends a zeroed offset-mask row to `f.row` inside `f.mcxt`.
     unsafe {
         append_slot(
@@ -162,37 +162,35 @@ pub unsafe extern "C" fn sift_rs_filter_add_tbm_page(
     n: i32,
     maxbytes: u64,
 ) {
-    // SAFETY: caller guarantees `f` is valid and `offs` holds `n` elements when `!lossy && n > 0`.
-    let Some(filt) = (unsafe { f.as_mut() }) else {
-        return;
-    };
-    let row_bytes = size_of::<[u64; SIFT_OFFMASK_WORDS]>() as u64;
-    let maxrows = (maxbytes / row_bytes).min(u64::from(u32::MAX)) as i64;
-    let lossy = lossy_in || filt.nrow >= maxrows;
-    if !lossy && n <= 0 {
-        return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(filt) = f.as_mut() else {
+            return;
+        };
+        let row_bytes = size_of::<[u64; SIFT_OFFMASK_WORDS]>() as u64;
+        let maxrows = (maxbytes / row_bytes).min(u64::from(u32::MAX)) as i64;
+        let lossy = lossy_in || filt.nrow >= maxrows;
+        if !lossy && n <= 0 {
+            return;
+        }
+        let page = (blockno as usize) & (SIFT_SB_PAGES - 1);
+        let bit = 1u64 << (page & 63);
+        let Some(fs) = open_sb(filt, block_sb(blockno)) else {
+            return;
+        };
+        fs.pages[page / 64] |= bit;
+        if lossy {
+            fs.lossy[page / 64] |= bit;
+            filt.lossy_pages += 1;
+            return;
+        }
+        let (Some(row), offs_sl) = (new_row(filt), opt_slice(offs, n.max(0) as usize)) else {
+            return;
+        };
+        set_tbm_offsets(row, offs_sl);
+        filt.exact_pages += 1;
+        filt.tuples += offs_sl.len() as i64;
     }
-    let page = (blockno as usize) & (SIFT_SB_PAGES - 1);
-    let bit = 1u64 << (page & 63);
-    // SAFETY: `filt` is valid.
-    let Some(fs) = (unsafe { open_sb(filt, block_sb(blockno)) }) else {
-        return;
-    };
-    fs.pages[page / 64] |= bit;
-    if lossy {
-        fs.lossy[page / 64] |= bit;
-        filt.lossy_pages += 1;
-        return;
-    }
-    // SAFETY: `filt` is valid and `offs` holds `n` readable elements.
-    let (Some(row), offs_sl) = (unsafe { new_row(filt) }, unsafe {
-        opt_slice(offs, n.max(0) as usize)
-    }) else {
-        return;
-    };
-    set_tbm_offsets(row, offs_sl);
-    filt.exact_pages += 1;
-    filt.tuples += offs_sl.len() as i64;
 }
 
 /// Appends one exact page offset mask to `f` in ascending block order.
@@ -213,8 +211,7 @@ pub unsafe extern "C" fn sift_filter_add_page(f: *mut SiftFilter, blk: u32, offm
         return;
     };
     fs.pages[page / 64] |= 1u64 << (page & 63);
-    // SAFETY: `filt` is valid.
-    let Some(row) = (unsafe { new_row(filt) }) else {
+    let Some(row) = new_row(filt) else {
         return;
     };
     filt.tuples += copy_page_offmask(row, mask_arr);
@@ -244,31 +241,30 @@ pub unsafe extern "C" fn sift_filter_sb(f: *const SiftFilter, sb: u32) -> *const
 /// # Safety
 /// `f` must be a valid `SiftFilter`.
 pub unsafe fn sift_filter_has(f: *const SiftFilter, key: u64) -> bool {
-    // SAFETY: caller guarantees `f` is valid.
-    let Some(filt) = (unsafe { f.as_ref() }) else {
-        return false;
-    };
-    let blk = key_block(key);
-    // SAFETY: `filt.sb` holds `filt.nsb` entries; `filt.row` holds `filt.nrow` entries.
-    let (sbs, rows) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(filt) = f.as_ref() else {
+            return false;
+        };
+        let blk = key_block(key);
+        let (sbs, rows) = (
             opt_slice(filt.sb, filt.nsb.max(0) as usize),
             opt_slice(filt.row, filt.nrow.max(0) as usize),
+        );
+        let Ok(idx) = sbs.binary_search_by_key(&block_sb(blk), |e| e.sb) else {
+            return false;
+        };
+        let fs = &sbs[idx];
+        let page = (blk as usize) & (SIFT_SB_PAGES - 1);
+        filter_sb_has_tid(
+            &fs.pages,
+            &fs.lossy,
+            fs.row,
+            rows,
+            page,
+            (key & 0xFFFF) as usize,
         )
-    };
-    let Ok(idx) = sbs.binary_search_by_key(&block_sb(blk), |e| e.sb) else {
-        return false;
-    };
-    let fs = &sbs[idx];
-    let page = (blk as usize) & (SIFT_SB_PAGES - 1);
-    filter_sb_has_tid(
-        &fs.pages,
-        &fs.lossy,
-        fs.row,
-        rows,
-        page,
-        (key & 0xFFFF) as usize,
-    )
+    }
 }
 
 /// Fills `out[0..SIFT_BLK_PAGES]` with the offset masks for scoring block `b` of `fs`.

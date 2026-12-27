@@ -167,26 +167,25 @@ pub unsafe extern "C" fn sift_like_needle_borrow(
 /// # Safety
 /// `nd` must be initialized; `at` must be readable for at least `nd->len` bytes.
 pub unsafe extern "C" fn sift_like_verify(nd: *const SiftLikeNeedle, at: *const u8) -> bool {
-    if nd.is_null() || at.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees `nd` is valid and `at`/`nd.bytes` hold `nd.len` readable bytes.
-    let n = unsafe { &*nd };
-    let m = n.len as usize;
-    if m <= 2 {
-        return true;
-    }
-    // SAFETY: `m > 2`, so `[1..m-1]` is valid for both `at` and `n.bytes`.
-    let (a, b) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if nd.is_null() || at.is_null() {
+            return false;
+        }
+        let n = &*nd;
+        let m = n.len as usize;
+        if m <= 2 {
+            return true;
+        }
+        let (a, b) = (
             slice::from_raw_parts(at.add(1), m - 2),
             slice::from_raw_parts(n.bytes.add(1), m - 2),
-        )
-    };
-    if !n.fold {
-        return a == b;
+        );
+        if !n.fold {
+            return a == b;
+        }
+        a.iter().zip(b.iter()).all(|(&x, &y)| ascii_lower(x) == y)
     }
-    a.iter().zip(b.iter()).all(|(&x, &y)| ascii_lower(x) == y)
 }
 
 /// # Safety
@@ -196,27 +195,26 @@ pub unsafe extern "C" fn sift_like_find_twoway(
     hay: *const u8,
     hlen: usize,
 ) -> i64 {
-    if nd.is_null() {
-        return -1;
-    }
-    // SAFETY: caller guarantees `nd` is initialized.
-    let n = unsafe { &*nd };
-    let m = n.len as usize;
-    if m == 0 {
-        return 0;
-    }
-    if hlen < m || hay.is_null() || n.bytes.is_null() {
-        return -1;
-    }
-    // SAFETY: `n.bytes` holds `m` bytes and `hay` holds `hlen` bytes.
-    let (x, h) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if nd.is_null() {
+            return -1;
+        }
+        let n = &*nd;
+        let m = n.len as usize;
+        if m == 0 {
+            return 0;
+        }
+        if hlen < m || hay.is_null() || n.bytes.is_null() {
+            return -1;
+        }
+        let (x, h) = (
             slice::from_raw_parts(n.bytes, m),
             slice::from_raw_parts(hay, hlen),
-        )
-    };
-    let needle = LikeNeedle::from_folded(x.to_vec(), n.fold);
-    needle.find_twoway(h).map_or(-1, |pos| pos as i64)
+        );
+        let needle = LikeNeedle::from_folded(x.to_vec(), n.fold);
+        needle.find_twoway(h).map_or(-1, |pos| pos as i64)
+    }
 }
 
 /// # Safety
@@ -226,37 +224,36 @@ pub unsafe extern "C" fn sift_like_find_scalar(
     hay: *const u8,
     hlen: usize,
 ) -> i64 {
-    // SAFETY: caller guarantees valid `nd` and `hay[..hlen]`.
-    let n = match unsafe { like_find_preflight(nd, hay, hlen) } {
-        FindPreflight::Done(r) => return r,
-        FindPreflight::Search(n) => n,
-    };
-    let m = n.len as usize;
-    // SAFETY: caller guarantees `hay` holds `hlen` readable bytes.
-    let h = unsafe { slice::from_raw_parts(hay, hlen) };
-    if !n.fold && m == 1 {
-        return h
-            .iter()
-            .position(|&b| b == n.first)
-            .map_or(-1, |p| p as i64);
-    }
-    let mut spent = 0usize;
-    for pos in 0..=(hlen - m) {
-        let ends_ok = if n.fold {
-            ascii_lower(h[pos]) == n.first && ascii_lower(h[pos + m - 1]) == n.last
-        } else {
-            h[pos] == n.first && h[pos + m - 1] == n.last
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = match like_find_preflight(nd, hay, hlen) {
+            FindPreflight::Done(r) => return r,
+            FindPreflight::Search(n) => n,
         };
-        if !ends_ok {
-            continue;
+        let m = n.len as usize;
+        let h = slice::from_raw_parts(hay, hlen);
+        if !n.fold && m == 1 {
+            return h
+                .iter()
+                .position(|&b| b == n.first)
+                .map_or(-1, |p| p as i64);
         }
-        // SAFETY: `pos + m <= hlen`; fallback starts at `pos + 1 <= hlen`.
-        if let Some(res) = unsafe { verify_or_fallback(nd, hay, hlen, pos + 1, pos, m, &mut spent) }
-        {
-            return res;
+        let mut spent = 0usize;
+        for pos in 0..=(hlen - m) {
+            let ends_ok = if n.fold {
+                ascii_lower(h[pos]) == n.first && ascii_lower(h[pos + m - 1]) == n.last
+            } else {
+                h[pos] == n.first && h[pos + m - 1] == n.last
+            };
+            if !ends_ok {
+                continue;
+            }
+            if let Some(res) = verify_or_fallback(nd, hay, hlen, pos + 1, pos, m, &mut spent) {
+                return res;
+            }
         }
+        -1
     }
-    -1
 }
 
 pub(crate) unsafe extern "C" fn like_has_high_scalar(p: *const u8, len: usize) -> bool {
@@ -395,23 +392,23 @@ pub unsafe extern "C" fn sift_like_fold_ascii(src: *const u8, dst: *mut u8, len:
 /// # Safety
 /// `nd` must be initialized; `s` valid for `len` bytes when `len > 0`.
 pub unsafe fn sift_like_test(nd: *const SiftLikeNeedle, s: *const u8, len: u32) -> SiftLikeVerdict {
-    if nd.is_null() {
-        return SiftLikeVerdict::No;
-    }
-    // SAFETY: caller guarantees valid `nd` and `s[..len]`.
-    if unsafe { sift_like_find(nd, s, len as usize) } >= 0 {
-        return SiftLikeVerdict::Yes;
-    }
-    // SAFETY: caller guarantees valid `nd`.
-    let has_ik = unsafe { (*nd).has_ik };
-    if !has_ik {
-        return SiftLikeVerdict::No;
-    }
-    // SAFETY: caller guarantees `s[..len]` is readable.
-    if unsafe { sift_like_has_high(s, len as usize) } {
-        SiftLikeVerdict::Maybe
-    } else {
-        SiftLikeVerdict::No
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if nd.is_null() {
+            return SiftLikeVerdict::No;
+        }
+        if sift_like_find(nd, s, len as usize) >= 0 {
+            return SiftLikeVerdict::Yes;
+        }
+        let has_ik = (*nd).has_ik;
+        if !has_ik {
+            return SiftLikeVerdict::No;
+        }
+        if sift_like_has_high(s, len as usize) {
+            SiftLikeVerdict::Maybe
+        } else {
+            SiftLikeVerdict::No
+        }
     }
 }
 
@@ -435,29 +432,19 @@ pub unsafe fn sift_like_shape_holds(
     s: *const u8,
     len: u32,
 ) -> bool {
-    if lit.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `lit`.
-    let l = unsafe { &*lit };
-    let m = l.len as usize;
-    let slen = len as usize;
-    match shape {
-        SiftLikeShape::Contains => {
-            // SAFETY: caller guarantees valid `lit` and `s[..slen]`.
-            unsafe { sift_like_find(lit, s, slen) >= 0 }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if lit.is_null() {
+            return false;
         }
-        SiftLikeShape::Prefix => {
-            // SAFETY: when `slen >= m`, `s` and `l.bytes` hold `m` readable bytes.
-            slen >= m && unsafe { eq_raw_bytes(s, l.bytes, m) }
-        }
-        SiftLikeShape::Suffix => {
-            // SAFETY: when `slen >= m`, `s.add(slen - m)` and `l.bytes` hold `m` readable bytes.
-            slen >= m && unsafe { eq_raw_bytes(s.add(slen - m), l.bytes, m) }
-        }
-        SiftLikeShape::Equal | SiftLikeShape::Other => {
-            // SAFETY: when `slen == m`, `s` and `l.bytes` hold `m` readable bytes.
-            slen == m && unsafe { eq_raw_bytes(s, l.bytes, m) }
+        let l = &*lit;
+        let m = l.len as usize;
+        let slen = len as usize;
+        match shape {
+            SiftLikeShape::Contains => sift_like_find(lit, s, slen) >= 0,
+            SiftLikeShape::Prefix => slen >= m && eq_raw_bytes(s, l.bytes, m),
+            SiftLikeShape::Suffix => slen >= m && eq_raw_bytes(s.add(slen - m), l.bytes, m),
+            SiftLikeShape::Equal | SiftLikeShape::Other => slen == m && eq_raw_bytes(s, l.bytes, m),
         }
     }
 }
@@ -474,93 +461,87 @@ pub unsafe extern "C" fn sift_like_dict(
     match_bits: *mut u64,
     maybe_bits: *mut u64,
 ) -> u32 {
-    if nd.is_null() || match_bits.is_null() {
-        return 0;
-    }
-    let count = n as usize;
-    let nw = count.div_ceil(64);
-    // SAFETY: caller guarantees `match_bits` has `nw` writable u64s.
-    let matches = unsafe { slice::from_raw_parts_mut(match_bits, nw) };
-    matches.fill(0);
-    if !maybe_bits.is_null() {
-        // SAFETY: caller guarantees `maybe_bits` has `nw` writable u64s.
-        unsafe { slice::from_raw_parts_mut(maybe_bits, nw) }.fill(0);
-    }
-    if count == 0 {
-        return 0;
-    }
-    // SAFETY: caller guarantees valid `nd`.
-    let needle = unsafe { &*nd };
-    let m = needle.len as usize;
-    if m == 0 {
-        for i in 0..count {
-            matches[i >> 6] |= 1u64 << (i & 63);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if nd.is_null() || match_bits.is_null() {
+            return 0;
         }
-        return n;
-    }
-    if off.is_null() || bytes.is_null() {
-        return 0;
-    }
-    // SAFETY: caller guarantees `off` holds `count + 1` entries.
-    let offs = unsafe { slice::from_raw_parts(off, count + 1) };
-    let total = offs[count] as usize;
-    let find_fn = like_active_ops().find;
-    let mut tw_cached: Option<LikeNeedle> = None;
-    let mut boundary_hits = 0u32;
-    let mut found = 0u32;
-    let mut e = 0usize;
-    let mut start = 0usize;
-    while start + m <= total {
-        let at = if let Some(ref tw) = tw_cached {
-            // SAFETY: `bytes[start..total]` is valid for `total - start` bytes.
-            let hay = unsafe { slice::from_raw_parts(bytes.add(start), total - start) };
-            tw.find_twoway(hay).map_or(-1, |p| p as i64)
-        } else {
-            // SAFETY: `bytes.add(start)` has `total - start` readable bytes.
-            unsafe { find_fn(nd, bytes.add(start), total - start) }
-        };
-        if at < 0 {
-            break;
+        let count = n as usize;
+        let nw = count.div_ceil(64);
+        let matches = slice::from_raw_parts_mut(match_bits, nw);
+        matches.fill(0);
+        if !maybe_bits.is_null() {
+            slice::from_raw_parts_mut(maybe_bits, nw).fill(0);
         }
-        let pos = start + (at as usize);
-        while e < count && (offs[e + 1] as usize) <= pos {
-            e += 1;
+        if count == 0 {
+            return 0;
         }
-        if e >= count {
-            break;
-        }
-        if pos + m <= offs[e + 1] as usize {
-            matches[e >> 6] |= 1u64 << (e & 63);
-            found += 1;
-        } else if tw_cached.is_none() {
-            // Repeated boundary-crossing matches (e.g. `a^150|a^150` vs `a^180`) would
-            // re-trigger Two-Way factorization on every entry; build `LikeNeedle` once.
-            boundary_hits += 1;
-            if boundary_hits >= 2 && !needle.bytes.is_null() {
-                // SAFETY: `needle.bytes` holds `m` readable bytes.
-                let x = unsafe { slice::from_raw_parts(needle.bytes, m) };
-                tw_cached = Some(LikeNeedle::from_folded(x.to_vec(), needle.fold));
+        let needle = &*nd;
+        let m = needle.len as usize;
+        if m == 0 {
+            for i in 0..count {
+                matches[i >> 6] |= 1u64 << (i & 63);
             }
+            return n;
         }
-        e += 1;
-        start = offs[e] as usize;
-    }
-    if needle.has_ik && !maybe_bits.is_null() {
-        // SAFETY: caller guarantees `maybe_bits` has `nw` writable u64s.
-        let maybe = unsafe { slice::from_raw_parts_mut(maybe_bits, nw) };
-        for i in 0..count {
-            if ((matches[i >> 6] >> (i & 63)) & 1) == 0 {
-                let lo = offs[i] as usize;
-                let hi = offs[i + 1] as usize;
-                // SAFETY: `bytes[lo..hi]` lies within `bytes[..total]`.
-                if unsafe { sift_like_has_high(bytes.add(lo), hi - lo) } {
-                    maybe[i >> 6] |= 1u64 << (i & 63);
-                    found += 1;
+        if off.is_null() || bytes.is_null() {
+            return 0;
+        }
+        let offs = slice::from_raw_parts(off, count + 1);
+        let total = offs[count] as usize;
+        let find_fn = like_active_ops().find;
+        let mut tw_cached: Option<LikeNeedle> = None;
+        let mut boundary_hits = 0u32;
+        let mut found = 0u32;
+        let mut e = 0usize;
+        let mut start = 0usize;
+        while start + m <= total {
+            let at = if let Some(ref tw) = tw_cached {
+                let hay = slice::from_raw_parts(bytes.add(start), total - start);
+                tw.find_twoway(hay).map_or(-1, |p| p as i64)
+            } else {
+                find_fn(nd, bytes.add(start), total - start)
+            };
+            if at < 0 {
+                break;
+            }
+            let pos = start + (at as usize);
+            while e < count && (offs[e + 1] as usize) <= pos {
+                e += 1;
+            }
+            if e >= count {
+                break;
+            }
+            if pos + m <= offs[e + 1] as usize {
+                matches[e >> 6] |= 1u64 << (e & 63);
+                found += 1;
+            } else if tw_cached.is_none() {
+                // Repeated boundary-crossing matches (e.g. `a^150|a^150` vs `a^180`) would
+                // re-trigger Two-Way factorization on every entry; build `LikeNeedle` once.
+                boundary_hits += 1;
+                if boundary_hits >= 2 && !needle.bytes.is_null() {
+                    let x = slice::from_raw_parts(needle.bytes, m);
+                    tw_cached = Some(LikeNeedle::from_folded(x.to_vec(), needle.fold));
+                }
+            }
+            e += 1;
+            start = offs[e] as usize;
+        }
+        if needle.has_ik && !maybe_bits.is_null() {
+            let maybe = slice::from_raw_parts_mut(maybe_bits, nw);
+            for i in 0..count {
+                if ((matches[i >> 6] >> (i & 63)) & 1) == 0 {
+                    let lo = offs[i] as usize;
+                    let hi = offs[i + 1] as usize;
+                    if sift_like_has_high(bytes.add(lo), hi - lo) {
+                        maybe[i >> 6] |= 1u64 << (i & 63);
+                        found += 1;
+                    }
                 }
             }
         }
+        found
     }
-    found
 }
 
 /// # Safety
@@ -572,26 +553,26 @@ pub unsafe extern "C" fn sift_like_parse(
     lit: *mut u8,
     litlen: *mut u32,
 ) -> SiftLikeShape {
-    let pat_slice = if len == 0 || pat.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `pat` holds `len` readable bytes.
-        unsafe { slice::from_raw_parts(pat, len as usize) }
-    };
-    let (shape, best) = parse_like_shape(pat_slice, Some(b'\\'));
-    if !lit.is_null() && !best.is_empty() {
-        // SAFETY: `best.len() <= len` and `lit` holds `len` writable bytes.
-        unsafe { sift_pg_base::guard::write_slice(lit, best.as_ref()) };
-    }
-    if !litlen.is_null() {
-        // SAFETY: `litlen` is valid writable u32.
-        unsafe { *litlen = best.len() as u32 };
-    }
-    match shape {
-        LikeShape::Other => SiftLikeShape::Other,
-        LikeShape::Contains => SiftLikeShape::Contains,
-        LikeShape::Prefix => SiftLikeShape::Prefix,
-        LikeShape::Suffix => SiftLikeShape::Suffix,
-        LikeShape::Equal => SiftLikeShape::Equal,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pat_slice = if len == 0 || pat.is_null() {
+            &[][..]
+        } else {
+            slice::from_raw_parts(pat, len as usize)
+        };
+        let (shape, best) = parse_like_shape(pat_slice, Some(b'\\'));
+        if !lit.is_null() && !best.is_empty() {
+            sift_pg_base::guard::write_slice(lit, best.as_ref());
+        }
+        if !litlen.is_null() {
+            *litlen = best.len() as u32;
+        }
+        match shape {
+            LikeShape::Other => SiftLikeShape::Other,
+            LikeShape::Contains => SiftLikeShape::Contains,
+            LikeShape::Prefix => SiftLikeShape::Prefix,
+            LikeShape::Suffix => SiftLikeShape::Suffix,
+            LikeShape::Equal => SiftLikeShape::Equal,
+        }
     }
 }

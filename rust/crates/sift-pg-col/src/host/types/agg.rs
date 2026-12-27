@@ -77,13 +77,13 @@ impl CSiftVec {
     /// `self.data` must point to a valid array of `self.type` with at least `r + 1` elements.
     #[inline]
     pub unsafe fn int_at(&self, r: usize) -> i64 {
-        match self.r#type {
-            // SAFETY: caller guarantees `self.data` holds `i32` lanes.
-            SVEC_I32 => i64::from(unsafe { *self.data.cast::<i32>().add(r) }),
-            // SAFETY: caller guarantees `self.data` holds `u8` lanes.
-            SVEC_BOOL => i64::from(unsafe { *self.data.cast::<u8>().add(r) }),
-            // SAFETY: caller guarantees `self.data` holds `i64` lanes.
-            _ => unsafe { *self.data.cast::<i64>().add(r) },
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            match self.r#type {
+                SVEC_I32 => i64::from(*self.data.cast::<i32>().add(r)),
+                SVEC_BOOL => i64::from(*self.data.cast::<u8>().add(r)),
+                _ => *self.data.cast::<i64>().add(r),
+            }
         }
     }
 }

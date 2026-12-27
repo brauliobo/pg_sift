@@ -239,7 +239,7 @@ pub(crate) fn attr_array_set_impl(
         if ns[i] {
             saw_null = true;
         } else {
-            vals.push(unsafe { bm25a_attr_datum(elemtype, es[i]) });
+            vals.push(bm25a_attr_datum(elemtype, es[i]));
         }
     }
     unsafe {
@@ -311,10 +311,11 @@ unsafe extern "C" fn attr_fetch_cb(
     vals: *mut i64,
     state: *mut u8,
 ) {
-    let h = unsafe { &*(arg.cast::<HeapAttrState>()) };
-    let mut eb = SiftErrBuf::zeroed();
-    let st = if h.slot.is_null() {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = &*(arg.cast::<HeapAttrState>());
+        let mut eb = SiftErrBuf::zeroed();
+        let st = if h.slot.is_null() {
             bm25a_attr_fetch_heap_try(
                 h.heap,
                 blk,
@@ -328,9 +329,7 @@ unsafe extern "C" fn attr_fetch_cb(
                 state,
                 &mut eb,
             )
-        }
-    } else {
-        unsafe {
+        } else {
             bm25a_attr_fetch_table_try(
                 h.heap,
                 h.slot,
@@ -345,11 +344,10 @@ unsafe extern "C" fn attr_fetch_cb(
                 state,
                 &mut eb,
             )
+        };
+        if st != SiftStatus::Ok {
+            crate::host::pg_raise_err(st, &eb);
         }
-    };
-    if st != SiftStatus::Ok {
-        // SAFETY: no Rust Drop locals are live here; re-raise into PG.
-        unsafe { crate::host::pg_raise_err(st, &eb) };
     }
 }
 
@@ -384,7 +382,7 @@ fn attr_src_impl(
     if ncols <= 0 {
         return Ok(ptr::null_mut());
     }
-    unsafe { bm25a_test_phase_gate_try(PHASE_BM25_ATTR_SOURCE) }?;
+    bm25a_test_phase_gate_try(PHASE_BM25_ATTR_SOURCE)?;
     let mut intlike = [false; SIFT_ATTR_MAXCOLS];
     for c in 0..(ncols as usize).min(SIFT_ATTR_MAXCOLS) {
         intlike[c] = is_intlike(types[c]);
@@ -459,7 +457,7 @@ pub(crate) fn doc_next_impl(c: *mut c_void) -> Result<bool, SiftError> {
 fn reads_rows(index: *mut HostRel) -> Result<(bool, crate::SiftAnalyzerConfig), SiftError> {
     let mut cfg = crate::index_access::zeroed_analyzer_cfg();
     unsafe { bm25a_analyzer_cfg_from_index_try(index, &mut cfg) }?;
-    if unsafe { bm25a_testing_knob(KNOB_NO_HEAP_POSITIONS) } != 0 {
+    if bm25a_testing_knob(KNOB_NO_HEAP_POSITIONS) != 0 {
         return Ok((false, cfg));
     }
     let mut info = Bm25aIndexInfo::default();
@@ -468,7 +466,7 @@ fn reads_rows(index: *mut HostRel) -> Result<(bool, crate::SiftAnalyzerConfig), 
 }
 
 fn doctext_writers_busy_impl(index: *mut HostRel) -> Result<bool, SiftError> {
-    if !unsafe { bm25a_doctext_top_xid_valid() } {
+    if !bm25a_doctext_top_xid_valid() {
         return Ok(false);
     }
     let (rr, _) = reads_rows(index)?;
@@ -483,7 +481,7 @@ fn doctext_writers_busy_impl(index: *mut HostRel) -> Result<bool, SiftError> {
         if !unsafe { bm25a_doctext_stages_rows(heap) } {
             return Ok(false);
         }
-        let any = unsafe { bm25a_doctext_other_writers_try(info.heap_relid, false) }?;
+        let any = bm25a_doctext_other_writers_try(info.heap_relid, false)?;
         Ok(any)
     })();
     unsafe { bm25a_table_close(heap, false) };
@@ -522,7 +520,7 @@ fn doctext_fetch(
     let heap = unsafe { bm25a_doctext_heap(dt) };
     let mut hinfo = Bm25aIndexInfo::default();
     unsafe { bm25a_index_info(heap, &mut hinfo) };
-    let _any = unsafe { bm25a_doctext_other_writers_try(hinfo.relid, true) }?;
+    let _any = bm25a_doctext_other_writers_try(hinfo.relid, true)?;
     unsafe { bm25a_vis_nblocks_try(heap, &mut st.nblocks) }?;
     unsafe { bm25a_doctext_set_state(dt, st) };
     unsafe { bm25a_doctext_fetch_any_try(dt, blk, off, &mut ok) }?;
@@ -735,8 +733,10 @@ pub unsafe extern "C" fn sift_bm25_doc_keys(
 ) {
     pg_call(index, || {
         let mut info = Bm25aIndexInfo::default();
-        unsafe { bm25a_index_info(index, &mut info) };
-        unsafe { bm25a_doc_keys_init_try(index, keys, cx, info.is_unique) }
+        unsafe {
+            bm25a_index_info(index, &mut info);
+            bm25a_doc_keys_init_try(index, keys, cx, info.is_unique)
+        }
     });
 }
 

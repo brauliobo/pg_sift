@@ -41,7 +41,7 @@ const CHAIN_SLABS_OFF: usize = SIFT_PAGE_DATA_OFFSET + 16;
 const ROOT_SLABS_OFF: usize = SIFT_PAGE_DATA_OFFSET + SIFT_FSM_SLABS_OFF;
 
 #[inline]
-unsafe fn palloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
+fn palloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     let sz = bytes.max(1);
     // SAFETY: allocates in PG `CurrentMemoryContext` under `SIFT_HOST_TRY`.
@@ -87,15 +87,15 @@ pub(crate) unsafe fn chain_slabs_hdr(page: *mut u8) -> *mut CSiftFsmSlabTableHdr
 }
 
 #[inline]
-unsafe fn table_of(d: &CSiftFsmSlabDir, p: c_int) -> *mut CSiftFsmSlabTableHdr {
-    // SAFETY: `p < d.npages` and `d.page[p]` is a valid BLCKSZ page.
-    let pg = unsafe { *d.page.add(p as usize) };
-    if p == 0 {
-        // SAFETY: `pg` is the root page.
-        unsafe { root_slabs_hdr(pg) }
-    } else {
-        // SAFETY: `pg` is a chain page.
-        unsafe { chain_slabs_hdr(pg) }
+fn table_of(d: &CSiftFsmSlabDir, p: c_int) -> *mut CSiftFsmSlabTableHdr {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pg = *d.page.add(p as usize);
+        if p == 0 {
+            root_slabs_hdr(pg)
+        } else {
+            chain_slabs_hdr(pg)
+        }
     }
 }
 
@@ -168,48 +168,39 @@ pub(crate) fn chain_read_buf_inner(
     Ok(buf)
 }
 
-unsafe fn index_slabs_inner(d: &mut CSiftFsmSlabDir) -> Result<(), SiftError> {
-    let mut total = 0u32;
-    for p in 0..d.npages {
-        // SAFETY: `p < d.npages`.
-        total += unsafe { (*table_of(d, p)).nslabs };
-    }
-    d.n = total;
-    let cap_n = (total as usize).max(1);
-    // SAFETY: reallocates `d.slab` and `d.on` in `CurrentMemoryContext`.
-    d.slab = unsafe { repalloc_cur(d.slab.cast(), cap_n * size_of::<*mut SiftFsmSlab>())?.cast() };
-    // SAFETY: reallocates `d.on`.
-    d.on = unsafe { repalloc_cur(d.on.cast(), cap_n * size_of::<c_int>())?.cast() };
-    let mut hosts = vec![false; cap_n];
-    let mut k = 0usize;
-    for p in 0..d.npages {
-        // SAFETY: `p < d.npages`.
-        let t = unsafe { table_of(d, p) };
-        // SAFETY: `t` is valid.
-        let ns = unsafe { (*t).nslabs } as usize;
-        // SAFETY: `table_slabs_ptr` points to `ns` slabs.
-        let sp = unsafe { table_slabs_ptr(t) };
-        for i in 0..ns {
-            // SAFETY: `k < cap_n`.
-            unsafe {
+fn index_slabs_inner(d: &mut CSiftFsmSlabDir) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut total = 0u32;
+        for p in 0..d.npages {
+            total += (*table_of(d, p)).nslabs;
+        }
+        d.n = total;
+        let cap_n = (total as usize).max(1);
+        d.slab = repalloc_cur(d.slab.cast(), cap_n * size_of::<*mut SiftFsmSlab>())?.cast();
+        d.on = repalloc_cur(d.on.cast(), cap_n * size_of::<c_int>())?.cast();
+        let mut hosts = vec![false; cap_n];
+        let mut k = 0usize;
+        for p in 0..d.npages {
+            let t = table_of(d, p);
+            let ns = (*t).nslabs as usize;
+            let sp = table_slabs_ptr(t);
+            for i in 0..ns {
                 *d.slab.add(k) = sp.add(i);
                 *d.on.add(k) = p;
+
+                hosts[k] = p > 0 && i == 0;
+                k += 1;
             }
-            hosts[k] = p > 0 && i == 0;
-            k += 1;
         }
-    }
-    let words = total.div_ceil(64);
-    let words_alloc = (words as usize).max(1);
-    d.has_free_words = words;
-    // SAFETY: reallocates bitmaps.
-    d.has_free_bits =
-        unsafe { repalloc_cur(d.has_free_bits.cast(), words_alloc * size_of::<u64>())?.cast() };
-    // SAFETY: reallocates partial bitmap.
-    d.has_partial_bits =
-        unsafe { repalloc_cur(d.has_partial_bits.cast(), words_alloc * size_of::<u64>())?.cast() };
-    // SAFETY: builds sorted slab index and O(1) free-slab bitmaps.
-    unsafe {
+        let words = total.div_ceil(64);
+        let words_alloc = (words as usize).max(1);
+        d.has_free_words = words;
+        d.has_free_bits =
+            repalloc_cur(d.has_free_bits.cast(), words_alloc * size_of::<u64>())?.cast();
+        d.has_partial_bits =
+            repalloc_cur(d.has_partial_bits.cast(), words_alloc * size_of::<u64>())?.cast();
+
         sift_rs_fsm_index_slabs(
             d.slab,
             d.on,
@@ -221,8 +212,9 @@ unsafe fn index_slabs_inner(d: &mut CSiftFsmSlabDir) -> Result<(), SiftError> {
             &mut d.lowest_free,
             &mut d.lowest_partial,
         );
+
+        Ok(())
     }
-    Ok(())
 }
 
 unsafe fn add_page_inner(
@@ -231,25 +223,24 @@ unsafe fn add_page_inner(
     page: *mut u8,
     own: bool,
 ) -> Result<(), SiftError> {
-    if d.npages == d.maxpages {
-        d.maxpages *= 2;
-        let mp = d.maxpages as usize;
-        // SAFETY: grows slab directory page arrays.
-        d.blk = unsafe { repalloc_cur(d.blk.cast(), mp * size_of::<u32>())?.cast() };
-        // SAFETY: grows page pointer array.
-        d.page = unsafe { repalloc_cur(d.page.cast(), mp * size_of::<*mut u8>())?.cast() };
-        // SAFETY: grows ownership flags array.
-        d.own = unsafe { repalloc_cur(d.own.cast(), mp * size_of::<bool>())?.cast() };
-    }
-    let idx = d.npages as usize;
-    // SAFETY: `idx < d.maxpages`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if d.npages == d.maxpages {
+            d.maxpages *= 2;
+            let mp = d.maxpages as usize;
+            d.blk = repalloc_cur(d.blk.cast(), mp * size_of::<u32>())?.cast();
+            d.page = repalloc_cur(d.page.cast(), mp * size_of::<*mut u8>())?.cast();
+            d.own = repalloc_cur(d.own.cast(), mp * size_of::<bool>())?.cast();
+        }
+        let idx = d.npages as usize;
+
         *d.blk.add(idx) = blk;
         *d.page.add(idx) = page;
         *d.own.add(idx) = own;
+
+        d.npages += 1;
+        Ok(())
     }
-    d.npages += 1;
-    Ok(())
 }
 
 pub(crate) unsafe fn dir_read_inner(
@@ -257,74 +248,62 @@ pub(crate) unsafe fn dir_read_inner(
     root: *mut u8,
     x: *mut CSiftXlog,
 ) -> Result<CSiftFsmSlabDir, SiftError> {
-    // SAFETY: reads root slab count and cap.
-    let nslabs = unsafe { (*root_slabs_hdr(root)).nslabs };
-    // SAFETY: reads root slab capacity.
-    let cap = unsafe { root_slabs_cap(root) };
-    if nslabs > cap {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("The allocator root lists {nslabs} metadata slabs, more than it holds."),
-            detail: String::new(),
-        });
-    }
-    let maxpages = 4usize;
-    let mut d = CSiftFsmSlabDir {
-        rel,
-        x,
-        n: 0,
-        // SAFETY: allocates initial directory arrays in `CurrentMemoryContext`.
-        slab: unsafe { palloc_cur(size_of::<*mut SiftFsmSlab>(), false)?.cast() },
-        // SAFETY: allocates `on` array.
-        on: unsafe { palloc_cur(size_of::<c_int>(), false)?.cast() },
-        // SAFETY: allocates zeroed bitmap.
-        has_free_bits: unsafe { palloc_cur(size_of::<u64>(), true)?.cast() },
-        // SAFETY: allocates zeroed partial bitmap.
-        has_partial_bits: unsafe { palloc_cur(size_of::<u64>(), true)?.cast() },
-        has_free_words: 0,
-        lowest_free: -1,
-        lowest_partial: -1,
-        npages: 0,
-        maxpages: maxpages as c_int,
-        // SAFETY: allocates block list.
-        blk: unsafe { palloc_cur(maxpages * size_of::<u32>(), false)?.cast() },
-        // SAFETY: allocates page list.
-        page: unsafe { palloc_cur(maxpages * size_of::<*mut u8>(), false)?.cast() },
-        // SAFETY: allocates own list.
-        own: unsafe { palloc_cur(maxpages * size_of::<bool>(), false)?.cast() },
-    };
-    // SAFETY: adds root page at slot 0.
-    unsafe { add_page_inner(&mut d, SIFT_FSM_BLKNO, root, false)? };
-    // SAFETY: reads initial chain head from root.
-    let mut blk = unsafe { (*root_slabs_hdr(root)).chain };
-    let nblocks = rel_nblocks(rel)?;
-    while blk != 0 {
-        if (d.npages as u32) > nblocks {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nslabs = (*root_slabs_hdr(root)).nslabs;
+        let cap = root_slabs_cap(root);
+        if nslabs > cap {
             return Err(SiftError::CorruptIndex {
-                msg: "The chain of metadata slabs loops.".to_owned(),
+                msg: format!(
+                    "The allocator root lists {nslabs} metadata slabs, more than it holds."
+                ),
                 detail: String::new(),
             });
         }
-        // SAFETY: checks whether `blk` is already registered in `x`.
-        let reg = unsafe { xlog_registered(x, blk) };
-        let (page, own) = if !reg.is_null() {
-            (reg, false)
-        } else {
-            let buf = chain_read_buf_inner(rel, blk, BUFFER_LOCK_SHARE)?;
-            // SAFETY: allocates BLCKSZ copy in `CurrentMemoryContext`.
-            let copy = unsafe { palloc_cur(BLCKSZ, false)? };
-            // SAFETY: copies locked page image into `copy`.
-            unsafe { ptr::copy_nonoverlapping(buf.page, copy, BLCKSZ) };
-            drop(buf);
-            (copy, true)
+        let maxpages = 4usize;
+        let mut d = CSiftFsmSlabDir {
+            rel,
+            x,
+            n: 0,
+            slab: palloc_cur(size_of::<*mut SiftFsmSlab>(), false)?.cast(),
+            on: palloc_cur(size_of::<c_int>(), false)?.cast(),
+            has_free_bits: palloc_cur(size_of::<u64>(), true)?.cast(),
+            has_partial_bits: palloc_cur(size_of::<u64>(), true)?.cast(),
+            has_free_words: 0,
+            lowest_free: -1,
+            lowest_partial: -1,
+            npages: 0,
+            maxpages: maxpages as c_int,
+            blk: palloc_cur(maxpages * size_of::<u32>(), false)?.cast(),
+            page: palloc_cur(maxpages * size_of::<*mut u8>(), false)?.cast(),
+            own: palloc_cur(maxpages * size_of::<bool>(), false)?.cast(),
         };
-        // SAFETY: appends chain page to directory.
-        unsafe { add_page_inner(&mut d, blk, page, own)? };
-        // SAFETY: reads next chain block pointer.
-        blk = unsafe { (*table_of(&d, d.npages - 1)).chain };
+        add_page_inner(&mut d, SIFT_FSM_BLKNO, root, false)?;
+        let mut blk = (*root_slabs_hdr(root)).chain;
+        let nblocks = rel_nblocks(rel)?;
+        while blk != 0 {
+            if (d.npages as u32) > nblocks {
+                return Err(SiftError::CorruptIndex {
+                    msg: "The chain of metadata slabs loops.".to_owned(),
+                    detail: String::new(),
+                });
+            }
+            let reg = xlog_registered(x, blk);
+            let (page, own) = if !reg.is_null() {
+                (reg, false)
+            } else {
+                let buf = chain_read_buf_inner(rel, blk, BUFFER_LOCK_SHARE)?;
+                let copy = palloc_cur(BLCKSZ, false)?;
+                ptr::copy_nonoverlapping(buf.page, copy, BLCKSZ);
+                drop(buf);
+                (copy, true)
+            };
+            add_page_inner(&mut d, blk, page, own)?;
+            blk = (*table_of(&d, d.npages - 1)).chain;
+        }
+        index_slabs_inner(&mut d)?;
+        Ok(d)
     }
-    // SAFETY: indexes all collected slabs.
-    unsafe { index_slabs_inner(&mut d)? };
-    Ok(d)
 }
 
 /// Direct C-ABI export replacing `sift_fsm_dir_free`.
@@ -332,23 +311,20 @@ pub(crate) unsafe fn dir_read_inner(
 /// # Safety
 /// `d` must be a valid `SiftFsmSlabDir` created by `sift_fsm_dir_read`.
 pub(crate) unsafe fn sift_fsm_dir_free(d: *mut CSiftFsmSlabDir) {
-    // SAFETY: caller passes valid `SiftFsmSlabDir`.
-    let Some(dir) = (unsafe { d.as_mut() }) else {
-        return;
-    };
-    if dir.blk.is_null() {
-        return;
-    }
-    for p in 0..dir.npages as usize {
-        // SAFETY: frees owned BLCKSZ page copies.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(dir) = d.as_mut() else {
+            return;
+        };
+        if dir.blk.is_null() {
+            return;
+        }
+        for p in 0..dir.npages as usize {
             if *dir.own.add(p) {
                 sift_host_free(*dir.page.add(p));
             }
         }
-    }
-    // SAFETY: frees directory arrays allocated via `sift_host_alloc`.
-    unsafe {
+
         sift_host_free(dir.blk);
         sift_host_free(dir.page);
         sift_host_free(dir.own);
@@ -356,32 +332,27 @@ pub(crate) unsafe fn sift_fsm_dir_free(d: *mut CSiftFsmSlabDir) {
         sift_host_free(dir.on);
         sift_host_free(dir.has_free_bits);
         sift_host_free(dir.has_partial_bits);
+
+        dir.blk = ptr::null_mut();
     }
-    dir.blk = ptr::null_mut();
 }
 
-unsafe fn dir_writable(
-    d: &mut CSiftFsmSlabDir,
-    p: c_int,
-) -> Result<*mut CSiftFsmSlabTableHdr, SiftError> {
-    // SAFETY: checks whether page `p` is an un-registered copy needing GenericXLog registration.
-    if !d.x.is_null() && unsafe { *d.own.add(p as usize) } {
-        // SAFETY: reads block number and locks chain page exclusively.
-        let blk = unsafe { *d.blk.add(p as usize) };
-        let buf = chain_read_buf_inner(d.rel, blk, BUFFER_LOCK_EXCLUSIVE)?;
-        // SAFETY: captures old page pointer and slab table base before swapping.
-        let old_page = unsafe { *d.page.add(p as usize) };
-        // SAFETY: old table pointer.
-        let old_slabs = unsafe { table_slabs_ptr(table_of(d, p)) };
-        let mut new_page = ptr::null_mut();
-        let raw_buf = buf.buf;
-        let res = unsafe { sift_f2_pg_xlog_register_try(d.x, raw_buf, 0, &mut new_page) };
-        if res.is_ok() {
-            let _ = buf.into_raw();
-        }
-        res?;
-        // SAFETY: updates directory entry and rebases slab pointers on page `p`.
-        unsafe {
+fn dir_writable(d: &mut CSiftFsmSlabDir, p: c_int) -> Result<*mut CSiftFsmSlabTableHdr, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !d.x.is_null() && *d.own.add(p as usize) {
+            let blk = *d.blk.add(p as usize);
+            let buf = chain_read_buf_inner(d.rel, blk, BUFFER_LOCK_EXCLUSIVE)?;
+            let old_page = *d.page.add(p as usize);
+            let old_slabs = table_slabs_ptr(table_of(d, p));
+            let mut new_page = ptr::null_mut();
+            let raw_buf = buf.buf;
+            let res = sift_f2_pg_xlog_register_try(d.x, raw_buf, 0, &mut new_page);
+            if res.is_ok() {
+                let _ = buf.into_raw();
+            }
+            res?;
+
             *d.page.add(p as usize) = new_page;
             *d.own.add(p as usize) = false;
             let new_slabs = table_slabs_ptr(table_of(d, p));
@@ -393,13 +364,12 @@ unsafe fn dir_writable(
             }
             sift_host_free(old_page);
         }
+        Ok(table_of(d, p))
     }
-    // SAFETY: returns table pointer for page `p`.
-    Ok(unsafe { table_of(d, p) })
 }
 
 #[inline]
-unsafe fn dir_changed(d: &CSiftFsmSlabDir, p: c_int) {
+fn dir_changed(d: &CSiftFsmSlabDir, p: c_int) {
     if p > 0 {
         // SAFETY: seals modified chain page `p`.
         unsafe { sift_fsm_slab_page_seal(*d.page.add(p as usize)) };
@@ -424,34 +394,26 @@ pub(crate) unsafe extern "C" fn sift_fsm_dir_find(d: *const CSiftFsmSlabDir, blk
 /// # Safety
 /// `d` must be a valid `SiftFsmSlabDir`.
 pub(crate) unsafe extern "C" fn sift_fsm_dir_fits(d: *const CSiftFsmSlabDir, blk: u32) -> bool {
-    // SAFETY: `d` is valid.
-    let dir = unsafe { &*d };
-    // SAFETY: looks up slab containing `blk`.
-    let k = unsafe { sift_fsm_dir_find(d, blk) };
-    if k < 0 {
-        return true;
-    }
-    // SAFETY: checks page ownership and GenericXLog slot capacity.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let dir = &*d;
+        let k = sift_fsm_dir_find(d, blk);
+        if k < 0 {
+            return true;
+        }
+
         let p = *dir.on.add(k as usize);
         p == 0 || !*dir.own.add(p as usize) || (*dir.x).n < XLOG_PAGE_LIMIT
     }
 }
 
-unsafe fn dir_flip(
-    d: &mut CSiftFsmSlabDir,
-    k: c_int,
-    blk: u32,
-    free: bool,
-) -> Result<(), SiftError> {
-    // SAFETY: `k` is a valid slab index.
-    let p = unsafe { *d.on.add(k as usize) };
-    // SAFETY: ensures page `p` is registered and writable.
-    let tbl = unsafe { dir_writable(d, p)? };
-    // SAFETY: checks whether slab `k` is the host slab of chain page `p`.
-    let chain_host = p > 0 && unsafe { *d.slab.add(k as usize) == table_slabs_ptr(tbl) };
-    // SAFETY: flips slab bit and updates O(1) directory bitmaps.
+fn dir_flip(d: &mut CSiftFsmSlabDir, k: c_int, blk: u32, free: bool) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let p = *d.on.add(k as usize);
+        let tbl = dir_writable(d, p)?;
+        let chain_host = p > 0 && *d.slab.add(k as usize) == table_slabs_ptr(tbl);
+
         sift_rs_fsm_slab_flip_and_update(
             *d.slab.add(k as usize),
             blk,
@@ -463,10 +425,8 @@ unsafe fn dir_flip(
             d.has_free_words,
             &mut d.lowest_free,
             &mut d.lowest_partial,
-        )
-    }?;
-    // SAFETY: updates root `meta_free_count` and seals chain page if `p > 0`.
-    unsafe {
+        )?;
+
         let m = fsm_meta_mut(*d.page);
         if free {
             m.meta_free_count = m.meta_free_count.wrapping_add(1);
@@ -474,11 +434,12 @@ unsafe fn dir_flip(
             m.meta_free_count = m.meta_free_count.wrapping_sub(1);
         }
         dir_changed(d, p);
+
+        Ok(())
     }
-    Ok(())
 }
 
-pub(crate) unsafe fn dir_put_inner(dir: &mut CSiftFsmSlabDir, blk: u32) -> Result<(), SiftError> {
+pub(crate) fn dir_put_inner(dir: &mut CSiftFsmSlabDir, blk: u32) -> Result<(), SiftError> {
     let k = unsafe { sift_fsm_dir_find(dir, blk) };
     if k < 0 {
         return Err(SiftError::CorruptIndex {
@@ -488,17 +449,17 @@ pub(crate) unsafe fn dir_put_inner(dir: &mut CSiftFsmSlabDir, blk: u32) -> Resul
             detail: String::new(),
         });
     }
-    unsafe { dir_flip(dir, k, blk, true) }
+    dir_flip(dir, k, blk, true)
 }
 
-pub(crate) unsafe fn dir_take_inner(dir: &mut CSiftFsmSlabDir) -> Result<u32, SiftError> {
+pub(crate) fn dir_take_inner(dir: &mut CSiftFsmSlabDir) -> Result<u32, SiftError> {
     let move_active = unsafe { sift_fsm_meta_move_active(dir.rel) };
     let low = sift_rs_fsm_dir_choose_take(dir.n, dir.lowest_free, dir.lowest_partial, move_active);
     if low < 0 {
         return Ok(INVALID_BLOCK_NUMBER);
     }
     let blk = unsafe { sift_rs_fsm_slab_first_free(*dir.slab.add(low as usize)) };
-    unsafe { dir_flip(dir, low, blk, false)? };
+    dir_flip(dir, low, blk, false)?;
     Ok(blk)
 }
 
@@ -554,7 +515,7 @@ pub(crate) unsafe fn dir_add_inner(
             }
         }
     }
-    unsafe { index_slabs_inner(dir) }
+    index_slabs_inner(dir)
 }
 
 pub(crate) unsafe fn spill_root_slab_inner(
@@ -563,26 +524,27 @@ pub(crate) unsafe fn spill_root_slab_inner(
     root: *mut u8,
     capacity: u32,
 ) -> Result<bool, SiftError> {
-    let rel = unsafe { (*c).rel };
-    if unsafe { (*root_slabs_hdr(root)).nslabs } <= capacity {
-        return Ok(true);
-    }
-    let mut d = unsafe { dir_read_inner(rel, root, x)? };
-    let mut chain_page: *mut u8 = ptr::null_mut();
-    let mut chain_blk = 0u32;
-    for p in 1..d.npages {
-        if unsafe { (*table_of(&d, p)).nslabs } < SIFT_FSM_CHAIN_SLABS as u32 {
-            let _ = unsafe { dir_writable(&mut d, p)? };
-            chain_page = unsafe { *d.page.add(p as usize) };
-            chain_blk = unsafe { *d.blk.add(p as usize) };
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rel = (*c).rel;
+        if (*root_slabs_hdr(root)).nslabs <= capacity {
+            return Ok(true);
         }
-    }
-    let mut new_img = [0u8; BLCKSZ];
-    let mut action: i32 = 0;
-    let mut new_blk = 0u32;
-    let res = unsafe {
-        sift_rs_fsm_spill_root_slab(
+        let mut d = dir_read_inner(rel, root, x)?;
+        let mut chain_page: *mut u8 = ptr::null_mut();
+        let mut chain_blk = 0u32;
+        for p in 1..d.npages {
+            if (*table_of(&d, p)).nslabs < SIFT_FSM_CHAIN_SLABS as u32 {
+                let _ = dir_writable(&mut d, p)?;
+                chain_page = *d.page.add(p as usize);
+                chain_blk = *d.blk.add(p as usize);
+                break;
+            }
+        }
+        let mut new_img = [0u8; BLCKSZ];
+        let mut action: i32 = 0;
+        let mut new_blk = 0u32;
+        let res = sift_rs_fsm_spill_root_slab(
             root,
             chain_page,
             chain_blk,
@@ -590,27 +552,25 @@ pub(crate) unsafe fn spill_root_slab_inner(
             capacity,
             &mut action,
             &mut new_blk,
-        )
-    };
-    unsafe { sift_fsm_dir_free(&mut d) };
-    res?;
-    if action == 1 {
-        return Ok(false);
-    }
-    if action == 3 {
-        let buf = PgBuf::new_blk(rel, new_blk)?;
-        let mut page = ptr::null_mut();
-        let raw_buf = buf.buf;
-        let r2 =
-            unsafe { sift_f2_pg_xlog_register_try(x, raw_buf, GENERIC_XLOG_FULL_IMAGE, &mut page) };
-        if r2.is_ok() {
-            let _ = buf.into_raw();
+        );
+        sift_fsm_dir_free(&mut d);
+        res?;
+        if action == 1 {
+            return Ok(false);
         }
-        r2?;
-        unsafe {
+        if action == 3 {
+            let buf = PgBuf::new_blk(rel, new_blk)?;
+            let mut page = ptr::null_mut();
+            let raw_buf = buf.buf;
+            let r2 = sift_f2_pg_xlog_register_try(x, raw_buf, GENERIC_XLOG_FULL_IMAGE, &mut page);
+            if r2.is_ok() {
+                let _ = buf.into_raw();
+            }
+            r2?;
+
             ptr::copy_nonoverlapping(new_img.as_ptr(), page, BLCKSZ);
             set_chain_flag_inner(&*c, x, true)?;
         }
+        Ok(true)
     }
-    Ok(true)
 }

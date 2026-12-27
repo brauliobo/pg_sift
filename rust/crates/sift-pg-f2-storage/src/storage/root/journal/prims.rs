@@ -442,9 +442,7 @@ pub unsafe fn sift_f2s3_jrnl_write_hdr_try(
     let mut buf = 0;
     let mut pay = core::ptr::null();
     let st = unsafe { sift_f2s3_jrnl_lock_page_try(index, blk, true, &mut buf, &mut pay, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     unsafe {
         crate::guard::run_ffi(err, || {
             jrnl_write_page_inner(
@@ -472,9 +470,7 @@ unsafe fn jrnl_edit_hdr_try(
     let mut buf = 0;
     let mut pay = core::ptr::null();
     let st = unsafe { sift_f2s3_jrnl_lock_page_try(index, blk, true, &mut buf, &mut pay, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let mut hdr = unsafe { *pay.cast::<SiftKeyJrnlHeader>() };
     if edit(&mut hdr) {
         unsafe {

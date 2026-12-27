@@ -537,12 +537,13 @@ unsafe extern "C" fn elem_reads_mut_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let res = (|| -> Result<*mut c_void, SiftError> {
-        if n.is_null() || node_inspect(n)?.tag == TAG_VAR {
-            return Ok(n);
-        }
-        // SAFETY: `ctx` points to stack `ElemReadsCtx`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let res = (|| -> Result<*mut c_void, SiftError> {
+            if n.is_null() || node_inspect(n)?.tag == TAG_VAR {
+                return Ok(n);
+            }
+
             let c = &mut *ctx.cast::<ElemReadsCtx>();
             let pv = agg_plan_view(c.p)?;
             let skip = c.in_short > 0 && !*pv.in_filter_case && agg_node_may_raise(n)?;
@@ -568,10 +569,9 @@ unsafe extern "C" fn elem_reads_mut_cb(
             mr.arg3 = *pv.root;
             mr.arg4 = (&raw mut c.in_short).cast();
             Ok(mr.execute()?.arg0)
-        }
-    })();
-    // SAFETY: `st` and `err` are valid C callback error slots.
-    unsafe { cb_finish(res, n, st, err) }
+        })();
+        cb_finish(res, n, st, err)
+    }
 }
 
 /// Exported C-ABI replacement for `sift_agg_elem_reads_as_vars`.

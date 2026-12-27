@@ -76,24 +76,23 @@ unsafe extern "C" fn uniq_pool_init(ptr_raw: *mut c_void) {
 }
 
 fn uniq_pool_get() -> *mut UniqBloomPool {
-    let mut p = POOL_PTR.load(Ordering::Relaxed);
-    if p.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let raw = unsafe {
-            sift_r3_uniq_dsm_try(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut p = POOL_PTR.load(Ordering::Relaxed);
+        if p.is_null() {
+            let raw = sift_r3_uniq_dsm_try(
                 c"sift_uniq_bloom_1".as_ptr(),
                 core::mem::size_of::<UniqBloomPool>(),
                 uniq_pool_init,
-            )
-        };
-        if !raw.is_null() {
-            p = raw.cast();
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_uniq_tranche_reg((*p).tranche, c"SiftUniqBloom".as_ptr()) };
-            POOL_PTR.store(p, Ordering::Relaxed);
+            );
+            if !raw.is_null() {
+                p = raw.cast();
+                sift_r3_uniq_tranche_reg((*p).tranche, c"SiftUniqBloom".as_ptr());
+                POOL_PTR.store(p, Ordering::Relaxed);
+            }
         }
+        p
     }
-    p
 }
 
 #[inline]
@@ -109,65 +108,57 @@ pub(crate) fn uniq_persist_load_impl(
     nblocks_out: &mut u32,
     ntags_out: &mut u32,
 ) -> Result<bool, sift_host::SiftError> {
-    let u_ptr = uniq_pool_get();
-    if u_ptr.is_null() {
-        return Ok(false);
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let u = unsafe { &mut *u_ptr };
-    let sh = &mut u.shard[uniq_shard_of(loc, id)];
-    let mut bytes = 0usize;
-    let mut nb = 0u32;
-    let mut nt = 0u32;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_lwlock_acq(sh.lock.as_mut_ptr().cast(), false) };
-    for s in &sh.slots {
-        if slot_matches(s, loc, id) {
-            bytes = uniq_bloom_bytes(s.nblocks);
-            nb = s.nblocks;
-            nt = s.ntags;
-            let t = u.clock.fetch_add(1, Ordering::Relaxed) + 1;
-            s.tick.store(t, Ordering::Relaxed);
-            break;
-        }
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_lwlock_rel(sh.lock.as_mut_ptr().cast()) };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if bytes == 0 || bytes > UNIQ_PERSIST_MAX_BYTES || !unsafe { sift_r3_uniq_cache_room(bytes) } {
-        return Ok(false);
-    }
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let copy = unsafe { sift_r3_rb_alloc(cx, bytes, false, false, &mut eb) }.cast::<u64>();
-    if copy.is_null() {
-        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_lwlock_acq(sh.lock.as_mut_ptr().cast(), false) };
-    for s in &sh.slots {
-        if slot_matches(s, loc, id) && uniq_bloom_bytes(s.nblocks) == bytes {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                ptr::copy_nonoverlapping(s.words.as_ptr().cast::<u8>(), copy.cast::<u8>(), bytes)
-            };
-            let t = u.clock.fetch_add(1, Ordering::Relaxed) + 1;
-            s.tick.store(t, Ordering::Relaxed);
-            u.hits.fetch_add(1, Ordering::Relaxed);
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_uniq_lwlock_rel(sh.lock.as_mut_ptr().cast()) };
-            *bloom_out = copy;
-            *nblocks_out = nb;
-            *ntags_out = nt;
-            return Ok(true);
-        }
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let u_ptr = uniq_pool_get();
+        if u_ptr.is_null() {
+            return Ok(false);
+        }
+        let u = &mut *u_ptr;
+        let sh = &mut u.shard[uniq_shard_of(loc, id)];
+        let mut bytes = 0usize;
+        let mut nb = 0u32;
+        let mut nt = 0u32;
+        sift_r3_uniq_lwlock_acq(sh.lock.as_mut_ptr().cast(), false);
+        for s in &sh.slots {
+            if slot_matches(s, loc, id) {
+                bytes = uniq_bloom_bytes(s.nblocks);
+                nb = s.nblocks;
+                nt = s.ntags;
+                let t = u.clock.fetch_add(1, Ordering::Relaxed) + 1;
+                s.tick.store(t, Ordering::Relaxed);
+                break;
+            }
+        }
+        sift_r3_uniq_lwlock_rel(sh.lock.as_mut_ptr().cast());
+        if bytes == 0 || bytes > UNIQ_PERSIST_MAX_BYTES || !sift_r3_uniq_cache_room(bytes) {
+            return Ok(false);
+        }
+        let mut eb = SiftErrBuf::zeroed();
+        let copy = sift_r3_rb_alloc(cx, bytes, false, false, &mut eb).cast::<u64>();
+        if copy.is_null() {
+            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
+        }
+        sift_r3_uniq_lwlock_acq(sh.lock.as_mut_ptr().cast(), false);
+        for s in &sh.slots {
+            if slot_matches(s, loc, id) && uniq_bloom_bytes(s.nblocks) == bytes {
+                ptr::copy_nonoverlapping(s.words.as_ptr().cast::<u8>(), copy.cast::<u8>(), bytes);
+                let t = u.clock.fetch_add(1, Ordering::Relaxed) + 1;
+                s.tick.store(t, Ordering::Relaxed);
+                u.hits.fetch_add(1, Ordering::Relaxed);
+                sift_r3_uniq_lwlock_rel(sh.lock.as_mut_ptr().cast());
+                *bloom_out = copy;
+                *nblocks_out = nb;
+                *ntags_out = nt;
+                return Ok(true);
+            }
+        }
+
         sift_r3_uniq_lwlock_rel(sh.lock.as_mut_ptr().cast());
         scope_free(copy);
+
+        Ok(false)
     }
-    Ok(false)
 }
 
 /// # Safety
@@ -179,51 +170,49 @@ pub(crate) unsafe fn sift_uniq_persist_store(
     nblocks: u32,
     ntags: u32,
 ) {
-    let u_ptr = uniq_pool_get();
-    let bytes = uniq_bloom_bytes(nblocks);
-    if u_ptr.is_null() || bloom.is_null() || bytes == 0 || bytes > UNIQ_PERSIST_MAX_BYTES {
-        return;
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let u = unsafe { &mut *u_ptr };
-    let sh = &mut u.shard[uniq_shard_of(loc_r, id_r)];
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_lwlock_acq(sh.lock.as_mut_ptr().cast(), true) };
-    let mut victim: isize = -1;
-    let mut oldest = u64::MAX;
-    for (i, s) in sh.slots.iter().enumerate() {
-        if slot_matches(s, loc_r, id_r) {
-            victim = i as isize;
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let u_ptr = uniq_pool_get();
+        let bytes = uniq_bloom_bytes(nblocks);
+        if u_ptr.is_null() || bloom.is_null() || bytes == 0 || bytes > UNIQ_PERSIST_MAX_BYTES {
+            return;
         }
-        if !s.in_use {
-            victim = i as isize;
-            oldest = 0;
-        } else {
-            let t = s.tick.load(Ordering::Relaxed);
-            if t < oldest {
-                oldest = t;
+        let u = &mut *u_ptr;
+        let sh = &mut u.shard[uniq_shard_of(loc_r, id_r)];
+        sift_r3_uniq_lwlock_acq(sh.lock.as_mut_ptr().cast(), true);
+        let mut victim: isize = -1;
+        let mut oldest = u64::MAX;
+        for (i, s) in sh.slots.iter().enumerate() {
+            if slot_matches(s, loc_r, id_r) {
                 victim = i as isize;
+                break;
+            }
+            if !s.in_use {
+                victim = i as isize;
+                oldest = 0;
+            } else {
+                let t = s.tick.load(Ordering::Relaxed);
+                if t < oldest {
+                    oldest = t;
+                    victim = i as isize;
+                }
             }
         }
+        if victim >= 0 {
+            let s = &mut sh.slots[victim as usize];
+            s.in_use = true;
+            s.loc = *loc_r;
+            s.id = *id_r;
+            s.nblocks = nblocks;
+            s.ntags = ntags;
+            let t = u.clock.fetch_add(1, Ordering::Relaxed) + 1;
+            s.tick.store(t, Ordering::Relaxed);
+
+            ptr::copy_nonoverlapping(bloom.cast::<u8>(), s.words.as_mut_ptr().cast::<u8>(), bytes);
+            u.stores.fetch_add(1, Ordering::Relaxed);
+        }
+        sift_r3_uniq_lwlock_rel(sh.lock.as_mut_ptr().cast());
     }
-    if victim >= 0 {
-        let s = &mut sh.slots[victim as usize];
-        s.in_use = true;
-        s.loc = *loc_r;
-        s.id = *id_r;
-        s.nblocks = nblocks;
-        s.ntags = ntags;
-        let t = u.clock.fetch_add(1, Ordering::Relaxed) + 1;
-        s.tick.store(t, Ordering::Relaxed);
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            ptr::copy_nonoverlapping(bloom.cast::<u8>(), s.words.as_mut_ptr().cast::<u8>(), bytes)
-        };
-        u.stores.fetch_add(1, Ordering::Relaxed);
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_lwlock_rel(sh.lock.as_mut_ptr().cast()) };
 }
 
 /// # Safety

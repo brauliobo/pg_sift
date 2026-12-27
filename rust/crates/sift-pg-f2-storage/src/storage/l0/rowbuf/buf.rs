@@ -98,123 +98,121 @@ fn grow_huge_ptr<T>(
 }
 
 fn build_groups(rb: &mut CRowBuf) -> Result<(), SiftError> {
-    let nc = rb.ncols as usize;
-    let mut group_of = vec![-1i16; nc];
-    rb.groups = rb_alloc(rb.cx.cast(), nc * 2, false, false)?.cast::<i16>();
-    rb.child_off = rb_alloc(rb.cx.cast(), (nc + 1) * 2, true, false)?.cast::<i16>();
-    rb.children = rb_alloc(rb.cx.cast(), nc * 2, false, false)?.cast::<i16>();
-    for (g, slot) in group_of.iter_mut().enumerate().take(nc) {
-        if rowbuf_is_group(rb, g) {
-            *slot = rb.ngroups;
-            // SAFETY: `rb.ngroups < nc`.
-            unsafe { *rb.groups.add(rb.ngroups as usize) = g as i16 };
-            rb.ngroups += 1;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let nc = rb.ncols as usize;
+        let mut group_of = vec![-1i16; nc];
+        rb.groups = rb_alloc(rb.cx.cast(), nc * 2, false, false)?.cast::<i16>();
+        rb.child_off = rb_alloc(rb.cx.cast(), (nc + 1) * 2, true, false)?.cast::<i16>();
+        rb.children = rb_alloc(rb.cx.cast(), nc * 2, false, false)?.cast::<i16>();
+        for (g, slot) in group_of.iter_mut().enumerate().take(nc) {
+            if rowbuf_is_group(rb, g) {
+                *slot = rb.ngroups;
+                *rb.groups.add(rb.ngroups as usize) = g as i16;
+                rb.ngroups += 1;
+            }
         }
-    }
-    for &p in unsafe { sift_pg_base::guard::opt_slice(rb.parent, nc) } {
-        if p >= 0 && group_of[p as usize] >= 0 {
-            let gi = group_of[p as usize] as usize;
-            // SAFETY: `gi + 1 <= nc`.
-            unsafe { *rb.child_off.add(gi + 1) += 1 };
+        for &p in sift_pg_base::guard::opt_slice(rb.parent, nc) {
+            if p >= 0 && group_of[p as usize] >= 0 {
+                let gi = group_of[p as usize] as usize;
+                *rb.child_off.add(gi + 1) += 1;
+            }
         }
-    }
-    let offsets = unsafe { core::slice::from_raw_parts_mut(rb.child_off, rb.ngroups as usize + 1) };
-    let mut sum = 0;
-    for offset in offsets.iter_mut().skip(1) {
-        sum += *offset;
-        *offset = sum;
-    }
-    let mut next = offsets.to_vec();
-    for (c, &p) in unsafe { sift_pg_base::guard::opt_slice(rb.parent, nc) }
-        .iter()
-        .enumerate()
-    {
-        if p >= 0 && group_of[p as usize] >= 0 {
-            let gi = group_of[p as usize] as usize;
-            let pos = next[gi] as usize;
-            next[gi] += 1;
-            // SAFETY: `pos < nc`.
-            unsafe { *rb.children.add(pos) = c as i16 };
+        let offsets = core::slice::from_raw_parts_mut(rb.child_off, rb.ngroups as usize + 1);
+        let mut sum = 0;
+        for offset in offsets.iter_mut().skip(1) {
+            sum += *offset;
+            *offset = sum;
         }
+        let mut next = offsets.to_vec();
+        for (c, &p) in sift_pg_base::guard::opt_slice(rb.parent, nc)
+            .iter()
+            .enumerate()
+        {
+            if p >= 0 && group_of[p as usize] >= 0 {
+                let gi = group_of[p as usize] as usize;
+                let pos = next[gi] as usize;
+                next[gi] += 1;
+                *rb.children.add(pos) = c as i16;
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 pub(super) fn rowbuf_new_named_impl(
     spec: &CPartSpec,
     name: *const c_char,
 ) -> Result<*mut CRowBuf, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_r3_rb_ctx_create_exact` wraps context creation in `SIFT_HOST_TRY`.
-    let cx = unsafe { sift_r3_rb_ctx_create_exact(name, &mut eb) };
-    if cx.is_null() {
-        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-    }
-    let res: Result<*mut CRowBuf, SiftError> = (|| {
-        let rb_ptr = rb_alloc(cx, core::mem::size_of::<CRowBuf>(), true, false)?.cast::<CRowBuf>();
-        // SAFETY: `rb_ptr` is newly zero-allocated.
-        let rb = unsafe { &mut *rb_ptr };
-        let ncols = spec.ncols;
-        rb.cx = cx.cast();
-        // SAFETY: initializes `rb.strs` in `cx`.
-        unsafe { sift_r3_rb_str_arena_init(rb.strs.as_mut_ptr().cast(), cx) };
-        rb.ncols = ncols;
-        rb.row_slot_bytes = (8 + 3 * 4 + SIFT_BOUND_BYTES) as u32;
-        if ncols == 0 {
-            return Ok(rb_ptr);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let cx = sift_r3_rb_ctx_create_exact(name, &mut eb);
+        if cx.is_null() {
+            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
         }
-        let nc = ncols as usize;
-        let alloc_arr = |n: usize, elem_sz: usize, zero: bool| -> Result<*mut c_void, SiftError> {
-            rb_alloc(cx, n * elem_sz, zero, false)
-        };
-        let ptr_sz = core::mem::size_of::<*mut c_void>();
-        rb.kinds = alloc_arr(nc, 4, false)?.cast::<c_int>();
-        // SAFETY: `spec.kinds` has `nc` entries.
-        unsafe { ptr::copy_nonoverlapping(spec.kinds, rb.kinds, nc) };
-        rb.i = alloc_arr(nc, ptr_sz, true)?.cast();
-        rb.f = alloc_arr(nc, ptr_sz, true)?.cast();
-        rb.s = alloc_arr(nc, ptr_sz, true)?.cast();
-        rb.slen = alloc_arr(nc, ptr_sz, true)?.cast();
-        rb.isnull = alloc_arr(nc, ptr_sz, true)?.cast();
-        rb.tag = alloc_arr(nc, ptr_sz, true)?.cast();
-        rb.xpay = alloc_arr(nc, ptr_sz, true)?.cast();
-        rb.xplen = alloc_arr(nc, ptr_sz, true)?.cast();
-        rb.tid = alloc_arr(0, 1, false)?.cast();
-        rb.xmin = alloc_arr(0, 1, false)?.cast();
-        rb.cmin = alloc_arr(0, 1, false)?.cast();
-        rb.subxid = alloc_arr(0, 1, false)?.cast();
-        rb.keys = alloc_arr(0, 1, false)?.cast();
-        if !spec.parent.is_null() {
-            rb.parent = rb_alloc(cx, nc * 2, false, false)?.cast::<i16>();
-            // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-            unsafe { ptr::copy_nonoverlapping(spec.parent, rb.parent, nc) };
-            rb.estart = rb_alloc(cx, nc * core::mem::size_of::<*mut u32>(), true, false)?.cast();
-            rb.nelem = rb_alloc(cx, nc * 4, true, false)?.cast();
-            rb.ecap = rb_alloc(cx, nc * 4, true, false)?.cast();
-            for &p in unsafe { sift_pg_base::guard::opt_slice(rb.parent, nc) } {
-                if p >= 0 {
-                    let es = rb_alloc(cx, 2 * 4, true, false)?.cast::<u32>();
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { *rb.estart.add(p as usize) = es };
+        let res: Result<*mut CRowBuf, SiftError> = (|| {
+            let rb_ptr =
+                rb_alloc(cx, core::mem::size_of::<CRowBuf>(), true, false)?.cast::<CRowBuf>();
+            let rb = &mut *rb_ptr;
+            let ncols = spec.ncols;
+            rb.cx = cx.cast();
+            sift_r3_rb_str_arena_init(rb.strs.as_mut_ptr().cast(), cx);
+            rb.ncols = ncols;
+            rb.row_slot_bytes = (8 + 3 * 4 + SIFT_BOUND_BYTES) as u32;
+            if ncols == 0 {
+                return Ok(rb_ptr);
+            }
+            let nc = ncols as usize;
+            let alloc_arr =
+                |n: usize, elem_sz: usize, zero: bool| -> Result<*mut c_void, SiftError> {
+                    rb_alloc(cx, n * elem_sz, zero, false)
+                };
+            let ptr_sz = core::mem::size_of::<*mut c_void>();
+            rb.kinds = alloc_arr(nc, 4, false)?.cast::<c_int>();
+            ptr::copy_nonoverlapping(spec.kinds, rb.kinds, nc);
+            rb.i = alloc_arr(nc, ptr_sz, true)?.cast();
+            rb.f = alloc_arr(nc, ptr_sz, true)?.cast();
+            rb.s = alloc_arr(nc, ptr_sz, true)?.cast();
+            rb.slen = alloc_arr(nc, ptr_sz, true)?.cast();
+            rb.isnull = alloc_arr(nc, ptr_sz, true)?.cast();
+            rb.tag = alloc_arr(nc, ptr_sz, true)?.cast();
+            rb.xpay = alloc_arr(nc, ptr_sz, true)?.cast();
+            rb.xplen = alloc_arr(nc, ptr_sz, true)?.cast();
+            rb.tid = alloc_arr(0, 1, false)?.cast();
+            rb.xmin = alloc_arr(0, 1, false)?.cast();
+            rb.cmin = alloc_arr(0, 1, false)?.cast();
+            rb.subxid = alloc_arr(0, 1, false)?.cast();
+            rb.keys = alloc_arr(0, 1, false)?.cast();
+            if !spec.parent.is_null() {
+                rb.parent = rb_alloc(cx, nc * 2, false, false)?.cast::<i16>();
+                ptr::copy_nonoverlapping(spec.parent, rb.parent, nc);
+                rb.estart =
+                    rb_alloc(cx, nc * core::mem::size_of::<*mut u32>(), true, false)?.cast();
+                rb.nelem = rb_alloc(cx, nc * 4, true, false)?.cast();
+                rb.ecap = rb_alloc(cx, nc * 4, true, false)?.cast();
+                for &p in sift_pg_base::guard::opt_slice(rb.parent, nc) {
+                    if p >= 0 {
+                        let es = rb_alloc(cx, 2 * 4, true, false)?.cast::<u32>();
+                        *rb.estart.add(p as usize) = es;
+                    }
+                }
+                build_groups(rb)?;
+            }
+            for c in 0..nc {
+                if !rowbuf_is_child(rb, c) {
+                    let kind = *rb.kinds.add(c);
+                    rb.row_slot_bytes +=
+                        value_slot_bytes(kind) + if rowbuf_is_group(rb, c) { 4 } else { 0 };
                 }
             }
-            build_groups(rb)?;
+            Ok(rb_ptr)
+        })();
+        if res.is_err() {
+            sift_r3_rb_ctx_delete(cx);
         }
-        for c in 0..nc {
-            if !rowbuf_is_child(rb, c) {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let kind = unsafe { *rb.kinds.add(c) };
-                rb.row_slot_bytes +=
-                    value_slot_bytes(kind) + if rowbuf_is_group(rb, c) { 4 } else { 0 };
-            }
-        }
-        Ok(rb_ptr)
-    })();
-    if res.is_err() {
-        // SAFETY: clean up memory context on allocation failure.
-        unsafe { sift_r3_rb_ctx_delete(cx) };
+        res
     }
-    res
 }
 
 fn grow_column(rb: &mut CRowBuf, c: usize, oldn: usize, newn: usize) -> Result<(), SiftError> {
@@ -262,61 +260,60 @@ fn over_capacity(what: &str, max: u64) -> SiftError {
 }
 
 pub(super) fn reserve(rb: &mut CRowBuf, extra: c_int) -> Result<(), SiftError> {
-    // SAFETY: `sift_r3_rb_row_cap` never longjmps.
-    let max_rows = unsafe { sift_r3_rb_row_cap() };
-    let need = (rb.n as i64) + (extra as i64);
-    if need <= rb.max as i64 {
-        return Ok(());
-    }
-    if need > max_rows {
-        return Err(over_capacity("rows", max_rows as u64));
-    }
-    let oldmax = rb.max as usize;
-    let grown = (64i64.max((rb.max as i64) + (rb.max as i64) / 4))
-        .max(need)
-        .min(max_rows) as usize;
-    let cx = rb.cx;
-    grow_huge_ptr(cx.cast(), &mut rb.tid, oldmax, grown)?;
-    grow_huge_ptr(cx.cast(), &mut rb.xmin, oldmax, grown)?;
-    grow_huge_ptr(cx.cast(), &mut rb.cmin, oldmax, grown)?;
-    grow_huge_ptr(cx.cast(), &mut rb.subxid, oldmax, grown)?;
-    grow_huge_ptr(cx.cast(), &mut rb.keys, oldmax, grown)?;
-    for c in 0..rb.ncols as usize {
-        if rowbuf_is_child(rb, c) {
-            continue;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let max_rows = sift_r3_rb_row_cap();
+        let need = (rb.n as i64) + (extra as i64);
+        if need <= rb.max as i64 {
+            return Ok(());
         }
-        grow_column(rb, c, oldmax, grown)?;
-        if rowbuf_is_group(rb, c) {
-            // SAFETY: `rb.estart[c]` was allocated in `rb.cx`.
-            let es = rb_repalloc_huge(unsafe { (*rb.estart.add(c)).cast() }, (grown + 1) * 4)?;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *rb.estart.add(c) = es.cast::<u32>() };
+        if need > max_rows {
+            return Err(over_capacity("rows", max_rows as u64));
         }
+        let oldmax = rb.max as usize;
+        let grown = (64i64.max((rb.max as i64) + (rb.max as i64) / 4))
+            .max(need)
+            .min(max_rows) as usize;
+        let cx = rb.cx;
+        grow_huge_ptr(cx.cast(), &mut rb.tid, oldmax, grown)?;
+        grow_huge_ptr(cx.cast(), &mut rb.xmin, oldmax, grown)?;
+        grow_huge_ptr(cx.cast(), &mut rb.cmin, oldmax, grown)?;
+        grow_huge_ptr(cx.cast(), &mut rb.subxid, oldmax, grown)?;
+        grow_huge_ptr(cx.cast(), &mut rb.keys, oldmax, grown)?;
+        for c in 0..rb.ncols as usize {
+            if rowbuf_is_child(rb, c) {
+                continue;
+            }
+            grow_column(rb, c, oldmax, grown)?;
+            if rowbuf_is_group(rb, c) {
+                let es = rb_repalloc_huge((*rb.estart.add(c)).cast(), (grown + 1) * 4)?;
+                *rb.estart.add(c) = es.cast::<u32>();
+            }
+        }
+        rb.mem_bytes += ((grown - oldmax) as u64) * (rb.row_slot_bytes as u64);
+        rb.max = grown as c_int;
+        Ok(())
     }
-    rb.mem_bytes += ((grown - oldmax) as u64) * (rb.row_slot_bytes as u64);
-    rb.max = grown as c_int;
-    Ok(())
 }
 
 pub(super) fn reserve_elems(rb: &mut CRowBuf, c: usize, need: u64) -> Result<(), SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let max_elems = unsafe { sift_r3_rb_elem_cap() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let oldcap = unsafe { *rb.ecap.add(c) } as u64;
-    if need <= oldcap {
-        return Ok(());
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let max_elems = sift_r3_rb_elem_cap();
+        let oldcap = (*rb.ecap.add(c)) as u64;
+        if need <= oldcap {
+            return Ok(());
+        }
+        if need > max_elems {
+            return Err(over_capacity("elements of a group", max_elems));
+        }
+        let newcap = (64u64.max(oldcap + oldcap / 4)).max(need).min(max_elems) as usize;
+        grow_column(rb, c, oldcap as usize, newcap)?;
+        let kind = *rb.kinds.add(c);
+        rb.mem_bytes += ((newcap as u64) - oldcap) * (value_slot_bytes(kind) as u64);
+        *rb.ecap.add(c) = newcap as u32;
+        Ok(())
     }
-    if need > max_elems {
-        return Err(over_capacity("elements of a group", max_elems));
-    }
-    let newcap = (64u64.max(oldcap + oldcap / 4)).max(need).min(max_elems) as usize;
-    grow_column(rb, c, oldcap as usize, newcap)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let kind = unsafe { *rb.kinds.add(c) };
-    rb.mem_bytes += ((newcap as u64) - oldcap) * (value_slot_bytes(kind) as u64);
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *rb.ecap.add(c) = newcap as u32 };
-    Ok(())
 }
 
 fn column_cap(rb: &CRowBuf, c: usize) -> usize {
@@ -329,42 +326,37 @@ fn column_cap(rb: &CRowBuf, c: usize) -> usize {
 }
 
 fn set_payload(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CCell) -> Result<(), SiftError> {
-    if cell.xplen > 0 {
-        let copy = rb_alloc(rb.cx.cast(), cell.xplen as usize, false, false)?.cast::<u8>();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if unsafe { (*rb.xpay.add(c)).is_null() } {
-            let cap = column_cap(rb, c);
-            let mut xp = ptr::null_mut();
-            grow_zero(
-                rb.cx.cast(),
-                &mut xp,
-                core::mem::size_of::<*const c_char>(),
-                0,
-                cap,
-            )?;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *rb.xpay.add(c) = xp.cast() };
-            let mut xl = ptr::null_mut();
-            grow_zero(rb.cx.cast(), &mut xl, 4, 0, cap)?;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *rb.xplen.add(c) = xl.cast() };
-        }
-        // SAFETY: `cell.xp` has `cell.xplen` bytes.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if cell.xplen > 0 {
+            let copy = rb_alloc(rb.cx.cast(), cell.xplen as usize, false, false)?.cast::<u8>();
+            if (*rb.xpay.add(c)).is_null() {
+                let cap = column_cap(rb, c);
+                let mut xp = ptr::null_mut();
+                grow_zero(
+                    rb.cx.cast(),
+                    &mut xp,
+                    core::mem::size_of::<*const c_char>(),
+                    0,
+                    cap,
+                )?;
+                *rb.xpay.add(c) = xp.cast();
+                let mut xl = ptr::null_mut();
+                grow_zero(rb.cx.cast(), &mut xl, 4, 0, cap)?;
+                *rb.xplen.add(c) = xl.cast();
+            }
+
             ptr::copy_nonoverlapping(cell.xp.cast::<u8>(), copy, cell.xplen as usize);
             *(*rb.xpay.add(c)).add(idx) = copy.cast::<c_char>().cast_const();
             *(*rb.xplen.add(c)).add(idx) = cell.xplen;
-        }
-        rb.mem_bytes += cell.xplen as u64;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    } else if !unsafe { (*rb.xpay.add(c)).is_null() } {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+
+            rb.mem_bytes += cell.xplen as u64;
+        } else if !(*rb.xpay.add(c)).is_null() {
             *(*rb.xpay.add(c)).add(idx) = ptr::null();
             *(*rb.xplen.add(c)).add(idx) = 0;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 pub(super) fn set_cell(
@@ -373,7 +365,7 @@ pub(super) fn set_cell(
     c: usize,
     cell: &CCell,
 ) -> Result<(), SiftError> {
-    // SAFETY: `c < rb.ncols` and `idx < column_cap(rb, c)`.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         *(*rb.isnull.add(c)).add(idx) = cell.isnull;
         *(*rb.tag.add(c)).add(idx) = cell.tag;
@@ -392,12 +384,12 @@ pub(super) fn set_cell(
             *(*rb.slen.add(c)).add(idx) = cell.slen;
             rb.mem_bytes += cell.slen as u64 + 1;
         }
+
+        if cell.xplen > 0 || !(*rb.xpay.add(c)).is_null() {
+            set_payload(rb, idx, c, cell)?;
+        }
+        Ok(())
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    if cell.xplen > 0 || !unsafe { (*rb.xpay.add(c)).is_null() } {
-        set_payload(rb, idx, c, cell)?;
-    }
-    Ok(())
 }
 
 pub(crate) fn rowbuf_cell_impl(rb: &CRowBuf, c: usize, idx: usize) -> CCell {
@@ -451,31 +443,28 @@ pub(super) fn row_begin(
 }
 
 pub(super) fn group_begin(rb: &mut CRowBuf, gi: usize, cnt: u32) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let g = unsafe { *rb.groups.add(gi) } as usize;
-    let n = rb.n as usize;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let cur = unsafe { *rb.nelem.add(g) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *(*rb.estart.add(g)).add(n) = cur };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let k0 = unsafe { *rb.child_off.add(gi) } as usize;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let k1 = unsafe { *rb.child_off.add(gi + 1) } as usize;
-    for k in k0..k1 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let ch = unsafe { *rb.children.add(k) } as usize;
-        reserve_elems(rb, ch, cur as u64 + cnt as u64)?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let g = (*rb.groups.add(gi)) as usize;
+        let n = rb.n as usize;
+        let cur = *rb.nelem.add(g);
+        *(*rb.estart.add(g)).add(n) = cur;
+        let k0 = (*rb.child_off.add(gi)) as usize;
+        let k1 = (*rb.child_off.add(gi + 1)) as usize;
+        for k in k0..k1 {
+            let ch = (*rb.children.add(k)) as usize;
+            reserve_elems(rb, ch, cur as u64 + cnt as u64)?;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 pub(super) fn group_end(rb: &mut CRowBuf, gi: usize, cnt: u32) {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let g = unsafe { *rb.groups.add(gi) } as usize;
-    let n = rb.n as usize;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let g = (*rb.groups.add(gi)) as usize;
+        let n = rb.n as usize;
+
         *rb.nelem.add(g) += cnt;
         *(*rb.estart.add(g)).add(n + 1) = *rb.nelem.add(g);
     }
@@ -487,47 +476,41 @@ pub(crate) fn pack_row_key(
     tid: Option<u64>,
     key: *mut u8,
 ) -> Result<(), SiftError> {
-    if spec.nsort == 0 {
-        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-        unsafe { ptr::write_bytes(key, 0, SIFT_BOUND_BYTES) };
-        return Ok(());
-    }
-    // SAFETY: C-ABI POD struct is valid when zero-initialized or initialized by FFI call.
-    let mut b: SiftBound = unsafe { core::mem::zeroed() };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_bound_clear(&mut b) };
-    let ncomp = (spec_int_keys(spec) as usize).min(SIFT_BOUND_COMPS);
-    let mut pushed = true;
-    for k in 0..ncomp {
-        if !pushed {
-            break;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if spec.nsort == 0 {
+            ptr::write_bytes(key, 0, SIFT_BOUND_BYTES);
+            return Ok(());
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let col = unsafe { *spec.sort_cols.add(k) } as usize;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let c = unsafe { &*cells.add(col) };
-        let fl = spec.sort_flags[k] as u32;
-        pushed = if c.isnull {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_bound_push_key_null(&mut b, fl) }
-        } else {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_bound_push_key_i64(&mut b, c.i, fl) }
-        };
+        let mut b: SiftBound = core::mem::zeroed();
+        sift_bound_clear(&mut b);
+        let ncomp = (spec_int_keys(spec) as usize).min(SIFT_BOUND_COMPS);
+        let mut pushed = true;
+        for k in 0..ncomp {
+            if !pushed {
+                break;
+            }
+            let col = (*spec.sort_cols.add(k)) as usize;
+            let c = &*cells.add(col);
+            let fl = spec.sort_flags[k] as u32;
+            pushed = if c.isnull {
+                sift_bound_push_key_null(&mut b, fl)
+            } else {
+                sift_bound_push_key_i64(&mut b, c.i, fl)
+            };
+        }
+        if pushed
+            && let Some(t) = tid
+            && ncomp >= spec.nsort as usize
+        {
+            pushed = sift_bound_push_tid(&mut b, t);
+        }
+        if !pushed {
+            return Err(invalid_err(
+                "the bound of a row holds its leading integer key columns, at most SIFT_BOUND_COMPS, and, with no more, its address",
+            ));
+        }
+        sift_bound_pack(&b, key);
+        Ok(())
     }
-    if pushed
-        && let Some(t) = tid
-        && ncomp >= spec.nsort as usize
-    {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        pushed = unsafe { sift_bound_push_tid(&mut b, t) };
-    }
-    if !pushed {
-        return Err(invalid_err(
-            "the bound of a row holds its leading integer key columns, at most SIFT_BOUND_COMPS, and, with no more, its address",
-        ));
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_bound_pack(&b, key) };
-    Ok(())
 }

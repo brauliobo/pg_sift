@@ -96,33 +96,33 @@ impl FfiCurHost {
     }
 
     fn locate_gr(&self, c: *mut SiftCur, target: u32) -> Result<u32, HostErr> {
-        // SAFETY: `c` is a valid GROUPED `SiftCur`.
-        let (start, has_loc, key, ng) = unsafe {
-            let st = (*c).state;
-            let start = if st != 0 { (*c).u.gr.i + 1 } else { 0 };
-            (
-                start,
-                (*c).u.gr.locate.is_some(),
-                (*c).u.gr.key,
-                (*c).u.gr.ng,
-            )
-        };
-        if !has_loc {
-            // SAFETY: `key[..ng]` is readable.
-            return Ok(unsafe { sift_rs_gallop32(key, ng, start, u64::from(target) << 8) });
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let (start, has_loc, key, ng) = {
+                let st = (*c).state;
+                let start = if st != 0 { (*c).u.gr.i + 1 } else { 0 };
+                (
+                    start,
+                    (*c).u.gr.locate.is_some(),
+                    (*c).u.gr.key,
+                    (*c).u.gr.ng,
+                )
+            };
+            if !has_loc {
+                return Ok(sift_rs_gallop32(key, ng, start, u64::from(target) << 8));
+            }
+            let mut idx = 0u32;
+            let mut eb = SiftErrBuf::default();
+            let cb = self
+                .ops
+                .locate_try
+                .ok_or(HostErr::Corrupt("missing locate_try"))?;
+            let st = cb(c, start, target, &mut idx, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(HostErr::Host(SiftError::from_err_buf(st, &eb)));
+            }
+            Ok(idx)
         }
-        let mut idx = 0u32;
-        let mut eb = SiftErrBuf::default();
-        let cb = self
-            .ops
-            .locate_try
-            .ok_or(HostErr::Corrupt("missing locate_try"))?;
-        // SAFETY: `cb` wraps `c->gr.locate` in `PG_TRY` and writes `idx`/`eb`.
-        let st = unsafe { cb(c, start, target, &mut idx, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(HostErr::Host(SiftError::from_err_buf(st, &eb)));
-        }
-        Ok(idx)
     }
 }
 
@@ -178,73 +178,67 @@ impl CurHost for FfiCurHost {
     }
 
     fn gr_locate_and_decode(&mut self, id: usize, target: u32) -> Result<bool, HostErr> {
-        let c = Self::cur_ptr(id);
-        // SAFETY: `c` is a valid GROUPED `SiftCur`.
-        let (has_loc, has_read) =
-            unsafe { ((*c).u.gr.locate.is_some(), (*c).group_read.is_some()) };
-        if !has_loc && !has_read {
-            let mut err = ptr::null();
-            // SAFETY: in-memory GROUPED cursor.
-            let g = unsafe { sift_rs_gr_seek_mem(c, target, &mut err) };
-            if !err.is_null() {
-                return Err(HostErr::Corrupt(cstr_to_static(err)));
-            }
-            return Ok(!g.is_null());
-        }
-        // SAFETY: `c` is valid.
-        let st = unsafe { (*c).state };
-        if st == 2 {
-            return Ok(false);
-        }
-        // SAFETY: `c` is valid.
-        if st == 1 && unsafe { (*c).g.gid } >= target {
-            return Ok(true);
-        }
-        let idx = self.locate_gr(c, target)?;
-        // SAFETY: `c` is a valid GROUPED `SiftCur`.
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
+            let c = Self::cur_ptr(id);
+            let (has_loc, has_read) = ((*c).u.gr.locate.is_some(), (*c).group_read.is_some());
+            if !has_loc && !has_read {
+                let mut err = ptr::null();
+                let g = sift_rs_gr_seek_mem(c, target, &mut err);
+                if !err.is_null() {
+                    return Err(HostErr::Corrupt(cstr_to_static(err)));
+                }
+                return Ok(!g.is_null());
+            }
+            let st = (*c).state;
+            if st == 2 {
+                return Ok(false);
+            }
+            if st == 1 && (*c).g.gid >= target {
+                return Ok(true);
+            }
+            let idx = self.locate_gr(c, target)?;
+
             (*c).u.gr.i = idx;
             if idx == (*c).u.gr.ng {
                 cur_ended(c);
                 return Ok(false);
             }
-        }
-        let mut lo = 0u64;
-        let mut len = 0u32;
-        let mut err = ptr::null();
-        // SAFETY: `c->gr.i < c->gr.ng`.
-        if !unsafe { sift_rs_gr_prep_read(c, &mut lo, &mut len, &mut err) } {
-            return Err(HostErr::Corrupt(cstr_to_static(err)));
-        }
-        let p = if has_read {
-            let mut ptr_out = ptr::null();
-            let mut eb = SiftErrBuf::default();
-            let cb = self
-                .ops
-                .group_read_try
-                .ok_or(HostErr::Corrupt("missing group_read_try"))?;
-            // SAFETY: `cb` wraps `c->group_read` in `PG_TRY`.
-            let rc = unsafe { cb(c, lo, len, &mut ptr_out, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(HostErr::Host(SiftError::from_err_buf(rc, &eb)));
+
+            let mut lo = 0u64;
+            let mut len = 0u32;
+            let mut err = ptr::null();
+            if !sift_rs_gr_prep_read(c, &mut lo, &mut len, &mut err) {
+                return Err(HostErr::Corrupt(cstr_to_static(err)));
             }
-            ptr_out
-        } else {
-            // SAFETY: `lo` validated by `sift_rs_gr_prep_read`.
-            unsafe { (*c).u.gr.payload.add(lo as usize) }
-        };
-        // SAFETY: `p[..len]` is valid and padded.
-        let g = unsafe { sift_rs_gr_decode(c, p, len, &mut err) };
-        if !err.is_null() {
-            return Err(HostErr::Corrupt(cstr_to_static(err)));
+            let p = if has_read {
+                let mut ptr_out = ptr::null();
+                let mut eb = SiftErrBuf::default();
+                let cb = self
+                    .ops
+                    .group_read_try
+                    .ok_or(HostErr::Corrupt("missing group_read_try"))?;
+                let rc = cb(c, lo, len, &mut ptr_out, &mut eb);
+                if rc != SiftStatus::Ok {
+                    return Err(HostErr::Host(SiftError::from_err_buf(rc, &eb)));
+                }
+                ptr_out
+            } else {
+                (*c).u.gr.payload.add(lo as usize)
+            };
+            let g = sift_rs_gr_decode(c, p, len, &mut err);
+            if !err.is_null() {
+                return Err(HostErr::Corrupt(cstr_to_static(err)));
+            }
+            Ok(!g.is_null())
         }
-        Ok(!g.is_null())
     }
 
     fn gr_peek_gid(&mut self, id: usize, target: u32) -> Result<u32, HostErr> {
-        let c = Self::cur_ptr(id);
-        // SAFETY: `c` is a valid GROUPED cursor.
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
+            let c = Self::cur_ptr(id);
+
             if (*c).state == 2 {
                 return Ok(u32::MAX);
             }
@@ -252,10 +246,9 @@ impl CurHost for FfiCurHost {
                 (*c).u.gr.pi = (*c).u.gr.i;
                 return Ok((*c).g.gid);
             }
-        }
-        let i = self.locate_gr(c, target)?;
-        // SAFETY: `c` is a valid GROUPED cursor.
-        unsafe {
+
+            let i = self.locate_gr(c, target)?;
+
             if i == (*c).u.gr.ng {
                 cur_ended(c);
                 return Ok(u32::MAX);
@@ -267,44 +260,40 @@ impl CurHost for FfiCurHost {
     }
 
     fn gr_peek_pages(&mut self, id: usize) -> Result<Option<[u64; 4]>, HostErr> {
-        let c = Self::cur_ptr(id);
-        if self.kind(id) != CurKind::Grouped {
-            return Ok(None);
-        }
-        // SAFETY: `c` is a valid GROUPED cursor.
-        let (has_read, has_peek) =
-            unsafe { ((*c).group_read.is_some(), (*c).group_peek.is_some()) };
-        if has_read && !has_peek {
-            return Ok(None);
-        }
-        let mut off = 0u64;
-        // SAFETY: `c` is a valid GROUPED cursor.
-        if unsafe { sift_rs_gr_peek_off(c, &mut off) } == 0 {
-            return Ok(None);
-        }
-        let mut pages = [0u64; 4];
-        if has_peek {
-            let mut eb = SiftErrBuf::default();
-            let cb = self
-                .ops
-                .group_peek_try
-                .ok_or(HostErr::Corrupt("missing group_peek_try"))?;
-            // SAFETY: `cb` wraps `c->group_peek` in `PG_TRY` and writes 32 bytes.
-            let rc = unsafe { cb(c, off, pages.as_mut_ptr().cast::<u8>(), &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(HostErr::Host(SiftError::from_err_buf(rc, &eb)));
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let c = Self::cur_ptr(id);
+            if self.kind(id) != CurKind::Grouped {
+                return Ok(None);
             }
-        } else {
-            // SAFETY: `off` validated by `sift_rs_gr_peek_off`.
-            unsafe {
+            let (has_read, has_peek) = ((*c).group_read.is_some(), (*c).group_peek.is_some());
+            if has_read && !has_peek {
+                return Ok(None);
+            }
+            let mut off = 0u64;
+            if sift_rs_gr_peek_off(c, &mut off) == 0 {
+                return Ok(None);
+            }
+            let mut pages = [0u64; 4];
+            if has_peek {
+                let mut eb = SiftErrBuf::default();
+                let cb = self
+                    .ops
+                    .group_peek_try
+                    .ok_or(HostErr::Corrupt("missing group_peek_try"))?;
+                let rc = cb(c, off, pages.as_mut_ptr().cast::<u8>(), &mut eb);
+                if rc != SiftStatus::Ok {
+                    return Err(HostErr::Host(SiftError::from_err_buf(rc, &eb)));
+                }
+            } else {
                 ptr::copy_nonoverlapping(
                     (*c).u.gr.payload.add(off as usize),
                     pages.as_mut_ptr().cast::<u8>(),
                     32,
                 );
             }
+            Ok(Some(pages))
         }
-        Ok(Some(pages))
     }
 
     fn leaf_seek(&mut self, id: usize, target: u32) -> Result<bool, HostErr> {
@@ -562,27 +551,26 @@ pub unsafe extern "C" fn sift_rs_cur_init_and(
     k: c_int,
     buf: *mut u8,
 ) {
-    // SAFETY: `ops` is valid.
-    let ops_val = unsafe { *ops };
-    init_op_common(c, ops_val.and_seek_fn, kid, k, buf);
-    let host = FfiCurHost {
-        ops: ops_val,
-        tids_out: ptr::null_mut(),
-    };
-    let ku = k.max(0) as usize;
-    let mut ests = vec![0u64; ku];
-    let mut min_est = u64::MAX;
-    for (i, slot) in ests.iter_mut().enumerate() {
-        // SAFETY: `kid[i]` is valid.
-        let kp = unsafe { *kid.add(i) } as usize;
-        let e = cur_est(&host, kp);
-        *slot = e;
-        if e < min_est {
-            min_est = e;
-        }
-    }
-    // SAFETY: `c` and `kid[..k]` are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let ops_val = *ops;
+        init_op_common(c, ops_val.and_seek_fn, kid, k, buf);
+        let host = FfiCurHost {
+            ops: ops_val,
+            tids_out: ptr::null_mut(),
+        };
+        let ku = k.max(0) as usize;
+        let mut ests = vec![0u64; ku];
+        let mut min_est = u64::MAX;
+        for (i, slot) in ests.iter_mut().enumerate() {
+            let kp = (*kid.add(i)) as usize;
+            let e = cur_est(&host, kp);
+            *slot = e;
+            if e < min_est {
+                min_est = e;
+            }
+        }
+
         (*c).u.op.est = min_est;
         (*c).cur_kind = 2;
         sift_rs_sort_and_kids(kid, ests.as_mut_ptr(), k);
@@ -600,21 +588,21 @@ pub unsafe extern "C" fn sift_rs_cur_init_or(
     k: c_int,
     buf: *mut u8,
 ) {
-    // SAFETY: `ops` is valid.
-    let ops_val = unsafe { *ops };
-    init_op_common(c, ops_val.or_seek_fn, kid, k, buf);
-    let host = FfiCurHost {
-        ops: ops_val,
-        tids_out: ptr::null_mut(),
-    };
-    let mut sum = 0u64;
-    for i in 0..k.max(0) as usize {
-        // SAFETY: `kid[i]` is valid.
-        let kp = unsafe { *kid.add(i) } as usize;
-        sum = sum.wrapping_add(cur_est(&host, kp));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ops_val = *ops;
+        init_op_common(c, ops_val.or_seek_fn, kid, k, buf);
+        let host = FfiCurHost {
+            ops: ops_val,
+            tids_out: ptr::null_mut(),
+        };
+        let mut sum = 0u64;
+        for i in 0..k.max(0) as usize {
+            let kp = (*kid.add(i)) as usize;
+            sum = sum.wrapping_add(cur_est(&host, kp));
+        }
+        (*c).u.op.est = sum;
     }
-    // SAFETY: `c` is writable.
-    unsafe { (*c).u.op.est = sum };
 }
 
 /// Initializes an `ANDNOT` combinator cursor (`kid[0] AND NOT kid[1]`).

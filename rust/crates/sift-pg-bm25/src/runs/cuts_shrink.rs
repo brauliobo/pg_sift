@@ -47,45 +47,40 @@ pub unsafe fn sift_rs_r3_runs_shrink(
         *mut SiftErrBuf,
     ) -> SiftStatus,
 ) -> Result<(), sift_host::SiftError> {
-    let n = nruns.max(0) as usize;
-    let tgt = target.max(0) as usize;
-    if n <= tgt || tgt == 0 {
-        return Ok(());
-    }
-    // SAFETY: `runs[..n]` holds valid `SiftRun*` pointers.
-    let rslice = unsafe { opt_slice_mut(runs, n) };
-    let mut slots: Vec<*mut CSiftRun> = rslice.to_vec();
-    let docs: Vec<u64> = slots
-        .iter()
-        .map(|&p| {
-            // SAFETY: each slot is a non-null `SiftRun*`.
-            unsafe { (*p).ndocs }
-        })
-        .collect();
-    let (steps, final_order) = plan_shrink_runs(&docs, tgt, fanin.max(2) as usize);
-    let mut selected: Vec<*mut CSiftRun> = Vec::with_capacity(fanin.max(2) as usize);
-    for step in steps {
-        selected.clear();
-        for idx in step.inputs {
-            selected.push(slots[idx]);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = nruns.max(0) as usize;
+        let tgt = target.max(0) as usize;
+        if n <= tgt || tgt == 0 {
+            return Ok(());
         }
-        let mut merged = core::ptr::null_mut();
-        // SAFETY: `merge_cb` is a `BM25_TRY_RET` wrapper around `sift_merge_to_run`.
-        try_cb(|eb| unsafe {
-            merge_cb(
-                ctx,
-                selected.as_mut_ptr(),
-                selected.len() as c_int,
-                &mut merged,
-                eb,
-            )
-        })?;
-        slots[step.dst] = merged;
+        let rslice = opt_slice_mut(runs, n);
+        let mut slots: Vec<*mut CSiftRun> = rslice.to_vec();
+        let docs: Vec<u64> = slots.iter().map(|&p| (*p).ndocs).collect();
+        let (steps, final_order) = plan_shrink_runs(&docs, tgt, fanin.max(2) as usize);
+        let mut selected: Vec<*mut CSiftRun> = Vec::with_capacity(fanin.max(2) as usize);
+        for step in steps {
+            selected.clear();
+            for idx in step.inputs {
+                selected.push(slots[idx]);
+            }
+            let mut merged = core::ptr::null_mut();
+            try_cb(|eb| {
+                merge_cb(
+                    ctx,
+                    selected.as_mut_ptr(),
+                    selected.len() as c_int,
+                    &mut merged,
+                    eb,
+                )
+            })?;
+            slots[step.dst] = merged;
+        }
+        for (i, idx) in final_order.into_iter().enumerate() {
+            rslice[i] = slots[idx];
+        }
+        Ok(())
     }
-    for (i, idx) in final_order.into_iter().enumerate() {
-        rslice[i] = slots[idx];
-    }
-    Ok(())
 }
 
 struct RunSamplesAdapter<'a> {
@@ -96,39 +91,37 @@ struct RunSamplesAdapter<'a> {
 
 impl RunSamplesAdapter<'_> {
     fn read_one(&mut self, ri: usize) -> Result<Option<SampleHead>, SiftError> {
-        if self.left[ri] == 0 {
-            return Ok(None);
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            if self.left[ri] == 0 {
+                return Ok(None);
+            }
+            self.left[ri] -= 1;
+            let io = &mut self.ios[ri];
+            io.nsmp += 1;
+            let mut eb = SiftErrBuf::zeroed();
+            let tlen = io_get_varint_rs(io, &mut eb)
+                .map_err(|st| SiftError::from_err_buf(st, &eb))? as usize;
+            if tlen == 0 || tlen > SIFT_MAX_TERM_BYTES {
+                return Err(SiftError::Invariant {
+                    msg: "sift: invalid build run sample length".to_owned(),
+                });
+            }
+            let mut term = Vec::with_capacity(tlen);
+            for _ in 0..tlen {
+                let b = io_byte_rs(io, &mut eb).map_err(|st| SiftError::from_err_buf(st, &eb))?;
+                term.push(b);
+            }
+            let physical =
+                io_get_varint_rs(io, &mut eb).map_err(|st| SiftError::from_err_buf(st, &eb))?;
+            let logical =
+                io_get_varint_rs(io, &mut eb).map_err(|st| SiftError::from_err_buf(st, &eb))?;
+            Ok(Some(SampleHead {
+                term,
+                physical,
+                logical,
+            }))
         }
-        self.left[ri] -= 1;
-        let io = &mut self.ios[ri];
-        io.nsmp += 1;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `io` is an initialized sample `RunIO`.
-        let tlen = unsafe { io_get_varint_rs(io, &mut eb) }
-            .map_err(|st| SiftError::from_err_buf(st, &eb))? as usize;
-        if tlen == 0 || tlen > SIFT_MAX_TERM_BYTES {
-            return Err(SiftError::Invariant {
-                msg: "sift: invalid build run sample length".to_owned(),
-            });
-        }
-        let mut term = Vec::with_capacity(tlen);
-        for _ in 0..tlen {
-            // SAFETY: `io` is valid.
-            let b = unsafe { io_byte_rs(io, &mut eb) }
-                .map_err(|st| SiftError::from_err_buf(st, &eb))?;
-            term.push(b);
-        }
-        // SAFETY: `io` is valid.
-        let physical = unsafe { io_get_varint_rs(io, &mut eb) }
-            .map_err(|st| SiftError::from_err_buf(st, &eb))?;
-        // SAFETY: `io` is valid.
-        let logical = unsafe { io_get_varint_rs(io, &mut eb) }
-            .map_err(|st| SiftError::from_err_buf(st, &eb))?;
-        Ok(Some(SampleHead {
-            term,
-            physical,
-            logical,
-        }))
     }
 }
 
@@ -186,39 +179,33 @@ pub unsafe fn sift_rs_r3_runs_cuts(
     comparisons_out: *mut u64,
     live_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let n = nruns.max(0) as usize;
-    let tgt = target.max(0) as usize;
-    // SAFETY: caller provides `n` valid `CRunIO` entries.
-    let io_slice = unsafe { opt_slice_mut(ios, n) };
-    let mut adapter = RunSamplesAdapter {
-        ios: io_slice,
-        left: vec![0u64; n],
-        offsets_spool,
-    };
-    let res = compute_runs_cuts(&mut adapter, n, min_bytes, tgt)?;
-    // SAFETY: `cuts_out` has room for at least `res.cuts.len()` entries (`<= tgt`).
-    let dst = unsafe { opt_slice_mut(cuts_out, res.cuts.len()) };
-    for (slot, term) in dst.iter_mut().zip(&res.cuts) {
-        let len = term.len().min(SIFT_MAX_TERM_BYTES);
-        slot.len = len as c_int;
-        slot.term[..len].copy_from_slice(&term[..len]);
-    }
-    // SAFETY: output pointers are writable when non-null.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let n = nruns.max(0) as usize;
+        let tgt = target.max(0) as usize;
+        let io_slice = opt_slice_mut(ios, n);
+        let mut adapter = RunSamplesAdapter {
+            ios: io_slice,
+            left: vec![0u64; n],
+            offsets_spool,
+        };
+        let res = compute_runs_cuts(&mut adapter, n, min_bytes, tgt)?;
+        let dst = opt_slice_mut(cuts_out, res.cuts.len());
+        for (slot, term) in dst.iter_mut().zip(&res.cuts) {
+            let len = term.len().min(SIFT_MAX_TERM_BYTES);
+            slot.len = len as c_int;
+            slot.term[..len].copy_from_slice(&term[..len]);
+        }
+
         if !ncuts_out.is_null() {
             *ncuts_out = res.cuts.len() as c_int;
         }
-        if !samples_out.is_null() {
-            *samples_out = res.total_samples;
-        }
-        if !comparisons_out.is_null() {
-            *comparisons_out = res.comparisons;
-        }
-        if !live_out.is_null() {
-            *live_out = res.live_cursors;
-        }
+        sift_pg_base::guard::write_opt(samples_out, res.total_samples);
+        sift_pg_base::guard::write_opt(comparisons_out, res.comparisons);
+        sift_pg_base::guard::write_opt(live_out, res.live_cursors);
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Seeks each run reader to `starts[i]` and skips terms strictly before `lo` (`sift_runs_write_range`).
@@ -231,43 +218,40 @@ pub unsafe fn sift_rs_r3_runs_seek_range(
     starts: *const u64,
     lo: *const CSiftTermCut,
 ) -> Result<(), sift_host::SiftError> {
-    let n = nruns.max(0) as usize;
-    // SAFETY: caller provides `n` valid readers and `starts`.
-    let (readers, st_slice) = unsafe { (opt_slice_mut(rd, n), opt_slice(starts, n)) };
-    // SAFETY: `lo` is null or a valid `CSiftTermCut`.
-    let lo_term =
-        unsafe { lo.as_ref() }.map(|c| &c.term[..(c.len.max(0) as usize).min(SIFT_MAX_TERM_BYTES)]);
-    let mut eb = SiftErrBuf::zeroed();
-    for i in 0..n {
-        if st_slice[i] == 0 {
-            continue;
-        }
-        let r = &mut readers[i];
-        // SAFETY: `r.io` is a valid `RunIO`.
-        unsafe { io_seek_phys_rs(&mut r.io, st_slice[i], &mut eb) }
-            .map_err(|st| SiftError::from_err_buf(st, &eb))?;
-        // SAFETY: `r` is a valid `RunReader`.
-        unsafe { reader_next_term_rs(r, &mut eb) }
-            .map_err(|st| SiftError::from_err_buf(st, &eb))?;
-        if let Some(lo_bytes) = lo_term {
-            while r.len > 0 && &r.term[..(r.len as usize).min(SIFT_MAX_TERM_BYTES)] < lo_bytes {
-                r.pleft = r.df;
-                r.pkey = 0;
-                loop {
-                    // SAFETY: `r` is a valid `RunReader`.
-                    let more = unsafe { post_next_rs(r, &mut eb) }
-                        .map_err(|st| SiftError::from_err_buf(st, &eb))?;
-                    if !more {
-                        break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = nruns.max(0) as usize;
+        let (readers, st_slice) = (opt_slice_mut(rd, n), opt_slice(starts, n));
+        let lo_term = lo
+            .as_ref()
+            .map(|c| &c.term[..(c.len.max(0) as usize).min(SIFT_MAX_TERM_BYTES)]);
+        let mut eb = SiftErrBuf::zeroed();
+        for i in 0..n {
+            if st_slice[i] == 0 {
+                continue;
+            }
+            let r = &mut readers[i];
+            io_seek_phys_rs(&mut r.io, st_slice[i], &mut eb)
+                .map_err(|st| SiftError::from_err_buf(st, &eb))?;
+            reader_next_term_rs(r, &mut eb).map_err(|st| SiftError::from_err_buf(st, &eb))?;
+            if let Some(lo_bytes) = lo_term {
+                while r.len > 0 && &r.term[..(r.len as usize).min(SIFT_MAX_TERM_BYTES)] < lo_bytes {
+                    r.pleft = r.df;
+                    r.pkey = 0;
+                    loop {
+                        let more = post_next_rs(r, &mut eb)
+                            .map_err(|st| SiftError::from_err_buf(st, &eb))?;
+                        if !more {
+                            break;
+                        }
                     }
+                    reader_next_term_rs(r, &mut eb)
+                        .map_err(|st| SiftError::from_err_buf(st, &eb))?;
                 }
-                // SAFETY: `r` is a valid `RunReader`.
-                unsafe { reader_next_term_rs(r, &mut eb) }
-                    .map_err(|st| SiftError::from_err_buf(st, &eb))?;
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 fn put_encoded_to_io(io: *mut CRunIO, bytes: &[u8]) -> Result<(), SiftError> {
@@ -343,27 +327,25 @@ pub unsafe fn sift_rs_r3_dump_postings(
     poslen: *const u32,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let count = n.max(0) as usize;
-    // SAFETY: caller provides valid arrays and mutable `prev_io`.
-    let (prev, ks, tfs, dls) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let count = n.max(0) as usize;
+        let (prev, ks, tfs, dls) = (
             &mut *prev_io,
             opt_slice(keys, count),
             opt_slice(tf, count),
             opt_slice(dl, count),
-        )
-    };
-    let (pos_opt, plens) = if !pos.is_null() {
-        // SAFETY: `poslen[..count]` is readable when `pos` is non-null.
-        let pl = unsafe { opt_slice(poslen, count) };
-        let total_pos: usize = pl.iter().map(|&x| x as usize).sum();
-        // SAFETY: `pos` holds `total_pos` readable bytes.
-        let pb = unsafe { opt_slice(pos, total_pos) };
-        (Some(pb), pl)
-    } else {
-        (None, &[][..])
-    };
-    let mut buf = Vec::with_capacity(count * 16 + pos_opt.map_or(0, <[u8]>::len));
-    encode_dump_postings(prev, ks, tfs, dls, pos_opt, plens, &mut buf);
-    put_encoded_to_io(io, &buf)
+        );
+        let (pos_opt, plens) = if !pos.is_null() {
+            let pl = opt_slice(poslen, count);
+            let total_pos: usize = pl.iter().map(|&x| x as usize).sum();
+            let pb = opt_slice(pos, total_pos);
+            (Some(pb), pl)
+        } else {
+            (None, &[][..])
+        };
+        let mut buf = Vec::with_capacity(count * 16 + pos_opt.map_or(0, <[u8]>::len));
+        encode_dump_postings(prev, ks, tfs, dls, pos_opt, plens, &mut buf);
+        put_encoded_to_io(io, &buf)
+    }
 }

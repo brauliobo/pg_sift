@@ -33,63 +33,63 @@ pub(crate) unsafe fn validate_hdr_impl(
     expected_spec: u64,
     check_pool_monotonic: bool,
 ) -> Result<(SiftLookupDepsHdr, u64, u64, u32, bool), *const c_char> {
-    // SAFETY: `sec` holds `len` readable bytes when non-null.
-    let Some(h) = (unsafe { super::read_sec_pod::<SiftLookupDepsHdr>(sec, len) }) else {
-        return Err(c"the lookup dependencies header is truncated".as_ptr());
-    };
-    let known_flags = SIFT_LDEP_HDR_BYPASS_ONLY
-        | SIFT_LDEP_HDR_HAS_REFS
-        | SIFT_LDEP_HDR_HAS_RDEP
-        | SIFT_LDEP_HDR_REFS_POOLED;
-    if h.magic != SIFT_LOOKUP_DEPS_MAGIC
-        || (h.version != SIFT_LOOKUP_DEPS_VERSION && h.version != SIFT_LOOKUP_DEPS_VERSION_V2)
-        || (h.flags & !known_flags) != 0
-        || h.ngranules != ngranules
-        || !deps_spec_valid(h.spec)
-    {
-        return Err(c"the lookup dependencies header has invalid fields".as_ptr());
-    }
-    if expected_spec != 0 && h.spec != expected_spec {
-        return Err(c"the lookup dependencies spec does not match the derived list".as_ptr());
-    }
-    if h.version == SIFT_LOOKUP_DEPS_VERSION_V2
-        && (h.flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0
-        && h.directory_off == 0
-    {
-        if (h.flags & (SIFT_LDEP_HDR_HAS_REFS | SIFT_LDEP_HDR_HAS_RDEP | SIFT_LDEP_HDR_REFS_POOLED))
-            != 0
-            || h.data_bytes != 0
-            || len != size_of::<SiftLookupDepsHdr>() as u64
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(h) = super::read_sec_pod::<SiftLookupDepsHdr>(sec, len) else {
+            return Err(c"the lookup dependencies header is truncated".as_ptr());
+        };
+        let known_flags = SIFT_LDEP_HDR_BYPASS_ONLY
+            | SIFT_LDEP_HDR_HAS_REFS
+            | SIFT_LDEP_HDR_HAS_RDEP
+            | SIFT_LDEP_HDR_REFS_POOLED;
+        if h.magic != SIFT_LOOKUP_DEPS_MAGIC
+            || (h.version != SIFT_LOOKUP_DEPS_VERSION && h.version != SIFT_LOOKUP_DEPS_VERSION_V2)
+            || (h.flags & !known_flags) != 0
+            || h.ngranules != ngranules
+            || !deps_spec_valid(h.spec)
         {
-            return Err(c"the all-bypass lookup dependencies header is inconsistent".as_ptr());
+            return Err(c"the lookup dependencies header has invalid fields".as_ptr());
         }
-        let sz = size_of::<SiftLookupDepsHdr>() as u64;
-        return Ok((h, sz, sz, 0, true));
-    }
-    if h.directory_off != size_of::<SiftLookupDepsHdr>() as u32 {
-        return Err(c"the lookup dependencies header has invalid fields".as_ptr());
-    }
-    let dir_bytes = u64::from(ngranules) * (size_of::<SiftLookupDepsSlot>() as u64);
-    let dir_end = u64::from(h.directory_off) + dir_bytes;
-    if dir_end > len || h.data_bytes > len - dir_end {
-        return Err(c"the lookup dependencies directory lies outside the section".as_ptr());
-    }
-    if (h.flags & SIFT_LDEP_HDR_HAS_RDEP) == 0 && h.data_bytes != len - dir_end {
-        return Err(c"the lookup dependencies directory lies outside the section".as_ptr());
-    }
-    let mut payload_end = dir_end + h.data_bytes;
-    let mut pool_nstrings = 0u32;
-    if (h.flags & SIFT_LDEP_HDR_REFS_POOLED) != 0 {
-        if h.version < SIFT_LOOKUP_DEPS_VERSION_V2
-            || (h.flags & SIFT_LDEP_HDR_HAS_REFS) == 0
-            || (h.flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0
+        if expected_spec != 0 && h.spec != expected_spec {
+            return Err(c"the lookup dependencies spec does not match the derived list".as_ptr());
+        }
+        if h.version == SIFT_LOOKUP_DEPS_VERSION_V2
+            && (h.flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0
+            && h.directory_off == 0
         {
-            return Err(c"the lookup dependencies pooled refs flag is invalid".as_ptr());
+            if (h.flags
+                & (SIFT_LDEP_HDR_HAS_REFS | SIFT_LDEP_HDR_HAS_RDEP | SIFT_LDEP_HDR_REFS_POOLED))
+                != 0
+                || h.data_bytes != 0
+                || len != size_of::<SiftLookupDepsHdr>() as u64
+            {
+                return Err(c"the all-bypass lookup dependencies header is inconsistent".as_ptr());
+            }
+            let sz = size_of::<SiftLookupDepsHdr>() as u64;
+            return Ok((h, sz, sz, 0, true));
         }
-        f2c_phase_visit(F2C_PV_LDEP_V2_POOL_PARSE);
-        // SAFETY: `sec` covers `dir_end + h.data_bytes` readable bytes.
-        let perr = unsafe {
-            sift_deps_pool_parse(
+        if h.directory_off != size_of::<SiftLookupDepsHdr>() as u32 {
+            return Err(c"the lookup dependencies header has invalid fields".as_ptr());
+        }
+        let dir_bytes = u64::from(ngranules) * (size_of::<SiftLookupDepsSlot>() as u64);
+        let dir_end = u64::from(h.directory_off) + dir_bytes;
+        if dir_end > len || h.data_bytes > len - dir_end {
+            return Err(c"the lookup dependencies directory lies outside the section".as_ptr());
+        }
+        if (h.flags & SIFT_LDEP_HDR_HAS_RDEP) == 0 && h.data_bytes != len - dir_end {
+            return Err(c"the lookup dependencies directory lies outside the section".as_ptr());
+        }
+        let mut payload_end = dir_end + h.data_bytes;
+        let mut pool_nstrings = 0u32;
+        if (h.flags & SIFT_LDEP_HDR_REFS_POOLED) != 0 {
+            if h.version < SIFT_LOOKUP_DEPS_VERSION_V2
+                || (h.flags & SIFT_LDEP_HDR_HAS_REFS) == 0
+                || (h.flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0
+            {
+                return Err(c"the lookup dependencies pooled refs flag is invalid".as_ptr());
+            }
+            f2c_phase_visit(F2C_PV_LDEP_V2_POOL_PARSE);
+            let perr = sift_deps_pool_parse(
                 sec,
                 dir_end,
                 h.data_bytes,
@@ -98,13 +98,13 @@ pub(crate) unsafe fn validate_hdr_impl(
                 &mut pool_nstrings,
                 ptr::null_mut(),
                 ptr::null_mut(),
-            )
-        };
-        if !perr.is_null() {
-            return Err(perr);
+            );
+            if !perr.is_null() {
+                return Err(perr);
+            }
         }
+        Ok((h, dir_end, payload_end, pool_nstrings, false))
     }
-    Ok((h, dir_end, payload_end, pool_nstrings, false))
 }
 
 unsafe fn validate_rdep_tail(
@@ -114,21 +114,21 @@ unsafe fn validate_rdep_tail(
     dir_end: u64,
     header_only: bool,
 ) -> *const c_char {
-    if (h.flags & SIFT_LDEP_HDR_HAS_RDEP) == 0 {
-        return ptr::null();
-    }
-    let rdep_off = align8(dir_end + h.data_bytes);
-    if rdep_off > len {
-        return c"the reverse dependency directory lies outside the section".as_ptr();
-    }
-    // SAFETY: `rdep_off <= len` lies within `sec`.
-    let rdep_ptr = unsafe { sec.byte_add(rdep_off as usize) };
-    if header_only {
-        // SAFETY: `rdep_ptr` covers `len - rdep_off` readable bytes.
-        unsafe { sift_rdep_validate_header(rdep_ptr, len - rdep_off) }
-    } else {
-        // SAFETY: `rdep_ptr` covers `len - rdep_off` readable bytes.
-        unsafe { sift_rdep_validate(rdep_ptr, len - rdep_off) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if (h.flags & SIFT_LDEP_HDR_HAS_RDEP) == 0 {
+            return ptr::null();
+        }
+        let rdep_off = align8(dir_end + h.data_bytes);
+        if rdep_off > len {
+            return c"the reverse dependency directory lies outside the section".as_ptr();
+        }
+        let rdep_ptr = sec.byte_add(rdep_off as usize);
+        if header_only {
+            sift_rdep_validate_header(rdep_ptr, len - rdep_off)
+        } else {
+            sift_rdep_validate(rdep_ptr, len - rdep_off)
+        }
     }
 }
 
@@ -262,12 +262,12 @@ pub unsafe extern "C" fn sift_deps_sec_validate_spec(
 /// # Safety
 /// `dlp` must be valid.
 pub unsafe fn sift_lookup_deps_has_slot_refs(dlp: *const SiftDerivedListPart, g: u32) -> bool {
-    // SAFETY: `dlp` is valid.
-    let p = unsafe { &*dlp };
-    if !p.deps_v2_slots.is_null() {
-        // SAFETY: `g` is a valid granule index.
-        return unsafe { (*p.deps_v2_slots.add(g as usize)).refs_len } != 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = &*dlp;
+        if !p.deps_v2_slots.is_null() {
+            return (*p.deps_v2_slots.add(g as usize)).refs_len != 0;
+        }
+        !p.refs.is_null() && (*p.refs.add(g as usize)).len != 0
     }
-    // SAFETY: `g` is a valid granule index when `p.refs` is non-null.
-    !p.refs.is_null() && unsafe { (*p.refs.add(g as usize)).len } != 0
 }

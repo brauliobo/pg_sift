@@ -77,11 +77,11 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_split_paths(
     ar_cap: usize,
     ar_need_out: *mut usize,
 ) {
-    // SAFETY: `paths` is a valid C string when non-null.
-    let raw = unsafe { opt_cstr(paths) }.unwrap_or("");
-    let (js, ar) = split_auto_paths(raw);
-    // SAFETY: output buffers and out pointers valid per caller contract.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let raw = opt_cstr(paths).unwrap_or("");
+        let (js, ar) = split_auto_paths(raw);
+
         *js_need_out = write_cstr(&js, js_buf, js_cap);
         *ar_need_out = write_cstr(&ar, ar_buf, ar_cap);
     }
@@ -134,40 +134,36 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_format_notice(
     detail_cap: usize,
     detail_need_out: *mut usize,
 ) -> bool {
-    let nu = n.max(0) as usize;
-    // SAFETY: caller guarantees valid C strings and slices of length `nu`.
-    let (nm, kbs, chs, vls) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nu = n.max(0) as usize;
+        let (nm, kbs, chs, vls) = (
             opt_cstr(name).unwrap_or(""),
             opt_slice(kind_bits, nu),
             opt_slice(choices, nu),
             opt_slice(values, nu),
-        )
-    };
-    let mut items = Vec::with_capacity(nu);
-    for i in 0..nu {
-        // SAFETY: each choice/value pointer is a valid C string.
-        let (ch, vl) = unsafe {
-            (
+        );
+        let mut items = Vec::with_capacity(nu);
+        for i in 0..nu {
+            let (ch, vl) = (
                 opt_cstr(chs[i]).unwrap_or(""),
                 opt_cstr(vls[i]).unwrap_or(""),
-            )
+            );
+            items.push(ChoiceSummaryItem {
+                kind_bit: kbs[i],
+                choice: ch,
+                value: vl,
+            });
+        }
+        let Some((head, detail)) = format_choices_notice(nm, &items) else {
+            return false;
         };
-        items.push(ChoiceSummaryItem {
-            kind_bit: kbs[i],
-            choice: ch,
-            value: vl,
-        });
-    }
-    let Some((head, detail)) = format_choices_notice(nm, &items) else {
-        return false;
-    };
-    // SAFETY: output buffers and out pointers valid per caller contract.
-    unsafe {
+
         *head_need_out = write_cstr(&head, head_buf, head_cap);
         *detail_need_out = write_cstr(&detail, detail_buf, detail_cap);
+
+        true
     }
-    true
 }
 
 /// Formats `sift_col_caps` report entries as NUL-separated `id\0val\0...\0\0` bytes.
@@ -199,12 +195,12 @@ pub(crate) unsafe fn sift_rs_col_format_caps(
     out_buf: *mut c_char,
     out_cap: usize,
 ) -> usize {
-    let nd = ndims.max(0) as usize;
-    let nc = ncols.max(0) as usize;
-    let nr = nrolls.max(0) as usize;
-    // SAFETY: caller guarantees valid arrays of stated lengths.
-    let (dls_p, wd, cls_p, cpr, bl, ns, np, rls_p, rir, wr) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nd = ndims.max(0) as usize;
+        let nc = ncols.max(0) as usize;
+        let nr = nrolls.max(0) as usize;
+        let (dls_p, wd, cls_p, cpr, bl, ns, np, rls_p, rir, wr) = (
             opt_slice(dim_labels, nd),
             opt_slice(with_dim, nd),
             opt_slice(col_labels, nc),
@@ -215,30 +211,26 @@ pub(crate) unsafe fn sift_rs_col_format_caps(
             opt_slice(roll_labels, nr),
             opt_slice(roll_is_rows, nr),
             opt_slice(with_roll, nr),
-        )
-    };
-    let to_strs = |ptrs: &[*const c_char]| -> Vec<&str> {
-        ptrs.iter()
-            // SAFETY: each label is a valid C string.
-            .map(|&p| unsafe { opt_cstr(p) }.unwrap_or(""))
-            .collect()
-    };
-    let (dls, cls, rls) = (to_strs(dls_p), to_strs(cls_p), to_strs(rls_p));
-    let pairs = format_col_caps(
-        units, sets_units, pres_units, rows_units, fixed, keyauto, &dls, wd, &cls, cpr, bl, ns, np,
-        &rls, rir, wr,
-    );
-    let mut flat = Vec::new();
-    for (id, val) in &pairs {
-        flat.extend_from_slice(id.as_bytes());
+        );
+        let to_strs = |ptrs: &[*const c_char]| -> Vec<&str> {
+            ptrs.iter().map(|&p| opt_cstr(p).unwrap_or("")).collect()
+        };
+        let (dls, cls, rls) = (to_strs(dls_p), to_strs(cls_p), to_strs(rls_p));
+        let pairs = format_col_caps(
+            units, sets_units, pres_units, rows_units, fixed, keyauto, &dls, wd, &cls, cpr, bl, ns,
+            np, &rls, rir, wr,
+        );
+        let mut flat = Vec::new();
+        for (id, val) in &pairs {
+            flat.extend_from_slice(id.as_bytes());
+            flat.push(0);
+            flat.extend_from_slice(val.as_bytes());
+            flat.push(0);
+        }
         flat.push(0);
-        flat.extend_from_slice(val.as_bytes());
-        flat.push(0);
+        if !out_buf.is_null() && out_cap >= flat.len() {
+            opt_slice_mut(out_buf.cast::<u8>(), flat.len()).copy_from_slice(&flat);
+        }
+        flat.len()
     }
-    flat.push(0);
-    if !out_buf.is_null() && out_cap >= flat.len() {
-        // SAFETY: `out_buf` covers `flat.len()` writable bytes.
-        unsafe { opt_slice_mut(out_buf.cast::<u8>(), flat.len()).copy_from_slice(&flat) };
-    }
-    flat.len()
 }

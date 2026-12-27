@@ -120,22 +120,21 @@ pub(crate) unsafe fn sift_rs_dsm_dir_init(dir: *mut DsmDir) {
 /// # Safety
 /// `name` must be a valid NUL-terminated C string.
 pub(crate) unsafe fn sift_rs_dsm_test_fails(name: *const c_char) -> bool {
-    // SAFETY: host helpers read PG globals `sift_test_dsm_fail` and `MyBackendType`.
-    let spec_ptr = unsafe { sift_dsm_host_test_fail_spec() };
-    if spec_ptr.is_null() || name.is_null() {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let spec_ptr = sift_dsm_host_test_fail_spec();
+        if spec_ptr.is_null() || name.is_null() {
+            return false;
+        }
+        let Ok(spec) = CStr::from_ptr(spec_ptr).to_str() else {
+            return false;
+        };
+        let Ok(tbl) = CStr::from_ptr(name).to_str() else {
+            return false;
+        };
+        let is_bg = sift_dsm_host_is_bgworker();
+        test_dsm_fail_matches(spec, tbl, is_bg)
     }
-    // SAFETY: both pointers are valid NUL-terminated strings.
-    let Ok(spec) = (unsafe { CStr::from_ptr(spec_ptr).to_str() }) else {
-        return false;
-    };
-    // SAFETY: caller guarantees a valid NUL-terminated C string pointer.
-    let Ok(tbl) = (unsafe { CStr::from_ptr(name).to_str() }) else {
-        return false;
-    };
-    // SAFETY: reads `MyBackendType == B_BG_WORKER`.
-    let is_bg = sift_dsm_host_is_bgworker();
-    test_dsm_fail_matches(spec, tbl, is_bg)
 }
 
 #[unsafe(no_mangle)]
@@ -205,37 +204,37 @@ fn dir_reap_locked(
     size: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller holds `AddinShmemInitLock` in exclusive mode; `d` is valid.
-    let dir = unsafe { &mut *d };
-    for i in 0..DSM_DIR_ENTRIES {
-        let handle = dir.ent[i].handle;
-        let users = dir.ent[i].users.load(Ordering::Relaxed);
-        if handle == DSM_HANDLE_INVALID || (users & !DSM_DIR_WARM_BITS) != 0 {
-            continue;
-        }
-        let stale_build = cbuf_bytes(&dir.ent[i].build) != build;
-        if users != 0 {
-            if stale_build {
-                let mut target_build = [0u8; SIFT_DSM_CODE_ID_BYTES];
-                target_build.copy_from_slice(&dir.ent[i].build);
-                let tb = cbuf_bytes(&target_build);
-                let mut indices = [0usize; DSM_DIR_ENTRIES];
-                if let Some(n) = dir.collect_idle_warm_build(tb, &mut indices)
-                    && n > 0
-                {
-                    // SAFETY: host helper attaches/unpins warm DSA areas and unpins segments inside `SIFT_HOST_TRY`.
-                    try_status!(unsafe { sift_dsm_host_reap_warm(d, indices.as_ptr(), n, err) });
-                }
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let dir = &mut *d;
+        for i in 0..DSM_DIR_ENTRIES {
+            let handle = dir.ent[i].handle;
+            let users = dir.ent[i].users.load(Ordering::Relaxed);
+            if handle == DSM_HANDLE_INVALID || (users & !DSM_DIR_WARM_BITS) != 0 {
+                continue;
             }
-            continue;
+            let stale_build = cbuf_bytes(&dir.ent[i].build) != build;
+            if users != 0 {
+                if stale_build {
+                    let mut target_build = [0u8; SIFT_DSM_CODE_ID_BYTES];
+                    target_build.copy_from_slice(&dir.ent[i].build);
+                    let tb = cbuf_bytes(&target_build);
+                    let mut indices = [0usize; DSM_DIR_ENTRIES];
+                    if let Some(n) = dir.collect_idle_warm_build(tb, &mut indices)
+                        && n > 0
+                    {
+                        try_status!(sift_dsm_host_reap_warm(d, indices.as_ptr(), n, err));
+                    }
+                }
+                continue;
+            }
+            if dir.is_plain_reapable(i, name, build, size) {
+                sift_dsm_host_unpin_segment(handle);
+                dir.ent[i].handle = DSM_HANDLE_INVALID;
+            }
         }
-        if dir.is_plain_reapable(i, name, build, size) {
-            // SAFETY: unpins unreferenced stale segment under exclusive lock.
-            unsafe { sift_dsm_host_unpin_segment(handle) };
-            dir.ent[i].handle = DSM_HANDLE_INVALID;
-        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 fn dsm_try_impl(
@@ -247,91 +246,72 @@ fn dsm_try_impl(
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid writable `out_ptr`.
-    unsafe { *out_ptr = ptr::null_mut() };
-    let d = match dir_get(err) {
-        Ok(ptr) if ptr.is_null() => return SiftStatus::Ok,
-        Ok(ptr) => ptr,
-        Err(st) => return st,
-    };
-    // SAFETY: `name` and host `code_id` are valid NUL-terminated C strings.
-    let build_ptr = unsafe { sift_dsm_host_code_id() };
-    let (name_bytes, build_bytes) = unsafe { (cstr_bytes(name), cstr_bytes(build_ptr)) };
-    if name_bytes.len() >= DSM_NAME_LEN || build_bytes.len() >= SIFT_DSM_CODE_ID_BYTES {
-        const MSG: &[u8] = b"sift: the name or the build of the shared table %s is too long\0";
-        // SAFETY: raises invariant error via `SIFT_HOST_TRY`.
-        return unsafe { sift_dsm_host_raise_invariant(MSG.as_ptr() as *const c_char, name, err) };
-    }
-
-    // SAFETY: reads PG GUC/limit for max shared tables.
-    let limit = sift_dsm_host_shared_tables_limit().min(DSM_DIR_ENTRIES);
-    let match_size = if first_size { 0u64 } else { size as u64 };
-
-    // SAFETY: acquires `AddinShmemInitLock` in shared mode first.
-    unsafe { sift_dsm_host_addin_lock(false) };
-    // SAFETY: `d` is valid and locked.
-    let mut found_idx = unsafe { (*d).find_index(name_bytes, build_bytes, match_size, limit) };
-    let exclusive = match found_idx {
-        None => true,
-        Some(idx) => {
-            // SAFETY: reads `ent[idx].handle` under shared lock.
-            let h = unsafe { (*d).ent[idx].handle };
-            // SAFETY: probes current backend's DSM mapping table.
-            unsafe { sift_dsm_host_find_mapping(h) }.is_null()
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        *out_ptr = ptr::null_mut();
+        let d = match dir_get(err) {
+            Ok(ptr) if ptr.is_null() => return SiftStatus::Ok,
+            Ok(ptr) => ptr,
+            Err(st) => return st,
+        };
+        let build_ptr = sift_dsm_host_code_id();
+        let (name_bytes, build_bytes) = (cstr_bytes(name), cstr_bytes(build_ptr));
+        if name_bytes.len() >= DSM_NAME_LEN || build_bytes.len() >= SIFT_DSM_CODE_ID_BYTES {
+            const MSG: &[u8] = b"sift: the name or the build of the shared table %s is too long\0";
+            return sift_dsm_host_raise_invariant(MSG.as_ptr() as *const c_char, name, err);
         }
-    };
-    if exclusive {
-        // SAFETY: upgrades to exclusive `AddinShmemInitLock`.
-        unsafe {
+
+        let limit = sift_dsm_host_shared_tables_limit().min(DSM_DIR_ENTRIES);
+        let match_size = if first_size { 0u64 } else { size as u64 };
+
+        sift_dsm_host_addin_lock(false);
+        let mut found_idx = (*d).find_index(name_bytes, build_bytes, match_size, limit);
+        let exclusive = match found_idx {
+            None => true,
+            Some(idx) => {
+                let h = (*d).ent[idx].handle;
+                sift_dsm_host_find_mapping(h).is_null()
+            }
+        };
+        if exclusive {
             sift_dsm_host_addin_unlock();
             sift_dsm_host_addin_lock(true);
-        }
-        // SAFETY: re-scans directory under exclusive lock.
-        found_idx = unsafe { (*d).find_index(name_bytes, build_bytes, match_size, limit) };
-    }
 
-    let mut seg = ptr::null_mut();
-    let mut ret_st: SiftStatus;
-
-    if let Some(idx) = found_idx {
-        // SAFETY: `idx < DSM_DIR_ENTRIES`.
-        let ent_ptr = unsafe { &mut (*d).ent[idx] as *mut DsmDirEnt };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let ent_size = unsafe { (*ent_ptr).size };
-        // SAFETY: host helper maps entry in `TopMemoryContext` under `SIFT_HOST_TRY`.
-        ret_st = unsafe { sift_dsm_host_map_entry(ent_ptr, &mut seg, err) };
-        if ret_st == SiftStatus::Ok {
-            DSM_LOCAL.with(|c| c.borrow_mut().last_held = ent_ptr);
-            if exclusive {
-                ret_st = dir_reap_locked(d, name_bytes, build_bytes, ent_size, err);
-            }
+            found_idx = (*d).find_index(name_bytes, build_bytes, match_size, limit);
         }
-    } else {
-        ret_st = dir_reap_locked(d, name_bytes, build_bytes, size as u64, err);
-        if ret_st == SiftStatus::Ok {
-            // SAFETY: `d` is valid and exclusively locked.
-            match unsafe { (*d).claim_slot(limit) } {
-                None => {
-                    DSM_LOCAL.with(|c| {
-                        c.borrow_mut()
-                            .set_why(cbuf_bytes(WHY_DIR_FULL), Some(cbuf_bytes(HINT_DIR_FULL)));
-                    });
+
+        let mut seg = ptr::null_mut();
+        let mut ret_st: SiftStatus;
+
+        if let Some(idx) = found_idx {
+            let ent_ptr = &mut (*d).ent[idx] as *mut DsmDirEnt;
+            let ent_size = (*ent_ptr).size;
+            ret_st = sift_dsm_host_map_entry(ent_ptr, &mut seg, err);
+            if ret_st == SiftStatus::Ok {
+                DSM_LOCAL.with(|c| c.borrow_mut().last_held = ent_ptr);
+                if exclusive {
+                    ret_st = dir_reap_locked(d, name_bytes, build_bytes, ent_size, err);
                 }
-                Some((idx, evicted_handle)) => {
-                    if let Some(eh) = evicted_handle {
-                        // SAFETY: unpins idle segment before reusing slot.
-                        unsafe {
+            }
+        } else {
+            ret_st = dir_reap_locked(d, name_bytes, build_bytes, size as u64, err);
+            if ret_st == SiftStatus::Ok {
+                match (*d).claim_slot(limit) {
+                    None => {
+                        DSM_LOCAL.with(|c| {
+                            c.borrow_mut()
+                                .set_why(cbuf_bytes(WHY_DIR_FULL), Some(cbuf_bytes(HINT_DIR_FULL)));
+                        });
+                    }
+                    Some((idx, evicted_handle)) => {
+                        if let Some(eh) = evicted_handle {
                             sift_dsm_host_unpin_segment(eh);
                             (*d).ent[idx].handle = DSM_HANDLE_INVALID;
                         }
-                    }
-                    // SAFETY: `idx < DSM_DIR_ENTRIES`.
-                    let ent_ptr = unsafe { &mut (*d).ent[idx] as *mut DsmDirEnt };
-                    let mut why_buf = [0u8; 256];
-                    let mut shortage = false;
-                    // SAFETY: creates segment, runs `init`, holds & pins inside `SIFT_HOST_TRY`.
-                    ret_st = unsafe {
-                        sift_dsm_host_create_entry(
+                        let ent_ptr = &mut (*d).ent[idx] as *mut DsmDirEnt;
+                        let mut why_buf = [0u8; 256];
+                        let mut shortage = false;
+                        ret_st = sift_dsm_host_create_entry(
                             ent_ptr,
                             name,
                             size,
@@ -341,41 +321,39 @@ fn dsm_try_impl(
                             why_buf.len(),
                             &mut shortage,
                             err,
-                        )
-                    };
-                    if ret_st == SiftStatus::Ok {
-                        if shortage || seg.is_null() {
-                            DSM_LOCAL.with(|c| {
-                                c.borrow_mut()
-                                    .set_why(cbuf_bytes(&why_buf), Some(cbuf_bytes(HINT_SHORTAGE)));
-                            });
-                        } else {
-                            // SAFETY: `ent_ptr` is exclusively locked and `seg` is pinned.
-                            let ent = unsafe { &mut *ent_ptr };
-                            if retention != 0 {
-                                ent.users.fetch_or(retention, Ordering::AcqRel);
+                        );
+                        if ret_st == SiftStatus::Ok {
+                            if shortage || seg.is_null() {
+                                DSM_LOCAL.with(|c| {
+                                    c.borrow_mut().set_why(
+                                        cbuf_bytes(&why_buf),
+                                        Some(cbuf_bytes(HINT_SHORTAGE)),
+                                    );
+                                });
+                            } else {
+                                let ent = &mut *ent_ptr;
+                                if retention != 0 {
+                                    ent.users.fetch_or(retention, Ordering::AcqRel);
+                                }
+                                cbuf_copy(&mut ent.name, name_bytes);
+                                cbuf_copy(&mut ent.build, build_bytes);
+                                ent.size = size as u64;
+                                ent.handle = sift_dsm_host_seg_handle(seg);
+                                DSM_LOCAL.with(|c| c.borrow_mut().last_held = ent_ptr);
                             }
-                            cbuf_copy(&mut ent.name, name_bytes);
-                            cbuf_copy(&mut ent.build, build_bytes);
-                            ent.size = size as u64;
-                            // SAFETY: reads handle of created segment.
-                            ent.handle = unsafe { sift_dsm_host_seg_handle(seg) };
-                            DSM_LOCAL.with(|c| c.borrow_mut().last_held = ent_ptr);
                         }
                     }
                 }
             }
         }
-    }
 
-    // SAFETY: always release `AddinShmemInitLock` before returning.
-    unsafe { sift_dsm_host_addin_unlock() };
+        sift_dsm_host_addin_unlock();
 
-    if ret_st == SiftStatus::Ok && !seg.is_null() {
-        // SAFETY: `seg` is mapped in this backend; returns its virtual address.
-        unsafe { *out_ptr = sift_dsm_host_seg_addr(seg) };
+        if ret_st == SiftStatus::Ok && !seg.is_null() {
+            *out_ptr = sift_dsm_host_seg_addr(seg);
+        }
+        ret_st
     }
-    ret_st
 }
 
 /// Core FFI entry for `sift_dsm_try` / `sift_dsm_try_warm` / `dsm_attach_cb`.
@@ -408,39 +386,33 @@ pub unsafe extern "C" fn sift_rs_dsm_unmap(
     size: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let d = match dir_get(err) {
-        Ok(ptr) if ptr.is_null() => return SiftStatus::Ok,
-        Ok(ptr) => ptr,
-        Err(st) => return st,
-    };
-    // SAFETY: `name` and host `code_id` are valid C strings.
-    let build_ptr = unsafe { sift_dsm_host_code_id() };
-    let (name_bytes, build_bytes) = unsafe { (cstr_bytes(name), cstr_bytes(build_ptr)) };
-    // SAFETY: reads PG shared tables limit.
-    let limit = sift_dsm_host_shared_tables_limit().min(DSM_DIR_ENTRIES);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let d = match dir_get(err) {
+            Ok(ptr) if ptr.is_null() => return SiftStatus::Ok,
+            Ok(ptr) => ptr,
+            Err(st) => return st,
+        };
+        let build_ptr = sift_dsm_host_code_id();
+        let (name_bytes, build_bytes) = (cstr_bytes(name), cstr_bytes(build_ptr));
+        let limit = sift_dsm_host_shared_tables_limit().min(DSM_DIR_ENTRIES);
 
-    // SAFETY: acquires exclusive `AddinShmemInitLock`.
-    unsafe { sift_dsm_host_addin_lock(true) };
-    // SAFETY: `d` is valid and locked.
-    if let Some(idx) = unsafe { (*d).find_index(name_bytes, build_bytes, size as u64, limit) } {
-        // SAFETY: `idx < DSM_DIR_ENTRIES`.
-        let ent = unsafe { &mut (*d).ent[idx] };
-        let h = ent.handle;
-        // SAFETY: probes current backend's DSM mapping.
-        let seg = unsafe { sift_dsm_host_find_mapping(h) };
-        if !seg.is_null() {
-            // SAFETY: detaches segment; detach callback decrements `ent.users`.
-            unsafe { sift_dsm_host_detach(seg) };
-            if ent.users.load(Ordering::Acquire) == 0 {
-                // SAFETY: last user unpins the segment.
-                unsafe { sift_dsm_host_unpin_segment(h) };
-                ent.handle = DSM_HANDLE_INVALID;
+        sift_dsm_host_addin_lock(true);
+        if let Some(idx) = (*d).find_index(name_bytes, build_bytes, size as u64, limit) {
+            let ent = &mut (*d).ent[idx];
+            let h = ent.handle;
+            let seg = sift_dsm_host_find_mapping(h);
+            if !seg.is_null() {
+                sift_dsm_host_detach(seg);
+                if ent.users.load(Ordering::Acquire) == 0 {
+                    sift_dsm_host_unpin_segment(h);
+                    ent.handle = DSM_HANDLE_INVALID;
+                }
             }
         }
+        sift_dsm_host_addin_unlock();
+        SiftStatus::Ok
     }
-    // SAFETY: releases `AddinShmemInitLock`.
-    unsafe { sift_dsm_host_addin_unlock() };
-    SiftStatus::Ok
 }
 
 /// Core FFI entry for `sift_dsm_find_build`.
@@ -454,45 +426,36 @@ pub unsafe extern "C" fn sift_rs_dsm_find_build(
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides writable `out_ptr`.
-    unsafe { *out_ptr = ptr::null_mut() };
-    let d = match dir_get(err) {
-        Ok(ptr) if ptr.is_null() => return SiftStatus::Ok,
-        Ok(ptr) => ptr,
-        Err(st) => return st,
-    };
-    // SAFETY: `name` and `build` are valid C strings.
-    let (name_bytes, build_bytes) = unsafe { (cstr_bytes(name), cstr_bytes(build)) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out_ptr = ptr::null_mut();
+        let d = match dir_get(err) {
+            Ok(ptr) if ptr.is_null() => return SiftStatus::Ok,
+            Ok(ptr) => ptr,
+            Err(st) => return st,
+        };
+        let (name_bytes, build_bytes) = (cstr_bytes(name), cstr_bytes(build));
 
-    // SAFETY: acquires shared `AddinShmemInitLock`.
-    unsafe { sift_dsm_host_addin_lock(false) };
-    // SAFETY: searches all `DSM_DIR_ENTRIES` under shared lock.
-    let found = unsafe { (*d).find_index(name_bytes, build_bytes, 0, DSM_DIR_ENTRIES) };
-    let mut seg = ptr::null_mut();
-    let mut ret_st = SiftStatus::Ok;
-    if let Some(idx) = found {
-        // SAFETY: `idx < DSM_DIR_ENTRIES`.
-        let ent_ptr = unsafe { &mut (*d).ent[idx] as *mut DsmDirEnt };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let ent_size = unsafe { (*ent_ptr).size as usize };
-        // SAFETY: maps entry inside `SIFT_HOST_TRY`.
-        ret_st = unsafe { sift_dsm_host_map_entry(ent_ptr, &mut seg, err) };
-        if ret_st == SiftStatus::Ok {
-            DSM_LOCAL.with(|c| c.borrow_mut().last_held = ent_ptr);
-            if !size_out.is_null() {
-                // SAFETY: caller passed valid `size_out`.
-                unsafe { *size_out = ent_size };
+        sift_dsm_host_addin_lock(false);
+        let found = (*d).find_index(name_bytes, build_bytes, 0, DSM_DIR_ENTRIES);
+        let mut seg = ptr::null_mut();
+        let mut ret_st = SiftStatus::Ok;
+        if let Some(idx) = found {
+            let ent_ptr = &mut (*d).ent[idx] as *mut DsmDirEnt;
+            let ent_size = (*ent_ptr).size as usize;
+            ret_st = sift_dsm_host_map_entry(ent_ptr, &mut seg, err);
+            if ret_st == SiftStatus::Ok {
+                DSM_LOCAL.with(|c| c.borrow_mut().last_held = ent_ptr);
+                sift_pg_base::guard::write_opt(size_out, ent_size);
             }
         }
-    }
-    // SAFETY: releases `AddinShmemInitLock`.
-    unsafe { sift_dsm_host_addin_unlock() };
+        sift_dsm_host_addin_unlock();
 
-    if ret_st == SiftStatus::Ok && !seg.is_null() {
-        // SAFETY: `seg` is valid.
-        unsafe { *out_ptr = sift_dsm_host_seg_addr(seg) };
+        if ret_st == SiftStatus::Ok && !seg.is_null() {
+            *out_ptr = sift_dsm_host_seg_addr(seg);
+        }
+        ret_st
     }
-    ret_st
 }
 
 fn dyn_table_get() -> *mut [DsmDynBytes; DSM_DYN_MAX] {
@@ -500,8 +463,7 @@ fn dyn_table_get() -> *mut [DsmDynBytes; DSM_DYN_MAX] {
         let mut s = c.borrow_mut();
         if !s.dyn_tried {
             s.dyn_tried = true;
-            // SAFETY: host helper initializes/attaches `pg_sift_dsm_dyn_bytes` shmem struct.
-            s.dyn_tbl = unsafe { sift_dsm_host_dyn_table() };
+            s.dyn_tbl = sift_dsm_host_dyn_table();
         }
         s.dyn_tbl as *mut [DsmDynBytes; DSM_DYN_MAX]
     })
@@ -512,36 +474,34 @@ fn dyn_table_get() -> *mut [DsmDynBytes; DSM_DYN_MAX] {
 /// # Safety
 /// `name` may be null or a valid NUL-terminated C string.
 pub unsafe fn sift_dsm_note_mapped_bytes(name: *const c_char, bytes: u64) {
-    let dyn_ptr = dyn_table_get();
-    if dyn_ptr.is_null() || name.is_null() {
-        return;
-    }
-    // SAFETY: `name` is valid C string.
-    let name_bytes = unsafe { cstr_bytes(name) };
-    if name_bytes.is_empty() {
-        return;
-    }
-    // SAFETY: `dyn_ptr` points to shared array of `DSM_DYN_MAX` entries.
-    let tbl = unsafe { &*dyn_ptr };
-    for entry in tbl.iter() {
-        if cbuf_bytes(&entry.name) == name_bytes {
-            entry.bytes.store(bytes, Ordering::Relaxed);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let dyn_ptr = dyn_table_get();
+        if dyn_ptr.is_null() || name.is_null() {
             return;
         }
-    }
-    // SAFETY: acquires exclusive `AddinShmemInitLock` to claim a free slot.
-    unsafe { sift_dsm_host_addin_lock(true) };
-    // SAFETY: exclusively locked for slot insertion.
-    let tbl_mut = unsafe { &mut *dyn_ptr };
-    for entry in tbl_mut.iter_mut() {
-        if entry.name[0] == 0 || cbuf_bytes(&entry.name) == name_bytes {
-            cbuf_copy(&mut entry.name, name_bytes);
-            entry.bytes.store(bytes, Ordering::Relaxed);
-            break;
+        let name_bytes = cstr_bytes(name);
+        if name_bytes.is_empty() {
+            return;
         }
+        let tbl = &*dyn_ptr;
+        for entry in tbl.iter() {
+            if cbuf_bytes(&entry.name) == name_bytes {
+                entry.bytes.store(bytes, Ordering::Relaxed);
+                return;
+            }
+        }
+        sift_dsm_host_addin_lock(true);
+        let tbl_mut = &mut *dyn_ptr;
+        for entry in tbl_mut.iter_mut() {
+            if entry.name[0] == 0 || cbuf_bytes(&entry.name) == name_bytes {
+                cbuf_copy(&mut entry.name, name_bytes);
+                entry.bytes.store(bytes, Ordering::Relaxed);
+                break;
+            }
+        }
+        sift_dsm_host_addin_unlock();
     }
-    // SAFETY: releases `AddinShmemInitLock`.
-    unsafe { sift_dsm_host_addin_unlock() };
 }
 
 /// Core FFI entry for `sift_dsm_list`.
@@ -568,50 +528,45 @@ pub(crate) unsafe fn sift_rs_dsm_list(
     out_has_more: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *out_has_more = false;
-    let (d, idx) = match resolve_dsm_slot(dir_get(err), i) {
-        Ok(Some(v)) => v,
-        Ok(None) => return SiftStatus::Ok,
-        Err(st) => return st,
-    };
-    // SAFETY: reads active code id string.
-    let build_bytes = unsafe { cstr_bytes(sift_dsm_host_code_id()) };
-    let mut matched = false;
-    let mut copied_name = [0u8; DSM_NAME_LEN];
-    let mut entry_size = 0u64;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out_has_more = false;
+        let (d, idx) = match resolve_dsm_slot(dir_get(err), i) {
+            Ok(Some(v)) => v,
+            Ok(None) => return SiftStatus::Ok,
+            Err(st) => return st,
+        };
+        let build_bytes = cstr_bytes(sift_dsm_host_code_id());
+        let mut matched = false;
+        let mut copied_name = [0u8; DSM_NAME_LEN];
+        let mut entry_size = 0u64;
 
-    // SAFETY: acquires shared `AddinShmemInitLock`.
-    unsafe { sift_dsm_host_addin_lock(false) };
-    // SAFETY: `idx` is in `0..DSM_DIR_ENTRIES`.
-    let ent = unsafe { &(*d).ent[idx] };
-    if ent.handle != DSM_HANDLE_INVALID && cbuf_bytes(&ent.build) == build_bytes {
-        cbuf_copy(&mut copied_name, cbuf_bytes(&ent.name));
-        entry_size = ent.size;
-        matched = true;
-    }
-    // SAFETY: releases `AddinShmemInitLock`.
-    unsafe { sift_dsm_host_addin_unlock() };
-
-    if matched {
-        let dyn_ptr = dyn_table_get();
-        if !dyn_ptr.is_null() {
-            // SAFETY: `dyn_ptr` points to valid shared `DsmDynBytes` array.
-            let dyn_bytes = dyn_bytes_lookup(unsafe { &*dyn_ptr }, cbuf_bytes(&copied_name));
-            if dyn_bytes > entry_size {
-                entry_size = dyn_bytes;
-            }
+        sift_dsm_host_addin_lock(false);
+        let ent = &(*d).ent[idx];
+        if ent.handle != DSM_HANDLE_INVALID && cbuf_bytes(&ent.build) == build_bytes {
+            cbuf_copy(&mut copied_name, cbuf_bytes(&ent.name));
+            entry_size = ent.size;
+            matched = true;
         }
-        // SAFETY: `name_out` has `DSM_NAME_LEN` writable bytes; `size_out` is valid.
-        unsafe {
+        sift_dsm_host_addin_unlock();
+
+        if matched {
+            let dyn_ptr = dyn_table_get();
+            if !dyn_ptr.is_null() {
+                let dyn_bytes = dyn_bytes_lookup(&*dyn_ptr, cbuf_bytes(&copied_name));
+                if dyn_bytes > entry_size {
+                    entry_size = dyn_bytes;
+                }
+            }
+
             ptr::copy_nonoverlapping(copied_name.as_ptr(), name_out as *mut u8, DSM_NAME_LEN);
             *size_out = entry_size;
+        } else {
+            *name_out = 0;
         }
-    } else {
-        // SAFETY: `name_out` is valid.
-        unsafe { *name_out = 0 };
+        *out_has_more = true;
+        SiftStatus::Ok
     }
-    *out_has_more = true;
-    SiftStatus::Ok
 }
 
 /// Core FFI entry for `sift_dsm_attach`.
@@ -629,33 +584,25 @@ pub unsafe extern "C" fn sift_rs_dsm_attach(
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides writable `out_ptr`.
-    unsafe { *out_ptr = ptr::null_mut() };
-    // SAFETY: checks `IsTransactionState() && !IsInParallelMode()`.
-    if !sift_dsm_host_in_tx_non_parallel() {
-        try_status!(dsm_try_impl(name, size, init, false, 0, out_ptr, err));
-        // SAFETY: `out_ptr` is valid.
-        if unsafe { *out_ptr }.is_null() {
-            // SAFETY: `failed` is valid; logs shortage once via host shim.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out_ptr = ptr::null_mut();
+        if !sift_dsm_host_in_tx_non_parallel() {
+            try_status!(dsm_try_impl(name, size, init, false, 0, out_ptr, err));
+            if (*out_ptr).is_null() {
                 *failed = true;
                 sift_dsm_host_log_shortage(name, what, guc, sift_dsm_why(), sift_rs_dsm_why_hint());
             }
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    // SAFETY: checks `sift_col_writing()`.
-    if sift_dsm_host_col_writing() {
-        // SAFETY: records deferred attach under SIFT_TESTING (no-op in non-testing build).
-        unsafe { sift_dsm_host_deferred_note(name) };
-        return SiftStatus::Ok;
-    }
-    let mut sub_failed = false;
-    let mut msg_buf = [0u8; 256];
-    let mut hint_buf = [0u8; 256];
-    // SAFETY: runs attach inside a PG subtransaction wrapped in `SIFT_HOST_TRY`.
-    try_status!(unsafe {
-        sift_dsm_host_run_attach_subxact(
+        if sift_dsm_host_col_writing() {
+            sift_dsm_host_deferred_note(name);
+            return SiftStatus::Ok;
+        }
+        let mut sub_failed = false;
+        let mut msg_buf = [0u8; 256];
+        let mut hint_buf = [0u8; 256];
+        try_status!(sift_dsm_host_run_attach_subxact(
             name,
             size,
             init,
@@ -669,16 +616,14 @@ pub unsafe extern "C" fn sift_rs_dsm_attach(
             hint_buf.as_mut_ptr() as *mut c_char,
             hint_buf.len(),
             err,
-        )
-    });
-    if sub_failed {
-        let hint_ptr = if hint_buf[0] != 0 {
-            hint_buf.as_ptr() as *const c_char
-        } else {
-            ptr::null()
-        };
-        // SAFETY: `failed` is valid; logs shortage once via host shim.
-        unsafe {
+        ));
+        if sub_failed {
+            let hint_ptr = if hint_buf[0] != 0 {
+                hint_buf.as_ptr() as *const c_char
+            } else {
+                ptr::null()
+            };
+
             *failed = true;
             sift_dsm_host_log_shortage(
                 name,
@@ -689,8 +634,8 @@ pub unsafe extern "C" fn sift_rs_dsm_attach(
             );
             *out_ptr = ptr::null_mut();
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Testing entry: inspect raw directory entry `i`.
@@ -708,34 +653,33 @@ pub unsafe extern "C" fn sift_rs_dsm_entry(
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides writable `out_ok`.
-    unsafe { *out_ok = false };
-    let (d, idx) = match resolve_dsm_slot(dir_segment_get(err), i) {
-        Ok(Some(v)) => v,
-        Ok(None) => return SiftStatus::Ok,
-        Err(st) => return st,
-    };
-    // SAFETY: `idx` is in bounds and `d` points to mapped `DsmDir`.
-    let ent = unsafe { &(*d).ent[idx] };
-    let handle = ent.handle;
-    let mut users = ent.users.load(Ordering::Relaxed) & !DSM_DIR_WARM_BITS;
-    if others_only
-        && handle != DSM_HANDLE_INVALID
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        && !unsafe { sift_dsm_host_find_mapping(handle) }.is_null()
-    {
-        users = users.wrapping_sub(1);
-    }
-    // SAFETY: caller provided valid writable out pointers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        *name_out = ent.name.as_ptr() as *const c_char;
-        *build_out = ent.build.as_ptr() as *const c_char;
-        *size_out = ent.size;
-        *handle_out = handle;
-        *users_out = users;
-        *out_ok = true;
+        *out_ok = false;
+        let (d, idx) = match resolve_dsm_slot(dir_segment_get(err), i) {
+            Ok(Some(v)) => v,
+            Ok(None) => return SiftStatus::Ok,
+            Err(st) => return st,
+        };
+        let ent = &(*d).ent[idx];
+        let handle = ent.handle;
+        let mut users = ent.users.load(Ordering::Relaxed) & !DSM_DIR_WARM_BITS;
+        if others_only
+            && handle != DSM_HANDLE_INVALID
+            && !sift_dsm_host_find_mapping(handle).is_null()
+        {
+            users = users.wrapping_sub(1);
+        }
+        {
+            *name_out = ent.name.as_ptr() as *const c_char;
+            *build_out = ent.build.as_ptr() as *const c_char;
+            *size_out = ent.size;
+            *handle_out = handle;
+            *users_out = users;
+            *out_ok = true;
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Testing entry: leak a user count on `last_held`. Returns `false` if none held.

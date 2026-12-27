@@ -446,7 +446,7 @@ unsafe fn bit_set(used: *mut u64, p: u64) {
 }
 
 // The table of the smallest set is inside the struct, as the C side of a shared set expects.
-unsafe fn u64set_alloc(s: &mut CSiftU64Set, cap: u64) {
+fn u64set_alloc(s: &mut CSiftU64Set, cap: u64) {
     // SAFETY: `s` is a live set; a table outside it is allocated in `s.cxt`.
     unsafe {
         let words = cap as usize / 64;

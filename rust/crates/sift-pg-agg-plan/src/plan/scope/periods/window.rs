@@ -580,10 +580,8 @@ pub unsafe extern "C" fn sift_agg_scope_expr_grain(e: *const c_void) -> u32 {
 pub unsafe extern "C" fn sift_agg_shift_ts_safe(ts: i64, iv: PgInterval, out: *mut i64) -> c_int {
     match shift_ts_safe(ts, iv.month, iv.day, iv.time) {
         Some(v) => {
-            if !out.is_null() {
-                // SAFETY: caller guarantees `out` is valid writable.
-                unsafe { *out = v };
-            }
+            // SAFETY: caller guarantees `out` is writable when non-null.
+            unsafe { sift_pg_base::guard::write_opt(out, v) };
             1
         }
         None => 0,

@@ -64,7 +64,7 @@ pub(crate) unsafe fn sift_preagg_cond_op(name: *const c_char, swapped: bool) -> 
 ///
 /// # Safety
 /// `term` is writable and `lit` readable; a text literal covers `len` bytes.
-pub(crate) unsafe fn sift_preagg_cond_value(
+pub(crate) fn sift_preagg_cond_value(
     term: &mut SiftPreaggCondTerm,
     store: u8,
     ty: u8,

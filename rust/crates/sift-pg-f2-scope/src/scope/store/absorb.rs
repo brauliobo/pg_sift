@@ -94,36 +94,30 @@ pub(crate) unsafe fn sift_rs_f2b_without_absorbed(
     rows: *mut u16,
     n: u32,
 ) -> u32 {
-    let mut na = 0u32;
-    // SAFETY: returns sorted ascending `u16` slice of length `na`.
-    let a = unsafe { sift_f2b_hook_absorbed_rows_get(p, s.cast(), g, &mut na) };
-    let mut w = 0usize;
-    let mut j = 0usize;
-    let na_usize = na as usize;
-    for i in 0..(n as usize) {
-        // SAFETY: `i < n`.
-        let r = unsafe { *rows.add(i) };
-        while j < na_usize {
-            // SAFETY: `j < na_usize`.
-            if unsafe { *a.add(j) } < r {
-                j += 1;
-            } else {
-                break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut na = 0u32;
+        let a = sift_f2b_hook_absorbed_rows_get(p, s.cast(), g, &mut na);
+        let mut w = 0usize;
+        let mut j = 0usize;
+        let na_usize = na as usize;
+        for i in 0..(n as usize) {
+            let r = *rows.add(i);
+            while j < na_usize {
+                if *a.add(j) < r {
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            let matched = if j < na_usize { *a.add(j) == r } else { false };
+            if !matched {
+                *rows.add(w) = r;
+                w += 1;
             }
         }
-        let matched = if j < na_usize {
-            // SAFETY: `j < na_usize`.
-            unsafe { *a.add(j) == r }
-        } else {
-            false
-        };
-        if !matched {
-            // SAFETY: `w <= i < n`.
-            unsafe { *rows.add(w) = r };
-            w += 1;
-        }
+        w as u32
     }
-    w as u32
 }
 
 #[inline]
@@ -149,12 +143,13 @@ pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
     n: u32,
     r: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut view = SIFT_F2S_VIEW_NEW;
-    let (mut a, mut t, mut m) = (ptr::null(), ptr::null(), ptr::null());
-    let (mut na, mut nt, mut nm) = (0u32, 0u32, 0u32);
-    let mut ex = ptr::null_mut();
-    // SAFETY: gathers absorbed/taken/moved row lists and existing `r->excluded`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut view = SIFT_F2S_VIEW_NEW;
+        let (mut a, mut t, mut m) = (ptr::null(), ptr::null(), ptr::null());
+        let (mut na, mut nt, mut nm) = (0u32, 0u32, 0u32);
+        let mut ex = ptr::null_mut();
+
         sift_f2b_hook_exclude_absorbed_info(
             p,
             s,
@@ -169,30 +164,28 @@ pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
             &mut nm,
             &mut ex,
         );
-    }
-    if na == 0 && view != SIFT_F2S_VIEW_TAKEN {
-        return Ok(());
-    }
-    if ex.is_null() {
-        ex = host_palloc((n as usize).max(1), true)? as *mut u8;
-        // SAFETY: attaches `ex` to `r->excluded`.
-        unsafe { sift_f2b_hook_rows_set_excluded(r.cast(), ex) };
-    }
-    for i in 0..(n as usize) {
-        let row = if at.is_null() {
-            i as u32
-        } else {
-            // SAFETY: `i < n`.
-            u32::from(unsafe { *at.add(i) })
-        };
-        if has_u16(a, na, row)
-            || (view == SIFT_F2S_VIEW_TAKEN && !has_u16(t, nt, row) && !has_u16(m, nm, row))
-        {
-            // SAFETY: `i < n`.
-            unsafe { *ex.add(i) = 1 };
+
+        if na == 0 && view != SIFT_F2S_VIEW_TAKEN {
+            return Ok(());
         }
+        if ex.is_null() {
+            ex = host_palloc((n as usize).max(1), true)? as *mut u8;
+            sift_f2b_hook_rows_set_excluded(r.cast(), ex);
+        }
+        for i in 0..(n as usize) {
+            let row = if at.is_null() {
+                i as u32
+            } else {
+                u32::from(*at.add(i))
+            };
+            if has_u16(a, na, row)
+                || (view == SIFT_F2S_VIEW_TAKEN && !has_u16(t, nt, row) && !has_u16(m, nm, row))
+            {
+                *ex.add(i) = 1;
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Replaces `sift_f2s_view_source` (`src/col/f2/scope/absorb.c`).
@@ -242,27 +235,25 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
     meas_mask: CSiftMeasMask,
     r: *mut c_void,
 ) {
-    let mut base_meas = 0i32;
-    let mut nc = 0u32;
-    let mut cells_ptr = ptr::null();
-    // SAFETY: reads absorbed cell slice for `(part_gen, g)` and base measure count.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        sift_f2b_hook_patch_counted_info(p, s.cast(), g, &mut base_meas, &mut nc, &mut cells_ptr)
-    };
-    if nc == 0 {
-        return;
-    }
-    // SAFETY: `cells_ptr` has `nc` elements.
-    let cells = unsafe { slice::from_raw_parts(cells_ptr, nc as usize) };
-    for m in 0..base_meas {
-        if !meas_mask.test(m as u32) {
-            continue;
+        let mut base_meas = 0i32;
+        let mut nc = 0u32;
+        let mut cells_ptr = ptr::null();
+
+        sift_f2b_hook_patch_counted_info(p, s.cast(), g, &mut base_meas, &mut nc, &mut cells_ptr);
+        if nc == 0 {
+            return;
         }
-        let mut att = 0i16;
-        let mut meas_ptr = ptr::null_mut();
-        let mut null_ptr = ptr::null_mut();
-        // SAFETY: reads delta attnum and measure/null output buffers.
-        unsafe {
+        let cells = slice::from_raw_parts(cells_ptr, nc as usize);
+        for m in 0..base_meas {
+            if !meas_mask.test(m as u32) {
+                continue;
+            }
+            let mut att = 0i16;
+            let mut meas_ptr = ptr::null_mut();
+            let mut null_ptr = ptr::null_mut();
+
             sift_f2b_hook_patch_counted_meas_ptrs(
                 p.cast(),
                 r.cast(),
@@ -271,38 +262,35 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
                 &mut meas_ptr,
                 &mut null_ptr,
             );
-        }
-        if meas_ptr.is_null() {
-            continue;
-        }
-        let mut i = 0u32;
-        for c in cells {
-            if c.attnum != att {
+
+            if meas_ptr.is_null() {
                 continue;
             }
-            if !at.is_null() {
-                while i < n {
-                    // SAFETY: `i < n`.
-                    if unsafe { *at.add(i as usize) } < c.row {
-                        i += 1;
-                    } else {
-                        break;
-                    }
-                }
-            } else {
-                i = u32::from(c.row);
-            }
-            if i >= n {
-                continue;
-            }
-            if !at.is_null() {
-                // SAFETY: `i < n`.
-                if unsafe { *at.add(i as usize) } != c.row {
+            let mut i = 0u32;
+            for c in cells {
+                if c.attnum != att {
                     continue;
                 }
-            }
-            // SAFETY: `i < n` within measure buffers.
-            unsafe {
+                if !at.is_null() {
+                    while i < n {
+                        if *at.add(i as usize) < c.row {
+                            i += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                } else {
+                    i = u32::from(c.row);
+                }
+                if i >= n {
+                    continue;
+                }
+                if !at.is_null() {
+                    if *at.add(i as usize) != c.row {
+                        continue;
+                    }
+                }
+
                 *null_ptr.add(i as usize) = u8::from((c.flags & SIFT_CDCOL_IS_NULL) != 0);
                 *meas_ptr.add(i as usize) = c.val;
             }

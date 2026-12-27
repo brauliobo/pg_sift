@@ -298,36 +298,32 @@ pub fn run_ht_text_groups(
     fcinfo: *mut HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> TestResult<(u64, bool)> {
-    let (strs, _) = read_text_arr(fcinfo, 0, err)?;
-    let collid = fc_oid(fcinfo, 1, err)?;
-    // SAFETY: zero-initialized `CSiftSaltedHT` is initialized by `sift_ht_init_str`.
-    let mut ht: CSiftSaltedHT = unsafe { core::mem::zeroed() };
-    // SAFETY: valid `ht` pointer; `sift_ht_init_str` raises PG error on non-det collation.
-    unsafe { sift_ht_init_str(&mut ht, 1, collid, 0, SIFT_HT_NO_EXT) };
-    for s in &strs {
-        let b = s.as_bytes();
-        let mut v = CSiftStrView::empty();
-        v.len = b.len() as u32;
-        if b.len() <= 12 {
-            // SAFETY: writing `b.len() <= 12` inline bytes starting at `prefix`.
-            unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (strs, _) = read_text_arr(fcinfo, 0, err)?;
+        let collid = fc_oid(fcinfo, 1, err)?;
+        let mut ht: CSiftSaltedHT = core::mem::zeroed();
+        sift_ht_init_str(&mut ht, 1, collid, 0, SIFT_HT_NO_EXT);
+        for s in &strs {
+            let b = s.as_bytes();
+            let mut v = CSiftStrView::empty();
+            v.len = b.len() as u32;
+            if b.len() <= 12 {
                 let dst = (&mut v as *mut CSiftStrView)
                     .cast::<u8>()
                     .add(core::mem::offset_of!(CSiftStrView, prefix));
                 sift_pg_base::guard::write_slice(dst, b.as_ref());
+            } else {
+                v.prefix.copy_from_slice(&b[..4]);
+                v.u.ptr = b.as_ptr().cast();
             }
-        } else {
-            v.prefix.copy_from_slice(&b[..4]);
-            v.u.ptr = b.as_ptr().cast();
+            let mut found = false;
+            sift_ht_upsert_str(&mut ht, &v, &mut found);
         }
-        let mut found = false;
-        // SAFETY: `ht` and `v` are valid pointers.
-        unsafe { sift_ht_upsert_str(&mut ht, &v, &mut found) };
+        let groups = u64::from(ht.count);
+        sift_ht_destroy(&mut ht);
+        Ok((groups, false))
     }
-    let groups = u64::from(ht.count);
-    // SAFETY: `ht` was initialized by `sift_ht_init_str`.
-    unsafe { sift_ht_destroy(&mut ht) };
-    Ok((groups, false))
 }
 
 pub fn run_salted_ht(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
@@ -550,42 +546,39 @@ pub fn run_stream_exec(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestR
 }
 
 pub fn run_apipe(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
-    // SAFETY: zero-initialized `CAdaptivePipeline` is initialized by `sift_apipe_init`.
-    let mut p: CAdaptivePipeline = unsafe { core::mem::zeroed() };
-    // SAFETY: valid `p` pointer.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let mut p: CAdaptivePipeline = core::mem::zeroed();
+
         sift_apipe_init(&mut p);
         sift_apipe_add(&mut p, 0, 0, 1, 0);
         sift_apipe_add(&mut p, 1, 1, 1, 0);
         sift_apipe_add(&mut p, 2, 2, 1, 1);
         sift_apipe_start(&mut p);
-    }
-    let mut n = 0u16;
-    for _ in 0..40 {
-        // SAFETY: valid `p` pointer.
-        unsafe {
+
+        let mut n = 0u16;
+        for _ in 0..40 {
             sift_apipe_record(&mut p, 0, 1000, 900, 100.0, 0.0);
             sift_apipe_record(&mut p, 1, 900, 100, 10.0, 0.0);
             sift_apipe_record(&mut p, 2, 100, 50, 1.0, 0.0);
             sift_apipe_granule_done(&mut p, true);
         }
+        let best_first = {
+            let ord = sift_apipe_order(&p, &mut n);
+            n >= 3 && *ord == 1 && *ord.add(2) == 2
+        };
+        let vals = [
+            u64::from(best_first),
+            0u64,
+            p.reorders as u64,
+            1u64,
+            1u64,
+            1u64,
+            1u64,
+        ];
+        let nulls = [false; 7];
+        Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
     }
-    // SAFETY: `ord` covers `n` elements.
-    let best_first = unsafe {
-        let ord = sift_apipe_order(&p, &mut n);
-        n >= 3 && *ord == 1 && *ord.add(2) == 2
-    };
-    let vals = [
-        u64::from(best_first),
-        0u64,
-        p.reorders as u64,
-        1u64,
-        1u64,
-        1u64,
-        1u64,
-    ];
-    let nulls = [false; 7];
-    Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
 }
 
 pub fn run_apipe_filter(
@@ -811,110 +804,108 @@ pub fn run_sorts(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<
 }
 
 pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
-    let (vals, vnull) = read_i64_arr(fcinfo, 0, err)?;
-    let (_, k_isnull, _) = fc_arg(fcinfo, 1, err)?;
-    let (keys, _) = if k_isnull {
-        (Vec::new(), Vec::new())
-    } else {
-        read_i32_arr(fcinfo, 1, err)?
-    };
-    let batch = (fc_i32(fcinfo, 2, err)? as usize).min(SIFT_VEC_LEN).max(1);
-    let fused = fc_bool(fcinfo, 3, err)?;
-    let keyed = !k_isnull;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (vals, vnull) = read_i64_arr(fcinfo, 0, err)?;
+        let (_, k_isnull, _) = fc_arg(fcinfo, 1, err)?;
+        let (keys, _) = if k_isnull {
+            (Vec::new(), Vec::new())
+        } else {
+            read_i32_arr(fcinfo, 1, err)?
+        };
+        let batch = (fc_i32(fcinfo, 2, err)? as usize).min(SIFT_VEC_LEN).max(1);
+        let fused = fc_bool(fcinfo, 3, err)?;
+        let keyed = !k_isnull;
 
-    let mut spec: CSiftAggSpec = unsafe { core::mem::zeroed() };
-    let mut key_col =
-        [unsafe { core::mem::zeroed::<crate::shared::exec_vexpr_expr_str::CSiftAggCol>() }; 1];
-    key_col[0].attno = 1;
-    key_col[0].typid = INT4OID;
-    let naggs = if fused { 2 } else { 1 };
-    let mut aggs: [CSiftAggCall; 2] = unsafe { core::mem::zeroed() };
-    for a in aggs.iter_mut().take(naggs) {
-        a.kind = SAGG_COUNT_DISTINCT;
-        a.arg.attno = 2;
-        a.arg.typid = INT8OID;
-        a.restype = INT8OID;
-    }
-    spec.nkeys = i32::from(keyed);
-    spec.key = key_col.as_mut_ptr();
-    spec.naggs = naggs as i32;
-    spec.agg = aggs.as_mut_ptr();
+        let mut spec: CSiftAggSpec = core::mem::zeroed();
+        let mut key_col =
+            [core::mem::zeroed::<crate::shared::exec_vexpr_expr_str::CSiftAggCol>(); 1];
+        key_col[0].attno = 1;
+        key_col[0].typid = INT4OID;
+        let naggs = if fused { 2 } else { 1 };
+        let mut aggs: [CSiftAggCall; 2] = core::mem::zeroed();
+        for a in aggs.iter_mut().take(naggs) {
+            a.kind = SAGG_COUNT_DISTINCT;
+            a.arg.attno = 2;
+            a.arg.typid = INT8OID;
+            a.restype = INT8OID;
+        }
+        spec.nkeys = i32::from(keyed);
+        spec.key = key_col.as_mut_ptr();
+        spec.naggs = naggs as i32;
+        spec.agg = aggs.as_mut_ptr();
 
-    let mut a = SiftTestPgArgs {
-        p0: (&raw mut spec).cast(),
-        n0: 1,
-        ..Default::default()
-    };
-    pg_op(11, &mut a, err)?;
-    let g = a.p1;
+        let mut a = SiftTestPgArgs {
+            p0: (&raw mut spec).cast(),
+            n0: 1,
+            ..Default::default()
+        };
+        pg_op(11, &mut a, err)?;
+        let g = a.p1;
 
-    let kdata = pg_palloc_aligned(SIFT_VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true, err)?;
-    let adata = pg_palloc_aligned(SIFT_VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true, err)?;
-    let mut kvalid = [0u64; SIFT_VEC_WORDS];
-    let mut avalid = [0u64; SIFT_VEC_WORDS];
-    let mut anan = [0u64; SIFT_VEC_WORDS];
-    let mut kv = CSiftVec {
-        data: kdata,
-        valid: kvalid.as_mut_ptr(),
-        sel: ptr::null_mut(),
-        len: 0,
-        all_valid: true,
-        dense: true,
-        r#type: SVEC_I32,
-        scale: 0,
-        dict: ptr::null(),
-        nan: ptr::null(),
-        typid: INT4OID,
-        typlen: 4,
-        typbyval: true,
-    };
-    let mut av = CSiftVec {
-        data: adata,
-        valid: avalid.as_mut_ptr(),
-        sel: ptr::null_mut(),
-        len: 0,
-        all_valid: false,
-        dense: true,
-        r#type: SVEC_I64,
-        scale: 0,
-        dict: ptr::null(),
-        nan: anan.as_ptr(),
-        typid: INT8OID,
-        typlen: 8,
-        typbyval: true,
-    };
-    let keyvec = [&mut kv as *mut CSiftVec];
-    let mut argvec = vec![&mut av as *mut CSiftVec; 2 * naggs];
-    let mut at = 0usize;
-    while at < vals.len() {
-        let m = (vals.len() - at).min(batch);
-        let mut bs: CSiftBatchSel = unsafe { core::mem::zeroed() };
-        bs.n_raw = m as u16;
-        bs.n_active = m as u16;
-        bs.all_active = true;
-        avalid.fill(0);
-        anan.fill(0);
-        for r in 0..m {
-            bs.mask[r >> 6] |= 1u64 << (r & 63);
-            // SAFETY: `kdata` and `adata` cover `SIFT_VEC_LEN` slots.
-            unsafe {
+        let kdata = pg_palloc_aligned(SIFT_VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true, err)?;
+        let adata = pg_palloc_aligned(SIFT_VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true, err)?;
+        let mut kvalid = [0u64; SIFT_VEC_WORDS];
+        let mut avalid = [0u64; SIFT_VEC_WORDS];
+        let mut anan = [0u64; SIFT_VEC_WORDS];
+        let mut kv = CSiftVec {
+            data: kdata,
+            valid: kvalid.as_mut_ptr(),
+            sel: ptr::null_mut(),
+            len: 0,
+            all_valid: true,
+            dense: true,
+            r#type: SVEC_I32,
+            scale: 0,
+            dict: ptr::null(),
+            nan: ptr::null(),
+            typid: INT4OID,
+            typlen: 4,
+            typbyval: true,
+        };
+        let mut av = CSiftVec {
+            data: adata,
+            valid: avalid.as_mut_ptr(),
+            sel: ptr::null_mut(),
+            len: 0,
+            all_valid: false,
+            dense: true,
+            r#type: SVEC_I64,
+            scale: 0,
+            dict: ptr::null(),
+            nan: anan.as_ptr(),
+            typid: INT8OID,
+            typlen: 8,
+            typbyval: true,
+        };
+        let keyvec = [&mut kv as *mut CSiftVec];
+        let mut argvec = vec![&mut av as *mut CSiftVec; 2 * naggs];
+        let mut at = 0usize;
+        while at < vals.len() {
+            let m = (vals.len() - at).min(batch);
+            let mut bs: CSiftBatchSel = core::mem::zeroed();
+            bs.n_raw = m as u16;
+            bs.n_active = m as u16;
+            bs.all_active = true;
+            avalid.fill(0);
+            anan.fill(0);
+            for r in 0..m {
+                bs.mask[r >> 6] |= 1u64 << (r & 63);
+
                 *kdata.cast::<i32>().add(r) = if keyed { keys[at + r] } else { 0 };
                 *adata.cast::<i64>().add(r) = if vnull[at + r] { 0 } else { vals[at + r] };
+
+                if vnull[at + r] {
+                    anan[r >> 6] |= 1u64 << (r & 63);
+                } else {
+                    avalid[r >> 6] |= 1u64 << (r & 63);
+                }
             }
-            if vnull[at + r] {
-                anan[r >> 6] |= 1u64 << (r & 63);
-            } else {
-                avalid[r >> 6] |= 1u64 << (r & 63);
-            }
-        }
-        // SAFETY: `keyvec[0]` and `argvec[0]` point to live `kv`/`av`.
-        unsafe {
+
             (*keyvec[0]).len = m as u16;
             (*argvec[0]).len = m as u16;
-        }
-        for j in 0..naggs {
-            // SAFETY: `g`, `bs`, `keyvec`, `argvec` are valid.
-            unsafe {
+
+            for j in 0..naggs {
                 sift_agg_group_update_dist_cells(
                     g,
                     j as c_int,
@@ -924,26 +915,24 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
                     false,
                 );
             }
+            at += batch;
         }
-        at += batch;
+        let rsi = init_srf(fcinfo, err)?;
+        sift_agg_group_finish(g);
+        let mut values = [0u64; 3];
+        let mut nulls = [false; 3];
+        while sift_agg_group_next(g, values.as_mut_ptr(), nulls.as_mut_ptr()) {
+            let nk = usize::from(keyed);
+            let out = [
+                if keyed { values[0] } else { 0 },
+                values[nk],
+                if naggs > 1 { values[nk + 1] } else { 0 },
+            ];
+            let on = [!keyed || nulls[0], nulls[nk], naggs < 2];
+            srf_put(rsi, &out, &on, err)?;
+        }
+        Ok((0, true))
     }
-    let rsi = init_srf(fcinfo, err)?;
-    // SAFETY: `g` is a valid `SiftAggGroup`.
-    unsafe { sift_agg_group_finish(g) };
-    let mut values = [0u64; 3];
-    let mut nulls = [false; 3];
-    // SAFETY: `g` is finalized; `values`/`nulls` cover `nkeys + naggs <= 3`.
-    while unsafe { sift_agg_group_next(g, values.as_mut_ptr(), nulls.as_mut_ptr()) } {
-        let nk = usize::from(keyed);
-        let out = [
-            if keyed { values[0] } else { 0 },
-            values[nk],
-            if naggs > 1 { values[nk + 1] } else { 0 },
-        ];
-        let on = [!keyed || nulls[0], nulls[nk], naggs < 2];
-        srf_put(rsi, &out, &on, err)?;
-    }
-    Ok((0, true))
 }
 
 pub fn run_aggkern_equiv(

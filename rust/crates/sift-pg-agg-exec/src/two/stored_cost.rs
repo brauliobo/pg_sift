@@ -44,7 +44,7 @@ fn star_keeps_fact(mode: u32) -> bool {
     matches!(mode, 2 | 7 | 12)
 }
 
-unsafe fn two_gen_can_spill(spec: &CSiftAggSpec) -> Result<bool, SiftError> {
+fn two_gen_can_spill(spec: &CSiftAggSpec) -> Result<bool, SiftError> {
     // SAFETY: checks whether all generic Aggrefs in `spec->genref` have combine + serial/deserial fns.
     unsafe {
         if spec.nkeys == 0 {

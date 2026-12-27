@@ -135,16 +135,15 @@ impl RunHost for CompactionHost<'_> {
         self.bs.park_inv()?;
         self.budget = self.bs.budget.min(build_scan_left(self.bs));
         let (mut _df, mut _bl, mut _di, mut fanin) = (0u64, 0u64, 0u64, 0);
-        unsafe {
-            bm25a_build_merge_limits(
-                self.budget,
-                self.bs.f21,
-                &mut _df,
-                &mut _bl,
-                &mut _di,
-                &mut fanin,
-            )
-        };
+
+        bm25a_build_merge_limits(
+            self.budget,
+            self.bs.f21,
+            &mut _df,
+            &mut _bl,
+            &mut _di,
+            &mut fanin,
+        );
         Ok(fanin.max(1) as usize)
     }
 
@@ -190,9 +189,8 @@ pub(crate) fn build_add_run(bs: &mut BuildCtx, run: *mut c_void) -> Result<(), S
     bm25a_build_progress_mem(bs.scan_bytes, bs.budget, bs.spills);
     bs.runs.push(run);
     let (mut df, mut blob, mut dict, mut fanin) = (0u64, 0u64, 0u64, 0);
-    unsafe {
-        bm25a_build_merge_limits(bs.budget, bs.f21, &mut df, &mut blob, &mut dict, &mut fanin)
-    };
+
+    bm25a_build_merge_limits(bs.budget, bs.f21, &mut df, &mut blob, &mut dict, &mut fanin);
     let lim = RunLimits {
         docs: build_group_docs(bs),
         df,
@@ -208,7 +206,7 @@ pub(crate) fn build_add_run(bs: &mut BuildCtx, run: *mut c_void) -> Result<(), S
 
 pub(crate) fn spill(bs: &mut BuildCtx) -> Result<(), SiftError> {
     let phase = bs.phase;
-    unsafe { bm25a_mem_sample() };
+    bm25a_mem_sample();
     progress_phase(bs, PHASE_SPILL)?;
     let run = unsafe { bm25a_build_inv_spill_try(bs.inv, bs.home) }?;
     build_add_run(bs, run)?;
@@ -253,7 +251,7 @@ fn spool_ranges(bs: &BuildCtx, runs: &[*mut c_void]) -> bool {
     if bs.shared.is_null() {
         return false;
     }
-    if unsafe { bm25a_testing_knob(KNOB_RANGE_BYTES) } > 0 {
+    if bm25a_testing_knob(KNOB_RANGE_BYTES) > 0 {
         return true;
     }
     for &r in runs {
@@ -269,7 +267,7 @@ fn spool_ranges(bs: &BuildCtx, runs: &[*mut c_void]) -> bool {
 fn group_fanin(bs: &BuildCtx, spool: bool) -> c_int {
     let b = if spool { bs.shared_budget } else { bs.budget };
     let (mut _d, mut _b, mut _di, mut fanin) = (0u64, 0u64, 0u64, 0);
-    unsafe { bm25a_build_merge_limits(b, bs.f21, &mut _d, &mut _b, &mut _di, &mut fanin) };
+    bm25a_build_merge_limits(b, bs.f21, &mut _d, &mut _b, &mut _di, &mut fanin);
     fanin.max(1)
 }
 
@@ -309,36 +307,38 @@ fn progress_written(bs: &mut BuildCtx, entry: &SiftSegEntry) -> Result<(), SiftE
 }
 
 pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
-    let (mut df, mut blob, mut dict, mut _f) = (0u64, 0u64, 0u64, 0);
-    unsafe { bm25a_build_merge_limits(bs.budget, bs.f21, &mut df, &mut blob, &mut dict, &mut _f) };
-    let mut lim = RunLimits {
-        docs: build_group_docs(bs),
-        df,
-        blob,
-        dict,
-    };
-    let small = build_scan_total(bs) <= BUILD_SMALL_SCAN;
-    let write_budget = if small { bs.budget / 2 } else { bs.budget };
-    let policy_max =
-        (unsafe { bm25a_limit(LIMIT_MAX_SEGMENTS, SIFT_DIR_POLICY_MAX as u64) } as i32).max(1);
-    let remaining_bounds = (bs.bounds.len().saturating_sub(bs.nextbound)) as i32;
-    let room = policy_max - (bs.segs.len() as i32) - remaining_bounds;
-    let wide_room = (SIFT_DIR_WIDE_MAX as i32) - (bs.segs.len() as i32) - remaining_bounds;
-    let phase = bs.phase;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (mut df, mut blob, mut dict, mut _f) = (0u64, 0u64, 0u64, 0);
+        bm25a_build_merge_limits(bs.budget, bs.f21, &mut df, &mut blob, &mut dict, &mut _f);
+        let mut lim = RunLimits {
+            docs: build_group_docs(bs),
+            df,
+            blob,
+            dict,
+        };
+        let small = build_scan_total(bs) <= BUILD_SMALL_SCAN;
+        let write_budget = if small { bs.budget / 2 } else { bs.budget };
+        let policy_max =
+            (bm25a_limit(LIMIT_MAX_SEGMENTS, SIFT_DIR_POLICY_MAX as u64) as i32).max(1);
+        let remaining_bounds = (bs.bounds.len().saturating_sub(bs.nextbound)) as i32;
+        let room = policy_max - (bs.segs.len() as i32) - remaining_bounds;
+        let wide_room = (SIFT_DIR_WIDE_MAX as i32) - (bs.segs.len() as i32) - remaining_bounds;
+        let phase = bs.phase;
 
-    let inv_empty = bs.inv_empty();
-    if bs.runs.is_empty()
-        && !inv_empty
-        && !unsafe { crate::inv_api::sift_inv_write_fits(bs.inv, build_scan_left(bs)) }
-    {
-        spill(bs)?;
-    }
-    if bs.runs.is_empty() {
-        let inv_empty2 = bs.inv_empty();
-        if !inv_empty2 {
-            let seg_gen = next_seg_gen(bs)?;
-            let mut entry = SiftSegEntry::default();
-            unsafe {
+        let inv_empty = bs.inv_empty();
+        if bs.runs.is_empty()
+            && !inv_empty
+            && !crate::inv_api::sift_inv_write_fits(bs.inv, build_scan_left(bs))
+        {
+            spill(bs)?;
+        }
+        if bs.runs.is_empty() {
+            let inv_empty2 = bs.inv_empty();
+            if !inv_empty2 {
+                let seg_gen = next_seg_gen(bs)?;
+                let mut entry = SiftSegEntry::default();
+
                 bm25a_build_inv_write_tracked_try(
                     bs.inv,
                     bs.wt,
@@ -347,64 +347,61 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
                     &mut entry,
                     progress_segment_cb,
                     core::ptr::from_mut(bs).cast::<c_void>(),
-                )
-            }?;
-            bs.segs.push(entry);
-            progress_written(bs, &entry)?;
+                )?;
+                bs.segs.push(entry);
+                progress_written(bs, &entry)?;
+            }
+            progress_phase(bs, if bs.scanned { PHASE_WRITE } else { phase })?;
+            return Ok(());
         }
-        progress_phase(bs, if bs.scanned { PHASE_WRITE } else { phase })?;
-        return Ok(());
-    }
 
-    if !bs.inv.is_null() {
-        let ie = bs.inv_empty();
-        if !ie {
-            spill(bs)?;
+        if !bs.inv.is_null() {
+            let ie = bs.inv_empty();
+            if !ie {
+                spill(bs)?;
+            }
+            if bs.scanned {
+                bs.free_inv()?;
+            }
         }
+
+        let metrics: Vec<RunMetric> = bs.runs.iter().map(|&r| run_metric_of(r)).collect();
+        let relaxed = build_relax_df_limit(
+            &metrics,
+            lim,
+            room.max(0) as usize,
+            wide_room.max(0) as usize,
+        );
+        let Some(new_lim) = relaxed else {
+            let rname = CStr::from_ptr(bm25a_rel_name(bs.index))
+                .to_str()
+                .unwrap_or("");
+            return Err(pg_ereport(
+                ERR_PROGRAM_LIMIT,
+                &format!("index \"{rname}\" would need more than {SIFT_DIR_WIDE_MAX} segments"),
+                None,
+                Some("Index the table in parts, such as its partitions."),
+            ));
+        };
+        lim = new_lim;
+        let ends = compute_group_ends(&metrics, lim);
+
         if bs.scanned {
-            bs.free_inv()?;
-        }
-    }
-
-    let metrics: Vec<RunMetric> = bs.runs.iter().map(|&r| run_metric_of(r)).collect();
-    let relaxed = build_relax_df_limit(
-        &metrics,
-        lim,
-        room.max(0) as usize,
-        wide_room.max(0) as usize,
-    );
-    let Some(new_lim) = relaxed else {
-        let rname = unsafe { CStr::from_ptr(bm25a_rel_name(bs.index)) }
-            .to_str()
-            .unwrap_or("");
-        return Err(pg_ereport(
-            ERR_PROGRAM_LIMIT,
-            &format!("index \"{rname}\" would need more than {SIFT_DIR_WIDE_MAX} segments"),
-            None,
-            Some("Index the table in parts, such as its partitions."),
-        ));
-    };
-    lim = new_lim;
-    let ends = compute_group_ends(&metrics, lim);
-
-    if bs.scanned {
-        let mut total_work = 0u64;
-        let mut i = 0usize;
-        for &end in &ends {
-            let n = end - i;
-            let sp = spool_ranges(bs, &bs.runs[i..end]);
-            total_work += unsafe {
-                bm25a_build_shrink_work(
+            let mut total_work = 0u64;
+            let mut i = 0usize;
+            for &end in &ends {
+                let n = end - i;
+                let sp = spool_ranges(bs, &bs.runs[i..end]);
+                total_work += bm25a_build_shrink_work(
                     bs.runs[i..].as_mut_ptr(),
                     n as c_int,
                     group_fanin(bs, sp),
                     bs.budget,
-                )
-            };
-            i = end;
-        }
-        let (mut _d, mut _t) = (0u64, 0u64);
-        unsafe {
+                );
+                i = end;
+            }
+            let (mut _d, mut _t) = (0u64, 0u64);
+
             build_home_merge_progress_rs(
                 bs.home,
                 true,
@@ -417,9 +414,8 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
                 &mut _t,
                 total_work,
             );
-        }
-        if !bs.is_worker {
-            unsafe {
+
+            if !bs.is_worker {
                 super::build_progress::begin_merge(
                     bs.runs.len() as u64,
                     total_work,
@@ -427,46 +423,41 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
                 )?;
             }
         }
-    }
-    progress_phase(bs, PHASE_MERGE)?;
+        progress_phase(bs, PHASE_MERGE)?;
 
-    let mut first = 0usize;
-    for &end in &ends {
-        let mut n = end - first;
-        let sp = spool_ranges(bs, &bs.runs[first..end]);
-        let fanin = group_fanin(bs, sp) as usize;
-        if n > fanin {
-            if bs.scanned && !bs.is_worker {
-                let (mut done, mut total) = (0u64, 0u64);
-                unsafe {
-                    build_home_merge_progress_rs(bs.home, false, None, &mut done, &mut total, 0)
-                };
-                if total > 0 {
-                    unsafe { host_result!(build_progress_merge_rs(done, total, false)) }?;
+        let mut first = 0usize;
+        for &end in &ends {
+            let mut n = end - first;
+            let sp = spool_ranges(bs, &bs.runs[first..end]);
+            let fanin = group_fanin(bs, sp) as usize;
+            if n > fanin {
+                if bs.scanned && !bs.is_worker {
+                    let (mut done, mut total) = (0u64, 0u64);
+
+                    build_home_merge_progress_rs(bs.home, false, None, &mut done, &mut total, 0);
+                    if total > 0 {
+                        host_result!(build_progress_merge_rs(done, total, false))?;
+                    }
                 }
-            }
-            progress_phase(bs, PHASE_MERGE)?;
-            let kept = unsafe {
-                bm25a_build_shrink_runs_try(
+                progress_phase(bs, PHASE_MERGE)?;
+                let kept = bm25a_build_shrink_runs_try(
                     bs.runs[first..].as_mut_ptr(),
                     n as c_int,
                     fanin as c_int,
                     bs.budget,
                     bs.home,
-                )
-            }?;
-            n = kept.max(0) as usize;
-        }
-        let seg_gen = next_seg_gen(bs)?;
-        let mut entry = SiftSegEntry::default();
-        let sp_now = spool_ranges(bs, &bs.runs[first..first + n]);
-        let wrote_parallel = if !bs.shared.is_null() {
-            ranges_write(bs, first, n, sp_now, seg_gen, &mut entry)?
-        } else {
-            false
-        };
-        if !wrote_parallel {
-            unsafe {
+                )?;
+                n = kept.max(0) as usize;
+            }
+            let seg_gen = next_seg_gen(bs)?;
+            let mut entry = SiftSegEntry::default();
+            let sp_now = spool_ranges(bs, &bs.runs[first..first + n]);
+            let wrote_parallel = if !bs.shared.is_null() {
+                ranges_write(bs, first, n, sp_now, seg_gen, &mut entry)?
+            } else {
+                false
+            };
+            if !wrote_parallel {
                 bm25a_build_runs_write_tracked_try(
                     bs.runs[first..].as_mut_ptr(),
                     n as c_int,
@@ -477,27 +468,27 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
                     &mut entry,
                     progress_segment_cb,
                     core::ptr::from_mut(bs).cast::<c_void>(),
-                )
-            }?;
+                )?;
+            }
+            for i in 0..n {
+                bm25a_pfree(bs.runs[first + i]);
+            }
+            bs.segs.push(entry);
+            progress_written(bs, &entry)?;
+            first = end;
         }
-        for i in 0..n {
-            unsafe { bm25a_pfree(bs.runs[first + i]) };
+        if bs.scanned {
+            let (mut done, mut total) = (0u64, 0u64);
+            build_home_merge_progress_rs(bs.home, false, None, &mut done, &mut total, 0);
+            if done != total {
+                return Err(SiftError::Invariant {
+                    msg: "sift: build run merge work did not match its plan".to_owned(),
+                });
+            }
         }
-        bs.segs.push(entry);
-        progress_written(bs, &entry)?;
-        first = end;
+        bs.runs.clear();
+        progress_phase(bs, if bs.scanned { PHASE_WRITE } else { phase })
     }
-    if bs.scanned {
-        let (mut done, mut total) = (0u64, 0u64);
-        unsafe { build_home_merge_progress_rs(bs.home, false, None, &mut done, &mut total, 0) };
-        if done != total {
-            return Err(SiftError::Invariant {
-                msg: "sift: build run merge work did not match its plan".to_owned(),
-            });
-        }
-    }
-    bs.runs.clear();
-    progress_phase(bs, if bs.scanned { PHASE_WRITE } else { phase })
 }
 
 pub(crate) fn build_key_room(bs: &mut BuildCtx, needed: usize) -> Result<bool, SiftError> {

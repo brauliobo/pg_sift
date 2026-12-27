@@ -96,14 +96,12 @@ pub unsafe fn runs_run_note_term(run: *mut CSiftRun, len: c_int, df: u64, posbyt
 }
 
 pub fn sift_seg_postings(budget: usize) -> u64 {
-    // SAFETY: reads test knob.
-    let knob = unsafe { pg_seg_postings_knob() };
+    let knob = pg_seg_postings_knob();
     sift_rs_seg_postings(budget, knob)
 }
 
 pub fn sift_merge_term_bytes(budget: usize) -> usize {
-    // SAFETY: reads test knob.
-    let knob = unsafe { pg_seg_postings_knob() };
+    let knob = pg_seg_postings_knob();
     sift_rs_merge_term_bytes(budget, knob)
 }
 
@@ -137,24 +135,24 @@ pub unsafe fn run_new(
     id: c_int,
     nfields: c_int,
 ) -> *mut CSiftRun {
-    let mut raw = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    let total = size_of::<CSiftRun>() + (nfields.max(0) as usize) * size_of::<u64>();
-    // SAFETY: allocates zeroed `CSiftRun` with flexible `sum_fdl` array in `mcxt`.
-    let st = unsafe { pg_alloc(mcxt, total, true, false, &mut raw, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    let run = raw.cast::<CSiftRun>();
-    // SAFETY: `run` is freshly allocated.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut raw = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let total = size_of::<CSiftRun>() + (nfields.max(0) as usize) * size_of::<u64>();
+        let st = pg_alloc(mcxt, total, true, false, &mut raw, &mut eb);
+        check_r3(st, &eb);
+        let run = raw.cast::<CSiftRun>();
+
         (*run).nfields = nfields;
         (*run).resident_limit = usize::MAX;
         (*run).fileset = fileset;
         (*run).arena = arena;
         (*run).worker = worker;
         (*run).id = id;
+
+        run
     }
-    run
 }
 
 /// # Safety
@@ -210,9 +208,7 @@ pub(crate) unsafe fn run_open_write_status(
             let old = pg_mcxt_switch(pg_chunk_mcxt(run.cast()));
             let st = pg_spool_budget(0, &mut sp, eb);
             pg_mcxt_switch(old);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
         }
         (*run).spool = sp;
         *out = sp;
@@ -252,7 +248,7 @@ pub(crate) unsafe fn run_open_read_status(
     }
 }
 
-unsafe fn run_close_local(run: &mut CSiftRun) {
+fn run_close_local(run: &mut CSiftRun) {
     // SAFETY: closes spool and deletes shared fileset entry if any.
     unsafe {
         if !run.spool.is_null() {
@@ -566,10 +562,10 @@ pub unsafe fn sift_runs_write_tracked(
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: merges runs directly into a new segment inside a temporary context.
-    let st = unsafe {
-        host_in_temp_mcxt(c"sift run merge", true, |cxt, _e| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let st = host_in_temp_mcxt(c"sift run merge", true, |cxt, _e| {
             let (st1, rd, positions, mut mo) = runs_open_and_begin(
                 runs,
                 nruns,
@@ -594,10 +590,9 @@ pub unsafe fn sift_runs_write_tracked(
                 run_close_local(&mut *(*runs.add(i)));
             }
             SiftStatus::Ok
-        })
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+        });
+        check_r3(st, &eb);
+    }
 }
 
 /// # Safety

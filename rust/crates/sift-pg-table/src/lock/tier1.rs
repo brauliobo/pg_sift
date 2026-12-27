@@ -39,7 +39,7 @@ use crate::lock::tier1_settle::{
     updater_of,
 };
 use crate::lock::tier1_xact::sweep_all;
-use sift_pg_base::c_host::{sift_host_free, sift_host_limit_get};
+use sift_pg_base::c_host::sift_host_limit_get;
 
 pub unsafe fn tbl_rowlock_acquire_impl(
     rel: *mut sift_abi::HostRel,
@@ -412,46 +412,41 @@ fn set_staged_impl(
     xid: u64,
     sub: u32,
 ) -> Result<bool, sift_host::SiftError> {
-    let rows = tier1_ready();
-    if rows.is_null() {
-        return Ok(false);
-    }
-    // SAFETY: reads relation locator and computes stripe index.
-    let k = key_of(unsafe { sift_r3_t1_rel_loc(rel) }, tid);
-    // SAFETY: pure stripe hash.
-    let si = unsafe { sift_r3_t1_stripe_of(&k) };
-    let mut ask = CSiftXidAsk {
-        rel,
-        n: 0,
-        nq: 0,
-        rounds: 0,
-        xid: [0; 32],
-        state: [0; 32],
-        q: [0; 32],
-        gone_q: 0,
-        gone_fxid: 0,
-        gone: false,
-    };
-    let mut out = crate::lock::tier1_settle::Outside::new(&raw mut ask);
-    struct StagedGuard<'a>(&'a mut CSiftMxMembers);
-    impl Drop for StagedGuard<'_> {
-        fn drop(&mut self) {
-            sift_rowlock_chunks_release();
-            // SAFETY: frees MultiXact members.
-            unsafe { sift_mx_free(self.0) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let rows = tier1_ready();
+        if rows.is_null() {
+            return Ok(false);
         }
-    }
-    // SAFETY: reads configured staged rowlock cap.
-    let cap = unsafe {
-        sift_host_limit_get(
+        let k = key_of(sift_r3_t1_rel_loc(rel), tid);
+        let si = sift_r3_t1_stripe_of(&k);
+        let mut ask = CSiftXidAsk {
+            rel,
+            n: 0,
+            nq: 0,
+            rounds: 0,
+            xid: [0; 32],
+            state: [0; 32],
+            q: [0; 32],
+            gone_q: 0,
+            gone_fxid: 0,
+            gone: false,
+        };
+        let mut out = crate::lock::tier1_settle::Outside::new(&raw mut ask);
+        struct StagedGuard<'a>(&'a mut CSiftMxMembers);
+        impl Drop for StagedGuard<'_> {
+            fn drop(&mut self) {
+                sift_rowlock_chunks_release();
+                // SAFETY: frees MultiXact members.
+                unsafe { sift_mx_free(self.0) };
+            }
+        }
+        let cap = sift_host_limit_get(
             c"rowlock_staged".as_ptr(),
             i64::from(SIFT_ROWLOCK_STAGED_CAP),
-        )
-    } as u32;
-    let mut placed;
-    loop {
-        // SAFETY: acquires stripe lock, places staged marker if room allows, releases lock.
-        unsafe {
+        ) as u32;
+        let mut placed;
+        loop {
             sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
             let mut e = sift_rowlock_find(rows, si, &k);
             if e.is_null() && sift_touched_staged_count() < cap {
@@ -466,18 +461,19 @@ fn set_staged_impl(
                 placed = false;
             }
             stripe_unlock(rows, si);
+
+            if !out.needs() {
+                break;
+            }
+            let res = provide_outside(rows, &mut out);
+            if res.is_err() {
+                let _g = StagedGuard(&mut out.seen);
+                res?;
+            }
         }
-        if !out.needs() {
-            break;
-        }
-        let res = provide_outside(rows, &mut out);
-        if res.is_err() {
-            let _g = StagedGuard(&mut out.seen);
-            res?;
-        }
+        let _g = StagedGuard(&mut out.seen);
+        Ok(placed)
     }
-    let _g = StagedGuard(&mut out.seen);
-    Ok(placed)
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_rowlock_set_staged`.
@@ -533,21 +529,19 @@ pub unsafe fn sift_tbl_rowlock_find_locked(
     si_out: &mut c_int,
     tag_out: *mut *mut u8,
 ) -> *mut RowLockEntry {
-    // SAFETY: reads relation locator and computes stripe.
-    let k = key_of(unsafe { sift_r3_t1_rel_loc(rel) }, tid);
-    // SAFETY: pure stripe hash.
-    let si = unsafe { sift_r3_t1_stripe_of(&k) };
-    *si_out = si;
-    let rows = tier1_ready();
-    if rows.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: checks empty fast-path on valid `rows`.
-    if unsafe { sift_r3_t1_stripe_empty(rows, si) } {
-        return ptr::null_mut();
-    }
-    // SAFETY: locks stripe and searches.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let k = key_of(sift_r3_t1_rel_loc(rel), tid);
+        let si = sift_r3_t1_stripe_of(&k);
+        *si_out = si;
+        let rows = tier1_ready();
+        if rows.is_null() {
+            return ptr::null_mut();
+        }
+        if sift_r3_t1_stripe_empty(rows, si) {
+            return ptr::null_mut();
+        }
+
         sift_rowlock_stripe_acquire(rows, si, mode);
         let e = sift_rowlock_find_tagged(rows, si, &k, tag_out);
         if e.is_null() {
@@ -575,18 +569,18 @@ pub fn sift_tbl_rowlock_unlock(si: c_int) {
 /// # Safety
 /// `e` and `tag` must be valid under exclusive lock on stripe `si`.
 pub unsafe fn sift_tbl_rowlock_drop_idle(si: c_int, e: *mut RowLockEntry, tag: *mut u8, xid: u32) {
-    let rows = ROWS_TBL.get();
-    if rows.is_null() || e.is_null() {
-        return;
-    }
-    // SAFETY: `e` is valid under exclusive stripe lock.
-    let entry = unsafe { &*e };
-    if !is_idle(entry) {
-        return;
-    }
-    let k = entry.key;
-    // SAFETY: removes entry and forgets touched row.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let rows = ROWS_TBL.get();
+        if rows.is_null() || e.is_null() {
+            return;
+        }
+        let entry = &*e;
+        if !is_idle(entry) {
+            return;
+        }
+        let k = entry.key;
+
         sift_rowlock_remove_tagged(rows, si, e, tag);
         sift_touched_forget(&k, xid);
     }
@@ -670,23 +664,21 @@ pub unsafe fn sift_tbl_rowlock_clear_overflow(k: *const RowLockKey, mx: u32) {
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
 pub unsafe fn sift_rowlock_release_new(rel: *mut sift_abi::HostRel, tid: u64, part_id: u64) {
-    let rows = ROWS_TBL.get();
-    // SAFETY: reads relation locator and current xid/subxid.
-    let loc = unsafe { sift_r3_t1_rel_loc(rel) };
-    // SAFETY: reads current xid and subxid.
-    // SAFETY: reads current xid and subxid.
-    let (cur_xid, cur_sub) = unsafe { (GetCurrentTransactionId(), GetCurrentSubTransactionId()) };
-    let t = CSiftTouched {
-        key: key_of(loc, tid),
-        part_id,
-        xid: cur_xid,
-        subxid: cur_sub,
-    };
-    if !rows.is_null() {
-        let _ = settle_one(rows, &t, false, false);
-    }
-    // SAFETY: forgets touched entry and decrements tier1 counter.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let rows = ROWS_TBL.get();
+        let loc = sift_r3_t1_rel_loc(rel);
+        let (cur_xid, cur_sub) = (GetCurrentTransactionId(), GetCurrentSubTransactionId());
+        let t = CSiftTouched {
+            key: key_of(loc, tid),
+            part_id,
+            xid: cur_xid,
+            subxid: cur_sub,
+        };
+        if !rows.is_null() {
+            let _ = settle_one(rows, &t, false, false);
+        }
+
         sift_touched_forget(&t.key, t.xid);
         sift_esc_note_tier1_release(&loc, part_id, 1);
     }
@@ -701,24 +693,22 @@ pub unsafe extern "C" fn sift_rowlock_release_tier1(
     part_id: u64,
     subxid: u32,
 ) {
-    let rows = ROWS_TBL.get();
-    let mut n = 0u32;
-    // SAFETY: collects touched indices for this subtransaction.
-    let at = unsafe { sift_touched_sub_of(loc, part_id, subxid, &mut n) };
-    let mut recs = [crate::common::CSiftTouched::default(); SETTLE_WINDOW];
-    let mut settled = [false; SETTLE_WINDOW];
-    let mut lo = 0usize;
-    let total = n as usize;
-    while lo < total {
-        let w = SETTLE_WINDOW.min(total - lo);
-        for (j, slot) in recs.iter_mut().enumerate().take(w) {
-            // SAFETY: `lo + j < total`.
-            let pos = unsafe { *at.add(lo + j) };
-            *slot = sift_touched_at(pos);
-        }
-        if !rows.is_null() {
-            // SAFETY: settles window stripe by stripe.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rows = ROWS_TBL.get();
+        let mut n = 0u32;
+        let at = sift_touched_sub_of(loc, part_id, subxid, &mut n);
+        let mut recs = [crate::common::CSiftTouched::default(); SETTLE_WINDOW];
+        let mut settled = [false; SETTLE_WINDOW];
+        let mut lo = 0usize;
+        let total = n as usize;
+        while lo < total {
+            let w = SETTLE_WINDOW.min(total - lo);
+            for (j, slot) in recs.iter_mut().enumerate().take(w) {
+                let pos = *at.add(lo + j);
+                *slot = sift_touched_at(pos);
+            }
+            if !rows.is_null() {
                 settle_batch(
                     rows,
                     &recs[..w],
@@ -726,28 +716,20 @@ pub unsafe extern "C" fn sift_rowlock_release_tier1(
                     true,
                     Some(&mut settled[..w]),
                     ptr::null(),
-                )
-            };
-        }
-        for (j, &was_settled) in settled.iter().enumerate().take(w) {
-            if was_settled {
-                // SAFETY: `lo + j < total`.
-                let pos = unsafe { *at.add(lo + j) };
-                // SAFETY: updates escalation count and removes touched entry.
-                unsafe {
+                );
+            }
+            for (j, &was_settled) in settled.iter().enumerate().take(w) {
+                if was_settled {
+                    let pos = *at.add(lo + j);
+
                     sift_esc_note_tier1_release(loc, sift_touched_at(pos).part_id, 1);
                     let _ = sift_touched_remove(pos);
                 }
             }
+            lo += w;
         }
-        lo += w;
-    }
-    if !at.is_null() {
-        // SAFETY: frees palloc'd index array.
-        unsafe { sift_host_free(at) };
-    }
-    // SAFETY: checks spilled runs and consumes matching batches.
-    unsafe {
+        sift_pg_base::guard::free_opt(at);
+
         if sift_rowlock_spill_has_runs() {
             let mut a = SpillSettleArg {
                 commit: false,

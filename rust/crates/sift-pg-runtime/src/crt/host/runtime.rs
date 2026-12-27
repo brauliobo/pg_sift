@@ -57,8 +57,8 @@ pub(crate) unsafe fn sift_r3_host_xid_mvcc_status(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_xid_foreign_status(xid: u32) -> i32 {
-    unsafe { super::leaf_q_rt::xid_foreign_stat(i64::from(xid)) as i32 }
+pub(crate) fn sift_r3_host_xid_foreign_status(xid: u32) -> i32 {
+    super::leaf_q_rt::xid_foreign_stat(i64::from(xid)) as i32
 }
 
 // ---- Manifest Combiner host adapters & direct C-ABI exports ----
@@ -111,7 +111,7 @@ struct CMcLayout {
 }
 
 #[inline]
-unsafe fn mc_layout() -> CMcLayout {
+fn mc_layout() -> CMcLayout {
     let mut l = CMcLayout {
         total: 0,
         qoff: 0,
@@ -119,14 +119,12 @@ unsafe fn mc_layout() -> CMcLayout {
         soff: 0,
     };
     // SAFETY: queries compile-time C struct offsets for `SiftManifestCommitCombiner`.
-    unsafe {
-        pg::sift_crt_pg_combiner_layout((&raw mut l).cast());
-    }
+    unsafe { pg::sift_crt_pg_combiner_layout((&raw mut l).cast()) };
     l
 }
 
 pub unsafe fn sift_mc_init(mc: *mut c_void, tranche_id: c_int) {
-    let l = unsafe { mc_layout() };
+    let l = mc_layout();
     unsafe { sift_rs_r3_mc_init(mc, tranche_id, l.total, l.qoff, l.qstride) };
 }
 
@@ -138,7 +136,7 @@ pub unsafe extern "C" fn sift_mc_commit(
     publish: CMcPublishFn,
     ctx: *mut c_void,
 ) -> u64 {
-    let l = unsafe { mc_layout() };
+    let l = mc_layout();
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0u64, |out, eb| {
             sift_rs_r3_mc_commit(
@@ -346,16 +344,14 @@ pub unsafe fn sift_part_lock_held() -> bool {
 // ---- Reads host adapters & direct C-ABI exports ----
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_prng_range(lo: u64, hi: u64) -> u64 {
+pub(crate) fn sift_r3_host_prng_range(lo: u64, hi: u64) -> u64 {
     unsafe { super::leaf_q_rt::prng_range((&raw const lo).cast(), (&raw const hi).cast()) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_meta_reads_get(meta: *const c_void, kind: i32) -> CMetaReads {
     let mut out = CMetaReads { gen_id: 0, paid: 0 };
-    unsafe {
-        super::leaf_q_rt::meta_reads_get(meta, (&raw mut out).cast(), i64::from(kind));
-    }
+    unsafe { super::leaf_q_rt::meta_reads_get(meta, (&raw mut out).cast(), i64::from(kind)) };
     out
 }
 
@@ -444,14 +440,12 @@ pub(crate) unsafe fn sift_r3_host_horizon_compute(
 #[inline]
 pub unsafe fn sift_r3_host_rel_lock_id(rel: *mut HostRel) -> CLockRelId {
     let mut lr = CLockRelId::default();
-    unsafe {
-        pg::sift_crt_pg_lock_id(rel.cast(), (&raw mut lr).cast());
-    }
+    unsafe { pg::sift_crt_pg_lock_id(rel.cast(), (&raw mut lr).cast()) };
     lr
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_vac_lock_held(lr: CLockRelId) -> bool {
+pub(crate) fn sift_r3_host_vac_lock_held(lr: CLockRelId) -> bool {
     unsafe { super::leaf_q_rt::vac_lock_held((&raw const lr).cast()) != 0 }
 }
 
@@ -464,16 +458,12 @@ pub(crate) unsafe fn sift_r3_host_vac_lock_share(
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_vac_unlock_share(index: *mut HostRel) {
-    unsafe {
-        super::leaf_q_rt::vac_unlock_share(index.cast());
-    }
+    unsafe { super::leaf_q_rt::vac_unlock_share(index.cast()) };
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_vac_unlock_share_lr(lr: CLockRelId) {
-    unsafe {
-        super::leaf_q_rt::vac_unlock_lr((&raw const lr).cast());
-    }
+pub(crate) fn sift_r3_host_vac_unlock_share_lr(lr: CLockRelId) {
+    unsafe { super::leaf_q_rt::vac_unlock_lr((&raw const lr).cast()) };
 }
 
 #[inline]
@@ -492,7 +482,7 @@ pub unsafe fn sift_r3_host_current_subxid() -> u32 {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_proc_needs_read_guard() -> bool {
+pub(crate) fn sift_r3_host_proc_needs_read_guard() -> bool {
     unsafe { pg::sift_crt_pg_no_xmin() != 0 }
 }
 
@@ -502,12 +492,12 @@ pub unsafe fn sift_r3_host_in_parallel_mode() -> bool {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_standby_replay_floor() -> u64 {
-    unsafe { super::leaf_q_rt::standby_floor() }
+pub(crate) fn sift_r3_host_standby_replay_floor() -> u64 {
+    super::leaf_q_rt::standby_floor()
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_standby_feedback_horizon() -> u64 {
+pub(crate) fn sift_r3_host_standby_feedback_horizon() -> u64 {
     unsafe { pg::sift_crt_pg_standby_xmin() }
 }
 

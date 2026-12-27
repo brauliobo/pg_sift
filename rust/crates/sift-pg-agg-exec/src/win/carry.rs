@@ -68,7 +68,7 @@ pub unsafe extern "C" fn sift_rs_win_carry_drop(p: *mut c_void) {
 }
 
 #[inline]
-unsafe fn datum_at(typid: u32, v: &CSiftVec, r: usize) -> usize {
+fn datum_at(typid: u32, v: &CSiftVec, r: usize) -> usize {
     // SAFETY: `v.data` holds typed lanes covering row `r`.
     unsafe {
         match typid {
@@ -85,62 +85,61 @@ unsafe fn datum_at(typid: u32, v: &CSiftVec, r: usize) -> usize {
 /// # Safety
 /// `p` must be a valid `WinCarryTable` handle and `b` a valid `CSiftAggBatch *`.
 pub unsafe fn sift_rs_win_carry_put(p: *mut c_void, b: *const CSiftAggBatch) {
-    // SAFETY: `p` and `b` are valid; `batch.col` covers every `col_slots[i]`.
-    let (c, n_rows, mask, tags, col_ptr) = unsafe {
-        let c = &mut *p.cast::<WinCarryTable>();
-        let batch = &*b;
-        let n_rows = usize::from(batch.n);
-        let words = n_rows.div_ceil(64);
-        let mask = (!batch.mask.is_null()).then(|| slice::from_raw_parts(batch.mask, words));
-        let tags = if n_rows == 0 {
-            &[]
-        } else {
-            slice::from_raw_parts(batch.tag, n_rows)
-        };
-        (c, n_rows, mask, tags, batch.col)
-    };
-    let nvars = c.nvars();
-    let mut row_vals = [0usize; 64];
-    let mut row_nulls = [false; 64];
-    let mut spill_vals = if nvars > 64 {
-        vec![0usize; nvars]
-    } else {
-        Vec::new()
-    };
-    let mut spill_nulls = if nvars > 64 {
-        vec![false; nvars]
-    } else {
-        Vec::new()
-    };
-
-    for r in 0..n_rows {
-        if let Some(m) = mask
-            && ((m[r >> 6] >> (r & 63)) & 1) == 0
-        {
-            continue;
-        }
-        if !c.ensure_room() {
-            return;
-        }
-        let (vals_s, nulls_s) = if nvars <= 64 {
-            (&mut row_vals[..nvars], &mut row_nulls[..nvars])
-        } else {
-            (spill_vals.as_mut_slice(), spill_nulls.as_mut_slice())
-        };
-        for i in 0..nvars {
-            // SAFETY: `col_ptr` covers every configured carry slot index.
-            let v = unsafe { &*col_ptr.add(c.col_slots()[i]) };
-            // SAFETY: `v` covers row `r`.
-            let valid = unsafe { crate::common::vec_is_valid(v, r) };
-            nulls_s[i] = !valid;
-            vals_s[i] = if valid {
-                // SAFETY: `v` holds valid datum at `r`.
-                unsafe { datum_at(c.typids()[i], v, r) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (c, n_rows, mask, tags, col_ptr) = {
+            let c = &mut *p.cast::<WinCarryTable>();
+            let batch = &*b;
+            let n_rows = usize::from(batch.n);
+            let words = n_rows.div_ceil(64);
+            let mask = (!batch.mask.is_null()).then(|| slice::from_raw_parts(batch.mask, words));
+            let tags = if n_rows == 0 {
+                &[]
             } else {
-                0
+                slice::from_raw_parts(batch.tag, n_rows)
             };
+            (c, n_rows, mask, tags, batch.col)
+        };
+        let nvars = c.nvars();
+        let mut row_vals = [0usize; 64];
+        let mut row_nulls = [false; 64];
+        let mut spill_vals = if nvars > 64 {
+            vec![0usize; nvars]
+        } else {
+            Vec::new()
+        };
+        let mut spill_nulls = if nvars > 64 {
+            vec![false; nvars]
+        } else {
+            Vec::new()
+        };
+
+        for r in 0..n_rows {
+            if let Some(m) = mask
+                && ((m[r >> 6] >> (r & 63)) & 1) == 0
+            {
+                continue;
+            }
+            if !c.ensure_room() {
+                return;
+            }
+            let (vals_s, nulls_s) = if nvars <= 64 {
+                (&mut row_vals[..nvars], &mut row_nulls[..nvars])
+            } else {
+                (spill_vals.as_mut_slice(), spill_nulls.as_mut_slice())
+            };
+            for i in 0..nvars {
+                let v = &*col_ptr.add(c.col_slots()[i]);
+                let valid = crate::common::vec_is_valid(v, r);
+                nulls_s[i] = !valid;
+                vals_s[i] = if valid {
+                    datum_at(c.typids()[i], v, r)
+                } else {
+                    0
+                };
+            }
+            c.insert_slot(tags[r], vals_s, nulls_s);
         }
-        c.insert_slot(tags[r], vals_s, nulls_s);
     }
 }
 

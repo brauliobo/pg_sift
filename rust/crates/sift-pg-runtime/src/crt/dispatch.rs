@@ -112,8 +112,7 @@ pub(crate) extern "C" fn sift_rs_r3_dispatch_count() -> u64 {
 }
 
 fn register_listener(l: Listener) -> i32 {
-    // SAFETY: `IsTransactionState` is infallible.
-    let in_tx = unsafe { sift_r3_host_is_xact_state() };
+    let in_tx = sift_r3_host_is_xact_state();
     DISPATCH.with(|c| {
         let mut s = c.borrow_mut();
         let idx = s.nlisteners;
@@ -159,8 +158,7 @@ pub extern "C" fn sift_subxact_callback(fn_ptr: CSubXactCb, arg: *mut c_void) {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_xact_keep_for_statement(fn_ptr: CXactCb) {
     let Some(target) = fn_ptr else { return };
-    // SAFETY: `GetCurrentStatementStartTimestamp` is infallible.
-    let start = unsafe { sift_r3_host_stmt_start_ts() };
+    let start = sift_r3_host_stmt_start_ts();
     DISPATCH.with(|c| {
         let mut s = c.borrow_mut();
         if s.statement_start != start {
@@ -179,35 +177,35 @@ pub extern "C" fn sift_xact_keep_for_statement(fn_ptr: CXactCb) {
 
 /// Invoked from C `xact_entry`.
 pub(crate) extern "C" fn sift_rs_r3_dispatch_xact(event: i32, is_end: bool, is_pre_end: bool) {
-    // SAFETY: `GetCurrentStatementStartTimestamp` is infallible.
-    let start = unsafe { sift_r3_host_stmt_start_ts() };
-    let (pending, snap_n, snap_listeners) = DISPATCH.with(|c| {
-        let mut s = c.borrow_mut();
-        if s.statement_xact_mask != 0 && s.statement_start != start {
-            s.statement_xact_mask = 0;
-        }
-        let pending = (s.dirty_xact_mask | s.statement_xact_mask) & s.xact_mask;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let start = sift_r3_host_stmt_start_ts();
+        let (pending, snap_n, snap_listeners) = DISPATCH.with(|c| {
+            let mut s = c.borrow_mut();
+            if s.statement_xact_mask != 0 && s.statement_start != start {
+                s.statement_xact_mask = 0;
+            }
+            let pending = (s.dirty_xact_mask | s.statement_xact_mask) & s.xact_mask;
+            if pending != 0 {
+                s.dispatches = s.dispatches.wrapping_add(1);
+            }
+            (pending, s.nlisteners, s.listeners)
+        });
         if pending != 0 {
-            s.dispatches = s.dispatches.wrapping_add(1);
-        }
-        (pending, s.nlisteners, s.listeners)
-    });
-    if pending != 0 {
-        for i in (0..snap_n).rev() {
-            if (pending & (1u128 << (i as u32))) != 0
-                && let Some(cb) = snap_listeners[i].xact
-            {
-                // SAFETY: calls listener outside `DISPATCH` borrow so listeners can re-enter `sift_xact_touch`.
-                unsafe { cb(event, snap_listeners[i].arg) };
+            for i in (0..snap_n).rev() {
+                if (pending & (1u128 << (i as u32))) != 0
+                    && let Some(cb) = snap_listeners[i].xact
+                {
+                    cb(event, snap_listeners[i].arg);
+                }
+            }
+            if is_end {
+                DISPATCH.with(|c| c.borrow_mut().dirty_xact_mask = 0);
             }
         }
-        if is_end {
-            DISPATCH.with(|c| c.borrow_mut().dirty_xact_mask = 0);
+        if is_pre_end {
+            sift_derived_flush_requests();
         }
-    }
-    if is_pre_end {
-        // SAFETY: flushes pending derived requests on PRE_COMMIT / PRE_PREPARE.
-        unsafe { sift_derived_flush_requests() };
     }
 }
 
@@ -263,8 +261,7 @@ pub extern "C" fn sift_syscache_register(cacheid: i32, fn_ptr: CSyscacheCb, arg:
         Some(!have_cacheid)
     });
     if need_pg_reg == Some(true) {
-        // SAFETY: registers multiplexed callback once per cacheid.
-        unsafe { sift_r3_host_register_syscache_cb(cacheid) };
+        sift_r3_host_register_syscache_cb(cacheid);
     }
 }
 
@@ -303,8 +300,7 @@ pub(crate) extern "C" fn sift_rs_r3_dispatch_rel_is_plain(relid: u32) -> bool {
         return p;
     }
     let mut valid = false;
-    // SAFETY: inspects relation in PG relcache outside `DISPATCH` borrow.
-    let plain = unsafe { sift_r3_host_rel_is_plain_slow(relid, &mut valid) };
+    let plain = sift_r3_host_rel_is_plain_slow(relid, &mut valid);
     if !valid {
         return false;
     }

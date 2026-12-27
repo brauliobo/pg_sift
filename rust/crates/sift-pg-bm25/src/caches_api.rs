@@ -187,9 +187,7 @@ unsafe fn merge_pick_dead_inner(
                 };
                 merge_mostly_dead(index, e, pct, &mut is_dead, eb)
             };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             if is_dead {
                 q.first = i;
                 *sel = *e;
@@ -235,8 +233,7 @@ pub unsafe extern "C" fn sift_merge_pick_dead(
             st2
         }
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    check_r3(st, &eb);
     picked
 }
 
@@ -285,8 +282,7 @@ pub unsafe extern "C" fn sift_merge_pick(
         }
         st
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    check_r3(st, &eb);
     picked
 }
 
@@ -312,7 +308,7 @@ pub(super) unsafe fn ensure_cache_reg(
     }
 }
 
-unsafe fn with_deadkeys_locked(f: impl FnOnce(usize, u64, bool)) {
+fn with_deadkeys_locked(f: impl FnOnce(usize, u64, bool)) {
     // SAFETY: acquires cache lock, ensures registration, invokes `f`, releases lock.
     unsafe {
         let limit = pg_cache_limit_bytes();

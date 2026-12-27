@@ -115,23 +115,23 @@ pub(super) unsafe fn raise_corrupt_blob(info: *const SiftTermInfo) -> ! {
 }
 
 unsafe fn raise_malformed_blob(info: &SiftTermInfo, detail: *const c_char) -> ! {
-    let mut eb = SiftErrBuf::zeroed();
-    eb.status = SiftStatus::ErrCorruptIndex as u32;
-    // SAFETY: `info` is valid; `detail` is static C string.
-    let off = info.post_off;
-    let msg = format!("sift: term blob at {off} is malformed");
-    copy_c_field(&mut eb.msg, &mut eb.msg_len, &msg);
-    drop(msg);
-    if !detail.is_null() {
-        // SAFETY: `detail` is a NUL-terminated static string from `sift_rs_post_attach_parse`.
-        if let Ok(ds) = unsafe { CStr::from_ptr(detail) }.to_str() {
-            let det = format!("{ds}.");
-            copy_c_field(&mut eb.detail, &mut eb.detail_len, &det);
-            drop(det);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        eb.status = SiftStatus::ErrCorruptIndex as u32;
+        let off = info.post_off;
+        let msg = format!("sift: term blob at {off} is malformed");
+        copy_c_field(&mut eb.msg, &mut eb.msg_len, &msg);
+        drop(msg);
+        if !detail.is_null() {
+            if let Ok(ds) = CStr::from_ptr(detail).to_str() {
+                let det = format!("{ds}.");
+                copy_c_field(&mut eb.detail, &mut eb.detail_len, &det);
+                drop(det);
+            }
         }
+        crate::host::bm25_raise(SiftStatus::ErrCorruptIndex, &eb)
     }
-    // SAFETY: zero live `Drop` locals.
-    unsafe { crate::host::bm25_raise(SiftStatus::ErrCorruptIndex, &eb) }
 }
 
 unsafe fn blob_len_checked(info: *const SiftTermInfo) -> usize {
@@ -145,17 +145,14 @@ unsafe fn blob_len_checked(info: *const SiftTermInfo) -> usize {
     len as usize
 }
 
-unsafe fn post_stream_preferred(info: &SiftTermInfo, len: usize) -> bool {
-    // SAFETY: `info` is valid; delegates to Rust policy helper.
-    unsafe {
-        sift_rs_post_stream_preferred(
-            info.flags,
-            info.df,
-            len,
-            blob_keep_min(),
-            pg_segcache_can_keep(len + SIFT_KERN_PAD),
-        )
-    }
+fn post_stream_preferred(info: &SiftTermInfo, len: usize) -> bool {
+    sift_rs_post_stream_preferred(
+        info.flags,
+        info.df,
+        len,
+        blob_keep_min(),
+        pg_segcache_can_keep(len + SIFT_KERN_PAD),
+    )
 }
 
 /// Computes `(off, len)` of a term blob if resident caching is preferred (`sift_post_blob_range`).
@@ -203,17 +200,17 @@ pub(crate) unsafe extern "C" fn sift_post_blob_cached(
 }
 
 unsafe fn cursor_buf_alloc(mcxt: *mut HostMemCtx, info: &SiftTermInfo) -> *mut u8 {
-    // SAFETY: computes buffer size and allocates SIMD-aligned buffer in `mcxt`.
-    let size = sift_rs_post_cursor_buf_size(info.flags, info.df);
-    pg_post_stat(0, 1);
-    pg_post_stat(1, size as u64);
-    let mut raw = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates aligned buffer.
-    let st = unsafe { pg_alloc_aligned(mcxt, size, SIFT_SIMD_ALIGN, false, &mut raw, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    raw.cast::<u8>()
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let size = sift_rs_post_cursor_buf_size(info.flags, info.df);
+        pg_post_stat(0, 1);
+        pg_post_stat(1, size as u64);
+        let mut raw = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = pg_alloc_aligned(mcxt, size, SIFT_SIMD_ALIGN, false, &mut raw, &mut eb);
+        check_r3(st, &eb);
+        raw.cast::<u8>()
+    }
 }
 
 unsafe fn post_read_status(
@@ -248,8 +245,7 @@ unsafe extern "C" fn ps_read_cb(
 }
 
 unsafe extern "C" fn ps_on_phase_cb(code: c_int) {
-    // SAFETY: delegates to host phase visit.
-    unsafe { pg_post_phase(code) };
+    pg_post_phase(code);
 }
 
 unsafe extern "C" fn ps_on_meta_bytes_cb(n: usize) {
@@ -649,8 +645,7 @@ pub(super) unsafe extern "C" fn post_group_peek(cur: *const SiftCur, off: u64, o
             &mut eb,
         )
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    check_r3(st, &eb);
 }
 
 pub(super) unsafe extern "C" fn post_group_read(
@@ -747,9 +742,10 @@ pub(crate) unsafe extern "C" fn sift_post_clone(
     src: *const CSiftPostingCursor,
     mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPostingCursor {
-    let mut raw = ptr::null_mut();
-    // SAFETY: allocates clone struct in `mcxt`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut raw = ptr::null_mut();
+
         checked_call(|eb| {
             pg_alloc(
                 mcxt,
@@ -759,11 +755,9 @@ pub(crate) unsafe extern "C" fn sift_post_clone(
                 &mut raw,
                 eb,
             )
-        })
-    };
-    let c = raw.cast::<CSiftPostingCursor>();
-    // SAFETY: copies fields, allocates fresh curbuf, clones stream state, rewinds.
-    unsafe {
+        });
+        let c = raw.cast::<CSiftPostingCursor>();
+
         ptr::copy_nonoverlapping(src, c, 1);
         (*c).mcxt = mcxt;
         (*c).bounds = ptr::null_mut();
@@ -774,8 +768,9 @@ pub(crate) unsafe extern "C" fn sift_post_clone(
             rs_register_drop(mcxt, (*c).stream.cast(), ps_drop_void);
         }
         sift_post_rewind(c);
+
+        c
     }
-    c
 }
 
 /// Returns embedded `sift_cur` pointer (`sift_post_cursor`).

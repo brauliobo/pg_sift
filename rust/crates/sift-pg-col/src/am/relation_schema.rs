@@ -416,82 +416,72 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
     out_rekeyed: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut cx = ptr::null_mut();
-    let st = unsafe {
-        sift_cpg_mcxt_create(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut cx = ptr::null_mut();
+        let st = sift_cpg_mcxt_create(
             sift_cpg_mcxt_current(),
             c"sift col rekey".as_ptr(),
             true,
             &mut cx,
             err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let ops = match unsafe { cm_col_ops(index, err) } {
-        Ok(o) => o,
-        Err(st) => {
-            unsafe {
-                let mut deb = SiftErrBuf::default();
-                let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
+        );
+        sift_pg_base::try_status!(st);
+        let ops = match cm_col_ops(index, err) {
+            Ok(o) => o,
+            Err(st) => {
+                {
+                    let mut deb = SiftErrBuf::default();
+                    let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
+                }
+                return st;
             }
-            return st;
-        }
-    };
-    let mut slc_b0: bool = false;
-    let mut slc_u0: u32 = 0;
-    let mut slc_u1: u32 = 0;
-    let st = unsafe {
-        access::sift_cm_stored_layout(
+        };
+        let mut slc_b0: bool = false;
+        let mut slc_u0: u32 = 0;
+        let mut slc_u1: u32 = 0;
+        let st = access::sift_cm_stored_layout(
             ops as *mut c_void,
             index.cast(),
             &mut slc_b0,
             &mut slc_u0,
             &mut slc_u1,
             err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        unsafe {
-            let mut deb = SiftErrBuf::default();
-            let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
+        );
+        if st != SiftStatus::Ok {
+            {
+                let mut deb = SiftErrBuf::default();
+                let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
+            }
+            return st;
         }
-        return st;
-    }
-    let mut rekeyed = true;
-    let mut run_st = SiftStatus::Ok;
-    if slc_b0 {
-        let hash = slc_u0;
-        let layouts = [
-            unsafe { sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_NULLABLE) },
-            0u32,
-            unsafe { sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_ALL) },
-        ];
-        let mut sc = [ptr::null_mut::<SiftColSchema>(); 3];
-        for i in 0..3 {
-            match unsafe { build_rel_with_rs(index, cx, layouts[i], err) } {
-                Ok(r) => sc[i] = unsafe { (*r).schema },
-                Err(s) => {
-                    run_st = s;
-                    break;
+        let mut rekeyed = true;
+        let mut run_st = SiftStatus::Ok;
+        if slc_b0 {
+            let hash = slc_u0;
+            let layouts = [
+                sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_NULLABLE),
+                0u32,
+                sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_ALL),
+            ];
+            let mut sc = [ptr::null_mut::<SiftColSchema>(); 3];
+            for i in 0..3 {
+                match build_rel_with_rs(index, cx, layouts[i], err) {
+                    Ok(r) => sc[i] = (*r).schema,
+                    Err(s) => {
+                        run_st = s;
+                        break;
+                    }
                 }
             }
-        }
-        if run_st == SiftStatus::Ok
-            && !sift_rs_col_rekey_matches_any(
-                unsafe { (*sc[0]).hash },
-                unsafe { (*sc[1]).hash },
-                unsafe { (*sc[2]).hash },
-                hash,
-            )
-        {
-            let old = unsafe { sift_cpg_mcxt_switch(cx) };
-            rekeyed = false;
-            for s_ptr in sc {
-                let mut rc_res: bool = false;
-                let st = unsafe {
-                    access::sift_cm_rekey_layout(
+            if run_st == SiftStatus::Ok
+                && !sift_rs_col_rekey_matches_any((*sc[0]).hash, (*sc[1]).hash, (*sc[2]).hash, hash)
+            {
+                let old = sift_cpg_mcxt_switch(cx);
+                rekeyed = false;
+                for s_ptr in sc {
+                    let mut rc_res: bool = false;
+                    let st = access::sift_cm_rekey_layout(
                         ops as *mut c_void,
                         index.cast(),
                         s_ptr.cast(),
@@ -501,32 +491,32 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
                         to as *mut c_void,
                         &mut rc_res,
                         err,
-                    )
-                };
-                if st != SiftStatus::Ok {
-                    run_st = st;
-                    break;
+                    );
+                    if st != SiftStatus::Ok {
+                        run_st = st;
+                        break;
+                    }
+                    if rc_res {
+                        rekeyed = true;
+                        break;
+                    }
                 }
-                if rc_res {
-                    rekeyed = true;
-                    break;
-                }
+                sift_cpg_mcxt_switch(old);
             }
-            unsafe { sift_cpg_mcxt_switch(old) };
         }
+        {
+            let mut deb = SiftErrBuf::default();
+            let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
+        }
+        if run_st != SiftStatus::Ok {
+            return run_st;
+        }
+        let st = access::sift_cm_invalidate(index.cast(), err);
+        if st == SiftStatus::Ok {
+            *out_rekeyed = rekeyed;
+        }
+        st
     }
-    unsafe {
-        let mut deb = SiftErrBuf::default();
-        let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
-    }
-    if run_st != SiftStatus::Ok {
-        return run_st;
-    }
-    let st = unsafe { access::sift_cm_invalidate(index.cast(), err) };
-    if st == SiftStatus::Ok {
-        *out_rekeyed = rekeyed;
-    }
-    st
 }
 
 pub unsafe fn sift_r3_rel_oid_format_try(

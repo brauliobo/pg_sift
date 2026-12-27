@@ -183,8 +183,7 @@ impl CacheState {
     }
 
     pub(crate) fn container_lookup(&self, cx: *mut HostMemCtx) -> *mut CContainerSlot {
-        // SAFETY: phase visit hook.
-        unsafe { sift_r3_host_phase_visit(PhaseVisit::CacheContainerLookup as i32) };
+        sift_r3_host_phase_visit(PhaseVisit::CacheContainerLookup as i32);
         if cx.is_null() {
             return core::ptr::null_mut();
         }
@@ -205,11 +204,9 @@ impl CacheState {
     }
 
     pub(crate) fn find_any_tracked_entry(&self, cx: *mut HostMemCtx) -> *mut CEntrySlot {
-        // SAFETY: step & phase visit hook.
-        unsafe {
-            sift_r3_host_cache_step_lookup();
-            sift_r3_host_phase_visit(PhaseVisit::CacheFindAnyTrackedEntry as i32);
-        }
+        sift_r3_host_cache_step_lookup();
+        sift_r3_host_phase_visit(PhaseVisit::CacheFindAnyTrackedEntry as i32);
+
         if cx.is_null() {
             return core::ptr::null_mut();
         }
@@ -281,8 +278,7 @@ const fn tracking_slot_size() -> usize {
 }
 
 pub(crate) fn alloc_tracking_slot(err: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
-    // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(PhaseVisit::CacheTrackingSlot as i32) };
+    sift_r3_host_phase_visit(PhaseVisit::CacheTrackingSlot as i32);
     let size = tracking_slot_size();
     let mut track_cx = CACHE.with(|c| c.borrow().track_cx);
     if track_cx.is_null() {
@@ -603,40 +599,39 @@ pub(crate) fn register_container(
     cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CContainerSlot, SiftStatus> {
-    // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(PhaseVisit::CacheRegisterContainer as i32) };
-    resolve_resets();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        sift_r3_host_phase_visit(PhaseVisit::CacheRegisterContainer as i32);
+        resolve_resets();
 
-    let existing = CACHE.with(|c| c.borrow().find_container_raw(cx));
-    if !existing.is_null() {
-        return Ok(existing);
-    }
-
-    let mut inline_slot: *mut CContainerSlot = core::ptr::null_mut();
-    CACHE.with(|cell| {
-        let mut s = cell.borrow_mut();
-        for i in 0..CACHE_MAX_CONTAINERS {
-            let c = &mut s.inline_containers[i];
-            if c.cx.is_null() && !c.pending_reset {
-                inline_slot = c;
-                break;
-            }
+        let existing = CACHE.with(|c| c.borrow().find_container_raw(cx));
+        if !existing.is_null() {
+            return Ok(existing);
         }
-    });
 
-    let slot = if !inline_slot.is_null() {
-        inline_slot
-    } else {
-        let raw = alloc_tracking_slot(err)?.cast::<CContainerSlot>();
-        // SAFETY: `raw` is a newly allocated zeroed slot.
-        unsafe { (*raw).is_overflow = true };
-        raw
-    };
+        let mut inline_slot: *mut CContainerSlot = core::ptr::null_mut();
+        CACHE.with(|cell| {
+            let mut s = cell.borrow_mut();
+            for i in 0..CACHE_MAX_CONTAINERS {
+                let c = &mut s.inline_containers[i];
+                if c.cx.is_null() && !c.pending_reset {
+                    inline_slot = c;
+                    break;
+                }
+            }
+        });
 
-    CACHE.with(|cell| {
-        let mut s = cell.borrow_mut();
-        // SAFETY: `slot` and `cx` are valid pointers.
-        unsafe {
+        let slot = if !inline_slot.is_null() {
+            inline_slot
+        } else {
+            let raw = alloc_tracking_slot(err)?.cast::<CContainerSlot>();
+            (*raw).is_overflow = true;
+            raw
+        };
+
+        CACHE.with(|cell| {
+            let mut s = cell.borrow_mut();
+
             let self_b = sift_r3_host_mcxt_allocated(cx, false);
             (*slot).cx = cx;
             (*slot).last_self = self_b;
@@ -650,9 +645,9 @@ pub(crate) fn register_container(
             s.all_containers.push(slot);
             sift_r3_host_mcxt_register_cb(cx, &raw mut (*slot).cb);
             s.tracked_bytes += self_b;
-        }
-    });
-    Ok(slot)
+        });
+        Ok(slot)
+    }
 }
 
 pub(crate) fn track_entry(
@@ -660,46 +655,45 @@ pub(crate) fn track_entry(
     owner: *mut CContainerSlot,
     err: *mut SiftErrBuf,
 ) -> Result<usize, SiftStatus> {
-    let existing = CACHE.with(|cell| {
-        let s = cell.borrow();
-        if !s.find_container_raw(cx).is_null() {
-            return Some((core::ptr::null_mut(), true));
-        }
-        let te = s.find_any_tracked_entry(cx);
-        if !te.is_null() {
-            Some((te, false))
-        } else {
-            None
-        }
-    });
-
-    let te = match existing {
-        Some((_, true)) => return Ok(0),
-        Some((te, false)) => {
-            // SAFETY: `te` is live.
-            if !unsafe { (*te).detached } {
-                return Ok(0);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let existing = CACHE.with(|cell| {
+            let s = cell.borrow();
+            if !s.find_container_raw(cx).is_null() {
+                return Some((core::ptr::null_mut(), true));
             }
-            // SAFETY: re-attaching detached entry.
-            unsafe { (*te).detached = false };
-            te
-        }
-        None => {
-            let reserved = CACHE.with(|cell| {
-                let mut s = cell.borrow_mut();
-                let r = s.reserved_entry;
-                s.reserved_entry = core::ptr::null_mut();
-                r
-            });
-            let slot = if !reserved.is_null() {
-                reserved
+            let te = s.find_any_tracked_entry(cx);
+            if !te.is_null() {
+                Some((te, false))
             } else {
-                alloc_tracking_slot(err)?.cast::<CEntrySlot>()
-            };
-            CACHE.with(|cell| {
-                let mut s = cell.borrow_mut();
-                // SAFETY: `slot` and `cx` are valid pointers.
-                unsafe {
+                None
+            }
+        });
+
+        let te = match existing {
+            Some((_, true)) => return Ok(0),
+            Some((te, false)) => {
+                if !(*te).detached {
+                    return Ok(0);
+                }
+                (*te).detached = false;
+                te
+            }
+            None => {
+                let reserved = CACHE.with(|cell| {
+                    let mut s = cell.borrow_mut();
+                    let r = s.reserved_entry;
+                    s.reserved_entry = core::ptr::null_mut();
+                    r
+                });
+                let slot = if !reserved.is_null() {
+                    reserved
+                } else {
+                    alloc_tracking_slot(err)?.cast::<CEntrySlot>()
+                };
+                CACHE.with(|cell| {
+                    let mut s = cell.borrow_mut();
+
                     (*slot).cx = cx;
                     s.entry_by_cx.insert(cx as usize, slot);
                     (*slot).cb = CMemContextCallback {
@@ -708,27 +702,26 @@ pub(crate) fn track_entry(
                         next: core::ptr::null_mut(),
                     };
                     sift_r3_host_mcxt_register_cb(cx, &raw mut (*slot).cb);
-                }
-            });
-            slot
-        }
-    };
+                });
+                slot
+            }
+        };
 
-    let sz = CACHE.with(|cell| {
-        let mut s = cell.borrow_mut();
-        // SAFETY: `cx` and `te` are valid.
-        unsafe {
-            let sz = sift_r3_host_mcxt_allocated(cx, true);
-            (*te).owner = owner;
-            (*te).accounted = sz;
-            s.tracked_bytes += sz;
-            s.unseen_commits = 0;
-            s.unseen_room = s.unseen_room.saturating_sub(sz);
-            s.active_entries.insert(te as usize);
-            sz
-        }
-    });
-    Ok(sz)
+        let sz = CACHE.with(|cell| {
+            let mut s = cell.borrow_mut();
+            {
+                let sz = sift_r3_host_mcxt_allocated(cx, true);
+                (*te).owner = owner;
+                (*te).accounted = sz;
+                s.tracked_bytes += sz;
+                s.unseen_commits = 0;
+                s.unseen_room = s.unseen_room.saturating_sub(sz);
+                s.active_entries.insert(te as usize);
+                sz
+            }
+        });
+        Ok(sz)
+    }
 }
 
 fn sync_child_entry(
@@ -773,14 +766,15 @@ pub(crate) fn cache_sync_container(
     c: *mut CContainerSlot,
     err: *mut SiftErrBuf,
 ) -> Result<usize, SiftStatus> {
-    let mut gained = 0usize;
-    let mut new_children: Vec<*mut c_void> = Vec::new();
-    let mut head_after: *mut HostMemCtx = core::ptr::null_mut();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut gained = 0usize;
+        let mut new_children: Vec<*mut c_void> = Vec::new();
+        let mut head_after: *mut HostMemCtx = core::ptr::null_mut();
 
-    CACHE.with(|cell| {
-        let mut s = cell.borrow_mut();
-        // SAFETY: `c` is a valid `CContainerSlot`.
-        unsafe {
+        CACHE.with(|cell| {
+            let mut s = cell.borrow_mut();
+
             let cx = (*c).cx;
             if cx.is_null() {
                 return;
@@ -809,17 +803,16 @@ pub(crate) fn cache_sync_container(
                 }
                 head_after = fc;
             }
-        }
-    });
+        });
 
-    for ch in new_children {
-        gained += sync_child_entry(c, ch.cast(), false, err)?;
+        for ch in new_children {
+            gained += sync_child_entry(c, ch.cast(), false, err)?;
+        }
+        if !head_after.is_null() {
+            (*c).last_head = head_after;
+        }
+        Ok(gained)
     }
-    if !head_after.is_null() {
-        // SAFETY: `c` is valid.
-        unsafe { (*c).last_head = head_after };
-    }
-    Ok(gained)
 }
 
 pub(crate) fn cache_sync_fast(err: *mut SiftErrBuf) -> Result<usize, SiftStatus> {

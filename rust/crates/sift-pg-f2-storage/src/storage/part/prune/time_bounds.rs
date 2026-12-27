@@ -110,85 +110,70 @@ pub unsafe fn sift_rs_f2_granule_spans(
     n_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `SiftPart.hdr` is `SiftPartHeaderData` at offset 0.
-        let hdr = unsafe { &*part.cast::<CPartHeaderData>() };
-        let ncols = u64::from(hdr.ncols);
-        let ng = hdr.ngranules;
-        let part_gen = hdr.part_gen;
-        // SAFETY: `ks`, `out`, and `plan` point to valid C structs.
-        let (ksr, outr, planr) = unsafe { (&*ks, &mut *out, &*plan.cast::<CSiftKeyPlan>()) };
-        let plan_state = planr.state;
-        let plan_lead = planr.lead;
-        // SAFETY: looks up `SEC_ZONES`.
-        let zs = unsafe { sift_f2d_part_section(part, SEC_ZONES) };
-        let in_key = part_gen >= ksr.trusted_gen;
-        let km = if in_key && plan_state == SIFT_KEY_PLAN_RANGES {
-            let mut kmp = ptr::null();
-            // SAFETY: reads key marks under SIFT_HOST_TRY.
-            unsafe { sift_f2d_part_key_marks_try(rel, part, f, &mut kmp) }?;
-            kmp
-        } else {
-            ptr::null()
-        };
-        let max_spans = ng / 2 + ng % 2;
-        let cap = if !km.is_null() {
-            // SAFETY: computes key span capacity.
-            unsafe { sift_f2d_key_span_capacity(plan, ng) }
-        } else if ksr.n_in_vals > 0 {
-            max_spans
-        } else {
-            max_spans.min(ksr.n.max(0) as u32)
-        };
-        let spans: *mut [u32; 2] = if in_key && (cap as usize) > SIFT_F2_MAX_RANGES {
-            // SAFETY: allocates span array in `cx`.
-            let p = unsafe { pg_alloc(cx, (cap as usize) * 8, false) }.cast::<[u32; 2]>();
-            if p.is_null() {
-                return Err(oom_err());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let hdr = &*part.cast::<CPartHeaderData>();
+            let ncols = u64::from(hdr.ncols);
+            let ng = hdr.ngranules;
+            let part_gen = hdr.part_gen;
+            let (ksr, outr, planr) = (&*ks, &mut *out, &*plan.cast::<CSiftKeyPlan>());
+            let plan_state = planr.state;
+            let plan_lead = planr.lead;
+            let zs = sift_f2d_part_section(part, SEC_ZONES);
+            let in_key = part_gen >= ksr.trusted_gen;
+            let km = if in_key && plan_state == SIFT_KEY_PLAN_RANGES {
+                let mut kmp = ptr::null();
+                sift_f2d_part_key_marks_try(rel, part, f, &mut kmp)?;
+                kmp
+            } else {
+                ptr::null()
+            };
+            let max_spans = ng / 2 + ng % 2;
+            let cap = if !km.is_null() {
+                sift_f2d_key_span_capacity(plan, ng)
+            } else if ksr.n_in_vals > 0 {
+                max_spans
+            } else {
+                max_spans.min(ksr.n.max(0) as u32)
+            };
+            let spans: *mut [u32; 2] = if in_key && (cap as usize) > SIFT_F2_MAX_RANGES {
+                let p = pg_alloc(cx, (cap as usize) * 8, false).cast::<[u32; 2]>();
+                if p.is_null() {
+                    return Err(oom_err());
+                }
+                p
+            } else {
+                outr.local.as_mut_ptr()
+            };
+            outr.items = spans;
+            if plan_state == SIFT_KEY_PLAN_EMPTY || ng == 0 {
+                *n_out = 0;
+                return Ok(());
             }
-            p
-        } else {
-            outr.local.as_mut_ptr()
-        };
-        outr.items = spans;
-        if plan_state == SIFT_KEY_PLAN_EMPTY || ng == 0 {
-            // SAFETY: `n_out` is writable.
-            unsafe { *n_out = 0 };
-            return Ok(());
-        }
-        if !km.is_null() {
-            // SAFETY: delegates to key marks span finder.
-            let n = unsafe { sift_f2d_key_marks_spans(km, plan, spans, !plan_lead.is_null()) };
-            // SAFETY: `n_out` is writable.
-            unsafe { *n_out = n };
-            return Ok(());
-        }
-        // SAFETY: `f` points to a valid `SiftF2Rel`.
-        let fr = unsafe { &*f.cast::<CSiftF2Rel>() };
-        let spec = ptr::from_ref(&fr.spec).cast::<c_void>();
-        // SAFETY: checks integer key count and zone section length.
-        let int_keys = unsafe { sift_f2d_spec_int_keys(spec) };
-        let zok = !zs.is_null()
-            // SAFETY: C-ABI pointers and verified offsets.
-            && unsafe { (*zs).len } == ncols * u64::from(ng) * (core::mem::size_of::<CZone>() as u64);
-        if int_keys == 0 || !in_key || !zok {
-            // SAFETY: writes single full span `[0, ng)`.
-            unsafe {
+            if !km.is_null() {
+                let n = sift_f2d_key_marks_spans(km, plan, spans, !plan_lead.is_null());
+                *n_out = n;
+                return Ok(());
+            }
+            let fr = &*f.cast::<CSiftF2Rel>();
+            let spec = ptr::from_ref(&fr.spec).cast::<c_void>();
+            let int_keys = sift_f2d_spec_int_keys(spec);
+            let zok = !zs.is_null()
+                && (*zs).len == ncols * u64::from(ng) * (core::mem::size_of::<CZone>() as u64);
+            if int_keys == 0 || !in_key || !zok {
                 *spans = [0, ng];
                 *n_out = 1;
+
+                return Ok(());
             }
-            return Ok(());
-        }
-        // SAFETY: `int_keys > 0` guarantees `sort_cols[0]` is readable.
-        let lead_col = c_int::from(unsafe { *fr.spec.sort_cols });
-        let lead_flags = u32::from(fr.spec.sort_flags[0]);
-        if ksr.n_in_vals > 0 {
-            let mut zones = vec![CZone::default(); ng as usize];
-            let zbytes = (ng as u64) * (core::mem::size_of::<CZone>() as u64);
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: reads all lead-column zones under SIFT_HOST_TRY.
-            let st = unsafe {
-                sift_f2d_part_read_sec_bytes_try(
+            let lead_col = c_int::from(*fr.spec.sort_cols);
+            let lead_flags = u32::from(fr.spec.sort_flags[0]);
+            if ksr.n_in_vals > 0 {
+                let mut zones = vec![CZone::default(); ng as usize];
+                let zbytes = (ng as u64) * (core::mem::size_of::<CZone>() as u64);
+                let mut eb = SiftErrBuf::zeroed();
+                let st = sift_f2d_part_read_sec_bytes_try(
                     rel,
                     part,
                     zs,
@@ -196,55 +181,46 @@ pub unsafe fn sift_rs_f2_granule_spans(
                     zbytes,
                     zones.as_mut_ptr().cast::<c_void>(),
                     &mut eb,
-                )
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
+                );
+                if st != SiftStatus::Ok {
+                    return Err(err_from_buf(st, &eb));
+                }
+                let vals = slice::from_raw_parts(ksr.extra.in_vals, ksr.n_in_vals as usize);
+                let desc = (ksr.flags & SIFT_KEY_DESC) != 0;
+                let mut n = 0usize;
+                let mut at = 0usize;
+                for (g_us, z) in zones.iter().enumerate() {
+                    let g = g_us as u32;
+                    if (z.flags & SIFT_ZONE_NONE) != 0 {
+                        continue;
+                    }
+                    at += vals[at..].partition_point(|&v| if desc { v > z.max } else { v < z.min });
+                    if at == vals.len() {
+                        break;
+                    }
+                    if if desc {
+                        vals[at] < z.min
+                    } else {
+                        vals[at] > z.max
+                    } {
+                        continue;
+                    }
+                    if n == 0 || (*spans.add(n - 1))[1] != g {
+                        (*spans.add(n))[0] = g;
+                        n += 1;
+                    }
+                    (*spans.add(n - 1))[1] = g + 1;
+                }
+                *n_out = n as c_int;
+                return Ok(());
             }
-            // SAFETY: `ksr.extra.in_vals` holds `ksr.n_in_vals` entries.
-            let vals = unsafe { slice::from_raw_parts(ksr.extra.in_vals, ksr.n_in_vals as usize) };
-            let desc = (ksr.flags & SIFT_KEY_DESC) != 0;
             let mut n = 0usize;
-            let mut at = 0usize;
-            for (g_us, z) in zones.iter().enumerate() {
-                let g = g_us as u32;
-                if (z.flags & SIFT_ZONE_NONE) != 0 {
-                    continue;
-                }
-                at += vals[at..].partition_point(|&v| if desc { v > z.max } else { v < z.min });
-                if at == vals.len() {
-                    break;
-                }
-                if if desc {
-                    vals[at] < z.min
-                } else {
-                    vals[at] > z.max
-                } {
-                    continue;
-                }
-                // SAFETY: C-ABI pointers and verified offsets.
-                if n == 0 || unsafe { (*spans.add(n - 1))[1] } != g {
-                    // SAFETY: `n < cap`.
-                    unsafe { (*spans.add(n))[0] = g };
-                    n += 1;
-                }
-                // SAFETY: `n - 1 < cap`.
-                unsafe { (*spans.add(n - 1))[1] = g + 1 };
-            }
-            // SAFETY: `n_out` is writable.
-            unsafe { *n_out = n as c_int };
-            return Ok(());
-        }
-        let mut n = 0usize;
-        for i in 0..(ksr.n.max(0) as usize) {
-            // SAFETY: `i < ksr.n`.
-            let kr = unsafe { key_range_at(ksr, i) };
-            let mut g0 = 0u32;
-            let mut g1 = ng;
-            if kr.null_only && (lead_flags & SIFT_KEY_NULLS_FIRST) != 0 {
-                // SAFETY: binary searches zone section.
-                g1 = unsafe {
-                    first_true(
+            for i in 0..(ksr.n.max(0) as usize) {
+                let kr = key_range_at(ksr, i);
+                let mut g0 = 0u32;
+                let mut g1 = ng;
+                if kr.null_only && (lead_flags & SIFT_KEY_NULLS_FIRST) != 0 {
+                    g1 = first_true(
                         rel,
                         part,
                         zs,
@@ -253,12 +229,9 @@ pub unsafe fn sift_rs_f2_granule_spans(
                         kr,
                         lead_flags,
                         ZoneProbe::HoldsNoNulls,
-                    )?
-                };
-            } else if kr.null_only {
-                // SAFETY: binary searches zone section.
-                g0 = unsafe {
-                    first_true(
+                    )?;
+                } else if kr.null_only {
+                    g0 = first_true(
                         rel,
                         part,
                         zs,
@@ -267,13 +240,10 @@ pub unsafe fn sift_rs_f2_granule_spans(
                         kr,
                         lead_flags,
                         ZoneProbe::HoldsNulls,
-                    )?
-                };
-            } else if kr.has_lo || kr.has_hi {
-                if kr.has_lo {
-                    // SAFETY: binary searches zone section.
-                    g0 = unsafe {
-                        first_true(
+                    )?;
+                } else if kr.has_lo || kr.has_hi {
+                    if kr.has_lo {
+                        g0 = first_true(
                             rel,
                             part,
                             zs,
@@ -282,13 +252,10 @@ pub unsafe fn sift_rs_f2_granule_spans(
                             kr,
                             lead_flags,
                             ZoneProbe::ReachesRange,
-                        )?
-                    };
-                }
-                if kr.has_hi {
-                    // SAFETY: binary searches zone section.
-                    g1 = unsafe {
-                        first_true(
+                        )?;
+                    }
+                    if kr.has_hi {
+                        g1 = first_true(
                             rel,
                             part,
                             zs,
@@ -297,28 +264,24 @@ pub unsafe fn sift_rs_f2_granule_spans(
                             kr,
                             lead_flags,
                             ZoneProbe::PassesRange,
-                        )?
-                    };
+                        )?;
+                    }
+                }
+                if g0 >= g1 {
+                    continue;
+                }
+                if n > 0 && g0 <= (*spans.add(n - 1))[1] {
+                    (*spans.add(n - 1))[1] = (*spans.add(n - 1))[1].max(g1);
+                } else {
+                    *spans.add(n) = [g0, g1];
+                    n += 1;
                 }
             }
-            if g0 >= g1 {
-                continue;
-            }
-            // SAFETY: C-ABI pointers and verified offsets.
-            if n > 0 && g0 <= unsafe { (*spans.add(n - 1))[1] } {
-                // SAFETY: merges overlapping span.
-                unsafe { (*spans.add(n - 1))[1] = (*spans.add(n - 1))[1].max(g1) };
-            } else {
-                // SAFETY: appends span.
-                unsafe { *spans.add(n) = [g0, g1] };
-                n += 1;
-            }
-        }
-        // SAFETY: `n_out` is writable.
-        unsafe { *n_out = n as c_int };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            *n_out = n as c_int;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// # Safety
@@ -332,32 +295,32 @@ pub unsafe extern "C" fn sift_f2_time_window_leaf(
     lo: *mut i64,
     hi: *mut i64,
 ) -> bool {
-    let mut r = LeadRange {
-        lo: i64::MIN,
-        hi: i64::MAX,
-        ints_only: false,
-        null_only: false,
-        nan: false,
-    };
-    let pslice = if npreds <= 0 || preds.is_null() {
-        &[]
-    } else {
-        // SAFETY: `preds` holds `npreds` entries.
-        unsafe { slice::from_raw_parts(preds, npreds as usize) }
-    };
-    for p in pslice {
-        if p.col == col {
-            // SAFETY: `p` is valid.
-            unsafe { lead_narrow(&mut r, p) };
-        }
-    }
-    // SAFETY: outputs are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut r = LeadRange {
+            lo: i64::MIN,
+            hi: i64::MAX,
+            ints_only: false,
+            null_only: false,
+            nan: false,
+        };
+        let pslice = if npreds <= 0 || preds.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(preds, npreds as usize)
+        };
+        for p in pslice {
+            if p.col == col {
+                lead_narrow(&mut r, p);
+            }
+        }
+
         *ruse = r.ints_only && !r.null_only;
         *lo = r.lo;
         *hi = r.hi;
+
+        !(r.null_only && r.ints_only) && r.lo <= r.hi
     }
-    !(r.null_only && r.ints_only) && r.lo <= r.hi
 }
 
 /// # Safety
@@ -369,16 +332,14 @@ pub unsafe extern "C" fn sift_f2_time_window(
     npreds: c_int,
     w: *mut CF2TimeWin,
 ) -> bool {
-    // SAFETY: `w` is writable.
-    let wr = unsafe { &mut *w };
-    *wr = CF2TimeWin::default();
-    // SAFETY: `f` points to a valid `SiftF2Rel`.
-    let tcols = unsafe { (*f.cast::<CSiftF2Rel>()).spec.time_cols };
-    for (s, &tc) in tcols.iter().enumerate().take(SIFT_MANIFEST_TIME_COLS) {
-        if tc > 0
-            // SAFETY: narrows time window for slot `s`.
-            && !unsafe {
-                sift_f2_time_window_leaf(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let wr = &mut *w;
+        *wr = CF2TimeWin::default();
+        let tcols = (*f.cast::<CSiftF2Rel>()).spec.time_cols;
+        for (s, &tc) in tcols.iter().enumerate().take(SIFT_MANIFEST_TIME_COLS) {
+            if tc > 0
+                && !sift_f2_time_window_leaf(
                     tc - 1,
                     preds,
                     npreds,
@@ -386,12 +347,12 @@ pub unsafe extern "C" fn sift_f2_time_window(
                     &mut wr.lo[s],
                     &mut wr.hi[s],
                 )
+            {
+                return false;
             }
-        {
-            return false;
         }
+        true
     }
-    true
 }
 
 #[inline]
@@ -454,53 +415,51 @@ pub unsafe extern "C" fn sift_f2_l0_bounds_wanted(
     win: *const CF2TimeWin,
     key_sig: u32,
 ) -> bool {
-    if tv.is_null() {
-        return false;
-    }
-    // SAFETY: `tv` points to a valid `SiftPartTailView`.
-    let tvr = unsafe { &*tv.cast::<CSiftPartTailView>() };
-    if tvr.l0_head == INVALID_BLOCK_NUMBER {
-        return false;
-    }
-    let b = &tvr.l0_bounds;
-    let flags = b.flags;
-    if flags == 0 {
-        return true;
-    }
-    if (flags & SIFT_L0B_NONEMPTY) == 0 {
-        return false;
-    }
-    if !win.is_null() {
-        // SAFETY: `win` is readable.
-        let wr = unsafe { &*win };
-        let bits = [SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1];
-        for (s, &bit) in bits.iter().enumerate() {
-            if wr.ruse[s]
-                && (flags & bit) != 0
-                && !time_meets(b.time_min[s], b.time_max[s], wr.lo[s], wr.hi[s])
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if tv.is_null() {
+            return false;
+        }
+        let tvr = &*tv.cast::<CSiftPartTailView>();
+        if tvr.l0_head == INVALID_BLOCK_NUMBER {
+            return false;
+        }
+        let b = &tvr.l0_bounds;
+        let flags = b.flags;
+        if flags == 0 {
+            return true;
+        }
+        if (flags & SIFT_L0B_NONEMPTY) == 0 {
+            return false;
+        }
+        if !win.is_null() {
+            let wr = &*win;
+            let bits = [SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1];
+            for (s, &bit) in bits.iter().enumerate() {
+                if wr.ruse[s]
+                    && (flags & bit) != 0
+                    && !time_meets(b.time_min[s], b.time_max[s], wr.lo[s], wr.hi[s])
+                {
+                    return false;
+                }
+            }
+        }
+        if !keys.is_null() && (flags & SIFT_L0B_HAS_KEYS) != 0 {
+            let ksr = &*keys;
+            if b.key_sig == key_sig
+                && (ksr.n_in_vals > 0 || ksr.n > 1 || ksr.hull.has_lo || ksr.hull.has_hi)
             {
-                return false;
+                let mut bd: CSiftPartDesc = core::mem::zeroed();
+                bd.part_gen = u64::MAX;
+                bd.key_lo = b.key_lo;
+                bd.key_hi = b.key_hi;
+                if !sift_f2_part_overlaps(ptr::from_ref(&bd).cast::<c_void>(), keys) {
+                    return false;
+                }
             }
         }
+        true
     }
-    if !keys.is_null() && (flags & SIFT_L0B_HAS_KEYS) != 0 {
-        // SAFETY: `keys` is readable.
-        let ksr = unsafe { &*keys };
-        if b.key_sig == key_sig
-            && (ksr.n_in_vals > 0 || ksr.n > 1 || ksr.hull.has_lo || ksr.hull.has_hi)
-        {
-            // SAFETY: `CSiftPartDesc` is a plain-old-data C struct valid when all-zero.
-            let mut bd: CSiftPartDesc = unsafe { core::mem::zeroed() };
-            bd.part_gen = u64::MAX;
-            bd.key_lo = b.key_lo;
-            bd.key_hi = b.key_hi;
-            // SAFETY: checks synthetic descriptor against `keys`.
-            if !unsafe { sift_f2_part_overlaps(ptr::from_ref(&bd).cast::<c_void>(), keys) } {
-                return false;
-            }
-        }
-    }
-    true
 }
 
 fn time_hot_cut(time_unit: i64) -> i64 {

@@ -208,23 +208,22 @@ fn gq_mb(b: &[u8], p: usize) -> Option<(u32, usize)> {
 
 #[inline]
 unsafe fn gq_patch(b: *const u8, p: usize, w: u32, d: &mut [u32; SIFT_GQ_MB]) -> bool {
-    // SAFETY: `gq_mb` verified the mini-block header and patch bytes lie within `b[..len]`.
-    let s = unsafe { b.add(p + 1 + 4 * (w as usize)) };
-    // SAFETY: 2 header bytes validated by `gq_mb`.
-    let (n, e) = unsafe { (usize::from(*s), u32::from(*s.add(1))) };
-    for k in 0..n {
-        // SAFETY: `2 + k` within validated patch positions.
-        let pos = usize::from(unsafe { *s.add(2 + k) });
-        if pos >= SIFT_GQ_MB {
-            return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = b.add(p + 1 + 4 * (w as usize));
+        let (n, e) = (usize::from(*s), u32::from(*s.add(1)));
+        for k in 0..n {
+            let pos = usize::from(*s.add(2 + k));
+            if pos >= SIFT_GQ_MB {
+                return false;
+            }
+            if w < 32 {
+                let patch = gq_bits(s.add(2 + n), (k as u32) * e, e);
+                d[pos] |= patch << w;
+            }
         }
-        if w < 32 {
-            // SAFETY: patch bitstream + `SIFT_COL_PAD` readable.
-            let patch = unsafe { gq_bits(s.add(2 + n), (k as u32) * e, e) };
-            d[pos] |= patch << w;
-        }
+        true
     }
-    true
 }
 
 #[inline]

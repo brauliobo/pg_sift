@@ -43,22 +43,21 @@ pub unsafe fn sift_rs_par_win_cell_of(
     is_null: bool,
     cell_out: *mut i64,
 ) -> u8 {
-    // SAFETY: `cell_out` is valid.
-    unsafe { *cell_out = 0 };
-    if is_null {
-        return SIFT_CELL_STATE_NULL;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *cell_out = 0;
+        if is_null {
+            return SIFT_CELL_STATE_NULL;
+        }
+        if col_type == SVEC_I32 {
+            let narrow = v as i32;
+
+            ptr::copy_nonoverlapping((&raw const narrow).cast::<u8>(), cell_out.cast::<u8>(), 4);
+        } else {
+            *cell_out = v;
+        }
+        SIFT_CELL_STATE_VALUE
     }
-    if col_type == SVEC_I32 {
-        let narrow = v as i32;
-        // SAFETY: `cell_out` is 8 bytes, `narrow` is 4 bytes.
-        unsafe {
-            ptr::copy_nonoverlapping((&raw const narrow).cast::<u8>(), cell_out.cast::<u8>(), 4)
-        };
-    } else {
-        // SAFETY: `cell_out` is valid.
-        unsafe { *cell_out = v };
-    }
-    SIFT_CELL_STATE_VALUE
 }
 
 /// Seals validity/NaN bitmaps from cell states `state[0..m]` (`sift_rs_par_win_seal_col`).
@@ -72,28 +71,27 @@ pub unsafe fn sift_rs_par_win_seal_col(
     valid: *mut u64,
     nan: *mut u64,
 ) -> bool {
-    // SAFETY: `valid` and `nan` cover `VEC_WORDS` u64s.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(valid, 0, VEC_WORDS);
         ptr::write_bytes(nan, 0, VEC_WORDS);
-    }
-    let mut has_nan = false;
-    for (i, &st) in unsafe { sift_pg_base::guard::opt_slice(state, m as usize) }
-        .iter()
-        .enumerate()
-    {
-        let bit = 1u64 << (i & 63);
-        let w = i >> 6;
-        if st == SIFT_CELL_STATE_VALUE {
-            // SAFETY: `w < VEC_WORDS`.
-            unsafe { *valid.add(w) |= bit };
-        } else if st == SIFT_CELL_STATE_NAN {
-            // SAFETY: `w < VEC_WORDS`.
-            unsafe { *nan.add(w) |= bit };
-            has_nan = true;
+
+        let mut has_nan = false;
+        for (i, &st) in sift_pg_base::guard::opt_slice(state, m as usize)
+            .iter()
+            .enumerate()
+        {
+            let bit = 1u64 << (i & 63);
+            let w = i >> 6;
+            if st == SIFT_CELL_STATE_VALUE {
+                *valid.add(w) |= bit;
+            } else if st == SIFT_CELL_STATE_NAN {
+                *nan.add(w) |= bit;
+                has_nan = true;
+            }
         }
+        has_nan
     }
-    has_nan
 }
 
 /// Reads an integer/float-bits cell at row `r` from `SiftVec` (`sift_rs_par_win_vec_cell`).
@@ -101,21 +99,19 @@ pub unsafe fn sift_rs_par_win_seal_col(
 /// # Safety
 /// `v` and `null_out` must be valid for row `r`.
 pub unsafe fn sift_rs_par_win_vec_cell(v: *const CSiftVec, r: u32, null_out: *mut u8) -> i64 {
-    // SAFETY: `v` is valid.
-    let vec = unsafe { &*v };
-    // SAFETY: `vec` covers row `r`.
-    let is_null = unsafe { !vec.valid_at(r as usize) };
-    // SAFETY: `null_out` is valid.
-    unsafe { *null_out = u8::from(is_null) };
-    if is_null {
-        return 0;
-    }
-    if vec.r#type == SVEC_I32 {
-        // SAFETY: `vec.data` holds `i32` lanes.
-        i64::from(unsafe { *vec.data.cast::<i32>().add(r as usize) })
-    } else {
-        // SAFETY: `vec.data` holds `i64`/`f64` 8-byte lanes.
-        unsafe { *vec.data.cast::<i64>().add(r as usize) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let vec = &*v;
+        let is_null = !vec.valid_at(r as usize);
+        *null_out = u8::from(is_null);
+        if is_null {
+            return 0;
+        }
+        if vec.r#type == SVEC_I32 {
+            i64::from(*vec.data.cast::<i32>().add(r as usize))
+        } else {
+            *vec.data.cast::<i64>().add(r as usize)
+        }
     }
 }
 

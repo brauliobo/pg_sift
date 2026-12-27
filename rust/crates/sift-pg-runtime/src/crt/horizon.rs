@@ -178,67 +178,67 @@ pub unsafe extern "C" fn sift_rs_r3_horizon_vac_acquire(
     pin_existing: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reading relation `rd_lockInfo.lockRelId` and `LockHeldByMe` are infallible.
-    let lr = unsafe { sift_r3_host_rel_lock_id(index) };
-    // SAFETY: `LockHeldByMe` is infallible.
-    if !unsafe { sift_r3_host_vac_lock_held(lr) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let lr = sift_r3_host_rel_lock_id(index);
+        if !sift_r3_host_vac_lock_held(lr) {
+            HORIZON.with(|cell| {
+                let mut st = cell.borrow_mut();
+                if let Some(idx) = st.find(lr, false) {
+                    st.holds[idx] = VacuumReadHold::default();
+                }
+            });
+        }
+        st_try!(sift_r3_host_vac_lock_share(index, err));
+        sift_r3_host_xact_touch();
+
+        if HORIZON
+            .with(|cell| !core::mem::replace(&mut cell.borrow_mut().callbacks_registered, true))
+        {
+            sift_r3_host_register_horizon_cbs();
+        }
+
+        let need_fence = HORIZON.with(|cell| {
+            let mut st = cell.borrow_mut();
+            let idx = st.find(lr, true)?;
+            let h = &st.holds[idx];
+            let want = (h.depth == 0 && !pin_existing)
+                || (h.depth > 0 && !pin_existing && !fxid_is_valid(h.fence));
+            Some((idx, want))
+        });
+        let Some((idx, want_fence)) = need_fence else {
+            return SiftStatus::Ok;
+        };
+
+        let mut fence = 0u64;
+        if want_fence {
+            st_try!(sift_r3_host_horizon_compute(index, &mut fence, err));
+        }
+        let subxid = sift_r3_host_current_subxid();
         HORIZON.with(|cell| {
             let mut st = cell.borrow_mut();
-            if let Some(idx) = st.find(lr, false) {
-                st.holds[idx] = VacuumReadHold::default();
+            let h = &mut st.holds[idx];
+            if h.depth == 0 {
+                h.pin_depth = 0;
+                h.nframes = 0;
+                h.fence = if pin_existing { 0 } else { fence };
+            } else if !pin_existing && !fxid_is_valid(h.fence) {
+                h.fence = fence;
+            }
+            h.depth += 1;
+            if pin_existing {
+                h.pin_depth += 1;
+            }
+            if h.nframes < MAX_VACUUM_HOLD_FRAMES {
+                h.frames[h.nframes] = VacuumHoldFrame {
+                    subxid,
+                    is_pin: pin_existing,
+                };
+                h.nframes += 1;
             }
         });
+        SiftStatus::Ok
     }
-    // SAFETY: `LockPage` wrapped in `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_r3_host_vac_lock_share(index, err) });
-    sift_r3_host_xact_touch();
-
-    if HORIZON.with(|cell| !core::mem::replace(&mut cell.borrow_mut().callbacks_registered, true)) {
-        sift_r3_host_register_horizon_cbs();
-    }
-
-    let need_fence = HORIZON.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let idx = st.find(lr, true)?;
-        let h = &st.holds[idx];
-        let want = (h.depth == 0 && !pin_existing)
-            || (h.depth > 0 && !pin_existing && !fxid_is_valid(h.fence));
-        Some((idx, want))
-    });
-    let Some((idx, want_fence)) = need_fence else {
-        return SiftStatus::Ok;
-    };
-
-    let mut fence = 0u64;
-    if want_fence {
-        // SAFETY: computes horizon inside `SIFT_HOST_TRY`.
-        st_try!(unsafe { sift_r3_host_horizon_compute(index, &mut fence, err) });
-    }
-    // SAFETY: `GetCurrentSubTransactionId` is infallible.
-    let subxid = unsafe { sift_r3_host_current_subxid() };
-    HORIZON.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let h = &mut st.holds[idx];
-        if h.depth == 0 {
-            h.pin_depth = 0;
-            h.nframes = 0;
-            h.fence = if pin_existing { 0 } else { fence };
-        } else if !pin_existing && !fxid_is_valid(h.fence) {
-            h.fence = fence;
-        }
-        h.depth += 1;
-        if pin_existing {
-            h.pin_depth += 1;
-        }
-        if h.nframes < MAX_VACUUM_HOLD_FRAMES {
-            h.frames[h.nframes] = VacuumHoldFrame {
-                subxid,
-                is_pin: pin_existing,
-            };
-            h.nframes += 1;
-        }
-    });
-    SiftStatus::Ok
 }
 
 fn vacuum_read_release(lr: CLockRelId, prefer_pin: bool) {
@@ -295,8 +295,7 @@ pub unsafe extern "C" fn sift_horizon_vacuum_read_end(index: *mut HostRel) {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_horizon_vacuum_read_end_lockrel(lock_rel: CLockRelId) {
     vacuum_read_release(lock_rel, true);
-    // SAFETY: checks `LockHeldByMe` and calls `LockRelease`.
-    unsafe { sift_r3_host_vac_unlock_share_lr(lock_rel) };
+    sift_r3_host_vac_unlock_share_lr(lock_rel);
 }
 
 /// Fallible Rust core of `sift_horizon_read_guard`.
@@ -308,15 +307,15 @@ pub unsafe extern "C" fn sift_rs_r3_horizon_read_guard(
     out_guarded: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads `MyProc->xmin` and `MyProc->statusFlags`.
-    let guarded = unsafe { sift_r3_host_proc_needs_read_guard() };
-    if guarded {
-        // SAFETY: acquires read pin inside `SIFT_HOST_TRY`.
-        st_try!(unsafe { sift_rs_r3_horizon_vac_acquire(index, true, err) });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let guarded = sift_r3_host_proc_needs_read_guard();
+        if guarded {
+            st_try!(sift_rs_r3_horizon_vac_acquire(index, true, err));
+        }
+        *out_guarded = guarded;
+        SiftStatus::Ok
     }
-    // SAFETY: `out_guarded` is writable.
-    unsafe { *out_guarded = guarded };
-    SiftStatus::Ok
 }
 
 /// Replaces `sift_horizon_read_unguard` from `src/core/horizon.c`.
@@ -354,58 +353,53 @@ pub unsafe fn sift_horizon_vacuum_reading_other(
     index: *mut sift_abi::HostRel,
     self_fence: *mut CFullTransactionId,
 ) -> bool {
-    if !self_fence.is_null() {
-        // SAFETY: `self_fence` is non-null and writable.
-        unsafe { (*self_fence).value = 0 };
-    }
-    // SAFETY: conditional exclusive lock probe is infallible.
-    if !unsafe { sift_r3_host_vac_cond_lock_excl_and_unlock(index) } {
-        return true;
-    }
-    // SAFETY: `IsInParallelMode` is infallible.
-    if unsafe { sift_r3_host_in_parallel_mode() } {
-        return !self_fence.is_null();
-    }
-    // SAFETY: reads lockRelId and checks `LockHeldByMe`.
-    let lr = unsafe { sift_r3_host_rel_lock_id(index) };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if unsafe { sift_r3_host_vac_lock_held(lr) } {
-        let fence_opt = HORIZON.with(|cell| {
-            let mut st = cell.borrow_mut();
-            let idx = st.find(lr, false)?;
-            let h = &st.holds[idx];
-            if h.depth == 0 || h.pin_depth > 0 || !fxid_is_valid(h.fence) {
-                None
-            } else {
-                Some(h.fence)
-            }
-        });
-        match fence_opt {
-            None => return true,
-            Some(f) => {
-                if !self_fence.is_null() {
-                    // SAFETY: `self_fence` is non-null and writable.
-                    unsafe { (*self_fence).value = f };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !self_fence.is_null() {
+            (*self_fence).value = 0;
+        }
+        if !sift_r3_host_vac_cond_lock_excl_and_unlock(index) {
+            return true;
+        }
+        if sift_r3_host_in_parallel_mode() {
+            return !self_fence.is_null();
+        }
+        let lr = sift_r3_host_rel_lock_id(index);
+        if sift_r3_host_vac_lock_held(lr) {
+            let fence_opt = HORIZON.with(|cell| {
+                let mut st = cell.borrow_mut();
+                let idx = st.find(lr, false)?;
+                let h = &st.holds[idx];
+                if h.depth == 0 || h.pin_depth > 0 || !fxid_is_valid(h.fence) {
+                    None
+                } else {
+                    Some(h.fence)
                 }
-                return false;
+            });
+            match fence_opt {
+                None => return true,
+                Some(f) => {
+                    if !self_fence.is_null() {
+                        (*self_fence).value = f;
+                    }
+                    return false;
+                }
             }
         }
+        false
     }
-    false
 }
 
 /// Replaces `sift_standby_replay_floor` from `src/core/horizon.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_standby_replay_floor() -> u64 {
-    // SAFETY: delegates to `sift_maint_standby_info`.
-    unsafe { sift_r3_host_standby_replay_floor() }
+    sift_r3_host_standby_replay_floor()
 }
 
 /// Replaces `sift_standby_feedback_horizon` from `src/core/horizon.c`.
 pub fn sift_standby_feedback_horizon() -> CFullTransactionId {
     // SAFETY: scans PG replication slots & walsenders under PG locks.
     CFullTransactionId {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        value: unsafe { sift_r3_host_standby_feedback_horizon() },
+        value: sift_r3_host_standby_feedback_horizon(),
     }
 }

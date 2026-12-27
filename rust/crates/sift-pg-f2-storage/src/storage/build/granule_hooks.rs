@@ -144,55 +144,49 @@ pub unsafe fn sift_f2d_part_key_marks_load_try(
     km_out: *mut *const c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *km_out = ptr::null() };
-    let p = unsafe { &mut *part };
-    if p.key_marks_read {
-        if !p.key_marks.is_null() {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *km_out = ptr::null();
+        let p = &mut *part;
+        if p.key_marks_read {
+            if !p.key_marks.is_null() {
                 *km_out = ptr::addr_of!((*p.key_marks.cast::<W5KeyMarksCache>()).km).cast();
             }
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    p.key_marks_read = true;
-    if unsafe { sift_f2d_part_section(part, SEC_KEY_MARKS) }.is_null() {
-        return SiftStatus::Ok;
-    }
-    let part_cx = unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(part.cast()) };
-    let old = unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() };
-    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(part_cx) };
-    let cache = unsafe { pg_alloc(part_cx, core::mem::size_of::<W5KeyMarksCache>(), true) }
-        .cast::<W5KeyMarksCache>();
-    let mut len = 0u64;
-    let mut blob = ptr::null_mut();
-    let st =
-        unsafe { sift_f2d_part_read_sec_try(rel, part, SEC_KEY_MARKS, &mut len, &mut blob, err) };
-    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    if cache.is_null() {
-        return SiftStatus::ErrOom;
-    }
-    unsafe { (*cache).blob = blob };
-    let emsg = unsafe {
-        sift_key_marks_open(
+        p.key_marks_read = true;
+        if sift_f2d_part_section(part, SEC_KEY_MARKS).is_null() {
+            return SiftStatus::Ok;
+        }
+        let part_cx = sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(part.cast());
+        let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
+        crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(part_cx);
+        let cache = pg_alloc(part_cx, core::mem::size_of::<W5KeyMarksCache>(), true)
+            .cast::<W5KeyMarksCache>();
+        let mut len = 0u64;
+        let mut blob = ptr::null_mut();
+        let st = sift_f2d_part_read_sec_try(rel, part, SEC_KEY_MARKS, &mut len, &mut blob, err);
+        crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old);
+        sift_pg_base::try_status!(st);
+        if cache.is_null() {
+            return SiftStatus::ErrOom;
+        }
+        (*cache).blob = blob;
+        let emsg = sift_key_marks_open(
             blob,
             len,
             spec.cast(),
             p.hdr.ngranules,
             ptr::addr_of_mut!((*cache).km),
-        )
-    };
-    if !emsg.is_null() {
-        let s = unsafe { CStr::from_ptr(emsg) }
-            .to_str()
-            .unwrap_or("corrupt key marks");
-        return set_err_msg(err, SiftStatus::ErrCorruptIndex, &format!("{s}."));
+        );
+        if !emsg.is_null() {
+            let s = CStr::from_ptr(emsg).to_str().unwrap_or("corrupt key marks");
+            return set_err_msg(err, SiftStatus::ErrCorruptIndex, &format!("{s}."));
+        }
+        p.key_marks = cache.cast();
+        *km_out = ptr::addr_of!((*cache).km).cast();
+        SiftStatus::Ok
     }
-    p.key_marks = cache.cast();
-    unsafe { *km_out = ptr::addr_of!((*cache).km).cast() };
-    SiftStatus::Ok
 }
 
 #[inline]
@@ -316,89 +310,75 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
     wide_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *wide_out = false;
-    let rbr = unsafe { &*rb.cast::<CSiftRowBuf>() };
-    let ncols = rbr.ncols.max(0) as usize;
-    let mut cols: Vec<CColIn> = vec![unsafe { zeroed() }; ncols.max(1)];
-    let mut gcols: Vec<CColIn> = vec![unsafe { zeroed() }; ncols.max(1)];
-    let mut spec: CSiftPartSpec = unsafe { zeroed() };
-    spec.ncols = rbr.ncols;
-    let all = unsafe {
-        crate::f2::storage::l0::rowbuf::sift_rowbuf_rows(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *wide_out = false;
+        let rbr = &*rb.cast::<CSiftRowBuf>();
+        let ncols = rbr.ncols.max(0) as usize;
+        let mut cols: Vec<CColIn> = vec![zeroed(); ncols.max(1)];
+        let mut gcols: Vec<CColIn> = vec![zeroed(); ncols.max(1)];
+        let mut spec: CSiftPartSpec = zeroed();
+        spec.ncols = rbr.ncols;
+        let all = crate::f2::storage::l0::rowbuf::sift_rowbuf_rows(
             rb.cast_mut().cast(),
             cols.as_mut_ptr(),
             ptr::addr_of!(spec).cast(),
-        )
-    };
-    let mut room = 0;
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
+        );
+        let mut room = 0;
+        let st = crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::part::sift_r3_rows_granule_len(
                 ptr::addr_of!(all).cast(),
                 from,
                 &mut room,
             )
-        })
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let to = to_in.min(from + room);
-    let all_cols = all.cols;
-    for c in 0..ncols {
-        let col = unsafe { all_cols.add(c) };
-        let g1 = unsafe { (*col).group1 };
-        let slice_from = if g1 > 0 {
-            unsafe { *(*all_cols.add(usize::from(g1 - 1))).eoff.add(from as usize) as c_int }
-        } else {
-            from
-        };
-        gcols[c] = unsafe { crate::f2::storage::granule::core::sift_colin_slice(col, slice_from) };
-    }
-    let mut gi: CGranuleIn = unsafe { zeroed() };
-    gi.nrows = to - from;
-    gi.ncols = rbr.ncols;
-    gi.tid = unsafe { rbr.tid.add(from as usize) };
-    gi.cols = gcols.as_ptr();
-    let mut wide = false;
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
+        });
+        sift_pg_base::try_status!(st);
+        let to = to_in.min(from + room);
+        let all_cols = all.cols;
+        for c in 0..ncols {
+            let col = all_cols.add(c);
+            let g1 = (*col).group1;
+            let slice_from = if g1 > 0 {
+                *(*all_cols.add(usize::from(g1 - 1))).eoff.add(from as usize) as c_int
+            } else {
+                from
+            };
+            gcols[c] = crate::f2::storage::granule::core::sift_colin_slice(col, slice_from);
+        }
+        let mut gi: CGranuleIn = zeroed();
+        gi.nrows = to - from;
+        gi.ncols = rbr.ncols;
+        gi.tid = rbr.tid.add(from as usize);
+        gi.cols = gcols.as_ptr();
+        let mut wide = false;
+        let st = crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::put::sift_rs_granule_has_wide_str(&gi, &mut wide)
-        })
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    if wide {
-        *wide_out = true;
-        return SiftStatus::Ok;
-    }
-    let zeros = [0u8; SIFT_L0_BATCH_HDR_SIZE];
-    let mut s = ptr::null_mut();
-    let st = unsafe {
-        sift_f2d_make_strinfo_bytes_try(
+        });
+        sift_pg_base::try_status!(st);
+        if wide {
+            *wide_out = true;
+            return SiftStatus::Ok;
+        }
+        let zeros = [0u8; SIFT_L0_BATCH_HDR_SIZE];
+        let mut s = ptr::null_mut();
+        let st = sift_f2d_make_strinfo_bytes_try(
             zeros.as_ptr(),
             SIFT_L0_BATCH_HDR_SIZE as c_int,
             &mut s,
             err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let mut gdesc = CGranuleDesc::default();
-    let st = unsafe {
-        crate::f2::storage::granule::put::sift_rs_granule_encode(
+        );
+        sift_pg_base::try_status!(st);
+        let mut gdesc = CGranuleDesc::default();
+        let st = crate::f2::storage::granule::put::sift_rs_granule_encode(
             s.cast::<CStringInfoData>(),
             &gi,
             &mut gdesc,
             err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    unsafe {
+        );
+        if st != SiftStatus::Ok {
+            return st;
+        }
+
         let mut lo = *rbr.keys.add(from as usize);
         let mut hi = lo;
         for r in (from + 1)..to {
@@ -420,8 +400,9 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
         h.key_hi = hi;
         *to_out = to;
         *si_out = s;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 unsafe fn open_l0_granule_batch(
@@ -467,34 +448,31 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
     want_cols: *const bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut v: CGranuleView = unsafe { zeroed() };
-    let (nrows, xmin, cmin) = match unsafe { open_l0_granule_batch(rel.cast(), b, &mut v, err) } {
-        Ok(x) => x,
-        Err(st) => return st,
-    };
-    if tid != 0 {
-        let mut tids = [0u64; SIFT_GRANULE_ROWS];
-        let st = unsafe {
-            crate::guard::run_ffi(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut v: CGranuleView = zeroed();
+        let (nrows, xmin, cmin) = match open_l0_granule_batch(rel.cast(), b, &mut v, err) {
+            Ok(x) => x,
+            Err(st) => return st,
+        };
+        if tid != 0 {
+            let mut tids = [0u64; SIFT_GRANULE_ROWS];
+            let st = crate::guard::run_ffi(err, || {
                 crate::f2::storage::granule::core::sift_rs_granule_tids_head(
                     &v,
                     nrows as c_int,
                     tids.as_mut_ptr(),
                 )
-            })
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let mut r = 0usize;
-        while r < nrows as usize && tids[r] != tid {
-            r += 1;
-        }
-        if r < nrows as usize {
-            let mut vers = vec![CRowVer { xmin: 0, cmin: 0 }; r + 1];
-            vers[r] = CRowVer { xmin, cmin };
-            return unsafe {
-                crate::guard::run_ffi(err, || {
+            });
+            sift_pg_base::try_status!(st);
+            let mut r = 0usize;
+            while r < nrows as usize && tids[r] != tid {
+                r += 1;
+            }
+            if r < nrows as usize {
+                let mut vers = vec![CRowVer { xmin: 0, cmin: 0 }; r + 1];
+                vers[r] = CRowVer { xmin, cmin };
+                return crate::guard::run_ffi(err, || {
                     crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
                         rb.cast(),
                         ptr::addr_of!(v),
@@ -506,14 +484,12 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
                         (r + 1) as c_int,
                         ptr::null(),
                     )
-                })
-            };
+                });
+            }
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    if !want_cols.is_null() {
-        return unsafe {
-            crate::guard::run_ffi(err, || {
+        if !want_cols.is_null() {
+            return crate::guard::run_ffi(err, || {
                 crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
                     rb.cast(),
                     ptr::addr_of!(v),
@@ -525,11 +501,10 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
                     nrows as c_int,
                     want_cols,
                 )
-            })
-        };
-    }
-    let vers = vec![CRowVer { xmin, cmin }; nrows as usize];
-    unsafe {
+            });
+        }
+        let vers = vec![CRowVer { xmin, cmin }; nrows as usize];
+
         crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
                 rb.cast(),
@@ -612,9 +587,7 @@ pub unsafe fn sift_f2d_l0_dir_release_try(
             )
         })
     };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     if pages.n > 0 {
         let ior = unsafe { &*io_p };
         if let Some(rel_fn) = ior.release {
@@ -651,7 +624,7 @@ struct CColInFull {
     _tail: [u8; 15],
 }
 
-unsafe fn w5_extract_cell(
+fn w5_extract_cell(
     col: &CColInFull,
     r: usize,
     allow_num_exc: bool,
@@ -721,69 +694,66 @@ pub unsafe fn sift_f2d_uniq_filter_begin_try(
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out_ptr = ptr::null_mut() };
-    if rel.is_null() || est_rows == 0 || est_rows > SIFT_UNIQ_FILTER_MAX_ROWS {
-        return SiftStatus::Ok;
-    }
-    let mut ver = 0u16;
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out_ptr = ptr::null_mut();
+        if rel.is_null() || est_rows == 0 || est_rows > SIFT_UNIQ_FILTER_MAX_ROWS {
+            return SiftStatus::Ok;
+        }
+        let mut ver = 0u16;
+        let st = crate::guard::run_ffi(err, || {
             crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(
                 rel, 0, &mut ver,
             )
-        })
-    };
-    if st != SiftStatus::Ok || ver < SIFT_PARTHDR_VERSION_2_3 {
-        return st;
-    }
-    let mut info: CUniqFilterPgInfo = unsafe { zeroed() };
-    let mut ok = false;
-    let st =
-        unsafe { sift_f2d_uniq_filter_pg_init_try(rel, cx, (&raw mut info).cast(), &mut ok, err) };
-    if st != SiftStatus::Ok || !ok {
-        return st;
-    }
-    let nblocks = uniq_bloom_nblocks(est_rows as u32, SIFT_UNIQ_BLOOM_BPK);
-    let max_keys = SIFT_UNIQ_FILTER_MAX_ROWS
-        .min((nblocks as u64) * SIFT_UNIQ_BLOOM_BLOCK_BITS / (SIFT_UNIQ_BLOOM_BPK as u64) + 64)
-        as u32;
-    let total_bytes = core::mem::size_of::<CUniqFilterHdr>()
-        + (nblocks as usize) * (SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize);
-    let buf = unsafe { pg_alloc(cx, total_bytes, true) };
-    if buf.is_null() {
-        return SiftStatus::ErrOom;
-    }
-    let scratch = if info.need_scratch {
-        let s = unsafe {
-            crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_create(
+        });
+        if st != SiftStatus::Ok || ver < SIFT_PARTHDR_VERSION_2_3 {
+            return st;
+        }
+        let mut info: CUniqFilterPgInfo = zeroed();
+        let mut ok = false;
+        let st = sift_f2d_uniq_filter_pg_init_try(rel, cx, (&raw mut info).cast(), &mut ok, err);
+        if st != SiftStatus::Ok || !ok {
+            return st;
+        }
+        let nblocks = uniq_bloom_nblocks(est_rows as u32, SIFT_UNIQ_BLOOM_BPK);
+        let max_keys = SIFT_UNIQ_FILTER_MAX_ROWS
+            .min((nblocks as u64) * SIFT_UNIQ_BLOOM_BLOCK_BITS / (SIFT_UNIQ_BLOOM_BPK as u64) + 64)
+            as u32;
+        let total_bytes = core::mem::size_of::<CUniqFilterHdr>()
+            + (nblocks as usize) * (SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize);
+        let buf = pg_alloc(cx, total_bytes, true);
+        if buf.is_null() {
+            return SiftStatus::ErrOom;
+        }
+        let scratch = if info.need_scratch {
+            let s = crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_create(
                 cx,
                 c"sift uniq filter scratch".as_ptr(),
                 err,
-            )
+            );
+            if s.is_null() {
+                return SiftStatus::ErrOom;
+            }
+            s
+        } else {
+            ptr::null_mut()
         };
-        if s.is_null() {
-            return SiftStatus::ErrOom;
-        }
-        s
-    } else {
-        ptr::null_mut()
-    };
-    let words = unsafe {
-        buf.add(core::mem::size_of::<CUniqFilterHdr>())
-            .cast::<u64>()
-    };
-    let boxed = Box::into_raw(Box::new(UniqFilterBuild {
-        info,
-        scratch,
-        aborted: false,
-        nblocks,
-        nkeys: 0,
-        max_keys,
-        buf,
-        words,
-    }));
-    unsafe { *out_ptr = boxed.cast() };
-    SiftStatus::Ok
+        let words = buf
+            .add(core::mem::size_of::<CUniqFilterHdr>())
+            .cast::<u64>();
+        let boxed = Box::into_raw(Box::new(UniqFilterBuild {
+            info,
+            scratch,
+            aborted: false,
+            nblocks,
+            nkeys: 0,
+            max_keys,
+            buf,
+            words,
+        }));
+        *out_ptr = boxed.cast();
+        SiftStatus::Ok
+    }
 }
 
 pub unsafe fn sift_f2d_uniq_filter_add_cols_try(
@@ -793,104 +763,98 @@ pub unsafe fn sift_f2d_uniq_filter_add_cols_try(
     nrows: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let br = unsafe { &mut *b.cast::<UniqFilterBuild>() };
-    if br.aborted {
-        return SiftStatus::Ok;
-    }
-    if cols.is_null() {
-        br.aborted = true;
-        return SiftStatus::Ok;
-    }
-    let cols_p = cols.cast::<CColInFull>();
-    for r in 0..nrows as usize {
-        let mut fp64 = SIFT_FIB64;
-        let mut has_null = false;
-        let mut ok = true;
-        for k in 0..br.info.nkey_cols as usize {
-            let c = br.info.leaf[k];
-            let lanes = br.info.lanes[k];
-            let mut v = [unsafe { zeroed::<CColValueFull>() }; 2];
-            let mut nl = false;
-            let mut h64 = 0u64;
-            if c + lanes > ncols
-                || !unsafe {
-                    w5_extract_cell(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let br = &mut *b.cast::<UniqFilterBuild>();
+        if br.aborted {
+            return SiftStatus::Ok;
+        }
+        if cols.is_null() {
+            br.aborted = true;
+            return SiftStatus::Ok;
+        }
+        let cols_p = cols.cast::<CColInFull>();
+        for r in 0..nrows as usize {
+            let mut fp64 = SIFT_FIB64;
+            let mut has_null = false;
+            let mut ok = true;
+            for k in 0..br.info.nkey_cols as usize {
+                let c = br.info.leaf[k];
+                let lanes = br.info.lanes[k];
+                let mut v = [zeroed::<CColValueFull>(); 2];
+                let mut nl = false;
+                let mut h64 = 0u64;
+                if c + lanes > ncols
+                    || !w5_extract_cell(
                         &*cols_p.add(c as usize),
                         r,
                         br.info.is_numeric[k],
                         &mut v[0],
                         &mut nl,
                     )
+                {
+                    ok = false;
+                    break;
                 }
-            {
-                ok = false;
-                break;
-            }
-            if !nl && lanes == 2 {
-                let mut l1n = false;
-                if !unsafe {
-                    w5_extract_cell(
+                if !nl && lanes == 2 {
+                    let mut l1n = false;
+                    if !w5_extract_cell(
                         &*cols_p.add((c + 1) as usize),
                         r,
                         false,
                         &mut v[1],
                         &mut l1n,
-                    )
-                } || (l1n && !v[0].isnull)
-                {
-                    ok = false;
-                    break;
+                    ) || (l1n && !v[0].isnull)
+                    {
+                        ok = false;
+                        break;
+                    }
                 }
-            }
-            if nl {
-                has_null = true;
-            } else {
-                let st = unsafe {
-                    sift_f2d_uniq_filter_pg_hash_try(
+                if nl {
+                    has_null = true;
+                } else {
+                    let st = sift_f2d_uniq_filter_pg_hash_try(
                         br.info.pg_ctx,
                         k as c_int,
                         v.as_ptr().cast(),
                         br.scratch,
                         &mut h64,
                         err,
-                    )
-                };
-                if st != SiftStatus::Ok {
-                    return st;
+                    );
+                    sift_pg_base::try_status!(st);
                 }
+                let mix = h64
+                    .wrapping_add(SIFT_FIB64)
+                    .wrapping_add(fp64 << 6)
+                    .wrapping_add(fp64 >> 2);
+                fp64 = sift_fmix64(fp64 ^ mix);
             }
-            let mix = h64
-                .wrapping_add(SIFT_FIB64)
-                .wrapping_add(fp64 << 6)
-                .wrapping_add(fp64 >> 2);
-            fp64 = sift_fmix64(fp64 ^ mix);
-        }
-        if !ok {
-            br.aborted = true;
-            break;
-        }
-        if !(has_null && !br.info.nulls_not_distinct) {
-            if br.nkeys >= br.max_keys {
+            if !ok {
                 br.aborted = true;
                 break;
             }
-            unsafe { uniq_bloom_put(br.words, br.nblocks, uniq_bloom_tag(fp64)) };
-            br.nkeys += 1;
+            if !(has_null && !br.info.nulls_not_distinct) {
+                if br.nkeys >= br.max_keys {
+                    br.aborted = true;
+                    break;
+                }
+                uniq_bloom_put(br.words, br.nblocks, uniq_bloom_tag(fp64));
+                br.nkeys += 1;
+            }
+            if !br.scratch.is_null() && ((r + 1) % 256) == 0 {
+                crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset(br.scratch);
+            }
         }
-        if !br.scratch.is_null() && ((r + 1) % 256) == 0 {
-            unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset(br.scratch) };
+        if !br.scratch.is_null() {
+            crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset(br.scratch);
         }
+        SiftStatus::Ok
     }
-    if !br.scratch.is_null() {
-        unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset(br.scratch) };
-    }
-    SiftStatus::Ok
 }
 
 pub unsafe fn sift_f2d_uniq_filter_finish(b: *mut c_void, len_out: *mut u64) -> *mut c_void {
-    if !len_out.is_null() {
-        unsafe { *len_out = 0 };
-    }
+    // SAFETY: caller guarantees `len_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(len_out, 0) };
     if b.is_null() {
         return ptr::null_mut();
     }
@@ -909,9 +873,7 @@ pub unsafe fn sift_f2d_uniq_filter_finish(b: *mut c_void, len_out: *mut u64) -> 
         nblocks: br.nblocks,
         nkeys: br.nkeys,
     };
-    unsafe {
-        ptr::write_unaligned(br.buf.cast::<CUniqFilterHdr>(), hdr);
-    }
+    unsafe { ptr::write_unaligned(br.buf.cast::<CUniqFilterHdr>(), hdr) };
     if !len_out.is_null() {
         unsafe {
             *len_out = (core::mem::size_of::<CUniqFilterHdr>() as u64)

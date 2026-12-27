@@ -112,9 +112,7 @@ pub unsafe fn sift_compact_drop_row_wide(
     r: c_int,
     ev: *mut c_void,
 ) {
-    unsafe {
-        pg_result(rel, || sift_rs_compact_drop_row_wide(rel, rb, r, ev));
-    }
+    unsafe { pg_result(rel, || sift_rs_compact_drop_row_wide(rel, rb, r, ev)) };
 }
 
 pub unsafe fn sift_rs_compact_drop_row_wide(
@@ -191,62 +189,55 @@ pub unsafe fn sift_rs_compact_bits_of(
     hc: *mut c_void,
     dead_out: *mut CCompactDead,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: zeroes `dead_out`.
-    unsafe { *dead_out = CCompactDead::default() };
-    // SAFETY: `d` points to a valid `SiftPartDesc`.
-    let dr = unsafe { &*d.cast::<CSiftPartDesc>() };
-    if dr.dv_blk == INVALID_BLOCK_NUMBER {
-        return Ok(());
-    }
-    let flags = dr.flags;
-    let dv_max_xid = dr.dv_max_xid;
-    // SAFETY: reads horizon from `hc`.
-    let horizon = unsafe { sift_f2d_xid_horizon_value(hc) };
-    let sealed = (flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0 && dv_max_xid < horizon;
-    let ng = ngranules.max(1) as usize;
-    let ptr_bytes = ng * core::mem::size_of::<*mut u64>();
-    // SAFETY: allocates bitmap pointer arrays in CurrentMemoryContext.
-    let all = unsafe { pg_alloc(ptr::null_mut(), ptr_bytes, true) }.cast::<*mut u64>();
-    if all.is_null() {
-        return Err(oom_err());
-    }
-    let (settled, committed) = if sealed {
-        (all, all)
-    } else {
-        // SAFETY: allocates separate `settled` and `committed` arrays.
-        let s = unsafe { pg_alloc(ptr::null_mut(), ptr_bytes, true) }.cast::<*mut u64>();
-        // SAFETY: allocates `committed`.
-        let c = unsafe { pg_alloc(ptr::null_mut(), ptr_bytes, true) }.cast::<*mut u64>();
-        if s.is_null() || c.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *dead_out = CCompactDead::default();
+        let dr = &*d.cast::<CSiftPartDesc>();
+        if dr.dv_blk == INVALID_BLOCK_NUMBER {
+            return Ok(());
+        }
+        let flags = dr.flags;
+        let dv_max_xid = dr.dv_max_xid;
+        let horizon = sift_f2d_xid_horizon_value(hc);
+        let sealed = (flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0 && dv_max_xid < horizon;
+        let ng = ngranules.max(1) as usize;
+        let ptr_bytes = ng * core::mem::size_of::<*mut u64>();
+        let all = pg_alloc(ptr::null_mut(), ptr_bytes, true).cast::<*mut u64>();
+        if all.is_null() {
             return Err(oom_err());
         }
-        (s, c)
-    };
-    // SAFETY: initializes `dead_out`.
-    unsafe {
+        let (settled, committed) = if sealed {
+            (all, all)
+        } else {
+            let s = pg_alloc(ptr::null_mut(), ptr_bytes, true).cast::<*mut u64>();
+            let c = pg_alloc(ptr::null_mut(), ptr_bytes, true).cast::<*mut u64>();
+            if s.is_null() || c.is_null() {
+                return Err(oom_err());
+            }
+            (s, c)
+        };
+
         (*dead_out).all = all;
         (*dead_out).settled = settled;
         (*dead_out).committed = committed;
         if sealed {
             (*dead_out).stripped = dv_max_xid;
         }
-    }
-    unsafe {
-        // SAFETY: walks DV stream and populates bitmaps under SIFT_HOST_TRY.
+
         sift_pg_base::host_result!(sift_f2d_compact_dv_walk_bits_try(
             rel, d, ngranules, grows, hc, sealed, dead_out
-        ))
-    }?;
-    let _ = (
-        sift_f2d_xid_horizon_next,
-        sift_f2d_xid_horizon_status,
-        sift_f2d_xid_fxid_at,
-        SIFT_H_COMMITTED_OLD,
-        SIFT_H_COMMITTED_NEW,
-        SIFT_H_ABORTED,
-        core::mem::size_of::<CDvGran>(),
-    );
-    Ok(())
+        ))?;
+        let _ = (
+            sift_f2d_xid_horizon_next,
+            sift_f2d_xid_horizon_status,
+            sift_f2d_xid_fxid_at,
+            SIFT_H_COMMITTED_OLD,
+            SIFT_H_COMMITTED_NEW,
+            SIFT_H_ABORTED,
+            core::mem::size_of::<CDvGran>(),
+        );
+        Ok(())
+    }
 }
 
 /* ---- 3. compact/ranges.c ---- */
@@ -349,58 +340,53 @@ pub unsafe fn sift_rs_compact_read_inputs(
     source: *mut c_void,
     out_ptr: *mut *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    if ngens < 1 {
-        return Err(invalid_err(format!(
-            "sift: a compaction of partition {part_id} needs at least one part generation"
-        )));
-    }
-    let ng = ngens as usize;
-    // SAFETY: allocates zeroed `SiftCompactIn[ngens]` in CurrentMemoryContext.
-    let ins = unsafe { pg_alloc(ptr::null_mut(), ng * COMPACT_IN_SIZE, true) };
-    if ins.is_null() {
-        return Err(oom_err());
-    }
-    let mut by_gen: Vec<(u64, usize)> = Vec::new();
-    if !gens.is_null() && nparts > 0 {
-        by_gen.reserve(nparts as usize);
-        let parts_p = parts.cast::<CSiftPartDesc>();
-        for i in 0..(nparts as usize) {
-            // SAFETY: `i < nparts`.
-            let pg = unsafe { (*parts_p.add(i)).part_gen };
-            by_gen.push((pg, i));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ngens < 1 {
+            return Err(invalid_err(format!(
+                "sift: a compaction of partition {part_id} needs at least one part generation"
+            )));
         }
-        by_gen.sort_unstable_by_key(|&(g, _)| g);
-    }
-    for i in 0..ng {
-        // SAFETY: `ins[i]` stride 416.
-        let dst = unsafe { ins.add(i * COMPACT_IN_SIZE) };
-        let found: *const c_void = if !source.is_null() {
-            // SAFETY: reads `SiftPartDesc` from spool into `dst`.
-            unsafe { sift_f2d_spool_read_desc_try(source, dst) }?;
-            dst.cast::<c_void>()
-        } else {
-            // SAFETY: `i < ngens`.
-            let want = unsafe { *gens.add(i) };
-            match by_gen.binary_search_by_key(&want, |&(g, _)| g) {
-                Ok(pos) => {
-                    // SAFETY: `by_gen[pos].1 < nparts`.
-                    unsafe { parts.add(by_gen[pos].1 * PART_DESC_SIZE) }.cast::<c_void>()
-                }
-                Err(_) => {
-                    return Err(sift_host::SiftError::HostPropagate {
-                        msg: format!("sift: partition {part_id} has no part of generation {want}"),
-                        detail: String::new(),
-                        hint: String::new(),
-                    });
-                }
+        let ng = ngens as usize;
+        let ins = pg_alloc(ptr::null_mut(), ng * COMPACT_IN_SIZE, true);
+        if ins.is_null() {
+            return Err(oom_err());
+        }
+        let mut by_gen: Vec<(u64, usize)> = Vec::new();
+        if !gens.is_null() && nparts > 0 {
+            by_gen.reserve(nparts as usize);
+            let parts_p = parts.cast::<CSiftPartDesc>();
+            for i in 0..(nparts as usize) {
+                let pg = (*parts_p.add(i)).part_gen;
+                by_gen.push((pg, i));
             }
-        };
-        // SAFETY: opens input part, reads granule dir/remap/dead bits under SIFT_HOST_TRY.
-        unsafe { sift_f2d_compact_read_one_input_try(rel, part_id, found, hc, dst) }?;
+            by_gen.sort_unstable_by_key(|&(g, _)| g);
+        }
+        for i in 0..ng {
+            let dst = ins.add(i * COMPACT_IN_SIZE);
+            let found: *const c_void = if !source.is_null() {
+                sift_f2d_spool_read_desc_try(source, dst)?;
+                dst.cast::<c_void>()
+            } else {
+                let want = *gens.add(i);
+                match by_gen.binary_search_by_key(&want, |&(g, _)| g) {
+                    Ok(pos) => parts.add(by_gen[pos].1 * PART_DESC_SIZE).cast::<c_void>(),
+                    Err(_) => {
+                        return Err(sift_host::SiftError::HostPropagate {
+                            msg: format!(
+                                "sift: partition {part_id} has no part of generation {want}"
+                            ),
+                            detail: String::new(),
+                            hint: String::new(),
+                        });
+                    }
+                }
+            };
+            sift_f2d_compact_read_one_input_try(rel, part_id, found, hc, dst)?;
+        }
+        *out_ptr = ins;
+        Ok(())
     }
-    // SAFETY: `out_ptr` is writable.
-    unsafe { *out_ptr = ins };
-    Ok(())
 }
 
 /// # Safety

@@ -20,10 +20,8 @@ use sift_bm25::bitmap;
 
 #[inline]
 pub(crate) unsafe fn set_err(err_out: *mut *const c_char, msg: *const c_char) {
-    if !err_out.is_null() {
-        // SAFETY: caller passes a valid writable `err_out` pointer.
-        unsafe { *err_out = msg };
-    }
+    // SAFETY: caller guarantees `err_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(err_out, msg) };
 }
 
 /// Galloping binary search over sorted `u32` keys (`key[..n]`) starting at `i`.
@@ -82,19 +80,18 @@ impl GroupBuilder {
 
     #[inline]
     pub(crate) unsafe fn add(&mut self, pg: u32, o: u32) -> Result<(), *const c_char> {
-        if pg != self.last {
-            if self.last != u32::MAX && pg < self.last {
-                return Err(c"postings of a group are not in page order".as_ptr());
-            }
-            // SAFETY: flushes previous page if narrow.
-            unsafe { self.flush() };
-            self.cur = 0;
-            self.r += 1;
-            self.last = pg;
-            self.pages[(pg >> 6) as usize] |= 1u64 << (pg & 63);
-            if self.w > 8 {
-                // SAFETY: `self.off` has `SIFT_GRP_BYTES` writable bytes.
-                unsafe {
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            if pg != self.last {
+                if self.last != u32::MAX && pg < self.last {
+                    return Err(c"postings of a group are not in page order".as_ptr());
+                }
+                self.flush();
+                self.cur = 0;
+                self.r += 1;
+                self.last = pg;
+                self.pages[(pg >> 6) as usize] |= 1u64 << (pg & 63);
+                if self.w > 8 {
                     ptr::write_bytes(
                         self.off.add(((self.r - 1) * self.w) as usize),
                         0,
@@ -102,17 +99,14 @@ impl GroupBuilder {
                     );
                 }
             }
-        }
-        if self.w <= 8 {
-            self.cur |= 1u64 << o;
-        } else {
-            // SAFETY: `self.off` has `SIFT_GRP_BYTES` writable bytes.
-            unsafe {
+            if self.w <= 8 {
+                self.cur |= 1u64 << o;
+            } else {
                 let dst = self.off.add(((self.r - 1) * self.w + (o >> 3)) as usize);
                 *dst |= 1u8 << (o & 7);
             }
+            Ok(())
         }
-        Ok(())
     }
 }
 
@@ -163,7 +157,7 @@ unsafe fn next_set(bits: *const u8, mut from: u32, n: u32) -> u32 {
 }
 
 #[inline]
-pub(crate) unsafe fn gr_poff(c: &SiftCur, i: u32) -> u64 {
+pub(crate) fn gr_poff(c: &SiftCur, i: u32) -> u64 {
     // SAFETY: caller guarantees `c` is a GROUPED cursor and `i <= ng`.
     unsafe {
         if c.u.gr.poff_is_64 != 0 {
@@ -184,97 +178,77 @@ unsafe fn packed_decode(
     n: u32,
     err_out: *mut *const c_char,
 ) -> *const SiftGrp {
-    let ob = if len != 0 {
-        // SAFETY: `len > 0` and `p` is readable.
-        u32::from(unsafe { *p })
-    } else {
-        0
-    };
-    if len < 33 || ob == 0 || ob > 8 * w || ob > 16 || (len as usize) != packed_bytes(n, ob) {
-        // SAFETY: `err_out` is writable.
-        unsafe { set_err(err_out, c"GROUPED packed group has the wrong size".as_ptr()) };
-        return ptr::null();
-    }
-    let olim = 8 * w;
-    let omask = (1u64 << ob) - 1;
-    let mut pages = [0u64; 4];
-    // SAFETY: `p[1..33]` is readable.
-    unsafe { ptr::copy_nonoverlapping(p.add(1), pages.as_mut_ptr().cast::<u8>(), 32) };
-    // SAFETY: offsets and last-bits slices lie inside padded group payload.
-    let (offs, last) = unsafe {
-        let offs = p.add(33);
-        let last = offs.add((((u64::from(n) * u64::from(ob)) + 7) >> 3) as usize);
-        (offs, last)
-    };
-    // SAFETY: `c` is valid and `c->buf` has `SIFT_GRP_BYTES`.
-    let mut row = unsafe { (*c).buf };
-    let mut k = 0u32;
-    let mut bit = 0u64;
-    let mut bad = false;
-    for &pword in &pages {
-        let mut m = pword;
-        while m != 0 {
-            // SAFETY: `last` is readable up to `n` bits + padding.
-            let e = unsafe { next_set(last, k, n) };
-            if k >= n {
-                // SAFETY: `err_out` is writable.
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ob = if len != 0 { u32::from(*p) } else { 0 };
+        if len < 33 || ob == 0 || ob > 8 * w || ob > 16 || (len as usize) != packed_bytes(n, ob) {
+            set_err(err_out, c"GROUPED packed group has the wrong size".as_ptr());
+            return ptr::null();
+        }
+        let olim = 8 * w;
+        let omask = (1u64 << ob) - 1;
+        let mut pages = [0u64; 4];
+        ptr::copy_nonoverlapping(p.add(1), pages.as_mut_ptr().cast::<u8>(), 32);
+        let (offs, last) = {
+            let offs = p.add(33);
+            let last = offs.add((((u64::from(n) * u64::from(ob)) + 7) >> 3) as usize);
+            (offs, last)
+        };
+        let mut row = (*c).buf;
+        let mut k = 0u32;
+        let mut bit = 0u64;
+        let mut bad = false;
+        for &pword in &pages {
+            let mut m = pword;
+            while m != 0 {
+                let e = next_set(last, k, n);
+                if k >= n {
                     set_err(
                         err_out,
                         c"GROUPED packed group has more pages than postings".as_ptr(),
                     );
+
+                    return ptr::null();
                 }
-                return ptr::null();
-            }
-            if w <= 8 {
-                let mut cur = 0u64;
-                while k <= e && k < n {
-                    // SAFETY: `offs` is readable with trailing padding.
-                    let o = ((unsafe { ld64u(offs.add((bit >> 3) as usize)) } >> (bit & 7)) & omask)
-                        as u32;
-                    bad |= o >= olim;
-                    cur |= 1u64 << (o & 63);
-                    k += 1;
-                    bit += u64::from(ob);
-                }
-                // SAFETY: `row[..w]` is within `c->buf`.
-                unsafe { sift_stn(row, w, cur) };
-            } else {
-                // SAFETY: `row[..w]` is within `c->buf`.
-                unsafe { ptr::write_bytes(row, 0, w as usize) };
-                while k <= e && k < n {
-                    // SAFETY: `offs` is readable with trailing padding.
-                    let o = ((unsafe { ld64u(offs.add((bit >> 3) as usize)) } >> (bit & 7)) & omask)
-                        as u32;
-                    bad |= o >= olim;
-                    if o < olim {
-                        // SAFETY: `o < olim = 8 * w`, so `(o & 511) >> 3 < w`.
-                        unsafe {
+                if w <= 8 {
+                    let mut cur = 0u64;
+                    while k <= e && k < n {
+                        let o =
+                            ((ld64u(offs.add((bit >> 3) as usize)) >> (bit & 7)) & omask) as u32;
+                        bad |= o >= olim;
+                        cur |= 1u64 << (o & 63);
+                        k += 1;
+                        bit += u64::from(ob);
+                    }
+                    sift_stn(row, w, cur);
+                } else {
+                    ptr::write_bytes(row, 0, w as usize);
+                    while k <= e && k < n {
+                        let o =
+                            ((ld64u(offs.add((bit >> 3) as usize)) >> (bit & 7)) & omask) as u32;
+                        bad |= o >= olim;
+                        if o < olim {
                             let dst = row.add(((o & 511) >> 3) as usize);
                             *dst |= 1u8 << (o & 7);
                         }
+                        k += 1;
+                        bit += u64::from(ob);
                     }
-                    k += 1;
-                    bit += u64::from(ob);
                 }
+                row = row.add(w as usize);
+                m &= m - 1;
             }
-            // SAFETY: advancing by `w` within `c->buf`.
-            row = unsafe { row.add(w as usize) };
-            m &= m - 1;
         }
-    }
-    if bad || k != n {
-        // SAFETY: `err_out` is writable.
-        unsafe {
+        if bad || k != n {
             set_err(
                 err_out,
                 c"GROUPED packed group does not match its page mask".as_ptr(),
             );
+
+            return ptr::null();
         }
-        return ptr::null();
+        cur_found(c, gid, w, pages, (*c).buf, base, n)
     }
-    // SAFETY: `c` is valid and `c->buf` holds the decoded rows.
-    unsafe { cur_found(c, gid, w, pages, (*c).buf, base, n) }
 }
 
 /// Validates the located GROUPED group at `c->gr.i` and returns its payload `(lo, len)`.
@@ -288,40 +262,38 @@ pub unsafe extern "C" fn sift_rs_gr_prep_read(
     len_out: *mut u32,
     err_out: *mut *const c_char,
 ) -> bool {
-    // SAFETY: `err_out` is writable.
-    unsafe { set_err(err_out, ptr::null()) };
-    // SAFETY: `c` is a valid GROUPED cursor.
-    let cr = unsafe { &*c };
-    // SAFETY: `cr` is a GROUPED cursor.
-    let (i, key, base, bnext, lo, hi, plen, total) = unsafe {
-        let i = cr.u.gr.i - cr.u.gr.first;
-        let key = *cr.u.gr.key.add(i as usize);
-        let base = *cr.u.gr.base.add(i as usize);
-        let bnext = *cr.u.gr.base.add((i + 1) as usize);
-        let lo = gr_poff(cr, i);
-        let hi = gr_poff(cr, i + 1);
-        (i, key, base, bnext, lo, hi, cr.u.gr.plen, cr.u.gr.total)
-    };
-    let _ = i;
-    let packed = (key & 0xff) >= PACKED_TYPE;
-    let w = if packed { packed_w_of(key) } else { key & 0x7f };
-    if !group_width_ok(w)
-        || lo >= hi
-        || hi > plen
-        || hi - lo > u64::from(u32::MAX)
-        || bnext <= base
-        || bnext > total
-    {
-        // SAFETY: `err_out` is writable.
-        unsafe { set_err(err_out, c"GROUPED group extents are out of order".as_ptr()) };
-        return false;
-    }
-    // SAFETY: output pointers are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        set_err(err_out, ptr::null());
+        let cr = &*c;
+        let (i, key, base, bnext, lo, hi, plen, total) = {
+            let i = cr.u.gr.i - cr.u.gr.first;
+            let key = *cr.u.gr.key.add(i as usize);
+            let base = *cr.u.gr.base.add(i as usize);
+            let bnext = *cr.u.gr.base.add((i + 1) as usize);
+            let lo = gr_poff(cr, i);
+            let hi = gr_poff(cr, i + 1);
+            (i, key, base, bnext, lo, hi, cr.u.gr.plen, cr.u.gr.total)
+        };
+        let _ = i;
+        let packed = (key & 0xff) >= PACKED_TYPE;
+        let w = if packed { packed_w_of(key) } else { key & 0x7f };
+        if !group_width_ok(w)
+            || lo >= hi
+            || hi > plen
+            || hi - lo > u64::from(u32::MAX)
+            || bnext <= base
+            || bnext > total
+        {
+            set_err(err_out, c"GROUPED group extents are out of order".as_ptr());
+            return false;
+        }
+
         *lo_out = lo;
         *len_out = (hi - lo) as u32;
+
+        true
     }
-    true
 }
 
 /// Decodes a GROUPED group payload `p[..len]` at `c->gr.i` into `c->g`.
@@ -334,85 +306,69 @@ pub unsafe extern "C" fn sift_rs_gr_decode(
     len: u32,
     err_out: *mut *const c_char,
 ) -> *const SiftGrp {
-    // SAFETY: `err_out` is writable.
-    unsafe { set_err(err_out, ptr::null()) };
-    // SAFETY: `c` is a valid GROUPED cursor.
-    let (key, base, n) = unsafe {
-        let i = (*c).u.gr.i - (*c).u.gr.first;
-        let key = *(*c).u.gr.key.add(i as usize);
-        let base = *(*c).u.gr.base.add(i as usize);
-        let n = *(*c).u.gr.base.add((i + 1) as usize) - base;
-        (key, base, n)
-    };
-    let packed = (key & 0xff) >= PACKED_TYPE;
-    let w = if packed { packed_w_of(key) } else { key & 0x7f };
-    if packed {
-        // SAFETY: `p[..len]` is valid and padded.
-        return unsafe { packed_decode(c, key >> 8, w, p, len, base, n, err_out) };
-    }
-    if (key & 0x80) == 0 {
-        if len < 32 {
-            // SAFETY: `err_out` is writable.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        set_err(err_out, ptr::null());
+        let (key, base, n) = {
+            let i = (*c).u.gr.i - (*c).u.gr.first;
+            let key = *(*c).u.gr.key.add(i as usize);
+            let base = *(*c).u.gr.base.add(i as usize);
+            let n = *(*c).u.gr.base.add((i + 1) as usize) - base;
+            (key, base, n)
+        };
+        let packed = (key & 0xff) >= PACKED_TYPE;
+        let w = if packed { packed_w_of(key) } else { key & 0x7f };
+        if packed {
+            return packed_decode(c, key >> 8, w, p, len, base, n, err_out);
+        }
+        if (key & 0x80) == 0 {
+            if len < 32 {
                 set_err(
                     err_out,
                     c"GROUPED bitmap group is shorter than its page mask".as_ptr(),
                 );
+
+                return ptr::null();
             }
-            return ptr::null();
-        }
-        let mut pages = [0u64; 4];
-        // SAFETY: `p[..32]` is readable.
-        unsafe { ptr::copy_nonoverlapping(p, pages.as_mut_ptr().cast::<u8>(), 32) };
-        // SAFETY: `pages` is 32 readable bytes.
-        let np = unsafe { (active_kernels().popcount)(pages.as_ptr().cast::<u8>(), 32) };
-        if u64::from(len - 32) != np * u64::from(w) {
-            // SAFETY: `err_out` is writable.
-            unsafe {
+            let mut pages = [0u64; 4];
+            ptr::copy_nonoverlapping(p, pages.as_mut_ptr().cast::<u8>(), 32);
+            let np = (active_kernels().popcount)(pages.as_ptr().cast::<u8>(), 32);
+            if u64::from(len - 32) != np * u64::from(w) {
                 set_err(
                     err_out,
                     c"GROUPED bitmap group does not match its page mask".as_ptr(),
                 );
+
+                return ptr::null();
             }
+            return cur_found(c, key >> 8, w, pages, p.add(32), base, n);
+        }
+        let es = if w <= 32 { 2u64 } else { 4u64 };
+        if u64::from(len) != u64::from(n) * es {
+            set_err(err_out, c"GROUPED array group has the wrong size".as_ptr());
             return ptr::null();
         }
-        // SAFETY: `p + 32` is the zero-copy offset bitmap payload.
-        return unsafe { cur_found(c, key >> 8, w, pages, p.add(32), base, n) };
-    }
-    let es = if w <= 32 { 2u64 } else { 4u64 };
-    if u64::from(len) != u64::from(n) * es {
-        // SAFETY: `err_out` is writable.
-        unsafe { set_err(err_out, c"GROUPED array group has the wrong size".as_ptr()) };
-        return ptr::null();
-    }
-    // SAFETY: `c->buf` has `SIFT_GRP_BYTES`.
-    let mut b = GroupBuilder::new(w, unsafe { (*c).buf });
-    let mut bad = false;
-    let olim = 8 * w;
-    let omask = if w <= 8 { 63u32 } else { 511u32 };
-    for k in 0..n {
-        // SAFETY: `p` has `n * es` readable bytes.
-        let (pg, o) = unsafe { super::chunk::read_array_entry(p, w, k) };
-        bad |= pg >= SIFT_GROUP_PAGES as u32 || o >= olim;
-        // SAFETY: `pg` and `o` are masked into valid bounds; `bad` raises after loop.
-        if let Err(msg) = unsafe { b.add(pg & (SIFT_GROUP_PAGES as u32 - 1), o & omask) } {
-            // SAFETY: `err_out` is writable.
-            unsafe { set_err(err_out, msg) };
-            return ptr::null();
+        let mut b = GroupBuilder::new(w, (*c).buf);
+        let mut bad = false;
+        let olim = 8 * w;
+        let omask = if w <= 8 { 63u32 } else { 511u32 };
+        for k in 0..n {
+            let (pg, o) = super::chunk::read_array_entry(p, w, k);
+            bad |= pg >= SIFT_GROUP_PAGES as u32 || o >= olim;
+            if let Err(msg) = b.add(pg & (SIFT_GROUP_PAGES as u32 - 1), o & omask) {
+                set_err(err_out, msg);
+                return ptr::null();
+            }
         }
-    }
-    if bad {
-        // SAFETY: `err_out` is writable.
-        unsafe {
+        if bad {
             set_err(
                 err_out,
                 c"GROUPED array entry lies outside its page bitmap".as_ptr(),
             );
+
+            return ptr::null();
         }
-        return ptr::null();
-    }
-    // SAFETY: flushes final narrow page and sets `c->g`.
-    unsafe {
+
         b.flush();
         cur_found(c, key >> 8, w, b.pages, (*c).buf, base, n)
     }

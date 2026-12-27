@@ -131,66 +131,64 @@ pub(crate) unsafe fn cseg_unit_room_impl(
     pv: *mut SegPrivC,
     len: u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `pv` and `seg` are valid.
-    let pvr = unsafe { &mut *pv };
-    let need = (len as usize) + SIFT_COL_PAD;
-    let grow = pvr.unitcap.saturating_mul(2);
-    if need <= pvr.unitcap {
-        return Ok(());
-    }
-    if !pvr.unit_kept {
-        let need_init = {
-            let pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
-            pool.cx.is_null()
-        };
-        if need_init {
-            // SAFETY: initializes spare context and registers cache kind.
-            let cx = unsafe { sift_r3_unit_cache_init() }?;
-            let mut pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
-            pool.cx = cx;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pvr = &mut *pv;
+        let need = (len as usize) + SIFT_COL_PAD;
+        let grow = pvr.unitcap.saturating_mul(2);
+        if need <= pvr.unitcap {
+            return Ok(());
         }
-        // SAFETY: registers reset callback on `seg.mcxt`.
-        unsafe {
+        if !pvr.unit_kept {
+            let need_init = {
+                let pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
+                pool.cx.is_null()
+            };
+            if need_init {
+                let cx = sift_r3_unit_cache_init()?;
+                let mut pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
+                pool.cx = cx;
+            }
+
             host_result!(crate::execution_kernels::sift_host_mcxt_register_cb(
                 (*seg).mcxt,
                 sift_rs_unit_release_cb,
                 pv.cast()
-            ))
-        }?;
-        pvr.unit_kept = true;
-    }
-    if pvr.unitbuf.is_null() {
-        let mut pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
-        if !pool.spares.is_empty() {
-            let last = pool.spares.len() - 1;
-            let mut best = last;
-            for i in 0..last {
-                let cap = pool.spares[i].cap;
-                let pick = pool.spares[best].cap;
-                if if pick < need {
-                    cap > pick
-                } else {
-                    cap >= need && cap < pick
-                } {
-                    best = i;
-                }
-            }
-            let sp = pool.spares.swap_remove(best);
-            pvr.unitbuf = sp.buf;
-            pvr.unitcap = sp.cap;
+            ))?;
+            pvr.unit_kept = true;
         }
+        if pvr.unitbuf.is_null() {
+            let mut pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
+            if !pool.spares.is_empty() {
+                let last = pool.spares.len() - 1;
+                let mut best = last;
+                for i in 0..last {
+                    let cap = pool.spares[i].cap;
+                    let pick = pool.spares[best].cap;
+                    if if pick < need {
+                        cap > pick
+                    } else {
+                        cap >= need && cap < pick
+                    } {
+                        best = i;
+                    }
+                }
+                let sp = pool.spares.swap_remove(best);
+                pvr.unitbuf = sp.buf;
+                pvr.unitcap = sp.cap;
+            }
+        }
+        if need > pvr.unitcap {
+            let cap = need.max(grow);
+            let cx = {
+                let pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
+                pool.cx
+            };
+            pvr.unitbuf = crate::common::regrow_huge_in(cx, pvr.unitbuf.cast(), cap)?.cast();
+            pvr.unitcap = cap;
+        }
+        Ok(())
     }
-    if need > pvr.unitcap {
-        let cap = need.max(grow);
-        let cx = {
-            let pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
-            pool.cx
-        };
-        // SAFETY: allocates or regrows unit buffer under `unit_spare_cx`.
-        pvr.unitbuf = unsafe { crate::common::regrow_huge_in(cx, pvr.unitbuf.cast(), cap)? }.cast();
-        pvr.unitcap = cap;
-    }
-    Ok(())
 }
 
 /// # Safety

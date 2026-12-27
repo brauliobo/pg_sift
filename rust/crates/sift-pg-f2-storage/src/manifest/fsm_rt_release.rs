@@ -80,7 +80,7 @@ pub unsafe extern "C" fn sift_fsm_rehome_cut(
     end: u32,
 ) -> u32 {
     pg_call_res(rel, || {
-        unsafe { sift_f2_pg_phase_visit(11) };
+        sift_f2_pg_phase_visit(11);
         sift_pg_base::guard::host_out(top, |output, eb| unsafe {
             sift_rs_fsm_rehome_cut(rel, top, end, output, eb)
         })
@@ -122,11 +122,11 @@ fn quarantine_backpressure_inner(
     extra_blocks: u64,
 ) -> Result<bool, SiftError> {
     reclaim_maintenance_inner(rel)?;
-    let my_xid = unsafe { sift_f2_pg_top_fxid() };
+    let my_xid = sift_f2_pg_top_fxid();
     let target = if my_xid != 0 {
         my_xid
     } else {
-        unsafe { sift_f2_pg_next_fxid() }
+        sift_f2_pg_next_fxid()
     };
     let mut h = 0u64;
     let mut vac = false;
@@ -199,7 +199,7 @@ pub(crate) fn release_unpublished_inner(
         rel,
         ..CFsmCtx::default()
     });
-    unsafe { ctx_lock_inner(&mut cg.0)? };
+    ctx_lock_inner(&mut cg.0)?;
     unsafe { sift_rs_fsm_check_release_owner(rel, single_blocks, blocks, extents, *count) }?;
     while unsafe { *count } > 0 {
         pg_check_interrupts()?;
@@ -497,7 +497,7 @@ pub(crate) fn prepare_struct_release_inner(
         rel,
         ..CFsmCtx::default()
     });
-    unsafe { ctx_lock_inner(&mut cg.0)? };
+    ctx_lock_inner(&mut cg.0)?;
     if super::fsm_tree::peek_root(rel)?.struct_blocks + n as u64 > u64::from(SIFT_FSM_POOL_SPAN) {
         reclaim_struct_batch_inner(&mut cg.0, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES)?;
     }
@@ -527,7 +527,7 @@ pub(crate) fn reserve_release_inner(
         rel,
         ..CFsmCtx::default()
     });
-    unsafe { ctx_lock_inner(&mut cg.0)? };
+    ctx_lock_inner(&mut cg.0)?;
     if nstruct > 0 {
         prepare_struct_tail_inner(&mut cg.0, nstruct)?;
     }
@@ -551,7 +551,7 @@ pub(crate) fn release_inner(
         rel,
         ..CFsmCtx::default()
     });
-    unsafe { ctx_lock_inner(&mut cg.0)? };
+    ctx_lock_inner(&mut cg.0)?;
     let mut off = 0usize;
     while off < ext.len() {
         let take = (ext.len() - off).min(SIFT_FSM_QUEUE_CAP);
@@ -600,10 +600,7 @@ pub(crate) fn reclaim_rel_inner(
     let mut standby = 0u64;
     if exclusive && sift_f2_pg_standby_streams() {
         unsafe { sift_f2_pg_standby_safe_horizon_try(rel, &mut standby) }?;
-        if standby != 0
-            && !unsafe { sift_f2_pg_standby_conflicts() }
-            && standby == unsafe { sift_f2_pg_next_fxid() }
-        {
+        if standby != 0 && !sift_f2_pg_standby_conflicts() && standby == sift_f2_pg_next_fxid() {
             standby = 0;
         }
     }
@@ -614,7 +611,7 @@ pub(crate) fn reclaim_rel_inner(
         standby_horizon: standby,
         ..CFsmCtx::default()
     });
-    unsafe { ctx_lock_inner(&mut cg.0)? };
+    ctx_lock_inner(&mut cg.0)?;
     reclaim_locked_inner(&mut cg.0, ptr::null_mut())
 }
 

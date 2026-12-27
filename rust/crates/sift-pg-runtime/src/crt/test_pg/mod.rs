@@ -301,34 +301,33 @@ pub unsafe extern "C" fn sift_rs_core_test_dispatch(
     is_null_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let r = match id {
-        1..=12 => f1_dir::dispatch(id, fcinfo.cast(), err),
-        14..=22 => f1_store::dispatch(id, fcinfo.cast(), err),
-        23..=48 => maint::dispatch(id, fcinfo.cast(), err),
-        49..=60 => mem_leak::dispatch(id, fcinfo.cast(), err),
-        61..=76 => par_shm::dispatch(id, fcinfo.cast(), err),
-        77..=95 => root::dispatch(id, fcinfo.cast(), err),
-        96..=122 => store_ops::dispatch(id, fcinfo.cast(), err),
-        _ => Err(ct_err("unknown core_test dispatch id", err)),
-    };
-    match r {
-        Ok(Some(v)) => {
-            // SAFETY: caller provides writable output pointers.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = match id {
+            1..=12 => f1_dir::dispatch(id, fcinfo.cast(), err),
+            14..=22 => f1_store::dispatch(id, fcinfo.cast(), err),
+            23..=48 => maint::dispatch(id, fcinfo.cast(), err),
+            49..=60 => mem_leak::dispatch(id, fcinfo.cast(), err),
+            61..=76 => par_shm::dispatch(id, fcinfo.cast(), err),
+            77..=95 => root::dispatch(id, fcinfo.cast(), err),
+            96..=122 => store_ops::dispatch(id, fcinfo.cast(), err),
+            _ => Err(ct_err("unknown core_test dispatch id", err)),
+        };
+        match r {
+            Ok(Some(v)) => {
                 *res_out = v;
                 *is_null_out = false;
+
+                SiftStatus::Ok
             }
-            SiftStatus::Ok
-        }
-        Ok(None) => {
-            // SAFETY: caller provides writable output pointers.
-            unsafe {
+            Ok(None) => {
                 *res_out = 0;
                 *is_null_out = true;
+
+                SiftStatus::Ok
             }
-            SiftStatus::Ok
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
 

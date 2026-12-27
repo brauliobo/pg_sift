@@ -42,23 +42,22 @@ pub(crate) unsafe fn sift_rs_f1_scan_analyze_tup(
     deadrows: *mut f64,
     found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `rs`, `liverows`, `deadrows`, `found_out` are valid pointers.
-    let (eng, lv, dd) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (eng, lv, dd) = (
             &mut *rs.cast::<F1ScanEngine>(),
             &mut *liverows,
             &mut *deadrows,
-        )
-    };
-    let mut host = PgF1ScanHost {
-        scan,
-        slot,
-        extra: ptr::null_mut(),
-    };
-    let found = eng.analyze_next_tuple(&mut host, lv, dd)?;
-    // SAFETY: caller provides writable `found_out`.
-    unsafe { *found_out = found };
-    Ok(())
+        );
+        let mut host = PgF1ScanHost {
+            scan,
+            slot,
+            extra: ptr::null_mut(),
+        };
+        let found = eng.analyze_next_tuple(&mut host, lv, dd)?;
+        *found_out = found;
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -83,9 +82,7 @@ pub(crate) unsafe fn sift_rs_f1_fetch_visible(
     // SAFETY: caller provides writable `found_out` and optional `all_dead_out`.
     unsafe {
         *found_out = found;
-        if !all_dead_out.is_null() {
-            *all_dead_out = dead;
-        }
+        sift_pg_base::guard::write_opt(all_dead_out, dead);
     }
     Ok(())
 }

@@ -276,29 +276,28 @@ pub unsafe extern "C" fn sift_agg_preagg_row_dim_leaf(
     o: *const CSiftF2GranOffer,
     part_leaf: u16,
 ) -> bool {
-    if o.is_null() {
-        return false;
-    }
-    // SAFETY: `o` is non-null.
-    let or = unsafe { &*o };
-    if or.schema.is_null() {
-        return false;
-    }
-    // SAFETY: `or.schema` is valid.
-    // SAFETY: `or.schema.cols` holds `ncols` entries.
-    let (ncols, cols) = unsafe { ((*or.schema).ncols, (*or.schema).cols) };
-    for (c, d) in unsafe { sift_pg_base::guard::opt_slice(cols, ncols.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        if d.parent < 0 && d.lane == 0 && d.kind == SIFT_COLK_SCALAR && d.lanes <= 1 {
-            // SAFETY: `c < ncols` within `or.phys`.
-            if unsafe { or.offer_leaf(c as c_int) } == c_int::from(part_leaf) {
-                return true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if o.is_null() {
+            return false;
+        }
+        let or = &*o;
+        if or.schema.is_null() {
+            return false;
+        }
+        let (ncols, cols) = ((*or.schema).ncols, (*or.schema).cols);
+        for (c, d) in sift_pg_base::guard::opt_slice(cols, ncols.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
+            if d.parent < 0 && d.lane == 0 && d.kind == SIFT_COLK_SCALAR && d.lanes <= 1 {
+                if or.offer_leaf(c as c_int) == c_int::from(part_leaf) {
+                    return true;
+                }
             }
         }
+        false
     }
-    false
 }
 
 /// Checks whether a leaf is eligible for granule-zone constant distinct optimization
@@ -311,28 +310,28 @@ pub unsafe extern "C" fn sift_agg_preagg_zone_const_col_ok(
     raw_leaf: c_int,
     phys_leaf: c_int,
 ) -> bool {
-    if o.is_null() || raw_leaf < 0 || phys_leaf < 0 {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if o.is_null() || raw_leaf < 0 || phys_leaf < 0 {
+            return false;
+        }
+        let or = &*o;
+        if or.schema.is_null() {
+            return false;
+        }
+        let d = &*(*or.schema).cols.add(raw_leaf as usize);
+        let has_path = if d.path.is_null() {
+            false
+        } else {
+            *d.path != 0
+        };
+        d.parent < 0
+            && d.lane == 0
+            && d.lanes <= 1
+            && (d.flags & SIFT_COLD_LOSSY) == 0
+            && !has_path
+            && d.store == SIFT_COLS_INT
     }
-    // SAFETY: `o` is non-null.
-    let or = unsafe { &*o };
-    if or.schema.is_null() {
-        return false;
-    }
-    // SAFETY: `raw_leaf` indexes `or.schema.cols`.
-    let d = unsafe { &*(*or.schema).cols.add(raw_leaf as usize) };
-    let has_path = if d.path.is_null() {
-        false
-    } else {
-        // SAFETY: `d.path` is NUL-terminated.
-        unsafe { *d.path != 0 }
-    };
-    d.parent < 0
-        && d.lane == 0
-        && d.lanes <= 1
-        && (d.flags & SIFT_COLD_LOSSY) == 0
-        && !has_path
-        && d.store == SIFT_COLS_INT
 }
 
 /// Checks whether at least one granule of `o->part` has a constant/empty zone on `phys_leaf`
@@ -345,37 +344,36 @@ pub unsafe extern "C" fn sift_agg_preagg_zone_const_part_ok(
     raw_leaf: c_int,
     phys_leaf: c_int,
 ) -> bool {
-    if o.is_null() {
-        return false;
-    }
-    // SAFETY: `o` is non-null.
-    let or = unsafe { &*o };
-    if or.gd.is_null() || or.part.is_null() {
-        return false;
-    }
-    // SAFETY: reads part header dimensions directly.
-    let (_ncols, ng) = unsafe { crate::abi_readers::part_hdr_dims(or.part.cast()) };
-    if ng == 0 {
-        return false;
-    }
-    // SAFETY: `o` is valid.
-    if !unsafe { sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys_leaf) } {
-        return false;
-    }
-    // SAFETY: reads/caches part zones for `phys_leaf`.
-    let zones = unsafe { sift_agg_preagg_read_zones(o, ptr::null_mut(), phys_leaf) };
-    if zones.is_null() {
-        return false;
-    }
-    let check_ng = if ng > 1 { ng - 1 } else { ng };
-    for z in unsafe { sift_pg_base::guard::opt_slice(zones, check_ng as usize) } {
-        if (z.flags & SIFT_ZONE_NONE) != 0
-            || (z.nnull == 0 && zone_has_int_range(z) && z.min_bits == z.max_bits)
-        {
-            return true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if o.is_null() {
+            return false;
         }
+        let or = &*o;
+        if or.gd.is_null() || or.part.is_null() {
+            return false;
+        }
+        let (_ncols, ng) = crate::abi_readers::part_hdr_dims(or.part.cast());
+        if ng == 0 {
+            return false;
+        }
+        if !sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys_leaf) {
+            return false;
+        }
+        let zones = sift_agg_preagg_read_zones(o, ptr::null_mut(), phys_leaf);
+        if zones.is_null() {
+            return false;
+        }
+        let check_ng = if ng > 1 { ng - 1 } else { ng };
+        for z in sift_pg_base::guard::opt_slice(zones, check_ng as usize) {
+            if (z.flags & SIFT_ZONE_NONE) != 0
+                || (z.nnull == 0 && zone_has_int_range(z) && z.min_bits == z.max_bits)
+            {
+                return true;
+            }
+        }
+        false
     }
-    false
 }
 
 /// Binds a `COUNT(DISTINCT)` attribute across the 3 tiers: cube dim -> stored distinct list -> zone const
@@ -396,51 +394,47 @@ pub unsafe extern "C" fn sift_agg_preagg_bind_dist_attr(
     mode_out: *mut u8,
     idx_out: *mut c_int,
 ) -> bool {
-    let want_kind = if is_str {
-        SIFT_PDIM_DICT32
-    } else {
-        SIFT_PDIM_INT64
-    };
-    // SAFETY: `cd` is valid.
-    let dim = unsafe { sift_agg_preagg_find_dim_kind(cd, phys_leaf, u32::from(want_kind)) };
-    if dim >= 0 {
-        // SAFETY: output pointers are valid.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let want_kind = if is_str {
+            SIFT_PDIM_DICT32
+        } else {
+            SIFT_PDIM_INT64
+        };
+        let dim = sift_agg_preagg_find_dim_kind(cd, phys_leaf, u32::from(want_kind));
+        if dim >= 0 {
             *mode_out = DIST_SRC_DIM;
             *idx_out = dim;
+
+            return true;
         }
-        return true;
-    }
-    if allow_list {
-        // SAFETY: `cd` is valid.
-        let d = unsafe { sift_agg_preagg_find_dist(cd, phys_leaf) };
-        if d >= 0 {
-            // SAFETY: `d` indexes `ddict`.
-            let dict_ok = unsafe {
-                sift_agg_preagg_dist_dict(o, phys_leaf, u32::from(want_kind), ddict.add(d as usize))
-            };
-            if dict_ok {
-                // SAFETY: output pointers are valid.
-                unsafe {
+        if allow_list {
+            let d = sift_agg_preagg_find_dist(cd, phys_leaf);
+            if d >= 0 {
+                let dict_ok = sift_agg_preagg_dist_dict(
+                    o,
+                    phys_leaf,
+                    u32::from(want_kind),
+                    ddict.add(d as usize),
+                );
+                if dict_ok {
                     *mode_out = DIST_SRC_LIST;
                     *idx_out = d;
+
+                    return true;
                 }
+            }
+        }
+        if !is_str && col_zone_ok {
+            if sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys_leaf) {
+                *mode_out = DIST_SRC_ZONE_CONST;
+                *idx_out = phys_leaf;
+
                 return true;
             }
         }
+        false
     }
-    if !is_str && col_zone_ok {
-        // SAFETY: `o` is valid.
-        if unsafe { sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys_leaf) } {
-            // SAFETY: output pointers are valid.
-            unsafe {
-                *mode_out = DIST_SRC_ZONE_CONST;
-                *idx_out = phys_leaf;
-            }
-            return true;
-        }
-    }
-    false
 }
 
 /// Scores a cube's distinct-tier binding (lower is better: dim=0, list=+10, zone_const=+20)
@@ -504,76 +498,63 @@ pub unsafe extern "C" fn sift_agg_preagg_dist3_cells_ok(
     dist_zones: *mut *const SiftZone,
     dist_zones_done: *mut bool,
 ) -> bool {
-    if o.is_null() || naggs <= 0 {
-        return true;
-    }
-    // SAFETY: `o` is non-null.
-    let or = unsafe { &*o };
-    let mut ld: Vec<c_int> = Vec::new();
-    let mut ls: Vec<bool> = Vec::new();
-    let mut lb: Vec<u8> = Vec::new();
-
-    for (j, &mode) in unsafe { sift_pg_base::guard::opt_slice(dist_mode, naggs as usize) }
-        .iter()
-        .enumerate()
-    {
-        if mode == DIST_SRC_NONE || mode == DIST_SRC_DIM {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if o.is_null() || naggs <= 0 {
+            return true;
         }
-        // SAFETY: `j < naggs`.
-        let dj = unsafe { *dist.add(j) };
-        if mode == DIST_SRC_ZONE_CONST {
-            if or.gd.is_null() || pbind.is_null() {
-                return false;
+        let or = &*o;
+        let mut ld: Vec<c_int> = Vec::new();
+        let mut ls: Vec<bool> = Vec::new();
+        let mut lb: Vec<u8> = Vec::new();
+
+        for (j, &mode) in sift_pg_base::guard::opt_slice(dist_mode, naggs as usize)
+            .iter()
+            .enumerate()
+        {
+            if mode == DIST_SRC_NONE || mode == DIST_SRC_DIM {
+                continue;
             }
-            // SAFETY: `j < naggs`.
-            if !unsafe { *dist_zones_done.add(j) } {
-                // SAFETY: reads/caches zones for `dj`.
-                let zs = unsafe { sift_agg_preagg_read_zones(o, pcx, dj) };
-                // SAFETY: `j < naggs`.
-                unsafe {
+            let dj = *dist.add(j);
+            if mode == DIST_SRC_ZONE_CONST {
+                if or.gd.is_null() || pbind.is_null() {
+                    return false;
+                }
+                if !*dist_zones_done.add(j) {
+                    let zs = sift_agg_preagg_read_zones(o, pcx, dj);
+
                     *dist_zones.add(j) = zs;
                     *dist_zones_done.add(j) = true;
                 }
-            }
-            // SAFETY: `j < naggs`.
-            // SAFETY: `pbind` is valid.
-            let (dz, pbr) = unsafe { (*dist_zones.add(j), &*pbind) };
-            if dz.is_null() {
-                return false;
-            }
-            // SAFETY: checks exceptions for `(or.g, dj)`.
-            if unsafe { sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, or.g, dj) } {
-                return false;
-            }
-            // SAFETY: `or.g` indexes `dz`.
-            let z = unsafe { &*dz.add(or.g as usize) };
-            // SAFETY: non-throwing accessor.
-            let nrows = unsafe { crate::abi_readers::gd_nrows(or.gd.cast()) };
-            if z.nnull != nrows
-                && (z.nnull != 0 || !zone_has_int_range(z) || z.min_bits != z.max_bits)
-            {
-                return false;
-            }
-        } else {
-            ld.push(dj);
-            // SAFETY: `j < naggs`.
-            ls.push(unsafe { *dist_str.add(j) });
-            if !bin_mask.is_null() {
-                // SAFETY: `j < naggs`.
-                lb.push(unsafe { *bin_mask.add(j) });
+                let (dz, pbr) = (*dist_zones.add(j), &*pbind);
+                if dz.is_null() {
+                    return false;
+                }
+                if sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, or.g, dj) {
+                    return false;
+                }
+                let z = &*dz.add(or.g as usize);
+                let nrows = crate::abi_readers::gd_nrows(or.gd.cast());
+                if z.nnull != nrows
+                    && (z.nnull != 0 || !zone_has_int_range(z) || z.min_bits != z.max_bits)
+                {
+                    return false;
+                }
+            } else {
+                ld.push(dj);
+                ls.push(*dist_str.add(j));
+                if !bin_mask.is_null() {
+                    lb.push(*bin_mask.add(j));
+                }
             }
         }
-    }
-    if !ld.is_empty() {
-        let lb_ptr = if bin_mask.is_null() {
-            ptr::null()
-        } else {
-            lb.as_ptr()
-        };
-        // SAFETY: delegates to Rust `sift_agg_preagg_dist_cells_ok`.
-        return unsafe {
-            sift_agg_preagg_dist_cells_ok(
+        if !ld.is_empty() {
+            let lb_ptr = if bin_mask.is_null() {
+                ptr::null()
+            } else {
+                lb.as_ptr()
+            };
+            return sift_agg_preagg_dist_cells_ok(
                 cd,
                 gran,
                 cells,
@@ -582,8 +563,8 @@ pub unsafe extern "C" fn sift_agg_preagg_dist3_cells_ok(
                 ld.as_ptr(),
                 ls.as_ptr(),
                 lb_ptr,
-            )
-        };
+            );
+        }
+        true
     }
-    true
 }

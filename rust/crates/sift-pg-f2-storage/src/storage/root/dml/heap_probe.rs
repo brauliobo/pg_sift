@@ -126,12 +126,8 @@ pub unsafe extern "C" fn sift_f2s3_hp_stream_next_rs(
     if let Some((blk, start, count)) = probe_stream_next_span(sl, pos) {
         unsafe {
             *pos_inout = (start + count) as c_int;
-            if !start_out.is_null() {
-                *start_out = start as c_int;
-            }
-            if !count_out.is_null() {
-                *count_out = count as c_int;
-            }
+            sift_pg_base::guard::write_opt(start_out, start as c_int);
+            sift_pg_base::guard::write_opt(count_out, count as c_int);
         }
         blk
     } else {

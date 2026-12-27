@@ -329,25 +329,22 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_coverage_walk(
     unnamed_rows_out: &mut u64,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: slices bounded by caller counts.
-    let (ret, live_sl, named_sl) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (ret, live_sl, named_sl) = (
             opt_slice(retired, nretired as usize),
             opt_slice(live_gens, nlive as usize),
             opt_slice(named_gens, nnamed as usize),
-        )
-    };
-    let live: HashSet<u64> = live_sl.iter().copied().filter(|&g| g != 0).collect();
-    let named: HashSet<u64> = named_sl.iter().copied().filter(|&g| g != 0).collect();
-    let res = walk_bridge_coverage::<SiftError>(ret, &live, &named, max_hops, |gen_id| {
-        let mut found = false;
-        let mut old_gens = [0u64; 32];
-        let mut old_rows = [0u64; 32];
-        let mut new_gens = [0u64; 16];
+        );
+        let live: HashSet<u64> = live_sl.iter().copied().filter(|&g| g != 0).collect();
+        let named: HashSet<u64> = named_sl.iter().copied().filter(|&g| g != 0).collect();
+        let res = walk_bridge_coverage::<SiftError>(ret, &live, &named, max_hops, |gen_id| {
+            let mut found = false;
+            let mut old_gens = [0u64; 32];
+            let mut old_rows = [0u64; 32];
+            let mut new_gens = [0u64; 16];
 
-        let (nold, nnew) = sift_pg_base::guard::host_out((0u32, 0u32), |(nold, nnew), eb| {
-            // SAFETY: invokes SIFT_HOST_TRY-guarded C lookup callback.
-            unsafe {
+            let (nold, nnew) = sift_pg_base::guard::host_out((0u32, 0u32), |(nold, nnew), eb| {
                 lookup_cb(
                     ctx,
                     gen_id,
@@ -359,33 +356,33 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_coverage_walk(
                     nnew,
                     eb,
                 )
+            })?;
+            if !found {
+                return Ok(None);
             }
+            let o = (0..(nold as usize).min(32))
+                .map(|i| (old_gens[i], old_rows[i]))
+                .collect();
+            let n = new_gens[..(nnew as usize).min(16)].to_vec();
+            Ok(Some(BridgeLookupRec {
+                old_gens: o,
+                new_gens: n,
+            }))
         })?;
-        if !found {
-            return Ok(None);
+        match res {
+            Some((cov, unnamed)) => {
+                let ptr = super::state::alloc_copy_host(&cov)?;
+                *covered_out = ptr;
+                *ncovered_out = cov.len() as u32;
+                *unnamed_rows_out = unnamed;
+                *ok_out = true;
+            }
+            None => {
+                *covered_out = core::ptr::null_mut();
+                *ncovered_out = 0;
+                *ok_out = false;
+            }
         }
-        let o = (0..(nold as usize).min(32))
-            .map(|i| (old_gens[i], old_rows[i]))
-            .collect();
-        let n = new_gens[..(nnew as usize).min(16)].to_vec();
-        Ok(Some(BridgeLookupRec {
-            old_gens: o,
-            new_gens: n,
-        }))
-    })?;
-    match res {
-        Some((cov, unnamed)) => {
-            let ptr = super::state::alloc_copy_host(&cov)?;
-            *covered_out = ptr;
-            *ncovered_out = cov.len() as u32;
-            *unnamed_rows_out = unnamed;
-            *ok_out = true;
-        }
-        None => {
-            *covered_out = core::ptr::null_mut();
-            *ncovered_out = 0;
-            *ok_out = false;
-        }
+        Ok(())
     }
-    Ok(())
 }

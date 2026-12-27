@@ -45,38 +45,34 @@ pub unsafe extern "C" fn sift_rs_srcfold_add_col(
     is_new_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: caller passes valid handle.
-        let s = unsafe { st.cast::<SrcFoldState>().as_mut() }.ok_or_else(|| {
-            SiftError::InvalidParam {
-                msg: "null SrcFoldState".into(),
-            }
-        })?;
-        let (slot, is_new) = s.add_or_find_col(
-            attno,
-            jmember,
-            cls,
-            takes_nan,
-            gate,
-            vatt,
-            jsonb_cast,
-            jint,
-            vatt_raises,
-            reads_vqual,
-            next_slot,
-        )?;
-        // SAFETY: output pointers are valid stack pointers from C.
-        unsafe {
-            if !slot_out.is_null() {
-                *slot_out = slot;
-            }
-            if !is_new_out.is_null() {
-                *is_new_out = is_new;
-            }
-        }
-        Ok(())
-    };
-    unsafe { run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let s =
+                (st.cast::<SrcFoldState>().as_mut()).ok_or_else(|| SiftError::InvalidParam {
+                    msg: "null SrcFoldState".into(),
+                })?;
+            let (slot, is_new) = s.add_or_find_col(
+                attno,
+                jmember,
+                cls,
+                takes_nan,
+                gate,
+                vatt,
+                jsonb_cast,
+                jint,
+                vatt_raises,
+                reads_vqual,
+                next_slot,
+            )?;
+
+            sift_pg_base::guard::write_opt(slot_out, slot);
+            sift_pg_base::guard::write_opt(is_new_out, is_new);
+
+            Ok(())
+        };
+        run_ffi(err, _f)
+    }
 }
 
 /// # Safety
@@ -108,13 +104,13 @@ pub unsafe fn sift_rs_srcfold_reset_seen(st: *mut c_void) {
 /// # Safety
 /// `st` must be valid; `stats` and `cur` must point to 10 `u64` elements.
 pub unsafe fn sift_rs_srcfold_merge_gran(st: *mut c_void, stats: *mut u64, cur: *const u64) {
-    // SAFETY: caller passes valid `SrcFoldState` handle.
-    if let Some(s) = unsafe { st.cast::<SrcFoldState>().as_mut() } {
-        // SAFETY: `stats` points to 10 writable `u64`s.
-        let st_arr = unsafe { &mut *(stats.cast::<[u64; 10]>()) };
-        // SAFETY: `cur` points to 10 readable `u64`s.
-        let cur_arr = unsafe { &*(cur.cast::<[u64; 10]>()) };
-        s.add_gran_deltas(st_arr, cur_arr);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if let Some(s) = st.cast::<SrcFoldState>().as_mut() {
+            let st_arr = &mut *(stats.cast::<[u64; 10]>());
+            let cur_arr = &*(cur.cast::<[u64; 10]>());
+            s.add_gran_deltas(st_arr, cur_arr);
+        }
     }
 }
 
@@ -158,52 +154,49 @@ pub unsafe fn sift_rs_srcfold_take_raises(
     ctx: *mut c_void,
     cb: PgOpCb,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller passes valid pointers.
-    let (s, b) = unsafe { (st.cast::<SrcFoldState>().as_mut(), bs.as_mut()) };
-    let (Some(s), Some(b)) = (s, b) else {
-        return Ok(());
-    };
-    let want = match kind {
-        0 => FoldRaiseKind::Where,
-        1 => FoldRaiseKind::Read,
-        _ => FoldRaiseKind::Gated,
-    };
-    let words = usize::from(b.n_raw).div_ceil(64).min(VEC_WORDS);
-    let nc = ncols.max(0) as usize;
-    // SAFETY: `raises` holds `nc` pointers; `tags` holds `n_raw` elements.
-    // SAFETY: `tags` holds `n_raw` elements when non-null.
-    let (r_ptrs, tag_sl) =
-        unsafe { (opt_slice(raises, nc), opt_slice(tags, usize::from(b.n_raw))) };
-    let host = PgHost::new(ctx, cb);
-    let mut hit = [0u64; VEC_WORDS];
-    for (i, &rp) in r_ptrs.iter().enumerate() {
-        if rp.is_null() || s.raise_kind(i as i32) != want {
-            continue;
-        }
-        let cast_ptr = if want == FoldRaiseKind::Gated {
-            let gates = s.col_by_slot(i as i32).map_or(0, |c| c.gates);
-            let _ = host.call(1, gates, 0, 0)?;
-            gated_scratch.cast_const()
-        } else {
-            rows
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (s, b) = (st.cast::<SrcFoldState>().as_mut(), bs.as_mut());
+        let (Some(s), Some(b)) = (s, b) else {
+            return Ok(());
         };
-        // SAFETY: `cast_ptr` and `rp` cover `words` `u64` words.
-        // SAFETY: `rp` covers `words` `u64` words.
-        let (cast_sl, col_r) = unsafe { (opt_slice(cast_ptr, words), opt_slice(rp, words)) };
-        s.scan_raises_col(
-            cast_sl,
-            col_r,
-            &mut hit,
-            tag_sl,
-            words,
-            i as i32,
-            want == FoldRaiseKind::Where,
-        );
+        let want = match kind {
+            0 => FoldRaiseKind::Where,
+            1 => FoldRaiseKind::Read,
+            _ => FoldRaiseKind::Gated,
+        };
+        let words = usize::from(b.n_raw).div_ceil(64).min(VEC_WORDS);
+        let nc = ncols.max(0) as usize;
+        let (r_ptrs, tag_sl) = (opt_slice(raises, nc), opt_slice(tags, usize::from(b.n_raw)));
+        let host = PgHost::new(ctx, cb);
+        let mut hit = [0u64; VEC_WORDS];
+        for (i, &rp) in r_ptrs.iter().enumerate() {
+            if rp.is_null() || s.raise_kind(i as i32) != want {
+                continue;
+            }
+            let cast_ptr = if want == FoldRaiseKind::Gated {
+                let gates = s.col_by_slot(i as i32).map_or(0, |c| c.gates);
+                let _ = host.call(1, gates, 0, 0)?;
+                gated_scratch.cast_const()
+            } else {
+                rows
+            };
+            let (cast_sl, col_r) = (opt_slice(cast_ptr, words), opt_slice(rp, words));
+            s.scan_raises_col(
+                cast_sl,
+                col_r,
+                &mut hit,
+                tag_sl,
+                words,
+                i as i32,
+                want == FoldRaiseKind::Where,
+            );
+        }
+        let left = SrcFoldState::clear_hits(&mut b.mask, &hit, words);
+        b.all_active &= left == b.n_active;
+        b.n_active = left;
+        Ok(())
     }
-    let left = SrcFoldState::clear_hits(&mut b.mask, &hit, words);
-    b.all_active &= left == b.n_active;
-    b.n_active = left;
-    Ok(())
 }
 
 /// Copies decoded column vectors into `dst_vecs` and invokes `refuse_nan` callback for `!nan_ok` slots.
@@ -217,25 +210,25 @@ pub unsafe fn sift_rs_srcfold_load_vecs(
     ctx: *mut c_void,
     cb: PgOpCb,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller passes valid handle.
-    let s =
-        unsafe { st.cast::<SrcFoldState>().as_ref() }.ok_or_else(|| SiftError::InvalidParam {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = (st.cast::<SrcFoldState>().as_ref()).ok_or_else(|| SiftError::InvalidParam {
             msg: "null SrcFoldState".into(),
         })?;
-    let host = PgHost::new(ctx, cb);
-    for c in &s.cols {
-        let slot = c.slot as usize;
-        // SAFETY: `slot < ncols` in both `dst_vecs` and `src_vecs`.
-        unsafe {
+        let host = PgHost::new(ctx, cb);
+        for c in &s.cols {
+            let slot = c.slot as usize;
+
             let dst = dst_vecs.add(slot);
             *dst = *src_vecs.add(slot);
             (*dst).sel = core::ptr::null_mut();
+
+            if !c.nan_ok {
+                let _ = host.call(2, slot as u64, 0, 0)?;
+            }
         }
-        if !c.nan_ok {
-            let _ = host.call(2, slot as u64, 0, 0)?;
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Runs `init_batch_mask` directly on `CSiftBatchSel`.

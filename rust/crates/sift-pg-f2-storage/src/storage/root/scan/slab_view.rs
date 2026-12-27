@@ -44,7 +44,7 @@ use super::scan_prims::{
 };
 
 #[inline]
-unsafe fn sift_r3_host_recovery_in_progress() -> bool {
+fn sift_r3_host_recovery_in_progress() -> bool {
     unsafe { crate::pg::externs::sift_r3_host_recovery_in_progress() }
 }
 
@@ -192,50 +192,48 @@ unsafe fn slab_desc_read_impl(
     d: &mut CSiftPartDesc,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<bool, SiftError> {
-    let caller = unsafe { sift_f2s3_chk_mcxt_switch(mcxt) };
-    let mut rb = ptr::null_mut();
-    let mut nrows: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_f2s3_slab_read_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let caller = sift_f2s3_chk_mcxt_switch(mcxt);
+        let mut rb = ptr::null_mut();
+        let mut nrows: c_int = 0;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_f2s3_slab_read_try(
             rel, store, e.part_id, l0_head, -1, 0, &mut rb, &mut nrows, &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        unsafe { sift_f2s3_chk_mcxt_switch(caller) };
-        return Err(err_from_buf(st, &eb));
-    }
-    if nrows == 0 {
-        unsafe {
+        );
+        if st != SiftStatus::Ok {
+            sift_f2s3_chk_mcxt_switch(caller);
+            return Err(err_from_buf(st, &eb));
+        }
+        if nrows == 0 {
             sift_f2s3_chk_mcxt_switch(caller);
             sift_f2s3_slab_free_rb(rb);
+
+            return Ok(false);
         }
-        return Ok(false);
-    }
-    unsafe { sift_f2s3_chk_mcxt_switch(caller) };
-    let mut scratch = ptr::null_mut();
-    let st = unsafe {
-        sift_f2s3_chk_mcxt_create_try(c"sift f2 slab view".as_ptr(), &mut scratch, &mut eb)
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let old = unsafe { sift_f2s3_chk_mcxt_switch(scratch) };
-    let mut part = ptr::null_mut();
-    let st = unsafe {
-        sift_f2s3_slab_build_part_try(rel, store, e.part_id, rb, true, d, &mut part, &mut eb)
-    };
-    unsafe {
+        sift_f2s3_chk_mcxt_switch(caller);
+        let mut scratch = ptr::null_mut();
+        let st =
+            sift_f2s3_chk_mcxt_create_try(c"sift f2 slab view".as_ptr(), &mut scratch, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let old = sift_f2s3_chk_mcxt_switch(scratch);
+        let mut part = ptr::null_mut();
+        let st =
+            sift_f2s3_slab_build_part_try(rel, store, e.part_id, rb, true, d, &mut part, &mut eb);
+
         sift_f2s3_chk_mcxt_switch(old);
         pg_mcxt_delete(scratch);
+
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        keep_rows(rel, e.part_id, l0_head, nrows as u64, rb, mcxt)?;
+        d.header_blk = l0_head;
+        d.ext_flags |= SIFT_PART_EXT_SLAB;
+        Ok(true)
     }
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    unsafe { keep_rows(rel, e.part_id, l0_head, nrows as u64, rb, mcxt)? };
-    d.header_blk = l0_head;
-    d.ext_flags |= SIFT_PART_EXT_SLAB;
-    Ok(true)
 }
 
 #[unsafe(no_mangle)]
@@ -281,10 +279,11 @@ unsafe fn slab_view_impl(
     mut snap: *const CSiftPlanSnapshot,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<*const CSiftPlanSnapshot, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    if unsafe { (*snap).tails.is_null() } {
-        let st = unsafe {
-            sift_f2s3_slab_hydrated_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        if (*snap).tails.is_null() {
+            let st = sift_f2s3_slab_hydrated_try(
                 rel,
                 mcxt,
                 ptr::null(),
@@ -292,66 +291,61 @@ unsafe fn slab_view_impl(
                 false,
                 &mut snap,
                 &mut eb,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
+            );
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
         }
-    }
-    let sr = unsafe { &*snap };
-    let npart = usize::try_from(sr.npartitions).unwrap_or(0);
-    let mut view: *mut CSiftPlanSnapshot = ptr::null_mut();
-    for i in 0..npart {
-        let l0_head = unsafe { sift_f2s3_slab_tail_head(snap, i as c_int) };
-        if l0_head == INVALID_BLOCK_NUMBER {
-            continue;
-        }
-        let mut d: CSiftPartDesc = unsafe { zeroed() };
-        let ent = unsafe { &*sr.partitions.add(i) };
-        if unsafe { !slab_desc_read_impl(rel, store, ent, l0_head, &mut d, mcxt)? } {
-            continue;
-        }
-        if view.is_null() {
-            let mut vp = ptr::null_mut();
-            unsafe {
+        let sr = &*snap;
+        let npart = usize::try_from(sr.npartitions).unwrap_or(0);
+        let mut view: *mut CSiftPlanSnapshot = ptr::null_mut();
+        for i in 0..npart {
+            let l0_head = sift_f2s3_slab_tail_head(snap, i as c_int);
+            if l0_head == INVALID_BLOCK_NUMBER {
+                continue;
+            }
+            let mut d: CSiftPartDesc = zeroed();
+            let ent = &*sr.partitions.add(i);
+            if !slab_desc_read_impl(rel, store, ent, l0_head, &mut d, mcxt)? {
+                continue;
+            }
+            if view.is_null() {
+                let mut vp = ptr::null_mut();
+
                 sift_f2s3_tail_mcxt_alloc_in_try(
                     mcxt,
                     size_of::<CSiftPlanSnapshot>(),
                     false,
                     &mut vp,
-                )
-            }?;
-            view = vp.cast::<CSiftPlanSnapshot>();
-            unsafe { *view = *sr };
-            let mut plp = ptr::null_mut();
-            unsafe {
+                )?;
+                view = vp.cast::<CSiftPlanSnapshot>();
+                *view = *sr;
+                let mut plp = ptr::null_mut();
+
                 sift_f2s3_tail_mcxt_alloc_in_try(
                     mcxt,
                     npart.max(1) * size_of::<CPlanPartList>(),
                     false,
                     &mut plp,
-                )
-            }?;
-            unsafe {
+                )?;
+
                 ptr::copy_nonoverlapping(sr.partlists, plp.cast::<CPlanPartList>(), npart);
                 (*view).fingerprinted = false;
                 (*view).partlists = plp.cast();
                 (*view).slabs_in_memory = true;
             }
-        }
-        let list = unsafe { &mut *(*view).partlists.add(i) };
-        let old_n = usize::try_from(list.nparts).unwrap_or(0);
-        let mut pp = ptr::null_mut();
-        unsafe {
+            let list = &mut *(*view).partlists.add(i);
+            let old_n = usize::try_from(list.nparts).unwrap_or(0);
+            let mut pp = ptr::null_mut();
+
             sift_f2s3_tail_mcxt_alloc_in_try(
                 mcxt,
                 (old_n + 1) * size_of::<CSiftPartDesc>(),
                 false,
                 &mut pp,
-            )
-        }?;
-        let parts = pp.cast::<CSiftPartDesc>();
-        unsafe {
+            )?;
+            let parts = pp.cast::<CSiftPartDesc>();
+
             if old_n > 0 {
                 ptr::copy_nonoverlapping(list.parts, parts, old_n);
             }
@@ -359,8 +353,8 @@ unsafe fn slab_view_impl(
             list.parts = parts;
             list.nparts += 1;
         }
+        Ok(if !view.is_null() { view } else { snap })
     }
-    Ok(if !view.is_null() { view } else { snap })
 }
 
 #[unsafe(no_mangle)]
@@ -431,7 +425,7 @@ pub unsafe extern "C" fn sift_f2_parallel_view(
     store: *const sift_pg_table::types::CSiftF2Store,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *const CSiftPlanSnapshot {
-    if unsafe { sift_r3_host_recovery_in_progress() } {
+    if sift_r3_host_recovery_in_progress() {
         return unsafe { sift_f2_view(rel, store, mcxt) };
     }
     unsafe {

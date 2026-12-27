@@ -43,8 +43,7 @@ fn merge_counter(loss: &mut i32, v: &mut u64, add: u64) {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_progress_sum(r: *const CProgressRow) -> CProgressSample {
-    // SAFETY: phase visit + `r` is a valid `CProgressRow`.
-    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressSqlSum as i32) };
+    sift_r3_host_phase_visit(PhaseVisit::ProgressSqlSum as i32);
     // SAFETY: `r` is valid.
     let row = unsafe { &*r };
     let mut sum = row.participants[0];
@@ -149,95 +148,91 @@ pub(crate) unsafe fn sift_progress_notice(
     since: i64,
     next: *const c_char,
 ) {
-    // SAFETY: checks `sift_progress_notices` and `message_level_is_interesting(NOTICE)`.
-    if !unsafe { sift_r3_host_prog_notices_enabled() } {
-        return;
-    }
-    // SAFETY: `r`, `name`, `next` are valid C inputs.
-    let (row, name_str, next_opt, job_str) = unsafe {
-        let row = &*r;
-        let name_str = cstr_or_empty(name);
-        let next_opt = if next.is_null() {
-            None
-        } else {
-            Some(cstr_or_empty(next))
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !sift_r3_host_prog_notices_enabled() {
+            return;
+        }
+        let (row, name_str, next_opt, job_str) = {
+            let row = &*r;
+            let name_str = cstr_or_empty(name);
+            let next_opt = if next.is_null() {
+                None
+            } else {
+                Some(cstr_or_empty(next))
+            };
+            let job_str = if row.job == SIFT_JOB_NONE {
+                "build"
+            } else {
+                cstr_or_empty(sift_job_name(row.job))
+            };
+            (row, name_str, next_opt, job_str)
         };
-        let job_str = if row.job == SIFT_JOB_NONE {
-            "build"
-        } else {
-            cstr_or_empty(sift_job_name(row.job))
-        };
-        (row, name_str, next_opt, job_str)
-    };
 
-    if row.phase_seq == 0 {
-        let next_s = next_opt.unwrap_or("");
-        let msg = format!("sift: {name_str} {job_str}: starting {next_s}");
+        if row.phase_seq == 0 {
+            let next_s = next_opt.unwrap_or("");
+            let msg = format!("sift: {name_str} {job_str}: starting {next_s}");
+            let mut cbuf: [c_char; 512] = [0; 512];
+            copy_cstr(&mut cbuf, &msg);
+            sift_r3_host_prog_emit_notice(cbuf.as_ptr());
+            return;
+        }
+
+        let now = sift_r3_host_now_us();
+        let sum = sift_progress_sum(r);
+        let label = cstr_or_empty(row.label.as_ptr());
+        let mut line = format!("{label} done (");
+        if row.inputs_recorded && (label == "checkpoint" || label == "publish") {
+            let pub_s = fmt_ux(sift_fmt_count, row.inputs_published);
+            let tot_s = fmt_ux(sift_fmt_count, row.inputs_published + row.inputs_remaining);
+            let rem_s = fmt_ux(sift_fmt_count, row.inputs_remaining);
+            line.push_str(&format!("{pub_s}/{tot_s} inputs, {rem_s} remaining, "));
+        } else if sum.done != 0 || label == "scan" {
+            let amt = fmt_ux(sift_fmt_count, sum.done);
+            let unit = if label == "scan" {
+                "rows"
+            } else if sum.done == 1 {
+                "unit"
+            } else {
+                "units"
+            };
+            line.push_str(&format!("{amt} {unit}, "));
+        }
+        if label == "scan" && row.copied != 0 {
+            let amt = fmt_ux(sift_fmt_count, row.copied);
+            line.push_str(&format!("{amt} copied, "));
+        }
+        if label == "scan" && row.carried != 0 {
+            let amt = fmt_ux(sift_fmt_count, row.carried);
+            line.push_str(&format!("{amt} carried, "));
+        }
+        if sum.spills != 0 {
+            line.push_str(&format!("{} spills, ", sum.spills));
+        }
+        if sum.io[IO_TEMP_BLKS_WRITTEN] != 0 {
+            let amt = fmt_ux(sift_fmt_bytes, sum.io[IO_TEMP_BLKS_WRITTEN] * 8192);
+            line.push_str(&format!("{amt} temp, "));
+        }
+        if sum.bytes != 0 {
+            let amt = fmt_ux(sift_fmt_bytes, sum.bytes);
+            line.push_str(&format!("{amt} written, "));
+        }
+        line.push_str(&fmt_dur(now - since));
+
+        let msg = if let Some(next_s) = next_opt {
+            format!("sift: {name_str} {job_str}: {line}); starting {next_s}")
+        } else {
+            let status = if row.step_more { "more" } else { "finished" };
+            let written = fmt_ux(sift_fmt_bytes, sum.bytes + row.prior_bytes);
+            let total_dur = fmt_dur(now - row.started);
+            format!(
+                "sift: {name_str} {job_str}: {line}); {status} ({written} written, {total_dur} total)"
+            )
+        };
         let mut cbuf: [c_char; 512] = [0; 512];
         copy_cstr(&mut cbuf, &msg);
-        // SAFETY: emits NOTICE in C host.
-        unsafe { sift_r3_host_prog_emit_notice(cbuf.as_ptr()) };
-        return;
+        sift_r3_host_prog_emit_notice(cbuf.as_ptr());
     }
-
-    // SAFETY: reads timestamp and sums participants.
-    let now = unsafe { sift_r3_host_now_us() };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let sum = unsafe { sift_progress_sum(r) };
-    // SAFETY: `row.label` is NUL-terminated.
-    let label = unsafe { cstr_or_empty(row.label.as_ptr()) };
-    let mut line = format!("{label} done (");
-    if row.inputs_recorded && (label == "checkpoint" || label == "publish") {
-        let pub_s = fmt_ux(sift_fmt_count, row.inputs_published);
-        let tot_s = fmt_ux(sift_fmt_count, row.inputs_published + row.inputs_remaining);
-        let rem_s = fmt_ux(sift_fmt_count, row.inputs_remaining);
-        line.push_str(&format!("{pub_s}/{tot_s} inputs, {rem_s} remaining, "));
-    } else if sum.done != 0 || label == "scan" {
-        let amt = fmt_ux(sift_fmt_count, sum.done);
-        let unit = if label == "scan" {
-            "rows"
-        } else if sum.done == 1 {
-            "unit"
-        } else {
-            "units"
-        };
-        line.push_str(&format!("{amt} {unit}, "));
-    }
-    if label == "scan" && row.copied != 0 {
-        let amt = fmt_ux(sift_fmt_count, row.copied);
-        line.push_str(&format!("{amt} copied, "));
-    }
-    if label == "scan" && row.carried != 0 {
-        let amt = fmt_ux(sift_fmt_count, row.carried);
-        line.push_str(&format!("{amt} carried, "));
-    }
-    if sum.spills != 0 {
-        line.push_str(&format!("{} spills, ", sum.spills));
-    }
-    if sum.io[IO_TEMP_BLKS_WRITTEN] != 0 {
-        let amt = fmt_ux(sift_fmt_bytes, sum.io[IO_TEMP_BLKS_WRITTEN] * 8192);
-        line.push_str(&format!("{amt} temp, "));
-    }
-    if sum.bytes != 0 {
-        let amt = fmt_ux(sift_fmt_bytes, sum.bytes);
-        line.push_str(&format!("{amt} written, "));
-    }
-    line.push_str(&fmt_dur(now - since));
-
-    let msg = if let Some(next_s) = next_opt {
-        format!("sift: {name_str} {job_str}: {line}); starting {next_s}")
-    } else {
-        let status = if row.step_more { "more" } else { "finished" };
-        let written = fmt_ux(sift_fmt_bytes, sum.bytes + row.prior_bytes);
-        let total_dur = fmt_dur(now - row.started);
-        format!(
-            "sift: {name_str} {job_str}: {line}); {status} ({written} written, {total_dur} total)"
-        )
-    };
-    let mut cbuf: [c_char; 512] = [0; 512];
-    copy_cstr(&mut cbuf, &msg);
-    // SAFETY: emits NOTICE in C host.
-    unsafe { sift_r3_host_prog_emit_notice(cbuf.as_ptr()) };
 }
 
 /// Computes `SiftBoundValue` byte multiplication with overflow check (`v * 8192`).

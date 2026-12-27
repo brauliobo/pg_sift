@@ -331,20 +331,14 @@ pub unsafe fn sift_rs_maint_acct_stop_paced(
     written_out: *mut u64,
     wal_at_out: *mut u64,
 ) -> bool {
-    let (was, started, written, wal_at) = STEP_ACCT.with(|a| a.borrow_mut().stop_paced());
-    if !started_out.is_null() {
-        // SAFETY: caller guarantees `started_out` is writable.
-        unsafe { *started_out = started };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (was, started, written, wal_at) = STEP_ACCT.with(|a| a.borrow_mut().stop_paced());
+        sift_pg_base::guard::write_opt(started_out, started);
+        sift_pg_base::guard::write_opt(written_out, written);
+        sift_pg_base::guard::write_opt(wal_at_out, wal_at);
+        was
     }
-    if !written_out.is_null() {
-        // SAFETY: caller guarantees `written_out` is writable.
-        unsafe { *written_out = written };
-    }
-    if !wal_at_out.is_null() {
-        // SAFETY: caller guarantees `wal_at_out` is writable.
-        unsafe { *wal_at_out = wal_at };
-    }
-    was
 }
 
 /// Updates `(phase, done, total)` when stepping (`sift_maint_stage`).
@@ -459,30 +453,16 @@ pub unsafe fn sift_rs_maint_acct_snapshot(
         let a = cell.borrow();
         // SAFETY: caller guarantees each non-null out pointer is writable.
         unsafe {
-            if !phase_out.is_null() {
-                *phase_out = a.phase;
-            }
-            if !done_out.is_null() {
-                *done_out = a.done;
-            }
-            if !total_out.is_null() {
-                *total_out = a.total;
-            }
-            if !written_out.is_null() {
-                *written_out = a.written;
-            }
-            if !objects_out.is_null() {
-                *objects_out = a.objects;
-            }
+            sift_pg_base::guard::write_opt(phase_out, a.phase);
+            sift_pg_base::guard::write_opt(done_out, a.done);
+            sift_pg_base::guard::write_opt(total_out, a.total);
+            sift_pg_base::guard::write_opt(written_out, a.written);
+            sift_pg_base::guard::write_opt(objects_out, a.objects);
             if !wal_delta_out.is_null() {
                 *wal_delta_out = a.wal_delta(cur_wal);
             }
-            if !aux_out.is_null() {
-                *aux_out = a.aux_workers;
-            }
-            if !horizon_out.is_null() {
-                *horizon_out = a.unsettled_horizon;
-            }
+            sift_pg_base::guard::write_opt(aux_out, a.aux_workers);
+            sift_pg_base::guard::write_opt(horizon_out, a.unsettled_horizon);
         }
         a.stepping
     })
@@ -661,33 +641,31 @@ pub unsafe fn sift_rs_maint_switch_segments(
     ndocs_io: &mut u64,
     sum_dl_io: &mut u64,
 ) -> bool {
-    let cur_n = cur_len.max(0) as usize;
-    let old_n = nold.max(0) as usize;
-    let more_n = nmore.max(0) as usize;
-    // SAFETY: `segs` has `cur_n` readable elements; `old_gens` has `old_n` readable elements.
-    // SAFETY: `old_gens` has `old_n` readable elements.
-    let (cur, old) = unsafe { (opt_slice(segs, cur_n), opt_slice(old_gens, old_n)) };
-    let mut new_vec = Vec::with_capacity(usize::from(!neu.is_null()) + more_n);
-    if !neu.is_null() {
-        // SAFETY: `neu` points to one valid `CSiftSegEntry`.
-        new_vec.push(unsafe { *neu });
-        if more_n > 0 {
-            // SAFETY: `more` points to `more_n` readable `CSiftSegEntry` elements.
-            new_vec.extend_from_slice(unsafe { opt_slice(more, more_n) });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cur_n = cur_len.max(0) as usize;
+        let old_n = nold.max(0) as usize;
+        let more_n = nmore.max(0) as usize;
+        let (cur, old) = (opt_slice(segs, cur_n), opt_slice(old_gens, old_n));
+        let mut new_vec = Vec::with_capacity(usize::from(!neu.is_null()) + more_n);
+        if !neu.is_null() {
+            new_vec.push(*neu);
+            if more_n > 0 {
+                new_vec.extend_from_slice(opt_slice(more, more_n));
+            }
         }
+        let (out, outcome) = switch_segments(cur, old, &new_vec, max_segs.max(0) as usize);
+        if !segs.is_null() && !out.is_empty() {
+            sift_pg_base::guard::write_slice(segs, out.as_ref());
+        }
+        *ndocs_io = (*ndocs_io)
+            .wrapping_sub(outcome.sub_ndocs)
+            .wrapping_add(outcome.add_ndocs);
+        *sum_dl_io = (*sum_dl_io)
+            .wrapping_sub(outcome.sub_sum_dl)
+            .wrapping_add(outcome.add_sum_dl);
+        *new_len_out = outcome.new_len as c_int;
+        *insert_at_out = outcome.insert_at as c_int;
+        !outcome.overflow
     }
-    let (out, outcome) = switch_segments(cur, old, &new_vec, max_segs.max(0) as usize);
-    if !segs.is_null() && !out.is_empty() {
-        // SAFETY: `out.len() <= cur_n + new_vec.len()`, which fits caller's working directory buffer.
-        unsafe { sift_pg_base::guard::write_slice(segs, out.as_ref()) };
-    }
-    *ndocs_io = (*ndocs_io)
-        .wrapping_sub(outcome.sub_ndocs)
-        .wrapping_add(outcome.add_ndocs);
-    *sum_dl_io = (*sum_dl_io)
-        .wrapping_sub(outcome.sub_sum_dl)
-        .wrapping_add(outcome.add_sum_dl);
-    *new_len_out = outcome.new_len as c_int;
-    *insert_at_out = outcome.insert_at as c_int;
-    !outcome.overflow
 }

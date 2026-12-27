@@ -256,10 +256,7 @@ pub(crate) unsafe fn build_progress_start_rs(
     }
 }
 
-pub(crate) unsafe fn build_progress_phase_rs(
-    phase: c_int,
-    is_worker: bool,
-) -> Result<(), SiftError> {
+pub(crate) fn build_progress_phase_rs(phase: c_int, is_worker: bool) -> Result<(), SiftError> {
     if is_worker {
         return Ok(());
     }
@@ -276,7 +273,7 @@ pub(crate) unsafe fn build_progress_phase_rs(
     }
 }
 
-pub(crate) unsafe fn build_progress_docs_rs(delta: u64) {
+pub(crate) fn build_progress_docs_rs(delta: u64) {
     let _ = unsafe {
         guarded_call(|| {
             sift_progress_build_rows(delta as u32);
@@ -285,7 +282,7 @@ pub(crate) unsafe fn build_progress_docs_rs(delta: u64) {
     };
 }
 
-pub(crate) unsafe fn begin_merge(runs: u64, work: u64, reset: bool) -> Result<(), SiftError> {
+pub(crate) fn begin_merge(runs: u64, work: u64, reset: bool) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
             sift_progress_build_phase(c"spill_merge".as_ptr(), runs);

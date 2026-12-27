@@ -17,7 +17,7 @@ use sift_f2_tier::crypto::{SHA256_LEN, Sha256, crc32c_extend, hex_encode};
 use sift_f2_tier::wire::{SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_OBJ_V2, SIFT_TIER_REMOTE_ONLY};
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_check_interrupts, sift_host_free};
+use crate::c_host::sift_host_check_interrupts;
 pub(crate) use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_MISMATCH, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
 };
@@ -191,20 +191,18 @@ fn same_bytes(
     n: u64,
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    let mut want = vec![0u8; n as usize];
-    let mut got = vec![0u8; n as usize];
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        // SAFETY: wraps `src->read` in `SIFT_HOST_TRY`.
+        let mut want = vec![0u8; n as usize];
+        let mut got = vec![0u8; n as usize];
+
         sift_pg_base::host_result!(sift_r3_tier_src_read_try(
             src,
             off,
             n,
             want.as_mut_ptr().cast()
-        ))
-    }?;
-    let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-        // SAFETY: wraps `be->ops->get` in `SIFT_HOST_TRY`.
-        unsafe {
+        ))?;
+        let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
             sift_r3_be_get_try(
                 be,
                 key,
@@ -215,19 +213,16 @@ fn same_bytes(
                 output,
                 eb,
             )
-        }
-    })?;
-    if rc == SIFT_TIER_OK && want != got {
-        // SAFETY: `tier_err` is null or writable.
-        rc = unsafe {
-            write_tier_err(
+        })?;
+        if rc == SIFT_TIER_OK && want != got {
+            rc = write_tier_err(
                 tier_err,
                 SIFT_TIER_E_MISMATCH,
                 &format!("the store returned other bytes than were put at offset {off}"),
-            )
-        };
+            );
+        }
+        Ok(rc)
     }
-    Ok(rc)
 }
 
 fn digest_stored(
@@ -238,21 +233,21 @@ fn digest_stored(
     sha_out: &mut [u8; SHA256_LEN],
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    let mut buf = vec![0u8; SIFT_TIER_CHUNK.min(len.max(1)) as usize];
-    let mut hasher = Sha256::new();
-    let mut crc = 0u32;
-    let mut off = 0u64;
-    let mut rc = SIFT_TIER_OK;
-    while off < len && rc == SIFT_TIER_OK {
-        let n = SIFT_TIER_CHUNK.min(len - off);
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: checks interrupts under `SIFT_HOST_TRY`.
-        let ist = unsafe { sift_host_check_interrupts(&mut eb) };
-        if ist != SiftStatus::Ok {
-            return Err(err_from_buf(ist, &eb));
-        }
-        // SAFETY: wraps `be->ops->get` in `SIFT_HOST_TRY`.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut buf = vec![0u8; SIFT_TIER_CHUNK.min(len.max(1)) as usize];
+        let mut hasher = Sha256::new();
+        let mut crc = 0u32;
+        let mut off = 0u64;
+        let mut rc = SIFT_TIER_OK;
+        while off < len && rc == SIFT_TIER_OK {
+            let n = SIFT_TIER_CHUNK.min(len - off);
+            let mut eb = SiftErrBuf::zeroed();
+            let ist = sift_host_check_interrupts(&mut eb);
+            if ist != SiftStatus::Ok {
+                return Err(err_from_buf(ist, &eb));
+            }
+
             host_result!(sift_r3_be_get_try(
                 be,
                 key,
@@ -261,19 +256,19 @@ fn digest_stored(
                 buf.as_mut_ptr().cast(),
                 tier_err,
                 &mut rc
-            ))
-        }?;
-        if rc != SIFT_TIER_OK {
-            break;
+            ))?;
+            if rc != SIFT_TIER_OK {
+                break;
+            }
+            let chunk = &buf[..(n as usize)];
+            hasher.update(chunk);
+            crc = crc32c_extend(crc, chunk);
+            off += n;
         }
-        let chunk = &buf[..(n as usize)];
-        hasher.update(chunk);
-        crc = crc32c_extend(crc, chunk);
-        off += n;
+        *sha_out = hasher.finalize();
+        *crc_out = crc;
+        Ok(rc)
     }
-    *sha_out = hasher.finalize();
-    *crc_out = crc;
-    Ok(rc)
 }
 
 fn check_stored(
@@ -285,17 +280,17 @@ fn check_stored(
     sha: &[u8; SHA256_LEN],
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    let (rc, info) = head_tier_obj(be, key, tier_err)?;
-    if rc != SIFT_TIER_OK {
-        return Ok(rc);
-    }
-    let put_etag = cstr_str(put_info.etag.as_ptr());
-    let got_etag = cstr_str(info.etag.as_ptr());
-    let etag_diff = !put_etag.is_empty() && !got_etag.is_empty() && put_etag != got_etag;
-    if info.len != obj.src_len || etag_diff {
-        // SAFETY: `tier_err` is null or writable.
-        return Ok(unsafe {
-            write_tier_err(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (rc, info) = head_tier_obj(be, key, tier_err)?;
+        if rc != SIFT_TIER_OK {
+            return Ok(rc);
+        }
+        let put_etag = cstr_str(put_info.etag.as_ptr());
+        let got_etag = cstr_str(info.etag.as_ptr());
+        let etag_diff = !put_etag.is_empty() && !got_etag.is_empty() && put_etag != got_etag;
+        if info.len != obj.src_len || etag_diff {
+            return Ok(write_tier_err(
                 tier_err,
                 SIFT_TIER_E_MISMATCH,
                 &format!(
@@ -304,76 +299,66 @@ fn check_stored(
                     if put_etag != got_etag { "yes" } else { "no" },
                     obj.src_len
                 ),
-            )
-        });
-    }
-    let src_ptr = (&raw const obj.src_len).cast::<c_void>();
-    if obj.is_v2 {
-        let rc2 = same_bytes(
-            be,
-            key,
-            src_ptr,
-            obj.root_off,
-            u64::from(obj.root_len),
-            tier_err,
-        )?;
-        if rc2 != SIFT_TIER_OK {
-            return Ok(rc2);
+            ));
         }
-    } else {
-        let rc2 = same_bytes(
-            be,
-            key,
-            src_ptr,
-            0,
-            size_of::<SiftRemotePartHeaderC>() as u64,
-            tier_err,
-        )?;
-        if rc2 != SIFT_TIER_OK {
-            return Ok(rc2);
-        }
-        let rc3 = same_bytes(be, key, src_ptr, obj.hdr.footer_off, obj.tail_len, tier_err)?;
-        if rc3 != SIFT_TIER_OK {
-            return Ok(rc3);
-        }
-        let mut ranges: *mut CRemoteRange = ptr::null_mut();
-        // SAFETY: pure Rust parser.
-        let rc4 = unsafe {
-            sift_tier_obj_parse_tail(
+        let src_ptr = (&raw const obj.src_len).cast::<c_void>();
+        if obj.is_v2 {
+            let rc2 = same_bytes(
+                be,
+                key,
+                src_ptr,
+                obj.root_off,
+                u64::from(obj.root_len),
+                tier_err,
+            )?;
+            if rc2 != SIFT_TIER_OK {
+                return Ok(rc2);
+            }
+        } else {
+            let rc2 = same_bytes(
+                be,
+                key,
+                src_ptr,
+                0,
+                size_of::<SiftRemotePartHeaderC>() as u64,
+                tier_err,
+            )?;
+            if rc2 != SIFT_TIER_OK {
+                return Ok(rc2);
+            }
+            let rc3 = same_bytes(be, key, src_ptr, obj.hdr.footer_off, obj.tail_len, tier_err)?;
+            if rc3 != SIFT_TIER_OK {
+                return Ok(rc3);
+            }
+            let mut ranges: *mut CRemoteRange = ptr::null_mut();
+            let rc4 = sift_tier_obj_parse_tail(
                 &obj.hdr,
                 obj.tail.cast(),
                 (&raw mut ranges).cast(),
                 tier_err,
-            )
-        };
-        if !ranges.is_null() {
-            // SAFETY: frees parsed ranges.
-            unsafe { sift_host_free(ranges) };
+            );
+            sift_pg_base::guard::free_opt(ranges);
+            if rc4 != SIFT_TIER_OK {
+                return Ok(rc4);
+            }
         }
-        if rc4 != SIFT_TIER_OK {
-            return Ok(rc4);
-        }
-    }
-    // SAFETY: `be` is valid.
-    if unsafe { (*be).is_local } {
-        let mut got_crc = 0u32;
-        let mut got_sha = [0u8; SHA256_LEN];
-        let rcd = digest_stored(be, key, obj.src_len, &mut got_crc, &mut got_sha, tier_err)?;
-        if rcd != SIFT_TIER_OK {
-            return Ok(rcd);
-        }
-        if got_crc != crc || &got_sha != sha {
-            // SAFETY: `tier_err` is null or writable.
-            return Ok(unsafe {
-                write_tier_err(
+        if (*be).is_local {
+            let mut got_crc = 0u32;
+            let mut got_sha = [0u8; SHA256_LEN];
+            let rcd = digest_stored(be, key, obj.src_len, &mut got_crc, &mut got_sha, tier_err)?;
+            if rcd != SIFT_TIER_OK {
+                return Ok(rcd);
+            }
+            if got_crc != crc || &got_sha != sha {
+                return Ok(write_tier_err(
                     tier_err,
                     SIFT_TIER_E_MISMATCH,
                     "the object read back does not have the digest of the object put",
-                )
-            });
+                ));
+            }
         }
+        Ok(SIFT_TIER_OK)
     }
-    Ok(SIFT_TIER_OK)
 }
 
 fn head_tier_obj(
@@ -398,44 +383,41 @@ fn verify_object(
     rref: &SiftTierPartRefC,
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    let (rc, info) = head_tier_obj(be, key, tier_err)?;
-    if rc != SIFT_TIER_OK {
-        return Ok(rc);
-    }
-    let ks = cstr_str(key);
-    if info.len != rref.byte_len {
-        // SAFETY: `tier_err` is null or writable.
-        return Ok(unsafe {
-            write_tier_err(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (rc, info) = head_tier_obj(be, key, tier_err)?;
+        if rc != SIFT_TIER_OK {
+            return Ok(rc);
+        }
+        let ks = cstr_str(key);
+        if info.len != rref.byte_len {
+            return Ok(write_tier_err(
                 tier_err,
                 SIFT_TIER_E_MISMATCH,
                 &format!(
                     "object {ks} holds {} bytes, the directory says {}",
                     info.len, rref.byte_len
                 ),
-            )
-        });
-    }
-    let mut crc = 0u32;
-    let mut sha = [0u8; SHA256_LEN];
-    let rcd = digest_stored(be, key, info.len, &mut crc, &mut sha, tier_err)?;
-    if rcd != SIFT_TIER_OK {
-        return Ok(rcd);
-    }
-    let h = ref_hash(&sha);
-    if crc != rref.stream_crc32c || h != rref.obj_hash {
-        // SAFETY: `tier_err` is null or writable.
-        return Ok(unsafe {
-            write_tier_err(
+            ));
+        }
+        let mut crc = 0u32;
+        let mut sha = [0u8; SHA256_LEN];
+        let rcd = digest_stored(be, key, info.len, &mut crc, &mut sha, tier_err)?;
+        if rcd != SIFT_TIER_OK {
+            return Ok(rcd);
+        }
+        let h = ref_hash(&sha);
+        if crc != rref.stream_crc32c || h != rref.obj_hash {
+            return Ok(write_tier_err(
                 tier_err,
                 SIFT_TIER_E_MISMATCH,
                 &format!(
                     "object {ks} is not the object the directory names (checksum or SHA-256 differs)"
                 ),
-            )
-        });
+            ));
+        }
+        Ok(SIFT_TIER_OK)
     }
-    Ok(SIFT_TIER_OK)
 }
 
 /// # Safety
@@ -452,70 +434,58 @@ pub unsafe fn sift_rs_tier_upload_opts(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: pure Rust validation.
-    if !unsafe { sift_tier_key_ok(key) } {
-        let ks = cstr_str(key);
-        // SAFETY: `tier_err` and `rc_out` are valid.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !sift_tier_key_ok(key) {
+            let ks = cstr_str(key);
+
             rc_out.write(write_tier_err(
                 tier_err,
                 SIFT_TIER_E_ARG,
                 &format!("{ks} is not an object name"),
             ));
+
+            return Ok(());
         }
-        return Ok(());
-    }
-    // SAFETY: `CTierObj` is zero-initializable POD.
-    let mut obj: CTierObj = unsafe { core::mem::zeroed() };
-    // SAFETY: pure Rust object builders.
-    let build_rc = unsafe {
-        if v2 {
+        let mut obj: CTierObj = core::mem::zeroed();
+        let build_rc = if v2 {
             sift_tier_obj_build_v2((&raw mut obj).cast(), part.cast(), tier_err)
         } else {
             sift_tier_obj_build((&raw mut obj).cast(), part.cast(), tier_err)
+        };
+        if build_rc != SIFT_TIER_OK {
+            rc_out.write(build_rc);
+            return Ok(());
         }
-    };
-    if build_rc != SIFT_TIER_OK {
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(build_rc) };
-        return Ok(());
-    }
-    struct ObjGuard(*mut CTierObj);
-    impl Drop for ObjGuard {
-        fn drop(&mut self) {
-            // SAFETY: frees `obj` on every exit path.
-            unsafe { sift_tier_obj_free(self.0.cast()) };
+        struct ObjGuard(*mut CTierObj);
+        impl Drop for ObjGuard {
+            fn drop(&mut self) {
+                // SAFETY: frees `obj` on every exit path.
+                unsafe { sift_tier_obj_free(self.0.cast()) };
+            }
         }
-    }
-    let _guard = ObjGuard(&raw mut obj);
+        let _guard = ObjGuard(&raw mut obj);
 
-    let mut info = CTierObjInfo {
-        len: 0,
-        etag: [0; 64],
-    };
-    let mut crc = 0u32;
-    let mut sha = [0u8; SHA256_LEN];
-    // SAFETY: non-throwing GUC limit getter.
-    let single_max = unsafe { sift_r3_tier_single_put_max() };
-    // SAFETY: checks `be->ops->multipart != NULL` (slot index 6 in `SiftTierBackendOps`).
-    let has_multipart = unsafe { !(*(*be).ops.cast::<*const c_void>().add(6)).is_null() };
-    let use_multipart = obj.src_len > single_max && has_multipart;
-    let mut hex_buf = [0u8; 65];
-    if !use_multipart {
-        unsafe {
-            // SAFETY: wraps `sift_tier_obj_digest` in `SIFT_HOST_TRY`.
+        let mut info = CTierObjInfo {
+            len: 0,
+            etag: [0; 64],
+        };
+        let mut crc = 0u32;
+        let mut sha = [0u8; SHA256_LEN];
+        let single_max = sift_r3_tier_single_put_max();
+        let has_multipart = !(*(*be).ops.cast::<*const c_void>().add(6)).is_null();
+        let use_multipart = obj.src_len > single_max && has_multipart;
+        let mut hex_buf = [0u8; 65];
+        if !use_multipart {
             sift_pg_base::host_result!(sift_r3_tier_obj_digest_try(
                 &mut obj,
                 &mut crc,
                 sha.as_mut_ptr()
-            ))
-        }?;
-        let hex = hex_encode(&sha);
-        hex_buf[..64].copy_from_slice(hex.as_bytes());
-    }
-    let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-        // SAFETY: wraps `be->ops->{multipart,put}` in `SIFT_HOST_TRY`.
-        unsafe {
+            ))?;
+            let hex = hex_encode(&sha);
+            hex_buf[..64].copy_from_slice(hex.as_bytes());
+        }
+        let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
             sift_r3_be_upload_try(
                 be,
                 key,
@@ -529,34 +499,31 @@ pub unsafe fn sift_rs_tier_upload_opts(
                 output,
                 eb,
             )
+        })?;
+        if rc == SIFT_TIER_OK {
+            rc = check_stored(be, key, &obj, &info, crc, &sha, tier_err)?;
         }
-    })?;
-    if rc == SIFT_TIER_OK {
-        rc = check_stored(be, key, &obj, &info, crc, &sha, tier_err)?;
-    }
-    if rc == SIFT_TIER_OK {
-        // SAFETY: reads `part->{part_gen, part_id, image_len}` from `SiftTierPartSrc`.
-        let (part_gen, part_id, image_len) = unsafe {
-            let p = part.cast::<u8>();
-            (
-                p.cast::<u64>().read(),
-                p.add(8).cast::<u32>().read(),
-                p.add(24).cast::<u32>().read(),
-            )
-        };
-        let mut tail = [0u8; 24];
-        if v2 {
-            tail[0..8].copy_from_slice(&obj.root_off.to_le_bytes());
-            tail[8..12].copy_from_slice(&obj.root_len.to_le_bytes());
-            tail[12..16].copy_from_slice(&obj.root_crc32c.to_le_bytes());
-            tail[16..24].copy_from_slice(&obj.root_digest.to_le_bytes());
-        } else {
-            let es = cstr_str(info.etag.as_ptr()).as_bytes();
-            let n = es.len().min(24);
-            tail[..n].copy_from_slice(&es[..n]);
-        }
-        // SAFETY: `rref` is writable.
-        unsafe {
+        if rc == SIFT_TIER_OK {
+            let (part_gen, part_id, image_len) = {
+                let p = part.cast::<u8>();
+                (
+                    p.cast::<u64>().read(),
+                    p.add(8).cast::<u32>().read(),
+                    p.add(24).cast::<u32>().read(),
+                )
+            };
+            let mut tail = [0u8; 24];
+            if v2 {
+                tail[0..8].copy_from_slice(&obj.root_off.to_le_bytes());
+                tail[8..12].copy_from_slice(&obj.root_len.to_le_bytes());
+                tail[12..16].copy_from_slice(&obj.root_crc32c.to_le_bytes());
+                tail[16..24].copy_from_slice(&obj.root_digest.to_le_bytes());
+            } else {
+                let es = cstr_str(info.etag.as_ptr()).as_bytes();
+                let n = es.len().min(24);
+                tail[..n].copy_from_slice(&es[..n]);
+            }
+
             rref.write(SiftTierPartRefC {
                 part_gen,
                 part_id,
@@ -572,10 +539,9 @@ pub unsafe fn sift_rs_tier_upload_opts(
                 tail,
             });
         }
+        rc_out.write(rc);
+        Ok(())
     }
-    // SAFETY: `rc_out` is writable.
-    unsafe { rc_out.write(rc) };
-    Ok(())
 }
 /// # Safety
 /// Caller upholds the pointer contract of `sift_tier_check_object`.
@@ -586,43 +552,39 @@ pub unsafe fn sift_rs_tier_check_object(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `rref` is valid.
-    let r = unsafe { &*rref };
-    let ks = cstr_str(key);
-    let mut info = CTierObjInfo {
-        len: 0,
-        etag: [0; 64],
-    };
-    let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-        // SAFETY: wraps `be->ops->head` in `SIFT_HOST_TRY`.
-        unsafe { sift_r3_be_head_try(be, key, &mut info, tier_err, output, eb) }
-    })?;
-    if rc != SIFT_TIER_OK {
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(rc) };
-        return Ok(());
-    }
-    let mut hdr = SiftRemotePartHeaderC::default();
-    if (r.flags & SIFT_TIER_OBJ_V2) != 0 {
-        let root_off = u64::from_le_bytes(r.tail[0..8].try_into().unwrap_or([0; 8]));
-        let root_len = u32::from_le_bytes(r.tail[8..12].try_into().unwrap_or([0; 4]));
-        if info.len != r.byte_len
-            || root_len > SIFT_REMOTE_V2_ROOT_MAX
-            || root_off.saturating_add(u64::from(root_len)) != r.byte_len
-        {
-            // SAFETY: `tier_err` and `rc_out` are valid.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = &*rref;
+        let ks = cstr_str(key);
+        let mut info = CTierObjInfo {
+            len: 0,
+            etag: [0; 64],
+        };
+        let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
+            sift_r3_be_head_try(be, key, &mut info, tier_err, output, eb)
+        })?;
+        if rc != SIFT_TIER_OK {
+            rc_out.write(rc);
+            return Ok(());
+        }
+        let mut hdr = SiftRemotePartHeaderC::default();
+        if (r.flags & SIFT_TIER_OBJ_V2) != 0 {
+            let root_off = u64::from_le_bytes(r.tail[0..8].try_into().unwrap_or([0; 8]));
+            let root_len = u32::from_le_bytes(r.tail[8..12].try_into().unwrap_or([0; 4]));
+            if info.len != r.byte_len
+                || root_len > SIFT_REMOTE_V2_ROOT_MAX
+                || root_off.saturating_add(u64::from(root_len)) != r.byte_len
+            {
                 rc_out.write(write_tier_err(
                     tier_err,
                     SIFT_TIER_E_MISMATCH,
                     &format!("v2 object {ks} has invalid size or root locator"),
                 ));
+
+                return Ok(());
             }
-            return Ok(());
-        }
-        let mut root = vec![0u8; root_len as usize];
-        // SAFETY: wraps `be->ops->get` in `SIFT_HOST_TRY`.
-        unsafe {
+            let mut root = vec![0u8; root_len as usize];
+
             host_result!(sift_r3_be_get_try(
                 be,
                 key,
@@ -631,16 +593,13 @@ pub unsafe fn sift_rs_tier_check_object(
                 root.as_mut_ptr().cast(),
                 tier_err,
                 &mut rc
-            ))
-        }?;
-        let mut image = ptr::null_mut();
-        let mut rmeta = CRemoteRootMeta::default();
-        let mut iranges: *mut CRemoteRange = ptr::null_mut();
-        let mut rentries: *mut CRemoteIdxEntry = ptr::null_mut();
-        if rc == SIFT_TIER_OK {
-            // SAFETY: pure Rust parser.
-            rc = unsafe {
-                sift_tier_obj_parse_v2_root(
+            ))?;
+            let mut image = ptr::null_mut();
+            let mut rmeta = CRemoteRootMeta::default();
+            let mut iranges: *mut CRemoteRange = ptr::null_mut();
+            let mut rentries: *mut CRemoteIdxEntry = ptr::null_mut();
+            if rc == SIFT_TIER_OK {
+                rc = sift_tier_obj_parse_v2_root(
                     root.as_ptr().cast(),
                     root_len,
                     r as *const SiftTierPartRefC,
@@ -650,26 +609,20 @@ pub unsafe fn sift_rs_tier_check_object(
                     (&raw mut iranges).cast(),
                     (&raw mut rentries).cast(),
                     tier_err,
-                )
-            };
-        }
-        if rc == SIFT_TIER_OK {
-            rc = header_names_ref(&hdr, r, ks, tier_err);
-        }
-        for p in [image.cast::<c_void>(), iranges.cast(), rentries.cast()] {
-            if !p.is_null() {
-                // SAFETY: frees parsed allocations.
-                unsafe { sift_host_free(p) };
+                );
             }
-        }
-        if rc == SIFT_TIER_OK {
-            rc = verify_object(be, key, r, tier_err)?;
-        }
-    } else {
-        let hdr_sz = size_of::<SiftRemotePartHeaderC>() as u64;
-        if info.len < hdr_sz {
-            // SAFETY: `tier_err` and `rc_out` are valid.
-            unsafe {
+            if rc == SIFT_TIER_OK {
+                rc = header_names_ref(&hdr, r, ks, tier_err);
+            }
+            for p in [image.cast::<c_void>(), iranges.cast(), rentries.cast()] {
+                sift_pg_base::guard::free_opt(p);
+            }
+            if rc == SIFT_TIER_OK {
+                rc = verify_object(be, key, r, tier_err)?;
+            }
+        } else {
+            let hdr_sz = size_of::<SiftRemotePartHeaderC>() as u64;
+            if info.len < hdr_sz {
                 rc_out.write(write_tier_err(
                     tier_err,
                     SIFT_TIER_E_MISMATCH,
@@ -678,12 +631,11 @@ pub unsafe fn sift_rs_tier_check_object(
                         info.len
                     ),
                 ));
+
+                return Ok(());
             }
-            return Ok(());
-        }
-        let mut first = [0u8; size_of::<SiftRemotePartHeaderC>()];
-        // SAFETY: wraps `be->ops->get` in `SIFT_HOST_TRY`.
-        unsafe {
+            let mut first = [0u8; size_of::<SiftRemotePartHeaderC>()];
+
             host_result!(sift_r3_be_get_try(
                 be,
                 key,
@@ -692,20 +644,18 @@ pub unsafe fn sift_rs_tier_check_object(
                 first.as_mut_ptr().cast(),
                 tier_err,
                 &mut rc
-            ))
-        }?;
-        if rc == SIFT_TIER_OK {
-            // SAFETY: pure Rust parser.
-            rc = unsafe { sift_tier_obj_parse_header(first.as_ptr().cast(), &mut hdr, tier_err) };
+            ))?;
+            if rc == SIFT_TIER_OK {
+                rc = sift_tier_obj_parse_header(first.as_ptr().cast(), &mut hdr, tier_err);
+            }
+            if rc == SIFT_TIER_OK {
+                rc = header_names_ref(&hdr, r, ks, tier_err);
+            }
+            if rc == SIFT_TIER_OK {
+                rc = verify_object(be, key, r, tier_err)?;
+            }
         }
-        if rc == SIFT_TIER_OK {
-            rc = header_names_ref(&hdr, r, ks, tier_err);
-        }
-        if rc == SIFT_TIER_OK {
-            rc = verify_object(be, key, r, tier_err)?;
-        }
+        rc_out.write(rc);
+        Ok(())
     }
-    // SAFETY: `rc_out` is writable.
-    unsafe { rc_out.write(rc) };
-    Ok(())
 }

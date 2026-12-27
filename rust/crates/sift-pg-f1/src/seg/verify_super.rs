@@ -66,64 +66,58 @@ unsafe fn verify_merged_cube_matches(
     require_multi: bool,
     err_label: &str,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` and `cx` are valid.
-    let s = unsafe { &*seg };
-    let mut unit_cubes: Vec<Vec<u8>> = Vec::with_capacity(n as usize);
-    let mut anycube = false;
-    for i in 0..n {
-        let mut blen = 0u32;
-        // SAFETY: reads unit cube.
-        let bptr = unsafe { cseg_cube_impl(seg, first + i, &mut blen) }?;
-        if blen > 0 && !bptr.is_null() {
-            anycube = true;
-            // SAFETY: `bptr` has `blen` bytes.
-            unit_cubes.push(unsafe { core::slice::from_raw_parts(bptr, blen as usize) }.to_vec());
-        } else {
-            unit_cubes.push(Vec::new());
-        }
-    }
-    let ptrs: Vec<*const u8> = unit_cubes
-        .iter()
-        .map(|v| {
-            if v.is_empty() {
-                ptr::null()
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*seg;
+        let mut unit_cubes: Vec<Vec<u8>> = Vec::with_capacity(n as usize);
+        let mut anycube = false;
+        for i in 0..n {
+            let mut blen = 0u32;
+            let bptr = cseg_cube_impl(seg, first + i, &mut blen)?;
+            if blen > 0 && !bptr.is_null() {
+                anycube = true;
+                unit_cubes.push(core::slice::from_raw_parts(bptr, blen as usize).to_vec());
             } else {
-                v.as_ptr()
+                unit_cubes.push(Vec::new());
             }
-        })
-        .collect();
-    let lens: Vec<u32> = unit_cubes.iter().map(|v| v.len() as u32).collect();
-    let mut want = zero_si();
-    // SAFETY: initializes `want` in `cx`.
-    unsafe { sift_r3_si_init(cx, &mut want) }?;
-    if (require_multi && n < 2)
-        || !anycube
-        // SAFETY: merges unit cubes.
-        || !unsafe {
-            sift_cpagg_super_cube(
+        }
+        let ptrs: Vec<*const u8> = unit_cubes
+            .iter()
+            .map(|v| {
+                if v.is_empty() {
+                    ptr::null()
+                } else {
+                    v.as_ptr()
+                }
+            })
+            .collect();
+        let lens: Vec<u32> = unit_cubes.iter().map(|v| v.len() as u32).collect();
+        let mut want = zero_si();
+        sift_r3_si_init(cx, &mut want)?;
+        if (require_multi && n < 2)
+            || !anycube
+            || !sift_cpagg_super_cube(
                 s.schema,
                 ptrs.as_ptr(),
                 lens.as_ptr(),
                 n,
                 (&raw mut want).cast(),
             )
+        {
+            want.len = 0;
         }
-    {
-        want.len = 0;
+        let got = copy_super_blob(seg, k, 0)?;
+        let same = (want.len as usize) == got.len()
+            && (got.is_empty()
+                || core::slice::from_raw_parts(want.data.cast::<u8>(), want.len as usize)
+                    == got.as_slice());
+        if !same {
+            return Err(seg_corrupt(format!(
+                "The {err_label} {k} differs from the cubes of its units."
+            )));
+        }
+        Ok(())
     }
-    // SAFETY: reads stored super cube.
-    let got = unsafe { copy_super_blob(seg, k, 0)? };
-    let same = (want.len as usize) == got.len()
-        && (got.is_empty()
-            // SAFETY: `want.data` has `want.len` bytes.
-            || unsafe { core::slice::from_raw_parts(want.data.cast::<u8>(), want.len as usize) }
-                == got.as_slice());
-    if !same {
-        return Err(seg_corrupt(format!(
-            "The {err_label} {k} differs from the cubes of its units."
-        )));
-    }
-    Ok(())
 }
 
 fn alloc_needed_vecs<T: Clone + Default>(ncols: usize, need: &[bool], len: usize) -> Vec<Vec<T>> {
@@ -146,14 +140,13 @@ unsafe fn verify_key_cube(
     defs: &[SiftColDef],
     rows: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: the segment remains open throughout verification.
-    let s = unsafe { &*seg };
-    let n = units.len() as u32;
-    let ncols = defs.len();
-    // SAFETY: verifies merged part of key group cube against unit cubes.
-    let cur = unsafe { sift_r3_mcxt_current() };
-    // SAFETY: `seg` and `cur` are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let s = &*seg;
+        let n = units.len() as u32;
+        let ncols = defs.len();
+        let cur = sift_r3_mcxt_current();
+
         verify_merged_cube_matches(
             seg,
             cur,
@@ -163,41 +156,36 @@ unsafe fn verify_key_cube(
             false,
             "merged part of the cube of key group",
         )?;
-    }
 
-    // SAFETY: the segment and group index are valid for all four blob kinds.
-    let read = |kind| unsafe { copy_super_blob(seg, k, kind) };
-    let (x, e, dc, ds) = (read(1)?, read(2)?, read(3)?, read(4)?);
+        let read = |kind| copy_super_blob(seg, k, kind);
+        let (x, e, dc, ds) = (read(1)?, read(2)?, read(3)?, read(4)?);
 
-    let (has_rollup, has_sets, dset_mask) = host_out(
-        (false, false, 0u32),
-        |(has_rollup, has_sets, dset_mask), eb| {
-            // SAFETY: reads group flags.
-            unsafe { sift_r3_cseg_super_flags(seg, k, has_rollup, has_sets, dset_mask, eb) }
-        },
-    )?;
-    if has_rollup != !e.is_empty() {
-        return Err(seg_corrupt(format!(
-            "The rollup of the rows of key group {k} is flagged and absent, or present and not flagged."
-        )));
-    }
-    if has_sets != !ds.is_empty() || ds.is_empty() != dc.is_empty() {
-        return Err(seg_corrupt(format!(
-            "The id sets of key group {k} are flagged and absent, or present and not flagged, or have no cells of days."
-        )));
-    }
-    if x.is_empty() && e.is_empty() && ds.is_empty() {
-        return Ok(());
-    }
+        let (has_rollup, has_sets, dset_mask) = host_out(
+            (false, false, 0u32),
+            |(has_rollup, has_sets, dset_mask), eb| {
+                sift_r3_cseg_super_flags(seg, k, has_rollup, has_sets, dset_mask, eb)
+            },
+        )?;
+        if has_rollup != !e.is_empty() {
+            return Err(seg_corrupt(format!(
+                "The rollup of the rows of key group {k} is flagged and absent, or present and not flagged."
+            )));
+        }
+        if has_sets != !ds.is_empty() || ds.is_empty() != dc.is_empty() {
+            return Err(seg_corrupt(format!(
+                "The id sets of key group {k} are flagged and absent, or present and not flagged, or have no cells of days."
+            )));
+        }
+        if x.is_empty() && e.is_empty() && ds.is_empty() {
+            return Ok(());
+        }
 
-    let mut need = [false; SIFT_COL_MAX_COLS];
-    let mut sleaf = [0i32; SIFT_COL_MAX_COLS];
-    let mut scal = -1i32;
-    let mut ns = 0i32;
-    if (!x.is_empty() || !e.is_empty())
-        // SAFETY: `sift_cpagg_leaves` is a Rust FFI helper.
-        && !unsafe {
-            sift_cpagg_leaves(
+        let mut need = [false; SIFT_COL_MAX_COLS];
+        let mut sleaf = [0i32; SIFT_COL_MAX_COLS];
+        let mut scal = -1i32;
+        let mut ns = 0i32;
+        if (!x.is_empty() || !e.is_empty())
+            && !sift_cpagg_leaves(
                 s.schema,
                 x.as_ptr(),
                 x.len() as u32,
@@ -205,148 +193,130 @@ unsafe fn verify_key_cube(
                 e.len() as u32,
                 need.as_mut_ptr(),
             )
+        {
+            return Err(seg_corrupt(format!(
+                "The cube of key group {k} does not decode."
+            )));
         }
-    {
-        return Err(seg_corrupt(format!(
-            "The cube of key group {k} does not decode."
-        )));
-    }
-    if !ds.is_empty() {
-        // SAFETY: `sift_cdsets_leaves` is a Rust FFI helper.
-        ns = unsafe {
-            sift_cdsets_leaves(
+        if !ds.is_empty() {
+            ns = sift_cdsets_leaves(
                 s.schema,
                 ds.as_ptr(),
                 ds.len() as u32,
                 &mut scal,
                 sleaf.as_mut_ptr(),
-            )
-        };
-        if ns < 0 {
-            return Err(seg_corrupt(format!(
-                "The id sets of key group {k} do not decode."
-            )));
+            );
+            if ns < 0 {
+                return Err(seg_corrupt(format!(
+                    "The id sets of key group {k} do not decode."
+                )));
+            }
         }
-    }
-    // SAFETY: checks calendar day cells leaves.
-    if !unsafe {
-        sift_cpagg_leaves(
+        if !sift_cpagg_leaves(
             s.schema,
             dc.as_ptr(),
             dc.len() as u32,
             ptr::null(),
             0,
             need.as_mut_ptr(),
-        )
-    } {
-        return Err(seg_corrupt(format!(
-            "The cells of days of key group {k} do not decode."
-        )));
-    }
-    let mut want_mask = 0u32;
-    for &lf in sleaf.iter().take(ns.max(0) as usize) {
-        need[lf as usize] = true;
-        // SAFETY: `sift_cdsets_ordinal` is a Rust FFI helper.
-        want_mask |= 1u32 << unsafe { sift_cdsets_ordinal(s.schema, lf) };
-    }
-    if want_mask != dset_mask {
-        return Err(seg_corrupt(format!(
-            "The leaves of the id sets of key group {k} are not those its word says."
-        )));
-    }
-    if ns > 0 {
-        need[scal as usize] = true;
-    }
-
-    let words = (rows as usize) / 64 + 2;
-    let mut val_vecs: Vec<Vec<i64>> =
-        alloc_needed_vecs(ncols, &need, (rows as usize) + SIFT_COL_PAD / 8);
-    let mut null_vecs: Vec<Vec<u64>> = alloc_needed_vecs(ncols, &need, words);
-    let mut ovf_vecs: Vec<Vec<u64>> = alloc_needed_vecs(ncols, &need, words);
-    let mut ready = [true; SIFT_COL_MAX_COLS];
-
-    let mut at = 0u32;
-    for (i, unit) in units.iter().enumerate() {
-        let u = first + i as u32;
-        let nrows = unit.nrows;
-        let mut ulen = 0u32;
-        // SAFETY: reads unit `u`.
-        let rec = unsafe { cseg_unit_impl(seg, u, &mut ulen) }?;
-        // SAFETY: parses unit `u`.
-        let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
-        // SAFETY: `sift_cunit_parse` is a Rust FFI helper.
-        if !unsafe { sift_cunit_parse(rec, ulen, s.schema, &mut v) } {
+        ) {
             return Err(seg_corrupt(format!(
-                "Unit {u} of key group {k} does not parse."
+                "The cells of days of key group {k} do not decode."
             )));
         }
-        for (c, def) in defs.iter().enumerate() {
-            if !need[c] {
-                continue;
-            }
-            // SAFETY: parses chunk `c`.
-            let mut ch: SiftCChunkC = unsafe { core::mem::zeroed() };
-            // SAFETY: invokes `sift_cunit_chunk`.
-            let ok_ch = host_out(false, |output, err| unsafe {
-                sift_r3_cunit_chunk(&v, c as c_int, &mut ch, output, err)
-            })?;
-            if !ok_ch || ch.n != nrows {
+        let mut want_mask = 0u32;
+        for &lf in sleaf.iter().take(ns.max(0) as usize) {
+            need[lf as usize] = true;
+            want_mask |= 1u32 << sift_cdsets_ordinal(s.schema, lf);
+        }
+        if want_mask != dset_mask {
+            return Err(seg_corrupt(format!(
+                "The leaves of the id sets of key group {k} are not those its word says."
+            )));
+        }
+        if ns > 0 {
+            need[scal as usize] = true;
+        }
+
+        let words = (rows as usize) / 64 + 2;
+        let mut val_vecs: Vec<Vec<i64>> =
+            alloc_needed_vecs(ncols, &need, (rows as usize) + SIFT_COL_PAD / 8);
+        let mut null_vecs: Vec<Vec<u64>> = alloc_needed_vecs(ncols, &need, words);
+        let mut ovf_vecs: Vec<Vec<u64>> = alloc_needed_vecs(ncols, &need, words);
+        let mut ready = [true; SIFT_COL_MAX_COLS];
+
+        let mut at = 0u32;
+        for (i, unit) in units.iter().enumerate() {
+            let u = first + i as u32;
+            let nrows = unit.nrows;
+            let mut ulen = 0u32;
+            let rec = cseg_unit_impl(seg, u, &mut ulen)?;
+            let mut v: SiftCUnitViewC = core::mem::zeroed();
+            if !sift_cunit_parse(rec, ulen, s.schema, &mut v) {
                 return Err(seg_corrupt(format!(
-                    "Unit {u} of key group {k} has no chunk of {nrows} rows for leaf {c}, which its cube reads."
+                    "Unit {u} of key group {k} does not parse."
                 )));
             }
-            unsafe {
-                // SAFETY: decodes chunk into `val_vecs[c][at..]`.
+            for (c, def) in defs.iter().enumerate() {
+                if !need[c] {
+                    continue;
+                }
+                let mut ch: SiftCChunkC = core::mem::zeroed();
+                let ok_ch = host_out(false, |output, err| {
+                    sift_r3_cunit_chunk(&v, c as c_int, &mut ch, output, err)
+                })?;
+                if !ok_ch || ch.n != nrows {
+                    return Err(seg_corrupt(format!(
+                        "Unit {u} of key group {k} has no chunk of {nrows} rows for leaf {c}, which its cube reads."
+                    )));
+                }
+
                 sift_pg_base::host_result!(sift_r3_cchunk_decode(
                     &ch,
                     val_vecs[c][at as usize..].as_mut_ptr()
-                ))
-            }?;
-            let words = nrows.div_ceil(64) as usize;
-            for (dst, src) in [(&mut null_vecs[c], ch.nulls), (&mut ovf_vecs[c], ch.ovf)] {
-                // SAFETY: each non-null chunk bitmap covers the validated row count.
-                let bitmap = unsafe { sift_pg_base::guard::opt_slice(src, words) };
-                crate::common::append_bitmap(dst, at, bitmap, nrows);
+                ))?;
+                let words = nrows.div_ceil(64) as usize;
+                for (dst, src) in [(&mut null_vecs[c], ch.nulls), (&mut ovf_vecs[c], ch.ovf)] {
+                    let bitmap = sift_pg_base::guard::opt_slice(src, words);
+                    crate::common::append_bitmap(dst, at, bitmap, nrows);
+                }
+                let store = def.store;
+                ready[c] = ready[c]
+                    && store != crate::table::col::api::SIFT_COLS_VAR
+                    && ch.enc != SIFT_COLENC_ISTR;
             }
-            let store = def.store;
-            ready[c] = ready[c]
-                && store != crate::table::col::api::SIFT_COLS_VAR
-                && ch.enc != SIFT_COLENC_ISTR;
+            at += nrows;
         }
-        at += nrows;
-    }
 
-    let mut cols: Vec<SiftCPaggColC> = Vec::with_capacity(ncols);
-    for c in 0..ncols {
-        if need[c] {
-            cols.push(SiftCPaggColC {
-                key: val_vecs[c].as_ptr(),
-                nulls: null_vecs[c].as_ptr(),
-                ovf: ovf_vecs[c].as_ptr(),
-                n: rows,
-                ready: ready[c],
-                ranged: false,
-                lo: 0,
-                hi: 0,
-            });
-        } else {
-            cols.push(SiftCPaggColC {
-                key: ptr::null(),
-                nulls: ptr::null(),
-                ovf: ptr::null(),
-                n: 0,
-                ready: false,
-                ranged: false,
-                lo: 0,
-                hi: 0,
-            });
+        let mut cols: Vec<SiftCPaggColC> = Vec::with_capacity(ncols);
+        for c in 0..ncols {
+            if need[c] {
+                cols.push(SiftCPaggColC {
+                    key: val_vecs[c].as_ptr(),
+                    nulls: null_vecs[c].as_ptr(),
+                    ovf: ovf_vecs[c].as_ptr(),
+                    n: rows,
+                    ready: ready[c],
+                    ranged: false,
+                    lo: 0,
+                    hi: 0,
+                });
+            } else {
+                cols.push(SiftCPaggColC {
+                    key: ptr::null(),
+                    nulls: ptr::null(),
+                    ovf: ptr::null(),
+                    n: 0,
+                    ready: false,
+                    ranged: false,
+                    lo: 0,
+                    hi: 0,
+                });
+            }
         }
-    }
 
-    if (!x.is_empty() || !e.is_empty())
-        // SAFETY: checks dims + rollup against decoded rows.
-        && !unsafe {
-            sift_cpagg_check(
+        if (!x.is_empty() || !e.is_empty())
+            && !sift_cpagg_check(
                 s.schema,
                 cols.as_ptr(),
                 rows,
@@ -356,16 +326,13 @@ unsafe fn verify_key_cube(
                 e.len() as u32,
                 i32::from(s.entry.format),
             )
+        {
+            return Err(seg_corrupt(format!(
+                "The dims and the rollup of the rows of key group {k} differ from the rows of its units."
+            )));
         }
-    {
-        return Err(seg_corrupt(format!(
-            "The dims and the rollup of the rows of key group {k} differ from the rows of its units."
-        )));
-    }
-    if !dc.is_empty()
-        // SAFETY: checks calendar day cells.
-        && !unsafe {
-            sift_cpagg_check(
+        if !dc.is_empty()
+            && !sift_cpagg_check(
                 s.schema,
                 cols.as_ptr(),
                 rows,
@@ -375,18 +342,15 @@ unsafe fn verify_key_cube(
                 0,
                 i32::from(s.entry.format),
             )
+        {
+            return Err(seg_corrupt(format!(
+                "The cells of days of key group {k} differ from the rows of its units."
+            )));
         }
-    {
-        return Err(seg_corrupt(format!(
-            "The cells of days of key group {k} differ from the rows of its units."
-        )));
-    }
-    if ns > 0 {
-        let mut built = zero_si();
-        // SAFETY: initializes `built` in current scratch context.
-        unsafe { sift_r3_si_init(cur, &mut built) }?;
-        // SAFETY: rebuilds id sets.
-        unsafe {
+        if ns > 0 {
+            let mut built = zero_si();
+            sift_r3_si_init(cur, &mut built)?;
+
             sift_cdsets_build(
                 s.schema,
                 cols.as_ptr(),
@@ -396,18 +360,18 @@ unsafe fn verify_key_cube(
                 ns,
                 (&raw mut built).cast(),
             );
+
+            let same_ds = (built.len as usize) == ds.len()
+                && core::slice::from_raw_parts(built.data.cast::<u8>(), built.len as usize)
+                    == ds.as_slice();
+            if !same_ds {
+                return Err(seg_corrupt(format!(
+                    "The id sets of key group {k} differ from the rows of its units."
+                )));
+            }
         }
-        let same_ds = (built.len as usize) == ds.len()
-            // SAFETY: `built.data` has `built.len` bytes.
-            && unsafe { core::slice::from_raw_parts(built.data.cast::<u8>(), built.len as usize) }
-                == ds.as_slice();
-        if !same_ds {
-            return Err(seg_corrupt(format!(
-                "The id sets of key group {k} differ from the rows of its units."
-            )));
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 fn verify_key_units(
@@ -437,152 +401,129 @@ fn verify_key_units(
 /// # Safety
 /// `seg` must be valid pointers.
 pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
-    let mut fan = 0u32;
-    let mut count = 0u32;
-    // SAFETY: reads superunit metadata.
-    let keyed = host_out(false, |output, err| unsafe {
-        sift_r3_cseg_super_meta(seg, &mut fan, &mut count, output, err)
-    })?;
-    if fan == 0 {
-        return Ok(());
-    }
-    // SAFETY: creates scratch MemoryContext.
-    let cur = unsafe { sift_r3_mcxt_current() };
-    // SAFETY: allocates scratch context.
-    let cx = host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_r3_mcxt_create(
-            cur,
-            c"sift col verify superunits".as_ptr(),
-            false,
-            output,
-            err,
-        )
-    })?;
-    // SAFETY: switches into `cx`, always restored before returning.
-    let old = unsafe { sift_r3_mcxt_switch(cx) };
-    let res = (|| -> Result<(), SiftError> {
-        // SAFETY: `seg` and `seg.schema` are valid.
-        let s = unsafe { &*seg };
-        // SAFETY: the open segment owns its schema, column definitions and unit directory.
-        let (defs, directory) = unsafe {
-            let schema = &*s.schema;
-            (
-                sift_pg_base::guard::opt_slice(schema.cols, schema.ncols as usize),
-                sift_pg_base::guard::opt_slice(s.sbdir, s.nsb as usize),
-            )
-        };
-        let scope_key = defs
-            .iter()
-            .rposition(|def| def.flags & SIFT_COLD_SCOPE != 0);
-        let mut pm = [0u64; SIFT_PAGEMASK_WORDS];
-        for u in 0..s.nsb {
-            let mut ulen = 0u32;
-            // SAFETY: reads unit `u` and its superunit page mask.
-            let rec = unsafe { cseg_unit_impl(seg, u, &mut ulen) }?;
-            // SAFETY: reads unit pagemask.
-            unsafe { sift_r3_cseg_unit_pagemasks(seg, u, 1, pm.as_mut_ptr()) }?;
-            // SAFETY: parses unit `u`.
-            let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cunit_parse`.
-            let ok_pm = unsafe { sift_cunit_parse(rec, ulen, s.schema, &mut v) }
-                && if v.keyed {
-                    let tail_zero = pm[1..].iter().all(|&w| w == 0);
-                    pm[0] == ((u64::from(v.kblk1) << 32) | u64::from(v.kblk0)) && tail_zero
-                } else {
-                    v.pagemask == pm
-                };
-            if !ok_pm {
-                return Err(seg_corrupt(format!(
-                    "The page mask of unit {u} in the superunit block is not the unit's."
-                )));
-            }
-            // SAFETY: checks interrupts.
-            crate::pg::error::check_interrupts()?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut fan = 0u32;
+        let mut count = 0u32;
+        let keyed = host_out(false, |output, err| {
+            sift_r3_cseg_super_meta(seg, &mut fan, &mut count, output, err)
+        })?;
+        if fan == 0 {
+            return Ok(());
         }
-
-        let mut ua = vec![SiftCAggC::default(); SIFT_SUPER_MAX_FAN];
-        for k in 0..count {
-            let mut first = 0u32;
-            // SAFETY: reads group `k` range.
-            let n = sift_pg_base::guard::result_out(0u32, |output| unsafe {
-                sift_r3_cseg_super_range(seg, k, &mut first, output)
-            })?;
-            for (c, def) in defs.iter().enumerate() {
-                if !super_leaf_ok(def) {
-                    continue;
-                }
-                for (i, ua_i) in ua.iter_mut().enumerate().take(n as usize) {
-                    // SAFETY: reads unit `first + i` aggregate.
-                    unsafe { sift_r3_cseg_agg(seg, c as c_int, first + (i as u32), ua_i) }?;
-                }
-                let mut want_leaf = SiftCSuperLeafC::default();
-                let want_ok = n >= 2
-                        // SAFETY: `sift_cpagg_super_leaf` is a Rust FFI helper.
-                        && unsafe {
-                            sift_cpagg_super_leaf(
-                                ua.as_ptr(),
-                                n,
-                                def.store == SIFT_COLS_INT,
-                                &mut want_leaf,
-                            )
-                        };
-                let mut got_leaf = SiftCAggC::default();
-                // SAFETY: reads superunit leaf summary.
-                let got_ok = sift_pg_base::guard::result_out(false, |output| unsafe {
-                    sift_r3_cseg_super_agg(seg, c as c_int, k, &mut got_leaf, output)
-                })?;
-                let mismatch = want_ok != got_ok
-                    || (want_ok
-                        && (got_leaf.nvals != want_leaf.nvals
-                            || got_leaf.nnull != want_leaf.nnull
-                            || got_leaf.min != want_leaf.min
-                            || got_leaf.max != want_leaf.max
-                            || got_leaf.sum.lo != want_leaf.sum_lo
-                            || (got_leaf.sum.hi as u64) != want_leaf.sum_hi
-                            || got_leaf.sumsq.lo != want_leaf.sumsq_lo
-                            || (got_leaf.sumsq.hi as u64) != want_leaf.sumsq_hi
-                            || got_leaf.flags != (want_leaf.flags & SIFT_CAGG_SUMSQ_OVF)
-                            || got_leaf.zflags != want_leaf.zflags));
-                if mismatch {
+        let cur = sift_r3_mcxt_current();
+        let cx = host_out(ptr::null_mut(), |output, err| {
+            sift_r3_mcxt_create(
+                cur,
+                c"sift col verify superunits".as_ptr(),
+                false,
+                output,
+                err,
+            )
+        })?;
+        let old = sift_r3_mcxt_switch(cx);
+        let res = (|| -> Result<(), SiftError> {
+            let s = &*seg;
+            let (defs, directory) = {
+                let schema = &*s.schema;
+                (
+                    sift_pg_base::guard::opt_slice(schema.cols, schema.ncols as usize),
+                    sift_pg_base::guard::opt_slice(s.sbdir, s.nsb as usize),
+                )
+            };
+            let scope_key = defs
+                .iter()
+                .rposition(|def| def.flags & SIFT_COLD_SCOPE != 0);
+            let mut pm = [0u64; SIFT_PAGEMASK_WORDS];
+            for u in 0..s.nsb {
+                let mut ulen = 0u32;
+                let rec = cseg_unit_impl(seg, u, &mut ulen)?;
+                sift_r3_cseg_unit_pagemasks(seg, u, 1, pm.as_mut_ptr())?;
+                let mut v: SiftCUnitViewC = core::mem::zeroed();
+                let ok_pm = sift_cunit_parse(rec, ulen, s.schema, &mut v)
+                    && if v.keyed {
+                        let tail_zero = pm[1..].iter().all(|&w| w == 0);
+                        pm[0] == ((u64::from(v.kblk1) << 32) | u64::from(v.kblk0)) && tail_zero
+                    } else {
+                        v.pagemask == pm
+                    };
+                if !ok_pm {
                     return Err(seg_corrupt(format!(
-                        "The summary of leaf {c} in superunit {k} differs from its units."
+                        "The page mask of unit {u} in the superunit block is not the unit's."
                     )));
                 }
+                crate::pg::error::check_interrupts()?;
             }
-            if keyed {
-                let key = scope_key.ok_or_else(|| {
-                    seg_corrupt("The segment has key groups and no derived scope key.")
+
+            let mut ua = vec![SiftCAggC::default(); SIFT_SUPER_MAX_FAN];
+            for k in 0..count {
+                let mut first = 0u32;
+                let n = sift_pg_base::guard::result_out(0u32, |output| {
+                    sift_r3_cseg_super_range(seg, k, &mut first, output)
                 })?;
-                let units = &directory[first as usize..][..n as usize];
-                // SAFETY: the scope key is a schema column with one zone entry per unit.
-                let (nulls, mins, maxs) = unsafe {
-                    let z = &*zone_arrays_impl(seg, key as c_int)?;
-                    (
-                        sift_pg_base::guard::opt_slice(z.nnull, directory.len()),
-                        sift_pg_base::guard::opt_slice(z.min, directory.len()),
-                        sift_pg_base::guard::opt_slice(z.max, directory.len()),
-                    )
-                };
-                let rows = verify_key_units(k, first, units, nulls, mins, maxs)?;
-                // SAFETY: the group directory and schema belong to this segment.
-                unsafe { verify_key_cube(seg, k, first, units, defs, rows)? };
-            } else {
-                // SAFETY: verifies superunit cube matches merged unit cubes.
-                unsafe {
+                for (c, def) in defs.iter().enumerate() {
+                    if !super_leaf_ok(def) {
+                        continue;
+                    }
+                    for (i, ua_i) in ua.iter_mut().enumerate().take(n as usize) {
+                        sift_r3_cseg_agg(seg, c as c_int, first + (i as u32), ua_i)?;
+                    }
+                    let mut want_leaf = SiftCSuperLeafC::default();
+                    let want_ok = n >= 2
+                        && sift_cpagg_super_leaf(
+                            ua.as_ptr(),
+                            n,
+                            def.store == SIFT_COLS_INT,
+                            &mut want_leaf,
+                        );
+                    let mut got_leaf = SiftCAggC::default();
+                    let got_ok = sift_pg_base::guard::result_out(false, |output| {
+                        sift_r3_cseg_super_agg(seg, c as c_int, k, &mut got_leaf, output)
+                    })?;
+                    let mismatch = want_ok != got_ok
+                        || (want_ok
+                            && (got_leaf.nvals != want_leaf.nvals
+                                || got_leaf.nnull != want_leaf.nnull
+                                || got_leaf.min != want_leaf.min
+                                || got_leaf.max != want_leaf.max
+                                || got_leaf.sum.lo != want_leaf.sum_lo
+                                || (got_leaf.sum.hi as u64) != want_leaf.sum_hi
+                                || got_leaf.sumsq.lo != want_leaf.sumsq_lo
+                                || (got_leaf.sumsq.hi as u64) != want_leaf.sumsq_hi
+                                || got_leaf.flags != (want_leaf.flags & SIFT_CAGG_SUMSQ_OVF)
+                                || got_leaf.zflags != want_leaf.zflags));
+                    if mismatch {
+                        return Err(seg_corrupt(format!(
+                            "The summary of leaf {c} in superunit {k} differs from its units."
+                        )));
+                    }
+                }
+                if keyed {
+                    let key = scope_key.ok_or_else(|| {
+                        seg_corrupt("The segment has key groups and no derived scope key.")
+                    })?;
+                    let units = &directory[first as usize..][..n as usize];
+                    let (nulls, mins, maxs) = {
+                        let z = &*zone_arrays_impl(seg, key as c_int)?;
+                        (
+                            sift_pg_base::guard::opt_slice(z.nnull, directory.len()),
+                            sift_pg_base::guard::opt_slice(z.min, directory.len()),
+                            sift_pg_base::guard::opt_slice(z.max, directory.len()),
+                        )
+                    };
+                    let rows = verify_key_units(k, first, units, nulls, mins, maxs)?;
+                    verify_key_cube(seg, k, first, units, defs, rows)?;
+                } else {
                     verify_merged_cube_matches(seg, cx, k, first, n, true, "cube of superunit")?;
                 }
+                host_mcxt_reset(cx)?;
+                crate::pg::error::check_interrupts()?;
             }
-            // SAFETY: resets `cx` and checks interrupts.
-            unsafe { host_mcxt_reset(cx) }?;
-            // SAFETY: checks interrupts.
-            crate::pg::error::check_interrupts()?;
-        }
-        Ok(())
-    })();
-    // SAFETY: restores context and deletes `cx`.
-    unsafe { sift_r3_mcxt_switch(old) };
-    let mut eb2 = SiftErrBuf::zeroed();
-    // SAFETY: deletes `cx`.
-    let _ = unsafe { sift_r3_mcxt_delete(cx, &mut eb2) };
-    res
+            Ok(())
+        })();
+        sift_r3_mcxt_switch(old);
+        let mut eb2 = SiftErrBuf::zeroed();
+        let _ = sift_r3_mcxt_delete(cx, &mut eb2);
+        res
+    }
 }

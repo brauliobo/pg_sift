@@ -69,36 +69,37 @@ pub(crate) unsafe fn sift_rs_xform_capture_generic(
     runs_out: *mut *mut CSiftTransformRun,
     nruns_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let to_in = |d: &SiftPartDesc| GenericDraftPartIn {
-        part_gen: d.part_gen,
-        nrows: d.nrows,
-        ndead: d.ndead,
-        dv_gen: d.dv_gen,
-        ngranules: d.ngranules,
-        dv_settled: d.dv_blk != u32::MAX && (u32::from(d.flags) & SIFT_PART_FLAG_DV_SETTLED) != 0,
-        key_lo: d.key_lo,
-    };
-    let no = nold.max(0) as usize;
-    let mut ins = Vec::with_capacity(no);
-    for i in 0..no {
-        // SAFETY: `inputs + i * stride` points to a valid `SiftPartDesc`.
-        let d = unsafe { &*inputs.add(i * stride).cast::<SiftPartDesc>() };
-        ins.push(to_in(d));
-    }
-    // SAFETY: `outputs` holds `nnew` valid `SiftPartDesc`s.
-    let outs_in: Vec<GenericDraftPartIn> = unsafe { opt_slice(outputs, nnew.max(0) as usize) }
-        .iter()
-        .map(to_in)
-        .collect();
-    let res = capture_generic_draft_parts(
-        &ins,
-        &outs_in,
-        pure_granule_order,
-        dead_dropped,
-        aborted_dropped,
-        folded_deltas,
-    );
-    let export_parts =
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let to_in = |d: &SiftPartDesc| GenericDraftPartIn {
+            part_gen: d.part_gen,
+            nrows: d.nrows,
+            ndead: d.ndead,
+            dv_gen: d.dv_gen,
+            ngranules: d.ngranules,
+            dv_settled: d.dv_blk != u32::MAX
+                && (u32::from(d.flags) & SIFT_PART_FLAG_DV_SETTLED) != 0,
+            key_lo: d.key_lo,
+        };
+        let no = nold.max(0) as usize;
+        let mut ins = Vec::with_capacity(no);
+        for i in 0..no {
+            let d = &*inputs.add(i * stride).cast::<SiftPartDesc>();
+            ins.push(to_in(d));
+        }
+        let outs_in: Vec<GenericDraftPartIn> = opt_slice(outputs, nnew.max(0) as usize)
+            .iter()
+            .map(to_in)
+            .collect();
+        let res = capture_generic_draft_parts(
+            &ins,
+            &outs_in,
+            pure_granule_order,
+            dead_dropped,
+            aborted_dropped,
+            folded_deltas,
+        );
+        let export_parts =
             |ps: &[sift_f2_wire::transform_log::SiftTransformPart]| -> Result<*mut CSiftTransformPart, sift_host::SiftError> {
                 if ps.is_empty() {
                     return Ok(ptr::null_mut());
@@ -106,8 +107,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_generic(
                 let raw = pg_alloc_cur(ps.len() * size_of::<CSiftTransformPart>(), false)?
                     .cast::<CSiftTransformPart>();
                 for (i, p) in ps.iter().enumerate() {
-                    // SAFETY: `i < ps.len()`.
-                    unsafe {
+
                         raw.add(i).write(CSiftTransformPart {
                             r#gen: p.generation,
                             rows: p.rows,
@@ -117,30 +117,29 @@ pub(crate) unsafe fn sift_rs_xform_capture_generic(
                             ngranules: p.ngranules,
                             flags: p.flags,
                         });
-                    }
+
                 }
                 Ok(raw)
             };
-    let srcs_pg = export_parts(&res.srcs)?;
-    let outs_pg = export_parts(&res.outs)?;
-    let runs_pg = if res.runs.is_empty() {
-        ptr::null_mut()
-    } else {
-        let r = pg_alloc_cur(res.runs.len() * size_of::<CSiftTransformRun>(), false)?
-            .cast::<CSiftTransformRun>();
-        for (i, run) in res.runs.iter().enumerate() {
-            // SAFETY: `i < res.runs.len()`.
-            unsafe { r.add(i).write(to_xrun_c(*run)) };
-        }
-        r
-    };
-    // SAFETY: out pointers are writable.
-    unsafe {
+        let srcs_pg = export_parts(&res.srcs)?;
+        let outs_pg = export_parts(&res.outs)?;
+        let runs_pg = if res.runs.is_empty() {
+            ptr::null_mut()
+        } else {
+            let r = pg_alloc_cur(res.runs.len() * size_of::<CSiftTransformRun>(), false)?
+                .cast::<CSiftTransformRun>();
+            for (i, run) in res.runs.iter().enumerate() {
+                r.add(i).write(to_xrun_c(*run));
+            }
+            r
+        };
+
         flags_out.write(res.flags);
         srcs_out.write(srcs_pg);
         outs_out.write(outs_pg);
         runs_out.write(runs_pg);
         nruns_out.write(res.runs.len() as u32);
+
+        Ok(())
     }
-    Ok(())
 }

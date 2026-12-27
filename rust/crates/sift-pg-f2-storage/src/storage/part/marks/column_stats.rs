@@ -38,37 +38,34 @@ pub unsafe extern "C" fn sift_f2_col_stats_granule(
     cref: *const c_void,
     dict: *const CDictEnc,
 ) {
-    // SAFETY: updates granule stats and fetches NDV sketch.
-    let ndv = unsafe { sift_f2d_col_stats_ndv(b, c) };
-    // SAFETY: records chunk metadata in builder.
-    unsafe { sift_f2d_col_stats_granule(b, c, nrows, nnull, cref) };
-    if !dict.is_null() {
-        return;
-    }
-    // SAFETY: `col` points to a valid `SiftColIn`.
-    let kind = unsafe { (*col.cast::<CColIn>()).kind };
-    let mut last = CKeyVal {
-        isnull: true,
-        ..CKeyVal::default()
-    };
-    for r in 0..nrows {
-        // SAFETY: `r < nrows`.
-        let v = unsafe { sift_f2_marks_cell_val(col, r) };
-        if v.isnull || (!last.isnull && same_key_val(kind, &last, &v)) {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ndv = sift_f2d_col_stats_ndv(b, c);
+        sift_f2d_col_stats_granule(b, c, nrows, nnull, cref);
+        if !dict.is_null() {
+            return;
         }
-        last = v;
-        if kind == (SIFT_CELL_STR as i32) {
-            // SAFETY: hashes string bytes into NDV sketch.
-            unsafe { sift_f2d_ndv_add_bytes(ndv, v.p, v.len) };
-        } else {
-            let bits = if kind == (SIFT_CELL_INT as i32) {
-                v.i
+        let kind = (*col.cast::<CColIn>()).kind;
+        let mut last = CKeyVal {
+            isnull: true,
+            ..CKeyVal::default()
+        };
+        for r in 0..nrows {
+            let v = sift_f2_marks_cell_val(col, r);
+            if v.isnull || (!last.isnull && same_key_val(kind, &last, &v)) {
+                continue;
+            }
+            last = v;
+            if kind == (SIFT_CELL_STR as i32) {
+                sift_f2d_ndv_add_bytes(ndv, v.p, v.len);
             } else {
-                v.f.to_bits() as i64
-            };
-            // SAFETY: hashes 64-bit value into NDV sketch.
-            unsafe { sift_f2d_ndv_add_i64(ndv, bits) };
+                let bits = if kind == (SIFT_CELL_INT as i32) {
+                    v.i
+                } else {
+                    v.f.to_bits() as i64
+                };
+                sift_f2d_ndv_add_i64(ndv, bits);
+            }
         }
     }
 }
@@ -83,13 +80,13 @@ fn hash_bytes_inline(bytes: &[u8]) -> u64 {
 }
 
 #[inline]
-unsafe fn col_is_null(col: &CColIn, r: usize) -> bool {
+fn col_is_null(col: &CColIn, r: usize) -> bool {
     // SAFETY: `col.isnull` is null or covers `r`.
     !col.isnull.is_null() && unsafe { *col.isnull.add(r) }
 }
 
 #[inline]
-unsafe fn fold_col_runs<K: Eq + Copy>(
+fn fold_col_runs<K: Eq + Copy>(
     col_ref: &CColIn,
     nr: usize,
     keep_h: bool,
@@ -102,8 +99,7 @@ unsafe fn fold_col_runs<K: Eq + Copy>(
     let mut run_h = 0u64;
     let mut run_len = 0u64;
     for r in 0..nr {
-        // SAFETY: `r < nr`.
-        if unsafe { col_is_null(col_ref, r) } {
+        if col_is_null(col_ref, r) {
             continue;
         }
         let k = key_at(r);
@@ -139,64 +135,62 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
     nc: c_int,
     nrows: c_int,
 ) {
-    if mb.is_null() || cols.is_null() || nc <= 0 || nrows <= 0 {
-        return;
-    }
-    let ncu = nc as usize;
-    let nr = nrows as usize;
-    let cols_p = cols.cast::<CColIn>();
-    // SAFETY: `mb` is a valid `SiftMStatsBuilder` allocated by `sift_mstats_begin`.
-    let builder =
-        unsafe { &mut *mb.cast::<crate::f2::storage::meta::mstats_build::SiftMStatsBuilder>() };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if mb.is_null() || cols.is_null() || nc <= 0 || nrows <= 0 {
+            return;
+        }
+        let ncu = nc as usize;
+        let nr = nrows as usize;
+        let cols_p = cols.cast::<CColIn>();
+        let builder = &mut *mb.cast::<crate::f2::storage::meta::mstats_build::SiftMStatsBuilder>();
 
-    // Collect joint pairs first so we know which columns benefit from caching per-row hashes.
-    let mut pairs: Vec<(usize, usize)> = Vec::with_capacity(SIFT_MSTATS_JOINT_MAX);
-    let mut in_pair = vec![false; ncu];
-    for c in 0..ncu.saturating_sub(1) {
-        if pairs.len() >= SIFT_MSTATS_JOINT_MAX {
-            break;
-        }
-        // SAFETY: `c < nc`.
-        let col_c = unsafe { &*cols_p.add(c) };
-        if col_c.group1 != 0
-            || (col_c.kind != (SIFT_CELL_INT as i32) && col_c.kind != (SIFT_CELL_STR as i32))
-        {
-            continue;
-        }
-        for d in (c + 1)..ncu {
-            // SAFETY: `d < nc`.
-            let col_d = unsafe { &*cols_p.add(d) };
-            if col_d.group1 == 0
-                && (col_d.kind == (SIFT_CELL_INT as i32) || col_d.kind == (SIFT_CELL_STR as i32))
-            {
-                pairs.push((c, d));
-                in_pair[c] = true;
-                in_pair[d] = true;
+        // Collect joint pairs first so we know which columns benefit from caching per-row hashes.
+        let mut pairs: Vec<(usize, usize)> = Vec::with_capacity(SIFT_MSTATS_JOINT_MAX);
+        let mut in_pair = vec![false; ncu];
+        for c in 0..ncu.saturating_sub(1) {
+            if pairs.len() >= SIFT_MSTATS_JOINT_MAX {
                 break;
             }
+            let col_c = &*cols_p.add(c);
+            if col_c.group1 != 0
+                || (col_c.kind != (SIFT_CELL_INT as i32) && col_c.kind != (SIFT_CELL_STR as i32))
+            {
+                continue;
+            }
+            for d in (c + 1)..ncu {
+                let col_d = &*cols_p.add(d);
+                if col_d.group1 == 0
+                    && (col_d.kind == (SIFT_CELL_INT as i32)
+                        || col_d.kind == (SIFT_CELL_STR as i32))
+                {
+                    pairs.push((c, d));
+                    in_pair[c] = true;
+                    in_pair[d] = true;
+                    break;
+                }
+            }
         }
-    }
 
-    // Per-column cached row hashes (0 sentinel unused; nullness checked directly via `col_is_null`).
-    let mut cached_hashes: Vec<Vec<u64>> = vec![Vec::new(); ncu];
+        // Per-column cached row hashes (0 sentinel unused; nullness checked directly via `col_is_null`).
+        let mut cached_hashes: Vec<Vec<u64>> = vec![Vec::new(); ncu];
 
-    for (c, col_ref) in unsafe { sift_pg_base::guard::opt_slice(cols_p, ncu) }
-        .iter()
-        .enumerate()
-    {
-        let kind = col_ref.kind;
-        if col_ref.group1 > 0 || (kind != (SIFT_CELL_INT as i32) && kind != (SIFT_CELL_STR as i32))
+        for (c, col_ref) in sift_pg_base::guard::opt_slice(cols_p, ncu)
+            .iter()
+            .enumerate()
         {
-            continue;
-        }
-        let keep_h = in_pair[c];
-        let mut hbuf = if keep_h { vec![0u64; nr] } else { Vec::new() };
+            let kind = col_ref.kind;
+            if col_ref.group1 > 0
+                || (kind != (SIFT_CELL_INT as i32) && kind != (SIFT_CELL_STR as i32))
+            {
+                continue;
+            }
+            let keep_h = in_pair[c];
+            let mut hbuf = if keep_h { vec![0u64; nr] } else { Vec::new() };
 
-        if kind == (SIFT_CELL_INT as i32) {
-            // SAFETY: `col_ref.i` holds `nr` ints.
-            let ivals = unsafe { slice::from_raw_parts(col_ref.i, nr) };
-            // SAFETY: `col_ref` covers `nr` rows.
-            unsafe {
+            if kind == (SIFT_CELL_INT as i32) {
+                let ivals = slice::from_raw_parts(col_ref.i, nr);
+
                 fold_col_runs(
                     col_ref,
                     nr,
@@ -206,17 +200,13 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
                     |v| crate::f2::storage::meta::mstats::mix64(v as u64),
                     |v, h, len| builder.add_int_hashed(c, v, h, len),
                 );
-            }
-        } else if !col_ref.dcode.is_null() && !col_ref.pdict.is_null() {
-            // Dictionary-encoded string column: hash each distinct code lazily at most once!
-            // SAFETY: `dcode` covers `nr` entries; `pdict` is valid.
-            let (dcodes, pd) =
-                unsafe { (slice::from_raw_parts(col_ref.dcode, nr), &*col_ref.pdict) };
-            let dn = pd.n as usize;
-            let mut dhash = vec![0u64; dn];
-            let mut dseen = vec![false; dn];
-            // SAFETY: `col_ref` covers `nr` rows.
-            unsafe {
+            } else if !col_ref.dcode.is_null() && !col_ref.pdict.is_null() {
+                // Dictionary-encoded string column: hash each distinct code lazily at most once!
+                let (dcodes, pd) = (slice::from_raw_parts(col_ref.dcode, nr), &*col_ref.pdict);
+                let dn = pd.n as usize;
+                let mut dhash = vec![0u64; dn];
+                let mut dseen = vec![false; dn];
+
                 fold_col_runs(
                     col_ref,
                     nr,
@@ -228,12 +218,10 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
                         if cu < dn && dseen[cu] {
                             return dhash[cu];
                         }
-                        // SAFETY: `cu < pd.n`.
                         let (p, len) = (*pd.p.add(cu), *pd.len.add(cu) as usize);
                         let bytes = if len == 0 || p.is_null() {
                             &[][..]
                         } else {
-                            // SAFETY: `p` holds `len` bytes.
                             slice::from_raw_parts(p.cast::<u8>(), len)
                         };
                         let hv = hash_bytes_inline(bytes);
@@ -245,87 +233,79 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
                     },
                     |_code, h, len| builder.add_str_hashed(c, h, len),
                 );
-            }
-        } else {
-            let mut has_run = false;
-            let mut run_p: *const u8 = ptr::null();
-            let mut run_slen = 0usize;
-            let mut run_h = 0u64;
-            let mut run_len = 0u64;
-            for r in 0..nr {
-                // SAFETY: `r < nr`.
-                if unsafe { col_is_null(col_ref, r) } {
-                    continue;
-                }
-                // SAFETY: `col_ref.s` and `col_ref.slen` cover `nr` entries.
-                let (p, slen) = unsafe {
-                    (
-                        (*col_ref.s.add(r)).cast::<u8>(),
-                        *col_ref.slen.add(r) as usize,
-                    )
-                };
-                let cur_s = if slen == 0 || p.is_null() {
-                    &[][..]
-                } else {
-                    // SAFETY: `p` holds `slen` bytes.
-                    unsafe { slice::from_raw_parts(p, slen) }
-                };
-                if has_run && slen == run_slen {
-                    let prev_s = if run_slen == 0 || run_p.is_null() {
-                        &[][..]
-                    } else {
-                        // SAFETY: `run_p` holds `run_slen` bytes.
-                        unsafe { slice::from_raw_parts(run_p, run_slen) }
-                    };
-                    if cur_s == prev_s {
-                        if keep_h && let Some(slot) = hbuf.get_mut(r) {
-                            *slot = run_h;
-                        }
-                        run_len += 1;
+            } else {
+                let mut has_run = false;
+                let mut run_p: *const u8 = ptr::null();
+                let mut run_slen = 0usize;
+                let mut run_h = 0u64;
+                let mut run_len = 0u64;
+                for r in 0..nr {
+                    if col_is_null(col_ref, r) {
                         continue;
                     }
+                    let (p, slen) = (
+                        (*col_ref.s.add(r)).cast::<u8>(),
+                        *col_ref.slen.add(r) as usize,
+                    );
+                    let cur_s = if slen == 0 || p.is_null() {
+                        &[][..]
+                    } else {
+                        slice::from_raw_parts(p, slen)
+                    };
+                    if has_run && slen == run_slen {
+                        let prev_s = if run_slen == 0 || run_p.is_null() {
+                            &[][..]
+                        } else {
+                            slice::from_raw_parts(run_p, run_slen)
+                        };
+                        if cur_s == prev_s {
+                            if keep_h && let Some(slot) = hbuf.get_mut(r) {
+                                *slot = run_h;
+                            }
+                            run_len += 1;
+                            continue;
+                        }
+                    }
+                    if run_len > 0 {
+                        builder.add_str_hashed(c, run_h, run_len);
+                    }
+                    let h = hash_bytes_inline(cur_s);
+                    if keep_h && let Some(slot) = hbuf.get_mut(r) {
+                        *slot = h;
+                    }
+                    has_run = true;
+                    run_p = p;
+                    run_slen = slen;
+                    run_h = h;
+                    run_len = 1;
                 }
                 if run_len > 0 {
                     builder.add_str_hashed(c, run_h, run_len);
                 }
-                let h = hash_bytes_inline(cur_s);
-                if keep_h && let Some(slot) = hbuf.get_mut(r) {
-                    *slot = h;
-                }
-                has_run = true;
-                run_p = p;
-                run_slen = slen;
-                run_h = h;
-                run_len = 1;
             }
-            if run_len > 0 {
-                builder.add_str_hashed(c, run_h, run_len);
+            if keep_h {
+                cached_hashes[c] = hbuf;
             }
         }
-        if keep_h {
-            cached_hashes[c] = hbuf;
-        }
-    }
 
-    for (a, b) in pairs {
-        let Some((slot, swapped)) = builder.ensure_joint_slot(a, b) else {
-            continue;
-        };
-        // SAFETY: `a < nc` and `b < nc`.
-        let (ca_r, cb_r) = unsafe { (&*cols_p.add(a), &*cols_p.add(b)) };
-        let ha_arr = &cached_hashes[a];
-        let hb_arr = &cached_hashes[b];
-        for r in 0..nr {
-            // SAFETY: `r < nr`.
-            if unsafe { col_is_null(ca_r, r) || col_is_null(cb_r, r) } {
+        for (a, b) in pairs {
+            let Some((slot, swapped)) = builder.ensure_joint_slot(a, b) else {
                 continue;
-            }
-            let (ha, hb) = if swapped {
-                (hb_arr[r], ha_arr[r])
-            } else {
-                (ha_arr[r], hb_arr[r])
             };
-            builder.add_joint_slot_hash(slot, ha, hb);
+            let (ca_r, cb_r) = (&*cols_p.add(a), &*cols_p.add(b));
+            let ha_arr = &cached_hashes[a];
+            let hb_arr = &cached_hashes[b];
+            for r in 0..nr {
+                if col_is_null(ca_r, r) || col_is_null(cb_r, r) {
+                    continue;
+                }
+                let (ha, hb) = if swapped {
+                    (hb_arr[r], ha_arr[r])
+                } else {
+                    (ha_arr[r], hb_arr[r])
+                };
+                builder.add_joint_slot_hash(slot, ha, hb);
+            }
         }
     }
 }
@@ -339,15 +319,14 @@ pub unsafe extern "C" fn sift_f2_col_stats_codes(
     dict: *const CDictEnc,
     seen: *const u64,
 ) {
-    // SAFETY: fetches NDV sketch and reads `dict`.
-    let ndv = unsafe { sift_f2d_col_stats_ndv(b, c) };
-    // SAFETY: `dict` is readable.
-    let dr = unsafe { &*dict };
-    for i in 0..(dr.n as usize) {
-        // SAFETY: `seen` covers `dict.n` bits.
-        if (unsafe { *seen.add(i >> 6) } & (1u64 << (i & 63))) != 0 {
-            // SAFETY: `i < dr.n`.
-            unsafe { sift_f2d_ndv_add_bytes(ndv, (*dr.p.add(i)).cast::<u8>(), *dr.len.add(i)) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ndv = sift_f2d_col_stats_ndv(b, c);
+        let dr = &*dict;
+        for i in 0..(dr.n as usize) {
+            if ((*seen.add(i >> 6)) & (1u64 << (i & 63))) != 0 {
+                sift_f2d_ndv_add_bytes(ndv, (*dr.p.add(i)).cast::<u8>(), *dr.len.add(i));
+            }
         }
     }
 }
@@ -362,28 +341,26 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
     ng: u32,
     len: *mut u64,
 ) -> *mut c_void {
-    if !dicts.is_null() {
-        for (c, &d) in unsafe { sift_pg_base::guard::opt_slice(dicts, nc.max(0) as usize) }
-            .iter()
-            .enumerate()
-        {
-            if d.is_null() {
-                continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !dicts.is_null() {
+            for (c, &d) in sift_pg_base::guard::opt_slice(dicts, nc.max(0) as usize)
+                .iter()
+                .enumerate()
+            {
+                if d.is_null() {
+                    continue;
+                }
+                let dr = &*d;
+                let ndv = sift_f2d_col_stats_ndv(b, c as c_int);
+                for i in 0..(dr.n as usize) {
+                    sift_f2d_ndv_add_bytes(ndv, (*dr.p.add(i)).cast::<u8>(), *dr.len.add(i));
+                }
+                sift_f2d_col_stats_set_ndv_exact(b, c as c_int, dr.n);
             }
-            // SAFETY: `d` is readable.
-            let dr = unsafe { &*d };
-            // SAFETY: fetches NDV sketch.
-            let ndv = unsafe { sift_f2d_col_stats_ndv(b, c as c_int) };
-            for i in 0..(dr.n as usize) {
-                // SAFETY: `i < dr.n`.
-                unsafe { sift_f2d_ndv_add_bytes(ndv, (*dr.p.add(i)).cast::<u8>(), *dr.len.add(i)) };
-            }
-            // SAFETY: records exact dictionary cardinality.
-            unsafe { sift_f2d_col_stats_set_ndv_exact(b, c as c_int, dr.n) };
         }
+        sift_f2d_col_stats_finish(b, ng, len)
     }
-    // SAFETY: serializes col stats section.
-    unsafe { sift_f2d_col_stats_finish(b, ng, len) }
 }
 
 pub unsafe fn sift_rs_part_col_stats(
@@ -392,29 +369,27 @@ pub unsafe fn sift_rs_part_col_stats(
     cs: *mut c_void,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    *ok_out = false;
-    // SAFETY: checks whether `SEC_COL_STATS` exists.
-    if unsafe { sift_f2d_part_section(part, SEC_COL_STATS) }.is_null() {
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *ok_out = false;
+        if sift_f2d_part_section(part, SEC_COL_STATS).is_null() {
+            return Ok(());
+        }
+        let mut blob = ptr::null_mut();
+        let len = sift_pg_base::guard::host_out(0u64, |output, eb| {
+            sift_f2d_part_read_sec_try(rel, part, SEC_COL_STATS, output, &mut blob, eb)
+        })?;
+        let hdr = &*part.cast::<CPartHeaderData>();
+        let emsg = sift_f2d_col_stats_open(blob, len, hdr.ncols, hdr.ngranules, cs);
+        if !emsg.is_null() {
+            let s = core::ffi::CStr::from_ptr(emsg)
+                .to_str()
+                .unwrap_or("corrupt col stats");
+            return Err(corrupt_err(format!("{s}.")));
+        }
+        *ok_out = true;
+        Ok(())
     }
-    let mut blob = ptr::null_mut();
-    let len = sift_pg_base::guard::host_out(0u64, |output, eb| {
-        // SAFETY: reads `SEC_COL_STATS` under SIFT_HOST_TRY.
-        unsafe { sift_f2d_part_read_sec_try(rel, part, SEC_COL_STATS, output, &mut blob, eb) }
-    })?;
-    // SAFETY: `SiftPart.hdr` is `CPartHeaderData` at offset 0.
-    let hdr = unsafe { &*part.cast::<CPartHeaderData>() };
-    // SAFETY: opens col stats section.
-    let emsg = unsafe { sift_f2d_col_stats_open(blob, len, hdr.ncols, hdr.ngranules, cs) };
-    if !emsg.is_null() {
-        // SAFETY: `emsg` is NUL-terminated.
-        let s = unsafe { core::ffi::CStr::from_ptr(emsg) }
-            .to_str()
-            .unwrap_or("corrupt col stats");
-        return Err(corrupt_err(format!("{s}.")));
-    }
-    *ok_out = true;
-    Ok(())
 }
 
 pub unsafe fn sift_rs_f2_marks_join(
@@ -425,81 +400,72 @@ pub unsafe fn sift_rs_f2_marks_join(
     nsec: *mut c_int,
     ext_flags: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    let nu = n.max(0) as usize;
-    let read_all_blobs =
-        |tag: u16| -> Result<(Vec<*const c_void>, Vec<u64>, usize), sift_host::SiftError> {
-            let mut blobs: Vec<*const c_void> = vec![ptr::null(); nu];
-            let mut lens: Vec<u64> = vec![0; nu];
-            let mut have = 0usize;
-            for i in 0..nu {
-                let mut b = ptr::null_mut();
-                let mut l = 0u64;
-                if let Err(e) = unsafe {
-                    // SAFETY: reads section `tag` under SIFT_HOST_TRY.
-                    sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nu = n.max(0) as usize;
+        let read_all_blobs =
+            |tag: u16| -> Result<(Vec<*const c_void>, Vec<u64>, usize), sift_host::SiftError> {
+                let mut blobs: Vec<*const c_void> = vec![ptr::null(); nu];
+                let mut lens: Vec<u64> = vec![0; nu];
+                let mut have = 0usize;
+                for i in 0..nu {
+                    let mut b = ptr::null_mut();
+                    let mut l = 0u64;
+                    if let Err(e) = sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
                         rel,
                         *src.add(i),
                         tag,
                         &mut l,
                         &mut b
-                    ))
-                } {
-                    for pb in &blobs[..i] {
-                        if !pb.is_null() {
-                            // SAFETY: frees partial blobs on error.
-                            unsafe { pg_free(pb.cast_mut()) };
+                    )) {
+                        for pb in &blobs[..i] {
+                            if !pb.is_null() {
+                                pg_free(pb.cast_mut());
+                            }
+                        }
+                        return Err(e);
+                    }
+                    blobs[i] = b;
+                    lens[i] = l;
+                    if !b.is_null() {
+                        have += 1;
+                    }
+                }
+                Ok((blobs, lens, have))
+            };
+        let (mblobs, mlens, mhave) = read_all_blobs(SEC_MERGEABLE_STATS)?;
+        if mhave == nu && nu > 0 {
+            let mut mlen = 0u64;
+            let mjoined = sift_mstats_merge(mblobs.as_ptr(), mlens.as_ptr(), n, &mut mlen);
+            if !mjoined.is_null() {
+                sift_f2d_part_add_section(secs, nsec, SEC_MERGEABLE_STATS, 0, mjoined, mlen, false);
+            }
+        }
+        let specs = [
+            (SEC_KEY_MARKS, SIFT_PART_EXT_KEY_MARKS),
+            (SEC_COL_STATS, SIFT_PART_EXT_COL_STATS),
+            (SEC_TIME_DAYMASK, 0u8),
+        ];
+        for (tag, flag) in specs {
+            let (blobs, lens, have) = match read_all_blobs(tag) {
+                Ok(v) => v,
+                Err(e) => {
+                    for mb in &mblobs {
+                        if !mb.is_null() {
+                            pg_free(mb.cast_mut());
                         }
                     }
                     return Err(e);
                 }
-                blobs[i] = b;
-                lens[i] = l;
-                if !b.is_null() {
-                    have += 1;
-                }
-            }
-            Ok((blobs, lens, have))
-        };
-    let (mblobs, mlens, mhave) = read_all_blobs(SEC_MERGEABLE_STATS)?;
-    if mhave == nu && nu > 0 {
-        let mut mlen = 0u64;
-        // SAFETY: merges mergeable stats blobs.
-        let mjoined = unsafe { sift_mstats_merge(mblobs.as_ptr(), mlens.as_ptr(), n, &mut mlen) };
-        if !mjoined.is_null() {
-            // SAFETY: appends merged section.
-            unsafe {
-                sift_f2d_part_add_section(secs, nsec, SEC_MERGEABLE_STATS, 0, mjoined, mlen, false);
-            }
-        }
-    }
-    let specs = [
-        (SEC_KEY_MARKS, SIFT_PART_EXT_KEY_MARKS),
-        (SEC_COL_STATS, SIFT_PART_EXT_COL_STATS),
-        (SEC_TIME_DAYMASK, 0u8),
-    ];
-    for (tag, flag) in specs {
-        let (blobs, lens, have) = match read_all_blobs(tag) {
-            Ok(v) => v,
-            Err(e) => {
-                for mb in &mblobs {
-                    if !mb.is_null() {
-                        // SAFETY: frees mblobs on error.
-                        unsafe { pg_free(mb.cast_mut()) };
-                    }
-                }
-                return Err(e);
-            }
-        };
-        if have == nu && nu > 0 {
-            let mut len = 0u64;
-            let (mbp, mlp) = if mhave == nu {
-                (mblobs.as_ptr(), mlens.as_ptr())
-            } else {
-                (ptr::null(), ptr::null())
             };
-            // SAFETY: concatenates/merges section blobs.
-            let joined = unsafe {
-                match tag {
+            if have == nu && nu > 0 {
+                let mut len = 0u64;
+                let (mbp, mlp) = if mhave == nu {
+                    (mblobs.as_ptr(), mlens.as_ptr())
+                } else {
+                    (ptr::null(), ptr::null())
+                };
+                let joined = match tag {
                     SEC_KEY_MARKS => {
                         sift_key_marks_concat(blobs.as_ptr(), lens.as_ptr(), n, &mut len)
                     }
@@ -515,31 +481,26 @@ pub unsafe fn sift_rs_f2_marks_join(
                         sift_daymask_concat(blobs.as_ptr(), lens.as_ptr(), n, &mut len)
                     }
                     _ => unreachable!(),
-                }
-            };
-            if !joined.is_null() {
-                // SAFETY: adds joined section and sets ext flag.
-                unsafe {
+                };
+                if !joined.is_null() {
                     sift_f2d_part_add_section(secs, nsec, tag, 0, joined, len, false);
                     *ext_flags |= flag;
                 }
             }
-        }
-        for pb in blobs {
-            if !pb.is_null() {
-                // SAFETY: frees temporary section blob.
-                unsafe { pg_free(pb.cast_mut()) };
+            for pb in blobs {
+                if !pb.is_null() {
+                    pg_free(pb.cast_mut());
+                }
             }
         }
-    }
-    for mb in mblobs {
-        if !mb.is_null() {
-            // SAFETY: frees temporary mblob.
-            unsafe { pg_free(mb.cast_mut()) };
+        for mb in mblobs {
+            if !mb.is_null() {
+                pg_free(mb.cast_mut());
+            }
         }
+        let _ = pg_alloc;
+        Ok(())
     }
-    let _ = pg_alloc;
-    Ok(())
 }
 
 /// # Safety

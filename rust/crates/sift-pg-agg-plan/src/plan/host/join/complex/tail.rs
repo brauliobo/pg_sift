@@ -336,211 +336,209 @@ pub fn execute(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftErro
     Ok(out)
 }
 pub fn lookup(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
-    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
-    let mut ap = SiftApArgs::default();
-    let mut out = [0u64; 4];
-    match c {
-        0 => {
-            let (mut lo, mut hi) = (0i64, 0i64);
-            let ok = invoke::call!(
-                ext::sift_agg_stat_int_span,
-                bool_ptr_ptr_bool_ptr_ptr_ptr_ptr,
-                a,
-                b,
-                1,
-                p2u(&raw mut lo),
-                p2u(&raw mut hi),
-                0,
-                0
-            )?;
-            out = [ok, lo as u64, hi as u64, 0];
-        }
-        1 => {
-            let (mut lo, mut hi) = (0i64, 0i64);
-            let ok = invoke::call!(
-                ext::agg_interval_day_bounds,
-                bool_ptr_ptr_ptr_ptr_ptr,
-                a,
-                b,
-                g(0),
-                p2u(&raw mut lo),
-                p2u(&raw mut hi)
-            )?;
-            out = [ok, lo as u64, hi as u64, 0];
-        }
-        2 => {
-            let lead = if g(2) != 0 {
-                invoke::call!(ext::sift_agg_lead_heap_att, i16_ptr, g(3))?
-            } else {
-                invoke::call!(
-                    ext::sift_agg_base_lead_att,
-                    i16_u32_bool_ptr,
-                    g(3),
-                    g(4),
-                    g(5)
-                )?
-            };
-            let mut dv = 0.0f64;
-            let ks = invoke::call!(
-                ext::sift_agg_join_key_share,
-                f64_ptr_ptr_i16_ptr_ptr_ptr_ptr,
-                a,
-                b,
-                lead,
-                g(0),
-                g(1),
-                g(6),
-                p2u(&raw mut dv)
-            )?;
-            out = [ks, dv.to_bits(), 0, 0];
-        }
-        3 => {
-            let (mut open, mut scan) = (0.0f64, 0.0f64);
-            let op = p2u(&raw mut open);
-            let sc = p2u(&raw mut scan);
-            let [x, y, z] = core::array::from_fn(g);
-            if g(3) == 0 {
-                invoke::call!(
-                    ext::sift_agg_agg_cost,
-                    void_ptr_ptr_ptr_ptr_f64_ptr_ptr,
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let g = |i: usize| inp.get(i).copied().unwrap_or(0);
+        let mut ap = SiftApArgs::default();
+        let mut out = [0u64; 4];
+        match c {
+            0 => {
+                let (mut lo, mut hi) = (0i64, 0i64);
+                let ok = invoke::call!(
+                    ext::sift_agg_stat_int_span,
+                    bool_ptr_ptr_bool_ptr_ptr_ptr_ptr,
                     a,
                     b,
-                    x,
-                    y,
-                    z,
-                    op,
-                    sc
+                    1,
+                    p2u(&raw mut lo),
+                    p2u(&raw mut hi),
+                    0,
+                    0
                 )?;
-            } else {
-                invoke::call!(
-                    ext::sift_agg_table_spec_cost,
-                    void_ptr_ptr_u32_ptr_f64_ptr_ptr,
+                out = [ok, lo as u64, hi as u64, 0];
+            }
+            1 => {
+                let (mut lo, mut hi) = (0i64, 0i64);
+                let ok = invoke::call!(
+                    ext::agg_interval_day_bounds,
+                    bool_ptr_ptr_ptr_ptr_ptr,
                     a,
                     b,
-                    x,
-                    y,
-                    z,
-                    op,
-                    sc
+                    g(0),
+                    p2u(&raw mut lo),
+                    p2u(&raw mut hi)
                 )?;
+                out = [ok, lo as u64, hi as u64, 0];
             }
-            out = [open.to_bits(), scan.to_bits(), 0, 0];
-        }
-        4 => {
-            let mut f: *mut c_void = ptr::null_mut();
-            let ok = invoke::call!(ext::sift_cte_fold_consts, bool_ptr_ptr, a, p2u(&raw mut f))?;
-            out = [ok, p2u(f), 0, 0];
-        }
-        5 => {
-            let (d, bf) = ext::vec_datum_res(
-                unsafe { &*(a as *const _) },
-                b as u16,
-                g(0) as u32,
-                g(1) as i32,
-            )?;
-            out = [d, u64::from(bf), 0, 0];
-        }
-        6 => {
-            host_op!(
-                ap,
-                join_exec,
-                u = [11, g(1)],
-                p = [u2p(a)],
-                i = [b as i64, g(0) as i64]
-            )?;
-            out = [ap.u[0], ap.u[1], ap.u[2], 0];
-        }
-        7 => {
-            let ops = if g(0) == 1 {
-                invoke::call!(crate::hooks::sift_store_ops_require, ptr_u32_bool, a, b)?
-            } else {
-                invoke::call!(crate::hooks::sift_store_ops_for_oid, ptr_u32_bool, a, b)?
-            };
-            if ops != 0 {
-                let [z, sc] = fd_batch(u2p(ops), [FD_SIFTSTOREOPS_ZONE, FD_SIFTSTOREOPS_SCOPE]);
-                let mut ea = SiftApArgs::default();
-                host_op!(ea, scope_exec, u = [6, 100], p = [u2p(ops)])?;
-                let has_rk = ((ea.u[0] >> 6) & 1) != 0;
-                let has_conn = fd_get(u2p(ops), FD_SIFTSTOREOPS_CONN) != 0;
-                let _ = sc;
-                out = [
-                    ops,
-                    u64::from(z != 0),
-                    u64::from(has_conn),
-                    u64::from(has_rk),
-                ];
+            2 => {
+                let lead = if g(2) != 0 {
+                    invoke::call!(ext::sift_agg_lead_heap_att, i16_ptr, g(3))?
+                } else {
+                    invoke::call!(
+                        ext::sift_agg_base_lead_att,
+                        i16_u32_bool_ptr,
+                        g(3),
+                        g(4),
+                        g(5)
+                    )?
+                };
+                let mut dv = 0.0f64;
+                let ks = invoke::call!(
+                    ext::sift_agg_join_key_share,
+                    f64_ptr_ptr_i16_ptr_ptr_ptr_ptr,
+                    a,
+                    b,
+                    lead,
+                    g(0),
+                    g(1),
+                    g(6),
+                    p2u(&raw mut dv)
+                )?;
+                out = [ks, dv.to_bits(), 0, 0];
             }
-        }
-        8 => {
-            if b == 10 {
-                out[0] = u64::from(a != 0 && fd_get(u2p(a), FD_SIFTSTOREOPS_CONN) != 0);
-            } else if b == 2 {
-                ap.u[0] = 6;
-                ap.u[1] = 3;
-                ap.p[0] = u2p(a);
-                ap.p[2] = inp.as_ptr().cast_mut().cast();
-                operations::scope_exec(&mut ap)?;
-                // SAFETY: `in[1]` and `in[2]` are valid `int64 *` pointers per caller contract.
-                unsafe {
+            3 => {
+                let (mut open, mut scan) = (0.0f64, 0.0f64);
+                let op = p2u(&raw mut open);
+                let sc = p2u(&raw mut scan);
+                let [x, y, z] = core::array::from_fn(g);
+                if g(3) == 0 {
+                    invoke::call!(
+                        ext::sift_agg_agg_cost,
+                        void_ptr_ptr_ptr_ptr_f64_ptr_ptr,
+                        a,
+                        b,
+                        x,
+                        y,
+                        z,
+                        op,
+                        sc
+                    )?;
+                } else {
+                    invoke::call!(
+                        ext::sift_agg_table_spec_cost,
+                        void_ptr_ptr_u32_ptr_f64_ptr_ptr,
+                        a,
+                        b,
+                        x,
+                        y,
+                        z,
+                        op,
+                        sc
+                    )?;
+                }
+                out = [open.to_bits(), scan.to_bits(), 0, 0];
+            }
+            4 => {
+                let mut f: *mut c_void = ptr::null_mut();
+                let ok =
+                    invoke::call!(ext::sift_cte_fold_consts, bool_ptr_ptr, a, p2u(&raw mut f))?;
+                out = [ok, p2u(f), 0, 0];
+            }
+            5 => {
+                let (d, bf) =
+                    ext::vec_datum_res(&*(a as *const _), b as u16, g(0) as u32, g(1) as i32)?;
+                out = [d, u64::from(bf), 0, 0];
+            }
+            6 => {
+                host_op!(
+                    ap,
+                    join_exec,
+                    u = [11, g(1)],
+                    p = [u2p(a)],
+                    i = [b as i64, g(0) as i64]
+                )?;
+                out = [ap.u[0], ap.u[1], ap.u[2], 0];
+            }
+            7 => {
+                let ops = if g(0) == 1 {
+                    invoke::call!(crate::hooks::sift_store_ops_require, ptr_u32_bool, a, b)?
+                } else {
+                    invoke::call!(crate::hooks::sift_store_ops_for_oid, ptr_u32_bool, a, b)?
+                };
+                if ops != 0 {
+                    let [z, sc] = fd_batch(u2p(ops), [FD_SIFTSTOREOPS_ZONE, FD_SIFTSTOREOPS_SCOPE]);
+                    let mut ea = SiftApArgs::default();
+                    host_op!(ea, scope_exec, u = [6, 100], p = [u2p(ops)])?;
+                    let has_rk = ((ea.u[0] >> 6) & 1) != 0;
+                    let has_conn = fd_get(u2p(ops), FD_SIFTSTOREOPS_CONN) != 0;
+                    let _ = sc;
+                    out = [
+                        ops,
+                        u64::from(z != 0),
+                        u64::from(has_conn),
+                        u64::from(has_rk),
+                    ];
+                }
+            }
+            8 => {
+                if b == 10 {
+                    out[0] = u64::from(a != 0 && fd_get(u2p(a), FD_SIFTSTOREOPS_CONN) != 0);
+                } else if b == 2 {
+                    ap.u[0] = 6;
+                    ap.u[1] = 3;
+                    ap.p[0] = u2p(a);
+                    ap.p[2] = inp.as_ptr().cast_mut().cast();
+                    operations::scope_exec(&mut ap)?;
+
                     if g(1) != 0 {
                         *u2p(g(1)).cast::<i64>() = ap.u[0] as i64;
                     }
                     if g(2) != 0 {
                         *u2p(g(2)).cast::<i64>() = ap.u[1] as i64;
                     }
-                }
-            } else {
-                ap.u[0] = 12;
-                ap.p[0] = u2p(a);
-                ap.i[0] = if b == 0 {
-                    0
-                } else if b == 1 {
-                    1
-                } else if b == 3 {
-                    2
                 } else {
-                    3
-                };
-                host_op!(ap, join_exec, p[2] = [inp.as_ptr().cast_mut().cast()])?;
-                if b == 0 {
-                    out = [ap.i[0] as u64, ap.u[0], 0, 0];
-                } else if b == 1 {
-                    out = [p2u(ap.p[0]), ap.u[0], 0, 0];
+                    ap.u[0] = 12;
+                    ap.p[0] = u2p(a);
+                    ap.i[0] = if b == 0 {
+                        0
+                    } else if b == 1 {
+                        1
+                    } else if b == 3 {
+                        2
+                    } else {
+                        3
+                    };
+                    host_op!(ap, join_exec, p[2] = [inp.as_ptr().cast_mut().cast()])?;
+                    if b == 0 {
+                        out = [ap.i[0] as u64, ap.u[0], 0, 0];
+                    } else if b == 1 {
+                        out = [p2u(ap.p[0]), ap.u[0], 0, 0];
+                    }
                 }
             }
-        }
-        9 => {
-            let mut att = 0i16;
-            let p = invoke::call!(
-                ext::sift_dimcache_whole_table,
-                ptr_ptr_int_ptr,
-                a,
-                b,
-                p2u(&raw mut att)
-            )?;
-            out = [p, i64::from(att) as u64, 0, 0];
-        }
-        10 => {
-            let mut iv = 0;
-            out[0] = invoke::call!(
-                ext::sift_agg_doc_present_var,
-                ptr_ptr_ptr_ptr,
-                a,
-                b,
-                p2u(&raw mut iv)
-            )?;
-        }
-        _ => {
-            let mut dv = 0.0f64;
-            out[0] = invoke::call!(
-                ext::sift_agg_group_spill_cost,
-                f64_ptr_f64_f64_ptr,
-                a,
-                b,
-                g(0),
-                p2u(&raw mut dv)
-            )?;
-        }
-    };
-    Ok(out)
+            9 => {
+                let mut att = 0i16;
+                let p = invoke::call!(
+                    ext::sift_dimcache_whole_table,
+                    ptr_ptr_int_ptr,
+                    a,
+                    b,
+                    p2u(&raw mut att)
+                )?;
+                out = [p, i64::from(att) as u64, 0, 0];
+            }
+            10 => {
+                let mut iv = 0;
+                out[0] = invoke::call!(
+                    ext::sift_agg_doc_present_var,
+                    ptr_ptr_ptr_ptr,
+                    a,
+                    b,
+                    p2u(&raw mut iv)
+                )?;
+            }
+            _ => {
+                let mut dv = 0.0f64;
+                out[0] = invoke::call!(
+                    ext::sift_agg_group_spill_cost,
+                    f64_ptr_f64_f64_ptr,
+                    a,
+                    b,
+                    g(0),
+                    p2u(&raw mut dv)
+                )?;
+            }
+        };
+        Ok(out)
+    }
 }

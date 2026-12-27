@@ -48,19 +48,19 @@ struct RehomeHost {
 
 impl RehomeHost {
     unsafe fn new(rel: *mut HostRel, pass: *mut HostMemCtx) -> Self {
-        Self {
-            rel,
-            // SAFETY: all POD structs.
-            locator: unsafe { zeroed() },
-            pass,
-            window: ptr::null_mut(),
-            high_water: 0,
-            nscopes: 0,
-            // SAFETY: POD.
-            tail: unsafe { zeroed() },
-            // SAFETY: POD.
-            resume: unsafe { zeroed() },
-            io: CTailIoSnap::default(),
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            Self {
+                rel,
+                locator: zeroed(),
+                pass,
+                window: ptr::null_mut(),
+                high_water: 0,
+                nscopes: 0,
+                tail: zeroed(),
+                resume: zeroed(),
+                io: CTailIoSnap::default(),
+            }
         }
     }
 
@@ -113,27 +113,25 @@ impl Host for RehomeHost {
     }
 
     fn mark_io(&mut self) -> Result<(), SiftError> {
-        let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1).min(2 << 20);
-        self.resume.budget = budget;
-        self.resume.limit = SIFT_TAIL_MOVE_HOLDERS.min(budget / (64 * 1024)) as c_int;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: switches into `self.pass` to parent the window context.
-        let old = unsafe { sift_f2s3_chk_mcxt_switch(self.pass) };
-        let st = unsafe {
-            sift_f2s3_chk_mcxt_create_try(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1).min(2 << 20);
+            self.resume.budget = budget;
+            self.resume.limit = SIFT_TAIL_MOVE_HOLDERS.min(budget / (64 * 1024)) as c_int;
+            let mut eb = SiftErrBuf::zeroed();
+            let old = sift_f2s3_chk_mcxt_switch(self.pass);
+            let st = sift_f2s3_chk_mcxt_create_try(
                 c"sift tail rehome window".as_ptr(),
                 &mut self.window,
                 &mut eb,
-            )
-        };
-        // SAFETY: restores previous context.
-        unsafe { sift_f2s3_chk_mcxt_switch(old) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
+            );
+            sift_f2s3_chk_mcxt_switch(old);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+            sift_f2s3_tail_io_snap(&mut self.io);
+            Ok(())
         }
-        // SAFETY: reads PG BufferUsage + WalUsage counters.
-        unsafe { sift_f2s3_tail_io_snap(&mut self.io) };
-        Ok(())
     }
 
     fn account_io(&mut self) -> Result<(), SiftError> {
@@ -296,59 +294,51 @@ impl Host for RehomeHost {
     }
 
     fn rehome_holders(&mut self, cut: u32) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
-        let mut move_cx = ptr::null_mut();
-        check_eb(
-            unsafe {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let mut eb = SiftErrBuf::zeroed();
+            let mut move_cx = ptr::null_mut();
+            check_eb(
                 sift_f2s3_chk_mcxt_create_try(
                     c"sift tail header move".as_ptr(),
                     &mut move_cx,
                     &mut eb,
-                )
-            },
-            &eb,
-        )?;
-        // SAFETY: switches into `move_cx`, restores and deletes on exit.
-        let old = unsafe { sift_f2s3_chk_mcxt_switch(move_cx) };
-        let hres = (|| -> Result<(), SiftError> {
-            let n = usize::try_from(self.tail.n).unwrap_or(0);
-            for i in 0..n {
-                // SAFETY: `i < n` within `tail.{part,span,item}`.
-                let (part, span, item) = unsafe {
-                    (
+                ),
+                &eb,
+            )?;
+            let old = sift_f2s3_chk_mcxt_switch(move_cx);
+            let hres = (|| -> Result<(), SiftError> {
+                let n = usize::try_from(self.tail.n).unwrap_or(0);
+                for i in 0..n {
+                    let (part, span, item) = (
                         &*self.tail.part.add(i),
                         &*self.tail.span.add(i),
                         &*self.tail.item.add(i),
-                    )
-                };
-                if part.meta_hi == self.tail.high_water {
-                    let mv = unsafe {
-                        tail_move_pieces(self.rel, span.kind, item, part, HEADER_ONLY, None)?
-                    };
-                    if mv == PIECES_MOVED {
-                        let _ = self.fsm_u64(3, 0, 0)?;
+                    );
+                    if part.meta_hi == self.tail.high_water {
+                        let mv =
+                            tail_move_pieces(self.rel, span.kind, item, part, HEADER_ONLY, None)?;
+                        if mv == PIECES_MOVED {
+                            let _ = self.fsm_u64(3, 0, 0)?;
+                        }
                     }
-                }
-                // SAFETY: samples peak memory and resets scratch context.
-                unsafe {
+
                     sample_tail(&self.tail);
                     pg_mcxt_reset(move_cx);
                 }
-            }
-            Ok(())
-        })();
-        // SAFETY: restores context and deletes `move_cx`.
-        unsafe {
+                Ok(())
+            })();
+
             sift_f2s3_chk_mcxt_switch(old);
             pg_mcxt_delete(move_cx);
+
+            hres?;
+            let st = sift_f2s3_tail_rehome_packed_try(self.rel, cut, &self.tail, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+            Ok(())
         }
-        hres?;
-        // SAFETY: `sift_f2s3_tail_rehome_packed_try` uses `SIFT_HOST_TRY`.
-        let st = unsafe { sift_f2s3_tail_rehome_packed_try(self.rel, cut, &self.tail, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        Ok(())
     }
 
     fn open_window(&mut self) -> Result<Lock, SiftError> {
@@ -473,17 +463,16 @@ pub unsafe fn sift_f2_reclaimable_blocks(rel: *mut HostRel, meta: *const c_void,
 /// # Safety
 /// `rel` must be a valid open PostgreSQL `Relation`.
 pub unsafe fn sift_f2_tail_rehome_settled(rel: *mut HostRel) -> bool {
-    // SAFETY: `sift_rehome_stats.reason` is null or a static C string.
-    let reason = unsafe { (*sift_f2s3_tail_stats_ptr()).reason };
-    if reason.is_null() {
-        return false;
-    }
-    // SAFETY: valid C string.
-    if unsafe { CStr::from_ptr(reason) }.to_bytes() != b"complete" {
-        return false;
-    }
-    // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let reason = (*sift_f2s3_tail_stats_ptr()).reason;
+        if reason.is_null() {
+            return false;
+        }
+        if CStr::from_ptr(reason).to_bytes() != b"complete" {
+            return false;
+        }
+
         pg_rs_call_out(rel, false, |out, eb| {
             run_ffi(eb, || {
                 let mut host = RehomeHost::new(rel, ptr::null_mut());

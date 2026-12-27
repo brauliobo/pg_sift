@@ -83,7 +83,7 @@ pub(super) fn io_byte_name(i: usize) -> Option<&'static CStr> {
 }
 
 #[inline]
-pub(crate) unsafe fn phases_slice() -> &'static [CSiftPhase] {
+pub(crate) fn phases_slice() -> &'static [CSiftPhase] {
     // SAFETY: C owns static `sift_phases[SIFT_PHASE_COUNT]`.
     unsafe {
         let ptr = (pg::sift_crt_pg_phases() as usize as *mut c_void).cast::<CSiftPhase>();
@@ -93,7 +93,7 @@ pub(crate) unsafe fn phases_slice() -> &'static [CSiftPhase] {
 }
 
 #[inline]
-pub(crate) unsafe fn resources_slice() -> &'static [CSiftResource] {
+pub(crate) fn resources_slice() -> &'static [CSiftResource] {
     // SAFETY: C owns static `sift_resources[SIFT_RESOURCE_COUNT]`.
     unsafe {
         let ptr = (pg::sift_crt_pg_resources() as usize as *mut c_void).cast::<CSiftResource>();
@@ -103,7 +103,7 @@ pub(crate) unsafe fn resources_slice() -> &'static [CSiftResource] {
 }
 
 #[inline]
-unsafe fn res_labels_slice() -> &'static [CResLabels] {
+fn res_labels_slice() -> &'static [CResLabels] {
     // SAFETY: C owns static `res_labels[SIFT_RESOURCE_COUNT]`.
     unsafe {
         let ptr = (pg::sift_crt_pg_labels() as usize as *mut c_void).cast::<CResLabels>();
@@ -258,13 +258,13 @@ pub(crate) unsafe fn explain_resource_inner(
     id: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: static tables owned by C.
-    let res = unsafe { &resources_slice()[id as usize] };
-    let ph = unsafe { &phases_slice()[res.phase as usize] };
-    let ver = unsafe { pg::sift_crt_pg_bounds_version() as i64 };
-    let dig = unsafe { (pg::sift_crt_pg_bounds_digest() as usize as *mut c_void).cast::<c_char>() };
-    // SAFETY: forwards to `ExplainProperty*` under `SIFT_HOST_TRY`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let res = &resources_slice()[id as usize];
+        let ph = &phases_slice()[res.phase as usize];
+        let ver = pg::sift_crt_pg_bounds_version() as i64;
+        let dig = (pg::sift_crt_pg_bounds_digest() as usize as *mut c_void).cast::<c_char>();
+
         st_try!(explain_int(es, c"Schema Version", ptr::null(), ver, err));
         st_try!(explain_text(es, c"Schema Digest", dig, err));
         st_try!(explain_text(es, c"Operation ID", ph.operation, err));
@@ -281,9 +281,8 @@ pub(crate) unsafe fn resource_identity_inner(
     identity: *mut usize,
     err: *mut SiftErrBuf,
 ) -> Result<*const CSiftPhase, SiftStatus> {
-    // SAFETY: static tables owned by C.
-    let res = unsafe { &resources_slice()[id as usize] };
-    let ph = unsafe { &phases_slice()[res.phase as usize] };
+    let res = &resources_slice()[id as usize];
+    let ph = &phases_slice()[res.phase as usize];
     let ver = unsafe { pg::sift_crt_pg_bounds_version() as usize };
     let dig = unsafe { (pg::sift_crt_pg_bounds_digest() as usize as *mut c_void).cast::<c_char>() };
     // SAFETY: populates caller datum arrays.
@@ -302,94 +301,90 @@ pub(crate) unsafe fn sift_crt_resource_bounds(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: phase visit + SRF init.
-    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressSqlResourceBounds as i32) };
-    let mut rsi = ptr::null_mut();
-    st_try!(unsafe {
-        super::return_value(&mut rsi, |result| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_r3_host_phase_visit(PhaseVisit::ProgressSqlResourceBounds as i32);
+        let mut rsi = ptr::null_mut();
+        st_try!(super::return_value(&mut rsi, |result| {
             pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
-        })
-    });
+        }));
 
-    // Opaque stack storage for `SiftPhaseInputs` (evaluated in C via generated `bounds_eval.h`).
-    let mut inputs = [0u64; 128];
-    let mut defaults = [0u64; 128];
-    st_try!(unsafe {
-        super::leaf_op::prog_phase_inputs(
+        // Opaque stack storage for `SiftPhaseInputs` (evaluated in C via generated `bounds_eval.h`).
+        let mut inputs = [0u64; 128];
+        let mut defaults = [0u64; 128];
+        st_try!(super::leaf_op::prog_phase_inputs(
             inputs.as_mut_ptr().cast(),
             defaults.as_mut_ptr().cast(),
             err,
-        )
-    });
+        ));
 
-    // SAFETY: reads static tables.
-    let resources = unsafe { resources_slice() };
-    let labels = unsafe { res_labels_slice() };
-    for (i, r) in resources.iter().enumerate() {
-        let mut b = CBoundValue::unknown();
-        st_try!(unsafe {
-            super::leaf_op::prog_res_bound(
+        let resources = resources_slice();
+        let labels = res_labels_slice();
+        for (i, r) in resources.iter().enumerate() {
+            let mut b = CBoundValue::unknown();
+            st_try!(super::leaf_op::prog_res_bound(
                 inputs.as_ptr().cast_mut().cast(),
                 (&raw mut b).cast(),
                 i as i64,
                 err,
-            )
-        });
-        let mut v = [0usize; 19];
-        let mut nulls = [false; 19];
-        let p = match unsafe {
-            resource_identity_inner(i as c_int, v.as_mut_ptr(), v.as_mut_ptr().add(4), err)
-        } {
-            Ok(p) => unsafe { &*p },
-            Err(st) => return st,
-        };
-        macro_rules! put_s {
-            ($idx:expr, $ptr:expr) => {
-                match unsafe { datum_cstr($ptr, err) } {
-                    Ok(d) => v[$idx] = d,
-                    Err(st) => return st,
-                }
+            ));
+            let mut v = [0usize; 19];
+            let mut nulls = [false; 19];
+            let p = match resource_identity_inner(
+                i as c_int,
+                v.as_mut_ptr(),
+                v.as_mut_ptr().add(4),
+                err,
+            ) {
+                Ok(p) => &*p,
+                Err(st) => return st,
             };
-        }
-        put_s!(2, p.operation);
-        put_s!(3, p.variant);
-        put_s!(8, labels[i].reduction);
-        put_s!(9, p.source);
-        nulls[10] = r.expression.is_null();
-        if !r.expression.is_null() {
-            put_s!(10, r.expression);
-        }
-        v[11] = match unsafe { datum_lim_ids(r, err) } {
-            Ok(d) => d,
-            Err(st) => return st,
-        };
-        put_s!(12, r.action);
-        put_s!(13, r.site);
-        put_s!(14, p.test_id);
-        put_s!(15, c"declared".as_ptr());
-        nulls[16] = !b.known;
-        if b.known {
-            v[16] = match unsafe { datum_num(b.value, err) } {
+            macro_rules! put_s {
+                ($idx:expr, $ptr:expr) => {
+                    match datum_cstr($ptr, err) {
+                        Ok(d) => v[$idx] = d,
+                        Err(st) => return st,
+                    }
+                };
+            }
+            put_s!(2, p.operation);
+            put_s!(3, p.variant);
+            put_s!(8, labels[i].reduction);
+            put_s!(9, p.source);
+            nulls[10] = r.expression.is_null();
+            if !r.expression.is_null() {
+                put_s!(10, r.expression);
+            }
+            v[11] = match datum_lim_ids(r, err) {
                 Ok(d) => d,
                 Err(st) => return st,
             };
-        }
-        put_s!(17, labels[i].role);
-        let mut arr_d = 0u64;
-        st_try!(unsafe {
-            super::return_value(&mut arr_d, |result| {
+            put_s!(12, r.action);
+            put_s!(13, r.site);
+            put_s!(14, p.test_id);
+            put_s!(15, c"declared".as_ptr());
+            nulls[16] = !b.known;
+            if b.known {
+                v[16] = match datum_num(b.value, err) {
+                    Ok(d) => d,
+                    Err(st) => return st,
+                };
+            }
+            put_s!(17, labels[i].role);
+            let mut arr_d = 0u64;
+            st_try!(super::return_value(&mut arr_d, |result| {
                 pg::sift_crt_pg_limit_defaults(
                     core::ptr::from_ref(r).cast_mut().cast(),
                     defaults.as_ptr().cast_mut().cast(),
                     result,
                     err,
                 )
-            })
-        });
-        v[18] = arr_d as usize;
-        st_try!(unsafe { super::crt_put_srf_row(rsi, &v, &nulls, err) });
+            }));
+            v[18] = arr_d as usize;
+            st_try!(super::crt_put_srf_row(rsi, &v, &nulls, err));
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(super) struct Reading {
@@ -429,8 +424,7 @@ impl Reading {
         let Some(ri) = self.res_idx else {
             return false;
         };
-        // SAFETY: static resources table.
-        let r = unsafe { &resources_slice()[ri] };
+        let r = &resources_slice()[ri];
         r.kind == SIFT_BOUND_HARD && self.bound.known && self.value.known
     }
 }
@@ -505,24 +499,24 @@ impl Fields {
         src: &CStr,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        self.nulls = [true; 50];
-        let ver = unsafe { pg::sift_crt_pg_bounds_version() as usize };
-        let dig =
-            unsafe { (pg::sift_crt_pg_bounds_digest() as usize as *mut c_void).cast::<c_char>() };
-        self.put(0, ver);
-        st_try!(unsafe { self.lbl(1, dig, err) });
-        if epoch != 0 {
-            let cid = unsafe {
-                cstr_or_empty(
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            self.nulls = [true; 50];
+            let ver = pg::sift_crt_pg_bounds_version() as usize;
+            let dig = (pg::sift_crt_pg_bounds_digest() as usize as *mut c_void).cast::<c_char>();
+            self.put(0, ver);
+            st_try!(self.lbl(1, dig, err));
+            if epoch != 0 {
+                let cid = cstr_or_empty(
                     ((super::pg_syms::sift_dsm_code_id() as usize as u64) as usize as *mut c_void)
                         .cast(),
-                )
-            };
-            let s = format!("{cid}/{epoch}\0");
-            st_try!(unsafe { self.lbl(2, s.as_ptr().cast(), err) });
+                );
+                let s = format!("{cid}/{epoch}\0");
+                st_try!(self.lbl(2, s.as_ptr().cast(), err));
+            }
+            st_try!(self.lbl(3, src.as_ptr(), err));
+            self.put(4, sift_r3_host_my_db() as usize);
+            SiftStatus::Ok
         }
-        st_try!(unsafe { self.lbl(3, src.as_ptr(), err) });
-        self.put(4, unsafe { sift_r3_host_my_db() as usize });
-        SiftStatus::Ok
     }
 }

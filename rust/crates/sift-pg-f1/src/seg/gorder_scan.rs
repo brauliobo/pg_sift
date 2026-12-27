@@ -30,7 +30,7 @@ use crate::table::host_helpers::host_alloc;
 use crate::leaf::segment_callbacks::sift_r3_call_tid_cb;
 
 #[inline]
-unsafe fn seg_gord_dir_first(g: &GOrdLeafC, c: u32) -> i64 {
+fn seg_gord_dir_first(g: &GOrdLeafC, c: u32) -> i64 {
     // SAFETY: `g.ents` has `chunks` 24-byte `SiftCGOrdDir` entries with `first: i64` at offset 0.
     unsafe {
         ptr::read_unaligned(
@@ -47,15 +47,15 @@ unsafe fn gord_chunk_memo(
     c: u32,
     memo: &mut SiftCGOrdBufC,
 ) -> Result<u32, SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
-    let g = unsafe { gord_leaf(seg, col)? };
-    // SAFETY: `g` is valid and non-null per caller contract.
-    let at = c * unsafe { (*g).hdr.crows };
-    if memo.at != at || (!memo.compact && (memo.afrom != 0 || memo.an < memo.rows)) {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_fill_impl`.
-        unsafe { gord_fill_impl(seg, col, at, u32::MAX, false, memo)? };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let g = gord_leaf(seg, col)?;
+        let at = c * (*g).hdr.crows;
+        if memo.at != at || (!memo.compact && (memo.afrom != 0 || memo.an < memo.rows)) {
+            gord_fill_impl(seg, col, at, u32::MAX, false, memo)?;
+        }
+        Ok(memo.cm)
     }
-    Ok(memo.cm)
 }
 
 unsafe fn gord_keys(
@@ -65,19 +65,17 @@ unsafe fn gord_keys(
     c: u32,
     memo: &mut SiftCGOrdBufC,
 ) -> Result<u32, SiftError> {
-    // SAFETY: `g` is valid and properly aligned per caller contract.
-    let gr = unsafe { &*g };
-    let at = c * gr.hdr.crows;
-    let m = cgord_chunk_rows(&gr.hdr, c);
-    if memo.at != at || memo.compact || memo.kfrom != 0 || memo.kn < m {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_dirent_impl`.
-        let d = unsafe { seg_gord_dirent_impl(seg, g, col, c)? };
-        let klen8 = align8(d.klen as usize);
-        let mut raw = vec![0u8; klen8 + SIFT_COL_PAD];
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
-        unsafe { seg_read_impl(seg, gr.at + u64::from(d.off), klen8, raw.as_mut_ptr())? };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_decode_keys`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let gr = &*g;
+        let at = c * gr.hdr.crows;
+        let m = cgord_chunk_rows(&gr.hdr, c);
+        if memo.at != at || memo.compact || memo.kfrom != 0 || memo.kn < m {
+            let d = seg_gord_dirent_impl(seg, g, col, c)?;
+            let klen8 = align8(d.klen as usize);
+            let mut raw = vec![0u8; klen8 + SIFT_COL_PAD];
+            seg_read_impl(seg, gr.at + u64::from(d.off), klen8, raw.as_mut_ptr())?;
+
             sift_cgord_decode_keys(
                 (*seg).mcxt,
                 raw.as_ptr(),
@@ -86,18 +84,19 @@ unsafe fn gord_keys(
                 m,
                 memo.key.as_mut_ptr(),
             );
+
+            gord_decoded(m);
+            memo.at = at;
+            memo.rows = m;
+            memo.cm = m;
+            memo.afrom = 0;
+            memo.an = 0;
+            memo.compact = false;
+            memo.kfrom = 0;
+            memo.kn = m;
         }
-        gord_decoded(m);
-        memo.at = at;
-        memo.rows = m;
-        memo.cm = m;
-        memo.afrom = 0;
-        memo.an = 0;
-        memo.compact = false;
-        memo.kfrom = 0;
-        memo.kn = m;
+        Ok(memo.cm)
     }
-    Ok(memo.cm)
 }
 
 fn compact_bounds(buf: &SiftCGOrdBufC, from: u32, to: u32, key: i64, after: bool) -> (u32, u32) {
@@ -142,35 +141,32 @@ unsafe fn compact_seek(
     after: bool,
     memo: &mut SiftCGOrdBufC,
 ) -> Result<u32, SiftError> {
-    // SAFETY: `g` is valid and properly aligned per caller contract.
-    let gr = unsafe { &*g };
-    let at = c * gr.hdr.crows;
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_dirent_impl`.
-    let d = unsafe { seg_gord_dirent_impl(seg, g, col, c)? };
-    if memo.at != at || !memo.compact || !memo.kmin_ok {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `compact_load`.
-        unsafe { compact_load(seg, gr, col, c, &d, true, memo)? };
-    }
-    let (mut lo, mut hi) = compact_bounds(memo, from - at, to - at, key, after);
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `open`.
-    let pr = unsafe { GOrdProbeGuard::open(seg, g, col)? };
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let mut j = mid;
-        let mut k = 0i64;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `compact_probe`.
-        while j < hi && !unsafe { compact_probe(&pr, memo, j, &mut k)? } {
-            j += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let gr = &*g;
+        let at = c * gr.hdr.crows;
+        let d = seg_gord_dirent_impl(seg, g, col, c)?;
+        if memo.at != at || !memo.compact || !memo.kmin_ok {
+            compact_load(seg, gr, col, c, &d, true, memo)?;
         }
-        if j < hi && if after { k <= key } else { k < key } {
-            lo = j + 1;
-        } else {
-            hi = mid;
+        let (mut lo, mut hi) = compact_bounds(memo, from - at, to - at, key, after);
+        let pr = GOrdProbeGuard::open(seg, g, col)?;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let mut j = mid;
+            let mut k = 0i64;
+            while j < hi && !compact_probe(&pr, memo, j, &mut k)? {
+                j += 1;
+            }
+            if j < hi && if after { k <= key } else { k < key } {
+                lo = j + 1;
+            } else {
+                hi = mid;
+            }
         }
+        pr.close()?;
+        Ok((at + lo).max(from).min(to))
     }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `close`.
-    unsafe { pr.close()? };
-    Ok((at + lo).max(from).min(to))
 }
 
 pub(crate) unsafe fn seg_gord_seek_impl(
@@ -182,48 +178,42 @@ pub(crate) unsafe fn seg_gord_seek_impl(
     after: bool,
     memo: &mut SiftCGOrdBufC,
 ) -> Result<u32, SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
-    let g = unsafe { gord_leaf(seg, col)? };
-    if g.is_null() {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {col} is not there."
-        )));
-    }
-    if vs >= ve {
-        return Ok(ve);
-    }
-    // SAFETY: `g` is valid and non-null per caller contract.
-    let crows = unsafe { (*g).hdr.crows };
-    let c0 = vs / crows;
-    let mut lo = c0 + 1;
-    let mut hi = (ve - 1) / crows + 1;
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_dir_read_impl`.
-    unsafe { seg_gord_dir_read_impl(seg, g, col)? };
-    // SAFETY: `g` is valid and properly aligned per caller contract.
-    let gr = unsafe { &*g };
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_dir_first`.
-        let f = unsafe { seg_gord_dir_first(gr, mid) };
-        if if after { f <= key } else { f < key } {
-            lo = mid + 1;
-        } else {
-            hi = mid;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let g = gord_leaf(seg, col)?;
+        if g.is_null() {
+            return Err(seg_corrupt(format!(
+                "The global order of leaf {col} is not there."
+            )));
         }
-    }
-    lo -= 1;
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_dirent_impl`.
-    let d = unsafe { seg_gord_dirent_impl(seg, g, col, lo)? };
-    let from = vs.max(lo * crows);
-    let to_lim = ve.min((lo + 1) * crows);
-    if (d.pad & SIFT_CGORD_COMPACT) != 0 {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `compact_seek`.
-        return unsafe { compact_seek(seg, g, col, lo, from, to_lim, key, after, memo) };
-    }
-    if (d.pad & (SIFT_CGORD_SEEK | SIFT_CGORD_POS)) != 0 {
-        let mut out_pos = 0u32;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_seg_gord_seek_seek`.
-        unsafe {
+        if vs >= ve {
+            return Ok(ve);
+        }
+        let crows = (*g).hdr.crows;
+        let c0 = vs / crows;
+        let mut lo = c0 + 1;
+        let mut hi = (ve - 1) / crows + 1;
+        seg_gord_dir_read_impl(seg, g, col)?;
+        let gr = &*g;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let f = seg_gord_dir_first(gr, mid);
+            if if after { f <= key } else { f < key } {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        lo -= 1;
+        let d = seg_gord_dirent_impl(seg, g, col, lo)?;
+        let from = vs.max(lo * crows);
+        let to_lim = ve.min((lo + 1) * crows);
+        if (d.pad & SIFT_CGORD_COMPACT) != 0 {
+            return compact_seek(seg, g, col, lo, from, to_lim, key, after, memo);
+        }
+        if (d.pad & (SIFT_CGORD_SEEK | SIFT_CGORD_POS)) != 0 {
+            let mut out_pos = 0u32;
+
             sift_rs_seg_gord_seek_seek(
                 seg,
                 g,
@@ -236,20 +226,19 @@ pub(crate) unsafe fn seg_gord_seek_impl(
                 after,
                 memo,
                 &mut out_pos,
-            )
-        }?;
-        return Ok(out_pos);
-    }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_keys`.
-    let m = unsafe { gord_keys(seg, g, col, lo, memo)? };
-    let to = ve.min(lo * crows + m);
-    for i in from..to {
-        let k = memo.key[(i - lo * crows) as usize];
-        if if after { k > key } else { k >= key } {
-            return Ok(i);
+            )?;
+            return Ok(out_pos);
         }
+        let m = gord_keys(seg, g, col, lo, memo)?;
+        let to = ve.min(lo * crows + m);
+        for i in from..to {
+            let k = memo.key[(i - lo * crows) as usize];
+            if if after { k > key } else { k >= key } {
+                return Ok(i);
+            }
+        }
+        Ok(to)
     }
-    Ok(to)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -264,41 +253,36 @@ unsafe fn gorder_span(
     b: &mut u32,
     memo: &mut SiftCGOrdBufC,
 ) -> Result<bool, SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
-    let g = unsafe { gord_leaf(seg, col)? };
-    if group {
-        // SAFETY: `g` is valid and non-null per caller contract.
-        if g.is_null() || unsafe { (*g).hdr.gcol < 0 || is_str || (*g).hdr.vtotal != 0 } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let g = gord_leaf(seg, col)?;
+        if group {
+            if g.is_null() || (*g).hdr.gcol < 0 || is_str || (*g).hdr.vtotal != 0 {
+                return Ok(false);
+            }
+            let mut ns = 0u32;
+            let mut ne = 0u32;
+            cseg_gorder_range_impl(seg, col, lo, a, b, &mut ns, &mut ne)?;
+            return Ok(ns == ne);
+        }
+        if g.is_null()
+            || (*g).hdr.gcol >= 0
+            || ((*g).hdr.strbytes != 0) != is_str
+            || (*g).hdr.vtotal != 0
+            || !seg_gord_probe_ok_impl(seg, g, col)?
+        {
             return Ok(false);
         }
-        let mut ns = 0u32;
-        let mut ne = 0u32;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_gorder_range_impl`.
-        unsafe { cseg_gorder_range_impl(seg, col, lo, a, b, &mut ns, &mut ne)? };
-        return Ok(ns == ne);
-    }
-    if g.is_null()
-        // SAFETY: `g` is valid and non-null per caller contract.
-        || unsafe {
-            (*g).hdr.gcol >= 0 || ((*g).hdr.strbytes != 0) != is_str || (*g).hdr.vtotal != 0
+        if lo > hi {
+            *a = 0;
+            *b = 0;
+        } else {
+            let vals = (*g).hdr.values;
+            *a = seg_gord_seek_impl(seg, col, 0, vals, lo, false, memo)?;
+            *b = seg_gord_seek_impl(seg, col, *a, vals, hi, true, memo)?;
         }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_probe_ok_impl`.
-        || !unsafe { seg_gord_probe_ok_impl(seg, g, col)? }
-    {
-        return Ok(false);
+        Ok(true)
     }
-    if lo > hi {
-        *a = 0;
-        *b = 0;
-    } else {
-        // SAFETY: `g` is valid and non-null per caller contract.
-        let vals = unsafe { (*g).hdr.values };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_seek_impl`.
-        *a = unsafe { seg_gord_seek_impl(seg, col, 0, vals, lo, false, memo)? };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_seek_impl`.
-        *b = unsafe { seg_gord_seek_impl(seg, col, *a, vals, hi, true, memo)? };
-    }
-    Ok(true)
 }
 
 pub(crate) unsafe fn seg_gord_addrs_impl(
@@ -310,21 +294,19 @@ pub(crate) unsafe fn seg_gord_addrs_impl(
     t: *mut u64,
     n: *mut u32,
 ) -> Result<(), SiftError> {
-    if a >= b {
-        return Ok(());
-    }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
-    let g = unsafe { gord_leaf(seg, col)? };
-    // SAFETY: `g` is valid and non-null per caller contract.
-    let crows = unsafe { (*g).hdr.crows };
-    for c in (a / crows)..=((b - 1) / crows) {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_dirent_impl`.
-        let d = unsafe { seg_gord_dirent_impl(seg, g, col, c)? };
-        let from = a.max(c * crows);
-        let to = b.min((c + 1) * crows);
-        let mut plain_ok = false;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_seg_gord_plain_addrs`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if a >= b {
+            return Ok(());
+        }
+        let g = gord_leaf(seg, col)?;
+        let crows = (*g).hdr.crows;
+        for c in (a / crows)..=((b - 1) / crows) {
+            let d = seg_gord_dirent_impl(seg, g, col, c)?;
+            let from = a.max(c * crows);
+            let to = b.min((c + 1) * crows);
+            let mut plain_ok = false;
+
             sift_rs_seg_gord_plain_addrs(
                 seg,
                 g,
@@ -335,22 +317,18 @@ pub(crate) unsafe fn seg_gord_addrs_impl(
                 from - c * crows,
                 to - c * crows,
                 &mut plain_ok,
-            )
-        }?;
-        if !plain_ok {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_chunk_memo`.
-            let _ = unsafe { gord_chunk_memo(seg, col, c, memo)? };
-        }
-        for i in from..to {
-            // SAFETY: `n` is valid and within bounds per caller contract.
-            unsafe {
+            )?;
+            if !plain_ok {
+                let _ = gord_chunk_memo(seg, col, c, memo)?;
+            }
+            for i in from..to {
                 let idx = *n as usize;
                 *t.add(idx) = memo.addr[(i - c * crows) as usize];
                 *n += 1;
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 unsafe fn gord_chunk_keys(
@@ -360,20 +338,19 @@ unsafe fn gord_chunk_keys(
     c: u32,
     memo: &mut SiftCGOrdBufC,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_dirent_impl`.
-    let d = unsafe { seg_gord_dirent_impl(seg, g, col, c)? };
-    // SAFETY: `g` is valid and non-null per caller contract.
-    let at = c * unsafe { (*g).hdr.crows };
-    if (d.pad & SIFT_CGORD_COMPACT) != 0 {
-        if memo.at != at || !memo.compact || !memo.kmin_ok {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `compact_load`.
-            unsafe { compact_load(seg, &*g, col, c, &d, true, memo)? };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let d = seg_gord_dirent_impl(seg, g, col, c)?;
+        let at = c * (*g).hdr.crows;
+        if (d.pad & SIFT_CGORD_COMPACT) != 0 {
+            if memo.at != at || !memo.compact || !memo.kmin_ok {
+                compact_load(seg, &*g, col, c, &d, true, memo)?;
+            }
+        } else {
+            let _ = gord_keys(seg, g, col, c, memo)?;
         }
-    } else {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_keys`.
-        let _ = unsafe { gord_keys(seg, g, col, c, memo)? };
+        Ok(())
     }
-    Ok(())
 }
 
 /* ---------- FFI entrypoints ---------- */
@@ -411,19 +388,18 @@ pub unsafe fn sift_rs_cseg_gorder_seek(
     keep: *mut SiftCGOrdBufC,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let p = if !keep.is_null() {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_seek_impl`.
-        unsafe { seg_gord_seek_impl(seg, col, vs, ve, key, after, &mut *keep)? }
-    } else {
-        // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-        let mut memo: Box<SiftCGOrdBufC> = Box::new(unsafe { core::mem::zeroed() });
-        memo.at = u32::MAX;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_seek_impl`.
-        unsafe { seg_gord_seek_impl(seg, col, vs, ve, key, after, &mut memo)? }
-    };
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = p };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = if !keep.is_null() {
+            seg_gord_seek_impl(seg, col, vs, ve, key, after, &mut *keep)?
+        } else {
+            let mut memo: Box<SiftCGOrdBufC> = Box::new(core::mem::zeroed());
+            memo.at = u32::MAX;
+            seg_gord_seek_impl(seg, col, vs, ve, key, after, &mut memo)?
+        };
+        *out = p;
+        Ok(())
+    }
 }
 
 /// FFI entrypoint for `sift_cseg_gorder_strkeys`.
@@ -444,39 +420,36 @@ pub unsafe fn sift_rs_cseg_gorder_strkeys(
     khi: *mut i64,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
-    let g = unsafe { gord_leaf(seg, col)? };
-    // SAFETY: `g` is valid and non-null per caller contract.
-    if g.is_null() || unsafe { (*g).hdr.strbytes == 0 || (*g).hdr.collid != collid } {
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    let rlo = if lo.is_null() {
-        0i64
-    } else {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_gorder_strrank`.
-        let r = sift_pg_base::guard::result_out(0u32, |output| unsafe {
-            sift_rs_cseg_gorder_strrank(seg, col, lo, lolen, lo_excl, output)
-        })?;
-        i64::from(r)
-    };
-    let rhi = if hi.is_null() {
-        i64::MAX
-    } else {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_gorder_strrank`.
-        let r = sift_pg_base::guard::result_out(0u32, |output| unsafe {
-            sift_rs_cseg_gorder_strrank(seg, col, hi, hilen, !hi_excl, output)
-        })?;
-        i64::from(r) - 1
-    };
-    // SAFETY: `klo` is valid and within bounds per caller contract.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let g = gord_leaf(seg, col)?;
+        if g.is_null() || (*g).hdr.strbytes == 0 || (*g).hdr.collid != collid {
+            *out = false;
+            return Ok(());
+        }
+        let rlo = if lo.is_null() {
+            0i64
+        } else {
+            let r = sift_pg_base::guard::result_out(0u32, |output| {
+                sift_rs_cseg_gorder_strrank(seg, col, lo, lolen, lo_excl, output)
+            })?;
+            i64::from(r)
+        };
+        let rhi = if hi.is_null() {
+            i64::MAX
+        } else {
+            let r = sift_pg_base::guard::result_out(0u32, |output| {
+                sift_rs_cseg_gorder_strrank(seg, col, hi, hilen, !hi_excl, output)
+            })?;
+            i64::from(r) - 1
+        };
+
         *klo = rlo;
         *khi = rhi;
         *out = true;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_gorder_count`.
@@ -492,17 +465,16 @@ pub unsafe fn sift_rs_cseg_gorder_count(
     hi: i64,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-    let mut memo: Box<SiftCGOrdBufC> = Box::new(unsafe { core::mem::zeroed() });
-    memo.at = u32::MAX;
-    let mut a = 0u32;
-    let mut b = 0u32;
-    let ok =
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gorder_span`.
-            unsafe { gorder_span(seg, col, is_str, group, lo, hi, &mut a, &mut b, &mut memo)? };
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = if ok { b - a } else { u32::MAX } };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut memo: Box<SiftCGOrdBufC> = Box::new(core::mem::zeroed());
+        memo.at = u32::MAX;
+        let mut a = 0u32;
+        let mut b = 0u32;
+        let ok = gorder_span(seg, col, is_str, group, lo, hi, &mut a, &mut b, &mut memo)?;
+        *out = if ok { b - a } else { u32::MAX };
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -535,39 +507,33 @@ pub unsafe fn sift_rs_cseg_gorder_tids(
     ntids: *mut u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-    let mut memo: Box<SiftCGOrdBufC> = Box::new(unsafe { core::mem::zeroed() });
-    memo.at = u32::MAX;
-    let mut a = 0u32;
-    let mut b = 0u32;
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gorder_span`.
-    if !unsafe { gorder_span(seg, col, is_str, false, lo, hi, &mut a, &mut b, &mut memo)? }
-        || b - a > limit
-    {
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.
-    let cx = unsafe { sift_r3_mcxt_current() };
-    let t: *mut u64 =
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_alloc`.
-            unsafe { host_alloc(cx, ((b - a) as usize).max(1) * size_of::<u64>(), 8, false) }
-                .cast();
-    let mut n = 0u32;
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_addrs_impl`.
-    unsafe { seg_gord_addrs_impl(seg, col, a, b, &mut memo, t, &mut n)? };
-    if n > 1 {
-        // SAFETY: `t` is valid and writable for the slice length.
-        unsafe { core::slice::from_raw_parts_mut(t, n as usize) }.sort_unstable();
-    }
-    // SAFETY: `tids` is valid and within bounds per caller contract.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut memo: Box<SiftCGOrdBufC> = Box::new(core::mem::zeroed());
+        memo.at = u32::MAX;
+        let mut a = 0u32;
+        let mut b = 0u32;
+        if !gorder_span(seg, col, is_str, false, lo, hi, &mut a, &mut b, &mut memo)?
+            || b - a > limit
+        {
+            *out = false;
+            return Ok(());
+        }
+        let cx = sift_r3_mcxt_current();
+        let t: *mut u64 =
+            host_alloc(cx, ((b - a) as usize).max(1) * size_of::<u64>(), 8, false).cast();
+        let mut n = 0u32;
+        seg_gord_addrs_impl(seg, col, a, b, &mut memo, t, &mut n)?;
+        if n > 1 {
+            core::slice::from_raw_parts_mut(t, n as usize).sort_unstable();
+        }
+
         *tids = t;
         *ntids = n;
         *out = true;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_gorder_tids_keys`.
@@ -584,36 +550,33 @@ pub unsafe fn sift_rs_cseg_gorder_tids_keys(
     ntids: *mut u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-    let mut memo: Box<SiftCGOrdBufC> = Box::new(unsafe { core::mem::zeroed() });
-    memo.at = u32::MAX;
-    let mut acc: Vec<u64> = Vec::with_capacity(limit.min(nkeys.max(16)) as usize);
-    for &key in unsafe { sift_pg_base::guard::opt_slice(keys, nkeys as usize) } {
-        let mut a = 0u32;
-        let mut b = 0u32;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gorder_span`.
-        if !unsafe { gorder_span(seg, col, false, false, key, key, &mut a, &mut b, &mut memo)? }
-            || b - a > limit - (acc.len() as u32)
-        {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = false };
-            return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut memo: Box<SiftCGOrdBufC> = Box::new(core::mem::zeroed());
+        memo.at = u32::MAX;
+        let mut acc: Vec<u64> = Vec::with_capacity(limit.min(nkeys.max(16)) as usize);
+        for &key in sift_pg_base::guard::opt_slice(keys, nkeys as usize) {
+            let mut a = 0u32;
+            let mut b = 0u32;
+            if !gorder_span(seg, col, false, false, key, key, &mut a, &mut b, &mut memo)?
+                || b - a > limit - (acc.len() as u32)
+            {
+                *out = false;
+                return Ok(());
+            }
+            let start = acc.len();
+            acc.resize(start + ((b - a) as usize), 0);
+            let mut n = 0u32;
+
+            seg_gord_addrs_impl(seg, col, a, b, &mut memo, acc[start..].as_mut_ptr(), &mut n)?;
+            acc.truncate(start + (n as usize));
         }
-        let start = acc.len();
-        acc.resize(start + ((b - a) as usize), 0);
-        let mut n = 0u32;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_addrs_impl`.
-        unsafe {
-            seg_gord_addrs_impl(seg, col, a, b, &mut memo, acc[start..].as_mut_ptr(), &mut n)?
-        };
-        acc.truncate(start + (n as usize));
+        if acc.len() > 1 {
+            acc.sort_unstable();
+        }
+        super::points::copy_slice_to_host_out(&acc, 8, tids, ntids, out);
+        Ok(())
     }
-    if acc.len() > 1 {
-        acc.sort_unstable();
-    }
-    // SAFETY: copies sorted TIDs into host allocation and writes output pointers.
-    unsafe { super::points::copy_slice_to_host_out(&acc, 8, tids, ntids, out) };
-    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_gorder_each`.
@@ -632,37 +595,33 @@ pub unsafe fn sift_rs_cseg_gorder_each(
     arg: *mut c_void,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-    let mut memo: Box<SiftCGOrdBufC> = Box::new(unsafe { core::mem::zeroed() });
-    memo.at = u32::MAX;
-    let mut a = 0u32;
-    let mut b = 0u32;
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gorder_span`.
-    if !unsafe { gorder_span(seg, col, is_str, group, lo, hi, &mut a, &mut b, &mut memo)? }
-        || b - a > limit
-    {
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    if a < b {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
-        let crows = unsafe { (*gord_leaf(seg, col)?).hdr.crows };
-        for c in (a / crows)..=((b - 1) / crows) {
-            let from = a.max(c * crows);
-            let to = b.min((c + 1) * crows);
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_chunk_memo`.
-            let _ = unsafe { gord_chunk_memo(seg, col, c, &mut memo)? };
-            for i in from..to {
-                let tid = memo.addr[(i - c * crows) as usize];
-                // SAFETY: calls PG callback under `SIFT_HOST_TRY`.
-                unsafe { sift_r3_call_tid_cb(fn_ptr, arg, tid) }?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut memo: Box<SiftCGOrdBufC> = Box::new(core::mem::zeroed());
+        memo.at = u32::MAX;
+        let mut a = 0u32;
+        let mut b = 0u32;
+        if !gorder_span(seg, col, is_str, group, lo, hi, &mut a, &mut b, &mut memo)?
+            || b - a > limit
+        {
+            *out = false;
+            return Ok(());
+        }
+        if a < b {
+            let crows = (*gord_leaf(seg, col)?).hdr.crows;
+            for c in (a / crows)..=((b - 1) / crows) {
+                let from = a.max(c * crows);
+                let to = b.min((c + 1) * crows);
+                let _ = gord_chunk_memo(seg, col, c, &mut memo)?;
+                for i in from..to {
+                    let tid = memo.addr[(i - c * crows) as usize];
+                    sift_r3_call_tid_cb(fn_ptr, arg, tid)?;
+                }
             }
         }
+        *out = true;
+        Ok(())
     }
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = true };
-    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_gorder_before`.
@@ -681,120 +640,100 @@ pub unsafe fn sift_rs_cseg_gorder_before(
     memo: *mut SiftCGOrdBufC,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
-    let g = unsafe { gord_leaf(seg, col)? };
-    if g.is_null()
-            // SAFETY: `g` is valid and non-null per caller contract.
-            || unsafe {
-                (*g).hdr.gcol >= 0
-                    || (*g).hdr.strbytes != 0
-                    || (*g).hdr.vtotal != 0
-                    || ve > (*g).hdr.values
-            }
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_probe_ok_impl`.
-            || !unsafe { seg_gord_probe_ok_impl(seg, g, col)? }
-    {
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    // SAFETY: `clo` is valid and within bounds per caller contract.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        *clo = 0;
-        *chi = 0;
-    }
-    if vs >= ve {
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = true };
-        return Ok(());
-    }
-    // SAFETY: `g` is valid and properly aligned per caller contract.
-    let gr = unsafe { &*g };
-    let crows = gr.hdr.crows;
-    let mut lo = vs / crows + 1;
-    let mut hi = (ve - 1) / crows + 1;
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_dir_read_impl`.
-    unsafe { seg_gord_dir_read_impl(seg, g, col)? };
-    let cs = if !desc {
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_dir_first`.
-            if unsafe { seg_gord_dir_first(gr, mid) } < v {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        let cs = lo - 1;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_dirent_impl`.
-        if unsafe { seg_gord_dirent_impl(seg, g, col, cs)? }.first >= v {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = true };
+        let g = gord_leaf(seg, col)?;
+        if g.is_null()
+            || (*g).hdr.gcol >= 0
+            || (*g).hdr.strbytes != 0
+            || (*g).hdr.vtotal != 0
+            || ve > (*g).hdr.values
+            || !seg_gord_probe_ok_impl(seg, g, col)?
+        {
+            *out = false;
             return Ok(());
         }
-        cs
-    } else {
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_dir_first`.
-            if unsafe { seg_gord_dir_first(gr, mid) } <= v {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
+
+        *clo = 0;
+        *chi = 0;
+
+        if vs >= ve {
+            *out = true;
+            return Ok(());
         }
-        let cs = lo - 1;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_dirent_impl`.
-        if unsafe { seg_gord_dirent_impl(seg, g, col, cs)? }.first > v {
-            // SAFETY: `clo` is valid and within bounds per caller contract.
-            unsafe {
+        let gr = &*g;
+        let crows = gr.hdr.crows;
+        let mut lo = vs / crows + 1;
+        let mut hi = (ve - 1) / crows + 1;
+        seg_gord_dir_read_impl(seg, g, col)?;
+        let cs = if !desc {
+            while lo < hi {
+                let mid = lo + (hi - lo) / 2;
+                if seg_gord_dir_first(gr, mid) < v {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            let cs = lo - 1;
+            if seg_gord_dirent_impl(seg, g, col, cs)?.first >= v {
+                *out = true;
+                return Ok(());
+            }
+            cs
+        } else {
+            while lo < hi {
+                let mid = lo + (hi - lo) / 2;
+                if seg_gord_dir_first(gr, mid) <= v {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            let cs = lo - 1;
+            if seg_gord_dirent_impl(seg, g, col, cs)?.first > v {
                 *clo = ve - vs;
                 *chi = ve - vs;
                 *out = true;
+
+                return Ok(());
             }
-            return Ok(());
-        }
-        cs
-    };
-    let base = cs * crows;
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_dirent_impl`.
-    let d = unsafe { seg_gord_dirent_impl(seg, g, col, cs)? };
-    // SAFETY: `memo` is valid and properly aligned per caller contract.
-    let mr = unsafe { &mut *memo };
-    let (pc, pp) = if (d.pad & SIFT_CGORD_SEEK) != 0 {
-        let mv = cgord_chunk_rows(&gr.hdr, cs).min(gr.hdr.values - base);
-        let mut sp = 0u32;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_seg_gord_seek_before`.
-        unsafe { sift_rs_seg_gord_seek_before(seg, g, col, cs, mv, v, desc, mr, &mut sp) }?;
-        let p = base + sp;
-        (p, p)
-    } else {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_chunk_keys`.
-        unsafe { gord_chunk_keys(seg, g, col, cs, mr)? };
-        let m = mr.rows.min(gr.hdr.values - base);
-        if !mr.compact {
-            let mut l = 0u32;
-            let mut h = m;
-            while l < h {
-                let mid = l + (h - l) / 2;
-                let km = mr.key[mid as usize];
-                if if desc { km <= v } else { km < v } {
-                    l = mid + 1;
-                } else {
-                    h = mid;
-                }
-            }
-            (base + l, base + l)
-        } else if !desc {
-            let (i0, i1) = compact_bounds(mr, 0, m, v, false);
-            (base + i0, base + i1)
+            cs
+        };
+        let base = cs * crows;
+        let d = seg_gord_dirent_impl(seg, g, col, cs)?;
+        let mr = &mut *memo;
+        let (pc, pp) = if (d.pad & SIFT_CGORD_SEEK) != 0 {
+            let mv = cgord_chunk_rows(&gr.hdr, cs).min(gr.hdr.values - base);
+            let mut sp = 0u32;
+            sift_rs_seg_gord_seek_before(seg, g, col, cs, mv, v, desc, mr, &mut sp)?;
+            let p = base + sp;
+            (p, p)
         } else {
-            let (i0, i1) = compact_bounds(mr, 0, m, v, true);
-            (base + i1, base + i0)
-        }
-    };
-    // SAFETY: `clo` is valid and within bounds per caller contract.
-    unsafe {
+            gord_chunk_keys(seg, g, col, cs, mr)?;
+            let m = mr.rows.min(gr.hdr.values - base);
+            if !mr.compact {
+                let mut l = 0u32;
+                let mut h = m;
+                while l < h {
+                    let mid = l + (h - l) / 2;
+                    let km = mr.key[mid as usize];
+                    if if desc { km <= v } else { km < v } {
+                        l = mid + 1;
+                    } else {
+                        h = mid;
+                    }
+                }
+                (base + l, base + l)
+            } else if !desc {
+                let (i0, i1) = compact_bounds(mr, 0, m, v, false);
+                (base + i0, base + i1)
+            } else {
+                let (i0, i1) = compact_bounds(mr, 0, m, v, true);
+                (base + i1, base + i0)
+            }
+        };
+
         if !desc {
             *clo = pc.max(vs).min(ve) - vs;
             *chi = pp.max(vs).min(ve) - vs;
@@ -803,6 +742,7 @@ pub unsafe fn sift_rs_cseg_gorder_before(
             *chi = ve - pp.max(vs).min(ve);
         }
         *out = true;
+
+        Ok(())
     }
-    Ok(())
 }

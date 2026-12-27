@@ -20,52 +20,49 @@ unsafe fn inspect_row(
     section_sizes: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut m = MaybeUninit::<SiftScopeMetaC>::zeroed();
-    let mut a = SiftF2aPgArgs::new(
-        &[3],
-        &[
-            rel.cast(),
-            core::ptr::from_ref(sref).cast_mut().cast(),
-            m.as_mut_ptr().cast(),
-        ],
-    );
-    // SAFETY: opens scope part via `SIFT_HOST_TRY` op 17/3.
-    crate::try_status!(unsafe { f2a_op(17, &mut a, err) });
-    let bytes = a.u[0];
-    let mm_blob_len = a.u[1];
-    let em_len = a.u[2];
-    let mm_null = a.b[0];
-    let mut topk_keys = 0i32;
-    if !section_sizes {
-        // SAFETY: counts topk roots directly in Rust.
-        let st_k = unsafe {
-            super::delta::patch::sift_rs_f2a_inspect_roots_with_ring(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut m = MaybeUninit::<SiftScopeMetaC>::zeroed();
+        let mut a = SiftF2aPgArgs::new(
+            &[3],
+            &[
+                rel.cast(),
+                core::ptr::from_ref(sref).cast_mut().cast(),
+                m.as_mut_ptr().cast(),
+            ],
+        );
+        crate::try_status!(f2a_op(17, &mut a, err));
+        let bytes = a.u[0];
+        let mm_blob_len = a.u[1];
+        let em_len = a.u[2];
+        let mm_null = a.b[0];
+        let mut topk_keys = 0i32;
+        if !section_sizes {
+            let st_k = super::delta::patch::sift_rs_f2a_inspect_roots_with_ring(
                 m.as_ptr(),
                 &mut topk_keys,
                 err,
-            )
-        };
-        if st_k != SiftStatus::Ok {
-            // SAFETY: closes scope meta on error.
-            unsafe { super::route_api::object::sift_scope_meta_close(m.as_mut_ptr()) };
-            return st_k;
+            );
+            if st_k != SiftStatus::Ok {
+                super::route_api::object::sift_scope_meta_close(m.as_mut_ptr());
+                return st_k;
+            }
         }
+        let mut ea = SiftF2aPgArgs::new(
+            &[4],
+            &[
+                rsi,
+                rel.cast(),
+                base,
+                core::ptr::from_ref(sref).cast_mut().cast(),
+                m.as_mut_ptr().cast(),
+            ],
+        )
+        .unsigned(&[bytes, mm_blob_len, em_len])
+        .signed(&[i64::from(topk_keys)])
+        .flags(&[section_sizes, mm_null]);
+        f2a_op(17, &mut ea, err)
     }
-    let mut ea = SiftF2aPgArgs::new(
-        &[4],
-        &[
-            rsi,
-            rel.cast(),
-            base,
-            core::ptr::from_ref(sref).cast_mut().cast(),
-            m.as_mut_ptr().cast(),
-        ],
-    )
-    .unsigned(&[bytes, mm_blob_len, em_len])
-    .signed(&[i64::from(topk_keys)])
-    .flags(&[section_sizes, mm_null]);
-    // SAFETY: emits row and closes `SiftScopeMeta` via `SIFT_HOST_TRY` op 17/4.
-    unsafe { f2a_op(17, &mut ea, err) }
 }
 
 /// Rust entrypoint for `sift_scope_stats` and `sift_scope_section_sizes`.
@@ -156,23 +153,22 @@ pub unsafe extern "C" fn sift_rs_f2a_remap_gidx(
     gidx: u32,
     out_ok: *mut bool,
 ) -> u32 {
-    let lo = crate::f2::cube::abi::pg_leaf::f2a_lower_bound(nruns, gidx, |m| {
-        // SAFETY: `m < nruns`.
-        let r = unsafe { *runs.add(m as usize) };
-        r.new_base + r.ngranules
-    });
-    if lo < nruns {
-        // SAFETY: `lo < nruns`.
-        let r = unsafe { *runs.add(lo as usize) };
-        if gidx >= r.new_base && gidx < r.new_base + r.ngranules {
-            // SAFETY: writes validity output.
-            unsafe { *out_ok = true };
-            return r.old_base + (gidx - r.new_base);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let lo = crate::f2::cube::abi::pg_leaf::f2a_lower_bound(nruns, gidx, |m| {
+            let r = *runs.add(m as usize);
+            r.new_base + r.ngranules
+        });
+        if lo < nruns {
+            let r = *runs.add(lo as usize);
+            if gidx >= r.new_base && gidx < r.new_base + r.ngranules {
+                *out_ok = true;
+                return r.old_base + (gidx - r.new_base);
+            }
         }
+        *out_ok = false;
+        0
     }
-    // SAFETY: writes validity output.
-    unsafe { *out_ok = false };
-    0
 }
 
 /// Computes the next contiguous remapped chunk for `member_mask`.
@@ -184,17 +180,17 @@ pub unsafe extern "C" fn sift_rs_f2a_remap_mmask_step(
     rem: u32,
     old_first_out: *mut u32,
 ) -> u32 {
-    let lo = crate::f2::cube::abi::pg_leaf::f2a_lower_bound(nruns, abs_pos, |m| {
-        // SAFETY: `m < nruns`.
-        let r = unsafe { *runs.add(m as usize) };
-        r.new_base + r.ngranules
-    });
-    if lo >= nruns {
-        return 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let lo = crate::f2::cube::abi::pg_leaf::f2a_lower_bound(nruns, abs_pos, |m| {
+            let r = *runs.add(m as usize);
+            r.new_base + r.ngranules
+        });
+        if lo >= nruns {
+            return 0;
+        }
+        let r = *runs.add(lo as usize);
+        *old_first_out = r.old_base + (abs_pos - r.new_base);
+        rem.min(r.new_base + r.ngranules - abs_pos)
     }
-    // SAFETY: `lo < nruns`.
-    let r = unsafe { *runs.add(lo as usize) };
-    // SAFETY: writes remapped start granule.
-    unsafe { *old_first_out = r.old_base + (abs_pos - r.new_base) };
-    rem.min(r.new_base + r.ngranules - abs_pos)
 }

@@ -29,27 +29,26 @@ pub(super) unsafe fn for_each_handoff_batch<T: Copy + Default>(
     err: *mut SiftErrBuf,
     mut on_batch: impl FnMut(u32, &mut [T]) -> SiftStatus,
 ) -> SiftStatus {
-    let esz = size_of::<T>() as u64;
-    let max_b = buf.len() as u32;
-    let mut done = 0u32;
-    while done < total {
-        let take = (total - done).min(max_b);
-        // SAFETY: checks interrupts.
-        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-        // SAFETY: reads batch of `take` elements from handoff reader.
-        crate::try_status!(unsafe {
-            sift_f2a_handoff_read(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let esz = size_of::<T>() as u64;
+        let max_b = buf.len() as u32;
+        let mut done = 0u32;
+        while done < total {
+            let take = (total - done).min(max_b);
+            crate::try_status!(sift_host_check_interrupts(err));
+            crate::try_status!(sift_f2a_handoff_read(
                 hr,
                 base_off + u64::from(done) * esz,
                 u64::from(take) * esz,
                 buf.as_mut_ptr().cast::<c_void>(),
                 err,
-            )
-        });
-        crate::try_status!(on_batch(done, &mut buf[..take as usize]));
-        done += take;
+            ));
+            crate::try_status!(on_batch(done, &mut buf[..take as usize]));
+            done += take;
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(super) unsafe fn stitch_l1_nodes(
@@ -62,23 +61,21 @@ pub(super) unsafe fn stitch_l1_nodes(
     io_buf: &mut [u8],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if ft.nnodes == 0 {
-        return SiftStatus::Ok;
-    }
-    let shard_off64 = (ft.flags & SIFT_PAR_SHARD_L1_OFF64) != 0;
-    // SAFETY: pads output and computes L1 byte base.
-    crate::try_status!(unsafe { sift_f2a_scope_write_pad(info.out, err) });
-    // SAFETY: reads `info.out->len`.
-    let l1_byte_base = unsafe { (*info.out).len } - info.l1_start;
-
-    // SAFETY: copies L1 payload bytes.
-    crate::try_status!(unsafe {
-        shard_copy_to_write(hr, ft.l1_off, ft.l1_len, info.out, io_buf, err)
-    });
-    let mut nodes = [SiftScopeL1NodeC::default(); SHARD_DESC_BATCH];
-    let mut his = [0u32; SHARD_DESC_BATCH];
-    // SAFETY: streams and relocates L1 descriptors in batches.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if ft.nnodes == 0 {
+            return SiftStatus::Ok;
+        }
+        let shard_off64 = (ft.flags & SIFT_PAR_SHARD_L1_OFF64) != 0;
+        crate::try_status!(sift_f2a_scope_write_pad(info.out, err));
+        let l1_byte_base = (*info.out).len - info.l1_start;
+
+        crate::try_status!(shard_copy_to_write(
+            hr, ft.l1_off, ft.l1_len, info.out, io_buf, err
+        ));
+        let mut nodes = [SiftScopeL1NodeC::default(); SHARD_DESC_BATCH];
+        let mut his = [0u32; SHARD_DESC_BATCH];
+
         for_each_handoff_batch(
             hr,
             ft.l1_desc_off,
@@ -88,7 +85,6 @@ pub(super) unsafe fn stitch_l1_nodes(
             |done, batch| {
                 let take = batch.len();
                 if shard_off64 {
-                    // SAFETY: reads batch of high 32-bit offsets.
                     crate::try_status!(sift_f2a_handoff_read(
                         hr,
                         ft.l1_hi_off + u64::from(done) * 4,
@@ -106,7 +102,6 @@ pub(super) unsafe fn stitch_l1_nodes(
                     } else {
                         d.ref_off
                     };
-                    // SAFETY: computes L1 block length.
                     let blen = (sift_block_end(&d) - u64::from(old_base)) as u32;
                     let new_at = l1_byte_base + local_at;
                     d.node_id += l1_node_base;
@@ -115,7 +110,6 @@ pub(super) unsafe fn stitch_l1_nodes(
                         crate::f2::cube::emit::sections::relocate_l1_node_wide(
                             &mut d, old_base, new_at, blen,
                         );
-                    // SAFETY: records stitched L1 descriptor.
                     crate::try_status!(sift_rs_f2a_emit_stream_stitch_l1_desc(
                         st, &d, new_hi, need_off64, err
                     ));
@@ -250,46 +244,46 @@ pub(super) unsafe fn stitch_descs<T>(
     byte_base: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let elem = size_of::<T>();
-    let mut buf = vec![0u8; SHARD_DESC_BATCH * elem];
-    let mut done = 0u32;
-    while done < n {
-        let take = (n - done).min(SHARD_DESC_BATCH as u32);
-        // SAFETY: checks interrupts.
-        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-        let bytes = (take as usize) * elem;
-        // SAFETY: reads descriptor batch.
-        crate::try_status!(unsafe {
-            sift_f2a_handoff_read(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let elem = size_of::<T>();
+        let mut buf = vec![0u8; SHARD_DESC_BATCH * elem];
+        let mut done = 0u32;
+        while done < n {
+            let take = (n - done).min(SHARD_DESC_BATCH as u32);
+            crate::try_status!(sift_host_check_interrupts(err));
+            let bytes = (take as usize) * elem;
+            crate::try_status!(sift_f2a_handoff_read(
                 hr,
                 desc_off + u64::from(done) * (elem as u64),
                 bytes as u64,
                 buf.as_mut_ptr().cast::<c_void>(),
                 err,
-            )
-        });
-        for i in 0..(take as usize) {
-            let base = i * elem;
-            let ko = u32::from_ne_bytes(buf[base..base + 4].try_into().unwrap_or([0; 4]))
-                .wrapping_add(key_ord_base);
-            buf[base..base + 4].copy_from_slice(&ko.to_ne_bytes());
-            let bo = u64::from_ne_bytes(
-                buf[base + off_at..base + off_at + 8]
-                    .try_into()
-                    .unwrap_or([0; 8]),
-            )
-            .wrapping_add(byte_base);
-            buf[base + off_at..base + off_at + 8].copy_from_slice(&bo.to_ne_bytes());
+            ));
+            for i in 0..(take as usize) {
+                let base = i * elem;
+                let ko = u32::from_ne_bytes(buf[base..base + 4].try_into().unwrap_or([0; 4]))
+                    .wrapping_add(key_ord_base);
+                buf[base..base + 4].copy_from_slice(&ko.to_ne_bytes());
+                let bo = u64::from_ne_bytes(
+                    buf[base + off_at..base + off_at + 8]
+                        .try_into()
+                        .unwrap_or([0; 8]),
+                )
+                .wrapping_add(byte_base);
+                buf[base + off_at..base + off_at + 8].copy_from_slice(&bo.to_ne_bytes());
+            }
+            crate::try_status!(sift_rs_f2a_scpool_append(
+                dst_pool,
+                buf.as_ptr().cast::<c_void>(),
+                bytes as u64,
+                err
+            ));
+            done += take;
         }
-        // SAFETY: appends patched descriptors to `dst_pool`.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_scpool_append(dst_pool, buf.as_ptr().cast::<c_void>(), bytes as u64, err)
-        });
-        done += take;
+        *dst_count += n;
+        SiftStatus::Ok
     }
-    // SAFETY: `dst_count` is valid.
-    unsafe { *dst_count += n };
-    SiftStatus::Ok
 }
 
 pub(super) unsafe fn stitch_excl(
@@ -300,19 +294,22 @@ pub(super) unsafe fn stitch_excl(
     io_buf: &mut [u8],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads running bases from `info`.
-    let (excl_base, year_base, month_base) =
-        unsafe { ((*info.excl_wr).len, *info.nexcl_years, *info.nexcl_months) };
-    // SAFETY: copies excl payload bytes.
-    crate::try_status!(unsafe {
-        shard_copy_to_write(hr, ft.excl_off, ft.excl_len, info.excl_wr, io_buf, err)
-    });
-    if ft.nexcl_keys > 0 {
-        let ksz = size_of::<SiftScopeExclKeyC>() as u64;
-        let mut keys = [SiftScopeExclKeyC::default(); SHARD_DESC_BATCH];
-        // SAFETY: patches and appends excl keys in batches.
-        let res = unsafe {
-            for_each_handoff_batch(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (excl_base, year_base, month_base) =
+            ((*info.excl_wr).len, *info.nexcl_years, *info.nexcl_months);
+        crate::try_status!(shard_copy_to_write(
+            hr,
+            ft.excl_off,
+            ft.excl_len,
+            info.excl_wr,
+            io_buf,
+            err
+        ));
+        if ft.nexcl_keys > 0 {
+            let ksz = size_of::<SiftScopeExclKeyC>() as u64;
+            let mut keys = [SiftScopeExclKeyC::default(); SHARD_DESC_BATCH];
+            let res = for_each_handoff_batch(
                 hr,
                 ft.excl_key_off,
                 ft.nexcl_keys,
@@ -332,15 +329,11 @@ pub(super) unsafe fn stitch_excl(
                         err,
                     )
                 },
-            )
-        };
-        crate::try_status!(res);
-        // SAFETY: updates excl key count.
-        unsafe { *info.nexcl_keys += ft.nexcl_keys };
-    }
-    // SAFETY: stitches excl years.
-    crate::try_status!(unsafe {
-        stitch_descs::<SiftScopeYearCellC>(
+            );
+            crate::try_status!(res);
+            *info.nexcl_keys += ft.nexcl_keys;
+        }
+        crate::try_status!(stitch_descs::<SiftScopeYearCellC>(
             hr,
             ft.excl_year_off,
             ft.nexcl_years,
@@ -350,45 +343,35 @@ pub(super) unsafe fn stitch_excl(
             key_ord_base,
             excl_base,
             err,
-        )
-    });
-    if ft.nexcl_months > 0 {
-        let msz = size_of::<SiftScopeExclMonthCellC>() as u64;
-        let mut done = 0u32;
-        while done < ft.nexcl_months {
-            let mut cells = [SiftScopeExclMonthCellC::default(); SHARD_DESC_BATCH];
-            let take = (ft.nexcl_months - done).min(SHARD_DESC_BATCH as u32);
-            // SAFETY: checks interrupts.
-            crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-            // SAFETY: reads excl month cells.
-            crate::try_status!(unsafe {
-                sift_f2a_handoff_read(
+        ));
+        if ft.nexcl_months > 0 {
+            let msz = size_of::<SiftScopeExclMonthCellC>() as u64;
+            let mut done = 0u32;
+            while done < ft.nexcl_months {
+                let mut cells = [SiftScopeExclMonthCellC::default(); SHARD_DESC_BATCH];
+                let take = (ft.nexcl_months - done).min(SHARD_DESC_BATCH as u32);
+                crate::try_status!(sift_host_check_interrupts(err));
+                crate::try_status!(sift_f2a_handoff_read(
                     hr,
                     ft.excl_month_off + u64::from(done) * msz,
                     u64::from(take) * msz,
                     cells.as_mut_ptr().cast::<c_void>(),
                     err,
-                )
-            });
-            for c in cells.iter_mut().take(take as usize) {
-                c.cube_off += excl_base;
-            }
-            // SAFETY: appends patched excl month cells.
-            crate::try_status!(unsafe {
-                sift_rs_f2a_scpool_append(
+                ));
+                for c in cells.iter_mut().take(take as usize) {
+                    c.cube_off += excl_base;
+                }
+                crate::try_status!(sift_rs_f2a_scpool_append(
                     info.excl_month_pool,
                     cells.as_ptr().cast::<c_void>(),
                     u64::from(take) * msz,
                     err,
-                )
-            });
-            done += take;
+                ));
+                done += take;
+            }
+            *info.nexcl_months += ft.nexcl_months;
         }
-        // SAFETY: updates excl month count.
-        unsafe { *info.nexcl_months += ft.nexcl_months };
-    }
-    // SAFETY: stitches excl dayblocks.
-    unsafe {
+
         stitch_descs::<SiftScopeDayBlockEntryC>(
             hr,
             ft.excl_db_off,
@@ -412,21 +395,20 @@ pub(super) unsafe fn rebind_one_cube(
     len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *len_out = 0;
-    if len == 0 {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: allocates StringInfo buffer.
-    let data = unsafe { palloc(1024, false) }.cast::<c_char>();
-    let mut cb = StringInfoDataC {
-        data,
-        len: 0,
-        maxlen: 1024,
-        cursor: 0,
-    };
-    // SAFETY: rebinds cube into `cb`.
-    let mut st = unsafe {
-        sift_rs_f2a_opt_rebind_cube(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *len_out = 0;
+        if len == 0 {
+            return SiftStatus::Ok;
+        }
+        let data = palloc(1024, false).cast::<c_char>();
+        let mut cb = StringInfoDataC {
+            data,
+            len: 0,
+            maxlen: 1024,
+            cursor: 0,
+        };
+        let mut st = sift_rs_f2a_opt_rebind_cube(
             ptr::from_mut(&mut cb).cast::<c_void>(),
             ptr::null(),
             lr_sec,
@@ -434,20 +416,17 @@ pub(super) unsafe fn rebind_one_cube(
             len,
             opt,
             err,
-        )
-    };
-    let out_len = cb.len as u32;
-    if st.is_ok() && out_len > 0 {
-        // SAFETY: writes rebound cube bytes.
-        st =
-            unsafe { sift_f2a_scope_write(dst, cb.data.cast::<c_void>(), u64::from(out_len), err) };
+        );
+        let out_len = cb.len as u32;
+        if st.is_ok() && out_len > 0 {
+            st = sift_f2a_scope_write(dst, cb.data.cast::<c_void>(), u64::from(out_len), err);
+        }
+        pfree(cb.data);
+        if st.is_ok() {
+            *len_out = out_len;
+        }
+        st
     }
-    // SAFETY: frees temporary buffer.
-    unsafe { pfree(cb.data) };
-    if st.is_ok() {
-        *len_out = out_len;
-    }
-    st
 }
 
 pub(super) unsafe fn rebind_l2_root(
@@ -459,36 +438,35 @@ pub(super) unsafe fn rebind_l2_root(
     need_off64: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let src_lo = l2_sec_off + scope_l2_base(r);
-    let base = if (r.flags & SIFT_L2_REL_OFF) != 0 {
-        src_lo
-    } else {
-        l2_sec_off
-    };
-    let cbase = if (r.flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 {
-        src_lo
-    } else {
-        l2_sec_off
-    };
-    let orig_all_abs = if (r.flags & SIFT_L2_REL_OFF) != 0 {
-        src_lo
-    } else {
-        l2_sec_off + u64::from(r.all_cube_off)
-    };
-    let orig_all_len = r.all_cube_len;
-    // SAFETY: allocates StringInfo buffer.
-    let data = unsafe { palloc(1024, false) }.cast::<c_char>();
-    let mut blk = StringInfoDataC {
-        data,
-        len: 0,
-        maxlen: 1024,
-        cursor: 0,
-    };
-    let mut st = SiftStatus::Ok;
-    if orig_all_len > 0 {
-        // SAFETY: rebinds all-time cube.
-        st = unsafe {
-            sift_rs_f2a_opt_rebind_cube(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let src_lo = l2_sec_off + scope_l2_base(r);
+        let base = if (r.flags & SIFT_L2_REL_OFF) != 0 {
+            src_lo
+        } else {
+            l2_sec_off
+        };
+        let cbase = if (r.flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 {
+            src_lo
+        } else {
+            l2_sec_off
+        };
+        let orig_all_abs = if (r.flags & SIFT_L2_REL_OFF) != 0 {
+            src_lo
+        } else {
+            l2_sec_off + u64::from(r.all_cube_off)
+        };
+        let orig_all_len = r.all_cube_len;
+        let data = palloc(1024, false).cast::<c_char>();
+        let mut blk = StringInfoDataC {
+            data,
+            len: 0,
+            maxlen: 1024,
+            cursor: 0,
+        };
+        let mut st = SiftStatus::Ok;
+        if orig_all_len > 0 {
+            st = sift_rs_f2a_opt_rebind_cube(
                 ptr::from_mut(&mut blk).cast::<c_void>(),
                 ptr::null(),
                 lr_sec,
@@ -496,15 +474,12 @@ pub(super) unsafe fn rebind_l2_root(
                 orig_all_len,
                 opt,
                 err,
-            )
-        };
-    }
-    r.all_cube_len = blk.len as u32;
-    let mut mdir_rel = 0u32;
-    if st.is_ok() && r.nmonths > 0 {
-        // SAFETY: rebinds month cubes & directory.
-        st = unsafe {
-            sift_rs_f2a_opt_rebind_months(
+            );
+        }
+        r.all_cube_len = blk.len as u32;
+        let mut mdir_rel = 0u32;
+        if st.is_ok() && r.nmonths > 0 {
+            st = sift_rs_f2a_opt_rebind_months(
                 ptr::null(),
                 lr_sec,
                 base + u64::from(r.month_dir_off),
@@ -518,42 +493,36 @@ pub(super) unsafe fn rebind_l2_root(
                 ptr::from_mut(&mut blk).cast::<c_void>(),
                 &mut mdir_rel,
                 err,
-            )
-        };
-    }
-    if st.is_ok() {
-        // SAFETY: pads `l2_wr` and writes rebound L2 block.
-        st = unsafe { sift_f2a_scope_write_pad(l2_wr, err) };
+            );
+        }
         if st.is_ok() {
-            // SAFETY: reads `l2_wr->len`.
-            let new_l2 = unsafe { (*l2_wr).len };
-            // SAFETY: writes block bytes.
-            st = unsafe {
-                sift_f2a_scope_write(l2_wr, blk.data.cast::<c_void>(), blk.len as u64, err)
-            };
+            st = sift_f2a_scope_write_pad(l2_wr, err);
             if st.is_ok() {
-                if new_l2 + (blk.len as u64) <= u64::from(u32::MAX) {
-                    r.flags = (r.flags & !SIFT_L2_REL_OFF) | SIFT_L2_CELL_REL;
-                    r.all_cube_off = new_l2 as u32;
-                    r.month_dir_off = if r.nmonths > 0 {
-                        (new_l2 + u64::from(mdir_rel)) as u32
+                let new_l2 = (*l2_wr).len;
+                st = sift_f2a_scope_write(l2_wr, blk.data.cast::<c_void>(), blk.len as u64, err);
+                if st.is_ok() {
+                    if new_l2 + (blk.len as u64) <= u64::from(u32::MAX) {
+                        r.flags = (r.flags & !SIFT_L2_REL_OFF) | SIFT_L2_CELL_REL;
+                        r.all_cube_off = new_l2 as u32;
+                        r.month_dir_off = if r.nmonths > 0 {
+                            (new_l2 + u64::from(mdir_rel)) as u32
+                        } else {
+                            0
+                        };
+                        r.reserved1[1] &= 0xFFFF_FFFF;
                     } else {
-                        0
-                    };
-                    r.reserved1[1] &= 0xFFFF_FFFF;
-                } else {
-                    r.flags |= SIFT_L2_REL_OFF | SIFT_L2_CELL_REL;
-                    r.all_cube_off = new_l2 as u32;
-                    r.month_dir_off = if r.nmonths > 0 { mdir_rel } else { 0 };
-                    r.reserved1[1] = (r.reserved1[1] & 0xFFFF_FFFF) | ((new_l2 >> 32) << 32);
-                    *need_off64 = true;
+                        r.flags |= SIFT_L2_REL_OFF | SIFT_L2_CELL_REL;
+                        r.all_cube_off = new_l2 as u32;
+                        r.month_dir_off = if r.nmonths > 0 { mdir_rel } else { 0 };
+                        r.reserved1[1] = (r.reserved1[1] & 0xFFFF_FFFF) | ((new_l2 >> 32) << 32);
+                        *need_off64 = true;
+                    }
                 }
             }
         }
+        pfree(blk.data);
+        st
     }
-    // SAFETY: frees temporary buffer.
-    unsafe { pfree(blk.data) };
-    st
 }
 
 pub(super) struct OptCellCursor {
@@ -577,29 +546,25 @@ pub(super) unsafe fn opt_drain_year_cells(
     by_key: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ysz = size_of::<SiftScopeYearCellC>() as u64;
-    while c.pos < c.total && (by_key || c.pos < end_pos) {
-        let mut cell = SiftScopeYearCellC::default();
-        // SAFETY: reads year cell.
-        crate::try_status!(unsafe {
-            sift_f2a_handoff_read(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ysz = size_of::<SiftScopeYearCellC>() as u64;
+        while c.pos < c.total && (by_key || c.pos < end_pos) {
+            let mut cell = SiftScopeYearCellC::default();
+            crate::try_status!(sift_f2a_handoff_read(
                 c.hr,
                 c.desc_off + u64::from(c.pos) * ysz,
                 ysz,
                 ptr::from_mut(&mut cell).cast::<c_void>(),
                 err,
-            )
-        });
-        if by_key && cell.key_ord != want_k {
-            break;
-        }
-        let orig_off = cell.cube_off;
-        cell.key_ord += key_ord_base;
-        // SAFETY: reads destination write offset.
-        cell.cube_off = unsafe { (*c.dst_wr).len };
-        // SAFETY: rebinds year cube.
-        crate::try_status!(unsafe {
-            rebind_one_cube(
+            ));
+            if by_key && cell.key_ord != want_k {
+                break;
+            }
+            let orig_off = cell.cube_off;
+            cell.key_ord += key_ord_base;
+            cell.cube_off = (*c.dst_wr).len;
+            crate::try_status!(rebind_one_cube(
                 c.hr_sec,
                 c.data_off + orig_off,
                 cell.cube_len,
@@ -607,15 +572,16 @@ pub(super) unsafe fn opt_drain_year_cells(
                 c.opt,
                 &mut cell.cube_len,
                 err,
-            )
-        });
-        // SAFETY: appends updated year cell to pool.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_scpool_append(c.dst_pool, ptr::from_ref(&cell).cast::<c_void>(), ysz, err)
-        });
-        // SAFETY: increments destination counter.
-        unsafe { *c.dst_cnt += 1 };
-        c.pos += 1;
+            ));
+            crate::try_status!(sift_rs_f2a_scpool_append(
+                c.dst_pool,
+                ptr::from_ref(&cell).cast::<c_void>(),
+                ysz,
+                err
+            ));
+            *c.dst_cnt += 1;
+            c.pos += 1;
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }

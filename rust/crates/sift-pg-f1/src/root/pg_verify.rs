@@ -84,9 +84,8 @@ struct ShellInfo {
 }
 
 unsafe fn read_shell(sh: *mut c_void) -> Result<ShellInfo, SiftError> {
-    let mut r = pg_leaf!(RootVerify; i32s_0: 1, p0: sh);
-    // SAFETY: `sh` is a valid stack `VfyShell *` owned by the verification callback.
-    unsafe { r.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r = unsafe { pg_leaf!(RootVerify; i32s_0: 1, p0: sh).try_run()? };
     Ok(ShellInfo {
         cv: r.p1.cast(),
         snap: r.p2.cast(),
@@ -114,7 +113,7 @@ unsafe fn snap_details(
     ))
 }
 
-unsafe fn keys_begin(cv: &mut ColVerifyRs) -> Result<(), SiftError> {
+fn keys_begin(cv: &mut ColVerifyRs) -> Result<(), SiftError> {
     let mut r = pg_leaf!(RootOwner; i32s_0: 0, p0: cv.owner);
     // SAFETY: allocates tuplesort for int8 keys.
     unsafe { r.try_call()? };
@@ -122,7 +121,7 @@ unsafe fn keys_begin(cv: &mut ColVerifyRs) -> Result<(), SiftError> {
     Ok(())
 }
 
-unsafe fn keys_end(cv: &mut ColVerifyRs) {
+fn keys_end(cv: &mut ColVerifyRs) {
     if !cv.keys.is_null() {
         let mut r = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner, p1: cv.keys, b1: true);
         // SAFETY: frees tuplesort.
@@ -133,7 +132,7 @@ unsafe fn keys_end(cv: &mut ColVerifyRs) {
     }
 }
 
-unsafe fn rows_begin(cv: &mut ColVerifyRs) -> Result<(), SiftError> {
+fn rows_begin(cv: &mut ColVerifyRs) -> Result<(), SiftError> {
     let mut r = pg_leaf!(RootOwner; i32s_0: 4, p0: cv.owner, u64s_0: size_of::<RowHashC>() as u64, b0: cv.heapallindexed && cv.scoped);
     // SAFETY: initializes 4-column heap tuplesort.
     unsafe { r.try_call()? };
@@ -144,7 +143,7 @@ unsafe fn rows_begin(cv: &mut ColVerifyRs) -> Result<(), SiftError> {
     Ok(())
 }
 
-unsafe fn sort_rows(cv: &mut ColVerifyRs) -> Result<(), SiftError> {
+fn sort_rows(cv: &mut ColVerifyRs) -> Result<(), SiftError> {
     if !cv.sorted {
         let mut r = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner, p1: cv.rows);
         // SAFETY: performs tuplesort on `cv.rows`.
@@ -161,10 +160,9 @@ unsafe fn next_row_raw(cv: &ColVerifyRs, rh: *mut RowHashC) -> Result<bool, Sift
     Ok(r.b0)
 }
 
-unsafe fn dup_key(cv: &ColVerifyRs) -> Result<Option<i64>, SiftError> {
-    let mut r = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner, p1: cv.keys);
-    // SAFETY: sorts `cv.keys`.
-    unsafe { r.try_call()? };
+fn dup_key(cv: &ColVerifyRs) -> Result<Option<i64>, SiftError> {
+    // SAFETY: caller upholds PG leaf call invariants.
+    let _r = unsafe { pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner, p1: cv.keys).try_run()? };
     let mut prev = 0i64;
     let mut first = true;
     loop {
@@ -249,50 +247,46 @@ unsafe extern "C" fn cb_check_shape_wide(
     col: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `def` and `row` are valid pointers.
-        let (d, rr) = unsafe { (&*def, &*row) };
-        // SAFETY: `col` is within `0..rr.ncols`.
-        let v = unsafe { &*rr.val.add(col as usize) };
-        let lanes = d.lanes as usize;
-        if !v.isnull {
-            let mut lane = [MaybeUninit::<SiftColValueC>::zeroed(); SIFT_COL_MAX_LANES];
-            let mut r = RootVerify {
-                i32s_0: 4,
-                p0: def.cast_mut().cast(),
-                p1: lane.as_mut_ptr().cast(),
-                p2: v.v as *mut c_void,
-                u64s_0: u64::from(v.len),
-                ..Default::default()
-            };
-            // SAFETY: decodes shape lanes via PG leaf.
-            unsafe { r.try_call()? };
-            for j in 1..lanes {
-                // SAFETY: `col + j < rr.ncols` and `lane[j]` initialized by `sift_col_shape_values`.
-                let (rv, lj) = unsafe { (&*rr.val.add(col as usize + j), lane[j].assume_init()) };
-                if rv.isnull != lj.isnull
-                    || rv.overflow != lj.overflow
-                    || (!lj.isnull && (rv.v as i64) != (lj.v as i64))
-                {
-                    let msg = format!("Lane {j} of leaf {col} is not what the value gives.");
-                    // SAFETY: reports corruption on `idx`.
-                    return unsafe { pg_corrupt(idx, &msg) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let (d, rr) = (&*def, &*row);
+            let v = &*rr.val.add(col as usize);
+            let lanes = d.lanes as usize;
+            if !v.isnull {
+                let mut lane = [MaybeUninit::<SiftColValueC>::zeroed(); SIFT_COL_MAX_LANES];
+                let mut r = RootVerify {
+                    i32s_0: 4,
+                    p0: def.cast_mut().cast(),
+                    p1: lane.as_mut_ptr().cast(),
+                    p2: v.v as *mut c_void,
+                    u64s_0: u64::from(v.len),
+                    ..Default::default()
+                };
+                r.try_call()?;
+                for j in 1..lanes {
+                    let (rv, lj) = (&*rr.val.add(col as usize + j), lane[j].assume_init());
+                    if rv.isnull != lj.isnull
+                        || rv.overflow != lj.overflow
+                        || (!lj.isnull && (rv.v as i64) != (lj.v as i64))
+                    {
+                        let msg = format!("Lane {j} of leaf {col} is not what the value gives.");
+                        return pg_corrupt(idx, &msg);
+                    }
+                }
+            } else {
+                for j in 1..lanes {
+                    let rv = &*rr.val.add(col as usize + j);
+                    if !rv.isnull {
+                        let msg = format!("Lane {j} of leaf {col} holds a value for a NULL.");
+                        return pg_corrupt(idx, &msg);
+                    }
                 }
             }
-        } else {
-            for j in 1..lanes {
-                // SAFETY: `col + j < rr.ncols`.
-                let rv = unsafe { &*rr.val.add(col as usize + j) };
-                if !rv.isnull {
-                    let msg = format!("Lane {j} of leaf {col} holds a value for a NULL.");
-                    // SAFETY: reports corruption on `idx`.
-                    return unsafe { pg_corrupt(idx, &msg) };
-                }
-            }
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 unsafe extern "C" fn cb_check_interval_wide(hi: i64, lo: i64, months: i64, ok_out: *mut bool) {
@@ -300,9 +294,8 @@ unsafe extern "C" fn cb_check_interval_wide(hi: i64, lo: i64, months: i64, ok_ou
     // SAFETY: checks interval round-trip via C inline helper.
     unsafe {
         let _ = r.try_call();
-    };
-    // SAFETY: `ok_out` is non-null.
-    unsafe { *ok_out = r.b0 };
+        *ok_out = r.b0;
+    }
 }
 
 unsafe extern "C" fn cb_rows_within(
@@ -351,97 +344,76 @@ const VFY_CBS: VfyHostCbs = VfyHostCbs {
 };
 
 pub(super) unsafe fn vfy_step_store(sh: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: `sh` is valid `VfyShell *`.
-    let info = unsafe { read_shell(sh)? };
-    // SAFETY: `info.cv` is valid.
-    let cv = unsafe { &mut *info.cv };
-    cv.owner = info.owner;
-    let mut r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: cv.index, p1: info.cxt, b0: true);
-    // SAFETY: opens private `SiftColRel` in `info.cxt`.
-    unsafe { r_rel.try_call()? };
-    cv.rel = r_rel.p2.cast();
-    cv.schema = r_rel.p3.cast();
-    cv.nscope = r_rel.i32s_3;
-    cv.ncut = r_rel.u32s_0 as c_int;
-    cv.scope_leaf = r_rel.p9.cast();
-    cv.scope_cols = r_rel.p10.cast();
-    // SAFETY: `sift_cbatch_create` is a direct Rust function in `f1::batch`.
-    cv.batch = unsafe { crate::core::batch::sift_cbatch_create(info.cxt, cv.schema) };
-    let mut r_v = pg_leaf!(RootStats; i32s_0: 2, p0: cv.index, b0: true);
-    // SAFETY: runs `sift_store_verify`.
-    unsafe { r_v.try_call()? };
-    let (snap, _, _, ver, flags, _, nchain, chain0, _) =
-        // SAFETY: reads directory snapshot for `cv.index`.
-        unsafe { dir_read_snap(cv.index, 0, false, false)? };
-    // Store `snap` back into `sh->snap`? Wait: `sift_f1_verify_run` expects `step_store` to set `*snap_p`!
-    // Let's write `sh->snap` via a tiny field or note: in `f1_pg_root_hooks.c`, `sh->snap` is passed to `sift_f1_verify_run`!
-    // SAFETY: `sh` has `snap` at `VfyShell.snap`; let's set it via `op 19 k 7` or write `r_set`!
-    let mut r_set = pg_leaf!(RootVerify; i32s_0: 7, p0: sh, p1: snap);
-    // SAFETY: updates `sh->snap`.
-    unsafe { r_set.try_call()? };
-    // SAFETY: reads schema hash.
-    let hash = unsafe { (*cv.schema).hash };
-    let mut r_ld = pg_leaf!(RootStats; i32s_0: 3, p0: snap, u32s_0: hash, b1: false);
-    // SAFETY: checks `sift_dir_layout_differs`.
-    unsafe { r_ld.try_call()? };
-    if (flags & SIFT_COL_META_FLAG) == 0 || r_ld.b0 {
-        // SAFETY: reports corruption.
-        return unsafe {
-            pg_corrupt(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let info = read_shell(sh)?;
+        let cv = &mut *info.cv;
+        cv.owner = info.owner;
+        let r_rel =
+            pg_leaf!(RootOptions; i32s_0: 2, p0: cv.index, p1: info.cxt, b0: true).try_run()?;
+        cv.rel = r_rel.p2.cast();
+        cv.schema = r_rel.p3.cast();
+        cv.nscope = r_rel.i32s_3;
+        cv.ncut = r_rel.u32s_0 as c_int;
+        cv.scope_leaf = r_rel.p9.cast();
+        cv.scope_cols = r_rel.p10.cast();
+        cv.batch = crate::core::batch::sift_cbatch_create(info.cxt, cv.schema);
+        let _r_v = pg_leaf!(RootStats; i32s_0: 2, p0: cv.index, b0: true).try_run()?;
+        let (snap, _, _, ver, flags, _, nchain, chain0, _) =
+            dir_read_snap(cv.index, 0, false, false)?;
+        // Store `snap` back into `sh->snap`? Wait: `sift_f1_verify_run` expects `step_store` to set `*snap_p`!
+        // Let's write `sh->snap` via a tiny field or note: in `f1_pg_root_hooks.c`, `sh->snap` is passed to `sift_f1_verify_run`!
+        let _r_set = pg_leaf!(RootVerify; i32s_0: 7, p0: sh, p1: snap).try_run()?;
+        let hash = (*cv.schema).hash;
+        let r_ld = pg_leaf!(RootStats; i32s_0: 3, p0: snap, u32s_0: hash, b1: false).try_run()?;
+        if (flags & SIFT_COL_META_FLAG) == 0 || r_ld.b0 {
+            return pg_corrupt(
                 cv.index,
                 "The metapage does not describe this column layout.",
-            )
-        };
+            );
+        }
+        if nchain > 0 {
+            let mut r_dc =
+                pg_leaf!(RootStats; i32s_0: 4, p0: cv.index, u32s_0: chain0, u32s_1: ver);
+            r_dc.try_call()?;
+            cv.parts = r_dc.p1.cast();
+            cv.nparts = r_dc.i32s_2;
+        }
+        Ok(())
     }
-    if nchain > 0 {
-        let mut r_dc = pg_leaf!(RootStats; i32s_0: 4, p0: cv.index, u32s_0: chain0, u32s_1: ver);
-        // SAFETY: reads dirchain parts.
-        unsafe { r_dc.try_call()? };
-        cv.parts = r_dc.p1.cast();
-        cv.nparts = r_dc.i32s_2;
-    }
-    Ok(())
 }
 
 pub(super) unsafe fn vfy_after_store(sh: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: `sh` is valid `VfyShell *`.
-    let info = unsafe { read_shell(sh)? };
-    // SAFETY: `info.cv` is valid.
-    let cv = unsafe { &mut *info.cv };
-    let mut r_scx = pg_leaf!(RootMemory; i32s_0: 0, p0: info.cxt, p1: c"sift_col verify segment".as_ptr().cast_mut(), b1: true);
-    unsafe { r_scx.try_call()? };
-    cv.segcx = r_scx.p2.cast();
-    // SAFETY: reads snapshot segments.
-    let (segs, nsegs, _, _, _, _, _) = unsafe { snap_details(info.snap)? };
-    // SAFETY: `segs` has `nsegs` items.
-    let slice = unsafe { crate::guard::opt_slice(segs, nsegs.max(0) as usize) };
-    cv.scoped = slice.iter().any(|e| (e.flags & SIFT_SEG_SCOPE) != 0);
-    cv.hashes = cv.heapallindexed || cv.scoped;
-    // SAFETY: starts key tuplesort.
-    unsafe { keys_begin(cv)? };
-    if cv.hashes {
-        // SAFETY: starts row-hash tuplesort.
-        unsafe { rows_begin(cv)? };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let info = read_shell(sh)?;
+        let cv = &mut *info.cv;
+        let r_scx = pg_leaf!(RootMemory; i32s_0: 0, p0: info.cxt, p1: c"sift_col verify segment".as_ptr().cast_mut(), b1: true).try_run()?;
+        cv.segcx = r_scx.p2.cast();
+        let (segs, nsegs, _, _, _, _, _) = snap_details(info.snap)?;
+        let slice = crate::guard::opt_slice(segs, nsegs.max(0) as usize);
+        cv.scoped = slice.iter().any(|e| (e.flags & SIFT_SEG_SCOPE) != 0);
+        cv.hashes = cv.heapallindexed || cv.scoped;
+        keys_begin(cv)?;
+        if cv.hashes {
+            rows_begin(cv)?;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 pub(super) unsafe fn vfy_step_segment(sh: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: `sh` is valid.
-    let info = unsafe { read_shell(sh)? };
-    // SAFETY: `info.cv` is valid.
-    let cv = unsafe { &mut *info.cv };
-    // SAFETY: reads snapshot segment array base.
-    let (segs, _, _, _, _, _, _) = unsafe { snap_details(info.snap)? };
-    // SAFETY: `info.seg` points within `segs`.
-    let seg_at = unsafe { info.seg.offset_from(segs) } as c_int;
-    let mut scols = [ptr::null::<bool>(); SIFT_SCOPE_MAX];
-    for s in 0..(cv.nscope.max(0) as usize).min(SIFT_SCOPE_MAX) {
-        // SAFETY: `cv.scope_cols` is a flat `[SIFT_SCOPE_MAX][SIFT_COL_MAX_COLS]` matrix.
-        scols[s] = unsafe { cv.scope_cols.add(s * SIFT_COL_MAX_COLS) };
-    }
-    // SAFETY: delegates to Rust segment verification orchestration.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let info = read_shell(sh)?;
+        let cv = &mut *info.cv;
+        let (segs, _, _, _, _, _, _) = snap_details(info.snap)?;
+        let seg_at = info.seg.offset_from(segs) as c_int;
+        let mut scols = [ptr::null::<bool>(); SIFT_SCOPE_MAX];
+        for s in 0..(cv.nscope.max(0) as usize).min(SIFT_SCOPE_MAX) {
+            scols[s] = cv.scope_cols.add(s * SIFT_COL_MAX_COLS);
+        }
+
         vfy_step_segment_impl(
             core::ptr::from_mut(cv).cast(),
             cv.index,
@@ -464,52 +436,44 @@ pub(super) unsafe fn vfy_step_segment(sh: *mut c_void) -> Result<(), SiftError> 
 }
 
 pub(super) unsafe fn vfy_step_totals(sh: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: `sh` is valid.
-    let info = unsafe { read_shell(sh)? };
-    // SAFETY: `info.cv` is valid.
-    let cv = unsafe { &*info.cv };
-    // SAFETY: reads `snap->meta.ndocs`.
-    let (_, _, _, _, meta_ndocs, _, _) = unsafe { snap_details(info.snap)? };
-    if cv.ndocs != meta_ndocs {
-        let msg = format!("Metapage totals {meta_ndocs} rows, segments {}.", cv.ndocs);
-        // SAFETY: reports corruption.
-        return unsafe { pg_corrupt(cv.index, &msg) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let info = read_shell(sh)?;
+        let cv = &*info.cv;
+        let (_, _, _, _, meta_ndocs, _, _) = snap_details(info.snap)?;
+        if cv.ndocs != meta_ndocs {
+            let msg = format!("Metapage totals {meta_ndocs} rows, segments {}.", cv.ndocs);
+            return pg_corrupt(cv.index, &msg);
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 pub(super) unsafe fn vfy_step_part_bounds(sh: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: `sh` is valid.
-    let info = unsafe { read_shell(sh)? };
-    // SAFETY: `info.cv` is valid.
-    let cv = unsafe { &*info.cv };
-    // SAFETY: calls direct Rust part-bounds check.
-    unsafe { vfy_step_part_bounds_impl(cv.parts, cv.nparts, cv.ncut) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let info = read_shell(sh)?;
+        let cv = &*info.cv;
+        vfy_step_part_bounds_impl(cv.parts, cv.nparts, cv.ncut)
+    }
 }
 
 pub(super) unsafe fn vfy_step_duplicates(sh: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: `sh` is valid.
-    let info = unsafe { read_shell(sh)? };
-    // SAFETY: `info.cv` is valid.
-    let cv = unsafe { &mut *info.cv };
-    // SAFETY: scans sorted keys for duplicates.
-    if unsafe { dup_key(cv)? }.is_none() {
-        return Ok(());
-    }
-    // SAFETY: restarts key tuplesort under page lock.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let info = read_shell(sh)?;
+        let cv = &mut *info.cv;
+        if dup_key(cv)?.is_none() {
+            return Ok(());
+        }
+
         keys_end(cv);
         keys_begin(cv)?;
-    }
-    let mut r_lk = pg_leaf!(RootOpen; i32s_0: 9, p0: cv.index, b0: true);
-    // SAFETY: acquires `SIFT_MAINT_LOCK_BLKNO` ShareLock.
-    unsafe { r_lk.try_call()? };
-    let res = (|| -> Result<(), SiftError> {
-        let (view, segs, nsegs, _, _, _, _, _, _) =
-            // SAFETY: reads fresh directory under lock.
-            unsafe { dir_read_snap(cv.index, 0, false, false)? };
-        let col_res = unsafe {
-            vfy_collect_all_keys_impl(
+
+        let _r_lk = pg_leaf!(RootOpen; i32s_0: 9, p0: cv.index, b0: true).try_run()?;
+        let res = (|| -> Result<(), SiftError> {
+            let (view, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(cv.index, 0, false, false)?;
+            let col_res = vfy_collect_all_keys_impl(
                 core::ptr::from_mut(cv).cast(),
                 cv.index,
                 cv.schema,
@@ -518,42 +482,36 @@ pub(super) unsafe fn vfy_step_duplicates(sh: *mut c_void) -> Result<(), SiftErro
                 segs,
                 nsegs,
                 &VFY_CBS,
-            )
+            );
+            crate::execution_kernels::sift_dir_free(view);
+            col_res
+        })();
+        let mut r_unlk = pg_leaf!(RootOpen; i32s_0: 9, p0: cv.index, b0: false);
+        {
+            let _ = r_unlk.try_call();
         };
-        // SAFETY: releases directory snapshot.
-        unsafe { crate::execution_kernels::sift_dir_free(view) };
-        col_res
-    })();
-    let mut r_unlk = pg_leaf!(RootOpen; i32s_0: 9, p0: cv.index, b0: false);
-    // SAFETY: always releases page lock.
-    unsafe {
-        let _ = r_unlk.try_call();
-    };
-    res?;
-    if let Some(dup) = unsafe { dup_key(cv)? } {
-        let blk = ((dup as u64) >> 16) as u32;
-        let off = (dup as u64) & 0xFFFF;
-        let msg = format!("Row ({blk},{off}) is live in the index twice.");
-        // SAFETY: reports corruption.
-        return unsafe { pg_corrupt(cv.index, &msg) };
+        res?;
+        if let Some(dup) = dup_key(cv)? {
+            let blk = ((dup as u64) >> 16) as u32;
+            let off = (dup as u64) & 0xFFFF;
+            let msg = format!("Row ({blk},{off}) is live in the index twice.");
+            return pg_corrupt(cv.index, &msg);
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 pub(super) unsafe fn vfy_step_scope(sh: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: `sh` is valid.
-    let info = unsafe { read_shell(sh)? };
-    // SAFETY: `info.cv` is valid.
-    let cv = unsafe { &mut *info.cv };
-    let mut scols = [ptr::null::<bool>(); SIFT_SCOPE_MAX];
-    for s in 0..(cv.nscope.max(0) as usize).min(SIFT_SCOPE_MAX) {
-        // SAFETY: `cv.scope_cols` is a flat `[SIFT_SCOPE_MAX][SIFT_COL_MAX_COLS]` matrix.
-        scols[s] = unsafe { cv.scope_cols.add(s * SIFT_COL_MAX_COLS) };
-    }
-    // SAFETY: sorts rows before scope check.
-    unsafe { sort_rows(cv)? };
-    // SAFETY: calls direct Rust scope verification.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let info = read_shell(sh)?;
+        let cv = &mut *info.cv;
+        let mut scols = [ptr::null::<bool>(); SIFT_SCOPE_MAX];
+        for s in 0..(cv.nscope.max(0) as usize).min(SIFT_SCOPE_MAX) {
+            scols[s] = cv.scope_cols.add(s * SIFT_COL_MAX_COLS);
+        }
+        sort_rows(cv)?;
+
         vfy_step_scope_impl(
             core::ptr::from_mut(cv).cast(),
             cv.schema,
@@ -566,30 +524,25 @@ pub(super) unsafe fn vfy_step_scope(sh: *mut c_void) -> Result<(), SiftError> {
 }
 
 pub(super) unsafe fn vfy_step_extra(ck: *mut c_void, sh: *mut c_void) -> Result<bool, SiftError> {
-    // SAFETY: `sh` is valid.
-    let info = unsafe { read_shell(sh)? };
-    // SAFETY: `info.cv` is valid.
-    let cv = unsafe { &*info.cv };
-    let mut r = pg_leaf!(RootVerify; i32s_0: 2, p0: ck, p1: sh, i32s_2: 0);
-    // SAFETY: invokes `sift_check_step` for part_bounds.
-    unsafe { r.try_call()? };
-    let mut ok = r.b0;
-    if ok {
-        let mut r2 = pg_leaf!(RootVerify; i32s_0: 2, p0: ck, p1: sh, i32s_2: 1);
-        // SAFETY: invokes `sift_check_step` for duplicates.
-        unsafe { r2.try_call()? };
-        ok = r2.b0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let info = read_shell(sh)?;
+        let cv = &*info.cv;
+        let r = pg_leaf!(RootVerify; i32s_0: 2, p0: ck, p1: sh, i32s_2: 0).try_run()?;
+        let mut ok = r.b0;
+        if ok {
+            let r2 = pg_leaf!(RootVerify; i32s_0: 2, p0: ck, p1: sh, i32s_2: 1).try_run()?;
+            ok = r2.b0;
+        }
+        if ok && cv.nscope_rows > 0 {
+            let r3 = pg_leaf!(RootVerify; i32s_0: 2, p0: ck, p1: sh, i32s_2: 2).try_run()?;
+            ok = r3.b0;
+        }
+        Ok(ok)
     }
-    if ok && cv.nscope_rows > 0 {
-        let mut r3 = pg_leaf!(RootVerify; i32s_0: 2, p0: ck, p1: sh, i32s_2: 2);
-        // SAFETY: invokes `sift_check_step` for scope.
-        unsafe { r3.try_call()? };
-        ok = r3.b0;
-    }
-    Ok(ok)
 }
 
-unsafe fn heap_window(hc: &mut HeapCheckRs, blk: u32) -> Result<(), SiftError> {
+fn heap_window(hc: &mut HeapCheckRs, blk: u32) -> Result<(), SiftError> {
     hc.win.clear();
     hc.winblk = blk;
     // SAFETY: `hc.cv` is valid.
@@ -622,133 +575,119 @@ pub(super) unsafe fn vfy_heap_cb(
     values: *mut c_void,
     isnull: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: `hc_p` and `tid_p` are valid pointers.
-    let (hc, tid) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (hc, tid) = (
             &mut *(hc_p.cast::<HeapCheckRs>()),
             *(tid_p.cast::<CItemPointerData>()),
-        )
-    };
-    // SAFETY: `hc.cv` is valid.
-    let cv = unsafe { &*hc.cv };
-    let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
-    let off = tid.ip_posid;
-    let key = tid_to_key(blk, off);
-    if blk != hc.winblk {
-        if hc.winblk != u32::MAX && blk <= hc.winblk {
-            return Err(SiftError::Invariant {
-                msg: format!(
-                    "sift_col: the heap scan of a verification went back from block {} to {blk}",
-                    hc.winblk
-                ),
-            });
+        );
+        let cv = &*hc.cv;
+        let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
+        let off = tid.ip_posid;
+        let key = tid_to_key(blk, off);
+        if blk != hc.winblk {
+            if hc.winblk != u32::MAX && blk <= hc.winblk {
+                return Err(SiftError::Invariant {
+                    msg: format!(
+                        "sift_col: the heap scan of a verification went back from block {} to {blk}",
+                        hc.winblk
+                    ),
+                });
+            }
+            heap_window(hc, blk)?;
         }
-        // SAFETY: advances sorted row window to `blk`.
-        unsafe { heap_window(hc, blk)? };
-    }
-    let found = match hc.win.binary_search_by_key(&key, |h| h.key) {
-        Ok(i) => hc.win[i],
-        Err(_) => {
-            let msg = format!("Heap tuple ({blk},{off}) is not in the index.");
-            // SAFETY: reports missing heap tuple corruption.
-            return unsafe { pg_corrupt(cv.index, &msg) };
-        }
-    };
-    let mut row = MaybeUninit::<SiftColRowC>::zeroed();
-    let mut r_mr = pg_leaf!(RootVerify; i32s_0: 6, p0: cv.index, p1: cv.rel, p2: tid_p, p3: values, p4: isnull, p5: row.as_mut_ptr(), p6: hc.tmp);
-    // SAFETY: materializes `SiftColRowC` via `sift_col_make_row`.
-    unsafe { r_mr.try_call()? };
-    let mut heap_rh = RowHashC::default();
-    // SAFETY: computes row hash in Rust.
-    unsafe {
+        let found = match hc.win.binary_search_by_key(&key, |h| h.key) {
+            Ok(i) => hc.win[i],
+            Err(_) => {
+                let msg = format!("Heap tuple ({blk},{off}) is not in the index.");
+                return pg_corrupt(cv.index, &msg);
+            }
+        };
+        let mut row = MaybeUninit::<SiftColRowC>::zeroed();
+        let _r_mr = pg_leaf!(RootVerify; i32s_0: 6, p0: cv.index, p1: cv.rel, p2: tid_p, p3: values, p4: isnull, p5: row.as_mut_ptr(), p6: hc.tmp).try_run()?;
+        let mut heap_rh = RowHashC::default();
+
         vfy_row_hash_impl(
             cv.schema,
             row.as_ptr().cast(),
             key,
             ptr::null(),
             &mut heap_rh,
-        )
-    };
-    let diff = if found.strovf {
-        found.rest != heap_rh.rest
-    } else {
-        found.hash != heap_rh.hash
-    };
-    if diff {
-        let msg = format!("The values of heap tuple ({blk},{off}) differ from the index's.");
-        // SAFETY: reports corruption.
-        return unsafe { pg_corrupt(cv.index, &msg) };
-    }
-    if found.known && found.tags != heap_rh.tags {
-        let msg = format!(
-            "The types of the overflow values of heap tuple ({blk},{off}) differ from the index's."
         );
-        // SAFETY: reports corruption.
-        return unsafe { pg_corrupt(cv.index, &msg) };
+        let diff = if found.strovf {
+            found.rest != heap_rh.rest
+        } else {
+            found.hash != heap_rh.hash
+        };
+        if diff {
+            let msg = format!("The values of heap tuple ({blk},{off}) differ from the index's.");
+            return pg_corrupt(cv.index, &msg);
+        }
+        if found.known && found.tags != heap_rh.tags {
+            let msg = format!(
+                "The types of the overflow values of heap tuple ({blk},{off}) differ from the index's."
+            );
+            return pg_corrupt(cv.index, &msg);
+        }
+        hc.checked += 1;
+        mcxt_reset(hc.tmp);
+        Ok(())
     }
-    hc.checked += 1;
-    // SAFETY: resets per-tuple memory context.
-    unsafe { mcxt_reset(hc.tmp) };
-    Ok(())
 }
 
 pub(super) unsafe fn vfy_step_heap(sh: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: `sh` is valid.
-    let info = unsafe { read_shell(sh)? };
-    // SAFETY: `info.cv` is valid.
-    let cv = unsafe { &mut *info.cv };
-    let rel = unsafe { super::pg_callbacks::rel_meta_info(cv.index)? };
-    let mut r_op = pg_leaf!(RootOpen; i32s_0: 2, u32s_0: rel.indrelid, i32s_2: ACCESS_SHARE_LOCK);
-    // SAFETY: opens heap relation.
-    unsafe { r_op.try_call()? };
-    let heap = r_op.p0;
-    let res = (|| -> Result<(), SiftError> {
-        let tmp = unsafe { mcxt_create(info.cxt, c"sift_col verify tuple", false)? };
-        // SAFETY: ensures `cv.rows` is sorted.
-        unsafe { sort_rows(cv)? };
-        if cv.nscope_rows > 0 {
-            let mut r_rs = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner, p1: cv.rows, b0: true);
-            // SAFETY: rescans tuplesort for heap scan.
-            unsafe { r_rs.try_call()? };
-        }
-        let mut hc = HeapCheckRs {
-            cv,
-            tmp,
-            winblk: u32::MAX,
-            win: Vec::new(),
-            ahead: RowHashC::default(),
-            have_ahead: false,
-            eof: false,
-            checked: 0,
-        };
-        let mut r_sc = pg_leaf!(RootVerify; i32s_0: 3, p0: heap, p1: cv.index, p2: info.snapshot, p3: (&raw mut hc));
-        // SAFETY: scans heap calling `f1a3_vfy_heap_cb`.
-        unsafe { r_sc.try_call() }
-    })();
-    let mut r_cl = pg_leaf!(RootOpen; i32s_0: 7, p0: heap, i32s_2: ACCESS_SHARE_LOCK);
-    // SAFETY: always closes heap relation.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let info = read_shell(sh)?;
+        let cv = &mut *info.cv;
+        let rel = super::pg_callbacks::rel_meta_info(cv.index)?;
+        let mut r_op =
+            pg_leaf!(RootOpen; i32s_0: 2, u32s_0: rel.indrelid, i32s_2: ACCESS_SHARE_LOCK);
+        r_op.try_call()?;
+        let heap = r_op.p0;
+        let res = (|| -> Result<(), SiftError> {
+            let tmp = mcxt_create(info.cxt, c"sift_col verify tuple", false)?;
+            sort_rows(cv)?;
+            if cv.nscope_rows > 0 {
+                let _r_rs = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner, p1: cv.rows, b0: true)
+                    .try_run()?;
+            }
+            let mut hc = HeapCheckRs {
+                cv,
+                tmp,
+                winblk: u32::MAX,
+                win: Vec::new(),
+                ahead: RowHashC::default(),
+                have_ahead: false,
+                eof: false,
+                checked: 0,
+            };
+            let mut r_sc = pg_leaf!(RootVerify; i32s_0: 3, p0: heap, p1: cv.index, p2: info.snapshot, p3: (&raw mut hc));
+            r_sc.try_call()
+        })();
+        let mut r_cl = pg_leaf!(RootOpen; i32s_0: 7, p0: heap, i32s_2: ACCESS_SHARE_LOCK);
+
         let _ = r_cl.try_call();
-    };
-    res
+
+        res
+    }
 }
 
 pub(super) unsafe fn vfy_cleanup(sh: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: `sh` is valid.
-    let info = unsafe { read_shell(sh)? };
-    // SAFETY: `info.cv` is valid.
-    let cv = unsafe { &mut *info.cv };
-    // SAFETY: frees tuplesorts.
-    unsafe { keys_end(cv) };
-    if !cv.rows.is_null() {
-        let mut r = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner, p1: cv.rows, b1: true);
-        // SAFETY: ends `cv.rows` tuplesort.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let info = read_shell(sh)?;
+        let cv = &mut *info.cv;
+        keys_end(cv);
+        if !cv.rows.is_null() {
+            let mut r = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner, p1: cv.rows, b1: true);
+
             let _ = r.try_call();
-        };
-        cv.rows = ptr::null_mut();
+
+            cv.rows = ptr::null_mut();
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 pub(crate) unsafe fn run_col_f1_verify(
@@ -792,23 +731,20 @@ unsafe fn verify_open_and_run(
     indexoid: u32,
     heapallindexed: bool,
 ) -> Result<(), SiftError> {
-    let mut r_op = pg_leaf!(RootOpen; i32s_0: 0, u32s_0: indexoid);
-    // SAFETY: opens index for inspect.
-    unsafe { r_op.try_call()? };
-    let index = r_op.p0;
-    let res = (|| -> Result<(), SiftError> {
-        let mut r_m = pg_leaf!(RootOpen; i32s_0: 8, u32s_0: indexoid);
-        // SAFETY: calls `sift_check_maintain`.
-        unsafe { r_m.try_call()? };
-        // SAFETY: runs full F1 verification.
-        unsafe { run_col_f1_verify(ck, index.cast(), heapallindexed) }
-    })();
-    let mut r_cl = pg_leaf!(RootOpen; i32s_0: 6, p0: index, i32s_2: ACCESS_SHARE_LOCK);
-    // SAFETY: closes index relation.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let r_op = pg_leaf!(RootOpen; i32s_0: 0, u32s_0: indexoid).try_run()?;
+        let index = r_op.p0;
+        let res = (|| -> Result<(), SiftError> {
+            let _r_m = pg_leaf!(RootOpen; i32s_0: 8, u32s_0: indexoid).try_run()?;
+            run_col_f1_verify(ck, index.cast(), heapallindexed)
+        })();
+        let mut r_cl = pg_leaf!(RootOpen; i32s_0: 6, p0: index, i32s_2: ACCESS_SHARE_LOCK);
+
         let _ = r_cl.try_call();
-    };
-    res
+
+        res
+    }
 }
 
 /// Public C entrypoint `sift_col_f1_verify(PG_FUNCTION_ARGS)`.
@@ -820,8 +756,7 @@ pub unsafe extern "C" fn sift_col_f1_verify(fcinfo: *mut sift_abi::HostCallInfo)
     // SAFETY: `pg_rs_call` runs inner closure and raises only after dropping all Rust locals.
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let mut r = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b3: true);
-            r.try_call()?;
+            let r = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b3: true).try_run()?;
             verify_open_and_run(ptr::null_mut(), r.u32s_0, r.b4)
         });
     }

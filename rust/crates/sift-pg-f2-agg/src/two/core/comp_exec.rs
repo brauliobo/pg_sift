@@ -495,7 +495,7 @@ pub(crate) unsafe fn two_preagg_entity_gran_ok(
     unsafe { lookup_key_gran_ok(ctx, o, ekp, estar) }
 }
 
-pub(crate) unsafe fn two_preagg_entity_present(
+pub(crate) fn two_preagg_entity_present(
     ctx: &CTwoPreaggCtx,
     o: &CSiftF2GranOffer,
     grp: &CSiftPreaggGroupHdr,
@@ -514,24 +514,24 @@ pub(crate) unsafe fn two_preagg_entity_present(
     }
 }
 
-pub(crate) unsafe fn two_preagg_lookup_rows(
+pub(crate) fn two_preagg_lookup_rows(
     ctx: &CTwoPreaggCtx,
     pb: &CTwoPartBind,
     o: &CSiftF2GranOffer,
     grp: &CSiftPreaggGroupHdr,
     first: &mut [u32; TWO_STAR_MAX_DIMS],
 ) -> bool {
-    let ldims = if ctx.ext.is_null() {
-        0
-    } else {
-        // SAFETY: `ctx.ext` checked non-null.
-        unsafe { (*ctx.ext).lookup_dims }
-    };
-    if ldims == 0 {
-        return true;
-    }
-    // SAFETY: `pb.pp` and `ctx.u->pipe` are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let ldims = if ctx.ext.is_null() {
+            0
+        } else {
+            (*ctx.ext).lookup_dims
+        };
+        if ldims == 0 {
+            return true;
+        }
+
         let cd = if !pb.pp.is_null() && pb.cube >= 0 {
             &(*pb.pp).cube[pb.cube as usize] as *const _ as *const CSiftPreaggCubeDesc
         } else {
@@ -554,7 +554,7 @@ pub(crate) unsafe fn two_preagg_lookup_rows(
     }
 }
 
-unsafe fn lookup_row_mult_dim(dim: &CSiftStarDim, r: u32, pay_mask: u32) -> u32 {
+fn lookup_row_mult_dim(dim: &CSiftStarDim, r: u32, pay_mask: u32) -> u32 {
     // SAFETY: `dim.next` covers `dim.nrows`.
     let nx = unsafe { opt_slice(dim.next, dim.nrows as usize) };
     lookup_row_mult(dim.unique_keys, nx, r, pay_mask, |a, b, pm| {
@@ -563,7 +563,7 @@ unsafe fn lookup_row_mult_dim(dim: &CSiftStarDim, r: u32, pay_mask: u32) -> u32 
     })
 }
 
-pub(crate) unsafe fn two_preagg_lookup_init_mult(
+pub(crate) fn two_preagg_lookup_init_mult(
     ctx: &mut CTwoPreaggCtx,
     first: &[u32; TWO_STAR_MAX_DIMS],
 ) {
@@ -593,7 +593,7 @@ pub(crate) unsafe fn two_preagg_lookup_init_mult(
     }
 }
 
-pub(crate) unsafe fn two_preagg_lookup_next(
+pub(crate) fn two_preagg_lookup_next(
     ctx: &mut CTwoPreaggCtx,
     first: &[u32; TWO_STAR_MAX_DIMS],
 ) -> bool {
@@ -684,7 +684,7 @@ pub(crate) unsafe fn two_preagg_comp_count(
     }
 }
 
-pub(crate) unsafe fn two_preagg_compile_bin_mask(
+pub(crate) fn two_preagg_compile_bin_mask(
     cd: &CSiftPreaggCubeDesc,
     bp: &CSiftTwoBinPred,
     mask_out: &mut u8,

@@ -284,9 +284,7 @@ pub unsafe fn sift_r3_f2_build_tiny(bs: *const sift_abi::HostF2Build) -> bool {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_build_note_tiny(bs: *mut sift_abi::HostF2Build, tiny: bool) {
     // SAFETY: `bs` is valid.
-    unsafe {
-        *b_tiny(CBuildPtr(bs.cast())) |= tiny;
-    }
+    unsafe { *b_tiny(CBuildPtr(bs.cast())) |= tiny };
 }
 
 /// # Safety

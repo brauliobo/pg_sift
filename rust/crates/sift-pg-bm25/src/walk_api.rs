@@ -172,7 +172,7 @@ pub(super) struct Walk {
     pub(super) nslots: u32,
 }
 
-unsafe fn walk_docs(w: &mut Walk) {
+fn walk_docs(w: &mut Walk) {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: walks every SB in `docmap(seg)` and verifies doc counts & dl totals.
     unsafe {

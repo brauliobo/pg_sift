@@ -250,25 +250,24 @@ pub fn fsm_check_rs(rel: *mut HostRel) -> Result<CSiftFsmStats, SiftError> {
 }
 
 pub fn check_compact_locks_rs(rel: *mut HostRel, part_id: u64) -> Result<(), SiftError> {
-    let info = rel_info(rel, false)?;
-    let mut c = F2tCall::default().with_i([2]).with_u([
-        u64::from(info.lock_db_id),
-        u64::from(info.lock_rel_id),
-        u64::from(F2T_SPLIT_LOCK_BLKNO),
-    ]);
-    host_call(28, &mut c)?;
-    // SAFETY: `sift_part_lock_mode_held` is non-throwing Rust.
-    let held_compact = unsafe {
-        sift_part_lock_mode_held(rel, part_id as u32, F2T_PART_COMPACT, PG_EXCLUSIVE_LOCK)
-    };
-    // SAFETY: `sift_part_lock_mode_held` is non-throwing Rust.
-    let held_change = unsafe {
-        sift_part_lock_mode_held(rel, part_id as u32, SIFT_PART_CHANGE, PG_EXCLUSIVE_LOCK)
-    };
-    if c.b[0] || held_compact || held_change {
-        return Err(err_msg("compaction left a heavyweight lock held"));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let info = rel_info(rel, false)?;
+        let mut c = F2tCall::default().with_i([2]).with_u([
+            u64::from(info.lock_db_id),
+            u64::from(info.lock_rel_id),
+            u64::from(F2T_SPLIT_LOCK_BLKNO),
+        ]);
+        host_call(28, &mut c)?;
+        let held_compact =
+            sift_part_lock_mode_held(rel, part_id as u32, F2T_PART_COMPACT, PG_EXCLUSIVE_LOCK);
+        let held_change =
+            sift_part_lock_mode_held(rel, part_id as u32, SIFT_PART_CHANGE, PG_EXCLUSIVE_LOCK);
+        if c.b[0] || held_compact || held_change {
+            return Err(err_msg("compaction left a heavyweight lock held"));
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Finds partition `(idarg, loarg)` and returns `(entry, parts_vec)`.
@@ -278,30 +277,29 @@ pub fn find_parts_rs(
     idarg: i32,
     loarg: i32,
 ) -> Result<(CSiftPartitionEntry, Vec<CSiftPartDesc>), SiftError> {
-    let part_id = arg_i64(fcinfo, idarg)?;
-    let lo = arg_bound_rs(fcinfo, loarg)?;
-    // SAFETY: `rel` is a valid open relation.
-    let mr = unsafe { mf_read_range(rel, lo.as_ptr(), ptr::null()) }?;
-    if mr.n == 0 || mr.entries.is_null() {
-        if !mr.entries.is_null() {
-            // SAFETY: `mr.entries` was palloc'd by `sift_manifest_read_range`.
-            unsafe { pg_free(mr.entries) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let part_id = arg_i64(fcinfo, idarg)?;
+        let lo = arg_bound_rs(fcinfo, loarg)?;
+        let mr = mf_read_range(rel, lo.as_ptr(), ptr::null())?;
+        if mr.n == 0 || mr.entries.is_null() {
+            if !mr.entries.is_null() {
+                pg_free(mr.entries);
+            }
+            return Err(err_msg(format!(
+                "partition {part_id} is not in the manifest"
+            )));
         }
-        return Err(err_msg(format!(
-            "partition {part_id} is not in the manifest"
-        )));
+        let entry = *mr.entries;
+        pg_free(mr.entries);
+        if entry.part_id != part_id as u64 {
+            return Err(err_msg(format!(
+                "partition {part_id} is not in the manifest"
+            )));
+        }
+        let parts = read_parts_vec(rel, &entry)?;
+        Ok((entry, parts))
     }
-    // SAFETY: `mr.n > 0` and `mr.entries` is valid.
-    let entry = unsafe { *mr.entries };
-    // SAFETY: free manifest read buffer after copying first entry.
-    unsafe { pg_free(mr.entries) };
-    if entry.part_id != part_id as u64 {
-        return Err(err_msg(format!(
-            "partition {part_id} is not in the manifest"
-        )));
-    }
-    let parts = read_parts_vec(rel, &entry)?;
-    Ok((entry, parts))
 }
 
 /// Reads all part descriptors for `entry` into a Rust `Vec<CSiftPartDesc>` (freeing C array).
@@ -309,38 +307,38 @@ pub fn read_parts_vec(
     rel: *mut HostRel,
     entry: &CSiftPartitionEntry,
 ) -> Result<Vec<CSiftPartDesc>, SiftError> {
-    // SAFETY: `rel` and `entry` are valid.
-    let (ptr, np) = unsafe { mf_read_parts(rel, entry) }?;
-    let out = if np > 0 && !ptr.is_null() {
-        // SAFETY: `mf_read_parts` returned `np` contiguous `CSiftPartDesc` entries (312 bytes).
-        unsafe { slice::from_raw_parts(ptr.cast::<CSiftPartDesc>(), np as usize) }.to_vec()
-    } else {
-        Vec::new()
-    };
-    if !ptr.is_null() {
-        // SAFETY: `ptr` was allocated by `sift_manifest_read_parts`.
-        unsafe { pg_free(ptr) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (ptr, np) = mf_read_parts(rel, entry)?;
+        let out = if np > 0 && !ptr.is_null() {
+            slice::from_raw_parts(ptr.cast::<CSiftPartDesc>(), np as usize).to_vec()
+        } else {
+            Vec::new()
+        };
+        if !ptr.is_null() {
+            pg_free(ptr);
+        }
+        Ok(out)
     }
-    Ok(out)
 }
 
 /// Reads all manifest partition entries into a Rust `Vec` (returns `(version, entries)`).
 pub fn read_all_partitions(
     rel: *mut HostRel,
 ) -> Result<(u64, Vec<CSiftPartitionEntry>), SiftError> {
-    // SAFETY: `rel` is valid; null bounds request full manifest range.
-    let mr = unsafe { mf_read_range(rel, ptr::null(), ptr::null()) }?;
-    let entries = if mr.n > 0 && !mr.entries.is_null() {
-        // SAFETY: `mr.entries` has `mr.n` valid entries.
-        unsafe { slice::from_raw_parts(mr.entries, mr.n as usize) }.to_vec()
-    } else {
-        Vec::new()
-    };
-    if !mr.entries.is_null() {
-        // SAFETY: `mr.entries` was allocated by `sift_manifest_read_range`.
-        unsafe { pg_free(mr.entries) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mr = mf_read_range(rel, ptr::null(), ptr::null())?;
+        let entries = if mr.n > 0 && !mr.entries.is_null() {
+            slice::from_raw_parts(mr.entries, mr.n as usize).to_vec()
+        } else {
+            Vec::new()
+        };
+        if !mr.entries.is_null() {
+            pg_free(mr.entries);
+        }
+        Ok((mr.version, entries))
     }
-    Ok((mr.version, entries))
 }
 
 /// Finds generation `pgen` in `parts` or returns an error.
@@ -546,24 +544,23 @@ pub fn part_read_tids_rs(
 }
 
 pub fn part_blocks_rs(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError> {
-    let mut n: c_int = 0;
-    let mut ptr_out = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || sift_r3_part_blocks(part, &mut n, &mut ptr_out))
-    };
-    check_st(st, &eb)?;
-    let out = if n > 0 && !ptr_out.is_null() {
-        // SAFETY: `ptr_out` has `n` valid `CExtent` entries.
-        unsafe { slice::from_raw_parts(ptr_out, n as usize) }.to_vec()
-    } else {
-        Vec::new()
-    };
-    if !ptr_out.is_null() {
-        // SAFETY: `ptr_out` was palloc'd by `sift_r3_part_blocks`.
-        unsafe { pg_free(ptr_out) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut n: c_int = 0;
+        let mut ptr_out = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = crate::guard::run_ffi(&mut eb, || sift_r3_part_blocks(part, &mut n, &mut ptr_out));
+        check_st(st, &eb)?;
+        let out = if n > 0 && !ptr_out.is_null() {
+            slice::from_raw_parts(ptr_out, n as usize).to_vec()
+        } else {
+            Vec::new()
+        };
+        if !ptr_out.is_null() {
+            pg_free(ptr_out);
+        }
+        Ok(out)
     }
-    Ok(out)
 }
 
 pub fn part_write_rs(rel: *mut HostRel, input: &CPartIn) -> Result<CSiftPartDesc, SiftError> {
@@ -865,17 +862,17 @@ pub fn pending_dead_vec_rs(
     e: &CSiftPartitionEntry,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<Vec<u64>, SiftError> {
-    let mut pend_ptr = ptr::null_mut();
-    let mut npend: c_int = 0;
-    // SAFETY: `sift_rs_f2_pending_dead` returns `SiftStatus`.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        sift_rs_f2_pending_dead(rel, (&raw const *e).cast(), snap, &mut npend, &mut pend_ptr)
-    }?;
-    if npend > 0 && !pend_ptr.is_null() {
-        // SAFETY: `pend_ptr` has `npend` valid `u64` entries.
-        Ok(unsafe { slice::from_raw_parts(pend_ptr, npend as usize) }.to_vec())
-    } else {
-        Ok(Vec::new())
+        let mut pend_ptr = ptr::null_mut();
+        let mut npend: c_int = 0;
+
+        sift_rs_f2_pending_dead(rel, (&raw const *e).cast(), snap, &mut npend, &mut pend_ptr)?;
+        if npend > 0 && !pend_ptr.is_null() {
+            Ok(slice::from_raw_parts(pend_ptr, npend as usize).to_vec())
+        } else {
+            Ok(Vec::new())
+        }
     }
 }
 

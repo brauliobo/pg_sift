@@ -381,14 +381,15 @@ pub const ERR_LONG: &CStr = c"the directory of a chain is longer than its anchor
 /// `page` must be a valid 8 KB page buffer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cddir_page_check(page: *const c_char) -> *const c_char {
-    let mut layout_ok = false;
-    let mut ptype = 0u8;
-    let mut pflags = 0u8;
-    let mut used = 0u32;
-    let mut sum_ok = false;
-    let mut dp = ptr::null();
-    // SAFETY: inspects page header, opaque, used bytes, and checksum.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut layout_ok = false;
+        let mut ptype = 0u8;
+        let mut pflags = 0u8;
+        let mut used = 0u32;
+        let mut sum_ok = false;
+        let mut dp = ptr::null();
+
         sift_r3_cdd_page_layout_info(
             page,
             &mut layout_ok,
@@ -398,68 +399,64 @@ pub unsafe extern "C" fn sift_cddir_page_check(page: *const c_char) -> *const c_
             &mut sum_ok,
             &mut dp,
         );
-    }
-    if !layout_ok {
-        return ERR_LAYOUT.as_ptr();
-    }
-    if ptype != SIFT_PT_COL_DELTA_DIR as u8 || pflags != 0 {
-        return ERR_TYPE.as_ptr();
-    }
-    if (used as usize) < size_of::<CSiftColDeltaDirHdr>() || !sum_ok {
-        return ERR_CSUM.as_ptr();
-    }
-    // SAFETY: `used >= 48`.
-    let h = unsafe { &*dp.cast::<CSiftColDeltaDirHdr>() };
-    let v2 = h.version == SIFT_CDDIR_VER_V2 && (h.flags & SIFT_CDDIR_HAS_COV) != 0;
-    if h.magic != SIFT_CDDIR_MAGIC
-        || (!v2
-            && (h.version != SIFT_CDDIR_VER
-                || (h.flags & !SIFT_CDDIR_CHAIN_MASK) != 0
-                || (h.flags == 0 && h.chain_mask != INVALID_BLOCK_NUMBER)))
-        || (v2 && (h.flags & !(SIFT_CDDIR_CHAIN_MASK | SIFT_CDDIR_HAS_COV)) != 0)
-    {
-        return ERR_HDR.as_ptr();
-    }
-    let expect_used = size_of::<CSiftColDeltaDirHdr>()
-        + (h.nentries as usize) * size_of::<CSiftColDeltaDirEntry>();
-    if h.nentries < 1
-        || h.nentries > SIFT_CDDIR_MAX_ENTRIES
-        || h.nentries > h.total_delta_pages
-        || (!v2 && (used as usize) != expect_used)
-    {
-        return ERR_ROOM.as_ptr();
-    }
-    if v2 {
-        // SAFETY: validates v2 coverage trailer.
-        let cwhy = unsafe { sift_cddir_cov_page_check(page) };
-        if !cwhy.is_null() {
-            return cwhy;
+
+        if !layout_ok {
+            return ERR_LAYOUT.as_ptr();
         }
-    }
-    if (h.total_delta_pages == h.nentries) != (h.next_dir_blk == INVALID_BLOCK_NUMBER) {
-        return ERR_DEPTH.as_ptr();
-    }
-    let prefix = cddir_prefix(h);
-    // SAFETY: `nentries` validated to fit in page.
-    let ents = unsafe {
-        core::slice::from_raw_parts(
+        if ptype != SIFT_PT_COL_DELTA_DIR as u8 || pflags != 0 {
+            return ERR_TYPE.as_ptr();
+        }
+        if (used as usize) < size_of::<CSiftColDeltaDirHdr>() || !sum_ok {
+            return ERR_CSUM.as_ptr();
+        }
+        let h = &*dp.cast::<CSiftColDeltaDirHdr>();
+        let v2 = h.version == SIFT_CDDIR_VER_V2 && (h.flags & SIFT_CDDIR_HAS_COV) != 0;
+        if h.magic != SIFT_CDDIR_MAGIC
+            || (!v2
+                && (h.version != SIFT_CDDIR_VER
+                    || (h.flags & !SIFT_CDDIR_CHAIN_MASK) != 0
+                    || (h.flags == 0 && h.chain_mask != INVALID_BLOCK_NUMBER)))
+            || (v2 && (h.flags & !(SIFT_CDDIR_CHAIN_MASK | SIFT_CDDIR_HAS_COV)) != 0)
+        {
+            return ERR_HDR.as_ptr();
+        }
+        let expect_used = size_of::<CSiftColDeltaDirHdr>()
+            + (h.nentries as usize) * size_of::<CSiftColDeltaDirEntry>();
+        if h.nentries < 1
+            || h.nentries > SIFT_CDDIR_MAX_ENTRIES
+            || h.nentries > h.total_delta_pages
+            || (!v2 && (used as usize) != expect_used)
+        {
+            return ERR_ROOM.as_ptr();
+        }
+        if v2 {
+            let cwhy = sift_cddir_cov_page_check(page);
+            if !cwhy.is_null() {
+                return cwhy;
+            }
+        }
+        if (h.total_delta_pages == h.nentries) != (h.next_dir_blk == INVALID_BLOCK_NUMBER) {
+            return ERR_DEPTH.as_ptr();
+        }
+        let prefix = cddir_prefix(h);
+        let ents = core::slice::from_raw_parts(
             dp.add(size_of::<CSiftColDeltaDirHdr>())
                 .cast::<CSiftColDeltaDirEntry>(),
             h.nentries as usize,
-        )
-    };
-    for e in ents {
-        if (cd_chain_mask(e.attnum_bloom) & !prefix) != 0 {
-            return ERR_MASK.as_ptr();
+        );
+        for e in ents {
+            if (cd_chain_mask(e.attnum_bloom) & !prefix) != 0 {
+                return ERR_MASK.as_ptr();
+            }
+            if e.blkno == INVALID_BLOCK_NUMBER
+                || (e.flags & !SIFT_CDD_FLAGS_KNOWN) != 0
+                || e.granule_lo > e.granule_hi
+            {
+                return ERR_ENT.as_ptr();
+            }
         }
-        if e.blkno == INVALID_BLOCK_NUMBER
-            || (e.flags & !SIFT_CDD_FLAGS_KNOWN) != 0
-            || e.granule_lo > e.granule_hi
-        {
-            return ERR_ENT.as_ptr();
-        }
+        ptr::null()
     }
-    ptr::null()
 }
 
 /// Returns the validated data pointer of a col_delta directory page.
@@ -498,35 +495,34 @@ pub unsafe extern "C" fn sift_cddir_page_span(
     lo: *mut c_int,
     hi: *mut c_int,
 ) -> *const c_char {
-    // SAFETY: checks page validity first.
-    let why = unsafe { sift_cddir_page_check(page) };
-    if !why.is_null() {
-        return why;
-    }
-    // SAFETY: retrieves data pointer of validated page.
-    let dp = unsafe { cdd_page_data_ptr(page) };
-    // SAFETY: `page` passed `sift_cddir_page_check`.
-    let h = unsafe { &*dp.cast::<CSiftColDeltaDirHdr>() };
-    let l = (h.total_delta_pages as c_int) - (h.nentries as c_int);
-    let r = if newest {
-        npages
-    } else {
-        h.total_delta_pages as c_int
-    };
-    // SAFETY: caller provides writable `lo` and `hi`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let why = sift_cddir_page_check(page);
+        if !why.is_null() {
+            return why;
+        }
+        let dp = cdd_page_data_ptr(page);
+        let h = &*dp.cast::<CSiftColDeltaDirHdr>();
+        let l = (h.total_delta_pages as c_int) - (h.nentries as c_int);
+        let r = if newest {
+            npages
+        } else {
+            h.total_delta_pages as c_int
+        };
+
         *lo = l;
         *hi = r;
+
+        let bad_total = if newest {
+            (h.total_delta_pages as c_int) < npages
+        } else {
+            (h.total_delta_pages as c_int) != r
+        };
+        if bad_total || l >= r || l < 0 {
+            return ERR_SPAN.as_ptr();
+        }
+        ptr::null()
     }
-    let bad_total = if newest {
-        (h.total_delta_pages as c_int) < npages
-    } else {
-        (h.total_delta_pages as c_int) != r
-    };
-    if bad_total || l >= r || l < 0 {
-        return ERR_SPAN.as_ptr();
-    }
-    ptr::null()
 }
 
 /// Reads selected pages from `ent[0..n)` into `out`.
@@ -542,63 +538,54 @@ pub unsafe fn sift_rs_cddir_read_selected(
     out: *mut CSiftColDeltaChain,
     why_out: *mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    let count = keep.max(1) as usize;
-    let arena = pg_alloc_in(ptr::null_mut(), count * BLCKSZ, false)?.cast::<c_char>();
-    let blks = pg_alloc_in(ptr::null_mut(), count * size_of::<u32>(), false)?.cast::<u32>();
-    // SAFETY: `out` and `reader` are valid.
-    let (chain, rdr) = unsafe { (&mut *out, &*reader) };
-    chain.arena = arena.cast();
-    chain.blks = blks;
-    chain.nchain = n;
-    let mut why = ptr::null();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let count = keep.max(1) as usize;
+        let arena = pg_alloc_in(ptr::null_mut(), count * BLCKSZ, false)?.cast::<c_char>();
+        let blks = pg_alloc_in(ptr::null_mut(), count * size_of::<u32>(), false)?.cast::<u32>();
+        let (chain, rdr) = (&mut *out, &*reader);
+        chain.arena = arena.cast();
+        chain.blks = blks;
+        chain.nchain = n;
+        let mut why = ptr::null();
 
-    for i in 0..n {
-        // SAFETY: `wanted` has `n` entries.
-        if unsafe { *wanted.add(i as usize) } == 0 {
-            continue;
-        }
-        sift_pg_base::pg::check_interrupts()?;
-        // SAFETY: `chain.npages < count`.
-        let (dst, e_cur) = unsafe {
-            (
+        for i in 0..n {
+            if *wanted.add(i as usize) == 0 {
+                continue;
+            }
+            sift_pg_base::pg::check_interrupts()?;
+            let (dst, e_cur) = (
                 chain.arena.add((chain.npages as usize) * BLCKSZ),
                 &*ent.add(i as usize),
-            )
-        };
-        unsafe {
-            // SAFETY: reads data page inside `SIFT_HOST_TRY`.
+            );
+
             sift_pg_base::host_result!(sift_r3_cdd_read_page_try(
                 rdr.read,
                 rdr.ctx,
                 e_cur.blkno,
                 dst.cast(),
                 &mut why
-            ))
-        }?;
-        if why.is_null() {
-            // SAFETY: checks delta page.
-            why = unsafe { sift_col_delta_page_check(dst) };
+            ))?;
+            if why.is_null() {
+                why = sift_col_delta_page_check(dst);
+            }
+            if why.is_null() {
+                let prev = if i == 0 {
+                    INVALID_BLOCK_NUMBER
+                } else {
+                    (*ent.add((i - 1) as usize)).blkno
+                };
+                why = sift_col_delta_check_link(dst, i + 1, prev);
+            }
+            *chain.blks.add(chain.npages as usize) = e_cur.blkno;
+            chain.npages += 1;
+            if !why.is_null() {
+                break;
+            }
         }
-        if why.is_null() {
-            let prev = if i == 0 {
-                INVALID_BLOCK_NUMBER
-            } else {
-                // SAFETY: `i > 0`.
-                unsafe { (*ent.add((i - 1) as usize)).blkno }
-            };
-            // SAFETY: checks chain link.
-            why = unsafe { sift_col_delta_check_link(dst, i + 1, prev) };
-        }
-        // SAFETY: `chain.npages < count`.
-        unsafe { *chain.blks.add(chain.npages as usize) = e_cur.blkno };
-        chain.npages += 1;
-        if !why.is_null() {
-            break;
-        }
+        *why_out = why;
+        Ok(())
     }
-    // SAFETY: caller provides writable `why_out`.
-    unsafe { *why_out = why };
-    Ok(())
 }
 
 /// Entrypoint for `sift_cddir_read_entries`.
@@ -614,19 +601,19 @@ pub unsafe fn sift_rs_cddir_read_entries(
     why_out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let count = n.max(0) as usize;
-    let mut wanted = vec![0u8; count.max(1)];
-    let mut keep = 0;
-    for (i, w) in wanted.iter_mut().enumerate().take(count) {
-        // SAFETY: `ent` has `count` elements.
-        let ok = unsafe { sift_cddir_entry_wanted(ent.add(i), prune) };
-        if ok {
-            *w = 1;
-            keep += 1;
-        }
-    }
-    // SAFETY: forwards to `sift_rs_cddir_read_selected`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let count = n.max(0) as usize;
+        let mut wanted = vec![0u8; count.max(1)];
+        let mut keep = 0;
+        for (i, w) in wanted.iter_mut().enumerate().take(count) {
+            let ok = sift_cddir_entry_wanted(ent.add(i), prune);
+            if ok {
+                *w = 1;
+                keep += 1;
+            }
+        }
+
         crate::guard::run_ffi(err, || {
             sift_rs_cddir_read_selected(ent, n, wanted.as_ptr(), keep, reader, out, why_out)
         })
@@ -649,17 +636,15 @@ pub unsafe fn sift_rs_cddir_read_entries_cov(
     why_out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: checks `prune == NULL || prune->part_gen == 0`.
-    if prune.is_null() || unsafe { (*prune).part_gen } == 0 {
-        // SAFETY: forwards to `sift_rs_cddir_read_entries`.
-        return unsafe { sift_rs_cddir_read_entries(ent, n, reader, prune, out, why_out, err) };
-    }
-    let count = n.max(0) as usize;
-    let mut wanted = vec![0u8; count.max(1)];
-    // SAFETY: `prune` is non-null.
-    let pr = unsafe { &*prune };
-    // SAFETY: marks wanted pages from sparse coverage.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if prune.is_null() || (*prune).part_gen == 0 {
+            return sift_rs_cddir_read_entries(ent, n, reader, prune, out, why_out, err);
+        }
+        let count = n.max(0) as usize;
+        let mut wanted = vec![0u8; count.max(1)];
+        let pr = &*prune;
+
         let _ = sift_cddir_cov_mark_pages(
             cov,
             ncov,
@@ -670,19 +655,16 @@ pub unsafe fn sift_rs_cddir_read_entries_cov(
             wanted.as_mut_ptr(),
             n,
         );
-    }
-    let mut keep = 0;
-    for (i, w) in wanted.iter_mut().enumerate().take(count) {
-        // SAFETY: `ent` has `count` elements.
-        if *w != 0 && unsafe { sift_cddir_entry_wanted(ent.add(i), prune) } {
-            keep += 1;
-        } else {
-            *w = 0;
+
+        let mut keep = 0;
+        for (i, w) in wanted.iter_mut().enumerate().take(count) {
+            if *w != 0 && sift_cddir_entry_wanted(ent.add(i), prune) {
+                keep += 1;
+            } else {
+                *w = 0;
+            }
         }
-    }
-    if keep == 0 {
-        // SAFETY: updates testing counter and returns empty chain.
-        unsafe {
+        if keep == 0 {
             sift_r3_cdd_inc_v2_neg_hits();
             let c = &mut *out;
             c.arena = ptr::null_mut();
@@ -690,11 +672,10 @@ pub unsafe fn sift_rs_cddir_read_entries_cov(
             c.npages = 0;
             c.nchain = n;
             *why_out = ptr::null();
+
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    // SAFETY: reads selected pages.
-    unsafe {
+
         crate::guard::run_ffi(err, || {
             sift_rs_cddir_read_selected(ent, n, wanted.as_ptr(), keep, reader, out, why_out)
         })
@@ -710,44 +691,39 @@ pub unsafe fn sift_rs_col_delta_chain_extents(
     n_out: *mut c_int,
     ext_out: *mut *mut CSiftExtent,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `c_ptr` is valid.
-    let c = unsafe { &*c_ptr };
-    let total = (c.npages + c.ndir).max(0) as usize;
-    let x = pg_alloc_in(
-        ptr::null_mut(),
-        total.max(1) * size_of::<CSiftExtent>(),
-        false,
-    )?
-    .cast::<CSiftExtent>();
-    for (i, &blk) in unsafe { sift_pg_base::guard::opt_slice(c.blks, c.npages.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        // SAFETY: `i < total`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let c = &*c_ptr;
+        let total = (c.npages + c.ndir).max(0) as usize;
+        let x = pg_alloc_in(
+            ptr::null_mut(),
+            total.max(1) * size_of::<CSiftExtent>(),
+            false,
+        )?
+        .cast::<CSiftExtent>();
+        for (i, &blk) in sift_pg_base::guard::opt_slice(c.blks, c.npages.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
             *x.add(i) = CSiftExtent {
                 start: blk,
                 nblocks: 1,
-            }
-        };
-    }
-    let base = c.npages.max(0) as usize;
-    for (i, &blk) in unsafe { sift_pg_base::guard::opt_slice(c.dir_blks, c.ndir.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        // SAFETY: `base + i < total`.
-        unsafe {
+            };
+        }
+        let base = c.npages.max(0) as usize;
+        for (i, &blk) in sift_pg_base::guard::opt_slice(c.dir_blks, c.ndir.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
             *x.add(base + i) = CSiftExtent {
                 start: blk,
                 nblocks: 1,
-            }
-        };
-    }
-    // SAFETY: caller provides writable `n_out` and `ext_out`.
-    unsafe {
+            };
+        }
+
         *n_out = total as c_int;
         *ext_out = x;
+
+        Ok(())
     }
-    Ok(())
 }

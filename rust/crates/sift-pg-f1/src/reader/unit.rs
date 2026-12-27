@@ -48,61 +48,60 @@ unsafe fn cube_need(
     with_dims: bool,
     cn: &mut SiftCRollupNeedC,
 ) {
-    cn.ndims = if with_dims { need.ndims } else { 0 };
-    for j in 0..(cn.ndims as usize) {
-        let leaf = need.dim[j];
-        // SAFETY: when non-null, `col_of_leaf` maps `leaf`.
-        cn.dim[j] = if col_of_leaf.is_null() {
-            leaf as i16
-        } else {
-            // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-            unsafe { *col_of_leaf.add(leaf as usize) as i16 }
-        };
-    }
-    cn.nmeas = need.nmeas;
-    for m in 0..(need.nmeas as usize) {
-        let leaf = need.meas[m].leaf;
-        // SAFETY: when non-null, `col_of_leaf` maps `leaf`.
-        cn.meas[m].leaf = if col_of_leaf.is_null() {
-            leaf as i16
-        } else {
-            // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-            unsafe { *col_of_leaf.add(leaf as usize) as i16 }
-        };
-        cn.meas[m].sums = need.meas[m].sums;
-        cn.meas[m].minmax = need.meas[m].minmax;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        cn.ndims = if with_dims { need.ndims } else { 0 };
+        for j in 0..(cn.ndims as usize) {
+            let leaf = need.dim[j];
+            cn.dim[j] = if col_of_leaf.is_null() {
+                leaf as i16
+            } else {
+                *col_of_leaf.add(leaf as usize) as i16
+            };
+        }
+        cn.nmeas = need.nmeas;
+        for m in 0..(need.nmeas as usize) {
+            let leaf = need.meas[m].leaf;
+            cn.meas[m].leaf = if col_of_leaf.is_null() {
+                leaf as i16
+            } else {
+                *col_of_leaf.add(leaf as usize) as i16
+            };
+            cn.meas[m].sums = need.meas[m].sums;
+            cn.meas[m].minmax = need.meas[m].minmax;
+        }
     }
 }
 
 unsafe fn hist_of(d: &SiftCHistDimC, leaf_of_col: *const c_int, h: &mut SiftSrcHistC) -> bool {
-    // SAFETY: zero-init `SiftSrcHistC`.
-    *h = unsafe { core::mem::zeroed() };
-    h.ngroups = d.ngroups;
-    h.has_null = d.has_null;
-    h.key = d.key;
-    h.count = d.count;
-    h.nmeas = d.nmeas;
-    h.grain = d.leaf / SIFT_PAGG_CAL;
-    for m in 0..(d.nmeas as usize) {
-        let mc = c_int::from(d.meas[m]);
-        // SAFETY: when non-null, `leaf_of_col` maps `mc`.
-        let leaf = if leaf_of_col.is_null() {
-            mc
-        } else {
-            // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-            unsafe { *leaf_of_col.add(mc as usize) }
-        };
-        h.meas[m] = leaf;
-        if leaf < 0 {
-            return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *h = core::mem::zeroed();
+        h.ngroups = d.ngroups;
+        h.has_null = d.has_null;
+        h.key = d.key;
+        h.count = d.count;
+        h.nmeas = d.nmeas;
+        h.grain = d.leaf / SIFT_PAGG_CAL;
+        for m in 0..(d.nmeas as usize) {
+            let mc = c_int::from(d.meas[m]);
+            let leaf = if leaf_of_col.is_null() {
+                mc
+            } else {
+                *leaf_of_col.add(mc as usize)
+            };
+            h.meas[m] = leaf;
+            if leaf < 0 {
+                return false;
+            }
+            h.nn[m] = d.nn[m];
+            h.sum[m] = d.sum[m].cast();
+            h.sumf[m] = d.sumf[m];
+            h.min[m] = d.min[m];
+            h.max[m] = d.max[m];
         }
-        h.nn[m] = d.nn[m];
-        h.sum[m] = d.sum[m].cast();
-        h.sumf[m] = d.sumf[m];
-        h.min[m] = d.min[m];
-        h.max[m] = d.max[m];
+        true
     }
-    true
 }
 
 unsafe fn unit_exact(unit: *const SiftColUnitC) -> Result<bool, SiftError> {
@@ -113,24 +112,23 @@ unsafe fn unit_exact(unit: *const SiftColUnitC) -> Result<bool, SiftError> {
 }
 
 pub(crate) unsafe fn f1_unit_rows_impl(unit: *mut SiftColUnitC) -> Result<c_int, SiftError> {
-    // SAFETY: `unit` is valid.
-    let uref = unsafe { &*unit };
-    if uref.nsu > 0 {
-        return Ok(uref.nrows as c_int);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let uref = &*unit;
+        if uref.nsu > 0 {
+            return Ok(uref.nrows as c_int);
+        }
+        let mut seg = ptr::null_mut();
+        let mut u: u32 = 0;
+        if !sift_col_unit_stored(unit, &mut seg, &mut u) {
+            return Ok(-1);
+        }
+        if unit_exact(unit)? {
+            return Ok(uref.nrows as c_int);
+        }
+        let nr = unit_net_rows_try(unit)?;
+        Ok(nr)
     }
-    let mut seg = ptr::null_mut();
-    let mut u: u32 = 0;
-    // SAFETY: `unit`, `seg`, `u` are valid.
-    if !unsafe { sift_col_unit_stored(unit, &mut seg, &mut u) } {
-        return Ok(-1);
-    }
-    // SAFETY: `unit` is valid.
-    if unsafe { unit_exact(unit)? } {
-        return Ok(uref.nrows as c_int);
-    }
-    // SAFETY: `unit`, `nr` are valid.
-    let nr = unsafe { unit_net_rows_try(unit) }?;
-    Ok(nr)
 }
 
 /// # Safety
@@ -153,50 +151,45 @@ pub(crate) unsafe fn f1_unit_head_impl(
     want: u32,
     out: *mut SiftCHeadEntC,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `unit` is valid.
-    if unsafe { (*unit).nsu } > 0 {
-        return Ok(false);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if (*unit).nsu > 0 {
+            return Ok(false);
+        }
+        let mut seg = ptr::null_mut();
+        let mut u: u32 = 0;
+        if !sift_col_unit_stored(unit, &mut seg, &mut u) {
+            return Ok(false);
+        }
+        if !unit_exact(unit)? {
+            return Ok(false);
+        }
+        let mut r = SiftCRunC::default();
+        let mut at: u64 = 0;
+        let has_run = host_out(false, |output, err| {
+            cseg_run_try(seg, col, u, &mut r, &mut at, output, err)
+        })?;
+        if !has_run {
+            return Ok(false);
+        }
+        let (mut nlo, mut nhi) = (0u32, 0u32);
+        if !crun_head_info(&r, &mut nlo, &mut nhi) {
+            return Ok(false);
+        }
+        let avail = if desc { nhi } else { nlo };
+        if avail < want {
+            return Ok(false);
+        }
+        let mut e = [SiftCHeadEntC { key: 0, addr: 0 }; 2 * SIFT_CRUN_HEAD_MAX as usize];
+        host_result!(cseg_run_heads_try(seg, at, &r, e.as_mut_ptr()))?;
+        let src = if desc {
+            e.as_ptr().add(nlo as usize)
+        } else {
+            e.as_ptr()
+        };
+        ptr::copy_nonoverlapping(src, out, want as usize);
+        Ok(true)
     }
-    let mut seg = ptr::null_mut();
-    let mut u: u32 = 0;
-    // SAFETY: `unit`, `seg`, `u` are valid.
-    if !unsafe { sift_col_unit_stored(unit, &mut seg, &mut u) } {
-        return Ok(false);
-    }
-    // SAFETY: `unit` is valid.
-    if !unsafe { unit_exact(unit)? } {
-        return Ok(false);
-    }
-    let mut r = SiftCRunC::default();
-    let mut at: u64 = 0;
-    // SAFETY: `seg`, `r`, `at`, `has_run` are valid.
-    let has_run = host_out(false, |output, err| unsafe {
-        cseg_run_try(seg, col, u, &mut r, &mut at, output, err)
-    })?;
-    if !has_run {
-        return Ok(false);
-    }
-    let (mut nlo, mut nhi) = (0u32, 0u32);
-    // SAFETY: `r`, `nlo`, `nhi` are valid.
-    if !unsafe { crun_head_info(&r, &mut nlo, &mut nhi) } {
-        return Ok(false);
-    }
-    let avail = if desc { nhi } else { nlo };
-    if avail < want {
-        return Ok(false);
-    }
-    let mut e = [SiftCHeadEntC { key: 0, addr: 0 }; 2 * SIFT_CRUN_HEAD_MAX as usize];
-    // SAFETY: `seg`, `r`, `e` are valid.
-    unsafe { host_result!(cseg_run_heads_try(seg, at, &r, e.as_mut_ptr())) }?;
-    let src = if desc {
-        // SAFETY: `nlo <= SIFT_CRUN_HEAD_MAX` and `nlo + want <= 2 * SIFT_CRUN_HEAD_MAX`.
-        unsafe { e.as_ptr().add(nlo as usize) }
-    } else {
-        e.as_ptr()
-    };
-    // SAFETY: `out` has room for `want` entries.
-    unsafe { ptr::copy_nonoverlapping(src, out, want as usize) };
-    Ok(true)
 }
 
 /// # Safety
@@ -268,25 +261,23 @@ pub(crate) unsafe fn f1_unit_hist_impl(
     hdict: &mut SiftSrcDictC,
     h: &mut SiftSrcHistC,
 ) -> Result<bool, SiftError> {
-    let mut cn = SiftCRollupNeedC::default();
-    // SAFETY: `col_of_leaf` is null or maps leaves in `need`.
-    unsafe { cube_need(need, col_of_leaf, false, &mut cn) };
-    // SAFETY: zero-init C output structs.
-    let mut d: SiftCHistDimC = unsafe { core::mem::zeroed() };
-    // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-    let mut dict: SiftColDictC = unsafe { core::mem::zeroed() };
-    let mut ok = false;
-    // SAFETY: `unit`, `mcxt`, `cn`, `d`, `dict`, `ok` are valid.
-    unsafe { sift_rs_col_unit_hist(unit, col, mcxt, &cn, &mut d, &mut dict, &mut ok) }?;
-    // SAFETY: `leaf_of_col` is null or maps columns in `d`.
-    if !ok || !unsafe { hist_of(&d, leaf_of_col, h) } {
-        return Ok(false);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut cn = SiftCRollupNeedC::default();
+        cube_need(need, col_of_leaf, false, &mut cn);
+        let mut d: SiftCHistDimC = core::mem::zeroed();
+        let mut dict: SiftColDictC = core::mem::zeroed();
+        let mut ok = false;
+        sift_rs_col_unit_hist(unit, col, mcxt, &cn, &mut d, &mut dict, &mut ok)?;
+        if !ok || !hist_of(&d, leaf_of_col, h) {
+            return Ok(false);
+        }
+        if def.store == SIFT_COLS_STR {
+            src_dict_plain(&dict, hdict);
+            h.dict = hdict;
+        }
+        Ok(true)
     }
-    if def.store == SIFT_COLS_STR {
-        src_dict_plain(&dict, hdict);
-        h.dict = hdict;
-    }
-    Ok(true)
 }
 
 /// C-ABI FFI entrypoint.
@@ -306,9 +297,9 @@ pub(crate) unsafe fn sift_rs_f1_unit_hist(
     h: *mut SiftSrcHistC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let r = unsafe {
-        f1_unit_hist_impl(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = f1_unit_hist_impl(
             unit,
             col,
             &*def,
@@ -318,11 +309,10 @@ pub(crate) unsafe fn sift_rs_f1_unit_hist(
             &*need,
             &mut *hdict,
             &mut *h,
-        )?
-    };
-    // SAFETY: `out` is valid.
-    unsafe { *out = r };
-    Ok(())
+        )?;
+        *out = r;
+        Ok(())
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -336,68 +326,61 @@ pub(crate) unsafe fn f1_unit_rollup_impl(
     rdict: *mut SiftSrcDictC,
     r: &mut SiftSrcRollupC,
 ) -> Result<bool, SiftError> {
-    let mut cn = SiftCRollupNeedC::default();
-    let cn_ptr = if need.is_null() {
-        ptr::null()
-    } else {
-        // SAFETY: `need` and `col_of_leaf` are valid.
-        unsafe { cube_need(&*need, col_of_leaf, true, &mut cn) };
-        &cn as *const SiftCRollupNeedC
-    };
-    // SAFETY: zero-init C output structs.
-    let mut c: SiftCRollupC = unsafe { core::mem::zeroed() };
-    // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-    let mut dict: [SiftColDictC; SIFT_SRC_MAX_RDIMS] = unsafe { core::mem::zeroed() };
-    let mut ok = false;
-    // SAFETY: `unit`, `mcxt`, `cn_ptr`, `c`, `dict`, `ok` are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        sift_rs_col_unit_rollup(unit, list, mcxt, cn_ptr, &mut c, dict.as_mut_ptr(), &mut ok)
-    }?;
-    if !ok {
-        return Ok(false);
-    }
-    // SAFETY: zero-init `SiftSrcRollupC`.
-    *r = unsafe { core::mem::zeroed() };
-    r.ntuples = c.ntuples;
-    r.ndims = c.ndims;
-    r.count = c.count;
-    r.nmeas = c.nmeas;
-    let map_leaf = |col: c_int| -> Option<c_int> {
-        let leaf = if leaf_of_col.is_null() {
-            col
+        let mut cn = SiftCRollupNeedC::default();
+        let cn_ptr = if need.is_null() {
+            ptr::null()
         } else {
-            // SAFETY: when non-null, `leaf_of_col` maps `col`.
-            unsafe { *leaf_of_col.add(col as usize) }
+            cube_need(&*need, col_of_leaf, true, &mut cn);
+            &cn as *const SiftCRollupNeedC
         };
-        (leaf >= 0).then_some(leaf)
-    };
-    for (j, dj) in dict.iter().enumerate().take(c.ndims as usize) {
-        let Some(leaf) = map_leaf(c_int::from(c.dim[j])) else {
-            r.dim[j] = -1;
+        let mut c: SiftCRollupC = core::mem::zeroed();
+        let mut dict: [SiftColDictC; SIFT_SRC_MAX_RDIMS] = core::mem::zeroed();
+        let mut ok = false;
+
+        sift_rs_col_unit_rollup(unit, list, mcxt, cn_ptr, &mut c, dict.as_mut_ptr(), &mut ok)?;
+        if !ok {
             return Ok(false);
+        }
+        *r = core::mem::zeroed();
+        r.ntuples = c.ntuples;
+        r.ndims = c.ndims;
+        r.count = c.count;
+        r.nmeas = c.nmeas;
+        let map_leaf = |col: c_int| -> Option<c_int> {
+            let leaf = if leaf_of_col.is_null() {
+                col
+            } else {
+                *leaf_of_col.add(col as usize)
+            };
+            (leaf >= 0).then_some(leaf)
         };
-        r.dim[j] = leaf;
-        r.key[j] = c.key[j];
-        r.isnull[j] = c.isnull[j];
-        if !dj.off.is_null() {
-            // SAFETY: `rdict` has room for `SIFT_SRC_MAX_RDIMS` entries.
-            unsafe {
+        for (j, dj) in dict.iter().enumerate().take(c.ndims as usize) {
+            let Some(leaf) = map_leaf(c_int::from(c.dim[j])) else {
+                r.dim[j] = -1;
+                return Ok(false);
+            };
+            r.dim[j] = leaf;
+            r.key[j] = c.key[j];
+            r.isnull[j] = c.isnull[j];
+            if !dj.off.is_null() {
                 let dst = &mut *rdict.add(j);
                 src_dict_plain(dj, dst);
                 r.dict[j] = dst;
             }
         }
+        for m in 0..(c.nmeas as usize) {
+            let Some(leaf) = map_leaf(c_int::from(c.meas[m])) else {
+                r.meas[m] = -1;
+                return Ok(false);
+            };
+            r.meas[m] = leaf;
+            (r.nn[m], r.sum[m], r.sumf[m]) = (c.nn[m], c.sum[m].cast(), c.sumf[m]);
+            (r.min[m], r.max[m], r.minf[m], r.maxf[m]) = (c.min[m], c.max[m], c.minf[m], c.maxf[m]);
+        }
+        Ok(true)
     }
-    for m in 0..(c.nmeas as usize) {
-        let Some(leaf) = map_leaf(c_int::from(c.meas[m])) else {
-            r.meas[m] = -1;
-            return Ok(false);
-        };
-        r.meas[m] = leaf;
-        (r.nn[m], r.sum[m], r.sumf[m]) = (c.nn[m], c.sum[m].cast(), c.sumf[m]);
-        (r.min[m], r.max[m], r.minf[m], r.maxf[m]) = (c.min[m], c.max[m], c.minf[m], c.maxf[m]);
-    }
-    Ok(true)
 }
 
 /// C-ABI FFI entrypoint.
@@ -416,9 +399,9 @@ pub(crate) unsafe fn sift_rs_f1_unit_rollup(
     r: *mut SiftSrcRollupC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let ok = unsafe {
-        f1_unit_rollup_impl(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ok = f1_unit_rollup_impl(
             unit,
             list,
             mcxt,
@@ -427,11 +410,10 @@ pub(crate) unsafe fn sift_rs_f1_unit_rollup(
             need,
             rdict,
             &mut *r,
-        )?
-    };
-    // SAFETY: `out` is valid.
-    unsafe { *out = ok };
-    Ok(())
+        )?;
+        *out = ok;
+        Ok(())
+    }
 }
 
 pub(crate) unsafe fn f1_unit_presence_impl(

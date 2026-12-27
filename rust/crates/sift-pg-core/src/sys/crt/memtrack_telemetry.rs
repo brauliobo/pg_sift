@@ -190,28 +190,28 @@ pub unsafe extern "C" fn sift_rs_memt_dump_trace(
     ) -> SiftStatus,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let rows = mark_rows(|m| {
-            let samples = m.trace.iter().flat_map(|tr| &tr.samples);
-            let rows = samples.flat_map(|s| {
-                let total = (m.name.clone(), s.seq, "(tree)".to_owned(), s.total);
-                iter::once(total).chain(
-                    s.kinds
-                        .iter()
-                        .map(|(k, b)| (m.name.clone(), s.seq, k.clone(), *b)),
-                )
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let rows = mark_rows(|m| {
+                let samples = m.trace.iter().flat_map(|tr| &tr.samples);
+                let rows = samples.flat_map(|s| {
+                    let total = (m.name.clone(), s.seq, "(tree)".to_owned(), s.total);
+                    iter::once(total).chain(
+                        s.kinds
+                            .iter()
+                            .map(|(k, b)| (m.name.clone(), s.seq, k.clone(), *b)),
+                    )
+                });
+                rows.collect()
             });
-            rows.collect()
-        });
-        for (scope, seq, kind, bytes) in rows {
-            // SAFETY: both names are NUL-terminated and `emit_cb` is `SIFT_HOST_TRY`-guarded.
-            emit_named(scope, kind, |s, k, eb| unsafe {
-                emit_cb(ctx, s, seq, k, bytes, eb)
-            })?;
-        }
-        Ok(())
-    };
-    unsafe { run_ffi(err, _f) }
+            for (scope, seq, kind, bytes) in rows {
+                emit_named(scope, kind, |s, k, eb| emit_cb(ctx, s, seq, k, bytes, eb))?;
+            }
+            Ok(())
+        };
+        run_ffi(err, _f)
+    }
 }
 
 /// Iterates tree-kinds rows (`emit_cb(ctx, scope, kind, count, bytes, err)`) guarded by `SIFT_HOST_TRY`.
@@ -230,27 +230,27 @@ pub unsafe extern "C" fn sift_rs_memt_dump_kinds(
     ) -> SiftStatus,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let rows = mark_rows(|m| {
-            let Some(k) = m.tree_kinds.as_ref().filter(|_| m.tree_peak != 0) else {
-                return Vec::new();
-            };
-            let total = (m.name.clone(), "(tree)".to_owned(), 0, m.tree_peak);
-            let kinds = k
-                .entries
-                .iter()
-                .map(|e| (m.name.clone(), e.name.clone(), e.count, e.bytes));
-            iter::once(total).chain(kinds).collect()
-        });
-        for (scope, kind, cnt, bytes) in rows {
-            // SAFETY: both names are NUL-terminated and `emit_cb` is `SIFT_HOST_TRY`-guarded.
-            emit_named(scope, kind, |s, k, eb| unsafe {
-                emit_cb(ctx, s, k, cnt, bytes, eb)
-            })?;
-        }
-        Ok(())
-    };
-    unsafe { run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let rows = mark_rows(|m| {
+                let Some(k) = m.tree_kinds.as_ref().filter(|_| m.tree_peak != 0) else {
+                    return Vec::new();
+                };
+                let total = (m.name.clone(), "(tree)".to_owned(), 0, m.tree_peak);
+                let kinds = k
+                    .entries
+                    .iter()
+                    .map(|e| (m.name.clone(), e.name.clone(), e.count, e.bytes));
+                iter::once(total).chain(kinds).collect()
+            });
+            for (scope, kind, cnt, bytes) in rows {
+                emit_named(scope, kind, |s, k, eb| emit_cb(ctx, s, k, cnt, bytes, eb))?;
+            }
+            Ok(())
+        };
+        run_ffi(err, _f)
+    }
 }
 
 /// Async-signal-safe parser for `RssAnon:` inside `/proc/self/status` bytes.

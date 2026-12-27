@@ -15,9 +15,9 @@ pub unsafe fn sift_rs_f2a_v3_dayrange_cube(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `v3_days_scan`.
-    match unsafe {
-        v3_days_scan(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match v3_days_scan(
             m,
             key_ord,
             excl_mode,
@@ -27,14 +27,13 @@ pub unsafe fn sift_rs_f2a_v3_dayrange_cube(
             ptr::null_mut(),
             ptr::null_mut(),
             err,
-        )
-    } {
-        Ok(ok) => {
-            // SAFETY: `ok_out` is valid.
-            unsafe { *ok_out = ok };
-            SiftStatus::Ok
+        ) {
+            Ok(ok) => {
+                *ok_out = ok;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
 
@@ -54,9 +53,9 @@ pub unsafe fn sift_rs_f2a_v3_days_cubes(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `v3_days_scan`.
-    match unsafe {
-        v3_days_scan(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match v3_days_scan(
             m,
             key_ord,
             excl_mode,
@@ -66,14 +65,13 @@ pub unsafe fn sift_rs_f2a_v3_days_cubes(
             day,
             has,
             err,
-        )
-    } {
-        Ok(ok) => {
-            // SAFETY: `ok_out` is valid.
-            unsafe { *ok_out = ok };
-            SiftStatus::Ok
+        ) {
+            Ok(ok) => {
+                *ok_out = ok;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
 
@@ -90,13 +88,12 @@ pub unsafe fn sift_rs_f2a_v3_excl_cube(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { crate::f2::cube::abi::sift_f2a_phase_visit_v3(19) };
-    let mut have = false;
-    if month == SIFT_SCOPE_NO_MONTH {
-        // SAFETY: folds all-time excluded cubes.
-        let ok = match unsafe {
-            v3_fold_excl_blobs(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        crate::f2::cube::abi::sift_f2a_phase_visit_v3(19);
+        let mut have = false;
+        if month == SIFT_SCOPE_NO_MONTH {
+            let ok = match v3_fold_excl_blobs(
                 m,
                 key_ord,
                 out,
@@ -104,27 +101,22 @@ pub unsafe fn sift_rs_f2a_v3_excl_cube(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 err,
-            )
-        } {
-            Ok(v) => v,
-            Err(st) => {
-                if have {
-                    // SAFETY: cleans up on error.
-                    unsafe { sift_scube_free(out) };
+            ) {
+                Ok(v) => v,
+                Err(st) => {
+                    if have {
+                        sift_scube_free(out);
+                    }
+                    return st;
                 }
-                return st;
+            };
+            if !ok && have {
+                sift_scube_free(out);
             }
-        };
-        if !ok && have {
-            // SAFETY: cleans up on corruption.
-            unsafe { sift_scube_free(out) };
+            *ok_out = ok && have;
+            return SiftStatus::Ok;
         }
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = ok && have };
-        return SiftStatus::Ok;
-    }
-    // SAFETY: collects excluded months and merges matching month.
-    unsafe {
+
         with_v3_excl_months(m, key_ord, err, |months| {
             let mut st = SiftStatus::Ok;
             for i in 0..months.n {
@@ -154,14 +146,12 @@ unsafe fn with_v3_excl_months(
     err: *mut SiftErrBuf,
     body: impl FnOnce(&mut SiftScopeMonthTableC) -> SiftStatus,
 ) -> Result<SiftStatus, SiftStatus> {
-    let mut months = core::mem::MaybeUninit::<SiftScopeMonthTableC>::zeroed();
-    // SAFETY: initializes month table.
-    unsafe { sift_smonth_init(months.as_mut_ptr()) };
-    // SAFETY: `months` is initialized.
-    let months = unsafe { months.assume_init_mut() };
-    // SAFETY: collects excluded months.
-    let ok = match unsafe {
-        v3_fold_excl_blobs(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut months = core::mem::MaybeUninit::<SiftScopeMonthTableC>::zeroed();
+        sift_smonth_init(months.as_mut_ptr());
+        let months = months.assume_init_mut();
+        let ok = match v3_fold_excl_blobs(
             m,
             key_ord,
             ptr::null_mut(),
@@ -169,24 +159,21 @@ unsafe fn with_v3_excl_months(
             months,
             ptr::null_mut(),
             err,
-        )
-    } {
-        Ok(v) => v,
-        Err(st) => {
-            // SAFETY: frees `months`.
-            unsafe { sift_smonth_free(months) };
-            return Err(st);
+        ) {
+            Ok(v) => v,
+            Err(st) => {
+                sift_smonth_free(months);
+                return Err(st);
+            }
+        };
+        if !ok {
+            sift_smonth_free(months);
+            return Err(SiftStatus::Ok);
         }
-    };
-    if !ok {
-        // SAFETY: frees `months`.
-        unsafe { sift_smonth_free(months) };
-        return Err(SiftStatus::Ok);
+        let st = body(months);
+        sift_smonth_free(months);
+        Ok(st)
     }
-    let st = body(months);
-    // SAFETY: frees `months`.
-    unsafe { sift_smonth_free(months) };
-    Ok(st)
 }
 
 /// FFI entrypoint for `sift_v3_excl_year_cube`.
@@ -202,10 +189,10 @@ pub unsafe fn sift_rs_f2a_v3_excl_year_cube(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { crate::f2::cube::abi::sift_f2a_phase_visit_v3(20) };
-    // SAFETY: collects excluded months and merges year.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        crate::f2::cube::abi::sift_f2a_phase_visit_v3(20);
+
         with_v3_excl_months(m, key_ord, err, |months| {
             let mut have = false;
             let mut st = SiftStatus::Ok;
@@ -243,15 +230,13 @@ pub unsafe fn sift_rs_f2a_v3_key_months(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: output pointers are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *months_out = ptr::null_mut();
         *n_out = 0;
-    }
-    let mut ids: Vec<i32> = Vec::new();
-    // SAFETY: collects month ids across key blobs.
-    let ok = match unsafe {
-        v3_foreach_key_blob_bounds(
+
+        let mut ids: Vec<i32> = Vec::new();
+        let ok = match v3_foreach_key_blob_bounds(
             m,
             key_ord,
             false,
@@ -262,7 +247,6 @@ pub unsafe fn sift_rs_f2a_v3_key_months(
                 if bh.months_len == 0 {
                     return Ok(true);
                 }
-                // SAFETY: views month blob bytes and collects month IDs.
                 with_v3_months_slice(part_cubes.cast(), bh, payload_off, err, |msl| {
                     let mut pos = 0usize;
                     let mut valid = true;
@@ -288,25 +272,23 @@ pub unsafe fn sift_rs_f2a_v3_key_months(
                     Ok(valid && pos == msl.len())
                 })
             },
-        )
-    } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    if !ok || ids.is_empty() {
-        return SiftStatus::Ok;
-    }
-    ids.sort_unstable();
-    ids.dedup();
-    // SAFETY: allocates output array in `CurrentMemoryContext`.
-    let out = unsafe { palloc(ids.len() * size_of::<i32>(), false) }.cast::<i32>();
-    // SAFETY: copies deduped month ids.
-    unsafe {
+        ) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        if !ok || ids.is_empty() {
+            return SiftStatus::Ok;
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        let out = palloc(ids.len() * size_of::<i32>(), false).cast::<i32>();
+
         sift_pg_base::guard::write_slice(out, ids.as_ref());
         *months_out = out;
         *n_out = ids.len() as u32;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_v3_excl_months`.
@@ -320,15 +302,13 @@ pub unsafe fn sift_rs_f2a_v3_excl_months(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { crate::f2::cube::abi::sift_f2a_phase_visit_v3(21) };
-    // SAFETY: output pointers are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        crate::f2::cube::abi::sift_f2a_phase_visit_v3(21);
+
         *months_out = ptr::null_mut();
         *n_out = 0;
-    }
-    // SAFETY: collects excluded months and exports sorted month ids.
-    unsafe {
+
         with_v3_excl_months(m, key_ord, err, |months| {
             if months.n == 0 {
                 return SiftStatus::Ok;
@@ -412,37 +392,33 @@ pub unsafe fn sift_rs_f2a_v3_contrib_entry_at(
     cube_len: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: queries v3 info.
-    let info = unsafe { query_v3_info(m) };
-    let res: Result<(u64, u64, u32), SiftStatus> = if is_v3 {
-        // SAFETY: reads route entry `idx`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let info = query_v3_info(m);
+        let res: Result<(u64, u64, u32), SiftStatus> = if is_v3 {
             crate::f2::cube::read_pod::<ScopeKeyPartEntryC>(
                 info.key_part_route,
                 dir_off + u64::from(idx) * (size_of::<ScopeKeyPartEntryC>() as u64),
                 err,
             )
             .map(|e| (e.partition_id, e.cube_off, e.cube_len))
-        }
-    } else {
-        // SAFETY: reads part_contrib entry `idx`.
-        unsafe {
+        } else {
             crate::f2::cube::read_pod::<SiftScopePartContribEntryC>(
                 info.part_contrib,
                 dir_off + u64::from(idx) * (size_of::<SiftScopePartContribEntryC>() as u64),
                 err,
             )
             .map(|e| (e.part_id, e.cube_off, e.cube_len))
-        }
-    };
-    let (pid, coff, clen) = match res {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    *part_id = pid;
-    *cube_off = coff;
-    *cube_len = clen;
-    SiftStatus::Ok
+        };
+        let (pid, coff, clen) = match res {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        *part_id = pid;
+        *cube_off = coff;
+        *cube_len = clen;
+        SiftStatus::Ok
+    }
 }
 
 pub(crate) use self::sift_rs_f2a_v3_contrib_entry_at as v3_contrib_entry_at_inner;

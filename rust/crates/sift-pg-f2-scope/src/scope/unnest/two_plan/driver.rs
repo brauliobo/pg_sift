@@ -64,51 +64,50 @@ pub(crate) unsafe fn ts_fold_output(
     agg_valid: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let plan = unsafe { &*plan_raw };
-    let arm = &plan.arms[arm_idx as usize];
-    let nkeys = unsafe { (*(*arm.state).spec).nkeys };
-    let mut values = [0usize; SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS];
-    let mut nulls = [false; SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS];
-    for o in 0..plan.nout {
-        let out = &arm.out[o];
-        if !out.constant.is_null() {
-            let mut ci = CUNodeInfo::default();
-            unsafe { u_pg_node_unpack(out.constant, false, &mut ci) };
-            values[o] = ci.val;
-            nulls[o] = ci.b1;
-        } else if out.slot < nkeys {
-            let k = arm.key[out.slot as usize] as usize;
-            nulls[o] = ((valid >> k) & 1) == 0;
-            values[o] = if nulls[o] { 0 } else { unsafe { *key.add(k) } };
-        } else {
-            let j = (out.slot - nkeys) as usize;
-            values[o] = unsafe { *agg.add(j) };
-            nulls[o] = ((agg_valid >> j) & 1) == 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let plan = &*plan_raw;
+        let arm = &plan.arms[arm_idx as usize];
+        let nkeys = (*(*arm.state).spec).nkeys;
+        let mut values = [0usize; SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS];
+        let mut nulls = [false; SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS];
+        for o in 0..plan.nout {
+            let out = &arm.out[o];
+            if !out.constant.is_null() {
+                let mut ci = CUNodeInfo::default();
+                u_pg_node_unpack(out.constant, false, &mut ci);
+                values[o] = ci.val;
+                nulls[o] = ci.b1;
+            } else if out.slot < nkeys {
+                let k = arm.key[out.slot as usize] as usize;
+                nulls[o] = ((valid >> k) & 1) == 0;
+                values[o] = if nulls[o] { 0 } else { *key.add(k) };
+            } else {
+                let j = (out.slot - nkeys) as usize;
+                values[o] = *agg.add(j);
+                nulls[o] = ((agg_valid >> j) & 1) == 0;
+            }
         }
-    }
-    if spine.is_null() {
-        return unsafe {
-            sift_rs_two_fold_values(
+        if spine.is_null() {
+            return sift_rs_two_fold_values(
                 fold.cast(),
                 inputs.cast(),
                 values.as_ptr(),
                 nulls.as_ptr(),
                 ptr::null_mut(),
                 err,
-            )
+            );
+        }
+        let mut pvals = ptr::null_mut();
+        let mut pnulls = ptr::null_mut();
+        let nsk = if spine_keys.is_null() {
+            0
+        } else {
+            sift_r3_pg_list_len(spine_keys)
         };
-    }
-    let mut pvals = ptr::null_mut();
-    let mut pnulls = ptr::null_mut();
-    let nsk = if spine_keys.is_null() {
-        0
-    } else {
-        unsafe { sift_r3_pg_list_len(spine_keys) }
-    };
-    if *probed_spine {
-        let mut mk = ptr::null_mut();
-        crate::try_status!(unsafe {
-            t_pg_slot_ops(
+        if *probed_spine {
+            let mut mk = ptr::null_mut();
+            crate::try_status!(t_pg_slot_ops(
                 ptr::null_mut(),
                 probe,
                 -1,
@@ -116,41 +115,35 @@ pub(crate) unsafe fn ts_fold_output(
                 &mut pvals,
                 &mut pnulls,
                 err,
-            )
-        });
-        let mut same = true;
-        for si in 0..nsk {
-            let vn = unsafe { sift_r3_pg_list_nth(spine_keys, si) };
-            let mut vi = CUNodeInfo::default();
-            unsafe { u_pg_node_unpack(vn, false, &mut vi) };
-            let i = (vi.i2 - 1) as usize;
-            if unsafe { *pnulls.add(i) } != nulls[i]
-                || (!nulls[i] && unsafe { *pvals.add(i) } != values[i])
-            {
-                same = false;
-                break;
+            ));
+            let mut same = true;
+            for si in 0..nsk {
+                let vn = sift_r3_pg_list_nth(spine_keys, si);
+                let mut vi = CUNodeInfo::default();
+                u_pg_node_unpack(vn, false, &mut vi);
+                let i = (vi.i2 - 1) as usize;
+                if *pnulls.add(i) != nulls[i] || (!nulls[i] && *pvals.add(i) != values[i]) {
+                    same = false;
+                    break;
+                }
             }
-        }
-        if same {
-            let ls = *last_spine;
-            if !ls.is_null() {
-                return unsafe {
-                    sift_rs_two_fold_values(
+            if same {
+                let ls = *last_spine;
+                if !ls.is_null() {
+                    return sift_rs_two_fold_values(
                         fold.cast(),
                         inputs.cast(),
                         values.as_ptr(),
                         nulls.as_ptr(),
                         ls,
                         err,
-                    )
-                };
+                    );
+                }
+                return SiftStatus::Ok;
             }
-            return SiftStatus::Ok;
         }
-    }
-    let mut mk = ptr::null_mut();
-    crate::try_status!(unsafe {
-        t_pg_slot_ops(
+        let mut mk = ptr::null_mut();
+        crate::try_status!(t_pg_slot_ops(
             ptr::null_mut(),
             probe,
             0,
@@ -158,20 +151,17 @@ pub(crate) unsafe fn ts_fold_output(
             &mut pvals,
             &mut pnulls,
             err,
-        )
-    });
-    for si in 0..nsk {
-        let vn = unsafe { sift_r3_pg_list_nth(spine_keys, si) };
-        let mut vi = CUNodeInfo::default();
-        unsafe { u_pg_node_unpack(vn, false, &mut vi) };
-        let i = (vi.i2 - 1) as usize;
-        unsafe {
+        ));
+        for si in 0..nsk {
+            let vn = sift_r3_pg_list_nth(spine_keys, si);
+            let mut vi = CUNodeInfo::default();
+            u_pg_node_unpack(vn, false, &mut vi);
+            let i = (vi.i2 - 1) as usize;
+
             *pvals.add(i) = values[i];
             *pnulls.add(i) = nulls[i];
         }
-    }
-    crate::try_status!(unsafe {
-        t_pg_slot_ops(
+        crate::try_status!(t_pg_slot_ops(
             ptr::null_mut(),
             probe,
             1,
@@ -179,30 +169,28 @@ pub(crate) unsafe fn ts_fold_output(
             ptr::null_mut(),
             ptr::null_mut(),
             err,
-        )
-    });
-    crate::try_status!(unsafe { sift_rs_two_hash_probe(spine.cast(), probe, err) });
-    let mut sp = ptr::null_mut();
-    crate::try_status!(unsafe { sift_rs_two_hash_next(spine.cast(), &mut sp, err) });
-    *last_spine = sp;
-    *probed_spine = reuse_spine;
-    while !sp.is_null() {
-        crate::try_status!(unsafe {
-            sift_rs_two_fold_values(
+        ));
+        crate::try_status!(sift_rs_two_hash_probe(spine.cast(), probe, err));
+        let mut sp = ptr::null_mut();
+        crate::try_status!(sift_rs_two_hash_next(spine.cast(), &mut sp, err));
+        *last_spine = sp;
+        *probed_spine = reuse_spine;
+        while !sp.is_null() {
+            crate::try_status!(sift_rs_two_fold_values(
                 fold.cast(),
                 inputs.cast(),
                 values.as_ptr(),
                 nulls.as_ptr(),
                 sp,
                 err,
-            )
-        });
-        crate::try_status!(unsafe { sift_rs_two_hash_next(spine.cast(), &mut sp, err) });
-        if !sp.is_null() {
-            *probed_spine = false;
+            ));
+            crate::try_status!(sift_rs_two_hash_next(spine.cast(), &mut sp, err));
+            if !sp.is_null() {
+                *probed_spine = false;
+            }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -552,44 +540,44 @@ pub(crate) unsafe fn ts_scan_driver(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let plan = unsafe { &*plan_raw };
-    let ast_p = plan.base().state;
-    let ast = unsafe { &mut *ast_p };
-    let src = unsafe { &*ast.sources };
-    let scan_cx = unsafe { sift_f2agg_mcxt_create(cx, c"sift two streaming scan".as_ptr(), err) };
-    if scan_cx.is_null() {
-        return status_from_err(err);
-    }
-    let old_cx = unsafe { u_pg_mcxt_ctx(scan_cx, 2) };
-    let mut codes = ptr::null_mut();
-    let mut st = unsafe { t_pg_genkeys_new(scan_cx, ast.spec, &mut codes, err) };
-    if st != SiftStatus::Ok {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let plan = &*plan_raw;
+        let ast_p = plan.base().state;
+        let ast = &mut *ast_p;
+        let src = &*ast.sources;
+        let scan_cx = sift_f2agg_mcxt_create(cx, c"sift two streaming scan".as_ptr(), err);
+        if scan_cx.is_null() {
+            return status_from_err(err);
+        }
+        let old_cx = u_pg_mcxt_ctx(scan_cx, 2);
+        let mut codes = ptr::null_mut();
+        let mut st = t_pg_genkeys_new(scan_cx, ast.spec, &mut codes, err);
+        if st != SiftStatus::Ok {
             u_pg_mcxt_ctx(old_cx, 2);
             MemoryContextDelete(scan_cx);
+
+            return st;
         }
-        return st;
-    }
-    let mut coded = 0u32;
-    let base_nkeys = unsafe { (*ast.spec).nkeys.max(0) as usize };
-    if !codes.is_null() {
-        for k in 0..base_nkeys {
-            if unsafe { sift_agg_genkeys_is(codes, k as c_int) } {
-                coded |= 1u32 << k;
+        let mut coded = 0u32;
+        let base_nkeys = (*ast.spec).nkeys.max(0) as usize;
+        if !codes.is_null() {
+            for k in 0..base_nkeys {
+                if sift_agg_genkeys_is(codes, k as c_int) {
+                    coded |= 1u32 << k;
+                }
             }
         }
-    }
-    let mut spec_copy: CSiftAggSpec = unsafe { *src.spec };
-    let mut x_copy: CSiftAggExt = unsafe { *spec_copy.ext };
-    x_copy.resid = plan.resid;
-    spec_copy.ext = &raw mut x_copy;
-    let mut keys = src.keys;
-    let mut nkeys = src.nkeys;
-    let mut in_keys_max = 0i32;
-    let snap = unsafe { t_pg_ast_meta(ast_p, ptr::null_mut(), ptr::null_mut(), &mut in_keys_max) };
-    if !ast.star.is_null() && !src.index.is_null() {
-        st = unsafe {
-            u_pg_star_scan_keys(
+        let mut spec_copy: CSiftAggSpec = *src.spec;
+        let mut x_copy: CSiftAggExt = *spec_copy.ext;
+        x_copy.resid = plan.resid;
+        spec_copy.ext = &raw mut x_copy;
+        let mut keys = src.keys;
+        let mut nkeys = src.nkeys;
+        let mut in_keys_max = 0i32;
+        let snap = t_pg_ast_meta(ast_p, ptr::null_mut(), ptr::null_mut(), &mut in_keys_max);
+        if !ast.star.is_null() && !src.index.is_null() {
+            st = u_pg_star_scan_keys(
                 ast.star,
                 src.index,
                 keys,
@@ -598,18 +586,15 @@ pub(crate) unsafe fn ts_scan_driver(
                 &mut keys,
                 &mut nkeys,
                 err,
-            )
-        };
-        if st != SiftStatus::Ok {
-            unsafe {
+            );
+            if st != SiftStatus::Ok {
                 u_pg_mcxt_ctx(old_cx, 2);
                 MemoryContextDelete(scan_cx);
+
+                return st;
             }
-            return st;
         }
-    }
-    let u_raw = unsafe {
-        u_pg_alloc(
+        let u_raw = u_pg_alloc(
             scan_cx,
             ptr::null_mut(),
             0,
@@ -617,18 +602,15 @@ pub(crate) unsafe fn ts_scan_driver(
             64,
             true,
             err,
-        )
-    };
-    if u_raw.is_null() {
-        unsafe {
+        );
+        if u_raw.is_null() {
             u_pg_mcxt_ctx(old_cx, 2);
             MemoryContextDelete(scan_cx);
+
+            return status_from_err(err);
         }
-        return status_from_err(err);
-    }
-    let u = unsafe { &mut *u_raw.cast::<CUnRun>() };
-    st = unsafe {
-        unnest_open_run_inner(
+        let u = &mut *u_raw.cast::<CUnRun>();
+        st = unnest_open_run_inner(
             u,
             &spec_copy,
             ptr::null_mut(),
@@ -641,112 +623,110 @@ pub(crate) unsafe fn ts_scan_driver(
             &mut ast.stats,
             ast.star,
             err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        unsafe {
+        );
+        if st != SiftStatus::Ok {
             u_pg_mcxt_ctx(old_cx, 2);
             MemoryContextDelete(scan_cx);
+
+            return st;
         }
-        return st;
-    }
-    let cov = cov_raw;
-    if !cov.is_null() {
-        let cr = unsafe { &*cov };
-        u.two_cov = cov;
-        u.cov_date_col = -1;
-        let mut need_date = false;
-        for e in unsafe { sift_pg_base::guard::opt_slice(cr.entries, cr.nentries.max(0) as usize) }
-        {
-            if !e.whole_granule && e.nmonths > 0 {
-                need_date = true;
-                break;
-            }
-        }
-        if need_date {
-            for (i, c) in unsafe { sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize) }
-                .iter()
-                .enumerate()
-            {
-                if c.leaf == cr.date_leaf && !c.month && !c.json && c.mask == 0 {
-                    u.cov_date_col = i as c_int;
+        let cov = cov_raw;
+        if !cov.is_null() {
+            let cr = &*cov;
+            u.two_cov = cov;
+            u.cov_date_col = -1;
+            let mut need_date = false;
+            for e in sift_pg_base::guard::opt_slice(cr.entries, cr.nentries.max(0) as usize) {
+                if !e.whole_granule && e.nmonths > 0 {
+                    need_date = true;
                     break;
                 }
             }
-            if u.cov_date_col < 0 {
-                unsafe { *rejected_ptr = true };
-            }
-        }
-        u.ps.gran_sink = Some(stream_cov_gran_skip);
-        u.ps.gran_arg = cov.cast_mut().cast();
-    }
-    if !unsafe { *rejected_ptr } && !u.where_empty {
-        let ust = &u.st[0];
-        let (grp, el0) = unsafe { (&mut *u.ps.group, &*ust.el) };
-        for c in 0..(grp.nchild.max(0) as usize) {
-            let cs = ust.child_slot[c] as usize;
-            if grp.child[c].vec_type == SVEC_STRVIEW && el0.col_valid_type[cs] == 0 {
-                grp.child[c].vec_type = SVEC_DICT32;
-            }
-        }
-        u.stream_rejected = rejected_ptr;
-        unsafe {
-            (*u.pipe).sink = batch_cb as *const c_void;
-            (*u.pipe).sink_arg = ctx;
-        }
-        u.ps.router = src.router;
-        unsafe { xtest_open_inner(u) };
-        st = unsafe { sift_r3_rs_pull_begin(u.host.cast(), u.snap, &u.ps, &mut u.pull, err) };
-        if st == SiftStatus::Ok {
-            let reuse = !spine.is_null() && unsafe { stable_spine_keys(plan, spine_keys, coded) };
-            let allow_par = cov.is_null() || !unsafe { (*cov).partial_arms };
-            let disj = complete && src.router.is_null();
-            if unsafe { setup_par(ctx, codes, coded, reuse, allow_par, disj) } {
-                while st == SiftStatus::Ok && !unsafe { *rejected_ptr } {
-                    let mut b_ptr = ptr::null();
-                    st = unsafe { sift_r3_rs_pull_next(u.pull, &mut b_ptr, err) };
-                    if st != SiftStatus::Ok || b_ptr.is_null() {
+            if need_date {
+                for (i, c) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize)
+                    .iter()
+                    .enumerate()
+                {
+                    if c.leaf == cr.date_leaf && !c.month && !c.json && c.mask == 0 {
+                        u.cov_date_col = i as c_int;
                         break;
                     }
-                    if let Err(ist) = check_interrupts(err) {
-                        st = ist;
-                        break;
-                    }
-                    let b = unsafe { &*b_ptr };
-                    if !cov.is_null() && unsafe { (*cov).partial_arms } {
-                        let cr = unsafe { &*cov };
-                        let mut mask = cr.all_arms_mask;
-                        if !b.part.is_null() {
-                            let pgen = unsafe { (*b.part).part_gen };
-                            let e = unsafe { two_cov_find(cov, pgen, b.granule) };
-                            if !e.is_null() && unsafe { (*e).whole_granule } {
-                                mask &= !unsafe { (*e).arm_mask };
-                            }
-                        }
-                        if mask == 0 {
-                            continue;
-                        }
-                        unsafe { active_arms_cb(ctx, mask) };
-                    }
-                    st = unsafe { unnest_batch_inner(u, b, err) };
                 }
-                if st == SiftStatus::Ok {
-                    unsafe { finish_cb(ctx) };
+                if u.cov_date_col < 0 {
+                    *rejected_ptr = true;
                 }
-                let par_batches = unsafe { cleanup_cb(ctx) };
-                unsafe { sift_rs_two_fold_set_stream_parallel_batches(fold.cast(), par_batches) };
             }
-            let pe_st = unsafe { unnest_pull_end_inner(u, err) };
+            u.ps.gran_sink = Some(stream_cov_gran_skip);
+            u.ps.gran_arg = cov.cast_mut().cast();
+        }
+        if !*rejected_ptr && !u.where_empty {
+            let ust = &u.st[0];
+            let (grp, el0) = (&mut *u.ps.group, &*ust.el);
+            for c in 0..(grp.nchild.max(0) as usize) {
+                let cs = ust.child_slot[c] as usize;
+                if grp.child[c].vec_type == SVEC_STRVIEW && el0.col_valid_type[cs] == 0 {
+                    grp.child[c].vec_type = SVEC_DICT32;
+                }
+            }
+            u.stream_rejected = rejected_ptr;
+            {
+                (*u.pipe).sink = batch_cb as *const c_void;
+                (*u.pipe).sink_arg = ctx;
+            }
+            u.ps.router = src.router;
+            xtest_open_inner(u);
+            st = sift_r3_rs_pull_begin(u.host.cast(), u.snap, &u.ps, &mut u.pull, err);
             if st == SiftStatus::Ok {
-                st = pe_st;
+                let reuse = !spine.is_null() && stable_spine_keys(plan, spine_keys, coded);
+                let allow_par = cov.is_null() || !(*cov).partial_arms;
+                let disj = complete && src.router.is_null();
+                if setup_par(ctx, codes, coded, reuse, allow_par, disj) {
+                    while st == SiftStatus::Ok && !*rejected_ptr {
+                        let mut b_ptr = ptr::null();
+                        st = sift_r3_rs_pull_next(u.pull, &mut b_ptr, err);
+                        if st != SiftStatus::Ok || b_ptr.is_null() {
+                            break;
+                        }
+                        if let Err(ist) = check_interrupts(err) {
+                            st = ist;
+                            break;
+                        }
+                        let b = &*b_ptr;
+                        if !cov.is_null() && (*cov).partial_arms {
+                            let cr = &*cov;
+                            let mut mask = cr.all_arms_mask;
+                            if !b.part.is_null() {
+                                let pgen = (*b.part).part_gen;
+                                let e = two_cov_find(cov, pgen, b.granule);
+                                if !e.is_null() && (*e).whole_granule {
+                                    mask &= !(*e).arm_mask;
+                                }
+                            }
+                            if mask == 0 {
+                                continue;
+                            }
+                            active_arms_cb(ctx, mask);
+                        }
+                        st = unnest_batch_inner(u, b, err);
+                    }
+                    if st == SiftStatus::Ok {
+                        finish_cb(ctx);
+                    }
+                    let par_batches = cleanup_cb(ctx);
+                    sift_rs_two_fold_set_stream_parallel_batches(fold.cast(), par_batches);
+                }
+                let pe_st = unnest_pull_end_inner(u, err);
+                if st == SiftStatus::Ok {
+                    st = pe_st;
+                }
             }
         }
-    }
-    unsafe {
+
         sift_f2_unnest_close(u_raw);
         u_pg_mcxt_ctx(old_cx, 2);
         MemoryContextDelete(scan_cx);
         *ok_out = !*rejected_ptr;
+
+        st
     }
-    st
 }

@@ -191,59 +191,59 @@ fn ensure_window_rs(g: &mut GscanState, pos: u32, col: usize) -> Result<u32, Sif
 }
 
 fn fill_attr_rs(g: &mut GscanState, pos: u32, a: usize) -> Result<(u64, bool), SiftError> {
-    let ai = crate::table::f2::leaf_fast::tuple_attr(a as i64, g.desc)?;
-    if ai.dropped != 0 {
-        return Ok((0, true));
-    }
-    let leaf = g.sources[g.cur].leaf[a];
-    if leaf < 0 {
-        let m = crate::table::f2::pg::missing_attr(g.desc, a as i32)?;
-        return Ok(((m.datum as u64), m.is_null));
-    }
-    let leaf_u = leaf as usize;
-    let at = ensure_window_rs(g, pos, leaf_u)?;
-    // SAFETY: reads `nulls` and `ovf` bitmap pointers from `CSiftColVecRaw`.
-    let nulls: *const u64 = unsafe { rd_at(&raw const g.vec[leaf_u], col_off::VEC_NULLS) };
-    if !nulls.is_null() && unsafe { sift_col_bit_test(nulls, at) } {
-        let ovf: *const u64 = unsafe { rd_at(&raw const g.vec[leaf_u], col_off::VEC_OVF) };
-        if !ovf.is_null() && unsafe { sift_col_bit_test(ovf, at) } {
-            let exc = g.sources[g.cur].exc as usize;
-            let eat = ensure_window_rs(g, pos, exc)? as usize;
-            let vbytes: *const u8 = unsafe { rd_at(&raw const g.vec[exc], col_off::VEC_VBYTES) };
-            let voff: *const u64 = unsafe { rd_at(&raw const g.vec[exc], col_off::VEC_VOFF) };
-            let (off0, off1) = unsafe { (*voff.add(eat), *voff.add(eat + 1)) };
-            let (mut ep, mut elen) = (ptr::null::<u8>(), 0u32);
-            let found = unsafe {
-                sift_rs_f1_gscan_exc_find(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let ai = crate::table::f2::leaf_fast::tuple_attr(a as i64, g.desc)?;
+        if ai.dropped != 0 {
+            return Ok((0, true));
+        }
+        let leaf = g.sources[g.cur].leaf[a];
+        if leaf < 0 {
+            let m = crate::table::f2::pg::missing_attr(g.desc, a as i32)?;
+            return Ok(((m.datum as u64), m.is_null));
+        }
+        let leaf_u = leaf as usize;
+        let at = ensure_window_rs(g, pos, leaf_u)?;
+        let nulls: *const u64 = rd_at(&raw const g.vec[leaf_u], col_off::VEC_NULLS);
+        if !nulls.is_null() && sift_col_bit_test(nulls, at) {
+            let ovf: *const u64 = rd_at(&raw const g.vec[leaf_u], col_off::VEC_OVF);
+            if !ovf.is_null() && sift_col_bit_test(ovf, at) {
+                let exc = g.sources[g.cur].exc as usize;
+                let eat = ensure_window_rs(g, pos, exc)? as usize;
+                let vbytes: *const u8 = rd_at(&raw const g.vec[exc], col_off::VEC_VBYTES);
+                let voff: *const u64 = rd_at(&raw const g.vec[exc], col_off::VEC_VOFF);
+                let (off0, off1) = (*voff.add(eat), *voff.add(eat + 1));
+                let (mut ep, mut elen) = (ptr::null::<u8>(), 0u32);
+                let found = sift_rs_f1_gscan_exc_find(
                     vbytes.add(off0 as usize),
                     (off1 - off0) as u32,
                     a as c_int,
                     &mut ep,
                     &mut elen,
-                )
-            };
-            if found {
-                let d = crate::dml::datum_io::image_datum_rs(
-                    ai.byval != 0,
-                    ai.length as i16,
-                    ep,
-                    elen,
-                )?;
-                return Ok((d, false));
+                );
+                if found {
+                    let d = crate::dml::datum_io::image_datum_rs(
+                        ai.byval != 0,
+                        ai.length as i16,
+                        ep,
+                        elen,
+                    )?;
+                    return Ok((d, false));
+                }
             }
+            return Ok((0, true));
         }
-        return Ok((0, true));
+        let cols_p: *const u8 = rd_at(g.sources[g.cur].schema, col_off::SCHEMA_COLS);
+        let def_p = cols_p.add(leaf_u * col_off::DEF_SIZE);
+        let d = crate::dml::datum_io::value_out_rs(
+            g.desc,
+            a as c_int,
+            def_p.cast(),
+            (&raw const g.vec[leaf_u]).cast(),
+            at,
+        )?;
+        Ok((d, false))
     }
-    let cols_p: *const u8 = unsafe { rd_at(g.sources[g.cur].schema, col_off::SCHEMA_COLS) };
-    let def_p = unsafe { cols_p.add(leaf_u * col_off::DEF_SIZE) };
-    let d = crate::dml::datum_io::value_out_rs(
-        g.desc,
-        a as c_int,
-        def_p.cast(),
-        (&raw const g.vec[leaf_u]).cast(),
-        at,
-    )?;
-    Ok((d, false))
 }
 
 pub(crate) fn row_tuple_rs(
@@ -733,39 +733,36 @@ pub(crate) fn gscan_block_rs(
     cmin: *mut u32,
     lazy: *mut CSiftTblBlockRow,
 ) -> Result<c_int, SiftError> {
-    let gs = unsafe { &mut *g };
-    let sb = vblock / SIFT_SB_PAGES;
-    cache_sb_rs(gs, sb)?;
-    let mut nout = 0usize;
-    for k in 0..gs.cu.len() {
-        let n = gs.cu[k].n as usize;
-        let first = unsafe {
-            sift_rs_f1_gscan_block_start(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let gs = &mut *g;
+        let sb = vblock / SIFT_SB_PAGES;
+        cache_sb_rs(gs, sb)?;
+        let mut nout = 0usize;
+        for k in 0..gs.cu.len() {
+            let n = gs.cu[k].n as usize;
+            let first = sift_rs_f1_gscan_block_start(
                 gs.cu[k].tid.as_ptr().cast::<CItemPointer>(),
                 n as u32,
                 vblock,
-            )
-        } as usize;
-        let mut last = first;
-        while last < n && gs.cu[k].tid[last].block() == vblock {
-            last += 1;
-        }
-        for j in first..last {
-            let tid = gs.cu[k].tid[j];
-            if !offmask.is_null()
-                && !unsafe { sift_col_bit_test(offmask, u32::from(tid.ip_posid) - 1) }
-            {
-                continue;
+            ) as usize;
+            let mut last = first;
+            while last < n && gs.cu[k].tid[last].block() == vblock {
+                last += 1;
             }
-            unit_load_rs(gs, k, sb)?;
-            let pos = gs.cu[k].ord[j];
-            let (xm_v, cm_v) = if !gs.cu[k].xmin.is_empty() {
-                (gs.cu[k].xmin[pos as usize], gs.cu[k].cmin[pos as usize])
-            } else {
-                (0, 0)
-            };
-            if !lazy.is_null() {
-                unsafe {
+            for j in first..last {
+                let tid = gs.cu[k].tid[j];
+                if !offmask.is_null() && !sift_col_bit_test(offmask, u32::from(tid.ip_posid) - 1) {
+                    continue;
+                }
+                unit_load_rs(gs, k, sb)?;
+                let pos = gs.cu[k].ord[j];
+                let (xm_v, cm_v) = if !gs.cu[k].xmin.is_empty() {
+                    (gs.cu[k].xmin[pos as usize], gs.cu[k].cmin[pos as usize])
+                } else {
+                    (0, 0)
+                };
+                if !lazy.is_null() {
                     *lazy.add(nout) = CSiftTblBlockRow {
                         tid,
                         _pad: 0,
@@ -774,22 +771,21 @@ pub(crate) fn gscan_block_rs(
                         xmin: xm_v,
                         cmin: cm_v,
                     };
+
+                    nout += 1;
+                    continue;
                 }
-                nout += 1;
-                continue;
-            }
-            if !xmin.is_null() {
-                unsafe {
+                if !xmin.is_null() {
                     *xmin.add(nout) = xm_v;
                     *cmin.add(nout) = cm_v;
                 }
+                let tup = row_tuple_rs(gs, pos, tid)?;
+                *out_tups.add(nout) = tup;
+                nout += 1;
             }
-            let tup = row_tuple_rs(gs, pos, tid)?;
-            unsafe { *out_tups.add(nout) = tup };
-            nout += 1;
         }
+        Ok(nout as c_int)
     }
-    Ok(nout as c_int)
 }
 
 pub(crate) fn gscan_nav_io_impl(

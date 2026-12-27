@@ -90,9 +90,7 @@ pub(crate) fn tomb_jdir_append_rs(
                 jdir_put_summary_rs(dp, v2, nrecs, sum);
             });
             unsafe { UnlockReleaseBuffer(db) };
-            if !st.is_ok() {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             return jpages_store_rs(log, generation, sum, err);
         }
         unsafe { UnlockReleaseBuffer(db) };
@@ -118,9 +116,7 @@ pub(crate) fn tomb_jdir_append_rs(
             st
         }
     };
-    if !st.is_ok() {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let dt2 = unsafe { (*lane_hdr_ptr(hp)).lanes[SIFT_TOMB_DIR_LANE].tail };
     let mut ob = INVALID_BUFFER;
     if dt2 != INVALID_BLOCK_NUMBER {
@@ -181,23 +177,23 @@ pub(crate) fn tomb_lock_seg_rs(
     seg_out: &mut CSiftSegEntry,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::try_status!(lock_page(rel, SIFT_TOMB_LOCK_BLKNO, false, err));
-    // SAFETY: `t` is valid.
-    let (dir, cxt) = unsafe { ((*t).dir, (*t).cxt) };
-    let st = dir_reload_rs(rel, dir, cxt, err);
-    if !st.is_ok() {
-        unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
-        return st;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        crate::try_status!(lock_page(rel, SIFT_TOMB_LOCK_BLKNO, false, err));
+        let (dir, cxt) = ((*t).dir, (*t).cxt);
+        let st = dir_reload_rs(rel, dir, cxt, err);
+        if !st.is_ok() {
+            unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
+            return st;
+        }
+        let ep = sift_tomb_find_seg(*dir);
+        if ep.is_null() {
+            unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
+            return tomb_corrupt_rs(rel, "There is no tombstone segment.", err);
+        }
+        *seg_out = *ep;
+        SiftStatus::Ok
     }
-    // SAFETY: `*dir` is valid after reload.
-    let ep = unsafe { sift_tomb_find_seg(*dir) };
-    if ep.is_null() {
-        unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
-        return tomb_corrupt_rs(rel, "There is no tombstone segment.", err);
-    }
-    // SAFETY: `ep` is non-null.
-    *seg_out = unsafe { *ep };
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn tomb_prep_rs(
@@ -210,59 +206,52 @@ pub(crate) unsafe fn tomb_prep_rs(
     ap_out: &mut CSiftTombAppend,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if tail == INVALID_BLOCK_NUMBER {
-        let mut h = CSiftWbufHeaderData::default();
-        crate::try_status!(lane_read_header_rs(rel, e, &mut h, err));
-        tail = h.lanes[0].tail;
-    }
-    let mut lane = 0i32;
-    let mut tail_buf = INVALID_BUFFER;
-    let st =
-        unsafe { lane_lock_tail_rs(rel, e.generation, &tail, 1, &mut lane, &mut tail_buf, err) };
-    if !st.is_ok() {
-        return st;
-    }
-    if tail_buf == INVALID_BUFFER {
-        return tomb_corrupt_rs(rel, "The tombstone segment is sealed.", err);
-    }
-    let tp = buf_page_info(tail_buf).page;
-    let used = unsafe { (*tomb_page_ptr(tp)).nent };
-    if used as usize > SIFT_TOMB_CAP {
-        let blk = buf_page_info(tail_buf).blk;
-        unsafe { UnlockReleaseBuffer(tail_buf) };
-        let msg = format!("Tombstone page {blk} lists {used} entries, {SIFT_TOMB_CAP} fit.");
-        return tomb_corrupt_rs(rel, &msg, err);
-    }
-    let mut count = unsafe {
-        sift_rs_f1_tomb_fit_whole(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if tail == INVALID_BLOCK_NUMBER {
+            let mut h = CSiftWbufHeaderData::default();
+            crate::try_status!(lane_read_header_rs(rel, e, &mut h, err));
+            tail = h.lanes[0].tail;
+        }
+        let mut lane = 0i32;
+        let mut tail_buf = INVALID_BUFFER;
+        let st = lane_lock_tail_rs(rel, e.generation, &tail, 1, &mut lane, &mut tail_buf, err);
+        sift_pg_base::try_status!(st);
+        if tail_buf == INVALID_BUFFER {
+            return tomb_corrupt_rs(rel, "The tombstone segment is sealed.", err);
+        }
+        let tp = buf_page_info(tail_buf).page;
+        let used = (*tomb_page_ptr(tp)).nent;
+        if used as usize > SIFT_TOMB_CAP {
+            let blk = buf_page_info(tail_buf).blk;
+            UnlockReleaseBuffer(tail_buf);
+            let msg = format!("Tombstone page {blk} lists {used} entries, {SIFT_TOMB_CAP} fit.");
+            return tomb_corrupt_rs(rel, &msg, err);
+        }
+        let mut count = sift_rs_f1_tomb_fit_whole(
             ents,
             n,
             (SIFT_TOMB_CAP as u32 - used) as c_int,
             sift_dv_slots_of,
-        )
-    };
-    if count == 0 {
-        let first_kind = unsafe { (*ents).kind };
-        let sd = log.is_null()
-            || unsafe { (*log).keys.lineage != 0 }
-            || first_kind >= SIFT_TOMB_JOURNAL_FIRST;
-        let mut sum = CPairJournalPageSummaryV1::default();
-        if sd {
-            let cur_blk = buf_page_info(tail_buf).blk;
-            let cp = buf_page_info(tail_buf).page;
-            sum = unsafe {
-                tomb_journal_make_summary(
+        );
+        if count == 0 {
+            let first_kind = (*ents).kind;
+            let sd =
+                log.is_null() || (*log).keys.lineage != 0 || first_kind >= SIFT_TOMB_JOURNAL_FIRST;
+            let mut sum = CPairJournalPageSummaryV1::default();
+            if sd {
+                let cur_blk = buf_page_info(tail_buf).blk;
+                let cp = buf_page_info(tail_buf).page;
+                sum = tomb_journal_make_summary(
                     cur_blk,
                     INVALID_BLOCK_NUMBER,
                     tomb_ents_ptr(cp),
                     (*tomb_page_ptr(cp)).nent,
-                )
-            };
-        }
-        let mut cr = false;
-        let mut new_buf = INVALID_BUFFER;
-        crate::try_status!(unsafe {
-            lane_grow_rs(
+                );
+            }
+            let mut cr = false;
+            let mut new_buf = INVALID_BUFFER;
+            crate::try_status!(lane_grow_rs(
                 rel,
                 e.generation,
                 e.header_blk,
@@ -275,48 +264,46 @@ pub(crate) unsafe fn tomb_prep_rs(
                 &mut cr,
                 &mut new_buf,
                 err,
-            )
-        });
-        tail_buf = new_buf;
-        if sd {
-            sum.next = buf_page_info(tail_buf).blk;
-            let st = tomb_jdir_append_rs(rel, log, e.generation, e.header_blk, &sum, err);
-            if !st.is_ok() {
-                unsafe { UnlockReleaseBuffer(tail_buf) };
-                return st;
+            ));
+            tail_buf = new_buf;
+            if sd {
+                sum.next = buf_page_info(tail_buf).blk;
+                let st = tomb_jdir_append_rs(rel, log, e.generation, e.header_blk, &sum, err);
+                if !st.is_ok() {
+                    UnlockReleaseBuffer(tail_buf);
+                    return st;
+                }
             }
+            count = sift_rs_f1_tomb_fit_whole(ents, n, SIFT_TOMB_CAP as c_int, sift_dv_slots_of);
         }
-        count =
-            unsafe { sift_rs_f1_tomb_fit_whole(ents, n, SIFT_TOMB_CAP as c_int, sift_dv_slots_of) };
-    }
-    let mut head_buf = INVALID_BUFFER;
-    let mut _hp = ptr::null_mut();
-    let st = lane_read_locked_rs(
-        rel,
-        e.header_blk,
-        PG_BUF_EXCL as i32,
-        &mut head_buf,
-        &mut _hp,
-        err,
-    );
-    if !st.is_ok() {
-        unsafe { UnlockReleaseBuffer(tail_buf) };
-        return st;
-    }
-    let st = check_page_rs(rel, head_buf, SIFT_PT_WBUFHEADER, e.generation, err);
-    if !st.is_ok() {
-        unsafe {
+        let mut head_buf = INVALID_BUFFER;
+        let mut _hp = ptr::null_mut();
+        let st = lane_read_locked_rs(
+            rel,
+            e.header_blk,
+            PG_BUF_EXCL as i32,
+            &mut head_buf,
+            &mut _hp,
+            err,
+        );
+        if !st.is_ok() {
+            UnlockReleaseBuffer(tail_buf);
+            return st;
+        }
+        let st = check_page_rs(rel, head_buf, SIFT_PT_WBUFHEADER, e.generation, err);
+        if !st.is_ok() {
             UnlockReleaseBuffer(head_buf);
             UnlockReleaseBuffer(tail_buf);
+
+            return st;
         }
-        return st;
+        *ap_out = CSiftTombAppend {
+            head: head_buf,
+            tail: tail_buf,
+            count,
+        };
+        SiftStatus::Ok
     }
-    *ap_out = CSiftTombAppend {
-        head: head_buf,
-        tail: tail_buf,
-        count,
-    };
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn tomb_append_seg_rs(
@@ -344,9 +331,7 @@ pub(crate) unsafe fn tomb_append_seg_rs(
             UnlockReleaseBuffer(ap.head);
             UnlockReleaseBuffer(ap.tail);
         }
-        if !st.is_ok() {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         // SAFETY: `ap.count <= n`.
         ents = unsafe { ents.add(ap.count as usize) };
         n -= ap.count;
@@ -455,77 +440,76 @@ pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
         return st;
     }
     if s.prev != INVALID_BUFFER {
-        if has_lineage {
-            let prev_blk = buf_page_info(s.prev).blk;
-            let prevp = buf_page_info(s.prev).page;
-            let sum = unsafe {
-                tomb_journal_make_summary(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+        unsafe {
+            if has_lineage {
+                let prev_blk = buf_page_info(s.prev).blk;
+                let prevp = buf_page_info(s.prev).page;
+                let sum = tomb_journal_make_summary(
                     prev_blk,
                     nb_blk,
                     tomb_ents_ptr(prevp),
                     (*tomb_page_ptr(prevp)).nent,
-                )
-            };
-            visit_phase(6);
-            let fits_cur = if s.dbuf != INVALID_BUFFER {
-                let dp = buf_page_info(s.dbuf).page;
-                let (_, _, cap) = pjdir_query(dp);
-                unsafe { (*lane_head_ptr(dp)).nrecs < cap }
-            } else {
-                false
-            };
-            if fits_cur {
-                let (v2, _, _) = pjdir_query(buf_page_info(s.dbuf).page);
-                let mut x2 = CSiftXlog::default();
-                let mut dp = ptr::null_mut();
-                let mut st = xlog_start(rel, &mut x2, err);
-                if st.is_ok() {
-                    st = xlog_register(&mut x2, s.dbuf, 0, &mut dp, err);
-                }
-                if st.is_ok() {
-                    let nr = unsafe { (*lane_head_ptr(dp)).nrecs };
-                    jdir_put_summary_rs(dp, v2, nr, &sum);
-                    st = xlog_finish(&mut x2, err);
-                }
-                if !st.is_ok() {
-                    unsafe { UnlockReleaseBuffer(nb) };
-                    return st;
-                }
-            } else {
-                let mut ndb = INVALID_BUFFER;
-                let st = unsafe {
-                    sift_rs_f1_alloc_page(rel, SIFT_PT_WBUFDATA, generation, &mut ndb, err)
+                );
+                visit_phase(6);
+                let fits_cur = if s.dbuf != INVALID_BUFFER {
+                    let dp = buf_page_info(s.dbuf).page;
+                    let (_, _, cap) = pjdir_query(dp);
+                    (*lane_head_ptr(dp)).nrecs < cap
+                } else {
+                    false
                 };
-                if !st.is_ok() {
-                    unsafe { UnlockReleaseBuffer(nb) };
-                    return st;
-                }
-                let ndb_blk = buf_page_info(ndb).blk;
-                let st = crate::store::host::xlog_edit_two(rel, ndb, s.dbuf, err, |p2, op2| {
-                    tomb_jdir_init_page_rs(p2, dv2);
-                    jdir_put_summary_rs(p2, dv2, 0, &sum);
-                    if !op2.is_null() {
-                        unsafe { (*lane_head_ptr(op2)).next = ndb_blk };
+                if fits_cur {
+                    let (v2, _, _) = pjdir_query(buf_page_info(s.dbuf).page);
+                    let mut x2 = CSiftXlog::default();
+                    let mut dp = ptr::null_mut();
+                    let mut st = xlog_start(rel, &mut x2, err);
+                    if st.is_ok() {
+                        st = xlog_register(&mut x2, s.dbuf, 0, &mut dp, err);
                     }
-                });
-                if !st.is_ok() {
-                    unsafe {
+                    if st.is_ok() {
+                        let nr = (*lane_head_ptr(dp)).nrecs;
+                        jdir_put_summary_rs(dp, v2, nr, &sum);
+                        st = xlog_finish(&mut x2, err);
+                    }
+                    if !st.is_ok() {
+                        UnlockReleaseBuffer(nb);
+                        return st;
+                    }
+                } else {
+                    let mut ndb = INVALID_BUFFER;
+                    let st =
+                        sift_rs_f1_alloc_page(rel, SIFT_PT_WBUFDATA, generation, &mut ndb, err);
+                    if !st.is_ok() {
+                        UnlockReleaseBuffer(nb);
+                        return st;
+                    }
+                    let ndb_blk = buf_page_info(ndb).blk;
+                    let st = crate::store::host::xlog_edit_two(rel, ndb, s.dbuf, err, |p2, op2| {
+                        tomb_jdir_init_page_rs(p2, dv2);
+                        jdir_put_summary_rs(p2, dv2, 0, &sum);
+                        if !op2.is_null() {
+                            (*lane_head_ptr(op2)).next = ndb_blk;
+                        }
+                    });
+                    if !st.is_ok() {
                         UnlockReleaseBuffer(ndb);
                         UnlockReleaseBuffer(nb);
+
+                        return st;
                     }
-                    return st;
+                    if s.dbuf != INVALID_BUFFER {
+                        UnlockReleaseBuffer(s.dbuf);
+                    } else {
+                        s.dh = ndb_blk;
+                    }
+                    s.dt = ndb_blk;
+                    s.dnp += 1;
+                    s.dbuf = ndb;
                 }
-                if s.dbuf != INVALID_BUFFER {
-                    unsafe { UnlockReleaseBuffer(s.dbuf) };
-                } else {
-                    s.dh = ndb_blk;
-                }
-                s.dt = ndb_blk;
-                s.dnp += 1;
-                s.dbuf = ndb;
             }
+            UnlockReleaseBuffer(s.prev);
         }
-        unsafe { UnlockReleaseBuffer(s.prev) };
     } else {
         s.head = nb_blk;
     }
@@ -563,9 +547,7 @@ pub(crate) unsafe fn f1tw_rewrite_finish_hdr_rs(
             unsafe { sift_lane_init_page(pg, SIFT_TOMB_PAGE_INIT) };
             st = xlog_finish(&mut xe, err);
         }
-        if !st.is_ok() {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         s.np = 1;
     }
     let last = buf_page_info(s.prev).blk;
@@ -604,9 +586,7 @@ pub(crate) unsafe fn f1tw_rewrite_finish_hdr_rs(
     let hb_blk = buf_page_info(s.hb).blk;
     unsafe { UnlockReleaseBuffer(s.hb) };
     s.hb = INVALID_BUFFER;
-    if !st.is_ok() {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     unsafe {
         let o = &*old;
         *fresh_out = CSiftSegEntry {
@@ -651,79 +631,78 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
     kept_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *kept_out = kept_before };
-    #[cfg(feature = "testing")]
-    let hold_start = unsafe { crate::store::host::GetCurrentTimestamp() };
-    let (old_seg, fresh_seg, known, init_from) = unsafe { (*old, *fresh, (*t).last, (*t).lastcnt) };
-    let mut sw = TombSwap {
-        old_gen: old_seg.generation,
-        fresh: fresh_seg,
-    };
-    let mut tb = known;
-    let mut from = init_from;
-    if tb == INVALID_BLOCK_NUMBER {
-        let mut hdr2 = CSiftWbufHeaderData::default();
-        crate::try_status!(lane_read_header_rs(rel, &old_seg, &mut hdr2, err));
-        tb = hdr2.lanes[0].head;
-        from = 0;
-    }
-    let mut ttail = INVALID_BLOCK_NUMBER;
-    let mut vis = 0u32;
-    let mut ntail = 0u32;
-    let mut text = Vec::<CSiftExtent>::with_capacity(64);
-    let mut pg_buf = [CSiftTomb::default(); SIFT_TOMB_CAP];
-    let read_wbuf_page = |blk: u32, err: *mut SiftErrBuf| {
-        crate::store::host::read_checked_buf(
-            rel,
-            blk,
-            PG_BUF_SHARE,
-            SIFT_PT_WBUFDATA as u32,
-            old_seg.generation,
-            err,
-        )
-    };
-    while tb != INVALID_BLOCK_NUMBER {
-        let (b, p) = match read_wbuf_page(tb, err) {
-            Ok(v) => v,
-            Err(st) => return st,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *kept_out = kept_before;
+        #[cfg(feature = "testing")]
+        let hold_start = crate::store::host::GetCurrentTimestamp();
+        let (old_seg, fresh_seg, known, init_from) = (*old, *fresh, (*t).last, (*t).lastcnt);
+        let mut sw = TombSwap {
+            old_gen: old_seg.generation,
+            fresh: fresh_seg,
         };
-        let tp = unsafe { *tomb_page_ptr(p) };
-        if tp.nent as usize > SIFT_TOMB_CAP || from > tp.nent {
-            unsafe { UnlockReleaseBuffer(b) };
-            let msg = format!(
-                "Tombstone page {tb} lists {} entries, {SIFT_TOMB_CAP} fit.",
-                tp.nent
-            );
-            return tomb_corrupt_rs(rel, &msg, err);
+        let mut tb = known;
+        let mut from = init_from;
+        if tb == INVALID_BLOCK_NUMBER {
+            let mut hdr2 = CSiftWbufHeaderData::default();
+            crate::try_status!(lane_read_header_rs(rel, &old_seg, &mut hdr2, err));
+            tb = hdr2.lanes[0].head;
+            from = 0;
         }
-        vis += 1;
-        crate::try_status!(crate::store::host::check_page_loop_bound(
-            rel,
-            vis,
-            b,
-            "The tombstone pages form a loop.",
-            err,
-        ));
-        if tb != known {
-            text.push(CSiftExtent {
-                start: tb,
-                nblocks: 1,
-            });
-        }
-        let m = (tp.nent - from) as usize;
-        if m > 0 {
-            unsafe {
+        let mut ttail = INVALID_BLOCK_NUMBER;
+        let mut vis = 0u32;
+        let mut ntail = 0u32;
+        let mut text = Vec::<CSiftExtent>::with_capacity(64);
+        let mut pg_buf = [CSiftTomb::default(); SIFT_TOMB_CAP];
+        let read_wbuf_page = |blk: u32, err: *mut SiftErrBuf| {
+            crate::store::host::read_checked_buf(
+                rel,
+                blk,
+                PG_BUF_SHARE,
+                SIFT_PT_WBUFDATA as u32,
+                old_seg.generation,
+                err,
+            )
+        };
+        while tb != INVALID_BLOCK_NUMBER {
+            let (b, p) = match read_wbuf_page(tb, err) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+            let tp = *tomb_page_ptr(p);
+            if tp.nent as usize > SIFT_TOMB_CAP || from > tp.nent {
+                UnlockReleaseBuffer(b);
+                let msg = format!(
+                    "Tombstone page {tb} lists {} entries, {SIFT_TOMB_CAP} fit.",
+                    tp.nent
+                );
+                return tomb_corrupt_rs(rel, &msg, err);
+            }
+            vis += 1;
+            crate::try_status!(crate::store::host::check_page_loop_bound(
+                rel,
+                vis,
+                b,
+                "The tombstone pages form a loop.",
+                err,
+            ));
+            if tb != known {
+                text.push(CSiftExtent {
+                    start: tb,
+                    nblocks: 1,
+                });
+            }
+            let m = (tp.nent - from) as usize;
+            if m > 0 {
                 ptr::copy_nonoverlapping(
                     tomb_ents_ptr(p).add(from as usize),
                     pg_buf.as_mut_ptr(),
                     m,
-                )
-            };
-        }
-        tb = tp.next;
-        unsafe { UnlockReleaseBuffer(b) };
-        crate::try_status!(unsafe {
-            tomb_append_seg_rs(
+                );
+            }
+            tb = tp.next;
+            UnlockReleaseBuffer(b);
+            crate::try_status!(tomb_append_seg_rs(
                 rel,
                 ptr::null_mut(),
                 &sw.fresh,
@@ -732,73 +711,73 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
                 m as c_int,
                 &mut ttail,
                 err,
-            )
-        });
-        ntail += m as u32;
-        from = 0;
-    }
-    visit_phase(7);
-    let mut hdr2 = CSiftWbufHeaderData::default();
-    crate::try_status!(lane_read_header_rs(rel, &old_seg, &mut hdr2, err));
-    let mut db2 = hdr2.lanes[SIFT_TOMB_DIR_LANE].head;
-    if db2 != INVALID_BLOCK_NUMBER {
-        let cap2 = text.len() + hdr2.lanes[SIFT_TOMB_DIR_LANE].npages as usize;
-        let mut dv = 0u32;
-        while db2 != INVALID_BLOCK_NUMBER {
-            let (b, p) = match read_wbuf_page(db2, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-            dv += 1;
-            crate::try_status!(crate::store::host::check_page_loop_bound(
-                rel,
-                dv,
-                b,
-                "The pair journal directory pages form a loop.",
-                err,
             ));
-            if text.len() >= cap2 {
-                unsafe { UnlockReleaseBuffer(b) };
-                return tomb_corrupt_rs(
-                    rel,
-                    "Pair journal directory page count exceeds its header.",
-                    err,
-                );
-            }
-            text.push(CSiftExtent {
-                start: db2,
-                nblocks: 1,
-            });
-            db2 = unsafe { (*lane_head_ptr(p)).next };
-            unsafe { UnlockReleaseBuffer(b) };
+            ntail += m as u32;
+            from = 0;
         }
+        visit_phase(7);
+        let mut hdr2 = CSiftWbufHeaderData::default();
+        crate::try_status!(lane_read_header_rs(rel, &old_seg, &mut hdr2, err));
+        let mut db2 = hdr2.lanes[SIFT_TOMB_DIR_LANE].head;
+        if db2 != INVALID_BLOCK_NUMBER {
+            let cap2 = text.len() + hdr2.lanes[SIFT_TOMB_DIR_LANE].npages as usize;
+            let mut dv = 0u32;
+            while db2 != INVALID_BLOCK_NUMBER {
+                let (b, p) = match read_wbuf_page(db2, err) {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
+                dv += 1;
+                crate::try_status!(crate::store::host::check_page_loop_bound(
+                    rel,
+                    dv,
+                    b,
+                    "The pair journal directory pages form a loop.",
+                    err,
+                ));
+                if text.len() >= cap2 {
+                    UnlockReleaseBuffer(b);
+                    return tomb_corrupt_rs(
+                        rel,
+                        "Pair journal directory page count exceeds its header.",
+                        err,
+                    );
+                }
+                text.push(CSiftExtent {
+                    start: db2,
+                    nblocks: 1,
+                });
+                db2 = (*lane_head_ptr(p)).next;
+                UnlockReleaseBuffer(b);
+            }
+        }
+        let final_kept = kept_before + u64::from(ntail);
+        *kept_out = final_kept;
+        let mut relext = Vec::with_capacity(nbuilt.max(0) as usize + text.len());
+        if nbuilt > 0 && !built.is_null() {
+            relext.extend_from_slice(core::slice::from_raw_parts(built, nbuilt as usize));
+        }
+        relext.extend_from_slice(&text);
+        let chg = CSiftDirChange {
+            fn_cb: Some(swap_tomb_cb),
+            arg: ptr::from_mut(&mut sw).cast(),
+            release: relext.as_ptr(),
+            nrelease: relext.len() as c_int,
+            extra: INVALID_BUFFER,
+            ..CSiftDirChange::default()
+        };
+        crate::try_status!(dir_update_rs(rel, &chg, err));
+        unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, true);
+        #[cfg(feature = "testing")]
+        {
+            let elapsed = crate::store::host::GetCurrentTimestamp() - hold_start;
+            let mut la = pg_leaf!(StoreGate; n0: 3, i0: elapsed, n1: ntail, u0: final_kept);
+            let _ = la.call(err);
+            let mut wa = pg_leaf!(StoreGate; n0: 2, n1: 1);
+            crate::try_status!(wa.call(err));
+        }
+        SiftStatus::Ok
     }
-    let final_kept = kept_before + u64::from(ntail);
-    unsafe { *kept_out = final_kept };
-    let mut relext = Vec::with_capacity(nbuilt.max(0) as usize + text.len());
-    if nbuilt > 0 && !built.is_null() {
-        relext.extend_from_slice(unsafe { core::slice::from_raw_parts(built, nbuilt as usize) });
-    }
-    relext.extend_from_slice(&text);
-    let chg = CSiftDirChange {
-        fn_cb: Some(swap_tomb_cb),
-        arg: ptr::from_mut(&mut sw).cast(),
-        release: relext.as_ptr(),
-        nrelease: relext.len() as c_int,
-        extra: INVALID_BUFFER,
-        ..CSiftDirChange::default()
-    };
-    crate::try_status!(dir_update_rs(rel, &chg, err));
-    unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, true);
-    #[cfg(feature = "testing")]
-    {
-        let elapsed = unsafe { crate::store::host::GetCurrentTimestamp() } - hold_start;
-        let mut la = pg_leaf!(StoreGate; n0: 3, i0: elapsed, n1: ntail, u0: final_kept);
-        let _ = unsafe { la.call(err) };
-        let mut wa = pg_leaf!(StoreGate; n0: 2, n1: 1);
-        crate::try_status!(unsafe { wa.call(err) });
-    }
-    SiftStatus::Ok
 }
 
 /* ---- Direct C-ABI exports (`core/f1/tomb/{tomb,int}.h`) ---- */

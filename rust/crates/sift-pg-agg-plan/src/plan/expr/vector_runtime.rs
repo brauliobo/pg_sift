@@ -457,12 +457,12 @@ unsafe fn like_pg_fb_row(
     f: *mut CVexprFail,
     eb: *mut SiftErrBuf,
 ) -> Result<Option<bool>, SiftStatus> {
-    let mut hit = false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut hit = false;
 
-    let mut host_err = ptr::null_mut();
-    // SAFETY: executes PG `textlike`/`texticlike` under data-exception try.
-    let st = unsafe {
-        sift_row_like(
+        let mut host_err = ptr::null_mut();
+        let st = sift_row_like(
             bcx.cast(),
             sb.as_ptr(),
             sb.len() as u32,
@@ -472,17 +472,16 @@ unsafe fn like_pg_fb_row(
             &mut hit,
             &mut host_err,
             eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
+        );
+        if st != SiftStatus::Ok {
+            return Err(st);
+        }
+        if !host_err.is_null() {
+            record_data_exception(f, host_err);
+            return Ok(None);
+        }
+        Ok(Some(hit))
     }
-    if !host_err.is_null() {
-        // SAFETY: records PG data exception at active row.
-        unsafe { record_data_exception(f, host_err) };
-        return Ok(None);
-    }
-    Ok(Some(hit))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -497,39 +496,36 @@ unsafe fn run_str_match(
     f: *mut CVexprFail,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let nw = words_for_rows(n);
-    // SAFETY: `op.imm.ext` points to compiled `CSiftVexprPat`.
-    let pat = unsafe { &*op.imm.ext.cast::<CSiftVexprPat>() };
-    let neg = (op.flags & VOP_FLAG_NEGATE) != 0;
-    // SAFETY: `a.data`, `act`, `m_v`, `m_k` cover `n` rows / `nw` words.
-    let (av, act_s, mv_s, mk_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nw = words_for_rows(n);
+        let pat = &*op.imm.ext.cast::<CSiftVexprPat>();
+        let neg = (op.flags & VOP_FLAG_NEGATE) != 0;
+        let (av, act_s, mv_s, mk_s) = (
             opt_slice(a.data.cast::<CSiftStrView>(), n as usize),
             opt_slice(act, nw),
             opt_slice_mut(m_v, nw),
             opt_slice_mut(m_k, nw),
-        )
-    };
-    mv_s.fill(0);
-    mk_s.fill(0);
-    let mut re = ptr::null_mut();
-    let mut host_err: *mut c_void;
-    for w in 0..nw {
-        let vw = unsafe { sift_rs_vx_vword(a, w as c_int, n) };
-        mk_s[w] = vw;
-        let mut rows = act_s[w] & vw;
-        while rows != 0 {
-            let bit = rows.trailing_zeros() as usize;
-            rows &= rows - 1;
-            let row = 64 * w + bit;
-            unsafe { (*f).at = row as c_int };
-            let sb = unsafe { av[row].as_bytes() };
-            let sl = sb.len() as u32;
-            let hit = if pat.is_regex {
-                let mut hit = false;
-                host_err = ptr::null_mut();
-                let st = unsafe {
-                    sift_row_regex(
+        );
+        mv_s.fill(0);
+        mk_s.fill(0);
+        let mut re = ptr::null_mut();
+        let mut host_err: *mut c_void;
+        for w in 0..nw {
+            let vw = sift_rs_vx_vword(a, w as c_int, n);
+            mk_s[w] = vw;
+            let mut rows = act_s[w] & vw;
+            while rows != 0 {
+                let bit = rows.trailing_zeros() as usize;
+                rows &= rows - 1;
+                let row = 64 * w + bit;
+                (*f).at = row as c_int;
+                let sb = av[row].as_bytes();
+                let sl = sb.len() as u32;
+                let hit = if pat.is_regex {
+                    let mut hit = false;
+                    host_err = ptr::null_mut();
+                    let st = sift_row_regex(
                         bcx.cast(),
                         sb.as_ptr(),
                         sl,
@@ -540,61 +536,54 @@ unsafe fn run_str_match(
                         &mut hit,
                         &mut host_err,
                         eb,
-                    )
-                };
+                    );
 
-                if st != SiftStatus::Ok {
-                    return st;
-                }
-                if !host_err.is_null() {
-                    unsafe { record_data_exception(f, host_err) };
-                    return SiftStatus::Ok;
-                }
-                hit
-            } else if !pat.ascii_fast || pat.shape == SIFT_LIKE_OTHER {
-                match unsafe { like_pg_fb_row(bcx, pat, sb, f, eb) } {
-                    Ok(Some(v)) => v,
-                    Ok(None) => return SiftStatus::Ok,
-                    Err(st) => return st,
-                }
-            } else if !pat.icase {
-                let sh = match pat.shape {
-                    1 => SiftLikeShape::Contains,
-                    2 => SiftLikeShape::Prefix,
-                    3 => SiftLikeShape::Suffix,
-                    4 => SiftLikeShape::Equal,
-                    _ => SiftLikeShape::Other,
-                };
-                unsafe {
+                    sift_pg_base::try_status!(st);
+                    if !host_err.is_null() {
+                        record_data_exception(f, host_err);
+                        return SiftStatus::Ok;
+                    }
+                    hit
+                } else if !pat.ascii_fast || pat.shape == SIFT_LIKE_OTHER {
+                    match like_pg_fb_row(bcx, pat, sb, f, eb) {
+                        Ok(Some(v)) => v,
+                        Ok(None) => return SiftStatus::Ok,
+                        Err(st) => return st,
+                    }
+                } else if !pat.icase {
+                    let sh = match pat.shape {
+                        1 => SiftLikeShape::Contains,
+                        2 => SiftLikeShape::Prefix,
+                        3 => SiftLikeShape::Suffix,
+                        4 => SiftLikeShape::Equal,
+                        _ => SiftLikeShape::Other,
+                    };
+
                     sift_like_shape_holds(
                         sh,
                         (&raw const pat.nd).cast::<SiftLikeNeedle>(),
                         sb.as_ptr(),
                         sl,
                     )
-                }
-            } else if pat.shape == SIFT_LIKE_CONTAINS {
-                let lv = unsafe {
-                    sift_like_test(
+                } else if pat.shape == SIFT_LIKE_CONTAINS {
+                    let lv = sift_like_test(
                         (&raw const pat.nd).cast::<SiftLikeNeedle>(),
                         sb.as_ptr(),
                         sl,
-                    )
-                };
-                if lv != SiftLikeVerdict::Maybe {
-                    lv == SiftLikeVerdict::Yes
-                } else if pat.c_ctype {
-                    false
-                } else {
-                    match unsafe { like_pg_fb_row(bcx, pat, sb, f, eb) } {
-                        Ok(Some(v)) => v,
-                        Ok(None) => return SiftStatus::Ok,
-                        Err(st) => return st,
+                    );
+                    if lv != SiftLikeVerdict::Maybe {
+                        lv == SiftLikeVerdict::Yes
+                    } else if pat.c_ctype {
+                        false
+                    } else {
+                        match like_pg_fb_row(bcx, pat, sb, f, eb) {
+                            Ok(Some(v)) => v,
+                            Ok(None) => return SiftStatus::Ok,
+                            Err(st) => return st,
+                        }
                     }
-                }
-            } else {
-                let rc = unsafe {
-                    sift_rs_vx_like_ascii_ic(
+                } else {
+                    let rc = sift_rs_vx_like_ascii_ic(
                         pat.shape,
                         pat.c_ctype,
                         pat.nd.has_ik,
@@ -602,22 +591,22 @@ unsafe fn run_str_match(
                         pat.nd.len,
                         sb.as_ptr(),
                         sl,
-                    )
-                };
-                if rc < 0 {
-                    match unsafe { like_pg_fb_row(bcx, pat, sb, f, eb) } {
-                        Ok(Some(v)) => v,
-                        Ok(None) => return SiftStatus::Ok,
-                        Err(st) => return st,
+                    );
+                    if rc < 0 {
+                        match like_pg_fb_row(bcx, pat, sb, f, eb) {
+                            Ok(Some(v)) => v,
+                            Ok(None) => return SiftStatus::Ok,
+                            Err(st) => return st,
+                        }
+                    } else {
+                        rc != 0
                     }
-                } else {
-                    rc != 0
-                }
-            };
-            mv_s[w] |= u64::from(hit != neg) << bit;
+                };
+                mv_s[w] |= u64::from(hit != neg) << bit;
+            }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Vectorized extended string/JSONB/regex operation dispatcher (`vx_ext_op_run`).

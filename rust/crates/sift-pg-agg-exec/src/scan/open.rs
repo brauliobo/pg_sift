@@ -44,7 +44,7 @@ unsafe fn spec_nvec(s: &CSiftAggSpec) -> c_int {
     at + s.nfcols
 }
 
-unsafe fn push_batch_col(bc: &mut BatchColSet, s: &CSiftAggSpec, mut c: CSiftAggCol) {
+fn push_batch_col(bc: &mut BatchColSet, s: &CSiftAggSpec, mut c: CSiftAggCol) {
     if c.src == SAGG_SRC_DIM {
         return;
     }
@@ -69,24 +69,22 @@ unsafe fn push_batch_col(bc: &mut BatchColSet, s: &CSiftAggSpec, mut c: CSiftAgg
     bc.insert(attno, c.jmember, cls);
 }
 
-unsafe fn push_derive_cols(bc: &mut BatchColSet, s: &CSiftAggSpec, d: &CSiftAggDerive) {
-    if d.kind != SVD_PG_EXPR {
-        // SAFETY: `s` is valid.
-        unsafe {
+fn push_derive_cols(bc: &mut BatchColSet, s: &CSiftAggSpec, d: &CSiftAggDerive) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if d.kind != SVD_PG_EXPR {
             push_batch_col(bc, s, d.src);
             for i in 0..(d.ncond.max(0) as usize) {
                 push_batch_col(bc, s, d.cond[i]);
             }
+
+            return;
         }
-        return;
-    }
-    // SAFETY: `CSiftAggPgItem` is POD and initialized by `sift_agg_pgexpr_item`.
-    let mut it: CSiftAggPgItem = unsafe { core::mem::zeroed() };
-    // SAFETY: `s`, `d`, and `it` are valid.
-    unsafe { sift_agg_pgexpr_item(s, d, &mut it) };
-    for i in 0..(it.nin.max(0) as usize).min(SIFT_AGG_MAX_COLS) {
-        // SAFETY: `s` is valid.
-        unsafe { push_batch_col(bc, s, it.col[i]) };
+        let mut it: CSiftAggPgItem = core::mem::zeroed();
+        sift_agg_pgexpr_item(s, d, &mut it);
+        for i in 0..(it.nin.max(0) as usize).min(SIFT_AGG_MAX_COLS) {
+            push_batch_col(bc, s, it.col[i]);
+        }
     }
 }
 

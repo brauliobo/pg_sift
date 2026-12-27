@@ -15,7 +15,6 @@ use core::ptr;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_free;
 use crate::shared::SiftPartDesc;
 use sift_pg_base::pg::frame::pg_rs_call;
 
@@ -59,7 +58,7 @@ pub(crate) unsafe fn sift_f2s_bridge_lookup(
     out_new_dv_sigs: *mut u64,
     out_nnew: *mut u32,
 ) -> bool {
-    let s = unsafe { bridge_get(false) };
+    let s = bridge_get(false);
     if s.is_null()
         || unsafe { sift_f2s_lineage_has_folded(rel, &old_gen, 1, true, ptr::null_mut()) }
     {
@@ -67,7 +66,7 @@ pub(crate) unsafe fn sift_f2s_bridge_lookup(
     }
     let loc = unsafe { sift_pg_rel_locator(rel) };
     let si = unsafe { sift_pg_w6a_bridge_stripe(&loc) };
-    unsafe { sift_pg_w6a_bridge_cv_prepare(si) };
+    sift_pg_w6a_bridge_cv_prepare(si);
     for _ in 0..SIFT_BRIDGE_WAIT_ITERS {
         let mut pending = false;
         let mut found = false;
@@ -112,12 +111,12 @@ pub(crate) unsafe fn sift_f2s_bridge_lookup(
             sift_pg_w6a_bridge_unlock(si, false);
         }
         if found || !pending {
-            unsafe { sift_pg_w6a_bridge_cv_cancel() };
+            sift_pg_w6a_bridge_cv_cancel();
             return found;
         }
-        unsafe { sift_pg_w6a_bridge_cv_sleep(si, SIFT_BRIDGE_WAIT_MS) };
+        sift_pg_w6a_bridge_cv_sleep(si, SIFT_BRIDGE_WAIT_MS);
     }
-    unsafe { sift_pg_w6a_bridge_cv_cancel() };
+    sift_pg_w6a_bridge_cv_cancel();
     false
 }
 
@@ -132,13 +131,14 @@ pub(super) unsafe extern "C" fn bridge_cov_lookup_cb(
     nnew_out: *mut u32,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut desc: SiftPartDesc = unsafe { core::mem::zeroed() };
-    let mut inputs: [SiftPartDesc; SIFT_BRIDGE_MAX_OLD] = unsafe { core::mem::zeroed() };
-    let mut part_id = 0u64;
-    let mut sigs = [0u64; SIFT_BRIDGE_MAX_NEW];
-    let (mut nold, mut nnew) = (0u32, 0u32);
-    let found = unsafe {
-        sift_f2s_bridge_lookup(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut desc: SiftPartDesc = core::mem::zeroed();
+        let mut inputs: [SiftPartDesc; SIFT_BRIDGE_MAX_OLD] = core::mem::zeroed();
+        let mut part_id = 0u64;
+        let mut sigs = [0u64; SIFT_BRIDGE_MAX_NEW];
+        let (mut nold, mut nnew) = (0u32, 0u32);
+        let found = sift_f2s_bridge_lookup(
             ctx.cast(),
             gen_val,
             &mut desc,
@@ -148,11 +148,9 @@ pub(super) unsafe extern "C" fn bridge_cov_lookup_cb(
             new_gens,
             sigs.as_mut_ptr(),
             &mut nnew,
-        )
-    };
-    unsafe { *found_out = found };
-    if found {
-        unsafe {
+        );
+        *found_out = found;
+        if found {
             super::super::store_host::sift_pg_w6b_note_stat(9, 1, 0, core::ptr::null());
             for i in 0..nold as usize {
                 *old_gens.add(i) = inputs[i].part_gen;
@@ -161,8 +159,8 @@ pub(super) unsafe extern "C" fn bridge_cov_lookup_cb(
             *nold_out = nold;
             *nnew_out = nnew;
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Replaces `sift_f2s_bridge_coverage` (`src/col/f2/scope/bridge.c`).
@@ -204,9 +202,7 @@ pub(crate) unsafe fn sift_f2s_bridge_coverage(
             }
             *unnamed_rows += added_unnamed;
         }
-        if !cov_gens.is_null() {
-            sift_host_free(cov_gens);
-        }
+        sift_pg_base::guard::free_opt(cov_gens);
     }
     ok
 }
@@ -220,129 +216,114 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
     expected_sig: u64,
     dead: *mut CBridgeDeletes,
 ) -> bool {
-    let desc = unsafe { &*desc_ptr };
-    let mut slen = 0u32;
-    if desc.dv_blk != INVALID_BLOCK_NUMBER {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let desc = &*desc_ptr;
+        let mut slen = 0u32;
+        if desc.dv_blk != INVALID_BLOCK_NUMBER {
             pg_rs_call(rel, |eb| {
                 sift_pg_w6a_dv_stream_len(rel, desc.dv_blk, &mut slen, eb)
-            })
-        };
-    }
-    if part_dv_sig(desc, slen) == expected_sig || desc.dv_blk == INVALID_BLOCK_NUMBER {
-        return true;
-    }
-    let (cx, old) = unsafe {
-        crate::f2::scope::store::common::mcxt_create_switch(rel, c"sift bridge deletes", false)
-    };
-    let mut ok = true;
-    let mut eb = SiftErrBuf::zeroed();
-    let st = (|| -> SiftStatus {
-        let mut part = ptr::null_mut();
-        crate::try_status!(unsafe {
-            super::super::pg_leaf::sift_pg_part_open_desc(
+            });
+        }
+        if part_dv_sig(desc, slen) == expected_sig || desc.dv_blk == INVALID_BLOCK_NUMBER {
+            return true;
+        }
+        let (cx, old) =
+            crate::f2::scope::store::common::mcxt_create_switch(rel, c"sift bridge deletes", false);
+        let mut ok = true;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = (|| -> SiftStatus {
+            let mut part = ptr::null_mut();
+            crate::try_status!(super::super::pg_leaf::sift_pg_part_open_desc(
                 rel,
                 desc_ptr.cast(),
                 part_id as u32,
                 &mut part,
                 &mut eb,
-            )
-        });
-        let mut dir: *const crate::shared::CGranuleDesc = ptr::null();
-        crate::try_status!(unsafe {
-            super::super::slot_abi::sift_pg_w5a_part_granule_dir(
+            ));
+            let mut dir: *const crate::shared::CGranuleDesc = ptr::null();
+            crate::try_status!(super::super::slot_abi::sift_pg_w5a_part_granule_dir(
                 rel,
                 part,
                 (&raw mut dir).cast(),
                 &mut eb,
-            )
-        });
-        let mut dv = ptr::null_mut();
-        let rs = unsafe {
-            super::super::absorb_rt::sift_pg_dv_read_for_part(
+            ));
+            let mut dv = ptr::null_mut();
+            let rs = super::super::absorb_rt::sift_pg_dv_read_for_part(
                 rel.cast(),
                 desc_ptr.cast(),
                 part_id as u32,
                 part,
                 &mut dv,
                 &mut eb,
-            )
-        };
-        if rs != SiftStatus::Ok || dv.is_null() {
-            return rs;
-        }
-        let ndirty = unsafe { (*dv).ndirty };
-        let mut vis = [0u16; sift_abi::format::SIFT_GRANULE_ROWS];
-        let d = unsafe { &mut *dead };
-        for i in 0..ndirty.max(0) as usize {
-            let gr = unsafe { (*dv).gran.add(i) };
-            let mut n = 0u32;
-            crate::try_status!(unsafe {
-                super::super::slot_abi::sift_pg_w5a_dv_visible_rows(
+            );
+            if rs != SiftStatus::Ok || dv.is_null() {
+                return rs;
+            }
+            let ndirty = (*dv).ndirty;
+            let mut vis = [0u16; sift_abi::format::SIFT_GRANULE_ROWS];
+            let d = &mut *dead;
+            for i in 0..ndirty.max(0) as usize {
+                let gr = (*dv).gran.add(i);
+                let mut n = 0u32;
+                crate::try_status!(super::super::slot_abi::sift_pg_w5a_dv_visible_rows(
                     gr,
                     snap,
                     vis.as_mut_ptr(),
                     vis.len() as u32,
                     &mut n,
                     &mut eb,
-                )
-            });
-            if n == 0 {
-                continue;
-            }
-            if n > SIFT_SCOPE_OVERLAY_MAX_ROWS - d.n {
-                ok = false;
-                break;
-            }
-            let mut tids = ptr::null_mut();
-            crate::try_status!(unsafe {
-                sift_pg_w6a_part_read_tids(
+                ));
+                if n == 0 {
+                    continue;
+                }
+                if n > SIFT_SCOPE_OVERLAY_MAX_ROWS - d.n {
+                    ok = false;
+                    break;
+                }
+                let mut tids = ptr::null_mut();
+                crate::try_status!(sift_pg_w6a_part_read_tids(
                     rel,
                     part,
                     dir.cast(),
                     (*gr).granule_id,
                     &mut tids,
                     &mut eb,
-                )
-            });
-            if d.n + n > d.cap {
-                let cap = SIFT_SCOPE_OVERLAY_MAX_ROWS
-                    .min((d.n + n).max(64u32.max(d.cap.saturating_mul(2))));
-                let nb = (cap as usize) * size_of::<u64>();
-                let np = if d.tids.is_null() {
-                    unsafe {
+                ));
+                if d.n + n > d.cap {
+                    let cap = SIFT_SCOPE_OVERLAY_MAX_ROWS
+                        .min((d.n + n).max(64u32.max(d.cap.saturating_mul(2))));
+                    let nb = (cap as usize) * size_of::<u64>();
+                    let np = if d.tids.is_null() {
                         crate::c_host::sift_host_alloc(old, ptr::null_mut(), nb, 0, false, &mut eb)
-                    }
-                } else {
-                    unsafe {
+                    } else {
                         crate::c_host::sift_host_realloc(
                             d.tids.cast(),
                             ptr::null_mut(),
                             nb,
                             &mut eb,
                         )
+                    };
+                    if np.is_null() {
+                        if !tids.is_null() {
+                            crate::c_host::sift_host_free(tids);
+                        }
+                        return SiftStatus::ErrOom;
                     }
-                };
-                if np.is_null() {
-                    if !tids.is_null() {
-                        unsafe { crate::c_host::sift_host_free(tids) };
-                    }
-                    return SiftStatus::ErrOom;
+                    d.tids = np.cast();
+                    d.cap = cap;
                 }
-                d.tids = np.cast();
-                d.cap = cap;
+                for j in 0..n as usize {
+                    *d.tids.add(d.n as usize) = *tids.add(usize::from(vis[j]));
+                    d.n += 1;
+                }
+                if !tids.is_null() {
+                    crate::c_host::sift_host_free(tids);
+                }
             }
-            for j in 0..n as usize {
-                unsafe { *d.tids.add(d.n as usize) = *tids.add(usize::from(vis[j])) };
-                d.n += 1;
-            }
-            if !tids.is_null() {
-                unsafe { crate::c_host::sift_host_free(tids) };
-            }
-        }
-        SiftStatus::Ok
-    })();
-    unsafe {
+            SiftStatus::Ok
+        })();
+
         let _ = sift_pg_mcxt_switch(old);
         let mut eb2 = SiftErrBuf::zeroed();
         let _ = sift_host_pg_mcxt_delete(cx.cast(), &mut eb2);
@@ -352,19 +333,17 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
                 st
             });
         }
+
+        ok
     }
-    ok
 }
 
-pub(super) unsafe fn bridge_build_release_slot(slot: i32) {
-    let s = unsafe { sift_pg_w6a_bridge_shm_cached().cast::<BridgeShmState>() };
+pub(super) fn bridge_build_release_slot(slot: i32) {
+    let s = sift_pg_w6a_bridge_shm_cached().cast::<BridgeShmState>();
     if slot < 0 || s.is_null() {
         return;
     }
-    let si = slot / SIFT_BRIDGE_STRIPE_BUILDS as i32;
-    let idx = (slot % SIFT_BRIDGE_STRIPE_BUILDS as i32) as usize;
-    let (mut pid, mut procno) = (0i32, 0i32);
-    unsafe { sift_pg_w6a_proc_self(&mut pid, &mut procno) };
+    let (si, idx, pid) = super::slot_stripe_pid(slot, SIFT_BRIDGE_STRIPE_BUILDS);
     unsafe {
         with_locked_stripe(s, si, true, |st| {
             let b = &mut st.builds[idx];
@@ -381,7 +360,7 @@ pub unsafe extern "C" fn sift_rs_f2b_bridge_exit_cb() {
     let n = unsafe { sift_rs_f2b_bhold_drain(slots.as_mut_ptr(), slots.len() as u32) };
     Phase::BuildExitCb.visit();
     for &sl in &slots[..n as usize] {
-        unsafe { bridge_build_release_slot(sl) };
+        bridge_build_release_slot(sl);
     }
 }
 
@@ -410,21 +389,21 @@ pub unsafe extern "C" fn sift_rs_f2b_bridge_subxact_cb(
         )
     };
     for &sl in &rel[..n as usize] {
-        unsafe { bridge_build_release_slot(sl) };
+        bridge_build_release_slot(sl);
     }
 }
 
 /// Replaces `sift_f2s_bridge_build_begin` (`src/col/f2/scope/bridge.c`).
 pub(crate) unsafe extern "C" fn sift_f2s_bridge_build_begin(rel: *mut HostRel) -> i32 {
     Phase::BuildBegin.visit();
-    let s = unsafe { bridge_get(true) };
+    let s = bridge_get(true);
     if s.is_null() || !sift_rs_f2b_bhold_has_room() {
         return -1;
     }
-    unsafe { sift_pg_w6a_bridge_register_exit() };
+    sift_pg_w6a_bridge_register_exit();
     let loc = unsafe { sift_pg_rel_locator(rel) };
     let (mut pid, mut procno) = (0i32, 0i32);
-    unsafe { sift_pg_w6a_proc_self(&mut pid, &mut procno) };
+    sift_pg_w6a_proc_self(&mut pid, &mut procno);
     let si = unsafe { sift_pg_w6a_bridge_stripe(&loc) };
     let mut slot = -1i32;
     unsafe {
@@ -466,18 +445,18 @@ pub(crate) unsafe extern "C" fn sift_f2s_bridge_build_end(slot: i32, defer_to_xa
         return;
     }
     if defer_to_xact {
-        unsafe { sift_pg_w6a_bridge_register_xact() };
-        sift_rs_f2b_bhold_defer(slot, unsafe { sift_pg_w6a_cur_subxid() });
+        sift_pg_w6a_bridge_register_xact();
+        sift_rs_f2b_bhold_defer(slot, sift_pg_w6a_cur_subxid());
         return;
     }
     sift_rs_f2b_bhold_remove(slot);
-    unsafe { bridge_build_release_slot(slot) };
+    bridge_build_release_slot(slot);
 }
 
 /// Replaces `sift_f2s_bridge_drop_part` (`src/col/f2/scope/bridge.c`).
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_f2s_bridge_drop_part(rel: *mut HostRel, part_id: u64) -> i32 {
-    let s = unsafe { bridge_get(false) };
+    let s = bridge_get(false);
     if s.is_null() {
         return 0;
     }

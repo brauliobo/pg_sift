@@ -56,13 +56,13 @@ use crate::f2::storage::compact::exec_core::f2cv_op::{
 };
 use crate::f2::storage::tier::policy::{CTierPgOp, sift_tier_pg_info, sift_tier_pg_op_try};
 
-pub(crate) unsafe fn sift_f2v_check_interrupts() {
+pub(crate) fn sift_f2v_check_interrupts() {
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
 }
 
-pub(crate) unsafe fn sift_f2v_visit(tag: c_int) {
-    unsafe { sift_f2st_phase_visit(10 + tag) };
+pub(crate) fn sift_f2v_visit(tag: c_int) {
+    sift_f2st_phase_visit(10 + tag);
 }
 
 #[inline]
@@ -549,64 +549,63 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
     key_lo: *const u8,
     tier: c_int,
 ) -> *const c_char {
-    run_pg_out(rel, ptr::null(), || {
-        if part_id == 0 || !matches!(kind, 1 | 2 | 3 | 11 | 13) {
-            pg_ereport(
-                PG_ERROR,
-                POLICY_INVALID_PARAMETER,
-                &format!("kind {kind} does not run on one partition"),
-                None,
-            )?;
-            return Ok(ptr::null());
-        }
-        let mut e: CSiftPartitionEntry = unsafe { zeroed() };
-        let ep = &raw mut e;
-        let found = unsafe {
-            pg_try(move || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        run_pg_out(rel, ptr::null(), || {
+            if part_id == 0 || !matches!(kind, 1 | 2 | 3 | 11 | 13) {
+                pg_ereport(
+                    PG_ERROR,
+                    POLICY_INVALID_PARAMETER,
+                    &format!("kind {kind} does not run on one partition"),
+                    None,
+                )?;
+                return Ok(ptr::null());
+            }
+            let mut e: CSiftPartitionEntry = zeroed();
+            let ep = &raw mut e;
+            let found = pg_try(move || {
                 crate::f2::manifest::mf_rt_read::sift_manifest_find_entry(
                     rel,
                     part_id,
                     key_lo,
                     ep.cast(),
                 )
-            })?
-        };
-        if !found {
-            let mut ri = CTierPgOp {
-                rel,
-                ..Default::default()
-            };
-            unsafe { sift_tier_pg_info(1, &mut ri) };
-            let rname = if ri.s0.is_null() {
-                ""
-            } else {
-                unsafe { CStr::from_ptr(ri.s0) }.to_str().unwrap_or("")
-            };
-            pg_ereport(
-                PG_ERROR,
-                POLICY_INVALID_PARAMETER,
-                &format!(
-                    "the key leads to partition {} of \"{rname}\", not {part_id}",
-                    e.part_id
-                ),
-                None,
-            )?;
-            return Ok(ptr::null());
-        }
-        let mut req: crate::host::CMaintReq = unsafe { zeroed() };
-        req.db = db;
-        req.rel = relid;
-        req.kind = kind as u32;
-        req.tier = tier;
-        req.part_id = part_id;
-        unsafe { ptr::copy_nonoverlapping(key_lo, (&raw mut req.part_key).cast::<u8>(), 40) };
-        let rp = &raw const req;
-        let enq = unsafe {
-            pg_try(move || {
+            })?;
+            if !found {
+                let mut ri = CTierPgOp {
+                    rel,
+                    ..Default::default()
+                };
+                sift_tier_pg_info(1, &mut ri);
+                let rname = if ri.s0.is_null() {
+                    ""
+                } else {
+                    CStr::from_ptr(ri.s0).to_str().unwrap_or("")
+                };
+                pg_ereport(
+                    PG_ERROR,
+                    POLICY_INVALID_PARAMETER,
+                    &format!(
+                        "the key leads to partition {} of \"{rname}\", not {part_id}",
+                        e.part_id
+                    ),
+                    None,
+                )?;
+                return Ok(ptr::null());
+            }
+            let mut req: crate::host::CMaintReq = zeroed();
+            req.db = db;
+            req.rel = relid;
+            req.kind = kind as u32;
+            req.tier = tier;
+            req.part_id = part_id;
+            ptr::copy_nonoverlapping(key_lo, (&raw mut req.part_key).cast::<u8>(), 40);
+            let rp = &raw const req;
+            let enq = pg_try(move || {
                 sift_vac_rel_close_nolock(rel);
                 crate::host::sift_maint_enqueue_here(rp)
-            })?
-        };
-        Ok(crate::host::sift_maint_enq_name(enq))
-    })
+            })?;
+            Ok(crate::host::sift_maint_enq_name(enq))
+        })
+    }
 }

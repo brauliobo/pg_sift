@@ -121,48 +121,40 @@ pub unsafe extern "C" fn par_src_ints(
     xor_mask: u64,
     out: *mut u64,
 ) -> bool {
-    // SAFETY: `s_raw`, `ld_raw`, `ld.active`, `ld.cv[s.at]`, and `out[..nact]` are valid.
-    let (s, ld, cv, active, out_s) = unsafe {
-        let s = &*s_raw.cast::<CParSrc>();
-        let ld = &*ld_raw.cast::<CParLoad>();
-        let cv = &*ld.cv.add(s.at as usize);
-        let words = (ld.n as usize).div_ceil(64);
-        let active = slice::from_raw_parts(ld.active, words);
-        let out_s = slice::from_raw_parts_mut(out, ld.nact as usize);
-        (s, ld, cv, active, out_s)
-    };
-    let n = ld.n as usize;
-    if s.d.is_null() {
-        // SAFETY: `cv.i` covers `n` elements.
-        let src = unsafe { slice::from_raw_parts(cv.i, n) };
-        gather_active_i64(active, src, xor_mask, out_s);
-        return true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (s, ld, cv, active, out_s) = {
+            let s = &*s_raw.cast::<CParSrc>();
+            let ld = &*ld_raw.cast::<CParLoad>();
+            let cv = &*ld.cv.add(s.at as usize);
+            let words = (ld.n as usize).div_ceil(64);
+            let active = slice::from_raw_parts(ld.active, words);
+            let out_s = slice::from_raw_parts_mut(out, ld.nact as usize);
+            (s, ld, cv, active, out_s)
+        };
+        let n = ld.n as usize;
+        if s.d.is_null() {
+            let src = slice::from_raw_parts(cv.i, n);
+            gather_active_i64(active, src, xor_mask, out_s);
+            return true;
+        }
+        let d = &*s.d;
+        if d.kind == SVD_STRLEN {
+            for_each_active_bit(active, |i, r| {
+                out_s[i] = {
+                    let v = par_str_at(ld, cv, r);
+                    u64::from(vx_strlen(d, v.p, v.len)) ^ xor_mask
+                };
+            });
+            return true;
+        }
+        let src = slice::from_raw_parts(cv.i, n);
+        extract_active_ts(active, src, d.aux, xor_mask, out_s)
     }
-    // SAFETY: `s.d` is non-null and valid.
-    let d = unsafe { &*s.d };
-    if d.kind == SVD_STRLEN {
-        for_each_active_bit(active, |i, r| {
-            // SAFETY: reads string view at `r` and computes `vx_strlen`.
-            out_s[i] = unsafe {
-                let v = par_str_at(ld, cv, r);
-                u64::from(vx_strlen(d, v.p, v.len)) ^ xor_mask
-            };
-        });
-        return true;
-    }
-    // SAFETY: `cv.i` covers `n` elements.
-    let src = unsafe { slice::from_raw_parts(cv.i, n) };
-    extract_active_ts(active, src, d.aux, xor_mask, out_s)
 }
 
 #[inline]
-unsafe fn case_holds(
-    s: &CParSrc,
-    d: &CSiftAggDerive,
-    ld: &CParLoad,
-    r: usize,
-    check_null: bool,
-) -> bool {
+fn case_holds(s: &CParSrc, d: &CSiftAggDerive, ld: &CParLoad, r: usize, check_null: bool) -> bool {
     let ncond = d.ncond as usize;
     // SAFETY: `ld.cv` covers `s.cond[0..ncond]` and each column covers `r`.
     unsafe {
@@ -177,72 +169,67 @@ unsafe fn case_holds(
 }
 
 unsafe fn fill_strs_impl(s: &CParSrc, ld: &CParLoad, out: *mut CSiftStrRef, null_aware: bool) {
-    let n = ld.n as usize;
-    let words = n.div_ceil(64);
-    // SAFETY: `ld.cv[s.at]`, `ld.active[..words]`, `cv.isnull`, and `out[..ld.nact]` are valid.
-    let (cv, active, isnull_s, out_s) = unsafe {
-        let cv = &*ld.cv.add(s.at as usize);
-        let active = slice::from_raw_parts(ld.active, words);
-        let isnull_s = if null_aware && !cv.isnull.is_null() {
-            slice::from_raw_parts(cv.isnull, n)
-        } else {
-            &[]
-        };
-        let out_s = slice::from_raw_parts_mut(out, ld.nact as usize);
-        (cv, active, isnull_s, out_s)
-    };
-    let nullref = CSiftStrRef {
-        p: ptr::null(),
-        len: SIFT_STR_NULL,
-    };
-
-    if s.d.is_null() {
-        for_each_active_bit(active, |i, r| {
-            out_s[i] = if null_aware && isnull_s[r] != 0 {
-                nullref
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = ld.n as usize;
+        let words = n.div_ceil(64);
+        let (cv, active, isnull_s, out_s) = {
+            let cv = &*ld.cv.add(s.at as usize);
+            let active = slice::from_raw_parts(ld.active, words);
+            let isnull_s = if null_aware && !cv.isnull.is_null() {
+                slice::from_raw_parts(cv.isnull, n)
             } else {
-                // SAFETY: reads string at `r`.
-                unsafe { par_str_at(ld, cv, r) }
+                &[]
             };
-        });
-        return;
-    }
+            let out_s = slice::from_raw_parts_mut(out, ld.nact as usize);
+            (cv, active, isnull_s, out_s)
+        };
+        let nullref = CSiftStrRef {
+            p: ptr::null(),
+            len: SIFT_STR_NULL,
+        };
 
-    // SAFETY: `s.d` is non-null and valid.
-    let d = unsafe { &*s.d };
-    if d.kind == SVD_URL_HOST {
-        for_each_active_bit(active, |i, r| {
-            if null_aware && isnull_s[r] != 0 {
-                out_s[i] = nullref;
-            } else {
-                // SAFETY: extracts host into `out_s[i]`.
-                unsafe {
+        if s.d.is_null() {
+            for_each_active_bit(active, |i, r| {
+                out_s[i] = if null_aware && isnull_s[r] != 0 {
+                    nullref
+                } else {
+                    par_str_at(ld, cv, r)
+                };
+            });
+            return;
+        }
+
+        let d = &*s.d;
+        if d.kind == SVD_URL_HOST {
+            for_each_active_bit(active, |i, r| {
+                if null_aware && isnull_s[r] != 0 {
+                    out_s[i] = nullref;
+                } else {
                     let v = par_str_at(ld, cv, r);
                     let _ = sift_vx_url_host(v.p, v.len, &mut out_s[i].p, &mut out_s[i].len);
                 }
-            }
-        });
-        return;
-    }
+            });
+            return;
+        }
 
-    let other = CSiftStrRef {
-        p: d.else_bytes.as_ptr(),
-        len: d.else_len as u32,
-    };
-    for_each_active_bit(active, |i, r| {
-        // SAFETY: evaluates CASE condition and reads string on match.
-        let holds = unsafe { case_holds(s, d, ld, r, null_aware) };
-        out_s[i] = if holds {
-            if null_aware && isnull_s[r] != 0 {
-                nullref
-            } else {
-                // SAFETY: reads string at `r`.
-                unsafe { par_str_at(ld, cv, r) }
-            }
-        } else {
-            other
+        let other = CSiftStrRef {
+            p: d.else_bytes.as_ptr(),
+            len: d.else_len as u32,
         };
-    });
+        for_each_active_bit(active, |i, r| {
+            let holds = case_holds(s, d, ld, r, null_aware);
+            out_s[i] = if holds {
+                if null_aware && isnull_s[r] != 0 {
+                    nullref
+                } else {
+                    par_str_at(ld, cv, r)
+                }
+            } else {
+                other
+            };
+        });
+    }
 }
 
 /// Computes derived strings for active non-NULL rows (`par_src_strs`).
@@ -301,87 +288,85 @@ pub unsafe extern "C" fn par_fill_int_src(
     nonnull_cnt: *mut u64,
     saw_null: *mut bool,
 ) -> bool {
-    // SAFETY: caller guarantees valid `s_raw`, `ld_raw`, and output arrays covering `nact`.
-    let (s, ld, cv, active, isnull_s, out_s, mut kn_s, mut nc_s) = unsafe {
-        let s = &*s_raw.cast::<CParSrc>();
-        let ld = &*ld_raw.cast::<CParLoad>();
-        let cv = &*ld.cv.add(s.at as usize);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (s, ld, cv, active, isnull_s, out_s, mut kn_s, mut nc_s) = {
+            let s = &*s_raw.cast::<CParSrc>();
+            let ld = &*ld_raw.cast::<CParLoad>();
+            let cv = &*ld.cv.add(s.at as usize);
+            let n = ld.n as usize;
+            let nact = ld.nact as usize;
+            let active = slice::from_raw_parts(ld.active, n.div_ceil(64));
+            let isnull_s = slice::from_raw_parts(cv.isnull, n);
+            let out_s = slice::from_raw_parts_mut(out, nact);
+            let kn_s = (!knulls.is_null()).then(|| slice::from_raw_parts_mut(knulls, nact));
+            let nc_s =
+                (!nonnull_cnt.is_null()).then(|| slice::from_raw_parts_mut(nonnull_cnt, nact));
+            (s, ld, cv, active, isnull_s, out_s, kn_s, nc_s)
+        };
         let n = ld.n as usize;
-        let nact = ld.nact as usize;
-        let active = slice::from_raw_parts(ld.active, n.div_ceil(64));
-        let isnull_s = slice::from_raw_parts(cv.isnull, n);
-        let out_s = slice::from_raw_parts_mut(out, nact);
-        let kn_s = (!knulls.is_null()).then(|| slice::from_raw_parts_mut(knulls, nact));
-        let nc_s = (!nonnull_cnt.is_null()).then(|| slice::from_raw_parts_mut(nonnull_cnt, nact));
-        (s, ld, cv, active, isnull_s, out_s, kn_s, nc_s)
-    };
-    let n = ld.n as usize;
-    let (all_ok, had_null) = if s.d.is_null() {
-        // SAFETY: `cv.i` covers `n` elements.
-        let src = unsafe { slice::from_raw_parts(cv.i, n) };
-        (
-            true,
-            fill_active_int_plain(
-                active,
-                src,
-                isnull_s,
-                xor_mask,
-                out_s,
-                kn_s,
-                kbit as u32,
-                nc_s,
-            ),
-        )
-    } else {
-        // SAFETY: `s.d` is non-null and valid.
-        let d = unsafe { &*s.d };
-        if d.kind == SVD_STRLEN {
-            let mut had_n = false;
-            for_each_active_bit(active, |i, r| {
-                if isnull_s[r] != 0 {
-                    had_n = true;
-                    if let Some(ref mut kn) = kn_s {
-                        out_s[i] = u64::MAX;
-                        kn[i] |= 1u64 << (kbit as u32);
-                    } else {
-                        out_s[i] = 0;
-                    }
-                    if let Some(ref mut nc) = nc_s {
-                        nc[i] = 0;
-                    }
-                    return;
-                }
-                // SAFETY: reads string view at `r` and computes `vx_strlen`.
-                out_s[i] = unsafe {
-                    let v = par_str_at(ld, cv, r);
-                    u64::from(vx_strlen(d, v.p, v.len)) ^ xor_mask
-                };
-                if let Some(ref mut nc) = nc_s {
-                    nc[i] = 1;
-                }
-            });
-            (true, had_n)
-        } else {
-            // SAFETY: `cv.i` covers `n` elements.
-            let src = unsafe { slice::from_raw_parts(cv.i, n) };
-            fill_active_int_extract(
-                active,
-                src,
-                isnull_s,
-                d.aux,
-                xor_mask,
-                out_s,
-                kn_s,
-                kbit as u32,
-                nc_s,
+        let (all_ok, had_null) = if s.d.is_null() {
+            let src = slice::from_raw_parts(cv.i, n);
+            (
+                true,
+                fill_active_int_plain(
+                    active,
+                    src,
+                    isnull_s,
+                    xor_mask,
+                    out_s,
+                    kn_s,
+                    kbit as u32,
+                    nc_s,
+                ),
             )
+        } else {
+            let d = &*s.d;
+            if d.kind == SVD_STRLEN {
+                let mut had_n = false;
+                for_each_active_bit(active, |i, r| {
+                    if isnull_s[r] != 0 {
+                        had_n = true;
+                        if let Some(ref mut kn) = kn_s {
+                            out_s[i] = u64::MAX;
+                            kn[i] |= 1u64 << (kbit as u32);
+                        } else {
+                            out_s[i] = 0;
+                        }
+                        if let Some(ref mut nc) = nc_s {
+                            nc[i] = 0;
+                        }
+                        return;
+                    }
+                    out_s[i] = {
+                        let v = par_str_at(ld, cv, r);
+                        u64::from(vx_strlen(d, v.p, v.len)) ^ xor_mask
+                    };
+                    if let Some(ref mut nc) = nc_s {
+                        nc[i] = 1;
+                    }
+                });
+                (true, had_n)
+            } else {
+                let src = slice::from_raw_parts(cv.i, n);
+                fill_active_int_extract(
+                    active,
+                    src,
+                    isnull_s,
+                    d.aux,
+                    xor_mask,
+                    out_s,
+                    kn_s,
+                    kbit as u32,
+                    nc_s,
+                )
+            }
+        };
+        if had_null && !saw_null.is_null() {
+            *saw_null = true;
         }
-    };
-    if had_null && !saw_null.is_null() {
-        // SAFETY: `saw_null` is writable.
-        unsafe { *saw_null = true };
+        all_ok
     }
-    all_ok
 }
 
 const _: () = {

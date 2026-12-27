@@ -242,53 +242,51 @@ pub unsafe fn sift_rs_stream_plan_datum(
     i64_out: *mut i64,
     f64_out: *mut f64,
 ) -> c_int {
-    match plan_stream_datum(
-        kind,
-        restype,
-        is_f64,
-        has_val,
-        group_rows,
-        v_n,
-        v_n_nan,
-        v_sum_lo,
-        v_sum_hi,
-        v_min,
-        v_max,
-        v_fsum,
-        v_fsum_overflow,
-        v_fmin,
-        v_fmax,
-    ) {
-        StreamDatumPlan::Null => 0,
-        StreamDatumPlan::Count(v) => {
-            // SAFETY: `i64_out` is valid when non-null.
-            unsafe { write_opt(i64_out, v) };
-            1
-        }
-        StreamDatumPlan::NanNumeric => 2,
-        StreamDatumPlan::OverflowFloat8 => 3,
-        StreamDatumPlan::OverflowBigint => 4,
-        StreamDatumPlan::Float8(v) => {
-            // SAFETY: `f64_out` is valid when non-null.
-            unsafe { write_opt(f64_out, v) };
-            5
-        }
-        StreamDatumPlan::Int64(v) => {
-            // SAFETY: `i64_out` is valid when non-null.
-            unsafe { write_opt(i64_out, v) };
-            6
-        }
-        StreamDatumPlan::NumericSum => 7,
-        StreamDatumPlan::NumericAvg => 8,
-        StreamDatumPlan::NumericMinMax(v) => {
-            // SAFETY: `i64_out` is valid when non-null.
-            unsafe { write_opt(i64_out, v) };
-            9
-        }
-        StreamDatumPlan::IntKeyMinMax(v) => {
-            // SAFETY: `i64_out` is valid when non-null.
-            unsafe { write_opt(i64_out, v) };
-            10
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match plan_stream_datum(
+            kind,
+            restype,
+            is_f64,
+            has_val,
+            group_rows,
+            v_n,
+            v_n_nan,
+            v_sum_lo,
+            v_sum_hi,
+            v_min,
+            v_max,
+            v_fsum,
+            v_fsum_overflow,
+            v_fmin,
+            v_fmax,
+        ) {
+            StreamDatumPlan::Null => 0,
+            StreamDatumPlan::Count(v) => {
+                write_opt(i64_out, v);
+                1
+            }
+            StreamDatumPlan::NanNumeric => 2,
+            StreamDatumPlan::OverflowFloat8 => 3,
+            StreamDatumPlan::OverflowBigint => 4,
+            StreamDatumPlan::Float8(v) => {
+                write_opt(f64_out, v);
+                5
+            }
+            StreamDatumPlan::Int64(v) => {
+                write_opt(i64_out, v);
+                6
+            }
+            StreamDatumPlan::NumericSum => 7,
+            StreamDatumPlan::NumericAvg => 8,
+            StreamDatumPlan::NumericMinMax(v) => {
+                write_opt(i64_out, v);
+                9
+            }
+            StreamDatumPlan::IntKeyMinMax(v) => {
+                write_opt(i64_out, v);
+                10
+            }
         }
     }
 }
@@ -303,18 +301,17 @@ pub unsafe fn sift_rs_stream_batch_sel(
     n: u16,
     all_active_out: *mut bool,
 ) -> u16 {
-    let words = (n as usize).div_ceil(64);
-    // SAFETY: caller guarantees valid slice lengths.
-    let (dst, src) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let words = (n as usize).div_ceil(64);
+        let (dst, src) = (
             opt_slice_mut(dst_mask, VEC_WORDS),
             (!src_mask.is_null()).then(|| opt_slice(src_mask, words)),
-        )
-    };
-    let (active, all) = fill_stream_batch_sel(dst, src, n);
-    // SAFETY: `all_active_out` is valid when non-null.
-    unsafe { write_opt(all_active_out, all) };
-    active
+        );
+        let (active, all) = fill_stream_batch_sel(dst, src, n);
+        write_opt(all_active_out, all);
+        active
+    }
 }
 
 /// Computes streaming aggregate path costs (`stream_try`).

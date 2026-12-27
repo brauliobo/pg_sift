@@ -81,43 +81,43 @@ struct DropSet {
 
 impl DropSet {
     fn new() -> Self {
-        // SAFETY: increments backend visit counter.
-        unsafe { sift_ks_visit(REL_VISIT_NEW_DROPS) };
-        // SAFETY: queries bounded page events count.
-        let width =
-            (unsafe { sift_ks_drop_page_events() } as usize).clamp(1, SIFT_DROP_PAGE_EVENTS);
-        let alloc_bytes = (SIFT_DROP_PAGE_EVENTS * size_of::<u64>() + 32) as u64;
-        sift_drop_stats
-            .peak_bytes
-            .fetch_max(alloc_bytes, Ordering::Relaxed);
-        Self {
-            keys: vec![0u64; SIFT_DROP_PAGE_EVENTS],
-            n: 0,
-            width,
-            file: -1,
-            written: 0,
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            sift_ks_visit(REL_VISIT_NEW_DROPS);
+            let width = (sift_ks_drop_page_events() as usize).clamp(1, SIFT_DROP_PAGE_EVENTS);
+            let alloc_bytes = (SIFT_DROP_PAGE_EVENTS * size_of::<u64>() + 32) as u64;
+            sift_drop_stats
+                .peak_bytes
+                .fetch_max(alloc_bytes, Ordering::Relaxed);
+            Self {
+                keys: vec![0u64; SIFT_DROP_PAGE_EVENTS],
+                n: 0,
+                width,
+                file: -1,
+                written: 0,
+            }
         }
     }
 
     fn write_page(&mut self) -> Result<(), sift_host::SiftError> {
-        // SAFETY: increments backend visit counter.
-        unsafe { sift_ks_visit(REL_VISIT_WRITE_PAGE) };
-        let bytes = (self.n * size_of::<u64>()) as u64;
-        // SAFETY: writes `self.n` u64s to PG temp file under SIFT_HOST_TRY.
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
+            sift_ks_visit(REL_VISIT_WRITE_PAGE);
+            let bytes = (self.n * size_of::<u64>()) as u64;
+
             sift_pg_base::host_result!(sift_ks_drop_file_write_try(
                 self.file,
                 self.keys.as_ptr(),
                 self.n,
                 self.written
-            ))
-        }?;
-        sift_drop_stats
-            .temp_written
-            .fetch_add(bytes, Ordering::Relaxed);
-        self.written += self.n as u64;
-        self.n = 0;
-        Ok(())
+            ))?;
+            sift_drop_stats
+                .temp_written
+                .fetch_add(bytes, Ordering::Relaxed);
+            self.written += self.n as u64;
+            self.n = 0;
+            Ok(())
+        }
     }
 
     fn spill_page(&mut self) -> Result<(), sift_host::SiftError> {
@@ -255,94 +255,93 @@ fn merge_pair(
 }
 
 fn merge_drops(set: &mut DropSet) -> Result<(), sift_host::SiftError> {
-    // SAFETY: increments backend visit counter.
-    unsafe { sift_ks_visit(REL_VISIT_MERGE_DROPS) };
-    let count = set.written;
-    let mut run = set.width as u64;
-    while run < count {
-        let src = set.file;
-        let mut new_fd = -1i32;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: opens new temp file under SIFT_HOST_TRY.
-        let st = unsafe { sift_ks_drop_file_open_try(&mut new_fd, &mut eb) };
-        if st != SiftStatus::Ok {
-            // SAFETY: closes source temp file before returning error.
-            unsafe { sift_ks_drop_file_close(src) };
-            set.file = -1;
-            return Err(err_from_buf(st, &eb));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        sift_ks_visit(REL_VISIT_MERGE_DROPS);
+        let count = set.written;
+        let mut run = set.width as u64;
+        while run < count {
+            let src = set.file;
+            let mut new_fd = -1i32;
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_ks_drop_file_open_try(&mut new_fd, &mut eb);
+            if st != SiftStatus::Ok {
+                sift_ks_drop_file_close(src);
+                set.file = -1;
+                return Err(err_from_buf(st, &eb));
+            }
+            set.file = new_fd;
+            set.written = 0;
+            let mut base = 0u64;
+            let res = (|| -> Result<(), sift_host::SiftError> {
+                while base < count {
+                    merge_pair(
+                        set,
+                        src,
+                        base,
+                        (base + run).min(count),
+                        (base + 2 * run).min(count),
+                    )?;
+                    base += 2 * run;
+                }
+                if set.n > 0 {
+                    set.write_page()?;
+                }
+                Ok(())
+            })();
+            sift_ks_drop_file_close(src);
+            res?;
+            run *= 2;
         }
-        set.file = new_fd;
-        set.written = 0;
-        let mut base = 0u64;
-        let res = (|| -> Result<(), sift_host::SiftError> {
-            while base < count {
-                merge_pair(
-                    set,
-                    src,
-                    base,
-                    (base + run).min(count),
-                    (base + 2 * run).min(count),
-                )?;
-                base += 2 * run;
-            }
-            if set.n > 0 {
-                set.write_page()?;
-            }
-            Ok(())
-        })();
-        // SAFETY: closes source temp file.
-        unsafe { sift_ks_drop_file_close(src) };
-        res?;
-        run *= 2;
+        Ok(())
     }
-    Ok(())
 }
 
 fn clean_heaps(set: &mut DropSet) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: increments backend visit counter.
-    unsafe { sift_ks_visit(REL_VISIT_CLEAN_HEAPS) };
-    let mut last: u32 = INVALID_OID;
-    let count = set.written + set.n as u64;
-    if set.file < 0 {
-        set.keys[..set.n].sort_unstable();
-    } else {
-        set.spill_page()?;
-        merge_drops(set)?;
-    }
-    let mut pos = 0u64;
-    while pos < count {
-        if set.file >= 0 {
-            let mut tmp = vec![0u64; set.width];
-            let n = read_page(set.file, &mut tmp, pos, count, set.width)?;
-            set.keys[..n].copy_from_slice(&tmp[..n]);
-            set.n = n;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        sift_ks_visit(REL_VISIT_CLEAN_HEAPS);
+        let mut last: u32 = INVALID_OID;
+        let count = set.written + set.n as u64;
+        if set.file < 0 {
+            set.keys[..set.n].sort_unstable();
+        } else {
+            set.spill_page()?;
+            merge_drops(set)?;
         }
-        for i in 0..set.n {
-            let key = set.keys[i];
-            let heapoid = (key >> 32) as u32;
-            let xid = key as u32;
-            // SAFETY: checks whether subtransaction `xid` is current.
-            if heapoid == last || (xid != 0 && !unsafe { sift_ks_is_subxact_xid_current(xid) }) {
-                continue;
+        let mut pos = 0u64;
+        while pos < count {
+            if set.file >= 0 {
+                let mut tmp = vec![0u64; set.width];
+                let n = read_page(set.file, &mut tmp, pos, count, set.width)?;
+                set.keys[..n].copy_from_slice(&tmp[..n]);
+                set.n = n;
             }
-            last = heapoid;
-            sift_drop_stats.unique_heaps.fetch_add(1, Ordering::Relaxed);
-            let mut cleaned = false;
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: drops unused stores for `heapoid` under SIFT_HOST_TRY.
-            let st = unsafe { sift_ks_drop_unused_for_heap_try(heapoid, &mut cleaned, &mut eb) };
-            if st != SiftStatus::Ok {
-                set.close_file();
-                return Err(err_from_buf(st, &eb));
+            for i in 0..set.n {
+                let key = set.keys[i];
+                let heapoid = (key >> 32) as u32;
+                let xid = key as u32;
+                if heapoid == last || (xid != 0 && !sift_ks_is_subxact_xid_current(xid)) {
+                    continue;
+                }
+                last = heapoid;
+                sift_drop_stats.unique_heaps.fetch_add(1, Ordering::Relaxed);
+                let mut cleaned = false;
+                let mut eb = SiftErrBuf::zeroed();
+                let st = sift_ks_drop_unused_for_heap_try(heapoid, &mut cleaned, &mut eb);
+                if st != SiftStatus::Ok {
+                    set.close_file();
+                    return Err(err_from_buf(st, &eb));
+                }
+                if cleaned {
+                    sift_drop_stats.cleanups.fetch_add(1, Ordering::Relaxed);
+                }
             }
-            if cleaned {
-                sift_drop_stats.cleanups.fetch_add(1, Ordering::Relaxed);
-            }
+            pos += set.width as u64;
         }
-        pos += set.width as u64;
+        set.close_file();
+        Ok(last != INVALID_OID)
     }
-    set.close_file();
-    Ok(last != INVALID_OID)
 }
 
 #[derive(Default)]
@@ -383,32 +382,31 @@ pub extern "C" fn sift_rs_ks_drop_subxact(event: i32, sub: u32, parent: u32) {
 /// Called via `SIFT_RS_CALL` trampoline from PG's XactCallback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_layout_xact(event: i32, err: *mut SiftErrBuf) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: pure event classification helpers.
-            let is_end = unsafe { sift_ks_xact_is_end(event) };
-            // SAFETY: pure event classification helpers.
-            let is_pre_end = unsafe { sift_ks_xact_is_pre_end(event) };
-            if is_end {
-                REL_STATE.with(|cell| {
-                    let mut st = cell.borrow_mut();
-                    st.drops = None;
-                    st.pending_layout.clear();
-                });
-                sift_drop_stats.queued.store(0, Ordering::Relaxed);
-            }
-            // SAFETY: queries `RecoveryInProgress()`.
-            if !is_pre_end || unsafe { sift_ks_recovery_in_progress() } {
-                return Ok(());
-            }
-            let stores: Vec<u32> = REL_STATE.with(|cell| cell.borrow().pending_layout.clone());
-            for store in stores {
-                // SAFETY: initializes store layout if it still exists in syscache.
-                unsafe { host_result!(sift_ks_init_store_if_exists_try(store)) }?;
-            }
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                let is_end = sift_ks_xact_is_end(event);
+                let is_pre_end = sift_ks_xact_is_pre_end(event);
+                if is_end {
+                    REL_STATE.with(|cell| {
+                        let mut st = cell.borrow_mut();
+                        st.drops = None;
+                        st.pending_layout.clear();
+                    });
+                    sift_drop_stats.queued.store(0, Ordering::Relaxed);
+                }
+                if !is_pre_end || sift_ks_recovery_in_progress() {
+                    return Ok(());
+                }
+                let stores: Vec<u32> = REL_STATE.with(|cell| cell.borrow().pending_layout.clone());
+                for store in stores {
+                    host_result!(sift_ks_init_store_if_exists_try(store))?;
+                }
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 
@@ -444,110 +442,108 @@ pub unsafe extern "C" fn sift_rs_ks_ensure_all(
     index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            if nneeds == 0 || needs.is_null() {
-                return Ok(());
-            }
-            // SAFETY: `needs` holds `nneeds` entries.
-            let mut list: Vec<CKeystoreNeed> =
-                unsafe { slice::from_raw_parts(needs, nneeds) }.to_vec();
-            list.sort_by(|a, b| a.relid.cmp(&b.relid).then_with(|| a.attno.cmp(&b.attno)));
-            let mut prev: Option<(u32, i16)> = None;
-            for n in list {
-                if prev == Some((n.relid, n.attno)) {
-                    continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                if nneeds == 0 || needs.is_null() {
+                    return Ok(());
                 }
-                // SAFETY: ensures keystore for `(n.heap, n.attno)` under SIFT_HOST_TRY.
-                let pending_store: u32 = host_out(INVALID_OID, |output, eb| unsafe {
-                    sift_ks_ensure_one_try(n.heap, index, n.attno, output, eb)
-                })?;
-                if pending_store != INVALID_OID {
-                    REL_STATE.with(|cell| {
-                        cell.borrow_mut().pending_layout.push(pending_store);
-                    });
+                let mut list: Vec<CKeystoreNeed> = slice::from_raw_parts(needs, nneeds).to_vec();
+                list.sort_by(|a, b| a.relid.cmp(&b.relid).then_with(|| a.attno.cmp(&b.attno)));
+                let mut prev: Option<(u32, i16)> = None;
+                for n in list {
+                    if prev == Some((n.relid, n.attno)) {
+                        continue;
+                    }
+                    let pending_store: u32 = host_out(INVALID_OID, |output, eb| {
+                        sift_ks_ensure_one_try(n.heap, index, n.attno, output, eb)
+                    })?;
+                    if pending_store != INVALID_OID {
+                        REL_STATE.with(|cell| {
+                            cell.borrow_mut().pending_layout.push(pending_store);
+                        });
+                    }
+                    prev = Some((n.relid, n.attno));
                 }
-                prev = Some((n.relid, n.attno));
-            }
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 
 /// # Safety
 /// Caller upholds the pointer contract of `sift_keystore_note_drop`.
 pub unsafe fn sift_rs_ks_note_drop(heapoid: u32) -> Result<(), sift_host::SiftError> {
-    // SAFETY: gets current xid if inside subtransaction under SIFT_HOST_TRY.
-    let xid = host_out(0u32, |output, eb| unsafe {
-        sift_ks_note_drop_xid_try(output, eb)
-    })?;
-    REL_STATE.with(|cell| {
-        let mut st_rel = cell.borrow_mut();
-        if st_rel.drops.is_none() {
-            st_rel.drops = Some(DropSet::new());
-            // SAFETY: reads current subtransaction ID.
-            st_rel.first_drop = unsafe { sift_ks_current_subxid() };
-        }
-        if let Some(ds) = st_rel.drops.as_mut() {
-            ds.add_drop(heapoid, xid)?;
-        }
-        Ok::<(), sift_host::SiftError>(())
-    })?;
-    sift_drop_stats.queued.fetch_add(1, Ordering::Relaxed);
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let xid = host_out(0u32, |output, eb| sift_ks_note_drop_xid_try(output, eb))?;
+        REL_STATE.with(|cell| {
+            let mut st_rel = cell.borrow_mut();
+            if st_rel.drops.is_none() {
+                st_rel.drops = Some(DropSet::new());
+                st_rel.first_drop = sift_ks_current_subxid();
+            }
+            if let Some(ds) = st_rel.drops.as_mut() {
+                ds.add_drop(heapoid, xid)?;
+            }
+            Ok::<(), sift_host::SiftError>(())
+        })?;
+        sift_drop_stats.queued.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
 }
 
 /// # Safety
 /// Caller upholds the pointer contract of `sift_keystore_finish_drops`.
 pub unsafe fn sift_rs_ks_finish_drops(deleted_out: *mut bool) -> Result<(), sift_host::SiftError> {
-    let has_drops = REL_STATE.with(|cell| cell.borrow().drops.is_some());
-    if !has_drops {
-        // SAFETY: `deleted_out` is writable.
-        unsafe { *deleted_out = false };
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let has_drops = REL_STATE.with(|cell| cell.borrow().drops.is_some());
+        if !has_drops {
+            *deleted_out = false;
+            return Ok(());
+        }
+        host_result!(sift_ks_finish_drops_begin_try())?;
+        let mut ds = REL_STATE.with(|cell| cell.borrow_mut().drops.take());
+        sift_drop_stats.queued.store(0, Ordering::Relaxed);
+        let deleted = match ds.as_mut() {
+            Some(set) => clean_heaps(set)?,
+            None => false,
+        };
+        host_result!(sift_ks_finish_drops_end_try())?;
+        *deleted_out = deleted;
+        Ok(())
     }
-    // SAFETY: pushes snapshot and drops unused scope journals (which may append to `drops`).
-    unsafe { host_result!(sift_ks_finish_drops_begin_try()) }?;
-    let mut ds = REL_STATE.with(|cell| cell.borrow_mut().drops.take());
-    sift_drop_stats.queued.store(0, Ordering::Relaxed);
-    let deleted = match ds.as_mut() {
-        Some(set) => clean_heaps(set)?,
-        None => false,
-    };
-    // SAFETY: pops snapshot and calls `CommandCounterIncrement`.
-    unsafe { host_result!(sift_ks_finish_drops_end_try()) }?;
-    // SAFETY: `deleted_out` is writable.
-    unsafe { *deleted_out = deleted };
-    Ok(())
 }
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_col_value_store_drop_unused`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftStatus {
-    {
-        let _f = || {
-            let mut heaps_ptr = ptr::null_mut();
-            // SAFETY: scans pg_depend for keystore tables under SIFT_HOST_TRY.
-            let nheaps: usize = host_out(0, |output, err| unsafe {
-                sift_ks_collect_all_drop_heaps_try(&mut heaps_ptr, output, err)
-            })?;
-            if nheaps == 0 || heaps_ptr.is_null() {
-                return Ok(());
-            }
-            // SAFETY: `heaps_ptr` holds `nheaps` OIDs.
-            let heaps = unsafe { slice::from_raw_parts(heaps_ptr, nheaps) };
-            let mut set = DropSet::new();
-            for &h in heaps {
-                set.add_drop(h, 0)?;
-            }
-            // SAFETY: frees temporary heap OID array.
-            unsafe { crate::common::pg_free(heaps_ptr) };
-            let _ = clean_heaps(&mut set)?;
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                let mut heaps_ptr = ptr::null_mut();
+                let nheaps: usize = host_out(0, |output, err| {
+                    sift_ks_collect_all_drop_heaps_try(&mut heaps_ptr, output, err)
+                })?;
+                if nheaps == 0 || heaps_ptr.is_null() {
+                    return Ok(());
+                }
+                let heaps = slice::from_raw_parts(heaps_ptr, nheaps);
+                let mut set = DropSet::new();
+                for &h in heaps {
+                    set.add_drop(h, 0)?;
+                }
+                crate::common::pg_free(heaps_ptr);
+                let _ = clean_heaps(&mut set)?;
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 

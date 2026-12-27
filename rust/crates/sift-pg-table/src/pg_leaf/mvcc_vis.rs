@@ -226,10 +226,12 @@ unsafe extern "C" fn filt_gran_cb(
     t: *const CSiftPartTailView,
     arg: *mut c_void,
 ) -> bool {
-    let f = unsafe { &mut *arg.cast::<PageFiltCtx>() };
-    let res = (|| -> Result<(), SiftError> {
-        let mut ix = ptr::null();
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let f = &mut *arg.cast::<PageFiltCtx>();
+        let res = (|| -> Result<(), SiftError> {
+            let mut ix = ptr::null();
+
             sift_rs_mv_page_pdel_get(
                 f.pdel,
                 (*e).part_id,
@@ -237,50 +239,47 @@ unsafe extern "C" fn filt_gran_cb(
                 f.vis.cast(),
                 f.cx,
                 &mut ix,
-            )
-        }?;
-        let (vr, g) = unsafe { (&*f.vis, &*gb) };
-        if unsafe { snap_type_of(vr.snap) } == SNAPSHOT_MVCC
-            && !g.pin.is_null()
-            && unsafe { ins_all_vis(vr, g) }
-            && unsafe { pin_dv_granule_res(vr.rel, g.pin.cast(), g.granule_id)? }.is_null()
-        {
-            let tidx = unsafe { pin_tidx_res(vr.rel, g.pin.cast())? };
-            let ti = unsafe { &*tidx.add(g.granule_id as usize) };
-            let px = ix.cast::<CSiftPendDelIndex>();
-            if (px.is_null() || !pdel_idx_may_hit_granule(unsafe { &*px }, ti))
-                && unsafe {
-                    sift_rs_f2_dense_vblock_mark(ti.tid_min, ti.tid_max, g.nrows, f.vb, f.seen)
-                }
+            )?;
+            let (vr, g) = (&*f.vis, &*gb);
+            if snap_type_of(vr.snap) == SNAPSHOT_MVCC
+                && !g.pin.is_null()
+                && ins_all_vis(vr, g)
+                && pin_dv_granule_res(vr.rel, g.pin.cast(), g.granule_id)?.is_null()
             {
-                return Ok(());
+                let tidx = pin_tidx_res(vr.rel, g.pin.cast())?;
+                let ti = &*tidx.add(g.granule_id as usize);
+                let px = ix.cast::<CSiftPendDelIndex>();
+                if (px.is_null() || !pdel_idx_may_hit_granule(&*px, ti))
+                    && sift_rs_f2_dense_vblock_mark(ti.tid_min, ti.tid_max, g.nrows, f.vb, f.seen)
+                {
+                    return Ok(());
+                }
             }
+            let tids = gbuf_tids_res(gb)?;
+            for (r, &tid) in sift_pg_base::guard::opt_slice(tids, usize::from(g.nrows))
+                .iter()
+                .enumerate()
+            {
+                let off = (tid & 0xFFFF) as u32;
+                if (tid >> 16) != u64::from(f.vb) || off == 0 || off > SIFT_TBL_ROWS_PER_VBLOCK {
+                    continue;
+                }
+                let bit = (off - 1) as usize;
+                if ((*f.want.add(bit / 64)) & (1u64 << (bit % 64))) == 0 {
+                    continue;
+                }
+                if row_vis_res(f.vis, gb, r as u16, ix.cast(), ptr::null(), 0)? {
+                    *f.seen.add(bit / 64) |= 1u64 << (bit % 64);
+                }
+            }
+            Ok(())
+        })();
+        if let Err(e) = res {
+            f.err = Some(e);
+            return true;
         }
-        let tids = unsafe { gbuf_tids_res(gb)? };
-        // SAFETY: `tids` covers the input range.
-        for (r, &tid) in unsafe { sift_pg_base::guard::opt_slice(tids, usize::from(g.nrows)) }
-            .iter()
-            .enumerate()
-        {
-            let off = (tid & 0xFFFF) as u32;
-            if (tid >> 16) != u64::from(f.vb) || off == 0 || off > SIFT_TBL_ROWS_PER_VBLOCK {
-                continue;
-            }
-            let bit = (off - 1) as usize;
-            if (unsafe { *f.want.add(bit / 64) } & (1u64 << (bit % 64))) == 0 {
-                continue;
-            }
-            if unsafe { row_vis_res(f.vis, gb, r as u16, ix.cast(), ptr::null(), 0)? } {
-                unsafe { *f.seen.add(bit / 64) |= 1u64 << (bit % 64) };
-            }
-        }
-        Ok(())
-    })();
-    if let Err(e) = res {
-        f.err = Some(e);
-        return true;
+        false
     }
-    false
 }
 
 pub unsafe fn filter_page_visit_try(
@@ -381,18 +380,19 @@ pub unsafe fn locate_visible_res(
     waiting: *mut bool,
     packed_p: *mut c_void,
 ) -> Result<bool, SiftError> {
-    let vr = unsafe { &mut *vis.cast::<CSiftTblVis>() };
-    let loc = loc_p.cast::<CSiftF2Loc>();
-    let mut p = PtVisCtx {
-        vis: vr,
-        vis_ok: false,
-        err: None,
-    };
-    unsafe { *waiting = false };
-    let store = store_open_impl(rel)?.cast::<c_void>();
-    unsafe { *store_slot = store };
-    let mut found = unsafe {
-        locate_checked_packed_res(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let vr = &mut *vis.cast::<CSiftTblVis>();
+        let loc = loc_p.cast::<CSiftF2Loc>();
+        let mut p = PtVisCtx {
+            vis: vr,
+            vis_ok: false,
+            err: None,
+        };
+        *waiting = false;
+        let store = store_open_impl(rel)?.cast::<c_void>();
+        *store_slot = store;
+        let mut found = locate_checked_packed_res(
             rel,
             store.cast(),
             tid,
@@ -401,19 +401,17 @@ pub unsafe fn locate_visible_res(
             packed_p,
             loc,
             mver,
-        )?
-    };
-    if let Some(e) = p.err.take() {
-        return Err(e);
-    }
-    if !found {
-        if unsafe { snap_type_of(vr.snap) } == SNAPSHOT_DIRTY {
-            if unsafe { sift_tbl_f2_wait_staged(rel, tid, vr.snap) } {
-                unsafe { *waiting = true };
-                return Ok(true);
-            }
-            found = unsafe {
-                locate_checked_packed_res(
+        )?;
+        if let Some(e) = p.err.take() {
+            return Err(e);
+        }
+        if !found {
+            if snap_type_of(vr.snap) == SNAPSHOT_DIRTY {
+                if sift_tbl_f2_wait_staged(rel, tid, vr.snap) {
+                    *waiting = true;
+                    return Ok(true);
+                }
+                found = locate_checked_packed_res(
                     rel,
                     store.cast(),
                     tid,
@@ -422,31 +420,29 @@ pub unsafe fn locate_visible_res(
                     ptr::null_mut(),
                     loc,
                     mver,
-                )?
-            };
-            if let Some(e) = p.err.take() {
-                return Err(e);
-            }
-            if !found {
+                )?;
+                if let Some(e) = p.err.take() {
+                    return Err(e);
+                }
+                if !found {
+                    return Ok(false);
+                }
+            } else {
                 return Ok(false);
             }
-        } else {
-            return Ok(false);
         }
-    }
-    if !packed_p.is_null() && unsafe { (*packed_p.cast::<CSiftF2PackedTry>()).found } {
-        return Ok(true);
-    }
-    if !p.vis_ok {
-        unsafe {
+        if !packed_p.is_null() && (*packed_p.cast::<CSiftF2PackedTry>()).found {
+            return Ok(true);
+        }
+        if !p.vis_ok {
             sift_f2_gbuf_unref((*loc).gb);
             (*loc).gb = ptr::null_mut();
+        } else if hold_gb {
+            let held = hold_gbuf_try((*loc).gb)?;
+            (*loc).gb = held;
         }
-    } else if hold_gb {
-        let held = hold_gbuf_try(unsafe { (*loc).gb })?;
-        unsafe { (*loc).gb = held };
+        Ok(p.vis_ok)
     }
-    Ok(p.vis_ok)
 }
 
 #[allow(clippy::too_many_arguments)]

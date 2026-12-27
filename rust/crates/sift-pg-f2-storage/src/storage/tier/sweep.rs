@@ -174,56 +174,51 @@ pub(crate) unsafe fn sift_rs_tier_mark_exists(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `probe` and `rc_out` are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         (*probe).n = 0;
         rc_out.write(SIFT_TIER_OK);
-    }
-    let Some(ks) = cstr_str(key) else {
-        return Ok(());
-    };
-    if key_part_parse(scope, ks).is_none() {
-        return Ok(());
-    }
-    let pref = format!("{ks}.orphan-\0");
-    let mut st_tier = SIFT_TIER_OK;
-    loop {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: wraps `be->ops->list` in `SIFT_HOST_TRY`.
-        let st = unsafe {
-            sift_r3_be_list_try(
+
+        let Some(ks) = cstr_str(key) else {
+            return Ok(());
+        };
+        if key_part_parse(scope, ks).is_none() {
+            return Ok(());
+        }
+        let pref = format!("{ks}.orphan-\0");
+        let mut st_tier = SIFT_TIER_OK;
+        loop {
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_r3_be_list_try(
                 be,
                 pref.as_ptr().cast(),
                 probe,
                 tier_err,
                 &mut st_tier,
                 &mut eb,
-            )
-        };
-        if st != SiftStatus::Ok {
-            // SAFETY: closes cursor cleanly on error.
-            unsafe { sift_tier_list_close(be, probe) };
-            return Err(err_from_buf(st, &eb));
-        }
-        // SAFETY: `probe` is valid.
-        let p = unsafe { &mut *probe };
-        while p.n > 0 {
-            let last_s = cstr_str(p.keys[(p.n - 1) as usize].as_ptr()).unwrap_or("");
-            if parse_orphan_marker(last_s).is_some() {
+            );
+            if st != SiftStatus::Ok {
+                sift_tier_list_close(be, probe);
+                return Err(err_from_buf(st, &eb));
+            }
+            let p = &mut *probe;
+            while p.n > 0 {
+                let last_s = cstr_str(p.keys[(p.n - 1) as usize].as_ptr()).unwrap_or("");
+                if parse_orphan_marker(last_s).is_some() {
+                    break;
+                }
+                p.n -= 1;
+            }
+            if st_tier != SIFT_TIER_OK || p.n > 0 || p.cursor.is_null() {
                 break;
             }
-            p.n -= 1;
         }
-        if st_tier != SIFT_TIER_OK || p.n > 0 || p.cursor.is_null() {
-            break;
-        }
-    }
-    // SAFETY: closes listing cursor.
-    unsafe {
+
         sift_tier_list_close(be, probe);
         rc_out.write(st_tier);
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Processes one listed key during two-phase orphan sweep (via `SIFT_RS_CALL`).
@@ -242,35 +237,33 @@ pub unsafe fn sift_rs_tier_sweep_key(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `rc_out`, `gate`, `tally` are valid.
-    let (g, t) = unsafe {
-        rc_out.write(SIFT_TIER_OK);
-        (&*gate, &mut *tally)
-    };
-    let Some(ks) = cstr_str(key) else {
-        return Ok(());
-    };
-    if key_part_parse(scope, ks).is_some() {
-        // SAFETY: pure Rust lookup.
-        if unsafe { sift_tier_named(scope, key, refs, n) } {
-            return Ok(());
-        }
-        let mut info = CTierObjInfo {
-            len: 0,
-            etag: [0; 64],
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (g, t) = {
+            rc_out.write(SIFT_TIER_OK);
+            (&*gate, &mut *tally)
         };
-        let mut st_tier = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-            // SAFETY: wraps `be->ops->head` in `SIFT_HOST_TRY`.
-            unsafe { sift_r3_be_head_try(be, key, &mut info, tier_err, output, eb) }
-        })?;
-        if st_tier == SIFT_TIER_E_NOT_FOUND {
+        let Some(ks) = cstr_str(key) else {
             return Ok(());
-        }
-        if st_tier == SIFT_TIER_OK {
-            let mkey = format!("{ks}.orphan-{:x}-{:x}\0", g.now_s as u64, g.lsn);
-            let sha = format!("{EMPTY_SHA256_HEX}\0");
-            // SAFETY: wraps `be->ops->put` with empty source in `SIFT_HOST_TRY`.
-            unsafe {
+        };
+        if key_part_parse(scope, ks).is_some() {
+            if sift_tier_named(scope, key, refs, n) {
+                return Ok(());
+            }
+            let mut info = CTierObjInfo {
+                len: 0,
+                etag: [0; 64],
+            };
+            let mut st_tier = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
+                sift_r3_be_head_try(be, key, &mut info, tier_err, output, eb)
+            })?;
+            if st_tier == SIFT_TIER_E_NOT_FOUND {
+                return Ok(());
+            }
+            if st_tier == SIFT_TIER_OK {
+                let mkey = format!("{ks}.orphan-{:x}-{:x}\0", g.now_s as u64, g.lsn);
+                let sha = format!("{EMPTY_SHA256_HEX}\0");
+
                 host_result!(sift_r3_be_put_empty_try(
                     be,
                     mkey.as_ptr().cast(),
@@ -278,83 +271,72 @@ pub unsafe fn sift_rs_tier_sweep_key(
                     &mut info,
                     tier_err,
                     &mut st_tier
-                ))
-            }?;
-            if st_tier == SIFT_TIER_OK {
-                t.marked += 1;
+                ))?;
+                if st_tier == SIFT_TIER_OK {
+                    t.marked += 1;
+                }
             }
-        }
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(st_tier) };
-        return Ok(());
-    }
-
-    let Some(marker) = parse_orphan_marker(ks) else {
-        if !is_disposable_artifact(ks) {
+            rc_out.write(st_tier);
             return Ok(());
         }
-        let st_tier = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-            // SAFETY: wraps `be->ops->del` in `SIFT_HOST_TRY`.
-            unsafe { sift_r3_be_del_try(be, key, tier_err, output, eb) }
-        })?;
-        if st_tier == SIFT_TIER_OK {
-            t.deleted += 1;
+
+        let Some(marker) = parse_orphan_marker(ks) else {
+            if !is_disposable_artifact(ks) {
+                return Ok(());
+            }
+            let st_tier = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
+                sift_r3_be_del_try(be, key, tier_err, output, eb)
+            })?;
+            if st_tier == SIFT_TIER_OK {
+                t.deleted += 1;
+            }
+            rc_out.write(st_tier);
+            return Ok(());
+        };
+        if marker.obj_key.len() >= 160 {
+            return Ok(());
         }
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(st_tier) };
-        return Ok(());
-    };
-    if marker.obj_key.len() >= 160 {
-        return Ok(());
+        let obj_c = format!("{}\0", marker.obj_key);
+        let del_key = |k_ptr: *const c_char| -> Result<c_int, sift_host::SiftError> {
+            sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
+                sift_r3_be_del_try(be, k_ptr, tier_err, output, eb)
+            })
+        };
+        let is_named = sift_tier_named(scope, obj_c.as_ptr().cast(), refs, n);
+        if key_part_parse(scope, &marker.obj_key).is_none() || is_named {
+            let rc = del_key(key)?;
+            rc_out.write(rc);
+            return Ok(());
+        }
+        let mut info = CTierObjInfo {
+            len: 0,
+            etag: [0; 64],
+        };
+        let st_tier = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
+            sift_r3_be_head_try(be, obj_c.as_ptr().cast(), &mut info, tier_err, output, eb)
+        })?;
+        if st_tier == SIFT_TIER_E_NOT_FOUND {
+            let rc = del_key(key)?;
+            rc_out.write(rc);
+            return Ok(());
+        }
+        if st_tier != SIFT_TIER_OK {
+            rc_out.write(st_tier);
+            return Ok(());
+        }
+        if !mark_due(g, marker.marked_s, marker.marked_lsn) {
+            t.waiting += 1;
+            return Ok(());
+        }
+        let rc_obj = del_key(obj_c.as_ptr().cast())?;
+        if rc_obj != SIFT_TIER_OK {
+            rc_out.write(rc_obj);
+            return Ok(());
+        }
+        t.deleted += 1;
+        let rc_mark = del_key(key)?;
+        let _ = ptr::null::<c_void>();
+        rc_out.write(rc_mark);
+        Ok(())
     }
-    let obj_c = format!("{}\0", marker.obj_key);
-    let del_key = |k_ptr: *const c_char| -> Result<c_int, sift_host::SiftError> {
-        sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-            // SAFETY: wraps `be->ops->del` in `SIFT_HOST_TRY`.
-            unsafe { sift_r3_be_del_try(be, k_ptr, tier_err, output, eb) }
-        })
-    };
-    // SAFETY: pure Rust lookup.
-    let is_named = unsafe { sift_tier_named(scope, obj_c.as_ptr().cast(), refs, n) };
-    if key_part_parse(scope, &marker.obj_key).is_none() || is_named {
-        let rc = del_key(key)?;
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(rc) };
-        return Ok(());
-    }
-    let mut info = CTierObjInfo {
-        len: 0,
-        etag: [0; 64],
-    };
-    let st_tier = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-        // SAFETY: wraps `be->ops->head` in `SIFT_HOST_TRY`.
-        unsafe { sift_r3_be_head_try(be, obj_c.as_ptr().cast(), &mut info, tier_err, output, eb) }
-    })?;
-    if st_tier == SIFT_TIER_E_NOT_FOUND {
-        let rc = del_key(key)?;
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(rc) };
-        return Ok(());
-    }
-    if st_tier != SIFT_TIER_OK {
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(st_tier) };
-        return Ok(());
-    }
-    if !mark_due(g, marker.marked_s, marker.marked_lsn) {
-        t.waiting += 1;
-        return Ok(());
-    }
-    let rc_obj = del_key(obj_c.as_ptr().cast())?;
-    if rc_obj != SIFT_TIER_OK {
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(rc_obj) };
-        return Ok(());
-    }
-    t.deleted += 1;
-    let rc_mark = del_key(key)?;
-    let _ = ptr::null::<c_void>();
-    // SAFETY: `rc_out` is writable.
-    unsafe { rc_out.write(rc_mark) };
-    Ok(())
 }

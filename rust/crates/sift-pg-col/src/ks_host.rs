@@ -409,28 +409,28 @@ pub unsafe fn sift_ks_write_run_try(
     meta_flag: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut out = match unsafe { crate::common::init_strinfo(err) } {
-        Ok(s) => s,
-        Err(st) => return st,
-    };
-    let mut wt = ptr::null_mut();
-    let st =
-        unsafe { crate::pg_prim::sift_cpg_wt_begin(rel, if bulk { 0 } else { 1 }, &mut wt, err) };
-    if st != SiftStatus::Ok {
-        unsafe { sift_cpg_pfree(out.data.cast()) };
-        return st;
-    }
-    let mut gen_id = 1u64;
-    if !bulk {
-        let st = unsafe { crate::pg_prim::sift_cpg_store_new_gen(rel, &mut gen_id, err) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut out = match crate::common::init_strinfo(err) {
+            Ok(s) => s,
+            Err(st) => return st,
+        };
+        let mut wt = ptr::null_mut();
+        let st = crate::pg_prim::sift_cpg_wt_begin(rel, if bulk { 0 } else { 1 }, &mut wt, err);
         if st != SiftStatus::Ok {
-            unsafe { sift_cpg_pfree(out.data.cast()) };
+            sift_cpg_pfree(out.data.cast());
             return st;
         }
-    }
-    let mut header_blk = 0;
-    let st = unsafe {
-        sift_ks_write_segment(
+        let mut gen_id = 1u64;
+        if !bulk {
+            let st = crate::pg_prim::sift_cpg_store_new_gen(rel, &mut gen_id, err);
+            if st != SiftStatus::Ok {
+                sift_cpg_pfree(out.data.cast());
+                return st;
+            }
+        }
+        let mut header_blk = 0;
+        let st = sift_ks_write_segment(
             wt,
             dict,
             pol,
@@ -442,87 +442,76 @@ pub unsafe fn sift_ks_write_run_try(
             meta_flag,
             &mut header_blk,
             err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        unsafe { sift_cpg_pfree(out.data.cast()) };
-        return st;
-    }
-
-    let st = unsafe { crate::pg_prim::sift_cpg_wt_finish(wt, err) };
-    if st != SiftStatus::Ok {
-        unsafe { sift_cpg_pfree(out.data.cast()) };
-        return st;
-    }
-    let mut rel_ext = ptr::null_mut();
-    let mut nrel = 0i32;
-    let mut old_gens = [0u64; 4];
-    if nold > 0 {
-        let sz = (nold as usize) * 33 * core::mem::size_of::<CSiftExtent>();
-        let st = unsafe {
-            sift_cpg_palloc(sift_cpg_mcxt_current().cast(), sz, false, &mut rel_ext, err)
-        };
+        );
         if st != SiftStatus::Ok {
-            unsafe { sift_cpg_pfree(out.data.cast()) };
+            sift_cpg_pfree(out.data.cast());
             return st;
         }
-        for i in 0..nold as usize {
-            old_gens[i] = unsafe { (*old.add(i)).generation };
+
+        let st = crate::pg_prim::sift_cpg_wt_finish(wt, err);
+        if st != SiftStatus::Ok {
+            sift_cpg_pfree(out.data.cast());
+            return st;
         }
-        let st = unsafe {
-            crate::host::f1::sift_rs_ks_collect_old_extents(
+        let mut rel_ext = ptr::null_mut();
+        let mut nrel = 0i32;
+        let mut old_gens = [0u64; 4];
+        if nold > 0 {
+            let sz = (nold as usize) * 33 * core::mem::size_of::<CSiftExtent>();
+            let st = sift_cpg_palloc(sift_cpg_mcxt_current().cast(), sz, false, &mut rel_ext, err);
+            if st != SiftStatus::Ok {
+                sift_cpg_pfree(out.data.cast());
+                return st;
+            }
+            for i in 0..nold as usize {
+                old_gens[i] = (*old.add(i)).generation;
+            }
+            let st = crate::host::f1::sift_rs_ks_collect_old_extents(
                 rel,
                 old,
                 nold,
                 rel_ext.cast(),
                 &mut nrel,
                 err,
-            )
-        };
-        if st != SiftStatus::Ok {
-            unsafe { sift_cpg_pfree(out.data.cast()) };
-            return st;
+            );
+            if st != SiftStatus::Ok {
+                sift_cpg_pfree(out.data.cast());
+                return st;
+            }
         }
-    }
-    let mut cur = true;
-    if nold > 0 {
-        let mut xid = 0u32;
-        let st = unsafe { crate::pg_prim::sift_cpg_cur_xid(&mut xid, err) };
-        if st != SiftStatus::Ok {
-            unsafe { sift_cpg_pfree(out.data.cast()) };
-            return st;
-        }
-        let st = unsafe { sift_ks_lock_extend_try(rel, err) };
-        if st != SiftStatus::Ok {
-            unsafe { sift_cpg_pfree(out.data.cast()) };
-            return st;
-        }
-        let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
-            (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
-        let st = unsafe {
-            crate::pg_prim::sift_cpg_dir_read(
+        let mut cur = true;
+        if nold > 0 {
+            let mut xid = 0u32;
+            let st = crate::pg_prim::sift_cpg_cur_xid(&mut xid, err);
+            if st != SiftStatus::Ok {
+                sift_cpg_pfree(out.data.cast());
+                return st;
+            }
+            let st = sift_ks_lock_extend_try(rel, err);
+            if st != SiftStatus::Ok {
+                sift_cpg_pfree(out.data.cast());
+                return st;
+            }
+            let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
+                (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
+            let st = crate::pg_prim::sift_cpg_dir_read(
                 rel, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, err,
-            )
-        };
-        if st != SiftStatus::Ok {
-            unsafe {
+            );
+            if st != SiftStatus::Ok {
                 crate::host::sys::sift_extension_unlock(rel);
                 sift_cpg_pfree(out.data.cast());
+
+                return st;
             }
-            return st;
-        }
-        cur = unsafe {
-            crate::host::f1::sift_rs_ks_merge_current_check(
+            cur = crate::host::f1::sift_rs_ks_merge_current_check(
                 segs.cast(),
                 nsegs,
                 old_gens.as_ptr(),
                 nold,
-            )
-        };
-        unsafe { sift_cpg_dir_free(snap) };
-    }
-    let st = if cur {
-        unsafe {
+            );
+            sift_cpg_dir_free(snap);
+        }
+        let st = if cur {
             sift_ks_publish_segment(
                 rel,
                 rel_ext.cast(),
@@ -537,15 +526,15 @@ pub unsafe fn sift_ks_write_run_try(
                 out.len as u32,
                 err,
             )
+        } else {
+            sift_ks_abort_segment(wt, err)
+        };
+        if nold > 0 {
+            crate::host::sys::sift_extension_unlock(rel);
         }
-    } else {
-        unsafe { sift_ks_abort_segment(wt, err) }
-    };
-    if nold > 0 {
-        unsafe { crate::host::sys::sift_extension_unlock(rel) };
+        sift_cpg_pfree(out.data.cast());
+        st
     }
-    unsafe { sift_cpg_pfree(out.data.cast()) };
-    st
 }
 
 pub unsafe fn sift_ks_unlock_merge_lock(rel: *mut HostRel) {

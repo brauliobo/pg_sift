@@ -71,28 +71,29 @@ pub(crate) unsafe fn sift_pg_collect_derived_oids(
 /// Subxact callback for `sift_pg_visit_derived_summary`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
-    let c = unsafe { &mut *arg.cast::<LinVisitCtx>() };
-    let mut ix = ptr::null_mut();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let c = &mut *arg.cast::<LinVisitCtx>();
+        let mut ix = ptr::null_mut();
+
         sift_pg_base::pg::frame::pg_rs_call(c.base.cast(), |eb| {
             super::part_manifest::sift_pg_w4_try_index_open(c.oid, &mut ix, eb)
         });
-    }
-    if ix.is_null() {
-        return;
-    }
-    if !unsafe { super::phase_stats::sift_pg_index_ready_ok(ix) } {
-        unsafe { super::phase_stats::sift_pg_w6b_index_close_share(ix) };
-        return;
-    }
-    unsafe {
+
+        if ix.is_null() {
+            return;
+        }
+        if !super::phase_stats::sift_pg_index_ready_ok(ix) {
+            super::phase_stats::sift_pg_w6b_index_close_share(ix);
+            return;
+        }
+
         sift_pg_base::pg::frame::pg_rs_call(ix, |eb| {
             super::phase_stats::sift_pg_horizon_vac_begin(ix, eb)
         });
-    }
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        host_try_copy(&mut eb, || {
+
+        let mut eb = SiftErrBuf::zeroed();
+        let st = host_try_copy(&mut eb, || {
             let stg = CScopeStorageFull {
                 base: c.base,
                 summaries: ix.cast(),
@@ -113,19 +114,17 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
                 crate::f2::cube::route_api::object::sift_scope_meta_close(&mut sm);
             }
             c.ok = true;
-        })
-    };
-    unsafe {
+        });
+
         let _ = super::pg_reads::sift_f2s_pg_horizon_vacuum_read_end(ix.cast());
         super::phase_stats::sift_pg_w6b_index_close_share(ix);
-    }
-    if st != SiftStatus::Ok {
-        unsafe {
+
+        if st != SiftStatus::Ok {
             sift_pg_base::pg::frame::pg_rs_call(ix, |out| {
                 *out = eb;
                 st
-            })
-        };
+            });
+        }
     }
 }
 
@@ -260,63 +259,59 @@ pub(crate) unsafe fn sift_pg_key_members_run(
     out: *mut CScopeMemberArrays,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut store = ptr::null_mut();
-    crate::try_status!(unsafe { sift_pg_f2_store_open(index, &mut store, err) });
-    let owner = if summary.is_null() {
-        index
-    } else {
-        summary.cast()
-    };
-    let storage = CScopeStorageFull {
-        base: index.cast(),
-        summaries: owner.cast(),
-        summary_gen: 0,
-        build: ptr::null_mut(),
-        publication_cost: 0,
-    };
-    let cur_cx = unsafe { super::pg_reads::sift_f2s_pg_current_memory_context() };
-    let mut cx = ptr::null_mut();
-    let st2 =
-        unsafe { sift_pg_mcxt_create_exact(cur_cx, c"sift scope members".as_ptr(), &mut cx, err) };
-    if st2 != SiftStatus::Ok {
-        return st2;
-    }
-    let old = unsafe { sift_pg_mcxt_switch(cx) };
-    let groups = if by_key { nkeys } else { 1 };
-    let share = (unsafe { sift_host_mem_budget_bytes(0, 1, 1) } / 4).max(64 * 1024);
-    unsafe { ptr::write_bytes(out, 0, groups as usize) };
-    let mut r: MemberReadFull = unsafe { core::mem::zeroed() };
-    r.out = out;
-    r.keys = keys;
-    r.nkeys = nkeys;
-    r.by_key = by_key;
-    r.limit = (share / (size_of::<usize>() + size_of::<u32>())).min((u32::MAX - 1) as usize) as u32;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut store = ptr::null_mut();
+        crate::try_status!(sift_pg_f2_store_open(index, &mut store, err));
+        let owner = if summary.is_null() {
+            index
+        } else {
+            summary.cast()
+        };
+        let storage = CScopeStorageFull {
+            base: index.cast(),
+            summaries: owner.cast(),
+            summary_gen: 0,
+            build: ptr::null_mut(),
+            publication_cost: 0,
+        };
+        let cur_cx = super::pg_reads::sift_f2s_pg_current_memory_context();
+        let mut cx = ptr::null_mut();
+        let st2 = sift_pg_mcxt_create_exact(cur_cx, c"sift scope members".as_ptr(), &mut cx, err);
+        sift_pg_base::try_status!(st2);
+        let old = sift_pg_mcxt_switch(cx);
+        let groups = if by_key { nkeys } else { 1 };
+        let share = (sift_host_mem_budget_bytes(0, 1, 1) / 4).max(64 * 1024);
+        ptr::write_bytes(out, 0, groups as usize);
+        let mut r: MemberReadFull = core::mem::zeroed();
+        r.out = out;
+        r.keys = keys;
+        r.nkeys = nkeys;
+        r.by_key = by_key;
+        r.limit =
+            (share / (size_of::<usize>() + size_of::<u32>())).min((u32::MAX - 1) as usize) as u32;
 
-    let st3 = unsafe {
-        super::pg_access::sift_f2s_pg_mem_init_sub(
+        let st3 = super::pg_access::sift_f2s_pg_mem_init_sub(
             (&raw mut r.mem).cast(),
             c"agg_scope_dedup".as_ptr().cast_mut().cast(),
             cx,
             share as u64,
             err,
-        )
-    };
-    if st3 != SiftStatus::Ok {
-        let _ = unsafe { sift_pg_mcxt_switch(old) };
-        return st3;
-    }
-    let mut sa_p0 = core::ptr::null_mut();
-    let st4 = unsafe {
-        super::pg_access::sift_f2s_pg_spool_budget((share / 16) as u64, &raw mut sa_p0, err)
-    };
-    if st4 != SiftStatus::Ok {
-        let _ = unsafe { sift_pg_mcxt_switch(old) };
-        return st4;
-    }
-    r.rows = sa_p0;
-    let mut sc: super::super::cfg_structs::CScopeCfgFull = unsafe { core::mem::zeroed() };
-    let st5 = unsafe {
-        host_try_copy(err, || {
+        );
+        if st3 != SiftStatus::Ok {
+            let _ = sift_pg_mcxt_switch(old);
+            return st3;
+        }
+        let mut sa_p0 = core::ptr::null_mut();
+        let st4 =
+            super::pg_access::sift_f2s_pg_spool_budget((share / 16) as u64, &raw mut sa_p0, err);
+        if st4 != SiftStatus::Ok {
+            let _ = sift_pg_mcxt_switch(old);
+            return st4;
+        }
+        r.rows = sa_p0;
+        let mut sc: super::super::cfg_structs::CScopeCfgFull = core::mem::zeroed();
+        let st5 = host_try_copy(err, || {
             super::super::scope_open_rt::sift_f2s_storage_cfg(
                 (&raw const storage).cast(),
                 store.cast(),
@@ -331,24 +326,21 @@ pub(crate) unsafe fn sift_pg_key_members_run(
                 false,
             );
             r.map = super::super::mem_replace::sift_f2s_mem_map(mem);
-        })
-    };
-    if st5 != SiftStatus::Ok {
-        let _ = unsafe { sift_pg_mcxt_switch(old) };
-        return st5;
-    }
-    if nkeys > 0 {
-        let mut scratch = ptr::null_mut();
-        let st6 = unsafe {
-            sift_pg_mcxt_create_exact(cx, c"sift member cursor".as_ptr(), &mut scratch, err)
-        };
-        if st6 != SiftStatus::Ok {
-            let _ = unsafe { sift_pg_mcxt_switch(old) };
-            return st6;
+        });
+        if st5 != SiftStatus::Ok {
+            let _ = sift_pg_mcxt_switch(old);
+            return st5;
         }
-        let _ = unsafe { sift_pg_mcxt_switch(scratch) };
-        let st7 = unsafe {
-            host_try_copy(err, || {
+        if nkeys > 0 {
+            let mut scratch = ptr::null_mut();
+            let st6 =
+                sift_pg_mcxt_create_exact(cx, c"sift member cursor".as_ptr(), &mut scratch, err);
+            if st6 != SiftStatus::Ok {
+                let _ = sift_pg_mcxt_switch(old);
+                return st6;
+            }
+            let _ = sift_pg_mcxt_switch(scratch);
+            let st7 = host_try_copy(err, || {
                 super::super::twohop_rt::sift_f2s_read_members(
                     (&raw mut r).cast(),
                     heap,
@@ -357,35 +349,31 @@ pub(crate) unsafe fn sift_pg_key_members_run(
                     snap,
                     km,
                 );
-            })
-        };
-        let _ = unsafe { sift_pg_mcxt_switch(cx) };
+            });
+            let _ = sift_pg_mcxt_switch(cx);
 
-        let _ = unsafe { super::pg_access::sift_f2s_pg_memory_context_delete(scratch, err) };
-        if st7 != SiftStatus::Ok {
-            let _ = unsafe { sift_pg_mcxt_switch(old) };
-            return st7;
+            let _ = super::pg_access::sift_f2s_pg_memory_context_delete(scratch, err);
+            if st7 != SiftStatus::Ok {
+                let _ = sift_pg_mcxt_switch(old);
+                return st7;
+            }
         }
-    }
-    let st8 = unsafe {
-        crate::guard::run_ffi(err, || {
+        let st8 = crate::guard::run_ffi(err, || {
             sift_rs_f2b_member_finish((&raw mut r).cast(), member_type, groups)
-        })
-    };
-    let mut ua_u1: u64 = 0;
-    let _ = unsafe {
-        super::pg_access::sift_f2s_pg_mem_used_fuse_par_merge_worker(
+        });
+        let mut ua_u1: u64 = 0;
+        let _ = super::pg_access::sift_f2s_pg_mem_used_fuse_par_merge_worker(
             (&raw mut r.mem).cast(),
             &raw mut ua_u1,
             err,
-        )
-    };
+        );
 
-    let _ = unsafe { super::pg_access::sift_f2s_pg_spool_close(r.rows, err) };
+        let _ = super::pg_access::sift_f2s_pg_spool_close(r.rows, err);
 
-    let _ = unsafe { super::pg_access::sift_f2s_pg_mem_end((&raw mut r.mem).cast(), err) };
-    let _ = unsafe { sift_pg_mcxt_switch(old) };
-    st8
+        let _ = super::pg_access::sift_f2s_pg_mem_end((&raw mut r.mem).cast(), err);
+        let _ = sift_pg_mcxt_switch(old);
+        st8
+    }
 }
 
 pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
@@ -441,10 +429,11 @@ pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
     nextra_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (mut ok, mut hplan) = (false, unsafe { core::mem::zeroed::<HandoffPlanPrefix>() });
-    (*ok_out, *extra_gens_out, *nextra_out) = (false, ptr::null_mut(), 0);
-    let st = unsafe {
-        host_try_copy(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (mut ok, mut hplan) = (false, core::mem::zeroed::<HandoffPlanPrefix>());
+        (*ok_out, *extra_gens_out, *nextra_out) = (false, ptr::null_mut(), 0);
+        let st = host_try_copy(err, || {
             ok = super::super::handoff_exec_rt::sift_f2s_lineage_plan_handoff(
                 base.cast(),
                 meta.cast(),
@@ -453,33 +442,31 @@ pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
                 true,
                 (&raw mut hplan).cast(),
             );
-        })
-    };
-    if st != SiftStatus::Ok || !ok {
-        return st;
-    }
-    *ok_out = true;
-    *nextra_out = hplan.nextra_added;
-    if hplan.nextra_added > 0 {
-        let n = hplan.nextra_added as usize;
-        let gens = match unsafe { super::pg_alloc_raw::<u64>(n, false, err) } {
-            Ok(p) => p,
-            Err(st) => {
-                unsafe {
+        });
+        if st != SiftStatus::Ok || !ok {
+            return st;
+        }
+        *ok_out = true;
+        *nextra_out = hplan.nextra_added;
+        if hplan.nextra_added > 0 {
+            let n = hplan.nextra_added as usize;
+            let gens = match super::pg_alloc_raw::<u64>(n, false, err) {
+                Ok(p) => p,
+                Err(st) => {
                     super::super::handoff_exec_rt::sift_f2s_lineage_plan_free(
                         (&raw mut hplan).cast(),
-                    )
-                };
-                return st;
+                    );
+                    return st;
+                }
+            };
+            for i in 0..n {
+                *gens.add(i) = (*hplan.extra_added.add(i)).part_gen;
             }
-        };
-        for i in 0..n {
-            unsafe { *gens.add(i) = (*hplan.extra_added.add(i)).part_gen };
+            *extra_gens_out = gens;
         }
-        *extra_gens_out = gens;
+        super::super::handoff_exec_rt::sift_f2s_lineage_plan_free((&raw mut hplan).cast());
+        SiftStatus::Ok
     }
-    unsafe { super::super::handoff_exec_rt::sift_f2s_lineage_plan_free((&raw mut hplan).cast()) };
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
@@ -494,42 +481,39 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
     edits_out: &mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *busy_out = false;
-    *have_snap_out = false;
-    *ok_out = false;
-    *keys_out = ptr::null_mut();
-    *nkeys_out = 0;
-    *edits_out = ptr::null_mut();
-    let mut locks = ptr::null_mut();
-    let mut locked = false;
-    crate::try_status!(unsafe {
-        super::probe_ops::sift_pg_w5b_scope_tables_lock_nowait(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *busy_out = false;
+        *have_snap_out = false;
+        *ok_out = false;
+        *keys_out = ptr::null_mut();
+        *nkeys_out = 0;
+        *edits_out = ptr::null_mut();
+        let mut locks = ptr::null_mut();
+        let mut locked = false;
+        crate::try_status!(super::probe_ops::sift_pg_w5b_scope_tables_lock_nowait(
             index,
             0,
             &mut locks,
             &mut locked,
             err,
-        )
-    });
-    if !locked {
-        *busy_out = true;
-        return SiftStatus::Ok;
-    }
-    let mut snap: *mut HostSnap = ptr::null_mut();
-    let st2 = unsafe {
-        host_try_copy(err, || {
+        ));
+        if !locked {
+            *busy_out = true;
+            return SiftStatus::Ok;
+        }
+        let mut snap: *mut HostSnap = ptr::null_mut();
+        let st2 = host_try_copy(err, || {
             snap = super::super::cur_rt::sift_f2s_fresh_snapshot();
-        })
-    };
-    if st2 != SiftStatus::Ok {
-        unsafe { super::probe_ops::sift_pg_w5b_scope_tables_unlock(locks) };
-        return st2;
-    }
-    if !snap.is_null() {
-        *have_snap_out = true;
-        let mut changed: super::super::twohop_rt::CConnKeysFull = unsafe { core::mem::zeroed() };
-        let st3 = unsafe {
-            host_try_copy(err, || {
+        });
+        if st2 != SiftStatus::Ok {
+            super::probe_ops::sift_pg_w5b_scope_tables_unlock(locks);
+            return st2;
+        }
+        if !snap.is_null() {
+            *have_snap_out = true;
+            let mut changed: super::super::twohop_rt::CConnKeysFull = core::mem::zeroed();
+            let st3 = host_try_copy(err, || {
                 *ok_out = super::super::cur_rt::sift_f2s_refresh_edits(
                     index,
                     0,
@@ -542,37 +526,35 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
                     ptr::null_mut(),
                     ptr::null_mut(),
                 )
-            })
-        };
-        if st3 == SiftStatus::Ok && *ok_out && changed.n > 0 {
-            let bytes = (changed.n as usize) * size_of::<i64>();
-            let kp = unsafe { crate::f2::scope::store::common::host_alloc_cur(bytes, false, err) }
-                .cast::<i64>();
-            if kp.is_null() {
-                unsafe {
+            });
+            if st3 == SiftStatus::Ok && *ok_out && changed.n > 0 {
+                let bytes = (changed.n as usize) * size_of::<i64>();
+                let kp = crate::f2::scope::store::common::host_alloc_cur(bytes, false, err)
+                    .cast::<i64>();
+                if kp.is_null() {
                     crate::host::sift_conn_keys_free((&raw mut changed).cast());
                     sift_pg_snap_unregister(snap);
                     super::probe_ops::sift_pg_w5b_scope_tables_unlock(locks);
+
+                    return SiftStatus::ErrOom;
                 }
-                return SiftStatus::ErrOom;
-            }
-            unsafe {
+
                 ptr::copy_nonoverlapping(changed.keys, kp, changed.n as usize);
                 *keys_out = kp;
                 *nkeys_out = changed.n;
             }
-        }
-        unsafe {
+
             crate::host::sift_conn_keys_free((&raw mut changed).cast());
             sift_pg_snap_unregister(snap);
+
+            if st3 != SiftStatus::Ok {
+                super::probe_ops::sift_pg_w5b_scope_tables_unlock(locks);
+                return st3;
+            }
         }
-        if st3 != SiftStatus::Ok {
-            unsafe { super::probe_ops::sift_pg_w5b_scope_tables_unlock(locks) };
-            return st3;
-        }
+        super::probe_ops::sift_pg_w5b_scope_tables_unlock(locks);
+        SiftStatus::Ok
     }
-    unsafe { super::probe_ops::sift_pg_w5b_scope_tables_unlock(locks) };
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_pg_w4_scope_ready_check(
@@ -581,38 +563,37 @@ pub(crate) unsafe fn sift_pg_w4_scope_ready_check(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let spec = unsafe { super::phase_stats::sift_pg_scope_spec_at(rel, ord) };
-    let mut pairs = ptr::null_mut();
-    let mut a = 0i16;
-    let mut b = 0i16;
-    let mut btree = 0u32;
-    crate::try_status!(unsafe {
-        super::part_manifest::sift_pg_w5b_rel_index(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let spec = super::phase_stats::sift_pg_scope_spec_at(rel, ord);
+        let mut pairs = ptr::null_mut();
+        let mut a = 0i16;
+        let mut b = 0i16;
+        let mut btree = 0u32;
+        crate::try_status!(super::part_manifest::sift_pg_w5b_rel_index(
             rel, rel, spec, &mut pairs, &mut a, &mut b, &mut btree, err,
-        )
-    });
-    let mut ok = btree != 0;
-    if ok {
-        let ta = unsafe { super::probe_ops::rel_attr_meta(pairs, a) }.typid;
-        let tb = unsafe { super::probe_ops::rel_attr_meta(pairs, b) }.typid;
-        ok = super::super::pairs_probe::sift_f2s_int_type(ta)
-            && super::super::pairs_probe::sift_f2s_int_type(tb);
-        unsafe { sift_pg_w4_table_close_nolock(pairs) };
-    }
-    if ok {
-        let mut ja_u1: u64 = 0;
-        crate::try_status!(unsafe {
-            super::pg_storage::sift_f2s_pg_scope_has_journal(
+        ));
+        let mut ok = btree != 0;
+        if ok {
+            let ta = super::probe_ops::rel_attr_meta(pairs, a).typid;
+            let tb = super::probe_ops::rel_attr_meta(pairs, b).typid;
+            ok = super::super::pairs_probe::sift_f2s_int_type(ta)
+                && super::super::pairs_probe::sift_f2s_int_type(tb);
+            sift_pg_w4_table_close_nolock(pairs);
+        }
+        if ok {
+            let mut ja_u1: u64 = 0;
+            crate::try_status!(super::pg_storage::sift_f2s_pg_scope_has_journal(
                 i64::from(ord),
                 rel.cast(),
                 &raw mut ja_u1,
                 err,
-            )
-        });
-        ok = ja_u1 != 0;
+            ));
+            ok = ja_u1 != 0;
+        }
+        *ok_out = ok;
+        SiftStatus::Ok
     }
-    *ok_out = ok;
-    SiftStatus::Ok
 }
 
 unsafe fn run_lineage_subxact(

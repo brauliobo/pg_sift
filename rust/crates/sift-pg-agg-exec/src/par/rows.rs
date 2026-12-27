@@ -170,7 +170,7 @@ struct CSiftParRows {
 }
 
 #[inline]
-unsafe fn cmp_str_ref(a: &CSiftStrRef, b: &CSiftStrRef) -> i32 {
+fn cmp_str_ref(a: &CSiftStrRef, b: &CSiftStrRef) -> i32 {
     let n = a.len.min(b.len) as usize;
     if n > 0 {
         // SAFETY: `a.p` and `b.p` cover `n` readable bytes.
@@ -190,123 +190,107 @@ unsafe fn cmp_str_ref(a: &CSiftStrRef, b: &CSiftStrRef) -> i32 {
 }
 
 unsafe extern "C" fn row_better(va: *const c_void, vb: *const c_void, ctx: *const c_void) -> bool {
-    // SAFETY: `ctx`, `va`, `vb` are valid pointers from `SiftParTopK`.
-    // SAFETY: `va` and `vb` are `RowEnt *`.
-    // SAFETY: `vb` is `RowEnt *`.
-    let (sp, a, b) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sp, a, b) = (
             &*ctx.cast::<CSiftParRowsSpec>(),
             &*va.cast::<RowEnt>(),
             &*vb.cast::<RowEnt>(),
-        )
-    };
-    let ak = if !a.candidate.is_null() {
-        a.candidate
-    } else {
-        a.keys.as_ptr()
-    };
-    let bk = if !b.candidate.is_null() {
-        b.candidate
-    } else {
-        b.keys.as_ptr()
-    };
-    for j in 0..usize::from(sp.nkeys) {
-        // SAFETY: `ak` and `bk` cover `sp.nkeys`.
-        // SAFETY: `bk` covers `j`.
-        let (x, y) = unsafe { (&*ak.add(j), &*bk.add(j)) };
-        if x.isnull != y.isnull {
-            return x.isnull == sp.nulls_first[j];
-        }
-        if x.isnull {
-            continue;
-        }
-        let c = if sp.is_str[j] {
-            // SAFETY: string key column.
-            unsafe { cmp_str_ref(&x.v.str_ref, &y.v.str_ref) }
+        );
+        let ak = if !a.candidate.is_null() {
+            a.candidate
         } else {
-            // SAFETY: integer key column.
-            let xv = unsafe { x.v.word };
-            // SAFETY: integer key column.
-            let yv = unsafe { y.v.word };
-            if xv < yv { -1 } else { i32::from(xv > yv) }
+            a.keys.as_ptr()
         };
-        if c != 0 {
-            return if sp.desc[j] { c > 0 } else { c < 0 };
+        let bk = if !b.candidate.is_null() {
+            b.candidate
+        } else {
+            b.keys.as_ptr()
+        };
+        for j in 0..usize::from(sp.nkeys) {
+            let (x, y) = (&*ak.add(j), &*bk.add(j));
+            if x.isnull != y.isnull {
+                return x.isnull == sp.nulls_first[j];
+            }
+            if x.isnull {
+                continue;
+            }
+            let c = if sp.is_str[j] {
+                cmp_str_ref(&x.v.str_ref, &y.v.str_ref)
+            } else {
+                let xv = x.v.word;
+                let yv = y.v.word;
+                if xv < yv { -1 } else { i32::from(xv > yv) }
+            };
+            if c != 0 {
+                return if sp.desc[j] { c > 0 } else { c < 0 };
+            }
         }
+        a.tid < b.tid
     }
-    a.tid < b.tid
 }
 
 unsafe fn rebase_text(sp: &CSiftParRowsSpec, e: &mut RowEnt, mut buf: *mut u8) {
-    e.buf = buf;
-    let keys = e.keys.as_mut_ptr();
-    for j in 0..usize::from(sp.nkeys) {
-        // SAFETY: `keys` covers `sp.nkeys`.
-        let k = unsafe { &mut *keys.add(j) };
-        if sp.is_str[j] && !k.isnull {
-            // SAFETY: string key column.
-            let len = unsafe { k.v.str_ref.len };
-            k.v.str_ref.p = if len > 0 {
-                buf.cast_const()
-            } else {
-                b"".as_ptr()
-            };
-            if len > 0 {
-                // SAFETY: advances within `buf` allocation.
-                buf = unsafe { buf.add(len as usize) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        e.buf = buf;
+        let keys = e.keys.as_mut_ptr();
+        for j in 0..usize::from(sp.nkeys) {
+            let k = &mut *keys.add(j);
+            if sp.is_str[j] && !k.isnull {
+                let len = k.v.str_ref.len;
+                k.v.str_ref.p = if len > 0 {
+                    buf.cast_const()
+                } else {
+                    b"".as_ptr()
+                };
+                if len > 0 {
+                    buf = buf.add(len as usize);
+                }
             }
         }
     }
 }
 
 unsafe fn compact_text(tk: &mut CSiftParTopK, dst: *const RowEnt, need: usize) -> *mut u8 {
-    // SAFETY: `tk.ctx` is `CSiftParRowsSpec *`.
-    let sp = unsafe { &*tk.ctx.cast::<CSiftParRowsSpec>() };
-    let mut live = [ptr::null_mut::<RowEnt>(); SIFT_PAR_ROWS_K_MAX];
-    let mut n = 0usize;
-    let mut bytes = need;
-    for i in 0..(tk.n as usize) {
-        // SAFETY: `tk.slot` covers `tk.n * tk.elem_size`.
-        let e = unsafe { tk.slot.add(i * tk.elem_size).cast::<RowEnt>() };
-        // SAFETY: reads `e.len`.
-        let elen = unsafe { (*e).len };
-        if e.cast_const() != dst && elen > 0 {
-            live[n] = e;
-            n += 1;
-            bytes += elen;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sp = &*tk.ctx.cast::<CSiftParRowsSpec>();
+        let mut live = [ptr::null_mut::<RowEnt>(); SIFT_PAR_ROWS_K_MAX];
+        let mut n = 0usize;
+        let mut bytes = need;
+        for i in 0..(tk.n as usize) {
+            let e = tk.slot.add(i * tk.elem_size).cast::<RowEnt>();
+            let elen = (*e).len;
+            if e.cast_const() != dst && elen > 0 {
+                live[n] = e;
+                n += 1;
+                bytes += elen;
+            }
         }
-    }
-    if bytes > tk.str_arena.cap {
-        return ptr::null_mut();
-    }
-    // Sort by ascending buffer address so `ptr::copy` shifts monotonically downward.
-    live[..n].sort_by_key(|&e| {
-        // SAFETY: `e` is a valid live `RowEnt *`.
-        unsafe { (*e).buf as usize }
-    });
-    tk.str_arena.used = 0;
-    for &e_ptr in &live[..n] {
-        // SAFETY: `e_ptr` is valid.
-        let e = unsafe { &mut *e_ptr };
-        let buf = tk.str_arena.alloc(e.len, 1, false).cast::<u8>();
-        // SAFETY: `buf` and `e.buf` are within `tk.str_arena.base`, possibly overlapping.
-        unsafe { ptr::copy(e.buf, buf, e.len) };
-        // SAFETY: updates string pointers in `e`.
-        unsafe { rebase_text(sp, e, buf) };
-        e.cap = e.len;
-    }
-    for i in 0..(tk.n as usize) {
-        // SAFETY: `tk.slot` covers `tk.n * tk.elem_size`.
-        let e = unsafe { tk.slot.add(i * tk.elem_size).cast::<RowEnt>() };
-        // SAFETY: clears zero-length slots' old buffer pointers.
-        unsafe {
+        if bytes > tk.str_arena.cap {
+            return ptr::null_mut();
+        }
+        // Sort by ascending buffer address so `ptr::copy` shifts monotonically downward.
+        live[..n].sort_by_key(|&e| (*e).buf as usize);
+        tk.str_arena.used = 0;
+        for &e_ptr in &live[..n] {
+            let e = &mut *e_ptr;
+            let buf = tk.str_arena.alloc(e.len, 1, false).cast::<u8>();
+            ptr::copy(e.buf, buf, e.len);
+            rebase_text(sp, e, buf);
+            e.cap = e.len;
+        }
+        for i in 0..(tk.n as usize) {
+            let e = tk.slot.add(i * tk.elem_size).cast::<RowEnt>();
+
             if e.cast_const() != dst && (*e).len == 0 {
                 (*e).buf = ptr::null_mut();
                 (*e).cap = 0;
             }
         }
+        tk.str_arena.alloc(need, 1, false).cast::<u8>()
     }
-    tk.str_arena.alloc(need, 1, false).cast::<u8>()
 }
 
 unsafe extern "C" fn row_store(
@@ -314,80 +298,71 @@ unsafe extern "C" fn row_store(
     cand: *const c_void,
     tk_ptr: *mut sift_pg_core::sys::runtime::shm_par::CParTopK,
 ) -> bool {
-    let tk_ptr = tk_ptr.cast::<CSiftParTopK>();
-    // SAFETY: `tk_ptr`, `dst`, `cand` are valid.
-    let tk = unsafe { &mut *tk_ptr };
-    // SAFETY: `tk.ctx` is `CSiftParRowsSpec *`.
-    // SAFETY: `cand` and `dst` are `RowEnt *`.
-    // SAFETY: `dst` is writable `RowEnt *`.
-    let (sp, r, e) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let tk_ptr = tk_ptr.cast::<CSiftParTopK>();
+        let tk = &mut *tk_ptr;
+        let (sp, r, e) = (
             &*tk.ctx.cast::<CSiftParRowsSpec>(),
             &*cand.cast::<RowEnt>(),
             &mut *dst.cast::<RowEnt>(),
-        )
-    };
-    let nkeys = usize::from(sp.nkeys);
-    let mut len = 0usize;
-    for (j, rk) in unsafe { sift_pg_base::guard::opt_slice(r.candidate, nkeys) }
-        .iter()
-        .enumerate()
-    {
-        if sp.is_str[j] && !rk.isnull {
-            // SAFETY: string key column.
-            len += unsafe { rk.v.str_ref.len } as usize;
+        );
+        let nkeys = usize::from(sp.nkeys);
+        let mut len = 0usize;
+        for (j, rk) in sift_pg_base::guard::opt_slice(r.candidate, nkeys)
+            .iter()
+            .enumerate()
+        {
+            if sp.is_str[j] && !rk.isnull {
+                len += rk.v.str_ref.len as usize;
+            }
         }
-    }
-    if len > e.cap {
-        let mut buf = tk.str_arena.alloc(len, 1, false).cast::<u8>();
-        if buf.is_null() {
-            // SAFETY: compacts live text inside `tk.str_arena`.
-            buf = unsafe { compact_text(tk, ptr::from_ref(e), len) };
+        if len > e.cap {
+            let mut buf = tk.str_arena.alloc(len, 1, false).cast::<u8>();
             if buf.is_null() {
-                return false;
+                buf = compact_text(tk, ptr::from_ref(e), len);
+                if buf.is_null() {
+                    return false;
+                }
+            }
+            e.buf = buf;
+            e.cap = len;
+        }
+        e.tid = r.tid;
+        e.candidate = ptr::null();
+        ptr::copy_nonoverlapping(r.candidate, e.keys.as_mut_ptr(), nkeys);
+        e.len = len;
+        rebase_text(sp, e, e.buf);
+        for j in 0..nkeys {
+            {
+                let rk = &*r.candidate.add(j);
+                if sp.is_str[j] && !rk.isnull && rk.v.str_ref.len > 0 {
+                    let ek = &*e.keys.as_ptr().add(j);
+                    ptr::copy_nonoverlapping(
+                        rk.v.str_ref.p,
+                        ek.v.str_ref.p.cast_mut(),
+                        rk.v.str_ref.len as usize,
+                    );
+                }
             }
         }
-        e.buf = buf;
-        e.cap = len;
+        true
     }
-    e.tid = r.tid;
-    e.candidate = ptr::null();
-    // SAFETY: copies `nkeys` `RowKey`s into `e.keys`.
-    unsafe { ptr::copy_nonoverlapping(r.candidate, e.keys.as_mut_ptr(), nkeys) };
-    e.len = len;
-    // SAFETY: rebases string pointers into `e.buf`.
-    unsafe { rebase_text(sp, e, e.buf) };
-    for j in 0..nkeys {
-        // SAFETY: copies string payload bytes.
-        unsafe {
-            let rk = &*r.candidate.add(j);
-            if sp.is_str[j] && !rk.isnull && rk.v.str_ref.len > 0 {
-                let ek = &*e.keys.as_ptr().add(j);
-                ptr::copy_nonoverlapping(
-                    rk.v.str_ref.p,
-                    ek.v.str_ref.p.cast_mut(),
-                    rk.v.str_ref.len as usize,
-                );
-            }
-        }
-    }
-    true
 }
 
 #[inline]
-unsafe fn beaten(sp: &CSiftParRowsSpec, bound: u64, b: &CSiftParRowsBatch, i: usize) -> bool {
-    if sp.is_str[0] || bound == 0 {
-        return false;
+fn beaten(sp: &CSiftParRowsSpec, bound: u64, b: &CSiftParRowsBatch, i: usize) -> bool {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if sp.is_str[0] || bound == 0 {
+            return false;
+        }
+        if !b.isnull[0].is_null() && *b.isnull[0].add(i) != 0 {
+            return !sp.nulls_first[0];
+        }
+        let k0 = *b.key[0].add(i);
+        sift_bound_key_i64(k0, sp.desc[0]) < bound
     }
-    if !b.isnull[0].is_null()
-        // SAFETY: `b.isnull[0]` covers `i`.
-        && unsafe { *b.isnull[0].add(i) } != 0
-    {
-        return !sp.nulls_first[0];
-    }
-    // SAFETY: `b.key[0]` covers `i`.
-    let k0 = unsafe { *b.key[0].add(i) };
-    sift_bound_key_i64(k0, sp.desc[0]) < bound
 }
 
 unsafe extern "C" fn rows_phase1(
@@ -399,75 +374,61 @@ unsafe extern "C" fn rows_phase1(
     done: *mut u32,
     err: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: `vr` and `done` are valid.
-    let r = unsafe { &mut *vr.cast::<CSiftParRows>() };
-    // SAFETY: `done` is writable.
-    unsafe { *done = 0 };
-    // SAFETY: `r.tk` covers `t`.
-    let tk = unsafe { &mut *r.tk.add(t as usize) };
-    let mut b = CSiftParRowsBatch {
-        n: 0,
-        _pad: 0,
-        tid: ptr::null(),
-        key: [ptr::null(); SIFT_PAR_ROWS_MAX_KEYS],
-        isnull: [ptr::null(); SIFT_PAR_ROWS_MAX_KEYS],
-        str_vals: [ptr::null(); SIFT_PAR_ROWS_MAX_KEYS],
-    };
-    let Some(fill) = r.hooks.fill else {
-        return false;
-    };
-    // SAFETY: invokes compute-thread `fill` hook (no PG calls).
-    if !unsafe { fill(r.hooks.arg, t, lo, hi, scratch, &mut b, err) } {
-        return false;
-    }
-    // SAFETY: loads shared atomic bound.
-    let bound = unsafe { sift_bound_load((&raw const r.bound).cast()) };
-    let nkeys = usize::from(r.sp.nkeys);
-    for i in 0..(b.n as usize) {
-        // SAFETY: checks bound pruning.
-        if unsafe { beaten(&r.sp, bound, &b, i) } {
-            continue;
-        }
-        let mut keys = [RowKey {
-            v: RowKeyVal { word: 0 },
-            isnull: false,
-        }; SIFT_PAR_ROWS_MAX_KEYS];
-        for (j, slot) in keys.iter_mut().enumerate().take(nkeys) {
-            if r.sp.is_str[j] {
-                // SAFETY: `b.str_vals[j]` covers `i`.
-                let sr = unsafe { *b.str_vals[j].add(i) };
-                *slot = RowKey {
-                    v: RowKeyVal { str_ref: sr },
-                    isnull: sr.len == SIFT_STR_NULL,
-                };
-            } else {
-                // SAFETY: `b.key[j]` covers `i`.
-                let w = unsafe { *b.key[j].add(i) };
-                let isnull = !b.isnull[j].is_null()
-                    // SAFETY: `b.isnull[j]` covers `i`.
-                    && unsafe { *b.isnull[j].add(i) } != 0;
-                *slot = RowKey {
-                    v: RowKeyVal { word: w },
-                    isnull,
-                };
-            }
-        }
-        // SAFETY: `b.tid` covers `i`.
-        let tid = unsafe { *b.tid.add(i) };
-        let cand = RowEnt {
-            tid,
-            candidate: keys.as_ptr(),
-            buf: ptr::null_mut(),
-            cap: 0,
-            len: 0,
-            keys: [],
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = &mut *vr.cast::<CSiftParRows>();
+        *done = 0;
+        let tk = &mut *r.tk.add(t as usize);
+        let mut b = CSiftParRowsBatch {
+            n: 0,
+            _pad: 0,
+            tid: ptr::null(),
+            key: [ptr::null(); SIFT_PAR_ROWS_MAX_KEYS],
+            isnull: [ptr::null(); SIFT_PAR_ROWS_MAX_KEYS],
+            str_vals: [ptr::null(); SIFT_PAR_ROWS_MAX_KEYS],
         };
-        // SAFETY: offers candidate to `tk`.
-        if !unsafe {
-            sift_par_topk_offer(core::ptr::from_mut(tk).cast(), ptr::from_ref(&cand).cast())
-        } {
-            // SAFETY: fills `SiftErr`.
-            unsafe {
+        let Some(fill) = r.hooks.fill else {
+            return false;
+        };
+        if !fill(r.hooks.arg, t, lo, hi, scratch, &mut b, err) {
+            return false;
+        }
+        let bound = sift_bound_load((&raw const r.bound).cast());
+        let nkeys = usize::from(r.sp.nkeys);
+        for i in 0..(b.n as usize) {
+            if beaten(&r.sp, bound, &b, i) {
+                continue;
+            }
+            let mut keys = [RowKey {
+                v: RowKeyVal { word: 0 },
+                isnull: false,
+            }; SIFT_PAR_ROWS_MAX_KEYS];
+            for (j, slot) in keys.iter_mut().enumerate().take(nkeys) {
+                if r.sp.is_str[j] {
+                    let sr = *b.str_vals[j].add(i);
+                    *slot = RowKey {
+                        v: RowKeyVal { str_ref: sr },
+                        isnull: sr.len == SIFT_STR_NULL,
+                    };
+                } else {
+                    let w = *b.key[j].add(i);
+                    let isnull = !b.isnull[j].is_null() && *b.isnull[j].add(i) != 0;
+                    *slot = RowKey {
+                        v: RowKeyVal { word: w },
+                        isnull,
+                    };
+                }
+            }
+            let tid = *b.tid.add(i);
+            let cand = RowEnt {
+                tid,
+                candidate: keys.as_ptr(),
+                buf: ptr::null_mut(),
+                cap: 0,
+                len: 0,
+                keys: [],
+            };
+            if !sift_par_topk_offer(core::ptr::from_mut(tk).cast(), ptr::from_ref(&cand).cast()) {
                 sift_err_fill(
                     err.cast(),
                     SIFT_ERR_WORK_MEM,
@@ -476,67 +437,59 @@ unsafe extern "C" fn rows_phase1(
                     c"parallel Top-N: the arena of the K best has no room for the text keys"
                         .as_ptr(),
                 );
+
+                return false;
             }
-            return false;
         }
-    }
-    if tk.n == tk.k && !r.sp.is_str[0] {
-        // SAFETY: worst element sits at `tk.slot`.
-        let worst = unsafe { &*tk.slot.cast::<RowEnt>() };
-        // SAFETY: `worst.keys[0]` is valid.
-        let k0 = unsafe { &*worst.keys.as_ptr() };
-        if !k0.isnull {
-            // SAFETY: raises shared bound with `k0.v.word`.
-            unsafe {
+        if tk.n == tk.k && !r.sp.is_str[0] {
+            let worst = &*tk.slot.cast::<RowEnt>();
+            let k0 = &*worst.keys.as_ptr();
+            if !k0.isnull {
                 sift_bound_raise(
                     (&raw mut r.bound).cast(),
                     sift_bound_key_i64(k0.v.word, r.sp.desc[0]),
                 );
             }
         }
+        true
     }
-    true
 }
 
 unsafe extern "C" fn rows_finish(vr: *mut c_void) {
-    // SAFETY: `vr` is valid.
-    let r = unsafe { &mut *vr.cast::<CSiftParRows>() };
-    // SAFETY: merges worker heaps into `r.merge`.
-    let Some((sorted, n)) =
-        (unsafe { crate::par::group_p2::merge_worker_topk(r.nw, &mut r.merge, |t| r.tk.add(t)) })
-    else {
-        return;
-    };
-    let Some(emit) = r.hooks.emit else {
-        return;
-    };
-    let nkeys = usize::from(r.sp.nkeys);
-    for i in 0..(n as usize) {
-        // SAFETY: `sorted[i]` is a valid `RowEnt *`.
-        let e = unsafe { &*(*sorted.add(i)).cast::<RowEnt>() };
-        let mut row = CSiftParRowsRow {
-            tid: e.tid,
-            key: [0; SIFT_PAR_ROWS_MAX_KEYS],
-            str_vals: [CSiftStrRef {
-                p: ptr::null(),
-                len: 0,
-            }; SIFT_PAR_ROWS_MAX_KEYS],
-            isnull: [false; SIFT_PAR_ROWS_MAX_KEYS],
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = &mut *vr.cast::<CSiftParRows>();
+        let Some((sorted, n)) =
+            crate::par::group_p2::merge_worker_topk(r.nw, &mut r.merge, |t| r.tk.add(t))
+        else {
+            return;
         };
-        for j in 0..nkeys {
-            // SAFETY: `e.keys` covers `nkeys`.
-            let k = unsafe { &*e.keys.as_ptr().add(j) };
-            row.isnull[j] = k.isnull;
-            if r.sp.is_str[j] {
-                // SAFETY: string key column.
-                row.str_vals[j] = unsafe { k.v.str_ref };
-            } else {
-                // SAFETY: integer key column.
-                row.key[j] = unsafe { k.v.word };
+        let Some(emit) = r.hooks.emit else {
+            return;
+        };
+        let nkeys = usize::from(r.sp.nkeys);
+        for i in 0..(n as usize) {
+            let e = &*(*sorted.add(i)).cast::<RowEnt>();
+            let mut row = CSiftParRowsRow {
+                tid: e.tid,
+                key: [0; SIFT_PAR_ROWS_MAX_KEYS],
+                str_vals: [CSiftStrRef {
+                    p: ptr::null(),
+                    len: 0,
+                }; SIFT_PAR_ROWS_MAX_KEYS],
+                isnull: [false; SIFT_PAR_ROWS_MAX_KEYS],
+            };
+            for j in 0..nkeys {
+                let k = &*e.keys.as_ptr().add(j);
+                row.isnull[j] = k.isnull;
+                if r.sp.is_str[j] {
+                    row.str_vals[j] = k.v.str_ref;
+                } else {
+                    row.key[j] = k.v.word;
+                }
             }
+            emit(r.hooks.arg, &row);
         }
-        // SAFETY: emits final row to leader hook.
-        unsafe { emit(r.hooks.arg, &row) };
     }
 }
 
@@ -589,20 +542,16 @@ pub unsafe extern "C" fn sift_par_rows_create(
     hooks: *const CSiftParRowsHooks,
     err: *mut CSiftErr,
 ) -> *mut c_void {
-    let ar = ar_raw.cast::<CSiftParArenas>();
-    // SAFETY: `spec` and `ar_raw` are valid.
-    // SAFETY: `ar_raw` points to a valid `SiftParArenas`.
-    let (sp, arenas) = unsafe { (&*spec, &mut *ar) };
-    let nw = arenas.n as usize;
-    let boot = &mut arenas.w[0].state;
-    // SAFETY: reads limits.
-    let max_keys =
-        unsafe { sift_host_limit_get(c"par_rows_keys".as_ptr(), SIFT_PAR_ROWS_MAX_KEYS as i64) };
-    // SAFETY: reads `par_rows_k` limit.
-    let max_k = unsafe { sift_host_limit_get(c"par_rows_k".as_ptr(), SIFT_PAR_ROWS_K_MAX as i64) };
-    if sp.nkeys < 1 || i64::from(sp.nkeys) > max_keys || sp.k < 1 || i64::from(sp.k) > max_k {
-        // SAFETY: fills `SiftErr`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ar = ar_raw.cast::<CSiftParArenas>();
+        let (sp, arenas) = (&*spec, &mut *ar);
+        let nw = arenas.n as usize;
+        let boot = &mut arenas.w[0].state;
+        let max_keys =
+            sift_host_limit_get(c"par_rows_keys".as_ptr(), SIFT_PAR_ROWS_MAX_KEYS as i64);
+        let max_k = sift_host_limit_get(c"par_rows_k".as_ptr(), SIFT_PAR_ROWS_K_MAX as i64);
+        if sp.nkeys < 1 || i64::from(sp.nkeys) > max_keys || sp.k < 1 || i64::from(sp.k) > max_k {
             sift_err_fill(
                 err.cast(),
                 SIFT_ERR_INVALID_PARAM,
@@ -610,30 +559,28 @@ pub unsafe extern "C" fn sift_par_rows_create(
                 0,
                 c"parallel Top-N: the sort columns or K".as_ptr(),
             );
-        }
-        return ptr::null_mut();
-    }
 
-    let ent_bytes = offset_of!(RowEnt, keys) + usize::from(sp.nkeys) * size_of::<RowKey>();
-    let merge_bytes = 2 * nw * usize::from(sp.k) * size_of::<*const c_void>();
-    let r_ptr = boot
-        .alloc(size_of::<CSiftParRows>(), SIFT_ARENA_ALIGN, true)
-        .cast::<CSiftParRows>();
-    let tk_ptr = if !r_ptr.is_null() {
-        boot.alloc(size_of::<CSiftParTopK>() * nw, SIFT_ARENA_ALIGN, true)
-            .cast::<CSiftParTopK>()
-    } else {
-        ptr::null_mut()
-    };
-    let merge_ptr = if !tk_ptr.is_null() {
-        boot.alloc(merge_bytes, SIFT_ARENA_ALIGN, false)
-            .cast::<u8>()
-    } else {
-        ptr::null_mut()
-    };
-    if merge_ptr.is_null() {
-        // SAFETY: fills `SiftErr`.
-        unsafe {
+            return ptr::null_mut();
+        }
+
+        let ent_bytes = offset_of!(RowEnt, keys) + usize::from(sp.nkeys) * size_of::<RowKey>();
+        let merge_bytes = 2 * nw * usize::from(sp.k) * size_of::<*const c_void>();
+        let r_ptr = boot
+            .alloc(size_of::<CSiftParRows>(), SIFT_ARENA_ALIGN, true)
+            .cast::<CSiftParRows>();
+        let tk_ptr = if !r_ptr.is_null() {
+            boot.alloc(size_of::<CSiftParTopK>() * nw, SIFT_ARENA_ALIGN, true)
+                .cast::<CSiftParTopK>()
+        } else {
+            ptr::null_mut()
+        };
+        let merge_ptr = if !tk_ptr.is_null() {
+            boot.alloc(merge_bytes, SIFT_ARENA_ALIGN, false)
+                .cast::<u8>()
+        } else {
+            ptr::null_mut()
+        };
+        if merge_ptr.is_null() {
             sift_err_fill(
                 err.cast(),
                 SIFT_ERR_WORK_MEM,
@@ -641,39 +588,33 @@ pub unsafe extern "C" fn sift_par_rows_create(
                 0,
                 c"parallel Top-N: no room for the state".as_ptr(),
             );
+
+            return ptr::null_mut();
         }
-        return ptr::null_mut();
-    }
 
-    // SAFETY: `r_ptr` and `hooks` are valid.
-    let r = unsafe { &mut *r_ptr };
-    r.sp = *sp;
-    // SAFETY: `hooks` is valid.
-    r.hooks = unsafe { *hooks };
-    r.ar = ar;
-    r.nw = nw as c_int;
-    r.tk = tk_ptr;
-    r.merge = CSiftArena {
-        base: merge_ptr,
-        cap: merge_bytes,
-        used: 0,
-        high_water: 0,
-    };
-    // SAFETY: initializes atomic bound to 0.
-    unsafe { sift_bound_init((&raw mut r.bound).cast(), 0) };
-
-    let has_text = sp.is_str[..usize::from(sp.nkeys)].iter().any(|&b| b);
-    for t in 0..nw {
-        // SAFETY: `&ar->w[t].work`.
-        let work = unsafe { &mut (*ar).w[t].work };
-        let str_bytes = if has_text {
-            (STR_BYTES_MAX * usize::from(sp.k)).min(work.cap / 2)
-        } else {
-            0
+        let r = &mut *r_ptr;
+        r.sp = *sp;
+        r.hooks = *hooks;
+        r.ar = ar;
+        r.nw = nw as c_int;
+        r.tk = tk_ptr;
+        r.merge = CSiftArena {
+            base: merge_ptr,
+            cap: merge_bytes,
+            used: 0,
+            high_water: 0,
         };
-        // SAFETY: initializes worker Top-K heap.
-        let ok = unsafe {
-            sift_par_topk_init(
+        sift_bound_init((&raw mut r.bound).cast(), 0);
+
+        let has_text = sp.is_str[..usize::from(sp.nkeys)].iter().any(|&b| b);
+        for t in 0..nw {
+            let work = &mut (*ar).w[t].work;
+            let str_bytes = if has_text {
+                (STR_BYTES_MAX * usize::from(sp.k)).min(work.cap / 2)
+            } else {
+                0
+            };
+            let ok = sift_par_topk_init(
                 tk_ptr.add(t).cast(),
                 (work as *mut CSiftArena).cast(),
                 u32::from(sp.k),
@@ -682,11 +623,8 @@ pub unsafe extern "C" fn sift_par_rows_create(
                 Some(row_better),
                 Some(row_store),
                 ptr::from_ref(&r.sp).cast(),
-            )
-        };
-        if !ok {
-            // SAFETY: fills `SiftErr`.
-            unsafe {
+            );
+            if !ok {
                 sift_err_fill(
                     err.cast(),
                     SIFT_ERR_WORK_MEM,
@@ -694,9 +632,10 @@ pub unsafe extern "C" fn sift_par_rows_create(
                     0,
                     c"parallel Top-N: an arena is too small for its K best".as_ptr(),
                 );
+
+                return ptr::null_mut();
             }
-            return ptr::null_mut();
         }
+        r_ptr.cast()
     }
-    r_ptr.cast()
 }

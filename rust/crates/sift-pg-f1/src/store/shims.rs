@@ -141,11 +141,7 @@ pub(crate) use crate::store::shims::prelude::page_init_img as sift_f1c_init_page
 
 pub(crate) use crate::store::shims::prelude::page_set_used as sift_f1c_set_page_used;
 
-pub(crate) unsafe fn sift_f1c_meta_hwm_head(
-    metabuf: i32,
-    hwm_out: &mut u32,
-    fl_head_out: &mut u32,
-) {
+pub(crate) fn sift_f1c_meta_hwm_head(metabuf: i32, hwm_out: &mut u32, fl_head_out: &mut u32) {
     unsafe { f1c_meta_hwm_head(metabuf, hwm_out, fl_head_out) };
 }
 
@@ -540,8 +536,8 @@ pub(crate) unsafe fn sift_f1s_dir_read_try(
     if st.is_ok() {
         let mut ba = pg_leaf!(InspectRuntime; n0: 13);
         ba.p0 = unsafe { (*s).meta.as_ptr().cast_mut().cast() };
-        unsafe { ba.read() };
         unsafe {
+            ba.read();
             let sr = &*s;
             *snap_out = s.cast();
             *hwm_out = sr.meta_u32(52);

@@ -151,8 +151,7 @@ unsafe extern "C" fn ef_pack_sc(
         lows,
         highs,
     };
-    // SAFETY: caller guarantees `t[..cnt]`, `lows`, and `highs`.
-    unsafe { ef_pack_tail(&args, 0, &mut lo_buf, &mut hi_buf) };
+    ef_pack_tail(&args, 0, &mut lo_buf, &mut hi_buf);
 }
 
 unsafe extern "C" fn om_scan_sc(om: *const u64, nwords: u32, count: *mut u32, maxbit: *mut u32) {

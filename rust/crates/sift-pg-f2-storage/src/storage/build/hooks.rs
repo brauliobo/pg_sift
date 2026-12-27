@@ -182,9 +182,7 @@ pub unsafe fn sift_f2d_part_buf_append_try(
     let st = unsafe {
         crate::f2::storage::build::stream_aux::sift_r3_saux_part_buf_reserve(buf, len, err)
     };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     unsafe {
         ptr::copy_nonoverlapping(src, (*buf).data.add((*buf).len as usize), len as usize);
         (*buf).len += len;
@@ -353,7 +351,7 @@ pub use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule as sift_f2d_
 /* ---- xform / marks / l0 / root / point_dir / prune / build_tier_anchor direct-Rust hooks ---- */
 
 #[inline]
-unsafe fn sift_r3_host_now_us() -> i64 {
+fn sift_r3_host_now_us() -> i64 {
     unsafe { crate::pg::externs::sift_r3_host_now_us() }
 }
 
@@ -741,7 +739,7 @@ pub unsafe fn sift_f2d_key_marks_spans(
 }
 #[inline]
 pub unsafe fn sift_f2d_get_current_timestamp() -> i64 {
-    unsafe { sift_r3_host_now_us() }
+    sift_r3_host_now_us()
 }
 #[inline]
 pub unsafe fn sift_f2d_stage_cursor_cmp_tail(
@@ -784,9 +782,7 @@ pub unsafe fn sift_f2d_tier_refs_find(refs: *const u8, nrefs: c_int, part_gen: u
 #[inline]
 pub unsafe fn sift_f2d_part_lock_release(rel: *mut HostRel, part_id: u64, kind: c_int) {
     let lock_kind = if kind == 0 { 0x51FC } else { 0x51FA };
-    unsafe {
-        crate::host::sift_part_lock_release(rel, part_id as u32, lock_kind, 7);
-    }
+    unsafe { crate::host::sift_part_lock_release(rel, part_id as u32, lock_kind, 7) };
 }
 #[inline]
 pub unsafe fn sift_f2d_mf_read_parts_try(

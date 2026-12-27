@@ -125,7 +125,7 @@ struct WbufTab {
     nexact: usize,
 }
 
-unsafe fn leaf_has_term(l: &CEvalLeaf, hash: u32, t: &[u8]) -> bool {
+fn leaf_has_term(l: &CEvalLeaf, hash: u32, t: &[u8]) -> bool {
     if l.hash != hash {
         return false;
     }
@@ -137,7 +137,7 @@ unsafe fn leaf_has_term(l: &CEvalLeaf, hash: u32, t: &[u8]) -> bool {
     }
 }
 
-unsafe fn wbuf_tab_build(p: &CSiftPlan) -> WbufTab {
+fn wbuf_tab_build(p: &CSiftPlan) -> WbufTab {
     let nl = p.nleaves.max(0) as usize;
     let mut nexact = 0usize;
     let mut wild = Vec::new();
@@ -196,7 +196,7 @@ unsafe fn wbuf_tab_build(p: &CSiftPlan) -> WbufTab {
     }
 }
 
-unsafe fn wbuf_tab_find(p: &CSiftPlan, tab: &WbufTab, hash: u32, t: &[u8]) -> i32 {
+fn wbuf_tab_find(p: &CSiftPlan, tab: &WbufTab, hash: u32, t: &[u8]) -> i32 {
     let mut s = hash & tab.mask;
     while tab.head[s as usize] != 0 {
         let li = tab.head[s as usize] - 1;

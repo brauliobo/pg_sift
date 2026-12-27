@@ -159,100 +159,96 @@ unsafe fn explain_doc_reads_inner(
     desc: *mut c_void,
     es: *mut PgExplainState,
 ) -> Result<(), SiftError> {
-    // SAFETY: `spec` is valid.
-    let sp = unsafe { &*spec };
-    let mut expansion: Vec<String> = Vec::new();
-    if !sp.ext.is_null() {
-        // SAFETY: `sp.ext` is valid when non-null.
-        let ext = unsafe { &*sp.ext };
-        if ext.unnest && !ext.row_tests {
-            let name = match ext.elem.r#fn {
-                0 => "unnest",
-                1 => "jsonb_to_recordset",
-                3 => "jsonb_array_elements_text",
-                4 => "jsonb_object_keys",
-                6 => "jsonb_array_elements",
-                7 => "jsonb_each",
-                8 => "jsonb_each_text",
-                _ => {
-                    return Err(SiftError::Invariant {
-                        msg: "invalid lateral expansion".into(),
-                    });
-                }
-            };
-            let prefix = if ext.elem.left {
-                "Left lateral"
-            } else {
-                "Lateral"
-            };
-            expansion.push(format!("{prefix} {name}"));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sp = &*spec;
+        let mut expansion: Vec<String> = Vec::new();
+        if !sp.ext.is_null() {
+            let ext = &*sp.ext;
+            if ext.unnest && !ext.row_tests {
+                let name = match ext.elem.r#fn {
+                    0 => "unnest",
+                    1 => "jsonb_to_recordset",
+                    3 => "jsonb_array_elements_text",
+                    4 => "jsonb_object_keys",
+                    6 => "jsonb_array_elements",
+                    7 => "jsonb_each",
+                    8 => "jsonb_each_text",
+                    _ => {
+                        return Err(SiftError::Invariant {
+                            msg: "invalid lateral expansion".into(),
+                        });
+                    }
+                };
+                let prefix = if ext.elem.left {
+                    "Left lateral"
+                } else {
+                    "Lateral"
+                };
+                expansion.push(format!("{prefix} {name}"));
+            }
+            if ext.series.lo > 0 {
+                expansion.push(if ext.series.left {
+                    "Left lateral generate_series".to_owned()
+                } else {
+                    "Lateral generate_series".to_owned()
+                });
+            }
         }
-        if ext.series.lo > 0 {
-            expansion.push(if ext.series.left {
-                "Left lateral generate_series".to_owned()
-            } else {
-                "Lateral generate_series".to_owned()
-            });
+        if !expansion.is_empty() {
+            let mut list = ptr::null_mut();
+            for item in &expansion {
+                let cstr = std::ffi::CString::new(item.as_str()).unwrap_or_default();
+                list = c_try(|| lappend(list, pstrdup(cstr.as_ptr()).cast()))?;
+            }
+            c_try(|| ExplainPropertyList(c"Expansion".as_ptr(), list.cast(), es))?;
         }
-    }
-    if !expansion.is_empty() {
-        let mut list = ptr::null_mut();
-        for item in &expansion {
-            let cstr = std::ffi::CString::new(item.as_str()).unwrap_or_default();
-            list = unsafe { c_try(|| lappend(list, pstrdup(cstr.as_ptr()).cast()))? };
-        }
-        unsafe { c_try(|| ExplainPropertyList(c"Expansion".as_ptr(), list.cast(), es))? };
-    }
-    if !sp.jmembers.is_null() {
-        let nm = pg_list_len(sp.jmembers.cast())?;
-        if nm > 0 {
-            let mut buf = String::new();
-            for m in 1..=nm {
-                let mut name = ptr::null();
-                let mut path = ptr::null_mut();
-                let mut ty = ptr::null();
-                unsafe {
+        if !sp.jmembers.is_null() {
+            let nm = pg_list_len(sp.jmembers.cast())?;
+            if nm > 0 {
+                let mut buf = String::new();
+                for m in 1..=nm {
+                    let mut name = ptr::null();
+                    let mut path = ptr::null_mut();
+                    let mut ty = ptr::null();
+
                     c_try(|| {
                         sift_explain_member(spec, desc, m as c_int, &mut name, &mut path, &mut ty)
-                    })?
-                };
-                if m > 1 {
-                    buf.push_str(", ");
+                    })?;
+                    if m > 1 {
+                        buf.push_str(", ");
+                    }
+                    let att = sift_pg_base::guard::cstr_or_empty(name);
+                    buf.push_str(att);
+                    let plen = pg_list_len(path.cast())?;
+                    for pi in 0..plen {
+                        let elem = pg_list_nth(path.cast(), pi)?;
+                        let ks = sift_pg_base::guard::cstr_or_empty(sift_explain_string(elem));
+                        buf.push_str("['");
+                        buf.push_str(ks);
+                        buf.push_str("']");
+                    }
+                    let ty = sift_pg_base::guard::cstr_or_empty(ty);
+                    buf.push(' ');
+                    buf.push_str(ty);
                 }
-                let att = unsafe { sift_pg_base::guard::cstr_or_empty(name) };
-                buf.push_str(att);
-                let plen = pg_list_len(path.cast())?;
-                for pi in 0..plen {
-                    let elem = pg_list_nth(path.cast(), pi)?;
-                    let ks =
-                        unsafe { sift_pg_base::guard::cstr_or_empty(sift_explain_string(elem)) };
-                    buf.push_str("['");
-                    buf.push_str(ks);
-                    buf.push_str("']");
-                }
-                let ty = unsafe { sift_pg_base::guard::cstr_or_empty(ty) };
-                buf.push(' ');
-                buf.push_str(ty);
+                let cstr = std::ffi::CString::new(buf).unwrap_or_default();
+                explain_text(es, c"JSONB Fields Read", cstr.as_ptr())?;
             }
-            let cstr = std::ffi::CString::new(buf).unwrap_or_default();
-            explain_text(es, c"JSONB Fields Read", cstr.as_ptr())?;
         }
-    }
-    if !sp.ext.is_null() {
-        // SAFETY: `sp.ext` is valid.
-        let ext = unsafe { &*sp.ext };
-        if ext.unnest && ext.elem.vread != 0 {
-            let att = unsafe {
-                sift_pg_base::guard::cstr_or_empty(sift_explain_attribute(
+        if !sp.ext.is_null() {
+            let ext = &*sp.ext;
+            if ext.unnest && ext.elem.vread != 0 {
+                let att = sift_pg_base::guard::cstr_or_empty(sift_explain_attribute(
                     desc,
                     c_int::from(ext.elem.attno) - 1,
-                ))
-            };
-            let text = std::ffi::CString::new(format!("{att}.*.value")).unwrap_or_default();
-            explain_text(es, c"Expanded Value Source", text.as_ptr())?;
+                ));
+                let text = std::ffi::CString::new(format!("{att}.*.value")).unwrap_or_default();
+                explain_text(es, c"Expanded Value Source", text.as_ptr())?;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 unsafe fn explain_parts_inner(
@@ -509,154 +505,143 @@ pub unsafe fn open_scan_run_inner(
     index: *mut HostRel,
     stats: *mut CSiftAggScanStats,
 ) -> Result<(), SiftError> {
-    // Allocate PG-backed SiftAggInput + OpenScanRunCtx via `SCAN_OP_OPEN_SCAN_INIT`.
-    let mut init_a = SiftCoreBArgs {
-        p0: estate.cast(),
-        p1: heap.cast(),
-        p2: index.cast(),
-        ..SiftCoreBArgs::default()
-    };
-    cb_scan(SCAN_OP_OPEN_SCAN_INIT, &mut init_a)?;
-    // p0 = &in (palloc0'd in CurrentMemoryContext), p1 = in.col, u0 = in.indexoid, i0 = in.ncols
-    let inp = init_a.p0;
-    let cols_ptr = init_a.p1.cast::<CSiftAggInCol>();
-    let indexoid = init_a.u0 as u32;
-    let mut os = Box::new(OpenScanRunCtx {
-        ncols: init_a.i0 as c_int,
-        indexoid,
-        cols: cols_ptr,
-        // SAFETY: `CSiftVec` is POD and zero-initializable.
-        vec: unsafe { core::mem::zeroed() },
-        fact: [ptr::null_mut(); OPEN_SCAN_MAX_COLS],
-    });
-    // SAFETY: binds slots for `spec` into `in.col`.
-    let fits0 = unsafe {
-        sift_rs_open_scan_bind_slots(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        // Allocate PG-backed SiftAggInput + OpenScanRunCtx via `SCAN_OP_OPEN_SCAN_INIT`.
+        let mut init_a = SiftCoreBArgs {
+            p0: estate.cast(),
+            p1: heap.cast(),
+            p2: index.cast(),
+            ..SiftCoreBArgs::default()
+        };
+        cb_scan(SCAN_OP_OPEN_SCAN_INIT, &mut init_a)?;
+        // p0 = &in (palloc0'd in CurrentMemoryContext), p1 = in.col, u0 = in.indexoid, i0 = in.ncols
+        let inp = init_a.p0;
+        let cols_ptr = init_a.p1.cast::<CSiftAggInCol>();
+        let indexoid = init_a.u0 as u32;
+        let mut os = Box::new(OpenScanRunCtx {
+            ncols: init_a.i0 as c_int,
+            indexoid,
+            cols: cols_ptr,
+            vec: core::mem::zeroed(),
+            fact: [ptr::null_mut(); OPEN_SCAN_MAX_COLS],
+        });
+        let fits0 = sift_rs_open_scan_bind_slots(
             cols_ptr,
             &mut os.ncols,
             spec,
             ptr::null_mut(),
             ptr::null_mut(),
-        )
-    };
-    if !fits0 {
-        return Err(SiftError::Invariant {
-            msg: format!(
-                "the aggregate scan of relation {indexoid} reads more columns than a batch holds"
-            ),
-        });
-    }
-    let mut bq = ptr::null_mut();
-    // SAFETY: `spec` is valid.
-    if unsafe { !(*spec).vqual.is_null() } {
-        let mut bqa = SiftCoreBArgs {
-            p0: spec.cast_mut().cast::<c_void>(),
-            p1: inp,
-            p2: open_scan_bq_col as *const () as *mut c_void,
-            p3: (&raw mut *os).cast::<c_void>(),
-            ..SiftCoreBArgs::default()
-        };
-        cb_scan(SCAN_OP_OPEN_SCAN_OPEN_BQ, &mut bqa)?;
-        bq = bqa.p0;
-    }
-    let ncols = os.ncols.max(0) as usize;
-    let mut ftypes = [0u32; OPEN_SCAN_MAX_COLS];
-    for (i, ft) in ftypes.iter_mut().enumerate().take(ncols) {
-        // SAFETY: `i < ncols`.
-        *ft = unsafe { (*cols_ptr.add(i)).r#type };
-    }
-    let cur_cx = crate::abi::vec::sift_host_current_mcxt().cast::<c_void>();
-    // SAFETY: creates pipe and binds key/arg slots without `pg_rs_call`.
-    let pipe = unsafe {
-        pipe_new_inner(
+        );
+        if !fits0 {
+            return Err(SiftError::Invariant {
+                msg: format!(
+                    "the aggregate scan of relation {indexoid} reads more columns than a batch holds"
+                ),
+            });
+        }
+        let mut bq = ptr::null_mut();
+        if !(*spec).vqual.is_null() {
+            let mut bqa = SiftCoreBArgs {
+                p0: spec.cast_mut().cast::<c_void>(),
+                p1: inp,
+                p2: open_scan_bq_col as *const () as *mut c_void,
+                p3: (&raw mut *os).cast::<c_void>(),
+                ..SiftCoreBArgs::default()
+            };
+            cb_scan(SCAN_OP_OPEN_SCAN_OPEN_BQ, &mut bqa)?;
+            bq = bqa.p0;
+        }
+        let ncols = os.ncols.max(0) as usize;
+        let mut ftypes = [0u32; OPEN_SCAN_MAX_COLS];
+        for (i, ft) in ftypes.iter_mut().enumerate().take(ncols) {
+            *ft = (*cols_ptr.add(i)).r#type;
+        }
+        let cur_cx = crate::abi::vec::sift_host_current_mcxt().cast::<c_void>();
+        let pipe = pipe_new_inner(
             cur_cx,
             spec,
             group,
             ptr::null_mut(),
             os.ncols,
             ftypes.as_ptr(),
-        )?
-    };
-    // SAFETY: binds pipe key/arg slots.
-    let fits1 = unsafe {
-        sift_rs_open_scan_bind_slots(
+        )?;
+        let fits1 = sift_rs_open_scan_bind_slots(
             cols_ptr,
             &mut os.ncols,
             spec,
             (*pipe).key_slot,
             (*pipe).arg_slot,
-        )
-    };
-    if !fits1 {
-        return Err(SiftError::Invariant {
-            msg: format!(
-                "the aggregate scan of relation {indexoid} reads more columns than a batch holds"
-            ),
-        });
-    }
-    for i in 0..ncols {
-        os.fact[i] = &raw mut os.vec[i];
-    }
-    // Sync os.ncols back into `in.ncols` and open source.
-    let mut oa = SiftCoreBArgs {
-        p0: ops.cast_mut(),
-        p1: estate.cast(),
-        p2: inp,
-        i0: i64::from(os.ncols),
-        ..SiftCoreBArgs::default()
-    };
-    cb_scan(SCAN_OP_OPEN_SCAN_OPEN_SRC, &mut oa)?;
-    let src = oa.p0;
+        );
+        if !fits1 {
+            return Err(SiftError::Invariant {
+                msg: format!(
+                    "the aggregate scan of relation {indexoid} reads more columns than a batch holds"
+                ),
+            });
+        }
+        for i in 0..ncols {
+            os.fact[i] = &raw mut os.vec[i];
+        }
+        // Sync os.ncols back into `in.ncols` and open source.
+        let mut oa = SiftCoreBArgs {
+            p0: ops.cast_mut(),
+            p1: estate.cast(),
+            p2: inp,
+            i0: i64::from(os.ncols),
+            ..SiftCoreBArgs::default()
+        };
+        cb_scan(SCAN_OP_OPEN_SCAN_OPEN_SRC, &mut oa)?;
+        let src = oa.p0;
 
-    let mut bs: CSiftBatchSel = unsafe { core::mem::zeroed() };
-    let run_res: Result<(), SiftError> = (|| {
-        loop {
-            let mut na = SiftCoreBArgs {
-                p0: src,
-                p1: os.vec.as_mut_ptr().cast::<c_void>(),
-                i0: i64::from(os.ncols),
-                ..SiftCoreBArgs::default()
-            };
-            cb_scan(SCAN_OP_OPEN_SCAN_NEXT, &mut na)?;
-            if !na.b0 {
-                break;
-            }
-            let b_n = na.u0 as u16;
-            let b_mask = na.p2.cast::<u64>();
-            bs.n_raw = b_n;
-            // SAFETY: `bs.mask` holds `VEC_WORDS` entries.
-            bs.n_active = unsafe {
-                sift_rs_build_batch_sel_mask(b_mask, b_n, bs.mask.as_mut_ptr(), &mut bs.all_active)
-            };
-            bs.has_sel = false;
-            if !bq.is_null() {
-                let mut fa = SiftCoreBArgs {
-                    p0: bq,
-                    p1: (&raw mut bs).cast::<c_void>(),
+        let mut bs: CSiftBatchSel = core::mem::zeroed();
+        let run_res: Result<(), SiftError> = (|| {
+            loop {
+                let mut na = SiftCoreBArgs {
+                    p0: src,
+                    p1: os.vec.as_mut_ptr().cast::<c_void>(),
+                    i0: i64::from(os.ncols),
                     ..SiftCoreBArgs::default()
                 };
-                cb_scan(SCAN_OP_OPEN_SCAN_BQ_FILTER, &mut fa)?;
-            }
-            // SAFETY: `stats` is valid.
-            unsafe {
+                cb_scan(SCAN_OP_OPEN_SCAN_NEXT, &mut na)?;
+                if !na.b0 {
+                    break;
+                }
+                let b_n = na.u0 as u16;
+                let b_mask = na.p2.cast::<u64>();
+                bs.n_raw = b_n;
+                bs.n_active = sift_rs_build_batch_sel_mask(
+                    b_mask,
+                    b_n,
+                    bs.mask.as_mut_ptr(),
+                    &mut bs.all_active,
+                );
+                bs.has_sel = false;
+                if !bq.is_null() {
+                    let mut fa = SiftCoreBArgs {
+                        p0: bq,
+                        p1: (&raw mut bs).cast::<c_void>(),
+                        ..SiftCoreBArgs::default()
+                    };
+                    cb_scan(SCAN_OP_OPEN_SCAN_BQ_FILTER, &mut fa)?;
+                }
+
                 (*stats).batches += 1;
                 (*stats).rows += u64::from(bs.n_active);
-            }
-            // SAFETY: runs pipe over `os.fact` and `bs` without `pg_rs_call`.
-            unsafe {
+
                 pipe_run_inner(pipe, os.fact.as_ptr(), &mut bs)?;
             }
-        }
-        Ok(())
-    })();
+            Ok(())
+        })();
 
-    let mut ca = SiftCoreBArgs {
-        p0: src,
-        ..SiftCoreBArgs::default()
-    };
-    let close_res = cb_scan(SCAN_OP_OPEN_SCAN_CLOSE_SRC, &mut ca);
-    run_res?;
-    close_res
+        let mut ca = SiftCoreBArgs {
+            p0: src,
+            ..SiftCoreBArgs::default()
+        };
+        let close_res = cb_scan(SCAN_OP_OPEN_SCAN_CLOSE_SRC, &mut ca);
+        run_res?;
+        close_res
+    }
 }
 
 // ============================================================================

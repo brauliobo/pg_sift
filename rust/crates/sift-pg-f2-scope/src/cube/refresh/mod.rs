@@ -116,82 +116,74 @@ unsafe fn key_pairs(
     sub_out: &mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `pm` is valid.
-    let pmr = unsafe { &*pm };
-    if !pmr.probe.is_null() {
-        // SAFETY: builds probed subset pairmap.
-        return unsafe {
-            sift_rs_f2a_spm_probed_subset(pm, keys.as_ptr(), keys.len() as u32, sub_out, err)
-        };
-    }
-    let nk = pmr.nkeys as usize;
-    let mut asked = vec![false; nk.max(1)];
-    let mut a = 0usize;
-    let mut b = 0usize;
-    while a < nk && b < keys.len() {
-        // SAFETY: `a < pmr.nkeys`.
-        let sk = unsafe { *pmr.scope_keys.add(a) };
-        if sk < keys[b] {
-            a += 1;
-        } else if sk > keys[b] {
-            b += 1;
-        } else {
-            asked[a] = true;
-            a += 1;
-            b += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pmr = &*pm;
+        if !pmr.probe.is_null() {
+            return sift_rs_f2a_spm_probed_subset(
+                pm,
+                keys.as_ptr(),
+                keys.len() as u32,
+                sub_out,
+                err,
+            );
         }
-    }
-    let mut n = 0u64;
-    for i in 0..(pmr.nmembers as usize) {
-        // SAFETY: `i < pmr.nmembers`.
-        let (off0, off1) = unsafe { (*pmr.offsets.add(i), *pmr.offsets.add(i + 1)) };
-        for j in off0..off1 {
-            // SAFETY: `j < pmr.npairs`.
-            let ord = unsafe { *pmr.key_ordinals.add(j as usize) } as usize;
-            if asked[ord] {
-                n += 1;
+        let nk = pmr.nkeys as usize;
+        let mut asked = vec![false; nk.max(1)];
+        let mut a = 0usize;
+        let mut b = 0usize;
+        while a < nk && b < keys.len() {
+            let sk = *pmr.scope_keys.add(a);
+            if sk < keys[b] {
+                a += 1;
+            } else if sk > keys[b] {
+                b += 1;
+            } else {
+                asked[a] = true;
+                a += 1;
+                b += 1;
             }
         }
-    }
-    // SAFETY: allocates huge pair buffer.
-    let pairs = unsafe {
-        palloc_huge(
+        let mut n = 0u64;
+        for i in 0..(pmr.nmembers as usize) {
+            let (off0, off1) = (*pmr.offsets.add(i), *pmr.offsets.add(i + 1));
+            for j in off0..off1 {
+                let ord = (*pmr.key_ordinals.add(j as usize)) as usize;
+                if asked[ord] {
+                    n += 1;
+                }
+            }
+        }
+        let pairs = palloc_huge(
             (n.max(1) as usize) * size_of::<SiftScopeMemberKeyC>(),
             false,
         )
-    }
-    .cast::<SiftScopeMemberKeyC>();
-    let mut k = 0usize;
-    for i in 0..(pmr.nmembers as usize) {
-        // SAFETY: `i < pmr.nmembers`.
-        let (mid, off0, off1) = unsafe {
-            (
+        .cast::<SiftScopeMemberKeyC>();
+        let mut k = 0usize;
+        for i in 0..(pmr.nmembers as usize) {
+            let (mid, off0, off1) = (
                 *pmr.member_ids.add(i),
                 *pmr.offsets.add(i),
                 *pmr.offsets.add(i + 1),
-            )
-        };
-        for j in off0..off1 {
-            // SAFETY: `j < pmr.npairs`.
-            let ord = unsafe { *pmr.key_ordinals.add(j as usize) } as usize;
-            if asked[ord] {
-                // SAFETY: `ord < pmr.nkeys`, `k < n`.
-                unsafe {
+            );
+            for j in off0..off1 {
+                let ord = (*pmr.key_ordinals.add(j as usize)) as usize;
+                if asked[ord] {
                     *pairs.add(k) = SiftScopeMemberKeyC {
                         member: mid,
                         key: *pmr.scope_keys.add(ord),
                     };
+
+                    k += 1;
                 }
-                k += 1;
             }
         }
-    }
-    // SAFETY: builds pairmap and frees temporary pairs array.
-    unsafe {
+
         *sub_out = sift_spm_build(pairs, n, multiset);
         pfree(pairs);
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 #[derive(Copy, Clone)]
@@ -247,50 +239,47 @@ unsafe fn granules_hit(
     hits: &mut [Vec<u32>],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit and borrows `old`.
-    let oldr = unsafe {
-        sift_f2a_phase_visit_refresh(3);
-        &*old
-    };
-    let mut all: Vec<MemberKey> = Vec::new();
-    for (k, dr) in unsafe { sift_pg_base::guard::opt_slice(dirty, ndirty as usize) }
-        .iter()
-        .enumerate()
-    {
-        for i in 0..(dr.nmembers as usize) {
-            // SAFETY: `i < dr.nmembers`.
-            all.push(MemberKey {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                member: unsafe { *dr.members.add(i) },
-                k: k as u32,
-            });
-        }
-    }
-    all.sort_unstable_by(|a, b| a.member.cmp(&b.member).then_with(|| a.k.cmp(&b.k)));
-    let mut last = vec![0u32; (ndirty as usize).max(1)];
-
-    let mut members: Vec<i64> = Vec::new();
-    if !all.is_empty() && (coded || oldr.member_postings.len > 0) {
-        for mk in &all {
-            if members.last().copied() != Some(mk.member) {
-                members.push(mk.member);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let oldr = {
+            sift_f2a_phase_visit_refresh(3);
+            &*old
+        };
+        let mut all: Vec<MemberKey> = Vec::new();
+        for (k, dr) in sift_pg_base::guard::opt_slice(dirty, ndirty as usize)
+            .iter()
+            .enumerate()
+        {
+            for i in 0..(dr.nmembers as usize) {
+                all.push(MemberKey {
+                    member: *dr.members.add(i),
+                    k: k as u32,
+                });
             }
         }
-    }
+        all.sort_unstable_by(|a, b| a.member.cmp(&b.member).then_with(|| a.k.cmp(&b.k)));
+        let mut last = vec![0u32; (ndirty as usize).max(1)];
 
-    let mut ctx = MpostHitCtx {
-        all: all.as_ptr(),
-        nall: all.len(),
-        pairs: Vec::new(),
-    };
-    let mut covered = vec![false; (nparts as usize).max(1)];
-    let mut has_covered = false;
-    if !all.is_empty() && oldr.member_postings.len > 0 && nparts > 0 {
-        has_covered = true;
-        let mut ok = false;
-        // SAFETY: looks up member postings across parts.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_mpost_lookup_parts(
+        let mut members: Vec<i64> = Vec::new();
+        if !all.is_empty() && (coded || oldr.member_postings.len > 0) {
+            for mk in &all {
+                if members.last().copied() != Some(mk.member) {
+                    members.push(mk.member);
+                }
+            }
+        }
+
+        let mut ctx = MpostHitCtx {
+            all: all.as_ptr(),
+            nall: all.len(),
+            pairs: Vec::new(),
+        };
+        let mut covered = vec![false; (nparts as usize).max(1)];
+        let mut has_covered = false;
+        if !all.is_empty() && oldr.member_postings.len > 0 && nparts > 0 {
+            has_covered = true;
+            let mut ok = false;
+            crate::try_status!(sift_rs_f2a_mpost_lookup_parts(
                 old,
                 parts,
                 part_ids,
@@ -302,58 +291,52 @@ unsafe fn granules_hit(
                 ptr::from_mut(&mut ctx).cast::<c_void>(),
                 &mut ok,
                 err,
-            )
-        });
-        if !ok {
-            return set_err(
-                err,
-                SiftStatus::ErrCorruptOtherData,
-                "corrupt scope object: malformed member postings section",
-            );
-        }
-        ctx.pairs.sort_unstable();
-    }
-
-    let mut runs = if coded && ndirty > 0 {
-        vec![SiftEntHomeC::default(); GRANULE_ROW_CAP]
-    } else {
-        Vec::new()
-    };
-    let order = if !all.is_empty() {
-        // SAFETY: computes base-granule part order.
-        unsafe { sift_scope_parts_base_order(parts, nparts) }
-    } else {
-        ptr::null_mut()
-    };
-    let mut mi = 0usize;
-    let mut status = SiftStatus::Ok;
-    if !all.is_empty() {
-        for o in 0..(nparts as usize) {
-            // SAFETY: `o < nparts`.
-            let e = unsafe { *order.add(o) } as usize;
-            // SAFETY: `e < nparts`.
-            let pe = unsafe { &*parts.add(e) };
-            let base = pe.base_granule_idx;
-            let ng = pe.ngranules;
-            while mi < ctx.pairs.len() && ((ctx.pairs[mi] >> 32) as u32) < base {
-                hits_add(
-                    hits,
-                    &mut last,
-                    (ctx.pairs[mi] as u32) as usize,
-                    (ctx.pairs[mi] >> 32) as u32,
+            ));
+            if !ok {
+                return set_err(
+                    err,
+                    SiftStatus::ErrCorruptOtherData,
+                    "corrupt scope object: malformed member postings section",
                 );
-                mi += 1;
             }
-            if pe.part_gen == 0 || ng == 0 || (has_covered && covered[e]) {
-                continue;
-            }
-            let mut keep = Vec::new();
-            let mut has_keep = false;
-            if !runs.is_empty() && !members.is_empty() {
-                keep.resize(ng as usize, false);
-                // SAFETY: invokes optional `src->member_mask`.
-                status = unsafe {
-                    sift_f2a_gran_source_member_mask(
+            ctx.pairs.sort_unstable();
+        }
+
+        let mut runs = if coded && ndirty > 0 {
+            vec![SiftEntHomeC::default(); GRANULE_ROW_CAP]
+        } else {
+            Vec::new()
+        };
+        let order = if !all.is_empty() {
+            sift_scope_parts_base_order(parts, nparts)
+        } else {
+            ptr::null_mut()
+        };
+        let mut mi = 0usize;
+        let mut status = SiftStatus::Ok;
+        if !all.is_empty() {
+            for o in 0..(nparts as usize) {
+                let e = (*order.add(o)) as usize;
+                let pe = &*parts.add(e);
+                let base = pe.base_granule_idx;
+                let ng = pe.ngranules;
+                while mi < ctx.pairs.len() && ((ctx.pairs[mi] >> 32) as u32) < base {
+                    hits_add(
+                        hits,
+                        &mut last,
+                        (ctx.pairs[mi] as u32) as usize,
+                        (ctx.pairs[mi] >> 32) as u32,
+                    );
+                    mi += 1;
+                }
+                if pe.part_gen == 0 || ng == 0 || (has_covered && covered[e]) {
+                    continue;
+                }
+                let mut keep = Vec::new();
+                let mut has_keep = false;
+                if !runs.is_empty() && !members.is_empty() {
+                    keep.resize(ng as usize, false);
+                    status = sift_f2a_gran_source_member_mask(
                         src,
                         members.as_ptr(),
                         members.len() as u32,
@@ -362,71 +345,72 @@ unsafe fn granules_hit(
                         keep.as_mut_ptr(),
                         &mut has_keep,
                         err,
-                    )
-                };
-                if !status.is_ok() {
-                    break;
-                }
-            }
-            for g in base..(base + ng) {
-                if has_keep && !keep[(g - base) as usize] {
-                    continue;
-                }
-                if !runs.is_empty() {
-                    let mut nr = 0u32;
-                    let caller = sift_host_current_mcxt();
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    status = unsafe {
-                        sift_f2a_gran_source_runs(src, g, runs.as_mut_ptr(), caller, &mut nr, err)
-                    };
+                    );
                     if !status.is_ok() {
                         break;
                     }
-                    for run in runs.iter().take(nr as usize) {
-                        let mut j = all.partition_point(|mk| mk.member < run.entity_id);
-                        while j < all.len() && all[j].member == run.entity_id {
+                }
+                for g in base..(base + ng) {
+                    if has_keep && !keep[(g - base) as usize] {
+                        continue;
+                    }
+                    if !runs.is_empty() {
+                        let mut nr = 0u32;
+                        let caller = sift_host_current_mcxt();
+                        status = sift_f2a_gran_source_runs(
+                            src,
+                            g,
+                            runs.as_mut_ptr(),
+                            caller,
+                            &mut nr,
+                            err,
+                        );
+                        if !status.is_ok() {
+                            break;
+                        }
+                        for run in runs.iter().take(nr as usize) {
+                            let mut j = all.partition_point(|mk| mk.member < run.entity_id);
+                            while j < all.len() && all[j].member == run.entity_id {
+                                hits_add(hits, &mut last, all[j].k as usize, g);
+                                j += 1;
+                            }
+                        }
+                    } else {
+                        let mut h = MaybeUninit::<SiftScopeGranHeadC>::zeroed();
+                        status = sift_f2a_gran_source_head(src, g, h.as_mut_ptr(), err);
+                        if !status.is_ok() {
+                            break;
+                        }
+                        let h = h.assume_init();
+                        if !h.member.has_min_max {
+                            continue;
+                        }
+                        let mut j = all.partition_point(|mk| mk.member < h.member.min);
+                        while j < all.len() && all[j].member <= h.member.max {
                             hits_add(hits, &mut last, all[j].k as usize, g);
                             j += 1;
                         }
                     }
-                } else {
-                    let mut h = MaybeUninit::<SiftScopeGranHeadC>::zeroed();
-                    // SAFETY: reads granule head `g`.
-                    status = unsafe { sift_f2a_gran_source_head(src, g, h.as_mut_ptr(), err) };
-                    if !status.is_ok() {
-                        break;
-                    }
-                    // SAFETY: initialized above.
-                    let h = unsafe { h.assume_init() };
-                    if !h.member.has_min_max {
-                        continue;
-                    }
-                    let mut j = all.partition_point(|mk| mk.member < h.member.min);
-                    while j < all.len() && all[j].member <= h.member.max {
-                        hits_add(hits, &mut last, all[j].k as usize, g);
-                        j += 1;
-                    }
+                }
+                if !status.is_ok() {
+                    break;
                 }
             }
-            if !status.is_ok() {
-                break;
+        }
+        if status.is_ok() {
+            while mi < ctx.pairs.len() {
+                hits_add(
+                    hits,
+                    &mut last,
+                    (ctx.pairs[mi] as u32) as usize,
+                    (ctx.pairs[mi] >> 32) as u32,
+                );
+                mi += 1;
             }
         }
+        pfree(order);
+        status
     }
-    if status.is_ok() {
-        while mi < ctx.pairs.len() {
-            hits_add(
-                hits,
-                &mut last,
-                (ctx.pairs[mi] as u32) as usize,
-                (ctx.pairs[mi] >> 32) as u32,
-            );
-            mi += 1;
-        }
-    }
-    // SAFETY: frees `order`.
-    unsafe { pfree(order) };
-    status
 }
 
 unsafe fn held_granules_hit(
@@ -439,42 +423,37 @@ unsafe fn held_granules_hit(
     off_out: &mut *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_refresh(4) };
-    *held_out = ptr::null_mut();
-    *off_out = ptr::null_mut();
-    if spec_held.is_null() {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: gathers granules where held members had row updates.
-    let st = unsafe {
-        sift_rs_f2a_scope_held_granules(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2a_phase_visit_refresh(4);
+        *held_out = ptr::null_mut();
+        *off_out = ptr::null_mut();
+        if spec_held.is_null() {
+            return SiftStatus::Ok;
+        }
+        let st = sift_rs_f2a_scope_held_granules(
             spec_held.cast::<crate::f2::cube::abi::SiftScopeRowHitsC>(),
             dirty,
             ndirty,
             off_out,
             held_out,
             err,
-        )
-    };
-    if !st.is_ok() || (*held_out).is_null() {
-        return st;
-    }
-    for (k, hit_k) in hits.iter_mut().enumerate().take(ndirty as usize) {
-        // SAFETY: `k < ndirty`.
-        let (o0, mut end) =
-            unsafe { (*(*off_out).add(k) as usize, *(*off_out).add(k + 1) as usize) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        while end > o0 && unsafe { *(*held_out).add(end - 1) } >= below {
-            end -= 1;
+        );
+        if !st.is_ok() || (*held_out).is_null() {
+            return st;
         }
-        if end > o0 {
-            // SAFETY: `o0..end` is a valid slice of `*held_out`.
-            let sub = unsafe { core::slice::from_raw_parts((*held_out).add(o0), end - o0) };
-            *hit_k = union_sorted(hit_k, sub);
+        for (k, hit_k) in hits.iter_mut().enumerate().take(ndirty as usize) {
+            let (o0, mut end) = (*(*off_out).add(k) as usize, *(*off_out).add(k + 1) as usize);
+            while end > o0 && *(*held_out).add(end - 1) >= below {
+                end -= 1;
+            }
+            if end > o0 {
+                let sub = core::slice::from_raw_parts((*held_out).add(o0), end - o0);
+                *hit_k = union_sorted(hit_k, sub);
+            }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 unsafe fn resolve_old_key(
@@ -530,13 +509,12 @@ unsafe fn plan_dirty_key(
     job: *mut crate::cube::abi::RustRefreshJob,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `old`, `d`, `p` are valid.
-    let (oldr, dr, pr) = unsafe { (&*old, &*d, &mut *p) };
-    let meas_only = (oldr.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
-    let mut key_old = ptr::null();
-    // SAFETY: resolves key root from overlay or base `old`.
-    crate::try_status!(unsafe {
-        resolve_old_key(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (oldr, dr, pr) = (&*old, &*d, &mut *p);
+        let meas_only = (oldr.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
+        let mut key_old = ptr::null();
+        crate::try_status!(resolve_old_key(
             old,
             dr.key,
             &mut pr.old_root,
@@ -544,28 +522,24 @@ unsafe fn plan_dirty_key(
             &mut pr.from_overlay,
             &mut key_old,
             err,
-        )
-    });
-    pr.key = dr.key;
-    pr.old = if !key_old.is_null() {
-        &pr.old_root
-    } else {
-        ptr::null()
-    };
-    if !pr.old.is_null() {
-        let l1c = pr.old_root.l1_count;
-        // SAFETY: allocates `dirty_node` (and `dirty_refs` if `meas_only`).
-        unsafe {
+        ));
+        pr.key = dr.key;
+        pr.old = if !key_old.is_null() {
+            &pr.old_root
+        } else {
+            ptr::null()
+        };
+        if !pr.old.is_null() {
+            let l1c = pr.old_root.l1_count;
+
             pr.dirty_node = palloc((l1c as usize).max(1), true).cast::<bool>();
             if meas_only {
                 pr.dirty_refs = palloc((l1c as usize).max(1) * 8, true).cast::<u64>();
             }
-        }
-        if meas_only {
-            let mut took = false;
-            // SAFETY: tries in-place row subtraction.
-            let st = unsafe {
-                sift_rs_f2a_scope_take_rows(
+
+            if meas_only {
+                let mut took = false;
+                let st = sift_rs_f2a_scope_take_rows(
                     key_old,
                     spec,
                     pm,
@@ -579,16 +553,13 @@ unsafe fn plan_dirty_key(
                     job,
                     &mut took,
                     err,
-                )
-            };
-            if !st.is_ok() || took {
-                return st;
-            }
-            if nheld == 0 {
-                let mut patched = false;
-                // SAFETY: tries in-place membership patch.
-                let st = unsafe {
-                    sift_rs_f2a_scope_patch_membership(
+                );
+                if !st.is_ok() || took {
+                    return st;
+                }
+                if nheld == 0 {
+                    let mut patched = false;
+                    let st = sift_rs_f2a_scope_patch_membership(
                         key_old,
                         spec,
                         pm,
@@ -600,69 +571,64 @@ unsafe fn plan_dirty_key(
                         job,
                         &mut patched,
                         err,
-                    )
-                };
-                if !st.is_ok() || patched {
-                    return st;
-                }
-            }
-        }
-        for i in 0..l1c {
-            // SAFETY: reads L1 node, validates `nrefs`, and checks dirty member hits.
-            let (nd, hits_node) =
-                match unsafe { load_node_and_hits(key_old, pr.old_root.l1_first + i, d, err) } {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
-            let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
-            if meas_only {
-                let mut nt = 0u32;
-                if hits_node || !hits.is_empty() {
-                    let mut _nr = 0u32;
-                    // SAFETY: reads node refs.
-                    crate::try_status!(unsafe {
-                        sift_rs_f2a_scope_node_refs(key_old, &nd, refs.as_mut_ptr(), &mut _nr, err)
-                    });
-                    for (q, r) in refs.iter().enumerate().take(usize::from(nd.nrefs)) {
-                        if hits.binary_search(&r.global_granule_idx).is_ok() {
-                            // SAFETY: `i < l1c`.
-                            unsafe { *pr.dirty_refs.add(i as usize) |= 1u64 << q };
-                            nt += 1;
-                        }
+                    );
+                    if !st.is_ok() || patched {
+                        return st;
                     }
                 }
-                if nt == u32::from(nd.nrefs) {
-                    // SAFETY: `i < l1c`.
-                    unsafe {
+            }
+            for i in 0..l1c {
+                let (nd, hits_node) =
+                    match load_node_and_hits(key_old, pr.old_root.l1_first + i, d, err) {
+                        Ok(v) => v,
+                        Err(st) => return st,
+                    };
+                let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
+                if meas_only {
+                    let mut nt = 0u32;
+                    if hits_node || !hits.is_empty() {
+                        let mut _nr = 0u32;
+                        crate::try_status!(sift_rs_f2a_scope_node_refs(
+                            key_old,
+                            &nd,
+                            refs.as_mut_ptr(),
+                            &mut _nr,
+                            err
+                        ));
+                        for (q, r) in refs.iter().enumerate().take(usize::from(nd.nrefs)) {
+                            if hits.binary_search(&r.global_granule_idx).is_ok() {
+                                *pr.dirty_refs.add(i as usize) |= 1u64 << q;
+                                nt += 1;
+                            }
+                        }
+                    }
+                    if nt == u32::from(nd.nrefs) {
                         *pr.dirty_node.add(i as usize) = true;
                         *pr.dirty_refs.add(i as usize) = 0;
                     }
-                }
-            } else {
-                // SAFETY: `i < l1c`.
-                unsafe { *pr.dirty_node.add(i as usize) = hits_node };
-                let mut _nr = 0u32;
-                // SAFETY: reads node refs.
-                crate::try_status!(unsafe {
-                    sift_rs_f2a_scope_node_refs(key_old, &nd, refs.as_mut_ptr(), &mut _nr, err)
-                });
-                for r in refs.iter().take(usize::from(nd.nrefs)) {
-                    // SAFETY: `i < l1c`.
-                    if unsafe { *pr.dirty_node.add(i as usize) } {
-                        break;
-                    }
-                    if hits.binary_search(&r.global_granule_idx).is_ok() {
-                        // SAFETY: `i < l1c`.
-                        unsafe { *pr.dirty_node.add(i as usize) = true };
+                } else {
+                    *pr.dirty_node.add(i as usize) = hits_node;
+                    let mut _nr = 0u32;
+                    crate::try_status!(sift_rs_f2a_scope_node_refs(
+                        key_old,
+                        &nd,
+                        refs.as_mut_ptr(),
+                        &mut _nr,
+                        err
+                    ));
+                    for r in refs.iter().take(usize::from(nd.nrefs)) {
+                        if *pr.dirty_node.add(i as usize) {
+                            break;
+                        }
+                        if hits.binary_search(&r.global_granule_idx).is_ok() {
+                            *pr.dirty_node.add(i as usize) = true;
+                        }
                     }
                 }
             }
         }
-    }
-    let drop_old = if !key_old.is_null() { key_old } else { old };
-    // SAFETY: plans dropped granules & dead slices.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_plan_drops_ex(
+        let drop_old = if !key_old.is_null() { key_old } else { old };
+        crate::try_status!(sift_rs_f2a_plan_drops_ex(
             drop_old,
             spec,
             pm,
@@ -674,18 +640,16 @@ unsafe fn plan_dirty_key(
             sub_granules,
             job,
             err,
-        )
-    });
-    let drops = if pr.ndrop > 0 && !pr.drop.is_null() {
-        // SAFETY: `pr.drop` has `pr.ndrop` entries.
-        unsafe { core::slice::from_raw_parts(pr.drop, pr.ndrop as usize) }
-    } else {
-        &[]
-    };
-    let mask_v = union_sorted(drops, hits);
-    // SAFETY: allocates PG-owned `pr.mask`.
-    pr.mask = unsafe { palloc(mask_v.len().max(1) * 4, false) }.cast::<u32>();
-    unsafe { sift_pg_base::guard::write_slice(pr.mask, mask_v.as_ref()) };
-    pr.nmask = mask_v.len() as u32;
-    SiftStatus::Ok
+        ));
+        let drops = if pr.ndrop > 0 && !pr.drop.is_null() {
+            core::slice::from_raw_parts(pr.drop, pr.ndrop as usize)
+        } else {
+            &[]
+        };
+        let mask_v = union_sorted(drops, hits);
+        pr.mask = palloc(mask_v.len().max(1) * 4, false).cast::<u32>();
+        sift_pg_base::guard::write_slice(pr.mask, mask_v.as_ref());
+        pr.nmask = mask_v.len() as u32;
+        SiftStatus::Ok
+    }
 }

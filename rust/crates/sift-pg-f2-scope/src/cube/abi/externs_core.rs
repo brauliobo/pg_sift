@@ -87,23 +87,22 @@ pub unsafe fn sift_f2a_probe_meta(
     has_range_hits: &mut bool,
 ) {
     let mut a = SiftF2aPgArgs::new(&[], &[probe.cast_mut()]);
-    unsafe {
-        f2a_q(3, &mut a);
-        *nsingle = a.n[0];
-        *repeat = a.b[0];
-        *has_multi = a.b[1];
-        *lazy_keys = a.b[2];
-        *first_multi = a.i[0];
-        *has_lower_bound = (a.n[1] & 1) != 0;
-        *has_lookup_member = (a.n[1] & 2) != 0;
-        *has_range_hits = (a.n[1] & 4) != 0;
-    }
+
+    f2a_q(3, &mut a);
+    *nsingle = a.n[0];
+    *repeat = a.b[0];
+    *has_multi = a.b[1];
+    *lazy_keys = a.b[2];
+    *first_multi = a.i[0];
+    *has_lower_bound = (a.n[1] & 1) != 0;
+    *has_lookup_member = (a.n[1] & 2) != 0;
+    *has_range_hits = (a.n[1] & 4) != 0;
 }
 
 #[inline]
 pub unsafe fn sift_f2a_probe_bump_lookups(probe: *mut c_void) {
     let mut a = SiftF2aPgArgs::new(&[], &[probe]).flags(&[false, false, false, true]);
-    unsafe { f2a_q(3, &mut a) };
+    f2a_q(3, &mut a);
 }
 
 #[inline]
@@ -463,7 +462,7 @@ pub unsafe fn sift_f2a_allocset_create(
 #[inline]
 pub unsafe fn sift_f2a_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     let mut a = SiftF2aPgArgs::new(&[], &[cx.cast()]);
-    unsafe { f2a_q(1, &mut a) };
+    f2a_q(1, &mut a);
     a.p[1].cast()
 }
 
@@ -659,8 +658,10 @@ pub unsafe fn sift_f2a_ent_strides(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let a = SiftF2aPgArgs::new(&[7, gidx], &[e.cast_mut().cast(), st_out.cast()]);
-    unsafe { *st_out = ptr::null() };
-    unsafe { f2a_op_u32(13, a, 2, n_out, err) }
+    unsafe {
+        *st_out = ptr::null();
+        f2a_op_u32(13, a, 2, n_out, err)
+    }
 }
 
 #[inline]
@@ -670,11 +671,10 @@ pub unsafe fn sift_f2a_meta_overlay_info(
     slot_cut_out: &mut *const [f64; 2],
 ) {
     let mut a = SiftF2aPgArgs::new(&[0], &[meta.cast_mut().cast()]);
-    unsafe {
-        f2a_q(5, &mut a);
-        *flags_out = a.n[1];
-        *slot_cut_out = a.p[1].cast();
-    }
+
+    f2a_q(5, &mut a);
+    *flags_out = a.n[1];
+    *slot_cut_out = a.p[1].cast();
 }
 
 /// Deletes a PostgreSQL `MemoryContext` via the canonical `SIFT_HOST_TRY` primitive.

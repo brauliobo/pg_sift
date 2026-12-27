@@ -242,26 +242,27 @@ pub unsafe fn two_fold_arms(
     fold: *mut TwoFold,
     eb: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st = unsafe { state_tail(st_ptr) };
-    let narms = list_len(st.arms);
-    if st.ndims == 0 {
-        for i in 0..narms {
-            let arm = list_nth_ptr(st.arms, i);
-            while let Some(cell) = unsafe { pg_exec_proc_node(arm, eb) }? {
-                unsafe { two_fold_pair(st_ptr, fold, cell, ptr::null_mut(), eb) }?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let st = state_tail(st_ptr);
+        let narms = list_len(st.arms);
+        if st.ndims == 0 {
+            for i in 0..narms {
+                let arm = list_nth_ptr(st.arms, i);
+                while let Some(cell) = pg_exec_proc_node(arm, eb)? {
+                    two_fold_pair(st_ptr, fold, cell, ptr::null_mut(), eb)?;
+                }
             }
+            return Ok(());
         }
-        return Ok(());
-    }
-    let mut cio = CTgvIo::default().integers(&[0]).ptrs((st_ptr,));
-    unsafe { two_call(TWO_OP_STATE_CSS, &mut cio, eb) }?;
-    let [_, custom_ps_value, scan_desc_value, ..] = cio.p;
-    let custom_ps = custom_ps_value;
-    let scan_desc = scan_desc_value;
-    let dk0 = unsafe { *st.dim_kind };
-    if st.ndims == 1 && (dk0 == TWO_DIM_INNER || dk0 == TWO_DIM_SPINE_LEFT) {
-        let new_hash = unsafe {
-            super::abi::output(|out| {
+        let mut cio = CTgvIo::default().integers(&[0]).ptrs((st_ptr,));
+        two_call(TWO_OP_STATE_CSS, &mut cio, eb)?;
+        let [_, custom_ps_value, scan_desc_value, ..] = cio.p;
+        let custom_ps = custom_ps_value;
+        let scan_desc = scan_desc_value;
+        let dk0 = *st.dim_kind;
+        if st.ndims == 1 && (dk0 == TWO_DIM_INNER || dk0 == TWO_DIM_SPINE_LEFT) {
+            let new_hash = super::abi::output(|out| {
                 super::hash::sift_rs_two_hash_new(
                     list_nth_ptr(st.dims, 0),
                     list_nth_ptr(custom_ps.cast(), 0),
@@ -271,20 +272,18 @@ pub unsafe fn two_fold_arms(
                     out,
                     eb,
                 )
-            })
-        }?;
-        let hash = new_hash;
-        let res = unsafe { two_fold_hashed(st_ptr, fold, hash, eb) };
-        unsafe { sift_two_hash_close(hash) };
-        return res;
-    }
-    let nd = st.ndims as usize;
-    let mut hashes: Vec<*mut CTwoHash> = vec![ptr::null_mut(); nd];
-    let mut none: *mut c_void = ptr::null_mut();
-    let res = (|| -> Result<(), SiftStatus> {
-        for (d, slot) in hashes.iter_mut().enumerate() {
-            let new_hash = unsafe {
-                super::abi::output(|out| {
+            })?;
+            let hash = new_hash;
+            let res = two_fold_hashed(st_ptr, fold, hash, eb);
+            sift_two_hash_close(hash);
+            return res;
+        }
+        let nd = st.ndims as usize;
+        let mut hashes: Vec<*mut CTwoHash> = vec![ptr::null_mut(); nd];
+        let mut none: *mut c_void = ptr::null_mut();
+        let res = (|| -> Result<(), SiftStatus> {
+            for (d, slot) in hashes.iter_mut().enumerate() {
+                let new_hash = super::abi::output(|out| {
                     super::hash::sift_rs_two_hash_new(
                         list_nth_ptr(st.dims, d as c_int),
                         list_nth_ptr(custom_ps.cast(), d as c_int),
@@ -294,83 +293,77 @@ pub unsafe fn two_fold_arms(
                         out,
                         eb,
                     )
-                })
-            }?;
-            *slot = new_hash;
-        }
-        for i in 0..narms {
-            let arm = list_nth_ptr(st.arms, i);
-            let disj = unsafe { pg_bms_is_member(i, st.disjoint_arms) };
-            let afold = if disj {
-                let new_fold = unsafe {
-                    super::direct::new_fold(st.spec, st.inputs, st.fold_cx, st.gcx, scan_desc)
-                        .map_err(|e| crate::guard::write_error(eb, &e))
-                }?;
-                new_fold
-            } else {
-                fold
-            };
-            unsafe {
+                })?;
+                *slot = new_hash;
+            }
+            for i in 0..narms {
+                let arm = list_nth_ptr(st.arms, i);
+                let disj = pg_bms_is_member(i, st.disjoint_arms);
+                let afold = if disj {
+                    let new_fold =
+                        super::direct::new_fold(st.spec, st.inputs, st.fold_cx, st.gcx, scan_desc)
+                            .map_err(|e| crate::guard::write_error(eb, &e))?;
+                    new_fold
+                } else {
+                    fold
+                };
+
                 super::ops::clear_slot(st.dim_slot.cast())
-                    .map_err(|e| crate::guard::write_error(eb, &e))
-            }?;
-            loop {
-                let mut pio = CTgvIo::default().integers(&[4]).ptrs((arm,));
-                unsafe { two_call(TWO_OP_EXEC, &mut pio, eb) }?;
-                let [has_row, ..] = pio.b;
-                if !has_row {
-                    break;
+                    .map_err(|e| crate::guard::write_error(eb, &e))?;
+                loop {
+                    let mut pio = CTgvIo::default().integers(&[4]).ptrs((arm,));
+                    two_call(TWO_OP_EXEC, &mut pio, eb)?;
+                    let [has_row, ..] = pio.b;
+                    if !has_row {
+                        break;
+                    }
+                    {
+                        let [_, probe_slot, ..] = pio.p;
+                        probe_dims(st_ptr, afold, &hashes, probe_slot, 0, eb)
+                    }?;
                 }
-                unsafe {
-                    let [_, probe_slot, ..] = pio.p;
-                    probe_dims(st_ptr, afold, &hashes, probe_slot, 0, eb)
-                }?;
+                if disj {
+                    let folded_group = super::abi::output(|out| {
+                        super::fold::sift_rs_two_fold_finish(afold, out, eb)
+                    })?;
+                    let idx = st.n_arm_groups as usize;
+                    *st.arm_groups.add(idx) = folded_group;
+                    st.n_arm_groups += 1;
+                    st.cells += sift_two_fold_cells(afold);
+                    st.disjoint_folds += 1;
+                }
             }
-            if disj {
-                let folded_group = unsafe {
-                    super::abi::output(|out| super::fold::sift_rs_two_fold_finish(afold, out, eb))
-                }?;
-                let idx = st.n_arm_groups as usize;
-                // SAFETY: `st.arm_groups` has length `narms`.
-                unsafe { *st.arm_groups.add(idx) = folded_group };
-                st.n_arm_groups += 1;
-                st.cells += unsafe { sift_two_fold_cells(afold) };
-                st.disjoint_folds += 1;
-            }
-        }
-        if unsafe { sift_two_hash_left(hashes[0]) } {
-            let arm0 = list_nth_ptr(st.arms, 0);
-            let mut nio = CTgvIo::default().integers(&[2]).ptrs((arm0,));
-            unsafe { two_call(TWO_OP_EXEC, &mut nio, eb) }?;
-            let [_, null_slot, ..] = nio.p;
-            none = null_slot;
-            unsafe {
+            if sift_two_hash_left(hashes[0]) {
+                let arm0 = list_nth_ptr(st.arms, 0);
+                let mut nio = CTgvIo::default().integers(&[2]).ptrs((arm0,));
+                two_call(TWO_OP_EXEC, &mut nio, eb)?;
+                let [_, null_slot, ..] = nio.p;
+                none = null_slot;
+
                 super::ops::clear_slot(st.dim_slot.cast())
-                    .map_err(|e| crate::guard::write_error(eb, &e))
-            }?;
-            loop {
-                let sp = unsafe { sift_two_hash_unmatched(hashes[0]) };
-                if sp.is_null() {
-                    break;
+                    .map_err(|e| crate::guard::write_error(eb, &e))?;
+                loop {
+                    let sp = sift_two_hash_unmatched(hashes[0]);
+                    if sp.is_null() {
+                        break;
+                    }
+                    store_dim(st, 0, sp, eb)?;
+                    probe_dims(st_ptr, fold, &hashes, none, 1, eb)?;
                 }
-                unsafe { store_dim(st, 0, sp, eb) }?;
-                unsafe { probe_dims(st_ptr, fold, &hashes, none, 1, eb) }?;
+            }
+            Ok(())
+        })();
+        if !none.is_null() {
+            let _ = super::ops::drop_slot(none.cast())
+                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
+        }
+        for h in hashes {
+            if !h.is_null() {
+                sift_two_hash_close(h);
             }
         }
-        Ok(())
-    })();
-    if !none.is_null() {
-        let _ = unsafe {
-            super::ops::drop_slot(none.cast())
-                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
-        };
+        res
     }
-    for h in hashes {
-        if !h.is_null() {
-            unsafe { sift_two_hash_close(h) };
-        }
-    }
-    res
 }
 
 unsafe fn two_add_group_stats(g: *const c_void, ex: &mut CSiftAggExplainStats, sum_peak: bool) {
@@ -477,22 +470,24 @@ pub unsafe fn two_explain_arms(
     verbose: bool,
     eb: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st = unsafe { state_tail(st_ptr) };
-    let mut ex: CSiftAggExplainStats = unsafe { core::mem::zeroed() };
-    let mut star_passes = 0u32;
-    unsafe { two_add_group_stats(st.group, &mut ex, true) };
-    for i in 0..st.n_arm_groups.max(0) as usize {
-        unsafe { two_add_group_stats(*st.arm_groups.add(i), &mut ex, true) };
-    }
-    ex.spill_count += st.inner_spill_count;
-    ex.spill_bytes += st.inner_spill_bytes;
-    ex.spill_partitions += st.inner_spill_parts;
-    ex.peak_mem_bytes = ex.peak_mem_bytes.max(st.inner_peak_bytes);
-    ex.budget_mem_bytes = ex.budget_mem_bytes.max(st.inner_budget_bytes);
-    let narms = list_len(st.arms);
-    for i in 0..narms {
-        let arm = list_nth_ptr(st.arms, i);
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let st = state_tail(st_ptr);
+        let mut ex: CSiftAggExplainStats = core::mem::zeroed();
+        let mut star_passes = 0u32;
+        two_add_group_stats(st.group, &mut ex, true);
+        for i in 0..st.n_arm_groups.max(0) as usize {
+            two_add_group_stats(*st.arm_groups.add(i), &mut ex, true);
+        }
+        ex.spill_count += st.inner_spill_count;
+        ex.spill_bytes += st.inner_spill_bytes;
+        ex.spill_partitions += st.inner_spill_parts;
+        ex.peak_mem_bytes = ex.peak_mem_bytes.max(st.inner_peak_bytes);
+        ex.budget_mem_bytes = ex.budget_mem_bytes.max(st.inner_budget_bytes);
+        let narms = list_len(st.arms);
+        for i in 0..narms {
+            let arm = list_nth_ptr(st.arms, i);
+
             if let Some(state) =
                 super::explain::arm_state(arm).map_err(|e| crate::guard::write_error(eb, &e))?
             {
@@ -501,25 +496,22 @@ pub unsafe fn two_explain_arms(
                 two_add_group_stats(state.group.cast(), &mut ex, false);
             }
         }
-    }
-    if text_fmt {
-        if star_passes > 1 {
-            let s = unsafe {
-                explain_int(
+        if text_fmt {
+            if star_passes > 1 {
+                let s = explain_int(
                     es,
                     c"Lookup Passes".as_ptr(),
                     ptr::null(),
                     i64::from(star_passes),
                     eb,
-                )
-            };
-            if s != SiftStatus::Ok {
-                return Err(s);
+                );
+                if s != SiftStatus::Ok {
+                    return Err(s);
+                }
             }
-        }
-        if ex.spill_count > 0 || verbose {
-            let mut buf = [0; 160];
-            unsafe {
+            if ex.spill_count > 0 || verbose {
+                let mut buf = [0; 160];
+
                 sift_rs_two_fmt_io_mem(
                     ex.peak_mem_bytes,
                     ex.budget_mem_bytes,
@@ -529,21 +521,20 @@ pub unsafe fn two_explain_arms(
                     buf.as_mut_ptr(),
                     buf.len(),
                 );
+
+                let s = explain_text(es, c"I/O and Memory".as_ptr(), buf.as_ptr(), eb);
+                if s != SiftStatus::Ok {
+                    return Err(s);
+                }
             }
-            let s = unsafe { explain_text(es, c"I/O and Memory".as_ptr(), buf.as_ptr(), eb) };
-            if s != SiftStatus::Ok {
-                return Err(s);
-            }
+            return Ok(());
         }
-        return Ok(());
-    }
-    if unsafe { sift_rs_two_explain_has_stats(&ex) } {
-        unsafe {
+        if sift_rs_two_explain_has_stats(&ex) {
             super::explain::explain_aggregate(es, &ex)
-                .map_err(|e| crate::guard::write_error(eb, &e))
-        }?;
+                .map_err(|e| crate::guard::write_error(eb, &e))?;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 struct DimCompatCtx {
@@ -683,28 +674,27 @@ pub unsafe fn two_partition_cohorts_inner(
     cohort_sz: *mut c_int,
     eb: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
-    let mut elig = vec![false; narms.max(1) as usize];
-    for &a in unsafe { sift_pg_base::guard::opt_slice(order, nord.max(0) as usize) } {
-        if !unsafe { pg_bms_is_member(a, eligible) } {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut elig = vec![false; narms.max(1) as usize];
+        for &a in sift_pg_base::guard::opt_slice(order, nord.max(0) as usize) {
+            if !pg_bms_is_member(a, eligible) {
+                continue;
+            }
+            let mut io = CTgvIo::default()
+                .integers(&[3])
+                .ptrs((*csss.add(a as usize), *ists.add(a as usize)));
+            two_call(TWO_OP_EXTPLAN, &mut io, eb)?;
+            let [eligible_value, ..] = io.b;
+            if eligible_value {
+                elig[a as usize] = true;
+            }
         }
-        let mut io = CTgvIo::default()
-            .integers(&[3])
-            .ptrs((unsafe { *csss.add(a as usize) }, unsafe {
-                *ists.add(a as usize)
-            }));
-        unsafe { two_call(TWO_OP_EXTPLAN, &mut io, eb) }?;
-        let [eligible_value, ..] = io.b;
-        if eligible_value {
-            elig[a as usize] = true;
-        }
-    }
-    let mut ctx = ArmsCompatCtx {
-        ists: ists.cast_const(),
-        eb,
-    };
-    Ok(unsafe {
-        sift_rs_two_partition_arm_cohorts(
+        let mut ctx = ArmsCompatCtx {
+            ists: ists.cast_const(),
+            eb,
+        };
+        Ok(sift_rs_two_partition_arm_cohorts(
             order,
             nord,
             narms,
@@ -716,8 +706,8 @@ pub unsafe fn two_partition_cohorts_inner(
             cohort_sz,
             (&raw mut ctx).cast(),
             arms_compat_cb,
-        )
-    })
+        ))
+    }
 }
 
 /// Direct C-ABI export of `sift_two_partition_cohorts` (`src/agg/two/ffi.h`).
@@ -766,35 +756,36 @@ pub unsafe fn two_pair_rollup_ok(
     sub_ecol: c_int,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    if sub_ecol < 0 || !unsafe { arms_scan_compatible(ist0, ist1, eb) } {
-        return Ok(false);
-    }
-    let mut m0 = [0u64; 5];
-    let mut m1 = [0u64; 5];
-    let mut io = CTgvIo::default().integers(&[4]).ptrs((
-        ist0.cast_mut(),
-        ist1.cast_mut(),
-        p0.cast_mut(),
-        p1.cast_mut(),
-        m0.as_mut_ptr(),
-        m1.as_mut_ptr(),
-    ));
-    unsafe { two_call(TWO_OP_EXTPLAN, &mut io, eb) }?;
-    let [comparable, ..] = io.b;
-    if !comparable {
-        return Ok(false);
-    }
-    let [rewrite_id, left_leaves, right_leaves, ..] = io.u;
-    let rewrite_dist_id = rewrite_id;
-    let leaves0 = left_leaves as usize as *const c_int;
-    let leaves1 = right_leaves as usize as *const c_int;
-    let [_, left_count, right_count, ..] = io.i;
-    let n0 = left_count as c_int;
-    let n1 = right_count as c_int;
-    let mut map = [0; SIFT_AGG_XELEM_COLS];
-    let mut identity = true;
-    if !unsafe {
-        sift_rs_two_pair_elem_check(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if sub_ecol < 0 || !arms_scan_compatible(ist0, ist1, eb) {
+            return Ok(false);
+        }
+        let mut m0 = [0u64; 5];
+        let mut m1 = [0u64; 5];
+        let mut io = CTgvIo::default().integers(&[4]).ptrs((
+            ist0.cast_mut(),
+            ist1.cast_mut(),
+            p0.cast_mut(),
+            p1.cast_mut(),
+            m0.as_mut_ptr(),
+            m1.as_mut_ptr(),
+        ));
+        two_call(TWO_OP_EXTPLAN, &mut io, eb)?;
+        let [comparable, ..] = io.b;
+        if !comparable {
+            return Ok(false);
+        }
+        let [rewrite_id, left_leaves, right_leaves, ..] = io.u;
+        let rewrite_dist_id = rewrite_id;
+        let leaves0 = left_leaves as usize as *const c_int;
+        let leaves1 = right_leaves as usize as *const c_int;
+        let [_, left_count, right_count, ..] = io.i;
+        let n0 = left_count as c_int;
+        let n1 = right_count as c_int;
+        let mut map = [0; SIFT_AGG_XELEM_COLS];
+        let mut identity = true;
+        if !sift_rs_two_pair_elem_check(
             leaves0,
             n0,
             leaves1,
@@ -804,115 +795,114 @@ pub unsafe fn two_pair_rollup_ok(
             m0.as_ptr(),
             m1.as_ptr(),
             5,
-        )
-    } {
-        return Ok(false);
-    }
-    let mut pay0 = [0u32; 16];
-    let mut pay1 = [0u32; 16];
-    let mut mio = CTgvIo::default()
-        .integers(&[5, i64::from(n0), i64::from(sub_ecol)])
-        .ptrs((
-            outer_spec.cast_mut(),
-            ist0.cast_mut(),
-            ist1.cast_mut(),
-            p0.cast_mut(),
-            p1.cast_mut(),
-            map.as_mut_ptr(),
-        ))
-        .flags(&[identity])
-        .unsigned(&[
-            pay0.as_mut_ptr() as usize as u64,
-            pay1.as_mut_ptr() as usize as u64,
-        ]);
-    unsafe { two_call(TWO_OP_EXTPLAN, &mut mio, eb) }?;
-    let [_, equivalent, ..] = mio.b;
-    if !equivalent {
-        return Ok(false);
-    }
-    let [metadata, ..] = mio.p;
-    let meta_i = metadata.cast::<c_int>();
-    // SAFETY: `meta_i` points to static/stack int summary written by `TWO_OP_EXTPLAN` sub-op 5.
-    let ok_meta = unsafe {
-        let p0_mrl = *meta_i.add(0);
-        let p1_mrl = *meta_i.add(1);
-        let p0_dld = *meta_i.add(2);
-        let p1_dld = *meta_i.add(3);
-        let p0_med = *meta_i.add(4);
-        let p1_med = *meta_i.add(5);
-        let p0_nsk = *meta_i.add(6);
-        let p1_nsk = *meta_i.add(7);
-        let p0_mdr = *meta_i.add(8);
-        let p1_mdr = *meta_i.add(9);
-        let p0_mip = *meta_i.add(10);
-        let p1_mip = *meta_i.add(11);
-        let n_lpay = *meta_i.add(12);
-        let [
-            _,
-            _,
-            lookup_dims,
-            filter_union,
-            key_flags,
-            aggregate_counts,
-            ..,
-        ] = mio.u;
-        sift_rs_two_pair_rollup_meta_ok(
-            sub_ecol,
-            p0_mrl,
-            p1_mrl,
-            p0_dld,
-            p1_dld,
-            p0_med,
-            p1_med,
-            (lookup_dims & 0xffff_ffff) as u32,
-            (lookup_dims >> 32) as u32,
-            pay0.as_ptr(),
-            pay1.as_ptr(),
-            n_lpay,
-            filter_union,
-            p0_nsk,
-            p1_nsk,
-            (key_flags & 1) != 0,
-            (key_flags & 2) != 0,
-            (key_flags & 4) != 0,
-            (key_flags & 8) != 0,
-            (aggregate_counts & 0xffff_ffff) as u32,
-            (aggregate_counts >> 32) as u32,
-            p0_mdr,
-            p1_mdr,
-            p0_mip,
-            p1_mip,
-        )
-    };
-    if !ok_meta {
-        return Ok(false);
-    }
-    let mut m = rewrite_dist_id;
-    while m != 0 {
-        let j = m.trailing_zeros() as c_int;
-        m &= m - 1;
-        let mut aio = CTgvIo::default()
-            .integers(&[6, i64::from(j)])
-            .ptrs((p0.cast_mut(), p1.cast_mut()));
-        unsafe { two_call(TWO_OP_EXTPLAN, &mut aio, eb) }?;
-        if !unsafe {
-            let [_, _, left_index, right_index, ..] = aio.i;
-            let [left_distinct, right_distinct, same_bin, ..] = aio.b;
-            let [left_type, right_type, ..] = aio.u;
-            sift_rs_two_pair_rollup_agg_ok(
-                left_type as u32,
-                right_type as u32,
-                left_distinct,
-                right_distinct,
-                left_index as c_int,
-                right_index as c_int,
-                same_bin,
-                map.as_ptr(),
-                n0,
-            )
-        } {
+        ) {
             return Ok(false);
         }
+        let mut pay0 = [0u32; 16];
+        let mut pay1 = [0u32; 16];
+        let mut mio = CTgvIo::default()
+            .integers(&[5, i64::from(n0), i64::from(sub_ecol)])
+            .ptrs((
+                outer_spec.cast_mut(),
+                ist0.cast_mut(),
+                ist1.cast_mut(),
+                p0.cast_mut(),
+                p1.cast_mut(),
+                map.as_mut_ptr(),
+            ))
+            .flags(&[identity])
+            .unsigned(&[
+                pay0.as_mut_ptr() as usize as u64,
+                pay1.as_mut_ptr() as usize as u64,
+            ]);
+        two_call(TWO_OP_EXTPLAN, &mut mio, eb)?;
+        let [_, equivalent, ..] = mio.b;
+        if !equivalent {
+            return Ok(false);
+        }
+        let [metadata, ..] = mio.p;
+        let meta_i = metadata.cast::<c_int>();
+        let ok_meta = {
+            let p0_mrl = *meta_i.add(0);
+            let p1_mrl = *meta_i.add(1);
+            let p0_dld = *meta_i.add(2);
+            let p1_dld = *meta_i.add(3);
+            let p0_med = *meta_i.add(4);
+            let p1_med = *meta_i.add(5);
+            let p0_nsk = *meta_i.add(6);
+            let p1_nsk = *meta_i.add(7);
+            let p0_mdr = *meta_i.add(8);
+            let p1_mdr = *meta_i.add(9);
+            let p0_mip = *meta_i.add(10);
+            let p1_mip = *meta_i.add(11);
+            let n_lpay = *meta_i.add(12);
+            let [
+                _,
+                _,
+                lookup_dims,
+                filter_union,
+                key_flags,
+                aggregate_counts,
+                ..,
+            ] = mio.u;
+            sift_rs_two_pair_rollup_meta_ok(
+                sub_ecol,
+                p0_mrl,
+                p1_mrl,
+                p0_dld,
+                p1_dld,
+                p0_med,
+                p1_med,
+                (lookup_dims & 0xffff_ffff) as u32,
+                (lookup_dims >> 32) as u32,
+                pay0.as_ptr(),
+                pay1.as_ptr(),
+                n_lpay,
+                filter_union,
+                p0_nsk,
+                p1_nsk,
+                (key_flags & 1) != 0,
+                (key_flags & 2) != 0,
+                (key_flags & 4) != 0,
+                (key_flags & 8) != 0,
+                (aggregate_counts & 0xffff_ffff) as u32,
+                (aggregate_counts >> 32) as u32,
+                p0_mdr,
+                p1_mdr,
+                p0_mip,
+                p1_mip,
+            )
+        };
+        if !ok_meta {
+            return Ok(false);
+        }
+        let mut m = rewrite_dist_id;
+        while m != 0 {
+            let j = m.trailing_zeros() as c_int;
+            m &= m - 1;
+            let mut aio = CTgvIo::default()
+                .integers(&[6, i64::from(j)])
+                .ptrs((p0.cast_mut(), p1.cast_mut()));
+            two_call(TWO_OP_EXTPLAN, &mut aio, eb)?;
+            if !{
+                let [_, _, left_index, right_index, ..] = aio.i;
+                let [left_distinct, right_distinct, same_bin, ..] = aio.b;
+                let [left_type, right_type, ..] = aio.u;
+                sift_rs_two_pair_rollup_agg_ok(
+                    left_type as u32,
+                    right_type as u32,
+                    left_distinct,
+                    right_distinct,
+                    left_index as c_int,
+                    right_index as c_int,
+                    same_bin,
+                    map.as_ptr(),
+                    n0,
+                )
+            } {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
-    Ok(true)
 }

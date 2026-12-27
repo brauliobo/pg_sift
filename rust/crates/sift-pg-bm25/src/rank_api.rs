@@ -50,38 +50,32 @@ pub unsafe extern "C" fn sift_rank_begin(
     >,
     arg: *mut c_void,
 ) -> *mut RankHandle {
-    let mut rs = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: constructs `Ranker` in Rust.
-    let st = unsafe { sift_rs_r3_rank_begin(plan, k, verify, arg, &mut rs, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    let mut raw = ptr::null_mut();
-    // SAFETY: allocates handle in `plan->mcxt` and registers drop callback.
-    let st2 = unsafe {
-        pg_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut rs = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_rs_r3_rank_begin(plan, k, verify, arg, &mut rs, &mut eb);
+        check_r3(st, &eb);
+        let mut raw = ptr::null_mut();
+        let st2 = pg_alloc(
             (*plan).mcxt,
             core::mem::size_of::<RankHandle>(),
             true,
             false,
             &mut raw,
             &mut eb,
-        )
-    };
-    if st2 != SiftStatus::Ok {
-        // SAFETY: drops `rs` before raising.
-        unsafe {
+        );
+        if st2 != SiftStatus::Ok {
             sift_rs_r3_rank_drop(rs);
             check_r3(st2, &eb);
         }
-    }
-    let h = raw.cast::<RankHandle>();
-    // SAFETY: `h` is freshly allocated.
-    unsafe {
+        let h = raw.cast::<RankHandle>();
+
         (*h).rs = rs;
         (*h).drop_handle = rs_register_drop_handle((*plan).mcxt, rs.cast(), rank_drop_void);
+
+        h
     }
-    h
 }
 
 /// Ends and frees a BM25 ranker (`sift_rank_end`).

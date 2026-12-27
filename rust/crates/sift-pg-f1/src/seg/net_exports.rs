@@ -87,31 +87,28 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_net_rollup(
     out: *mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let mut elen = 0u32;
-        // SAFETY: reads net ecube blob.
-        let e = unsafe { net_blob_impl(seg, u, 1, &mut elen)? };
-        if e.is_null() {
-            // SAFETY: `len` and `out` are valid.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let mut elen = 0u32;
+            let e = net_blob_impl(seg, u, 1, &mut elen)?;
+            if e.is_null() {
                 *len = 0;
                 *out = ptr::null();
+
+                return Ok(());
             }
-            return Ok(());
-        }
-        // SAFETY: `sift_cpagg_elem_cube` is a Rust FFI helper.
-        let r = unsafe { sift_cpagg_elem_cube((*seg).schema, e, elen, list, len) };
-        // SAFETY: `len` is valid.
-        if unsafe { *len } == u32::MAX {
-            return Err(seg_corrupt(format!(
-                "The net rollups of unit {u} do not decode."
-            )));
-        }
-        // SAFETY: `out` is valid.
-        unsafe { *out = r };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            let r = sift_cpagg_elem_cube((*seg).schema, e, elen, list, len);
+            if *len == u32::MAX {
+                return Err(seg_corrupt(format!(
+                    "The net rollups of unit {u} do not decode."
+                )));
+            }
+            *out = r;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// # Safety
@@ -136,20 +133,20 @@ pub(crate) unsafe fn sift_rs_cseg_net_uncovered(
     seg: *mut SiftColSegmentC,
     out: &mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` is valid.
-    let nsb = unsafe { (*seg).nsb };
-    let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
-    let mut d = 0u32;
-    for u in 0..nsb {
-        // SAFETY: computes dead count for unit `u`.
-        let ndead = unsafe { live_dead_impl(seg, u, live.as_mut_ptr())? };
-        // SAFETY: checks whether net sidecar covers unit `u`.
-        if ndead > 0 && !unsafe { net_has_impl(seg, u, ndead)? } {
-            d += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nsb = (*seg).nsb;
+        let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+        let mut d = 0u32;
+        for u in 0..nsb {
+            let ndead = live_dead_impl(seg, u, live.as_mut_ptr())?;
+            if ndead > 0 && !net_has_impl(seg, u, ndead)? {
+                d += 1;
+            }
         }
+        *out = d;
+        Ok(())
     }
-    *out = d;
-    Ok(())
 }
 
 /// # Safety
@@ -158,32 +155,28 @@ pub unsafe fn sift_rs_cseg_net_due(
     seg: *mut SiftColSegmentC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` is valid.
-    if !unsafe { net_schema_ok(&*seg) } {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    // SAFETY: `seg` is valid.
-    let nsb = unsafe { (*seg).nsb };
-    let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
-    let mut due = false;
-    for u in 0..nsb {
-        // SAFETY: checks dead count and staleness.
-        let ndead = unsafe { live_dead_impl(seg, u, live.as_mut_ptr())? };
-        if ndead > 0 {
-            // SAFETY: loads net sidecar.
-            let n = unsafe { seg_net(seg) }?;
-            // SAFETY: `n` is null or `u < nsb`.
-            if n.is_null() || unsafe { (*(*n).unit.add(u as usize)).ndead } != ndead {
-                due = true;
-                break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !net_schema_ok(&*seg) {
+            *out = false;
+            return Ok(());
+        }
+        let nsb = (*seg).nsb;
+        let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+        let mut due = false;
+        for u in 0..nsb {
+            let ndead = live_dead_impl(seg, u, live.as_mut_ptr())?;
+            if ndead > 0 {
+                let n = seg_net(seg)?;
+                if n.is_null() || (*(*n).unit.add(u as usize)).ndead != ndead {
+                    due = true;
+                    break;
+                }
             }
         }
+        *out = due;
+        Ok(())
     }
-    // SAFETY: `out` is valid.
-    unsafe { *out = due };
-    Ok(())
 }
 
 /// # Safety
@@ -192,64 +185,54 @@ pub unsafe fn sift_rs_cseg_net_build(
     seg: *mut SiftColSegmentC,
     out: *mut *mut StringInfoDataC,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` and `seg.schema` are valid.
-    let s = unsafe { &*seg };
-    // SAFETY: `s.schema` is valid and non-null per caller contract.
-    let ncols = unsafe { (*s.schema).ncols as usize };
-    let nsb = s.nsb as usize;
-    let mut units = vec![NetUnitC::default(); nsb];
-    let mut aggs = vec![NetAggC::default(); ncols * nsb];
-    let mut ua = vec![SiftCAggC::default(); ncols];
-    let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
-    let mut blobs: Vec<u8> = Vec::new();
-    let mut cube = zero_si();
-    let mut ecube = zero_si();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: creates scratch MemoryContext and StringInfos.
-    let cur = unsafe { sift_r3_mcxt_current() };
-    // SAFETY: creates scratch context.
-    let cx = host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_r3_mcxt_create(cur, c"sift_col net unit".as_ptr(), false, output, err)
-    })?;
-    // SAFETY: initializes `cube` and `ecube` in `cur`.
-    let init_res = (|| -> Result<(), SiftError> {
-        // SAFETY: initializes `cube`.
-        unsafe { sift_r3_si_init(cur, &mut cube) }?;
-        // SAFETY: initializes `ecube`.
-        unsafe { sift_r3_si_init(cur, &mut ecube) }?;
-        Ok(())
-    })();
-    if let Err(e) = init_res {
-        let mut eb2 = SiftErrBuf::zeroed();
-        // SAFETY: cleans up scratch context and StringInfos on failure.
-        unsafe {
-            let _ = sift_r3_mcxt_delete(cx, &mut eb2);
-            host_free(cube.data);
-            host_free(ecube.data);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*seg;
+        let ncols = (*s.schema).ncols as usize;
+        let nsb = s.nsb as usize;
+        let mut units = vec![NetUnitC::default(); nsb];
+        let mut aggs = vec![NetAggC::default(); ncols * nsb];
+        let mut ua = vec![SiftCAggC::default(); ncols];
+        let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+        let mut blobs: Vec<u8> = Vec::new();
+        let mut cube = zero_si();
+        let mut ecube = zero_si();
+        let mut eb = SiftErrBuf::zeroed();
+        let cur = sift_r3_mcxt_current();
+        let cx = host_out(ptr::null_mut(), |output, err| {
+            sift_r3_mcxt_create(cur, c"sift_col net unit".as_ptr(), false, output, err)
+        })?;
+        let init_res = (|| -> Result<(), SiftError> {
+            sift_r3_si_init(cur, &mut cube)?;
+            sift_r3_si_init(cur, &mut ecube)?;
+            Ok(())
+        })();
+        if let Err(e) = init_res {
+            let mut eb2 = SiftErrBuf::zeroed();
+            {
+                let _ = sift_r3_mcxt_delete(cx, &mut eb2);
+                host_free(cube.data);
+                host_free(ecube.data);
+            }
+            return Err(e);
         }
-        return Err(e);
-    }
 
-    let loop_res = (|| -> Result<(), SiftError> {
-        for u in 0..nsb {
-            // SAFETY: counts dead rows in unit `u`.
-            let ndead = unsafe { live_dead_impl(seg, u as u32, live.as_mut_ptr())? };
-            units[u].ndead = if ndead == 0 { NET_NONE } else { ndead };
-            for c in 0..ncols {
-                aggs[c * nsb + u].nvals = u32::MAX;
-            }
-            if ndead == 0 {
-                continue;
-            }
-            // SAFETY: resets `cube` and `ecube` and switches to scratch context `cx`.
-            let old = unsafe {
-                si_reset((&raw mut cube).cast());
-                si_reset((&raw mut ecube).cast());
-                sift_r3_mcxt_switch(cx)
-            };
-            // SAFETY: computes net aggregates for unit `u`.
-            let ok_res = unsafe {
-                net_unit(
+        let loop_res = (|| -> Result<(), SiftError> {
+            for u in 0..nsb {
+                let ndead = live_dead_impl(seg, u as u32, live.as_mut_ptr())?;
+                units[u].ndead = if ndead == 0 { NET_NONE } else { ndead };
+                for c in 0..ncols {
+                    aggs[c * nsb + u].nvals = u32::MAX;
+                }
+                if ndead == 0 {
+                    continue;
+                }
+                let old = {
+                    si_reset((&raw mut cube).cast());
+                    si_reset((&raw mut ecube).cast());
+                    sift_r3_mcxt_switch(cx)
+                };
+                let ok_res = net_unit(
                     seg,
                     u as u32,
                     live.as_ptr(),
@@ -257,88 +240,88 @@ pub unsafe fn sift_rs_cseg_net_build(
                     &mut cube,
                     &mut ecube,
                     &mut ua,
-                )
-            };
-            // SAFETY: restores context and resets `cx`.
-            unsafe { sift_r3_mcxt_switch(old) };
-            // SAFETY: resets `cx`.
-            let reset_st = unsafe { sift_r3_mcxt_reset(cx, &mut eb) };
-            let ok = ok_res?;
-            check_host_st(reset_st, &eb)?;
-            if !ok {
-                continue;
+                );
+                sift_r3_mcxt_switch(old);
+                let reset_st = sift_r3_mcxt_reset(cx, &mut eb);
+                let ok = ok_res?;
+                check_host_st(reset_st, &eb)?;
+                if !ok {
+                    continue;
+                }
+                units[u].off = blobs.len() as u64;
+                units[u].len[0] = cube.len as u32;
+                units[u].len[1] = ecube.len as u32;
+                if cube.len > 0 {
+                    blobs.extend_from_slice(core::slice::from_raw_parts(
+                        cube.data.cast::<u8>(),
+                        cube.len as usize,
+                    ));
+                }
+                if ecube.len > 0 {
+                    blobs.extend_from_slice(core::slice::from_raw_parts(
+                        ecube.data.cast::<u8>(),
+                        ecube.len as usize,
+                    ));
+                }
+                for (c, uac) in ua.iter().enumerate().take(ncols) {
+                    aggs[c * nsb + u] = put_agg(uac);
+                }
+                sift_pg_base::pg::check_interrupts()?;
             }
-            units[u].off = blobs.len() as u64;
-            units[u].len[0] = cube.len as u32;
-            units[u].len[1] = ecube.len as u32;
-            if cube.len > 0 {
-                // SAFETY: `cube.data` has `cube.len` bytes.
-                blobs.extend_from_slice(unsafe {
-                    core::slice::from_raw_parts(cube.data.cast::<u8>(), cube.len as usize)
-                });
-            }
-            if ecube.len > 0 {
-                // SAFETY: `ecube.data` has `ecube.len` bytes.
-                blobs.extend_from_slice(unsafe {
-                    core::slice::from_raw_parts(ecube.data.cast::<u8>(), ecube.len as usize)
-                });
-            }
-            for (c, uac) in ua.iter().enumerate().take(ncols) {
-                aggs[c * nsb + u] = put_agg(uac);
-            }
-            sift_pg_base::pg::check_interrupts()?;
+            Ok(())
+        })();
+
+        let mut eb2 = SiftErrBuf::zeroed();
+        {
+            let _ = sift_r3_mcxt_delete(cx, &mut eb2);
+            host_free(cube.data);
+            host_free(ecube.data);
+        }
+        loop_res?;
+
+        if blobs.is_empty() {
+            *out = ptr::null_mut();
+            return Ok(());
+        }
+        let units_off = size_of::<NetHeaderC>() as u64;
+        let agg_off = units_off + (nsb as u64) * (size_of::<NetUnitC>() as u64);
+        let blob_off = agg_off + (ncols as u64) * (nsb as u64) * (size_of::<NetAggC>() as u64);
+        let h = NetHeaderC {
+            magic: NET_MAGIC,
+            nsb: nsb as u32,
+            ncols: ncols as u32,
+            pad: 0,
+            units_off,
+            agg_off,
+            blob_off,
+            len: blob_off + (blobs.len() as u64),
+        };
+        let res_si = sift_r3_make_stringinfo()?;
+        {
+            let sp = res_si.cast::<c_void>();
+            let _ = si_append(
+                sp,
+                core::slice::from_raw_parts((&raw const h).cast::<u8>(), size_of::<NetHeaderC>()),
+            );
+            let _ = si_append(
+                sp,
+                core::slice::from_raw_parts(
+                    units.as_ptr().cast::<u8>(),
+                    size_of_val(units.as_slice()),
+                ),
+            );
+            let _ = si_append(
+                sp,
+                core::slice::from_raw_parts(
+                    aggs.as_ptr().cast::<u8>(),
+                    size_of_val(aggs.as_slice()),
+                ),
+            );
+            let _ = si_append(sp, &blobs);
+            *out = res_si;
         }
         Ok(())
-    })();
-
-    let mut eb2 = SiftErrBuf::zeroed();
-    // SAFETY: frees scratch context and StringInfos.
-    unsafe {
-        let _ = sift_r3_mcxt_delete(cx, &mut eb2);
-        host_free(cube.data);
-        host_free(ecube.data);
     }
-    loop_res?;
-
-    if blobs.is_empty() {
-        // SAFETY: `out` is valid.
-        unsafe { *out = ptr::null_mut() };
-        return Ok(());
-    }
-    let units_off = size_of::<NetHeaderC>() as u64;
-    let agg_off = units_off + (nsb as u64) * (size_of::<NetUnitC>() as u64);
-    let blob_off = agg_off + (ncols as u64) * (nsb as u64) * (size_of::<NetAggC>() as u64);
-    let h = NetHeaderC {
-        magic: NET_MAGIC,
-        nsb: nsb as u32,
-        ncols: ncols as u32,
-        pad: 0,
-        units_off,
-        agg_off,
-        blob_off,
-        len: blob_off + (blobs.len() as u64),
-    };
-    // SAFETY: creates PG `makeStringInfo()` in caller's context.
-    let res_si = unsafe { sift_r3_make_stringinfo() }?;
-    // SAFETY: appends POD structs and blobs to `res_si`.
-    unsafe {
-        let sp = res_si.cast::<c_void>();
-        let _ = si_append(
-            sp,
-            core::slice::from_raw_parts((&raw const h).cast::<u8>(), size_of::<NetHeaderC>()),
-        );
-        let _ = si_append(
-            sp,
-            core::slice::from_raw_parts(units.as_ptr().cast::<u8>(), size_of_val(units.as_slice())),
-        );
-        let _ = si_append(
-            sp,
-            core::slice::from_raw_parts(aggs.as_ptr().cast::<u8>(), size_of_val(aggs.as_slice())),
-        );
-        let _ = si_append(sp, &blobs);
-        *out = res_si;
-    }
-    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_net_finish`.
@@ -350,28 +333,28 @@ pub unsafe fn sift_rs_cseg_net_finish(
     at: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `net` is valid initialized StringInfo.
-        let cur_len = unsafe { (*net).len as u64 };
-        let total = payload_bytes(payload_pages(cur_len + NET_TRAILER));
-        let pad = (total - (cur_len + NET_TRAILER)) as usize;
-        if pad > 0 {
-            let zeros = vec![0u8; pad];
-            // SAFETY: appends zero padding to `net`.
-            unsafe {
-                let _ = si_append(net.cast(), &zeros);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let cur_len = (*net).len as u64;
+            let total = payload_bytes(payload_pages(cur_len + NET_TRAILER));
+            let pad = (total - (cur_len + NET_TRAILER)) as usize;
+            if pad > 0 {
+                let zeros = vec![0u8; pad];
+                {
+                    let _ = si_append(net.cast(), &zeros);
+                }
             }
-        }
-        let mut trailer = [0u8; 16];
-        trailer[0..8].copy_from_slice(&u64::from(NET_MAGIC).to_ne_bytes());
-        trailer[8..16].copy_from_slice(&at.to_ne_bytes());
-        // SAFETY: appends 16-byte trailer to `net`.
-        unsafe {
-            let _ = si_append(net.cast(), &trailer);
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            let mut trailer = [0u8; 16];
+            trailer[0..8].copy_from_slice(&u64::from(NET_MAGIC).to_ne_bytes());
+            trailer[8..16].copy_from_slice(&at.to_ne_bytes());
+            {
+                let _ = si_append(net.cast(), &trailer);
+            }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// # Safety
@@ -381,129 +364,106 @@ pub unsafe fn sift_rs_cseg_net_pages(
     at: &mut u64,
     out: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: loads net sidecar if present.
-    let n = unsafe { seg_net(seg) }?;
-    // SAFETY: `seg` is valid.
-    let npages = unsafe { (*seg).sr.npages };
-    if n.is_null() {
-        // SAFETY: `at` and `out` are valid.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = seg_net(seg)?;
+        let npages = (*seg).sr.npages;
+        if n.is_null() {
             *at = payload_bytes(npages);
             *out = 0;
+
+            return Ok(());
         }
-        return Ok(());
-    }
-    // SAFETY: `n`, `at`, and `out` are valid.
-    unsafe {
+
         let nat = (*n).at;
         *at = nat;
         *out = npages - ((nat / SEGMENT_PAGE_PAYLOAD_BYTES) as u32);
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
 /// `seg` and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_net_verify(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
-    // SAFETY: loads net sidecar if present.
-    let n = unsafe { seg_net(seg) }?;
-    if n.is_null() {
-        return Ok(());
-    }
-    // SAFETY: `seg` and `seg.schema` are valid.
-    let s = unsafe { &*seg };
-    // SAFETY: `s.schema` is valid and non-null per caller contract.
-    let ncols = unsafe { (*s.schema).ncols as usize };
-    let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
-    let mut ua = vec![SiftCAggC::default(); ncols];
-    let mut cube = zero_si();
-    let mut ecube = zero_si();
-    // SAFETY: initializes `cube` and `ecube` in current context.
-    let cur = unsafe { sift_r3_mcxt_current() };
-    // SAFETY: initializes `cube`.
-    unsafe { sift_r3_si_init(cur, &mut cube) }?;
-    // SAFETY: initializes `ecube`.
-    if let Err(error) = unsafe { sift_r3_si_init(cur, &mut ecube) } {
-        // SAFETY: frees `cube.data`.
-        unsafe { host_free(cube.data) };
-        return Err(error);
-    }
-    let res = (|| -> Result<(), SiftError> {
-        for u in 0..s.nsb {
-            // SAFETY: counts dead rows in unit `u`.
-            let ndead = unsafe { live_dead_impl(seg, u, live.as_mut_ptr())? };
-            // SAFETY: checks if sidecar has net aggregates for `ndead`.
-            if !unsafe { net_has_impl(seg, u, ndead)? } {
-                continue;
-            }
-            // SAFETY: resets buffers and recomputes net unit.
-            unsafe {
-                si_reset((&raw mut cube).cast());
-                si_reset((&raw mut ecube).cast());
-            }
-            // SAFETY: recomputes net aggregates.
-            if !unsafe { net_unit(seg, u, live.as_ptr(), ndead, &mut cube, &mut ecube, &mut ua)? } {
-                return Err(seg_corrupt(format!(
-                    "The net pre-aggregates of unit {u} are for a unit that has none."
-                )));
-            }
-            let mut blen = 0u32;
-            // SAFETY: reads stored net cube.
-            let b = unsafe { net_blob_impl(seg, u, 0, &mut blen)? };
-            let cube_same = blen == (cube.len as u32)
-                && (blen == 0
-                        // SAFETY: both slices have `blen` bytes.
-                        || unsafe {
-                            core::slice::from_raw_parts(b, blen as usize)
-                                == core::slice::from_raw_parts(cube.data.cast::<u8>(), blen as usize)
-                        });
-            if !cube_same {
-                return Err(seg_corrupt(format!(
-                    "The net cube of unit {u} differs from its live rows."
-                )));
-            }
-            // SAFETY: reads stored net rollups.
-            let b = unsafe { net_blob_impl(seg, u, 1, &mut blen)? };
-            let ecube_same = blen == (ecube.len as u32)
-                && (blen == 0
-                        // SAFETY: both slices have `blen` bytes.
-                        || unsafe {
-                            core::slice::from_raw_parts(b, blen as usize)
-                                == core::slice::from_raw_parts(
-                                    ecube.data.cast::<u8>(),
-                                    blen as usize,
-                                )
-                        });
-            if !ecube_same {
-                return Err(seg_corrupt(format!(
-                    "The net rollups of unit {u} differ from its live rows."
-                )));
-            }
-            for (c, uac) in ua.iter().enumerate().take(ncols) {
-                let mut have = SiftCAggC::default();
-                // SAFETY: reads stored net leaf agg.
-                let got = unsafe { net_agg_impl(seg, c as c_int, u, &mut have)? };
-                if uac.nvals == u32::MAX {
-                    if got {
-                        return Err(seg_corrupt(format!(
-                            "The net sums of leaf {c} in unit {u} are for a leaf that has none."
-                        )));
-                    }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = seg_net(seg)?;
+        if n.is_null() {
+            return Ok(());
+        }
+        let s = &*seg;
+        let ncols = (*s.schema).ncols as usize;
+        let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+        let mut ua = vec![SiftCAggC::default(); ncols];
+        let mut cube = zero_si();
+        let mut ecube = zero_si();
+        let cur = sift_r3_mcxt_current();
+        sift_r3_si_init(cur, &mut cube)?;
+        if let Err(error) = sift_r3_si_init(cur, &mut ecube) {
+            host_free(cube.data);
+            return Err(error);
+        }
+        let res = (|| -> Result<(), SiftError> {
+            for u in 0..s.nsb {
+                let ndead = live_dead_impl(seg, u, live.as_mut_ptr())?;
+                if !net_has_impl(seg, u, ndead)? {
                     continue;
                 }
-                if !got || put_agg(&have) != put_agg(uac) {
+
+                si_reset((&raw mut cube).cast());
+                si_reset((&raw mut ecube).cast());
+
+                if !net_unit(seg, u, live.as_ptr(), ndead, &mut cube, &mut ecube, &mut ua)? {
                     return Err(seg_corrupt(format!(
-                        "The net sums of leaf {c} in unit {u} differ from its live rows."
+                        "The net pre-aggregates of unit {u} are for a unit that has none."
                     )));
                 }
+                let mut blen = 0u32;
+                let b = net_blob_impl(seg, u, 0, &mut blen)?;
+                let cube_same = blen == (cube.len as u32)
+                    && (blen == 0
+                        || core::slice::from_raw_parts(b, blen as usize)
+                            == core::slice::from_raw_parts(cube.data.cast::<u8>(), blen as usize));
+                if !cube_same {
+                    return Err(seg_corrupt(format!(
+                        "The net cube of unit {u} differs from its live rows."
+                    )));
+                }
+                let b = net_blob_impl(seg, u, 1, &mut blen)?;
+                let ecube_same = blen == (ecube.len as u32)
+                    && (blen == 0
+                        || core::slice::from_raw_parts(b, blen as usize)
+                            == core::slice::from_raw_parts(ecube.data.cast::<u8>(), blen as usize));
+                if !ecube_same {
+                    return Err(seg_corrupt(format!(
+                        "The net rollups of unit {u} differ from its live rows."
+                    )));
+                }
+                for (c, uac) in ua.iter().enumerate().take(ncols) {
+                    let mut have = SiftCAggC::default();
+                    let got = net_agg_impl(seg, c as c_int, u, &mut have)?;
+                    if uac.nvals == u32::MAX {
+                        if got {
+                            return Err(seg_corrupt(format!(
+                                "The net sums of leaf {c} in unit {u} are for a leaf that has none."
+                            )));
+                        }
+                        continue;
+                    }
+                    if !got || put_agg(&have) != put_agg(uac) {
+                        return Err(seg_corrupt(format!(
+                            "The net sums of leaf {c} in unit {u} differ from its live rows."
+                        )));
+                    }
+                }
             }
-        }
-        Ok(())
-    })();
-    // SAFETY: frees temporary buffers.
-    unsafe {
+            Ok(())
+        })();
+
         host_free(cube.data);
         host_free(ecube.data);
+
+        res
     }
-    res
 }

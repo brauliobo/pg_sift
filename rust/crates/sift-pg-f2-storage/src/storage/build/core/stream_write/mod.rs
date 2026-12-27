@@ -82,7 +82,7 @@ use crate::f2::storage::build::core::build::run_status;
 
 use crate::f2::storage::build::core::build::check_host;
 
-unsafe fn cursor_row_str_bytes(cur: &CStageSliceCursor, r: usize) -> u64 {
+fn cursor_row_str_bytes(cur: &CStageSliceCursor, r: usize) -> u64 {
     // SAFETY: `cur.spec` and `cur.cols` are valid for `spec.ncols` columns.
     unsafe {
         let spec = &*cur.spec;
@@ -173,7 +173,7 @@ unsafe fn buf_recycle(b: *mut CPartBuf) -> Result<(), SiftError> {
     }
 }
 
-unsafe fn shared_dict_col(w: CStreamPtr, c: usize) -> *const c_void {
+fn shared_dict_col(w: CStreamPtr, c: usize) -> *const c_void {
     // SAFETY: `w` is a valid `SiftPartStreamWriter` and `c < ncols`.
     unsafe {
         let sh = *w.shared();
@@ -189,7 +189,7 @@ unsafe fn shared_dict_col(w: CStreamPtr, c: usize) -> *const c_void {
     }
 }
 
-unsafe fn dict_codes(w: CStreamPtr, c: usize, cnt: c_int) -> Result<*mut u32, SiftError> {
+fn dict_codes(w: CStreamPtr, c: usize, cnt: c_int) -> Result<*mut u32, SiftError> {
     // SAFETY: `w` is a valid `SiftPartStreamWriter` with non-null `shared` and dict for column `c`.
     unsafe {
         let col = &*(*w.gcols()).add(c);
@@ -226,7 +226,7 @@ unsafe fn dict_codes(w: CStreamPtr, c: usize, cnt: c_int) -> Result<*mut u32, Si
     }
 }
 
-pub(crate) unsafe fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> {
+pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> {
     // SAFETY: `w` is a valid `SiftPartStreamWriter`.
     unsafe {
         let old = sift_r3_mcxt_current();

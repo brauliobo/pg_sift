@@ -63,7 +63,7 @@ pub(crate) unsafe fn live2_rs(
     }
 }
 
-pub(super) unsafe fn grp_row(g: &SiftGrp, page: usize) -> *const u8 {
+pub(super) fn grp_row(g: &SiftGrp, page: usize) -> *const u8 {
     let wd = page / 64;
     let bit = page % 64;
     if ((g.pages[wd] >> bit) & 1) == 0 {
@@ -294,12 +294,12 @@ pub(crate) unsafe fn seg_page_mask_live_rs(
     mask: *mut u64,
     err: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
-    if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
-        // SAFETY: forwarded to `live2_mask`.
-        return unsafe { live2_mask(seg, dc.sb, page, mask, err) };
-    }
-    // SAFETY: `seg`, `dc`, `mask` are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
+            return live2_mask(seg, dc.sb, page, mask, err);
+        }
+
         let dm = &mut *indexed_rs(seg, dc, err)?;
         let bits = live_sb_bits(seg, dm, dc, err)?.cast::<u64>();
         let ix = &*dm.ix;
@@ -374,12 +374,12 @@ pub(crate) unsafe fn seg_live_rows_rs(
     legacy: *mut SiftGrp,
     err: *mut SiftErrBuf,
 ) -> Result<*const SiftGrp, SiftStatus> {
-    if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
-        // SAFETY: forwarded to `live2_rows_rs`.
-        return unsafe { live2_rows_rs(seg, sb, err) };
-    }
-    // SAFETY: `seg` and `legacy` are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
+            return live2_rows_rs(seg, sb, err);
+        }
+
         let mut dc = core::mem::zeroed::<CSiftDocChunk>();
         if !seg_docs_rs(seg, sb, &mut dc, err)? {
             return Ok(ptr::null());
@@ -405,12 +405,12 @@ pub(crate) unsafe fn seg_live_count_rs(
     pages: *const u64,
     err: *mut SiftErrBuf,
 ) -> Result<u64, SiftStatus> {
-    if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
-        // SAFETY: forwarded to `live2_count`.
-        return unsafe { live2_count(seg, g, pages, err) };
-    }
-    // SAFETY: `seg`, `g`, `pages` are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
+            return live2_count(seg, g, pages, err);
+        }
+
         let mut dc = core::mem::zeroed::<CSiftDocChunk>();
         if !seg_docs_rs(seg, g.gid, &mut dc, err)? {
             return Ok(0);

@@ -165,49 +165,44 @@ pub unsafe fn sift_rs_rank_exec(
     forward: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `st` is valid.
-    let ex = unsafe { &mut *st };
-    if !ex.done {
-        // SAFETY: fills and sorts rows from child.
-        if let Err(rc) = unsafe { rank_fill(ex, err) } {
-            return rc;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ex = &mut *st;
+        if !ex.done {
+            if let Err(rc) = rank_fill(ex, err) {
+                return rc;
+            }
         }
-    }
-    if !ex.ts.is_null() {
-        let mut has_row = false;
-        // SAFETY: reads next tuple from fallback block sort.
-        return unsafe {
-            sift_rs_bsort_get_slot(ex.ts, forward, ex.scan_slot.cast(), &mut has_row, err)
-        };
-    }
-    // SAFETY: clears output scan slot.
-    unsafe { sift_apc_rank_clear_slot(ex.scan_slot.cast()) };
-    if forward {
-        if ex.current >= ex.nrows {
-            ex.eof = true;
+        if !ex.ts.is_null() {
+            let mut has_row = false;
+            return sift_rs_bsort_get_slot(ex.ts, forward, ex.scan_slot.cast(), &mut has_row, err);
+        }
+        sift_apc_rank_clear_slot(ex.scan_slot.cast());
+        if forward {
+            if ex.current >= ex.nrows {
+                ex.eof = true;
+                return SiftStatus::Ok;
+            }
+            let idx = ex.perm[ex.current as usize] as usize;
+            ex.current += 1;
+            sift_apc_rank_store_tuple(ex.scan_slot.cast(), ex.tups[idx]);
             return SiftStatus::Ok;
         }
-        let idx = ex.perm[ex.current as usize] as usize;
-        ex.current += 1;
-        // SAFETY: stores MinimalTuple into scan slot.
-        unsafe { sift_apc_rank_store_tuple(ex.scan_slot.cast(), ex.tups[idx]) };
-        return SiftStatus::Ok;
-    }
-    if ex.current == 0 {
-        return SiftStatus::Ok;
-    }
-    if ex.eof {
-        ex.eof = false;
-    } else {
-        ex.current -= 1;
         if ex.current == 0 {
             return SiftStatus::Ok;
         }
+        if ex.eof {
+            ex.eof = false;
+        } else {
+            ex.current -= 1;
+            if ex.current == 0 {
+                return SiftStatus::Ok;
+            }
+        }
+        let idx = ex.perm[(ex.current - 1) as usize] as usize;
+        sift_apc_rank_store_tuple(ex.scan_slot.cast(), ex.tups[idx]);
+        SiftStatus::Ok
     }
-    let idx = ex.perm[(ex.current - 1) as usize] as usize;
-    // SAFETY: stores MinimalTuple into scan slot.
-    unsafe { sift_apc_rank_store_tuple(ex.scan_slot.cast(), ex.tups[idx]) };
-    SiftStatus::Ok
 }
 
 /// Ends `RankState`'s child `SiftBlockSort` if active.
@@ -237,32 +232,29 @@ pub unsafe fn sift_rs_rank_rescan(
     rewound_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `st` is valid.
-    let ex = unsafe { &mut *st };
-    if ex.done && ex.random && can_reuse {
-        if !ex.ts.is_null() {
-            // SAFETY: rescans fallback block sort.
-            st_try!(unsafe { super::bsort_cursor::sift_rs_bsort_rescan(ex.ts, err) });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ex = &mut *st;
+        if ex.done && ex.random && can_reuse {
+            if !ex.ts.is_null() {
+                st_try!(super::bsort_cursor::sift_rs_bsort_rescan(ex.ts, err));
+            }
+            ex.current = 0;
+            ex.eof = false;
+            *rewound_out = true;
+            return SiftStatus::Ok;
         }
-        ex.current = 0;
-        ex.eof = false;
-        // SAFETY: output pointer is writable.
-        unsafe { *rewound_out = true };
-        return SiftStatus::Ok;
+        if !ex.ts.is_null() {
+            sift_bsort_end(ex.ts);
+            ex.ts = ptr::null_mut();
+        }
+        rank_free(ex);
+        ex.done = false;
+        ex.why_code = 0;
+        ex.mem = 0;
+        *rewound_out = false;
+        SiftStatus::Ok
     }
-    if !ex.ts.is_null() {
-        // SAFETY: tears down fallback block sort.
-        unsafe { sift_bsort_end(ex.ts) };
-        ex.ts = ptr::null_mut();
-    }
-    // SAFETY: frees rank pass buffers.
-    unsafe { rank_free(ex) };
-    ex.done = false;
-    ex.why_code = 0;
-    ex.mem = 0;
-    // SAFETY: output pointer is writable.
-    unsafe { *rewound_out = false };
-    SiftStatus::Ok
 }
 
 /// Marks current position in `Sift Sort`.
@@ -315,36 +307,36 @@ pub struct CRankExplainInfo {
 /// # Safety
 /// `st` and `out` must be valid.
 pub unsafe fn sift_rs_rank_explain_info(st: *const RankState, out: &mut CRankExplainInfo) {
-    // SAFETY: `st` is valid.
-    let ex = unsafe { &*st };
-    let mut info = CRankExplainInfo {
-        done: ex.done,
-        has_ts: !ex.ts.is_null(),
-        ts_spilled: if !ex.ts.is_null() {
-            // SAFETY: `ex.ts` is valid.
-            unsafe { super::bsort::sift_bsort_spilled(ex.ts) }
-        } else {
-            false
-        },
-        ts_spilled_bytes: if !ex.ts.is_null() {
-            // SAFETY: `ex.ts` is valid.
-            unsafe { super::bsort::sift_bsort_spilled_bytes(ex.ts) }
-        } else {
-            0
-        },
-        why_code: ex.why_code,
-        prefix_keys: ex.prefix_keys,
-        nkeys: ex.keys.len() as i32,
-        ntie_groups: ex.ntie_groups,
-        mem: ex.mem,
-        key_kind: [0; RANK_MAX_KEYS],
-        key_nd: [0; RANK_MAX_KEYS],
-    };
-    for (i, k) in ex.keys.iter().enumerate().take(RANK_MAX_KEYS) {
-        info.key_kind[i] = k.kind as u32;
-        info.key_nd[i] = k.nd;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ex = &*st;
+        let mut info = CRankExplainInfo {
+            done: ex.done,
+            has_ts: !ex.ts.is_null(),
+            ts_spilled: if !ex.ts.is_null() {
+                super::bsort::sift_bsort_spilled(ex.ts)
+            } else {
+                false
+            },
+            ts_spilled_bytes: if !ex.ts.is_null() {
+                super::bsort::sift_bsort_spilled_bytes(ex.ts)
+            } else {
+                0
+            },
+            why_code: ex.why_code,
+            prefix_keys: ex.prefix_keys,
+            nkeys: ex.keys.len() as i32,
+            ntie_groups: ex.ntie_groups,
+            mem: ex.mem,
+            key_kind: [0; RANK_MAX_KEYS],
+            key_nd: [0; RANK_MAX_KEYS],
+        };
+        for (i, k) in ex.keys.iter().enumerate().take(RANK_MAX_KEYS) {
+            info.key_kind[i] = k.kind as u32;
+            info.key_nd[i] = k.nd;
+        }
+        *out = info;
     }
-    *out = info;
 }
 
 // ---- Sift Sort CustomExecMethods Direct Rust Entrypoints ----
@@ -464,9 +456,7 @@ pub unsafe extern "C" fn sift_tgv_rank_rescan(node: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_mark(node: *mut c_void) {
     // SAFETY: reads `pg->rs` and delegates to `sift_rs_rank_mark`.
-    unsafe {
-        sift_rs_rank_mark(sift_rank_state(node).cast());
-    }
+    unsafe { sift_rs_rank_mark(sift_rank_state(node).cast()) };
 }
 
 /// `RestrPosCustomScan` for `Sift Sort`.
@@ -476,9 +466,7 @@ pub unsafe extern "C" fn sift_tgv_rank_mark(node: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_restore(node: *mut c_void) {
     // SAFETY: reads `pg->rs` and delegates to `sift_rs_rank_restore`.
-    unsafe {
-        sift_rs_rank_restore(sift_rank_state(node).cast());
-    }
+    unsafe { sift_rs_rank_restore(sift_rank_state(node).cast()) };
 }
 
 unsafe fn rank_explain_inner(
@@ -487,43 +475,47 @@ unsafe fn rank_explain_inner(
     es: *mut PgExplainState,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut analyze = false;
-    let mut text_fmt = false;
-    // SAFETY: deparses the Sort Key list using the current node and ExplainState.
-    st_try!(unsafe {
-        sift_rank_explain_keys(node, ancestors, es, &mut analyze, &mut text_fmt, eb)
-    });
-    let mut info = CRankExplainInfo {
-        done: false,
-        has_ts: false,
-        ts_spilled: false,
-        ts_spilled_bytes: 0,
-        why_code: 0,
-        prefix_keys: 0,
-        nkeys: 0,
-        ntie_groups: 0,
-        mem: 0,
-        key_kind: [0; RANK_MAX_KEYS],
-        key_nd: [0; RANK_MAX_KEYS],
-    };
-    // SAFETY: reads stats from `RankState`.
-    unsafe { sift_rs_rank_explain_info(sift_rank_state(node).cast(), &mut info) };
-    if !analyze || !info.done {
-        return SiftStatus::Ok;
-    }
-    if info.has_ts {
-        let m = if info.ts_spilled {
-            c"External block sort"
-        } else {
-            c"Block sort"
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut analyze = false;
+        let mut text_fmt = false;
+        st_try!(sift_rank_explain_keys(
+            node,
+            ancestors,
+            es,
+            &mut analyze,
+            &mut text_fmt,
+            eb
+        ));
+        let mut info = CRankExplainInfo {
+            done: false,
+            has_ts: false,
+            ts_spilled: false,
+            ts_spilled_bytes: 0,
+            why_code: 0,
+            prefix_keys: 0,
+            nkeys: 0,
+            ntie_groups: 0,
+            mem: 0,
+            key_kind: [0; RANK_MAX_KEYS],
+            key_nd: [0; RANK_MAX_KEYS],
         };
-        let why = if info.why_code == 1 {
-            c"memory"
-        } else {
-            c"distinct values"
-        };
-        // SAFETY: emits EXPLAIN properties under `SIFT_HOST_TRY`.
-        unsafe {
+        sift_rs_rank_explain_info(sift_rank_state(node).cast(), &mut info);
+        if !analyze || !info.done {
+            return SiftStatus::Ok;
+        }
+        if info.has_ts {
+            let m = if info.ts_spilled {
+                c"External block sort"
+            } else {
+                c"Block sort"
+            };
+            let why = if info.why_code == 1 {
+                c"memory"
+            } else {
+                c"distinct values"
+            };
+
             st_try!(explain_text(es, c"Sort Method".as_ptr(), m.as_ptr(), eb));
             st_try!(explain_text(
                 es,
@@ -539,10 +531,7 @@ unsafe fn rank_explain_inner(
                 eb,
             );
         }
-    }
-    if info.prefix_keys < info.nkeys {
-        // SAFETY: emits prefix sort EXPLAIN properties.
-        unsafe {
+        if info.prefix_keys < info.nkeys {
             st_try!(explain_text(
                 es,
                 c"Sort Method".as_ptr(),
@@ -563,64 +552,63 @@ unsafe fn rank_explain_inner(
                 info.ntie_groups,
                 eb
             ));
+        } else {
+            st_try!(explain_text(
+                es,
+                c"Sort Method".as_ptr(),
+                c"Value ranks".as_ptr(),
+                eb,
+            ));
         }
-    } else {
-        // SAFETY: emits value ranks EXPLAIN property.
-        st_try!(unsafe { explain_text(es, c"Sort Method".as_ptr(), c"Value ranks".as_ptr(), eb,) });
-    }
-    let nk = (info.nkeys.max(0) as usize).min(RANK_MAX_KEYS);
-    if text_fmt {
-        let mut s = String::new();
-        for i in 0..nk {
-            if i > 0 {
-                s.push_str(", ");
+        let nk = (info.nkeys.max(0) as usize).min(RANK_MAX_KEYS);
+        if text_fmt {
+            let mut s = String::new();
+            for i in 0..nk {
+                if i > 0 {
+                    s.push_str(", ");
+                }
+                if info.key_kind[i] == 0 {
+                    use core::fmt::Write;
+                    let _ = write!(s, "{}", info.key_nd[i]);
+                } else if info.key_kind[i] == 4 {
+                    s.push_str("raw");
+                } else {
+                    s.push_str("direct");
+                }
             }
-            if info.key_kind[i] == 0 {
-                use core::fmt::Write;
-                let _ = write!(s, "{}", info.key_nd[i]);
-            } else if info.key_kind[i] == 4 {
-                s.push_str("raw");
-            } else {
-                s.push_str("direct");
-            }
-        }
-        s.push('\0');
-        // SAFETY: `s` is NUL-terminated for the duration of this call.
-        st_try!(unsafe {
-            explain_text(
+            s.push('\0');
+            st_try!(explain_text(
                 es,
                 c"Distinct Values Per Sort Key".as_ptr(),
                 s.as_ptr().cast::<c_char>(),
                 eb,
-            )
-        });
-    } else {
-        let grp = c"Distinct Values Per Sort Key".as_ptr();
-        // SAFETY: emits structured EXPLAIN group.
-        st_try!(unsafe { explain_group(true, es, grp, grp, true, eb) });
-        for i in 0..nk {
-            let lbl = format!("Key {}\0", i + 1);
-            let lp = lbl.as_ptr().cast::<c_char>();
-            if info.key_kind[i] == 0 {
-                // SAFETY: `lbl` is NUL-terminated.
-                st_try!(unsafe {
-                    explain_uint(es, lp, ptr::null(), u64::from(info.key_nd[i]), eb)
-                });
-            } else {
-                let txt = if info.key_kind[i] == 4 {
-                    c"raw"
+            ));
+        } else {
+            let grp = c"Distinct Values Per Sort Key".as_ptr();
+            st_try!(explain_group(true, es, grp, grp, true, eb));
+            for i in 0..nk {
+                let lbl = format!("Key {}\0", i + 1);
+                let lp = lbl.as_ptr().cast::<c_char>();
+                if info.key_kind[i] == 0 {
+                    st_try!(explain_uint(
+                        es,
+                        lp,
+                        ptr::null(),
+                        u64::from(info.key_nd[i]),
+                        eb
+                    ));
                 } else {
-                    c"direct"
-                };
-                // SAFETY: `lbl` and `txt` are NUL-terminated.
-                st_try!(unsafe { explain_text(es, lp, txt.as_ptr(), eb) });
+                    let txt = if info.key_kind[i] == 4 {
+                        c"raw"
+                    } else {
+                        c"direct"
+                    };
+                    st_try!(explain_text(es, lp, txt.as_ptr(), eb));
+                }
             }
+            st_try!(explain_group(false, es, grp, grp, true, eb));
         }
-        // SAFETY: closes structured EXPLAIN group.
-        st_try!(unsafe { explain_group(false, es, grp, grp, true, eb) });
-    }
-    // SAFETY: emits Sort Memory in kB.
-    unsafe {
+
         explain_int(
             es,
             c"Sort Memory".as_ptr(),

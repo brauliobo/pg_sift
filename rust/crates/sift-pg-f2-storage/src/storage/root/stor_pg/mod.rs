@@ -78,7 +78,7 @@ pub(crate) fn st_req(k: i32, s: i32, p0: *mut c_void, p1: *mut c_void) -> SiftF2
 }
 
 #[inline(always)]
-pub(crate) unsafe fn st_fast(op: u32, r: &mut SiftF2StorReq) {
+pub(crate) fn st_fast(op: u32, r: &mut SiftF2StorReq) {
     if op == 1 {
         match r.i32s[0] {
             0 | 1 | 2 | 4 | 6 => unsafe { sift_pg_f2_stor_fast1_pg(r) },
@@ -122,7 +122,7 @@ pub(crate) unsafe fn st_op(op: u32, r: &mut SiftF2StorReq, err: *mut SiftErrBuf)
 }
 
 #[inline(always)]
-pub(crate) unsafe fn st_op_res(op: u32, r: &mut SiftF2StorReq) -> Result<(), SiftError> {
+pub(crate) fn st_op_res(op: u32, r: &mut SiftF2StorReq) -> Result<(), SiftError> {
     // SAFETY: The host call catches PostgreSQL errors and writes to the supplied buffer.
     unsafe { host_result!(st_op(op, r)) }
 }
@@ -146,14 +146,14 @@ pub(crate) fn sql_err(
 #[inline]
 pub(crate) unsafe fn stor_rel_info(rel: *mut HostRel, loc_out: *mut c_void) -> SiftF2StorReq {
     let mut r = SiftF2StorReq::default().with_i32s([3]).ptrs((rel, loc_out));
-    unsafe { st_fast(1, &mut r) };
+    st_fast(1, &mut r);
     r
 }
 
 #[inline]
 pub(crate) unsafe fn stor_rel_att(rel: *mut HostRel, idx: i32) -> SiftF2StorReq {
     let mut r = SiftF2StorReq::default().with_i32s([8, idx]).p(0, rel);
-    unsafe { st_fast(1, &mut r) };
+    st_fast(1, &mut r);
     r
 }
 
@@ -165,19 +165,19 @@ pub(crate) unsafe fn stor_store_info(
     let mut r = SiftF2StorReq::default()
         .with_i32s([9, part])
         .p(0, store.cast_mut());
-    unsafe { st_fast(2, &mut r) };
+    st_fast(2, &mut r);
     r
 }
 
 #[inline]
-pub(crate) unsafe fn stor_globals() -> SiftF2StorReq {
+pub(crate) fn stor_globals() -> SiftF2StorReq {
     let mut r = SiftF2StorReq::default().with_i32s([0]);
     unsafe { sift_pg_f2_stor_fast1_pg(&mut r) };
     r
 }
 
 #[inline]
-pub(crate) unsafe fn stor_sift_globals() -> SiftF2StorReq {
+pub(crate) fn stor_sift_globals() -> SiftF2StorReq {
     let mut r = SiftF2StorReq::default().with_i32s([11]);
     unsafe { sift_pg_f2_stor_fast_gpu(&mut r) };
     r

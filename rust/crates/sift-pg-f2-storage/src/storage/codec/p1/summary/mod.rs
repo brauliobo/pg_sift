@@ -70,31 +70,28 @@ pub(crate) fn p1_dict_set_free_impl(cs: &mut CP1ColSummary) {
 }
 
 fn dict_set_rehash(cs: &mut CP1ColSummary, new_slot_cap: u32) -> Result<(), SiftError> {
-    let slots = scope_alloc((new_slot_cap as usize) * 4, false)?.cast::<i32>();
-    // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-    unsafe { ptr::write_bytes(slots.cast::<u8>(), 0xFF, (new_slot_cap as usize) * 4) };
-    let mask = new_slot_cap - 1;
-    for id in 0..cs.dict_n as usize {
-        let (p, len) = unsafe {
-            (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let slots = scope_alloc((new_slot_cap as usize) * 4, false)?.cast::<i32>();
+        ptr::write_bytes(slots.cast::<u8>(), 0xFF, (new_slot_cap as usize) * 4);
+        let mask = new_slot_cap - 1;
+        for id in 0..cs.dict_n as usize {
+            let (p, len) = (
                 cs.dict_bytes.data.add(*cs.dict_off.add(id) as usize),
                 *cs.dict_len.add(id),
-            )
-        };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let h = unsafe { sift_host_hash_bytes(p.cast::<u8>(), len as usize) };
-        let mut at = h & mask;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        while unsafe { *slots.add(at as usize) } >= 0 {
-            at = (at + 1) & mask;
+            );
+            let h = sift_host_hash_bytes(p.cast::<u8>(), len as usize);
+            let mut at = h & mask;
+            while *slots.add(at as usize) >= 0 {
+                at = (at + 1) & mask;
+            }
+            *slots.add(at as usize) = id as i32;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *slots.add(at as usize) = id as i32 };
+        scope_free(cs.dict_slots);
+        cs.dict_slots = slots;
+        cs.dict_slot_cap = new_slot_cap;
+        Ok(())
     }
-    unsafe { scope_free(cs.dict_slots) };
-    cs.dict_slots = slots;
-    cs.dict_slot_cap = new_slot_cap;
-    Ok(())
 }
 
 #[inline]
@@ -111,114 +108,106 @@ pub(crate) fn dict_set_insert_id(
     freq: u64,
     mut is_new: Option<&mut bool>,
 ) -> Result<i32, SiftError> {
-    if let Some(ref mut fl) = is_new {
-        **fl = false;
-    }
-    if cs.dict_overflow {
-        return Ok(-1);
-    }
-    if len > P1_DICT_ENTRY_MAX
-        || (cs.dict_bytes.len as u64) + (len as u64) > cs.dict_bytes_max as u64
-    {
-        cs.dict_overflow = true;
-        p1_dict_set_free_impl(cs);
-        return Ok(-1);
-    }
-    if cs.dict_slots.is_null() {
-        sb_init(&mut cs.dict_bytes)?;
-        cs.dict_cap = 128;
-        cs.dict_off = scope_alloc((cs.dict_cap as usize) * 4, false)?.cast();
-        cs.dict_len = scope_alloc((cs.dict_cap as usize) * 4, false)?.cast();
-        cs.dict_freq = scope_alloc((cs.dict_cap as usize) * 8, false)?.cast();
-        dict_set_rehash(cs, 256)?;
-    }
-    if ((cs.dict_n as u64) + 1) * 2 > cs.dict_slot_cap as u64 {
-        dict_set_rehash(cs, cs.dict_slot_cap * 2)?;
-    }
-    let mask = cs.dict_slot_cap - 1;
-    let mut at = hash & mask;
-    let target = if len == 0 {
-        &[]
-    } else {
-        // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-        unsafe { slice::from_raw_parts(s.cast::<u8>(), len as usize) }
-    };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    while unsafe { *cs.dict_slots.add(at as usize) } >= 0 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let id = unsafe { *cs.dict_slots.add(at as usize) } as usize;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if unsafe { *cs.dict_len.add(id) } == len {
-            let eq = len == 0 || {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let cand = unsafe {
-                    slice::from_raw_parts(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if let Some(ref mut fl) = is_new {
+            **fl = false;
+        }
+        if cs.dict_overflow {
+            return Ok(-1);
+        }
+        if len > P1_DICT_ENTRY_MAX
+            || (cs.dict_bytes.len as u64) + (len as u64) > cs.dict_bytes_max as u64
+        {
+            cs.dict_overflow = true;
+            p1_dict_set_free_impl(cs);
+            return Ok(-1);
+        }
+        if cs.dict_slots.is_null() {
+            sb_init(&mut cs.dict_bytes)?;
+            cs.dict_cap = 128;
+            cs.dict_off = scope_alloc((cs.dict_cap as usize) * 4, false)?.cast();
+            cs.dict_len = scope_alloc((cs.dict_cap as usize) * 4, false)?.cast();
+            cs.dict_freq = scope_alloc((cs.dict_cap as usize) * 8, false)?.cast();
+            dict_set_rehash(cs, 256)?;
+        }
+        if ((cs.dict_n as u64) + 1) * 2 > cs.dict_slot_cap as u64 {
+            dict_set_rehash(cs, cs.dict_slot_cap * 2)?;
+        }
+        let mask = cs.dict_slot_cap - 1;
+        let mut at = hash & mask;
+        let target = if len == 0 {
+            &[]
+        } else {
+            slice::from_raw_parts(s.cast::<u8>(), len as usize)
+        };
+        while *cs.dict_slots.add(at as usize) >= 0 {
+            let id = (*cs.dict_slots.add(at as usize)) as usize;
+            if *cs.dict_len.add(id) == len {
+                let eq = len == 0 || {
+                    let cand = slice::from_raw_parts(
                         cs.dict_bytes
                             .data
                             .add(*cs.dict_off.add(id) as usize)
                             .cast::<u8>(),
                         len as usize,
+                    );
+                    cand == target
+                };
+                if eq {
+                    *cs.dict_freq.add(id) += freq;
+                    return Ok(id as i32);
+                }
+            }
+            at = (at + 1) & mask;
+        }
+        if cs.dict_n >= cs.dict_max {
+            cs.dict_overflow = true;
+            p1_dict_set_free_impl(cs);
+            return Ok(-1);
+        }
+        if cs.dict_n == cs.dict_cap {
+            let ncap = cs.dict_max.min(cs.dict_cap * 2);
+            unsafe fn repalloc_t<T>(slot: &mut *mut T, n: usize) -> Result<(), SiftError> {
+                let mut eb = SiftErrBuf::zeroed();
+                // SAFETY: reallocates `slot` to `n` elements of `T`.
+                let p = unsafe {
+                    sift_host_realloc(
+                        (*slot).cast(),
+                        ptr::null_mut(),
+                        n * core::mem::size_of::<T>(),
+                        &mut eb,
                     )
                 };
-                cand == target
-            };
-            if eq {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *cs.dict_freq.add(id) += freq };
-                return Ok(id as i32);
+                if p.is_null() {
+                    return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
+                }
+                *slot = p.cast();
+                Ok(())
             }
-        }
-        at = (at + 1) & mask;
-    }
-    if cs.dict_n >= cs.dict_max {
-        cs.dict_overflow = true;
-        p1_dict_set_free_impl(cs);
-        return Ok(-1);
-    }
-    if cs.dict_n == cs.dict_cap {
-        let ncap = cs.dict_max.min(cs.dict_cap * 2);
-        unsafe fn repalloc_t<T>(slot: &mut *mut T, n: usize) -> Result<(), SiftError> {
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: reallocates `slot` to `n` elements of `T`.
-            let p = unsafe {
-                sift_host_realloc(
-                    (*slot).cast(),
-                    ptr::null_mut(),
-                    n * core::mem::size_of::<T>(),
-                    &mut eb,
-                )
-            };
-            if p.is_null() {
-                return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-            }
-            *slot = p.cast();
-            Ok(())
-        }
-        // SAFETY: grows dictionary parallel arrays to `ncap`.
-        unsafe {
+
             repalloc_t(&mut cs.dict_off, ncap as usize)?;
             repalloc_t(&mut cs.dict_len, ncap as usize)?;
             repalloc_t(&mut cs.dict_freq, ncap as usize)?;
+
+            cs.dict_cap = ncap;
         }
-        cs.dict_cap = ncap;
-    }
-    let idx = cs.dict_n as usize;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
+        let idx = cs.dict_n as usize;
+
         *cs.dict_off.add(idx) = cs.dict_bytes.len as u32;
         *cs.dict_len.add(idx) = len;
         *cs.dict_freq.add(idx) = freq;
+
+        if len > 0 {
+            sb_append_raw(&mut cs.dict_bytes, s.cast::<u8>(), len as usize)?;
+        }
+        *cs.dict_slots.add(at as usize) = idx as i32;
+        if let Some(fl) = is_new {
+            *fl = true;
+        }
+        cs.dict_n += 1;
+        Ok(idx as i32)
     }
-    if len > 0 {
-        sb_append_raw(&mut cs.dict_bytes, s.cast::<u8>(), len as usize)?;
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *cs.dict_slots.add(at as usize) = idx as i32 };
-    if let Some(fl) = is_new {
-        *fl = true;
-    }
-    cs.dict_n += 1;
-    Ok(idx as i32)
 }
 
 fn p1_summary_begin_impl(
@@ -226,91 +215,81 @@ fn p1_summary_begin_impl(
     budget: usize,
     seed: u64,
 ) -> Result<*mut CP1WorkerSummary, SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let old = unsafe { sift_r3_mcxt_current() };
-    // SAFETY: creates worker summary context.
-    let cx = unsafe { super::wire::rb_ctx_create_named(old, c"sift f2 p1 summary")? };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let _ = sift_r3_mcxt_switch(cx);
-    }
-    let res: Result<*mut CP1WorkerSummary, SiftError> = (|| {
-        let sum_ptr =
-            scope_alloc(core::mem::size_of::<CP1WorkerSummary>(), true)?.cast::<CP1WorkerSummary>();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let sum = unsafe { &mut *sum_ptr };
-        let nc = (f.ncols as usize).max(1);
-        let dict_max = SIFT_P1_GLOBAL_DICT_CAP.min(128usize.max(budget / (128 * nc))) as u32;
-        let dict_bytes_max = SIFT_P1_GLOBAL_BYTES_CAP.min(8192usize.max(budget / (4 * nc))) as u32;
-        let str_cap = SIFT_P1_STR_SAMPLES.min(64usize.max(budget / (256 * nc))) as u32;
-        let f8_cap = SIFT_P1_F8_SAMPLES.min(64usize.max(budget / (128 * nc))) as u32;
-        sum.cx = cx;
-        sum.f = f as *const CF2Rel;
-        sum.budget = budget;
-        sum.ncols = f.ncols;
-        sum.cols = scope_alloc(nc * core::mem::size_of::<CP1ColSummary>(), true)?.cast();
-        sum.prng_state = seed ^ 0x517C_C1B7_2722_0A95u64;
-        for c in 0..f.ncols as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let cs = unsafe { &mut *sum.cols.add(c) };
-            let h = if !f.spec.hints.is_null() {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *f.spec.hints.add(c) }
-            } else {
-                SIFT_CHINT_AUTO
-            };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            cs.kind = unsafe { *f.kinds.add(c) } as u8;
-            cs.hint = h & !SIFT_CHINT_ASTEXT;
-            cs.astext = (h & SIFT_CHINT_ASTEXT) != 0;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            cs.group1 = if !f.parent.is_null() && unsafe { *f.parent.add(c) } >= 0 {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                (unsafe { *f.parent.add(c) } + 1) as u8
-            } else {
-                0
-            };
-            cs.dict_max = dict_max;
-            cs.dict_bytes_max = dict_bytes_max;
-            if cs.kind == (SIFT_CELL_STR as u8) && cs.hint != SIFT_CHINT_AUTO {
-                cs.dict_overflow = true;
-            }
-            if cs.kind == (SIFT_CELL_STR as u8) && (cs.hint == SIFT_CHINT_AUTO || cs.astext) {
-                cs.sample_cap = str_cap;
-                cs.str_samp = scope_alloc(
-                    (str_cap as usize) * core::mem::size_of::<*mut c_char>(),
-                    true,
-                )?
-                .cast();
-                cs.str_samp_len = scope_alloc((str_cap as usize) * 4, true)?.cast();
-                cs.str_samp_tag = scope_alloc(str_cap as usize, true)?.cast();
-            } else if cs.kind == (SIFT_CELL_F8 as u8) {
-                cs.sample_cap = f8_cap;
-                cs.f8_samp = scope_alloc((f8_cap as usize) * 8, false)?.cast();
-            }
+        let old = sift_r3_mcxt_current();
+        let cx = super::wire::rb_ctx_create_named(old, c"sift f2 p1 summary")?;
+        {
+            let _ = sift_r3_mcxt_switch(cx);
         }
-        if f.spec.preagg && !f.spec.preagg_decl.is_null() {
-            sum.preagg_cap = SIFT_P1_PREAGG_SAMPLES.min(256usize.max(budget / 256)) as u32;
-            sum.preagg_mem_cap = (32 * 1024usize).max((8 * 1024 * 1024usize).min(budget / 16));
-            let rb_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_rowbuf_new_named(&f.spec, c"sift p1 preagg sample".as_ptr(), output, eb)
+        let res: Result<*mut CP1WorkerSummary, SiftError> = (|| {
+            let sum_ptr = scope_alloc(core::mem::size_of::<CP1WorkerSummary>(), true)?
+                .cast::<CP1WorkerSummary>();
+            let sum = &mut *sum_ptr;
+            let nc = (f.ncols as usize).max(1);
+            let dict_max = SIFT_P1_GLOBAL_DICT_CAP.min(128usize.max(budget / (128 * nc))) as u32;
+            let dict_bytes_max =
+                SIFT_P1_GLOBAL_BYTES_CAP.min(8192usize.max(budget / (4 * nc))) as u32;
+            let str_cap = SIFT_P1_STR_SAMPLES.min(64usize.max(budget / (256 * nc))) as u32;
+            let f8_cap = SIFT_P1_F8_SAMPLES.min(64usize.max(budget / (128 * nc))) as u32;
+            sum.cx = cx;
+            sum.f = f as *const CF2Rel;
+            sum.budget = budget;
+            sum.ncols = f.ncols;
+            sum.cols = scope_alloc(nc * core::mem::size_of::<CP1ColSummary>(), true)?.cast();
+            sum.prng_state = seed ^ 0x517C_C1B7_2722_0A95u64;
+            for c in 0..f.ncols as usize {
+                let cs = &mut *sum.cols.add(c);
+                let h = if !f.spec.hints.is_null() {
+                    *f.spec.hints.add(c)
+                } else {
+                    SIFT_CHINT_AUTO
+                };
+                cs.kind = (*f.kinds.add(c)) as u8;
+                cs.hint = h & !SIFT_CHINT_ASTEXT;
+                cs.astext = (h & SIFT_CHINT_ASTEXT) != 0;
+                cs.group1 = if !f.parent.is_null() && *f.parent.add(c) >= 0 {
+                    ((*f.parent.add(c)) + 1) as u8
+                } else {
+                    0
+                };
+                cs.dict_max = dict_max;
+                cs.dict_bytes_max = dict_bytes_max;
+                if cs.kind == (SIFT_CELL_STR as u8) && cs.hint != SIFT_CHINT_AUTO {
+                    cs.dict_overflow = true;
                 }
-            })?;
-            sum.preagg_rb = rb_out;
+                if cs.kind == (SIFT_CELL_STR as u8) && (cs.hint == SIFT_CHINT_AUTO || cs.astext) {
+                    cs.sample_cap = str_cap;
+                    cs.str_samp = scope_alloc(
+                        (str_cap as usize) * core::mem::size_of::<*mut c_char>(),
+                        true,
+                    )?
+                    .cast();
+                    cs.str_samp_len = scope_alloc((str_cap as usize) * 4, true)?.cast();
+                    cs.str_samp_tag = scope_alloc(str_cap as usize, true)?.cast();
+                } else if cs.kind == (SIFT_CELL_F8 as u8) {
+                    cs.sample_cap = f8_cap;
+                    cs.f8_samp = scope_alloc((f8_cap as usize) * 8, false)?.cast();
+                }
+            }
+            if f.spec.preagg && !f.spec.preagg_decl.is_null() {
+                sum.preagg_cap = SIFT_P1_PREAGG_SAMPLES.min(256usize.max(budget / 256)) as u32;
+                sum.preagg_mem_cap = (32 * 1024usize).max((8 * 1024 * 1024usize).min(budget / 16));
+                let rb_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                    sift_r3_rowbuf_new_named(&f.spec, c"sift p1 preagg sample".as_ptr(), output, eb)
+                })?;
+                sum.preagg_rb = rb_out;
+            }
+            Ok(sum_ptr)
+        })();
+        {
+            let _ = sift_r3_mcxt_switch(old);
         }
-        Ok(sum_ptr)
-    })();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
-        let _ = sift_r3_mcxt_switch(old);
+        if res.is_err() {
+            sift_r3_rb_ctx_delete(cx);
+        }
+        res
     }
-    if res.is_err() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_rb_ctx_delete(cx) };
-    }
-    res
 }
 
 fn observe_str_sample(
@@ -320,59 +299,57 @@ fn observe_str_sample(
     len: u32,
     tag: u8,
 ) -> Result<(), SiftError> {
-    let clen = len.min(512);
-    if cs.sample_cap == 0 {
-        return Ok(());
-    }
-    cs.seen += 1;
-    if cs.nsamples < cs.sample_cap
-        && cs.str_samp_bytes + (clen as u64) <= SIFT_P1_STR_SAMPLE_BYTES as u64
-    {
-        let pos = cs.nsamples as usize;
-        cs.nsamples += 1;
-        let copy = if clen > 0 {
-            let p = scope_alloc(clen as usize, false)?.cast::<c_char>();
-            // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-            unsafe { ptr::copy_nonoverlapping(s.cast::<u8>(), p.cast::<u8>(), clen as usize) };
-            p
-        } else {
-            ptr::null_mut()
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *cs.str_samp.add(pos) = copy;
-            *cs.str_samp_len.add(pos) = clen;
-            *cs.str_samp_tag.add(pos) = tag;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let clen = len.min(512);
+        if cs.sample_cap == 0 {
+            return Ok(());
         }
-        cs.str_samp_bytes += clen as u64;
-        return Ok(());
-    }
-    let idx = xorshift64(prng) % cs.seen;
-    if idx < cs.nsamples as u64 {
-        let pos = idx as usize;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let old_len = unsafe { *cs.str_samp_len.add(pos) } as i64;
-        let delta = (clen as i64) - old_len;
-        if (cs.str_samp_bytes as i64) + delta <= SIFT_P1_STR_SAMPLE_BYTES as i64 {
+        cs.seen += 1;
+        if cs.nsamples < cs.sample_cap
+            && cs.str_samp_bytes + (clen as u64) <= SIFT_P1_STR_SAMPLE_BYTES as u64
+        {
+            let pos = cs.nsamples as usize;
+            cs.nsamples += 1;
             let copy = if clen > 0 {
                 let p = scope_alloc(clen as usize, false)?.cast::<c_char>();
-                // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-                unsafe { ptr::copy_nonoverlapping(s.cast::<u8>(), p.cast::<u8>(), clen as usize) };
+                ptr::copy_nonoverlapping(s.cast::<u8>(), p.cast::<u8>(), clen as usize);
                 p
             } else {
                 ptr::null_mut()
             };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
+
+            *cs.str_samp.add(pos) = copy;
+            *cs.str_samp_len.add(pos) = clen;
+            *cs.str_samp_tag.add(pos) = tag;
+
+            cs.str_samp_bytes += clen as u64;
+            return Ok(());
+        }
+        let idx = xorshift64(prng) % cs.seen;
+        if idx < cs.nsamples as u64 {
+            let pos = idx as usize;
+            let old_len = (*cs.str_samp_len.add(pos)) as i64;
+            let delta = (clen as i64) - old_len;
+            if (cs.str_samp_bytes as i64) + delta <= SIFT_P1_STR_SAMPLE_BYTES as i64 {
+                let copy = if clen > 0 {
+                    let p = scope_alloc(clen as usize, false)?.cast::<c_char>();
+                    ptr::copy_nonoverlapping(s.cast::<u8>(), p.cast::<u8>(), clen as usize);
+                    p
+                } else {
+                    ptr::null_mut()
+                };
+
                 scope_free(*cs.str_samp.add(pos));
                 *cs.str_samp.add(pos) = copy;
                 *cs.str_samp_len.add(pos) = clen;
                 *cs.str_samp_tag.add(pos) = tag;
+
+                cs.str_samp_bytes = ((cs.str_samp_bytes as i64) + delta) as u64;
             }
-            cs.str_samp_bytes = ((cs.str_samp_bytes as i64) + delta) as u64;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 #[inline]

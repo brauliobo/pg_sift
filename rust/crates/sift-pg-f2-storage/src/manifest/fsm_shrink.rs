@@ -55,31 +55,31 @@ pub extern "C" fn sift_fsm_tail_policy() -> *const c_char {
 }
 
 unsafe fn standby_feedback_pinned(rel: *mut HostRel) -> Result<bool, SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let (conflicts, streams) =
-        unsafe { (sift_f2_pg_standby_conflicts(), sift_f2_pg_standby_streams()) };
-    if !conflicts || !streams {
-        return Ok(false);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (conflicts, streams) = (sift_f2_pg_standby_conflicts(), sift_f2_pg_standby_streams());
+        if !conflicts || !streams {
+            return Ok(false);
+        }
+        let p = quarantine_peek_inner(rel)?;
+        let qp = QuarantinePeek {
+            blocks: p.blocks,
+            min_safexid: p.min_safexid,
+            horizon: p.horizon,
+            standby_horizon: p.standby_horizon,
+            feedback_horizon: p.feedback_horizon,
+            struct_pending_blocks: p.struct_pending_blocks,
+            vacuum_reading: p.vacuum_reading,
+            struct_reader_blocked: p.struct_reader_blocked,
+            struct_replay_blocked: p.struct_replay_blocked,
+        };
+        let horizons = FsmHorizons {
+            standby_conflicts: conflicts,
+            standby_streams: streams,
+            ..FsmHorizons::default()
+        };
+        Ok(fsm_standby_feedback_pinned(&horizons, &qp))
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let p = unsafe { quarantine_peek_inner(rel)? };
-    let qp = QuarantinePeek {
-        blocks: p.blocks,
-        min_safexid: p.min_safexid,
-        horizon: p.horizon,
-        standby_horizon: p.standby_horizon,
-        feedback_horizon: p.feedback_horizon,
-        struct_pending_blocks: p.struct_pending_blocks,
-        vacuum_reading: p.vacuum_reading,
-        struct_reader_blocked: p.struct_reader_blocked,
-        struct_replay_blocked: p.struct_replay_blocked,
-    };
-    let horizons = FsmHorizons {
-        standby_conflicts: conflicts,
-        standby_streams: streams,
-        ..FsmHorizons::default()
-    };
-    Ok(fsm_standby_feedback_pinned(&horizons, &qp))
 }
 
 unsafe fn try_lock_truncate_inner(
@@ -87,24 +87,24 @@ unsafe fn try_lock_truncate_inner(
     foreground: bool,
     attempts: c_int,
 ) -> Result<CSiftTailShrinkResult, SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    if unsafe { standby_feedback_pinned(rel)? } {
-        return Ok(CSiftTailShrinkResult {
-            _pad: unsafe { core::mem::zeroed() },
-            pages_freed: 0,
-            lock_skipped: true,
-            standby_skipped: false,
-        });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if standby_feedback_pinned(rel)? {
+            return Ok(CSiftTailShrinkResult {
+                _pad: core::mem::zeroed(),
+                pages_freed: 0,
+                lock_skipped: true,
+                standby_skipped: false,
+            });
+        }
+        let mut out = CSiftTailShrinkResult::default();
+        let mut eb = SiftErrBuf::default();
+        let st = sift_r3_fsm_try_lock_truncate_try(rel, foreground, attempts, &mut out, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        Ok(out)
     }
-    let mut out = CSiftTailShrinkResult::default();
-    let mut eb = SiftErrBuf::default();
-    let st =
-// SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-unsafe { sift_r3_fsm_try_lock_truncate_try(rel, foreground, attempts, &mut out, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    Ok(out)
 }
 
 /// FFI entrypoint for `sift_fsm_tail_lock`.
@@ -116,8 +116,7 @@ pub unsafe fn sift_rs_fsm_tail_lock(
     retry_worker: bool,
     out: &mut CSiftTailShrinkResult,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let fg = unsafe { sift_f2_pg_is_foreground() };
+    let fg = sift_f2_pg_is_foreground();
     let attempts = if fg {
         SIFT_TAIL_SHRINK_FOREGROUND_TRIES
     } else if retry_worker {
@@ -182,9 +181,8 @@ unsafe { sift_rs_fsm_tail_coarse(rel, hw, nblocks, &mut c, &mut eb) };
     Ok(tc.eligible(hw, relocated))
 }
 
-unsafe fn preview_horizon(standby: u64) -> u64 {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let (conflicts, next_xid) = unsafe { (sift_f2_pg_standby_conflicts(), sift_f2_pg_next_fxid()) };
+fn preview_horizon(standby: u64) -> u64 {
+    let (conflicts, next_xid) = (sift_f2_pg_standby_conflicts(), sift_f2_pg_next_fxid());
     fsm_preview_horizon(conflicts, standby, next_xid)
 }
 
@@ -198,109 +196,105 @@ pub unsafe fn sift_rs_fsm_suffix_blocks(
     matured: *mut u64,
     out_blocks: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut standby = INVALID_FULL_XID;
-    if sift_f2_pg_standby_streams() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_f2_pg_standby_safe_horizon_try(rel, &mut standby) }?;
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ph = unsafe { preview_horizon(standby) };
-    let (cut, mat) = tail_cut(rel, false, true, ph, true)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut standby = INVALID_FULL_XID;
+        if sift_f2_pg_standby_streams() {
+            sift_f2_pg_standby_safe_horizon_try(rel, &mut standby)?;
+        }
+        let ph = preview_horizon(standby);
+        let (cut, mat) = tail_cut(rel, false, true, ph, true)?;
+
         *matured = mat;
         *out_blocks = if cut < nblocks {
             u64::from(nblocks - cut)
         } else {
             0
         };
+
+        Ok(())
     }
-    Ok(())
 }
 
 unsafe fn tail_shrink_pass(
     rel: *mut HostRel,
     relocated: bool,
 ) -> Result<CSiftTailShrinkResult, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    sweep_if_due(rel)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    if !unsafe { may_shrink(rel, relocated)? } {
-        return Ok(CSiftTailShrinkResult::default());
-    }
-    drain_meta_pool(rel)?;
-    let mut standby = INVALID_FULL_XID;
-    if sift_f2_pg_standby_streams() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_f2_pg_standby_safe_horizon_try(rel, &mut standby) }?;
-    }
-    let _ = tail_cut(rel, relocated, false, standby, false)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    if unsafe { standby_feedback_pinned(rel)? } {
-        return Ok(CSiftTailShrinkResult::default());
-    }
-    let cut_relocated =
-// SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-relocated && (standby == INVALID_FULL_XID || standby < unsafe { sift_f2_pg_next_fxid() });
-    let cut_horizon = if cut_relocated {
-        INVALID_FULL_XID
-    } else {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { preview_horizon(standby) }
-    };
-    let lock_horizon = if cut_relocated {
-        INVALID_FULL_XID
-    } else {
-        standby
-    };
-    let nblocks = rel_nblocks(rel)?;
-    let (prev_cut, prev_mat) = tail_cut(rel, relocated, true, cut_horizon, true)?;
-    let hw = high_water_locked(rel)?;
-    let worth = (prev_cut < nblocks
-        && (nblocks > hw || tail_enough(u64::from(nblocks - prev_cut), nblocks, relocated)))
-        || tail_enough(prev_mat, nblocks, relocated);
-    if !worth {
-        return Ok(CSiftTailShrinkResult::default());
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let fg = unsafe { sift_f2_pg_is_foreground() };
-    let tries = if fg {
-        SIFT_TAIL_SHRINK_FOREGROUND_TRIES
-    } else {
-        SIFT_TAIL_SHRINK_BACKGROUND_TRIES
-    };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let mut res = unsafe { try_lock_truncate_inner(rel, fg, tries)? };
-    if res.standby_skipped || res.lock_skipped {
-        return Ok(res);
-    }
-    struct AccessExclGuard(*mut c_void);
-    impl Drop for AccessExclGuard {
-        fn drop(&mut self) {
-            unsafe { sift_r3_fsm_unlock_access_excl(self.0.cast()) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::default();
+        sweep_if_due(rel)?;
+        if !may_shrink(rel, relocated)? {
+            return Ok(CSiftTailShrinkResult::default());
         }
-    }
-    let _lock = AccessExclGuard(rel.cast());
-    if sift_f2_pg_standby_blocks_tail() {
-        res.standby_skipped = true;
-        return Ok(res);
-    }
-    drain_meta_pool(rel)?;
-    let (new_hw, _) = tail_cut(rel, relocated, true, lock_horizon, false)?;
-    let cur_nblocks = rel_nblocks(rel)?;
-    if cur_nblocks > new_hw {
-        let mut trunc_ok = false;
-        let st11 = unsafe { sift_r3_fsm_truncate_main_try(rel, new_hw, &mut trunc_ok, &mut eb) };
-        if st11 != SiftStatus::Ok {
-            return Err(err_from_buf(st11, &eb));
+        drain_meta_pool(rel)?;
+        let mut standby = INVALID_FULL_XID;
+        if sift_f2_pg_standby_streams() {
+            sift_f2_pg_standby_safe_horizon_try(rel, &mut standby)?;
         }
-        res.standby_skipped = !trunc_ok;
-        if trunc_ok {
-            res.pages_freed = u64::from(cur_nblocks - new_hw);
-            sift_r3_fsm_maint_step_note_cut();
+        let _ = tail_cut(rel, relocated, false, standby, false)?;
+        if standby_feedback_pinned(rel)? {
+            return Ok(CSiftTailShrinkResult::default());
         }
+        let cut_relocated =
+            relocated && (standby == INVALID_FULL_XID || standby < sift_f2_pg_next_fxid());
+        let cut_horizon = if cut_relocated {
+            INVALID_FULL_XID
+        } else {
+            preview_horizon(standby)
+        };
+        let lock_horizon = if cut_relocated {
+            INVALID_FULL_XID
+        } else {
+            standby
+        };
+        let nblocks = rel_nblocks(rel)?;
+        let (prev_cut, prev_mat) = tail_cut(rel, relocated, true, cut_horizon, true)?;
+        let hw = high_water_locked(rel)?;
+        let worth = (prev_cut < nblocks
+            && (nblocks > hw || tail_enough(u64::from(nblocks - prev_cut), nblocks, relocated)))
+            || tail_enough(prev_mat, nblocks, relocated);
+        if !worth {
+            return Ok(CSiftTailShrinkResult::default());
+        }
+        let fg = sift_f2_pg_is_foreground();
+        let tries = if fg {
+            SIFT_TAIL_SHRINK_FOREGROUND_TRIES
+        } else {
+            SIFT_TAIL_SHRINK_BACKGROUND_TRIES
+        };
+        let mut res = try_lock_truncate_inner(rel, fg, tries)?;
+        if res.standby_skipped || res.lock_skipped {
+            return Ok(res);
+        }
+        struct AccessExclGuard(*mut c_void);
+        impl Drop for AccessExclGuard {
+            fn drop(&mut self) {
+                unsafe { sift_r3_fsm_unlock_access_excl(self.0.cast()) };
+            }
+        }
+        let _lock = AccessExclGuard(rel.cast());
+        if sift_f2_pg_standby_blocks_tail() {
+            res.standby_skipped = true;
+            return Ok(res);
+        }
+        drain_meta_pool(rel)?;
+        let (new_hw, _) = tail_cut(rel, relocated, true, lock_horizon, false)?;
+        let cur_nblocks = rel_nblocks(rel)?;
+        if cur_nblocks > new_hw {
+            let mut trunc_ok = false;
+            let st11 = sift_r3_fsm_truncate_main_try(rel, new_hw, &mut trunc_ok, &mut eb);
+            if st11 != SiftStatus::Ok {
+                return Err(err_from_buf(st11, &eb));
+            }
+            res.standby_skipped = !trunc_ok;
+            if trunc_ok {
+                res.pages_freed = u64::from(cur_nblocks - new_hw);
+                sift_r3_fsm_maint_step_note_cut();
+            }
+        }
+        Ok(res)
     }
-    Ok(res)
 }
 
 /// FFI entrypoint for `sift_fsm_tail_shrink`.
@@ -312,47 +306,42 @@ pub unsafe fn sift_rs_fsm_tail_shrink(
     relocated: bool,
     out: &mut CSiftTailShrinkResult,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_fsm_gate_tail_shrink_try() }?;
-    if sift_f2_pg_standby_blocks_tail() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if unsafe { may_shrink(rel, relocated)? } {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_fsm_note_tail_deferred() };
-        }
-        note_shrink_rel(rel, SHRINK_ON_STANDBY as u16, false)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_r3_fsm_gate_tail_shrink_try()?;
+        if sift_f2_pg_standby_blocks_tail() {
+            if may_shrink(rel, relocated)? {
+                sift_r3_fsm_note_tail_deferred();
+            }
+            note_shrink_rel(rel, SHRINK_ON_STANDBY as u16, false)?;
+
             *out = CSiftTailShrinkResult {
                 _pad: { core::mem::zeroed() },
                 pages_freed: 0,
                 lock_skipped: false,
                 standby_skipped: true,
             };
+
+            return Ok(());
         }
-        return Ok(());
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if unsafe { sift_f2_pg_xid_unassignable() } {
-        *out = CSiftTailShrinkResult::default();
-        return Ok(());
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let res = unsafe { tail_shrink_pass(rel, relocated)? };
-    if res.standby_skipped {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+        if sift_f2_pg_xid_unassignable() {
+            *out = CSiftTailShrinkResult::default();
+            return Ok(());
+        }
+        let res = tail_shrink_pass(rel, relocated)?;
+        if res.standby_skipped {
             sift_r3_fsm_note_tail_deferred();
             *out = res;
+
+            return Ok(());
         }
-        return Ok(());
+        let blocked = if res.lock_skipped {
+            SHRINK_LOCK_BUSY
+        } else {
+            SHRINK_STILL_OPEN
+        };
+        note_shrink_rel(rel, blocked as u16, res.pages_freed > 0)?;
+        *out = res;
+        Ok(())
     }
-    let blocked = if res.lock_skipped {
-        SHRINK_LOCK_BUSY
-    } else {
-        SHRINK_STILL_OPEN
-    };
-    note_shrink_rel(rel, blocked as u16, res.pages_freed > 0)?;
-    *out = res;
-    Ok(())
 }

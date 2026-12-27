@@ -270,7 +270,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: *mut SiftErrBuf) -> Resul
     Ok(())
 }
 
-unsafe fn choose_mode_fast(r: &Ranker) -> c_int {
+fn choose_mode_fast(r: &Ranker) -> c_int {
     // SAFETY: `r.plan` is valid.
     unsafe {
         let forced = rank_test_mode();

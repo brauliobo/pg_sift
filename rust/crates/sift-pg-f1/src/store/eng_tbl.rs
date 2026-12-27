@@ -295,8 +295,8 @@ pub unsafe extern "C" fn sift_col_track_made_before(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_maint_tick(indexoid: u32, dirty_rows: i64) {
-    unsafe { sift_stat_add(SIFT_STAT_ROWS_DIRTY, dirty_rows) };
     unsafe {
+        sift_stat_add(SIFT_STAT_ROWS_DIRTY, dirty_rows);
         pg_rs_call(ptr::null_mut(), |eb| {
             let open_close = |op_code: u32, eb2: *mut SiftErrBuf| -> Result<bool, SiftStatus> {
                 let idx =

@@ -27,12 +27,12 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
     ngone: u32,
     dead: *mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
-    let mut span = CSiftScopeSpan::default();
-    let mut tn = 0u32;
-    let mut t_time = ptr::null();
-    let t_null = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-        // SAFETY: decodes granule time column and returns `r->span`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut span = CSiftScopeSpan::default();
+        let mut tn = 0u32;
+        let mut t_time = ptr::null();
+        let t_null = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
             sift_f2b_hook_span_rows_decode_time(
                 p,
                 s,
@@ -44,23 +44,19 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
                 output,
                 eb,
             )
+        })?;
+        let mut at: Vec<u16> = Vec::with_capacity(tn as usize);
+        for (i, &tv) in sift_pg_base::guard::opt_slice(t_time, tn as usize)
+            .iter()
+            .enumerate()
+        {
+            let nl = *t_null.add(i) != 0;
+            if span_has(&span, tv, nl) {
+                at.push(i as u16);
+            }
         }
-    })?;
-    let mut at: Vec<u16> = Vec::with_capacity(tn as usize);
-    for (i, &tv) in unsafe { sift_pg_base::guard::opt_slice(t_time, tn as usize) }
-        .iter()
-        .enumerate()
-    {
-        // SAFETY: `i < tn`.
-        let nl = unsafe { *t_null.add(i) != 0 };
-        if span_has(&span, tv, nl) {
-            at.push(i as u16);
-        }
-    }
-    if at.is_empty() {
-        return unsafe {
-            // SAFETY: resets `r->n = 0`.
-            sift_pg_base::host_result!(sift_f2b_hook_span_rows_decode_rest(
+        if at.is_empty() {
+            return sift_pg_base::host_result!(sift_f2b_hook_span_rows_decode_rest(
                 p,
                 s,
                 g,
@@ -69,36 +65,30 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
                 0,
                 ptr::null_mut(),
                 ptr::null_mut()
-            ))
+            ));
+        }
+        let n = at.len();
+        let time = host_palloc(n * size_of::<i64>(), false)? as *mut i64;
+        let time_null = host_palloc(n, false)? as *mut u8;
+        let flags = if ngone > 0 {
+            host_palloc(n, true)? as *mut u8
+        } else {
+            ptr::null_mut()
         };
-    }
-    let n = at.len();
-    let time = host_palloc(n * size_of::<i64>(), false)? as *mut i64;
-    let time_null = host_palloc(n, false)? as *mut u8;
-    let flags = if ngone > 0 {
-        host_palloc(n, true)? as *mut u8
-    } else {
-        ptr::null_mut()
-    };
-    let gone_slice = if ngone > 0 && !gone.is_null() {
-        // SAFETY: `gone` is sorted ascending with `ngone` elements.
-        unsafe { slice::from_raw_parts(gone, ngone as usize) }
-    } else {
-        &[]
-    };
-    for (i, &row) in at.iter().enumerate() {
-        // SAFETY: `row < tn`, `i < n`.
-        unsafe {
+        let gone_slice = if ngone > 0 && !gone.is_null() {
+            slice::from_raw_parts(gone, ngone as usize)
+        } else {
+            &[]
+        };
+        for (i, &row) in at.iter().enumerate() {
             *time.add(i) = *t_time.add(row as usize);
             *time_null.add(i) = *t_null.add(row as usize);
+
+            if !flags.is_null() && gone_slice.binary_search(&row).is_ok() {
+                *flags.add(i) = 1;
+            }
         }
-        if !flags.is_null() && gone_slice.binary_search(&row).is_ok() {
-            // SAFETY: `i < n`.
-            unsafe { *flags.add(i) = 1 };
-        }
-    }
-    // SAFETY: decodes remaining columns for selected rows `at[..n]` and attaches `time`/`time_null`.
-    unsafe {
+
         host_result!(sift_f2b_hook_span_rows_decode_rest(
             p,
             s,
@@ -108,9 +98,10 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
             n as u32,
             time,
             time_null
-        ))
-    }?;
-    // SAFETY: writes dead flags pointer.
-    unsafe { *dead = flags as *const u8 };
-    Ok(())
+        ))?;
+        {
+            *dead = flags as *const u8
+        };
+        Ok(())
+    }
 }

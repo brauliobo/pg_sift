@@ -140,7 +140,7 @@ fn cmp_i32_res(cmp: i32, c: i32) -> bool {
     }
 }
 
-unsafe fn eval_cmp_typed<T: Copy>(
+fn eval_cmp_typed<T: Copy>(
     a: &CSiftVec,
     b: &CSiftVec,
     bk: bool,
@@ -149,17 +149,14 @@ unsafe fn eval_cmp_typed<T: Copy>(
     out: &mut [u64],
     mut pred: impl FnMut(T, T) -> bool,
 ) {
-    // SAFETY: `a.data` holds `n` `T` elements; `b.data` holds `n` `T` elements when `!bk`.
-    let xs = unsafe { slice::from_raw_parts(a.data.cast::<T>(), n) };
-    for (i, &x) in xs.iter().enumerate() {
-        let y = if bk {
-            c
-        } else {
-            // SAFETY: `b.data` holds `n` `T` elements when `!bk`.
-            unsafe { *b.data.cast::<T>().add(i) }
-        };
-        if pred(x, y) {
-            out[i >> 6] |= 1u64 << (i & 63);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let xs = slice::from_raw_parts(a.data.cast::<T>(), n);
+        for (i, &x) in xs.iter().enumerate() {
+            let y = if bk { c } else { *b.data.cast::<T>().add(i) };
+            if pred(x, y) {
+                out[i >> 6] |= 1u64 << (i & 63);
+            }
         }
     }
 }

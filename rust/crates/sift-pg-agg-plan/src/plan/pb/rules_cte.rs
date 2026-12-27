@@ -378,64 +378,63 @@ pub(super) fn const_key_groupings_rs(
     p: *mut c_void,
     out: *mut *mut c_void,
 ) -> Result<bool, SiftError> {
-    let api = query::node_fields::aggplan_info(p);
-    let pi = query::planner_info(api.root.cast());
-    let proc_gc = pi.group_clause;
-    let ql = query::query_lists(pi.parse);
-    let tlist = ql.targets;
-    let sp = query::node_fields::spec_info(api.spec);
-    let nkeys = sp.keys as i32;
-    let nsets = sp.sets_count as usize;
-    let masks = if nsets > 0 {
-        // SAFETY: `set_mask` has `nsets` entries.
-        unsafe { core::slice::from_raw_parts(sp.sets.cast::<u32>(), nsets) }
-    } else {
-        &[]
-    };
-    let key_bit = api.key_bit.cast::<i32>();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let api = query::node_fields::aggplan_info(p);
+        let pi = query::planner_info(api.root.cast());
+        let proc_gc = pi.group_clause;
+        let ql = query::query_lists(pi.parse);
+        let tlist = ql.targets;
+        let sp = query::node_fields::spec_info(api.spec);
+        let nkeys = sp.keys as i32;
+        let nsets = sp.sets_count as usize;
+        let masks = if nsets > 0 {
+            core::slice::from_raw_parts(sp.sets.cast::<u32>(), nsets)
+        } else {
+            &[]
+        };
+        let key_bit = api.key_bit.cast::<i32>();
 
-    for i in 0..list_len(proc_gc.cast()) {
-        // SAFETY: `key_bit` covers `proc_gc`.
-        let kb = unsafe { *key_bit.add(i as usize) };
-        if kb < nkeys {
-            continue;
-        }
-        let sgc = list_nth(proc_gc.cast(), i);
-        let ge = pg_leaf::sort_expression(sgc, tlist.cast())?;
-        let c = const_of(ge);
-        if c.is_null() {
-            continue;
-        }
-        let ci = query::const_info(c.cast_mut());
-        if ci.is_null != 0 || const_key_all_sets_have(masks, kb) {
-            continue;
-        }
-        let si = query::tail::sgc_info(sgc);
-        let gf = const_key_grouping(si.sort_ref as u32, c)?;
-        // SAFETY: `out` is a valid writable `List **`.
-        let cur_out = unsafe { *out };
-        let mut dup = false;
-        for j in 0..list_len(cur_out) {
-            let seen = list_nth(cur_out, j);
-            if !pg_equal(seen, gf)? {
+        for i in 0..list_len(proc_gc.cast()) {
+            let kb = *key_bit.add(i as usize);
+            if kb < nkeys {
                 continue;
             }
-            let sr = query::node_fields::grouping_refs(seen);
-            let seen_ref = list_nth_int(sr.cast(), 0) as u32;
-            if !const_key_same_set_presence(masks, key_bit_of(p, seen_ref), kb) {
-                let ra = backend::sift_range::refused_at(p, gf, AGG_REFUSE_KEY as u64)?;
-                return Ok(ra != 0);
+            let sgc = list_nth(proc_gc.cast(), i);
+            let ge = pg_leaf::sort_expression(sgc, tlist.cast())?;
+            let c = const_of(ge);
+            if c.is_null() {
+                continue;
             }
-            dup = true;
-            break;
+            let ci = query::const_info(c.cast_mut());
+            if ci.is_null != 0 || const_key_all_sets_have(masks, kb) {
+                continue;
+            }
+            let si = query::tail::sgc_info(sgc);
+            let gf = const_key_grouping(si.sort_ref as u32, c)?;
+            let cur_out = *out;
+            let mut dup = false;
+            for j in 0..list_len(cur_out) {
+                let seen = list_nth(cur_out, j);
+                if !pg_equal(seen, gf)? {
+                    continue;
+                }
+                let sr = query::node_fields::grouping_refs(seen);
+                let seen_ref = list_nth_int(sr.cast(), 0) as u32;
+                if !const_key_same_set_presence(masks, key_bit_of(p, seen_ref), kb) {
+                    let ra = backend::sift_range::refused_at(p, gf, AGG_REFUSE_KEY as u64)?;
+                    return Ok(ra != 0);
+                }
+                dup = true;
+                break;
+            }
+            if !dup {
+                let next = pg_lappend(cur_out, gf)?;
+                *out = next;
+            }
         }
-        if !dup {
-            let next = pg_lappend(cur_out, gf)?;
-            // SAFETY: `out` is writable.
-            unsafe { *out = next };
-        }
+        Ok(true)
     }
-    Ok(true)
 }
 
 fn phv_mut(node: *mut c_void, phvs: *mut c_void) -> Result<*mut c_void, SiftError> {

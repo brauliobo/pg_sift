@@ -39,10 +39,8 @@ pub unsafe fn sift_rs_win_func_kind_by_name(name: *const c_char, kind_out: *mut 
     let Some(k) = win_func_kind_by_name(bytes) else {
         return false;
     };
-    if !kind_out.is_null() {
-        // SAFETY: caller provides writable `kind_out`.
-        unsafe { *kind_out = k };
-    }
+    // SAFETY: caller guarantees `kind_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(kind_out, k) };
     true
 }
 
@@ -92,31 +90,27 @@ pub unsafe extern "C" fn sift_rs_win_validate_rolling_frame(
     start_out: *mut i32,
     end_out: *mut i32,
 ) -> bool {
-    if fr.is_null() {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if fr.is_null() {
+            return false;
+        }
+        let f = *fr;
+        let desc = FrameDesc {
+            mode: f.mode,
+            start_kind: f.start_kind,
+            end_kind: f.end_kind,
+            exclude: f.exclude,
+            start_off: f.start_off,
+            end_off: f.end_off,
+        };
+        let Some((s, e)) = validate_rolling_frame(desc, limit) else {
+            return false;
+        };
+        sift_pg_base::guard::write_opt(start_out, s);
+        sift_pg_base::guard::write_opt(end_out, e);
+        true
     }
-    // SAFETY: `fr` points to a valid `CSiftWinFrame`.
-    let f = unsafe { *fr };
-    let desc = FrameDesc {
-        mode: f.mode,
-        start_kind: f.start_kind,
-        end_kind: f.end_kind,
-        exclude: f.exclude,
-        start_off: f.start_off,
-        end_off: f.end_off,
-    };
-    let Some((s, e)) = validate_rolling_frame(desc, limit) else {
-        return false;
-    };
-    if !start_out.is_null() {
-        // SAFETY: caller provides writable `start_out`.
-        unsafe { *start_out = s };
-    }
-    if !end_out.is_null() {
-        // SAFETY: caller provides writable `end_out`.
-        unsafe { *end_out = e };
-    }
-    true
 }
 
 /// Computes the spill sort state code for `SiftWinSpill`.
@@ -282,12 +276,8 @@ pub unsafe extern "C" fn sift_rs_two_remap_cov_masks(
             for (ent, m) in ents.iter_mut().zip(masks) {
                 ent.arm_mask = m;
             }
-            if !all_mask_out.is_null() {
-                *all_mask_out = all_mask;
-            }
-            if !partial_out.is_null() {
-                *partial_out = partial;
-            }
+            sift_pg_base::guard::write_opt(all_mask_out, all_mask);
+            sift_pg_base::guard::write_opt(partial_out, partial);
             Ok(())
         })
     }
@@ -313,9 +303,7 @@ pub unsafe extern "C" fn sift_rs_par_distinct_direct_slots(
     else {
         return false;
     };
-    if !direct_n_out.is_null() {
-        // SAFETY: caller provides writable `direct_n_out`.
-        unsafe { *direct_n_out = n };
-    }
+    // SAFETY: caller guarantees `direct_n_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(direct_n_out, n) };
     true
 }

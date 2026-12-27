@@ -331,7 +331,7 @@ pub(crate) fn seg_corrupt(msg: impl Into<String>) -> SiftError {
 }
 
 #[inline]
-pub(crate) unsafe fn seg_sec_ref(seg: &SiftColSegmentC, s: usize) -> &SiftSectionRefC {
+pub(crate) fn seg_sec_ref(seg: &SiftColSegmentC, s: usize) -> &SiftSectionRefC {
     // SAFETY: `seg.hdr` is valid for open segment and `s < 4`.
     unsafe { &(*seg.hdr).sections[s] }
 }

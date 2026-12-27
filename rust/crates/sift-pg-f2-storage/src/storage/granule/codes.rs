@@ -31,32 +31,30 @@ pub unsafe extern "C" fn sift_granule_part_dict(
     col: c_int,
     kind: c_int,
 ) -> *const CGranulePartDict {
-    if v.is_null() {
-        return ptr::null();
-    }
-    // SAFETY: `v` is readable.
-    let vr = unsafe { &*v };
-    if let Some(loader) = vr.load_dict {
-        // SAFETY: invokes caller-configured dictionary loader.
-        return unsafe { loader(vr.dict_rel.cast(), vr.dict_part, col, kind) };
-    }
-    if vr.dicts.is_null() {
-        return ptr::null();
-    }
-    // SAFETY: `vr.dicts` holds `n` entries.
-    let ds = unsafe { &*vr.dicts };
-    if ds.n <= 0 || ds.d.is_null() {
-        return ptr::null();
-    }
-    // SAFETY: `ds.d` holds `ds.n` entries.
-    let arr = unsafe { slice::from_raw_parts(ds.d, ds.n as usize) };
-    for (i, ent) in arr.iter().enumerate() {
-        if c_int::from(ent.col) == col && c_int::from(ent.kind) == kind && ent.n != 0 {
-            // SAFETY: `i < ds.n`.
-            return unsafe { ds.d.add(i).cast_const().cast() };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if v.is_null() {
+            return ptr::null();
         }
+        let vr = &*v;
+        if let Some(loader) = vr.load_dict {
+            return loader(vr.dict_rel.cast(), vr.dict_part, col, kind);
+        }
+        if vr.dicts.is_null() {
+            return ptr::null();
+        }
+        let ds = &*vr.dicts;
+        if ds.n <= 0 || ds.d.is_null() {
+            return ptr::null();
+        }
+        let arr = slice::from_raw_parts(ds.d, ds.n as usize);
+        for (i, ent) in arr.iter().enumerate() {
+            if c_int::from(ent.col) == col && c_int::from(ent.kind) == kind && ent.n != 0 {
+                return ds.d.add(i).cast_const().cast();
+            }
+        }
+        ptr::null()
     }
-    ptr::null()
 }
 
 /// # Safety
@@ -71,18 +69,18 @@ pub(crate) unsafe fn sift_rs_chunk_open_dict_codes(
     codes_len: &mut u32,
     opened_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    *opened_out = false;
-    unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c) }?;
-    // SAFETY: `c` is initialized.
-    if unsafe { (*c).enc } != SIFT_CENC_DICT_CODE {
-        // SAFETY: closes opened chunk.
-        unsafe { sift_chunk_close(c) };
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *opened_out = false;
+        sift_f2d_gran_chunk_open_try(v, col + 1, c)?;
+        if (*c).enc != SIFT_CENC_DICT_CODE {
+            sift_chunk_close(c);
+            return Ok(());
+        }
+        sift_f2d_gran_chunk_dict_try(c, d, codes, codes_len)?;
+        *opened_out = true;
+        Ok(())
     }
-    // SAFETY: arena/host-safe `sift_chunk_dict`.
-    unsafe { sift_f2d_gran_chunk_dict_try(c, d, codes, codes_len) }?;
-    *opened_out = true;
-    Ok(())
 }
 
 /// # Safety
@@ -119,42 +117,39 @@ pub(crate) unsafe fn sift_rs_cc_blob_u32(
     max_val: u32,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let cc = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-        // SAFETY: arena/host-safe `sift_cc_blob_open`.
-        unsafe { sift_f2d_gran_cc_blob_open_try(p, avail, nvals, output, eb) }
-    })?;
-    let res = (|| -> Result<(), sift_host::SiftError> {
-        if nvals > 0 {
-            let mut mn = 0i64;
-            let mut mx = 0i64;
-            // SAFETY: reads cc min/max.
-            unsafe { sift_f2d_gran_cc_min_max(cc, &mut mn, &mut mx) };
-            if mn < 0 || mx >= i64::from(max_val) {
-                return Err(corrupt_err(
-                    "sift: a dictionary code is past its dictionary",
-                ));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cc = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_f2d_gran_cc_blob_open_try(p, avail, nvals, output, eb)
+        })?;
+        let res = (|| -> Result<(), sift_host::SiftError> {
+            if nvals > 0 {
+                let mut mn = 0i64;
+                let mut mx = 0i64;
+                sift_f2d_gran_cc_min_max(cc, &mut mn, &mut mx);
+                if mn < 0 || mx >= i64::from(max_val) {
+                    return Err(corrupt_err(
+                        "sift: a dictionary code is past its dictionary",
+                    ));
+                }
+                sift_f2d_gran_dict_stat_code_u32();
+                let mut deb = SiftErrBuf::zeroed();
+                let dst = sift_f2d_gran_cc_decode_u32_try(cc, out, &mut deb);
+                if dst != SiftStatus::Ok {
+                    return Err(err_from_buf(dst, &deb));
+                }
+                let decoded = slice::from_raw_parts(out, nvals as usize);
+                if decoded.iter().copied().max().unwrap_or(0) >= max_val {
+                    return Err(corrupt_err(
+                        "sift: a dictionary code is past its dictionary",
+                    ));
+                }
             }
-            // SAFETY: increments dict stat counter.
-            unsafe { sift_f2d_gran_dict_stat_code_u32() };
-            let mut deb = SiftErrBuf::zeroed();
-            // SAFETY: decodes u32 values.
-            let dst = unsafe { sift_f2d_gran_cc_decode_u32_try(cc, out, &mut deb) };
-            if dst != SiftStatus::Ok {
-                return Err(err_from_buf(dst, &deb));
-            }
-            // SAFETY: `out` holds `nvals` decoded u32s.
-            let decoded = unsafe { slice::from_raw_parts(out, nvals as usize) };
-            if decoded.iter().copied().max().unwrap_or(0) >= max_val {
-                return Err(corrupt_err(
-                    "sift: a dictionary code is past its dictionary",
-                ));
-            }
-        }
-        Ok(())
-    })();
-    // SAFETY: closes opened `SiftCc`.
-    unsafe { sift_cc_close(cc) };
-    res
+            Ok(())
+        })();
+        sift_cc_close(cc);
+        res
+    }
 }
 
 unsafe fn open_dict_codes_chunk(
@@ -163,11 +158,12 @@ unsafe fn open_dict_codes_chunk(
     c: &mut core::mem::MaybeUninit<CChunk>,
     dict: *mut CGranuleDict,
 ) -> Result<Option<(&mut CChunk, *const c_char, u32)>, sift_host::SiftError> {
-    let mut blob = ptr::null();
-    let mut blob_len = 0u32;
-    let mut opened = false;
-    // SAFETY: opens dict-coded chunk.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut blob = ptr::null();
+        let mut blob_len = 0u32;
+        let mut opened = false;
+
         sift_rs_chunk_open_dict_codes(
             v,
             col,
@@ -176,13 +172,12 @@ unsafe fn open_dict_codes_chunk(
             &mut blob,
             &mut blob_len,
             &mut opened,
-        )
-    }?;
-    if !opened {
-        return Ok(None);
+        )?;
+        if !opened {
+            return Ok(None);
+        }
+        Ok(Some((c.assume_init_mut(), blob, blob_len)))
     }
-    // SAFETY: `c` was initialized by `sift_rs_chunk_open_dict_codes`.
-    Ok(Some((unsafe { c.assume_init_mut() }, blob, blob_len)))
 }
 
 /// # Safety
@@ -197,44 +192,35 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
     dict: *mut CGranuleDict,
     coded_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `coded_out` is writable.
-    unsafe { *coded_out = false };
-    let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-    // SAFETY: opens dict-coded chunk.
-    let Some((cr, blob, blob_len)) = (unsafe { open_dict_codes_chunk(v, col, &mut c, dict)? })
-    else {
-        return Ok(());
-    };
-    let nrows = cr.nrows as usize;
-    let nn = cr.nnonnull as usize;
-    let res = (|| -> Result<(), sift_host::SiftError> {
-        if nn == 0 {
-            if nrows > 0 {
-                // SAFETY: output buffers hold `nrows` entries.
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *coded_out = false;
+        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
+        let Some((cr, blob, blob_len)) = open_dict_codes_chunk(v, col, &mut c, dict)? else {
+            return Ok(());
+        };
+        let nrows = cr.nrows as usize;
+        let nn = cr.nnonnull as usize;
+        let res = (|| -> Result<(), sift_host::SiftError> {
+            if nn == 0 {
+                if nrows > 0 {
                     ptr::write_bytes(isnull, 1, nrows);
                     ptr::write_bytes(codes, 0, nrows);
                 }
+                return Ok(());
             }
-            return Ok(());
-        }
-        // SAFETY: `dict` was populated by `sift_chunk_dict`.
-        let dn = unsafe { (*dict).n };
-        let need0 = cc_cap32(0) as u32;
-        let need_nn = cc_cap32(nn) as u32;
-        if cap >= need_nn && cap >= need0 {
-            // SAFETY: decodes directly into `codes`.
-            unsafe { sift_rs_cc_blob_u32(blob, blob_len, nn as u32, dn, codes) }?;
-            if nn == nrows {
-                // SAFETY: `isnull` holds `nrows` bools.
-                unsafe { ptr::write_bytes(isnull, 0, nrows) };
-            } else {
-                let mut k = nn;
-                for r in (0..nrows).rev() {
-                    // SAFETY: `r < nrows`.
-                    let valid = unsafe { chunk_row_valid(cr, r as c_int) };
-                    // SAFETY: writes `isnull[r]` and scatters `codes[r]`.
-                    unsafe {
+            let dn = (*dict).n;
+            let need0 = cc_cap32(0) as u32;
+            let need_nn = cc_cap32(nn) as u32;
+            if cap >= need_nn && cap >= need0 {
+                sift_rs_cc_blob_u32(blob, blob_len, nn as u32, dn, codes)?;
+                if nn == nrows {
+                    ptr::write_bytes(isnull, 0, nrows);
+                } else {
+                    let mut k = nn;
+                    for r in (0..nrows).rev() {
+                        let valid = chunk_row_valid(cr, r as c_int);
+
                         *isnull.add(r) = !valid;
                         if valid {
                             k -= 1;
@@ -244,24 +230,17 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
                         }
                     }
                 }
-            }
-        } else {
-            let mut vals = vec![0u32; cc_cap32(nn)];
-            // SAFETY: decodes into scratch `vals`.
-            unsafe { sift_rs_cc_blob_u32(blob, blob_len, nn as u32, dn, vals.as_mut_ptr()) }?;
-            if nn == nrows {
-                // SAFETY: copies dense codes and clears `isnull`.
-                unsafe {
+            } else {
+                let mut vals = vec![0u32; cc_cap32(nn)];
+                sift_rs_cc_blob_u32(blob, blob_len, nn as u32, dn, vals.as_mut_ptr())?;
+                if nn == nrows {
                     ptr::write_bytes(isnull, 0, nrows);
                     ptr::copy_nonoverlapping(vals.as_ptr(), codes, nrows);
-                }
-            } else {
-                let mut k = 0usize;
-                for r in 0..nrows {
-                    // SAFETY: `r < nrows`.
-                    let valid = unsafe { chunk_row_valid(cr, r as c_int) };
-                    // SAFETY: writes `isnull[r]` and `codes[r]`.
-                    unsafe {
+                } else {
+                    let mut k = 0usize;
+                    for r in 0..nrows {
+                        let valid = chunk_row_valid(cr, r as c_int);
+
                         *isnull.add(r) = !valid;
                         if valid {
                             *codes.add(r) = vals[k];
@@ -272,15 +251,13 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
                     }
                 }
             }
-        }
+            Ok(())
+        })();
+        sift_chunk_close(cr);
+        res?;
+        *coded_out = true;
         Ok(())
-    })();
-    // SAFETY: closes opened chunk.
-    unsafe { sift_chunk_close(cr) };
-    res?;
-    // SAFETY: `coded_out` is writable.
-    unsafe { *coded_out = true };
-    Ok(())
+    }
 }
 
 /// # Safety
@@ -297,168 +274,140 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
     coded_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: `coded_out` is writable.
-            unsafe { *coded_out = false };
-            let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-            // SAFETY: opens dict-coded chunk.
-            let Some((cr, blob, blob_len)) =
-                (unsafe { open_dict_codes_chunk(v, col, &mut c, dict)? })
-            else {
-                return Ok(());
-            };
-            if cr.nnonnull == 0 || nruns <= 0 {
-                // SAFETY: closes chunk.
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                *coded_out = false;
+                let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
+                let Some((cr, blob, blob_len)) = open_dict_codes_chunk(v, col, &mut c, dict)?
+                else {
+                    return Ok(());
+                };
+                if cr.nnonnull == 0 || nruns <= 0 {
                     sift_chunk_close(cr);
                     *coded_out = true;
+
+                    return Ok(());
                 }
-                return Ok(());
-            }
-            let mut cc = ptr::null_mut();
-            let mut ceb = SiftErrBuf::zeroed();
-            // SAFETY: opens cc blob.
-            let cst = unsafe {
-                sift_f2d_gran_cc_blob_open_try(
+                let mut cc = ptr::null_mut();
+                let mut ceb = SiftErrBuf::zeroed();
+                let cst = sift_f2d_gran_cc_blob_open_try(
                     blob,
                     blob_len,
                     cr.nnonnull as u32,
                     &mut cc,
                     &mut ceb,
-                )
-            };
-            if cst != SiftStatus::Ok {
-                // SAFETY: closes chunk on error.
-                unsafe { sift_chunk_close(cr) };
-                return Err(err_from_buf(cst, &ceb));
-            }
-            // SAFETY: `dict` is valid.
-            let dn = unsafe { (*dict).n };
-            let res = (|| -> Result<(), sift_host::SiftError> {
-                let mut mn = 0i64;
-                let mut mx = 0i64;
-                // SAFETY: checks cc min/max.
-                unsafe { sift_f2d_gran_cc_min_max(cc, &mut mn, &mut mx) };
-                if mn < 0 || mx >= i64::from(dn) {
-                    return Err(corrupt_err(
-                        "sift: a dictionary code is past its dictionary",
-                    ));
+                );
+                if cst != SiftStatus::Ok {
+                    sift_chunk_close(cr);
+                    return Err(err_from_buf(cst, &ceb));
                 }
-                // SAFETY: `runs` holds `nruns` pairs.
-                let rslice = unsafe { slice::from_raw_parts(runs, nruns as usize) };
-                let mut tmp = [0i64; 1024 + 16];
-                let mut cur_word: c_int = 0;
-                let mut cur_rank: c_int = 0;
-                for &[start, end] in rslice {
-                    if start >= end {
-                        continue;
+                let dn = (*dict).n;
+                let res = (|| -> Result<(), sift_host::SiftError> {
+                    let mut mn = 0i64;
+                    let mut mx = 0i64;
+                    sift_f2d_gran_cc_min_max(cc, &mut mn, &mut mx);
+                    if mn < 0 || mx >= i64::from(dn) {
+                        return Err(corrupt_err(
+                            "sift: a dictionary code is past its dictionary",
+                        ));
                     }
-                    if end > cr.nrows as u32 {
-                        return Err(corrupt_err("sift: element run is past its chunk"));
-                    }
-                    let mut at = start;
-                    while at < end {
-                        let cnt = 1024u32.min(end - at);
-                        if cr.nnonnull == cr.nrows {
-                            let mut reb = SiftErrBuf::zeroed();
-                            // SAFETY: decodes `[at..at + cnt)` into `tmp`.
-                            let rst = unsafe {
-                                sift_f2d_gran_cc_decode_range_try(
+                    let rslice = slice::from_raw_parts(runs, nruns as usize);
+                    let mut tmp = [0i64; 1024 + 16];
+                    let mut cur_word: c_int = 0;
+                    let mut cur_rank: c_int = 0;
+                    for &[start, end] in rslice {
+                        if start >= end {
+                            continue;
+                        }
+                        if end > cr.nrows as u32 {
+                            return Err(corrupt_err("sift: element run is past its chunk"));
+                        }
+                        let mut at = start;
+                        while at < end {
+                            let cnt = 1024u32.min(end - at);
+                            if cr.nnonnull == cr.nrows {
+                                let mut reb = SiftErrBuf::zeroed();
+                                let rst = sift_f2d_gran_cc_decode_range_try(
                                     cc,
                                     at,
                                     cnt,
                                     tmp.as_mut_ptr(),
                                     &mut reb,
-                                )
-                            };
-                            if rst != SiftStatus::Ok {
-                                return Err(err_from_buf(rst, &reb));
-                            }
-                            for (i, &val) in tmp.iter().enumerate().take(cnt as usize) {
-                                if val < 0 || val >= i64::from(dn) {
-                                    return Err(corrupt_err(
-                                        "sift: a dictionary code is past its dictionary",
-                                    ));
+                                );
+                                if rst != SiftStatus::Ok {
+                                    return Err(err_from_buf(rst, &reb));
                                 }
-                                let pos = (at as usize) + i;
-                                // SAFETY: writes `codes[pos]` and sets `valid` bit.
-                                unsafe {
+                                for (i, &val) in tmp.iter().enumerate().take(cnt as usize) {
+                                    if val < 0 || val >= i64::from(dn) {
+                                        return Err(corrupt_err(
+                                            "sift: a dictionary code is past its dictionary",
+                                        ));
+                                    }
+                                    let pos = (at as usize) + i;
+
                                     *codes.add(pos) = val as u32;
                                     *valid.add(pos >> 6) |= 1u64 << (pos & 63);
                                 }
-                            }
-                        } else {
-                            // SAFETY: advances validity rank cursor.
-                            let k0 = unsafe {
-                                sift_chunk_rank_advance(
+                            } else {
+                                let k0 = sift_chunk_rank_advance(
                                     cr,
                                     &mut cur_word,
                                     &mut cur_rank,
                                     at as c_int,
-                                )
-                            };
-                            // SAFETY: advances validity rank cursor.
-                            let k1 = unsafe {
-                                sift_chunk_rank_advance(
+                                );
+                                let k1 = sift_chunk_rank_advance(
                                     cr,
                                     &mut cur_word,
                                     &mut cur_rank,
                                     (at + cnt) as c_int,
-                                )
-                            };
-                            if k1 > k0 {
-                                let mut reb = SiftErrBuf::zeroed();
-                                // SAFETY: decodes non-null range `[k0..k1)`.
-                                let rst = unsafe {
-                                    sift_f2d_gran_cc_decode_range_try(
+                                );
+                                if k1 > k0 {
+                                    let mut reb = SiftErrBuf::zeroed();
+                                    let rst = sift_f2d_gran_cc_decode_range_try(
                                         cc,
                                         k0 as u32,
                                         (k1 - k0) as u32,
                                         tmp.as_mut_ptr(),
                                         &mut reb,
-                                    )
-                                };
-                                if rst != SiftStatus::Ok {
-                                    return Err(err_from_buf(rst, &reb));
-                                }
-                                let mut j = 0usize;
-                                for i in 0..(cnt as usize) {
-                                    let pos = (at as usize) + i;
-                                    // SAFETY: checks row validity.
-                                    if unsafe { chunk_row_valid(cr, pos as c_int) } {
-                                        let val = tmp[j];
-                                        j += 1;
-                                        if val < 0 || val >= i64::from(dn) {
-                                            return Err(corrupt_err(
-                                                "sift: a dictionary code is past its dictionary",
-                                            ));
-                                        }
-                                        // SAFETY: writes `codes[pos]` and sets `valid` bit.
-                                        unsafe {
+                                    );
+                                    if rst != SiftStatus::Ok {
+                                        return Err(err_from_buf(rst, &reb));
+                                    }
+                                    let mut j = 0usize;
+                                    for i in 0..(cnt as usize) {
+                                        let pos = (at as usize) + i;
+                                        if chunk_row_valid(cr, pos as c_int) {
+                                            let val = tmp[j];
+                                            j += 1;
+                                            if val < 0 || val >= i64::from(dn) {
+                                                return Err(corrupt_err(
+                                                    "sift: a dictionary code is past its dictionary",
+                                                ));
+                                            }
+
                                             *codes.add(pos) = val as u32;
                                             *valid.add(pos >> 6) |= 1u64 << (pos & 63);
                                         }
                                     }
                                 }
                             }
+                            at += cnt;
                         }
-                        at += cnt;
                     }
-                }
-                Ok(())
-            })();
-            // SAFETY: releases cc and chunk.
-            unsafe {
+                    Ok(())
+                })();
+
                 sift_cc_close(cc);
                 sift_chunk_close(cr);
-            }
-            res?;
-            // SAFETY: `coded_out` is writable.
-            unsafe { *coded_out = true };
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+
+                res?;
+                *coded_out = true;
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 
@@ -473,32 +422,29 @@ pub unsafe fn sift_rs_granule_point_str(
     len: *mut u32,
     valid_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-    unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr()) }?;
-    // SAFETY: `c` is initialized.
-    let cr = unsafe { c.assume_init_mut() };
-    // SAFETY: checks row validity.
-    let valid = unsafe { chunk_row_valid(cr, c_int::from(row)) };
-    let res = if valid {
-        // SAFETY: computes rank of `row`.
-        let rank = unsafe { sift_chunk_rank(cr, c_int::from(row)) };
-        let mut seb = SiftErrBuf::zeroed();
-        // SAFETY: decodes single string at `rank`.
-        let sst = unsafe { sift_f2d_gran_chunk_str_one_try(cr, rank, p, len, &mut seb) };
-        if sst != SiftStatus::Ok {
-            Err(err_from_buf(sst, &seb))
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
+        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
+        let cr = c.assume_init_mut();
+        let valid = chunk_row_valid(cr, c_int::from(row));
+        let res = if valid {
+            let rank = sift_chunk_rank(cr, c_int::from(row));
+            let mut seb = SiftErrBuf::zeroed();
+            let sst = sift_f2d_gran_chunk_str_one_try(cr, rank, p, len, &mut seb);
+            if sst != SiftStatus::Ok {
+                Err(err_from_buf(sst, &seb))
+            } else {
+                Ok(())
+            }
         } else {
             Ok(())
-        }
-    } else {
+        };
+        sift_chunk_release_strs(cr);
+        res?;
+        *valid_out = valid;
         Ok(())
-    };
-    // SAFETY: releases non-string resources while keeping returned string memory alive.
-    unsafe { sift_chunk_release_strs(cr) };
-    res?;
-    // SAFETY: `valid_out` is writable.
-    unsafe { *valid_out = valid };
-    Ok(())
+    }
 }
 
 /// # Safety
@@ -511,55 +457,46 @@ pub unsafe fn sift_rs_granule_point_strs(
     nrows: u16,
     out: *mut CStrCell,
 ) -> Result<(), sift_host::SiftError> {
-    let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-    unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr()) }?;
-    // SAFETY: `c` is initialized.
-    let cr = unsafe { c.assume_init_mut() };
-    let nr = usize::from(nrows);
-    let mut k = Vec::with_capacity(nr);
-    let res = (|| -> Result<(), sift_host::SiftError> {
-        let (mut word, mut rank) = (0, 0);
-        // SAFETY: `rows` and `out` hold `nr` entries.
-        for (j, &raw_row) in unsafe { slice::from_raw_parts(rows, nr) }
-            .iter()
-            .enumerate()
-        {
-            let row = c_int::from(raw_row);
-            // SAFETY: checks row validity and initializes `out[j]`.
-            let isnull = unsafe { !chunk_row_valid(cr, row) };
-            // SAFETY: `j < nr`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
+        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
+        let cr = c.assume_init_mut();
+        let nr = usize::from(nrows);
+        let mut k = Vec::with_capacity(nr);
+        let res = (|| -> Result<(), sift_host::SiftError> {
+            let (mut word, mut rank) = (0, 0);
+            for (j, &raw_row) in slice::from_raw_parts(rows, nr).iter().enumerate() {
+                let row = c_int::from(raw_row);
+                let isnull = !chunk_row_valid(cr, row);
+
                 *out.add(j) = CStrCell {
                     p: ptr::null(),
                     len: 0,
                     isnull,
                 };
+
+                if !isnull {
+                    let rk = sift_chunk_rank_advance(cr, &mut word, &mut rank, row);
+                    k.push(rk as u32);
+                }
             }
-            if !isnull {
-                // SAFETY: advances rank cursor.
-                let rk = unsafe { sift_chunk_rank_advance(cr, &mut word, &mut rank, row) };
-                k.push(rk as u32);
-            }
-        }
-        let m = k.len();
-        if m > 0 {
-            // SAFETY: checks framed flag on chunk.
-            let framed_str = cr.enc == SIFT_CENC_STR_BLOCK && unsafe { sift_chunk_framed(cr) };
-            let sparse = framed_str
-                || ((cr.enc == SIFT_CENC_STR_FSST || cr.enc == SIFT_CENC_FIXED16)
-                    && (m as u32) * 4 < k[m - 1] - k[0] + 1);
-            let base = if sparse { 0 } else { k[0] };
-            let span = if sparse {
-                m
-            } else {
-                (k[m - 1] - k[0] + 1) as usize
-            };
-            let mut p_arr: Vec<*const c_char> = vec![ptr::null(); span];
-            let mut l_arr: Vec<u32> = vec![0u32; span];
-            let mut seb = SiftErrBuf::zeroed();
-            let sst = if sparse && cr.enc == SIFT_CENC_STR_FSST {
-                // SAFETY: decodes selected FSST strings.
-                unsafe {
+            let m = k.len();
+            if m > 0 {
+                let framed_str = cr.enc == SIFT_CENC_STR_BLOCK && sift_chunk_framed(cr);
+                let sparse = framed_str
+                    || ((cr.enc == SIFT_CENC_STR_FSST || cr.enc == SIFT_CENC_FIXED16)
+                        && (m as u32) * 4 < k[m - 1] - k[0] + 1);
+                let base = if sparse { 0 } else { k[0] };
+                let span = if sparse {
+                    m
+                } else {
+                    (k[m - 1] - k[0] + 1) as usize
+                };
+                let mut p_arr: Vec<*const c_char> = vec![ptr::null(); span];
+                let mut l_arr: Vec<u32> = vec![0u32; span];
+                let mut seb = SiftErrBuf::zeroed();
+                let sst = if sparse && cr.enc == SIFT_CENC_STR_FSST {
                     sift_pg_base::guard::run_ffi(&mut seb, || {
                         sift_rs_fsst_chunk_select(
                             cr,
@@ -570,10 +507,7 @@ pub unsafe fn sift_rs_granule_point_strs(
                             ptr::null_mut(),
                         )
                     })
-                }
-            } else if sparse && cr.enc == SIFT_CENC_STR_BLOCK {
-                // SAFETY: decodes selected framed strings.
-                unsafe {
+                } else if sparse && cr.enc == SIFT_CENC_STR_BLOCK {
                     sift_pg_base::guard::run_ffi(&mut seb, || {
                         sift_rs_frames_strs_sel(
                             cr,
@@ -583,10 +517,7 @@ pub unsafe fn sift_rs_granule_point_strs(
                             l_arr.as_mut_ptr(),
                         )
                     })
-                }
-            } else if sparse {
-                // SAFETY: decodes selected fixed16 strings.
-                unsafe {
+                } else if sparse {
                     sift_f2d_gran_chunk_fixed16_sel_try(
                         cr,
                         k.as_ptr(),
@@ -595,10 +526,7 @@ pub unsafe fn sift_rs_granule_point_strs(
                         l_arr.as_mut_ptr(),
                         &mut seb,
                     )
-                }
-            } else {
-                // SAFETY: decodes contiguous string range `[k[0]..=k[m-1]]`.
-                unsafe {
+                } else {
                     sift_f2d_gran_chunk_strs_try(
                         cr,
                         k[0] as c_int,
@@ -607,28 +535,26 @@ pub unsafe fn sift_rs_granule_point_strs(
                         l_arr.as_mut_ptr(),
                         &mut seb,
                     )
+                };
+                if sst != SiftStatus::Ok {
+                    return Err(err_from_buf(sst, &seb));
                 }
-            };
-            if sst != SiftStatus::Ok {
-                return Err(err_from_buf(sst, &seb));
-            }
-            let mut i = 0usize;
-            for j in 0..nr {
-                // SAFETY: `j < nr`.
-                let cell = unsafe { &mut *out.add(j) };
-                if !cell.isnull {
-                    let at = if sparse { i } else { (k[i] - base) as usize };
-                    cell.p = p_arr[at];
-                    cell.len = l_arr[at];
-                    i += 1;
+                let mut i = 0usize;
+                for j in 0..nr {
+                    let cell = &mut *out.add(j);
+                    if !cell.isnull {
+                        let at = if sparse { i } else { (k[i] - base) as usize };
+                        cell.p = p_arr[at];
+                        cell.len = l_arr[at];
+                        i += 1;
+                    }
                 }
             }
-        }
-        Ok(())
-    })();
-    // SAFETY: releases chunk non-string resources.
-    unsafe { sift_chunk_release_strs(cr) };
-    res
+            Ok(())
+        })();
+        sift_chunk_release_strs(cr);
+        res
+    }
 }
 
 /// # Safety
@@ -644,91 +570,78 @@ pub unsafe fn sift_rs_granule_point_str_codes(
     dict: *mut CGranuleDict,
     coded_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `coded_out` is writable.
-    unsafe { *coded_out = false };
-    let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-    // SAFETY: opens dict-coded chunk.
-    let Some((cr, blob, blob_len)) = (unsafe { open_dict_codes_chunk(v, col, &mut c, dict)? })
-    else {
-        return Ok(());
-    };
-    let nr = usize::from(nrows);
-    let mut k = Vec::with_capacity(nr);
-    let (mut word, mut rank) = (0, 0);
-    let res = (|| -> Result<(), sift_host::SiftError> {
-        for j in 0..nr {
-            // SAFETY: `rows` holds `nr` entries; checks validity and writes `isnull[j]`.
-            let (row, nul) = unsafe {
-                let row = c_int::from(*rows.add(j));
-                let nul = !chunk_row_valid(cr, row);
-                *isnull.add(j) = nul;
-                (row, nul)
-            };
-            if !nul {
-                // SAFETY: advances rank cursor.
-                let rk = unsafe { sift_chunk_rank_advance(cr, &mut word, &mut rank, row) };
-                k.push(rk as u32);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *coded_out = false;
+        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
+        let Some((cr, blob, blob_len)) = open_dict_codes_chunk(v, col, &mut c, dict)? else {
+            return Ok(());
+        };
+        let nr = usize::from(nrows);
+        let mut k = Vec::with_capacity(nr);
+        let (mut word, mut rank) = (0, 0);
+        let res = (|| -> Result<(), sift_host::SiftError> {
+            for j in 0..nr {
+                let (row, nul) = {
+                    let row = c_int::from(*rows.add(j));
+                    let nul = !chunk_row_valid(cr, row);
+                    *isnull.add(j) = nul;
+                    (row, nul)
+                };
+                if !nul {
+                    let rk = sift_chunk_rank_advance(cr, &mut word, &mut rank, row);
+                    k.push(rk as u32);
+                }
             }
-        }
-        let mut vals = vec![0i64; k.len().max(1)];
-        if !k.is_empty() {
-            let mut cc = ptr::null_mut();
-            // SAFETY: opens cc blob.
-            unsafe {
+            let mut vals = vec![0i64; k.len().max(1)];
+            if !k.is_empty() {
+                let mut cc = ptr::null_mut();
+
                 sift_pg_base::host_result!(sift_f2d_gran_cc_blob_open_try(
                     blob,
                     blob_len,
                     cr.nnonnull as u32,
                     &mut cc
-                ))
-            }?;
-            let mut deb = SiftErrBuf::zeroed();
-            // SAFETY: decodes selected codes.
-            let dst = unsafe {
-                sift_f2d_gran_cc_decode_sel_try(
+                ))?;
+                let mut deb = SiftErrBuf::zeroed();
+                let dst = sift_f2d_gran_cc_decode_sel_try(
                     cc,
                     k.as_ptr(),
                     k.len() as u32,
                     vals.as_mut_ptr(),
                     &mut deb,
-                )
-            };
-            // SAFETY: closes cc handle.
-            unsafe { sift_cc_close(cc) };
-            if dst != SiftStatus::Ok {
-                return Err(err_from_buf(dst, &deb));
-            }
-        }
-        // SAFETY: `dict` is valid.
-        let dn = unsafe { (*dict).n };
-        let mut i = 0usize;
-        for (j, &nul) in unsafe { sift_pg_base::guard::opt_slice(isnull, nr) }
-            .iter()
-            .enumerate()
-        {
-            if nul {
-                // SAFETY: writes `codes[j]`.
-                unsafe { *codes.add(j) = 0 };
-            } else {
-                let val = vals[i];
-                i += 1;
-                if val < 0 || val >= i64::from(dn) {
-                    return Err(corrupt_err(
-                        "sift: a dictionary code is past its dictionary",
-                    ));
+                );
+                sift_cc_close(cc);
+                if dst != SiftStatus::Ok {
+                    return Err(err_from_buf(dst, &deb));
                 }
-                // SAFETY: writes `codes[j]`.
-                unsafe { *codes.add(j) = val as u32 };
             }
-        }
+            let dn = (*dict).n;
+            let mut i = 0usize;
+            for (j, &nul) in sift_pg_base::guard::opt_slice(isnull, nr)
+                .iter()
+                .enumerate()
+            {
+                if nul {
+                    *codes.add(j) = 0;
+                } else {
+                    let val = vals[i];
+                    i += 1;
+                    if val < 0 || val >= i64::from(dn) {
+                        return Err(corrupt_err(
+                            "sift: a dictionary code is past its dictionary",
+                        ));
+                    }
+                    *codes.add(j) = val as u32;
+                }
+            }
+            Ok(())
+        })();
+        sift_chunk_close(cr);
+        res?;
+        *coded_out = true;
         Ok(())
-    })();
-    // SAFETY: closes chunk.
-    unsafe { sift_chunk_close(cr) };
-    res?;
-    // SAFETY: `coded_out` is writable.
-    unsafe { *coded_out = true };
-    Ok(())
+    }
 }
 
 /// # Safety
@@ -740,30 +653,27 @@ pub unsafe fn sift_rs_granule_frame_ref(
     ref_out: *mut CFrameRef,
     framed_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-    unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr()) }?;
-    // SAFETY: `c` is initialized.
-    let cr = unsafe { c.assume_init_mut() };
-    // SAFETY: checks framed flag and row validity.
-    let framed = unsafe { sift_chunk_framed(cr) && chunk_row_valid(cr, c_int::from(row)) };
-    if framed {
-        // SAFETY: computes rank of `row`.
-        let k = unsafe { sift_chunk_rank(cr, c_int::from(row)) } as u32;
-        // SAFETY: `ref_out` is writable.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
+        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
+        let cr = c.assume_init_mut();
+        let framed = sift_chunk_framed(cr) && chunk_row_valid(cr, c_int::from(row));
+        if framed {
+            let k = sift_chunk_rank(cr, c_int::from(row)) as u32;
+
             *ref_out = CFrameRef {
                 frame: k / GRANULE_FRAME_ROWS,
                 row: (k % GRANULE_FRAME_ROWS) as u16,
                 _pad: 0,
             };
         }
-    }
-    // SAFETY: releases chunk resources.
-    unsafe {
+
         sift_chunk_release_strs(cr);
         *framed_out = framed;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -777,23 +687,21 @@ pub unsafe fn sift_rs_granule_frame_str(
     bytes: *mut *mut c_char,
     n_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-    unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr()) }?;
-    // SAFETY: `c` is initialized.
-    let cr = unsafe { c.assume_init_mut() };
-    let mut feb = SiftErrBuf::zeroed();
-    // SAFETY: decodes string frame `frame`.
-    let fst = unsafe {
-        sift_pg_base::guard::run_ffi(&mut feb, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
+        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
+        let cr = c.assume_init_mut();
+        let mut feb = SiftErrBuf::zeroed();
+        let fst = sift_pg_base::guard::run_ffi(&mut feb, || {
             sift_rs_frame_strs(cr, frame, off, bytes, n_out)
-        })
-    };
-    // SAFETY: releases chunk resources.
-    unsafe { sift_chunk_release_strs(cr) };
-    if fst != SiftStatus::Ok {
-        return Err(err_from_buf(fst, &feb));
+        });
+        sift_chunk_release_strs(cr);
+        if fst != SiftStatus::Ok {
+            return Err(err_from_buf(fst, &feb));
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -804,22 +712,21 @@ pub unsafe fn sift_rs_granule_frame_f8(
     frame: u32,
     out: *mut f64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-    unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr()) }?;
-    // SAFETY: `c` is initialized.
-    let cr = unsafe { c.assume_init_mut() };
-    let k0 = (frame * GRANULE_FRAME_ROWS) as c_int;
-    let k1 = (((frame + 1) * GRANULE_FRAME_ROWS) as c_int).min(cr.nnonnull);
-    let mut feb = SiftErrBuf::zeroed();
-    // SAFETY: decodes double frame `frame`.
-    let fst =
-        unsafe { sift_pg_base::guard::run_ffi(&mut feb, || sift_rs_frames_f8(cr, k0, k1, out)) };
-    // SAFETY: releases chunk resources.
-    unsafe { sift_chunk_release_strs(cr) };
-    if fst != SiftStatus::Ok {
-        return Err(err_from_buf(fst, &feb));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
+        sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
+        let cr = c.assume_init_mut();
+        let k0 = (frame * GRANULE_FRAME_ROWS) as c_int;
+        let k1 = (((frame + 1) * GRANULE_FRAME_ROWS) as c_int).min(cr.nnonnull);
+        let mut feb = SiftErrBuf::zeroed();
+        let fst = sift_pg_base::guard::run_ffi(&mut feb, || sift_rs_frames_f8(cr, k0, k1, out));
+        sift_chunk_release_strs(cr);
+        if fst != SiftStatus::Ok {
+            return Err(err_from_buf(fst, &feb));
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -830,17 +737,17 @@ pub unsafe fn sift_rs_granule_point_tag(
     row: u16,
     tag_out: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    let mut er = core::mem::MaybeUninit::zeroed();
-    unsafe { sift_rs_exc_reader_open(v, col, er.as_mut_ptr()) }?;
-    // SAFETY: `er` is initialized.
-    let er_ref = unsafe { er.assume_init_mut() };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let tag = unsafe { sift_exc_reader_tag(er_ref, u32::from(row)) };
-    // SAFETY: closes exception reader and writes `tag_out`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut er = core::mem::MaybeUninit::zeroed();
+        sift_rs_exc_reader_open(v, col, er.as_mut_ptr())?;
+        let er_ref = er.assume_init_mut();
+        let tag = sift_exc_reader_tag(er_ref, u32::from(row));
+
         sift_exc_reader_close(er_ref);
         *tag_out = tag;
+
+        let _ = (sift_f2d_scope_alloc, sift_f2d_scope_free);
+        Ok(())
     }
-    let _ = (sift_f2d_scope_alloc, sift_f2d_scope_free);
-    Ok(())
 }

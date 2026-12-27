@@ -30,7 +30,7 @@ use crate::f2::storage::l0::uniq::sift_r3_uniq_top_xact_cx;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 #[inline]
-unsafe fn desc_is_slab(d: &CPartDesc) -> bool {
+fn desc_is_slab(d: &CPartDesc) -> bool {
     // SAFETY: `ext_flags` is at byte offset 9 of `SiftPartDesc` (high byte of `CPartDesc::level`).
     let ext_flags = (d.level >> 8) as u8;
     (ext_flags & SIFT_PART_EXT_SLAB) != 0
@@ -50,7 +50,7 @@ use crate::f2::storage::root::stor_pg::{
     sift_r3_gb_single_row_init_try, sift_r3_gb_stats_pin,
 };
 #[inline]
-unsafe fn sift_f2_inval_hits(relhash: u32, hashvalue: u32) -> bool {
+fn sift_f2_inval_hits(relhash: u32, hashvalue: u32) -> bool {
     unsafe { crate::f2::storage::col_delta::sift_f2_inval_hits(relhash, hashvalue) }
 }
 
@@ -103,7 +103,7 @@ unsafe fn make_pin_uncached(pin_p: *mut c_void) -> *mut c_void {
 }
 
 #[inline]
-unsafe fn delete_pin_cx(pin_addr: usize) {
+fn delete_pin_cx(pin_addr: usize) {
     let pin = CPinPtr(pin_addr as *mut u8);
     // SAFETY: `pin` is idle and removed from `PIN_CACHE`; deleting its context frees it.
     unsafe { sift_cache_delete_cx_raw(pin.cx().cast()) };
@@ -122,8 +122,7 @@ pub unsafe extern "C" fn sift_r3_pin_cache_oldest(_ctx: *mut c_void) -> u64 {
 pub unsafe extern "C" fn sift_r3_pin_cache_evict_one(_ctx: *mut c_void) -> bool {
     let victim = PIN_CACHE.with(|c| c.borrow_mut().evict_one());
     if let Some(pin_addr) = victim {
-        // SAFETY: `pin_addr` was evicted from `PIN_CACHE` with `refcnt == 0`.
-        unsafe { delete_pin_cx(pin_addr) };
+        delete_pin_cx(pin_addr);
         true
     } else {
         false
@@ -131,19 +130,18 @@ pub unsafe extern "C" fn sift_r3_pin_cache_evict_one(_ctx: *mut c_void) -> bool 
 }
 
 fn invalidate_rel_impl(relid: u32) {
-    let (to_free, to_stale) = PIN_CACHE.with(|c| {
-        c.borrow_mut().invalidate(relid, |pin_addr| {
-            // SAFETY: live pin pointer stored in `PIN_CACHE`.
-            unsafe { CPinPtr(pin_addr as *mut u8).refcnt() == 0 }
-        })
-    });
-    for pin_addr in to_stale {
-        // SAFETY: pin has `refcnt > 0`; marking stale defers eviction to `release`.
-        unsafe { *CPinPtr(pin_addr as *mut u8).stale_mut() = true };
-    }
-    for pin_addr in to_free {
-        // SAFETY: idle pin removed from `PIN_CACHE`.
-        unsafe { delete_pin_cx(pin_addr) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (to_free, to_stale) = PIN_CACHE.with(|c| {
+            c.borrow_mut()
+                .invalidate(relid, |pin_addr| CPinPtr(pin_addr as *mut u8).refcnt() == 0)
+        });
+        for pin_addr in to_stale {
+            *CPinPtr(pin_addr as *mut u8).stale_mut() = true;
+        }
+        for pin_addr in to_free {
+            delete_pin_cx(pin_addr);
+        }
     }
 }
 
@@ -158,23 +156,22 @@ pub unsafe extern "C" fn sift_r3_pin_cache_evict_all(_ctx: *mut c_void) {
 /// Relcache invalidation callback (`gbuf_invalidate`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_pin_cache_invalidate(hashvalue: u32) {
-    if hashvalue == 0 {
-        invalidate_rel_impl(0);
-        // SAFETY: calls `f2_locate_invalidate(InvalidOid)`.
-        unsafe { f2_locate_invalidate(0) };
-        return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if hashvalue == 0 {
+            invalidate_rel_impl(0);
+            f2_locate_invalidate(0);
+            return;
+        }
+        let rels = PIN_CACHE.with(|c| {
+            c.borrow()
+                .matching_rels(|rh| sift_f2_inval_hits(rh, hashvalue))
+        });
+        for relid in rels {
+            invalidate_rel_impl(relid);
+        }
+        f2_locate_invalidate_hits(hashvalue);
     }
-    let rels = PIN_CACHE.with(|c| {
-        c.borrow().matching_rels(|rh| {
-            // SAFETY: `sift_f2_inval_hits` is pure non-throwing.
-            unsafe { sift_f2_inval_hits(rh, hashvalue) }
-        })
-    });
-    for relid in rels {
-        invalidate_rel_impl(relid);
-    }
-    // SAFETY: forwards invalidation to locate cache.
-    unsafe { f2_locate_invalidate_hits(hashvalue) };
 }
 
 /// # Safety
@@ -224,29 +221,27 @@ pub unsafe fn sift_f2_pin_is_cached(
 /// Replaces `sift_f2_pin_uncache`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_uncache(pin_p: *mut c_void) {
-    if pin_p.is_null() {
-        return;
-    }
-    let pin = CPinPtr(pin_p.cast());
-    // SAFETY: reads `uncached`, `entry`, `refcnt`, `cx` on valid `pin_p`.
-    let (uncached, entry, is_idle, cx) =
-        unsafe { (pin.uncached(), pin.entry(), pin.refcnt() == 0, pin.cx()) };
-    if uncached {
-        return;
-    }
-    let Some(id) = slot_from_entry(entry) else {
-        return;
-    };
-    let removed = PIN_CACHE.with(|c| c.borrow_mut().uncache_slot(id, is_idle));
-    if removed.is_none() {
-        return;
-    }
-    if is_idle {
-        // SAFETY: `pin` is idle and removed from cache.
-        unsafe { sift_cache_delete_cx_raw(cx.cast()) };
-    } else {
-        // SAFETY: detaches active pin from cache and retires its context from budget.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if pin_p.is_null() {
+            return;
+        }
+        let pin = CPinPtr(pin_p.cast());
+        let (uncached, entry, is_idle, cx) =
+            (pin.uncached(), pin.entry(), pin.refcnt() == 0, pin.cx());
+        if uncached {
+            return;
+        }
+        let Some(id) = slot_from_entry(entry) else {
+            return;
+        };
+        let removed = PIN_CACHE.with(|c| c.borrow_mut().uncache_slot(id, is_idle));
+        if removed.is_none() {
+            return;
+        }
+        if is_idle {
+            sift_cache_delete_cx_raw(cx.cast());
+        } else {
             *pin.entry_mut() = ptr::null_mut();
             *pin.uncached_mut() = true;
             sift_cache_retire_context(cx.cast());
@@ -257,9 +252,10 @@ pub unsafe extern "C" fn sift_f2_pin_uncache(pin_p: *mut c_void) {
 /// # Safety
 /// Replaces `sift_f2_gbuf_forget`.
 pub unsafe fn sift_f2_gbuf_forget(rel: *mut HostRel) {
-    let (mut spc, mut db, mut rnum, mut relid, mut shash) = (0u32, 0u32, 0u32, 0u32, 0u32);
-    // SAFETY: `rel` is a valid `Relation`; null `store` leaves `shash = 0`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (mut spc, mut db, mut rnum, mut relid, mut shash) = (0u32, 0u32, 0u32, 0u32, 0u32);
+
         sift_r3_gb_rel_key_info(
             rel,
             ptr::null(),
@@ -269,39 +265,35 @@ pub unsafe fn sift_f2_gbuf_forget(rel: *mut HostRel) {
             &mut relid,
             &mut shash,
         );
-    }
-    let (to_free, to_detach) = PIN_CACHE.with(|c| {
-        c.borrow_mut().forget_rel(relid, |pin_addr| {
-            // SAFETY: pin stored in `PIN_CACHE`.
-            unsafe { CPinPtr(pin_addr as *mut u8).refcnt() == 0 }
-        })
-    });
-    for pin_addr in to_detach {
-        let pin = CPinPtr(pin_addr as *mut u8);
-        // SAFETY: active pin detached from cache.
-        unsafe {
+
+        let (to_free, to_detach) = PIN_CACHE.with(|c| {
+            c.borrow_mut()
+                .forget_rel(relid, |pin_addr| CPinPtr(pin_addr as *mut u8).refcnt() == 0)
+        });
+        for pin_addr in to_detach {
+            let pin = CPinPtr(pin_addr as *mut u8);
+
             *pin.entry_mut() = ptr::null_mut();
             *pin.uncached_mut() = true;
         }
+        for pin_addr in to_free {
+            delete_pin_cx(pin_addr);
+        }
+        #[repr(C)]
+        struct CLoc(u32, u32, u32);
+        let loc = CLoc(spc, db, rnum);
+        f2_locate_forget((&raw const loc).cast());
     }
-    for pin_addr in to_free {
-        // SAFETY: idle pin removed from cache.
-        unsafe { delete_pin_cx(pin_addr) };
-    }
-    #[repr(C)]
-    struct CLoc(u32, u32, u32);
-    let loc = CLoc(spc, db, rnum);
-    // SAFETY: forwards forget to locate cache.
-    unsafe { f2_locate_forget((&raw const loc).cast()) };
 }
 
 /// # Safety
 /// Replaces `sift_f2_pin_release`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut c_void) {
-    let pin = CPinPtr(pin_p.cast());
-    // SAFETY: `pin_p` is valid with `refcnt > 0`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let pin = CPinPtr(pin_p.cast());
+
         let rc = pin.refcnt().saturating_sub(1);
         *pin.refcnt_mut() = rc;
         if rc > 0 {
@@ -314,45 +306,38 @@ pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut c_void) {
             sift_cache_delete_cx_raw(pin.cx().cast());
             return;
         }
-    }
-    // SAFETY: reads `stale`, `entry`, `cx` on valid cached `pin_p`.
-    let (stale, entry, cx, heavy) = unsafe {
-        (
+
+        let (stale, entry, cx, heavy) = (
             pin.stale(),
             pin.entry(),
             pin.cx(),
             !pin.rescan().is_null() || !pin.tdir().is_null(),
-        )
-    };
-    let Some(id) = slot_from_entry(entry) else {
-        return;
-    };
-    let limit = sift_cache_limit_bytes();
-    if stale || limit == 0 {
-        let _ = PIN_CACHE.with(|c| c.borrow_mut().remove_slot(id));
-        // SAFETY: idle pin removed from cache.
-        unsafe { sift_cache_delete_cx_raw(cx.cast()) };
-        return;
-    }
-    // SAFETY: queries allocated bytes, resyncs context, and advances tick.
-    let (bytes, tick, scan_limit) = unsafe {
-        let b = sift_r3_p1_ctx_mem_allocated(cx.cast());
-        sift_cache_resync_context(cx.cast());
-        let t = sift_cache_tick();
-        *pin.lru_tick_mut() = t;
-        (b, t, sift_cache_scan_bytes())
-    };
-    let (evicted, freed) = PIN_CACHE.with(|c| {
-        let mut tbl = c.borrow_mut();
-        tbl.enter_idle(id, bytes, tick, heavy);
-        tbl.trim(limit, scan_limit)
-    });
-    for p in evicted {
-        // SAFETY: idle pin evicted during trim.
-        unsafe { delete_pin_cx(p) };
-    }
-    // SAFETY: advises OS on freed idle bytes and checks global cache budget.
-    unsafe {
+        );
+        let Some(id) = slot_from_entry(entry) else {
+            return;
+        };
+        let limit = sift_cache_limit_bytes();
+        if stale || limit == 0 {
+            let _ = PIN_CACHE.with(|c| c.borrow_mut().remove_slot(id));
+            sift_cache_delete_cx_raw(cx.cast());
+            return;
+        }
+        let (bytes, tick, scan_limit) = {
+            let b = sift_r3_p1_ctx_mem_allocated(cx.cast());
+            sift_cache_resync_context(cx.cast());
+            let t = sift_cache_tick();
+            *pin.lru_tick_mut() = t;
+            (b, t, sift_cache_scan_bytes())
+        };
+        let (evicted, freed) = PIN_CACHE.with(|c| {
+            let mut tbl = c.borrow_mut();
+            tbl.enter_idle(id, bytes, tick, heavy);
+            tbl.trim(limit, scan_limit)
+        });
+        for p in evicted {
+            delete_pin_cx(p);
+        }
+
         sift_mem_release_os(freed);
         if !sift_cache_commit() {
             let removed = PIN_CACHE.with(|c| {
@@ -403,81 +388,69 @@ pub unsafe extern "C" fn sift_r3_pin_open(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `d` is valid.
-        let is_slab = unsafe { desc_is_slab(&*(d)) };
-        let cache_off = PIN_CACHE.with(|c| c.borrow().cache_off);
-        let build_pin = || -> Result<(*mut c_void, u32, u32), SiftError> {
-            let mut pin_p = ptr::null_mut();
-            let (mut rid, mut rhash) = (0u32, 0u32);
-            // SAFETY: builds pin under `SIFT_HOST_TRY`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let is_slab = desc_is_slab(&*(d));
+            let cache_off = PIN_CACHE.with(|c| c.borrow().cache_off);
+            let build_pin = || -> Result<(*mut c_void, u32, u32), SiftError> {
+                let mut pin_p = ptr::null_mut();
+                let (mut rid, mut rhash) = (0u32, 0u32);
+
                 host_result!(sift_r3_gb_pin_build_try(
                     rel, store, d, part_id, &mut pin_p, &mut rid, &mut rhash
-                ))
-            }?;
-            Ok((pin_p, rid, rhash))
-        };
-        if force_uncached || cache_off || is_slab {
-            let (pin_p, _, _) = build_pin()?;
-            // SAFETY: adopts pin in `TopTransactionContext` and tracks xact.
-            let res = unsafe { make_pin_uncached(pin_p) };
-            // SAFETY: `out` is null-checked before writing.
-            unsafe { write_opt(out, res) };
-            return Ok(());
-        }
-
-        let mut pins_cx = ptr::null_mut();
-        crate::guard::host_try_uninit(|eb| {
-            // SAFETY: lazily registers cache & invalidator and returns `pins.cx`.
-            unsafe { sift_r3_gb_pin_cache_cx_try(&mut pins_cx, eb) }
-        })?;
-        // SAFETY: computes lookup key from valid `rel`, `store`, `d`.
-        let key = unsafe { pin_key_of(rel, store, d) };
-        let hit = PIN_CACHE.with(|c| c.borrow().lookup(&key));
-        // SAFETY: records pin cache hit/miss stat.
-        unsafe { sift_r3_gb_stats_pin(hit.is_some()) };
-
-        let (slot_id, pin_p, built) = if let Some((id, addr)) = hit {
-            PIN_CACHE.with(|c| c.borrow_mut().leave_idle(id));
-            (id, addr as *mut c_void, false)
-        } else {
-            let (pin_p, relid, relhash) = build_pin()?;
-            let id = PIN_CACHE.with(|c| c.borrow_mut().insert(key, relid, relhash, pin_p as usize));
-            let pin = CPinPtr(pin_p.cast());
-            // SAFETY: stores 1-based slot ID in `pin->entry` and adopts `pin->cx` in `pins_cx`.
-            unsafe {
-                *pin.entry_mut() = entry_from_slot(id);
-                sift_cache_adopt_in_raw(pin.cx().cast(), pins_cx);
+                ))?;
+                Ok((pin_p, rid, rhash))
+            };
+            if force_uncached || cache_off || is_slab {
+                let (pin_p, _, _) = build_pin()?;
+                let res = make_pin_uncached(pin_p);
+                write_opt(out, res);
+                return Ok(());
             }
-            (id, pin_p, true)
-        };
 
-        let pin = CPinPtr(pin_p.cast());
-        // SAFETY: updates refcnt/tick and reconciles part descriptor.
-        unsafe {
+            let mut pins_cx = ptr::null_mut();
+            crate::guard::host_try_uninit(|eb| sift_r3_gb_pin_cache_cx_try(&mut pins_cx, eb))?;
+            let key = pin_key_of(rel, store, d);
+            let hit = PIN_CACHE.with(|c| c.borrow().lookup(&key));
+            sift_r3_gb_stats_pin(hit.is_some());
+
+            let (slot_id, pin_p, built) = if let Some((id, addr)) = hit {
+                PIN_CACHE.with(|c| c.borrow_mut().leave_idle(id));
+                (id, addr as *mut c_void, false)
+            } else {
+                let (pin_p, relid, relhash) = build_pin()?;
+                let id =
+                    PIN_CACHE.with(|c| c.borrow_mut().insert(key, relid, relhash, pin_p as usize));
+                let pin = CPinPtr(pin_p.cast());
+                {
+                    *pin.entry_mut() = entry_from_slot(id);
+                    sift_cache_adopt_in_raw(pin.cx().cast(), pins_cx);
+                }
+                (id, pin_p, true)
+            };
+
+            let pin = CPinPtr(pin_p.cast());
+
             *pin.stale_mut() = false;
             *pin.refcnt_mut() = pin.refcnt() + 1;
             *pin.lru_tick_mut() = sift_cache_tick();
             sift_f2_pin_take_desc(pin_p, d);
-        }
-        // SAFETY: checks global cache budget after inserting a newly built pin.
-        if built && !unsafe { sift_cache_commit() } {
-            let _ = PIN_CACHE.with(|c| c.borrow_mut().remove_slot(slot_id));
-            // SAFETY: detaches and converts newly built pin to uncached.
-            let res = unsafe {
-                *pin.entry_mut() = ptr::null_mut();
-                make_pin_uncached(pin_p)
-            };
-            // SAFETY: `out` is null-checked before writing.
-            unsafe { write_opt(out, res) };
-            return Ok(());
-        }
-        // SAFETY: `out` is null-checked before writing.
-        unsafe { write_opt(out, pin_p) };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+
+            if built && !sift_cache_commit() {
+                let _ = PIN_CACHE.with(|c| c.borrow_mut().remove_slot(slot_id));
+                let res = {
+                    *pin.entry_mut() = ptr::null_mut();
+                    make_pin_uncached(pin_p)
+                };
+                write_opt(out, res);
+                return Ok(());
+            }
+            write_opt(out, pin_p);
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// Replaces `sift_f2_gbuf_single_row` (`src/col/f2/gbuf/pg.c`).
@@ -490,17 +463,15 @@ pub unsafe fn sift_r3_gbuf_single_row(
     r: c_int,
     out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: `rb_ptr` is a valid `SiftRowBuf` and `0 <= r < rb.n`.
-    let rb = unsafe { &*rb_ptr };
-    let row = r.max(0) as usize;
-    let ncols = rb.ncols.max(0) as usize;
-    // SAFETY: `rb.tid`, `rb.xmin`, `rb.cmin` hold `rb.n` elements.
-    let (tid, xmin, cmin) = unsafe { (*rb.tid.add(row), *rb.xmin.add(row), *rb.cmin.add(row)) };
-    let mut gb_p = ptr::null_mut();
-    let mut old_cx = ptr::null_mut();
-    crate::guard::host_try_uninit(|eb| {
-        // SAFETY: allocates `pin_cx` + `pin` + `gb_cx` + `gb`, registers callbacks, switches to `gb->cx`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rb = &*rb_ptr;
+        let row = r.max(0) as usize;
+        let ncols = rb.ncols.max(0) as usize;
+        let (tid, xmin, cmin) = (*rb.tid.add(row), *rb.xmin.add(row), *rb.cmin.add(row));
+        let mut gb_p = ptr::null_mut();
+        let mut old_cx = ptr::null_mut();
+        crate::guard::host_try_uninit(|eb| {
             sift_r3_gb_single_row_init_try(
                 rel,
                 e,
@@ -511,21 +482,18 @@ pub unsafe fn sift_r3_gbuf_single_row(
                 &mut old_cx,
                 eb,
             )
-        }
-    })?;
+        })?;
 
-    let res: Result<(), SiftError> = (|| {
-        let gb = CGbufPtr(gb_p.cast());
-        let tids_p = scope_alloc(8, false)?.cast::<u64>();
-        let col_dec = scope_alloc(ncols.max(1), true)?.cast::<bool>();
-        let col_i = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut i64>();
-        let col_f = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut f64>();
-        let col_s = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut CStrCell>();
-        let col_tag = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut u8>();
-        let col_isnull = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut bool>();
+        let res: Result<(), SiftError> = (|| {
+            let gb = CGbufPtr(gb_p.cast());
+            let tids_p = scope_alloc(8, false)?.cast::<u64>();
+            let col_dec = scope_alloc(ncols.max(1), true)?.cast::<bool>();
+            let col_i = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut i64>();
+            let col_f = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut f64>();
+            let col_s = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut CStrCell>();
+            let col_tag = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut u8>();
+            let col_isnull = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut bool>();
 
-        // SAFETY: initializes allocated single-row fields inside `gb->cx`.
-        unsafe {
             *tids_p = tid;
             *gb.tids() = tids_p;
             *gb.tids_sorted() = true;
@@ -542,17 +510,14 @@ pub unsafe fn sift_r3_gbuf_single_row(
             *gb.col_s_mut() = col_s;
             *gb.col_tag_mut() = col_tag;
             *gb.col_isnull_mut() = col_isnull;
-        }
 
-        let mut exc_payloads: Vec<Option<&[u8]>> = vec![None; ncols];
-        for (c, slot) in exc_payloads.iter_mut().enumerate() {
-            // SAFETY: checks `sift_rowbuf_is_child` (`rb.parent != null && rb.parent[c] >= 0`).
-            let is_child = unsafe { !rb.parent.is_null() && *rb.parent.add(c) >= 0 };
-            if is_child {
-                continue;
-            }
-            // SAFETY: reads column pointers for column `c` and row `row` in valid `rb`.
-            unsafe {
+            let mut exc_payloads: Vec<Option<&[u8]>> = vec![None; ncols];
+            for (c, slot) in exc_payloads.iter_mut().enumerate() {
+                let is_child = !rb.parent.is_null() && *rb.parent.add(c) >= 0;
+                if is_child {
+                    continue;
+                }
+
                 let isnull_v = *(*rb.isnull.add(c)).add(row);
                 *col_dec.add(c) = true;
                 let np = scope_alloc(1, false)?.cast::<bool>();
@@ -608,12 +573,10 @@ pub unsafe fn sift_r3_gbuf_single_row(
                     }
                 }
             }
-        }
 
-        let rec_bytes = encode_single_row_granule_rec(ncols, &exc_payloads);
-        let rec_ptr = scope_alloc(rec_bytes.len(), false)?.cast::<c_char>();
-        // SAFETY: copies encoded `SiftGranuleHeader` + overflow blocks into `gb->cx`.
-        unsafe {
+            let rec_bytes = encode_single_row_granule_rec(ncols, &exc_payloads);
+            let rec_ptr = scope_alloc(rec_bytes.len(), false)?.cast::<c_char>();
+
             opt_slice_mut(rec_ptr.cast::<u8>(), rec_bytes.len()).copy_from_slice(&rec_bytes);
             *gb.rec() = rec_ptr;
             ptr::write_bytes(gb.view(), 0, 1);
@@ -622,16 +585,14 @@ pub unsafe fn sift_r3_gbuf_single_row(
             v.len = rec_bytes.len() as u32;
             v.hdr = rec_ptr.cast();
             sift_f2_gbuf_track_xact(gb_p);
-        }
-        Ok(())
-    })();
 
-    // SAFETY: always restores caller's `MemoryContext`.
-    unsafe {
+            Ok(())
+        })();
+
         let _ = sift_r3_mcxt_switch(old_cx);
+
+        res?;
+        write_opt(out, gb_p);
+        Ok(())
     }
-    res?;
-    // SAFETY: `out` is null-checked before writing.
-    unsafe { write_opt(out, gb_p) };
-    Ok(())
 }

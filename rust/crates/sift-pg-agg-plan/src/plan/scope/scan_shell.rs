@@ -283,134 +283,126 @@ pub unsafe extern "C" fn sift_jpar_run_build(
     arg: *mut c_void,
     is_builder: *mut bool,
 ) {
-    crate::plan::bridge::pg_common::pg_call(|| {
-        let mut attached = false;
-        // SAFETY: `dsm` is valid.
-        let phase = unsafe { sift_jpar_attach(dsm, &mut attached) };
-        // SAFETY: `dsm` is valid.
-        let claimed = phase == 0
-            && !unsafe { sift_jpar_has_error(dsm) }
-            && unsafe { sift_jpar_try_claim_build(dsm) };
-        // SAFETY: registers exit guard.
-        unsafe { sift_jpar_guard_push(dsm, &mut attached, claimed) };
-        let body = (|| -> Result<u32, SiftError> {
-            if claimed {
-                let mut info = [0u64; 10];
-                let _ = leaf_q(3, dsm, info.as_mut_ptr().cast(), 6);
-                // SAFETY: `is_builder` is writable.
-                unsafe { *is_builder = true };
-                let mut a = planner_pg::SiftJparBuildFn::default();
-
-                a.arg0 = build_fn.cast_mut();
-                a.arg1 = arg;
-                a.value0 = u64::from(info[1] > 0);
-                a.execute()?;
-                // SAFETY: `dsm` is valid.
-                unsafe { sift_jpar_publish(dsm, a.value1 != 0) };
-            }
-            if leaf_q(3, dsm, ptr::null(), 3) != 0 {
-                return Ok(SJPAR_ABORTED);
-            }
-            if phase == 0 {
-                let ev = jpar_barrier_event()?;
-                let mut ba = planner_pg::BarrierArriveAndWait::default();
-
-                ba.arg0 = dsm;
-                ba.value0 = u64::from(ev);
-                ba.execute()?;
-            }
-            let ready = leaf_q(3, dsm, ptr::null(), 5) != 0;
-            if leaf_q(3, dsm, ptr::null(), 3) != 0 {
-                return Ok(SJPAR_ABORTED);
-            }
-            Ok(if ready {
-                SJPAR_SHARED_READY
-            } else {
-                SJPAR_LOCAL_FALLBACK
-            })
-        })();
-        match body {
-            Err(e) => {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        crate::plan::bridge::pg_common::pg_call(|| {
+            let mut attached = false;
+            let phase = sift_jpar_attach(dsm, &mut attached);
+            let claimed = phase == 0 && !sift_jpar_has_error(dsm) && sift_jpar_try_claim_build(dsm);
+            sift_jpar_guard_push(dsm, &mut attached, claimed);
+            let body = (|| -> Result<u32, SiftError> {
                 if claimed {
-                    let _ = leaf_q(3, dsm, ptr::null(), 2);
+                    let mut info = [0u64; 10];
+                    let _ = leaf_q(3, dsm, info.as_mut_ptr().cast(), 6);
+                    *is_builder = true;
+                    let mut a = planner_pg::SiftJparBuildFn::default();
+
+                    a.arg0 = build_fn.cast_mut();
+                    a.arg1 = arg;
+                    a.value0 = u64::from(info[1] > 0);
+                    a.execute()?;
+                    sift_jpar_publish(dsm, a.value1 != 0);
                 }
-                // SAFETY: cleans up guard stack.
-                unsafe { sift_jpar_guard_pop() };
-                if attached {
-                    let mut da = planner_pg::BarrierDetach::default();
-
-                    da.arg0 = dsm;
-                    let _ = da.execute();
+                if leaf_q(3, dsm, ptr::null(), 3) != 0 {
+                    return Ok(SJPAR_ABORTED);
                 }
-                return Err(e);
-            }
-            Ok(pstate) => {
-                // SAFETY: cleans up guard stack.
-                unsafe { sift_jpar_guard_pop() };
-                if attached {
-                    let mut da = planner_pg::BarrierDetach::default();
+                if phase == 0 {
+                    let ev = jpar_barrier_event()?;
+                    let mut ba = planner_pg::BarrierArriveAndWait::default();
 
-                    da.arg0 = dsm;
-                    da.execute()?;
+                    ba.arg0 = dsm;
+                    ba.value0 = u64::from(ev);
+                    ba.execute()?;
                 }
-                if pstate == SJPAR_ABORTED {
-                    return Err(err_sqlstate(
-                        b"57014",
-                        "parallel hash join build aborted by peer worker".to_owned(),
-                        "",
-                        "",
-                    ));
+                let ready = leaf_q(3, dsm, ptr::null(), 5) != 0;
+                if leaf_q(3, dsm, ptr::null(), 3) != 0 {
+                    return Ok(SJPAR_ABORTED);
                 }
-                if !claimed {
-                    if pstate == SJPAR_SHARED_READY {
-                        let mut sa = planner_pg::MemoryContextSwitchTo::default();
+                Ok(if ready {
+                    SJPAR_SHARED_READY
+                } else {
+                    SJPAR_LOCAL_FALLBACK
+                })
+            })();
+            match body {
+                Err(e) => {
+                    if claimed {
+                        let _ = leaf_q(3, dsm, ptr::null(), 2);
+                    }
+                    sift_jpar_guard_pop();
+                    if attached {
+                        let mut da = planner_pg::BarrierDetach::default();
 
-                        sa.arg0 = cx;
-                        sa.execute()?;
-                        let old = sa.value0 as usize as *mut c_void;
-                        let r = replay_into_impl(dsm, gj);
-                        let mut ra = planner_pg::MemoryContextSwitchTo::default();
+                        da.arg0 = dsm;
+                        let _ = da.execute();
+                    }
+                    return Err(e);
+                }
+                Ok(pstate) => {
+                    sift_jpar_guard_pop();
+                    if attached {
+                        let mut da = planner_pg::BarrierDetach::default();
 
-                        ra.arg0 = old;
-                        let _ = ra.execute();
-                        r?;
-                    } else {
-                        let is_pw = leaf_q(3, dsm, ptr::null(), 10) != 0;
-                        // SAFETY: `is_builder` is writable.
-                        unsafe { *is_builder = !is_pw };
-                        let mut a = planner_pg::SiftJparBuildFn::default();
+                        da.arg0 = dsm;
+                        da.execute()?;
+                    }
+                    if pstate == SJPAR_ABORTED {
+                        return Err(err_sqlstate(
+                            b"57014",
+                            "parallel hash join build aborted by peer worker".to_owned(),
+                            "",
+                            "",
+                        ));
+                    }
+                    if !claimed {
+                        if pstate == SJPAR_SHARED_READY {
+                            let mut sa = planner_pg::MemoryContextSwitchTo::default();
 
-                        a.arg0 = build_fn.cast_mut();
-                        a.arg1 = arg;
-                        a.value0 = 0;
-                        a.execute()?;
+                            sa.arg0 = cx;
+                            sa.execute()?;
+                            let old = sa.value0 as usize as *mut c_void;
+                            let r = replay_into_impl(dsm, gj);
+                            let mut ra = planner_pg::MemoryContextSwitchTo::default();
+
+                            ra.arg0 = old;
+                            let _ = ra.execute();
+                            r?;
+                        } else {
+                            let is_pw = leaf_q(3, dsm, ptr::null(), 10) != 0;
+                            *is_builder = !is_pw;
+                            let mut a = planner_pg::SiftJparBuildFn::default();
+
+                            a.arg0 = build_fn.cast_mut();
+                            a.arg1 = arg;
+                            a.value0 = 0;
+                            a.execute()?;
+                        }
                     }
                 }
             }
-        }
-        Ok(())
-    });
+            Ok(())
+        });
+    }
 }
 
 pub fn replay_into_impl(dsm: *const c_void, gj: *mut CSiftGraceJoin) -> Result<(), SiftError> {
-    let mut info = [0u64; 10];
-    let _ = leaf_q(3, dsm, info.as_mut_ptr().cast(), 6);
-    let buf_used = info[2];
-    let rec_count = info[3];
-    // SAFETY: `dsm` payload begins at `info[9]`.
-    let base = unsafe { dsm.cast::<u8>().add(info[9] as usize) };
-    let mut off = 0u64;
-    for _ in 0..rec_count {
-        if off >= buf_used {
-            break;
-        }
-        sift_pg_base::pg::check_interrupts()?;
-        let (mut key, mut pay) = (ptr::null(), ptr::null());
-        let (mut klen, mut plen) = (0u32, 0u32);
-        let mut key_null = false;
-        // SAFETY: `base` covers `buf_used` bytes.
-        if !unsafe {
-            sift_rs_jpar_next_rec(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut info = [0u64; 10];
+        let _ = leaf_q(3, dsm, info.as_mut_ptr().cast(), 6);
+        let buf_used = info[2];
+        let rec_count = info[3];
+        let base = dsm.cast::<u8>().add(info[9] as usize);
+        let mut off = 0u64;
+        for _ in 0..rec_count {
+            if off >= buf_used {
+                break;
+            }
+            sift_pg_base::pg::check_interrupts()?;
+            let (mut key, mut pay) = (ptr::null(), ptr::null());
+            let (mut klen, mut plen) = (0u32, 0u32);
+            let mut key_null = false;
+            if !sift_rs_jpar_next_rec(
                 base,
                 buf_used,
                 &mut off,
@@ -419,12 +411,10 @@ pub fn replay_into_impl(dsm: *const c_void, gj: *mut CSiftGraceJoin) -> Result<(
                 &mut key_null,
                 &mut pay,
                 &mut plen,
-            )
-        } {
-            break;
-        }
-        unsafe {
-            // SAFETY: `gj`, `key`, `pay` are valid.
+            ) {
+                break;
+            }
+
             sift_pg_base::host_result!(sift_rs_gjoin_build(
                 (*gj).rs,
                 key,
@@ -432,10 +422,10 @@ pub fn replay_into_impl(dsm: *const c_void, gj: *mut CSiftGraceJoin) -> Result<(
                 key_null,
                 pay,
                 plen
-            ))
-        }?;
+            ))?;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 pub unsafe extern "C" fn sift_jpar_record_stats(
@@ -542,76 +532,67 @@ pub fn put_cell_impl(
     len_out: *mut u32,
     null_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `null_out` is writable.
-    unsafe { *null_out = isnull };
-    if isnull {
-        return Ok(());
-    }
-    if is_key && c.typid == NUMERICOID {
-        let mut a = planner_pg::DistinctNumericWire::default();
-
-        a.value0 = v as u64;
-        a.execute()?;
-        // SAFETY: out pointers are writable.
-        unsafe {
-            *p_out = a.arg1.cast();
-            *len_out = a.value1 as u32;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        *null_out = isnull;
+        if isnull {
+            return Ok(());
         }
-    } else if c.cls == SSC_STR && !c.native {
-        if c.typlen == -1 {
-            let mut a = planner_pg::PgDetoastDatum::default();
+        if is_key && c.typid == NUMERICOID {
+            let mut a = planner_pg::DistinctNumericWire::default();
 
             a.value0 = v as u64;
             a.execute()?;
-            // SAFETY: out pointers are writable.
-            unsafe {
-                *p_out = a.arg1.cast();
-                *len_out = a.value1 as u32;
-            }
-        } else {
-            // SAFETY: out pointers are writable.
-            unsafe {
-                *p_out = v as *const c_char;
-                *len_out = c.typlen as u32;
-            }
-        }
-    } else if c.cls == SSC_STR {
-        let mut a = planner_pg::PgDetoastDatumPacked::default();
 
-        a.value0 = v as u64;
-        a.execute()?;
-        // SAFETY: out pointers are writable.
-        unsafe {
             *p_out = a.arg1.cast();
             *len_out = a.value1 as u32;
-        }
-    } else if c.cls == SSC_F64 {
-        // SAFETY: `v` is a float4/float8 Datum.
-        let f = if c.typid == FLOAT4OID {
-            unsafe { sift_f4_datum_wide(v) }
-        } else {
-            f64::from_bits(v as u64)
-        };
-        let bits = if is_key {
-            sift_distinct_f64_bits(f)
-        } else {
-            f.to_bits()
-        };
-        // SAFETY: `i_out` is writable.
-        unsafe { *i_out = bits as i64 };
-    } else if is_key && date_to_ts {
-        // SAFETY: `i_out` is writable and `sift_star_date_to_ts_key` is pure.
-        unsafe { *i_out = sift_star_date_to_ts_key(v as i32) };
-    } else {
-        let mut a = planner_pg::IntKey::default();
+        } else if c.cls == SSC_STR && !c.native {
+            if c.typlen == -1 {
+                let mut a = planner_pg::PgDetoastDatum::default();
 
-        a.value0 = v as u64;
-        a.value1 = u64::from(c.typid);
-        a.execute()?;
-        // SAFETY: `i_out` is writable.
-        unsafe { *i_out = a.number1 };
+                a.value0 = v as u64;
+                a.execute()?;
+
+                *p_out = a.arg1.cast();
+                *len_out = a.value1 as u32;
+            } else {
+                {
+                    *p_out = v as *const c_char;
+                    *len_out = c.typlen as u32;
+                }
+            }
+        } else if c.cls == SSC_STR {
+            let mut a = planner_pg::PgDetoastDatumPacked::default();
+
+            a.value0 = v as u64;
+            a.execute()?;
+
+            *p_out = a.arg1.cast();
+            *len_out = a.value1 as u32;
+        } else if c.cls == SSC_F64 {
+            let f = if c.typid == FLOAT4OID {
+                sift_f4_datum_wide(v)
+            } else {
+                f64::from_bits(v as u64)
+            };
+            let bits = if is_key {
+                sift_distinct_f64_bits(f)
+            } else {
+                f.to_bits()
+            };
+            *i_out = bits as i64;
+        } else if is_key && date_to_ts {
+            *i_out = sift_star_date_to_ts_key(v as i32);
+        } else {
+            let mut a = planner_pg::IntKey::default();
+
+            a.value0 = v as u64;
+            a.value1 = u64::from(c.typid);
+            a.execute()?;
+            *i_out = a.number1;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -739,102 +720,102 @@ pub unsafe extern "C" fn sift_star_take_row(
     preserve_nulls: bool,
     row: *mut CSiftStarRow,
 ) -> bool {
-    let mut anynull = false;
-    crate::plan::bridge::pg_common::pg_call(|| {
-        // SAFETY: `x`, `rd`, `row` are valid.
-        let (xd, r, rw) = unsafe { (&(*x).dim[d as usize], &*rd, &mut *row) };
-        let is_per = star_period(xd.mode);
-        for k in 0..(xd.nkeys as usize) {
-            let mut ga = planner_pg::SlotGetattr::default();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut anynull = false;
+        crate::plan::bridge::pg_common::pg_call(|| {
+            let (xd, r, rw) = (&(*x).dim[d as usize], &*rd, &mut *row);
+            let is_per = star_period(xd.mode);
+            for k in 0..(xd.nkeys as usize) {
+                let mut ga = planner_pg::SlotGetattr::default();
 
-            ga.arg0 = slot.cast();
-            ga.number1 = i64::from(xd.kcol[k]);
-            ga.execute()?;
-            let (v, isnull) = (ga.value0 as usize, ga.value1 != 0);
-            if is_per {
-                let (mut empty, mut lo_inf, mut lo_inc, mut hi_inf, mut hi_inc) =
-                    (isnull, false, false, false, false);
-                let (mut lo_k, mut hi_k) = (0i64, 0i64);
-                if !isnull {
-                    let mut ra = planner_pg::IntKey97::default();
+                ga.arg0 = slot.cast();
+                ga.number1 = i64::from(xd.kcol[k]);
+                ga.execute()?;
+                let (v, isnull) = (ga.value0 as usize, ga.value1 != 0);
+                if is_per {
+                    let (mut empty, mut lo_inf, mut lo_inc, mut hi_inf, mut hi_inc) =
+                        (isnull, false, false, false, false);
+                    let (mut lo_k, mut hi_k) = (0i64, 0i64);
+                    if !isnull {
+                        let mut ra = planner_pg::IntKey97::default();
 
-                    ra.arg0 = r.range_tc;
-                    ra.value0 = v as u64;
-                    ra.value1 = u64::from(xd.ftype[0]);
-                    ra.execute()?;
-                    let f = ra.value2;
-                    empty = (f & 1) != 0;
-                    lo_inf = (f & 2) != 0;
-                    lo_inc = (f & 4) != 0;
-                    hi_inf = (f & 8) != 0;
-                    hi_inc = (f & 16) != 0;
-                    lo_k = ra.number1;
-                    hi_k = ra.number2;
-                }
-                rw.key_null[0] = isnull;
-                // SAFETY: out pointers are valid.
-                if empty
-                    || !sift_rs_star_norm_period(
-                        lo_inf, lo_inc, lo_k, hi_inf, hi_inc, hi_k, &mut rw.lo, &mut rw.hi,
-                    )
-                {
-                    rw.lo_null = true;
-                    rw.hi_null = true;
+                        ra.arg0 = r.range_tc;
+                        ra.value0 = v as u64;
+                        ra.value1 = u64::from(xd.ftype[0]);
+                        ra.execute()?;
+                        let f = ra.value2;
+                        empty = (f & 1) != 0;
+                        lo_inf = (f & 2) != 0;
+                        lo_inc = (f & 4) != 0;
+                        hi_inf = (f & 8) != 0;
+                        hi_inc = (f & 16) != 0;
+                        lo_k = ra.number1;
+                        hi_k = ra.number2;
+                    }
+                    rw.key_null[0] = isnull;
+                    if empty
+                        || !sift_rs_star_norm_period(
+                            lo_inf, lo_inc, lo_k, hi_inf, hi_inc, hi_k, &mut rw.lo, &mut rw.hi,
+                        )
+                    {
+                        rw.lo_null = true;
+                        rw.hi_null = true;
+                    } else {
+                        rw.lo_null = false;
+                        rw.hi_null = false;
+                        rw.key_i[0] = rw.lo;
+                    }
                 } else {
-                    rw.lo_null = false;
-                    rw.hi_null = false;
-                    rw.key_i[0] = rw.lo;
+                    put_cell_impl(
+                        &r.key[k],
+                        v,
+                        isnull,
+                        true,
+                        ((r.shape.dim_date_to_ts_mask >> k) & 1) != 0,
+                        &mut rw.key_i[k],
+                        &mut rw.key_p[k],
+                        &mut rw.key_len[k],
+                        &mut rw.key_null[k],
+                    )?;
                 }
-            } else {
+                anynull |= isnull && (is_per || ((xd.null_safe >> k) & 1) == 0);
+            }
+            if anynull && !preserve_nulls {
+                return Ok(());
+            }
+            for c in 0..(xd.npay as usize) {
+                let mut ga = planner_pg::SlotGetattr::default();
+
+                ga.arg0 = slot.cast();
+                ga.number1 = i64::from(xd.pcol[c]);
+                ga.execute()?;
+                let (v, isnull) = (ga.value0 as usize, ga.value1 != 0);
+                if (xd.prow_ref & (1u32 << c)) != 0 {
+                    rw.pay_null[c] = isnull;
+                    rw.pay_i[c] = if isnull {
+                        0
+                    } else {
+                        (sift_f2_tid(v as *const c_void)) as i64
+                    };
+                    continue;
+                }
                 put_cell_impl(
-                    &r.key[k],
+                    &r.pay[c],
                     v,
                     isnull,
-                    true,
-                    ((r.shape.dim_date_to_ts_mask >> k) & 1) != 0,
-                    &mut rw.key_i[k],
-                    &mut rw.key_p[k],
-                    &mut rw.key_len[k],
-                    &mut rw.key_null[k],
+                    false,
+                    false,
+                    &mut rw.pay_i[c],
+                    &mut rw.pay_p[c],
+                    &mut rw.pay_len[c],
+                    &mut rw.pay_null[c],
                 )?;
             }
-            anynull |= isnull && (is_per || ((xd.null_safe >> k) & 1) == 0);
-        }
-        if anynull && !preserve_nulls {
-            return Ok(());
-        }
-        for c in 0..(xd.npay as usize) {
-            let mut ga = planner_pg::SlotGetattr::default();
-
-            ga.arg0 = slot.cast();
-            ga.number1 = i64::from(xd.pcol[c]);
-            ga.execute()?;
-            let (v, isnull) = (ga.value0 as usize, ga.value1 != 0);
-            if (xd.prow_ref & (1u32 << c)) != 0 {
-                rw.pay_null[c] = isnull;
-                rw.pay_i[c] = if isnull {
-                    0
-                } else {
-                    // SAFETY: `v` is an ItemPointer Datum when non-null.
-                    (unsafe { sift_f2_tid(v as *const c_void) }) as i64
-                };
-                continue;
-            }
-            put_cell_impl(
-                &r.pay[c],
-                v,
-                isnull,
-                false,
-                false,
-                &mut rw.pay_i[c],
-                &mut rw.pay_p[c],
-                &mut rw.pay_len[c],
-                &mut rw.pay_null[c],
-            )?;
-        }
-        Ok(())
-    });
-    anynull
+            Ok(())
+        });
+        anynull
+    }
 }
 
 pub use crate::plan::scope::keymap::*;

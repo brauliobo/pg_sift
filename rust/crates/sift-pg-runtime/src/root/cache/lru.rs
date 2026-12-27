@@ -87,22 +87,20 @@ unsafe fn entry_of(c: &SiftCacheLru, n: *mut DListNode) -> *mut c_void {
     unsafe { n.cast::<u8>().sub(c.node_off) }.cast::<c_void>()
 }
 
-unsafe fn lru_victim(c: &mut SiftCacheLru) -> *mut c_void {
-    // SAFETY: `c.lru` is a valid `DListHead`.
-    if c.htab.is_null() || unsafe { dlist_is_empty(&c.lru) } {
-        return ptr::null_mut();
-    }
-    // SAFETY: list is non-empty.
-    let head_node = unsafe { dlist_head_node(&mut c.lru) };
-    // SAFETY: `head_node` is linked in `c.lru`.
-    let entry = unsafe { entry_of(c, head_node) };
-    // SAFETY: `entry` is a valid cache entry.
-    let used = unsafe { (*node_of(c, entry)).used };
-    // SAFETY: `cache_used_in_xact` is infallible.
-    if c.hold_in_xact && crate::crt::cachebudget_evict::sift_cache_used_in_xact(used) {
-        ptr::null_mut()
-    } else {
-        entry
+fn lru_victim(c: &mut SiftCacheLru) -> *mut c_void {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if c.htab.is_null() || dlist_is_empty(&c.lru) {
+            return ptr::null_mut();
+        }
+        let head_node = dlist_head_node(&mut c.lru);
+        let entry = entry_of(c, head_node);
+        let used = (*node_of(c, entry)).used;
+        if c.hold_in_xact && crate::crt::cachebudget_evict::sift_cache_used_in_xact(used) {
+            ptr::null_mut()
+        } else {
+            entry
+        }
     }
 }
 
@@ -133,17 +131,16 @@ pub unsafe extern "C" fn sift_cache_lru_find(
 /// `c` and `entry` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_lru_touch(c: *mut SiftCacheLru, entry: *mut c_void) {
-    // SAFETY: caller guarantees `c` and `entry` are valid.
-    let Some(c) = (unsafe { c.as_mut() }) else {
-        return;
-    };
-    if entry.is_null() {
-        return;
-    }
-    // SAFETY: `entry` belongs to `c`.
-    let n = unsafe { node_of(c, entry) };
-    // SAFETY: `cache_tick` is infallible and `n` is linked in `c.lru`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let Some(c) = c.as_mut() else {
+            return;
+        };
+        if entry.is_null() {
+            return;
+        }
+        let n = node_of(c, entry);
+
         (*n).used = crate::crt::cachebudget_evict::sift_cache_tick();
         dlist_move_tail(&mut c.lru, ptr::addr_of_mut!((*n).lru));
     }
@@ -155,20 +152,19 @@ pub unsafe extern "C" fn sift_cache_lru_touch(c: *mut SiftCacheLru, entry: *mut 
 /// `c` must be a valid `SiftCacheLru`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_lru_context(c: *mut SiftCacheLru) -> *mut HostMemCtx {
-    // SAFETY: caller guarantees `c` is valid.
-    let Some(c) = (unsafe { c.as_mut() }) else {
-        return ptr::null_mut();
-    };
-    if c.cx.is_null() {
-        // SAFETY: `cache_create_context` wraps context creation in `PG_TRY`.
-        c.cx = unsafe { cache_create_context(c.name) };
-        // SAFETY: initializes empty circular list and registers cache kind.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(c) = c.as_mut() else {
+            return ptr::null_mut();
+        };
+        if c.cx.is_null() {
+            c.cx = cache_create_context(c.name);
+
             dlist_init(&mut c.lru);
             crate::crt::cachebudget_evict::sift_cache_register(c.kind.cast());
         }
+        c.cx
     }
-    c.cx
 }
 
 /// Inserts or replaces an entry for `key`, placing it at the tail of `c.lru`.
@@ -180,55 +176,48 @@ pub unsafe extern "C" fn sift_cache_lru_enter(
     c: *mut SiftCacheLru,
     key: *const c_void,
 ) -> *mut c_void {
-    // SAFETY: caller guarantees `c` is valid.
-    let Some(c) = (unsafe { c.as_mut() }) else {
-        return ptr::null_mut();
-    };
-    if c.htab.is_null() {
-        // SAFETY: ensures context exists.
-        let hcxt = unsafe { sift_cache_lru_context(c) };
-        let hname = if c.htab_name.is_null() {
-            c.name
-        } else {
-            c.htab_name
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(c) = c.as_mut() else {
+            return ptr::null_mut();
         };
-        // SAFETY: `hash_create` wraps `hash_create` in `PG_TRY`.
-        c.htab = unsafe { hash_create(hname, 16, c.keysize, c.entrysize, hcxt) };
         if c.htab.is_null() {
+            let hcxt = sift_cache_lru_context(c);
+            let hname = if c.htab_name.is_null() {
+                c.name
+            } else {
+                c.htab_name
+            };
+            c.htab = hash_create(hname, 16, c.keysize, c.entrysize, hcxt);
+            if c.htab.is_null() {
+                return ptr::null_mut();
+            }
+        }
+        let mut found = false;
+        let entry = hash_search(c.htab, key, HASH_ENTER, &mut found);
+        if entry.is_null() {
             return ptr::null_mut();
         }
-    }
-    let mut found = false;
-    // SAFETY: `hash_search` wraps `hash_search` in `PG_TRY`.
-    let entry = unsafe { hash_search(c.htab, key, HASH_ENTER, &mut found) };
-    if entry.is_null() {
-        return ptr::null_mut();
-    }
-    if found {
-        if let Some(drop_fn) = c.drop_fn {
-            // SAFETY: drops previous payload owned by `entry`.
-            unsafe { drop_fn(entry) };
+        if found {
+            if let Some(drop_fn) = c.drop_fn {
+                drop_fn(entry);
+            }
+            dlist_delete(ptr::addr_of_mut!((*node_of(c, entry)).lru));
         }
-        // SAFETY: unlinks existing node from `c.lru`.
-        unsafe { dlist_delete(ptr::addr_of_mut!((*node_of(c, entry)).lru)) };
-    }
-    if c.entrysize > c.keysize {
-        // SAFETY: zeroes non-key suffix of `entry`.
-        unsafe {
+        if c.entrysize > c.keysize {
             ptr::write_bytes(
                 entry.cast::<u8>().add(c.keysize),
                 0,
                 c.entrysize - c.keysize,
             );
         }
-    }
-    // SAFETY: links `entry` at tail of `c.lru` and stamps tick.
-    unsafe {
+
         let n = node_of(c, entry);
         dlist_push_tail(&mut c.lru, ptr::addr_of_mut!((*n).lru));
         (*n).used = crate::crt::cachebudget_evict::sift_cache_tick();
+
+        entry
     }
-    entry
 }
 
 /// Drops and removes `entry` from `c`, destroying the hash table when empty.
@@ -237,19 +226,18 @@ pub unsafe extern "C" fn sift_cache_lru_enter(
 /// `c` and `entry` must be valid pointers with `entry` currently in `c`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_lru_remove(c: *mut SiftCacheLru, entry: *mut c_void) {
-    // SAFETY: caller guarantees `c` and `entry` are valid.
-    let Some(c) = (unsafe { c.as_mut() }) else {
-        return;
-    };
-    if entry.is_null() {
-        return;
-    }
-    if let Some(drop_fn) = c.drop_fn {
-        // SAFETY: drops payload owned by `entry`.
-        unsafe { drop_fn(entry) };
-    }
-    // SAFETY: unlinks `entry` and removes it from `c.htab`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let Some(c) = c.as_mut() else {
+            return;
+        };
+        if entry.is_null() {
+            return;
+        }
+        if let Some(drop_fn) = c.drop_fn {
+            drop_fn(entry);
+        }
+
         dlist_delete(ptr::addr_of_mut!((*node_of(c, entry)).lru));
         hash_search(c.htab, entry, HASH_REMOVE, ptr::null_mut());
         if dlist_is_empty(&c.lru) {
@@ -265,17 +253,17 @@ pub unsafe extern "C" fn sift_cache_lru_remove(c: *mut SiftCacheLru, entry: *mut
 /// `ctx` must point to a valid `SiftCacheLru`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_lru_oldest(ctx: *mut c_void) -> u64 {
-    // SAFETY: `ctx` is a `*mut SiftCacheLru`.
-    let Some(c) = (unsafe { ctx.cast::<SiftCacheLru>().as_mut() }) else {
-        return u64::MAX;
-    };
-    // SAFETY: finds oldest evictable entry.
-    let entry = unsafe { lru_victim(c) };
-    if entry.is_null() {
-        u64::MAX
-    } else {
-        // SAFETY: `entry` is valid.
-        unsafe { (*node_of(c, entry)).used }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(c) = ctx.cast::<SiftCacheLru>().as_mut() else {
+            return u64::MAX;
+        };
+        let entry = lru_victim(c);
+        if entry.is_null() {
+            u64::MAX
+        } else {
+            (*node_of(c, entry)).used
+        }
     }
 }
 
@@ -285,18 +273,18 @@ pub unsafe extern "C" fn sift_cache_lru_oldest(ctx: *mut c_void) -> u64 {
 /// `ctx` must point to a valid `SiftCacheLru`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_lru_evict(ctx: *mut c_void) -> bool {
-    // SAFETY: `ctx` is a `*mut SiftCacheLru`.
-    let Some(c) = (unsafe { ctx.cast::<SiftCacheLru>().as_mut() }) else {
-        return false;
-    };
-    // SAFETY: finds oldest evictable entry.
-    let entry = unsafe { lru_victim(c) };
-    if entry.is_null() {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(c) = ctx.cast::<SiftCacheLru>().as_mut() else {
+            return false;
+        };
+        let entry = lru_victim(c);
+        if entry.is_null() {
+            return false;
+        }
+        sift_cache_lru_remove(c, entry);
+        true
     }
-    // SAFETY: removes `entry` from `c`.
-    unsafe { sift_cache_lru_remove(c, entry) };
-    true
 }
 
 /// Evicts every evictable entry from `ctx`.

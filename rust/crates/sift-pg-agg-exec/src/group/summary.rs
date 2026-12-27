@@ -25,7 +25,7 @@ use crate::spill::group::{
 use crate::spill::rows::sift_rs_group_rows_stats as group_rows_stats;
 
 #[inline]
-unsafe fn set_bytes(set: &CAggSet) -> u64 {
+fn set_bytes(set: &CAggSet) -> u64 {
     let tlht: *const CSiftTwoLevelHT = set.tlht.cast::<CSiftTwoLevelHT>();
     if !tlht.is_null() {
         // SAFETY: `tlht` is a valid `CSiftTwoLevelHT`.
@@ -40,18 +40,18 @@ unsafe fn set_bytes(set: &CAggSet) -> u64 {
 /// # Safety
 /// `g_raw` must be a valid `SiftAggGroup *`.
 pub unsafe fn sift_agg_group_bytes(g_raw: *const c_void) -> u64 {
-    // SAFETY: caller guarantees `g_raw` points to a valid `SiftAggGroup`.
-    let g = unsafe { &*g_raw.cast::<CSiftAggGroup>() };
-    // SAFETY: reads read-only accounting fields.
-    let mut bytes = unsafe { group_bulk_bytes(g_raw) + group_dist_bytes(g_raw) };
-    let nsets = g.nsets as usize;
-    for set in unsafe { sift_pg_base::guard::opt_slice(g.set, nsets) } {
-        if set.nk > 0 {
-            // SAFETY: reads table and compact bytes.
-            bytes += unsafe { set_bytes(set) + group_compact_bytes(ptr::from_ref(set).cast()) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let g = &*g_raw.cast::<CSiftAggGroup>();
+        let mut bytes = group_bulk_bytes(g_raw) + group_dist_bytes(g_raw);
+        let nsets = g.nsets as usize;
+        for set in sift_pg_base::guard::opt_slice(g.set, nsets) {
+            if set.nk > 0 {
+                bytes += set_bytes(set) + group_compact_bytes(ptr::from_ref(set).cast());
+            }
         }
+        g.peak_bytes.max(bytes)
     }
-    g.peak_bytes.max(bytes)
 }
 
 /// Returns the group budget (`sift_agg_group_budget`).
@@ -69,20 +69,20 @@ pub unsafe fn sift_agg_group_budget(g_raw: *const c_void) -> u64 {
 /// # Safety
 /// `g_raw` must be a valid `SiftAggGroup *`; `exec_budget` valid or null.
 pub unsafe fn sift_agg_group_set_budget(g_raw: *mut c_void, exec_budget: *mut CSiftAggBudget) {
-    // SAFETY: caller guarantees `g_raw` points to a valid `SiftAggGroup`.
-    let g = unsafe { &mut *g_raw.cast::<CSiftAggGroup>() };
-    let cur = g.exec_budget;
-    if exec_budget.is_null() || cur == exec_budget {
-        return;
-    }
-    // SAFETY: releases tracked bytes from old budget and binds new budget.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let g = &mut *g_raw.cast::<CSiftAggGroup>();
+        let cur = g.exec_budget;
+        if exec_budget.is_null() || cur == exec_budget {
+            return;
+        }
+
         budget_update(cur, SIFT_AMEM_GROUP, &mut g.tracked_group, 0);
         budget_update(cur, SIFT_AMEM_DIST, &mut g.tracked_dist, 0);
+
+        g.exec_budget = exec_budget;
+        group_note_peak(g_raw);
     }
-    g.exec_budget = exec_budget;
-    // SAFETY: refreshes peak tracking against new budget.
-    unsafe { group_note_peak(g_raw) };
 }
 
 /// Returns the attached execution memory budget (`sift_agg_group_exec_budget`).
@@ -103,29 +103,26 @@ pub unsafe fn sift_agg_group_exec_budget(g_raw: *mut c_void) -> *mut CSiftAggBud
 /// # Safety
 /// `g_raw` must be a valid `SiftAggGroup *`.
 pub unsafe extern "C" fn group_note_peak(g_raw: *mut c_void) {
-    // SAFETY: reads accounting totals before taking `&mut CSiftAggGroup`.
-    let mut grp = unsafe { group_bulk_bytes(g_raw) };
-    // SAFETY: reads live distinct bytes.
-    let dist = unsafe { group_dist_live_bytes(g_raw) };
-    // SAFETY: caller guarantees `g_raw` points to a valid `SiftAggGroup`.
-    let g = unsafe { &mut *g_raw.cast::<CSiftAggGroup>() };
-    let nsets = g.nsets as usize;
-    for set in unsafe { sift_pg_base::guard::opt_slice(g.set, nsets) } {
-        if set.nk > 0 {
-            // SAFETY: reads table and compact bytes.
-            grp += unsafe { set_bytes(set) + group_compact_bytes(ptr::from_ref(set).cast()) };
-        }
-    }
-    if dist > g.dist_peak_bytes {
-        g.dist_peak_bytes = dist;
-    }
-    let cur = grp + g.dist_peak_bytes.max(dist);
-    if cur > g.peak_bytes {
-        g.peak_bytes = cur;
-    }
-    let eb = g.exec_budget;
-    // SAFETY: updates tracked group and distinct budgets.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut grp = group_bulk_bytes(g_raw);
+        let dist = group_dist_live_bytes(g_raw);
+        let g = &mut *g_raw.cast::<CSiftAggGroup>();
+        let nsets = g.nsets as usize;
+        for set in sift_pg_base::guard::opt_slice(g.set, nsets) {
+            if set.nk > 0 {
+                grp += set_bytes(set) + group_compact_bytes(ptr::from_ref(set).cast());
+            }
+        }
+        if dist > g.dist_peak_bytes {
+            g.dist_peak_bytes = dist;
+        }
+        let cur = grp + g.dist_peak_bytes.max(dist);
+        if cur > g.peak_bytes {
+            g.peak_bytes = cur;
+        }
+        let eb = g.exec_budget;
+
         budget_update(eb, SIFT_AMEM_GROUP, &mut g.tracked_group, grp);
         budget_update(eb, SIFT_AMEM_DIST, &mut g.tracked_dist, dist);
     }
@@ -136,16 +133,16 @@ pub unsafe extern "C" fn group_note_peak(g_raw: *mut c_void) {
 /// # Safety
 /// `g_raw` must be a valid `SiftAggGroup *`.
 pub unsafe extern "C" fn group_dist_note_peak(g_raw: *mut c_void) {
-    // SAFETY: reads live distinct bytes before taking `&mut CSiftAggGroup`.
-    let cur = unsafe { group_dist_live_bytes(g_raw) };
-    // SAFETY: caller guarantees `g_raw` points to a valid `SiftAggGroup`.
-    let g = unsafe { &mut *g_raw.cast::<CSiftAggGroup>() };
-    if cur > g.dist_peak_bytes {
-        g.dist_peak_bytes = cur;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cur = group_dist_live_bytes(g_raw);
+        let g = &mut *g_raw.cast::<CSiftAggGroup>();
+        if cur > g.dist_peak_bytes {
+            g.dist_peak_bytes = cur;
+        }
+        let eb = g.exec_budget;
+        budget_update(eb, SIFT_AMEM_DIST, &mut g.tracked_dist, cur);
     }
-    let eb = g.exec_budget;
-    // SAFETY: updates tracked distinct budget.
-    unsafe { budget_update(eb, SIFT_AMEM_DIST, &mut g.tracked_dist, cur) };
 }
 
 /// Collects spill record and byte counts (`sift_agg_group_spill_stats`).
@@ -153,29 +150,26 @@ pub unsafe extern "C" fn group_dist_note_peak(g_raw: *mut c_void) {
 /// # Safety
 /// `g_raw`, `puts`, and `bytes` must be valid pointers.
 pub unsafe fn sift_agg_group_spill_stats(g_raw: *const c_void, puts: *mut u64, bytes: *mut u64) {
-    // SAFETY: caller guarantees `g_raw` points to a valid `SiftAggGroup`.
-    let g = unsafe { &*g_raw.cast::<CSiftAggGroup>() };
-    let mut p = g.dist_spill_puts;
-    let mut b = g.dist_spill_bytes;
-    let nsets = g.nsets as usize;
-    for set in unsafe { sift_pg_base::guard::opt_slice(g.set, nsets) } {
-        let dist = set.dstate.dist.cast_const();
-        if !dist.is_null() {
-            // SAFETY: reads distinct stats.
-            let st = unsafe { &*sift_distinct_stats(dist) };
-            p += st.spilled_records;
-            b += st.spilled_bytes;
-        }
-        let sp = set.spill.cast_const();
-        if !sp.is_null() {
-            // SAFETY: reads group spill stats.
-            p += u64::from(unsafe { sift_gspill_puts(sp) });
-            // SAFETY: reads group spill bytes.
-            b += unsafe { sift_gspill_bytes(sp) };
-        }
-    }
-    // SAFETY: writes outputs and folds `group_rows_stats`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let g = &*g_raw.cast::<CSiftAggGroup>();
+        let mut p = g.dist_spill_puts;
+        let mut b = g.dist_spill_bytes;
+        let nsets = g.nsets as usize;
+        for set in sift_pg_base::guard::opt_slice(g.set, nsets) {
+            let dist = set.dstate.dist.cast_const();
+            if !dist.is_null() {
+                let st = &*sift_distinct_stats(dist);
+                p += st.spilled_records;
+                b += st.spilled_bytes;
+            }
+            let sp = set.spill.cast_const();
+            if !sp.is_null() {
+                p += u64::from(sift_gspill_puts(sp));
+                b += sift_gspill_bytes(sp);
+            }
+        }
+
         *puts = p;
         *bytes = b;
         group_rows_stats(g_raw, puts, bytes);
@@ -187,26 +181,23 @@ pub unsafe fn sift_agg_group_spill_stats(g_raw: *const c_void, puts: *mut u64, b
 /// # Safety
 /// `g_raw` must be a valid `SiftAggGroup *`.
 pub unsafe fn sift_agg_group_spill_parts(g_raw: *const c_void) -> u64 {
-    // SAFETY: caller guarantees `g_raw` points to a valid `SiftAggGroup`.
-    let g = unsafe { &*g_raw.cast::<CSiftAggGroup>() };
-    let mut parts = g.dist_spill_parts;
-    let nsets = g.nsets as usize;
-    for set in unsafe { sift_pg_base::guard::opt_slice(g.set, nsets) } {
-        let dist = set.dstate.dist.cast_const();
-        if !dist.is_null() {
-            // SAFETY: reads distinct passes.
-            parts += u64::from(unsafe { (*sift_distinct_stats(dist)).passes });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let g = &*g_raw.cast::<CSiftAggGroup>();
+        let mut parts = g.dist_spill_parts;
+        let nsets = g.nsets as usize;
+        for set in sift_pg_base::guard::opt_slice(g.set, nsets) {
+            let dist = set.dstate.dist.cast_const();
+            if !dist.is_null() {
+                parts += u64::from((*sift_distinct_stats(dist)).passes);
+            }
+            let sp = set.spill.cast_const();
+            if !sp.is_null() && sift_gspill_puts(sp) > 0 {
+                parts += u64::from(sift_gspill_nparts(sp));
+            }
         }
-        let sp = set.spill.cast_const();
-        if !sp.is_null()
-            // SAFETY: checks `sift_gspill_puts(sp) > 0`.
-            && unsafe { sift_gspill_puts(sp) } > 0
-        {
-            // SAFETY: reads spill partition count.
-            parts += u64::from(unsafe { sift_gspill_nparts(sp) });
-        }
+        parts
     }
-    parts
 }
 
 /// Returns the EXPLAIN execution mode label (`sift_agg_group_mode`).
@@ -237,43 +228,43 @@ pub unsafe extern "C" fn sift_rs_group_tlht_next_slot(
     bht_out: *mut *const CSiftSaltedHT,
     slot_out: *mut *const CSiftAggSlot64,
 ) -> bool {
-    // SAFETY: caller guarantees `set_raw` and `set->tlht` are valid.
-    let (set, tlht) = unsafe {
-        let set = &mut *set_raw.cast::<CAggSet>();
-        let tlht = &*set.tlht.cast::<CSiftTwoLevelHT>();
-        (set, tlht)
-    };
-    let mut bucket = set.tlht_bucket;
-    let mut emit_at = set.emit_at;
-    let mut bht: *const CSiftSaltedHT = ptr::null();
-    while (bucket as usize) < SIFT_TWOLEVEL_BUCKETS {
-        if tlht.bucket_init[bucket as usize] {
-            let cand: *const CSiftSaltedHT = &tlht.buckets[bucket as usize];
-            // SAFETY: `cand` is an initialized bucket hash table with `ctrl[..capacity]`.
-            let found = unsafe {
-                let ctrl = slice::from_raw_parts((*cand).ctrl, (*cand).capacity as usize);
-                next_occupied_ctrl(ctrl, emit_at as usize)
-            };
-            if let Some(next) = found {
-                emit_at = next as u64;
-                bht = cand;
-                break;
-            }
-        }
-        bucket += 1;
-        emit_at = 0;
-    }
-    set.tlht_bucket = bucket;
-    set.emit_at = emit_at;
-    if bht.is_null() {
-        return false;
-    }
-    set.emit_at = emit_at + 1;
-    // SAFETY: `emit_at < (*bht).capacity`; returns `(bht, slot)`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let slot = (*bht).slots.add(emit_at as usize);
-        *bht_out = bht;
-        *slot_out = slot;
+        let (set, tlht) = {
+            let set = &mut *set_raw.cast::<CAggSet>();
+            let tlht = &*set.tlht.cast::<CSiftTwoLevelHT>();
+            (set, tlht)
+        };
+        let mut bucket = set.tlht_bucket;
+        let mut emit_at = set.emit_at;
+        let mut bht: *const CSiftSaltedHT = ptr::null();
+        while (bucket as usize) < SIFT_TWOLEVEL_BUCKETS {
+            if tlht.bucket_init[bucket as usize] {
+                let cand: *const CSiftSaltedHT = &tlht.buckets[bucket as usize];
+                let found = {
+                    let ctrl = slice::from_raw_parts((*cand).ctrl, (*cand).capacity as usize);
+                    next_occupied_ctrl(ctrl, emit_at as usize)
+                };
+                if let Some(next) = found {
+                    emit_at = next as u64;
+                    bht = cand;
+                    break;
+                }
+            }
+            bucket += 1;
+            emit_at = 0;
+        }
+        set.tlht_bucket = bucket;
+        set.emit_at = emit_at;
+        if bht.is_null() {
+            return false;
+        }
+        set.emit_at = emit_at + 1;
+        {
+            let slot = (*bht).slots.add(emit_at as usize);
+            *bht_out = bht;
+            *slot_out = slot;
+        }
+        true
     }
-    true
 }

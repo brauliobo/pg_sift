@@ -61,34 +61,30 @@ pub unsafe extern "C" fn sift_series_expand(
     valid: *mut u64,
     cap: u32,
 ) -> u32 {
-    // SAFETY: caller guarantees `input`, `cur`, and output buffers are valid.
-    let (inp, c) = unsafe { (&*input, &mut *cur) };
-    let n = u32::from(inp.n);
-    let awords = n.div_ceil(64) as usize;
-    let vwords = cap.div_ceil(64) as usize;
-    // SAFETY: slice lengths match `n` and `cap`.
-    let (active_s, row_s, val_s, valid_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (inp, c) = (&*input, &mut *cur);
+        let n = u32::from(inp.n);
+        let awords = n.div_ceil(64) as usize;
+        let vwords = cap.div_ceil(64) as usize;
+        let (active_s, row_s, val_s, valid_s) = (
             c_slice(inp.active, awords),
             c_slice_mut(row, cap as usize),
             c_slice_mut(val, cap as usize),
             c_slice_mut(valid, vwords),
+        );
+        series_expand(
+            n,
+            inp.step,
+            inp.min,
+            inp.max,
+            inp.left,
+            active_s,
+            |r| (value_at(inp.lo, r), value_at(inp.hi, r)),
+            c,
+            row_s,
+            val_s,
+            valid_s,
         )
-    };
-    series_expand(
-        n,
-        inp.step,
-        inp.min,
-        inp.max,
-        inp.left,
-        active_s,
-        |r| {
-            // SAFETY: `r < inp.n`, so `inp.lo` and `inp.hi` are valid at row `r`.
-            unsafe { (value_at(inp.lo, r), value_at(inp.hi, r)) }
-        },
-        c,
-        row_s,
-        val_s,
-        valid_s,
-    )
+    }
 }

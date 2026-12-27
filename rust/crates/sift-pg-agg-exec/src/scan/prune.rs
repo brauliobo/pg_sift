@@ -133,34 +133,33 @@ unsafe fn plan_prune_unit_rs(
     subpaths: *mut c_void,
     quals: *mut sift_abi::PgList,
 ) -> Result<(bool, *mut c_void, *mut c_void, *mut c_void), SiftError> {
-    let nq = pg_list_len(quals)?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nq = pg_list_len(quals)?;
 
-    let mut array = ptr::null_mut();
-    let mut q_list = ptr::null_mut();
-    for idx in 0..nq {
-        // SAFETY: idx is bounded by the number of quals.
-        q_list = unsafe {
-            c_try(|| sift_prune_rewrite(root, parent, quals, idx as c_int, q_list, &mut array))?
-        };
+        let mut array = ptr::null_mut();
+        let mut q_list = ptr::null_mut();
+        for idx in 0..nq {
+            q_list = c_try(|| {
+                sift_prune_rewrite(root, parent, quals, idx as c_int, q_list, &mut array)
+            })?;
+        }
+        let mut n_levels = 0;
+        let prune = c_try(|| sift_prune_make(root, parent, subpaths, q_list, &mut n_levels))?;
+        if prune.is_null() {
+            return Ok((false, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()));
+        }
+        let mut rels = ptr::null_mut();
+        let mut used = false;
+        let mut has_initial = false;
+        for idx in 0..n_levels {
+            rels = c_try(|| {
+                sift_prune_relations(root, prune, idx, rels, &mut used, &mut has_initial)
+            })?;
+        }
+        let used_array = if used { array } else { ptr::null_mut() };
+        Ok((has_initial, prune, rels, used_array))
     }
-    let mut n_levels = 0;
-    // SAFETY: The planner owns the paths and clauses.
-    let prune =
-        unsafe { c_try(|| sift_prune_make(root, parent, subpaths, q_list, &mut n_levels))? };
-    if prune.is_null() {
-        return Ok((false, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()));
-    }
-    let mut rels = ptr::null_mut();
-    let mut used = false;
-    let mut has_initial = false;
-    for idx in 0..n_levels {
-        // SAFETY: idx is bounded by the number of prune levels.
-        rels = unsafe {
-            c_try(|| sift_prune_relations(root, prune, idx, rels, &mut used, &mut has_initial))?
-        };
-    }
-    let used_array = if used { array } else { ptr::null_mut() };
-    Ok((has_initial, prune, rels, used_array))
 }
 
 /// Plans partition pruning for `parent`/`leaves` into `spec` (`sift_agg_part_prune_plan`).
@@ -242,17 +241,17 @@ unsafe fn part_prune_keep_unit(
     ps: *mut c_void,
     eflags: c_int,
 ) -> Result<Option<*mut c_void>, SiftError> {
-    if prune.is_null() || (eflags & EXEC_FLAG_EXPLAIN_GENERIC) != 0 {
-        return Ok(None);
-    }
-    if (eflags & EXEC_FLAG_EXPLAIN_ONLY) != 0 && !prune_array.is_null() {
-        // SAFETY: prune_array is a non-null planner expression.
-        if !unsafe { sift_prune_literal(prune_array) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if prune.is_null() || (eflags & EXEC_FLAG_EXPLAIN_GENERIC) != 0 {
             return Ok(None);
         }
-    }
-    // SAFETY: The pruning context owns levels and elements until end.
-    unsafe {
+        if (eflags & EXEC_FLAG_EXPLAIN_ONLY) != 0 && !prune_array.is_null() {
+            if !sift_prune_literal(prune_array) {
+                return Ok(None);
+            }
+        }
+
         let mut groups = 0;
         let mut length = 0;
         let ctx = c_try(|| sift_prune_begin(prune, prune_array, ps, &mut groups, &mut length))?;
@@ -309,54 +308,53 @@ unsafe fn part_prune_keep_all_rs(
     ps: *mut c_void,
     eflags: c_int,
 ) -> Result<Option<*mut c_void>, SiftError> {
-    if (prune.is_null() && prune_opt.is_null()) || (eflags & EXEC_FLAG_EXPLAIN_GENERIC) != 0 {
-        return Ok(None);
-    }
-    let mut keep = ptr::null_mut();
-    let mut ran = false;
-    if let Some(k) =
-        unsafe { part_prune_keep_unit(nparts, prune, prune_rels, prune_array, ps, eflags)? }
-    {
-        keep = k;
-        ran = true;
-    }
-    if !prune_opt.is_null() {
-        let nopt = pg_list_len(prune_opt.cast())?;
-        for idx in 0..nopt {
-            if ran && bms_is_empty(keep.cast())? {
-                break;
-            }
-            // SAFETY: idx is bounded by nopt and ps is a live scan state.
-            let (enabled, plan, rels, array) = unsafe {
-                let opt = crate::abi::pg_leaves::list_nth_ptr(prune_opt.cast(), idx as c_int);
-                let mut css_i = [0u64; 9];
-                let _ = fast(18, p_u64(ps), p_u64(css_i.as_mut_ptr()), 0);
-                let params = u64_p::<c_void>(css_i[7]);
-                let mut guard = false;
-                let nt = crate::abi::pg_leaves::list_nth_ptr(opt.cast(), 0);
-                let enabled =
-                    c_try(|| sift_agg_qual_eval_null_test(nt, params, &raw mut guard))? && !guard;
-                let plan = crate::abi::pg_leaves::list_nth_ptr(opt.cast(), 1);
-                let rels = crate::abi::pg_leaves::list_nth_ptr(opt.cast(), 2);
-                let array = crate::abi::pg_leaves::list_nth_ptr(opt.cast(), 3);
-                (enabled, plan, rels, array)
-            };
-            if !enabled {
-                continue;
-            }
-            if let Some(ok) =
-                unsafe { part_prune_keep_unit(nparts, plan, rels, array, ps, eflags)? }
-            {
-                keep = if ran {
-                    bms_intersect(keep, ok)?.cast()
-                } else {
-                    ok
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if (prune.is_null() && prune_opt.is_null()) || (eflags & EXEC_FLAG_EXPLAIN_GENERIC) != 0 {
+            return Ok(None);
+        }
+        let mut keep = ptr::null_mut();
+        let mut ran = false;
+        if let Some(k) = part_prune_keep_unit(nparts, prune, prune_rels, prune_array, ps, eflags)? {
+            keep = k;
+            ran = true;
+        }
+        if !prune_opt.is_null() {
+            let nopt = pg_list_len(prune_opt.cast())?;
+            for idx in 0..nopt {
+                if ran && bms_is_empty(keep.cast())? {
+                    break;
+                }
+                let (enabled, plan, rels, array) = {
+                    let opt = crate::abi::pg_leaves::list_nth_ptr(prune_opt.cast(), idx as c_int);
+                    let mut css_i = [0u64; 9];
+                    let _ = fast(18, p_u64(ps), p_u64(css_i.as_mut_ptr()), 0);
+                    let params = u64_p::<c_void>(css_i[7]);
+                    let mut guard = false;
+                    let nt = crate::abi::pg_leaves::list_nth_ptr(opt.cast(), 0);
+                    let enabled =
+                        c_try(|| sift_agg_qual_eval_null_test(nt, params, &raw mut guard))?
+                            && !guard;
+                    let plan = crate::abi::pg_leaves::list_nth_ptr(opt.cast(), 1);
+                    let rels = crate::abi::pg_leaves::list_nth_ptr(opt.cast(), 2);
+                    let array = crate::abi::pg_leaves::list_nth_ptr(opt.cast(), 3);
+                    (enabled, plan, rels, array)
                 };
-                ran = true;
+                if !enabled {
+                    continue;
+                }
+                if let Some(ok) = part_prune_keep_unit(nparts, plan, rels, array, ps, eflags)? {
+                    keep = if ran {
+                        bms_intersect(keep, ok)?.cast()
+                    } else {
+                        ok
+                    };
+                    ran = true;
+                }
             }
         }
+        Ok(ran.then_some(keep))
     }
-    Ok(ran.then_some(keep))
 }
 
 /// Prunes partitions in `spec` at executor startup (`sift_agg_part_prune_exec`).
@@ -545,32 +543,32 @@ pub unsafe extern "C" fn sift_agg_part_prune_start_share(
     spec: *const CSiftAggSpec,
     nparts: c_int,
 ) -> f64 {
-    // SAFETY: `spec` is valid.
-    let sp = unsafe { &*spec };
-    if sp.prune.is_null() {
-        return 1.0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sp = &*spec;
+        if sp.prune.is_null() {
+            return 1.0;
+        }
+        let mut share = 1.0;
+        pg_run_void(|| {
+            let mut equal = false;
+            let mut length = 0.0;
+            share = if !c_try(|| {
+                sift_prune_share(root, sp.prune, sp.prune_array, &mut equal, &mut length)
+            })? {
+                1.0
+            } else {
+                part_prune_start_share(
+                    true,
+                    nparts,
+                    equal,
+                    !sp.prune_array.is_null(),
+                    length,
+                    DEFAULT_INEQ_SEL,
+                )
+            };
+            Ok(())
+        });
+        share
     }
-    let mut share = 1.0;
-    // SAFETY: runs under `pg_rs_call`.
-    pg_run_void(|| {
-        let mut equal = false;
-        let mut length = 0.0;
-        // SAFETY: root and the pruning plan belong to this planner.
-        share = if !unsafe {
-            c_try(|| sift_prune_share(root, sp.prune, sp.prune_array, &mut equal, &mut length))?
-        } {
-            1.0
-        } else {
-            part_prune_start_share(
-                true,
-                nparts,
-                equal,
-                !sp.prune_array.is_null(),
-                length,
-                DEFAULT_INEQ_SEL,
-            )
-        };
-        Ok(())
-    });
-    share
 }

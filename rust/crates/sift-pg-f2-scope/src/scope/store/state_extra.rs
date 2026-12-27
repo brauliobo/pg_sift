@@ -76,7 +76,7 @@ pub struct SiblingMatchOutFfi {
 ///
 /// # Safety
 /// `inp`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe fn sift_rs_f2b_sibling_match_cube(
+pub(crate) fn sift_rs_f2b_sibling_match_cube(
     inp: &SiblingMatchInFfi,
     out: &mut SiblingMatchOutFfi,
 ) -> Result<(), sift_host::SiftError> {
@@ -186,9 +186,9 @@ pub unsafe fn sift_rs_f2b_journal_merge_two_path(
     added_out: *mut *mut bool,
     n_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: borrows caller slices for the merge.
-    let merged = unsafe {
-        merge_two_path_changed(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let merged = merge_two_path_changed(
             opt_slice(k0_keys, k0_n as usize),
             opt_slice(k0_kept, k0_n as usize),
             opt_slice(k0_added, k0_n as usize),
@@ -198,20 +198,17 @@ pub unsafe fn sift_rs_f2b_journal_merge_two_path(
             opt_slice(grouped, ngrouped as usize),
             cap,
             via_added,
-        )
-    };
-    let Some(res) = merged else {
-        // SAFETY: `overflow_out` is valid.
-        unsafe { *overflow_out = true };
-        return Ok(());
-    };
-    let n = res.keys.len();
-    let alloc_n = n.max(1);
-    let keys_p = host_palloc(alloc_n * size_of::<i64>(), false)?.cast::<i64>();
-    let kept_p = host_palloc(alloc_n * size_of::<bool>(), true)?.cast::<bool>();
-    let added_p = host_palloc(alloc_n * size_of::<bool>(), true)?.cast::<bool>();
-    // SAFETY: copies merged slices into newly allocated PG arrays and writes outputs.
-    unsafe {
+        );
+        let Some(res) = merged else {
+            *overflow_out = true;
+            return Ok(());
+        };
+        let n = res.keys.len();
+        let alloc_n = n.max(1);
+        let keys_p = host_palloc(alloc_n * size_of::<i64>(), false)?.cast::<i64>();
+        let kept_p = host_palloc(alloc_n * size_of::<bool>(), true)?.cast::<bool>();
+        let added_p = host_palloc(alloc_n * size_of::<bool>(), true)?.cast::<bool>();
+
         if n > 0 {
             ptr::copy_nonoverlapping(res.keys.as_ptr(), keys_p, n);
             ptr::copy_nonoverlapping(res.kept.as_ptr(), kept_p, n);
@@ -222,8 +219,9 @@ pub unsafe fn sift_rs_f2b_journal_merge_two_path(
         *kept_out = kept_p;
         *added_out = added_p;
         *n_out = n as u32;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Computes deadlock-free OID-sorted deduplicated start-journal index order.
@@ -333,23 +331,23 @@ pub unsafe fn sift_rs_f2b_pending_journal_list(
     oids_out: *mut *mut u32,
     n_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let oids = PENDING_JOURNALS.with(|p| p.borrow().active_oids());
-    if oids.is_empty() {
-        // SAFETY: outputs are writable.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let oids = PENDING_JOURNALS.with(|p| p.borrow().active_oids());
+        if oids.is_empty() {
             *oids_out = ptr::null_mut();
             *n_out = 0;
+
+            return Ok(());
         }
-        return Ok(());
-    }
-    let buf = host_palloc(oids.len() * size_of::<u32>(), false)?.cast::<u32>();
-    // SAFETY: `buf` holds `oids.len()` u32s; outputs are writable.
-    unsafe {
+        let buf = host_palloc(oids.len() * size_of::<u32>(), false)?.cast::<u32>();
+
         sift_pg_base::guard::write_slice(buf, oids.as_ref());
         *oids_out = buf;
         *n_out = oids.len() as u32;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Sorts `(joids[i], heaps[i])` by ascending `heap` and emits group boundaries (`make.c`).
@@ -402,12 +400,12 @@ pub unsafe extern "C" fn sift_rs_f2b_plan_journal_fill(
     workers_out: *mut i32,
     work_kb_out: *mut i32,
 ) {
-    let nu = n as usize;
-    // SAFETY: `indkeys` covers `nu` pairs.
-    let iks = unsafe { opt_slice(indkeys, nu) };
-    let plan = plan_journal_fill(iks, blocks, can_parallel, max_pw, max_pmw, maint_kb);
-    // SAFETY: outputs cover declared sizes.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let nu = n as usize;
+        let iks = opt_slice(indkeys, nu);
+        let plan = plan_journal_fill(iks, blocks, can_parallel, max_pw, max_pmw, maint_kb);
+
         if !plan.attrs.is_empty() {
             ptr::copy_nonoverlapping(plan.attrs.as_ptr(), attrs_out, plan.attrs.len());
         }

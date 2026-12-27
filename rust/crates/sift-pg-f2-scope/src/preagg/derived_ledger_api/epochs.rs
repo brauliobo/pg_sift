@@ -10,7 +10,6 @@ use sift_abi::format::{
 };
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use crate::c_host::sift_host_free;
 use crate::host::host_alloc_bytes;
 use crate::host::sift_bsort_end;
 
@@ -521,9 +520,7 @@ pub(crate) unsafe fn derived_dir_touched_pages(
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_derived_dir_touched_pages(previous, records, gens, nmoved, below, &mut touched)
         });
-        if !gens.is_null() {
-            sift_host_free(gens);
-        }
+        sift_pg_base::guard::free_opt(gens);
         touched
     }
 }
@@ -653,9 +650,7 @@ pub(crate) unsafe extern "C" fn sift_derived_dir_write(
                 &mut root,
             )
         });
-        if !root_branches.is_null() {
-            sift_host_free(root_branches);
-        }
+        sift_pg_base::guard::free_opt(root_branches);
         #[cfg(feature = "testing")]
         {
             sift_link_reused += reused;

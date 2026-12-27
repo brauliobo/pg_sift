@@ -104,9 +104,7 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
         sift_dir_free(seen.cast());
         bms_free(ref_bms.cast());
         bms_free(cand2.cast());
-        if !ext.is_null() {
-            sift_host_free(ext);
-        }
+        sift_pg_base::guard::free_opt(ext);
         if st.is_ok() {
             *freed_out = nmem;
         }
@@ -434,8 +432,10 @@ pub(crate) unsafe fn insp_space_tbl_rs(
     let next_vb = dir.meta_u64(40);
     s.vblocks_left = i64::from(0xFFFF_FFFEu32) - next_vb as i64;
     let mut ba = pg_leaf!(InspectRuntime; n0: 7, p0: rel);
-    unsafe { ba.read() };
-    unsafe { sift_inspect_set_busy(s_ptr, ba.b0) };
+    unsafe {
+        ba.read();
+        sift_inspect_set_busy(s_ptr, ba.b0);
+    }
     SiftStatus::Ok
 }
 

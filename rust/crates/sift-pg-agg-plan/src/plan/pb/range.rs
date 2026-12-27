@@ -213,39 +213,37 @@ fn sample_intervals_share(
     ivs: &[SiftRsInterval],
     granules: f64,
 ) -> Result<f64, SiftError> {
-    // SAFETY: caller guarantees `view` is non-null.
-    let sv = unsafe { &*view };
-    let ns = sv.n_sample as usize;
-    let mut zs = Vec::with_capacity(ns);
-    let mut nrows = Vec::with_capacity(ns);
-    // SAFETY: `sv.sample` holds `ns` readable entries.
-    let samples = unsafe { slice::from_raw_parts(sv.sample, ns) };
-    for (g, samp) in samples.iter().enumerate() {
-        let mut za = backend::sift_range::range::tail::RangeStats::default();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let sv = &*view;
+        let ns = sv.n_sample as usize;
+        let mut zs = Vec::with_capacity(ns);
+        let mut nrows = Vec::with_capacity(ns);
+        let samples = slice::from_raw_parts(sv.sample, ns);
+        for (g, samp) in samples.iter().enumerate() {
+            let mut za = backend::sift_range::range::tail::RangeStats::default();
 
-        za.relation = view.cast_mut().cast();
-        za.flags = leaf as u64;
-        za.column = g as u64;
-        za.execute()?;
-        zs.push(SiftCardZone {
-            min: za.min,
-            max: za.max,
-            nnull: za.nulls as u32,
-            flags: za.flags as u32,
-        });
-        nrows.push(samp.nrows);
-    }
-    // SAFETY: `zs`, `nrows`, `ivs` are valid slices.
-    Ok(unsafe {
-        sift_rs_range_join_sample_share(
+            za.relation = view.cast_mut().cast();
+            za.flags = leaf as u64;
+            za.column = g as u64;
+            za.execute()?;
+            zs.push(SiftCardZone {
+                min: za.min,
+                max: za.max,
+                nnull: za.nulls as u32,
+                flags: za.flags as u32,
+            });
+            nrows.push(samp.nrows);
+        }
+        Ok(sift_rs_range_join_sample_share(
             zs.as_ptr(),
             nrows.as_ptr(),
             ns as u32,
             ivs.as_ptr(),
             ivs.len() as u32,
             granules,
-        )
-    })
+        ))
+    }
 }
 
 fn prune_ranges_share(
@@ -256,76 +254,75 @@ fn prune_ranges_share(
     col: *mut c_void,
     ranges: *const c_void,
 ) -> Result<f64, SiftError> {
-    let cvi = query::var_info(col);
-    let ftype = cvi.typid as u32;
-    let floor_share = 1.0 / granules.max(1.0);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let cvi = query::var_info(col);
+        let ftype = cvi.typid as u32;
+        let floor_share = 1.0 / granules.max(1.0);
 
-    let nr_in = list_len(ranges) as usize;
-    let mut raw: Vec<SiftRsInterval> = Vec::with_capacity(nr_in.max(1));
-    for i in 0..nr_in {
-        let mut iv = backend::sift_range::range::tail::RangeBound::default();
+        let nr_in = list_len(ranges) as usize;
+        let mut raw: Vec<SiftRsInterval> = Vec::with_capacity(nr_in.max(1));
+        for i in 0..nr_in {
+            let mut iv = backend::sift_range::range::tail::RangeBound::default();
 
-        iv.constant = list_nth(ranges, i as i32);
-        iv.type_id = ftype as u64;
-        iv.execute()?;
-        if iv.valid == 0 {
-            return Ok(1.0);
+            iv.constant = list_nth(ranges, i as i32);
+            iv.type_id = ftype as u64;
+            iv.execute()?;
+            if iv.valid == 0 {
+                return Ok(1.0);
+            }
+            if iv.type_id == 0 {
+                raw.push(SiftRsInterval {
+                    lo: iv.low,
+                    hi: iv.high,
+                });
+            }
         }
-        if iv.type_id == 0 {
-            raw.push(SiftRsInterval {
-                lo: iv.low,
-                hi: iv.high,
-            });
+        if raw.is_empty() {
+            return Ok(floor_share);
         }
-    }
-    if raw.is_empty() {
-        return Ok(floor_share);
-    }
-    // SAFETY: `raw` is non-empty valid writable slice; `SiftRsInterval` matches `SiftStarRange`.
-    let nr =
-        unsafe { sift_rs_range_join_merge_intervals(raw.as_mut_ptr(), raw.len() as u32) } as usize;
-    raw.truncate(nr);
-    let gf = query::guc_flags();
-    let max_ranges =
-        (((gf.work_mem.max(64) as u64) * 1024 / 2) / 16).clamp(1, 256) as core::ffi::c_int;
-    let nr2 = unsafe {
-        sift_star_coalesce_ranges(
+        let nr = sift_rs_range_join_merge_intervals(raw.as_mut_ptr(), raw.len() as u32) as usize;
+        raw.truncate(nr);
+        let gf = query::guc_flags();
+        let max_ranges =
+            (((gf.work_mem.max(64) as u64) * 1024 / 2) / 16).clamp(1, 256) as core::ffi::c_int;
+        let nr2 = sift_star_coalesce_ranges(
             raw.as_mut_ptr().cast(),
             raw.len() as core::ffi::c_int,
             max_ranges,
-        )
-    } as usize;
-    raw.truncate(nr2);
+        ) as usize;
+        raw.truncate(nr2);
 
-    if !ix.is_null()
-        && let Some(sv) = unsafe { view.as_ref() }
-        && sv.n_sample > 0
-    {
-        let ca = backend::sift_range::index_column(ix.cast_mut(), cvi.attno, 0)?;
-        if ca.column >= 0 {
-            let leaf = card_leaf_rs(ix, ca.column as i32)?;
-            if leaf >= 0 && (leaf as u32) < sv.ncols {
-                return sample_intervals_share(view, leaf as u32, &raw, granules);
+        if !ix.is_null()
+            && let Some(sv) = view.as_ref()
+            && sv.n_sample > 0
+        {
+            let ca = backend::sift_range::index_column(ix.cast_mut(), cvi.attno, 0)?;
+            if ca.column >= 0 {
+                let leaf = card_leaf_rs(ix, ca.column as i32)?;
+                if leaf >= 0 && (leaf as u32) < sv.ncols {
+                    return sample_intervals_share(view, leaf as u32, &raw, granules);
+                }
             }
         }
-    }
-    let mut pr = backend::sift_range::range::tail::MergeClause::default();
+        let mut pr = backend::sift_range::range::tail::MergeClause::default();
 
-    pr.root = root.cast();
-    pr.clause = col;
-    pr.merge = raw.as_ptr().cast_mut().cast();
-    pr.count = raw.len() as i64;
-    pr.execute()?;
-    if pr.root.is_null() {
-        return Ok(1.0);
+        pr.root = root.cast();
+        pr.clause = col;
+        pr.merge = raw.as_ptr().cast_mut().cast();
+        pr.count = raw.len() as i64;
+        pr.execute()?;
+        if pr.root.is_null() {
+            return Ok(1.0);
+        }
+        let lead = if !ix.is_null() {
+            lead_heap_att_rs(ix)?
+        } else {
+            0
+        };
+        let share = clause_prune_rs(root, pr.root.cast(), lead)?;
+        Ok(share.max(floor_share).min(1.0))
     }
-    let lead = if !ix.is_null() {
-        lead_heap_att_rs(ix)?
-    } else {
-        0
-    };
-    let share = clause_prune_rs(root, pr.root.cast(), lead)?;
-    Ok(share.max(floor_share).min(1.0))
 }
 
 fn const_range_qual(

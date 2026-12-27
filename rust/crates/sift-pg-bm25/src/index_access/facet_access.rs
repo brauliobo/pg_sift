@@ -67,7 +67,7 @@ unsafe fn facet_sort_next_rs(
     }
 }
 
-unsafe fn open_facet_idx_rs(oid: u32) -> (*mut c_void, Bm25aIndexInfo) {
+fn open_facet_idx_rs(oid: u32) -> (*mut c_void, Bm25aIndexInfo) {
     unsafe {
         let i = index_open(sift_rel_must_exist(oid), ACCESS_SHARE_LOCK);
         let mut info = Bm25aIndexInfo::default();

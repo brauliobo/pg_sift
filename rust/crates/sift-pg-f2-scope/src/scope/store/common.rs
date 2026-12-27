@@ -321,18 +321,17 @@ pub(crate) fn scope_write_try_mark_reused(
     len: u64,
     tag: u16,
 ) -> Result<bool, SiftError> {
-    let mut ok = false;
-    call_eb(|eb| {
-        // SAFETY: guarded `mark_reused` inside `SIFT_HOST_TRY`.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut ok = false;
+        call_eb(|eb| {
             chunk_planes_io::sift_f2b_hook_write_mark_reused(out, old_off, len, tag, &mut ok, eb)
+        })?;
+        if ok {
+            chunk_planes_io::sift_f2b_hook_write_add_len(out, len);
         }
-    })?;
-    if ok {
-        // SAFETY: advances `out->len` after accepted COW mark.
-        unsafe { chunk_planes_io::sift_f2b_hook_write_add_len(out, len) };
+        Ok(ok)
     }
-    Ok(ok)
 }
 
 #[repr(C)]
@@ -505,7 +504,7 @@ pub(crate) const fn meas_mask_low_bits(nb: u32) -> super::over_core::CSiftMeasMa
 
 /// Allocates `bytes` (8-byte aligned) in `CurrentMemoryContext`, ignoring error details.
 #[inline]
-pub(crate) unsafe fn host_alloc_cur_a8(bytes: usize, zero: bool) -> *mut c_void {
+pub(crate) fn host_alloc_cur_a8(bytes: usize, zero: bool) -> *mut c_void {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: guarded PG allocation in `CurrentMemoryContext`.
     unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes, 8, zero, &mut eb) }

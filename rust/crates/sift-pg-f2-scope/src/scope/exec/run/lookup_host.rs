@@ -170,79 +170,78 @@ pub(crate) unsafe fn pg_lookup_next_row(
     status_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (ctx, sp) = unsafe { (&*ptr, &*sp_p) };
-    let lk = unsafe { &*sp.lookups.add(k as usize) };
-    let old = unsafe { switch_cx(ctx.lcx) };
-    let res = (|| -> Result<i32, SiftStatus> {
-        let sl = unsafe { child_next(ctx.cur_lps, err)? };
-        if sl.is_null() {
-            return Ok(0);
-        }
-        let nkeys = lk.nkeys.max(0) as usize;
-        for j in 0..nkeys {
-            let (d, isnull, typid, _, _) = unsafe { slot_col(sl.cast(), (1 + j) as i32, err)? };
-            if isnull {
-                return Ok(2);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (ctx, sp) = (&*ptr, &*sp_p);
+        let lk = &*sp.lookups.add(k as usize);
+        let old = switch_cx(ctx.lcx);
+        let res = (|| -> Result<i32, SiftStatus> {
+            let sl = child_next(ctx.cur_lps, err)?;
+            if sl.is_null() {
+                return Ok(0);
             }
-            let kind = lk.keys[j].kind;
-            if kind == SCOPE_LKEY_DIM_INT || kind == SCOPE_LKEY_MEMBER {
-                let mut v = 0i64;
-                if !unsafe { crate::host::sift_col_int_datum(typid, d, &mut v) } {
-                    return Ok(-1);
+            let nkeys = lk.nkeys.max(0) as usize;
+            for j in 0..nkeys {
+                let (d, isnull, typid, _, _) = slot_col(sl.cast(), (1 + j) as i32, err)?;
+                if isnull {
+                    return Ok(2);
                 }
-                unsafe { *ik.add(j) = v };
-            } else {
-                if kind == SCOPE_LKEY_MAP_KEY && sp.map_each {
-                    let mut hit = false;
-                    for s in 0..(nmap.max(0) as usize) {
-                        if unsafe {
-                            eq2_coll(ctx.text_eq, lk.keys[j].coll, d, *map_keys.add(s), err)?
-                        } {
-                            hit = true;
-                            break;
+                let kind = lk.keys[j].kind;
+                if kind == SCOPE_LKEY_DIM_INT || kind == SCOPE_LKEY_MEMBER {
+                    let mut v = 0i64;
+                    if !crate::host::sift_col_int_datum(typid, d, &mut v) {
+                        return Ok(-1);
+                    }
+                    *ik.add(j) = v;
+                } else {
+                    if kind == SCOPE_LKEY_MAP_KEY && sp.map_each {
+                        let mut hit = false;
+                        for s in 0..(nmap.max(0) as usize) {
+                            if eq2_coll(ctx.text_eq, lk.keys[j].coll, d, *map_keys.add(s), err)? {
+                                hit = true;
+                                break;
+                            }
+                        }
+                        if !hit {
+                            return Ok(2);
                         }
                     }
-                    if !hit {
-                        return Ok(2);
+                    let (copied, ksz) = datum_copy(d, false, -1, err)?;
+                    if *used_bytes + ksz > budget {
+                        return Ok(-1);
                     }
-                }
-                let (copied, ksz) = unsafe { datum_copy(d, false, -1, err)? };
-                if *used_bytes + ksz > budget {
-                    return Ok(-1);
-                }
-                unsafe {
+
                     *used_bytes += ksz;
                     *tk.add(j) = copied;
                 }
             }
-        }
-        let nout = lk.nout.max(0) as usize;
-        for c in 0..nout {
-            let (od, onull, _, _, _) = unsafe { slot_col(sl.cast(), (1 + nkeys + c) as i32, err)? };
-            unsafe { *on.add(c) = onull };
-            if onull {
-                unsafe { *ov.add(c) = 0 };
-            } else {
-                let (copied, osz) =
-                    unsafe { datum_copy(od, ctx.out_byval[c], ctx.out_len[c], err)? };
-                if !ctx.out_byval[c] {
-                    if *used_bytes + osz > budget {
-                        return Ok(-1);
+            let nout = lk.nout.max(0) as usize;
+            for c in 0..nout {
+                let (od, onull, _, _, _) = slot_col(sl.cast(), (1 + nkeys + c) as i32, err)?;
+                *on.add(c) = onull;
+                if onull {
+                    *ov.add(c) = 0;
+                } else {
+                    let (copied, osz) = datum_copy(od, ctx.out_byval[c], ctx.out_len[c], err)?;
+                    if !ctx.out_byval[c] {
+                        if *used_bytes + osz > budget {
+                            return Ok(-1);
+                        }
+                        *used_bytes += osz;
                     }
-                    *used_bytes += osz;
+                    *ov.add(c) = copied;
                 }
-                unsafe { *ov.add(c) = copied };
             }
+            Ok(1)
+        })();
+        switch_cx(old.cast());
+        match res {
+            Ok(st_i) => {
+                *status_out = st_i;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Ok(1)
-    })();
-    unsafe { switch_cx(old.cast()) };
-    match res {
-        Ok(st_i) => {
-            *status_out = st_i;
-            SiftStatus::Ok
-        }
-        Err(st) => st,
     }
 }
 

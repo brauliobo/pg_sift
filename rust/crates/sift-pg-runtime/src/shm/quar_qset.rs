@@ -16,7 +16,7 @@ use crate::runtime::qset::{
 const QSET_INLINE: usize = 256;
 pub(crate) use crate::abi::consts::INVALID_DSA_POINTER;
 
-unsafe fn qset_view() -> CQSetView {
+fn qset_view() -> CQSetView {
     let mut v = core::mem::MaybeUninit::<CQSetView>::zeroed();
     // SAFETY: `sift_quar_host_qset_view` initializes all pointer fields.
     unsafe {
@@ -161,7 +161,7 @@ pub unsafe fn sift_qset_remove(loc: *const RelFileLocator) {
     }
 }
 
-unsafe fn qset_refresh(v: &CQSetView) {
+fn qset_refresh(v: &CQSetView) {
     // SAFETY: copies current quarantine set into process-local mirror.
     unsafe {
         if (*v.dsa_state).load(Ordering::Relaxed) == 0 {
@@ -218,8 +218,7 @@ pub fn sift_qset_generation() -> u64 {
 }
 
 pub fn sift_qset_count() -> i32 {
-    // SAFETY: refreshes mirror and returns count.
-    unsafe {
+    {
         let v = qset_view();
         qset_refresh(&v);
         sift_rs_qset_mirror_count()

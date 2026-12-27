@@ -91,97 +91,90 @@ pub unsafe extern "C" fn sift_rs_ident_take(
     stops: *const c_char,
     err: *mut SiftErrBuf,
 ) -> *mut c_char {
-    if pp.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: caller guarantees `pp` points to a readable `*const c_char`.
-    let start_ptr = unsafe { *pp };
-    if start_ptr.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: caller guarantees `*pp` and `stops` are valid NUL-terminated C strings.
-    // SAFETY: caller guarantees `stops` is a valid NUL-terminated C string.
-    let (raw, stop_bytes) = unsafe { (cstr_bytes(start_ptr), cstr_bytes(stops)) };
-
-    if let (Ok(input_str), Ok(stops_str)) =
-        (core::str::from_utf8(raw), core::str::from_utf8(stop_bytes))
-    {
-        match ident_take(input_str, stops_str) {
-            Ok((name, rest)) => {
-                let consumed = input_str.len() - rest.len();
-                // SAFETY: `consumed <= raw.len()`, stays inside the input string.
-                unsafe { *pp = start_ptr.add(consumed) };
-                // SAFETY: allocates in `CurrentMemoryContext` (null).
-                return unsafe { host_strdup_bytes(ptr::null_mut(), name.as_bytes()) };
-            }
-            Err(e) => {
-                let msg = e.to_string();
-                // SAFETY: `err` is null or writable per caller contract.
-                unsafe { write_err(err, SiftStatus::ErrInvalidParam, &msg, "", "") };
-                return ptr::null_mut();
-            }
-        }
-    }
-
-    // Raw-byte fallback for non-UTF8 database encodings (matches `ident.c` byte-for-byte).
-    let mut pos = 0usize;
-    while pos < raw.len() && raw[pos].is_ascii_whitespace() {
-        pos += 1;
-    }
-    let mut out = Vec::new();
-    if pos < raw.len() && raw[pos] == b'"' {
-        let open = pos;
-        pos += 1;
-        let mut closed = false;
-        while let Some(&b) = raw.get(pos) {
-            pos += 1;
-            if b != b'"' {
-                out.push(b);
-                continue;
-            }
-            if raw.get(pos) == Some(&b'"') {
-                out.push(b'"');
-                pos += 1;
-                continue;
-            }
-            closed = true;
-            break;
-        }
-        if !closed {
-            let s = String::from_utf8_lossy(&raw[open..]);
-            let msg = format!(
-                "invalid list of column names: the quote that opens at \"{s}\" is not closed"
-            );
-            // SAFETY: `err` is null or writable.
-            unsafe { write_err(err, SiftStatus::ErrInvalidParam, &msg, "", "") };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if pp.is_null() {
             return ptr::null_mut();
         }
+        let start_ptr = *pp;
+        if start_ptr.is_null() {
+            return ptr::null_mut();
+        }
+        let (raw, stop_bytes) = (cstr_bytes(start_ptr), cstr_bytes(stops));
+
+        if let (Ok(input_str), Ok(stops_str)) =
+            (core::str::from_utf8(raw), core::str::from_utf8(stop_bytes))
+        {
+            match ident_take(input_str, stops_str) {
+                Ok((name, rest)) => {
+                    let consumed = input_str.len() - rest.len();
+                    *pp = start_ptr.add(consumed);
+                    return host_strdup_bytes(ptr::null_mut(), name.as_bytes());
+                }
+                Err(e) => {
+                    let msg = e.to_string();
+                    write_err(err, SiftStatus::ErrInvalidParam, &msg, "", "");
+                    return ptr::null_mut();
+                }
+            }
+        }
+
+        // Raw-byte fallback for non-UTF8 database encodings (matches `ident.c` byte-for-byte).
+        let mut pos = 0usize;
         while pos < raw.len() && raw[pos].is_ascii_whitespace() {
             pos += 1;
         }
-        if pos < raw.len() && !stop_bytes.contains(&raw[pos]) {
-            let s = String::from_utf8_lossy(&raw[pos..]);
-            let msg = format!("invalid list of column names: \"{s}\" follows a quoted name");
-            // SAFETY: `err` is null or writable.
-            unsafe { write_err(err, SiftStatus::ErrInvalidParam, &msg, "", "") };
-            return ptr::null_mut();
+        let mut out = Vec::new();
+        if pos < raw.len() && raw[pos] == b'"' {
+            let open = pos;
+            pos += 1;
+            let mut closed = false;
+            while let Some(&b) = raw.get(pos) {
+                pos += 1;
+                if b != b'"' {
+                    out.push(b);
+                    continue;
+                }
+                if raw.get(pos) == Some(&b'"') {
+                    out.push(b'"');
+                    pos += 1;
+                    continue;
+                }
+                closed = true;
+                break;
+            }
+            if !closed {
+                let s = String::from_utf8_lossy(&raw[open..]);
+                let msg = format!(
+                    "invalid list of column names: the quote that opens at \"{s}\" is not closed"
+                );
+                write_err(err, SiftStatus::ErrInvalidParam, &msg, "", "");
+                return ptr::null_mut();
+            }
+            while pos < raw.len() && raw[pos].is_ascii_whitespace() {
+                pos += 1;
+            }
+            if pos < raw.len() && !stop_bytes.contains(&raw[pos]) {
+                let s = String::from_utf8_lossy(&raw[pos..]);
+                let msg = format!("invalid list of column names: \"{s}\" follows a quoted name");
+                write_err(err, SiftStatus::ErrInvalidParam, &msg, "", "");
+                return ptr::null_mut();
+            }
+        } else {
+            let mut end = pos;
+            while end < raw.len() && !stop_bytes.contains(&raw[end]) {
+                end += 1;
+            }
+            let mut trimmed = end;
+            while trimmed > pos && raw[trimmed - 1].is_ascii_whitespace() {
+                trimmed -= 1;
+            }
+            out.extend_from_slice(&raw[pos..trimmed]);
+            pos = end;
         }
-    } else {
-        let mut end = pos;
-        while end < raw.len() && !stop_bytes.contains(&raw[end]) {
-            end += 1;
-        }
-        let mut trimmed = end;
-        while trimmed > pos && raw[trimmed - 1].is_ascii_whitespace() {
-            trimmed -= 1;
-        }
-        out.extend_from_slice(&raw[pos..trimmed]);
-        pos = end;
+        *pp = start_ptr.add(pos);
+        host_strdup_bytes(ptr::null_mut(), &out)
     }
-    // SAFETY: `pos <= raw.len()`, within input C string.
-    unsafe { *pp = start_ptr.add(pos) };
-    // SAFETY: allocates in `CurrentMemoryContext`.
-    unsafe { host_strdup_bytes(ptr::null_mut(), &out) }
 }
 
 // ============================================================================
@@ -243,7 +236,7 @@ pub fn def_shape(d: &SiftColDef) -> u8 {
     col_shape_of(d.lane, d.col_type, d.flags, d.lanes)
 }
 
-unsafe fn schema_check_c(defs: &[SiftColDef]) -> Option<&'static str> {
+fn schema_check_c(defs: &[SiftColDef]) -> Option<&'static str> {
     let max_cols = host_limit(c"tbl_f2_columns", SIFT_TBL_F2_MAX_COLS);
     let max_wide = host_limit(c"wide_digits", i64::from(SIFT_COL_MAX_WIDE_SCALE));
     let max_int = host_limit(c"int_digits", i64::from(SIFT_COL_MAX_SCALE));
@@ -343,7 +336,7 @@ unsafe fn schema_check_c(defs: &[SiftColDef]) -> Option<&'static str> {
     None
 }
 
-unsafe fn push_disk_def(out: &mut Vec<u8>, d: &SiftColDef, with_flags: bool) {
+fn push_disk_def(out: &mut Vec<u8>, d: &SiftColDef, with_flags: bool) {
     // SAFETY: caller guarantees `d.path` is a valid C string.
     let path = unsafe { cstr_bytes(d.path) };
     let flags = if with_flags { d.flags } else { 0 };
@@ -361,101 +354,89 @@ unsafe fn push_disk_def(out: &mut Vec<u8>, d: &SiftColDef, with_flags: bool) {
     out.extend_from_slice(path);
 }
 
-unsafe fn schema_hash_c(defs: &[SiftColDef]) -> u32 {
+fn schema_hash_c(defs: &[SiftColDef]) -> u32 {
     let mut buf = Vec::with_capacity(defs.len() * 24);
     for d in defs {
-        // SAFETY: `d.path` is a valid C string.
-        unsafe { push_disk_def(&mut buf, d, false) };
+        push_disk_def(&mut buf, d, false);
     }
     // SAFETY: `buf` is readable for `buf.len()` bytes; host hash is infallible.
     unsafe { sift_host_hash_bytes(buf.as_ptr(), buf.len()) }
 }
 
 unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut SiftColSchema {
-    let n = defs.len();
-    // SAFETY: allocates `SiftColSchema` zero-initialized in `mcxt`.
-    let s = unsafe { host_alloc(mcxt, core::mem::size_of::<SiftColSchema>(), 8, true) }
-        .cast::<SiftColSchema>();
-    if s.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: allocates `n` `SiftColDef` entries in `mcxt`.
-    let cols =
-        unsafe { host_alloc(mcxt, core::mem::size_of_val(defs), 8, true) }.cast::<SiftColDef>();
-    if cols.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `s` is newly allocated and valid.
-    let sr = unsafe { &mut *s };
-    sr.ncols = n as c_int;
-    sr.cols = cols;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = defs.len();
+        let s = host_alloc(mcxt, core::mem::size_of::<SiftColSchema>(), 8, true)
+            .cast::<SiftColSchema>();
+        if s.is_null() {
+            return ptr::null_mut();
+        }
+        let cols = host_alloc(mcxt, core::mem::size_of_val(defs), 8, true).cast::<SiftColDef>();
+        if cols.is_null() {
+            return ptr::null_mut();
+        }
+        let sr = &mut *s;
+        sr.ncols = n as c_int;
+        sr.cols = cols;
 
-    for (i, d) in defs.iter().enumerate() {
-        let mut copy = *d;
-        // SAFETY: `d.path` is valid C string; duplicates into `mcxt`.
-        copy.path = unsafe { host_strdup_bytes(mcxt, cstr_bytes(d.path)) };
-        copy.name = if d.name.is_null() {
-            ptr::null()
-        } else {
-            // SAFETY: `d.name` is non-null valid C string.
-            unsafe { host_strdup_bytes(mcxt, cstr_bytes(d.name)) }
-        };
-        // SAFETY: `i < n` within `cols`.
-        unsafe { *cols.add(i) = copy };
-        if d.kind == SIFT_COLK_GROUP {
-            sr.ngroups += 1;
-        }
-        sr.wide |= def_needs_wide(d);
-        sr.contain |= def_shape(d) != 0;
-        // SAFETY: `d.path` is valid.
-        sr.kinds |= unsafe { def_has_kinds(d) };
-        sr.connected |= (d.flags & SIFT_COLD_FOUND) != 0;
-        sr.scoped |= (d.flags & SIFT_COLD_SCOPE) != 0;
-        sr.coded |= (d.flags & SIFT_COLD_CODED) != 0;
-    }
-    // SAFETY: all `defs` paths are valid.
-    sr.hash = unsafe { schema_hash_c(defs) };
-
-    if sr.ngroups > 0 {
-        let mut child_off = vec![0i16; n + 1];
-        let mut nchild = 0usize;
-        for d in defs {
-            if d.parent >= 0 {
-                child_off[d.parent as usize + 1] += 1;
-                nchild += 1;
-            }
-        }
-        for g in 0..n {
-            child_off[g + 1] += child_off[g];
-        }
-        let mut fill = vec![0i16; n];
-        let mut children = vec![0i16; nchild.max(1)];
         for (i, d) in defs.iter().enumerate() {
-            if d.parent >= 0 {
-                let g = d.parent as usize;
-                let pos = (child_off[g] + fill[g]) as usize;
-                fill[g] += 1;
-                children[pos] = i as i16;
+            let mut copy = *d;
+            copy.path = host_strdup_bytes(mcxt, cstr_bytes(d.path));
+            copy.name = if d.name.is_null() {
+                ptr::null()
+            } else {
+                host_strdup_bytes(mcxt, cstr_bytes(d.name))
+            };
+            *cols.add(i) = copy;
+            if d.kind == SIFT_COLK_GROUP {
+                sr.ngroups += 1;
             }
+            sr.wide |= def_needs_wide(d);
+            sr.contain |= def_shape(d) != 0;
+            sr.kinds |= def_has_kinds(d);
+            sr.connected |= (d.flags & SIFT_COLD_FOUND) != 0;
+            sr.scoped |= (d.flags & SIFT_COLD_SCOPE) != 0;
+            sr.coded |= (d.flags & SIFT_COLD_CODED) != 0;
         }
-        // SAFETY: allocates `child_off` and `children` arrays in `mcxt`.
-        let c_off = unsafe { host_alloc(mcxt, (n + 1) * core::mem::size_of::<i16>(), 2, false) }
-            .cast::<i16>();
-        // SAFETY: allocates `children` in `mcxt`.
-        let c_ch =
-            unsafe { host_alloc(mcxt, children.len() * core::mem::size_of::<i16>(), 2, false) }
+        sr.hash = schema_hash_c(defs);
+
+        if sr.ngroups > 0 {
+            let mut child_off = vec![0i16; n + 1];
+            let mut nchild = 0usize;
+            for d in defs {
+                if d.parent >= 0 {
+                    child_off[d.parent as usize + 1] += 1;
+                    nchild += 1;
+                }
+            }
+            for g in 0..n {
+                child_off[g + 1] += child_off[g];
+            }
+            let mut fill = vec![0i16; n];
+            let mut children = vec![0i16; nchild.max(1)];
+            for (i, d) in defs.iter().enumerate() {
+                if d.parent >= 0 {
+                    let g = d.parent as usize;
+                    let pos = (child_off[g] + fill[g]) as usize;
+                    fill[g] += 1;
+                    children[pos] = i as i16;
+                }
+            }
+            let c_off =
+                host_alloc(mcxt, (n + 1) * core::mem::size_of::<i16>(), 2, false).cast::<i16>();
+            let c_ch = host_alloc(mcxt, children.len() * core::mem::size_of::<i16>(), 2, false)
                 .cast::<i16>();
-        if !c_off.is_null() && !c_ch.is_null() {
-            // SAFETY: destination buffers have exact lengths allocated above.
-            unsafe {
+            if !c_off.is_null() && !c_ch.is_null() {
                 ptr::copy_nonoverlapping(child_off.as_ptr(), c_off, n + 1);
                 sift_pg_base::guard::write_slice(c_ch, children.as_ref());
+
+                sr.child_off = c_off;
+                sr.children = c_ch;
             }
-            sr.child_off = c_off;
-            sr.children = c_ch;
         }
+        s
     }
-    s
 }
 
 /// Non-longjmping Rust backing for `sift_cschema_create` (`src/col/api/predicate.h`).
@@ -470,17 +451,16 @@ pub unsafe extern "C" fn sift_rs_cschema_create(
     n: c_int,
     err: *mut SiftErrBuf,
 ) -> *mut SiftColSchema {
-    // SAFETY: caller guarantees `defs` has `n` readable entries.
-    let slice = unsafe { opt_slice(defs, n.max(0) as usize) };
-    // SAFETY: `slice` entries have valid `path` pointers.
-    if let Some(why) = unsafe { schema_check_c(slice) } {
-        let msg = format!("invalid sift_col leaf list: {why}");
-        // SAFETY: `err` is null or writable.
-        unsafe { write_err(err, SiftStatus::ErrInvalidParam, &msg, "", "") };
-        return ptr::null_mut();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let slice = opt_slice(defs, n.max(0) as usize);
+        if let Some(why) = schema_check_c(slice) {
+            let msg = format!("invalid sift_col leaf list: {why}");
+            write_err(err, SiftStatus::ErrInvalidParam, &msg, "", "");
+            return ptr::null_mut();
+        }
+        schema_build_c(mcxt, slice)
     }
-    // SAFETY: validated `slice` and valid `mcxt`.
-    unsafe { schema_build_c(mcxt, slice) }
 }
 
 unsafe fn schema_count_flag(s: *const SiftColSchema, flag: u16) -> c_int {
@@ -518,27 +498,27 @@ pub unsafe fn sift_cschema_nscope(s: *const SiftColSchema) -> c_int {
 /// # Safety
 /// `s` must be null or a valid `SiftColSchema` pointer.
 pub unsafe fn cschema_serialize_vec(s: *const SiftColSchema) -> Vec<u8> {
-    if s.is_null() {
-        return Vec::new();
-    }
-    // SAFETY: caller guarantees valid `s`.
-    let sr = unsafe { &*s };
-    if sr.ncols < 0 || (sr.ncols > 0 && sr.cols.is_null()) {
-        return Vec::new();
-    }
-    let mut buf = Vec::with_capacity(12 + (sr.ncols as usize) * 24);
-    buf.extend_from_slice(&SCHEMA_MAGIC.to_le_bytes());
-    buf.extend_from_slice(&(sr.ncols as u32).to_le_bytes());
-    buf.extend_from_slice(&sr.hash.to_le_bytes());
-    if sr.ncols > 0 {
-        // SAFETY: `sr.cols` has `sr.ncols` elements.
-        let cols = unsafe { core::slice::from_raw_parts(sr.cols, sr.ncols as usize) };
-        for d in cols {
-            // SAFETY: each `d.path` is valid.
-            unsafe { push_disk_def(&mut buf, d, true) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() {
+            return Vec::new();
         }
+        let sr = &*s;
+        if sr.ncols < 0 || (sr.ncols > 0 && sr.cols.is_null()) {
+            return Vec::new();
+        }
+        let mut buf = Vec::with_capacity(12 + (sr.ncols as usize) * 24);
+        buf.extend_from_slice(&SCHEMA_MAGIC.to_le_bytes());
+        buf.extend_from_slice(&(sr.ncols as u32).to_le_bytes());
+        buf.extend_from_slice(&sr.hash.to_le_bytes());
+        if sr.ncols > 0 {
+            let cols = core::slice::from_raw_parts(sr.cols, sr.ncols as usize);
+            for d in cols {
+                push_disk_def(&mut buf, d, true);
+            }
+        }
+        buf
     }
-    buf
 }
 
 #[unsafe(no_mangle)]
@@ -564,70 +544,70 @@ pub unsafe extern "C" fn sift_cschema_parse(
     data: *const c_void,
     len: usize,
 ) -> *mut SiftColSchema {
-    if data.is_null() || len < 12 {
-        return ptr::null_mut();
-    }
-    // SAFETY: caller guarantees `data` is readable for `len` bytes.
-    let bytes = unsafe { core::slice::from_raw_parts(data.cast::<u8>(), len) };
-    let magic = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-    let ncols = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
-    let stored_hash = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
-    if magic != SCHEMA_MAGIC || ncols < 1 || i64::from(ncols) > SIFT_TBL_F2_MAX_COLS {
-        return ptr::null_mut();
-    }
-    let mut pos = 12usize;
-    let mut path_bufs: Vec<Vec<u8>> = Vec::with_capacity(ncols as usize);
-    let mut defs: Vec<SiftColDef> = Vec::with_capacity(ncols as usize);
-    for _ in 0..ncols {
-        if len - pos < 16 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if data.is_null() || len < 12 {
             return ptr::null_mut();
         }
-        let d = &bytes[pos..pos + 16];
-        pos += 16;
-        let id = i16::from_le_bytes([d[0], d[1]]);
-        let parent = i16::from_le_bytes([d[2], d[3]]);
-        let kind = d[4];
-        let store = d[5];
-        let flags = u16::from_le_bytes([d[6], d[7]]);
-        let attno = i16::from_le_bytes([d[8], d[9]]);
-        let pathlen = usize::from(u16::from_le_bytes([d[10], d[11]]));
-        let col_type = d[12];
-        let scale = d[13];
-        let lanes = d[14];
-        let lane = d[15];
-        if len - pos < pathlen {
+        let bytes = core::slice::from_raw_parts(data.cast::<u8>(), len);
+        let magic = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+        let ncols = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+        let stored_hash = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
+        if magic != SCHEMA_MAGIC || ncols < 1 || i64::from(ncols) > SIFT_TBL_F2_MAX_COLS {
             return ptr::null_mut();
         }
-        let mut p = Vec::with_capacity(pathlen + 1);
-        p.extend_from_slice(&bytes[pos..pos + pathlen]);
-        p.push(0);
-        pos += pathlen;
-        path_bufs.push(p);
-        defs.push(SiftColDef {
-            id,
-            parent,
-            kind,
-            store,
-            flags,
-            attno,
-            col_type,
-            path: ptr::null(),
-            scale,
-            lanes,
-            lane,
-            name: ptr::null(),
-        });
+        let mut pos = 12usize;
+        let mut path_bufs: Vec<Vec<u8>> = Vec::with_capacity(ncols as usize);
+        let mut defs: Vec<SiftColDef> = Vec::with_capacity(ncols as usize);
+        for _ in 0..ncols {
+            if len - pos < 16 {
+                return ptr::null_mut();
+            }
+            let d = &bytes[pos..pos + 16];
+            pos += 16;
+            let id = i16::from_le_bytes([d[0], d[1]]);
+            let parent = i16::from_le_bytes([d[2], d[3]]);
+            let kind = d[4];
+            let store = d[5];
+            let flags = u16::from_le_bytes([d[6], d[7]]);
+            let attno = i16::from_le_bytes([d[8], d[9]]);
+            let pathlen = usize::from(u16::from_le_bytes([d[10], d[11]]));
+            let col_type = d[12];
+            let scale = d[13];
+            let lanes = d[14];
+            let lane = d[15];
+            if len - pos < pathlen {
+                return ptr::null_mut();
+            }
+            let mut p = Vec::with_capacity(pathlen + 1);
+            p.extend_from_slice(&bytes[pos..pos + pathlen]);
+            p.push(0);
+            pos += pathlen;
+            path_bufs.push(p);
+            defs.push(SiftColDef {
+                id,
+                parent,
+                kind,
+                store,
+                flags,
+                attno,
+                col_type,
+                path: ptr::null(),
+                scale,
+                lanes,
+                lane,
+                name: ptr::null(),
+            });
+        }
+        for (def, pbuf) in defs.iter_mut().zip(path_bufs.iter()) {
+            def.path = pbuf.as_ptr().cast::<c_char>();
+        }
+        let valid = schema_check_c(&defs).is_none() && schema_hash_c(&defs) == stored_hash;
+        if !valid {
+            return ptr::null_mut();
+        }
+        schema_build_c(mcxt, &defs)
     }
-    for (def, pbuf) in defs.iter_mut().zip(path_bufs.iter()) {
-        def.path = pbuf.as_ptr().cast::<c_char>();
-    }
-    // SAFETY: `defs` paths point into live `path_bufs` NUL-terminated vectors.
-    let valid = unsafe { schema_check_c(&defs).is_none() && schema_hash_c(&defs) == stored_hash };
-    if !valid {
-        return ptr::null_mut();
-    }
-    // SAFETY: `defs` validated and `mcxt` valid.
-    unsafe { schema_build_c(mcxt, &defs) }
 }
 
 // ============================================================================
@@ -735,93 +715,91 @@ pub unsafe extern "C" fn sift_arr_img_next(
     len: *mut u32,
     v: *mut i64,
 ) -> SiftArrStep {
-    if a.is_null() {
-        return SiftArrStep::Bad;
-    }
-    // SAFETY: `a` is valid writable.
-    let st = unsafe { &mut *a };
-    if st.idx >= st.nitems {
-        return SiftArrStep::End;
-    }
-    if !st.nullmap.is_null() {
-        let byte_idx = (st.idx >> 3) as usize;
-        // SAFETY: `nullmap` spans `ceil(nitems / 8)` bytes within the opened image.
-        let b = unsafe { *st.nullmap.add(byte_idx) };
-        if ((b >> (st.idx & 7)) & 1) == 0 {
-            st.idx += 1;
-            return SiftArrStep::Null;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if a.is_null() {
+            return SiftArrStep::Bad;
         }
-    }
-    st.idx += 1;
-    // SAFETY: `st.p` is readable for `st.len` bytes per `sift_arr_img_open`.
-    let bytes = unsafe { core::slice::from_raw_parts(st.p, st.len as usize) };
+        let st = &mut *a;
+        if st.idx >= st.nitems {
+            return SiftArrStep::End;
+        }
+        if !st.nullmap.is_null() {
+            let byte_idx = (st.idx >> 3) as usize;
+            let b = *st.nullmap.add(byte_idx);
+            if ((b >> (st.idx & 7)) & 1) == 0 {
+                st.idx += 1;
+                return SiftArrStep::Null;
+            }
+        }
+        st.idx += 1;
+        let bytes = core::slice::from_raw_parts(st.p, st.len as usize);
 
-    if st.kind == SIFT_ARR_TEXT {
-        if st.pos < st.len && bytes[st.pos as usize] == 0 {
-            st.pos = align4(st.pos);
+        if st.kind == SIFT_ARR_TEXT {
+            if st.pos < st.len && bytes[st.pos as usize] == 0 {
+                st.pos = align4(st.pos);
+            }
+            if st.pos >= st.len {
+                return SiftArrStep::Bad;
+            }
+            let pos = st.pos as usize;
+            let (total, hdr_len) = if (bytes[pos] & 1) != 0 {
+                let t = u64::from(bytes[pos] >> 1);
+                if t < 1 {
+                    return SiftArrStep::Bad;
+                }
+                (t, 1usize)
+            } else {
+                if st.pos + 4 > st.len {
+                    return SiftArrStep::Bad;
+                }
+                let hdr = u32_at(bytes, pos);
+                if (hdr & 3) != 0 {
+                    return SiftArrStep::Bad;
+                }
+                let t = u64::from(hdr >> 2);
+                if t < 4 {
+                    return SiftArrStep::Bad;
+                }
+                (t, 4usize)
+            };
+            if st.pos + total > st.len {
+                return SiftArrStep::Bad;
+            }
+
+            *p = st.p.add(pos + hdr_len);
+            *len = (total as u32) - (hdr_len as u32);
+
+            st.pos += total;
+            return SiftArrStep::Value;
         }
-        if st.pos >= st.len {
+
+        let w: u64 = if st.kind == SIFT_ARR_INT4 { 4 } else { 8 };
+        if st.pos + w > st.len {
             return SiftArrStep::Bad;
         }
         let pos = st.pos as usize;
-        let (total, hdr_len) = if (bytes[pos] & 1) != 0 {
-            let t = u64::from(bytes[pos] >> 1);
-            if t < 1 {
-                return SiftArrStep::Bad;
-            }
-            (t, 1usize)
+        let val = if st.kind == SIFT_ARR_INT4 {
+            i64::from(i32::from_le_bytes([
+                bytes[pos],
+                bytes[pos + 1],
+                bytes[pos + 2],
+                bytes[pos + 3],
+            ]))
         } else {
-            if st.pos + 4 > st.len {
-                return SiftArrStep::Bad;
-            }
-            let hdr = u32_at(bytes, pos);
-            if (hdr & 3) != 0 {
-                return SiftArrStep::Bad;
-            }
-            let t = u64::from(hdr >> 2);
-            if t < 4 {
-                return SiftArrStep::Bad;
-            }
-            (t, 4usize)
+            i64::from_le_bytes([
+                bytes[pos],
+                bytes[pos + 1],
+                bytes[pos + 2],
+                bytes[pos + 3],
+                bytes[pos + 4],
+                bytes[pos + 5],
+                bytes[pos + 6],
+                bytes[pos + 7],
+            ])
         };
-        if st.pos + total > st.len {
-            return SiftArrStep::Bad;
-        }
-        // SAFETY: `p` and `len` are valid writable pointers for text arrays.
-        unsafe {
-            *p = st.p.add(pos + hdr_len);
-            *len = (total as u32) - (hdr_len as u32);
-        }
-        st.pos += total;
-        return SiftArrStep::Value;
+        *v = val;
+        st.pos += w;
+        SiftArrStep::Value
     }
-
-    let w: u64 = if st.kind == SIFT_ARR_INT4 { 4 } else { 8 };
-    if st.pos + w > st.len {
-        return SiftArrStep::Bad;
-    }
-    let pos = st.pos as usize;
-    let val = if st.kind == SIFT_ARR_INT4 {
-        i64::from(i32::from_le_bytes([
-            bytes[pos],
-            bytes[pos + 1],
-            bytes[pos + 2],
-            bytes[pos + 3],
-        ]))
-    } else {
-        i64::from_le_bytes([
-            bytes[pos],
-            bytes[pos + 1],
-            bytes[pos + 2],
-            bytes[pos + 3],
-            bytes[pos + 4],
-            bytes[pos + 5],
-            bytes[pos + 6],
-            bytes[pos + 7],
-        ])
-    };
-    // SAFETY: `v` is valid writable for integer arrays.
-    unsafe { *v = val };
-    st.pos += w;
-    SiftArrStep::Value
 }

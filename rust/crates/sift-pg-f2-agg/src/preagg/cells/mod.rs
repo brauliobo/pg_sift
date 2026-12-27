@@ -243,14 +243,14 @@ fn f8_inf_nan() -> f64 {
 }
 
 #[inline]
-unsafe fn pm_nan(pm: &CSiftPreaggMeasure) -> f64 {
+fn pm_nan(pm: &CSiftPreaggMeasure) -> f64 {
     // SAFETY: caller ensures float measure.
     let sh = unsafe { pm.u.f.sum_hi };
     if sh.is_nan() { sh } else { f64::NAN }
 }
 
 #[inline]
-unsafe fn pm_nan_sum(pm: &CSiftPreaggMeasure) -> f64 {
+fn pm_nan_sum(pm: &CSiftPreaggMeasure) -> f64 {
     // SAFETY: caller ensures float measure.
     let (sl, fallback) = unsafe { (pm.u.f.sum_lo, pm_nan(pm)) };
     let nan = if sl.is_nan() { sl } else { fallback };
@@ -262,7 +262,7 @@ unsafe fn pm_nan_sum(pm: &CSiftPreaggMeasure) -> f64 {
 }
 
 #[inline]
-unsafe fn pm_nan_avg(pm: &CSiftPreaggMeasure) -> f64 {
+fn pm_nan_avg(pm: &CSiftPreaggMeasure) -> f64 {
     // SAFETY: caller ensures float measure.
     let (mf, fallback) = unsafe { (pm.u.f.max_f, pm_nan_sum(pm)) };
     f8_quiet(if mf.is_nan() { mf } else { fallback })

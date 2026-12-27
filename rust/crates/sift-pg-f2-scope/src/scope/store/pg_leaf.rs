@@ -226,20 +226,19 @@ pub(crate) unsafe fn sift_f2b_hook_bytes_read(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if len == 0 {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `obj` is a valid `SiftScopeSection`.
-    let s = unsafe { &*obj };
-    if !s.p.is_null() {
-        // SAFETY: caller ensures `[off, off + len)` is within `s`.
-        unsafe {
-            ptr::copy_nonoverlapping(s.p.add(off as usize), dst.cast::<u8>(), len as usize);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if len == 0 {
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
+        let s = &*obj;
+        if !s.p.is_null() {
+            ptr::copy_nonoverlapping(s.p.add(off as usize), dst.cast::<u8>(), len as usize);
+
+            return SiftStatus::Ok;
+        }
+        sift_pg_call_sec_read(s.read, s.arg, s.off + off, len, dst, err)
     }
-    // SAFETY: invokes `s.read(s.arg, s.off + off, len, dst)` inside `SIFT_HOST_TRY`.
-    unsafe { sift_pg_call_sec_read(s.read, s.arg, s.off + off, len, dst, err) }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_bytes_view(
@@ -318,9 +317,7 @@ pub(crate) unsafe fn sift_f2b_hook_write_meta(
 
 pub(crate) unsafe fn sift_f2b_hook_write_add_len(out: *mut SiftScopeWriteC, delta: u64) {
     // SAFETY: `out` is a valid `SiftScopeWriteC`.
-    unsafe {
-        (*out).len += delta;
-    }
+    unsafe { (*out).len += delta };
 }
 
 pub(crate) unsafe fn sift_f2b_hook_write_stopped(out: *const SiftScopeWriteC) -> bool {
@@ -369,15 +366,13 @@ pub(crate) unsafe fn sift_f2b_hook_write_at_or_si(
     len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `out` is a valid `SiftScopeWriteC`.
-    let w = unsafe { &*out };
-    if !w.write_at.is_null() {
-        // SAFETY: invokes `w.write_at` inside `SIFT_HOST_TRY`.
-        return unsafe { sift_pg_call_write_at(w.write_at, w.arg, off, data, len, err) };
-    }
-    if w.read.is_null() {
-        // SAFETY: `w.arg` is `StringInfoDataC` with sufficient length.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let w = &*out;
+        if !w.write_at.is_null() {
+            return sift_pg_call_write_at(w.write_at, w.arg, off, data, len, err);
+        }
+        if w.read.is_null() {
             let si = &*w.arg.cast::<StringInfoDataC>();
             ptr::copy_nonoverlapping(
                 data.cast::<u8>(),
@@ -385,8 +380,8 @@ pub(crate) unsafe fn sift_f2b_hook_write_at_or_si(
                 len as usize,
             );
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn ctree_packed_read(
@@ -405,32 +400,29 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_packed_read(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `r_ptr` is a valid `CScopeChunkReader`.
-    let r = unsafe { &*r_ptr.cast::<CScopeChunkReader>() };
-    #[cfg(feature = "testing")]
-    if len > 0 {
-        let lo = if off & SIFT_SCOPE_EXTENT_BIT != 0 {
-            u64::from(off as u32)
-        } else {
-            off + u64::from(r.root_prefix)
-        };
-        let block = sift_abi::pg::BLCKSZ as u64;
-        let blocks = (lo + len - 1) / block - lo / block + 1;
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = &*r_ptr.cast::<CScopeChunkReader>();
+        #[cfg(feature = "testing")]
+        if len > 0 {
+            let lo = if off & SIFT_SCOPE_EXTENT_BIT != 0 {
+                u64::from(off as u32)
+            } else {
+                off + u64::from(r.root_prefix)
+            };
+            let block = sift_abi::pg::BLCKSZ as u64;
+            let blocks = (lo + len - 1) / block - lo / block + 1;
+
             (*super::chunk_tree_types::sift_f2_scope_chunk_stats.as_ptr()).packed_read_blocks +=
                 blocks as i64;
         }
-    }
-    if !r.cow.is_null() {
-        // SAFETY: direct Rust call into `chunk_cow::sift_rs_f2b_cow_read`.
-        return unsafe { sift_rs_f2b_cow_read(r_ptr.cast(), off, len, dst, err) };
-    }
-    if (off & SIFT_SCOPE_EXTENT_BIT) != 0 {
-        // SAFETY: direct Rust call into `cow_root_ffi::sift_rs_f2b_scope_extent_read`.
-        return unsafe { sift_rs_f2b_scope_extent_read(r_ptr.cast(), off, len, dst, err) };
-    }
-    // SAFETY: guarded `sift_part_read_section_bytes`.
-    unsafe {
+        if !r.cow.is_null() {
+            return sift_rs_f2b_cow_read(r_ptr.cast(), off, len, dst, err);
+        }
+        if (off & SIFT_SCOPE_EXTENT_BIT) != 0 {
+            return sift_rs_f2b_scope_extent_read(r_ptr.cast(), off, len, dst, err);
+        }
+
         sift_pg_part_read_sec_bytes(
             r.rel,
             r.part,

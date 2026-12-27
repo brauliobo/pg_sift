@@ -414,9 +414,7 @@ pub fn scan_members(st: &mut ScopeScanRt, si: usize, snap: u64) -> Result<(), Si
             };
         }
         let new_sp = pg_alloc_typed::<CSiftAggSpec>(1, false)?;
-        unsafe {
-            ptr::copy_nonoverlapping(src.scan_spec, new_sp, 1);
-        }
+        unsafe { ptr::copy_nonoverlapping(src.scan_spec, new_sp, 1) };
         let _ = exec(2, p2u(new_sp), 9, 1, &[2, p2u(&weights)])?;
         spec_ptr = new_sp;
     }

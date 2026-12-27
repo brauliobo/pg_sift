@@ -115,7 +115,7 @@ fn ereport_bad_rel(rname: *const c_char, suffix: &str) -> Result<(), SiftError> 
     host_status!(bm25a_ereport_try, 6, msg.as_ptr(), ptr::null(), ptr::null())
 }
 
-unsafe fn worker_open_rs(relid: u32) -> Result<*mut sift_abi::HostRel, SiftError> {
+fn worker_open_rs(relid: u32) -> Result<*mut sift_abi::HostRel, SiftError> {
     let idx = pg_try(|| unsafe {
         sift_inspect_expect(relid, ptr::null(), ptr::null());
         try_relation_open(relid, ACCESS_SHARE_LOCK)
@@ -499,7 +499,7 @@ pub(super) fn worker_dir_sql(
     let mut result: WorkerDirSql = Default::default();
 
     let oid = host::first_arg(fcinfo) as u32;
-    let idx = unsafe { worker_open_rs(oid)? };
+    let idx = worker_open_rs(oid)?;
     if idx.is_null() {
         result.missing = true;
         return Ok(result);

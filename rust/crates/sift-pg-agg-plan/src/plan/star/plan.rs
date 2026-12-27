@@ -356,7 +356,7 @@ pub fn star_compile_restore(p: u64, snap_u64: u64) -> Result<(), SiftError> {
 }
 
 #[inline]
-unsafe fn call_sp(entry: u32, a: [u64; 6], i0: i64) -> u64 {
+fn call_sp(entry: u32, a: [u64; 6], i0: i64) -> u64 {
     let mut io = S1Io {
         a,
         i: [i0, 0, 0, 0],
@@ -380,21 +380,18 @@ pub unsafe extern "C" fn sift_agg_star_upper_paths(
     charge: *mut f64,
     cut: *mut c_void,
 ) {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    let _ = unsafe {
-        call_sp(
-            170,
-            [
-                p2u(root),
-                p2u(input_rel),
-                p2u(output_rel),
-                p2u(extra),
-                p2u(group_exprs),
-                p2u(charge),
-            ],
-            p2u(cut) as i64,
-        )
-    };
+    let _ = call_sp(
+        170,
+        [
+            p2u(root),
+            p2u(input_rel),
+            p2u(output_rel),
+            p2u(extra),
+            p2u(group_exprs),
+            p2u(charge),
+        ],
+        p2u(cut) as i64,
+    );
 }
 
 pub unsafe extern "C" fn sift_agg_star_rows_paths(
@@ -404,14 +401,11 @@ pub unsafe extern "C" fn sift_agg_star_rows_paths(
     k: u32,
     cut: *mut c_void,
 ) {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    let _ = unsafe {
-        call_sp(
-            171,
-            [p2u(root), p2u(input_rel), p2u(output_rel), p2u(cut), 0, 0],
-            i64::from(k),
-        )
-    };
+    let _ = call_sp(
+        171,
+        [p2u(root), p2u(input_rel), p2u(output_rel), p2u(cut), 0, 0],
+        i64::from(k),
+    );
 }
 
 pub unsafe extern "C" fn sift_agg_dim_project_pexprs(
@@ -420,14 +414,11 @@ pub unsafe extern "C" fn sift_agg_dim_project_pexprs(
     dim_rel: *mut c_void,
     child: *mut c_void,
 ) -> *mut c_void {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe {
-        call_sp(
-            172,
-            [p2u(p), p2u(dim_rel), p2u(child), 0, 0, 0],
-            i64::from(d),
-        ) as usize as *mut c_void
-    }
+    call_sp(
+        172,
+        [p2u(p), p2u(dim_rel), p2u(child), 0, 0, 0],
+        i64::from(d),
+    ) as usize as *mut c_void
 }
 
 pub unsafe extern "C" fn sift_agg_star_joined_col(
@@ -436,29 +427,26 @@ pub unsafe extern "C" fn sift_agg_star_joined_col(
     key: bool,
     out: *mut c_void,
 ) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_sp(173, [p2u(p), p2u(e), p2u(out), 0, 0, 0], i64::from(key)) != 0 }
+    call_sp(173, [p2u(p), p2u(e), p2u(out), 0, 0, 0], i64::from(key)) != 0
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_compile_snap(p: *const c_void) -> CSiftAggCompileSnap {
     // SAFETY: zero-init `CSiftAggCompileSnap` and fill via guarded Rust dispatcher.
     let mut s: CSiftAggCompileSnap = unsafe { core::mem::zeroed() };
-    let _ = unsafe { call_sp(174, [p2u(p), (&raw mut s) as usize as u64, 0, 0, 0, 0], 0) };
+    let _ = call_sp(174, [p2u(p), (&raw mut s) as usize as u64, 0, 0, 0, 0], 0);
     s
 }
 
 pub unsafe fn sift_agg_compile_restore(p: *mut c_void, s: *const CSiftAggCompileSnap) {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    let _ = unsafe { call_sp(175, [p2u(p), p2u(s), 0, 0, 0, 0], 0) };
+    let _ = call_sp(175, [p2u(p), p2u(s), 0, 0, 0, 0], 0);
 }
 
 pub unsafe extern "C" fn sift_agg_group_key_resno(
     root: *const sift_abi::HostPlannerInfo,
     idx: c_int,
 ) -> c_int {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_sp(176, [p2u(root), 0, 0, 0, 0, 0], i64::from(idx)) as c_int }
+    call_sp(176, [p2u(root), 0, 0, 0, 0, 0], i64::from(idx)) as c_int
 }
 
 pub unsafe extern "C" fn sift_agg_star_column(
@@ -466,6 +454,5 @@ pub unsafe extern "C" fn sift_agg_star_column(
     e: *const c_void,
     out: *mut c_void,
 ) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_sp(177, [p2u(p), p2u(e), p2u(out), 0, 0, 0], 0) != 0 }
+    call_sp(177, [p2u(p), p2u(e), p2u(out), 0, 0, 0], 0) != 0
 }

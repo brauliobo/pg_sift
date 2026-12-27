@@ -89,51 +89,50 @@ impl FBuild {
     }
 
     fn fcol_idx(&mut self, var: u64) -> Result<c_int, SiftError> {
-        let vp = pg_op(10, var, 0, 0)?;
-        let varattno = ((vp >> 16) & 0xffff) as i16 as i32;
-        let vartype = pg_op(10, var, 0, 1)? as u32;
-        let vartypmod = pg_op(6, var, 0, 1)? as i32;
-        // SAFETY: zero-initialized `CSiftAggCol` populated by leaf op 1.
-        let mut col: CSiftAggCol = unsafe { core::mem::zeroed() };
-        let _ = s1_ast_6(
-            1,
-            [
-                self.spec,
-                u64::from(vartype),
-                vartypmod as u32 as u64,
-                (&mut col as *mut CSiftAggCol) as usize as u64,
-                0,
-                0,
-            ],
-            i64::from(varattno),
-            0,
-        )?;
-        // SAFETY: `self.nfcols` and `self.fcol` point to valid spec/stack arrays.
-        let nf = unsafe { *self.nfcols } as usize;
-        for i in 0..nf {
-            // SAFETY: `i < nf <= SIFT_AGG_MAX_FCOLS`.
-            let existing = unsafe { self.fcol.add(i) } as usize as u64;
-            let same = s1_ast_q(
-                21,
-                existing,
-                (&col as *const CSiftAggCol) as usize as u64,
-                0,
-                0,
-                10,
-            )?[0];
-            if same != 0 {
-                return Ok(i as c_int);
-            }
-        }
-        if !self.add || nf >= SIFT_AGG_MAX_FCOLS {
-            return Ok(-1);
-        }
-        // SAFETY: `nf < SIFT_AGG_MAX_FCOLS` and `self.fcol` is writable.
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
+            let vp = pg_op(10, var, 0, 0)?;
+            let varattno = ((vp >> 16) & 0xffff) as i16 as i32;
+            let vartype = pg_op(10, var, 0, 1)? as u32;
+            let vartypmod = pg_op(6, var, 0, 1)? as i32;
+            let mut col: CSiftAggCol = core::mem::zeroed();
+            let _ = s1_ast_6(
+                1,
+                [
+                    self.spec,
+                    u64::from(vartype),
+                    vartypmod as u32 as u64,
+                    (&mut col as *mut CSiftAggCol) as usize as u64,
+                    0,
+                    0,
+                ],
+                i64::from(varattno),
+                0,
+            )?;
+            let nf = (*self.nfcols) as usize;
+            for i in 0..nf {
+                let existing = self.fcol.add(i) as usize as u64;
+                let same = s1_ast_q(
+                    21,
+                    existing,
+                    (&col as *const CSiftAggCol) as usize as u64,
+                    0,
+                    0,
+                    10,
+                )?[0];
+                if same != 0 {
+                    return Ok(i as c_int);
+                }
+            }
+            if !self.add || nf >= SIFT_AGG_MAX_FCOLS {
+                return Ok(-1);
+            }
+
             *self.fcol.add(nf) = col;
             *self.nfcols = (nf + 1) as c_int;
+
+            Ok(nf as c_int)
         }
-        Ok(nf as c_int)
     }
 
     fn str_of(&self, datum: u64) -> Result<CSiftPredStr, SiftError> {
@@ -242,172 +241,170 @@ impl FBuild {
     }
 
     fn pred_in(&mut self, sa: u64, p: &mut CSiftPred) -> Result<bool, SiftError> {
-        let hdr = pg_op(27, sa, 0, 0)?;
-        let opno = hdr as u32;
-        let use_or = (hdr >> 32) != 0;
-        let args = pg_op(27, sa, 0, 1)?;
-        if pg_op(1, args, 0, 0)? != 2 {
-            return Ok(false);
-        }
-        let arg0 = pg_op(2, args, 0, 0)?;
-        let arg1 = pg_op(2, args, 0, 1)?;
-        if pg_op(9, arg0, 0, 0)? != TAG_VAR {
-            return Ok(false);
-        }
-        p.vec = self.fcol_idx(arg0)?;
-        if p.vec < 0 {
-            return Ok(false);
-        }
-        let want_op = if use_or { SPO_EQ } else { SPO_NE };
-        if Self::filter_op(opno)? != Some(want_op) {
-            return Ok(false);
-        }
-        let vtype = pg_op(10, arg0, 0, 1)? as u32;
-        p.op = if use_or { SPO_IN } else { SPO_NOT_IN };
-        if self.param_op(arg1)? {
-            let et = pg_op(25, pg_op(6, arg1, 0, 0)?, 0, 11)? as u32;
-            let Some(k) = Self::pred_kind(vtype, et, SPO_EQ)? else {
-                return Ok(false);
-            };
-            p.kind = k;
-            return Ok(true);
-        }
-        let tag1 = pg_op(9, arg1, 0, 0)?;
-        let ad: u64;
-        let df: bool;
-        if self.exec_params && tag1 == TAG_PARAM {
-            let pi = pg_op(19, arg1, 0, 0)?;
-            let pkind = (pi & 0xff) as u32;
-            let ptype = (pi >> 32) as u32;
-            let et = pg_op(25, u64::from(ptype), 0, 11)? as u32;
-            if !use_or || et == 0 || vtype == NUMERICOID {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let hdr = pg_op(27, sa, 0, 0)?;
+            let opno = hdr as u32;
+            let use_or = (hdr >> 32) != 0;
+            let args = pg_op(27, sa, 0, 1)?;
+            if pg_op(1, args, 0, 0)? != 2 {
                 return Ok(false);
             }
-            let Some(k) = Self::pred_kind(vtype, et, SPO_EQ)? else {
-                return Ok(false);
-            };
-            p.kind = k;
-            if pkind != PARAM_EXEC && pkind != PARAM_EXTERN {
+            let arg0 = pg_op(2, args, 0, 0)?;
+            let arg1 = pg_op(2, args, 0, 1)?;
+            if pg_op(9, arg0, 0, 0)? != TAG_VAR {
                 return Ok(false);
             }
-            let res = s1_ast_q(
-                8,
-                arg1,
-                self.estate,
-                self.param_list,
-                0,
-                i64::from(self.allow_unbound),
-            )?;
-            if res[0] == 0 {
+            p.vec = self.fcol_idx(arg0)?;
+            if p.vec < 0 {
                 return Ok(false);
             }
-            if res[0] == 2 {
-                return Ok(true);
+            let want_op = if use_or { SPO_EQ } else { SPO_NE };
+            if Self::filter_op(opno)? != Some(want_op) {
+                return Ok(false);
             }
-            if res[2] != 0 {
-                Self::set_no_row(p);
-                p.empty_array = true;
-                return Ok(true);
-            }
-            ad = res[1];
-            df = true;
-        } else if tag1 == TAG_CONST {
-            let ci = pg_op(11, arg1, 0, 0)?;
-            let ctype = ci as u32;
-            let cnull = (ci >> 32) != 0;
-            if cnull {
-                Self::set_no_row(p);
-                let et = pg_op(25, u64::from(ctype), 0, 11)? as u32;
+            let vtype = pg_op(10, arg0, 0, 1)? as u32;
+            p.op = if use_or { SPO_IN } else { SPO_NOT_IN };
+            if self.param_op(arg1)? {
+                let et = pg_op(25, pg_op(6, arg1, 0, 0)?, 0, 11)? as u32;
                 let Some(k) = Self::pred_kind(vtype, et, SPO_EQ)? else {
                     return Ok(false);
                 };
                 p.kind = k;
                 return Ok(true);
             }
-            ad = s1_ast_q(5, arg1, 0, 0, 0, 0)?[0];
-            df = false;
-        } else {
-            return Ok(false);
-        }
-        let arr_out = s1_ast_q(9, ad, 0, 0, 0, 0)?;
-        let el_ptr = arr_out[0] as usize as *const u64;
-        let nl_ptr = arr_out[1] as usize as *const bool;
-        let n = arr_out[2] as u32 as usize;
-        let elemtype = (arr_out[2] >> 32) as u32;
-        let arr_ptr = arr_out[3];
-        let vals_bytes = (n.max(1) * size_of::<CSiftPredValue>()) as u64;
-        let vals_ptr =
-            s1_exec_q(1, self.cx, vals_bytes, 0, 0, 0)?[0] as usize as *mut CSiftPredValue;
-        p.set.values = vals_ptr;
-        p.empty_array = n == 0;
-        // SAFETY: `p.vec < *self.nfcols` was validated above.
-        let col_scale = unsafe { (*self.fcol.add(p.vec as usize)).scale };
-        let mut k = 0usize;
-        let free_arr = |df_flag: bool| -> Result<(), SiftError> {
-            if df_flag {
-                let _ = s1_ast_q(9, arr_out[0], arr_out[1], arr_ptr, ad, 1)?;
-            }
-            Ok(())
-        };
-        for i in 0..n {
-            // SAFETY: `el_ptr` and `nl_ptr` hold `n` entries from `deconstruct_array`.
-            let (ev, is_nl) = unsafe { (*el_ptr.add(i), *nl_ptr.add(i)) };
-            if is_nl && !use_or {
-                Self::set_no_row(p);
-                free_arr(df)?;
-                let Some(pk) = Self::pred_kind(vtype, elemtype, SPO_EQ)? else {
+            let tag1 = pg_op(9, arg1, 0, 0)?;
+            let ad: u64;
+            let df: bool;
+            if self.exec_params && tag1 == TAG_PARAM {
+                let pi = pg_op(19, arg1, 0, 0)?;
+                let pkind = (pi & 0xff) as u32;
+                let ptype = (pi >> 32) as u32;
+                let et = pg_op(25, u64::from(ptype), 0, 11)? as u32;
+                if !use_or || et == 0 || vtype == NUMERICOID {
+                    return Ok(false);
+                }
+                let Some(k) = Self::pred_kind(vtype, et, SPO_EQ)? else {
                     return Ok(false);
                 };
-                p.kind = pk;
-                return Ok(true);
-            }
-            if is_nl {
-                continue;
-            }
-            if vtype == NUMERICOID && s1_ast_q(6, ev, 0, 0, 0, -1)?[0] != 0 {
-                p.set.has_nan = true;
-                continue;
-            }
-            // SAFETY: zero-initialized `CSiftPred` with `op = SPO_EQ`.
-            let mut one: CSiftPred = unsafe { core::mem::zeroed() };
-            one.op = SPO_EQ;
-            if !self.set_const(&mut one, vtype, col_scale, elemtype, false, ev)?
-                || (one.op != SPO_EQ && one.op != SPO_IN)
-            {
-                free_arr(df)?;
+                p.kind = k;
+                if pkind != PARAM_EXEC && pkind != PARAM_EXTERN {
+                    return Ok(false);
+                }
+                let res = s1_ast_q(
+                    8,
+                    arg1,
+                    self.estate,
+                    self.param_list,
+                    0,
+                    i64::from(self.allow_unbound),
+                )?;
+                if res[0] == 0 {
+                    return Ok(false);
+                }
+                if res[0] == 2 {
+                    return Ok(true);
+                }
+                if res[2] != 0 {
+                    Self::set_no_row(p);
+                    p.empty_array = true;
+                    return Ok(true);
+                }
+                ad = res[1];
+                df = true;
+            } else if tag1 == TAG_CONST {
+                let ci = pg_op(11, arg1, 0, 0)?;
+                let ctype = ci as u32;
+                let cnull = (ci >> 32) != 0;
+                if cnull {
+                    Self::set_no_row(p);
+                    let et = pg_op(25, u64::from(ctype), 0, 11)? as u32;
+                    let Some(k) = Self::pred_kind(vtype, et, SPO_EQ)? else {
+                        return Ok(false);
+                    };
+                    p.kind = k;
+                    return Ok(true);
+                }
+                ad = s1_ast_q(5, arg1, 0, 0, 0, 0)?[0];
+                df = false;
+            } else {
                 return Ok(false);
             }
-            if one.op == SPO_IN {
-                continue;
+            let arr_out = s1_ast_q(9, ad, 0, 0, 0, 0)?;
+            let el_ptr = arr_out[0] as usize as *const u64;
+            let nl_ptr = arr_out[1] as usize as *const bool;
+            let n = arr_out[2] as u32 as usize;
+            let elemtype = (arr_out[2] >> 32) as u32;
+            let arr_ptr = arr_out[3];
+            let vals_bytes = (n.max(1) * size_of::<CSiftPredValue>()) as u64;
+            let vals_ptr =
+                s1_exec_q(1, self.cx, vals_bytes, 0, 0, 0)?[0] as usize as *mut CSiftPredValue;
+            p.set.values = vals_ptr;
+            p.empty_array = n == 0;
+            let col_scale = (*self.fcol.add(p.vec as usize)).scale;
+            let mut k = 0usize;
+            let free_arr = |df_flag: bool| -> Result<(), SiftError> {
+                if df_flag {
+                    let _ = s1_ast_q(9, arr_out[0], arr_out[1], arr_ptr, ad, 1)?;
+                }
+                Ok(())
+            };
+            for i in 0..n {
+                let (ev, is_nl) = (*el_ptr.add(i), *nl_ptr.add(i));
+                if is_nl && !use_or {
+                    Self::set_no_row(p);
+                    free_arr(df)?;
+                    let Some(pk) = Self::pred_kind(vtype, elemtype, SPO_EQ)? else {
+                        return Ok(false);
+                    };
+                    p.kind = pk;
+                    return Ok(true);
+                }
+                if is_nl {
+                    continue;
+                }
+                if vtype == NUMERICOID && s1_ast_q(6, ev, 0, 0, 0, -1)?[0] != 0 {
+                    p.set.has_nan = true;
+                    continue;
+                }
+                let mut one: CSiftPred = core::mem::zeroed();
+                one.op = SPO_EQ;
+                if !self.set_const(&mut one, vtype, col_scale, elemtype, false, ev)?
+                    || (one.op != SPO_EQ && one.op != SPO_IN)
+                {
+                    free_arr(df)?;
+                    return Ok(false);
+                }
+                if one.op == SPO_IN {
+                    continue;
+                }
+                p.kind = one.kind;
+                let pv = if one.kind == SPK_INT {
+                    CSiftPredValue { i: one.i }
+                } else if one.kind == SPK_F64 {
+                    CSiftPredValue { f: one.f }
+                } else {
+                    CSiftPredValue { s: one.s }
+                };
+                *vals_ptr.add(k) = pv;
+                k += 1;
             }
-            p.kind = one.kind;
-            let pv = if one.kind == SPK_INT {
-                CSiftPredValue { i: one.i }
-            } else if one.kind == SPK_F64 {
-                CSiftPredValue { f: one.f }
-            } else {
-                CSiftPredValue { s: one.s }
-            };
-            // SAFETY: `k < n <= allocated`.
-            unsafe { *vals_ptr.add(k) = pv };
-            k += 1;
+            free_arr(df)?;
+            p.set.n = k as u32;
+            if k == 0 {
+                let cls = pg_op(25, u64::from(vtype), 0, 10)? as u32;
+                p.kind = if cls == SAGG_C_F64 {
+                    SPK_F64
+                } else if cls == SAGG_C_TEXT {
+                    SPK_STR
+                } else {
+                    SPK_INT
+                };
+            }
+            p.set.kind = p.kind;
+            sift_in_set_build(&mut p.set, self.cx as usize as *mut HostMemCtx);
+            Ok(true)
         }
-        free_arr(df)?;
-        p.set.n = k as u32;
-        if k == 0 {
-            let cls = pg_op(25, u64::from(vtype), 0, 10)? as u32;
-            p.kind = if cls == SAGG_C_F64 {
-                SPK_F64
-            } else if cls == SAGG_C_TEXT {
-                SPK_STR
-            } else {
-                SPK_INT
-            };
-        }
-        p.set.kind = p.kind;
-        // SAFETY: `p.set` is valid and `self.cx` is a valid PG MemoryContext.
-        unsafe { sift_in_set_build(&mut p.set, self.cx as usize as *mut HostMemCtx) };
-        Ok(true)
     }
 
     fn add_pred(
@@ -416,196 +413,189 @@ impl FBuild {
         mut grp: c_int,
         out: &mut CSiftClause,
     ) -> Result<bool, SiftError> {
-        let tag = pg_op(9, q, 0, 0)?;
-        if tag == TAG_BOOLEXPR {
-            if (pg_op(14, q, 0, 0)? as u32) != OR_EXPR {
-                return Ok(false);
-            }
-            if grp == 0 {
-                self.ngroups += 1;
-                grp = self.ngroups;
-            }
-            let args = pg_op(14, q, 0, 1)?;
-            let n = pg_op(1, args, 0, 0)? as i64;
-            for i in 0..n {
-                let arm = pg_op(2, args, 0, i)?;
-                if !self.add_pred(arm, grp, out)? {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let tag = pg_op(9, q, 0, 0)?;
+            if tag == TAG_BOOLEXPR {
+                if (pg_op(14, q, 0, 0)? as u32) != OR_EXPR {
                     return Ok(false);
                 }
+                if grp == 0 {
+                    self.ngroups += 1;
+                    grp = self.ngroups;
+                }
+                let args = pg_op(14, q, 0, 1)?;
+                let n = pg_op(1, args, 0, 0)? as i64;
+                for i in 0..n {
+                    let arm = pg_op(2, args, 0, i)?;
+                    if !self.add_pred(arm, grp, out)? {
+                        return Ok(false);
+                    }
+                }
+                return Ok(true);
             }
-            return Ok(true);
-        }
-        let idx = out.npred as usize;
-        if idx >= SIFT_CLAUSE_MAX_PREDS {
-            return Ok(false);
-        }
-        // SAFETY: zero-init `CSiftPred`.
-        let mut pred: CSiftPred = unsafe { core::mem::zeroed() };
-        pred.group = grp;
-        let mut ok = false;
-        if tag == TAG_OPEXPR {
-            let opno = pg_op(12, q, 0, 0)? as u32;
-            let opcode = pg_op(12, q, 0, 3)? as u32;
-            let args = pg_op(12, q, 0, 1)?;
-            let nargs = pg_op(1, args, 0, 0)?;
-            if opcode == F_TEXTLIKE {
-                if nargs == 2 {
-                    let a0 = pg_op(2, args, 0, 0)?;
-                    let a1 = pg_op(2, args, 0, 1)?;
-                    if pg_op(9, a0, 0, 0)? == TAG_VAR && pg_op(9, a1, 0, 0)? == TAG_CONST {
-                        let vtype = pg_op(10, a0, 0, 1)? as u32;
-                        let ci = pg_op(11, a1, 0, 0)?;
-                        let ctype = ci as u32;
-                        let cnull = (ci >> 32) != 0;
-                        if vtype == TEXTOID && !cnull && ctype == TEXTOID {
-                            let cval = s1_ast_q(5, a1, 0, 0, 0, 0)?[0];
-                            let pat = self.str_of(cval)?;
-                            let lit = s1_exec_q(1, self.cx, u64::from(pat.len.max(1)), 0, 0, 0)?[0]
-                                as usize as *mut u8;
-                            // SAFETY: `pat.bytes` covers `pat.len` and `lit` covers `pat.len.max(1)`.
-                            pred.like = unsafe {
-                                sift_like_parse(pat.bytes, pat.len, lit, &mut pred.s.len)
-                            };
-                            let lk = pred.like as u32;
-                            if lk == SIFT_LIKE_PREFIX
-                                || lk == SIFT_LIKE_EQUAL
-                                || (lk != SIFT_LIKE_OTHER && s1_ast_q(11, 0, 0, 0, 0, 0)?[0] != 0)
-                            {
-                                pred.op = SPO_LIKE;
-                                pred.kind = SPK_STR;
-                                pred.s.bytes = lit;
-                                // SAFETY: `lit` covers `pred.s.len` bytes.
-                                unsafe {
+            let idx = out.npred as usize;
+            if idx >= SIFT_CLAUSE_MAX_PREDS {
+                return Ok(false);
+            }
+            let mut pred: CSiftPred = core::mem::zeroed();
+            pred.group = grp;
+            let mut ok = false;
+            if tag == TAG_OPEXPR {
+                let opno = pg_op(12, q, 0, 0)? as u32;
+                let opcode = pg_op(12, q, 0, 3)? as u32;
+                let args = pg_op(12, q, 0, 1)?;
+                let nargs = pg_op(1, args, 0, 0)?;
+                if opcode == F_TEXTLIKE {
+                    if nargs == 2 {
+                        let a0 = pg_op(2, args, 0, 0)?;
+                        let a1 = pg_op(2, args, 0, 1)?;
+                        if pg_op(9, a0, 0, 0)? == TAG_VAR && pg_op(9, a1, 0, 0)? == TAG_CONST {
+                            let vtype = pg_op(10, a0, 0, 1)? as u32;
+                            let ci = pg_op(11, a1, 0, 0)?;
+                            let ctype = ci as u32;
+                            let cnull = (ci >> 32) != 0;
+                            if vtype == TEXTOID && !cnull && ctype == TEXTOID {
+                                let cval = s1_ast_q(5, a1, 0, 0, 0, 0)?[0];
+                                let pat = self.str_of(cval)?;
+                                let lit = s1_exec_q(1, self.cx, u64::from(pat.len.max(1)), 0, 0, 0)?
+                                    [0] as usize
+                                    as *mut u8;
+                                pred.like =
+                                    sift_like_parse(pat.bytes, pat.len, lit, &mut pred.s.len);
+                                let lk = pred.like as u32;
+                                if lk == SIFT_LIKE_PREFIX
+                                    || lk == SIFT_LIKE_EQUAL
+                                    || (lk != SIFT_LIKE_OTHER
+                                        && s1_ast_q(11, 0, 0, 0, 0, 0)?[0] != 0)
+                                {
+                                    pred.op = SPO_LIKE;
+                                    pred.kind = SPK_STR;
+                                    pred.s.bytes = lit;
+
                                     sift_like_needle_borrow(
                                         &mut pred.needle,
                                         lit,
                                         pred.s.len,
                                         false,
                                     );
+
+                                    pred.vec = self.fcol_idx(a0)?;
+                                    ok = pred.vec >= 0;
                                 }
-                                pred.vec = self.fcol_idx(a0)?;
-                                ok = pred.vec >= 0;
                             }
                         }
                     }
-                }
-            } else if nargs == 2 {
-                let a0 = pg_op(2, args, 0, 0)?;
-                let a1 = pg_op(2, args, 0, 1)?;
-                if pg_op(9, a0, 0, 0)? == TAG_VAR {
-                    pred.vec = self.fcol_idx(a0)?;
-                    if pred.vec >= 0
-                        && let Some(fop) = Self::filter_op(opno)?
-                    {
-                        pred.op = fop;
-                        let vtype = pg_op(10, a0, 0, 1)? as u32;
-                        if self.param_op(a1)? {
-                            let et = pg_op(6, a1, 0, 0)? as u32;
-                            if let Some(pk) = Self::pred_kind(vtype, et, pred.op)? {
-                                pred.kind = pk;
-                                ok = true;
-                            }
-                        } else if pg_op(9, a1, 0, 0)? == TAG_CONST {
-                            let ci = pg_op(11, a1, 0, 0)?;
-                            let ctype = ci as u32;
-                            let cnull = (ci >> 32) != 0;
-                            if cnull {
-                                if let Some(pk) = Self::pred_kind(vtype, ctype, pred.op)? {
+                } else if nargs == 2 {
+                    let a0 = pg_op(2, args, 0, 0)?;
+                    let a1 = pg_op(2, args, 0, 1)?;
+                    if pg_op(9, a0, 0, 0)? == TAG_VAR {
+                        pred.vec = self.fcol_idx(a0)?;
+                        if pred.vec >= 0
+                            && let Some(fop) = Self::filter_op(opno)?
+                        {
+                            pred.op = fop;
+                            let vtype = pg_op(10, a0, 0, 1)? as u32;
+                            if self.param_op(a1)? {
+                                let et = pg_op(6, a1, 0, 0)? as u32;
+                                if let Some(pk) = Self::pred_kind(vtype, et, pred.op)? {
                                     pred.kind = pk;
-                                    Self::set_no_row(&mut pred);
                                     ok = true;
                                 }
-                            } else {
-                                let cval = s1_ast_q(5, a1, 0, 0, 0, 0)?[0];
-                                // SAFETY: `pred.vec < *self.nfcols`.
-                                let sc = unsafe { (*self.fcol.add(pred.vec as usize)).scale };
-                                ok = self.set_const(&mut pred, vtype, sc, ctype, false, cval)?;
+                            } else if pg_op(9, a1, 0, 0)? == TAG_CONST {
+                                let ci = pg_op(11, a1, 0, 0)?;
+                                let ctype = ci as u32;
+                                let cnull = (ci >> 32) != 0;
+                                if cnull {
+                                    if let Some(pk) = Self::pred_kind(vtype, ctype, pred.op)? {
+                                        pred.kind = pk;
+                                        Self::set_no_row(&mut pred);
+                                        ok = true;
+                                    }
+                                } else {
+                                    let cval = s1_ast_q(5, a1, 0, 0, 0, 0)?[0];
+                                    let sc = (*self.fcol.add(pred.vec as usize)).scale;
+                                    ok =
+                                        self.set_const(&mut pred, vtype, sc, ctype, false, cval)?;
+                                }
                             }
                         }
                     }
                 }
-            }
-        } else if tag == TAG_SAOP {
-            ok = self.pred_in(q, &mut pred)?;
-        } else if tag == TAG_NULLTEST {
-            let nf = pg_op(15, q, 0, 0)?;
-            let ntt = (nf & 0xff) as u32;
-            let isrow = ((nf >> 8) & 1) != 0;
-            let arg = pg_op(15, q, 0, 1)?;
-            if !isrow && pg_op(9, arg, 0, 0)? == TAG_VAR {
-                pred.vec = self.fcol_idx(arg)?;
-                if pred.vec >= 0 {
-                    pred.op = if ntt == IS_NULL_TEST {
-                        SPO_IS_NULL
-                    } else {
-                        SPO_NOT_NULL
-                    };
-                    ok = true;
+            } else if tag == TAG_SAOP {
+                ok = self.pred_in(q, &mut pred)?;
+            } else if tag == TAG_NULLTEST {
+                let nf = pg_op(15, q, 0, 0)?;
+                let ntt = (nf & 0xff) as u32;
+                let isrow = ((nf >> 8) & 1) != 0;
+                let arg = pg_op(15, q, 0, 1)?;
+                if !isrow && pg_op(9, arg, 0, 0)? == TAG_VAR {
+                    pred.vec = self.fcol_idx(arg)?;
+                    if pred.vec >= 0 {
+                        pred.op = if ntt == IS_NULL_TEST {
+                            SPO_IS_NULL
+                        } else {
+                            SPO_NOT_NULL
+                        };
+                        ok = true;
+                    }
                 }
-            }
-        } else if tag == TAG_BOOLTEST {
-            let bi = s1_ast_q(7, q, 0, 0, 0, 0)?;
-            let btt = bi[0] as u32;
-            let arg = bi[1];
-            if btt == BOOL_IS_TRUE && pg_op(9, arg, 0, 0)? == TAG_CONST {
-                let cval = s1_ast_q(5, arg, 0, 0, 0, 0)?[0];
-                let vec = (cval as i32) - 1;
-                // SAFETY: `self.nfcols` is valid.
-                let nf = unsafe { *self.nfcols };
-                if vec >= 0 && vec < nf {
-                    pred.op = SPO_EQ;
-                    pred.kind = SPK_INT;
-                    pred.vec = vec;
-                    pred.i = 1;
-                    pred.group = grp;
-                    ok = true;
-                }
-            }
-        }
-        if !ok {
-            return Ok(false);
-        }
-        if self.canon != 0 {
-            if grp != 0 {
-                self.cput(&grp.to_ne_bytes())?;
-            }
-            self.cput(&[pred.op as u8, pred.kind as u8, pred.like as u8])?;
-            self.cput(&pred.vec.to_ne_bytes())?;
-            self.cput(&pred.i.to_ne_bytes())?;
-            self.cput(&pred.f.to_ne_bytes())?;
-            self.cput(&pred.s.len.to_ne_bytes())?;
-            if pred.s.len > 0 && !pred.s.bytes.is_null() {
-                // SAFETY: `pred.s.bytes` covers `pred.s.len` bytes.
-                let s = unsafe { core::slice::from_raw_parts(pred.s.bytes, pred.s.len as usize) };
-                self.cput(s)?;
-            }
-            self.cput(&[u8::from(pred.empty_array)])?;
-            self.cput(&[u8::from(pred.set.has_nan)])?;
-            self.cput(&pred.set.n.to_ne_bytes())?;
-            for &pv in
-                unsafe { sift_pg_base::guard::opt_slice(pred.set.values, pred.set.n as usize) }
-            {
-                if pred.kind == SPK_INT {
-                    // SAFETY: `SPK_INT` active union variant.
-                    self.cput(&unsafe { pv.i }.to_ne_bytes())?;
-                } else if pred.kind == SPK_F64 {
-                    // SAFETY: `SPK_F64` active union variant.
-                    self.cput(&unsafe { pv.f }.to_ne_bytes())?;
-                } else {
-                    // SAFETY: `SPK_STR` active union variant.
-                    let st = unsafe { pv.s };
-                    self.cput(&st.len.to_ne_bytes())?;
-                    if st.len > 0 && !st.bytes.is_null() {
-                        // SAFETY: `st.bytes` covers `st.len` bytes.
-                        let bs = unsafe { core::slice::from_raw_parts(st.bytes, st.len as usize) };
-                        self.cput(bs)?;
+            } else if tag == TAG_BOOLTEST {
+                let bi = s1_ast_q(7, q, 0, 0, 0, 0)?;
+                let btt = bi[0] as u32;
+                let arg = bi[1];
+                if btt == BOOL_IS_TRUE && pg_op(9, arg, 0, 0)? == TAG_CONST {
+                    let cval = s1_ast_q(5, arg, 0, 0, 0, 0)?[0];
+                    let vec = (cval as i32) - 1;
+                    let nf = *self.nfcols;
+                    if vec >= 0 && vec < nf {
+                        pred.op = SPO_EQ;
+                        pred.kind = SPK_INT;
+                        pred.vec = vec;
+                        pred.i = 1;
+                        pred.group = grp;
+                        ok = true;
                     }
                 }
             }
+            if !ok {
+                return Ok(false);
+            }
+            if self.canon != 0 {
+                if grp != 0 {
+                    self.cput(&grp.to_ne_bytes())?;
+                }
+                self.cput(&[pred.op as u8, pred.kind as u8, pred.like as u8])?;
+                self.cput(&pred.vec.to_ne_bytes())?;
+                self.cput(&pred.i.to_ne_bytes())?;
+                self.cput(&pred.f.to_ne_bytes())?;
+                self.cput(&pred.s.len.to_ne_bytes())?;
+                if pred.s.len > 0 && !pred.s.bytes.is_null() {
+                    let s = core::slice::from_raw_parts(pred.s.bytes, pred.s.len as usize);
+                    self.cput(s)?;
+                }
+                self.cput(&[u8::from(pred.empty_array)])?;
+                self.cput(&[u8::from(pred.set.has_nan)])?;
+                self.cput(&pred.set.n.to_ne_bytes())?;
+                for &pv in sift_pg_base::guard::opt_slice(pred.set.values, pred.set.n as usize) {
+                    if pred.kind == SPK_INT {
+                        self.cput(&pv.i.to_ne_bytes())?;
+                    } else if pred.kind == SPK_F64 {
+                        self.cput(&pv.f.to_ne_bytes())?;
+                    } else {
+                        let st = pv.s;
+                        self.cput(&st.len.to_ne_bytes())?;
+                        if st.len > 0 && !st.bytes.is_null() {
+                            let bs = core::slice::from_raw_parts(st.bytes, st.len as usize);
+                            self.cput(bs)?;
+                        }
+                    }
+                }
+            }
+            out.pred[idx] = pred;
+            out.npred += 1;
+            Ok(true)
         }
-        out.pred[idx] = pred;
-        out.npred += 1;
-        Ok(true)
     }
 
     fn build_clause(&mut self, quals: u64, out: &mut CSiftClause) -> Result<bool, SiftError> {

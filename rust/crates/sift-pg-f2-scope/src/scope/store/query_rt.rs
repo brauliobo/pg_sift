@@ -587,9 +587,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_part_dict_code(
     let st = unsafe {
         sift_pg_part_dict_code(rel, part, key_leaf, m.key.as_ptr().cast(), &mut code, err)
     };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let s = unsafe { &mut *s_ptr.cast::<CScopeSlot>() };
     let slot_u = usize::from(m.slot);
     s.map_code[slot_u] = code;

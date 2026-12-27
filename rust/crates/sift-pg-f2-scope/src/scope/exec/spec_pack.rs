@@ -41,7 +41,7 @@ fn codec_err_cstr(e: SpecCodecError) -> *const c_char {
     }
 }
 
-unsafe fn build_primary_vec(s: &CScopeSpec) -> Vec<i32> {
+fn build_primary_vec(s: &CScopeSpec) -> Vec<i32> {
     let h = ScopeSpecHeader {
         relid: s.relid,
         ord: s.ord,
@@ -195,7 +195,7 @@ fn fill_extra_scalars(extra: &mut ScopeSpecExtra, s: &CScopeSpec) {
     extra.cover_key = s.cover_key;
 }
 
-unsafe fn build_extra_vec(s: &CScopeSpec) -> Vec<i32> {
+fn build_extra_vec(s: &CScopeSpec) -> Vec<i32> {
     // SAFETY: slice pointers match their counts on `s`.
     let (kr, td, ps, lk, lg) = unsafe {
         (

@@ -271,11 +271,7 @@ fn str_has_upper_or_high(bytes: &[u8]) -> (bool, bool) {
 }
 
 #[inline]
-unsafe fn json_leaf_def(
-    schema: &SiftColSchema,
-    attno: i16,
-    leaf_out: &mut c_int,
-) -> *const SiftColDef {
+fn json_leaf_def(schema: &SiftColSchema, attno: i16, leaf_out: &mut c_int) -> *const SiftColDef {
     let lf = vatt_leaf(c_int::from(attno));
     *leaf_out = lf;
     if lf < 0 || lf >= schema.ncols {

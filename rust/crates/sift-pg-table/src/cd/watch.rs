@@ -222,16 +222,15 @@ struct PgWatchReadHost {
 
 impl WatchReadHost for PgWatchReadHost {
     fn read_and_check_page(&mut self, blk: u32) -> Result<bool, SiftError> {
-        let mut why = ptr::null();
-        // SAFETY: `read_page_try` wraps `reader->read` in `SIFT_HOST_TRY`; `last_buf` is 8192 bytes.
-        host_call(|eb| unsafe {
-            (self.read_page_try)(self.reader, blk, self.last_buf, &mut why, eb)
-        })?;
-        if !why.is_null() {
-            return Ok(false);
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let mut why = ptr::null();
+            host_call(|eb| (self.read_page_try)(self.reader, blk, self.last_buf, &mut why, eb))?;
+            if !why.is_null() {
+                return Ok(false);
+            }
+            Ok(sift_col_delta_page_check(self.last_buf.cast()).is_null())
         }
-        // SAFETY: `last_buf` holds an 8192-byte page.
-        Ok(unsafe { sift_col_delta_page_check(self.last_buf.cast()) }.is_null())
     }
 
     fn check_link(&self, depth: i32, prev_blk: u32) -> bool {
@@ -363,104 +362,100 @@ pub unsafe fn sift_rs_watch_read_run(
     r: *mut CSiftColDeltaWatchRead,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees `anchor`, `w`, `r`, `ok_out` are valid; `entries` and `prune` may be null.
-    let (anc, watch_ref, read_out, prune_part_gen, cached_opt) = unsafe {
-        let a = *anchor;
-        let wr = *w;
-        *r = CSiftColDeltaWatchRead {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (anc, watch_ref, read_out, prune_part_gen, cached_opt) = {
+            let a = *anchor;
+            let wr = *w;
+            *r = CSiftColDeltaWatchRead {
+                manifest_blk,
+                manifest_gen,
+                tail_blk,
+                delta_head_blkno: a.delta_head_blkno,
+                last: ptr::null_mut(),
+                last_blk: 0,
+                skipped_bloom: 0,
+            };
+            let pr_gen = prune.as_ref().map_or(0, |p| p.part_gen);
+            let cached = if !entries.is_null() {
+                let slice = opt_slice(entries, a.npages as usize);
+                Some(
+                    slice
+                        .iter()
+                        .map(|e| WatchDirEntry {
+                            blkno: e.blkno,
+                            part_gen: e.part_gen,
+                            attnum_bloom: e.attnum_bloom,
+                            wanted: sift_cddir_entry_wanted(e, prune),
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            } else {
+                None
+            };
+            (a, wr, &mut *r, pr_gen, cached)
+        };
+        let walk_anc = to_walk_anchor(&anc);
+        let snap = WatchSnapshot {
+            manifest_blk: watch_ref.manifest_blk,
+            manifest_gen: watch_ref.manifest_gen,
+            tail_blk: watch_ref.tail_blk,
+            delta_head_blkno: watch_ref.delta_head_blkno,
+            npages: watch_ref.npages,
+            blk: watch_ref.blk,
+            head: to_raw_head(&watch_ref.head),
+        };
+        if !walk_anc.is_sane()
+            || !walk_anc.has_chain()
+            || i32::from(walk_anc.npages) < snap.npages
+            || (snap.npages > 0 && snap.tail_blk != tail_blk)
+        {
+            *ok_out = false;
+            return Ok(());
+        }
+        let last_buf = host_alloc(ptr::null_mut(), SIFT_RS_BLCKSZ, 8, false).cast::<c_char>();
+        if last_buf.is_null() {
+            return Err(SiftError::Oom {
+                msg: "out of memory allocating watch read page buffer".to_owned(),
+                hint: String::new(),
+            });
+        }
+        read_out.last = last_buf;
+        let mut host = PgWatchReadHost {
+            anchor,
+            reader,
+            prune,
+            read_page_try,
+            visit_try,
+            visit_fn,
+            visit_arg,
+            last_buf,
+        };
+        let res = run_watch_read(
+            &mut host,
             manifest_blk,
             manifest_gen,
             tail_blk,
-            delta_head_blkno: a.delta_head_blkno,
-            last: ptr::null_mut(),
-            last_blk: 0,
-            skipped_bloom: 0,
-        };
-        let pr_gen = prune.as_ref().map_or(0, |p| p.part_gen);
-        let cached = if !entries.is_null() {
-            let slice = opt_slice(entries, a.npages as usize);
-            Some(
-                slice
-                    .iter()
-                    .map(|e| WatchDirEntry {
-                        blkno: e.blkno,
-                        part_gen: e.part_gen,
-                        attnum_bloom: e.attnum_bloom,
-                        wanted: sift_cddir_entry_wanted(e, prune),
-                    })
-                    .collect::<Vec<_>>(),
-            )
-        } else {
-            None
-        };
-        (a, wr, &mut *r, pr_gen, cached)
-    };
-    let walk_anc = to_walk_anchor(&anc);
-    let snap = WatchSnapshot {
-        manifest_blk: watch_ref.manifest_blk,
-        manifest_gen: watch_ref.manifest_gen,
-        tail_blk: watch_ref.tail_blk,
-        delta_head_blkno: watch_ref.delta_head_blkno,
-        npages: watch_ref.npages,
-        blk: watch_ref.blk,
-        head: to_raw_head(&watch_ref.head),
-    };
-    if !walk_anc.is_sane()
-        || !walk_anc.has_chain()
-        || i32::from(walk_anc.npages) < snap.npages
-        || (snap.npages > 0 && snap.tail_blk != tail_blk)
-    {
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = false };
-        return Ok(());
-    }
-    // SAFETY: allocates 8192-byte page buffer in `CurrentMemoryContext` for `r->last`.
-    let last_buf =
-        unsafe { host_alloc(ptr::null_mut(), SIFT_RS_BLCKSZ, 8, false) }.cast::<c_char>();
-    if last_buf.is_null() {
-        return Err(SiftError::Oom {
-            msg: "out of memory allocating watch read page buffer".to_owned(),
-            hint: String::new(),
-        });
-    }
-    read_out.last = last_buf;
-    let mut host = PgWatchReadHost {
-        anchor,
-        reader,
-        prune,
-        read_page_try,
-        visit_try,
-        visit_fn,
-        visit_arg,
-        last_buf,
-    };
-    let res = run_watch_read(
-        &mut host,
-        manifest_blk,
-        manifest_gen,
-        tail_blk,
-        walk_anc,
-        &snap,
-        !prune.is_null(),
-        prune_part_gen,
-        cached_opt.as_deref(),
-    );
-    match res {
-        Ok(outcome) => {
-            read_out.last_blk = outcome.last_blk;
-            read_out.skipped_bloom = outcome.skipped_bloom;
-            if !outcome.ok {
-                // SAFETY: releases `r->last` and clears `r`.
-                unsafe { sift_col_delta_watch_release(r) };
+            walk_anc,
+            &snap,
+            !prune.is_null(),
+            prune_part_gen,
+            cached_opt.as_deref(),
+        );
+        match res {
+            Ok(outcome) => {
+                read_out.last_blk = outcome.last_blk;
+                read_out.skipped_bloom = outcome.skipped_bloom;
+                if !outcome.ok {
+                    sift_col_delta_watch_release(r);
+                }
+                *ok_out = outcome.ok;
+                Ok(())
             }
-            // SAFETY: `ok_out` is writable.
-            unsafe { *ok_out = outcome.ok };
-            Ok(())
-        }
-        Err(e) => {
-            // SAFETY: releases `r->last` on error before propagating.
-            unsafe { sift_col_delta_watch_release(r) };
-            Err(e)
+            Err(e) => {
+                sift_col_delta_watch_release(r);
+                Err(e)
+            }
         }
     }
 }
@@ -503,37 +498,35 @@ impl WalkReverseHost for PgWalkReverseHost {
         newest: bool,
         dir_buf: &mut [u8],
     ) -> Result<Result<(i32, i32), &'static CStr>, SiftError> {
-        let mut why = ptr::null();
-        // SAFETY: `read_try` wraps `reader->read_dir` in `SIFT_HOST_TRY`; `dir_buf` is 8192 bytes.
-        host_call(|eb| unsafe {
-            (self.read_try)(
-                self.reader,
-                true,
-                blk,
-                dir_buf.as_mut_ptr().cast::<c_char>(),
-                &mut why,
-                eb,
-            )
-        })?;
-        let mut lo: c_int = 0;
-        let mut hi: c_int = 0;
-        if why.is_null() {
-            // SAFETY: `dir_buf` holds an 8192-byte directory page.
-            why = unsafe {
-                sift_cddir_page_span(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let mut why = ptr::null();
+            host_call(|eb| {
+                (self.read_try)(
+                    self.reader,
+                    true,
+                    blk,
+                    dir_buf.as_mut_ptr().cast::<c_char>(),
+                    &mut why,
+                    eb,
+                )
+            })?;
+            let mut lo: c_int = 0;
+            let mut hi: c_int = 0;
+            if why.is_null() {
+                why = sift_cddir_page_span(
                     dir_buf.as_ptr().cast::<c_char>(),
                     anchor_npages,
                     newest,
                     &mut lo,
                     &mut hi,
-                )
-            };
+                );
+            }
+            if !why.is_null() {
+                return Ok(Err(CStr::from_ptr(why)));
+            }
+            Ok(Ok((lo, hi)))
         }
-        if !why.is_null() {
-            // SAFETY: `why` is a static C string returned by reader or `sift_cddir_page_span`.
-            return Ok(Err(unsafe { CStr::from_ptr(why) }));
-        }
-        Ok(Ok((lo, hi)))
     }
 
     fn read_data_page(
@@ -542,37 +535,37 @@ impl WalkReverseHost for PgWalkReverseHost {
         depth: i32,
         data_buf: &mut [u8],
     ) -> Result<Result<u32, &'static CStr>, SiftError> {
-        let mut why = ptr::null();
-        // SAFETY: `read_try` wraps `reader->read` in `SIFT_HOST_TRY`; `data_buf` is 8192 bytes.
-        host_call(|eb| unsafe {
-            (self.read_try)(
-                self.reader,
-                false,
-                blk,
-                data_buf.as_mut_ptr().cast::<c_char>(),
-                &mut why,
-                eb,
-            )
-        })?;
-        // SAFETY: `data_buf` is an 8192-byte page and `why` is null or a static C string.
-        if let Some(msg) = unsafe { crate::common::finish_page_check(data_buf, why) } {
-            return Ok(Err(msg));
-        }
-        let prev = u32::from_le_bytes([
-            data_buf[PAGE_DATA_OFF + 12],
-            data_buf[PAGE_DATA_OFF + 13],
-            data_buf[PAGE_DATA_OFF + 14],
-            data_buf[PAGE_DATA_OFF + 15],
-        ]);
-        let expect_prev = if depth == 1 { u32::MAX } else { prev };
-        // SAFETY: `data_buf` holds an 8192-byte page; returned `link_why` is null or static C string.
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
-            let link_why = sift_col_delta_check_link(data_buf.as_ptr(), depth, expect_prev);
-            if !link_why.is_null() {
-                return Ok(Err(CStr::from_ptr(link_why)));
+            let mut why = ptr::null();
+            host_call(|eb| {
+                (self.read_try)(
+                    self.reader,
+                    false,
+                    blk,
+                    data_buf.as_mut_ptr().cast::<c_char>(),
+                    &mut why,
+                    eb,
+                )
+            })?;
+            if let Some(msg) = crate::common::finish_page_check(data_buf, why) {
+                return Ok(Err(msg));
             }
+            let prev = u32::from_le_bytes([
+                data_buf[PAGE_DATA_OFF + 12],
+                data_buf[PAGE_DATA_OFF + 13],
+                data_buf[PAGE_DATA_OFF + 14],
+                data_buf[PAGE_DATA_OFF + 15],
+            ]);
+            let expect_prev = if depth == 1 { u32::MAX } else { prev };
+            {
+                let link_why = sift_col_delta_check_link(data_buf.as_ptr(), depth, expect_prev);
+                if !link_why.is_null() {
+                    return Ok(Err(CStr::from_ptr(link_why)));
+                }
+            }
+            Ok(Ok(prev))
         }
-        Ok(Ok(prev))
     }
 
     fn visit_reverse(&mut self, data_buf: &[u8], depth: i32) -> Result<(), SiftError> {

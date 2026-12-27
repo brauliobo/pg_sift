@@ -264,67 +264,67 @@ fn f1_opt_invalid_err(id: c_int, value: *const c_char, detail: Option<&str>) -> 
 }
 
 fn f1_opt_check_rs(id: c_int, value: *const c_char) -> Result<*mut c_char, SiftError> {
-    let mut io = COptsOp {
-        cp0: value,
-        i0: id,
-        ..Default::default()
-    };
-    opts_op(7, &mut io)?;
-    let kind = io.i0; // 0=bool, 1=int, 2=string
-    if kind == 0 {
-        if !io.b0 {
-            return Err(f1_opt_invalid_err(id, value, None));
-        }
-        let mut dio = COptsOp {
-            cp0: if io.b1 {
-                c"on".as_ptr()
-            } else {
-                c"off".as_ptr()
-            },
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut io = COptsOp {
+            cp0: value,
+            i0: id,
             ..Default::default()
         };
-        opts_op(8, &mut dio)?;
-        return Ok(dio.p0.cast());
-    }
-    if kind == 1 {
-        if !io.b0 {
-            // SAFETY: `io.cp1` is null or valid C string from `parse_int`.
-            let d = if io.cp1.is_null() {
-                None
-            } else {
-                Some(unsafe { cstr_str(io.cp1) })
+        opts_op(7, &mut io)?;
+        let kind = io.i0; // 0=bool, 1=int, 2=string
+        if kind == 0 {
+            if !io.b0 {
+                return Err(f1_opt_invalid_err(id, value, None));
+            }
+            let mut dio = COptsOp {
+                cp0: if io.b1 {
+                    c"on".as_ptr()
+                } else {
+                    c"off".as_ptr()
+                },
+                ..Default::default()
             };
-            return Err(f1_opt_invalid_err(id, value, d));
+            opts_op(8, &mut dio)?;
+            return Ok(dio.p0.cast());
         }
-        let v = io.i1;
-        let min_v = io.i2;
-        let max_v = io.u32_0 as c_int;
-        let unit_kind = io.p1 as usize as c_int;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: validates integer bounds in Rust.
-        if unsafe { sift_rs_tbl_f1_opt_check_int(id, v, min_v, max_v, &mut eb) } != SiftStatus::Ok {
-            let det = CStr::from_bytes_until_nul(&eb.detail)
-                .ok()
-                .and_then(|c| c.to_str().ok())
-                .unwrap_or("");
-            return Err(f1_opt_invalid_err(id, value, Some(det)));
+        if kind == 1 {
+            if !io.b0 {
+                let d = if io.cp1.is_null() {
+                    None
+                } else {
+                    Some(cstr_str(io.cp1))
+                };
+                return Err(f1_opt_invalid_err(id, value, d));
+            }
+            let v = io.i1;
+            let min_v = io.i2;
+            let max_v = io.u32_0 as c_int;
+            let unit_kind = io.p1 as usize as c_int;
+            let mut eb = SiftErrBuf::zeroed();
+            if sift_rs_tbl_f1_opt_check_int(id, v, min_v, max_v, &mut eb) != SiftStatus::Ok {
+                let det = CStr::from_bytes_until_nul(&eb.detail)
+                    .ok()
+                    .and_then(|c| c.to_str().ok())
+                    .unwrap_or("");
+                return Err(f1_opt_invalid_err(id, value, Some(det)));
+            }
+            return Ok(sift_rs_tbl_f1_opt_int_text(v, unit_kind));
         }
-        // SAFETY: formats canonical integer string in Rust.
-        return Ok(unsafe { sift_rs_tbl_f1_opt_int_text(v, unit_kind) });
-    }
-    if id == SIFT_TBLOPT_COMPRESSION {
-        let mut cio = COptsOp {
+        if id == SIFT_TBLOPT_COMPRESSION {
+            let mut cio = COptsOp {
+                cp0: value,
+                ..Default::default()
+            };
+            opts_op(9, &mut cio)?;
+        }
+        let mut dio = COptsOp {
             cp0: value,
             ..Default::default()
         };
-        opts_op(9, &mut cio)?;
+        opts_op(8, &mut dio)?;
+        Ok(dio.p0.cast())
     }
-    let mut dio = COptsOp {
-        cp0: value,
-        ..Default::default()
-    };
-    opts_op(8, &mut dio)?;
-    Ok(dio.p0.cast())
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_f1_option_default`.

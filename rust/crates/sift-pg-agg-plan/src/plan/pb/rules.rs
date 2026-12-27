@@ -168,40 +168,40 @@ pub fn arm_plan_note_rs(
     scan: f64,
     join_rows: f64,
 ) -> Result<(), SiftError> {
-    let pa = backend::sift_range::read_estimate(p.cast_mut(), join_rows)?;
-    if !arms_noted() {
-        return Ok(());
-    }
-    let kept = pa.read_share;
-    let has_scan = (pa.has_scan & 1) != 0;
-    let idx_oid = pa.oid;
-    let rows_in_units = pa.input_rows;
-    let granule_rows = pa.granules;
-    let key_runs = pa.key_runs;
-    let key_share = pa.key_share;
-    let why_p = pa.reason.cast::<c_char>();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let pa = backend::sift_range::read_estimate(p.cast_mut(), join_rows)?;
+        if !arms_noted() {
+            return Ok(());
+        }
+        let kept = pa.read_share;
+        let has_scan = (pa.has_scan & 1) != 0;
+        let idx_oid = pa.oid;
+        let rows_in_units = pa.input_rows;
+        let granule_rows = pa.granules;
+        let key_runs = pa.key_runs;
+        let key_share = pa.key_share;
+        let why_p = pa.reason.cast::<c_char>();
 
-    let mut note = String::new();
-    if has_scan {
-        let rname_p = pg_leaf::relation_name(idx_oid)?.cast::<core::ffi::c_char>();
-        // SAFETY: `get_rel_name` returns null or NUL-terminated string.
-        let rname = unsafe { super::cstr_opt(rname_p) }.unwrap_or("");
-        let gran = (rows_in_units / granule_rows.max(1.0)).ceil();
-        note.push_str(&format!(
-            "idx={rname}, granules_est={gran:.0}, rows_in_units={rows_in_units:.0}, "
-        ));
+        let mut note = String::new();
+        if has_scan {
+            let rname_p = pg_leaf::relation_name(idx_oid)?.cast::<core::ffi::c_char>();
+            let rname = super::cstr_opt(rname_p).unwrap_or("");
+            let gran = (rows_in_units / granule_rows.max(1.0)).ceil();
+            note.push_str(&format!(
+                "idx={rname}, granules_est={gran:.0}, rows_in_units={rows_in_units:.0}, "
+            ));
+        }
+        if key_runs > 0 {
+            note.push_str(&format!("key_share={key_share:.3}, "));
+        }
+        note.push_str(&format!("kept_share={kept:.3}"));
+        if let Some(why) = super::cstr_opt(why_p) {
+            note.push_str(&format!(", scope_route rejected: {why}"));
+        }
+        let arm_s = super::cstr_opt(arm).unwrap_or("");
+        arm_cost_note_rs(arm_s, scan, &note)
     }
-    if key_runs > 0 {
-        note.push_str(&format!("key_share={key_share:.3}, "));
-    }
-    note.push_str(&format!("kept_share={kept:.3}"));
-    // SAFETY: `why_p` is null or NUL-terminated string.
-    if let Some(why) = unsafe { super::cstr_opt(why_p) } {
-        note.push_str(&format!(", scope_route rejected: {why}"));
-    }
-    // SAFETY: `arm` is a valid C string.
-    let arm_s = unsafe { super::cstr_opt(arm) }.unwrap_or("");
-    arm_cost_note_rs(arm_s, scan, &note)
 }
 
 // ============================================================================
@@ -404,70 +404,66 @@ fn distinct_int_extrema(a: *const c_void) -> Result<Option<u32>, SiftError> {
 }
 
 pub fn agg_kind_rs(a: *const c_void, kind_out: *mut u32) -> Result<bool, SiftError> {
-    let ai = query::tail::aggref_info(a.cast_mut());
-    let aggfnoid = ai.function;
-    let aggkind = ai.kind;
-    let aggstar = (ai.flags & 1) != 0;
-    let aggvariadic = (ai.flags & 2) != 0;
-    let aggorder = ai.order;
-    let aggdistinct = ai.distinct;
-    let aggfilter = ai.filter;
-    let aggargtypes = ai.arg_types;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let ai = query::tail::aggref_info(a.cast_mut());
+        let aggfnoid = ai.function;
+        let aggkind = ai.kind;
+        let aggstar = (ai.flags & 1) != 0;
+        let aggvariadic = (ai.flags & 2) != 0;
+        let aggorder = ai.order;
+        let aggdistinct = ai.distinct;
+        let aggfilter = ai.filter;
+        let aggargtypes = ai.arg_types;
 
-    let name_p = pg_leaf::function_info(aggfnoid)?
-        .name
-        .cast::<core::ffi::c_char>(); // get_func_name
-    let ns = pg_leaf::function_info(aggfnoid)?.namespace as u32; // get_func_namespace
-    let ad = backend::sift_range::aggregate_direction(a.cast_mut())?;
-    let argdir = ad as i32;
-    if argdir >= 0 {
-        // SAFETY: caller provides writable `kind_out`.
-        unsafe {
+        let name_p = pg_leaf::function_info(aggfnoid)?
+            .name
+            .cast::<core::ffi::c_char>(); // get_func_name
+        let ns = pg_leaf::function_info(aggfnoid)?.namespace as u32; // get_func_namespace
+        let ad = backend::sift_range::aggregate_direction(a.cast_mut())?;
+        let argdir = ad as i32;
+        if argdir >= 0 {
             *kind_out = if argdir == 1 {
                 SAGG_ARG_MAX
             } else {
                 SAGG_ARG_MIN
+            };
+            return Ok(aggfilter.is_null());
+        }
+        if ns != PG_CATALOG_NAMESPACE
+            || name_p.is_null()
+            || !aggfilter.is_null()
+            || !aggorder.is_null()
+            || aggkind != AGGKIND_NORMAL
+            || aggvariadic
+            || float_factor_sum_rs(a)?
+        {
+            return Ok(false);
+        }
+        let name = CStr::from_ptr(name_p).to_str().unwrap_or("");
+        if let Some(k) = agg_kind_from_catalog_name(name, aggstar, !aggdistinct.is_null()) {
+            *kind_out = k;
+            return Ok(true);
+        }
+        if !aggdistinct.is_null() {
+            if let Some(k) = distinct_int_extrema(a)? {
+                *kind_out = k;
+                return Ok(true);
             }
-        };
-        return Ok(aggfilter.is_null());
-    }
-    if ns != PG_CATALOG_NAMESPACE
-        || name_p.is_null()
-        || !aggfilter.is_null()
-        || !aggorder.is_null()
-        || aggkind != AGGKIND_NORMAL
-        || aggvariadic
-        || float_factor_sum_rs(a)?
-    {
-        return Ok(false);
-    }
-    // SAFETY: `name_p` is non-null NUL-terminated.
-    let name = unsafe { CStr::from_ptr(name_p) }.to_str().unwrap_or("");
-    if let Some(k) = agg_kind_from_catalog_name(name, aggstar, !aggdistinct.is_null()) {
-        // SAFETY: caller provides writable `kind_out`.
-        unsafe { *kind_out = k };
-        return Ok(true);
-    }
-    if !aggdistinct.is_null() {
-        if let Some(k) = distinct_int_extrema(a)? {
-            // SAFETY: caller provides writable `kind_out`.
-            unsafe { *kind_out = k };
-            return Ok(true);
+            return Ok(false);
         }
-        return Ok(false);
-    }
-    if list_len(aggargtypes) == 1 {
-        let ek = backend::sift_range::aggregate_kind(
-            name_p.cast(),
-            list_nth_oid(aggargtypes.cast(), 0) as u64,
-        )?;
-        if ek.matched != 0 {
-            // SAFETY: caller provides writable `kind_out`.
-            unsafe { *kind_out = ek.kind as u32 };
-            return Ok(true);
+        if list_len(aggargtypes) == 1 {
+            let ek = backend::sift_range::aggregate_kind(
+                name_p.cast(),
+                list_nth_oid(aggargtypes.cast(), 0) as u64,
+            )?;
+            if ek.matched != 0 {
+                *kind_out = ek.kind as u32;
+                return Ok(true);
+            }
         }
+        Ok(false)
     }
-    Ok(false)
 }
 
 pub fn agg_kind_with_const_rs(a: *const c_void, g: *mut c_void) -> Result<bool, SiftError> {

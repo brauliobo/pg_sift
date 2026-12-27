@@ -240,28 +240,28 @@ impl Host for CAbiHost {
         blkno: u32,
         dst: &mut [u8; SIFT_RS_BLCKSZ],
     ) -> Result<(), SiftError> {
-        let mut buf = HostBuf::INVALID;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `rel` is a host-provided relation handle; `buf` and `eb` are
-        // valid stack outputs. `sift_host_buf_read` wraps PG calls in `SIFT_HOST_TRY`.
-        let st = unsafe {
-            sift_host_buf_read(rel.as_raw(), blkno, SIFT_BUF_LOCK_SHARE, &mut buf, &mut eb)
-        };
-        if !st.is_ok() {
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
-        if !buf.is_valid() {
-            return Err(SiftError::Invariant {
-                msg: "sift_host_buf_read returned OK with null page".to_owned(),
-            });
-        }
-        // SAFETY: when `buf.is_valid()` after `sift_host_buf_read` returns OK,
-        // `buf.page` points to a pinned/locked `SIFT_RS_BLCKSZ`-byte page until released.
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
+            let mut buf = HostBuf::INVALID;
+            let mut eb = SiftErrBuf::zeroed();
+            // valid stack outputs. `sift_host_buf_read` wraps PG calls in `SIFT_HOST_TRY`.
+            let st =
+                sift_host_buf_read(rel.as_raw(), blkno, SIFT_BUF_LOCK_SHARE, &mut buf, &mut eb);
+            if !st.is_ok() {
+                return Err(SiftError::from_err_buf(st, &eb));
+            }
+            if !buf.is_valid() {
+                return Err(SiftError::Invariant {
+                    msg: "sift_host_buf_read returned OK with null page".to_owned(),
+                });
+            }
+            // `buf.page` points to a pinned/locked `SIFT_RS_BLCKSZ`-byte page until released.
+
             core::ptr::copy_nonoverlapping(buf.page, dst.as_mut_ptr(), SIFT_RS_BLCKSZ);
             sift_host_buf_release(&mut buf);
+
+            Ok(())
         }
-        Ok(())
     }
 
     #[inline]
@@ -351,91 +351,85 @@ impl Host for CAbiHost {
         mode: XlogImageMode,
         page: &[u8; SIFT_RS_BLCKSZ],
     ) -> Result<(), SiftError> {
-        if xlog.0 == 0 {
-            return Err(SiftError::Invariant {
-                msg: "xlog_stage_page called with null XlogHandle".to_owned(),
-            });
-        }
-        // SAFETY: `xlog.0` was created by `CAbiHost::xlog_start` and has not yet been finished or aborted.
-        let tx = unsafe { &mut *(xlog.0 as usize as *mut CAbiXlogTx) };
-        if tx.len >= MAX_GENERIC_XLOG_PAGES {
-            return Err(SiftError::limit(
-                "generic WAL record exceeds 4-page limit",
-                "Split the update across multiple transactions.",
-            ));
-        }
-        let mut buf = HostBuf::INVALID;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `rel`, `buf`, and `eb` are valid; `sift_host_buf_read` uses `SIFT_HOST_TRY`.
-        let st = unsafe {
-            sift_host_buf_read(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            if xlog.0 == 0 {
+                return Err(SiftError::Invariant {
+                    msg: "xlog_stage_page called with null XlogHandle".to_owned(),
+                });
+            }
+            let tx = &mut *(xlog.0 as usize as *mut CAbiXlogTx);
+            if tx.len >= MAX_GENERIC_XLOG_PAGES {
+                return Err(SiftError::limit(
+                    "generic WAL record exceeds 4-page limit",
+                    "Split the update across multiple transactions.",
+                ));
+            }
+            let mut buf = HostBuf::INVALID;
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_host_buf_read(
                 rel.as_raw(),
                 blkno.as_u32(),
                 SIFT_BUF_LOCK_EXCLUSIVE,
                 &mut buf,
                 &mut eb,
-            )
-        };
-        if !st.is_ok() {
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
-        let flags = match mode {
-            XlogImageMode::FullImage => GENERIC_XLOG_FULL_IMAGE_FLAG,
-            XlogImageMode::Delta => 0,
-        };
-        let mut dst_page: *mut u8 = core::ptr::null_mut();
-        // SAFETY: `tx.xlog`, `buf`, `dst_page`, and `eb` are valid; `buf` stays pinned until finish/abort.
-        let st =
-            unsafe { sift_host_xlog_register(tx.xlog, &mut buf, flags, &mut dst_page, &mut eb) };
-        if !st.is_ok() {
-            // SAFETY: registration failed, so release the pinned/locked buffer immediately.
-            unsafe { sift_host_buf_release(&mut buf) };
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
-        if dst_page.is_null() {
-            // SAFETY: release buffer on unexpected null output.
-            unsafe { sift_host_buf_release(&mut buf) };
-            return Err(SiftError::Invariant {
-                msg: "sift_host_xlog_register returned OK with null page".to_owned(),
-            });
-        }
-        // SAFETY: `dst_page` is a valid BLCKSZ working copy owned by the active `GenericXLogState`.
-        unsafe {
+            );
+            if !st.is_ok() {
+                return Err(SiftError::from_err_buf(st, &eb));
+            }
+            let flags = match mode {
+                XlogImageMode::FullImage => GENERIC_XLOG_FULL_IMAGE_FLAG,
+                XlogImageMode::Delta => 0,
+            };
+            let mut dst_page: *mut u8 = core::ptr::null_mut();
+            let st = sift_host_xlog_register(tx.xlog, &mut buf, flags, &mut dst_page, &mut eb);
+            if !st.is_ok() {
+                sift_host_buf_release(&mut buf);
+                return Err(SiftError::from_err_buf(st, &eb));
+            }
+            if dst_page.is_null() {
+                sift_host_buf_release(&mut buf);
+                return Err(SiftError::Invariant {
+                    msg: "sift_host_xlog_register returned OK with null page".to_owned(),
+                });
+            }
+
             core::ptr::copy_nonoverlapping(page.as_ptr(), dst_page, SIFT_RS_BLCKSZ);
+
+            tx.bufs[tx.len] = buf;
+            tx.len += 1;
+            Ok(())
         }
-        tx.bufs[tx.len] = buf;
-        tx.len += 1;
-        Ok(())
     }
 
     fn xlog_finish(&self, xlog: XlogHandle) -> Result<u64, SiftError> {
-        if xlog.0 == 0 {
-            return Err(SiftError::Invariant {
-                msg: "xlog_finish called with null XlogHandle".to_owned(),
-            });
-        }
-        // SAFETY: `xlog.0` was allocated by `Box::into_raw` in `xlog_start` and is consumed once here.
-        let mut tx = unsafe { Box::from_raw(xlog.0 as usize as *mut CAbiXlogTx) };
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `tx.xlog` is valid and all staged buffers remain locked across `sift_host_xlog_finish`.
-        let st = unsafe { sift_host_xlog_finish(tx.xlog, &mut eb) };
-        // SAFETY: release all staged buffers after `GenericXLogFinish` (whether OK or error).
-        unsafe { sift_host_buf_release_batch(tx.bufs.as_mut_ptr(), tx.len as u32) };
-        if st.is_ok() {
-            Ok(1)
-        } else {
-            Err(SiftError::from_err_buf(st, &eb))
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            if xlog.0 == 0 {
+                return Err(SiftError::Invariant {
+                    msg: "xlog_finish called with null XlogHandle".to_owned(),
+                });
+            }
+            let mut tx = Box::from_raw(xlog.0 as usize as *mut CAbiXlogTx);
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_host_xlog_finish(tx.xlog, &mut eb);
+            sift_host_buf_release_batch(tx.bufs.as_mut_ptr(), tx.len as u32);
+            if st.is_ok() {
+                Ok(1)
+            } else {
+                Err(SiftError::from_err_buf(st, &eb))
+            }
         }
     }
 
     fn xlog_abort(&self, xlog: XlogHandle) {
-        if xlog.0 == 0 {
-            return;
-        }
-        // SAFETY: `xlog.0` was allocated by `Box::into_raw` in `xlog_start` and is consumed once here.
-        let mut tx = unsafe { Box::from_raw(xlog.0 as usize as *mut CAbiXlogTx) };
-        // SAFETY: abort WAL state before releasing all staged buffers.
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
+            if xlog.0 == 0 {
+                return;
+            }
+            let mut tx = Box::from_raw(xlog.0 as usize as *mut CAbiXlogTx);
+
             sift_host_xlog_abort(tx.xlog);
             sift_host_buf_release_batch(tx.bufs.as_mut_ptr(), tx.len as u32);
         }

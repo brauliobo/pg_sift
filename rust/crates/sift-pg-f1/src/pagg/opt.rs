@@ -93,9 +93,7 @@ pub unsafe extern "C" fn sift_cpagg_auto_list(
         }
         let s = CStr::from_ptr(p).to_bytes();
         let is_auto = s.starts_with(b"auto") && (s.len() == 4 || s[4] == b':' || s[4] == b' ');
-        if !autolist.is_null() {
-            *autolist = is_auto;
-        }
+        sift_pg_base::guard::write_opt(autolist, is_auto);
         if is_auto {
             p = p.add(4);
             while *p == (b' ' as c_char) {
@@ -235,47 +233,47 @@ pub(crate) fn max_meas_limit() -> usize {
 /// # Safety
 /// `s` and `spec` must be valid.
 pub unsafe fn sift_cpagg_spec_default(s: *const SiftColSchema, spec: *mut SiftCPaggSpecC) {
-    if s.is_null() || spec.is_null() {
-        return;
-    }
-    // SAFETY: `spec` is writable; zero-initialize.
-    unsafe { ptr::write_bytes(spec, 0, 1) };
-    // SAFETY: caller guarantees valid `s` and `spec`.
-    let (sr, sp) = unsafe { (&*s, &mut *spec) };
-    let max_dims = max_dims_limit();
-    let max_rollups = max_rollups_limit();
-    sp.max_groups = f1_limit(c"cube_groups", i64::from(SIFT_PAGG_DEF_GROUPS)).max(0) as u32;
-    sp.permille = SIFT_PAGG_DEF_PERMILLE;
-    let ncols = sr.ncols.max(0) as usize;
-    // SAFETY: `sr.cols` holds `ncols` entries.
-    let cols = unsafe { slice::from_raw_parts(sr.cols, ncols) };
-    for (c, d) in cols.iter().enumerate() {
-        if dim_ok_inner(sr, d) && d.parent < 0 && (sp.ndims as usize) < max_dims {
-            add_dim(sr, sp, c, false);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || spec.is_null() {
+            return;
         }
-    }
-    for (c, d) in cols.iter().enumerate() {
-        if (sp.nrollups as usize) >= max_rollups {
-            break;
-        }
-        if d.kind == SIFT_COLK_GROUP && d.parent < 0 {
-            let mut ru = SiftCPaggRollupC {
-                list: c as i16,
-                ..SiftCPaggRollupC::default()
-            };
-            for (k, cd) in cols.iter().enumerate() {
-                if i32::from(cd.parent) == (c as i32)
-                    && dim_ok_inner(sr, cd)
-                    && (ru.ndims as usize) < SIFT_PAGG_MAX_RDIMS
-                {
-                    ru.dim[ru.ndims as usize] = k as i16;
-                    ru.ndims += 1;
-                }
+        ptr::write_bytes(spec, 0, 1);
+        let (sr, sp) = (&*s, &mut *spec);
+        let max_dims = max_dims_limit();
+        let max_rollups = max_rollups_limit();
+        sp.max_groups = f1_limit(c"cube_groups", i64::from(SIFT_PAGG_DEF_GROUPS)).max(0) as u32;
+        sp.permille = SIFT_PAGG_DEF_PERMILLE;
+        let ncols = sr.ncols.max(0) as usize;
+        let cols = slice::from_raw_parts(sr.cols, ncols);
+        for (c, d) in cols.iter().enumerate() {
+            if dim_ok_inner(sr, d) && d.parent < 0 && (sp.ndims as usize) < max_dims {
+                add_dim(sr, sp, c, false);
             }
-            rollup_measures(sr, c as i16, &mut ru);
-            if ru.ndims > 0 {
-                sp.rollup[sp.nrollups as usize] = ru;
-                sp.nrollups += 1;
+        }
+        for (c, d) in cols.iter().enumerate() {
+            if (sp.nrollups as usize) >= max_rollups {
+                break;
+            }
+            if d.kind == SIFT_COLK_GROUP && d.parent < 0 {
+                let mut ru = SiftCPaggRollupC {
+                    list: c as i16,
+                    ..SiftCPaggRollupC::default()
+                };
+                for (k, cd) in cols.iter().enumerate() {
+                    if i32::from(cd.parent) == (c as i32)
+                        && dim_ok_inner(sr, cd)
+                        && (ru.ndims as usize) < SIFT_PAGG_MAX_RDIMS
+                    {
+                        ru.dim[ru.ndims as usize] = k as i16;
+                        ru.ndims += 1;
+                    }
+                }
+                rollup_measures(sr, c as i16, &mut ru);
+                if ru.ndims > 0 {
+                    sp.rollup[sp.nrollups as usize] = ru;
+                    sp.nrollups += 1;
+                }
             }
         }
     }
@@ -328,25 +326,25 @@ pub unsafe extern "C" fn sift_cpagg_cal_count(s: *const SiftColSchema) -> c_int 
 /// # Safety
 /// `s` and `spec` must be valid.
 pub unsafe fn sift_cpagg_spec_calendar(s: *const SiftColSchema, spec: *mut SiftCPaggSpecC) {
-    if s.is_null() || spec.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid `s` and `spec`.
-    let (sr, sp) = unsafe { (&*s, &mut *spec) };
-    // SAFETY: `s` is valid.
-    let cnt = unsafe { sift_cpagg_cal_count(s) }.max(0) as usize;
-    make_room(sr, sp, cnt);
-    let max_dims = max_dims_limit();
-    let ncols = sr.ncols.max(0) as usize;
-    // SAFETY: `sr.cols` holds `ncols` entries.
-    let cols = unsafe { slice::from_raw_parts(sr.cols, ncols) };
-    for (c, d) in cols.iter().enumerate() {
-        if cal_type_inner(sr, c)
-            && depth1(sr, d)
-            && !def_needs_wide(d)
-            && (sp.ndims as usize) < max_dims
-        {
-            add_dim(sr, sp, c, true);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || spec.is_null() {
+            return;
+        }
+        let (sr, sp) = (&*s, &mut *spec);
+        let cnt = sift_cpagg_cal_count(s).max(0) as usize;
+        make_room(sr, sp, cnt);
+        let max_dims = max_dims_limit();
+        let ncols = sr.ncols.max(0) as usize;
+        let cols = slice::from_raw_parts(sr.cols, ncols);
+        for (c, d) in cols.iter().enumerate() {
+            if cal_type_inner(sr, c)
+                && depth1(sr, d)
+                && !def_needs_wide(d)
+                && (sp.ndims as usize) < max_dims
+            {
+                add_dim(sr, sp, c, true);
+            }
         }
     }
 }
@@ -361,29 +359,29 @@ pub unsafe fn sift_cpagg_cal_missing(
     out: *mut c_int,
     max: c_int,
 ) -> c_int {
-    if s.is_null() || spec.is_null() {
-        return 0;
-    }
-    // SAFETY: caller guarantees valid `s` and `spec`.
-    let (sr, sp) = unsafe { (&*s, &*spec) };
-    let ncols = sr.ncols.max(0) as usize;
-    // SAFETY: `sr.cols` holds `ncols` entries.
-    let cols = unsafe { slice::from_raw_parts(sr.cols, ncols) };
-    let mut n: c_int = 0;
-    for (c, d) in cols.iter().enumerate() {
-        if !cal_type_inner(sr, c) || !depth1(sr, d) || def_needs_wide(d) {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || spec.is_null() {
+            return 0;
         }
-        let have = sp.dim[..sp.ndims as usize]
-            .iter()
-            .any(|dm| i32::from(dm.leaf) == (c as i32) && dm.cal);
-        if !have {
-            if n < max && !out.is_null() {
-                // SAFETY: `n < max`.
-                unsafe { *out.add(n as usize) = c as c_int };
+        let (sr, sp) = (&*s, &*spec);
+        let ncols = sr.ncols.max(0) as usize;
+        let cols = slice::from_raw_parts(sr.cols, ncols);
+        let mut n: c_int = 0;
+        for (c, d) in cols.iter().enumerate() {
+            if !cal_type_inner(sr, c) || !depth1(sr, d) || def_needs_wide(d) {
+                continue;
             }
-            n += 1;
+            let have = sp.dim[..sp.ndims as usize]
+                .iter()
+                .any(|dm| i32::from(dm.leaf) == (c as i32) && dm.cal);
+            if !have {
+                if n < max && !out.is_null() {
+                    *out.add(n as usize) = c as c_int;
+                }
+                n += 1;
+            }
         }
+        n
     }
-    n
 }

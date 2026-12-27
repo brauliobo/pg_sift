@@ -55,14 +55,14 @@ use crate::f2::storage::abi::consts::{
 };
 
 #[inline]
-unsafe fn sift_host_pin_heap() {
+fn sift_host_pin_heap() {
     unsafe { crate::f2::storage::compact::exec_core::batch_api::sift_host_pin_heap() };
 }
 
 use crate::f2::storage::compact::exec_core::batch_api::sift_f2s_bridge_needed;
 
 #[inline]
-unsafe fn sift_f2s_bridge_finish(slot: c_int, committed: bool) {
+fn sift_f2s_bridge_finish(slot: c_int, committed: bool) {
     unsafe { crate::host::sift_f2s_bridge_finish(slot, committed) };
 }
 

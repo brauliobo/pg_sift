@@ -35,89 +35,84 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
     f: *mut SiftPreaggFcols,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a9 = leaf::preaggregate_pg::AggSpecNvec::new(
-        9,
-        ptr::null_mut::<core::ffi::c_void>(),
-        ptr::null_mut::<core::ffi::c_void>(),
-        spec.cast_mut(),
-    );
-    unsafe { a9.call(err) };
-    let nfcols = a9.index0;
-    let nflt = a9.index1 as usize;
-    let nvec = a9.index2.max(1) as usize;
-    let fvec = a9.index3 as usize;
-    let clause_sz = a9.value0 as usize;
-    let filter_list = a9.arg1;
-    let nf = nfcols.max(1) as usize;
-    let vec_p = unsafe { pg_mcxt_alloc(ptr::null_mut(), nf * size_of::<CSiftVec>(), 0, true, err) };
-    let val_p = unsafe {
-        pg_mcxt_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut a9 = leaf::preaggregate_pg::AggSpecNvec::new(
+            9,
+            ptr::null_mut::<core::ffi::c_void>(),
+            ptr::null_mut::<core::ffi::c_void>(),
+            spec.cast_mut(),
+        );
+        a9.call(err);
+        let nfcols = a9.index0;
+        let nflt = a9.index1 as usize;
+        let nvec = a9.index2.max(1) as usize;
+        let fvec = a9.index3 as usize;
+        let clause_sz = a9.value0 as usize;
+        let filter_list = a9.arg1;
+        let nf = nfcols.max(1) as usize;
+        let vec_p = pg_mcxt_alloc(ptr::null_mut(), nf * size_of::<CSiftVec>(), 0, true, err);
+        let val_p = pg_mcxt_alloc(
             ptr::null_mut(),
             nf * SIFT_VEC_WORDS * size_of::<u64>(),
             0,
             true,
             err,
-        )
-    };
-    let arg_p = unsafe {
-        pg_mcxt_alloc(
+        );
+        let arg_p = pg_mcxt_alloc(
             ptr::null_mut(),
             nvec * size_of::<*mut CSiftVec>(),
             0,
             true,
             err,
-        )
-    };
-    let cl_p = unsafe { pg_mcxt_alloc(ptr::null_mut(), nflt.max(1) * clause_sz, 0, true, err) };
-    let ok_p = unsafe {
-        pg_mcxt_alloc(
+        );
+        let cl_p = pg_mcxt_alloc(ptr::null_mut(), nflt.max(1) * clause_sz, 0, true, err);
+        let ok_p = pg_mcxt_alloc(
             ptr::null_mut(),
             nflt.max(1) * size_of::<bool>(),
             0,
             true,
             err,
-        )
-    };
-    if vec_p.is_null() || val_p.is_null() || arg_p.is_null() || cl_p.is_null() || ok_p.is_null() {
-        return false;
-    }
-    unsafe {
+        );
+        if vec_p.is_null() || val_p.is_null() || arg_p.is_null() || cl_p.is_null() || ok_p.is_null()
+        {
+            return false;
+        }
+
         (*f).vec = vec_p.cast();
         (*f).valid = val_p.cast();
         (*f).argvec = arg_p.cast();
         (*f).clauses = cl_p;
         (*f).clause_ok = ok_p.cast();
-    }
-    for c in 0..nfcols as usize {
-        let data = unsafe {
-            pg_mcxt_alloc(
+
+        for c in 0..nfcols as usize {
+            let data = pg_mcxt_alloc(
                 ptr::null_mut(),
                 SIFT_VEC_LEN * size_of::<CSiftStrView>() + SIFT_VEC_PAD,
                 SIFT_VEC_ALIGN,
                 false,
                 err,
-            )
-        };
-        if data.is_null() {
-            return false;
-        }
-        unsafe {
+            );
+            if data.is_null() {
+                return false;
+            }
+
             (*(*f).vec.add(c)).data = data;
             *(*f).argvec.add(fvec + c) = (*f).vec.add(c);
         }
-    }
-    for k in 0..nflt {
-        let mut ba = leaf::preaggregate_pg::AggClauseBind::new(
-            unsafe { pg_list_nth(filter_list.cast(), k as c_int) },
-            spec.cast_mut(),
-            (unsafe { cl_p.cast::<u8>().add(k * clause_sz) }).cast(),
-        );
-        if unsafe { ba.call(err) } != SiftStatus::Ok {
-            return false;
+        for k in 0..nflt {
+            let mut ba = leaf::preaggregate_pg::AggClauseBind::new(
+                pg_list_nth(filter_list.cast(), k as c_int),
+                spec.cast_mut(),
+                (cl_p.cast::<u8>().add(k * clause_sz)).cast(),
+            );
+            if ba.call(err) != SiftStatus::Ok {
+                return false;
+            }
+            *(*f).clause_ok.add(k) = ba.flag0;
         }
-        unsafe { *(*f).clause_ok.add(k) = ba.flag0 };
+        true
     }
-    true
 }
 
 pub(crate) unsafe fn sift_f2e_pg_clause_npred(clauses: *const c_void, fidx: c_int) -> c_int {
@@ -530,6 +525,8 @@ pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
         keys.cast_mut().cast(),
         argvec.cast(),
     );
-    unsafe { a.call(err) };
-    unsafe { *argvec.add(agg as usize) = ptr::null_mut() };
+    unsafe {
+        a.call(err);
+        *argvec.add(agg as usize) = ptr::null_mut();
+    }
 }

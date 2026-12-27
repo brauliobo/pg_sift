@@ -151,20 +151,21 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *ok_out = false;
-    let mut sec = unsafe { sift_pg_part_section(part, SEC_SCOPE_HDR) };
-    let mut cow = ptr::null();
-    if unsafe { !sift_pg_part_section(part, SEC_SCOPE_COW_DIR).is_null() } {
-        crate::try_status!(unsafe { sift_rs_f2b_cow_open(rel, part, sec.cast(), &mut cow, err) });
-    }
-    let mut root_prefix = 0u32;
-    let mut nextents = 0u32;
-    let mut extents = ptr::null_mut();
-    let root = unsafe { sift_pg_part_section(part, SEC_SCOPE_ROOT) };
-    if !root.is_null() {
-        sec = root;
-        crate::try_status!(unsafe {
-            sift_rs_f2b_scope_root_read(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *ok_out = false;
+        let mut sec = sift_pg_part_section(part, SEC_SCOPE_HDR);
+        let mut cow = ptr::null();
+        if !sift_pg_part_section(part, SEC_SCOPE_COW_DIR).is_null() {
+            crate::try_status!(sift_rs_f2b_cow_open(rel, part, sec.cast(), &mut cow, err));
+        }
+        let mut root_prefix = 0u32;
+        let mut nextents = 0u32;
+        let mut extents = ptr::null_mut();
+        let root = sift_pg_part_section(part, SEC_SCOPE_ROOT);
+        if !root.is_null() {
+            sec = root;
+            crate::try_status!(sift_rs_f2b_scope_root_read(
                 rel,
                 part,
                 sec.cast(),
@@ -172,113 +173,107 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
                 &mut nextents,
                 &mut root_prefix,
                 err,
-            )
-        });
-    }
-    let packed_len = if !cow.is_null() {
-        unsafe { (*cow).len }
-    } else if !sec.is_null() {
-        unsafe { (*sec).len - u64::from(root_prefix) }
-    } else {
-        0
-    };
-    if packed_len < (size_of::<CScopeChunkTreeHdr>() as u64) {
-        return SiftStatus::Ok;
-    }
-    let want_cache = (flags & SIFT_SMETA_OPEN_NO_CACHE_PUT) != 0;
-    let r_aligned = maxalign(size_of::<CScopeChunkReader>() as u64) as usize;
-    let alloc_sz = if want_cache {
-        r_aligned + 16 * SIFT_PART_READ_PAGE_SIZE
-    } else {
-        size_of::<CScopeChunkReader>()
-    };
-    let r_raw = unsafe { crate::f2::scope::store::common::host_alloc_cur(alloc_sz, true, err) };
-    if r_raw.is_null() {
-        return SiftStatus::ErrOom;
-    }
-    let r = unsafe { &mut *r_raw.cast::<CScopeChunkReader>() };
-    r.rel = rel;
-    r.part = part;
-    r.sec = sec.cast();
-    r.cow = cow;
-    r.root_prefix = root_prefix;
-    r.nextents = nextents;
-    r.extents = extents;
-    r.cx = sift_host_current_mcxt();
-    r.no_put = want_cache;
-    r.nlru = SIFT_SCOPE_SUB_LRU_SLOTS as u32;
-    if want_cache {
-        r.cow_read_page = unsafe { r_raw.byte_add(r_aligned) };
-        unsafe { sift_pg_part_set_read_page_if_unset(part.cast_mut(), r.cow_read_page, 15) };
-    }
-    if !cow.is_null() {
-        let cn = unsafe { (*cow).n as usize };
-        let cp = unsafe {
-            crate::f2::scope::store::common::host_alloc_cur(
+            ));
+        }
+        let packed_len = if !cow.is_null() {
+            (*cow).len
+        } else if !sec.is_null() {
+            (*sec).len - u64::from(root_prefix)
+        } else {
+            0
+        };
+        if packed_len < (size_of::<CScopeChunkTreeHdr>() as u64) {
+            return SiftStatus::Ok;
+        }
+        let want_cache = (flags & SIFT_SMETA_OPEN_NO_CACHE_PUT) != 0;
+        let r_aligned = maxalign(size_of::<CScopeChunkReader>() as u64) as usize;
+        let alloc_sz = if want_cache {
+            r_aligned + 16 * SIFT_PART_READ_PAGE_SIZE
+        } else {
+            size_of::<CScopeChunkReader>()
+        };
+        let r_raw = crate::f2::scope::store::common::host_alloc_cur(alloc_sz, true, err);
+        if r_raw.is_null() {
+            return SiftStatus::ErrOom;
+        }
+        let r = &mut *r_raw.cast::<CScopeChunkReader>();
+        r.rel = rel;
+        r.part = part;
+        r.sec = sec.cast();
+        r.cow = cow;
+        r.root_prefix = root_prefix;
+        r.nextents = nextents;
+        r.extents = extents;
+        r.cx = sift_host_current_mcxt();
+        r.no_put = want_cache;
+        r.nlru = SIFT_SCOPE_SUB_LRU_SLOTS as u32;
+        if want_cache {
+            r.cow_read_page = r_raw.byte_add(r_aligned);
+            sift_pg_part_set_read_page_if_unset(part.cast_mut(), r.cow_read_page, 15);
+        }
+        if !cow.is_null() {
+            let cn = (*cow).n as usize;
+            let cp = crate::f2::scope::store::common::host_alloc_cur(
                 cn.max(1) * size_of::<*mut c_void>(),
                 true,
                 err,
-            )
-        };
-        let ce = unsafe {
-            crate::f2::scope::store::common::host_alloc_cur(
+            );
+            let ce = crate::f2::scope::store::common::host_alloc_cur(
                 cn.max(1) * size_of::<u64>(),
                 false,
                 err,
-            )
-        };
-        if cp.is_null() || ce.is_null() {
-            return SiftStatus::ErrOom;
+            );
+            if cp.is_null() || ce.is_null() {
+                return SiftStatus::ErrOom;
+            }
+            r.cow_parts = cp.cast();
+            r.cow_ends = ce.cast();
+            let mut end = 0u64;
+            for i in 0..cn {
+                end += (*cow.add(1).cast::<CScopeCowSpan>().add(i)).len;
+                *r.cow_ends.add(i) = end;
+            }
         }
-        r.cow_parts = cp.cast();
-        r.cow_ends = ce.cast();
-        let mut end = 0u64;
-        for i in 0..cn {
-            end += unsafe { (*cow.add(1).cast::<CScopeCowSpan>().add(i)).len };
-            unsafe { *r.cow_ends.add(i) = end };
-        }
-    }
-    let mut first = [0u8; 4096];
-    let head_n = packed_len.min(4096);
-    crate::try_status!(unsafe {
-        sift_f2b_hook_ctree_packed_read(r_raw, 0, head_n, first.as_mut_ptr().cast(), err)
-    });
-    let mut hdr = CScopeChunkTreeHdr::default();
-    let mut nspans_i = 0u32;
-    if !unsafe {
-        sift_rs_f2b_ctree_validate_hdr(
+        let mut first = [0u8; 4096];
+        let head_n = packed_len.min(4096);
+        crate::try_status!(sift_f2b_hook_ctree_packed_read(
+            r_raw,
+            0,
+            head_n,
+            first.as_mut_ptr().cast(),
+            err
+        ));
+        let mut hdr = CScopeChunkTreeHdr::default();
+        let mut nspans_i = 0u32;
+        if !sift_rs_f2b_ctree_validate_hdr(
             first.as_ptr(),
             packed_len,
             !cow.is_null(),
             nextents,
             &mut hdr,
             &mut nspans_i,
-        )
-    } {
-        return SiftStatus::Ok;
-    }
-    let mut halloc: Vec<u8> = Vec::new();
-    let hbuf_ptr = if u64::from(hdr.hot_hdr_off) > head_n {
-        halloc.resize(hdr.hot_hdr_off as usize, 0);
-        halloc[..head_n as usize].copy_from_slice(&first[..head_n as usize]);
-        crate::try_status!(unsafe {
-            sift_f2b_hook_ctree_packed_read(
+        ) {
+            return SiftStatus::Ok;
+        }
+        let mut halloc: Vec<u8> = Vec::new();
+        let hbuf_ptr = if u64::from(hdr.hot_hdr_off) > head_n {
+            halloc.resize(hdr.hot_hdr_off as usize, 0);
+            halloc[..head_n as usize].copy_from_slice(&first[..head_n as usize]);
+            crate::try_status!(sift_f2b_hook_ctree_packed_read(
                 r_raw,
                 head_n,
                 u64::from(hdr.hot_hdr_off) - head_n,
                 halloc.as_mut_ptr().add(head_n as usize).cast(),
                 err,
-            )
-        });
-        halloc.as_ptr()
-    } else {
-        first.as_ptr()
-    };
-    unsafe { sift_pg_rel_locator_hash(rel, &mut r.locator, &mut r.relhash) };
-    r.hdr = hdr;
-    let mut pop_ok = false;
-    crate::try_status!(unsafe {
-        sift_rs_f2b_ctree_populate_reader(
+            ));
+            halloc.as_ptr()
+        } else {
+            first.as_ptr()
+        };
+        sift_pg_rel_locator_hash(rel, &mut r.locator, &mut r.relhash);
+        r.hdr = hdr;
+        let mut pop_ok = false;
+        crate::try_status!(sift_rs_f2b_ctree_populate_reader(
             r_raw.cast(),
             hbuf_ptr,
             nspans_i,
@@ -286,54 +281,50 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
             !cow.is_null(),
             &mut pop_ok,
             err,
-        )
-    });
-    if !pop_ok {
-        return SiftStatus::Ok;
-    }
-    let spans_ok = unsafe {
-        sift_scope_spans_valid(r.spans.as_ptr().cast(), r.nspans, r.rawlen)
+        ));
+        if !pop_ok {
+            return SiftStatus::Ok;
+        }
+        let spans_ok = sift_scope_spans_valid(r.spans.as_ptr().cast(), r.nspans, r.rawlen)
             && sift_scope_ctree_opt_blob_valid(r, &r.monthmap, r.cold_end, packed_len)
             && sift_scope_ctree_opt_blob_valid(r, &r.dset_stream, r.tail_start, packed_len)
             && sift_scope_ctree_opt_blob_valid(r, &r.lazy_groups, r.tail_start, packed_len)
-            && sift_scope_ctree_opt_blob_valid(r, &r.opt_dir, r.tail_start, packed_len)
-    };
-    if !spans_ok {
-        return SiftStatus::Ok;
-    }
-    if !cow.is_null() && r.em_start < r.route_start {
-        let mut em_ok = false;
-        crate::try_status!(unsafe {
-            sift_rs_f2b_ctree_read_em_dir(r, packed_len, &mut em_ok, err)
-        });
-        if !em_ok {
+            && sift_scope_ctree_opt_blob_valid(r, &r.opt_dir, r.tail_start, packed_len);
+        if !spans_ok {
             return SiftStatus::Ok;
         }
-    }
-    let obj = SiftScopeSectionC {
-        p: ptr::null(),
-        off: 0,
-        len: r.rawlen,
-        read: sift_ctree_read as *const c_void,
-        arg: r_raw,
-    };
-    let mut opened = false;
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scope_meta_open_range(
+        if !cow.is_null() && r.em_start < r.route_start {
+            let mut em_ok = false;
+            crate::try_status!(sift_rs_f2b_ctree_read_em_dir(
+                r, packed_len, &mut em_ok, err
+            ));
+            if !em_ok {
+                return SiftStatus::Ok;
+            }
+        }
+        let obj = SiftScopeSectionC {
+            p: ptr::null(),
+            off: 0,
+            len: r.rawlen,
+            read: sift_ctree_read as *const c_void,
+            arg: r_raw,
+        };
+        let mut opened = false;
+        crate::try_status!(sift_rs_f2a_scope_meta_open_range(
             m_ptr.cast::<SiftScopeMetaC>(),
             &obj,
             flags,
             &mut opened,
             err,
-        )
-    });
-    if opened {
-        let m = unsafe { &mut *m_ptr.cast::<SiftScopeMetaC>() };
-        m.chunk_reader = r_raw;
-        m.chunk_close = ctree_close_cb as *const c_void;
-        m.chunk_rebind = ctree_set_rel_cb as *const c_void;
-        m.chunk_trim = ctree_trim_cb as *const c_void;
-        *ok_out = true;
+        ));
+        if opened {
+            let m = &mut *m_ptr.cast::<SiftScopeMetaC>();
+            m.chunk_reader = r_raw;
+            m.chunk_close = ctree_close_cb as *const c_void;
+            m.chunk_rebind = ctree_set_rel_cb as *const c_void;
+            m.chunk_trim = ctree_trim_cb as *const c_void;
+            *ok_out = true;
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }

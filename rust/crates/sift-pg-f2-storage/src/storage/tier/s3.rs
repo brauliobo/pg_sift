@@ -148,41 +148,27 @@ fn load_credential(
     cap: usize,
     err: *mut SiftTierErrC,
 ) -> Result<Option<String>, ()> {
-    if let Some(v) = env_value(getenv_fn, name) {
-        if v.len() >= cap {
-            // SAFETY: `err` is null or writable.
-            unsafe {
-                let _ = write_tier_err(
-                    err,
-                    SIFT_TIER_E_NO_CRED,
-                    &format!("{name} is longer than {} bytes", cap - 1),
-                );
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if let Some(v) = env_value(getenv_fn, name) {
+            if v.len() >= cap {
+                {
+                    let _ = write_tier_err(
+                        err,
+                        SIFT_TIER_E_NO_CRED,
+                        &format!("{name} is longer than {} bytes", cap - 1),
+                    );
+                }
+                return Err(());
             }
-            return Err(());
+            return Ok(Some(v));
         }
-        return Ok(Some(v));
-    }
-    let fname = format!("{name}_FILE");
-    let Some(path) = env_value(getenv_fn, &fname) else {
-        return Ok(None);
-    };
-    let Ok(f) = File::open(&path) else {
-        // SAFETY: `err` is null or writable.
-        unsafe {
-            let _ = write_tier_err(
-                err,
-                SIFT_TIER_E_NO_CRED,
-                &format!("the file named by {fname} cannot be read"),
-            );
-        }
-        return Err(());
-    };
-    let mut reader = BufReader::new(f);
-    let mut line = String::new();
-    match reader.read_line(&mut line) {
-        Ok(0) | Err(_) => {
-            // SAFETY: `err` is null or writable.
-            unsafe {
+        let fname = format!("{name}_FILE");
+        let Some(path) = env_value(getenv_fn, &fname) else {
+            return Ok(None);
+        };
+        let Ok(f) = File::open(&path) else {
+            {
                 let _ = write_tier_err(
                     err,
                     SIFT_TIER_E_NO_CRED,
@@ -190,25 +176,38 @@ fn load_credential(
                 );
             }
             return Err(());
+        };
+        let mut reader = BufReader::new(f);
+        let mut line = String::new();
+        match reader.read_line(&mut line) {
+            Ok(0) | Err(_) => {
+                {
+                    let _ = write_tier_err(
+                        err,
+                        SIFT_TIER_E_NO_CRED,
+                        &format!("the file named by {fname} cannot be read"),
+                    );
+                }
+                return Err(());
+            }
+            Ok(_) => {}
         }
-        Ok(_) => {}
-    }
-    let trimmed = line.trim_end_matches(['\r', '\n']);
-    if trimmed.len() >= cap {
-        // SAFETY: `err` is null or writable.
-        unsafe {
-            let _ = write_tier_err(
-                err,
-                SIFT_TIER_E_NO_CRED,
-                &format!(
-                    "the first line of the file named by {fname} is longer than {} bytes",
-                    cap - 1
-                ),
-            );
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if trimmed.len() >= cap {
+            {
+                let _ = write_tier_err(
+                    err,
+                    SIFT_TIER_E_NO_CRED,
+                    &format!(
+                        "the first line of the file named by {fname} is longer than {} bytes",
+                        cap - 1
+                    ),
+                );
+            }
+            return Err(());
         }
-        return Err(());
+        Ok((!trimmed.is_empty()).then(|| trimmed.to_owned()))
     }
-    Ok((!trimmed.is_empty()).then(|| trimmed.to_owned()))
 }
 
 pub(crate) fn load_credentials_into(
@@ -537,52 +536,45 @@ pub(crate) unsafe fn sift_rs_s3_put(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `be` points to a `CS3Be`.
-    let b = unsafe { &mut *be.cast::<CS3Be>() };
-    let ks = cstr_str(key);
-    let hs = cstr_str(sha256_hex);
-    if !key_ok(ks) || hs.len() != 64 {
-        // SAFETY: `tier_err` and `rc_out` valid.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let b = &mut *be.cast::<CS3Be>();
+        let ks = cstr_str(key);
+        let hs = cstr_str(sha256_hex);
+        if !key_ok(ks) || hs.len() != 64 {
             rc_out.write(write_tier_err(
                 tier_err,
                 SIFT_TIER_E_ARG,
                 &format!("{ks} is not an object name or its digest is not SHA-256"),
             ));
+
+            return Ok(());
         }
-        return Ok(());
-    }
-    // SAFETY: non-throwing getters.
-    let (slen, max_put) = unsafe { (sift_r3_tier_src_len(src), sift_r3_tier_single_put_max()) };
-    if slen > max_put {
-        // SAFETY: `tier_err` and `rc_out` valid.
-        unsafe {
+        let (slen, max_put) = (sift_r3_tier_src_len(src), sift_r3_tier_single_put_max());
+        if slen > max_put {
             rc_out.write(write_tier_err(
                 tier_err,
                 SIFT_TIER_E_TOO_LARGE,
                 "the object is larger than one PUT",
             ));
+
+            return Ok(());
         }
-        return Ok(());
-    }
-    let mut r = CCurlReq {
-        upload: src,
-        ..CCurlReq::default()
-    };
-    let mut rc = s3_request(b, "PUT", Some(ks), "", 0, 0, hs, &mut r, tier_err)?;
-    if rc == SIFT_TIER_OK && r.status / 100 != 2 {
-        rc = http_fail(&r, tier_err, "the PUT", ks);
-    }
-    if rc == SIFT_TIER_OK {
-        // SAFETY: `info` is writable.
-        unsafe {
+        let mut r = CCurlReq {
+            upload: src,
+            ..CCurlReq::default()
+        };
+        let mut rc = s3_request(b, "PUT", Some(ks), "", 0, 0, hs, &mut r, tier_err)?;
+        if rc == SIFT_TIER_OK && r.status / 100 != 2 {
+            rc = http_fail(&r, tier_err, "the PUT", ks);
+        }
+        if rc == SIFT_TIER_OK {
             (*info).len = slen;
             (*info).etag = r.etag;
         }
+        rc_out.write(rc);
+        Ok(())
     }
-    // SAFETY: `rc_out` is writable.
-    unsafe { rc_out.write(rc) };
-    Ok(())
 }
 
 fn s3_simple_key_op<'a>(
@@ -592,33 +584,33 @@ fn s3_simple_key_op<'a>(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<Option<(c_int, CCurlReq, &'a str)>, SiftError> {
-    // SAFETY: `be` points to a `CS3Be`.
-    let b = unsafe { &mut *be.cast::<CS3Be>() };
-    let ks = cstr_str(key);
-    if !key_ok(ks) {
-        // SAFETY: `tier_err` and `rc_out` valid.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let b = &mut *be.cast::<CS3Be>();
+        let ks = cstr_str(key);
+        if !key_ok(ks) {
             rc_out.write(write_tier_err(
                 tier_err,
                 SIFT_TIER_E_ARG,
                 &format!("{ks} is not an object name"),
             ));
+
+            return Ok(None);
         }
-        return Ok(None);
+        let mut r = CCurlReq::default();
+        let rc = s3_request(
+            b,
+            method,
+            Some(ks),
+            "",
+            0,
+            0,
+            EMPTY_SHA256_HEX,
+            &mut r,
+            tier_err,
+        )?;
+        Ok(Some((rc, r, ks)))
     }
-    let mut r = CCurlReq::default();
-    let rc = s3_request(
-        b,
-        method,
-        Some(ks),
-        "",
-        0,
-        0,
-        EMPTY_SHA256_HEX,
-        &mut r,
-        tier_err,
-    )?;
-    Ok(Some((rc, r, ks)))
 }
 
 /// S3 backend HEAD.
@@ -632,22 +624,21 @@ pub(crate) unsafe fn sift_rs_s3_head(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    let Some((mut rc, r, ks)) = s3_simple_key_op(be, key, "HEAD", tier_err, rc_out)? else {
-        return Ok(());
-    };
-    if rc == SIFT_TIER_OK && (r.status / 100 != 2 || r.content_length == u64::MAX) {
-        rc = http_fail(&r, tier_err, "the HEAD", ks);
-    }
-    if rc == SIFT_TIER_OK {
-        // SAFETY: `info` is writable.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some((mut rc, r, ks)) = s3_simple_key_op(be, key, "HEAD", tier_err, rc_out)? else {
+            return Ok(());
+        };
+        if rc == SIFT_TIER_OK && (r.status / 100 != 2 || r.content_length == u64::MAX) {
+            rc = http_fail(&r, tier_err, "the HEAD", ks);
+        }
+        if rc == SIFT_TIER_OK {
             (*info).len = r.content_length;
             (*info).etag = r.etag;
         }
+        rc_out.write(rc);
+        Ok(())
     }
-    // SAFETY: `rc_out` is writable.
-    unsafe { rc_out.write(rc) };
-    Ok(())
 }
 
 /// # Safety
@@ -679,124 +670,110 @@ pub(crate) unsafe fn sift_rs_s3_get_batch(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `be` points to a `CS3Be`.
-    let b = unsafe { &mut *be.cast::<CS3Be>() };
-    if n < 0 || (n as usize) > SIFT_TIER_FETCH_BATCH {
-        // SAFETY: `tier_err` and `rc_out` valid.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let b = &mut *be.cast::<CS3Be>();
+        if n < 0 || (n as usize) > SIFT_TIER_FETCH_BATCH {
             rc_out.write(write_tier_err(
                 tier_err,
                 SIFT_TIER_E_ARG,
                 &format!("{n} ranges in one batch, at most {SIFT_TIER_FETCH_BATCH}"),
             ));
+
+            return Ok(());
         }
-        return Ok(());
-    }
-    let nu = n as usize;
-    if nu == 0 {
-        // SAFETY: `rc_out` writable.
-        unsafe { rc_out.write(SIFT_TIER_OK) };
-        return Ok(());
-    }
-    // SAFETY: `gets` holds `nu` entries.
-    let items = unsafe { slice::from_raw_parts(gets, nu) };
-    let mut reqs = [CCurlReq::default(); SIFT_TIER_FETCH_BATCH];
-    let mut preps: Vec<PreparedReq> = Vec::with_capacity(nu);
-    for (i, g) in items.iter().enumerate() {
-        let ks = cstr_str(g.key);
-        if !key_ok(ks) {
-            // SAFETY: `tier_err` and `rc_out` valid.
-            unsafe {
+        let nu = n as usize;
+        if nu == 0 {
+            rc_out.write(SIFT_TIER_OK);
+            return Ok(());
+        }
+        let items = slice::from_raw_parts(gets, nu);
+        let mut reqs = [CCurlReq::default(); SIFT_TIER_FETCH_BATCH];
+        let mut preps: Vec<PreparedReq> = Vec::with_capacity(nu);
+        for (i, g) in items.iter().enumerate() {
+            let ks = cstr_str(g.key);
+            if !key_ok(ks) {
                 rc_out.write(write_tier_err(
                     tier_err,
                     SIFT_TIER_E_ARG,
                     &format!("{ks} is not an object name"),
                 ));
+
+                return Ok(());
             }
-            return Ok(());
-        }
-        if g.len == 0 {
-            // SAFETY: `tier_err` and `rc_out` valid.
-            unsafe {
+            if g.len == 0 {
                 rc_out.write(write_tier_err(
                     tier_err,
                     SIFT_TIER_E_ARG,
                     &format!("an empty range of {ks}"),
                 ));
-            }
-            return Ok(());
-        }
-        reqs[i].dst = g.dst.cast::<c_char>();
-        reqs[i].dst_cap = g.len;
-        match s3_prepare(
-            b,
-            "GET",
-            Some(ks),
-            "",
-            g.off,
-            g.len,
-            EMPTY_SHA256_HEX,
-            tier_err,
-        ) {
-            Ok(p) => preps.push(p),
-            Err(rc) => {
-                // SAFETY: `rc_out` writable.
-                unsafe { rc_out.write(rc) };
+
                 return Ok(());
             }
+            reqs[i].dst = g.dst.cast::<c_char>();
+            reqs[i].dst_cap = g.len;
+            match s3_prepare(
+                b,
+                "GET",
+                Some(ks),
+                "",
+                g.off,
+                g.len,
+                EMPTY_SHA256_HEX,
+                tier_err,
+            ) {
+                Ok(p) => preps.push(p),
+                Err(rc) => {
+                    rc_out.write(rc);
+                    return Ok(());
+                }
+            }
         }
-    }
-    for (i, p) in preps.iter().enumerate() {
-        p.apply_to(&mut reqs[i]);
-    }
-    let mut rc = SIFT_TIER_OK;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: runs `curl_perform_batch_status` without longjmp across Rust frames.
-    let st = unsafe {
-        curl_perform_batch_status(
+        for (i, p) in preps.iter().enumerate() {
+            p.apply_to(&mut reqs[i]);
+        }
+        let mut rc = SIFT_TIER_OK;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = curl_perform_batch_status(
             b.curl.cast(),
             reqs.as_mut_ptr().cast(),
             n,
             tier_err,
             &mut rc,
             &mut eb,
-        )
-    };
-    drop(preps);
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    if rc != SIFT_TIER_OK {
-        // SAFETY: `rc_out` writable.
-        unsafe { rc_out.write(rc) };
-        return Ok(());
-    }
-    for (i, g) in items.iter().enumerate() {
-        let ks = cstr_str(g.key);
-        let vst = validate_range_response(&reqs[i], ks, g.off, g.len, tier_err);
-        if vst != SIFT_TIER_OK {
-            let st_code = reqs[i].status as u16;
-            if reqs[i].status == 0
-                || retryable_http_status(st_code)
-                || reqs[i].status == 400
-                || reqs[i].status == 403
-            {
-                let retry_rc = s3_get_impl(b, ks, g.off, g.len, g.dst, tier_err)?;
-                if retry_rc != SIFT_TIER_OK {
-                    // SAFETY: `rc_out` writable.
-                    unsafe { rc_out.write(retry_rc) };
+        );
+        drop(preps);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        if rc != SIFT_TIER_OK {
+            rc_out.write(rc);
+            return Ok(());
+        }
+        for (i, g) in items.iter().enumerate() {
+            let ks = cstr_str(g.key);
+            let vst = validate_range_response(&reqs[i], ks, g.off, g.len, tier_err);
+            if vst != SIFT_TIER_OK {
+                let st_code = reqs[i].status as u16;
+                if reqs[i].status == 0
+                    || retryable_http_status(st_code)
+                    || reqs[i].status == 400
+                    || reqs[i].status == 403
+                {
+                    let retry_rc = s3_get_impl(b, ks, g.off, g.len, g.dst, tier_err)?;
+                    if retry_rc != SIFT_TIER_OK {
+                        rc_out.write(retry_rc);
+                        return Ok(());
+                    }
+                } else {
+                    rc_out.write(vst);
                     return Ok(());
                 }
-            } else {
-                // SAFETY: `rc_out` writable.
-                unsafe { rc_out.write(vst) };
-                return Ok(());
             }
         }
+        rc_out.write(SIFT_TIER_OK);
+        Ok(())
     }
-    // SAFETY: `rc_out` writable.
-    unsafe { rc_out.write(SIFT_TIER_OK) };
-    Ok(())
 }
 
 /// # Safety

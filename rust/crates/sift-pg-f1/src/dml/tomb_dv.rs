@@ -113,57 +113,47 @@ pub unsafe fn sift_dv_encode(
     rows: *const u32,
     n: u32,
 ) -> u32 {
-    if n == 0 || rows.is_null() || out.is_null() || nout.is_null() || cap.is_null() {
-        return 0;
-    }
-    // SAFETY: caller guarantees `rows` points to `n` readable `u32` values.
-    let row_slice = unsafe { slice::from_raw_parts(rows, n as usize) };
-    let Ok(encoded) = dv_encode(generation, part, xid, cid, row_slice) else {
-        return 0;
-    };
-    let added = encoded.len();
-    if added == 0 {
-        return 0;
-    }
-    // SAFETY: caller guarantees `out`, `nout`, `cap` are valid writable pointers.
-    let cur_n = unsafe { *nout } as usize;
-    // SAFETY: caller guarantees `cap` is valid.
-    let cur_cap = unsafe { *cap } as usize;
-    let need = cur_n + added;
-    // SAFETY: caller guarantees `out` is valid.
-    let mut buf = unsafe { *out };
-    if need > cur_cap {
-        let new_cap = cur_cap.saturating_mul(2).max(64).max(need);
-        let new_bytes = new_cap * size_of::<CSiftTomb>();
-        // SAFETY: `cxt` is a valid host MemoryContext (or null); `host_alloc_in` never longjmps.
-        let new_ptr = unsafe { host_alloc_in(cxt, new_bytes, false) }.cast::<CSiftTomb>();
-        if new_ptr.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n == 0 || rows.is_null() || out.is_null() || nout.is_null() || cap.is_null() {
             return 0;
         }
-        if !buf.is_null() && cur_n > 0 {
-            // SAFETY: old `buf` holds `cur_n` initialized `CSiftTomb` elements; `new_ptr` is disjoint.
-            unsafe {
+        let row_slice = slice::from_raw_parts(rows, n as usize);
+        let Ok(encoded) = dv_encode(generation, part, xid, cid, row_slice) else {
+            return 0;
+        };
+        let added = encoded.len();
+        if added == 0 {
+            return 0;
+        }
+        let cur_n = (*nout) as usize;
+        let cur_cap = (*cap) as usize;
+        let need = cur_n + added;
+        let mut buf = *out;
+        if need > cur_cap {
+            let new_cap = cur_cap.saturating_mul(2).max(64).max(need);
+            let new_bytes = new_cap * size_of::<CSiftTomb>();
+            let new_ptr = host_alloc_in(cxt, new_bytes, false).cast::<CSiftTomb>();
+            if new_ptr.is_null() {
+                return 0;
+            }
+            if !buf.is_null() && cur_n > 0 {
                 ptr::copy_nonoverlapping(buf, new_ptr, cur_n);
                 sift_host_free(buf);
+            } else if !buf.is_null() {
+                sift_host_free(buf);
             }
-        } else if !buf.is_null() {
-            // SAFETY: `buf` was allocated in the host allocator.
-            unsafe { sift_host_free(buf) };
-        }
-        buf = new_ptr;
-        // SAFETY: `out` and `cap` are valid writable pointers.
-        unsafe {
+            buf = new_ptr;
+
             *out = buf;
             *cap = new_cap as u32;
         }
+        for (i, tomb) in encoded.into_iter().enumerate() {
+            ptr::write(buf.add(cur_n + i), from_rs_tomb(tomb));
+        }
+        *nout = need as u32;
+        added as u32
     }
-    for (i, tomb) in encoded.into_iter().enumerate() {
-        // SAFETY: `buf` has capacity `>= cur_n + added`.
-        unsafe { ptr::write(buf.add(cur_n + i), from_rs_tomb(tomb)) };
-    }
-    // SAFETY: `nout` is a valid writable pointer.
-    unsafe { *nout = need as u32 };
-    added as u32
 }
 
 /// Returns total slot count of the `DVEC` record at `e[0]`, or `0` if invalid (`sift_dv_slots_of`).

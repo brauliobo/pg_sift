@@ -115,27 +115,26 @@ pub unsafe fn sift_rs_f1_alloc_extent(
     bufs: *mut i32,
     first_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    if nblocks == 0 || (!bufs.is_null() && nblocks > MAX_LOCKED_ALLOCATION_BLOCKS) {
-        return Err(invariant_err(format!(
-            "sift: cannot allocate {nblocks} locked blocks"
-        )));
-    }
-    let first = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, _, _| {
-        let mut got = 0u32;
-        let first = alloc_blocks_rs(index, metabuf, nblocks, nblocks, &mut got)?;
-        if !bufs.is_null() {
-            unsafe {
-                // SAFETY: initializes and logs `nblocks` new pages under SIFT_HOST_TRY.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if nblocks == 0 || (!bufs.is_null() && nblocks > MAX_LOCKED_ALLOCATION_BLOCKS) {
+            return Err(invariant_err(format!(
+                "sift: cannot allocate {nblocks} locked blocks"
+            )));
+        }
+        let first = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, _, _| {
+            let mut got = 0u32;
+            let first = alloc_blocks_rs(index, metabuf, nblocks, nblocks, &mut got)?;
+            if !bufs.is_null() {
                 sift_pg_base::host_result!(sift_f1c_init_new_pages_try(
                     index, first, nblocks, ptype, generation, bufs
-                ))
-            }?;
-        }
-        Ok(first)
-    })?;
-    // SAFETY: `first_out` is writable.
-    unsafe { *first_out = first };
-    Ok(())
+                ))?;
+            }
+            Ok(first)
+        })?;
+        *first_out = first;
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -147,30 +146,29 @@ pub(crate) unsafe fn sift_rs_f1_alloc_page(
     buf_out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            let buf = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, _, _| {
-                let mut got = 0u32;
-                let first = reuse_blocks(index, metabuf, 1, 1, &mut got)?;
-                if first != INVALID_BLOCK_NUMBER {
-                    host_out(INVALID_BUFFER, |output, eb2| {
-                        // SAFETY: initializes single reused page under SIFT_HOST_TRY.
-                        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                let buf = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, _, _| {
+                    let mut got = 0u32;
+                    let first = reuse_blocks(index, metabuf, 1, 1, &mut got)?;
+                    if first != INVALID_BLOCK_NUMBER {
+                        host_out(INVALID_BUFFER, |output, eb2| {
                             sift_f1c_init_new_pages_try(
                                 index, first, 1, ptype, generation, output, eb2,
                             )
-                        }
-                    })
-                } else {
-                    let (_first, buf) = extend_rel(index, metabuf, 1, ptype, generation)?;
-                    Ok(buf)
-                }
-            })?;
-            // SAFETY: `buf_out` is writable.
-            unsafe { *buf_out = buf };
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+                        })
+                    } else {
+                        let (_first, buf) = extend_rel(index, metabuf, 1, ptype, generation)?;
+                        Ok(buf)
+                    }
+                })?;
+                *buf_out = buf;
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 

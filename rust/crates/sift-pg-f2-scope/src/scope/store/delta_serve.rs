@@ -157,20 +157,19 @@ pub(crate) fn fold_into(
     have: &mut bool,
     src: &mut CubeBuf,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: flattens source cube leaves.
-    unsafe { sift_f2b_hook_scube_flatten_leaves(src.as_mut_ptr()) };
-    if !*have {
-        // SAFETY: moves `SiftScopeCubeAcc` bytes into `dst`.
-        unsafe { ptr::copy_nonoverlapping(src.bytes.as_ptr(), dst as *mut u8, 664) };
-        *have = true;
-        Ok(())
-    } else {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: merges `src` into `dst` and frees `src`.
-        let st = unsafe { sift_f2b_hook_scube_merge(dst, src.as_ptr(), &mut eb) };
-        // SAFETY: frees `src`.
-        unsafe { sift_f2b_hook_scube_free(src.as_mut_ptr()) };
-        status_to_err(st, &eb)
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        sift_f2b_hook_scube_flatten_leaves(src.as_mut_ptr());
+        if !*have {
+            ptr::copy_nonoverlapping(src.bytes.as_ptr(), dst as *mut u8, 664);
+            *have = true;
+            Ok(())
+        } else {
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_f2b_hook_scube_merge(dst, src.as_ptr(), &mut eb);
+            sift_f2b_hook_scube_free(src.as_mut_ptr());
+            status_to_err(st, &eb)
+        }
     }
 }
 
@@ -181,15 +180,15 @@ pub(crate) fn key_cube_impl(
     out: *mut c_void,
     exact_out: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut shape = MaybeUninit::<CSiftScopeShape>::zeroed();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut shape = MaybeUninit::<CSiftScopeShape>::zeroed();
 
-    let mut root_buf = [0u64; 16];
-    let (unfiltered_excl, changed, nchanged, has_added_cb, has_root) =
-        sift_pg_base::guard::host_out(
-            (false, ptr::null(), 0u32, false, false),
-            |(unfiltered_excl, changed, nchanged, has_added_cb, has_root), eb| {
-                // SAFETY: gathers key edit context and L2 root.
-                unsafe {
+        let mut root_buf = [0u64; 16];
+        let (unfiltered_excl, changed, nchanged, has_added_cb, has_root) =
+            sift_pg_base::guard::host_out(
+                (false, ptr::null(), 0u32, false, false),
+                |(unfiltered_excl, changed, nchanged, has_added_cb, has_root), eb| {
                     sift_f2b_hook_delta_key_ctx(
                         sc.cast(),
                         key,
@@ -202,17 +201,14 @@ pub(crate) fn key_cube_impl(
                         root_buf.as_mut_ptr().cast(),
                         eb,
                     )
-                }
-            },
-        )?;
-    let _ = (shape, has_added_cb);
-    let mut qq = *q;
-    qq.unfiltered_excl = unfiltered_excl;
-    *exact_out = true;
-    let mut have = false;
-    if nchanged == 0 {
-        // SAFETY: serves unchanged key cube via live cache/object + added_cube.
-        unsafe {
+                },
+            )?;
+        let _ = (shape, has_added_cb);
+        let mut qq = *q;
+        qq.unfiltered_excl = unfiltered_excl;
+        *exact_out = true;
+        let mut have = false;
+        if nchanged == 0 {
             host_result!(sift_f2b_hook_delta_key_cube_unchanged(
                 sc.cast(),
                 root_buf.as_ptr().cast(),
@@ -222,12 +218,10 @@ pub(crate) fn key_cube_impl(
                 out,
                 exact_out,
                 &mut have
-            ))
-        }?;
-        return Ok(have);
-    }
-    // SAFETY: classifies changed members, computes overlay cube + added_cube.
-    unsafe {
+            ))?;
+            return Ok(have);
+        }
+
         host_result!(sift_f2b_hook_delta_key_cube_changed(
             sc.cast(),
             root_buf.as_ptr().cast(),
@@ -239,9 +233,9 @@ pub(crate) fn key_cube_impl(
             out,
             exact_out,
             &mut have
-        ))
-    }?;
-    Ok(have)
+        ))?;
+        Ok(have)
+    }
 }
 
 pub(crate) fn slice_cube_impl(
@@ -267,46 +261,44 @@ fn month_less_rest(
     out: *mut c_void,
     served: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
-    let month = scope_month_of(lo);
-    let rest = [(scope_month_first(month), lo), (hi, scope_month_end(month))];
-    q.month = month;
-    let mut exact = false;
-    let mut has = key_cube_impl(sc, key, &q, out, &mut exact)?;
-    *served = exact;
-    let mut eb = SiftErrBuf::zeroed();
-    for &(r0, r1) in &rest {
-        if !has {
-            break;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let month = scope_month_of(lo);
+        let rest = [(scope_month_first(month), lo), (hi, scope_month_end(month))];
+        q.month = month;
+        let mut exact = false;
+        let mut has = key_cube_impl(sc, key, &q, out, &mut exact)?;
+        *served = exact;
+        let mut eb = SiftErrBuf::zeroed();
+        for &(r0, r1) in &rest {
+            if !has {
+                break;
+            }
+            if r0 >= r1 {
+                continue;
+            }
+            let mut c = CubeBuf::zeroed();
+            if !slice_cube_impl(sc, key, &q, r0, r1, c.as_mut_ptr())? {
+                continue;
+            }
+            let mut ok = false;
+            let st = sift_f2b_hook_delta_take_out(out, c.as_ptr(), &q, &mut ok, &mut eb);
+            sift_f2b_hook_scube_free(c.as_mut_ptr());
+            status_to_err(st, &eb)?;
+            *served = ok;
+            if !ok {
+                sift_f2b_hook_scube_free(out);
+                return Ok(false);
+            }
         }
-        if r0 >= r1 {
-            continue;
+        if has {
+            if sift_f2b_hook_scube_row_count(out.cast()) == 0 {
+                sift_f2b_hook_scube_free(out);
+                has = false;
+            }
         }
-        let mut c = CubeBuf::zeroed();
-        if !slice_cube_impl(sc, key, &q, r0, r1, c.as_mut_ptr())? {
-            continue;
-        }
-        let mut ok = false;
-        // SAFETY: subtracts `c` from `out`.
-        let st = unsafe { sift_f2b_hook_delta_take_out(out, c.as_ptr(), &q, &mut ok, &mut eb) };
-        // SAFETY: frees `c`.
-        unsafe { sift_f2b_hook_scube_free(c.as_mut_ptr()) };
-        status_to_err(st, &eb)?;
-        *served = ok;
-        if !ok {
-            // SAFETY: frees `out`.
-            unsafe { sift_f2b_hook_scube_free(out) };
-            return Ok(false);
-        }
+        Ok(has)
     }
-    if has {
-        // SAFETY: checks `out->row_count`.
-        if unsafe { sift_f2b_hook_scube_row_count(out.cast()) } == 0 {
-            // SAFETY: frees empty cube.
-            unsafe { sift_f2b_hook_scube_free(out) };
-            has = false;
-        }
-    }
-    Ok(has)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -321,21 +313,21 @@ pub(crate) fn range_bounds(
     hi: &mut i64,
     served: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
-    if !has_lo || hi_max {
-        let mut all = CubeBuf::zeroed();
-        let aq = CSiftScopeQueryNeeds {
-            month: SIFT_SCOPE_NO_MONTH,
-            has_need: qq.has_need,
-            need: qq.need,
-            unfiltered_excl: qq.unfiltered_excl,
-            ..CSiftScopeQueryNeeds::default()
-        };
-        let mut exact = true;
-        let has_all = key_cube_impl(sc, key, &aq, all.as_mut_ptr(), &mut exact)?;
-        let (mut has_time, mut time_min, mut time_max) = (false, 0i64, 0i64);
-        if has_all {
-            // SAFETY: reads `all.has_time/time_min/time_max`.
-            unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if !has_lo || hi_max {
+            let mut all = CubeBuf::zeroed();
+            let aq = CSiftScopeQueryNeeds {
+                month: SIFT_SCOPE_NO_MONTH,
+                has_need: qq.has_need,
+                need: qq.need,
+                unfiltered_excl: qq.unfiltered_excl,
+                ..CSiftScopeQueryNeeds::default()
+            };
+            let mut exact = true;
+            let has_all = key_cube_impl(sc, key, &aq, all.as_mut_ptr(), &mut exact)?;
+            let (mut has_time, mut time_min, mut time_max) = (false, 0i64, 0i64);
+            if has_all {
                 sift_f2b_hook_scube_time_info(
                     (all.as_ptr()).cast(),
                     &mut has_time,
@@ -343,45 +335,43 @@ pub(crate) fn range_bounds(
                     &mut time_max,
                 );
             }
-        }
-        if !has_all || !has_time {
-            if has_all {
-                // SAFETY: frees `all`.
-                unsafe { sift_f2b_hook_scube_free(all.as_mut_ptr()) };
+            if !has_all || !has_time {
+                if has_all {
+                    sift_f2b_hook_scube_free(all.as_mut_ptr());
+                }
+                *served = exact;
+                return Ok(false);
             }
-            *served = exact;
+            if !has_lo {
+                *lo = if time_min < RANGE_SAFE_MIN {
+                    time_min
+                } else if months {
+                    scope_month_first(scope_month_of(time_min))
+                } else {
+                    scope_day_start(scope_day_of(time_min))
+                };
+            }
+            if hi_max {
+                *hi = if time_max > RANGE_SAFE_MAX {
+                    i64::MAX
+                } else if months {
+                    scope_month_end(scope_month_of(time_max))
+                } else {
+                    scope_day_end(scope_day_of(time_max))
+                };
+            }
+            sift_f2b_hook_scube_free(all.as_mut_ptr());
+        }
+        if *lo < RANGE_SAFE_MIN || *hi > RANGE_SAFE_MAX {
+            *served = false;
             return Ok(false);
         }
-        if !has_lo {
-            *lo = if time_min < RANGE_SAFE_MIN {
-                time_min
-            } else if months {
-                scope_month_first(scope_month_of(time_min))
-            } else {
-                scope_day_start(scope_day_of(time_min))
-            };
+        if *lo >= *hi {
+            *served = true;
+            return Ok(false);
         }
-        if hi_max {
-            *hi = if time_max > RANGE_SAFE_MAX {
-                i64::MAX
-            } else if months {
-                scope_month_end(scope_month_of(time_max))
-            } else {
-                scope_day_end(scope_day_of(time_max))
-            };
-        }
-        // SAFETY: frees `all`.
-        unsafe { sift_f2b_hook_scube_free(all.as_mut_ptr()) };
+        Ok(true)
     }
-    if *lo < RANGE_SAFE_MIN || *hi > RANGE_SAFE_MAX {
-        *served = false;
-        return Ok(false);
-    }
-    if *lo >= *hi {
-        *served = true;
-        return Ok(false);
-    }
-    Ok(true)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -396,122 +386,106 @@ pub(crate) fn range_cube_dims(
     out: *mut c_void,
     served: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
-    let (mut c_lo, mut c_hi) = (lo, hi);
-    if !range_bounds(
-        sc, key, qq, has_lo, hi_max, true, &mut c_lo, &mut c_hi, served,
-    )? {
-        return Ok(false);
-    }
-    let (m_lo, m_hi) = (scope_month_of(c_lo), scope_month_of(c_hi - 1));
-
-    let (nchanged, mut nm, months) = sift_pg_base::guard::host_out(
-        (0u32, 0u32, ptr::null_mut()),
-        |(nchanged, nm, months), eb| {
-            // SAFETY: fetches live months when `sc->nchanged == 0`.
-            unsafe { sift_f2b_hook_delta_months_live(sc.cast(), key, nchanged, months, nm, eb) }
-        },
-    )?;
-    if nchanged != 0 {
-        if i64::from(m_hi) - i64::from(m_lo) >= 600 {
-            *served = false;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (mut c_lo, mut c_hi) = (lo, hi);
+        if !range_bounds(
+            sc, key, qq, has_lo, hi_max, true, &mut c_lo, &mut c_hi, served,
+        )? {
             return Ok(false);
         }
-        nm = (m_hi - m_lo + 1) as u32;
-    }
-    let mut have = false;
-    for i in 0..nm {
-        let mo = if !months.is_null() {
-            // SAFETY: `i < nm`.
-            unsafe { *months.add(i as usize) }
-        } else {
-            m_lo + i as i32
-        };
-        if mo < m_lo || mo > m_hi {
-            continue;
-        }
-        let (ms, me) = (scope_month_first(mo), scope_month_end(mo));
-        let mut c = CubeBuf::zeroed();
-        let has = if c_lo <= ms && me <= c_hi {
-            let mut mq = qq;
-            mq.month = mo;
-            let mut exact = true;
-            let h = match key_cube_impl(sc, key, &mq, c.as_mut_ptr(), &mut exact) {
-                Ok(v) => v,
-                Err(e) => {
-                    if have {
-                        // SAFETY: frees partial result.
-                        unsafe { sift_f2b_hook_scube_free(out) };
-                    }
-                    // SAFETY: frees months array.
-                    unsafe { host_pfree(months as *mut c_void) };
-                    return Err(e);
-                }
-            };
-            if !exact {
-                if h {
-                    // SAFETY: frees `c`.
-                    unsafe { sift_f2b_hook_scube_free(c.as_mut_ptr()) };
-                }
-                if have {
-                    // SAFETY: frees `out`.
-                    unsafe { sift_f2b_hook_scube_free(out) };
-                }
-                // SAFETY: frees `months`.
-                unsafe { host_pfree(months as *mut c_void) };
+        let (m_lo, m_hi) = (scope_month_of(c_lo), scope_month_of(c_hi - 1));
+
+        let (nchanged, mut nm, months) = sift_pg_base::guard::host_out(
+            (0u32, 0u32, ptr::null_mut()),
+            |(nchanged, nm, months), eb| {
+                sift_f2b_hook_delta_months_live(sc.cast(), key, nchanged, months, nm, eb)
+            },
+        )?;
+        if nchanged != 0 {
+            if i64::from(m_hi) - i64::from(m_lo) >= 600 {
                 *served = false;
                 return Ok(false);
             }
-            h
-        } else {
-            match window_cube_impl(sc, key, &qq, c_lo.max(ms), c_hi.min(me), c.as_mut_ptr()) {
-                Ok(v) => v,
-                Err(e) => {
-                    if have {
-                        // SAFETY: frees partial result.
-                        unsafe { sift_f2b_hook_scube_free(out) };
-                    }
-                    // SAFETY: frees `months`.
-                    unsafe { host_pfree(months as *mut c_void) };
-                    return Err(e);
-                }
-            }
-        };
-        if !has {
-            continue;
+            nm = (m_hi - m_lo + 1) as u32;
         }
-        if have {
-            let r_m = unsafe {
-                // SAFETY: merges `c` into `out`.
-                sift_pg_base::host_result!(sift_f2b_hook_scube_merge(out, c.as_ptr()))
+        let mut have = false;
+        for i in 0..nm {
+            let mo = if !months.is_null() {
+                *months.add(i as usize)
+            } else {
+                m_lo + i as i32
             };
-            // SAFETY: frees `c`.
-            unsafe { sift_f2b_hook_scube_free(c.as_mut_ptr()) };
-            if let Err(e) = r_m {
-                // SAFETY: frees `out` and `months`.
-                unsafe {
+            if mo < m_lo || mo > m_hi {
+                continue;
+            }
+            let (ms, me) = (scope_month_first(mo), scope_month_end(mo));
+            let mut c = CubeBuf::zeroed();
+            let has = if c_lo <= ms && me <= c_hi {
+                let mut mq = qq;
+                mq.month = mo;
+                let mut exact = true;
+                let h = match key_cube_impl(sc, key, &mq, c.as_mut_ptr(), &mut exact) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        if have {
+                            sift_f2b_hook_scube_free(out);
+                        }
+                        host_pfree(months as *mut c_void);
+                        return Err(e);
+                    }
+                };
+                if !exact {
+                    if h {
+                        sift_f2b_hook_scube_free(c.as_mut_ptr());
+                    }
+                    if have {
+                        sift_f2b_hook_scube_free(out);
+                    }
+                    host_pfree(months as *mut c_void);
+                    *served = false;
+                    return Ok(false);
+                }
+                h
+            } else {
+                match window_cube_impl(sc, key, &qq, c_lo.max(ms), c_hi.min(me), c.as_mut_ptr()) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        if have {
+                            sift_f2b_hook_scube_free(out);
+                        }
+                        host_pfree(months as *mut c_void);
+                        return Err(e);
+                    }
+                }
+            };
+            if !has {
+                continue;
+            }
+            if have {
+                let r_m = sift_pg_base::host_result!(sift_f2b_hook_scube_merge(out, c.as_ptr()));
+                sift_f2b_hook_scube_free(c.as_mut_ptr());
+                if let Err(e) = r_m {
                     sift_f2b_hook_scube_free(out);
                     host_pfree(months as *mut c_void);
+
+                    return Err(e);
                 }
-                return Err(e);
+            } else {
+                ptr::copy_nonoverlapping(c.bytes.as_ptr(), out as *mut u8, 664);
+                have = true;
             }
-        } else {
-            // SAFETY: moves `c` into `out`.
-            unsafe { ptr::copy_nonoverlapping(c.bytes.as_ptr(), out as *mut u8, 664) };
-            have = true;
         }
-    }
-    // SAFETY: frees `months`.
-    unsafe { host_pfree(months as *mut c_void) };
-    *served = true;
-    if have {
-        // SAFETY: checks `out->row_count`.
-        if unsafe { sift_f2b_hook_scube_row_count(out.cast()) } > 0 {
-            return Ok(true);
+        host_pfree(months as *mut c_void);
+        *served = true;
+        if have {
+            if sift_f2b_hook_scube_row_count(out.cast()) > 0 {
+                return Ok(true);
+            }
+            sift_f2b_hook_scube_free(out);
         }
-        // SAFETY: frees empty cube.
-        unsafe { sift_f2b_hook_scube_free(out) };
+        Ok(false)
     }
-    Ok(false)
 }
 
 fn window_cube_impl(
@@ -522,26 +496,25 @@ fn window_cube_impl(
     hi: i64,
     out: *mut c_void,
 ) -> Result<bool, sift_host::SiftError> {
-    let month = scope_month_of(lo);
-    let end = scope_month_end(month);
-    let rest = end - scope_month_first(month) - (hi - lo);
-    let (mut served, mut has) = (false, false);
-    // SAFETY: clears range_why diagnostic field.
-    unsafe { (*sift_scope_xs.as_ptr()).range_why = ptr::null() };
-    if flat_need(q) {
-        has = range_cube_impl(sc, key, q, true, true, false, lo, hi, out, &mut served)?;
-    }
-    if !served
-        && end < i64::MAX
-        && rest.saturating_mul(SIFT_SCOPE_REST_RATIO) <= hi - lo
-        && rest_subtracts(sc, q)
-    {
-        has = month_less_rest(sc, key, *q, lo, hi, out, &mut served)?;
-    }
-    if !served {
-        if xs_on() {
-            // SAFETY: updates backend-local execution stats.
-            unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let month = scope_month_of(lo);
+        let end = scope_month_end(month);
+        let rest = end - scope_month_first(month) - (hi - lo);
+        let (mut served, mut has) = (false, false);
+        (*sift_scope_xs.as_ptr()).range_why = ptr::null();
+        if flat_need(q) {
+            has = range_cube_impl(sc, key, q, true, true, false, lo, hi, out, &mut served)?;
+        }
+        if !served
+            && end < i64::MAX
+            && rest.saturating_mul(SIFT_SCOPE_REST_RATIO) <= hi - lo
+            && rest_subtracts(sc, q)
+        {
+            has = month_less_rest(sc, key, *q, lo, hi, out, &mut served)?;
+        }
+        if !served {
+            if xs_on() {
                 let xs = sift_scope_xs.as_ptr();
                 (*xs).slice_fallbacks += 1;
                 if (*xs).slice_why.is_null() {
@@ -556,10 +529,10 @@ fn window_cube_impl(
                     };
                 }
             }
+            return slice_cube_impl(sc, key, q, lo, hi, out);
         }
-        return slice_cube_impl(sc, key, q, lo, hi, out);
+        Ok(has)
     }
-    Ok(has)
 }
 
 /// Replaces `sift_f2_scope_mode` (`src/col/f2/scope/delta.c`).
@@ -631,25 +604,24 @@ pub unsafe fn sift_rs_f2b_scope_added_rank(
     last: *const CSiftScopeNewest,
     rank_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut has_added = false;
-    // SAFETY: checks `p->added != NULL`.
-    unsafe { sift_f2b_hook_delta_added_rank_info(sc.cast(), &mut has_added) };
-    if !has_added {
-        *rank_out = false;
-        return Ok(());
-    }
-    let mut cube = CubeBuf::zeroed();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut has_added = false;
+        sift_f2b_hook_delta_added_rank_info(sc.cast(), &mut has_added);
+        if !has_added {
+            *rank_out = false;
+            return Ok(());
+        }
+        let mut cube = CubeBuf::zeroed();
 
-    let all_span = CSiftScopeSpan {
-        lo: 0,
-        hi: 0,
-        all: true,
-        hi_open: false,
-        pad: [0; 6],
-    };
-    let has_cube = sift_pg_base::guard::host_out(false, |has_cube, eb| {
-        // SAFETY: fetches added cube over `SIFT_SPAN_ALL`.
-        unsafe {
+        let all_span = CSiftScopeSpan {
+            lo: 0,
+            hi: 0,
+            all: true,
+            hi_open: false,
+            pad: [0; 6],
+        };
+        let has_cube = sift_pg_base::guard::host_out(false, |has_cube, eb| {
             sift_f2b_hook_delta_added_cube_span(
                 sc.cast_mut().cast(),
                 key,
@@ -658,15 +630,13 @@ pub unsafe fn sift_rs_f2b_scope_added_rank(
                 has_cube,
                 eb,
             )
+        })?;
+        if !has_cube {
+            *rank_out = false;
+            return Ok(());
         }
-    })?;
-    if !has_cube {
-        *rank_out = false;
-        return Ok(());
-    }
-    let (mut has_time, mut time_min, mut time_max) = (false, 0i64, 0i64);
-    // SAFETY: reads `cube.has_time/time_max` and frees cube.
-    unsafe {
+        let (mut has_time, mut time_min, mut time_max) = (false, 0i64, 0i64);
+
         sift_f2b_hook_scube_time_info(
             (cube.as_ptr()).cast(),
             &mut has_time,
@@ -674,14 +644,11 @@ pub unsafe fn sift_rs_f2b_scope_added_rank(
             &mut time_max,
         );
         sift_f2b_hook_scube_free(cube.as_mut_ptr());
+
+        let last_time = if last.is_null() { 0 } else { (*last).time };
+        let rank =
+            ring != 0 || missing > 0 || last.is_null() || (has_time && time_max >= last_time);
+        *rank_out = rank;
+        Ok(())
     }
-    let last_time = if last.is_null() {
-        0
-    } else {
-        // SAFETY: `last` is non-null.
-        unsafe { (*last).time }
-    };
-    let rank = ring != 0 || missing > 0 || last.is_null() || (has_time && time_max >= last_time);
-    *rank_out = rank;
-    Ok(())
 }

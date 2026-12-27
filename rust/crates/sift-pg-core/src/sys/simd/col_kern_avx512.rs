@@ -25,7 +25,7 @@ use super::col_kern::{
 use super::col_kern_avx2::colk_int_stats_avx2;
 
 #[inline(always)]
-unsafe fn lanes_mask(n: u32, i: u32, width: u32) -> u64 {
+fn lanes_mask(n: u32, i: u32, width: u32) -> u64 {
     // SAFETY: called inside BMI2 target feature.
     unsafe { _bzhi_u64(u64::MAX, (n - i).min(width)) }
 }

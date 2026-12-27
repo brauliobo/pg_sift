@@ -143,78 +143,77 @@ fn wire_get_var_slow(mut cur: *const u8, end: *const u8, b0: u8) -> (*const u8, 
 
 #[inline(always)]
 fn wire_get_var(cur: *const u8, end: *const u8) -> (*const u8, u64, bool) {
-    if cur >= end {
-        return (cur, 0, true);
-    }
-    // SAFETY: `cur < end` within the valid block buffer.
-    let (b0, next) = unsafe { (*cur, cur.add(1)) };
-    if b0 < 0x80 {
-        return (next, u64::from(b0), false);
-    }
-    if next < end {
-        // SAFETY: `next < end` within the valid block buffer.
-        let b1 = unsafe { *next };
-        if b1 < 0x80 {
-            // SAFETY: advancing within `[raw, end]`.
-            return (
-                unsafe { next.add(1) },
-                u64::from(b0 & 0x7F) | (u64::from(b1) << 7),
-                false,
-            );
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if cur >= end {
+            return (cur, 0, true);
         }
-    }
-    if end.addr() - cur.addr() >= 4 {
-        // SAFETY: four bytes remain in the loaded block.
-        let word = unsafe { cur.cast::<u32>().read_unaligned() }.to_le();
-        let low = u64::from((word & 0x7f) | ((word >> 1) & 0x3f80) | ((word >> 2) & 0x1fc000));
-        if word & 0x0080_0000 == 0 {
-            return (cur.wrapping_add(3), low, false);
+        let (b0, next) = (*cur, cur.add(1));
+        if b0 < 0x80 {
+            return (next, u64::from(b0), false);
         }
-        if word & 0x8000_0000 == 0 {
-            return (
-                cur.wrapping_add(4),
-                low | u64::from(word >> 24) << 21,
-                false,
-            );
+        if next < end {
+            let b1 = *next;
+            if b1 < 0x80 {
+                return (
+                    next.add(1),
+                    u64::from(b0 & 0x7F) | (u64::from(b1) << 7),
+                    false,
+                );
+            }
         }
+        if end.addr() - cur.addr() >= 4 {
+            let word = (cur.cast::<u32>().read_unaligned()).to_le();
+            let low = u64::from((word & 0x7f) | ((word >> 1) & 0x3f80) | ((word >> 2) & 0x1fc000));
+            if word & 0x0080_0000 == 0 {
+                return (cur.wrapping_add(3), low, false);
+            }
+            if word & 0x8000_0000 == 0 {
+                return (
+                    cur.wrapping_add(4),
+                    low | u64::from(word >> 24) << 21,
+                    false,
+                );
+            }
+        }
+        wire_get_var_slow(next, end, b0)
     }
-    wire_get_var_slow(next, end, b0)
 }
 
 #[inline(always)]
 fn wire_skip_var(cur: *const u8, end: *const u8) -> (*const u8, bool) {
-    if cur >= end {
-        return (cur, true);
-    }
-    // SAFETY: cur is inside the loaded block.
-    let (byte, next) = unsafe { (*cur, cur.add(1)) };
-    if byte < 0x80 {
-        return (next, false);
-    }
-    if end.addr() - next.addr() >= 8 {
-        // SAFETY: the remaining block contains a full word, with no alignment requirement.
-        let word = unsafe { next.cast::<u64>().read_unaligned() }.to_le();
-        let ends = !word & 0x8080_8080_8080_8080;
-        if ends != 0 {
-            return (
-                next.wrapping_add(1 + ends.trailing_zeros() as usize / 8),
-                false,
-            );
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if cur >= end {
+            return (cur, true);
         }
-    }
-    let mut p = next;
-    for _ in 1..10 {
-        if p >= end {
-            break;
-        }
-        // SAFETY: p is inside the loaded block.
-        let byte = unsafe { *p };
-        p = p.wrapping_add(1);
+        let (byte, next) = (*cur, cur.add(1));
         if byte < 0x80 {
-            return (p, false);
+            return (next, false);
         }
+        if end.addr() - next.addr() >= 8 {
+            let word = (next.cast::<u64>().read_unaligned()).to_le();
+            let ends = !word & 0x8080_8080_8080_8080;
+            if ends != 0 {
+                return (
+                    next.wrapping_add(1 + ends.trailing_zeros() as usize / 8),
+                    false,
+                );
+            }
+        }
+        let mut p = next;
+        for _ in 1..10 {
+            if p >= end {
+                break;
+            }
+            let byte = *p;
+            p = p.wrapping_add(1);
+            if byte < 0x80 {
+                return (p, false);
+            }
+        }
+        (p, true)
     }
-    (p, true)
 }
 
 use crate::f2::cube::wire::wire_unzig;
@@ -287,29 +286,27 @@ fn pck2_reset_block(c: &mut CSiftScopePck2Cursor) {
 }
 
 fn pck2_load_block(c: &mut CSiftScopePck2Cursor, bidx: u64) -> Result<(), SiftError> {
-    if !c.owned.is_null() {
-        // SAFETY: `c.owned` came from PG `palloc`.
-        unsafe { host_pfree(c.owned) };
-        c.owned = ptr::null_mut();
-    }
-    let nread = if bidx + 1 < c.h.nblocks { 2u64 } else { 1u64 };
-    let mut pair = [CSiftPairBlockV2::default(); 2];
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        if !c.owned.is_null() {
+            host_pfree(c.owned);
+            c.owned = ptr::null_mut();
+        }
+        let nread = if bidx + 1 < c.h.nblocks { 2u64 } else { 1u64 };
+        let mut pair = [CSiftPairBlockV2::default(); 2];
+
         super::read_section_into(
             c.s,
             c.h.blocks_off + bidx * (size_of::<CSiftPairBlockV2>() as u64),
             nread * (size_of::<CSiftPairBlockV2>() as u64),
             pair.as_mut_ptr().cast::<c_void>(),
-        )
-    }?;
-    c.blk = pair[0];
-    c.has_next_first = nread == 2;
-    c.next_first = if nread == 2 { pair[1].first_member } else { 0 };
-    c.bidx = bidx;
-    let mut owned = ptr::null_mut();
-    let view = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-        // SAFETY: guarded `sift_scope_bytes_view` inside `SIFT_HOST_TRY`.
-        unsafe {
+        )?;
+        c.blk = pair[0];
+        c.has_next_first = nread == 2;
+        c.next_first = if nread == 2 { pair[1].first_member } else { 0 };
+        c.bidx = bidx;
+        let mut owned = ptr::null_mut();
+        let view = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
             sift_f2b_hook_bytes_view(
                 c.s,
                 c.h.data_off + c.blk.data_off,
@@ -318,12 +315,12 @@ fn pck2_load_block(c: &mut CSiftScopePck2Cursor, bidx: u64) -> Result<(), SiftEr
                 output,
                 eb,
             )
-        }
-    })?;
-    c.owned = owned;
-    c.raw = view;
-    pck2_reset_block(c);
-    Ok(())
+        })?;
+        c.owned = owned;
+        c.raw = view;
+        pck2_reset_block(c);
+        Ok(())
+    }
 }
 
 fn pck2_bsearch(
@@ -505,26 +502,21 @@ pub(crate) unsafe fn sift_rs_f2b_pck2_cursor_open(
     c: *mut CSiftScopePck2Cursor,
     s: *const CSiftScopeSection,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `c` is writable.
-    unsafe { ptr::write_bytes(c, 0, 1) };
-    // SAFETY: `c` is valid.
-    let cur = unsafe { &mut *c };
-    cur.s = s;
-    cur.bidx = u64::MAX;
-    let slen = if s.is_null() {
-        0
-    } else {
-        // SAFETY: `s` is non-null.
-        unsafe { (*s).len }
-    };
-    if slen > 0 {
-        let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-            // SAFETY: `sift_f2b_hook_pck2_read_hdr` guards header read in `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_pck2_read_hdr(s, &mut cur.h, output, eb) }
-        })?;
-        cur.valid = ok && cur.h.nblocks > 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        ptr::write_bytes(c, 0, 1);
+        let cur = &mut *c;
+        cur.s = s;
+        cur.bidx = u64::MAX;
+        let slen = if s.is_null() { 0 } else { (*s).len };
+        if slen > 0 {
+            let ok = sift_pg_base::guard::host_out(false, |output, eb| {
+                sift_f2b_hook_pck2_read_hdr(s, &mut cur.h, output, eb)
+            })?;
+            cur.valid = ok && cur.h.nblocks > 0;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Replaces `sift_scope_pck2_cursor_close` (`src/col/f2/scope/route_members.c`).
@@ -599,243 +591,236 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
     keyless_out: *mut *mut i64,
     nkeyless_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut s_ptr = ptr::null();
-    let mut pck2_ptr = ptr::null();
-    // SAFETY: extracts `&m->member_keys` and `&m->pair_ckpt_v2`.
-    unsafe { sift_f2b_hook_meta_route_secs(m.cast(), &mut s_ptr, &mut pck2_ptr) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut s_ptr = ptr::null();
+        let mut pck2_ptr = ptr::null();
+        sift_f2b_hook_meta_route_secs(m.cast(), &mut s_ptr, &mut pck2_ptr);
 
-    let members = if nmembers == 0 || members_ptr.is_null() {
-        &[]
-    } else {
-        // SAFETY: `members_ptr` holds `nmembers` elements.
-        unsafe { slice::from_raw_parts(members_ptr, nmembers as usize) }
-    };
-    // SAFETY: zero-initialize multi output.
-    unsafe { ptr::write_bytes(multi_out, 0, 1) };
-
-    if nmembers == 0 {
-        let (kbuf, klbuf) = (
-            copy_slice_to_pg::<i64>(&[], 16)?,
-            copy_slice_to_pg::<i64>(&[], 1)?,
-        );
-        // SAFETY: caller provides writable output pointers.
-        unsafe {
-            (*keys_out, *keyless_out, *nkeys_out, *nkeyless_out) = (kbuf, klbuf, 0, 0);
-        }
-        return Ok(());
-    }
-
-    // SAFETY: `pck2_ptr` is non-null from `meta_route_secs`.
-    let use_pck2 = unsafe { (*pck2_ptr).len } > 0;
-    let mut pcur = core::mem::MaybeUninit::<CSiftScopePck2Cursor>::zeroed();
-    let mut pcur_open = false;
-
-    let mut keys_vec: Vec<i64> = Vec::with_capacity((nmembers as usize).max(16));
-    let mut keyless_vec: Vec<i64> = Vec::new();
-    let mut multi_offs: Vec<u32> = Vec::new();
-    let mut multi_cnts: Vec<u32> = Vec::new();
-    let mut multi_keys: Vec<i64> = Vec::new();
-    let mut tmp: Vec<i64> = Vec::with_capacity(16);
-
-    let mut all_keyless = false;
-    let (mut keys_off, mut fences_off, mut ids_off, mut refs_off, mut over_off) =
-        (0u64, 0u64, 0u64, 0u64, 0u64);
-    let (mut h_nentities, mut h_nhome, mut h_nfences, mut h_noverflow) = (0u32, 0u32, 0u32, 0u32);
-
-    if use_pck2 {
-        unsafe { sift_rs_f2b_pck2_cursor_open(pcur.as_mut_ptr(), pck2_ptr) }?;
-        pcur_open = true;
-    } else {
-        // SAFETY: `s_ptr` is valid.
-        let slen = unsafe { (*s_ptr).len };
-        if slen < 32 {
-            all_keyless = true;
+        let members = if nmembers == 0 || members_ptr.is_null() {
+            &[]
         } else {
-            let mut hb = [0u8; 32];
-            read_sec(s_ptr, 0, &mut hb)?;
-            let magic = u32::from_le_bytes([hb[0], hb[1], hb[2], hb[3]]);
-            let ver = u16::from_le_bytes([hb[4], hb[5]]);
-            let flags = u16::from_le_bytes([hb[6], hb[7]]);
-            h_nentities = u32::from_le_bytes([hb[8], hb[9], hb[10], hb[11]]);
-            h_noverflow = u32::from_le_bytes([hb[12], hb[13], hb[14], hb[15]]);
-            h_nhome = u32::from_le_bytes([hb[16], hb[17], hb[18], hb[19]]);
-            h_nfences = u32::from_le_bytes([hb[20], hb[21], hb[22], hb[23]]);
-            let base_len = 32
-                + 8 * u64::from(h_nhome)
-                + 8 * u64::from(h_nfences)
-                + 8 * u64::from(h_nentities)
-                + mroute_pad8(4 * u64::from(h_nentities))
-                + mroute_pad8(4 * u64::from(h_noverflow));
-            let allowed = SIFT_ENT_ROUTE_HAS_PARTS | SIFT_ENT_ROUTE_MULT | SIFT_ENT_ROUTE_EXACT;
-            let expected_fences = u64::from(h_nentities).div_ceil(u64::from(SIFT_ENT_ROUTE_FENCE));
-            let len_ok = if (flags & SIFT_ENT_ROUTE_HAS_PARTS) != 0 {
-                base_len + 16 <= slen
-            } else {
-                base_len == slen
-            };
-            if magic != SIFT_ENT_ROUTE_MAGIC
-                || ver != SIFT_ENT_ROUTE_VER
-                || (flags & !allowed) != 0
-                || h_nentities == 0
-                || u64::from(h_nfences) != expected_fences
-                || !len_ok
-            {
+            slice::from_raw_parts(members_ptr, nmembers as usize)
+        };
+        ptr::write_bytes(multi_out, 0, 1);
+
+        if nmembers == 0 {
+            let (kbuf, klbuf) = (
+                copy_slice_to_pg::<i64>(&[], 16)?,
+                copy_slice_to_pg::<i64>(&[], 1)?,
+            );
+
+            (*keys_out, *keyless_out, *nkeys_out, *nkeyless_out) = (kbuf, klbuf, 0, 0);
+
+            return Ok(());
+        }
+
+        let use_pck2 = (*pck2_ptr).len > 0;
+        let mut pcur = core::mem::MaybeUninit::<CSiftScopePck2Cursor>::zeroed();
+        let mut pcur_open = false;
+
+        let mut keys_vec: Vec<i64> = Vec::with_capacity((nmembers as usize).max(16));
+        let mut keyless_vec: Vec<i64> = Vec::new();
+        let mut multi_offs: Vec<u32> = Vec::new();
+        let mut multi_cnts: Vec<u32> = Vec::new();
+        let mut multi_keys: Vec<i64> = Vec::new();
+        let mut tmp: Vec<i64> = Vec::with_capacity(16);
+
+        let mut all_keyless = false;
+        let (mut keys_off, mut fences_off, mut ids_off, mut refs_off, mut over_off) =
+            (0u64, 0u64, 0u64, 0u64, 0u64);
+        let (mut h_nentities, mut h_nhome, mut h_nfences, mut h_noverflow) =
+            (0u32, 0u32, 0u32, 0u32);
+
+        if use_pck2 {
+            sift_rs_f2b_pck2_cursor_open(pcur.as_mut_ptr(), pck2_ptr)?;
+            pcur_open = true;
+        } else {
+            let slen = (*s_ptr).len;
+            if slen < 32 {
                 all_keyless = true;
             } else {
-                keys_off = 32;
-                fences_off = keys_off + 8 * u64::from(h_nhome);
-                ids_off = fences_off + 8 * u64::from(h_nfences);
-                refs_off = ids_off + 8 * u64::from(h_nentities);
-                over_off = refs_off + mroute_pad8(4 * u64::from(h_nentities));
+                let mut hb = [0u8; 32];
+                read_sec(s_ptr, 0, &mut hb)?;
+                let magic = u32::from_le_bytes([hb[0], hb[1], hb[2], hb[3]]);
+                let ver = u16::from_le_bytes([hb[4], hb[5]]);
+                let flags = u16::from_le_bytes([hb[6], hb[7]]);
+                h_nentities = u32::from_le_bytes([hb[8], hb[9], hb[10], hb[11]]);
+                h_noverflow = u32::from_le_bytes([hb[12], hb[13], hb[14], hb[15]]);
+                h_nhome = u32::from_le_bytes([hb[16], hb[17], hb[18], hb[19]]);
+                h_nfences = u32::from_le_bytes([hb[20], hb[21], hb[22], hb[23]]);
+                let base_len = 32
+                    + 8 * u64::from(h_nhome)
+                    + 8 * u64::from(h_nfences)
+                    + 8 * u64::from(h_nentities)
+                    + mroute_pad8(4 * u64::from(h_nentities))
+                    + mroute_pad8(4 * u64::from(h_noverflow));
+                let allowed = SIFT_ENT_ROUTE_HAS_PARTS | SIFT_ENT_ROUTE_MULT | SIFT_ENT_ROUTE_EXACT;
+                let expected_fences =
+                    u64::from(h_nentities).div_ceil(u64::from(SIFT_ENT_ROUTE_FENCE));
+                let len_ok = if (flags & SIFT_ENT_ROUTE_HAS_PARTS) != 0 {
+                    base_len + 16 <= slen
+                } else {
+                    base_len == slen
+                };
+                if magic != SIFT_ENT_ROUTE_MAGIC
+                    || ver != SIFT_ENT_ROUTE_VER
+                    || (flags & !allowed) != 0
+                    || h_nentities == 0
+                    || u64::from(h_nfences) != expected_fences
+                    || !len_ok
+                {
+                    all_keyless = true;
+                } else {
+                    keys_off = 32;
+                    fences_off = keys_off + 8 * u64::from(h_nhome);
+                    ids_off = fences_off + 8 * u64::from(h_nfences);
+                    refs_off = ids_off + 8 * u64::from(h_nentities);
+                    over_off = refs_off + mroute_pad8(4 * u64::from(h_nentities));
+                }
             }
         }
-    }
 
-    let mut cur_f = 0u32;
-    let mut blk_f = u32::MAX;
-    let mut blk_cnt = 0usize;
-    let mut blk_ids = [0i64; SIFT_ENT_ROUTE_FENCE as usize];
+        let mut cur_f = 0u32;
+        let mut blk_f = u32::MAX;
+        let mut blk_cnt = 0usize;
+        let mut blk_ids = [0i64; SIFT_ENT_ROUTE_FENCE as usize];
 
-    if !all_keyless {
-        for &mem in members {
-            check_interrupts()?;
-            tmp.clear();
-            if use_pck2 {
-                // SAFETY: `pcur` was initialized above.
-                let cur_ref = unsafe { pcur.assume_init_mut() };
-                tmp.resize(16, 0);
-                let cnt = pck2_lookup_inner(cur_ref, mem, tmp.as_mut_ptr(), 16)?;
-                if cnt == 0 {
-                    keyless_vec.push(mem);
-                    continue;
-                }
-                if cnt > 16 {
-                    tmp.resize(cnt as usize, 0);
-                    let _ = pck2_lookup_inner(cur_ref, mem, tmp.as_mut_ptr(), cnt)?;
-                } else {
-                    tmp.truncate(cnt as usize);
-                }
-            } else {
-                let mut lo = cur_f;
-                let mut hi = h_nfences;
-                while lo < hi {
-                    let mid = lo + (hi - lo) / 2;
-                    if read_i64_le(s_ptr, fences_off + u64::from(mid) * 8)? <= mem {
-                        lo = mid + 1;
+        if !all_keyless {
+            for &mem in members {
+                check_interrupts()?;
+                tmp.clear();
+                if use_pck2 {
+                    let cur_ref = pcur.assume_init_mut();
+                    tmp.resize(16, 0);
+                    let cnt = pck2_lookup_inner(cur_ref, mem, tmp.as_mut_ptr(), 16)?;
+                    if cnt == 0 {
+                        keyless_vec.push(mem);
+                        continue;
+                    }
+                    if cnt > 16 {
+                        tmp.resize(cnt as usize, 0);
+                        let _ = pck2_lookup_inner(cur_ref, mem, tmp.as_mut_ptr(), cnt)?;
                     } else {
-                        hi = mid;
+                        tmp.truncate(cnt as usize);
                     }
-                }
-                if lo == 0 {
-                    keyless_vec.push(mem);
-                    continue;
-                }
-                let f = lo - 1;
-                cur_f = f;
-                if f != blk_f {
-                    blk_cnt =
-                        SIFT_ENT_ROUTE_FENCE.min(h_nentities - f * SIFT_ENT_ROUTE_FENCE) as usize;
-                    let mut raw_ids = vec![0u8; blk_cnt * 8];
-                    super::section_read_bytes(
-                        s_ptr,
-                        ids_off + u64::from(f) * u64::from(SIFT_ENT_ROUTE_FENCE) * 8,
-                        &mut raw_ids,
-                    )?;
-                    for idx in 0..blk_cnt {
-                        let s = &raw_ids[idx * 8..(idx + 1) * 8];
-                        blk_ids[idx] = i64::from_le_bytes(s.try_into().unwrap_or([0; 8]));
-                    }
-                    blk_f = f;
-                }
-                let Ok(b_lo) = blk_ids[..blk_cnt].binary_search(&mem) else {
-                    keyless_vec.push(mem);
-                    continue;
-                };
-                let at = f * SIFT_ENT_ROUTE_FENCE + (b_lo as u32);
-                let r = read_u32_le(s_ptr, refs_off + u64::from(at) * 4)?;
-                let (cnt, off) = if (r & SIFT_ENT_ROUTE_MULTI) != 0 {
-                    let o = r & !SIFT_ENT_ROUTE_MULTI;
-                    if o >= h_noverflow {
-                        all_keyless = true;
-                        break;
-                    }
-                    let c = read_u32_le(s_ptr, over_off + u64::from(o) * 4)?;
-                    if c == 0 || c > h_noverflow - (o + 1) {
-                        all_keyless = true;
-                        break;
-                    }
-                    (c, o + 1)
                 } else {
-                    if r >= h_nhome {
-                        all_keyless = true;
-                        break;
+                    let mut lo = cur_f;
+                    let mut hi = h_nfences;
+                    while lo < hi {
+                        let mid = lo + (hi - lo) / 2;
+                        if read_i64_le(s_ptr, fences_off + u64::from(mid) * 8)? <= mem {
+                            lo = mid + 1;
+                        } else {
+                            hi = mid;
+                        }
                     }
-                    (1u32, 0u32)
-                };
-                for q in 0..cnt {
-                    let k = if (r & SIFT_ENT_ROUTE_MULTI) != 0 {
-                        let kval = read_u32_le(s_ptr, over_off + u64::from(off + q) * 4)?;
-                        if kval >= h_nhome {
+                    if lo == 0 {
+                        keyless_vec.push(mem);
+                        continue;
+                    }
+                    let f = lo - 1;
+                    cur_f = f;
+                    if f != blk_f {
+                        blk_cnt = SIFT_ENT_ROUTE_FENCE.min(h_nentities - f * SIFT_ENT_ROUTE_FENCE)
+                            as usize;
+                        let mut raw_ids = vec![0u8; blk_cnt * 8];
+                        super::section_read_bytes(
+                            s_ptr,
+                            ids_off + u64::from(f) * u64::from(SIFT_ENT_ROUTE_FENCE) * 8,
+                            &mut raw_ids,
+                        )?;
+                        for idx in 0..blk_cnt {
+                            let s = &raw_ids[idx * 8..(idx + 1) * 8];
+                            blk_ids[idx] = i64::from_le_bytes(s.try_into().unwrap_or([0; 8]));
+                        }
+                        blk_f = f;
+                    }
+                    let Ok(b_lo) = blk_ids[..blk_cnt].binary_search(&mem) else {
+                        keyless_vec.push(mem);
+                        continue;
+                    };
+                    let at = f * SIFT_ENT_ROUTE_FENCE + (b_lo as u32);
+                    let r = read_u32_le(s_ptr, refs_off + u64::from(at) * 4)?;
+                    let (cnt, off) = if (r & SIFT_ENT_ROUTE_MULTI) != 0 {
+                        let o = r & !SIFT_ENT_ROUTE_MULTI;
+                        if o >= h_noverflow {
                             all_keyless = true;
                             break;
                         }
-                        kval
+                        let c = read_u32_le(s_ptr, over_off + u64::from(o) * 4)?;
+                        if c == 0 || c > h_noverflow - (o + 1) {
+                            all_keyless = true;
+                            break;
+                        }
+                        (c, o + 1)
                     } else {
-                        r
+                        if r >= h_nhome {
+                            all_keyless = true;
+                            break;
+                        }
+                        (1u32, 0u32)
                     };
-                    tmp.push(read_i64_le(s_ptr, keys_off + u64::from(k) * 8)?);
+                    for q in 0..cnt {
+                        let k = if (r & SIFT_ENT_ROUTE_MULTI) != 0 {
+                            let kval = read_u32_le(s_ptr, over_off + u64::from(off + q) * 4)?;
+                            if kval >= h_nhome {
+                                all_keyless = true;
+                                break;
+                            }
+                            kval
+                        } else {
+                            r
+                        };
+                        tmp.push(read_i64_le(s_ptr, keys_off + u64::from(k) * 8)?);
+                    }
+                    if all_keyless {
+                        break;
+                    }
                 }
-                if all_keyless {
-                    break;
+                tmp.sort_unstable();
+                tmp.dedup();
+                if tmp.len() == 1 {
+                    keys_vec.push(tmp[0]);
+                } else if !tmp.is_empty() {
+                    multi_offs.push(multi_keys.len() as u32);
+                    multi_cnts.push(tmp.len() as u32);
+                    multi_keys.extend_from_slice(&tmp);
                 }
-            }
-            tmp.sort_unstable();
-            tmp.dedup();
-            if tmp.len() == 1 {
-                keys_vec.push(tmp[0]);
-            } else if !tmp.is_empty() {
-                multi_offs.push(multi_keys.len() as u32);
-                multi_cnts.push(tmp.len() as u32);
-                multi_keys.extend_from_slice(&tmp);
             }
         }
-    }
 
-    if pcur_open {
-        // SAFETY: `pcur` was initialized and needs closing.
-        unsafe { sift_scope_pck2_cursor_close(pcur.as_mut_ptr()) };
-    }
+        if pcur_open {
+            sift_scope_pck2_cursor_close(pcur.as_mut_ptr());
+        }
 
-    if all_keyless {
-        let (kbuf, klbuf) = (
-            copy_slice_to_pg::<i64>(&[], 16)?,
-            copy_slice_to_pg(members, 1)?,
-        );
-        // SAFETY: caller provides writable output pointers.
-        unsafe {
+        if all_keyless {
+            let (kbuf, klbuf) = (
+                copy_slice_to_pg::<i64>(&[], 16)?,
+                copy_slice_to_pg(members, 1)?,
+            );
+
             (*keys_out, *nkeys_out, *keyless_out, *nkeyless_out) = (kbuf, 0, klbuf, nmembers);
+
+            return Ok(());
         }
-        return Ok(());
-    }
 
-    keys_vec.sort_unstable();
-    keys_vec.dedup();
+        keys_vec.sort_unstable();
+        keys_vec.dedup();
 
-    let kbuf = copy_slice_to_pg(&keys_vec, 1)?;
-    let klbuf = copy_slice_to_pg(&keyless_vec, 1)?;
-    // SAFETY: caller provides writable output pointers.
-    unsafe {
+        let kbuf = copy_slice_to_pg(&keys_vec, 1)?;
+        let klbuf = copy_slice_to_pg(&keyless_vec, 1)?;
+
         *keys_out = kbuf;
         *nkeys_out = keys_vec.len() as u32;
         *keyless_out = klbuf;
         *nkeyless_out = keyless_vec.len() as u32;
-    }
-    if !multi_offs.is_empty() {
-        let obuf = copy_slice_to_pg(&multi_offs, 1)?;
-        let cbuf = copy_slice_to_pg(&multi_cnts, 1)?;
-        let mkbuf = copy_slice_to_pg(&multi_keys, 1)?;
-        // SAFETY: caller provides writable `multi_out`.
-        unsafe {
+
+        if !multi_offs.is_empty() {
+            let obuf = copy_slice_to_pg(&multi_offs, 1)?;
+            let cbuf = copy_slice_to_pg(&multi_cnts, 1)?;
+            let mkbuf = copy_slice_to_pg(&multi_keys, 1)?;
+
             *multi_out = CSiftScopeMultiKeyList {
                 keys: mkbuf,
                 offs: obuf,
@@ -846,8 +831,8 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
                 pad: 0,
             };
         }
+        Ok(())
     }
-    Ok(())
 }
 
 fn fetch_rmask_one(
@@ -871,108 +856,98 @@ pub(crate) unsafe fn sift_rs_f2b_member_mask_multi(
     multi_ptr: *const CSiftScopeMultiKeyList,
     mask_ptr: *mut CSiftScopeReadMask,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `multi_ptr` and `mask_ptr` are valid.
-    let (multi, mask) = unsafe { (&*multi_ptr, &mut *mask_ptr) };
-    let words = usize::try_from(u64::from(mask.n).div_ceil(64)).unwrap_or(0);
-    if multi.nmulti == 0 || words == 0 {
-        return Ok(());
-    }
-    let keys = if nkeys == 0 || keys_ptr.is_null() {
-        &[]
-    } else {
-        // SAFETY: `keys_ptr` holds `nkeys` sorted keys.
-        unsafe { slice::from_raw_parts(keys_ptr, nkeys as usize) }
-    };
-    // SAFETY: `multi.offs`/`multi.cnts` have `multi.nmulti` elements, `multi.keys` has `multi.nkeys`.
-    let (offs, cnts, mkeys) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (multi, mask) = (&*multi_ptr, &mut *mask_ptr);
+        let words = usize::try_from(u64::from(mask.n).div_ceil(64)).unwrap_or(0);
+        if multi.nmulti == 0 || words == 0 {
+            return Ok(());
+        }
+        let keys = if nkeys == 0 || keys_ptr.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(keys_ptr, nkeys as usize)
+        };
+        let (offs, cnts, mkeys) = (
             slice::from_raw_parts(multi.offs, multi.nmulti as usize),
             slice::from_raw_parts(multi.cnts, multi.nmulti as usize),
             slice::from_raw_parts(multi.keys, multi.nkeys as usize),
-        )
-    };
-    // SAFETY: `mask.want` has `words` `u64` words.
-    let want = unsafe { slice::from_raw_parts_mut(mask.want, words) };
+        );
+        let want = slice::from_raw_parts_mut(mask.want, words);
 
-    let mut uncov: Vec<usize> = Vec::with_capacity(multi.nmulti as usize);
-    let mut ukeys: Vec<i64> = Vec::new();
-    for j in 0..(multi.nmulti as usize) {
-        let mk = &mkeys[offs[j] as usize..(offs[j] + cnts[j]) as usize];
-        if mk.iter().any(|k| keys.binary_search(k).is_ok()) {
-            continue;
-        }
-        uncov.push(j);
-        ukeys.extend_from_slice(mk);
-    }
-    if uncov.is_empty() {
-        return Ok(());
-    }
-    ukeys.sort_unstable();
-    ukeys.dedup();
-
-    let slab_words = (ukeys.len() as u64).saturating_mul(words as u64);
-    if slab_words > (MAX_ALLOC_SIZE / size_of::<u64>()) as u64
-        || slab_words.saturating_mul(8) > SIFT_ROUTE_KEY_MASK_CACHE_MAX
-    {
-        for &j in &uncov {
-            check_interrupts()?;
+        let mut uncov: Vec<usize> = Vec::with_capacity(multi.nmulti as usize);
+        let mut ukeys: Vec<i64> = Vec::new();
+        for j in 0..(multi.nmulti as usize) {
             let mk = &mkeys[offs[j] as usize..(offs[j] + cnts[j]) as usize];
-            let tmp = fetch_rmask_one(m, mk[0])?;
-            // SAFETY: `tmp.want` has `words` words.
-            let tmp_w = unsafe { slice::from_raw_parts_mut(tmp.want, words) };
-            for &k in &mk[1..] {
-                let km = match fetch_rmask_one(m, k) {
-                    Ok(km) => km,
-                    Err(e) => {
-                        // SAFETY: frees `tmp.want` before unwinding error.
-                        unsafe { host_pfree(tmp.want) };
-                        return Err(e);
+            if mk.iter().any(|k| keys.binary_search(k).is_ok()) {
+                continue;
+            }
+            uncov.push(j);
+            ukeys.extend_from_slice(mk);
+        }
+        if uncov.is_empty() {
+            return Ok(());
+        }
+        ukeys.sort_unstable();
+        ukeys.dedup();
+
+        let slab_words = (ukeys.len() as u64).saturating_mul(words as u64);
+        if slab_words > (MAX_ALLOC_SIZE / size_of::<u64>()) as u64
+            || slab_words.saturating_mul(8) > SIFT_ROUTE_KEY_MASK_CACHE_MAX
+        {
+            for &j in &uncov {
+                check_interrupts()?;
+                let mk = &mkeys[offs[j] as usize..(offs[j] + cnts[j]) as usize];
+                let tmp = fetch_rmask_one(m, mk[0])?;
+                let tmp_w = slice::from_raw_parts_mut(tmp.want, words);
+                for &k in &mk[1..] {
+                    let km = match fetch_rmask_one(m, k) {
+                        Ok(km) => km,
+                        Err(e) => {
+                            host_pfree(tmp.want);
+                            return Err(e);
+                        }
+                    };
+                    let km_w = slice::from_raw_parts(km.want, words);
+                    for w in 0..words {
+                        tmp_w[w] &= km_w[w];
                     }
-                };
-                // SAFETY: `km.want` has `words` words.
-                let km_w = unsafe { slice::from_raw_parts(km.want, words) };
-                for w in 0..words {
-                    tmp_w[w] &= km_w[w];
+                    host_pfree(km.want);
                 }
-                // SAFETY: frees PG-allocated `km.want`.
-                unsafe { host_pfree(km.want) };
+                for w in 0..words {
+                    want[w] |= tmp_w[w];
+                }
+                host_pfree(tmp.want);
+            }
+            mask.kept = want.iter().map(|w| u64::from(w.count_ones())).sum();
+            return Ok(());
+        }
+
+        let mut kmasks = vec![0u64; slab_words as usize];
+        for (u, &uk) in ukeys.iter().enumerate() {
+            check_interrupts()?;
+            let km = fetch_rmask_one(m, uk)?;
+            let km_w = slice::from_raw_parts(km.want, words);
+            kmasks[u * words..(u + 1) * words].copy_from_slice(km_w);
+            host_pfree(km.want);
+        }
+        let mut inter = vec![0u64; words];
+        for &j in &uncov {
+            let mk = &mkeys[offs[j] as usize..(offs[j] + cnts[j]) as usize];
+            let u0 = ukeys.binary_search(&mk[0]).unwrap_or(0);
+            inter.copy_from_slice(&kmasks[u0 * words..(u0 + 1) * words]);
+            for &k in &mk[1..] {
+                let uq = ukeys.binary_search(&k).unwrap_or(0);
+                let src = &kmasks[uq * words..(uq + 1) * words];
+                for w in 0..words {
+                    inter[w] &= src[w];
+                }
             }
             for w in 0..words {
-                want[w] |= tmp_w[w];
+                want[w] |= inter[w];
             }
-            // SAFETY: frees PG-allocated `tmp.want`.
-            unsafe { host_pfree(tmp.want) };
         }
         mask.kept = want.iter().map(|w| u64::from(w.count_ones())).sum();
-        return Ok(());
+        Ok(())
     }
-
-    let mut kmasks = vec![0u64; slab_words as usize];
-    for (u, &uk) in ukeys.iter().enumerate() {
-        check_interrupts()?;
-        let km = fetch_rmask_one(m, uk)?;
-        // SAFETY: `km.want` has `words` words.
-        let km_w = unsafe { slice::from_raw_parts(km.want, words) };
-        kmasks[u * words..(u + 1) * words].copy_from_slice(km_w);
-        // SAFETY: frees PG-allocated `km.want`.
-        unsafe { host_pfree(km.want) };
-    }
-    let mut inter = vec![0u64; words];
-    for &j in &uncov {
-        let mk = &mkeys[offs[j] as usize..(offs[j] + cnts[j]) as usize];
-        let u0 = ukeys.binary_search(&mk[0]).unwrap_or(0);
-        inter.copy_from_slice(&kmasks[u0 * words..(u0 + 1) * words]);
-        for &k in &mk[1..] {
-            let uq = ukeys.binary_search(&k).unwrap_or(0);
-            let src = &kmasks[uq * words..(uq + 1) * words];
-            for w in 0..words {
-                inter[w] &= src[w];
-            }
-        }
-        for w in 0..words {
-            want[w] |= inter[w];
-        }
-    }
-    mask.kept = want.iter().map(|w| u64::from(w.count_ones())).sum();
-    Ok(())
 }

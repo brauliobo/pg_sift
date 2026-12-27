@@ -160,13 +160,13 @@ pub unsafe fn sift_rs_gpu_device_topk(
     nitems: c_int,
     out: *mut CGpuVkTopk,
 ) {
-    let n = nitems.max(0) as usize;
-    // SAFETY: `items` covers `n` entries.
-    let raw = unsafe { opt_slice(items, n) };
-    let safe_items: Vec<TopkItemInput> = raw.iter().copied().map(TopkItemInput::from).collect();
-    let res = build_device_topk(having, topk, ntopk, nkeys, naggs, &safe_items);
-    // SAFETY: `out` is valid when non-null.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let n = nitems.max(0) as usize;
+        let raw = opt_slice(items, n);
+        let safe_items: Vec<TopkItemInput> = raw.iter().copied().map(TopkItemInput::from).collect();
+        let res = build_device_topk(having, topk, ntopk, nkeys, naggs, &safe_items);
+
         write_opt(
             out,
             CGpuVkTopk {

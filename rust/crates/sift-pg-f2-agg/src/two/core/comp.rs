@@ -156,58 +156,55 @@ pub unsafe extern "C" fn sift_two_payload_equal(
     right: u32,
     pay_mask: u32,
 ) -> bool {
-    if dim.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `dim` and 1-based row indices.
-    let d = unsafe { &*dim };
-    let mut m = pay_mask;
-    while m != 0 {
-        let c = m.trailing_zeros() as usize;
-        m &= m - 1;
-        // SAFETY: `d` is valid and `left`/`right` are valid 1-based row indices.
-        let (lnull, rnull) = unsafe { (star_pay_null(d, c, left), star_pay_null(d, c, right)) };
-        if lnull != rnull {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if dim.is_null() {
             return false;
         }
-        if !lnull {
-            // SAFETY: `d` is valid and `left`/`right` are non-null payloads.
-            let (lbits, rbits) = unsafe { (star_pay_bits(d, c, left), star_pay_bits(d, c, right)) };
-            if d.shape.pcls[c] == SSC_STR {
-                // SAFETY: `d` is valid string payload column.
-                let (len, rlen) = unsafe { (star_pay_len(d, c, left), star_pay_len(d, c, right)) };
-                if len != rlen {
-                    return false;
-                }
-                // SAFETY: `arena` offsets `lbits`/`rbits` cover `len` bytes.
-                let same = unsafe {
-                    let ls = opt_slice(d.arena.add(lbits as usize), len as usize);
-                    let rs = opt_slice(d.arena.add(rbits as usize), len as usize);
-                    ls == rs
-                };
-                if !same {
-                    return false;
-                }
-            } else if lbits != rbits {
+        let d = &*dim;
+        let mut m = pay_mask;
+        while m != 0 {
+            let c = m.trailing_zeros() as usize;
+            m &= m - 1;
+            let (lnull, rnull) = (star_pay_null(d, c, left), star_pay_null(d, c, right));
+            if lnull != rnull {
                 return false;
             }
+            if !lnull {
+                let (lbits, rbits) = (star_pay_bits(d, c, left), star_pay_bits(d, c, right));
+                if d.shape.pcls[c] == SSC_STR {
+                    let (len, rlen) = (star_pay_len(d, c, left), star_pay_len(d, c, right));
+                    if len != rlen {
+                        return false;
+                    }
+                    let same = {
+                        let ls = opt_slice(d.arena.add(lbits as usize), len as usize);
+                        let rs = opt_slice(d.arena.add(rbits as usize), len as usize);
+                        ls == rs
+                    };
+                    if !same {
+                        return false;
+                    }
+                } else if lbits != rbits {
+                    return false;
+                }
+            }
         }
+        true
     }
-    true
 }
 
-unsafe fn lookup_common_distinct_dim(dim: &CSiftStarDim, group_pay: u32, common_pay: u32) -> bool {
-    // SAFETY: `head` covers `ht_cap` and `next` covers `nrows`.
-    let (h, nx) = unsafe {
-        (
+fn lookup_common_distinct_dim(dim: &CSiftStarDim, group_pay: u32, common_pay: u32) -> bool {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (h, nx) = (
             opt_slice(dim.head, dim.ht_cap as usize),
             opt_slice(dim.next, dim.nrows as usize),
-        )
-    };
-    lookup_common_distinct(dim.unique_keys, group_pay, common_pay, h, nx, |a, b, pm| {
-        // SAFETY: `dim` is valid and `a, b` are 1-based row indices.
-        unsafe { sift_two_payload_equal(dim, a, b, pm) }
-    })
+        );
+        lookup_common_distinct(dim.unique_keys, group_pay, common_pay, h, nx, |a, b, pm| {
+            sift_two_payload_equal(dim, a, b, pm)
+        })
+    }
 }
 
 /// Checks whether lookup dimensions preserve distinct-id uniqueness (`two_preagg_lookup_distinct_ok`).
@@ -219,52 +216,48 @@ pub unsafe extern "C" fn two_preagg_lookup_distinct_ok(
     star: *const c_void,
     ext: *const CSiftTwoExtPlan,
 ) -> bool {
-    if ext.is_null() {
-        return false;
-    }
-    // SAFETY: `ext` checked non-null.
-    let e = unsafe { &*ext };
-    if e.mapping_entity_dim >= 0 {
-        // SAFETY: `star` is valid `SiftAggStarRun *`.
-        let dim = unsafe { sift_agg_star_dim_try(star, e.mapping_entity_dim) };
-        if dim.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ext.is_null() {
             return false;
         }
-        // SAFETY: `dim` checked non-null.
-        let dr = unsafe { &*dim };
-        let ok = if dr.shape.nkeys > 0 {
-            unsafe { sift_agg_ldim_keys_unique(dim) }
-        } else {
-            dr.nrows == 1
-        };
-        if !ok {
-            return false;
-        }
-    }
-    let mut m = e.lookup_dims;
-    while m != 0 {
-        let d = m.trailing_zeros() as usize;
-        m &= m - 1;
-        // SAFETY: `star` is valid.
-        let dim = unsafe { sift_agg_star_dim_try(star, d as c_int) };
-        if dim.is_null() {
-            return false;
-        }
-        // SAFETY: `dim` checked non-null.
-        let dr = unsafe { &*dim };
-        if dr.shape.nkeys == 0 && dr.nrows != 1 {
-            return false;
-        }
-        if e.base.rewrite_dist_id != 0
-            && dr.shape.nkeys > 0
-            && !unsafe {
-                lookup_common_distinct_dim(dr, e.lookup_group_pay[d], e.lookup_common_pay[d])
+        let e = &*ext;
+        if e.mapping_entity_dim >= 0 {
+            let dim = sift_agg_star_dim_try(star, e.mapping_entity_dim);
+            if dim.is_null() {
+                return false;
             }
-        {
-            return false;
+            let dr = &*dim;
+            let ok = if dr.shape.nkeys > 0 {
+                sift_agg_ldim_keys_unique(dim)
+            } else {
+                dr.nrows == 1
+            };
+            if !ok {
+                return false;
+            }
         }
+        let mut m = e.lookup_dims;
+        while m != 0 {
+            let d = m.trailing_zeros() as usize;
+            m &= m - 1;
+            let dim = sift_agg_star_dim_try(star, d as c_int);
+            if dim.is_null() {
+                return false;
+            }
+            let dr = &*dim;
+            if dr.shape.nkeys == 0 && dr.nrows != 1 {
+                return false;
+            }
+            if e.base.rewrite_dist_id != 0
+                && dr.shape.nkeys > 0
+                && !lookup_common_distinct_dim(dr, e.lookup_group_pay[d], e.lookup_common_pay[d])
+            {
+                return false;
+            }
+        }
+        true
     }
-    true
 }
 
 #[inline]
@@ -284,51 +277,51 @@ unsafe fn bind_attr_key(
     zleaf_out: &mut c_int,
     score_io: Option<&mut c_int>,
 ) -> bool {
-    // SAFETY: `o` and `cd` are valid.
-    let offer = unsafe { &*o };
-    let phys = offer_leaf(offer, raw_leaf);
-    let is_str = agg_class(typid) == TWO_SAGG_C_TEXT;
-    let kind = if is_str {
-        SIFT_PDIM_DICT32
-    } else {
-        SIFT_PDIM_INT64
-    };
-    // SAFETY: direct Rust call into `f2e_f2agg_ffi`.
-    let mut d = unsafe { sift_agg_preagg_find_dim_kind(cd, phys, u32::from(kind)) };
-    if d < 0 && !is_str && typid == TWO_PG_DATEOID && raw_leaf >= 0 {
-        // SAFETY: `offer.schema` is valid and `raw_leaf` is in bounds.
-        let col_type = unsafe {
-            let sc = &*offer.schema.cast::<CSiftColSchema>();
-            (*sc.cols.add(raw_leaf as usize)).r#type
-        };
-        if col_type == TWO_COLT_DATE {
-            d = unsafe { sift_agg_preagg_find_dim_kind(cd, phys, u32::from(TWO_PDIM_DATE_DAY)) };
-        }
-    }
-    *dim_out = -1;
-    *zleaf_out = -1;
-    if d >= 0 {
-        *dim_out = d;
-        return true;
-    }
-    if !is_str {
-        let zok = if require_const {
-            unsafe { sift_agg_preagg_zone_const_part_ok(o, raw_leaf, phys) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let offer = &*o;
+        let phys = offer_leaf(offer, raw_leaf);
+        let is_str = agg_class(typid) == TWO_SAGG_C_TEXT;
+        let kind = if is_str {
+            SIFT_PDIM_DICT32
         } else {
-            unsafe { sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys) }
+            SIFT_PDIM_INT64
         };
-        if zok {
-            if let Some(sc) = score_io {
-                *sc += 50;
+        let mut d = sift_agg_preagg_find_dim_kind(cd, phys, u32::from(kind));
+        if d < 0 && !is_str && typid == TWO_PG_DATEOID && raw_leaf >= 0 {
+            let col_type = {
+                let sc = &*offer.schema.cast::<CSiftColSchema>();
+                (*sc.cols.add(raw_leaf as usize)).r#type
+            };
+            if col_type == TWO_COLT_DATE {
+                d = sift_agg_preagg_find_dim_kind(cd, phys, u32::from(TWO_PDIM_DATE_DAY));
             }
-            *zleaf_out = phys;
+        }
+        *dim_out = -1;
+        *zleaf_out = -1;
+        if d >= 0 {
+            *dim_out = d;
             return true;
         }
+        if !is_str {
+            let zok = if require_const {
+                sift_agg_preagg_zone_const_part_ok(o, raw_leaf, phys)
+            } else {
+                sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys)
+            };
+            if zok {
+                if let Some(sc) = score_io {
+                    *sc += 50;
+                }
+                *zleaf_out = phys;
+                return true;
+            }
+        }
+        false
     }
-    false
 }
 
-unsafe fn match_companion_cube(
+fn match_companion_cube(
     ctx: &CTwoPreaggCtx,
     o: &CSiftF2GranOffer,
     cd: &CSiftPreaggCubeDesc,

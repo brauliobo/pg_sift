@@ -131,7 +131,7 @@ pub unsafe extern "C" fn sift_col_meta_recheck_version(rel: *mut sift_abi::HostR
     let mut c = 0;
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { leaf::f2r_manifest_version(rel, &mut c, &mut eb) };
-    unsafe { check_pg(st, &eb) };
+    check_pg(st, &eb);
     c
 }
 
@@ -528,7 +528,7 @@ unsafe extern "C" fn build_pages_cb(p0: *mut u8, p1: *mut u8, p2: *mut u8, arg: 
     }
 }
 
-unsafe fn prepare_build_arg(
+fn prepare_build_arg(
     am: i32,
     compat_flags: u64,
     schema_hash: u32,
@@ -537,7 +537,7 @@ unsafe fn prepare_build_arg(
     let mut c = leaf::RootNewFormat::default();
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { leaf::f2r_new_format(am, &mut c, &mut eb) };
-    unsafe { check_pg(st, &eb) };
+    check_pg(st, &eb);
     let blcksz = c.block_size as i32;
     if (am == SIFT_AM_COL || am == SIFT_AM_TABLE) && blcksz != 8192 {
         crate::f2::manifest::pg_io::pg_call_res(ptr::null_mut(), || -> Result<(), SiftError> {
@@ -567,7 +567,7 @@ pub unsafe extern "C" fn sift_col_meta_init(
     schema_hash: u32,
     state_flags: u32,
 ) {
-    let a = unsafe { prepare_build_arg(am, compat_flags, schema_hash, state_flags) };
+    let a = prepare_build_arg(am, compat_flags, schema_hash, state_flags);
     crate::f2::manifest::pg_io::pg_call_res(rel, || {
         crate::f2::storage::root::rel::meta_ops::meta_init_inner(
             rel,
@@ -585,7 +585,7 @@ pub unsafe extern "C" fn sift_col_meta_init_fork(
     schema_hash: u32,
     state_flags: u32,
 ) {
-    let a = unsafe { prepare_build_arg(am, compat_flags, schema_hash, state_flags) };
+    let a = prepare_build_arg(am, compat_flags, schema_hash, state_flags);
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
         leaf::f2r_write_pages(
@@ -598,7 +598,7 @@ pub unsafe extern "C" fn sift_col_meta_init_fork(
             &mut eb,
         )
     };
-    unsafe { check_pg(st, &eb) };
+    check_pg(st, &eb);
 }
 
 #[unsafe(no_mangle)]
@@ -611,7 +611,7 @@ pub unsafe extern "C" fn sift_col_meta_init_smgr(
     schema_hash: u32,
     state_flags: u32,
 ) {
-    let a = unsafe { prepare_build_arg(am, compat_flags, schema_hash, state_flags) };
+    let a = prepare_build_arg(am, compat_flags, schema_hash, state_flags);
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
         leaf::f2r_write_pages(
@@ -624,5 +624,5 @@ pub unsafe extern "C" fn sift_col_meta_init_smgr(
             &mut eb,
         )
     };
-    unsafe { check_pg(st, &eb) };
+    check_pg(st, &eb);
 }

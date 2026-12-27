@@ -405,9 +405,7 @@ pub unsafe fn sift_r3_col_quarantine_skips_try(
     skip_kind: c_int,
     out_skip: &mut bool,
 ) {
-    unsafe {
-        *out_skip = crate::host::agg::sift_quarantine_skips(index, skip_kind as u32);
-    }
+    unsafe { *out_skip = crate::host::agg::sift_quarantine_skips(index, skip_kind as u32) };
 }
 
 unsafe extern "C" {

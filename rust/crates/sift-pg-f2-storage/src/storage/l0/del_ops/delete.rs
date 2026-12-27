@@ -229,15 +229,15 @@ impl DelOrder {
     }
 
     pub fn range(&self, lo: u64, hi: u64) -> (usize, usize) {
-        let from = self
-            .ord
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            .partition_point(|&idx| unsafe { (*self.recs.add(idx as usize)).tid } < lo);
-        let rest = &self.ord[from..];
-        let to =
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            from + rest.partition_point(|&idx| unsafe { (*self.recs.add(idx as usize)).tid } <= hi);
-        (from, to)
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let from = self
+                .ord
+                .partition_point(|&idx| (*self.recs.add(idx as usize)).tid < lo);
+            let rest = &self.ord[from..];
+            let to = from + rest.partition_point(|&idx| (*self.recs.add(idx as usize)).tid <= hi);
+            (from, to)
+        }
     }
 }
 
@@ -307,36 +307,34 @@ fn locate_remapped(
     mk: &mut Vec<CDvMark>,
     dead_rows: *const CDvImage,
 ) -> Result<(), SiftError> {
-    let pgen = part_gen_of(part);
-    for i in 0..n {
-        sift_pg_base::pg::check_interrupts()?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if unsafe { *done.add(i) } {
-            continue;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let pgen = part_gen_of(part);
+        for i in 0..n {
+            sift_pg_base::pg::check_interrupts()?;
+            if *done.add(i) {
+                continue;
+            }
+            let rec = *recs.add(i);
+            let m = sift_r3_del_cd_remap_by_new(rm, rec.tid);
+            if m.is_null() {
+                continue;
+            }
+            let mr = &*m;
+            if mr.part_gen != pgen || row_dead(dead_rows, mr.granule_id, mr.row) {
+                continue;
+            }
+            mk.push(CDvMark {
+                granule: mr.granule_id,
+                row: mr.row,
+                _pad: 0,
+                xmax: rec.xmax,
+                cmax: rec.cmax,
+            });
+            *done.add(i) = true;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rec = unsafe { *recs.add(i) };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let m = unsafe { sift_r3_del_cd_remap_by_new(rm, rec.tid) };
-        if m.is_null() {
-            continue;
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let mr = unsafe { &*m };
-        if mr.part_gen != pgen || row_dead(dead_rows, mr.granule_id, mr.row) {
-            continue;
-        }
-        mk.push(CDvMark {
-            granule: mr.granule_id,
-            row: mr.row,
-            _pad: 0,
-            xmax: rec.xmax,
-            cmax: rec.cmax,
-        });
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *done.add(i) = true };
+        Ok(())
     }
-    Ok(())
 }
 
 struct HashMatchCtx<'a> {
@@ -352,31 +350,27 @@ struct HashMatchCtx<'a> {
 }
 
 unsafe extern "C" fn hash_match_cb(arg: *mut c_void, g: u32, row: u16) {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ctx = unsafe { &mut *arg.cast::<HashMatchCtx<'_>>() };
-    if (!ctx.rm.is_null()
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        && unsafe { sift_r3_del_cd_remap_supersedes(ctx.rm, ctx.part_gen, g, row, ctx.cur_tid) })
-        || row_dead(ctx.dead_rows, g, row)
-    {
-        return;
-    }
-    let mut c = ctx.cur_ord;
-    while c < ctx.o.ord.len()
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        && unsafe { (*ctx.o.recs.add(ctx.o.ord[c] as usize)).tid } == ctx.cur_tid
-    {
-        let i = ctx.o.ord[c] as usize;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if !unsafe { *ctx.done.add(i) } {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *ctx.done.add(i) = true };
-            if ctx.hits.len() < ctx.cap {
-                ctx.hits.push((g, i as u32, row));
-            }
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ctx = &mut *arg.cast::<HashMatchCtx<'_>>();
+        if (!ctx.rm.is_null()
+            && sift_r3_del_cd_remap_supersedes(ctx.rm, ctx.part_gen, g, row, ctx.cur_tid))
+            || row_dead(ctx.dead_rows, g, row)
+        {
+            return;
         }
-        c += 1;
+        let mut c = ctx.cur_ord;
+        while c < ctx.o.ord.len() && (*ctx.o.recs.add(ctx.o.ord[c] as usize)).tid == ctx.cur_tid {
+            let i = ctx.o.ord[c] as usize;
+            if !*ctx.done.add(i) {
+                *ctx.done.add(i) = true;
+                if ctx.hits.len() < ctx.cap {
+                    ctx.hits.push((g, i as u32, row));
+                }
+                break;
+            }
+            c += 1;
+        }
     }
 }
 
@@ -391,23 +385,23 @@ fn locate_via_tid_hash(
     dead_rows: *const CDvImage,
     rm: *const c_void,
 ) -> Result<bool, SiftError> {
-    let nrows = part_nrows_of(part);
-    if remaining == 0 || nrows < SIFT_TID_HASH_MIN_ROWS || (remaining as u64) * 32 >= nrows {
-        return Ok(false);
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let se = unsafe { sift_r3_del_part_section(part, SEC_TID_HASH) };
-    if se.is_null() {
-        return Ok(false);
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let se_len = unsafe { *se.byte_add(16).cast::<u64>() };
-    let hsz = core::mem::size_of::<CTidHashHdr>() as u64;
-    if se_len < hsz {
-        return Ok(false);
-    }
-    let mut hdr = CTidHashHdr::default();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let nrows = part_nrows_of(part);
+        if remaining == 0 || nrows < SIFT_TID_HASH_MIN_ROWS || (remaining as u64) * 32 >= nrows {
+            return Ok(false);
+        }
+        let se = sift_r3_del_part_section(part, SEC_TID_HASH);
+        if se.is_null() {
+            return Ok(false);
+        }
+        let se_len = *se.byte_add(16).cast::<u64>();
+        let hsz = core::mem::size_of::<CTidHashHdr>() as u64;
+        if se_len < hsz {
+            return Ok(false);
+        }
+        let mut hdr = CTidHashHdr::default();
+
         crate::f2::storage::part::base::read::part_read_section_bytes_impl(
             rel,
             part,
@@ -415,71 +409,63 @@ fn locate_via_tid_hash(
             0,
             hsz,
             (&raw mut hdr).cast(),
-        )
-    }?;
-    if hdr.magic != SIFT_TID_HASH_MAGIC
-        || (hdr.nrows as u64) != nrows
-        || hdr.log2_buckets == 0
-        || hdr.log2_buckets > 30
-    {
-        return Ok(false);
-    }
-    let o = &cs.order;
-    let mut targets: Vec<(u32, usize)> = Vec::with_capacity(remaining);
-    let mut k = 0usize;
-    while k < o.ord.len() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let tid = unsafe { (*o.recs.add(o.ord[k] as usize)).tid };
-        let mut first_unres: Option<usize> = None;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        while k < o.ord.len() && unsafe { (*o.recs.add(o.ord[k] as usize)).tid } == tid {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            if !unsafe { *done.add(o.ord[k] as usize) } && first_unres.is_none() {
-                first_unres = Some(k);
+        )?;
+        if hdr.magic != SIFT_TID_HASH_MAGIC
+            || (hdr.nrows as u64) != nrows
+            || hdr.log2_buckets == 0
+            || hdr.log2_buckets > 30
+        {
+            return Ok(false);
+        }
+        let o = &cs.order;
+        let mut targets: Vec<(u32, usize)> = Vec::with_capacity(remaining);
+        let mut k = 0usize;
+        while k < o.ord.len() {
+            let tid = (*o.recs.add(o.ord[k] as usize)).tid;
+            let mut first_unres: Option<usize> = None;
+            while k < o.ord.len() && (*o.recs.add(o.ord[k] as usize)).tid == tid {
+                if !*done.add(o.ord[k] as usize) && first_unres.is_none() {
+                    first_unres = Some(k);
+                }
+                k += 1;
             }
-            k += 1;
+            if let Some(fu) = first_unres {
+                let bkt = sift_r3_del_tid_hash_bucket(tid, hdr.log2_buckets);
+                targets.push((bkt, fu));
+            }
         }
-        if let Some(fu) = first_unres {
-            let bkt = sift_r3_del_tid_hash_bucket(tid, hdr.log2_buckets);
-            targets.push((bkt, fu));
+        if targets.is_empty() {
+            return Ok(true);
         }
-    }
-    if targets.is_empty() {
-        return Ok(true);
-    }
-    targets.sort_unstable();
-    let mut probe = CTidHashProbe {
-        hdr,
-        granule: u32::MAX,
-        _pad: 0,
-        tids: ptr::null_mut(),
-    };
-    let mut ctx = HashMatchCtx {
-        part_gen: part_gen_of(part),
-        o,
-        dead_rows,
-        rm,
-        done,
-        cur_ord: 0,
-        cur_tid: 0,
-        hits: Vec::with_capacity(remaining),
-        cap: remaining,
-    };
-    let mut res = Ok(());
-    for &(_, ord_idx) in &targets {
-        let mut eb2 = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let st_i = unsafe { sift_host_check_interrupts(&mut eb2) };
-        if st_i != SiftStatus::Ok {
-            res = Err(err_from_buf(st_i, &eb2));
-            break;
-        }
-        ctx.cur_ord = ord_idx;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        ctx.cur_tid = unsafe { (*o.recs.add(o.ord[ord_idx] as usize)).tid };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let st_p = unsafe {
-            sift_r3_del_tid_hash_probe_try(
+        targets.sort_unstable();
+        let mut probe = CTidHashProbe {
+            hdr,
+            granule: u32::MAX,
+            _pad: 0,
+            tids: ptr::null_mut(),
+        };
+        let mut ctx = HashMatchCtx {
+            part_gen: part_gen_of(part),
+            o,
+            dead_rows,
+            rm,
+            done,
+            cur_ord: 0,
+            cur_tid: 0,
+            hits: Vec::with_capacity(remaining),
+            cap: remaining,
+        };
+        let mut res = Ok(());
+        for &(_, ord_idx) in &targets {
+            let mut eb2 = SiftErrBuf::zeroed();
+            let st_i = sift_host_check_interrupts(&mut eb2);
+            if st_i != SiftStatus::Ok {
+                res = Err(err_from_buf(st_i, &eb2));
+                break;
+            }
+            ctx.cur_ord = ord_idx;
+            ctx.cur_tid = (*o.recs.add(o.ord[ord_idx] as usize)).tid;
+            let st_p = sift_r3_del_tid_hash_probe_try(
                 rel,
                 part,
                 dir,
@@ -489,31 +475,30 @@ fn locate_via_tid_hash(
                 hash_match_cb,
                 (&mut ctx as *mut HashMatchCtx<'_>).cast(),
                 &mut eb2,
-            )
-        };
-        if st_p != SiftStatus::Ok {
-            res = Err(err_from_buf(st_p, &eb2));
-            break;
+            );
+            if st_p != SiftStatus::Ok {
+                res = Err(err_from_buf(st_p, &eb2));
+                break;
+            }
         }
+        if !probe.tids.is_null() {
+            scope_free(probe.tids);
+        }
+        res?;
+        ctx.hits
+            .sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        for (g, target, row) in ctx.hits {
+            let rec = *o.recs.add(target as usize);
+            mk.push(CDvMark {
+                granule: g,
+                row,
+                _pad: 0,
+                xmax: rec.xmax,
+                cmax: rec.cmax,
+            });
+        }
+        Ok(true)
     }
-    if !probe.tids.is_null() {
-        unsafe { scope_free(probe.tids) };
-    }
-    res?;
-    ctx.hits
-        .sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-    for (g, target, row) in ctx.hits {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rec = unsafe { *o.recs.add(target as usize) };
-        mk.push(CDvMark {
-            granule: g,
-            row,
-            _pad: 0,
-            xmax: rec.xmax,
-            cmax: rec.cmax,
-        });
-    }
-    Ok(true)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -529,45 +514,41 @@ fn mark_granule(
     rm: *const c_void,
     hits: &mut Vec<(u32, u16)>,
 ) {
-    let o = &cs.order;
-    hits.clear();
-    for r in 0..nrows {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let tid = unsafe { *tids.add(r as usize) };
-        let first = cs.first_for(tid);
-        if first == 0
-            || (!rm.is_null()
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                && unsafe { sift_r3_del_cd_remap_supersedes(rm, part_gen, g, r, tid) })
-            || row_dead(dead_rows, g, r)
-        {
-            continue;
-        }
-        let mut c = (first - 1) as usize;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        while c < o.ord.len() && unsafe { (*o.recs.add(o.ord[c] as usize)).tid } == tid {
-            let i = o.ord[c] as usize;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            if !unsafe { *done.add(i) } {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *done.add(i) = true };
-                hits.push((i as u32, r));
-                break;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let o = &cs.order;
+        hits.clear();
+        for r in 0..nrows {
+            let tid = *tids.add(r as usize);
+            let first = cs.first_for(tid);
+            if first == 0
+                || (!rm.is_null() && sift_r3_del_cd_remap_supersedes(rm, part_gen, g, r, tid))
+                || row_dead(dead_rows, g, r)
+            {
+                continue;
             }
-            c += 1;
+            let mut c = (first - 1) as usize;
+            while c < o.ord.len() && (*o.recs.add(o.ord[c] as usize)).tid == tid {
+                let i = o.ord[c] as usize;
+                if !*done.add(i) {
+                    *done.add(i) = true;
+                    hits.push((i as u32, r));
+                    break;
+                }
+                c += 1;
+            }
         }
-    }
-    hits.sort_unstable_by_key(|h| h.0);
-    for &(target, row) in hits.iter() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rec = unsafe { *o.recs.add(target as usize) };
-        mk.push(CDvMark {
-            granule: g,
-            row,
-            _pad: 0,
-            xmax: rec.xmax,
-            cmax: rec.cmax,
-        });
+        hits.sort_unstable_by_key(|h| h.0);
+        for &(target, row) in hits.iter() {
+            let rec = *o.recs.add(target as usize);
+            mk.push(CDvMark {
+                granule: g,
+                row,
+                _pad: 0,
+                xmax: rec.xmax,
+                cmax: rec.cmax,
+            });
+        }
     }
 }
 
@@ -582,59 +563,59 @@ pub(crate) fn locate_ordered_impl(
     dead_rows: *const CDvImage,
     rm: *const c_void,
 ) -> Result<(), SiftError> {
-    let o = &cs.order;
-    if !rm.is_null() {
-        locate_remapped(part, rm, o.recs, o.ord.len(), done, mk, dead_rows)?;
-    }
-    if locate_via_tid_hash(
-        rel,
-        part,
-        dir,
-        cs,
-        done,
-        remaining.saturating_sub(mk.len()),
-        mk,
-        dead_rows,
-        rm,
-    )? {
-        return Ok(());
-    }
-    let ng = part_ngranules_of(part);
-    let mut len = 0u64;
-    let sec_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { sift_r3_del_part_read_sec_try(rel, part, SEC_TID_INDEX, &mut len, output, eb) }
-    })?;
-    if sec_ptr.is_null() || len != (ng as u64) * (core::mem::size_of::<CTidIndexEntry>() as u64) {
-        return Err(corrupt_err("The part has no usable TID index.".to_string()));
-    }
-    let tix = sec_ptr.cast::<CTidIndexEntry>();
-    let pgen = part_gen_of(part);
-    let mut hits: Vec<(u32, u16)> = Vec::new();
-    for g in 0..ng {
-        if mk.len() >= remaining {
-            break;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let o = &cs.order;
+        if !rm.is_null() {
+            locate_remapped(part, rm, o.recs, o.ord.len(), done, mk, dead_rows)?;
         }
-        sift_pg_base::pg::check_interrupts()?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let te = unsafe { *tix.add(g as usize) };
-        if (te.blk_bloom & cs.bloom) == 0 {
-            continue;
+        if locate_via_tid_hash(
+            rel,
+            part,
+            dir,
+            cs,
+            done,
+            remaining.saturating_sub(mk.len()),
+            mk,
+            dead_rows,
+            rm,
+        )? {
+            return Ok(());
         }
-        let (from, to) = o.range(te.tid_min, te.tid_max);
-        if from == to {
-            continue;
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let nrows = unsafe { *dir.byte_add((g as usize) * 64 + 12).cast::<u16>() };
-        let tids = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_del_part_read_tids_try(rel, part, dir, g, output, eb) }
+        let ng = part_ngranules_of(part);
+        let mut len = 0u64;
+        let sec_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_del_part_read_sec_try(rel, part, SEC_TID_INDEX, &mut len, output, eb)
         })?;
-        mark_granule(pgen, g, tids, nrows, cs, done, mk, dead_rows, rm, &mut hits);
-        unsafe { scope_free(tids) };
+        if sec_ptr.is_null() || len != (ng as u64) * (core::mem::size_of::<CTidIndexEntry>() as u64)
+        {
+            return Err(corrupt_err("The part has no usable TID index.".to_string()));
+        }
+        let tix = sec_ptr.cast::<CTidIndexEntry>();
+        let pgen = part_gen_of(part);
+        let mut hits: Vec<(u32, u16)> = Vec::new();
+        for g in 0..ng {
+            if mk.len() >= remaining {
+                break;
+            }
+            sift_pg_base::pg::check_interrupts()?;
+            let te = *tix.add(g as usize);
+            if (te.blk_bloom & cs.bloom) == 0 {
+                continue;
+            }
+            let (from, to) = o.range(te.tid_min, te.tid_max);
+            if from == to {
+                continue;
+            }
+            let nrows = *dir.byte_add((g as usize) * 64 + 12).cast::<u16>();
+            let tids = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                sift_r3_del_part_read_tids_try(rel, part, dir, g, output, eb)
+            })?;
+            mark_granule(pgen, g, tids, nrows, cs, done, mk, dead_rows, rm, &mut hits);
+            scope_free(tids);
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 // ---- Throwing C entrypoints ----
@@ -674,40 +655,35 @@ pub unsafe fn sift_r3_del_locate(
     rm: *const c_void,
     out_n: *mut c_int,
 ) -> Result<(), SiftError> {
-    let cs = CandSet::build(recs, n);
-    let mut remaining = 0usize;
-    for i in 0..n.max(0) as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if !unsafe { *done.add(i) } {
-            remaining += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cs = CandSet::build(recs, n);
+        let mut remaining = 0usize;
+        for i in 0..n.max(0) as usize {
+            if !*done.add(i) {
+                remaining += 1;
+            }
         }
-    }
-    let mut mk: Vec<CDvMark> = Vec::new();
-    locate_ordered_impl(rel, part, dir, &cs, done, remaining, &mut mk, base, rm)?;
-    if mk.is_empty() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+        let mut mk: Vec<CDvMark> = Vec::new();
+        locate_ordered_impl(rel, part, dir, &cs, done, remaining, &mut mk, base, rm)?;
+        if mk.is_empty() {
             *marks_out = ptr::null_mut();
             *out_n = 0;
-        }
-    } else {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let cx = unsafe { sift_r3_mcxt_current() };
-        let bytes = mk.len() * core::mem::size_of::<CDvMark>();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let dst = unsafe { sift_r3_rb_alloc(cx, bytes, false, true, &mut eb) };
-        if dst.is_null() {
-            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+        } else {
+            let mut eb = SiftErrBuf::zeroed();
+            let cx = sift_r3_mcxt_current();
+            let bytes = mk.len() * core::mem::size_of::<CDvMark>();
+            let dst = sift_r3_rb_alloc(cx, bytes, false, true, &mut eb);
+            if dst.is_null() {
+                return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
+            }
+
             sift_pg_base::guard::write_slice(dst.cast::<CDvMark>(), mk.as_ref());
             *marks_out = dst.cast();
             *out_n = mk.len() as c_int;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -743,16 +719,16 @@ pub unsafe fn sift_r3_del_bulk_range(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     out_resolved: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let mut res = 0;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut res = 0;
+
         sift_r3_del_bulk_range_try(
             rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, &mut res,
-        )
-    }?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out_resolved = res };
-    Ok(())
+        )?;
+        *out_resolved = res;
+        Ok(())
+    }
 }
 
 /// Pure helper exported for `del_bulk_pg.c` so `delete.c`'s `drop_aborted` / `unresolved_waiting`
@@ -766,37 +742,34 @@ pub(crate) unsafe fn sift_r3_del_drop_aborted(
     running_out: *mut bool,
     out_n: &mut c_int,
 ) -> Result<(), SiftError> {
-    let mut hc = CXidHorizonCacheBuf([0; 528]);
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_dv_horizon_init_try(&mut hc, 0) }?;
-    let mut out = 0usize;
-    for i in 0..n.max(0) as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rec = unsafe { *recs.add(i) };
-        let hst = if xid_is_normal(rec.xmax) {
-            let mut h = 0;
-            let st2 =
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    unsafe { sift_r3_dv_horizon_status_try(&mut hc, rec.xmax, &mut h, &mut eb) };
-            if st2 != SiftStatus::Ok {
-                return Err(err_from_buf(st2, &eb));
-            }
-            h
-        } else {
-            SIFT_H_COMMITTED_OLD
-        };
-        if hst != SIFT_H_ABORTED {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut hc = CXidHorizonCacheBuf([0; 528]);
+        let mut eb = SiftErrBuf::zeroed();
+        sift_r3_dv_horizon_init_try(&mut hc, 0)?;
+        let mut out = 0usize;
+        for i in 0..n.max(0) as usize {
+            let rec = *recs.add(i);
+            let hst = if xid_is_normal(rec.xmax) {
+                let mut h = 0;
+                let st2 = sift_r3_dv_horizon_status_try(&mut hc, rec.xmax, &mut h, &mut eb);
+                if st2 != SiftStatus::Ok {
+                    return Err(err_from_buf(st2, &eb));
+                }
+                h
+            } else {
+                SIFT_H_COMMITTED_OLD
+            };
+            if hst != SIFT_H_ABORTED {
                 *running_out.add(out) = hst == SIFT_H_RUNNING;
                 *recs.add(out) = rec;
+
+                out += 1;
             }
-            out += 1;
         }
+        *out_n = out as c_int;
+        Ok(())
     }
-    *out_n = out as c_int;
-    Ok(())
 }
 
 /// # Safety

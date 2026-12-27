@@ -28,48 +28,35 @@ use crate::tomb::tomb::as_tomb_slice;
 
 /* ---- Iterators (`iter.c`) ---- */
 
-unsafe fn key_enter_inner(w: &mut CSiftTombKeyWalk) -> Result<(), SiftError> {
-    // SAFETY: `w.t` is valid.
-    let t = unsafe { &*w.t };
-    w.arr = ptr::null();
-    w.n = 0;
-    if w.stage < t.spilled.nruns {
-        unsafe {
-            // SAFETY: seeks run cursor to `w.key`.
+fn key_enter_inner(w: &mut CSiftTombKeyWalk) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let t = &*w.t;
+        w.arr = ptr::null();
+        w.n = 0;
+        if w.stage < t.spilled.nruns {
             sift_pg_base::host_result!(sift_f1lt_srun_cur_seek_try(
                 &mut w.cur, &t.spilled, w.stage, w.key
-            ))
-        }?;
-    } else if w.stage == t.spilled.nruns {
-        // SAFETY: `t.ents` holds `t.nents` entries.
-        let (lo, cnt) = find_tomb_run(
-            as_tomb_slice(unsafe { opt_slice(t.ents, t.nents as usize) }),
-            w.key,
-        );
-        // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-        w.arr = if cnt > 0 {
-            // SAFETY: `lo < t.nents`.
-            unsafe { t.ents.add(lo) }
+            ))?;
+        } else if w.stage == t.spilled.nruns {
+            let (lo, cnt) =
+                find_tomb_run(as_tomb_slice(opt_slice(t.ents, t.nents as usize)), w.key);
+            w.arr = if cnt > 0 { t.ents.add(lo) } else { ptr::null() };
+            w.n = cnt as u32;
         } else {
-            ptr::null()
-        };
-        w.n = cnt as u32;
-    } else {
-        // SAFETY: `t.recent` holds `t.nrecent` entries.
-        let (lo, cnt) = find_tomb_run(
-            as_tomb_slice(unsafe { opt_slice(t.recent, t.nrecent as usize) }),
-            w.key,
-        );
-        // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-        w.arr = if cnt > 0 {
-            // SAFETY: `lo < t.nrecent`.
-            unsafe { t.recent.add(lo) }
-        } else {
-            ptr::null()
-        };
-        w.n = cnt as u32;
+            let (lo, cnt) = find_tomb_run(
+                as_tomb_slice(opt_slice(t.recent, t.nrecent as usize)),
+                w.key,
+            );
+            w.arr = if cnt > 0 {
+                t.recent.add(lo)
+            } else {
+                ptr::null()
+            };
+            w.n = cnt as u32;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 unsafe fn init_empty_run_cur(
@@ -127,69 +114,64 @@ pub(crate) unsafe fn sift_rs_f1_tomb_key_begin(
     cxt: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `w` and `t` are valid.
-        let wk = unsafe { w.as_mut() }.ok_or_else(|| invariant_err("null key walk"))?;
-        // SAFETY: `t` is valid.
-        let log = unsafe { t.as_ref() }.ok_or_else(|| invariant_err("null tomb log"))?;
-        // SAFETY: initializes sort run cursor if spilled runs exist.
-        let cur = unsafe { init_empty_run_cur(cxt, log.spilled.nruns > 0)? };
-        *wk = CSiftTombKeyWalk {
-            t,
-            key,
-            stage: 0,
-            _pad0: 0,
-            cur,
-            arr: ptr::null(),
-            n: 0,
-            _pad1: 0,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let wk = w.as_mut().ok_or_else(|| invariant_err("null key walk"))?;
+            let log = t.as_ref().ok_or_else(|| invariant_err("null tomb log"))?;
+            let cur = init_empty_run_cur(cxt, log.spilled.nruns > 0)?;
+            *wk = CSiftTombKeyWalk {
+                t,
+                key,
+                stage: 0,
+                _pad0: 0,
+                cur,
+                arr: ptr::null(),
+                n: 0,
+                _pad1: 0,
+            };
+            key_enter_inner(wk)
         };
-        // SAFETY: enters stage 0.
-        unsafe { key_enter_inner(wk) }
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
-unsafe fn tomb_key_next_inner(w: &mut CSiftTombKeyWalk) -> Result<*const CSiftTomb, SiftError> {
-    // SAFETY: `w.t` is valid.
-    let nruns = unsafe { (*w.t).spilled.nruns };
-    loop {
-        if w.stage < nruns {
-            loop {
-                // SAFETY: peeks cursor.
-                let rp: *const c_void = host_out(ptr::null(), |output, err| unsafe {
-                    sift_f1lt_srun_cur_peek_try(&mut w.cur, output, err)
-                })?;
-                if rp.is_null() {
+fn tomb_key_next_inner(w: &mut CSiftTombKeyWalk) -> Result<*const CSiftTomb, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nruns = (*w.t).spilled.nruns;
+        loop {
+            if w.stage < nruns {
+                loop {
+                    let rp: *const c_void = host_out(ptr::null(), |output, err| {
+                        sift_f1lt_srun_cur_peek_try(&mut w.cur, output, err)
+                    })?;
+                    if rp.is_null() {
+                        break;
+                    }
+                    let rec = &*rp.cast::<CSiftTomb>();
+                    if rec.key < w.key {
+                        host_result!(sift_f1lt_srun_cur_next_try(&mut w.cur))?;
+                        continue;
+                    }
+                    if rec.key == w.key {
+                        host_result!(sift_f1lt_srun_cur_next_try(&mut w.cur))?;
+                        return Ok(rec);
+                    }
                     break;
                 }
-                // SAFETY: `rp` points to a `CSiftTomb`.
-                let rec = unsafe { &*rp.cast::<CSiftTomb>() };
-                if rec.key < w.key {
-                    // SAFETY: advances cursor.
-                    unsafe { host_result!(sift_f1lt_srun_cur_next_try(&mut w.cur)) }?;
-                    continue;
-                }
-                if rec.key == w.key {
-                    // SAFETY: advances cursor.
-                    unsafe { host_result!(sift_f1lt_srun_cur_next_try(&mut w.cur)) }?;
-                    return Ok(rec);
-                }
-                break;
+            } else if w.n > 0 {
+                w.n -= 1;
+                let ret = w.arr;
+                w.arr = w.arr.add(1);
+                return Ok(ret);
             }
-        } else if w.n > 0 {
-            w.n -= 1;
-            let ret = w.arr;
-            // SAFETY: advances pointer within valid slice.
-            w.arr = unsafe { w.arr.add(1) };
-            return Ok(ret);
+            if w.stage > nruns {
+                return Ok(ptr::null());
+            }
+            w.stage += 1;
+            key_enter_inner(w)?;
         }
-        if w.stage > nruns {
-            return Ok(ptr::null());
-        }
-        w.stage += 1;
-        // SAFETY: enters next stage.
-        unsafe { key_enter_inner(w)? };
     }
 }
 
@@ -199,15 +181,15 @@ pub(crate) unsafe fn sift_rs_f1_tomb_key_next(
     w: *mut CSiftTombKeyWalk,
     out: *mut *const CSiftTomb,
 ) -> Result<(), SiftError> {
-    // SAFETY: `w` is valid.
-    let wk = unsafe { w.as_mut() }.ok_or_else(|| invariant_err("null key walk"))?;
-    // SAFETY: steps key walk.
-    let p = unsafe { tomb_key_next_inner(wk)? };
-    // SAFETY: `out` is writable.
-    if let Some(o) = unsafe { out.as_mut() } {
-        *o = p;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let wk = w.as_mut().ok_or_else(|| invariant_err("null key walk"))?;
+        let p = tomb_key_next_inner(wk)?;
+        if let Some(o) = out.as_mut() {
+            *o = p;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Direct C export: `sift_tomb_key_end`.
@@ -216,14 +198,14 @@ pub(crate) unsafe fn sift_rs_f1_tomb_key_next(
 /// `w` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_key_end(w: *mut CSiftTombKeyWalk) {
-    // SAFETY: `w` and `w.t` are valid.
-    if let Some(wk) = unsafe { w.as_mut() }
-        && !wk.t.is_null()
-        // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-        && unsafe { (*wk.t).spilled.nruns > 0 }
-    {
-        // SAFETY: frees cursor block buffer.
-        unsafe { pg_free(wk.cur.blk) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if let Some(wk) = w.as_mut()
+            && !wk.t.is_null()
+            && (*wk.t).spilled.nruns > 0
+        {
+            pg_free(wk.cur.blk);
+        }
     }
 }
 
@@ -242,137 +224,111 @@ pub(crate) unsafe fn sift_rs_f1_tomb_walk_begin(
     w: *mut CSiftTombWalk,
     t: *mut CSiftTombLog,
 ) -> Result<(), SiftError> {
-    // SAFETY: `w` and `t` are valid.
-    let wk = unsafe { w.as_mut() }.ok_or_else(|| invariant_err("null tomb walk"))?;
-    // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-    let log = unsafe { t.as_mut() }.ok_or_else(|| invariant_err("null tomb log"))?;
-    // SAFETY: flattens `recent` into `ents`.
-    unsafe { tomb_flatten_inner(log)? };
-    let nruns = log.spilled.nruns;
-    let alloc_runs = (nruns as usize).max(1);
-    // SAFETY: allocates cursors and heap in `CurrentMemoryContext`.
-    let cur = unsafe {
-        pg_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let wk = w.as_mut().ok_or_else(|| invariant_err("null tomb walk"))?;
+        let log = t.as_mut().ok_or_else(|| invariant_err("null tomb log"))?;
+        tomb_flatten_inner(log)?;
+        let nruns = log.spilled.nruns;
+        let alloc_runs = (nruns as usize).max(1);
+        let cur = pg_alloc(
             ptr::null_mut(),
             alloc_runs * size_of::<CTombSortRunCur>(),
             true,
         )?
-    }
-    .cast::<CTombSortRunCur>();
-    // SAFETY: allocates heap indices.
-    let heap =
-            // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-            unsafe { pg_alloc(ptr::null_mut(), alloc_runs * size_of::<u32>(), true)? }.cast::<u32>();
-    *wk = CSiftTombWalk {
-        t,
-        cur,
-        i: 0,
-        _pad0: 0,
-        copy: CSiftTomb::default(),
-        heap,
-        nheap: 0,
-        _pad1: 0,
-    };
-    let mut keys_cache = vec![0u64; nruns as usize];
-    for r in 0..nruns {
-        // SAFETY: initializes cursor for run `r`.
-        unsafe {
+        .cast::<CTombSortRunCur>();
+        let heap = pg_alloc(ptr::null_mut(), alloc_runs * size_of::<u32>(), true)?.cast::<u32>();
+        *wk = CSiftTombWalk {
+            t,
+            cur,
+            i: 0,
+            _pad0: 0,
+            copy: CSiftTomb::default(),
+            heap,
+            nheap: 0,
+            _pad1: 0,
+        };
+        let mut keys_cache = vec![0u64; nruns as usize];
+        for r in 0..nruns {
             host_result!(sift_f1lt_srun_cur_init_try(
                 cur.add(r as usize),
                 &log.spilled,
                 r as c_int,
                 size_of::<CSiftTomb>() as u32,
                 ptr::null_mut()
-            ))
-        }?;
-        // SAFETY: peeks run `r`.
-        let rp: *const c_void = host_out(ptr::null(), |output, err| unsafe {
-            sift_f1lt_srun_cur_peek_try(cur.add(r as usize), output, err)
-        })?;
-        if !rp.is_null() {
-            // SAFETY: `rp` points to a `CSiftTomb`.
-            keys_cache[r as usize] = unsafe { (*rp.cast::<CSiftTomb>()).key };
-            // SAFETY: `wk.nheap < nruns`.
-            unsafe { *heap.add(wk.nheap as usize) = r };
-            wk.nheap += 1;
+            ))?;
+            let rp: *const c_void = host_out(ptr::null(), |output, err| {
+                sift_f1lt_srun_cur_peek_try(cur.add(r as usize), output, err)
+            })?;
+            if !rp.is_null() {
+                keys_cache[r as usize] = (*rp.cast::<CSiftTomb>()).key;
+                *heap.add(wk.nheap as usize) = r;
+                wk.nheap += 1;
+            }
         }
+        if wk.nheap > 1 {
+            let hsl = opt_slice_mut(heap, wk.nheap as usize);
+            run_heap_build(hsl, |r| keys_cache[r as usize]);
+        }
+        Ok(())
     }
-    if wk.nheap > 1 {
-        // SAFETY: `heap` holds `wk.nheap` entries.
-        let hsl = unsafe { opt_slice_mut(heap, wk.nheap as usize) };
-        run_heap_build(hsl, |r| keys_cache[r as usize]);
-    }
-    Ok(())
 }
 
-unsafe fn tomb_walk_next_inner(w: &mut CSiftTombWalk) -> Result<*mut CSiftTomb, SiftError> {
-    // SAFETY: `w.t` is valid.
-    let log = unsafe { &mut *w.t };
-    let from = if w.nheap > 0 {
-        // SAFETY: `w.heap` has at least 1 entry.
-        unsafe { *w.heap as i32 }
-    } else {
-        -1
-    };
-    if w.i < log.nents {
-        let take_mem = if from < 0 {
-            true
-        } else {
-            // SAFETY: reads `ents[w.i]` and head key of top run.
-            let mem_k = unsafe { (*log.ents.add(w.i as usize)).key };
-            // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-            mem_k < unsafe { walk_head_key(w.cur, from as u32)? }
-        };
-        if take_mem {
-            let idx = w.i as usize;
-            w.i += 1;
-            // SAFETY: `idx < log.nents`.
-            return Ok(unsafe { log.ents.add(idx) });
-        }
-    }
-    if from < 0 {
-        return Ok(ptr::null_mut());
-    }
-    let from_u = from as u32;
-    // SAFETY: peeks cursor `from_u`.
-    let rp: *const c_void = host_out(ptr::null(), |output, err| unsafe {
-        sift_f1lt_srun_cur_peek_try(w.cur.add(from_u as usize), output, err)
-    })?;
-    // SAFETY: `rp` is non-null for active heap element.
-    w.copy = unsafe { *rp.cast::<CSiftTomb>() };
-    // SAFETY: advances cursor `from_u`.
-    unsafe { host_result!(sift_f1lt_srun_cur_next_try(w.cur.add(from_u as usize))) }?;
-    // SAFETY: checks if cursor `from_u` still has entries.
-    let next_rp: *const c_void = host_out(ptr::null(), |output, err| unsafe {
-        sift_f1lt_srun_cur_peek_try(w.cur.add(from_u as usize), output, err)
-    })?;
-    if next_rp.is_null() {
-        w.nheap -= 1;
-        // SAFETY: swaps last heap element to root.
-        unsafe { *w.heap = *w.heap.add(w.nheap as usize) };
-    }
-    if w.nheap > 1 {
-        // SAFETY: `w.heap` holds `w.nheap` entries; pre-cache keys for sift_down.
-        let hsl = unsafe { opt_slice_mut(w.heap, w.nheap as usize) };
-        let mut err_seen: Option<SiftError> = None;
-        run_heap_sift_down(hsl, 0, |r| {
-            if err_seen.is_some() {
-                return u64::MAX;
+fn tomb_walk_next_inner(w: &mut CSiftTombWalk) -> Result<*mut CSiftTomb, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let log = &mut *w.t;
+        let from = if w.nheap > 0 { *w.heap as i32 } else { -1 };
+        if w.i < log.nents {
+            let take_mem = if from < 0 {
+                true
+            } else {
+                let mem_k = (*log.ents.add(w.i as usize)).key;
+                mem_k < walk_head_key(w.cur, from as u32)?
+            };
+            if take_mem {
+                let idx = w.i as usize;
+                w.i += 1;
+                return Ok(log.ents.add(idx));
             }
-            // SAFETY: peeks head key of run `r`.
-            match unsafe { walk_head_key(w.cur, r) } {
-                Ok(k) => k,
-                Err(e) => {
-                    err_seen = Some(e);
-                    u64::MAX
+        }
+        if from < 0 {
+            return Ok(ptr::null_mut());
+        }
+        let from_u = from as u32;
+        let rp: *const c_void = host_out(ptr::null(), |output, err| {
+            sift_f1lt_srun_cur_peek_try(w.cur.add(from_u as usize), output, err)
+        })?;
+        w.copy = *rp.cast::<CSiftTomb>();
+        host_result!(sift_f1lt_srun_cur_next_try(w.cur.add(from_u as usize)))?;
+        let next_rp: *const c_void = host_out(ptr::null(), |output, err| {
+            sift_f1lt_srun_cur_peek_try(w.cur.add(from_u as usize), output, err)
+        })?;
+        if next_rp.is_null() {
+            w.nheap -= 1;
+            *w.heap = *w.heap.add(w.nheap as usize);
+        }
+        if w.nheap > 1 {
+            let hsl = opt_slice_mut(w.heap, w.nheap as usize);
+            let mut err_seen: Option<SiftError> = None;
+            run_heap_sift_down(hsl, 0, |r| {
+                if err_seen.is_some() {
+                    return u64::MAX;
                 }
+                match walk_head_key(w.cur, r) {
+                    Ok(k) => k,
+                    Err(e) => {
+                        err_seen = Some(e);
+                        u64::MAX
+                    }
+                }
+            });
+            if let Some(e) = err_seen {
+                return Err(e);
             }
-        });
-        if let Some(e) = err_seen {
-            return Err(e);
         }
+        Ok(&mut w.copy)
     }
-    Ok(&mut w.copy)
 }
 
 /// # Safety
@@ -381,15 +337,15 @@ pub(crate) unsafe fn sift_rs_f1_tomb_walk_next(
     w: *mut CSiftTombWalk,
     out: *mut *mut CSiftTomb,
 ) -> Result<(), SiftError> {
-    // SAFETY: `w` is valid.
-    let wk = unsafe { w.as_mut() }.ok_or_else(|| invariant_err("null tomb walk"))?;
-    // SAFETY: steps walk.
-    let p = unsafe { tomb_walk_next_inner(wk)? };
-    // SAFETY: `out` is writable.
-    if let Some(o) = unsafe { out.as_mut() } {
-        *o = p;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let wk = w.as_mut().ok_or_else(|| invariant_err("null tomb walk"))?;
+        let p = tomb_walk_next_inner(wk)?;
+        if let Some(o) = out.as_mut() {
+            *o = p;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -400,79 +356,69 @@ pub(crate) unsafe fn sift_rs_f1_tomb_walk_next_rec(
     n_out: *mut u32,
     out: *mut *mut CSiftTomb,
 ) -> Result<(), SiftError> {
-    // SAFETY: `w` is valid.
-    let wk = unsafe { w.as_mut() }.ok_or_else(|| invariant_err("null tomb walk"))?;
-    // SAFETY: steps walk.
-    let e = unsafe { tomb_walk_next_inner(wk)? };
-    // SAFETY: `n_out` is writable.
-    if let Some(no) = unsafe { n_out.as_mut() } {
-        *no = 1;
-    }
-    // SAFETY: `e` is null or valid.
-    let Some(first) = (unsafe { e.as_ref() }) else {
-        // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-        if let Some(o) = unsafe { out.as_mut() } {
-            *o = ptr::null_mut();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let wk = w.as_mut().ok_or_else(|| invariant_err("null tomb walk"))?;
+        let e = tomb_walk_next_inner(wk)?;
+        if let Some(no) = n_out.as_mut() {
+            *no = 1;
         }
-        return Ok(());
-    };
-    if first.kind != SIFT_TOMB_DVEC {
-        // SAFETY: `out` is writable.
-        if let Some(o) = unsafe { out.as_mut() } {
-            *o = e;
+        let Some(first) = e.as_ref() else {
+            if let Some(o) = out.as_mut() {
+                *o = ptr::null_mut();
+            }
+            return Ok(());
+        };
+        if first.kind != SIFT_TOMB_DVEC {
+            if let Some(o) = out.as_mut() {
+                *o = e;
+            }
+            return Ok(());
         }
-        return Ok(());
-    }
-    // SAFETY: `buf` holds `SIFT_TOMB_CAP` writable slots.
-    let bsl = unsafe { opt_slice_mut(buf, SIFT_TOMB_CAP) };
-    bsl[0] = *first;
-    // SAFETY: reads second slot (descriptor).
-    let e2 = unsafe { tomb_walk_next_inner(wk)? };
-    // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-    let Some(second) = (unsafe { e2.as_ref() }) else {
-        return Err(invariant_err(
-            "sift: a deletion record of the tombstone log is cut short",
-        ));
-    };
-    if second.kind != SIFT_TOMB_DVEC_BODY {
-        return Err(invariant_err(
-            "sift: a deletion record of the tombstone log is cut short",
-        ));
-    }
-    bsl[1] = *second;
-    // SAFETY: computes total slots of DVEC record.
-    let want = unsafe { sift_dv_slots_of(buf, SIFT_TOMB_CAP as u32) };
-    if want == 0 || (want as usize) > SIFT_TOMB_CAP {
-        return Err(invariant_err(
-            "sift: a deletion record of the tombstone log is damaged",
-        ));
-    }
-    for slot in bsl.iter_mut().take(want as usize).skip(2) {
-        // SAFETY: reads body slot.
-        let ek = unsafe { tomb_walk_next_inner(wk)? };
-        // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-        let Some(rec) = (unsafe { ek.as_ref() }) else {
+        let bsl = opt_slice_mut(buf, SIFT_TOMB_CAP);
+        bsl[0] = *first;
+        let e2 = tomb_walk_next_inner(wk)?;
+        let Some(second) = e2.as_ref() else {
             return Err(invariant_err(
                 "sift: a deletion record of the tombstone log is cut short",
             ));
         };
-        if rec.kind != SIFT_TOMB_DVEC_BODY {
+        if second.kind != SIFT_TOMB_DVEC_BODY {
             return Err(invariant_err(
                 "sift: a deletion record of the tombstone log is cut short",
             ));
         }
-        *slot = *rec;
-    }
-    // SAFETY: writes outputs.
-    unsafe {
-        if let Some(no) = n_out.as_mut() {
-            *no = want;
+        bsl[1] = *second;
+        let want = sift_dv_slots_of(buf, SIFT_TOMB_CAP as u32);
+        if want == 0 || (want as usize) > SIFT_TOMB_CAP {
+            return Err(invariant_err(
+                "sift: a deletion record of the tombstone log is damaged",
+            ));
         }
-        if let Some(o) = out.as_mut() {
-            *o = buf;
+        for slot in bsl.iter_mut().take(want as usize).skip(2) {
+            let ek = tomb_walk_next_inner(wk)?;
+            let Some(rec) = ek.as_ref() else {
+                return Err(invariant_err(
+                    "sift: a deletion record of the tombstone log is cut short",
+                ));
+            };
+            if rec.kind != SIFT_TOMB_DVEC_BODY {
+                return Err(invariant_err(
+                    "sift: a deletion record of the tombstone log is cut short",
+                ));
+            }
+            *slot = *rec;
         }
+        {
+            if let Some(no) = n_out.as_mut() {
+                *no = want;
+            }
+            if let Some(o) = out.as_mut() {
+                *o = buf;
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Direct C export: `sift_tomb_walk_end`.
@@ -481,20 +427,18 @@ pub(crate) unsafe fn sift_rs_f1_tomb_walk_next_rec(
 /// `w` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_walk_end(w: *mut CSiftTombWalk) {
-    // SAFETY: `w` is valid.
-    let Some(wk) = (unsafe { w.as_mut() }) else {
-        return;
-    };
-    if !wk.t.is_null() && !wk.cur.is_null() {
-        // SAFETY: frees each cursor's block buffer.
-        let nruns = unsafe { (*wk.t).spilled.nruns } as usize;
-        for r in 0..nruns {
-            // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-            unsafe { pg_free((*wk.cur.add(r)).blk) };
-        }
-    }
-    // SAFETY: frees cursor and heap arrays.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let Some(wk) = w.as_mut() else {
+            return;
+        };
+        if !wk.t.is_null() && !wk.cur.is_null() {
+            let nruns = (*wk.t).spilled.nruns as usize;
+            for r in 0..nruns {
+                pg_free((*wk.cur.add(r)).blk);
+            }
+        }
+
         pg_free(wk.cur);
         pg_free(wk.heap);
     }
@@ -507,19 +451,19 @@ pub(crate) unsafe fn sift_rs_f1_tomb_each_begin(
     t: *const CSiftTombLog,
     cxt: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    // SAFETY: `e` and `t` are valid.
-    let it = unsafe { e.as_mut() }.ok_or_else(|| invariant_err("null tomb each"))?;
-    // SAFETY: `t` is valid.
-    let log = unsafe { t.as_ref() }.ok_or_else(|| invariant_err("null tomb log"))?;
-    // SAFETY: initializes sort run cursor if spilled runs exist.
-    let cur = unsafe { init_empty_run_cur(cxt, log.spilled.nruns > 0)? };
-    *it = CSiftTombEach {
-        t,
-        arrays: 0,
-        run: 0,
-        cur,
-    };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let it = e.as_mut().ok_or_else(|| invariant_err("null tomb each"))?;
+        let log = t.as_ref().ok_or_else(|| invariant_err("null tomb log"))?;
+        let cur = init_empty_run_cur(cxt, log.spilled.nruns > 0)?;
+        *it = CSiftTombEach {
+            t,
+            arrays: 0,
+            run: 0,
+            cur,
+        };
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -529,56 +473,52 @@ pub(crate) unsafe fn sift_rs_f1_tomb_each_next(
     n_out: *mut u32,
     out: *mut *const CSiftTomb,
 ) -> Result<(), SiftError> {
-    // SAFETY: `e` and `e.t` are valid.
-    let it = unsafe { e.as_mut() }.ok_or_else(|| invariant_err("null tomb each"))?;
-    // SAFETY: `it.t` is valid.
-    let log = unsafe { it.t.as_ref() }.ok_or_else(|| invariant_err("null tomb log"))?;
-    let mem_arrays = [
-        (log.ents as *const CSiftTomb, log.nents),
-        (log.recent, log.nrecent),
-    ];
-    while (it.arrays as usize) < mem_arrays.len() {
-        let (arr, len) = mem_arrays[it.arrays as usize];
-        it.arrays += 1;
-        if len > 0 {
-            // SAFETY: emits non-empty in-memory array.
-            unsafe { emit_tomb_ptr(arr, len, n_out, out) };
-            return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let it = e.as_mut().ok_or_else(|| invariant_err("null tomb each"))?;
+        let log =
+            it.t.as_ref()
+                .ok_or_else(|| invariant_err("null tomb log"))?;
+        let mem_arrays = [
+            (log.ents as *const CSiftTomb, log.nents),
+            (log.recent, log.nrecent),
+        ];
+        while (it.arrays as usize) < mem_arrays.len() {
+            let (arr, len) = mem_arrays[it.arrays as usize];
+            it.arrays += 1;
+            if len > 0 {
+                emit_tomb_ptr(arr, len, n_out, out);
+                return Ok(());
+            }
         }
-    }
-    while it.run < log.spilled.nruns {
-        let run_idx = it.run;
-        if it.cur.run.is_null() {
-            unsafe {
-                // SAFETY: seeks cursor to start of `run_idx`.
+        while it.run < log.spilled.nruns {
+            let run_idx = it.run;
+            if it.cur.run.is_null() {
                 sift_pg_base::host_result!(sift_f1lt_srun_cur_seek_try(
                     &mut it.cur,
                     &log.spilled,
                     run_idx,
                     0
-                ))
-            }?;
+                ))?;
+            }
+            let mut chunk = ptr::null();
+            let n = host_out(0u32, |output, eb| {
+                sift_f1lt_srun_cur_chunk_try(&mut it.cur, output, &mut chunk, eb)
+            })?;
+            if !chunk.is_null() {
+                emit_tomb_ptr(chunk.cast(), n, n_out, out);
+                return Ok(());
+            }
+            it.cur.run = ptr::null();
+            it.run += 1;
         }
-        let mut chunk = ptr::null();
-        let n = host_out(0u32, |output, eb| {
-            // SAFETY: reads next chunk from cursor.
-            unsafe { sift_f1lt_srun_cur_chunk_try(&mut it.cur, output, &mut chunk, eb) }
-        })?;
-        if !chunk.is_null() {
-            // SAFETY: emits run chunk.
-            unsafe { emit_tomb_ptr(chunk.cast(), n, n_out, out) };
-            return Ok(());
-        }
-        it.cur.run = ptr::null();
-        it.run += 1;
-    }
-    // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-    unsafe {
+
         if let Some(o) = out.as_mut() {
             *o = ptr::null();
         }
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Direct C export: `sift_tomb_each_end`.
@@ -587,14 +527,14 @@ pub(crate) unsafe fn sift_rs_f1_tomb_each_next(
 /// `e` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_each_end(e: *mut CSiftTombEach) {
-    // SAFETY: `e` and `e.t` are valid.
-    if let Some(it) = unsafe { e.as_mut() }
-        && !it.t.is_null()
-        // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-        && unsafe { (*it.t).spilled.nruns > 0 }
-    {
-        // SAFETY: frees cursor block.
-        unsafe { pg_free(it.cur.blk) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if let Some(it) = e.as_mut()
+            && !it.t.is_null()
+            && (*it.t).spilled.nruns > 0
+        {
+            pg_free(it.cur.blk);
+        }
     }
 }
 
@@ -605,50 +545,46 @@ pub(crate) unsafe fn sift_rs_f1_dv_next(
     r: *mut c_void,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `w` is valid.
-    let wk = unsafe { w.as_mut() }.ok_or_else(|| invariant_err("null key walk"))?;
-    let mut slots = [CSiftTomb::default(); SIFT_TOMB_CAP];
-    let mut have = 0usize;
-    let mut want = 0usize;
-    while want == 0 || have < want {
-        // SAFETY: advances key walk.
-        let e = unsafe { tomb_key_next_inner(wk)? };
-        // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-        let Some(rec) = (unsafe { e.as_ref() }) else {
-            break;
-        };
-        if have == 0 && rec.kind != SIFT_TOMB_DVEC {
-            continue;
-        }
-        slots[have] = *rec;
-        have += 1;
-        if have == 2 {
-            // SAFETY: computes total slots of DVEC record.
-            want = unsafe { sift_dv_slots_of(slots.as_ptr(), SIFT_TOMB_CAP as u32) } as usize;
-            if want == 0 || want > SIFT_TOMB_CAP {
-                return Err(invariant_err(
-                    "sift: a deletion record of the tombstone log is damaged",
-                ));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let wk = w.as_mut().ok_or_else(|| invariant_err("null key walk"))?;
+        let mut slots = [CSiftTomb::default(); SIFT_TOMB_CAP];
+        let mut have = 0usize;
+        let mut want = 0usize;
+        while want == 0 || have < want {
+            let e = tomb_key_next_inner(wk)?;
+            let Some(rec) = e.as_ref() else {
+                break;
+            };
+            if have == 0 && rec.kind != SIFT_TOMB_DVEC {
+                continue;
+            }
+            slots[have] = *rec;
+            have += 1;
+            if have == 2 {
+                want = sift_dv_slots_of(slots.as_ptr(), SIFT_TOMB_CAP as u32) as usize;
+                if want == 0 || want > SIFT_TOMB_CAP {
+                    return Err(invariant_err(
+                        "sift: a deletion record of the tombstone log is damaged",
+                    ));
+                }
             }
         }
-    }
-    if have == 0 {
-        // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-        if let Some(o) = unsafe { out.as_mut() } {
-            *o = false;
+        if have == 0 {
+            if let Some(o) = out.as_mut() {
+                *o = false;
+            }
+            return Ok(());
         }
-        return Ok(());
+        if have != want {
+            return Err(invariant_err(
+                "sift: a deletion record of the tombstone log is cut short",
+            ));
+        }
+        sift_dv_decode(slots.as_ptr(), have as u32, r);
+        if let Some(o) = out.as_mut() {
+            *o = true;
+        }
+        Ok(())
     }
-    if have != want {
-        return Err(invariant_err(
-            "sift: a deletion record of the tombstone log is cut short",
-        ));
-    }
-    // SAFETY: decodes DVEC record into `r`.
-    unsafe { sift_dv_decode(slots.as_ptr(), have as u32, r) };
-    // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-    if let Some(o) = unsafe { out.as_mut() } {
-        *o = true;
-    }
-    Ok(())
 }

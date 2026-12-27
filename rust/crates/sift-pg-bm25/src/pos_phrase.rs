@@ -23,16 +23,16 @@ pub unsafe fn sift_rs_pos_next(
     n_out: *mut u32,
     last_out: *mut u32,
 ) -> *const u8 {
-    if p.is_null() || end.is_null() || p >= end {
-        return ptr::null();
-    }
-    // SAFETY: `p < end` within the same buffer.
-    let data = unsafe { slice::from_raw_parts(p, end.offset_from(p) as usize) };
-    let Some((consumed, cnt, last)) = pos_next_record(data) else {
-        return ptr::null();
-    };
-    // SAFETY: outputs are writable and `consumed <= data.len()`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if p.is_null() || end.is_null() || p >= end {
+            return ptr::null();
+        }
+        let data = slice::from_raw_parts(p, end.offset_from(p) as usize);
+        let Some((consumed, cnt, last)) = pos_next_record(data) else {
+            return ptr::null();
+        };
+
         *n_out = cnt;
         *last_out = last;
         p.add(consumed)
@@ -108,32 +108,23 @@ pub unsafe extern "C" fn sift_rs_posblk_stream_plan(
     multi_out: *mut u32,
     kr_out: *mut c_int,
 ) -> bool {
-    // SAFETY: `first[..k]` and `count[..k]` are readable when non-null.
-    let (fs, cs) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (fs, cs) = (
             crate::guard::opt_slice(first, k as usize),
             crate::guard::opt_slice(count, k as usize),
-        )
-    };
-    let Some(plan) = posblk_stream_plan(fs, cs, ngaps, sum, raw_len) else {
-        return false;
-    };
-    // SAFETY: output pointers valid per caller contract.
-    unsafe {
-        if !header_out.is_null() {
-            *header_out = plan.header;
-        }
-        if !width_out.is_null() {
-            *width_out = plan.width;
-        }
-        if !multi_out.is_null() {
-            *multi_out = plan.multi;
-        }
-        if !kr_out.is_null() {
-            *kr_out = plan.kr as c_int;
-        }
+        );
+        let Some(plan) = posblk_stream_plan(fs, cs, ngaps, sum, raw_len) else {
+            return false;
+        };
+
+        sift_pg_base::guard::write_opt(header_out, plan.header);
+        sift_pg_base::guard::write_opt(width_out, plan.width);
+        sift_pg_base::guard::write_opt(multi_out, plan.multi);
+        sift_pg_base::guard::write_opt(kr_out, plan.kr as c_int);
+
+        true
     }
-    true
 }
 
 pub extern "C" fn sift_rs_posblk_bits_new() -> *mut PosStreamBits {

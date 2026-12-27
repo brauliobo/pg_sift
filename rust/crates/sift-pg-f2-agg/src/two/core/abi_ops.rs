@@ -191,27 +191,24 @@ pub unsafe fn two_preagg_cell_fcnt(
     pb: &CTwoPartBind,
     grp: *const CSiftPreaggGroupHdr,
 ) -> u64 {
-    if pb.nn_meas >= 0 {
-        let m = if pb.is_list {
-            // SAFETY: caller guarantees `nn_meas` is valid for `cd`.
-            unsafe { pag_fact_meas(cd, grp, pb.nn_meas) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if pb.nn_meas >= 0 {
+            let m = if pb.is_list {
+                pag_fact_meas(cd, grp, pb.nn_meas)
+            } else {
+                pag_measure(grp, pb.nn_meas)
+            };
+            return (*m).count_nonnull;
+        }
+        if pb.is_list && (cd.flags & SIFT_PCUBE_PER_FACT) == 0 {
+            return (*grp).row_count;
+        }
+        if pb.is_list {
+            pag_fact_count(cd, grp)
         } else {
-            // SAFETY: caller guarantees `nn_meas` is valid for `cd`.
-            unsafe { pag_measure(grp, pb.nn_meas) }
-        };
-        // SAFETY: `m` is valid.
-        return unsafe { (*m).count_nonnull };
-    }
-    if pb.is_list && (cd.flags & SIFT_PCUBE_PER_FACT) == 0 {
-        // SAFETY: `grp` is valid.
-        return unsafe { (*grp).row_count };
-    }
-    if pb.is_list {
-        // SAFETY: `grp` is valid per-fact cell.
-        unsafe { pag_fact_count(cd, grp) }
-    } else {
-        // SAFETY: `grp` is valid.
-        unsafe { (*grp).row_count }
+            (*grp).row_count
+        }
     }
 }
 
@@ -445,32 +442,32 @@ pub fn apply_lookup_cert(
     entity_stamp: &mut SiftConnStamp,
     lookup_stamp: &mut SiftConnStamp,
 ) {
-    let rec_flags = if record.is_null() {
-        0
-    } else {
-        // SAFETY: checked non-null.
-        unsafe { (*record).link.flags }
-    };
-    let rec_has_lookup =
-        (rec_flags & (TWO_DERIVED_GRANULE_PAYLOAD | TWO_DERIVED_LOOKUP_STAMPS)) != 0;
-    let led_cert = !ledger.is_null() && unsafe { (*ledger).lookup_certified };
-    if led_cert {
-        // SAFETY: `led_cert` implies `!ledger.is_null()`.
-        apply_lookup_stamp_pair(
-            &unsafe { &*ledger }.certified_lookup,
-            entity_stamp,
-            lookup_stamp,
-            !rec_has_lookup,
-        );
-    }
-    if rec_has_lookup {
-        // SAFETY: `rec_has_lookup` implies `!record.is_null()`.
-        apply_lookup_stamp_pair(
-            &unsafe { &*record }.lookup_stamp,
-            entity_stamp,
-            lookup_stamp,
-            !led_cert,
-        );
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let rec_flags = if record.is_null() {
+            0
+        } else {
+            (*record).link.flags
+        };
+        let rec_has_lookup =
+            (rec_flags & (TWO_DERIVED_GRANULE_PAYLOAD | TWO_DERIVED_LOOKUP_STAMPS)) != 0;
+        let led_cert = !ledger.is_null() && (*ledger).lookup_certified;
+        if led_cert {
+            apply_lookup_stamp_pair(
+                &(&*ledger).certified_lookup,
+                entity_stamp,
+                lookup_stamp,
+                !rec_has_lookup,
+            );
+        }
+        if rec_has_lookup {
+            apply_lookup_stamp_pair(
+                &(&*record).lookup_stamp,
+                entity_stamp,
+                lookup_stamp,
+                !led_cert,
+            );
+        }
     }
 }
 

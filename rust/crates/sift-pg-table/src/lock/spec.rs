@@ -83,12 +83,8 @@ pub unsafe fn sift_spec_probe(
                 xmin: x,
                 token: tok,
             } => {
-                if !xmin.is_null() {
-                    *xmin = x;
-                }
-                if !token.is_null() {
-                    *token = tok;
-                }
+                sift_pg_base::guard::write_opt(xmin, x);
+                sift_pg_base::guard::write_opt(token, tok);
                 SIFT_SPEC_ACTIVE
             }
         }

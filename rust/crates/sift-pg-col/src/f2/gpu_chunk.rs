@@ -169,43 +169,38 @@ fn field_of(z: &CZone, kind: c_int, all_null: bool, out: &mut CSiftVkChunk) -> b
 }
 
 unsafe fn unwrap_chunk(out: &mut CSiftVkChunk, body_off: u32, why: *mut *const c_char) -> bool {
-    let raw = out.bytes.cast::<u8>();
-    if u64::from(body_off) + 8 > u64::from(out.len) {
-        return refuse(why, c"a chunk is shorter than its blob");
-    }
-    // SAFETY: `body_off + 4 <= out.len`.
-    let blen = u32::from_ne_bytes(unsafe {
-        let p = raw.add(body_off as usize);
-        [*p, *p.add(1), *p.add(2), *p.add(3)]
-    });
-    let tail = u64::from(body_off) + 8 + ((u64::from(blen) + 7) & !7u64);
-    if tail > u64::from(out.len) {
-        return refuse(why, c"the blob of a chunk is longer than the chunk");
-    }
-    let mut blob = CStringInfoData::EMPTY;
-    // SAFETY: initializes PG `StringInfoData` in `CurrentMemoryContext`.
-    unsafe { sift_r3_gpu_init_stringinfo((&raw mut blob).cast()) };
-    // SAFETY: `raw + body_off + 8` holds `blen` readable bytes.
-    if !unsafe {
-        sift_gpu_blob_unwrap(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let raw = out.bytes.cast::<u8>();
+        if u64::from(body_off) + 8 > u64::from(out.len) {
+            return refuse(why, c"a chunk is shorter than its blob");
+        }
+        let blen = u32::from_ne_bytes({
+            let p = raw.add(body_off as usize);
+            [*p, *p.add(1), *p.add(2), *p.add(3)]
+        });
+        let tail = u64::from(body_off) + 8 + ((u64::from(blen) + 7) & !7u64);
+        if tail > u64::from(out.len) {
+            return refuse(why, c"the blob of a chunk is longer than the chunk");
+        }
+        let mut blob = CStringInfoData::EMPTY;
+        sift_r3_gpu_init_stringinfo((&raw mut blob).cast());
+        if !sift_gpu_blob_unwrap(
             raw.add(body_off as usize + 8),
             blen,
             (&raw mut blob).cast(),
             why,
-        )
-    } {
-        return false;
-    }
-    if blob.len == 0 {
-        return true;
-    }
-    let head = [blob.len as u32, 0u32];
-    let tail_len = (out.len as usize) - (tail as usize);
-    let total = (body_off as usize) + 8 + (blob.len as usize) + tail_len;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates contiguous unwrapped chunk in `CurrentMemoryContext`.
-    let dst = unsafe {
-        sift_host_alloc(
+        ) {
+            return false;
+        }
+        if blob.len == 0 {
+            return true;
+        }
+        let head = [blob.len as u32, 0u32];
+        let tail_len = (out.len as usize) - (tail as usize);
+        let total = (body_off as usize) + 8 + (blob.len as usize) + tail_len;
+        let mut eb = SiftErrBuf::zeroed();
+        let dst = sift_host_alloc(
             ptr::null_mut(),
             ptr::null_mut(),
             total.max(1),
@@ -213,13 +208,11 @@ unsafe fn unwrap_chunk(out: &mut CSiftVkChunk, body_off: u32, why: *mut *const c
             false,
             &mut eb,
         )
-    }
-    .cast::<u8>();
-    if dst.is_null() {
-        return refuse(why, c"out of memory unwrapping a chunk for the device");
-    }
-    // SAFETY: `dst` holds `total` writable bytes; source slices are non-overlapping.
-    unsafe {
+        .cast::<u8>();
+        if dst.is_null() {
+            return refuse(why, c"out of memory unwrapping a chunk for the device");
+        }
+
         let mut at = 0usize;
         if body_off > 0 {
             ptr::copy_nonoverlapping(raw, dst.add(at), body_off as usize);
@@ -232,11 +225,12 @@ unsafe fn unwrap_chunk(out: &mut CSiftVkChunk, body_off: u32, why: *mut *const c
         if tail_len > 0 {
             ptr::copy_nonoverlapping(raw.add(tail as usize), dst.add(at), tail_len);
         }
+
+        out.bytes = dst.cast();
+        out.len = total as u32;
+        out.rawlen = total as u32;
+        true
     }
-    out.bytes = dst.cast();
-    out.len = total as u32;
-    out.rawlen = total as u32;
-    true
 }
 
 /// # Safety
@@ -314,110 +308,102 @@ pub unsafe fn sift_gpu_chunk_fill(
     out: *mut CSiftVkChunk,
     why: *mut *const c_char,
 ) -> bool {
-    let view = &*v;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let hdr = unsafe { &*view.hdr };
-    let nrows = u32::from(hdr.nrows);
-    if phys < 0 || (phys + 1) >= c_int::from(hdr.nchunks) {
-        return refuse(why, c"the column is not in the granule");
-    }
-    let idx = (phys + 1) as usize;
-    // SAFETY: `chunks` is flexible array member immediately following `CGranuleHeader`.
-    let ref_ptr = unsafe {
-        view.hdr
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let view = &*v;
+        let hdr = &*view.hdr;
+        let nrows = u32::from(hdr.nrows);
+        if phys < 0 || (phys + 1) >= c_int::from(hdr.nchunks) {
+            return refuse(why, c"the column is not in the granule");
+        }
+        let idx = (phys + 1) as usize;
+        let ref_ptr = view
+            .hdr
             .byte_add(core::mem::size_of::<CGranuleHeader>())
             .cast::<CChunkRef>()
-            .add(idx)
-    };
-    // SAFETY: `idx < hdr.nchunks`.
-    let r = unsafe { &*ref_ptr };
-    let enc = u32::from(r.enc & SIFT_ENC_MASK);
-    if (r.flags & (SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_ELEMS)) != 0
-        || (r.enc & (SIFT_ENC_KEY_ANY | SIFT_ENC_FRAMED)) != 0
-        || (kind as u32 != SIFT_CELL_STR && (r.enc & SIFT_ENC_PART_DICT) != 0)
-    {
-        return refuse(
-            why,
-            c"a chunk holds exceptions, elements or a dictionary of strings",
-        );
-    }
-    if kind as u32 == SIFT_CELL_STR
-        && (enc != SIFT_VK_ENC_DICT_CODE || (r.enc & SIFT_ENC_PART_DICT) == 0)
-    {
-        return refuse(
-            why,
-            c"a string chunk is not coded by the dictionary of its part",
-        );
-    }
-    if !enc_ok(enc) {
-        return refuse(why, c"a chunk has an encoding the device does not decode");
-    }
-    // SAFETY: caller guarantees valid `z`.
-    let zone = unsafe { &*z };
-    if enc == SIFT_VK_ENC_ALP && (zone.flags & SIFT_ZONE_HAS_NAN) != 0 {
-        return refuse(
+            .add(idx);
+        let r = &*ref_ptr;
+        let enc = u32::from(r.enc & SIFT_ENC_MASK);
+        if (r.flags & (SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_ELEMS)) != 0
+            || (r.enc & (SIFT_ENC_KEY_ANY | SIFT_ENC_FRAMED)) != 0
+            || (kind as u32 != SIFT_CELL_STR && (r.enc & SIFT_ENC_PART_DICT) != 0)
+        {
+            return refuse(
+                why,
+                c"a chunk holds exceptions, elements or a dictionary of strings",
+            );
+        }
+        if kind as u32 == SIFT_CELL_STR
+            && (enc != SIFT_VK_ENC_DICT_CODE || (r.enc & SIFT_ENC_PART_DICT) == 0)
+        {
+            return refuse(
+                why,
+                c"a string chunk is not coded by the dictionary of its part",
+            );
+        }
+        if !enc_ok(enc) {
+            return refuse(why, c"a chunk has an encoding the device does not decode");
+        }
+        let zone = &*z;
+        if enc == SIFT_VK_ENC_ALP && (zone.flags & SIFT_ZONE_HAS_NAN) != 0 {
+            return refuse(
             why,
             c"a float chunk may hold NaNs apart from its keys, which the device does not patch in",
         );
-    }
-    let mut flags = null_flags(r);
-    // SAFETY: computes pointer to chunk `idx` identically to `sift_granule_chunk_ptr`.
-    let chunk_ptr = unsafe {
-        if !view.chunks.is_null() {
+        }
+        let mut flags = null_flags(r);
+        let chunk_ptr = if !view.chunks.is_null() {
             *view.chunks.add(idx)
         } else {
             view.rec.add(r.off as usize)
+        };
+        let o = &mut *out;
+        o.bytes = chunk_ptr.cast();
+        o.len = r.len;
+        o.rawlen = r.len;
+        if (r.flags & SIFT_CHUNK_COMPRESSED) != 0 {
+            if r.len < 8 {
+                return refuse(why, c"a wrapped chunk is shorter than its header");
+            }
+            let hdr_bytes = slice::from_raw_parts(chunk_ptr.cast::<u8>(), 8);
+            let alg = u32::from_ne_bytes([hdr_bytes[0], hdr_bytes[1], hdr_bytes[2], hdr_bytes[3]]);
+            let rawlen =
+                u32::from_ne_bytes([hdr_bytes[4], hdr_bytes[5], hdr_bytes[6], hdr_bytes[7]]);
+            if alg != u32::from(SIFT_CC_ALG_LZ4) {
+                return refuse(
+                    why,
+                    c"a chunk is wrapped in zstd, which the device does not unwrap",
+                );
+            }
+            flags |= SIFT_VK_CF_LZ4;
+            o.rawlen = rawlen;
         }
-    };
-    // SAFETY: caller guarantees `out` is writable.
-    let o = unsafe { &mut *out };
-    o.bytes = chunk_ptr.cast();
-    o.len = r.len;
-    o.rawlen = r.len;
-    if (r.flags & SIFT_CHUNK_COMPRESSED) != 0 {
-        if r.len < 8 {
-            return refuse(why, c"a wrapped chunk is shorter than its header");
+        o.enc = enc;
+        o.flags = flags;
+        o.nrows = nrows;
+        o.nnonnull = if (flags & SIFT_VK_CF_ALL_NULL) != 0 {
+            0
+        } else if (flags & SIFT_VK_CF_ALL_VALID) != 0 {
+            nrows
+        } else {
+            r.nnonnull
+        };
+        o.vlen = if (flags & (SIFT_VK_CF_ALL_NULL | SIFT_VK_CF_ALL_VALID)) != 0 {
+            0
+        } else {
+            sift_chunk_validity_len(ref_ptr.cast(), nrows as c_int)
+        };
+        if (flags & SIFT_VK_CF_ALL_NULL) == 0 && (flags & SIFT_VK_CF_LZ4) == 0 && blob_enc(enc) {
+            let body_off = o.vlen + if enc == SIFT_VK_ENC_NUM64 { 8 } else { 0 };
+            if !unwrap_chunk(o, body_off, why) {
+                return false;
+            }
         }
-        // SAFETY: `r.len >= 8` and `chunk_ptr` holds `r.len` readable bytes.
-        let hdr_bytes = unsafe { slice::from_raw_parts(chunk_ptr.cast::<u8>(), 8) };
-        let alg = u32::from_ne_bytes([hdr_bytes[0], hdr_bytes[1], hdr_bytes[2], hdr_bytes[3]]);
-        let rawlen = u32::from_ne_bytes([hdr_bytes[4], hdr_bytes[5], hdr_bytes[6], hdr_bytes[7]]);
-        if alg != u32::from(SIFT_CC_ALG_LZ4) {
-            return refuse(
-                why,
-                c"a chunk is wrapped in zstd, which the device does not unwrap",
-            );
+        o.w = 0;
+        o.base = 0;
+        if !field_of(zone, kind, (flags & SIFT_VK_CF_ALL_NULL) != 0, o) {
+            return refuse(why, c"the zone of a column holds no range of its values");
         }
-        flags |= SIFT_VK_CF_LZ4;
-        o.rawlen = rawlen;
+        true
     }
-    o.enc = enc;
-    o.flags = flags;
-    o.nrows = nrows;
-    o.nnonnull = if (flags & SIFT_VK_CF_ALL_NULL) != 0 {
-        0
-    } else if (flags & SIFT_VK_CF_ALL_VALID) != 0 {
-        nrows
-    } else {
-        r.nnonnull
-    };
-    o.vlen = if (flags & (SIFT_VK_CF_ALL_NULL | SIFT_VK_CF_ALL_VALID)) != 0 {
-        0
-    } else {
-        // SAFETY: `ref_ptr` is valid for `nrows`.
-        unsafe { sift_chunk_validity_len(ref_ptr.cast(), nrows as c_int) }
-    };
-    if (flags & SIFT_VK_CF_ALL_NULL) == 0 && (flags & SIFT_VK_CF_LZ4) == 0 && blob_enc(enc) {
-        let body_off = o.vlen + if enc == SIFT_VK_ENC_NUM64 { 8 } else { 0 };
-        // SAFETY: unwraps zstd codec nodes if present.
-        if !unsafe { unwrap_chunk(o, body_off, why) } {
-            return false;
-        }
-    }
-    o.w = 0;
-    o.base = 0;
-    if !field_of(zone, kind, (flags & SIFT_VK_CF_ALL_NULL) != 0, o) {
-        return refuse(why, c"the zone of a column holds no range of its values");
-    }
-    true
 }

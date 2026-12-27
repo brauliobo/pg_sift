@@ -60,72 +60,69 @@ pub unsafe extern "C" fn sift_pd_xlog_redo(r_ptr: *mut c_void) {
     }
 }
 
-unsafe fn pd_xlog_damage(msg: &str) -> Result<(), SiftError> {
+fn pd_xlog_damage(msg: &str) -> Result<(), SiftError> {
     let mut cbuf = Vec::with_capacity(msg.len() + 1);
     cbuf.extend_from_slice(msg.as_bytes());
     cbuf.push(0);
     let mut r = SiftF2DuReq::default()
         .with_i32s([9])
         .p(0, cbuf.as_ptr().cast_mut());
-    unsafe { du_op_res(2, &mut r) }
+    du_op_res(2, &mut r)
 }
 
 unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
-    let mut info = SiftF2DuReq::default().with_i32s([4]).p(0, r_ptr);
-    unsafe { du_fast(8, &mut info) };
-    let data = info.p[1].cast::<u8>();
-    let len = info.u32s[0] as usize;
-    if len < size_of::<CXlPdAppend>() {
-        return unsafe { pd_xlog_damage(&format!("sift pend_del append record of {len} bytes")) };
-    }
-    let recs = data.cast::<CXlPdAppend>();
-    let first_is_new = unsafe { (*recs).is_new };
-    let npages = if first_is_new > 1 { first_is_new } else { 1 } as usize;
-    if npages > MAX_GENERIC_XLOG_PAGES {
-        return unsafe { pd_xlog_damage(&format!("sift pend_del append batch of {npages} pages")) };
-    }
-    let hdr_bytes = npages * size_of::<CXlPdAppend>();
-    if len < hdr_bytes {
-        return unsafe {
-            pd_xlog_damage(&format!(
-                "sift pend_del append batch short ({len} < {hdr_bytes})"
-            ))
-        };
-    }
-    let mut total_held: usize = 0;
-    for i in 0..npages {
-        let held = unsafe { (*recs.add(i)).held } as usize;
-        if held > SIFT_PEND_DEL_CAP {
-            return unsafe {
-                pd_xlog_damage(&format!("sift pend_del append held {held} exceeds cap"))
-            };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut info = SiftF2DuReq::default().with_i32s([4]).p(0, r_ptr);
+        du_fast(8, &mut info);
+        let data = info.p[1].cast::<u8>();
+        let len = info.u32s[0] as usize;
+        if len < size_of::<CXlPdAppend>() {
+            return pd_xlog_damage(&format!("sift pend_del append record of {len} bytes"));
         }
-        total_held += held;
-    }
-    let legacy = total_held > 0 && len != hdr_bytes;
-    let expect_len = if legacy {
-        hdr_bytes + total_held * size_of::<CPendDelRec>()
-    } else {
-        hdr_bytes
-    };
-    if len != expect_len {
-        return unsafe {
-            pd_xlog_damage(&format!(
-                "sift pend_del append record length {len} mismatches held {total_held}"
-            ))
+        let recs = data.cast::<CXlPdAppend>();
+        let first_is_new = (*recs).is_new;
+        let npages = if first_is_new > 1 { first_is_new } else { 1 } as usize;
+        if npages > MAX_GENERIC_XLOG_PAGES {
+            return pd_xlog_damage(&format!("sift pend_del append batch of {npages} pages"));
+        }
+        let hdr_bytes = npages * size_of::<CXlPdAppend>();
+        if len < hdr_bytes {
+            return pd_xlog_damage(&format!(
+                "sift pend_del append batch short ({len} < {hdr_bytes})"
+            ));
+        }
+        let mut total_held: usize = 0;
+        for i in 0..npages {
+            let held = (*recs.add(i)).held as usize;
+            if held > SIFT_PEND_DEL_CAP {
+                return pd_xlog_damage(&format!("sift pend_del append held {held} exceeds cap"));
+            }
+            total_held += held;
+        }
+        let legacy = total_held > 0 && len != hdr_bytes;
+        let expect_len = if legacy {
+            hdr_bytes + total_held * size_of::<CPendDelRec>()
+        } else {
+            hdr_bytes
         };
+        if len != expect_len {
+            return pd_xlog_damage(&format!(
+                "sift pend_del append record length {len} mismatches held {total_held}"
+            ));
+        }
+        let mut enc = data.add(hdr_bytes).cast::<CPendDelRec>();
+        for i in 0..npages {
+            let rec = recs.add(i);
+            let mut br = SiftF2DuReq::default()
+                .with_i32s([8, i32::from(legacy)])
+                .with_u32s([i as u32])
+                .ptrs((r_ptr, rec, enc));
+            du_op_res(2, &mut br)?;
+            enc = enc.add((*rec).held as usize);
+        }
+        Ok(())
     }
-    let mut enc = unsafe { data.add(hdr_bytes).cast::<CPendDelRec>() };
-    for i in 0..npages {
-        let rec = unsafe { recs.add(i) };
-        let mut br = SiftF2DuReq::default()
-            .with_i32s([8, i32::from(legacy)])
-            .with_u32s([i as u32])
-            .ptrs((r_ptr, rec, enc));
-        unsafe { du_op_res(2, &mut br)? };
-        enc = unsafe { enc.add((*rec).held as usize) };
-    }
-    Ok(())
 }
 
 /* ---- Hook replacements matching `del_ops_ffi/{mod,pend,bulk_orch,slab_flush}` ---- */
@@ -157,25 +154,27 @@ pub unsafe fn sift_r3_del_write_new_pages_try(
             guard,
         )
     };
-    unsafe { *head = h };
-    unsafe { unit_to_status(res, err) }
+    unsafe {
+        *head = h;
+        unit_to_status(res, err)
+    }
 }
 
 pub unsafe fn sift_r3_del_rel_index_invalid(rel: *mut HostRel) -> bool {
     let mut r = SiftF2DuReq::default().with_i32s([0]).p(0, rel);
-    unsafe { du_fast(1, &mut r) };
+    du_fast(1, &mut r);
     r.i32s[1] != 0
 }
 
 pub unsafe fn sift_r3_del_xid_in_progress(xid: u32) -> bool {
     let mut r = SiftF2DuReq::default().with_i32s([1]).with_u32s([xid]);
-    unsafe { du_fast(1, &mut r) };
+    du_fast(1, &mut r);
     r.i32s[1] != 0
 }
 
 pub unsafe fn sift_r3_del_global_vis_removable_fxid(fxid: u64) -> bool {
     let mut r = SiftF2DuReq::default().with_i32s([2]).with_u64s([fxid]);
-    unsafe { du_fast(1, &mut r) };
+    du_fast(1, &mut r);
     r.i32s[1] != 0
 }
 
@@ -261,7 +260,7 @@ pub unsafe fn sift_r3_del_maint_request_fold_try(
     r.p[0] = rel.cast();
     r.p[1] = key_lo.cast_mut().cast();
     r.u64s[0] = part_id;
-    unsafe { crate::storage::build::du_pg::du_op_res(2, &mut r) }?;
+    crate::storage::build::du_pg::du_op_res(2, &mut r)?;
 
     *out = r.i32s[1] != 0;
 
@@ -275,7 +274,7 @@ pub unsafe fn sift_r3_del_maint_note_parts_try(
     let mut r = SiftF2DuReq::default()
         .with_i32s([11])
         .ptrs((rel, e.cast_mut()));
-    unsafe { crate::storage::build::du_pg::du_op_res(2, &mut r) }
+    crate::storage::build::du_pg::du_op_res(2, &mut r)
 }
 
 pub unsafe fn sift_r3_del_note_flushes_try(
@@ -291,7 +290,7 @@ pub unsafe fn sift_r3_del_note_flushes_try(
 
 pub unsafe fn sift_r3_del_grace_visit() {
     let mut r = SiftF2DuReq::default().with_i32s([4]);
-    unsafe { du_fast(2, &mut r) };
+    du_fast(2, &mut r);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -319,17 +318,17 @@ pub unsafe fn sift_r3_del_pd_append_try(
 
 pub unsafe fn sift_r3_del_gate_finish_try() -> Result<(), SiftError> {
     let mut r = SiftF2DuReq::default().with_i32s([16, 2]);
-    unsafe { crate::storage::build::du_pg::du_op_res(1, &mut r) }
+    crate::storage::build::du_pg::du_op_res(1, &mut r)
 }
 
 pub unsafe fn sift_r3_pend_count_read() {
     let mut r = SiftF2DuReq::default().with_i32s([1]);
-    unsafe { du_fast(3, &mut r) };
+    du_fast(3, &mut r);
 }
 
 pub unsafe fn sift_r3_pend_global_vis_removable_xid(xid: u32) -> bool {
     let mut r = SiftF2DuReq::default().with_i32s([3]).with_u32s([xid]);
-    unsafe { du_fast(1, &mut r) };
+    du_fast(1, &mut r);
     r.i32s[1] != 0
 }
 
@@ -339,7 +338,7 @@ pub unsafe fn sift_r3_pend_wal_conflict_try(rel: *mut HostRel, fxid: u64) -> Res
         .p(0, rel)
         .with_u32s([INVALID_BLOCK_NUMBER])
         .with_u64s([fxid]);
-    unsafe { crate::storage::build::du_pg::du_op_res(1, &mut r) }
+    crate::storage::build::du_pg::du_op_res(1, &mut r)
 }
 
 pub unsafe fn sift_r3_pend_clear_prev_try(
@@ -351,7 +350,7 @@ pub unsafe fn sift_r3_pend_clear_prev_try(
         .with_i32s([3])
         .p(0, rel)
         .with_u32s([blk, part_id]);
-    unsafe { crate::storage::build::du_pg::du_op_res(2, &mut r) }
+    crate::storage::build::du_pg::du_op_res(2, &mut r)
 }
 
 pub unsafe fn sift_r3_pend_meta_new_try(
@@ -428,7 +427,7 @@ pub unsafe fn sift_r3_pend_release_until_quiet(
                 i32::from(orphan),
             ])
             .ptrs((rel, blks.as_ptr().cast_mut()));
-        unsafe { du_fast(4, &mut r) };
+        du_fast(4, &mut r);
     }
 }
 
@@ -615,7 +614,7 @@ pub(crate) unsafe fn sift_r3_del_rel_is_index_appends(
     appends_out: &mut u64,
 ) {
     let mut r = SiftF2DuReq::default().with_i32s([6]).p(0, rel);
-    unsafe { du_fast(1, &mut r) };
+    du_fast(1, &mut r);
     let is_idx = r.i32s[1] != 0;
     *is_idx_out = is_idx;
     if is_idx {
@@ -623,14 +622,14 @@ pub(crate) unsafe fn sift_r3_del_rel_is_index_appends(
             .with_i32s([4])
             .p(0, rel)
             .with_u64s([part_id]);
-        unsafe { du_fast(4, &mut ar) };
+        du_fast(4, &mut ar);
         *appends_out = ar.u64s[0];
     } else {
         *appends_out = 0;
     }
 }
 
-pub(crate) unsafe fn sift_r3_del_gate_try(which: c_int, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn sift_r3_del_gate_try(which: c_int, err: &mut SiftErrBuf) -> SiftStatus {
     let mut r = SiftF2DuReq::default().with_i32s([16, if which == 0 { 0 } else { 1 }]);
     unsafe { du_op(1, &mut r, err) }
 }

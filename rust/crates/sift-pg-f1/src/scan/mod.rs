@@ -640,9 +640,7 @@ pub(crate) unsafe fn repalloc_try(
 #[inline]
 pub(crate) unsafe fn pfree_try(p: *mut c_void, _err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: Delegates to `pg_free`.
-    unsafe {
-        crate::common::pg_free(p);
-    }
+    unsafe { crate::common::pg_free(p) };
     SiftStatus::Ok
 }
 

@@ -106,10 +106,10 @@ pub unsafe fn sift_rowbuf_add_granule(
     spec: *const CPartSpec,
     code_map: *const CCodeMap,
 ) {
-    // SAFETY: `v` and `v.hdr` are valid per C contract.
-    let nrows = unsafe { (*(*v).hdr).nrows as c_int };
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let nrows = (*(*v).hdr).nrows as c_int;
+
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             sift_r3_rowbuf_add_granule_ex(
                 rb,
@@ -262,7 +262,5 @@ pub unsafe fn sift_granule_key_range(
     out: *mut CGranuleKeyRange,
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        pg_result(ptr::null_mut(), || sift_r3_granule_key_range(spec, v, out));
-    }
+    unsafe { pg_result(ptr::null_mut(), || sift_r3_granule_key_range(spec, v, out)) };
 }

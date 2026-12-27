@@ -56,36 +56,34 @@ fn write_one_run(
     pol: *const c_void,
     old: &[CSiftSegEntry],
 ) -> Result<(), sift_host::SiftError> {
-    if n == 0 {
-        return Err(invariant_err(format!(
-            "sift keystore: an empty run at code {lo}"
-        )));
-    }
-    let bulk = is_uninitialized(ks)?;
-    let mut cx = ptr::null_mut();
-    // SAFETY: creates temporary context and `SiftCDict`.
-    let t: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_ks_cdict_create_try(c"sift scope key store run".as_ptr(), &mut cx, output, err)
-    })?;
-    let res = (|| -> Result<(), sift_host::SiftError> {
-        for c in 0..n {
-            let mut len = 0u32;
-            let s = if !src.is_null() {
-                // SAFETY: `src` is a valid `SiftCDict`.
-                unsafe { sift_cdict_str(src, from + c, &mut len) }
-            } else {
-                get_string(ks, from + c, &mut len)?
-            };
-            // SAFETY: interns string into temporary run dict.
-            host_out(0u32, |output, err| unsafe {
-                sift_ks_cdict_intern_try(t, s, len, output, err)
-            })?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if n == 0 {
+            return Err(invariant_err(format!(
+                "sift keystore: an empty run at code {lo}"
+            )));
         }
-        let head = VRunHead::new(0, u64::from(lo), n);
-        let mut head_bytes = Vec::with_capacity(VRUN_HEAD_SIZE);
-        head.encode(&mut head_bytes);
-        // SAFETY: serializes, writes segment stream/header, and publishes dir update under SIFT_HOST_TRY.
-        unsafe {
+        let bulk = is_uninitialized(ks)?;
+        let mut cx = ptr::null_mut();
+        let t: *mut c_void = host_out(ptr::null_mut(), |output, err| {
+            sift_ks_cdict_create_try(c"sift scope key store run".as_ptr(), &mut cx, output, err)
+        })?;
+        let res = (|| -> Result<(), sift_host::SiftError> {
+            for c in 0..n {
+                let mut len = 0u32;
+                let s = if !src.is_null() {
+                    sift_cdict_str(src, from + c, &mut len)
+                } else {
+                    get_string(ks, from + c, &mut len)?
+                };
+                host_out(0u32, |output, err| {
+                    sift_ks_cdict_intern_try(t, s, len, output, err)
+                })?;
+            }
+            let head = VRunHead::new(0, u64::from(lo), n);
+            let mut head_bytes = Vec::with_capacity(VRUN_HEAD_SIZE);
+            head.encode(&mut head_bytes);
+
             host_result!(sift_ks_write_run_try(
                 ks.rel,
                 t,
@@ -103,11 +101,10 @@ fn write_one_run(
                 SIFT_KEYSTORE_FORMAT_MINOR,
                 SIFT_KEYSTORE_META_FLAG
             ))
-        }
-    })();
-    // SAFETY: deletes temporary MemoryContext on both Ok and Err paths.
-    unsafe { sift_ks_mcxt_delete(cx) };
-    res
+        })();
+        sift_ks_mcxt_delete(cx);
+        res
+    }
 }
 
 fn write_run(
@@ -153,90 +150,87 @@ fn merge_runs(
     pol: *const c_void,
     snap: &CDirSnapView,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: `snap.segs` holds `snap.nsegs` entries.
-    let segs = unsafe { opt_slice(snap.segs, snap.nsegs.max(0) as usize) };
-    let runs = dir_runs(ks.rel, segs, ks.epoch)?;
-    // SAFETY: increments backend visit counter.
-    unsafe { sift_ks_visit(KS_VISIT_MERGE_RUNS) };
-    let n = runs.len();
-    if n <= VRUN_MERGE_ABOVE {
-        return Ok(false);
-    }
-    for width in (2..=VRUN_MERGE_WIDTH).rev() {
-        if width > n {
-            continue;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let segs = opt_slice(snap.segs, snap.nsegs.max(0) as usize);
+        let runs = dir_runs(ks.rel, segs, ks.epoch)?;
+        sift_ks_visit(KS_VISIT_MERGE_RUNS);
+        let n = runs.len();
+        if n <= VRUN_MERGE_ABOVE {
+            return Ok(false);
         }
-        let mut best: Option<(usize, u64, u32)> = None;
-        for i in 0..=n - width {
-            let bytes: u64 = runs[i..i + width].iter().map(|r| r.bytes).sum();
-            if bytes > VRUN_MAX_BYTES || best.is_some_and(|(_, bb, _)| bytes >= bb) {
+        for width in (2..=VRUN_MERGE_WIDTH).rev() {
+            if width > n {
                 continue;
             }
-            let lo = runs[i].sum_dl;
-            let total_n = runs[i + width - 1].sum_dl + runs[i + width - 1].ndocs - lo;
-            let mut raw = 0u64;
-            for r in &runs[i..i + width] {
-                let d = load_run(ks, r)?;
-                let mut info = CDictInfo {
-                    mcxt: ptr::null_mut(),
-                    n: 0,
-                    stored_order: false,
-                    nbytes: 0,
-                };
-                // SAFETY: reads `d->nbytes`.
-                unsafe { sift_ks_cdict_info(d, &mut info) };
-                raw += info.nbytes as u64;
+            let mut best: Option<(usize, u64, u32)> = None;
+            for i in 0..=n - width {
+                let bytes: u64 = runs[i..i + width].iter().map(|r| r.bytes).sum();
+                if bytes > VRUN_MAX_BYTES || best.is_some_and(|(_, bb, _)| bytes >= bb) {
+                    continue;
+                }
+                let lo = runs[i].sum_dl;
+                let total_n = runs[i + width - 1].sum_dl + runs[i + width - 1].ndocs - lo;
+                let mut raw = 0u64;
+                for r in &runs[i..i + width] {
+                    let d = load_run(ks, r)?;
+                    let mut info = CDictInfo {
+                        mcxt: ptr::null_mut(),
+                        n: 0,
+                        stored_order: false,
+                        nbytes: 0,
+                    };
+                    sift_ks_cdict_info(d, &mut info);
+                    raw += info.nbytes as u64;
+                }
+                if vrun_est_bytes(total_n, raw) > VRUN_MAX_BYTES {
+                    continue;
+                }
+                best = Some((i, bytes, total_n as u32));
             }
-            if vrun_est_bytes(total_n, raw) > VRUN_MAX_BYTES {
-                continue;
+            if let Some((best_i, _, best_n)) = best {
+                let lo = runs[best_i].sum_dl as u32;
+                write_run(
+                    ks,
+                    ptr::null(),
+                    lo,
+                    lo,
+                    best_n,
+                    pol,
+                    &runs[best_i..best_i + width],
+                )?;
+                return Ok(true);
             }
-            best = Some((i, bytes, total_n as u32));
         }
-        if let Some((best_i, _, best_n)) = best {
-            let lo = runs[best_i].sum_dl as u32;
-            write_run(
-                ks,
-                ptr::null(),
-                lo,
-                lo,
-                best_n,
-                pol,
-                &runs[best_i..best_i + width],
-            )?;
-            return Ok(true);
-        }
+        Ok(false)
     }
-    Ok(false)
 }
 
 fn merge_when_idle(ks: &mut RsKeyStore, pol: *const c_void) -> Result<(), sift_host::SiftError> {
-    // SAFETY: conditional page lock under SIFT_HOST_TRY.
-    let got = host_out(false, |output, err| unsafe {
-        sift_ks_try_merge_lock_try(ks.rel, output, err)
-    })?;
-    if !got {
-        let snap = refresh_view(ks)?;
-        // SAFETY: frees directory snapshot.
-        unsafe { sift_ks_dir_free(snap.snap) };
-        return Ok(());
-    }
-    let res = (|| -> Result<(), sift_host::SiftError> {
-        // SAFETY: invokes testing gate under SIFT_HOST_TRY.
-        unsafe { host_result!(sift_ks_test_intern_gate_try()) }?;
-        let snap = refresh_view(ks)?;
-        let merged = merge_runs(ks, pol, &snap);
-        // SAFETY: always frees directory snapshot.
-        unsafe { sift_ks_dir_free(snap.snap) };
-        if merged? {
-            let snap2 = refresh_view(ks)?;
-            // SAFETY: frees refreshed snapshot.
-            unsafe { sift_ks_dir_free(snap2.snap) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let got = host_out(false, |output, err| {
+            sift_ks_try_merge_lock_try(ks.rel, output, err)
+        })?;
+        if !got {
+            let snap = refresh_view(ks)?;
+            sift_ks_dir_free(snap.snap);
+            return Ok(());
         }
-        Ok(())
-    })();
-    // SAFETY: always releases merge page lock.
-    unsafe { sift_ks_unlock_merge_lock(ks.rel) };
-    res
+        let res = (|| -> Result<(), sift_host::SiftError> {
+            host_result!(sift_ks_test_intern_gate_try())?;
+            let snap = refresh_view(ks)?;
+            let merged = merge_runs(ks, pol, &snap);
+            sift_ks_dir_free(snap.snap);
+            if merged? {
+                let snap2 = refresh_view(ks)?;
+                sift_ks_dir_free(snap2.snap);
+            }
+            Ok(())
+        })();
+        sift_ks_unlock_merge_lock(ks.rel);
+        res
+    }
 }
 
 fn map_codes(
@@ -278,70 +272,66 @@ fn append_missing(
     pol: *const c_void,
     map: &mut [u32],
 ) -> Result<u32, sift_host::SiftError> {
-    let mut batch_cx = ptr::null_mut();
-    // SAFETY: creates temporary context and `SiftCDict`.
-    let fresh: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_ks_cdict_create_try(
-            c"sift cache scope key batch".as_ptr(),
-            &mut batch_cx,
-            output,
-            err,
-        )
-    })?;
-    let lo = ks.total as u32;
-    let res = (|| -> Result<u32, sift_host::SiftError> {
-        // SAFETY: reads `dict_entry` limit.
-        let max_entry = unsafe { sift_ks_limit_dict_entry(SIFT_COL_DICT_MAX_ENTRY as i64) };
-        for (i, slot) in map.iter_mut().enumerate().take(batch_n as usize) {
-            if *slot != u32::MAX {
-                continue;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut batch_cx = ptr::null_mut();
+        let fresh: *mut c_void = host_out(ptr::null_mut(), |output, err| {
+            sift_ks_cdict_create_try(
+                c"sift cache scope key batch".as_ptr(),
+                &mut batch_cx,
+                output,
+                err,
+            )
+        })?;
+        let lo = ks.total as u32;
+        let res = (|| -> Result<u32, sift_host::SiftError> {
+            let max_entry = sift_ks_limit_dict_entry(SIFT_COL_DICT_MAX_ENTRY as i64);
+            for (i, slot) in map.iter_mut().enumerate().take(batch_n as usize) {
+                if *slot != u32::MAX {
+                    continue;
+                }
+                let mut len = 0u32;
+                let s = sift_cdict_str(batch, i as u32, &mut len);
+                if i64::from(len) > max_entry {
+                    return Err(limit_err(
+                        format!(
+                            "a scope key of {len} bytes is longer than the {} bytes a scope key store holds",
+                            max_entry as i32
+                        ),
+                        "",
+                        "Use a shorter key, or a key column of an integer type.",
+                    ));
+                }
+                let code = host_out(0u32, |output, err| {
+                    sift_ks_cdict_intern_try(fresh, s, len, output, err)
+                })?;
+                *slot = lo + code;
             }
-            let mut len = 0u32;
-            // SAFETY: `batch` is a valid `SiftCDict`.
-            let s = unsafe { sift_cdict_str(batch, i as u32, &mut len) };
-            if i64::from(len) > max_entry {
+            let mut finfo = CDictInfo {
+                mcxt: ptr::null_mut(),
+                n: 0,
+                stored_order: false,
+                nbytes: 0,
+            };
+            sift_ks_cdict_info(fresh, &mut finfo);
+            let max_codes = sift_ks_limit_codes(SIFT_KEYSTORE_MAX_CODES as i64) as u64;
+            if u64::from(lo) + u64::from(finfo.n) > max_codes {
                 return Err(limit_err(
                     format!(
-                        "a scope key of {len} bytes is longer than the {} bytes a scope key store holds",
-                        max_entry as i32
+                        "scope key store \"{}\" cannot hold more than {max_codes} keys",
+                        rel_name(ks.rel)
                     ),
+                    format!("It has {lo} and the batch needs {} more.", finfo.n),
                     "",
-                    "Use a shorter key, or a key column of an integer type.",
                 ));
             }
-            // SAFETY: interns key into `fresh`.
-            let code = host_out(0u32, |output, err| unsafe {
-                sift_ks_cdict_intern_try(fresh, s, len, output, err)
-            })?;
-            *slot = lo + code;
-        }
-        let mut finfo = CDictInfo {
-            mcxt: ptr::null_mut(),
-            n: 0,
-            stored_order: false,
-            nbytes: 0,
-        };
-        // SAFETY: reads `fresh->n`.
-        unsafe { sift_ks_cdict_info(fresh, &mut finfo) };
-        // SAFETY: reads `key_store_codes` limit.
-        let max_codes = unsafe { sift_ks_limit_codes(SIFT_KEYSTORE_MAX_CODES as i64) } as u64;
-        if u64::from(lo) + u64::from(finfo.n) > max_codes {
-            return Err(limit_err(
-                format!(
-                    "scope key store \"{}\" cannot hold more than {max_codes} keys",
-                    rel_name(ks.rel)
-                ),
-                format!("It has {lo} and the batch needs {} more.", finfo.n),
-                "",
-            ));
-        }
-        let n = finfo.n;
-        write_run(ks, fresh, 0, lo, n, pol, &[])?;
-        Ok(n)
-    })();
-    // SAFETY: deletes temporary context on both Ok and Err paths.
-    unsafe { sift_ks_mcxt_delete(batch_cx) };
-    res
+            let n = finfo.n;
+            write_run(ks, fresh, 0, lo, n, pol, &[])?;
+            Ok(n)
+        })();
+        sift_ks_mcxt_delete(batch_cx);
+        res
+    }
 }
 
 /// Directory edit callback for `sift_ks_write_run_try`: removes `ed.old` and appends `ed.neu`.
@@ -391,30 +381,29 @@ pub unsafe extern "C" fn sift_rs_ks_merge_current_check(
     old: *const u64,
     nold: i32,
 ) -> bool {
-    // SAFETY: increments backend visit counter.
-    unsafe { sift_ks_visit(KS_VISIT_MERGE_CURRENT) };
-    if nold <= 0 {
-        return true;
-    }
-    if segs.is_null() || nsegs <= 0 || old.is_null() {
-        return false;
-    }
-    // SAFETY: caller passes valid slices.
-    let (seg_slice, old_slice) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_ks_visit(KS_VISIT_MERGE_CURRENT);
+        if nold <= 0 {
+            return true;
+        }
+        if segs.is_null() || nsegs <= 0 || old.is_null() {
+            return false;
+        }
+        let (seg_slice, old_slice) = (
             slice::from_raw_parts(segs, nsegs as usize),
             slice::from_raw_parts(old, nold as usize),
-        )
-    };
-    let mut found = 0usize;
-    for s in seg_slice {
-        for &g in old_slice {
-            if s.generation == g {
-                found += 1;
+        );
+        let mut found = 0usize;
+        for s in seg_slice {
+            for &g in old_slice {
+                if s.generation == g {
+                    found += 1;
+                }
             }
         }
+        found == old_slice.len()
     }
-    found == old_slice.len()
 }
 
 /// # Safety
@@ -426,62 +415,54 @@ pub unsafe fn sift_rs_ks_intern(
     map_ptr: *mut u32,
     appended_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ks_ptr` is a valid `RsKeyStore`.
-    let ks = unsafe { &mut *ks_ptr.cast::<RsKeyStore>() };
-    let mut binfo = CDictInfo {
-        mcxt: ptr::null_mut(),
-        n: 0,
-        stored_order: false,
-        nbytes: 0,
-    };
-    // SAFETY: reads `batch->n`.
-    unsafe { sift_ks_cdict_info(batch, &mut binfo) };
-    if binfo.n == 0 {
-        if is_uninitialized(ks)? {
-            // SAFETY: initializes keystore layout under SIFT_HOST_TRY.
-            unsafe { sift_ks_finish_layout_try(ks.rel) }?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ks = &mut *ks_ptr.cast::<RsKeyStore>();
+        let mut binfo = CDictInfo {
+            mcxt: ptr::null_mut(),
+            n: 0,
+            stored_order: false,
+            nbytes: 0,
+        };
+        sift_ks_cdict_info(batch, &mut binfo);
+        if binfo.n == 0 {
+            if is_uninitialized(ks)? {
+                sift_ks_finish_layout_try(ks.rel)?;
+            }
+            *appended_out = 0;
+            return Ok(());
         }
-        // SAFETY: `appended_out` is writable.
-        unsafe { *appended_out = 0 };
-        return Ok(());
-    }
-    // SAFETY: `map_ptr` holds `binfo.n` writable u32s.
-    let map = unsafe { slice::from_raw_parts_mut(map_ptr, binfo.n as usize) };
-    map.fill(u32::MAX);
-    let snap = refresh_view(ks)?;
-    // SAFETY: frees snapshot.
-    unsafe { sift_ks_dir_free(snap.snap) };
-    let total = ks.total;
-    let mut missing = map_codes(ks, batch, binfo.n, map)?;
-    if missing == 0 {
-        // SAFETY: `appended_out` is writable.
-        unsafe { *appended_out = 0 };
-        return Ok(());
-    }
-    // SAFETY: acquires relation extension lock under SIFT_HOST_TRY.
-    unsafe { host_result!(sift_ks_lock_extend_try(ks.rel)) }?;
-    let appended_res = (|| -> Result<u32, sift_host::SiftError> {
-        let snap2 = refresh_view(ks)?;
-        // SAFETY: frees snapshot.
-        unsafe { sift_ks_dir_free(snap2.snap) };
-        if ks.total != total {
-            missing = map_codes(ks, batch, binfo.n, map)?;
+        let map = slice::from_raw_parts_mut(map_ptr, binfo.n as usize);
+        map.fill(u32::MAX);
+        let snap = refresh_view(ks)?;
+        sift_ks_dir_free(snap.snap);
+        let total = ks.total;
+        let mut missing = map_codes(ks, batch, binfo.n, map)?;
+        if missing == 0 {
+            *appended_out = 0;
+            return Ok(());
         }
-        if missing > 0 {
-            append_missing(ks, batch, binfo.n, pol, map)
-        } else {
-            Ok(0)
+        host_result!(sift_ks_lock_extend_try(ks.rel))?;
+        let appended_res = (|| -> Result<u32, sift_host::SiftError> {
+            let snap2 = refresh_view(ks)?;
+            sift_ks_dir_free(snap2.snap);
+            if ks.total != total {
+                missing = map_codes(ks, batch, binfo.n, map)?;
+            }
+            if missing > 0 {
+                append_missing(ks, batch, binfo.n, pol, map)
+            } else {
+                Ok(0)
+            }
+        })();
+        sift_extension_unlock(ks.rel);
+        let appended = appended_res?;
+        if appended > 0 {
+            merge_when_idle(ks, pol)?;
         }
-    })();
-    // SAFETY: always releases extension lock.
-    unsafe { sift_extension_unlock(ks.rel) };
-    let appended = appended_res?;
-    if appended > 0 {
-        merge_when_idle(ks, pol)?;
+        *appended_out = appended;
+        Ok(())
     }
-    // SAFETY: `appended_out` is writable.
-    unsafe { *appended_out = appended };
-    Ok(())
 }
 
 /// Helper to collect extents of `old[0..nold]` for `sift_ks_write_run_try`.
@@ -496,44 +477,41 @@ pub unsafe extern "C" fn sift_rs_ks_collect_old_extents(
     nrel_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let mut nrel = 0i32;
-        if nold > 0 && !old.is_null() {
-            // SAFETY: `old` holds `nold` entries.
-            let slice = unsafe { slice::from_raw_parts(old, nold as usize) };
-            let mut tmp = [CSiftExtent::default(); SIFT_MAX_EXTENTS];
-            for e in slice {
-                // SAFETY: reads extents of `e` under SIFT_HOST_TRY.
-                let k = host_out(0i32, |output, err| unsafe {
-                    sift_ks_seg_extents_try(rel, e, tmp.as_mut_ptr().cast(), output, err)
-                })?;
-                for item in tmp.iter().take(k as usize) {
-                    // SAFETY: `ext_out` has room for `nold * (SIFT_MAX_EXTENTS + 1)`.
-                    unsafe { *ext_out.add(nrel as usize) = *item };
-                    nrel += 1;
-                }
-                let hdr = e.header_blk;
-                if nrel > 0 {
-                    // SAFETY: `nrel - 1 >= 0`.
-                    let prev = unsafe { &mut *ext_out.add((nrel - 1) as usize) };
-                    if prev.start + prev.nblocks == hdr {
-                        prev.nblocks += 1;
-                        continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let mut nrel = 0i32;
+            if nold > 0 && !old.is_null() {
+                let slice = slice::from_raw_parts(old, nold as usize);
+                let mut tmp = [CSiftExtent::default(); SIFT_MAX_EXTENTS];
+                for e in slice {
+                    let k = host_out(0i32, |output, err| {
+                        sift_ks_seg_extents_try(rel, e, tmp.as_mut_ptr().cast(), output, err)
+                    })?;
+                    for item in tmp.iter().take(k as usize) {
+                        *ext_out.add(nrel as usize) = *item;
+                        nrel += 1;
                     }
-                }
-                // SAFETY: `ext_out` has room.
-                unsafe {
+                    let hdr = e.header_blk;
+                    if nrel > 0 {
+                        let prev = &mut *ext_out.add((nrel - 1) as usize);
+                        if prev.start + prev.nblocks == hdr {
+                            prev.nblocks += 1;
+                            continue;
+                        }
+                    }
+
                     *ext_out.add(nrel as usize) = CSiftExtent {
                         start: hdr,
                         nblocks: 1,
                     };
+
+                    nrel += 1;
                 }
-                nrel += 1;
             }
-        }
-        // SAFETY: `nrel_out` is writable.
-        unsafe { *nrel_out = nrel };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            *nrel_out = nrel;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }

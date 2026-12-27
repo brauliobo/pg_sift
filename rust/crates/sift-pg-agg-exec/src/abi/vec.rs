@@ -87,28 +87,27 @@ impl CSiftStrView {
     /// When `self.len > 12`, `self.u.ptr` must point to at least `self.len` readable bytes.
     #[inline]
     pub unsafe fn as_bytes(&self) -> &[u8] {
-        let len = self.len as usize;
-        if len == 0 {
-            return &[];
-        }
-        if len <= STRVIEW_INLINE_MAX {
-            // SAFETY: `self` is a `#[repr(C)]` struct whose `prefix` (4 bytes) is immediately
-            // followed by `u.tail` (8 bytes); deriving from `self as *const Self` preserves
-            // Stacked Borrows provenance across all 12 inline bytes.
-            unsafe {
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let len = self.len as usize;
+            if len == 0 {
+                return &[];
+            }
+            if len <= STRVIEW_INLINE_MAX {
+                // followed by `u.tail` (8 bytes); deriving from `self as *const Self` preserves
+                // Stacked Borrows provenance across all 12 inline bytes.
+
                 let base = (self as *const Self)
                     .cast::<u8>()
                     .add(core::mem::offset_of!(Self, prefix));
                 slice::from_raw_parts(base, len)
+            } else {
+                let p = self.u.ptr;
+                if p.is_null() {
+                    return &[];
+                }
+                slice::from_raw_parts(p.cast::<u8>(), len)
             }
-        } else {
-            // SAFETY: caller guarantees `u.ptr` is valid for `len` bytes when `len > 12`.
-            let p = unsafe { self.u.ptr };
-            if p.is_null() {
-                return &[];
-            }
-            // SAFETY: `p` is non-null and valid for `len` readable bytes.
-            unsafe { slice::from_raw_parts(p.cast::<u8>(), len) }
         }
     }
 }

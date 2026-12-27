@@ -277,29 +277,22 @@ impl PgXlog {
     pub fn finish(mut self) -> Result<(), SiftError> {
         let res = super::rt_io_meta::finish_xlog(&mut self.raw);
         if res.is_ok() {
-            // SAFETY: releases all buffers registered in `self.raw` except `self.keep_buf`.
-            unsafe { sift_f2_pg_xlog_release_except(&mut self.raw, self.keep_buf) };
+            sift_f2_pg_xlog_release_except(&mut self.raw, self.keep_buf);
         }
         res
     }
 
     pub fn abort(mut self) {
-        // SAFETY: aborts active GenericXLog and releases owned buffers.
-        unsafe {
-            sift_f2_pg_xlog_abort(&mut self.raw);
-            sift_f2_pg_xlog_release_except(&mut self.raw, self.keep_buf);
-        }
+        sift_f2_pg_xlog_abort(&mut self.raw);
+        sift_f2_pg_xlog_release_except(&mut self.raw, self.keep_buf);
     }
 }
 
 impl Drop for PgXlog {
     fn drop(&mut self) {
         if !self.raw.state.is_null() || self.raw.n > 0 {
-            // SAFETY: aborts unfinished GenericXLog and releases owned buffers.
-            unsafe {
-                sift_f2_pg_xlog_abort(&mut self.raw);
-                sift_f2_pg_xlog_release_except(&mut self.raw, self.keep_buf);
-            }
+            sift_f2_pg_xlog_abort(&mut self.raw);
+            sift_f2_pg_xlog_release_except(&mut self.raw, self.keep_buf);
         }
     }
 }

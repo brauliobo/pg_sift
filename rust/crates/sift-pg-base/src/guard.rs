@@ -60,12 +60,13 @@ pub unsafe fn run_ffi<F>(err_out: *mut SiftErrBuf, f: F) -> SiftStatus
 where
     F: FnOnce() -> Result<(), SiftError>,
 {
-    match panic::catch_unwind(AssertUnwindSafe(f)) {
-        Ok(Ok(())) => SiftStatus::Ok,
-        // SAFETY: guaranteed by `run_ffi`'s safety contract.
-        Ok(Err(e)) => unsafe { report_error(err_out, e) },
-        // SAFETY: guaranteed by `run_ffi`'s safety contract.
-        Err(payload) => unsafe { report_panic(err_out, payload) },
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match panic::catch_unwind(AssertUnwindSafe(f)) {
+            Ok(Ok(())) => SiftStatus::Ok,
+            Ok(Err(e)) => report_error(err_out, e),
+            Err(payload) => report_panic(err_out, payload),
+        }
     }
 }
 
@@ -76,6 +77,53 @@ where
 unsafe fn report_error(err_out: *mut SiftErrBuf, e: SiftError) -> SiftStatus {
     // SAFETY: caller upholds `err_out` contract.
     unsafe { write_error(err_out, &e) }
+}
+
+/// Generates compact raw-pointer byte-offset accessor functions for opaque C structs.
+#[macro_export]
+macro_rules! ptr_field_accessors {
+    ($( $vis:vis fn $name:ident ( $p:ident : *mut $base:ty ) -> *mut $ty:ty = @$off:expr ; )*) => {
+        $(
+            #[inline]
+            $vis fn $name($p: *mut $base) -> *mut $ty {
+                // SAFETY: caller guarantees `$p` is valid for byte offset `$off`.
+                unsafe { $p.byte_add($off).cast() }
+            }
+        )*
+    };
+    (val; $( $vis:vis fn $name:ident ( $p:ident : *const $base:ty ) -> $ty:ty = @$off:expr ; )*) => {
+        $(
+            #[inline]
+            $vis fn $name($p: *const $base) -> $ty {
+                // SAFETY: caller guarantees `$p` is valid for byte offset `$off`.
+                unsafe { *$p.byte_add($off).cast() }
+            }
+        )*
+    };
+}
+
+/// Frees `p` via `sift_host_free` if non-null.
+///
+/// # Safety
+/// `p` must be null or a valid host-allocated pointer.
+#[inline]
+pub unsafe fn free_opt<T>(p: *mut T) {
+    if !p.is_null() {
+        // SAFETY: caller upholds `p` allocation contract.
+        unsafe { crate::c_host::sift_host_free(p.cast::<core::ffi::c_void>()) };
+    }
+}
+
+/// Writes `val` into `out` if non-null.
+///
+/// # Safety
+/// `out` must be null or a valid, aligned, writable pointer to `T`.
+#[inline]
+pub unsafe fn write_opt<T>(out: *mut T, val: T) {
+    if !out.is_null() {
+        // SAFETY: caller upholds `out` contract.
+        unsafe { *out = val };
+    }
 }
 
 /// Writes `e` into `err_out` (if non-null) and returns its `SiftStatus`.

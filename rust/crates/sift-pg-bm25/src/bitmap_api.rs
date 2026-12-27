@@ -110,7 +110,7 @@ pub extern "C" fn sift_isa_name(isa: c_int) -> *const c_char {
 }
 
 #[inline]
-unsafe fn cur_raise(st: SiftStatus, eb: &SiftErrBuf) -> ! {
+fn cur_raise(st: SiftStatus, eb: &SiftErrBuf) -> ! {
     if st == SiftStatus::ErrCorruptData {
         // SAFETY: `eb.msg` is NUL-terminated; zero live `Drop` locals.
         unsafe { sift_codec_corrupt(eb.msg.as_ptr().cast::<c_char>()) };
@@ -120,10 +120,9 @@ unsafe fn cur_raise(st: SiftStatus, eb: &SiftErrBuf) -> ! {
 }
 
 #[inline]
-unsafe fn cur_check(st: SiftStatus, eb: &SiftErrBuf) {
+fn cur_check(st: SiftStatus, eb: &SiftErrBuf) {
     if st != SiftStatus::Ok {
-        // SAFETY: zero live `Drop` locals.
-        unsafe { cur_raise(st, eb) };
+        cur_raise(st, eb);
     }
 }
 
@@ -152,8 +151,7 @@ unsafe extern "C" fn gr_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `c` is a valid GROUPED `SiftCur`.
     let st = unsafe { sift_rs_cur_gr_seek(&CUR_HOST_OPS, c, target, &mut g, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { cur_check(st, &eb) };
+    cur_check(st, &eb);
     g
 }
 
@@ -171,8 +169,7 @@ unsafe extern "C" fn and_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `c` is a valid AND `SiftCur`.
     let st = unsafe { sift_rs_cur_and_seek(&CUR_HOST_OPS, c, target, &mut g, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { cur_check(st, &eb) };
+    cur_check(st, &eb);
     g
 }
 
@@ -181,8 +178,7 @@ unsafe extern "C" fn or_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `c` is a valid OR `SiftCur`.
     let st = unsafe { sift_rs_cur_or_seek(&CUR_HOST_OPS, c, target, &mut g, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { cur_check(st, &eb) };
+    cur_check(st, &eb);
     g
 }
 
@@ -191,8 +187,7 @@ unsafe extern "C" fn andnot_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `c` is a valid ANDNOT `SiftCur`.
     let st = unsafe { sift_rs_cur_andnot_seek(&CUR_HOST_OPS, c, target, &mut g, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { cur_check(st, &eb) };
+    cur_check(st, &eb);
     g
 }
 
@@ -218,9 +213,10 @@ pub unsafe extern "C" fn sift_blob_n(blob: *const u8) -> u32 {
 pub unsafe extern "C" fn sift_chunk_grp(chunk: *const u8, gid: u32, g: *mut SiftGrp, buf: *mut u8) {
     let mut err = ptr::null();
     // SAFETY: caller provides valid buffers.
-    unsafe { sift_rs_chunk_grp(chunk, gid, g, buf, &mut err) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { corrupt_if_err(err) };
+    unsafe {
+        sift_rs_chunk_grp(chunk, gid, g, buf, &mut err);
+        corrupt_if_err(err);
+    }
 }
 
 /// Decodes a LIST blob into `out` (`sift_keylist_decode`).
@@ -257,9 +253,10 @@ pub(crate) unsafe extern "C" fn sift_cur_gids(c: *mut SiftCur, out: *mut u32) ->
 pub(crate) unsafe extern "C" fn sift_cur_gid_span(c: *const SiftCur, lo: *mut u32, hi: *mut u32) {
     let mut err = ptr::null();
     // SAFETY: caller provides valid pointers.
-    unsafe { sift_rs_cur_gid_span(c, lo, hi, &mut err) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { corrupt_if_err(err) };
+    unsafe {
+        sift_rs_cur_gid_span(c, lo, hi, &mut err);
+        corrupt_if_err(err);
+    }
 }
 
 /// Initializes a cursor over sorted raw TIDs (`sift_cur_tids`).
@@ -297,9 +294,10 @@ pub(crate) unsafe extern "C" fn sift_cur_window(
 pub unsafe extern "C" fn sift_cur_blob(c: *mut SiftCur, blob: *const u8, len: usize, buf: *mut u8) {
     let mut err = ptr::null();
     // SAFETY: caller provides valid pointers.
-    unsafe { sift_rs_cur_blob_init(c, blob, len, buf, Some(ls_seek), Some(gr_seek), &mut err) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { corrupt_if_err(err) };
+    unsafe {
+        sift_rs_cur_blob_init(c, blob, len, buf, Some(ls_seek), Some(gr_seek), &mut err);
+        corrupt_if_err(err);
+    }
 }
 
 /// Peeks the next gid >= `target` (`sift_cur_peek_gid`).
@@ -307,17 +305,16 @@ pub unsafe extern "C" fn sift_cur_blob(c: *mut SiftCur, blob: *const u8, len: us
 /// # Safety
 /// `c` must be valid.
 pub unsafe fn sift_cur_peek_gid(c: *mut SiftCur, target: u32) -> u32 {
-    let mut gid = u32::MAX;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `c` is valid.
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut gid = u32::MAX;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_cur_peek_gid(&CUR_HOST_OPS, c, target, &mut gid)
-        })
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { cur_check(st, &eb) };
-    gid
+        });
+        cur_check(st, &eb);
+        gid
+    }
 }
 
 /// Peeks the 256-bit page mask of the current peeked GROUPED group (`sift_cur_peek_pages`).
@@ -325,17 +322,16 @@ pub unsafe fn sift_cur_peek_gid(c: *mut SiftCur, target: u32) -> u32 {
 /// # Safety
 /// `c` and `pages_out[..4]` must be valid.
 pub(crate) unsafe fn sift_cur_peek_pages(c: *const SiftCur, pages_out: *mut u64) -> c_int {
-    let mut ok = 0;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: caller provides valid pointers.
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ok = 0;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_cur_peek_pages(&CUR_HOST_OPS, c, pages_out, &mut ok)
-        })
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { cur_check(st, &eb) };
-    ok
+        });
+        cur_check(st, &eb);
+        ok
+    }
 }
 
 /// Returns the child cursors of an OR cursor, or NULL otherwise (`sift_cur_or_kids`).
@@ -395,8 +391,7 @@ pub unsafe extern "C" fn sift_seek_eq(c: *mut SiftCur, gid: u32) -> *const SiftG
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `c` is valid.
     let st = unsafe { sift_rs_cur_seek_eq(&CUR_HOST_OPS, c, gid, &mut g, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { cur_check(st, &eb) };
+    cur_check(st, &eb);
     g
 }
 
@@ -456,15 +451,14 @@ pub unsafe extern "C" fn sift_cur_andnot(c: *mut SiftCur, kid: *mut *mut SiftCur
 /// `c` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cur_count(c: *mut SiftCur) -> u64 {
-    let mut total = 0u64;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `c` is valid.
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || sift_rs_cur_count(&CUR_HOST_OPS, c, &mut total))
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { cur_check(st, &eb) };
-    total
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut total = 0u64;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = crate::guard::run_ffi(&mut eb, || sift_rs_cur_count(&CUR_HOST_OPS, c, &mut total));
+        cur_check(st, &eb);
+        total
+    }
 }
 
 /// Materializes all TIDs from `c` into `out` (`sift_tids`).
@@ -473,13 +467,12 @@ pub unsafe extern "C" fn sift_cur_count(c: *mut SiftCur) -> u64 {
 /// `c` and `out` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tids(c: *mut SiftCur, out: *mut u64) -> usize {
-    let mut n = 0usize;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: caller provides valid pointers.
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || sift_rs_cur_tids(&CUR_HOST_OPS, c, out, &mut n))
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { cur_check(st, &eb) };
-    n
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut n = 0usize;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = crate::guard::run_ffi(&mut eb, || sift_rs_cur_tids(&CUR_HOST_OPS, c, out, &mut n));
+        cur_check(st, &eb);
+        n
+    }
 }

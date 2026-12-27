@@ -285,175 +285,173 @@ pub(crate) unsafe fn scube_write_ex_vec(
     top2_min_rows: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if a.partial {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope cube: refusing to serialize partially loaded cube",
-        );
-    }
-    let ext_dsets = !opt.is_null() && a.shape.ndsets > 0;
-    let ext_groups = !opt.is_null() && (a.shape.ndims > 0 || a.shape.nrollups > 0);
-    let ext_counts = cube_has_exact_counts(a);
-    let ext_top2 = ext_counts && cube_has_ext_top2(a, top2_min_rows);
-    let ext_mode = (if ext_counts { SIFT_EXT_WIRE_COUNTS } else { 0 })
-        | (if ext_top2 {
-            SIFT_EXT_WIRE_TOP2
-                | (if top2_min_rows <= 2 {
-                    SIFT_EXT_WIRE_TOP2_FULL
-                } else {
-                    0
-                })
-        } else {
-            0
-        });
-    let mut wire_bin_meas = SiftMeasMaskC::default();
-    if a.shape.dim_bins && (a.shape.ndims > 0 || a.shape.nrollups > 0) {
-        for m in 0..u32::from(a.shape.nmeas) {
-            if mm_test(a.shape.bin_meas, m) && (leaf_at(a, m).zflags & SIFT_SLA_BINS) != 0 {
-                mm_set(&mut wire_bin_meas, m);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if a.partial {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope cube: refusing to serialize partially loaded cube",
+            );
+        }
+        let ext_dsets = !opt.is_null() && a.shape.ndsets > 0;
+        let ext_groups = !opt.is_null() && (a.shape.ndims > 0 || a.shape.nrollups > 0);
+        let ext_counts = cube_has_exact_counts(a);
+        let ext_top2 = ext_counts && cube_has_ext_top2(a, top2_min_rows);
+        let ext_mode = (if ext_counts { SIFT_EXT_WIRE_COUNTS } else { 0 })
+            | (if ext_top2 {
+                SIFT_EXT_WIRE_TOP2
+                    | (if top2_min_rows <= 2 {
+                        SIFT_EXT_WIRE_TOP2_FULL
+                    } else {
+                        0
+                    })
+            } else {
+                0
+            });
+        let mut wire_bin_meas = SiftMeasMaskC::default();
+        if a.shape.dim_bins && (a.shape.ndims > 0 || a.shape.nrollups > 0) {
+            for m in 0..u32::from(a.shape.nmeas) {
+                if mm_test(a.shape.bin_meas, m) && (leaf_at(a, m).zflags & SIFT_SLA_BINS) != 0 {
+                    mm_set(&mut wire_bin_meas, m);
+                }
             }
         }
-    }
 
-    let mut raw = Vec::new();
-    let has_nulls = put_payload(&mut raw, a, wire_bin_meas, ext_groups, ext_mode, false);
-    let mut flags = SIFT_SCUBE_FLOAT_BITS | if has_nulls { SIFT_SCUBE_NULL_LEAVES } else { 0 };
-    if a.shape.minmax {
-        flags |= SIFT_SCUBE_MINMAX;
-    }
-    if a.shape.ndsets > 0 {
-        flags |= SIFT_SCUBE_HAS_DSETS
-            | if ext_dsets {
-                SIFT_SCUBE_EXTERNAL_DSETS
-            } else {
-                SIFT_SCUBE_DSET_FRAME
-            };
-    }
-    if a.shape.nrollups > 0 {
-        flags |= SIFT_SCUBE_HAS_ROLLUP;
-    }
-    if ext_groups {
-        flags |= SIFT_SCUBE_EXTERNAL_GROUPS;
-    } else if a.shape.ndims > 0 || a.shape.nrollups > 0 {
-        flags |= SIFT_SCUBE_SPARSE_DIM | SIFT_SCUBE_COLUMNS;
-    }
-    if !ext_groups && mm_any(wire_bin_meas) {
-        flags |= SIFT_SCUBE_DIM_BINS;
-    }
-    if ext_counts {
-        flags |= SIFT_SCUBE_EXTREMA_COUNTS;
-    }
-    if ext_top2 {
-        flags |= SIFT_SCUBE_EXTREMA_TOP2;
-    }
-
-    let mut h = SiftScopeCubeHeaderC {
-        flags,
-        nleaf_aggs: a.shape.nmeas,
-        ndims: a.shape.ndims,
-        nrollups: u16::from(a.shape.nrollups),
-        raw_len: raw.len() as u32,
-        comp_len: raw.len() as u32,
-        row_count: a.row_count,
-    };
-    let packed = if size_of::<SiftScopeCubeHeaderC>() + raw.len() >= SIFT_SCUBE_LZ4_MIN
-        && scope_inner_lz4()
-    {
-        lz4_try_compress(&raw)
-    } else {
-        None
-    };
-    if let Some(ref p) = packed {
-        h.flags |= SIFT_SCUBE_LZ4;
-        h.comp_len = p.len() as u32;
-    }
-    let clen = h.comp_len as usize;
-
-    let mut wrote_compact = false;
-    let force_dense = sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed);
-    if !force_dense
-        && !opt.is_null()
-        && (h.flags & SIFT_SCUBE_LZ4) == 0
-        && h.nleaf_aggs <= u16::from(u8::MAX)
-        && h.ndims <= 15
-        && h.nrollups <= 15
-    {
-        let mut craw = Vec::new();
-        let mut cflags = h.flags | SIFT_SCUBE_COMPACT;
-        if put_payload(&mut craw, a, wire_bin_meas, ext_groups, ext_mode, true) {
-            cflags |= SIFT_SCUBE_NULL_LEAVES;
-        } else {
-            cflags &= !SIFT_SCUBE_NULL_LEAVES;
+        let mut raw = Vec::new();
+        let has_nulls = put_payload(&mut raw, a, wire_bin_meas, ext_groups, ext_mode, false);
+        let mut flags = SIFT_SCUBE_FLOAT_BITS | if has_nulls { SIFT_SCUBE_NULL_LEAVES } else { 0 };
+        if a.shape.minmax {
+            flags |= SIFT_SCUBE_MINMAX;
         }
-        let mut chdr = Vec::with_capacity(24);
-        put_pod(&mut chdr, &cflags);
-        put_u8(&mut chdr, h.nleaf_aggs as u8);
-        put_u8(&mut chdr, ((h.ndims as u8) << 4) | (h.nrollups as u8));
-        put_var(&mut chdr, h.row_count);
-        if (cflags
-            & (SIFT_SCUBE_DSET_FRAME | SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS))
-            != 0
+        if a.shape.ndsets > 0 {
+            flags |= SIFT_SCUBE_HAS_DSETS
+                | if ext_dsets {
+                    SIFT_SCUBE_EXTERNAL_DSETS
+                } else {
+                    SIFT_SCUBE_DSET_FRAME
+                };
+        }
+        if a.shape.nrollups > 0 {
+            flags |= SIFT_SCUBE_HAS_ROLLUP;
+        }
+        if ext_groups {
+            flags |= SIFT_SCUBE_EXTERNAL_GROUPS;
+        } else if a.shape.ndims > 0 || a.shape.nrollups > 0 {
+            flags |= SIFT_SCUBE_SPARSE_DIM | SIFT_SCUBE_COLUMNS;
+        }
+        if !ext_groups && mm_any(wire_bin_meas) {
+            flags |= SIFT_SCUBE_DIM_BINS;
+        }
+        if ext_counts {
+            flags |= SIFT_SCUBE_EXTREMA_COUNTS;
+        }
+        if ext_top2 {
+            flags |= SIFT_SCUBE_EXTREMA_TOP2;
+        }
+
+        let mut h = SiftScopeCubeHeaderC {
+            flags,
+            nleaf_aggs: a.shape.nmeas,
+            ndims: a.shape.ndims,
+            nrollups: u16::from(a.shape.nrollups),
+            raw_len: raw.len() as u32,
+            comp_len: raw.len() as u32,
+            row_count: a.row_count,
+        };
+        let packed = if size_of::<SiftScopeCubeHeaderC>() + raw.len() >= SIFT_SCUBE_LZ4_MIN
+            && scope_inner_lz4()
         {
-            put_var(&mut chdr, craw.len() as u64);
+            lz4_try_compress(&raw)
+        } else {
+            None
+        };
+        if let Some(ref p) = packed {
+            h.flags |= SIFT_SCUBE_LZ4;
+            h.comp_len = p.len() as u32;
         }
-        if chdr.len() + craw.len() < size_of::<SiftScopeCubeHeaderC>() + clen {
-            out.extend_from_slice(&chdr);
-            out.extend_from_slice(&craw);
-            wrote_compact = true;
-        }
-    }
-    if !wrote_compact {
-        put_pod(out, &h);
-        match &packed {
-            Some(p) => out.extend_from_slice(p),
-            None => out.extend_from_slice(&raw),
-        }
-    }
+        let clen = h.comp_len as usize;
 
-    if ext_dsets || ext_groups {
-        let dmask = if ext_dsets {
-            // SAFETY: `a` is valid.
-            unsafe { sift_opt_dset_present_mask(a) }
-        } else {
-            0
-        };
-        let gmask = if ext_groups {
-            // SAFETY: `a` is valid.
-            unsafe { sift_opt_group_present_mask(a) }
-        } else {
-            0
-        };
-        put_u8(out, dmask);
-        put_pod(out, &gmask);
-        // SAFETY: `opt` is non-null since `ext_dsets || ext_groups`.
-        let opt_ref = unsafe { &mut *opt };
-        if ext_dsets && dmask != 0 {
-            let mut f = Vec::new();
-            put_dset_frame_vec(&mut f, a, dmask);
-            // SAFETY: appends dset frame to opt writer.
-            let ord = match unsafe { opt_stream_append_inner(&mut opt_ref.dset, &f, err) } {
-                Ok(o) => o,
-                Err(st) => return st,
+        let mut wrote_compact = false;
+        let force_dense = sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed);
+        if !force_dense
+            && !opt.is_null()
+            && (h.flags & SIFT_SCUBE_LZ4) == 0
+            && h.nleaf_aggs <= u16::from(u8::MAX)
+            && h.ndims <= 15
+            && h.nrollups <= 15
+        {
+            let mut craw = Vec::new();
+            let mut cflags = h.flags | SIFT_SCUBE_COMPACT;
+            if put_payload(&mut craw, a, wire_bin_meas, ext_groups, ext_mode, true) {
+                cflags |= SIFT_SCUBE_NULL_LEAVES;
+            } else {
+                cflags &= !SIFT_SCUBE_NULL_LEAVES;
+            }
+            let mut chdr = Vec::with_capacity(24);
+            put_pod(&mut chdr, &cflags);
+            put_u8(&mut chdr, h.nleaf_aggs as u8);
+            put_u8(&mut chdr, ((h.ndims as u8) << 4) | (h.nrollups as u8));
+            put_var(&mut chdr, h.row_count);
+            if (cflags
+                & (SIFT_SCUBE_DSET_FRAME | SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS))
+                != 0
+            {
+                put_var(&mut chdr, craw.len() as u64);
+            }
+            if chdr.len() + craw.len() < size_of::<SiftScopeCubeHeaderC>() + clen {
+                out.extend_from_slice(&chdr);
+                out.extend_from_slice(&craw);
+                wrote_compact = true;
+            }
+        }
+        if !wrote_compact {
+            put_pod(out, &h);
+            match &packed {
+                Some(p) => out.extend_from_slice(p),
+                None => out.extend_from_slice(&raw),
+            }
+        }
+
+        if ext_dsets || ext_groups {
+            let dmask = if ext_dsets {
+                sift_opt_dset_present_mask(a)
+            } else {
+                0
             };
-            put_var(out, u64::from(ord));
-        }
-        if ext_groups && gmask != 0 {
-            let mut f = Vec::new();
-            put_group_frame_vec(&mut f, a, gmask, wire_bin_meas, ext_mode);
-            // SAFETY: appends group frame to opt writer.
-            let ord = match unsafe { opt_stream_append_inner(&mut opt_ref.group, &f, err) } {
-                Ok(o) => o,
-                Err(st) => return st,
+            let gmask = if ext_groups {
+                sift_opt_group_present_mask(a)
+            } else {
+                0
             };
-            put_var(out, u64::from(ord));
+            put_u8(out, dmask);
+            put_pod(out, &gmask);
+            let opt_ref = &mut *opt;
+            if ext_dsets && dmask != 0 {
+                let mut f = Vec::new();
+                put_dset_frame_vec(&mut f, a, dmask);
+                let ord = match opt_stream_append_inner(&mut opt_ref.dset, &f, err) {
+                    Ok(o) => o,
+                    Err(st) => return st,
+                };
+                put_var(out, u64::from(ord));
+            }
+            if ext_groups && gmask != 0 {
+                let mut f = Vec::new();
+                put_group_frame_vec(&mut f, a, gmask, wire_bin_meas, ext_mode);
+                let ord = match opt_stream_append_inner(&mut opt_ref.group, &f, err) {
+                    Ok(o) => o,
+                    Err(st) => return st,
+                };
+                put_var(out, u64::from(ord));
+            }
+        } else if a.shape.ndsets > 0 {
+            for d in 0..u32::from(a.shape.ndsets) {
+                put_one_dset_vec(out, a, d);
+            }
         }
-    } else if a.shape.ndsets > 0 {
-        for d in 0..u32::from(a.shape.ndsets) {
-            put_one_dset_vec(out, a, d);
-        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_scube_write_ex`.

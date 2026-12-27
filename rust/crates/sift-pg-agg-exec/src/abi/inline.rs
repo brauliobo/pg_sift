@@ -67,18 +67,17 @@ pub unsafe fn sift_work_budget() -> u64 {
 
 #[inline]
 pub unsafe fn sift_alloc_grow(cap: usize, need: usize, what: *const c_char) -> usize {
-    if need > PG_MAX_ALLOC_SIZE {
-        // SAFETY: `what` is a valid C string; `pwt_pg_entry` raises PG ERROR cleanly.
-        let label = unsafe { CStr::from_ptr(what) }
-            .to_str()
-            .unwrap_or("allocation");
-        let msg = format!(
-            "{} needs {} kB, more than one allocation holds ({} kB)",
-            label,
-            need / 1024,
-            PG_MAX_ALLOC_SIZE / 1024
-        );
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if need > PG_MAX_ALLOC_SIZE {
+            let label = CStr::from_ptr(what).to_str().unwrap_or("allocation");
+            let msg = format!(
+                "{} needs {} kB, more than one allocation holds ({} kB)",
+                label,
+                need / 1024,
+                PG_MAX_ALLOC_SIZE / 1024
+            );
+
             pwt_pg_entry::<()>(|| {
                 Err(ereport_err(
                     0,
@@ -88,13 +87,13 @@ pub unsafe fn sift_alloc_grow(cap: usize, need: usize, what: *const c_char) -> u
                 ))
             });
         }
+        let doubled = if cap > PG_MAX_ALLOC_SIZE / 2 {
+            PG_MAX_ALLOC_SIZE
+        } else {
+            cap * 2
+        };
+        need.max(doubled).min(PG_MAX_ALLOC_SIZE)
     }
-    let doubled = if cap > PG_MAX_ALLOC_SIZE / 2 {
-        PG_MAX_ALLOC_SIZE
-    } else {
-        cap * 2
-    };
-    need.max(doubled).min(PG_MAX_ALLOC_SIZE)
 }
 
 #[inline]

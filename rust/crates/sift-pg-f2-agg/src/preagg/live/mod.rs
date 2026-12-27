@@ -8,9 +8,7 @@ pub(crate) use sift_pg_f2_storage::manifest::col_delta_overlay::iter::{
 
 /// Inline Rust equivalent of `sift_col_delta_patch_next` (`col_delta.h`).
 #[inline]
-pub(crate) unsafe fn sift_col_delta_patch_next(
-    it: &mut CSiftColDeltaPatchIter,
-) -> *const CLivePatch {
+pub(crate) fn sift_col_delta_patch_next(it: &mut CSiftColDeltaPatchIter) -> *const CLivePatch {
     // SAFETY: `it.at[0..it.n]` and `it.end[0..it.n]` are initialized by `sift_col_delta_patches_all`.
     unsafe {
         let n = it.n.max(0) as usize;
@@ -392,27 +390,27 @@ pub(crate) fn sift_preagg_live_dim_transform(dk: u32, x: &mut i64, is_null: &mut
 }
 
 pub(crate) unsafe fn live_patch_same(a: *const CLivePatch, b: *const CLivePatch) -> bool {
-    let to_val = |p: *const CLivePatch| -> LivePatchVal<'_> {
-        if p.is_null() {
-            return LivePatchVal::None;
-        }
-        // SAFETY: `p` checked non-null.
-        let pr = unsafe { &*p };
-        if (pr.flags & SIFT_CDCOL_IS_NULL) != 0 {
-            return LivePatchVal::Null;
-        }
-        let k = patch_kind(pr.flags);
-        // SAFETY: union arm matches `patch_kind(pr.flags)`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let to_val = |p: *const CLivePatch| -> LivePatchVal<'_> {
+            if p.is_null() {
+                return LivePatchVal::None;
+            }
+            let pr = &*p;
+            if (pr.flags & SIFT_CDCOL_IS_NULL) != 0 {
+                return LivePatchVal::Null;
+            }
+            let k = patch_kind(pr.flags);
+
             match u32::from(k) {
                 SIFT_CELL_INT => LivePatchVal::Int(pr.val.i),
                 SIFT_CELL_F8 => LivePatchVal::F8(pr.val.f.to_bits()),
                 SIFT_CELL_STR => LivePatchVal::Str(opt_slice(pr.val.s, pr.vlen as usize)),
                 _ => LivePatchVal::Other(k),
             }
-        }
-    };
-    patch_vals_equal(to_val(a), to_val(b))
+        };
+        patch_vals_equal(to_val(a), to_val(b))
+    }
 }
 
 pub(crate) unsafe fn live_dv_masks(

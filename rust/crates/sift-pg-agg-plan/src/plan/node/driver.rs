@@ -164,28 +164,24 @@ pub unsafe fn exec_project_row_out(
     values: *mut u64,
     isnull: *mut bool,
 ) {
-    // SAFETY: `spec` is null-checked; slices cover `nout` elements.
-    let Some(sp) = (unsafe { spec.as_ref() }) else {
-        return;
-    };
-    let nout = sp.nout.max(0) as usize;
-    // SAFETY: caller guarantees `sp.out`, `values`, and `isnull` cover `nout` elements.
-    let (outs, vals, nulls) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(sp) = spec.as_ref() else {
+            return;
+        };
+        let nout = sp.nout.max(0) as usize;
+        let (outs, vals, nulls) = (
             opt_slice(sp.out, nout),
             opt_slice_mut(values, nout),
             opt_slice_mut(isnull, nout),
-        )
-    };
-    for i in 0..nout {
-        let o = outs[i];
-        if o.from == SAGG_OUT_KEY {
-            // SAFETY: `sift_agg_rows_key` is a pure read of the current winner key.
-            vals[i] = unsafe { crate::hooks::sift_agg_rows_key(rows, o.at, &mut nulls[i]) };
-        } else {
-            let at = o.at.max(0) as usize;
-            // SAFETY: `totals` and `totals_null` cover `at`.
-            unsafe {
+        );
+        for i in 0..nout {
+            let o = outs[i];
+            if o.from == SAGG_OUT_KEY {
+                vals[i] = crate::hooks::sift_agg_rows_key(rows, o.at, &mut nulls[i]);
+            } else {
+                let at = o.at.max(0) as usize;
+
                 vals[i] = *totals.add(at);
                 nulls[i] = *totals_null.add(at);
             }

@@ -211,31 +211,30 @@ pub unsafe extern "C" fn sift_kern_tf_encode(
     tf: *const u8,
     count: u32,
 ) {
-    if count == 0 {
-        return;
-    }
-    // SAFETY: caller guarantees valid stream buffers for `count` postings and valid `pos`.
-    let (p, tf_s) = unsafe { (&mut *pos, slice::from_raw_parts(tf, count as usize)) };
-    let l1_len = ((p.rank as usize) + (count as usize)).div_ceil(8);
-    let nib_len = ((p.nib as usize) + (count as usize)).div_ceil(2);
-    let esc_len = (p.esc as usize) + (count as usize);
-    // SAFETY: caller guarantees stream buffers accommodate up to `count` encoded entries.
-    let (l1_s, nib_s, esc_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if count == 0 {
+            return;
+        }
+        let (p, tf_s) = (&mut *pos, slice::from_raw_parts(tf, count as usize));
+        let l1_len = ((p.rank as usize) + (count as usize)).div_ceil(8);
+        let nib_len = ((p.nib as usize) + (count as usize)).div_ceil(2);
+        let esc_len = (p.esc as usize) + (count as usize);
+        let (l1_s, nib_s, esc_s) = (
             slice::from_raw_parts_mut(l1, l1_len),
             crate::guard::opt_slice_mut(nib, nib_len),
             crate::guard::opt_slice_mut(esc, esc_len),
-        )
-    };
-    tf_encode_slice(
-        l1_s,
-        nib_s,
-        esc_s,
-        &mut p.rank,
-        &mut p.nib,
-        &mut p.esc,
-        tf_s,
-    );
+        );
+        tf_encode_slice(
+            l1_s,
+            nib_s,
+            esc_s,
+            &mut p.rank,
+            &mut p.nib,
+            &mut p.esc,
+            tf_s,
+        );
+    }
 }
 
 /// # Safety

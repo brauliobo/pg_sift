@@ -152,10 +152,8 @@ pub unsafe fn sift_rs_cc_encode_strs(
     out_len: *mut usize,
     out_cap: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    if !used_dict_out.is_null() {
-        // SAFETY: caller guarantees `used_dict_out` is writable.
-        unsafe { *used_dict_out = false };
-    }
+    // SAFETY: caller guarantees `used_dict_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(used_dict_out, false) };
     let policy = if pol.is_null() {
         CcPolicy::auto()
     } else {
@@ -200,12 +198,11 @@ pub unsafe fn sift_rs_cc_encode_strs(
         out.extend_from_slice(&(zlen as u32).to_le_bytes());
         out.extend_from_slice(&zbuf);
         pad8(&mut out);
-        if !used_dict_out.is_null() {
-            // SAFETY: caller guarantees `used_dict_out` is writable.
-            unsafe { *used_dict_out = true };
+        // SAFETY: caller guarantees `used_dict_out` is writable when non-null.
+        unsafe {
+            sift_pg_base::guard::write_opt(used_dict_out, true);
+            export_vec_buf(out, out_ptr, out_len, out_cap);
         }
-        // SAFETY: caller guarantees `out_*` are writable.
-        unsafe { export_vec_buf(out, out_ptr, out_len, out_cap) };
         return Ok(());
     }
 
@@ -363,22 +360,20 @@ pub unsafe fn sift_rs_cc_encode_bits(
     out_len: *mut usize,
     out_cap: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    let nw = (nbits as usize).div_ceil(64);
-    let word_slice = {
-        // SAFETY: caller guarantees `words` holds `ceil(nbits/64)` readable u64s.
-        unsafe { crate::guard::opt_slice(words, nw) }
-    };
-    let policy = if pol.is_null() {
-        CcPolicy::auto()
-    } else {
-        // SAFETY: caller guarantees `pol` is valid.
-        CcPolicy::from(unsafe { *pol })
-    };
-    let mut out = Vec::new();
-    let _ = encode_bits(&mut out, word_slice, nbits, &policy, &CAbiHost)?;
-    // SAFETY: caller guarantees `out_*` are writable.
-    unsafe { export_vec_buf(out, out_ptr, out_len, out_cap) };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nw = (nbits as usize).div_ceil(64);
+        let word_slice = { crate::guard::opt_slice(words, nw) };
+        let policy = if pol.is_null() {
+            CcPolicy::auto()
+        } else {
+            CcPolicy::from(*pol)
+        };
+        let mut out = Vec::new();
+        let _ = encode_bits(&mut out, word_slice, nbits, &policy, &CAbiHost)?;
+        export_vec_buf(out, out_ptr, out_len, out_cap);
+        Ok(())
+    }
 }
 
 /// Decodes a `0xC7` bit vector blob into `words[0..ceil(nbits/64))`.

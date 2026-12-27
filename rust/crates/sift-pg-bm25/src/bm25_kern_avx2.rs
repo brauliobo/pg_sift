@@ -28,7 +28,7 @@ unsafe fn bytes_nz_avx2(pm: *const u64) -> u64 {
 
 #[inline]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe fn lanes_avx2(k: u32) -> __m256 {
+fn lanes_avx2(k: u32) -> __m256 {
     let bit = _mm256_setr_epi32(1, 2, 4, 8, 16, 32, 64, 128);
     _mm256_castsi256_ps(_mm256_cmpeq_epi32(
         _mm256_and_si256(_mm256_set1_epi32(k as i32), bit),
@@ -38,7 +38,7 @@ unsafe fn lanes_avx2(k: u32) -> __m256 {
 
 #[inline]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe fn load_lut8_avx2(t: &[[u8; 8]; 256], k: u32) -> __m128i {
+fn load_lut8_avx2(t: &[[u8; 8]; 256], k: u32) -> __m128i {
     // SAFETY: `k < 256` and table row has 8 bytes.
     unsafe { _mm_loadl_epi64(t[k as usize].as_ptr().cast()) }
 }

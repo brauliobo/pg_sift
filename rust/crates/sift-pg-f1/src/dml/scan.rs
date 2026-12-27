@@ -738,24 +738,23 @@ pub(crate) unsafe fn sift_rs_f1_scan_next_ver(
     rv_out: *mut CSiftTblRowVer,
     found_out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `rs` is a valid `F1ScanEngine`.
-    let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
-    let mut host = PgF1ScanHost {
-        scan,
-        slot: ptr::null_mut(),
-        extra: ptr::null_mut(),
-    };
-    let res = eng.next_version(&mut host)?;
-    if let Some(rv) = res {
-        // SAFETY: caller provides writable `rv_out` and `found_out`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let eng = &mut *rs.cast::<F1ScanEngine>();
+        let mut host = PgF1ScanHost {
+            scan,
+            slot: ptr::null_mut(),
+            extra: ptr::null_mut(),
+        };
+        let res = eng.next_version(&mut host)?;
+        if let Some(rv) = res {
             *rv_out = rv_to_c(&rv);
             *found_out = true;
+        } else {
+            *found_out = false;
         }
-    } else {
-        *found_out = false;
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety

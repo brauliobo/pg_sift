@@ -108,27 +108,26 @@ pub unsafe fn sift_rs_cseg_super_of(
     k: *mut u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: loads superunit header.
-    let h = unsafe { super_header(seg)? };
-    let mut found = false;
-    if !h.is_null() {
-        let mut skip = 0u32;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `super_at_impl`.
-        while unsafe { super_at_impl(seg, first, skip, k)? } {
-            let mut f = 0u32;
-            let mut m = 0u32;
-            // SAFETY: `k` was populated by `super_at_impl`.
-            unsafe { super_range_impl(seg, *k, &mut f, &mut m)? };
-            if m == n {
-                found = true;
-                break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = super_header(seg)?;
+        let mut found = false;
+        if !h.is_null() {
+            let mut skip = 0u32;
+            while super_at_impl(seg, first, skip, k)? {
+                let mut f = 0u32;
+                let mut m = 0u32;
+                super_range_impl(seg, *k, &mut f, &mut m)?;
+                if m == n {
+                    found = true;
+                    break;
+                }
+                skip += 1;
             }
-            skip += 1;
         }
+        *out = found;
+        Ok(())
     }
-    // SAFETY: `out` is valid.
-    unsafe { *out = found };
-    Ok(())
 }
 
 /// # Safety
@@ -153,19 +152,17 @@ pub unsafe fn sift_rs_cseg_unit_pagemask(
     pm: *mut u64,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: loads superunit header.
-    let h = unsafe { super_header(seg)? };
-    // SAFETY: `seg` is valid.
-    if h.is_null() || u >= unsafe { (*seg).nsb } {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = super_header(seg)?;
+        if h.is_null() || u >= (*seg).nsb {
+            *out = false;
+            return Ok(());
+        }
+        unit_pagemasks_impl(seg, u, 1, pm)?;
+        *out = true;
+        Ok(())
     }
-    // SAFETY: reads single unit pagemask.
-    unsafe { unit_pagemasks_impl(seg, u, 1, pm)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = true };
-    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_sb_spans`.
@@ -177,69 +174,64 @@ pub unsafe fn sift_rs_cseg_sb_spans(
     spans: *mut *const SiftCSbSpanC,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `seg` and `seg.priv_ptr` are valid.
-    let s = unsafe { &*seg };
-    // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
-    let pv = unsafe { &mut *s.priv_ptr };
-    if pv.spans.is_null() {
-        let nsb = s.nsb as usize;
-        let keyed = seg_keyed(s);
-        let mut r = Vec::with_capacity(nsb.max(1));
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `super_header`.
-        let has_super = !unsafe { super_header(seg)? }.is_null();
-        let sb_pages = SIFT_SB_PAGES as u32;
-        for u in 0..nsb {
-            if !keyed {
-                // SAFETY: `u < nsb`.
-                let id = unsafe { (*s.sbdir.add(u)).id };
-                r.push(SiftCSbSpanC { lo: id, hi: id });
-            } else if has_super {
-                let mut pm = [0u64; SIFT_PAGEMASK_WORDS];
-                // SAFETY: reads single unit pagemask.
-                unsafe { unit_pagemasks_impl(seg, u as u32, 1, pm.as_mut_ptr())? };
-                r.push(SiftCSbSpanC {
-                    lo: (pm[0] as u32) / sb_pages,
-                    hi: ((pm[0] >> 32) as u32) / sb_pages,
-                });
-            } else {
-                r.push(SiftCSbSpanC {
-                    lo: 0,
-                    hi: u32::MAX,
-                });
-            }
-        }
-        if keyed {
-            r.sort_unstable_by_key(|x| x.lo);
-        }
-        let mut merged: Vec<SiftCSbSpanC> = Vec::with_capacity(r.len());
-        for sp in r {
-            if let Some(last) = merged.last_mut()
-                && u64::from(sp.lo) <= u64::from(last.hi) + 1
-            {
-                if sp.hi > last.hi {
-                    last.hi = sp.hi;
-                }
-            } else {
-                merged.push(sp);
-            }
-        }
-        let n = merged.len();
-        // SAFETY: allocates cached span array in `s.mcxt`.
-        let dst: *mut SiftCSbSpanC =
-            unsafe { host_alloc(s.mcxt, n.max(1) * size_of::<SiftCSbSpanC>(), 4, false) }.cast();
-        if n > 0 {
-            // SAFETY: `dst` has `n` writable slots.
-            unsafe { ptr::copy_nonoverlapping(merged.as_ptr(), dst, n) };
-        }
-        pv.spans = dst.cast();
-        pv.nspans = n as u32;
-    }
-    // SAFETY: writes outputs.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let s = &*seg;
+        let pv = &mut *s.priv_ptr;
+        if pv.spans.is_null() {
+            let nsb = s.nsb as usize;
+            let keyed = seg_keyed(s);
+            let mut r = Vec::with_capacity(nsb.max(1));
+            let has_super = !super_header(seg)?.is_null();
+            let sb_pages = SIFT_SB_PAGES as u32;
+            for u in 0..nsb {
+                if !keyed {
+                    let id = (*s.sbdir.add(u)).id;
+                    r.push(SiftCSbSpanC { lo: id, hi: id });
+                } else if has_super {
+                    let mut pm = [0u64; SIFT_PAGEMASK_WORDS];
+                    unit_pagemasks_impl(seg, u as u32, 1, pm.as_mut_ptr())?;
+                    r.push(SiftCSbSpanC {
+                        lo: (pm[0] as u32) / sb_pages,
+                        hi: ((pm[0] >> 32) as u32) / sb_pages,
+                    });
+                } else {
+                    r.push(SiftCSbSpanC {
+                        lo: 0,
+                        hi: u32::MAX,
+                    });
+                }
+            }
+            if keyed {
+                r.sort_unstable_by_key(|x| x.lo);
+            }
+            let mut merged: Vec<SiftCSbSpanC> = Vec::with_capacity(r.len());
+            for sp in r {
+                if let Some(last) = merged.last_mut()
+                    && u64::from(sp.lo) <= u64::from(last.hi) + 1
+                {
+                    if sp.hi > last.hi {
+                        last.hi = sp.hi;
+                    }
+                } else {
+                    merged.push(sp);
+                }
+            }
+            let n = merged.len();
+            let dst: *mut SiftCSbSpanC =
+                host_alloc(s.mcxt, n.max(1) * size_of::<SiftCSbSpanC>(), 4, false).cast();
+            if n > 0 {
+                ptr::copy_nonoverlapping(merged.as_ptr(), dst, n);
+            }
+            pv.spans = dst.cast();
+            pv.nspans = n as u32;
+        }
+
         *spans = pv.spans.cast();
         *out = pv.nspans;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -251,90 +243,71 @@ pub(crate) unsafe fn sift_rs_cseg_super_agg(
     a: *mut SiftCAggC,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: loads superunit header.
-    let h = unsafe { super_header(seg)? };
-    // SAFETY: `seg`, `seg.schema`, `seg.priv_ptr` are valid.
-    let s = unsafe { &*seg };
-    let c = col as usize;
-    // SAFETY: `s.schema` is valid and non-null per caller contract.
-    let def = unsafe { &*(*s.schema).cols.add(c) };
-    // SAFETY: `h` is valid and non-null per caller contract.
-    if h.is_null() || k >= unsafe { (*h).nsu } || !super_leaf_ok(def) {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    // SAFETY: `h` and `s.priv_ptr` are valid.
-    // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
-    let (hr, pv) = unsafe { (&*h, &mut *s.priv_ptr) };
-    // SAFETY: `pv.sleaf` covers `ncols`.
-    if unsafe { (*pv.sleaf.add(c)).is_null() } {
-        let mut slot = 0u64;
-        for j in 0..c {
-            // SAFETY: `j < ncols`.
-            if super_leaf_ok(unsafe { &*(*s.schema).cols.add(j) }) {
-                slot += 1;
-            }
-        }
-        let nsu = hr.nsu as usize;
-        let bytes = nsu * size_of::<SiftCSuperLeafC>();
-        // SAFETY: allocates super-leaf array in `s.mcxt`.
-        let blk: *mut SiftCSuperLeafC =
-            unsafe { host_alloc(s.mcxt, bytes.max(1), 8, false) }.cast();
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `lagg_off`.
-        let sdir = unsafe { (*pv.pagg).lagg_off(((*pv.pagg).ncols as usize) + 4) };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
-        let off = unsafe { seg_sec_ref(s, SIFT_SEC_DICTIDX).off }
-            + (pv.pagg_end as u64)
-            + sdir
-            + super_pm_off(hr)
-            + u64::from(s.nsb) * (SIFT_PAGEMASK_WORDS as u64) * 8
-            + slot * (bytes as u64);
-        // SAFETY: reads `bytes` into `blk`.
-        unsafe { seg_read_impl(seg, off, bytes, blk.cast()) }?;
-        for (i, l) in unsafe { sift_pg_base::guard::opt_slice(blk, nsu) }
-            .iter()
-            .enumerate()
-        {
-            let bad = (l.flags & !(SIFT_CAGG_SUMSQ_OVF | SIFT_SUPER_LEAF_OK)) != 0
-                || (l.zflags & !SIFT_COLZ_CONST) != 0
-                || if (l.flags & SIFT_SUPER_LEAF_OK) != 0 {
-                    l.nnull > l.nvals
-                        || (l.nnull < l.nvals && l.min > l.max)
-                        || ((l.flags & SIFT_CAGG_SUMSQ_OVF) != 0
-                            && (l.sumsq_lo != 0 || l.sumsq_hi != 0))
-                        || (def.store == SIFT_COLS_STR
-                            && (l.sum_lo != 0
-                                || l.sum_hi != 0
-                                || l.sumsq_lo != 0
-                                || l.sumsq_hi != 0
-                                || l.flags != SIFT_SUPER_LEAF_OK))
-                } else {
-                    l.flags != 0
-                        || l.zflags != 0
-                        || l.nvals != 0
-                        || l.nnull != 0
-                        || l.sum_lo != 0
-                        || l.sum_hi != 0
-                };
-            if bad {
-                return Err(seg_corrupt(format!(
-                    "The summary of leaf {col} in superunit {i} is malformed."
-                )));
-            }
-        }
-        // SAFETY: caches `blk`.
-        unsafe { *pv.sleaf.add(c) = blk };
-    }
-    // SAFETY: `k < nsu`.
-    let r = unsafe { &*(*pv.sleaf.add(c)).add(k as usize) };
-    if (r.flags & SIFT_SUPER_LEAF_OK) == 0 {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    // SAFETY: populates `*a` and `*out`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let h = super_header(seg)?;
+        let s = &*seg;
+        let c = col as usize;
+        let def = &*(*s.schema).cols.add(c);
+        if h.is_null() || k >= (*h).nsu || !super_leaf_ok(def) {
+            *out = false;
+            return Ok(());
+        }
+        let (hr, pv) = (&*h, &mut *s.priv_ptr);
+        if (*pv.sleaf.add(c)).is_null() {
+            let mut slot = 0u64;
+            for j in 0..c {
+                if super_leaf_ok(&*(*s.schema).cols.add(j)) {
+                    slot += 1;
+                }
+            }
+            let nsu = hr.nsu as usize;
+            let bytes = nsu * size_of::<SiftCSuperLeafC>();
+            let blk: *mut SiftCSuperLeafC = host_alloc(s.mcxt, bytes.max(1), 8, false).cast();
+            let sdir = (*pv.pagg).lagg_off(((*pv.pagg).ncols as usize) + 4);
+            let off = seg_sec_ref(s, SIFT_SEC_DICTIDX).off
+                + (pv.pagg_end as u64)
+                + sdir
+                + super_pm_off(hr)
+                + u64::from(s.nsb) * (SIFT_PAGEMASK_WORDS as u64) * 8
+                + slot * (bytes as u64);
+            seg_read_impl(seg, off, bytes, blk.cast())?;
+            for (i, l) in sift_pg_base::guard::opt_slice(blk, nsu).iter().enumerate() {
+                let bad = (l.flags & !(SIFT_CAGG_SUMSQ_OVF | SIFT_SUPER_LEAF_OK)) != 0
+                    || (l.zflags & !SIFT_COLZ_CONST) != 0
+                    || if (l.flags & SIFT_SUPER_LEAF_OK) != 0 {
+                        l.nnull > l.nvals
+                            || (l.nnull < l.nvals && l.min > l.max)
+                            || ((l.flags & SIFT_CAGG_SUMSQ_OVF) != 0
+                                && (l.sumsq_lo != 0 || l.sumsq_hi != 0))
+                            || (def.store == SIFT_COLS_STR
+                                && (l.sum_lo != 0
+                                    || l.sum_hi != 0
+                                    || l.sumsq_lo != 0
+                                    || l.sumsq_hi != 0
+                                    || l.flags != SIFT_SUPER_LEAF_OK))
+                    } else {
+                        l.flags != 0
+                            || l.zflags != 0
+                            || l.nvals != 0
+                            || l.nnull != 0
+                            || l.sum_lo != 0
+                            || l.sum_hi != 0
+                    };
+                if bad {
+                    return Err(seg_corrupt(format!(
+                        "The summary of leaf {col} in superunit {i} is malformed."
+                    )));
+                }
+            }
+            *pv.sleaf.add(c) = blk;
+        }
+        let r = &*(*pv.sleaf.add(c)).add(k as usize);
+        if (r.flags & SIFT_SUPER_LEAF_OK) == 0 {
+            *out = false;
+            return Ok(());
+        }
+
         *a = SiftCAggC {
             nvals: r.nvals,
             nnull: r.nnull,
@@ -354,8 +327,9 @@ pub(crate) unsafe fn sift_rs_cseg_super_agg(
             has_sums: def.store == SIFT_COLS_INT,
         };
         *out = true;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_super_cube`.
@@ -511,21 +485,21 @@ pub unsafe fn sift_rs_cseg_super_sets_count(
     groups: &mut u32,
     units: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut g = 0u32;
-    let mut u = 0u32;
-    // SAFETY: counts groups with sets.
-    let nsu = unsafe { cseg_super_count_impl(seg)? };
-    for k in 0..nsu {
-        // SAFETY: checks group `k`.
-        if unsafe { super_dset_mask_impl(seg, k)? } != 0 {
-            g += 1;
-            // SAFETY: `pv.sgn` has `nsu` entries for keyed superunits.
-            u += unsafe { *(*(*seg).priv_ptr).sgn.add(k as usize) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut g = 0u32;
+        let mut u = 0u32;
+        let nsu = cseg_super_count_impl(seg)?;
+        for k in 0..nsu {
+            if super_dset_mask_impl(seg, k)? != 0 {
+                g += 1;
+                u += *(*(*seg).priv_ptr).sgn.add(k as usize);
+            }
         }
+        *groups = g;
+        *units = u;
+        Ok(())
     }
-    *groups = g;
-    *units = u;
-    Ok(())
 }
 
 /// # Safety
@@ -535,19 +509,19 @@ pub unsafe fn sift_rs_cseg_super_rollups(
     groups: &mut u32,
     units: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut g = 0u32;
-    let mut u = 0u32;
-    // SAFETY: counts groups with rollups.
-    let nsu = unsafe { cseg_super_count_impl(seg)? };
-    for k in 0..nsu {
-        // SAFETY: checks group `k`.
-        if unsafe { super_has_rollup_impl(seg, k)? } {
-            g += 1;
-            // SAFETY: `pv.sgn` has `nsu` entries for keyed superunits.
-            u += unsafe { *(*(*seg).priv_ptr).sgn.add(k as usize) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut g = 0u32;
+        let mut u = 0u32;
+        let nsu = cseg_super_count_impl(seg)?;
+        for k in 0..nsu {
+            if super_has_rollup_impl(seg, k)? {
+                g += 1;
+                u += *(*(*seg).priv_ptr).sgn.add(k as usize);
+            }
         }
+        *groups = g;
+        *units = u;
+        Ok(())
     }
-    *groups = g;
-    *units = u;
-    Ok(())
 }

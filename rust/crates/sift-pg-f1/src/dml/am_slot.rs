@@ -821,9 +821,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                         }
                     })();
                     let _ = crate::table::f2::pg::close_table(rel, 1);
-                    if !out_i64.is_null() {
-                        *out_i64 = r?;
-                    }
+                    sift_pg_base::guard::write_opt(out_i64, r?);
                 }
                 7 => {
                     let mut page = vec![0u8; BLCKSZ];

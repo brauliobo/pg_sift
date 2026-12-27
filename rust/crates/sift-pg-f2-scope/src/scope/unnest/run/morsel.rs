@@ -31,31 +31,31 @@ struct UMorselState {
 }
 
 unsafe extern "C" fn um_try_granule(arg: *mut c_void, offer: *const c_void) -> bool {
-    // SAFETY: `arg` points to a live `UMorselState`.
-    let p = unsafe { &mut *arg.cast::<UMorselState>() };
-    let mut eb = SiftErrBuf::uninit_header();
-    let err = if p.err.is_null() {
-        eb.as_mut_ptr()
-    } else {
-        p.err
-    };
-    if !p.map_tried {
-        // SAFETY: switches to `p.cx`, begins map preagg under `SIFT_HOST_TRY`, restores old cx.
-        let old = unsafe { u_pg_mcxt_ctx(p.cx, 2) };
-        p.map_tried = true;
-        let st = unsafe { u_pg_map_begin(&mut p.u, &mut p.map, err) };
-        unsafe { u_pg_mcxt_ctx(old, 2) };
-        if st != SiftStatus::Ok {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = &mut *arg.cast::<UMorselState>();
+        let mut eb = SiftErrBuf::uninit_header();
+        let err = if p.err.is_null() {
+            eb.as_mut_ptr()
+        } else {
+            p.err
+        };
+        if !p.map_tried {
+            let old = u_pg_mcxt_ctx(p.cx, 2);
+            p.map_tried = true;
+            let st = u_pg_map_begin(&mut p.u, &mut p.map, err);
+            u_pg_mcxt_ctx(old, 2);
+            if st != SiftStatus::Ok {
+                return false;
+            }
+        }
+        if p.map.is_null() {
             return false;
         }
+        let mut hit = false;
+        let st = sift_rs_mc_try_granule(p.map.cast(), offer.cast(), &mut hit, err);
+        st == SiftStatus::Ok && hit
     }
-    if p.map.is_null() {
-        return false;
-    }
-    let mut hit = false;
-    // SAFETY: direct Rust `sift_rs_mc_try_granule`.
-    let st = unsafe { sift_rs_mc_try_granule(p.map.cast(), offer.cast(), &mut hit, err) };
-    st == SiftStatus::Ok && hit
 }
 
 /// # Safety
@@ -73,21 +73,18 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: creates dedicated mcxt for morsel scan.
-    let cx = unsafe {
-        sift_f2agg_mcxt_create(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cx = sift_f2agg_mcxt_create(
             ptr::null_mut(),
             c"sift f2 unnest parallel scan".as_ptr(),
             err,
-        )
-    };
-    if cx.is_null() {
-        return status_from_err(err);
-    }
-    // SAFETY: switches into `cx`.
-    let old = unsafe { u_pg_mcxt_ctx(cx, 2) };
-    let p_raw = unsafe {
-        u_pg_alloc(
+        );
+        if cx.is_null() {
+            return status_from_err(err);
+        }
+        let old = u_pg_mcxt_ctx(cx, 2);
+        let p_raw = u_pg_alloc(
             cx,
             ptr::null_mut(),
             0,
@@ -95,21 +92,17 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
             64,
             true,
             err,
-        )
-    };
-    if p_raw.is_null() {
-        unsafe { u_pg_mcxt_ctx(old, 2) };
-        return status_from_err(err);
-    }
-    // SAFETY: `p_raw` is freshly zeroed and aligned to 64.
-    let p = unsafe { &mut *p_raw.cast::<UMorselState>() };
-    p.cx = cx;
-    p.heap = heap;
-    p.index = index;
-    p.err = ptr::null_mut();
-    // SAFETY: opens `p.u`.
-    let st = unsafe {
-        unnest_open_run_inner(
+        );
+        if p_raw.is_null() {
+            u_pg_mcxt_ctx(old, 2);
+            return status_from_err(err);
+        }
+        let p = &mut *p_raw.cast::<UMorselState>();
+        p.cx = cx;
+        p.heap = heap;
+        p.index = index;
+        p.err = ptr::null_mut();
+        let st = unnest_open_run_inner(
             &mut p.u,
             spec,
             ptr::null_mut(),
@@ -122,20 +115,18 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
             stats,
             star,
             err,
-        )
-    };
-    // SAFETY: restores old memory context.
-    unsafe { u_pg_mcxt_ctx(old, 2) };
-    if st != SiftStatus::Ok {
-        unsafe { MemoryContextDelete(cx) };
-        return st;
+        );
+        u_pg_mcxt_ctx(old, 2);
+        if st != SiftStatus::Ok {
+            MemoryContextDelete(cx);
+            return st;
+        }
+        p.u.star = ptr::null_mut();
+        p.u.ps.gran_sink = Some(um_try_granule);
+        p.u.ps.gran_arg = p_raw;
+        *out = p_raw;
+        SiftStatus::Ok
     }
-    p.u.star = ptr::null_mut();
-    p.u.ps.gran_sink = Some(um_try_granule);
-    p.u.ps.gran_arg = p_raw;
-    // SAFETY: `out` is writable.
-    unsafe { *out = p_raw };
-    SiftStatus::Ok
 }
 
 /// # Safety
@@ -151,29 +142,25 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_plan(
     is_stream: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `scan` points to `UMorselState`.
-    let p = unsafe { &mut *scan.cast::<UMorselState>() };
-    if is_stream {
-        // SAFETY: records `par_plan_stream_visits` phase visit.
-        unsafe { u_pg_phase_visit(0) };
-    }
-    if p.u.where_empty {
-        if !out.is_null() {
-            let rbuf =
-                unsafe { u_pg_alloc(ptr::null_mut(), ptr::null_mut(), 0, 456, 0, false, err) };
-            if rbuf.is_null() {
-                return status_from_err(err);
-            }
-            // SAFETY: `out` is writable.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = &mut *scan.cast::<UMorselState>();
+        if is_stream {
+            u_pg_phase_visit(0);
+        }
+        if p.u.where_empty {
+            if !out.is_null() {
+                let rbuf = u_pg_alloc(ptr::null_mut(), ptr::null_mut(), 0, 456, 0, false, err);
+                if rbuf.is_null() {
+                    return status_from_err(err);
+                }
+
                 (*out).ref_bytes = 456;
                 (*out).refs = rbuf;
             }
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    // SAFETY: scans index plan under `SIFT_HOST_TRY`.
-    unsafe {
+
         u_pg_par_plan_scan(
             p.heap, p.index, p.u.snap, router, bytes, emit, arg, out, err,
         )
@@ -192,32 +179,32 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
     is_stream: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `scan` points to `UMorselState`.
-    let p = unsafe { &mut *scan.cast::<UMorselState>() };
-    if is_stream {
-        // SAFETY: records `par_morsel_stream_visits` phase visit.
-        unsafe { u_pg_phase_visit(1) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = &mut *scan.cast::<UMorselState>();
+        if is_stream {
+            u_pg_phase_visit(1);
+        }
+        if p.u.where_empty {
+            return SiftStatus::Ok;
+        }
+        let lk = if is_stream {
+            let mut out = ptr::null();
+            crate::try_status!(u_pg_pdel_lookup(
+                lookup.unwrap_unchecked(),
+                arg,
+                &mut out,
+                err
+            ));
+            out
+        } else {
+            sift_f2_staged_index(staged, nstaged as c_int).cast()
+        };
+        let old = u_pg_mcxt_ctx(p.cx, 2);
+        let st = sift_r3_rs_pull_begin_units(p.index, p.u.snap, &p.u.ps, lk, &mut p.u.pull, err);
+        u_pg_mcxt_ctx(old, 2);
+        st
     }
-    if p.u.where_empty {
-        return SiftStatus::Ok;
-    }
-    let lk = if is_stream {
-        let mut out = ptr::null();
-        // SAFETY: builds `SiftPdelLookup` under `F2AGG_TRY`.
-        crate::try_status!(unsafe {
-            u_pg_pdel_lookup(lookup.unwrap_unchecked(), arg, &mut out, err)
-        });
-        out
-    } else {
-        // SAFETY: direct Rust `sift_f2_staged_index`.
-        unsafe { sift_f2_staged_index(staged, nstaged as c_int).cast() }
-    };
-    let old = unsafe { u_pg_mcxt_ctx(p.cx, 2) };
-    // SAFETY: direct Rust `sift_r3_rs_pull_begin_units`.
-    let st =
-        unsafe { sift_r3_rs_pull_begin_units(p.index, p.u.snap, &p.u.ps, lk, &mut p.u.pull, err) };
-    unsafe { u_pg_mcxt_ctx(old, 2) };
-    st
 }
 
 /// # Safety
@@ -231,38 +218,35 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_run(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `scan` points to `UMorselState`.
-    let p = unsafe { &mut *scan.cast::<UMorselState>() };
-    if p.u.where_empty {
-        return SiftStatus::Ok;
-    }
-    p.err = err;
-    // SAFETY: `p.u.pull` and `p.u.pipe` are valid.
-    let since = unsafe { *sift_f2_pull_stats(p.u.pull).cast::<CUnPullStats>() };
-    unsafe { (*p.u.pipe).group = into };
-    // SAFETY: direct Rust `sift_r3_rs_pull_unit`.
-    let mut st = unsafe { sift_r3_rs_pull_unit(p.u.pull, hdr, first, n, err) };
-    if st == SiftStatus::Ok {
-        loop {
-            let mut b = ptr::null();
-            // SAFETY: direct Rust `sift_r3_rs_pull_next`.
-            st = unsafe { sift_r3_rs_pull_next(p.u.pull, &mut b, err) };
-            if st != SiftStatus::Ok || b.is_null() {
-                break;
-            }
-            // SAFETY: runs batch directly in Rust.
-            st = unsafe { unnest_batch_inner(&mut p.u, &*b, err) };
-            if st != SiftStatus::Ok {
-                break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = &mut *scan.cast::<UMorselState>();
+        if p.u.where_empty {
+            return SiftStatus::Ok;
+        }
+        p.err = err;
+        let since = *sift_f2_pull_stats(p.u.pull).cast::<CUnPullStats>();
+        (*p.u.pipe).group = into;
+        let mut st = sift_r3_rs_pull_unit(p.u.pull, hdr, first, n, err);
+        if st == SiftStatus::Ok {
+            loop {
+                let mut b = ptr::null();
+                st = sift_r3_rs_pull_next(p.u.pull, &mut b, err);
+                if st != SiftStatus::Ok || b.is_null() {
+                    break;
+                }
+                st = unnest_batch_inner(&mut p.u, &*b, err);
+                if st != SiftStatus::Ok {
+                    break;
+                }
             }
         }
+        p.err = ptr::null_mut();
+        if st == SiftStatus::Ok {
+            count_grans(&p.u, &since);
+        }
+        st
     }
-    p.err = ptr::null_mut();
-    if st == SiftStatus::Ok {
-        // SAFETY: updates granule stats.
-        unsafe { count_grans(&p.u, &since) };
-    }
-    st
 }
 
 /// # Safety
@@ -272,22 +256,21 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_end(
     scan: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `scan` points to `UMorselState`.
-    let p = unsafe { &mut *scan.cast::<UMorselState>() };
-    if !p.u.pull.is_null() {
-        // SAFETY: direct Rust `sift_r3_rs_pull_end`.
-        let _ = unsafe { sift_r3_rs_pull_end(p.u.pull, err) };
-    }
-    if !p.map.is_null() {
-        // SAFETY: ends map preagg under `SIFT_HOST_TRY`.
-        let _ = unsafe { u_pg_map_end(p.map, err) };
-    }
-    let cx = p.cx;
-    // SAFETY: closes `p.u` and deletes `cx`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let p = &mut *scan.cast::<UMorselState>();
+        if !p.u.pull.is_null() {
+            let _ = sift_r3_rs_pull_end(p.u.pull, err);
+        }
+        if !p.map.is_null() {
+            let _ = u_pg_map_end(p.map, err);
+        }
+        let cx = p.cx;
+
         sift_f2_unnest_close((&raw mut p.u).cast());
         MemoryContextDelete(cx);
+
+        let _ = c_int::default();
+        SiftStatus::Ok
     }
-    let _ = c_int::default();
-    SiftStatus::Ok
 }

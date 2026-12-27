@@ -249,12 +249,12 @@ pub unsafe extern "C" fn pgk_layout(
     sp: *const CSiftParGroupSpec,
     rows_bound: u64,
 ) -> bool {
-    // SAFETY: `sp` is valid.
-    let s = unsafe { &*sp };
-    let alone = s.nk == 1 && s.strs == 1 && s.nsum == 0 && rows_bound < ROWS_HALF_SLOT_MAX;
-    let key1_u32 = s.key1_u32 || (s.nk == 2 && is_str(s, 1));
-    // SAFETY: zeroes `proto` and sets layout inputs.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let s = &*sp;
+        let alone = s.nk == 1 && s.strs == 1 && s.nsum == 0 && rows_bound < ROWS_HALF_SLOT_MAX;
+        let key1_u32 = s.key1_u32 || (s.nk == 2 && is_str(s, 1));
+
         ptr::write_bytes(proto, 0, 1);
         (*proto).kw = c_int::from(s.nk);
         (*proto).strk = if alone { 0 } else { -1 };
@@ -272,31 +272,29 @@ pub unsafe extern "C" fn pgk_layout(
 /// # Safety
 /// `sp` must be a valid pointer.
 pub unsafe extern "C" fn sift_par_group_spec_holds(sp: *const CSiftParGroupSpec) -> bool {
-    // SAFETY: `sp` is valid.
-    let s = unsafe { &*sp };
-    let nkeys = i32::from(s.nk) - i32::from(s.has_knulls);
-    let mm = minmax_mask(s);
-    // SAFETY: queries optional limits.
-    let max_keys =
-        unsafe { sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) };
-    // SAFETY: queries optional limits.
-    let max_sums = unsafe {
-        sift_host_limit_get(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*sp;
+        let nkeys = i32::from(s.nk) - i32::from(s.has_knulls);
+        let mm = minmax_mask(s);
+        let max_keys =
+            sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64);
+        let max_sums = sift_host_limit_get(
             c"par_group_sums".as_ptr(),
             i64::from(SIFT_PAR_GROUP_MAX_SUM),
-        )
-    };
-    nkeys >= 1
-        && i64::from(nkeys) <= max_keys
-        && (u64::from(s.strs) >> nkeys) == 0
-        && i64::from(s.nsum) <= max_sums
-        && (s.float_sums & s.wide_sums) == 0
-        && ((s.float_sums | s.wide_sums) & mm) == 0
-        && (s.min_i64 & s.max_i64) == 0
-        && ((s.min_i64 | s.max_i64) & (s.min_f64 | s.max_f64)) == 0
-        && (s.min_f64 & s.max_f64) == 0
-        && s.topk <= SIFT_PAR_GROUP_TOPK_MAX as u16
-        && (s.order <= s.nsum || s.order == SIFT_PAR_GROUP_BY_KEY)
+        );
+        nkeys >= 1
+            && i64::from(nkeys) <= max_keys
+            && (u64::from(s.strs) >> nkeys) == 0
+            && i64::from(s.nsum) <= max_sums
+            && (s.float_sums & s.wide_sums) == 0
+            && ((s.float_sums | s.wide_sums) & mm) == 0
+            && (s.min_i64 & s.max_i64) == 0
+            && ((s.min_i64 | s.max_i64) & (s.min_f64 | s.max_f64)) == 0
+            && (s.min_f64 & s.max_f64) == 0
+            && s.topk <= SIFT_PAR_GROUP_TOPK_MAX as u16
+            && (s.order <= s.nsum || s.order == SIFT_PAR_GROUP_BY_KEY)
+    }
 }
 
 /// Extracts a `SiftParGroupRow` from a `SiftCompact` slot (`pgk_slot_row`).
@@ -309,55 +307,50 @@ pub unsafe extern "C" fn pgk_slot_row(
     s: *const u64,
     r: *mut CSiftParGroupRow,
 ) {
-    // SAFETY: zeroes `r`.
-    unsafe { ptr::write_bytes(r, 0, 1) };
-    // SAFETY: `c` is valid.
-    // SAFETY: `sp` is valid.
-    // SAFETY: `r` is valid.
-    let (t, spec, row) = unsafe { (&*c, &*sp, &mut *r) };
-    if t.strm && ptr::eq(s, t.null_group.as_ptr()) {
-        row.str_vals[0].len = SIFT_STR_NULL;
-    } else if t.strm {
-        // SAFETY: reads string offset and length from 2-word slot.
-        unsafe {
-            let off = (*s >> 32) as usize;
-            let len = *s.add(1) as u32;
-            row.str_vals[0] = CSiftStrRef {
-                p: t.intern.arena.add(off).cast::<u8>(),
-                len,
-            };
-        }
-    } else {
-        for (j, &w) in unsafe { sift_pg_base::guard::opt_slice(s, spec.nk as usize) }
-            .iter()
-            .enumerate()
-        {
-            if !is_str(spec, j) {
-                row.key[j] = if j + 1 == spec.nk as usize {
-                    w & t.last_mask
-                } else {
-                    w
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        ptr::write_bytes(r, 0, 1);
+        let (t, spec, row) = (&*c, &*sp, &mut *r);
+        if t.strm && ptr::eq(s, t.null_group.as_ptr()) {
+            row.str_vals[0].len = SIFT_STR_NULL;
+        } else if t.strm {
+            {
+                let off = (*s >> 32) as usize;
+                let len = *s.add(1) as u32;
+                row.str_vals[0] = CSiftStrRef {
+                    p: t.intern.arena.add(off).cast::<u8>(),
+                    len,
                 };
-            } else if (w as u32) == CMP_NO_ID {
-                row.str_vals[j].len = SIFT_STR_NULL;
-            } else {
-                // SAFETY: looks up interned string `(w as u32)`.
-                unsafe {
-                    let is = *t.intern.str_arr.add(w as u32 as usize);
-                    row.str_vals[j] = CSiftStrRef {
-                        p: t.intern.arena.add(is.off as usize).cast::<u8>(),
-                        len: is.len,
+            }
+        } else {
+            for (j, &w) in sift_pg_base::guard::opt_slice(s, spec.nk as usize)
+                .iter()
+                .enumerate()
+            {
+                if !is_str(spec, j) {
+                    row.key[j] = if j + 1 == spec.nk as usize {
+                        w & t.last_mask
+                    } else {
+                        w
                     };
+                } else if (w as u32) == CMP_NO_ID {
+                    row.str_vals[j].len = SIFT_STR_NULL;
+                } else {
+                    {
+                        let is = *t.intern.str_arr.add(w as u32 as usize);
+                        row.str_vals[j] = CSiftStrRef {
+                            p: t.intern.arena.add(is.off as usize).cast::<u8>(),
+                            len: is.len,
+                        };
+                    }
                 }
             }
         }
-    }
-    // SAFETY: reads slot count.
-    row.count = unsafe { cmp_count_of(t, s) };
-    let sum0 = t.sum0 as usize;
-    for m in 0..spec.nsum as usize {
-        // SAFETY: reads sum word `sum0 + m`.
-        row.sum[m] = unsafe { *s.add(sum0 + m) };
+        row.count = cmp_count_of(t, s);
+        let sum0 = t.sum0 as usize;
+        for m in 0..spec.nsum as usize {
+            row.sum[m] = *s.add(sum0 + m);
+        }
     }
 }
 
@@ -371,140 +364,122 @@ pub unsafe extern "C" fn pgk_add(
     r: *const CSiftParGroupRow,
     h32: *const u32,
 ) -> bool {
-    // SAFETY: `c` is valid.
-    // SAFETY: `sp` is valid.
-    // SAFETY: `r` is valid.
-    let (t, spec, row) = unsafe { (&mut *c, &*sp, &*r) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (t, spec, row) = (&mut *c, &*sp, &*r);
 
-    let slot = if t.strm && row.str_vals[0].len == SIFT_STR_NULL {
-        t.null_group.as_mut_ptr()
-    } else {
-        // SAFETY: reserves space for 1 group.
-        if !unsafe { cmp_reserve(t, 1, u64::MAX) } {
+        let slot = if t.strm && row.str_vals[0].len == SIFT_STR_NULL {
+            t.null_group.as_mut_ptr()
+        } else {
+            if !cmp_reserve(t, 1, u64::MAX) {
+                return false;
+            }
+            if t.strm {
+                let h = if !h32.is_null() {
+                    *h32
+                } else {
+                    cmp_h32(cmp_str_hash(row.str_vals[0].p, row.str_vals[0].len))
+                };
+                sstr_upsert_local(t, h, row.str_vals[0].p, row.str_vals[0].len)
+            } else {
+                let mut w = [0u64; SIFT_PAR_GROUP_KEY_WORDS];
+                for (j, slot_w) in w.iter_mut().enumerate().take(spec.nk as usize) {
+                    if !is_str(spec, j) {
+                        *slot_w = row.key[j];
+                    } else if row.str_vals[j].len == SIFT_STR_NULL {
+                        *slot_w = u64::from(CMP_NO_ID);
+                    } else {
+                        let h = if !h32.is_null() {
+                            u64::from(*h32.add(j))
+                        } else {
+                            u64::from(cmp_h32(cmp_str_hash(
+                                row.str_vals[j].p,
+                                row.str_vals[j].len,
+                            )))
+                        };
+                        let id = cmp_intern_h(t, h, row.str_vals[j].p.cast(), row.str_vals[j].len);
+                        if id == CMP_NO_ID {
+                            return false;
+                        }
+                        *slot_w = u64::from(id);
+                    }
+                }
+                let kh = cmp_key_hash_local(t, w.as_ptr());
+                cmp_find_local(t, kh, w.as_ptr())
+            }
+        };
+        if slot.is_null() {
             return false;
         }
-        if t.strm {
-            let h = if !h32.is_null() {
-                // SAFETY: `h32` covers key 0.
-                unsafe { *h32 }
+
+        let cw = t.cw as usize;
+        let cshift = t.cshift as u32;
+        let sum0 = t.sum0 as usize;
+        *slot.add(cw) = (*slot.add(cw)).wrapping_add(row.count << cshift);
+
+        if spec.float_sums == 0 && spec.wide_sums == 0 && minmax_mask(spec) == 0 {
+            for m in 0..spec.nsum as usize {
+                *slot.add(sum0 + m) = (*slot.add(sum0 + m)).wrapping_add(row.sum[m]);
+            }
+            return true;
+        }
+
+        let mut m = 0usize;
+        while m < spec.nsum as usize {
+            if ((spec.float_sums >> m) & 1) != 0 {
+                let mut dst = [0u64; 4];
+                let mut src = [0u64; 4];
+                ptr::copy_nonoverlapping(slot.add(sum0 + m), dst.as_mut_ptr(), 4);
+                src.copy_from_slice(&row.sum[m..m + 4]);
+                fsum_combine_words(&mut dst, &src, ((spec.avg_sums >> m) & 1) != 0);
+                ptr::copy_nonoverlapping(dst.as_ptr(), slot.add(sum0 + m), 4);
+                m += 4;
+            } else if ((spec.wide_sums >> m) & 1) != 0 {
+                {
+                    let d_lo = *slot.add(sum0 + m);
+                    let (lo, carry) = d_lo.overflowing_add(row.sum[m]);
+                    *slot.add(sum0 + m) = lo;
+                    *slot.add(sum0 + m + 1) = (*slot.add(sum0 + m + 1))
+                        .wrapping_add(row.sum[m + 1])
+                        .wrapping_add(u64::from(carry));
+                }
+                m += 2;
+            } else if (((spec.min_i64 | spec.max_i64) >> m) & 1) != 0 {
+                if row.sum[m] != 0 {
+                    let is_min = ((spec.min_i64 >> m) & 1) != 0;
+                    let sv = row.sum[m + 1] as i64;
+                    {
+                        let cur_n = *slot.add(sum0 + m);
+                        let dv = *slot.add(sum0 + m + 1) as i64;
+                        if cur_n == 0 || if is_min { sv < dv } else { sv > dv } {
+                            *slot.add(sum0 + m) = 1;
+                            *slot.add(sum0 + m + 1) = sv as u64;
+                        }
+                    }
+                }
+                m += 2;
+            } else if (((spec.min_f64 | spec.max_f64) >> m) & 1) != 0 {
+                if row.sum[m] != 0 {
+                    let is_min = ((spec.min_f64 >> m) & 1) != 0;
+                    let sv = f64::from_bits(row.sum[m + 1]);
+                    {
+                        let cur_n = *slot.add(sum0 + m);
+                        let dv = f64::from_bits(*slot.add(sum0 + m + 1));
+                        let c = f8_cmp(sv, dv);
+                        if cur_n == 0 || if is_min { c < 0 } else { c > 0 } {
+                            *slot.add(sum0 + m) = 1;
+                            *slot.add(sum0 + m + 1) = row.sum[m + 1];
+                        }
+                    }
+                }
+                m += 2;
             } else {
-                // SAFETY: hashes string key 0.
-                cmp_h32(unsafe { cmp_str_hash(row.str_vals[0].p, row.str_vals[0].len) })
-            };
-            // SAFETY: upserts single-string slot.
-            unsafe { sstr_upsert_local(t, h, row.str_vals[0].p, row.str_vals[0].len) }
-        } else {
-            let mut w = [0u64; SIFT_PAR_GROUP_KEY_WORDS];
-            for (j, slot_w) in w.iter_mut().enumerate().take(spec.nk as usize) {
-                if !is_str(spec, j) {
-                    *slot_w = row.key[j];
-                } else if row.str_vals[j].len == SIFT_STR_NULL {
-                    *slot_w = u64::from(CMP_NO_ID);
-                } else {
-                    let h = if !h32.is_null() {
-                        // SAFETY: `h32` covers key `j`.
-                        u64::from(unsafe { *h32.add(j) })
-                    } else {
-                        // SAFETY: hashes string key `j`.
-                        u64::from(cmp_h32(unsafe {
-                            cmp_str_hash(row.str_vals[j].p, row.str_vals[j].len)
-                        }))
-                    };
-                    // SAFETY: interns string key `j`.
-                    let id = unsafe {
-                        cmp_intern_h(t, h, row.str_vals[j].p.cast(), row.str_vals[j].len)
-                    };
-                    if id == CMP_NO_ID {
-                        return false;
-                    }
-                    *slot_w = u64::from(id);
-                }
+                *slot.add(sum0 + m) = (*slot.add(sum0 + m)).wrapping_add(row.sum[m]);
+                m += 1;
             }
-            // SAFETY: hashes and finds/inserts composite key.
-            let kh = unsafe { cmp_key_hash_local(t, w.as_ptr()) };
-            // SAFETY: finds or creates slot for `w`.
-            unsafe { cmp_find_local(t, kh, w.as_ptr()) }
         }
-    };
-    if slot.is_null() {
-        return false;
+        true
     }
-
-    let cw = t.cw as usize;
-    let cshift = t.cshift as u32;
-    let sum0 = t.sum0 as usize;
-    // SAFETY: updates count word in `slot`.
-    unsafe { *slot.add(cw) = (*slot.add(cw)).wrapping_add(row.count << cshift) };
-
-    if spec.float_sums == 0 && spec.wide_sums == 0 && minmax_mask(spec) == 0 {
-        for m in 0..spec.nsum as usize {
-            // SAFETY: adds integer sum word `m`.
-            unsafe { *slot.add(sum0 + m) = (*slot.add(sum0 + m)).wrapping_add(row.sum[m]) };
-        }
-        return true;
-    }
-
-    let mut m = 0usize;
-    while m < spec.nsum as usize {
-        if ((spec.float_sums >> m) & 1) != 0 {
-            let mut dst = [0u64; 4];
-            let mut src = [0u64; 4];
-            // SAFETY: reads 4-word `AggAcc` from `slot`.
-            unsafe { ptr::copy_nonoverlapping(slot.add(sum0 + m), dst.as_mut_ptr(), 4) };
-            src.copy_from_slice(&row.sum[m..m + 4]);
-            fsum_combine_words(&mut dst, &src, ((spec.avg_sums >> m) & 1) != 0);
-            // SAFETY: writes updated 4-word `AggAcc` back into `slot`.
-            unsafe { ptr::copy_nonoverlapping(dst.as_ptr(), slot.add(sum0 + m), 4) };
-            m += 4;
-        } else if ((spec.wide_sums >> m) & 1) != 0 {
-            // SAFETY: 128-bit sum combine.
-            unsafe {
-                let d_lo = *slot.add(sum0 + m);
-                let (lo, carry) = d_lo.overflowing_add(row.sum[m]);
-                *slot.add(sum0 + m) = lo;
-                *slot.add(sum0 + m + 1) = (*slot.add(sum0 + m + 1))
-                    .wrapping_add(row.sum[m + 1])
-                    .wrapping_add(u64::from(carry));
-            }
-            m += 2;
-        } else if (((spec.min_i64 | spec.max_i64) >> m) & 1) != 0 {
-            if row.sum[m] != 0 {
-                let is_min = ((spec.min_i64 >> m) & 1) != 0;
-                let sv = row.sum[m + 1] as i64;
-                // SAFETY: updates min/max i64 state.
-                unsafe {
-                    let cur_n = *slot.add(sum0 + m);
-                    let dv = *slot.add(sum0 + m + 1) as i64;
-                    if cur_n == 0 || if is_min { sv < dv } else { sv > dv } {
-                        *slot.add(sum0 + m) = 1;
-                        *slot.add(sum0 + m + 1) = sv as u64;
-                    }
-                }
-            }
-            m += 2;
-        } else if (((spec.min_f64 | spec.max_f64) >> m) & 1) != 0 {
-            if row.sum[m] != 0 {
-                let is_min = ((spec.min_f64 >> m) & 1) != 0;
-                let sv = f64::from_bits(row.sum[m + 1]);
-                // SAFETY: updates min/max f64 state.
-                unsafe {
-                    let cur_n = *slot.add(sum0 + m);
-                    let dv = f64::from_bits(*slot.add(sum0 + m + 1));
-                    let c = f8_cmp(sv, dv);
-                    if cur_n == 0 || if is_min { c < 0 } else { c > 0 } {
-                        *slot.add(sum0 + m) = 1;
-                        *slot.add(sum0 + m + 1) = row.sum[m + 1];
-                    }
-                }
-            }
-            m += 2;
-        } else {
-            // SAFETY: adds plain integer sum word `m`.
-            unsafe { *slot.add(sum0 + m) = (*slot.add(sum0 + m)).wrapping_add(row.sum[m]) };
-            m += 1;
-        }
-    }
-    true
 }
 
 const _: () = {

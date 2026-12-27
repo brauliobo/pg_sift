@@ -293,45 +293,45 @@ pub unsafe fn sift_ks_follow_owner_try(heapoid: u32, err: *mut SiftErrBuf) -> Si
 }
 
 pub unsafe fn sift_ks_follow_names_try(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut oc_res = ptr::null_mut();
-    let st = unsafe {
-        access::sift_cm_try_open(heapoid as u64, ACCESS_SHARE_LOCK as i64, &mut oc_res, err)
-    };
-    if st != SiftStatus::Ok || oc_res.is_null() {
-        return st;
-    }
-    let heap = oc_res;
-    let mut hq = crate::ks_host::KsRelation::default();
-    crate::try_status!(unsafe { crate::ks_host::sift_ks_relation(heapoid, &mut hq, err) });
-    let nsp = hq.namespace_oid;
-    let mut run_st = SiftStatus::Ok;
-    match unsafe { ks_heap_stores(heapoid, err) } {
-        Ok(stores) => {
-            for store in stores {
-                let mut sq = crate::ks_host::KsRelation::default();
-                crate::try_status!(unsafe {
-                    crate::ks_host::sift_ks_relation(store, &mut sq, err)
-                });
-                let was = sq.namespace_oid;
-                let mut col = ptr::null_mut();
-                run_st = unsafe { sift_cpg_get_attname(store, 1, &mut col, err) };
-                if run_st != SiftStatus::Ok {
-                    break;
-                }
-                let mut cur_name = ptr::null_mut();
-                run_st = unsafe {
-                    crate::am::relation_access::sift_r3_lock_rel_name_try(store, &mut cur_name, err)
-                };
-                if run_st != SiftStatus::Ok {
-                    break;
-                }
-                let mut target: *mut c_char = ptr::null_mut();
-                let mut pass = 0;
-                loop {
-                    let mut cand = ptr::null_mut();
-                    let mut existing = 0;
-                    run_st = unsafe {
-                        crate::ks_host::sift_ks_candidate(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut oc_res = ptr::null_mut();
+        let st =
+            access::sift_cm_try_open(heapoid as u64, ACCESS_SHARE_LOCK as i64, &mut oc_res, err);
+        if st != SiftStatus::Ok || oc_res.is_null() {
+            return st;
+        }
+        let heap = oc_res;
+        let mut hq = crate::ks_host::KsRelation::default();
+        crate::try_status!(crate::ks_host::sift_ks_relation(heapoid, &mut hq, err));
+        let nsp = hq.namespace_oid;
+        let mut run_st = SiftStatus::Ok;
+        match ks_heap_stores(heapoid, err) {
+            Ok(stores) => {
+                for store in stores {
+                    let mut sq = crate::ks_host::KsRelation::default();
+                    crate::try_status!(crate::ks_host::sift_ks_relation(store, &mut sq, err));
+                    let was = sq.namespace_oid;
+                    let mut col = ptr::null_mut();
+                    run_st = sift_cpg_get_attname(store, 1, &mut col, err);
+                    if run_st != SiftStatus::Ok {
+                        break;
+                    }
+                    let mut cur_name = ptr::null_mut();
+                    run_st = crate::am::relation_access::sift_r3_lock_rel_name_try(
+                        store,
+                        &mut cur_name,
+                        err,
+                    );
+                    if run_st != SiftStatus::Ok {
+                        break;
+                    }
+                    let mut target: *mut c_char = ptr::null_mut();
+                    let mut pass = 0;
+                    loop {
+                        let mut cand = ptr::null_mut();
+                        let mut existing = 0;
+                        run_st = crate::ks_host::sift_ks_candidate(
                             heap.cast(),
                             col,
                             pass,
@@ -339,51 +339,49 @@ pub unsafe fn sift_ks_follow_names_try(heapoid: u32, err: *mut SiftErrBuf) -> Si
                             &mut cand,
                             &mut existing,
                             err,
-                        )
-                    };
+                        );
+                        if run_st != SiftStatus::Ok {
+                            break;
+                        }
+
+                        if crate::host::f1::sift_rs_ks_name_matches(was, nsp, cand, cur_name) {
+                            break;
+                        }
+                        if existing == 0 {
+                            target = cand;
+                            break;
+                        }
+                        pass += 1;
+                    }
                     if run_st != SiftStatus::Ok {
                         break;
                     }
-
-                    if unsafe { crate::host::f1::sift_rs_ks_name_matches(was, nsp, cand, cur_name) }
-                    {
-                        break;
+                    if target.is_null() {
+                        continue;
                     }
-                    if existing == 0 {
-                        target = cand;
-                        break;
-                    }
-                    pass += 1;
-                }
-                if run_st != SiftStatus::Ok {
-                    break;
-                }
-                if target.is_null() {
-                    continue;
-                }
-                let rename = if unsafe {
-                    core::ffi::CStr::from_ptr(target).to_bytes()
+                    let rename = if core::ffi::CStr::from_ptr(target).to_bytes()
                         != core::ffi::CStr::from_ptr(cur_name).to_bytes()
-                } {
-                    target
-                } else {
-                    ptr::null_mut()
-                };
-                run_st = unsafe { crate::ks_host::sift_ks_rename(store, was, nsp, rename, err) };
-                if run_st != SiftStatus::Ok {
-                    break;
-                }
-                let comm = ks_comment_cstr(col, unsafe { sift_cpg_rel_name(heap.cast()) });
-                run_st = unsafe { crate::ks_host::sift_ks_comment(store, comm.as_ptr(), err) };
-                if run_st != SiftStatus::Ok {
-                    break;
+                    {
+                        target
+                    } else {
+                        ptr::null_mut()
+                    };
+                    run_st = crate::ks_host::sift_ks_rename(store, was, nsp, rename, err);
+                    if run_st != SiftStatus::Ok {
+                        break;
+                    }
+                    let comm = ks_comment_cstr(col, sift_cpg_rel_name(heap.cast()));
+                    run_st = crate::ks_host::sift_ks_comment(store, comm.as_ptr(), err);
+                    if run_st != SiftStatus::Ok {
+                        break;
+                    }
                 }
             }
+            Err(s) => run_st = s,
         }
-        Err(s) => run_st = s,
+        sift_cpg_table_close(heap.cast(), ACCESS_SHARE_LOCK);
+        run_st
     }
-    unsafe { sift_cpg_table_close(heap.cast(), ACCESS_SHARE_LOCK) };
-    run_st
 }
 
 pub unsafe fn sift_ks_find_try(

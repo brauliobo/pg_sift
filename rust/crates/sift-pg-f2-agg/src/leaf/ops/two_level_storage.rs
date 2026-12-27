@@ -23,7 +23,7 @@ use sift_pg_f2_storage::storage::leaf_bridge::{
 };
 use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
 
-pub(crate) unsafe fn sift_f2pg_two_mcxt_current() -> *mut HostMemCtx {
+pub(crate) fn sift_f2pg_two_mcxt_current() -> *mut HostMemCtx {
     unsafe { pg_mcxt_current() }
 }
 pub(crate) unsafe fn sift_f2pg_two_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
@@ -162,22 +162,22 @@ pub(crate) unsafe fn sift_f2pg_two_rel_has_emb_preagg(rel: *mut HostRel) -> bool
     let a = unsafe { leaf::primitives_pg::F2RelHasEmbeddedPreagg::new(rel.cast()).query() };
     a.flag0
 }
-pub(crate) unsafe fn sift_f2pg_two_work_mem_budget() -> u64 {
+pub(crate) fn sift_f2pg_two_work_mem_budget() -> u64 {
     let a = unsafe { leaf::primitives_pg::Catalog230::default().query() };
     a.value1.min(a.value3)
 }
-pub(crate) unsafe fn sift_f2pg_two_exact_float() -> bool {
+pub(crate) fn sift_f2pg_two_exact_float() -> bool {
     let a = unsafe { leaf::primitives_pg::Catalog230::default().query() };
     a.flag5
 }
-pub(crate) unsafe fn sift_f2pg_two_agg_force() -> bool {
+pub(crate) fn sift_f2pg_two_agg_force() -> bool {
     let a = unsafe { leaf::primitives_pg::Catalog230::default().query() };
     a.flag1
 }
-pub(crate) unsafe fn sift_f2pg_two_rstat_inc(which: c_int, delta: u64) {
+pub(crate) fn sift_f2pg_two_rstat_inc(which: c_int, delta: u64) {
     let _a = unsafe { leaf::primitives_pg::Lengthof::new(which, delta).query() };
 }
-pub(crate) unsafe fn sift_f2pg_two_validation_visit() {
+pub(crate) fn sift_f2pg_two_validation_visit() {
     let _a = unsafe { leaf::primitives_pg::LeafAPhaseVisit::new(70).query() };
 }
 pub(crate) unsafe fn sift_f2pg_two_type_info(

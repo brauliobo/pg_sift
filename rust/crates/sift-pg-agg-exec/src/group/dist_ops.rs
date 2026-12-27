@@ -582,16 +582,12 @@ pub unsafe fn sift_rs_group_dist_finish(g: *mut CSiftAggGroup, err: *mut SiftErr
                 for k in 0..nd {
                     let st = sift_rs_group_dist_gflat_emit(g, set, k as i32, &mut by_gid, err);
                     if !st.is_ok() {
-                        if !by_gid.is_null() {
-                            sift_host_free(by_gid);
-                        }
+                        sift_pg_base::guard::free_opt(by_gid);
                         return st;
                     }
                 }
             }
-            if !by_gid.is_null() {
-                sift_host_free(by_gid);
-            }
+            sift_pg_base::guard::free_opt(by_gid);
             let dist = (*set).dstate.dist;
             if !dist.is_null() {
                 sift_distinct_set_budget(dist, dist_set_budget(g, set));

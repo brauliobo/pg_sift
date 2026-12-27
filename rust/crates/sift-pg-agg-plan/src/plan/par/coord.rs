@@ -53,33 +53,30 @@ pub fn sift_agg_par_strategy_name(strategy: c_int) -> *const c_char {
 /// # Safety
 /// `spec` must be a valid `SiftAggSpec` pointer.
 pub unsafe extern "C" fn sift_agg_par_count_distinct(spec: *const c_void) -> u32 {
-    let base = spec.cast::<u8>();
-    // SAFETY: offsets match `SiftAggSpec`.
-    let (naggs, agg_ptr) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let base = spec.cast::<u8>();
+        let (naggs, agg_ptr) = (
             *base.add(SPEC_OFF_NAGGS).cast::<i32>(),
             *base.add(SPEC_OFF_AGG).cast::<*const u8>(),
-        )
-    };
-    if agg_ptr.is_null() || naggs <= 0 {
-        return 0;
-    }
-    let mut n = 0u32;
-    for j in 0..naggs as usize {
-        // SAFETY: `agg_ptr` has `naggs` `SiftAggCall` elements.
-        let kind = unsafe {
-            *agg_ptr
-                .add(j * SIFT_AGG_CALL_SIZE + CALL_OFF_KIND)
-                .cast::<u32>()
-        };
-        if matches!(
-            kind,
-            SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT
-        ) {
-            n += 1;
+        );
+        if agg_ptr.is_null() || naggs <= 0 {
+            return 0;
         }
+        let mut n = 0u32;
+        for j in 0..naggs as usize {
+            let kind = *agg_ptr
+                .add(j * SIFT_AGG_CALL_SIZE + CALL_OFF_KIND)
+                .cast::<u32>();
+            if matches!(
+                kind,
+                SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT
+            ) {
+                n += 1;
+            }
+        }
+        n
     }
-    n
 }
 
 /// Computes per-participant share bytes (`sift_rs_par_share`).

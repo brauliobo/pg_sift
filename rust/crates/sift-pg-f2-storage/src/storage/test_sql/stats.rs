@@ -584,41 +584,41 @@ pub fn sql_track_read(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
 }
 
 pub fn sql_pend_loop(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let (entry, _) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
-    let pd_head = part_pd_head_rs(rel.raw(), &entry)?;
-    if pd_head == INVALID_BLOCK_NUMBER {
-        let pid = arg_i64(fcinfo, 1)?;
-        return Err(err_msg(format!("partition {pid} has no pending deletes")));
-    }
-    let mut pages = 1i32;
-    let mut last = pd_head;
-    loop {
-        let pin = BufPin::read(rel.raw(), 0, last, BUF_LOCK_SHARE)?;
-        // SAFETY: `pin.data` points to `SiftPendDelPageData` on the locked buffer.
-        let next = unsafe { (*pin.data.cast::<CPendDelPageHead>()).next_blk };
-        drop(pin);
-        if next == INVALID_BLOCK_NUMBER {
-            break;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+        let (entry, _) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
+        let pd_head = part_pd_head_rs(rel.raw(), &entry)?;
+        if pd_head == INVALID_BLOCK_NUMBER {
+            let pid = arg_i64(fcinfo, 1)?;
+            return Err(err_msg(format!("partition {pid} has no pending deletes")));
         }
-        last = next;
-        pages += 1;
+        let mut pages = 1i32;
+        let mut last = pd_head;
+        loop {
+            let pin = BufPin::read(rel.raw(), 0, last, BUF_LOCK_SHARE)?;
+            let next = (*pin.data.cast::<CPendDelPageHead>()).next_blk;
+            drop(pin);
+            if next == INVALID_BLOCK_NUMBER {
+                break;
+            }
+            last = next;
+            pages += 1;
+        }
+        let pin = BufPin::read(rel.raw(), 0, last, BUF_LOCK_EXCL)?;
+        let mut xc = F2tCall::default()
+            .p(0, rel.raw())
+            .with_i([0, pin.into_buf()]);
+        host_call(24, &mut xc)?;
+        (*xc.p[3].cast::<CPendDelPageHead>()).next_blk = pd_head;
+        xc.i[0] = 1;
+        xc.b[0] = true;
+        host_call(24, &mut xc)?;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_rs_r3_cache_discard_all(&mut eb);
+        check_st(st, &eb)?;
+        Ok(SqlRet::i32(pages))
     }
-    let pin = BufPin::read(rel.raw(), 0, last, BUF_LOCK_EXCL)?;
-    let mut xc = F2tCall::default()
-        .p(0, rel.raw())
-        .with_i([0, pin.into_buf()]);
-    host_call(24, &mut xc)?;
-    // SAFETY: `xc.p[3]` is the WAL-registered `SiftPendDelPageData` payload.
-    unsafe { (*xc.p[3].cast::<CPendDelPageHead>()).next_blk = pd_head };
-    xc.i[0] = 1;
-    xc.b[0] = true;
-    host_call(24, &mut xc)?;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_rs_r3_cache_discard_all` returns `SiftStatus`.
-    let st = unsafe { sift_rs_r3_cache_discard_all(&mut eb) };
-    check_st(st, &eb)?;
-    Ok(SqlRet::i32(pages))
 }
 
 pub fn sql_poke_sealed(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {

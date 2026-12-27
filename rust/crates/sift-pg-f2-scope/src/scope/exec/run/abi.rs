@@ -459,36 +459,35 @@ pub unsafe fn read_dim_filter_desc(
     f: i32,
     out: &mut ScopeDimFilterDesc,
 ) {
-    const SDFLT_JOIN_KEYS: u8 = 4;
-    // SAFETY: caller guarantees valid pointers.
-    let (sp, dx) = unsafe { (&*sp_p, &*dx_p) };
-    let sv = unsafe { super::pg_leaf::scope_view(sc_p) };
-    let (flt, fe, m) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        const SDFLT_JOIN_KEYS: u8 = 4;
+        let (sp, dx) = (&*sp_p, &*dx_p);
+        let sv = super::pg_leaf::scope_view(sc_p);
+        let (flt, fe, m) = (
             &*sp.dim_filters.add(f as usize),
             &*dx.filters.add(f as usize),
             &*sv.meta,
-        )
-    };
-    let (jkeys, jnkeys) = if flt.op == SDFLT_JOIN_KEYS {
-        // SAFETY: `flt.ival` indexes `dx.joins`.
-        let jk = unsafe { &*dx.joins.add(flt.ival as usize) };
-        (jk.keys.cast_const(), jk.nkeys)
-    } else {
-        (ptr::null(), 0)
-    };
-    *out = ScopeDimFilterDesc {
-        dim: flt.dim,
-        op: flt.op,
-        neg: flt.neg != 0,
-        ival: flt.ival,
-        kind: u32::from(m.dim_desc[flt.dim as usize].kind),
-        str_code: fe.str_code,
-        str_missing: fe.str_missing,
-        join_keys: jkeys,
-        join_nkeys: jnkeys,
-        set_ptr: ptr::addr_of!(fe.set),
-    };
+        );
+        let (jkeys, jnkeys) = if flt.op == SDFLT_JOIN_KEYS {
+            let jk = &*dx.joins.add(flt.ival as usize);
+            (jk.keys.cast_const(), jk.nkeys)
+        } else {
+            (ptr::null(), 0)
+        };
+        *out = ScopeDimFilterDesc {
+            dim: flt.dim,
+            op: flt.op,
+            neg: flt.neg != 0,
+            ival: flt.ival,
+            kind: u32::from(m.dim_desc[flt.dim as usize].kind),
+            str_code: fe.str_code,
+            str_missing: fe.str_missing,
+            join_keys: jkeys,
+            join_nkeys: jnkeys,
+            set_ptr: ptr::addr_of!(fe.set),
+        };
+    }
 }
 
 ///

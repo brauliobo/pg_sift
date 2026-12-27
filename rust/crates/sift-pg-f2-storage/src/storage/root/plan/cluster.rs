@@ -47,34 +47,32 @@ unsafe extern "C" fn collect_part_cb(
     np: c_int,
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: `arg` points to `CollectState` alive on stack.
-    let st = unsafe { &mut *arg.cast::<CollectState>() };
-    let n = usize::try_from(np).unwrap_or(0);
-    // SAFETY: `pd` holds `n` descriptors.
-    let descs = unsafe { opt_slice(pd, n) };
-    for d in descs {
-        if (d.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let st = &mut *arg.cast::<CollectState>();
+        let n = usize::try_from(np).unwrap_or(0);
+        let descs = opt_slice(pd, n);
+        for d in descs {
+            if (d.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
+                continue;
+            }
+            let mut part_ptr = ptr::null_mut();
+            let mut eb = SiftErrBuf::zeroed();
+            let rc = sift_f2s3_chk_part_open_try(rel, d, part_id as u32, &mut part_ptr, &mut eb);
+            if rc != SiftStatus::Ok {
+                st.err = Some(err_from_buf(rc, &eb));
+                return false;
+            }
+            let ng = (*part_ptr).hdr.ngranules;
+            st.items.push(ClustPart {
+                desc: *d,
+                part_id: part_id as u32,
+                ngranules: ng,
+            });
+            st.units += i64::from(ng);
         }
-        let mut part_ptr = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `sift_f2s3_chk_part_open_try` uses `SIFT_HOST_TRY`.
-        let rc =
-            unsafe { sift_f2s3_chk_part_open_try(rel, d, part_id as u32, &mut part_ptr, &mut eb) };
-        if rc != SiftStatus::Ok {
-            st.err = Some(err_from_buf(rc, &eb));
-            return false;
-        }
-        // SAFETY: `part_ptr` is newly opened.
-        let ng = unsafe { (*part_ptr).hdr.ngranules };
-        st.items.push(ClustPart {
-            desc: *d,
-            part_id: part_id as u32,
-            ngranules: ng,
-        });
-        st.units += i64::from(ng);
+        true
     }
-    true
 }
 
 #[inline]

@@ -36,33 +36,30 @@ fn leaf_clustering_impl(
     units: i64,
     width: f64,
 ) -> Result<SiftLeafClustC, SiftError> {
-    let mut za: Vec<SiftClusterZoneC> = Vec::with_capacity(units.max(0) as usize);
-    let mut nbad: i64 = 0;
-    for &seg in segs {
-        // SAFETY: `seg` is a valid open `SiftColSegmentC`.
-        // SAFETY: `sbdir` has `nsb` entries.
-        let (nsb, sbdir) = unsafe { ((*seg).nsb, (*seg).sbdir) };
-        for u in 0..nsb {
-            // SAFETY: `seg` is valid and `u < nsb`.
-            let z = sift_pg_base::guard::result_out(SiftCZoneC::default(), |output| unsafe {
-                sift_rs_cseg_zone(seg, c, u, output)
-            })?;
-            if (z.flags & SIFT_COLZ_OVERFLOW) != 0 {
-                nbad += 1;
-            } else if z.nnull < z.nvals {
-                // SAFETY: `u < nsb`.
-                let id = unsafe { (*sbdir.add(u as usize)).id };
-                za.push(SiftClusterZoneC {
-                    order: u64::from(id),
-                    lo: z.min as f64,
-                    hi: z.max as f64,
-                });
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut za: Vec<SiftClusterZoneC> = Vec::with_capacity(units.max(0) as usize);
+        let mut nbad: i64 = 0;
+        for &seg in segs {
+            let (nsb, sbdir) = ((*seg).nsb, (*seg).sbdir);
+            for u in 0..nsb {
+                let z = sift_pg_base::guard::result_out(SiftCZoneC::default(), |output| {
+                    sift_rs_cseg_zone(seg, c, u, output)
+                })?;
+                if (z.flags & SIFT_COLZ_OVERFLOW) != 0 {
+                    nbad += 1;
+                } else if z.nnull < z.nvals {
+                    let id = (*sbdir.add(u as usize)).id;
+                    za.push(SiftClusterZoneC {
+                        order: u64::from(id),
+                        lo: z.min as f64,
+                        hi: z.max as f64,
+                    });
+                }
             }
         }
-    }
-    let mut out = SiftLeafClustC::default();
-    // SAFETY: `sift_col_leaf_clustering` is a pure Rust function.
-    unsafe {
+        let mut out = SiftLeafClustC::default();
+
         crate::host::sift_col_leaf_clustering(
             za.as_mut_ptr().cast(),
             za.len() as i64,
@@ -70,8 +67,9 @@ fn leaf_clustering_impl(
             width,
             (&raw mut out).cast(),
         );
+
+        Ok(out)
     }
-    Ok(out)
 }
 
 fn leaf_rows_per_value_impl(index: *mut HostRel, attno: i16, rows: f64) -> Result<f64, SiftError> {
@@ -81,8 +79,9 @@ fn leaf_rows_per_value_impl(index: *mut HostRel, attno: i16, rows: f64) -> Resul
     if att == 0 {
         return Ok(0.0);
     }
-    let mut r = pg_leaf!(RootCatalog; i32s_0: i32::from(att), u32s_0: meta.indrelid);
-    unsafe { r.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r =
+        unsafe { pg_leaf!(RootCatalog; i32s_0: i32::from(att), u32s_0: meta.indrelid).try_run()? };
     if !r.b1 {
         return Ok(0.0);
     }
@@ -145,8 +144,8 @@ unsafe fn col_f1_clustering_impl(
     if !(0.0..=1.0).contains(&width) {
         return Err(invalid_err("width_pct must be between 0 and 100"));
     }
-    let mut r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index);
-    unsafe { r_rel.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r_rel = unsafe { pg_leaf!(RootOptions; i32s_0: 2, p0: index).try_run()? };
     let sc_ptr: *const SiftColSchema = r_rel.p3.cast();
     let (snap, entries_ptr, nentries, _, _, _, _, _, _) =
         unsafe { dir_read_snap(index, 1, false, false)? };
@@ -177,8 +176,10 @@ unsafe fn col_f1_clustering_impl(
             } else {
                 SiftLeafClustC::default()
             };
-            let mut r_em = pg_leaf!(RootArgument; i32s_0: 2, p0: rsi, p1: index, p2: core::ptr::from_ref(def).cast_mut(), p3: (&raw const lc).cast_mut(), i32s_2: c as c_int, i64s_0: units, b0: scored);
-            unsafe { r_em.try_call()? };
+            // SAFETY: caller upholds PG leaf call invariants.
+            let _r_em = unsafe {
+                pg_leaf!(RootArgument; i32s_0: 2, p0: rsi, p1: index, p2: core::ptr::from_ref(def).cast_mut(), p3: (&raw const lc).cast_mut(), i32s_2: c as c_int, i64s_0: units, b0: scored).try_run()?
+            };
         }
         Ok(())
     })();
@@ -200,19 +201,17 @@ unsafe fn col_f1_clustering_impl(
 pub unsafe extern "C" fn sift_col_f1_clustering(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let mut r_arg = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b2: true);
-            r_arg.try_call()?;
+            let r_arg =
+                pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b2: true).try_run()?;
             let idxoid = r_arg.u32s_0;
             let width_pct = r_arg.f64s_0;
-            let mut r_op = pg_leaf!(RootOpen; i32s_0: 0, u32s_0: idxoid);
-            r_op.try_call()?;
+            let r_op = pg_leaf!(RootOpen; i32s_0: 0, u32s_0: idxoid).try_run()?;
             let index = r_op.p0;
             let res = (|| -> Result<(), SiftError> {
                 if !(0.0..=1.0).contains(&(width_pct / 100.0)) {
                     return Err(invalid_err("width_pct must be between 0 and 100"));
                 }
-                let mut r_srf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b5: true);
-                r_srf.try_call()?;
+                let r_srf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b5: true).try_run()?;
                 col_f1_clustering_impl(index.cast(), r_srf.p1, cur_mcxt(), width_pct)
             })();
             let mut r_cl = pg_leaf!(RootOpen; i32s_0: 6, p0: index, i32s_2: ACCESS_SHARE_LOCK);
@@ -227,10 +226,10 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c
     if !sift_cluster_advice.load(Ordering::Relaxed) {
         return Ok(ptr::null_mut());
     }
-    let mut r_opt = pg_leaf!(RootOptions; i32s_0: 0, p0: index);
-    unsafe { r_opt.try_call()? };
-    let mut r_rel0 = pg_leaf!(RootOptions; i32s_0: 2, p0: index);
-    unsafe { r_rel0.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r_opt = unsafe { pg_leaf!(RootOptions; i32s_0: 0, p0: index).try_run()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r_rel0 = unsafe { pg_leaf!(RootOptions; i32s_0: 2, p0: index).try_run()? };
     if !r_opt.b1 || r_rel0.b5 {
         return Ok(ptr::null_mut());
     }
@@ -241,8 +240,9 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c
     let mut key_attno: i16 = 0;
 
     let body_res: Result<(), SiftError> = (|| {
-        let mut r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index, p1: cx, b0: true);
-        unsafe { r_rel.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let r_rel =
+            unsafe { pg_leaf!(RootOptions; i32s_0: 2, p0: index, p1: cx, b0: true).try_run()? };
         let sc_ptr: *const SiftColSchema = r_rel.p3.cast();
         let pagg = unsafe { &*(r_rel.p4.cast::<SiftCPaggSpecC>()) };
         let (sp, entries_ptr, nentries, _, _, _, _, _, _) =

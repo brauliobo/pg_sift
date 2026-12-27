@@ -179,7 +179,7 @@ pub(crate) unsafe fn sift_rs_f1_relcache_pop_keep(st_out: &mut *mut c_void) -> b
 /// # Safety
 /// `used_in_xact` must be a valid non-throwing predicate function pointer.
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_rs_f1_relcache_oldest(
+pub(crate) fn sift_rs_f1_relcache_oldest(
     used_in_xact: Option<unsafe extern "C" fn(u64) -> bool>,
 ) -> u64 {
     let Some(pred) = used_in_xact else {
@@ -202,23 +202,22 @@ pub(crate) unsafe fn sift_rs_f1_relcache_evict(
     used_in_xact: Option<unsafe extern "C" fn(u64) -> bool>,
     cxt_out: *mut *mut sift_abi::HostMemCtx,
 ) -> bool {
-    if cxt_out.is_null() {
-        return false;
-    }
-    let Some(pred) = used_in_xact else {
-        return false;
-    };
-    let evicted = F1_REL_CACHE.with(|c| {
-        // SAFETY: `pred` is a non-throwing PG cache tick check (`sift_cache_used_in_xact`).
-        c.borrow_mut().cache.evict_oldest(|t| unsafe { pred(t) })
-    });
-    match evicted {
-        Some(addr) => {
-            // SAFETY: caller provides writable `cxt_out`.
-            unsafe { *cxt_out = addr as *mut sift_abi::HostMemCtx };
-            true
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if cxt_out.is_null() {
+            return false;
         }
-        None => false,
+        let Some(pred) = used_in_xact else {
+            return false;
+        };
+        let evicted = F1_REL_CACHE.with(|c| c.borrow_mut().cache.evict_oldest(|t| pred(t)));
+        match evicted {
+            Some(addr) => {
+                *cxt_out = addr as *mut sift_abi::HostMemCtx;
+                true
+            }
+            None => false,
+        }
     }
 }
 
@@ -239,26 +238,26 @@ pub unsafe fn sift_rs_f1_tbl_page_rec(
     rec_out: *mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if rec_out.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_f1_tbl_page_rec: rec_out must not be null".to_owned(),
-            });
-        }
-        // SAFETY: `rec_out` is valid and writable.
-        unsafe { *rec_out = ptr::null() };
-        if page.is_null() {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees `page` points to an 8 KiB PostgreSQL page.
-        let pg = unsafe { slice::from_raw_parts(page, SIFT_RS_BLCKSZ) };
-        if let Some(byte_off) = find_page_rec_offset(pg, generation, off)? {
-            // SAFETY: `find_page_rec_offset` guarantees `byte_off < SIFT_RS_BLCKSZ`.
-            unsafe { *rec_out = page.add(byte_off) };
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            if rec_out.is_null() {
+                return Err(SiftError::InvalidParam {
+                    msg: "sift_rs_f1_tbl_page_rec: rec_out must not be null".to_owned(),
+                });
+            }
+            *rec_out = ptr::null();
+            if page.is_null() {
+                return Ok(());
+            }
+            let pg = slice::from_raw_parts(page, SIFT_RS_BLCKSZ);
+            if let Some(byte_off) = find_page_rec_offset(pg, generation, off)? {
+                *rec_out = page.add(byte_off);
+            }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// Computes `(xmin, cmin)` for 1-based TID offset `off` inside a Format 1 `SiftTblVerPage`
@@ -273,25 +272,23 @@ pub unsafe fn sift_rs_f1_vers_rowver(
     xmin_out: *mut u32,
     cmin_out: *mut u32,
 ) {
-    if xmin_out.is_null() || cmin_out.is_null() {
-        return;
-    }
-    // SAFETY: `xmin_out` and `cmin_out` are valid writable pointers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if xmin_out.is_null() || cmin_out.is_null() {
+            return;
+        }
+
         *xmin_out = 0;
         *cmin_out = 0;
-    }
-    if vp.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees `vp` is readable.
-    let v = unsafe { &*vp };
-    if v.xmin.is_null() || v.cmin.is_null() {
-        return;
-    }
-    if let Some(idx) = vers_offmask_rank(&v.offmask, v.first, off) {
-        // SAFETY: `vp.xmin` and `vp.cmin` hold entries for every set bit in `offmask`.
-        unsafe {
+
+        if vp.is_null() {
+            return;
+        }
+        let v = &*vp;
+        if v.xmin.is_null() || v.cmin.is_null() {
+            return;
+        }
+        if let Some(idx) = vers_offmask_rank(&v.offmask, v.first, off) {
             *xmin_out = *v.xmin.add(idx);
             *cmin_out = *v.cmin.add(idx);
         }

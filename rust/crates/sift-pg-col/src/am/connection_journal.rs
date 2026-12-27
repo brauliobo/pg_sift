@@ -75,9 +75,7 @@ pub unsafe fn sift_r3_conn_jrnl_covers_info_try(
     }
     let mut jon = false;
     let st = unsafe { sift_r3_conn_jrnl_on_try(index, &mut jon, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     (*out).jrnl_on = jon;
     if !jon {
         return SiftStatus::Ok;
@@ -193,10 +191,11 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
     out_ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c_b0: bool = false;
-    let mut c_b1: bool = false;
-    crate::try_status!(unsafe {
-        access::sift_cm_unchanged(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut c_b0: bool = false;
+        let mut c_b1: bool = false;
+        crate::try_status!(access::sift_cm_unchanged(
             index.cast(),
             heap.cast(),
             stamp as *mut c_void,
@@ -204,34 +203,28 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
             &mut c_b1,
             &mut c_b0,
             err,
-        )
-    });
-    if c_b1 {
-        *out_ok = c_b0;
-        return SiftStatus::Ok;
-    }
-    let mut cx = ptr::null_mut();
-    crate::try_status!(unsafe {
-        sift_cpg_mcxt_create(
+        ));
+        if c_b1 {
+            *out_ok = c_b0;
+            return SiftStatus::Ok;
+        }
+        let mut cx = ptr::null_mut();
+        crate::try_status!(sift_cpg_mcxt_create(
             sift_cpg_mcxt_current(),
             c"sift dimension journal".as_ptr(),
             true,
             &mut cx,
             err,
-        )
-    });
-    let old = unsafe { sift_cpg_mcxt_switch(cx) };
-    let mut ok = false;
-    let mut why = 0;
-    let mut st = unsafe {
-        crate::guard::run_ffi(err, || {
+        ));
+        let old = sift_cpg_mcxt_switch(cx);
+        let mut ok = false;
+        let mut why = 0;
+        let mut st = crate::guard::run_ffi(err, || {
             crate::host::table::sift_rs_jrnl_vouches(heap, index, stamp.cast(), snap, &mut why)
-        })
-    };
-    if st == SiftStatus::Ok && why == SIFT_CONN_OK {
-        let mut ins = 0u64;
-        st = unsafe {
-            crate::guard::run_ffi(err, || {
+        });
+        if st == SiftStatus::Ok && why == SIFT_CONN_OK {
+            let mut ins = 0u64;
+            st = crate::guard::run_ffi(err, || {
                 crate::host::table::sift_rs_jrnl_inserted_rows(
                     heap,
                     index,
@@ -239,12 +232,10 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
                     snap,
                     &mut ins,
                 )
-            })
-        };
-        if st == SiftStatus::Ok && ins == 0 {
-            let mut keys = crate::scope::journal::SiftConnKeysC::default();
-            st = unsafe {
-                crate::guard::run_ffi(err, || {
+            });
+            if st == SiftStatus::Ok && ins == 0 {
+                let mut keys = crate::scope::journal::SiftConnKeysC::default();
+                st = crate::guard::run_ffi(err, || {
                     crate::host::table::sift_rs_jrnl_changed(
                         heap,
                         index,
@@ -255,22 +246,22 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
                         (&raw mut keys).cast(),
                         &mut why,
                     )
-                })
-            };
-            if st == SiftStatus::Ok {
-                ok = why == SIFT_CONN_OK;
+                });
+                if st == SiftStatus::Ok {
+                    ok = why == SIFT_CONN_OK;
+                }
             }
         }
-    }
-    unsafe {
+
         sift_cpg_mcxt_switch(old);
         let mut deb = SiftErrBuf::default();
         let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
+
+        if st == SiftStatus::Ok {
+            *out_ok = ok;
+        }
+        st
     }
-    if st == SiftStatus::Ok {
-        *out_ok = ok;
-    }
-    st
 }
 
 pub unsafe fn sift_r3_conn_collect_serving_cands_try(
@@ -280,150 +271,143 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
     out_n: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (oids, n) = match unsafe { crate::common::rel_index_oids(parent.cast(), err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let arr = if n > 0 {
-        match unsafe { crate::common::palloc_array::<CServingCandInfo>(n, true, err) } {
-            Ok(p) => p.cast::<c_void>(),
-            Err(st) => {
-                unsafe { sift_cpg_pfree(oids.cast()) };
-                return st;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (oids, n) = match crate::common::rel_index_oids(parent.cast(), err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        let arr = if n > 0 {
+            match crate::common::palloc_array::<CServingCandInfo>(n, true, err) {
+                Ok(p) => p.cast::<c_void>(),
+                Err(st) => {
+                    sift_cpg_pfree(oids.cast());
+                    return st;
+                }
             }
-        }
-    } else {
-        ptr::null_mut()
-    };
-    let mut deaf_str = ptr::null();
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
+        } else {
+            ptr::null_mut()
+        };
+        let mut deaf_str = ptr::null();
+        let st = crate::guard::run_ffi(err, || {
             crate::track::swap::sift_rs_col_track_deaf(parent.cast(), &mut deaf_str)
-        })
-    };
-    if st != SiftStatus::Ok {
-        if !oids.is_null() {
-            unsafe { sift_cpg_pfree(oids.cast()) };
-        }
-        return st;
-    }
-    let deaf = !deaf_str.is_null();
-    let cands = arr.cast::<CServingCandInfo>();
-    for i in 0..n {
-        let ioid = unsafe { *oids.add(i) };
-        let mut idx = ptr::null_mut();
-        let st = unsafe { sift_cpg_index_open(ioid, ACCESS_SHARE_LOCK, &mut idx, err) };
+        });
         if st != SiftStatus::Ok {
-            unsafe { sift_cpg_pfree(oids.cast()) };
+            if !oids.is_null() {
+                sift_cpg_pfree(oids.cast());
+            }
             return st;
         }
-        let info = unsafe { cm_rel_info(idx) };
-        let cand = unsafe { &mut *cands.add(i) };
-        cand.index_oid = ioid;
-        cand.is_sift_col = info.is_col;
-        cand.is_ready = info.ready_and_live;
-        cand.is_valid = info.valid;
-        cand.parent_track_deaf = deaf;
-        let mut loop_st = SiftStatus::Ok;
-        if cand.is_sift_col && cand.is_ready && cand.is_valid {
-            let (rk_p, _) = unsafe { cm_opt_str_raw(idx, 21) };
-            let rk = if rk_p.is_null() {
-                c"auto".as_ptr()
-            } else {
-                rk_p
-            };
-            let auto_or_off = unsafe { crate::host::agg::sift_rs_col_conn_rk_auto_or_off(rk) };
-            match unsafe { cm_pstrdup(rk, err) } {
-                Ok(p) => cand.track_changes = p,
-                Err(s) => loop_st = s,
+        let deaf = !deaf_str.is_null();
+        let cands = arr.cast::<CServingCandInfo>();
+        for i in 0..n {
+            let ioid = *oids.add(i);
+            let mut idx = ptr::null_mut();
+            let st = sift_cpg_index_open(ioid, ACCESS_SHARE_LOCK, &mut idx, err);
+            if st != SiftStatus::Ok {
+                sift_cpg_pfree(oids.cast());
+                return st;
             }
-            if loop_st == SiftStatus::Ok {
-                if !auto_or_off {
-                    let nkey = info.nkeys as usize;
-                    let indkeys = info.keys;
-                    for k in 0..nkey {
-                        let aq = unsafe { attribute_info(info.desc, (k + 1) as i16) };
-                        if unsafe {
-                            core::ffi::CStr::from_ptr(aq.name).to_bytes()
+            let info = cm_rel_info(idx);
+            let cand = &mut *cands.add(i);
+            cand.index_oid = ioid;
+            cand.is_sift_col = info.is_col;
+            cand.is_ready = info.ready_and_live;
+            cand.is_valid = info.valid;
+            cand.parent_track_deaf = deaf;
+            let mut loop_st = SiftStatus::Ok;
+            if cand.is_sift_col && cand.is_ready && cand.is_valid {
+                let (rk_p, _) = cm_opt_str_raw(idx, 21);
+                let rk = if rk_p.is_null() {
+                    c"auto".as_ptr()
+                } else {
+                    rk_p
+                };
+                let auto_or_off = crate::host::agg::sift_rs_col_conn_rk_auto_or_off(rk);
+                match cm_pstrdup(rk, err) {
+                    Ok(p) => cand.track_changes = p,
+                    Err(s) => loop_st = s,
+                }
+                if loop_st == SiftStatus::Ok {
+                    if !auto_or_off {
+                        let nkey = info.nkeys as usize;
+                        let indkeys = info.keys;
+                        for k in 0..nkey {
+                            let aq = attribute_info(info.desc, (k + 1) as i16);
+                            if core::ffi::CStr::from_ptr(aq.name).to_bytes()
                                 == core::ffi::CStr::from_ptr(rk).to_bytes()
-                        } {
-                            cand.tracks_key = unsafe { *indkeys.add(k) } == key;
-                            break;
+                            {
+                                cand.tracks_key = *indkeys.add(k) == key;
+                                break;
+                            }
+                        }
+                    }
+                    let mut ic_res: i64 = key as i64;
+                    loop_st = access::sift_cm_index_column(idx.cast(), &mut ic_res, err);
+                    if loop_st == SiftStatus::Ok {
+                        cand.covers_key_col = ic_res != 0;
+                    }
+                }
+                if loop_st == SiftStatus::Ok && auto_or_off && !deaf {
+                    match crate::host::f2_store::resolve_identity(parent.cast(), idx, key, false) {
+                        Ok(res) => cand.f2_jid_uninspected_ok = res.status == 0,
+                        Err(e) => {
+                            loop_st = crate::guard::run_ffi(err, || Err(e));
                         }
                     }
                 }
-                let mut ic_res: i64 = key as i64;
-                loop_st = unsafe { access::sift_cm_index_column(idx.cast(), &mut ic_res, err) };
-                if loop_st == SiftStatus::Ok {
-                    cand.covers_key_col = ic_res != 0;
-                }
-            }
-            if loop_st == SiftStatus::Ok && auto_or_off && !deaf {
-                match unsafe {
-                    crate::host::f2_store::resolve_identity(parent.cast(), idx, key, false)
-                } {
-                    Ok(res) => cand.f2_jid_uninspected_ok = res.status == 0,
-                    Err(e) => {
-                        loop_st = unsafe { crate::guard::run_ffi(err, || Err(e)) };
-                    }
-                }
-            }
-            if loop_st == SiftStatus::Ok
-                && unsafe {
-                    crate::host::agg::sift_rs_col_conn_cand_wants_major(
+                if loop_st == SiftStatus::Ok
+                    && crate::host::agg::sift_rs_col_conn_cand_wants_major(
                         auto_or_off,
                         cand.f2_jid_uninspected_ok,
                         rk,
                         cand.covers_key_col,
                         cand.tracks_key,
                     )
-                }
-            {
-                match unsafe { cm_in_service_major(idx, err) } {
-                    Ok(maj) => {
-                        cand.in_service_major = maj;
-                        if maj != 0 {
-                            let mut ops = ptr::null();
-                            loop_st = unsafe { sift_rs_col_ops_of_major(maj, &mut ops, err) };
-                            if loop_st == SiftStatus::Ok {
-                                let format_flags =
-                                    unsafe { access::sift_cm_format_flags(ops as *mut c_void) };
-                                cand.accepts_auto_key = format_flags.auto_key;
-                                if maj == COL_FORMAT2_MAJOR {
-                                    match unsafe {
-                                        crate::host::f2_store::resolve_identity(
+                {
+                    match cm_in_service_major(idx, err) {
+                        Ok(maj) => {
+                            cand.in_service_major = maj;
+                            if maj != 0 {
+                                let mut ops = ptr::null();
+                                loop_st = sift_rs_col_ops_of_major(maj, &mut ops, err);
+                                if loop_st == SiftStatus::Ok {
+                                    let format_flags =
+                                        access::sift_cm_format_flags(ops as *mut c_void);
+                                    cand.accepts_auto_key = format_flags.auto_key;
+                                    if maj == COL_FORMAT2_MAJOR {
+                                        match crate::host::f2_store::resolve_identity(
                                             parent.cast(),
                                             idx,
                                             key,
                                             true,
-                                        )
-                                    } {
-                                        Ok(res) => cand.f2_jid_inspected_ok = res.status == 0,
-                                        Err(e) => {
-                                            loop_st =
-                                                unsafe { crate::guard::run_ffi(err, || Err(e)) };
+                                        ) {
+                                            Ok(res) => cand.f2_jid_inspected_ok = res.status == 0,
+                                            Err(e) => {
+                                                loop_st = crate::guard::run_ffi(err, || Err(e));
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
+                        Err(s) => loop_st = s,
                     }
-                    Err(s) => loop_st = s,
                 }
             }
+            sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
+            if loop_st != SiftStatus::Ok {
+                sift_cpg_pfree(oids.cast());
+                return loop_st;
+            }
         }
-        unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
-        if loop_st != SiftStatus::Ok {
-            unsafe { sift_cpg_pfree(oids.cast()) };
-            return loop_st;
+        if !oids.is_null() {
+            sift_cpg_pfree(oids.cast());
         }
+        *out_cands = cands;
+        *out_n = n as c_int;
+        SiftStatus::Ok
     }
-    if !oids.is_null() {
-        unsafe { sift_cpg_pfree(oids.cast()) };
-    }
-    *out_cands = cands;
-    *out_n = n as c_int;
-    SiftStatus::Ok
 }
 
 pub unsafe fn sift_r3_conn_resolve_parent_rel_try(

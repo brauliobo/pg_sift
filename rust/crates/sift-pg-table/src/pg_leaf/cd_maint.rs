@@ -323,8 +323,10 @@ pub unsafe fn cd_mc_map_with_try(
     let mcx = unsafe { sift_col_delta_part_map_context(cur) };
     let old = unsafe { sift_r3_mcxt_switch(mcx) };
     let m = unsafe { sift_col_delta_part_map_merge(base.cast(), goes, c.cast(), pg, ng) };
-    unsafe { sift_r3_mcxt_switch(old) };
-    unsafe { *out = sift_col_delta_part_map_share(mcx, m).cast() };
+    unsafe {
+        sift_r3_mcxt_switch(old);
+        *out = sift_col_delta_part_map_share(mcx, m).cast();
+    }
     Ok(())
 }
 

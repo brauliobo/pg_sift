@@ -25,7 +25,7 @@ use crate::wbind::{bind_scoring_rs, bind_wbuf_rs, import_wbuf_rs, score_wbuf_rs}
 
 use super::relax::{Place, complement_branch, en_make, expand_bounded_rs, relax, state_segment};
 
-unsafe fn distinct_terms(p: &CSiftPlan, l: &CEvalLeaf) -> i64 {
+fn distinct_terms(p: &CSiftPlan, l: &CEvalLeaf) -> i64 {
     let mut n = 0i64;
     // SAFETY: `l.nterms` and `l.terms` have length `p.nsegs`.
     unsafe {
@@ -431,9 +431,7 @@ pub unsafe extern "C" fn sift_rs_r3_expand_tail(
             err,
         ) {
             Ok(over) => {
-                if !left_out.is_null() {
-                    *left_out = lo;
-                }
+                sift_pg_base::guard::write_opt(left_out, lo);
                 *out_over = over;
                 SiftStatus::Ok
             }

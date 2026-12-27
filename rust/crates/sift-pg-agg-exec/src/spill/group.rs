@@ -219,7 +219,7 @@ pub(crate) unsafe fn prepare_inline_key(
         }
     }
 }
-pub(crate) unsafe fn insert_wide(
+pub(crate) fn insert_wide(
     ht: &mut CSiftSaltedHT,
     buf: &CSiftHugeBytes,
     nulls: u64,

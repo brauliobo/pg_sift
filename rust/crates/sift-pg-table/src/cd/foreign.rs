@@ -402,54 +402,46 @@ pub unsafe extern "C" fn sift_rs_foreign_prepare(
     need_follow_out: *mut bool,
     sorted_out: *mut c_int,
 ) {
-    // SAFETY: caller guarantees `loc` is valid when non-null.
-    let Some(&l) = (unsafe { loc.as_ref() }) else {
-        return;
-    };
-    let host = FOREIGN_HOST.with(Cell::get);
-    let key = ForeignKey {
-        part_id,
-        part_gen,
-        loc: l,
-        granule,
-    };
-    FOREIGN.with(|cell| {
-        let mut fc = cell.borrow_mut();
-        fc.logs.entry(key).or_insert_with(|| ForeignLog::new(host));
-        lru_touch(&mut fc.lru, key);
-        fc.active = Some(key);
-        if let Some(log) = fc.logs.get_mut(&key) {
-            if log.following {
-                log.reset(host);
-            }
-            if log.xmin != tx_xmin {
-                // SAFETY: `xid_precedes` is non-throwing `TransactionIdPrecedes`.
-                if unsafe { xid_precedes(tx_xmin, log.xmin) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(&l) = loc.as_ref() else {
+            return;
+        };
+        let host = FOREIGN_HOST.with(Cell::get);
+        let key = ForeignKey {
+            part_id,
+            part_gen,
+            loc: l,
+            granule,
+        };
+        FOREIGN.with(|cell| {
+            let mut fc = cell.borrow_mut();
+            fc.logs.entry(key).or_insert_with(|| ForeignLog::new(host));
+            lru_touch(&mut fc.lru, key);
+            fc.active = Some(key);
+            if let Some(log) = fc.logs.get_mut(&key) {
+                if log.following {
                     log.reset(host);
-                } else {
-                    log.runs.retain(|r| {
-                        // SAFETY: `xid_precedes` is non-throwing.
-                        !unsafe { xid_precedes(r.xmin, tx_xmin) }
-                    });
                 }
-                log.xmin = tx_xmin;
-            }
-            log.tick = tick;
-            let need_meta = !primary || !log.counted || log.appends != appends;
-            // SAFETY: non-null output pointers are writable per caller contract.
-            unsafe {
-                if !watch_out.is_null() {
-                    *watch_out = log.watch;
+                if log.xmin != tx_xmin {
+                    if xid_precedes(tx_xmin, log.xmin) {
+                        log.reset(host);
+                    } else {
+                        log.runs.retain(|r| !xid_precedes(r.xmin, tx_xmin));
+                    }
+                    log.xmin = tx_xmin;
                 }
-                if !need_follow_out.is_null() {
-                    *need_follow_out = need_meta;
-                }
+                log.tick = tick;
+                let need_meta = !primary || !log.counted || log.appends != appends;
+
+                sift_pg_base::guard::write_opt(watch_out, log.watch);
+                sift_pg_base::guard::write_opt(need_follow_out, need_meta);
                 if !sorted_out.is_null() {
                     *sorted_out = log.runs.len() as c_int;
                 }
             }
-        }
-    });
+        });
+    }
 }
 
 pub extern "C" fn sift_rs_foreign_begin_follow() {
@@ -475,10 +467,8 @@ pub unsafe extern "C" fn sift_rs_foreign_reset_active(watch_out: *mut CSiftColDe
             && let Some(log) = fc.logs.get_mut(&k)
         {
             log.reset(host);
-            if !watch_out.is_null() {
-                // SAFETY: caller guarantees `watch_out` is writable.
-                unsafe { *watch_out = log.watch };
-            }
+            // SAFETY: caller guarantees `watch_out` is writable when non-null.
+            unsafe { sift_pg_base::guard::write_opt(watch_out, log.watch) };
         }
     });
 }
@@ -499,41 +489,41 @@ pub fn sift_rs_foreign_advance_seq(delta: u64) {
 /// # Safety
 /// `h` must be a valid `CSiftColDeltaEntryHdr` pointer.
 pub unsafe extern "C" fn sift_rs_foreign_keep(h: *const CSiftColDeltaEntryHdr) {
-    // SAFETY: caller guarantees `h` is valid when non-null.
-    let Some(hdr_ref) = (unsafe { h.as_ref() }) else {
-        return;
-    };
-    let hdr = ForeignEntryHdr::from(hdr_ref);
-    let host = FOREIGN_HOST.with(Cell::get);
-    let room_need = FOREIGN.with(|cell| {
-        let fc = cell.borrow();
-        let k = fc.active?;
-        let log = fc.logs.get(&k)?;
-        if let Some(last) = log.runs.as_slice().last()
-            && last.continues(&hdr, log.seq)
-        {
-            return None;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(hdr_ref) = h.as_ref() else {
+            return;
+        };
+        let hdr = ForeignEntryHdr::from(hdr_ref);
+        let host = FOREIGN_HOST.with(Cell::get);
+        let room_need = FOREIGN.with(|cell| {
+            let fc = cell.borrow();
+            let k = fc.active?;
+            let log = fc.logs.get(&k)?;
+            if let Some(last) = log.runs.as_slice().last()
+                && last.continues(&hdr, log.seq)
+            {
+                return None;
+            }
+            log.runs.needs_grow_bytes()
+        });
+        if let (Some(need), Some(ops)) = (room_need, host) {
+            let _ = (ops.cache_room)(need);
         }
-        log.runs.needs_grow_bytes()
-    });
-    if let (Some(need), Some(ops)) = (room_need, host) {
-        // SAFETY: invoked outside `FOREIGN` borrow so cache eviction callbacks may re-enter.
-        let _ = unsafe { (ops.cache_room)(need) };
-    }
-    let grew = FOREIGN.with(|cell| {
-        let mut fc = cell.borrow_mut();
-        if let Some(k) = fc.active
-            && let Some(log) = fc.logs.get_mut(&k)
-        {
-            let seq = log.seq;
-            log.seq = log.seq.wrapping_add(1);
-            return log.keep(&hdr, seq, host);
+        let grew = FOREIGN.with(|cell| {
+            let mut fc = cell.borrow_mut();
+            if let Some(k) = fc.active
+                && let Some(log) = fc.logs.get_mut(&k)
+            {
+                let seq = log.seq;
+                log.seq = log.seq.wrapping_add(1);
+                return log.keep(&hdr, seq, host);
+            }
+            false
+        });
+        if grew && let Some(ops) = host {
+            (ops.resync_cx)();
         }
-        false
-    });
-    if grew && let Some(ops) = host {
-        // SAFETY: invoked outside `FOREIGN` borrow.
-        unsafe { (ops.resync_cx)() };
     }
 }
 
@@ -615,33 +605,32 @@ pub unsafe extern "C" fn sift_rs_foreign_visit_page_recs(
     tx_xmin: u32,
     xid_precedes: unsafe extern "C" fn(u32, u32) -> bool,
 ) {
-    use crate::host::{
-        sift_col_delta_rec_rows, sift_col_delta_recs_init_hdrs, sift_col_delta_recs_next,
-    };
-    use crate::types::CSiftColDeltaRecs;
-    use sift_abi::SIFT_RS_BLCKSZ;
-    use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
-    use sift_host::SIFT_PAGE_DATA_OFFSET;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        use crate::host::{
+            sift_col_delta_rec_rows, sift_col_delta_recs_init_hdrs, sift_col_delta_recs_next,
+        };
+        use crate::types::CSiftColDeltaRecs;
+        use sift_abi::SIFT_RS_BLCKSZ;
+        use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
+        use sift_host::SIFT_PAGE_DATA_OFFSET;
 
-    // SAFETY: `page` points to an 8192-byte page when non-null.
-    let buf = unsafe { opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ) };
-    if buf.is_empty() {
-        return;
-    }
-    let data_off = SIFT_PAGE_DATA_OFFSET as usize;
-    let start_off = if from_used > 0 {
-        data_off + from_used as usize
-    } else {
-        data_off + 64
-    };
-    let end_off =
-        (data_off + sift_table_f2::col_delta::watch_page_used(buf) as usize).min(buf.len());
-    let mut off = start_off;
-    while let Some((rec_bytes, rec_pg, rec_gran, rec_xmin)) =
-        sift_table_f2::col_delta::foreign::decode_foreign_rec_prefix(&buf[off..end_off])
-    {
-        // SAFETY: `xid_precedes` is non-throwing `TransactionIdPrecedes`; `buf[off..off+rec_bytes]` is valid.
-        unsafe {
+        let buf = opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ);
+        if buf.is_empty() {
+            return;
+        }
+        let data_off = SIFT_PAGE_DATA_OFFSET as usize;
+        let start_off = if from_used > 0 {
+            data_off + from_used as usize
+        } else {
+            data_off + 64
+        };
+        let end_off =
+            (data_off + sift_table_f2::col_delta::watch_page_used(buf) as usize).min(buf.len());
+        let mut off = start_off;
+        while let Some((rec_bytes, rec_pg, rec_gran, rec_xmin)) =
+            sift_table_f2::col_delta::foreign::decode_foreign_rec_prefix(&buf[off..end_off])
+        {
             if rec_pg != part_gen || rec_gran != granule || xid_precedes(rec_xmin, tx_xmin) {
                 let rows = sift_col_delta_rec_rows(buf.as_ptr().add(off));
                 sift_rs_foreign_advance_seq(u64::from(rows));
@@ -670,7 +659,8 @@ pub unsafe extern "C" fn sift_rs_foreign_visit_page_recs(
                     sift_rs_foreign_keep(&ch);
                 }
             }
+
+            off += rec_bytes;
         }
-        off += rec_bytes;
     }
 }

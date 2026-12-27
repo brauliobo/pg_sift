@@ -92,24 +92,23 @@ pub unsafe fn sift_rs_tbl_f2_option_default(
     async_maint: bool,
     setting_out: *mut *const c_char,
 ) -> *mut c_char {
-    if !setting_out.is_null() {
-        // SAFETY: caller guarantees `setting_out` is writable.
-        unsafe { *setting_out = ptr::null() };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !setting_out.is_null() {
+            *setting_out = ptr::null();
+        }
+        let s = core::str::from_utf8(cstr_bytes(name)).unwrap_or("");
+        let def = f2_option_default(s, dead_rewrite_pct, async_maint);
+        if !setting_out.is_null() {
+            let guc_ptr = match def.cluster_setting {
+                Some("sift.dead_rewrite_pct") => c"sift.dead_rewrite_pct".as_ptr(),
+                Some("sift.async_maintenance") => c"sift.async_maintenance".as_ptr(),
+                _ => ptr::null(),
+            };
+            *setting_out = guc_ptr;
+        }
+        host_strdup_bytes(ptr::null_mut(), def.value.as_bytes())
     }
-    // SAFETY: caller guarantees valid C string.
-    let s = core::str::from_utf8(unsafe { cstr_bytes(name) }).unwrap_or("");
-    let def = f2_option_default(s, dead_rewrite_pct, async_maint);
-    if !setting_out.is_null() {
-        let guc_ptr = match def.cluster_setting {
-            Some("sift.dead_rewrite_pct") => c"sift.dead_rewrite_pct".as_ptr(),
-            Some("sift.async_maintenance") => c"sift.async_maintenance".as_ptr(),
-            _ => ptr::null(),
-        };
-        // SAFETY: caller guarantees `setting_out` is writable.
-        unsafe { *setting_out = guc_ptr };
-    }
-    // SAFETY: allocates in `CurrentMemoryContext`.
-    unsafe { host_strdup_bytes(ptr::null_mut(), def.value.as_bytes()) }
 }
 
 /// Validates a Format 2 `compression` option string via `sift-col-am` / `sift-codec`.

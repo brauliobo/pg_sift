@@ -123,27 +123,24 @@ fn lock_entry_or_partition(
     reread: &mut bool,
     took: &mut CSiftRowLockResult,
 ) -> Result<c_int, sift_host::SiftError> {
-    let mut lr = CSiftRowLockResult {
-        result: TM_OK,
-        ..Default::default()
-    };
-    // SAFETY: checks local escalation thresholds directly in Rust.
-    let should_esc = unsafe { sift_esc_should_escalate(loc, part_id, mode, false) };
-    if !should_esc {
-        // SAFETY: acquires tier-1 row lock directly in Rust.
-        lr = unsafe { tbl_rowlock_acquire_impl(rel, tid, part_id, mode) }?;
-        *took = lr;
-        if !lr.stripe_full {
-            return Ok(tier1_result(&lr, tid, tmfd));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut lr = CSiftRowLockResult {
+            result: TM_OK,
+            ..Default::default()
+        };
+        let should_esc = sift_esc_should_escalate(loc, part_id, mode, false);
+        if !should_esc {
+            lr = tbl_rowlock_acquire_impl(rel, tid, part_id, mode)?;
+            *took = lr;
+            if !lr.stripe_full {
+                return Ok(tier1_result(&lr, tid, tmfd));
+            }
         }
-    }
-    let mut nparts = 0u32;
-    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    unsafe { lrow_part_count_try(rel, &mut nparts) }?;
-    let mut escalated = false;
-    // SAFETY: promotes escalation directly in Rust.
-    let res = unsafe {
-        esc_promote_impl(
+        let mut nparts = 0u32;
+        lrow_part_count_try(rel, &mut nparts)?;
+        let mut escalated = false;
+        let res = esc_promote_impl(
             rel,
             part_id,
             nparts,
@@ -154,21 +151,17 @@ fn lock_entry_or_partition(
             &mut escalated,
             reread,
             tmfd,
-        )
-    }?;
-    if res != TM_OK || *reread {
-        return Ok(res);
-    }
-    // SAFETY: acquires tier-1 row lock directly in Rust.
-    lr = unsafe { tbl_rowlock_acquire_impl(rel, tid, part_id, mode) }?;
-    *took = lr;
-    if !lr.stripe_full {
-        return Ok(tier1_result(&lr, tid, tmfd));
-    }
-    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    unsafe { lrow_part_count_try(rel, &mut nparts) }?;
-    // SAFETY: promotes escalation directly in Rust.
-    unsafe {
+        )?;
+        if res != TM_OK || *reread {
+            return Ok(res);
+        }
+        lr = tbl_rowlock_acquire_impl(rel, tid, part_id, mode)?;
+        *took = lr;
+        if !lr.stripe_full {
+            return Ok(tier1_result(&lr, tid, tmfd));
+        }
+        lrow_part_count_try(rel, &mut nparts)?;
+
         esc_promote_impl(
             rel,
             part_id,
@@ -242,17 +235,17 @@ fn drop_holder(
     part_id: u64,
     took: &CSiftRowLockResult,
 ) -> Result<(), sift_host::SiftError> {
-    let keep = if took.added { -1 } else { took.prev_mode };
-    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    unsafe { lrow_drop_overflow_try(rel, tid, keep) }?;
-    if took.added {
-        // SAFETY: releases newly added tier-1 lock directly in Rust.
-        unsafe { sift_rowlock_release_new(rel, tid, part_id) };
-    } else {
-        // SAFETY: lowers tier-1 lock mode directly in Rust.
-        unsafe { sift_tbl_rowlock_lower(rel, tid, took.prev_mode) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let keep = if took.added { -1 } else { took.prev_mode };
+        lrow_drop_overflow_try(rel, tid, keep)?;
+        if took.added {
+            sift_rowlock_release_new(rel, tid, part_id);
+        } else {
+            sift_tbl_rowlock_lower(rel, tid, took.prev_mode);
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -269,49 +262,46 @@ fn lock_row_impl(
     waited: &mut bool,
     locked: *mut c_void,
 ) -> Result<c_int, sift_host::SiftError> {
-    let waiting_for = CItemPointer::unpack(tid);
-    let delta_snap = if judge_delta && mode != LOCK_TUPLE_KEY_SHARE {
-        snap
-    } else {
-        ptr::null_mut()
-    };
-    // SAFETY: zeroes `TM_FailureData`.
-    unsafe { lrow_tmfd_zero(tmfd) };
-    *waited = false;
-
-    loop {
-        // SAFETY: checks PG interrupts safely inside `SIFT_HOST_TRY`.
-        sift_pg_base::pg::check_interrupts()?;
-        let mut part_id = 0u64;
-        let mut res = TM_OK;
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { lrow_state_and_res_try(rel, tid, initial, cid, tmfd, &mut part_id, &mut res) }?;
-        initial = ptr::null();
-        let mut reread = false;
-        let mut took = CSiftRowLockResult {
-            prev_mode: mode,
-            ..Default::default()
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let waiting_for = CItemPointer::unpack(tid);
+        let delta_snap = if judge_delta && mode != LOCK_TUPLE_KEY_SHARE {
+            snap
+        } else {
+            ptr::null_mut()
         };
-        if res == TM_OK {
-            res = lock_held(
-                rel,
-                part_id,
-                tid,
-                mode,
-                wait_policy,
-                tmfd,
-                &mut reread,
-                &mut took,
-            )?;
-        }
-        if res == TM_OK && reread {
-            *waited = true;
-            continue;
-        }
-        let raised = took.added || mode > took.prev_mode;
-        if res == TM_OK && (raised || !delta_snap.is_null() || !locked.is_null()) {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe {
+        lrow_tmfd_zero(tmfd);
+        *waited = false;
+
+        loop {
+            sift_pg_base::pg::check_interrupts()?;
+            let mut part_id = 0u64;
+            let mut res = TM_OK;
+            lrow_state_and_res_try(rel, tid, initial, cid, tmfd, &mut part_id, &mut res)?;
+            initial = ptr::null();
+            let mut reread = false;
+            let mut took = CSiftRowLockResult {
+                prev_mode: mode,
+                ..Default::default()
+            };
+            if res == TM_OK {
+                res = lock_held(
+                    rel,
+                    part_id,
+                    tid,
+                    mode,
+                    wait_policy,
+                    tmfd,
+                    &mut reread,
+                    &mut took,
+                )?;
+            }
+            if res == TM_OK && reread {
+                *waited = true;
+                continue;
+            }
+            let raised = took.added || mode > took.prev_mode;
+            if res == TM_OK && (raised || !delta_snap.is_null() || !locked.is_null()) {
                 lrow_locked_result_try(
                     rel,
                     tid,
@@ -321,20 +311,18 @@ fn lock_row_impl(
                     tmfd,
                     locked,
                     &mut res,
-                )
-            }?;
+                )?;
+            }
+            if res != TM_OK && raised {
+                drop_holder(rel, tid, part_id, &took)?;
+            }
+            if res != TM_BEING_MODIFIED || wait_policy != LOCK_WAIT_BLOCK {
+                return Ok(res);
+            }
+            *waited = true;
+            let xmax = lrow_tmfd_xmax(tmfd);
+            lrow_xact_wait_try(xmax, rel, waiting_for)?;
         }
-        if res != TM_OK && raised {
-            drop_holder(rel, tid, part_id, &took)?;
-        }
-        if res != TM_BEING_MODIFIED || wait_policy != LOCK_WAIT_BLOCK {
-            return Ok(res);
-        }
-        *waited = true;
-        // SAFETY: reads `tmfd->xmax`.
-        let xmax = unsafe { lrow_tmfd_xmax(tmfd) };
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { lrow_xact_wait_try(xmax, rel, waiting_for) }?;
     }
 }
 

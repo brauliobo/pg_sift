@@ -76,67 +76,66 @@ fn item_from_rs(it: SortItemSpec) -> CSiftAggTopKItem {
 /// # Safety
 /// `s` must point to a valid `SiftAggSpec`.
 pub unsafe fn derive_pack_rs(s: *const CSiftAggSpec) -> Result<Vec<i32>, SiftError> {
-    if s.is_null() {
-        return Ok(Vec::new());
-    }
-    // SAFETY: caller guarantees `s` is a valid `CSiftAggSpec`.
-    let sp = unsafe { &*s };
-    let nderive = usize::try_from(sp.nderive)
-        .unwrap_or(0)
-        .min(sp.derive.len());
-    let nkeys = usize::try_from(sp.nkeys).unwrap_or(0);
-    let naggs = usize::try_from(sp.naggs).unwrap_or(0);
-    let nfcols = usize::try_from(sp.nfcols).unwrap_or(0).min(sp.fcol.len());
-    let ntopk = usize::try_from(sp.ntopk)
-        .unwrap_or(0)
-        .min(sp.topk_item.len());
-    let nout = usize::try_from(sp.nout).unwrap_or(0);
-    let nord = usize::try_from(sp.nord).unwrap_or(0).min(sp.ord.len());
-    // SAFETY: `sp.key`, `sp.agg`, `sp.out` cover their respective counts when non-null.
-    let (keys, aggs, outs_c) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() {
+            return Ok(Vec::new());
+        }
+        let sp = &*s;
+        let nderive = usize::try_from(sp.nderive)
+            .unwrap_or(0)
+            .min(sp.derive.len());
+        let nkeys = usize::try_from(sp.nkeys).unwrap_or(0);
+        let naggs = usize::try_from(sp.naggs).unwrap_or(0);
+        let nfcols = usize::try_from(sp.nfcols).unwrap_or(0).min(sp.fcol.len());
+        let ntopk = usize::try_from(sp.ntopk)
+            .unwrap_or(0)
+            .min(sp.topk_item.len());
+        let nout = usize::try_from(sp.nout).unwrap_or(0);
+        let nord = usize::try_from(sp.nord).unwrap_or(0).min(sp.ord.len());
+        let (keys, aggs, outs_c) = (
             opt_slice(sp.key, nkeys),
             opt_slice(sp.agg, naggs),
             opt_slice(sp.out, nout),
-        )
-    };
-    let mut dps = DerivePackSpec {
-        affine: i32::from(sp.affine),
-        aff_type: sp.aff_type,
-        aff_lo: sp.aff_lo,
-        aff_hi: sp.aff_hi,
-        rows: i32::from(sp.rows),
-        groups_est: sp.groups_est,
-        topk: sp.topk,
-        topk_ties: i32::from(sp.topk_ties),
-        rows_unbounded: i32::from(sp.rows_unbounded),
-        lock_k: sp.lock_k,
-        having: i32::from(sp.having),
-        ..DerivePackSpec::default()
-    };
-    for d in &sp.derive[..nderive] {
-        let nc = usize::try_from(d.ncond).unwrap_or(0).min(d.cond.len());
-        let mut eb = [0u8; SIFT_AGG_ELSE_BYTES];
-        eb.copy_from_slice(&d.else_bytes);
-        dps.derives.push(DeriveEntry {
-            kind: d.kind as i32,
-            src: col_to_rs(&d.src),
-            ncond: nc as i32,
-            else_len: d.else_len,
-            utf8: i32::from(d.utf8),
-            aux: d.aux,
-            cond: d.cond[..nc].iter().map(col_to_rs).collect(),
-            cval: d.cval[..nc].to_vec(),
-            else_bytes: eb,
-        });
+        );
+        let mut dps = DerivePackSpec {
+            affine: i32::from(sp.affine),
+            aff_type: sp.aff_type,
+            aff_lo: sp.aff_lo,
+            aff_hi: sp.aff_hi,
+            rows: i32::from(sp.rows),
+            groups_est: sp.groups_est,
+            topk: sp.topk,
+            topk_ties: i32::from(sp.topk_ties),
+            rows_unbounded: i32::from(sp.rows_unbounded),
+            lock_k: sp.lock_k,
+            having: i32::from(sp.having),
+            ..DerivePackSpec::default()
+        };
+        for d in &sp.derive[..nderive] {
+            let nc = usize::try_from(d.ncond).unwrap_or(0).min(d.cond.len());
+            let mut eb = [0u8; SIFT_AGG_ELSE_BYTES];
+            eb.copy_from_slice(&d.else_bytes);
+            dps.derives.push(DeriveEntry {
+                kind: d.kind as i32,
+                src: col_to_rs(&d.src),
+                ncond: nc as i32,
+                else_len: d.else_len,
+                utf8: i32::from(d.utf8),
+                aux: d.aux,
+                cond: d.cond[..nc].iter().map(col_to_rs).collect(),
+                cval: d.cval[..nc].to_vec(),
+                else_bytes: eb,
+            });
+        }
+        dps.key_derives = keys.iter().map(|k| k.derive).collect();
+        dps.agg_derives = aggs.iter().map(|a| a.arg.derive).collect();
+        dps.fcol_derives = sp.fcol[..nfcols].iter().map(|f| f.derive).collect();
+        dps.topk_items = sp.topk_item[..ntopk].iter().map(item_to_rs).collect();
+        dps.outs = outs_c.iter().map(|o| (o.from as i32, o.at)).collect();
+        dps.ord_items = sp.ord[..nord].iter().map(item_to_rs).collect();
+        Ok(encode_derive_spec(&dps))
     }
-    dps.key_derives = keys.iter().map(|k| k.derive).collect();
-    dps.agg_derives = aggs.iter().map(|a| a.arg.derive).collect();
-    dps.fcol_derives = sp.fcol[..nfcols].iter().map(|f| f.derive).collect();
-    dps.topk_items = sp.topk_item[..ntopk].iter().map(item_to_rs).collect();
-    dps.outs = outs_c.iter().map(|o| (o.from as i32, o.at)).collect();
-    dps.ord_items = sp.ord[..nord].iter().map(item_to_rs).collect();
-    Ok(encode_derive_spec(&dps))
 }
 
 /// Decodes `slice` into `SiftAggSpec` derivations and tail fields.
@@ -144,83 +143,80 @@ pub unsafe fn derive_pack_rs(s: *const CSiftAggSpec) -> Result<Vec<i32>, SiftErr
 /// # Safety
 /// `s` must point to a valid writable `SiftAggSpec`.
 pub unsafe fn derive_unpack_rs(s: *mut CSiftAggSpec, slice: &[i32]) -> Result<(), SiftError> {
-    if s.is_null() {
-        return Ok(());
-    }
-    // SAFETY: caller guarantees `s` is a valid writable `CSiftAggSpec`.
-    let sp = unsafe { &mut *s };
-    let nkeys = usize::try_from(sp.nkeys).unwrap_or(0);
-    let naggs = usize::try_from(sp.naggs).unwrap_or(0);
-    let nfcols = usize::try_from(sp.nfcols).unwrap_or(0).min(sp.fcol.len());
-    let dps = decode_derive_spec(slice, 0, nkeys, naggs, nfcols);
-    let nd = dps.derives.len().min(sp.derive.len());
-    sp.nderive = nd as c_int;
-    for (i, d) in dps.derives.iter().take(nd).enumerate() {
-        let dst = &mut sp.derive[i];
-        dst.kind = d.kind as u32;
-        dst.src = col_from_rs(d.src);
-        dst.ncond = d.ncond;
-        dst.else_len = d.else_len;
-        dst.utf8 = d.utf8 != 0;
-        dst.aux = d.aux;
-        for (c, cc) in d.cond.iter().take(dst.cond.len()).enumerate() {
-            dst.cond[c] = col_from_rs(*cc);
-            dst.cval[c] = d.cval[c];
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() {
+            return Ok(());
         }
-        dst.else_bytes = d.else_bytes;
-        // SAFETY: `dst` is a valid initialized `CSiftAggDerive`.
-        unsafe { sift_vn_derive_restore(dst) };
-    }
-    // SAFETY: `sp.key` and `sp.agg` cover `nkeys` and `naggs` writable entries when non-null.
-    let keys = unsafe { opt_slice_mut(sp.key, nkeys) };
-    for (k, &v) in keys.iter_mut().zip(dps.key_derives.iter()) {
-        k.derive = v;
-    }
-    let aggs = unsafe { opt_slice_mut(sp.agg, naggs) };
-    for (a, &v) in aggs.iter_mut().zip(dps.agg_derives.iter()) {
-        a.arg.derive = v;
-    }
-    for (f, &v) in sp.fcol[..nfcols].iter_mut().zip(dps.fcol_derives.iter()) {
-        f.derive = v;
-    }
-    sp.affine = dps.affine != 0;
-    sp.aff_type = dps.aff_type;
-    sp.aff_lo = dps.aff_lo;
-    sp.aff_hi = dps.aff_hi;
-    sp.rows = dps.rows != 0;
-    sp.groups_est = dps.groups_est;
-    sp.topk = dps.topk;
-    sp.topk_ties = dps.topk_ties != 0;
-    sp.rows_unbounded = dps.rows_unbounded != 0;
-    let nt = dps.topk_items.len().min(sp.topk_item.len());
-    sp.ntopk = nt as c_int;
-    for (dst, &src) in sp.topk_item[..nt].iter_mut().zip(dps.topk_items.iter()) {
-        *dst = item_from_rs(src);
-    }
-    sp.nout = dps.outs.len() as c_int;
-    let out_bytes = dps.outs.len().max(1) * core::mem::size_of::<CSiftAggRowOut>();
-    // SAFETY: allocates in CurrentMemoryContext via PG_TRY-guarded `sift_host_alloc`.
-    let out_ptr =
-        unsafe { host_alloc_in(ptr::null_mut(), out_bytes, false) } as *mut CSiftAggRowOut;
-    sp.out = out_ptr;
-    if !out_ptr.is_null() {
-        // SAFETY: `out_ptr` has room for `dps.outs.len()` `CSiftAggRowOut` entries.
-        let outs = unsafe { opt_slice_mut(out_ptr, dps.outs.len()) };
-        for (dst, &(from, at)) in outs.iter_mut().zip(dps.outs.iter()) {
-            *dst = CSiftAggRowOut {
-                from: from as u32,
-                at,
-            };
+        let sp = &mut *s;
+        let nkeys = usize::try_from(sp.nkeys).unwrap_or(0);
+        let naggs = usize::try_from(sp.naggs).unwrap_or(0);
+        let nfcols = usize::try_from(sp.nfcols).unwrap_or(0).min(sp.fcol.len());
+        let dps = decode_derive_spec(slice, 0, nkeys, naggs, nfcols);
+        let nd = dps.derives.len().min(sp.derive.len());
+        sp.nderive = nd as c_int;
+        for (i, d) in dps.derives.iter().take(nd).enumerate() {
+            let dst = &mut sp.derive[i];
+            dst.kind = d.kind as u32;
+            dst.src = col_from_rs(d.src);
+            dst.ncond = d.ncond;
+            dst.else_len = d.else_len;
+            dst.utf8 = d.utf8 != 0;
+            dst.aux = d.aux;
+            for (c, cc) in d.cond.iter().take(dst.cond.len()).enumerate() {
+                dst.cond[c] = col_from_rs(*cc);
+                dst.cval[c] = d.cval[c];
+            }
+            dst.else_bytes = d.else_bytes;
+            sift_vn_derive_restore(dst);
         }
+        let keys = opt_slice_mut(sp.key, nkeys);
+        for (k, &v) in keys.iter_mut().zip(dps.key_derives.iter()) {
+            k.derive = v;
+        }
+        let aggs = opt_slice_mut(sp.agg, naggs);
+        for (a, &v) in aggs.iter_mut().zip(dps.agg_derives.iter()) {
+            a.arg.derive = v;
+        }
+        for (f, &v) in sp.fcol[..nfcols].iter_mut().zip(dps.fcol_derives.iter()) {
+            f.derive = v;
+        }
+        sp.affine = dps.affine != 0;
+        sp.aff_type = dps.aff_type;
+        sp.aff_lo = dps.aff_lo;
+        sp.aff_hi = dps.aff_hi;
+        sp.rows = dps.rows != 0;
+        sp.groups_est = dps.groups_est;
+        sp.topk = dps.topk;
+        sp.topk_ties = dps.topk_ties != 0;
+        sp.rows_unbounded = dps.rows_unbounded != 0;
+        let nt = dps.topk_items.len().min(sp.topk_item.len());
+        sp.ntopk = nt as c_int;
+        for (dst, &src) in sp.topk_item[..nt].iter_mut().zip(dps.topk_items.iter()) {
+            *dst = item_from_rs(src);
+        }
+        sp.nout = dps.outs.len() as c_int;
+        let out_bytes = dps.outs.len().max(1) * core::mem::size_of::<CSiftAggRowOut>();
+        let out_ptr = host_alloc_in(ptr::null_mut(), out_bytes, false) as *mut CSiftAggRowOut;
+        sp.out = out_ptr;
+        if !out_ptr.is_null() {
+            let outs = opt_slice_mut(out_ptr, dps.outs.len());
+            for (dst, &(from, at)) in outs.iter_mut().zip(dps.outs.iter()) {
+                *dst = CSiftAggRowOut {
+                    from: from as u32,
+                    at,
+                };
+            }
+        }
+        sp.lock_k = dps.lock_k;
+        sp.having = dps.having != 0;
+        let no = dps.ord_items.len().min(sp.ord.len());
+        sp.nord = no as c_int;
+        for (dst, &src) in sp.ord[..no].iter_mut().zip(dps.ord_items.iter()) {
+            *dst = item_from_rs(src);
+        }
+        Ok(())
     }
-    sp.lock_k = dps.lock_k;
-    sp.having = dps.having != 0;
-    let no = dps.ord_items.len().min(sp.ord.len());
-    sp.nord = no as c_int;
-    for (dst, &src) in sp.ord[..no].iter_mut().zip(dps.ord_items.iter()) {
-        *dst = item_from_rs(src);
-    }
-    Ok(())
 }
 
 /// Deduplicates and appends a `SiftAggDerive` into `SiftAggSpec.derive`, returning 1-based index (0 if full).
@@ -290,74 +286,50 @@ pub unsafe fn remap_parent_schema_rs(
     out_nleaves: *mut *mut c_int,
     out_opfamily: *mut *mut u32,
 ) {
-    let n = usize::try_from(natts).unwrap_or(0);
-    let own_n = usize::try_from(own_natts).unwrap_or(0);
-    // SAFETY: caller guarantees `tab_att` covers `n` entries.
-    // SAFETY: caller guarantees `own_first` covers `own_n + 1` entries.
-    // SAFETY: caller guarantees `own_nleaves` covers `own_n + 1` entries.
-    // SAFETY: caller guarantees `own_opfamily` covers `own_n + 1` entries.
-    let (map, src_f, src_nl, src_of) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = usize::try_from(natts).unwrap_or(0);
+        let own_n = usize::try_from(own_natts).unwrap_or(0);
+        let (map, src_f, src_nl, src_of) = (
             opt_slice(tab_att, n),
             opt_slice(own_first, own_n + 1),
             opt_slice(own_nleaves, own_n + 1),
             opt_slice(own_opfamily, own_n + 1),
-        )
-    };
-    // SAFETY: allocates in CurrentMemoryContext via PG_TRY-guarded `sift_host_alloc`.
-    let pf = unsafe {
-        host_alloc_in(
+        );
+        let pf = host_alloc_in(
             ptr::null_mut(),
             (n + 1) * core::mem::size_of::<c_int>(),
             false,
-        )
-    } as *mut c_int;
-    // SAFETY: allocates in CurrentMemoryContext via PG_TRY-guarded `sift_host_alloc`.
-    let pnl = unsafe {
-        host_alloc_in(
+        ) as *mut c_int;
+        let pnl = host_alloc_in(
             ptr::null_mut(),
             (n + 1) * core::mem::size_of::<c_int>(),
             true,
-        )
-    } as *mut c_int;
-    // SAFETY: allocates in CurrentMemoryContext via PG_TRY-guarded `sift_host_alloc`.
-    let pof = unsafe { host_alloc_in(ptr::null_mut(), (n + 1) * core::mem::size_of::<u32>(), true) }
-        as *mut u32;
-    if !pf.is_null() && !pnl.is_null() && !pof.is_null() {
-        // SAFETY: `pf` has `n + 1` writable elements.
-        // SAFETY: `pnl` has `n + 1` writable elements.
-        // SAFETY: `pof` has `n + 1` writable elements.
-        let (dst_f, dst_nl, dst_of) = unsafe {
-            (
+        ) as *mut c_int;
+        let pof =
+            host_alloc_in(ptr::null_mut(), (n + 1) * core::mem::size_of::<u32>(), true) as *mut u32;
+        if !pf.is_null() && !pnl.is_null() && !pof.is_null() {
+            let (dst_f, dst_nl, dst_of) = (
                 opt_slice_mut(pf, n + 1),
                 opt_slice_mut(pnl, n + 1),
                 opt_slice_mut(pof, n + 1),
-            )
-        };
-        dst_f[0] = -1;
-        for a in 1..=n {
-            let s = i32::from(map[a - 1]);
-            if s > 0 && (s as usize) <= own_n {
-                let su = s as usize;
-                dst_f[a] = src_f[su];
-                dst_nl[a] = src_nl[su];
-                dst_of[a] = src_of[su];
-            } else {
-                dst_f[a] = -1;
+            );
+            dst_f[0] = -1;
+            for a in 1..=n {
+                let s = i32::from(map[a - 1]);
+                if s > 0 && (s as usize) <= own_n {
+                    let su = s as usize;
+                    dst_f[a] = src_f[su];
+                    dst_nl[a] = src_nl[su];
+                    dst_of[a] = src_of[su];
+                } else {
+                    dst_f[a] = -1;
+                }
             }
         }
-    }
-    if !out_first.is_null() {
-        // SAFETY: caller guarantees `out_first` is writable.
-        unsafe { *out_first = pf };
-    }
-    if !out_nleaves.is_null() {
-        // SAFETY: caller guarantees `out_nleaves` is writable.
-        unsafe { *out_nleaves = pnl };
-    }
-    if !out_opfamily.is_null() {
-        // SAFETY: caller guarantees `out_opfamily` is writable.
-        unsafe { *out_opfamily = pof };
+        sift_pg_base::guard::write_opt(out_first, pf);
+        sift_pg_base::guard::write_opt(out_nleaves, pnl);
+        sift_pg_base::guard::write_opt(out_opfamily, pof);
     }
 }
 

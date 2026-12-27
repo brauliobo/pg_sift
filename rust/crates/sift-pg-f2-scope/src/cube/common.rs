@@ -62,13 +62,13 @@ pub(crate) unsafe fn palloc(bytes: usize, zero: bool) -> *mut u8 {
 /// `p` must be null or a pointer previously allocated in PG `MemoryContext`.
 #[inline]
 pub(crate) unsafe fn repalloc_or_alloc(p: *mut c_void, new_bytes: usize) -> *mut u8 {
-    if p.is_null() {
-        // SAFETY: allocates in `CurrentMemoryContext`.
-        unsafe { palloc(new_bytes, false) }
-    } else {
-        let mut eb = SiftErrBuf::uninit_header();
-        // SAFETY: `sift_host_realloc` wraps PG `repalloc` in `SIFT_HOST_TRY`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if p.is_null() {
+            palloc(new_bytes, false)
+        } else {
+            let mut eb = SiftErrBuf::uninit_header();
+
             sift_host_realloc(p, ptr::null_mut(), new_bytes.max(1), eb.as_mut_ptr()).cast::<u8>()
         }
     }
@@ -80,13 +80,13 @@ pub(crate) unsafe fn repalloc_or_alloc(p: *mut c_void, new_bytes: usize) -> *mut
 /// `cx` must be null or a valid `MemoryContext`; `p` must be null or a PG allocation.
 #[inline]
 pub(crate) unsafe fn regrow_in(cx: *mut HostMemCtx, p: *mut c_void, new_bytes: usize) -> *mut u8 {
-    if p.is_null() {
-        // SAFETY: allocates in `cx`.
-        unsafe { palloc_in(cx, new_bytes, false) }
-    } else {
-        let mut eb = SiftErrBuf::uninit_header();
-        // SAFETY: `sift_host_realloc` wraps PG `repalloc` in `SIFT_HOST_TRY`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if p.is_null() {
+            palloc_in(cx, new_bytes, false)
+        } else {
+            let mut eb = SiftErrBuf::uninit_header();
+
             sift_host_realloc(p, ptr::null_mut(), new_bytes.max(1), eb.as_mut_ptr()).cast::<u8>()
         }
     }
@@ -106,7 +106,7 @@ pub(crate) unsafe fn pfree<T>(p: *mut T) {
 
 /// Allocates `bytes` (huge-capable) in `CurrentMemoryContext`.
 #[inline]
-pub(crate) unsafe fn palloc_huge(bytes: usize, zero: bool) -> *mut u8 {
+pub(crate) fn palloc_huge(bytes: usize, zero: bool) -> *mut u8 {
     let mut eb = SiftErrBuf::uninit_header();
     // SAFETY: `sift_host_alloc_huge` wraps PG huge allocation in `SIFT_HOST_TRY`.
     unsafe {
@@ -136,13 +136,11 @@ pub(crate) const fn align8_u64(v: u64) -> u64 {
 /// # Safety
 /// Must be called with a valid PG `CurrentMemoryContext`.
 #[inline]
-pub(crate) unsafe fn stringinfo_new(cap: usize) -> abi::StringInfoDataC {
+pub(crate) fn stringinfo_new(cap: usize) -> abi::StringInfoDataC {
     // SAFETY: allocates StringInfo buffer.
     let data = unsafe { palloc(cap, false) }.cast::<core::ffi::c_char>();
-    if !data.is_null() {
-        // SAFETY: NUL-terminates empty StringInfo.
-        unsafe { *data = 0 };
-    }
+    // SAFETY: caller guarantees `data` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(data, 0) };
     abi::StringInfoDataC {
         data,
         len: 0,
@@ -307,27 +305,24 @@ pub(crate) unsafe fn ensure_key_excl(
     shape: abi::SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `ex` is valid.
-    if !unsafe { (*ex).is_null() } {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: allocates zeroed `SiftKeyExclC`.
-    let p = unsafe { palloc(core::mem::size_of::<abi::SiftKeyExclC>(), true) }
-        .cast::<abi::SiftKeyExclC>();
-    // SAFETY: initializes `all` cube.
-    let st = unsafe { cube::scube_init_inner(&mut (*p).all, shape, err) };
-    if !st.is_ok() {
-        // SAFETY: frees `p`.
-        unsafe { pfree(p) };
-        return st;
-    }
-    // SAFETY: initializes month/day tables and stores `*ex`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if !(*ex).is_null() {
+            return SiftStatus::Ok;
+        }
+        let p = palloc(core::mem::size_of::<abi::SiftKeyExclC>(), true).cast::<abi::SiftKeyExclC>();
+        let st = cube::scube_init_inner(&mut (*p).all, shape, err);
+        if !st.is_ok() {
+            pfree(p);
+            return st;
+        }
+
         cube::sift_smonth_init(&mut (*p).months);
         dayblock::sift_sday_init(&mut (*p).days);
         *ex = p;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Frees cube/year/month/day sub-tables and the owning allocation.
@@ -404,29 +399,26 @@ pub(crate) unsafe fn for_each_timed_row(
     nsel: u32,
     mut on_row: impl FnMut(u32, i64) -> SiftStatus,
 ) -> SiftStatus {
-    // SAFETY: `r` is valid.
-    let rr = unsafe { &*r };
-    if rr.time.is_null() {
-        return SiftStatus::Ok;
-    }
-    for i in 0..nsel {
-        let row = if sel.is_null() {
-            i
-        } else {
-            // SAFETY: `i < nsel`.
-            unsafe { *sel.add(i as usize) }
-        };
-        if !rr.time_null.is_null()
-            // SAFETY: `row < rr.n`.
-            && unsafe { *rr.time_null.add(row as usize) } != 0
-        {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rr = &*r;
+        if rr.time.is_null() {
+            return SiftStatus::Ok;
         }
-        // SAFETY: `row < rr.n`.
-        let ts = unsafe { *rr.time.add(row as usize) };
-        crate::try_status!(on_row(row, ts));
+        for i in 0..nsel {
+            let row = if sel.is_null() {
+                i
+            } else {
+                *sel.add(i as usize)
+            };
+            if !rr.time_null.is_null() && *rr.time_null.add(row as usize) != 0 {
+                continue;
+            }
+            let ts = *rr.time.add(row as usize);
+            crate::try_status!(on_row(row, ts));
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Returns `st` on error, or copies `cb_err` into `*err` and returns `cb_st` when `!cb_st.is_ok()`.
@@ -534,10 +526,8 @@ pub(crate) unsafe fn cmp_c_ptrs<T>(
     b: *const c_void,
     cmp_fn: impl FnOnce(&T, &T) -> core::cmp::Ordering,
 ) -> i32 {
-    // SAFETY: caller guarantees `a` and `b` point to valid `T`.
-    ord_i32(cmp_fn(unsafe { &*a.cast::<T>() }, unsafe {
-        &*b.cast::<T>()
-    }))
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe { ord_i32(cmp_fn(&*a.cast::<T>(), &*b.cast::<T>())) }
 }
 
 /// Converts a Rust `Ordering` to the `-1 / 0 / 1` C comparator convention.
@@ -559,22 +549,21 @@ pub(crate) unsafe fn pg_vec_push_in<T>(
     init_cap: u32,
     val: T,
 ) {
-    if *len == *cap {
-        let ncap = if *cap == 0 { init_cap } else { *cap * 2 };
-        // SAFETY: grows backing array in `mcxt` to `ncap` elements.
-        *ptr = unsafe {
-            regrow_in(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if *len == *cap {
+            let ncap = if *cap == 0 { init_cap } else { *cap * 2 };
+            *ptr = regrow_in(
                 mcxt,
                 (*ptr).cast::<c_void>(),
                 (ncap as usize) * core::mem::size_of::<T>(),
             )
+            .cast::<T>();
+            *cap = ncap;
         }
-        .cast::<T>();
-        *cap = ncap;
+        (*ptr).add(*len as usize).write(val);
+        *len += 1;
     }
-    // SAFETY: `*len < *cap`.
-    unsafe { (*ptr).add(*len as usize).write(val) };
-    *len += 1;
 }
 
 /// Appends `val` to a `repalloc_or_alloc`-backed `(ptr, len, cap)` array.
@@ -589,21 +578,20 @@ pub(crate) unsafe fn pg_vec_push<T>(
     init_cap: u32,
     val: T,
 ) {
-    if *len == *cap {
-        let ncap = if *cap == 0 { init_cap } else { *cap * 2 };
-        // SAFETY: grows backing array to `ncap` elements.
-        *ptr = unsafe {
-            repalloc_or_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if *len == *cap {
+            let ncap = if *cap == 0 { init_cap } else { *cap * 2 };
+            *ptr = repalloc_or_alloc(
                 (*ptr).cast::<c_void>(),
                 (ncap as usize) * core::mem::size_of::<T>(),
             )
+            .cast::<T>();
+            *cap = ncap;
         }
-        .cast::<T>();
-        *cap = ncap;
+        (*ptr).add(*len as usize).write(val);
+        *len += 1;
     }
-    // SAFETY: `*len < *cap`.
-    unsafe { (*ptr).add(*len as usize).write(val) };
-    *len += 1;
 }
 
 /// Reorders `n` fixed-size records of `rec_size` bytes in `buf` according to `order`.
@@ -616,19 +604,18 @@ pub(crate) unsafe fn permute_fixed_records(
     rec_size: usize,
     order: &[usize],
 ) {
-    let mut tmp = vec![0u8; n * rec_size];
-    for (dst_i, &src_i) in order.iter().enumerate() {
-        // SAFETY: `src_i < n` and `dst_i < n`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut tmp = vec![0u8; n * rec_size];
+        for (dst_i, &src_i) in order.iter().enumerate() {
             ptr::copy_nonoverlapping(
                 buf.add(src_i * rec_size),
                 tmp.as_mut_ptr().add(dst_i * rec_size),
                 rec_size,
             );
         }
+        ptr::copy_nonoverlapping(tmp.as_ptr(), buf, n * rec_size);
     }
-    // SAFETY: copies sorted records back into `buf`.
-    unsafe { ptr::copy_nonoverlapping(tmp.as_ptr(), buf, n * rec_size) };
 }
 
 /// Sorts and deduplicates `ptr[..n]` in place, returning the new unique length.

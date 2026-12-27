@@ -339,9 +339,7 @@ fn scan_open_state_rs(rel: *mut sift_abi::HostRel, s: *mut c_void) -> Result<(),
         wr_at::<*mut c_void>(s, scan_off::scan(scan_off::SCAN_CUR), ptr::null_mut());
     }
     let rs: *mut c_void = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_RS)) };
-    unsafe {
-        sift_rs_f1_scan_open_state(rs, nseg, ndpages, !par.is_null(), nunits, nwbuf_par);
-    }
+    unsafe { sift_rs_f1_scan_open_state(rs, nseg, ndpages, !par.is_null(), nunits, nwbuf_par) };
     Ok(())
 }
 
@@ -817,23 +815,24 @@ pub(crate) fn filter_page_vers_rs(
         chain,
     };
     if t.copy.is_null() {
-        let state = unsafe { sift_tbl_vers_sb(rel, s.snapshot, s.vers, vblock / SIFT_SB_PAGES) };
-        if state == SIFT_TBL_VER_NONE {
-            unsafe { ptr::write_bytes(offmask, 0, SIFT_OFFMASK_WORDS) };
-            return Ok(0);
-        }
-        if state == SIFT_TBL_VER_ROWS {
-            unsafe { sift_tbl_vers_page(s.vers, vblock, &mut t.vp) };
-        } else if !chain
-            && unsafe { rd_at::<c_int>(s.snapshot, 0) } == SNAPSHOT_MVCC
-            && !unsafe { IsolationIsSerializable() }
-        {
-            let want = unsafe { sift_rs_f1_offmask_popcount(offmask) };
-            if want >= 16 {
-                let mut deleted = [0u64; SIFT_OFFMASK_WORDS];
-                let tomb_ptr = unsafe { ptr_at(s.st, rel_off::TOMB) };
-                let fast = unsafe {
-                    sift_tomb_deleted_offsets(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+        unsafe {
+            let state = sift_tbl_vers_sb(rel, s.snapshot, s.vers, vblock / SIFT_SB_PAGES);
+            if state == SIFT_TBL_VER_NONE {
+                ptr::write_bytes(offmask, 0, SIFT_OFFMASK_WORDS);
+                return Ok(0);
+            }
+            if state == SIFT_TBL_VER_ROWS {
+                sift_tbl_vers_page(s.vers, vblock, &mut t.vp);
+            } else if !chain
+                && rd_at::<c_int>(s.snapshot, 0) == SNAPSHOT_MVCC
+                && !IsolationIsSerializable()
+            {
+                let want = sift_rs_f1_offmask_popcount(offmask);
+                if want >= 16 {
+                    let mut deleted = [0u64; SIFT_OFFMASK_WORDS];
+                    let tomb_ptr = ptr_at(s.st, rel_off::TOMB);
+                    let fast = sift_tomb_deleted_offsets(
                         rel,
                         tomb_ptr.cast(),
                         s.snapshot,
@@ -841,12 +840,10 @@ pub(crate) fn filter_page_vers_rs(
                         (3 * want) as u32,
                         deleted.as_mut_ptr(),
                         ptr::null_mut(),
-                    )
-                };
-                if fast {
-                    return Ok(unsafe {
-                        sift_rs_f1_offmask_andnot_count(offmask, deleted.as_ptr())
-                    });
+                    );
+                    if fast {
+                        return Ok(sift_rs_f1_offmask_andnot_count(offmask, deleted.as_ptr()));
+                    }
                 }
             }
         }

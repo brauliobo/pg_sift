@@ -182,9 +182,7 @@ pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
         }
         overlaps = (a_u2 & bloom) != 0;
     }
-    unsafe {
-        crate::host::sift_col_delta_chain_free(&raw mut chain);
-    }
+    unsafe { crate::host::sift_col_delta_chain_free(&raw mut chain) };
     overlaps
 }
 
@@ -384,72 +382,69 @@ pub(crate) unsafe fn sift_pg_w5b_derived_lock_inputs(
     locked_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if unsafe { sift_pg_w5b_rel_is_scope_am(index) } {
-        return unsafe { sift_pg_w5b_scope_tables_lock_nowait(index, 0, locks, locked_out, err) };
-    }
-    let fact = unsafe { sift_pg_rel_oid(heap) };
-    let mut ba_u2: u64 = 0;
-    crate::try_status!(unsafe {
-        super::pg_storage::sift_f2s_pg_derived_base_oid(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if sift_pg_w5b_rel_is_scope_am(index) {
+            return sift_pg_w5b_scope_tables_lock_nowait(index, 0, locks, locked_out, err);
+        }
+        let fact = sift_pg_rel_oid(heap);
+        let mut ba_u2: u64 = 0;
+        crate::try_status!(super::pg_storage::sift_f2s_pg_derived_base_oid(
             heap.cast(),
             u64::from(sift_pg_rel_oid(index)),
             &raw mut ba_u2,
             err,
-        )
-    });
-    let base = ba_u2 as u32;
-    let mut tables = Vec::new();
-    let mut indexes = Vec::new();
-    if base != 0 && base != fact {
-        indexes.push(base);
-    }
-    let mut ca_u1: u64 = 0;
-    let mut ca_u2: u64 = 0;
-    let mut ca_u3: u64 = 0;
-    let mut ca_u4: u64 = 0;
-    crate::try_status!(unsafe {
-        super::pg_storage::sift_f2s_pg_catalog_ams(
+        ));
+        let base = ba_u2 as u32;
+        let mut tables = Vec::new();
+        let mut indexes = Vec::new();
+        if base != 0 && base != fact {
+            indexes.push(base);
+        }
+        let mut ca_u1: u64 = 0;
+        let mut ca_u2: u64 = 0;
+        let mut ca_u3: u64 = 0;
+        let mut ca_u4: u64 = 0;
+        crate::try_status!(super::pg_storage::sift_f2s_pg_catalog_ams(
             &raw mut ca_u1,
             &raw mut ca_u2,
             &raw mut ca_u3,
             &raw mut ca_u4,
             err,
-        )
-    });
-    let preagg_am = ca_u2 as u32;
-    let mut ra_u2: u64 = 0;
-    crate::try_status!(unsafe {
-        super::pg_storage::sift_f2s_pg_relid_relam(
+        ));
+        let preagg_am = ca_u2 as u32;
+        let mut ra_u2: u64 = 0;
+        crate::try_status!(super::pg_storage::sift_f2s_pg_relid_relam(
             u64::from(sift_pg_rel_oid(index)),
             &raw mut ra_u2,
             err,
-        )
-    });
-    if ra_u2 as u32 == preagg_am {
-        let mut la_p1 = core::ptr::null_mut();
-        crate::try_status!(unsafe {
-            super::pg_storage::sift_f2s_pg_list_lookup_option(index.cast(), &raw mut la_p1, err)
-        });
-        if !la_p1.is_null() {
-            let d = unsafe { &*la_p1.cast::<ListLookupDeclPrefix>() };
-            if let Err(e) =
-                unsafe { push_input_table(&mut tables, fact, d.schema[0], d.relation[0], err) }
-            {
-                return e;
-            }
-            if let Err(e) =
-                unsafe { push_input_table(&mut tables, fact, d.schema[1], d.relation[1], err) }
-            {
-                return e;
+        ));
+        if ra_u2 as u32 == preagg_am {
+            let mut la_p1 = core::ptr::null_mut();
+            crate::try_status!(super::pg_storage::sift_f2s_pg_list_lookup_option(
+                index.cast(),
+                &raw mut la_p1,
+                err
+            ));
+            if !la_p1.is_null() {
+                let d = &*la_p1.cast::<ListLookupDeclPrefix>();
+                if let Err(e) = push_input_table(&mut tables, fact, d.schema[0], d.relation[0], err)
+                {
+                    return e;
+                }
+                if let Err(e) = push_input_table(&mut tables, fact, d.schema[1], d.relation[1], err)
+                {
+                    return e;
+                }
             }
         }
-    }
-    match unsafe { lock_inputs_vec(tables, indexes, locks, err) } {
-        Ok(ok) => {
-            *locked_out = ok;
-            SiftStatus::Ok
+        match lock_inputs_vec(tables, indexes, locks, err) {
+            Ok(ok) => {
+                *locked_out = ok;
+                SiftStatus::Ok
+            }
+            Err(st_e) => st_e,
         }
-        Err(st_e) => st_e,
     }
 }
 
@@ -474,7 +469,7 @@ pub(crate) unsafe fn sift_pg_w5b_check_pair_types(
 ) -> SiftStatus {
     let tm = unsafe { rel_attr_meta(rel, member) }.typid;
     let tk = unsafe { rel_attr_meta(rel, key) }.typid;
-    if !unsafe { super::phase_stats::sift_pg_w4_pair_types(tm, tk) } {
+    if !super::phase_stats::sift_pg_w4_pair_types(tm, tk) {
         return unsafe {
             super::pg_access::sift_f2s_pg_error_w5b_check_pair_types(what.cast_mut().cast(), err)
         };
@@ -539,141 +534,139 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
     ix_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let key = unsafe { rel_attr_meta(rel, key_att) };
-    let mut def = ptr::null_mut();
-    crate::try_status!(unsafe { sift_pg_w6b_index_open_share(btree, &mut def, err) });
-    let mut sk = [0u64; 9];
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let key = rel_attr_meta(rel, key_att);
+        let mut def = ptr::null_mut();
+        crate::try_status!(sift_pg_w6b_index_open_share(btree, &mut def, err));
+        let mut sk = [0u64; 9];
 
-    let st_sk = unsafe {
-        super::pg_storage::sift_f2s_pg_scope_key_eq_init(
+        let st_sk = super::pg_storage::sift_f2s_pg_scope_key_eq_init(
             1,
             sk.as_mut_ptr().cast(),
             u64::from(key.typid),
             u64::from(key.collation),
             0,
             err,
-        )
-    };
-    if st_sk != SiftStatus::Ok {
-        unsafe { sift_pg_w6b_index_close_share(def) };
-        return st_sk;
-    }
-    let mut fna_u1: u64 = 0;
-    let _ = unsafe {
-        super::pg_storage::sift_f2s_pg_w5b_key_index(
+        );
+        if st_sk != SiftStatus::Ok {
+            sift_pg_w6b_index_close_share(def);
+            return st_sk;
+        }
+        let mut fna_u1: u64 = 0;
+        let _ = super::pg_storage::sift_f2s_pg_w5b_key_index(
             sk.as_ptr().cast_mut().cast(),
             &raw mut fna_u1,
             err,
-        )
-    };
-    let eq_oid = fna_u1 as u32;
+        );
+        let eq_oid = fna_u1 as u32;
 
-    let check_leads = |ix: *mut c_void, err: *mut SiftErrBuf| -> Result<bool, SiftStatus> {
-        let mut a_u4: u64 = 0;
-        let st = unsafe {
-            super::pg_storage::sift_f2s_pg_transaction_id_precedes(
+        let check_leads = |ix: *mut c_void, err: *mut SiftErrBuf| -> Result<bool, SiftStatus> {
+            let mut a_u4: u64 = 0;
+            let st = super::pg_storage::sift_f2s_pg_transaction_id_precedes(
                 i64::from(key.attnum),
                 ix,
                 u64::from(key.collation),
                 u64::from(eq_oid),
                 &raw mut a_u4,
                 err,
-            )
+            );
+            if st != SiftStatus::Ok {
+                Err(st)
+            } else {
+                Ok(a_u4 != 0)
+            }
         };
-        if st != SiftStatus::Ok {
-            Err(st)
-        } else {
-            Ok(a_u4 != 0)
-        }
-    };
-    let covers = |ix: *mut c_void, err: *mut SiftErrBuf| -> Result<bool, SiftStatus> {
-        if cover_att == 0 {
-            return Ok(true);
-        }
-        let mut a1_i1: i64 = 0;
-        crate::check_status(unsafe {
-            super::pg_storage::sift_f2s_pg_ix_att_pos(
+        let covers = |ix: *mut c_void, err: *mut SiftErrBuf| -> Result<bool, SiftStatus> {
+            if cover_att == 0 {
+                return Ok(true);
+            }
+            let mut a1_i1: i64 = 0;
+            crate::check_status(super::pg_storage::sift_f2s_pg_ix_att_pos(
                 i64::from(key.attnum),
                 ix,
                 &raw mut a1_i1,
                 err,
-            )
-        })?;
-        if a1_i1 <= 0 {
-            return Ok(false);
-        }
-        let mut a2_i1: i64 = 0;
-        let st2 = unsafe {
-            super::pg_storage::sift_f2s_pg_ix_att_pos(i64::from(cover_att), ix, &raw mut a2_i1, err)
+            ))?;
+            if a1_i1 <= 0 {
+                return Ok(false);
+            }
+            let mut a2_i1: i64 = 0;
+            let st2 = super::pg_storage::sift_f2s_pg_ix_att_pos(
+                i64::from(cover_att),
+                ix,
+                &raw mut a2_i1,
+                err,
+            );
+            if st2 != SiftStatus::Ok {
+                Err(st2)
+            } else {
+                Ok(a2_i1 > 0)
+            }
         };
-        if st2 != SiftStatus::Ok {
-            Err(st2)
-        } else {
-            Ok(a2_i1 > 0)
-        }
-    };
 
-    let mut found: *mut c_void = ptr::null_mut();
-    let mut best: *mut c_void = ptr::null_mut();
-    match check_leads(def.cast(), err) {
-        Ok(true) => match covers(def.cast(), err) {
-            Ok(true) => best = def.cast(),
-            Ok(false) => found = def.cast(),
-            Err(e) => {
-                unsafe { sift_pg_w6b_index_close_share(def) };
-                return e;
-            }
-        },
-        Ok(false) => {}
-        Err(e) => {
-            unsafe { sift_pg_w6b_index_close_share(def) };
-            return e;
-        }
-    }
-    if best.is_null() {
-        let mut la_p1 = core::ptr::null_mut();
-        let st_l = unsafe {
-            super::pg_storage::sift_f2s_pg_relation_get_index_list(rel.cast(), &raw mut la_p1, err)
-        };
-        if st_l != SiftStatus::Ok {
-            unsafe { sift_pg_w6b_index_close_share(def) };
-            return st_l;
-        }
-        let oids = la_p1;
-        let n = p_list_len(oids as usize as u64);
-        for i in 0..n {
-            let oid = p_list_nth_oid(oids as usize as u64, i);
-            if oid == btree {
-                continue;
-            }
-            let mut ix = ptr::null_mut();
-            let st_o = unsafe { sift_pg_w6b_index_open_share(oid, &mut ix, err) };
-            if st_o != SiftStatus::Ok {
-                p_list_free(oids as usize as u64);
-                if !found.is_null() && found != def.cast() {
-                    unsafe { sift_pg_w6b_index_close_share(found.cast()) };
-                }
-                unsafe { sift_pg_w6b_index_close_share(def) };
-                return st_o;
-            }
-            let fail_close = |ix: *mut c_void, found: *mut c_void| {
-                unsafe { sift_pg_w6b_index_close_share(ix.cast()) };
-                p_list_free(oids as usize as u64);
-                if !found.is_null() && found != def.cast() {
-                    unsafe { sift_pg_w6b_index_close_share(found.cast()) };
-                }
-                unsafe { sift_pg_w6b_index_close_share(def) };
-            };
-            let leads = match check_leads(ix.cast(), err) {
-                Ok(v) => v,
+        let mut found: *mut c_void = ptr::null_mut();
+        let mut best: *mut c_void = ptr::null_mut();
+        match check_leads(def.cast(), err) {
+            Ok(true) => match covers(def.cast(), err) {
+                Ok(true) => best = def.cast(),
+                Ok(false) => found = def.cast(),
                 Err(e) => {
-                    fail_close(ix.cast(), found);
+                    sift_pg_w6b_index_close_share(def);
                     return e;
                 }
-            };
-            if leads {
-                let pa = match unsafe {
-                    {
+            },
+            Ok(false) => {}
+            Err(e) => {
+                sift_pg_w6b_index_close_share(def);
+                return e;
+            }
+        }
+        if best.is_null() {
+            let mut la_p1 = core::ptr::null_mut();
+            let st_l = super::pg_storage::sift_f2s_pg_relation_get_index_list(
+                rel.cast(),
+                &raw mut la_p1,
+                err,
+            );
+            if st_l != SiftStatus::Ok {
+                sift_pg_w6b_index_close_share(def);
+                return st_l;
+            }
+            let oids = la_p1;
+            let n = p_list_len(oids as usize as u64);
+            for i in 0..n {
+                let oid = p_list_nth_oid(oids as usize as u64, i);
+                if oid == btree {
+                    continue;
+                }
+                let mut ix = ptr::null_mut();
+                let st_o = sift_pg_w6b_index_open_share(oid, &mut ix, err);
+                if st_o != SiftStatus::Ok {
+                    p_list_free(oids as usize as u64);
+                    if !found.is_null() && found != def.cast() {
+                        sift_pg_w6b_index_close_share(found.cast());
+                    }
+                    sift_pg_w6b_index_close_share(def);
+                    return st_o;
+                }
+                let fail_close = |ix: *mut c_void, found: *mut c_void| {
+                    sift_pg_w6b_index_close_share(ix.cast());
+                    p_list_free(oids as usize as u64);
+                    if !found.is_null() && found != def.cast() {
+                        sift_pg_w6b_index_close_share(found.cast());
+                    }
+                    sift_pg_w6b_index_close_share(def);
+                };
+                let leads = match check_leads(ix.cast(), err) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        fail_close(ix.cast(), found);
+                        return e;
+                    }
+                };
+                if leads {
+                    let pa = match {
                         let mut result_u1: u64 = 0;
                         crate::check_status(super::pg_storage::sift_f2s_pg_f2s_pred_with_nonnull(
                             i64::from(key.attnum),
@@ -685,47 +678,47 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
                             err,
                         ))
                         .map(|()| result_u1)
-                    }
-                } {
-                    Ok(a) => a,
-                    Err(st) => {
-                        fail_close(ix.cast(), found);
-                        return st;
-                    }
-                };
-                if pa != 0 {
-                    let is_cov = match covers(ix.cast(), err) {
-                        Ok(v) => v,
-                        Err(e) => {
+                    } {
+                        Ok(a) => a,
+                        Err(st) => {
                             fail_close(ix.cast(), found);
-                            return e;
+                            return st;
                         }
                     };
-                    if is_cov {
-                        best = ix.cast();
-                        break;
-                    }
-                    if found.is_null() {
-                        found = ix.cast();
-                        continue;
+                    if pa != 0 {
+                        let is_cov = match covers(ix.cast(), err) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                fail_close(ix.cast(), found);
+                                return e;
+                            }
+                        };
+                        if is_cov {
+                            best = ix.cast();
+                            break;
+                        }
+                        if found.is_null() {
+                            found = ix.cast();
+                            continue;
+                        }
                     }
                 }
+                sift_pg_w6b_index_close_share(ix);
             }
-            unsafe { sift_pg_w6b_index_close_share(ix) };
+            p_list_free(oids as usize as u64);
         }
-        p_list_free(oids as usize as u64);
-    }
-    if !best.is_null() {
-        if !found.is_null() && found != def.cast() {
-            unsafe { sift_pg_w6b_index_close_share(found.cast()) };
+        if !best.is_null() {
+            if !found.is_null() && found != def.cast() {
+                sift_pg_w6b_index_close_share(found.cast());
+            }
+            found = best;
         }
-        found = best;
+        if found != def.cast() {
+            sift_pg_w6b_index_close_share(def);
+        }
+        *ix_out = found;
+        SiftStatus::Ok
     }
-    if found != def.cast() {
-        unsafe { sift_pg_w6b_index_close_share(def) };
-    }
-    *ix_out = found;
-    SiftStatus::Ok
 }
 
 /* ---- IxScan & Prober Helpers ---- */

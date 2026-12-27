@@ -115,23 +115,22 @@ pub unsafe extern "C" fn sift_unnest_any(
     true_out: *mut u64,
     known_out: *mut u64,
 ) {
-    // SAFETY: caller guarantees `lay_ptr` and buffers match layout dimensions.
-    let lay = unsafe { &*lay_ptr };
-    let np = lay.n_parents as usize;
-    let pwords = lay.n_parents.div_ceil(64) as usize;
-    let ewords = lay.n_elems.div_ceil(64) as usize;
-    // SAFETY: slice lengths match `lay.n_parents` and `lay.n_elems`.
-    let (offsets, hits_s, pmask, dvalid, tout, kout) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let lay = &*lay_ptr;
+        let np = lay.n_parents as usize;
+        let pwords = lay.n_parents.div_ceil(64) as usize;
+        let ewords = lay.n_elems.div_ceil(64) as usize;
+        let (offsets, hits_s, pmask, dvalid, tout, kout) = (
             c_slice(lay.offsets, np + 1),
             opt_slice(hits, ewords),
             opt_slice(parent_mask, pwords),
             opt_slice(doc_valid, pwords),
             c_slice_mut(true_out, pwords),
             c_slice_mut(known_out, pwords),
-        )
-    };
-    unnest_any(lay.n_parents, offsets, hits_s, pmask, dvalid, tout, kout);
+        );
+        unnest_any(lay.n_parents, offsets, hits_s, pmask, dvalid, tout, kout);
+    }
 }
 
 /// Counts set bits of `bits` in `[lo, hi)` (`sift_unnest_count_bits`).
@@ -189,32 +188,29 @@ pub unsafe extern "C" fn sift_unnest_elem_mask(
     lo: *mut u32,
     hi: *mut u32,
 ) -> u32 {
-    // SAFETY: caller guarantees `input`, `input.lay`, `lo`, `hi`, and `out` are valid.
-    let (inp, lay) = unsafe { (&*input, &*(*input).lay) };
-    let np = lay.n_parents as usize;
-    let pwords = lay.n_parents.div_ceil(64) as usize;
-    // SAFETY: `offsets` has `n_parents + 1` elements.
-    let offsets = unsafe { c_slice(lay.offsets, np + 1) };
-    let hi_v = offsets[np];
-    let ewords = lay.n_elems.max(hi_v).div_ceil(64) as usize;
-    // SAFETY: bitmaps cover `pwords` / `ewords`.
-    let (pmask, emask, poison, dvalid, out_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (inp, lay) = (&*input, &*(*input).lay);
+        let np = lay.n_parents as usize;
+        let pwords = lay.n_parents.div_ceil(64) as usize;
+        let offsets = c_slice(lay.offsets, np + 1);
+        let hi_v = offsets[np];
+        let ewords = lay.n_elems.max(hi_v).div_ceil(64) as usize;
+        let (pmask, emask, poison, dvalid, out_s) = (
             opt_slice(inp.parent_mask, pwords),
             opt_slice(inp.elem_mask, ewords),
             opt_slice(inp.poison, pwords),
             opt_slice(inp.doc_valid, pwords),
             c_slice_mut(out, ewords),
-        )
-    };
-    let (cnt, lo_v, hi_out) =
-        unnest_elem_mask(lay.n_parents, offsets, pmask, emask, poison, dvalid, out_s);
-    // SAFETY: `lo` and `hi` are writable.
-    unsafe {
+        );
+        let (cnt, lo_v, hi_out) =
+            unnest_elem_mask(lay.n_parents, offsets, pmask, emask, poison, dvalid, out_s);
+
         *lo = lo_v;
         *hi = hi_out;
+
+        cnt
     }
-    cnt
 }
 
 /// Counts selected elements in `[lo, hi)` directly into a 1D or 2D dictionary-code cell table
@@ -235,33 +231,32 @@ pub unsafe extern "C" fn sift_unnest_count_codes(
     hi: u32,
     cells: *mut u64,
 ) {
-    if lo >= hi || code0.is_null() || cells.is_null() {
-        return;
-    }
-    let len = hi as usize;
-    let words = hi.div_ceil(64) as usize;
-    let stride = if !code1.is_null() {
-        (ncodes1 as usize) + 1
-    } else {
-        1
-    };
-    // SAFETY: caller guarantees `code0`/`code1` cover `[0, hi)`, bitmaps cover `words`, and
-    // `cells` covers every computed `(code0[e] + 1) * stride + (code1[e] + 1)` slot.
-    let (c0, v0, c1, v1, sel_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if lo >= hi || code0.is_null() || cells.is_null() {
+            return;
+        }
+        let len = hi as usize;
+        let words = hi.div_ceil(64) as usize;
+        let stride = if !code1.is_null() {
+            (ncodes1 as usize) + 1
+        } else {
+            1
+        };
+        // `cells` covers every computed `(code0[e] + 1) * stride + (code1[e] + 1)` slot.
+        let (c0, v0, c1, v1, sel_s) = (
             c_slice(code0, len),
             opt_slice(valid0, words),
             opt_slice(code1, len),
             opt_slice(valid1, words),
             opt_slice(sel, words),
-        )
-    };
-    let max_c0 = c0[lo as usize..len].iter().copied().max().unwrap_or(0) as usize;
-    let cell_len = (max_c0 + 2).saturating_mul(stride);
-    // SAFETY: `cells` is sized for `(ncodes0 + 1) * stride >= (max_c0 + 2) * stride` when all
-    // active codes satisfy `code0[e] < ncodes0`.
-    let cells_s = unsafe { c_slice_mut(cells, cell_len) };
-    unnest_count_codes(c0, v0, c1, v1, ncodes1, sel_s, lo, hi, cells_s);
+        );
+        let max_c0 = c0[lo as usize..len].iter().copied().max().unwrap_or(0) as usize;
+        let cell_len = (max_c0 + 2).saturating_mul(stride);
+        // active codes satisfy `code0[e] < ncodes0`.
+        let cells_s = c_slice_mut(cells, cell_len);
+        unnest_count_codes(c0, v0, c1, v1, ncodes1, sel_s, lo, hi, cells_s);
+    }
 }
 
 /// Evaluates EXISTS / semi-hit over elements for each live parent (`sift_unnest_semi`).
@@ -303,9 +298,7 @@ pub unsafe extern "C" fn sift_unnest_float_int(bits: c_int, f: f64, out: *mut i6
         return false;
     };
     // SAFETY: `out` is writable.
-    unsafe {
-        *out = v;
-    }
+    unsafe { *out = v };
     true
 }
 
@@ -322,20 +315,19 @@ pub unsafe fn sift_unnest_int_cells(
     valid: *const u64,
     poison: *mut u64,
 ) {
-    // SAFETY: caller guarantees `lay_ptr` and buffers match layout dimensions.
-    let lay = unsafe { &*lay_ptr };
-    let np = lay.n_parents as usize;
-    let ne = lay.n_elems as usize;
-    let pwords = lay.n_parents.div_ceil(64) as usize;
-    let ewords = lay.n_elems.div_ceil(64) as usize;
-    // SAFETY: `cells` holds `n_elems` 8-byte slots; `offsets`, `valid`, `poison` match layout.
-    let (offsets, cells_s, valid_s, poison_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let lay = &*lay_ptr;
+        let np = lay.n_parents as usize;
+        let ne = lay.n_elems as usize;
+        let pwords = lay.n_parents.div_ceil(64) as usize;
+        let ewords = lay.n_elems.div_ceil(64) as usize;
+        let (offsets, cells_s, valid_s, poison_s) = (
             c_slice(lay.offsets, np + 1),
             c_slice_mut(cells.cast::<u64>(), ne),
             opt_slice(valid, ewords),
             c_slice_mut(poison, pwords),
-        )
-    };
-    unnest_int_cells(offsets, bits, null_raises, cells_s, valid_s, poison_s);
+        );
+        unnest_int_cells(offsets, bits, null_raises, cells_s, valid_s, poison_s);
+    }
 }

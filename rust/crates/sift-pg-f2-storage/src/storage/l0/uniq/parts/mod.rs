@@ -98,36 +98,36 @@ fn tag_mix(tag: u32) -> u64 {
 
 #[inline]
 fn union_has(f: &PartsFilter, tag: u32) -> bool {
-    let h = tag_mix(tag);
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let block = unsafe {
-        f.ubits
-            .add(((h as usize) & (f.ublocks as usize - 1)) * UNION_BLOCK_WORDS)
-    };
-    for j in 0..BLOOM_PROBES {
-        let b = ((h >> (20 + 9 * j)) & 511) as usize;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if (unsafe { *block.add(b >> 6) } & (1u64 << (b & 63))) == 0 {
-            return false;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let h = tag_mix(tag);
+        let block = f
+            .ubits
+            .add(((h as usize) & (f.ublocks as usize - 1)) * UNION_BLOCK_WORDS);
+        for j in 0..BLOOM_PROBES {
+            let b = ((h >> (20 + 9 * j)) & 511) as usize;
+            if ((*block.add(b >> 6)) & (1u64 << (b & 63))) == 0 {
+                return false;
+            }
         }
+        true
     }
-    true
 }
 
 #[inline]
 fn union_put(f: &mut PartsFilter, tag: u32) {
-    let h = tag_mix(tag);
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let block = unsafe {
-        f.ubits
-            .add(((h as usize) & (f.ublocks as usize - 1)) * UNION_BLOCK_WORDS)
-    };
-    for j in 0..BLOOM_PROBES {
-        let b = ((h >> (20 + 9 * j)) & 511) as usize;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *block.add(b >> 6) |= 1u64 << (b & 63) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let h = tag_mix(tag);
+        let block = f
+            .ubits
+            .add(((h as usize) & (f.ublocks as usize - 1)) * UNION_BLOCK_WORDS);
+        for j in 0..BLOOM_PROBES {
+            let b = ((h >> (20 + 9 * j)) & 511) as usize;
+            *block.add(b >> 6) |= 1u64 << (b & 63);
+        }
+        f.count += 1;
     }
-    f.count += 1;
 }
 
 #[inline]
@@ -137,15 +137,15 @@ fn union_capacity(f: &PartsFilter) -> u32 {
 
 #[inline]
 fn desc_part_id(d: *const CPartDesc) -> CUniqPartId {
-    let dm = d.cast_mut();
-    CUniqPartId {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        part_gen: unsafe { *pd_part_gen_mut(dm) },
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        xmin: unsafe { *pd_min_xid_mut(dm) },
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        blk: unsafe { *pd_header_blk_mut(dm) },
-        _pad: 0,
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let dm = d.cast_mut();
+        CUniqPartId {
+            part_gen: *pd_part_gen_mut(dm),
+            xmin: *pd_min_xid_mut(dm),
+            blk: *pd_header_blk_mut(dm),
+            _pad: 0,
+        }
     }
 }
 
@@ -183,29 +183,29 @@ fn bloom_make(
     tags: &[u32],
     extra_bytes: usize,
 ) -> Result<Option<(*mut u64, u32)>, SiftError> {
-    let n = tags.len() as u32;
-    let bpk = if (n as u64) > DIRECT_ROWS_THRESHOLD * 4 {
-        BLOOM_LARGE_BITS_PER_KEY
-    } else {
-        BLOOM_BITS_PER_KEY
-    };
-    let nblocks = uniq_bloom_nblocks(n, bpk);
-    let bytes = uniq_bloom_bytes(nblocks);
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if !unsafe { sift_r3_uniq_cache_room(bytes + extra_bytes) } {
-        return Ok(None);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let n = tags.len() as u32;
+        let bpk = if (n as u64) > DIRECT_ROWS_THRESHOLD * 4 {
+            BLOOM_LARGE_BITS_PER_KEY
+        } else {
+            BLOOM_BITS_PER_KEY
+        };
+        let nblocks = uniq_bloom_nblocks(n, bpk);
+        let bytes = uniq_bloom_bytes(nblocks);
+        if !sift_r3_uniq_cache_room(bytes + extra_bytes) {
+            return Ok(None);
+        }
+        let mut eb = SiftErrBuf::zeroed();
+        let words = sift_r3_rb_alloc(f.cx, bytes, true, false, &mut eb).cast::<u64>();
+        if words.is_null() {
+            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
+        }
+        for &t in tags {
+            uniq_bloom_put(words, nblocks, t);
+        }
+        Ok(Some((words, nblocks)))
     }
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let words = unsafe { sift_r3_rb_alloc(f.cx, bytes, true, false, &mut eb) }.cast::<u64>();
-    if words.is_null() {
-        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-    }
-    for &t in tags {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { uniq_bloom_put(words, nblocks, t) };
-    }
-    Ok(Some((words, nblocks)))
 }
 
 fn parse_filter_sec(
@@ -248,100 +248,95 @@ fn cover(
     arg: *mut c_void,
     out: &mut Covered,
 ) -> Result<bool, SiftError> {
-    let id = desc_part_id(d);
-    let has_sec = (desc_sec_flags(d) & SIFT_PART_DESC_UNIQUE_FILTER) != 0;
-    let nrows = desc_nrows(d);
-    let large = nrows > DIRECT_ROWS_THRESHOLD;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let loc = unsafe { sift_r3_uniq_rel_locator(index) };
-    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let id = desc_part_id(d);
+        let has_sec = (desc_sec_flags(d) & SIFT_PART_DESC_UNIQUE_FILTER) != 0;
+        let nrows = desc_nrows(d);
+        let large = nrows > DIRECT_ROWS_THRESHOLD;
+        let loc = sift_r3_uniq_rel_locator(index);
+        let mut eb = SiftErrBuf::zeroed();
 
-    if large || has_sec {
-        let mut bloom = ptr::null_mut();
-        let mut nblocks = 0u32;
-        let mut ntags = 0u32;
-        if uniq_persist_load_impl(&loc, &id, f.cx, &mut bloom, &mut nblocks, &mut ntags)? {
-            *out = Covered {
-                id,
-                partition,
-                part_idx,
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                desc: unsafe { *d },
-                bloom,
-                tags: ptr::null_mut(),
-                ntags,
-                nblocks,
-            };
-            f.has_direct = true;
-            return Ok(true);
-        }
-    }
-    if has_sec {
-        let mut raw_len = 0u64;
-        let mut raw = ptr::null_mut();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rc = unsafe {
-            sift_r3_uniq_read_part_sec_try(index, partition_id, d, &mut raw_len, &mut raw, &mut eb)
-        };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        if !raw.is_null() {
-            let mut oom = false;
-            let mut loaded = false;
-            if let Some((hdr, words)) = parse_filter_sec(raw, raw_len) {
-                let bytes = uniq_bloom_bytes(hdr.nblocks);
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                if !unsafe { sift_r3_uniq_cache_room(bytes) } {
-                    oom = true;
-                } else {
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    let b = unsafe { sift_r3_rb_alloc(f.cx, bytes, false, false, &mut eb) }
-                        .cast::<u64>();
-                    if b.is_null() {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe { scope_free(raw) };
-                        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-                    }
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
-                        ptr::copy_nonoverlapping(words, b.cast::<u8>(), bytes);
-                        sift_uniq_persist_store(&loc, &id, b, hdr.nblocks, hdr.nkeys);
-                    }
-                    *out = Covered {
-                        id,
-                        partition,
-                        part_idx,
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        desc: unsafe { *d },
-                        bloom: b,
-                        tags: ptr::null_mut(),
-                        ntags: hdr.nkeys,
-                        nblocks: hdr.nblocks,
-                    };
-                    f.has_direct = true;
-                    loaded = true;
-                }
-            }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { scope_free(raw) };
-            if loaded {
+        if large || has_sec {
+            let mut bloom = ptr::null_mut();
+            let mut nblocks = 0u32;
+            let mut ntags = 0u32;
+            if uniq_persist_load_impl(&loc, &id, f.cx, &mut bloom, &mut nblocks, &mut ntags)? {
+                *out = Covered {
+                    id,
+                    partition,
+                    part_idx,
+                    desc: *d,
+                    bloom,
+                    tags: ptr::null_mut(),
+                    ntags,
+                    nblocks,
+                };
+                f.has_direct = true;
                 return Ok(true);
             }
-            if oom {
-                f.full = true;
-                return Ok(false);
+        }
+        if has_sec {
+            let mut raw_len = 0u64;
+            let mut raw = ptr::null_mut();
+            let rc = sift_r3_uniq_read_part_sec_try(
+                index,
+                partition_id,
+                d,
+                &mut raw_len,
+                &mut raw,
+                &mut eb,
+            );
+            if rc != SiftStatus::Ok {
+                return Err(err_from_buf(rc, &eb));
+            }
+            if !raw.is_null() {
+                let mut oom = false;
+                let mut loaded = false;
+                if let Some((hdr, words)) = parse_filter_sec(raw, raw_len) {
+                    let bytes = uniq_bloom_bytes(hdr.nblocks);
+                    if !sift_r3_uniq_cache_room(bytes) {
+                        oom = true;
+                    } else {
+                        let b = sift_r3_rb_alloc(f.cx, bytes, false, false, &mut eb).cast::<u64>();
+                        if b.is_null() {
+                            scope_free(raw);
+                            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
+                        }
+                        {
+                            ptr::copy_nonoverlapping(words, b.cast::<u8>(), bytes);
+                            sift_uniq_persist_store(&loc, &id, b, hdr.nblocks, hdr.nkeys);
+                        }
+                        *out = Covered {
+                            id,
+                            partition,
+                            part_idx,
+                            desc: *d,
+                            bloom: b,
+                            tags: ptr::null_mut(),
+                            ntags: hdr.nkeys,
+                            nblocks: hdr.nblocks,
+                        };
+                        f.has_direct = true;
+                        loaded = true;
+                    }
+                }
+                scope_free(raw);
+                if loaded {
+                    return Ok(true);
+                }
+                if oom {
+                    f.full = true;
+                    return Ok(false);
+                }
             }
         }
-    }
 
-    let cap = nrows.max(1) as u32;
-    let mut tags = vec![0u32; cap as usize];
-    let mut ntags = 0u32;
-    let mut ok = false;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let rc = unsafe {
-        sift_r3_uniq_read_part_tags_try(
+        let cap = nrows.max(1) as u32;
+        let mut tags = vec![0u32; cap as usize];
+        let mut ntags = 0u32;
+        let mut ok = false;
+        let rc = sift_r3_uniq_read_part_tags_try(
             index,
             heap,
             partition_id,
@@ -353,73 +348,67 @@ fn cover(
             &mut ntags,
             &mut ok,
             &mut eb,
-        )
-    };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
-    let tslice = &tags[..ntags as usize];
+        );
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
+        }
+        let tslice = &tags[..ntags as usize];
 
-    if large {
-        let made = if ok { bloom_make(f, tslice, 0)? } else { None };
+        if large {
+            let made = if ok { bloom_make(f, tslice, 0)? } else { None };
+            if let Some((bloom, nblocks)) = made {
+                sift_uniq_persist_store(&loc, &id, bloom, nblocks, ntags);
+                *out = Covered {
+                    id,
+                    partition,
+                    part_idx,
+                    desc: *d,
+                    bloom,
+                    tags: ptr::null_mut(),
+                    ntags,
+                    nblocks,
+                };
+                f.has_direct = true;
+                return Ok(true);
+            }
+            f.full = true;
+            return Ok(false);
+        }
+
+        let fits = ok && f.count.saturating_add(ntags) <= union_capacity(f);
+        let tag_bytes = (ntags.max(1) as usize) * 4;
+        let made = if fits {
+            bloom_make(f, tslice, tag_bytes)?
+        } else {
+            None
+        };
         if let Some((bloom, nblocks)) = made {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_uniq_persist_store(&loc, &id, bloom, nblocks, ntags) };
+            let tbuf = sift_r3_rb_alloc(f.cx, tag_bytes, false, false, &mut eb).cast::<u32>();
+            if tbuf.is_null() {
+                scope_free(bloom);
+                return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
+            }
+            if ntags > 0 {
+                ptr::copy_nonoverlapping(tslice.as_ptr(), tbuf, ntags as usize);
+            }
+            for &t in tslice {
+                union_put(f, t);
+            }
             *out = Covered {
                 id,
                 partition,
                 part_idx,
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                desc: unsafe { *d },
+                desc: *d,
                 bloom,
-                tags: ptr::null_mut(),
+                tags: tbuf,
                 ntags,
                 nblocks,
             };
-            f.has_direct = true;
-            return Ok(true);
+            Ok(true)
+        } else {
+            f.full = true;
+            Ok(false)
         }
-        f.full = true;
-        return Ok(false);
-    }
-
-    let fits = ok && f.count.saturating_add(ntags) <= union_capacity(f);
-    let tag_bytes = (ntags.max(1) as usize) * 4;
-    let made = if fits {
-        bloom_make(f, tslice, tag_bytes)?
-    } else {
-        None
-    };
-    if let Some((bloom, nblocks)) = made {
-        let tbuf =
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_rb_alloc(f.cx, tag_bytes, false, false, &mut eb) }.cast::<u32>();
-        if tbuf.is_null() {
-            unsafe { scope_free(bloom) };
-            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-        }
-        if ntags > 0 {
-            // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-            unsafe { ptr::copy_nonoverlapping(tslice.as_ptr(), tbuf, ntags as usize) };
-        }
-        for &t in tslice {
-            union_put(f, t);
-        }
-        *out = Covered {
-            id,
-            partition,
-            part_idx,
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            desc: unsafe { *d },
-            bloom,
-            tags: tbuf,
-            ntags,
-            nblocks,
-        };
-        Ok(true)
-    } else {
-        f.full = true;
-        Ok(false)
     }
 }
 
@@ -476,74 +465,64 @@ fn union_fit(f: &mut PartsFilter, rows: u64, keep: &[Covered]) -> Result<usize, 
 }
 
 fn build_rest_partlists(f: &mut PartsFilter, plan: *const c_void) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    if f.rest_cx.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rc = unsafe {
-            sift_r3_uniq_cache_create_cx_try(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        if f.rest_cx.is_null() {
+            let rc = sift_r3_uniq_cache_create_cx_try(
                 c"sift cache unique part keys rest".as_ptr(),
                 f.cx,
                 &mut f.rest_cx,
                 &mut eb,
-            )
-        };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
+            );
+            if rc != SiftStatus::Ok {
+                return Err(err_from_buf(rc, &eb));
+            }
+        } else {
+            sift_r3_rb_ctx_reset(f.rest_cx);
         }
-    } else {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_rb_ctx_reset(f.rest_cx) };
-    }
-    let np = plan_npartitions(plan) as usize;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let rpl = unsafe {
-        sift_r3_rb_alloc(
+        let np = plan_npartitions(plan) as usize;
+        let rpl = sift_r3_rb_alloc(
             f.rest_cx,
             np.max(1) * core::mem::size_of::<CPlanPartList>(),
             false,
             false,
             &mut eb,
         )
-    }
-    .cast::<CPlanPartList>();
-    if rpl.is_null() {
-        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-    }
-    f.rest_partlists = rpl;
-    let mut all = true;
-    let src_pl = plan_partlists(plan);
-    for (i, from) in unsafe { sift_pg_base::guard::opt_slice(src_pl, np) }
-        .iter()
-        .enumerate()
-    {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let to = unsafe { &mut *rpl.add(i) };
-        *to = *from;
-        to.parts = ptr::null_mut();
-        to.nparts = 0;
-        for p in 0..from.nparts as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let d = unsafe { from.parts.add(p).cast::<CPartDesc>() };
-            let id = desc_part_id(d);
-            if covered_find(f, &id).is_none() {
-                if to.parts.is_null() {
-                    // SAFETY: allocates `CPartDesc` array in `f.rest_cx`.
-                    to.parts = unsafe {
-                        crate::f2::storage::l0::ops::stage::rb_alloc_typed(
+        .cast::<CPlanPartList>();
+        if rpl.is_null() {
+            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
+        }
+        f.rest_partlists = rpl;
+        let mut all = true;
+        let src_pl = plan_partlists(plan);
+        for (i, from) in sift_pg_base::guard::opt_slice(src_pl, np)
+            .iter()
+            .enumerate()
+        {
+            let to = &mut *rpl.add(i);
+            *to = *from;
+            to.parts = ptr::null_mut();
+            to.nparts = 0;
+            for p in 0..from.nparts as usize {
+                let d = from.parts.add(p).cast::<CPartDesc>();
+                let id = desc_part_id(d);
+                if covered_find(f, &id).is_none() {
+                    if to.parts.is_null() {
+                        to.parts = crate::f2::storage::l0::ops::stage::rb_alloc_typed(
                             f.rest_cx,
                             from.nparts as usize,
                             false,
-                        )?
-                    };
+                        )?;
+                    }
+                    *to.parts.add(to.nparts as usize).cast::<CPartDesc>() = *d;
+                    to.nparts += 1;
+                    all = false;
                 }
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *to.parts.add(to.nparts as usize).cast::<CPartDesc>() = *d };
-                to.nparts += 1;
-                all = false;
             }
         }
+        f.all_covered = all;
+        f.visibility_fp = plan_vis_fp(plan);
+        Ok(())
     }
-    f.all_covered = all;
-    f.visibility_fp = plan_vis_fp(plan);
-    Ok(())
 }

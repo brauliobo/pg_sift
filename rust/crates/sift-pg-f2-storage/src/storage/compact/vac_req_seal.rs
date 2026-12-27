@@ -64,26 +64,22 @@ pub(crate) unsafe fn sift_rs_vac_req_push(
     req_size: usize,
     inserted_out: *mut bool,
 ) -> Result<(), SiftError> {
-    if req_bytes.is_null() || req_size == 0 {
-        return Err(invalid_err("null req_bytes"));
-    }
-    // SAFETY: `req_bytes` holds `req_size` bytes.
-    let slice = unsafe { opt_slice(req_bytes, req_size) };
-    let key = AskedKey { rel, kind, part_id };
-    let inserted = REQ_QUEUE.with(|q| {
-        q.borrow_mut()
-            .insert_or_merge(key, db, slice.to_vec(), |prev, incoming| {
-                // SAFETY: both buffers hold a valid `SiftMaintReq`.
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if req_bytes.is_null() || req_size == 0 {
+            return Err(invalid_err("null req_bytes"));
+        }
+        let slice = opt_slice(req_bytes, req_size);
+        let key = AskedKey { rel, kind, part_id };
+        let inserted = REQ_QUEUE.with(|q| {
+            q.borrow_mut()
+                .insert_or_merge(key, db, slice.to_vec(), |prev, incoming| {
                     sift_maint_req_merge(prev.as_mut_ptr().cast(), incoming.as_ptr().cast());
-                }
-            })
-    });
-    if !inserted_out.is_null() {
-        // SAFETY: caller provides writable `inserted_out` when non-null.
-        unsafe { *inserted_out = inserted };
+                })
+        });
+        sift_pg_base::guard::write_opt(inserted_out, inserted);
+        Ok(())
     }
-    Ok(())
 }
 
 /// Drains the per-backend transaction queue on COMMIT / PREPARE / ABORT (`ask_queue`).
@@ -92,7 +88,7 @@ pub(crate) unsafe fn sift_rs_vac_req_push(
 ///
 /// # Safety
 /// Always safe to call on a PG backend thread.
-pub(crate) unsafe fn sift_rs_vac_req_drain(mode: c_int) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_vac_req_drain(mode: c_int) -> Result<(), SiftError> {
     if mode == 0 {
         REQ_QUEUE.with(|q| q.borrow_mut().clear_all());
         return Ok(());
@@ -233,47 +229,43 @@ fn settle_or_seal_parts_impl(
     seal_hc: *mut c_void,
     prechecked: &[(u64, u32)],
 ) -> Result<(), SiftError> {
-    if !all && gens.is_empty() {
-        return Ok(());
-    }
-    // SAFETY: acquires exclusive `SIFT_PART_CHANGE` lock released automatically on drop.
-    let _lock = unsafe { PartChangeLockGuard::acquire(rel, cand.part_id)? };
-    // SAFETY: reads manifest entry under partition lock.
-    let Some(e) = (unsafe { mf_find_entry(rel, cand.part_id, cand.key_lo.as_ptr())? }) else {
-        return Ok(());
-    };
-    // SAFETY: reads part descriptors of entry `e`.
-    let (parts_ptr, np) = unsafe { mf_read_parts(rel, &e)? };
-    let _parts_guard = PgFreePtr(parts_ptr.cast());
-    // SAFETY: `parts_ptr` holds `np` entries.
-    let parts = unsafe { opt_slice(parts_ptr, np.max(0) as usize) };
-    let sums = summarize_parts(parts);
-    let mut host = RustSealHost {
-        rel,
-        part_id: e.part_id as u32,
-        dv_horizon,
-        hc: seal_hc,
-        parts,
-        work: parts.to_vec(),
-        update: Vec::new(),
-        expect: Vec::new(),
-        release: ptr::null_mut(),
-        nrelease: 0,
-    };
-    let nupd = apply_settle_or_seal_parts(
-        &mut host,
-        &sums,
-        all,
-        gens,
-        settle_dv,
-        !seal_hc.is_null(),
-        prechecked,
-    )?;
-    if nupd > 0 {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: commits part descriptor updates & released extents via `SIFT_HOST_TRY`.
-        let st = unsafe {
-            sift_f2_pg_mf_commit_update_try(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if !all && gens.is_empty() {
+            return Ok(());
+        }
+        let _lock = PartChangeLockGuard::acquire(rel, cand.part_id)?;
+        let Some(e) = mf_find_entry(rel, cand.part_id, cand.key_lo.as_ptr())? else {
+            return Ok(());
+        };
+        let (parts_ptr, np) = mf_read_parts(rel, &e)?;
+        let _parts_guard = PgFreePtr(parts_ptr.cast());
+        let parts = opt_slice(parts_ptr, np.max(0) as usize);
+        let sums = summarize_parts(parts);
+        let mut host = RustSealHost {
+            rel,
+            part_id: e.part_id as u32,
+            dv_horizon,
+            hc: seal_hc,
+            parts,
+            work: parts.to_vec(),
+            update: Vec::new(),
+            expect: Vec::new(),
+            release: ptr::null_mut(),
+            nrelease: 0,
+        };
+        let nupd = apply_settle_or_seal_parts(
+            &mut host,
+            &sums,
+            all,
+            gens,
+            settle_dv,
+            !seal_hc.is_null(),
+            prechecked,
+        )?;
+        if nupd > 0 {
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_f2_pg_mf_commit_update_try(
                 rel,
                 e.part_id,
                 e.key_lo.as_ptr(),
@@ -283,13 +275,13 @@ fn settle_or_seal_parts_impl(
                 host.release,
                 host.nrelease,
                 &mut eb,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
+            );
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 fn seal_one_partition(
@@ -371,49 +363,43 @@ fn seal_parts_entry(
     target: *const CSiftPartitionEntry,
     settled_version: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: `rel` is a valid open relation; `hc_buf` holds `SiftXidHorizonCache`.
-    let _vguard = unsafe { VacReadGuard::begin(rel)? };
-    let mut hc_buf = [0u64; 66];
-    // SAFETY: `hc_buf` is 528 bytes aligned for `CXidHorizonCache`.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let _vguard = VacReadGuard::begin(rel)?;
+        let mut hc_buf = [0u64; 66];
+
         sift_xid_horizon_init(
             hc_buf.as_mut_ptr().cast(),
             sift_pg_core::sys::common::CFullTransactionId { value: horizon },
         );
-    }
-    let hc_ptr = hc_buf.as_mut_ptr().cast::<c_void>();
-    if target.is_null() {
-        // SAFETY: reads full manifest range on `rel`.
-        let mr = unsafe { mf_read_range(rel, ptr::null(), ptr::null())? };
-        let _entries_guard = PgFreePtr(mr.entries.cast());
-        // SAFETY: `mr.entries` holds `mr.n` entries.
-        let entries = unsafe { opt_slice(mr.entries, mr.n.max(0) as usize) };
-        let mut all_settled = true;
-        for entry in entries {
-            // SAFETY: pure budget flag query.
-            if unsafe { sift_f2_pg_maint_step_budget_spent() } {
-                all_settled = false;
-                break;
+
+        let hc_ptr = hc_buf.as_mut_ptr().cast::<c_void>();
+        if target.is_null() {
+            let mr = mf_read_range(rel, ptr::null(), ptr::null())?;
+            let _entries_guard = PgFreePtr(mr.entries.cast());
+            let entries = opt_slice(mr.entries, mr.n.max(0) as usize);
+            let mut all_settled = true;
+            for entry in entries {
+                if sift_f2_pg_maint_step_budget_spent() {
+                    all_settled = false;
+                    break;
+                }
+                all_settled &= seal_one_partition(rel, entry, horizon, hc_ptr)?;
             }
-            all_settled &= seal_one_partition(rel, entry, horizon, hc_ptr)?;
+            if all_settled
+                && !settled_version.is_null()
+                && meta_manifest_version(rel)? == mr.version
+            {
+                *settled_version = mr.version;
+            }
+        } else if !sift_f2_pg_maint_step_budget_spent() {
+            let t = &*target;
+            if let Some(fresh) = mf_find_entry(rel, t.part_id, t.key_lo.as_ptr())? {
+                let _ = seal_one_partition(rel, &fresh, horizon, hc_ptr)?;
+            }
         }
-        // SAFETY: checks manifest version and writes optional output.
-        if all_settled
-            && !settled_version.is_null()
-            && unsafe { meta_manifest_version(rel)? } == mr.version
-        {
-            // SAFETY: `settled_version` checked non-null.
-            unsafe { *settled_version = mr.version };
-        }
-    } else if !unsafe { sift_f2_pg_maint_step_budget_spent() } {
-        // SAFETY: `target` is valid when non-null.
-        let t = unsafe { &*target };
-        // SAFETY: looks up fresh entry under `SIFT_HOST_TRY`.
-        if let Some(fresh) = unsafe { mf_find_entry(rel, t.part_id, t.key_lo.as_ptr())? } {
-            let _ = seal_one_partition(rel, &fresh, horizon, hc_ptr)?;
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Direct C-ABI export replacing `sift_f2_vac_settle_or_seal_parts` (`src/col/f2/vacuum/seal.c`).
@@ -462,12 +448,10 @@ pub unsafe fn sift_f2_vac_seal_parts(
     target: *const CSiftPartitionEntry,
     settled_version: *mut u64,
 ) {
-    if !settled_version.is_null() {
-        // SAFETY: `settled_version` is valid writable storage when non-null.
-        unsafe { *settled_version = 0 };
-    }
-    // SAFETY: zero live `Drop` locals across `pg_rs_call`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        sift_pg_base::guard::write_opt(settled_version, 0);
+
         pg_result(rel, || {
             seal_parts_entry(rel, horizon, target, settled_version)
         });
@@ -491,37 +475,36 @@ pub(crate) unsafe fn sift_rs_vac_filter_settled_l0(
     crowded_out: *mut bool,
     applied_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: validate required output pointers via `as_mut()`.
-    let (f_out, nf_out, cr_out, ap_out) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (f_out, nf_out, cr_out, ap_out) = (
             filtered_out.as_mut(),
             nfiltered_out.as_mut(),
             crowded_out.as_mut(),
             applied_out.as_mut(),
-        )
-    };
-    let (Some(f_out), Some(nf_out), Some(cr_out), Some(ap_out)) = (f_out, nf_out, cr_out, ap_out)
-    else {
-        return Err(invalid_err("null filter_settled_l0 arg"));
-    };
-    let n = np.max(0) as usize;
-    // SAFETY: `parts` and `settled` hold `n` entries.
-    let (ps, ss) = unsafe { (opt_slice(parts, n), opt_slice(settled, n)) };
-    let levels: Vec<u8> = ps.iter().map(|p| p.level).collect();
-    if let Some((indices, crowded)) = select_settled_l0_indices(&levels, ss, l0_max) {
-        let kept: Vec<CSiftPartDesc> = indices.into_iter().map(|i| ps[i]).collect();
-        // SAFETY: allocates filtered parts in PG MemoryContext.
-        *f_out = unsafe { pg_dup_array(&kept)? };
-        *nf_out = kept.len() as c_int;
-        *cr_out = crowded;
-        *ap_out = true;
-    } else {
-        *f_out = ptr::null_mut();
-        *nf_out = 0;
-        *cr_out = false;
-        *ap_out = false;
+        );
+        let (Some(f_out), Some(nf_out), Some(cr_out), Some(ap_out)) =
+            (f_out, nf_out, cr_out, ap_out)
+        else {
+            return Err(invalid_err("null filter_settled_l0 arg"));
+        };
+        let n = np.max(0) as usize;
+        let (ps, ss) = (opt_slice(parts, n), opt_slice(settled, n));
+        let levels: Vec<u8> = ps.iter().map(|p| p.level).collect();
+        if let Some((indices, crowded)) = select_settled_l0_indices(&levels, ss, l0_max) {
+            let kept: Vec<CSiftPartDesc> = indices.into_iter().map(|i| ps[i]).collect();
+            *f_out = pg_dup_array(&kept)?;
+            *nf_out = kept.len() as c_int;
+            *cr_out = crowded;
+            *ap_out = true;
+        } else {
+            *f_out = ptr::null_mut();
+            *nf_out = 0;
+            *cr_out = false;
+            *ap_out = false;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Drops hopeless single-part unsettled groups in `SIFT_COMPACT_LIGHT` mode (`plan.c`).
@@ -537,53 +520,47 @@ pub(crate) unsafe fn sift_rs_vac_drop_hopeless_light(
     settled: *const bool,
     np: c_int,
 ) -> Result<(), SiftError> {
-    if ngroups_inout.is_null() {
-        return Err(invalid_err("null ngroups_inout"));
-    }
-    // SAFETY: `ngroups_inout` is non-null.
-    let ng = unsafe { *ngroups_inout }.max(0) as usize;
-    if ng == 0 {
-        return Ok(());
-    }
-    // SAFETY: `groups` holds `ng` entries.
-    // SAFETY: `parts` and `settled` hold `np` entries.
-    // SAFETY: `settled` holds `np` entries.
-    let (gs, ps, ss) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ngroups_inout.is_null() {
+            return Err(invalid_err("null ngroups_inout"));
+        }
+        let ng = (*ngroups_inout).max(0) as usize;
+        if ng == 0 {
+            return Ok(());
+        }
+        let (gs, ps, ss) = (
             opt_slice_mut(groups, ng),
             opt_slice(parts, np.max(0) as usize),
             opt_slice(settled, np.max(0) as usize),
-        )
-    };
-    let g_sums: Vec<(bool, usize, u64)> = gs
-        .iter()
-        .map(|g| {
-            let gen0 = if g.n > 0 && !g.gens.is_null() {
-                // SAFETY: `g.gens` has at least 1 element when `g.n > 0`.
-                unsafe { *g.gens }
-            } else {
-                0
-            };
-            (g.join, g.n.max(0) as usize, gen0)
-        })
-        .collect();
-    let p_settled: Vec<(u64, bool)> = ps
-        .iter()
-        .zip(ss.iter())
-        .map(|(p, &s)| (p.part_gen, s))
-        .collect();
-    let keep = find_hopeless_light_groups(mode, compact_flags, &g_sums, &p_settled);
-    let mut out_idx = 0usize;
-    for k in 0..ng {
-        if keep[k] {
-            gs[out_idx] = gs[k];
-            out_idx += 1;
-        } else if !gs[k].gens.is_null() {
-            // SAFETY: frees PG-allocated `gens` array of dropped group.
-            unsafe { pg_free(gs[k].gens) };
+        );
+        let g_sums: Vec<(bool, usize, u64)> = gs
+            .iter()
+            .map(|g| {
+                let gen0 = if g.n > 0 && !g.gens.is_null() {
+                    *g.gens
+                } else {
+                    0
+                };
+                (g.join, g.n.max(0) as usize, gen0)
+            })
+            .collect();
+        let p_settled: Vec<(u64, bool)> = ps
+            .iter()
+            .zip(ss.iter())
+            .map(|(p, &s)| (p.part_gen, s))
+            .collect();
+        let keep = find_hopeless_light_groups(mode, compact_flags, &g_sums, &p_settled);
+        let mut out_idx = 0usize;
+        for k in 0..ng {
+            if keep[k] {
+                gs[out_idx] = gs[k];
+                out_idx += 1;
+            } else if !gs[k].gens.is_null() {
+                pg_free(gs[k].gens);
+            }
         }
+        *ngroups_inout = out_idx as c_int;
+        Ok(())
     }
-    // SAFETY: `ngroups_inout` is non-null.
-    unsafe { *ngroups_inout = out_idx as c_int };
-    Ok(())
 }

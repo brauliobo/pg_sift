@@ -43,8 +43,10 @@ impl MorselCxRs {
     unsafe fn release_pin(&mut self) {
         let pin = self.pin;
         if !pin.is_null() {
-            unsafe { f2e_morsel_detach(pin.cast(), self.pin_slot.as_mut_ptr().cast()) };
-            unsafe { sift_f2_pin_release(pin.cast()) };
+            unsafe {
+                f2e_morsel_detach(pin.cast(), self.pin_slot.as_mut_ptr().cast());
+                sift_f2_pin_release(pin.cast());
+            }
         }
     }
 }

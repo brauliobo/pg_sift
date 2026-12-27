@@ -264,7 +264,7 @@ pub(crate) unsafe fn bm25a_ereport_try(
         Bm25aCall::new((msg.cast_mut(), detail.cast_mut(), hint.cast_mut())).ints([i64::from(tag)]);
     unsafe { bm25a_leaf_sys(13, &mut a, err) }
 }
-pub(crate) unsafe fn bm25a_work_mem_kb() -> c_int {
+pub(crate) fn bm25a_work_mem_kb() -> c_int {
     unsafe { work_mem }
 }
 pub(crate) fn bm25a_budget_bytes(cls: c_int, npart: c_int, nops: c_int) -> usize {
@@ -278,53 +278,48 @@ pub(crate) unsafe fn bm25a_budget_check_try(
     hint: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let lim = (limit_kb.max(0) as usize).saturating_mul(1024);
-    if bytes <= lim {
-        return SiftStatus::Ok;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let lim = (limit_kb.max(0) as usize).saturating_mul(1024);
+        if bytes <= lim {
+            return SiftStatus::Ok;
+        }
+        let op_s = if op.is_null() {
+            ""
+        } else {
+            core::ffi::CStr::from_ptr(op).to_str().unwrap_or("")
+        };
+        let guc_s = if guc.is_null() {
+            ""
+        } else {
+            core::ffi::CStr::from_ptr(guc).to_str().unwrap_or("")
+        };
+        let hint_s = if hint.is_null() {
+            None
+        } else {
+            Some(core::ffi::CStr::from_ptr(hint).to_str().unwrap_or(""))
+        };
+        let msg = format!(
+            "{op_s} needs {} kB, more than {guc_s} ({limit_kb} kB)",
+            bytes.saturating_add(1023) / 1024
+        );
+        let hmsg = match hint_s {
+            Some(h) if !h.is_empty() => format!("Raise {guc_s}, or {h}."),
+            _ => format!("Raise {guc_s}."),
+        };
+        let cmsg = std::ffi::CString::new(msg).unwrap_or_default();
+        let chint = std::ffi::CString::new(hmsg).unwrap_or_default();
+        bm25a_ereport_try(3, cmsg.as_ptr(), ptr::null(), chint.as_ptr(), err)
     }
-    let op_s = if op.is_null() {
-        ""
-    } else {
-        unsafe { core::ffi::CStr::from_ptr(op) }
-            .to_str()
-            .unwrap_or("")
-    };
-    let guc_s = if guc.is_null() {
-        ""
-    } else {
-        unsafe { core::ffi::CStr::from_ptr(guc) }
-            .to_str()
-            .unwrap_or("")
-    };
-    let hint_s = if hint.is_null() {
-        None
-    } else {
-        Some(
-            unsafe { core::ffi::CStr::from_ptr(hint) }
-                .to_str()
-                .unwrap_or(""),
-        )
-    };
-    let msg = format!(
-        "{op_s} needs {} kB, more than {guc_s} ({limit_kb} kB)",
-        bytes.saturating_add(1023) / 1024
-    );
-    let hmsg = match hint_s {
-        Some(h) if !h.is_empty() => format!("Raise {guc_s}, or {h}."),
-        _ => format!("Raise {guc_s}."),
-    };
-    let cmsg = std::ffi::CString::new(msg).unwrap_or_default();
-    let chint = std::ffi::CString::new(hmsg).unwrap_or_default();
-    unsafe { bm25a_ereport_try(3, cmsg.as_ptr(), ptr::null(), chint.as_ptr(), err) }
 }
-pub(crate) unsafe fn bm25a_limit(which: c_int, default_val: u64) -> u64 {
+pub(crate) fn bm25a_limit(which: c_int, default_val: u64) -> u64 {
     let a = Bm25aCall::new(())
         .ints([i64::from(which)])
         .uints([default_val]);
     unsafe { a.invoke_infallible(bm25a_leaf_sys, 17).u[0] }
 }
 pub(crate) use crate::pg::externs::GetCurrentTimestamp as bm25a_now_us;
-pub(crate) unsafe fn bm25a_is_utf8() -> bool {
+pub(crate) fn bm25a_is_utf8() -> bool {
     unsafe { GetDatabaseEncoding() == 6 }
 }
 pub(crate) fn bm25a_max_alloc_size() -> usize {
@@ -339,18 +334,18 @@ pub(crate) fn bm25a_blcksz() -> usize {
 pub(crate) fn bm25a_alloc_small_max() -> usize {
     8 * 1024
 }
-pub(crate) unsafe fn bm25a_format_version() -> c_int {
+pub(crate) fn bm25a_format_version() -> c_int {
     unsafe { sift_format_version }
 }
-pub(crate) unsafe fn bm25a_testing_knob(which: c_int) -> i64 {
+pub(crate) fn bm25a_testing_knob(which: c_int) -> i64 {
     let a = Bm25aCall::new(()).ints([i64::from(which)]);
     unsafe { a.invoke_infallible(bm25a_leaf_sys, 21).i[0] }
 }
-pub(crate) unsafe fn bm25a_phase_visit(which: c_int) {
+pub(crate) fn bm25a_phase_visit(which: c_int) {
     let a = Bm25aCall::new(()).ints([i64::from(which)]);
     unsafe { a.invoke_infallible(bm25a_leaf_sys, 23) };
 }
-pub(crate) unsafe fn bm25a_test_phase_gate_try(phase: c_int) -> Result<(), SiftError> {
+pub(crate) fn bm25a_test_phase_gate_try(phase: c_int) -> Result<(), SiftError> {
     unsafe {
         Bm25aCall::new(())
             .ints([i64::from(phase)])
@@ -362,7 +357,7 @@ pub(crate) unsafe fn bm25a_rel_name(rel: *mut HostRel) -> *const c_char {
     let a = Bm25aCall::new((rel,));
     unsafe { a.invoke_infallible(bm25a_leaf_sys, 25).p[1].cast() }
 }
-pub(crate) unsafe fn bm25a_rel_oid_name_try(oid: u32) -> Result<*const c_char, SiftError> {
+pub(crate) fn bm25a_rel_oid_name_try(oid: u32) -> Result<*const c_char, SiftError> {
     guarded_call(|| unsafe { get_rel_name(oid).cast_const() })
 }
 pub(crate) unsafe fn bm25a_index_info(index: *mut HostRel, out: *mut Bm25aIndexInfo) {
@@ -602,7 +597,7 @@ pub(crate) unsafe fn bm25a_ts_regconfig_oid_try(
     *found_out = a.b[0];
     Ok(())
 }
-pub(crate) unsafe fn bm25a_ts_config_lenmap_try(cfg: u32) -> Result<c_int, SiftError> {
+pub(crate) fn bm25a_ts_config_lenmap_try(cfg: u32) -> Result<c_int, SiftError> {
     let a = unsafe {
         Bm25aCall::new(())
             .uints([u64::from(cfg)])
@@ -610,10 +605,7 @@ pub(crate) unsafe fn bm25a_ts_config_lenmap_try(cfg: u32) -> Result<c_int, SiftE
     }?;
     Ok(a.i[0] as c_int)
 }
-pub(crate) unsafe fn bm25a_ts_dict_count_try(
-    cfg: u32,
-    tok_type: c_int,
-) -> Result<c_int, SiftError> {
+pub(crate) fn bm25a_ts_dict_count_try(cfg: u32, tok_type: c_int) -> Result<c_int, SiftError> {
     let a = unsafe {
         Bm25aCall::new(())
             .uints([u64::from(cfg)])

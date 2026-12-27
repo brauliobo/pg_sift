@@ -64,20 +64,19 @@ unsafe fn append_pod_and_inc<T>(
     count: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: appends `val` to pool and increments `*count`.
-    let res = unsafe {
-        sift_rs_f2a_scpool_append(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let res = sift_rs_f2a_scpool_append(
             pool,
             ptr::from_ref(val).cast::<c_void>(),
             size_of::<T>() as u64,
             err,
-        )
-    };
-    if res.is_ok() {
-        // SAFETY: `count` is valid.
-        unsafe { *count += 1 };
+        );
+        if res.is_ok() {
+            *count += 1;
+        }
+        res
     }
-    res
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -95,102 +94,93 @@ unsafe fn stitch_opt_shard(
     io_buf: &mut [u8],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: gets handoff read callback pointer.
-    let hr_sec = SiftScopeSectionC {
-        p: ptr::null(),
-        len: raw_len,
-        off: 0,
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        read: unsafe { sift_f2a_handoff_read_cb() },
-        arg: hr,
-    };
-    let make_cur = |desc_off: u64,
-                    data_off: u64,
-                    total: u32,
-                    dst_wr: *mut crate::cube::abi::SiftScopeWriteC,
-                    dst_pool: *mut c_void,
-                    dst_cnt: *mut u32| OptCellCursor {
-        hr,
-        hr_sec: &hr_sec,
-        desc_off,
-        data_off,
-        total,
-        pos: 0,
-        dst_wr,
-        dst_pool: dst_pool.cast::<SiftScopePoolC>(),
-        dst_cnt,
-        opt,
-    };
-    let mut y_cur = make_cur(
-        ft.year_desc_off,
-        ft.year_off,
-        if info.has_time { ft.nyears } else { 0 },
-        info.year_wr,
-        info.year_desc_pool,
-        info.nyears,
-    );
-    let mut ey_cur = make_cur(
-        ft.excl_year_off,
-        ft.excl_off,
-        if info.has_excl { ft.nexcl_years } else { 0 },
-        info.excl_wr,
-        info.excl_year_pool,
-        info.nexcl_years,
-    );
-    let rsz = size_of::<SiftScopeL2RootC>() as u64;
-    let eksz = size_of::<SiftScopeExclKeyC>() as u64;
-    let emsz = size_of::<SiftScopeExclMonthCellC>() as u64;
-    let mut topk_pos = 0u64;
-    let mut ek_pos = 0u32;
-    let mut em_pos = 0u32;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let hr_sec = SiftScopeSectionC {
+            p: ptr::null(),
+            len: raw_len,
+            off: 0,
+            read: sift_f2a_handoff_read_cb(),
+            arg: hr,
+        };
+        let make_cur = |desc_off: u64,
+                        data_off: u64,
+                        total: u32,
+                        dst_wr: *mut crate::cube::abi::SiftScopeWriteC,
+                        dst_pool: *mut c_void,
+                        dst_cnt: *mut u32| OptCellCursor {
+            hr,
+            hr_sec: &hr_sec,
+            desc_off,
+            data_off,
+            total,
+            pos: 0,
+            dst_wr,
+            dst_pool: dst_pool.cast::<SiftScopePoolC>(),
+            dst_cnt,
+            opt,
+        };
+        let mut y_cur = make_cur(
+            ft.year_desc_off,
+            ft.year_off,
+            if info.has_time { ft.nyears } else { 0 },
+            info.year_wr,
+            info.year_desc_pool,
+            info.nyears,
+        );
+        let mut ey_cur = make_cur(
+            ft.excl_year_off,
+            ft.excl_off,
+            if info.has_excl { ft.nexcl_years } else { 0 },
+            info.excl_wr,
+            info.excl_year_pool,
+            info.nexcl_years,
+        );
+        let rsz = size_of::<SiftScopeL2RootC>() as u64;
+        let eksz = size_of::<SiftScopeExclKeyC>() as u64;
+        let emsz = size_of::<SiftScopeExclMonthCellC>() as u64;
+        let mut topk_pos = 0u64;
+        let mut ek_pos = 0u32;
+        let mut em_pos = 0u32;
 
-    for k in 0..ft.nkeys {
-        // SAFETY: checks interrupts.
-        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-        // SAFETY: reads root `k`.
-        let mut r: SiftScopeL2RootC = match unsafe {
-            super::stitch::handoff_read_pod(hr, ft.root_off + u64::from(k) * rsz, err)
-        } {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        let tlen = if (r.flags & SIFT_L2_HAS_TOPK) != 0 {
-            // SAFETY: computes ring byte length.
-            unsafe { sift_rings_bytes(&r, info.nrings, info.wide) }
-        } else {
-            0
-        };
-        if (tlen as usize) > topk_buf.len() {
-            topk_buf.resize((tlen as usize).max(4096), 0);
-        }
-        if tlen > 0 {
-            // SAFETY: reads topk bytes.
-            crate::try_status!(unsafe {
-                sift_f2a_handoff_read(
+        for k in 0..ft.nkeys {
+            crate::try_status!(sift_host_check_interrupts(err));
+            let mut r: SiftScopeL2RootC =
+                match super::stitch::handoff_read_pod(hr, ft.root_off + u64::from(k) * rsz, err) {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
+            let tlen = if (r.flags & SIFT_L2_HAS_TOPK) != 0 {
+                sift_rings_bytes(&r, info.nrings, info.wide)
+            } else {
+                0
+            };
+            if (tlen as usize) > topk_buf.len() {
+                topk_buf.resize((tlen as usize).max(4096), 0);
+            }
+            if tlen > 0 {
+                crate::try_status!(sift_f2a_handoff_read(
                     hr,
                     ft.topk_off + topk_pos,
                     u64::from(tlen),
                     topk_buf.as_mut_ptr().cast::<c_void>(),
                     err,
-                )
-            });
-        }
-        topk_pos += u64::from(tlen);
-        r.l1_first += l1_node_base;
-        let mut need_off64 = false;
-        if (r.flags & SIFT_L2_HAS_MONTHMAP) != 0 {
-            let new_mm = mm_byte_base
-                + ((((r.reserved1[1] as u32) as u64) << 32) | u64::from(r.monthmap_off));
-            r.monthmap_off = new_mm as u32;
-            r.reserved1[1] = (r.reserved1[1] & !0xFFFF_FFFF) | (new_mm >> 32);
-            if new_mm > u64::from(u32::MAX) {
-                need_off64 = true;
+                ));
             }
-        }
-        if (r.all_cube_len > 0 || r.nmonths > 0) && (r.flags & SIFT_L2_PART_LOCAL) == 0 {
-            // SAFETY: rebinds L2 root cubes.
-            crate::try_status!(unsafe {
-                rebind_l2_root(
+            topk_pos += u64::from(tlen);
+            r.l1_first += l1_node_base;
+            let mut need_off64 = false;
+            if (r.flags & SIFT_L2_HAS_MONTHMAP) != 0 {
+                let new_mm = mm_byte_base
+                    + ((((r.reserved1[1] as u32) as u64) << 32) | u64::from(r.monthmap_off));
+                r.monthmap_off = new_mm as u32;
+                r.reserved1[1] = (r.reserved1[1] & !0xFFFF_FFFF) | (new_mm >> 32);
+                if new_mm > u64::from(u32::MAX) {
+                    need_off64 = true;
+                }
+            }
+            if (r.all_cube_len > 0 || r.nmonths > 0) && (r.flags & SIFT_L2_PART_LOCAL) == 0 {
+                crate::try_status!(rebind_l2_root(
                     &hr_sec,
                     ft.l2_off,
                     &mut r,
@@ -198,36 +188,38 @@ unsafe fn stitch_opt_shard(
                     opt,
                     &mut need_off64,
                     err,
-                )
-            });
-        }
-        let tp = if tlen > 0 {
-            topk_buf.as_ptr().cast::<c_char>()
-        } else {
-            ptr::null()
-        };
-        // SAFETY: stitches root and topk bytes.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_emit_stream_stitch_root(st, &mut r, tp, tlen, need_off64, err)
-        });
-        // SAFETY: drains year cells for key `k`.
-        crate::try_status!(unsafe {
-            opt_drain_year_cells(&mut y_cur, key_ord_base, k, 0, true, err)
-        });
-        if info.has_excl && ek_pos < ft.nexcl_keys {
-            // SAFETY: peeks excl key `ek_pos`.
-            let mut ek: SiftScopeExclKeyC = match unsafe {
-                super::stitch::handoff_read_pod(hr, ft.excl_key_off + u64::from(ek_pos) * eksz, err)
-            } {
-                Ok(v) => v,
-                Err(st) => return st,
+                ));
+            }
+            let tp = if tlen > 0 {
+                topk_buf.as_ptr().cast::<c_char>()
+            } else {
+                ptr::null()
             };
-            if ek.key_ord == k {
-                let old_y_end = ek.year_dir_off + u32::from(ek.nyears);
-                let old_m_end = ek.month_dir_off + u32::from(ek.nmonths);
-                ek.key_ord += key_ord_base;
-                crate::try_status!(unsafe {
-                    rebind_exclusion(
+            crate::try_status!(sift_rs_f2a_emit_stream_stitch_root(
+                st, &mut r, tp, tlen, need_off64, err
+            ));
+            crate::try_status!(opt_drain_year_cells(
+                &mut y_cur,
+                key_ord_base,
+                k,
+                0,
+                true,
+                err
+            ));
+            if info.has_excl && ek_pos < ft.nexcl_keys {
+                let mut ek: SiftScopeExclKeyC = match super::stitch::handoff_read_pod(
+                    hr,
+                    ft.excl_key_off + u64::from(ek_pos) * eksz,
+                    err,
+                ) {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
+                if ek.key_ord == k {
+                    let old_y_end = ek.year_dir_off + u32::from(ek.nyears);
+                    let old_m_end = ek.month_dir_off + u32::from(ek.nmonths);
+                    ek.key_ord += key_ord_base;
+                    crate::try_status!(rebind_exclusion(
                         &hr_sec,
                         ft.excl_off,
                         &mut ek.all_off,
@@ -235,31 +227,29 @@ unsafe fn stitch_opt_shard(
                         info.excl_wr,
                         opt,
                         err,
-                    )
-                });
-                // SAFETY: captures new year/month dir offsets.
-                unsafe {
+                    ));
+
                     ek.year_dir_off = *info.nexcl_years;
                     ek.month_dir_off = *info.nexcl_months;
-                }
-                // SAFETY: drains excl year cells.
-                crate::try_status!(unsafe {
-                    opt_drain_year_cells(&mut ey_cur, key_ord_base, k, old_y_end, false, err)
-                });
-                while em_pos < ft.nexcl_months && em_pos < old_m_end {
-                    // SAFETY: reads excl month cell.
-                    let mut em: SiftScopeExclMonthCellC = match unsafe {
-                        super::stitch::handoff_read_pod(
+
+                    crate::try_status!(opt_drain_year_cells(
+                        &mut ey_cur,
+                        key_ord_base,
+                        k,
+                        old_y_end,
+                        false,
+                        err
+                    ));
+                    while em_pos < ft.nexcl_months && em_pos < old_m_end {
+                        let mut em: SiftScopeExclMonthCellC = match super::stitch::handoff_read_pod(
                             hr,
                             ft.excl_month_off + u64::from(em_pos) * emsz,
                             err,
-                        )
-                    } {
-                        Ok(v) => v,
-                        Err(st) => return st,
-                    };
-                    crate::try_status!(unsafe {
-                        rebind_exclusion(
+                        ) {
+                            Ok(v) => v,
+                            Err(st) => return st,
+                        };
+                        crate::try_status!(rebind_exclusion(
                             &hr_sec,
                             ft.excl_off,
                             &mut em.cube_off,
@@ -267,88 +257,87 @@ unsafe fn stitch_opt_shard(
                             info.excl_wr,
                             opt,
                             err,
-                        )
-                    });
-                    // SAFETY: appends patched excl month cell.
-                    crate::try_status!(unsafe {
-                        append_pod_and_inc(info.excl_month_pool, &em, info.nexcl_months, err)
-                    });
-                    em_pos += 1;
+                        ));
+                        crate::try_status!(append_pod_and_inc(
+                            info.excl_month_pool,
+                            &em,
+                            info.nexcl_months,
+                            err
+                        ));
+                        em_pos += 1;
+                    }
+                    crate::try_status!(append_pod_and_inc(
+                        info.excl_key_pool,
+                        &ek,
+                        info.nexcl_keys,
+                        err
+                    ));
+                    ek_pos += 1;
                 }
-                // SAFETY: appends patched excl key.
-                crate::try_status!(unsafe {
-                    append_pod_and_inc(info.excl_key_pool, &ek, info.nexcl_keys, err)
-                });
-                ek_pos += 1;
             }
         }
-    }
-    if topk_pos != ft.topk_len {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope parallel merge: topk shard length mismatch",
-        );
-    }
-    if info.has_time && ft.ndays > 0 {
-        // SAFETY: reads destination day write offset.
-        let day_base = unsafe { (*info.day_wr).len };
-        let day_tgt = StitchTarget::new(
-            (ft.day_off, ft.day_len),
-            info.day_wr,
-            (
-                ft.day_desc_off,
-                ft.ndays,
-                offset_of!(SiftScopeDayBlockEntryC, off),
-            ),
-            info.day_desc_pool,
-            info.ndays,
-            day_base,
-        );
-        // SAFETY: copies day payload and stitches dayblock descriptors.
-        crate::try_status!(unsafe {
-            copy_and_stitch_descs::<SiftScopeDayBlockEntryC>(hr, io_buf, key_ord_base, day_tgt, err)
-        });
-    }
-    if info.has_excl && ft.nexcl_dbs > 0 {
-        let dsz = size_of::<SiftScopeDayBlockEntryC>() as u64;
-        for i in 0..ft.nexcl_dbs {
-            // SAFETY: reads excl dayblock entry.
-            let mut db: SiftScopeDayBlockEntryC = match unsafe {
-                super::stitch::handoff_read_pod(hr, ft.excl_db_off + u64::from(i) * dsz, err)
-            } {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-            // SAFETY: reads destination offset.
-            let new_off = unsafe { (*info.excl_wr).len };
-            // SAFETY: copies dayblock payload.
-            crate::try_status!(unsafe {
-                shard_copy_to_write(
+        if topk_pos != ft.topk_len {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope parallel merge: topk shard length mismatch",
+            );
+        }
+        if info.has_time && ft.ndays > 0 {
+            let day_base = (*info.day_wr).len;
+            let day_tgt = StitchTarget::new(
+                (ft.day_off, ft.day_len),
+                info.day_wr,
+                (
+                    ft.day_desc_off,
+                    ft.ndays,
+                    offset_of!(SiftScopeDayBlockEntryC, off),
+                ),
+                info.day_desc_pool,
+                info.ndays,
+                day_base,
+            );
+            crate::try_status!(copy_and_stitch_descs::<SiftScopeDayBlockEntryC>(
+                hr,
+                io_buf,
+                key_ord_base,
+                day_tgt,
+                err
+            ));
+        }
+        if info.has_excl && ft.nexcl_dbs > 0 {
+            let dsz = size_of::<SiftScopeDayBlockEntryC>() as u64;
+            for i in 0..ft.nexcl_dbs {
+                let mut db: SiftScopeDayBlockEntryC = match super::stitch::handoff_read_pod(
+                    hr,
+                    ft.excl_db_off + u64::from(i) * dsz,
+                    err,
+                ) {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
+                let new_off = (*info.excl_wr).len;
+                crate::try_status!(shard_copy_to_write(
                     hr,
                     ft.excl_off + db.off,
                     u64::from(db.len),
                     info.excl_wr,
                     io_buf,
                     err,
-                )
-            });
-            db.key_ord += key_ord_base;
-            db.off = new_off;
-            // SAFETY: appends patched excl dayblock entry.
-            crate::try_status!(unsafe {
-                sift_rs_f2a_scpool_append(
+                ));
+                db.key_ord += key_ord_base;
+                db.off = new_off;
+                crate::try_status!(sift_rs_f2a_scpool_append(
                     info.excl_db_pool.cast::<SiftScopePoolC>(),
                     ptr::from_ref(&db).cast::<c_void>(),
                     dsz,
                     err,
-                )
-            });
+                ));
+            }
+            *info.nexcl_dbs += ft.nexcl_dbs;
         }
-        // SAFETY: updates `nexcl_dbs`.
-        unsafe { *info.nexcl_dbs += ft.nexcl_dbs };
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(crate) struct ParStitchCtx {
@@ -372,14 +361,12 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
     arg: *mut ParStitchCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: borrows `ctx`, `plan`, `job`.
-    let (ctx, jr) = unsafe { (&*arg, &*job) };
-    // SAFETY: `ctx.plan` is valid.
-    let plan = unsafe { &mut *ctx.plan };
-    if plan.nitems == 0 {
-        // SAFETY: runs serial key-range merge when no parallel key items exist.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_scope_merge_key_range(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (ctx, jr) = (&*arg, &*job);
+        let plan = &mut *ctx.plan;
+        if plan.nitems == 0 {
+            crate::try_status!(sift_rs_f2a_scope_merge_key_range(
                 job,
                 slice_base,
                 plan.depth.as_ptr(),
@@ -390,83 +377,68 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                 st,
                 root_cx,
                 err,
-            )
-        });
-    }
-    if !jr.await_ranges.is_null() {
-        // SAFETY: waits for worker barrier.
-        crate::try_status!(unsafe { sift_f2a_merge_job_await_ranges(job, err) });
-    }
-    let mut info = MaybeUninit::<SiftEmitStreamStitchC>::zeroed();
-    // SAFETY: gets stitch descriptors from `st`.
-    let info = unsafe {
-        sift_emit_stream_stitch_info(st, info.as_mut_ptr());
-        info.assume_init()
-    };
-    let mut io_buf = vec![0u8; SHARD_IO_BUF];
-    let mut topk_buf = Vec::new();
-    let ftsz = size_of::<SiftParShardFooterC>() as u64;
-
-    for idx in 0..plan.nitems {
-        // SAFETY: checks interrupts.
-        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-        let slen = plan.shard_len[idx as usize];
-        if slen.raw_len == 0 {
-            continue;
+            ));
         }
-        let mut slot = i32::from(plan.shard_slot[idx as usize]) - 1;
-        let slot_shm = if slot >= 0 && !ctx.shm.is_null() {
-            // SAFETY: computes slot offset in `ctx.shm`.
-            unsafe { ctx.shm.add((slot as usize) * (plan.pool_slot_cap as usize)) }
-        } else {
-            ptr::null_mut()
+        if !jr.await_ranges.is_null() {
+            crate::try_status!(sift_f2a_merge_job_await_ranges(job, err));
+        }
+        let mut info = MaybeUninit::<SiftEmitStreamStitchC>::zeroed();
+        let info = {
+            sift_emit_stream_stitch_info(st, info.as_mut_ptr());
+            info.assume_init()
         };
-        let name = format_shard_name(ctx.prefix, idx);
-        let mut hr = [0u64; 182];
-        // SAFETY: opens handoff reader.
-        let mut sres = unsafe {
-            sift_f2a_handoff_reader_open(
+        let mut io_buf = vec![0u8; SHARD_IO_BUF];
+        let mut topk_buf = Vec::new();
+        let ftsz = size_of::<SiftParShardFooterC>() as u64;
+
+        for idx in 0..plan.nitems {
+            crate::try_status!(sift_host_check_interrupts(err));
+            let slen = plan.shard_len[idx as usize];
+            if slen.raw_len == 0 {
+                continue;
+            }
+            let mut slot = i32::from(plan.shard_slot[idx as usize]) - 1;
+            let slot_shm = if slot >= 0 && !ctx.shm.is_null() {
+                ctx.shm.add((slot as usize) * (plan.pool_slot_cap as usize))
+            } else {
+                ptr::null_mut()
+            };
+            let name = format_shard_name(ctx.prefix, idx);
+            let mut hr = [0u64; 182];
+            let mut sres = sift_f2a_handoff_reader_open(
                 hr.as_mut_ptr().cast::<c_void>(),
                 slot_shm,
                 slen,
                 ctx.fs,
                 name.as_ptr().cast::<c_char>(),
                 err,
-            )
-        };
-        if sres.is_ok() && slen.raw_len < ftsz {
-            let msg = format!(
-                "scope parallel merge: truncated shard {idx} ({} bytes)",
-                slen.raw_len
             );
-            sres = set_err(err, SiftStatus::ErrInvariant, &msg);
-        }
-        let mut ft = SiftParShardFooterC::default();
-        if sres.is_ok() {
-            // SAFETY: reads shard footer.
-            sres = unsafe {
-                sift_f2a_handoff_read(
+            if sres.is_ok() && slen.raw_len < ftsz {
+                let msg = format!(
+                    "scope parallel merge: truncated shard {idx} ({} bytes)",
+                    slen.raw_len
+                );
+                sres = set_err(err, SiftStatus::ErrInvariant, &msg);
+            }
+            let mut ft = SiftParShardFooterC::default();
+            if sres.is_ok() {
+                sres = sift_f2a_handoff_read(
                     hr.as_mut_ptr().cast::<c_void>(),
                     slen.raw_len - ftsz,
                     ftsz,
                     ptr::from_mut(&mut ft).cast::<c_void>(),
                     err,
-                )
-            };
-        }
-        if sres.is_ok() && ft.magic != SIFT_PAR_SHARD_MAGIC {
-            let msg = format!("scope parallel merge: bad shard {idx} magic");
-            sres = set_err(err, SiftStatus::ErrInvariant, &msg);
-        }
-        if sres.is_ok() && ft.nkeys > 0 {
-            // SAFETY: reads running bases from `info`.
-            let (key_ord_base, l1_node_base) = unsafe { (*info.nkeys, *info.nnodes) };
-            // SAFETY: invokes optional SIFT_TESTING stitch hook.
-            sres = unsafe { sift_f2a_par_stitch_hook(idx, &info, err) };
-            if sres.is_ok() {
-                // SAFETY: stitches L1 nodes.
-                sres = unsafe {
-                    stitch_l1_nodes(
+                );
+            }
+            if sres.is_ok() && ft.magic != SIFT_PAR_SHARD_MAGIC {
+                let msg = format!("scope parallel merge: bad shard {idx} magic");
+                sres = set_err(err, SiftStatus::ErrInvariant, &msg);
+            }
+            if sres.is_ok() && ft.nkeys > 0 {
+                let (key_ord_base, l1_node_base) = (*info.nkeys, *info.nnodes);
+                sres = sift_f2a_par_stitch_hook(idx, &info, err);
+                if sres.is_ok() {
+                    sres = stitch_l1_nodes(
                         hr.as_mut_ptr().cast::<c_void>(),
                         &ft,
                         st,
@@ -475,32 +447,24 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                         l1_node_base,
                         &mut io_buf,
                         err,
-                    )
-                };
-            }
-            let mut mm_byte_base = 0u64;
-            if sres.is_ok() {
-                // SAFETY: reads `info.mm_wr->len` and copies monthmap bytes.
-                mm_byte_base = unsafe { (*info.mm_wr).len };
-                // SAFETY: copies monthmap bytes.
-                sres = unsafe {
-                    shard_copy_to_write(
+                    );
+                }
+                let mut mm_byte_base = 0u64;
+                if sres.is_ok() {
+                    mm_byte_base = (*info.mm_wr).len;
+                    sres = shard_copy_to_write(
                         hr.as_mut_ptr().cast::<c_void>(),
                         ft.mm_off,
                         ft.mm_len,
                         info.mm_wr,
                         &mut io_buf,
                         err,
-                    )
-                };
-            }
-            if sres.is_ok() {
-                // SAFETY: gets opt writers from stream.
-                let opt = unsafe { sift_emit_stream_opt(st) };
-                if !opt.is_null() {
-                    // SAFETY: stitches shard with opt-stream rebinding.
-                    sres = unsafe {
-                        stitch_opt_shard(
+                    );
+                }
+                if sres.is_ok() {
+                    let opt = sift_emit_stream_opt(st);
+                    if !opt.is_null() {
+                        sres = stitch_opt_shard(
                             hr.as_mut_ptr().cast::<c_void>(),
                             slen.raw_len,
                             &ft,
@@ -513,36 +477,27 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                             &mut topk_buf,
                             &mut io_buf,
                             err,
-                        )
-                    };
-                } else {
-                    let l2_byte_base = if ft.l2_len > 0 {
-                        // SAFETY: pads `info.l2_wr`.
-                        sres = unsafe { sift_f2a_scope_write_pad(info.l2_wr, err) };
-                        // SAFETY: reads `info.l2_wr->len`.
-                        let base = unsafe { (*info.l2_wr).len };
-                        if sres.is_ok() {
-                            // SAFETY: copies L2 bytes.
-                            sres = unsafe {
-                                shard_copy_to_write(
+                        );
+                    } else {
+                        let l2_byte_base = if ft.l2_len > 0 {
+                            sres = sift_f2a_scope_write_pad(info.l2_wr, err);
+                            let base = (*info.l2_wr).len;
+                            if sres.is_ok() {
+                                sres = shard_copy_to_write(
                                     hr.as_mut_ptr().cast::<c_void>(),
                                     ft.l2_off,
                                     ft.l2_len,
                                     info.l2_wr,
                                     &mut io_buf,
                                     err,
-                                )
-                            };
-                        }
-                        base
-                    } else {
-                        // SAFETY: reads `info.l2_wr->len`.
-                        unsafe { (*info.l2_wr).len }
-                    };
-                    if sres.is_ok() {
-                        // SAFETY: stitches roots & topk.
-                        sres = unsafe {
-                            stitch_roots_and_topk(
+                                );
+                            }
+                            base
+                        } else {
+                            (*info.l2_wr).len
+                        };
+                        if sres.is_ok() {
+                            sres = stitch_roots_and_topk(
                                 hr.as_mut_ptr().cast::<c_void>(),
                                 &ft,
                                 st,
@@ -552,73 +507,60 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                                 l2_byte_base,
                                 &mut topk_buf,
                                 err,
-                            )
-                        };
-                    }
-                    if sres.is_ok() && info.has_time {
-                        // SAFETY: reads year & day byte bases.
-                        let (year_base, day_base) =
-                            unsafe { ((*info.year_wr).len, (*info.day_wr).len) };
-                        let hr_p = hr.as_mut_ptr().cast::<c_void>();
-                        let y_off = offset_of!(SiftScopeYearCellC, cube_off);
-                        let d_off = offset_of!(SiftScopeDayBlockEntryC, off);
-                        let year_tgt = StitchTarget::new(
-                            (ft.year_off, ft.year_len),
-                            info.year_wr,
-                            (ft.year_desc_off, ft.nyears, y_off),
-                            info.year_desc_pool,
-                            info.nyears,
-                            year_base,
-                        );
-                        let day_tgt = StitchTarget::new(
-                            (ft.day_off, ft.day_len),
-                            info.day_wr,
-                            (ft.day_desc_off, ft.ndays, d_off),
-                            info.day_desc_pool,
-                            info.ndays,
-                            day_base,
-                        );
-                        // SAFETY: copies year payload and stitches year descriptors.
-                        sres = unsafe {
-                            copy_and_stitch_descs::<SiftScopeYearCellC>(
+                            );
+                        }
+                        if sres.is_ok() && info.has_time {
+                            let (year_base, day_base) = ((*info.year_wr).len, (*info.day_wr).len);
+                            let hr_p = hr.as_mut_ptr().cast::<c_void>();
+                            let y_off = offset_of!(SiftScopeYearCellC, cube_off);
+                            let d_off = offset_of!(SiftScopeDayBlockEntryC, off);
+                            let year_tgt = StitchTarget::new(
+                                (ft.year_off, ft.year_len),
+                                info.year_wr,
+                                (ft.year_desc_off, ft.nyears, y_off),
+                                info.year_desc_pool,
+                                info.nyears,
+                                year_base,
+                            );
+                            let day_tgt = StitchTarget::new(
+                                (ft.day_off, ft.day_len),
+                                info.day_wr,
+                                (ft.day_desc_off, ft.ndays, d_off),
+                                info.day_desc_pool,
+                                info.ndays,
+                                day_base,
+                            );
+                            sres = copy_and_stitch_descs::<SiftScopeYearCellC>(
                                 hr_p,
                                 &mut io_buf,
                                 key_ord_base,
                                 year_tgt,
                                 err,
-                            )
-                        };
-                        if sres.is_ok() {
-                            // SAFETY: copies day payload and stitches day descriptors.
-                            sres = unsafe {
-                                copy_and_stitch_descs::<SiftScopeDayBlockEntryC>(
+                            );
+                            if sres.is_ok() {
+                                sres = copy_and_stitch_descs::<SiftScopeDayBlockEntryC>(
                                     hr_p,
                                     &mut io_buf,
                                     key_ord_base,
                                     day_tgt,
                                     err,
-                                )
-                            };
+                                );
+                            }
                         }
-                    }
-                    if sres.is_ok() && info.has_excl {
-                        // SAFETY: stitches excl section.
-                        sres = unsafe {
-                            stitch_excl(
+                        if sres.is_ok() && info.has_excl {
+                            sres = stitch_excl(
                                 hr.as_mut_ptr().cast::<c_void>(),
                                 &ft,
                                 &info,
                                 key_ord_base,
                                 &mut io_buf,
                                 err,
-                            )
-                        };
+                            );
+                        }
                     }
                 }
             }
-        }
-        // SAFETY: always closes handoff reader and releases SHM slot.
-        unsafe {
+
             sift_f2a_handoff_reader_close(hr.as_mut_ptr().cast::<c_void>());
             if sres.is_ok() && slen.disk_len > 0 {
                 let _ = sift_f2a_handoff_delete_file(ctx.fs, name.as_ptr().cast::<c_char>(), err);
@@ -628,25 +570,22 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                 sift_f2a_par_plan_slot_release(ctx.plan, slot);
                 slot = -1;
             }
-        }
-        let _ = slot;
-        crate::try_status!(sres);
-        if !jr.range_done.is_null() {
-            // SAFETY: invokes `job->range_done()`.
-            crate::try_status!(unsafe { sift_f2a_merge_job_range_done(job, err) });
-        }
-        if !jr.peak_bytes.is_null() && (idx.is_multiple_of(8) || idx + 1 == plan.nitems) {
-            // SAFETY: samples peak memory.
-            let cur = unsafe { sift_f2a_mcxt_mem_allocated(root_cx, true) } as u64;
-            // SAFETY: updates `*jr.peak_bytes`.
-            unsafe {
+
+            let _ = slot;
+            crate::try_status!(sres);
+            if !jr.range_done.is_null() {
+                crate::try_status!(sift_f2a_merge_job_range_done(job, err));
+            }
+            if !jr.peak_bytes.is_null() && (idx.is_multiple_of(8) || idx + 1 == plan.nitems) {
+                let cur = sift_f2a_mcxt_mem_allocated(root_cx, true) as u64;
+
                 if cur > *jr.peak_bytes {
                     *jr.peak_bytes = cur;
                 }
             }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Leader `months_fn` callback invoked by `sift_scope_par_merge_finish`.
@@ -754,22 +693,20 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_finish(
     shm: *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ctx = ParStitchCtx {
-        plan,
-        fs,
-        prefix,
-        shm,
-    };
-    // SAFETY: reads `plan->em_ranges` and callback pointers.
-    let (has_em, shards_cb, members_cb) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ctx = ParStitchCtx {
+            plan,
+            fs,
+            prefix,
+            shm,
+        };
+        let (has_em, shards_cb, members_cb) = (
             (*plan).em_ranges > 0,
             sift_f2a_par_stitch_shards_cb(),
             sift_f2a_par_stitch_members_cb(),
-        )
-    };
-    // SAFETY: runs `sift_scope_merge_with` with leader stitch callbacks.
-    unsafe {
+        );
+
         sift_rs_f2a_scope_merge_with(
             job,
             ptr::null_mut(),

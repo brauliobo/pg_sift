@@ -55,25 +55,26 @@ pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
     m_ptr: *const SiftScopeMetaC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    Phase::AbsorbedVerify.visit();
-    let m = unsafe { &*m_ptr };
-    let mut a: SiftScopeAbsorbedC = unsafe { core::mem::zeroed() };
-    let rs = unsafe { sift_rs_f2a_scope_absorbed_read((&raw const m.absorbed), &mut a, err) };
-    if rs != SiftStatus::Ok || a.nentries == 0 {
-        return rs;
-    }
-    let mut gens: Vec<u64> = Vec::new();
-    for i in 0..(a.nentries as usize) {
-        let g = unsafe { (*a.ent.add(i)).part_gen };
-        if gens.last().copied() != Some(g) {
-            gens.push(g);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        Phase::AbsorbedVerify.visit();
+        let m = &*m_ptr;
+        let mut a: SiftScopeAbsorbedC = core::mem::zeroed();
+        let rs = sift_rs_f2a_scope_absorbed_read((&raw const m.absorbed), &mut a, err);
+        if rs != SiftStatus::Ok || a.nentries == 0 {
+            return rs;
         }
-    }
-    let mut descs = vec![unsafe { core::mem::zeroed::<CSiftPartDesc>() }; gens.len()];
-    let mut pids = vec![0u32; gens.len()];
-    let mut found = vec![false; gens.len()];
-    crate::try_status!(unsafe {
-        sift_pg_manifest_find_part_descs(
+        let mut gens: Vec<u64> = Vec::new();
+        for i in 0..(a.nentries as usize) {
+            let g = (*a.ent.add(i)).part_gen;
+            if gens.last().copied() != Some(g) {
+                gens.push(g);
+            }
+        }
+        let mut descs = vec![core::mem::zeroed::<CSiftPartDesc>(); gens.len()];
+        let mut pids = vec![0u32; gens.len()];
+        let mut found = vec![false; gens.len()];
+        crate::try_status!(sift_pg_manifest_find_part_descs(
             base,
             gens.as_ptr(),
             gens.len() as u32,
@@ -81,64 +82,63 @@ pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
             pids.as_mut_ptr(),
             found.as_mut_ptr(),
             err,
-        )
-    });
-    for i in 0..gens.len() {
-        if !found[i] {
-            continue;
-        }
-        let mut part_ptr = ptr::null_mut();
-        crate::try_status!(unsafe {
-            sift_pg_part_open_desc(
+        ));
+        for i in 0..gens.len() {
+            if !found[i] {
+                continue;
+            }
+            let mut part_ptr = ptr::null_mut();
+            crate::try_status!(sift_pg_part_open_desc(
                 base.cast(),
                 (&raw const descs[i]).cast(),
                 pids[i],
                 &mut part_ptr,
                 err,
-            )
-        });
-        Phase::VerifyPartRows.visit();
-        let mut dv_ptr = ptr::null_mut();
-        crate::try_status!(unsafe {
-            sift_pg_dv_read_for_part(base, &descs[i], pids[i], part_ptr, &mut dv_ptr, err)
-        });
-        let ngran = unsafe { (*part_ptr).hdr.ngranules };
-        for g in 0..ngran {
-            let mut n = 0u32;
-            let mut bad = 0u16;
-            let rows = unsafe { sift_scope_absorbed_rows(&a, gens[i], g, &mut n) };
-            let dg = if n > 0 && !dv_ptr.is_null() {
-                unsafe { sift_pg_dv_granule(dv_ptr, g) }
-            } else {
-                ptr::null()
-            };
-            let (d_rows, d_n) = if dg.is_null() {
-                (ptr::null(), 0u32)
-            } else {
-                unsafe { ((*dg).rows.cast_const(), (*dg).ndead as u32) }
-            };
-            if n > 0
-                && !unsafe { sift_rs_f2b_verify_absorbed_subset(rows, n, d_rows, d_n, &mut bad) }
-            {
-                let msg = std::ffi::CString::new(format!(
-                    "The scope summary leaves out row {bad} which is not deleted."
-                ))
-                .unwrap_or_default();
-                return unsafe { sift_pg_seg_corrupt(index, gens[i], msg.as_ptr(), err) };
+            ));
+            Phase::VerifyPartRows.visit();
+            let mut dv_ptr = ptr::null_mut();
+            crate::try_status!(sift_pg_dv_read_for_part(
+                base,
+                &descs[i],
+                pids[i],
+                part_ptr,
+                &mut dv_ptr,
+                err
+            ));
+            let ngran = (*part_ptr).hdr.ngranules;
+            for g in 0..ngran {
+                let mut n = 0u32;
+                let mut bad = 0u16;
+                let rows = sift_scope_absorbed_rows(&a, gens[i], g, &mut n);
+                let dg = if n > 0 && !dv_ptr.is_null() {
+                    sift_pg_dv_granule(dv_ptr, g)
+                } else {
+                    ptr::null()
+                };
+                let (d_rows, d_n) = if dg.is_null() {
+                    (ptr::null(), 0u32)
+                } else {
+                    ((*dg).rows.cast_const(), (*dg).ndead as u32)
+                };
+                if n > 0 && !sift_rs_f2b_verify_absorbed_subset(rows, n, d_rows, d_n, &mut bad) {
+                    let msg = std::ffi::CString::new(format!(
+                        "The scope summary leaves out row {bad} which is not deleted."
+                    ))
+                    .unwrap_or_default();
+                    return sift_pg_seg_corrupt(index, gens[i], msg.as_ptr(), err);
+                }
             }
-        }
-        if unsafe { sift_scope_absorbed_span_rows(&a, gens[i], ngran, u32::MAX) } > 0 {
-            return unsafe {
-                sift_pg_seg_corrupt(
+            if sift_scope_absorbed_span_rows(&a, gens[i], ngran, u32::MAX) > 0 {
+                return sift_pg_seg_corrupt(
                     index,
                     gens[i],
                     c"The scope summary leaves out rows past the last granule of a part.".as_ptr(),
                     err,
-                )
-            };
+                );
+            }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_f2b_hook_patch_counted_info(
@@ -191,7 +191,7 @@ pub(crate) unsafe fn sift_f2b_hook_gran_counted_run(
     unsafe { sift_pg_gran_counted_check(c, nc, gm_ptr, ok_out, err) }
 }
 
-unsafe fn is_plain_meas(sc: &CScopeCfgFull, excl: i32, leaf: i32) -> bool {
+fn is_plain_meas(sc: &CScopeCfgFull, excl: i32, leaf: i32) -> bool {
     unsafe {
         Phase::PlainMeasure.visit();
         sift_rs_f2b_plain_meas_leaf(
@@ -219,10 +219,9 @@ unsafe fn counted_bloom(
     };
     let mut bloom = 0u64;
     Phase::CountedBloom.visit();
-    let bm = unsafe { base_measures_of(sc) };
+    let bm = base_measures_of(sc);
     for m in 0..bm.max(0) {
-        if m != sc.dset_filter_meas && unsafe { is_plain_meas(sc, excl, sc.meas_leaf[m as usize]) }
-        {
+        if m != sc.dset_filter_meas && is_plain_meas(sc, excl, sc.meas_leaf[m as usize]) {
             let att = unsafe { sift_pg_f2_delta_attnum(store, sc.meas_leaf[m as usize]) };
             if att > 0 {
                 bloom |= 1u64 << ((att as u32) & 63);
@@ -239,72 +238,69 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
     hits: *mut CSiftScopeRowHits,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    Phase::AbsorbDeltas.visit();
-    let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let a = unsafe { &mut *a_ptr.cast::<SiftScopeAbsorbedC>() };
-    let cx = match unsafe { create_temp_mcxt(c"sift scope counted cells".as_ptr(), err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let bm = unsafe { base_measures_of(sc) };
-    let mut status = SiftStatus::Ok;
-    for i in 0..p.n.max(0) as usize {
-        let s_ptr = unsafe { p.s.add(i) };
-        let s = unsafe { &*s_ptr };
-        if s.part_gen == 0 || s.pruned {
-            continue;
-        }
-        let old = unsafe { sift_scope_absorbed_delta(p.absorbed_old.cast(), s.part_gen) };
-        let was = unsafe { sift_pg_mcxt_switch(cx) };
-        let mut dummy_phys = -1i32;
-        Phase::ReadPart.visit();
-        status = unsafe {
-            sift_pg_slot_phys_direct(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        Phase::AbsorbDeltas.visit();
+        let p = &*p_ptr;
+        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let a = &mut *a_ptr.cast::<SiftScopeAbsorbedC>();
+        let cx = match create_temp_mcxt(c"sift scope counted cells".as_ptr(), err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        let bm = base_measures_of(sc);
+        let mut status = SiftStatus::Ok;
+        for i in 0..p.n.max(0) as usize {
+            let s_ptr = p.s.add(i);
+            let s = &*s_ptr;
+            if s.part_gen == 0 || s.pruned {
+                continue;
+            }
+            let old = sift_scope_absorbed_delta(p.absorbed_old.cast(), s.part_gen);
+            let was = sift_pg_mcxt_switch(cx);
+            let mut dummy_phys = -1i32;
+            Phase::ReadPart.visit();
+            status = sift_pg_slot_phys_direct(
                 p_ptr,
                 s_ptr.cast(),
                 sc.member_leaf,
                 false,
                 &mut dummy_phys,
                 err,
-            )
-        };
-        let mut pe: *const CSiftPartitionEntry = ptr::null();
-        if status == SiftStatus::Ok {
-            Phase::SlotEntry.visit();
-            let entries = p.mr_entries.cast::<CSiftPartitionEntry>();
-            for k in 0..p.mr_n.max(0) as usize {
-                if unsafe { (*entries.add(k)).part_id } == s.part_id {
-                    pe = unsafe { entries.add(k) };
-                    break;
+            );
+            let mut pe: *const CSiftPartitionEntry = ptr::null();
+            if status == SiftStatus::Ok {
+                Phase::SlotEntry.visit();
+                let entries = p.mr_entries.cast::<CSiftPartitionEntry>();
+                for k in 0..p.mr_n.max(0) as usize {
+                    if (*entries.add(k)).part_id == s.part_id {
+                        pe = entries.add(k);
+                        break;
+                    }
                 }
-            }
-            if pe.is_null() {
-                status = unsafe {
-                    sift_pg_seg_corrupt(
+                if pe.is_null() {
+                    status = sift_pg_seg_corrupt(
                         p.rel,
                         s.part_gen,
                         c"The scope summary counts column deltas of a part no partition holds."
                             .as_ptr(),
                         err,
-                    )
-                };
+                    );
+                }
             }
-        }
-        let mut pcv: Vec<SiftScopeAbsorbedCellC> = Vec::new();
-        let mut cnt = false;
-        if status == SiftStatus::Ok {
-            let mut part_ptr = ptr::null_mut();
-            status = unsafe { sift_pg_over_slot_part(p_ptr, s_ptr, &mut part_ptr, err) };
-            let mut map = ptr::null_mut();
-            let ng = if status == SiftStatus::Ok {
-                unsafe { (*part_ptr).hdr.ngranules }
-            } else {
-                0
-            };
+            let mut pcv: Vec<SiftScopeAbsorbedCellC> = Vec::new();
+            let mut cnt = false;
             if status == SiftStatus::Ok {
-                status = unsafe {
-                    sift_pg_cd_settled_part_map(
+                let mut part_ptr = ptr::null_mut();
+                status = sift_pg_over_slot_part(p_ptr, s_ptr, &mut part_ptr, err);
+                let mut map = ptr::null_mut();
+                let ng = if status == SiftStatus::Ok {
+                    (*part_ptr).hdr.ngranules
+                } else {
+                    0
+                };
+                if status == SiftStatus::Ok {
+                    status = sift_pg_cd_settled_part_map(
                         p.rel,
                         pe,
                         p.mr_version,
@@ -313,85 +309,79 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                         horizon_u64,
                         &mut map,
                         err,
-                    )
-                };
-            }
-            if status == SiftStatus::Ok && !map.is_null() {
-                cnt = true;
-                for g in 0..ng {
-                    if !cnt {
-                        break;
-                    }
-                    let mut gcells = ptr::null_mut();
-                    let mut gn = 0u32;
-                    status = unsafe { sift_pg_cd_gran_cells(map, g, &mut gcells, &mut gn, err) };
-                    if status != SiftStatus::Ok {
-                        break;
-                    }
-                    // SAFETY: `gcells` covers the input range.
-                    for &cell in unsafe { sift_pg_base::guard::opt_slice(gcells, gn as usize) } {
-                        let mut okc = false;
-                        Phase::CountableCol.visit();
-                        if (cell.flags & (SIFT_CDCOL_HAS_TAG | SIFT_CDCOL_KEY_ABSENT)) == 0 {
-                            for m in 0..bm.max(0) {
-                                if m != sc.dset_filter_meas
-                                    && sc.meas_leaf[m as usize] >= 0
-                                    && cell.attnum
-                                        == unsafe {
-                                            sift_pg_f2_delta_attnum(
+                    );
+                }
+                if status == SiftStatus::Ok && !map.is_null() {
+                    cnt = true;
+                    for g in 0..ng {
+                        if !cnt {
+                            break;
+                        }
+                        let mut gcells = ptr::null_mut();
+                        let mut gn = 0u32;
+                        status = sift_pg_cd_gran_cells(map, g, &mut gcells, &mut gn, err);
+                        if status != SiftStatus::Ok {
+                            break;
+                        }
+                        for &cell in sift_pg_base::guard::opt_slice(gcells, gn as usize) {
+                            let mut okc = false;
+                            Phase::CountableCol.visit();
+                            if (cell.flags & (SIFT_CDCOL_HAS_TAG | SIFT_CDCOL_KEY_ABSENT)) == 0 {
+                                for m in 0..bm.max(0) {
+                                    if m != sc.dset_filter_meas
+                                        && sc.meas_leaf[m as usize] >= 0
+                                        && cell.attnum
+                                            == sift_pg_f2_delta_attnum(
                                                 p.store,
                                                 sc.meas_leaf[m as usize],
                                             )
-                                        }
-                                {
-                                    let is_flt = (sc.shape.float_meas.w[(m as usize) >> 6]
-                                        & (1u64 << ((m as usize) & 63)))
-                                        != 0;
-                                    let want_k = if is_flt {
-                                        SIFT_CELL_F8 as u8
-                                    } else {
-                                        SIFT_CELL_INT as u8
-                                    };
-                                    let kind = (cell.flags >> 1) & 0x03;
-                                    okc = unsafe {
-                                        is_plain_meas(sc, p.excl_leaf, sc.meas_leaf[m as usize])
-                                    } && ((cell.flags & SIFT_CDCOL_IS_NULL) != 0
-                                        || kind == want_k);
-                                    break;
+                                    {
+                                        let is_flt = (sc.shape.float_meas.w[(m as usize) >> 6]
+                                            & (1u64 << ((m as usize) & 63)))
+                                            != 0;
+                                        let want_k = if is_flt {
+                                            SIFT_CELL_F8 as u8
+                                        } else {
+                                            SIFT_CELL_INT as u8
+                                        };
+                                        let kind = (cell.flags >> 1) & 0x03;
+                                        okc = is_plain_meas(
+                                            sc,
+                                            p.excl_leaf,
+                                            sc.meas_leaf[m as usize],
+                                        ) && ((cell.flags & SIFT_CDCOL_IS_NULL) != 0
+                                            || kind == want_k);
+                                        break;
+                                    }
                                 }
                             }
+                            if !okc {
+                                cnt = false;
+                                break;
+                            }
+                            pcv.push(cell);
                         }
-                        if !okc {
-                            cnt = false;
-                            break;
-                        }
-                        pcv.push(cell);
                     }
+                    sift_pg_cd_part_map_free(map);
                 }
-                unsafe { sift_pg_cd_part_map_free(map) };
+                cnt = cnt && s.map.is_null();
             }
-            cnt = cnt && s.map.is_null();
-        }
-        let _ = unsafe { sift_pg_mcxt_switch(was) };
-        if status != SiftStatus::Ok {
-            break;
-        }
-        a.seen = horizon_u64;
-        if cnt {
-            let (wc, nw) = if old.is_null() {
-                (ptr::null(), 0u32)
-            } else {
-                let (ao, od) = unsafe { (&*p.absorbed_old.cast::<SiftScopeAbsorbedC>(), &*old) };
-                (
-                    unsafe { ao.cells.add(od.off as usize) }.cast_const(),
-                    od.n as u32,
-                )
-            };
-            let mut mv = ptr::null_mut();
-            let mut nm = 0u32;
-            Phase::MovedRows.visit();
-            status = unsafe {
-                crate::guard::run_ffi(err, || {
+            let _ = sift_pg_mcxt_switch(was);
+            if status != SiftStatus::Ok {
+                break;
+            }
+            a.seen = horizon_u64;
+            if cnt {
+                let (wc, nw) = if old.is_null() {
+                    (ptr::null(), 0u32)
+                } else {
+                    let (ao, od) = (&*p.absorbed_old.cast::<SiftScopeAbsorbedC>(), &*old);
+                    (ao.cells.add(od.off as usize).cast_const(), od.n as u32)
+                };
+                let mut mv = ptr::null_mut();
+                let mut nm = 0u32;
+                Phase::MovedRows.visit();
+                status = crate::guard::run_ffi(err, || {
                     sift_rs_f2b_diff_absorbed_cells(
                         wc.cast(),
                         nw,
@@ -400,29 +390,27 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                         &mut mv,
                         &mut nm,
                     )
-                })
-            };
-            if status != SiftStatus::Ok {
-                break;
-            }
-            if nm > 0 {
-                unsafe {
-                    sift_scope_absorbed_set_cells(a, s.part_gen, pcv.as_ptr(), pcv.len() as u64)
-                };
-                status = unsafe { sift_rs_f2b_moved(p_ptr, s_ptr.cast(), mv, nm, hits, err) };
-                unsafe { sift_host_free(mv) };
+                });
                 if status != SiftStatus::Ok {
                     break;
                 }
+                if nm > 0 {
+                    sift_scope_absorbed_set_cells(a, s.part_gen, pcv.as_ptr(), pcv.len() as u64);
+                    status = sift_rs_f2b_moved(p_ptr, s_ptr.cast(), mv, nm, hits, err);
+                    sift_host_free(mv);
+                    if status != SiftStatus::Ok {
+                        break;
+                    }
+                }
+            }
+            status = sift_host_pg_mcxt_reset(cx, err);
+            if status != SiftStatus::Ok {
+                break;
             }
         }
-        status = unsafe { sift_host_pg_mcxt_reset(cx, err) };
-        if status != SiftStatus::Ok {
-            break;
-        }
+        let _ = sift_host_pg_mcxt_delete(cx, err);
+        status
     }
-    let _ = unsafe { sift_host_pg_mcxt_delete(cx, err) };
-    status
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -438,14 +426,12 @@ pub(crate) unsafe fn sift_f2b_hook_diff_deltas_run(
     let (sc, old, mr, d) = unsafe { (&*sc_ptr, &*old_ptr, &*mr_ptr, &mut *d_ptr) };
     let bloom = unsafe { counted_bloom(store, sc, old) };
     Phase::DiffDeltas.visit();
-    if !(absorbs_flags(old.hdr.flags) && unsafe { sift_pg_f24_ext_write_allowed() } && bloom != 0) {
+    if !(absorbs_flags(old.hdr.flags) && sift_pg_f24_ext_write_allowed() && bloom != 0) {
         return SiftStatus::Ok;
     }
     let mut a: SiftScopeAbsorbedC = unsafe { core::mem::zeroed() };
     let rs = unsafe { sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed), &mut a, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    sift_pg_base::try_status!(rs);
     let mut hz = 0u64;
     crate::try_status!(unsafe { sift_pg_horizon_u64(rel, &mut hz, err) });
     let new_cap = (d.nabsorbing as usize) + (mr.n.max(0) as usize);
@@ -515,7 +501,7 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
         *unread_out = false;
     }
     let meta = unsafe { &*meta_ptr };
-    if !(absorbs_flags(meta.hdr.flags) && unsafe { sift_pg_f24_ext_write_allowed() }) {
+    if !(absorbs_flags(meta.hdr.flags) && sift_pg_f24_ext_write_allowed()) {
         return SiftStatus::Ok;
     }
     let st = CSiftScopeStorage {
@@ -536,9 +522,7 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
     let bloom = unsafe { counted_bloom(store, &cfg, meta) };
     let mut a: SiftScopeAbsorbedC = unsafe { core::mem::zeroed() };
     let rs = unsafe { sift_rs_f2a_scope_absorbed_read((&raw const meta.absorbed), &mut a, err) };
-    if rs != SiftStatus::Ok {
-        return rs;
-    }
+    sift_pg_base::try_status!(rs);
     let plan = unsafe { &*plan_ptr };
     let mut unread = false;
     if bloom != 0 {

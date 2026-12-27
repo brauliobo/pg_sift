@@ -41,7 +41,7 @@ unsafe fn ticket_free_locked(
     }
 }
 
-unsafe fn reserve_locked(
+fn reserve_locked(
     v: &CMaintFullView,
     db: u32,
     tier: u32,
@@ -123,7 +123,7 @@ unsafe fn effective_max_of(
     }
 }
 
-unsafe fn has_lower_claim(v: &CMaintFullView, tier: u32) -> bool {
+fn has_lower_claim(v: &CMaintFullView, tier: u32) -> bool {
     // SAFETY: caller holds `m->lock`.
     unsafe {
         let nc = *v.nclaimed as usize;
@@ -135,7 +135,7 @@ unsafe fn has_lower_claim(v: &CMaintFullView, tier: u32) -> bool {
     }
 }
 
-unsafe fn p0_blocked_by_lower(v: &CMaintFullView, now: i64) -> u32 {
+fn p0_blocked_by_lower(v: &CMaintFullView, now: i64) -> u32 {
     // SAFETY: caller holds `m->lock`.
     unsafe {
         if *v.queued_tier.add(SIFT_TIER_P0 as usize) == 0 || !has_lower_claim(v, SIFT_TIER_P0) {
@@ -177,7 +177,7 @@ unsafe fn p0_blocked_by_lower(v: &CMaintFullView, now: i64) -> u32 {
     }
 }
 
-unsafe fn collect_wakes(
+fn collect_wakes(
     v: &CMaintFullView,
     db: u32,
     skip: u32,

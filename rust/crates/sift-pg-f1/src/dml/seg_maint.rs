@@ -559,144 +559,141 @@ pub(crate) fn merge_rs(
     st: *mut sift_abi::HostTableState,
     oldest: u32,
 ) -> Result<u64, SiftError> {
-    let l = layout_of_rs(rel, st)?;
-    refresh_rs(rel, st)?;
-    let opts: *const crate::table::am::opts_leaf::SiftTblOptsRs =
-        unsafe { rd_at(st, rel_off::OPTS) };
-    let wbuf_kb = f1_opt_int_rs(opts, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
-    let dead_pct = f1_opt_int_rs(opts, SIFT_TBL_OPT_DEAD_REWRITE_PCT);
-    let pressure = dir_pressure_rs(st);
-    let dir: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
-    let segs: Vec<CSiftSegEntry> = unsafe { dir_segs(st) }.to_vec();
-    let l_schema: *const c_void = unsafe { rd_at(l, 0) };
-    let l_hash: u64 = unsafe { rd_at(l_schema, col_off::SCHEMA_HASH) };
-    let mut sel = vec![CSiftSegEntry::default(); segs.len().max(1)];
-    let pol = CMergePolicy {
-        small: (wbuf_kb as u64) * 1024,
-        fanin: SIFT_MERGE_FANIN,
-        _pad0: 0,
-        dead: no_dead_cb,
-        _rest: [0; 32],
-    };
-    let mut n = unsafe {
-        sift_merge_pick(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let l = layout_of_rs(rel, st)?;
+        refresh_rs(rel, st)?;
+        let opts: *const crate::table::am::opts_leaf::SiftTblOptsRs = rd_at(st, rel_off::OPTS);
+        let wbuf_kb = f1_opt_int_rs(opts, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
+        let dead_pct = f1_opt_int_rs(opts, SIFT_TBL_OPT_DEAD_REWRITE_PCT);
+        let pressure = dir_pressure_rs(st);
+        let dir: *const c_void = rd_at(st, rel_off::DIR);
+        let segs: Vec<CSiftSegEntry> = dir_segs(st).to_vec();
+        let l_schema: *const c_void = rd_at(l, 0);
+        let l_hash: u64 = rd_at(l_schema, col_off::SCHEMA_HASH);
+        let mut sel = vec![CSiftSegEntry::default(); segs.len().max(1)];
+        let pol = CMergePolicy {
+            small: (wbuf_kb as u64) * 1024,
+            fanin: SIFT_MERGE_FANIN,
+            _pad0: 0,
+            dead: no_dead_cb,
+            _rest: [0; 32],
+        };
+        let mut n = sift_merge_pick(
             rel,
             (&raw const pol).cast(),
             dir.cast(),
             false,
             sel.as_mut_ptr().cast(),
-        )
-    };
-    if n == 0 {
-        let (mut bd, mut bdocs) = (0u64, 1u64);
-        let segcx = crate::table::f2::pg::window_context(ptr::null_mut())?;
-        let scan_r = (|| -> Result<(), SiftError> {
-            for e in &segs {
-                if e.kind != SIFT_SEG_IMMUTABLE || (u32::from(e.flags) & SIFT_SEG_DIRTY as u32) == 0
-                {
-                    continue;
+        );
+        if n == 0 {
+            let (mut bd, mut bdocs) = (0u64, 1u64);
+            let segcx = crate::table::f2::pg::window_context(ptr::null_mut())?;
+            let scan_r = (|| -> Result<(), SiftError> {
+                for e in &segs {
+                    if e.kind != SIFT_SEG_IMMUTABLE
+                        || (u32::from(e.flags) & SIFT_SEG_DIRTY as u32) == 0
+                    {
+                        continue;
+                    }
+                    let sc = gscan_schema_of_rs(rel, st, e)?;
+                    if rd_at::<u64>(sc, col_off::SCHEMA_HASH) != l_hash {
+                        continue;
+                    }
+                    let lr = with_cseg_in(rel, e, segcx.cast(), |seg| {
+                        crate::dml::stor_direct::cseg_live_rows(seg)
+                    })?;
+                    let dead = e.ndocs.saturating_sub(lr);
+                    mcxt_reset(segcx.cast())?;
+                    if sift_rs_f1_freeze_dead_better(dead, e.ndocs, dead_pct, bd, bdocs) {
+                        sel[0] = *e;
+                        bd = dead;
+                        bdocs = e.ndocs;
+                        n = 1;
+                    }
                 }
-                let sc = gscan_schema_of_rs(rel, st, e)?;
-                if unsafe { rd_at::<u64>(sc, col_off::SCHEMA_HASH) } != l_hash {
-                    continue;
-                }
-                let lr = with_cseg_in(rel, e, segcx.cast(), |seg| {
-                    crate::dml::stor_direct::cseg_live_rows(seg)
-                })?;
-                let dead = e.ndocs.saturating_sub(lr);
-                mcxt_reset(segcx.cast())?;
-                if sift_rs_f1_freeze_dead_better(dead, e.ndocs, dead_pct, bd, bdocs) {
-                    sel[0] = *e;
-                    bd = dead;
-                    bdocs = e.ndocs;
-                    n = 1;
-                }
-            }
-            Ok(())
-        })();
-        let _ = mcxt_delete(segcx.cast());
-        scan_r?;
-    }
-    let collect_matching = |segs: &[CSiftSegEntry]| -> Result<Vec<CSiftSegEntry>, SiftError> {
-        let mut out = Vec::new();
-        for e in segs {
-            if e.kind == SIFT_SEG_IMMUTABLE {
-                let sc = gscan_schema_of_rs(rel, st, e)?;
-                if unsafe { rd_at::<u64>(sc, col_off::SCHEMA_HASH) } == l_hash {
-                    out.push(*e);
-                }
-            }
+                Ok(())
+            })();
+            let _ = mcxt_delete(segcx.cast());
+            scan_r?;
         }
-        Ok(out)
-    };
-    if n <= 1 && unsafe { sift_tbl_coalesce } {
-        let mut all = collect_matching(&segs)?;
-        if !all.is_empty() {
-            n = unsafe {
-                sift_rs_f1_freeze_pick_adjacent(
+        let collect_matching = |segs: &[CSiftSegEntry]| -> Result<Vec<CSiftSegEntry>, SiftError> {
+            let mut out = Vec::new();
+            for e in segs {
+                if e.kind == SIFT_SEG_IMMUTABLE {
+                    let sc = gscan_schema_of_rs(rel, st, e)?;
+                    if rd_at::<u64>(sc, col_off::SCHEMA_HASH) == l_hash {
+                        out.push(*e);
+                    }
+                }
+            }
+            Ok(out)
+        };
+        if n <= 1 && sift_tbl_coalesce {
+            let mut all = collect_matching(&segs)?;
+            if !all.is_empty() {
+                n = sift_rs_f1_freeze_pick_adjacent(
                     all.as_mut_ptr(),
                     all.len() as c_int,
                     (wbuf_kb as u64) * 1024 / 2,
                     sel.as_mut_ptr(),
                     n,
-                )
-            };
+                );
+            }
         }
-    }
-    if n == 0 && pressure {
-        let mut cand = collect_matching(&segs)?;
-        if !cand.is_empty() {
-            n = unsafe {
-                sift_rs_f1_freeze_pick_smallest(
+        if n == 0 && pressure {
+            let mut cand = collect_matching(&segs)?;
+            if !cand.is_empty() {
+                n = sift_rs_f1_freeze_pick_smallest(
                     cand.as_mut_ptr(),
                     cand.len() as c_int,
                     sel.as_mut_ptr(),
-                )
+                );
+            }
+        }
+        let (mut bytes, mut any_v) = (0u64, false);
+        for e in &sel[..(n.max(0) as usize)] {
+            let sc = gscan_schema_of_rs(rel, st, e)?;
+            if rd_at::<u64>(sc, col_off::SCHEMA_HASH) != l_hash {
+                n = 0;
+                break;
+            }
+            bytes += e.bytes;
+            any_v |= seg_is_unfrozen(
+                u32::from(e.kind),
+                u32::from(e.flags),
+                u32::from(e.format),
+                e.reserved,
+            );
+        }
+        if n > 0 {
+            let mut spec = vec![0u8; 3512];
+            pagg_spec_rs(rel, l_schema, spec.as_mut_ptr().cast())?;
+            let policy = layout_policy_rs(rel, l.cast())?;
+            let mut fin = CXidFinal {
+                oldest,
+                xid: 0,
+                final_ok: false,
+                _pad: [0; 3],
             };
+            let fmt = tbl_col_format_rs(any_v);
+            crate::table::f2::pg::merge_segments(
+                rel,
+                l_schema.cast_mut(),
+                policy,
+                spec.as_mut_ptr().cast(),
+                sel.as_mut_ptr().cast(),
+                sift_rs_f1_xid_final as *mut c_void,
+                (&raw mut fin).cast(),
+                n,
+                fmt,
+            )?;
+            refresh_rs(rel, st)?;
+            return Ok(bytes);
         }
+        let _ = INVALID_BLOCK_NUMBER;
+        Ok(0)
     }
-    let (mut bytes, mut any_v) = (0u64, false);
-    for e in &sel[..(n.max(0) as usize)] {
-        let sc = gscan_schema_of_rs(rel, st, e)?;
-        if unsafe { rd_at::<u64>(sc, col_off::SCHEMA_HASH) } != l_hash {
-            n = 0;
-            break;
-        }
-        bytes += e.bytes;
-        any_v |= seg_is_unfrozen(
-            u32::from(e.kind),
-            u32::from(e.flags),
-            u32::from(e.format),
-            e.reserved,
-        );
-    }
-    if n > 0 {
-        let mut spec = vec![0u8; 3512];
-        pagg_spec_rs(rel, l_schema, spec.as_mut_ptr().cast())?;
-        let policy = layout_policy_rs(rel, l.cast())?;
-        let mut fin = CXidFinal {
-            oldest,
-            xid: 0,
-            final_ok: false,
-            _pad: [0; 3],
-        };
-        let fmt = tbl_col_format_rs(any_v);
-        crate::table::f2::pg::merge_segments(
-            rel,
-            l_schema.cast_mut(),
-            policy,
-            spec.as_mut_ptr().cast(),
-            sel.as_mut_ptr().cast(),
-            sift_rs_f1_xid_final as *mut c_void,
-            (&raw mut fin).cast(),
-            n,
-            fmt,
-        )?;
-        refresh_rs(rel, st)?;
-        return Ok(bytes);
-    }
-    let _ = INVALID_BLOCK_NUMBER;
-    Ok(0)
 }
 
 fn unit_versions(

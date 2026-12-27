@@ -188,9 +188,7 @@ pub(crate) unsafe fn sift_col_delta_ops_make(
     ctx: *mut c_void,
     visible: unsafe extern "C" fn(*mut c_void, u32, u32) -> bool,
 ) {
-    unsafe {
-        crate::host::sift_col_delta_ops_make(ops.cast(), ctx, visible);
-    }
+    unsafe { crate::host::sift_col_delta_ops_make(ops.cast(), ctx, visible) };
 }
 
 pub use crate::f2::storage::common::check_interrupts;
@@ -244,9 +242,7 @@ impl McxtRestoreGuard {
 impl Drop for McxtRestoreGuard {
     fn drop(&mut self) {
         // SAFETY: restores the prior `CurrentMemoryContext`.
-        unsafe {
-            sift_cd_pg_mcxt_op(2, self.old);
-        }
+        unsafe { sift_cd_pg_mcxt_op(2, self.old) };
     }
 }
 

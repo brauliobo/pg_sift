@@ -445,51 +445,48 @@ unsafe fn try_fact(
     extra: *mut c_void,
     group_exprs: *mut c_void,
 ) -> Result<(), SiftError> {
-    if !fact_ok(root, fact)? {
-        return Ok(());
-    }
-    let mut rte = CSiftAggElemRte::zeroed();
-    if !unnest_rte_inner(root, fact, elem_rel, &mut rte)? {
-        return Ok(());
-    }
-    let elem_id = rel_info(elem_rel)?.i32s[0];
-    let (jok, left) = join_kind(root, elem_id)?;
-    if !jok {
-        return Ok(());
-    }
-    let having = extra_having(extra)?;
-    let in_rows = rel_info(input_rel.cast())?.f64s[0];
-    for_each_source_plan(
-        root,
-        fact,
-        input_rel,
-        output_rel.cast(),
-        |_| Ok(true),
-        |p, _s_i, _rel| {
-            // SAFETY: `p` is valid `AggPlan`.
-            if unsafe { unnest_seed_inner(p, elem_rel, &rte, left)? } {
-                let pv = agg_plan_view(p)?;
-                // SAFETY: `pv` is valid.
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !fact_ok(root, fact)? {
+            return Ok(());
+        }
+        let mut rte = CSiftAggElemRte::zeroed();
+        if !unnest_rte_inner(root, fact, elem_rel, &mut rte)? {
+            return Ok(());
+        }
+        let elem_id = rel_info(elem_rel)?.i32s[0];
+        let (jok, left) = join_kind(root, elem_id)?;
+        if !jok {
+            return Ok(());
+        }
+        let having = extra_having(extra)?;
+        let in_rows = rel_info(input_rel.cast())?.f64s[0];
+        for_each_source_plan(
+            root,
+            fact,
+            input_rel,
+            output_rel.cast(),
+            |_| Ok(true),
+            |p, _s_i, _rel| {
+                if unnest_seed_inner(p, elem_rel, &rte, left)? {
+                    let pv = agg_plan_view(p)?;
+
                     *pv.check_path_avg = pv.has_float8_paths_bounded();
                     unnest_tests_beside_inner(p, &rte, output_rel.cast(), extra, ptr::null())?;
+
+                    let mut cr = requests::PlanAction::default();
+                    cr.arg0 = p;
+                    cr.arg1 = extra;
+                    cr.arg2 = group_exprs;
+                    if cr.execute(18)?.u64s[0] != 0 && unnest_ready_inner(p)? {
+                        let pc = unnest_pairs_cost_inner(p, input_rel)?;
+                        plan_add_path(p, group_exprs, having, 0.0, pc, in_rows)?;
+                    }
                 }
-                let mut cr = requests::PlanAction::default();
-                cr.arg0 = p;
-                cr.arg1 = extra;
-                cr.arg2 = group_exprs;
-                if cr.execute(18)?.u64s[0] != 0
-                    // SAFETY: `p` is valid.
-                    && unsafe { unnest_ready_inner(p)? }
-                {
-                    // SAFETY: `p` is valid.
-                    let pc = unsafe { unnest_pairs_cost_inner(p, input_rel)? };
-                    plan_add_path(p, group_exprs, having, 0.0, pc, in_rows)?;
-                }
-            }
-            Ok(true)
-        },
-    )
+                Ok(true)
+            },
+        )
+    }
 }
 
 /// Exported C-ABI replacement for `sift_agg_unnest_apply_rel`.

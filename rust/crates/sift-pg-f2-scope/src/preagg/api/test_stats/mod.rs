@@ -472,9 +472,7 @@ pub unsafe fn sift_rs_test_preagg_storage_breakdown(
     agg_out: *mut CPreaggBreakdownAgg,
 ) {
     // SAFETY: `agg_out` points to `[CPreaggBreakdownAgg; 2]`.
-    unsafe {
-        sift_test_for_each_part(rel, visit_breakdown_cb, agg_out.cast());
-    }
+    unsafe { sift_test_for_each_part(rel, visit_breakdown_cb, agg_out.cast()) };
 }
 
 /// Computes preagg SoA info across all parts (`sift_rs_test_preagg_soa_info`).
@@ -483,9 +481,7 @@ pub unsafe fn sift_rs_test_preagg_soa_info(
     agg_out: *mut CPreaggSoaInfoAgg,
 ) {
     // SAFETY: `agg_out` points to `[CPreaggSoaInfoAgg; 2]`.
-    unsafe {
-        sift_test_for_each_part(rel, visit_soa_cb, agg_out.cast());
-    }
+    unsafe { sift_test_for_each_part(rel, visit_soa_cb, agg_out.cast()) };
 }
 
 /// Computes contrib tree state metrics (`sift_rs_test_preagg_contrib_tree_state`).

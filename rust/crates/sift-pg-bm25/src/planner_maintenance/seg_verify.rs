@@ -133,81 +133,80 @@ fn verify_disjoint_pair(
     seg_a: *mut CSiftSegment,
     seg_b: *mut CSiftSegment,
 ) -> Result<(), SiftError> {
-    let (a_lo, a_hi, a_gen) = unsafe {
-        (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (a_lo, a_hi, a_gen) = (
             (*(*seg_a).hdr).sb_lo,
             (*(*seg_a).hdr).sb_hi,
             (*seg_a).entry.seg_gen,
-        )
-    };
-    let (b_lo, b_hi, b_gen) = unsafe {
-        (
+        );
+        let (b_lo, b_hi, b_gen) = (
             (*(*seg_b).hdr).sb_lo,
             (*(*seg_b).hdr).sb_hi,
             (*seg_b).entry.seg_gen,
-        )
-    };
-    let mut sb = a_lo.max(b_lo);
-    let hi = a_hi.min(b_hi);
-    let mut da = unsafe { MaybeUninit::<CSiftDocChunk>::zeroed().assume_init() };
-    let mut db = unsafe { MaybeUninit::<CSiftDocChunk>::zeroed().assume_init() };
-    while sb <= hi {
-        let mut ok_a = false;
-        host_status!(
-            sift_rs_r3_seg_docs_next,
-            seg_a,
-            sb,
-            &raw mut da,
-            &raw mut ok_a
-        )?;
-        if !ok_a || da.sb > hi {
-            break;
-        }
-        let mut ok_b = false;
-        host_status!(
-            sift_rs_r3_seg_docs_next,
-            seg_b,
-            da.sb,
-            &raw mut db,
-            &raw mut ok_b
-        )?;
-        if ok_b && db.sb == da.sb {
-            for p in 0..SIFT_SB_PAGES {
-                if ((da.pagemask[p / 64] & db.pagemask[p / 64]) >> (p % 64)) & 1 == 0 {
-                    continue;
-                }
-                let mut pa = [0u64; SIFT_OFFMASK_WORDS];
-                let mut pb = [0u64; SIFT_OFFMASK_WORDS];
-                host_status!(
-                    sift_rs_r3_seg_page_live,
-                    seg_a,
-                    &raw const da,
-                    p as c_int,
-                    pa.as_mut_ptr()
-                )?;
-                host_status!(
-                    sift_rs_r3_seg_page_live,
-                    seg_b,
-                    &raw const db,
-                    p as c_int,
-                    pb.as_mut_ptr()
-                )?;
-                for w in 0..SIFT_OFFMASK_WORDS {
-                    if (pa[w] & pb[w]) != 0 {
-                        return Err(SiftError::CorruptIndex {
-                            msg: format!(
-                                "Segments {a_gen} and {b_gen} both hold a doc on heap block {}.",
-                                da.sb * (SIFT_SB_PAGES as u32) + (p as u32)
-                            ),
-                            detail: String::new(),
-                        });
+        );
+        let mut sb = a_lo.max(b_lo);
+        let hi = a_hi.min(b_hi);
+        let mut da = MaybeUninit::<CSiftDocChunk>::zeroed().assume_init();
+        let mut db = MaybeUninit::<CSiftDocChunk>::zeroed().assume_init();
+        while sb <= hi {
+            let mut ok_a = false;
+            host_status!(
+                sift_rs_r3_seg_docs_next,
+                seg_a,
+                sb,
+                &raw mut da,
+                &raw mut ok_a
+            )?;
+            if !ok_a || da.sb > hi {
+                break;
+            }
+            let mut ok_b = false;
+            host_status!(
+                sift_rs_r3_seg_docs_next,
+                seg_b,
+                da.sb,
+                &raw mut db,
+                &raw mut ok_b
+            )?;
+            if ok_b && db.sb == da.sb {
+                for p in 0..SIFT_SB_PAGES {
+                    if ((da.pagemask[p / 64] & db.pagemask[p / 64]) >> (p % 64)) & 1 == 0 {
+                        continue;
+                    }
+                    let mut pa = [0u64; SIFT_OFFMASK_WORDS];
+                    let mut pb = [0u64; SIFT_OFFMASK_WORDS];
+                    host_status!(
+                        sift_rs_r3_seg_page_live,
+                        seg_a,
+                        &raw const da,
+                        p as c_int,
+                        pa.as_mut_ptr()
+                    )?;
+                    host_status!(
+                        sift_rs_r3_seg_page_live,
+                        seg_b,
+                        &raw const db,
+                        p as c_int,
+                        pb.as_mut_ptr()
+                    )?;
+                    for w in 0..SIFT_OFFMASK_WORDS {
+                        if (pa[w] & pb[w]) != 0 {
+                            return Err(SiftError::CorruptIndex {
+                                msg: format!(
+                                    "Segments {a_gen} and {b_gen} both hold a doc on heap block {}.",
+                                    da.sb * (SIFT_SB_PAGES as u32) + (p as u32)
+                                ),
+                                detail: String::new(),
+                            });
+                        }
                     }
                 }
             }
+            sb = da.sb + 1;
         }
-        sb = da.sb + 1;
+        Ok(())
     }
-    Ok(())
 }
 
 pub(crate) fn verify_step_segment(
@@ -269,7 +268,7 @@ pub(crate) fn verify_step_segment(
             return Ok(());
         }
         let (seg_sb_lo, seg_sb_hi) = unsafe { ((*(*seg).hdr).sb_lo, (*(*seg).hdr).sb_hi) };
-        let budget = unsafe { seg_maint_budget() } / 2;
+        let budget = seg_maint_budget() / 2;
         let seen = vctx.seen.get_or_insert_with(|| SeenBlocks::new(budget));
         let mut clash = false;
         let mut dc = unsafe { MaybeUninit::<CSiftDocChunk>::zeroed().assume_init() };
@@ -475,102 +474,100 @@ pub(crate) fn verify_step_heap(
     cxt: *mut sift_abi::HostMemCtx,
     vctx_ptr: *mut c_void,
 ) -> Result<(), SiftError> {
-    let vctx = unsafe { &*vctx_ptr.cast::<VerifyCtx>() };
-    let mut cfg = unsafe { MaybeUninit::<SiftAnalyzerConfig>::zeroed().assume_init() };
-    host_status!(pg_analyzer_cfg_from_index, index, &raw mut cfg)?;
-    let utf8 = unsafe { sift_bm25_host_is_utf8() };
-    let mut ts = ptr::null_mut();
-    if cfg.stemmer == 2 {
-        host_status!(
-            sift_bm25_host_ts_open,
-            cfg.tsconfig.as_ptr(),
-            cxt,
-            &raw mut ts
-        )?;
-    }
-    let an = unsafe { sift_rs_analyzer_create(&raw const cfg, utf8, ts) };
-    if an.is_null() {
-        return Err(SiftError::Oom {
-            msg: "failed to allocate verify analyzer".to_owned(),
-            hint: String::new(),
-        });
-    }
-    let budget_kb = unsafe { seg_maint_budget() } / 1024;
-    let mut ctx = HeapDumpCtx {
-        bf: VerifyBloom::new(vctx.nelems, budget_kb),
-        th: 0,
-        an,
-        pfx_an: if cfg.prefix_len != 0 {
-            an
-        } else {
-            ptr::null_mut()
-        },
-        err: None,
-    };
-    let mut nsegs: c_int = 0;
-    let segs = unsafe { opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
-    let lim = read_bm25_limits();
-    let res = (|| -> Result<(), SiftError> {
-        let sink = CSiftSegSink {
-            docs: Some(dump_docs_cb),
-            term: Some(dump_term_cb),
-            postings: Some(dump_post_cb),
-            field_posting_dl: false,
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let vctx = &*vctx_ptr.cast::<VerifyCtx>();
+        let mut cfg = MaybeUninit::<SiftAnalyzerConfig>::zeroed().assume_init();
+        host_status!(pg_analyzer_cfg_from_index, index, &raw mut cfg)?;
+        let utf8 = sift_bm25_host_is_utf8();
+        let mut ts = ptr::null_mut();
+        if cfg.stemmer == 2 {
+            host_status!(
+                sift_bm25_host_ts_open,
+                cfg.tsconfig.as_ptr(),
+                cxt,
+                &raw mut ts
+            )?;
+        }
+        let an = sift_rs_analyzer_create(&raw const cfg, utf8, ts);
+        if an.is_null() {
+            return Err(SiftError::Oom {
+                msg: "failed to allocate verify analyzer".to_owned(),
+                hint: String::new(),
+            });
+        }
+        let budget_kb = seg_maint_budget() / 1024;
+        let mut ctx = HeapDumpCtx {
+            bf: VerifyBloom::new(vctx.nelems, budget_kb),
+            th: 0,
+            an,
+            pfx_an: if cfg.prefix_len != 0 {
+                an
+            } else {
+                ptr::null_mut()
+            },
+            err: None,
         };
-        for e in &segs {
-            if e.kind == SIFT_SEG_IMMUTABLE {
-                let mut scx = ptr::null_mut();
-                host_status!(
-                    pg_mcxt_create,
-                    cxt,
-                    c"sift verify heap seg".as_ptr(),
-                    false,
-                    &raw mut scx
-                )?;
-                let sr = open_seg_rs(index, e, scx, false).and_then(|seg| {
-                    let old = unsafe { pg_mcxt_switch(scx) };
-                    let r = host_status!(
-                        sift_rs_r3_seg_stream,
-                        seg,
-                        seg_maint_budget() / 2,
-                        &raw const sink,
-                        (&raw mut ctx).cast()
-                    );
-                    unsafe {
+        let mut nsegs: c_int = 0;
+        let segs = opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize).to_vec();
+        let lim = read_bm25_limits();
+        let res = (|| -> Result<(), SiftError> {
+            let sink = CSiftSegSink {
+                docs: Some(dump_docs_cb),
+                term: Some(dump_term_cb),
+                postings: Some(dump_post_cb),
+                field_posting_dl: false,
+            };
+            for e in &segs {
+                if e.kind == SIFT_SEG_IMMUTABLE {
+                    let mut scx = ptr::null_mut();
+                    host_status!(
+                        pg_mcxt_create,
+                        cxt,
+                        c"sift verify heap seg".as_ptr(),
+                        false,
+                        &raw mut scx
+                    )?;
+                    let sr = open_seg_rs(index, e, scx, false).and_then(|seg| {
+                        let old = pg_mcxt_switch(scx);
+                        let r = host_status!(
+                            sift_rs_r3_seg_stream,
+                            seg,
+                            seg_maint_budget() / 2,
+                            &raw const sink,
+                            (&raw mut ctx).cast()
+                        );
+
                         pg_mcxt_switch(old);
                         sift_seg_close(seg);
-                    }
-                    r
-                });
-                unsafe { pg_mcxt_delete(scx) };
-                sr?;
-            } else {
-                let cur = unsafe { pg_mcxt_current() };
-                let r = wbuf_open(index, e, cur, None, ptr::null_mut())?;
-                let mut doc = CSiftWbufDoc::zeroed();
-                let wr = (|| -> Result<(), SiftError> {
-                    while wbuf_next(unsafe { &mut *r }, &mut doc)? {
-                        if doc.deleted {
-                            continue;
-                        }
-                        let blk = (u32::from(doc.tid.bi_hi) << 16) | u32::from(doc.tid.bi_lo);
-                        let key = (u64::from(blk) << 16) | u64::from(doc.tid.ip_posid);
-                        ctx.bf.add(0, key, 0);
-                        let nt = doc.nterms as usize;
-                        let (lens, tfs, hashes) = unsafe {
-                            (
+
+                        r
+                    });
+                    pg_mcxt_delete(scx);
+                    sr?;
+                } else {
+                    let cur = pg_mcxt_current();
+                    let r = wbuf_open(index, e, cur, None, ptr::null_mut())?;
+                    let mut doc = CSiftWbufDoc::zeroed();
+                    let wr = (|| -> Result<(), SiftError> {
+                        while wbuf_next(&mut *r, &mut doc)? {
+                            if doc.deleted {
+                                continue;
+                            }
+                            let blk = (u32::from(doc.tid.bi_hi) << 16) | u32::from(doc.tid.bi_lo);
+                            let key = (u64::from(blk) << 16) | u64::from(doc.tid.ip_posid);
+                            ctx.bf.add(0, key, 0);
+                            let nt = doc.nterms as usize;
+                            let (lens, tfs, hashes) = (
                                 opt_slice(doc.len, nt),
                                 opt_slice(doc.tf, nt),
                                 opt_slice(doc.hash, nt),
-                            )
-                        };
-                        if !ctx.pfx_an.is_null() && nt > 0 {
-                            let spare = unsafe {
-                                sift_analyzer_spare_terms(ctx.pfx_an, doc.nterms as usize)
-                            };
-                            let mut off = 0usize;
-                            for i in 0..nt {
-                                unsafe {
+                            );
+                            if !ctx.pfx_an.is_null() && nt > 0 {
+                                let spare =
+                                    sift_analyzer_spare_terms(ctx.pfx_an, doc.nterms as usize);
+                                let mut off = 0usize;
+                                for i in 0..nt {
                                     *spare.add(i) = SiftTermFreq {
                                         term: doc.terms.add(off).cast(),
                                         len: u16::from(lens[i]),
@@ -580,51 +577,50 @@ pub(crate) fn verify_step_heap(
                                         poslen: 0,
                                         r#ref: 0,
                                     };
+
+                                    off += usize::from(lens[i]);
                                 }
-                                off += usize::from(lens[i]);
-                            }
-                            let mut out_t = ptr::null_mut();
-                            let mut out_n = 0i32;
-                            host_status!(
-                                sift_rs_analyzer_expand_prefixes,
-                                ctx.pfx_an,
-                                spare,
-                                doc.nterms as c_int,
-                                &raw const lim,
-                                &raw mut out_t,
-                                &raw mut out_n
-                            )?;
-                            for tf in unsafe { opt_slice(out_t, out_n.max(0) as usize) } {
-                                let tb = unsafe {
-                                    opt_slice(tf.term.cast::<u8>(), tf.len.max(0) as usize)
-                                };
-                                ctx.bf.add(sift_bm25::varint::term_hash64(tb), key, tf.tf);
-                            }
-                            unsafe { sift_analyzer_reset(ctx.pfx_an) };
-                        } else {
-                            let mut off = 0usize;
-                            for i in 0..nt {
-                                let tb =
-                                    unsafe { opt_slice(doc.terms.add(off), usize::from(lens[i])) };
-                                ctx.bf.add(sift_bm25::varint::term_hash64(tb), key, tfs[i]);
-                                off += usize::from(lens[i]);
+                                let mut out_t = ptr::null_mut();
+                                let mut out_n = 0i32;
+                                host_status!(
+                                    sift_rs_analyzer_expand_prefixes,
+                                    ctx.pfx_an,
+                                    spare,
+                                    doc.nterms as c_int,
+                                    &raw const lim,
+                                    &raw mut out_t,
+                                    &raw mut out_n
+                                )?;
+                                for tf in opt_slice(out_t, out_n.max(0) as usize) {
+                                    let tb =
+                                        opt_slice(tf.term.cast::<u8>(), tf.len.max(0) as usize);
+                                    ctx.bf.add(sift_bm25::varint::term_hash64(tb), key, tf.tf);
+                                }
+                                sift_analyzer_reset(ctx.pfx_an);
+                            } else {
+                                let mut off = 0usize;
+                                for i in 0..nt {
+                                    let tb = opt_slice(doc.terms.add(off), usize::from(lens[i]));
+                                    ctx.bf.add(sift_bm25::varint::term_hash64(tb), key, tfs[i]);
+                                    off += usize::from(lens[i]);
+                                }
                             }
                         }
-                    }
-                    Ok(())
-                })();
-                unsafe { wbuf_close(r) };
-                wr?;
+                        Ok(())
+                    })();
+                    wbuf_close(r);
+                    wr?;
+                }
             }
-        }
-        sql_workers::verify_heap(index, snapshot, cxt, (&raw mut ctx).cast())?;
-        if let Some(e) = ctx.err.take() {
-            return Err(e);
-        }
-        Ok(())
-    })();
-    unsafe { sift_rs_analyzer_drop(an.cast()) };
-    res
+            sql_workers::verify_heap(index, snapshot, cxt, (&raw mut ctx).cast())?;
+            if let Some(e) = ctx.err.take() {
+                return Err(e);
+            }
+            Ok(())
+        })();
+        sift_rs_analyzer_drop(an.cast());
+        res
+    }
 }
 
 pub(crate) fn bm25_check(

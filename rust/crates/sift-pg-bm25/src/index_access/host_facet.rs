@@ -12,7 +12,7 @@ use sift_pg_core::bm25_simd::SiftGrp;
 
 /* ---- Facet / RLS / Reduce / F2 leaves (bm25a_leaf_facet) ---- */
 
-pub(crate) unsafe fn bm25a_facet_stat_inc(kind: c_int, val: u64) {
+pub(crate) fn bm25a_facet_stat_inc(kind: c_int, val: u64) {
     let a = Bm25aCall::new(()).ints([i64::from(kind)]).uints([val]);
     unsafe { a.invoke_infallible(bm25a_leaf_facet, 0) };
 }
@@ -85,14 +85,14 @@ pub(crate) unsafe fn bm25a_facet_reduce_op_try(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if op >= 6 {
-        return unsafe {
-            crate::index_access::facet_exec::facet_reduce_spool_op_rs(
-                op, kb, term, term_len, count, state_slot, out_buf, out_len, out_count, err,
-            )
-        };
-    }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if op >= 6 {
+            return crate::index_access::facet_exec::facet_reduce_spool_op_rs(
+                op, kb, term, term_len, count, state_slot, out_buf, out_len, out_count, err,
+            );
+        }
+
         crate::index_access::facet_access::facet_reduce_op_rs(
             op, rsinfo, partial, kb, lim, term, term_len, count, state_slot, out_buf, out_cap,
             out_len, out_count, ok_out, err,

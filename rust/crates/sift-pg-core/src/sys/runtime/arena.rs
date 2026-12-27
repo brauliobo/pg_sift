@@ -196,26 +196,23 @@ unsafe fn scoped_alloc_impl(
     align: usize,
     zero: bool,
 ) -> *mut c_void {
-    // SAFETY: `sc` is non-null and its `arena` and `err` are valid for the scope lifetime.
-    let p = unsafe {
-        if zero {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = if zero {
             arena_bump_zero((*sc).arena, n, align)
         } else {
             arena_bump((*sc).arena, n, align)
-        }
-    };
-    if p.is_null() {
-        // SAFETY: populates `sc.err` with zero live `Drop` locals, then unwinds to `SIFT_ARENA_TRY`.
-        unsafe {
+        };
+        if p.is_null() {
             fill_arena_full((*sc).err, (*sc).arena, n);
             sift_util_scope_longjmp(sc);
         }
+        p.cast()
     }
-    p.cast()
 }
 
 #[inline]
-unsafe fn host_alloc_or_raise(n: usize, align: usize, zero: bool) -> *mut c_void {
+fn host_alloc_or_raise(n: usize, align: usize, zero: bool) -> *mut c_void {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_host_alloc` runs inside `SIFT_HOST_TRY` and never longjmps.
     let p = unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), n, align, zero, &mut eb) };
@@ -234,43 +231,42 @@ unsafe fn host_alloc_or_raise(n: usize, align: usize, zero: bool) -> *mut c_void
 /// `cx` must be null or a valid host `MemoryContext`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_arena_create(cx: *mut c_void, cap: usize) -> *mut CShmArena {
-    let mut eb = SiftErrBuf::zeroed();
-    let Some(total) = SIFT_ARENA_ALIGN.checked_add(cap) else {
-        eb.set(SiftStatus::ErrOom, "arena allocation size overflow", "", "");
-        // SAFETY: zero live `Drop` locals; `sift_util_raise` diverges.
-        unsafe { sift_util_raise(ptr::null_mut(), SiftStatus::ErrOom, &eb) };
-    };
-    // SAFETY: `sift_util_alloc_huge_aligned` uses `UTIL_TRY` and never longjmps.
-    let slab = unsafe { sift_util_alloc_huge_aligned(cx, total, SIFT_ARENA_ALIGN, &mut eb) };
-    if slab.is_null() {
-        let st = SiftStatus::from_u32(eb.status);
-        let eff = if st.is_ok() { SiftStatus::ErrOom } else { st };
-        // SAFETY: zero live `Drop` locals; `sift_util_raise` diverges.
-        unsafe { sift_util_raise(ptr::null_mut(), eff, &eb) };
-    }
-    let a = slab.cast::<CShmArena>();
-    // SAFETY: `slab` is 64-byte aligned and holds `SIFT_ARENA_ALIGN + cap` writable bytes.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let Some(total) = SIFT_ARENA_ALIGN.checked_add(cap) else {
+            eb.set(SiftStatus::ErrOom, "arena allocation size overflow", "", "");
+            sift_util_raise(ptr::null_mut(), SiftStatus::ErrOom, &eb);
+        };
+        let slab = sift_util_alloc_huge_aligned(cx, total, SIFT_ARENA_ALIGN, &mut eb);
+        if slab.is_null() {
+            let st = SiftStatus::from_u32(eb.status);
+            let eff = if st.is_ok() { SiftStatus::ErrOom } else { st };
+            sift_util_raise(ptr::null_mut(), eff, &eb);
+        }
+        let a = slab.cast::<CShmArena>();
+
         (*a).base = slab.cast::<u8>().add(SIFT_ARENA_ALIGN);
         (*a).cap = cap;
         (*a).used = 0;
         (*a).high_water = 0;
+
+        a
     }
-    a
 }
 
 /// # Safety
 /// `align` must be a non-zero power of two.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_alloc_aligned(n: usize, align: usize) -> *mut c_void {
-    // SAFETY: reads thread-local scope pointer.
-    let sc = unsafe { sift_util_scope_get() };
-    if sc.is_null() {
-        // SAFETY: backend path with zero live `Drop` locals.
-        unsafe { host_alloc_or_raise(n, align, false) }
-    } else {
-        // SAFETY: worker scope path with zero live `Drop` locals.
-        unsafe { scoped_alloc_impl(sc, n, align, false) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sc = sift_util_scope_get();
+        if sc.is_null() {
+            host_alloc_or_raise(n, align, false)
+        } else {
+            scoped_alloc_impl(sc, n, align, false)
+        }
     }
 }
 
@@ -278,14 +274,14 @@ pub unsafe extern "C" fn sift_alloc_aligned(n: usize, align: usize) -> *mut c_vo
 /// Must be called with a valid host memory context or active `SiftScope`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_alloc(n: usize) -> *mut c_void {
-    // SAFETY: reads thread-local scope pointer.
-    let sc = unsafe { sift_util_scope_get() };
-    if sc.is_null() {
-        // SAFETY: backend path with zero live `Drop` locals.
-        unsafe { host_alloc_or_raise(n, 0, false) }
-    } else {
-        // SAFETY: worker scope path with zero live `Drop` locals.
-        unsafe { scoped_alloc_impl(sc, n, SIFT_ARENA_ALIGN, false) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sc = sift_util_scope_get();
+        if sc.is_null() {
+            host_alloc_or_raise(n, 0, false)
+        } else {
+            scoped_alloc_impl(sc, n, SIFT_ARENA_ALIGN, false)
+        }
     }
 }
 
@@ -293,14 +289,14 @@ pub unsafe extern "C" fn sift_alloc(n: usize) -> *mut c_void {
 /// Must be called with a valid host memory context or active `SiftScope`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_alloc0(n: usize) -> *mut c_void {
-    // SAFETY: reads thread-local scope pointer.
-    let sc = unsafe { sift_util_scope_get() };
-    if sc.is_null() {
-        // SAFETY: backend path with zero live `Drop` locals.
-        unsafe { host_alloc_or_raise(n, 0, true) }
-    } else {
-        // SAFETY: worker scope path with zero live `Drop` locals.
-        unsafe { scoped_alloc_impl(sc, n, SIFT_ARENA_ALIGN, true) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sc = sift_util_scope_get();
+        if sc.is_null() {
+            host_alloc_or_raise(n, 0, true)
+        } else {
+            scoped_alloc_impl(sc, n, SIFT_ARENA_ALIGN, true)
+        }
     }
 }
 
@@ -308,12 +304,11 @@ pub unsafe extern "C" fn sift_alloc0(n: usize) -> *mut c_void {
 /// `p` must be a pointer returned by `sift_alloc*` or `palloc*`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_free(p: *mut c_void) {
-    let addr = p as usize;
-    // SAFETY: walks thread-local scope chain; arena pointers (including end pointer) are no-ops.
-    let mut sc = unsafe { sift_util_scope_get() };
-    while !sc.is_null() {
-        // SAFETY: `sc` and `(*sc).arena` are valid while the scope is active.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let addr = p as usize;
+        let mut sc = sift_util_scope_get();
+        while !sc.is_null() {
             let a = &*(*sc).arena;
             let base = a.base as usize;
             if addr >= base && addr <= base.wrapping_add(a.cap) {
@@ -321,9 +316,8 @@ pub unsafe extern "C" fn sift_free(p: *mut c_void) {
             }
             sc = (*sc).prev;
         }
+        sift_host_free(p);
     }
-    // SAFETY: `p` is not owned by any active scope arena; release via host `pfree`.
-    unsafe { sift_host_free(p) };
 }
 
 /// Re-raises a worker `SiftErr` on the backend.
@@ -332,56 +326,55 @@ pub unsafe extern "C" fn sift_free(p: *mut c_void) {
 /// `rel` must be null or a valid `Relation`; `err` must point to a valid `SiftErr`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_err_rethrow(rel: *mut HostRel, err: *const CShmErr) -> ! {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: caller guarantees `err` is valid.
-    let e = unsafe { &*err };
-    let st = match e.code {
-        SIFT_ERR_CORRUPT => {
-            eb.msg_len = copy_cbytes(&mut eb.msg, &e.msg);
-            SiftStatus::ErrCorruptData
-        }
-        SIFT_ERR_UNSUPPORTED => {
-            eb.msg_len = copy_cbytes(&mut eb.msg, &e.msg);
-            if !e.hint.is_null() {
-                // SAFETY: `e.hint` is a NUL-terminated string literal when non-null.
-                let hs = unsafe { CStr::from_ptr(e.hint) }.to_bytes();
-                eb.hint_len = copy_cbytes(&mut eb.hint, hs);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let e = &*err;
+        let st = match e.code {
+            SIFT_ERR_CORRUPT => {
+                eb.msg_len = copy_cbytes(&mut eb.msg, &e.msg);
+                SiftStatus::ErrCorruptData
             }
-            SiftStatus::ErrUnsupported
-        }
-        SIFT_ERR_RANGE => {
-            eb.msg_len = copy_cbytes(&mut eb.msg, &e.msg);
-            SiftStatus::ErrRange
-        }
-        SIFT_ERR_INVALID_PARAM => {
-            eb.msg_len = copy_cbytes(&mut eb.msg, &e.msg);
-            SiftStatus::ErrInvalidParam
-        }
-        SIFT_ERR_LIMIT => {
-            eb.msg_len = copy_cbytes(&mut eb.msg, &e.msg);
-            if !e.hint.is_null() {
-                // SAFETY: `e.hint` is a NUL-terminated string literal when non-null.
-                let hs = unsafe { CStr::from_ptr(e.hint) }.to_bytes();
-                eb.hint_len = copy_cbytes(&mut eb.hint, hs);
+            SIFT_ERR_UNSUPPORTED => {
+                eb.msg_len = copy_cbytes(&mut eb.msg, &e.msg);
+                if !e.hint.is_null() {
+                    let hs = CStr::from_ptr(e.hint).to_bytes();
+                    eb.hint_len = copy_cbytes(&mut eb.hint, hs);
+                }
+                SiftStatus::ErrUnsupported
             }
-            SiftStatus::ErrLimit
-        }
-        other => {
-            let mut fmt = StackFmt::<512>::new();
-            let raw_msg = CStr::from_bytes_until_nul(&e.msg)
-                .ok()
-                .and_then(|c| c.to_str().ok())
-                .unwrap_or("");
-            let _ = write!(
-                fmt,
-                "sift: the worker error {} is not an error of the statement: {}",
-                other as i32, raw_msg
-            );
-            eb.msg_len = fmt.copy_into(&mut eb.msg) as u32;
-            SiftStatus::ErrInvariant
-        }
-    };
-    eb.status = st as u32;
-    // SAFETY: zero live `Drop` locals; `sift_util_raise` diverges.
-    unsafe { sift_util_raise(rel, st, &eb) };
+            SIFT_ERR_RANGE => {
+                eb.msg_len = copy_cbytes(&mut eb.msg, &e.msg);
+                SiftStatus::ErrRange
+            }
+            SIFT_ERR_INVALID_PARAM => {
+                eb.msg_len = copy_cbytes(&mut eb.msg, &e.msg);
+                SiftStatus::ErrInvalidParam
+            }
+            SIFT_ERR_LIMIT => {
+                eb.msg_len = copy_cbytes(&mut eb.msg, &e.msg);
+                if !e.hint.is_null() {
+                    let hs = CStr::from_ptr(e.hint).to_bytes();
+                    eb.hint_len = copy_cbytes(&mut eb.hint, hs);
+                }
+                SiftStatus::ErrLimit
+            }
+            other => {
+                let mut fmt = StackFmt::<512>::new();
+                let raw_msg = CStr::from_bytes_until_nul(&e.msg)
+                    .ok()
+                    .and_then(|c| c.to_str().ok())
+                    .unwrap_or("");
+                let _ = write!(
+                    fmt,
+                    "sift: the worker error {} is not an error of the statement: {}",
+                    other as i32, raw_msg
+                );
+                eb.msg_len = fmt.copy_into(&mut eb.msg) as u32;
+                SiftStatus::ErrInvariant
+            }
+        };
+        eb.status = st as u32;
+        sift_util_raise(rel, st, &eb);
+    }
 }

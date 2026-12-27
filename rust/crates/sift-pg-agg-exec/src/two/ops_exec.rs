@@ -96,7 +96,7 @@ pub(super) unsafe fn find_arm_agg_st(mut p: *mut c_void) -> Result<*mut c_void, 
     Ok(ptr::null_mut())
 }
 
-pub(super) unsafe fn state_op(io: &mut CTgvIo) -> Result<(), SiftError> {
+pub(super) fn state_op(io: &mut CTgvIo) -> Result<(), SiftError> {
     // SAFETY: The custom-scan state operation executes under the C host error boundary.
     unsafe {
         sift_pg_base::host_result!(crate::shared::externs::two_host(
@@ -110,7 +110,7 @@ unsafe fn two_custom_ps(
     st_ptr: *mut sift_abi::PgCustomScanState,
 ) -> Result<*mut c_void, SiftError> {
     let mut io_q = CTgvIo::default().ptrs((st_ptr,));
-    unsafe { state_op(&mut io_q)? };
+    state_op(&mut io_q)?;
     let [_, custom_plans, ..] = io_q.p;
     Ok(custom_plans)
 }

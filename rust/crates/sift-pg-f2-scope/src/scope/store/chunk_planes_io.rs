@@ -275,35 +275,33 @@ pub(crate) unsafe fn sift_rs_f2b_copy_reused_chunk(
     align_page: bool,
     off_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let (out_len, has_mark, has_mark_reused, ref_reused) = super::scope_write_meta(out);
-    if ref_reused && (old_off & SIFT_SCOPE_EXTENT_BIT) != 0 {
-        *off_out = old_off;
-        return Ok(());
-    }
-    let old_has_cow = if old.is_null() {
-        false
-    } else {
-        // SAFETY: `old` is a valid non-null `ScopeChunkReader *`.
-        unsafe { sift_f2b_hook_ctree_has_cow(old.cast()) }
-    };
-    if has_mark_reused
-        && old_has_cow
-        && super::scope_write_try_mark_reused(
-            out,
-            old_off,
-            u64::from(old_len),
-            SEC_SCOPE_COW_CHUNK,
-        )?
-    {
-        *off_out = out_len;
-        return Ok(());
-    }
-    // SAFETY: updates optional testing counters.
-    unsafe { sift_f2b_hook_chunk_stats_add(4, u64::from(old_len)) };
-    let read_packed = |off_p: u64, dst_b: &mut [u8]| -> Result<(), SiftError> {
-        super::call_eb(|eb| {
-            // SAFETY: guarded packed read inside `SIFT_HOST_TRY`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (out_len, has_mark, has_mark_reused, ref_reused) = super::scope_write_meta(out);
+        if ref_reused && (old_off & SIFT_SCOPE_EXTENT_BIT) != 0 {
+            *off_out = old_off;
+            return Ok(());
+        }
+        let old_has_cow = if old.is_null() {
+            false
+        } else {
+            sift_f2b_hook_ctree_has_cow(old.cast())
+        };
+        if has_mark_reused
+            && old_has_cow
+            && super::scope_write_try_mark_reused(
+                out,
+                old_off,
+                u64::from(old_len),
+                SEC_SCOPE_COW_CHUNK,
+            )?
+        {
+            *off_out = out_len;
+            return Ok(());
+        }
+        sift_f2b_hook_chunk_stats_add(4, u64::from(old_len));
+        let read_packed = |off_p: u64, dst_b: &mut [u8]| -> Result<(), SiftError> {
+            super::call_eb(|eb| {
                 sift_f2b_hook_ctree_packed_read(
                     old,
                     off_p,
@@ -311,32 +309,32 @@ pub(crate) unsafe fn sift_rs_f2b_copy_reused_chunk(
                     dst_b.as_mut_ptr().cast(),
                     eb,
                 )
+            })
+        };
+        let off = if align_page && u64::from(old_len) <= (SIFT_PAGE_PAYLOAD as u64) {
+            let mut buf = vec![0u8; old_len as usize];
+            read_packed(old_off, &mut buf)?;
+            sift_rs_f2b_align_chunk_out(out, old_len)?;
+            super::scope_write_bytes(out, &buf)?;
+            super::scope_write_meta(out).0 - u64::from(old_len)
+        } else {
+            let start = out_len;
+            let mut buf = vec![0u8; SIFT_SCOPE_CHUNK_BYTES];
+            let mut at = 0u32;
+            while at < old_len {
+                let n = (old_len - at).min(SIFT_SCOPE_CHUNK_BYTES as u32) as usize;
+                read_packed(old_off + u64::from(at), &mut buf[..n])?;
+                super::scope_write_bytes(out, &buf[..n])?;
+                at += n as u32;
             }
-        })
-    };
-    let off = if align_page && u64::from(old_len) <= (SIFT_PAGE_PAYLOAD as u64) {
-        let mut buf = vec![0u8; old_len as usize];
-        read_packed(old_off, &mut buf)?;
-        unsafe { sift_rs_f2b_align_chunk_out(out, old_len) }?;
-        super::scope_write_bytes(out, &buf)?;
-        super::scope_write_meta(out).0 - u64::from(old_len)
-    } else {
-        let start = out_len;
-        let mut buf = vec![0u8; SIFT_SCOPE_CHUNK_BYTES];
-        let mut at = 0u32;
-        while at < old_len {
-            let n = (old_len - at).min(SIFT_SCOPE_CHUNK_BYTES as u32) as usize;
-            read_packed(old_off + u64::from(at), &mut buf[..n])?;
-            super::scope_write_bytes(out, &buf[..n])?;
-            at += n as u32;
+            start
+        };
+        if has_mark && old_len > 0 {
+            sift_f2b_hook_write_mark(out, off, u64::from(old_len), SEC_SCOPE_COW_CHUNK)?;
         }
-        start
-    };
-    if has_mark && old_len > 0 {
-        unsafe { sift_f2b_hook_write_mark(out, off, u64::from(old_len), SEC_SCOPE_COW_CHUNK) }?;
+        *off_out = off;
+        Ok(())
     }
-    *off_out = off;
-    Ok(())
 }
 
 /* ---- chunk_tree_verify.c ---- */
@@ -350,9 +348,9 @@ pub unsafe fn sift_rs_f2b_ctree_verify(
     part: *const sift_pg_col::host::types::CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `sift_f2b_hook_ctree_verify_part` runs inside `SIFT_HOST_TRY`.
-        unsafe { host_result!(sift_f2b_hook_ctree_verify_part(rel, part)) }
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || host_result!(sift_f2b_hook_ctree_verify_part(rel, part));
+        crate::guard::run_ffi(err, _f)
+    }
 }

@@ -331,13 +331,13 @@ pub unsafe extern "C" fn sift_rs_fsm_effective_high_water(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if hw <= nblocks && !out.is_null() {
-        // SAFETY: `out` is non-null and writable per caller contract.
-        unsafe { *out = hw };
-        return SiftStatus::Ok;
-    }
-    // SAFETY: forwards validated caller contract to `query_slab_dir`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if hw <= nblocks && !out.is_null() {
+            *out = hw;
+            return SiftStatus::Ok;
+        }
+
         query_slab_dir(
             rel,
             out,

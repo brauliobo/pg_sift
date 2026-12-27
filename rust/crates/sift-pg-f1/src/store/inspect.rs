@@ -104,15 +104,9 @@ pub unsafe extern "C" fn sift_rs_f1_inspect_status_bytes(
     let used = size - free;
     // SAFETY: caller passes valid stack output pointers.
     unsafe {
-        if !size_out.is_null() {
-            *size_out = size;
-        }
-        if !meta_out.is_null() {
-            *meta_out = meta;
-        }
-        if !used_out.is_null() {
-            *used_out = used;
-        }
+        sift_pg_base::guard::write_opt(size_out, size);
+        sift_pg_base::guard::write_opt(meta_out, meta);
+        sift_pg_base::guard::write_opt(used_out, used);
     }
 }
 

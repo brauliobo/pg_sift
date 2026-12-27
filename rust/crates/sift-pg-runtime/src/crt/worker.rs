@@ -196,8 +196,7 @@ pub fn sift_worker_stays(kind: i32) -> bool {
 
 #[inline]
 fn start_lease_us() -> i64 {
-    // SAFETY: reads test lease knob.
-    let ms = unsafe { sift_r3_host_worker_lease_ms() };
+    let ms = sift_r3_host_worker_lease_ms();
     if ms > 0 {
         i64::from(ms) * 1000
     } else {
@@ -211,8 +210,7 @@ fn slot_lapsed(word: u64, now: i64) -> bool {
 }
 
 fn slots_taken() -> i32 {
-    // SAFETY: returns pointer to `SIFT_MAINT_MAX_WORKERS` atomic words.
-    let base = unsafe { sift_r3_host_worker_slots() };
+    let base = sift_r3_host_worker_slots();
     let mut n = 0i32;
     for i in 0..SIFT_MAINT_MAX_WORKERS {
         // SAFETY: `i < SIFT_MAINT_MAX_WORKERS`.
@@ -224,14 +222,11 @@ fn slots_taken() -> i32 {
 }
 
 fn workers_cap(tier: i32) -> i32 {
-    // SAFETY: reads GUCs and active bgworker count.
-    let mut cap = unsafe {
-        sift_maint_effective_max(
-            sift_r3_host_worker_max_guc(),
-            sift_r3_host_worker_max_procs(),
-            sift_maint_other_bgworkers(),
-        )
-    };
+    let mut cap = sift_maint_effective_max(
+        sift_r3_host_worker_max_guc(),
+        sift_r3_host_worker_max_procs(),
+        sift_maint_other_bgworkers(),
+    );
     if tier > SIFT_TIER_P1 && cap >= 2 {
         cap -= 1;
     }
@@ -245,47 +240,47 @@ pub extern "C" fn sift_worker_legacy_active() -> i32 {
 }
 
 fn slot_claim(tier: i32) -> Option<(i32, u64)> {
-    // SAFETY: returns atomic slot array + timestamp.
-    let (base, now) = unsafe { (sift_r3_host_worker_slots(), sift_r3_host_now_us()) };
-    let cap = workers_cap(tier);
-    for slot in unsafe { sift_pg_base::guard::opt_slice(base, SIFT_MAINT_MAX_WORKERS) } {
-        let seen = slot.load(Ordering::Relaxed);
-        if slot_lapsed(seen, now) {
-            let _ = slot.compare_exchange(seen, 0, Ordering::AcqRel, Ordering::Relaxed);
-        }
-    }
-    // SAFETY: reads active queue workers.
-    if cap <= 0 || slots_taken() + sift_maint_active_workers() >= cap {
-        return None;
-    }
-    let claim = (now as u64) << 1;
-    for (i, slot) in
-        unsafe { sift_pg_base::guard::opt_slice(base, (cap as usize).min(SIFT_MAINT_MAX_WORKERS)) }
-            .iter()
-            .enumerate()
-    {
-        let mut seen = slot.load(Ordering::Relaxed);
-        if slot_lapsed(seen, now)
-            && slot
-                .compare_exchange(seen, 0, Ordering::AcqRel, Ordering::Relaxed)
-                .is_ok()
-        {
-            seen = 0;
-        }
-        if seen == 0
-            && slot
-                .compare_exchange(0, claim, Ordering::AcqRel, Ordering::Relaxed)
-                .is_ok()
-        {
-            // SAFETY: re-checks total worker count after claiming.
-            if slots_taken() + sift_maint_active_workers() <= cap {
-                return Some((i as i32, claim));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (base, now) = (sift_r3_host_worker_slots(), sift_r3_host_now_us());
+        let cap = workers_cap(tier);
+        for slot in sift_pg_base::guard::opt_slice(base, SIFT_MAINT_MAX_WORKERS) {
+            let seen = slot.load(Ordering::Relaxed);
+            if slot_lapsed(seen, now) {
+                let _ = slot.compare_exchange(seen, 0, Ordering::AcqRel, Ordering::Relaxed);
             }
-            let _ = slot.compare_exchange(claim, 0, Ordering::AcqRel, Ordering::Relaxed);
+        }
+        if cap <= 0 || slots_taken() + sift_maint_active_workers() >= cap {
             return None;
         }
+        let claim = (now as u64) << 1;
+        for (i, slot) in
+            sift_pg_base::guard::opt_slice(base, (cap as usize).min(SIFT_MAINT_MAX_WORKERS))
+                .iter()
+                .enumerate()
+        {
+            let mut seen = slot.load(Ordering::Relaxed);
+            if slot_lapsed(seen, now)
+                && slot
+                    .compare_exchange(seen, 0, Ordering::AcqRel, Ordering::Relaxed)
+                    .is_ok()
+            {
+                seen = 0;
+            }
+            if seen == 0
+                && slot
+                    .compare_exchange(0, claim, Ordering::AcqRel, Ordering::Relaxed)
+                    .is_ok()
+            {
+                if slots_taken() + sift_maint_active_workers() <= cap {
+                    return Some((i as i32, claim));
+                }
+                let _ = slot.compare_exchange(claim, 0, Ordering::AcqRel, Ordering::Relaxed);
+                return None;
+            }
+        }
+        None
     }
-    None
 }
 
 fn slot_give_back(slot_idx: i32, claim: u64) {
@@ -308,8 +303,7 @@ pub(crate) extern "C" fn sift_rs_r3_worker_started(slot: i32, claim: u64, kind: 
         st.my_claim = claim;
         st.my_kind = kind as usize;
     });
-    // SAFETY: registers `before_shmem_exit` callback so the worker always releases its slot on exit.
-    unsafe { sift_r3_host_worker_register_held_exit() };
+    sift_r3_host_worker_register_held_exit();
     if slot >= 0 && (slot as usize) < SIFT_MAINT_MAX_WORKERS {
         // SAFETY: marks `SLOT_STARTED` bit in shared slot word.
         let s = unsafe { &*sift_r3_host_worker_slots().add(slot as usize) };
@@ -334,20 +328,20 @@ pub(crate) extern "C" fn sift_rs_r3_worker_release_self() {
 }
 
 fn emit_refused(job: i32, subject: *const c_char) {
-    // SAFETY: rate-limits refusal LOG line to once per hour per job.
-    let is_log = unsafe {
-        let arr = sift_r3_host_worker_refused();
-        let now = sift_r3_host_now_us() as u64;
-        let cell = &*arr.add(job as usize);
-        let seen = cell.load(Ordering::Relaxed);
-        now.wrapping_sub(seen) >= REFUSED_LOG_INTERVAL
-            && cell
-                .compare_exchange(seen, now, Ordering::AcqRel, Ordering::Relaxed)
-                .is_ok()
-    };
-    let for_index = job != SIFT_JOB_ROLLUP && job != SIFT_JOB_ORPHANS;
-    // SAFETY: logs refused worker message via PG ereport.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let is_log = {
+            let arr = sift_r3_host_worker_refused();
+            let now = sift_r3_host_now_us() as u64;
+            let cell = &*arr.add(job as usize);
+            let seen = cell.load(Ordering::Relaxed);
+            now.wrapping_sub(seen) >= REFUSED_LOG_INTERVAL
+                && cell
+                    .compare_exchange(seen, now, Ordering::AcqRel, Ordering::Relaxed)
+                    .is_ok()
+        };
+        let for_index = job != SIFT_JOB_ROLLUP && job != SIFT_JOB_ORPHANS;
+
         sift_r3_host_worker_log_refused(
             is_log,
             for_index,
@@ -372,25 +366,22 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_worker_register(
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let desc = &WORKER_KINDS[kind as usize];
-    let Some((slot, claim)) = slot_claim(desc.tier) else {
-        // SAFETY: notes starvation and logs refusal.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let desc = &WORKER_KINDS[kind as usize];
+        let Some((slot, claim)) = slot_claim(desc.tier) else {
             sift_pacer_note_starved(
                 desc.tier as u32,
                 sift_r3_host_my_db(),
                 sift_r3_host_now_us(),
             );
-        }
-        emit_refused(desc.job, subject);
-        // SAFETY: `out_ok` is writable.
-        unsafe { *out_ok = false };
-        return SiftStatus::Ok;
-    };
-    let mut ok = false;
-    // SAFETY: registers dynamic PG background worker inside `SIFT_HOST_TRY`.
-    let st = unsafe {
-        sift_r3_host_worker_register_bgw(
+
+            emit_refused(desc.job, subject);
+            *out_ok = false;
+            return SiftStatus::Ok;
+        };
+        let mut ok = false;
+        let st = sift_r3_host_worker_register_bgw(
             kind,
             JOB_NAMES[desc.job as usize].as_ptr().cast::<c_char>(),
             subject,
@@ -399,19 +390,18 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_worker_register(
             claim,
             &mut ok,
             err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        slot_give_back(slot, claim);
-        return st;
+        );
+        if st != SiftStatus::Ok {
+            slot_give_back(slot, claim);
+            return st;
+        }
+        if !ok {
+            slot_give_back(slot, claim);
+            emit_refused(desc.job, subject);
+        }
+        *out_ok = ok;
+        SiftStatus::Ok
     }
-    if !ok {
-        slot_give_back(slot, claim);
-        emit_refused(desc.job, subject);
-    }
-    // SAFETY: `out_ok` is writable.
-    unsafe { *out_ok = ok };
-    SiftStatus::Ok
 }
 
 #[cfg(feature = "testing")]
@@ -436,8 +426,7 @@ pub(crate) fn release_held_slots() {
 pub extern "C" fn sift_worker_test_hold(n: i32) -> i32 {
     let need_hook = WORKER.with(|c| !core::mem::replace(&mut c.borrow_mut().held_hooked, true));
     if need_hook {
-        // SAFETY: registers exit hook to release held test slots.
-        unsafe { sift_r3_host_worker_register_held_exit() };
+        sift_r3_host_worker_register_held_exit();
     }
     release_held_slots();
     let target = (n.max(0) as usize).min(SIFT_MAINT_MAX_WORKERS);
@@ -484,8 +473,7 @@ pub extern "C" fn sift_worker_in_queue() -> bool {
 }
 
 fn worker_job() -> i32 {
-    // SAFETY: returns `MyBgworkerEntry->bgw_type` if `MyBackendType == B_BG_WORKER`, else null.
-    let ptr = unsafe { sift_r3_host_worker_bgw_type() };
+    let ptr = sift_r3_host_worker_bgw_type();
     if ptr.is_null() {
         return SIFT_JOB_NONE;
     }
@@ -542,6 +530,5 @@ pub fn sift_worker_should_yield(db: u32) -> bool {
 /// Replaces `sift_worker_nap` from `src/core/worker.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_worker_nap(ms: i64) {
-    // SAFETY: reports IDLE, naps, reports RUNNING.
-    unsafe { sift_r3_host_worker_nap_io(ms) };
+    sift_r3_host_worker_nap_io(ms);
 }

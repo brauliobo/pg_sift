@@ -173,14 +173,14 @@ pub unsafe fn sift_f2_pg_xlog_finish_try(x: *mut CSiftXlog, err: *mut SiftErrBuf
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_xlog_abort(x: &mut CSiftXlog) {
+pub(crate) fn sift_f2_pg_xlog_abort(x: &mut CSiftXlog) {
     unsafe { sift_xlog_abort(x) };
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_xlog_release_except(x: &mut CSiftXlog, keep_buf: i32) {
+pub(crate) fn sift_f2_pg_xlog_release_except(x: &mut CSiftXlog, keep_buf: i32) {
     if keep_buf != 0 {
-        unsafe { sift_f2_pg_phase_visit(2) };
+        sift_f2_pg_phase_visit(2);
     }
     unsafe {
         let xr = &mut *x;
@@ -256,36 +256,36 @@ pub(crate) unsafe fn sift_f2_pg_rel_can_sweep(rel: *mut HostRel) -> bool {
     (unsafe { cf2_rel_flags(rel).n0 } & 16) != 0
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_recovery() -> bool {
+pub(crate) fn sift_f2_pg_recovery() -> bool {
     unsafe { RecoveryInProgress() }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_now_us() -> i64 {
+pub(crate) fn sift_f2_pg_now_us() -> i64 {
     unsafe { GetCurrentTimestamp() }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_top_fxid() -> u64 {
+pub(crate) fn sift_f2_pg_top_fxid() -> u64 {
     unsafe { GetTopFullTransactionIdIfAny() }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_next_fxid() -> u64 {
+pub(crate) fn sift_f2_pg_next_fxid() -> u64 {
     unsafe { ReadNextFullTransactionId() }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_f24_write_allowed() -> bool {
+pub(crate) fn sift_f2_pg_f24_write_allowed() -> bool {
     unsafe { sift_f24_ext_write_allowed() }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_format_version() -> c_int {
-    unsafe { cf2_env_flags().i0 as c_int }
+pub(crate) fn sift_f2_pg_format_version() -> c_int {
+    cf2_env_flags().i0 as c_int
 }
 #[inline]
 pub(crate) fn sift_f2_pg_standby_replay_floor() -> u64 {
     crate::host::sift_standby_replay_floor()
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_standby_conflicts() -> bool {
-    (unsafe { cf2_env_flags().n0 } & 32) != 0
+pub(crate) fn sift_f2_pg_standby_conflicts() -> bool {
+    (cf2_env_flags().n0 & 32) != 0
 }
 #[inline]
 pub(crate) fn sift_f2_pg_standby_streams() -> bool {
@@ -296,11 +296,11 @@ pub(crate) fn sift_f2_pg_standby_blocks_tail() -> bool {
     crate::host::sift_maint_standby_blocks_tail()
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_is_foreground() -> bool {
-    (unsafe { cf2_env_flags().n0 } & 1) != 0
+pub(crate) fn sift_f2_pg_is_foreground() -> bool {
+    (cf2_env_flags().n0 & 1) != 0
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_xid_unassignable() -> bool {
+pub(crate) fn sift_f2_pg_xid_unassignable() -> bool {
     unsafe { sift_xid_unassignable() }
 }
 #[inline]
@@ -308,7 +308,7 @@ pub(crate) fn sift_f2_pg_feedback_horizon() -> u64 {
     crate::host::sift_standby_feedback_horizon().value
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_note_block0_x(which: c_int) {
+pub(crate) fn sift_f2_pg_note_block0_x(which: c_int) {
     let mut a = pg_leaf!(PeekRuntime; n0: 2, i0: i64::from(which));
     unsafe { a.read() };
 }
@@ -320,7 +320,7 @@ pub(crate) unsafe fn sift_f2_pg_point_try(name: *const c_char) -> Result<(), sif
     unsafe { a.try_call() }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_phase_visit(which: c_int) {
+pub(crate) fn sift_f2_pg_phase_visit(which: c_int) {
     let mut a = PeekPhase {
         n1: which as u32,
         n0: 0,
@@ -398,15 +398,15 @@ pub(crate) unsafe fn sift_f2_pg_struct_epoch_floor(rel: *mut HostRel) -> u64 {
     unsafe { sift_struct_epoch_floor(rel) }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_struct_epoch_advance(prev: u64) -> u64 {
+pub(crate) fn sift_f2_pg_struct_epoch_advance(prev: u64) -> u64 {
     unsafe { sift_struct_epoch_advance(prev) }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_struct_epoch_attach() -> bool {
+pub(crate) fn sift_f2_pg_struct_epoch_attach() -> bool {
     unsafe { sift_struct_epoch_attach() }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_struct_epoch_bump_stat(kind: c_int) {
+pub(crate) fn sift_f2_pg_struct_epoch_bump_stat(kind: c_int) {
     let mut a = pg_leaf!(PeekRuntime; n0: if kind == 1 { 3 } else { 4 });
     unsafe { a.read() };
 }
@@ -454,7 +454,7 @@ pub(crate) unsafe fn sift_f2_pg_log(level: c_int, msg: *const c_char) {
     unsafe { a.read() };
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_register_alloc_cbs(
+pub(crate) fn sift_f2_pg_register_alloc_cbs(
     xact_cb: unsafe extern "C" fn(c_int),
     subxact_cb: unsafe extern "C" fn(bool, u32, u32),
     exit_cb: unsafe extern "C" fn(bool),
@@ -462,11 +462,11 @@ pub(crate) unsafe fn sift_f2_pg_register_alloc_cbs(
     unsafe { sift_cf2_rt_register_alloc_cbs(xact_cb, subxact_cb, exit_cb) };
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_in_xact() -> bool {
+pub(crate) fn sift_f2_pg_in_xact() -> bool {
     unsafe { IsTransactionState() }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_cur_subxid() -> u32 {
+pub(crate) fn sift_f2_pg_cur_subxid() -> u32 {
     unsafe {
         if IsTransactionState() {
             GetCurrentSubTransactionId()

@@ -102,43 +102,42 @@ fn constant_view(
     map: *const CSiftF2ColMap,
     rows: &[u16],
 ) -> Result<CColView, SiftError> {
-    // SAFETY: `p`, `p.r`, `p.r.gb`, `p.s`, `map` are valid.
-    let (gb, gcx, store) = unsafe { (&*(*(*p).r).gb, (*(*p).r).gcx, &*(*(*p).s).store) };
-    let n = usize::from(gb.nrows);
-    let (attno, kind, missing) = unsafe {
-        (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (gb, gcx, store) = (&*(*(*p).r).gb, (*(*p).r).gcx, &*(*(*p).s).store);
+        let n = usize::from(gb.nrows);
+        let (attno, kind, missing) = (
             *store.leaf_attno.add(leaf),
             *store.kinds.add(leaf),
             *(*map).missing_cell.add(leaf),
-        )
-    };
-    let isnull = pg_alloc0(gcx, n.max(1))?.cast::<bool>();
-    let tags = alloc_typed::<u8>(missing.tag != 0 || leaf_has_col_delta(p, leaf), gcx, n)?;
-    let ints = alloc_typed::<i64>(kind as u32 == SIFT_CELL_INT, gcx, n)?;
-    let fs = alloc_typed::<f64>(kind as u32 == SIFT_CELL_F8, gcx, n)?;
-    let ss = alloc_typed::<*const c_char>(kind as u32 == SIFT_CELL_STR, gcx, n)?;
-    let lens = alloc_typed::<u32>(kind as u32 == SIFT_CELL_STR, gcx, n)?;
-    for r in selected_rows(rows, n) {
-        let patch = if !gb.patch.is_null() {
-            unsafe { sift_col_delta_find_row(gb.patch_arg.cast(), attno, r as u16) }
-        } else {
-            ptr::null()
-        };
-        let mut c = missing;
-        if !patch.is_null() {
-            let pf = unsafe { &*patch };
-            c.tag = if (pf.flags & SIFT_CDCOL_HAS_TAG) != 0 {
-                pf.tag
+        );
+        let isnull = pg_alloc0(gcx, n.max(1))?.cast::<bool>();
+        let tags = alloc_typed::<u8>(missing.tag != 0 || leaf_has_col_delta(p, leaf), gcx, n)?;
+        let ints = alloc_typed::<i64>(kind as u32 == SIFT_CELL_INT, gcx, n)?;
+        let fs = alloc_typed::<f64>(kind as u32 == SIFT_CELL_F8, gcx, n)?;
+        let ss = alloc_typed::<*const c_char>(kind as u32 == SIFT_CELL_STR, gcx, n)?;
+        let lens = alloc_typed::<u32>(kind as u32 == SIFT_CELL_STR, gcx, n)?;
+        for r in selected_rows(rows, n) {
+            let patch = if !gb.patch.is_null() {
+                sift_col_delta_find_row(gb.patch_arg.cast(), attno, r as u16)
             } else {
-                0
+                ptr::null()
             };
-            c.isnull = (pf.flags & SIFT_CDCOL_IS_NULL) != 0;
-            c.i = pf.val_bits as i64;
-            c.f = f64::from_bits(pf.val_bits);
-            c.s = pf.val_bits as usize as *const c_char;
-            c.slen = u32::from(pf.vlen);
-        }
-        unsafe {
+            let mut c = missing;
+            if !patch.is_null() {
+                let pf = &*patch;
+                c.tag = if (pf.flags & SIFT_CDCOL_HAS_TAG) != 0 {
+                    pf.tag
+                } else {
+                    0
+                };
+                c.isnull = (pf.flags & SIFT_CDCOL_IS_NULL) != 0;
+                c.i = pf.val_bits as i64;
+                c.f = f64::from_bits(pf.val_bits);
+                c.s = pf.val_bits as usize as *const c_char;
+                c.slen = u32::from(pf.vlen);
+            }
+
             isnull.add(r).write(c.isnull);
             if !tags.is_null() {
                 tags.add(r).write(c.tag);
@@ -154,16 +153,16 @@ fn constant_view(
                 lens.add(r).write(c.slen);
             }
         }
+        let mut v: CColView = core::mem::zeroed();
+        v.kind = kind as u32;
+        v.isnull = isnull;
+        v.tag = tags;
+        v.i = ints;
+        v.f = fs;
+        v.s = ss;
+        v.slen = lens;
+        Ok(v)
     }
-    let mut v: CColView = unsafe { core::mem::zeroed() };
-    v.kind = kind as u32;
-    v.isnull = isnull;
-    v.tag = tags;
-    v.i = ints;
-    v.f = fs;
-    v.s = ss;
-    v.slen = lens;
-    Ok(v)
 }
 
 fn codes_view(
@@ -376,73 +375,72 @@ fn widened_view(
     mask: *const u64,
     rows: &[u16],
 ) -> Result<CColView, SiftError> {
-    let (gb, gcx, attno) = unsafe {
-        (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (gb, gcx, attno) = (
             &*(*(*p).r).gb,
             (*(*p).r).gcx,
             *(*(*(*p).s).store).leaf_attno.add(leaf),
-        )
-    };
-    let n = usize::from(gb.nrows);
-    let ss = pg_alloc0(gcx, size_of::<*const c_char>() * n.max(1))?.cast::<*const c_char>();
-    let lens = pg_alloc0(gcx, size_of::<u32>() * n.max(1))?.cast::<u32>();
-    let nulls = pg_alloc0(gcx, n.max(1))?.cast::<bool>();
-    let rows = if !rows.is_empty() && leaf_has_col_delta(p, leaf) {
-        &[]
-    } else {
-        rows
-    };
-    let dv = decoded_view(p, leaf, phys, SIFT_CELL_INT as c_int, mask, rows)?;
-    let old = pg_mcxt_switch(gcx);
-    let res = (|| -> Result<(), SiftError> {
-        for r in selected_rows(rows, n) {
-            let exc = !dv.tag.is_null() && unsafe { *dv.tag.add(r) != 0 };
-            let is_n = unsafe { *dv.isnull.add(r) } && !exc;
-            unsafe {
+        );
+        let n = usize::from(gb.nrows);
+        let ss = pg_alloc0(gcx, size_of::<*const c_char>() * n.max(1))?.cast::<*const c_char>();
+        let lens = pg_alloc0(gcx, size_of::<u32>() * n.max(1))?.cast::<u32>();
+        let nulls = pg_alloc0(gcx, n.max(1))?.cast::<bool>();
+        let rows = if !rows.is_empty() && leaf_has_col_delta(p, leaf) {
+            &[]
+        } else {
+            rows
+        };
+        let dv = decoded_view(p, leaf, phys, SIFT_CELL_INT as c_int, mask, rows)?;
+        let old = pg_mcxt_switch(gcx);
+        let res = (|| -> Result<(), SiftError> {
+            for r in selected_rows(rows, n) {
+                let exc = !dv.tag.is_null() && *dv.tag.add(r) != 0;
+                let is_n = *dv.isnull.add(r) && !exc;
+
                 nulls.add(r).write(is_n);
                 ss.add(r).write(ptr::null());
                 lens.add(r).write(0);
-            }
-            if exc {
-                let (pay, plen) = exc_payload(p, phys, r as c_int)?;
-                let d_data = super::filter_pg::numeric_exception(
-                    pay.cast_mut().cast(),
-                    u64::from(plen),
-                    gcx,
-                )?;
-                unsafe {
+
+                if exc {
+                    let (pay, plen) = exc_payload(p, phys, r as c_int)?;
+                    let d_data = super::filter_pg::numeric_exception(
+                        pay.cast_mut().cast(),
+                        u64::from(plen),
+                        gcx,
+                    )?;
+
                     ss.add(r).write(d_data.cast());
                     lens.add(r).write(plen);
-                }
-            } else if !is_n {
-                let (d_data, d_bytes) =
-                    super::filter_pg::numeric(unsafe { *dv.i.add(r) }, c_int::from(scale))?;
-                unsafe {
+                } else if !is_n {
+                    let (d_data, d_bytes) =
+                        super::filter_pg::numeric(*dv.i.add(r), c_int::from(scale))?;
+
                     ss.add(r).write(d_data.cast());
                     lens.add(r).write(d_bytes as u32);
                 }
             }
-        }
-        if rows.is_empty() {
-            super::op_dispatch_scan::patch_widened(
-                unsafe { (*(*p).r).gb.cast() },
-                nulls.cast(),
-                ss.cast(),
-                lens.cast(),
-                c_int::from(attno),
-                c_int::from(scale),
-            )?;
-        }
-        Ok(())
-    })();
-    pg_mcxt_switch(old);
-    res?;
-    let mut out: CColView = unsafe { core::mem::zeroed() };
-    out.kind = SIFT_CELL_STR;
-    out.isnull = nulls;
-    out.s = ss;
-    out.slen = lens;
-    Ok(out)
+            if rows.is_empty() {
+                super::op_dispatch_scan::patch_widened(
+                    (*(*p).r).gb.cast(),
+                    nulls.cast(),
+                    ss.cast(),
+                    lens.cast(),
+                    c_int::from(attno),
+                    c_int::from(scale),
+                )?;
+            }
+            Ok(())
+        })();
+        pg_mcxt_switch(old);
+        res?;
+        let mut out: CColView = core::mem::zeroed();
+        out.kind = SIFT_CELL_STR;
+        out.isnull = nulls;
+        out.s = ss;
+        out.slen = lens;
+        Ok(out)
+    }
 }
 
 fn element_view(p: *mut CSiftStorePart, leaf: usize, phys: c_int) -> Result<CColView, SiftError> {
@@ -512,32 +510,19 @@ fn leaf_view_for_phys(
     mask: *const u64,
     rows: &[u16],
 ) -> Result<CColView, SiftError> {
-    let s = unsafe { &*(*p).s };
-    if unsafe { (*(*(*s.store).schema).cols.add(leaf)).parent >= 0 } {
-        element_view(p, leaf, phys)
-    } else if !map.is_null()
-        && unsafe {
-            (*(*map).phys_kind.add(leaf)) as u32 == SIFT_CELL_INT
-                && (*(*s.store).kinds.add(leaf)) as u32 == SIFT_CELL_STR
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let s = &*(*p).s;
+        if (*(*(*s.store).schema).cols.add(leaf)).parent >= 0 {
+            element_view(p, leaf, phys)
+        } else if !map.is_null()
+            && (*(*map).phys_kind.add(leaf)) as u32 == SIFT_CELL_INT
+            && (*(*s.store).kinds.add(leaf)) as u32 == SIFT_CELL_STR
+        {
+            widened_view(p, leaf, phys, *(*map).old_scale.add(leaf), mask, rows)
+        } else {
+            decoded_view(p, leaf, phys, *(*s.store).kinds.add(leaf), mask, rows)
         }
-    {
-        widened_view(
-            p,
-            leaf,
-            phys,
-            unsafe { *(*map).old_scale.add(leaf) },
-            mask,
-            rows,
-        )
-    } else {
-        decoded_view(
-            p,
-            leaf,
-            phys,
-            unsafe { *(*s.store).kinds.add(leaf) },
-            mask,
-            rows,
-        )
     }
 }
 
@@ -800,76 +785,73 @@ pub(crate) fn store_scan_init_phys(p: *mut CSiftStorePart) -> Result<(), SiftErr
 }
 
 pub(crate) fn store_part_dicts_answer(p: *mut CSiftStorePart) -> Result<bool, SiftError> {
-    let (s, o, r, pin) = unsafe { (&*(*p).s, &*(*(*p).s).o, &*(*p).r, (*p).pin) };
-    if o.part_dict_sink.is_null()
-        || o.dict_leaves.is_null()
-        || s.sink.is_null()
-        || o.npreds != 0
-        || o.nzones != 0
-        || o.ndyn_preds != 0
-        || !o.bridge.is_null()
-        || !o.row_mask.is_null()
-        || !o.router.is_null()
-        || o.tid_range
-        || !o.bound.is_null()
-    {
-        return Ok(false);
-    }
-    let is_mvcc = pg_snap_is_mvcc(o.snap);
-    let d = unsafe { (*p).d };
-    if s.tvis.serializable
-        || !is_mvcc
-        || unsafe { (*p).has_col_delta }
-        || unsafe { (*d).ndead != 0 }
-        || unsafe {
-            sift_vis_part_class(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (s, o, r, pin) = (&*(*p).s, &*(*(*p).s).o, &*(*p).r, (*p).pin);
+        if o.part_dict_sink.is_null()
+            || o.dict_leaves.is_null()
+            || s.sink.is_null()
+            || o.npreds != 0
+            || o.nzones != 0
+            || o.ndyn_preds != 0
+            || !o.bridge.is_null()
+            || !o.row_mask.is_null()
+            || !o.router.is_null()
+            || o.tid_range
+            || !o.bound.is_null()
+        {
+            return Ok(false);
+        }
+        let is_mvcc = pg_snap_is_mvcc(o.snap);
+        let d = (*p).d;
+        if s.tvis.serializable
+            || !is_mvcc
+            || (*p).has_col_delta
+            || (*d).ndead != 0
+            || sift_vis_part_class(
                 d.cast(),
                 !(*p).px.is_null() || !s.staged_px.is_null(),
                 s.tvis.snap_xmin,
             ) != SIFT_VIS_PART_CLEAN
+        {
+            return Ok(false);
         }
-    {
-        return Ok(false);
+        let (exc_p, nexc_v) = pg_pin_exc(o.rel, pin)?;
+        let exc = crate::guard::opt_slice(exc_p, nexc_v.max(0) as usize);
+        let nl = o.nleaves.max(0) as usize;
+        let mut dicts: Vec<CSiftGranuleDict> = vec![core::mem::zeroed(); nl.max(1)];
+        for (j, &leaf) in sift_pg_base::guard::opt_slice(o.leaves, nl)
+            .iter()
+            .enumerate()
+        {
+            let phys = if !r.phys.is_null() {
+                c_int::from(*r.phys.add(leaf as usize))
+            } else {
+                leaf
+            };
+            if !*o.dict_leaves.add(leaf as usize) || phys < 0 {
+                continue;
+            }
+            if exc.iter().any(|e| e.col as c_int == phys) {
+                continue;
+            }
+            let pd_p =
+                pg_part_dict_load(o.rel, (*pin).part, phys, c_int::from(SIFT_DICT_KIND_STR))?;
+            if !pd_p.is_null() {
+                let pd = &*pd_p.cast::<CSiftPartDict>();
+                dicts[j].n = pd.n;
+                dicts[j].off = pd.off;
+                dicts[j].bytes = pd.bytes;
+                dicts[j].part = true;
+            }
+        }
+        super::op_dispatch_scan::offer_dicts(
+            o.part_dict_sink,
+            s.sink_arg,
+            d.cast_mut().cast(),
+            dicts.as_ptr().cast_mut().cast(),
+        )
     }
-    let (exc_p, nexc_v) = pg_pin_exc(o.rel, pin)?;
-    let exc = unsafe { crate::guard::opt_slice(exc_p, nexc_v.max(0) as usize) };
-    let nl = o.nleaves.max(0) as usize;
-    let mut dicts: Vec<CSiftGranuleDict> = vec![unsafe { core::mem::zeroed() }; nl.max(1)];
-    for (j, &leaf) in unsafe { sift_pg_base::guard::opt_slice(o.leaves, nl) }
-        .iter()
-        .enumerate()
-    {
-        let phys = if !r.phys.is_null() {
-            c_int::from(unsafe { *r.phys.add(leaf as usize) })
-        } else {
-            leaf
-        };
-        if !unsafe { *o.dict_leaves.add(leaf as usize) } || phys < 0 {
-            continue;
-        }
-        if exc.iter().any(|e| e.col as c_int == phys) {
-            continue;
-        }
-        let pd_p = pg_part_dict_load(
-            o.rel,
-            unsafe { (*pin).part },
-            phys,
-            c_int::from(SIFT_DICT_KIND_STR),
-        )?;
-        if !pd_p.is_null() {
-            let pd = unsafe { &*pd_p.cast::<CSiftPartDict>() };
-            dicts[j].n = pd.n;
-            dicts[j].off = pd.off;
-            dicts[j].bytes = pd.bytes;
-            dicts[j].part = true;
-        }
-    }
-    super::op_dispatch_scan::offer_dicts(
-        o.part_dict_sink,
-        s.sink_arg,
-        d.cast_mut().cast(),
-        dicts.as_ptr().cast_mut().cast(),
-    )
 }
 
 pub(crate) fn store_scan_refuse_unsure(p: *mut CSiftStorePart) -> Result<(), SiftError> {

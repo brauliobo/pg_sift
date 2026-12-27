@@ -87,7 +87,7 @@ pub unsafe fn sift_f2as_pg_vet_begin(
     let mut r = SiftF2AsPgReq::sub(0).ptrs((vet, heap, snap, stats));
     if unsafe { f2_op_err(10, &mut r, err) } == SiftStatus::Ok && !fence_ctx.is_null() {
         let idx: *mut HostRel = unsafe { rd_off(fence_ctx, 8) }; // F2AggCtx.index
-        let cbs2 = unsafe { cbs_main2() };
+        let cbs2 = cbs_main2();
         unsafe {
             sift_agg_vis_ask_index(vet, idx);
             sift_agg_vet_fence(vet.cast(), *(&raw const cbs2[0]).cast(), fence_ctx);
@@ -352,7 +352,7 @@ pub unsafe fn sift_f2as_pg_agg_par_attach(
         let par = r.p[7];
         unsafe { wr_off(s, 5944, par) };
         if !par.is_null() {
-            let cbs = unsafe { cbs_main() };
+            let cbs = cbs_main();
             unsafe {
                 o.pinwin = sift_agg_par_window(par);
                 o.pinwin_done = cbs[9]; // f2as_table_par_done
@@ -608,8 +608,8 @@ pub unsafe fn sift_f2as_pg_agg_arms_scan_run(
         let opaque: *mut c_void = unsafe { rd_off(scan, 56) };
         unsafe { wr_off(opaque, 1992, ptr_off_mut(cohort, 8)) };
     }
-    let cbs2 = unsafe { cbs_main2() };
-    let cbs1 = unsafe { cbs_main() };
+    let cbs2 = cbs_main2();
+    let cbs1 = cbs_main();
     let mut cr = SiftF2AsPgReq::sub(11).i(1, nzones).ptrs((
         lead,
         scan,
@@ -644,16 +644,16 @@ pub unsafe fn sift_f2as_pg_agg_arms_scan_run(
     unsafe { sift_f2as_pg_vet_end(vet, err) };
 }
 pub unsafe fn sift_f2as_pg_arms_sink_fn() -> *const c_void {
-    unsafe { cbs_main()[1] }
+    cbs_main()[1]
 }
 pub unsafe fn sift_f2as_pg_agg_sink_fn() -> *const c_void {
-    unsafe { cbs_main()[2] }
+    cbs_main()[2]
 }
 pub unsafe fn sift_f2as_pg_preagg_try_granule_fn() -> *const c_void {
-    unsafe { cbs_main()[3] }
+    cbs_main()[3]
 }
 pub unsafe fn sift_f2as_pg_part_dict_offer_fn() -> *const c_void {
-    unsafe { cbs_main()[4] }
+    cbs_main()[4]
 }
 pub unsafe fn sift_f2as_pg_agg_store_key_preds(
     heap: *mut HostRel,
@@ -663,7 +663,7 @@ pub unsafe fn sift_f2as_pg_agg_store_key_preds(
     out: *mut c_void,
     err: *mut SiftErrBuf,
 ) {
-    let cx = unsafe { f2_cur_mcxt() };
+    let cx = f2_cur_mcxt();
     unsafe {
         crate::proj::host::sift_r3_pg_store_key_preds(
             heap,

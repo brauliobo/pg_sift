@@ -388,9 +388,7 @@ unsafe impl Sync for CSiftF2HostOps {}
 const _: () = assert!(core::mem::size_of::<CSiftF2HostOps>() == 128);
 
 unsafe extern "C" fn tbl_reset_shred_keys_rs(_rel: *mut c_void, store: *const CSiftF2Store) {
-    unsafe {
-        crate::host::sift_col_shred_reset_keys((*store).paths);
-    }
+    unsafe { crate::host::sift_col_shred_reset_keys((*store).paths) };
 }
 
 #[unsafe(no_mangle)]
@@ -660,29 +658,26 @@ pub unsafe fn sift_f2_pg_upg_op_try(
     out_u64: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let u0_in = if !out_u64.is_null() {
-        unsafe { *out_u64 }
-    } else {
-        0
-    };
-    let mut io = CSiftF2PgIo {
-        p0: rel.cast(),
-        a: op as u32,
-        b: relid,
-        cp0: msg.cast(),
-        u0: u0_in,
-        ..Default::default()
-    };
-    let st = unsafe { sift_f2_pg_c_op_try(130, &mut io, err) };
-    if st == SiftStatus::Ok {
-        if !out0.is_null() {
-            unsafe { *out0.cast::<*mut c_void>() = io.p1 };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let u0_in = if !out_u64.is_null() { *out_u64 } else { 0 };
+        let mut io = CSiftF2PgIo {
+            p0: rel.cast(),
+            a: op as u32,
+            b: relid,
+            cp0: msg.cast(),
+            u0: u0_in,
+            ..Default::default()
+        };
+        let st = sift_f2_pg_c_op_try(130, &mut io, err);
+        if st == SiftStatus::Ok {
+            if !out0.is_null() {
+                *out0.cast::<*mut c_void>() = io.p1;
+            }
+            sift_pg_base::guard::write_opt(out_u64, io.u0);
         }
-        if !out_u64.is_null() {
-            unsafe { *out_u64 = io.u0 };
-        }
+        st
     }
-    st
 }
 
 #[allow(clippy::too_many_arguments)]

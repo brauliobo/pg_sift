@@ -230,7 +230,7 @@ fn sort_mcvs_desc(m: &mut [SiftMStatsMcv]) {
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn assemble_mstats(
+fn assemble_mstats(
     nc: u16,
     ng: u32,
     nj: u16,
@@ -243,8 +243,7 @@ unsafe fn assemble_mstats(
     col_hists: &[[i64; SIFT_MSTATS_HIST_BINS + 1]],
     joint_ndvs: &[SiftMStatsNdv],
 ) -> *mut u8 {
-    // SAFETY: allocates output buffer in `CurrentMemoryContext`.
-    let out = unsafe { host_palloc(total_bytes, true) };
+    let out = host_palloc(total_bytes, true);
     if out.is_null() {
         return ptr::null_mut();
     }
@@ -312,104 +311,100 @@ pub unsafe extern "C" fn sift_mstats_finish(
     total_rows: u64,
     len: *mut u64,
 ) -> *mut c_void {
-    if b.is_null() {
-        if !len.is_null() {
-            // SAFETY: `len` is valid writable u64.
-            unsafe { *len = 0 };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if b.is_null() {
+            sift_pg_base::guard::write_opt(len, 0);
+            return ptr::null_mut();
         }
-        return ptr::null_mut();
-    }
-    // SAFETY: takes ownership of `b` allocated by `sift_mstats_begin`.
-    let br = unsafe { Box::from_raw(b) };
-    let nc = usize::from(br.ncols);
-    let nj = usize::from(br.njoints);
-    let mut cols = vec![SiftMStatsCol::default(); nc];
-    let mut col_ndvs = Vec::with_capacity(nc);
-    let mut col_mcvs = vec![Vec::new(); nc];
-    let mut col_hists = vec![[0i64; SIFT_MSTATS_HIST_BINS + 1]; nc];
-    let mut joints = vec![SiftMStatsJoint::default(); nj];
-    let mut joint_ndvs = Vec::with_capacity(nj);
+        let br = Box::from_raw(b);
+        let nc = usize::from(br.ncols);
+        let nj = usize::from(br.njoints);
+        let mut cols = vec![SiftMStatsCol::default(); nc];
+        let mut col_ndvs = Vec::with_capacity(nc);
+        let mut col_mcvs = vec![Vec::new(); nc];
+        let mut col_hists = vec![[0i64; SIFT_MSTATS_HIST_BINS + 1]; nc];
+        let mut joints = vec![SiftMStatsJoint::default(); nj];
+        let mut joint_ndvs = Vec::with_capacity(nj);
 
-    let mut off = core::mem::size_of::<SiftMStatsHdr>()
-        + nc * core::mem::size_of::<SiftMStatsCol>()
-        + nj * core::mem::size_of::<SiftMStatsJoint>();
+        let mut off = core::mem::size_of::<SiftMStatsHdr>()
+            + nc * core::mem::size_of::<SiftMStatsCol>()
+            + nj * core::mem::size_of::<SiftMStatsJoint>();
 
-    for c in 0..nc {
-        let a = &br.col[c];
-        let mc = &mut cols[c];
-        let ndv = if a.exact {
-            u64::from(a.exact_ndv)
-        } else {
-            sift_mstats_ndv_estimate(&a.ndv)
-        };
-        mc.nonnull_rows = a.nonnull;
-        mc.est_ndv = ndv
-            .max(if a.nonnull > 0 { 1 } else { 0 })
-            .min(a.nonnull.min(u64::from(u32::MAX))) as u32;
-        if a.is_str && !a.is_int {
-            mc.flags |= SIFT_MCOL_IS_HASH;
+        for c in 0..nc {
+            let a = &br.col[c];
+            let mc = &mut cols[c];
+            let ndv = if a.exact {
+                u64::from(a.exact_ndv)
+            } else {
+                sift_mstats_ndv_estimate(&a.ndv)
+            };
+            mc.nonnull_rows = a.nonnull;
+            mc.est_ndv = ndv
+                .max(if a.nonnull > 0 { 1 } else { 0 })
+                .min(a.nonnull.min(u64::from(u32::MAX))) as u32;
+            if a.is_str && !a.is_int {
+                mc.flags |= SIFT_MCOL_IS_HASH;
+            }
+            if a.exact {
+                mc.flags |= SIFT_MCOL_NDV_EXACT;
+            }
+            if a.nonnull > 0 {
+                mc.flags |= SIFT_MCOL_HAS_NDV;
+                mc.ndv_off = off as u32;
+                off += SIFT_MSTATS_NDV_REGS;
+            }
+            if a.n_ss > 0 && a.nonnull > 0 {
+                let mut tmp = Vec::with_capacity(a.n_ss);
+                for slot in &a.ss[..a.n_ss] {
+                    let guar = slot.count.saturating_sub(slot.err);
+                    if slot.err > 0 && (guar <= 1 || guar * 2 < slot.count) {
+                        continue;
+                    }
+                    tmp.push(SiftMStatsMcv {
+                        val_or_hash: slot.val,
+                        count: if slot.err > 0 { guar } else { slot.count },
+                    });
+                }
+                if !tmp.is_empty() {
+                    sort_mcvs_desc(&mut tmp);
+                    let mut keep = tmp.len().min(SIFT_MSTATS_MCV_MAX);
+                    while keep > 0 && a.n_ss > SIFT_MSTATS_MCV_MAX && tmp[keep - 1].count <= 1 {
+                        keep -= 1;
+                    }
+                    if keep > 0 {
+                        mc.flags |= SIFT_MCOL_HAS_MCV;
+                        mc.n_mcv = keep as u8;
+                        mc.mcv_off = off as u32;
+                        tmp.truncate(keep);
+                        col_mcvs[c] = tmp;
+                        off += keep * core::mem::size_of::<SiftMStatsMcv>();
+                    }
+                }
+            }
+            if a.is_int && a.hist.count() > 0 && rest_fences(a, &col_mcvs[c], &mut col_hists[c]) {
+                mc.flags |= SIFT_MCOL_HAS_HIST | SIFT_MCOL_HIST_REST;
+                mc.n_hist = SIFT_MSTATS_HIST_BINS as u8;
+                mc.hist_off = off as u32;
+                off += (SIFT_MSTATS_HIST_BINS + 1) * 8;
+            }
+            col_ndvs.push(a.ndv);
         }
-        if a.exact {
-            mc.flags |= SIFT_MCOL_NDV_EXACT;
-        }
-        if a.nonnull > 0 {
-            mc.flags |= SIFT_MCOL_HAS_NDV;
-            mc.ndv_off = off as u32;
+
+        for (j, slot) in joints.iter_mut().enumerate().take(nj) {
+            let jndv = sift_mstats_ndv_estimate(&br.joints[j].ndv);
+            *slot = SiftMStatsJoint {
+                col_a: br.joints[j].col_a,
+                col_b: br.joints[j].col_b,
+                est_ndv: jndv.min(u64::from(u32::MAX)) as u32,
+                ndv_off: off as u32,
+                pad: 0,
+            };
             off += SIFT_MSTATS_NDV_REGS;
+            joint_ndvs.push(br.joints[j].ndv);
         }
-        if a.n_ss > 0 && a.nonnull > 0 {
-            let mut tmp = Vec::with_capacity(a.n_ss);
-            for slot in &a.ss[..a.n_ss] {
-                let guar = slot.count.saturating_sub(slot.err);
-                if slot.err > 0 && (guar <= 1 || guar * 2 < slot.count) {
-                    continue;
-                }
-                tmp.push(SiftMStatsMcv {
-                    val_or_hash: slot.val,
-                    count: if slot.err > 0 { guar } else { slot.count },
-                });
-            }
-            if !tmp.is_empty() {
-                sort_mcvs_desc(&mut tmp);
-                let mut keep = tmp.len().min(SIFT_MSTATS_MCV_MAX);
-                while keep > 0 && a.n_ss > SIFT_MSTATS_MCV_MAX && tmp[keep - 1].count <= 1 {
-                    keep -= 1;
-                }
-                if keep > 0 {
-                    mc.flags |= SIFT_MCOL_HAS_MCV;
-                    mc.n_mcv = keep as u8;
-                    mc.mcv_off = off as u32;
-                    tmp.truncate(keep);
-                    col_mcvs[c] = tmp;
-                    off += keep * core::mem::size_of::<SiftMStatsMcv>();
-                }
-            }
-        }
-        if a.is_int && a.hist.count() > 0 && rest_fences(a, &col_mcvs[c], &mut col_hists[c]) {
-            mc.flags |= SIFT_MCOL_HAS_HIST | SIFT_MCOL_HIST_REST;
-            mc.n_hist = SIFT_MSTATS_HIST_BINS as u8;
-            mc.hist_off = off as u32;
-            off += (SIFT_MSTATS_HIST_BINS + 1) * 8;
-        }
-        col_ndvs.push(a.ndv);
-    }
 
-    for (j, slot) in joints.iter_mut().enumerate().take(nj) {
-        let jndv = sift_mstats_ndv_estimate(&br.joints[j].ndv);
-        *slot = SiftMStatsJoint {
-            col_a: br.joints[j].col_a,
-            col_b: br.joints[j].col_b,
-            est_ndv: jndv.min(u64::from(u32::MAX)) as u32,
-            ndv_off: off as u32,
-            pad: 0,
-        };
-        off += SIFT_MSTATS_NDV_REGS;
-        joint_ndvs.push(br.joints[j].ndv);
-    }
-
-    // SAFETY: writes assembled mstats section into `CurrentMemoryContext`.
-    let out = unsafe {
-        assemble_mstats(
+        let out = assemble_mstats(
             br.ncols,
             ngranules,
             br.njoints,
@@ -421,13 +416,10 @@ pub unsafe extern "C" fn sift_mstats_finish(
             &col_mcvs,
             &col_hists,
             &joint_ndvs,
-        )
-    };
-    if !len.is_null() {
-        // SAFETY: `len` is valid writable u64.
-        unsafe { *len = off as u64 };
+        );
+        sift_pg_base::guard::write_opt(len, off as u64);
+        out.cast()
     }
-    out.cast()
 }
 
 /// # Safety
@@ -439,132 +431,117 @@ pub unsafe extern "C" fn sift_mstats_merge(
     n: i32,
     len: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: `blobs` and `lens` hold `n` valid entries when `n > 0`.
-    let Some(raw_blobs) = (unsafe {
-        crate::f2::storage::common::collect_c_blobs(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(raw_blobs) = crate::f2::storage::common::collect_c_blobs(
             blobs,
             lens,
             n,
             core::mem::size_of::<SiftMStatsHdr>(),
-        )
-    }) else {
-        return ptr::null_mut();
-    };
-    let count = raw_blobs.len();
-    // SAFETY: `raw_blobs[0]` has at least `SiftMStatsHdr` bytes.
-    let first = unsafe { ptr::read_unaligned(raw_blobs[0].as_ptr().cast::<SiftMStatsHdr>()) };
-    let nc = usize::from(first.ncols);
-    let mut ms = vec![SiftMStatsC::zeroed(); count];
-    let mut ng = 0u32;
-    let mut total_rows = 0u64;
-    for (raw, slot) in raw_blobs.iter().zip(ms.iter_mut()) {
-        // SAFETY: validates `raw` bytes.
-        let err = unsafe {
-            sift_mstats_open(raw.as_ptr().cast(), raw.len() as u64, first.ncols, 0, slot)
-        };
-        if !err.is_null() {
+        ) else {
             return ptr::null_mut();
-        }
-        ng = ng.wrapping_add(slot.hdr.ngranules);
-        total_rows += slot.hdr.total_rows;
-    }
-
-    let mut joints: Vec<SiftMStatsJoint> = Vec::new();
-    let mut joint_ndvs: Vec<SiftMStatsNdv> = Vec::new();
-    for msi in &ms {
-        for j in 0..usize::from(msi.hdr.njoints) {
-            // SAFETY: `msi` is valid and `j < njoints`.
-            let mj = unsafe { sift_mstats_joint_get(msi, j as i32) };
-            let mut jndv = SiftMStatsNdv::zeroed();
-            // SAFETY: `msi` is valid.
-            if !unsafe { sift_mstats_joint_ndv(msi, j as i32, &mut jndv) } {
-                continue;
+        };
+        let count = raw_blobs.len();
+        let first = ptr::read_unaligned(raw_blobs[0].as_ptr().cast::<SiftMStatsHdr>());
+        let nc = usize::from(first.ncols);
+        let mut ms = vec![SiftMStatsC::zeroed(); count];
+        let mut ng = 0u32;
+        let mut total_rows = 0u64;
+        for (raw, slot) in raw_blobs.iter().zip(ms.iter_mut()) {
+            let err = sift_mstats_open(raw.as_ptr().cast(), raw.len() as u64, first.ncols, 0, slot);
+            if !err.is_null() {
+                return ptr::null_mut();
             }
-            let slot = joints
-                .iter()
-                .position(|e| e.col_a == mj.col_a && e.col_b == mj.col_b);
-            let idx = match slot {
-                Some(k) => k,
-                None => {
-                    if joints.len() >= SIFT_MSTATS_JOINT_MAX {
-                        continue;
-                    }
-                    joints.push(SiftMStatsJoint {
-                        col_a: mj.col_a,
-                        col_b: mj.col_b,
-                        est_ndv: 0,
-                        ndv_off: 0,
-                        pad: 0,
-                    });
-                    joint_ndvs.push(SiftMStatsNdv::zeroed());
-                    joints.len() - 1
+            ng = ng.wrapping_add(slot.hdr.ngranules);
+            total_rows += slot.hdr.total_rows;
+        }
+
+        let mut joints: Vec<SiftMStatsJoint> = Vec::new();
+        let mut joint_ndvs: Vec<SiftMStatsNdv> = Vec::new();
+        for msi in &ms {
+            for j in 0..usize::from(msi.hdr.njoints) {
+                let mj = sift_mstats_joint_get(msi, j as i32);
+                let mut jndv = SiftMStatsNdv::zeroed();
+                if !sift_mstats_joint_ndv(msi, j as i32, &mut jndv) {
+                    continue;
                 }
-            };
-            sift_mstats_ndv_merge(&mut joint_ndvs[idx], &jndv);
+                let slot = joints
+                    .iter()
+                    .position(|e| e.col_a == mj.col_a && e.col_b == mj.col_b);
+                let idx = match slot {
+                    Some(k) => k,
+                    None => {
+                        if joints.len() >= SIFT_MSTATS_JOINT_MAX {
+                            continue;
+                        }
+                        joints.push(SiftMStatsJoint {
+                            col_a: mj.col_a,
+                            col_b: mj.col_b,
+                            est_ndv: 0,
+                            ndv_off: 0,
+                            pad: 0,
+                        });
+                        joint_ndvs.push(SiftMStatsNdv::zeroed());
+                        joints.len() - 1
+                    }
+                };
+                sift_mstats_ndv_merge(&mut joint_ndvs[idx], &jndv);
+            }
         }
-    }
 
-    let mut off = core::mem::size_of::<SiftMStatsHdr>()
-        + nc * core::mem::size_of::<SiftMStatsCol>()
-        + joints.len() * core::mem::size_of::<SiftMStatsJoint>();
-    let mut cols = vec![SiftMStatsCol::default(); nc];
-    let mut col_ndvs = vec![SiftMStatsNdv::zeroed(); nc];
-    let mut col_mcvs = vec![Vec::new(); nc];
-    let mut col_hists = vec![[0i64; SIFT_MSTATS_HIST_BINS + 1]; nc];
+        let mut off = core::mem::size_of::<SiftMStatsHdr>()
+            + nc * core::mem::size_of::<SiftMStatsCol>()
+            + joints.len() * core::mem::size_of::<SiftMStatsJoint>();
+        let mut cols = vec![SiftMStatsCol::default(); nc];
+        let mut col_ndvs = vec![SiftMStatsNdv::zeroed(); nc];
+        let mut col_mcvs = vec![Vec::new(); nc];
+        let mut col_hists = vec![[0i64; SIFT_MSTATS_HIST_BINS + 1]; nc];
 
-    for c in 0..nc {
-        let mut has_ndv = false;
-        let mut is_hash = false;
-        let mut nonnull = 0u64;
-        let mut acc_mcv: Vec<SiftMStatsMcv> = Vec::new();
-        let mut hf_storage = vec![[0i64; SIFT_MSTATS_HIST_BINS + 1]; count];
-        let mut pm_storage = vec![[SiftMStatsMcv::default(); SIFT_MSTATS_MCV_MAX]; count];
-        let mut hist_meta: Vec<(usize, SiftMStatsCol, i32, i32)> = Vec::new();
+        for c in 0..nc {
+            let mut has_ndv = false;
+            let mut is_hash = false;
+            let mut nonnull = 0u64;
+            let mut acc_mcv: Vec<SiftMStatsMcv> = Vec::new();
+            let mut hf_storage = vec![[0i64; SIFT_MSTATS_HIST_BINS + 1]; count];
+            let mut pm_storage = vec![[SiftMStatsMcv::default(); SIFT_MSTATS_MCV_MAX]; count];
+            let mut hist_meta: Vec<(usize, SiftMStatsCol, i32, i32)> = Vec::new();
 
-        for (i, msi) in ms.iter().enumerate() {
-            // SAFETY: `msi` is valid and `c < ncols`.
-            let mc = unsafe { sift_mstats_col_get(msi, c as i32) };
-            nonnull += mc.nonnull_rows;
-            if (mc.flags & SIFT_MCOL_IS_HASH) != 0 {
-                is_hash = true;
-            }
-            let mut ndv = SiftMStatsNdv::zeroed();
-            // SAFETY: `msi` is valid.
-            if unsafe { sift_mstats_col_ndv(msi, c as i32, &mut ndv) } {
-                sift_mstats_ndv_merge(&mut col_ndvs[c], &ndv);
-                has_ndv = true;
-            }
-            // SAFETY: `pm_storage[i]` has `SIFT_MSTATS_MCV_MAX` entries.
-            let nm = unsafe {
-                sift_mstats_col_mcvs(
+            for (i, msi) in ms.iter().enumerate() {
+                let mc = sift_mstats_col_get(msi, c as i32);
+                nonnull += mc.nonnull_rows;
+                if (mc.flags & SIFT_MCOL_IS_HASH) != 0 {
+                    is_hash = true;
+                }
+                let mut ndv = SiftMStatsNdv::zeroed();
+                if sift_mstats_col_ndv(msi, c as i32, &mut ndv) {
+                    sift_mstats_ndv_merge(&mut col_ndvs[c], &ndv);
+                    has_ndv = true;
+                }
+                let nm = sift_mstats_col_mcvs(
                     msi,
                     c as i32,
                     pm_storage[i].as_mut_ptr(),
                     SIFT_MSTATS_MCV_MAX as i32,
-                )
-            };
-            for &item in pm_storage[i].iter().take(nm as usize) {
-                if let Some(ex) = acc_mcv
-                    .iter_mut()
-                    .find(|e| e.val_or_hash == item.val_or_hash)
-                {
-                    ex.count += item.count;
-                } else if acc_mcv.len() < SS_CAP * 2 {
-                    acc_mcv.push(item);
+                );
+                for &item in pm_storage[i].iter().take(nm as usize) {
+                    if let Some(ex) = acc_mcv
+                        .iter_mut()
+                        .find(|e| e.val_or_hash == item.val_or_hash)
+                    {
+                        ex.count += item.count;
+                    } else if acc_mcv.len() < SS_CAP * 2 {
+                        acc_mcv.push(item);
+                    }
+                }
+                let nb = sift_mstats_col_hist(msi, c as i32, hf_storage[i].as_mut_ptr());
+                if nb > 0 && mc.nonnull_rows > 0 {
+                    hist_meta.push((i, mc, nb, nm));
                 }
             }
-            // SAFETY: `hf_storage[i]` has `SIFT_MSTATS_HIST_BINS + 1` i64s.
-            let nb = unsafe { sift_mstats_col_hist(msi, c as i32, hf_storage[i].as_mut_ptr()) };
-            if nb > 0 && mc.nonnull_rows > 0 {
-                hist_meta.push((i, mc, nb, nm));
-            }
-        }
 
-        let hs: Vec<SiftMStatsHistSrc> = hist_meta
-            .iter()
-            .map(|&(i, mc, nb, nm)| {
-                // SAFETY: `hf_storage[i]` and `pm_storage[i]` outlive `hs`.
-                unsafe {
+            let hs: Vec<SiftMStatsHistSrc> = hist_meta
+                .iter()
+                .map(|&(i, mc, nb, nm)| {
                     sift_mstats_hist_src(
                         &mc,
                         hf_storage[i].as_ptr(),
@@ -573,44 +550,41 @@ pub unsafe extern "C" fn sift_mstats_merge(
                         nm,
                         1.0,
                     )
-                }
-            })
-            .collect();
+                })
+                .collect();
 
-        cols[c].nonnull_rows = nonnull;
-        if is_hash {
-            cols[c].flags |= SIFT_MCOL_IS_HASH;
-        }
-        if has_ndv {
-            let est = sift_mstats_ndv_estimate(&col_ndvs[c]);
-            cols[c].flags |= SIFT_MCOL_HAS_NDV;
-            cols[c].est_ndv = est
-                .max(if nonnull > 0 { 1 } else { 0 })
-                .min(nonnull.min(u64::from(u32::MAX))) as u32;
-            cols[c].ndv_off = off as u32;
-            off += SIFT_MSTATS_NDV_REGS;
-        }
-        let mut kept = [0u64; SIFT_MSTATS_MCV_MAX];
-        let mut keep = 0usize;
-        if !acc_mcv.is_empty() {
-            sort_mcvs_desc(&mut acc_mcv);
-            keep = acc_mcv.len().min(SIFT_MSTATS_MCV_MAX);
-            acc_mcv.truncate(keep);
-            for (k, m) in acc_mcv.iter().enumerate() {
-                kept[k] = m.val_or_hash;
+            cols[c].nonnull_rows = nonnull;
+            if is_hash {
+                cols[c].flags |= SIFT_MCOL_IS_HASH;
             }
-            cols[c].flags |= SIFT_MCOL_HAS_MCV;
-            cols[c].n_mcv = keep as u8;
-            cols[c].mcv_off = off as u32;
-            col_mcvs[c] = acc_mcv;
-            off += keep * core::mem::size_of::<SiftMStatsMcv>();
-        }
-        let mut rest = false;
-        let merged_ok = if hs.is_empty() {
-            false
-        } else {
-            // SAFETY: `hs`, `kept`, and `col_hists[c]` are valid.
-            unsafe {
+            if has_ndv {
+                let est = sift_mstats_ndv_estimate(&col_ndvs[c]);
+                cols[c].flags |= SIFT_MCOL_HAS_NDV;
+                cols[c].est_ndv = est
+                    .max(if nonnull > 0 { 1 } else { 0 })
+                    .min(nonnull.min(u64::from(u32::MAX))) as u32;
+                cols[c].ndv_off = off as u32;
+                off += SIFT_MSTATS_NDV_REGS;
+            }
+            let mut kept = [0u64; SIFT_MSTATS_MCV_MAX];
+            let mut keep = 0usize;
+            if !acc_mcv.is_empty() {
+                sort_mcvs_desc(&mut acc_mcv);
+                keep = acc_mcv.len().min(SIFT_MSTATS_MCV_MAX);
+                acc_mcv.truncate(keep);
+                for (k, m) in acc_mcv.iter().enumerate() {
+                    kept[k] = m.val_or_hash;
+                }
+                cols[c].flags |= SIFT_MCOL_HAS_MCV;
+                cols[c].n_mcv = keep as u8;
+                cols[c].mcv_off = off as u32;
+                col_mcvs[c] = acc_mcv;
+                off += keep * core::mem::size_of::<SiftMStatsMcv>();
+            }
+            let mut rest = false;
+            let merged_ok = if hs.is_empty() {
+                false
+            } else {
                 sift_mstats_merge_hists(
                     hs.as_ptr(),
                     hs.len() as i32,
@@ -619,27 +593,23 @@ pub unsafe extern "C" fn sift_mstats_merge(
                     col_hists[c].as_mut_ptr(),
                     &mut rest,
                 )
+            };
+            if merged_ok {
+                cols[c].flags |= SIFT_MCOL_HAS_HIST | if rest { SIFT_MCOL_HIST_REST } else { 0 };
+                cols[c].n_hist = SIFT_MSTATS_HIST_BINS as u8;
+                cols[c].hist_off = off as u32;
+                off += (SIFT_MSTATS_HIST_BINS + 1) * 8;
             }
-        };
-        if merged_ok {
-            cols[c].flags |= SIFT_MCOL_HAS_HIST | if rest { SIFT_MCOL_HIST_REST } else { 0 };
-            cols[c].n_hist = SIFT_MSTATS_HIST_BINS as u8;
-            cols[c].hist_off = off as u32;
-            off += (SIFT_MSTATS_HIST_BINS + 1) * 8;
         }
-    }
 
-    for j in 0..joints.len() {
-        // SAFETY: `joint_ndvs[j]` is valid.
-        joints[j].est_ndv =
-            sift_mstats_ndv_estimate(&joint_ndvs[j]).min(u64::from(u32::MAX)) as u32;
-        joints[j].ndv_off = off as u32;
-        off += SIFT_MSTATS_NDV_REGS;
-    }
+        for j in 0..joints.len() {
+            joints[j].est_ndv =
+                sift_mstats_ndv_estimate(&joint_ndvs[j]).min(u64::from(u32::MAX)) as u32;
+            joints[j].ndv_off = off as u32;
+            off += SIFT_MSTATS_NDV_REGS;
+        }
 
-    // SAFETY: allocates output buffer in `CurrentMemoryContext`.
-    let out = unsafe {
-        assemble_mstats(
+        let out = assemble_mstats(
             first.ncols,
             ng,
             joints.len() as u16,
@@ -651,11 +621,8 @@ pub unsafe extern "C" fn sift_mstats_merge(
             &col_mcvs,
             &col_hists,
             &joint_ndvs,
-        )
-    };
-    if !len.is_null() {
-        // SAFETY: `len` is valid writable u64.
-        unsafe { *len = off as u64 };
+        );
+        sift_pg_base::guard::write_opt(len, off as u64);
+        out.cast()
     }
-    out.cast()
 }

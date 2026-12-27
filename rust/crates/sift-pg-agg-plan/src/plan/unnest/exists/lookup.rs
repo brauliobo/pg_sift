@@ -86,65 +86,65 @@ unsafe extern "C" fn tablesample_walk_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let res = (|| -> Result<bool, SiftError> {
-        // SAFETY: `ctx` points to stack `TablesampleWalk`.
-        let w = unsafe { &mut *ctx.cast::<TablesampleWalk>() };
-        if n.is_null() || w.found {
-            return Ok(false);
-        }
-        let ni = node_inspect(n)?;
-        if ni.tag == TAG_RTE {
-            if !ni.ptrs[2].is_null() {
-                w.found = true;
-                return Ok(true);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let res = (|| -> Result<bool, SiftError> {
+            let w = &mut *ctx.cast::<TablesampleWalk>();
+            if n.is_null() || w.found {
+                return Ok(false);
             }
-            return Ok(false);
-        }
-        if ni.tag == TAG_QUERY {
-            check_stack_and_interrupts()?;
-            let mut wr = requests::Walk::default();
-            wr.i32s[0] = 1;
-            wr.i32s[1] = QTW_EXAMINE_RTES_BEFORE;
-            wr.arg0 = n;
-            wr.arg1 = tablesample_walk_cb as *mut c_void;
-            wr.arg2 = ctx;
-            return Ok(wr.execute()?.u64s[0] != 0);
-        }
-        if ni.tag == TAG_SUBPLAN {
-            if walk_subroot(w, ni.i32s[2])? {
-                return Ok(true);
-            }
-            let mut wr = requests::Walk::default();
-            wr.arg0 = n;
-            wr.arg1 = tablesample_walk_cb as *mut c_void;
-            wr.arg2 = ctx;
-            return Ok(wr.execute()?.u64s[0] != 0);
-        }
-        if ni.tag == TAG_PARAM {
-            if !w.inits.is_null() && ni.i32s[0] == PARAM_EXEC {
-                let isp = initplan_of(w.inits.cast(), n)?;
-                if !isp.is_null() {
-                    return walk_subroot(w, node_inspect(isp)?.i32s[2]);
+            let ni = node_inspect(n)?;
+            if ni.tag == TAG_RTE {
+                if !ni.ptrs[2].is_null() {
+                    w.found = true;
+                    return Ok(true);
                 }
+                return Ok(false);
             }
-            return Ok(false);
-        }
-        let mut wr = requests::Walk::default();
-        wr.arg0 = n;
-        wr.arg1 = tablesample_walk_cb as *mut c_void;
-        wr.arg2 = ctx;
-        Ok(wr.execute()?.u64s[0] != 0)
-    })();
-    res.unwrap_or_else(|e| {
-        // SAFETY: `st` and `err` are valid.
-        unsafe {
+            if ni.tag == TAG_QUERY {
+                check_stack_and_interrupts()?;
+                let mut wr = requests::Walk::default();
+                wr.i32s[0] = 1;
+                wr.i32s[1] = QTW_EXAMINE_RTES_BEFORE;
+                wr.arg0 = n;
+                wr.arg1 = tablesample_walk_cb as *mut c_void;
+                wr.arg2 = ctx;
+                return Ok(wr.execute()?.u64s[0] != 0);
+            }
+            if ni.tag == TAG_SUBPLAN {
+                if walk_subroot(w, ni.i32s[2])? {
+                    return Ok(true);
+                }
+                let mut wr = requests::Walk::default();
+                wr.arg0 = n;
+                wr.arg1 = tablesample_walk_cb as *mut c_void;
+                wr.arg2 = ctx;
+                return Ok(wr.execute()?.u64s[0] != 0);
+            }
+            if ni.tag == TAG_PARAM {
+                if !w.inits.is_null() && ni.i32s[0] == PARAM_EXEC {
+                    let isp = initplan_of(w.inits.cast(), n)?;
+                    if !isp.is_null() {
+                        return walk_subroot(w, node_inspect(isp)?.i32s[2]);
+                    }
+                }
+                return Ok(false);
+            }
+            let mut wr = requests::Walk::default();
+            wr.arg0 = n;
+            wr.arg1 = tablesample_walk_cb as *mut c_void;
+            wr.arg2 = ctx;
+            Ok(wr.execute()?.u64s[0] != 0)
+        })();
+        res.unwrap_or_else(|e| {
             if let Some(eb) = err.as_mut() {
                 e.write_to_buf(eb);
             }
             *st = e.status();
-        }
-        true
-    })
+
+            true
+        })
+    }
 }
 
 fn run_tablesample_walk(n: *mut c_void, w: &mut TablesampleWalk) -> Result<bool, SiftError> {

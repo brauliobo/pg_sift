@@ -86,7 +86,7 @@ pub(crate) unsafe extern "C" fn sift_r3_pg_count_index_scan(rel: *mut HostRel) {
     let _ = unsafe { f2_op1(2, 6, rel.cast(), &mut eb) };
 }
 pub unsafe fn sift_r3_pg_mem_work_half() -> usize {
-    (unsafe { cbs_ext().u64s[1] } as usize) / 2
+    (cbs_ext().u64s[1] as usize) / 2
 }
 
 #[repr(C)]
@@ -298,7 +298,7 @@ pub unsafe fn sift_f2as_pg_f2agg_pin_attach(
         return;
     }
     let cb = unsafe { ptr_off_mut(p, 64) }; // F2AggPart.pin_cb
-    let cbs = unsafe { cbs_main() };
+    let cbs = cbs_main();
     unsafe {
         wr_off(cb, 0, cbs[8]); // f2as_pin_slot_cb
         wr_off(cb, 8, p);
@@ -652,9 +652,7 @@ pub unsafe fn sift_f2as_pg_cache_stats_push(st: *mut c_void) -> *mut c_void {
     }
 }
 pub unsafe fn sift_f2as_pg_cache_stats_pop(prev: *mut c_void) {
-    unsafe {
-        sift_active_cache_stats = prev;
-    }
+    unsafe { sift_active_cache_stats = prev };
 }
 pub unsafe fn sift_f2as_pg_par_ref_unpack(
     ref_p: *const c_void,

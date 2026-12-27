@@ -137,20 +137,19 @@ unsafe fn read_src_pool<'a>(
 /// # Safety
 /// `spool` must be a valid `SiftSpool`.
 unsafe fn spool_write_vec(spool: *mut c_void, bytes: Vec<u8>) {
-    if bytes.is_empty() {
-        return;
-    }
-    let len = bytes.len();
-    // SAFETY: allocates in host memory context under `SIFT_HOST_TRY`.
-    let tmp = unsafe { host_alloc_bytes(len, false) };
-    if tmp.is_null() {
-        return;
-    }
-    // SAFETY: `tmp` has `len` writable bytes; `bytes` is dropped before `sift_spool_write`.
-    unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), tmp, len) };
-    drop(bytes);
-    // SAFETY: zero live Rust `Drop` locals; `sift_spool_write` may raise via PG.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if bytes.is_empty() {
+            return;
+        }
+        let len = bytes.len();
+        let tmp = host_alloc_bytes(len, false);
+        if tmp.is_null() {
+            return;
+        }
+        ptr::copy_nonoverlapping(bytes.as_ptr(), tmp, len);
+        drop(bytes);
+
         sift_spool_write(spool, tmp.cast(), len);
         host_free_ptr(tmp);
     }
@@ -167,28 +166,27 @@ unsafe fn emit_slot_append(
     dst_g: u32,
     app: SlotAppendData,
 ) {
-    let SlotAppendData {
-        spool_bytes,
-        rdep_fks,
-        rdep_maps,
-    } = app;
-    // Emit RDEP entries first while `spool_bytes` can be moved cleanly after.
-    if !rdep.is_null() {
-        for &fk in &rdep_fks {
-            // SAFETY: `rdep` is valid and `sift_rdep_add_i64` uses `sift_host_alloc` (never longjmps).
-            unsafe { sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, fk, dst_g) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let SlotAppendData {
+            spool_bytes,
+            rdep_fks,
+            rdep_maps,
+        } = app;
+        // Emit RDEP entries first while `spool_bytes` can be moved cleanly after.
+        if !rdep.is_null() {
+            for &fk in &rdep_fks {
+                sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, fk, dst_g);
+            }
+            for &mh in &rdep_maps {
+                sift_rdep_add_hash(rdep, SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64, mh, dst_g);
+            }
         }
-        for &mh in &rdep_maps {
-            // SAFETY: `rdep` is valid and `sift_rdep_add_hash` never longjmps.
-            unsafe { sift_rdep_add_hash(rdep, SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64, mh, dst_g) };
-        }
+        drop(rdep_fks);
+        drop(rdep_maps);
+        let spool = w.spool;
+        spool_write_vec(spool, spool_bytes);
     }
-    drop(rdep_fks);
-    drop(rdep_maps);
-    // SAFETY: `w` is valid; zero live `Drop` locals remain after `spool_write_vec` copies out.
-    let spool = w.spool;
-    // SAFETY: `spool` is valid.
-    unsafe { spool_write_vec(spool, spool_bytes) };
 }
 
 /// Replays serialized lookup ref records for one granule into `gbuf` and optional `rdep`.
@@ -205,27 +203,26 @@ unsafe fn deps_replay_refs(
     dst_slot: u32,
     gbuf: &mut SiftGranDepsBuf,
 ) -> bool {
-    crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_REPLAY_REFS);
-    // SAFETY: caller guarantees valid `src`.
-    let sr = unsafe { &*src };
-    let pooled = !sr.deps_v2_hdr.is_null()
-        // SAFETY: `sr.deps_v2_hdr` is non-null.
-        && (unsafe { (*sr.deps_v2_hdr).flags } & SIFT_LDEP_HDR_REFS_POOLED) != 0;
-    let spec64 = if !rdep.is_null() {
-        make_lookup_spec(
-            sr.hdr.lk_attr_attnum,
-            sr.hdr.lk_key_attnum[0],
-            sr.hdr.lk_key_attnum[1],
-        )
-    } else {
-        0
-    };
-    let n_out = u16::from_le_bytes([sr.hdr.pad_mid[102], sr.hdr.pad_mid[103]]);
-    let mut it = MaybeUninit::<SiftDepsRefIter>::zeroed();
-    let mut rec = MaybeUninit::<SiftDepsRefRec>::zeroed();
-    let mut corrupt = false;
-    // SAFETY: zero live `Drop` locals; initializes ref iterator over `refs_ptr[..refs_len]`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_REPLAY_REFS);
+        let sr = &*src;
+        let pooled =
+            !sr.deps_v2_hdr.is_null() && ((*sr.deps_v2_hdr).flags & SIFT_LDEP_HDR_REFS_POOLED) != 0;
+        let spec64 = if !rdep.is_null() {
+            make_lookup_spec(
+                sr.hdr.lk_attr_attnum,
+                sr.hdr.lk_key_attnum[0],
+                sr.hdr.lk_key_attnum[1],
+            )
+        } else {
+            0
+        };
+        let n_out = u16::from_le_bytes([sr.hdr.pad_mid[102], sr.hdr.pad_mid[103]]);
+        let mut it = MaybeUninit::<SiftDepsRefIter>::zeroed();
+        let mut rec = MaybeUninit::<SiftDepsRefRec>::zeroed();
+        let mut corrupt = false;
+
         sift_deps_ref_iter_init(
             it.as_mut_ptr(),
             refs_ptr,
@@ -271,8 +268,9 @@ unsafe fn deps_replay_refs(
                 }
             }
         }
+
+        !corrupt
     }
-    !corrupt
 }
 
 /// Allocates a streaming `SEC_LOOKUP_DEPS` writer (`sift_deps_writer_begin`).
@@ -318,16 +316,13 @@ pub unsafe extern "C" fn sift_deps_writer_begin(
 /// # Safety
 /// `w` must be null or valid.
 pub(crate) unsafe fn sift_deps_writer_max_bytes(w: *const SiftLookupDepsWriter) -> u64 {
-    if w.is_null() {
-        return 0;
-    }
-    // SAFETY: `w` is non-null and `rs` is null or live `DepsWriterEngine`.
-    let rs = unsafe { (*w).rs };
-    if rs.is_null() {
-        0
-    } else {
-        // SAFETY: `rs` is a live `DepsWriterEngine`.
-        unsafe { (*rs).max_bytes }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if w.is_null() {
+            return 0;
+        }
+        let rs = (*w).rs;
+        if rs.is_null() { 0 } else { (*rs).max_bytes }
     }
 }
 
@@ -336,18 +331,18 @@ pub(crate) unsafe fn sift_deps_writer_max_bytes(w: *const SiftLookupDepsWriter) 
 /// # Safety
 /// `w` must be null or valid.
 pub(crate) unsafe fn sift_deps_writer_used_bytes(w: *const SiftLookupDepsWriter) -> u64 {
-    if w.is_null() {
-        return 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if w.is_null() {
+            return 0;
+        }
+        let (spool, rs) = ((*w).spool, (*w).rs);
+        if spool.is_null() || rs.is_null() {
+            return 0;
+        }
+        let sp_len = sift_spool_len(spool);
+        (*rs).used_bytes(sp_len)
     }
-    // SAFETY: `w` is valid.
-    let (spool, rs) = unsafe { ((*w).spool, (*w).rs) };
-    if spool.is_null() || rs.is_null() {
-        return 0;
-    }
-    // SAFETY: `spool` and `rs` are valid.
-    let sp_len = unsafe { sift_spool_len(spool) };
-    // SAFETY: `rs` is a live `DepsWriterEngine`.
-    unsafe { (*rs).used_bytes(sp_len) }
 }
 
 /// Marks slot `g` as candidate-only.
@@ -381,56 +376,49 @@ unsafe fn deps_writer_add_impl(
     src_pool_offs: *const u32,
     src_pool_bytes: *const c_char,
 ) {
-    crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_ENCODE_REFS);
-    if w.is_null() || gd.is_null() {
-        return;
-    }
-    // SAFETY: `w` is valid.
-    let (spool, rs) = unsafe { ((*w).spool, (*w).rs) };
-    if rs.is_null() {
-        return;
-    }
-    // SAFETY: `spool` is valid.
-    let sp_len = unsafe { sift_spool_len(spool) };
-    let bytes = {
-        // SAFETY: `rs`, `gd`, `fks`, `maps`, `refs_data`, and `src_pool_*` are valid per contract.
-        let (eng, gdc) = unsafe { (&mut *rs, &*gd) };
-        // SAFETY: slice lengths match `gdc.n_fks`, `gdc.n_maps`, `refs_len`.
-        // SAFETY: `maps` covers `gdc.n_maps` entries.
-        // SAFETY: `refs_data` covers `refs_len` bytes.
-        let (fks_sl, maps_sl, refs_sl) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_ENCODE_REFS);
+        if w.is_null() || gd.is_null() {
+            return;
+        }
+        let (spool, rs) = ((*w).spool, (*w).rs);
+        if rs.is_null() {
+            return;
+        }
+        let sp_len = sift_spool_len(spool);
+        let bytes = {
+            let (eng, gdc) = (&mut *rs, &*gd);
+            let (fks_sl, maps_sl, refs_sl) = (
                 opt_slice(fks, gdc.n_fks as usize),
                 opt_slice(maps, gdc.n_maps as usize),
                 opt_slice(refs_data.cast::<u8>(), refs_len as usize),
-            )
+            );
+            let src_pool =
+                read_src_pool(src_pooled, src_pool_nstrings, src_pool_offs, src_pool_bytes);
+            let out = eng.add_granule(
+                g,
+                sp_len,
+                GranDepsSummary {
+                    fk_min: gdc.fk_min,
+                    fk_max: gdc.fk_max,
+                    fk_bloom: gdc.fk_bloom,
+                    map_bloom: gdc.map_bloom,
+                    n_fks: gdc.n_fks,
+                    n_maps: gdc.n_maps,
+                },
+                fks_sl,
+                maps_sl,
+                refs_sl,
+                src_pooled,
+                src_n_out,
+                src_pool,
+            );
+            visit_varint_puts(eng);
+            out
         };
-        // SAFETY: source pool pointers match `src_pool_nstrings`.
-        let src_pool =
-            unsafe { read_src_pool(src_pooled, src_pool_nstrings, src_pool_offs, src_pool_bytes) };
-        let out = eng.add_granule(
-            g,
-            sp_len,
-            GranDepsSummary {
-                fk_min: gdc.fk_min,
-                fk_max: gdc.fk_max,
-                fk_bloom: gdc.fk_bloom,
-                map_bloom: gdc.map_bloom,
-                n_fks: gdc.n_fks,
-                n_maps: gdc.n_maps,
-            },
-            fks_sl,
-            maps_sl,
-            refs_sl,
-            src_pooled,
-            src_n_out,
-            src_pool,
-        );
-        visit_varint_puts(eng);
-        out
-    };
-    // SAFETY: `spool` is valid; `bytes` is copied out and dropped before `sift_spool_write`.
-    unsafe { spool_write_vec(spool, bytes) };
+        spool_write_vec(spool, bytes);
+    }
 }
 
 /// Appends one granule's dependencies and ref stream (`sift_deps_writer_add`).
@@ -447,14 +435,10 @@ pub unsafe extern "C" fn sift_deps_writer_add(
     refs_data: *const c_char,
     refs_len: u32,
 ) {
-    let n_out = if w.is_null() {
-        1
-    } else {
-        // SAFETY: `w` is non-null.
-        unsafe { (*w).n_out }
-    };
-    // SAFETY: delegates to `deps_writer_add_impl`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let n_out = if w.is_null() { 1 } else { (*w).n_out };
+
         deps_writer_add_impl(
             w,
             g,
@@ -487,159 +471,126 @@ pub unsafe fn sift_deps_writer_copy_slot(
     rdep: *mut SiftRdepBuilder,
     recompute_routes: bool,
 ) -> bool {
-    crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_COPY_SLOT);
-    if w.is_null() {
-        return true;
-    }
-    // SAFETY: `w` is valid.
-    let (spool, rs) = unsafe { ((*w).spool, (*w).rs) };
-    if rs.is_null() {
-        return true;
-    }
-    // SAFETY: checks whether source granule is dependent.
-    if !unsafe { crate::host::sift_derived_list_granule_dependent(src, src_g) } {
-        // SAFETY: `rs` is a live `DepsWriterEngine`.
-        unsafe { (*rs).mark_bypass(dst_g) };
-        return true;
-    }
-    // SAFETY: `src` is valid.
-    let sr = unsafe { &*src };
-    let src_n_out = u16::from_le_bytes([sr.hdr.pad_mid[102], sr.hdr.pad_mid[103]]);
-    let spec64 = if !rdep.is_null() {
-        make_lookup_spec(
-            sr.hdr.lk_attr_attnum,
-            sr.hdr.lk_key_attnum[0],
-            sr.hdr.lk_key_attnum[1],
-        )
-    } else {
-        0
-    };
-    if !recompute_routes && !sr.deps_v2_slots.is_null() {
-        // SAFETY: `src_g` is in range of `sr.deps_v2_slots`.
-        let s = unsafe { &*sr.deps_v2_slots.add(src_g as usize) };
-        let fk_ok = s.fk_codec == SIFT_LDEP_CODEC_NONE
-            || s.fk_codec == SIFT_LDEP_CODEC_FIXED64
-            || s.fk_codec == SIFT_LDEP_CODEC_PACKED_OFF;
-        let map_ok = s.map_codec == SIFT_LDEP_CODEC_NONE || s.map_codec == SIFT_LDEP_CODEC_FIXED64;
-        if fk_ok && map_ok {
-            let src_pooled = !sr.deps_v2_hdr.is_null()
-                // SAFETY: `sr.deps_v2_hdr` is non-null.
-                && (unsafe { (*sr.deps_v2_hdr).flags } & SIFT_LDEP_HDR_REFS_POOLED) != 0;
-            // SAFETY: `spool` is valid.
-            let sp_len = unsafe { sift_spool_len(spool) };
-            let app = {
-                // SAFETY: `rs`, `sr.deps_v2_data`, and source pool are valid.
-                // SAFETY: `deps_v2_data` covers `deps_v2_len` bytes.
-                let (eng, data_sl) = unsafe {
-                    (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_COPY_SLOT);
+        if w.is_null() {
+            return true;
+        }
+        let (spool, rs) = ((*w).spool, (*w).rs);
+        if rs.is_null() {
+            return true;
+        }
+        if !crate::host::sift_derived_list_granule_dependent(src, src_g) {
+            (*rs).mark_bypass(dst_g);
+            return true;
+        }
+        let sr = &*src;
+        let src_n_out = u16::from_le_bytes([sr.hdr.pad_mid[102], sr.hdr.pad_mid[103]]);
+        let spec64 = if !rdep.is_null() {
+            make_lookup_spec(
+                sr.hdr.lk_attr_attnum,
+                sr.hdr.lk_key_attnum[0],
+                sr.hdr.lk_key_attnum[1],
+            )
+        } else {
+            0
+        };
+        if !recompute_routes && !sr.deps_v2_slots.is_null() {
+            let s = &*sr.deps_v2_slots.add(src_g as usize);
+            let fk_ok = s.fk_codec == SIFT_LDEP_CODEC_NONE
+                || s.fk_codec == SIFT_LDEP_CODEC_FIXED64
+                || s.fk_codec == SIFT_LDEP_CODEC_PACKED_OFF;
+            let map_ok =
+                s.map_codec == SIFT_LDEP_CODEC_NONE || s.map_codec == SIFT_LDEP_CODEC_FIXED64;
+            if fk_ok && map_ok {
+                let src_pooled = !sr.deps_v2_hdr.is_null()
+                    && ((*sr.deps_v2_hdr).flags & SIFT_LDEP_HDR_REFS_POOLED) != 0;
+                let sp_len = sift_spool_len(spool);
+                let app = {
+                    let (eng, data_sl) = (
                         &mut *rs,
                         opt_slice(sr.deps_v2_data, sr.deps_v2_len as usize),
-                    )
-                };
-                // SAFETY: source pool pointers match `deps_pool_nstrings`.
-                let src_pool = unsafe {
-                    read_src_pool(
+                    );
+                    let src_pool = read_src_pool(
                         src_pooled,
                         sr.deps_pool_nstrings,
                         sr.deps_pool_offs,
                         sr.deps_pool_bytes,
-                    )
+                    );
+                    let app = eng.copy_v2_slot(
+                        dst_g,
+                        sp_len,
+                        slot_to_rs(s),
+                        data_sl,
+                        src_pooled,
+                        src_n_out,
+                        src_pool,
+                        !rdep.is_null(),
+                    );
+                    visit_varint_puts(eng);
+                    app
                 };
-                let app = eng.copy_v2_slot(
-                    dst_g,
-                    sp_len,
-                    slot_to_rs(s),
-                    data_sl,
-                    src_pooled,
-                    src_n_out,
-                    src_pool,
-                    !rdep.is_null(),
-                );
-                visit_varint_puts(eng);
-                app
-            };
-            // SAFETY: emits to spool and rdep.
-            unsafe { emit_slot_append(&mut *(w), rdep, spec64, dst_g, app) };
-            return true;
+                emit_slot_append(&mut *(w), rdep, spec64, dst_g, app);
+                return true;
+            }
         }
-    }
 
-    let (refs_ptr, refs_len): (*const c_char, u32) = if !sr.deps_v2_slots.is_null() {
-        // SAFETY: `src_g` is in range of `sr.deps_v2_slots`.
-        let s = unsafe { &*sr.deps_v2_slots.add(src_g as usize) };
-        if s.refs_len == 0 {
-            // SAFETY: `rs` is valid.
-            unsafe { (*rs).mark_candidate(dst_g) };
-            return true;
-        }
-        // SAFETY: `s.refs_off` lies within `sr.deps_v2_data`.
-        (
-            unsafe { sr.deps_v2_data.add(s.refs_off as usize).cast() },
-            s.refs_len,
-        )
-    } else if !sr.refs.is_null() && (sr.hdr.flags & SIFT_DERIVED_LIST_DEPS) != 0 {
-        // SAFETY: `src_g` is in range of `sr.refs`.
-        let span = unsafe { *sr.refs.add(src_g as usize) };
-        if (span.len as usize) < size_of::<SiftDerivedGranDeps>() {
-            // SAFETY: `rs` is valid.
-            unsafe { (*rs).mark_candidate(dst_g) };
-            return true;
-        }
-        // SAFETY: `span.off` lies within `sr.ref_data`.
-        let base = unsafe { sr.ref_data.add(span.off as usize) };
-        if !recompute_routes {
-            // SAFETY: `spool` is valid.
-            let sp_len = unsafe { sift_spool_len(spool) };
-            let app = {
-                // SAFETY: `rs` and `base[..span.len]` are valid.
-                // SAFETY: `base` covers `span.len` bytes.
-                let (eng, span_sl) = unsafe { (&mut *rs, opt_slice(base, span.len as usize)) };
-                let app = eng.copy_v1_slot(dst_g, sp_len, span_sl, src_n_out, !rdep.is_null());
-                visit_varint_puts(eng);
-                app
-            };
-            // SAFETY: emits to spool and rdep.
-            unsafe { emit_slot_append(&mut *(w), rdep, spec64, dst_g, app) };
-            return true;
-        }
-        let mut old_gd = SiftDerivedGranDeps::default();
-        // SAFETY: `base` holds at least `size_of::<SiftDerivedGranDeps>()` readable bytes.
-        unsafe {
+        let (refs_ptr, refs_len): (*const c_char, u32) = if !sr.deps_v2_slots.is_null() {
+            let s = &*sr.deps_v2_slots.add(src_g as usize);
+            if s.refs_len == 0 {
+                (*rs).mark_candidate(dst_g);
+                return true;
+            }
+            (sr.deps_v2_data.add(s.refs_off as usize).cast(), s.refs_len)
+        } else if !sr.refs.is_null() && (sr.hdr.flags & SIFT_DERIVED_LIST_DEPS) != 0 {
+            let span = *sr.refs.add(src_g as usize);
+            if (span.len as usize) < size_of::<SiftDerivedGranDeps>() {
+                (*rs).mark_candidate(dst_g);
+                return true;
+            }
+            let base = sr.ref_data.add(span.off as usize);
+            if !recompute_routes {
+                let sp_len = sift_spool_len(spool);
+                let app = {
+                    let (eng, span_sl) = (&mut *rs, opt_slice(base, span.len as usize));
+                    let app = eng.copy_v1_slot(dst_g, sp_len, span_sl, src_n_out, !rdep.is_null());
+                    visit_varint_puts(eng);
+                    app
+                };
+                emit_slot_append(&mut *(w), rdep, spec64, dst_g, app);
+                return true;
+            }
+            let mut old_gd = SiftDerivedGranDeps::default();
+
             ptr::copy_nonoverlapping(
                 base,
                 (&raw mut old_gd).cast::<u8>(),
                 size_of::<SiftDerivedGranDeps>(),
             );
-        }
-        let prefix = (size_of::<SiftDerivedGranDeps>() as u64)
-            + (u64::from(old_gd.n_fks) + u64::from(old_gd.n_maps)) * 8;
-        if prefix >= u64::from(span.len) {
-            // SAFETY: `rs` is valid.
-            unsafe { (*rs).mark_candidate(dst_g) };
-            return true;
-        }
-        // SAFETY: `prefix < span.len`.
-        (
-            unsafe { base.add(prefix as usize).cast() },
-            span.len - (prefix as u32),
-        )
-    } else {
-        // SAFETY: `rs` is valid.
-        unsafe { (*rs).mark_candidate(dst_g) };
-        return true;
-    };
 
-    let mut gbuf = SiftGranDepsBuf {
-        fks: ptr::null_mut(),
-        n_fks: 0,
-        cap_fks: 0,
-        maps: ptr::null_mut(),
-        n_maps: 0,
-        cap_maps: 0,
-    };
-    let mut deps_hdr = SiftDerivedGranDeps::default();
-    // SAFETY: zero live `Drop` locals; replays refs and encodes into writer.
-    unsafe {
+            let prefix = (size_of::<SiftDerivedGranDeps>() as u64)
+                + (u64::from(old_gd.n_fks) + u64::from(old_gd.n_maps)) * 8;
+            if prefix >= u64::from(span.len) {
+                (*rs).mark_candidate(dst_g);
+                return true;
+            }
+            (base.add(prefix as usize).cast(), span.len - (prefix as u32))
+        } else {
+            (*rs).mark_candidate(dst_g);
+            return true;
+        };
+
+        let mut gbuf = SiftGranDepsBuf {
+            fks: ptr::null_mut(),
+            n_fks: 0,
+            cap_fks: 0,
+            maps: ptr::null_mut(),
+            n_maps: 0,
+            cap_maps: 0,
+        };
+        let mut deps_hdr = SiftDerivedGranDeps::default();
+
         if deps_replay_refs(
             src, refs_ptr, refs_len, cache, spec_sig, rdep, dst_g, &mut gbuf,
         ) {
@@ -678,22 +629,21 @@ pub unsafe fn sift_deps_writer_copy_slot(
         if !gbuf.maps.is_null() {
             sift_host_free(gbuf.maps);
         }
+
+        true
     }
-    true
 }
 
 unsafe extern "C" fn deps_writer_fill(arg: *mut c_void, off: u64, n: u64, out: *mut c_char) {
-    // SAFETY: `arg` is a live `SiftLookupDepsWriter`; `out` holds `n` writable bytes.
-    let w = unsafe { &mut *arg.cast::<SiftLookupDepsWriter>() };
-    // SAFETY: `w.rs` is live and `out` holds `n` bytes.
-    let (written, sp_off, rem) = unsafe {
-        let eng = &*w.rs;
-        let dst = opt_slice_mut(out.cast::<u8>(), n as usize);
-        eng.fill_prefix(off, dst)
-    };
-    if rem > 0 {
-        // SAFETY: zero live `Drop` locals; reads remaining bytes from PG spool.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let w = &mut *arg.cast::<SiftLookupDepsWriter>();
+        let (written, sp_off, rem) = {
+            let eng = &*w.rs;
+            let dst = opt_slice_mut(out.cast::<u8>(), n as usize);
+            eng.fill_prefix(off, dst)
+        };
+        if rem > 0 {
             if sp_off != w.spool_pos {
                 sift_spool_seek(w.spool, sp_off);
             }
@@ -715,87 +665,83 @@ pub unsafe extern "C" fn sift_deps_writer_finish(
     sec_out: *mut CSecInput,
     has_refs_out: *mut bool,
 ) {
-    crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_SEC_SERIALIZE);
-    // SAFETY: initializes output slots.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_SEC_SERIALIZE);
+
         sec_out.write(CSecInput::default());
         if !has_refs_out.is_null() {
             has_refs_out.write(false);
         }
-    }
-    if w.is_null() || ng == 0 {
-        return;
-    }
-    // SAFETY: `w` is valid.
-    let (spool, rs) = unsafe { ((*w).spool, (*w).rs) };
-    if rs.is_null() {
-        return;
-    }
-    // SAFETY: `spool` is valid.
-    let sp_len = unsafe { sift_spool_len(spool) };
-    let (pool_wire, cands) = {
-        // SAFETY: `rs` is a live `DepsWriterEngine`.
-        let eng = unsafe { &mut *rs };
-        (eng.take_pool_wire(ng, sp_len), eng.candidate_granules(ng))
-    };
-    if !rdep.is_null() {
-        for &cg in &cands {
-            // SAFETY: `rdep` is valid and `sift_rdep_add_i64` never longjmps.
-            unsafe { sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0, cg) };
-        }
-    }
-    drop(cands);
-    // SAFETY: copies out `pool_wire` and drops `Vec` before `sift_spool_write`.
-    unsafe { spool_write_vec(spool, pool_wire) };
 
-    // SAFETY: zero live `Drop` locals from here on.
-    unsafe {
-        let data_bytes = sift_spool_len(spool);
-        let mut rdep_len = 0u64;
-        let rdep_buf = if !rdep.is_null() {
-            let p = sift_rdep_builder_finish(rdep, ng, &mut rdep_len);
-            if !p.is_null() {
-                #[cfg(feature = "testing")]
-                {
-                    sift_preagg_refresh_stats.rdep_parts_written += 1;
-                }
-            }
-            p
-        } else {
-            ptr::null_mut()
+        if w.is_null() || ng == 0 {
+            return;
+        }
+        let (spool, rs) = ((*w).spool, (*w).rs);
+        if rs.is_null() {
+            return;
+        }
+        let sp_len = sift_spool_len(spool);
+        let (pool_wire, cands) = {
+            let eng = &mut *rs;
+            (eng.take_pool_wire(ng, sp_len), eng.candidate_granules(ng))
         };
-        let plan = (*rs).finalize(ng, data_bytes, rdep_len);
-        if !rdep_buf.is_null() {
-            use crate::f2::consts::ZEROS;
-            if plan.rdep_pad > 0 {
-                sift_spool_write(spool, ZEROS.as_ptr().cast(), plan.rdep_pad);
+        if !rdep.is_null() {
+            for &cg in &cands {
+                sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0, cg);
             }
-            sift_spool_write(spool, rdep_buf, rdep_len as usize);
-            sift_host_free(rdep_buf);
         }
-        sift_spool_rewind(spool);
-        (*w).spool_pos = 0;
-        if plan.total_len <= (4u64 << 20) {
-            let buf = host_alloc_bytes(plan.total_len as usize, false);
-            deps_writer_fill(w.cast(), 0, plan.total_len, buf.cast());
-            sift_deps_writer_close(w);
-            sec_out.write(CSecInput {
-                tag: SEC_LOOKUP_DEPS,
-                data: buf.cast(),
-                len: plan.total_len,
-                ..CSecInput::default()
-            });
-        } else {
-            sec_out.write(CSecInput {
-                tag: SEC_LOOKUP_DEPS,
-                len: plan.total_len,
-                fill: Some(deps_writer_fill),
-                fill_arg: w.cast(),
-                ..CSecInput::default()
-            });
-        }
-        if !has_refs_out.is_null() {
-            has_refs_out.write(plan.any_refs);
+        drop(cands);
+        spool_write_vec(spool, pool_wire);
+
+        {
+            let data_bytes = sift_spool_len(spool);
+            let mut rdep_len = 0u64;
+            let rdep_buf = if !rdep.is_null() {
+                let p = sift_rdep_builder_finish(rdep, ng, &mut rdep_len);
+                if !p.is_null() {
+                    #[cfg(feature = "testing")]
+                    {
+                        sift_preagg_refresh_stats.rdep_parts_written += 1;
+                    }
+                }
+                p
+            } else {
+                ptr::null_mut()
+            };
+            let plan = (*rs).finalize(ng, data_bytes, rdep_len);
+            if !rdep_buf.is_null() {
+                use crate::f2::consts::ZEROS;
+                if plan.rdep_pad > 0 {
+                    sift_spool_write(spool, ZEROS.as_ptr().cast(), plan.rdep_pad);
+                }
+                sift_spool_write(spool, rdep_buf, rdep_len as usize);
+                sift_host_free(rdep_buf);
+            }
+            sift_spool_rewind(spool);
+            (*w).spool_pos = 0;
+            if plan.total_len <= (4u64 << 20) {
+                let buf = host_alloc_bytes(plan.total_len as usize, false);
+                deps_writer_fill(w.cast(), 0, plan.total_len, buf.cast());
+                sift_deps_writer_close(w);
+                sec_out.write(CSecInput {
+                    tag: SEC_LOOKUP_DEPS,
+                    data: buf.cast(),
+                    len: plan.total_len,
+                    ..CSecInput::default()
+                });
+            } else {
+                sec_out.write(CSecInput {
+                    tag: SEC_LOOKUP_DEPS,
+                    len: plan.total_len,
+                    fill: Some(deps_writer_fill),
+                    fill_arg: w.cast(),
+                    ..CSecInput::default()
+                });
+            }
+            if !has_refs_out.is_null() {
+                has_refs_out.write(plan.any_refs);
+            }
         }
     }
 }
@@ -805,16 +751,13 @@ pub unsafe extern "C" fn sift_deps_writer_finish(
 /// # Safety
 /// `w` must be null or valid.
 pub unsafe fn sift_deps_writer_has_rdep(w: *const SiftLookupDepsWriter) -> bool {
-    if w.is_null() {
-        return false;
-    }
-    // SAFETY: `w` is valid.
-    let rs = unsafe { (*w).rs };
-    if rs.is_null() {
-        false
-    } else {
-        // SAFETY: `rs` is a live `DepsWriterEngine`.
-        unsafe { (*rs).has_rdep }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if w.is_null() {
+            return false;
+        }
+        let rs = (*w).rs;
+        if rs.is_null() { false } else { (*rs).has_rdep }
     }
 }
 
@@ -823,20 +766,20 @@ pub unsafe fn sift_deps_writer_has_rdep(w: *const SiftLookupDepsWriter) -> bool 
 /// # Safety
 /// `w` must be null or valid.
 pub unsafe fn sift_deps_writer_close(w: *mut SiftLookupDepsWriter) {
-    if w.is_null() {
-        return;
-    }
-    // SAFETY: `w` is valid.
-    let wr = unsafe { &mut *w };
-    if !wr.rs.is_null() {
-        // SAFETY: `wr.rs` was created via `Box::into_raw`.
-        unsafe { drop(Box::from_raw(wr.rs)) };
-        wr.rs = ptr::null_mut();
-    }
-    if !wr.spool.is_null() {
-        let sp = wr.spool;
-        wr.spool = ptr::null_mut();
-        // SAFETY: closes PG spool with zero live `Drop` locals.
-        unsafe { sift_spool_close(sp) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if w.is_null() {
+            return;
+        }
+        let wr = &mut *w;
+        if !wr.rs.is_null() {
+            drop(Box::from_raw(wr.rs));
+            wr.rs = ptr::null_mut();
+        }
+        if !wr.spool.is_null() {
+            let sp = wr.spool;
+            wr.spool = ptr::null_mut();
+            sift_spool_close(sp);
+        }
     }
 }

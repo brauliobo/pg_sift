@@ -161,56 +161,52 @@ pub unsafe fn sift_r3_stage_del_end_sub(
     sub: u32,
     parent: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: reads `dels`, `ndels`, and `disordered` from valid `st`.
-    let (disordered, ndels_init) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (disordered, ndels_init) = (
             *st_dels_disordered_mut(st),
             (*st_ndels_mut(st)).max(0) as usize,
-        )
-    };
-    if !disordered {
-        let mut i = (ndels_init as c_int) - 1;
-        while i >= 0 {
-            // SAFETY: `i < ndels_init` is within `st_dels(st)`.
-            let cur_sub = unsafe { (*st_dels(st).add(i as usize)).subxid };
-            if cur_sub != sub {
-                break;
-            }
-            if parent != 0 {
-                // SAFETY: updates `subxid` in place.
-                unsafe { (*st_dels(st).add(i as usize)).subxid = parent };
-            } else {
-                del_index_remove(st, i)?;
-                // SAFETY: decrements `ndels` after removing tail entry.
-                unsafe { *st_ndels_mut(st) -= 1 };
-            }
-            i -= 1;
-        }
-        return Ok(());
-    }
-    // SAFETY: compacts `dels` slice in place and records new `ndels`.
-    let kept = unsafe {
-        let dels = raw_slice_mut(st_dels(st), ndels_init);
-        let mut k = 0usize;
-        for i in 0..dels.len() {
-            let mut d = dels[i];
-            if d.subxid != sub || parent != 0 {
-                if d.subxid == sub {
-                    d.subxid = parent;
+        );
+        if !disordered {
+            let mut i = (ndels_init as c_int) - 1;
+            while i >= 0 {
+                let cur_sub = (*st_dels(st).add(i as usize)).subxid;
+                if cur_sub != sub {
+                    break;
                 }
-                dels[k] = d;
-                k += 1;
+                if parent != 0 {
+                    (*st_dels(st).add(i as usize)).subxid = parent;
+                } else {
+                    del_index_remove(st, i)?;
+                    *st_ndels_mut(st) -= 1;
+                }
+                i -= 1;
             }
+            return Ok(());
         }
-        if k < dels.len() {
-            *st_ndels_mut(st) = k as c_int;
+        let kept = {
+            let dels = raw_slice_mut(st_dels(st), ndels_init);
+            let mut k = 0usize;
+            for i in 0..dels.len() {
+                let mut d = dels[i];
+                if d.subxid != sub || parent != 0 {
+                    if d.subxid == sub {
+                        d.subxid = parent;
+                    }
+                    dels[k] = d;
+                    k += 1;
+                }
+            }
+            if k < dels.len() {
+                *st_ndels_mut(st) = k as c_int;
+            }
+            k
+        };
+        if kept < ndels_init {
+            stage_del_index_reset_impl(st)?;
         }
-        k
-    };
-    if kept < ndels_init {
-        stage_del_index_reset_impl(st)?;
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -220,38 +216,38 @@ pub unsafe fn sift_r3_stage_del_stream(
     snap: *mut sift_abi::HostSnap,
     mut emit: impl FnMut(&mut [u64]) -> Result<(), SiftError>,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: records phase visit and sorts `dels` slice by `tid`.
-    let ndels = unsafe {
-        sift_r3_l0_phase_visit(2);
-        if st.is_null() || *st_ndels_mut(st) == 0 {
-            return Ok(());
-        }
-        let n = (*st_ndels_mut(st)).max(0) as usize;
-        let dels = raw_slice_mut(st_dels(st), n);
-        dels.sort_by_key(|d| d.tid);
-        *st_dels_disordered_mut(st) = true;
-        n
-    };
-    index_deletes(st);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ndels = {
+            sift_r3_l0_phase_visit(2);
+            if st.is_null() || *st_ndels_mut(st) == 0 {
+                return Ok(());
+            }
+            let n = (*st_ndels_mut(st)).max(0) as usize;
+            let dels = raw_slice_mut(st_dels(st), n);
+            dels.sort_by_key(|d| d.tid);
+            *st_dels_disordered_mut(st) = true;
+            n
+        };
+        index_deletes(st);
 
-    // SAFETY: `dels` slice holds `ndels` sorted records; emits visible deletes in batches.
-    let dels = unsafe { raw_slice(st_dels(st), ndels) };
-    let mut ids = [0u64; 128];
-    let mut n = 0usize;
-    for d in dels {
-        // SAFETY: checks MVCC delete visibility via host helper.
-        if !unsafe { sift_vis_deleted(d.xmax, d.cmax, snap) } {
-            continue;
+        let dels = raw_slice(st_dels(st), ndels);
+        let mut ids = [0u64; 128];
+        let mut n = 0usize;
+        for d in dels {
+            if !sift_vis_deleted(d.xmax, d.cmax, snap) {
+                continue;
+            }
+            if n == ids.len() {
+                emit(&mut ids[..n])?;
+                n = 0;
+            }
+            ids[n] = d.tid;
+            n += 1;
         }
-        if n == ids.len() {
+        if n > 0 {
             emit(&mut ids[..n])?;
-            n = 0;
         }
-        ids[n] = d.tid;
-        n += 1;
+        Ok(())
     }
-    if n > 0 {
-        emit(&mut ids[..n])?;
-    }
-    Ok(())
 }

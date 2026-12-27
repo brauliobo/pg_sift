@@ -149,9 +149,7 @@ pub(super) unsafe fn view_open_rs(
     let kc = q.8 && q.9;
     let mut conn = ptr::null_mut();
     let st = unsafe { conn_stale_begin_rs(index, cx, &mut conn, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let sc_c = crate::pg_value!(unsafe { pg::raw::scope_stale_begin(index.cast(), cx.cast(), eb) });
     let scope = sc_c;
     macro_rules! alloc_z {
@@ -188,9 +186,7 @@ pub(super) unsafe fn view_open_rs(
             vr.lo = alloc_z!(SiftBound, nrec.max(1) as usize);
         }
         unsafe { sift_cpg_mcxt_switch(old) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
     }
     let mut cut_leaf = 0;
     if kc {

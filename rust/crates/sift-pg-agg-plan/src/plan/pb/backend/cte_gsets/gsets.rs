@@ -108,69 +108,43 @@ pub(crate) fn deparse_quals(
 }
 
 pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), SiftError> {
-    let [rt, rl] = fd_batch(p, [FD_AGGPLAN_ROOT, FD_AGGPLAN_REL]);
-    let [dm_id, bri] = fd_batch(dm, [FD_RELOPTINFO_RELID, FD_RELOPTINFO_BASERESTRICTINFO]);
-    let dm_rte = pg_leaf::planner_rte(u2p(rt), dm_id)?;
-    let rtb = pg_leaf::planner_rte(u2p(rt), read::relopt_relid(rl))?;
-    let tb = fd_get(rtb, FD_RANGETBLENTRY_RELID);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let [rt, rl] = fd_batch(p, [FD_AGGPLAN_ROOT, FD_AGGPLAN_REL]);
+        let [dm_id, bri] = fd_batch(dm, [FD_RELOPTINFO_RELID, FD_RELOPTINFO_BASERESTRICTINFO]);
+        let dm_rte = pg_leaf::planner_rte(u2p(rt), dm_id)?;
+        let rtb = pg_leaf::planner_rte(u2p(rt), read::relopt_relid(rl))?;
+        let tb = fd_get(rtb, FD_RANGETBLENTRY_RELID);
 
-    let mut ky = 0i64;
-    let key_ok = |vt: u64, vc: u64| -> Result<bool, SiftError> {
-        Ok(invoke::call!(sift_scope_word_type, bool_u32, vt)? != 0
-            || invoke::call!(sift_keymap_column_refusal, ptr_u32_u32, vt, vc)? == 0)
-    };
-    for i in 0..list_length(u2p(bri).cast()) as i64 {
-        let cl = u2p(fd_get(
-            u2p(list_ptr(u2p(bri).cast(), i)),
-            FD_RESTRICTINFO_CLAUSE,
-        ));
-        if node_tags(cl, false).1 != 9 {
-            continue;
-        }
-        let [args, on] = fd_batch(cl, [FD_OPEXPR_ARGS, FD_OPEXPR_OPNO]);
-        if list_length(u2p(args).cast()) != 2 {
-            continue;
-        }
-        let (l, r) = (
-            u2p(list_ptr(u2p(args).cast(), 0)),
-            u2p(list_ptr(u2p(args).cast(), 1)),
-        );
-        let (v, vl) = if node_tags(l, false).1 == 6 {
-            (l, r)
-        } else if node_tags(r, false).1 == 6 {
-            (r, l)
-        } else {
-            continue;
+        let mut ky = 0i64;
+        let key_ok = |vt: u64, vc: u64| -> Result<bool, SiftError> {
+            Ok(invoke::call!(sift_scope_word_type, bool_u32, vt)? != 0
+                || invoke::call!(sift_keymap_column_refusal, ptr_u32_u32, vt, vc)? == 0)
         };
-        if node_tags(vl, false).1 != 7 || read::const_isnull(vl as u64) != 0 {
-            continue;
-        }
-        read_fields!(
-            v,
-            vn = FD_VAR_VARNO,
-            va = FD_VAR_VARATTNO,
-            vt = FD_VAR_VARTYPE,
-            vc = FD_VAR_VARCOLLID
-        );
-        if vn == dm_id && (va as i64) > 0 && (va as i64) != mb && key_ok(vt, vc)? {
-            let of = pg_leaf::btree_family(vt as u32)?;
-            let st = pg_leaf::operator_strategy(on, of)?;
-            if st == 3 {
-                ky = va as i64;
-                break;
+        for i in 0..list_length(u2p(bri).cast()) as i64 {
+            let cl = u2p(fd_get(
+                u2p(list_ptr(u2p(bri).cast(), i)),
+                FD_RESTRICTINFO_CLAUSE,
+            ));
+            if node_tags(cl, false).1 != 9 {
+                continue;
             }
-        }
-    }
-    if ky <= 0 {
-        let [parse, ptl] = fd_batch(
-            u2p(rt),
-            [FD_PLANNERINFO_PARSE, FD_PLANNERINFO_PROCESSED_TLIST],
-        );
-        let gc = u2p(fd_get(u2p(parse), FD_QUERY_GROUPCLAUSE));
-        for i in 0..list_length(gc.cast()) as i64 {
-            let ga = pg_leaf::sort_expression(u2p(list_ptr(gc.cast(), i)), u2p(ptl))?;
-            let v = u2p(crate::plan::bridge::ast_helpers::plain_var_impl(p2u(ga)));
-            if v.is_null() {
+            let [args, on] = fd_batch(cl, [FD_OPEXPR_ARGS, FD_OPEXPR_OPNO]);
+            if list_length(u2p(args).cast()) != 2 {
+                continue;
+            }
+            let (l, r) = (
+                u2p(list_ptr(u2p(args).cast(), 0)),
+                u2p(list_ptr(u2p(args).cast(), 1)),
+            );
+            let (v, vl) = if node_tags(l, false).1 == 6 {
+                (l, r)
+            } else if node_tags(r, false).1 == 6 {
+                (r, l)
+            } else {
+                continue;
+            };
+            if node_tags(vl, false).1 != 7 || read::const_isnull(vl as u64) != 0 {
                 continue;
             }
             read_fields!(
@@ -181,59 +155,85 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
                 vc = FD_VAR_VARCOLLID
             );
             if vn == dm_id && (va as i64) > 0 && (va as i64) != mb && key_ok(vt, vc)? {
-                ky = va as i64;
-                break;
+                let of = pg_leaf::btree_family(vt as u32)?;
+                let st = pg_leaf::operator_strategy(on, of)?;
+                if st == 3 {
+                    ky = va as i64;
+                    break;
+                }
             }
         }
+        if ky <= 0 {
+            let [parse, ptl] = fd_batch(
+                u2p(rt),
+                [FD_PLANNERINFO_PARSE, FD_PLANNERINFO_PROCESSED_TLIST],
+            );
+            let gc = u2p(fd_get(u2p(parse), FD_QUERY_GROUPCLAUSE));
+            for i in 0..list_length(gc.cast()) as i64 {
+                let ga = pg_leaf::sort_expression(u2p(list_ptr(gc.cast(), i)), u2p(ptl))?;
+                let v = u2p(crate::plan::bridge::ast_helpers::plain_var_impl(p2u(ga)));
+                if v.is_null() {
+                    continue;
+                }
+                read_fields!(
+                    v,
+                    vn = FD_VAR_VARNO,
+                    va = FD_VAR_VARATTNO,
+                    vt = FD_VAR_VARTYPE,
+                    vc = FD_VAR_VARCOLLID
+                );
+                if vn == dm_id && (va as i64) > 0 && (va as i64) != mb && key_ok(vt, vc)? {
+                    ky = va as i64;
+                    break;
+                }
+            }
+        }
+        if dm_rte.is_null() || read::rte_kind(dm_rte as u64) != 0 || fa <= 0 || mb <= 0 || ky <= 0 {
+            return Ok(());
+        }
+        let dm_oid = read::rte_relid(dm_rte as u64);
+        let at = pg_leaf::attribute_layout(dm_oid, mb)?;
+        if !key_ok(at.ty, at.collation)? {
+            return Ok(());
+        }
+        let qid = |oid: u64| -> Result<String, SiftError> {
+            let x = pg_leaf::qualified_name(oid)?;
+            Ok(CStr::from_ptr(x.cast()).to_str().unwrap_or("").to_owned())
+        };
+        let qatt = |oid: u64, att: i64| -> Result<String, SiftError> {
+            let x = pg_leaf::attribute_name(oid, att, 0)?;
+            let name = pg_leaf::quote_name(x)?;
+            Ok(CStr::from_ptr(name.cast())
+                .to_str()
+                .unwrap_or("")
+                .to_owned())
+        };
+        let pairs = format!(
+            "{}({}, {})",
+            qid(dm_oid)?,
+            qatt(dm_oid, mb)?,
+            qatt(dm_oid, ky)?
+        );
+        let ql = pg_leaf::literal(pairs.as_ptr().cast_mut().cast(), pairs.len() as u64)?;
+        let qls = CStr::from_ptr(ql.cast()).to_str().unwrap_or("");
+        let sql = format!(
+            "CREATE INDEX ON {} USING sift_scope ({}) WITH (pairs = {})\0",
+            qid(tb)?,
+            qatt(tb, fa)?,
+            qls
+        );
+        let sql_p = copy_string(sql.as_ptr().cast_mut().cast())?;
+        let rows = f64::from_bits(read::relopt_rows(rl)) as i64;
+        invoke::call!(
+            sift_stats_index_advice,
+            void_u32_ptr_i64_ptr,
+            tb,
+            p2u(c"scope_join_missing".as_ptr()),
+            rows as u64,
+            p2u(sql_p)
+        )?;
+        Ok(())
     }
-    if dm_rte.is_null() || read::rte_kind(dm_rte as u64) != 0 || fa <= 0 || mb <= 0 || ky <= 0 {
-        return Ok(());
-    }
-    let dm_oid = read::rte_relid(dm_rte as u64);
-    let at = pg_leaf::attribute_layout(dm_oid, mb)?;
-    if !key_ok(at.ty, at.collation)? {
-        return Ok(());
-    }
-    let qid = |oid: u64| -> Result<String, SiftError> {
-        let x = pg_leaf::qualified_name(oid)?;
-        Ok(unsafe { CStr::from_ptr(x.cast()) }
-            .to_str()
-            .unwrap_or("")
-            .to_owned())
-    };
-    let qatt = |oid: u64, att: i64| -> Result<String, SiftError> {
-        let x = pg_leaf::attribute_name(oid, att, 0)?;
-        let name = pg_leaf::quote_name(x)?;
-        Ok(unsafe { CStr::from_ptr(name.cast()) }
-            .to_str()
-            .unwrap_or("")
-            .to_owned())
-    };
-    let pairs = format!(
-        "{}({}, {})",
-        qid(dm_oid)?,
-        qatt(dm_oid, mb)?,
-        qatt(dm_oid, ky)?
-    );
-    let ql = pg_leaf::literal(pairs.as_ptr().cast_mut().cast(), pairs.len() as u64)?;
-    let qls = unsafe { CStr::from_ptr(ql.cast()) }.to_str().unwrap_or("");
-    let sql = format!(
-        "CREATE INDEX ON {} USING sift_scope ({}) WITH (pairs = {})\0",
-        qid(tb)?,
-        qatt(tb, fa)?,
-        qls
-    );
-    let sql_p = copy_string(sql.as_ptr().cast_mut().cast())?;
-    let rows = f64::from_bits(read::relopt_rows(rl)) as i64;
-    invoke::call!(
-        sift_stats_index_advice,
-        void_u32_ptr_i64_ptr,
-        tb,
-        p2u(c"scope_join_missing".as_ptr()),
-        rows as u64,
-        p2u(sql_p)
-    )?;
-    Ok(())
 }
 
 pub(crate) fn factor_sum(

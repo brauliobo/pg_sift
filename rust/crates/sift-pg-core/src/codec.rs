@@ -171,30 +171,26 @@ pub unsafe extern "C" fn sift_fsst_train(
     n: u32,
     permille: *mut u32,
 ) {
-    if t.is_null() {
-        return;
-    }
-    let mut strings: Vec<&[u8]> = Vec::with_capacity(n as usize);
-    if n > 0 && !p.is_null() && !len.is_null() {
-        // SAFETY: caller guarantees `p` and `len` hold `n` entries.
-        let ptrs = unsafe { slice::from_raw_parts(p, n as usize) };
-        // SAFETY: caller guarantees `len` holds `n` entries.
-        let lens = unsafe { slice::from_raw_parts(len, n as usize) };
-        for (&sp, &sl) in ptrs.iter().zip(lens.iter()) {
-            if sl == 0 || sp.is_null() {
-                strings.push(&[]);
-            } else {
-                // SAFETY: caller guarantees `sp` is valid for `sl` readable bytes.
-                strings.push(unsafe { slice::from_raw_parts(sp.cast::<u8>(), sl as usize) });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if t.is_null() {
+            return;
+        }
+        let mut strings: Vec<&[u8]> = Vec::with_capacity(n as usize);
+        if n > 0 && !p.is_null() && !len.is_null() {
+            let ptrs = slice::from_raw_parts(p, n as usize);
+            let lens = slice::from_raw_parts(len, n as usize);
+            for (&sp, &sl) in ptrs.iter().zip(lens.iter()) {
+                if sl == 0 || sp.is_null() {
+                    strings.push(&[]);
+                } else {
+                    strings.push(slice::from_raw_parts(sp.cast::<u8>(), sl as usize));
+                }
             }
         }
-    }
-    let (table, pm) = FsstTable::train(&strings);
-    // SAFETY: `t` is valid writable `SiftFsst` storage.
-    unsafe { write_rust_table_to_c(&table, &mut *t) };
-    if !permille.is_null() {
-        // SAFETY: `permille` is valid writable `u32`.
-        unsafe { *permille = pm };
+        let (table, pm) = FsstTable::train(&strings);
+        write_rust_table_to_c(&table, &mut *t);
+        sift_pg_base::guard::write_opt(permille, pm);
     }
 }
 
@@ -223,19 +219,19 @@ pub unsafe extern "C" fn sift_fsst_encode(
     len: u32,
     out: *mut u8,
 ) -> u32 {
-    if t.is_null() || out.is_null() || len == 0 || s.is_null() {
-        return 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if t.is_null() || out.is_null() || len == 0 || s.is_null() {
+            return 0;
+        }
+        let tbl = &*t;
+        let bytes = slice::from_raw_parts(s.cast::<u8>(), len as usize);
+        let (mut i, mut o) = (0usize, 0usize);
+        while i < bytes.len() {
+            i += put_code(tbl, bytes, i, out, &mut o);
+        }
+        o as u32
     }
-    // SAFETY: caller guarantees `t` is initialized and `s` has `len` readable bytes.
-    let tbl = unsafe { &*t };
-    // SAFETY: caller guarantees `s` has `len` readable bytes.
-    let bytes = unsafe { slice::from_raw_parts(s.cast::<u8>(), len as usize) };
-    let (mut i, mut o) = (0usize, 0usize);
-    while i < bytes.len() {
-        // SAFETY: `out` has room for `2 * len` bytes.
-        i += unsafe { put_code(tbl, bytes, i, out, &mut o) };
-    }
-    o as u32
 }
 
 /// # Safety
@@ -249,28 +245,22 @@ pub unsafe extern "C" fn sift_fsst_encode_safe_prefix(
     out: *mut u8,
     raw_len: *mut u32,
 ) -> u32 {
-    if !raw_len.is_null() {
-        // SAFETY: `raw_len` is valid writable u32.
-        unsafe { *raw_len = 0 };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_pg_base::guard::write_opt(raw_len, 0);
+        if t.is_null() || out.is_null() || plen == 0 || prefix.is_null() {
+            return 0;
+        }
+        let tbl = &*t;
+        let bytes = slice::from_raw_parts(prefix.cast::<u8>(), plen as usize);
+        let n = bytes.len();
+        let (mut i, mut o) = (0usize, 0usize);
+        while i < n && i + usize::from(tbl.maxlen[usize::from(bytes[i])]) <= n {
+            i += put_code(tbl, bytes, i, out, &mut o);
+        }
+        sift_pg_base::guard::write_opt(raw_len, i as u32);
+        o as u32
     }
-    if t.is_null() || out.is_null() || plen == 0 || prefix.is_null() {
-        return 0;
-    }
-    // SAFETY: caller guarantees `t` is initialized.
-    let tbl = unsafe { &*t };
-    // SAFETY: caller guarantees `prefix` holds `plen` readable bytes.
-    let bytes = unsafe { slice::from_raw_parts(prefix.cast::<u8>(), plen as usize) };
-    let n = bytes.len();
-    let (mut i, mut o) = (0usize, 0usize);
-    while i < n && i + usize::from(tbl.maxlen[usize::from(bytes[i])]) <= n {
-        // SAFETY: `out` has room for `2 * plen` bytes.
-        i += unsafe { put_code(tbl, bytes, i, out, &mut o) };
-    }
-    if !raw_len.is_null() {
-        // SAFETY: `raw_len` is valid writable u32.
-        unsafe { *raw_len = i as u32 };
-    }
-    o as u32
 }
 
 /// Serializes `t` to its 8-byte-padded wire form into `out[..cap]`, returning bytes written
@@ -432,50 +422,43 @@ pub unsafe extern "C" fn sift_fsst_decode_strs(
     cap: u64,
     outoff: *mut u32,
 ) -> bool {
-    if t.is_null() || off.is_null() || outoff.is_null() {
-        return false;
-    }
-    // SAFETY: `outoff` has at least `n + 1 >= 1` writable entries.
-    unsafe { *outoff = 0 };
-    if n == 0 {
-        return true;
-    }
-    if enc.is_null() || out.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees `t` is initialized and `off` has `n + 1` readable entries.
-    let tbl = unsafe { &*t };
-    // SAFETY: caller guarantees `off` has `n + 1` readable entries.
-    let offs = unsafe { slice::from_raw_parts(off, n as usize + 1) };
-    let mut o = out;
-    for i in 0..n as usize {
-        let s = offs[i];
-        let e = offs[i + 1];
-        if e < s {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if t.is_null() || off.is_null() || outoff.is_null() {
             return false;
         }
-        // SAFETY: `enc` covers `[s, e)`; `o` lies within `out..out+cap`.
-        let (inp, end, pos) = unsafe {
-            (
+        *outoff = 0;
+        if n == 0 {
+            return true;
+        }
+        if enc.is_null() || out.is_null() {
+            return false;
+        }
+        let tbl = &*t;
+        let offs = slice::from_raw_parts(off, n as usize + 1);
+        let mut o = out;
+        for i in 0..n as usize {
+            let s = offs[i];
+            let e = offs[i + 1];
+            if e < s {
+                return false;
+            }
+            let (inp, end, pos) = (
                 enc.add(s as usize),
                 enc.add(e as usize),
                 o.offset_from(out) as u64,
-            )
-        };
-        let room = pos + 8u64 * u64::from(e - s) + (FSST_SLACK as u64) <= cap;
-        // SAFETY: when `room`, `decode_run` stays within `cap`; otherwise `decode_checked` checks each code.
-        let ok = unsafe {
-            if room {
+            );
+            let room = pos + 8u64 * u64::from(e - s) + (FSST_SLACK as u64) <= cap;
+            let ok = if room {
                 decode_run(tbl, inp, end, &mut o)
             } else {
                 decode_checked(tbl, inp, end, out, cap, &mut o)
+            };
+            if !ok {
+                return false;
             }
-        };
-        if !ok {
-            return false;
+            *outoff.add(i + 1) = o.offset_from(out) as u32;
         }
-        // SAFETY: `outoff` has `n + 1` writable entries; `o >= out`.
-        unsafe { *outoff.add(i + 1) = o.offset_from(out) as u32 };
+        true
     }
-    true
 }

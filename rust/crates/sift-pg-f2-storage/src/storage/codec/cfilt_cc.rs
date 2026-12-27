@@ -43,68 +43,58 @@ pub(crate) unsafe fn sift_rs_cf_cc_filter_live(
     tag_out: &mut u8,
     handled_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    if !handled_out.is_null() {
-        // SAFETY: caller guarantees `handled_out` is writable.
-        unsafe { *handled_out = false };
-    }
-    if rs_cc.is_null() || t.is_null() {
-        return Err(corrupt_data("null cfilt chunk or test"));
-    }
-    // SAFETY: caller guarantees `rs_cc` points to a live `RsCcHandle`.
-    let handle = unsafe { &*rs_cc.cast::<RsCcHandle>() };
-    // SAFETY: caller guarantees `t` points to a valid `SiftCfTest`.
-    let test = unsafe { test_to_rust(&*t) };
-    let n = handle.chunk.nrows();
-    let tag = handle.chunk.tag() as u8;
-    *tag_out = tag;
-    if n == 0 {
-        if !handled_out.is_null() {
-            // SAFETY: caller guarantees `handled_out` is writable.
-            unsafe { *handled_out = true };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_pg_base::guard::write_opt(handled_out, false);
+        if rs_cc.is_null() || t.is_null() {
+            return Err(corrupt_data("null cfilt chunk or test"));
         }
-        return Ok(());
-    }
-    let total_w = col_nwords(n);
-    let used_w = bit_words(n);
-    // SAFETY: caller guarantees `dense` holds `SIFT_COL_NWORDS(n)` writable u64s.
-    let out = unsafe { slice::from_raw_parts_mut(dense, total_w) };
-    let live_s = if live.is_null() {
-        None
-    } else {
-        // SAFETY: caller guarantees `live` holds `ceil(n/64)` readable u64s.
-        Some(unsafe { slice::from_raw_parts(live, used_w) })
-    };
-    let res = filter_cc_live(&handle.chunk, &test, live_s, &mut out[..used_w], None)?;
-    match res {
-        CfResult::Unsupported => {
+        let handle = &*rs_cc.cast::<RsCcHandle>();
+        let test = test_to_rust(&*t);
+        let n = handle.chunk.nrows();
+        let tag = handle.chunk.tag() as u8;
+        *tag_out = tag;
+        if n == 0 {
+            sift_pg_base::guard::write_opt(handled_out, true);
             return Ok(());
         }
-        CfResult::False => {
-            out.fill(0);
-        }
-        CfResult::True => {
-            if let Some(l) = live_s {
-                out[..used_w].copy_from_slice(l);
-                let rem = n % 64;
-                if rem != 0 {
-                    out[used_w - 1] &= (1u64 << rem) - 1;
+        let total_w = col_nwords(n);
+        let used_w = bit_words(n);
+        let out = slice::from_raw_parts_mut(dense, total_w);
+        let live_s = if live.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(live, used_w))
+        };
+        let res = filter_cc_live(&handle.chunk, &test, live_s, &mut out[..used_w], None)?;
+        match res {
+            CfResult::Unsupported => {
+                return Ok(());
+            }
+            CfResult::False => {
+                out.fill(0);
+            }
+            CfResult::True => {
+                if let Some(l) = live_s {
+                    out[..used_w].copy_from_slice(l);
+                    let rem = n % 64;
+                    if rem != 0 {
+                        out[used_w - 1] &= (1u64 << rem) - 1;
+                    }
+                    out[used_w..].fill(0);
+                } else {
+                    fill_ones(out, n);
                 }
-                out[used_w..].fill(0);
-            } else {
-                fill_ones(out, n);
+            }
+            CfResult::Bits => {
+                if used_w < total_w {
+                    out[used_w..].fill(0);
+                }
             }
         }
-        CfResult::Bits => {
-            if used_w < total_w {
-                out[used_w..].fill(0);
-            }
-        }
+        sift_pg_base::guard::write_opt(handled_out, true);
+        Ok(())
     }
-    if !handled_out.is_null() {
-        // SAFETY: caller guarantees `handled_out` is writable.
-        unsafe { *handled_out = true };
-    }
-    Ok(())
 }
 
 /// Wide-span IN-set evaluation over decoded i64 keys (`sift_cf_set_i64_keys`).
@@ -120,33 +110,30 @@ pub unsafe fn sift_cf_set_i64_keys(
     live: *const u64,
     out: *mut u64,
 ) {
-    if out.is_null() || nn == 0 {
-        return;
-    }
-    let total_w = col_nwords(nn);
-    let used_w = bit_words(nn);
-    // SAFETY: caller guarantees `out` holds `SIFT_COL_NWORDS(nn)` writable u64s.
-    let dst = unsafe { slice::from_raw_parts_mut(out, total_w) };
-    if keys.is_null() || set.is_null() || nset == 0 {
-        dst.fill(0);
-        return;
-    }
-    // SAFETY: caller guarantees `keys` holds `nn` readable i64s.
-    // SAFETY: caller guarantees `set` holds `nset` readable i64s.
-    let (key_s, set_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out.is_null() || nn == 0 {
+            return;
+        }
+        let total_w = col_nwords(nn);
+        let used_w = bit_words(nn);
+        let dst = slice::from_raw_parts_mut(out, total_w);
+        if keys.is_null() || set.is_null() || nset == 0 {
+            dst.fill(0);
+            return;
+        }
+        let (key_s, set_s) = (
             slice::from_raw_parts(keys, nn as usize),
             slice::from_raw_parts(set, nset as usize),
-        )
-    };
-    let live_s = if live.is_null() {
-        None
-    } else {
-        // SAFETY: caller guarantees `live` holds `ceil(nn/64)` readable u64s.
-        Some(unsafe { slice::from_raw_parts(live, used_w) })
-    };
-    set_i64_keys(key_s, set_s, live_s, &mut dst[..used_w]);
-    if used_w < total_w {
-        dst[used_w..].fill(0);
+        );
+        let live_s = if live.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(live, used_w))
+        };
+        set_i64_keys(key_s, set_s, live_s, &mut dst[..used_w]);
+        if used_w < total_w {
+            dst[used_w..].fill(0);
+        }
     }
 }

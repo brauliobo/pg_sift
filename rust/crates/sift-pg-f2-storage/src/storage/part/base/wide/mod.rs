@@ -81,73 +81,70 @@ fn wide_load_stream_dir(
     wp: &mut CWidePart,
     stream_id: u32,
 ) -> Result<*const WideStreamDir, SiftError> {
-    let slot = stream_slot_of(stream_id);
-    if slot > wp.meta.nstreams as usize {
-        return Err(corrupt_err(format!(
-            "Wide stream id {stream_id} out of range."
-        )));
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let sd = unsafe { &mut *wp.dirs.add(slot) };
-    if sd.loaded {
-        return Ok(sd);
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let loc = unsafe { *wp.streams.add(slot) };
-    let hsz = core::mem::size_of::<CWideStreamHdr>() as u64;
-    if loc.phys_len < hsz || loc.phys_off + loc.phys_len > wp.meta.phys_bytes {
-        return Err(corrupt_err(format!(
-            "Wide stream {stream_id} extent range invalid."
-        )));
-    }
-    let mut hdr = CWideStreamHdr::default();
-    part_read_phys_bytes_impl(rel, part, loc.phys_off, hsz, (&raw mut hdr).cast())?;
-    if hdr.magic != SIFT_WIDE_STREAM_MAGIC
-        || hdr.version != wp.meta.version
-        || hdr.stream_id != stream_id
-    {
-        return Err(corrupt_err(format!(
-            "Wide stream {stream_id} has invalid header."
-        )));
-    }
-    let dir_bytes = (hdr.nblocks as u64) * (core::mem::size_of::<CWideBlockDesc>() as u64);
-    if hsz + dir_bytes > loc.phys_len
-        || (hdr.nblocks as u64) * (wp.meta.block_size as u64) < hdr.raw_bytes
-    {
-        return Err(corrupt_err(format!(
-            "Wide stream {stream_id} block directory invalid."
-        )));
-    }
-    if dir_bytes > 0 {
-        let blks = alloc_in(wp.cx, dir_bytes as usize, false)?.cast::<CWideBlockDesc>();
-        part_read_phys_bytes_impl(rel, part, loc.phys_off + hsz, dir_bytes, blks.cast())?;
-        sd.blocks = blks;
-    }
-    let mut check = hdr;
-    check.crc32c = 0;
-    let scrc = if hdr.version >= SIFT_WIDE_FORMAT_VER && dir_bytes > 0 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let slot = stream_slot_of(stream_id);
+        if slot > wp.meta.nstreams as usize {
+            return Err(corrupt_err(format!(
+                "Wide stream id {stream_id} out of range."
+            )));
+        }
+        let sd = &mut *wp.dirs.add(slot);
+        if sd.loaded {
+            return Ok(sd);
+        }
+        let loc = *wp.streams.add(slot);
+        let hsz = core::mem::size_of::<CWideStreamHdr>() as u64;
+        if loc.phys_len < hsz || loc.phys_off + loc.phys_len > wp.meta.phys_bytes {
+            return Err(corrupt_err(format!(
+                "Wide stream {stream_id} extent range invalid."
+            )));
+        }
+        let mut hdr = CWideStreamHdr::default();
+        part_read_phys_bytes_impl(rel, part, loc.phys_off, hsz, (&raw mut hdr).cast())?;
+        if hdr.magic != SIFT_WIDE_STREAM_MAGIC
+            || hdr.version != wp.meta.version
+            || hdr.stream_id != stream_id
+        {
+            return Err(corrupt_err(format!(
+                "Wide stream {stream_id} has invalid header."
+            )));
+        }
+        let dir_bytes = (hdr.nblocks as u64) * (core::mem::size_of::<CWideBlockDesc>() as u64);
+        if hsz + dir_bytes > loc.phys_len
+            || (hdr.nblocks as u64) * (wp.meta.block_size as u64) < hdr.raw_bytes
+        {
+            return Err(corrupt_err(format!(
+                "Wide stream {stream_id} block directory invalid."
+            )));
+        }
+        if dir_bytes > 0 {
+            let blks = alloc_in(wp.cx, dir_bytes as usize, false)?.cast::<CWideBlockDesc>();
+            part_read_phys_bytes_impl(rel, part, loc.phys_off + hsz, dir_bytes, blks.cast())?;
+            sd.blocks = blks;
+        }
+        let mut check = hdr;
+        check.crc32c = 0;
+        let scrc = if hdr.version >= SIFT_WIDE_FORMAT_VER && dir_bytes > 0 {
             sift_r3_part_crc32c_pair(
                 (&raw const check).cast(),
                 hsz as usize,
                 sd.blocks.cast(),
                 dir_bytes as usize,
             )
+        } else {
+            sift_r3_part_crc32c((&raw const check).cast(), hsz as usize)
+        };
+        if scrc != hdr.crc32c {
+            return Err(corrupt_err(format!(
+                "Wide stream {stream_id} header checksum mismatch."
+            )));
         }
-    } else {
-        unsafe { sift_r3_part_crc32c((&raw const check).cast(), hsz as usize) }
-    };
-    if scrc != hdr.crc32c {
-        return Err(corrupt_err(format!(
-            "Wide stream {stream_id} header checksum mismatch."
-        )));
+        sd.hdr = hdr;
+        sd.loaded = true;
+        sift_r3_wide_note_stream();
+        Ok(sd)
     }
-    sd.hdr = hdr;
-    sd.loaded = true;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_wide_note_stream() };
-    Ok(sd)
 }
 
 struct WideBlockLoadCtx {
@@ -164,86 +161,78 @@ fn wide_block_load_inner(
     out_buf: *mut c_char,
     out_cap: u32,
 ) -> Result<u32, SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let sd = unsafe { &*c.sd };
-    if c.block_idx >= sd.hdr.nblocks {
-        return Err(corrupt_err(format!(
-            "Wide block {} out of range ({}).",
-            c.block_idx, sd.hdr.nblocks
-        )));
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let bd = unsafe { *sd.blocks.add(c.block_idx as usize) };
-    let phys_off = c.loc.phys_off + bd.file_off;
-    if bd.raw_len > out_cap || bd.file_off + (bd.comp_len as u64) > c.loc.phys_len {
-        return Err(corrupt_err(format!(
-            "Wide block {} bounds invalid ({} / {}).",
-            c.block_idx, bd.raw_len, bd.comp_len
-        )));
-    }
-    if bd.alg == SIFT_CC_ALG_NONE as u16 {
-        if bd.comp_len != bd.raw_len {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let sd = &*c.sd;
+        if c.block_idx >= sd.hdr.nblocks {
             return Err(corrupt_err(format!(
-                "Wide block {} uncompressed length mismatch ({} / {}).",
-                c.block_idx, bd.comp_len, bd.raw_len
+                "Wide block {} out of range ({}).",
+                c.block_idx, sd.hdr.nblocks
             )));
         }
-        part_read_phys_bytes_impl(c.rel, c.part, phys_off, bd.comp_len as u64, out_buf.cast())?;
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_wide_note_disk(bd.comp_len as u64) };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        if unsafe { sift_r3_part_crc32c(out_buf.cast(), bd.comp_len as usize) } != bd.crc32c {
+        let bd = *sd.blocks.add(c.block_idx as usize);
+        let phys_off = c.loc.phys_off + bd.file_off;
+        if bd.raw_len > out_cap || bd.file_off + (bd.comp_len as u64) > c.loc.phys_len {
             return Err(corrupt_err(format!(
-                "Wide block {} CRC mismatch.",
+                "Wide block {} bounds invalid ({} / {}).",
+                c.block_idx, bd.raw_len, bd.comp_len
+            )));
+        }
+        if bd.alg == SIFT_CC_ALG_NONE as u16 {
+            if bd.comp_len != bd.raw_len {
+                return Err(corrupt_err(format!(
+                    "Wide block {} uncompressed length mismatch ({} / {}).",
+                    c.block_idx, bd.comp_len, bd.raw_len
+                )));
+            }
+            part_read_phys_bytes_impl(c.rel, c.part, phys_off, bd.comp_len as u64, out_buf.cast())?;
+            sift_r3_wide_note_disk(bd.comp_len as u64);
+            if sift_r3_part_crc32c(out_buf.cast(), bd.comp_len as usize) != bd.crc32c {
+                return Err(corrupt_err(format!(
+                    "Wide block {} CRC mismatch.",
+                    c.block_idx
+                )));
+            }
+            return Ok(bd.raw_len);
+        }
+        let mut comp = vec![0u8; (bd.comp_len as usize).max(1)];
+        part_read_phys_bytes_impl(
+            c.rel,
+            c.part,
+            phys_off,
+            bd.comp_len as u64,
+            comp.as_mut_ptr().cast(),
+        )?;
+        sift_r3_wide_note_disk(bd.comp_len as u64);
+        if sift_r3_part_crc32c(comp.as_ptr().cast(), bd.comp_len as usize) != bd.crc32c {
+            return Err(corrupt_err(format!(
+                "Wide block {} compressed CRC mismatch.",
                 c.block_idx
             )));
         }
-        return Ok(bd.raw_len);
-    }
-    let mut comp = vec![0u8; (bd.comp_len as usize).max(1)];
-    part_read_phys_bytes_impl(
-        c.rel,
-        c.part,
-        phys_off,
-        bd.comp_len as u64,
-        comp.as_mut_ptr().cast(),
-    )?;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_wide_note_disk(bd.comp_len as u64) };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if unsafe { sift_r3_part_crc32c(comp.as_ptr().cast(), bd.comp_len as usize) } != bd.crc32c {
-        return Err(corrupt_err(format!(
-            "Wide block {} compressed CRC mismatch.",
-            c.block_idx
-        )));
-    }
-    if bd.alg != SIFT_CC_ALG_LZ4 as u16 && bd.alg != SIFT_CC_ALG_ZSTD as u16 {
-        return Err(corrupt_err(format!(
-            "Wide block {} has invalid compression algorithm {}.",
-            c.block_idx, bd.alg
-        )));
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if !unsafe { sift_host_colz_available(bd.alg as u8) } {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_wide_colz_require_try(bd.alg as c_int) }?;
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    if !unsafe {
-        sift_colz_decompress(
+        if bd.alg != SIFT_CC_ALG_LZ4 as u16 && bd.alg != SIFT_CC_ALG_ZSTD as u16 {
+            return Err(corrupt_err(format!(
+                "Wide block {} has invalid compression algorithm {}.",
+                c.block_idx, bd.alg
+            )));
+        }
+        if !sift_host_colz_available(bd.alg as u8) {
+            sift_r3_wide_colz_require_try(bd.alg as c_int)?;
+        }
+        if !sift_colz_decompress(
             bd.alg as c_int,
             comp.as_ptr().cast(),
             bd.comp_len as usize,
             out_buf.cast(),
             bd.raw_len as usize,
-        )
-    } {
-        return Err(corrupt_err(format!(
-            "Wide block {} decompression failed.",
-            c.block_idx
-        )));
+        ) {
+            return Err(corrupt_err(format!(
+                "Wide block {} decompression failed.",
+                c.block_idx
+            )));
+        }
+        Ok(bd.raw_len)
     }
-    Ok(bd.raw_len)
 }
 
 unsafe extern "C" fn wide_block_loader_cb(
@@ -287,44 +276,40 @@ fn read_stream_span(
     mut dst: *mut c_char,
     cache_put: bool,
 ) -> Result<(), SiftError> {
-    if len == 0 {
-        return Ok(());
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let wp = unsafe { &mut *part_wide(part).cast::<CWidePart>() };
-    let bs = wp.meta.block_size as u64;
-    let slot = stream_slot_of(stream_id);
-    let sd = wide_load_stream_dir(rel, part, wp, stream_id)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let raw_bytes = unsafe { (*sd).hdr.raw_bytes };
-    if raw_off + len > raw_bytes {
-        return Err(corrupt_err(format!(
-            "Wide stream {stream_id} read [{raw_off}, +{len}) past {raw_bytes}."
-        )));
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let loc = unsafe { *wp.streams.add(slot) };
-    while len > 0 {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let st_i = unsafe { sift_host_check_interrupts(&mut eb) };
-        if st_i != SiftStatus::Ok {
-            return Err(err_from_buf(st_i, &eb));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if len == 0 {
+            return Ok(());
         }
-        let bidx = (raw_off / bs) as u32;
-        let boff = (raw_off % bs) as u32;
-        let take = len.min(bs - boff as u64) as u32;
-        let mut ctx = WideBlockLoadCtx {
-            rel,
-            part,
-            loc,
-            sd,
-            block_idx: bidx,
-            err: None,
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let st = unsafe {
-            sift_r3_wide_read_block_try(
+        let wp = &mut *part_wide(part).cast::<CWidePart>();
+        let bs = wp.meta.block_size as u64;
+        let slot = stream_slot_of(stream_id);
+        let sd = wide_load_stream_dir(rel, part, wp, stream_id)?;
+        let raw_bytes = (*sd).hdr.raw_bytes;
+        if raw_off + len > raw_bytes {
+            return Err(corrupt_err(format!(
+                "Wide stream {stream_id} read [{raw_off}, +{len}) past {raw_bytes}."
+            )));
+        }
+        let loc = *wp.streams.add(slot);
+        while len > 0 {
+            let mut eb = SiftErrBuf::zeroed();
+            let st_i = sift_host_check_interrupts(&mut eb);
+            if st_i != SiftStatus::Ok {
+                return Err(err_from_buf(st_i, &eb));
+            }
+            let bidx = (raw_off / bs) as u32;
+            let boff = (raw_off % bs) as u32;
+            let take = len.min(bs - boff as u64) as u32;
+            let mut ctx = WideBlockLoadCtx {
+                rel,
+                part,
+                loc,
+                sd,
+                block_idx: bidx,
+                err: None,
+            };
+            let st = sift_r3_wide_read_block_try(
                 rel,
                 part,
                 stream_id,
@@ -336,20 +321,19 @@ fn read_stream_span(
                 wide_block_loader_cb,
                 (&raw mut ctx).cast(),
                 &mut eb,
-            )
-        };
-        if let Some(e) = ctx.err.take() {
-            return Err(e);
+            );
+            if let Some(e) = ctx.err.take() {
+                return Err(e);
+            }
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+            raw_off += take as u64;
+            dst = dst.add(take as usize);
+            len -= take as u64;
         }
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        raw_off += take as u64;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        dst = unsafe { dst.add(take as usize) };
-        len -= take as u64;
+        Ok(())
     }
-    Ok(())
 }
 
 fn wide_read_one(

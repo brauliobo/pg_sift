@@ -222,7 +222,7 @@ pub unsafe fn quar_init_rs(ptr_raw: *mut c_void) {
 
 /* ---- QSet host helpers (replaces core_qset_pg.c) ---- */
 
-unsafe fn qset_get() -> *mut CSiftQSet {
+fn qset_get() -> *mut CSiftQSet {
     let cur = QSET_PTR.get();
     if !cur.is_null() {
         return cur;
@@ -255,7 +255,7 @@ pub unsafe fn quar_host_qset_view(out: *mut CQSetView) {
     }
 }
 
-unsafe fn qset_ensure_dsa_lock(q: &mut CSiftQSet) {
+fn qset_ensure_dsa_lock(q: &mut CSiftQSet) {
     if QSET_TRANCHE_REG.get() {
         return;
     }
@@ -276,7 +276,7 @@ unsafe fn qset_ensure_dsa_lock(q: &mut CSiftQSet) {
     QSET_TRANCHE_REG.set(true);
 }
 
-unsafe fn qset_map(q: &mut CSiftQSet, create: bool) {
+fn qset_map(q: &mut CSiftQSet, create: bool) {
     if !QSET_DSA.get().is_null() {
         return;
     }
@@ -335,17 +335,19 @@ pub unsafe fn quar_host_qset_lock(
     create: bool,
 ) -> *mut c_void {
     let q = unsafe { &mut *q_raw.cast::<CSiftQSet>() };
-    unsafe { qset_ensure_dsa_lock(q) };
+    qset_ensure_dsa_lock(q);
     let mut spins = 0u32;
     loop {
-        unsafe { qset_map(q, create) };
+        qset_map(q, create);
         unsafe { sift_shm_host_lwlock_acq(q.dsa_lock.as_mut_ptr().cast(), exclusive) };
         let dsa = QSET_DSA.get();
         if !dsa.is_null() || q.area_handle.is_none() {
             return dsa;
         }
-        unsafe { sift_shm_host_lwlock_rel(q.dsa_lock.as_mut_ptr().cast()) };
-        unsafe { sift_shm_host_backoff_no_cfi(&mut spins) };
+        unsafe {
+            sift_shm_host_lwlock_rel(q.dsa_lock.as_mut_ptr().cast());
+            sift_shm_host_backoff_no_cfi(&mut spins);
+        }
     }
 }
 

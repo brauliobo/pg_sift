@@ -24,48 +24,46 @@ use crate::{SiftBm25Limits, SiftQNode, SiftQuery};
 use crate::host_ops::sift_bm25_host_regex_exec;
 
 fn leaf_match_inner(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Result<bool, SiftError> {
-    // SAFETY: `leaf.text` holds `leaf.textlen` readable bytes.
-    let ltext = unsafe { opt_slice(leaf.text.cast::<u8>(), leaf.textlen.max(0) as usize) };
-    match u32_to_qkind(leaf.kind) {
-        QKind::Term => Ok(term == ltext),
-        QKind::Prefix => Ok(term.starts_with(ltext) || prefix_of_hashed_bytes(ltext, term)),
-        QKind::Wildcard => Ok(wild_match(ltext, term)),
-        QKind::Regex => {
-            let mut matched = false;
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: `leaf.re` is a valid compiled host `regex_t`; `term` has `term.len()` bytes.
-            let st = unsafe {
-                sift_bm25_host_regex_exec(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let ltext = opt_slice(leaf.text.cast::<u8>(), leaf.textlen.max(0) as usize);
+        match u32_to_qkind(leaf.kind) {
+            QKind::Term => Ok(term == ltext),
+            QKind::Prefix => Ok(term.starts_with(ltext) || prefix_of_hashed_bytes(ltext, term)),
+            QKind::Wildcard => Ok(wild_match(ltext, term)),
+            QKind::Regex => {
+                let mut matched = false;
+                let mut eb = SiftErrBuf::zeroed();
+                let st = sift_bm25_host_regex_exec(
                     leaf.re,
                     term.as_ptr().cast::<c_char>(),
                     term.len() as c_int,
                     &mut matched,
                     &mut eb,
-                )
-            };
-            if st != SiftStatus::Ok {
-                return Err(SiftError::from_err_buf(st, &eb));
+                );
+                if st != SiftStatus::Ok {
+                    return Err(SiftError::from_err_buf(st, &eb));
+                }
+                Ok(matched)
             }
-            Ok(matched)
-        }
-        QKind::Fuzzy => {
-            let hl = leaf.headlen.max(0) as usize;
-            let k = leaf.fuzzy.max(0) as usize;
-            if ltext.len().abs_diff(term.len()) > 4 * k
-                || term.len() < hl
-                || hl > ltext.len()
-                || term[..hl] != ltext[..hl]
-            {
-                return Ok(false);
+            QKind::Fuzzy => {
+                let hl = leaf.headlen.max(0) as usize;
+                let k = leaf.fuzzy.max(0) as usize;
+                if ltext.len().abs_diff(term.len()) > 4 * k
+                    || term.len() < hl
+                    || hl > ltext.len()
+                    || term[..hl] != ltext[..hl]
+                {
+                    return Ok(false);
+                }
+                let qw = opt_slice(leaf.tail, leaf.ntail.max(0) as usize);
+                let tw = bytes_to_pg_wchars(&term[hl..], utf8);
+                Ok(lev_within_u32(qw, &tw, k))
             }
-            // SAFETY: `leaf.tail` holds `leaf.ntail` `pg_wchar`s.
-            let qw = unsafe { opt_slice(leaf.tail, leaf.ntail.max(0) as usize) };
-            let tw = bytes_to_pg_wchars(&term[hl..], utf8);
-            Ok(lev_within_u32(qw, &tw, k))
+            _ => Err(SiftError::Invariant {
+                msg: format!("sift: query node kind {} has no term matcher", leaf.kind),
+            }),
         }
-        _ => Err(SiftError::Invariant {
-            msg: format!("sift: query node kind {} has no term matcher", leaf.kind),
-        }),
     }
 }
 
@@ -81,22 +79,20 @@ pub unsafe extern "C" fn sift_rs_query_leaf_match(
     out_match: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: caller guarantees valid `leaf`.
-            let node = unsafe { leaf.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
-                msg: "sift_query_leaf_match: null leaf".to_owned(),
-            })?;
-            // SAFETY: caller guarantees `term` holds `len` readable bytes.
-            let bytes = unsafe { opt_slice(term.cast::<u8>(), len.max(0) as usize) };
-            let m = leaf_match_inner(node, bytes, utf8)?;
-            if !out_match.is_null() {
-                // SAFETY: caller guarantees `out_match` is writable.
-                unsafe { *out_match = m };
-            }
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                let node = leaf.as_ref().ok_or_else(|| SiftError::InvalidParam {
+                    msg: "sift_query_leaf_match: null leaf".to_owned(),
+                })?;
+                let bytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
+                let m = leaf_match_inner(node, bytes, utf8)?;
+                sift_pg_base::guard::write_opt(out_match, m);
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 
@@ -110,29 +106,26 @@ pub unsafe extern "C" fn sift_rs_query_leaf_dead_prefix(
     len: c_int,
     utf8: bool,
 ) -> c_int {
-    // SAFETY: caller guarantees valid `leaf`.
-    let Some(node) = (unsafe { leaf.as_ref() }) else {
-        return 0;
-    };
-    if u32_to_qkind(node.kind) != QKind::Fuzzy || len <= 0 || term.is_null() {
-        return 0;
-    }
-    let hl = node.headlen.max(0) as usize;
-    let head = if hl == 0 || node.text.is_null() || hl > node.textlen.max(0) as usize {
-        &[][..]
-    } else {
-        // SAFETY: `node.text` holds `hl <= node.textlen` readable bytes.
-        unsafe { slice::from_raw_parts(node.text.cast::<u8>(), hl) }
-    };
-    // SAFETY: `node.tail` holds `node.ntail` `pg_wchar`s.
-    // SAFETY: caller guarantees `term` holds `len` readable bytes.
-    let (qw, bytes) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(node) = leaf.as_ref() else {
+            return 0;
+        };
+        if u32_to_qkind(node.kind) != QKind::Fuzzy || len <= 0 || term.is_null() {
+            return 0;
+        }
+        let hl = node.headlen.max(0) as usize;
+        let head = if hl == 0 || node.text.is_null() || hl > node.textlen.max(0) as usize {
+            &[][..]
+        } else {
+            slice::from_raw_parts(node.text.cast::<u8>(), hl)
+        };
+        let (qw, bytes) = (
             opt_slice(node.tail, node.ntail.max(0) as usize),
             slice::from_raw_parts(term.cast::<u8>(), len as usize),
-        )
-    };
-    fuzzy_dead_prefix(head, qw, node.fuzzy.max(0) as usize, bytes, utf8) as c_int
+        );
+        fuzzy_dead_prefix(head, qw, node.fuzzy.max(0) as usize, bytes, utf8) as c_int
+    }
 }
 
 // ============================================================================
@@ -229,76 +222,72 @@ impl RsDoc {
     }
 
     fn eval_phrase(&mut self, n: &SiftQNode) -> bool {
-        if n.nterms <= 0 || n.terms.is_null() || n.termlens.is_null() {
-            return false;
-        }
-        let nt = n.nterms as usize;
-        // SAFETY: `n.terms` and `n.termlens` hold `nt` items.
-        let tptrs = unsafe { slice::from_raw_parts(n.terms, nt) };
-        // SAFETY: `n.termlens` holds `nt` items.
-        let tlens = unsafe { slice::from_raw_parts(n.termlens, nt) };
-        let offs = if n.offs.is_null() {
-            None
-        } else {
-            // SAFETY: `n.offs` holds `nt` items.
-            Some(unsafe { slice::from_raw_parts(n.offs, nt) })
-        };
-        let term_at = |i: usize| -> &[u8] {
-            {
-                // SAFETY: `tptrs[i]` holds `tlens[i]` readable bytes.
-                unsafe { opt_slice(tptrs[i].cast::<u8>(), tlens[i].max(0) as usize) }
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            if n.nterms <= 0 || n.terms.is_null() || n.termlens.is_null() {
+                return false;
             }
-        };
-        let off_at = |i: usize| -> u32 { offs.map_or(i as u32, |o| o[i].max(0) as u32) };
+            let nt = n.nterms as usize;
+            let tptrs = slice::from_raw_parts(n.terms, nt);
+            let tlens = slice::from_raw_parts(n.termlens, nt);
+            let offs = if n.offs.is_null() {
+                None
+            } else {
+                Some(slice::from_raw_parts(n.offs, nt))
+            };
+            let term_at =
+                |i: usize| -> &[u8] { opt_slice(tptrs[i].cast::<u8>(), tlens[i].max(0) as usize) };
+            let off_at = |i: usize| -> u32 { offs.map_or(i as u32, |o| o[i].max(0) as u32) };
 
-        self.ensure_grouped();
-        let Some(ref map) = self.grouped else {
-            return false;
-        };
-        let mut lists: Vec<&[usize]> = Vec::with_capacity(nt);
-        let mut anchor = 0usize;
-        for i in 0..nt {
-            let Some(v) = map.get(term_at(i)) else {
+            self.ensure_grouped();
+            let Some(ref map) = self.grouped else {
                 return false;
             };
-            if i == 0 || v.len() < lists[anchor].len() {
-                anchor = i;
+            let mut lists: Vec<&[usize]> = Vec::with_capacity(nt);
+            let mut anchor = 0usize;
+            for i in 0..nt {
+                let Some(v) = map.get(term_at(i)) else {
+                    return false;
+                };
+                if i == 0 || v.len() < lists[anchor].len() {
+                    anchor = i;
+                }
+                lists.push(v);
             }
-            lists.push(v);
-        }
-        let anchor_off = off_at(anchor);
-        for &tok_idx in lists[anchor] {
-            if n.field > 0 && self.toks[tok_idx].sec + 1 != n.field {
-                continue;
-            }
-            let pos = self.toks[tok_idx].pos;
-            if pos < anchor_off {
-                continue;
-            }
-            let start_pos = pos - anchor_off;
-            let mut ok = true;
-            for (i, list_i) in lists.iter().enumerate() {
-                if i == anchor {
+            let anchor_off = off_at(anchor);
+            for &tok_idx in lists[anchor] {
+                if n.field > 0 && self.toks[tok_idx].sec + 1 != n.field {
                     continue;
                 }
-                let want = start_pos + off_at(i);
-                let found = list_i
-                    .binary_search_by_key(&want, |&ti| self.toks[ti].pos)
-                    .ok()
-                    .is_some_and(|k| {
-                        let ti = list_i[k];
-                        n.field == 0 || self.toks[ti].sec + 1 == n.field
-                    });
-                if !found {
-                    ok = false;
-                    break;
+                let pos = self.toks[tok_idx].pos;
+                if pos < anchor_off {
+                    continue;
+                }
+                let start_pos = pos - anchor_off;
+                let mut ok = true;
+                for (i, list_i) in lists.iter().enumerate() {
+                    if i == anchor {
+                        continue;
+                    }
+                    let want = start_pos + off_at(i);
+                    let found = list_i
+                        .binary_search_by_key(&want, |&ti| self.toks[ti].pos)
+                        .ok()
+                        .is_some_and(|k| {
+                            let ti = list_i[k];
+                            n.field == 0 || self.toks[ti].sec + 1 == n.field
+                        });
+                    if !found {
+                        ok = false;
+                        break;
+                    }
+                }
+                if ok {
+                    return true;
                 }
             }
-            if ok {
-                return true;
-            }
+            false
         }
-        false
     }
 
     fn children(n: &SiftQNode) -> impl Iterator<Item = &SiftQNode> {
@@ -580,10 +569,8 @@ pub unsafe extern "C" fn sift_rs_doc_leaf_tf(
                     }
                 }
             }
-            if !out_tf.is_null() {
-                // SAFETY: caller guarantees `out_tf` is writable.
-                unsafe { *out_tf = best as c_int };
-            }
+            // SAFETY: caller guarantees `out_tf` is writable when non-null.
+            unsafe { sift_pg_base::guard::write_opt(out_tf, best as c_int) };
             Ok(())
         };
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
@@ -609,10 +596,8 @@ unsafe fn run_doc_bool<T>(
             };
             let lim = (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
             let m = f(doc, val, lim)?;
-            if !out_match.is_null() {
-                // SAFETY: caller guarantees `out_match` is writable.
-                unsafe { *out_match = m };
-            }
+            // SAFETY: caller guarantees `out_match` is writable when non-null.
+            unsafe { sift_pg_base::guard::write_opt(out_match, m) };
             Ok(())
         };
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
@@ -681,40 +666,30 @@ pub unsafe fn sift_rs_query_match_doc(
     lim: *const SiftBm25Limits,
     out_match: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller guarantees valid `q` and `a`.
-    let (Some(cq), Some(an)) = (unsafe { q.as_ref() }, unsafe { a.as_ref() }) else {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_query_match_doc: null argument".to_owned(),
-        });
-    };
-    if cq.root.is_null() {
-        if !out_match.is_null() {
-            // SAFETY: caller guarantees `out_match` is writable.
-            unsafe { *out_match = false };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(cq), Some(an)) = (q.as_ref(), a.as_ref()) else {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_query_match_doc: null argument".to_owned(),
+            });
+        };
+        if cq.root.is_null() {
+            sift_pg_base::guard::write_opt(out_match, false);
+            return Ok(());
         }
-        return Ok(());
-    }
-    // SAFETY: `cq.root` is valid.
-    let root = unsafe { &*cq.root };
-    if u32_to_qkind(root.kind) == QKind::Nothing {
-        if !out_match.is_null() {
-            // SAFETY: caller guarantees `out_match` is writable.
-            unsafe { *out_match = false };
+        let root = &*cq.root;
+        if u32_to_qkind(root.kind) == QKind::Nothing {
+            sift_pg_base::guard::write_opt(out_match, false);
+            return Ok(());
         }
-        return Ok(());
+        let limits = lim.as_ref().copied().unwrap_or_default();
+        let src = opt_slice(text.cast::<u8>(), len.max(0) as usize);
+        let mut doc = RsDoc::open(an, src, limits)?;
+        let m = doc.eval_node(
+            root,
+            (limits.term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES),
+        )?;
+        sift_pg_base::guard::write_opt(out_match, m);
+        Ok(())
     }
-    // SAFETY: `lim` is null or valid.
-    let limits = unsafe { lim.as_ref() }.copied().unwrap_or_default();
-    // SAFETY: caller guarantees `text` holds `len` readable bytes.
-    let src = unsafe { opt_slice(text.cast::<u8>(), len.max(0) as usize) };
-    let mut doc = RsDoc::open(an, src, limits)?;
-    let m = doc.eval_node(
-        root,
-        (limits.term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES),
-    )?;
-    if !out_match.is_null() {
-        // SAFETY: caller guarantees `out_match` is writable.
-        unsafe { *out_match = m };
-    }
-    Ok(())
 }

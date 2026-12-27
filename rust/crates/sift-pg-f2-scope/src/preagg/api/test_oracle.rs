@@ -409,7 +409,7 @@ unsafe fn oracle_read(cd: &SiftPreaggCubeDesc, v: *const CGranuleView, oc: &mut 
     }
 }
 
-unsafe fn omeas_add(a: &mut OMeas, cd: &SiftPreaggCubeDesc, m: usize, oc: &OracleCols, r: usize) {
+fn omeas_add(a: &mut OMeas, cd: &SiftPreaggCubeDesc, m: usize, oc: &OracleCols, r: usize) {
     // SAFETY: arrays cover `oc.nr`.
     unsafe {
         if *oc.mnull[m].add(r) {
@@ -462,7 +462,7 @@ unsafe fn omeas_add(a: &mut OMeas, cd: &SiftPreaggCubeDesc, m: usize, oc: &Oracl
     }
 }
 
-unsafe fn odist_add(g: &mut OGrp, d: usize, x: i64) {
+fn odist_add(g: &mut OGrp, d: usize, x: i64) {
     // SAFETY: allocates in current PG context on first element.
     unsafe {
         let nd = g.nd[d] as usize;
@@ -769,7 +769,7 @@ fn dim_cube(pp: *const CPreaggPart, dim: c_int) -> c_int {
     -1
 }
 
-unsafe fn dead_rows(dv: Option<&CDv>, g: u32) -> &[u16] {
+fn dead_rows(dv: Option<&CDv>, g: u32) -> &[u16] {
     let Some(dv) = dv else { return &[] };
     let Some(gran) = (unsafe { sift_dv_granule(dv, g).as_ref() }) else {
         return &[];

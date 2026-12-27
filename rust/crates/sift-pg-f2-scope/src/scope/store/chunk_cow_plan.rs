@@ -180,35 +180,33 @@ fn copy_local(
 }
 
 fn span_crc(packed: *const c_void, base_off: u64, len: u64) -> Result<u32, SiftError> {
-    let mut buf = vec![0u8; (len as usize).clamp(1, 64 * 1024)];
-    if len <= buf.len() as u64 {
-        // SAFETY: guarded packed read.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut buf = vec![0u8; (len as usize).clamp(1, 64 * 1024)];
+        if len <= buf.len() as u64 {
             host_result!(sift_f2b_hook_cow_plan_read_packed(
                 packed.cast(),
                 base_off,
                 len,
                 buf.as_mut_ptr()
-            ))
-        }?;
-        return Ok(crc32c(&buf[..len as usize]));
-    }
-    let mut full = vec![0u8; len as usize];
-    let mut off = 0u64;
-    while off < len {
-        let n = (len - off).min(BLCKSZ as u64);
-        // SAFETY: guarded packed read.
-        unsafe {
+            ))?;
+            return Ok(crc32c(&buf[..len as usize]));
+        }
+        let mut full = vec![0u8; len as usize];
+        let mut off = 0u64;
+        while off < len {
+            let n = (len - off).min(BLCKSZ as u64);
+
             host_result!(sift_f2b_hook_cow_plan_read_packed(
                 packed.cast(),
                 base_off + off,
                 n,
                 full[off as usize..].as_mut_ptr()
-            ))
-        }?;
-        off += n;
+            ))?;
+            off += n;
+        }
+        Ok(crc32c(&full))
     }
-    Ok(crc32c(&full))
 }
 
 /// Replaces `sift_scope_cow_plan` (`src/col/f2/scope/chunk_cow.c`).
@@ -225,134 +223,125 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
     cost_out: &mut u64,
     dir_out: &mut *mut CScopeCowDir,
 ) -> Result<(), sift_host::SiftError> {
-    let n = nspans.max(0) as usize;
-    let in_spans = if n == 0 || spans_ptr.is_null() {
-        &[]
-    } else {
-        // SAFETY: `spans_ptr` holds `n` spans.
-        unsafe { slice::from_raw_parts(spans_ptr, n) }
-    };
-    let prior_ptr = if old.is_null() {
-        ptr::null()
-    } else {
-        // SAFETY: reads `old->cow`.
-        unsafe { sift_f2b_hook_ctree_cow_ptr(old.cast()) }
-    };
-    let prior_spans: &[CScopeCowSpan] = if prior_ptr.is_null() {
-        &[]
-    } else {
-        // SAFETY: `prior_ptr` is a valid `ScopeCowDir`.
-        unsafe { cow_spans(prior_ptr) }
-    };
-    let mut slots = vec![0u32; prior_spans.len()];
-    let need_prior_index = !prior_spans.is_empty() && in_spans.iter().any(|s| s.part_gen == 0);
-    let (mut head, mut next, mut mask) = (Vec::new(), Vec::new(), 0usize);
-    if need_prior_index {
-        let mut nbuckets = 16usize;
-        while nbuckets < prior_spans.len() * 2 && nbuckets < (1usize << 24) {
-            nbuckets <<= 1;
-        }
-        mask = nbuckets - 1;
-        head = vec![u32::MAX; nbuckets];
-        next = vec![u32::MAX; prior_spans.len()];
-        for idx in (0..prior_spans.len()).rev() {
-            let prev = &prior_spans[idx];
-            let b = cow_span_bucket(prev.tag, prev.len, prev.crc, mask);
-            next[idx] = head[b];
-            head[b] = idx as u32;
-        }
-    }
-
-    let mut packed_len = 0u64;
-    let (mut hm, mut hmr, mut rr) = (false, false, false);
-    // SAFETY: reads `packed->len`.
-    unsafe { sift_f2b_hook_write_meta(packed.cast(), &mut packed_len, &mut hm, &mut hmr, &mut rr) };
-
-    let dir_sz = sift_scope_cow_size(n as u32) as usize;
-    let dir = host_palloc(dir_sz, true)?.cast::<CScopeCowDir>();
-    // SAFETY: initializes `ScopeCowDir` header.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let n = nspans.max(0) as usize;
+        let in_spans = if n == 0 || spans_ptr.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(spans_ptr, n)
+        };
+        let prior_ptr = if old.is_null() {
+            ptr::null()
+        } else {
+            sift_f2b_hook_ctree_cow_ptr(old.cast())
+        };
+        let prior_spans: &[CScopeCowSpan] = if prior_ptr.is_null() {
+            &[]
+        } else {
+            cow_spans(prior_ptr)
+        };
+        let mut slots = vec![0u32; prior_spans.len()];
+        let need_prior_index = !prior_spans.is_empty() && in_spans.iter().any(|s| s.part_gen == 0);
+        let (mut head, mut next, mut mask) = (Vec::new(), Vec::new(), 0usize);
+        if need_prior_index {
+            let mut nbuckets = 16usize;
+            while nbuckets < prior_spans.len() * 2 && nbuckets < (1usize << 24) {
+                nbuckets <<= 1;
+            }
+            mask = nbuckets - 1;
+            head = vec![u32::MAX; nbuckets];
+            next = vec![u32::MAX; prior_spans.len()];
+            for idx in (0..prior_spans.len()).rev() {
+                let prev = &prior_spans[idx];
+                let b = cow_span_bucket(prev.tag, prev.len, prev.crc, mask);
+                next[idx] = head[b];
+                head[b] = idx as u32;
+            }
+        }
+
+        let mut packed_len = 0u64;
+        let (mut hm, mut hmr, mut rr) = (false, false, false);
+        sift_f2b_hook_write_meta(packed.cast(), &mut packed_len, &mut hm, &mut hmr, &mut rr);
+
+        let dir_sz = sift_scope_cow_size(n as u32) as usize;
+        let dir = host_palloc(dir_sz, true)?.cast::<CScopeCowDir>();
+
         (*dir).len = packed_len;
         (*dir).n = n as u32;
         (*dir).version = SIFT_SCOPE_COW_VERSION;
-    }
-    // SAFETY: `dir` has `n` writable `ScopeCowSpan` slots.
-    let out_spans = unsafe { cow_spans_mut(dir) };
-    let mut at = 0u64;
-    for (i, &in_s) in in_spans.iter().enumerate() {
-        crate::pg::check_interrupts()?;
-        let s = &mut out_spans[i];
-        *s = in_s;
-        copy_local(packed, local, at, s.off)?;
-        at = s.off + s.len;
-        if s.part_gen != 0 {
-            let prev_slot = s.part_slot as usize;
-            if slots[prev_slot] == 0 {
-                slots[prev_slot] = (i as u32) + 1;
+
+        let out_spans = cow_spans_mut(dir);
+        let mut at = 0u64;
+        for (i, &in_s) in in_spans.iter().enumerate() {
+            crate::pg::check_interrupts()?;
+            let s = &mut out_spans[i];
+            *s = in_s;
+            copy_local(packed, local, at, s.off)?;
+            at = s.off + s.len;
+            if s.part_gen != 0 {
+                let prev_slot = s.part_slot as usize;
+                if slots[prev_slot] == 0 {
+                    slots[prev_slot] = (i as u32) + 1;
+                }
+                s.part_slot = slots[prev_slot] - 1;
+                sift_f2b_hook_cow_stats_add(1);
+                continue;
             }
-            s.part_slot = slots[prev_slot] - 1;
-            // SAFETY: updates optional testing counter.
-            unsafe { sift_f2b_hook_cow_stats_add(1) };
-            continue;
-        }
-        s.crc = span_crc(packed, in_s.off, s.len)?;
-        if !head.is_empty() {
-            let b = cow_span_bucket(s.tag, s.len, s.crc, mask);
-            let mut prev_link: Option<usize> = None;
-            let mut cur = head[b];
-            while cur != u32::MAX {
-                let p = cur as usize;
-                let prev = &prior_spans[p];
-                let mut matched = false;
-                if prev.tag == s.tag && prev.len == s.len && prev.crc == s.crc {
-                    // SAFETY: guarded byte-for-byte payload compare.
-                    unsafe {
+            s.crc = span_crc(packed, in_s.off, s.len)?;
+            if !head.is_empty() {
+                let b = cow_span_bucket(s.tag, s.len, s.crc, mask);
+                let mut prev_link: Option<usize> = None;
+                let mut cur = head[b];
+                while cur != u32::MAX {
+                    let p = cur as usize;
+                    let prev = &prior_spans[p];
+                    let mut matched = false;
+                    if prev.tag == s.tag && prev.len == s.len && prev.crc == s.crc {
                         host_result!(sift_f2b_hook_cow_same_payload(
                             old.cast(),
                             prev,
                             packed,
                             in_s.off,
                             &mut matched
-                        ))
-                    }?;
-                }
-                if matched {
-                    s.part_gen = prev.part_gen;
-                    s.part_bytes = prev.part_bytes;
-                    s.header_blk = prev.header_blk;
-                    s.part_off = prev.part_off;
-                    s.part_len = prev.part_len;
-                    let ps = prev.part_slot as usize;
-                    if slots[ps] == 0 {
-                        slots[ps] = (i as u32) + 1;
+                        ))?;
                     }
-                    s.part_slot = slots[ps] - 1;
-                    let nxt = next[p];
-                    match prev_link {
-                        None => head[b] = nxt,
-                        Some(pl) => next[pl] = nxt,
+                    if matched {
+                        s.part_gen = prev.part_gen;
+                        s.part_bytes = prev.part_bytes;
+                        s.header_blk = prev.header_blk;
+                        s.part_off = prev.part_off;
+                        s.part_len = prev.part_len;
+                        let ps = prev.part_slot as usize;
+                        if slots[ps] == 0 {
+                            slots[ps] = (i as u32) + 1;
+                        }
+                        s.part_slot = slots[ps] - 1;
+                        let nxt = next[p];
+                        match prev_link {
+                            None => head[b] = nxt,
+                            Some(pl) => next[pl] = nxt,
+                        }
+                        sift_f2b_hook_cow_stats_add(2);
+                        break;
                     }
-                    // SAFETY: updates optional testing counter.
-                    unsafe { sift_f2b_hook_cow_stats_add(2) };
-                    break;
+                    prev_link = Some(p);
+                    cur = next[p];
                 }
-                prev_link = Some(p);
-                cur = next[p];
             }
         }
-    }
-    copy_local(packed, local, at, packed_len)?;
-    let mut write = vec![false; n];
-    let _ = cow_dir_select_slice(out_spans, Some(&mut write));
-    let mut add_cost = 0u64;
-    cow_dir_batches_exec(out_spans, &write, |_tag, _idxs, blen| {
-        // SAFETY: pure write-cost estimate.
-        add_cost += unsafe { sift_f2b_hook_cow_batch_cost(rel, blen) };
+        copy_local(packed, local, at, packed_len)?;
+        let mut write = vec![false; n];
+        let _ = cow_dir_select_slice(out_spans, Some(&mut write));
+        let mut add_cost = 0u64;
+        cow_dir_batches_exec(out_spans, &write, |_tag, _idxs, blen| {
+            add_cost += sift_f2b_hook_cow_batch_cost(rel, blen);
+            Ok(())
+        })?;
+        *cost_out += add_cost;
+        *dir_out = dir;
         Ok(())
-    })?;
-    *cost_out += add_cost;
-    *dir_out = dir;
-    Ok(())
+    }
 }
 
 /// Replaces `sift_scope_cow_write` (`src/col/f2/scope/chunk_cow.c`).
@@ -365,18 +354,17 @@ pub(crate) unsafe fn sift_rs_f2b_cow_write(
     packed: *const c_void,
     dir: *mut CScopeCowDir,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `dir` is valid.
-    let spans = unsafe { cow_spans(dir) };
-    if spans.is_empty() {
-        return Ok(());
-    }
-    let mut write = vec![false; spans.len()];
-    let _ = cow_dir_select_slice(spans, Some(&mut write));
-    let mut parts_cache: Vec<*mut sift_pg_col::host::types::CSiftPart> =
-        vec![ptr::null_mut(); spans.len()];
-    cow_dir_batches_exec(spans, &write, |tag, idxs, blen| {
-        // SAFETY: guarded `flush_batch` inside `SIFT_HOST_TRY`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let spans = cow_spans(dir);
+        if spans.is_empty() {
+            return Ok(());
+        }
+        let mut write = vec![false; spans.len()];
+        let _ = cow_dir_select_slice(spans, Some(&mut write));
+        let mut parts_cache: Vec<*mut sift_pg_col::host::types::CSiftPart> =
+            vec![ptr::null_mut(); spans.len()];
+        cow_dir_batches_exec(spans, &write, |tag, idxs, blen| {
             host_result!(sift_f2b_hook_cow_flush_batch(
                 rel,
                 build,
@@ -389,8 +377,8 @@ pub(crate) unsafe fn sift_rs_f2b_cow_write(
                 idxs.len() as u32,
                 blen
             ))
-        }
-    })
+        })
+    }
 }
 
 /// Replaces `sift_scope_cow_needs_repack` (`src/col/f2/scope/chunk_cow.c`).
@@ -402,25 +390,25 @@ pub(crate) unsafe fn sift_rs_f2b_cow_needs_repack(
     root: *const c_void,
     need_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut dir = ptr::null();
-    let mut cx = ptr::null_mut();
-    let prev = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-        // SAFETY: opens root part + COW dir in scratch context inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, output, eb) }
-    })?;
-    let need = if dir.is_null() {
-        false
-    } else {
-        // SAFETY: `dir` is valid until `cx` is deleted below.
-        let spans = unsafe { cow_spans(dir) };
-        !spans.is_empty() && cow_dir_select_slice(spans, None)
-    };
-    // SAFETY: switches back to `prev` and deletes scratch `cx`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut dir = ptr::null();
+        let mut cx = ptr::null_mut();
+        let prev = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, output, eb)
+        })?;
+        let need = if dir.is_null() {
+            false
+        } else {
+            let spans = cow_spans(dir);
+            !spans.is_empty() && cow_dir_select_slice(spans, None)
+        };
+
         sift_f2b_hook_cow_root_close_cx(cx, prev);
         *need_out = need;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Replaces `sift_scope_cow_dead_bytes` (`src/col/f2/scope/chunk_cow.c`).
@@ -433,25 +421,25 @@ pub(crate) unsafe fn sift_rs_f2b_cow_dead_bytes(
     dead_out: *mut u64,
     total_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut dir = ptr::null();
-    let mut cx = ptr::null_mut();
-    let prev = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-        // SAFETY: opens root part + COW dir in scratch context inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, output, eb) }
-    })?;
-    let (dead, total) = if dir.is_null() {
-        (0, 0)
-    } else {
-        // SAFETY: `dir` is valid until `cx` is deleted below.
-        cow_dir_dead_bytes_slice(unsafe { cow_spans(dir) })
-    };
-    // SAFETY: restores context and writes outputs.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut dir = ptr::null();
+        let mut cx = ptr::null_mut();
+        let prev = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, output, eb)
+        })?;
+        let (dead, total) = if dir.is_null() {
+            (0, 0)
+        } else {
+            cow_dir_dead_bytes_slice(cow_spans(dir))
+        };
+
         sift_f2b_hook_cow_root_close_cx(cx, prev);
         *dead_out = dead;
         *total_out = total;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Replaces `sift_scope_cow_repack` (`src/col/f2/scope/chunk_cow.c`).

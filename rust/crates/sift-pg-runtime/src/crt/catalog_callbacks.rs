@@ -36,7 +36,7 @@ pub unsafe fn sift_catalog_absent() -> bool {
     unsafe { sift_catalog_state == 1 }
 }
 
-unsafe fn cat_lookup_oid(kind: i32, name: &'static CStr) -> u32 {
+fn cat_lookup_oid(kind: i32, name: &'static CStr) -> u32 {
     let mut r = EntryCatalog::default();
     r.i32s_0 = kind;
     r.p0 = name.as_ptr().cast_mut().cast();
@@ -44,7 +44,7 @@ unsafe fn cat_lookup_oid(kind: i32, name: &'static CStr) -> u32 {
     r.u32s_0
 }
 
-unsafe fn cat_lookup_func(nsp: u32, name: &'static CStr, args: &[u32]) -> u32 {
+fn cat_lookup_func(nsp: u32, name: &'static CStr, args: &[u32]) -> u32 {
     let mut r = EntryCatalog::default();
     r.i32s_0 = 4;
     r.u32s_0 = nsp;
@@ -237,100 +237,95 @@ pub unsafe extern "C" fn sift_options_fields(opts: *const CSiftOptions) -> *cons
 
 #[cfg(feature = "testing")]
 unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
-    let ams: [&CStr; 5] = [
-        c"sift",
-        c"sift_col",
-        c"sift_proj",
-        c"sift_preagg",
-        c"sift_scope",
-    ];
-    let mut r0 = EntryResultSet::default();
-    r0.i32s_0 = 0;
-    r0.p0 = fcinfo.cast();
-    unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r0.call(err)) };
-    let mut tr = EntryResultSet::default();
-    tr.i32s_0 = 3;
-    unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| tr.call(err)) };
-    let mut tabs: [*const PgReloptParseElt; 5] = [
-        tr.p1.cast(),
-        ptr::null(),
-        ptr::null(),
-        ptr::null(),
-        ptr::null(),
-    ];
-    let mut ns: [c_int; 5] = [tr.i32s_2, 0, 0, 0, 0];
-    let bases: [*const u8; 5] = unsafe {
-        [
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ams: [&CStr; 5] = [
+            c"sift",
+            c"sift_col",
+            c"sift_proj",
+            c"sift_preagg",
+            c"sift_scope",
+        ];
+        let mut r0 = EntryResultSet::default();
+        r0.i32s_0 = 0;
+        r0.p0 = fcinfo.cast();
+        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r0.call(err));
+        let mut tr = EntryResultSet::default();
+        tr.i32s_0 = 3;
+        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| tr.call(err));
+        let mut tabs: [*const PgReloptParseElt; 5] = [
+            tr.p1.cast(),
+            ptr::null(),
+            ptr::null(),
+            ptr::null(),
+            ptr::null(),
+        ];
+        let mut ns: [c_int; 5] = [tr.i32s_2, 0, 0, 0, 0];
+        let bases: [*const u8; 5] = [
             sift_rs_amoptions(0, false).cast(),
             sift_col_test_reloptions(&mut tabs[1], &mut ns[1]),
             sift_proj_test_reloptions(&mut tabs[2], &mut ns[2]),
             sift_preagg_test_reloptions(&mut tabs[3], &mut ns[3]),
             sift_scope_test_reloptions(&mut tabs[4], &mut ns[4]),
-        ]
-    };
-    let mk_text = |s: &CStr| -> u64 {
-        let mut r = EntryResultSet::default();
-        r.i32s_0 = 2;
-        r.p0 = s.as_ptr().cast_mut().cast();
-        unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
-        r.u64s_0
-    };
-    for a in 0..5 {
-        for i in 0..ns[a] {
-            let e = unsafe { *tabs[a].add(i as usize) };
-            let p = unsafe { bases[a].add(e.offset as usize) };
-            let (ty, dflt): (&CStr, CString) = match e.opttype {
-                0 => (
-                    c"bool",
-                    CString::new(if unsafe { *p != 0 } { "true" } else { "false" })
-                        .unwrap_or_default(),
-                ),
-                1 => (
-                    c"int",
-                    CString::new(format!("{}", unsafe {
-                        ptr::read_unaligned(p.cast::<i32>())
-                    }))
-                    .unwrap_or_default(),
-                ),
-                2 => {
-                    let v = unsafe { ptr::read_unaligned(p.cast::<f64>()) };
-                    (c"real", CString::new(format!("{v}")).unwrap_or_default())
-                }
-                3 => (
-                    c"enum",
-                    CString::new(format!("{}", unsafe {
-                        ptr::read_unaligned(p.cast::<i32>())
-                    }))
-                    .unwrap_or_default(),
-                ),
-                4 => {
-                    let off = unsafe { ptr::read_unaligned(p.cast::<i32>()) };
-                    let s = if off != 0 {
-                        unsafe { CStr::from_ptr(bases[a].add(off as usize).cast()) }
-                            .to_bytes()
-                            .to_vec()
-                    } else {
-                        Vec::new()
-                    };
-                    (c"string", CString::new(s).unwrap_or_default())
-                }
-                _ => (c"", CString::default()),
-            };
-            let mut vals = [
-                mk_text(ams[a]),
-                mk_text(unsafe { CStr::from_ptr(e.optname) }),
-                mk_text(ty),
-                mk_text(&dflt),
-            ];
-            let mut nulls = [false; 4];
-            let mut pr = EntryResultSet::default();
-            pr.i32s_0 = 1;
-            pr.p0 = fcinfo.cast();
-            pr.p1 = vals.as_mut_ptr().cast();
-            pr.p2 = nulls.as_mut_ptr().cast();
-            unsafe {
-                sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| pr.call(err))
-            };
+        ];
+        let mk_text = |s: &CStr| -> u64 {
+            let mut r = EntryResultSet::default();
+            r.i32s_0 = 2;
+            r.p0 = s.as_ptr().cast_mut().cast();
+            sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
+            r.u64s_0
+        };
+        for a in 0..5 {
+            for i in 0..ns[a] {
+                let e = *tabs[a].add(i as usize);
+                let p = bases[a].add(e.offset as usize);
+                let (ty, dflt): (&CStr, CString) = match e.opttype {
+                    0 => (
+                        c"bool",
+                        CString::new(if *p != 0 { "true" } else { "false" }).unwrap_or_default(),
+                    ),
+                    1 => (
+                        c"int",
+                        CString::new(format!("{}", ptr::read_unaligned(p.cast::<i32>())))
+                            .unwrap_or_default(),
+                    ),
+                    2 => {
+                        let v = ptr::read_unaligned(p.cast::<f64>());
+                        (c"real", CString::new(format!("{v}")).unwrap_or_default())
+                    }
+                    3 => (
+                        c"enum",
+                        CString::new(format!("{}", ptr::read_unaligned(p.cast::<i32>())))
+                            .unwrap_or_default(),
+                    ),
+                    4 => {
+                        let off = ptr::read_unaligned(p.cast::<i32>());
+                        let s = if off != 0 {
+                            CStr::from_ptr(bases[a].add(off as usize).cast())
+                                .to_bytes()
+                                .to_vec()
+                        } else {
+                            Vec::new()
+                        };
+                        (c"string", CString::new(s).unwrap_or_default())
+                    }
+                    _ => (c"", CString::default()),
+                };
+                let mut vals = [
+                    mk_text(ams[a]),
+                    mk_text(CStr::from_ptr(e.optname)),
+                    mk_text(ty),
+                    mk_text(&dflt),
+                ];
+                let mut nulls = [false; 4];
+                let mut pr = EntryResultSet::default();
+                pr.i32s_0 = 1;
+                pr.p0 = fcinfo.cast();
+                pr.p1 = vals.as_mut_ptr().cast();
+                pr.p2 = nulls.as_mut_ptr().cast();
+
+                sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| pr.call(err));
+            }
         }
     }
 }
@@ -538,12 +533,7 @@ pub(crate) fn sysconf_ram_bytes() -> u64 {
     }
 }
 
-pub(crate) unsafe fn nan_probe_add(
-    op: c_int,
-    prev_sig: bool,
-    next_sig: bool,
-    want_bits: &mut u64,
-) -> u64 {
+pub(crate) fn nan_probe_add(op: c_int, prev_sig: bool, next_sig: bool, want_bits: &mut u64) -> u64 {
     let prev = if prev_sig {
         0x7ff0_0000_0000_0001u64
     } else {
@@ -752,36 +742,34 @@ static ANALYZER_NAMES: [PgReloptEnumEltDef; 3] = [
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_register_options(maint_relopt_kind: u32) {
-    unsafe {
-        relopt_bool(
-            maint_relopt_kind,
-            c"maintenance_enabled",
-            c"Allow background maintenance",
-            true,
-            LOCK_SHARE_UPD_EXCL,
-        );
-        relopt_int(
-            maint_relopt_kind,
-            c"maintenance_cost_delay",
-            c"Pacing delay in ms",
-            -1,
-            -1,
-            100,
-            LOCK_SHARE_UPD_EXCL,
-        );
-        relopt_int(
-            maint_relopt_kind,
-            c"maintenance_wal_rate",
-            c"WAL ceiling in kB/s",
-            -1,
-            -1,
-            1_048_576,
-            LOCK_SHARE_UPD_EXCL,
-        );
-    }
+    relopt_bool(
+        maint_relopt_kind,
+        c"maintenance_enabled",
+        c"Allow background maintenance",
+        true,
+        LOCK_SHARE_UPD_EXCL,
+    );
+    relopt_int(
+        maint_relopt_kind,
+        c"maintenance_cost_delay",
+        c"Pacing delay in ms",
+        -1,
+        -1,
+        100,
+        LOCK_SHARE_UPD_EXCL,
+    );
+    relopt_int(
+        maint_relopt_kind,
+        c"maintenance_wal_rate",
+        c"WAL ceiling in kB/s",
+        -1,
+        -1,
+        1_048_576,
+        LOCK_SHARE_UPD_EXCL,
+    );
 }
 
-pub(super) unsafe fn define_reloptions() {
+pub(super) fn define_reloptions() {
     unsafe {
         let k = sift_pg_base::pg::frame::pg_rs_call_out(ptr::null_mut(), 0, |out, err| {
             super::entry_pg_ops::sift_register_relopt_kind(out, err)

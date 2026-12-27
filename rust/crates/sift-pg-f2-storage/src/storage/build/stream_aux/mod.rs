@@ -529,79 +529,65 @@ fn km_save_prev(
     w: &CStreamWriterPtr,
     last: &[CKeyVal; SIFT_KEY_COLS_MAX],
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ncols = unsafe { w.km_ncols() };
-    let mut off = [0u64; SIFT_KEY_COLS_MAX];
-    let mut total = 0u64;
-    for k in 0..ncols {
-        if !last[k].isnull && !last[k].p.is_null() && last[k].len > 0 {
-            off[k] = total;
-            total += last[k].len as u64;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let ncols = w.km_ncols();
+        let mut off = [0u64; SIFT_KEY_COLS_MAX];
+        let mut total = 0u64;
+        for k in 0..ncols {
+            if !last[k].isnull && !last[k].p.is_null() && last[k].len > 0 {
+                off[k] = total;
+                total += last[k].len as u64;
+            }
         }
-    }
-    if total > 0 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let cx = unsafe { w.cx() };
-        let old = if !cx.is_null() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_mcxt_switch(cx) }
-        } else {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_mcxt_current() }
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let pbuf = unsafe { w.prev_km_buf() };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_f2d_gran_part_buf_reset(pbuf) };
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let st = unsafe { sift_r3_saux_part_buf_reserve(pbuf, total, &mut eb) };
-        let res: Result<(), SiftError> = if st != SiftStatus::Ok {
-            Err(err_from_buf(st, &eb))
-        } else {
-            let mut r = Ok(());
-            for item in last.iter().take(ncols) {
-                if !item.isnull && !item.p.is_null() && item.len > 0 {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let st2 = unsafe {
-                        sift_r3_part_buf_append(pbuf, item.p.cast(), item.len as u64, &mut eb)
-                    };
-                    if st2 != SiftStatus::Ok {
-                        r = Err(err_from_buf(st2, &eb));
-                        break;
+        if total > 0 {
+            let cx = w.cx();
+            let old = if !cx.is_null() {
+                sift_r3_mcxt_switch(cx)
+            } else {
+                sift_r3_mcxt_current()
+            };
+            let pbuf = w.prev_km_buf();
+            sift_f2d_gran_part_buf_reset(pbuf);
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_r3_saux_part_buf_reserve(pbuf, total, &mut eb);
+            let res: Result<(), SiftError> = if st != SiftStatus::Ok {
+                Err(err_from_buf(st, &eb))
+            } else {
+                let mut r = Ok(());
+                for item in last.iter().take(ncols) {
+                    if !item.isnull && !item.p.is_null() && item.len > 0 {
+                        let st2 =
+                            sift_r3_part_buf_append(pbuf, item.p.cast(), item.len as u64, &mut eb);
+                        if st2 != SiftStatus::Ok {
+                            r = Err(err_from_buf(st2, &eb));
+                            break;
+                        }
                     }
                 }
-            }
-            r
-        };
-        if !cx.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
+                r
+            };
+            if !cx.is_null() {
                 let _ = sift_r3_mcxt_switch(old);
             }
+            res?;
         }
-        res?;
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let prev_km = unsafe { w.prev_km() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let pbuf_data = unsafe { w.prev_km_buf().data };
-    for k in 0..ncols {
-        let mut kv = last[k];
-        if !kv.isnull && !kv.p.is_null() {
-            kv.p = if kv.len > 0 {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { pbuf_data.add(off[k] as usize) }
-            } else {
-                &EMPTY_BYTE
-            };
+        let prev_km = w.prev_km();
+        let pbuf_data = w.prev_km_buf().data;
+        for k in 0..ncols {
+            let mut kv = last[k];
+            if !kv.isnull && !kv.p.is_null() {
+                kv.p = if kv.len > 0 {
+                    pbuf_data.add(off[k] as usize)
+                } else {
+                    &EMPTY_BYTE
+                };
+            }
+            *prev_km.add(k) = kv;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *prev_km.add(k) = kv };
+        *w.has_prev_km() = true;
+        Ok(())
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *w.has_prev_km() = true };
-    Ok(())
 }
 
 fn stream_km_add_impl(
@@ -609,68 +595,50 @@ fn stream_km_add_impl(
     gcols: *const CColIn,
     cnt: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    if !unsafe { w.has_km_spec() } || unsafe { *w.km_broken() } {
-        return Ok(());
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ncols = unsafe { w.km_ncols() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let f = unsafe { w.f() };
-    let key_cols = f2rel_key_cols(f);
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let mut first = [unsafe { core::mem::zeroed::<CKeyVal>() }; SIFT_KEY_COLS_MAX];
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let mut last = [unsafe { core::mem::zeroed::<CKeyVal>() }; SIFT_KEY_COLS_MAX];
-    for k in 0..ncols {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let kc = unsafe { *key_cols.add(k) } as usize;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let c = unsafe { &*gcols.add(kc) };
-        for r in 0..cnt as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let has_tag = !c.tag.is_null() && unsafe { *c.tag.add(r) } != 0;
-            let has_nan = c.kind == SIFT_CELL_F8 as i32
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                && (c.isnull.is_null() || !unsafe { *c.isnull.add(r) })
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                && unsafe { *c.f.add(r) }.is_nan();
-            if has_tag || has_nan {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *w.km_broken() = true };
-                return Ok(());
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if !w.has_km_spec() || *w.km_broken() {
+            return Ok(());
+        }
+        let ncols = w.km_ncols();
+        let f = w.f();
+        let key_cols = f2rel_key_cols(f);
+        let mut first = [core::mem::zeroed::<CKeyVal>(); SIFT_KEY_COLS_MAX];
+        let mut last = [core::mem::zeroed::<CKeyVal>(); SIFT_KEY_COLS_MAX];
+        for k in 0..ncols {
+            let kc = (*key_cols.add(k)) as usize;
+            let c = &*gcols.add(kc);
+            for r in 0..cnt as usize {
+                let has_tag = !c.tag.is_null() && *c.tag.add(r) != 0;
+                let has_nan = c.kind == SIFT_CELL_F8 as i32
+                    && (c.isnull.is_null() || !*c.isnull.add(r))
+                    && (*c.f.add(r)).is_nan();
+                if has_tag || has_nan {
+                    *w.km_broken() = true;
+                    return Ok(());
+                }
             }
+            first[k] = sift_f2_marks_cell_val(core::ptr::from_ref(c).cast(), 0);
+            last[k] = sift_f2_marks_cell_val(core::ptr::from_ref(c).cast(), cnt - 1);
         }
-        first[k] = unsafe { sift_f2_marks_cell_val(core::ptr::from_ref(c).cast(), 0) };
-        last[k] = unsafe { sift_f2_marks_cell_val(core::ptr::from_ref(c).cast(), cnt - 1) };
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let spec_p = unsafe { w.km_spec_ptr().cast() };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if unsafe { sift_key_tuple_cmp(spec_p, first.as_ptr().cast(), last.as_ptr().cast()) } > 0
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        || (unsafe { *w.has_prev_km() }
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            && unsafe { sift_key_tuple_cmp(spec_p, w.prev_km().cast(), first.as_ptr().cast()) } > 0)
-    {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *w.km_broken() = true };
-        return Ok(());
-    }
-    km_save_prev(w, &last)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let rel = unsafe { w.rel() };
-    if !rel.is_null() {
-        let mut minor = 0u32;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let st = unsafe { sift_r3_saux_meta_minor(rel.cast(), &mut minor, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
+        let spec_p = w.km_spec_ptr().cast();
+        if sift_key_tuple_cmp(spec_p, first.as_ptr().cast(), last.as_ptr().cast()) > 0
+            || (*w.has_prev_km()
+                && sift_key_tuple_cmp(spec_p, w.prev_km().cast(), first.as_ptr().cast()) > 0)
+        {
+            *w.km_broken() = true;
+            return Ok(());
         }
-        if minor >= u32::from(SIFT_F2_FMT_2_4) {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
+        km_save_prev(w, &last)?;
+        let rel = w.rel();
+        if !rel.is_null() {
+            let mut minor = 0u32;
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_r3_saux_meta_minor(rel.cast(), &mut minor, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+            if minor >= u32::from(SIFT_F2_FMT_2_4) {
                 sift_f2_marks_add_granule_sub(
                     w.km_builder(),
                     spec_p.cast(),
@@ -681,14 +649,12 @@ fn stream_km_add_impl(
                 );
             }
         }
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
+
         sift_key_marks_add(
             w.km_builder().cast(),
             first.as_ptr().cast(),
             last.as_ptr().cast(),
-        )
-    };
-    Ok(())
+        );
+        Ok(())
+    }
 }

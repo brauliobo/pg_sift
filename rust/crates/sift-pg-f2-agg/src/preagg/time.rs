@@ -98,73 +98,67 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
     q: *mut CSiftPreaggQual,
     nleaves: *mut c_int,
 ) -> bool {
-    if clause.is_null() || q.is_null() || nleaves.is_null() {
-        return false;
-    }
-    let mut tb = CTimeBoundOut::default();
-    // SAFETY: PG_TRY-guarded C hook invokes `sift_agg_time_bound_of`.
-    if !unsafe {
-        sift_f2e_pg_time_bound_of(clause, &mut tb, SiftErrBuf::uninit_header().as_mut_ptr())
-    } || !tb.exact
-    {
-        return false;
-    }
-    // SAFETY: `nleaves` is valid.
-    let nl = unsafe { &mut *nleaves };
-    if tb.empty {
-        if *nl >= PREAGG_QUAL_MAX_LEAVES {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if clause.is_null() || q.is_null() || nleaves.is_null() {
             return false;
         }
-        let lid = *nl;
-        *nl += 1;
-        // SAFETY: `q` is valid.
-        unsafe { init_bound_pred(q, lid, &tb, SIFT_COLOP_IN, 0, 0) };
-        return true;
-    }
-    if tb.has_lo && tb.has_hi {
-        if *nl + 2 > PREAGG_QUAL_MAX_LEAVES {
+        let mut tb = CTimeBoundOut::default();
+        if !sift_f2e_pg_time_bound_of(clause, &mut tb, SiftErrBuf::uninit_header().as_mut_ptr())
+            || !tb.exact
+        {
             return false;
         }
-        // SAFETY: allocates 2 zeroed `CSiftPreaggQual`s in `CurrentMemoryContext`.
-        let kids =
-            unsafe { host_alloc_in(ptr::null_mut(), 2 * size_of::<CSiftPreaggQual>(), 8, true) }
+        let nl = &mut *nleaves;
+        if tb.empty {
+            if *nl >= PREAGG_QUAL_MAX_LEAVES {
+                return false;
+            }
+            let lid = *nl;
+            *nl += 1;
+            init_bound_pred(q, lid, &tb, SIFT_COLOP_IN, 0, 0);
+            return true;
+        }
+        if tb.has_lo && tb.has_hi {
+            if *nl + 2 > PREAGG_QUAL_MAX_LEAVES {
+                return false;
+            }
+            let kids = host_alloc_in(ptr::null_mut(), 2 * size_of::<CSiftPreaggQual>(), 8, true)
                 .cast::<CSiftPreaggQual>();
-        if kids.is_null() {
-            return false;
-        }
-        // SAFETY: `q` is valid.
-        unsafe {
+            if kids.is_null() {
+                return false;
+            }
+
             (*q).kind = PQ_AND;
             (*q).nkids = 2;
             (*q).kids = kids;
-        }
-        let l0 = *nl;
-        let l1 = *nl + 1;
-        *nl += 2;
-        // SAFETY: `kids[0]` and `kids[1]` are valid.
-        unsafe {
+
+            let l0 = *nl;
+            let l1 = *nl + 1;
+            *nl += 2;
+
             init_bound_pred(kids, l0, &tb, SIFT_COLOP_GE, tb.lo, 1);
             init_bound_pred(kids.add(1), l1, &tb, SIFT_COLOP_LT, tb.hi, 1);
+
+            return true;
         }
-        return true;
-    }
-    if tb.has_lo || tb.has_hi {
-        if *nl >= PREAGG_QUAL_MAX_LEAVES {
-            return false;
+        if tb.has_lo || tb.has_hi {
+            if *nl >= PREAGG_QUAL_MAX_LEAVES {
+                return false;
+            }
+            let lid = *nl;
+            *nl += 1;
+            let op = if tb.has_lo {
+                SIFT_COLOP_GE
+            } else {
+                SIFT_COLOP_LT
+            };
+            let val = if tb.has_lo { tb.lo } else { tb.hi };
+            init_bound_pred(q, lid, &tb, op, val, 1);
+            return true;
         }
-        let lid = *nl;
-        *nl += 1;
-        let op = if tb.has_lo {
-            SIFT_COLOP_GE
-        } else {
-            SIFT_COLOP_LT
-        };
-        let val = if tb.has_lo { tb.lo } else { tb.hi };
-        // SAFETY: `q` is valid.
-        unsafe { init_bound_pred(q, lid, &tb, op, val, 1) };
-        return true;
+        false
     }
-    false
 }
 
 unsafe fn qual_pred_safe(
@@ -174,54 +168,50 @@ unsafe fn qual_pred_safe(
     exc: *const c_void,
     nexc: c_int,
 ) -> bool {
-    // SAFETY: `q` is valid.
-    let qr = unsafe { &*q };
-    if !qr.may_raise {
-        return true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let qr = &*q;
+        if !qr.may_raise {
+            return true;
+        }
+        let or = &*o;
+        if or.gd.is_null() || or.part.is_null() {
+            return false;
+        }
+        let col = if qr.attno <= 0 {
+            -1
+        } else {
+            sift_agg_preagg_qual_col(pb, o, q)
+        };
+        if col < 0 {
+            return false;
+        }
+        let phys = or.offer_leaf(col);
+        if phys < 0 {
+            return false;
+        }
+        if sift_f2_exc_has(exc.cast(), nexc, or.g, phys) {
+            return false;
+        }
+        let mut zv = SiftZone::default();
+        if !crate::abi_readers::part_read_gran_zone(o, phys, &mut zv) {
+            return false;
+        }
+        if (zv.flags & SIFT_ZONE_NONE) != 0 {
+            return true;
+        }
+        if (zv.flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT)) != 0 {
+            return false;
+        }
+        crate::abi_readers::time_bound_zone_safe(
+            qr.r#type,
+            qr.safe_allow_inf,
+            qr.safe_lo,
+            qr.safe_hi,
+            zv.min_bits as i64,
+            zv.max_bits as i64,
+        )
     }
-    // SAFETY: `o` is valid.
-    let or = unsafe { &*o };
-    if or.gd.is_null() || or.part.is_null() {
-        return false;
-    }
-    let col = if qr.attno <= 0 {
-        -1
-    } else {
-        // SAFETY: calls `sift_agg_preagg_qual_col`.
-        unsafe { sift_agg_preagg_qual_col(pb, o, q) }
-    };
-    if col < 0 {
-        return false;
-    }
-    // SAFETY: `col` indexes `or.phys`.
-    let phys = unsafe { or.offer_leaf(col) };
-    if phys < 0 {
-        return false;
-    }
-    // SAFETY: checks exceptions.
-    if unsafe { sift_f2_exc_has(exc.cast(), nexc, or.g, phys) } {
-        return false;
-    }
-    let mut zv = SiftZone::default();
-    // SAFETY: PG_TRY-guarded C hook reads granule zone `(phys, or.g)`.
-    if !unsafe { crate::abi_readers::part_read_gran_zone(o, phys, &mut zv) } {
-        return false;
-    }
-    if (zv.flags & SIFT_ZONE_NONE) != 0 {
-        return true;
-    }
-    if (zv.flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT)) != 0 {
-        return false;
-    }
-    // SAFETY: checks domain safety against granule zone.
-    crate::abi_readers::time_bound_zone_safe(
-        qr.r#type,
-        qr.safe_allow_inf,
-        qr.safe_lo,
-        qr.safe_hi,
-        zv.min_bits as i64,
-        zv.max_bits as i64,
-    )
 }
 
 /// Checks domain safety of all `pb->quals` on offered granule `o` (`sift_agg_preagg_quals_safe`).
@@ -232,40 +222,36 @@ pub(crate) unsafe fn sift_agg_preagg_quals_safe(
     pb: *const c_void,
     o: *const CSiftF2GranOffer,
 ) -> bool {
-    if pb.is_null() || o.is_null() {
-        return false;
-    }
-    let mut quals = ptr::null();
-    let mut nquals = 0i32;
-    let mut exc = ptr::null();
-    let mut nexc = 0i32;
-    // SAFETY: non-throwing accessor.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if pb.is_null() || o.is_null() {
+            return false;
+        }
+        let mut quals = ptr::null();
+        let mut nquals = 0i32;
+        let mut exc = ptr::null();
+        let mut nexc = 0i32;
+
         sift_f2e_pg_partbind_quals_exc(pb, &mut quals, &mut nquals, &mut exc, &mut nexc);
-    }
-    for k in 0..nquals.max(0) as usize {
-        // SAFETY: `k < nquals`.
-        let q = unsafe { quals.add(k) };
-        // SAFETY: `q` is valid.
-        let qr = unsafe { &*q };
-        if qr.kind == PQ_PRED {
-            // SAFETY: checks predicate safety.
-            if !unsafe { qual_pred_safe(pb, o, q, exc, nexc) } {
-                return false;
-            }
-        } else {
-            for i in 0..qr.nkids.max(0) as usize {
-                // SAFETY: `i < qr.nkids`.
-                let kid = unsafe { qr.kids.add(i) };
-                // SAFETY: `kid` is valid.
-                if unsafe { (*kid).kind } == PQ_PRED {
-                    // SAFETY: checks kid safety.
-                    if !unsafe { qual_pred_safe(pb, o, kid, exc, nexc) } {
-                        return false;
+
+        for k in 0..nquals.max(0) as usize {
+            let q = quals.add(k);
+            let qr = &*q;
+            if qr.kind == PQ_PRED {
+                if !qual_pred_safe(pb, o, q, exc, nexc) {
+                    return false;
+                }
+            } else {
+                for i in 0..qr.nkids.max(0) as usize {
+                    let kid = qr.kids.add(i);
+                    if (*kid).kind == PQ_PRED {
+                        if !qual_pred_safe(pb, o, kid, exc, nexc) {
+                            return false;
+                        }
                     }
                 }
             }
         }
+        true
     }
-    true
 }

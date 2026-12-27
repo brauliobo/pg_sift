@@ -251,9 +251,7 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
             if leaf < 0 {
                 return Ok(0);
             }
-            if !att.is_null() {
-                *att = a_out;
-            }
+            sift_pg_base::guard::write_opt(att, a_out);
             let relid = (node_get(48, p2u(ap.rel), 0)[0] & 0xFFFF) as u32;
             make_var(
                 relid,

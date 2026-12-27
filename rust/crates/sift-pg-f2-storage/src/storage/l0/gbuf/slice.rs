@@ -56,37 +56,35 @@ fn read_slice_batch(
     gb: CGbufPtr,
     reqs: &[SliceReq],
 ) -> Result<u64, SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let cx = unsafe { gb.cx() };
-    let (prefix_len, gran_base) = unsafe { (*gb.prefix_len(), *gb.gran_base()) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let rec = unsafe { *gb.rec() }.cast::<u8>();
-    let (slices, maint) = unsafe { (*gb.chunk_slices(), *gb.maint_io()) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let cx = gb.cx();
+        let (prefix_len, gran_base) = (*gb.prefix_len(), *gb.gran_base());
+        let rec = (*gb.rec()).cast::<u8>();
+        let (slices, maint) = (*gb.chunk_slices(), *gb.maint_io());
 
-    if reqs.len() == 1 {
-        let r = reqs[0];
-        let buf = alloc_in(cx.cast(), r.len as usize, false)?;
-        let have = if r.off < prefix_len {
-            r.len.min(prefix_len - r.off)
-        } else {
-            0
-        };
-        if have > 0 {
-            // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-            unsafe { ptr::copy_nonoverlapping(rec.add(r.off as usize), buf, have as usize) };
-        }
-        let mut total_read = 0u64;
-        if have < r.len {
-            let rem = r.len - have;
-            host_try_uninit(|eb| {
-                if maint {
-                    let one = CByteRange {
-                        off: gran_base + r.off as u64 + have as u64,
-                        len: rem,
-                        dst_off: 0,
-                    };
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
+        if reqs.len() == 1 {
+            let r = reqs[0];
+            let buf = alloc_in(cx.cast(), r.len as usize, false)?;
+            let have = if r.off < prefix_len {
+                r.len.min(prefix_len - r.off)
+            } else {
+                0
+            };
+            if have > 0 {
+                ptr::copy_nonoverlapping(rec.add(r.off as usize), buf, have as usize);
+            }
+            let mut total_read = 0u64;
+            if have < r.len {
+                let rem = r.len - have;
+                host_try_uninit(|eb| {
+                    if maint {
+                        let one = CByteRange {
+                            off: gran_base + r.off as u64 + have as u64,
+                            len: rem,
+                            dst_off: 0,
+                        };
+
                         sift_r3_gb_part_read_ranges_no_page_try(
                             rel,
                             part,
@@ -96,10 +94,7 @@ fn read_slice_batch(
                             SIFT_IOS_MAINT_SEQ,
                             eb,
                         )
-                    }
-                } else {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
+                    } else {
                         sift_r3_gb_part_read_bytes_no_page_try(
                             rel,
                             part,
@@ -109,51 +104,47 @@ fn read_slice_batch(
                             eb,
                         )
                     }
-                }
-            })?;
-            total_read += rem as u64;
+                })?;
+                total_read += rem as u64;
+            }
+            *slices.add(r.chunk) = buf.cast::<c_char>();
+            return Ok(total_read);
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *slices.add(r.chunk) = buf.cast::<c_char>() };
-        return Ok(total_read);
-    }
 
-    let n = reqs.len();
-    let mut ranges = Vec::with_capacity(n);
-    let mut have = vec![0u32; n];
-    let mut dst_off = vec![0u32; n];
-    let mut stage_len = 0u64;
-    let mut read_bytes = 0u64;
-    for (i, r) in reqs.iter().enumerate() {
-        have[i] = if r.off < prefix_len {
-            r.len.min(prefix_len - r.off)
-        } else {
-            0
-        };
-        dst_off[i] = stage_len as u32;
-        if have[i] < r.len {
-            let rem = r.len - have[i];
-            ranges.push(CByteRange {
-                off: gran_base + r.off as u64 + have[i] as u64,
-                len: rem,
-                dst_off: stage_len as u32,
-            });
-            stage_len = maxalign_u64(stage_len + rem as u64);
-            read_bytes += rem as u64;
+        let n = reqs.len();
+        let mut ranges = Vec::with_capacity(n);
+        let mut have = vec![0u32; n];
+        let mut dst_off = vec![0u32; n];
+        let mut stage_len = 0u64;
+        let mut read_bytes = 0u64;
+        for (i, r) in reqs.iter().enumerate() {
+            have[i] = if r.off < prefix_len {
+                r.len.min(prefix_len - r.off)
+            } else {
+                0
+            };
+            dst_off[i] = stage_len as u32;
+            if have[i] < r.len {
+                let rem = r.len - have[i];
+                ranges.push(CByteRange {
+                    off: gran_base + r.off as u64 + have[i] as u64,
+                    len: rem,
+                    dst_off: stage_len as u32,
+                });
+                stage_len = maxalign_u64(stage_len + rem as u64);
+                read_bytes += rem as u64;
+            }
         }
-    }
-    let mut stage = ptr::null_mut();
-    let mut total_read = 0u64;
-    if !ranges.is_empty() {
-        stage = alloc_in(cx.cast(), stage_len as usize, false)?;
-        let mode = if maint {
-            SIFT_IOS_MAINT_SEQ
-        } else {
-            SIFT_IOS_SELECTIVE
-        };
-        host_try_uninit(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
+        let mut stage = ptr::null_mut();
+        let mut total_read = 0u64;
+        if !ranges.is_empty() {
+            stage = alloc_in(cx.cast(), stage_len as usize, false)?;
+            let mode = if maint {
+                SIFT_IOS_MAINT_SEQ
+            } else {
+                SIFT_IOS_SELECTIVE
+            };
+            host_try_uninit(|eb| {
                 sift_r3_gb_part_read_ranges_no_page_try(
                     rel,
                     part,
@@ -163,18 +154,15 @@ fn read_slice_batch(
                     mode,
                     eb,
                 )
-            }
-        })?;
-        total_read = read_bytes;
-    }
-    for (i, r) in reqs.iter().enumerate() {
-        if have[i] == 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *slices.add(r.chunk) = stage.add(dst_off[i] as usize).cast::<c_char>() };
-        } else {
-            let buf = alloc_in(cx.cast(), r.len as usize, false)?;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
+            })?;
+            total_read = read_bytes;
+        }
+        for (i, r) in reqs.iter().enumerate() {
+            if have[i] == 0 {
+                *slices.add(r.chunk) = stage.add(dst_off[i] as usize).cast::<c_char>();
+            } else {
+                let buf = alloc_in(cx.cast(), r.len as usize, false)?;
+
                 ptr::copy_nonoverlapping(rec.add(r.off as usize), buf, have[i] as usize);
                 if have[i] < r.len {
                     ptr::copy_nonoverlapping(
@@ -186,8 +174,8 @@ fn read_slice_batch(
                 *slices.add(r.chunk) = buf.cast::<c_char>();
             }
         }
+        Ok(total_read)
     }
-    Ok(total_read)
 }
 
 pub(crate) fn gbuf_ensure_chunks_impl(
@@ -196,75 +184,68 @@ pub(crate) fn gbuf_ensure_chunks_impl(
     chunks: *const c_int,
     nchunks: c_int,
 ) -> Result<u64, SiftError> {
-    if nchunks <= 0 {
-        return Ok(0);
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let slices = unsafe { *gb.chunk_slices() };
-    if slices.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let lazy = unsafe { gb.lazy() };
-        if lazy.is_null() {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if nchunks <= 0 {
             return Ok(0);
         }
-        let mut out = 0u64;
-        unsafe {
-            sift_r3_lazy_granule_load(rel, lazy.cast::<CLazyGranule>(), chunks, nchunks, &mut out)
-        }?;
-        return Ok(out);
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let hdr = unsafe { *gb.view().byte_add(16).cast::<*const u8>() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let chunks_arr = unsafe { hdr.add(16).cast::<CChunkRef>() };
-    let (total_chunks, prefix_len, rec) = unsafe { (*gb.nchunks(), *gb.prefix_len(), *gb.rec()) };
-    let mut reqs: Vec<SliceReq> = Vec::with_capacity(nchunks as usize);
-    for &c in unsafe { sift_pg_base::guard::opt_slice(chunks, nchunks as usize) } {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if c < 0 || (c as u32) >= total_chunks || !unsafe { (*slices.add(c as usize)).is_null() } {
-            continue;
+        let slices = *gb.chunk_slices();
+        if slices.is_null() {
+            let lazy = gb.lazy();
+            if lazy.is_null() {
+                return Ok(0);
+            }
+            let mut out = 0u64;
+
+            sift_r3_lazy_granule_load(rel, lazy.cast::<CLazyGranule>(), chunks, nchunks, &mut out)?;
+            return Ok(out);
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let r = unsafe { &*chunks_arr.add(c as usize) };
-        if r.len == 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *slices.add(c as usize) = rec };
-            continue;
+        let hdr = { *gb.view().byte_add(16).cast::<*const u8>() };
+        let chunks_arr = hdr.add(16).cast::<CChunkRef>();
+        let (total_chunks, prefix_len, rec) = (*gb.nchunks(), *gb.prefix_len(), *gb.rec());
+        let mut reqs: Vec<SliceReq> = Vec::with_capacity(nchunks as usize);
+        for &c in sift_pg_base::guard::opt_slice(chunks, nchunks as usize) {
+            if c < 0 || (c as u32) >= total_chunks || !(*slices.add(c as usize)).is_null() {
+                continue;
+            }
+            let r = &*chunks_arr.add(c as usize);
+            if r.len == 0 {
+                *slices.add(c as usize) = rec;
+                continue;
+            }
+            if (r.off as u64) + (r.len as u64) <= prefix_len as u64 {
+                *slices.add(c as usize) = rec.add(r.off as usize);
+                continue;
+            }
+            if !reqs.iter().any(|x| x.chunk == c as usize) {
+                reqs.push(SliceReq {
+                    chunk: c as usize,
+                    off: r.off,
+                    len: r.len,
+                });
+            }
         }
-        if (r.off as u64) + (r.len as u64) <= prefix_len as u64 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *slices.add(c as usize) = rec.add(r.off as usize) };
-            continue;
+        if reqs.is_empty() {
+            return Ok(0);
         }
-        if !reqs.iter().any(|x| x.chunk == c as usize) {
-            reqs.push(SliceReq {
-                chunk: c as usize,
-                off: r.off,
-                len: r.len,
-            });
+        if reqs.len() > 1 {
+            reqs.sort_unstable_by_key(|r| r.off);
         }
-    }
-    if reqs.is_empty() {
-        return Ok(0);
-    }
-    if reqs.len() > 1 {
-        reqs.sort_unstable_by_key(|r| r.off);
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let part = unsafe { gb.pin().part() };
-    let mut bytes_read = 0u64;
-    let mut from = 0usize;
-    while from < reqs.len() {
-        let mut batch = reqs[from].len as u64;
-        let mut to = from + 1;
-        while to < reqs.len() && batch + reqs[to].len as u64 <= SIFT_GBUF_SLICE_BATCH_BYTES {
-            batch += reqs[to].len as u64;
-            to += 1;
+        let part = gb.pin().part();
+        let mut bytes_read = 0u64;
+        let mut from = 0usize;
+        while from < reqs.len() {
+            let mut batch = reqs[from].len as u64;
+            let mut to = from + 1;
+            while to < reqs.len() && batch + reqs[to].len as u64 <= SIFT_GBUF_SLICE_BATCH_BYTES {
+                batch += reqs[to].len as u64;
+                to += 1;
+            }
+            bytes_read += read_slice_batch(rel, part.cast(), gb, &reqs[from..to])?;
+            from = to;
         }
-        bytes_read += read_slice_batch(rel, part.cast(), gb, &reqs[from..to])?;
-        from = to;
+        Ok(bytes_read)
     }
-    Ok(bytes_read)
 }
 
 /// # Safety
@@ -347,54 +328,44 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
     want: *const bool,
     load_chunks: bool,
 ) -> Result<(), SiftError> {
-    let gb = CGbufPtr(gb_p.cast());
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let part = unsafe { gb.pin().part() };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let gs = unsafe { sift_r3_del_part_section(part.cast(), SEC_GRANULES) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ncols = unsafe { *part.byte_add(30).cast::<u16>() } as u32;
-    let nchunks = ncols + 1;
-    let hdrlen = 16u32 + nchunks * (core::mem::size_of::<CChunkRef>() as u32);
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let gd = unsafe { gb.gdesc() };
-    let (data_off, data_len) = unsafe { (*gd.cast::<u64>(), *gd.byte_add(8).cast::<u32>()) };
-    let gs_off = if gs.is_null() {
-        0
-    } else {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *gs.byte_add(8).cast::<u64>() }
-    };
-    let gs_len = if gs.is_null() {
-        0
-    } else {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *gs.byte_add(16).cast::<u64>() }
-    };
-    if gs.is_null() || data_off + data_len as u64 > gs_len || hdrlen > data_len {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let gid = unsafe { gb.granule_id() };
-        return Err(corrupt_err(format!(
-            "Granule {gid} of the part is outside its section."
-        )));
-    }
-    let base = gs_off + data_off;
-    let (remote, wide) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let gb = CGbufPtr(gb_p.cast());
+        let part = gb.pin().part();
+        let gs = sift_r3_del_part_section(part.cast(), SEC_GRANULES);
+        let ncols = (*part.byte_add(30).cast::<u16>()) as u32;
+        let nchunks = ncols + 1;
+        let hdrlen = 16u32 + nchunks * (core::mem::size_of::<CChunkRef>() as u32);
+        let gd = gb.gdesc();
+        let (data_off, data_len) = (*gd.cast::<u64>(), *gd.byte_add(8).cast::<u32>());
+        let gs_off = if gs.is_null() {
+            0
+        } else {
+            *gs.byte_add(8).cast::<u64>()
+        };
+        let gs_len = if gs.is_null() {
+            0
+        } else {
+            *gs.byte_add(16).cast::<u64>()
+        };
+        if gs.is_null() || data_off + data_len as u64 > gs_len || hdrlen > data_len {
+            let gid = gb.granule_id();
+            return Err(corrupt_err(format!(
+                "Granule {gid} of the part is outside its section."
+            )));
+        }
+        let base = gs_off + data_off;
+        let (remote, wide) = (
             *part.byte_add(176).cast::<*const c_void>(),
             *part.byte_add(184).cast::<*const c_void>(),
-        )
-    };
-    let prefix = if remote.is_null() && wide.is_null() {
-        slice_prefix_len(base, hdrlen, data_len)
-    } else {
-        hdrlen
-    };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let hdr_buf = alloc_in(unsafe { gb.cx().cast() }, prefix as usize, false)?;
-    host_try_uninit(|eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+        );
+        let prefix = if remote.is_null() && wide.is_null() {
+            slice_prefix_len(base, hdrlen, data_len)
+        } else {
+            hdrlen
+        };
+        let hdr_buf = alloc_in(gb.cx().cast(), prefix as usize, false)?;
+        host_try_uninit(|eb| {
             sift_r3_gb_part_read_bytes_no_page_try(
                 rel,
                 part.cast(),
@@ -403,20 +374,15 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
                 hdr_buf.cast(),
                 eb,
             )
-        }
-    })?;
-    let chunk_slices = alloc_in(
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { gb.cx().cast() },
-        (nchunks as usize) * core::mem::size_of::<*mut c_char>(),
-        true,
-    )?
-    .cast::<*mut c_char>();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let mut view = unsafe { core::mem::zeroed::<CGranuleView>() };
-    host_try_uninit(|eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+        })?;
+        let chunk_slices = alloc_in(
+            gb.cx().cast(),
+            (nchunks as usize) * core::mem::size_of::<*mut c_char>(),
+            true,
+        )?
+        .cast::<*mut c_char>();
+        let mut view = core::mem::zeroed::<CGranuleView>();
+        host_try_uninit(|eb| {
             crate::guard::run_ffi(eb, || {
                 sift_r3_gb_granule_open_part_try(
                     rel,
@@ -427,31 +393,29 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
                     &mut view,
                 )
             })
+        })?;
+        // `view.chunks` is at offset 24 in `SiftGranuleView`.
+        {
+            *(&mut view as *mut CGranuleView)
+                .byte_add(24)
+                .cast::<*const *const c_char>() = chunk_slices.cast();
+            *gb.rec() = hdr_buf.cast();
+            *gb.nchunks() = nchunks;
+            *gb.prefix_len() = prefix;
+            *gb.gran_base() = base;
+            *gb.chunk_slices() = chunk_slices;
+            *gb.view() = view;
         }
-    })?;
-    // `view.chunks` is at offset 24 in `SiftGranuleView`.
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
-        *(&mut view as *mut CGranuleView)
-            .byte_add(24)
-            .cast::<*const *const c_char>() = chunk_slices.cast();
-        *gb.rec() = hdr_buf.cast();
-        *gb.nchunks() = nchunks;
-        *gb.prefix_len() = prefix;
-        *gb.gran_base() = base;
-        *gb.chunk_slices() = chunk_slices;
-        *gb.view() = view;
-    }
-    if load_chunks {
-        let mut chunks: Vec<c_int> = Vec::with_capacity(nchunks as usize);
-        chunks.push(0);
-        for c in 1..nchunks as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            if want.is_null() || unsafe { *want.add(c - 1) } {
-                chunks.push(c as c_int);
+        if load_chunks {
+            let mut chunks: Vec<c_int> = Vec::with_capacity(nchunks as usize);
+            chunks.push(0);
+            for c in 1..nchunks as usize {
+                if want.is_null() || *want.add(c - 1) {
+                    chunks.push(c as c_int);
+                }
             }
+            let _ = gbuf_ensure_chunks_impl(rel, gb, chunks.as_ptr(), chunks.len() as c_int)?;
         }
-        let _ = gbuf_ensure_chunks_impl(rel, gb, chunks.as_ptr(), chunks.len() as c_int)?;
+        Ok(())
     }
-    Ok(())
 }

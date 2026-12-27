@@ -113,9 +113,7 @@ pub unsafe extern "C" fn sift_is_score_expr(
     unsafe {
         call_val(ptr::null_mut(), false, || {
             if let Some(m) = plan_match::is_score_expr(expr, relid)? {
-                if !is_max.is_null() {
-                    *is_max = m;
-                }
+                sift_pg_base::guard::write_opt(is_max, m);
                 Ok(true)
             } else {
                 Ok(false)

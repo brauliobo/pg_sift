@@ -86,7 +86,7 @@ pub unsafe extern "C" fn sift_key_hash(
     keytab_hash_key(words, str_col, str_bytes)
 }
 
-unsafe fn slots_alloc(t: &mut CSiftKeyTab, scap: u32) -> bool {
+fn slots_alloc(t: &mut CSiftKeyTab, scap: u32) -> bool {
     // SAFETY: `t.a` is a valid worker arena; allocates zeroed slot array and rehashes existing entries.
     unsafe {
         let s = (*t.a)
@@ -108,7 +108,7 @@ unsafe fn slots_alloc(t: &mut CSiftKeyTab, scap: u32) -> bool {
     true
 }
 
-unsafe fn ents_alloc(t: &mut CSiftKeyTab, ecap: u32) -> bool {
+fn ents_alloc(t: &mut CSiftKeyTab, ecap: u32) -> bool {
     let bytes = (ecap as usize) * (t.ew as usize) * size_of::<u64>();
     // SAFETY: allocates new entry array in `t.a` and copies existing entries.
     unsafe {
@@ -200,18 +200,16 @@ pub unsafe extern "C" fn sift_keytab_init_direct(
     true
 }
 
-unsafe fn grow(t: &mut CSiftKeyTab) -> bool {
+fn grow(t: &mut CSiftKeyTab) -> bool {
     if t.count == t.ecap {
-        // SAFETY: grows entries array.
-        if t.ecap > u32::MAX / 2 || !unsafe { ents_alloc(t, t.ecap * 2) } {
+        if t.ecap > u32::MAX / 2 || !ents_alloc(t, t.ecap * 2) {
             return false;
         }
     }
     if (u64::from(t.count) + 1) * 2 <= u64::from(t.scap) {
         return true;
     }
-    // SAFETY: grows slots array.
-    t.scap <= u32::MAX / 2 && unsafe { slots_alloc(t, t.scap * 2) }
+    t.scap <= u32::MAX / 2 && slots_alloc(t, t.scap * 2)
 }
 
 unsafe fn append(t: &mut CSiftKeyTab, k: &CSiftTabKey) -> u32 {

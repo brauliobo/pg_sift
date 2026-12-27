@@ -53,8 +53,10 @@ pub(crate) unsafe fn walk_entry_parts(
                 let d = unsafe { &*pd.add(p) };
                 let prev = unsafe { sift_f2s3_chk_mcxt_switch(cx) };
                 let pr = f(e, d);
-                unsafe { sift_f2s3_chk_mcxt_switch(prev) };
-                unsafe { pg_mcxt_reset(cx) };
+                unsafe {
+                    sift_f2s3_chk_mcxt_switch(prev);
+                    pg_mcxt_reset(cx);
+                }
                 if let Err(err) = pr {
                     unsafe { sift_host_free(pd) };
                     return Err(err);
@@ -64,7 +66,9 @@ pub(crate) unsafe fn walk_entry_parts(
         }
         Ok(())
     })();
-    unsafe { sift_f2s3_chk_mcxt_switch(caller) };
-    unsafe { pg_mcxt_delete(cx) };
+    unsafe {
+        sift_f2s3_chk_mcxt_switch(caller);
+        pg_mcxt_delete(cx);
+    }
     res
 }

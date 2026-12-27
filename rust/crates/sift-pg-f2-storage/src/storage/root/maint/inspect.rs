@@ -12,7 +12,6 @@ use sift_f2_wire::page::BLCKSZ;
 use sift_f2_wire::size_census::{Category, NAMES, chunk_category, page_category, section_category};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_free;
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPart, CSiftPartDesc};
 use crate::f2::storage::common::{check_eb, err_from_buf, pg_mcxt_delete, pg_rs_call_out};
 use crate::f2::storage::part::base::read::sift_part_section;
@@ -198,14 +197,15 @@ unsafe fn granule_bytes_fast(
     sec_len: u64,
     c: &mut Census,
 ) -> Result<u64, SiftError> {
-    let before = c.cols;
-    let nc = usize::try_from(ncols).unwrap_or(0);
-    let mut encs = vec![0u16; nc.max(1)];
-    let mut lens = vec![0u64; nc.max(1)];
-    let mut has_cs = false;
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_f2s3_insp_col_stats_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let before = c.cols;
+        let nc = usize::try_from(ncols).unwrap_or(0);
+        let mut encs = vec![0u16; nc.max(1)];
+        let mut lens = vec![0u64; nc.max(1)];
+        let mut has_cs = false;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_f2s3_insp_col_stats_try(
             rel,
             part,
             &mut has_cs,
@@ -213,23 +213,21 @@ unsafe fn granule_bytes_fast(
             lens.as_mut_ptr(),
             ncols,
             &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    if has_cs {
-        for col in 0..nc {
-            c.add_column(col, encs[col], lens[col]);
+        );
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
         }
-    } else {
-        unsafe {
+        if has_cs {
+            for col in 0..nc {
+                c.add_column(col, encs[col], lens[col]);
+            }
+        } else {
             sift_f2_part_chunk_refs(rel, part, add_chunk_ref_cb, core::ptr::from_mut(c).cast());
         }
+        let added = c.cols - before;
+        c.bytes[Category::GranuleTid as usize] += sec_len.saturating_sub(added);
+        Ok(sec_len)
     }
-    let added = c.cols - before;
-    c.bytes[Category::GranuleTid as usize] += sec_len.saturating_sub(added);
-    Ok(sec_len)
 }
 
 unsafe fn scope_bytes(
@@ -272,30 +270,31 @@ unsafe fn stream_bytes(
     part: *const CSiftPart,
     c: &mut Census,
 ) -> Result<u64, SiftError> {
-    let mut stream_len = 0u64;
-    let mut nsec: c_int = 0;
-    let mut ncols: c_int = 0;
-    let mut ngranules = 0u32;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut stream_len = 0u64;
+        let mut nsec: c_int = 0;
+        let mut ncols: c_int = 0;
+        let mut ngranules = 0u32;
+
         sift_f2s3_insp_part_hdr(part, &mut stream_len, &mut nsec, &mut ncols, &mut ngranules);
-    }
-    let mut pages = payload_pages(stream_len);
-    let mut counted = 0u64;
-    let mut eb = SiftErrBuf::zeroed();
-    for i in 0..nsec {
-        let mut s: CInspSecInfo = unsafe { zeroed() };
-        unsafe { sift_f2s3_insp_part_sec(part, i, &mut s) };
-        let mut got = s.len;
-        if s.tag == SEC_GRANULES {
-            if c.exact {
-                let mut cov = 0u64;
-                let leaf_ptr = if c.leaf.is_empty() {
-                    ptr::null_mut()
-                } else {
-                    c.leaf.as_mut_ptr()
-                };
-                let st = unsafe {
-                    sift_f2s3_insp_gran_exact_try(
+
+        let mut pages = payload_pages(stream_len);
+        let mut counted = 0u64;
+        let mut eb = SiftErrBuf::zeroed();
+        for i in 0..nsec {
+            let mut s: CInspSecInfo = zeroed();
+            sift_f2s3_insp_part_sec(part, i, &mut s);
+            let mut got = s.len;
+            if s.tag == SEC_GRANULES {
+                if c.exact {
+                    let mut cov = 0u64;
+                    let leaf_ptr = if c.leaf.is_empty() {
+                        ptr::null_mut()
+                    } else {
+                        c.leaf.as_mut_ptr()
+                    };
+                    let st = sift_f2s3_insp_gran_exact_try(
                         rel,
                         part,
                         leaf_ptr,
@@ -303,65 +302,60 @@ unsafe fn stream_bytes(
                         c.bytes.as_mut_ptr(),
                         &mut cov,
                         &mut eb,
-                    )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
+                    );
+                    if st != SiftStatus::Ok {
+                        return Err(err_from_buf(st, &eb));
+                    }
+                    got = cov;
+                } else {
+                    got = granule_bytes_fast(rel, part, ncols, s.len, c)?;
                 }
-                got = cov;
-            } else {
-                got = unsafe { granule_bytes_fast(rel, part, ncols, s.len, c)? };
-            }
-        } else if s.tag == SEC_SCOPE_HDR || s.tag == SEC_SCOPE_ROOT {
-            let mut inline_chunks = 0u64;
-            if s.tag == SEC_SCOPE_ROOT {
-                let mut exts = ptr::null_mut();
-                let mut ne = 0u32;
-                let sec_ptr = unsafe { sift_part_section(part, SEC_SCOPE_ROOT) };
-                let st = unsafe {
-                    sift_f2s3_tail_scope_root_read_try(
+            } else if s.tag == SEC_SCOPE_HDR || s.tag == SEC_SCOPE_ROOT {
+                let mut inline_chunks = 0u64;
+                if s.tag == SEC_SCOPE_ROOT {
+                    let mut exts = ptr::null_mut();
+                    let mut ne = 0u32;
+                    let sec_ptr = sift_part_section(part, SEC_SCOPE_ROOT);
+                    let st = sift_f2s3_tail_scope_root_read_try(
                         rel,
                         part,
                         sec_ptr.cast(),
                         &mut exts,
                         &mut ne,
                         &mut eb,
-                    )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
-                // SAFETY: `exts` covers the input range.
-                for ex in unsafe { sift_pg_base::guard::opt_slice(exts, ne as usize) } {
-                    if ex.extent_count > 0 {
-                        got += ex.len;
-                        pages += payload_pages(ex.len);
-                    } else {
-                        inline_chunks += ex.len;
+                    );
+                    if st != SiftStatus::Ok {
+                        return Err(err_from_buf(st, &eb));
                     }
+                    for ex in sift_pg_base::guard::opt_slice(exts, ne as usize) {
+                        if ex.extent_count > 0 {
+                            got += ex.len;
+                            pages += payload_pages(ex.len);
+                        } else {
+                            inline_chunks += ex.len;
+                        }
+                    }
+                    sift_pg_base::guard::free_opt(exts);
                 }
-                if !exts.is_null() {
-                    unsafe { sift_host_free(exts) };
-                }
+                scope_bytes(rel, part, got + inline_chunks, c)?;
+                c.inline_bytes += inline_chunks;
+            } else {
+                c.bytes[section_category(s.tag) as usize] += s.len;
             }
-            unsafe { scope_bytes(rel, part, got + inline_chunks, c)? };
-            c.inline_bytes += inline_chunks;
-        } else {
-            c.bytes[section_category(s.tag) as usize] += s.len;
+            if (s.flags & SIFT_SEC_FLAG_INLINE) != 0 {
+                c.inline_bytes += got;
+            } else {
+                counted += got;
+            }
         }
-        if (s.flags & SIFT_SEC_FLAG_INLINE) != 0 {
-            c.inline_bytes += got;
+        if pages == 0 {
+            c.inline_bytes += counted;
         } else {
-            counted += got;
+            let page_bytes = pages * (BLCKSZ as u64);
+            c.bytes[Category::PageSlack as usize] += page_bytes.saturating_sub(counted);
         }
+        Ok(pages)
     }
-    if pages == 0 {
-        c.inline_bytes += counted;
-    } else {
-        let page_bytes = pages * (BLCKSZ as u64);
-        c.bytes[Category::PageSlack as usize] += page_bytes.saturating_sub(counted);
-    }
-    Ok(pages)
 }
 
 struct DerivedCensusCtx<'a> {
@@ -394,51 +388,49 @@ unsafe extern "C" fn census_derived_cb(
     }
 }
 
-unsafe fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftError> {
-    if info.is_empty {
-        return Ok((0, 0));
-    }
-    let rel = info.rel;
-    let mut guarded = false;
-    let mut fm: CInspFastMeta = unsafe { zeroed() };
-    let mut eb = SiftErrBuf::zeroed();
-    unsafe { sift_f2s3_insp_begin_census_try(rel, info.is_derived, &mut guarded, &mut fm) }?;
-    let mut all_ents = ptr::null_mut();
-    let mut nents: c_int = 0;
-    let res = (|| -> Result<u64, SiftError> {
-        let live_pages = if info.is_derived {
-            let mut dctx = DerivedCensusCtx {
-                c,
-                pages: 0,
-                err: None,
-            };
-            check_eb(
-                unsafe {
+fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if info.is_empty {
+            return Ok((0, 0));
+        }
+        let rel = info.rel;
+        let mut guarded = false;
+        let mut fm: CInspFastMeta = zeroed();
+        let mut eb = SiftErrBuf::zeroed();
+        sift_f2s3_insp_begin_census_try(rel, info.is_derived, &mut guarded, &mut fm)?;
+        let mut all_ents = ptr::null_mut();
+        let mut nents: c_int = 0;
+        let res = (|| -> Result<u64, SiftError> {
+            let live_pages = if info.is_derived {
+                let mut dctx = DerivedCensusCtx {
+                    c,
+                    pages: 0,
+                    err: None,
+                };
+                check_eb(
                     sift_f2s3_insp_derived_parts_try(
                         rel,
                         census_derived_cb,
                         (&raw mut dctx).cast(),
                         &mut eb,
-                    )
-                },
-                &eb,
-            )?;
-            if let Some(e) = dctx.err {
-                return Err(e);
-            }
-            dctx.pages
-        } else {
-            let mut mr: CSiftManifestRead = unsafe { zeroed() };
-            check_eb(
-                unsafe {
-                    sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr, &mut eb)
-                },
-                &eb,
-            )?;
-            all_ents = mr.entries;
-            nents = mr.n;
-            let mut lp = 0u64;
-            unsafe {
+                    ),
+                    &eb,
+                )?;
+                if let Some(e) = dctx.err {
+                    return Err(e);
+                }
+                dctx.pages
+            } else {
+                let mut mr: CSiftManifestRead = zeroed();
+                check_eb(
+                    sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr, &mut eb),
+                    &eb,
+                )?;
+                all_ents = mr.entries;
+                nents = mr.n;
+                let mut lp = 0u64;
+
                 super::walk_entry_parts(rel, all_ents, nents, c"sift size census part", |e, d| {
                     let mut ceb = SiftErrBuf::zeroed();
                     check_eb(sift_f2_pg_check_interrupts_try(&mut ceb), &ceb)?;
@@ -458,107 +450,100 @@ unsafe fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64),
                     }
                     Ok(())
                 })?;
-            }
-            let caller = unsafe { sift_f2s3_tail_mcxt_current() };
-            let mut cx = ptr::null_mut();
-            check_eb(
-                unsafe {
+
+                let caller = sift_f2s3_tail_mcxt_current();
+                let mut cx = ptr::null_mut();
+                check_eb(
                     sift_f2s3_chk_mcxt_create_try(
                         c"sift size census scope".as_ptr(),
                         &mut cx,
                         &mut eb,
-                    )
-                },
-                &eb,
-            )?;
-            unsafe { sift_f2s3_chk_mcxt_switch(cx) };
-            let sr = (|| -> Result<(), SiftError> {
-                let mut nscopes: c_int = 0;
-                let mut scopes = ptr::null_mut();
-                let st = unsafe {
-                    sift_f2s3_tail_mf_scopes_try(
+                    ),
+                    &eb,
+                )?;
+                sift_f2s3_chk_mcxt_switch(cx);
+                let sr = (|| -> Result<(), SiftError> {
+                    let mut nscopes: c_int = 0;
+                    let mut scopes = ptr::null_mut();
+                    let st = sift_f2s3_tail_mf_scopes_try(
                         rel,
                         fm.high_water,
                         &mut nscopes,
                         &mut scopes,
                         &mut eb,
-                    )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
-                for i in 0..usize::try_from(nscopes).unwrap_or(0) {
-                    let sc = unsafe { &*scopes.add(i) };
-                    if (sc.flags & SIFT_SCOPEREF_HELD) != 0 && sc.header_blk != INVALID_BLOCK_NUMBER
-                    {
-                        let mut part = ptr::null_mut();
-                        let st = unsafe {
-                            sift_f2s3_insp_part_open_raw_try(
+                    );
+                    if st != SiftStatus::Ok {
+                        return Err(err_from_buf(st, &eb));
+                    }
+                    for i in 0..usize::try_from(nscopes).unwrap_or(0) {
+                        let sc = &*scopes.add(i);
+                        if (sc.flags & SIFT_SCOPEREF_HELD) != 0
+                            && sc.header_blk != INVALID_BLOCK_NUMBER
+                        {
+                            let mut part = ptr::null_mut();
+                            let st = sift_f2s3_insp_part_open_raw_try(
                                 rel,
                                 sc.header_blk,
                                 sc.meta_gen,
                                 &mut part,
                                 &mut eb,
-                            )
-                        };
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &eb));
+                            );
+                            if st != SiftStatus::Ok {
+                                return Err(err_from_buf(st, &eb));
+                            }
+                            lp += stream_bytes(rel, part, c)?;
                         }
-                        lp += unsafe { stream_bytes(rel, part, c)? };
                     }
-                }
-                Ok(())
-            })();
-            unsafe { sift_f2s3_chk_mcxt_switch(caller) };
-            unsafe { pg_mcxt_delete(cx) };
-            sr?;
-            lp
-        };
-        if c.exact {
-            let mut data_pages = 0u64;
-            let st = unsafe {
-                sift_f2s3_insp_pages_exact_try(
+                    Ok(())
+                })();
+                sift_f2s3_chk_mcxt_switch(caller);
+                pg_mcxt_delete(cx);
+                sr?;
+                lp
+            };
+            if c.exact {
+                let mut data_pages = 0u64;
+                let st = sift_f2s3_insp_pages_exact_try(
                     rel,
                     fm.nblocks,
                     c.bytes.as_mut_ptr(),
                     &mut data_pages,
                     &mut eb,
-                )
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
-            c.bytes[Category::FsmFree as usize] +=
-                data_pages.saturating_sub(live_pages) * (BLCKSZ as u64);
-        } else {
-            let mut delta_pages = 0u64;
-            let nu = usize::try_from(nents).unwrap_or(0);
-            for e in unsafe { sift_pg_base::guard::opt_slice(all_ents, nu) } {
-                if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-                    let mut dp = 0u64;
-                    unsafe { sift_f2s3_insp_cd_npages_try(rel, e, &mut dp) }?;
-                    delta_pages += dp;
+                );
+                if st != SiftStatus::Ok {
+                    return Err(err_from_buf(st, &eb));
                 }
+                c.bytes[Category::FsmFree as usize] +=
+                    data_pages.saturating_sub(live_pages) * (BLCKSZ as u64);
+            } else {
+                let mut delta_pages = 0u64;
+                let nu = usize::try_from(nents).unwrap_or(0);
+                for e in sift_pg_base::guard::opt_slice(all_ents, nu) {
+                    if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
+                        let mut dp = 0u64;
+                        sift_f2s3_insp_cd_npages_try(rel, e, &mut dp)?;
+                        delta_pages += dp;
+                    }
+                }
+                let used = live_pages + fm.free_blocks + delta_pages;
+                let nb = u64::from(fm.nblocks);
+                c.bytes[Category::FsmFree as usize] += fm.free_blocks * (BLCKSZ as u64);
+                c.bytes[Category::ColDelta as usize] += delta_pages * (BLCKSZ as u64);
+                c.bytes[Category::ManifestMeta as usize] +=
+                    nb.saturating_sub(used) * (BLCKSZ as u64);
             }
-            let used = live_pages + fm.free_blocks + delta_pages;
-            let nb = u64::from(fm.nblocks);
-            c.bytes[Category::FsmFree as usize] += fm.free_blocks * (BLCKSZ as u64);
-            c.bytes[Category::ColDelta as usize] += delta_pages * (BLCKSZ as u64);
-            c.bytes[Category::ManifestMeta as usize] += nb.saturating_sub(used) * (BLCKSZ as u64);
-        }
-        Ok(u64::from(fm.nblocks) * (BLCKSZ as u64))
-    })();
-    unsafe { sift_f2s3_insp_end_census(rel, guarded) };
-    if !all_ents.is_null() {
-        unsafe { sift_host_free(all_ents) };
+            Ok(u64::from(fm.nblocks) * (BLCKSZ as u64))
+        })();
+        sift_f2s3_insp_end_census(rel, guarded);
+        sift_pg_base::guard::free_opt(all_ents);
+        let total = res?;
+        c.bytes[Category::ManifestMeta as usize] =
+            c.bytes[Category::ManifestMeta as usize].saturating_sub(c.inline_bytes);
+        Ok((total, fm.total_rows))
     }
-    let total = res?;
-    c.bytes[Category::ManifestMeta as usize] =
-        c.bytes[Category::ManifestMeta as usize].saturating_sub(c.inline_bytes);
-    Ok((total, fm.total_rows))
 }
 
-unsafe fn with_insp_rel<T: Default>(
+fn with_insp_rel<T: Default>(
     relid: u32,
     for_granules: bool,
     f: impl FnOnce(&CInspRelInfo, &mut SiftErrBuf) -> Result<T, SiftError>,

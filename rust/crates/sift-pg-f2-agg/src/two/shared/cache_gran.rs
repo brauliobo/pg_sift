@@ -469,7 +469,7 @@ pub(crate) unsafe fn two_preagg_shared_attach_dims(
     }
 }
 
-unsafe fn stored_plan_layout_calendar_viable(ctx: &CTwoPreaggCtx, st: &CSiftPreaggStored) -> bool {
+fn stored_plan_layout_calendar_viable(ctx: &CTwoPreaggCtx, st: &CSiftPreaggStored) -> bool {
     if st.granularity != TWO_PREAGG_PART || st.plan_layout.ncubes <= 0 {
         return true;
     }
@@ -552,7 +552,7 @@ pub(crate) unsafe fn two_preagg_prune_stored_static(
     }
 }
 
-pub(crate) unsafe fn two_preagg_ctx_needs_hybrid_month(ctx: &CTwoPreaggCtx) -> bool {
+pub(crate) fn two_preagg_ctx_needs_hybrid_month(ctx: &CTwoPreaggCtx) -> bool {
     if !ctx.allow_partial_month || ctx.stored.is_null() {
         return false;
     }

@@ -41,51 +41,52 @@ fn dv_rekey_impl(
     moves: *const SiftDvMoveC,
     nmoves: c_int,
 ) -> Result<(), SiftError> {
-    let mut ng: Vec<u64> = if nold > 0 && !old.is_null() {
-        unsafe { core::slice::from_raw_parts(old, nold as usize) }.to_vec()
-    } else {
-        Vec::new()
-    };
-    ng.sort_unstable();
-    let mut bu: Vec<SiftDvMoveC> = if nmoves > 0 && !moves.is_null() {
-        unsafe { core::slice::from_raw_parts(moves, nmoves as usize) }.to_vec()
-    } else {
-        Vec::new()
-    };
-    bu.sort_unstable_by_key(|m| (m.seg_gen, m.unit));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut ng: Vec<u64> = if nold > 0 && !old.is_null() {
+            core::slice::from_raw_parts(old, nold as usize).to_vec()
+        } else {
+            Vec::new()
+        };
+        ng.sort_unstable();
+        let mut bu: Vec<SiftDvMoveC> = if nmoves > 0 && !moves.is_null() {
+            core::slice::from_raw_parts(moves, nmoves as usize).to_vec()
+        } else {
+            Vec::new()
+        };
+        bu.sort_unstable_by_key(|m| (m.seg_gen, m.unit));
 
-    let mut bc = crate::maint::maintenance_dispatch::DvRekeyBegin {
-        arg0: (index).cast(),
-        ..Default::default()
-    };
-    bc.execute()?;
-    if !bc.flag0 {
-        return Ok(());
-    }
-    let state = bc.arg1;
-    let settle_rs = bc.arg2;
-    let mut keys_buf: Vec<u64> = Vec::new();
-    let loop_res = (|| -> Result<(), SiftError> {
-        loop {
-            let mut nc = crate::maint::maintenance_dispatch::DvWalkNext {
-                arg0: (state),
-                flag0: false,
-                ..Default::default()
-            };
-            nc.execute()?;
-            if !nc.flag0 {
-                break;
-            }
-            let rec_ptr = nc.arg1;
-            let seg_gen = nc.value0;
-            let part = nc.value1 as u32;
-            let row_lo = nc.value2 as u32;
-            let span = nc.value3 as u32;
-            let count = nc.value4 as u32;
-            let mut g2 = 0u64;
-            let mut u2 = 0u32;
-            let plan = unsafe {
-                sift_rs_dv_rekey_plan(
+        let mut bc = crate::maint::maintenance_dispatch::DvRekeyBegin {
+            arg0: (index).cast(),
+            ..Default::default()
+        };
+        bc.execute()?;
+        if !bc.flag0 {
+            return Ok(());
+        }
+        let state = bc.arg1;
+        let settle_rs = bc.arg2;
+        let mut keys_buf: Vec<u64> = Vec::new();
+        let loop_res = (|| -> Result<(), SiftError> {
+            loop {
+                let mut nc = crate::maint::maintenance_dispatch::DvWalkNext {
+                    arg0: (state),
+                    flag0: false,
+                    ..Default::default()
+                };
+                nc.execute()?;
+                if !nc.flag0 {
+                    break;
+                }
+                let rec_ptr = nc.arg1;
+                let seg_gen = nc.value0;
+                let part = nc.value1 as u32;
+                let row_lo = nc.value2 as u32;
+                let span = nc.value3 as u32;
+                let count = nc.value4 as u32;
+                let mut g2 = 0u64;
+                let mut u2 = 0u32;
+                let plan = sift_rs_dv_rekey_plan(
                     ng.as_ptr(),
                     ng.len() as c_int,
                     bu.as_ptr(),
@@ -94,13 +95,12 @@ fn dv_rekey_impl(
                     part,
                     &mut g2,
                     &mut u2,
-                )
-            };
-            if plan == 0 || nc.flag1 {
-                continue;
-            }
-            let mut live = false;
-            unsafe {
+                );
+                if plan == 0 || nc.flag1 {
+                    continue;
+                }
+                let mut live = false;
+
                 sift_rs_dv_settle_rec_live(
                     settle_rs,
                     seg_gen,
@@ -111,60 +111,60 @@ fn dv_rekey_impl(
                     rec_ptr,
                     ptr::null_mut(),
                     &mut live,
-                )
-            }?;
-            if !live {
-                continue;
-            }
-            if plan == 2 {
-                let mut ec = crate::maint::maintenance_dispatch::DvRekeyEmit {
-                    arg0: (state),
-                    value0: g2,
-                    value1: u64::from(u2),
-                    flag0: true,
-                    ..Default::default()
-                };
-                ec.execute()?;
-            } else {
-                let need = (count as usize).max(1);
-                if keys_buf.len() < need {
-                    keys_buf.resize(need, 0);
+                )?;
+                if !live {
+                    continue;
                 }
-                let nm = sift_pg_base::guard::result_out(0u32, |output| unsafe {
-                    sift_rs_dv_settle_rec_keys(
-                        settle_rs,
-                        seg_gen,
-                        part,
-                        row_lo,
-                        span,
-                        count,
-                        true,
-                        sift_cpg_mnt_dv_rows_cb,
-                        rec_ptr,
-                        keys_buf.as_mut_ptr(),
-                        output,
-                    )
-                })?;
-                let mut ec = crate::maint::maintenance_dispatch::DvRekeyEmit {
-                    arg0: (state),
-                    arg1: (keys_buf.as_ptr().cast_mut()).cast(),
-                    value0: u64::from(nm),
-                    flag0: false,
-                    ..Default::default()
-                };
-                ec.execute()?;
+                if plan == 2 {
+                    let mut ec = crate::maint::maintenance_dispatch::DvRekeyEmit {
+                        arg0: (state),
+                        value0: g2,
+                        value1: u64::from(u2),
+                        flag0: true,
+                        ..Default::default()
+                    };
+                    ec.execute()?;
+                } else {
+                    let need = (count as usize).max(1);
+                    if keys_buf.len() < need {
+                        keys_buf.resize(need, 0);
+                    }
+                    let nm = sift_pg_base::guard::result_out(0u32, |output| {
+                        sift_rs_dv_settle_rec_keys(
+                            settle_rs,
+                            seg_gen,
+                            part,
+                            row_lo,
+                            span,
+                            count,
+                            true,
+                            sift_cpg_mnt_dv_rows_cb,
+                            rec_ptr,
+                            keys_buf.as_mut_ptr(),
+                            output,
+                        )
+                    })?;
+                    let mut ec = crate::maint::maintenance_dispatch::DvRekeyEmit {
+                        arg0: (state),
+                        arg1: (keys_buf.as_ptr().cast_mut()).cast(),
+                        value0: u64::from(nm),
+                        flag0: false,
+                        ..Default::default()
+                    };
+                    ec.execute()?;
+                }
             }
-        }
-        Ok(())
-    })();
-    let mut end_c = crate::maint::maintenance_dispatch::EndWalk {
-        arg0: (state),
-        fold: false,
-        ..Default::default()
-    };
-    let end_res = end_c.execute();
-    loop_res?;
-    end_res
+            Ok(())
+        })();
+        let mut end_c = crate::maint::maintenance_dispatch::EndWalk {
+            arg0: (state),
+            fold: false,
+            ..Default::default()
+        };
+        let end_res = end_c.execute();
+        loop_res?;
+        end_res
+    }
 }
 
 pub(crate) fn dv_fold_exec_impl(

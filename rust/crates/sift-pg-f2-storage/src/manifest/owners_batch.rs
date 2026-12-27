@@ -121,8 +121,8 @@ pub unsafe fn sift_rs_mf_source_next(
             }
             Ok(())
         },
-        || unsafe { sift_mf_pg_phase_visit(16) },
-        || unsafe { sift_mf_pg_phase_visit(17) },
+        || sift_mf_pg_phase_visit(16),
+        || sift_mf_pg_phase_visit(17),
     )?;
     st.next = cursor.next;
     st.generation = cursor.generation;

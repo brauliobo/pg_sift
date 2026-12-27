@@ -346,15 +346,13 @@ pub unsafe fn sift_col_stats_finish(
     ngranules: u32,
     len: *mut u64,
 ) -> *mut c_void {
-    if b.is_null() {
-        if !len.is_null() {
-            // SAFETY: `len` is valid writable u64.
-            unsafe { *len = 0 };
-        }
-        return ptr::null_mut();
-    }
-    // SAFETY: `b` and `b.col` are valid and owned by this call.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if b.is_null() {
+            sift_pg_base::guard::write_opt(len, 0);
+            return ptr::null_mut();
+        }
+
         let ncols = (*b).ncols;
         let cols = if ncols == 0 {
             &[][..]
@@ -418,9 +416,7 @@ pub unsafe fn sift_col_stats_finish(
                     ptr::write_unaligned(nulls.add(c * 8).cast::<u64>(), a.nulls);
                 }
             }
-            if !len.is_null() {
-                *len = size;
-            }
+            sift_pg_base::guard::write_opt(len, size);
         }
         host_pfree((*b).col);
         host_pfree(b);
@@ -439,123 +435,111 @@ pub(crate) unsafe fn sift_col_stats_merge_with_mstats(
     n: i32,
     len: *mut u64,
 ) -> *mut c_void {
-    if n <= 0 || blobs.is_null() || lens.is_null() {
-        return ptr::null_mut();
-    }
-    let count = n as usize;
-    // SAFETY: `blobs[0]` and `lens[0]` exist since `n > 0`.
-    let (b0, l0) = unsafe { (*blobs, *lens) };
-    if b0.is_null() || (l0 as usize) < core::mem::size_of::<SiftColStatsHdr>() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `b0` has at least `size_of::<SiftColStatsHdr>()` bytes.
-    let first = unsafe { ptr::read_unaligned(b0.cast::<SiftColStatsHdr>()) };
-    let ncols = first.ncols;
-    let nc = usize::from(ncols);
-
-    let mut merged_ndv: Option<(Vec<SiftMStatsNdv>, Vec<bool>)> = None;
-    if !mblobs.is_null() && !mlens.is_null() {
-        let mut ms = vec![SiftMStatsC::zeroed(); count];
-        let mut all_ms = true;
-        for (i, slot) in ms.iter_mut().enumerate() {
-            // SAFETY: `mblobs` and `mlens` hold `count` entries.
-            let (mb, ml) = unsafe { (*mblobs.add(i), *mlens.add(i)) };
-            // SAFETY: `sift_mstats_open` validates `mb` for `ml` bytes.
-            if mb.is_null() || !unsafe { sift_mstats_open(mb, ml, ncols, 0, slot) }.is_null() {
-                all_ms = false;
-                break;
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n <= 0 || blobs.is_null() || lens.is_null() {
+            return ptr::null_mut();
         }
-        if all_ms {
-            let mut mndv = vec![SiftMStatsNdv::zeroed(); nc.max(1)];
-            let mut has = vec![false; nc.max(1)];
-            for msi in &ms {
-                for c in 0..nc {
-                    let mut s = SiftMStatsNdv::zeroed();
-                    // SAFETY: `msi` passed `sift_mstats_open`.
-                    if unsafe { sift_mstats_col_ndv(msi, c as i32, &mut s) } {
-                        sift_mstats_ndv_merge(&mut mndv[c], &s);
-                        has[c] = true;
-                    }
+        let count = n as usize;
+        let (b0, l0) = (*blobs, *lens);
+        if b0.is_null() || (l0 as usize) < core::mem::size_of::<SiftColStatsHdr>() {
+            return ptr::null_mut();
+        }
+        let first = ptr::read_unaligned(b0.cast::<SiftColStatsHdr>());
+        let ncols = first.ncols;
+        let nc = usize::from(ncols);
+
+        let mut merged_ndv: Option<(Vec<SiftMStatsNdv>, Vec<bool>)> = None;
+        if !mblobs.is_null() && !mlens.is_null() {
+            let mut ms = vec![SiftMStatsC::zeroed(); count];
+            let mut all_ms = true;
+            for (i, slot) in ms.iter_mut().enumerate() {
+                let (mb, ml) = (*mblobs.add(i), *mlens.add(i));
+                if mb.is_null() || !sift_mstats_open(mb, ml, ncols, 0, slot).is_null() {
+                    all_ms = false;
+                    break;
                 }
             }
-            merged_ndv = Some((mndv, has));
+            if all_ms {
+                let mut mndv = vec![SiftMStatsNdv::zeroed(); nc.max(1)];
+                let mut has = vec![false; nc.max(1)];
+                for msi in &ms {
+                    for c in 0..nc {
+                        let mut s = SiftMStatsNdv::zeroed();
+                        if sift_mstats_col_ndv(msi, c as i32, &mut s) {
+                            sift_mstats_ndv_merge(&mut mndv[c], &s);
+                            has[c] = true;
+                        }
+                    }
+                }
+                merged_ndv = Some((mndv, has));
+            }
         }
-    }
 
-    let mut acc_recs = vec![SiftPartColStat::default(); nc];
-    let mut acc_nulls = vec![0u64; nc];
-    let mut ng = 0u32;
+        let mut acc_recs = vec![SiftPartColStat::default(); nc];
+        let mut acc_nulls = vec![0u64; nc];
+        let mut ng = 0u32;
 
-    for i in 0..count {
-        // SAFETY: `blobs` and `lens` hold `count` entries.
-        let (bi, li) = unsafe { (*blobs.add(i), *lens.add(i)) };
-        if bi.is_null() || (li as usize) < core::mem::size_of::<SiftColStatsHdr>() {
+        for i in 0..count {
+            let (bi, li) = (*blobs.add(i), *lens.add(i));
+            if bi.is_null() || (li as usize) < core::mem::size_of::<SiftColStatsHdr>() {
+                return ptr::null_mut();
+            }
+            let hdr = ptr::read_unaligned(bi.cast::<SiftColStatsHdr>());
+            let mut cs = core::mem::MaybeUninit::<SiftColStatsC>::uninit();
+            if !sift_col_stats_open(bi, li, ncols, hdr.ngranules, cs.as_mut_ptr()).is_null() {
+                return ptr::null_mut();
+            }
+            let cs_ref = cs.assume_init();
+            ng = ng.wrapping_add(hdr.ngranules);
+            for c in 0..nc {
+                let st = sift_col_stats_get(&cs_ref, c as i32);
+                let nl = sift_col_stats_nulls(&cs_ref, c as i32);
+                let acc = &mut acc_recs[c];
+                if i == 0 || st.total_bytes > acc.total_bytes {
+                    acc.dominant_enc = st.dominant_enc;
+                }
+                acc.flags = if i == 0 {
+                    st.flags & SIFT_COLSTAT_ALL_NULL
+                } else {
+                    acc.flags & st.flags & SIFT_COLSTAT_ALL_NULL
+                };
+                acc.total_bytes += st.total_bytes;
+                acc.est_ndv = acc.est_ndv.max(st.est_ndv);
+                for k in 0..5 {
+                    acc.chunks[k] += st.chunks[k];
+                }
+                acc_nulls[c] += nl;
+            }
+        }
+
+        if let Some((mndv, has)) = merged_ndv {
+            for c in 0..nc {
+                if !has[c] {
+                    continue;
+                }
+                let est = sift_mstats_ndv_estimate(&mndv[c]);
+                if est > 0 {
+                    acc_recs[c].est_ndv = est
+                        .max(u64::from(acc_recs[c].est_ndv))
+                        .min(u64::from(u32::MAX)) as u32;
+                }
+            }
+        }
+
+        let size = sift_col_stats_size(ncols, true);
+        let out = host_palloc(size as usize, true);
+        if out.is_null() {
             return ptr::null_mut();
         }
-        // SAFETY: `bi` has at least header bytes.
-        let hdr = unsafe { ptr::read_unaligned(bi.cast::<SiftColStatsHdr>()) };
-        let mut cs = core::mem::MaybeUninit::<SiftColStatsC>::uninit();
-        // SAFETY: opens `bi` and validates length and schema.
-        if !unsafe { sift_col_stats_open(bi, li, ncols, hdr.ngranules, cs.as_mut_ptr()) }.is_null()
-        {
-            return ptr::null_mut();
-        }
-        // SAFETY: `sift_col_stats_open` returned null (success).
-        let cs_ref = unsafe { cs.assume_init() };
-        ng = ng.wrapping_add(hdr.ngranules);
-        for c in 0..nc {
-            // SAFETY: `cs_ref` is valid and `c < ncols`.
-            let st = unsafe { sift_col_stats_get(&cs_ref, c as i32) };
-            // SAFETY: `cs_ref` is valid and `c < ncols`.
-            let nl = unsafe { sift_col_stats_nulls(&cs_ref, c as i32) };
-            let acc = &mut acc_recs[c];
-            if i == 0 || st.total_bytes > acc.total_bytes {
-                acc.dominant_enc = st.dominant_enc;
-            }
-            acc.flags = if i == 0 {
-                st.flags & SIFT_COLSTAT_ALL_NULL
-            } else {
-                acc.flags & st.flags & SIFT_COLSTAT_ALL_NULL
-            };
-            acc.total_bytes += st.total_bytes;
-            acc.est_ndv = acc.est_ndv.max(st.est_ndv);
-            for k in 0..5 {
-                acc.chunks[k] += st.chunks[k];
-            }
-            acc_nulls[c] += nl;
-        }
-    }
+        let out_hdr = SiftColStatsHdr {
+            magic: SIFT_COL_STATS_MAGIC,
+            version: SIFT_COL_STATS_VERSION,
+            ncols,
+            ngranules: ng,
+            flags: SIFT_COLSTATS_HAS_NULLS,
+        };
 
-    if let Some((mndv, has)) = merged_ndv {
-        for c in 0..nc {
-            if !has[c] {
-                continue;
-            }
-            let est = sift_mstats_ndv_estimate(&mndv[c]);
-            if est > 0 {
-                acc_recs[c].est_ndv = est
-                    .max(u64::from(acc_recs[c].est_ndv))
-                    .min(u64::from(u32::MAX)) as u32;
-            }
-        }
-    }
-
-    let size = sift_col_stats_size(ncols, true);
-    // SAFETY: allocates output buffer in `CurrentMemoryContext`.
-    let out = unsafe { host_palloc(size as usize, true) };
-    if out.is_null() {
-        return ptr::null_mut();
-    }
-    let out_hdr = SiftColStatsHdr {
-        magic: SIFT_COL_STATS_MAGIC,
-        version: SIFT_COL_STATS_VERSION,
-        ncols,
-        ngranules: ng,
-        flags: SIFT_COLSTATS_HAS_NULLS,
-    };
-    // SAFETY: `out` has `size` writable bytes.
-    unsafe {
         ptr::write_unaligned(out.cast::<SiftColStatsHdr>(), out_hdr);
         let recs = out.add(core::mem::size_of::<SiftColStatsHdr>());
         let nulls = recs.add(nc * core::mem::size_of::<SiftPartColStat>());
@@ -567,11 +551,10 @@ pub(crate) unsafe fn sift_col_stats_merge_with_mstats(
             );
             ptr::write_unaligned(nulls.add(c * 8).cast::<u64>(), acc_nulls[c]);
         }
-        if !len.is_null() {
-            *len = size;
-        }
+        sift_pg_base::guard::write_opt(len, size);
+
+        out.cast()
     }
-    out.cast()
 }
 
 #[inline]

@@ -72,14 +72,15 @@ pub unsafe fn cell_datum(
     c: &CSiftF2ScopeCell,
     err: *mut SiftErrBuf,
 ) -> Result<Datum, SiftStatus> {
-    match agg_class_of_oid(typid) {
-        SAGG_C_I32 => Ok((c.i as i32 as u32) as Datum),
-        SAGG_C_I64 => {
-            if typid == NUMERICOID {
-                let mut out = 0usize;
-                let hi = if c.i < 0 { -1 } else { 0 };
-                let st = unsafe {
-                    f2s_pg_datum_op(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match agg_class_of_oid(typid) {
+            SAGG_C_I32 => Ok((c.i as i32 as u32) as Datum),
+            SAGG_C_I64 => {
+                if typid == NUMERICOID {
+                    let mut out = 0usize;
+                    let hi = if c.i < 0 { -1 } else { 0 };
+                    let st = f2s_pg_datum_op(
                         4,
                         0.0,
                         c.i as u64,
@@ -90,33 +91,32 @@ pub unsafe fn cell_datum(
                         ptr::null(),
                         &mut out,
                         err,
-                    )
-                };
-                if st != SiftStatus::Ok {
-                    Err(st)
+                    );
+                    if st != SiftStatus::Ok {
+                        Err(st)
+                    } else {
+                        Ok(out)
+                    }
                 } else {
-                    Ok(out)
+                    Ok(c.i as Datum)
                 }
-            } else {
-                Ok(c.i as Datum)
             }
-        }
-        SAGG_C_F64 => {
-            if typid == FLOAT4OID {
-                let mut out = 0usize;
-                let st =
-                    unsafe { f2s_pg_datum_op(1, c.f, 0, 0, 0, 0, 0, ptr::null(), &mut out, err) };
-                if st != SiftStatus::Ok {
-                    Err(st)
+            SAGG_C_F64 => {
+                if typid == FLOAT4OID {
+                    let mut out = 0usize;
+                    let st = f2s_pg_datum_op(1, c.f, 0, 0, 0, 0, 0, ptr::null(), &mut out, err);
+                    if st != SiftStatus::Ok {
+                        Err(st)
+                    } else {
+                        Ok(out)
+                    }
                 } else {
-                    Ok(out)
+                    Ok(c.f.to_bits() as Datum)
                 }
-            } else {
-                Ok(c.f.to_bits() as Datum)
             }
+            SAGG_C_BOOL => Ok(usize::from(c.i != 0)),
+            _ => cstring_to_text(c.s, c.len as i32, err),
         }
-        SAGG_C_BOOL => Ok(usize::from(c.i != 0)),
-        _ => unsafe { cstring_to_text(c.s, c.len as i32, err) },
     }
 }
 
@@ -150,77 +150,74 @@ unsafe fn excl_time_never_null(
     root: *const SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let sv = unsafe { scope_view(sc) };
-    let key_ord = unsafe { scope_root_ordinal_checked(sv.meta, root, err)? };
-    if key_ord == u32::MAX {
-        return Ok(true);
-    }
-    let mut ex = SiftScopeCubeAccC::default();
-    if !unsafe {
-        scope_excl_cube_checked(sv.meta, key_ord, SIFT_SCOPE_NO_MONTH, false, &mut ex, err)?
-    } {
-        return Ok(true);
-    }
-    let ex_rows = ex.row_count;
-    if ex_rows == 0 || !ex.has_time {
-        unsafe { scube_free(&mut ex) };
-        return Ok(ex_rows == 0);
-    }
-    let y0 = scope_year_of(scope_month_of(ex.time_min));
-    let y1 = scope_year_of(scope_month_of(ex.time_max));
-    unsafe { scube_free(&mut ex) };
-    let mut in_years = 0u64;
-    if y1 - y0 >= 0 && y1 - y0 <= 200 {
-        for yr in y0..=y1 {
-            if in_years >= ex_rows {
-                break;
-            }
-            let mut yc = SiftScopeCubeAccC::default();
-            if unsafe { scope_excl_cube_checked(sv.meta, key_ord, yr, true, &mut yc, err)? } {
-                in_years = in_years.wrapping_add(yc.row_count);
-                unsafe { scube_free(&mut yc) };
-            }
-        }
-        if in_years == ex_rows {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sv = scope_view(sc);
+        let key_ord = scope_root_ordinal_checked(sv.meta, root, err)?;
+        if key_ord == u32::MAX {
             return Ok(true);
         }
-    }
-    if in_years == 0 {
-        let mut em = ptr::null_mut();
-        let mut nem = 0u32;
-        let st = unsafe {
-            crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_months(
-                sv.meta, key_ord, &mut em, &mut nem, err,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(st);
+        let mut ex = SiftScopeCubeAccC::default();
+        if !scope_excl_cube_checked(sv.meta, key_ord, SIFT_SCOPE_NO_MONTH, false, &mut ex, err)? {
+            return Ok(true);
         }
-        let mut in_m = 0u64;
-        for i in 0..(nem as usize) {
-            if in_m >= ex_rows {
-                break;
+        let ex_rows = ex.row_count;
+        if ex_rows == 0 || !ex.has_time {
+            scube_free(&mut ex);
+            return Ok(ex_rows == 0);
+        }
+        let y0 = scope_year_of(scope_month_of(ex.time_min));
+        let y1 = scope_year_of(scope_month_of(ex.time_max));
+        scube_free(&mut ex);
+        let mut in_years = 0u64;
+        if y1 - y0 >= 0 && y1 - y0 <= 200 {
+            for yr in y0..=y1 {
+                if in_years >= ex_rows {
+                    break;
+                }
+                let mut yc = SiftScopeCubeAccC::default();
+                if scope_excl_cube_checked(sv.meta, key_ord, yr, true, &mut yc, err)? {
+                    in_years = in_years.wrapping_add(yc.row_count);
+                    scube_free(&mut yc);
+                }
             }
-            let mo = unsafe { *em.add(i) };
-            let mut mc = SiftScopeCubeAccC::default();
-            let got =
-                match unsafe { scope_excl_cube_checked(sv.meta, key_ord, mo, false, &mut mc, err) }
-                {
+            if in_years == ex_rows {
+                return Ok(true);
+            }
+        }
+        if in_years == 0 {
+            let mut em = ptr::null_mut();
+            let mut nem = 0u32;
+            let st = crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_months(
+                sv.meta, key_ord, &mut em, &mut nem, err,
+            );
+            if st != SiftStatus::Ok {
+                return Err(st);
+            }
+            let mut in_m = 0u64;
+            for i in 0..(nem as usize) {
+                if in_m >= ex_rows {
+                    break;
+                }
+                let mo = *em.add(i);
+                let mut mc = SiftScopeCubeAccC::default();
+                let got = match scope_excl_cube_checked(sv.meta, key_ord, mo, false, &mut mc, err) {
                     Ok(g) => g,
                     Err(st) => {
-                        unsafe { pg_pfree(em) };
+                        pg_pfree(em);
                         return Err(st);
                     }
                 };
-            if got {
-                in_m = in_m.wrapping_add(mc.row_count);
-                unsafe { scube_free(&mut mc) };
+                if got {
+                    in_m = in_m.wrapping_add(mc.row_count);
+                    scube_free(&mut mc);
+                }
             }
+            pg_pfree(em);
+            return Ok(in_m == ex_rows);
         }
-        unsafe { pg_pfree(em) };
-        return Ok(in_m == ex_rows);
+        Ok(false)
     }
-    Ok(false)
 }
 
 pub unsafe fn known_timed(
@@ -755,10 +752,11 @@ pub(super) unsafe fn topn_multi(
     why: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> Result<Option<(Vec<CSiftF2ScopeCell>, Vec<i64>)>, SiftStatus> {
-    let mut rings_ok = false;
-    let mut ring_u = 0u32;
-    crate::check_status(unsafe {
-        f2s_pg_entity_op(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut rings_ok = false;
+        let mut ring_u = 0u32;
+        crate::check_status(f2s_pg_entity_op(
             sc,
             14,
             i64::from(sp.ring_col),
@@ -770,63 +768,59 @@ pub(super) unsafe fn topn_multi(
             &mut ring_u,
             &mut rings_ok,
             err,
-        )
-    })?;
-    let ring = ring_u as i32;
-    if !rings_ok || ring < 0 || (keys.len() as u32) > TOPK_KEY_LIMIT {
-        unsafe {
+        ))?;
+        let ring = ring_u as i32;
+        if !rings_ok || ring < 0 || (keys.len() as u32) > TOPK_KEY_LIMIT {
             *why = if ring < 0 {
                 c"the summary keeps no ring of the order column".as_ptr()
             } else {
                 c"more keys than one top-N merges".as_ptr()
             };
-        }
-        return Ok(None);
-    }
-    if keys.is_empty() || w.empty {
-        return Ok(Some((Vec::new(), Vec::new())));
-    }
-    let mut streams: Vec<Vec<TopRowC>> = Vec::with_capacity(keys.len());
-    for &k in keys {
-        let Some(rows) = (unsafe { topn_collect_key(sc, sp, w, ring, k, tie_leaf, why, err)? })
-        else {
+
             return Ok(None);
-        };
-        if !rows.is_empty() {
-            streams.push(rows);
         }
-    }
-    let slice_refs: Vec<&[TopRowC]> = streams.iter().map(|v| v.as_slice()).collect();
-    let merged = topn_merge_kway(&slice_refs, sp.limit.max(0) as usize, sp.tie_desc, sp.once);
-    let row_keys: Vec<i64> = merged.iter().map(|r| r.key).collect();
-    let nleaves = leaves.len();
-    if nleaves == 0 || merged.is_empty() {
-        return Ok(Some((Vec::new(), row_keys)));
-    }
-    let mut rr = Vec::new();
-    let mut aa = Vec::new();
-    for m in &merged {
-        if m.added {
-            aa.push(crate::f2::scope::store::added_rows::CSiftF2ScopeAdded {
-                time: m.add_time,
-                src: m.add_src,
-                g: m.add_g,
-                row: m.add_row,
-                pad: 0,
-            });
-        } else {
-            rr.push(SiftScopeNewestC {
-                time: m.ring_time,
-                gidx: m.ring_gidx,
-                row_ord: m.ring_row_ord,
-            });
+        if keys.is_empty() || w.empty {
+            return Ok(Some((Vec::new(), Vec::new())));
         }
-    }
-    let mut cr: Vec<CSiftF2ScopeCell> = vec![unsafe { core::mem::zeroed() }; rr.len() * nleaves];
-    let mut ca: Vec<CSiftF2ScopeCell> = vec![unsafe { core::mem::zeroed() }; aa.len() * nleaves];
-    if !rr.is_empty() {
-        crate::check_status(unsafe {
-            crate::guard::run_ffi(err, || {
+        let mut streams: Vec<Vec<TopRowC>> = Vec::with_capacity(keys.len());
+        for &k in keys {
+            let Some(rows) = topn_collect_key(sc, sp, w, ring, k, tie_leaf, why, err)? else {
+                return Ok(None);
+            };
+            if !rows.is_empty() {
+                streams.push(rows);
+            }
+        }
+        let slice_refs: Vec<&[TopRowC]> = streams.iter().map(|v| v.as_slice()).collect();
+        let merged = topn_merge_kway(&slice_refs, sp.limit.max(0) as usize, sp.tie_desc, sp.once);
+        let row_keys: Vec<i64> = merged.iter().map(|r| r.key).collect();
+        let nleaves = leaves.len();
+        if nleaves == 0 || merged.is_empty() {
+            return Ok(Some((Vec::new(), row_keys)));
+        }
+        let mut rr = Vec::new();
+        let mut aa = Vec::new();
+        for m in &merged {
+            if m.added {
+                aa.push(crate::f2::scope::store::added_rows::CSiftF2ScopeAdded {
+                    time: m.add_time,
+                    src: m.add_src,
+                    g: m.add_g,
+                    row: m.add_row,
+                    pad: 0,
+                });
+            } else {
+                rr.push(SiftScopeNewestC {
+                    time: m.ring_time,
+                    gidx: m.ring_gidx,
+                    row_ord: m.ring_row_ord,
+                });
+            }
+        }
+        let mut cr: Vec<CSiftF2ScopeCell> = vec![core::mem::zeroed(); rr.len() * nleaves];
+        let mut ca: Vec<CSiftF2ScopeCell> = vec![core::mem::zeroed(); aa.len() * nleaves];
+        if !rr.is_empty() {
+            crate::check_status(crate::guard::run_ffi(err, || {
                 crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(
                     sc,
                     rr.as_ptr().cast(),
@@ -835,12 +829,10 @@ pub(super) unsafe fn topn_multi(
                     nleaves as i32,
                     cr.as_mut_ptr(),
                 )
-            })
-        })?;
-    }
-    if !aa.is_empty() {
-        crate::check_status(unsafe {
-            crate::guard::run_ffi(err, || {
+            }))?;
+        }
+        if !aa.is_empty() {
+            crate::check_status(crate::guard::run_ffi(err, || {
                 crate::f2::scope::store::added_rows::sift_rs_f2b_added_cells(
                     sc,
                     aa.as_ptr(),
@@ -849,23 +841,22 @@ pub(super) unsafe fn topn_multi(
                     nleaves as i32,
                     ca.as_mut_ptr(),
                 )
-            })
-        })?;
+            }))?;
+        }
+        let mut out: Vec<CSiftF2ScopeCell> = vec![core::mem::zeroed(); merged.len() * nleaves];
+        let (mut ir, mut ia) = (0usize, 0usize);
+        for (i, m) in merged.iter().enumerate() {
+            let src = if m.added {
+                let s = &ca[ia * nleaves..(ia + 1) * nleaves];
+                ia += 1;
+                s
+            } else {
+                let s = &cr[ir * nleaves..(ir + 1) * nleaves];
+                ir += 1;
+                s
+            };
+            out[i * nleaves..(i + 1) * nleaves].copy_from_slice(src);
+        }
+        Ok(Some((out, row_keys)))
     }
-    let mut out: Vec<CSiftF2ScopeCell> =
-        vec![unsafe { core::mem::zeroed() }; merged.len() * nleaves];
-    let (mut ir, mut ia) = (0usize, 0usize);
-    for (i, m) in merged.iter().enumerate() {
-        let src = if m.added {
-            let s = &ca[ia * nleaves..(ia + 1) * nleaves];
-            ia += 1;
-            s
-        } else {
-            let s = &cr[ir * nleaves..(ir + 1) * nleaves];
-            ir += 1;
-            s
-        };
-        out[i * nleaves..(i + 1) * nleaves].copy_from_slice(src);
-    }
-    Ok(Some((out, row_keys)))
 }

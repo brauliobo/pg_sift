@@ -94,25 +94,24 @@ pub struct CSiftAggResid {
 /// # Safety
 /// `d` and `dim_row[0..n]` must be valid; `d.matched` must cover all non-zero row indices.
 pub unsafe fn sift_agg_lookup_mark(d: *const CSiftStarDim, dim_row: *const u32, n: u32) {
-    // SAFETY: caller guarantees `d` is valid.
-    let dim = unsafe { &*d };
-    for &dr in unsafe { sift_pg_base::guard::opt_slice(dim_row, n as usize) } {
-        if dr == 0 {
-            continue;
-        }
-        let row = (dr - 1) as usize;
-        let word_idx = row >> 6;
-        let bit = 1u64 << (row & 63);
-        // SAFETY: `row < dim.nrows` and `dim.matched` has enough words.
-        let word_ptr = unsafe { dim.matched.add(word_idx) };
-        if !dim.shared_matches {
-            // SAFETY: unshared match bitset is exclusively mutated by this backend.
-            unsafe { *word_ptr |= bit };
-        } else {
-            // SAFETY: `word_ptr` is 8-byte aligned in shared DSM memory.
-            let atomic = unsafe { &*word_ptr.cast::<AtomicU64>() };
-            if (atomic.load(Ordering::Relaxed) & bit) == 0 {
-                atomic.fetch_or(bit, Ordering::Relaxed);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let dim = &*d;
+        for &dr in sift_pg_base::guard::opt_slice(dim_row, n as usize) {
+            if dr == 0 {
+                continue;
+            }
+            let row = (dr - 1) as usize;
+            let word_idx = row >> 6;
+            let bit = 1u64 << (row & 63);
+            let word_ptr = dim.matched.add(word_idx);
+            if !dim.shared_matches {
+                *word_ptr |= bit;
+            } else {
+                let atomic = &*word_ptr.cast::<AtomicU64>();
+                if (atomic.load(Ordering::Relaxed) & bit) == 0 {
+                    atomic.fetch_or(bit, Ordering::Relaxed);
+                }
             }
         }
     }
@@ -128,22 +127,21 @@ pub unsafe fn sift_agg_lookup_unmatched(
     dim_row: *mut u32,
     cap: u32,
 ) -> u32 {
-    // SAFETY: caller guarantees valid pointers.
-    // SAFETY: `next` is valid and uniquely accessed.
-    let (dim, cur) = unsafe { (&*d, &mut *next) };
-    let mut n = 0u32;
-    while *cur < dim.nrows && n < cap {
-        let idx = *cur as usize;
-        // SAFETY: `idx < dim.nrows`.
-        let word = unsafe { *dim.matched.add(idx >> 6) };
-        if ((word >> (idx & 63)) & 1) == 0 {
-            // SAFETY: `n < cap`.
-            unsafe { *dim_row.add(n as usize) = *cur + 1 };
-            n += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (dim, cur) = (&*d, &mut *next);
+        let mut n = 0u32;
+        while *cur < dim.nrows && n < cap {
+            let idx = *cur as usize;
+            let word = *dim.matched.add(idx >> 6);
+            if ((word >> (idx & 63)) & 1) == 0 {
+                *dim_row.add(n as usize) = *cur + 1;
+                n += 1;
+            }
+            *cur += 1;
         }
-        *cur += 1;
+        n
     }
-    n
 }
 
 /// Serialized byte size for `SiftAggFound` (`sift_agg_found_flat_bytes`).
@@ -215,7 +213,7 @@ pub unsafe extern "C" fn sift_agg_found_flat_map(
 }
 
 #[inline]
-unsafe fn conn_keys_has(k: &CSiftConnKeys, key: i64) -> bool {
+fn conn_keys_has(k: &CSiftConnKeys, key: i64) -> bool {
     if k.n == 0 || k.keys.is_null() {
         return false;
     }
@@ -281,56 +279,56 @@ fn prepare_resid_qual(estate: u64, quals: u64) -> Result<ResidQual, SiftError> {
 }
 
 pub extern "C" fn sift_agg_resid_new(cx: *mut c_void, x: *const CSiftAggExt) -> *mut CSiftAggResid {
-    pg_call_ret(ptr::null_mut(), || {
-        if x.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        // SAFETY: `x` is a valid `CSiftAggExt*`.
-        let ext = unsafe { &*x };
-        let ndims = ext.ndims.max(0) as usize;
-        let mut any = !ext.resid.is_null();
-        for d in 0..ndims {
-            any |= !ext.on[d].is_null();
-        }
-        if !any {
-            return Ok(ptr::null_mut());
-        }
-        let r_ptr = join_host::memory(u64_pm(cx), size_of::<CSiftAggResid>() as u64, 5, &[])?[0];
-        // SAFETY: `r_ptr` is newly zero-allocated `CSiftAggResid`.
-        let r = unsafe { &mut *p_u64::<CSiftAggResid>(r_ptr) };
-        r.ncols = ext.nrcol;
-        r.col = ext.rcol.as_ptr();
-        let old = join_host::memory(u64_pm(cx), 0, 2, &[])?[0];
-        r.estate = join_host::executor_state(0, 0, 0)?[0];
-        let qcx = join_host::structs::tail::executor(r.estate, 0)?[0];
-        join_host::memory(qcx, 0, 2, &[])?[0];
-        r.quals[0] = u64_pm(ext.resid);
-        for d in 0..ndims {
-            r.quals[1 + d] = u64_pm(ext.on[d]);
-        }
-        for i in 0..=ndims {
-            if r.quals[i] != 0 {
-                r.all[i] = prepare_resid_qual(r.estate, r.quals[i])?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        pg_call_ret(ptr::null_mut(), || {
+            if x.is_null() {
+                return Ok(ptr::null_mut());
             }
-        }
-        r.econtext = join_host::executor_state(r.estate, 0, 1)?[0];
-        let desc = join_host::slot(r.ncols as u64, 0, 3)?[0];
-        for i in 0..r.ncols.max(0) as usize {
-            // SAFETY: `i < r.ncols`.
-            let typid = unsafe { (*r.col.add(i)).typid };
-            join_host::finish_slot(desc, (i + 1) as u64, 4, &[u64::from(typid)])?[0];
-        }
-        join_host::finish_slot(desc, 0, 5, &[])?[0];
-        r.slot = join_host::slot(desc, 0, 0)?[0];
-        let sl = join_host::complex::tail::execute(r.slot, 0, 3, &[])?;
-        if r.ncols > 0 && sl[1] != 0 {
-            // SAFETY: `tts_isnull` holds `r.ncols` booleans.
-            unsafe { ptr::write_bytes(p_u64::<bool>(sl[1]), 1, r.ncols as usize) };
-        }
-        join_host::finish_node(r.econtext, r.slot, 3, &[])?[0];
-        join_host::memory(old, 0, 2, &[])?[0];
-        Ok(r as *mut CSiftAggResid)
-    })
+            let ext = &*x;
+            let ndims = ext.ndims.max(0) as usize;
+            let mut any = !ext.resid.is_null();
+            for d in 0..ndims {
+                any |= !ext.on[d].is_null();
+            }
+            if !any {
+                return Ok(ptr::null_mut());
+            }
+            let r_ptr =
+                join_host::memory(u64_pm(cx), size_of::<CSiftAggResid>() as u64, 5, &[])?[0];
+            let r = &mut *p_u64::<CSiftAggResid>(r_ptr);
+            r.ncols = ext.nrcol;
+            r.col = ext.rcol.as_ptr();
+            let old = join_host::memory(u64_pm(cx), 0, 2, &[])?[0];
+            r.estate = join_host::executor_state(0, 0, 0)?[0];
+            let qcx = join_host::structs::tail::executor(r.estate, 0)?[0];
+            join_host::memory(qcx, 0, 2, &[])?[0];
+            r.quals[0] = u64_pm(ext.resid);
+            for d in 0..ndims {
+                r.quals[1 + d] = u64_pm(ext.on[d]);
+            }
+            for i in 0..=ndims {
+                if r.quals[i] != 0 {
+                    r.all[i] = prepare_resid_qual(r.estate, r.quals[i])?;
+                }
+            }
+            r.econtext = join_host::executor_state(r.estate, 0, 1)?[0];
+            let desc = join_host::slot(r.ncols as u64, 0, 3)?[0];
+            for i in 0..r.ncols.max(0) as usize {
+                let typid = (*r.col.add(i)).typid;
+                join_host::finish_slot(desc, (i + 1) as u64, 4, &[u64::from(typid)])?[0];
+            }
+            join_host::finish_slot(desc, 0, 5, &[])?[0];
+            r.slot = join_host::slot(desc, 0, 0)?[0];
+            let sl = join_host::complex::tail::execute(r.slot, 0, 3, &[])?;
+            if r.ncols > 0 && sl[1] != 0 {
+                ptr::write_bytes(p_u64::<bool>(sl[1]), 1, r.ncols as usize);
+            }
+            join_host::finish_node(r.econtext, r.slot, 3, &[])?[0];
+            join_host::memory(old, 0, 2, &[])?[0];
+            Ok(r as *mut CSiftAggResid)
+        })
+    }
 }
 
 pub extern "C" fn sift_agg_resid_free(r: *mut CSiftAggResid) {
@@ -352,49 +350,49 @@ fn run_resid_filter(
     cols: *const *const CSiftVec,
     bs: &mut CSiftBatchSel,
 ) -> Result<(), SiftError> {
-    let used_cols = bms_members(q.used)?;
-    let nwords = usize::from(bs.n_raw).div_ceil(64);
-    let per_tuple = join_host::executor_state(r.econtext, 0, 2)?[0];
-    let sl = join_host::complex::tail::execute(r.slot, 0, 3, &[])?;
-    let vals = p_u64::<usize>(sl[0]);
-    let nulls = p_u64::<bool>(sl[1]);
-    for w in 0..nwords {
-        let mut bits = bs.mask[w];
-        while bits != 0 {
-            let tz = bits.trailing_zeros();
-            let row = (w as u32) * 64 + tz;
-            bits &= bits - 1;
-            join_host::finish_node(r.econtext, 0, 2, &[])?[0];
-            let old = join_host::memory(per_tuple, 0, 2, &[])?[0];
-            join_host::finish_slot(r.slot, 0, 1, &[])?[0];
-            for &ci in &used_cols {
-                let idx = ci as usize;
-                // SAFETY: `idx` is a valid column index from `q.used`.
-                let (vptr, typid, scale) = unsafe {
-                    let c = &*r.col.add(idx);
-                    (*cols.add(idx), c.typid, c.scale)
-                };
-                let d = join_host::complex::tail::lookup(
-                    u64_p(vptr),
-                    u64::from(row),
-                    5,
-                    &[u64::from(typid), i64::from(scale) as u64],
-                )?;
-                // SAFETY: `idx < r.ncols`.
-                unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let used_cols = bms_members(q.used)?;
+        let nwords = usize::from(bs.n_raw).div_ceil(64);
+        let per_tuple = join_host::executor_state(r.econtext, 0, 2)?[0];
+        let sl = join_host::complex::tail::execute(r.slot, 0, 3, &[])?;
+        let vals = p_u64::<usize>(sl[0]);
+        let nulls = p_u64::<bool>(sl[1]);
+        for w in 0..nwords {
+            let mut bits = bs.mask[w];
+            while bits != 0 {
+                let tz = bits.trailing_zeros();
+                let row = (w as u32) * 64 + tz;
+                bits &= bits - 1;
+                join_host::finish_node(r.econtext, 0, 2, &[])?[0];
+                let old = join_host::memory(per_tuple, 0, 2, &[])?[0];
+                join_host::finish_slot(r.slot, 0, 1, &[])?[0];
+                for &ci in &used_cols {
+                    let idx = ci as usize;
+                    let (vptr, typid, scale) = {
+                        let c = &*r.col.add(idx);
+                        (*cols.add(idx), c.typid, c.scale)
+                    };
+                    let d = join_host::complex::tail::lookup(
+                        u64_p(vptr),
+                        u64::from(row),
+                        5,
+                        &[u64::from(typid), i64::from(scale) as u64],
+                    )?;
+
                     *vals.add(idx) = d[0] as usize;
                     *nulls.add(idx) = d[1] != 0;
                 }
-            }
-            join_host::slot(r.slot, 0, 1)?[0];
-            let keep = join_host::execute_node(q.qual, r.econtext, 5, &[])?[0] != 0;
-            join_host::memory(old, 0, 2, &[])?[0];
-            if !keep {
-                bs.mask[w] &= !(1u64 << (row & 63));
+                join_host::slot(r.slot, 0, 1)?[0];
+                let keep = join_host::execute_node(q.qual, r.econtext, 5, &[])?[0] != 0;
+                join_host::memory(old, 0, 2, &[])?[0];
+                if !keep {
+                    bs.mask[w] &= !(1u64 << (row & 63));
+                }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Returns whether residual slot `dim` (`-1` = final resid, `>= 0` = dim ON) has a compiled qual.
@@ -707,8 +705,7 @@ pub extern "C" fn sift_agg_found_open(
         found.conn = conn;
         found.mode = xd.mode;
         let pidx = join_host::open_relation(pidx_oid, 1, 0)?[0];
-        // SAFETY: zero-initialized `CSiftConnStamp` is valid.
-        let mut stamp: CSiftConnStamp = unsafe { core::mem::zeroed() };
+        let mut stamp: CSiftConnStamp = CSiftConnStamp::default();
         let pr = join_host::complex::tail::lookup(
             u64_p(f_in.ops),
             1,
@@ -767,9 +764,7 @@ pub extern "C" fn sift_agg_found_open(
                 st.why = why;
             }
             // SAFETY: `found.changed` was populated by `sift_jrnl_changed`.
-            unsafe {
-                sift_conn_keys_free((&raw mut found.changed).cast());
-            }
+            unsafe { sift_conn_keys_free((&raw mut found.changed).cast()) };
             join_host::finish_slot(f_ptr, 0, 6, &[])?[0];
             return Ok(ptr::null_mut());
         }

@@ -392,9 +392,7 @@ unsafe fn agg_pct_of(
                 return Ok(false);
             }
         }
-        if !desc.is_null() {
-            *desc = is_desc;
-        }
+        sift_pg_base::guard::write_opt(desc, is_desc);
         Ok(true)
     }
 }

@@ -161,46 +161,45 @@ pub unsafe extern "C" fn sift_rs_f1_key_range_build(
     arg: *const c_void,
     out: *mut SiftKeyRangeC,
 ) -> bool {
-    let Some(cb) = leaf_keys else {
-        return false;
-    };
-    if out.is_null() {
-        return false;
-    }
-    let ncut_u = ncut.max(0) as usize;
-    // SAFETY: caller guarantees `cut` holds `ncut` entries.
-    let cuts = unsafe { opt_slice(cut, ncut_u) };
-    let lim = ncut_u.min(SIFT_BOUND_COMPS);
-    let mut eq = SiftBound::empty();
-    let mut bounded = false;
-    let shared = ncut_u > SIFT_BOUND_COMPS;
-
-    for &leaf in &cuts[..lim] {
-        let mut lo = i64::MIN;
-        let mut hi = i64::MAX;
-        let mut is_null = false;
-        // SAFETY: callback contract from `sift_col_key_range_by`.
-        let ok = unsafe { cb(leaf, arg, &mut lo, &mut hi, &mut is_null) };
-        if !ok || (!is_null && lo > hi) {
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(cb) = leaf_keys else {
+            return false;
+        };
+        if out.is_null() {
+            return false;
         }
-        bounded = true;
-        if is_null {
-            let _ = eq.push_null();
-        } else if lo == hi {
-            let _ = eq.push_i64(lo);
-        } else {
-            let mut from = eq;
-            let mut upto = eq;
-            if lo != i64::MIN {
-                let _ = from.push_i64(lo);
+        let ncut_u = ncut.max(0) as usize;
+        let cuts = opt_slice(cut, ncut_u);
+        let lim = ncut_u.min(SIFT_BOUND_COMPS);
+        let mut eq = SiftBound::empty();
+        let mut bounded = false;
+        let shared = ncut_u > SIFT_BOUND_COMPS;
+
+        for &leaf in &cuts[..lim] {
+            let mut lo = i64::MIN;
+            let mut hi = i64::MAX;
+            let mut is_null = false;
+            let ok = cb(leaf, arg, &mut lo, &mut hi, &mut is_null);
+            if !ok || (!is_null && lo > hi) {
+                break;
             }
-            if hi != i64::MAX {
-                let _ = upto.push_i64(hi);
-            }
-            let hi_bound = upto.prefix_next().unwrap_or_else(SiftBound::empty);
-            // SAFETY: `out` is writable.
-            unsafe {
+            bounded = true;
+            if is_null {
+                let _ = eq.push_null();
+            } else if lo == hi {
+                let _ = eq.push_i64(lo);
+            } else {
+                let mut from = eq;
+                let mut upto = eq;
+                if lo != i64::MIN {
+                    let _ = from.push_i64(lo);
+                }
+                if hi != i64::MAX {
+                    let _ = upto.push_i64(hi);
+                }
+                let hi_bound = upto.prefix_next().unwrap_or_else(SiftBound::empty);
+
                 *out = SiftKeyRangeC {
                     keys: SiftRangeC {
                         lo: from.into(),
@@ -208,13 +207,12 @@ pub unsafe extern "C" fn sift_rs_f1_key_range_build(
                     },
                     shared,
                 };
+
+                return true;
             }
-            return true;
         }
-    }
-    let hi_bound = eq.prefix_next().unwrap_or_else(SiftBound::empty);
-    // SAFETY: `out` is writable.
-    unsafe {
+        let hi_bound = eq.prefix_next().unwrap_or_else(SiftBound::empty);
+
         *out = SiftKeyRangeC {
             keys: SiftRangeC {
                 lo: eq.into(),
@@ -222,6 +220,7 @@ pub unsafe extern "C" fn sift_rs_f1_key_range_build(
             },
             shared,
         };
+
+        bounded
     }
-    bounded
 }

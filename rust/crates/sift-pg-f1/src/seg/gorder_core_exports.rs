@@ -46,25 +46,20 @@ pub(crate) unsafe fn sift_rs_cseg_gorder(
     values: *mut u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
-    let g = unsafe { gord_leaf(seg, col)? };
-    if g.is_null()
-            // SAFETY: `g` is valid and non-null per caller contract.
-            || unsafe { (*g).hdr.vtotal } != 0
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_probe_ok_impl`.
-            || !unsafe { seg_gord_probe_ok_impl(seg, g, col)? }
-    {
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    // SAFETY: `g` is valid and non-null per caller contract.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let g = gord_leaf(seg, col)?;
+        if g.is_null() || (*g).hdr.vtotal != 0 || !seg_gord_probe_ok_impl(seg, g, col)? {
+            *out = false;
+            return Ok(());
+        }
+
         *entries = (*g).hdr.entries;
         *values = (*g).hdr.values;
         *out = true;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_gorder_compact`.
@@ -96,25 +91,22 @@ pub unsafe fn sift_rs_cseg_gorder_ends(
     vtotal: *mut u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
-    let g = unsafe { gord_leaf(seg, col)? };
-    if g.is_null()
-            // SAFETY: `g` is valid and non-null per caller contract.
-            || unsafe { (*g).hdr.vtotal == 0 || (*g).hdr.gcol >= 0 || (*g).hdr.strbytes != 0 }
-    {
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    // SAFETY: `g` is valid and non-null per caller contract.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let g = gord_leaf(seg, col)?;
+        if g.is_null() || (*g).hdr.vtotal == 0 || (*g).hdr.gcol >= 0 || (*g).hdr.strbytes != 0 {
+            *out = false;
+            return Ok(());
+        }
+
         *entries = (*g).hdr.entries;
         *values = (*g).hdr.values;
         *head = (*g).hdr.head;
         *vtotal = (*g).hdr.vtotal;
         *out = true;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_gorder_fill`.

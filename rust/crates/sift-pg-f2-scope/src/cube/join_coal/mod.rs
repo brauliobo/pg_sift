@@ -72,24 +72,24 @@ const fn bloom_pop_fits(set_bits: u64, bloom_len: u32) -> bool {
 }
 
 unsafe fn bloom_popcount(a: *const c_char, b: *const c_char, bloom_len: u32) -> u64 {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_join_coal(0) };
-    let mut bits = 0u64;
-    let mut off = 0usize;
-    let bl = bloom_len as usize;
-    while off + 8 <= bl {
-        // SAFETY: reads 8 unaligned bytes from `a` (and `b` if non-null).
-        let wa = unsafe { ptr::read_unaligned(a.add(off).cast::<u64>()) };
-        let wb = if !b.is_null() {
-            // SAFETY: reads 8 unaligned bytes from `b`.
-            unsafe { ptr::read_unaligned(b.add(off).cast::<u64>()) }
-        } else {
-            0
-        };
-        bits += u64::from((wa | wb).count_ones());
-        off += 8;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2a_phase_visit_join_coal(0);
+        let mut bits = 0u64;
+        let mut off = 0usize;
+        let bl = bloom_len as usize;
+        while off + 8 <= bl {
+            let wa = ptr::read_unaligned(a.add(off).cast::<u64>());
+            let wb = if !b.is_null() {
+                ptr::read_unaligned(b.add(off).cast::<u64>())
+            } else {
+                0
+            };
+            bits += u64::from((wa | wb).count_ones());
+            off += 8;
+        }
+        bits
     }
-    bits
 }
 
 fn bloom_est_members(set_bits: u64, bloom_len: u32) -> u64 {
@@ -126,130 +126,113 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
     top2_min_rows: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_join_coal(1) };
-    // SAFETY: `blk`, `d`, `all`, `months` are valid.
-    let (blkr, dr, ar, mr) = unsafe { (&mut *blk, &mut *d, &*all, &*months) };
-    dr.nrefs = nrefs as u16;
-    dr.row_count = ar.row_count;
-    dr.time_min = if ar.has_time { ar.time_min } else { 0 };
-    dr.time_max = if ar.has_time { ar.time_max } else { 0 };
-    dr.ref_off = blkr.len as u32;
-    // SAFETY: writes varint-encoded refs.
-    crate::try_status!(unsafe { sift_f2a_put_refs(blk, refs, nrefs, err) });
-    dr.ref_len = (blkr.len as u32) - dr.ref_off;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2a_phase_visit_join_coal(1);
+        let (blkr, dr, ar, mr) = (&mut *blk, &mut *d, &*all, &*months);
+        dr.nrefs = nrefs as u16;
+        dr.row_count = ar.row_count;
+        dr.time_min = if ar.has_time { ar.time_min } else { 0 };
+        dr.time_max = if ar.has_time { ar.time_max } else { 0 };
+        dr.ref_off = blkr.len as u32;
+        crate::try_status!(sift_f2a_put_refs(blk, refs, nrefs, err));
+        dr.ref_len = (blkr.len as u32) - dr.ref_off;
 
-    if !members.is_null() && nmembers > 0 {
-        dr.member_count = nmembers;
-        if nmembers <= SIFT_SCOPE_EXACT_MEMBERS {
-            dr.bloom_off = blkr.len as u32;
-            let bytes_len = (nmembers as usize) * size_of::<i64>();
-            // SAFETY: `members` spans `bytes_len` bytes.
-            let slice = unsafe { core::slice::from_raw_parts(members.cast::<u8>(), bytes_len) };
-            // SAFETY: appends exact member list to `blk`.
-            crate::try_status!(unsafe { si_append(blk.cast::<c_void>(), slice, err) });
-            dr.bloom_len = bytes_len as u32;
-        } else if nmembers <= L1_JOIN_MEMBERS_CAP {
-            let nb = sift_bloom_blocks(nmembers);
-            let blen = (nb as usize) * 32;
-            let mut bits = vec![0u8; blen];
-            dr.bloom_off = blkr.len as u32;
-            for &mem in unsafe { sift_pg_base::guard::opt_slice(members, nmembers as usize) } {
-                // SAFETY: `bits` has `nb * 32` bytes.
-                unsafe { sift_bloom_add(bits.as_mut_ptr().cast::<c_char>(), nb, mem) };
+        if !members.is_null() && nmembers > 0 {
+            dr.member_count = nmembers;
+            if nmembers <= SIFT_SCOPE_EXACT_MEMBERS {
+                dr.bloom_off = blkr.len as u32;
+                let bytes_len = (nmembers as usize) * size_of::<i64>();
+                let slice = core::slice::from_raw_parts(members.cast::<u8>(), bytes_len);
+                crate::try_status!(si_append(blk.cast::<c_void>(), slice, err));
+                dr.bloom_len = bytes_len as u32;
+            } else if nmembers <= L1_JOIN_MEMBERS_CAP {
+                let nb = sift_bloom_blocks(nmembers);
+                let blen = (nb as usize) * 32;
+                let mut bits = vec![0u8; blen];
+                dr.bloom_off = blkr.len as u32;
+                for &mem in sift_pg_base::guard::opt_slice(members, nmembers as usize) {
+                    sift_bloom_add(bits.as_mut_ptr().cast::<c_char>(), nb, mem);
+                }
+                crate::try_status!(si_append(blk.cast::<c_void>(), &bits, err));
+                dr.bloom_len = blen as u32;
+                dr.flags |= SIFT_L1_HAS_BLOOM;
             }
-            // SAFETY: appends bloom filter bytes.
-            crate::try_status!(unsafe { si_append(blk.cast::<c_void>(), &bits, err) });
-            dr.bloom_len = blen as u32;
+        } else if !raw_bloom.is_null() && raw_bloom_len > 0 {
+            if !raw_bloom_len.is_multiple_of(32) {
+                return set_err(
+                    err,
+                    SiftStatus::ErrInvariant,
+                    "scope join: invalid coalesced bloom length",
+                );
+            }
+            dr.bloom_off = blkr.len as u32;
+            let slice = core::slice::from_raw_parts(raw_bloom.cast::<u8>(), raw_bloom_len as usize);
+            crate::try_status!(si_append(blk.cast::<c_void>(), slice, err));
+            dr.bloom_len = raw_bloom_len;
             dr.flags |= SIFT_L1_HAS_BLOOM;
         }
-    } else if !raw_bloom.is_null() && raw_bloom_len > 0 {
-        if !raw_bloom_len.is_multiple_of(32) {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "scope join: invalid coalesced bloom length",
-            );
-        }
-        dr.bloom_off = blkr.len as u32;
-        // SAFETY: `raw_bloom` has `raw_bloom_len` bytes.
-        let slice =
-            unsafe { core::slice::from_raw_parts(raw_bloom.cast::<u8>(), raw_bloom_len as usize) };
-        // SAFETY: appends raw bloom bytes.
-        crate::try_status!(unsafe { si_append(blk.cast::<c_void>(), slice, err) });
-        dr.bloom_len = raw_bloom_len;
-        dr.flags |= SIFT_L1_HAS_BLOOM;
-    }
 
-    dr.all_cube_off = blkr.len as u32;
-    // SAFETY: serializes `all` cube.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scube_write_ex(
+        dr.all_cube_off = blkr.len as u32;
+        crate::try_status!(sift_rs_f2a_scube_write_ex(
             blk.cast::<c_void>(),
             all,
             ptr::null_mut(),
             top2_min_rows,
             err,
-        )
-    });
-    dr.all_cube_len = (blkr.len as u32) - dr.all_cube_off;
+        ));
+        dr.all_cube_len = (blkr.len as u32) - dr.all_cube_off;
 
-    if mr.n > u32::from(u16::MAX) {
-        return set_err_hint(
-            err,
-            SiftStatus::ErrLimit,
-            "scope level-1 month count exceeds 65535 limit",
-            "Narrow the timestamp range per scope key.",
-        );
-    }
-
-    let mut months_from_days = false;
-    let force_dense = sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed);
-    if !force_dense
-        && !days.is_null()
-        && mr.n > 0
-        && ar.shape.ndims == 0
-        && ar.shape.nrollups == 0
-        && ar.shape.ndsets == 0
-        && ar.row_count <= u64::from(u32::MAX)
-    {
-        // SAFETY: `days` is non-null.
-        let dyr = unsafe { &*days };
-        // SAFETY: `mr.n > 0`, so `mr.e` is valid.
-        let m0_sh = unsafe { &(*mr.e).cube.shape };
-        if dyr.n > 0 && !mm_any(dyr.shape.float_meas) && shape_equal_ref(&dyr.shape, m0_sh) {
-            let mut drows = 0u64;
-            let mut mrows = 0u64;
-            let mut shape_ok = true;
-            for i in 0..(dyr.n as usize) {
-                // SAFETY: `i < dyr.n`.
-                drows += unsafe { (*dyr.e.add(i)).row_count };
-            }
-            for i in 0..(mr.n as usize) {
-                // SAFETY: `i < mr.n`.
-                let mc = unsafe { &(*mr.e.add(i)).cube };
-                if !shape_equal_ref(&dyr.shape, &mc.shape) {
-                    shape_ok = false;
-                    break;
-                }
-                mrows += mc.row_count;
-            }
-            months_from_days = shape_ok && drows == mrows;
+        if mr.n > u32::from(u16::MAX) {
+            return set_err_hint(
+                err,
+                SiftStatus::ErrLimit,
+                "scope level-1 month count exceeds 65535 limit",
+                "Narrow the timestamp range per scope key.",
+            );
         }
-    }
 
-    if months_from_days {
-        dr.nmonths = 0;
-        dr.month_dir_off = 0;
-        dr.flags |= SIFT_L1_MONTHS_FROM_DAYS;
-    } else {
-        dr.nmonths = mr.n as u16;
-        if dr.nmonths > 0 {
-            dr.flags |= SIFT_L1_HAS_MONTHS;
-            let mut mdoff = 0u32;
-            // SAFETY: writes month cubes and directory.
-            crate::try_status!(unsafe {
-                sift_f2a_scope_write_months_ex(
+        let mut months_from_days = false;
+        let force_dense = sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed);
+        if !force_dense
+            && !days.is_null()
+            && mr.n > 0
+            && ar.shape.ndims == 0
+            && ar.shape.nrollups == 0
+            && ar.shape.ndsets == 0
+            && ar.row_count <= u64::from(u32::MAX)
+        {
+            let dyr = &*days;
+            let m0_sh = &(*mr.e).cube.shape;
+            if dyr.n > 0 && !mm_any(dyr.shape.float_meas) && shape_equal_ref(&dyr.shape, m0_sh) {
+                let mut drows = 0u64;
+                let mut mrows = 0u64;
+                let mut shape_ok = true;
+                for i in 0..(dyr.n as usize) {
+                    drows += (*dyr.e.add(i)).row_count;
+                }
+                for i in 0..(mr.n as usize) {
+                    let mc = &(*mr.e.add(i)).cube;
+                    if !shape_equal_ref(&dyr.shape, &mc.shape) {
+                        shape_ok = false;
+                        break;
+                    }
+                    mrows += mc.row_count;
+                }
+                months_from_days = shape_ok && drows == mrows;
+            }
+        }
+
+        if months_from_days {
+            dr.nmonths = 0;
+            dr.month_dir_off = 0;
+            dr.flags |= SIFT_L1_MONTHS_FROM_DAYS;
+        } else {
+            dr.nmonths = mr.n as u16;
+            if dr.nmonths > 0 {
+                dr.flags |= SIFT_L1_HAS_MONTHS;
+                let mut mdoff = 0u32;
+                crate::try_status!(sift_f2a_scope_write_months_ex(
                     blk,
                     months,
                     dr.all_cube_off,
@@ -258,32 +241,31 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                     top2_min_rows,
                     &mut mdoff,
                     err,
-                )
-            });
-            dr.month_dir_off = mdoff;
+                ));
+                dr.month_dir_off = mdoff;
+            }
         }
-    }
 
-    if !days.is_null() {
-        // SAFETY: `days` is non-null.
-        if unsafe { (*days).n } > 0 {
-            dr.day_off = blkr.len as u32;
-            // SAFETY: serializes L1 days.
-            crate::try_status!(unsafe {
-                sift_rs_f2a_l1_days_write(days, blk.cast::<c_void>(), err)
-            });
-            dr.day_len = (blkr.len as u32) - dr.day_off;
+        if !days.is_null() {
+            if (*days).n > 0 {
+                dr.day_off = blkr.len as u32;
+                crate::try_status!(sift_rs_f2a_l1_days_write(days, blk.cast::<c_void>(), err));
+                dr.day_len = (blkr.len as u32) - dr.day_off;
+            }
         }
+        if !excl_all.is_null() {
+            dr.excl_off = blkr.len as u32;
+            crate::try_status!(sift_rs_f2a_l1_excl_write(
+                excl_all,
+                excl_months,
+                excl_days,
+                blk.cast::<c_void>(),
+                err
+            ));
+            dr.excl_len = (blkr.len as u32) - dr.excl_off;
+        }
+        SiftStatus::Ok
     }
-    if !excl_all.is_null() {
-        dr.excl_off = blkr.len as u32;
-        // SAFETY: serializes L1 excl block.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_l1_excl_write(excl_all, excl_months, excl_days, blk.cast::<c_void>(), err)
-        });
-        dr.excl_len = (blkr.len as u32) - dr.excl_off;
-    }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_l1_encode_full`.
@@ -308,10 +290,10 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full(
     excl_days: *const SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `all` is valid.
-    let rc = unsafe { (*all).row_count };
-    // SAFETY: forwards to `sift_rs_f2a_l1_encode_full_ex`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let rc = (*all).row_count;
+
         sift_rs_f2a_l1_encode_full_ex(
             blk,
             d,
@@ -438,32 +420,32 @@ pub unsafe fn sift_rs_f2a_join_bloom_union_fits(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `nd` is valid.
-    let ndr = unsafe { &*nd };
-    let base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 {
-        0
-    } else {
-        ndr.ref_off
-    };
-    if cbloom.is_null() || ndr.bloom_len != cbloom_len || node_mem_mode(ndr) != SIFT_COAL_MEM_BLOOM
-    {
-        // SAFETY: `ok_out` is valid.
-        unsafe { *ok_out = false };
-        return SiftStatus::Ok;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ndr = &*nd;
+        let base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 {
+            0
+        } else {
+            ndr.ref_off
+        };
+        if cbloom.is_null()
+            || ndr.bloom_len != cbloom_len
+            || node_mem_mode(ndr) != SIFT_COAL_MEM_BLOOM
+        {
+            *ok_out = false;
+            return SiftStatus::Ok;
+        }
+        if !block_fits(base, blk_len, ndr.bloom_off, ndr.bloom_len) {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope join: level-1 member filter outside block",
+            );
+        }
+        let pop = bloom_popcount(cbloom, blk.add((ndr.bloom_off - base) as usize), cbloom_len);
+        *ok_out = bloom_pop_fits(pop, cbloom_len);
+        SiftStatus::Ok
     }
-    if !block_fits(base, blk_len, ndr.bloom_off, ndr.bloom_len) {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope join: level-1 member filter outside block",
-        );
-    }
-    // SAFETY: bloom slice is within `blk`.
-    let pop =
-        unsafe { bloom_popcount(cbloom, blk.add((ndr.bloom_off - base) as usize), cbloom_len) };
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = bloom_pop_fits(pop, cbloom_len) };
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_join_bloom_nodes_fit`.
@@ -520,38 +502,35 @@ pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *ok_out = false;
-    if root.is_null() {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `root` is non-null.
-    let rr = unsafe { &*root };
-    if rr.l1_count <= 1 {
-        return SiftStatus::Ok;
-    }
-    let mut prev = SiftScopeL1NodeC::default();
-    // SAFETY: reads first L1 node.
-    crate::try_status!(unsafe { sift_f2a_scope_node_at(m, rr.l1_first, &mut prev, err) });
-    for i in 1..rr.l1_count {
-        let mut cur = SiftScopeL1NodeC::default();
-        // SAFETY: reads L1 node `i`.
-        crate::try_status!(unsafe { sift_f2a_scope_node_at(m, rr.l1_first + i, &mut cur, err) });
-        // SAFETY: checks coalescibility.
-        if unsafe { sift_join_coalescible_pair(&prev, &cur) } {
-            let mut p0 = 0u64;
-            let mut p1 = 0u64;
-            // SAFETY: checks partition alignment.
-            crate::try_status!(unsafe { sift_rs_f2a_scope_node_part_id(m, &prev, &mut p0, err) });
-            // SAFETY: checks partition alignment.
-            crate::try_status!(unsafe { sift_rs_f2a_scope_node_part_id(m, &cur, &mut p1, err) });
-            if p0 == p1 {
-                *ok_out = true;
-                return SiftStatus::Ok;
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *ok_out = false;
+        if root.is_null() {
+            return SiftStatus::Ok;
         }
-        prev = cur;
+        let rr = &*root;
+        if rr.l1_count <= 1 {
+            return SiftStatus::Ok;
+        }
+        let mut prev = SiftScopeL1NodeC::default();
+        crate::try_status!(sift_f2a_scope_node_at(m, rr.l1_first, &mut prev, err));
+        for i in 1..rr.l1_count {
+            let mut cur = SiftScopeL1NodeC::default();
+            crate::try_status!(sift_f2a_scope_node_at(m, rr.l1_first + i, &mut cur, err));
+            if sift_join_coalescible_pair(&prev, &cur) {
+                let mut p0 = 0u64;
+                let mut p1 = 0u64;
+                crate::try_status!(sift_rs_f2a_scope_node_part_id(m, &prev, &mut p0, err));
+                crate::try_status!(sift_rs_f2a_scope_node_part_id(m, &cur, &mut p1, err));
+                if p0 == p1 {
+                    *ok_out = true;
+                    return SiftStatus::Ok;
+                }
+            }
+            prev = cur;
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_join_coal_fold_members`.
@@ -573,69 +552,66 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
     cbloom_members: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: all pointers are valid.
-    let (ndr, mr) = unsafe { (&*nd, &mut *mode) };
-    let nmode = node_mem_mode(ndr);
-    let old_base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 {
-        0
-    } else {
-        ndr.ref_off
-    };
-    if nmode == SIFT_COAL_MEM_RANGE {
-        *mr = SIFT_COAL_MEM_RANGE;
-        return SiftStatus::Ok;
-    }
-    if !block_fits(old_base, blk_len, ndr.bloom_off, ndr.bloom_len) {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope join: level-1 member filter outside block",
-        );
-    }
-    // SAFETY: bloom/member slice is within `blk`.
-    let src_ptr = unsafe { blk.add((ndr.bloom_off - old_base) as usize) };
-    if first {
-        *mr = nmode;
-        if nmode == SIFT_COAL_MEM_EXACT {
-            let nm = ndr.bloom_len / 8;
-            let cap = nm.max(SIFT_SCOPE_EXACT_MEMBERS * 2);
-            // SAFETY: allocates member array and copies entries.
-            unsafe {
-                let p = palloc((cap as usize) * size_of::<i64>(), false).cast::<i64>();
-                ptr::copy_nonoverlapping(
-                    src_ptr.cast::<u8>(),
-                    p.cast::<u8>(),
-                    ndr.bloom_len as usize,
-                );
-                *cmembers_cap = cap;
-                *cmembers = p;
-                *ncmembers = nm;
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (ndr, mr) = (&*nd, &mut *mode);
+        let nmode = node_mem_mode(ndr);
+        let old_base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 {
+            0
         } else {
-            // SAFETY: allocates bloom copy and estimates member count.
-            unsafe {
-                let p = palloc(ndr.bloom_len as usize, false).cast::<c_char>();
-                ptr::copy_nonoverlapping(
-                    src_ptr.cast::<u8>(),
-                    p.cast::<u8>(),
-                    ndr.bloom_len as usize,
-                );
-                let pop = bloom_popcount(p, ptr::null(), ndr.bloom_len);
-                *cbloom_len = ndr.bloom_len;
-                *cbloom = p;
-                *cbloom_members =
-                    u64::from(ndr.member_count).min(bloom_est_members(pop, ndr.bloom_len));
-            }
+            ndr.ref_off
+        };
+        if nmode == SIFT_COAL_MEM_RANGE {
+            *mr = SIFT_COAL_MEM_RANGE;
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    if *mr == SIFT_COAL_MEM_RANGE {
-        return SiftStatus::Ok;
-    }
-    if *mr == SIFT_COAL_MEM_EXACT && nmode == SIFT_COAL_MEM_EXACT {
-        let nm = ndr.bloom_len / 8;
-        // SAFETY: grows `*cmembers` and appends exact members.
-        unsafe {
+        if !block_fits(old_base, blk_len, ndr.bloom_off, ndr.bloom_len) {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope join: level-1 member filter outside block",
+            );
+        }
+        let src_ptr = blk.add((ndr.bloom_off - old_base) as usize);
+        if first {
+            *mr = nmode;
+            if nmode == SIFT_COAL_MEM_EXACT {
+                let nm = ndr.bloom_len / 8;
+                let cap = nm.max(SIFT_SCOPE_EXACT_MEMBERS * 2);
+                {
+                    let p = palloc((cap as usize) * size_of::<i64>(), false).cast::<i64>();
+                    ptr::copy_nonoverlapping(
+                        src_ptr.cast::<u8>(),
+                        p.cast::<u8>(),
+                        ndr.bloom_len as usize,
+                    );
+                    *cmembers_cap = cap;
+                    *cmembers = p;
+                    *ncmembers = nm;
+                }
+            } else {
+                {
+                    let p = palloc(ndr.bloom_len as usize, false).cast::<c_char>();
+                    ptr::copy_nonoverlapping(
+                        src_ptr.cast::<u8>(),
+                        p.cast::<u8>(),
+                        ndr.bloom_len as usize,
+                    );
+                    let pop = bloom_popcount(p, ptr::null(), ndr.bloom_len);
+                    *cbloom_len = ndr.bloom_len;
+                    *cbloom = p;
+                    *cbloom_members =
+                        u64::from(ndr.member_count).min(bloom_est_members(pop, ndr.bloom_len));
+                }
+            }
+            return SiftStatus::Ok;
+        }
+        if *mr == SIFT_COAL_MEM_RANGE {
+            return SiftStatus::Ok;
+        }
+        if *mr == SIFT_COAL_MEM_EXACT && nmode == SIFT_COAL_MEM_EXACT {
+            let nm = ndr.bloom_len / 8;
+
             let need = *ncmembers + nm;
             if need > *cmembers_cap {
                 while *cmembers_cap < need {
@@ -653,71 +629,69 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
                 ndr.bloom_len as usize,
             );
             *ncmembers = need;
-        }
-    } else if *mr == SIFT_COAL_MEM_EXACT && nmode == SIFT_COAL_MEM_BLOOM {
-        let nb = ndr.bloom_len / 32;
-        // SAFETY: copies bloom and adds exact members.
-        unsafe {
-            let tmp = palloc(ndr.bloom_len as usize, false).cast::<c_char>();
-            ptr::copy_nonoverlapping(
-                src_ptr.cast::<u8>(),
-                tmp.cast::<u8>(),
-                ndr.bloom_len as usize,
-            );
-            for j in 0..(*ncmembers as usize) {
-                sift_bloom_add(tmp, nb, *(*cmembers).add(j));
-            }
-            let pop = bloom_popcount(tmp, ptr::null(), ndr.bloom_len);
-            if bloom_pop_fits(pop, ndr.bloom_len) {
-                *cbloom_len = ndr.bloom_len;
-                *cbloom = tmp;
-                *cbloom_members = (u64::from(*ncmembers) + u64::from(ndr.member_count))
-                    .min(bloom_est_members(pop, ndr.bloom_len));
-                *mr = SIFT_COAL_MEM_BLOOM;
-            } else {
-                pfree(tmp);
-                *mr = SIFT_COAL_MEM_RANGE;
-            }
-        }
-    } else if *mr == SIFT_COAL_MEM_BLOOM && nmode == SIFT_COAL_MEM_BLOOM {
-        // SAFETY: ORs blooms if lengths match and density fits.
-        unsafe {
-            let cbl = *cbloom_len;
-            let pop = if ndr.bloom_len == cbl {
-                bloom_popcount(*cbloom, src_ptr, cbl)
-            } else {
-                u64::MAX
-            };
-            if ndr.bloom_len == cbl && bloom_pop_fits(pop, cbl) {
-                let dst_b = core::slice::from_raw_parts_mut((*cbloom).cast::<u8>(), cbl as usize);
-                let src_b = core::slice::from_raw_parts(src_ptr.cast::<u8>(), cbl as usize);
-                for (db, &sb) in dst_b.iter_mut().zip(src_b.iter()) {
-                    *db |= sb;
+        } else if *mr == SIFT_COAL_MEM_EXACT && nmode == SIFT_COAL_MEM_BLOOM {
+            let nb = ndr.bloom_len / 32;
+            {
+                let tmp = palloc(ndr.bloom_len as usize, false).cast::<c_char>();
+                ptr::copy_nonoverlapping(
+                    src_ptr.cast::<u8>(),
+                    tmp.cast::<u8>(),
+                    ndr.bloom_len as usize,
+                );
+                for j in 0..(*ncmembers as usize) {
+                    sift_bloom_add(tmp, nb, *(*cmembers).add(j));
                 }
-                *cbloom_members = (*cbloom_members + u64::from(ndr.member_count))
-                    .min(bloom_est_members(pop, cbl));
-            } else {
-                *mr = SIFT_COAL_MEM_RANGE;
+                let pop = bloom_popcount(tmp, ptr::null(), ndr.bloom_len);
+                if bloom_pop_fits(pop, ndr.bloom_len) {
+                    *cbloom_len = ndr.bloom_len;
+                    *cbloom = tmp;
+                    *cbloom_members = (u64::from(*ncmembers) + u64::from(ndr.member_count))
+                        .min(bloom_est_members(pop, ndr.bloom_len));
+                    *mr = SIFT_COAL_MEM_BLOOM;
+                } else {
+                    pfree(tmp);
+                    *mr = SIFT_COAL_MEM_RANGE;
+                }
+            }
+        } else if *mr == SIFT_COAL_MEM_BLOOM && nmode == SIFT_COAL_MEM_BLOOM {
+            {
+                let cbl = *cbloom_len;
+                let pop = if ndr.bloom_len == cbl {
+                    bloom_popcount(*cbloom, src_ptr, cbl)
+                } else {
+                    u64::MAX
+                };
+                if ndr.bloom_len == cbl && bloom_pop_fits(pop, cbl) {
+                    let dst_b =
+                        core::slice::from_raw_parts_mut((*cbloom).cast::<u8>(), cbl as usize);
+                    let src_b = core::slice::from_raw_parts(src_ptr.cast::<u8>(), cbl as usize);
+                    for (db, &sb) in dst_b.iter_mut().zip(src_b.iter()) {
+                        *db |= sb;
+                    }
+                    *cbloom_members = (*cbloom_members + u64::from(ndr.member_count))
+                        .min(bloom_est_members(pop, cbl));
+                } else {
+                    *mr = SIFT_COAL_MEM_RANGE;
+                }
+            }
+        } else if *mr == SIFT_COAL_MEM_BLOOM && nmode == SIFT_COAL_MEM_EXACT {
+            let nm = ndr.bloom_len / 8;
+            {
+                let cbl = *cbloom_len;
+                let nb = cbl / 32;
+                for j in 0..(nm as usize) {
+                    let v = ptr::read_unaligned(src_ptr.add(j * 8).cast::<i64>());
+                    sift_bloom_add(*cbloom, nb, v);
+                }
+                let pop = bloom_popcount(*cbloom, ptr::null(), cbl);
+                if bloom_pop_fits(pop, cbl) {
+                    *cbloom_members =
+                        (*cbloom_members + u64::from(nm)).min(bloom_est_members(pop, cbl));
+                } else {
+                    *mr = SIFT_COAL_MEM_RANGE;
+                }
             }
         }
-    } else if *mr == SIFT_COAL_MEM_BLOOM && nmode == SIFT_COAL_MEM_EXACT {
-        let nm = ndr.bloom_len / 8;
-        // SAFETY: adds exact members into `*cbloom`.
-        unsafe {
-            let cbl = *cbloom_len;
-            let nb = cbl / 32;
-            for j in 0..(nm as usize) {
-                let v = ptr::read_unaligned(src_ptr.add(j * 8).cast::<i64>());
-                sift_bloom_add(*cbloom, nb, v);
-            }
-            let pop = bloom_popcount(*cbloom, ptr::null(), cbl);
-            if bloom_pop_fits(pop, cbl) {
-                *cbloom_members =
-                    (*cbloom_members + u64::from(nm)).min(bloom_est_members(pop, cbl));
-            } else {
-                *mr = SIFT_COAL_MEM_RANGE;
-            }
-        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }

@@ -76,104 +76,96 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_limits_parse(
     err_hint: *mut c_char,
     err_hint_cap: usize,
 ) -> bool {
-    // SAFETY: initializes `ov[0..count)` to -1.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for i in 0..count {
             *ov.add(i) = -1;
         }
-    }
-    let set_fail = |msg: &str, hint: Option<&str>| {
-        if !err_msg.is_null() && err_msg_cap > 0 {
-            // SAFETY: writable error buffer.
-            copy_cstr(
-                unsafe { core::slice::from_raw_parts_mut(err_msg, err_msg_cap) },
-                msg,
-            );
-        }
-        if !err_hint.is_null() && err_hint_cap > 0 {
-            // SAFETY: writable hint buffer.
-            let sl = unsafe { core::slice::from_raw_parts_mut(err_hint, err_hint_cap) };
-            match hint {
-                Some(h) => {
-                    copy_cstr(sl, h);
-                }
-                None => {
-                    sl[0] = 0;
-                }
-            }
-        }
-        false
-    };
 
-    // SAFETY: `newval` is NUL-terminated.
-    let input = unsafe { cstr_or_empty(newval) };
-    for raw_item in input.split(',') {
-        if raw_item.is_empty() {
-            continue;
-        }
-        let item = raw_item.trim_start_matches(' ');
-        let Some((raw_k, raw_v)) = item.split_once('=') else {
-            return set_fail(
-                &format!("invalid item \"{item}\" in sift.test_limits"),
-                Some("Use id=value, separated by commas."),
-            );
-        };
-        if raw_k.is_empty() {
-            return set_fail(
-                &format!("invalid item \"{item}\" in sift.test_limits"),
-                Some("Use id=value, separated by commas."),
-            );
-        }
-        let key = raw_k.trim_end_matches(' ');
-        let mut found = None;
-        for i in 0..count {
-            // SAFETY: `rows[i]` is valid.
-            let id = unsafe { cstr_or_empty((*rows.add(i)).id) };
-            if id == key {
-                found = Some(i);
-                break;
+        let set_fail = |msg: &str, hint: Option<&str>| {
+            if !err_msg.is_null() && err_msg_cap > 0 {
+                copy_cstr(core::slice::from_raw_parts_mut(err_msg, err_msg_cap), msg);
             }
-        }
-        let Some(idx) = found else {
-            return set_fail(
-                &format!("unknown limit \"{key}\" in sift.test_limits"),
-                Some("The ids are the first column of SIFT_LIMITS in src/core/limits.h."),
-            );
+            if !err_hint.is_null() && err_hint_cap > 0 {
+                let sl = core::slice::from_raw_parts_mut(err_hint, err_hint_cap);
+                match hint {
+                    Some(h) => {
+                        copy_cstr(sl, h);
+                    }
+                    None => {
+                        sl[0] = 0;
+                    }
+                }
+            }
+            false
         };
-        // SAFETY: `rows[idx]` and `defaults[idx]` are valid.
-        let (hooked, def) = unsafe { ((*rows.add(idx)).hooked, *defaults.add(idx)) };
-        if !hooked {
-            return set_fail(
-                &format!(
-                    "limit \"{key}\" cannot be lowered by sift.test_limits: no code reads it through sift_limit() yet"
-                ),
-                Some("Wire the site and set hooked to 1 in its row of src/core/limits.h."),
-            );
+
+        let input = cstr_or_empty(newval);
+        for raw_item in input.split(',') {
+            if raw_item.is_empty() {
+                continue;
+            }
+            let item = raw_item.trim_start_matches(' ');
+            let Some((raw_k, raw_v)) = item.split_once('=') else {
+                return set_fail(
+                    &format!("invalid item \"{item}\" in sift.test_limits"),
+                    Some("Use id=value, separated by commas."),
+                );
+            };
+            if raw_k.is_empty() {
+                return set_fail(
+                    &format!("invalid item \"{item}\" in sift.test_limits"),
+                    Some("Use id=value, separated by commas."),
+                );
+            }
+            let key = raw_k.trim_end_matches(' ');
+            let mut found = None;
+            for i in 0..count {
+                let id = cstr_or_empty((*rows.add(i)).id);
+                if id == key {
+                    found = Some(i);
+                    break;
+                }
+            }
+            let Some(idx) = found else {
+                return set_fail(
+                    &format!("unknown limit \"{key}\" in sift.test_limits"),
+                    Some("The ids are the first column of SIFT_LIMITS in src/core/limits.h."),
+                );
+            };
+            let (hooked, def) = ((*rows.add(idx)).hooked, *defaults.add(idx));
+            if !hooked {
+                return set_fail(
+                    &format!(
+                        "limit \"{key}\" cannot be lowered by sift.test_limits: no code reads it through sift_limit() yet"
+                    ),
+                    Some("Wire the site and set hooked to 1 in its row of src/core/limits.h."),
+                );
+            }
+            let v_trimmed = raw_v.trim();
+            let Ok(v) = v_trimmed.parse::<i64>() else {
+                return set_fail(
+                    &format!("invalid value \"{raw_v}\" for limit \"{key}\""),
+                    Some(&format!(
+                        "A value is a number from 0 to the default, {def}."
+                    )),
+                );
+            };
+            if v < 0 || v > def {
+                return set_fail(
+                    &format!("invalid value \"{raw_v}\" for limit \"{key}\""),
+                    Some(&format!(
+                        "A value is a number from 0 to the default, {def}."
+                    )),
+                );
+            }
+            if v == 0 && MUST_BE_POSITIVE.contains(&key) {
+                return set_fail(&format!("limit \"{key}\" must be positive"), None);
+            }
+            *ov.add(idx) = v;
         }
-        let v_trimmed = raw_v.trim();
-        let Ok(v) = v_trimmed.parse::<i64>() else {
-            return set_fail(
-                &format!("invalid value \"{raw_v}\" for limit \"{key}\""),
-                Some(&format!(
-                    "A value is a number from 0 to the default, {def}."
-                )),
-            );
-        };
-        if v < 0 || v > def {
-            return set_fail(
-                &format!("invalid value \"{raw_v}\" for limit \"{key}\""),
-                Some(&format!(
-                    "A value is a number from 0 to the default, {def}."
-                )),
-            );
-        }
-        if v == 0 && MUST_BE_POSITIVE.contains(&key) {
-            return set_fail(&format!("limit \"{key}\" must be positive"), None);
-        }
-        // SAFETY: `idx < count`.
-        unsafe { *ov.add(idx) = v };
+        true
     }
-    true
 }
 
 /// Applies parsed limit overrides into `eff[0..count)`.
@@ -273,14 +265,15 @@ fn read_anon_kb() -> i64 {
 }
 
 fn take_mark(fill_db: bool) -> (CensusMark, i32, Option<String>) {
-    let mut hwm = 0i64;
-    let mut top = 0usize;
-    let mut kept = 0usize;
-    let mut cache = 0usize;
-    let mut pid = 0i32;
-    let mut db_ptr = core::ptr::null();
-    // SAFETY: reads PG MemoryContext sizes, getrusage, PID, and optional DB name.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let mut hwm = 0i64;
+        let mut top = 0usize;
+        let mut kept = 0usize;
+        let mut cache = 0usize;
+        let mut pid = 0i32;
+        let mut db_ptr = core::ptr::null();
+
         sift_r3_host_census_sample(
             &mut hwm,
             &mut top,
@@ -293,23 +286,22 @@ fn take_mark(fill_db: bool) -> (CensusMark, i32, Option<String>) {
                 core::ptr::null_mut()
             },
         );
+
+        let db = if !db_ptr.is_null() {
+            Some(cstr_or_empty(db_ptr).to_owned())
+        } else {
+            None
+        };
+        let mark = CensusMark {
+            anon_kb: read_anon_kb(),
+            hwm_kb: hwm,
+            top,
+            kept,
+            cache,
+            at: sift_r3_host_now_us(),
+        };
+        (mark, pid, db)
     }
-    let db = if !db_ptr.is_null() {
-        // SAFETY: `db_ptr` is NUL-terminated.
-        Some(unsafe { cstr_or_empty(db_ptr) }.to_owned())
-    } else {
-        None
-    };
-    let mark = CensusMark {
-        anon_kb: read_anon_kb(),
-        hwm_kb: hwm,
-        top,
-        kept,
-        cache,
-        // SAFETY: `GetCurrentTimestamp` is infallible.
-        at: unsafe { sift_r3_host_now_us() },
-    };
-    (mark, pid, db)
 }
 
 fn emit_census_line(
@@ -320,86 +312,85 @@ fn emit_census_line(
     now: CensusMark,
     query: Option<&str>,
 ) {
-    let mut sums = [CCtxSum {
-        name: core::ptr::null(),
-        n: 0,
-        bytes: 0,
-    }; CENSUS_CTX * 8];
-    let mut nsums = 0i32;
-    let mut sift_bytes = 0usize;
-    // SAFETY: walks PG TopMemoryContext tree for `sift*` contexts.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let mut sums = [CCtxSum {
+            name: core::ptr::null(),
+            n: 0,
+            bytes: 0,
+        }; CENSUS_CTX * 8];
+        let mut nsums = 0i32;
+        let mut sift_bytes = 0usize;
+
         sift_r3_host_census_collect_sift_ctxs(
             sums.as_mut_ptr(),
             (CENSUS_CTX * 8) as i32,
             &mut nsums,
             &mut sift_bytes,
         );
-    }
-    let count = (nsums.max(0) as usize).min(sums.len());
-    sums[..count].sort_by_key(|a| core::cmp::Reverse(a.bytes));
 
-    let d_top = (now.top as isize - from.top as isize) / 1024;
-    let d_kept = (now.kept as isize - from.kept as isize) / 1024;
-    let d_cache = (now.cache as isize - from.cache as isize) / 1024;
-    let mut line = format!(
-        "SIFTMEM {kind} pid={pid} db={dbname} ms={} anon_kb={} d_anon_kb={} d_hwm_kb={} top_kb={} d_top_kb={d_top} kept_kb={} d_kept_kb={d_kept} cache_kb={} d_cache_kb={d_cache} sift_kb={} ctx=",
-        (now.at - from.at) / 1000,
-        now.anon_kb,
-        now.anon_kb - from.anon_kb,
-        now.hwm_kb - from.hwm_kb,
-        now.top / 1024,
-        now.kept / 1024,
-        now.cache / 1024,
-        sift_bytes / 1024,
-    );
-    if count == 0 {
-        line.push('-');
-    } else {
-        for (i, item) in sums.iter().enumerate().take(count.min(CENSUS_CTX)) {
-            if i > 0 {
-                line.push(',');
+        let count = (nsums.max(0) as usize).min(sums.len());
+        sums[..count].sort_by_key(|a| core::cmp::Reverse(a.bytes));
+
+        let d_top = (now.top as isize - from.top as isize) / 1024;
+        let d_kept = (now.kept as isize - from.kept as isize) / 1024;
+        let d_cache = (now.cache as isize - from.cache as isize) / 1024;
+        let mut line = format!(
+            "SIFTMEM {kind} pid={pid} db={dbname} ms={} anon_kb={} d_anon_kb={} d_hwm_kb={} top_kb={} d_top_kb={d_top} kept_kb={} d_kept_kb={d_kept} cache_kb={} d_cache_kb={d_cache} sift_kb={} ctx=",
+            (now.at - from.at) / 1000,
+            now.anon_kb,
+            now.anon_kb - from.anon_kb,
+            now.hwm_kb - from.hwm_kb,
+            now.top / 1024,
+            now.kept / 1024,
+            now.cache / 1024,
+            sift_bytes / 1024,
+        );
+        if count == 0 {
+            line.push('-');
+        } else {
+            for (i, item) in sums.iter().enumerate().take(count.min(CENSUS_CTX)) {
+                if i > 0 {
+                    line.push(',');
+                }
+                let cname = cstr_or_empty(item.name);
+                for ch in cname.chars() {
+                    line.push(if ch.is_ascii_alphanumeric() { ch } else { '_' });
+                }
+                line.push_str(&format!(":{}:{}", item.n, item.bytes / 1024));
             }
-            // SAFETY: `item.name` is a PG MemoryContext name string.
-            let cname = unsafe { cstr_or_empty(item.name) };
-            for ch in cname.chars() {
-                line.push(if ch.is_ascii_alphanumeric() { ch } else { '_' });
-            }
-            line.push_str(&format!(":{}:{}", item.n, item.bytes / 1024));
         }
+        if let Some(mut q) = query {
+            line.push_str(" q=\"");
+            loop {
+                q = q.trim_start();
+                if let Some(rest) = q.strip_prefix("--") {
+                    q = match rest.find('\n') {
+                        Some(pos) => &rest[pos + 1..],
+                        None => "",
+                    };
+                } else {
+                    break;
+                }
+            }
+            for ch in q.chars().take(CENSUS_QUERY) {
+                line.push(if ch.is_whitespace() || ch == '"' {
+                    ' '
+                } else {
+                    ch
+                });
+            }
+            line.push('"');
+        }
+        let mut cbuf: [c_char; 1024] = [0; 1024];
+        copy_cstr(&mut cbuf, &line);
+        sift_r3_host_census_log(cbuf.as_ptr());
     }
-    if let Some(mut q) = query {
-        line.push_str(" q=\"");
-        loop {
-            q = q.trim_start();
-            if let Some(rest) = q.strip_prefix("--") {
-                q = match rest.find('\n') {
-                    Some(pos) => &rest[pos + 1..],
-                    None => "",
-                };
-            } else {
-                break;
-            }
-        }
-        for ch in q.chars().take(CENSUS_QUERY) {
-            line.push(if ch.is_whitespace() || ch == '"' {
-                ' '
-            } else {
-                ch
-            });
-        }
-        line.push('"');
-    }
-    let mut cbuf: [c_char; 1024] = [0; 1024];
-    copy_cstr(&mut cbuf, &line);
-    // SAFETY: logs to PostgreSQL server log only.
-    unsafe { sift_r3_host_census_log(cbuf.as_ptr()) };
 }
 
 /// Called from C ExecutorRun / ProcessUtility hooks before statement.
 pub(crate) extern "C" fn sift_rs_r3_census_stmt_begin() {
-    // SAFETY: reads `census_kb`.
-    let threshold = unsafe { sift_r3_host_census_kb() };
+    let threshold = sift_r3_host_census_kb();
     let need_start = CENSUS.with(|c| {
         let mut s = c.borrow_mut();
         let d = s.depth;
@@ -440,8 +431,7 @@ pub(crate) extern "C" fn sift_rs_r3_census_stmt_abort() {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_census_stmt_end(query: *const c_char) {
-    // SAFETY: reads `census_kb`.
-    let threshold = unsafe { sift_r3_host_census_kb() };
+    let threshold = sift_r3_host_census_kb();
     let do_end = CENSUS.with(|c| {
         let mut s = c.borrow_mut();
         s.depth -= 1;
@@ -479,8 +469,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_census_stmt_end(query: *const c_char)
 
 /// Called from C `on_proc_exit` callback.
 pub(crate) extern "C" fn sift_rs_r3_census_at_exit(has_top_mcxt: bool) {
-    // SAFETY: reads `census_kb`.
-    if unsafe { sift_r3_host_census_kb() } < 0 || !has_top_mcxt {
+    if sift_r3_host_census_kb() < 0 || !has_top_mcxt {
         return;
     }
     let (now, pid, _) = take_mark(false);

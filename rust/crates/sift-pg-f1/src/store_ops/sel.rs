@@ -46,7 +46,7 @@ fn src_nan_leaf(l: &SiftSrcLeafC) -> bool {
 }
 
 #[inline]
-unsafe fn src_dict_from_col(d: &SiftColDictC) -> SiftSrcDictC {
+fn src_dict_from_col(d: &SiftColDictC) -> SiftSrcDictC {
     if d.off.is_null() {
         SiftSrcDictC {
             id: d.id as usize as *const c_void,
@@ -56,8 +56,7 @@ unsafe fn src_dict_from_col(d: &SiftColDictC) -> SiftSrcDictC {
             order: None,
             octx: ptr::null(),
             get: d.get,
-            // SAFETY: returns a static C callback pointer.
-            full: Some(unsafe { dict_full_cb() }),
+            full: Some(dict_full_cb()),
             gctx: d.gctx,
         }
     } else {
@@ -99,7 +98,7 @@ unsafe fn nan_values(l: &SiftSrcLeafC, data: *mut c_void, isnull: *mut u8, vec: 
     }
 }
 
-unsafe fn overflow_error(heapoid: u32) -> SiftError {
+fn overflow_error(heapoid: u32) -> SiftError {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_rs_cwbuf_invalidate_plans` wraps invalidation in `SIFT_HOST_TRY`.
     let st = unsafe { sift_rs_cwbuf_invalidate_plans(heapoid, &mut eb) };
@@ -134,19 +133,18 @@ pub unsafe fn sift_srcsel_rows_left(bits: *const u64, nrow: u32) -> bool {
     unsafe { opt_slice(bits, nw) }.iter().any(|&word| word != 0)
 }
 
-unsafe fn compact_idx(a: &mut SiftSrcSelC) -> Result<(), SiftError> {
-    let need = a.sel.count + (SIFT_COL_IDXPAD as u32);
-    if a.idxcap < need {
-        // SAFETY: `a.idx` is null or a valid PG allocation.
-        unsafe { pg_free(a.idx) };
-        a.idxcap = need.max(1024);
-        // SAFETY: `a.mcxt` is a valid PG MemoryContext.
-        a.idx =
-            unsafe { pg_alloc(a.mcxt, (a.idxcap as usize) * size_of::<u32>(), 8, false)? }.cast();
+fn compact_idx(a: &mut SiftSrcSelC) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let need = a.sel.count + (SIFT_COL_IDXPAD as u32);
+        if a.idxcap < need {
+            pg_free(a.idx);
+            a.idxcap = need.max(1024);
+            a.idx = pg_alloc(a.mcxt, (a.idxcap as usize) * size_of::<u32>(), 8, false)?.cast();
+        }
+        sift_col_sel_idx(&a.sel, a.idx);
+        Ok(())
     }
-    // SAFETY: `a.sel` and `a.idx` are valid.
-    unsafe { sift_col_sel_idx(&a.sel, a.idx) };
-    Ok(())
 }
 
 pub(crate) unsafe fn srcsel_unit_impl(
@@ -154,25 +152,24 @@ pub(crate) unsafe fn srcsel_unit_impl(
     cu: *const SiftColUnitC,
     nrow: *mut u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `cu`, `a.sel` are valid.
-    unsafe { sift_pg_base::host_result!(sift_rs_col_sel_all(cu, &mut a.sel)) }?;
-    a.nrow = a.sel.n;
-    // SAFETY: `cu`, `a.keep`, `a.sel`, `kept` are valid.
-    let kept = host_out(false, |output, err| unsafe {
-        sift_rs_col_filter_tids(cu, a.keep, &mut a.sel, output, err)
-    })?;
-    if !kept {
-        a.units_skipped += 1;
-        return Ok(false);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_pg_base::host_result!(sift_rs_col_sel_all(cu, &mut a.sel))?;
+        a.nrow = a.sel.n;
+        let kept = host_out(false, |output, err| {
+            sift_rs_col_filter_tids(cu, a.keep, &mut a.sel, output, err)
+        })?;
+        if !kept {
+            a.units_skipped += 1;
+            return Ok(false);
+        }
+        a.compact = u64::from(a.sel.count) * SEL_SPARSE <= u64::from(a.nrow);
+        *nrow = if a.compact { a.sel.count } else { a.nrow };
+        if a.compact {
+            compact_idx(a)?;
+        }
+        Ok(true)
     }
-    a.compact = u64::from(a.sel.count) * SEL_SPARSE <= u64::from(a.nrow);
-    // SAFETY: `nrow` is a valid output pointer.
-    unsafe { *nrow = if a.compact { a.sel.count } else { a.nrow } };
-    if a.compact {
-        // SAFETY: `a` is valid.
-        unsafe { compact_idx(a)? };
-    }
-    Ok(true)
 }
 
 /// # Safety
@@ -227,34 +224,32 @@ pub(crate) unsafe fn srcsel_live_impl(
     cu: *const SiftColUnitC,
     bits: *mut u64,
 ) -> Result<(), SiftError> {
-    if a.compact {
-        let count = a.sel.count as usize;
-        // SAFETY: the caller provides writable, possibly uninitialized selection words.
-        let words = unsafe { opt_slice_mut(bits.cast::<MaybeUninit<u64>>(), count.div_ceil(64)) };
-        words.fill(MaybeUninit::new(u64::MAX));
-        if let Some(last) = words.last_mut() {
-            last.write(u64::MAX >> (count.wrapping_neg() & 63));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if a.compact {
+            let count = a.sel.count as usize;
+            let words = opt_slice_mut(bits.cast::<MaybeUninit<u64>>(), count.div_ceil(64));
+            words.fill(MaybeUninit::new(u64::MAX));
+            if let Some(last) = words.last_mut() {
+                last.write(u64::MAX >> (count.wrapping_neg() & 63));
+            }
+            return Ok(());
         }
-        return Ok(());
+        if !a.keep.is_null() {
+            write_slice(bits, opt_slice(a.sel.bits, a.sel.nwords as usize));
+            return Ok(());
+        }
+        let mut all = SiftColSelC {
+            n: 0,
+            nwords: 0,
+            count: 0,
+            bits: ptr::null_mut(),
+        };
+        sift_pg_base::host_result!(sift_rs_col_sel_all(cu, &mut all))?;
+        sift_rs_col_point_narrow(cu, &mut all)?;
+        write_slice(bits, opt_slice(all.bits, all.nwords as usize));
+        Ok(())
     }
-    if !a.keep.is_null() {
-        // SAFETY: `a.sel.bits` and `bits` hold `a.sel.nwords` words.
-        unsafe { write_slice(bits, opt_slice(a.sel.bits, a.sel.nwords as usize)) };
-        return Ok(());
-    }
-    let mut all = SiftColSelC {
-        n: 0,
-        nwords: 0,
-        count: 0,
-        bits: ptr::null_mut(),
-    };
-    // SAFETY: `cu`, `all` are valid.
-    unsafe { sift_pg_base::host_result!(sift_rs_col_sel_all(cu, &mut all)) }?;
-    // SAFETY: `cu`, `all` are valid.
-    unsafe { sift_rs_col_point_narrow(cu, &mut all) }?;
-    // SAFETY: `all.bits` and `bits` hold `all.nwords` words.
-    unsafe { write_slice(bits, opt_slice(all.bits, all.nwords as usize)) };
-    Ok(())
 }
 
 /// # Safety
@@ -278,55 +273,46 @@ unsafe fn srcsel_stored<F>(
 where
     F: FnMut(*const SiftColUnitC, &mut SiftColSelC) -> Result<(), SiftError>,
 {
-    let mut vs = SiftColSelC {
-        n: 0,
-        nwords: 0,
-        count: 0,
-        bits: ptr::null_mut(),
-    };
-    if a.compact {
-        // SAFETY: `src`, `vs` are valid.
-        unsafe { sift_pg_base::host_result!(sift_rs_col_sel_alloc(src, a.nrow, &mut vs)) }?;
-        for i in 0..(a.sel.count as usize) {
-            // SAFETY: `bits`, `a.idx`, `vs.bits` are valid for the unit's rows.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut vs = SiftColSelC {
+            n: 0,
+            nwords: 0,
+            count: 0,
+            bits: ptr::null_mut(),
+        };
+        if a.compact {
+            sift_pg_base::host_result!(sift_rs_col_sel_alloc(src, a.nrow, &mut vs))?;
+            for i in 0..(a.sel.count as usize) {
                 if ((*bits.add(i >> 6)) >> (i & 63)) & 1 != 0 {
                     let ord = *a.idx.add(i) as usize;
                     *vs.bits.add(ord >> 6) |= 1u64 << (ord & 63);
                 }
             }
-        }
-        // SAFETY: `vs` is valid.
-        unsafe { sift_col_sel_count(&mut vs) };
-        op(cu, &mut vs)?;
-        for i in 0..(a.sel.count as usize) {
-            // SAFETY: `a.idx`, `vs.bits`, `bits` are valid.
-            unsafe {
-                let ord = *a.idx.add(i) as usize;
-                if ((*vs.bits.add(ord >> 6)) >> (ord & 63)) & 1 == 0 {
-                    *bits.add(i >> 6) &= !(1u64 << (i & 63));
+            sift_col_sel_count(&mut vs);
+            op(cu, &mut vs)?;
+            for i in 0..(a.sel.count as usize) {
+                {
+                    let ord = *a.idx.add(i) as usize;
+                    if ((*vs.bits.add(ord >> 6)) >> (ord & 63)) & 1 == 0 {
+                        *bits.add(i >> 6) &= !(1u64 << (i & 63));
+                    }
                 }
             }
+            return Ok(());
         }
-        return Ok(());
+        let n = if !a.keep.is_null() {
+            a.nrow
+        } else {
+            (*cu).nrows
+        };
+        sift_pg_base::host_result!(sift_rs_col_sel_alloc(src, n, &mut vs))?;
+        ptr::copy_nonoverlapping(bits, vs.bits, vs.nwords as usize);
+        sift_col_sel_count(&mut vs);
+        op(cu, &mut vs)?;
+        ptr::copy_nonoverlapping(vs.bits, bits, vs.nwords as usize);
+        Ok(())
     }
-    // SAFETY: `cu` is valid.
-    let n = if !a.keep.is_null() {
-        a.nrow
-    } else {
-        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        unsafe { (*cu).nrows }
-    };
-    // SAFETY: `src`, `vs` are valid.
-    unsafe { sift_pg_base::host_result!(sift_rs_col_sel_alloc(src, n, &mut vs)) }?;
-    // SAFETY: `bits` and `vs.bits` hold `vs.nwords` words.
-    unsafe { ptr::copy_nonoverlapping(bits, vs.bits, vs.nwords as usize) };
-    // SAFETY: `vs` is valid.
-    unsafe { sift_col_sel_count(&mut vs) };
-    op(cu, &mut vs)?;
-    // SAFETY: `vs.bits` and `bits` hold `vs.nwords` words.
-    unsafe { ptr::copy_nonoverlapping(vs.bits, bits, vs.nwords as usize) };
-    Ok(())
 }
 
 pub(crate) unsafe fn srcsel_vet_needed_impl(cu: *const SiftColUnitC) -> Result<bool, SiftError> {
@@ -356,16 +342,15 @@ pub(crate) unsafe fn srcsel_vet_impl(
     cu: *const SiftColUnitC,
     bits: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: `cu` is valid.
-    if unsafe { srcsel_vet_needed_impl(cu)? } {
-        // SAFETY: `a`, `src`, `cu`, `bits` are valid.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if srcsel_vet_needed_impl(cu)? {
             srcsel_stored(a, src, cu, bits, |u, vs| {
                 sift_pg_base::host_result!(col_vet_try(u, vs))
             })?;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -385,24 +370,23 @@ pub(crate) unsafe fn srcsel_leaf_buf_impl(
     b: &mut SiftSrcLeafBufC,
     n: usize,
 ) -> Result<(), SiftError> {
-    let need = n + SIFT_SRC_PAD;
-    if b.cap >= need {
-        return Ok(());
-    }
-    // SAFETY: `b.data`, `b.isnull`, `b.ovf` are null or valid PG allocations.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let need = n + SIFT_SRC_PAD;
+        if b.cap >= need {
+            return Ok(());
+        }
+
         pg_free(b.data);
         pg_free(b.isnull);
         pg_free(b.ovf);
+
+        b.cap = need.max(4096);
+        b.data = pg_alloc(cxt, b.cap * 8, 8, false)?;
+        b.isnull = pg_alloc(cxt, b.cap, 8, false)?.cast();
+        b.ovf = pg_alloc(cxt, col_nwords(b.cap) * size_of::<u64>(), 8, false)?.cast();
+        Ok(())
     }
-    b.cap = need.max(4096);
-    // SAFETY: `cxt` is a valid PG MemoryContext.
-    b.data = unsafe { pg_alloc(cxt, b.cap * 8, 8, false)? };
-    // SAFETY: `cxt` is a valid PG MemoryContext.
-    b.isnull = unsafe { pg_alloc(cxt, b.cap, 8, false)? }.cast();
-    // SAFETY: `cxt` is a valid PG MemoryContext.
-    b.ovf = unsafe { pg_alloc(cxt, col_nwords(b.cap) * size_of::<u64>(), 8, false)? }.cast();
-    Ok(())
 }
 
 /// # Safety
@@ -424,78 +408,66 @@ pub(crate) unsafe fn srcsel_fill_impl(
     dict: *mut SiftSrcDictC,
     vec: &mut SiftSrcVecC,
 ) -> Result<(), SiftError> {
-    let n = v.n as usize;
-    vec.ovf = ptr::null();
-    vec.eoff = ptr::null();
-    if !v.ovf.is_null() && buf.ovf.is_null() {
-        // SAFETY: invalidates plans via `SIFT_HOST_TRY`.
-        return Err(unsafe { overflow_error(a.heapoid) });
-    }
-    match l.vtype {
-        SCV_I32 => {
-            // SAFETY: the lane holds n values and the output has n writable slots.
-            let (dst, src) = unsafe {
-                (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = v.n as usize;
+        vec.ovf = ptr::null();
+        vec.eoff = ptr::null();
+        if !v.ovf.is_null() && buf.ovf.is_null() {
+            return Err(overflow_error(a.heapoid));
+        }
+        match l.vtype {
+            SCV_I32 => {
+                let (dst, src) = (
                     opt_slice_mut(buf.data.cast::<MaybeUninit<i32>>(), n),
                     opt_slice(v.i, n),
-                )
-            };
-            for (slot, &value) in dst.iter_mut().zip(src) {
-                slot.write(value as i32);
+                );
+                for (slot, &value) in dst.iter_mut().zip(src) {
+                    slot.write(value as i32);
+                }
             }
-        }
-        SCV_I64 => {
-            // SAFETY: `v.i` and `buf.data` hold `n` `i64` entries.
-            unsafe { write_slice(buf.data.cast(), opt_slice(v.i, n)) };
-        }
-        SCV_F64 => {
-            // SAFETY: `v.f` and `buf.data` hold `n` `f64` entries.
-            unsafe { write_slice(buf.data.cast(), opt_slice(v.f, n)) };
-        }
-        SCV_CODE => {
-            // SAFETY: `v.codes`, `buf.data`, `v.dict`, and `dict` are valid.
-            unsafe {
+            SCV_I64 => {
+                write_slice(buf.data.cast(), opt_slice(v.i, n));
+            }
+            SCV_F64 => {
+                write_slice(buf.data.cast(), opt_slice(v.f, n));
+            }
+            SCV_CODE => {
                 write_slice(buf.data.cast(), opt_slice(v.codes, n));
                 *dict = src_dict_from_col(&*v.dict);
             }
+            _ => {}
         }
-        _ => {}
-    }
-    let esz = sift_src_vtype_size[l.vtype as usize];
-    // SAFETY: `buf.data` has room for `n + SIFT_SRC_PAD` elements of size `esz`.
-    unsafe { ptr::write_bytes((buf.data as *mut u8).add(n * esz), 0, SIFT_SRC_PAD * esz) };
-    vec.data = buf.data;
-    vec.dict = if l.vtype == SCV_CODE {
-        dict
-    } else {
-        ptr::null()
-    };
-    vec.n = n as i64;
-    vec.isnull = ptr::null();
-    if !v.ovf.is_null() {
-        let nw = col_nwords(n);
-        // SAFETY: `v.ovf` and `buf.ovf` hold `nw` words.
-        unsafe { write_slice(buf.ovf, opt_slice(v.ovf, nw)) };
-        vec.ovf = buf.ovf;
-    }
-    if !v.nulls.is_null() {
-        // SAFETY: the null bitmap covers n rows and the output holds n bytes.
-        let (words, flags) = unsafe {
-            (
+        let esz = sift_src_vtype_size[l.vtype as usize];
+        ptr::write_bytes((buf.data as *mut u8).add(n * esz), 0, SIFT_SRC_PAD * esz);
+        vec.data = buf.data;
+        vec.dict = if l.vtype == SCV_CODE {
+            dict
+        } else {
+            ptr::null()
+        };
+        vec.n = n as i64;
+        vec.isnull = ptr::null();
+        if !v.ovf.is_null() {
+            let nw = col_nwords(n);
+            write_slice(buf.ovf, opt_slice(v.ovf, nw));
+            vec.ovf = buf.ovf;
+        }
+        if !v.nulls.is_null() {
+            let (words, flags) = (
                 opt_slice(v.nulls, n.div_ceil(64)),
                 opt_slice_mut(buf.isnull.cast::<MaybeUninit<u8>>(), n),
-            )
-        };
-        for (&word, chunk) in words.iter().zip(flags.chunks_mut(64)) {
-            for (bit, flag) in chunk.iter_mut().enumerate() {
-                flag.write(((word >> bit) & 1) as u8);
+            );
+            for (&word, chunk) in words.iter().zip(flags.chunks_mut(64)) {
+                for (bit, flag) in chunk.iter_mut().enumerate() {
+                    flag.write(((word >> bit) & 1) as u8);
+                }
             }
+            vec.isnull = buf.isnull;
         }
-        vec.isnull = buf.isnull;
+        nan_values(l, buf.data, buf.isnull, vec);
+        Ok(())
     }
-    // SAFETY: `buf.data`, `buf.isnull`, `vec` are valid.
-    unsafe { nan_values(l, buf.data, buf.isnull, vec) };
-    Ok(())
 }
 
 /// # Safety
@@ -520,31 +492,28 @@ pub(crate) unsafe fn sift_rs_srcsel_ords(
     n: c_int,
     out: *mut *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: `a` is valid; allocates in `CurrentMemoryContext`.
-    let a_ref = unsafe { &*a };
-    let count = n.max(0) as usize;
-    let alloc_n = count.max(1) + SIFT_COL_IDXPAD;
-    // SAFETY: allocates in `CurrentMemoryContext` via `sift_host_alloc`.
-    let ords =
-        unsafe { pg_alloc(ptr::null_mut(), alloc_n * size_of::<u32>(), 8, false)? }.cast::<u32>();
-    // SAFETY: rows covers count ordinals, and ords includes the trailing padding.
-    let (rows, slots) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let a_ref = &*a;
+        let count = n.max(0) as usize;
+        let alloc_n = count.max(1) + SIFT_COL_IDXPAD;
+        let ords = pg_alloc(ptr::null_mut(), alloc_n * size_of::<u32>(), 8, false)?.cast::<u32>();
+        let (rows, slots) = (
             opt_slice(rows, count),
             opt_slice_mut(ords.cast::<MaybeUninit<u32>>(), count + SIFT_COL_IDXPAD),
-        )
-    };
-    let (values, pad) = slots.split_at_mut(count);
-    for (slot, &row) in values.iter_mut().zip(rows) {
-        slot.write(if a_ref.compact {
-            unsafe { *a_ref.idx.add(row as usize) }
-        } else {
-            row
-        });
+        );
+        let (values, pad) = slots.split_at_mut(count);
+        for (slot, &row) in values.iter_mut().zip(rows) {
+            slot.write(if a_ref.compact {
+                *a_ref.idx.add(row as usize)
+            } else {
+                row
+            });
+        }
+        pad.fill(MaybeUninit::new(0));
+        *out = ords;
+        Ok(())
     }
-    pad.fill(MaybeUninit::new(0));
-    unsafe { *out = ords };
-    Ok(())
 }
 
 pub(crate) unsafe fn srcsel_read_lane_impl(
@@ -556,23 +525,24 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
     dict: *mut SiftSrcDictC,
     vec: &mut SiftSrcVecC,
 ) -> Result<(), SiftError> {
-    let mut info = SiftColLaneInfoC {
-        n: 0,
-        nulls: false,
-        ovf: false,
-        dict: SiftColDictC {
-            n: 0,
-            off: ptr::null(),
-            bytes: ptr::null(),
-            id: 0,
-            order: None,
-            octx: ptr::null(),
-            get: None,
-            gctx: ptr::null(),
-        },
-    };
-    // SAFETY: `cu`, `buf`, `info` are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut info = SiftColLaneInfoC {
+            n: 0,
+            nulls: false,
+            ovf: false,
+            dict: SiftColDictC {
+                n: 0,
+                off: ptr::null(),
+                bytes: ptr::null(),
+                id: 0,
+                order: None,
+                octx: ptr::null(),
+                get: None,
+                gctx: ptr::null(),
+            },
+        };
+
         sift_pg_base::host_result!(sift_rs_col_read_lane(
             cu,
             col,
@@ -580,50 +550,40 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
             buf.data,
             buf.isnull,
             &mut info
-        ))
-    }?;
-    vec.ovf = ptr::null();
-    if info.ovf && !buf.ovf.is_null() {
-        // SAFETY: zero-init `SiftColVecC` before `sift_rs_col_read`.
-        // SAFETY: `cu`, `v` are valid.
-        let v: SiftColVecC = host_out(unsafe { core::mem::zeroed() }, |output, eb| unsafe {
-            sift_rs_col_read(cu, col, ptr::null(), output, eb)
-        })?;
-        let nw = col_nwords(info.n as usize);
-        // SAFETY: `v.ovf` and `buf.ovf` hold `nw` words.
-        unsafe { write_slice(buf.ovf, opt_slice(v.ovf, nw)) };
-        vec.ovf = buf.ovf;
-    } else if info.ovf {
-        // SAFETY: invalidates plans via `SIFT_HOST_TRY`.
-        return Err(unsafe { overflow_error(a.heapoid) });
-    }
-    let n = info.n as usize;
-    let esz = sift_src_vtype_size[l.vtype as usize];
-    // SAFETY: `buf.data` has room for `n + SIFT_SRC_PAD` values.
-    unsafe { ptr::write_bytes((buf.data as *mut u8).add(n * esz), 0, SIFT_SRC_PAD * esz) };
-    vec.data = buf.data;
-    vec.n = n as i64;
-    vec.isnull = if info.nulls { buf.isnull } else { ptr::null() };
-    vec.dict = ptr::null();
-    vec.eoff = if a.compact {
-        ptr::null()
-    } else {
-        // SAFETY: `cu`, `eoff` are valid.
-        let eoff = host_out(ptr::null(), |output, err| unsafe {
-            sift_rs_col_group_offsets(cu, col, output, err)
-        })?;
-        eoff
-    };
-    // SAFETY: `buf.data`, `buf.isnull`, `vec` are valid.
-    unsafe { nan_values(l, buf.data, buf.isnull, vec) };
-    if l.vtype == SCV_CODE {
-        // SAFETY: `dict` is valid writable memory.
-        unsafe {
+        ))?;
+        vec.ovf = ptr::null();
+        if info.ovf && !buf.ovf.is_null() {
+            let v: SiftColVecC = host_out(core::mem::zeroed(), |output, eb| {
+                sift_rs_col_read(cu, col, ptr::null(), output, eb)
+            })?;
+            let nw = col_nwords(info.n as usize);
+            write_slice(buf.ovf, opt_slice(v.ovf, nw));
+            vec.ovf = buf.ovf;
+        } else if info.ovf {
+            return Err(overflow_error(a.heapoid));
+        }
+        let n = info.n as usize;
+        let esz = sift_src_vtype_size[l.vtype as usize];
+        ptr::write_bytes((buf.data as *mut u8).add(n * esz), 0, SIFT_SRC_PAD * esz);
+        vec.data = buf.data;
+        vec.n = n as i64;
+        vec.isnull = if info.nulls { buf.isnull } else { ptr::null() };
+        vec.dict = ptr::null();
+        vec.eoff = if a.compact {
+            ptr::null()
+        } else {
+            let eoff = host_out(ptr::null(), |output, err| {
+                sift_rs_col_group_offsets(cu, col, output, err)
+            })?;
+            eoff
+        };
+        nan_values(l, buf.data, buf.isnull, vec);
+        if l.vtype == SCV_CODE {
             *dict = src_dict_from_col(&info.dict);
             vec.dict = dict;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety

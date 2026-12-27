@@ -89,19 +89,19 @@ pub unsafe extern "C" fn sift_r3_sf_layout_on_subxact(
 pub unsafe fn sift_r3_stage_note_uncommitted_layout(
     rel: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_sf_register_layout_cbs_try() }?;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let sub = unsafe { sift_r3_uniq_cur_subxid() };
-    UNCOMMITTED_LAYOUTS.with(|c| {
-        let mut v = c.borrow_mut();
-        if !v.iter().any(|&(l, s)| l == loc && s == sub) {
-            v.push((loc, sub));
-        }
-    });
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_r3_sf_register_layout_cbs_try()?;
+        let loc = sift_r3_uniq_rel_locator(rel);
+        let sub = sift_r3_uniq_cur_subxid();
+        UNCOMMITTED_LAYOUTS.with(|c| {
+            let mut v = c.borrow_mut();
+            if !v.iter().any(|&(l, s)| l == loc && s == sub) {
+                v.push((loc, sub));
+            }
+        });
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -111,26 +111,26 @@ pub unsafe fn sift_r3_stage_del_pages(
     n_out: &mut c_int,
     out: &mut *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    *n_out = 0;
-    *out = ptr::null_mut();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ndels = unsafe { *st_ndels_mut(st.cast_mut()) } as usize;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if ndels == 0 || !unsafe { sift_r3_sf_is_serializable() } {
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *n_out = 0;
+        *out = ptr::null_mut();
+        let ndels = (*st_ndels_mut(st.cast_mut())) as usize;
+        if ndels == 0 || !sift_r3_sf_is_serializable() {
+            return Ok(());
+        }
+        let dels = st_dels(st);
+        let mut blks: Vec<u32> = (0..ndels)
+            .map(|i| ((*dels.add(i)).tid >> 16) as u32)
+            .collect();
+        blks.sort_unstable();
+        blks.dedup();
+        let pages = scope_alloc(blks.len().max(1) * 4, false)?.cast::<u32>();
+        sift_pg_base::guard::write_slice(pages, blks.as_ref());
+        *n_out = blks.len() as c_int;
+        *out = pages;
+        Ok(())
     }
-    let dels = st_dels(st);
-    let mut blks: Vec<u32> = (0..ndels)
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        .map(|i| (unsafe { (*dels.add(i)).tid } >> 16) as u32)
-        .collect();
-    blks.sort_unstable();
-    blks.dedup();
-    let pages = scope_alloc(blks.len().max(1) * 4, false)?.cast::<u32>();
-    unsafe { sift_pg_base::guard::write_slice(pages, blks.as_ref()) };
-    *n_out = blks.len() as c_int;
-    *out = pages;
-    Ok(())
 }
 
 /// # Safety
@@ -164,56 +164,46 @@ pub unsafe fn sift_r3_stage_flush_deletes(
     st: *mut sift_abi::HostTransactionStage,
     at_end: bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: reads `st->ndels`.
-    let ndels = unsafe { *st_ndels_mut(st) };
-    if ndels <= 0 {
-        return Ok(());
-    }
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: creates scratch context under `TopTransactionContext`.
-    let sc = unsafe {
-        sift_r3_dv_alloc_scratch_cx(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ndels = *st_ndels_mut(st);
+        if ndels <= 0 {
+            return Ok(());
+        }
+        let mut eb = SiftErrBuf::zeroed();
+        let sc = sift_r3_dv_alloc_scratch_cx(
             sift_r3_uniq_top_xact_cx(),
             c"sift stage deletes".as_ptr(),
             &mut eb,
-        )
-    };
-    if sc.is_null() {
-        return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-    }
-    // SAFETY: switches into `sc`, always restored after closure.
-    let caller = unsafe { sift_r3_mcxt_switch(sc.cast()) };
-    let res = (|| -> Result<(), sift_host::SiftError> {
-        let n = ndels as usize;
-        let v: *mut CStageDel = if at_end {
-            st_dels(st)
-        } else {
-            let bytes = n * core::mem::size_of::<CStageDel>();
-            let copy = scope_alloc(bytes, false)?.cast::<CStageDel>();
-            // SAFETY: copies `n` `CStageDel` entries into scratch context.
-            unsafe { ptr::copy_nonoverlapping(st_dels(st), copy, n) };
-            copy
-        };
-        // SAFETY: sorts `v[..n]` in place via Rust `sift_rs_stage_sort_dels`.
-        let _ =
-            unsafe { crate::guard::run_ffi(ptr::null_mut(), || sift_rs_stage_sort_dels(v, ndels)) };
-        let mut top_xid = 0u32;
-        // SAFETY: records phase visit and gets top xid if `at_end`.
-        let rc_p = unsafe {
-            sift_r3_sf_del_flush_aux(if at_end { 1 } else { 0 }, st, 0, &mut top_xid, &mut eb)
-        };
-        if rc_p != SiftStatus::Ok {
-            return Err(err_from_buf(rc_p, &eb));
+        );
+        if sc.is_null() {
+            return Err(err_from_buf(SiftStatus::ErrOom, &eb));
         }
-        let spec = st_spec(st);
-        let mut i: c_int = 0;
-        while i < ndels {
-            // SAFETY: `v[i]` is within `0..ndels`; `key` sits at byte offset 0 (`_head`).
-            let mut key_ptr: *const u8 = unsafe { (*v.add(i as usize))._head.as_ptr() };
-            let (mut part_id, mut r_lo, mut r_hi) =
-                (0u64, [0u8; SIFT_BOUND_BYTES], [0u8; SIFT_BOUND_BYTES]);
-            // SAFETY: routes `key_ptr` via manifest router.
-            unsafe {
+        let caller = sift_r3_mcxt_switch(sc.cast());
+        let res = (|| -> Result<(), sift_host::SiftError> {
+            let n = ndels as usize;
+            let v: *mut CStageDel = if at_end {
+                st_dels(st)
+            } else {
+                let bytes = n * core::mem::size_of::<CStageDel>();
+                let copy = scope_alloc(bytes, false)?.cast::<CStageDel>();
+                ptr::copy_nonoverlapping(st_dels(st), copy, n);
+                copy
+            };
+            let _ = crate::guard::run_ffi(ptr::null_mut(), || sift_rs_stage_sort_dels(v, ndels));
+            let mut top_xid = 0u32;
+            let rc_p =
+                sift_r3_sf_del_flush_aux(if at_end { 1 } else { 0 }, st, 0, &mut top_xid, &mut eb);
+            if rc_p != SiftStatus::Ok {
+                return Err(err_from_buf(rc_p, &eb));
+            }
+            let spec = st_spec(st);
+            let mut i: c_int = 0;
+            while i < ndels {
+                let mut key_ptr: *const u8 = (*v.add(i as usize))._head.as_ptr();
+                let (mut part_id, mut r_lo, mut r_hi) =
+                    (0u64, [0u8; SIFT_BOUND_BYTES], [0u8; SIFT_BOUND_BYTES]);
+
                 host_result!(sift_r3_l0_manifest_route_try(
                     rel,
                     st_routing_mut(st),
@@ -221,12 +211,9 @@ pub unsafe fn sift_r3_stage_flush_deletes(
                     &mut part_id,
                     r_lo.as_mut_ptr(),
                     r_hi.as_mut_ptr()
-                ))
-            }?;
-            let (mut from, mut to, mut nupd) = (i, i, 0);
-            // SAFETY: finds delete run within `[r_lo, r_hi)`.
-            let _ = unsafe {
-                crate::guard::run_ffi(ptr::null_mut(), || {
+                ))?;
+                let (mut from, mut to, mut nupd) = (i, i, 0);
+                let _ = crate::guard::run_ffi(ptr::null_mut(), || {
                     sift_rs_stage_find_del_run(
                         v,
                         ndels,
@@ -237,22 +224,17 @@ pub unsafe fn sift_r3_stage_flush_deletes(
                         &mut to,
                         &mut nupd,
                     )
-                })
-            };
-            let nr = to - from + nupd;
-            if nr >= SIFT_BULK_DEL_MIN as c_int {
-                let mut recs = ptr::null_mut();
-                let mut nrecs: c_int = 0;
-                // SAFETY: builds `SiftPendDelRec` array in scratch context.
-                unsafe {
+                });
+                let nr = to - from + nupd;
+                if nr >= SIFT_BULK_DEL_MIN as c_int {
+                    let mut recs = ptr::null_mut();
+                    let mut nrecs: c_int = 0;
+
                     sift_rs_stage_build_run_recs(
                         v, from, to, nupd, at_end, top_xid, &mut recs, &mut nrecs,
-                    )
-                }?;
-                let mut ok = false;
-                // SAFETY: routes bulk deletes via Rust `sift_r3_del_route_range`.
-                let rc_d = unsafe {
-                    sift_r3_del_route_range(
+                    )?;
+                    let mut ok = false;
+                    let rc_d = sift_r3_del_route_range(
                         rel,
                         part_id,
                         r_lo.as_ptr(),
@@ -262,29 +244,28 @@ pub unsafe fn sift_r3_stage_flush_deletes(
                         spec,
                         &mut ok,
                         &mut eb,
-                    )
-                };
-                // SAFETY: frees `recs`.
-                unsafe { scope_free(recs) };
-                if rc_d != SiftStatus::Ok {
-                    return Err(err_from_buf(rc_d, &eb));
-                }
-                if ok {
-                    // SAFETY: increments `sift_route_stats.deletes`.
-                    let _ = unsafe {
-                        sift_r3_sf_del_flush_aux(3, st, (to - i) as u64, ptr::null_mut(), &mut eb)
-                    };
-                    i = to;
+                    );
+                    scope_free(recs);
+                    if rc_d != SiftStatus::Ok {
+                        return Err(err_from_buf(rc_d, &eb));
+                    }
+                    if ok {
+                        let _ = sift_r3_sf_del_flush_aux(
+                            3,
+                            st,
+                            (to - i) as u64,
+                            ptr::null_mut(),
+                            &mut eb,
+                        );
+                        i = to;
+                        continue;
+                    }
+                    let _ = sift_r3_sf_del_flush_aux(2, st, 0, ptr::null_mut(), &mut eb);
                     continue;
                 }
-                // SAFETY: resets manifest route cache.
-                let _ = unsafe { sift_r3_sf_del_flush_aux(2, st, 0, ptr::null_mut(), &mut eb) };
-                continue;
-            }
-            let mut e_buf = [0u64; 32];
-            let mut locked = false;
-            // SAFETY: locks partition range via Rust `sift_r3_l0_lock_range`.
-            unsafe {
+                let mut e_buf = [0u64; 32];
+                let mut locked = false;
+
                 sift_r3_l0_lock_range(
                     rel,
                     part_id,
@@ -292,92 +273,70 @@ pub unsafe fn sift_r3_stage_flush_deletes(
                     r_hi.as_ptr(),
                     e_buf.as_mut_ptr().cast(),
                     &mut locked,
-                )
-            }?;
-            if !locked {
-                // SAFETY: resets manifest route cache before locking part by key.
-                let _ = unsafe { sift_r3_sf_del_flush_aux(2, st, 0, ptr::null_mut(), &mut eb) };
-                let mut id = part_id;
-                // SAFETY: locks partition by `key_ptr`.
-                let rc_lp = unsafe {
-                    sift_r3_l0_manifest_lock_part_try(
+                )?;
+                if !locked {
+                    let _ = sift_r3_sf_del_flush_aux(2, st, 0, ptr::null_mut(), &mut eb);
+                    let mut id = part_id;
+                    let rc_lp = sift_r3_l0_manifest_lock_part_try(
                         rel,
                         &mut id,
                         &mut key_ptr,
                         e_buf.as_mut_ptr().cast(),
                         &mut eb,
-                    )
-                };
-                if rc_lp != SiftStatus::Ok {
-                    return Err(err_from_buf(rc_lp, &eb));
+                    );
+                    if rc_lp != SiftStatus::Ok {
+                        return Err(err_from_buf(rc_lp, &eb));
+                    }
                 }
-            }
-            // SiftPartitionEntry layout: part_id at 0 (u64), key_lo at 8 ([u8;40]), key_hi at 48 ([u8;40]).
-            let ep = e_buf.as_ptr().cast::<u8>();
-            // SAFETY: reads locked entry's `part_id`, `key_lo`, `key_hi`.
-            let (e_pid, e_lo, e_hi) = unsafe { (*ep.cast::<u64>(), ep.add(8), ep.add(48)) };
-            let (mut from2, mut to2, mut nupd2) = (i, i, 0);
-            // SAFETY: recomputes run within locked entry bounds.
-            let _ = unsafe {
-                crate::guard::run_ffi(ptr::null_mut(), || {
+                // SiftPartitionEntry layout: part_id at 0 (u64), key_lo at 8 ([u8;40]), key_hi at 48 ([u8;40]).
+                let ep = e_buf.as_ptr().cast::<u8>();
+                let (e_pid, e_lo, e_hi) = (*ep.cast::<u64>(), ep.add(8), ep.add(48));
+                let (mut from2, mut to2, mut nupd2) = (i, i, 0);
+                let _ = crate::guard::run_ffi(ptr::null_mut(), || {
                     sift_rs_stage_find_del_run(
                         v, ndels, i, e_lo, e_hi, &mut from2, &mut to2, &mut nupd2,
                     )
-                })
-            };
-            let mut recs = ptr::null_mut();
-            let mut nrecs: c_int = 0;
-            // SAFETY: builds `SiftPendDelRec` array.
-            let rc_b = unsafe {
-                crate::guard::run_ffi(&mut eb, || {
+                });
+                let mut recs = ptr::null_mut();
+                let mut nrecs: c_int = 0;
+                let rc_b = crate::guard::run_ffi(&mut eb, || {
                     sift_rs_stage_build_run_recs(
                         v, from2, to2, nupd2, at_end, top_xid, &mut recs, &mut nrecs,
                     )
-                })
-            };
-            if rc_b != SiftStatus::Ok {
-                // SAFETY: releases partition lock on error.
-                unsafe { sift_r3_l0_part_lock_release(rel, e_pid, PART_LOCK_CHANGE) };
-                return Err(err_from_buf(rc_b, &eb));
-            }
-            let mut bslab = 0u32;
-            // SAFETY: routes deletes under partition lock via Rust `sift_r3_del_route`.
-            let rc_dr = unsafe {
-                crate::guard::run_ffi(&mut eb, || {
+                });
+                if rc_b != SiftStatus::Ok {
+                    sift_r3_l0_part_lock_release(rel, e_pid, PART_LOCK_CHANGE);
+                    return Err(err_from_buf(rc_b, &eb));
+                }
+                let mut bslab = 0u32;
+                let rc_dr = crate::guard::run_ffi(&mut eb, || {
                     sift_r3_del_route(rel, e_pid, e_lo, recs, nrecs, spec, &mut bslab)
-                })
-            };
-            // SAFETY: releases partition lock unconditionally and frees `recs`.
-            unsafe {
+                });
+
                 sift_r3_l0_part_lock_release(rel, e_pid, PART_LOCK_CHANGE);
                 scope_free(recs);
+
+                if rc_dr != SiftStatus::Ok {
+                    return Err(err_from_buf(rc_dr, &eb));
+                }
+                sift_r3_del_route_finish(rel, e_pid, e_lo, spec, bslab)?;
+                let _ = sift_r3_sf_del_flush_aux(3, st, (to2 - i) as u64, ptr::null_mut(), &mut eb);
+                i = to2;
             }
-            if rc_dr != SiftStatus::Ok {
-                return Err(err_from_buf(rc_dr, &eb));
-            }
-            // SAFETY: finishes delete routing via Rust `sift_r3_del_route_finish`.
-            unsafe { sift_r3_del_route_finish(rel, e_pid, e_lo, spec, bslab) }?;
-            // SAFETY: increments `sift_route_stats.deletes`.
-            let _ = unsafe {
-                sift_r3_sf_del_flush_aux(3, st, (to2 - i) as u64, ptr::null_mut(), &mut eb)
-            };
-            i = to2;
+            Ok(())
+        })();
+        {
+            let _ = sift_r3_mcxt_switch(caller);
+            sift_r3_rb_ctx_delete(sc.cast());
         }
-        Ok(())
-    })();
-    // SAFETY: always restores caller context and deletes scratch context.
-    unsafe {
-        let _ = sift_r3_mcxt_switch(caller);
-        sift_r3_rb_ctx_delete(sc.cast());
-    }
-    res?;
-    // SAFETY: clears staged deletes and resets delete hash index.
-    unsafe {
+        res?;
+
         *st_ndels_mut(st) = 0;
         *st_dels_disordered_mut(st) = false;
         sift_r3_stage_del_index_reset(st)?;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -574,9 +533,7 @@ pub(crate) unsafe fn sift_r3_sf_bulk_check_try(
     };
     if written {
         let rc = unsafe { crate::guard::run_ffi(err, || sift_r3_stage_renew_part(st, victim)) };
-        if rc != SiftStatus::Ok {
-            return rc;
-        }
+        sift_pg_base::try_status!(rc);
         let rc = unsafe { sift_r3_sf_on_stage_written_try(rel, err) };
         if rc != SiftStatus::Ok {
             return rc;
@@ -630,9 +587,7 @@ pub(crate) unsafe fn sift_r3_sf_flush_rows_try(
             SIFT_STAGE_FLUSH as i32
         };
         let rc = unsafe { sift_r3_stg_host_event_try(rel, st, ev, 0, 0, err) };
-        if rc != SiftStatus::Ok {
-            return rc;
-        }
+        sift_pg_base::try_status!(rc);
         if unsafe { *st_nparts_mut(st) } > 0 {
             sift_pg_base::try_status!(flush_once(err));
         }

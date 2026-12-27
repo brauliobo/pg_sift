@@ -7,23 +7,23 @@ unsafe fn sub_months_dsets_exact(
     dsets: u32,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    let mut rem = 0u32;
-    for i in 0..(months.n as usize) {
-        let mut ml = SiftScopeSubLossC {
-            dsets,
-            ..Default::default()
-        };
-        // SAFETY: `i < months.n`.
-        let me = unsafe { &mut *months.e.add(i) };
-        // SAFETY: prunes distinct sets in month `i`.
-        let st =
-            unsafe { sub_cube_dsets_exact(&mut me.cube, gone, me.month_id, part_id, &mut ml, err) };
-        if !st.is_ok() {
-            return Err(st);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut rem = 0u32;
+        for i in 0..(months.n as usize) {
+            let mut ml = SiftScopeSubLossC {
+                dsets,
+                ..Default::default()
+            };
+            let me = &mut *months.e.add(i);
+            let st = sub_cube_dsets_exact(&mut me.cube, gone, me.month_id, part_id, &mut ml, err);
+            if !st.is_ok() {
+                return Err(st);
+            }
+            rem |= ml.dsets;
         }
-        rem |= ml.dsets;
+        Ok(rem)
     }
-    Ok(rem)
 }
 
 /// FFI entrypoint for `sift_scope_sub_dsets_exact`.
@@ -39,51 +39,48 @@ pub unsafe fn sift_rs_f2a_scope_sub_dsets_exact(
     loss_ex: *mut SiftScopeSubLossC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pointers are valid.
-    let (sr, la, lm, le) = unsafe { (&mut *st_in, &mut *loss_all, &mut *loss_mo, &mut *loss_ex) };
-    // SAFETY: prunes distinct sets in `all`.
-    crate::try_status!(unsafe {
-        sub_cube_dsets_exact(&mut sr.all, gone, SIFT_SCOPE_NO_MONTH, part_id, la, err)
-    });
-    if sr.has_time && lm.dsets != 0 {
-        // SAFETY: prunes distinct sets across all months.
-        lm.dsets =
-            match unsafe { sub_months_dsets_exact(&mut sr.months, gone, part_id, lm.dsets, err) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sr, la, lm, le) = (&mut *st_in, &mut *loss_all, &mut *loss_mo, &mut *loss_ex);
+        crate::try_status!(sub_cube_dsets_exact(
+            &mut sr.all,
+            gone,
+            SIFT_SCOPE_NO_MONTH,
+            part_id,
+            la,
+            err
+        ));
+        if sr.has_time && lm.dsets != 0 {
+            lm.dsets = match sub_months_dsets_exact(&mut sr.months, gone, part_id, lm.dsets, err) {
                 Ok(v) => v,
                 Err(st) => return st,
             };
-    }
-    if !sr.excl.is_null() && le.dsets != 0 {
-        // SAFETY: `sr.excl` is non-null.
-        let ex = unsafe { &mut *sr.excl };
-        let mut el = SiftScopeSubLossC {
-            dsets: le.dsets,
-            ..Default::default()
-        };
-        // SAFETY: prunes distinct sets in `excl->all`.
-        crate::try_status!(unsafe {
-            sub_cube_dsets_exact(
+        }
+        if !sr.excl.is_null() && le.dsets != 0 {
+            let ex = &mut *sr.excl;
+            let mut el = SiftScopeSubLossC {
+                dsets: le.dsets,
+                ..Default::default()
+            };
+            crate::try_status!(sub_cube_dsets_exact(
                 &mut ex.all,
                 gone,
                 SIFT_SCOPE_NO_MONTH,
                 part_id,
                 &mut el,
                 err,
-            )
-        });
-        let mut rem = el.dsets;
-        if sr.has_time {
-            // SAFETY: prunes distinct sets across excluded months.
-            rem |= match unsafe {
-                sub_months_dsets_exact(&mut ex.months, gone, part_id, le.dsets, err)
-            } {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            ));
+            let mut rem = el.dsets;
+            if sr.has_time {
+                rem |= match sub_months_dsets_exact(&mut ex.months, gone, part_id, le.dsets, err) {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
+            }
+            le.dsets = rem;
         }
-        le.dsets = rem;
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 struct PartSubEntry {
@@ -163,36 +160,35 @@ unsafe fn psub_find_or_load(
     pid: u64,
     err: *mut SiftErrBuf,
 ) -> Result<Option<&mut PartSubEntry>, SiftStatus> {
-    if let Some(pos) = ctx.parts.iter().position(|e| e.part_id == pid) {
-        return Ok(Some(&mut ctx.parts[pos]));
-    }
-    // SAFETY: zero-initialized placeholder `SiftKeySubStateC` (valid when `loaded == false`).
-    let zero_st = unsafe { core::mem::zeroed::<SiftKeySubStateC>() };
-    let mut entry = PartSubEntry {
-        part_id: pid,
-        loaded: false,
-        has_days: false,
-        time_all: false,
-        time_mo: false,
-        time_day: false,
-        time_ex: false,
-        loss_all: SiftScopeSubLossC::default(),
-        loss_mo: SiftScopeSubLossC::default(),
-        loss_day: SiftScopeSubLossC::default(),
-        loss_ex: SiftScopeSubLossC::default(),
-        st: zero_st,
-    };
-    if ctx.lo == ctx.hi {
-        ctx.parts.push(entry);
-        return Ok(ctx.parts.last_mut());
-    }
-    for i in ctx.lo..ctx.hi {
-        let mut ep = 0u64;
-        let mut cube_off = 0u64;
-        let mut cube_len = 0u32;
-        // SAFETY: reads contribution directory entry.
-        let st = unsafe {
-            sift_rs_f2a_v3_contrib_entry_at(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if let Some(pos) = ctx.parts.iter().position(|e| e.part_id == pid) {
+            return Ok(Some(&mut ctx.parts[pos]));
+        }
+        let zero_st = core::mem::zeroed::<SiftKeySubStateC>();
+        let mut entry = PartSubEntry {
+            part_id: pid,
+            loaded: false,
+            has_days: false,
+            time_all: false,
+            time_mo: false,
+            time_day: false,
+            time_ex: false,
+            loss_all: SiftScopeSubLossC::default(),
+            loss_mo: SiftScopeSubLossC::default(),
+            loss_day: SiftScopeSubLossC::default(),
+            loss_ex: SiftScopeSubLossC::default(),
+            st: zero_st,
+        };
+        if ctx.lo == ctx.hi {
+            ctx.parts.push(entry);
+            return Ok(ctx.parts.last_mut());
+        }
+        for i in ctx.lo..ctx.hi {
+            let mut ep = 0u64;
+            let mut cube_off = 0u64;
+            let mut cube_len = 0u32;
+            let st = sift_rs_f2a_v3_contrib_entry_at(
                 ctx.old,
                 ctx.is_v3,
                 ctx.dir_off,
@@ -201,64 +197,52 @@ unsafe fn psub_find_or_load(
                 &mut cube_off,
                 &mut cube_len,
                 err,
-            )
-        };
-        if !st.is_ok() {
-            return Err(st);
-        }
-        if ep != pid {
-            continue;
-        }
-        // SAFETY: `ctx.blob_sec` is valid.
-        let bsec = unsafe { &*ctx.blob_sec };
-        if cube_off > bsec.len || u64::from(cube_len) > bsec.len - cube_off {
-            return Ok(None);
-        }
-        // SAFETY: initializes `entry.st`.
-        crate::check_status(unsafe {
-            sift_rs_f2a_scope_sub_state_init(
+            );
+            if !st.is_ok() {
+                return Err(st);
+            }
+            if ep != pid {
+                continue;
+            }
+            let bsec = &*ctx.blob_sec;
+            if cube_off > bsec.len || u64::from(cube_len) > bsec.len - cube_off {
+                return Ok(None);
+            }
+            crate::check_status(sift_rs_f2a_scope_sub_state_init(
                 &mut entry.st,
                 ctx.shape,
                 ctx.has_time,
                 ctx.dual_excl,
                 ctx.null_filt,
                 err,
-            )
-        })?;
-        let mut owned = ptr::null_mut();
-        let mut bytes = ptr::null();
-        // SAFETY: views contribution blob.
-        let st = unsafe {
-            sift_f2a_bytes_view(
+            ))?;
+            let mut owned = ptr::null_mut();
+            let mut bytes = ptr::null();
+            let st = sift_f2a_bytes_view(
                 ctx.blob_sec,
                 cube_off,
                 u64::from(cube_len),
                 &mut owned,
                 &mut bytes,
                 err,
-            )
-        };
-        if !st.is_ok() {
-            // SAFETY: frees `entry.st`.
-            unsafe { sift_scope_sub_state_free(&mut entry.st) };
-            return Err(st);
-        }
-        if (cube_len as usize) >= size_of::<SiftScopePartContribBlobHdrC>() {
-            let mut bhdr = SiftScopePartContribBlobHdrC::default();
-            // SAFETY: copies blob header.
-            unsafe {
+            );
+            if !st.is_ok() {
+                sift_scope_sub_state_free(&mut entry.st);
+                return Err(st);
+            }
+            if (cube_len as usize) >= size_of::<SiftScopePartContribBlobHdrC>() {
+                let mut bhdr = SiftScopePartContribBlobHdrC::default();
+
                 ptr::copy_nonoverlapping(
                     bytes.cast::<u8>(),
                     ptr::from_mut(&mut bhdr).cast::<u8>(),
                     size_of::<SiftScopePartContribBlobHdrC>(),
                 );
+
+                entry.has_days = bhdr.days_len > 0;
             }
-            entry.has_days = bhdr.days_len > 0;
-        }
-        let mut ok = false;
-        // SAFETY: folds contribution blob.
-        let st = unsafe {
-            sift_rs_f2a_pcontrib_fold_blob(
+            let mut ok = false;
+            let st = sift_rs_f2a_pcontrib_fold_blob(
                 bytes,
                 cube_len,
                 ctx.shape,
@@ -270,23 +254,21 @@ unsafe fn psub_find_or_load(
                 &mut entry.st.excl,
                 &mut ok,
                 err,
-            )
-        };
-        // SAFETY: frees view copy if allocated.
-        unsafe { pfree(owned) };
-        if !st.is_ok() || !ok {
-            // SAFETY: frees `entry.st`.
-            unsafe { sift_scope_sub_state_free(&mut entry.st) };
-            if !st.is_ok() {
-                return Err(st);
+            );
+            pfree(owned);
+            if !st.is_ok() || !ok {
+                sift_scope_sub_state_free(&mut entry.st);
+                if !st.is_ok() {
+                    return Err(st);
+                }
+                return Ok(None);
             }
-            return Ok(None);
+            entry.loaded = true;
+            ctx.parts.push(entry);
+            return Ok(ctx.parts.last_mut());
         }
-        entry.loaded = true;
-        ctx.parts.push(entry);
-        return Ok(ctx.parts.last_mut());
+        Ok(None)
     }
-    Ok(None)
 }
 
 unsafe fn psub_with_entry(
@@ -297,34 +279,32 @@ unsafe fn psub_with_entry(
     err: *mut SiftErrBuf,
     on_loaded: impl FnOnce(&mut PartSubEntry) -> Result<bool, SiftStatus>,
 ) -> SiftStatus {
-    if ctx_v.is_null() || pid == 0 || n == 0 {
-        // SAFETY: `ok_out` is valid.
-        *ok_out = true;
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `ctx_v` was created by `sift_rs_f2a_psub_begin`.
-    let ctx = unsafe { &mut *ctx_v };
-    // SAFETY: finds or loads partition entry.
-    let e = match unsafe { psub_find_or_load(ctx, pid, err) } {
-        Ok(Some(v)) => v,
-        Ok(None) => {
-            // SAFETY: `ok_out` is valid.
-            *ok_out = false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ctx_v.is_null() || pid == 0 || n == 0 {
+            *ok_out = true;
             return SiftStatus::Ok;
         }
-        Err(st) => return st,
-    };
-    let ok = if e.loaded {
-        match on_loaded(e) {
-            Ok(v) => v,
+        let ctx = &mut *ctx_v;
+        let e = match psub_find_or_load(ctx, pid, err) {
+            Ok(Some(v)) => v,
+            Ok(None) => {
+                *ok_out = false;
+                return SiftStatus::Ok;
+            }
             Err(st) => return st,
-        }
-    } else {
-        true
-    };
-    // SAFETY: `ok_out` is valid.
-    *ok_out = ok;
-    SiftStatus::Ok
+        };
+        let ok = if e.loaded {
+            match on_loaded(e) {
+                Ok(v) => v,
+                Err(st) => return st,
+            }
+        } else {
+            true
+        };
+        *ok_out = ok;
+        SiftStatus::Ok
+    }
 }
 
 /// FFI entrypoint for `sift_psub_sub_many`.
@@ -420,13 +400,12 @@ pub unsafe fn sift_rs_f2a_psub_add_many(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_repair_plan() };
-    // SAFETY: looks up partition entry and adds `adds[..n]`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        sift_f2a_phase_visit_repair_plan();
+
         psub_with_entry(ctx_v.cast(), pid, n, &mut *(ok_out), err, |e| {
             for i in 0..(n as usize) {
-                // SAFETY: adds `adds[i]` into `e.st`.
                 crate::check_status(sift_rs_f2a_scope_add_gran_into(&mut e.st, adds.add(i), err))?;
             }
             Ok(true)
@@ -457,27 +436,26 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if ctx_v.is_null() {
-        *ok_out = true;
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `ctx_v`, `l2`, `p` are valid.
-    let (ctx, l2r, pr) = unsafe { (&mut *ctx_v, &*l2, &mut *p) };
-    if ctx.parts.is_empty() {
-        *ok_out = true;
-        return SiftStatus::Ok;
-    }
-    let np = ctx.parts.len();
-    let mut rparts_vec = Vec::with_capacity(np);
-    let mut patched_vec: Vec<SiftPatchedPartContribC> = Vec::with_capacity(np);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ctx_v.is_null() {
+            *ok_out = true;
+            return SiftStatus::Ok;
+        }
+        let (ctx, l2r, pr) = (&mut *ctx_v, &*l2, &mut *p);
+        if ctx.parts.is_empty() {
+            *ok_out = true;
+            return SiftStatus::Ok;
+        }
+        let np = ctx.parts.len();
+        let mut rparts_vec = Vec::with_capacity(np);
+        let mut patched_vec: Vec<SiftPatchedPartContribC> = Vec::with_capacity(np);
 
-    for e in &mut ctx.parts {
-        rparts_vec.push(e.part_id);
-        if e.loaded {
-            if !gone.is_null() {
-                // SAFETY: prunes distinct sets in partition entry.
-                let st = unsafe {
-                    sift_rs_f2a_scope_sub_dsets_exact(
+        for e in &mut ctx.parts {
+            rparts_vec.push(e.part_id);
+            if e.loaded {
+                if !gone.is_null() {
+                    let st = sift_rs_f2a_scope_sub_dsets_exact(
                         &mut e.st,
                         gone,
                         e.part_id,
@@ -485,76 +463,65 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
                         &mut e.loss_mo,
                         &mut e.loss_ex,
                         err,
-                    )
-                };
-                if !st.is_ok() {
-                    for pc in &patched_vec {
-                        // SAFETY: frees encoded bytes.
-                        unsafe { pfree(pc.bytes) };
+                    );
+                    if !st.is_ok() {
+                        for pc in &patched_vec {
+                            pfree(pc.bytes);
+                        }
+                        return st;
                     }
-                    return st;
                 }
-            }
-            if psub_has_loss(e) {
-                for pc in &patched_vec {
-                    // SAFETY: frees encoded bytes.
-                    unsafe { pfree(pc.bytes) };
+                if psub_has_loss(e) {
+                    for pc in &patched_vec {
+                        pfree(pc.bytes);
+                    }
+                    *ok_out = false;
+                    return SiftStatus::Ok;
                 }
-                *ok_out = false;
-                return SiftStatus::Ok;
-            }
-            if e.st.all.row_count == 0 {
-                continue;
-            }
-            if ctx.has_time {
-                // SAFETY: sorts partition month/day tables.
-                unsafe {
+                if e.st.all.row_count == 0 {
+                    continue;
+                }
+                if ctx.has_time {
                     sift_smonth_sort(&e.st.months);
                     if e.has_days {
                         sift_sday_sort(&e.st.days);
                     }
                 }
-            }
-            if !e.st.excl.is_null() {
-                // SAFETY: sorts excl month/day tables.
-                unsafe {
-                    let ex = &mut *e.st.excl;
-                    sift_smonth_sort(&ex.months);
-                    if e.has_days {
-                        sift_sday_sort(&ex.days);
+                if !e.st.excl.is_null() {
+                    {
+                        let ex = &mut *e.st.excl;
+                        sift_smonth_sort(&ex.months);
+                        if e.has_days {
+                            sift_sday_sort(&ex.days);
+                        }
                     }
                 }
+            } else if l2r.all.row_count == 0 {
+                continue;
             }
-        } else if l2r.all.row_count == 0 {
-            continue;
-        }
 
-        let st_ref = if e.loaded { &e.st } else { l2r };
-        let has_days = if e.loaded { e.has_days } else { l2r.has_time };
-        // SAFETY: allocates StringInfo buffer.
-        let mut buf = unsafe { crate::f2::cube::stringinfo_new(1024) };
-        let (ex_all, ex_mo, ex_day) = if !st_ref.excl.is_null() {
-            // SAFETY: `st_ref.excl` is non-null.
-            let ex = unsafe { &*st_ref.excl };
-            (
-                ptr::from_ref(&ex.all),
-                if ctx.has_time {
-                    ptr::from_ref(&ex.months)
-                } else {
-                    ptr::null()
-                },
-                if has_days {
-                    ptr::from_ref(&ex.days)
-                } else {
-                    ptr::null()
-                },
-            )
-        } else {
-            (ptr::null(), ptr::null(), ptr::null())
-        };
-        // SAFETY: encodes partition contribution blob.
-        let st = unsafe {
-            sift_rs_f2a_pcontrib_encode(
+            let st_ref = if e.loaded { &e.st } else { l2r };
+            let has_days = if e.loaded { e.has_days } else { l2r.has_time };
+            let mut buf = crate::f2::cube::stringinfo_new(1024);
+            let (ex_all, ex_mo, ex_day) = if !st_ref.excl.is_null() {
+                let ex = &*st_ref.excl;
+                (
+                    ptr::from_ref(&ex.all),
+                    if ctx.has_time {
+                        ptr::from_ref(&ex.months)
+                    } else {
+                        ptr::null()
+                    },
+                    if has_days {
+                        ptr::from_ref(&ex.days)
+                    } else {
+                        ptr::null()
+                    },
+                )
+            } else {
+                (ptr::null(), ptr::null(), ptr::null())
+            };
+            let st = sift_rs_f2a_pcontrib_encode(
                 &st_ref.all,
                 if ctx.has_time {
                     &st_ref.months
@@ -567,49 +534,41 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
                 ex_day,
                 ptr::from_mut(&mut buf).cast::<c_void>(),
                 err,
-            )
-        };
-        if !st.is_ok() {
-            // SAFETY: frees `buf.data` and previously encoded blobs.
-            unsafe { pfree(buf.data) };
-            for pc in &patched_vec {
-                // SAFETY: frees encoded bytes.
-                unsafe { pfree(pc.bytes) };
+            );
+            if !st.is_ok() {
+                pfree(buf.data);
+                for pc in &patched_vec {
+                    pfree(pc.bytes);
+                }
+                return st;
             }
-            return st;
+            patched_vec.push(SiftPatchedPartContribC {
+                part_id: e.part_id,
+                bytes: buf.data,
+                len: buf.len as u32,
+                pad: 0,
+            });
         }
-        patched_vec.push(SiftPatchedPartContribC {
-            part_id: e.part_id,
-            bytes: buf.data,
-            len: buf.len as u32,
-            pad: 0,
-        });
-    }
 
-    rparts_vec.sort_unstable();
-    rparts_vec.dedup();
-    // SAFETY: allocates PG-owned `rebuilt_parts`.
-    let rparts = unsafe { palloc(rparts_vec.len().max(1) * size_of::<u64>(), false) }.cast::<u64>();
-    // SAFETY: copies sorted unique partition ids.
-    unsafe { sift_pg_base::guard::write_slice(rparts, rparts_vec.as_ref()) };
-    pr.rebuilt_parts = rparts;
-    pr.nrebuilt_parts = rparts_vec.len() as u32;
-    if !patched_vec.is_empty() {
-        // SAFETY: allocates PG-owned `patched_pcontrib`.
-        let patched = unsafe {
-            palloc(
+        rparts_vec.sort_unstable();
+        rparts_vec.dedup();
+        let rparts = palloc(rparts_vec.len().max(1) * size_of::<u64>(), false).cast::<u64>();
+        sift_pg_base::guard::write_slice(rparts, rparts_vec.as_ref());
+        pr.rebuilt_parts = rparts;
+        pr.nrebuilt_parts = rparts_vec.len() as u32;
+        if !patched_vec.is_empty() {
+            let patched = palloc(
                 patched_vec.len() * size_of::<SiftPatchedPartContribC>(),
                 false,
             )
+            .cast::<SiftPatchedPartContribC>();
+            sift_pg_base::guard::write_slice(patched, patched_vec.as_ref());
+            pr.patched_pcontrib = patched;
+            pr.npatched_pcontrib = patched_vec.len() as u32;
         }
-        .cast::<SiftPatchedPartContribC>();
-        // SAFETY: copies patched entries.
-        unsafe { sift_pg_base::guard::write_slice(patched, patched_vec.as_ref()) };
-        pr.patched_pcontrib = patched;
-        pr.npatched_pcontrib = patched_vec.len() as u32;
+        *ok_out = true;
+        SiftStatus::Ok
     }
-    *ok_out = true;
-    SiftStatus::Ok
 }
 
 /// C-ABI export for `sift_psub_free`.

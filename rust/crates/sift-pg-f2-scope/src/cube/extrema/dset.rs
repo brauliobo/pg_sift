@@ -413,7 +413,7 @@ pub(crate) fn dim_key_checked(
     Ok(i64::from(unsafe { *dm.add(v as usize) }))
 }
 
-pub(crate) unsafe fn dset_mark_overflow(s: &mut SiftScopeDSetC) {
+pub(crate) fn dset_mark_overflow(s: &mut SiftScopeDSetC) {
     if !s.ids.is_null() {
         // SAFETY: `s.ids` was allocated in PG `MemoryContext`.
         unsafe { pfree(s.ids) };
@@ -460,69 +460,65 @@ pub(crate) fn dset_full_has(s: &SiftScopeDSetC, ids: &[i64]) -> bool {
     true
 }
 
-pub(crate) unsafe fn dset_norm(s: &mut SiftScopeDSetC) {
-    if s.overflow || s.sorted == s.n || s.ids.is_null() {
-        return;
-    }
-    let sorted = s.sorted as usize;
-    let total = s.n as usize;
-    // SAFETY: `s.ids` has `total` initialized elements.
-    let ids = unsafe { slice::from_raw_parts_mut(s.ids, total) };
-    ids[sorted..total].sort_unstable();
-    if sorted == 0 {
+pub(crate) fn dset_norm(s: &mut SiftScopeDSetC) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.overflow || s.sorted == s.n || s.ids.is_null() {
+            return;
+        }
+        let sorted = s.sorted as usize;
+        let total = s.n as usize;
+        let ids = slice::from_raw_parts_mut(s.ids, total);
+        ids[sorted..total].sort_unstable();
+        if sorted == 0 {
+            let mut u = 0usize;
+            for k in 0..total {
+                if u == 0 || ids[u - 1] != ids[k] {
+                    if u == SIFT_SCOPE_DSET_CAP as usize {
+                        dset_mark_overflow(s);
+                        return;
+                    }
+                    ids[u] = ids[k];
+                    u += 1;
+                }
+            }
+            s.n = u as u32;
+            s.sorted = u as u32;
+            return;
+        }
+        let mcap = total.min(SIFT_SCOPE_DSET_CAP as usize);
+        let merged_ptr = palloc(mcap * size_of::<i64>(), false).cast::<i64>();
+        if merged_ptr.is_null() {
+            return;
+        }
+        let merged = slice::from_raw_parts_mut(merged_ptr, mcap);
+        let mut i = 0usize;
+        let mut j = sorted;
         let mut u = 0usize;
-        for k in 0..total {
-            if u == 0 || ids[u - 1] != ids[k] {
+        while i < sorted || j < total {
+            let v = if j == total || (i < sorted && ids[i] <= ids[j]) {
+                let val = ids[i];
+                i += 1;
+                val
+            } else {
+                let val = ids[j];
+                j += 1;
+                val
+            };
+            if u == 0 || merged[u - 1] != v {
                 if u == SIFT_SCOPE_DSET_CAP as usize {
-                    // SAFETY: marks overflow and frees `s.ids`.
-                    unsafe { dset_mark_overflow(s) };
+                    pfree(merged_ptr);
+                    dset_mark_overflow(s);
+
                     return;
                 }
-                ids[u] = ids[k];
+                merged[u] = v;
                 u += 1;
             }
         }
+        ids[..u].copy_from_slice(&merged[..u]);
+        pfree(merged_ptr);
         s.n = u as u32;
         s.sorted = u as u32;
-        return;
     }
-    let mcap = total.min(SIFT_SCOPE_DSET_CAP as usize);
-    // SAFETY: allocates temporary merge buffer in `CurrentMemoryContext`.
-    let merged_ptr = unsafe { palloc(mcap * size_of::<i64>(), false) }.cast::<i64>();
-    if merged_ptr.is_null() {
-        return;
-    }
-    // SAFETY: `merged_ptr` is writable for `mcap` elements.
-    let merged = unsafe { slice::from_raw_parts_mut(merged_ptr, mcap) };
-    let mut i = 0usize;
-    let mut j = sorted;
-    let mut u = 0usize;
-    while i < sorted || j < total {
-        let v = if j == total || (i < sorted && ids[i] <= ids[j]) {
-            let val = ids[i];
-            i += 1;
-            val
-        } else {
-            let val = ids[j];
-            j += 1;
-            val
-        };
-        if u == 0 || merged[u - 1] != v {
-            if u == SIFT_SCOPE_DSET_CAP as usize {
-                // SAFETY: frees temporary buffer and marks overflow.
-                unsafe {
-                    pfree(merged_ptr);
-                    dset_mark_overflow(s);
-                }
-                return;
-            }
-            merged[u] = v;
-            u += 1;
-        }
-    }
-    ids[..u].copy_from_slice(&merged[..u]);
-    // SAFETY: frees temporary buffer.
-    unsafe { pfree(merged_ptr) };
-    s.n = u as u32;
-    s.sorted = u as u32;
 }

@@ -26,7 +26,7 @@ pub(super) struct RefreshStreamArgs<'a> {
     pub(super) err: *mut SiftErrBuf,
 }
 
-pub(super) unsafe fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftStatus {
+pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftStatus {
     let RefreshStreamArgs {
         job,
         src,

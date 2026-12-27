@@ -43,30 +43,29 @@ const fn pag_cell_size(c: &CSiftPreaggCubeDesc) -> usize {
     144 + (c.nmeasures as usize) * 48 + bins + fact + ndist * 8 + (c.nsketches as usize) * 8
 }
 
-unsafe fn map_key_matches(o: &CSiftF2GranOffer, leaf: c_int, parent: c_int) -> bool {
-    if o.schema.is_null() {
-        return false;
-    }
-    // SAFETY: `o.schema` is valid.
-    // SAFETY: `o.schema.cols` holds `ncols` entries.
-    let (ncols, cols) = unsafe { ((*o.schema).ncols, (*o.schema).cols) };
-    for (c, d) in unsafe { sift_pg_base::guard::opt_slice(cols, ncols.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        if i32::from(d.parent) == parent {
-            // SAFETY: `c < ncols` indexes `o.phys`.
-            if unsafe { o.offer_leaf(c as c_int) } == leaf {
-                if d.path.is_null() {
-                    return false;
+fn map_key_matches(o: &CSiftF2GranOffer, leaf: c_int, parent: c_int) -> bool {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if o.schema.is_null() {
+            return false;
+        }
+        let (ncols, cols) = ((*o.schema).ncols, (*o.schema).cols);
+        for (c, d) in sift_pg_base::guard::opt_slice(cols, ncols.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
+            if i32::from(d.parent) == parent {
+                if o.offer_leaf(c as c_int) == leaf {
+                    if d.path.is_null() {
+                        return false;
+                    }
+                    let bytes = core::ffi::CStr::from_ptr(d.path).to_bytes();
+                    return bytes.len() > 4 && bytes.ends_with(b"#key");
                 }
-                // SAFETY: `d.path` is NUL-terminated.
-                let bytes = unsafe { core::ffi::CStr::from_ptr(d.path) }.to_bytes();
-                return bytes.len() > 4 && bytes.ends_with(b"#key");
             }
         }
+        false
     }
-    false
 }
 
 /// Binds a map element cube for row-level named-member aggregates (`sift_agg_preagg_bind_map`).
@@ -80,34 +79,32 @@ pub unsafe fn sift_agg_preagg_bind_map(
     cd: *const CSiftPreaggCubeDesc,
     pb: *mut c_void,
 ) -> bool {
-    if spec.is_null() || agg_leaf.is_null() || o.is_null() || cd.is_null() || pb.is_null() {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if spec.is_null() || agg_leaf.is_null() || o.is_null() || cd.is_null() || pb.is_null() {
+            return false;
+        }
+        let (cdr, or) = (&*cd, &*o);
+        if (cdr.flags & SIFT_PCUBE_LIST) != 0 || cdr.ndims < 1 || cdr.ndims > 2 {
+            return false;
+        }
+        let dim = (cdr.ndims - 1) as usize;
+        if cdr.dim_kind[dim] != SIFT_PDIM_DICT32 {
+            return false;
+        }
+        let mut parent = -1i32;
+        if !sift_f2e_pg_bind_map_aggs(spec, agg_leaf, o, pb, &mut parent) {
+            return false;
+        }
+        if parent < 0 {
+            return false;
+        }
+        if !map_key_matches(or, c_int::from(cdr.dim_leaf[dim]), parent) {
+            return false;
+        }
+        sift_f2e_pg_pb_set_map_dim(pb, dim as c_int);
+        true
     }
-    // SAFETY: `cd` and `o` are valid.
-    // SAFETY: `o` is valid.
-    let (cdr, or) = unsafe { (&*cd, &*o) };
-    if (cdr.flags & SIFT_PCUBE_LIST) != 0 || cdr.ndims < 1 || cdr.ndims > 2 {
-        return false;
-    }
-    let dim = (cdr.ndims - 1) as usize;
-    if cdr.dim_kind[dim] != SIFT_PDIM_DICT32 {
-        return false;
-    }
-    let mut parent = -1i32;
-    // SAFETY: PG_TRY-guarded C helper validates aggregates and records member names.
-    if !unsafe { sift_f2e_pg_bind_map_aggs(spec, agg_leaf, o, pb, &mut parent) } {
-        return false;
-    }
-    if parent < 0 {
-        return false;
-    }
-    // SAFETY: `or` is valid.
-    if !unsafe { map_key_matches(or, c_int::from(cdr.dim_leaf[dim]), parent) } {
-        return false;
-    }
-    // SAFETY: sets `pb->map_dim = dim`.
-    unsafe { sift_f2e_pg_pb_set_map_dim(pb, dim as c_int) };
-    true
 }
 
 /// Folds cells of a map element cube into row aggregates (`sift_agg_preagg_fold_map`).
@@ -121,75 +118,62 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
     o: *const CSiftF2GranOffer,
     gran: *const CSiftPreaggGranPrefix,
 ) -> bool {
-    if pa.is_null() || spec.is_null() || pb.is_null() || o.is_null() || gran.is_null() {
-        return false;
-    }
-    let mut cd = ptr::null();
-    let mut dict_ptr = ptr::null();
-    let mut dim = -1i32;
-    let mut naggs = 0i32;
-    // SAFETY: non-throwing accessor.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if pa.is_null() || spec.is_null() || pb.is_null() || o.is_null() || gran.is_null() {
+            return false;
+        }
+        let mut cd = ptr::null();
+        let mut dict_ptr = ptr::null();
+        let mut dim = -1i32;
+        let mut naggs = 0i32;
+
         sift_f2e_pg_pb_map_fold_view(pb, spec, &mut cd, &mut dict_ptr, &mut dim, &mut naggs);
-    }
-    if cd.is_null() || dict_ptr.is_null() || dim < 0 || naggs <= 0 {
-        return false;
-    }
-    // SAFETY: `cd`, `dict_ptr`, `gran`, `o` are valid.
-    let cdr = unsafe { &*cd };
-    // SAFETY: `dict_ptr` is valid.
-    let dict = unsafe { &(*dict_ptr).d };
-    // SAFETY: `gran` is valid.
-    // SAFETY: `o` is valid.
-    let (gr, or) = unsafe { (&*gran, &*o) };
-    let na = naggs as usize;
-    let cap = (gr.ncells as usize) + 1;
 
-    // SAFETY: allocates cell-index and accumulator scratch buffers in `CurrentMemoryContext`.
-    let cells = unsafe { host_alloc_in(ptr::null_mut(), cap * size_of::<c_int>(), 4, false) }
-        .cast::<c_int>();
-    // SAFETY: allocates zeroed accumulator buffer.
-    let acc = unsafe { host_alloc_in(ptr::null_mut(), cap * na * size_of::<CAggAcc>(), 8, true) }
-        .cast::<CAggAcc>();
-    if cells.is_null() || acc.is_null() {
-        return false;
-    }
-
-    let csize = pag_cell_size(cdr);
-    let base = gr.cells.cast::<u8>();
-    let mut ncells = 0usize;
-
-    for i in 0..gr.ncells as usize {
-        // SAFETY: cell `i` lies within `gr.cells`.
-        let grp = unsafe { base.add(i * csize) }.cast::<CSiftPreaggGroupHdr>();
-        // SAFETY: `grp` is valid.
-        let grph = unsafe { &*grp };
-        if grph.row_count == 0 {
-            continue;
+        if cd.is_null() || dict_ptr.is_null() || dim < 0 || naggs <= 0 {
+            return false;
         }
-        // SAFETY: checks cell predicates.
-        if !unsafe { sift_agg_preagg_cell_passes(pb, cd, o, grp) } {
-            continue;
+        let cdr = &*cd;
+        let dict = &(*dict_ptr).d;
+        let (gr, or) = (&*gran, &*o);
+        let na = naggs as usize;
+        let cap = (gr.ncells as usize) + 1;
+
+        let cells =
+            host_alloc_in(ptr::null_mut(), cap * size_of::<c_int>(), 4, false).cast::<c_int>();
+        let acc = host_alloc_in(ptr::null_mut(), cap * na * size_of::<CAggAcc>(), 8, true)
+            .cast::<CAggAcc>();
+        if cells.is_null() || acc.is_null() {
+            return false;
         }
-        let is_rows = ((grph.dim_null_mask >> (dim as u32)) & 1) != 0;
-        // SAFETY: `ncells < cap`.
-        let out = unsafe { acc.add(ncells * na) };
-        if is_rows {
-            if dim == 0 {
-                return false;
+
+        let csize = pag_cell_size(cdr);
+        let base = gr.cells.cast::<u8>();
+        let mut ncells = 0usize;
+
+        for i in 0..gr.ncells as usize {
+            let grp = base.add(i * csize).cast::<CSiftPreaggGroupHdr>();
+            let grph = &*grp;
+            if grph.row_count == 0 {
+                continue;
             }
-            // SAFETY: populates COUNT(*) accumulators.
-            unsafe { crate::abi_readers::map_counts(spec, grph.row_count, out) };
-        } else {
-            // SAFETY: `dict` is valid for `dict.n` entries.
-            let Some((sptr, slen)) =
-                (unsafe { crate::common::dict_lookup_str(dict, grph.keys[dim as usize]) })
-            else {
-                return false;
-            };
-            // SAFETY: `sptr` holds `slen` readable bytes.
-            let matched = unsafe {
-                sift_f2e_pg_map_match_cell(
+            if !sift_agg_preagg_cell_passes(pb, cd, o, grp) {
+                continue;
+            }
+            let is_rows = ((grph.dim_null_mask >> (dim as u32)) & 1) != 0;
+            let out = acc.add(ncells * na);
+            if is_rows {
+                if dim == 0 {
+                    return false;
+                }
+                crate::abi_readers::map_counts(spec, grph.row_count, out);
+            } else {
+                let Some((sptr, slen)) =
+                    crate::common::dict_lookup_str(dict, grph.keys[dim as usize])
+                else {
+                    return false;
+                };
+                let matched = sift_f2e_pg_map_match_cell(
                     spec,
                     pb,
                     cd,
@@ -198,31 +182,26 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
                     slen,
                     out,
                     SiftErrBuf::uninit_header().as_mut_ptr(),
-                )
-            };
-            if !matched {
-                continue;
+                );
+                if !matched {
+                    continue;
+                }
             }
+            *cells.add(ncells) = i as c_int;
+            ncells += 1;
         }
-        // SAFETY: `ncells < cap`.
-        unsafe { *cells.add(ncells) = i as c_int };
-        ncells += 1;
-    }
 
-    if dim == 0 {
-        // SAFETY: non-throwing accessor.
-        let nrows = unsafe { crate::abi_readers::gd_nrows(or.gd.cast()) };
-        // SAFETY: `ncells < cap`.
-        unsafe {
+        if dim == 0 {
+            let nrows = crate::abi_readers::gd_nrows(or.gd.cast());
+
             crate::abi_readers::map_counts(spec, u64::from(nrows), acc.add(ncells * na));
             *cells.add(ncells) = -1;
-        }
-        ncells += 1;
-    }
 
-    let _ = slice::from_raw_parts::<u8>;
-    // SAFETY: PG_TRY-guarded C hook merges cells into `pa`.
-    unsafe {
+            ncells += 1;
+        }
+
+        let _ = slice::from_raw_parts::<u8>;
+
         sift_f2e_pg_preagg_merge_cells(
             pa,
             pb,
@@ -231,7 +210,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
             ncells as c_int,
             acc,
             SiftErrBuf::uninit_header().as_mut_ptr(),
-        )
-    };
-    true
+        );
+        true
+    }
 }

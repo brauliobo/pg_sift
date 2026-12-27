@@ -121,25 +121,27 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
     budget: u64,
     new_rows_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    (|| -> Result<(), SiftError> {
-        let layout = unsafe { &*layout_ptr.cast::<CSiftProjPartSpec>() };
-        let spec: *const CPartSpec = (&raw const layout.spec).cast();
-        let src_level = unsafe { *source_ptr.cast::<u8>().add(8) };
-        let tier = if src_level >= SIFT_MAX_PART_LEVEL as u8 {
-            SIFT_TIER_COLD_L2
-        } else {
-            SIFT_TIER_WARM_L1
-        };
-        let old = unsafe { sift_r3_mcxt_current() };
-        let write_cx = unsafe { stor_mcxt_create(old, c"sift projection write".as_ptr(), 0)? };
-        unsafe { sift_r3_mcxt_switch(write_cx) };
-        let inner = (|| -> Result<(), SiftError> {
-            if unsafe { (*writer_slot).is_null() } {
-                unsafe { sift_r3_mcxt_switch(old) };
-                let pgen = new_gen_inner(index, 1)?;
-                unsafe { *part_gen_slot = pgen };
-                let mut w = ptr::null_mut();
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        (|| -> Result<(), SiftError> {
+            let layout = &*layout_ptr.cast::<CSiftProjPartSpec>();
+            let spec: *const CPartSpec = (&raw const layout.spec).cast();
+            let src_level = *source_ptr.cast::<u8>().add(8);
+            let tier = if src_level >= SIFT_MAX_PART_LEVEL as u8 {
+                SIFT_TIER_COLD_L2
+            } else {
+                SIFT_TIER_WARM_L1
+            };
+            let old = sift_r3_mcxt_current();
+            let write_cx = stor_mcxt_create(old, c"sift projection write".as_ptr(), 0)?;
+            sift_r3_mcxt_switch(write_cx);
+            let inner = (|| -> Result<(), SiftError> {
+                if (*writer_slot).is_null() {
+                    sift_r3_mcxt_switch(old);
+                    let pgen = new_gen_inner(index, 1)?;
+                    *part_gen_slot = pgen;
+                    let mut w = ptr::null_mut();
+
                     sift_r3_part_rows_writer_open(
                         index,
                         SIFT_PROJ_PART_ID,
@@ -147,16 +149,14 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
                         u16::from(src_level),
                         tier,
                         &mut w,
-                    )
-                }?;
-                unsafe {
+                    )?;
+
                     *writer_slot = w.cast();
                     sift_r3_mcxt_switch(write_cx);
                 }
-            }
-            unsafe { sift_rowbuf_sort(rows.cast(), spec.cast()) };
-            let mut moved = false;
-            unsafe {
+                sift_rowbuf_sort(rows.cast(), spec.cast());
+                let mut moved = false;
+
                 sift_r3_rowbuf_cluster_ex(
                     rows.cast(),
                     spec,
@@ -166,29 +166,28 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
                     true,
                     ptr::null_mut(),
                     &mut moved,
-                )
-            }?;
-            let mut col_in = [0u64; SIFT_PROJ_LAYOUT_MAX * 12];
-            let mut r = unsafe { sift_rowbuf_rows(rows.cast(), col_in.as_mut_ptr().cast(), spec) };
-            r.bulk_tail = true;
-            unsafe {
-                sift_r3_part_rows_writer_append((*writer_slot).cast(), (&raw const r).cast())
-            }?;
-            Ok(())
-        })();
-        unsafe {
+                )?;
+                let mut col_in = [0u64; SIFT_PROJ_LAYOUT_MAX * 12];
+                let mut r = sift_rowbuf_rows(rows.cast(), col_in.as_mut_ptr().cast(), spec);
+                r.bulk_tail = true;
+
+                sift_r3_part_rows_writer_append((*writer_slot).cast(), (&raw const r).cast())?;
+                Ok(())
+            })();
+
             sift_r3_mcxt_switch(old);
             stor_mcxt_delete(write_cx);
-        }
-        inner?;
-        unsafe { sift_rowbuf_free(rows.cast()) };
-        let nr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_r3_rowbuf_new_named(spec, c"sift f2 rowbuf".as_ptr(), output, eb)
-        })?;
-        *new_rows_out = nr.cast();
-        sift_mem_release_os(budget as usize);
-        Ok(())
-    })()
+
+            inner?;
+            sift_rowbuf_free(rows.cast());
+            let nr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                sift_r3_rowbuf_new_named(spec, c"sift f2 rowbuf".as_ptr(), output, eb)
+            })?;
+            *new_rows_out = nr.cast();
+            sift_mem_release_os(budget as usize);
+            Ok(())
+        })()
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -208,38 +207,39 @@ pub unsafe fn sift_r3_pa_write_setup_try(
     kinds_out: &mut *const c_int,
     budget_out: &mut u64,
 ) -> Result<(), SiftError> {
-    (|| -> Result<(), SiftError> {
-        let base = unsafe { &*base_ptr.cast::<CDerivedBase>() };
-        let layout = unsafe { &*layout_ptr.cast::<CSiftProjPartSpec>() };
-        let s0 = unsafe { stor_store_info(base.store.cast(), 0) };
-        let s1 = unsafe { stor_store_info(base.store.cast(), 1) };
-        let base_spec = s1.p[3].cast::<CPartSpec>();
-        let src = scope_alloc(size_of::<CPartDesc>(), false)?.cast::<CPartDesc>();
-        unsafe { *src = *part_ptr.cast::<CPartDesc>() };
-        if (u32::from(unsafe { (*src).flags }) & SIFT_PART_FLAG_DV_SETTLED) == 0 {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        (|| -> Result<(), SiftError> {
+            let base = &*base_ptr.cast::<CDerivedBase>();
+            let layout = &*layout_ptr.cast::<CSiftProjPartSpec>();
+            let s0 = stor_store_info(base.store.cast(), 0);
+            let s1 = stor_store_info(base.store.cast(), 1);
+            let base_spec = s1.p[3].cast::<CPartSpec>();
+            let src = scope_alloc(size_of::<CPartDesc>(), false)?.cast::<CPartDesc>();
+            *src = *part_ptr.cast::<CPartDesc>();
+            if (u32::from((*src).flags) & SIFT_PART_FLAG_DV_SETTLED) == 0 {
                 (*src).dv_blk = INVALID_BLOCK_NUMBER;
                 *src.byte_add(64).cast::<u64>() = 0;
             }
-        }
-        let pred = scope_alloc(size_of::<CDerivedPredicate>(), true)?.cast::<CDerivedPredicate>();
-        let mut pr = SiftF2StorReq::default()
-            .with_i32s([6, 3])
-            .ptrs((heap, index, pred));
-        unsafe { st_op_res(7, &mut pr)? };
-        let mut remap: *mut c_void = ptr::null_mut();
-        if s0.i32s[4] != 0 {
-            let opart = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                sift_r3_part_open_desc(base.rel, part_ptr.cast(), part_id, output, eb)
-            })?;
-            let mut rmr = SiftF2StorReq::default()
-                .with_i32s([2])
-                .ptrs((base.rel, base.store, opart));
-            unsafe { st_op_res(3, &mut rmr)? };
-            remap = rmr.u64s[0] as usize as *mut c_void;
-        }
-        let mut cur = ptr::null_mut();
-        unsafe {
+            let pred =
+                scope_alloc(size_of::<CDerivedPredicate>(), true)?.cast::<CDerivedPredicate>();
+            let mut pr = SiftF2StorReq::default()
+                .with_i32s([6, 3])
+                .ptrs((heap, index, pred));
+            st_op_res(7, &mut pr)?;
+            let mut remap: *mut c_void = ptr::null_mut();
+            if s0.i32s[4] != 0 {
+                let opart = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                    sift_r3_part_open_desc(base.rel, part_ptr.cast(), part_id, output, eb)
+                })?;
+                let mut rmr = SiftF2StorReq::default()
+                    .with_i32s([2])
+                    .ptrs((base.rel, base.store, opart));
+                st_op_res(3, &mut rmr)?;
+                remap = rmr.u64s[0] as usize as *mut c_void;
+            }
+            let mut cur = ptr::null_mut();
+
             sift_rs_proj_cursor_open(
                 base.rel,
                 src.cast(),
@@ -247,41 +247,39 @@ pub unsafe fn sift_r3_pa_write_setup_try(
                 base_spec.cast(),
                 false,
                 &mut cur,
-            )
-        }?;
-        let mut want: *mut bool = ptr::null_mut();
-        if !remap.is_null() {
-            unsafe { sift_proj_cursor_remap(cur, remap) };
-        } else {
-            let b_ncols = unsafe { (*base_spec).ncols } as usize;
-            want = scope_alloc(b_ncols.max(1), true)?.cast::<bool>();
-            let mut lay_leaves = [0i16; SIFT_PROJ_LAYOUT_MAX];
-            for i in 0..layout.nlay as usize {
-                lay_leaves[i] = layout.lay[i].leaf;
-            }
-            let indkey = if base.rel == heap {
-                ptr::null()
+            )?;
+            let mut want: *mut bool = ptr::null_mut();
+            if !remap.is_null() {
+                sift_proj_cursor_remap(cur, remap);
             } else {
-                unsafe { stor_rel_info(base.rel, ptr::null_mut()).p[2].cast::<i16>() }
-            };
-            let leaf_attno = s0.p[6].cast::<i16>();
-            for c in 0..s0.i32s[1] as usize {
-                let mut att = i32::from(unsafe { *leaf_attno.add(c) });
-                if !indkey.is_null() && att > 0 {
-                    att = i32::from(unsafe { *indkey.add((att - 1) as usize) });
+                let b_ncols = (*base_spec).ncols as usize;
+                want = scope_alloc(b_ncols.max(1), true)?.cast::<bool>();
+                let mut lay_leaves = [0i16; SIFT_PROJ_LAYOUT_MAX];
+                for i in 0..layout.nlay as usize {
+                    lay_leaves[i] = layout.lay[i].leaf;
                 }
-                if att > 0 {
-                    let mut br = SiftF2StorReq::default()
-                        .with_i32s([5, 7, att - FIRST_LOW_INVALID_HEAP_ATT])
-                        .p(0, unsafe { (*pred).attrs });
-                    unsafe { st_fast(1, &mut br) };
-                    if br.i32s[1] != 0 {
-                        unsafe { *want.add(c) = true };
+                let indkey = if base.rel == heap {
+                    ptr::null()
+                } else {
+                    stor_rel_info(base.rel, ptr::null_mut()).p[2].cast::<i16>()
+                };
+                let leaf_attno = s0.p[6].cast::<i16>();
+                for c in 0..s0.i32s[1] as usize {
+                    let mut att = i32::from(*leaf_attno.add(c));
+                    if !indkey.is_null() && att > 0 {
+                        att = i32::from(*indkey.add((att - 1) as usize));
+                    }
+                    if att > 0 {
+                        let mut br = SiftF2StorReq::default()
+                            .with_i32s([5, 7, att - FIRST_LOW_INVALID_HEAP_ATT])
+                            .p(0, (*pred).attrs);
+                        st_fast(1, &mut br);
+                        if br.i32s[1] != 0 {
+                            *want.add(c) = true;
+                        }
                     }
                 }
-            }
-            let _ = unsafe {
-                crate::guard::run_ffi(ptr::null_mut(), || {
+                let _ = crate::guard::run_ffi(ptr::null_mut(), || {
                     sift_rs_proj_mark_read_columns(
                         lay_leaves.as_ptr(),
                         layout.nlay,
@@ -289,20 +287,20 @@ pub unsafe fn sift_r3_pa_write_setup_try(
                         s0.i32s[1],
                         want,
                     )
-                })
-            };
-            unsafe { sift_proj_cursor_columns(cur, want) };
-        }
-        let bpref = unsafe { &*build_ptr.cast::<SiftDerivedBuildPrefix>() };
-        *source_out = src.cast();
-        *pred_out = pred.cast();
-        *cursor_out = cur.cast();
-        *want_out = want;
-        *ncols_out = layout.spec.ncols;
-        *kinds_out = layout.spec.kinds;
-        *budget_out = (bpref.budget / 2).max(65_536);
-        Ok(())
-    })()
+                });
+                sift_proj_cursor_columns(cur, want);
+            }
+            let bpref = &*build_ptr.cast::<SiftDerivedBuildPrefix>();
+            *source_out = src.cast();
+            *pred_out = pred.cast();
+            *cursor_out = cur.cast();
+            *want_out = want;
+            *ncols_out = layout.spec.ncols;
+            *kinds_out = layout.spec.kinds;
+            *budget_out = (bpref.budget / 2).max(65_536);
+            Ok(())
+        })()
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -320,53 +318,50 @@ pub unsafe fn sift_r3_pa_eval_row_try(
     key_out: *mut u8,
     cells_out: *mut CCell,
 ) -> Result<(), SiftError> {
-    (|| -> Result<(), SiftError> {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        (|| -> Result<(), SiftError> {
             *where_exc_out = false;
             (*build_ptr.cast::<SiftDerivedBuildPrefix>()).base_rows_rescanned += 1;
-        }
-        let mut pr = SiftF2StorReq::default().with_i32s([6, 4]);
-        pr.i32s[3] = row;
-        pr.p[0] = pred;
-        pr.p[1] = base.cast_mut();
-        pr.p[2] = rb_ptr.cast_mut();
-        unsafe { st_op_res(7, &mut pr)? };
-        let pass = pr.i32s[2] != 0;
-        *pass_out = pass;
-        if !pass {
-            *where_exc_out = pr.i32s[4] != 0;
-        } else {
-            let (layout, spec, rb) = unsafe {
-                (
+
+            let mut pr = SiftF2StorReq::default().with_i32s([6, 4]);
+            pr.i32s[3] = row;
+            pr.p[0] = pred;
+            pr.p[1] = base.cast_mut();
+            pr.p[2] = rb_ptr.cast_mut();
+            st_op_res(7, &mut pr)?;
+            let pass = pr.i32s[2] != 0;
+            *pass_out = pass;
+            if !pass {
+                *where_exc_out = pr.i32s[4] != 0;
+            } else {
+                let (layout, spec, rb) = (
                     &*layout_ptr.cast::<CSiftProjPartSpec>(),
                     &*spec_ptr.cast::<CSiftProjSpec>(),
                     &*rb_ptr.cast::<CRowBuf>(),
-                )
-            };
-            for i in 0..layout.nlay as usize {
-                unsafe {
+                );
+                for i in 0..layout.nlay as usize {
                     *cells_out.add(i) = sift_rowbuf_cell(rb, i32::from(layout.lay[i].leaf), row);
                 }
-            }
-            let mut exc = false;
-            for k in 0..spec.nkeys as usize {
-                exc |= unsafe { (*cells_out.add(k)).tag } != 0;
-            }
-            let tid = unsafe { *rb.tid.add(row as usize) };
-            *where_exc_out = exc;
-            *tid_out = tid;
-            unsafe {
+                let mut exc = false;
+                for k in 0..spec.nkeys as usize {
+                    exc |= (*cells_out.add(k)).tag != 0;
+                }
+                let tid = *rb.tid.add(row as usize);
+                *where_exc_out = exc;
+                *tid_out = tid;
+
                 host_result!(sift_r3_row_key(
                     (&raw const layout.spec).cast(),
                     cells_out,
                     tid,
                     true,
                     key_out
-                ))
-            }?;
-        }
-        Ok(())
-    })()
+                ))?;
+            }
+            Ok(())
+        })()
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -381,61 +376,58 @@ pub unsafe fn sift_r3_pa_write_finish_try(
     pred: *mut c_void,
     want: *mut bool,
 ) -> Result<(), SiftError> {
-    (|| -> Result<(), SiftError> {
-        let src = unsafe { &*source_ptr.cast::<CPartDesc>() };
-        let part = unsafe { &*part_ptr.cast::<CPartDesc>() };
-        let src_ndead = unsafe { *source_ptr.byte_add(64).cast::<u64>() } as u32;
-        let mut rec = unsafe { core::mem::zeroed::<SiftDerivedRecord>() };
-        rec.link.src_dv_gen = if src.dv_blk != INVALID_BLOCK_NUMBER {
-            src.dv_gen
-        } else {
-            0
-        };
-        rec.link.src_ndead = src_ndead;
-        rec.link.flags = if where_exc {
-            SIFT_DERIVED_HAS_WHERE_EXC
-        } else {
-            0
-        };
-        if !part_writer.is_null() {
-            rec.link.src_gen = src.part_gen;
-            rec.link.derived_gen = part_gen;
-            let mut pd = unsafe { core::mem::zeroed::<CPartDesc>() };
-            unsafe { sift_r3_part_rows_writer_finish(part_writer.cast(), &mut pd) }?;
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        (|| -> Result<(), SiftError> {
+            let src = &*source_ptr.cast::<CPartDesc>();
+            let part = &*part_ptr.cast::<CPartDesc>();
+            let src_ndead = (*source_ptr.byte_add(64).cast::<u64>()) as u32;
+            let mut rec = core::mem::zeroed::<SiftDerivedRecord>();
+            rec.link.src_dv_gen = if src.dv_blk != INVALID_BLOCK_NUMBER {
+                src.dv_gen
+            } else {
+                0
+            };
+            rec.link.src_ndead = src_ndead;
+            rec.link.flags = if where_exc {
+                SIFT_DERIVED_HAS_WHERE_EXC
+            } else {
+                0
+            };
+            if !part_writer.is_null() {
+                rec.link.src_gen = src.part_gen;
+                rec.link.derived_gen = part_gen;
+                let mut pd = core::mem::zeroed::<CPartDesc>();
+                sift_r3_part_rows_writer_finish(part_writer.cast(), &mut pd)?;
+
                 ptr::copy_nonoverlapping(
                     (&raw const pd).cast::<u8>(),
                     (&raw mut rec.part).cast::<u8>(),
                     312,
-                )
-            };
-            let guard = unsafe {
-                build_ptr
+                );
+                let guard = build_ptr
                     .byte_add(size_of::<SiftDerivedBuildPrefix>())
-                    .cast()
-            };
-            unsafe {
+                    .cast();
+
                 host_result!(sift_rs_uncommitted_guard_track_part(
                     guard,
                     (&raw const rec.part).cast(),
                     part_id
-                ))
-            }?;
-        } else {
-            rec.link.src_gen = part.part_gen;
-        }
-        unsafe { sift_derived_append(build_ptr, &rec) };
-        let mut er = SiftF2StorReq::default().with_i32s([6, 5]).p(0, pred);
-        unsafe { st_op_res(7, &mut er)? };
-        unsafe {
+                ))?;
+            } else {
+                rec.link.src_gen = part.part_gen;
+            }
+            sift_derived_append(build_ptr, &rec);
+            let mut er = SiftF2StorReq::default().with_i32s([6, 5]).p(0, pred);
+            st_op_res(7, &mut er)?;
+
             sift_host_free(pred);
             sift_host_free(source_ptr.cast_mut());
-            if !want.is_null() {
-                sift_host_free(want);
-            }
-        }
-        Ok(())
-    })()
+            sift_pg_base::guard::free_opt(want);
+
+            Ok(())
+        })()
+    }
 }
 
 /* ---- `proj_ffi/mod.rs` scan hooks + `sift_proj_read_open` ---- */
@@ -450,7 +442,7 @@ unsafe fn proj_read_open_inner(
         sift_r3_part_open_desc(rel, d, part_id, output, eb)
     })?;
     let mut gr = SiftF2DuReq::default().with_i32s([12]).ptrs((rel, part));
-    unsafe { du_op_res(1, &mut gr)? };
+    du_op_res(1, &mut gr)?;
     let dir = gr.p[1].cast::<CGranuleDesc>();
     let mut dv: *mut c_void = ptr::null_mut();
     if unsafe { (*d).dv_blk } != INVALID_BLOCK_NUMBER {
@@ -558,7 +550,7 @@ pub unsafe fn sift_r3_proj_seek_try(
         let cap = unsafe { sift_key_span_capacity(plan.cast(), ng) };
         if read.marks.base.is_null() {
             let mut cr = SiftF2StorReq::default().with_i32s([2, 4]).p(0, read_ptr);
-            unsafe { st_op_res(1, &mut cr)? };
+            st_op_res(1, &mut cr)?;
             let old = unsafe { sift_r3_mcxt_current() };
             unsafe { sift_r3_mcxt_switch(cr.p[2].cast()) };
             let mut len: u64 = 0;
@@ -653,73 +645,74 @@ unsafe fn proj_add_window(
     lo: usize,
     hi: usize,
 ) -> Result<(), SiftError> {
-    let old = unsafe { sift_r3_mcxt_current() };
-    let tmp = unsafe { stor_mcxt_create(old, c"sift proj window".as_ptr(), 0)? };
-    unsafe { sift_r3_mcxt_switch(tmp) };
-    let nc = spec.ncols as usize;
-    let mut ers = vec![unsafe { core::mem::zeroed::<CExcReader>() }; nc];
-    let res = (|| -> Result<(), SiftError> {
-        let m = hi - lo;
-        let rows: Vec<u16> = (lo..hi).map(|x| x as u16).collect();
-        let mut tids = vec![0u64; hi];
-        unsafe { sift_rs_granule_tids_head(v, hi as c_int, tids.as_mut_ptr()) }?;
-        let nrows_g = usize::from(unsafe { (*v.hdr).nrows });
-        let mut ci: Vec<Vec<i64>> = vec![Vec::new(); nc];
-        let mut cf: Vec<Vec<f64>> = vec![Vec::new(); nc];
-        let mut cs: Vec<Vec<CStrCell>> = vec![Vec::new(); nc];
-        let mut cn: Vec<Vec<bool>> = vec![Vec::new(); nc];
-        let mut ct: Vec<Vec<u8>> = vec![Vec::new(); nc];
-        for k in 0..nc {
-            if !want.is_null() && !unsafe { *want.add(k) } {
-                continue;
-            }
-            cn[k] = vec![false; m];
-            ct[k] = vec![0u8; nrows_g];
-            let mut ntags: c_int = 0;
-            unsafe { sift_rs_granule_tags(v, k as c_int, ct[k].as_mut_ptr(), &mut ntags) }?;
-            let kind = (unsafe { *spec.kinds.add(k) }) as u32;
-            let (col, rp, mp, np) = (k as c_int, rows.as_ptr(), m as u16, cn[k].as_mut_ptr());
-            if kind == SIFT_CELL_INT {
-                ci[k].resize(m, 0);
-                unsafe { sift_rs_granule_point_ints(v, col, rp, mp, ci[k].as_mut_ptr(), np) }?;
-            } else if kind == SIFT_CELL_F8 {
-                cf[k].resize(m, 0.0);
-                unsafe { sift_rs_granule_point_f8(v, col, rp, mp, cf[k].as_mut_ptr(), np) }?;
-            } else {
-                let z = CStrCell {
-                    p: ptr::null(),
-                    len: 0,
-                    isnull: true,
-                };
-                cs[k].resize(m, z);
-                unsafe { sift_rs_granule_point_strs(v, col, rp, mp, cs[k].as_mut_ptr()) }?;
-            }
-        }
-        let mut cells = vec![unsafe { core::mem::zeroed::<CCell>() }; nc];
-        let mut key = [0u8; 40];
-        for j in 0..m {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let old = sift_r3_mcxt_current();
+        let tmp = stor_mcxt_create(old, c"sift proj window".as_ptr(), 0)?;
+        sift_r3_mcxt_switch(tmp);
+        let nc = spec.ncols as usize;
+        let mut ers = vec![core::mem::zeroed::<CExcReader>(); nc];
+        let res = (|| -> Result<(), SiftError> {
+            let m = hi - lo;
+            let rows: Vec<u16> = (lo..hi).map(|x| x as u16).collect();
+            let mut tids = vec![0u64; hi];
+            sift_rs_granule_tids_head(v, hi as c_int, tids.as_mut_ptr())?;
+            let nrows_g = usize::from((*v.hdr).nrows);
+            let mut ci: Vec<Vec<i64>> = vec![Vec::new(); nc];
+            let mut cf: Vec<Vec<f64>> = vec![Vec::new(); nc];
+            let mut cs: Vec<Vec<CStrCell>> = vec![Vec::new(); nc];
+            let mut cn: Vec<Vec<bool>> = vec![Vec::new(); nc];
+            let mut ct: Vec<Vec<u8>> = vec![Vec::new(); nc];
             for k in 0..nc {
-                if !want.is_null() && !unsafe { *want.add(k) } {
-                    cells[k] = unsafe { core::mem::zeroed() };
-                    cells[k].isnull = true;
+                if !want.is_null() && !*want.add(k) {
+                    continue;
+                }
+                cn[k] = vec![false; m];
+                ct[k] = vec![0u8; nrows_g];
+                let mut ntags: c_int = 0;
+                sift_rs_granule_tags(v, k as c_int, ct[k].as_mut_ptr(), &mut ntags)?;
+                let kind = (*spec.kinds.add(k)) as u32;
+                let (col, rp, mp, np) = (k as c_int, rows.as_ptr(), m as u16, cn[k].as_mut_ptr());
+                if kind == SIFT_CELL_INT {
+                    ci[k].resize(m, 0);
+                    sift_rs_granule_point_ints(v, col, rp, mp, ci[k].as_mut_ptr(), np)?;
+                } else if kind == SIFT_CELL_F8 {
+                    cf[k].resize(m, 0.0);
+                    sift_rs_granule_point_f8(v, col, rp, mp, cf[k].as_mut_ptr(), np)?;
                 } else {
-                    let kind = (unsafe { *spec.kinds.add(k) }) as u32;
-                    let mut c = unsafe { core::mem::zeroed::<CCell>() };
-                    c.tag = ct[k][usize::from(rows[j])];
-                    c.isnull = if kind == SIFT_CELL_STR {
-                        cs[k][j].isnull
-                    } else {
-                        cn[k][j]
+                    let z = CStrCell {
+                        p: ptr::null(),
+                        len: 0,
+                        isnull: true,
                     };
-                    if kind == SIFT_CELL_STR {
-                        c.s = cs[k][j].p;
-                        c.slen = cs[k][j].len;
+                    cs[k].resize(m, z);
+                    sift_rs_granule_point_strs(v, col, rp, mp, cs[k].as_mut_ptr())?;
+                }
+            }
+            let mut cells = vec![core::mem::zeroed::<CCell>(); nc];
+            let mut key = [0u8; 40];
+            for j in 0..m {
+                for k in 0..nc {
+                    if !want.is_null() && !*want.add(k) {
+                        cells[k] = core::mem::zeroed();
+                        cells[k].isnull = true;
                     } else {
-                        c.i = if !ci[k].is_empty() { ci[k][j] } else { 0 };
-                        c.f = if !cf[k].is_empty() { cf[k][j] } else { 0.0 };
-                    }
-                    if c.tag != 0 {
-                        unsafe {
+                        let kind = (*spec.kinds.add(k)) as u32;
+                        let mut c = core::mem::zeroed::<CCell>();
+                        c.tag = ct[k][usize::from(rows[j])];
+                        c.isnull = if kind == SIFT_CELL_STR {
+                            cs[k][j].isnull
+                        } else {
+                            cn[k][j]
+                        };
+                        if kind == SIFT_CELL_STR {
+                            c.s = cs[k][j].p;
+                            c.slen = cs[k][j].len;
+                        } else {
+                            c.i = if !ci[k].is_empty() { ci[k][j] } else { 0 };
+                            c.f = if !cf[k].is_empty() { cf[k][j] } else { 0.0 };
+                        }
+                        if c.tag != 0 {
                             sift_rs_granule_exc_payload_in(
                                 v,
                                 k as c_int,
@@ -727,23 +720,21 @@ unsafe fn proj_add_window(
                                 &mut ers[k],
                                 &mut c.xplen,
                                 &mut c.xp,
-                            )
-                        }?;
+                            )?;
+                        }
+                        cells[k] = c;
                     }
-                    cells[k] = c;
                 }
-            }
-            unsafe {
+
                 host_result!(sift_r3_row_key(
                     spec,
                     cells.as_ptr(),
                     tids[lo + j],
                     true,
                     key.as_mut_ptr()
-                ))
-            }?;
-            unsafe { sift_r3_mcxt_switch(old) };
-            unsafe {
+                ))?;
+                sift_r3_mcxt_switch(old);
+
                 sift_r3_rowbuf_add(
                     rb,
                     tids[lo + j],
@@ -753,20 +744,20 @@ unsafe fn proj_add_window(
                     key.as_ptr(),
                     cells.as_ptr(),
                     ptr::null(),
-                )
-            }?;
-            unsafe { sift_r3_mcxt_switch(tmp) };
+                )?;
+                sift_r3_mcxt_switch(tmp);
+            }
+            Ok(())
+        })();
+        for er in &mut ers {
+            sift_exc_reader_close(er);
         }
-        Ok(())
-    })();
-    for er in &mut ers {
-        unsafe { sift_exc_reader_close(er) };
-    }
-    unsafe {
+
         sift_r3_mcxt_switch(old);
         stor_mcxt_delete(tmp);
+
+        res
     }
-    res
 }
 
 #[allow(clippy::too_many_arguments)]

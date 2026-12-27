@@ -120,89 +120,72 @@ fn numeric_fast_float(num: *const c_void, scale: c_int, f4: bool) -> Option<f64>
 }
 
 unsafe fn walk_number(sh: *mut CSiftShred, num: *const c_void) -> Result<(), SiftError> {
-    let mut col = 0;
-    // SAFETY: `sh` is valid.
-    if unsafe { sift_shred_target(sh, &mut col) } != SIFT_SHRED_T_LEAF {
-        // SAFETY: `sh` is valid.
-        return unsafe { shred_number_impl(sh, ptr::null(), 0) };
-    }
-    // SAFETY: `col` is a valid column index from `sift_shred_target`.
-    let ty = unsafe { (*(*(*sh).spec).cols.add(col as usize)).ty };
-    let scale = if (SIFT_SHRED_INT2..=SIFT_SHRED_FLOAT8).contains(&ty) {
-        let sc = sift_pg_base::guard::host_out(0, |output, eb| {
-            // SAFETY: `sift_r3_numeric_scale` wraps `DirectFunctionCall1(numeric_scale, ...)`.
-            unsafe { sift_r3_numeric_scale(num, output, eb) }
-        })?;
-        sc
-    } else {
-        0
-    };
-    let datum = num as usize;
-    if (SIFT_SHRED_INT2..=SIFT_SHRED_INT8).contains(&ty) {
-        let mut i = 0i64;
-        if scale != 0 {
-            // SAFETY: `sh` is valid.
-            unsafe { shred_number_impl(sh, ptr::null(), 0) }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        } else if !unsafe { sift_col_numeric_key_exact(0, datum, &mut i) } {
-            // SAFETY: `sh` is valid.
-            unsafe { shred_number_range_impl(sh) }
-        } else {
-            // SAFETY: `sh` is valid.
-            unsafe { shred_number_i64_impl(sh, i) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut col = 0;
+        if sift_shred_target(sh, &mut col) != SIFT_SHRED_T_LEAF {
+            return shred_number_impl(sh, ptr::null(), 0);
         }
-    } else if (ty == SIFT_SHRED_FLOAT4 || ty == SIFT_SHRED_FLOAT8)
-        && let Some(f) = numeric_fast_float(num, scale, ty == SIFT_SHRED_FLOAT4)
-    {
-        // SAFETY: `sh` is valid.
-        unsafe { shred_value_f64_impl(sh, f) }
-    } else if ty == SIFT_SHRED_FLOAT8 {
-        let f = sift_pg_base::guard::host_out(0.0f64, |output, eb| {
-            // SAFETY: `sift_r3_numeric_float8` wraps `numeric_float8_no_overflow`.
-            unsafe { sift_r3_numeric_float8(num, output, eb) }
-        })?;
-        let mut i = 0i64;
-        if !f.is_finite()
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            || (f8_exact_int(f) && !unsafe { sift_col_numeric_key_exact(0, datum, &mut i) })
+        let ty = (*(*(*sh).spec).cols.add(col as usize)).ty;
+        let scale = if (SIFT_SHRED_INT2..=SIFT_SHRED_FLOAT8).contains(&ty) {
+            let sc = sift_pg_base::guard::host_out(0, |output, eb| {
+                sift_r3_numeric_scale(num, output, eb)
+            })?;
+            sc
+        } else {
+            0
+        };
+        let datum = num as usize;
+        if (SIFT_SHRED_INT2..=SIFT_SHRED_INT8).contains(&ty) {
+            let mut i = 0i64;
+            if scale != 0 {
+                shred_number_impl(sh, ptr::null(), 0)
+            } else if !sift_col_numeric_key_exact(0, datum, &mut i) {
+                shred_number_range_impl(sh)
+            } else {
+                shred_number_i64_impl(sh, i)
+            }
+        } else if (ty == SIFT_SHRED_FLOAT4 || ty == SIFT_SHRED_FLOAT8)
+            && let Some(f) = numeric_fast_float(num, scale, ty == SIFT_SHRED_FLOAT4)
         {
-            // SAFETY: `sh` is valid.
-            unsafe { shred_number_range_impl(sh) }
+            shred_value_f64_impl(sh, f)
+        } else if ty == SIFT_SHRED_FLOAT8 {
+            let f = sift_pg_base::guard::host_out(0.0f64, |output, eb| {
+                sift_r3_numeric_float8(num, output, eb)
+            })?;
+            let mut i = 0i64;
+            if !f.is_finite() || (f8_exact_int(f) && !sift_col_numeric_key_exact(0, datum, &mut i))
+            {
+                shred_number_range_impl(sh)
+            } else {
+                shred_value_f64_impl(sh, if f == 0.0 { 0.0 } else { f })
+            }
+        } else if ty == SIFT_SHRED_FLOAT4 {
+            let mut i = 0i64;
+            if sift_col_numeric_key_exact(0, datum, &mut i) {
+                shred_value_f64_impl(sh, f64::from(i as f32))
+            } else {
+                walk_number_text(sh, num)
+            }
+        } else if ty == SIFT_SHRED_ASTEXT {
+            walk_number_text(sh, num)
         } else {
-            // SAFETY: `sh` is valid.
-            unsafe { shred_value_f64_impl(sh, if f == 0.0 { 0.0 } else { f }) }
+            shred_number_impl(sh, ptr::null(), 0)
         }
-    } else if ty == SIFT_SHRED_FLOAT4 {
-        let mut i = 0i64;
-        // SAFETY: `datum` is a valid PG Numeric datum.
-        if unsafe { sift_col_numeric_key_exact(0, datum, &mut i) } {
-            // SAFETY: `sh` is valid.
-            unsafe { shred_value_f64_impl(sh, f64::from(i as f32)) }
-        } else {
-            // SAFETY: `sh` and `num` are valid.
-            unsafe { walk_number_text(sh, num) }
-        }
-    } else if ty == SIFT_SHRED_ASTEXT {
-        // SAFETY: `sh` and `num` are valid.
-        unsafe { walk_number_text(sh, num) }
-    } else {
-        // SAFETY: `sh` is valid.
-        unsafe { shred_number_impl(sh, ptr::null(), 0) }
     }
 }
 
 unsafe fn walk_number_text(sh: *mut CSiftShred, num: *const c_void) -> Result<(), SiftError> {
-    let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-        // SAFETY: `sift_r3_numeric_out` wraps `numeric_out`.
-        unsafe { sift_r3_numeric_out(num, output, eb) }
-    })?;
-    // SAFETY: `text` is a NUL-terminated palloc'd C string.
-    let len = unsafe { CStr::from_ptr(text).to_bytes().len() as c_int };
-    // SAFETY: `sh` and `text` are valid.
-    let res = unsafe { shred_number_impl(sh, text, len) };
-    // SAFETY: `text` was palloc'd by `numeric_out`.
-    unsafe { sift_host_free(text) };
-    res
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_numeric_out(num, output, eb)
+        })?;
+        let len = CStr::from_ptr(text).to_bytes().len() as c_int;
+        let res = shred_number_impl(sh, text, len);
+        sift_host_free(text);
+        res
+    }
 }
 
 unsafe fn lookup_members(
@@ -211,21 +194,20 @@ unsafe fn lookup_members(
     nkeys: c_int,
     rc: *mut CSiftShredRecheck,
 ) -> Result<(), SiftError> {
-    let mut jbv_buf = [0u64; JBV_SCRATCH_WORDS];
-    for i in 0..nkeys {
-        check_interrupts()?;
-        let mut len = 0;
-        // SAFETY: `i < nkeys` in current object frame.
-        let key = unsafe { sift_shred_object_key(sh, i, &mut len) };
-        let mut val = CR3JsonbVal {
-            ty: 0,
-            boolean: false,
-            ptr: ptr::null(),
-            len: 0,
-        };
-        let found = sift_pg_base::guard::host_out(false, |output, eb| {
-            // SAFETY: `jbv_buf` has 64 bytes of aligned scratch for `JsonbValue`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut jbv_buf = [0u64; JBV_SCRATCH_WORDS];
+        for i in 0..nkeys {
+            check_interrupts()?;
+            let mut len = 0;
+            let key = sift_shred_object_key(sh, i, &mut len);
+            let mut val = CR3JsonbVal {
+                ty: 0,
+                boolean: false,
+                ptr: ptr::null(),
+                len: 0,
+            };
+            let found = sift_pg_base::guard::host_out(false, |output, eb| {
                 sift_r3_jb_get_key(
                     c,
                     key,
@@ -235,17 +217,15 @@ unsafe fn lookup_members(
                     output,
                     eb,
                 )
+            })?;
+            if !found {
+                continue;
             }
-        })?;
-        if !found {
-            continue;
+            shred_key_impl(sh, key, len)?;
+            walk_value(sh, jbv_buf.as_ptr().cast(), &val, rc)?;
         }
-        // SAFETY: `sh` and `key[..len]` are valid.
-        unsafe { shred_key_impl(sh, key, len)? };
-        // SAFETY: `jbv_buf` holds the matching `JsonbValue`.
-        unsafe { walk_value(sh, jbv_buf.as_ptr().cast(), &val, rc)? };
+        Ok(())
     }
-    Ok(())
 }
 
 struct JbIterGuard(*mut c_void);
@@ -298,40 +278,38 @@ unsafe fn walk_object(
     c: *const c_void,
     rc: *mut CSiftShredRecheck,
 ) -> Result<(), SiftError> {
-    // SAFETY: `sh` is inside an object/map frame; `c` is a valid `JsonbContainer`.
-    let nkeys = unsafe { sift_shred_object_keys(sh) };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let csize = unsafe { sift_r3_jb_container_size(c) };
-    if nkeys > 0 && csize > LOOKUP_RATIO.saturating_mul(nkeys as u32) {
-        // SAFETY: `sh`, `c`, `rc` are valid.
-        return unsafe { lookup_members(sh, c, nkeys, rc) };
-    }
-    let mut it = JbIterGuard::open(c)?;
-    let mut k_buf = [0u64; JBV_SCRATCH_WORDS];
-    let mut v_buf = [0u64; JBV_SCRATCH_WORDS];
-    let mut kv = empty_jbv();
-    let mut vv = empty_jbv();
-    let _ = it.next(&mut v_buf, &mut vv)?;
-    loop {
-        let tok = it.next(&mut k_buf, &mut kv)?;
-        if tok != WJB_KEY {
-            it.disarm();
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nkeys = sift_shred_object_keys(sh);
+        let csize = sift_r3_jb_container_size(c);
+        if nkeys > 0 && csize > LOOKUP_RATIO.saturating_mul(nkeys as u32) {
+            return lookup_members(sh, c, nkeys, rc);
         }
-        check_interrupts()?;
-        // SAFETY: `kv` holds key string pointer/len.
-        let act = unsafe { shred_key_impl(sh, kv.ptr.cast(), kv.len) }?;
+        let mut it = JbIterGuard::open(c)?;
+        let mut k_buf = [0u64; JBV_SCRATCH_WORDS];
+        let mut v_buf = [0u64; JBV_SCRATCH_WORDS];
+        let mut kv = empty_jbv();
+        let mut vv = empty_jbv();
         let _ = it.next(&mut v_buf, &mut vv)?;
-        if act == SIFT_SHRED_SKIP {
-            continue;
+        loop {
+            let tok = it.next(&mut k_buf, &mut kv)?;
+            if tok != WJB_KEY {
+                it.disarm();
+                break;
+            }
+            check_interrupts()?;
+            let act = shred_key_impl(sh, kv.ptr.cast(), kv.len)?;
+            let _ = it.next(&mut v_buf, &mut vv)?;
+            if act == SIFT_SHRED_SKIP {
+                continue;
+            }
+            walk_value(sh, v_buf.as_ptr().cast(), &vv, rc)?;
+            if act == SIFT_SHRED_STOP {
+                return Ok(());
+            }
         }
-        // SAFETY: `v_buf` holds the current `JsonbValue`.
-        unsafe { walk_value(sh, v_buf.as_ptr().cast(), &vv, rc) }?;
-        if act == SIFT_SHRED_STOP {
-            return Ok(());
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 unsafe fn walk_array(
@@ -424,35 +402,32 @@ unsafe fn shred_value_rc_impl(
     jb: *const c_void,
     rc: *mut CSiftShredRecheck,
 ) -> Result<(), SiftError> {
-    let mut is_scalar = false;
-    let mut cont = ptr::null();
-    let mut cont_len = 0;
-    // SAFETY: `jb` is a valid PG `Jsonb *`.
-    unsafe { sift_r3_jb_root_info(jb, &mut is_scalar, &mut cont, &mut cont_len) };
-    if is_scalar {
-        let mut it = JbIterGuard::open(cont)?;
-        let mut v_buf = [0u64; JBV_SCRATCH_WORDS];
-        let mut vv = empty_jbv();
-        let _ = it.next(&mut v_buf, &mut vv)?;
-        let _ = it.next(&mut v_buf, &mut vv)?;
-        // SAFETY: walks the raw scalar value.
-        unsafe { walk_value(sh, v_buf.as_ptr().cast(), &vv, rc) }?;
-        let _ = it.next(&mut v_buf, &mut vv)?;
-        it.disarm();
-        return Ok(());
-    }
-    let mut jbv_buf = [0u64; JBV_SCRATCH_WORDS];
-    // SAFETY: constructs a `jbvBinary` `JsonbValue` in `jbv_buf` via C helper when needed;
-    // since `sift_shred_pay_jsonb` reads `JsonbValue` directly, populate via hook.
-    let v = CR3JsonbVal {
-        ty: JBV_BINARY,
-        boolean: false,
-        ptr: cont,
-        len: cont_len,
-    };
-
-    // SAFETY: `jbv_buf` has 64 bytes of aligned scratch for `JsonbValue`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut is_scalar = false;
+        let mut cont = ptr::null();
+        let mut cont_len = 0;
+        sift_r3_jb_root_info(jb, &mut is_scalar, &mut cont, &mut cont_len);
+        if is_scalar {
+            let mut it = JbIterGuard::open(cont)?;
+            let mut v_buf = [0u64; JBV_SCRATCH_WORDS];
+            let mut vv = empty_jbv();
+            let _ = it.next(&mut v_buf, &mut vv)?;
+            let _ = it.next(&mut v_buf, &mut vv)?;
+            walk_value(sh, v_buf.as_ptr().cast(), &vv, rc)?;
+            let _ = it.next(&mut v_buf, &mut vv)?;
+            it.disarm();
+            return Ok(());
+        }
+        let mut jbv_buf = [0u64; JBV_SCRATCH_WORDS];
+        // since `sift_shred_pay_jsonb` reads `JsonbValue` directly, populate via hook.
+        let v = CR3JsonbVal {
+            ty: JBV_BINARY,
+            boolean: false,
+            ptr: cont,
+            len: cont_len,
+        };
+
         sift_r3_jb_init_binary_val(jbv_buf.as_mut_ptr().cast(), cont, cont_len);
         walk_value(sh, jbv_buf.as_ptr().cast(), &v, rc)
     }
@@ -490,87 +465,74 @@ pub unsafe fn sift_rs_shred_array(
     arr: *const c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: enters list frame in `sh`.
-            if !unsafe { shred_enter_impl(sh, true)? } {
-                return Ok(());
-            }
-            let mut elem_oid = 0u32;
-            let mut it = ptr::null_mut();
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: creates PG `ArrayIterator`.
-            let st = unsafe { sift_r3_arr_iter_begin(arr, &mut elem_oid, &mut it, &mut eb) };
-            if !st.is_ok() {
-                // SAFETY: leaves frame entered above.
-                unsafe { sift_shred_leave(sh) };
-                return Err(SiftError::from_err_buf(st, &eb));
-            }
-            let res = (|| -> Result<(), SiftError> {
-                // SAFETY: iterates array elements while `!sift_shred_full(sh)`.
-                while !unsafe { sift_shred_full(sh) } {
-                    let mut elem = CR3ArrElem {
-                        isnull: false,
-                        is_int: false,
-                        ival: 0,
-                        str_ptr: ptr::null(),
-                        str_len: 0,
-                        str_free_ptr: ptr::null_mut(),
-                    };
-                    // SAFETY: reads next array element via PG `array_iterate`.
-                    let has_next = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-                        sift_r3_arr_iter_next(it, elem_oid, &mut elem, output, eb)
-                    })?;
-                    if !has_next {
-                        break;
-                    }
-                    check_interrupts()?;
-                    if elem.isnull {
-                        // SAFETY: `sh` is valid.
-                        unsafe { shred_null_impl(sh)? };
-                    } else if elem.is_int {
-                        let mut col = 0;
-                        // SAFETY: checks whether target leaf is `ASTEXT`.
-                        let is_astext = unsafe {
-                            sift_shred_target(sh, &mut col) == SIFT_SHRED_T_LEAF
-                                && (*(*(*sh).spec).cols.add(col as usize)).ty == SIFT_SHRED_ASTEXT
-                        };
-                        if is_astext {
-                            // SAFETY: formats `elem.ival` via `int8out`.
-                            let text = sift_pg_base::guard::host_out(
-                                ptr::null_mut(),
-                                |output, eb| unsafe { sift_r3_int8_out(elem.ival, output, eb) },
-                            )?;
-                            // SAFETY: `text` is a NUL-terminated palloc'd string.
-                            let len = unsafe { CStr::from_ptr(text).to_bytes().len() as c_int };
-                            // SAFETY: shreds formatted number and frees `text`.
-                            let r = unsafe { shred_number_impl(sh, text, len) };
-                            unsafe { sift_host_free(text) };
-                            r?;
-                        } else {
-                            // SAFETY: `sh` is valid.
-                            unsafe { shred_number_i64_impl(sh, elem.ival)? };
-                        }
-                    } else {
-                        // SAFETY: `elem.str_ptr[..elem.str_len]` is readable; free detoasted `text *` if owned.
-                        let r = unsafe { shred_string_impl(sh, elem.str_ptr, elem.str_len) };
-                        if !elem.str_free_ptr.is_null() {
-                            // SAFETY: detoasted `text *` returned by `DatumGetTextPP`.
-                            unsafe { sift_host_free(elem.str_free_ptr) };
-                        }
-                        r?;
-                    }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                if !shred_enter_impl(sh, true)? {
+                    return Ok(());
                 }
-                Ok(())
-            })();
-            // SAFETY: always frees array iterator and leaves frame.
-            unsafe {
+                let mut elem_oid = 0u32;
+                let mut it = ptr::null_mut();
+                let mut eb = SiftErrBuf::zeroed();
+                let st = sift_r3_arr_iter_begin(arr, &mut elem_oid, &mut it, &mut eb);
+                if !st.is_ok() {
+                    sift_shred_leave(sh);
+                    return Err(SiftError::from_err_buf(st, &eb));
+                }
+                let res = (|| -> Result<(), SiftError> {
+                    while !sift_shred_full(sh) {
+                        let mut elem = CR3ArrElem {
+                            isnull: false,
+                            is_int: false,
+                            ival: 0,
+                            str_ptr: ptr::null(),
+                            str_len: 0,
+                            str_free_ptr: ptr::null_mut(),
+                        };
+                        let has_next = sift_pg_base::guard::host_out(false, |output, eb| {
+                            sift_r3_arr_iter_next(it, elem_oid, &mut elem, output, eb)
+                        })?;
+                        if !has_next {
+                            break;
+                        }
+                        check_interrupts()?;
+                        if elem.isnull {
+                            shred_null_impl(sh)?;
+                        } else if elem.is_int {
+                            let mut col = 0;
+                            let is_astext = sift_shred_target(sh, &mut col) == SIFT_SHRED_T_LEAF
+                                && (*(*(*sh).spec).cols.add(col as usize)).ty == SIFT_SHRED_ASTEXT;
+                            if is_astext {
+                                let text = sift_pg_base::guard::host_out(
+                                    ptr::null_mut(),
+                                    |output, eb| sift_r3_int8_out(elem.ival, output, eb),
+                                )?;
+                                let len = CStr::from_ptr(text).to_bytes().len() as c_int;
+                                let r = shred_number_impl(sh, text, len);
+                                sift_host_free(text);
+                                r?;
+                            } else {
+                                shred_number_i64_impl(sh, elem.ival)?;
+                            }
+                        } else {
+                            let r = shred_string_impl(sh, elem.str_ptr, elem.str_len);
+                            if !elem.str_free_ptr.is_null() {
+                                sift_host_free(elem.str_free_ptr);
+                            }
+                            r?;
+                        }
+                    }
+                    Ok(())
+                })();
+
                 sift_r3_arr_iter_end(it);
                 sift_shred_leave(sh);
-            }
-            res
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+
+                res
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 

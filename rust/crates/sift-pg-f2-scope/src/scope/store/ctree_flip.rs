@@ -132,22 +132,20 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_populate_reader(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `r` is valid; `hbuf` covers `r.hdr.hot_hdr_off` bytes.
-        let reader = unsafe { &mut *r };
-        let hdr_wire = to_hdr_wire(&reader.hdr);
-        // SAFETY: `hbuf` covers `hdr.hot_hdr_off` bytes.
-        let buf = unsafe { opt_slice(hbuf, reader.hdr.hot_hdr_off as usize) };
-        let Some(meta) = parse_ctree_directory(buf, &hdr_wire, packed_len, has_cow) else {
-            // SAFETY: `ok_out` is writable.
-            unsafe { *ok_out = false };
-            return Ok(());
-        };
-        let nc = usize::from(reader.hdr.nchunks);
-        let chunks_ptr = host_palloc(nc * size_of::<CScopeKeyRangeChunk>(), false)?
-            .cast::<CScopeKeyRangeChunk>();
-        // SAFETY: copies raw `ScopePlaneSpan` and `ScopeKeyRangeChunk` slices out of `hbuf`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let reader = &mut *r;
+            let hdr_wire = to_hdr_wire(&reader.hdr);
+            let buf = opt_slice(hbuf, reader.hdr.hot_hdr_off as usize);
+            let Some(meta) = parse_ctree_directory(buf, &hdr_wire, packed_len, has_cow) else {
+                *ok_out = false;
+                return Ok(());
+            };
+            let nc = usize::from(reader.hdr.nchunks);
+            let chunks_ptr = host_palloc(nc * size_of::<CScopeKeyRangeChunk>(), false)?
+                .cast::<CScopeKeyRangeChunk>();
+
             reader.rawlen = reader.hdr.raw_total_len;
             reader.nspans = nspans;
             if nspans > 0 {
@@ -162,40 +160,40 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_populate_reader(
                 chunks_ptr.cast::<u8>(),
                 nc * KEY_RANGE_CHUNK_BYTES,
             );
-        }
-        reader.chunks = chunks_ptr;
-        reader.cold_end = meta.cold_end;
-        reader.hot_hdr_start = meta.hot_hdr_start;
-        reader.route_start = meta.route_start;
-        reader.tail_start = meta.tail_start;
-        reader.em_start = meta.em_start;
-        reader.em_off = meta.em_off;
-        reader.em_len = meta.em_len;
-        reader.dict_start = meta.dict_start;
-        reader.dict_off = meta.dict_off;
-        reader.dict_len = meta.dict_len;
-        reader.monthmap = from_pr_wire(meta.monthmap);
-        reader.dset_stream = from_pr_wire(meta.dset_stream);
-        reader.lazy_groups = from_pr_wire(meta.lazy_groups);
-        reader.opt_dir = from_pr_wire(meta.opt_dir);
-        reader.hot_start = alloc_copy_host(&meta.hot_start)?;
-        reader.cold_start = alloc_copy_host(&meta.cold_start)?;
-        reader.nkey_chunks = meta.key_chunks.len() as u16;
-        reader.key_chunks = if meta.key_chunks.is_empty() {
-            host_palloc(nc.max(1) * size_of::<u16>(), true)?.cast()
-        } else {
-            alloc_copy_host(&meta.key_chunks)?
+
+            reader.chunks = chunks_ptr;
+            reader.cold_end = meta.cold_end;
+            reader.hot_hdr_start = meta.hot_hdr_start;
+            reader.route_start = meta.route_start;
+            reader.tail_start = meta.tail_start;
+            reader.em_start = meta.em_start;
+            reader.em_off = meta.em_off;
+            reader.em_len = meta.em_len;
+            reader.dict_start = meta.dict_start;
+            reader.dict_off = meta.dict_off;
+            reader.dict_len = meta.dict_len;
+            reader.monthmap = from_pr_wire(meta.monthmap);
+            reader.dset_stream = from_pr_wire(meta.dset_stream);
+            reader.lazy_groups = from_pr_wire(meta.lazy_groups);
+            reader.opt_dir = from_pr_wire(meta.opt_dir);
+            reader.hot_start = alloc_copy_host(&meta.hot_start)?;
+            reader.cold_start = alloc_copy_host(&meta.cold_start)?;
+            reader.nkey_chunks = meta.key_chunks.len() as u16;
+            reader.key_chunks = if meta.key_chunks.is_empty() {
+                host_palloc(nc.max(1) * size_of::<u16>(), true)?.cast()
+            } else {
+                alloc_copy_host(&meta.key_chunks)?
+            };
+            reader.key_chunk_max_hi = if meta.key_chunk_max_hi.is_empty() {
+                host_palloc(nc.max(1) * size_of::<i64>(), true)?.cast()
+            } else {
+                alloc_copy_host(&meta.key_chunk_max_hi)?
+            };
+            *ok_out = true;
+            Ok(())
         };
-        reader.key_chunk_max_hi = if meta.key_chunk_max_hi.is_empty() {
-            host_palloc(nc.max(1) * size_of::<i64>(), true)?.cast()
-        } else {
-            alloc_copy_host(&meta.key_chunk_max_hi)?
-        };
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = true };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// Checks in-place fast-flip section bounds & WAL page budget (`f2b_fast_flip_inplace`).
@@ -291,45 +289,42 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_build_plan(
     total_pos_out: &mut u64,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `r` is a valid `ScopeChunkReader`.
-    let reader = unsafe { &*r };
-    let hdr = to_hdr_wire(&reader.hdr);
-    let nsp = reader.nspans as usize;
-    // SAFETY: `reader.spans` holds up to `SIFT_SCOPE_SECTIONS_CAP` entries; `reader.chunks` covers `nchunks`.
-    let (raw_spans, c_chunks) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let reader = &*r;
+        let hdr = to_hdr_wire(&reader.hdr);
+        let nsp = reader.nspans as usize;
+        let (raw_spans, c_chunks) = (
             opt_slice(reader.spans.as_ptr().cast::<u8>(), nsp * PLANE_SPAN_BYTES),
             opt_slice(reader.chunks, usize::from(reader.hdr.nchunks)),
-        )
-    };
-    let chunks: Vec<CtreeChunkWire> = c_chunks.iter().map(to_chunk_wire).collect();
-    let Some(plan) = fast_flip_build_rewrite_prefix(
-        &hdr,
-        raw_spans,
-        reader.nspans as i32,
-        &chunks,
-        reader.cold_end,
-        reader.hot_hdr_start,
-        reader.route_start,
-        reader.tail_start,
-        reader.em_start,
-        reader.em_off,
-        reader.em_len,
-        reader.dict_start,
-        reader.dict_off,
-        reader.dict_len,
-        to_pr_wire(&reader.dset_stream),
-        to_pr_wire(&reader.lazy_groups),
-        to_pr_wire(&reader.opt_dir),
-        hlz4_len,
-        new_hot_hdr_crc,
-    ) else {
-        *ok_out = false;
-        return Ok(());
-    };
-    let pfx_ptr = alloc_copy_host(&plan.pfx)?;
-    // SAFETY: `spans_out` has room for `2 * nchunks + 5` entries; out pointers are writable.
-    unsafe {
+        );
+        let chunks: Vec<CtreeChunkWire> = c_chunks.iter().map(to_chunk_wire).collect();
+        let Some(plan) = fast_flip_build_rewrite_prefix(
+            &hdr,
+            raw_spans,
+            reader.nspans as i32,
+            &chunks,
+            reader.cold_end,
+            reader.hot_hdr_start,
+            reader.route_start,
+            reader.tail_start,
+            reader.em_start,
+            reader.em_off,
+            reader.em_len,
+            reader.dict_start,
+            reader.dict_off,
+            reader.dict_len,
+            to_pr_wire(&reader.dset_stream),
+            to_pr_wire(&reader.lazy_groups),
+            to_pr_wire(&reader.opt_dir),
+            hlz4_len,
+            new_hot_hdr_crc,
+        ) else {
+            *ok_out = false;
+            return Ok(());
+        };
+        let pfx_ptr = alloc_copy_host(&plan.pfx)?;
+
         let dst_sp = opt_slice_mut(spans_out, plan.spans.len());
         for (d, s) in dst_sp.iter_mut().zip(plan.spans.iter()) {
             *d = CF2bFlipSpan {
@@ -343,8 +338,9 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_build_plan(
         *nspans_out = plan.spans.len() as i32;
         *total_pos_out = plan.total_pos;
         *ok_out = true;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Extracts flat `(partmap, owners)` arrays from `v3_part_dir` for mpost rewrite

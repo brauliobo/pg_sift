@@ -41,8 +41,8 @@ fn gord_decoded(n: u32) {
     #[cfg(feature = "testing")]
     // SAFETY: backend-local testing counter.
     unsafe {
-        crate::seg::sift_col_gorder_decoded += i64::from(n);
-    }
+        crate::seg::sift_col_gorder_decoded += i64::from(n)
+    };
     #[cfg(not(feature = "testing"))]
     let _ = n;
 }
@@ -53,80 +53,69 @@ pub(crate) unsafe fn seg_gord_present_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
 ) -> Result<bool, SiftError> {
-    let mut pl = ptr::null();
-    // SAFETY: ensures point/order records are loaded.
-    unsafe { sift_r3_seg_points_read(seg, &mut pl) }?;
-    // SAFETY: `seg.priv_ptr` is valid.
-    let go = unsafe { (*(*seg).priv_ptr).go };
-    // SAFETY: `col < 2 * ncols` when `go` is non-null.
-    Ok(!go.is_null() && unsafe { (*go.add(col as usize)).bytes } != 0)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut pl = ptr::null();
+        sift_r3_seg_points_read(seg, &mut pl)?;
+        let go = (*(*seg).priv_ptr).go;
+        Ok(!go.is_null() && (*go.add(col as usize)).bytes != 0)
+    }
 }
 
 pub(crate) unsafe fn seg_gord_leaf_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
 ) -> Result<Option<*mut GOrdLeafC>, SiftError> {
-    // SAFETY: checks whether block exists.
-    if !unsafe { seg_gord_present_impl(seg, col)? } {
-        return Ok(None);
-    }
-    // SAFETY: `pv.go` is non-null and `col < 2 * ncols`.
-    let g = unsafe { (*(*seg).priv_ptr).go.add(col as usize) };
-    // SAFETY: `g` is valid.
-    let gr = unsafe { &mut *g };
-    if !gr.dir.is_null() {
-        return Ok(Some(g));
-    }
-    if head_cached() {
-        // SAFETY: `sift_cseg_gordh_find` is a Rust FFI helper.
-        let kept: *mut SegGOrdHeadC = unsafe { sift_cseg_gordh_find(seg.cast(), col) }.cast();
-        if !kept.is_null() {
-            // SAFETY: `kept` is valid cached header.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !seg_gord_present_impl(seg, col)? {
+            return Ok(None);
+        }
+        let g = (*(*seg).priv_ptr).go.add(col as usize);
+        let gr = &mut *g;
+        if !gr.dir.is_null() {
+            return Ok(Some(g));
+        }
+        if head_cached() {
+            let kept: *mut SegGOrdHeadC = sift_cseg_gordh_find(seg.cast(), col).cast();
+            if !kept.is_null() {
                 let kr = &*kept;
                 gr.hdr = kr.hdr;
                 gr.gat = kr.gat;
                 gr.dir = kr.dir;
                 gr.ents = kr.ents;
                 gr.head = kept;
+
+                return Ok(Some(g));
             }
-            return Ok(Some(g));
         }
-    }
-    // SAFETY: creates child MemoryContext under `seg.mcxt`.
-    let cx = host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_r3_mcxt_create(
-            (*seg).mcxt,
-            c"sift cache segment order head".as_ptr(),
-            true,
-            output,
-            err,
-        )
-    })?;
-    // SAFETY: allocates 32-byte header buffer in `cx`.
-    let raw: *mut u8 = unsafe { host_alloc(cx, SIFT_CGORD_HDR as usize, 8, false) }.cast();
-    // SAFETY: marks point read and reads 32-byte header.
-    unsafe { sift_r3_sr_point(seg) };
-    // SAFETY: reads `SIFT_CGORD_HDR` bytes into `raw`.
-    unsafe { seg_read_impl(seg, gr.at, SIFT_CGORD_HDR as usize, raw) }?;
-    let mut h = SiftCGOrdHdrC::default();
-    // SAFETY: `seg.schema` is valid.
-    let ncols = unsafe { (*(*seg).schema).ncols };
-    // SAFETY: `sift_cgord_head` is a Rust FFI helper.
-    if !unsafe { sift_cgord_head(raw, gr.bytes, &mut h) }
-        || h.entries != gr.hdr.entries
-        || h.values != gr.hdr.values
-        || h.chunks != gr.hdr.chunks
-        || (h.gcol >= 0 && h.gcol >= ncols)
-    {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {col} has a malformed header."
-        )));
-    }
-    gr.hdr = h;
-    gr.dir = raw;
-    // SAFETY: allocates and populates `SegGOrdHeadC` in `cx`.
-    unsafe {
+        let cx = host_out(ptr::null_mut(), |output, err| {
+            sift_r3_mcxt_create(
+                (*seg).mcxt,
+                c"sift cache segment order head".as_ptr(),
+                true,
+                output,
+                err,
+            )
+        })?;
+        let raw: *mut u8 = host_alloc(cx, SIFT_CGORD_HDR as usize, 8, false).cast();
+        sift_r3_sr_point(seg);
+        seg_read_impl(seg, gr.at, SIFT_CGORD_HDR as usize, raw)?;
+        let mut h = SiftCGOrdHdrC::default();
+        let ncols = (*(*seg).schema).ncols;
+        if !sift_cgord_head(raw, gr.bytes, &mut h)
+            || h.entries != gr.hdr.entries
+            || h.values != gr.hdr.values
+            || h.chunks != gr.hdr.chunks
+            || (h.gcol >= 0 && h.gcol >= ncols)
+        {
+            return Err(seg_corrupt(format!(
+                "The global order of leaf {col} has a malformed header."
+            )));
+        }
+        gr.hdr = h;
+        gr.dir = raw;
+
         let hd: *mut SegGOrdHeadC = host_alloc(cx, size_of::<SegGOrdHeadC>(), 8, true).cast();
         *hd = SegGOrdHeadC {
             hdr: h,
@@ -139,8 +128,9 @@ pub(crate) unsafe fn seg_gord_leaf_impl(
         if head_cached() {
             sift_cseg_gordh_keep(seg.cast(), col, cx, hd.cast());
         }
+
+        Ok(Some(g))
     }
-    Ok(Some(g))
 }
 
 pub(crate) unsafe fn seg_gord_dir_read_impl(
@@ -148,28 +138,25 @@ pub(crate) unsafe fn seg_gord_dir_read_impl(
     g: *mut GOrdLeafC,
     col: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `g` and `g.head` are valid.
-    let gr = unsafe { &mut *g };
-    if !gr.ents.is_null() {
-        return Ok(());
-    }
-    let len = (gr.hdr.chunks as usize) * SIFT_CGORD_DIRENT as usize;
-    // SAFETY: `gr.head` is valid.
-    let hd = unsafe { &mut *gr.head };
-    if hd.ents.is_null() {
-        // SAFETY: allocates chunk directory in `hd.cx`.
-        hd.ents = unsafe { host_alloc(hd.cx, len.max(1), 8, false) }.cast();
-        // SAFETY: marks point read.
-        unsafe { sift_r3_sr_point(seg) };
-        // SAFETY: reads `len` directory bytes.
-        unsafe { seg_read_impl(seg, gr.at + SIFT_CGORD_HDR, len, hd.ents) }?;
-        if head_cached() {
-            // SAFETY: updates cache budget accounting.
-            unsafe { sift_cseg_gordh_grew(seg.cast(), col, len) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let gr = &mut *g;
+        if !gr.ents.is_null() {
+            return Ok(());
         }
+        let len = (gr.hdr.chunks as usize) * SIFT_CGORD_DIRENT as usize;
+        let hd = &mut *gr.head;
+        if hd.ents.is_null() {
+            hd.ents = host_alloc(hd.cx, len.max(1), 8, false).cast();
+            sift_r3_sr_point(seg);
+            seg_read_impl(seg, gr.at + SIFT_CGORD_HDR, len, hd.ents)?;
+            if head_cached() {
+                sift_cseg_gordh_grew(seg.cast(), col, len);
+            }
+        }
+        gr.ents = hd.ents;
+        Ok(())
     }
-    gr.ents = hd.ents;
-    Ok(())
 }
 
 pub(crate) unsafe fn seg_gord_dirent_impl(
@@ -178,43 +165,39 @@ pub(crate) unsafe fn seg_gord_dirent_impl(
     col: c_int,
     c: u32,
 ) -> Result<SiftCGOrdDirC, SiftError> {
-    // SAFETY: `g` is valid.
-    let gr = unsafe { &mut *g };
-    if c >= gr.hdr.chunks {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {col} has a malformed directory entry {c}."
-        )));
-    }
-    let mut one = [0u8; SIFT_CGORD_DIRENT as usize];
-    let ent_ptr = if !gr.ents.is_null()
-        || (gr.hdr.chunks as usize) * (SIFT_CGORD_DIRENT as usize) <= SIFT_CGORD_DIR_EAGER
-    {
-        // SAFETY: loads directory eagerly.
-        unsafe { seg_gord_dir_read_impl(seg, g, col)? };
-        // SAFETY: `c < gr.hdr.chunks`.
-        unsafe { gr.ents.add((c as usize) * SIFT_CGORD_DIRENT as usize) as *const u8 }
-    } else {
-        // SAFETY: reads single directory entry.
-        unsafe { sift_r3_sr_point(seg) };
-        // SAFETY: reads `SIFT_CGORD_DIRENT` bytes into `one`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let gr = &mut *g;
+        if c >= gr.hdr.chunks {
+            return Err(seg_corrupt(format!(
+                "The global order of leaf {col} has a malformed directory entry {c}."
+            )));
+        }
+        let mut one = [0u8; SIFT_CGORD_DIRENT as usize];
+        let ent_ptr = if !gr.ents.is_null()
+            || (gr.hdr.chunks as usize) * (SIFT_CGORD_DIRENT as usize) <= SIFT_CGORD_DIR_EAGER
+        {
+            seg_gord_dir_read_impl(seg, g, col)?;
+            gr.ents.add((c as usize) * SIFT_CGORD_DIRENT as usize) as *const u8
+        } else {
+            sift_r3_sr_point(seg);
+
             seg_read_impl(
                 seg,
                 gr.at + SIFT_CGORD_HDR + u64::from(c) * SIFT_CGORD_DIRENT,
                 SIFT_CGORD_DIRENT as usize,
                 one.as_mut_ptr(),
-            )
-        }?;
-        one.as_ptr()
-    };
-    let mut d = SiftCGOrdDirC::default();
-    // SAFETY: `sift_cgord_dirent` is a Rust FFI helper.
-    if !unsafe { sift_cgord_dirent(ent_ptr, &gr.hdr, gr.bytes, c, &mut d) } {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {col} has a malformed directory entry {c}."
-        )));
+            )?;
+            one.as_ptr()
+        };
+        let mut d = SiftCGOrdDirC::default();
+        if !sift_cgord_dirent(ent_ptr, &gr.hdr, gr.bytes, c, &mut d) {
+            return Err(seg_corrupt(format!(
+                "The global order of leaf {col} has a malformed directory entry {c}."
+            )));
+        }
+        Ok(d)
     }
-    Ok(d)
 }
 
 pub(crate) unsafe fn seg_gord_gat_impl(
@@ -222,35 +205,34 @@ pub(crate) unsafe fn seg_gord_gat_impl(
     g: *mut GOrdLeafC,
     col: c_int,
 ) -> Result<u64, SiftError> {
-    // SAFETY: `g` is valid.
-    let gr = unsafe { &mut *g };
-    if gr.gat == 0 {
-        let mut gat = SIFT_CGORD_HDR;
-        if gr.hdr.chunks > 0 {
-            // SAFETY: reads last chunk directory entry.
-            let last = unsafe { seg_gord_dirent_impl(seg, g, col, gr.hdr.chunks - 1)? };
-            gat = u64::from(last.off)
-                + align8_u64(u64::from(last.klen))
-                + align8_u64(u64::from(last.alen))
-                + cgord_anchor_bytes(cgord_anchors(last.pad));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let gr = &mut *g;
+        if gr.gat == 0 {
+            let mut gat = SIFT_CGORD_HDR;
+            if gr.hdr.chunks > 0 {
+                let last = seg_gord_dirent_impl(seg, g, col, gr.hdr.chunks - 1)?;
+                gat = u64::from(last.off)
+                    + align8_u64(u64::from(last.klen))
+                    + align8_u64(u64::from(last.alen))
+                    + cgord_anchor_bytes(cgord_anchors(last.pad));
+            }
+            let tail = if gr.hdr.strbytes != 0 {
+                u64::from(gr.hdr.strbytes)
+            } else {
+                sift_cgord_grp_bytes(&gr.hdr)
+            };
+            if gat + tail != gr.bytes {
+                return Err(seg_corrupt(format!(
+                    "The global order of leaf {col} ends at {gat} of {}.",
+                    gr.bytes
+                )));
+            }
+            gr.gat = gat;
+            (*gr.head).gat = gat;
         }
-        let tail = if gr.hdr.strbytes != 0 {
-            u64::from(gr.hdr.strbytes)
-        } else {
-            // SAFETY: `sift_cgord_grp_bytes` is a Rust FFI helper.
-            unsafe { sift_cgord_grp_bytes(&gr.hdr) }
-        };
-        if gat + tail != gr.bytes {
-            return Err(seg_corrupt(format!(
-                "The global order of leaf {col} ends at {gat} of {}.",
-                gr.bytes
-            )));
-        }
-        gr.gat = gat;
-        // SAFETY: `gr.head` is valid.
-        unsafe { (*gr.head).gat = gat };
+        Ok(gr.gat)
     }
-    Ok(gr.gat)
 }
 
 /* ---------- gorder_str.c ---------- */
@@ -260,30 +242,28 @@ pub(crate) unsafe fn seg_gord_strs_impl(
     g: *mut GOrdLeafC,
     col: c_int,
 ) -> Result<u64, SiftError> {
-    // SAFETY: `g` is valid.
-    let gr = unsafe { &mut *g };
-    let sec = gr.at + gr.bytes - u64::from(gr.hdr.strbytes);
-    if gr.sbno == 0 && gr.nstr == 0 {
-        let mut head = [0u8; 16];
-        // SAFETY: reads 16-byte string section header.
-        unsafe { seg_read_impl(seg, sec, 16, head.as_mut_ptr()) }?;
-        let mut nblk = 0u32;
-        // SAFETY: validates string section header.
-        let ok = if gr.hdr.strperm {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_perm_head`.
-            unsafe { sift_cgord_perm_head(head.as_ptr(), &gr.hdr, &mut gr.nstr, &mut gr.pbits) }
-        } else {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_str_head`.
-            unsafe { sift_cgord_str_head(head.as_ptr(), &gr.hdr, &mut gr.nstr, &mut nblk) }
-        };
-        if !ok {
-            return Err(seg_corrupt(format!(
-                "The strings of the global order of leaf {col} are malformed."
-            )));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let gr = &mut *g;
+        let sec = gr.at + gr.bytes - u64::from(gr.hdr.strbytes);
+        if gr.sbno == 0 && gr.nstr == 0 {
+            let mut head = [0u8; 16];
+            seg_read_impl(seg, sec, 16, head.as_mut_ptr())?;
+            let mut nblk = 0u32;
+            let ok = if gr.hdr.strperm {
+                sift_cgord_perm_head(head.as_ptr(), &gr.hdr, &mut gr.nstr, &mut gr.pbits)
+            } else {
+                sift_cgord_str_head(head.as_ptr(), &gr.hdr, &mut gr.nstr, &mut nblk)
+            };
+            if !ok {
+                return Err(seg_corrupt(format!(
+                    "The strings of the global order of leaf {col} are malformed."
+                )));
+            }
+            gr.sbno = u32::MAX;
         }
-        gr.sbno = u32::MAX;
+        Ok(sec)
     }
-    Ok(sec)
 }
 
 pub(crate) unsafe fn seg_gord_perm_impl(
@@ -292,16 +272,16 @@ pub(crate) unsafe fn seg_gord_perm_impl(
     col: c_int,
     r: u32,
 ) -> Result<u32, SiftError> {
-    // SAFETY: loads string header and reads packed code.
-    let base = unsafe { seg_gord_strs_impl(seg, g, col)? };
-    // SAFETY: `g` is valid.
-    let pbits = unsafe { (*g).pbits };
-    let bit = u64::from(r) * u64::from(pbits);
-    let nb = ((bit & 7) + u64::from(pbits)).div_ceil(8) as usize;
-    let mut buf = [0u8; 8];
-    // SAFETY: reads `nb <= 8` bytes into `buf`.
-    unsafe { seg_read_impl(seg, base + 16 + bit / 8, nb, buf.as_mut_ptr()) }?;
-    Ok(ckeyed_get(&buf[..nb], (bit & 7) as usize, pbits))
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let base = seg_gord_strs_impl(seg, g, col)?;
+        let pbits = (*g).pbits;
+        let bit = u64::from(r) * u64::from(pbits);
+        let nb = ((bit & 7) + u64::from(pbits)).div_ceil(8) as usize;
+        let mut buf = [0u8; 8];
+        seg_read_impl(seg, base + 16 + bit / 8, nb, buf.as_mut_ptr())?;
+        Ok(ckeyed_get(&buf[..nb], (bit & 7) as usize, pbits))
+    }
 }
 
 pub(crate) unsafe fn cseg_gorder_str_impl(
@@ -310,106 +290,89 @@ pub(crate) unsafe fn cseg_gorder_str_impl(
     r: u32,
     len_out: &mut u32,
 ) -> Result<*const c_char, SiftError> {
-    // SAFETY: loads global order header.
-    let Some(g) = (unsafe { seg_gord_leaf_impl(seg, col)? }) else {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {col} has no strings."
-        )));
-    };
-    // SAFETY: `g` is valid.
-    let gr = unsafe { &mut *g };
-    if gr.hdr.strbytes == 0 {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {col} has no strings."
-        )));
-    }
-    // SAFETY: loads string header.
-    let sec = unsafe { seg_gord_strs_impl(seg, g, col)? };
-    if r >= gr.nstr {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {col} has no string {r}."
-        )));
-    }
-    if gr.hdr.strperm {
-        // SAFETY: reads dictionary code for rank `r`.
-        let code = unsafe { seg_gord_perm_impl(seg, g, col, r)? };
-        if code >= gr.nstr {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(g) = seg_gord_leaf_impl(seg, col)? else {
             return Err(seg_corrupt(format!(
-                "The global order of leaf {col} names the code {code} of {} strings.",
-                gr.nstr
+                "The global order of leaf {col} has no strings."
+            )));
+        };
+        let gr = &mut *g;
+        if gr.hdr.strbytes == 0 {
+            return Err(seg_corrupt(format!(
+                "The global order of leaf {col} has no strings."
             )));
         }
-        if gr.sdict.is_null() {
-            // SAFETY: checks parsed dictionary cache.
-            gr.sdict = unsafe { sift_cseg_dict_peek(seg.cast(), col) }.cast();
-        }
-        if gr.sdict.is_null()
-            // SAFETY: `sift_cseg_dict_spent` and `sift_cseg_dict_nokeep` are Rust FFI helpers.
-            && unsafe { sift_cseg_dict_spent(seg.cast(), col, 0) }
-                >= u64::from(gr.nstr) * DICT_PARSE_COST
-            // SAFETY: checks nokeep flag.
-            && !unsafe { sift_cseg_dict_nokeep(seg.cast(), col) }
-        {
-            // SAFETY: parses dictionary via `sift_cseg_dict`.
-            unsafe { host_result!(sift_r3_cseg_dict(seg, col, &mut gr.sdict)) }?;
-        }
-        if !gr.sdict.is_null() {
-            // SAFETY: `sift_cdict_str` is a Rust FFI helper.
-            return Ok(unsafe { sift_cdict_str(gr.sdict, code, len_out) });
-        }
-        if gr.sblk.is_null() {
-            // SAFETY: allocates scratch string buffer in `seg.mcxt`.
-            gr.sblk = unsafe { host_alloc((*seg).mcxt, SIFT_CGORD_STR_MAX, 1, false) }.cast();
-        }
-        // SAFETY: accounts dictionary block read cost.
-        unsafe { sift_cseg_dict_spent(seg.cast(), col, DICT_ZSTD_COST + DICT_READ_COST) };
-        // SAFETY: reads string in place via `sift_cseg_dict_get`.
-        let out_ptr = sift_pg_base::guard::result_out(ptr::null(), |output| unsafe {
-            sift_r3_cseg_dict_get(seg, col, code, len_out, gr.sblk.cast(), output)
-        })?;
-        return Ok(out_ptr);
-    }
-    let b = r / SIFT_CGORD_STR_BLK;
-    let blk_cap = (SIFT_CGORD_STR_BLK as usize) * (SIFT_CGORD_STR_MAX + 8);
-    if gr.sbno != b {
-        let mut off = [0u32; 2];
-        // SAFETY: reads block offsets `[b, b + 1]`.
-        unsafe { seg_read_impl(seg, sec + 16 + u64::from(b) * 4, 8, off.as_mut_ptr().cast()) }?;
-        if off[0] > off[1] || off[1] > gr.hdr.strbytes || ((off[1] - off[0]) as usize) > blk_cap {
+        let sec = seg_gord_strs_impl(seg, g, col)?;
+        if r >= gr.nstr {
             return Err(seg_corrupt(format!(
-                "The strings of the global order of leaf {col} have a malformed block {b}."
+                "The global order of leaf {col} has no string {r}."
             )));
         }
-        if gr.sblk.is_null() {
-            // SAFETY: allocates block + decoded string buffer in `seg.mcxt`.
-            gr.sblk =
-                unsafe { host_alloc((*seg).mcxt, blk_cap + SIFT_CGORD_STR_MAX, 1, false) }.cast();
+        if gr.hdr.strperm {
+            let code = seg_gord_perm_impl(seg, g, col, r)?;
+            if code >= gr.nstr {
+                return Err(seg_corrupt(format!(
+                    "The global order of leaf {col} names the code {code} of {} strings.",
+                    gr.nstr
+                )));
+            }
+            if gr.sdict.is_null() {
+                gr.sdict = sift_cseg_dict_peek(seg.cast(), col).cast();
+            }
+            if gr.sdict.is_null()
+                && sift_cseg_dict_spent(seg.cast(), col, 0) >= u64::from(gr.nstr) * DICT_PARSE_COST
+                && !sift_cseg_dict_nokeep(seg.cast(), col)
+            {
+                host_result!(sift_r3_cseg_dict(seg, col, &mut gr.sdict))?;
+            }
+            if !gr.sdict.is_null() {
+                return Ok(sift_cdict_str(gr.sdict, code, len_out));
+            }
+            if gr.sblk.is_null() {
+                gr.sblk = host_alloc((*seg).mcxt, SIFT_CGORD_STR_MAX, 1, false).cast();
+            }
+            sift_cseg_dict_spent(seg.cast(), col, DICT_ZSTD_COST + DICT_READ_COST);
+            let out_ptr = sift_pg_base::guard::result_out(ptr::null(), |output| {
+                sift_r3_cseg_dict_get(seg, col, code, len_out, gr.sblk.cast(), output)
+            })?;
+            return Ok(out_ptr);
         }
-        let blen = (off[1] - off[0]) as usize;
-        // SAFETY: reads block bytes into `gr.sblk`.
-        unsafe { seg_read_impl(seg, sec + u64::from(off[0]), blen, gr.sblk) }?;
-        gr.sbno = b;
-        gr.sblen = blen as u32;
-        gr.spos = SiftCStrPosC::default();
-    }
-    // SAFETY: decoded string output slot starts at `gr.sblk + blk_cap`.
-    let str_out = unsafe { gr.sblk.add(blk_cap).cast::<c_char>() };
-    // SAFETY: `sift_cgord_str_get` is a Rust FFI helper.
-    if !unsafe {
-        sift_cgord_str_get(
+        let b = r / SIFT_CGORD_STR_BLK;
+        let blk_cap = (SIFT_CGORD_STR_BLK as usize) * (SIFT_CGORD_STR_MAX + 8);
+        if gr.sbno != b {
+            let mut off = [0u32; 2];
+            seg_read_impl(seg, sec + 16 + u64::from(b) * 4, 8, off.as_mut_ptr().cast())?;
+            if off[0] > off[1] || off[1] > gr.hdr.strbytes || ((off[1] - off[0]) as usize) > blk_cap
+            {
+                return Err(seg_corrupt(format!(
+                    "The strings of the global order of leaf {col} have a malformed block {b}."
+                )));
+            }
+            if gr.sblk.is_null() {
+                gr.sblk = host_alloc((*seg).mcxt, blk_cap + SIFT_CGORD_STR_MAX, 1, false).cast();
+            }
+            let blen = (off[1] - off[0]) as usize;
+            seg_read_impl(seg, sec + u64::from(off[0]), blen, gr.sblk)?;
+            gr.sbno = b;
+            gr.sblen = blen as u32;
+            gr.spos = SiftCStrPosC::default();
+        }
+        let str_out = gr.sblk.add(blk_cap).cast::<c_char>();
+        if !sift_cgord_str_get(
             gr.sblk,
             gr.sblen,
             &mut gr.spos as *mut SiftCStrPosC,
             r % SIFT_CGORD_STR_BLK,
             str_out,
             len_out,
-        )
-    } {
-        return Err(seg_corrupt(format!(
-            "The strings of the global order of leaf {col} have a malformed block {b}."
-        )));
+        ) {
+            return Err(seg_corrupt(format!(
+                "The strings of the global order of leaf {col} have a malformed block {b}."
+            )));
+        }
+        Ok(str_out)
     }
-    Ok(str_out)
 }
 
 /* ---------- gorder_group.c ---------- */
@@ -418,14 +381,14 @@ pub(crate) unsafe fn cseg_gorder_has_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
 ) -> Result<bool, SiftError> {
-    // SAFETY: checks plain slot first.
-    if unsafe { seg_gord_present_impl(seg, col)? } {
-        return Ok(true);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if seg_gord_present_impl(seg, col)? {
+            return Ok(true);
+        }
+        let ncols = (*(*seg).schema).ncols;
+        seg_gord_present_impl(seg, ncols + col)
     }
-    // SAFETY: checks grouped slot `ncols + col`.
-    let ncols = unsafe { (*(*seg).schema).ncols };
-    // SAFETY: `seg` is valid.
-    unsafe { seg_gord_present_impl(seg, ncols + col) }
 }
 
 pub(crate) unsafe fn gorder_group_view(
@@ -433,26 +396,25 @@ pub(crate) unsafe fn gorder_group_view(
     col: c_int,
     gcol: c_int,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: calls `sift_cseg_gorder_slot`.
-    let slot = sift_pg_base::guard::result_out(-1, |output| unsafe {
-        sift_r3_cseg_gorder_slot(seg, col, true, output)
-    })?;
-    if slot < 0 {
-        return Ok(-1);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let slot = sift_pg_base::guard::result_out(-1, |output| {
+            sift_r3_cseg_gorder_slot(seg, col, true, output)
+        })?;
+        if slot < 0 {
+            return Ok(-1);
+        }
+        let Some(g) = seg_gord_leaf_impl(seg, slot)? else {
+            return Ok(-1);
+        };
+        let gr = &*g;
+        if gr.hdr.gcol != gcol || gr.hdr.vtotal != 0 {
+            return Ok(-1);
+        }
+        let mut ok = false;
+        sift_r3_seg_gord_probe_ok(seg, g, slot, &mut ok)?;
+        Ok(if ok { slot } else { -1 })
     }
-    // SAFETY: loads order leaf header.
-    let Some(g) = (unsafe { seg_gord_leaf_impl(seg, slot)? }) else {
-        return Ok(-1);
-    };
-    // SAFETY: `g` is valid.
-    let gr = unsafe { &*g };
-    if gr.hdr.gcol != gcol || gr.hdr.vtotal != 0 {
-        return Ok(-1);
-    }
-    let mut ok = false;
-    // SAFETY: checks heap probe availability for compact blocks.
-    unsafe { sift_r3_seg_gord_probe_ok(seg, g, slot, &mut ok) }?;
-    Ok(if ok { slot } else { -1 })
 }
 
 /* ---------- gorder_seek.c ---------- */
@@ -466,23 +428,19 @@ pub(crate) unsafe fn seek_load(
     s: &mut SiftCGOrdSeekC,
     point: bool,
 ) -> Result<Vec<u8>, SiftError> {
-    let kl = align8(d.klen as usize);
-    let al = align8(d.alen as usize);
-    let mut raw = vec![0u8; kl + al + SIFT_COL_PAD];
-    let m = cgord_chunk_rows(&g.hdr, c);
-    if point {
-        // SAFETY: marks point read.
-        unsafe { sift_r3_sr_point(seg) };
-    }
-    // SAFETY: reads chunk bytes.
-    unsafe { seg_read_impl(seg, g.at + u64::from(d.off), kl + al, raw.as_mut_ptr()) }?;
-    // SAFETY: opens positional or seekable chunk.
-    let ok = if (d.pad & SIFT_CGORD_POS) != 0 {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_pos_open`.
-        unsafe { sift_cgord_pos_open(s, raw.as_ptr(), d.klen, raw.as_ptr().add(kl), d.alen, m) }
-    } else {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_seek_open`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let kl = align8(d.klen as usize);
+        let al = align8(d.alen as usize);
+        let mut raw = vec![0u8; kl + al + SIFT_COL_PAD];
+        let m = cgord_chunk_rows(&g.hdr, c);
+        if point {
+            sift_r3_sr_point(seg);
+        }
+        seg_read_impl(seg, g.at + u64::from(d.off), kl + al, raw.as_mut_ptr())?;
+        let ok = if (d.pad & SIFT_CGORD_POS) != 0 {
+            sift_cgord_pos_open(s, raw.as_ptr(), d.klen, raw.as_ptr().add(kl), d.alen, m)
+        } else {
             sift_cgord_seek_open(
                 s,
                 raw.as_ptr(),
@@ -493,41 +451,41 @@ pub(crate) unsafe fn seek_load(
                 m,
                 d.first,
             )
+        };
+        if !ok {
+            return Err(seg_corrupt(format!(
+                "The global order of leaf {col} has a malformed chunk {c}."
+            )));
         }
-    };
-    if !ok {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {col} has a malformed chunk {c}."
-        )));
+        Ok(raw)
     }
-    Ok(raw)
 }
 
 pub(crate) unsafe fn plain_leaf(
     seg: *mut SiftColSegmentC,
     col: c_int,
 ) -> Result<*mut GOrdLeafC, SiftError> {
-    // SAFETY: `seg.schema` is valid.
-    let ncols = unsafe { (*(*seg).schema).ncols };
-    let pg = if col >= ncols {
-        // SAFETY: loads plain leaf header.
-        unsafe { seg_gord_leaf_impl(seg, col - ncols)? }
-    } else {
-        None
-    };
-    let Some(pg) = pg else {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {col} has positions in a plain order that is not there."
-        )));
-    };
-    // SAFETY: `pg` is valid.
-    let pgr = unsafe { &*pg };
-    if pgr.hdr.gcol >= 0 || pgr.hdr.vtotal != 0 || pgr.hdr.strbytes != 0 {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {col} has positions in a plain order that is not there."
-        )));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ncols = (*(*seg).schema).ncols;
+        let pg = if col >= ncols {
+            seg_gord_leaf_impl(seg, col - ncols)?
+        } else {
+            None
+        };
+        let Some(pg) = pg else {
+            return Err(seg_corrupt(format!(
+                "The global order of leaf {col} has positions in a plain order that is not there."
+            )));
+        };
+        let pgr = &*pg;
+        if pgr.hdr.gcol >= 0 || pgr.hdr.vtotal != 0 || pgr.hdr.strbytes != 0 {
+            return Err(seg_corrupt(format!(
+                "The global order of leaf {col} has positions in a plain order that is not there."
+            )));
+        }
+        Ok(pg)
     }
-    Ok(pg)
 }
 
 unsafe fn plain_load(
@@ -537,35 +495,29 @@ unsafe fn plain_load(
     c: u32,
     pc: &mut GOrdPlainCacheC,
 ) -> Result<(), SiftError> {
-    // SAFETY: reads directory entry `c`.
-    let d = unsafe { seg_gord_dirent_impl(seg, pg, pcol, c)? };
-    // SAFETY: `pg` is valid.
-    let pgr = unsafe { &*pg };
-    let m = cgord_chunk_rows(&pgr.hdr, c);
-    let kl = align8(d.klen as usize);
-    let al = align8(d.alen as usize);
-    if (d.pad & SIFT_CGORD_COMPACT) != 0 {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {pcol} has a compact chunk {c} under positions."
-        )));
-    }
-    // SAFETY: allocates raw chunk buffer in `seg.mcxt`.
-    let raw: *mut u8 = unsafe { host_alloc((*seg).mcxt, kl + al + SIFT_COL_PAD, 8, false) }.cast();
-    // SAFETY: reads chunk bytes.
-    unsafe { seg_read_impl(seg, pgr.at + u64::from(d.off), kl + al, raw) }?;
-    if !pc.raw.is_null() {
-        // SAFETY: frees previous cached raw buffer.
-        unsafe { host_free(pc.raw) };
-    }
-    pc.raw = raw;
-    pc.c = c;
-    pc.from = 0;
-    pc.n = 0;
-    pc.seek = (d.pad & SIFT_CGORD_SEEK) != 0;
-    // SAFETY: opens seekable chunk or decodes plain chunk.
-    let ok = if pc.seek {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_seek_open`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let d = seg_gord_dirent_impl(seg, pg, pcol, c)?;
+        let pgr = &*pg;
+        let m = cgord_chunk_rows(&pgr.hdr, c);
+        let kl = align8(d.klen as usize);
+        let al = align8(d.alen as usize);
+        if (d.pad & SIFT_CGORD_COMPACT) != 0 {
+            return Err(seg_corrupt(format!(
+                "The global order of leaf {pcol} has a compact chunk {c} under positions."
+            )));
+        }
+        let raw: *mut u8 = host_alloc((*seg).mcxt, kl + al + SIFT_COL_PAD, 8, false).cast();
+        seg_read_impl(seg, pgr.at + u64::from(d.off), kl + al, raw)?;
+        if !pc.raw.is_null() {
+            host_free(pc.raw);
+        }
+        pc.raw = raw;
+        pc.c = c;
+        pc.from = 0;
+        pc.n = 0;
+        pc.seek = (d.pad & SIFT_CGORD_SEEK) != 0;
+        let ok = if pc.seek {
             sift_cgord_seek_open(
                 &mut pc.s,
                 raw,
@@ -576,10 +528,7 @@ unsafe fn plain_load(
                 m,
                 d.first,
             )
-        }
-    } else {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_decode`.
-        unsafe {
+        } else {
             sift_cgord_decode(
                 (*seg).mcxt,
                 raw,
@@ -593,18 +542,18 @@ unsafe fn plain_load(
                 pc.key.as_mut_ptr(),
                 pc.addr.as_mut_ptr(),
             )
+        };
+        if !ok {
+            return Err(seg_corrupt(format!(
+                "The global order of leaf {pcol} has a malformed chunk {c}."
+            )));
         }
-    };
-    if !ok {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {pcol} has a malformed chunk {c}."
-        )));
+        if !pc.seek {
+            pc.n = m;
+            gord_decoded(m);
+        }
+        Ok(())
     }
-    if !pc.seek {
-        pc.n = m;
-        gord_decoded(m);
-    }
-    Ok(())
 }
 
 pub(crate) unsafe fn plain_get(
@@ -613,43 +562,39 @@ pub(crate) unsafe fn plain_get(
     pcol: c_int,
     p: u64,
 ) -> Result<(i64, u64), SiftError> {
-    // SAFETY: `pg` is valid.
-    let pgr = unsafe { &mut *pg };
-    if p >= u64::from(pgr.hdr.entries) {
-        return Err(seg_corrupt(format!(
-            "The global order of leaf {pcol} has the position {p} of {} entries.",
-            pgr.hdr.entries
-        )));
-    }
-    if pgr.pcache.is_null() {
-        // SAFETY: allocates `GOrdPlainCacheC` in `seg.mcxt`.
-        pgr.pcache =
-            unsafe { host_alloc((*seg).mcxt, size_of::<GOrdPlainCacheC>(), 8, true) }.cast();
-        // SAFETY: `pgr.pcache` is valid.
-        unsafe { (*pgr.pcache).c = u32::MAX };
-    }
-    // SAFETY: `pgr.pcache` is valid.
-    let pc = unsafe { &mut *pgr.pcache };
-    let crows = u64::from(pgr.hdr.crows);
-    let c = (p / crows) as u32;
-    let pe = (p - u64::from(c) * crows) as u32;
-    if pc.c != c {
-        // SAFETY: loads chunk `c` into `pc`.
-        unsafe { plain_load(seg, pg, pcol, c, pc)? };
-    }
-    if pc.seek {
-        let mut k = 0i64;
-        let mut a = 0u64;
-        // SAFETY: decodes single entry from seekable chunk.
-        if !unsafe { sift_cgord_seek_get(&pc.s, pe, &mut k, &mut a) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pgr = &mut *pg;
+        if p >= u64::from(pgr.hdr.entries) {
             return Err(seg_corrupt(format!(
-                "The global order of leaf {pcol} has a malformed chunk {c}."
+                "The global order of leaf {pcol} has the position {p} of {} entries.",
+                pgr.hdr.entries
             )));
         }
-        gord_decoded(1);
-        return Ok((k, a));
+        if pgr.pcache.is_null() {
+            pgr.pcache = host_alloc((*seg).mcxt, size_of::<GOrdPlainCacheC>(), 8, true).cast();
+            (*pgr.pcache).c = u32::MAX;
+        }
+        let pc = &mut *pgr.pcache;
+        let crows = u64::from(pgr.hdr.crows);
+        let c = (p / crows) as u32;
+        let pe = (p - u64::from(c) * crows) as u32;
+        if pc.c != c {
+            plain_load(seg, pg, pcol, c, pc)?;
+        }
+        if pc.seek {
+            let mut k = 0i64;
+            let mut a = 0u64;
+            if !sift_cgord_seek_get(&pc.s, pe, &mut k, &mut a) {
+                return Err(seg_corrupt(format!(
+                    "The global order of leaf {pcol} has a malformed chunk {c}."
+                )));
+            }
+            gord_decoded(1);
+            return Ok((k, a));
+        }
+        Ok((pc.key[pe as usize], pc.addr[pe as usize]))
     }
-    Ok((pc.key[pe as usize], pc.addr[pe as usize]))
 }
 
 pub(crate) unsafe fn pos_resolve(
@@ -661,27 +606,24 @@ pub(crate) unsafe fn pos_resolve(
     key: *mut i64,
     addr: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: opens backing plain leaf.
-    let pg = unsafe { plain_leaf(seg, col)? };
-    // SAFETY: `seg.schema` is valid.
-    let pcol = col - unsafe { (*(*seg).schema).ncols };
-    let mut pos = [0i64; SIFT_CGORD_CAP];
-    let mut b = e0 / SIFT_CGORD_SUB as u32;
-    while b * (SIFT_CGORD_SUB as u32) < e1 {
-        // SAFETY: decodes sub-block `b` of positions.
-        unsafe { sift_cgord_pos_decode(s, b, pos.as_mut_ptr()) };
-        b += 1;
-    }
-    for i in e0..e1 {
-        // SAFETY: resolves entry `pos[i]` from plain order.
-        let (k, a) = unsafe { plain_get(seg, pg, pcol, pos[i as usize] as u64)? };
-        // SAFETY: `key` and `addr` have `SIFT_CGORD_CAP` slots.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pg = plain_leaf(seg, col)?;
+        let pcol = col - (*(*seg).schema).ncols;
+        let mut pos = [0i64; SIFT_CGORD_CAP];
+        let mut b = e0 / SIFT_CGORD_SUB as u32;
+        while b * (SIFT_CGORD_SUB as u32) < e1 {
+            sift_cgord_pos_decode(s, b, pos.as_mut_ptr());
+            b += 1;
+        }
+        for i in e0..e1 {
+            let (k, a) = plain_get(seg, pg, pcol, pos[i as usize] as u64)?;
+
             *key.add(i as usize) = k;
             *addr.add(i as usize) = a;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 pub(crate) unsafe fn seek_fence(
@@ -693,26 +635,25 @@ pub(crate) unsafe fn seek_fence(
     key: i64,
     after: bool,
 ) -> Result<u32, SiftError> {
-    if !s.ab.is_null() {
-        // SAFETY: `sift_cgord_seek_fence` is a Rust FFI helper.
-        return Ok(unsafe { sift_cgord_seek_fence(s, lo, hi, key, after) });
-    }
-    // SAFETY: opens backing plain leaf.
-    let pg = unsafe { plain_leaf(seg, col)? };
-    // SAFETY: `seg.schema` is valid.
-    let pcol = col - unsafe { (*(*seg).schema).ncols };
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        // SAFETY: reads key of fence position `s.fence[mid]`.
-        let (k, _) = unsafe { plain_get(seg, pg, pcol, s.fence[mid as usize] as u64)? };
-        let go_right = if after { k <= key } else { k < key };
-        if go_right {
-            lo = mid + 1;
-        } else {
-            hi = mid;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !s.ab.is_null() {
+            return Ok(sift_cgord_seek_fence(s, lo, hi, key, after));
         }
+        let pg = plain_leaf(seg, col)?;
+        let pcol = col - (*(*seg).schema).ncols;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let (k, _) = plain_get(seg, pg, pcol, s.fence[mid as usize] as u64)?;
+            let go_right = if after { k <= key } else { k < key };
+            if go_right {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        Ok(lo)
     }
-    Ok(lo)
 }
 
 #[inline]
@@ -728,7 +669,7 @@ pub(crate) fn window_set(g: &GOrdLeafC, c: u32, m: u32, e0: u32, e1: u32, buf: &
     buf.an = e1 - e0;
 }
 
-pub(crate) unsafe fn seek_window(
+pub(crate) fn seek_window(
     g: &GOrdLeafC,
     col: c_int,
     c: u32,

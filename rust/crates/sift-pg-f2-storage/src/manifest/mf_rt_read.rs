@@ -67,11 +67,11 @@ pub fn struct_read_push_inner(
 ) -> Result<(), SiftError> {
     let prev = CURRENT_READ.with(Cell::get);
     let mut meta_buf = unsafe { sift_struct_read_meta(rel) };
-    let holdoff = unsafe { sift_mf_pg_holdoff() };
+    let holdoff = sift_mf_pg_holdoff();
     if meta_buf == INVALID_BUFFER && (hold_meta || !unsafe { sift_mf_pg_struct_epoch_enter(rel) }) {
         let b = PgBuf::lock_meta(rel, BUFFER_LOCK_SHARE)?;
         meta_buf = b.into_raw();
-        unsafe { sift_mf_pg_bump_meta_locks() };
+        sift_mf_pg_bump_meta_locks();
     }
     *read = CSiftStructRead {
         rel,
@@ -96,7 +96,7 @@ pub fn struct_read_end_inner(read: &CSiftStructRead) {
             }
             o = unsafe { (*o).outer };
         }
-        unsafe { sift_mf_pg_xlog_catch_release_buf(read.holdoff, read.meta) };
+        sift_mf_pg_xlog_catch_release_buf(read.holdoff, read.meta);
     }
 }
 
@@ -187,7 +187,7 @@ pub fn read_dir_buf(
     blk: u32,
     level: u16,
 ) -> Result<[u8; BLCKSZ], SiftError> {
-    unsafe { sift_mf_pg_phase_visit(2) };
+    sift_mf_pg_phase_visit(2);
     let mut img = [0u8; BLCKSZ];
     read_image_inner(
         rel,
@@ -200,8 +200,8 @@ pub fn read_dir_buf(
     )?;
     #[cfg(feature = "testing")]
     unsafe {
-        sift_test_manifest_dir_visits += 1;
-    }
+        sift_test_manifest_dir_visits += 1
+    };
     unsafe { sift_rs_mf_validate_dir_page(img.as_ptr(), blk, level) }?;
     Ok(img)
 }
@@ -248,8 +248,8 @@ pub fn find_key_at_inner(
     )?;
     #[cfg(feature = "testing")]
     unsafe {
-        sift_test_manifest_dir_visits += pages as u64;
-    }
+        sift_test_manifest_dir_visits += pages as u64
+    };
     Ok((entry, pages as i32))
 }
 
@@ -275,8 +275,8 @@ pub fn collect_range_inner(
     )?;
     #[cfg(feature = "testing")]
     unsafe {
-        sift_test_manifest_dir_visits += pages as u64;
-    }
+        sift_test_manifest_dir_visits += pages as u64
+    };
     Ok((entries, pages as i32))
 }
 
@@ -352,9 +352,7 @@ pub(crate) fn read_range_guarded(
         read_scopes_inner(rel, &meta, &mut sc, &mut nsc)?;
         unsafe {
             *scopes = sc;
-            if !nscopes.is_null() {
-                *nscopes = nsc;
-            }
+            sift_pg_base::guard::write_opt(nscopes, nsc);
         }
     }
     Ok(out)
@@ -394,8 +392,8 @@ pub(crate) fn manifest_pack_due_inner(rel: *mut sift_abi::HostRel) -> Result<boo
     )?;
     #[cfg(feature = "testing")]
     unsafe {
-        sift_test_manifest_dir_visits += visited as u64;
-    }
+        sift_test_manifest_dir_visits += visited as u64
+    };
     let _ = visited;
     Ok(due)
 }
@@ -423,8 +421,8 @@ pub(crate) fn read_leaf_from_inner(
     )?;
     #[cfg(feature = "testing")]
     unsafe {
-        sift_test_manifest_dir_visits += pages as u64;
-    }
+        sift_test_manifest_dir_visits += pages as u64
+    };
     Ok(CSiftManifestRead {
         entries: unsafe { palloc_copy(&entries, false)?.cast() },
         n: entries.len() as c_int,
@@ -447,44 +445,43 @@ pub fn find_key_ver_inner(
     key: Option<&BoundBytes>,
     record_route_stats: bool,
 ) -> Result<(u64, SiftPartitionEntry), SiftError> {
-    let _guard = StructReadGuard::begin(rel)?;
-    let (meta, mut out) = {
-        let pin = StructReadGuard::lock(rel)?;
-        let page = unsafe { sift_f2_pg_buf_page(pin.as_ref().meta) };
-        let meta = unsafe {
-            (*page
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let _guard = StructReadGuard::begin(rel)?;
+        let (meta, mut out) = {
+            let pin = StructReadGuard::lock(rel)?;
+            let page = sift_f2_pg_buf_page(pin.as_ref().meta);
+            let meta = (*page
                 .add(SIFT_PAGE_DATA_OFFSET)
                 .cast::<SiftColMetaPageData>())
-            .clone()
+            .clone();
+            let mut ent = SiftPartitionEntry::default();
+            if meta.inline_len != 0 {
+                let mut inl = ptr::null_mut();
+                let mut ninl = 0i32;
+                sift_mf_pg_col_meta_copy_inline_try(pin.as_ref().meta, &mut inl, &mut ninl)?;
+                let idx = match key {
+                    None => 0usize,
+                    Some(k) => sift_rs_mf_leaf_search(inl, ninl, k.as_ptr()) as usize,
+                };
+                ent = *inl.add(idx);
+                free_opt(inl);
+            }
+            (meta, ent)
         };
-        let mut ent = SiftPartitionEntry::default();
-        if meta.inline_len != 0 {
-            let mut inl = ptr::null_mut();
-            let mut ninl = 0i32;
-            unsafe { sift_mf_pg_col_meta_copy_inline_try(pin.as_ref().meta, &mut inl, &mut ninl) }?;
-            let idx = match key {
-                None => 0usize,
-                Some(k) => unsafe { sift_rs_mf_leaf_search(inl, ninl, k.as_ptr()) as usize },
-            };
-            ent = unsafe { *inl.add(idx) };
-            unsafe { free_opt(inl) };
+        let mut pages = 0i32;
+        if meta.inline_len == 0 {
+            let (e, p) = find_key_at_inner(rel, &meta, key)?;
+            out = e;
+            pages = p;
         }
-        (meta, ent)
-    };
-    let mut pages = 0i32;
-    if meta.inline_len == 0 {
-        let (e, p) = find_key_at_inner(rel, &meta, key)?;
-        out = e;
-        pages = p;
-    }
-    if record_route_stats {
-        unsafe {
+        if record_route_stats {
             sift_route_stats.entries += 1;
             sift_route_stats.descents += 1;
             sift_route_stats.pages += pages as u64;
         }
+        Ok((meta.manifest_version, out))
     }
-    Ok((meta.manifest_version, out))
 }
 
 pub(crate) unsafe fn sift_manifest_find_key_ver(
@@ -515,22 +512,22 @@ pub unsafe extern "C" fn sift_manifest_route(
     route: *mut CSiftManifestRoute,
     key: *const u8,
 ) -> *const SiftPartitionEntry {
-    pg_call_res(rel, || {
-        let r = unsafe { &mut *route };
-        if r.entry.part_id != 0 {
-            if unsafe {
-                sift_manifest_contains(r.entry.key_lo.as_ptr(), r.entry.key_hi.as_ptr(), key)
-            } {
-                return Ok(&raw const r.entry);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        pg_call_res(rel, || {
+            let r = &mut *route;
+            if r.entry.part_id != 0 {
+                if sift_manifest_contains(r.entry.key_lo.as_ptr(), r.entry.key_hi.as_ptr(), key) {
+                    return Ok(&raw const r.entry);
+                }
+                sift_route_stats.misses += 1;
             }
-            unsafe { sift_route_stats.misses += 1 };
-        }
-        let (ver, ent) =
-            find_key_ver_inner(rel, unsafe { key.cast::<BoundBytes>().as_ref() }, true)?;
-        r.entry = ent;
-        r.version = ver;
-        Ok(&raw const r.entry)
-    })
+            let (ver, ent) = find_key_ver_inner(rel, key.cast::<BoundBytes>().as_ref(), true)?;
+            r.entry = ent;
+            r.version = ver;
+            Ok(&raw const r.entry)
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -570,10 +567,11 @@ pub unsafe extern "C" fn sift_manifest_find_entry_ver(
     ver_out: *mut u64,
 ) -> bool {
     let ver = unsafe { sift_manifest_find_key_ver(rel, key_lo, out) };
-    if !ver_out.is_null() {
-        unsafe { *ver_out = ver };
+    // SAFETY: caller guarantees `ver_out` is writable when non-null.
+    unsafe {
+        sift_pg_base::guard::write_opt(ver_out, ver);
+        (*out).part_id == part_id
     }
-    unsafe { (*out).part_id == part_id }
 }
 
 pub(crate) unsafe extern "C" fn sift_manifest_find_entry(
@@ -597,9 +595,8 @@ pub fn entry_current_inner(
                 sift_f2_pg_col_meta_read_try(rel, output, eb)
             })?;
         if m.manifest_version == version {
-            if !ver_out.is_null() {
-                unsafe { *ver_out = version };
-            }
+            // SAFETY: caller guarantees `ver_out` is writable when non-null.
+            unsafe { sift_pg_base::guard::write_opt(ver_out, version) };
             return Ok(true);
         }
     }
@@ -616,9 +613,8 @@ pub fn entry_current_inner(
     if !same {
         return Ok(false);
     }
-    if !ver_out.is_null() {
-        unsafe { *ver_out = cur };
-    }
+    // SAFETY: caller guarantees `ver_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(ver_out, cur) };
     Ok(true)
 }
 

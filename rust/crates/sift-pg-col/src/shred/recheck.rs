@@ -84,11 +84,7 @@ unsafe fn keep_error(rc: &mut CSiftShredRecheck, edata: *mut sift_abi::PgErrorDa
     }
 }
 
-unsafe fn save_error(
-    rc: &mut CSiftShredRecheck,
-    code_tag: c_int,
-    msg: &str,
-) -> Result<(), SiftError> {
+fn save_error(rc: &mut CSiftShredRecheck, code_tag: c_int, msg: &str) -> Result<(), SiftError> {
     let mut buf = Vec::with_capacity(msg.len() + 1);
     buf.extend_from_slice(msg.as_bytes());
     buf.push(0);
@@ -107,77 +103,70 @@ unsafe fn convert(
     col: c_int,
     text: *mut c_char,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `col` is within `rc.spec.ncols`.
-    let ty = unsafe { (*(*rc.spec).cols.add(col as usize)).ty };
-    let mut ok = false;
-    let mut ival = 0i64;
-    let mut fval = 0.0f64;
-    // SAFETY: calls `InputFunctionCallSafe` in `rc.err_cx` and frees `text`.
-    let edata = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_r3_recheck_input_call_safe(
-            rc.in_fns, col, ty, rc.err_cx, text, &mut ok, &mut ival, &mut fval, output, eb,
-        )
-    })?;
-    if !ok {
-        // SAFETY: records first error and poisons recordset group if applicable.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ty = (*(*rc.spec).cols.add(col as usize)).ty;
+        let mut ok = false;
+        let mut ival = 0i64;
+        let mut fval = 0.0f64;
+        let edata = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_recheck_input_call_safe(
+                rc.in_fns, col, ty, rc.err_cx, text, &mut ok, &mut ival, &mut fval, output, eb,
+            )
+        })?;
+        if !ok {
             keep_error(rc, edata);
             let grp = (*(*rc.spec).cols.add(col as usize)).group;
             if grp >= 0 && *rc.grp.add(grp as usize) == SRG_RECORDSET {
                 rc.poison_grp = grp;
             }
-        }
-        return Ok(false);
-    }
-    match ty {
-        SIFT_SHRED_BOOL | SIFT_SHRED_INT2 | SIFT_SHRED_INT4 | SIFT_SHRED_INT8 => {
-            // SAFETY: `sh` is valid.
-            unsafe { shred_value_i64_impl(sh, ival)? };
-        }
-        _ => {
-            let f = if fval == 0.0 { 0.0 } else { fval };
-            // SAFETY: `sh` is valid.
-            unsafe { shred_value_f64_impl(sh, f)? };
-        }
-    }
-    Ok(true)
-}
 
-unsafe fn format_type_string(to: u32) -> Result<String, SiftError> {
-    // SAFETY: `sift_r3_recheck_format_type` wraps `format_type_be`.
-    let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_r3_recheck_format_type(to, output, eb)
-    })?;
-    // SAFETY: `raw` is a NUL-terminated palloc'd string.
-    let s = unsafe { CStr::from_ptr(raw).to_string_lossy().into_owned() };
-    // SAFETY: `raw` was palloc'd by `format_type_be`.
-    unsafe { sift_host_free(raw) };
-    Ok(s)
-}
-
-unsafe fn cast_error(
-    rc: &mut CSiftShredRecheck,
-    v: &CR3JsonbVal,
-    to: u32,
-) -> Result<(), SiftError> {
-    let kind = match v.ty {
-        JBV_STRING => "string",
-        JBV_BOOL => "boolean",
-        JBV_NULL => "null",
-        _ => {
-            // SAFETY: `v.ptr` is a `JsonbContainer *` for `JBV_BINARY`.
-            if unsafe { sift_r3_jb_container_is_array(v.ptr) } {
-                "array"
-            } else {
-                "object"
+            return Ok(false);
+        }
+        match ty {
+            SIFT_SHRED_BOOL | SIFT_SHRED_INT2 | SIFT_SHRED_INT4 | SIFT_SHRED_INT8 => {
+                shred_value_i64_impl(sh, ival)?;
+            }
+            _ => {
+                let f = if fval == 0.0 { 0.0 } else { fval };
+                shred_value_f64_impl(sh, f)?;
             }
         }
-    };
-    // SAFETY: formats target type name via PG `format_type_be`.
-    let tname = unsafe { format_type_string(to)? };
-    let msg = format!("cannot cast jsonb {kind} to type {tname}");
-    // SAFETY: saves error into `rc.err_cx`.
-    unsafe { save_error(rc, ERRCODE_INVALID_PARAM_TAG, &msg) }
+        Ok(true)
+    }
+}
+
+fn format_type_string(to: u32) -> Result<String, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_recheck_format_type(to, output, eb)
+        })?;
+        let s = CStr::from_ptr(raw).to_string_lossy().into_owned();
+        sift_host_free(raw);
+        Ok(s)
+    }
+}
+
+fn cast_error(rc: &mut CSiftShredRecheck, v: &CR3JsonbVal, to: u32) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let kind = match v.ty {
+            JBV_STRING => "string",
+            JBV_BOOL => "boolean",
+            JBV_NULL => "null",
+            _ => {
+                if sift_r3_jb_container_is_array(v.ptr) {
+                    "array"
+                } else {
+                    "object"
+                }
+            }
+        };
+        let tname = format_type_string(to)?;
+        let msg = format!("cannot cast jsonb {kind} to type {tname}");
+        save_error(rc, ERRCODE_INVALID_PARAM_TAG, &msg)
+    }
 }
 
 unsafe fn cast_number(
@@ -187,38 +176,33 @@ unsafe fn cast_number(
     num: *const c_void,
     to: u32,
 ) -> Result<bool, SiftError> {
-    if to == FLOAT4OID || to == FLOAT8OID {
-        // SAFETY: formats `num` via `numeric_out`.
-        let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_r3_numeric_out(num, output, eb)
-        })?;
-        // SAFETY: `convert` consumes and frees `text`.
-        return unsafe { convert(sh, rc, col, text) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if to == FLOAT4OID || to == FLOAT8OID {
+            let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                sift_r3_numeric_out(num, output, eb)
+            })?;
+            return convert(sh, rc, col, text);
+        }
+        let mut err_flag = false;
+        let i = sift_r3_recheck_numeric_int8(num, &mut err_flag);
+        let out_of_range = err_flag
+            || (to == INT4OID && i != i64::from(i as i32))
+            || (to == INT2OID && i != i64::from(i as i16));
+        if out_of_range {
+            let tname = format_type_string(to)?;
+            let msg = format!("{tname} out of range");
+            save_error(rc, ERRCODE_NUMERIC_OUT_OF_RANGE_TAG, &msg)?;
+            return Ok(false);
+        }
+        let ty = (*(*rc.spec).cols.add(col as usize)).ty;
+        if ty == SIFT_SHRED_FLOAT4 || ty == SIFT_SHRED_FLOAT8 {
+            shred_value_f64_impl(sh, i as f64)?;
+        } else {
+            shred_value_i64_impl(sh, i)?;
+        }
+        Ok(true)
     }
-    let mut err_flag = false;
-    // SAFETY: `sift_r3_recheck_numeric_int8` calls `sift_numeric_int8` (no longjmp).
-    let i = unsafe { sift_r3_recheck_numeric_int8(num, &mut err_flag) };
-    let out_of_range = err_flag
-        || (to == INT4OID && i != i64::from(i as i32))
-        || (to == INT2OID && i != i64::from(i as i16));
-    if out_of_range {
-        // SAFETY: formats target type name.
-        let tname = unsafe { format_type_string(to)? };
-        let msg = format!("{tname} out of range");
-        // SAFETY: saves range error into `rc.err_cx`.
-        unsafe { save_error(rc, ERRCODE_NUMERIC_OUT_OF_RANGE_TAG, &msg)? };
-        return Ok(false);
-    }
-    // SAFETY: `col` is valid in `rc.spec`.
-    let ty = unsafe { (*(*rc.spec).cols.add(col as usize)).ty };
-    if ty == SIFT_SHRED_FLOAT4 || ty == SIFT_SHRED_FLOAT8 {
-        // SAFETY: `sh` is valid.
-        unsafe { shred_value_f64_impl(sh, i as f64)? };
-    } else {
-        // SAFETY: `sh` is valid.
-        unsafe { shred_value_i64_impl(sh, i)? };
-    }
-    Ok(true)
 }
 
 unsafe fn recheck_leaf(
@@ -227,51 +211,45 @@ unsafe fn recheck_leaf(
     rc: &mut CSiftShredRecheck,
     col: c_int,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `col` is within `rc.spec.ncols`.
-    let (mode, ty) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (mode, ty) = (
             *rc.col.add(col as usize),
             (*(*rc.spec).cols.add(col as usize)).ty,
-        )
-    };
-    if mode == SRC_JSONCAST {
-        let to = leaf_type(ty);
-        if v.ty == JBV_NUMERIC {
-            // SAFETY: `v.ptr` is a PG `Numeric`.
-            return unsafe { cast_number(sh, rc, col, v.ptr, to) };
-        }
-        // SAFETY: queries compile-time PG version flag.
-        let null_raises = unsafe { sift_r3_recheck_json_null_cast_raises() };
-        if v.ty != JBV_NULL || null_raises {
-            // SAFETY: records cast error.
-            unsafe { cast_error(rc, v, to)? };
-            if v.ty == JBV_NULL {
-                return Ok(true);
+        );
+        if mode == SRC_JSONCAST {
+            let to = leaf_type(ty);
+            if v.ty == JBV_NUMERIC {
+                return cast_number(sh, rc, col, v.ptr, to);
             }
+            let null_raises = sift_r3_recheck_json_null_cast_raises();
+            if v.ty != JBV_NULL || null_raises {
+                cast_error(rc, v, to)?;
+                if v.ty == JBV_NULL {
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
         }
-        return Ok(false);
-    }
-    if mode != SRC_TEXTIO || v.ty == JBV_NULL {
-        return Ok(false);
-    }
-    // SAFETY: extracts text representation of `v`.
-    let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_r3_recheck_value_text(v, output, eb)
-    })?;
-    if !is_textual(ty) {
-        // SAFETY: `convert` consumes and frees `text`.
-        return unsafe { convert(sh, rc, col, text) };
-    }
-    // SAFETY: `text` is a NUL-terminated palloc'd string; temporarily sets `any_length`.
-    unsafe {
+        if mode != SRC_TEXTIO || v.ty == JBV_NULL {
+            return Ok(false);
+        }
+        let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_recheck_value_text(v, output, eb)
+        })?;
+        if !is_textual(ty) {
+            return convert(sh, rc, col, text);
+        }
+
         let len = CStr::from_ptr(text).to_bytes().len() as c_int;
         (*sh).any_length = true;
         let res = shred_string_impl(sh, text, len);
         sift_host_free(text);
         (*sh).any_length = false;
         res?;
+
+        Ok(true)
     }
-    Ok(true)
 }
 
 pub unsafe fn recheck_value_impl(
@@ -279,69 +257,59 @@ pub unsafe fn recheck_value_impl(
     v: &CR3JsonbVal,
     rc_ptr: *mut CSiftShredRecheck,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller guarantees valid `sh` and `rc_ptr`.
-    let rc = unsafe { &mut *rc_ptr };
-    // SAFETY: `v.ptr` is a `JsonbContainer *` iff `v.ty == JBV_BINARY`.
-    let arr = v.ty == JBV_BINARY && unsafe { sift_r3_jb_container_is_array(v.ptr) };
-    let obj = v.ty == JBV_BINARY && !arr;
-    let mut id = 0;
-    // SAFETY: `sh` is valid.
-    match unsafe { sift_shred_target(sh, &mut id) } {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        SIFT_SHRED_T_LEAF => unsafe { recheck_leaf(sh, v, rc, id) },
-        SIFT_SHRED_T_OBJECT => {
-            // SAFETY: `sh` is valid.
-            if unsafe { sift_shred_at_root(sh) } && (arr || v.ty != JBV_BINARY) {
-                return Ok(true);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rc = &mut *rc_ptr;
+        let arr = v.ty == JBV_BINARY && sift_r3_jb_container_is_array(v.ptr);
+        let obj = v.ty == JBV_BINARY && !arr;
+        let mut id = 0;
+        match sift_shred_target(sh, &mut id) {
+            SIFT_SHRED_T_LEAF => recheck_leaf(sh, v, rc, id),
+            SIFT_SHRED_T_OBJECT => {
+                if sift_shred_at_root(sh) && (arr || v.ty != JBV_BINARY) {
+                    return Ok(true);
+                }
+                if !arr {
+                    return Ok(false);
+                }
+                shred_null_impl(sh)?;
+                Ok(true)
             }
-            if !arr {
-                return Ok(false);
-            }
-            // SAFETY: `sh` is valid.
-            unsafe { shred_null_impl(sh)? };
-            Ok(true)
-        }
-        SIFT_SHRED_T_ELEM => {
-            if obj {
-                return Ok(false);
-            }
-            // SAFETY: `id` is a valid group index.
-            if unsafe { *rc.grp.add(id as usize) } == SRG_RECORDSET {
-                // SAFETY: saves recordset error.
-                unsafe {
+            SIFT_SHRED_T_ELEM => {
+                if obj {
+                    return Ok(false);
+                }
+                if *rc.grp.add(id as usize) == SRG_RECORDSET {
                     save_error(
                         rc,
                         ERRCODE_INVALID_PARAM_TAG,
                         "argument of jsonb_to_recordset must be an array of objects",
                     )?;
+
+                    rc.poison_grp = id;
                 }
-                rc.poison_grp = id;
+                shred_null_impl(sh)?;
+                Ok(true)
             }
-            // SAFETY: `sh` is valid.
-            unsafe { shred_null_impl(sh)? };
-            Ok(true)
-        }
-        SIFT_SHRED_T_LIST => {
-            // SAFETY: `id` is a valid group index.
-            if arr || unsafe { *rc.grp.add(id as usize) } != SRG_RECORDSET {
-                return Ok(false);
-            }
-            // SAFETY: saves recordset error.
-            unsafe {
+            SIFT_SHRED_T_LIST => {
+                if arr || *rc.grp.add(id as usize) != SRG_RECORDSET {
+                    return Ok(false);
+                }
+
                 save_error(
                     rc,
                     ERRCODE_INVALID_PARAM_TAG,
                     "cannot call jsonb_to_recordset on a non-array",
                 )?;
+
+                if v.ty != JBV_NULL {
+                    return Ok(false);
+                }
+                shred_bool_impl(sh, false)?;
+                Ok(true)
             }
-            if v.ty != JBV_NULL {
-                return Ok(false);
-            }
-            // SAFETY: `sh` is valid.
-            unsafe { shred_bool_impl(sh, false)? };
-            Ok(true)
+            _ => Ok(false),
         }
-        _ => Ok(false),
     }
 }
 
@@ -363,10 +331,10 @@ pub unsafe fn sift_rs_shred_recheck_create(
     spec: *const CSiftShredSpec,
     out: *mut *mut CSiftShredRecheck,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates `CSiftShredRecheck` and `col`/`grp` mode arrays in `mcxt`.
-    let rc_ptr = unsafe {
-        sift_host_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let rc_ptr = sift_host_alloc(
             mcxt,
             ptr::null_mut(),
             core::mem::size_of::<CSiftShredRecheck>(),
@@ -374,46 +342,36 @@ pub unsafe fn sift_rs_shred_recheck_create(
             true,
             &mut eb,
         )
-    }
-    .cast::<CSiftShredRecheck>();
-    if rc_ptr.is_null() {
-        return Err(SiftError::from_err_buf(
-            SiftStatus::from_u32(eb.status),
-            &eb,
-        ));
-    }
-    // SAFETY: `spec` is valid.
-    let (ncols, ngroups) = unsafe {
-        (
+        .cast::<CSiftShredRecheck>();
+        if rc_ptr.is_null() {
+            return Err(SiftError::from_err_buf(
+                SiftStatus::from_u32(eb.status),
+                &eb,
+            ));
+        }
+        let (ncols, ngroups) = (
             (*spec).ncols.max(1) as usize,
             (*spec).ngroups.max(1) as usize,
-        )
-    };
-    // SAFETY: allocates zeroed `col` and `grp` arrays in `mcxt`.
-    let col =
-        unsafe { sift_host_alloc(mcxt, ptr::null_mut(), ncols, 1, true, &mut eb) }.cast::<u8>();
-    if col.is_null() {
-        return Err(SiftError::from_err_buf(
-            SiftStatus::from_u32(eb.status),
-            &eb,
-        ));
-    }
-    // SAFETY: allocates zeroed `grp` array in `mcxt`.
-    let grp =
-        unsafe { sift_host_alloc(mcxt, ptr::null_mut(), ngroups, 1, true, &mut eb) }.cast::<u8>();
-    if grp.is_null() {
-        return Err(SiftError::from_err_buf(
-            SiftStatus::from_u32(eb.status),
-            &eb,
-        ));
-    }
-    let mut err_cx = ptr::null_mut();
-    // SAFETY: initializes `err_cx` and `FmgrInfo` array in `mcxt`.
-    let in_fns = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_r3_recheck_init_fmgr(mcxt, spec, &mut err_cx, output, eb)
-    })?;
-    // SAFETY: `rc_ptr` and `out` are valid writable pointers.
-    unsafe {
+        );
+        let col = sift_host_alloc(mcxt, ptr::null_mut(), ncols, 1, true, &mut eb).cast::<u8>();
+        if col.is_null() {
+            return Err(SiftError::from_err_buf(
+                SiftStatus::from_u32(eb.status),
+                &eb,
+            ));
+        }
+        let grp = sift_host_alloc(mcxt, ptr::null_mut(), ngroups, 1, true, &mut eb).cast::<u8>();
+        if grp.is_null() {
+            return Err(SiftError::from_err_buf(
+                SiftStatus::from_u32(eb.status),
+                &eb,
+            ));
+        }
+        let mut err_cx = ptr::null_mut();
+        let in_fns = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_recheck_init_fmgr(mcxt, spec, &mut err_cx, output, eb)
+        })?;
+
         *rc_ptr = CSiftShredRecheck {
             spec,
             col,
@@ -424,8 +382,9 @@ pub unsafe fn sift_rs_shred_recheck_create(
             err_cx,
         };
         *out = rc_ptr;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety

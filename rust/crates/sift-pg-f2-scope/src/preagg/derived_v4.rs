@@ -14,13 +14,13 @@ pub(crate) unsafe fn sift_derived_dir_wants_v4(
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
 ) -> bool {
-    // SAFETY: PG format version GUCs.
-    let f25_ok = unsafe { sift_format_write_ceiling >= 5 && sift_format_version >= 5 };
-    // SAFETY: `ledger` is null or valid per caller contract.
-    let Some(led) = (unsafe { ledger.as_ref() }) else {
-        return false;
-    };
-    // SAFETY: `previous` is null or valid per caller contract.
-    let prev_v4 = unsafe { previous.as_ref() }.is_some_and(|p| p.v4);
-    wants_v4_dir(f25_ok, prev_v4, led.n, led.validated.count)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let f25_ok = sift_format_write_ceiling >= 5 && sift_format_version >= 5;
+        let Some(led) = ledger.as_ref() else {
+            return false;
+        };
+        let prev_v4 = previous.as_ref().is_some_and(|p| p.v4);
+        wants_v4_dir(f25_ok, prev_v4, led.n, led.validated.count)
+    }
 }

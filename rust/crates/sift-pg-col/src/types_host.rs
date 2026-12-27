@@ -243,47 +243,47 @@ pub unsafe fn sift_flip7_types_numeric_image(
     len: *mut u32,
     dscale: *mut i32,
 ) -> *mut u8 {
-    let c_b0: bool = false;
-    let mut c_i1: i64 = 0;
-    let mut c_p0 = ptr::null_mut();
-    if !unsafe {
-        values::sift_cm_types_numeric_image(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let c_b0: bool = false;
+        let mut c_i1: i64 = 0;
+        let mut c_p0 = ptr::null_mut();
+        if !(values::sift_cm_types_numeric_image(
             value as u64,
             c_b0,
             &mut c_p0,
             &mut c_i1,
             &mut SiftErrBuf::default(),
-        ) == SiftStatus::Ok
-    } || c_p0.is_null()
-    {
-        return ptr::null_mut();
-    }
-    let txt = c_p0.cast::<c_char>();
-    let tlen = unsafe { core::ffi::CStr::from_ptr(txt) }.to_bytes().len();
-    let max_len = tlen + 16;
-    let mut img = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let ok = unsafe {
-        sift_cpg_palloc(
+        ) == SiftStatus::Ok)
+            || c_p0.is_null()
+        {
+            return ptr::null_mut();
+        }
+        let txt = c_p0.cast::<c_char>();
+        let tlen = core::ffi::CStr::from_ptr(txt).to_bytes().len();
+        let max_len = tlen + 16;
+        let mut img = ptr::null_mut();
+        let mut eb = SiftErrBuf::default();
+        let ok = sift_cpg_palloc(
             sift_cpg_mcxt_current().cast(),
             max_len,
             false,
             &mut img,
             &mut eb,
-        )
-    } == SiftStatus::Ok;
-    if !ok {
-        unsafe { sift_cpg_pfree(txt.cast()) };
-        return ptr::null_mut();
-    }
-    let mut dsc = 0i32;
-    let n = unsafe { sift_col_numimg_from_text(txt, img.cast(), &mut dsc) };
-    unsafe { sift_cpg_pfree(txt.cast()) };
-    unsafe {
+        ) == SiftStatus::Ok;
+        if !ok {
+            sift_cpg_pfree(txt.cast());
+            return ptr::null_mut();
+        }
+        let mut dsc = 0i32;
+        let n = sift_col_numimg_from_text(txt, img.cast(), &mut dsc);
+        sift_cpg_pfree(txt.cast());
+
         *len = n;
         *dscale = dsc;
+
+        img.cast()
     }
-    img.cast()
 }
 
 pub unsafe fn sift_flip7_types_nan_numeric() -> usize {
@@ -384,16 +384,15 @@ pub unsafe extern "C" fn sift_col_numeric_key(scale: c_int, value: usize, round:
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_image_numeric(img: *const u8, len: u32, dscale: i32) -> usize {
-    let mut txt = [0; 1 + 131_072 + 1 + 16_383 + 1];
-    if unsafe { sift_col_numimg_to_text(img, len, dscale, txt.as_mut_ptr(), txt.len() as u32) } == 0
-    {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut txt = [0; 1 + 131_072 + 1 + 16_383 + 1];
+        if sift_col_numimg_to_text(img, len, dscale, txt.as_mut_ptr(), txt.len() as u32) == 0 {
             pg_rs_call_out(ptr::null_mut(), 0usize, |_out, eb| {
                 values::sift_cm_col_image_numeric(len as u64, eb)
-            })
-        };
-    }
-    unsafe {
+            });
+        }
+
         pg_rs_call_out(ptr::null_mut(), 0usize, |out, eb| {
             let mut c_res: u64 = 0;
             let st = values::sift_cm_types_w128_numeric(txt.as_mut_ptr().cast(), &mut c_res, eb);
@@ -476,53 +475,52 @@ pub unsafe fn sift_flip7_types_datum_to_values(
     name: bool,
     v: *mut SiftColValue,
 ) {
-    let (ty, val) = unsafe { ((*def).col_type, &mut *v) };
-    match ty {
-        SIFT_COLT_UUID | SIFT_COLT_MACADDR | SIFT_COLT_MACADDR8 | SIFT_COLT_TIMETZ => {
-            val.v.s = d as *const c_char;
-            val.len = match ty {
-                SIFT_COLT_UUID => 16,
-                SIFT_COLT_MACADDR => 6,
-                SIFT_COLT_MACADDR8 => 8,
-                _ => 12,
-            };
-            return;
-        }
-        SIFT_COLT_FLOAT4 => {
-            val.v.f = sift_pg_base::pg::float4::wide(f32::from_bits(d as u32));
-            return;
-        }
-        SIFT_COLT_BYTEA | SIFT_COLT_VARLENA | SIFT_COLT_INTERVAL | SIFT_COLT_OTHER => {}
-        _ => {
-            if name {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (ty, val) = ((*def).col_type, &mut *v);
+        match ty {
+            SIFT_COLT_UUID | SIFT_COLT_MACADDR | SIFT_COLT_MACADDR8 | SIFT_COLT_TIMETZ => {
                 val.v.s = d as *const c_char;
-                val.len = unsafe { core::ffi::CStr::from_ptr(val.v.s) }
-                    .to_bytes()
-                    .len() as u32;
+                val.len = match ty {
+                    SIFT_COLT_UUID => 16,
+                    SIFT_COLT_MACADDR => 6,
+                    SIFT_COLT_MACADDR8 => 8,
+                    _ => 12,
+                };
                 return;
             }
-            let mut c_i1: i64 = 0;
-            let mut c_p0 = ptr::null_mut();
-            let mut eb = SiftErrBuf::default();
-            if unsafe { access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, &mut eb) }
-                == SiftStatus::Ok
-            {
-                val.v.s = c_p0.cast();
-                val.len = c_i1 as u32;
+            SIFT_COLT_FLOAT4 => {
+                val.v.f = sift_pg_base::pg::float4::wide(f32::from_bits(d as u32));
+                return;
             }
-            return;
+            SIFT_COLT_BYTEA | SIFT_COLT_VARLENA | SIFT_COLT_INTERVAL | SIFT_COLT_OTHER => {}
+            _ => {
+                if name {
+                    val.v.s = d as *const c_char;
+                    val.len = core::ffi::CStr::from_ptr(val.v.s).to_bytes().len() as u32;
+                    return;
+                }
+                let mut c_i1: i64 = 0;
+                let mut c_p0 = ptr::null_mut();
+                let mut eb = SiftErrBuf::default();
+                if access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, &mut eb)
+                    == SiftStatus::Ok
+                {
+                    val.v.s = c_p0.cast();
+                    val.len = c_i1 as u32;
+                }
+                return;
+            }
         }
-    }
-    let _ = unsafe {
-        values::sift_cm_types_datum_to_values(
+        let _ = values::sift_cm_types_datum_to_values(
             def as *mut c_void,
             v.cast(),
             d as u64,
             attlen as i64,
             attbyval,
             &mut SiftErrBuf::default(),
-        ) == SiftStatus::Ok
-    };
+        ) == SiftStatus::Ok;
+    }
 }
 
 unsafe extern "C" {

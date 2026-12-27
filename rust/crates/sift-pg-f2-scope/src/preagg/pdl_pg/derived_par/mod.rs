@@ -130,22 +130,21 @@ pub(crate) unsafe fn sift_host_par_collect_links(
     part_id: u32,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    pg_call(|| {
-        for i in 0..nworkers {
-            let nm = CString::new(format!("links-{i}")).unwrap_or_default();
-            let a = sift_pdl_pg_read_links(files, nm.as_ptr().cast_mut().cast())?;
-            let rows = a.2;
-            let n = a.0 as usize;
-            let recs = a.1.cast::<SiftDerivedRecord>();
-            unsafe { (*build).base_rows_rescanned += rows };
-            let mut eb = sift_abi::SiftErrBuf::zeroed();
-            let guard_ptr = unsafe {
-                build
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        pg_call(|| {
+            for i in 0..nworkers {
+                let nm = CString::new(format!("links-{i}")).unwrap_or_default();
+                let a = sift_pdl_pg_read_links(files, nm.as_ptr().cast_mut().cast())?;
+                let rows = a.2;
+                let n = a.0 as usize;
+                let recs = a.1.cast::<SiftDerivedRecord>();
+                (*build).base_rows_rescanned += rows;
+                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                let guard_ptr = build
                     .byte_add(size_of::<SiftDerivedBuildPrefix>())
-                    .cast::<c_void>()
-            };
-            let st = unsafe {
-                sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+                    .cast::<c_void>();
+                let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                     for j in 0..n {
                         let rec = recs.add(j);
                         sift_derived_append(build.cast(), rec);
@@ -159,17 +158,17 @@ pub(crate) unsafe fn sift_host_par_collect_links(
                             );
                         }
                     }
-                })
-            };
-            if !recs.is_null() {
-                let _ = pfree_pg(recs.cast());
+                });
+                if !recs.is_null() {
+                    let _ = pfree_pg(recs.cast());
+                }
+                if st != SiftStatus::Ok {
+                    return Err(crate::guard::err_from_buf(st, &eb));
+                }
             }
-            if st != SiftStatus::Ok {
-                return Err(crate::guard::err_from_buf(st, &eb));
-            }
-        }
-        Ok(())
-    });
+            Ok(())
+        });
+    }
 }
 
 pub(super) fn derived_par_abort(index: *mut sift_abi::HostRel, ldr: *mut c_void, entered: bool) {
@@ -233,78 +232,73 @@ pub(super) fn par_finish_leader(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc: *mut c_void) {
-    pg_call(|| {
-        let w_sz = sift_pdl_worker_size();
-        let w_buf = palloc_pg(w_sz.max(128), true)?;
-        let build = palloc_pg(size_of::<SiftDerivedBuildPrefix>() + 1400, true)?
-            .cast::<SiftDerivedBuildPrefix>();
-        let sh_sz = { sift_rs_derived_par_sh_size() };
-        let _ = sift_pdl_pg_par_worker_begin(w_buf, toc)?;
-        let mut wf = [0u64; 6];
-        sift_pdl_worker(w_buf, wf.as_mut_ptr().cast());
-        let sh = wf[0] as *mut DerivedParallelC;
-        let w_parts = wf[1] as *mut c_void;
-        let w_index = wf[3] as *mut c_void;
-        let w_snap = wf[4] as *mut c_void;
-        let w_restored = wf[5] != 0;
-        unsafe { (*build).ledger.header.link_mode = (*sh).link_mode };
-        let (w_heap, rel, base) = worker_open_base(
-            w_buf,
-            wf[2] as *mut sift_abi::HostRel,
-            w_index.cast(),
-            unsafe { (*sh).refresh_heap },
-            unsafe { (*sh).base },
-        )?;
-        if unsafe { (*sh).has_files } {
-            sift_pdl_pg_shared_file_set_attach(unsafe { (&raw mut (*sh).files).cast() }, seg)?;
-        }
-        let guard_ptr = unsafe {
-            build
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        pg_call(|| {
+            let w_sz = sift_pdl_worker_size();
+            let w_buf = palloc_pg(w_sz.max(128), true)?;
+            let build = palloc_pg(size_of::<SiftDerivedBuildPrefix>() + 1400, true)?
+                .cast::<SiftDerivedBuildPrefix>();
+            let sh_sz = { sift_rs_derived_par_sh_size() };
+            let _ = sift_pdl_pg_par_worker_begin(w_buf, toc)?;
+            let mut wf = [0u64; 6];
+            sift_pdl_worker(w_buf, wf.as_mut_ptr().cast());
+            let sh = wf[0] as *mut DerivedParallelC;
+            let w_parts = wf[1] as *mut c_void;
+            let w_index = wf[3] as *mut c_void;
+            let w_snap = wf[4] as *mut c_void;
+            let w_restored = wf[5] != 0;
+            (*build).ledger.header.link_mode = (*sh).link_mode;
+            let (w_heap, rel, base) = worker_open_base(
+                w_buf,
+                wf[2] as *mut sift_abi::HostRel,
+                w_index.cast(),
+                (*sh).refresh_heap,
+                (*sh).base,
+            )?;
+            if (*sh).has_files {
+                sift_pdl_pg_shared_file_set_attach((&raw mut (*sh).files).cast(), seg)?;
+            }
+            let guard_ptr = build
                 .byte_add(size_of::<SiftDerivedBuildPrefix>())
-                .cast::<c_void>()
-        };
-        sift_pdl_pg_uncommitted_guard_init(guard_ptr, w_index)?;
-        let lv_bytes = unsafe { (*sh).lookup_view_bytes };
-        if lv_bytes > 0 {
-            let mut eb = sift_abi::SiftErrBuf::zeroed();
-            let lv = unsafe {
-                sift_pg_f2_storage::host::host_try(&mut eb, || {
+                .cast::<c_void>();
+            sift_pdl_pg_uncommitted_guard_init(guard_ptr, w_index)?;
+            let lv_bytes = (*sh).lookup_view_bytes;
+            if lv_bytes > 0 {
+                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                let lv = sift_pg_f2_storage::host::host_try(&mut eb, || {
                     sift_derived_list_view_unpack(
                         sh.byte_add(sh_sz).cast(),
                         lv_bytes,
                         w_snap,
                         guard_cx_of(build),
                     )
-                })
-            };
-            match lv {
-                Ok(p) => unsafe { (*build).lookup_view = p.cast() },
-                Err(st) => return Err(crate::guard::err_from_buf(st, &eb)),
+                });
+                match lv {
+                    Ok(p) => (*build).lookup_view = p.cast(),
+                    Err(st) => return Err(crate::guard::err_from_buf(st, &eb)),
+                }
             }
-        }
-        let body_res = (|| -> Result<(), SiftError> {
-            if w_restored {
-                sift_pdl_pg_push_active_snapshot(w_snap)?;
-            }
-            let part_res = (|| -> Result<(), SiftError> {
-                if unsafe { (*sh).has_patched } {
-                    let gcx = guard_cx_of(build);
-                    let mut eb = sift_abi::SiftErrBuf::zeroed();
-                    let st = unsafe {
-                        sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+            let body_res = (|| -> Result<(), SiftError> {
+                if w_restored {
+                    sift_pdl_pg_push_active_snapshot(w_snap)?;
+                }
+                let part_res = (|| -> Result<(), SiftError> {
+                    if (*sh).has_patched {
+                        let gcx = guard_cx_of(build);
+                        let mut eb = sift_abi::SiftErrBuf::zeroed();
+                        let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                             let mut wplan =
                                 crate::host::sift_plan_cache_get(base.rel, gcx).cast::<c_void>();
                             crate::host::sift_plan_ensure_hydrated(base.rel, &raw mut wplan, gcx);
                             (*build).plan = wplan;
-                        })
-                    };
-                    if st != SiftStatus::Ok {
-                        return Err(crate::guard::err_from_buf(st, &eb));
+                        });
+                        if st != SiftStatus::Ok {
+                            return Err(crate::guard::err_from_buf(st, &eb));
+                        }
                     }
-                }
-                let mut eb = sift_abi::SiftErrBuf::zeroed();
-                let st = unsafe {
-                    sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+                    let mut eb = sift_abi::SiftErrBuf::zeroed();
+                    let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                         sift_rs_derived_par_worker_exec(
                             sh,
                             w_parts,
@@ -313,42 +307,40 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
                             &base,
                             build,
                         );
-                    })
-                };
+                    });
+                    if st != SiftStatus::Ok {
+                        return Err(crate::guard::err_from_buf(st, &eb));
+                    }
+                    Ok(())
+                })();
+                if !(*build).lookup_view.is_null() {
+                    sift_derived_list_view_end((*build).lookup_view.cast());
+                    (*build).lookup_view = ptr::null_mut();
+                }
+                if w_restored {
+                    let _ = sift_pdl_pg_pop_active_snapshot();
+                }
+                part_res?;
+                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+                    sift_rs_derived_par_worker_finish(sh, build);
+                });
                 if st != SiftStatus::Ok {
                     return Err(crate::guard::err_from_buf(st, &eb));
                 }
-                Ok(())
+
+                sift_pdl_pg_uncommitted_guard_disarm(guard_ptr)
             })();
-            if !unsafe { (*build).lookup_view }.is_null() {
-                unsafe { sift_derived_list_view_end((*build).lookup_view.cast()) };
-                unsafe { (*build).lookup_view = ptr::null_mut() };
+            if let Err(_e) = body_res {
+                return sift_pdl_pg_uncommitted_guard_rethrow(guard_ptr, 0);
             }
-            if w_restored {
-                let _ = sift_pdl_pg_pop_active_snapshot();
-            }
-            part_res?;
-            let mut eb = sift_abi::SiftErrBuf::zeroed();
-            let st = unsafe {
-                sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
-                    sift_rs_derived_par_worker_finish(sh, build);
-                })
-            };
-            if st != SiftStatus::Ok {
-                return Err(crate::guard::err_from_buf(st, &eb));
+            if rel != w_heap {
+                sift_pdl_pg_index_close(rel, PDL_ACCESS_SHARE_LOCK)?;
             }
 
-            sift_pdl_pg_uncommitted_guard_disarm(guard_ptr)
-        })();
-        if let Err(_e) = body_res {
-            return sift_pdl_pg_uncommitted_guard_rethrow(guard_ptr, 0);
-        }
-        if rel != w_heap {
-            sift_pdl_pg_index_close(rel, PDL_ACCESS_SHARE_LOCK)?;
-        }
-
-        sift_pdl_pg_par_worker_end(w_buf)
-    });
+            sift_pdl_pg_par_worker_end(w_buf)
+        });
+    }
 }
 
 pub(crate) unsafe fn sift_derived_refresh_max_workers(
@@ -424,34 +416,35 @@ pub(crate) unsafe fn sift_derived_parallel_build(
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
-    pg_call_val(|| {
-        f2c_phase_visit(148);
-        let heapoid = rel_oid(heap.cast());
-        let indexoid = rel_oid(index.cast());
-        let refresh = info.is_null();
-        let concurrent = !refresh && sift_pdl_concurrent(info) != 0;
-        let ops = derived_ops_rs(index.cast())?;
-        let mut nworkers = if refresh {
-            unsafe { sift_derived_refresh_max_workers(heap, index) }
-        } else {
-            sift_pdl_workers(info)
-        };
-        let preagg = if unsafe { (*ops).kind } == PDL_AM_PREAGG {
-            spec
-        } else {
-            ptr::null()
-        };
-        let lookup_view = unsafe { (*build).lookup_view };
-        let mut snapshot = if !lookup_view.is_null() {
-            unsafe { (*lookup_view.cast::<crate::shared::CDerivedListBuildView>()).snapshot }
-        } else {
-            ptr::null_mut()
-        };
-        let mut shape = unsafe { core::mem::zeroed::<SiftDerivedBuildShape>() };
-        let ok_shape = sift_pdl_parallel_mode() == 0
-            && (lookup_view.is_null() || !snapshot.is_null())
-            && unsafe {
-                sift_derived_par_build_shape(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        pg_call_val(|| {
+            f2c_phase_visit(148);
+            let heapoid = rel_oid(heap.cast());
+            let indexoid = rel_oid(index.cast());
+            let refresh = info.is_null();
+            let concurrent = !refresh && sift_pdl_concurrent(info) != 0;
+            let ops = derived_ops_rs(index.cast())?;
+            let mut nworkers = if refresh {
+                sift_derived_refresh_max_workers(heap, index)
+            } else {
+                sift_pdl_workers(info)
+            };
+            let preagg = if (*ops).kind == PDL_AM_PREAGG {
+                spec
+            } else {
+                ptr::null()
+            };
+            let lookup_view = (*build).lookup_view;
+            let mut snapshot = if !lookup_view.is_null() {
+                (*lookup_view.cast::<crate::shared::CDerivedListBuildView>()).snapshot
+            } else {
+                ptr::null_mut()
+            };
+            let mut shape = core::mem::zeroed::<SiftDerivedBuildShape>();
+            let ok_shape = sift_pdl_parallel_mode() == 0
+                && (lookup_view.is_null() || !snapshot.is_null())
+                && sift_derived_par_build_shape(
                     parts,
                     n,
                     nworkers,
@@ -460,46 +453,44 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                     !preagg.is_null() && !(*preagg).lookup.decl.is_null(),
                     !preagg.is_null() && !(*preagg).dict_leaves.is_null(),
                     &mut shape,
-                )
-            };
-        if !ok_shape {
-            return Ok(false);
-        }
-        nworkers = shape.nworkers;
-        if refresh && snapshot.is_null() {
-            let sn = sift_pdl_pg_active_snapshot_set()?;
-            snapshot = sn.cast();
-        }
-        let share = { crate::host::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1) };
-        let mut range_bytes = 0u64;
-        let shared_bytes = unsafe {
-            sift_derived_par_build_bytes(
+                );
+            if !ok_shape {
+                return Ok(false);
+            }
+            nworkers = shape.nworkers;
+            if refresh && snapshot.is_null() {
+                let sn = sift_pdl_pg_active_snapshot_set()?;
+                snapshot = sn.cast();
+            }
+            let share =
+                { crate::host::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1) };
+            let mut range_bytes = 0u64;
+            let shared_bytes = sift_derived_par_build_bytes(
                 &shape,
                 n as u32,
                 share as u64,
                 (*build).budget,
                 &mut range_bytes,
-            )
-        };
-        let view_bytes = unsafe { sift_derived_list_view_pack_size(lookup_view) };
-        unsafe { crate::host::sift_f2_journal_flush() };
-        let pe = sift_pdl_pg_par_enter(u64::from(concurrent))?;
-        let ldr = pe;
-        let mut entered = true;
-        let mut live = false;
-        let run_res = (|| -> Result<(), SiftError> {
-            let Some(mut lf) =
-                par_setup_build_ctx(ldr, snapshot, view_bytes, shared_bytes, nworkers)?
-            else {
-                entered = false;
-                return Ok(());
-            };
-            {
-                let sh = lf[0] as *mut DerivedParallelC;
-                let ldr_parts = lf[1] as *mut SiftDerivedSourcePart;
-                let seg = lf[3] as *mut c_void;
-                let records = unsafe { ldr_parts.add(n as usize).cast::<SiftDerivedRecord>() };
-                unsafe {
+            );
+            let view_bytes = sift_derived_list_view_pack_size(lookup_view);
+            crate::host::sift_f2_journal_flush();
+            let pe = sift_pdl_pg_par_enter(u64::from(concurrent))?;
+            let ldr = pe;
+            let mut entered = true;
+            let mut live = false;
+            let run_res = (|| -> Result<(), SiftError> {
+                let Some(mut lf) =
+                    par_setup_build_ctx(ldr, snapshot, view_bytes, shared_bytes, nworkers)?
+                else {
+                    entered = false;
+                    return Ok(());
+                };
+                {
+                    let sh = lf[0] as *mut DerivedParallelC;
+                    let ldr_parts = lf[1] as *mut SiftDerivedSourcePart;
+                    let seg = lf[3] as *mut c_void;
+                    let records = ldr_parts.add(n as usize).cast::<SiftDerivedRecord>();
+
                     ptr::write(
                         sh.cast::<ParCommonHead>(),
                         ParCommonHead {
@@ -528,24 +519,21 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                         lookup_view,
                         view_bytes,
                     );
-                }
-                if unsafe { (*sh).has_files } {
-                    let _ = sift_pdl_pg_shared_file_set_init(
-                        unsafe { (&raw mut (*sh).files).cast() },
-                        seg,
-                    )?;
-                }
-                unsafe {
+
+                    if (*sh).has_files {
+                        let _ =
+                            sift_pdl_pg_shared_file_set_init((&raw mut (*sh).files).cast(), seg)?;
+                    }
+
                     ptr::copy_nonoverlapping(parts, ldr_parts, n as usize);
                     sift_rs_derived_par_zero_ranges(sh, ldr_parts);
-                }
-                entered = false;
-                live = par_launch_workers(ldr, index, nworkers)?;
-                entered = live;
-                if live {
-                    let mut eb = sift_abi::SiftErrBuf::zeroed();
-                    let st = unsafe {
-                        sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+
+                    entered = false;
+                    live = par_launch_workers(ldr, index, nworkers)?;
+                    entered = live;
+                    if live {
+                        let mut eb = sift_abi::SiftErrBuf::zeroed();
+                        let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                             if shape.nranges > 0 {
                                 sift_rs_derived_par_leader_range(
                                     sh, ldr_parts, heap, index, base, preagg, build,
@@ -562,17 +550,15 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                                     ptr::null_mut(),
                                 );
                             }
-                        })
-                    };
-                    if st != SiftStatus::Ok {
-                        return Err(crate::guard::err_from_buf(st, &eb));
-                    }
-                    let _ = sift_pdl_pg_par_wait(ldr)?;
-                    sift_pdl_leader(ldr, lf.as_mut_ptr().cast());
-                    let launched = lf[4] as i32;
-                    let pid = derived_part_id_rs(index.cast());
-                    let st2 = unsafe {
-                        sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+                        });
+                        if st != SiftStatus::Ok {
+                            return Err(crate::guard::err_from_buf(st, &eb));
+                        }
+                        let _ = sift_pdl_pg_par_wait(ldr)?;
+                        sift_pdl_leader(ldr, lf.as_mut_ptr().cast());
+                        let launched = lf[4] as i32;
+                        let pid = derived_part_id_rs(index.cast());
+                        let st2 = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                             if shape.nranges > 0 {
                                 sift_rs_derived_par_collect_ranges(
                                     sh, ldr_parts, index, preagg, pid, build,
@@ -582,21 +568,21 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                                     sh, records, launched, pid, build,
                                 );
                             }
-                        })
-                    };
-                    if st2 != SiftStatus::Ok {
-                        return Err(crate::guard::err_from_buf(st2, &eb));
+                        });
+                        if st2 != SiftStatus::Ok {
+                            return Err(crate::guard::err_from_buf(st2, &eb));
+                        }
+                        #[cfg(feature = "testing")]
+                        crate::host::sift_f2_build_set_derived_workers(launched);
                     }
-                    #[cfg(feature = "testing")]
-                    crate::host::sift_f2_build_set_derived_workers(launched);
                 }
+                Ok(())
+            })();
+            par_finish_leader(index, ldr, entered, run_res)?;
+            if live {
+                sift_derived_order_ledger(&mut (*build).ledger);
             }
-            Ok(())
-        })();
-        par_finish_leader(index, ldr, entered, run_res)?;
-        if live {
-            unsafe { sift_derived_order_ledger(&mut (*build).ledger) };
-        }
-        Ok(live)
-    })
+            Ok(live)
+        })
+    }
 }

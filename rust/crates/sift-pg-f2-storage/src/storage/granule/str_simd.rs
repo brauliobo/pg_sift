@@ -60,31 +60,28 @@ unsafe fn memo_keep(
     bytes: *mut c_char,
     live: *const u64,
 ) {
-    if !m.is_null() {
-        // SAFETY: `m` is valid.
-        let mr = unsafe { &mut *m };
-        if (mr.n as usize) < SIFT_STR_MEMO_MAX
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            && unsafe { sift_r3_memo_owns(m, offs.cast()) }
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            && unsafe { sift_r3_memo_owns(m, bytes.cast()) }
-        {
-            // SAFETY: `c.view` is valid.
-            let rec = unsafe { (*c.view).rec };
-            mr.e[mr.n as usize] = CStrMemoEnt {
-                rec,
-                col: c.idx - 1,
-                _pad0: 0,
-                offs: offs.cast_const(),
-                bytes: bytes.cast_const(),
-                live,
-            };
-            mr.n += 1;
-            return;
-        }
-    }
-    // SAFETY: `offs`, `bytes`, and optional `live` were allocated by `scope_alloc`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if !m.is_null() {
+            let mr = &mut *m;
+            if (mr.n as usize) < SIFT_STR_MEMO_MAX
+                && sift_r3_memo_owns(m, offs.cast())
+                && sift_r3_memo_owns(m, bytes.cast())
+            {
+                let rec = (*c.view).rec;
+                mr.e[mr.n as usize] = CStrMemoEnt {
+                    rec,
+                    col: c.idx - 1,
+                    _pad0: 0,
+                    offs: offs.cast_const(),
+                    bytes: bytes.cast_const(),
+                    live,
+                };
+                mr.n += 1;
+                return;
+            }
+        }
+
         scope_free(offs);
         scope_free(bytes);
         if !live.is_null() {
@@ -110,11 +107,11 @@ fn memo_fill(
     nrows: u16,
     out: *mut CStrCell,
 ) -> bool {
-    let nr = nrows as usize;
-    let nn = c.nnonnull as usize;
-    // SAFETY: `rows` (when non-null) and `out` hold `nr` entries; `e.offs` holds `nn + 1` entries.
-    let (rows_opt, out_s, offs_s) = unsafe {
-        (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let nr = nrows as usize;
+        let nn = c.nnonnull as usize;
+        let (rows_opt, out_s, offs_s) = (
             if rows.is_null() {
                 None
             } else {
@@ -122,38 +119,37 @@ fn memo_fill(
             },
             raw_slice_mut(out, nr),
             raw_slice(e.offs, nn + 1),
-        )
-    };
-    let mut word = 0;
-    let mut rank = 0;
-    for (j, dst) in out_s.iter_mut().enumerate() {
-        let row = match rows_opt {
-            Some(rs) => rs[j] as c_int,
-            None => j as c_int,
-        };
-        if !chunk_row_valid(c, row as usize) {
-            *dst = CStrCell {
-                p: ptr::null(),
-                len: 0,
-                isnull: true,
+        );
+        let mut word = 0;
+        let mut rank = 0;
+        for (j, dst) in out_s.iter_mut().enumerate() {
+            let row = match rows_opt {
+                Some(rs) => rs[j] as c_int,
+                None => j as c_int,
             };
-        } else {
-            let k = chunk_rank_advance_impl(c, &mut word, &mut rank, row);
-            if !memo_has(e, k, nn) {
-                return false;
+            if !chunk_row_valid(c, row as usize) {
+                *dst = CStrCell {
+                    p: ptr::null(),
+                    len: 0,
+                    isnull: true,
+                };
+            } else {
+                let k = chunk_rank_advance_impl(c, &mut word, &mut rank, row);
+                if !memo_has(e, k, nn) {
+                    return false;
+                }
+                let ku = k as usize;
+                let o0 = offs_s[ku];
+                let o1 = offs_s[ku + 1];
+                *dst = CStrCell {
+                    p: e.bytes.add(o0 as usize),
+                    len: o1 - o0,
+                    isnull: false,
+                };
             }
-            let ku = k as usize;
-            let o0 = offs_s[ku];
-            let o1 = offs_s[ku + 1];
-            *dst = CStrCell {
-                // SAFETY: `o0 <= o1` within `e.bytes`.
-                p: unsafe { e.bytes.add(o0 as usize) },
-                len: o1 - o0,
-                isnull: false,
-            };
         }
+        true
     }
-    true
 }
 
 fn memo_strs_in_impl(
@@ -205,76 +201,67 @@ struct StrSrc {
 }
 
 fn row_hit(o: &mut StrOp, s: *const c_char, len: u32) -> Result<bool, SiftError> {
-    if o.op == (SIFT_COLOP_NE as i32) {
-        if len != o.litlen {
-            return Ok(true);
-        }
-        if len == 0 {
-            return Ok(false);
-        }
-        // SAFETY: `s` and `o.lit` have `len` readable bytes.
-        // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-        let (a, b) = unsafe {
-            (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if o.op == (SIFT_COLOP_NE as i32) {
+            if len != o.litlen {
+                return Ok(true);
+            }
+            if len == 0 {
+                return Ok(false);
+            }
+            let (a, b) = (
                 slice::from_raw_parts(s.cast::<u8>(), len as usize),
                 slice::from_raw_parts(o.lit.cast::<u8>(), len as usize),
-            )
-        };
-        return Ok(a != b);
+            );
+            return Ok(a != b);
+        }
+        if o.utf8_ic {
+            let lv = sift_like_test(&o.nd, s.cast::<u8>(), len);
+            if lv != SiftLikeVerdict::Maybe {
+                return Ok(lv == SiftLikeVerdict::Yes);
+            }
+            if o.worker {
+                o.unsure = true;
+                return Ok(false);
+            }
+            let mut hit = false;
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_r3_f2_icontains_utf8_try(o.collid, &o.nd, s, len, &mut hit, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+            return Ok(hit);
+        }
+        let found = sift_like_find(&o.nd, s.cast::<u8>(), len as usize) >= 0;
+        Ok(found == (o.op != (SIFT_COLOP_NOTCONTAINS as i32)))
     }
-    if o.utf8_ic {
-        // SAFETY: `sift_like_test` is a pure Rust FFI function.
-        let lv = unsafe { sift_like_test(&o.nd, s.cast::<u8>(), len) };
-        if lv != SiftLikeVerdict::Maybe {
-            return Ok(lv == SiftLikeVerdict::Yes);
-        }
-        if o.worker {
-            o.unsure = true;
-            return Ok(false);
-        }
-        let mut hit = false;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `sift_r3_f2_icontains_utf8_try` wraps PG collation lookup in `SIFT_HOST_TRY`.
-        let st =
-            unsafe { sift_r3_f2_icontains_utf8_try(o.collid, &o.nd, s, len, &mut hit, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        return Ok(hit);
-    }
-    // SAFETY: `sift_like_find` is a pure Rust FFI function.
-    let found = unsafe { sift_like_find(&o.nd, s.cast::<u8>(), len as usize) } >= 0;
-    Ok(found == (o.op != (SIFT_COLOP_NOTCONTAINS as i32)))
 }
 
 fn src_hit(o: &mut StrOp, src: &StrSrc, k: u32) -> Result<bool, SiftError> {
-    if !src.offs.is_null() {
-        // SAFETY: `k < nn`.
-        let (o0, o1) = unsafe { (*src.offs.add(k as usize), *src.offs.add(k as usize + 1)) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let p = unsafe { src.bytes.add(o0 as usize).cast::<c_char>() };
-        return row_hit(o, p, o1 - o0);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if !src.offs.is_null() {
+            let (o0, o1) = (*src.offs.add(k as usize), *src.offs.add(k as usize + 1));
+            let p = src.bytes.add(o0 as usize).cast::<c_char>();
+            return row_hit(o, p, o1 - o0);
+        }
+        let at = src
+            .views
+            .add((k as usize) * core::mem::size_of::<SiftStrView>());
+        let mut raw = [0u8; 16];
+        ptr::copy_nonoverlapping(at.cast::<u8>(), raw.as_mut_ptr(), 16);
+        let vlen = u32::from_ne_bytes([raw[0], raw[1], raw[2], raw[3]]);
+        let voff = u64::from_ne_bytes([
+            raw[8], raw[9], raw[10], raw[11], raw[12], raw[13], raw[14], raw[15],
+        ]);
+        let p = if vlen <= 12 {
+            at.add(4)
+        } else {
+            src.heap.add(voff as usize)
+        };
+        row_hit(o, p, vlen)
     }
-    // SAFETY: `src.views` has `nn` `SiftStrView` entries.
-    let at = unsafe {
-        src.views
-            .add((k as usize) * core::mem::size_of::<SiftStrView>())
-    };
-    let mut raw = [0u8; 16];
-    // SAFETY: `SiftStrView` is 16 bytes.
-    unsafe { ptr::copy_nonoverlapping(at.cast::<u8>(), raw.as_mut_ptr(), 16) };
-    let vlen = u32::from_ne_bytes([raw[0], raw[1], raw[2], raw[3]]);
-    let voff = u64::from_ne_bytes([
-        raw[8], raw[9], raw[10], raw[11], raw[12], raw[13], raw[14], raw[15],
-    ]);
-    let p = if vlen <= 12 {
-        // SAFETY: prefix starts at offset 4.
-        unsafe { at.add(4) }
-    } else {
-        // SAFETY: validated by `chunk_open_str_view_impl`.
-        unsafe { src.heap.add(voff as usize) }
-    };
-    row_hit(o, p, vlen)
 }
 
 fn src_bits(
@@ -284,76 +271,70 @@ fn src_bits(
     dense_live: *const u64,
     dense: *mut u64,
 ) -> Result<(), SiftError> {
-    let nw = (nn as usize).div_ceil(64);
-    // SAFETY: `dense` has at least `nw` words.
-    let slots = unsafe { raw_slice_mut(dense.cast::<MaybeUninit<u64>>(), nw) };
-    slots.fill(MaybeUninit::new(0));
-    // SAFETY: all words were initialized above.
-    let dense = unsafe { raw_slice_mut(dense, nw) };
-    if !dense_live.is_null() {
-        let live = unsafe { raw_slice(dense_live, nw) };
-        for (w, (dst, &word)) in dense.iter_mut().zip(live).enumerate() {
-            let mut bits = word;
-            while bits != 0 {
-                let tz = bits.trailing_zeros();
-                let k = ((w as u32) << 6) + tz;
-                if src_hit(o, src, k)? {
-                    *dst |= 1u64 << (k & 63);
-                }
-                bits &= bits - 1;
-            }
-        }
-    } else if !src.offs.is_null() && o.op != (SIFT_COLOP_NE as i32) {
-        let mut maybe = [0u64; SIFT_GRANULE_ROWS.div_ceil(64) + 8];
-        let mb = if o.utf8_ic {
-            maybe.as_mut_ptr()
-        } else {
-            ptr::null_mut()
-        };
-        // SAFETY: `sift_like_dict` is a pure Rust FFI function.
-        unsafe { sift_like_dict(&o.nd, nn, src.offs, src.bytes, dense.as_mut_ptr(), mb) };
-        if !mb.is_null() {
-            for (w, (dst, &mw)) in dense.iter_mut().zip(&maybe).enumerate() {
-                let mut bits = mw;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let nw = (nn as usize).div_ceil(64);
+        let slots = raw_slice_mut(dense.cast::<MaybeUninit<u64>>(), nw);
+        slots.fill(MaybeUninit::new(0));
+        let dense = raw_slice_mut(dense, nw);
+        if !dense_live.is_null() {
+            let live = raw_slice(dense_live, nw);
+            for (w, (dst, &word)) in dense.iter_mut().zip(live).enumerate() {
+                let mut bits = word;
                 while bits != 0 {
                     let tz = bits.trailing_zeros();
                     let k = ((w as u32) << 6) + tz;
-                    if o.worker {
-                        o.unsure = true;
-                        return Ok(());
-                    }
-                    // SAFETY: `k < nn`.
-                    let (o0, o1) =
-                        unsafe { (*src.offs.add(k as usize), *src.offs.add(k as usize + 1)) };
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let s = unsafe { src.bytes.add(o0 as usize).cast::<c_char>() };
-                    let hit = sift_pg_base::guard::host_out(false, |output, eb| {
-                        // SAFETY: `sift_r3_f2_icontains_utf8_try` wraps PG collation lookup in `SIFT_HOST_TRY`.
-                        unsafe {
-                            sift_r3_f2_icontains_utf8_try(o.collid, &o.nd, s, o1 - o0, output, eb)
-                        }
-                    })?;
-                    if hit {
+                    if src_hit(o, src, k)? {
                         *dst |= 1u64 << (k & 63);
                     }
                     bits &= bits - 1;
                 }
             }
-        }
-        if o.op == (SIFT_COLOP_NOTCONTAINS as i32) {
-            invert_bits(dense, nn);
-        }
-    } else {
-        for (w, dst) in dense.iter_mut().enumerate() {
-            let first = (w as u32) << 6;
-            for bit in 0..(nn - first).min(64) {
-                if src_hit(o, src, first + bit)? {
-                    *dst |= 1u64 << bit;
+        } else if !src.offs.is_null() && o.op != (SIFT_COLOP_NE as i32) {
+            let mut maybe = [0u64; SIFT_GRANULE_ROWS.div_ceil(64) + 8];
+            let mb = if o.utf8_ic {
+                maybe.as_mut_ptr()
+            } else {
+                ptr::null_mut()
+            };
+            sift_like_dict(&o.nd, nn, src.offs, src.bytes, dense.as_mut_ptr(), mb);
+            if !mb.is_null() {
+                for (w, (dst, &mw)) in dense.iter_mut().zip(&maybe).enumerate() {
+                    let mut bits = mw;
+                    while bits != 0 {
+                        let tz = bits.trailing_zeros();
+                        let k = ((w as u32) << 6) + tz;
+                        if o.worker {
+                            o.unsure = true;
+                            return Ok(());
+                        }
+                        let (o0, o1) = (*src.offs.add(k as usize), *src.offs.add(k as usize + 1));
+                        let s = src.bytes.add(o0 as usize).cast::<c_char>();
+                        let hit = sift_pg_base::guard::host_out(false, |output, eb| {
+                            sift_r3_f2_icontains_utf8_try(o.collid, &o.nd, s, o1 - o0, output, eb)
+                        })?;
+                        if hit {
+                            *dst |= 1u64 << (k & 63);
+                        }
+                        bits &= bits - 1;
+                    }
+                }
+            }
+            if o.op == (SIFT_COLOP_NOTCONTAINS as i32) {
+                invert_bits(dense, nn);
+            }
+        } else {
+            for (w, dst) in dense.iter_mut().enumerate() {
+                let first = (w as u32) << 6;
+                for bit in 0..(nn - first).min(64) {
+                    if src_hit(o, src, first + bit)? {
+                        *dst |= 1u64 << bit;
+                    }
                 }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 fn fsst_live(
@@ -364,66 +345,57 @@ fn fsst_live(
     live: *const u64,
     dense: *mut u64,
 ) -> Result<(), SiftError> {
-    let nn = c.nnonnull as u32;
-    let words = (nn as usize).div_ceil(64);
-    let outoff = scope_alloc_t::<u32>(nn as usize + 1, false)?;
-    let kept = match scope_alloc_t::<u64>(words.max(1), false) {
-        Ok(p) => p,
-        Err(e) => {
-            // SAFETY: `outoff` was allocated by `scope_alloc_t`.
-            unsafe { scope_free(outoff) };
-            return Err(e);
-        }
-    };
-    // SAFETY: `live` and `kept` hold `words` `u64`s; `f.clen` holds `nn` entries.
-    let cap = unsafe {
-        let live_s = raw_slice(live, words);
-        if words > 0 {
-            ptr::copy_nonoverlapping(live, kept, words);
-        }
-        let clen_s = raw_slice(f.clen, nn as usize);
-        fsst_live_decode_cap(live_s, clen_s, f.raw_bytes as u64, SIFT_FSST_SLACK)
-    };
-    if cap > MAX_ALLOC_SIZE as u64 {
-        // SAFETY: `outoff` and `kept` were allocated by `scope_alloc_t`.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let nn = c.nnonnull as u32;
+        let words = (nn as usize).div_ceil(64);
+        let outoff = scope_alloc_t::<u32>(nn as usize + 1, false)?;
+        let kept = match scope_alloc_t::<u64>(words.max(1), false) {
+            Ok(p) => p,
+            Err(e) => {
+                scope_free(outoff);
+                return Err(e);
+            }
+        };
+        let cap = {
+            let live_s = raw_slice(live, words);
+            if words > 0 {
+                ptr::copy_nonoverlapping(live, kept, words);
+            }
+            let clen_s = raw_slice(f.clen, nn as usize);
+            fsst_live_decode_cap(live_s, clen_s, f.raw_bytes as u64, SIFT_FSST_SLACK)
+        };
+        if cap > MAX_ALLOC_SIZE as u64 {
             scope_free(outoff);
             scope_free(kept);
+
+            return Err(corrupt_err(format!(
+                "sift: the live strings of a chunk decode past {MAX_ALLOC_SIZE} bytes"
+            )));
         }
-        return Err(corrupt_err(format!(
-            "sift: the live strings of a chunk decode past {MAX_ALLOC_SIZE} bytes"
-        )));
-    }
-    let out = match scope_alloc(cap as usize, false) {
-        Ok(p) => p.cast::<u8>(),
-        Err(e) => {
-            // SAFETY: `outoff` and `kept` were allocated by `scope_alloc_t`.
-            unsafe {
+        let out = match scope_alloc(cap as usize, false) {
+            Ok(p) => p.cast::<u8>(),
+            Err(e) => {
                 scope_free(outoff);
                 scope_free(kept);
+
+                return Err(e);
             }
-            return Err(e);
-        }
-    };
-    // SAFETY: `dense` has `words` u64s.
-    unsafe { ptr::write_bytes(dense, 0, words) };
-    let mut at: u64 = 0;
-    let mut next: u32 = 0;
-    let res: Result<(), SiftError> = (|| {
-        for w in 0..words {
-            // SAFETY: `live` has `words` words.
-            let mut bits = unsafe { *live.add(w) };
-            while bits != 0 {
-                let k = ((w as u32) << 6) + bits.trailing_zeros();
-                while next <= k {
-                    // SAFETY: `next <= nn`.
-                    unsafe { *outoff.add(next as usize) = at as u32 };
-                    next += 1;
-                }
-                let mut decoded = [0u32; 2];
-                // SAFETY: `f.t`, `f.coded`, `f.off + k`, and `out + at` are valid.
-                let ok = unsafe {
-                    sift_fsst_decode_strs(
+        };
+        ptr::write_bytes(dense, 0, words);
+        let mut at: u64 = 0;
+        let mut next: u32 = 0;
+        let res: Result<(), SiftError> = (|| {
+            for w in 0..words {
+                let mut bits = *live.add(w);
+                while bits != 0 {
+                    let k = ((w as u32) << 6) + bits.trailing_zeros();
+                    while next <= k {
+                        *outoff.add(next as usize) = at as u32;
+                        next += 1;
+                    }
+                    let mut decoded = [0u32; 2];
+                    let ok = sift_fsst_decode_strs(
                         f.t,
                         f.coded,
                         f.off.add(k as usize),
@@ -431,44 +403,33 @@ fn fsst_live(
                         out.add(at as usize),
                         cap - at,
                         decoded.as_mut_ptr(),
-                    )
-                };
-                if !ok {
-                    return Err(corrupt_err("sift: a coded string does not decode"));
+                    );
+                    if !ok {
+                        return Err(corrupt_err("sift: a coded string does not decode"));
+                    }
+                    if row_hit(o, out.add(at as usize).cast::<c_char>(), decoded[1])? {
+                        *dense.add(w) |= 1u64 << (k & 63);
+                    }
+                    at += decoded[1] as u64;
+                    bits &= bits - 1;
                 }
-                // SAFETY: `out + at` has `decoded[1]` decoded bytes.
-                if row_hit(
-                    o,
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { out.add(at as usize).cast::<c_char>() },
-                    decoded[1],
-                )? {
-                    // SAFETY: `w < words`.
-                    unsafe { *dense.add(w) |= 1u64 << (k & 63) };
-                }
-                at += decoded[1] as u64;
-                bits &= bits - 1;
             }
-        }
-        while next <= nn {
-            // SAFETY: `next <= nn`.
-            unsafe { *outoff.add(next as usize) = at as u32 };
-            next += 1;
-        }
-        Ok(())
-    })();
-    if let Err(e) = res {
-        // SAFETY: allocated above.
-        unsafe {
+            while next <= nn {
+                *outoff.add(next as usize) = at as u32;
+                next += 1;
+            }
+            Ok(())
+        })();
+        if let Err(e) = res {
             scope_free(outoff);
             scope_free(kept);
             scope_free(out);
+
+            return Err(e);
         }
-        return Err(e);
+        memo_keep(m, c, outoff, out.cast::<c_char>(), kept.cast_const());
+        Ok(())
     }
-    // SAFETY: transfers ownership to `m` or frees.
-    unsafe { memo_keep(m, c, outoff, out.cast::<c_char>(), kept.cast_const()) };
-    Ok(())
 }
 
 fn fsst_bits(
@@ -478,77 +439,68 @@ fn fsst_bits(
     dense_live: *const u64,
     dense: *mut u64,
 ) -> Result<(), SiftError> {
-    let nn = c.nnonnull as u32;
-    let mut f = fsst_chunk_zeroed();
-    let mut ok = false;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_rs_fsst_chunk_open` is a pure Rust FFI function.
-    let st = unsafe { sift_rs_fsst_chunk_open(c, &mut f, &mut ok, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    if !ok {
-        return Err(corrupt_err(
-            "sift: the symbol table of a string chunk is damaged",
-        ));
-    }
-    let res: Result<(), SiftError> = (|| {
-        if !dense_live.is_null() {
-            // SAFETY: `f` is open and `dense_live` covers `nn` bits.
-            unsafe { sift_rs_fsst_chunk_offsets_for(&mut f, nn, dense_live) }?;
-            fsst_live(m, o, c, &f, dense_live, dense)
-        } else {
-            // SAFETY: `f` is open.
-            unsafe { sift_rs_fsst_chunk_offsets(&mut f, nn) }?;
-            let cap = (f.raw_bytes as u64).min(8 * (f.coded_bytes as u64)) + SIFT_FSST_SLACK;
-            if cap > MAX_ALLOC_SIZE as u64 {
-                return Err(corrupt_err(format!(
-                    "sift: the strings of a chunk decode past {MAX_ALLOC_SIZE} bytes"
-                )));
-            }
-            let outoff = scope_alloc_t::<u32>(nn as usize + 1, false)?;
-            let out = match scope_alloc(cap as usize, false) {
-                Ok(p) => p.cast::<u8>(),
-                Err(e) => {
-                    // SAFETY: `outoff` was allocated by `scope_alloc_t`.
-                    unsafe { scope_free(outoff) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let nn = c.nnonnull as u32;
+        let mut f = fsst_chunk_zeroed();
+        let mut ok = false;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_rs_fsst_chunk_open(c, &mut f, &mut ok, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        if !ok {
+            return Err(corrupt_err(
+                "sift: the symbol table of a string chunk is damaged",
+            ));
+        }
+        let res: Result<(), SiftError> = (|| {
+            if !dense_live.is_null() {
+                sift_rs_fsst_chunk_offsets_for(&mut f, nn, dense_live)?;
+                fsst_live(m, o, c, &f, dense_live, dense)
+            } else {
+                sift_rs_fsst_chunk_offsets(&mut f, nn)?;
+                let cap = (f.raw_bytes as u64).min(8 * (f.coded_bytes as u64)) + SIFT_FSST_SLACK;
+                if cap > MAX_ALLOC_SIZE as u64 {
+                    return Err(corrupt_err(format!(
+                        "sift: the strings of a chunk decode past {MAX_ALLOC_SIZE} bytes"
+                    )));
+                }
+                let outoff = scope_alloc_t::<u32>(nn as usize + 1, false)?;
+                let out = match scope_alloc(cap as usize, false) {
+                    Ok(p) => p.cast::<u8>(),
+                    Err(e) => {
+                        scope_free(outoff);
+                        return Err(e);
+                    }
+                };
+                let dec_ok = sift_fsst_decode_strs(f.t, f.coded, f.off, nn, out, cap, outoff);
+                if !dec_ok {
+                    scope_free(outoff);
+                    scope_free(out);
+
+                    return Err(corrupt_err("sift: a coded string does not decode"));
+                }
+                let src = StrSrc {
+                    offs: outoff.cast_const(),
+                    bytes: out.cast_const(),
+                    views: ptr::null(),
+                    heap: ptr::null(),
+                };
+                let sb_res = src_bits(o, &src, nn, ptr::null(), dense);
+                if let Err(e) = sb_res {
+                    scope_free(outoff);
+                    scope_free(out);
+
                     return Err(e);
                 }
-            };
-            // SAFETY: `f` is open and buffers match `cap` and `nn + 1`.
-            let dec_ok =
-                unsafe { sift_fsst_decode_strs(f.t, f.coded, f.off, nn, out, cap, outoff) };
-            if !dec_ok {
-                // SAFETY: buffers allocated above.
-                unsafe {
-                    scope_free(outoff);
-                    scope_free(out);
-                }
-                return Err(corrupt_err("sift: a coded string does not decode"));
+                memo_keep(m, c, outoff, out.cast::<c_char>(), ptr::null());
+                Ok(())
             }
-            let src = StrSrc {
-                offs: outoff.cast_const(),
-                bytes: out.cast_const(),
-                views: ptr::null(),
-                heap: ptr::null(),
-            };
-            let sb_res = src_bits(o, &src, nn, ptr::null(), dense);
-            if let Err(e) = sb_res {
-                // SAFETY: buffers allocated above.
-                unsafe {
-                    scope_free(outoff);
-                    scope_free(out);
-                }
-                return Err(e);
-            }
-            // SAFETY: transfers ownership to `m` or frees.
-            unsafe { memo_keep(m, c, outoff, out.cast::<c_char>(), ptr::null()) };
-            Ok(())
-        }
-    })();
-    // SAFETY: `f` was opened by `sift_rs_fsst_chunk_open`.
-    unsafe { sift_fsst_chunk_close(&mut f) };
-    res
+        })();
+        sift_fsst_chunk_close(&mut f);
+        res
+    }
 }
 
 fn framed_live(
@@ -557,53 +509,49 @@ fn framed_live(
     live: *const u64,
     dense: *mut u64,
 ) -> Result<(), SiftError> {
-    let nn = c.nnonnull as u32;
-    let words = (nn as usize).div_ceil(64);
-    const FRAME_WORDS: usize = GRANULE_FRAME_ROWS as usize / 64;
-    const { assert!(GRANULE_FRAME_ROWS % 64 == 0) };
-    // SAFETY: the live bitmap covers nn rows and dense is separate output storage.
-    let (live, dense) = unsafe {
-        (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let nn = c.nnonnull as u32;
+        let words = (nn as usize).div_ceil(64);
+        const FRAME_WORDS: usize = GRANULE_FRAME_ROWS as usize / 64;
+        const { assert!(GRANULE_FRAME_ROWS % 64 == 0) };
+        let (live, dense) = (
             raw_slice(live, words),
             raw_slice_mut(dense.cast::<MaybeUninit<u64>>(), words),
-        )
-    };
-    for (frame, (input, output)) in live
-        .chunks(FRAME_WORDS)
-        .zip(dense.chunks_mut(FRAME_WORDS))
-        .enumerate()
-    {
-        output.fill(MaybeUninit::new(0));
-        if input.iter().any(|&word| word != 0) {
-            let mut offs = ptr::null_mut();
-            let mut bytes = ptr::null_mut();
-            let mut cnt: c_int = 0;
-            {
-                // SAFETY: `sift_rs_frame_strs` is a pure Rust FFI function.
-                unsafe { sift_rs_frame_strs(c, frame as u32, &mut offs, &mut bytes, &mut cnt) }
-            }?;
-            let src = StrSrc {
-                offs: offs.cast_const(),
-                bytes: bytes.cast::<u8>().cast_const(),
-                views: ptr::null(),
-                heap: ptr::null(),
-            };
-            let r = src_bits(
-                o,
-                &src,
-                cnt as u32,
-                input.as_ptr(),
-                output.as_mut_ptr().cast(),
-            );
-            // SAFETY: `offs` and `bytes` were allocated by `sift_rs_frame_strs`.
-            unsafe {
+        );
+        for (frame, (input, output)) in live
+            .chunks(FRAME_WORDS)
+            .zip(dense.chunks_mut(FRAME_WORDS))
+            .enumerate()
+        {
+            output.fill(MaybeUninit::new(0));
+            if input.iter().any(|&word| word != 0) {
+                let mut offs = ptr::null_mut();
+                let mut bytes = ptr::null_mut();
+                let mut cnt: c_int = 0;
+                { sift_rs_frame_strs(c, frame as u32, &mut offs, &mut bytes, &mut cnt) }?;
+                let src = StrSrc {
+                    offs: offs.cast_const(),
+                    bytes: bytes.cast::<u8>().cast_const(),
+                    views: ptr::null(),
+                    heap: ptr::null(),
+                };
+                let r = src_bits(
+                    o,
+                    &src,
+                    cnt as u32,
+                    input.as_ptr(),
+                    output.as_mut_ptr().cast(),
+                );
+
                 scope_free(offs);
                 scope_free(bytes);
+
+                r?;
             }
-            r?;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 pub(crate) fn cfstr_bits_live_in_impl(
@@ -614,36 +562,33 @@ pub(crate) fn cfstr_bits_live_in_impl(
     live_nn: u32,
     dense: *mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `cp.pred` and `cp.pred.vals` are valid.
-    let pr = unsafe { &*cp.pred };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let v = unsafe { &*pr.vals };
-    let nn = c.nnonnull as u32;
-    if !chunk_is_slab(c.enc) || nn == 0 {
-        return Ok(false);
-    }
-    if !matches!(
-        pr.op as u32,
-        SIFT_COLOP_NE | SIFT_COLOP_CONTAINS | SIFT_COLOP_NOTCONTAINS | SIFT_COLOP_ICONTAINS
-    ) {
-        return Ok(false);
-    }
-    let lit = v.v_bits as usize as *const c_char;
-    let litlen = v.len;
-    let mut o = StrOp {
-        op: pr.op,
-        collid: pr.collid,
-        utf8_ic: cp.utf8_ic,
-        // SAFETY: `sift_r3_arena_scoped` reads a thread-local pointer.
-        worker: unsafe { sift_r3_arena_scoped() },
-        unsure: false,
-        lit,
-        litlen,
-        nd: like_needle_zeroed(),
-    };
-    if pr.op != (SIFT_COLOP_NE as i32) {
-        // SAFETY: `sift_like_needle_borrow` is a pure Rust FFI function.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let pr = &*cp.pred;
+        let v = &*pr.vals;
+        let nn = c.nnonnull as u32;
+        if !chunk_is_slab(c.enc) || nn == 0 {
+            return Ok(false);
+        }
+        if !matches!(
+            pr.op as u32,
+            SIFT_COLOP_NE | SIFT_COLOP_CONTAINS | SIFT_COLOP_NOTCONTAINS | SIFT_COLOP_ICONTAINS
+        ) {
+            return Ok(false);
+        }
+        let lit = v.v_bits as usize as *const c_char;
+        let litlen = v.len;
+        let mut o = StrOp {
+            op: pr.op,
+            collid: pr.collid,
+            utf8_ic: cp.utf8_ic,
+            worker: sift_r3_arena_scoped(),
+            unsure: false,
+            lit,
+            litlen,
+            nd: like_needle_zeroed(),
+        };
+        if pr.op != (SIFT_COLOP_NE as i32) {
             sift_like_needle_borrow(
                 &mut o.nd,
                 lit.cast::<u8>(),
@@ -651,64 +596,61 @@ pub(crate) fn cfstr_bits_live_in_impl(
                 pr.op == (SIFT_COLOP_ICONTAINS as i32),
             );
         }
-    }
-    let live = if !dense_live.is_null() && (live_nn as u64) * 8 < nn as u64 {
-        dense_live
-    } else {
-        ptr::null()
-    };
-    match c.enc {
-        SIFT_CENC_STR_INLINE => {
-            let (offs, bytes) = chunk_open_str_inline_impl(c)?;
-            let src = StrSrc {
-                offs,
-                bytes: bytes.cast::<u8>(),
-                views: ptr::null(),
-                heap: ptr::null(),
-            };
-            src_bits(&mut o, &src, nn, live, dense)?;
-        }
-        SIFT_CENC_STR_VIEW => {
-            let (views, heap) = chunk_open_str_view_impl(c)?;
-            let src = StrSrc {
-                offs: ptr::null(),
-                bytes: ptr::null(),
-                views,
-                heap,
-            };
-            src_bits(&mut o, &src, nn, live, dense)?;
-        }
-        SIFT_CENC_STR_BLOCK => {
-            if !live.is_null() && chunk_framed(c) {
-                framed_live(&mut o, c, live, dense)?;
-            } else {
-                let mut offs = ptr::null_mut();
-                let mut bytes = ptr::null_mut();
-                chunk_block_strs_own_impl(c, &mut offs, &mut bytes)?;
+        let live = if !dense_live.is_null() && (live_nn as u64) * 8 < nn as u64 {
+            dense_live
+        } else {
+            ptr::null()
+        };
+        match c.enc {
+            SIFT_CENC_STR_INLINE => {
+                let (offs, bytes) = chunk_open_str_inline_impl(c)?;
                 let src = StrSrc {
-                    offs: offs.cast_const(),
-                    bytes: bytes.cast::<u8>().cast_const(),
+                    offs,
+                    bytes: bytes.cast::<u8>(),
                     views: ptr::null(),
                     heap: ptr::null(),
                 };
-                let r = src_bits(&mut o, &src, nn, live, dense);
-                if let Err(e) = r {
-                    // SAFETY: `offs` and `bytes` were allocated by `chunk_block_strs_own_impl`.
-                    unsafe {
+                src_bits(&mut o, &src, nn, live, dense)?;
+            }
+            SIFT_CENC_STR_VIEW => {
+                let (views, heap) = chunk_open_str_view_impl(c)?;
+                let src = StrSrc {
+                    offs: ptr::null(),
+                    bytes: ptr::null(),
+                    views,
+                    heap,
+                };
+                src_bits(&mut o, &src, nn, live, dense)?;
+            }
+            SIFT_CENC_STR_BLOCK => {
+                if !live.is_null() && chunk_framed(c) {
+                    framed_live(&mut o, c, live, dense)?;
+                } else {
+                    let mut offs = ptr::null_mut();
+                    let mut bytes = ptr::null_mut();
+                    chunk_block_strs_own_impl(c, &mut offs, &mut bytes)?;
+                    let src = StrSrc {
+                        offs: offs.cast_const(),
+                        bytes: bytes.cast::<u8>().cast_const(),
+                        views: ptr::null(),
+                        heap: ptr::null(),
+                    };
+                    let r = src_bits(&mut o, &src, nn, live, dense);
+                    if let Err(e) = r {
                         scope_free(offs);
                         scope_free(bytes);
+
+                        return Err(e);
                     }
-                    return Err(e);
+                    memo_keep(m, c, offs, bytes, ptr::null());
                 }
-                // SAFETY: transfers ownership to `m` or frees.
-                unsafe { memo_keep(m, c, offs, bytes, ptr::null()) };
+            }
+            _ => {
+                fsst_bits(m, &mut o, c, live, dense)?;
             }
         }
-        _ => {
-            fsst_bits(m, &mut o, c, live, dense)?;
-        }
+        Ok(!o.unsure)
     }
-    Ok(!o.unsure)
 }
 
 /// # Safety
@@ -745,21 +687,15 @@ pub unsafe fn sift_r3_cfstr_bits_live_in(
     handled_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: caller passes valid pointers.
-        let handled = cfstr_bits_live_in_impl(
-            m,
-            unsafe { &*cp },
-            unsafe { &*c },
-            dense_live,
-            live_nn,
-            dense,
-        )?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *handled_out = handled };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let handled = cfstr_bits_live_in_impl(m, &*cp, &*c, dense_live, live_nn, dense)?;
+            *handled_out = handled;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// # Safety

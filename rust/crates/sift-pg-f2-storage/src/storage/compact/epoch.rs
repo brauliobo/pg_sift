@@ -171,43 +171,35 @@ pub unsafe extern "C" fn sift_epoch_parse(
     kind: *mut u32,
     mult: *mut u32,
 ) -> *const c_char {
-    // SAFETY: optional outputs checked non-null.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        if !kind.is_null() {
-            *kind = 0;
+        sift_pg_base::guard::write_opt(kind, 0);
+        sift_pg_base::guard::write_opt(mult, 1);
+
+        if spec.is_null() {
+            return ptr::null();
         }
-        if !mult.is_null() {
-            *mult = 1;
-        }
-    }
-    if spec.is_null() {
-        return ptr::null();
-    }
-    // SAFETY: caller guarantees `spec` is NUL-terminated.
-    let Ok(s) = (unsafe { CStr::from_ptr(spec) }).to_str() else {
-        return c"time_slice must be 'off' or '[N] day|week|month|quarter|year'".as_ptr();
-    };
-    match parse_epoch_spec(s) {
-        Ok((k, m)) => {
-            // SAFETY: optional outputs checked non-null.
-            unsafe {
+        let Ok(s) = (CStr::from_ptr(spec)).to_str() else {
+            return c"time_slice must be 'off' or '[N] day|week|month|quarter|year'".as_ptr();
+        };
+        match parse_epoch_spec(s) {
+            Ok((k, m)) => {
                 if !kind.is_null() {
                     *kind = epoch_kind_to_u32(k);
                 }
-                if !mult.is_null() {
-                    *mult = m;
-                }
+                sift_pg_base::guard::write_opt(mult, m);
+
+                ptr::null()
             }
-            ptr::null()
-        }
-        Err(err) => {
-            let msg = err.to_string();
-            if msg.contains("between 1 and 10000") {
-                c"time_slice multiplier must be between 1 and 10000".as_ptr()
-            } else if msg.contains("at least 1") {
-                c"time_slice multiplier must be at least 1".as_ptr()
-            } else {
-                c"time_slice must be 'off' or '[N] day|week|month|quarter|year'".as_ptr()
+            Err(err) => {
+                let msg = err.to_string();
+                if msg.contains("between 1 and 10000") {
+                    c"time_slice multiplier must be between 1 and 10000".as_ptr()
+                } else if msg.contains("at least 1") {
+                    c"time_slice multiplier must be at least 1".as_ptr()
+                } else {
+                    c"time_slice must be 'off' or '[N] day|week|month|quarter|year'".as_ptr()
+                }
             }
         }
     }
@@ -251,40 +243,35 @@ pub unsafe extern "C" fn sift_epoch_of_row(
     rb: *const SiftRowBufView,
     r: c_int,
 ) -> i64 {
-    // SAFETY: caller passes valid pointers.
-    let (Some(cr), Some(sr), Some(rbr)) =
-        (unsafe { cut.as_ref() }, unsafe { spec.as_ref() }, unsafe {
-            rb.as_ref()
-        })
-    else {
-        return 0;
-    };
-    let s = cr.slot as usize;
-    if s >= sr.time_cols.len() {
-        return 0;
-    }
-    let c = i32::from(sr.time_cols[s]) - 1;
-    if c < 0 || r < 0 || rbr.isnull.is_null() || rbr.i.is_null() {
-        return 0;
-    }
-    let ci = c as usize;
-    let ri = r as usize;
-    // SAFETY: caller guarantees `isnull[ci][ri]` and `i[ci][ri]` are in bounds.
-    let is_null = unsafe { *(*rbr.isnull.add(ci)).add(ri) };
-    if cr.epoch_kind == 0 {
-        if cr.at == i64::MIN || is_null {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(cr), Some(sr), Some(rbr)) = (cut.as_ref(), spec.as_ref(), rb.as_ref()) else {
+            return 0;
+        };
+        let s = cr.slot as usize;
+        if s >= sr.time_cols.len() {
             return 0;
         }
-        // SAFETY: `i[ci][ri]` is valid for non-null row.
-        let v = unsafe { *(*rbr.i.add(ci)).add(ri) };
-        return i64::from(v < cr.at);
+        let c = i32::from(sr.time_cols[s]) - 1;
+        if c < 0 || r < 0 || rbr.isnull.is_null() || rbr.i.is_null() {
+            return 0;
+        }
+        let ci = c as usize;
+        let ri = r as usize;
+        let is_null = *(*rbr.isnull.add(ci)).add(ri);
+        if cr.epoch_kind == 0 {
+            if cr.at == i64::MIN || is_null {
+                return 0;
+            }
+            let v = *(*rbr.i.add(ci)).add(ri);
+            return i64::from(v < cr.at);
+        }
+        if is_null {
+            return SIFT_EPOCH_NULL;
+        }
+        let v = *(*rbr.i.add(ci)).add(ri);
+        epoch_of(&to_rust_cut(cr), v)
     }
-    if is_null {
-        return SIFT_EPOCH_NULL;
-    }
-    // SAFETY: `i[ci][ri]` is valid for non-null row.
-    let v = unsafe { *(*rbr.i.add(ci)).add(ri) };
-    epoch_of(&to_rust_cut(cr), v)
 }
 
 /// # Safety
@@ -296,53 +283,49 @@ pub unsafe extern "C" fn sift_epoch_of_granule(
     nrows: u16,
     ok: *mut bool,
 ) -> i64 {
-    if ok.is_null() {
-        return 0;
-    }
-    // SAFETY: `ok` is valid.
-    unsafe { *ok = true };
-    // SAFETY: caller passes valid `cut` and `z`.
-    let (Some(cr), Some(zr)) = (unsafe { cut.as_ref() }, unsafe { z.as_ref() }) else {
-        return 0;
-    };
-    if cr.epoch_kind == 0 {
-        if cr.at == i64::MIN {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ok.is_null() {
+            return 0;
+        }
+        *ok = true;
+        let (Some(cr), Some(zr)) = (cut.as_ref(), z.as_ref()) else {
+            return 0;
+        };
+        if cr.epoch_kind == 0 {
+            if cr.at == i64::MIN {
+                return 0;
+            }
+            if (zr.flags & SIFT_ZONE_NONE) != 0 {
+                *ok = zr.nnull == u32::from(nrows);
+                return 0;
+            }
+            if (zr.min_bits as i64) >= cr.at {
+                return 0;
+            }
+            if zr.nnull == 0 && (zr.max_bits as i64) < cr.at {
+                return 1;
+            }
+            *ok = false;
             return 0;
         }
         if (zr.flags & SIFT_ZONE_NONE) != 0 {
-            // SAFETY: `ok` is valid.
-            unsafe { *ok = zr.nnull == u32::from(nrows) };
+            *ok = zr.nnull == u32::from(nrows);
+            return SIFT_EPOCH_NULL;
+        }
+        if zr.nnull > 0 {
+            *ok = false;
             return 0;
         }
-        if (zr.min_bits as i64) >= cr.at {
-            return 0;
+        let rc = to_rust_cut(cr);
+        let lo = epoch_of(&rc, zr.min_bits as i64);
+        let hi = epoch_of(&rc, zr.max_bits as i64);
+        if lo == hi {
+            lo
+        } else {
+            *ok = false;
+            0
         }
-        if zr.nnull == 0 && (zr.max_bits as i64) < cr.at {
-            return 1;
-        }
-        // SAFETY: `ok` is valid.
-        unsafe { *ok = false };
-        return 0;
-    }
-    if (zr.flags & SIFT_ZONE_NONE) != 0 {
-        // SAFETY: `ok` is valid.
-        unsafe { *ok = zr.nnull == u32::from(nrows) };
-        return SIFT_EPOCH_NULL;
-    }
-    if zr.nnull > 0 {
-        // SAFETY: `ok` is valid.
-        unsafe { *ok = false };
-        return 0;
-    }
-    let rc = to_rust_cut(cr);
-    let lo = epoch_of(&rc, zr.min_bits as i64);
-    let hi = epoch_of(&rc, zr.max_bits as i64);
-    if lo == hi {
-        lo
-    } else {
-        // SAFETY: `ok` is valid.
-        unsafe { *ok = false };
-        0
     }
 }
 
@@ -355,53 +338,52 @@ pub unsafe extern "C" fn sift_epoch_of_part(
     bounds_hold_flag: bool,
     epoch_out: *mut i64,
 ) -> bool {
-    // SAFETY: caller passes valid pointers.
-    let (Some(pr), Some(cr), Some(eout)) =
-        (unsafe { p.as_ref() }, unsafe { cut.as_ref() }, unsafe {
-            epoch_out.as_mut()
-        })
-    else {
-        return false;
-    };
-    let s = cr.slot as usize;
-    let has = if s == 0 {
-        SIFT_PART_FLAG_HAS_TIME0
-    } else {
-        SIFT_PART_FLAG_HAS_TIME1
-    };
-    if cr.epoch_kind == 0 {
-        if cr.at == i64::MIN {
-            *eout = 0;
-            return true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(pr), Some(cr), Some(eout)) = (p.as_ref(), cut.as_ref(), epoch_out.as_mut())
+        else {
+            return false;
+        };
+        let s = cr.slot as usize;
+        let has = if s == 0 {
+            SIFT_PART_FLAG_HAS_TIME0
+        } else {
+            SIFT_PART_FLAG_HAS_TIME1
+        };
+        if cr.epoch_kind == 0 {
+            if cr.at == i64::MIN {
+                *eout = 0;
+                return true;
+            }
+            if !bounds_hold_flag || (u32::from(pr.flags) & has) == 0 {
+                return false;
+            }
+            if pr.time_min[s] > pr.time_max[s] || pr.time_min[s] >= cr.at {
+                *eout = 0;
+                return true;
+            }
+            if pr.time_max[s] < cr.at {
+                *eout = 1;
+                return true;
+            }
+            return false;
         }
         if !bounds_hold_flag || (u32::from(pr.flags) & has) == 0 {
             return false;
         }
-        if pr.time_min[s] > pr.time_max[s] || pr.time_min[s] >= cr.at {
-            *eout = 0;
+        if pr.time_min[s] > pr.time_max[s] {
+            *eout = SIFT_EPOCH_NULL;
             return true;
         }
-        if pr.time_max[s] < cr.at {
-            *eout = 1;
-            return true;
+        let rc = to_rust_cut(cr);
+        let lo = epoch_of(&rc, pr.time_min[s]);
+        let hi = epoch_of(&rc, pr.time_max[s]);
+        if lo != hi {
+            return false;
         }
-        return false;
+        *eout = lo;
+        true
     }
-    if !bounds_hold_flag || (u32::from(pr.flags) & has) == 0 {
-        return false;
-    }
-    if pr.time_min[s] > pr.time_max[s] {
-        *eout = SIFT_EPOCH_NULL;
-        return true;
-    }
-    let rc = to_rust_cut(cr);
-    let lo = epoch_of(&rc, pr.time_min[s]);
-    let hi = epoch_of(&rc, pr.time_max[s]);
-    if lo != hi {
-        return false;
-    }
-    *eout = lo;
-    true
 }
 
 /// # Safety
@@ -475,14 +457,14 @@ unsafe fn ht_rebuild(
     n: usize,
     cx: *mut HostMemCtx,
 ) {
-    let mut ncap = 64usize;
-    while ncap < n * 2 {
-        ncap *= 2;
-    }
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates in `cx` (or `CurrentMemoryContext` when null); never longjmps.
-    let nht = unsafe {
-        sift_host_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ncap = 64usize;
+        while ncap < n * 2 {
+            ncap *= 2;
+        }
+        let mut eb = SiftErrBuf::zeroed();
+        let nht = sift_host_alloc(
             cx,
             ptr::null_mut(),
             ncap * core::mem::size_of::<c_int>(),
@@ -490,30 +472,27 @@ unsafe fn ht_rebuild(
             false,
             &mut eb,
         )
-        .cast::<c_int>()
-    };
-    if nht.is_null() {
-        return;
-    }
-    // SAFETY: `nht` holds `ncap` writable ints.
-    let table = unsafe { slice::from_raw_parts_mut(nht, ncap) };
-    table.fill(-1);
-    let mask = (ncap - 1) as u32;
-    for i in 0..n {
-        // SAFETY: `base + i * stride` holds an `i64` epoch_id at offset 0.
-        let k = unsafe { ptr::read(base.add(i * stride).cast::<i64>()) };
-        let mut pos = (hash_i64(k) & mask) as usize;
-        while table[pos] >= 0 {
-            pos = (pos + 1) & (ncap - 1);
+        .cast::<c_int>();
+        if nht.is_null() {
+            return;
         }
-        table[pos] = i as c_int;
+        let table = slice::from_raw_parts_mut(nht, ncap);
+        table.fill(-1);
+        let mask = (ncap - 1) as u32;
+        for i in 0..n {
+            let k = ptr::read(base.add(i * stride).cast::<i64>());
+            let mut pos = (hash_i64(k) & mask) as usize;
+            while table[pos] >= 0 {
+                pos = (pos + 1) & (ncap - 1);
+            }
+            table[pos] = i as c_int;
+        }
+        if !ht_p.is_null() {
+            sift_host_free(*ht_p);
+        }
+        *ht_p = nht;
+        *ht_cap_p = ncap as c_int;
     }
-    if !ht_p.is_null() {
-        // SAFETY: prior hash table was host-allocated.
-        unsafe { sift_host_free(*ht_p) };
-    }
-    *ht_p = nht;
-    *ht_cap_p = ncap as c_int;
 }
 
 unsafe fn ht_append(
@@ -524,24 +503,24 @@ unsafe fn ht_append(
     n: usize,
     cx: *mut HostMemCtx,
 ) {
-    if ht.is_null() && n <= 16 {
-        return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ht.is_null() && n <= 16 {
+            return;
+        }
+        if ht.is_null() || (n * 2) >= (*cap as usize) {
+            ht_rebuild(ht, cap, base, stride, n, cx);
+            return;
+        }
+        let mask = (*cap as usize) - 1;
+        let k = ptr::read(base.add((n - 1) * stride).cast::<i64>());
+        let mut pos = (hash_i64(k) as usize) & mask;
+        let table = slice::from_raw_parts_mut(*ht, *cap as usize);
+        while table[pos] >= 0 {
+            pos = (pos + 1) & mask;
+        }
+        table[pos] = (n - 1) as c_int;
     }
-    if ht.is_null() || (n * 2) >= (*cap as usize) {
-        // SAFETY: forwards validated parameters.
-        unsafe { ht_rebuild(ht, cap, base, stride, n, cx) };
-        return;
-    }
-    let mask = (*cap as usize) - 1;
-    // SAFETY: `base + (n - 1) * stride` holds an `i64` epoch_id at offset 0.
-    let k = unsafe { ptr::read(base.add((n - 1) * stride).cast::<i64>()) };
-    let mut pos = (hash_i64(k) as usize) & mask;
-    // SAFETY: `*ht` holds `*cap` ints.
-    let table = unsafe { slice::from_raw_parts_mut(*ht, *cap as usize) };
-    while table[pos] >= 0 {
-        pos = (pos + 1) & mask;
-    }
-    table[pos] = (n - 1) as c_int;
 }
 
 unsafe fn ht_lookup(
@@ -552,30 +531,30 @@ unsafe fn ht_lookup(
     n: usize,
     key: i64,
 ) -> c_int {
-    if ht.is_null() {
-        for i in 0..n {
-            // SAFETY: `base + i * stride` holds an `i64` epoch_id at offset 0.
-            let k = unsafe { ptr::read(base.add(i * stride).cast::<i64>()) };
-            if k == key {
-                return i as c_int;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ht.is_null() {
+            for i in 0..n {
+                let k = ptr::read(base.add(i * stride).cast::<i64>());
+                if k == key {
+                    return i as c_int;
+                }
             }
+            return -1;
         }
-        return -1;
-    }
-    let mask = (ht_cap as usize) - 1;
-    let mut pos = (hash_i64(key) as usize) & mask;
-    // SAFETY: `ht` holds `ht_cap` readable ints.
-    let table = unsafe { slice::from_raw_parts(ht, ht_cap as usize) };
-    while table[pos] >= 0 {
-        let idx = table[pos] as usize;
-        // SAFETY: `idx < n`, so `base + idx * stride` is valid.
-        let k = unsafe { ptr::read(base.add(idx * stride).cast::<i64>()) };
-        if k == key {
-            return idx as c_int;
+        let mask = (ht_cap as usize) - 1;
+        let mut pos = (hash_i64(key) as usize) & mask;
+        let table = slice::from_raw_parts(ht, ht_cap as usize);
+        while table[pos] >= 0 {
+            let idx = table[pos] as usize;
+            let k = ptr::read(base.add(idx * stride).cast::<i64>());
+            if k == key {
+                return idx as c_int;
+            }
+            pos = (pos + 1) & mask;
         }
-        pos = (pos + 1) & mask;
+        -1
     }
-    -1
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -589,44 +568,42 @@ unsafe fn epoch_ensure_raw(
     cx: *mut HostMemCtx,
     epoch_id: i64,
 ) -> c_int {
-    let n = (*nbuckets).max(0) as usize;
-    // SAFETY: `items` holds `n` elements of `elem_sz` bytes.
-    let idx = unsafe { ht_lookup(*ht, *ht_cap, *items, elem_sz, n, epoch_id) };
-    if idx >= 0 {
-        return idx;
-    }
-    if *nbuckets == *cap {
-        let old_cap = (*cap).max(0) as usize;
-        let new_cap = (old_cap.saturating_mul(2).max(8)).min(PG_MAX_ALLOC_SIZE / elem_sz);
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: allocates in `cx` (or `CurrentMemoryContext` when null); never longjmps.
-        let new_items = unsafe {
-            sift_host_alloc(cx, ptr::null_mut(), new_cap * elem_sz, 0, false, &mut eb).cast::<u8>()
-        };
-        if new_items.is_null() {
-            return -1;
-        }
-        if !items.is_null() {
-            if n > 0 {
-                // SAFETY: copies `n` existing elements to distinct buffer.
-                unsafe { ptr::copy_nonoverlapping(*items, new_items, n * elem_sz) };
-            }
-            // SAFETY: frees previous host allocation.
-            unsafe { sift_host_free(*items) };
-        }
-        *items = new_items;
-        *cap = new_cap as c_int;
-    }
-    let out_idx = *nbuckets;
-    *nbuckets += 1;
-    // SAFETY: `out_idx < *cap`, so `slot` is valid for `elem_sz` bytes.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let slot = (*items).add((out_idx as usize) * elem_sz);
-        ptr::write_bytes(slot, 0, elem_sz);
-        ptr::write(slot.cast::<i64>(), epoch_id);
-        ht_append(ht, ht_cap, *items, elem_sz, *nbuckets as usize, cx);
+        let n = (*nbuckets).max(0) as usize;
+        let idx = ht_lookup(*ht, *ht_cap, *items, elem_sz, n, epoch_id);
+        if idx >= 0 {
+            return idx;
+        }
+        if *nbuckets == *cap {
+            let old_cap = (*cap).max(0) as usize;
+            let new_cap = (old_cap.saturating_mul(2).max(8)).min(PG_MAX_ALLOC_SIZE / elem_sz);
+            let mut eb = SiftErrBuf::zeroed();
+            let new_items =
+                sift_host_alloc(cx, ptr::null_mut(), new_cap * elem_sz, 0, false, &mut eb)
+                    .cast::<u8>();
+            if new_items.is_null() {
+                return -1;
+            }
+            if !items.is_null() {
+                if n > 0 {
+                    ptr::copy_nonoverlapping(*items, new_items, n * elem_sz);
+                }
+                sift_host_free(*items);
+            }
+            *items = new_items;
+            *cap = new_cap as c_int;
+        }
+        let out_idx = *nbuckets;
+        *nbuckets += 1;
+        {
+            let slot = (*items).add((out_idx as usize) * elem_sz);
+            ptr::write_bytes(slot, 0, elem_sz);
+            ptr::write(slot.cast::<i64>(), epoch_id);
+            ht_append(ht, ht_cap, *items, elem_sz, *nbuckets as usize, cx);
+        }
+        out_idx
     }
-    out_idx
 }
 
 /// # Safety
@@ -657,14 +634,13 @@ pub unsafe extern "C" fn sift_epoch_sink_init(
 /// # Safety
 /// `es` must point to a valid `SiftEpochSink`.
 pub unsafe fn sift_epoch_sink_ensure(es: *mut SiftEpochSink, epoch_id: i64) -> c_int {
-    // SAFETY: caller passes a valid `SiftEpochSink`.
-    let Some(esr) = (unsafe { es.as_mut() }) else {
-        return -1;
-    };
-    let mut raw_items = esr.items.cast::<u8>();
-    // SAFETY: `epoch_id` sits at offset 0 of `SiftEpochSinkSlot`.
-    let idx = unsafe {
-        epoch_ensure_raw(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(esr) = es.as_mut() else {
+            return -1;
+        };
+        let mut raw_items = esr.items.cast::<u8>();
+        let idx = epoch_ensure_raw(
             &mut esr.ht,
             &mut esr.ht_cap,
             &mut raw_items,
@@ -673,10 +649,10 @@ pub unsafe fn sift_epoch_sink_ensure(es: *mut SiftEpochSink, epoch_id: i64) -> c
             core::mem::size_of::<SiftEpochSinkSlot>(),
             esr.cx,
             epoch_id,
-        )
-    };
-    esr.items = raw_items.cast::<SiftEpochSinkSlot>();
-    idx
+        );
+        esr.items = raw_items.cast::<SiftEpochSinkSlot>();
+        idx
+    }
 }
 
 /// # Safety
@@ -685,36 +661,34 @@ pub(crate) unsafe fn sift_epoch_sink_preagg(
     es: *mut SiftEpochSink,
     slot: *mut SiftEpochSinkSlot,
 ) -> *mut c_void {
-    // SAFETY: caller passes valid pointers.
-    let (Some(esr), Some(sr)) = (unsafe { es.as_mut() }, unsafe { slot.as_mut() }) else {
-        return ptr::null_mut();
-    };
-    if sr.preagg.is_null() {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: allocates zeroed `SiftPreaggShare` (13,544 bytes) in `esr.cx`.
-        let p = unsafe {
-            sift_host_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(esr), Some(sr)) = (es.as_mut(), slot.as_mut()) else {
+            return ptr::null_mut();
+        };
+        if sr.preagg.is_null() {
+            let mut eb = SiftErrBuf::zeroed();
+            let p = sift_host_alloc(
                 esr.cx,
                 ptr::null_mut(),
                 SIFT_PREAGG_SHARE_SIZE,
                 0,
                 true,
                 &mut eb,
-            )
-        };
-        if p.is_null() {
-            return ptr::null_mut();
-        }
-        // SAFETY: `budget.slack` sits at compiler-verified byte offset 13,528.
-        unsafe {
+            );
+            if p.is_null() {
+                return ptr::null_mut();
+            }
+
             ptr::write(
                 p.byte_add(SIFT_PREAGG_SHARE_SLACK_OFF).cast::<u64>(),
                 esr.slack,
             );
+
+            sr.preagg = p;
         }
-        sr.preagg = p;
+        sr.preagg
     }
-    sr.preagg
 }
 
 /// # Safety
@@ -729,52 +703,43 @@ pub unsafe extern "C" fn sift_epoch_split_rb(
     rb_ctx: *mut c_void,
     single_ep: *mut i64,
 ) -> bool {
-    // SAFETY: caller passes valid pointers.
-    let (Some(src_r), Some(es_r), Some(sep)) =
-        (unsafe { src.as_ref() }, unsafe { es.as_mut() }, unsafe {
-            single_ep.as_mut()
-        })
-    else {
-        return false;
-    };
-    if src_r.n <= 0 {
-        *sep = 0;
-        return false;
-    }
-    // SAFETY: `0 < src_r.n`.
-    let ep0 = unsafe { sift_epoch_of_row(cut, spec, src, 0) };
-    let mut mixed = false;
-    for r in 1..src_r.n {
-        // SAFETY: `r < src_r.n`.
-        if unsafe { sift_epoch_of_row(cut, spec, src, r) } != ep0 {
-            mixed = true;
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(src_r), Some(es_r), Some(sep)) = (src.as_ref(), es.as_mut(), single_ep.as_mut())
+        else {
+            return false;
+        };
+        if src_r.n <= 0 {
+            *sep = 0;
+            return false;
         }
-    }
-    if !mixed {
-        *sep = ep0;
-        return false;
-    }
-    for r in 0..src_r.n {
-        // SAFETY: `r < src_r.n`.
-        let ep = unsafe { sift_epoch_of_row(cut, spec, src, r) };
-        // SAFETY: `es_r` is valid.
-        let b = unsafe { sift_epoch_sink_ensure(es_r, ep) };
-        if b < 0 {
-            return true;
+        let ep0 = sift_epoch_of_row(cut, spec, src, 0);
+        let mut mixed = false;
+        for r in 1..src_r.n {
+            if sift_epoch_of_row(cut, spec, src, r) != ep0 {
+                mixed = true;
+                break;
+            }
         }
-        // SAFETY: `0 <= b < es_r.nbuckets`.
-        let slot = unsafe { &mut *es_r.items.add(b as usize) };
-        if slot.rb.is_null() {
-            // SAFETY: caller-provided `new_rb` callback allocates a `SiftRowBuf`.
-            slot.rb = unsafe { new_rb(rb_ctx, spec) };
+        if !mixed {
+            *sep = ep0;
+            return false;
         }
-        // SAFETY: `xmin` and `cmin` hold `src_r.n` elements.
-        let (xm, cm) = unsafe { (*src_r.xmin.add(r as usize), *src_r.cmin.add(r as usize)) };
-        // SAFETY: copies row `r` from `src` to `slot.rb`.
-        unsafe { sift_rowbuf_copy_row(slot.rb.cast(), src.cast(), r, xm, cm, 0) };
+        for r in 0..src_r.n {
+            let ep = sift_epoch_of_row(cut, spec, src, r);
+            let b = sift_epoch_sink_ensure(es_r, ep);
+            if b < 0 {
+                return true;
+            }
+            let slot = &mut *es_r.items.add(b as usize);
+            if slot.rb.is_null() {
+                slot.rb = new_rb(rb_ctx, spec);
+            }
+            let (xm, cm) = (*src_r.xmin.add(r as usize), *src_r.cmin.add(r as usize));
+            sift_rowbuf_copy_row(slot.rb.cast(), src.cast(), r, xm, cm, 0);
+        }
+        true
     }
-    true
 }
 
 /// # Safety
@@ -791,13 +756,13 @@ pub unsafe extern "C" fn sift_hyb_epochs_init(he: *mut SiftHybEpochs) {
 /// `he` must point to a valid `SiftHybEpochs`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hyb_epochs_find(he: *const SiftHybEpochs, epoch_id: i64) -> c_int {
-    // SAFETY: caller passes a valid `SiftHybEpochs`.
-    let Some(her) = (unsafe { he.as_ref() }) else {
-        return -1;
-    };
-    let n = her.nbuckets.max(0) as usize;
-    // SAFETY: `epoch_id` sits at offset 0 of `SiftHybEpochInfo`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let Some(her) = he.as_ref() else {
+            return -1;
+        };
+        let n = her.nbuckets.max(0) as usize;
+
         ht_lookup(
             her.ht,
             her.ht_cap,
@@ -813,15 +778,14 @@ pub unsafe extern "C" fn sift_hyb_epochs_find(he: *const SiftHybEpochs, epoch_id
 /// `he` must point to a valid `SiftHybEpochs`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hyb_epochs_ensure(he: *mut SiftHybEpochs, epoch_id: i64) -> c_int {
-    // SAFETY: caller passes a valid `SiftHybEpochs`.
-    let Some(her) = (unsafe { he.as_mut() }) else {
-        return -1;
-    };
-    let mut raw_items = her.items.cast::<u8>();
-    let stride = core::mem::size_of::<SiftHybEpochInfo>();
-    // SAFETY: `epoch_id` sits at offset 0 of `SiftHybEpochInfo`.
-    let idx = unsafe {
-        epoch_ensure_raw(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(her) = he.as_mut() else {
+            return -1;
+        };
+        let mut raw_items = her.items.cast::<u8>();
+        let stride = core::mem::size_of::<SiftHybEpochInfo>();
+        let idx = epoch_ensure_raw(
             &mut her.ht,
             &mut her.ht_cap,
             &mut raw_items,
@@ -830,8 +794,8 @@ pub unsafe extern "C" fn sift_hyb_epochs_ensure(he: *mut SiftHybEpochs, epoch_id
             stride,
             ptr::null_mut(),
             epoch_id,
-        )
-    };
-    her.items = raw_items.cast::<SiftHybEpochInfo>();
-    idx
+        );
+        her.items = raw_items.cast::<SiftHybEpochInfo>();
+        idx
+    }
 }

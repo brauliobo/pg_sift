@@ -272,15 +272,15 @@ pub(crate) unsafe fn lane_lock_tail_try(
     buf_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) =
-        unsafe { pg::raw::lane_lock_tail(index.cast(), seg_gen, tails.cast_mut().cast(), err) };
-    if st == SiftStatus::Ok {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (st, c) = pg::raw::lane_lock_tail(index.cast(), seg_gen, tails.cast_mut().cast(), err);
+        if st == SiftStatus::Ok {
             *lane_out = c.1 as c_int;
             *buf_out = c.0 as i64 as c_int;
         }
+        st
     }
-    st
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -299,34 +299,35 @@ pub(crate) unsafe fn write_row_try(
     crossed_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let hr = unsafe { &*h };
-    let hs = wbuf_hs(hr.format);
-    let mut crossed = false;
-    let mut first = true;
-    let mut done = 0usize;
-    let recsize = (SIFT_COL_REC_HEAD_BYTES + len + 3) & !3;
-    loop {
-        let rem = len - done;
-        let room = unsafe { pend_page_room(cur_buf) };
-        let avail = room & !3;
-        let n = if avail > SIFT_COL_REC_HEAD_BYTES {
-            rem.min(avail - SIFT_COL_REC_HEAD_BYTES)
-        } else {
-            0
-        };
-        if n == rem {
-            let mut pa = PieceArgC {
-                tid,
-                flags: if first { flags } else { SIFT_COLR_CONT },
-                _pad: [0; 6],
-                payload: unsafe { payload.add(done) },
-                len: n,
-                key: if first { key } else { ptr::null() },
-                spans: false,
-                _pad2: [0; 7],
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let hr = &*h;
+        let hs = wbuf_hs(hr.format);
+        let mut crossed = false;
+        let mut first = true;
+        let mut done = 0usize;
+        let recsize = (SIFT_COL_REC_HEAD_BYTES + len + 3) & !3;
+        loop {
+            let rem = len - done;
+            let room = pend_page_room(cur_buf);
+            let avail = room & !3;
+            let n = if avail > SIFT_COL_REC_HEAD_BYTES {
+                rem.min(avail - SIFT_COL_REC_HEAD_BYTES)
+            } else {
+                0
             };
-            let c = crate::pg_value!(unsafe {
-                pg::raw::page_edit_begin(
+            if n == rem {
+                let mut pa = PieceArgC {
+                    tid,
+                    flags: if first { flags } else { SIFT_COLR_CONT },
+                    _pad: [0; 6],
+                    payload: payload.add(done),
+                    len: n,
+                    key: if first { key } else { ptr::null() },
+                    spans: false,
+                    _pad2: [0; 7],
+                };
+                let c = crate::pg_value!(pg::raw::page_edit_begin(
                     i64::from(cur_buf),
                     hs as u64,
                     false,
@@ -339,27 +340,25 @@ pub(crate) unsafe fn write_row_try(
                     false,
                     index.cast(),
                     err,
-                )
-            });
-            unsafe {
+                ));
+
                 *tail_out = c as u32;
                 *crossed_out = crossed;
+
+                return SiftStatus::Ok;
             }
-            return SiftStatus::Ok;
-        }
-        let place = n > 0 && !(first && recsize <= wbuf_room(hs));
-        let mut pa = PieceArgC {
-            tid,
-            flags: if first { flags } else { SIFT_COLR_CONT },
-            _pad: [0; 6],
-            payload: unsafe { payload.add(done) },
-            len: n,
-            key: if first { key } else { ptr::null() },
-            spans: done + n < len,
-            _pad2: [0; 7],
-        };
-        let c = crate::pg_value!(unsafe {
-            pg::raw::lane_grow(
+            let place = n > 0 && !(first && recsize <= wbuf_room(hs));
+            let mut pa = PieceArgC {
+                tid,
+                flags: if first { flags } else { SIFT_COLR_CONT },
+                _pad: [0; 6],
+                payload: payload.add(done),
+                len: n,
+                key: if first { key } else { ptr::null() },
+                spans: done + n < len,
+                _pad2: [0; 7],
+            };
+            let c = crate::pg_value!(pg::raw::lane_grow(
                 index.cast(),
                 hr.seg_gen,
                 u64::from(hr.hdr),
@@ -370,19 +369,19 @@ pub(crate) unsafe fn write_row_try(
                 place,
                 (&raw mut pa).cast(),
                 err,
-            )
-        });
-        cur_buf = c.0 as i64 as c_int;
-        crossed |= c.1;
-        if place {
-            first = false;
-            done += n;
+            ));
+            cur_buf = c.0 as i64 as c_int;
+            crossed |= c.1;
+            if place {
+                first = false;
+                done += n;
+            }
         }
     }
 }
 
 #[inline]
-pub(crate) unsafe fn pend_page_room(buf: c_int) -> usize {
+pub(crate) fn pend_page_room(buf: c_int) -> usize {
     unsafe { pg::lane_room(i64::from(buf)) as usize }
 }
 
@@ -419,12 +418,11 @@ pub(crate) unsafe fn pend_write_batch_try(
 
 #[inline]
 pub(crate) unsafe fn def_has_kinds(def: *const SiftColDef) -> bool {
-    let d = unsafe { &*def };
-    d.store != 5
-        && !d.path.is_null()
-        && unsafe { *d.path != 0 }
-        && d.lane == 0
-        && (d.flags & 0x0060) == 0
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let d = &*def;
+        d.store != 5 && !d.path.is_null() && *d.path != 0 && d.lane == 0 && (d.flags & 0x0060) == 0
+    }
 }
 
 #[inline]
@@ -447,19 +445,23 @@ pub(crate) unsafe fn ref_fetch_try(
     n: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let rr = unsafe { &mut *r };
-    let index = rr.cur.index;
-    let mut env = B3RefFetchEnvC { raw: [0; 12] };
-    let oc =
-        crate::pg_value!(unsafe { pg::raw::fetch_begin(index.cast(), (&raw mut env).cast(), err) });
-    let schema = oc as usize as *const SiftColSchema;
-    let mut res = SiftStatus::Ok;
-    for i in 0..(n.max(0) as usize) {
-        let x = unsafe { &mut **ord.add(i) };
-        let mut row: SiftColRowC = unsafe { core::mem::zeroed() };
-        let fc;
-        res = unsafe {
-            {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rr = &mut *r;
+        let index = rr.cur.index;
+        let mut env = B3RefFetchEnvC { raw: [0; 12] };
+        let oc = crate::pg_value!(pg::raw::fetch_begin(
+            index.cast(),
+            (&raw mut env).cast(),
+            err
+        ));
+        let schema = oc as usize as *const SiftColSchema;
+        let mut res = SiftStatus::Ok;
+        for i in 0..(n.max(0) as usize) {
+            let x = &mut **ord.add(i);
+            let mut row: SiftColRowC = core::mem::zeroed();
+            let fc;
+            res = {
                 let (status, value) = pg::raw::fetch_tuple(
                     (&raw mut env).cast(),
                     (&raw const x.tid).cast_mut().cast(),
@@ -469,18 +471,16 @@ pub(crate) unsafe fn ref_fetch_try(
                 );
                 fc = value;
                 status
+            };
+            if res != SiftStatus::Ok {
+                break;
             }
-        };
-        if res != SiftStatus::Ok {
-            break;
-        }
-        let what = fc as i64 as c_int;
-        if what != 0 {
-            x.gone = what == 1;
-            if x.gone {
-                let mut put_out = 0;
-                let _ = unsafe {
-                    crate::guard::run_ffi(err, || {
+            let what = fc as i64 as c_int;
+            if what != 0 {
+                x.gone = what == 1;
+                if x.gone {
+                    let mut put_out = 0;
+                    let _ = crate::guard::run_ffi(err, || {
                         sift_rs_wbuf_arena_put(
                             index,
                             rr.entry.r#gen,
@@ -491,27 +491,23 @@ pub(crate) unsafe fn ref_fetch_try(
                             usize::MAX,
                             &mut put_out,
                         )
-                    })
-                };
+                    });
+                }
+                continue;
             }
-            continue;
-        }
-        x.off = rr.refpay.len as usize;
-        let mut jnull = 0u32;
-        let mut enc_out = 0u32;
-        res = unsafe {
-            crate::guard::run_ffi(err, || {
+            x.off = rr.refpay.len as usize;
+            let mut jnull = 0u32;
+            let mut enc_out = 0u32;
+            res = crate::guard::run_ffi(err, || {
                 sift_rs_wbuf_encode_row(&mut rr.refpay, schema, &row, &mut jnull, &mut enc_out)
-            })
-        };
-        if res != SiftStatus::Ok {
-            break;
-        }
-        x.len = (rr.refpay.len as usize) - x.off;
-        x.live = true;
-        let mut put_out = 0;
-        res = unsafe {
-            crate::guard::run_ffi(err, || {
+            });
+            if res != SiftStatus::Ok {
+                break;
+            }
+            x.len = (rr.refpay.len as usize) - x.off;
+            x.live = true;
+            let mut put_out = 0;
+            res = crate::guard::run_ffi(err, || {
                 sift_rs_wbuf_arena_put(
                     index,
                     rr.entry.r#gen,
@@ -522,20 +518,20 @@ pub(crate) unsafe fn ref_fetch_try(
                     usize::MAX,
                     &mut put_out,
                 )
-            })
-        };
-        if res != SiftStatus::Ok {
-            break;
+            });
+            if res != SiftStatus::Ok {
+                break;
+            }
+
+            res = pg::raw::fetch_reset((&raw mut env).cast(), err).0;
+            if res != SiftStatus::Ok {
+                break;
+            }
         }
 
-        res = unsafe { pg::raw::fetch_reset((&raw mut env).cast(), err).0 };
-        if res != SiftStatus::Ok {
-            break;
-        }
+        let cst = pg::raw::fetch_end((&raw mut env).cast(), err).0;
+        if res != SiftStatus::Ok { res } else { cst }
     }
-
-    let cst = unsafe { pg::raw::fetch_end((&raw mut env).cast(), err).0 };
-    if res != SiftStatus::Ok { res } else { cst }
 }
 
 pub(crate) unsafe fn ref_rebuild_gate_try(err: *mut SiftErrBuf) -> SiftStatus {

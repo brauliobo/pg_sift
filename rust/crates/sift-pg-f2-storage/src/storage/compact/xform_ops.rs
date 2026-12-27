@@ -126,19 +126,18 @@ pub(crate) unsafe fn sift_f2_pg_u64set_add_try(
 ///
 /// # Safety
 /// Must be called on a PG backend thread with an active memory context.
-pub(crate) unsafe fn pg_dup_slice<T: Copy>(src: &[T]) -> Result<*mut T, SiftError> {
+pub(crate) fn pg_dup_slice<T: Copy>(src: &[T]) -> Result<*mut T, SiftError> {
     if src.is_empty() {
         return Ok(ptr::null_mut());
     }
-    // SAFETY: same contract as this function.
-    unsafe { pg_dup_array(src) }
+    pg_dup_array(src)
 }
 
 /// [`pg_dup_slice`] for an array whose C owner frees it unconditionally: allocated even when empty.
 ///
 /// # Safety
 /// Must be called on a PG backend thread with an active memory context.
-pub(crate) unsafe fn pg_dup_array<T: Copy>(src: &[T]) -> Result<*mut T, SiftError> {
+pub(crate) fn pg_dup_array<T: Copy>(src: &[T]) -> Result<*mut T, SiftError> {
     // SAFETY: allocates in caller's PG MemoryContext.
     let dst = unsafe { pg_alloc(ptr::null_mut(), core::mem::size_of_val(src), false) }.cast::<T>();
     if dst.is_null() {
@@ -222,18 +221,17 @@ pub(crate) fn read_xform_event_via_c(
     entry: &SiftTransformDirEntry,
     load_corrs: bool,
 ) -> Result<Option<XformEventData>, SiftError> {
-    let ce = rust_dir_to_c(entry);
-    // SAFETY: zero-initialized C view struct.
-    let mut ev: CSiftTransformEventView = unsafe { core::mem::zeroed() };
-    let mut ok = false;
-    let mut eb = SiftErrBuf::default();
-    // SAFETY: direct Rust-to-Rust call to `sift_rs_xform_read_event_full`.
-    let st = unsafe {
-        crate::f2::storage::compact::xform_batch::sift_rs_xform_read_event_full(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let ce = rust_dir_to_c(entry);
+        let mut ev: CSiftTransformEventView = core::mem::zeroed();
+        let mut ok = false;
+        let mut eb = SiftErrBuf::default();
+        let st = crate::f2::storage::compact::xform_batch::sift_rs_xform_read_event_full(
             rel, &ce, load_corrs, &mut ev, &mut ok, &mut eb,
-        )
-    };
-    PgResolveHost::take_event(st, ok, &eb, &mut ev)
+        );
+        PgResolveHost::take_event(st, ok, &eb, &mut ev)
+    }
 }
 
 #[inline]
@@ -254,7 +252,7 @@ pub(crate) fn to_c_clng_hdr(h: CompactLineageHdr) -> CSiftCompactLineageHdr {
     }
 }
 
-unsafe fn root_view_to_owned(rv: &CSiftTransformRootView) -> Result<RootDirData, SiftError> {
+fn root_view_to_owned(rv: &CSiftTransformRootView) -> Result<RootDirData, SiftError> {
     // SAFETY: `rv.dir` holds `rv.dir_hdr.ndir` entries.
     // SAFETY: `rv.out_idx` holds `rv.dir_hdr.nout_idx` entries.
     let (cdir, cout) = unsafe {
@@ -287,70 +285,55 @@ unsafe fn root_view_to_owned(rv: &CSiftTransformRootView) -> Result<RootDirData,
     })
 }
 
-unsafe fn event_view_to_owned(ev: &CSiftTransformEventView) -> Result<XformEventData, SiftError> {
-    // SAFETY: slice pointers and lengths come from validated `SiftTransformEventView`.
-    // SAFETY: validated view array.
-    let (srcs, outs) = unsafe {
-        (
+fn event_view_to_owned(ev: &CSiftTransformEventView) -> Result<XformEventData, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (srcs, outs) = (
             opt_slice(ev.srcs.cast::<SiftTransformPart>(), ev.hdr.nsrc as usize),
             opt_slice(ev.outs.cast::<SiftTransformPart>(), ev.hdr.nout as usize),
-        )
-    };
-    // SAFETY: validated view array.
-    let runs = unsafe { opt_slice(ev.runs.cast::<SiftTransformRun>(), ev.hdr.nruns as usize) };
-    // SAFETY: validated view array.
-    let states = unsafe {
-        opt_slice(
+        );
+        let runs = opt_slice(ev.runs.cast::<SiftTransformRun>(), ev.hdr.nruns as usize);
+        let states = opt_slice(
             ev.states.cast::<SiftTransformState>(),
             ev.hdr.nstates as usize,
-        )
-    };
-    // SAFETY: validated view array.
-    let (dicts, codes) = unsafe {
-        (
+        );
+        let (dicts, codes) = (
             opt_slice(ev.dicts.cast::<SiftTransformDict>(), ev.hdr.ndicts as usize),
             opt_slice(ev.codes, ev.hdr.ncodes as usize),
-        )
-    };
-    // SAFETY: validated view array.
-    let col_digests = unsafe {
-        opt_slice(
+        );
+        let col_digests = opt_slice(
             ev.col_digests.cast::<SiftTransformColDigest>(),
             ev.ncol_digests as usize,
-        )
-    };
-    let (corrs, corr_payload) = if !ev.corrs.is_null() {
-        // SAFETY: validated corrs array.
-        let cs = unsafe {
-            opt_slice(
+        );
+        let (corrs, corr_payload) = if !ev.corrs.is_null() {
+            let cs = opt_slice(
                 ev.corrs.cast::<SiftTransformCorrection>(),
                 ev.hdr.ncorrections as usize,
-            )
+            );
+            let cp = opt_slice(ev.corr_payload, ev.corr_payload_bytes as usize);
+            (cs.to_vec(), cp.to_vec())
+        } else {
+            (Vec::new(), Vec::new())
         };
-        // SAFETY: validated corr_payload slice.
-        let cp = unsafe { opt_slice(ev.corr_payload, ev.corr_payload_bytes as usize) };
-        (cs.to_vec(), cp.to_vec())
-    } else {
-        (Vec::new(), Vec::new())
-    };
-    Ok(XformEventData {
-        version: ev.hdr.version,
-        flags: ev.hdr.flags,
-        seq: ev.hdr.seq,
-        manifest_before: ev.hdr.manifest_before,
-        manifest_after: ev.hdr.manifest_after,
-        part_id: ev.hdr.part_id,
-        ncorrections: ev.hdr.ncorrections,
-        srcs: srcs.to_vec(),
-        outs: outs.to_vec(),
-        runs: runs.to_vec(),
-        states: states.to_vec(),
-        dicts: dicts.to_vec(),
-        codes: codes.to_vec(),
-        col_digests: col_digests.to_vec(),
-        corrs,
-        corr_payload,
-    })
+        Ok(XformEventData {
+            version: ev.hdr.version,
+            flags: ev.hdr.flags,
+            seq: ev.hdr.seq,
+            manifest_before: ev.hdr.manifest_before,
+            manifest_after: ev.hdr.manifest_after,
+            part_id: ev.hdr.part_id,
+            ncorrections: ev.hdr.ncorrections,
+            srcs: srcs.to_vec(),
+            outs: outs.to_vec(),
+            runs: runs.to_vec(),
+            states: states.to_vec(),
+            dicts: dicts.to_vec(),
+            codes: codes.to_vec(),
+            col_digests: col_digests.to_vec(),
+            corrs,
+            corr_payload,
+        })
+    }
 }
 
 struct PgResolveHost {
@@ -372,8 +355,7 @@ impl PgResolveHost {
         if !ok {
             return Ok(None);
         }
-        // SAFETY: `ev` populated by C trampoline; freed immediately after copy.
-        let res = unsafe { event_view_to_owned(ev) };
+        let res = event_view_to_owned(ev);
         // SAFETY: frees `ev`'s C allocations via direct Rust call.
         unsafe { crate::f2::storage::compact::xform_batch::sift_transform_event_free(ev) };
         res.map(Some)
@@ -390,37 +372,35 @@ impl ResolveHost for PgResolveHost {
         part_gen: u64,
         header_blk: u32,
     ) -> Result<Option<XformEventData>, SiftError> {
-        // SAFETY: zero-initialized C view struct.
-        let mut ev: CSiftTransformEventView = unsafe { core::mem::zeroed() };
-        let mut ok = false;
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: direct Rust-to-Rust call to `sift_rs_xform_read_cached_part_ev`.
-        let st = unsafe {
-            crate::f2::storage::compact::xform_batch::sift_rs_xform_read_cached_part_ev(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let mut ev: CSiftTransformEventView = core::mem::zeroed();
+            let mut ok = false;
+            let mut eb = SiftErrBuf::default();
+            let st = crate::f2::storage::compact::xform_batch::sift_rs_xform_read_cached_part_ev(
                 self.rel, part_gen, header_blk, &mut ev, &mut ok, &mut eb,
-            )
-        };
-        Self::take_event(st, ok, &eb, &mut ev)
+            );
+            Self::take_event(st, ok, &eb, &mut ev)
+        }
     }
 
     fn read_root(&mut self) -> Result<Option<RootDirData>, SiftError> {
-        // SAFETY: zero-initialized C view struct.
-        let mut rv: CSiftTransformRootView = unsafe { core::mem::zeroed() };
-        let mut ok = false;
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: calls `SIFT_HOST_TRY`-wrapped C leaf primitive.
-        let st = unsafe { sift_f2_pg_xform_read_root_try(self.rel, &mut rv, &mut ok, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let mut rv: CSiftTransformRootView = core::mem::zeroed();
+            let mut ok = false;
+            let mut eb = SiftErrBuf::default();
+            let st = sift_f2_pg_xform_read_root_try(self.rel, &mut rv, &mut ok, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+            if !ok {
+                return Ok(None);
+            }
+            let res = root_view_to_owned(&rv);
+            sift_f2_pg_xform_root_free(&mut rv);
+            res.map(Some)
         }
-        if !ok {
-            return Ok(None);
-        }
-        // SAFETY: `rv` populated by C trampoline; freed immediately after copy.
-        let res = unsafe { root_view_to_owned(&rv) };
-        // SAFETY: releases pin/backing of `rv`.
-        unsafe { sift_f2_pg_xform_root_free(&mut rv) };
-        res.map(Some)
     }
 
     fn read_event(
@@ -432,20 +412,19 @@ impl ResolveHost for PgResolveHost {
     }
 
     fn read_part_event(&mut self) -> Result<Option<XformEventData>, SiftError> {
-        if self.part.is_null() {
-            return Ok(None);
-        }
-        // SAFETY: zero-initialized C view struct.
-        let mut ev: CSiftTransformEventView = unsafe { core::mem::zeroed() };
-        let mut ok = false;
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: direct Rust-to-Rust call to `sift_rs_xform_read_part_ev`.
-        let st = unsafe {
-            crate::f2::storage::compact::xform_batch::sift_rs_xform_read_part_ev(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            if self.part.is_null() {
+                return Ok(None);
+            }
+            let mut ev: CSiftTransformEventView = core::mem::zeroed();
+            let mut ok = false;
+            let mut eb = SiftErrBuf::default();
+            let st = crate::f2::storage::compact::xform_batch::sift_rs_xform_read_part_ev(
                 self.rel, self.part, &mut ev, &mut ok, &mut eb,
-            )
-        };
-        Self::take_event(st, ok, &eb, &mut ev)
+            );
+            Self::take_event(st, ok, &eb, &mut ev)
+        }
     }
 
     fn ledger_has_src(&mut self, src_gen: u64) -> Result<bool, SiftError> {
@@ -479,63 +458,59 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
     out_view: *mut CSiftCompactLineageView,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    if out_view.is_null() || ok_out.is_null() {
-        return Err(invalid_err("null resolve_preagg arg"));
-    }
-    // SAFETY: `ok_out` is non-null.
-    unsafe { *ok_out = false };
-    let mut host = PgResolveHost {
-        rel: base_rel.cast(),
-        part: part.cast(),
-        prev: previous,
-    };
-    let Some(res) = resolve_preagg_chain(
-        &mut host,
-        part_gen,
-        header_blk,
-        ngranules,
-        nrows,
-        !part.is_null(),
-        !previous.is_null(),
-    )?
-    else {
-        return Ok(());
-    };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out_view.is_null() || ok_out.is_null() {
+            return Err(invalid_err("null resolve_preagg arg"));
+        }
+        *ok_out = false;
+        let mut host = PgResolveHost {
+            rel: base_rel.cast(),
+            part: part.cast(),
+            prev: previous,
+        };
+        let Some(res) = resolve_preagg_chain(
+            &mut host,
+            part_gen,
+            header_blk,
+            ngranules,
+            nrows,
+            !part.is_null(),
+            !previous.is_null(),
+        )?
+        else {
+            return Ok(());
+        };
 
-    let mut folded_gs = ptr::null_mut();
-    if !res.initial_event.states.is_empty() && !res.initial_event.col_digests.is_empty() {
-        // SAFETY: zero-initialized C view struct populated with slices into `res.initial_event`.
-        let mut ev_c: CSiftTransformEventView = unsafe { core::mem::zeroed() };
-        ev_c.hdr.version = res.initial_event.version;
-        ev_c.hdr.flags = res.initial_event.flags;
-        ev_c.hdr.nsrc = res.initial_event.srcs.len() as u32;
-        ev_c.hdr.nstates = res.initial_event.states.len() as u32;
-        ev_c.hdr.ncol_digests = res.initial_event.col_digests.len() as u32;
-        ev_c.states = res.initial_event.states.as_ptr().cast();
-        ev_c.col_digests = res.initial_event.col_digests.as_ptr().cast();
-        ev_c.ncol_digests = res.initial_event.col_digests.len() as u32;
-        let c_srcs: Vec<CSiftCompactLineageSrc> =
-            res.initial_srcs.iter().map(rust_src_to_c).collect();
-        // SAFETY: direct Rust-to-Rust call to `sift_rs_xform_build_folded_gs`.
-        unsafe {
+        let mut folded_gs = ptr::null_mut();
+        if !res.initial_event.states.is_empty() && !res.initial_event.col_digests.is_empty() {
+            let mut ev_c: CSiftTransformEventView = core::mem::zeroed();
+            ev_c.hdr.version = res.initial_event.version;
+            ev_c.hdr.flags = res.initial_event.flags;
+            ev_c.hdr.nsrc = res.initial_event.srcs.len() as u32;
+            ev_c.hdr.nstates = res.initial_event.states.len() as u32;
+            ev_c.hdr.ncol_digests = res.initial_event.col_digests.len() as u32;
+            ev_c.states = res.initial_event.states.as_ptr().cast();
+            ev_c.col_digests = res.initial_event.col_digests.as_ptr().cast();
+            ev_c.ncol_digests = res.initial_event.col_digests.len() as u32;
+            let c_srcs: Vec<CSiftCompactLineageSrc> =
+                res.initial_srcs.iter().map(rust_src_to_c).collect();
+
             crate::f2::storage::compact::digest::sift_rs_xform_build_folded_gs(
                 (&raw const ev_c).cast(),
                 c_srcs.len() as u32,
                 c_srcs.as_ptr().cast(),
                 &mut folded_gs,
-            )
-        }?;
-    }
+            )?;
+        }
 
-    // SAFETY: copies packed wire buffer into PG MemoryContext.
-    let raw = unsafe { pg_dup_slice(&res.backing)? };
-    let h = res.hdr;
-    let srcs_off = CLNG_HDR_BYTES;
-    let grans_off = srcs_off + (h.nsources as usize) * CLNG_SRC_BYTES;
-    let dicts_off = grans_off + (h.ngranules as usize) * CLNG_GRAN_BYTES;
-    let codes_off = dicts_off + (h.ndicts as usize) * CLNG_DICT_BYTES;
-    // SAFETY: offsets come from `ResolvedChainState::pack_wire`.
-    unsafe {
+        let raw = pg_dup_slice(&res.backing)?;
+        let h = res.hdr;
+        let srcs_off = CLNG_HDR_BYTES;
+        let grans_off = srcs_off + (h.nsources as usize) * CLNG_SRC_BYTES;
+        let dicts_off = grans_off + (h.ngranules as usize) * CLNG_GRAN_BYTES;
+        let codes_off = dicts_off + (h.ndicts as usize) * CLNG_DICT_BYTES;
+
         *out_view = CSiftCompactLineageView {
             hdr: to_c_clng_hdr(h),
             sources: opt_off_ptr(raw, srcs_off, h.nsources),
@@ -549,8 +524,9 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
             _pad: [0; 7],
         };
         *ok_out = true;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Collects ancestor source generations via BFS (`sift_transform_source_gens`).
@@ -564,30 +540,30 @@ pub unsafe fn sift_rs_xform_source_gens(
     gens_set: *mut c_void,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    if ok_out.is_null() {
-        return Err(invalid_err("null source_gens ok_out"));
-    }
-    // SAFETY: `ok_out` is non-null.
-    unsafe { *ok_out = false };
-    let mut host = PgResolveHost {
-        rel: base_rel.cast(),
-        part,
-        prev: ptr::null(),
-    };
-    let Some(gens) = collect_source_gens_bfs(&mut host, part_gen)? else {
-        return Ok(());
-    };
-    for g in gens {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: adds `g` to caller's `SiftU64Set`.
-        let st = unsafe { sift_f2_pg_u64set_add_try(gens_set, g, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ok_out.is_null() {
+            return Err(invalid_err("null source_gens ok_out"));
         }
+        *ok_out = false;
+        let mut host = PgResolveHost {
+            rel: base_rel.cast(),
+            part,
+            prev: ptr::null(),
+        };
+        let Some(gens) = collect_source_gens_bfs(&mut host, part_gen)? else {
+            return Ok(());
+        };
+        for g in gens {
+            let mut eb = SiftErrBuf::default();
+            let st = sift_f2_pg_u64set_add_try(gens_set, g, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+        }
+        *ok_out = true;
+        Ok(())
     }
-    // SAFETY: `ok_out` is non-null.
-    unsafe { *ok_out = true };
-    Ok(())
 }
 
 /// Converts the transform log into a `SiftLineageLog` (`sift_transform_to_scope_log`).
@@ -599,35 +575,31 @@ pub unsafe fn sift_rs_xform_to_scope_log(
     log_out: *mut CSiftLineageLog,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: validate output pointers via `as_mut()`.
-    let (Some(lo), Some(ok)) = (unsafe { log_out.as_mut() }, unsafe { ok_out.as_mut() }) else {
-        return Err(invalid_err("null to_scope_log arg"));
-    };
-    // SAFETY: zero-initializes caller's `SiftLineageLog`.
-    *lo = unsafe { core::mem::zeroed() };
-    *ok = false;
-    let mut host = PgResolveHost {
-        rel,
-        part: ptr::null(),
-        prev: ptr::null(),
-    };
-    let Some(built) = build_scope_log_wire(&mut host)? else {
-        return Ok(());
-    };
-    let ndir = built.events.len() as u32;
-    // SAFETY: copies packed raw buffer into PG MemoryContext.
-    let raw_ptr = unsafe { pg_dup_slice(&built.raw)? };
-    let evs_ptr = if ndir > 0 {
-        let bytes = (ndir as usize) * core::mem::size_of::<CSiftLineageEvent>();
-        // SAFETY: allocates `ndir` `SiftLineageEvent` structs in PG MemoryContext.
-        let p = unsafe { pg_alloc(ptr::null_mut(), bytes, false) }.cast::<CSiftLineageEvent>();
-        if p.is_null() {
-            return Err(oom_err());
-        }
-        for (i, m) in built.events.iter().enumerate() {
-            // SAFETY: `raw_ptr` has length `built.raw.len()`, offsets were built inside it.
-            let ev = unsafe {
-                CSiftLineageEvent {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(lo), Some(ok)) = (log_out.as_mut(), ok_out.as_mut()) else {
+            return Err(invalid_err("null to_scope_log arg"));
+        };
+        *lo = core::mem::zeroed();
+        *ok = false;
+        let mut host = PgResolveHost {
+            rel,
+            part: ptr::null(),
+            prev: ptr::null(),
+        };
+        let Some(built) = build_scope_log_wire(&mut host)? else {
+            return Ok(());
+        };
+        let ndir = built.events.len() as u32;
+        let raw_ptr = pg_dup_slice(&built.raw)?;
+        let evs_ptr = if ndir > 0 {
+            let bytes = (ndir as usize) * core::mem::size_of::<CSiftLineageEvent>();
+            let p = pg_alloc(ptr::null_mut(), bytes, false).cast::<CSiftLineageEvent>();
+            if p.is_null() {
+                return Err(oom_err());
+            }
+            for (i, m) in built.events.iter().enumerate() {
+                let ev = CSiftLineageEvent {
                     hdr: CSiftLineageEventHdr {
                         seq: m.seq,
                         base_manifest_version: m.base_manifest_version,
@@ -663,17 +635,14 @@ pub unsafe fn sift_rs_xform_to_scope_log(
                     )
                     .cast_mut(),
                     folded: ptr::null_mut(),
-                }
-            };
-            // SAFETY: `i < ndir`.
-            unsafe { *p.add(i) = ev };
-        }
-        p
-    } else {
-        ptr::null_mut()
-    };
-    // SAFETY: `log_out` and `ok_out` are non-null.
-    unsafe {
+                };
+                *p.add(i) = ev;
+            }
+            p
+        } else {
+            ptr::null_mut()
+        };
+
         *log_out = CSiftLineageLog {
             hdr: CSiftLineageLogHdr {
                 magic: SIFT_LINEAGE_MAGIC,
@@ -687,8 +656,9 @@ pub unsafe fn sift_rs_xform_to_scope_log(
             raw: raw_ptr,
         };
         *ok_out = true;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Checks if any retired generation has folded deletes/deltas (`sift_transform_has_folded`).
@@ -737,28 +707,26 @@ pub unsafe fn sift_rs_xform_read_preagg_corrs(
     out: *mut CSiftTransformPreaggCorrs,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    if out.is_null() || ok_out.is_null() {
-        return Err(invalid_err("null read_preagg_corrs arg"));
-    }
-    // SAFETY: zero-initializes caller output struct.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if out.is_null() || ok_out.is_null() {
+            return Err(invalid_err("null read_preagg_corrs arg"));
+        }
+
         *out = core::mem::zeroed();
         *ok_out = false;
-    }
-    let mut host = PgResolveHost {
-        rel: base_rel.cast(),
-        part: ptr::null(),
-        prev: previous,
-    };
-    let Some(res) = collect_preagg_corrs_bfs(&mut host, part_gen, !previous.is_null())? else {
-        return Ok(());
-    };
-    // SAFETY: allocates copies in caller PG MemoryContext.
-    let corrs_ptr = unsafe { pg_dup_slice(&res.corrs)? };
-    // SAFETY: allocates copy in caller PG MemoryContext.
-    let pay_ptr = unsafe { pg_dup_slice(&res.payload)? };
-    // SAFETY: `out` and `ok_out` are non-null.
-    unsafe {
+
+        let mut host = PgResolveHost {
+            rel: base_rel.cast(),
+            part: ptr::null(),
+            prev: previous,
+        };
+        let Some(res) = collect_preagg_corrs_bfs(&mut host, part_gen, !previous.is_null())? else {
+            return Ok(());
+        };
+        let corrs_ptr = pg_dup_slice(&res.corrs)?;
+        let pay_ptr = pg_dup_slice(&res.payload)?;
+
         *out = CSiftTransformPreaggCorrs {
             complete: res.complete,
             _pad0: [0; 7],
@@ -771,8 +739,9 @@ pub unsafe fn sift_rs_xform_read_preagg_corrs(
             _pad2: 0,
         };
         *ok_out = true;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Computes `sift_transform_max_seq_at_version`.

@@ -222,33 +222,29 @@ unsafe fn rewrite_node_refs_buf(
     refs: &[SiftScopeGranRefC],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let old_len = nr.node.ref_len;
-    // SAFETY: encodes new refs into a fresh `StringInfoDataC`.
-    let mut blk = match unsafe { encode_refs_si(refs, u32::from(nr.node.nrefs), err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let tail_len = (src_len - old_len) as usize;
-    if tail_len > 0 {
-        // SAFETY: `src_blk + old_len` spans `tail_len` bytes.
-        let tail = unsafe {
-            core::slice::from_raw_parts(src_blk.add(old_len as usize).cast::<u8>(), tail_len)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let old_len = nr.node.ref_len;
+        let mut blk = match encode_refs_si(refs, u32::from(nr.node.nrefs), err) {
+            Ok(v) => v,
+            Err(st) => return st,
         };
-        // SAFETY: appends remaining block payload.
-        let st = unsafe { si_append(ptr::from_mut(&mut blk).cast::<c_void>(), tail, err) };
-        if !st.is_ok() {
-            // SAFETY: frees buffer on failure.
-            unsafe { pfree(blk.data) };
-            return st;
+        let tail_len = (src_len - old_len) as usize;
+        if tail_len > 0 {
+            let tail =
+                core::slice::from_raw_parts(src_blk.add(old_len as usize).cast::<u8>(), tail_len);
+            let st = si_append(ptr::from_mut(&mut blk).cast::<c_void>(), tail, err);
+            if !st.is_ok() {
+                pfree(blk.data);
+                return st;
+            }
         }
+        let st = finish_node_refs(nr, &blk, old_len, err);
+        if !st.is_ok() {
+            pfree(blk.data);
+        }
+        st
     }
-    // SAFETY: finalizes node descriptor offsets.
-    let st = unsafe { finish_node_refs(nr, &blk, old_len, err) };
-    if !st.is_ok() {
-        // SAFETY: frees buffer on failure.
-        unsafe { pfree(blk.data) };
-    }
-    st
 }
 
 unsafe fn encode_refs_si(
@@ -256,16 +252,16 @@ unsafe fn encode_refs_si(
     nrefs: u32,
     err: *mut SiftErrBuf,
 ) -> Result<StringInfoDataC, SiftStatus> {
-    // SAFETY: allocates StringInfo buffer for rewritten node block.
-    let mut blk = unsafe { crate::f2::cube::stringinfo_new(1024) };
-    // SAFETY: encodes new refs.
-    let st = unsafe { sift_rs_f2a_put_refs(&mut blk, refs.as_ptr(), nrefs, err) };
-    if !st.is_ok() {
-        // SAFETY: frees buffer on failure.
-        unsafe { pfree(blk.data) };
-        return Err(st);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut blk = crate::f2::cube::stringinfo_new(1024);
+        let st = sift_rs_f2a_put_refs(&mut blk, refs.as_ptr(), nrefs, err);
+        if !st.is_ok() {
+            pfree(blk.data);
+            return Err(st);
+        }
+        Ok(blk)
     }
-    Ok(blk)
 }
 
 /// FFI entrypoint for `sift_join_node_refs`.
@@ -278,86 +274,74 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `nr` is valid.
-    let nrr = unsafe { &mut *nr };
-    let old_len = nrr.node.ref_len;
-    let nrefs = nrr.node.nrefs as usize;
-    let mut refs = vec![SiftScopeGranRefC::default(); nrefs.max(1)];
-    if !nrr.block.is_null() {
-        crate::try_status!(decode_refs_buf(
-            nrr.block,
-            old_len,
-            u32::from(nrr.node.nrefs),
-            &mut refs,
-            err,
-        ));
-    } else {
-        let mut _got = 0u32;
-        // SAFETY: reads refs from `nrr.from`.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_scope_node_refs(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nrr = &mut *nr;
+        let old_len = nrr.node.ref_len;
+        let nrefs = nrr.node.nrefs as usize;
+        let mut refs = vec![SiftScopeGranRefC::default(); nrefs.max(1)];
+        if !nrr.block.is_null() {
+            crate::try_status!(decode_refs_buf(
+                nrr.block,
+                old_len,
+                u32::from(nrr.node.nrefs),
+                &mut refs,
+                err,
+            ));
+        } else {
+            let mut _got = 0u32;
+            crate::try_status!(sift_rs_f2a_scope_node_refs(
                 nrr.from.cast::<SiftScopeMetaC>(),
                 &nrr.node,
                 refs.as_mut_ptr(),
                 &mut _got,
                 err,
-            )
-        });
-    }
-    for rf in refs.iter_mut().take(nrefs) {
-        let mut out_r = *rf;
-        // SAFETY: invokes ref-rewriting callback inside `SIFT_HOST_TRY`.
-        crate::try_status!(unsafe { sift_f2a_join_call_ref_fn(fn_ptr, arg, *rf, &mut out_r, err) });
-        *rf = out_r;
-    }
-    // SAFETY: encodes new refs into a fresh `StringInfoDataC`.
-    let mut blk = match unsafe { encode_refs_si(&refs, u32::from(nrr.node.nrefs), err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let tail_len = (nrr.block_len - old_len) as usize;
-    if tail_len > 0 {
-        let st = if !nrr.block.is_null() {
-            // SAFETY: `nrr.block + old_len` spans `tail_len` bytes.
-            let sl = unsafe {
-                core::slice::from_raw_parts(nrr.block.add(old_len as usize).cast::<u8>(), tail_len)
-            };
-            // SAFETY: appends tail bytes.
-            unsafe { si_append(ptr::from_mut(&mut blk).cast::<c_void>(), sl, err) }
-        } else {
-            // SAFETY: `nrr.from` is valid `SiftScopeMetaC`.
-            let fm = unsafe { &*nrr.from.cast::<SiftScopeMetaC>() };
-            let mut tmp = vec![0u8; tail_len];
-            // SAFETY: reads tail bytes from `fm.l1`.
-            let s1 = unsafe {
-                sift_f2a_bytes_read(
+            ));
+        }
+        for rf in refs.iter_mut().take(nrefs) {
+            let mut out_r = *rf;
+            crate::try_status!(sift_f2a_join_call_ref_fn(fn_ptr, arg, *rf, &mut out_r, err));
+            *rf = out_r;
+        }
+        let mut blk = match encode_refs_si(&refs, u32::from(nrr.node.nrefs), err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        let tail_len = (nrr.block_len - old_len) as usize;
+        if tail_len > 0 {
+            let st = if !nrr.block.is_null() {
+                let sl = core::slice::from_raw_parts(
+                    nrr.block.add(old_len as usize).cast::<u8>(),
+                    tail_len,
+                );
+                si_append(ptr::from_mut(&mut blk).cast::<c_void>(), sl, err)
+            } else {
+                let fm = &*nrr.from.cast::<SiftScopeMetaC>();
+                let mut tmp = vec![0u8; tail_len];
+                let s1 = sift_f2a_bytes_read(
                     ptr::from_ref(&fm.l1),
                     nrr.block_off + u64::from(old_len),
                     tail_len as u64,
                     tmp.as_mut_ptr().cast::<c_void>(),
                     err,
-                )
+                );
+                if s1.is_ok() {
+                    si_append(ptr::from_mut(&mut blk).cast::<c_void>(), &tmp, err)
+                } else {
+                    s1
+                }
             };
-            if s1.is_ok() {
-                // SAFETY: appends tail bytes.
-                unsafe { si_append(ptr::from_mut(&mut blk).cast::<c_void>(), &tmp, err) }
-            } else {
-                s1
+            if !st.is_ok() {
+                pfree(blk.data);
+                return st;
             }
-        };
-        if !st.is_ok() {
-            // SAFETY: frees buffer on failure.
-            unsafe { pfree(blk.data) };
-            return st;
         }
+        let st = finish_node_refs(nrr, &blk, old_len, err);
+        if !st.is_ok() {
+            pfree(blk.data);
+        }
+        st
     }
-    // SAFETY: updates offsets on `nrr`.
-    let st = unsafe { finish_node_refs(nrr, &blk, old_len, err) };
-    if !st.is_ok() {
-        // SAFETY: frees buffer on failure.
-        unsafe { pfree(blk.data) };
-    }
-    st
 }
 
 /// FFI entrypoint for `sift_join_rec_copy_stream`.
@@ -374,95 +358,85 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
     ref_arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `m` and `root` are valid.
-    let (mr, rr) = unsafe { (&*m, &*root) };
-    if mr.topk_packed {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope join: the rings of the summary were not unpacked",
-        );
-    }
-    let l2_base = if (rr.flags & SIFT_L2_REL_OFF) != 0 {
-        0
-    } else {
-        rr.all_cube_off
-    };
-    let l2_end = if rr.nmonths > 0 {
-        u64::from(rr.month_dir_off)
-            + u64::from(rr.nmonths) * (size_of::<SiftScopeMonthCellC>() as u64)
-    } else {
-        u64::from(l2_base) + u64::from(rr.all_cube_len)
-    };
-    if l2_end < u64::from(l2_base) || l2_end - u64::from(l2_base) > u64::from(u32::MAX) {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope join: level-2 block length overflows",
-        );
-    }
-    // SAFETY: begins key on stream.
-    crate::try_status!(unsafe { sift_rs_f2a_emit_stream_key_begin(st, err) });
-    for i in 0..rr.l1_count {
-        // SAFETY: checks interrupts.
-        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-        let mut nd = SiftScopeL1NodeC::default();
-        // SAFETY: reads L1 node descriptor `rr.l1_first + i`.
-        crate::try_status!(unsafe { sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd, err) });
-        let old_base = if (nd.flags & SIFT_L1_REL_OFF) != 0 {
-            0
-        } else {
-            nd.ref_off
-        };
-        // SAFETY: computes block end.
-        let bend = unsafe { sift_block_end(&nd) };
-        if bend < u64::from(old_base) || bend - u64::from(old_base) > u64::from(u32::MAX) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (mr, rr) = (&*m, &*root);
+        if mr.topk_packed {
             return set_err(
                 err,
                 SiftStatus::ErrInvariant,
-                "scope join: level-1 block length overflows",
+                "scope join: the rings of the summary were not unpacked",
             );
         }
-        let mut blk_off = 0u64;
-        // SAFETY: computes 64-bit L1 base offset.
-        crate::try_status!(unsafe { sift_rs_f2a_scope_l1_base(m, &nd, &mut blk_off, err) });
-        let mut nr = SiftKeyNodeRecC {
-            node: nd,
-            block: ptr::null(),
-            block_len: (bend - u64::from(old_base)) as u32,
-            pad0: 0,
-            block_off: blk_off,
-            from: m.cast::<c_void>(),
-            from_ord: 0,
-            pad1: 0,
-            sec: ptr::null(),
+        let l2_base = if (rr.flags & SIFT_L2_REL_OFF) != 0 {
+            0
+        } else {
+            rr.all_cube_off
         };
-        if !ref_fn.is_null() && (nr.node.flags & SIFT_L1_HAS_IMPURE) != 0 {
-            // SAFETY: rewrites impure slice refs.
-            crate::try_status!(unsafe {
-                sift_rs_f2a_join_node_refs(&mut nr, ref_fn, ref_arg, err)
-            });
+        let l2_end = if rr.nmonths > 0 {
+            u64::from(rr.month_dir_off)
+                + u64::from(rr.nmonths) * (size_of::<SiftScopeMonthCellC>() as u64)
+        } else {
+            u64::from(l2_base) + u64::from(rr.all_cube_len)
+        };
+        if l2_end < u64::from(l2_base) || l2_end - u64::from(l2_base) > u64::from(u32::MAX) {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope join: level-2 block length overflows",
+            );
         }
-        // SAFETY: emits L1 node directly to stream.
-        let res = unsafe { sift_rs_f2a_emit_stream_l1_node(st, &nr, err) };
-        // SAFETY: frees rewritten block if allocated.
-        unsafe { pfree(nr.block.cast_mut()) };
-        crate::try_status!(res);
+        crate::try_status!(sift_rs_f2a_emit_stream_key_begin(st, err));
+        for i in 0..rr.l1_count {
+            crate::try_status!(sift_host_check_interrupts(err));
+            let mut nd = SiftScopeL1NodeC::default();
+            crate::try_status!(sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd, err));
+            let old_base = if (nd.flags & SIFT_L1_REL_OFF) != 0 {
+                0
+            } else {
+                nd.ref_off
+            };
+            let bend = sift_block_end(&nd);
+            if bend < u64::from(old_base) || bend - u64::from(old_base) > u64::from(u32::MAX) {
+                return set_err(
+                    err,
+                    SiftStatus::ErrInvariant,
+                    "scope join: level-1 block length overflows",
+                );
+            }
+            let mut blk_off = 0u64;
+            crate::try_status!(sift_rs_f2a_scope_l1_base(m, &nd, &mut blk_off, err));
+            let mut nr = SiftKeyNodeRecC {
+                node: nd,
+                block: ptr::null(),
+                block_len: (bend - u64::from(old_base)) as u32,
+                pad0: 0,
+                block_off: blk_off,
+                from: m.cast::<c_void>(),
+                from_ord: 0,
+                pad1: 0,
+                sec: ptr::null(),
+            };
+            if !ref_fn.is_null() && (nr.node.flags & SIFT_L1_HAS_IMPURE) != 0 {
+                crate::try_status!(sift_rs_f2a_join_node_refs(&mut nr, ref_fn, ref_arg, err));
+            }
+            let res = sift_rs_f2a_emit_stream_l1_node(st, &nr, err);
+            pfree(nr.block.cast_mut());
+            crate::try_status!(res);
+        }
+        let mut rec = MaybeUninit::<SiftKeyRecC>::zeroed();
+        let rec = {
+            let p = rec.as_mut_ptr();
+            (*p).root = *rr;
+            (*p).from_ord = ord;
+            (*p).from = m;
+            (*p).topk_wide = (mr.hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0;
+            (*p).l2block_len = (l2_end - u64::from(l2_base)) as u32;
+            (*p).l2block_off = rr.all_cube_off;
+            rec.assume_init_mut()
+        };
+        sift_rs_f2a_emit_stream_key_finish(st, rec, err)
     }
-    let mut rec = MaybeUninit::<SiftKeyRecC>::zeroed();
-    // SAFETY: initializes `rec` for copy finish.
-    let rec = unsafe {
-        let p = rec.as_mut_ptr();
-        (*p).root = *rr;
-        (*p).from_ord = ord;
-        (*p).from = m;
-        (*p).topk_wide = (mr.hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0;
-        (*p).l2block_len = (l2_end - u64::from(l2_base)) as u32;
-        (*p).l2block_off = rr.all_cube_off;
-        rec.assume_init_mut()
-    };
-    // SAFETY: finishes key on stream.
-    unsafe { sift_rs_f2a_emit_stream_key_finish(st, rec, err) }
 }
 
 /* ---- Multi-source streaming key join ---- */
@@ -563,73 +537,67 @@ unsafe fn load_node(
     ref_arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let patched = if !s.patched_nodes.is_null() {
-        // SAFETY: `ns.idx < s.root.l1_count`.
-        let p = unsafe { &*s.patched_nodes.add(ns.idx as usize) };
-        if !p.block.is_null() { Some(p) } else { None }
-    } else {
-        None
-    };
-    if let Some(p) = patched {
-        nl.blk = p.block;
-        nl.blk_len = p.block_len;
-    } else {
-        let nd = &ns.nd;
-        let old_base = if (nd.flags & SIFT_L1_REL_OFF) != 0 {
-            0
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let patched = if !s.patched_nodes.is_null() {
+            let p = &*s.patched_nodes.add(ns.idx as usize);
+            if !p.block.is_null() { Some(p) } else { None }
         } else {
-            nd.ref_off
+            None
         };
-        let mut blk_off = 0u64;
-        // SAFETY: computes 64-bit L1 base offset.
-        crate::try_status!(unsafe { sift_rs_f2a_scope_l1_base(ns.meta, nd, &mut blk_off, err) });
-        // SAFETY: computes block end.
-        let bend = unsafe { sift_block_end(nd) };
-        if bend < u64::from(old_base) || bend - u64::from(old_base) > u64::from(u32::MAX) {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "scope join: level-1 block length overflows",
-            );
-        }
-        let blen = (bend - u64::from(old_base)) as u32;
-        // SAFETY: `ns.meta` is valid.
-        let l1_sec = unsafe { &(*ns.meta).l1 };
-        if !l1_sec.p.is_null() {
-            if blk_off > l1_sec.len || u64::from(blen) > l1_sec.len - blk_off {
+        if let Some(p) = patched {
+            nl.blk = p.block;
+            nl.blk_len = p.block_len;
+        } else {
+            let nd = &ns.nd;
+            let old_base = if (nd.flags & SIFT_L1_REL_OFF) != 0 {
+                0
+            } else {
+                nd.ref_off
+            };
+            let mut blk_off = 0u64;
+            crate::try_status!(sift_rs_f2a_scope_l1_base(ns.meta, nd, &mut blk_off, err));
+            let bend = sift_block_end(nd);
+            if bend < u64::from(old_base) || bend - u64::from(old_base) > u64::from(u32::MAX) {
                 return set_err(
                     err,
                     SiftStatus::ErrInvariant,
-                    "scope join: level-1 block outside section",
+                    "scope join: level-1 block length overflows",
                 );
             }
-            // SAFETY: bounds checked above.
-            nl.blk = unsafe { l1_sec.p.add(blk_off as usize) };
-        } else {
-            if (blen as usize) > nl.buf.len() {
-                nl.buf.resize((blen as usize).max(4096), 0);
-            }
-            if blen > 0 {
-                // SAFETY: reads node block bytes into `nl.buf`.
-                crate::try_status!(unsafe {
-                    sift_f2a_bytes_read(
+            let blen = (bend - u64::from(old_base)) as u32;
+            let l1_sec = &(*ns.meta).l1;
+            if !l1_sec.p.is_null() {
+                if blk_off > l1_sec.len || u64::from(blen) > l1_sec.len - blk_off {
+                    return set_err(
+                        err,
+                        SiftStatus::ErrInvariant,
+                        "scope join: level-1 block outside section",
+                    );
+                }
+                nl.blk = l1_sec.p.add(blk_off as usize);
+            } else {
+                if (blen as usize) > nl.buf.len() {
+                    nl.buf.resize((blen as usize).max(4096), 0);
+                }
+                if blen > 0 {
+                    crate::try_status!(sift_f2a_bytes_read(
                         ptr::from_ref(l1_sec),
                         blk_off,
                         u64::from(blen),
                         nl.buf.as_mut_ptr().cast::<c_void>(),
                         err,
-                    )
-                });
+                    ));
+                }
+                nl.blk = nl.buf.as_ptr().cast::<c_char>();
             }
-            nl.blk = nl.buf.as_ptr().cast::<c_char>();
+            nl.blk_len = blen;
         }
-        nl.blk_len = blen;
+        nl.refs_decoded = false;
+        nl.valid = true;
+        if need_refs {
+            return ensure_refs(nl, ns, s, ref_fn, ref_arg, err);
+        }
+        SiftStatus::Ok
     }
-    nl.refs_decoded = false;
-    nl.valid = true;
-    if need_refs {
-        // SAFETY: decodes & maps refs.
-        return unsafe { ensure_refs(nl, ns, s, ref_fn, ref_arg, err) };
-    }
-    SiftStatus::Ok
 }

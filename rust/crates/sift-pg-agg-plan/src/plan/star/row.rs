@@ -59,34 +59,34 @@ pub unsafe fn sift_rs_star_shape_build(
     pcls: *const u32,
     sh_out: *mut CSiftStarShape,
 ) {
-    let mut sh = CSiftStarShape {
-        mode,
-        nkeys,
-        null_safe,
-        date_to_ts_mask: 0,
-        dim_date_to_ts_mask: 0,
-        kcls: [0; SIFT_STAR_MAX_KEYS],
-        npay,
-        pcls: [0; SIFT_STAR_MAX_PAY],
-        pwidth: [0; SIFT_STAR_MAX_PAY],
-        on: has_on,
-        lo_inc: true,
-        hi_inc: true,
-        sparse,
-        dense_span: 0,
-        est_rows: 0,
-        budget,
-    };
-    if !sparse && span > 0.0 && span <= f64::from(u32::MAX / 2) {
-        sh.dense_span = span as u32;
-    }
-    if plan_rows > 0.0 {
-        sh.est_rows = plan_rows.min(f64::from(u32::MAX)) as u32;
-    }
-    let is_per = star_period(mode);
-    for k in 0..(nkeys as usize) {
-        // SAFETY: `kcls`, `ftype`, and `ktype` have `nkeys` elements.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut sh = CSiftStarShape {
+            mode,
+            nkeys,
+            null_safe,
+            date_to_ts_mask: 0,
+            dim_date_to_ts_mask: 0,
+            kcls: [0; SIFT_STAR_MAX_KEYS],
+            npay,
+            pcls: [0; SIFT_STAR_MAX_PAY],
+            pwidth: [0; SIFT_STAR_MAX_PAY],
+            on: has_on,
+            lo_inc: true,
+            hi_inc: true,
+            sparse,
+            dense_span: 0,
+            est_rows: 0,
+            budget,
+        };
+        if !sparse && span > 0.0 && span <= f64::from(u32::MAX / 2) {
+            sh.dense_span = span as u32;
+        }
+        if plan_rows > 0.0 {
+            sh.est_rows = plan_rows.min(f64::from(u32::MAX)) as u32;
+        }
+        let is_per = star_period(mode);
+        for k in 0..(nkeys as usize) {
             let ft = *ftype.add(k);
             let kt = *ktype.add(k);
             sh.kcls[k] = if is_per { SSC_INT } else { *kcls.add(k) };
@@ -97,16 +97,11 @@ pub unsafe fn sift_rs_star_shape_build(
                 sh.dim_date_to_ts_mask |= 1u32 << k;
             }
         }
-    }
-    for c in 0..(npay as usize) {
-        // SAFETY: `pcls` and `ptype` have `npay` elements.
-        unsafe {
+        for c in 0..(npay as usize) {
             sh.pcls[c] = *pcls.add(c);
             sh.pwidth[c] = sift_star_int_width(*ptype.add(c));
         }
-    }
-    // SAFETY: `sh_out` is writable.
-    unsafe {
+
         *sh_out = sh;
     }
 }

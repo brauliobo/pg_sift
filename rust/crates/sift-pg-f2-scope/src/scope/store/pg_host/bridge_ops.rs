@@ -359,9 +359,7 @@ pub(crate) unsafe fn sift_pg_over_slot_part(
                 err,
             );
             let _ = sift_pg_mcxt_switch(old);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             sl.part = pt;
         }
         *out = sl.part;

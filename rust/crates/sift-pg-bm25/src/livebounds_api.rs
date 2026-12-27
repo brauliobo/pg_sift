@@ -318,9 +318,7 @@ unsafe extern "C" fn lb_peek_gid(
 ) -> SiftStatus {
     let b = c.cast::<BoundScan>();
     // SAFETY: direct Rust call to `sift_cur_peek_gid`.
-    unsafe {
-        *out = sift_cur_peek_gid((*b).cur, sb);
-    }
+    unsafe { *out = sift_cur_peek_gid((*b).cur, sb) };
     SiftStatus::Ok
 }
 
@@ -424,9 +422,7 @@ unsafe extern "C" fn lb_all_tf1(
 ) -> SiftStatus {
     let b = c.cast::<BoundScan>();
     // SAFETY: direct Rust call.
-    unsafe {
-        *out = sift_post_group_all_tf1((*b).pc);
-    }
+    unsafe { *out = sift_post_group_all_tf1((*b).pc) };
     SiftStatus::Ok
 }
 
@@ -452,9 +448,7 @@ unsafe extern "C" fn lb_read_tf(
             } else {
                 pg_repalloc((*b).blk_tf.cast(), ncap as usize, false, &mut nb, eb)
             };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             (*b).blk_tf = nb.cast::<u8>();
             (*b).tfcap = ncap;
         }

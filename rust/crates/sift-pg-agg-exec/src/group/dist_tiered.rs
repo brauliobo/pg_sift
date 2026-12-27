@@ -29,19 +29,17 @@ pub const DIST_PHASE_FINISHED: u32 = 2;
 
 #[inline]
 pub unsafe fn sift_ht_ext_ptr(ht: *const CSiftSaltedHT, slot: *const CSiftAggSlot64) -> *mut u8 {
-    // SAFETY: caller passes valid `ht` and `slot` pointers belonging to `ht`.
-    let h = unsafe { &*ht };
-    if h.inline_ext {
-        // SAFETY: `slot` points to a valid `CSiftAggSlot64` with `agg_raw` at offset 32.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = &*ht;
+        if h.inline_ext {
             slot.cast::<u8>()
                 .add(core::mem::offset_of!(CSiftAggSlot64, agg_raw))
                 .cast_mut()
+        } else {
+            let idx = (*slot).ext_idx as usize;
+            h.ext_slab.add(idx * h.ext_stride as usize)
         }
-    } else {
-        // SAFETY: `slot.ext_idx * h.ext_stride` is in bounds of `h.ext_slab`.
-        let idx = unsafe { (*slot).ext_idx as usize };
-        unsafe { h.ext_slab.add(idx * h.ext_stride as usize) }
     }
 }
 
@@ -687,9 +685,7 @@ pub(crate) unsafe fn group_dist_tiered_finish(
                 }
             }
         }
-        if !by_gid.is_null() {
-            sift_host_free(by_gid);
-        }
+        sift_pg_base::guard::free_opt(by_gid);
         fail
     }
 }

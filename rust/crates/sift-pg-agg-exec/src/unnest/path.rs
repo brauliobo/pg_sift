@@ -63,40 +63,39 @@ pub unsafe fn sift_rs_un_path_compile_cnf(
     max_terms: i32,
     nclauses_out: &mut i32,
 ) -> bool {
-    if clause_offs_out.is_null()
-        || terms_out.is_null()
-        || root_idx < 0
-        || max_clauses <= 0
-        || max_terms <= 0
-    {
-        return false;
-    }
-    // SAFETY: caller upholds pointer contracts.
-    let (rnodes, ratoms) = unsafe { (opt_slice(nodes, nnodes), opt_slice(atoms, natoms)) };
-    let Some(clauses) = compile_path_filter_cnf(rnodes, ratoms, root_idx as usize, strict) else {
-        return false;
-    };
-    let total_terms: usize = clauses.iter().map(Vec::len).sum();
-    if clauses.len() > max_clauses as usize || total_terms > max_terms as usize {
-        return false;
-    }
-    // SAFETY: caller guarantees `clause_offs_out` has `max_clauses + 1` slots.
-    // SAFETY: caller guarantees `terms_out` has `max_terms` slots.
-    let (offs, dst) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if clause_offs_out.is_null()
+            || terms_out.is_null()
+            || root_idx < 0
+            || max_clauses <= 0
+            || max_terms <= 0
+        {
+            return false;
+        }
+        let (rnodes, ratoms) = (opt_slice(nodes, nnodes), opt_slice(atoms, natoms));
+        let Some(clauses) = compile_path_filter_cnf(rnodes, ratoms, root_idx as usize, strict)
+        else {
+            return false;
+        };
+        let total_terms: usize = clauses.iter().map(Vec::len).sum();
+        if clauses.len() > max_clauses as usize || total_terms > max_terms as usize {
+            return false;
+        }
+        let (offs, dst) = (
             slice::from_raw_parts_mut(clause_offs_out, clauses.len() + 1),
             slice::from_raw_parts_mut(terms_out, total_terms),
-        )
-    };
-    let mut pos = 0usize;
-    for (ci, cl) in clauses.iter().enumerate() {
-        offs[ci] = pos as i32;
-        dst[pos..pos + cl.len()].copy_from_slice(cl);
-        pos += cl.len();
+        );
+        let mut pos = 0usize;
+        for (ci, cl) in clauses.iter().enumerate() {
+            offs[ci] = pos as i32;
+            dst[pos..pos + cl.len()].copy_from_slice(cl);
+            pos += cl.len();
+        }
+        offs[clauses.len()] = pos as i32;
+        *nclauses_out = clauses.len() as i32;
+        true
     }
-    offs[clauses.len()] = pos as i32;
-    *nclauses_out = clauses.len() as i32;
-    true
 }
 
 /// # Safety
@@ -132,29 +131,29 @@ pub unsafe fn sift_rs_un_path_recheck_rows(
     offsets: *const u32,
     bound: f64,
 ) {
-    if held.is_null() || values.is_null() || valid.is_null() || offsets.is_null() || nrows == 0 {
-        return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if held.is_null() || values.is_null() || valid.is_null() || offsets.is_null() || nrows == 0
+        {
+            return;
+        }
+        let nwords = (nrows as usize).div_ceil(64);
+        let offs = slice::from_raw_parts(offsets, (nrows as usize) + 1);
+        let nelems = offs[nrows as usize] as usize;
+        let vwords = nelems.div_ceil(64);
+        let h = slice::from_raw_parts_mut(held, nwords);
+        let vals = if nelems == 0 {
+            &[][..]
+        } else {
+            slice::from_raw_parts(values, nelems)
+        };
+        let val_bits = if vwords == 0 {
+            &[][..]
+        } else {
+            slice::from_raw_parts(valid, vwords)
+        };
+        path_recheck_rows(h, nrows, vals, val_bits, offs, bound);
     }
-    let nwords = (nrows as usize).div_ceil(64);
-    // SAFETY: caller guarantees `offsets` covers `nrows + 1`.
-    let offs = unsafe { slice::from_raw_parts(offsets, (nrows as usize) + 1) };
-    let nelems = offs[nrows as usize] as usize;
-    let vwords = nelems.div_ceil(64);
-    // SAFETY: caller guarantees `held` covers `nwords`.
-    let h = unsafe { slice::from_raw_parts_mut(held, nwords) };
-    let vals = if nelems == 0 {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `values` covers `nelems`.
-        unsafe { slice::from_raw_parts(values, nelems) }
-    };
-    let val_bits = if vwords == 0 {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `valid` covers `vwords`.
-        unsafe { slice::from_raw_parts(valid, vwords) }
-    };
-    path_recheck_rows(h, nrows, vals, val_bits, offs, bound);
 }
 
 // ---- src/agg/unnest/{exists,array_elem,members}.c ----
@@ -205,10 +204,8 @@ pub unsafe fn sift_rs_un_exists_cmp_op(
     }) else {
         return false;
     };
-    if !op_out.is_null() {
-        // SAFETY: caller guarantees `op_out` is writable.
-        unsafe { *op_out = op };
-    }
+    // SAFETY: caller guarantees `op_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(op_out, op) };
     true
 }
 
@@ -244,38 +241,34 @@ pub unsafe fn sift_rs_un_exists_reuse_fixed_stream(
     n_one: i32,
     map_out: *mut i32,
 ) -> bool {
-    // SAFETY: caller upholds pointer contracts for all arrays.
-    // SAFETY: caller upholds pointer contracts.
-    let (own_ptrs, own_t, one_ptrs, one_t) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (own_ptrs, own_t, one_ptrs, one_t) = (
             opt_slice(own_names, n_own),
             opt_slice(own_types, n_own),
             opt_slice(one_names, n_one),
             opt_slice(one_types, n_one),
-        )
-    };
-    // SAFETY: caller upholds pointer contracts.
-    let dst = unsafe { opt_slice_mut(map_out, n_one) };
+        );
+        let dst = opt_slice_mut(map_out, n_one);
 
-    let mut own_b: Vec<&[u8]> = Vec::with_capacity(own_ptrs.len());
-    for &p in own_ptrs {
-        if p.is_null() {
-            return false;
+        let mut own_b: Vec<&[u8]> = Vec::with_capacity(own_ptrs.len());
+        for &p in own_ptrs {
+            if p.is_null() {
+                return false;
+            }
+            own_b.push(CStr::from_ptr(p).to_bytes());
         }
-        // SAFETY: caller guarantees each C string is NUL-terminated.
-        own_b.push(unsafe { CStr::from_ptr(p) }.to_bytes());
-    }
-    let mut one_b: Vec<&[u8]> = Vec::with_capacity(one_ptrs.len());
-    for &p in one_ptrs {
-        if p.is_null() {
-            return false;
+        let mut one_b: Vec<&[u8]> = Vec::with_capacity(one_ptrs.len());
+        for &p in one_ptrs {
+            if p.is_null() {
+                return false;
+            }
+            one_b.push(CStr::from_ptr(p).to_bytes());
         }
-        // SAFETY: caller guarantees each C string is NUL-terminated.
-        one_b.push(unsafe { CStr::from_ptr(p) }.to_bytes());
+        reuse_fixed_stream_check(
+            nfixed, own_fn, fn_kind, same_array, &own_b, own_t, &one_b, one_t, dst,
+        )
     }
-    reuse_fixed_stream_check(
-        nfixed, own_fn, fn_kind, same_array, &own_b, own_t, &one_b, one_t, dst,
-    )
 }
 
 pub fn sift_rs_un_exists_norm_fn(fn_kind: u32) -> u32 {

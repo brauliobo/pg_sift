@@ -97,7 +97,7 @@ pub(crate) fn proj_phase_visit(which: c_int) {
 fn proj_phase_visit(_which: c_int) {}
 
 #[inline]
-unsafe fn value_cmp(kind: u32, a: &CSiftCell, b: &CSiftCell) -> i32 {
+fn value_cmp(kind: u32, a: &CSiftCell, b: &CSiftCell) -> i32 {
     if kind == SIFT_CELL_F8 {
         return pg_f8_cmp(a.f, b.f);
     }
@@ -133,35 +133,32 @@ unsafe fn proj_order_cmp(
     a: *const CSiftCell,
     b: *const CSiftCell,
 ) -> i32 {
-    // SAFETY: `spec` and `cols` are valid for the lifetime of merge/topk.
-    // SAFETY: `cols` is valid.
-    let (sp, cl) = unsafe { (&*spec, &*cols) };
-    let nkeys = sp.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as c_int) as usize;
-    for k in 0..nkeys {
-        let key = &sp.key[k];
-        let leaf = key.leaf as usize;
-        // SAFETY: `a` and `b` hold cells for every leaf of the relation.
-        // SAFETY: `b` holds cells for every leaf of the relation.
-        let (x, y) = unsafe { (&*a.add(leaf), &*b.add(leaf)) };
-        if x.isnull || y.isnull {
-            if x.isnull == y.isnull {
-                continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sp, cl) = (&*spec, &*cols);
+        let nkeys = sp.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as c_int) as usize;
+        for k in 0..nkeys {
+            let key = &sp.key[k];
+            let leaf = key.leaf as usize;
+            let (x, y) = (&*a.add(leaf), &*b.add(leaf));
+            if x.isnull || y.isnull {
+                if x.isnull == y.isnull {
+                    continue;
+                }
+                return if x.isnull == key.nulls_first { -1 } else { 1 };
             }
-            return if x.isnull == key.nulls_first { -1 } else { 1 };
+            let kind = (*cl.col.add(leaf)).kind;
+            let r = value_cmp(kind, x, y);
+            if r != 0 {
+                return if key.desc { -r } else { r };
+            }
         }
-        // SAFETY: `leaf < cl.n` within `cl.col`.
-        let kind = unsafe { (*cl.col.add(leaf)).kind };
-        // SAFETY: `x` and `y` are valid non-null cells of `kind`.
-        let r = unsafe { value_cmp(kind, x, y) };
-        if r != 0 {
-            return if key.desc { -r } else { r };
-        }
+        0
     }
-    0
 }
 
 #[inline]
-unsafe fn head_before(m: &SiftProjMerge, a: &Head, b: &Head) -> bool {
+fn head_before(m: &SiftProjMerge, a: &Head, b: &Head) -> bool {
     // SAFETY: `m.spec`, `m.cols`, `a.row`, `b.row` are valid.
     let c = unsafe { proj_order_cmp(m.spec, m.cols, a.row, b.row) };
     c < 0 || (c == 0 && a.tid < b.tid)
@@ -177,26 +174,23 @@ pub(crate) unsafe fn sift_proj_merge_new(
     limit: i64,
     capacity: c_int,
 ) -> *mut SiftProjMerge {
-    proj_phase_visit(22);
-    // SAFETY: allocates `SiftProjMerge` in `CurrentMemoryContext`.
-    let m = unsafe { host_alloc_in(ptr::null_mut(), size_of::<SiftProjMerge>(), 8, true) }
-        .cast::<SiftProjMerge>();
-    if m.is_null() {
-        return ptr::null_mut();
-    }
-    let cap = capacity.max(0);
-    // SAFETY: allocates heap array for `cap.max(1)` heads.
-    let head = unsafe {
-        host_alloc_in(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        proj_phase_visit(22);
+        let m = host_alloc_in(ptr::null_mut(), size_of::<SiftProjMerge>(), 8, true)
+            .cast::<SiftProjMerge>();
+        if m.is_null() {
+            return ptr::null_mut();
+        }
+        let cap = capacity.max(0);
+        let head = host_alloc_in(
             ptr::null_mut(),
             (cap.max(1) as usize) * size_of::<Head>(),
             8,
             false,
         )
-    }
-    .cast::<Head>();
-    // SAFETY: `m` is valid writable memory.
-    unsafe {
+        .cast::<Head>();
+
         *m = SiftProjMerge {
             spec,
             cols,
@@ -207,8 +201,9 @@ pub(crate) unsafe fn sift_proj_merge_new(
             cap,
             advance: false,
         };
+
+        m
     }
-    m
 }
 
 /// Pushes an already-primed stream head into `SiftProjMerge` (called by C trampoline `sift_proj_merge_add`).
@@ -222,32 +217,30 @@ pub unsafe extern "C" fn sift_rs_proj_merge_push(
     tid: u64,
     row: *const CSiftCell,
 ) {
-    proj_phase_visit(23);
-    if m.is_null() {
-        return;
-    }
-    // SAFETY: `m` is valid.
-    let mr = unsafe { &mut *m };
-    if mr.n >= mr.cap || mr.head.is_null() {
-        return;
-    }
-    let h = Head { src, tid, row };
-    let mut i = mr.n as usize;
-    mr.n += 1;
-    while i > 0 {
-        let p = (i - 1) / 2;
-        // SAFETY: `p < i < mr.cap` within `mr.head`.
-        let parent = unsafe { *mr.head.add(p) };
-        // SAFETY: `mr`, `h`, and `parent` are valid.
-        if !unsafe { head_before(mr, &h, &parent) } {
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        proj_phase_visit(23);
+        if m.is_null() {
+            return;
         }
-        // SAFETY: `i < mr.cap`.
-        unsafe { *mr.head.add(i) = parent };
-        i = p;
+        let mr = &mut *m;
+        if mr.n >= mr.cap || mr.head.is_null() {
+            return;
+        }
+        let h = Head { src, tid, row };
+        let mut i = mr.n as usize;
+        mr.n += 1;
+        while i > 0 {
+            let p = (i - 1) / 2;
+            let parent = *mr.head.add(p);
+            if !head_before(mr, &h, &parent) {
+                break;
+            }
+            *mr.head.add(i) = parent;
+            i = p;
+        }
+        *mr.head.add(i) = h;
     }
-    // SAFETY: `i < mr.cap`.
-    unsafe { *mr.head.add(i) = h };
 }
 
 /// Step 1 of control-flow-inverted `sift_proj_merge_next`:
@@ -261,23 +254,23 @@ pub unsafe extern "C" fn sift_rs_proj_merge_step(
     m: *mut SiftProjMerge,
     src_out: *mut CSiftProjStream,
 ) -> c_int {
-    if m.is_null() {
-        return 0;
-    }
-    // SAFETY: `m` is valid.
-    let mr = unsafe { &mut *m };
-    if mr.n == 0 || (mr.limit >= 0 && mr.given >= mr.limit) {
-        return 0;
-    }
-    if mr.advance {
-        // SAFETY: `mr.n > 0` so `mr.head[0]` is valid.
-        if !src_out.is_null() {
-            // SAFETY: `src_out` is valid writable memory.
-            unsafe { *src_out = (*mr.head).src };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if m.is_null() {
+            return 0;
         }
-        return 2;
+        let mr = &mut *m;
+        if mr.n == 0 || (mr.limit >= 0 && mr.given >= mr.limit) {
+            return 0;
+        }
+        if mr.advance {
+            if !src_out.is_null() {
+                *src_out = (*mr.head).src;
+            }
+            return 2;
+        }
+        1
     }
-    1
 }
 
 /// Step 2 of control-flow-inverted `sift_proj_merge_next`: restores heap after C called `src.next`.
@@ -291,48 +284,43 @@ pub unsafe extern "C" fn sift_rs_proj_merge_advance(
     tid: u64,
     row: *const CSiftCell,
 ) {
-    if m.is_null() {
-        return;
-    }
-    // SAFETY: `m` is valid.
-    let mr = unsafe { &mut *m };
-    mr.advance = false;
-    if mr.n <= 0 || mr.head.is_null() {
-        return;
-    }
-    // SAFETY: `mr.head[0]` is valid.
-    let mut h = unsafe { *mr.head };
-    if has_row {
-        h.tid = tid;
-        h.row = row;
-    } else {
-        mr.n -= 1;
-        // SAFETY: `mr.n` is the previous last element index.
-        h = unsafe { *mr.head.add(mr.n as usize) };
-    }
-    let n = mr.n as usize;
-    let mut i = 0usize;
-    while i < n / 2 {
-        let mut child = i * 2 + 1;
-        if child + 1 < n {
-            // SAFETY: `child` and `child + 1` are both `< n` within `mr.head`.
-            if unsafe { head_before(mr, &*mr.head.add(child + 1), &*mr.head.add(child)) } {
-                child += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if m.is_null() {
+            return;
+        }
+        let mr = &mut *m;
+        mr.advance = false;
+        if mr.n <= 0 || mr.head.is_null() {
+            return;
+        }
+        let mut h = *mr.head;
+        if has_row {
+            h.tid = tid;
+            h.row = row;
+        } else {
+            mr.n -= 1;
+            h = *mr.head.add(mr.n as usize);
+        }
+        let n = mr.n as usize;
+        let mut i = 0usize;
+        while i < n / 2 {
+            let mut child = i * 2 + 1;
+            if child + 1 < n {
+                if head_before(mr, &*mr.head.add(child + 1), &*mr.head.add(child)) {
+                    child += 1;
+                }
             }
+            let ch = *mr.head.add(child);
+            if !head_before(mr, &ch, &h) {
+                break;
+            }
+            *mr.head.add(i) = ch;
+            i = child;
         }
-        // SAFETY: `child < n`.
-        let ch = unsafe { *mr.head.add(child) };
-        // SAFETY: `ch` and `h` are valid.
-        if !unsafe { head_before(mr, &ch, &h) } {
-            break;
+        if n > 0 {
+            *mr.head.add(i) = h;
         }
-        // SAFETY: `i < n`.
-        unsafe { *mr.head.add(i) = ch };
-        i = child;
-    }
-    if n > 0 {
-        // SAFETY: `i < n`.
-        unsafe { *mr.head.add(i) = h };
     }
 }
 
@@ -346,24 +334,24 @@ pub unsafe extern "C" fn sift_rs_proj_merge_take(
     tid: *mut u64,
     row: *mut *const CSiftCell,
 ) -> bool {
-    if m.is_null() {
-        return false;
-    }
-    // SAFETY: `m` is valid.
-    let mr = unsafe { &mut *m };
-    mr.advance = true;
-    if mr.n == 0 || mr.head.is_null() {
-        return false;
-    }
-    // SAFETY: `mr.head[0]` is valid.
-    let top = unsafe { *mr.head };
-    // SAFETY: `tid` and `row` are valid writable pointers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if m.is_null() {
+            return false;
+        }
+        let mr = &mut *m;
+        mr.advance = true;
+        if mr.n == 0 || mr.head.is_null() {
+            return false;
+        }
+        let top = *mr.head;
+
         *tid = top.tid;
         *row = top.row;
+
+        mr.given += 1;
+        true
     }
-    mr.given += 1;
-    true
 }
 
 /// Returns the `arg` of the current head source (`sift_proj_merge_source`).
@@ -388,13 +376,13 @@ pub unsafe fn sift_proj_merge_source(m: *const SiftProjMerge) -> *mut c_void {
 /// # Safety
 /// `m` must be null or returned by `sift_proj_merge_new`.
 pub unsafe fn sift_proj_merge_free(m: *mut SiftProjMerge) {
-    if m.is_null() {
-        return;
-    }
-    // SAFETY: `m` is non-null.
-    let head = unsafe { (*m).head };
-    // SAFETY: both `head` and `m` were host-allocated.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if m.is_null() {
+            return;
+        }
+        let head = (*m).head;
+
         host_free_ptr(head);
         host_free_ptr(m);
     }
@@ -420,7 +408,7 @@ const fn allocation_growth(bytes: usize) -> usize {
 }
 
 #[inline]
-unsafe fn kept_cmp(t: &SiftProjTopK, a: &Kept, b: &Kept) -> i32 {
+fn kept_cmp(t: &SiftProjTopK, a: &Kept, b: &Kept) -> i32 {
     // SAFETY: `t.spec`, `t.cols`, `a.cell`, `b.cell` are valid.
     let c = unsafe { proj_order_cmp(t.spec, t.cols, a.cell, b.cell) };
     if c != 0 {
@@ -434,52 +422,47 @@ unsafe fn kept_cmp(t: &SiftProjTopK, a: &Kept, b: &Kept) -> i32 {
 }
 
 #[inline]
-unsafe fn kept_worse(t: &SiftProjTopK, a: &Kept, b: &Kept) -> bool {
-    // SAFETY: delegates to `kept_cmp`.
-    unsafe { kept_cmp(t, a, b) > 0 }
+fn kept_worse(t: &SiftProjTopK, a: &Kept, b: &Kept) -> bool {
+    kept_cmp(t, a, b) > 0
 }
 
 unsafe fn kept_heap_sift_down(heap: *mut Kept, mut i: usize, n: usize, t: &SiftProjTopK) {
-    // SAFETY: `i < n`.
-    let item = unsafe { *heap.add(i) };
-    loop {
-        let mut child = i * 2 + 1;
-        if child >= n {
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let item = *heap.add(i);
+        loop {
+            let mut child = i * 2 + 1;
+            if child >= n {
+                break;
+            }
+            if child + 1 < n && kept_worse(t, &*heap.add(child + 1), &*heap.add(child)) {
+                child += 1;
+            }
+            let ch = *heap.add(child);
+            if !kept_worse(t, &ch, &item) {
+                break;
+            }
+            *heap.add(i) = ch;
+            i = child;
         }
-        // SAFETY: `child < n`; when `child + 1 < n`, both are valid.
-        if child + 1 < n && unsafe { kept_worse(t, &*heap.add(child + 1), &*heap.add(child)) } {
-            child += 1;
-        }
-        // SAFETY: `child < n`.
-        let ch = unsafe { *heap.add(child) };
-        // SAFETY: `ch` and `item` are valid.
-        if !unsafe { kept_worse(t, &ch, &item) } {
-            break;
-        }
-        // SAFETY: `i < n`.
-        unsafe { *heap.add(i) = ch };
-        i = child;
+        *heap.add(i) = item;
     }
-    // SAFETY: `i < n`.
-    unsafe { *heap.add(i) = item };
 }
 
 unsafe fn kept_heap_push(heap: *mut Kept, mut i: usize, item: Kept, t: &SiftProjTopK) {
-    while i > 0 {
-        let p = (i - 1) / 2;
-        // SAFETY: `p < i` within `heap`.
-        let parent = unsafe { *heap.add(p) };
-        // SAFETY: `item` and `parent` are valid.
-        if !unsafe { kept_worse(t, &item, &parent) } {
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        while i > 0 {
+            let p = (i - 1) / 2;
+            let parent = *heap.add(p);
+            if !kept_worse(t, &item, &parent) {
+                break;
+            }
+            *heap.add(i) = parent;
+            i = p;
         }
-        // SAFETY: `i` is within capacity.
-        unsafe { *heap.add(i) = parent };
-        i = p;
+        *heap.add(i) = item;
     }
-    // SAFETY: `i` is within capacity.
-    unsafe { *heap.add(i) = item };
 }
 
 unsafe fn kept_copy(
@@ -489,45 +472,38 @@ unsafe fn kept_copy(
     bytes: usize,
     stale: bool,
 ) -> Option<Kept> {
-    proj_phase_visit(25);
-    // SAFETY: PG_TRY-guarded tracked allocation in `t.mem_handle`.
-    let cell = unsafe {
-        sift_f2e_pg_topk_mem_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        proj_phase_visit(25);
+        let cell = sift_f2e_pg_topk_mem_alloc(
             t.mem_handle,
             bytes,
             SiftErrBuf::uninit_header().as_mut_ptr(),
         )
-    }
-    .cast::<CSiftCell>();
-    if cell.is_null() {
-        return None;
-    }
-    let ncols = t.ncols.max(0) as usize;
-    // SAFETY: `cell` has `bytes >= ncols * size_of::<CSiftCell>()`; `row` has `ncols` cells.
-    unsafe {
+        .cast::<CSiftCell>();
+        if cell.is_null() {
+            return None;
+        }
+        let ncols = t.ncols.max(0) as usize;
+
         ptr::copy_nonoverlapping(row, cell, ncols);
-    }
-    // SAFETY: `next` starts right after the `ncols` cells.
-    let mut next = unsafe { cell.add(ncols) }.cast::<u8>();
-    for c in 0..ncols {
-        // SAFETY: `c < ncols`.
-        let (dst, src) = unsafe { (&mut *cell.add(c), &*row.add(c)) };
-        dst.xp = ptr::null();
-        dst.xplen = 0;
-        if !src.isnull && !src.s.is_null() {
-            let slen = src.slen as usize;
-            if slen > 0 {
-                // SAFETY: `bytes` accounted for all `slen` bytes; `src.s` is valid for `slen`.
-                unsafe {
+
+        let mut next = cell.add(ncols).cast::<u8>();
+        for c in 0..ncols {
+            let (dst, src) = (&mut *cell.add(c), &*row.add(c));
+            dst.xp = ptr::null();
+            dst.xplen = 0;
+            if !src.isnull && !src.s.is_null() {
+                let slen = src.slen as usize;
+                if slen > 0 {
                     ptr::copy_nonoverlapping(src.s.cast::<u8>(), next, slen);
                 }
+                dst.s = next.cast::<core::ffi::c_char>();
+                next = next.add(slen);
             }
-            dst.s = next.cast::<core::ffi::c_char>();
-            // SAFETY: advancing within the allocated block.
-            next = unsafe { next.add(slen) };
         }
+        Some(Kept { tid, cell, stale })
     }
-    Some(Kept { tid, cell, stale })
 }
 
 /// Allocates a new `SiftProjTopK` (`sift_proj_topk_new`).
@@ -540,16 +516,15 @@ pub unsafe fn sift_proj_topk_new(
     ncols: c_int,
     limit: i64,
 ) -> *mut SiftProjTopK {
-    // SAFETY: allocates `SiftProjTopK` in `CurrentMemoryContext`.
-    let t = unsafe { host_alloc_in(ptr::null_mut(), size_of::<SiftProjTopK>(), 8, true) }
-        .cast::<SiftProjTopK>();
-    if t.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: PG_TRY-guarded C helper allocates and initializes `SiftMemTracker`.
-    let mem_handle = unsafe { sift_f2e_pg_topk_mem_new(SiftErrBuf::uninit_header().as_mut_ptr()) };
-    // SAFETY: `t` is valid writable memory.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let t = host_alloc_in(ptr::null_mut(), size_of::<SiftProjTopK>(), 8, true)
+            .cast::<SiftProjTopK>();
+        if t.is_null() {
+            return ptr::null_mut();
+        }
+        let mem_handle = sift_f2e_pg_topk_mem_new(SiftErrBuf::uninit_header().as_mut_ptr());
+
         *t = SiftProjTopK {
             mem_handle,
             over: mem_handle.is_null(),
@@ -563,8 +538,9 @@ pub unsafe fn sift_proj_topk_new(
             sorted: false,
             next: 0,
         };
+
+        t
     }
-    t
 }
 
 /// Adds an unordered fallback row to `SiftProjTopK` (`sift_proj_topk_add`).
@@ -747,24 +723,24 @@ unsafe extern "C" fn topk_stream_next(
     tid: *mut u64,
     row: *mut *const CSiftCell,
 ) -> bool {
-    let t = arg.cast::<SiftProjTopK>();
-    if t.is_null() {
-        return false;
-    }
-    // SAFETY: `t` is valid.
-    let tr = unsafe { &mut *t };
-    if tr.next >= tr.n || tr.kept.is_null() {
-        return false;
-    }
-    // SAFETY: `tr.next < tr.n` within `tr.kept`.
-    let k = unsafe { *tr.kept.add(tr.next as usize) };
-    tr.next += 1;
-    // SAFETY: `tid` and `row` are valid writable pointers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let t = arg.cast::<SiftProjTopK>();
+        if t.is_null() {
+            return false;
+        }
+        let tr = &mut *t;
+        if tr.next >= tr.n || tr.kept.is_null() {
+            return false;
+        }
+        let k = *tr.kept.add(tr.next as usize);
+        tr.next += 1;
+
         *tid = k.tid;
         *row = k.cell;
+
+        true
     }
-    true
 }
 
 /// Sorts the kept rows in place and returns a `SiftProjStream` over them (`sift_proj_topk_stream`).
@@ -772,30 +748,30 @@ unsafe extern "C" fn topk_stream_next(
 /// # Safety
 /// `t` must be valid.
 pub unsafe fn sift_proj_topk_stream(t: *mut SiftProjTopK) -> CSiftProjStream {
-    if !t.is_null() {
-        // SAFETY: `t` is valid.
-        let tr = unsafe { &mut *t };
-        if !tr.sorted {
-            if tr.n > 1 && !tr.kept.is_null() {
-                let spec = tr.spec;
-                let cols = tr.cols;
-                // SAFETY: `tr.kept` holds `tr.n` valid `Kept` entries.
-                let slice_kept = unsafe { slice::from_raw_parts_mut(tr.kept, tr.n as usize) };
-                slice_kept.sort_unstable_by(|a, b| {
-                    // SAFETY: `spec`, `cols`, `a.cell`, `b.cell` are valid.
-                    let c = unsafe { proj_order_cmp(spec, cols, a.cell, b.cell) };
-                    match c.cmp(&0) {
-                        Ordering::Equal => a.tid.cmp(&b.tid),
-                        ord => ord,
-                    }
-                });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !t.is_null() {
+            let tr = &mut *t;
+            if !tr.sorted {
+                if tr.n > 1 && !tr.kept.is_null() {
+                    let spec = tr.spec;
+                    let cols = tr.cols;
+                    let slice_kept = slice::from_raw_parts_mut(tr.kept, tr.n as usize);
+                    slice_kept.sort_unstable_by(|a, b| {
+                        let c = proj_order_cmp(spec, cols, a.cell, b.cell);
+                        match c.cmp(&0) {
+                            Ordering::Equal => a.tid.cmp(&b.tid),
+                            ord => ord,
+                        }
+                    });
+                }
+                tr.sorted = true;
             }
-            tr.sorted = true;
         }
-    }
-    CSiftProjStream {
-        next: Some(topk_stream_next),
-        arg: t.cast::<c_void>(),
+        CSiftProjStream {
+            next: Some(topk_stream_next),
+            arg: t.cast::<c_void>(),
+        }
     }
 }
 
@@ -804,15 +780,15 @@ pub unsafe fn sift_proj_topk_stream(t: *mut SiftProjTopK) -> CSiftProjStream {
 /// # Safety
 /// `t` must be null or returned by `sift_proj_topk_new`.
 pub unsafe fn sift_proj_topk_free(t: *mut SiftProjTopK) {
-    if t.is_null() {
-        return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if t.is_null() {
+            return;
+        }
+        let mem_handle = (*t).mem_handle;
+        if !mem_handle.is_null() {
+            sift_f2e_pg_topk_mem_end(mem_handle);
+        }
+        host_free_ptr(t);
     }
-    // SAFETY: `t` is non-null.
-    let mem_handle = unsafe { (*t).mem_handle };
-    if !mem_handle.is_null() {
-        // SAFETY: ends and frees the PG `SiftMemTracker`.
-        unsafe { sift_f2e_pg_topk_mem_end(mem_handle) };
-    }
-    // SAFETY: frees `t`.
-    unsafe { host_free_ptr(t) };
 }

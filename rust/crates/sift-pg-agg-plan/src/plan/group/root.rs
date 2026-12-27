@@ -69,24 +69,23 @@ pub unsafe extern "C" fn sift_rs_build_batch_sel_mask(
     dst_mask: *mut u64,
     all_active_out: *mut bool,
 ) -> u16 {
-    let nw = (n_raw as usize).div_ceil(64).min(VEC_WORDS);
-    // SAFETY: `dst_mask` covers `VEC_WORDS` writable `u64`s; `src_mask` covers `nw` when non-null.
-    let (src_opt, dst_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nw = (n_raw as usize).div_ceil(64).min(VEC_WORDS);
+        let (src_opt, dst_s) = (
             (!src_mask.is_null()).then(|| opt_slice(src_mask, nw)),
             opt_slice_mut(dst_mask, VEC_WORDS),
-        )
-    };
-    let mut buf = [0u64; VEC_WORDS];
-    let (na, all_active) = build_batch_sel_mask(src_opt, n_raw, &mut buf);
-    if dst_s.len() == VEC_WORDS {
-        dst_s.copy_from_slice(&buf);
+        );
+        let mut buf = [0u64; VEC_WORDS];
+        let (na, all_active) = build_batch_sel_mask(src_opt, n_raw, &mut buf);
+        if dst_s.len() == VEC_WORDS {
+            dst_s.copy_from_slice(&buf);
+        }
+        if let Some(a) = all_active_out.as_mut() {
+            *a = all_active;
+        }
+        na
     }
-    // SAFETY: `all_active_out` is null-checked before writing.
-    if let Some(a) = unsafe { all_active_out.as_mut() } {
-        *a = all_active;
-    }
-    na
 }
 
 // ============================================================================

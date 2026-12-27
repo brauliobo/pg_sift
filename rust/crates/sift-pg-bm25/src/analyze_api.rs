@@ -64,26 +64,25 @@ fn max_fields_limit() -> c_int {
 /// `names` must be null or a valid NUL-terminated C string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyze_validate_fields(names: *const c_char) {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: validates field names in Rust.
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_analyze_validate_fields(names, max_fields_limit())
-        })
-    };
-    if st != SiftStatus::Ok {
-        if st == SiftStatus::ErrInvalidParam
-            && eb.msg.len() >= 24
-            && &eb.msg[..24] == b"invalid sift field names"
-        {
-            copy_c_field(
-                &mut eb.hint,
-                &mut eb.hint_len,
-                "Use lowercase identifiers separated by commas.",
-            );
+        });
+        if st != SiftStatus::Ok {
+            if st == SiftStatus::ErrInvalidParam
+                && eb.msg.len() >= 24
+                && &eb.msg[..24] == b"invalid sift field names"
+            {
+                copy_c_field(
+                    &mut eb.hint,
+                    &mut eb.hint_len,
+                    "Use lowercase identifiers separated by commas.",
+                );
+            }
+            check_bm25(st, &eb);
         }
-        // SAFETY: zero live `Drop` locals.
-        unsafe { check_bm25(st, &eb) };
     }
 }
 
@@ -97,15 +96,14 @@ pub unsafe extern "C" fn sift_analyzer_config_set_synthetic(
     prefix_len: c_int,
     fields: *const c_char,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to Rust analyzer config setter.
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_analyzer_config_set_synthetic(cfg, prefix_len, fields, max_fields_limit())
-        })
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_bm25(st, &eb) };
+        });
+        check_bm25(st, &eb);
+    }
 }
 
 struct OptionsSnapshot {
@@ -202,25 +200,20 @@ pub unsafe extern "C" fn sift_analyzer_create(
     cfg: *const SiftAnalyzerConfig,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut RsAnalyzer {
-    let mut utf8 = false;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: checks UTF8 / SQL_ASCII database encoding.
-    let st = unsafe { sift_bm25_host_check_encoding(&mut utf8, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    let mut ts = ptr::null_mut();
-    // SAFETY: opens PG text search config when stemmer == SIFT_STEM_TS.
-    let ts_st = unsafe {
-        if (*cfg).stemmer == SIFT_STEM_TS {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut utf8 = false;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_bm25_host_check_encoding(&mut utf8, &mut eb);
+        check_r3(st, &eb);
+        let mut ts = ptr::null_mut();
+        let ts_st = if (*cfg).stemmer == SIFT_STEM_TS {
             sift_bm25_host_ts_open((*cfg).tsconfig.as_ptr(), mcxt, &mut ts, &mut eb)
         } else {
             SiftStatus::Ok
-        }
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(ts_st, &eb) };
-    // SAFETY: constructs `RsAnalyzer` and registers drop callback on `mcxt`.
-    unsafe {
+        };
+        check_r3(ts_st, &eb);
+
         let a = sift_rs_analyzer_create(cfg, utf8, ts);
         rs_register_drop(mcxt, a.cast::<c_void>(), sift_rs_analyzer_drop);
         a
@@ -279,8 +272,7 @@ pub unsafe extern "C" fn sift_analyze_tokens(
             sift_rs_analyze_tokens(a, text, len, &lim, out, &mut ntok)
         })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_bm25(st, &eb) };
+    check_bm25(st, &eb);
     ntok
 }
 
@@ -304,8 +296,7 @@ pub unsafe extern "C" fn sift_analyze_next(
         }
         sift_rs_analyze_next(a, ts, tok, &lim, &mut has_next, &mut eb)
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_bm25(st, &eb) };
+    check_bm25(st, &eb);
     has_next
 }
 
@@ -329,8 +320,7 @@ pub unsafe extern "C" fn sift_analyze_doc(
         analyzer_ts_begin_local(a);
         sift_rs_analyze_doc(a, text, len, &lim, out, dl, &mut nterms, &mut eb)
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_bm25(st, &eb) };
+    check_bm25(st, &eb);
     nterms
 }
 
@@ -344,16 +334,16 @@ pub unsafe fn sift_analyzer_expand_prefixes(
     nterms: c_int,
     out: &mut *mut SiftTermFreq,
 ) -> c_int {
-    let lim = read_bm25_limits();
-    let mut nout: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to Rust prefix expander.
-    let st = unsafe {
-        sift_rs_analyzer_expand_prefixes(a, in_terms, nterms, &lim, out, &mut nout, &mut eb)
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_bm25(st, &eb) };
-    nout
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let lim = read_bm25_limits();
+        let mut nout: c_int = 0;
+        let mut eb = SiftErrBuf::zeroed();
+        let st =
+            sift_rs_analyzer_expand_prefixes(a, in_terms, nterms, &lim, out, &mut nout, &mut eb);
+        check_bm25(st, &eb);
+        nout
+    }
 }
 
 /// Folds `s[..len]` without tokenizing or stemming (`sift_analyze_fold`).
@@ -367,18 +357,17 @@ pub unsafe extern "C" fn sift_analyze_fold(
     len: c_int,
     out: *mut *mut c_char,
 ) -> c_int {
-    let lim = read_bm25_limits();
-    let mut flen: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to Rust folder.
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let lim = read_bm25_limits();
+        let mut flen: c_int = 0;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_analyze_fold(a, s, len, &lim, out, &mut flen)
-        })
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_bm25(st, &eb) };
-    flen
+        });
+        check_bm25(st, &eb);
+        flen
+    }
 }
 
 #[inline]
@@ -399,192 +388,167 @@ unsafe fn analyze_source_inner(
     dl_out: &mut u32,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let lim = read_bm25_limits();
-    // SAFETY: `a` is a valid `RsAnalyzer`.
-    let nfields = unsafe { sift_analyzer_nfields(a) };
-    let max_tb = lim.term_bytes;
-    let max_dl = lim.doc_length;
-    let mut ntok: u32 = 0;
-    let mut pos: u32 = 0;
-    let mut section: c_int = 0;
-    let mut pending_gap = false;
-    let mut base: c_int = 0;
-    let mut dyn_buf: *mut u8 = ptr::null_mut();
-    let mut dyncap: c_int = 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let lim = read_bm25_limits();
+        let nfields = sift_analyzer_nfields(a);
+        let max_tb = lim.term_bytes;
+        let max_dl = lim.doc_length;
+        let mut ntok: u32 = 0;
+        let mut pos: u32 = 0;
+        let mut section: c_int = 0;
+        let mut pending_gap = false;
+        let mut base: c_int = 0;
+        let mut dyn_buf: *mut u8 = ptr::null_mut();
+        let mut dyncap: c_int = 0;
 
-    // SAFETY: initializes text search stemmer if configured.
-    unsafe { analyzer_ts_begin_local(a) };
+        analyzer_ts_begin_local(a);
 
-    while base < len {
-        if let Err(st) = check_interrupts(eb) {
-            // SAFETY: frees temporary buffer if allocated.
-            unsafe { pg_pfree(dyn_buf) };
-            return st;
-        }
-        let mut chunk = buf;
-        let take = (len - base).min(cap);
-        let mut cut = take;
-        // SAFETY: invokes C `read` callback inside `BM25_TRY_RET`.
-        let st = unsafe { sift_bm25_host_text_read_try(read, arg, base, chunk, take, eb) };
-        if st != SiftStatus::Ok {
-            // SAFETY: frees temporary buffer if allocated.
-            unsafe { pg_pfree(dyn_buf) };
-            return st;
-        }
-        if base + take < len {
-            let mut sep = take;
-            while sep > 0 {
-                // SAFETY: `sep - 1 < take <= cap`.
-                let b = unsafe { *chunk.add((sep - 1) as usize) };
-                if is_ascii_sep(b) {
-                    break;
-                }
-                sep -= 1;
+        while base < len {
+            if let Err(st) = check_interrupts(eb) {
+                pg_pfree(dyn_buf);
+                return st;
             }
-            if sep > 0 {
-                cut = sep;
-            } else {
-                let mut need = take;
-                if dyncap < need * 2 {
-                    let ncap = (need * 2).max(65536);
-                    let mut nb = ptr::null_mut();
-                    // SAFETY: grows or allocates huge scratch buffer in `CurrentMemoryContext`.
-                    let ast = unsafe {
-                        if dyn_buf.is_null() {
+            let mut chunk = buf;
+            let take = (len - base).min(cap);
+            let mut cut = take;
+            let st = sift_bm25_host_text_read_try(read, arg, base, chunk, take, eb);
+            if st != SiftStatus::Ok {
+                pg_pfree(dyn_buf);
+                return st;
+            }
+            if base + take < len {
+                let mut sep = take;
+                while sep > 0 {
+                    let b = *chunk.add((sep - 1) as usize);
+                    if is_ascii_sep(b) {
+                        break;
+                    }
+                    sep -= 1;
+                }
+                if sep > 0 {
+                    cut = sep;
+                } else {
+                    let mut need = take;
+                    if dyncap < need * 2 {
+                        let ncap = (need * 2).max(65536);
+                        let mut nb = ptr::null_mut();
+                        let ast = if dyn_buf.is_null() {
                             pg_alloc(pg_mcxt_current(), ncap as usize, false, true, &mut nb, eb)
                         } else {
                             pg_repalloc(dyn_buf.cast(), ncap as usize, true, &mut nb, eb)
-                        }
-                    };
-                    if ast != SiftStatus::Ok {
-                        // SAFETY: frees old buffer if non-null.
-                        unsafe { pg_pfree(dyn_buf) };
-                        return ast;
-                    }
-                    dyn_buf = nb.cast::<u8>();
-                    dyncap = ncap;
-                }
-                // SAFETY: `dyn_buf` has `>= take` bytes; `buf` has `take` bytes.
-                unsafe { ptr::copy_nonoverlapping(buf, dyn_buf, take as usize) };
-                while base + need < len {
-                    let step = (len - (base + need)).min(cap);
-                    if need + step > dyncap {
-                        let ncap = (dyncap * 2).max(need + step);
-                        let mut nb = ptr::null_mut();
-                        // SAFETY: reallocates huge scratch buffer.
-                        let ast = unsafe {
-                            pg_repalloc(dyn_buf.cast(), ncap as usize, true, &mut nb, eb)
                         };
                         if ast != SiftStatus::Ok {
-                            // SAFETY: frees buffer on failure.
-                            unsafe { pg_pfree(dyn_buf) };
+                            pg_pfree(dyn_buf);
                             return ast;
                         }
                         dyn_buf = nb.cast::<u8>();
                         dyncap = ncap;
                     }
-                    // SAFETY: reads next chunk into `dyn_buf + need`.
-                    let rst = unsafe {
-                        sift_bm25_host_text_read_try(
+                    ptr::copy_nonoverlapping(buf, dyn_buf, take as usize);
+                    while base + need < len {
+                        let step = (len - (base + need)).min(cap);
+                        if need + step > dyncap {
+                            let ncap = (dyncap * 2).max(need + step);
+                            let mut nb = ptr::null_mut();
+                            let ast = pg_repalloc(dyn_buf.cast(), ncap as usize, true, &mut nb, eb);
+                            if ast != SiftStatus::Ok {
+                                pg_pfree(dyn_buf);
+                                return ast;
+                            }
+                            dyn_buf = nb.cast::<u8>();
+                            dyncap = ncap;
+                        }
+                        let rst = sift_bm25_host_text_read_try(
                             read,
                             arg,
                             base + need,
                             dyn_buf.add(need as usize),
                             step,
                             eb,
-                        )
-                    };
-                    if rst != SiftStatus::Ok {
-                        // SAFETY: frees buffer on failure.
-                        unsafe { pg_pfree(dyn_buf) };
-                        return rst;
-                    }
-                    let end = need + step;
-                    let mut spos: c_int = -1;
-                    for k in need..end {
-                        // SAFETY: `k < end <= dyncap`.
-                        if is_ascii_sep(unsafe { *dyn_buf.add(k as usize) }) {
-                            spos = k + 1;
+                        );
+                        if rst != SiftStatus::Ok {
+                            pg_pfree(dyn_buf);
+                            return rst;
+                        }
+                        let end = need + step;
+                        let mut spos: c_int = -1;
+                        for k in need..end {
+                            if is_ascii_sep(*dyn_buf.add(k as usize)) {
+                                spos = k + 1;
+                                break;
+                            }
+                        }
+                        if spos > 0 {
+                            need = spos;
                             break;
                         }
+                        need = end;
                     }
-                    if spos > 0 {
-                        need = spos;
-                        break;
-                    }
-                    need = end;
+                    chunk = dyn_buf;
+                    cut = need;
                 }
-                chunk = dyn_buf;
-                cut = need;
             }
-        }
 
-        let mut ts = SiftTokenStream {
-            text: ptr::null(),
-            len: 0,
-            off: 0,
-            pos: 0,
-        };
-        let mut tok = SiftToken {
-            str: ptr::null(),
-            len: 0,
-            pos: 0,
-            start: 0,
-            end: 0,
-        };
-        // SAFETY: initializes `ts` over `chunk[..cut]`.
-        unsafe { sift_analyze_begin(&mut ts, chunk.cast::<c_char>(), cut) };
-        ts.pos = pos;
-        let mut prev: c_int = 0;
-
-        loop {
-            let mut has_next = false;
-            // SAFETY: reads next token in Rust without longjmp.
-            let nst =
-                unsafe { sift_rs_analyze_next(a, &mut ts, &mut tok, &lim, &mut has_next, eb) };
-            if nst != SiftStatus::Ok {
-                // SAFETY: frees buffer on error.
-                unsafe { pg_pfree(dyn_buf) };
-                return nst;
-            }
-            if !has_next {
-                break;
-            }
-            if let Err(ist) = check_interrupts(eb) {
-                // SAFETY: frees buffer on cancel.
-                unsafe { pg_pfree(dyn_buf) };
-                return ist;
-            }
-            let before = section;
-            if nfields > 0 {
-                let tstart = tok.start as c_int;
-                for p in prev..tstart {
-                    if section >= nfields {
-                        break;
-                    }
-                    // SAFETY: `p < tstart <= cut`.
-                    if unsafe { *chunk.add(p as usize) } == SIFT_FIELD_SEP {
-                        section += 1;
-                    }
-                }
-            }
-            if pending_gap {
-                if section == before {
-                    tok.pos = tok.pos.wrapping_add(SIFT_FIELD_GAP);
-                }
-                ts.pos = tok.pos.wrapping_add(1);
-                pending_gap = false;
-            }
-            pos = tok.pos;
-            let mut batch = [SiftSourceTerm {
-                term: ptr::null(),
+            let mut ts = SiftTokenStream {
+                text: ptr::null(),
+                len: 0,
+                off: 0,
+                pos: 0,
+            };
+            let mut tok = SiftToken {
+                str: ptr::null(),
                 len: 0,
                 pos: 0,
-                positioned: false,
-            }; 2 * (SIFT_MAX_PREFIX_INDEX + 1)];
-            let mut nbatch: c_int = 0;
-            // SAFETY: expands word/field/prefix terms into `batch`.
-            unsafe {
+                start: 0,
+                end: 0,
+            };
+            sift_analyze_begin(&mut ts, chunk.cast::<c_char>(), cut);
+            ts.pos = pos;
+            let mut prev: c_int = 0;
+
+            loop {
+                let mut has_next = false;
+                let nst = sift_rs_analyze_next(a, &mut ts, &mut tok, &lim, &mut has_next, eb);
+                if nst != SiftStatus::Ok {
+                    pg_pfree(dyn_buf);
+                    return nst;
+                }
+                if !has_next {
+                    break;
+                }
+                if let Err(ist) = check_interrupts(eb) {
+                    pg_pfree(dyn_buf);
+                    return ist;
+                }
+                let before = section;
+                if nfields > 0 {
+                    let tstart = tok.start as c_int;
+                    for p in prev..tstart {
+                        if section >= nfields {
+                            break;
+                        }
+                        if *chunk.add(p as usize) == SIFT_FIELD_SEP {
+                            section += 1;
+                        }
+                    }
+                }
+                if pending_gap {
+                    if section == before {
+                        tok.pos = tok.pos.wrapping_add(SIFT_FIELD_GAP);
+                    }
+                    ts.pos = tok.pos.wrapping_add(1);
+                    pending_gap = false;
+                }
+                pos = tok.pos;
+                let mut batch = [SiftSourceTerm {
+                    term: ptr::null(),
+                    len: 0,
+                    pos: 0,
+                    positioned: false,
+                }; 2 * (SIFT_MAX_PREFIX_INDEX + 1)];
+                let mut nbatch: c_int = 0;
+
                 sift_rs_analyze_emit_word(
                     a,
                     tok.str,
@@ -596,11 +560,9 @@ unsafe fn analyze_source_inner(
                     batch.len() as c_int,
                     &mut nbatch,
                 );
-            }
-            for item in batch.iter().take(nbatch.max(0) as usize) {
-                // SAFETY: invokes C `emit` callback inside `BM25_TRY_RET`.
-                let est = unsafe {
-                    sift_bm25_host_term_emit_try(
+
+                for item in batch.iter().take(nbatch.max(0) as usize) {
+                    let est = sift_bm25_host_term_emit_try(
                         emit,
                         out,
                         item.term,
@@ -608,42 +570,38 @@ unsafe fn analyze_source_inner(
                         item.pos,
                         item.positioned,
                         eb,
-                    )
-                };
-                if est != SiftStatus::Ok {
-                    // SAFETY: frees buffer on error.
-                    unsafe { pg_pfree(dyn_buf) };
-                    return est;
+                    );
+                    if est != SiftStatus::Ok {
+                        pg_pfree(dyn_buf);
+                        return est;
+                    }
+                }
+                pos = pos.wrapping_add(1);
+                ntok = ntok.wrapping_add(1);
+                prev = tok.end as c_int;
+            }
+            if nfields > 0 {
+                let before = section;
+                for p in prev..cut {
+                    if section >= nfields {
+                        break;
+                    }
+                    if *chunk.add(p as usize) == SIFT_FIELD_SEP {
+                        section += 1;
+                    }
+                }
+                if section > before {
+                    pending_gap = true;
                 }
             }
-            pos = pos.wrapping_add(1);
-            ntok = ntok.wrapping_add(1);
-            prev = tok.end as c_int;
+            base += cut;
         }
-        if nfields > 0 {
-            let before = section;
-            for p in prev..cut {
-                if section >= nfields {
-                    break;
-                }
-                // SAFETY: `p < cut`.
-                if unsafe { *chunk.add(p as usize) } == SIFT_FIELD_SEP {
-                    section += 1;
-                }
-            }
-            if section > before {
-                pending_gap = true;
-            }
-        }
-        base += cut;
-    }
 
-    // SAFETY: frees temporary buffer if allocated; writes output dl.
-    unsafe {
         pg_pfree(dyn_buf);
         *dl_out = ntok.min(max_dl);
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Streams analysis of a chunked text source (`sift_analyze_source`).
@@ -660,12 +618,12 @@ pub unsafe fn sift_analyze_source(
     emit: SiftTermEmitFn,
     out: *mut c_void,
 ) -> u32 {
-    let mut dl: u32 = 0;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to zero-Drop-on-exit inner helper.
-    let st =
-        unsafe { analyze_source_inner(a, len, read, arg, buf, cap, emit, out, &mut dl, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    dl
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut dl: u32 = 0;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = analyze_source_inner(a, len, read, arg, buf, cap, emit, out, &mut dl, &mut eb);
+        check_r3(st, &eb);
+        dl
+    }
 }

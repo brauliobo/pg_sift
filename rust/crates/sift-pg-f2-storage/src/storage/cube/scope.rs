@@ -97,7 +97,7 @@ pub struct SiftScopeRouter {
 const _: () = assert!(core::mem::size_of::<SiftScopeRouter>() == 40);
 
 #[inline]
-unsafe fn router_parts(r: &SiftScopeRouter) -> &[SiftScopeRoutePart] {
+fn router_parts(r: &SiftScopeRouter) -> &[SiftScopeRoutePart] {
     {
         // SAFETY: caller guarantees `r.parts` holds `r.nparts` readable entries.
         unsafe { crate::guard::opt_slice(r.parts, r.nparts as usize) }
@@ -105,7 +105,7 @@ unsafe fn router_parts(r: &SiftScopeRouter) -> &[SiftScopeRoutePart] {
 }
 
 #[inline]
-unsafe fn mask_words(m: &SiftScopeReadMask) -> &[u64] {
+fn mask_words(m: &SiftScopeReadMask) -> &[u64] {
     let nw = (m.n as usize).div_ceil(64);
     {
         // SAFETY: caller guarantees `m.want` holds `ceil(m.n / 64)` readable words.
@@ -191,8 +191,7 @@ pub(crate) unsafe fn sift_scope_router_part_ngranules(
     let Some(rr) = (unsafe { r.as_ref() }) else {
         return 0;
     };
-    // SAFETY: `rr` has valid `parts`.
-    let parts = unsafe { router_parts(rr) };
+    let parts = router_parts(rr);
     route_part_runs(parts, part_gen)
         .iter()
         .map(|p| p.ngranules)
@@ -206,23 +205,23 @@ pub unsafe extern "C" fn sift_scope_router_equal(
     a: *const SiftScopeRouter,
     b: *const SiftScopeRouter,
 ) -> bool {
-    if ptr::eq(a, b) {
-        return true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ptr::eq(a, b) {
+            return true;
+        }
+        let (Some(ar), Some(br)) = (a.as_ref(), b.as_ref()) else {
+            return false;
+        };
+        if ar.mask.n != br.mask.n || ar.mask.kept != br.mask.kept || ar.nparts != br.nparts {
+            return false;
+        }
+        let (wa, wb) = (mask_words(&ar.mask), mask_words(&br.mask));
+        if wa != wb {
+            return false;
+        }
+        router_parts(ar) == router_parts(br)
     }
-    // SAFETY: caller passes valid pointers (or null).
-    let (Some(ar), Some(br)) = (unsafe { a.as_ref() }, unsafe { b.as_ref() }) else {
-        return false;
-    };
-    if ar.mask.n != br.mask.n || ar.mask.kept != br.mask.kept || ar.nparts != br.nparts {
-        return false;
-    }
-    // SAFETY: both routers have valid `mask.want` and `parts`.
-    let (wa, wb) = unsafe { (mask_words(&ar.mask), mask_words(&br.mask)) };
-    if wa != wb {
-        return false;
-    }
-    // SAFETY: both routers have valid `parts`.
-    unsafe { router_parts(ar) == router_parts(br) }
 }
 
 /// # Safety
@@ -232,8 +231,7 @@ pub unsafe fn sift_scope_router_wants_part(r: *const SiftScopeRouter, part_gen: 
     let Some(rr) = (unsafe { r.as_ref() }) else {
         return true;
     };
-    // SAFETY: `rr` has valid `parts`.
-    let runs = route_part_runs(unsafe { router_parts(rr) }, part_gen);
+    let runs = route_part_runs(router_parts(rr), part_gen);
     runs.is_empty() || runs.iter().any(|p| p.wanted)
 }
 
@@ -244,26 +242,26 @@ pub unsafe fn sift_scope_router_wants(
     part_gen: u64,
     granule: u32,
 ) -> bool {
-    // SAFETY: caller passes a valid `SiftScopeRouter`.
-    let Some(rr) = (unsafe { r.as_ref() }) else {
-        return true;
-    };
-    // SAFETY: `rr` has valid `parts` and `mask.want`.
-    let runs = route_part_runs(unsafe { router_parts(rr) }, part_gen);
-    if runs.is_empty() {
-        return true;
-    }
-    // SAFETY: `rr.mask` is valid.
-    let words = unsafe { mask_words(&rr.mask) };
-    for p in runs {
-        if granule < p.phys_first {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(rr) = r.as_ref() else {
+            return true;
+        };
+        let runs = route_part_runs(router_parts(rr), part_gen);
+        if runs.is_empty() {
             return true;
         }
-        if granule - p.phys_first < p.ngranules {
-            return rmask_want(rr.mask.n, words, p.base + (granule - p.phys_first));
+        let words = mask_words(&rr.mask);
+        for p in runs {
+            if granule < p.phys_first {
+                return true;
+            }
+            if granule - p.phys_first < p.ngranules {
+                return rmask_want(rr.mask.n, words, p.base + (granule - p.phys_first));
+            }
         }
+        true
     }
-    true
 }
 
 fn router_wants_any(
@@ -302,31 +300,30 @@ pub(crate) unsafe fn sift_scope_router_filter_spans(
     spans: *mut [u32; 2],
     nspans: c_int,
 ) -> c_int {
-    if nspans <= 0 || spans.is_null() {
-        return nspans.max(0);
-    }
-    // SAFETY: caller passes a valid `SiftScopeRouter`.
-    let Some(rr) = (unsafe { r.as_ref() }) else {
-        return nspans;
-    };
-    // SAFETY: `rr` has valid `parts` and `mask`.
-    let runs = route_part_runs(unsafe { router_parts(rr) }, part_gen);
-    if runs.is_empty() {
-        return nspans;
-    }
-    // SAFETY: `rr.mask` is valid.
-    let words = unsafe { mask_words(&rr.mask) };
-    // SAFETY: `spans` holds `nspans` writable pairs.
-    let sp = unsafe { slice::from_raw_parts_mut(spans, nspans as usize) };
-    let mut n = 0usize;
-    for i in 0..sp.len() {
-        let [lo, hi] = sp[i];
-        if router_wants_any(rr.mask.n, words, runs, lo, hi) {
-            sp[n] = [lo, hi];
-            n += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if nspans <= 0 || spans.is_null() {
+            return nspans.max(0);
         }
+        let Some(rr) = r.as_ref() else {
+            return nspans;
+        };
+        let runs = route_part_runs(router_parts(rr), part_gen);
+        if runs.is_empty() {
+            return nspans;
+        }
+        let words = mask_words(&rr.mask);
+        let sp = slice::from_raw_parts_mut(spans, nspans as usize);
+        let mut n = 0usize;
+        for i in 0..sp.len() {
+            let [lo, hi] = sp[i];
+            if router_wants_any(rr.mask.n, words, runs, lo, hi) {
+                sp[n] = [lo, hi];
+                n += 1;
+            }
+        }
+        n as c_int
     }
-    n as c_int
 }
 
 fn extract_words(words: &[u64], base: u32, out: &mut [u32], n: &mut usize) -> bool {
@@ -353,64 +350,63 @@ pub unsafe fn sift_scope_router_part_granules(
     out: *mut u32,
     max: u32,
 ) -> u32 {
-    // SAFETY: caller passes a valid `SiftScopeRouter`.
-    let Some(rr) = (unsafe { r.as_ref() }) else {
-        return u32::MAX;
-    };
-    // SAFETY: `rr` has valid `parts` and `mask`.
-    let runs = route_part_runs(unsafe { router_parts(rr) }, part_gen);
-    if runs.is_empty() || !route_runs_cover(runs, ngranules) {
-        return u32::MAX;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(rr) = r.as_ref() else {
+            return u32::MAX;
+        };
+        let runs = route_part_runs(router_parts(rr), part_gen);
+        if runs.is_empty() || !route_runs_cover(runs, ngranules) {
+            return u32::MAX;
+        }
+        let words = mask_words(&rr.mask);
+        let out_s = if max == 0 || out.is_null() {
+            &mut [][..]
+        } else {
+            slice::from_raw_parts_mut(out, max as usize)
+        };
+        let mut n = 0usize;
+        let mut cur = 0u32;
+        for p in runs {
+            if cur >= ngranules {
+                break;
+            }
+            let take = (ngranules - cur).min(p.ngranules);
+            let mut g = 0u32;
+            if g < take && ((p.base + g) & 63) != 0 {
+                let pos = p.base + g;
+                let offset = pos & 63;
+                let bits = (take - g).min(64 - offset);
+                let mask = if bits == 64 {
+                    u64::MAX
+                } else {
+                    (1u64 << bits) - 1
+                };
+                let word = (words[(pos >> 6) as usize] >> offset) & mask;
+                if !extract_words(&[word], cur + g, out_s, &mut n) {
+                    return max + 1;
+                }
+                g += bits;
+            }
+            if take - g >= 64 {
+                let nw = ((take - g) >> 6) as usize;
+                let start = ((p.base + g) >> 6) as usize;
+                if !extract_words(&words[start..start + nw], cur + g, out_s, &mut n) {
+                    return max + 1;
+                }
+                g += (nw as u32) << 6;
+            }
+            if g < take {
+                let bits = take - g;
+                let word = words[((p.base + g) >> 6) as usize] & ((1u64 << bits) - 1);
+                if !extract_words(&[word], cur + g, out_s, &mut n) {
+                    return max + 1;
+                }
+            }
+            cur += take;
+        }
+        n as u32
     }
-    // SAFETY: `rr.mask` is valid.
-    let words = unsafe { mask_words(&rr.mask) };
-    let out_s = if max == 0 || out.is_null() {
-        &mut [][..]
-    } else {
-        // SAFETY: caller guarantees `out` holds `max` writable `u32`s.
-        unsafe { slice::from_raw_parts_mut(out, max as usize) }
-    };
-    let mut n = 0usize;
-    let mut cur = 0u32;
-    for p in runs {
-        if cur >= ngranules {
-            break;
-        }
-        let take = (ngranules - cur).min(p.ngranules);
-        let mut g = 0u32;
-        if g < take && ((p.base + g) & 63) != 0 {
-            let pos = p.base + g;
-            let offset = pos & 63;
-            let bits = (take - g).min(64 - offset);
-            let mask = if bits == 64 {
-                u64::MAX
-            } else {
-                (1u64 << bits) - 1
-            };
-            let word = (words[(pos >> 6) as usize] >> offset) & mask;
-            if !extract_words(&[word], cur + g, out_s, &mut n) {
-                return max + 1;
-            }
-            g += bits;
-        }
-        if take - g >= 64 {
-            let nw = ((take - g) >> 6) as usize;
-            let start = ((p.base + g) >> 6) as usize;
-            if !extract_words(&words[start..start + nw], cur + g, out_s, &mut n) {
-                return max + 1;
-            }
-            g += (nw as u32) << 6;
-        }
-        if g < take {
-            let bits = take - g;
-            let word = words[((p.base + g) >> 6) as usize] & ((1u64 << bits) - 1);
-            if !extract_words(&[word], cur + g, out_s, &mut n) {
-                return max + 1;
-            }
-        }
-        cur += take;
-    }
-    n as u32
 }
 
 /// # Safety
@@ -420,36 +416,36 @@ pub unsafe fn sift_scope_router_sparse(
     part_gen: u64,
     ngranules: u32,
 ) -> bool {
-    // SAFETY: caller passes a valid `SiftScopeRouter`.
-    let Some(rr) = (unsafe { r.as_ref() }) else {
-        return ngranules <= 8;
-    };
-    // SAFETY: `rr` has valid `parts` and `mask`.
-    let runs = route_part_runs(unsafe { router_parts(rr) }, part_gen);
-    if runs.is_empty() || !route_runs_cover(runs, ngranules) {
-        return ngranules <= 8;
-    }
-    // SAFETY: `rr.mask` is valid.
-    let words = unsafe { mask_words(&rr.mask) };
-    let mut cur = 0u32;
-    let mut n = 0u32;
-    for p in runs {
-        if cur >= ngranules || n > 8 {
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(rr) = r.as_ref() else {
+            return ngranules <= 8;
+        };
+        let runs = route_part_runs(router_parts(rr), part_gen);
+        if runs.is_empty() || !route_runs_cover(runs, ngranules) {
+            return ngranules <= 8;
         }
-        let take = (ngranules - cur).min(p.ngranules);
-        let mut g = p.base;
-        let end = g + take;
-        while g < end && n <= 8 {
-            let offset = g & 63;
-            let bits = (end - g).min(64 - offset);
-            let w = (words[(g >> 6) as usize] >> offset) << (64 - bits);
-            n += w.count_ones();
-            g += bits;
+        let words = mask_words(&rr.mask);
+        let mut cur = 0u32;
+        let mut n = 0u32;
+        for p in runs {
+            if cur >= ngranules || n > 8 {
+                break;
+            }
+            let take = (ngranules - cur).min(p.ngranules);
+            let mut g = p.base;
+            let end = g + take;
+            while g < end && n <= 8 {
+                let offset = g & 63;
+                let bits = (end - g).min(64 - offset);
+                let w = (words[(g >> 6) as usize] >> offset) << (64 - bits);
+                n += w.count_ones();
+                g += bits;
+            }
+            cur += take;
         }
-        cur += take;
+        n <= 8
     }
-    n <= 8
 }
 
 fn wanted_named_parts(parts: &[SiftScopeRoutePart]) -> u32 {
@@ -731,26 +727,23 @@ pub unsafe extern "C" fn sift_scope_router_intersect(
     b: *const SiftScopeRouter,
     cx: *mut HostMemCtx,
 ) -> *const SiftScopeRouter {
-    if a.is_null() {
-        return b;
-    }
-    if b.is_null() || ptr::eq(a, b) {
-        return a;
-    }
-    // SAFETY: `a` and `b` were checked non-null.
-    let (ar, br) = unsafe { (&*a, &*b) };
-    // SAFETY: `ar` and `br` hold valid mask words and part arrays.
-    let (wa, pa) = unsafe { (mask_words(&ar.mask), router_parts(ar)) };
-    // SAFETY: `br` holds valid mask words and part arrays.
-    let (wb, pb) = unsafe { (mask_words(&br.mask), router_parts(br)) };
-    let (nruns, ngrans) = intersect_pass((ar.mask.n, wa), pa, (br.mask.n, wb), pb, None);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if a.is_null() {
+            return b;
+        }
+        if b.is_null() || ptr::eq(a, b) {
+            return a;
+        }
+        let (ar, br) = (&*a, &*b);
+        let (wa, pa) = (mask_words(&ar.mask), router_parts(ar));
+        let (wb, pb) = (mask_words(&br.mask), router_parts(br));
+        let (nruns, ngrans) = intersect_pass((ar.mask.n, wa), pa, (br.mask.n, wb), pb, None);
 
-    let mut eb = SiftErrBuf::zeroed();
-    let nwords = ((ngrans as usize).div_ceil(64)).max(1);
-    let nparts_alloc = nruns.max(1);
-    // SAFETY: allocates in caller-supplied `cx` via `sift_host_alloc` (never longjmps).
-    let out_ptr = unsafe {
-        sift_host_alloc(
+        let mut eb = SiftErrBuf::zeroed();
+        let nwords = ((ngrans as usize).div_ceil(64)).max(1);
+        let nparts_alloc = nruns.max(1);
+        let out_ptr = sift_host_alloc(
             cx,
             ptr::null_mut(),
             core::mem::size_of::<SiftScopeRouter>(),
@@ -758,11 +751,8 @@ pub unsafe extern "C" fn sift_scope_router_intersect(
             true,
             &mut eb,
         )
-        .cast::<SiftScopeRouter>()
-    };
-    // SAFETY: allocates zeroed word array in `cx`.
-    let want_ptr = unsafe {
-        sift_host_alloc(
+        .cast::<SiftScopeRouter>();
+        let want_ptr = sift_host_alloc(
             cx,
             ptr::null_mut(),
             nwords * core::mem::size_of::<u64>(),
@@ -770,11 +760,8 @@ pub unsafe extern "C" fn sift_scope_router_intersect(
             true,
             &mut eb,
         )
-        .cast::<u64>()
-    };
-    // SAFETY: allocates part array in `cx`.
-    let parts_ptr = unsafe {
-        sift_host_alloc(
+        .cast::<u64>();
+        let parts_ptr = sift_host_alloc(
             cx,
             ptr::null_mut(),
             nparts_alloc * core::mem::size_of::<SiftScopeRoutePart>(),
@@ -782,34 +769,28 @@ pub unsafe extern "C" fn sift_scope_router_intersect(
             false,
             &mut eb,
         )
-        .cast::<SiftScopeRoutePart>()
-    };
-    if out_ptr.is_null() || want_ptr.is_null() || parts_ptr.is_null() {
-        return ptr::null();
-    }
-    // SAFETY: allocated arrays have lengths `nwords` and `nruns`.
-    // SAFETY: `parts_ptr` holds `nparts_alloc >= nruns` entries.
-    let (dst_words, dst_parts) = unsafe {
-        (
+        .cast::<SiftScopeRoutePart>();
+        if out_ptr.is_null() || want_ptr.is_null() || parts_ptr.is_null() {
+            return ptr::null();
+        }
+        let (dst_words, dst_parts) = (
             slice::from_raw_parts_mut(want_ptr, nwords),
             slice::from_raw_parts_mut(parts_ptr, nruns),
-        )
-    };
-    let mut kept = 0u64;
-    let _ = intersect_pass(
-        (ar.mask.n, wa),
-        pa,
-        (br.mask.n, wb),
-        pb,
-        Some((dst_words, dst_parts, &mut kept)),
-    );
-    let wa_p = wanted_named_parts(pa);
-    let wb_p = wanted_named_parts(pb);
-    let ea = ar.parts_touched.saturating_sub(wa_p);
-    let eb_p = br.parts_touched.saturating_sub(wb_p);
-    let touched = wanted_named_parts(dst_parts) + ea.min(eb_p);
-    // SAFETY: `out_ptr` was just allocated and is exclusively owned.
-    unsafe {
+        );
+        let mut kept = 0u64;
+        let _ = intersect_pass(
+            (ar.mask.n, wa),
+            pa,
+            (br.mask.n, wb),
+            pb,
+            Some((dst_words, dst_parts, &mut kept)),
+        );
+        let wa_p = wanted_named_parts(pa);
+        let wb_p = wanted_named_parts(pb);
+        let ea = ar.parts_touched.saturating_sub(wa_p);
+        let eb_p = br.parts_touched.saturating_sub(wb_p);
+        let touched = wanted_named_parts(dst_parts) + ea.min(eb_p);
+
         *out_ptr = SiftScopeRouter {
             mask: SiftScopeReadMask {
                 n: ngrans,
@@ -820,6 +801,7 @@ pub unsafe extern "C" fn sift_scope_router_intersect(
             parts_touched: touched,
             parts: parts_ptr,
         };
+
+        out_ptr
     }
-    out_ptr
 }

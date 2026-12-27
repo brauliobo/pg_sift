@@ -53,7 +53,7 @@ fn attr_to_datum_rs(typid: u32, v: i64) -> u64 {
 }
 
 #[inline]
-unsafe fn attr_get_rs(a: &CSiftAttrBlock, pg: usize, slot: usize, v: &mut i64) -> u8 {
+fn attr_get_rs(a: &CSiftAttrBlock, pg: usize, slot: usize, v: &mut i64) -> u8 {
     if a.norows || a.row[pg].is_null() {
         return SIFT_AV_UNKNOWN;
     }
@@ -175,7 +175,7 @@ pub(crate) unsafe fn csc_bind_queries_inner(
     }
 }
 
-unsafe fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
+fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
     unsafe {
         let pl = &*h.plan;
         let blk = (key >> 16) as u32;

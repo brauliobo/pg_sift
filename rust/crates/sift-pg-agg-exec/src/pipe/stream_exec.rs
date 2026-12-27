@@ -229,7 +229,7 @@ pub unsafe extern "C" fn sift_stream_feed_next_rs(
     got
 }
 
-unsafe fn stream_agg_datum_rs(
+fn stream_agg_datum_rs(
     sp: &CSiftAggStreamSpec,
     j: usize,
     g: &CSiftStreamGroup,
@@ -474,7 +474,7 @@ pub unsafe extern "C" fn sift_stream_begin_rs(
     });
 }
 
-unsafe fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
+fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
     let mut ast = PgAstBridge;
     let priv_u = st.priv_list as usize as u64;
     let ints = ast.list_nth(priv_u, PRIV_INTS)?;

@@ -57,7 +57,7 @@ const _: () = assert!(size_of::<CHrefIo>() == 632);
 
 /* ---- Rust SiftL0PageIO vtable for SiftHrefIo ---- */
 
-unsafe fn bl_buf_blkno(buf: c_int) -> u32 {
+fn bl_buf_blkno(buf: c_int) -> u32 {
     let mut r = SiftF2BlReq::default().with_i32s([2, 16, buf]);
     unsafe { bl_fast(2, &mut r) };
     r.u32s[0]
@@ -72,8 +72,8 @@ unsafe fn bl_flag(mut r: SiftF2BlReq, out: &mut bool, err: *mut SiftErrBuf) -> S
     st
 }
 
-pub(super) unsafe fn bl_unlock_rel_buf(buf: c_int) {
-    unsafe { crate::f2::storage::build::du_pg::unlock_release_buf(buf) };
+pub(super) fn bl_unlock_rel_buf(buf: c_int) {
+    crate::f2::storage::build::du_pg::unlock_release_buf(buf);
 }
 
 fn fresh_idx(h: &CHrefIo, blk: u32) -> usize {
@@ -86,28 +86,28 @@ fn fresh_idx(h: &CHrefIo, blk: u32) -> usize {
 }
 
 unsafe extern "C" fn rs_href_alloc(ctx: *mut c_void) -> u32 {
-    let h = unsafe { &mut *ctx.cast::<CHrefIo>() };
-    let res =
-        unsafe { crate::f2::storage::l0::del_ops::pg_leaf::meta_new_inner(h.rel, ptr::null_mut()) };
-    let m = match res {
-        Ok(m) => m,
-        Err(e) => {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = &mut *ctx.cast::<CHrefIo>();
+        let res = crate::f2::storage::l0::del_ops::pg_leaf::meta_new_inner(h.rel, ptr::null_mut());
+        let m = match res {
+            Ok(m) => m,
+            Err(e) => {
                 crate::f2::storage::common::pg_rs_call(h.rel, |eb| {
                     unit_to_status(Err(e.clone()), eb)
-                })
-            };
-            unreachable!()
-        }
-    };
-    let idx = h.nfresh as usize;
-    h.fresh[idx] = CMetaNew {
-        blk: m.blk,
-        _pad: 0,
-        gen_id: m.gen_id,
-    };
-    h.nfresh += 1;
-    m.blk
+                });
+                unreachable!()
+            }
+        };
+        let idx = h.nfresh as usize;
+        h.fresh[idx] = CMetaNew {
+            blk: m.blk,
+            _pad: 0,
+            gen_id: m.gen_id,
+        };
+        h.nfresh += 1;
+        m.blk
+    }
 }
 
 unsafe extern "C" fn rs_href_alloc_pooled(ctx: *mut c_void, blks: *mut u32, n: c_int) -> bool {
@@ -196,7 +196,7 @@ unsafe extern "C" fn rs_href_page(
     let h = unsafe { &mut *ctx.cast::<CHrefIo>() };
     let xn = h.x.n.max(0) as usize;
     for i in 0..xn {
-        if unsafe { bl_buf_blkno(h.x.buf[i]) } == blk {
+        if bl_buf_blkno(h.x.buf[i]) == blk {
             return h.x.page[i];
         }
     }
@@ -226,7 +226,7 @@ unsafe extern "C" fn rs_href_done(ctx: *mut c_void) {
     let xn = h.x.n.max(0) as usize;
     for i in 0..xn {
         if h.x.full[i] {
-            let blk = unsafe { bl_buf_blkno(h.x.buf[i]) };
+            let blk = bl_buf_blkno(h.x.buf[i]);
             let at = fresh_idx(h, blk);
             h.nfresh -= 1;
             h.fresh[at] = h.fresh[h.nfresh as usize];
@@ -239,42 +239,42 @@ unsafe extern "C" fn rs_href_done(ctx: *mut c_void) {
 }
 
 unsafe extern "C" fn rs_href_rdlock(ctx: *mut c_void, blk: u32, ptype: u16) -> *const c_char {
-    let h = unsafe { &mut *ctx.cast::<CHrefIo>() };
-    let mut br = SiftF2BlReq::default()
-        .with_i32s([1, 2, 1, 0])
-        .with_u32s([blk, h.part_id, u32::from(ptype)])
-        .p(0, h.rel);
-    let ho = unsafe { stor_globals().u32s[2] };
-    unsafe { crate::f2::storage::common::pg_rs_call(h.rel, |eb| bl_op(5, &mut br, eb)) };
-    let buf = br.i32s[4];
-    let pg = br.p[1].cast::<c_char>();
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = &mut *ctx.cast::<CHrefIo>();
+        let mut br = SiftF2BlReq::default()
+            .with_i32s([1, 2, 1, 0])
+            .with_u32s([blk, h.part_id, u32::from(ptype)])
+            .p(0, h.rel);
+        let ho = stor_globals().u32s[2];
+        crate::f2::storage::common::pg_rs_call(h.rel, |eb| bl_op(5, &mut br, eb));
+        let buf = br.i32s[4];
+        let pg = br.p[1].cast::<c_char>();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
             h.rel, pg, blk, ptype, 0, h.part_id, &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        let mut z = [0u8; 80];
-        let mut cr = SiftF2BlReq::default();
-        cr.i32s[0] = 2;
-        cr.i32s[1] = 7;
-        cr.p[0] = z.as_mut_ptr().cast();
-        cr.u32s[0] = ho;
-        cr.i32s[2] = buf;
-        unsafe { bl_fast(2, &mut cr) };
-        let e = err_from_buf(st, &eb);
-        unsafe {
-            crate::f2::storage::common::pg_rs_call(h.rel, |e2| unit_to_status(Err(e.clone()), e2))
-        };
+        );
+        if st != SiftStatus::Ok {
+            let mut z = [0u8; 80];
+            let mut cr = SiftF2BlReq::default();
+            cr.i32s[0] = 2;
+            cr.i32s[1] = 7;
+            cr.p[0] = z.as_mut_ptr().cast();
+            cr.u32s[0] = ho;
+            cr.i32s[2] = buf;
+            bl_fast(2, &mut cr);
+            let e = err_from_buf(st, &eb);
+
+            crate::f2::storage::common::pg_rs_call(h.rel, |e2| unit_to_status(Err(e.clone()), e2));
+        }
+        h.rd = buf;
+        pg
     }
-    h.rd = buf;
-    pg
 }
 
 unsafe extern "C" fn rs_href_rdunlock(ctx: *mut c_void, _blk: u32) {
     let h = unsafe { &mut *ctx.cast::<CHrefIo>() };
-    unsafe { bl_unlock_rel_buf(h.rd) };
+    bl_unlock_rel_buf(h.rd);
     h.rd = 0;
 }
 
@@ -523,9 +523,7 @@ pub unsafe fn sift_r3_l0h_gc_submit_href_try(
         _p3: [0; 5],
     };
     unsafe extern "C" fn apply_cb(c: *mut c_void, items: *const *mut c_void, n: u32) {
-        unsafe {
-            pg_result(ptr::null_mut(), || sift_r3_l0_shard_apply(c, items, n));
-        }
+        unsafe { pg_result(ptr::null_mut(), || sift_r3_l0_shard_apply(c, items, n)) };
     }
     let rv = unsafe {
         sift_l0_gc_submit(

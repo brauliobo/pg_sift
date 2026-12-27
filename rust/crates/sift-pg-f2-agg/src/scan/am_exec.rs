@@ -292,41 +292,41 @@ unsafe fn scan_collected(
     tbm: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let s = unsafe { rd_off::<*mut c_void>(scan, OFF_SCAN_OPAQUE) };
-    let mut ctx = [0u64; 32];
-    unsafe { sift_f2as_pg_scan_errctx(scan, ctx.as_mut_ptr().cast(), true) };
-    if unsafe { rd_off::<bool>(s, OFF_S_REPLAYED) } {
-        unsafe { wr_off(s, OFF_S_REPLAYED, false) };
-        if tbm.is_null() || unsafe { rd_off::<i64>(s, OFF_S_NTIDS) } == 0 {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = rd_off::<*mut c_void>(scan, OFF_SCAN_OPAQUE);
+        let mut ctx = [0u64; 32];
+        sift_f2as_pg_scan_errctx(scan, ctx.as_mut_ptr().cast(), true);
+        if rd_off::<bool>(s, OFF_S_REPLAYED) {
+            wr_off(s, OFF_S_REPLAYED, false);
+            if tbm.is_null() || rd_off::<i64>(s, OFF_S_NTIDS) == 0 {
                 sift_f2as_pg_scan_count(scan, err);
                 sift_f2as_pg_scan_errctx(scan, ctx.as_mut_ptr().cast(), false);
+
+                return s;
             }
-            return s;
+            wr_off(s, OFF_S_COLLECTED, false);
         }
-        unsafe { wr_off(s, OFF_S_COLLECTED, false) };
-    }
-    if !unsafe { rd_off::<bool>(s, OFF_S_PREPARED) } {
-        unsafe { sift_f2as_pg_scan_prepare_run(scan, s, err) };
-    }
-    if !err_failed(err) && !unsafe { rd_off::<bool>(s, OFF_S_COLLECTED) } {
-        if !tbm.is_null() {
-            let cx = unsafe { rd_off::<*mut HostMemCtx>(s, OFF_S_CX) };
-            let ts = unsafe { host_alloc_in(cx, F2_TBM_SINK_SIZE, 8, true) };
-            unsafe {
+        if !(rd_off::<bool>(s, OFF_S_PREPARED)) {
+            sift_f2as_pg_scan_prepare_run(scan, s, err);
+        }
+        if !err_failed(err) && !(rd_off::<bool>(s, OFF_S_COLLECTED)) {
+            if !tbm.is_null() {
+                let cx = rd_off::<*mut HostMemCtx>(s, OFF_S_CX);
+                let ts = host_alloc_in(cx, F2_TBM_SINK_SIZE, 8, true);
+
                 wr_off(ts, 0, tbm);
                 wr_off(s, OFF_S_TBM, ts);
             }
-        }
-        unsafe {
+
             sift_f2as_pg_scan_count(scan, err);
             if !err_failed(err) {
                 sift_f2as_pg_scan_collect(scan, s, err);
             }
         }
+        sift_f2as_pg_scan_errctx(scan, ctx.as_mut_ptr().cast(), false);
+        s
     }
-    unsafe { sift_f2as_pg_scan_errctx(scan, ctx.as_mut_ptr().cast(), false) };
-    s
 }
 
 /// Rust-migrated `sift_f2_amgetbitmap`.
@@ -406,19 +406,18 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
     px: *const HostPendingIndex,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let (npreds, preds, exc, nexc) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (npreds, preds, exc, nexc) = (
             rd_off::<c_int>(s, OFF_S_NPRED),
             rd_off::<*const SiftColPred>(s, OFF_S_PREDS),
             rd_off::<*const CVariantExcSummary>(pp, OFF_PP_EXC),
             rd_off::<c_int>(pp, OFF_PP_NEXC),
-        )
-    };
-    for (k, &zk) in unsafe { sift_pg_base::guard::opt_slice(zones, npreds.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        unsafe {
+        );
+        for (k, &zk) in sift_pg_base::guard::opt_slice(zones, npreds.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
             *offer_zones.add(k) = if !zk.is_null() {
                 zk.add((g - g0) as usize)
             } else {
@@ -426,50 +425,50 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
             };
             *offer_exc.add(k) = nexc > 0 && sift_f2_exc_has(exc, nexc, g, (*preds.add(k)).col);
         }
+        let pin_ref = &*pin.cast::<CSiftF2PartPin>();
+        let cd_map = { rd_off::<*const c_void>(pp, OFF_PP_CD_MAP) };
+        let offer = CSiftF2GranOffer {
+            rel,
+            part: pin_ref.part,
+            desc: { rd_off::<*const CSiftPartDescHead>(s, OFF_S_PART) },
+            schema,
+            g,
+            gd: pin_ref.gdir.add(g as usize),
+            dead: dg,
+            snap,
+            preds,
+            psets: rd_off(s, OFF_S_PSETS),
+            npreds,
+            decided,
+            zones: offer_zones,
+            exceptions: offer_exc,
+            pend_hit,
+            patch: sift_f2as_pg_cdi_map_granule(cd_map, g),
+            patch_attno: ptr::null(),
+            px,
+            vis: SIFT_GVIS_HEAP as u32,
+            phys: ptr::null(),
+            rows_pass: false,
+        };
+        let caller_cx = rd_off::<*mut HostMemCtx>(s, OFF_S_CALLER_CX);
+        let old = if !caller_cx.is_null() {
+            sift_r3_pg_mcxt_switch(caller_cx)
+        } else {
+            ptr::null_mut()
+        };
+        let gran_sink = {
+            rd_off::<Option<unsafe extern "C" fn(*mut c_void, *const c_void) -> bool>>(
+                s,
+                OFF_S_GRAN_SINK,
+            )
+        };
+        let gran_arg = rd_off::<*mut c_void>(s, OFF_S_GRAN_ARG);
+        let ok = sift_f2as_pg_call_gran_sink(gran_sink, gran_arg, &offer, err);
+        if !caller_cx.is_null() {
+            sift_r3_pg_mcxt_switch(old);
+        }
+        ok
     }
-    let pin_ref = unsafe { &*pin.cast::<CSiftF2PartPin>() };
-    let cd_map = unsafe { rd_off::<*const c_void>(pp, OFF_PP_CD_MAP) };
-    let offer = CSiftF2GranOffer {
-        rel,
-        part: pin_ref.part,
-        desc: unsafe { rd_off::<*const CSiftPartDescHead>(s, OFF_S_PART) },
-        schema,
-        g,
-        gd: unsafe { pin_ref.gdir.add(g as usize) },
-        dead: dg,
-        snap,
-        preds,
-        psets: unsafe { rd_off(s, OFF_S_PSETS) },
-        npreds,
-        decided,
-        zones: offer_zones,
-        exceptions: offer_exc,
-        pend_hit,
-        patch: unsafe { sift_f2as_pg_cdi_map_granule(cd_map, g) },
-        patch_attno: ptr::null(),
-        px,
-        vis: SIFT_GVIS_HEAP as u32,
-        phys: ptr::null(),
-        rows_pass: false,
-    };
-    let caller_cx = unsafe { rd_off::<*mut HostMemCtx>(s, OFF_S_CALLER_CX) };
-    let old = if !caller_cx.is_null() {
-        unsafe { sift_r3_pg_mcxt_switch(caller_cx) }
-    } else {
-        ptr::null_mut()
-    };
-    let gran_sink = unsafe {
-        rd_off::<Option<unsafe extern "C" fn(*mut c_void, *const c_void) -> bool>>(
-            s,
-            OFF_S_GRAN_SINK,
-        )
-    };
-    let gran_arg = unsafe { rd_off::<*mut c_void>(s, OFF_S_GRAN_ARG) };
-    let ok = unsafe { sift_f2as_pg_call_gran_sink(gran_sink, gran_arg, &offer, err) };
-    if !caller_cx.is_null() {
-        unsafe { sift_r3_pg_mcxt_switch(old) };
-    }
-    ok
 }
 
 /// Rust-migrated `pa_batch_leaf_zone` (uses `f2_agg_pg_prim.c:sift_f2e_pg_part_read_sec`).
@@ -557,55 +556,49 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
     nelems: c_int,
     err: *mut SiftErrBuf,
 ) {
-    if leaf < 0 || nelems <= 0 {
-        return;
-    }
-    let gcx = unsafe { rd_off::<*mut HostMemCtx>(ctx, OFF_DEF_GCX) };
-    let old = unsafe { sift_r3_pg_mcxt_switch(gcx) };
-    let lg = unsafe { rd_off::<*mut CSiftLazyGranule>(ctx, OFF_DEF_LG) };
-    let rel = unsafe { rd_off::<*mut c_void>(ctx, OFF_DEF_REL) };
-    if unsafe { !*(*lg).loaded.add((leaf + 1) as usize) } {
-        let ch = leaf + 1;
-        unsafe { sift_f2as_pg_lazy_gran_load(rel.cast(), lg, &ch, 1, err) };
-        if err_failed(err) {
-            unsafe { sift_r3_pg_mcxt_switch(old) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if leaf < 0 || nelems <= 0 {
             return;
         }
-    }
-    let (has_cdi, pp) = unsafe {
-        (
+        let gcx = rd_off::<*mut HostMemCtx>(ctx, OFF_DEF_GCX);
+        let old = sift_r3_pg_mcxt_switch(gcx);
+        let lg = rd_off::<*mut CSiftLazyGranule>(ctx, OFF_DEF_LG);
+        let rel = rd_off::<*mut c_void>(ctx, OFF_DEF_REL);
+        if !*(*lg).loaded.add((leaf + 1) as usize) {
+            let ch = leaf + 1;
+            sift_f2as_pg_lazy_gran_load(rel.cast(), lg, &ch, 1, err);
+            if err_failed(err) {
+                sift_r3_pg_mcxt_switch(old);
+                return;
+            }
+        }
+        let (has_cdi, pp) = (
             rd_off::<bool>(ctx, OFF_DEF_HAS_CDI),
             rd_off::<*const c_void>(ctx, OFF_DEF_PP),
-        )
-    };
-    let (cd_map, views, schema, v) = unsafe {
-        (
+        );
+        let (cd_map, views, schema, v) = (
             rd_off::<*const c_void>(pp, OFF_PP_CD_MAP),
             rd_off::<*mut CColView>(ctx, OFF_DEF_VIEWS),
             &*rd_off::<*const SiftColSchema>(ctx, OFF_DEF_SCHEMA),
             rd_off::<*const c_void>(ctx, OFF_DEF_V),
-        )
-    };
-    let n = unsafe { rd_off::<c_int>(ctx, OFF_DEF_N) };
-    let lfu = leaf as usize;
-    let col = unsafe { schema.cols.add(lfu) };
-    if has_cdi && !cd_map.is_null() {
-        if unsafe { (*views.add(lfu)).isnull.is_null() } {
-            unsafe {
+        );
+        let n = rd_off::<c_int>(ctx, OFF_DEF_N);
+        let lfu = leaf as usize;
+        let col = schema.cols.add(lfu);
+        if has_cdi && !cd_map.is_null() {
+            if (*views.add(lfu)).isnull.is_null() {
                 *views.add(lfu) =
-                    sift_f2_decode_view(col.cast(), v.cast(), leaf, n, false, ptr::null(), 0)
-            };
+                    sift_f2_decode_view(col.cast(), v.cast(), leaf, n, false, ptr::null(), 0);
+            }
+            let g = rd_off::<u32>(ctx, OFF_DEF_G);
+
+            sift_f2as_pg_cdi_map_patch(cd_map, ptr::from_ref(schema).cast(), g, views, n, gcx, err);
+        } else {
+            sift_f2_decode_elem_view(col.cast(), v.cast(), leaf, elems, nelems, views.add(lfu));
         }
-        let g = unsafe { rd_off::<u32>(ctx, OFF_DEF_G) };
-        unsafe {
-            sift_f2as_pg_cdi_map_patch(cd_map, ptr::from_ref(schema).cast(), g, views, n, gcx, err)
-        };
-    } else {
-        unsafe {
-            sift_f2_decode_elem_view(col.cast(), v.cast(), leaf, elems, nelems, views.add(lfu))
-        };
+        sift_r3_pg_mcxt_switch(old);
     }
-    unsafe { sift_r3_pg_mcxt_switch(old) };
 }
 
 /// Rust-migrated `pa_prefetch_window`.
@@ -628,90 +621,85 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
     px: *const HostPendingIndex,
     err: *mut SiftErrBuf,
 ) {
-    let (w_base, w_end) = unsafe { (rd_off::<u32>(w, OFF_W_BASE), rd_off::<u32>(w, OFF_W_END)) };
-    let wn = w_end - w_base;
-    let (skipped, decided, npreds) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (w_base, w_end) = (rd_off::<u32>(w, OFF_W_BASE), rd_off::<u32>(w, OFF_W_END));
+        let wn = w_end - w_base;
+        let (skipped, decided, npreds) = (
             w.byte_add(OFF_W_SKIPPED).cast::<bool>(),
             rd_off::<*mut bool>(w, OFF_W_DECIDED),
             rd_off::<c_int>(s, OFF_S_NPRED),
-        )
-    };
-    let np = npreds.max(1) as usize;
-    let (survey, row_mask, gran_sink, bridge) = unsafe {
-        (
+        );
+        let np = npreds.max(1) as usize;
+        let (survey, row_mask, gran_sink, bridge) = (
             rd_off::<bool>(s, OFF_S_SURVEY),
             rd_off::<*const c_void>(s, OFF_S_ROW_MASK),
             rd_off::<*const c_void>(s, OFF_S_GRAN_SINK),
             rd_off::<*const c_void>(s, OFF_S_BRIDGE),
-        )
-    };
-    let (cands, grans, exc, nexc) = unsafe {
-        (
+        );
+        let (cands, grans, exc, nexc) = (
             rd_off::<*const c_void>(s, OFF_S_CANDS),
             rd_off::<*mut u8>(s, OFF_S_GRANS),
             rd_off::<*const CVariantExcSummary>(pp, OFF_PP_EXC),
             rd_off::<c_int>(pp, OFF_PP_NEXC),
-        )
-    };
-    let cd_map = unsafe { rd_off::<*const c_void>(pp, OFF_PP_CD_MAP) };
-    let gdir = dir.cast::<CGranuleDesc>();
-    for i in 0..wn {
-        let iu = i as usize;
-        if unsafe { *skipped.add(iu) } {
-            continue;
-        }
-        let g = w_base + i;
-        if !bound_zones.is_null() {
-            let sl = unsafe {
-                *rd_off::<*const c_int>(s, OFF_S_SINK_LEAVES)
-                    .add(rd_off::<c_int>(s, OFF_S_BOUND_SINK_LEAF) as usize)
-            };
-            let he = unsafe { sift_f2_exc_has(exc, nexc, g, sl) };
-            let bound = unsafe { rd_off::<*const c_void>(s, OFF_S_BOUND) };
-            if unsafe { sift_f2as_pg_zone_bound_excludes(bound, bound_zones.add(g as usize), he) } {
-                unsafe {
+        );
+        let cd_map = { rd_off::<*const c_void>(pp, OFF_PP_CD_MAP) };
+        let gdir = dir.cast::<CGranuleDesc>();
+        for i in 0..wn {
+            let iu = i as usize;
+            if *skipped.add(iu) {
+                continue;
+            }
+            let g = w_base + i;
+            if !bound_zones.is_null() {
+                let sl = {
+                    *rd_off::<*const c_int>(s, OFF_S_SINK_LEAVES).add(rd_off::<c_int>(
+                        s,
+                        OFF_S_BOUND_SINK_LEAF,
+                    )
+                        as usize)
+                };
+                let he = sift_f2_exc_has(exc, nexc, g, sl);
+                let bound = { rd_off::<*const c_void>(s, OFF_S_BOUND) };
+                if sift_f2as_pg_zone_bound_excludes(bound, bound_zones.add(g as usize), he) {
                     sift_f2as_pg_stat_add(0, 1);
                     if !grans.is_null() {
                         *grans.add(OFF_GRANS_PRUNED_ZONE).cast::<u64>() += 1;
                     }
                     *skipped.add(iu) = true;
+
+                    continue;
                 }
+            }
+            if survey {
                 continue;
             }
-        }
-        if survey {
-            continue;
-        }
-        let mut has_mask = false;
-        if !row_mask.is_null() {
-            let pgen = unsafe { (*rd_off::<*const CSiftPartDesc>(s, OFF_S_PART)).part_gen };
-            let nrows = c_int::from(unsafe { (*gdir.add(g as usize)).nrows });
-            let empty = unsafe {
-                sift_f2as_pg_row_mask_empty(row_mask, pgen, g, nrows, &mut has_mask, err)
-            };
-            return_on_error!(err);
-            if empty {
-                unsafe {
+            let mut has_mask = false;
+            if !row_mask.is_null() {
+                let pgen = (*rd_off::<*const CSiftPartDesc>(s, OFF_S_PART)).part_gen;
+                let nrows = c_int::from((*gdir.add(g as usize)).nrows);
+                let empty =
+                    sift_f2as_pg_row_mask_empty(row_mask, pgen, g, nrows, &mut has_mask, err);
+                return_on_error!(err);
+                if empty {
                     if !grans.is_null() {
                         *grans.add(OFF_GRANS_PRUNED_TID).cast::<u64>() += 1;
                     }
                     *skipped.add(iu) = true;
+
+                    continue;
                 }
-                continue;
             }
-        }
-        if !has_mask && !gran_sink.is_null() && bridge.is_null() && cands.is_null() {
-            let dg = unsafe { sift_f2as_pg_pin_aux(rel, pin.cast::<CSiftF2PartPin>(), 1, g, err) };
-            return_on_error!(err);
-            let tix_g = if !tix.is_null() {
-                unsafe { tix.add(g as usize) }
-            } else {
-                ptr::null()
-            };
-            let ph = unsafe { sift_f2_pending_granule(cd_map, g, px, tix_g) };
-            let ans = unsafe {
-                pa_call_gran_sink_impl(
+            if !has_mask && !gran_sink.is_null() && bridge.is_null() && cands.is_null() {
+                let dg = sift_f2as_pg_pin_aux(rel, pin.cast::<CSiftF2PartPin>(), 1, g, err);
+                return_on_error!(err);
+                let tix_g = if !tix.is_null() {
+                    tix.add(g as usize)
+                } else {
+                    ptr::null()
+                };
+                let ph = sift_f2_pending_granule(cd_map, g, px, tix_g);
+                let ans = pa_call_gran_sink_impl(
                     s,
                     rel,
                     pin,
@@ -728,69 +716,69 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                     ph,
                     px,
                     err,
-                )
-            };
-            return_on_error!(err);
-            if ans {
-                unsafe { *skipped.add(iu) = true };
+                );
+                return_on_error!(err);
+                if ans {
+                    *skipped.add(iu) = true;
+                }
             }
         }
-    }
-    let (pinwin, router, af) = unsafe {
-        (
+        let (pinwin, router, af) = (
             rd_off::<*const c_void>(s, OFF_S_PINWIN),
             rd_off::<*const c_void>(s, OFF_S_ROUTER),
             s.byte_add(OFF_S_LF_AF).cast(),
-        )
-    };
-    let dense = !router.is_null() || unsafe { sift_afilt_dense(af) };
-    let mut spans = [[0u32; 2]; SIFT_PF_WINDOW_SPANS];
-    if !survey && pinwin.is_null() && !dir.is_null() && sift_pf_window_wanted(w_base - g0, dense) {
-        let ns = unsafe { sift_pf_survivor_spans(skipped, w_base, wn, spans.as_mut_ptr()) };
-        if ns > 0 {
-            let sch = unsafe { &*schema };
-            let ncols = sch.ncols.max(1) as usize;
-            let mut used = vec![false; ncols];
-            let mut all_used = false;
-            let mut want_tids = false;
-            let mut defer = false;
-            if npreds > 0 && !unsafe { sift_afilt_dense(af) } {
-                'outer: for i in 0..wn as usize {
-                    if unsafe { !*skipped.add(i) } {
-                        for k in 0..npreds as usize {
-                            if unsafe { !*decided.add(i * np + k) } {
-                                defer = true;
-                                break 'outer;
+        );
+        let dense = !router.is_null() || sift_afilt_dense(af);
+        let mut spans = [[0u32; 2]; SIFT_PF_WINDOW_SPANS];
+        if !survey
+            && pinwin.is_null()
+            && !dir.is_null()
+            && sift_pf_window_wanted(w_base - g0, dense)
+        {
+            let ns = sift_pf_survivor_spans(skipped, w_base, wn, spans.as_mut_ptr());
+            if ns > 0 {
+                let sch = &*schema;
+                let ncols = sch.ncols.max(1) as usize;
+                let mut used = vec![false; ncols];
+                let mut all_used = false;
+                let mut want_tids = false;
+                let mut defer = false;
+                if npreds > 0 && !sift_afilt_dense(af) {
+                    'outer: for i in 0..wn as usize {
+                        if !*skipped.add(i) {
+                            for k in 0..npreds as usize {
+                                if !*decided.add(i * np + k) {
+                                    defer = true;
+                                    break 'outer;
+                                }
                             }
                         }
                     }
                 }
-            }
-            let nused = if !defer {
-                want_tids = !unsafe { rd_off::<bool>(s, OFF_S_TIDS_UNNEEDED) };
-                unsafe { sift_f2_scan_used_cols(s, schema, used.as_mut_ptr(), &mut all_used) }
-            } else {
-                let preds = unsafe { rd_off::<*const SiftColPred>(s, OFF_S_PREDS) };
-                let cols = sch.cols;
-                let mut nu = 0i32;
-                for k in 0..npreds as usize {
-                    let pr = unsafe { preds.add(k) };
-                    let col0 = unsafe { (*pr).col };
-                    let nl = unsafe { crate::leaf::pg_leaf::sift_f2_pred_nleaves(cols, pr) };
-                    for c in col0..(col0 + nl) {
-                        if !used[c as usize] {
-                            used[c as usize] = true;
-                            nu += 1;
+                let nused = if !defer {
+                    want_tids = !(rd_off::<bool>(s, OFF_S_TIDS_UNNEEDED));
+                    sift_f2_scan_used_cols(s, schema, used.as_mut_ptr(), &mut all_used)
+                } else {
+                    let preds = { rd_off::<*const SiftColPred>(s, OFF_S_PREDS) };
+                    let cols = sch.cols;
+                    let mut nu = 0i32;
+                    for k in 0..npreds as usize {
+                        let pr = preds.add(k);
+                        let col0 = (*pr).col;
+                        let nl = crate::leaf::pg_leaf::sift_f2_pred_nleaves(cols, pr);
+                        for c in col0..(col0 + nl) {
+                            if !used[c as usize] {
+                                used[c as usize] = true;
+                                nu += 1;
+                            }
                         }
                     }
-                }
-                all_used = nu == sch.ncols;
-                nu
-            };
-            if nused > 0 || want_tids {
-                let part = unsafe { (*pin.cast::<CSiftF2PartPin>()).part };
-                let pf = unsafe {
-                    sift_f2as_pg_prefetch_cols(
+                    all_used = nu == sch.ncols;
+                    nu
+                };
+                if nused > 0 || want_tids {
+                    let part = (*pin.cast::<CSiftF2PartPin>()).part;
+                    let pf = sift_f2as_pg_prefetch_cols(
                         rel,
                         part,
                         gdir,
@@ -799,10 +787,8 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                         if all_used { ptr::null() } else { used.as_ptr() },
                         want_tids,
                         err,
-                    )
-                };
-                if !err_failed(err) && pf > 0 {
-                    unsafe {
+                    );
+                    if !err_failed(err) && pf > 0 {
                         sift_f2as_pg_stat_add(4, pf);
                         if !grans.is_null() {
                             *grans.add(OFF_GRANS_AIO_BATCHES).cast::<u64>() += 1;
@@ -824,36 +810,36 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
     px: *const HostPendingIndex,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let (sink_fn, sink_dict, pin_ref) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sink_fn, sink_dict, pin_ref) = (
             rd_off::<*const c_void>(s, OFF_S_PART_DICT_SINK),
             rd_off::<*const bool>(s, OFF_S_SINK_DICT),
             &*pin.cast::<CSiftF2PartPin>(),
-        )
-    };
-    if sink_fn.is_null()
-        || sink_dict.is_null()
-        || !unsafe { scan_whole_parts(s) }
-        || !px.is_null()
-        || has_col_delta
-        || pin_ref.desc.dv_blk != u32::MAX
-        || unsafe { rd_off::<u64>(ptr::from_ref(&pin_ref.desc), 64) } != 0
-    {
-        return false;
-    }
-    let nsink = unsafe { rd_off::<c_int>(s, OFF_S_NSINK_LEAVES) }.max(0) as usize;
-    let leaves = unsafe { rd_off::<*const c_int>(s, OFF_S_SINK_LEAVES) };
-    let mut dicts: Vec<CSiftGranuleDict> = vec![unsafe { core::mem::zeroed() }; nsink.max(1)];
-    for j in 0..nsink {
-        if unsafe { *sink_dict.add(j) } {
-            let lf = unsafe { *leaves.add(j) };
-            unsafe {
-                sift_f2as_pg_part_dict_load(rel, pin_ref.part, lf, &mut dicts[j], err);
-            }
-            return_on_error!(err, false);
+        );
+        if sink_fn.is_null()
+            || sink_dict.is_null()
+            || !scan_whole_parts(s)
+            || !px.is_null()
+            || has_col_delta
+            || pin_ref.desc.dv_blk != u32::MAX
+            || rd_off::<u64>(ptr::from_ref(&pin_ref.desc), 64) != 0
+        {
+            return false;
         }
-    }
-    unsafe {
+        let nsink = (rd_off::<c_int>(s, OFF_S_NSINK_LEAVES)).max(0) as usize;
+        let leaves = { rd_off::<*const c_int>(s, OFF_S_SINK_LEAVES) };
+        let mut dicts: Vec<CSiftGranuleDict> = vec![core::mem::zeroed(); nsink.max(1)];
+        for j in 0..nsink {
+            if *sink_dict.add(j) {
+                let lf = *leaves.add(j);
+
+                sift_f2as_pg_part_dict_load(rel, pin_ref.part, lf, &mut dicts[j], err);
+
+                return_on_error!(err, false);
+            }
+        }
+
         crate::leaf::pg_leaf::sift_f2as_pg_pa_call_part_dict_sink(
             s,
             ptr::from_ref(&pin_ref.desc).cast(),

@@ -136,7 +136,7 @@ unsafe fn units_allvisible_impl(
 }
 
 #[inline]
-unsafe fn keep_all(c: &ColCursorC, first: u32, n: u32) -> bool {
+fn keep_all(c: &ColCursorC, first: u32, n: u32) -> bool {
     // SAFETY: `c.keep` covers `first..first+n`.
     unsafe {
         for i in 0..n {

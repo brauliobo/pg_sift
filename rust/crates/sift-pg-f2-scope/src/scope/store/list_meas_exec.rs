@@ -254,50 +254,46 @@ pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
     lists_out: *mut CSiftScopeListMeasures,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let cs = to_col_metas(unsafe { opt_slice(cols, ncols as usize) });
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let raw_p1 = unsafe { opt_slice(p1_cols, np1 as usize) };
-    let mut p1 = Vec::with_capacity(raw_p1.len());
-    for c in raw_p1 {
-        let dn = c.dict_n as usize;
-        // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-        let (freqs, strs, lens) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cs = to_col_metas(opt_slice(cols, ncols as usize));
+        let raw_p1 = opt_slice(p1_cols, np1 as usize);
+        let mut p1 = Vec::with_capacity(raw_p1.len());
+        for c in raw_p1 {
+            let dn = c.dict_n as usize;
+            let (freqs, strs, lens) = (
                 opt_slice(c.dict_freq, dn),
                 opt_slice(c.dict_str, dn),
                 opt_slice(c.dict_len, dn),
-            )
-        };
-        let mut active = Vec::new();
-        if !c.dict_overflow && dn > 0 && dn <= 4 {
-            for i in 0..dn {
-                if freqs[i] > 0 {
-                    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-                    let bytes = unsafe { opt_slice(strs[i].cast::<u8>(), lens[i] as usize) };
-                    active.push(bytes.to_vec());
+            );
+            let mut active = Vec::new();
+            if !c.dict_overflow && dn > 0 && dn <= 4 {
+                for i in 0..dn {
+                    if freqs[i] > 0 {
+                        let bytes = opt_slice(strs[i].cast::<u8>(), lens[i] as usize);
+                        active.push(bytes.to_vec());
+                    }
                 }
             }
+            p1.push(P1ListColSummary {
+                dict_overflow: c.dict_overflow,
+                has_exc: c.has_exc,
+                active_vals: active,
+            });
         }
-        p1.push(P1ListColSummary {
-            dict_overflow: c.dict_overflow,
-            has_exc: c.has_exc,
-            active_vals: active,
-        });
+        let dst = &mut *lists_out;
+        dst.n = 0;
+        match infer_lists_from_p1(has_parent, usize::from(base_nmeas), &cs, &p1) {
+            Some(items) => {
+                write_inferred_lists(dst, &items);
+                *ok_out = true;
+            }
+            None => {
+                *ok_out = false;
+            }
+        }
+        Ok(())
     }
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let dst = unsafe { &mut *lists_out };
-    dst.n = 0;
-    match infer_lists_from_p1(has_parent, usize::from(base_nmeas), &cs, &p1) {
-        Some(items) => {
-            write_inferred_lists(dst, &items);
-            *ok_out = true;
-        }
-        None => {
-            *ok_out = false;
-        }
-    }
-    Ok(())
 }
 
 unsafe extern "C" fn add_enum_val_trampoline(
@@ -398,20 +394,20 @@ pub(crate) unsafe fn sift_rs_f2b_list_plan_decode_enums(
     el_of_enum_out: *mut i32,
     nel_out: &mut i32,
 ) {
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let lm = unsafe { &*m };
-    let ne = usize::from(lm.nenums).min(LIST_ENUM_MAX);
-    let leaves: Vec<u16> = lm.enums[..ne].iter().map(|e| e.leaf).collect();
-    let slots: Vec<u16> = lm.enums[..ne].iter().map(|e| e.slot).collect();
-    let mask = SiftMeasMask::new(list_mask.w[0], list_mask.w[1]);
-    let (uniq, map) = plan_decode_enum_leaves(&leaves, &slots, mask);
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let u_dst = unsafe { opt_slice_mut(unique_out, LIST_ENUM_MAX) };
-    u_dst[..uniq.len()].copy_from_slice(&uniq);
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let m_dst = unsafe { opt_slice_mut(el_of_enum_out, LIST_ENUM_MAX) };
-    m_dst[..map.len()].copy_from_slice(&map);
-    *nel_out = uniq.len() as i32;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let lm = &*m;
+        let ne = usize::from(lm.nenums).min(LIST_ENUM_MAX);
+        let leaves: Vec<u16> = lm.enums[..ne].iter().map(|e| e.leaf).collect();
+        let slots: Vec<u16> = lm.enums[..ne].iter().map(|e| e.slot).collect();
+        let mask = SiftMeasMask::new(list_mask.w[0], list_mask.w[1]);
+        let (uniq, map) = plan_decode_enum_leaves(&leaves, &slots, mask);
+        let u_dst = opt_slice_mut(unique_out, LIST_ENUM_MAX);
+        u_dst[..uniq.len()].copy_from_slice(&uniq);
+        let m_dst = opt_slice_mut(el_of_enum_out, LIST_ENUM_MAX);
+        m_dst[..map.len()].copy_from_slice(&map);
+        *nel_out = uniq.len() as i32;
+    }
 }
 
 /// Locates the list-measure entry and kind (`0=avg, 1=cnt, 2=enum`) for measure slot `slot`.

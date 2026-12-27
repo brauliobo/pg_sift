@@ -111,51 +111,51 @@ unsafe fn agg_scan_source_inner(
     snap: *mut sift_abi::HostSnap,
     count_distinct: bool,
 ) -> Result<(), SiftError> {
-    let mut si = SiftCoreBArgs {
-        p0: st,
-        i0: i64::from(src_idx),
-        ..SiftCoreBArgs::default()
-    };
-    cb_scan(SCAN_OP_SOURCE_INFO, &mut si)?;
-    let src_spec = si.p0.cast::<CSiftAggSpec>();
-    let cpu_rows = si.p1;
-    let ops = si.p2;
-    let heap = si.p3;
-    let index = si.p4;
-    let estate = si.u0 as usize as *mut c_void;
-    let group = si.u1 as usize as *mut c_void;
-    let stats = si.u2 as usize as *mut CSiftAggScanStats;
-    let unnest = si.b0;
-    let zone_is_null = si.b1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut si = SiftCoreBArgs {
+            p0: st,
+            i0: i64::from(src_idx),
+            ..SiftCoreBArgs::default()
+        };
+        cb_scan(SCAN_OP_SOURCE_INFO, &mut si)?;
+        let src_spec = si.p0.cast::<CSiftAggSpec>();
+        let cpu_rows = si.p1;
+        let ops = si.p2;
+        let heap = si.p3;
+        let index = si.p4;
+        let estate = si.u0 as usize as *mut c_void;
+        let group = si.u1 as usize as *mut c_void;
+        let stats = si.u2 as usize as *mut CSiftAggScanStats;
+        let unnest = si.b0;
+        let zone_is_null = si.b1;
 
-    let mut mc = SiftCoreBArgs {
-        p0: c"sift agg source".as_ptr().cast_mut().cast::<c_void>(),
-        b0: false,
-        ..SiftCoreBArgs::default()
-    };
-    cb_scan(SCAN_OP_MCXT_OP, &mut mc)?;
-    let (cx, old) = (mc.p0, mc.p1);
+        let mut mc = SiftCoreBArgs {
+            p0: c"sift agg source".as_ptr().cast_mut().cast::<c_void>(),
+            b0: false,
+            ..SiftCoreBArgs::default()
+        };
+        cb_scan(SCAN_OP_MCXT_OP, &mut mc)?;
+        let (cx, old) = (mc.p0, mc.p1);
 
-    let scan_res: Result<(), SiftError> = (|| {
-        let mut eff_spec = src_spec;
-        // SAFETY: `src_spec` is valid.
-        let needs_rw = !cpu_rows.is_null()
-            || (count_distinct && unsafe { sift_rs_exec_has_count_rows(src_spec) });
-        if needs_rw {
-            let copy = if count_distinct {
-                unsafe { rewrite_count_rows_spec(&*(src_spec), cx)? }
-            } else {
-                let p = unsafe { pg_alloc_in::<CSiftAggSpec>(cx, 1, 0, false)? };
-                unsafe { *p = *src_spec };
-                p
-            };
-            if !cpu_rows.is_null() {
-                unsafe { (*copy).cpu_rows = cpu_rows };
+        let scan_res: Result<(), SiftError> = (|| {
+            let mut eff_spec = src_spec;
+            let needs_rw =
+                !cpu_rows.is_null() || (count_distinct && sift_rs_exec_has_count_rows(src_spec));
+            if needs_rw {
+                let copy = if count_distinct {
+                    rewrite_count_rows_spec(&*(src_spec), cx)?
+                } else {
+                    let p = pg_alloc_in::<CSiftAggSpec>(cx, 1, 0, false)?;
+                    *p = *src_spec;
+                    p
+                };
+                if !cpu_rows.is_null() {
+                    (*copy).cpu_rows = cpu_rows;
+                }
+                eff_spec = copy;
             }
-            eff_spec = copy;
-        }
-        if !unnest && zone_is_null {
-            unsafe {
+            if !unnest && zone_is_null {
                 open_scan_run_inner(
                     eff_spec,
                     group,
@@ -165,29 +165,29 @@ unsafe fn agg_scan_source_inner(
                     index.cast(),
                     stats,
                 )
+            } else {
+                let mut sa = SiftCoreBArgs {
+                    p0: st,
+                    p1: eff_spec.cast::<c_void>(),
+                    p2: snap.cast(),
+                    i0: i64::from(src_idx),
+                    b0: unnest,
+                    ..SiftCoreBArgs::default()
+                };
+                cb_scan(SCAN_OP_SOURCE_SCAN, &mut sa)
             }
-        } else {
-            let mut sa = SiftCoreBArgs {
-                p0: st,
-                p1: eff_spec.cast::<c_void>(),
-                p2: snap.cast(),
-                i0: i64::from(src_idx),
-                b0: unnest,
-                ..SiftCoreBArgs::default()
-            };
-            cb_scan(SCAN_OP_SOURCE_SCAN, &mut sa)
-        }
-    })();
+        })();
 
-    let mut rd = SiftCoreBArgs {
-        p0: cx,
-        p1: old,
-        b0: true,
-        ..SiftCoreBArgs::default()
-    };
-    let cleanup_res = cb_scan(SCAN_OP_MCXT_OP, &mut rd);
-    scan_res?;
-    cleanup_res
+        let mut rd = SiftCoreBArgs {
+            p0: cx,
+            p1: old,
+            b0: true,
+            ..SiftCoreBArgs::default()
+        };
+        let cleanup_res = cb_scan(SCAN_OP_MCXT_OP, &mut rd);
+        scan_res?;
+        cleanup_res
+    }
 }
 
 unsafe fn exec_agg_path_avgs_ok_inner(

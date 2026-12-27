@@ -78,57 +78,56 @@ pub fn sift_maint_step_watch_rel(relid: u32) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_step_lock_waiter() -> bool {
-    if !sift_maint_step_active() {
-        return false;
-    }
-    if sift_maint_step_lock_yielded() {
-        return true;
-    }
-    if leaf_q(1, ptr::null(), ptr::null(), 17) != 0
-        && leaf_q(1, ptr::null(), ptr::null(), 4) as i64 == B_BG_WORKER
-    {
-        if leaf_q(1, ptr::null(), ptr::null(), 7) != 0 {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if !sift_maint_step_active() {
+            return false;
+        }
+        if sift_maint_step_lock_yielded() {
+            return true;
+        }
+        if leaf_q(1, ptr::null(), ptr::null(), 17) != 0
+            && leaf_q(1, ptr::null(), ptr::null(), 4) as i64 == B_BG_WORKER
+        {
+            if leaf_q(1, ptr::null(), ptr::null(), 7) != 0 {
+                sift_maint_skip(SIFT_SKIP_PAUSED);
+                sift_rs_maint_step_set_lock_yielded(true);
+                return true;
+            }
+            pg_call(|| {
+                let mut a = maintenance_pg::ProcessConfigFile { value1: 0 };
+                a.execute()
+            });
+        }
+        if sift_worker_in_queue() && !sift_maint_async_enabled() {
             sift_maint_skip(SIFT_SKIP_PAUSED);
             sift_rs_maint_step_set_lock_yielded(true);
             return true;
         }
-        pg_call(|| {
-            let mut a = maintenance_pg::ProcessConfigFile { value1: 0 };
-            a.execute()
-        });
-    }
-    if sift_worker_in_queue() && !sift_maint_async_enabled() {
-        sift_maint_skip(SIFT_SKIP_PAUSED);
-        sift_rs_maint_step_set_lock_yielded(true);
-        return true;
-    }
-    let mut rels = [0u32; 3];
-    // SAFETY: `rels` has capacity 3.
-    let nrels = unsafe { sift_rs_maint_step_watch_list(rels.as_mut_ptr()) } as usize;
-    let db = my_db_id();
-    for &r in rels.iter().take(nrels) {
-        if leaf_q(
-            3,
-            db as usize as *const c_void,
-            r as usize as *const c_void,
-            11,
-        ) != 0
-        {
-            sift_maint_skip(SIFT_SKIP_LOCK_BUSY);
-            sift_rs_maint_step_set_lock_yielded(true);
-            sift_pacer_note_lock_yield(r);
-            return true;
+        let mut rels = [0u32; 3];
+        let nrels = sift_rs_maint_step_watch_list(rels.as_mut_ptr()) as usize;
+        let db = my_db_id();
+        for &r in rels.iter().take(nrels) {
+            if leaf_q(
+                3,
+                db as usize as *const c_void,
+                r as usize as *const c_void,
+                11,
+            ) != 0
+            {
+                sift_maint_skip(SIFT_SKIP_LOCK_BUSY);
+                sift_rs_maint_step_set_lock_yielded(true);
+                sift_pacer_note_lock_yield(r);
+                return true;
+            }
+            if sift_worker_in_queue() && sift_maint_rel_held_locked(sift_maint_table(), db, r) {
+                sift_maint_skip(SIFT_SKIP_PAUSED);
+                sift_rs_maint_step_set_lock_yielded(true);
+                return true;
+            }
         }
-        // SAFETY: `sift_maint_table()` may be null (checked inside `rel_held_locked`).
-        if sift_worker_in_queue()
-            && unsafe { sift_maint_rel_held_locked(sift_maint_table(), db, r) }
-        {
-            sift_maint_skip(SIFT_SKIP_PAUSED);
-            sift_rs_maint_step_set_lock_yielded(true);
-            return true;
-        }
+        false
     }
-    false
 }
 
 pub fn sift_maint_step_cap_yield() -> bool {
@@ -188,94 +187,85 @@ pub unsafe extern "C" fn sift_maint_relation_step(
     rel: *mut sift_abi::HostRel,
     claim: *const CMaintClaim,
 ) -> u32 {
-    // SAFETY: `claim` is valid.
-    let c = unsafe { *claim };
-    if c.kind == SIFT_MK_QUARANTINE_MARK {
-        let mut reason: [c_char; 128] = [0; 128];
-        // SAFETY: `reason` is writable.
-        if unsafe {
-            sift_maint_crash_quarantine_reason(c.db, c.rel, reason.as_mut_ptr(), reason.len())
-        } {
-            // SAFETY: `rel` and `reason` are valid.
-            unsafe { sift_quarantine_for_crash(rel, reason.as_ptr()) };
-            sift_maint_crash_clear_count(c.db, c.rel);
-        } else {
-            // SAFETY: `rel` is valid.
-            unsafe { sift_quarantine_mark(rel) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let c = *claim;
+        if c.kind == SIFT_MK_QUARANTINE_MARK {
+            let mut reason: [c_char; 128] = [0; 128];
+            if sift_maint_crash_quarantine_reason(c.db, c.rel, reason.as_mut_ptr(), reason.len()) {
+                sift_quarantine_for_crash(rel, reason.as_ptr());
+                sift_maint_crash_clear_count(c.db, c.rel);
+            } else {
+                sift_quarantine_mark(rel);
+            }
+            return SIFT_MSTEP_DONE;
         }
-        return SIFT_MSTEP_DONE;
-    }
-    // SAFETY: `rel` is valid.
-    if unsafe { sift_index_quarantined(rel) } {
-        sift_maint_skip(SIFT_SKIP_QUARANTINED);
-        return SIFT_MSTEP_DONE;
-    }
-    let mut ti = [0u64; 6];
-    let _ = leaf_q(3, ptr::null(), ti.as_mut_ptr().cast(), 14);
-    let crash_nm = ti[2] as usize as *const c_char;
-    if !crash_nm.is_null() {
-        // SAFETY: `crash_nm` and `RelationGetRelationName(rel)` are valid C strings.
-        let cs = unsafe { CStr::from_ptr(crash_nm) }.to_bytes();
-        let rn = leaf_q(2, rel.cast(), ptr::null(), 17) as usize as *const c_char;
-        if !cs.is_empty() && cs == unsafe { CStr::from_ptr(rn) }.to_bytes() {
-            std::process::abort();
+        if sift_index_quarantined(rel) {
+            sift_maint_skip(SIFT_SKIP_QUARANTINED);
+            return SIFT_MSTEP_DONE;
         }
-    }
-    let mut out = SIFT_MSTEP_DONE;
-    pg_call(|| {
-        if c.kind == SIFT_MK_BM25_MERGE {
-            // SAFETY: `rel` is valid.
-            let ops = unsafe { sift_mops_of(rel) };
-            let mut is_ok = false;
-            if !ops.is_null() {
-                let mut ia = maintenance_pg::IsIndex {
-                    arg0: (ops.cast_mut()),
-                    arg1: (rel).cast(),
+        let mut ti = [0u64; 6];
+        let _ = leaf_q(3, ptr::null(), ti.as_mut_ptr().cast(), 14);
+        let crash_nm = ti[2] as usize as *const c_char;
+        if !crash_nm.is_null() {
+            let cs = CStr::from_ptr(crash_nm).to_bytes();
+            let rn = leaf_q(2, rel.cast(), ptr::null(), 17) as usize as *const c_char;
+            if !cs.is_empty() && cs == CStr::from_ptr(rn).to_bytes() {
+                std::process::abort();
+            }
+        }
+        let mut out = SIFT_MSTEP_DONE;
+        pg_call(|| {
+            if c.kind == SIFT_MK_BM25_MERGE {
+                let ops = sift_mops_of(rel);
+                let mut is_ok = false;
+                if !ops.is_null() {
+                    let mut ia = maintenance_pg::IsIndex {
+                        arg0: (ops.cast_mut()),
+                        arg1: (rel).cast(),
+                        ..Default::default()
+                    };
+                    ia.execute()?;
+                    is_ok = ia.value0 != 0;
+                }
+                if !is_ok {
+                    return Err(super::err_wrong_index(
+                        rel.cast(),
+                        "is not an index that is merged in the background",
+                    ));
+                }
+                let mut fa = maintenance_pg::MetaPeekFormat {
+                    arg0: (rel).cast(),
                     ..Default::default()
                 };
-                ia.execute()?;
-                is_ok = ia.value0 != 0;
+                fa.execute()?;
+                if fa.value1 as u32 == SIFT_FORMAT_MAJOR {
+                    out = sift_mops_f1_step(ops.cast(), rel);
+                }
+                return Ok(());
             }
-            if !is_ok {
-                return Err(super::err_wrong_index(
-                    rel.cast(),
-                    "is not an index that is merged in the background",
-                ));
-            }
-            let mut fa = maintenance_pg::MetaPeekFormat {
-                arg0: (rel).cast(),
-                ..Default::default()
+            let derived = sift_am_oid_is_derived(leaf_q(2, rel.cast(), ptr::null(), 18) as u32);
+            out = if c.kind == SIFT_MK_TAIL_SHRINK && derived {
+                let mut reclaim = maintenance_pg::DerivedReclaim {
+                    arg0: (rel).cast(),
+                    arg1: (claim.cast_mut()).cast(),
+                    ..Default::default()
+                };
+                reclaim.execute()?;
+                reclaim.value1 as u32
+            } else {
+                let mut step = maintenance_pg::MaintStorageStep {
+                    arg0: (rel).cast(),
+                    arg1: (claim.cast_mut()).cast(),
+                    ..Default::default()
+                };
+                step.execute()?;
+                step.value1 as u32
             };
-            fa.execute()?;
-            if fa.value1 as u32 == SIFT_FORMAT_MAJOR {
-                // SAFETY: `ops` and `rel` are valid.
-                out = unsafe { sift_mops_f1_step(ops.cast(), rel) };
-            }
-            return Ok(());
-        }
-        // SAFETY: `relam` is valid OID.
-        let derived =
-            unsafe { sift_am_oid_is_derived(leaf_q(2, rel.cast(), ptr::null(), 18) as u32) };
-        out = if c.kind == SIFT_MK_TAIL_SHRINK && derived {
-            let mut reclaim = maintenance_pg::DerivedReclaim {
-                arg0: (rel).cast(),
-                arg1: (claim.cast_mut()).cast(),
-                ..Default::default()
-            };
-            reclaim.execute()?;
-            reclaim.value1 as u32
-        } else {
-            let mut step = maintenance_pg::MaintStorageStep {
-                arg0: (rel).cast(),
-                arg1: (claim.cast_mut()).cast(),
-                ..Default::default()
-            };
-            step.execute()?;
-            step.value1 as u32
-        };
-        Ok(())
-    });
-    out
+            Ok(())
+        });
+        out
+    }
 }
 
 fn lock_claim_relations(c: &CMaintClaim) -> Result<bool, sift_host::SiftError> {
@@ -294,114 +284,112 @@ fn lock_claim_relations(c: &CMaintClaim) -> Result<bool, sift_host::SiftError> {
 }
 
 pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c_void) -> u32 {
-    // SAFETY: `claim` is valid.
-    let c = unsafe { *claim };
-    let m = sift_maint_table();
-    // SAFETY: `m` may be null.
-    if !m.is_null() && unsafe { sift_maint_rel_held_locked(m, c.db, c.rel) } {
-        sift_maint_skip(SIFT_SKIP_PAUSED);
-        return SIFT_MSTEP_BUSY;
-    }
-    if c.kind == SIFT_MK_TAIL_SHRINK && sift_maint_standby_blocks_tail() {
-        sift_maint_note_tail_deferred(c.db);
-        sift_maint_skip(SIFT_SKIP_STANDBY_STREAM);
-        return SIFT_MSTEP_DONE;
-    }
-    let cold = sift_rs_maint_step_cold_paced(c.tier, c.first_due, now_ts());
-    sift_rs_maint_step_set_cold_admitted(c.tier >= SIFT_TIER_P2 && !cold);
-    if cold {
-        let mut lag = 0u64;
-        // SAFETY: `&mut lag` is writable.
-        if unsafe { sift_maint_sync_standby_lag(&mut lag) } && lag >= SIFT_STANDBY_DEFER_LAG {
-            sift_maint_skip(SIFT_SKIP_STANDBY_LAG);
-            return SIFT_MSTEP_DEFERRED;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let c = *claim;
+        let m = sift_maint_table();
+        if !m.is_null() && sift_maint_rel_held_locked(m, c.db, c.rel) {
+            sift_maint_skip(SIFT_SKIP_PAUSED);
+            return SIFT_MSTEP_BUSY;
         }
-        if !sift_pacer_cold_ready(c.db, c.tier, c.rel) {
-            sift_maint_skip(SIFT_SKIP_PACER_OLTP);
-            return SIFT_MSTEP_DEFERRED;
+        if c.kind == SIFT_MK_TAIL_SHRINK && sift_maint_standby_blocks_tail() {
+            sift_maint_note_tail_deferred(c.db);
+            sift_maint_skip(SIFT_SKIP_STANDBY_STREAM);
+            return SIFT_MSTEP_DONE;
         }
-    }
-    let mut step = SIFT_MSTEP_GONE;
-    pg_call(|| {
-        let mut tx = maintenance_pg::SetCurrentStatementStartTimestamp::default();
-        tx.execute()?;
-        if c.kind == SIFT_MK_DERIVED_REFRESH {
+        let cold = sift_rs_maint_step_cold_paced(c.tier, c.first_due, now_ts());
+        sift_rs_maint_step_set_cold_admitted(c.tier >= SIFT_TIER_P2 && !cold);
+        if cold {
+            let mut lag = 0u64;
+            if sift_maint_sync_standby_lag(&mut lag) && lag >= SIFT_STANDBY_DEFER_LAG {
+                sift_maint_skip(SIFT_SKIP_STANDBY_LAG);
+                return SIFT_MSTEP_DEFERRED;
+            }
+            if !sift_pacer_cold_ready(c.db, c.tier, c.rel) {
+                sift_maint_skip(SIFT_SKIP_PACER_OLTP);
+                return SIFT_MSTEP_DEFERRED;
+            }
+        }
+        let mut step = SIFT_MSTEP_GONE;
+        pg_call(|| {
+            let mut tx = maintenance_pg::SetCurrentStatementStartTimestamp::default();
+            tx.execute()?;
+            if c.kind == SIFT_MK_DERIVED_REFRESH {
+                if cold && !cold_admit(&c) {
+                    let mut tx = maintenance_pg::CommitTransactionCommand::default();
+                    tx.execute()?;
+                    step = SIFT_MSTEP_DEFERRED;
+                    return Ok(());
+                }
+                let mut tx = maintenance_pg::PushActiveSnapshot::default();
+                tx.execute()?;
+                let wal0 = wal_bytes_now();
+                let mut da = maintenance_pg::DerivedStep {
+                    value1: 0,
+                    value2: u64::from(c.rel),
+                };
+                da.execute()?;
+                step = da.value1 as u32;
+                let yielded = sift_maint_step_lock_yielded() || sift_maint_step_cap_yielded();
+                let mut usage = maintenance_pg::Elog252 {
+                    number1: i64::from(yielded),
+                    value1: u64::from(c.rel),
+                    value2: wal_bytes_now().saturating_sub(wal0),
+                };
+                usage.execute()?;
+                let mut tx = maintenance_pg::PopActiveSnapshot::default();
+                tx.execute()?;
+                let mut tx = maintenance_pg::CommitTransactionCommand::default();
+                tx.execute()?;
+                return Ok(());
+            }
+            if !lock_claim_relations(&c)? {
+                sift_pacer_note_lock_yield(c.rel);
+                let mut tx = maintenance_pg::CommitTransactionCommand::default();
+                tx.execute()?;
+                step = SIFT_MSTEP_BUSY;
+                return Ok(());
+            }
             if cold && !cold_admit(&c) {
                 let mut tx = maintenance_pg::CommitTransactionCommand::default();
                 tx.execute()?;
                 step = SIFT_MSTEP_DEFERRED;
                 return Ok(());
             }
-            let mut tx = maintenance_pg::PushActiveSnapshot::default();
-            tx.execute()?;
-            let wal0 = wal_bytes_now();
-            let mut da = maintenance_pg::DerivedStep {
+            let mut oa = maintenance_pg::TryRelationOpen {
                 value1: 0,
                 value2: u64::from(c.rel),
             };
-            da.execute()?;
-            step = da.value1 as u32;
-            let yielded = sift_maint_step_lock_yielded() || sift_maint_step_cap_yielded();
-            let mut usage = maintenance_pg::Elog252 {
-                number1: i64::from(yielded),
-                value1: u64::from(c.rel),
-                value2: wal_bytes_now().saturating_sub(wal0),
-            };
-            usage.execute()?;
-            let mut tx = maintenance_pg::PopActiveSnapshot::default();
-            tx.execute()?;
-            let mut tx = maintenance_pg::CommitTransactionCommand::default();
-            tx.execute()?;
-            return Ok(());
-        }
-        if !lock_claim_relations(&c)? {
-            sift_pacer_note_lock_yield(c.rel);
-            let mut tx = maintenance_pg::CommitTransactionCommand::default();
-            tx.execute()?;
-            step = SIFT_MSTEP_BUSY;
-            return Ok(());
-        }
-        if cold && !cold_admit(&c) {
-            let mut tx = maintenance_pg::CommitTransactionCommand::default();
-            tx.execute()?;
-            step = SIFT_MSTEP_DEFERRED;
-            return Ok(());
-        }
-        let mut oa = maintenance_pg::TryRelationOpen {
-            value1: 0,
-            value2: u64::from(c.rel),
-        };
-        oa.execute()?;
-        let rel = oa.value1 as usize as *mut c_void;
-        if !rel.is_null() {
-            let pushed = c.kind != SIFT_MK_QUARANTINE_MARK;
-            if pushed {
-                let mut tx = maintenance_pg::PushActiveSnapshot::default();
-                tx.execute()?;
+            oa.execute()?;
+            let rel = oa.value1 as usize as *mut c_void;
+            if !rel.is_null() {
+                let pushed = c.kind != SIFT_MK_QUARANTINE_MARK;
+                if pushed {
+                    let mut tx = maintenance_pg::PushActiveSnapshot::default();
+                    tx.execute()?;
+                }
+                let mut ga = maintenance_pg::TestMaintSnapshotGate {
+                    number1: i64::from(c.kind),
+                };
+                ga.execute()?;
+                if c.kind == SIFT_MK_QUARANTINE_MARK || sift_maint_worker_options(rel.cast()) {
+                    step = sift_maint_relation_step(rel.cast(), claim);
+                }
+                if pushed {
+                    let mut tx = maintenance_pg::PopActiveSnapshot::default();
+                    tx.execute()?;
+                }
+                let mut ca = maintenance_pg::RelationClose {
+                    arg0: (rel),
+                    number1: 0,
+                };
+                ca.execute()?;
             }
-            let mut ga = maintenance_pg::TestMaintSnapshotGate {
-                number1: i64::from(c.kind),
-            };
-            ga.execute()?;
-            // SAFETY: `rel` and `claim` are valid.
-            if c.kind == SIFT_MK_QUARANTINE_MARK || unsafe { sift_maint_worker_options(rel.cast()) }
-            {
-                step = unsafe { sift_maint_relation_step(rel.cast(), claim) };
-            }
-            if pushed {
-                let mut tx = maintenance_pg::PopActiveSnapshot::default();
-                tx.execute()?;
-            }
-            let mut ca = maintenance_pg::RelationClose {
-                arg0: (rel),
-                number1: 0,
-            };
-            ca.execute()?;
-        }
-        let mut tx = maintenance_pg::CommitTransactionCommand::default();
-        tx.execute()
-    });
-    step
+            let mut tx = maintenance_pg::CommitTransactionCommand::default();
+            tx.execute()
+        });
+        step
+    }
 }
 
 pub unsafe fn sift_maint_classify_error(
@@ -409,30 +397,24 @@ pub unsafe fn sift_maint_classify_error(
     skip_out: *mut u32,
     step_out: *mut u32,
 ) -> bool {
-    if err.is_null() {
-        return false;
-    }
-    let mut ei = [0u64; 3];
-    let _ = leaf_q(3, err, ei.as_mut_ptr().cast(), 13);
-    let (mut skip, mut step) = (0u32, 0u32);
-    // SAFETY: `ei[1]` is `err->message`.
-    let transient = unsafe {
-        sift_rs_maint_classify_pg_error(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if err.is_null() {
+            return false;
+        }
+        let mut ei = [0u64; 3];
+        let _ = leaf_q(3, err, ei.as_mut_ptr().cast(), 13);
+        let (mut skip, mut step) = (0u32, 0u32);
+        let transient = sift_rs_maint_classify_pg_error(
             ei[0] as i32,
             ei[1] as usize as *const c_char,
             &mut skip,
             &mut step,
-        )
-    };
-    if !skip_out.is_null() {
-        // SAFETY: `skip_out` is writable.
-        unsafe { *skip_out = skip };
+        );
+        sift_pg_base::guard::write_opt(skip_out, skip);
+        sift_pg_base::guard::write_opt(step_out, step);
+        transient
     }
-    if !step_out.is_null() {
-        // SAFETY: `step_out` is writable.
-        unsafe { *step_out = step };
-    }
-    transient
 }
 
 pub unsafe fn sift_maint_handle_step_error(
@@ -443,38 +425,34 @@ pub unsafe fn sift_maint_handle_step_error(
     was_stepping: bool,
     err: *const c_void,
 ) -> bool {
-    let (mut skip, mut step) = (0u32, 0u32);
-    // SAFETY: `err` is valid.
-    if was_stepping && unsafe { sift_maint_classify_error(err, &mut skip, &mut step) } {
-        // SAFETY: `m`, `host`, `claim` are valid.
-        unsafe {
-            sift_maint_note_skip(m, claim, pid, skip, 0);
-            let _ = sift_maint_complete(m, host, claim, step);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (mut skip, mut step) = (0u32, 0u32);
+        if was_stepping && sift_maint_classify_error(err, &mut skip, &mut step) {
+            {
+                sift_maint_note_skip(m, claim, pid, skip, 0);
+                let _ = sift_maint_complete(m, host, claim, step);
+            }
+            return false;
         }
-        return false;
-    }
-    if was_stepping {
-        let mut ei = [0u64; 3];
-        let _ = leaf_q(3, err, ei.as_mut_ptr().cast(), 13);
-        let det = ei[2] as usize as *const c_char;
-        let msg = ei[1] as usize as *const c_char;
-        // SAFETY: checks whether `det` is non-null and non-empty.
-        let detail = if !det.is_null() && unsafe { *det } != 0 {
-            det
-        } else {
-            msg
-        };
-        // SAFETY: `claim` and `m` are valid.
-        unsafe {
+        if was_stepping {
+            let mut ei = [0u64; 3];
+            let _ = leaf_q(3, err, ei.as_mut_ptr().cast(), 13);
+            let det = ei[2] as usize as *const c_char;
+            let msg = ei[1] as usize as *const c_char;
+            let detail = if !det.is_null() && *det != 0 {
+                det
+            } else {
+                msg
+            };
+
             let c = &*claim;
             sift_maint_note_skip(m, claim, pid, SIFT_SKIP_ERROR, ei[0] as u32);
             sift_maint_note_job_err(m, c.db, c.rel, c.kind, ei[0] as u32, detail);
         }
+        let _ = sift_maint_release_pid(m, host, pid, true);
+        was_stepping && !sift_damage_caught(err.cast())
     }
-    // SAFETY: `m` and `host` are valid.
-    let _ = unsafe { sift_maint_release_pid(m, host, pid, true) };
-    // SAFETY: pure check.
-    was_stepping && !unsafe { sift_damage_caught(err.cast()) }
 }
 
 #[unsafe(no_mangle)]

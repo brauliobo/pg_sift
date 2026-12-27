@@ -337,7 +337,7 @@ pub unsafe extern "C" fn sift_f2a_buffile_close_slot(fp: *mut *mut c_void) {
 #[inline]
 pub unsafe fn sift_f2a_em_test_note_slot_cache_hit() {
     let mut a = SiftF2aPgArgs::new(&[4], &[]);
-    unsafe { f2a_q(6, &mut a) };
+    f2a_q(6, &mut a);
 }
 
 #[inline]
@@ -363,7 +363,7 @@ pub unsafe fn sift_f2a_gran_source_rows_direct(
 #[inline]
 pub unsafe fn sift_f2a_em_default_pool_limit() -> u64 {
     let mut a = SiftF2aPgArgs::new(&[2], &[]);
-    unsafe { f2a_q(8, &mut a) };
+    f2a_q(8, &mut a);
     a.u[0]
 }
 
@@ -380,7 +380,7 @@ pub unsafe fn sift_f2a_scope_meta_fit(
 #[inline]
 pub unsafe fn sift_f2a_pool_dir_transition_log(p: *const SiftScopePoolC) {
     #[cfg(feature = "testing")]
-    unsafe {
+    {
         let mut a = SiftF2aPgArgs::new(&[1], &[p.cast_mut().cast()]);
         f2a_q(6, &mut a);
         let msg = format!(
@@ -406,7 +406,7 @@ pub unsafe fn sift_f2a_spill_init_blk(
         &[0, blk, nslots],
         &[s.cast(), mcxt.cast(), name.cast_mut().cast()],
     );
-    unsafe { f2a_q(7, &mut a) };
+    f2a_q(7, &mut a);
 }
 
 #[inline]
@@ -451,7 +451,7 @@ pub unsafe fn sift_f2a_spill_seal(s: *mut SiftScopeSpillC, err: *mut SiftErrBuf)
 #[inline]
 pub unsafe fn sift_f2a_spill_free(s: *mut SiftScopeSpillC) {
     let mut a = SiftF2aPgArgs::new(&[1], &[s.cast()]);
-    unsafe { f2a_q(7, &mut a) };
+    f2a_q(7, &mut a);
 }
 
 #[inline]
@@ -486,7 +486,7 @@ pub unsafe extern "C" fn sift_f2a_buffile_close_unwind_slot(fp: *mut *mut c_void
 #[inline]
 pub unsafe fn sift_f2a_em_budget_limit(budget: usize) -> usize {
     let mut a = SiftF2aPgArgs::new(&[0], &[]).unsigned(&[budget as u64]);
-    unsafe { f2a_q(8, &mut a) };
+    f2a_q(8, &mut a);
     a.u[0] as usize
 }
 
@@ -515,7 +515,7 @@ pub unsafe fn sift_f2a_em_spill_debug_log(f: *mut c_void, n: u64) {
 #[inline]
 pub unsafe fn sift_f2a_em_test_note_sparse_drop() {
     let mut a = SiftF2aPgArgs::new(&[3], &[]);
-    unsafe { f2a_q(6, &mut a) };
+    f2a_q(6, &mut a);
 }
 
 #[inline]

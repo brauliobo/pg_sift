@@ -74,16 +74,15 @@ pub(crate) unsafe fn scope_root_at(
     out: &mut SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `m` is valid.
-    let mr = unsafe { &*m };
-    let rsz = size_of::<SiftScopeL2RootC>() as u64;
-    if !mr.roots.is_null() {
-        // SAFETY: `idx < mr.hdr.nkeys`.
-        *out = unsafe { *mr.roots.add(idx as usize) };
-        return SiftStatus::Ok;
-    }
-    // SAFETY: reads root descriptor from `mr.l2`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mr = &*m;
+        let rsz = size_of::<SiftScopeL2RootC>() as u64;
+        if !mr.roots.is_null() {
+            *out = *mr.roots.add(idx as usize);
+            return SiftStatus::Ok;
+        }
+
         sift_f2a_bytes_read(
             ptr::from_ref(&mr.l2),
             mr.roots_off + u64::from(idx) * rsz,
@@ -96,11 +95,11 @@ pub(crate) unsafe fn scope_root_at(
 
 #[inline]
 unsafe fn merge_sample_peak(job: &SiftScopeMergeJobC, root_cx: *mut HostMemCtx) {
-    if !job.peak_bytes.is_null() {
-        // SAFETY: queries allocated bytes in `root_cx`.
-        let cur = unsafe { sift_f2a_mcxt_mem_allocated(root_cx, true) } as u64;
-        // SAFETY: updates `*job.peak_bytes`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !job.peak_bytes.is_null() {
+            let cur = sift_f2a_mcxt_mem_allocated(root_cx, true) as u64;
+
             if cur > *job.peak_bytes {
                 *job.peak_bytes = cur;
             }
@@ -127,72 +126,63 @@ pub(crate) unsafe fn sift_rs_f2a_merge_entries_read(
     dst: *mut SiftScopeL0SliceEntryC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit and borrows `l0`.
-    let l0 = unsafe {
-        sift_f2a_phase_visit_merge(0);
-        &mut *arg
-    };
-    let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
-    let mut pos = (off / esz) as u32;
-    let mut e = dst;
-    if pos == 0 {
-        l0.source = 0;
-        l0.first = 0;
-        l0.cur_off = 0;
-    }
-    // SAFETY: `l0.job` is valid.
-    let job = unsafe { &*l0.job };
-    while len > 0 {
-        // SAFETY: `l0.source < job.nsrc`.
-        let src = unsafe { &*job.src.add(l0.source as usize) };
-        // SAFETY: `src.meta` is valid.
-        let m = unsafe { &*src.meta };
-        let i = pos - l0.first;
-        let take = ((len / esz) as u32).min(m.hdr.nl0_slices - i);
-        if take == 0 {
-            l0.first = pos;
-            l0.source += 1;
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let l0 = {
+            sift_f2a_phase_visit_merge(0);
+            &mut *arg
+        };
+        let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
+        let mut pos = (off / esz) as u32;
+        let mut e = dst;
+        if pos == 0 {
+            l0.source = 0;
+            l0.first = 0;
+            l0.cur_off = 0;
         }
-        // SAFETY: reads `take` entries from `m.l0`.
-        crate::try_status!(unsafe {
-            sift_f2a_bytes_read(
+        let job = &*l0.job;
+        while len > 0 {
+            let src = &*job.src.add(l0.source as usize);
+            let m = &*src.meta;
+            let i = pos - l0.first;
+            let take = ((len / esz) as u32).min(m.hdr.nl0_slices - i);
+            if take == 0 {
+                l0.first = pos;
+                l0.source += 1;
+                continue;
+            }
+            crate::try_status!(sift_f2a_bytes_read(
                 ptr::from_ref(&m.l0),
                 m.slices_off + u64::from(i) * esz,
                 u64::from(take) * esz,
                 e.cast::<c_void>(),
                 err,
-            )
-        });
-        for j in 0..take {
-            // SAFETY: `j < take`.
-            let ej = unsafe { &mut *e.add(j as usize) };
-            if ej.cube_len > 0 {
-                ej.cube_off = l0.cur_off as u32;
-                l0.cur_off += u64::from(ej.cube_len);
-            } else {
-                ej.cube_off = 0;
-            }
-            // SAFETY: maps granule index.
-            ej.global_granule_idx = unsafe {
-                sift_f2a_src_map_gidx(
+            ));
+            for j in 0..take {
+                let ej = &mut *e.add(j as usize);
+                if ej.cube_len > 0 {
+                    ej.cube_off = l0.cur_off as u32;
+                    l0.cur_off += u64::from(ej.cube_len);
+                } else {
+                    ej.cube_off = 0;
+                }
+                ej.global_granule_idx = sift_f2a_src_map_gidx(
                     src.part_gidx_map.cast::<u32>(),
                     src.npart_gidx_map,
                     src.gidx_shift,
                     ej.global_granule_idx,
-                )
-            };
+                );
+            }
+            pos += take;
+            e = e.add(take as usize);
+            len -= u64::from(take) * esz;
+            if i + take == m.hdr.nl0_slices {
+                l0.first = pos;
+                l0.source += 1;
+            }
         }
-        pos += take;
-        // SAFETY: advances `e` by `take`.
-        e = unsafe { e.add(take as usize) };
-        len -= u64::from(take) * esz;
-        if i + take == m.hdr.nl0_slices {
-            l0.first = pos;
-            l0.source += 1;
-        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 unsafe fn merge_slices(
@@ -202,78 +192,72 @@ unsafe fn merge_slices(
     l0: &mut MergeL0,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_merge(1) };
-    l0.job = job;
-    let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
-    for (s, base_s) in base.iter_mut().enumerate().take(job.nsrc as usize) {
-        // SAFETY: `s < job.nsrc`.
-        let m = unsafe { &*(*job.src.add(s)).meta };
-        let total = u64::from(l0.n) + u64::from(m.hdr.nl0_slices);
-        if total >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
-            let msg = format!("scope summary has {total} level-0 slices");
-            return set_err_hint(
-                err,
-                SiftStatus::ErrLimit,
-                &msg,
-                "Use fewer keys per member or cluster the scope.",
-            );
-        }
-        *base_s = l0.n;
-        l0.n = total as u32;
-        let mut start = 0u64;
-        let mut bytes = 0u64;
-        let mut pos = 0u32;
-        while pos < m.hdr.nl0_slices {
-            let mut batch = [SiftScopeL0SliceEntryC::default(); 64];
-            let mut hi = [0u32; 64];
-            let take = 64u32.min(m.hdr.nl0_slices - pos);
-            // SAFETY: checks interrupts.
-            crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-            // SAFETY: reads batch of L0 slice entries.
-            crate::try_status!(unsafe {
-                sift_f2a_bytes_read(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2a_phase_visit_merge(1);
+        l0.job = job;
+        let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
+        for (s, base_s) in base.iter_mut().enumerate().take(job.nsrc as usize) {
+            let m = &*(*job.src.add(s)).meta;
+            let total = u64::from(l0.n) + u64::from(m.hdr.nl0_slices);
+            if total >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
+                let msg = format!("scope summary has {total} level-0 slices");
+                return set_err_hint(
+                    err,
+                    SiftStatus::ErrLimit,
+                    &msg,
+                    "Use fewer keys per member or cluster the scope.",
+                );
+            }
+            *base_s = l0.n;
+            l0.n = total as u32;
+            let mut start = 0u64;
+            let mut bytes = 0u64;
+            let mut pos = 0u32;
+            while pos < m.hdr.nl0_slices {
+                let mut batch = [SiftScopeL0SliceEntryC::default(); 64];
+                let mut hi = [0u32; 64];
+                let take = 64u32.min(m.hdr.nl0_slices - pos);
+                crate::try_status!(sift_host_check_interrupts(err));
+                crate::try_status!(sift_f2a_bytes_read(
                     ptr::from_ref(&m.l0),
                     m.slices_off + u64::from(pos) * esz,
                     u64::from(take) * esz,
                     batch.as_mut_ptr().cast::<c_void>(),
                     err,
-                )
-            });
-            if m.l0_off64 {
-                let hi_off = m.slices_off + u64::from(m.hdr.nl0_slices) * esz;
-                // SAFETY: reads high 32-bit offsets.
-                crate::try_status!(unsafe {
-                    sift_f2a_bytes_read(
+                ));
+                if m.l0_off64 {
+                    let hi_off = m.slices_off + u64::from(m.hdr.nl0_slices) * esz;
+                    crate::try_status!(sift_f2a_bytes_read(
                         ptr::from_ref(&m.l0),
                         hi_off + u64::from(pos) * 4,
                         u64::from(take) * 4,
                         hi.as_mut_ptr().cast::<c_void>(),
                         err,
-                    )
-                });
-            }
-            for j in 0..(take as usize) {
-                let off = if m.l0_off64 {
-                    (u64::from(hi[j]) << 32) | u64::from(batch[j].cube_off)
-                } else {
-                    u64::from(batch[j].cube_off)
-                };
-                if batch[j].cube_len == 0 {
-                    continue;
+                    ));
                 }
-                if off != start + bytes {
-                    crate::try_status!(stream_l0_run(out, m, start, bytes, err));
-                    start = off;
-                    bytes = 0;
+                for j in 0..(take as usize) {
+                    let off = if m.l0_off64 {
+                        (u64::from(hi[j]) << 32) | u64::from(batch[j].cube_off)
+                    } else {
+                        u64::from(batch[j].cube_off)
+                    };
+                    if batch[j].cube_len == 0 {
+                        continue;
+                    }
+                    if off != start + bytes {
+                        crate::try_status!(stream_l0_run(out, m, start, bytes, err));
+                        start = off;
+                        bytes = 0;
+                    }
+                    bytes += u64::from(batch[j].cube_len);
                 }
-                bytes += u64::from(batch[j].cube_len);
+                pos += take;
             }
-            pos += take;
+            crate::try_status!(stream_l0_run(out, m, start, bytes, err));
         }
-        crate::try_status!(stream_l0_run(out, m, start, bytes, err));
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 fn stream_l0_run(
@@ -414,64 +398,61 @@ pub(crate) unsafe fn sift_rs_f2a_merge_sec_win_read(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit and borrows window.
-    let w = unsafe {
-        sift_f2a_phase_visit_merge(2);
-        &mut *arg
-    };
-    if len == 0 {
-        return SiftStatus::Ok;
-    }
-    if abs_off < w.min_off
-        || abs_off >= w.max_end
-        || len > w.max_end - abs_off
-        || len > MERGE_SEC_WIN_BYTES
-    {
-        // SAFETY: passes through to original section reader.
-        return unsafe { sift_f2a_sec_call_read(&w.orig, abs_off, len, dst, err) };
-    }
-    if !w.buf.is_empty()
-        && abs_off >= w.win_off
-        && abs_off - w.win_off <= u64::from(w.win_len)
-        && len <= u64::from(w.win_len) - (abs_off - w.win_off)
-    {
-        let start = (abs_off - w.win_off) as usize;
-        // SAFETY: copies cached window slice.
-        unsafe {
-            ptr::copy_nonoverlapping(w.buf.as_ptr().add(start), dst.cast::<u8>(), len as usize);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let w = {
+            sift_f2a_phase_visit_merge(2);
+            &mut *arg
+        };
+        if len == 0 {
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    if w.buf.is_empty() {
-        w.buf.resize(MERGE_SEC_WIN_BYTES as usize, 0);
-    }
-    let mut new_off = abs_off;
-    if w.win_len > 0 && abs_off >= w.win_off && abs_off - w.win_off < u64::from(w.win_len) {
-        let slack = (abs_off - w.min_off).min(MERGE_SEC_WIN_SLACK.min(MERGE_SEC_WIN_BYTES - len));
-        new_off = abs_off - slack;
-    }
-    w.win_off = new_off;
-    w.win_len = MERGE_SEC_WIN_BYTES.min(w.max_end - new_off) as u32;
-    // SAFETY: refills window buffer from original section reader.
-    let st = unsafe {
-        sift_f2a_sec_call_read(
+        if abs_off < w.min_off
+            || abs_off >= w.max_end
+            || len > w.max_end - abs_off
+            || len > MERGE_SEC_WIN_BYTES
+        {
+            return sift_f2a_sec_call_read(&w.orig, abs_off, len, dst, err);
+        }
+        if !w.buf.is_empty()
+            && abs_off >= w.win_off
+            && abs_off - w.win_off <= u64::from(w.win_len)
+            && len <= u64::from(w.win_len) - (abs_off - w.win_off)
+        {
+            let start = (abs_off - w.win_off) as usize;
+
+            ptr::copy_nonoverlapping(w.buf.as_ptr().add(start), dst.cast::<u8>(), len as usize);
+
+            return SiftStatus::Ok;
+        }
+        if w.buf.is_empty() {
+            w.buf.resize(MERGE_SEC_WIN_BYTES as usize, 0);
+        }
+        let mut new_off = abs_off;
+        if w.win_len > 0 && abs_off >= w.win_off && abs_off - w.win_off < u64::from(w.win_len) {
+            let slack =
+                (abs_off - w.min_off).min(MERGE_SEC_WIN_SLACK.min(MERGE_SEC_WIN_BYTES - len));
+            new_off = abs_off - slack;
+        }
+        w.win_off = new_off;
+        w.win_len = MERGE_SEC_WIN_BYTES.min(w.max_end - new_off) as u32;
+        let st = sift_f2a_sec_call_read(
             &w.orig,
             w.win_off,
             u64::from(w.win_len),
             w.buf.as_mut_ptr().cast::<c_void>(),
             err,
-        )
-    };
-    if !st.is_ok() {
-        w.win_len = 0;
-        return st;
-    }
-    let start = (abs_off - w.win_off) as usize;
-    // SAFETY: copies requested slice from refilled buffer.
-    unsafe {
+        );
+        if !st.is_ok() {
+            w.win_len = 0;
+            return st;
+        }
+        let start = (abs_off - w.win_off) as usize;
+
         ptr::copy_nonoverlapping(w.buf.as_ptr().add(start), dst.cast::<u8>(), len as usize);
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Callback invoked by `SiftScopeSection.read` for windowed L1 section.
@@ -485,22 +466,19 @@ pub(crate) unsafe fn sift_rs_f2a_merge_win_l1_read(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit and borrows `sw`.
-    let sw = unsafe {
-        sift_f2a_phase_visit_merge(3);
-        &mut *arg
-    };
-    if off < sw.nodes_abs {
-        // SAFETY: reads payload bytes directly via original reader.
-        unsafe { sift_f2a_sec_call_read(&sw.l1_nodes.orig, off, len, dst, err) }
-    } else if !sw.has_l1_hi || off < sw.hi_abs {
-        // SAFETY: reads L1 node descriptor through window.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sw = {
+            sift_f2a_phase_visit_merge(3);
+            &mut *arg
+        };
+        if off < sw.nodes_abs {
+            sift_f2a_sec_call_read(&sw.l1_nodes.orig, off, len, dst, err)
+        } else if !sw.has_l1_hi || off < sw.hi_abs {
             sift_rs_f2a_merge_sec_win_read(ptr::from_mut(&mut sw.l1_nodes), off, len, dst, err)
+        } else {
+            sift_rs_f2a_merge_sec_win_read(ptr::from_mut(&mut sw.l1_hi), off, len, dst, err)
         }
-    } else {
-        // SAFETY: reads L1 high-offset through window.
-        unsafe { sift_rs_f2a_merge_sec_win_read(ptr::from_mut(&mut sw.l1_hi), off, len, dst, err) }
     }
 }
 
@@ -515,54 +493,49 @@ pub(crate) unsafe fn sift_rs_f2a_merge_win_excl_read(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit and borrows `sw`.
-    let sw = unsafe {
-        sift_f2a_phase_visit_merge(4);
-        &mut *arg
-    };
-    let fsz = size_of::<SiftScopeExclFooterC>() as u64;
-    if !sw.has_excl_ft && off == sw.excl_ft_abs && len == fsz {
-        // SAFETY: reads excl footer once.
-        crate::try_status!(unsafe {
-            sift_f2a_sec_call_read(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sw = {
+            sift_f2a_phase_visit_merge(4);
+            &mut *arg
+        };
+        let fsz = size_of::<SiftScopeExclFooterC>() as u64;
+        if !sw.has_excl_ft && off == sw.excl_ft_abs && len == fsz {
+            crate::try_status!(sift_f2a_sec_call_read(
                 &sw.excl_keys.orig,
                 off,
                 len,
                 ptr::from_mut(&mut sw.excl_ft).cast::<c_void>(),
                 err,
-            )
-        });
-        let kbytes = u64::from(sw.excl_ft.nkeys) * (size_of::<SiftScopeExclKeyC>() as u64);
-        if sw.excl_ft.keys_off <= sw.excl_keys.orig.len
-            && kbytes <= sw.excl_keys.orig.len - sw.excl_ft.keys_off
-        {
-            sw.excl_keys.min_off = sw.excl_keys.orig.off + sw.excl_ft.keys_off;
-            sw.excl_keys.max_end = sw.excl_keys.min_off + kbytes;
-        }
-        sw.has_excl_ft = true;
-        // SAFETY: copies cached footer to `dst`.
-        unsafe {
+            ));
+            let kbytes = u64::from(sw.excl_ft.nkeys) * (size_of::<SiftScopeExclKeyC>() as u64);
+            if sw.excl_ft.keys_off <= sw.excl_keys.orig.len
+                && kbytes <= sw.excl_keys.orig.len - sw.excl_ft.keys_off
+            {
+                sw.excl_keys.min_off = sw.excl_keys.orig.off + sw.excl_ft.keys_off;
+                sw.excl_keys.max_end = sw.excl_keys.min_off + kbytes;
+            }
+            sw.has_excl_ft = true;
+
             ptr::copy_nonoverlapping(
                 ptr::from_ref(&sw.excl_ft).cast::<u8>(),
                 dst.cast::<u8>(),
                 fsz as usize,
             );
+
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    if sw.has_excl_ft && off == sw.excl_ft_abs && len == fsz {
-        // SAFETY: returns cached footer.
-        unsafe {
+        if sw.has_excl_ft && off == sw.excl_ft_abs && len == fsz {
             ptr::copy_nonoverlapping(
                 ptr::from_ref(&sw.excl_ft).cast::<u8>(),
                 dst.cast::<u8>(),
                 fsz as usize,
             );
+
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
+        sift_rs_f2a_merge_sec_win_read(ptr::from_mut(&mut sw.excl_keys), off, len, dst, err)
     }
-    // SAFETY: reads excl keys through window.
-    unsafe { sift_rs_f2a_merge_sec_win_read(ptr::from_mut(&mut sw.excl_keys), off, len, dst, err) }
 }
 
 unsafe fn merge_win_setup(m: &mut SiftScopeMetaC, sw: *mut MergeSrcWin) {

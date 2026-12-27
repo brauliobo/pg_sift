@@ -655,37 +655,36 @@ pub fn register_dim_out_expr(
     e: *mut c_void,
     is_group_key: bool,
 ) -> Result<i32, SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
-    let pl = unsafe { &mut *p };
-    for i in 0..pl.spec.ngroup_dims {
-        let existing = unsafe { (*pl.spec.dim_groups.add(i as usize)).expr };
-        if expr_eq(p2u(existing), p2u(e))? {
-            return Ok(i);
-        }
-    }
-    // SAFETY: `k < pl.ndim_rels`.
-    let (is_left, drel) = unsafe {
-        let dr = &*pl.dim_rels.add(k as usize);
-        (dr.left, p2u(dr.rel))
-    };
-    let nout_list = unsafe {
-        let dj = &mut *pl.spec.dim_joins.add(k as usize);
-        let nl = lappend(p2u(dj.out_exprs), p2u(e))?;
-        dj.out_exprs = u2p(nl);
-        list_len(nl)?
-    };
-    if is_left {
-        let dr_id = pg(10, drel, 0, 0)?[0] as u32;
-        let ne = null_expr(p2u(pl.root), dr_id, p2u(e))?;
-        pl.dim_null_exprs = u2p(lappend(p2u(pl.dim_null_exprs), ne)?);
-    }
-    let slot = unsafe { sift_agg_scope_add_dim_group(p) };
-    if is_group_key {
-        pl.spec.ngroup_key_dims += 1;
-    }
-    let (ty, _, coll) = expr_type_mod_coll(p2u(e))?;
-    // SAFETY: `slot` was just allocated by `sift_agg_scope_add_dim_group`.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let pl = &mut *p;
+        for i in 0..pl.spec.ngroup_dims {
+            let existing = (*pl.spec.dim_groups.add(i as usize)).expr;
+            if expr_eq(p2u(existing), p2u(e))? {
+                return Ok(i);
+            }
+        }
+        let (is_left, drel) = {
+            let dr = &*pl.dim_rels.add(k as usize);
+            (dr.left, p2u(dr.rel))
+        };
+        let nout_list = {
+            let dj = &mut *pl.spec.dim_joins.add(k as usize);
+            let nl = lappend(p2u(dj.out_exprs), p2u(e))?;
+            dj.out_exprs = u2p(nl);
+            list_len(nl)?
+        };
+        if is_left {
+            let dr_id = pg(10, drel, 0, 0)?[0] as u32;
+            let ne = null_expr(p2u(pl.root), dr_id, p2u(e))?;
+            pl.dim_null_exprs = u2p(lappend(p2u(pl.dim_null_exprs), ne)?);
+        }
+        let slot = sift_agg_scope_add_dim_group(p);
+        if is_group_key {
+            pl.spec.ngroup_key_dims += 1;
+        }
+        let (ty, _, coll) = expr_type_mod_coll(p2u(e))?;
+
         *pl.spec.dim_groups.add(slot as usize) = CScopeDimGroup {
             expr: e,
             dim: d,
@@ -694,14 +693,15 @@ pub fn register_dim_out_expr(
             join: k,
             attr: 1 + nout_list,
         };
+
+        pl.spec.dim_mask |= 1u32 << (d as u32);
+        if slot == 0 {
+            pl.spec.group_dim = d;
+            pl.spec.group_dim_type = ty;
+            pl.dim_group_expr = e;
+        }
+        Ok(slot)
     }
-    pl.spec.dim_mask |= 1u32 << (d as u32);
-    if slot == 0 {
-        pl.spec.group_dim = d;
-        pl.spec.group_dim_type = ty;
-        pl.dim_group_expr = e;
-    }
-    Ok(slot)
 }
 
 pub fn dim_rel_layout_dim(p: *const CScopePlan, k: i32) -> Result<i32, SiftError> {

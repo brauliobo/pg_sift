@@ -25,33 +25,32 @@ unsafe fn ef_hdr(
     chk: bool,
     b: &mut EfBlk,
 ) -> Result<(), *const c_char> {
-    // SAFETY: blob is padded with SIFT_KERN_PAD zero bytes.
-    let (d, p1) = unsafe { get_varint_padded(p) }?;
-    // SAFETY: blob is padded with SIFT_KERN_PAD zero bytes.
-    let (u1, p2) = unsafe { get_varint_padded(p1) }?;
-    if chk && (p2 > end || u1 + 1 < u64::from(cnt) || prev + d + u1 >= lim) {
-        return Err(c"LIST block header is out of bounds".as_ptr());
-    }
-    b.x0 = prev + d;
-    b.u = u1 + 1;
-    b.cnt = cnt;
-    b.l = ef_l(b.u, cnt);
-    let lows = ef_lows(cnt, b.l);
-    let highs = ef_highs(b.u, cnt, b.l);
-    if chk {
-        // SAFETY: `p2 <= end` verified above.
-        let rem = unsafe { end.offset_from(p2) } as usize;
-        if rem < lows + highs {
-            return Err(c"LIST block overruns the blob".as_ptr());
-        }
-    }
-    b.lows = p2;
-    // SAFETY: `lows` and `highs` validated against `end`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (d, p1) = get_varint_padded(p)?;
+        let (u1, p2) = get_varint_padded(p1)?;
+        if chk && (p2 > end || u1 + 1 < u64::from(cnt) || prev + d + u1 >= lim) {
+            return Err(c"LIST block header is out of bounds".as_ptr());
+        }
+        b.x0 = prev + d;
+        b.u = u1 + 1;
+        b.cnt = cnt;
+        b.l = ef_l(b.u, cnt);
+        let lows = ef_lows(cnt, b.l);
+        let highs = ef_highs(b.u, cnt, b.l);
+        if chk {
+            let rem = end.offset_from(p2) as usize;
+            if rem < lows + highs {
+                return Err(c"LIST block overruns the blob".as_ptr());
+            }
+        }
+        b.lows = p2;
+
         b.highs = p2.add(lows);
         b.end = b.highs.add(highs);
+
+        Ok(())
     }
-    Ok(())
 }
 
 unsafe fn ef_slice(
@@ -63,39 +62,37 @@ unsafe fn ef_slice(
     out: *mut u64,
     next: &mut u64,
 ) -> u32 {
-    let l = b.l;
-    let mask = (1u64 << l) - 1;
-    let omask = (1u64 << ob) - 1;
-    // SAFETY: `b.highs <= b.end`.
-    let nw = (unsafe { b.end.offset_from(b.highs) } as usize).div_ceil(8);
-    let mut n = 0u32;
-    let start_wi = (pos / 64) as usize;
-    let mut wi = start_wi;
-    while wi < nw && n < m && k < b.cnt {
-        // SAFETY: `b.highs + 8 * wi <= b.end`.
-        let mut w = unsafe { ld_upto8(b.highs.add(8 * wi), b.end) };
-        if wi == start_wi {
-            w &= !0u64 << (pos % 64);
-        }
-        while w != 0 && n < m && k < b.cnt {
-            let bit = (64 * wi) as u64 + u64::from(w.trailing_zeros());
-            let lp = u64::from(k) * u64::from(l);
-            // SAFETY: `b.lows + (lp >> 3) <= b.highs`.
-            let lo =
-                (unsafe { ld_upto8(b.lows.add((lp >> 3) as usize), b.highs) } >> (lp & 7)) & mask;
-            let x = b.x0 + (((bit - u64::from(k)) << l) | lo);
-            // SAFETY: `n < m`, `out[..m]` is writable.
-            unsafe {
-                *out.add(n as usize) = sift_tid((x >> ob) as u32, ((x & omask) + 1) as u32);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let l = b.l;
+        let mask = (1u64 << l) - 1;
+        let omask = (1u64 << ob) - 1;
+        let nw = (b.end.offset_from(b.highs) as usize).div_ceil(8);
+        let mut n = 0u32;
+        let start_wi = (pos / 64) as usize;
+        let mut wi = start_wi;
+        while wi < nw && n < m && k < b.cnt {
+            let mut w = ld_upto8(b.highs.add(8 * wi), b.end);
+            if wi == start_wi {
+                w &= !0u64 << (pos % 64);
             }
-            *next = bit + 1;
-            w &= w - 1;
-            k += 1;
-            n += 1;
+            while w != 0 && n < m && k < b.cnt {
+                let bit = (64 * wi) as u64 + u64::from(w.trailing_zeros());
+                let lp = u64::from(k) * u64::from(l);
+                let lo = (ld_upto8(b.lows.add((lp >> 3) as usize), b.highs) >> (lp & 7)) & mask;
+                let x = b.x0 + (((bit - u64::from(k)) << l) | lo);
+                {
+                    *out.add(n as usize) = sift_tid((x >> ob) as u32, ((x & omask) + 1) as u32);
+                }
+                *next = bit + 1;
+                w &= w - 1;
+                k += 1;
+                n += 1;
+            }
+            wi += 1;
         }
-        wi += 1;
+        n
     }
-    n
 }
 
 unsafe fn ef_decode(b: &EfBlk, ob: u32, out: *mut u64) -> Result<(), *const c_char> {
@@ -121,7 +118,7 @@ unsafe fn ef_rank(b: &EfBlk, h: u64) -> (u32, u64) {
     (k, pos)
 }
 
-unsafe fn ls_slice(ls: &mut super::SiftCurLs, target: u32) -> Result<(), *const c_char> {
+fn ls_slice(ls: &mut super::SiftCurLs, target: u32) -> Result<(), *const c_char> {
     // SAFETY: The LIST block and cursor buffers are valid.
     unsafe {
         let b = ls.cb;
@@ -149,7 +146,7 @@ unsafe fn ls_slice(ls: &mut super::SiftCurLs, target: u32) -> Result<(), *const 
     Ok(())
 }
 
-unsafe fn ls_at(
+fn ls_at(
     ls: &mut super::SiftCurLs,
     no_tf: bool,
     i: &mut u32,

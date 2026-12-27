@@ -178,20 +178,20 @@ pub unsafe extern "C" fn sift_agg_spec_count_only(spec: *const CSiftAggSpec) -> 
 /// `g` must be a valid `SiftAggGroup` pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_add_rows(g: *mut CSiftAggGroup, n: u64) {
-    // SAFETY: `g` is null-checked; `set[0].plain` covers `spec.naggs`.
-    let Some(grp) = (unsafe { g.as_mut() }) else {
-        return;
-    };
-    // SAFETY: caller upholds C-ABI pointer and bounds invariants.
-    let (spec, set0) = unsafe { (&*grp.spec, &mut *grp.set) };
-    let naggs = spec.naggs.max(0) as usize;
-    // SAFETY: caller upholds C-ABI pointer and bounds invariants.
-    let plain = unsafe { opt_slice_mut(set0.plain, naggs) };
-    for acc in plain {
-        acc.n += n as i64;
-    }
-    if spec.constant_groups && n > 0 {
-        set0.plain_row = true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(grp) = g.as_mut() else {
+            return;
+        };
+        let (spec, set0) = (&*grp.spec, &mut *grp.set);
+        let naggs = spec.naggs.max(0) as usize;
+        let plain = opt_slice_mut(set0.plain, naggs);
+        for acc in plain {
+            acc.n += n as i64;
+        }
+        if spec.constant_groups && n > 0 {
+            set0.plain_row = true;
+        }
     }
 }
 
@@ -205,31 +205,31 @@ pub unsafe extern "C" fn group_group_hash(
     klen: u32,
     nulls: u64,
 ) -> u64 {
-    // SAFETY: `set` and `key` satisfy caller invariants.
-    let Some(st) = (unsafe { set.as_ref() }) else {
-        return 0;
-    };
-    if st.wide {
-        // SAFETY: `sift_aggk_hash_bytes` reads `klen` bytes from `key`.
-        return hash1(unsafe { crate::hooks::sift_aggk_hash_bytes(key, klen) } ^ nulls);
-    }
-    if st.packed {
-        // SAFETY: `key` covers 16 readable bytes (`SiftInlineKey16`).
-        let bytes = unsafe { opt_slice(key.cast::<u8>(), 16) };
-        let u0 = u64::from_ne_bytes([
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(st) = set.as_ref() else {
+            return 0;
+        };
+        if st.wide {
+            return hash1(crate::hooks::sift_aggk_hash_bytes(key, klen) ^ nulls);
+        }
+        if st.packed {
+            let bytes = opt_slice(key.cast::<u8>(), 16);
+            let u0 = u64::from_ne_bytes([
+                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            ]);
+            let u1 = u64::from_ne_bytes([
+                bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14],
+                bytes[15],
+            ]);
+            return hash1(u0 ^ hash1(u1));
+        }
+        let bytes = opt_slice(key.cast::<u8>(), 8);
+        let x = i64::from_ne_bytes([
             bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
         ]);
-        let u1 = u64::from_ne_bytes([
-            bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15],
-        ]);
-        return hash1(u0 ^ hash1(u1));
+        hash1(x as u64)
     }
-    // SAFETY: `key` covers 8 readable bytes (`int64`).
-    let bytes = unsafe { opt_slice(key.cast::<u8>(), 8) };
-    let x = i64::from_ne_bytes([
-        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-    ]);
-    hash1(x as u64)
 }
 
 // ============================================================================
@@ -326,46 +326,45 @@ pub unsafe fn group_merge_acc_run(
     d: *mut CAggAcc,
     s: *const CAggAcc,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointers are valid.
-    let (call, dst_c, src_c) = unsafe { (&*a, &mut *d, &*s) };
-    match call.kind {
-        SAGG_COUNT | SAGG_COUNT_STAR => {
-            dst_c.n += src_c.n;
-            dst_c.aux += src_c.aux;
-            return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (call, dst_c, src_c) = (&*a, &mut *d, &*s);
+        match call.kind {
+            SAGG_COUNT | SAGG_COUNT_STAR => {
+                dst_c.n += src_c.n;
+                dst_c.aux += src_c.aux;
+                return Ok(());
+            }
+            SAGG_COUNT_DISTINCT => {
+                dst_c.v0 = dst_c.v0.wrapping_add(src_c.v0);
+                dst_c.aux |= src_c.aux;
+                return Ok(());
+            }
+            _ => {}
         }
-        SAGG_COUNT_DISTINCT => {
-            dst_c.v0 = dst_c.v0.wrapping_add(src_c.v0);
-            dst_c.aux |= src_c.aux;
-            return Ok(());
+        if is_gen_kind(call.kind) {
+            let mut ha = CGrpArgs {
+                g,
+                ptr_a: a.cast_mut().cast(),
+                ptr_b: d.cast(),
+                ptr_c: s.cast_mut().cast(),
+                ..CGrpArgs::default()
+            };
+            return host_op(GOP_GEN_COMBINE, &mut ha);
         }
-        _ => {}
+        if is_ext_call(call.kind, call.arg.typid) {
+            return sift_pg_base::host_result!(sift_rs_group_ext_merge(g.cast(), a.cast(), d, s));
+        }
+        let op = classify_acc_op(call.kind, call.arg.typid, call.arg.derive, exact_float());
+        let nmask = nan_mask(agg_nan_op_index(call.kind, call.arg.typid));
+        let mut dv = to_acc(dst_c);
+        let sv = to_acc(src_c);
+        if let Err(e) = acc_combine(op, nmask, &mut dv, &sv) {
+            raise_fold_err(e)?;
+        }
+        write_acc(dst_c, dv);
+        Ok(())
     }
-    if is_gen_kind(call.kind) {
-        let mut ha = CGrpArgs {
-            g,
-            ptr_a: a.cast_mut().cast(),
-            ptr_b: d.cast(),
-            ptr_c: s.cast_mut().cast(),
-            ..CGrpArgs::default()
-        };
-        return host_op(GOP_GEN_COMBINE, &mut ha);
-    }
-    if is_ext_call(call.kind, call.arg.typid) {
-        return unsafe {
-            // SAFETY: delegates directly to `sift_rs_group_ext_merge`.
-            sift_pg_base::host_result!(sift_rs_group_ext_merge(g.cast(), a.cast(), d, s))
-        };
-    }
-    let op = classify_acc_op(call.kind, call.arg.typid, call.arg.derive, exact_float());
-    let nmask = nan_mask(agg_nan_op_index(call.kind, call.arg.typid));
-    let mut dv = to_acc(dst_c);
-    let sv = to_acc(src_c);
-    if let Err(e) = acc_combine(op, nmask, &mut dv, &sv) {
-        raise_fold_err(e)?;
-    }
-    write_acc(dst_c, dv);
-    Ok(())
 }
 
 pub unsafe fn group_presize_set_run(
@@ -406,12 +405,12 @@ pub unsafe fn sift_rs_group_fold_row(
     r: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: caller upholds C-ABI pointer invariants.
-            unsafe { group_fold_row_run(g, a, acc, v, v2, r) }
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || group_fold_row_run(g, a, acc, v, v2, r);
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 
@@ -421,12 +420,12 @@ pub unsafe fn sift_rs_group_append_key_str(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: caller upholds C-ABI pointer invariants.
-            unsafe { group_append_key_str_run(g, p, len) }
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || group_append_key_str_run(g, p, len);
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 
@@ -438,12 +437,12 @@ pub unsafe fn sift_rs_group_update_set(
     argvec: *const *mut CSiftVec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: caller upholds C-ABI pointer invariants.
-            unsafe { group_update_set_run(g, only, bs, keyvec.cast(), argvec.cast()) }
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || group_update_set_run(g, only, bs, keyvec.cast(), argvec.cast());
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 
@@ -454,11 +453,11 @@ pub unsafe fn sift_rs_group_merge_acc(
     s: *const CAggAcc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: caller upholds C-ABI pointer invariants.
-            unsafe { group_merge_acc_run(g, a, d, s) }
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || group_merge_acc_run(g, a, d, s);
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }

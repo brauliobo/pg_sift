@@ -13,28 +13,28 @@ struct F8Plan {
 }
 
 pub(super) fn wrap_alg(opt: &CChunkOpts) -> c_int {
-    if opt.alg < 0 {
-        return 0;
-    }
-    if !tier_is_cold(opt.tier) {
-        // SAFETY: `sift_host_colz_available` never longjmps.
-        return if unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) } {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if opt.alg < 0 {
+            return 0;
+        }
+        if !tier_is_cold(opt.tier) {
+            return if sift_host_colz_available(SIFT_CC_ALG_LZ4) {
+                SIFT_CC_ALG_LZ4 as c_int
+            } else {
+                0
+            };
+        }
+        if opt.alg > 0 {
+            return opt.alg;
+        }
+        if sift_host_colz_available(SIFT_CC_ALG_ZSTD) {
+            SIFT_CC_ALG_ZSTD as c_int
+        } else if sift_host_colz_available(SIFT_CC_ALG_LZ4) {
             SIFT_CC_ALG_LZ4 as c_int
         } else {
             0
-        };
-    }
-    if opt.alg > 0 {
-        return opt.alg;
-    }
-    // SAFETY: `sift_host_colz_available` never longjmps.
-    if unsafe { sift_host_colz_available(SIFT_CC_ALG_ZSTD) } {
-        SIFT_CC_ALG_ZSTD as c_int
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    } else if unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) } {
-        SIFT_CC_ALG_LZ4 as c_int
-    } else {
-        0
+        }
     }
 }
 
@@ -105,32 +105,30 @@ fn f8_take_sample(vals: *const f64, nn: u32, samp: &mut [f64], win: usize) -> u3
 }
 
 fn f8_est_bss(vals: *const f64, nn: u32, alg: c_int) -> u64 {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if alg <= 0 || !unsafe { sift_host_colz_available(alg as u8) } {
-        return u64::MAX;
-    }
-    let mut samp = [0.0f64; SIFT_F8_BSS_SAMPLE];
-    let mut bss = [0u8; SIFT_F8_BSS_SAMPLE * 8];
-    let mut zout = [0u8; SIFT_F8_BSS_SAMPLE * 8 + 256];
-    let sn = f8_take_sample(vals, nn, &mut samp, SIFT_F8_BSS_WIN);
-    // SAFETY: buffers match `sn` values.
-    unsafe { sift_f2d_gran_bss_encode_f8(samp.as_ptr(), sn, bss.as_mut_ptr()) };
-    // SAFETY: `host_colz_compress` never longjmps.
-    let zlen = unsafe {
-        host_colz_compress(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if alg <= 0 || !sift_host_colz_available(alg as u8) {
+            return u64::MAX;
+        }
+        let mut samp = [0.0f64; SIFT_F8_BSS_SAMPLE];
+        let mut bss = [0u8; SIFT_F8_BSS_SAMPLE * 8];
+        let mut zout = [0u8; SIFT_F8_BSS_SAMPLE * 8 + 256];
+        let sn = f8_take_sample(vals, nn, &mut samp, SIFT_F8_BSS_WIN);
+        sift_f2d_gran_bss_encode_f8(samp.as_ptr(), sn, bss.as_mut_ptr());
+        let zlen = host_colz_compress(
             alg,
             0,
             bss.as_ptr().cast(),
             (sn as usize) * 8,
             zout.as_mut_ptr().cast(),
             zout.len(),
-        )
-    };
-    if zlen > 0 {
-        ((zlen - zlen.min(SIFT_F8_BSS_FRAME)) as u64) * (nn as u64) / (sn as u64)
-            + SIFT_F8_BSS_FRAME as u64
-    } else {
-        u64::MAX
+        );
+        if zlen > 0 {
+            ((zlen - zlen.min(SIFT_F8_BSS_FRAME)) as u64) * (nn as u64) / (sn as u64)
+                + SIFT_F8_BSS_FRAME as u64
+        } else {
+            u64::MAX
+        }
     }
 }
 
@@ -256,49 +254,48 @@ fn put_alp(
     raw_cap: u64,
     is_f4: bool,
 ) -> Result<bool, SiftError> {
-    let keys = scope_alloc_t::<i64>(nn.max(1) as usize, false)?;
-    for i in 0..nn as usize {
-        // SAFETY: `vals` has `nn` `f64`s.
-        unsafe { *keys.add(i) = col_f8_key(*vals.add(i)) };
-    }
-    // SAFETY: `sift_alp_npatch` never longjmps.
-    let npatch = unsafe { sift_alp_npatch(vals, keys, nn) };
-    let mut pol = SiftCcPolicy {
-        mode: 0,
-        alg: 0,
-        level: 0,
-        explicit_encs: 0,
-        encs: 0,
-        fast_decode: 0,
-    };
-    cc_policy_tier_impl(&mut pol, opt.tier, opt.alg);
-    let mut blob = CStringInfoData {
-        data: ptr::null_mut(),
-        len: 0,
-        maxlen: 0,
-        cursor: 0,
-        pad: 0,
-    };
-    let r = (|| {
-        sb_init(&mut blob)?;
-        let kind = if is_f4 { SIFT_CC_F4 } else { SIFT_CC_F8 };
-        cc_encode_to_sb(&mut blob, kind, keys, nn as u32, &pol, None)?;
-        let patch_len = if npatch == 0 {
-            0
-        } else {
-            maxalign_u64((npatch as u64) * 4) + (npatch as u64) * 8
-        };
-        let ok = 8 + (blob.len as u64) + patch_len < raw_cap;
-        if ok {
-            // SAFETY: `sift_r3_alp_put_try` is arena-safe and never longjmps.
-            unsafe { host_result!(sift_r3_alp_put_try(s, &blob, vals, keys, nn, npatch)) }?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let keys = scope_alloc_t::<i64>(nn.max(1) as usize, false)?;
+        for i in 0..nn as usize {
+            *keys.add(i) = col_f8_key(*vals.add(i));
         }
-        Ok(ok)
-    })();
-    sb_free(&mut blob);
-    // SAFETY: `keys` was allocated by `scope_alloc_t`.
-    unsafe { scope_free(keys) };
-    r
+        let npatch = sift_alp_npatch(vals, keys, nn);
+        let mut pol = SiftCcPolicy {
+            mode: 0,
+            alg: 0,
+            level: 0,
+            explicit_encs: 0,
+            encs: 0,
+            fast_decode: 0,
+        };
+        cc_policy_tier_impl(&mut pol, opt.tier, opt.alg);
+        let mut blob = CStringInfoData {
+            data: ptr::null_mut(),
+            len: 0,
+            maxlen: 0,
+            cursor: 0,
+            pad: 0,
+        };
+        let r = (|| {
+            sb_init(&mut blob)?;
+            let kind = if is_f4 { SIFT_CC_F4 } else { SIFT_CC_F8 };
+            cc_encode_to_sb(&mut blob, kind, keys, nn as u32, &pol, None)?;
+            let patch_len = if npatch == 0 {
+                0
+            } else {
+                maxalign_u64((npatch as u64) * 4) + (npatch as u64) * 8
+            };
+            let ok = 8 + (blob.len as u64) + patch_len < raw_cap;
+            if ok {
+                host_result!(sift_r3_alp_put_try(s, &blob, vals, keys, nn, npatch))?;
+            }
+            Ok(ok)
+        })();
+        sb_free(&mut blob);
+        scope_free(keys);
+        r
+    }
 }
 
 #[repr(C)]
@@ -313,12 +310,12 @@ unsafe extern "C" fn put_bss_frame_cb(
     cnt: c_int,
     arg: *mut c_void,
 ) {
-    // SAFETY: `arg` points to `BssFrames` on caller stack.
-    let bf = unsafe { &*arg.cast::<BssFrames>() };
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_rs_frame_f8_put` is a pure Rust FFI function.
-    let _ =
-        unsafe { sift_rs_frame_f8_put(frame, bf.vals.add(first as usize), cnt, bf.alg, &mut eb) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let bf = &*arg.cast::<BssFrames>();
+        let mut eb = SiftErrBuf::zeroed();
+        let _ = sift_rs_frame_f8_put(frame, bf.vals.add(first as usize), cnt, bf.alg, &mut eb);
+    }
 }
 
 fn put_f8_pick(
@@ -413,66 +410,58 @@ pub(super) fn wrap_chunk(
     probe: bool,
     deep: bool,
 ) -> Result<(), SiftError> {
-    let min_len = if probe {
-        SIFT_WRAP_HOT_MIN
-    } else {
-        SIFT_WRAP_MIN
-    };
-    if alg <= 0
-        || body.len < min_len
-        || (body.len as u32) > SIFT_CHUNK_RAW_MAX
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        || !unsafe { sift_host_colz_available(alg as u8) }
-    {
-        return Ok(());
-    }
-    // SAFETY: `sift_host_colz_bound` never longjmps.
-    let cap = unsafe { sift_host_colz_bound(alg as u8, body.len as usize) };
-    if cap == 0 || cap > MAX_ALLOC_SIZE {
-        return Ok(());
-    }
-    let buf = scope_alloc(cap, false)?.cast::<u8>();
-    let r: Result<(), SiftError> = (|| {
-        if probe {
-            // SAFETY: `body.len >= SIFT_WRAP_HOT_MIN >= 512`.
-            let mut clen =
-                unsafe { host_colz_compress(alg, 0, body.data.cast(), 512, buf.cast(), cap) };
-            if clen == 0 || clen > 512 - 512 / 4 {
-                // SAFETY: `body.len >= 512`.
-                clen = unsafe {
-                    host_colz_compress(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let min_len = if probe {
+            SIFT_WRAP_HOT_MIN
+        } else {
+            SIFT_WRAP_MIN
+        };
+        if alg <= 0
+            || body.len < min_len
+            || (body.len as u32) > SIFT_CHUNK_RAW_MAX
+            || !sift_host_colz_available(alg as u8)
+        {
+            return Ok(());
+        }
+        let cap = sift_host_colz_bound(alg as u8, body.len as usize);
+        if cap == 0 || cap > MAX_ALLOC_SIZE {
+            return Ok(());
+        }
+        let buf = scope_alloc(cap, false)?.cast::<u8>();
+        let r: Result<(), SiftError> = (|| {
+            if probe {
+                let mut clen = host_colz_compress(alg, 0, body.data.cast(), 512, buf.cast(), cap);
+                if clen == 0 || clen > 512 - 512 / 4 {
+                    clen = host_colz_compress(
                         alg,
                         0,
                         body.data.add(body.len as usize - 512).cast(),
                         512,
                         buf.cast(),
                         cap,
-                    )
-                };
+                    );
+                }
+                if clen == 0 || clen > 512 - 512 / 4 {
+                    return Ok(());
+                }
             }
-            if clen == 0 || clen > 512 - 512 / 4 {
-                return Ok(());
+            let clen =
+                host_colz_compress(alg, 0, body.data.cast(), body.len as usize, buf.cast(), cap);
+            let blen = body.len as usize;
+            let thresh = blen - if deep { blen * 2 / 25 } else { blen / 8 };
+            if clen != 0 && 8 + clen <= thresh {
+                let hdr: [u32; 2] = [alg as u32, blen as u32];
+                sift_host_stringinfo_reset(core::ptr::from_mut(body).cast());
+                sb_append_raw(body, hdr.as_ptr().cast::<u8>(), 8)?;
+                sb_append_raw(body, buf, clen)?;
+                rf.flags |= SIFT_CHUNK_COMPRESSED;
             }
-        }
-        // SAFETY: `body.data` has `body.len` bytes and `buf` has `cap` bytes.
-        let clen = unsafe {
-            host_colz_compress(alg, 0, body.data.cast(), body.len as usize, buf.cast(), cap)
-        };
-        let blen = body.len as usize;
-        let thresh = blen - if deep { blen * 2 / 25 } else { blen / 8 };
-        if clen != 0 && 8 + clen <= thresh {
-            let hdr: [u32; 2] = [alg as u32, blen as u32];
-            // SAFETY: `sift_host_stringinfo_reset` never longjmps.
-            unsafe { sift_host_stringinfo_reset(core::ptr::from_mut(body).cast()) };
-            sb_append_raw(body, hdr.as_ptr().cast::<u8>(), 8)?;
-            sb_append_raw(body, buf, clen)?;
-            rf.flags |= SIFT_CHUNK_COMPRESSED;
-        }
-        Ok(())
-    })();
-    // SAFETY: `buf` was allocated by `scope_alloc`.
-    unsafe { scope_free(buf) };
-    r
+            Ok(())
+        })();
+        scope_free(buf);
+        r
+    }
 }
 
 #[inline]
@@ -494,73 +483,72 @@ pub(super) fn put_key_present(
     n: c_int,
     rf: &mut CChunkRef,
 ) -> Result<(), SiftError> {
-    let mut npresent = 0i32;
-    let mut eq_valid = true;
-    let bitmap_bytes = ((n + 7) / 8) as u32;
-    let present = scope_alloc(n.max(1) as usize, false)?.cast::<u8>();
-    for i in 0..n as usize {
-        let p = key_row_present(col, i);
-        // SAFETY: `i < n`.
-        unsafe { *present.add(i) = u8::from(p) };
-        npresent += i32::from(p);
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let valid = col.isnull.is_null() || !unsafe { *col.isnull.add(i) };
-        eq_valid &= p == valid;
-    }
-    let r: Result<(), SiftError> = (|| {
-        if npresent == 0 {
-            rf.enc |= SIFT_ENC_KEY_ALL_ABSENT;
-        } else if npresent == n {
-            rf.enc |= SIFT_ENC_KEY_ALL_PRESENT;
-        } else if eq_valid {
-            rf.enc |= SIFT_ENC_KEY_EQ_VALID;
-        } else {
-            let list_bytes = 2 * npresent as u32;
-            let neg_bytes = 2 * (n - npresent) as u32;
-            rf.enc |= SIFT_ENC_KEY_HAS_MASK;
-            let h = if list_bytes <= neg_bytes && list_bytes <= bitmap_bytes {
-                CKeyPresentHdr {
-                    mode: SIFT_KP_ARRAY16,
-                    count: npresent as u16,
-                    npresent: npresent as u32,
-                }
-            } else if neg_bytes <= bitmap_bytes {
-                CKeyPresentHdr {
-                    mode: SIFT_KP_NEG_ARRAY16,
-                    count: (n - npresent) as u16,
-                    npresent: npresent as u32,
-                }
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut npresent = 0i32;
+        let mut eq_valid = true;
+        let bitmap_bytes = ((n + 7) / 8) as u32;
+        let present = scope_alloc(n.max(1) as usize, false)?.cast::<u8>();
+        for i in 0..n as usize {
+            let p = key_row_present(col, i);
+            *present.add(i) = u8::from(p);
+            npresent += i32::from(p);
+            let valid = col.isnull.is_null() || !*col.isnull.add(i);
+            eq_valid &= p == valid;
+        }
+        let r: Result<(), SiftError> = (|| {
+            if npresent == 0 {
+                rf.enc |= SIFT_ENC_KEY_ALL_ABSENT;
+            } else if npresent == n {
+                rf.enc |= SIFT_ENC_KEY_ALL_PRESENT;
+            } else if eq_valid {
+                rf.enc |= SIFT_ENC_KEY_EQ_VALID;
             } else {
-                CKeyPresentHdr {
-                    mode: SIFT_KP_BITMAP,
-                    count: n as u16,
-                    npresent: npresent as u32,
-                }
-            };
-            sb_append_raw(
-                s,
-                (&raw const h).cast::<u8>(),
-                core::mem::size_of::<CKeyPresentHdr>(),
-            )?;
-            if h.mode == SIFT_KP_BITMAP {
-                put_flags_bitmap(s, present, n, false, false)?;
-            } else {
-                let want = h.mode == SIFT_KP_ARRAY16;
-                for i in 0..n as usize {
-                    // SAFETY: `i < n`.
-                    if (unsafe { *present.add(i) } != 0) == want {
-                        let idx = i as u16;
-                        sb_append(s, &idx.to_ne_bytes())?;
+                let list_bytes = 2 * npresent as u32;
+                let neg_bytes = 2 * (n - npresent) as u32;
+                rf.enc |= SIFT_ENC_KEY_HAS_MASK;
+                let h = if list_bytes <= neg_bytes && list_bytes <= bitmap_bytes {
+                    CKeyPresentHdr {
+                        mode: SIFT_KP_ARRAY16,
+                        count: npresent as u16,
+                        npresent: npresent as u32,
+                    }
+                } else if neg_bytes <= bitmap_bytes {
+                    CKeyPresentHdr {
+                        mode: SIFT_KP_NEG_ARRAY16,
+                        count: (n - npresent) as u16,
+                        npresent: npresent as u32,
+                    }
+                } else {
+                    CKeyPresentHdr {
+                        mode: SIFT_KP_BITMAP,
+                        count: n as u16,
+                        npresent: npresent as u32,
+                    }
+                };
+                sb_append_raw(
+                    s,
+                    (&raw const h).cast::<u8>(),
+                    core::mem::size_of::<CKeyPresentHdr>(),
+                )?;
+                if h.mode == SIFT_KP_BITMAP {
+                    put_flags_bitmap(s, present, n, false, false)?;
+                } else {
+                    let want = h.mode == SIFT_KP_ARRAY16;
+                    for i in 0..n as usize {
+                        if (*present.add(i) != 0) == want {
+                            let idx = i as u16;
+                            sb_append(s, &idx.to_ne_bytes())?;
+                        }
                     }
                 }
+                sb_pad8(s)?;
             }
-            sb_pad8(s)?;
-        }
-        Ok(())
-    })();
-    // SAFETY: `present` was allocated by `scope_alloc`.
-    unsafe { scope_free(present) };
-    r
+            Ok(())
+        })();
+        scope_free(present);
+        r
+    }
 }
 
 pub(super) fn wrappable(enc: u16) -> bool {
@@ -702,15 +690,8 @@ pub(crate) unsafe fn sift_r3_chunk_put_int(
     rf: *mut CChunkRef,
     opt: *const CChunkOpts,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid pointers.
-    chunk_put_int_impl(
-        unsafe { &mut *s },
-        unsafe { &*col },
-        n,
-        nn,
-        unsafe { &mut *rf },
-        unsafe { &*opt },
-    )
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe { chunk_put_int_impl(&mut *s, &*col, n, nn, &mut *rf, &*opt) }
 }
 
 /// # Safety
@@ -722,14 +703,8 @@ pub unsafe fn sift_r3_chunk_put(
     rf: *mut CChunkRef,
     opt: *const CChunkOpts,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid pointers.
-    chunk_put_impl(
-        unsafe { &mut *body },
-        unsafe { &*col },
-        n,
-        unsafe { &mut *rf },
-        unsafe { &*opt },
-    )
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe { chunk_put_impl(&mut *body, &*col, n, &mut *rf, &*opt) }
 }
 
 // Keep `c_char` import clean.

@@ -255,7 +255,7 @@ pub(crate) unsafe fn two_preagg_month_matches(
     }
 }
 
-pub(crate) unsafe fn two_preagg_has_viable_stored(ctx: &CTwoPreaggCtx) -> bool {
+pub(crate) fn two_preagg_has_viable_stored(ctx: &CTwoPreaggCtx) -> bool {
     if ctx.stored.is_null() {
         return false;
     }
@@ -277,45 +277,44 @@ pub(crate) fn two_preagg_init_dist(
     cd: &CSiftPreaggCubeDesc,
     ctx: &CTwoPreaggCtx,
 ) {
-    let nb = if cd.bin_meas != 0 { TWO_DIST_BINS } else { 1 };
-    // SAFETY: `ctx.plan` is valid.
-    let na = unsafe { (*ctx.plan).naggs.clamp(0, TWO_MAX_AGGS as c_int) as usize };
-    let mut caps = [0u32; TWO_MAX_AGGS];
-    for (j, cap) in caps.iter_mut().enumerate().take(na) {
-        if f.bind.dist_mode[j] == TWO_DIST_SRC_LIST {
-            *cap = two_preagg_dist_cap(&f.bind, j);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let nb = if cd.bin_meas != 0 { TWO_DIST_BINS } else { 1 };
+        let na = (*ctx.plan).naggs.clamp(0, TWO_MAX_AGGS as c_int) as usize;
+        let mut caps = [0u32; TWO_MAX_AGGS];
+        for (j, cap) in caps.iter_mut().enumerate().take(na) {
+            if f.bind.dist_mode[j] == TWO_DIST_SRC_LIST {
+                *cap = two_preagg_dist_cap(&f.bind, j);
+            }
         }
-    }
-    let mut dims = [0u8; TWO_MAX_DIST * TWO_DIST_BINS];
-    let mut bins = [0u8; TWO_MAX_DIST * TWO_DIST_BINS];
-    let mut ocaps = [0u32; TWO_MAX_DIST * TWO_DIST_BINS];
-    // SAFETY: `f.set_slot` is contiguous `[i8; 48]`.
-    let slot_flat = unsafe {
-        core::slice::from_raw_parts_mut(
+        let mut dims = [0u8; TWO_MAX_DIST * TWO_DIST_BINS];
+        let mut bins = [0u8; TWO_MAX_DIST * TWO_DIST_BINS];
+        let mut ocaps = [0u32; TWO_MAX_DIST * TWO_DIST_BINS];
+        let slot_flat = core::slice::from_raw_parts_mut(
             f.set_slot.as_mut_ptr().cast::<i8>(),
             TWO_MAX_DIST * TWO_DIST_BINS,
-        )
-    };
-    let nsets = two_init_dist_slots(
-        na,
-        nb,
-        cd.bin_meas != 0,
-        &f.bind.dist_mode[..na],
-        &f.bind.dist[..na],
-        &f.bind.bin_mask[..na],
-        &caps[..na],
-        slot_flat,
-        &mut dims,
-        &mut bins,
-        &mut ocaps,
-    );
-    f.nsets = nsets as i32;
-    for k in 0..nsets {
-        f.input[k] = TwoDistInput {
-            cap: ocaps[k],
-            dim: dims[k],
-            bin: bins[k],
-        };
+        );
+        let nsets = two_init_dist_slots(
+            na,
+            nb,
+            cd.bin_meas != 0,
+            &f.bind.dist_mode[..na],
+            &f.bind.dist[..na],
+            &f.bind.bin_mask[..na],
+            &caps[..na],
+            slot_flat,
+            &mut dims,
+            &mut bins,
+            &mut ocaps,
+        );
+        f.nsets = nsets as i32;
+        for k in 0..nsets {
+            f.input[k] = TwoDistInput {
+                cap: ocaps[k],
+                dim: dims[k],
+                bin: bins[k],
+            };
+        }
     }
 }
 

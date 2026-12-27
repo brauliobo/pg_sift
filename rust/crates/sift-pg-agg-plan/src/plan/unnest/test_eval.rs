@@ -311,9 +311,9 @@ unsafe extern "C" fn eval_step_cb(
     chunk: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `arg` points to `SiftAggElemEval`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
             let ee = &mut *arg.cast::<SiftAggElemEval>();
             let st = &*ee.step.add(k as usize);
             let words = cnt.div_ceil(64) as usize;
@@ -384,9 +384,9 @@ unsafe extern "C" fn eval_step_cb(
                 }
             }
             Ok(())
-        }
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 pub unsafe fn elem_eval_inner(
@@ -588,9 +588,9 @@ unsafe extern "C" fn eval_part_cb(
     keep: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `arg` points to `SiftAggRowTests`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
             let t = &*arg.cast::<SiftAggRowTests>();
             let ee = t.ee[k as usize][i as usize];
             if !ee.is_null() {
@@ -601,9 +601,9 @@ unsafe extern "C" fn eval_part_cb(
                 ptr::write_bytes(keep.add(start), 0xff, end.saturating_sub(start));
             }
             Ok(())
-        }
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 unsafe extern "C" fn eval_or_arm_cb(
@@ -616,18 +616,18 @@ unsafe extern "C" fn eval_or_arm_cb(
     any: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `arg` points to `SiftAggRowTests`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
             let t = &*arg.cast::<SiftAggRowTests>();
             let arms = list_nth(t.ors[k as usize], g_idx)?.cast::<SiftAggElemEval>();
             if !arms.is_null() {
                 elem_eval_inner(arms, ev, lo, hi, ptr::null(), any)?;
             }
             Ok(())
-        }
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 unsafe extern "C" fn eval_dim_cb(
@@ -642,9 +642,9 @@ unsafe extern "C" fn eval_dim_cb(
     keep: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `arg` points to `SiftAggRowTests`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
             let t = &mut *arg.cast::<SiftAggRowTests>();
             let dr = t.dim_res[k as usize];
             if !dr.is_null() {
@@ -665,9 +665,9 @@ unsafe extern "C" fn eval_dim_cb(
                 )?;
             }
             Ok(())
-        }
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// Exported C-ABI replacement for `sift_agg_row_tests_eval_mask`.

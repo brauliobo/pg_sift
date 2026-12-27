@@ -155,24 +155,24 @@ pub unsafe fn sift_f2_ux_build_extra(
     len: usize,
     c: *const SiftF2Census,
 ) -> *const c_char {
-    if c.is_null() {
-        // SAFETY: `buf` is valid for `len` bytes.
-        return unsafe { write_cstr_buf(buf, len, "") };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if c.is_null() {
+            return write_cstr_buf(buf, len, "");
+        }
+        let cr = &*c;
+        let mut out = format!(
+            "{} parts, {} granules",
+            fmt_count(cr.parts),
+            fmt_count(cr.granules)
+        );
+        let codecs = fmt_codecs(&cr.codecs);
+        if !codecs.is_empty() {
+            out.push_str(", codecs: ");
+            out.push_str(&codecs);
+        }
+        write_cstr_buf(buf, len, &out)
     }
-    // SAFETY: `c` is valid.
-    let cr = unsafe { &*c };
-    let mut out = format!(
-        "{} parts, {} granules",
-        fmt_count(cr.parts),
-        fmt_count(cr.granules)
-    );
-    let codecs = fmt_codecs(&cr.codecs);
-    if !codecs.is_empty() {
-        out.push_str(", codecs: ");
-        out.push_str(&codecs);
-    }
-    // SAFETY: `buf` is valid for `len` bytes.
-    unsafe { write_cstr_buf(buf, len, &out) }
 }
 
 /// # Safety
@@ -182,30 +182,30 @@ pub unsafe fn sift_f2_ux_choices(
     len: usize,
     c: *const SiftF2Choices,
 ) -> *const c_char {
-    if c.is_null() {
-        // SAFETY: `buf` is valid for `len` bytes.
-        return unsafe { write_cstr_buf(buf, len, "") };
-    }
-    // SAFETY: `c` is valid.
-    let cr = unsafe { &*c };
-    let mut out = String::new();
-    if cr.key_order {
-        out.push_str("key_order");
-    }
-    if cr.paths {
-        if !out.is_empty() {
-            out.push_str(", ");
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if c.is_null() {
+            return write_cstr_buf(buf, len, "");
         }
-        out.push_str("paths");
-    }
-    if cr.scope {
-        if !out.is_empty() {
-            out.push_str(", ");
+        let cr = &*c;
+        let mut out = String::new();
+        if cr.key_order {
+            out.push_str("key_order");
         }
-        out.push_str("scope");
+        if cr.paths {
+            if !out.is_empty() {
+                out.push_str(", ");
+            }
+            out.push_str("paths");
+        }
+        if cr.scope {
+            if !out.is_empty() {
+                out.push_str(", ");
+            }
+            out.push_str("scope");
+        }
+        write_cstr_buf(buf, len, &out)
     }
-    // SAFETY: `buf` is valid for `len` bytes.
-    unsafe { write_cstr_buf(buf, len, &out) }
 }
 
 pub fn sift_f2_ux_chose(cr: &SiftF2Choices) -> bool {
@@ -279,37 +279,36 @@ pub unsafe fn sift_f2_ux_table_vacuum_line(
     len: usize,
     t: *const SiftF2TableFacts,
 ) -> *const c_char {
-    if t.is_null() {
-        // SAFETY: `buf` is valid for `len` bytes.
-        return unsafe { write_cstr_buf(buf, len, "") };
-    }
-    // SAFETY: `t` is valid.
-    let tr = unsafe { &*t };
-    let name = if tr.name.is_null() {
-        ""
-    } else {
-        // SAFETY: `t.name` is a NUL-terminated C string.
-        unsafe { CStr::from_ptr(tr.name) }.to_str().unwrap_or("")
-    };
-    let batch_word = if tr.batches == 1 { "batch" } else { "batches" };
-    let mut out = format!(
-        "sift_table \"{name}\": removed {} rows ({} {batch_word}), {} live, {} dead-not-removable; parts {}->{}, size {}",
-        fmt_count(tr.removed),
-        tr.batches,
-        fmt_count(tr.live),
-        fmt_count(tr.dead_not_removable),
-        tr.parts_before,
-        tr.parts_after,
-        fmt_bytes(tr.bytes_after),
-    );
-    if tr.bytes_before > tr.bytes_after {
-        let _ = write!(
-            out,
-            " (reclaimed {})",
-            fmt_bytes(tr.bytes_before - tr.bytes_after)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if t.is_null() {
+            return write_cstr_buf(buf, len, "");
+        }
+        let tr = &*t;
+        let name = if tr.name.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(tr.name).to_str().unwrap_or("")
+        };
+        let batch_word = if tr.batches == 1 { "batch" } else { "batches" };
+        let mut out = format!(
+            "sift_table \"{name}\": removed {} rows ({} {batch_word}), {} live, {} dead-not-removable; parts {}->{}, size {}",
+            fmt_count(tr.removed),
+            tr.batches,
+            fmt_count(tr.live),
+            fmt_count(tr.dead_not_removable),
+            tr.parts_before,
+            tr.parts_after,
+            fmt_bytes(tr.bytes_after),
         );
+        if tr.bytes_before > tr.bytes_after {
+            let _ = write!(
+                out,
+                " (reclaimed {})",
+                fmt_bytes(tr.bytes_before - tr.bytes_after)
+            );
+        }
+        let _ = write!(out, " in {}", fmt_duration(tr.elapsed_us));
+        write_cstr_buf(buf, len, &out)
     }
-    let _ = write!(out, " in {}", fmt_duration(tr.elapsed_us));
-    // SAFETY: `buf` is valid for `len` bytes.
-    unsafe { write_cstr_buf(buf, len, &out) }
 }

@@ -81,9 +81,7 @@ pub(crate) unsafe fn conn_fill_batch_rs(
         };
         let mut eb2 = SiftErrBuf::zeroed();
         let _ = unsafe { conn_probe_close_rs(&mut s, &mut eb2) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
     }
     for row in 0..nrows {
         for i in 0..(f.nconn.max(0) as usize) {
@@ -189,8 +187,8 @@ pub(crate) unsafe fn conn_fill_begin_rs(
         Ok(v) => v,
         Err(st) => return st,
     };
-    unsafe { pg::conn_fill_begin_rs(f.cast()) };
     unsafe {
+        pg::conn_fill_begin_rs(f.cast());
         (*f).cx = mcxt;
         (*f).nconn = nconn;
     }
@@ -596,9 +594,7 @@ pub unsafe extern "C" fn sift_conn_pred_test(pr: *const c_void, slot: *mut c_voi
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_pred_end(pr: *mut c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| pg::raw::free_executor_state(pr, eb).0);
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::raw::free_executor_state(pr, eb).0) };
 }
 
 #[unsafe(no_mangle)]

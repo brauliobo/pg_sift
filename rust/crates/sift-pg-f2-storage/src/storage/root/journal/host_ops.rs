@@ -117,7 +117,7 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_shm_init_rs(ptr: *mut c_void) {
     }
 }
 
-unsafe fn jrnl_shm_slot(loc: &CRelFileLocator) -> *mut SiftJrnlShmSlot {
+fn jrnl_shm_slot(loc: &CRelFileLocator) -> *mut SiftJrnlShmSlot {
     if !JRNL_SHM_TRIED.load(Ordering::Acquire) {
         let mut raw = ptr::null_mut();
         let bytes = size_of::<SiftJrnlShmTable>() + PG_CACHE_LINE_SIZE;
@@ -284,10 +284,7 @@ unsafe fn collect_depend_edges(
     Ok((edges, count))
 }
 
-pub(crate) unsafe fn has_consumer(
-    origin: u32,
-    heap_oid: u32,
-) -> Result<bool, sift_host::SiftError> {
+pub(crate) fn has_consumer(origin: u32, heap_oid: u32) -> Result<bool, sift_host::SiftError> {
     sift_pg_base::guard::host_out(false, |output, eb| unsafe {
         sift_jrnl_has_consumer(origin, heap_oid, output, eb)
     })
@@ -562,20 +559,19 @@ unsafe fn tuple_map_hash_one(
     hash_out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let atts = [spec.lk_attr, spec.key[0], spec.key[1]];
-    let mut ptrs = [ptr::null::<c_char>(); 3];
-    let mut lens = [0u32; 3];
-    let mut detoast = [ptr::null_mut::<c_void>(); 3];
-    let mut ok = true;
-    if !covered_out.is_null() {
-        unsafe { *covered_out = true };
-    }
-    for i in 0..3 {
-        if atts[i] == 0 {
-            continue;
-        }
-        let st = unsafe {
-            sift_jrnl_tuple_text(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let atts = [spec.lk_attr, spec.key[0], spec.key[1]];
+        let mut ptrs = [ptr::null::<c_char>(); 3];
+        let mut lens = [0u32; 3];
+        let mut detoast = [ptr::null_mut::<c_void>(); 3];
+        let mut ok = true;
+        sift_pg_base::guard::write_opt(covered_out, true);
+        for i in 0..3 {
+            if atts[i] == 0 {
+                continue;
+            }
+            let st = sift_jrnl_tuple_text(
                 heap,
                 index,
                 tup,
@@ -587,35 +583,33 @@ unsafe fn tuple_map_hash_one(
                 &mut detoast[i],
                 covered_out,
                 err,
-            )
-        };
-        if st != SiftStatus::Ok {
-            for p in detoast {
-                if !p.is_null() {
-                    unsafe { pg_free(p) };
+            );
+            if st != SiftStatus::Ok {
+                for p in detoast {
+                    if !p.is_null() {
+                        pg_free(p);
+                    }
                 }
+                return Err(st);
             }
-            return Err(st);
+            if ptrs[i].is_null() {
+                ok = false;
+                break;
+            }
         }
-        if ptrs[i].is_null() {
-            ok = false;
-            break;
-        }
-    }
-    if ok {
-        unsafe {
+        if ok {
             sift_f2s3_jrnl_test_add(2, 1);
             *hash_out = sift_map_key_hash(
                 spec.sig, ptrs[0], lens[0], ptrs[1], lens[1], ptrs[2], lens[2],
             ) as i64;
         }
-    }
-    for p in detoast {
-        if !p.is_null() {
-            unsafe { pg_free(p) };
+        for p in detoast {
+            if !p.is_null() {
+                pg_free(p);
+            }
         }
+        Ok(ok)
     }
-    Ok(ok)
 }
 
 pub unsafe fn sift_f2s3_jrnl_tuple_map_hash_try(

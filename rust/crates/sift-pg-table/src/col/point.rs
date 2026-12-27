@@ -326,134 +326,124 @@ unsafe fn point_build(
     words_out: &mut u32,
     nrows_out: *mut u32,
 ) {
-    let is_tid = !tid.is_null();
-    let mut e: Vec<(i64, u64)> = Vec::with_capacity(n as usize);
-    for (i, &k) in unsafe { sift_pg_base::guard::opt_slice(key, n as usize) }
-        .iter()
-        .enumerate()
-    {
-        let v = if is_tid {
-            // SAFETY: `tid` has `n` readable elements.
-            unsafe { *tid.add(i) }
-        } else {
-            // SAFETY: `row` has `n` readable elements.
-            u64::from(unsafe { *row.add(i) })
-        };
-        e.push((k, v));
-    }
-    e.sort_unstable();
-    if dense > 0 {
-        e.dedup();
-    }
-    let mut nk = 0u32;
-    let mut nr = 0u32;
-    let mut i = 0usize;
-    while i < e.len() {
-        let mut j = i + 1;
-        while j < e.len() && e[j].0 == e[i].0 {
-            j += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let is_tid = !tid.is_null();
+        let mut e: Vec<(i64, u64)> = Vec::with_capacity(n as usize);
+        for (i, &k) in sift_pg_base::guard::opt_slice(key, n as usize)
+            .iter()
+            .enumerate()
+        {
+            let v = if is_tid {
+                *tid.add(i)
+            } else {
+                u64::from(*row.add(i))
+            };
+            e.push((k, v));
         }
-        nk += 1;
-        let run = (j - i) as u32;
-        nr += if dense > 0 && run > dense { 1 } else { run };
-        i = j;
-    }
-    if !par.is_null() {
-        // SAFETY: `par` is valid writable.
-        unsafe { *par = SiftCPackParC::default() };
-    }
-    if packed
-        && dense == 0
-        && !e.is_empty()
-        && let Some((pk_par, pk_buf, ns, nkeys, words)) = pk_try(&e, nk, is_tid)
-    {
+        e.sort_unstable();
+        if dense > 0 {
+            e.dedup();
+        }
+        let mut nk = 0u32;
+        let mut nr = 0u32;
+        let mut i = 0usize;
+        while i < e.len() {
+            let mut j = i + 1;
+            while j < e.len() && e[j].0 == e[i].0 {
+                j += 1;
+            }
+            nk += 1;
+            let run = (j - i) as u32;
+            nr += if dense > 0 && run > dense { 1 } else { run };
+            i = j;
+        }
         if !par.is_null() {
-            // SAFETY: `par` is valid writable.
-            unsafe { *par = pk_par };
+            *par = SiftCPackParC::default();
         }
-        // SAFETY: `out` is a valid `StringInfo`.
-        let _ = unsafe { si_append(out, &pk_buf) };
-        // SAFETY: output pointers are valid writable.
-        unsafe {
+        if packed
+            && dense == 0
+            && !e.is_empty()
+            && let Some((pk_par, pk_buf, ns, nkeys, words)) = pk_try(&e, nk, is_tid)
+        {
+            sift_pg_base::guard::write_opt(par, pk_par);
+            let _ = si_append(out, &pk_buf);
+
             *nslots_out = ns;
             *nkeys_out = nkeys;
             *words_out = words;
             *nrows_out = e.len() as u32;
-        }
-        return;
-    }
 
-    if dense > 0 {
-        let mut fp = Vec::with_capacity(nk as usize);
+            return;
+        }
+
+        if dense > 0 {
+            let mut fp = Vec::with_capacity(nk as usize);
+            let mut idx = 0usize;
+            while idx < e.len() {
+                let mut j = idx + 1;
+                while j < e.len() && e[j].0 == e[idx].0 {
+                    j += 1;
+                }
+                fp.push((fmix64(e[idx].0 as u64) & 0xFFFF_FFFF) as u32);
+                idx = j;
+            }
+            fp.sort_unstable();
+            if fp.windows(2).any(|w| w[0] == w[1]) {
+                *nslots_out = 0;
+                *nkeys_out = 0;
+                *words_out = 0;
+                *nrows_out = 0;
+
+                return;
+            }
+        }
+
+        let nslots = cpoint_slots(nk, exact);
+        let mut table = vec![SIFT_CPOINT_EMPTY; nslots as usize];
+        let mut lists = Vec::new();
         let mut idx = 0usize;
         while idx < e.len() {
             let mut j = idx + 1;
             while j < e.len() && e[j].0 == e[idx].0 {
                 j += 1;
             }
-            fp.push((fmix64(e[idx].0 as u64) & 0xFFFF_FFFF) as u32);
+            let h = fmix64(e[idx].0 as u64);
+            let mut p = cpoint_pos(h, nslots, exact);
+            let run = (j - idx) as u32;
+            let payload = if dense > 0 && run > dense {
+                SIFT_CPOINT_DENSE
+            } else if run > 1 {
+                if is_tid || dense > 0 {
+                    delta_list(&mut lists, &e[idx..j], is_tid)
+                } else {
+                    row_list(&mut lists, &e[idx..j])
+                }
+            } else {
+                e[idx].1
+            };
+            while table[p as usize] != SIFT_CPOINT_EMPTY {
+                p = cpoint_next(p, nslots);
+            }
+            table[p as usize] = if is_tid {
+                ((h & 0xFFFF) << 48) | payload
+            } else {
+                ((h & 0xFFFF_FFFF) << 32) | payload
+            };
             idx = j;
         }
-        fp.sort_unstable();
-        if fp.windows(2).any(|w| w[0] == w[1]) {
-            // SAFETY: output pointers are valid writable.
-            unsafe {
-                *nslots_out = 0;
-                *nkeys_out = 0;
-                *words_out = 0;
-                *nrows_out = 0;
-            }
-            return;
-        }
-    }
 
-    let nslots = cpoint_slots(nk, exact);
-    let mut table = vec![SIFT_CPOINT_EMPTY; nslots as usize];
-    let mut lists = Vec::new();
-    let mut idx = 0usize;
-    while idx < e.len() {
-        let mut j = idx + 1;
-        while j < e.len() && e[j].0 == e[idx].0 {
-            j += 1;
+        let words = (lists.len() / 4) as u32;
+        let mut out_bytes = Vec::with_capacity((nslots as usize) * 8 + lists.len() + 4);
+        for &slot in &table {
+            out_bytes.extend_from_slice(&slot.to_le_bytes());
         }
-        let h = fmix64(e[idx].0 as u64);
-        let mut p = cpoint_pos(h, nslots, exact);
-        let run = (j - idx) as u32;
-        let payload = if dense > 0 && run > dense {
-            SIFT_CPOINT_DENSE
-        } else if run > 1 {
-            if is_tid || dense > 0 {
-                delta_list(&mut lists, &e[idx..j], is_tid)
-            } else {
-                row_list(&mut lists, &e[idx..j])
-            }
-        } else {
-            e[idx].1
-        };
-        while table[p as usize] != SIFT_CPOINT_EMPTY {
-            p = cpoint_next(p, nslots);
+        out_bytes.extend_from_slice(&lists);
+        if !words.is_multiple_of(2) {
+            out_bytes.extend_from_slice(&[0u8; 4]);
         }
-        table[p as usize] = if is_tid {
-            ((h & 0xFFFF) << 48) | payload
-        } else {
-            ((h & 0xFFFF_FFFF) << 32) | payload
-        };
-        idx = j;
-    }
+        let _ = si_append(out, &out_bytes);
 
-    let words = (lists.len() / 4) as u32;
-    let mut out_bytes = Vec::with_capacity((nslots as usize) * 8 + lists.len() + 4);
-    for &slot in &table {
-        out_bytes.extend_from_slice(&slot.to_le_bytes());
-    }
-    out_bytes.extend_from_slice(&lists);
-    if !words.is_multiple_of(2) {
-        out_bytes.extend_from_slice(&[0u8; 4]);
-    }
-    // SAFETY: `out` is a valid `StringInfo`.
-    let _ = unsafe { si_append(out, &out_bytes) };
-    // SAFETY: output pointers are valid writable.
-    unsafe {
         *nslots_out = nslots;
         *nkeys_out = nk;
         *words_out = words;

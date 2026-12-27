@@ -71,19 +71,18 @@ unsafe fn finish_patch_plan(
     hit_granules: u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut status = SiftStatus::Ok;
-    if ok {
-        let [l0, l1, _, l3] = loss;
-        // SAFETY: prunes distinct sets.
-        status = unsafe { sift_rs_f2a_scope_sub_dsets_exact(l2, gone, 0, l0, l1, l3, err) };
-    }
-    if status.is_ok() && ok {
-        ok = !sub_loss_any_group(&loss[0]) && !sub_loss_any_group(&loss[1]);
-    }
-    if status.is_ok() && ok {
-        // SAFETY: repairs L2 from L1 nodes.
-        status = unsafe {
-            sift_rs_f2a_scope_repair_l2_from_l1(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut status = SiftStatus::Ok;
+        if ok {
+            let [l0, l1, _, l3] = loss;
+            status = sift_rs_f2a_scope_sub_dsets_exact(l2, gone, 0, l0, l1, l3, err);
+        }
+        if status.is_ok() && ok {
+            ok = !sub_loss_any_group(&loss[0]) && !sub_loss_any_group(&loss[1]);
+        }
+        if status.is_ok() && ok {
+            status = sift_rs_f2a_scope_repair_l2_from_l1(
                 old,
                 p,
                 patched,
@@ -98,21 +97,15 @@ unsafe fn finish_patch_plan(
                 time_lost[3],
                 &mut ok,
                 err,
-            )
-        };
-    }
-    if status.is_ok() && ok {
-        // SAFETY: finishes partition contributions.
-        status = unsafe { sift_rs_f2a_psub_finish(psub.cast(), gone, l2, p, &mut ok, err) };
-    }
-    // SAFETY: frees partition subtract context.
-    unsafe { sift_psub_free(psub.cast()) };
-    let keep = status.is_ok() && ok;
-    // SAFETY: cleans up `dl`.
-    unsafe { dl.free_all(keep) };
-    if !keep {
-        // SAFETY: frees `l2` and `patched`.
-        unsafe {
+            );
+        }
+        if status.is_ok() && ok {
+            status = sift_rs_f2a_psub_finish(psub.cast(), gone, l2, p, &mut ok, err);
+        }
+        sift_psub_free(psub.cast());
+        let keep = status.is_ok() && ok;
+        dl.free_all(keep);
+        if !keep {
             sift_scope_sub_state_free(l2);
             let l1_count = (*(*p).old).l1_count as usize;
             for i in 0..l1_count {
@@ -122,47 +115,40 @@ unsafe fn finish_patch_plan(
                 }
             }
             pfree(patched);
-        }
-        if !status.is_ok() {
-            return Err(status);
-        }
-        return Ok(false);
-    }
 
-    // SAFETY: moves `l2` into `p`.
-    unsafe { sift_scope_keep_l2(p, l2) };
-    // SAFETY: `p` is valid.
-    let pr = unsafe { &mut *p };
-    pr.patched_nodes = patched;
-    dl.rows.sort_unstable();
-    if !dl.rows.is_empty() {
-        // SAFETY: allocates PG-owned `taken` array.
-        let taken_p = unsafe { palloc(dl.rows.len() * size_of::<u64>(), false) }.cast::<u64>();
-        // SAFETY: copies sorted taken row tags.
-        unsafe { ptr::copy_nonoverlapping(dl.rows.as_ptr(), taken_p, dl.rows.len()) };
-        pr.taken = taken_p;
-        pr.ntaken = dl.rows.len() as u32;
-    } else {
-        pr.taken = ptr::null_mut();
-        pr.ntaken = 0;
+            if !status.is_ok() {
+                return Err(status);
+            }
+            return Ok(false);
+        }
+
+        sift_scope_keep_l2(p, l2);
+        let pr = &mut *p;
+        pr.patched_nodes = patched;
+        dl.rows.sort_unstable();
+        if !dl.rows.is_empty() {
+            let taken_p = palloc(dl.rows.len() * size_of::<u64>(), false).cast::<u64>();
+            ptr::copy_nonoverlapping(dl.rows.as_ptr(), taken_p, dl.rows.len());
+            pr.taken = taken_p;
+            pr.ntaken = dl.rows.len() as u32;
+        } else {
+            pr.taken = ptr::null_mut();
+            pr.ntaken = 0;
+        }
+        if !dl.slices.is_empty() {
+            let slices_p = palloc(dl.slices.len() * size_of::<SiftSliceSwapC>(), false)
+                .cast::<SiftSliceSwapC>();
+            ptr::copy_nonoverlapping(dl.slices.as_ptr(), slices_p, dl.slices.len());
+            pr.slices = slices_p.cast::<c_void>();
+            pr.nslices = dl.slices.len() as u32;
+        } else {
+            pr.slices = ptr::null_mut();
+            pr.nslices = 0;
+        }
+        pr.mask = palloc(size_of::<u32>(), false).cast::<u32>();
+        sift_f2a_refresh_job_row_delta_update(job, u64::from(hit_granules), false, 0);
+        Ok(true)
     }
-    if !dl.slices.is_empty() {
-        // SAFETY: allocates PG-owned `slices` array.
-        let slices_p = unsafe { palloc(dl.slices.len() * size_of::<SiftSliceSwapC>(), false) }
-            .cast::<SiftSliceSwapC>();
-        // SAFETY: copies slice swap records.
-        unsafe { ptr::copy_nonoverlapping(dl.slices.as_ptr(), slices_p, dl.slices.len()) };
-        pr.slices = slices_p.cast::<c_void>();
-        pr.nslices = dl.slices.len() as u32;
-    } else {
-        pr.slices = ptr::null_mut();
-        pr.nslices = 0;
-    }
-    // SAFETY: allocates sentinel 1-element mask (matches C `palloc(sizeof(uint32))`).
-    pr.mask = unsafe { palloc(size_of::<u32>(), false) }.cast::<u32>();
-    // SAFETY: updates testing counter on `job`.
-    unsafe { sift_f2a_refresh_job_row_delta_update(job, u64::from(hit_granules), false, 0) };
-    Ok(true)
 }
 
 /// FFI entrypoint for `sift_scope_take_rows`.
@@ -185,26 +171,24 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_row_delta(8) };
-    // SAFETY: `old`, `d`, `p`, `ok_out` are valid.
-    let (oldr, dr, pr) = unsafe {
-        *ok_out = false;
-        (&*old, &*d, &mut *p)
-    };
-    // SAFETY: reads spec fields.
-    let (spec_shape, bin_cut, taken_src, moves) = unsafe { spec_row_delta_info(spec) };
-    if !dr.rows_only
-        || taken_src.is_null()
-        || pr.old.is_null()
-        || (oldr.hdr.flags
-            & (SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_ENTITY_MONTH))
-            != 0
-    {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: loads L2 state, begins partition subtract context, and runs the row-delta patch.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        sift_f2a_phase_visit_row_delta(8);
+        let (oldr, dr, pr) = {
+            *ok_out = false;
+            (&*old, &*d, &mut *p)
+        };
+        let (spec_shape, bin_cut, taken_src, moves) = spec_row_delta_info(spec);
+        if !dr.rows_only
+            || taken_src.is_null()
+            || pr.old.is_null()
+            || (oldr.hdr.flags
+                & (SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_ENTITY_MONTH))
+                != 0
+        {
+            return SiftStatus::Ok;
+        }
+
         with_l2_and_psub(old, p, err, |l2, psub| {
             let mut sub_granules = ptr::null_mut();
             let mut new_l0_slices = 0u32;
@@ -290,48 +274,43 @@ unsafe fn run_l1_patch_loop(
         &mut [bool; 4],
     ) -> Result<bool, SiftStatus>,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: allocates zeroed `patched` array.
-    let patched = unsafe {
-        palloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let patched = palloc(
             (l1_count as usize).max(1) * size_of::<SiftKeyNodeRecC>(),
             true,
         )
-    }
-    .cast::<SiftKeyNodeRecC>();
-    let mut loss = [SiftScopeSubLossC::default(); 4];
-    let mut time_lost = [false; 4];
-    let mut found = 0u32;
-    let mut ok = true;
-    let mut step_err = SiftStatus::Ok;
-    for i in 0..l1_count {
-        if !ok {
-            break;
-        }
-        let mut nd = SiftScopeL1NodeC::default();
-        // SAFETY: reads L1 node.
-        let st = unsafe { sift_f2a_scope_node_at(old, l1_first + i, &mut nd, err) };
-        if !st.is_ok() {
-            step_err = st;
-            break;
-        }
-        // SAFETY: `i < l1_count`.
-        let pat_i = unsafe { patched.add(i as usize) };
-        match step_node(dl, &nd, pat_i, &mut found, &mut loss, &mut time_lost) {
-            Ok(v) => ok = v,
-            Err(st) => {
+        .cast::<SiftKeyNodeRecC>();
+        let mut loss = [SiftScopeSubLossC::default(); 4];
+        let mut time_lost = [false; 4];
+        let mut found = 0u32;
+        let mut ok = true;
+        let mut step_err = SiftStatus::Ok;
+        for i in 0..l1_count {
+            if !ok {
+                break;
+            }
+            let mut nd = SiftScopeL1NodeC::default();
+            let st = sift_f2a_scope_node_at(old, l1_first + i, &mut nd, err);
+            if !st.is_ok() {
                 step_err = st;
                 break;
             }
+            let pat_i = patched.add(i as usize);
+            match step_node(dl, &nd, pat_i, &mut found, &mut loss, &mut time_lost) {
+                Ok(v) => ok = v,
+                Err(st) => {
+                    step_err = st;
+                    break;
+                }
+            }
         }
-    }
-    let gone = gone_fn.unwrap_or_else(|| SiftDsetGoneC {
-        fn_ptr: delta_gone_cb,
-        arg: ptr::from_ref(dl).cast::<c_void>(),
-    });
-    if !step_err.is_ok() {
-        // SAFETY: cleans up on error.
-        let _ = unsafe {
-            finish_patch_plan(
+        let gone = gone_fn.unwrap_or_else(|| SiftDsetGoneC {
+            fn_ptr: delta_gone_cb,
+            arg: ptr::from_ref(dl).cast::<c_void>(),
+        });
+        if !step_err.is_ok() {
+            let _ = finish_patch_plan(
                 job,
                 old,
                 p,
@@ -345,12 +324,10 @@ unsafe fn run_l1_patch_loop(
                 &time_lost,
                 expect_found,
                 err,
-            )
-        };
-        return Err(step_err);
-    }
-    // SAFETY: finishes patch plan.
-    unsafe {
+            );
+            return Err(step_err);
+        }
+
         finish_patch_plan(
             job,
             old,
@@ -386,176 +363,146 @@ unsafe fn patch_mem_node(
     next_new_sid: &mut u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    if (nd.flags & SIFT_L1_HAS_BLOOM) == 0 && nd.bloom_len > 0 {
-        return Ok(false);
-    }
-    // SAFETY: decodes node refs and optional partition id.
-    let (mut refs, _nr, pid) = unsafe { load_node_refs_and_pid(old, nd, psub, err)? };
-    // SAFETY: `l2` is valid.
-    let (l2_shape, l2_l1_sh, l2_has_time) = unsafe { ((*l2).shape, (*l2).l1_sh, (*l2).has_time) };
-    let dmems = if d.nmembers > 0 && !d.members.is_null() {
-        // SAFETY: `d.members` has `d.nmembers` entries.
-        unsafe { core::slice::from_raw_parts(d.members, d.nmembers as usize) }
-    } else {
-        &[]
-    };
-    let mut grans: Vec<SiftKeySubStateC> = Vec::with_capacity(SIFT_SCOPE_L1_CAP);
-    let mut ok = true;
-    let mut status = SiftStatus::Ok;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if (nd.flags & SIFT_L1_HAS_BLOOM) == 0 && nd.bloom_len > 0 {
+            return Ok(false);
+        }
+        let (mut refs, _nr, pid) = load_node_refs_and_pid(old, nd, psub, err)?;
+        let (l2_shape, l2_l1_sh, l2_has_time) = ((*l2).shape, (*l2).l1_sh, (*l2).has_time);
+        let dmems = if d.nmembers > 0 && !d.members.is_null() {
+            core::slice::from_raw_parts(d.members, d.nmembers as usize)
+        } else {
+            &[]
+        };
+        let mut grans: Vec<SiftKeySubStateC> = Vec::with_capacity(SIFT_SCOPE_L1_CAP);
+        let mut ok = true;
+        let mut status = SiftStatus::Ok;
 
-    for gref in refs.iter_mut().take(nd.nrefs as usize) {
-        if !ok || !status.is_ok() {
-            break;
-        }
-        let gidx = gref.global_granule_idx;
-        if hits.binary_search(&gidx).is_err() {
-            continue;
-        }
-        let was_pure = gref.slice_id == SIFT_SCOPE_PURE_GRANULE;
-        let was_sliced = gref.slice_id < SIFT_SCOPE_INLINE_SCAN;
-        let mut slice = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        // SAFETY: initializes `g_st`.
-        let mut g_st = match unsafe { init_sub_state_plain(l2_shape, l2_has_time, err) } {
-            Ok(v) => v,
-            Err(st) => {
-                status = st;
+        for gref in refs.iter_mut().take(nd.nrefs as usize) {
+            if !ok || !status.is_ok() {
                 break;
             }
-        };
-        // SAFETY: initializes `slice`.
-        status = unsafe { scube_init_inner(slice.as_mut_ptr(), dl.spec_shape, err) };
-        if !status.is_ok() {
-            // SAFETY: frees `g_st`.
-            unsafe { sift_scope_sub_state_free(&mut g_st) };
-            break;
-        }
-        let caller_cx = sift_host_current_mcxt();
-        let mut gran_cx = ptr::null_mut();
-        // SAFETY: creates temporary granule context.
-        status = unsafe {
-            sift_f2a_allocset_exact_create(
+            let gidx = gref.global_granule_idx;
+            if hits.binary_search(&gidx).is_err() {
+                continue;
+            }
+            let was_pure = gref.slice_id == SIFT_SCOPE_PURE_GRANULE;
+            let was_sliced = gref.slice_id < SIFT_SCOPE_INLINE_SCAN;
+            let mut slice = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+            let mut g_st = match init_sub_state_plain(l2_shape, l2_has_time, err) {
+                Ok(v) => v,
+                Err(st) => {
+                    status = st;
+                    break;
+                }
+            };
+            status = scube_init_inner(slice.as_mut_ptr(), dl.spec_shape, err);
+            if !status.is_ok() {
+                sift_scope_sub_state_free(&mut g_st);
+                break;
+            }
+            let caller_cx = sift_host_current_mcxt();
+            let mut gran_cx = ptr::null_mut();
+            status = sift_f2a_allocset_exact_create(
                 caller_cx,
                 c"scope mem patch granule".as_ptr(),
                 &mut gran_cx,
                 err,
-            )
-        };
-        if !status.is_ok() {
-            // SAFETY: frees `slice` and `g_st`.
-            unsafe {
+            );
+            if !status.is_ok() {
                 sift_scube_free(slice.as_mut_ptr());
                 sift_scope_sub_state_free(&mut g_st);
+
+                break;
             }
-            break;
-        }
-        let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
-        // SAFETY: zeroed `rows`.
-        let rows = unsafe { rows.assume_init_mut() };
-        let mut map = ptr::null();
-        // SAFETY: calls `src->rows` in `gran_cx`.
-        status = unsafe { sift_f2a_gran_source_rows(src, gidx, gran_cx, rows, &mut map, err) };
-        if !status.is_ok() {
-            // SAFETY: cleans up.
-            unsafe {
+            let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
+            let rows = rows.assume_init_mut();
+            let mut map = ptr::null();
+            status = sift_f2a_gran_source_rows(src, gidx, gran_cx, rows, &mut map, err);
+            if !status.is_ok() {
                 sift_f2a_mcxt_delete(gran_cx);
                 sift_scube_free(slice.as_mut_ptr());
                 sift_scope_sub_state_free(&mut g_st);
-            }
-            break;
-        }
-        if !dl.sub_granules.is_null() {
-            // SAFETY: `sub_granules` is valid.
-            unsafe { *dl.sub_granules += 1 };
-        }
-        let rb = rows.as_rows();
-        let mut live_rows = 0u32;
-        let mut rem_rows = 0u32;
-        for r in 0..rb.n {
-            let ri = r as usize;
-            if !rb.excluded.is_null() {
-                // SAFETY: `ri < rb.n`.
-                if unsafe { *rb.excluded.add(ri) != 0 } {
-                    continue;
-                }
-            }
-            if !rb.member_null.is_null() {
-                // SAFETY: `ri < rb.n`.
-                if unsafe { *rb.member_null.add(ri) != 0 } {
-                    continue;
-                }
-            }
-            // SAFETY: `ri < rb.n`.
-            let mem = unsafe { *rb.member.add(ri) };
-            let mut now_owned = false;
-            // SAFETY: checks ownership in current pairmap.
-            status = unsafe { sift_rs_f2a_spm_owns_key(dl.pm, mem, dl.key, &mut now_owned, err) };
-            if !status.is_ok() {
+
                 break;
             }
-            if now_owned {
-                // SAFETY: adds live row to `slice`.
-                status =
-                    unsafe { scube_add_row_inner(slice.as_mut_ptr(), rb, r, map, dl.bin_cut, err) };
-                if !status.is_ok() {
-                    break;
-                }
-                live_rows += 1;
-            } else if was_pure || dmems.binary_search(&mem).is_ok() {
-                // SAFETY: folds removed row into `g_st`.
-                status = unsafe {
-                    sift_rs_f2a_scope_fold_row(&mut g_st, rb, r, map, dl.bin_cut, false, err)
-                };
-                if !status.is_ok() {
-                    break;
-                }
-                dl.rows.push((u64::from(gidx) << 16) | u64::from(r));
-                rem_rows += 1;
+            if !dl.sub_granules.is_null() {
+                *dl.sub_granules += 1;
             }
-        }
-        // SAFETY: deletes temporary granule context.
-        unsafe { sift_f2a_mcxt_delete(gran_cx) };
-        if !status.is_ok() {
-            // SAFETY: frees `slice` and `g_st`.
-            unsafe {
+            let rb = rows.as_rows();
+            let mut live_rows = 0u32;
+            let mut rem_rows = 0u32;
+            for r in 0..rb.n {
+                let ri = r as usize;
+                if !rb.excluded.is_null() {
+                    if *rb.excluded.add(ri) != 0 {
+                        continue;
+                    }
+                }
+                if !rb.member_null.is_null() {
+                    if *rb.member_null.add(ri) != 0 {
+                        continue;
+                    }
+                }
+                let mem = *rb.member.add(ri);
+                let mut now_owned = false;
+                status = sift_rs_f2a_spm_owns_key(dl.pm, mem, dl.key, &mut now_owned, err);
+                if !status.is_ok() {
+                    break;
+                }
+                if now_owned {
+                    status = scube_add_row_inner(slice.as_mut_ptr(), rb, r, map, dl.bin_cut, err);
+                    if !status.is_ok() {
+                        break;
+                    }
+                    live_rows += 1;
+                } else if was_pure || dmems.binary_search(&mem).is_ok() {
+                    status =
+                        sift_rs_f2a_scope_fold_row(&mut g_st, rb, r, map, dl.bin_cut, false, err);
+                    if !status.is_ok() {
+                        break;
+                    }
+                    dl.rows.push((u64::from(gidx) << 16) | u64::from(r));
+                    rem_rows += 1;
+                }
+            }
+            sift_f2a_mcxt_delete(gran_cx);
+            if !status.is_ok() {
                 sift_scube_free(slice.as_mut_ptr());
                 sift_scope_sub_state_free(&mut g_st);
-            }
-            break;
-        }
-        if live_rows == 0 {
-            ok = false;
-        } else if rem_rows > 0 && live_rows < rb.n {
-            let ms = min_slice_rows(rb.n);
-            if live_rows >= ms {
-                let sid = if was_sliced {
-                    gref.slice_id
-                } else {
-                    let s = *next_new_sid;
-                    *next_new_sid += 1;
-                    s
-                };
-                // SAFETY: writes slice swap record.
-                status = unsafe { put_slice_swap(dl, sid, gidx, slice.as_ptr(), err) };
-                gref.slice_id = sid;
-            } else if !was_sliced {
-                gref.slice_id = SIFT_SCOPE_INLINE_SCAN;
-            } else {
-                ok = false;
-            }
-        }
-        // SAFETY: frees `slice`.
-        unsafe { sift_scube_free(slice.as_mut_ptr()) };
-        if rem_rows > 0 {
-            grans.push(g_st);
-        } else {
-            // SAFETY: frees empty `g_st`.
-            unsafe { sift_scope_sub_state_free(&mut g_st) };
-        }
-        *found += 1;
-    }
 
-    // SAFETY: applies node patch, partition state update, L2 updates, and frees buffers.
-    unsafe {
+                break;
+            }
+            if live_rows == 0 {
+                ok = false;
+            } else if rem_rows > 0 && live_rows < rb.n {
+                let ms = min_slice_rows(rb.n);
+                if live_rows >= ms {
+                    let sid = if was_sliced {
+                        gref.slice_id
+                    } else {
+                        let s = *next_new_sid;
+                        *next_new_sid += 1;
+                        s
+                    };
+                    status = put_slice_swap(dl, sid, gidx, slice.as_ptr(), err);
+                    gref.slice_id = sid;
+                } else if !was_sliced {
+                    gref.slice_id = SIFT_SCOPE_INLINE_SCAN;
+                } else {
+                    ok = false;
+                }
+            }
+            sift_scube_free(slice.as_mut_ptr());
+            if rem_rows > 0 {
+                grans.push(g_st);
+            } else {
+                sift_scope_sub_state_free(&mut g_st);
+            }
+            *found += 1;
+        }
+
         apply_node_patch_and_sub(
             old,
             nd,
@@ -574,11 +521,12 @@ unsafe fn patch_mem_node(
             &mut ok,
             err,
         );
+
+        if !status.is_ok() {
+            return Err(status);
+        }
+        Ok(ok)
     }
-    if !status.is_ok() {
-        return Err(status);
-    }
-    Ok(ok)
 }
 
 /// FFI entrypoint for `sift_scope_patch_membership`.
@@ -599,36 +547,34 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *ok_out = false;
-    if d.is_null() || nhits == 0 || src.is_null() {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `old`, `d`, `p` are valid.
-    let (oldr, dr, pr) = unsafe { (&*old, &*d, &mut *p) };
-    let mut has_rows_cb = false;
-    let mut has_cube_cb = false;
-    // SAFETY: checks `src->rows`.
-    unsafe { sift_f2a_gran_source_caps(src, &mut has_rows_cb, &mut has_cube_cb) };
-    if dr.rows_only
-        || dr.nmembers == 0
-        || pr.old.is_null()
-        || !has_rows_cb
-        || (oldr.hdr.flags
-            & (SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_MULTISET))
-            != 0
-    {
-        return SiftStatus::Ok;
-    }
-    for &mem in unsafe { sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize) } {
-        let mut owns = false;
-        // SAFETY: checks pure removal invariant.
-        crate::try_status!(unsafe { sift_rs_f2a_spm_owns_key(pm, mem, pr.key, &mut owns, err) });
-        if owns {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *ok_out = false;
+        if d.is_null() || nhits == 0 || src.is_null() {
             return SiftStatus::Ok;
         }
-    }
-    // SAFETY: loads L2 state, begins partition subtract context, and runs membership patch.
-    unsafe {
+        let (oldr, dr, pr) = (&*old, &*d, &mut *p);
+        let mut has_rows_cb = false;
+        let mut has_cube_cb = false;
+        sift_f2a_gran_source_caps(src, &mut has_rows_cb, &mut has_cube_cb);
+        if dr.rows_only
+            || dr.nmembers == 0
+            || pr.old.is_null()
+            || !has_rows_cb
+            || (oldr.hdr.flags
+                & (SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_MULTISET))
+                != 0
+        {
+            return SiftStatus::Ok;
+        }
+        for &mem in sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize) {
+            let mut owns = false;
+            crate::try_status!(sift_rs_f2a_spm_owns_key(pm, mem, pr.key, &mut owns, err));
+            if owns {
+                return SiftStatus::Ok;
+            }
+        }
+
         with_l2_and_psub(old, p, err, |l2, psub| {
             let (spec_shape, bin_cut, taken_src, moves) = spec_row_delta_info(spec);
             let mut sub_granules = ptr::null_mut();
@@ -709,17 +655,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
 /// # Safety
 /// `p` must be valid.
 pub unsafe fn sift_scope_free_taken(p: *mut SiftCubeKeyPlanC) {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_row_delta(9) };
-    // SAFETY: `p` is valid.
-    let pr = unsafe { &mut *p };
-    let slices = pr.slices.cast::<SiftSliceSwapC>();
-    for i in 0..(pr.nslices as usize) {
-        // SAFETY: `i < pr.nslices`.
-        unsafe { pfree((*slices.add(i)).bytes.cast::<c_void>()) };
-    }
-    // SAFETY: frees `slices` and `taken` arrays.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        sift_f2a_phase_visit_row_delta(9);
+        let pr = &mut *p;
+        let slices = pr.slices.cast::<SiftSliceSwapC>();
+        for i in 0..(pr.nslices as usize) {
+            pfree((*slices.add(i)).bytes.cast::<c_void>());
+        }
+
         pfree(pr.slices);
         pfree(pr.taken);
     }
@@ -734,28 +678,24 @@ pub unsafe fn sift_scope_slice_swaps(
     nplans: u32,
     nl0: u32,
 ) -> *mut *const SiftSliceSwapC {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_row_delta(10) };
-    // SAFETY: allocates zeroed swap pointer table in PG context.
-    let swap = unsafe {
-        palloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2a_phase_visit_row_delta(10);
+        let swap = palloc(
             (nl0 as usize).max(1) * size_of::<*const SiftSliceSwapC>(),
             true,
         )
-    }
-    .cast::<*const SiftSliceSwapC>();
-    for pl in unsafe { sift_pg_base::guard::opt_slice(plans, nplans as usize) } {
-        let slices = pl.slices.cast::<SiftSliceSwapC>();
-        for i in 0..(pl.nslices as usize) {
-            // SAFETY: `i < pl.nslices`.
-            let s = unsafe { slices.add(i) };
-            // SAFETY: `s` is valid.
-            let sid = unsafe { (*s).slice_id };
-            if sid < nl0 {
-                // SAFETY: `sid < nl0`.
-                unsafe { *swap.add(sid as usize) = s };
+        .cast::<*const SiftSliceSwapC>();
+        for pl in sift_pg_base::guard::opt_slice(plans, nplans as usize) {
+            let slices = pl.slices.cast::<SiftSliceSwapC>();
+            for i in 0..(pl.nslices as usize) {
+                let s = slices.add(i);
+                let sid = (*s).slice_id;
+                if sid < nl0 {
+                    *swap.add(sid as usize) = s;
+                }
             }
         }
+        swap
     }
-    swap
 }

@@ -455,7 +455,7 @@ pub unsafe fn sift_f2a_bld_colz_decompress(
 #[inline]
 pub unsafe fn sift_f2a_bld_scope_pool_inline_limit() -> u64 {
     let mut a = SiftF2aPgArgs::new(&[1], &[]);
-    unsafe { f2a_q(8, &mut a) };
+    f2a_q(8, &mut a);
     a.u[0]
 }
 
@@ -504,7 +504,7 @@ pub unsafe fn sift_f2a_bld_testing_before_evict(vb: *mut RustScopeBuild, live: u
 #[inline]
 pub unsafe fn sift_f2a_bld_testing_fanout_folds(add: u64) {
     let mut a = SiftF2aPgArgs::new(&[5], &[]).unsigned(&[add]);
-    unsafe { f2a_q(6, &mut a) };
+    f2a_q(6, &mut a);
 }
 
 #[inline]

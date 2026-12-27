@@ -99,48 +99,47 @@ unsafe fn take_image_marks(
     attr: *mut ShredAttr,
     natts: c_int,
 ) -> *mut c_char {
-    // SAFETY: caller passes a valid NUL-terminated C string.
-    let bytes = unsafe { CStr::from_ptr(paths) }.to_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut depth = 0i32;
-    let mut start = true;
-    for (idx, &b) in bytes.iter().enumerate() {
-        if b == b'{' {
-            depth += 1;
-        } else if b == b'}' {
-            depth -= 1;
-        }
-        if start && depth == 0 && b == b'+' {
-            let rest = &bytes[idx + 1..];
-            let ws = rest.iter().take_while(|&&c| c == b' ').count();
-            let name_slice = &rest[ws..];
-            let name_len = name_slice
-                .iter()
-                .take_while(|&&c| c != b'[' && c != b' ')
-                .count();
-            let cand = &name_slice[..name_len];
-            if !attr.is_null() {
-                for i in 1..=(natts as usize) {
-                    // SAFETY: `attr` has `natts + 1` elements.
-                    let at = unsafe { &mut *attr.add(i) };
-                    if at.array && !at.name.is_null() {
-                        // SAFETY: `at.name` is NUL-terminated.
-                        let an = unsafe { CStr::from_ptr(at.name) }.to_bytes();
-                        if an == cand {
-                            at.image = true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let bytes = CStr::from_ptr(paths).to_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut depth = 0i32;
+        let mut start = true;
+        for (idx, &b) in bytes.iter().enumerate() {
+            if b == b'{' {
+                depth += 1;
+            } else if b == b'}' {
+                depth -= 1;
+            }
+            if start && depth == 0 && b == b'+' {
+                let rest = &bytes[idx + 1..];
+                let ws = rest.iter().take_while(|&&c| c == b' ').count();
+                let name_slice = &rest[ws..];
+                let name_len = name_slice
+                    .iter()
+                    .take_while(|&&c| c != b'[' && c != b' ')
+                    .count();
+                let cand = &name_slice[..name_len];
+                if !attr.is_null() {
+                    for i in 1..=(natts as usize) {
+                        let at = &mut *attr.add(i);
+                        if at.array && !at.name.is_null() {
+                            let an = CStr::from_ptr(at.name).to_bytes();
+                            if an == cand {
+                                at.image = true;
+                            }
                         }
                     }
                 }
+                continue;
             }
-            continue;
+            if b != b' ' {
+                start = (b == b',' && depth == 0) || (start && b == b'+');
+            }
+            out.push(b);
         }
-        if b != b' ' {
-            start = (b == b',' && depth == 0) || (start && b == b'+');
-        }
-        out.push(b);
+        host_strdup_bytes(cx, &out)
     }
-    // SAFETY: allocates NUL-terminated string in `cx`.
-    unsafe { host_strdup_bytes(cx, &out) }
 }
 
 /// Strips leading `+` array-image marks from a `paths` option string.
@@ -217,99 +216,78 @@ pub unsafe fn sift_rs_col_shred_create_for(
     bad_key_cap: usize,
     eb: *mut sift_abi::SiftErrBuf,
 ) -> Result<*mut SiftColShredAdapter, sift_abi::SiftStatus> {
-    // SAFETY: allocates zeroed `SiftColShredAdapter` in `mcxt`.
-    let a_ptr =
-        unsafe { crate::root::filter::host_alloc_typed::<SiftColShredAdapter>(mcxt, 1, true) };
-    if a_ptr.is_null() {
-        return Ok(ptr::null_mut());
-    }
-    let natts_u = natts.max(0) as usize;
-    // SAFETY: allocates `attr[natts + 1]` in `mcxt`.
-    let attr_ptr =
-        unsafe { crate::root::filter::host_alloc_typed::<ShredAttr>(mcxt, natts_u + 1, true) };
-    if attr_ptr.is_null() {
-        return Ok(ptr::null_mut());
-    }
-    // SAFETY: initializes adapter fields.
-    let a = unsafe { &mut *a_ptr };
-    a.natts = natts;
-    a.mcxt = mcxt;
-    a.attr = attr_ptr;
-
-    for i in 1..=natts_u {
-        let mut is_jsonb = false;
-        let mut is_array = false;
-        // SAFETY: reads attribute info from `desc`.
-        let name_ptr = unsafe {
-            sift_flip7_jsonb_desc_attr_info(desc, i as c_int, &mut is_jsonb, &mut is_array)
-        };
-        if (is_jsonb || is_array) && !name_ptr.is_null() {
-            // SAFETY: `name_ptr` is NUL-terminated.
-            let name_bytes = unsafe { CStr::from_ptr(name_ptr) }.to_bytes();
-            // SAFETY: `i <= natts_u`.
-            let at = unsafe { &mut *a.attr.add(i) };
-            // SAFETY: duplicates attribute name in `mcxt`.
-            at.name = unsafe { host_strdup_bytes(mcxt, name_bytes) };
-            at.attno = i as c_int;
-            at.array = is_array;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let a_ptr = crate::root::filter::host_alloc_typed::<SiftColShredAdapter>(mcxt, 1, true);
+        if a_ptr.is_null() {
+            return Ok(ptr::null_mut());
         }
-    }
+        let natts_u = natts.max(0) as usize;
+        let attr_ptr = crate::root::filter::host_alloc_typed::<ShredAttr>(mcxt, natts_u + 1, true);
+        if attr_ptr.is_null() {
+            return Ok(ptr::null_mut());
+        }
+        let a = &mut *a_ptr;
+        a.natts = natts;
+        a.mcxt = mcxt;
+        a.attr = attr_ptr;
 
-    // SAFETY: strips image marks and sets `attr[i].image`.
-    let cleaned = unsafe { take_image_marks(mcxt, paths, a.attr, natts) };
-    let mut ncols = 0i32;
-    let mut ngroups = 0i32;
-    // SAFETY: parses one-level shred spec in `mcxt` inside `PG_TRY`.
-    a.spec = unsafe { sift_flip7_jsonb_spec_parse(mcxt, cleaned, &mut ncols, &mut ngroups, eb)? };
-    if a.spec.is_null() || ngroups < 1 {
-        return Ok(ptr::null_mut());
-    }
+        for i in 1..=natts_u {
+            let mut is_jsonb = false;
+            let mut is_array = false;
+            let name_ptr =
+                sift_flip7_jsonb_desc_attr_info(desc, i as c_int, &mut is_jsonb, &mut is_array);
+            if (is_jsonb || is_array) && !name_ptr.is_null() {
+                let name_bytes = CStr::from_ptr(name_ptr).to_bytes();
+                let at = &mut *a.attr.add(i);
+                at.name = host_strdup_bytes(mcxt, name_bytes);
+                at.attno = i as c_int;
+                at.array = is_array;
+            }
+        }
 
-    let per_attr = (ncols as usize) + (ngroups as usize) * 2 + 2;
-    for i in 1..=natts_u {
-        // SAFETY: allocates `leaf` array in `mcxt`.
-        let lp = unsafe {
-            host_alloc_in(
+        let cleaned = take_image_marks(mcxt, paths, a.attr, natts);
+        let mut ncols = 0i32;
+        let mut ngroups = 0i32;
+        a.spec = sift_flip7_jsonb_spec_parse(mcxt, cleaned, &mut ncols, &mut ngroups, eb)?;
+        if a.spec.is_null() || ngroups < 1 {
+            return Ok(ptr::null_mut());
+        }
+
+        let per_attr = (ncols as usize) + (ngroups as usize) * 2 + 2;
+        for i in 1..=natts_u {
+            let lp = host_alloc_in(
                 mcxt,
                 per_attr * size_of::<ShredLeaf>(),
                 align_of::<ShredLeaf>(),
                 true,
             )
+            .cast::<ShredLeaf>();
+            (*a.attr.add(i)).leaf = lp;
         }
-        .cast::<ShredLeaf>();
-        // SAFETY: `i <= natts_u`.
-        unsafe { (*a.attr.add(i)).leaf = lp };
-    }
 
-    let write_bad_key = |bad: &[u8]| {
-        if !bad_key_out.is_null() && bad_key_cap > 0 {
-            let n = bad.len().min(bad_key_cap - 1);
-            // SAFETY: `bad_key_out` has `bad_key_cap` writable bytes.
-            unsafe {
+        let write_bad_key = |bad: &[u8]| {
+            if !bad_key_out.is_null() && bad_key_cap > 0 {
+                let n = bad.len().min(bad_key_cap - 1);
+
                 ptr::copy_nonoverlapping(bad.as_ptr(), bad_key_out.cast::<u8>(), n);
                 *bad_key_out.add(n) = 0;
             }
-        }
-    };
+        };
 
-    for c in 0..ncols {
-        let mut ci = SpecColInfo::default();
-        // SAFETY: reads column `c` from spec.
-        unsafe { sift_flip7_jsonb_spec_col(a.spec, c, &mut ci) };
-        if ci.group == 0 {
-            // SAFETY: finds owning attribute.
-            let idx = match unsafe { attr_of(a, ci.name) } {
-                Ok(i) => i,
-                Err(bad) => {
-                    write_bad_key(&bad);
-                    return Ok(ptr::null_mut());
-                }
-            };
-            // SAFETY: duplicates column path in `mcxt`.
-            let path = unsafe { host_strdup_bytes(mcxt, CStr::from_ptr(ci.name).to_bytes()) };
-            // SAFETY: `idx <= natts_u`.
-            let l = unsafe {
-                add_leaf(
+        for c in 0..ncols {
+            let mut ci = SpecColInfo::default();
+            sift_flip7_jsonb_spec_col(a.spec, c, &mut ci);
+            if ci.group == 0 {
+                let idx = match attr_of(a, ci.name) {
+                    Ok(i) => i,
+                    Err(bad) => {
+                        write_bad_key(&bad);
+                        return Ok(ptr::null_mut());
+                    }
+                };
+                let path = host_strdup_bytes(mcxt, CStr::from_ptr(ci.name).to_bytes());
+                let l = add_leaf(
                     &mut *a.attr.add(idx),
                     LeafKind::RootCol,
                     -1,
@@ -317,11 +295,9 @@ pub unsafe fn sift_rs_col_shred_create_for(
                     path,
                     c,
                     0,
-                )
-            };
-            let (store, ctype) = leaf_type(ci.shred_type);
-            // SAFETY: `l` is valid.
-            unsafe {
+                );
+                let (store, ctype) = leaf_type(ci.shred_type);
+
                 (*l).def.store = store;
                 (*l).def.col_type = ctype;
                 if ci.shred_type == SIFT_SHRED_ASTEXT {
@@ -329,60 +305,43 @@ pub unsafe fn sift_rs_col_shred_create_for(
                 }
             }
         }
-    }
 
-    for g in 1..ngroups {
-        let mut gi = SpecGroupInfo::default();
-        // SAFETY: reads group `g` from spec.
-        unsafe { sift_flip7_jsonb_spec_group(a.spec, g, &mut gi) };
-        // SAFETY: finds owning attribute.
-        let idx = match unsafe { attr_of(a, gi.name) } {
-            Ok(i) => i,
-            Err(bad) => {
-                write_bad_key(&bad);
-                return Ok(ptr::null_mut());
-            }
-        };
-        // SAFETY: `idx <= natts_u`.
-        let at = unsafe { &mut *a.attr.add(idx) };
-        let gid = at.n as i16;
-        // SAFETY: `gi.name` is NUL-terminated.
-        let gname_bytes = unsafe { CStr::from_ptr(gi.name) }.to_bytes();
-        // SAFETY: allocates group path in `mcxt`.
-        let gpath = unsafe { host_strdup_bytes(mcxt, gname_bytes) };
-        // SAFETY: appends group leaf.
-        let gl = unsafe { add_leaf(at, LeafKind::Group, -1, SIFT_COLK_GROUP, gpath, -1, g) };
-        // SAFETY: `gl` is valid.
-        unsafe {
+        for g in 1..ngroups {
+            let mut gi = SpecGroupInfo::default();
+            sift_flip7_jsonb_spec_group(a.spec, g, &mut gi);
+            let idx = match attr_of(a, gi.name) {
+                Ok(i) => i,
+                Err(bad) => {
+                    write_bad_key(&bad);
+                    return Ok(ptr::null_mut());
+                }
+            };
+            let at = &mut *a.attr.add(idx);
+            let gid = at.n as i16;
+            let gname_bytes = CStr::from_ptr(gi.name).to_bytes();
+            let gpath = host_strdup_bytes(mcxt, gname_bytes);
+            let gl = add_leaf(at, LeafKind::Group, -1, SIFT_COLK_GROUP, gpath, -1, g);
+
             (*gl).def.store = SIFT_COLS_INT;
             (*gl).def.col_type = SIFT_COLT_INT8;
-        }
-        if gi.kind == SIFT_SHRED_MAP {
-            let mut kbuf = Vec::with_capacity(gname_bytes.len() + 4);
-            kbuf.extend_from_slice(gname_bytes);
-            kbuf.extend_from_slice(b"#key");
-            // SAFETY: allocates map key path in `mcxt`.
-            let kpath = unsafe { host_strdup_bytes(mcxt, &kbuf) };
-            // SAFETY: appends map key leaf.
-            let kl = unsafe { add_leaf(at, LeafKind::MapKey, gid, SIFT_COLK_SCALAR, kpath, -1, g) };
-            // SAFETY: `kl` is valid.
-            unsafe {
+
+            if gi.kind == SIFT_SHRED_MAP {
+                let mut kbuf = Vec::with_capacity(gname_bytes.len() + 4);
+                kbuf.extend_from_slice(gname_bytes);
+                kbuf.extend_from_slice(b"#key");
+                let kpath = host_strdup_bytes(mcxt, &kbuf);
+                let kl = add_leaf(at, LeafKind::MapKey, gid, SIFT_COLK_SCALAR, kpath, -1, g);
+
                 (*kl).def.store = SIFT_COLS_STR;
                 (*kl).def.col_type = SIFT_COLT_TEXT;
             }
-        }
-        for &c in unsafe { sift_pg_base::guard::opt_slice(gi.cols, gi.ncols as usize) } {
-            let mut ci = SpecColInfo::default();
-            // SAFETY: reads child column `c`.
-            unsafe { sift_flip7_jsonb_spec_col(a.spec, c, &mut ci) };
-            // SAFETY: allocates child path in `mcxt`.
-            let cpath = unsafe { host_strdup_bytes(mcxt, CStr::from_ptr(ci.name).to_bytes()) };
-            // SAFETY: appends child leaf.
-            let cl =
-                unsafe { add_leaf(at, LeafKind::ChildCol, gid, SIFT_COLK_SCALAR, cpath, c, g) };
-            let (store, ctype) = leaf_type(ci.shred_type);
-            // SAFETY: `cl` is valid.
-            unsafe {
+            for &c in sift_pg_base::guard::opt_slice(gi.cols, gi.ncols as usize) {
+                let mut ci = SpecColInfo::default();
+                sift_flip7_jsonb_spec_col(a.spec, c, &mut ci);
+                let cpath = host_strdup_bytes(mcxt, CStr::from_ptr(ci.name).to_bytes());
+                let cl = add_leaf(at, LeafKind::ChildCol, gid, SIFT_COLK_SCALAR, cpath, c, g);
+                let (store, ctype) = leaf_type(ci.shred_type);
+
                 (*cl).def.store = store;
                 (*cl).def.col_type = ctype;
                 if ci.shred_type == SIFT_SHRED_ASTEXT {
@@ -390,9 +349,9 @@ pub unsafe fn sift_rs_col_shred_create_for(
                 }
             }
         }
-    }
 
-    Ok(a_ptr)
+        Ok(a_ptr)
+    }
 }
 
 /// Appends `#present` leaves to `a` according to bitmask `present`.
@@ -400,25 +359,21 @@ pub unsafe fn sift_rs_col_shred_create_for(
 /// # Safety
 /// `a` must be a valid `SiftColShredAdapter`.
 pub unsafe fn sift_rs_col_shred_add_present(a: *mut SiftColShredAdapter, present: u32) {
-    // SAFETY: caller guarantees `a` is valid.
-    let Some(a) = (unsafe { a.as_mut() }) else {
-        return;
-    };
-    for i in 1..=(a.natts as usize) {
-        // SAFETY: `i <= a.natts`.
-        let at = unsafe { &mut *a.attr.add(i) };
-        if at.n > 0 && !at.array && i < 32 && ((present >> i) & 1) != 0 && !at.name.is_null() {
-            // SAFETY: `at.name` is NUL-terminated.
-            let nbytes = unsafe { CStr::from_ptr(at.name) }.to_bytes();
-            let mut pbuf = Vec::with_capacity(nbytes.len() + 8);
-            pbuf.extend_from_slice(nbytes);
-            pbuf.extend_from_slice(b"#present");
-            // SAFETY: allocates presence path in `a.mcxt`.
-            let path = unsafe { host_strdup_bytes(a.mcxt, &pbuf) };
-            // SAFETY: appends presence leaf.
-            let l = unsafe { add_leaf(at, LeafKind::Present, -1, SIFT_COLK_SCALAR, path, -1, -1) };
-            // SAFETY: `l` is valid.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(a) = a.as_mut() else {
+            return;
+        };
+        for i in 1..=(a.natts as usize) {
+            let at = &mut *a.attr.add(i);
+            if at.n > 0 && !at.array && i < 32 && ((present >> i) & 1) != 0 && !at.name.is_null() {
+                let nbytes = CStr::from_ptr(at.name).to_bytes();
+                let mut pbuf = Vec::with_capacity(nbytes.len() + 8);
+                pbuf.extend_from_slice(nbytes);
+                pbuf.extend_from_slice(b"#present");
+                let path = host_strdup_bytes(a.mcxt, &pbuf);
+                let l = add_leaf(at, LeafKind::Present, -1, SIFT_COLK_SCALAR, path, -1, -1);
+
                 (*l).def.store = SIFT_COLS_INT;
                 (*l).def.col_type = SIFT_COLT_BOOL;
             }
@@ -431,21 +386,21 @@ pub unsafe fn sift_rs_col_shred_add_present(a: *mut SiftColShredAdapter, present
 /// # Safety
 /// `a` must be a valid `SiftColShredAdapter` and `1 <= attno <= a.natts`.
 pub unsafe fn sift_col_shred_drop_present(a: *mut SiftColShredAdapter, attno: c_int) -> bool {
-    // SAFETY: caller guarantees `a` and `attno` are valid.
-    let Some(a) = (unsafe { a.as_mut() }) else {
-        return false;
-    };
-    // SAFETY: `attno <= a.natts`.
-    let at = unsafe { &mut *a.attr.add(attno as usize) };
-    if at.n == 0 {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(a) = a.as_mut() else {
+            return false;
+        };
+        let at = &mut *a.attr.add(attno as usize);
+        if at.n == 0 {
+            return false;
+        }
+        if (*at.leaf.add((at.n - 1) as usize)).kind != LeafKind::Present {
+            return false;
+        }
+        at.n -= 1;
+        true
     }
-    // SAFETY: `at.n - 1 < cap`.
-    if unsafe { (*at.leaf.add((at.n - 1) as usize)).kind } != LeafKind::Present {
-        return false;
-    }
-    at.n -= 1;
-    true
 }
 
 /// Returns the bitmask of 1-based jsonb attributes of `index` that carry a `#present` leaf.
@@ -546,25 +501,25 @@ unsafe fn keep_payload(
     key: i32,
     slot: u32,
 ) {
-    let mut len = 0u32;
-    let mut tag = 0u8;
-    // SAFETY: looks up overflow payload in shredder doc.
-    let p = unsafe { sift_flip7_jsonb_doc_pay(sh, key, slot, &mut len, &mut tag) };
-    if p.is_null() {
-        return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut len = 0u32;
+        let mut tag = 0u8;
+        let p = sift_flip7_jsonb_doc_pay(sh, key, slot, &mut len, &mut tag);
+        if p.is_null() {
+            return;
+        }
+        let dst = host_alloc_in(mcxt, len as usize, 8, false).cast::<u8>();
+        if dst.is_null() {
+            return;
+        }
+        if len > 0 {
+            ptr::copy_nonoverlapping(p.cast::<u8>(), dst, len as usize);
+        }
+        v.xp = dst.cast::<c_char>();
+        v.xplen = len;
+        v.tag = tag;
     }
-    // SAFETY: copies payload into `mcxt`.
-    let dst = unsafe { host_alloc_in(mcxt, len as usize, 8, false) }.cast::<u8>();
-    if dst.is_null() {
-        return;
-    }
-    if len > 0 {
-        // SAFETY: `p` has `len` bytes and `dst` is disjoint.
-        unsafe { ptr::copy_nonoverlapping(p.cast::<u8>(), dst, len as usize) };
-    }
-    v.xp = dst.cast::<c_char>();
-    v.xplen = len;
-    v.tag = tag;
 }
 
 unsafe fn set_value(
@@ -576,37 +531,37 @@ unsafe fn set_value(
     shred_type: c_int,
     slot: u32,
 ) {
-    *v = SiftColValue::zeroed();
-    let mut sd = SlotData::default();
-    // SAFETY: reads slot from `sh->doc.col[col]`.
-    unsafe { sift_flip7_jsonb_doc_slot(sh, col, slot, &mut sd) };
-    v.tag = sd.tag;
-    match sd.state {
-        SIFT_SHRED_ABSENT | SIFT_SHRED_NULL => {
-            v.isnull = true;
-            return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *v = SiftColValue::zeroed();
+        let mut sd = SlotData::default();
+        sift_flip7_jsonb_doc_slot(sh, col, slot, &mut sd);
+        v.tag = sd.tag;
+        match sd.state {
+            SIFT_SHRED_ABSENT | SIFT_SHRED_NULL => {
+                v.isnull = true;
+                return;
+            }
+            SIFT_SHRED_OVERFLOW => {
+                v.isnull = true;
+                v.overflow = true;
+                keep_payload(v, sh, mcxt, col, slot);
+                return;
+            }
+            _ => {}
         }
-        SIFT_SHRED_OVERFLOW => {
-            v.isnull = true;
-            v.overflow = true;
-            // SAFETY: copies optional payload into `mcxt`.
-            unsafe { keep_payload(v, sh, mcxt, col, slot) };
-            return;
+        match shred_type {
+            SIFT_SHRED_FLOAT4 | SIFT_SHRED_FLOAT8 => v.v.f = sd.val_f,
+            SIFT_SHRED_TEXT | SIFT_SHRED_ASTEXT => {
+                v.v.s = if text.is_null() {
+                    ptr::null()
+                } else {
+                    text.add(sd.str_off as usize)
+                };
+                v.len = sd.str_len;
+            }
+            _ => v.v.i = sd.val_i,
         }
-        _ => {}
-    }
-    match shred_type {
-        SIFT_SHRED_FLOAT4 | SIFT_SHRED_FLOAT8 => v.v.f = sd.val_f,
-        SIFT_SHRED_TEXT | SIFT_SHRED_ASTEXT => {
-            v.v.s = if text.is_null() {
-                ptr::null()
-            } else {
-                // SAFETY: `text` holds copied doc text buffer of at least `str_off + str_len`.
-                unsafe { text.add(sd.str_off as usize) }
-            };
-            v.len = sd.str_len;
-        }
-        _ => v.v.i = sd.val_i,
     }
 }
 
@@ -623,32 +578,29 @@ pub unsafe fn sift_rs_col_shred_row_rc(
     mcxt: *mut HostMemCtx,
     rc: *mut c_void,
 ) -> bool {
-    // SAFETY: caller guarantees `a` is valid.
-    let Some(a) = (unsafe { a.as_mut() }) else {
-        return true;
-    };
-    if a.sh.is_null() {
-        // SAFETY: lazily initializes shredder in `a.mcxt` inside `PG_TRY`.
-        a.sh = unsafe { sift_flip7_jsonb_shred_ensure(a.mcxt, a.spec, a.keep_payloads) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(a) = a.as_mut() else {
+            return true;
+        };
         if a.sh.is_null() {
-            return false;
+            a.sh = sift_flip7_jsonb_shred_ensure(a.mcxt, a.spec, a.keep_payloads);
+            if a.sh.is_null() {
+                return false;
+            }
         }
-    }
-    let natts_u = a.natts.max(0) as usize;
-    let mut names = Vec::with_capacity(natts_u);
-    let mut has_leaves = Vec::with_capacity(natts_u);
-    let mut is_array = Vec::with_capacity(natts_u);
-    for i in 1..=natts_u {
-        // SAFETY: `i <= natts_u`.
-        let at = unsafe { &*a.attr.add(i) };
-        names.push(at.name as *const c_char);
-        has_leaves.push(at.n > 0);
-        is_array.push(at.array);
-    }
-    let mut text = ptr::null();
-    // SAFETY: runs PG jsonb/array shredding inside `PG_TRY` / `PG_FINALLY` and copies `doc.text` in `mcxt`.
-    let ok = unsafe {
-        sift_flip7_jsonb_shred_row_fill(
+        let natts_u = a.natts.max(0) as usize;
+        let mut names = Vec::with_capacity(natts_u);
+        let mut has_leaves = Vec::with_capacity(natts_u);
+        let mut is_array = Vec::with_capacity(natts_u);
+        for i in 1..=natts_u {
+            let at = &*a.attr.add(i);
+            names.push(at.name as *const c_char);
+            has_leaves.push(at.n > 0);
+            is_array.push(at.array);
+        }
+        let mut text = ptr::null();
+        let ok = sift_flip7_jsonb_shred_row_fill(
             a.sh,
             mcxt,
             a.natts,
@@ -659,29 +611,22 @@ pub unsafe fn sift_rs_col_shred_row_rc(
             isnull,
             rc,
             &mut text,
-        )
-    };
-    if !ok {
-        return false;
-    }
+        );
+        if !ok {
+            return false;
+        }
 
-    // SAFETY: caller guarantees `row`, `first`, and `isnull` are valid.
-    let row_ref = unsafe { &mut *row };
-    for i in 1..=natts_u {
-        // SAFETY: `i <= natts_u`.
-        let at = unsafe { &*a.attr.add(i) };
-        // SAFETY: `first` has `natts + 1` elements.
-        let base_slot = (unsafe { *first.add(i) } + at.base) as usize;
-        for l in 0..(at.n as usize) {
-            // SAFETY: `l < at.n`.
-            let lf = unsafe { &*at.leaf.add(l) };
-            match lf.kind {
-                LeafKind::RootCol => {
-                    let mut ci = SpecColInfo::default();
-                    // SAFETY: reads column type from spec.
-                    unsafe { sift_flip7_jsonb_spec_col(a.spec, lf.col, &mut ci) };
-                    // SAFETY: `base_slot + l` is within `row.val`.
-                    unsafe {
+        let row_ref = &mut *row;
+        for i in 1..=natts_u {
+            let at = &*a.attr.add(i);
+            let base_slot = ((*first.add(i)) + at.base) as usize;
+            for l in 0..(at.n as usize) {
+                let lf = &*at.leaf.add(l);
+                match lf.kind {
+                    LeafKind::RootCol => {
+                        let mut ci = SpecColInfo::default();
+                        sift_flip7_jsonb_spec_col(a.spec, lf.col, &mut ci);
+
                         set_value(
                             &mut *row_ref.val.add(base_slot + l),
                             a.sh,
@@ -690,15 +635,13 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                             lf.col,
                             ci.shred_type,
                             0,
-                        )
-                    };
-                }
-                LeafKind::Group => {
-                    let mut n = 0u32;
-                    let mut lstate = 0u8;
-                    let mut ltag = 0u8;
-                    // SAFETY: reads group header from `a.sh->doc`.
-                    unsafe {
+                        );
+                    }
+                    LeafKind::Group => {
+                        let mut n = 0u32;
+                        let mut lstate = 0u8;
+                        let mut ltag = 0u8;
+
                         sift_flip7_jsonb_doc_group_info(
                             a.sh,
                             lf.group,
@@ -706,65 +649,54 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                             &mut lstate,
                             &mut ltag,
                         );
-                    }
-                    // SAFETY: `base_slot + l` is within `row.val`.
-                    let gv = unsafe { &mut *row_ref.val.add(base_slot + l) };
-                    *gv = SiftColValue::zeroed();
-                    if lstate != SIFT_SHRED_VALUE {
-                        gv.isnull = true;
-                        gv.overflow = lstate == SIFT_SHRED_OVERFLOW;
-                        gv.tag = ltag;
-                        if gv.overflow {
-                            // SAFETY: copies group overflow payload into `mcxt`.
-                            unsafe { keep_payload(gv, a.sh, mcxt, -(1 + lf.group), 0) };
+
+                        let gv = &mut *row_ref.val.add(base_slot + l);
+                        *gv = SiftColValue::zeroed();
+                        if lstate != SIFT_SHRED_VALUE {
+                            gv.isnull = true;
+                            gv.overflow = lstate == SIFT_SHRED_OVERFLOW;
+                            gv.tag = ltag;
+                            if gv.overflow {
+                                keep_payload(gv, a.sh, mcxt, -(1 + lf.group), 0);
+                            }
+                            continue;
                         }
-                        continue;
-                    }
-                    gv.v.i = n as i64;
-                    let mut child_idx = l + 1;
-                    while child_idx < (at.n as usize) {
-                        // SAFETY: `child_idx < at.n`.
-                        let cl = unsafe { &*at.leaf.add(child_idx) };
-                        if cl.def.parent != (l as i16) {
-                            break;
-                        }
-                        let alloc_n = (n as usize).max(1);
-                        // SAFETY: allocates child value array in `mcxt`.
-                        let e_ptr = unsafe {
-                            host_alloc_in(
+                        gv.v.i = n as i64;
+                        let mut child_idx = l + 1;
+                        while child_idx < (at.n as usize) {
+                            let cl = &*at.leaf.add(child_idx);
+                            if cl.def.parent != (l as i16) {
+                                break;
+                            }
+                            let alloc_n = (n as usize).max(1);
+                            let e_ptr = host_alloc_in(
                                 mcxt,
                                 alloc_n * size_of::<SiftColValue>(),
                                 align_of::<SiftColValue>(),
                                 true,
                             )
-                        }
-                        .cast::<SiftColValue>();
-                        if !e_ptr.is_null() {
-                            let mut ci = SpecColInfo::default();
-                            if cl.kind != LeafKind::MapKey {
-                                // SAFETY: reads child column type.
-                                unsafe { sift_flip7_jsonb_spec_col(a.spec, cl.col, &mut ci) };
-                            }
-                            for k in 0..n {
-                                // SAFETY: `k < n <= alloc_n`.
-                                let slot_v = unsafe { &mut *e_ptr.add(k as usize) };
-                                if cl.kind == LeafKind::MapKey {
-                                    *slot_v = SiftColValue::zeroed();
-                                    let mut klen = 0u32;
-                                    // SAFETY: looks up map key string in shredder dictionary.
-                                    let ks = unsafe {
-                                        sift_flip7_jsonb_doc_group_key(a.sh, lf.group, k, &mut klen)
-                                    };
-                                    if ks.is_null() {
-                                        slot_v.isnull = true;
-                                        slot_v.overflow = true;
+                            .cast::<SiftColValue>();
+                            if !e_ptr.is_null() {
+                                let mut ci = SpecColInfo::default();
+                                if cl.kind != LeafKind::MapKey {
+                                    sift_flip7_jsonb_spec_col(a.spec, cl.col, &mut ci);
+                                }
+                                for k in 0..n {
+                                    let slot_v = &mut *e_ptr.add(k as usize);
+                                    if cl.kind == LeafKind::MapKey {
+                                        *slot_v = SiftColValue::zeroed();
+                                        let mut klen = 0u32;
+                                        let ks = sift_flip7_jsonb_doc_group_key(
+                                            a.sh, lf.group, k, &mut klen,
+                                        );
+                                        if ks.is_null() {
+                                            slot_v.isnull = true;
+                                            slot_v.overflow = true;
+                                        } else {
+                                            slot_v.v.s = ks;
+                                            slot_v.len = klen;
+                                        }
                                     } else {
-                                        slot_v.v.s = ks;
-                                        slot_v.len = klen;
-                                    }
-                                } else {
-                                    // SAFETY: copies child value from shredder doc.
-                                    unsafe {
                                         set_value(
                                             slot_v,
                                             a.sh,
@@ -777,27 +709,23 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                                     }
                                 }
                             }
+                            *row_ref.elem.add(base_slot + child_idx) = e_ptr;
+                            child_idx += 1;
                         }
-                        // SAFETY: `base_slot + child_idx` is within `row.elem`.
-                        unsafe { *row_ref.elem.add(base_slot + child_idx) = e_ptr };
-                        child_idx += 1;
                     }
-                }
-                LeafKind::Present => {
-                    // SAFETY: `base_slot + l` is within `row.val` and `i - 1 < natts`.
-                    unsafe {
+                    LeafKind::Present => {
                         let v = &mut *row_ref.val.add(base_slot + l);
                         *v = SiftColValue::zeroed();
                         v.isnull = *isnull.add(i - 1);
                         v.v.i = 1;
                     }
+                    LeafKind::ChildCol | LeafKind::MapKey => {}
                 }
-                LeafKind::ChildCol | LeafKind::MapKey => {}
             }
         }
+        let _ = SIFT_SHRED_NO_KEY;
+        true
     }
-    let _ = SIFT_SHRED_NO_KEY;
-    true
 }
 
 /// Helper for `sift_col_shred_create`: retrieves index `paths`, `desc`, and `natts` via C hooks.
@@ -809,16 +737,16 @@ pub unsafe fn sift_rs_col_shred_index_paths(
     desc_out: *mut *const c_void,
     natts_out: *mut c_int,
 ) -> *const c_char {
-    // SAFETY: reads paths reloption from `index`.
-    let paths = unsafe { sift_col_options_paths(index.cast_mut().cast()) };
-    if paths.is_null() {
-        return ptr::null();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let paths = sift_col_options_paths(index.cast_mut().cast());
+        if paths.is_null() {
+            return ptr::null();
+        }
+        if *paths == 0 {
+            return ptr::null();
+        }
+        *desc_out = sift_flip7_jsonb_index_desc(index, natts_out);
+        paths
     }
-    // SAFETY: `paths` is a valid NUL-terminated string.
-    if unsafe { *paths == 0 } {
-        return ptr::null();
-    }
-    // SAFETY: reads TupleDesc and natts from `index`.
-    unsafe { *desc_out = sift_flip7_jsonb_index_desc(index, natts_out) };
-    paths
 }

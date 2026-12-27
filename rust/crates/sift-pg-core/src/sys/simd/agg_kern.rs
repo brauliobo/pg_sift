@@ -304,7 +304,7 @@ pub(crate) fn sv_hdr(v: &SiftStrView) -> u64 {
 }
 
 #[inline(always)]
-pub(crate) unsafe fn sv_eq(a: &SiftStrView, b: &SiftStrView) -> bool {
+pub(crate) fn sv_eq(a: &SiftStrView, b: &SiftStrView) -> bool {
     if sv_hdr(a) != sv_hdr(b) {
         return false;
     }
@@ -366,7 +366,7 @@ pub fn agg_hash_core(w0: u64, mut r: &[u8], total: u32) -> u64 {
 }
 
 #[inline(always)]
-pub(crate) unsafe fn sv_hash(h: u64, v: &SiftStrView, mix: bool) -> u64 {
+pub(crate) fn sv_hash(h: u64, v: &SiftStrView, mix: bool) -> u64 {
     if v.len > 12 {
         let p = v.u as usize as *const u8;
         // SAFETY: caller guarantees `v.u` points to `v.len` readable bytes.
@@ -430,11 +430,11 @@ pub(crate) unsafe fn mask_op_vec<V: Copy, A, const STEP: usize>(
     mut on_vec: impl FnMut(&mut A, V),
     finish_pc: impl FnOnce(A) -> u64,
 ) -> u16 {
-    let full = ak_nw(n).saturating_sub(usize::from((n & 63) != 0));
-    let mut w = 0usize;
-    while w + STEP <= full {
-        // SAFETY: `w + STEP <= full` keeps all vector loads/stores in bounds.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let full = ak_nw(n).saturating_sub(usize::from((n & 63) != 0));
+        let mut w = 0usize;
+        while w + STEP <= full {
             let va = load(a.add(w));
             let vb = load(b.add(w));
             let mut x = if andn {
@@ -447,11 +447,11 @@ pub(crate) unsafe fn mask_op_vec<V: Copy, A, const STEP: usize>(
             }
             store(dst.add(w), x);
             on_vec(&mut acc, x);
+
+            w += STEP;
         }
-        w += STEP;
+        mask_tail_finish(dst, a, b, c, w, n, andn, finish_pc(acc))
     }
-    // SAFETY: forwards remaining words to scalar tail helper.
-    unsafe { mask_tail_finish(dst, a, b, c, w, n, andn, finish_pc(acc)) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -496,17 +496,17 @@ pub(crate) unsafe fn call_in_set(
     nset: u8,
     f: impl FnOnce(&mut [u64], &[i64], &[i64]),
 ) {
-    if n == 0 {
-        return;
-    }
-    let set_s = if nset == 0 || set.is_null() {
-        &[]
-    } else {
-        // SAFETY: caller guarantees `set` holds `nset` i64s.
-        unsafe { slice::from_raw_parts(set, usize::from(nset)) }
-    };
-    // SAFETY: caller guarantees `out[..ceil(n/64)]` and `v[..n]`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if n == 0 {
+            return;
+        }
+        let set_s = if nset == 0 || set.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(set, usize::from(nset))
+        };
+
         f(
             slice::from_raw_parts_mut(out, ak_nw(n)),
             slice::from_raw_parts(v, n as usize),
@@ -524,26 +524,24 @@ pub(crate) unsafe fn call_hash_i64_sel(
     mix: bool,
     f: impl FnOnce(&mut [u64], &[i64], Option<&[u16]>, bool),
 ) {
-    if n == 0 {
-        return;
-    }
-    if sel.is_null() {
-        // SAFETY: caller guarantees `h[..n]` and `v[..n]`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n == 0 {
+            return;
+        }
+        if sel.is_null() {
             f(
                 slice::from_raw_parts_mut(h, n as usize),
                 slice::from_raw_parts(v, n as usize),
                 None,
                 mix,
             );
+
+            return;
         }
-        return;
-    }
-    // SAFETY: caller guarantees `sel` holds `n` u16 indices.
-    let sel_s = unsafe { slice::from_raw_parts(sel, n as usize) };
-    let max_idx = sel_s.iter().copied().map(usize::from).max().unwrap_or(0);
-    // SAFETY: caller guarantees `v` covers `0..=max_idx`.
-    unsafe {
+        let sel_s = slice::from_raw_parts(sel, n as usize);
+        let max_idx = sel_s.iter().copied().map(usize::from).max().unwrap_or(0);
+
         f(
             slice::from_raw_parts_mut(h, n as usize),
             slice::from_raw_parts(v, max_idx + 1),
@@ -607,25 +605,24 @@ pub(crate) unsafe fn call_minmax<T: Copy>(
     n: u16,
     f: impl FnOnce(&[T], Option<&[u64]>) -> Option<(T, T)>,
 ) -> bool {
-    if n == 0 {
-        return false;
-    }
-    let ms = if mask.is_null() {
-        None
-    } else {
-        // SAFETY: caller guarantees `mask` covers `n` bits.
-        Some(unsafe { slice::from_raw_parts(mask, ak_nw(n)) })
-    };
-    // SAFETY: caller guarantees `v[..n]`.
-    if let Some((lo, hi)) = f(unsafe { slice::from_raw_parts(v, n as usize) }, ms) {
-        // SAFETY: caller guarantees `mn` and `mx` are writable.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n == 0 {
+            return false;
+        }
+        let ms = if mask.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(mask, ak_nw(n)))
+        };
+        if let Some((lo, hi)) = f(slice::from_raw_parts(v, n as usize), ms) {
             *mn = lo;
             *mx = hi;
+
+            true
+        } else {
+            false
         }
-        true
-    } else {
-        false
     }
 }
 

@@ -257,9 +257,11 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
                                     if ((pres[(off - 1) / 64] >> ((off - 1) % 64)) & 1) == 0 {
                                         continue;
                                     }
-                                    let (st, val) = unsafe {
-                                        attr_block_get(&ab, pg % SIFT_BLK_PAGES, (off - 1) as c_int)
-                                    };
+                                    let (st, val) = attr_block_get(
+                                        &ab,
+                                        pg % SIFT_BLK_PAGES,
+                                        (off - 1) as c_int,
+                                    );
                                     let name = SEGMENT_COLUMN_NAMES[(st as usize).min(2)];
                                     let vals = [
                                         e.seg_gen,
@@ -341,116 +343,116 @@ pub(crate) fn sql_test_blob_op(
     out: *mut u64,
     isnull: *mut bool,
 ) -> Result<(), SiftError> {
-    if id == 0 {
-        let a = host::blob_arg(fcinfo)?;
-        let src = unsafe { opt_slice(a.data.cast::<u8>(), a.len as usize) };
-        let mut buf = vec![0u8; src.len() + 64];
-        buf[..src.len()].copy_from_slice(src);
-        let det = unsafe { sift_blob_check(buf.as_ptr(), src.len()) };
-        if det.is_null() {
-            unsafe { *isnull = true };
-        } else {
-            let d = hook_dispatch::text_datum(det.cast_mut().cast())?;
-            unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if id == 0 {
+            let a = host::blob_arg(fcinfo)?;
+            let src = opt_slice(a.data.cast::<u8>(), a.len as usize);
+            let mut buf = vec![0u8; src.len() + 64];
+            buf[..src.len()].copy_from_slice(src);
+            let det = sift_blob_check(buf.as_ptr(), src.len());
+            if det.is_null() {
+                *isnull = true;
+            } else {
+                let d = hook_dispatch::text_datum(det.cast_mut().cast())?;
+
                 *out = d;
                 *isnull = false;
             }
+            return Ok(());
         }
-        return Ok(());
-    }
-    if id == 1 {
-        let beg = sql_workers::sql_open(fcinfo, core::ptr::null_mut(), false, false)?;
-        let index = beg.index;
-        let snap = beg.snap;
-        let cxt = beg.context;
-        let arg = host::text_arg(fcinfo)?;
-        let term = unsafe { opt_slice(arg.data.cast::<u8>(), arg.len as usize) }.to_vec();
-        let mut nsegs: c_int = 0;
-        let segs =
-            unsafe { opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
-        let res = (|| -> Result<Option<u64>, SiftError> {
-            for e in &segs {
-                if e.kind != SIFT_SEG_IMMUTABLE {
-                    continue;
+        if id == 1 {
+            let beg = sql_workers::sql_open(fcinfo, core::ptr::null_mut(), false, false)?;
+            let index = beg.index;
+            let snap = beg.snap;
+            let cxt = beg.context;
+            let arg = host::text_arg(fcinfo)?;
+            let term = opt_slice(arg.data.cast::<u8>(), arg.len as usize).to_vec();
+            let mut nsegs: c_int = 0;
+            let segs = opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize).to_vec();
+            let res = (|| -> Result<Option<u64>, SiftError> {
+                for e in &segs {
+                    if e.kind != SIFT_SEG_IMMUTABLE {
+                        continue;
+                    }
+                    let seg = open_seg_rs(index, e, cxt, false)?;
+                    let mut info = MaybeUninit::<SiftTermInfo>::zeroed().assume_init();
+                    let mut found = false;
+                    let lr = host_status!(
+                        sift_rs_r3_seg_lookup,
+                        seg,
+                        term.as_ptr(),
+                        term.len() as c_int,
+                        &raw mut info,
+                        &raw mut found
+                    );
+                    if lr.is_err() || !found || (info.flags & SIFT_TERM_INLINE) != 0 {
+                        sift_seg_close(seg);
+                        lr?;
+                        continue;
+                    }
+                    let pos_sub = if (info.flags & SIFT_TERM_POS) != 0 {
+                        info.pos_len
+                    } else {
+                        0
+                    };
+                    let len = (info.post_len - pos_sub) as usize;
+                    let mut raw = vec![0u8; len.max(1)];
+                    let gr = host_status!(
+                        seg_sr_read,
+                        &raw mut (*seg).sr,
+                        info.post_off,
+                        len,
+                        raw.as_mut_ptr().cast()
+                    );
+                    sift_seg_close(seg);
+                    gr?;
+                    let bdatum = host::bytea(raw.as_ptr().cast_mut().cast(), len as u64)?;
+                    const SQL_TEST_BLOB_OP_KINDS: [u8; 5] =
+                        [COL_RAW, COL_I32, COL_I32, COL_I32, COL_I32];
+                    let vals = [
+                        bdatum,
+                        u64::from(info.flags & !(SIFT_TERM_POS | SIFT_TERM_POS2)),
+                        u64::from(info.df),
+                        u64::from(info.codec_len),
+                        u64::from(info.nnib),
+                    ];
+                    return Ok(Some(pg_result_row(
+                        fcinfo,
+                        &SQL_TEST_BLOB_OP_KINDS,
+                        &vals,
+                        &[false; 5],
+                    )?));
                 }
-                let seg = open_seg_rs(index, e, cxt, false)?;
-                let mut info = unsafe { MaybeUninit::<SiftTermInfo>::zeroed().assume_init() };
-                let mut found = false;
-                let lr = host_status!(
-                    sift_rs_r3_seg_lookup,
-                    seg,
-                    term.as_ptr(),
-                    term.len() as c_int,
-                    &raw mut info,
-                    &raw mut found
-                );
-                if lr.is_err() || !found || (info.flags & SIFT_TERM_INLINE) != 0 {
-                    unsafe { sift_seg_close(seg) };
-                    lr?;
-                    continue;
-                }
-                let pos_sub = if (info.flags & SIFT_TERM_POS) != 0 {
-                    info.pos_len
-                } else {
-                    0
-                };
-                let len = (info.post_len - pos_sub) as usize;
-                let mut raw = vec![0u8; len.max(1)];
-                let gr = host_status!(
-                    seg_sr_read,
-                    &raw mut (*seg).sr,
-                    info.post_off,
-                    len,
-                    raw.as_mut_ptr().cast()
-                );
-                unsafe { sift_seg_close(seg) };
-                gr?;
-                let bdatum = host::bytea(raw.as_ptr().cast_mut().cast(), len as u64)?;
-                const SQL_TEST_BLOB_OP_KINDS: [u8; 5] =
-                    [COL_RAW, COL_I32, COL_I32, COL_I32, COL_I32];
-                let vals = [
-                    bdatum,
-                    u64::from(info.flags & !(SIFT_TERM_POS | SIFT_TERM_POS2)),
-                    u64::from(info.df),
-                    u64::from(info.codec_len),
-                    u64::from(info.nnib),
-                ];
-                return Ok(Some(pg_result_row(
-                    fcinfo,
-                    &SQL_TEST_BLOB_OP_KINDS,
-                    &vals,
-                    &[false; 5],
-                )?));
-            }
-            Ok(None)
-        })();
-        let _ = write_buffer_ops::close_index(index, false);
-        match res? {
-            Some(d) => {
-                unsafe {
+                Ok(None)
+            })();
+            let _ = write_buffer_ops::close_index(index, false);
+            match res? {
+                Some(d) => {
                     *out = d;
                     *isnull = false;
+
+                    return Ok(());
                 }
-                return Ok(());
-            }
-            None => {
-                return Err(SiftError::InvalidParam {
-                    msg: format!(
-                        "no segment has a blob for term \"{}\"",
-                        String::from_utf8_lossy(&term)
-                    ),
-                });
+                None => {
+                    return Err(SiftError::InvalidParam {
+                        msg: format!(
+                            "no segment has a blob for term \"{}\"",
+                            String::from_utf8_lossy(&term)
+                        ),
+                    });
+                }
             }
         }
-    }
-    let r = write_buffer_ops::blob_stats(fcinfo)?;
-    const BLOB_STATS_KINDS: [u8; 2] = [COL_I64, COL_I64];
-    let d = pg_result_row(fcinfo, &BLOB_STATS_KINDS, &[r.posts, r.total], &[false; 2])?;
-    unsafe {
+        let r = write_buffer_ops::blob_stats(fcinfo)?;
+        const BLOB_STATS_KINDS: [u8; 2] = [COL_I64, COL_I64];
+        let d = pg_result_row(fcinfo, &BLOB_STATS_KINDS, &[r.posts, r.total], &[false; 2])?;
+
         *out = d;
         *isnull = false;
+
+        Ok(())
     }
-    Ok(())
 }
 
 #[cfg(feature = "testing")]

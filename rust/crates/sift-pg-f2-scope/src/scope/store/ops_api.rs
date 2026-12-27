@@ -109,9 +109,7 @@ pub(crate) unsafe fn sift_f2s_input_slice_budget(
 pub unsafe extern "C" fn sift_f2_scope_request_refresh(rel: *mut sift_abi::HostRel) -> bool {
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_request_refresh` under `pg_rs_call`.
-    unsafe {
-        crate::pg_status(rel, |eb| sift_rs_f2b_request_refresh(rel, &mut ret_val, eb));
-    }
+    unsafe { crate::pg_status(rel, |eb| sift_rs_f2b_request_refresh(rel, &mut ret_val, eb)) };
     ret_val
 }
 
@@ -142,9 +140,7 @@ pub(crate) unsafe fn sift_f2s_mem_open(
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_mem_hold(mem: *mut CSiftF2Mem) {
     // SAFETY: invokes `sift_rs_f2b_mem_hold` under `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_rs_f2b_mem_hold(mem, eb));
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_f2b_mem_hold(mem, eb)) };
 }
 
 /// Direct C-ABI entrypoint `sift_f2s_mem_release`.
@@ -153,9 +149,7 @@ pub(crate) unsafe fn sift_f2s_mem_hold(mem: *mut CSiftF2Mem) {
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_mem_release(mem: *mut CSiftF2Mem) {
     // SAFETY: invokes `sift_rs_f2b_mem_release` under `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_rs_f2b_mem_release(mem, eb));
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_f2b_mem_release(mem, eb)) };
 }
 
 /// Direct C-ABI entrypoint `sift_f2s_mem_bytes`.

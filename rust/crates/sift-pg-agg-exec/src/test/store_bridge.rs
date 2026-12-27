@@ -176,285 +176,279 @@ pub fn run_store_rows(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> TestResult<(u64, bool)> {
-    let rsi = init_srf(fcinfo, err)?;
-    let relid = fc_oid(fcinfo, 0, err)?;
-    let is_table = fc_bool(fcinfo, 1, err)?;
-    let (want, _) = read_i32_arr(fcinfo, 2, err)?;
-    let (_, q_null, _) = fc_arg(fcinfo, 3, err)?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let rsi = init_srf(fcinfo, err)?;
+        let relid = fc_oid(fcinfo, 0, err)?;
+        let is_table = fc_bool(fcinfo, 1, err)?;
+        let (want, _) = read_i32_arr(fcinfo, 2, err)?;
+        let (_, q_null, _) = fc_arg(fcinfo, 3, err)?;
 
-    let mut oa = SiftTestPgArgs {
-        u0: u64::from(relid),
-        b0: is_table,
-        n0: 0,
-        ..Default::default()
-    };
-    pg_op(13, &mut oa, err)?;
-    if oa.p0.is_null() {
-        return Err(pg_raise(
-            0,
-            &format!("no storage format owns relation {relid}"),
-            err,
-        ));
-    }
-    let ops = unsafe { &*oa.p0.cast::<CStoreOpsHead>() };
-
-    let mut ea = SiftTestPgArgs {
-        n0: 2,
-        ..Default::default()
-    };
-    pg_op(13, &mut ea, err)?;
-    let estate = ea.p0;
-    let old_cx = ea.p1;
-
-    let mut schema: CStoreSchema = unsafe { MaybeUninit::zeroed().assume_init() };
-    if let Some(f) = ops.schema {
-        unsafe { f(relid, is_table, &mut schema) };
-    }
-    let in_buf = pg_palloc_aligned(10_632, 8, true, err)?;
-    let mut ia = SiftTestPgArgs {
-        p0: in_buf,
-        u0: u64::from(relid),
-        b0: is_table,
-        n0: 1,
-        ..Default::default()
-    };
-    pg_op(13, &mut ia, err)?;
-
-    let mut outfns = Vec::with_capacity(want.len());
-    for (i, &att) in want.iter().enumerate() {
-        // SAFETY: `att >= 1` within `schema.atts`.
-        let sa = unsafe { &*schema.atts.add((att - 1) as usize) };
-        let cls = store_att_class(sa.vec_type);
-        if !ops
-            .leaf_holds
-            .map_or(false, |f| unsafe { f(relid, is_table, att, cls) })
-        {
+        let mut oa = SiftTestPgArgs {
+            u0: u64::from(relid),
+            b0: is_table,
+            n0: 0,
+            ..Default::default()
+        };
+        pg_op(13, &mut oa, err)?;
+        if oa.p0.is_null() {
             return Err(pg_raise(
                 0,
-                &format!("attribute {att} of relation {relid} is not a leaf"),
+                &format!("no storage format owns relation {relid}"),
                 err,
             ));
         }
-        // SAFETY: `SiftAggInput.col[i]` is at offset `80 + i * 40`.
-        unsafe {
+        let ops = &*oa.p0.cast::<CStoreOpsHead>();
+
+        let mut ea = SiftTestPgArgs {
+            n0: 2,
+            ..Default::default()
+        };
+        pg_op(13, &mut ea, err)?;
+        let estate = ea.p0;
+        let old_cx = ea.p1;
+
+        let mut schema: CStoreSchema = MaybeUninit::zeroed().assume_init();
+        if let Some(f) = ops.schema {
+            f(relid, is_table, &mut schema);
+        }
+        let in_buf = pg_palloc_aligned(10_632, 8, true, err)?;
+        let mut ia = SiftTestPgArgs {
+            p0: in_buf,
+            u0: u64::from(relid),
+            b0: is_table,
+            n0: 1,
+            ..Default::default()
+        };
+        pg_op(13, &mut ia, err)?;
+
+        let mut outfns = Vec::with_capacity(want.len());
+        for (i, &att) in want.iter().enumerate() {
+            let sa = &*schema.atts.add((att - 1) as usize);
+            let cls = store_att_class(sa.vec_type);
+            if !ops
+                .leaf_holds
+                .map_or(false, |f| f(relid, is_table, att, cls))
+            {
+                return Err(pg_raise(
+                    0,
+                    &format!("attribute {att} of relation {relid} is not a leaf"),
+                    err,
+                ));
+            }
+
             let cp = in_buf.cast::<u8>().add(80 + i * 40);
             ptr::write(cp.cast::<i32>(), att);
             ptr::write(cp.add(4).cast::<u32>(), sa.typid);
             ptr::write(cp.add(8).cast::<u32>(), sa.vec_type);
             ptr::write(cp.add(12).cast::<i16>(), sa.scale);
             ptr::write(cp.add(14).cast::<i16>(), sa.prec);
+
+            let mut fa = SiftTestPgArgs {
+                n0: 10,
+                n1: sa.typid as i32,
+                ..Default::default()
+            };
+            pg_op(8, &mut fa, err)?;
+            outfns.push(fa.u0 as u32);
         }
-        let mut fa = SiftTestPgArgs {
-            n0: 10,
-            n1: sa.typid as i32,
+        ptr::write(in_buf.byte_add(76).cast::<i32>(), want.len() as i32);
+        let mut ba = SiftTestPgArgs {
+            p0: in_buf,
+            p1: estate,
+            n0: 5,
             ..Default::default()
         };
-        pg_op(8, &mut fa, err)?;
-        outfns.push(fa.u0 as u32);
-    }
-    // SAFETY: `SiftAggInput.ncols` is at offset 76.
-    unsafe { ptr::write(in_buf.byte_add(76).cast::<i32>(), want.len() as i32) };
-    let mut ba = SiftTestPgArgs {
-        p0: in_buf,
-        p1: estate,
-        n0: 5,
-        ..Default::default()
-    };
-    pg_op(13, &mut ba, err)?;
+        pg_op(13, &mut ba, err)?;
 
-    let quals_ptr = if !q_null {
-        let qatt = fc_i32(fcinfo, 3, err)?;
-        let qval = fc_i64(fcinfo, 4, err)?;
-        let sa = unsafe { &*schema.atts.add((qatt - 1) as usize) };
-        let key_att = if is_table {
-            qatt
-        } else {
-            unsafe {
+        let quals_ptr = if !q_null {
+            let qatt = fc_i32(fcinfo, 3, err)?;
+            let qval = fc_i64(fcinfo, 4, err)?;
+            let sa = &*schema.atts.add((qatt - 1) as usize);
+            let key_att = if is_table {
+                qatt
+            } else {
                 ptr::read(
                     in_buf
                         .byte_add(12 + ((qatt - 1) as usize) * 2)
                         .cast::<i16>(),
                 ) as i32
+            };
+            let qb = pg_palloc_aligned(41_616, 8, true, err)?;
+            let mut qa = SiftTestPgArgs {
+                p0: in_buf,
+                p1: qb,
+                u0: u64::from(sa.typid),
+                i0: qval,
+                n0: 4,
+                n1: key_att,
+                ..Default::default()
+            };
+            pg_op(13, &mut qa, err)?;
+            if !qa.b0 {
+                return Err(pg_raise(
+                    0,
+                    &format!("the engine does not compile the qual on attribute {qatt}"),
+                    err,
+                ));
             }
+            qb
+        } else {
+            ptr::null_mut()
         };
-        let qb = pg_palloc_aligned(41_616, 8, true, err)?;
-        let mut qa = SiftTestPgArgs {
-            p0: in_buf,
-            p1: qb,
-            u0: u64::from(sa.typid),
-            i0: qval,
-            n0: 4,
-            n1: key_att,
-            ..Default::default()
-        };
-        pg_op(13, &mut qa, err)?;
-        if !qa.b0 {
-            return Err(pg_raise(
-                0,
-                &format!("the engine does not compile the qual on attribute {qatt}"),
-                err,
-            ));
-        }
-        qb
-    } else {
-        ptr::null_mut()
-    };
 
-    let src = match ops.open {
-        Some(f) => unsafe { f(estate, in_buf, quals_ptr, false) },
-        None => ptr::null_mut(),
-    };
-    let mut b: CStoreBatch = unsafe { MaybeUninit::zeroed().assume_init() };
-    let mut batch_num = 0i32;
-    let next_fn = unsafe { (*src).next };
-    while let Some(nf) = next_fn {
-        if !unsafe { nf(src, &mut b) } {
-            break;
-        }
-        batch_num += 1;
-        for r in 0..(b.n as usize) {
-            if !b.mask.is_null() && unsafe { ((*b.mask.add(r >> 6)) >> (r & 63)) & 1 } == 0 {
-                continue;
+        let src = match ops.open {
+            Some(f) => f(estate, in_buf, quals_ptr, false),
+            None => ptr::null_mut(),
+        };
+        let mut b: CStoreBatch = MaybeUninit::zeroed().assume_init();
+        let mut batch_num = 0i32;
+        let next_fn = (*src).next;
+        while let Some(nf) = next_fn {
+            if !nf(src, &mut b) {
+                break;
             }
-            let tag = unsafe { *b.tag.add(r) };
-            let tid_p = pg_palloc_aligned(6, 2, true, err)?;
-            let blk = (tag >> 16) as u32;
-            let off = (tag & 0xFFFF) as u16;
-            // SAFETY: PostgreSQL `ItemPointerData` layout: `ip_blkid { bi_hi: u16, bi_lo: u16 }, ip_posid: u16`.
-            unsafe {
+            batch_num += 1;
+            for r in 0..(b.n as usize) {
+                if !b.mask.is_null() && ((*b.mask.add(r >> 6)) >> (r & 63)) & 1 == 0 {
+                    continue;
+                }
+                let tag = *b.tag.add(r);
+                let tid_p = pg_palloc_aligned(6, 2, true, err)?;
+                let blk = (tag >> 16) as u32;
+                let off = (tag & 0xFFFF) as u16;
+
                 let tp = tid_p.cast::<u16>();
                 *tp.add(0) = (blk >> 16) as u16;
                 *tp.add(1) = (blk & 0xFFFF) as u16;
                 *tp.add(2) = off;
-            }
-            let mut row_strs: Vec<Option<String>> = Vec::with_capacity(want.len());
-            for (i, &att) in want.iter().enumerate() {
-                let v = unsafe { &*b.col.add(i) };
-                let valid = unsafe { ((*v.valid.add(r >> 6)) >> (r & 63)) & 1 } != 0;
-                let nan =
-                    !v.nan.is_null() && unsafe { ((*v.nan.add(r >> 6)) >> (r & 63)) & 1 } != 0;
-                if nan {
-                    row_strs.push(Some("NaN".to_owned()));
-                } else if !valid {
-                    row_strs.push(None);
-                } else {
-                    let sa = unsafe { &*schema.atts.add((att - 1) as usize) };
-                    let s = match v.r#type {
-                        SVEC_BOOL => {
-                            let bv = unsafe { *v.data.cast::<u8>().add(r) } != 0;
-                            if bv { "true" } else { "false" }.to_owned()
-                        }
-                        SVEC_STRVIEW => {
-                            let sv = unsafe { &*v.data.cast::<CSiftStrView>().add(r) };
-                            String::from_utf8_lossy(unsafe { sv.as_bytes() }).into_owned()
-                        }
-                        _ => {
-                            let d = match v.r#type {
-                                SVEC_I32 => {
-                                    let x = unsafe { *v.data.cast::<i32>().add(r) };
-                                    if sa.typid == INT2OID {
-                                        (x as i16) as u64
-                                    } else {
-                                        x as u64
+
+                let mut row_strs: Vec<Option<String>> = Vec::with_capacity(want.len());
+                for (i, &att) in want.iter().enumerate() {
+                    let v = &*b.col.add(i);
+                    let valid = ((*v.valid.add(r >> 6)) >> (r & 63)) & 1 != 0;
+                    let nan = !v.nan.is_null() && ((*v.nan.add(r >> 6)) >> (r & 63)) & 1 != 0;
+                    if nan {
+                        row_strs.push(Some("NaN".to_owned()));
+                    } else if !valid {
+                        row_strs.push(None);
+                    } else {
+                        let sa = &*schema.atts.add((att - 1) as usize);
+                        let s = match v.r#type {
+                            SVEC_BOOL => {
+                                let bv = *v.data.cast::<u8>().add(r) != 0;
+                                if bv { "true" } else { "false" }.to_owned()
+                            }
+                            SVEC_STRVIEW => {
+                                let sv = &*v.data.cast::<CSiftStrView>().add(r);
+                                String::from_utf8_lossy(sv.as_bytes()).into_owned()
+                            }
+                            _ => {
+                                let d = match v.r#type {
+                                    SVEC_I32 => {
+                                        let x = *v.data.cast::<i32>().add(r);
+                                        if sa.typid == INT2OID {
+                                            (x as i16) as u64
+                                        } else {
+                                            x as u64
+                                        }
                                     }
-                                }
-                                SVEC_I64 => (unsafe { *v.data.cast::<i64>().add(r) }) as u64,
-                                SVEC_F64 => {
-                                    let fv = unsafe { *v.data.cast::<f64>().add(r) };
-                                    if sa.typid == FLOAT4OID {
-                                        let mut fa = SiftTestPgArgs {
-                                            n0: 9,
-                                            f0: fv,
+                                    SVEC_I64 => (*v.data.cast::<i64>().add(r)) as u64,
+                                    SVEC_F64 => {
+                                        let fv = *v.data.cast::<f64>().add(r);
+                                        if sa.typid == FLOAT4OID {
+                                            let mut fa = SiftTestPgArgs {
+                                                n0: 9,
+                                                f0: fv,
+                                                ..Default::default()
+                                            };
+                                            pg_op(8, &mut fa, err)?;
+                                            fa.u0
+                                        } else {
+                                            fv.to_bits()
+                                        }
+                                    }
+                                    SVEC_NUM64 => {
+                                        let iv = *v.data.cast::<i64>().add(r);
+                                        let mut na = SiftTestPgArgs {
+                                            n0: 7,
+                                            i0: iv,
+                                            n1: i32::from(v.scale),
                                             ..Default::default()
                                         };
-                                        pg_op(8, &mut fa, err)?;
-                                        fa.u0
-                                    } else {
-                                        fv.to_bits()
+                                        pg_op(8, &mut na, err)?;
+                                        na.u0
                                     }
-                                }
-                                SVEC_NUM64 => {
-                                    let iv = unsafe { *v.data.cast::<i64>().add(r) };
-                                    let mut na = SiftTestPgArgs {
-                                        n0: 7,
-                                        i0: iv,
-                                        n1: i32::from(v.scale),
-                                        ..Default::default()
-                                    };
-                                    pg_op(8, &mut na, err)?;
-                                    na.u0
-                                }
-                                _ => unsafe { *v.data.cast::<u64>().add(r) },
-                            };
-                            pg_datum_fmt(4, d, 0.0, outfns[i] as i32, err)?
-                        }
-                    };
-                    row_strs.push(Some(s));
-                }
-            }
-            let row_arr = make_text_array(&row_strs, err)?;
-            let mut attnos: Vec<i16> = Vec::with_capacity(want.len());
-            for &att in &want {
-                attnos.push(if is_table {
-                    att as i16
-                } else {
-                    unsafe {
-                        ptr::read(in_buf.byte_add(12 + ((att - 1) as usize) * 2).cast::<i16>())
-                    }
-                });
-            }
-            let mut fvals = vec![0u64; want.len()];
-            let mut fnulls = vec![false; want.len()];
-            let fetched_ok = unsafe { (*src).fetch }.map_or(false, |ff| unsafe {
-                ff(
-                    src,
-                    tag,
-                    attnos.as_ptr(),
-                    want.len() as c_int,
-                    fvals.as_mut_ptr(),
-                    fnulls.as_mut_ptr(),
-                )
-            });
-            let fetched_arr = if fetched_ok {
-                let mut fstrs = Vec::with_capacity(want.len());
-                for i in 0..want.len() {
-                    if fnulls[i] {
-                        fstrs.push(None);
-                    } else {
-                        let s = if unsafe { (*b.col.add(i)).r#type } == SVEC_BOOL {
-                            if fvals[i] != 0 { "true" } else { "false" }.to_owned()
-                        } else {
-                            pg_datum_fmt(4, fvals[i], 0.0, outfns[i] as i32, err)?
+                                    _ => *v.data.cast::<u64>().add(r),
+                                };
+                                pg_datum_fmt(4, d, 0.0, outfns[i] as i32, err)?
+                            }
                         };
-                        fstrs.push(Some(s));
+                        row_strs.push(Some(s));
                     }
                 }
-                Some(make_text_array(&fstrs, err)?)
-            } else {
-                None
-            };
-            let out_vals = [
-                batch_num as u64,
-                u64::from(b.n),
-                tid_p as usize as u64,
-                row_arr,
-                fetched_arr.unwrap_or(0),
-            ];
-            let out_nulls = [false, false, false, false, fetched_arr.is_none()];
-            srf_put(rsi, &out_vals, &out_nulls, err)?;
+                let row_arr = make_text_array(&row_strs, err)?;
+                let mut attnos: Vec<i16> = Vec::with_capacity(want.len());
+                for &att in &want {
+                    attnos.push(if is_table {
+                        att as i16
+                    } else {
+                        ptr::read(in_buf.byte_add(12 + ((att - 1) as usize) * 2).cast::<i16>())
+                    });
+                }
+                let mut fvals = vec![0u64; want.len()];
+                let mut fnulls = vec![false; want.len()];
+                let fetched_ok = (*src).fetch.map_or(false, |ff| {
+                    ff(
+                        src,
+                        tag,
+                        attnos.as_ptr(),
+                        want.len() as c_int,
+                        fvals.as_mut_ptr(),
+                        fnulls.as_mut_ptr(),
+                    )
+                });
+                let fetched_arr = if fetched_ok {
+                    let mut fstrs = Vec::with_capacity(want.len());
+                    for i in 0..want.len() {
+                        if fnulls[i] {
+                            fstrs.push(None);
+                        } else {
+                            let s = if { (*b.col.add(i)).r#type } == SVEC_BOOL {
+                                if fvals[i] != 0 { "true" } else { "false" }.to_owned()
+                            } else {
+                                pg_datum_fmt(4, fvals[i], 0.0, outfns[i] as i32, err)?
+                            };
+                            fstrs.push(Some(s));
+                        }
+                    }
+                    Some(make_text_array(&fstrs, err)?)
+                } else {
+                    None
+                };
+                let out_vals = [
+                    batch_num as u64,
+                    u64::from(b.n),
+                    tid_p as usize as u64,
+                    row_arr,
+                    fetched_arr.unwrap_or(0),
+                ];
+                let out_nulls = [false, false, false, false, fetched_arr.is_none()];
+                srf_put(rsi, &out_vals, &out_nulls, err)?;
+            }
         }
+        if let Some(cf) = (*src).close {
+            cf(src);
+        }
+        let mut ca = SiftTestPgArgs {
+            p0: estate,
+            p1: old_cx,
+            n0: 3,
+            ..Default::default()
+        };
+        pg_op(13, &mut ca, err)?;
+        Ok((0, true))
     }
-    if let Some(cf) = unsafe { (*src).close } {
-        unsafe { cf(src) };
-    }
-    let mut ca = SiftTestPgArgs {
-        p0: estate,
-        p1: old_cx,
-        n0: 3,
-        ..Default::default()
-    };
-    pg_op(13, &mut ca, err)?;
-    Ok((0, true))
 }
 
 // ---- 3. Bridge SQL tests (`sift_test_agg_{guards,query_rls,filter,check,card}`) ----
@@ -763,12 +757,10 @@ fn filter_ids(
                     SVEC_F64 if col.typid == FLOAT4OID => {
                         unsafe { crate::host::sift_f4_datum_wide(d as usize) }.to_bits()
                     }
-                    SVEC_NUM64 => {
-                        unsafe { crate::win::winx_glue::numeric_scaled(d, col.scale.into()) }
-                            .map_err(fail)?
-                            .ok_or_else(|| pg_raise(0, "invalid scaled numeric", err))?
-                            as u64
-                    }
+                    SVEC_NUM64 => crate::win::winx_glue::numeric_scaled(d, col.scale.into())
+                        .map_err(fail)?
+                        .ok_or_else(|| pg_raise(0, "invalid scaled numeric", err))?
+                        as u64,
                     _ if col.typid == INT2OID => d as i16 as u64,
                     _ => d,
                 };

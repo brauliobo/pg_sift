@@ -82,19 +82,19 @@ pub unsafe extern "C" fn sift_rs_f6_agg_scan_cost(
     startup_out: *mut f64,
     total_out: *mut f64,
 ) {
-    // SAFETY: `params` is checked inside `read_params`.
-    let p = unsafe { read_params(params) };
-    let pair = agg_scan_cost_exact(
-        open, qual_row, tuples, rows, pages, f_prune, row_frac, groups, f_join, ncols_read, natts,
-        &p,
-    );
-    // SAFETY: output pointers are null-checked before writing.
-    if let Some(s) = unsafe { startup_out.as_mut() } {
-        *s = pair.startup;
-    }
-    // SAFETY: output pointers are null-checked before writing.
-    if let Some(t) = unsafe { total_out.as_mut() } {
-        *t = pair.total;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = read_params(params);
+        let pair = agg_scan_cost_exact(
+            open, qual_row, tuples, rows, pages, f_prune, row_frac, groups, f_join, ncols_read,
+            natts, &p,
+        );
+        if let Some(s) = startup_out.as_mut() {
+            *s = pair.startup;
+        }
+        if let Some(t) = total_out.as_mut() {
+            *t = pair.total;
+        }
     }
 }
 
@@ -591,22 +591,22 @@ pub unsafe extern "C" fn sift_rs_f6_card_real_pred_bound(
     bound_out: *mut i64,
     swapped_out: *mut bool,
 ) -> bool {
-    let Some((adj_op, bound, keep_flip)) = card_real_pred_bound(c, op_code, swapped) else {
-        return false;
-    };
-    // SAFETY: output pointers are null-checked before writing.
-    if let Some(o) = unsafe { adj_op_out.as_mut() } {
-        *o = adj_op;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some((adj_op, bound, keep_flip)) = card_real_pred_bound(c, op_code, swapped) else {
+            return false;
+        };
+        if let Some(o) = adj_op_out.as_mut() {
+            *o = adj_op;
+        }
+        if let Some(b) = bound_out.as_mut() {
+            *b = bound;
+        }
+        if let Some(f) = swapped_out.as_mut() {
+            *f = keep_flip;
+        }
+        true
     }
-    // SAFETY: output pointers are null-checked before writing.
-    if let Some(b) = unsafe { bound_out.as_mut() } {
-        *b = bound;
-    }
-    // SAFETY: output pointers are null-checked before writing.
-    if let Some(f) = unsafe { swapped_out.as_mut() } {
-        *f = keep_flip;
-    }
-    true
 }
 
 /// Checks whether a card estimate should replace `rel->rows` (`src/agg/cost/card.c`).

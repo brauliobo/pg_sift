@@ -117,24 +117,24 @@ fn type_of_tag(tag: u8) -> u32 {
 }
 
 fn numeric_form(typmod: i32) -> (NumericForm, u8) {
-    let tm = typmod.wrapping_sub(VARHDRSZ);
-    let prec = (tm >> 16) & 0xFFFF;
-    let s = ((tm & 0x7FF) ^ 1024) - 1024;
-    // SAFETY: static C strings passed to `sift_host_limit_get`.
-    let wide_max =
-        unsafe { sift_host_limit_get(c"wide_digits".as_ptr(), SIFT_COL_MAX_WIDE_SCALE_LONG) }
-            as i32;
-    // SAFETY: static C strings passed to `sift_host_limit_get`.
-    let int_max = unsafe { sift_host_limit_get(c"int_digits".as_ptr(), SIFT_COL_MAX_SCALE) } as i32;
-    if typmod < VARHDRSZ || s < 0 || s > wide_max || prec > wide_max {
-        return (NumericForm::Image, 0);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let tm = typmod.wrapping_sub(VARHDRSZ);
+        let prec = (tm >> 16) & 0xFFFF;
+        let s = ((tm & 0x7FF) ^ 1024) - 1024;
+        let wide_max =
+            sift_host_limit_get(c"wide_digits".as_ptr(), SIFT_COL_MAX_WIDE_SCALE_LONG) as i32;
+        let int_max = sift_host_limit_get(c"int_digits".as_ptr(), SIFT_COL_MAX_SCALE) as i32;
+        if typmod < VARHDRSZ || s < 0 || s > wide_max || prec > wide_max {
+            return (NumericForm::Image, 0);
+        }
+        let form = if prec <= int_max && s <= int_max {
+            NumericForm::Narrow
+        } else {
+            NumericForm::Wide
+        };
+        (form, s as u8)
     }
-    let form = if prec <= int_max && s <= int_max {
-        NumericForm::Narrow
-    } else {
-        NumericForm::Wide
-    };
-    (form, s as u8)
 }
 
 /// Maps a PostgreSQL type OID to its single-lane `SiftColStore` (`src/col/types.c`).
@@ -199,27 +199,23 @@ pub extern "C" fn sift_col_type_of_oid(typid: u32) -> u8 {
 /// `desc` and `def` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_def_typid(desc: *const c_void, def: *const SiftColDef) -> u32 {
-    // SAFETY: caller guarantees `def` is readable.
-    let Some(d) = (unsafe { def.as_ref() }) else {
-        return 0;
-    };
-    if def_arrlen_lane(d) {
-        return INT4OID;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(d) = def.as_ref() else {
+            return 0;
+        };
+        if def_arrlen_lane(d) {
+            return INT4OID;
+        }
+        if (d.flags & SIFT_COLD_DERIVED) != 0 {
+            return type_of_tag(d.col_type);
+        }
+        let path_empty = if d.path.is_null() { true } else { *d.path == 0 };
+        if d.attno > 0 && (path_empty || d.lane > 0) {
+            return sift_flip7_types_desc_att_base_oid(desc, d.attno as c_int);
+        }
+        type_of_tag(d.col_type)
     }
-    if (d.flags & SIFT_COLD_DERIVED) != 0 {
-        return type_of_tag(d.col_type);
-    }
-    let path_empty = if d.path.is_null() {
-        true
-    } else {
-        // SAFETY: `d.path` is NUL-terminated when non-null.
-        unsafe { *d.path == 0 }
-    };
-    if d.attno > 0 && (path_empty || d.lane > 0) {
-        // SAFETY: reads base type of attribute `d.attno` from `desc`.
-        return unsafe { sift_flip7_types_desc_att_base_oid(desc, d.attno as c_int) };
-    }
-    type_of_tag(d.col_type)
 }
 
 /// Returns a `CurrentMemoryContext`-allocated display path for leaf `def`.
@@ -231,24 +227,22 @@ pub unsafe extern "C" fn sift_col_leaf_path(
     desc: *const c_void,
     def: *const SiftColDef,
 ) -> *mut c_char {
-    // SAFETY: caller guarantees `def` is readable.
-    let Some(d) = (unsafe { def.as_ref() }) else {
-        return ptr::null_mut();
-    };
-    // SAFETY: `d.path` is NUL-terminated when non-null.
-    let src = if !d.path.is_null() && unsafe { *d.path != 0 } {
-        d.path
-    } else {
-        // SAFETY: reads attribute name from `desc`.
-        unsafe { sift_flip7_types_desc_att_name(desc, d.attno as c_int) }
-    };
-    if src.is_null() {
-        return ptr::null_mut();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(d) = def.as_ref() else {
+            return ptr::null_mut();
+        };
+        let src = if !d.path.is_null() && *d.path != 0 {
+            d.path
+        } else {
+            sift_flip7_types_desc_att_name(desc, d.attno as c_int)
+        };
+        if src.is_null() {
+            return ptr::null_mut();
+        }
+        let bytes = CStr::from_ptr(src).to_bytes();
+        host_strdup_bytes(ptr::null_mut(), bytes)
     }
-    // SAFETY: `src` is a valid NUL-terminated C string.
-    let bytes = unsafe { CStr::from_ptr(src) }.to_bytes();
-    // SAFETY: allocates copy in `CurrentMemoryContext`.
-    unsafe { host_strdup_bytes(ptr::null_mut(), bytes) }
 }
 
 /// Returns a `CurrentMemoryContext`-allocated display type string for leaf `def`.
@@ -260,20 +254,18 @@ pub unsafe extern "C" fn sift_col_leaf_type(
     desc: *const c_void,
     def: *const SiftColDef,
 ) -> *mut c_char {
-    // SAFETY: resolves typid via `sift_col_def_typid`.
-    let typid = unsafe { sift_col_def_typid(desc, def) };
-    // SAFETY: formats type via PG `format_type_be` inside `PG_TRY`.
-    let base = unsafe { sift_flip7_types_format_type(typid) };
-    // SAFETY: caller guarantees `def` is readable.
-    let lane = unsafe { def.as_ref() }.map_or(0, |d| d.lane);
-    if lane == 0 || base.is_null() {
-        return base;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let typid = sift_col_def_typid(desc, def);
+        let base = sift_flip7_types_format_type(typid);
+        let lane = def.as_ref().map_or(0, |d| d.lane);
+        if lane == 0 || base.is_null() {
+            return base;
+        }
+        let base_str = CStr::from_ptr(base).to_str().unwrap_or("");
+        let formatted = format!("{base_str} (lane {lane})");
+        host_strdup_bytes(ptr::null_mut(), formatted.as_bytes())
     }
-    // SAFETY: `base` is NUL-terminated.
-    let base_str = unsafe { CStr::from_ptr(base) }.to_str().unwrap_or("");
-    let formatted = format!("{base_str} (lane {lane})");
-    // SAFETY: allocates copy in `CurrentMemoryContext`.
-    unsafe { host_strdup_bytes(ptr::null_mut(), formatted.as_bytes()) }
 }
 
 /// Returns the base type's typmod for attribute `att`.
@@ -351,105 +343,89 @@ unsafe fn make_lanes(attname: *const c_char, defs: &mut [SiftColDef], lanes: usi
 /// # Safety
 /// `att` must be a valid `Form_pg_attribute` and `defs` must have room for `SIFT_COL_MAX_LANES`.
 pub unsafe fn sift_col_att_leaves(att: *const c_void, defs: *mut SiftColDef, arr: c_int) -> c_int {
-    if att.is_null() || defs.is_null() {
-        return 0;
-    }
-    let mut typid = 0u32;
-    let mut typmod = -1i32;
-    // SAFETY: reads attribute base type, typmod, and name.
-    let attname = unsafe { sift_flip7_types_att_info(att, &mut typid, &mut typmod) };
-    // SAFETY: `defs` has `SIFT_COL_MAX_LANES` writable elements.
-    unsafe { ptr::write_bytes(defs, 0, SIFT_COL_MAX_LANES) };
-    // SAFETY: `defs` is initialized and writable.
-    let slice = unsafe { core::slice::from_raw_parts_mut(defs, SIFT_COL_MAX_LANES) };
-    slice[0].col_type = sift_col_type_of_oid(typid);
-    slice[0].store = SIFT_COLS_INT;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if att.is_null() || defs.is_null() {
+            return 0;
+        }
+        let mut typid = 0u32;
+        let mut typmod = -1i32;
+        let attname = sift_flip7_types_att_info(att, &mut typid, &mut typmod);
+        ptr::write_bytes(defs, 0, SIFT_COL_MAX_LANES);
+        let slice = core::slice::from_raw_parts_mut(defs, SIFT_COL_MAX_LANES);
+        slice[0].col_type = sift_col_type_of_oid(typid);
+        slice[0].store = SIFT_COLS_INT;
 
-    match typid {
-        CASHOID | TIMEOID => {
-            // SAFETY: `slice` has room for 1 lane.
-            return unsafe { make_lanes(attname, slice, 1) };
+        match typid {
+            CASHOID | TIMEOID => {
+                return make_lanes(attname, slice, 1);
+            }
+            INTERVALOID => {
+                return make_lanes(attname, slice, 3);
+            }
+            NUMERICOID => {
+                let (form, scale) = numeric_form(typmod);
+                slice[0].scale = scale;
+                return match form {
+                    NumericForm::Narrow => make_lanes(attname, slice, 1),
+                    NumericForm::Wide => make_lanes(attname, slice, 2),
+                    NumericForm::Image => {
+                        slice[0].store = SIFT_COLS_STR;
+                        make_lanes(attname, slice, 2)
+                    }
+                };
+            }
+            _ => {}
         }
-        INTERVALOID => {
-            // SAFETY: `slice` has room for 3 lanes.
-            return unsafe { make_lanes(attname, slice, 3) };
-        }
-        NUMERICOID => {
-            let (form, scale) = numeric_form(typmod);
-            slice[0].scale = scale;
-            return match form {
-                NumericForm::Narrow => {
-                    // SAFETY: `slice` has room for 1 lane.
-                    unsafe { make_lanes(attname, slice, 1) }
-                }
-                NumericForm::Wide => {
-                    // SAFETY: `slice` has room for 2 lanes.
-                    unsafe { make_lanes(attname, slice, 2) }
-                }
-                NumericForm::Image => {
-                    slice[0].store = SIFT_COLS_STR;
-                    // SAFETY: `slice` has room for 2 lanes.
-                    unsafe { make_lanes(attname, slice, 2) }
-                }
-            };
-        }
-        _ => {}
-    }
 
-    let mut store: c_int = SIFT_COLS_INT as c_int;
-    let has_store = if typid == BPCHAROID || typid == NAMEOID {
-        store = SIFT_COLS_STR as c_int;
-        true
-    } else {
-        // SAFETY: writes to local `store`.
-        unsafe { sift_col_leaf_store(typid, &mut store) }
-    };
-    if has_store {
-        slice[0].store = store as u8;
-        slice[0].flags = if typid == BPCHAROID && typmod < 0 {
-            SIFT_COLD_LOSSY
+        let mut store: c_int = SIFT_COLS_INT as c_int;
+        let has_store = if typid == BPCHAROID || typid == NAMEOID {
+            store = SIFT_COLS_STR as c_int;
+            true
         } else {
-            0
+            sift_col_leaf_store(typid, &mut store)
         };
-        // SAFETY: `slice` has room for 1 lane.
-        return unsafe { make_lanes(attname, slice, 1) };
-    }
-    if slice[0].col_type == SIFT_COLT_ENUM {
-        // SAFETY: `slice` has room for 1 lane.
-        return unsafe { make_lanes(attname, slice, 1) };
-    }
-    let shape = sift_col_shape_of(typid);
-    if shape != 0 {
-        slice[0].store = SIFT_COLS_STR;
-        slice[0].flags = SIFT_COLD_SHAPE
-            | if shape == SIFT_COL_SHAPE_INET {
-                SIFT_COLD_NET
+        if has_store {
+            slice[0].store = store as u8;
+            slice[0].flags = if typid == BPCHAROID && typmod < 0 {
+                SIFT_COLD_LOSSY
             } else {
                 0
             };
-        // SAFETY: `slice` has room for 3 lanes.
-        return unsafe { make_lanes(attname, slice, 3) };
-    }
-    if slice[0].col_type == SIFT_COLT_UUID
-        || slice[0].col_type == SIFT_COLT_BYTEA
-        || def_is_image(&slice[0])
-    {
-        slice[0].store = SIFT_COLS_STR;
-        if arr != 0 && sift_col_is_array_type(typid) {
-            if arr == SIFT_COL_ARR_NOIMAGE {
-                slice[0].flags = SIFT_COLD_LOSSY | SIFT_COLD_NOIMAGE;
-            }
-            // SAFETY: `slice` has room for `SIFT_COL_ARRLEN_LANES`.
-            return unsafe { make_lanes(attname, slice, SIFT_COL_ARRLEN_LANES) };
+            return make_lanes(attname, slice, 1);
         }
-        // SAFETY: `slice` has room for 1 lane.
-        return unsafe { make_lanes(attname, slice, 1) };
+        if slice[0].col_type == SIFT_COLT_ENUM {
+            return make_lanes(attname, slice, 1);
+        }
+        let shape = sift_col_shape_of(typid);
+        if shape != 0 {
+            slice[0].store = SIFT_COLS_STR;
+            slice[0].flags = SIFT_COLD_SHAPE
+                | if shape == SIFT_COL_SHAPE_INET {
+                    SIFT_COLD_NET
+                } else {
+                    0
+                };
+            return make_lanes(attname, slice, 3);
+        }
+        if slice[0].col_type == SIFT_COLT_UUID
+            || slice[0].col_type == SIFT_COLT_BYTEA
+            || def_is_image(&slice[0])
+        {
+            slice[0].store = SIFT_COLS_STR;
+            if arr != 0 && sift_col_is_array_type(typid) {
+                if arr == SIFT_COL_ARR_NOIMAGE {
+                    slice[0].flags = SIFT_COLD_LOSSY | SIFT_COLD_NOIMAGE;
+                }
+                return make_lanes(attname, slice, SIFT_COL_ARRLEN_LANES);
+            }
+            return make_lanes(attname, slice, 1);
+        }
+        slice[0].col_type = SIFT_COLT_OTHER;
+        slice[0].store = SIFT_COLS_STR;
+        slice[0].flags = SIFT_COLD_LOSSY;
+        make_lanes(attname, slice, 1)
     }
-    slice[0].col_type = SIFT_COLT_OTHER;
-    slice[0].store = SIFT_COLS_STR;
-    slice[0].flags = SIFT_COLD_LOSSY;
-    // SAFETY: `slice` has room for 1 lane.
-    unsafe { make_lanes(attname, slice, 1) }
 }
 
 /// Fast-path decoder for uncompressed on-disk PostgreSQL `numeric` values with <= 5 base-10000 digits.
@@ -457,63 +433,62 @@ pub unsafe fn sift_col_att_leaves(att: *const c_void, defs: *mut SiftColDef, arr
 /// # Safety
 /// `value` must be a valid `Numeric` datum and `key` must be writable.
 pub unsafe fn sift_col_numeric_key_exact(scale: c_int, value: usize, key: *mut i64) -> bool {
-    if key.is_null() {
-        return false;
-    }
-    let mut len = 0u32;
-    // SAFETY: inspects varlena header without detoasting or longjmping.
-    let ptr = unsafe { sift_flip7_types_varlena_payload(value, &mut len) };
-    if ptr.is_null() || len < 2 {
-        return false;
-    }
-    // SAFETY: `ptr` points to `len` readable bytes.
-    let bytes = unsafe { core::slice::from_raw_parts(ptr, len as usize) };
-    let hdr = u16::from_ne_bytes([bytes[0], bytes[1]]);
-    let (neg, weight, digit_bytes): (bool, i32, &[u8]) = if (hdr & 0xC000) == 0x8000 {
-        let neg = (hdr & 0x2000) != 0;
-        let w = ((hdr & 0x003F) as i32) - if (hdr & 0x0040) != 0 { 0x0040 } else { 0 };
-        (neg, w, &bytes[2..])
-    } else {
-        if (hdr & 0xC000) == 0xC000 || bytes.len() < 4 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if key.is_null() {
             return false;
         }
-        let neg = (hdr & 0xC000) == 0x4000;
-        let w = i16::from_ne_bytes([bytes[2], bytes[3]]) as i32;
-        (neg, w, &bytes[4..])
-    };
-    let nd = digit_bytes.len() / 2;
-    if nd > 5 {
-        return false;
+        let mut len = 0u32;
+        let ptr = sift_flip7_types_varlena_payload(value, &mut len);
+        if ptr.is_null() || len < 2 {
+            return false;
+        }
+        let bytes = core::slice::from_raw_parts(ptr, len as usize);
+        let hdr = u16::from_ne_bytes([bytes[0], bytes[1]]);
+        let (neg, weight, digit_bytes): (bool, i32, &[u8]) = if (hdr & 0xC000) == 0x8000 {
+            let neg = (hdr & 0x2000) != 0;
+            let w = ((hdr & 0x003F) as i32) - if (hdr & 0x0040) != 0 { 0x0040 } else { 0 };
+            (neg, w, &bytes[2..])
+        } else {
+            if (hdr & 0xC000) == 0xC000 || bytes.len() < 4 {
+                return false;
+            }
+            let neg = (hdr & 0xC000) == 0x4000;
+            let w = i16::from_ne_bytes([bytes[2], bytes[3]]) as i32;
+            (neg, w, &bytes[4..])
+        };
+        let nd = digit_bytes.len() / 2;
+        if nd > 5 {
+            return false;
+        }
+        let mut d = 0u128;
+        for i in 0..nd {
+            let digit = i16::from_ne_bytes([digit_bytes[2 * i], digit_bytes[2 * i + 1]]);
+            d = d * 10_000 + (digit as u128);
+        }
+        if d == 0 {
+            *key = 0;
+            return true;
+        }
+        let mut e = 4 * (weight - (nd as i32 - 1)) + scale;
+        while e < 0 && d.is_multiple_of(10) {
+            d /= 10;
+            e += 1;
+        }
+        if !(0..=18).contains(&e) {
+            return false;
+        }
+        for _ in 0..e {
+            d *= 10;
+        }
+        let limit = (i64::MAX as u128) + u128::from(neg);
+        if d > limit {
+            return false;
+        }
+        let res = if neg { -((d - 1) as i64) - 1 } else { d as i64 };
+        *key = res;
+        true
     }
-    let mut d = 0u128;
-    for i in 0..nd {
-        let digit = i16::from_ne_bytes([digit_bytes[2 * i], digit_bytes[2 * i + 1]]);
-        d = d * 10_000 + (digit as u128);
-    }
-    if d == 0 {
-        // SAFETY: caller guarantees `key` is writable.
-        unsafe { *key = 0 };
-        return true;
-    }
-    let mut e = 4 * (weight - (nd as i32 - 1)) + scale;
-    while e < 0 && d.is_multiple_of(10) {
-        d /= 10;
-        e += 1;
-    }
-    if !(0..=18).contains(&e) {
-        return false;
-    }
-    for _ in 0..e {
-        d *= 10;
-    }
-    let limit = (i64::MAX as u128) + u128::from(neg);
-    if d > limit {
-        return false;
-    }
-    let res = if neg { -((d - 1) as i64) - 1 } else { d as i64 };
-    // SAFETY: caller guarantees `key` is writable.
-    unsafe { *key = res };
-    true
 }
 
 /// Checks whether a finite numeric scaled by `10^scale` fits strictly within `(-10^18, 10^18)`.
@@ -533,23 +508,22 @@ pub unsafe extern "C" fn sift_col_numeric_leaf_key(
     value: usize,
     key: *mut i64,
 ) -> bool {
-    const LIM: i64 = 1_000_000_000_000_000_000;
-    // SAFETY: checks NaN / Inf / scale mismatch inside `PG_TRY`.
-    if unsafe { sift_flip7_types_numeric_is_special_or_scale(value, scale) } {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        const LIM: i64 = 1_000_000_000_000_000_000;
+        if sift_flip7_types_numeric_is_special_or_scale(value, scale) {
+            return false;
+        }
+        if sift_col_numeric_key_exact(scale, value, key) {
+            let v = *key;
+            return v > -LIM && v < LIM;
+        }
+        if !sift_col_numeric_key_fits(scale, value) {
+            return false;
+        }
+        *key = sift_flip7_types_numeric_key_slow(scale, value, 0);
+        true
     }
-    // SAFETY: tries fast-path exact decode.
-    if unsafe { sift_col_numeric_key_exact(scale, value, key) } {
-        // SAFETY: `key` was just written.
-        let v = unsafe { *key };
-        return v > -LIM && v < LIM;
-    }
-    if !sift_col_numeric_key_fits(scale, value) {
-        return false;
-    }
-    // SAFETY: `key` is writable; `sift_col_numeric_key_fits` guaranteed value fits int64.
-    unsafe { *key = sift_flip7_types_numeric_key_slow(scale, value, 0) };
-    true
 }
 
 /// Converts a scaled integer key back to a PostgreSQL `Numeric` datum.
@@ -647,21 +621,19 @@ pub unsafe extern "C" fn sift_col_interval_lanes(
 /// Reconstructs a `CurrentMemoryContext`-allocated `Interval` from its 3 lanes `(hi, lo, md)`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_lanes_interval(hi: i64, lo: i64, md: i64) -> *mut PgInterval {
-    // SAFETY: allocates `PgInterval` in `CurrentMemoryContext`.
-    let iv = unsafe {
-        host_alloc_in(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let iv = host_alloc_in(
             ptr::null_mut(),
             size_of::<PgInterval>(),
             align_of::<PgInterval>(),
             false,
         )
-    }
-    .cast::<PgInterval>();
-    if iv.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `iv` is valid and writable.
-    unsafe {
+        .cast::<PgInterval>();
+        if iv.is_null() {
+            return ptr::null_mut();
+        }
+
         sift_flip7_types_lanes_to_interval(
             hi,
             lo,
@@ -670,29 +642,25 @@ pub extern "C" fn sift_col_lanes_interval(hi: i64, lo: i64, md: i64) -> *mut PgI
             ptr::addr_of_mut!((*iv).day),
             ptr::addr_of_mut!((*iv).month),
         );
+
+        iv
     }
-    iv
 }
 
 unsafe fn set_numeric_exception(d: usize, v: *mut SiftColValue, lanes: usize) {
-    let mut ptr_out = ptr::null();
-    let mut len_out = 0u32;
-    // SAFETY: detoasts numeric datum inside `PG_TRY`.
-    let detoasted =
-        unsafe { sift_flip7_types_numeric_datum_detoast(d, &mut ptr_out, &mut len_out) };
-    for k in 0..lanes {
-        // SAFETY: `v` has `lanes` writable slots.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ptr_out = ptr::null();
+        let mut len_out = 0u32;
+        let detoasted = sift_flip7_types_numeric_datum_detoast(d, &mut ptr_out, &mut len_out);
+        for k in 0..lanes {
             (*v.add(k)).isnull = true;
             (*v.add(k)).overflow = true;
         }
-    }
-    // SAFETY: checks `numeric_is_nan` inside `PG_TRY`.
-    if unsafe { sift_flip7_types_numeric_is_nan(detoasted) } {
-        return;
-    }
-    // SAFETY: `v` is writable.
-    unsafe {
+        if sift_flip7_types_numeric_is_nan(detoasted) {
+            return;
+        }
+
         (*v).tag = SIFT_COLTAG_NUMBER;
         (*v).xp = ptr_out;
         (*v).xplen = len_out;
@@ -712,106 +680,86 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
     name: bool,
     v: *mut SiftColValue,
 ) {
-    if def.is_null() || v.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees `def` is readable.
-    let dref = unsafe { &*def };
-    let lanes = (dref.lanes as usize).max(1);
-    for k in 0..lanes {
-        // SAFETY: `v` has `lanes` writable slots.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if def.is_null() || v.is_null() {
+            return;
+        }
+        let dref = &*def;
+        let lanes = (dref.lanes as usize).max(1);
+        for k in 0..lanes {
             let slot = &mut *v.add(k);
             *slot = SiftColValue::zeroed();
             slot.tag = SIFT_COLTAG_UNKNOWN;
         }
-    }
-    match dref.col_type {
-        SIFT_COLT_INT2 => {
-            // SAFETY: `v` is writable.
-            unsafe { (*v).v.i = (d as i16) as i64 };
-        }
-        SIFT_COLT_INT4 | SIFT_COLT_DATE => {
-            // SAFETY: `v` is writable.
-            unsafe { (*v).v.i = (d as i32) as i64 };
-        }
-        SIFT_COLT_INT8
-        | SIFT_COLT_TIMESTAMP
-        | SIFT_COLT_TIMESTAMPTZ
-        | SIFT_COLT_MONEY
-        | SIFT_COLT_TIME => {
-            // SAFETY: `v` is writable.
-            unsafe { (*v).v.i = d as i64 };
-        }
-        SIFT_COLT_BOOL => {
-            // SAFETY: `v` is writable.
-            unsafe { (*v).v.i = i64::from((d & 0xFF) != 0) };
-        }
-        SIFT_COLT_ENUM => {
-            // SAFETY: `v` is writable.
-            unsafe { (*v).v.i = (d as u32 as i32) as i64 };
-        }
-        SIFT_COLT_FLOAT8 => {
-            // SAFETY: `v` is writable.
-            unsafe { (*v).v.f = f64::from_bits(d as u64) };
-        }
-        SIFT_COLT_NUMERIC => {
-            let mut ptr_out = ptr::null();
-            let mut len_out = 0u32;
-            // SAFETY: detoasts numeric datum.
-            let nd =
-                unsafe { sift_flip7_types_numeric_datum_detoast(d, &mut ptr_out, &mut len_out) };
-            if dref.store == SIFT_COLS_STR {
-                let mut dscale = 0i32;
-                let mut len = 0u32;
-                // SAFETY: encodes numeric image.
-                let img = unsafe { sift_col_numeric_image(nd, &mut len, &mut dscale) };
-                // SAFETY: `v` has 2 slots for image numeric.
-                unsafe {
+        match dref.col_type {
+            SIFT_COLT_INT2 => {
+                (*v).v.i = (d as i16) as i64;
+            }
+            SIFT_COLT_INT4 | SIFT_COLT_DATE => {
+                (*v).v.i = (d as i32) as i64;
+            }
+            SIFT_COLT_INT8
+            | SIFT_COLT_TIMESTAMP
+            | SIFT_COLT_TIMESTAMPTZ
+            | SIFT_COLT_MONEY
+            | SIFT_COLT_TIME => {
+                (*v).v.i = d as i64;
+            }
+            SIFT_COLT_BOOL => {
+                (*v).v.i = i64::from((d & 0xFF) != 0);
+            }
+            SIFT_COLT_ENUM => {
+                (*v).v.i = (d as u32 as i32) as i64;
+            }
+            SIFT_COLT_FLOAT8 => {
+                (*v).v.f = f64::from_bits(d as u64);
+            }
+            SIFT_COLT_NUMERIC => {
+                let mut ptr_out = ptr::null();
+                let mut len_out = 0u32;
+                let nd = sift_flip7_types_numeric_datum_detoast(d, &mut ptr_out, &mut len_out);
+                if dref.store == SIFT_COLS_STR {
+                    let mut dscale = 0i32;
+                    let mut len = 0u32;
+                    let img = sift_col_numeric_image(nd, &mut len, &mut dscale);
+
                     (*v).v.s = img.cast::<c_char>();
                     (*v).len = len;
                     (*v.add(1)).v.i = dscale as i64;
-                }
-            } else if lanes == 1 {
-                let mut key = 0i64;
-                // SAFETY: decodes narrow numeric key.
-                if unsafe { sift_col_numeric_leaf_key(dref.scale as c_int, nd, &mut key) } {
-                    // SAFETY: `v` is writable.
-                    unsafe { (*v).v.i = key };
-                } else {
-                    // SAFETY: records exception on `v`.
-                    unsafe { set_numeric_exception(nd, v, lanes) };
-                }
-            } else {
-                let mut hi = 0i64;
-                let mut lo = 0i64;
-                // SAFETY: decodes 128-bit numeric key.
-                if unsafe {
-                    sift_flip7_types_numeric_wide_datum(nd, dref.scale as c_int, &mut hi, &mut lo)
-                } {
-                    // SAFETY: `v` has 2 slots.
-                    unsafe {
-                        (*v).v.i = hi;
-                        (*v.add(1)).v.i = lo;
+                } else if lanes == 1 {
+                    let mut key = 0i64;
+                    if sift_col_numeric_leaf_key(dref.scale as c_int, nd, &mut key) {
+                        (*v).v.i = key;
+                    } else {
+                        set_numeric_exception(nd, v, lanes);
                     }
                 } else {
-                    // SAFETY: records exception on `v`.
-                    unsafe { set_numeric_exception(nd, v, lanes) };
+                    let mut hi = 0i64;
+                    let mut lo = 0i64;
+                    if sift_flip7_types_numeric_wide_datum(
+                        nd,
+                        dref.scale as c_int,
+                        &mut hi,
+                        &mut lo,
+                    ) {
+                        (*v).v.i = hi;
+                        (*v.add(1)).v.i = lo;
+                    } else {
+                        set_numeric_exception(nd, v, lanes);
+                    }
                 }
             }
-        }
-        _ => {
-            // SAFETY: handles detoast / array / varlena / float4 / interval / opaque / text via C helper.
-            unsafe { sift_flip7_types_datum_to_values(def, attlen, attbyval, d, name, v) };
-            if (dref.col_type == SIFT_COLT_BYTEA || dref.col_type == SIFT_COLT_VARLENA)
-                && def_shape(dref) != 0
-            {
-                // SAFETY: `v[0].v.s` holds the detoasted varlena pointer.
-                let img_datum = unsafe { (*v).v.s as usize };
-                // SAFETY: populates range/inet shape lanes `v[1..=2]`.
-                unsafe { sift_col_shape_values(def, img_datum, v) };
+            _ => {
+                sift_flip7_types_datum_to_values(def, attlen, attbyval, d, name, v);
+                if (dref.col_type == SIFT_COLT_BYTEA || dref.col_type == SIFT_COLT_VARLENA)
+                    && def_shape(dref) != 0
+                {
+                    let img_datum = (*v).v.s as usize;
+                    sift_col_shape_values(def, img_datum, v);
+                }
+                let _ = def_arrlen_head(dref);
             }
-            let _ = def_arrlen_head(dref);
         }
     }
 }

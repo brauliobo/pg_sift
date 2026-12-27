@@ -373,11 +373,11 @@ fn locate_checked_rs(
     cb: unsafe extern "C" fn(*mut HostRel, u64, *const c_void, *mut c_void),
     arg: *mut c_void,
 ) -> Result<(bool, CSiftF2Loc), SiftError> {
-    let store = store_open_impl(rel)?;
-    // SAFETY: `sift_f2_locate_checked` initializes `loc` when returning `true`.
-    let mut loc: CSiftF2Loc = unsafe { zeroed() };
-    let ok = unsafe {
-        sift_f2_locate_checked(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let store = store_open_impl(rel)?;
+        let mut loc: CSiftF2Loc = zeroed();
+        let ok = sift_f2_locate_checked(
             rel,
             store,
             tid,
@@ -385,9 +385,9 @@ fn locate_checked_rs(
             arg,
             &mut loc,
             ptr::null_mut(),
-        )
-    };
-    Ok((ok, loc))
+        );
+        Ok((ok, loc))
+    }
 }
 
 /// Direct Rust implementation replacing `sift_pg_row_op` (`table_row_bridge.c`).

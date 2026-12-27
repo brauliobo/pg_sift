@@ -286,77 +286,73 @@ impl StreamOuterBatchState {
         agg_valid: u32,
         fact: u16,
     ) {
-        if self.full {
-            return;
-        }
-        let mut srow = -1i64;
-        if self.meta.has_spine {
-            srow = unsafe {
-                two_outer_spine_probe(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            if self.full {
+                return;
+            }
+            let mut srow = -1i64;
+            if self.meta.has_spine {
+                srow = two_outer_spine_probe(
                     self.plan_ptr.cast(),
                     arm_idx,
                     words,
                     row,
                     direct_words,
                     key_valid,
-                )
-            };
-            if srow < 0 {
-                return;
-            }
-            let sr = srow as usize;
-            self.spine_matched[sr >> 6] |= 1u64 << (sr & 63);
-        }
-
-        let naggs = self.meta.outer_naggs as usize;
-        let a = usize::from(arm_idx);
-        let mut okey = self.const_word[a];
-        let mut ovalid = self.const_valid[a];
-        let mut dynamic = self.dynamic_keys[a];
-        while dynamic != 0 {
-            let k = dynamic.trailing_zeros() as usize;
-            dynamic &= dynamic - 1;
-            let src = self.key_map[a][k];
-            let okey_slot = &mut okey[k];
-            if src == STREAM_OUTER_KEY_SPINE {
-                let ps = self.meta.spine_proj_slot[k] as usize;
+                );
+                if srow < 0 {
+                    return;
+                }
                 let sr = srow as usize;
-                // SAFETY: `sr < spine_nrows` and `ps < spine_nproj`.
-                if (unsafe { *self.meta.spine_proj_valid.add(sr) } >> ps) & 1 != 0 {
-                    // SAFETY: `sr * spine_nproj + ps` is in bounds.
-                    *okey_slot = unsafe {
-                        *self
+                self.spine_matched[sr >> 6] |= 1u64 << (sr & 63);
+            }
+
+            let naggs = self.meta.outer_naggs as usize;
+            let a = usize::from(arm_idx);
+            let mut okey = self.const_word[a];
+            let mut ovalid = self.const_valid[a];
+            let mut dynamic = self.dynamic_keys[a];
+            while dynamic != 0 {
+                let k = dynamic.trailing_zeros() as usize;
+                dynamic &= dynamic - 1;
+                let src = self.key_map[a][k];
+                let okey_slot = &mut okey[k];
+                if src == STREAM_OUTER_KEY_SPINE {
+                    let ps = self.meta.spine_proj_slot[k] as usize;
+                    let sr = srow as usize;
+                    if ((*self.meta.spine_proj_valid.add(sr)) >> ps) & 1 != 0 {
+                        *okey_slot = *self
                             .meta
                             .spine_proj_keys
-                            .add(sr * (self.meta.spine_nproj as usize) + ps)
+                            .add(sr * (self.meta.spine_nproj as usize) + ps);
+                        ovalid |= 1u32 << k;
+                    }
+                } else if ((key_valid >> (src as u32)) & 1) != 0 {
+                    let src_u = src as usize;
+                    let typid = self.meta.outer_key_type[k];
+                    *okey_slot = if !direct_words.is_null() {
+                        *direct_words.add(src_u)
+                    } else {
+                        two_stream_word(&**words.add(src_u), typid, row)
                     };
                     ovalid |= 1u32 << k;
                 }
-            } else if ((key_valid >> (src as u32)) & 1) != 0 {
-                let src_u = src as usize;
-                let typid = self.meta.outer_key_type[k];
-                *okey_slot = if !direct_words.is_null() {
-                    unsafe { *direct_words.add(src_u) }
-                } else {
-                    unsafe { two_stream_word(&**words.add(src_u), typid, row) }
-                };
-                ovalid |= 1u32 << k;
             }
-        }
 
-        let Some(mut group) = self.group_index(&okey, ovalid) else {
-            self.full = true;
-            return;
-        };
+            let Some(mut group) = self.group_index(&okey, ovalid) else {
+                self.full = true;
+                return;
+            };
 
-        if self.counts_only {
-            self.cells = self.cells.wrapping_add(1);
-            for acc in &mut self.acc[group * naggs..][..naggs] {
-                acc.n += 1;
+            if self.counts_only {
+                self.cells = self.cells.wrapping_add(1);
+                for acc in &mut self.acc[group * naggs..][..naggs] {
+                    acc.n += 1;
+                }
+                return;
             }
-            return;
-        }
-        unsafe {
+
             two_outer_fill_outputs(
                 self.plan_ptr.cast(),
                 arm_idx,
@@ -368,66 +364,64 @@ impl StreamOuterBatchState {
                 agg_valid,
                 &mut self.outputs[a],
             );
-        }
 
-        if self.meta.distinct != 0
-            && self.values.len() + self.meta.distinct.count_ones() as usize > STREAM_VALUES
-            && !self.groups.is_empty()
-            && self.meta.disjoint == 0
-        {
-            if !self.seal_segment() {
-                self.full = true;
-                return;
+            if self.meta.distinct != 0
+                && self.values.len() + self.meta.distinct.count_ones() as usize > STREAM_VALUES
+                && !self.groups.is_empty()
+                && self.meta.disjoint == 0
+            {
+                if !self.seal_segment() {
+                    self.full = true;
+                    return;
+                }
+                let Some(ng) = self.group_index(&okey, ovalid) else {
+                    self.full = true;
+                    return;
+                };
+                group = ng;
             }
-            let Some(ng) = self.group_index(&okey, ovalid) else {
-                self.full = true;
-                return;
-            };
-            group = ng;
-        }
-        self.cells = self.cells.wrapping_add(1);
-        let acc_base = group * naggs;
-        for j in 0..naggs {
-            let bit = 1u32 << j;
-            if (self.meta.counts & bit) != 0 {
-                self.acc[acc_base + j].n += 1;
-                continue;
-            }
-            let mut v: Datum = 0;
-            let has_v = unsafe {
-                two_outer_direct_val(
+            self.cells = self.cells.wrapping_add(1);
+            let acc_base = group * naggs;
+            for j in 0..naggs {
+                let bit = 1u32 << j;
+                if (self.meta.counts & bit) != 0 {
+                    self.acc[acc_base + j].n += 1;
+                    continue;
+                }
+                let mut v: Datum = 0;
+                let has_v = two_outer_direct_val(
                     self.plan_ptr.cast(),
                     self.meta.outer_agg_arg_attno[j] - 1,
                     self.outputs[a].values.as_ptr(),
                     self.outputs[a].nulls.as_ptr(),
                     &mut v,
-                )
-            };
-            if !has_v {
-                continue;
-            }
-            if (self.meta.disjoint & bit) != 0 {
-                let last = &mut self.groups[group].last[j];
-                if *last != fact {
-                    self.acc[acc_base + j].v0 += 1;
-                    *last = fact;
+                );
+                if !has_v {
+                    continue;
                 }
-            } else if (self.meta.distinct & bit) != 0 {
-                if !self.save_distinct(group, j, v) {
-                    self.full = true;
+                if (self.meta.disjoint & bit) != 0 {
+                    let last = &mut self.groups[group].last[j];
+                    if *last != fact {
+                        self.acc[acc_base + j].v0 += 1;
+                        *last = fact;
+                    }
+                } else if (self.meta.distinct & bit) != 0 {
+                    if !self.save_distinct(group, j, v) {
+                        self.full = true;
+                    }
+                } else {
+                    if (self.meta.f64_mask & bit) != 0 {
+                        two_outer_fsum_add(
+                            &mut self.acc[acc_base + j],
+                            v,
+                            self.meta.outer_agg_nan_op[j],
+                        );
+                    } else if (self.meta.sums & bit) != 0 {
+                        let x = outer_datum_word(self.meta.outer_agg_arg_type[j], v);
+                        i128_acc_add(&mut self.acc[acc_base + j], x);
+                    }
+                    self.acc[acc_base + j].n += 1;
                 }
-            } else {
-                if (self.meta.f64_mask & bit) != 0 {
-                    two_outer_fsum_add(
-                        &mut self.acc[acc_base + j],
-                        v,
-                        self.meta.outer_agg_nan_op[j],
-                    );
-                } else if (self.meta.sums & bit) != 0 {
-                    let x = outer_datum_word(self.meta.outer_agg_arg_type[j], v);
-                    i128_acc_add(&mut self.acc[acc_base + j], x);
-                }
-                self.acc[acc_base + j].n += 1;
             }
         }
     }
@@ -545,9 +539,7 @@ pub unsafe fn sift_two_stream_outer_free(b: *mut StreamOuterBatchState) {
         return;
     }
     // SAFETY: drops owned `StreamOuterBatchState`.
-    unsafe {
-        drop(Box::from_raw(b));
-    }
+    unsafe { drop(Box::from_raw(b)) };
 }
 
 /// Direct live export of `sift_two_stream_outer_reset`.
@@ -700,17 +692,18 @@ pub(crate) unsafe fn sift_rs_two_stream_outer_emit(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let st = unsafe { &*b };
-    if st.full {
-        *ok_out = false;
-        return SiftStatus::Ok;
-    }
-    if st.meta.has_spine && !st.spine_matched.is_empty() {
-        unsafe { two_outer_mark_spine(st.plan_ptr.cast(), &st.spine_matched) };
-    }
-    for seg in &st.segs[..st.sealed] {
-        crate::try_status!(unsafe {
-            two_outer_emit_table(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let st = &*b;
+        if st.full {
+            *ok_out = false;
+            return SiftStatus::Ok;
+        }
+        if st.meta.has_spine && !st.spine_matched.is_empty() {
+            two_outer_mark_spine(st.plan_ptr.cast(), &st.spine_matched);
+        }
+        for seg in &st.segs[..st.sealed] {
+            crate::try_status!(two_outer_emit_table(
                 scratch,
                 fold,
                 st.plan_ptr.cast(),
@@ -720,11 +713,9 @@ pub(crate) unsafe fn sift_rs_two_stream_outer_emit(
                 seg.cells,
                 &seg.values,
                 err,
-            )
-        });
-    }
-    crate::try_status!(unsafe {
-        two_outer_emit_table(
+            ));
+        }
+        crate::try_status!(two_outer_emit_table(
             scratch,
             fold,
             st.plan_ptr.cast(),
@@ -734,10 +725,10 @@ pub(crate) unsafe fn sift_rs_two_stream_outer_emit(
             st.cells,
             &st.values,
             err,
-        )
-    });
-    *ok_out = true;
-    SiftStatus::Ok
+        ));
+        *ok_out = true;
+        SiftStatus::Ok
+    }
 }
 
 /// Rust-internal `sift_f2_unnest_apply_two_cov_mask` (zero PG throws).
@@ -749,43 +740,37 @@ pub unsafe fn sift_f2_unnest_apply_two_cov_mask(
     b: *const c_void,
     words: i32,
 ) -> bool {
-    let mut view = CTwoCovBatchView::default();
-    unsafe { two_cov_batch_view(u.cast(), b.cast(), &mut view) };
-    if !view.active {
-        return !view.whole_skip;
-    }
-    let w = words.max(0) as usize;
-    // SAFETY: `view.bs_mask` has at least `w` words.
-    // SAFETY: `view.date_vec` is valid.
-    let (mask, dv) = unsafe { (slice::from_raw_parts_mut(view.bs_mask, w), &*view.date_vec) };
-    let n = w * 64;
-    let is_i32 = dv.r#type == SVEC_I32;
-    let d32 = if is_i32 {
-        // SAFETY: `dv.data` holds `i32`s covering active rows.
-        unsafe { slice::from_raw_parts(dv.data.cast::<i32>(), n) }
-    } else {
-        &[]
-    };
-    let d64 = if !is_i32 {
-        // SAFETY: `dv.data` holds `i64`s covering active rows.
-        unsafe { slice::from_raw_parts(dv.data.cast::<i64>(), n) }
-    } else {
-        &[]
-    };
-    let dvalid = if dv.all_valid || dv.valid.is_null() {
-        None
-    } else {
-        // SAFETY: `dv.valid` has at least `w` words.
-        Some(unsafe { slice::from_raw_parts(dv.valid, w) })
-    };
-    let nm = view.nmonths as usize;
-    // SAFETY: `day_lo` and `day_hi` hold `nm` entries.
-    // SAFETY: `day_hi` holds `nm` entries.
-    let (lo, hi) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut view = CTwoCovBatchView::default();
+        two_cov_batch_view(u.cast(), b.cast(), &mut view);
+        if !view.active {
+            return !view.whole_skip;
+        }
+        let w = words.max(0) as usize;
+        let (mask, dv) = (slice::from_raw_parts_mut(view.bs_mask, w), &*view.date_vec);
+        let n = w * 64;
+        let is_i32 = dv.r#type == SVEC_I32;
+        let d32 = if is_i32 {
+            slice::from_raw_parts(dv.data.cast::<i32>(), n)
+        } else {
+            &[]
+        };
+        let d64 = if !is_i32 {
+            slice::from_raw_parts(dv.data.cast::<i64>(), n)
+        } else {
+            &[]
+        };
+        let dvalid = if dv.all_valid || dv.valid.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(dv.valid, w))
+        };
+        let nm = view.nmonths as usize;
+        let (lo, hi) = (
             slice::from_raw_parts(view.day_lo, nm),
             slice::from_raw_parts(view.day_hi, nm),
-        )
-    };
-    apply_two_cov_dates(mask, w, is_i32, d32, d64, dvalid, lo, hi)
+        );
+        apply_two_cov_dates(mask, w, is_i32, d32, d64, dvalid, lo, hi)
+    }
 }

@@ -74,29 +74,29 @@ pub unsafe extern "C" fn sift_rs_group_acc_of_in(
     in_raw: *const CSiftAggAccIn,
     out: *mut CAggAcc,
 ) {
-    // SAFETY: `a_raw` and `in_raw` are valid.
-    let (a, inp) = unsafe { (&*a_raw.cast::<CSiftAggCall>(), &*in_raw) };
-    let mut acc = CAggAcc {
-        n: inp.n,
-        v0: inp.v0,
-        v1: inp.v1,
-        aux: if inp.fsum { inp.aux } else { 0 },
-    };
-    let kind = a.kind;
-    let typid = a.arg.typid;
-    // SAFETY: reads `sift_agg_exact_float`.
-    let exact_f = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);
-    let is_fsum_op = !exact_f
-        && agg_class_of_oid(typid) == SAGG_C_F64
-        && matches!(
-            kind,
-            SAGG_SUM | SAGG_AVG | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT
-        );
-    if !inp.fsum && is_fsum_op {
-        acc = fsum_of_double(f64::from_bits(inp.v0), inp.n);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (a, inp) = (&*a_raw.cast::<CSiftAggCall>(), &*in_raw);
+        let mut acc = CAggAcc {
+            n: inp.n,
+            v0: inp.v0,
+            v1: inp.v1,
+            aux: if inp.fsum { inp.aux } else { 0 },
+        };
+        let kind = a.kind;
+        let typid = a.arg.typid;
+        let exact_f = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);
+        let is_fsum_op = !exact_f
+            && agg_class_of_oid(typid) == SAGG_C_F64
+            && matches!(
+                kind,
+                SAGG_SUM | SAGG_AVG | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT
+            );
+        if !inp.fsum && is_fsum_op {
+            acc = fsum_of_double(f64::from_bits(inp.v0), inp.n);
+        }
+        *out = acc;
     }
-    // SAFETY: `out` is writable.
-    unsafe { *out = acc };
 }
 
 pub(crate) unsafe fn group_rec_state(
@@ -248,29 +248,28 @@ pub unsafe extern "C" fn sift_rs_group_bulk_alloc_slot(
     key: *const i64,
     key_nulls: u64,
 ) -> *mut CAggAcc {
-    // SAFETY: `g_raw` points to a valid `SiftAggGroup`.
-    let b_ptr = unsafe { (*g_raw.cast::<CSiftAggGroup>()).bulk.cast::<RsAggBulk>() };
-    if b_ptr.is_null() {
-        return ptr::null_mut();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let b_ptr = (*g_raw.cast::<CSiftAggGroup>()).bulk.cast::<RsAggBulk>();
+        if b_ptr.is_null() {
+            return ptr::null_mut();
+        }
+        let b = &mut *b_ptr;
+        if !b.open {
+            return ptr::null_mut();
+        }
+        let idx = b.n;
+        let kbase = idx * b.nkeys;
+        let kslice = slice::from_raw_parts(key, b.nkeys);
+        b.key[kbase..kbase + b.nkeys].copy_from_slice(kslice);
+        b.nulls[idx] = key_nulls;
+        let abase = idx * b.naggs;
+        for slot in &mut b.acc[abase..abase + b.naggs] {
+            *slot = CAggAcc::default();
+        }
+        b.n += 1;
+        b.acc.as_mut_ptr().add(abase)
     }
-    // SAFETY: `b_ptr` is valid.
-    let b = unsafe { &mut *b_ptr };
-    if !b.open {
-        return ptr::null_mut();
-    }
-    let idx = b.n;
-    let kbase = idx * b.nkeys;
-    // SAFETY: `key` covers `b.nkeys`.
-    let kslice = unsafe { slice::from_raw_parts(key, b.nkeys) };
-    b.key[kbase..kbase + b.nkeys].copy_from_slice(kslice);
-    b.nulls[idx] = key_nulls;
-    let abase = idx * b.naggs;
-    for slot in &mut b.acc[abase..abase + b.naggs] {
-        *slot = CAggAcc::default();
-    }
-    b.n += 1;
-    // SAFETY: `abase < b.acc.len()`.
-    unsafe { b.acc.as_mut_ptr().add(abase) }
 }
 
 /// Checks whether `group_bulk_settle` needs to flush `g->bulk` into set 0 (`sift_rs_group_bulk_needs_flush`).
@@ -278,26 +277,25 @@ pub unsafe extern "C" fn sift_rs_group_bulk_alloc_slot(
 /// # Safety
 /// `g_raw` must be a valid `SiftAggGroup *`.
 pub unsafe extern "C" fn sift_rs_group_bulk_needs_flush(g_raw: *const c_void) -> bool {
-    // SAFETY: caller guarantees `g_raw` and `g->set[0]` are valid.
-    let g = unsafe { &*g_raw.cast::<CSiftAggGroup>() };
-    if g.bulk.is_null() {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let g = &*g_raw.cast::<CSiftAggGroup>();
+        if g.bulk.is_null() {
+            return false;
+        }
+        let set0 = &*g.set;
+        let cnt = if !set0.tlht.is_null() {
+            (*set0.tlht.cast::<CSiftTwoLevelHT>()).count
+        } else {
+            u64::from(set0.ht.count)
+        };
+        let cmp_cnt = if set0.cmp.is_null() {
+            0
+        } else {
+            (*set0.cmp).count
+        };
+        cnt != 0 || cmp_cnt != 0 || g.spilled
     }
-    // SAFETY: `g.set` points to set 0.
-    let set0 = unsafe { &*g.set };
-    let cnt = if !set0.tlht.is_null() {
-        // SAFETY: `set0.tlht` is non-null and valid.
-        unsafe { (*set0.tlht.cast::<CSiftTwoLevelHT>()).count }
-    } else {
-        u64::from(set0.ht.count)
-    };
-    let cmp_cnt = if set0.cmp.is_null() {
-        0
-    } else {
-        // SAFETY: `set0.cmp` is non-null and valid.
-        unsafe { (*set0.cmp).count }
-    };
-    cnt != 0 || cmp_cnt != 0 || g.spilled
 }
 
 /// Returns count and slice pointers of `g->bulk` for iteration/flush (`sift_rs_group_bulk_view`).
@@ -310,15 +308,14 @@ pub unsafe extern "C" fn sift_rs_group_bulk_view(
     nulls_out: *mut *const u64,
     acc_out: *mut *const CAggAcc,
 ) -> u64 {
-    // SAFETY: `g_raw` points to a valid `SiftAggGroup`.
-    let b_ptr = unsafe { (*g_raw.cast::<CSiftAggGroup>()).bulk.cast::<RsAggBulk>() };
-    if b_ptr.is_null() {
-        return 0;
-    }
-    // SAFETY: `b_ptr` is valid.
-    let b = unsafe { &*b_ptr };
-    // SAFETY: outputs are writable when non-null.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let b_ptr = (*g_raw.cast::<CSiftAggGroup>()).bulk.cast::<RsAggBulk>();
+        if b_ptr.is_null() {
+            return 0;
+        }
+        let b = &*b_ptr;
+
         if !key_out.is_null() {
             *key_out = b.key.as_ptr();
         }
@@ -328,8 +325,9 @@ pub unsafe extern "C" fn sift_rs_group_bulk_view(
         if !acc_out.is_null() {
             *acc_out = b.acc.as_ptr();
         }
+
+        b.n as u64
     }
-    b.n as u64
 }
 
 /// Advances the `g->bulk` emit cursor by one record (`sift_rs_group_bulk_pop`).
@@ -342,23 +340,23 @@ pub unsafe extern "C" fn sift_rs_group_bulk_pop(
     nulls_out: *mut u64,
     acc_out: *mut *const CAggAcc,
 ) -> bool {
-    // SAFETY: `g_raw` points to a valid `SiftAggGroup`.
-    let b_ptr = unsafe { (*g_raw.cast::<CSiftAggGroup>()).bulk.cast::<RsAggBulk>() };
-    if b_ptr.is_null() {
-        return false;
-    }
-    // SAFETY: `b_ptr` is valid.
-    let b = unsafe { &mut *b_ptr };
-    if b.at == b.n {
-        return false;
-    }
-    let idx = b.at;
-    b.at += 1;
-    // SAFETY: `idx < b.n`, outputs are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let b_ptr = (*g_raw.cast::<CSiftAggGroup>()).bulk.cast::<RsAggBulk>();
+        if b_ptr.is_null() {
+            return false;
+        }
+        let b = &mut *b_ptr;
+        if b.at == b.n {
+            return false;
+        }
+        let idx = b.at;
+        b.at += 1;
+
         *key_out = b.key.as_ptr().add(idx * b.nkeys);
         *nulls_out = b.nulls[idx];
         *acc_out = b.acc.as_ptr().add(idx * b.naggs);
+
+        true
     }
-    true
 }

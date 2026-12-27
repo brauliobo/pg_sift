@@ -212,7 +212,7 @@ pub(crate) unsafe fn pg_check_stack(err: *mut SiftErrBuf) -> SiftStatus {
 }
 
 #[inline]
-pub(crate) unsafe fn pg_mem_sample() {
+pub(crate) fn pg_mem_sample() {
     let _ = unsafe { crate::host_ops::Bm25Stack { i0: 1 }.run() };
 }
 
@@ -346,9 +346,7 @@ pub(crate) unsafe fn sift_bm25_host_regex_exec(
         pg_leaf!(crate::host_ops::Bm25Regex; i0: 2, p0: re_ptr, p1: s.cast_mut(), i1: i64::from(len), p2: rmsg.as_mut_ptr(), u0: rmsg.len() as u64)
         .with_status(err)
     };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     if c.i2 == 2 {
         let rstr = unsafe { CStr::from_ptr(rmsg.as_ptr().cast()) }
             .to_str()
@@ -393,9 +391,7 @@ pub(crate) unsafe fn sift_bm25_host_matcher_raw_pfx(
     if kind == SQ_REGEX {
         let (st, c) =
             unsafe { pg_leaf!(crate::host_ops::Bm25Regex; i0: 1, p0: re).with_status(err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         if c.b0 {
             unsafe {
                 *out_owned = c.p1.cast();
@@ -408,7 +404,7 @@ pub(crate) unsafe fn sift_bm25_host_matcher_raw_pfx(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_bm25_host_is_utf8() -> bool {
+pub(crate) fn sift_bm25_host_is_utf8() -> bool {
     unsafe { pg_leaf!(crate::host_ops::Bm25Encoding; i0: 0).run() }.b0
 }
 
@@ -444,7 +440,7 @@ pub(crate) unsafe fn sift_bm25_host_ts_open(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_bm25_host_check_encoding(
+pub(crate) fn sift_bm25_host_check_encoding(
     utf8_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {

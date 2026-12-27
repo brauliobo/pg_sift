@@ -171,9 +171,7 @@ unsafe fn live_tail_part(
             pn,
             &mut rec_idx,
         );
-        if !rgens.is_null() {
-            sift_host_free(rgens);
-        }
+        sift_pg_base::guard::free_opt(rgens);
         if act == 1 {
             *tail_dir = true;
             return ptr::null();
@@ -250,11 +248,11 @@ pub(crate) unsafe fn sift_derived_tail_take_extents(
     pwant: u64,
     pnto: *mut c_int,
 ) -> *mut SiftExtentC {
-    let mut pto: *mut SiftExtentC = ptr::null_mut();
-    let mut n: c_int = 0;
-    if pwant > 0 {
-        // SAFETY: allocates `(nto + 1)` extents in host context and slices from `to`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut pto: *mut SiftExtentC = ptr::null_mut();
+        let mut n: c_int = 0;
+        if pwant > 0 {
             let cap = (nto + 1).max(1) as usize;
             pto = host_alloc_bytes(cap * size_of::<SiftExtentC>(), false).cast::<SiftExtentC>();
             crate::pg_result(ptr::null_mut(), || {
@@ -270,10 +268,9 @@ pub(crate) unsafe fn sift_derived_tail_take_extents(
                 )
             });
         }
+        pnto.write(n);
+        pto
     }
-    // SAFETY: `pnto` is writable.
-    unsafe { pnto.write(n) };
-    pto
 }
 
 /// Computes highest block owned by `p` (`sift_derived_part_hi_block`).
@@ -396,7 +393,7 @@ pub(crate) unsafe fn sift_derived_tail_cut(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-unsafe fn alloc_u32_triples(np: usize) -> [*mut u32; 3] {
+fn alloc_u32_triples(np: usize) -> [*mut u32; 3] {
     if np == 0 {
         return [ptr::null_mut(); 3];
     }

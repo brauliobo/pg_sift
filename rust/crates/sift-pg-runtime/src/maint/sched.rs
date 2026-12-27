@@ -264,54 +264,49 @@ pub unsafe extern "C" fn sift_maint_run(
     arg: *mut c_void,
     yielded: *mut bool,
 ) -> c_int {
-    let mut n: c_int = 0;
-    // SAFETY: `yielded` is writable.
-    unsafe { *yielded = false };
-    pg_call(|| {
-        // SAFETY: `CMaintClaim` is POD.
-        let mut c: CMaintClaim = unsafe { core::mem::zeroed() };
-        let mut next_check = 0i64;
-        // SAFETY: `host` is valid.
-        let h = unsafe { &*host };
-        while n < max_steps
-            && !unsafe { *yielded }
-            && unsafe { sift_rs_maint_claim_next(m, host, db, true, true, &mut c) }
-        {
-            let mut sa = maintenance_pg::SiftMaintStepFn {
-                arg0: (step.cast_mut()),
-                arg1: (&raw mut c).cast(),
-                arg2: (arg),
-                ..Default::default()
-            };
-            sa.execute()?;
-            // SAFETY: `m`, `host`, `c` are valid.
-            let _ = unsafe { sift_maint_complete(m, host, &c, sa.value1 as u32) };
-            if let Some(pace_fn) = h.pace {
-                let mut pa = maintenance_pg::SiftPacerTier {
-                    arg0: ((pace_fn as usize) as *mut c_void),
-                    number1: i64::from(c.tier),
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut n: c_int = 0;
+        *yielded = false;
+        pg_call(|| {
+            let mut c: CMaintClaim = core::mem::zeroed();
+            let mut next_check = 0i64;
+            let h = &*host;
+            while n < max_steps
+                && !*yielded
+                && sift_rs_maint_claim_next(m, host, db, true, true, &mut c)
+            {
+                let mut sa = maintenance_pg::SiftMaintStepFn {
+                    arg0: (step.cast_mut()),
+                    arg1: (&raw mut c).cast(),
+                    arg2: (arg),
+                    ..Default::default()
                 };
-                pa.execute()?;
+                sa.execute()?;
+                let _ = sift_maint_complete(m, host, &c, sa.value1 as u32);
+                if let Some(pace_fn) = h.pace {
+                    let mut pa = maintenance_pg::SiftPacerTier {
+                        arg0: ((pace_fn as usize) as *mut c_void),
+                        number1: i64::from(c.tier),
+                    };
+                    pa.execute()?;
+                }
+                let now = h.now.map_or(0, |f| f());
+                let y = h.should_yield.is_some_and(|f| f(c.tier, now));
+                *yielded = y;
+                if !y && now >= next_check {
+                    *yielded = sift_rs_maint_other_db_waits(m, host, db, PICK_STARVED);
+                    next_check = now + SIFT_MAINT_YIELD_CHECK_US;
+                }
+                n += 1;
             }
-            // SAFETY: `host->now` and `host->should_yield` are valid callbacks.
-            let now = unsafe { h.now.map_or(0, |f| f()) };
-            let y = unsafe { h.should_yield.is_some_and(|f| f(c.tier, now)) };
-            // SAFETY: `yielded` is writable.
-            unsafe { *yielded = y };
-            if !y && now >= next_check {
-                // SAFETY: `m` and `host` are valid.
-                unsafe { *yielded = sift_rs_maint_other_db_waits(m, host, db, PICK_STARVED) };
-                next_check = now + SIFT_MAINT_YIELD_CHECK_US;
+            if n == 0 {
+                *yielded = sift_rs_maint_other_db_waits(m, host, 0, PICK_UNSERVED);
             }
-            n += 1;
-        }
-        if n == 0 {
-            // SAFETY: `m` and `host` are valid.
-            unsafe { *yielded = sift_rs_maint_other_db_waits(m, host, 0, PICK_UNSERVED) };
-        }
-        Ok(())
-    });
-    n
+            Ok(())
+        });
+        n
+    }
 }
 
 /* ---- 1. Index / 4-Heap Bridge ---- */
@@ -324,13 +319,13 @@ pub unsafe extern "C" fn sift_maint_idx_init(m: *mut sift_abi::HostMaintTable) {
 }
 
 pub unsafe fn sift_maint_idx_insert(m: *mut sift_abi::HostMaintTable, i: c_int) {
-    let v = sched_view(m);
-    // SAFETY: `v.slot` has `SIFT_MAINT_SLOTS` entries.
-    let db = unsafe { (*v.slot.add(i as usize)).db };
-    // SAFETY: `m` is locked by caller.
-    let d = unsafe { sift_maint_db_dir_acquire(m, db) };
-    // SAFETY: `v` is valid.
-    unsafe { sift_rs_maint_idx_insert(&v, i, d) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let v = sched_view(m);
+        let db = (*v.slot.add(i as usize)).db;
+        let d = sift_maint_db_dir_acquire(m, db);
+        sift_rs_maint_idx_insert(&v, i, d);
+    }
 }
 
 pub unsafe fn sift_maint_idx_remove(m: *mut sift_abi::HostMaintTable, i: c_int) {
@@ -631,20 +626,19 @@ pub unsafe extern "C" fn sift_maint_request_seq(m: *mut sift_abi::HostMaintTable
 }
 
 unsafe fn finish_reap_wakes(m: *mut sift_abi::HostMaintTable, host: &CMaintHost, n: c_int) {
-    let mut wakes = [0i32; SIFT_MAINT_REL_HOLDS];
-    // SAFETY: caller holds `sift_maint_begin(m)`.
-    let nwake = if n > 0 {
-        unsafe { sift_maint_rel_hold_wakes(m, 0, 0, wakes.as_mut_ptr()) }
-    } else {
-        0
-    };
-    // SAFETY: matches caller's `sift_maint_begin(m)`.
-    unsafe { sift_maint_end(m) };
-    // SAFETY: `host` is valid.
-    if let Some(wake_fn) = host.wake {
-        for &w in wakes.iter().take(nwake.max(0) as usize) {
-            // SAFETY: wakes waiting procno.
-            unsafe { wake_fn(w) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut wakes = [0i32; SIFT_MAINT_REL_HOLDS];
+        let nwake = if n > 0 {
+            sift_maint_rel_hold_wakes(m, 0, 0, wakes.as_mut_ptr())
+        } else {
+            0
+        };
+        sift_maint_end(m);
+        if let Some(wake_fn) = host.wake {
+            for &w in wakes.iter().take(nwake.max(0) as usize) {
+                wake_fn(w);
+            }
         }
     }
 }
@@ -699,60 +693,56 @@ pub unsafe extern "C" fn sift_maint_reap(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
 ) -> c_int {
-    let p = fetch_shmem_ptrs(m);
-    // SAFETY: `m` and `host` are valid.
-    if unsafe { sift_maint_idle(m) } && unsafe { *p[47].cast::<u32>() } == 0 {
-        return 0;
-    }
-    // SAFETY: `host` is valid.
-    let now = unsafe { (*host).now.map_or(0, |f| f()) };
-    let cap = SIFT_MAINT_SLOTS + SIFT_MAINT_MAX_WORKERS + SIFT_MAINT_REL_HOLDS;
-    let mut owners = vec![0i32; cap];
-    let mut dead = Vec::new();
-    let mut o = CReapOwners {
-        gen_seen: 0,
-        lapsed: false,
-        _pad: [0; 3],
-        worker_gen: [0; 256],
-    };
-    // SAFETY: acquires maint lock to snapshot owner PIDs.
-    let nowners = unsafe {
-        host_lock(m);
-        let n = sift_rs_maint_collect_owner_pids(
-            p[14].cast(),
-            p[16].cast(),
-            p[27].cast(),
-            *p[8].cast::<u32>(),
-            p[46].cast(),
-            *p[47].cast::<u32>(),
-            *p[11].cast::<u32>(),
-            now,
-            &mut o,
-            owners.as_mut_ptr(),
-            cap,
-        );
-        host_unlock(m);
-        n
-    };
-    for &pid in owners.iter().take(nowners) {
-        // SAFETY: `host->pid_alive` is valid.
-        if !unsafe { (*host).pid_alive.is_some_and(|f| f(pid)) } {
-            dead.push(pid);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = fetch_shmem_ptrs(m);
+        if sift_maint_idle(m) && *p[47].cast::<u32>() == 0 {
+            return 0;
         }
-    }
-    let mut n: c_int = 0;
-    if !dead.is_empty() || o.lapsed {
-        // SAFETY: `p[8]` is `&m->nclaimed`.
-        let cap_r = (unsafe { *p[8].cast::<u32>() }).max(1) as usize;
-        let mut reaped = vec![
-            CReapClaimOut {
-                slot_idx: 0,
-                backoff_us: 0
-            };
-            cap_r
-        ];
-        // SAFETY: acquires maint lock and reaps dead owners.
-        unsafe {
+        let now = (*host).now.map_or(0, |f| f());
+        let cap = SIFT_MAINT_SLOTS + SIFT_MAINT_MAX_WORKERS + SIFT_MAINT_REL_HOLDS;
+        let mut owners = vec![0i32; cap];
+        let mut dead = Vec::new();
+        let mut o = CReapOwners {
+            gen_seen: 0,
+            lapsed: false,
+            _pad: [0; 3],
+            worker_gen: [0; 256],
+        };
+        let nowners = {
+            host_lock(m);
+            let n = sift_rs_maint_collect_owner_pids(
+                p[14].cast(),
+                p[16].cast(),
+                p[27].cast(),
+                *p[8].cast::<u32>(),
+                p[46].cast(),
+                *p[47].cast::<u32>(),
+                *p[11].cast::<u32>(),
+                now,
+                &mut o,
+                owners.as_mut_ptr(),
+                cap,
+            );
+            host_unlock(m);
+            n
+        };
+        for &pid in owners.iter().take(nowners) {
+            if !(*host).pid_alive.is_some_and(|f| f(pid)) {
+                dead.push(pid);
+            }
+        }
+        let mut n: c_int = 0;
+        if !dead.is_empty() || o.lapsed {
+            let cap_r = (*p[8].cast::<u32>()).max(1) as usize;
+            let mut reaped = vec![
+                CReapClaimOut {
+                    slot_idx: 0,
+                    backoff_us: 0
+                };
+                cap_r
+            ];
+
             sift_maint_begin(m);
             let nreaped = sift_rs_maint_reap_dead(
                 p[14].cast(),
@@ -782,8 +772,8 @@ pub unsafe extern "C" fn sift_maint_reap(
             }
             finish_reap_wakes(m, &*(host), n);
         }
+        n
     }
-    n
 }
 
 pub unsafe fn sift_maint_reap_due(
@@ -875,17 +865,17 @@ pub unsafe fn sift_maint_clean_get(
     relnum: u32,
     out: *mut CMaintCleanStamp,
 ) -> bool {
-    if relnum == 0 {
-        return false;
-    }
-    let m = sift_maint_table();
-    if m.is_null() {
-        // SAFETY: `sift_rs_maint_clean_get` accepts null slots (uses backend fallback).
-        return unsafe { sift_rs_maint_clean_get(ptr::null(), db, spc, relnum, out) };
-    }
-    let p = fetch_shmem_ptrs(m);
-    // SAFETY: `p[83]` is `m->clean`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if relnum == 0 {
+            return false;
+        }
+        let m = sift_maint_table();
+        if m.is_null() {
+            return sift_rs_maint_clean_get(ptr::null(), db, spc, relnum, out);
+        }
+        let p = fetch_shmem_ptrs(m);
+
         sift_maint_begin(m);
         let found = sift_rs_maint_clean_get(p[83].cast(), db, spc, relnum, out);
         sift_maint_end(m);
@@ -894,19 +884,18 @@ pub unsafe fn sift_maint_clean_get(
 }
 
 pub unsafe fn sift_maint_clean_set(stamp: *const CMaintCleanStamp) {
-    // SAFETY: `stamp` is valid.
-    if unsafe { (*stamp).relnum } == 0 {
-        return;
-    }
-    let m = sift_maint_table();
-    if m.is_null() {
-        // SAFETY: null slots uses backend fallback.
-        unsafe { sift_rs_maint_clean_set(ptr::null_mut(), ptr::null_mut(), stamp) };
-        return;
-    }
-    let p = fetch_shmem_ptrs(m);
-    // SAFETY: `p[83]` is `m->clean`, `p[84]` is `&m->clean_next`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if (*stamp).relnum == 0 {
+            return;
+        }
+        let m = sift_maint_table();
+        if m.is_null() {
+            sift_rs_maint_clean_set(ptr::null_mut(), ptr::null_mut(), stamp);
+            return;
+        }
+        let p = fetch_shmem_ptrs(m);
+
         sift_maint_begin(m);
         sift_rs_maint_clean_set(p[83].cast(), p[84].cast(), stamp);
         sift_maint_end(m);

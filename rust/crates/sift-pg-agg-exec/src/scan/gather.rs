@@ -39,35 +39,32 @@ pub unsafe extern "C" fn sift_vec_gather(
     idx: *const u32,
     n: u32,
 ) {
-    if out.is_null() || out_valid.is_null() || src.is_null() {
-        return;
-    }
-    // SAFETY: `src` is a valid `CSiftVec` pointer.
-    let s = unsafe { &*src };
-    let w = sift_gather_width(s.r#type);
-    let n_usize = n as usize;
-    // SAFETY: `out_valid` has at least `VEC_WORDS` writable `u64`s.
-    let valid_out = unsafe { slice::from_raw_parts_mut(out_valid, VEC_WORDS) };
-    valid_out[n_usize.div_ceil(64)..].fill(0);
-
-    if n_usize > 0 && !idx.is_null() && !out_data.is_null() {
-        // SAFETY: the input indices and output buffers cover n rows of the vector's width.
-        unsafe {
-            let indices = slice::from_raw_parts(idx, n_usize);
-            match w {
-                1 => gather::<1>(s, indices, out_data, valid_out),
-                4 => gather::<4>(s, indices, out_data, valid_out),
-                8 => gather::<8>(s, indices, out_data, valid_out),
-                16 => gather::<16>(s, indices, out_data, valid_out),
-                _ => gather::<32>(s, indices, out_data, valid_out),
-            }
-        }
-    } else {
-        valid_out[..n_usize.div_ceil(64)].fill(0);
-    }
-
-    // SAFETY: `out` is a valid writable `CSiftVec`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if out.is_null() || out_valid.is_null() || src.is_null() {
+            return;
+        }
+        let s = &*src;
+        let w = sift_gather_width(s.r#type);
+        let n_usize = n as usize;
+        let valid_out = slice::from_raw_parts_mut(out_valid, VEC_WORDS);
+        valid_out[n_usize.div_ceil(64)..].fill(0);
+
+        if n_usize > 0 && !idx.is_null() && !out_data.is_null() {
+            {
+                let indices = slice::from_raw_parts(idx, n_usize);
+                match w {
+                    1 => gather::<1>(s, indices, out_data, valid_out),
+                    4 => gather::<4>(s, indices, out_data, valid_out),
+                    8 => gather::<8>(s, indices, out_data, valid_out),
+                    16 => gather::<16>(s, indices, out_data, valid_out),
+                    _ => gather::<32>(s, indices, out_data, valid_out),
+                }
+            }
+        } else {
+            valid_out[..n_usize.div_ceil(64)].fill(0);
+        }
+
         *out = CSiftVec {
             data: out_data,
             valid: out_valid,
@@ -126,31 +123,29 @@ pub unsafe fn sift_vec_gather_nan(
     idx: *const u32,
     n: u32,
 ) {
-    if out.is_null() || src.is_null() {
-        return;
-    }
-    // SAFETY: `out` and `src` are valid `CSiftVec` pointers.
-    // SAFETY: `out` is valid and writable.
-    let (s, o) = unsafe { (&*src, &mut *out) };
-    o.nan = ptr::null();
-    if s.nan.is_null() || out_nan.is_null() {
-        return;
-    }
-    let n_usize = n as usize;
-    // SAFETY: `out_nan` has at least `VEC_WORDS` writable `u64`s.
-    let nan_out = unsafe { slice::from_raw_parts_mut(out_nan, VEC_WORDS) };
-    nan_out.fill(0);
-    if n_usize > 0 && !idx.is_null() {
-        // SAFETY: `idx` has at least `n_usize` readable elements.
-        let indices = unsafe { slice::from_raw_parts(idx, n_usize) };
-        for (i, &src_r) in indices.iter().enumerate() {
-            if src_r != SIFT_GATHER_NONE {
-                let r = src_r as usize;
-                // SAFETY: `s.nan` covers word `r >> 6` for every valid row `r`.
-                let bit = (unsafe { *s.nan.add(r >> 6) } >> (r & 63)) & 1;
-                nan_out[i >> 6] |= bit << (i & 63);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out.is_null() || src.is_null() {
+            return;
+        }
+        let (s, o) = (&*src, &mut *out);
+        o.nan = ptr::null();
+        if s.nan.is_null() || out_nan.is_null() {
+            return;
+        }
+        let n_usize = n as usize;
+        let nan_out = slice::from_raw_parts_mut(out_nan, VEC_WORDS);
+        nan_out.fill(0);
+        if n_usize > 0 && !idx.is_null() {
+            let indices = slice::from_raw_parts(idx, n_usize);
+            for (i, &src_r) in indices.iter().enumerate() {
+                if src_r != SIFT_GATHER_NONE {
+                    let r = src_r as usize;
+                    let bit = ((*s.nan.add(r >> 6)) >> (r & 63)) & 1;
+                    nan_out[i >> 6] |= bit << (i & 63);
+                }
             }
         }
+        o.nan = out_nan;
     }
-    o.nan = out_nan;
 }

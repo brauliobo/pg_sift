@@ -122,9 +122,7 @@ unsafe fn cd_walk_source(
         let mut pos = sift_derived_lower(ledger, pgen);
         let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
         let mut dirty = 0u32;
-        if !ok_out.is_null() {
-            *ok_out = true;
-        }
+        sift_pg_base::guard::write_opt(ok_out, true);
         while sift_derived_next_record(ledger, pgen, &mut pos, &mut item) {
             let start = if by_granule { item.granule } else { 0 };
             let ng = if by_granule {
@@ -136,9 +134,7 @@ unsafe fn cd_walk_source(
                 if item.link.derived_gen == 0
                     || !sift_preagg_cd_record_current(index, base, spec, &item, cd_map, start, ng)
                 {
-                    if !ok_out.is_null() {
-                        *ok_out = false;
-                    }
+                    sift_pg_base::guard::write_opt(ok_out, false);
                     break;
                 }
             } else {
@@ -204,13 +200,13 @@ pub(crate) unsafe fn sift_preagg_cd_dirty_granules(
     source: *const SiftDerivedSourcePart,
     dirty_bits: *mut u64,
 ) -> u32 {
-    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_DIRTY_GRANULES);
-    if base.is_null() || spec.is_null() || plan.is_null() {
-        // SAFETY: `source` is valid.
-        return unsafe { (*source).part.ngranules.max(1) };
-    }
-    // SAFETY: delegates to `cd_walk_source`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_DIRTY_GRANULES);
+        if base.is_null() || spec.is_null() || plan.is_null() {
+            return (*source).part.ngranules.max(1);
+        }
+
         cd_walk_source(
             index,
             base,

@@ -313,9 +313,7 @@ unsafe fn mutate_impl(
 ) -> bool {
     // SAFETY: acquires exclusive shard lock.
     unsafe {
-        if !created.is_null() {
-            *created = false;
-        }
+        sift_pg_base::guard::write_opt(created, false);
         let Some((area, cv, sh)) = open_shard_locked(loc, hash, true) else {
             return false;
         };
@@ -352,9 +350,7 @@ unsafe fn mutate_impl(
             mf(node_val(&cv, node).cast::<c_void>(), is_new, arg);
         }
         sift_shm_host_lwlock_rel(sh.lock);
-        if !created.is_null() {
-            *created = is_new;
-        }
+        sift_pg_base::guard::write_opt(created, is_new);
         true
     }
 }
@@ -476,9 +472,7 @@ pub unsafe fn sift_shm_dhash_pin_or_insert(
             node_dp: INVALID_DSA_POINTER,
             val: ptr::null_mut(),
         };
-        if !created.is_null() {
-            *created = false;
-        }
+        sift_pg_base::guard::write_opt(created, false);
         let Some((area, cv, sh)) = open_shard_locked(loc, hash, false) else {
             return false;
         };
@@ -529,9 +523,7 @@ pub unsafe fn sift_shm_dhash_pin_or_insert(
         (*pin).node_dp = dp;
         (*pin).val = val;
         sift_shm_host_lwlock_rel(sh.lock);
-        if !created.is_null() {
-            *created = true;
-        }
+        sift_pg_base::guard::write_opt(created, true);
         true
     }
 }

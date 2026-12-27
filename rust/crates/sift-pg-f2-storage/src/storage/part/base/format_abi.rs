@@ -170,147 +170,13 @@ pub const SIZEOF_SIFT_PART: usize = 264;
 pub fn part_hdr_mut(p: *mut c_void) -> *mut CPartHeaderData {
     p.cast()
 }
-#[inline]
-pub fn part_secdir_mut(p: *mut c_void) -> *mut *mut CSecDirEntry {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.byte_add(112).cast() }
-}
-#[inline]
-pub fn part_extents_mut(p: *mut c_void) -> *mut *mut CExtent {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.byte_add(120).cast() }
-}
-#[inline]
-pub fn part_pagestart_mut(p: *mut c_void) -> *mut *mut u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.byte_add(128).cast() }
-}
-#[inline]
-pub fn part_header_blk_mut(p: *mut c_void) -> *mut u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.byte_add(136).cast() }
-}
-#[inline]
-pub fn part_extlist_pages_mut(p: *mut c_void) -> *mut *mut u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.byte_add(144).cast() }
-}
-#[inline]
-pub fn part_nextlist_pages_mut(p: *mut c_void) -> *mut c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.byte_add(152).cast() }
-}
-#[inline]
-pub fn part_inline_payload_mut(p: *mut c_void) -> *mut *mut c_char {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.byte_add(160).cast() }
-}
-#[inline]
-pub fn part_inline_len_mut(p: *mut c_void) -> *mut u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.byte_add(168).cast() }
-}
-#[inline]
-pub fn part_is_packed_mut(p: *mut sift_pg_col::host::types::CSiftPart) -> *mut bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.byte_add(172).cast() }
-}
-#[inline]
-pub fn part_pack_slot_mut(p: *mut sift_pg_col::host::types::CSiftPart) -> *mut u8 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.byte_add(173).cast() }
-}
-#[inline]
-pub fn part_remote_mut(p: *mut sift_pg_col::host::types::CSiftPart) -> *mut *mut c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.byte_add(176).cast() }
-}
-#[inline]
-pub fn part_wide_mut(p: *mut c_void) -> *mut *mut c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.byte_add(184).cast() }
-}
 
 // Verified SiftPartDesc field mutators (sizeof == 312).
-#[inline]
-pub fn pd_part_gen_mut(d: *mut CPartDesc) -> *mut u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(0).cast() }
-}
-#[inline]
-pub fn pd_level_mut(d: *mut CPartDesc) -> *mut u8 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(8).cast() }
-}
+
 #[inline]
 pub fn pd_ext_flags(d: *const CPartDesc) -> u8 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *d.cast::<u8>().add(9) }
-}
-#[inline]
-pub fn pd_flags_mut(d: *mut CPartDesc) -> *mut u16 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(10).cast() }
-}
-#[inline]
-pub fn pd_header_blk_mut(d: *mut CPartDesc) -> *mut u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(12).cast() }
-}
-#[inline]
-pub fn pd_dv_blk_mut(d: *mut CPartDesc) -> *mut u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(16).cast() }
-}
-#[inline]
-pub fn pd_min_xid_mut(d: *mut CPartDesc) -> *mut u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(32).cast() }
-}
-#[inline]
-pub fn pd_max_xid_mut(d: *mut CPartDesc) -> *mut u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(40).cast() }
-}
-#[inline]
-pub fn pd_dv_max_xid_mut(d: *mut CPartDesc) -> *mut u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(48).cast() }
-}
-#[inline]
-pub fn pd_nrows_mut(d: *mut CPartDesc) -> *mut u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(56).cast() }
-}
-#[inline]
-pub fn pd_nbytes_mut(d: *mut CPartDesc) -> *mut u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(72).cast() }
-}
-#[inline]
-pub fn pd_tid_min_mut(d: *mut CPartDesc) -> *mut u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(192).cast() }
-}
-#[inline]
-pub fn pd_tid_max_mut(d: *mut CPartDesc) -> *mut u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(200).cast() }
-}
-#[inline]
-pub fn pd_col_delta_blk_mut(d: *mut CPartDesc) -> *mut u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(208).cast() }
-}
-#[inline]
-pub fn pd_ngranules_mut(d: *mut CPartDesc) -> *mut u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(224).cast() }
-}
-#[inline]
-pub fn pd_section_flags_mut(d: *mut CPartDesc) -> *mut u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(228).cast() }
 }
 
 #[inline]
@@ -563,4 +429,34 @@ unsafe fn sift_host_pg_blk_read_copy(
             rel, blk, bas, dst, err,
         )
     }
+}
+
+sift_pg_base::ptr_field_accessors! {
+    pub fn part_secdir_mut(p: *mut c_void) -> *mut *mut CSecDirEntry = @112;
+    pub fn part_extents_mut(p: *mut c_void) -> *mut *mut CExtent = @120;
+    pub fn part_pagestart_mut(p: *mut c_void) -> *mut *mut u64 = @128;
+    pub fn part_header_blk_mut(p: *mut c_void) -> *mut u32 = @136;
+    pub fn part_extlist_pages_mut(p: *mut c_void) -> *mut *mut u32 = @144;
+    pub fn part_nextlist_pages_mut(p: *mut c_void) -> *mut c_int = @152;
+    pub fn part_inline_payload_mut(p: *mut c_void) -> *mut *mut c_char = @160;
+    pub fn part_inline_len_mut(p: *mut c_void) -> *mut u32 = @168;
+    pub fn part_is_packed_mut(p: *mut sift_pg_col::host::types::CSiftPart) -> *mut bool = @172;
+    pub fn part_pack_slot_mut(p: *mut sift_pg_col::host::types::CSiftPart) -> *mut u8 = @173;
+    pub fn part_remote_mut(p: *mut sift_pg_col::host::types::CSiftPart) -> *mut *mut c_void = @176;
+    pub fn part_wide_mut(p: *mut c_void) -> *mut *mut c_void = @184;
+    pub fn pd_part_gen_mut(d: *mut CPartDesc) -> *mut u64 = @0;
+    pub fn pd_level_mut(d: *mut CPartDesc) -> *mut u8 = @8;
+    pub fn pd_flags_mut(d: *mut CPartDesc) -> *mut u16 = @10;
+    pub fn pd_header_blk_mut(d: *mut CPartDesc) -> *mut u32 = @12;
+    pub fn pd_dv_blk_mut(d: *mut CPartDesc) -> *mut u32 = @16;
+    pub fn pd_min_xid_mut(d: *mut CPartDesc) -> *mut u64 = @32;
+    pub fn pd_max_xid_mut(d: *mut CPartDesc) -> *mut u64 = @40;
+    pub fn pd_dv_max_xid_mut(d: *mut CPartDesc) -> *mut u64 = @48;
+    pub fn pd_nrows_mut(d: *mut CPartDesc) -> *mut u64 = @56;
+    pub fn pd_nbytes_mut(d: *mut CPartDesc) -> *mut u64 = @72;
+    pub fn pd_tid_min_mut(d: *mut CPartDesc) -> *mut u64 = @192;
+    pub fn pd_tid_max_mut(d: *mut CPartDesc) -> *mut u64 = @200;
+    pub fn pd_col_delta_blk_mut(d: *mut CPartDesc) -> *mut u32 = @208;
+    pub fn pd_ngranules_mut(d: *mut CPartDesc) -> *mut u32 = @224;
+    pub fn pd_section_flags_mut(d: *mut CPartDesc) -> *mut u32 = @228;
 }

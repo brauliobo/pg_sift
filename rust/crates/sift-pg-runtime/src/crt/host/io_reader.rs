@@ -32,8 +32,9 @@ pub(crate) unsafe fn sift_r3_host_sr_init_env(
     out_pagestart: *mut *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe {
-        super::outputs(|(result_p0, result_p1, result_p2)| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match super::outputs(|(result_p0, result_p1, result_p2)| {
             super::leaf_op_io::sr_init_env(
                 i64::from(nextents),
                 result_p0,
@@ -41,47 +42,46 @@ pub(crate) unsafe fn sift_r3_host_sr_init_env(
                 result_p2,
                 err,
             )
-        })
-    } {
-        Ok((result_p0, result_p1, result_p2)) => {
-            unsafe {
+        }) {
+            Ok((result_p0, result_p1, result_p2)) => {
                 *out_mcxt = result_p0.cast();
                 *out_bas = result_p1;
                 *out_pagestart = result_p2.cast();
+
+                SiftStatus::Ok
             }
-            SiftStatus::Ok
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_sr_shared_blks_read() -> u64 {
+pub(crate) fn sift_r3_host_sr_shared_blks_read() -> u64 {
     unsafe { super::pg_syms::pgBufferUsage.shared_blks_read as u64 }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_sr_io_combine_limit() -> u32 {
+pub(crate) fn sift_r3_host_sr_io_combine_limit() -> u32 {
     unsafe { (super::pg_syms::io_combine_limit.max(1) as u64) as u32 }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_sr_eff_io_concurrency() -> i32 {
+pub(crate) fn sift_r3_host_sr_eff_io_concurrency() -> i32 {
     unsafe { super::pg_syms::effective_io_concurrency }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_sr_test_ahead_cold() -> bool {
-    unsafe { super::leaf_q::sr_test_ahead_cold() != 0 }
+pub(crate) fn sift_r3_host_sr_test_ahead_cold() -> bool {
+    super::leaf_q::sr_test_ahead_cold() != 0
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_sr_prefetch_limit() -> usize {
-    unsafe { super::leaf_q::sr_prefetch_lim() as usize }
+pub(crate) fn sift_r3_host_sr_prefetch_limit() -> usize {
+    super::leaf_q::sr_prefetch_lim() as usize
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_sr_unlock_buf(buf: i32) {
+pub(crate) fn sift_r3_host_sr_unlock_buf(buf: i32) {
     unsafe {
         super::pg_syms::sift_pg_lock_buffer(
             (i64::from(buf)) as c_int,
@@ -91,17 +91,13 @@ pub(crate) unsafe fn sift_r3_host_sr_unlock_buf(buf: i32) {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_sr_release_buf(buf: i32) {
-    unsafe {
-        super::pg_syms::ReleaseBuffer((i64::from(buf)) as c_int);
-    }
+pub(crate) fn sift_r3_host_sr_release_buf(buf: i32) {
+    unsafe { super::pg_syms::ReleaseBuffer((i64::from(buf)) as c_int) };
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_sr_stream_end(sr: *mut CStreamReader) {
-    unsafe {
-        super::leaf_q::sr_stream_end(sr.cast());
-    }
+    unsafe { super::leaf_q::sr_stream_end(sr.cast()) };
 }
 
 pub(crate) unsafe fn sift_r3_host_sr_stream_begin(

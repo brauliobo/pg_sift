@@ -232,7 +232,7 @@ pub(crate) unsafe fn sift_f2s_slot_leaf_exact(
     let mut loc = CRelFileLocator::default();
     unsafe { sift_pg_rel_locator_copy((*p_ptr).rel, &mut loc) };
     let mut mask = 0u64;
-    if phys < 64 && unsafe { sift_scope_exact_cache_get(&loc, s.part_gen, &mut mask) } {
+    if phys < 64 && sift_scope_exact_cache_get(&loc, s.part_gen, &mut mask) {
         return ((mask >> phys) & 1) != 0;
     }
     let mut n = 0u32;
@@ -241,42 +241,42 @@ pub(crate) unsafe fn sift_f2s_slot_leaf_exact(
         .map(|i| unsafe { (*ex.add(i)).col as u32 })
         .collect();
     let exact = unsafe { sift_rs_f2b_exact_mask(cols.as_ptr(), n, phys as u32, &mut mask) };
-    unsafe { sift_scope_exact_cache_put(&loc, s.part_gen, mask) };
+    sift_scope_exact_cache_put(&loc, s.part_gen, mask);
     exact
 }
 
 unsafe fn read_headers(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32, hdrlen: u32) {
-    let (p, s) = unsafe { (&*p_ptr, &*s_ptr.cast::<CScopeSlotFull>()) };
-    let dir = unsafe { sift_f2s_slot_gdesc(p_ptr, s_ptr, g) };
-    let gs = unsafe { sift_pg_w5a_part_section(s.part, SEC_GRANULES) };
-    let end = (s.first + s.count).min(s.phys_first + s.ng);
-    let room = unsafe { sift_pg_w5a_batch_room(p_ptr, SLOT_BATCH_MAX_BYTES) };
-    let avail = (end - g).min(SLOT_BATCH_MAX_GRANS as u32);
-    Phase::ReadHeaders.visit();
-    // SAFETY: avail is bounded by the remaining physical directory and batch capacity.
-    let (off, entries) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (p, s) = (&*p_ptr, &*s_ptr.cast::<CScopeSlotFull>());
+        let dir = sift_f2s_slot_gdesc(p_ptr, s_ptr, g);
+        let gs = sift_pg_w5a_part_section(s.part, SEC_GRANULES);
+        let end = (s.first + s.count).min(s.phys_first + s.ng);
+        let room = sift_pg_w5a_batch_room(p_ptr, SLOT_BATCH_MAX_BYTES);
+        let avail = (end - g).min(SLOT_BATCH_MAX_GRANS as u32);
+        Phase::ReadHeaders.visit();
+        let (off, entries) = (
             (*gs).off,
             sift_pg_base::guard::opt_slice(dir, avail as usize),
-        )
-    };
-    let mut headers = [(0, 0, false); SLOT_BATCH_MAX_GRANS];
-    for (dst, di) in headers.iter_mut().zip(entries) {
-        // SAFETY: each descriptor belongs to the slot's granules section.
-        *dst = (di.data_off, di.data_len, unsafe {
-            sift_pg_w5a_part_granule_fits(s.part, gs, di)
-        });
-    }
-    let planned = plan_header_batch(off, hdrlen, entries.len(), room, &headers[..entries.len()]);
-    let mut ranges = [CByteRange::default(); SLOT_BATCH_MAX_GRANS];
-    let count = planned.map(|batch| {
-        for (dst, &(off, len, dst_off)) in ranges.iter_mut().zip(&batch) {
-            *dst = CByteRange { off, len, dst_off };
+        );
+        let mut headers = [(0, 0, false); SLOT_BATCH_MAX_GRANS];
+        for (dst, di) in headers.iter_mut().zip(entries) {
+            *dst = (
+                di.data_off,
+                di.data_len,
+                sift_pg_w5a_part_granule_fits(s.part, gs, di),
+            );
         }
-        batch.len() as u32
-    });
-    // SAFETY: resets batch header context and validates granule range offsets.
-    unsafe {
+        let planned =
+            plan_header_batch(off, hdrlen, entries.len(), room, &headers[..entries.len()]);
+        let mut ranges = [CByteRange::default(); SLOT_BATCH_MAX_GRANS];
+        let count = planned.map(|batch| {
+            for (dst, &(off, len, dst_off)) in ranges.iter_mut().zip(&batch) {
+                *dst = CByteRange { off, len, dst_off };
+            }
+            batch.len() as u32
+        });
+
         pg_rs_call(p.rel, |eb| {
             let Ok(cx) =
                 ensure_parts_cx(p_ptr, OFF_PARTS_BATCH_CX, c"sift scope batch headers", eb)
@@ -399,27 +399,23 @@ pub(crate) unsafe fn sift_f2s_project(
     view: &mut CGranuleView,
     want: *mut bool,
 ) {
-    // SAFETY: the slot owns a validated header followed by nchunks chunk descriptors.
-    let (p, s, refs, want) = unsafe {
-        let n = usize::from((*view.hdr).nchunks);
-        (
-            &*p_ptr,
-            &*s_ptr.cast::<CScopeSlotFull>(),
-            core::slice::from_raw_parts(view.hdr.add(1).cast::<CChunkRef>(), n),
-            crate::guard::opt_slice_mut(want, n.saturating_sub(1)),
-        )
-    };
-    let nchunks = refs.len();
-    // SAFETY: g is in this slot's directory and its data offset is relative to SEC_GRANULES.
-    let base = unsafe {
-        (*sift_pg_w5a_part_section(s.part, SEC_GRANULES)).off
-            + (*sift_f2s_slot_gdesc(p_ptr, s_ptr, g)).data_off
-    };
-    // SAFETY: an existing projection stores one pointer per chunk.
-    let old = unsafe { crate::guard::opt_slice(view.chunks, nchunks) };
-    Phase::Project.visit();
-    // SAFETY: the batch context owns the zeroed pointer array and each planned data range.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (p, s, refs, want) = {
+            let n = usize::from((*view.hdr).nchunks);
+            (
+                &*p_ptr,
+                &*s_ptr.cast::<CScopeSlotFull>(),
+                core::slice::from_raw_parts(view.hdr.add(1).cast::<CChunkRef>(), n),
+                crate::guard::opt_slice_mut(want, n.saturating_sub(1)),
+            )
+        };
+        let nchunks = refs.len();
+        let base = (*sift_pg_w5a_part_section(s.part, SEC_GRANULES)).off
+            + (*sift_f2s_slot_gdesc(p_ptr, s_ptr, g)).data_off;
+        let old = crate::guard::opt_slice(view.chunks, nchunks);
+        Phase::Project.visit();
+
         pg_rs_call(p.rel, |eb| {
             let chunks = crate::f2::scope::store::common::host_alloc_cur(
                 nchunks.max(1) * size_of::<*const c_char>(),
@@ -639,7 +635,7 @@ pub(crate) unsafe fn sift_f2s_view_open(
 }
 
 /// Replaces `sift_f2s_view_project_member` (`src/col/f2/scope/slot.c`).
-pub(crate) unsafe fn sift_f2s_view_project_member(gv: &mut CGranViewWrap, member_phys: i32) {
+pub(crate) fn sift_f2s_view_project_member(gv: &mut CGranViewWrap, member_phys: i32) {
     if gv.projected_all || !gv.batch || member_phys < 0 {
         return;
     }

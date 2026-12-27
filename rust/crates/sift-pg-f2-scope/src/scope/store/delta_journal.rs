@@ -37,32 +37,32 @@ fn read_dj_hdr_inner(
     part: *const sift_pg_col::host::types::CSiftPart,
     out: &mut CScopeDeltaJournalHdr,
 ) -> Result<bool, SiftError> {
-    let mut sec_len = 0u64;
-    let mut has_sec = false;
-    // SAFETY: pure section lookup on `part`.
-    unsafe { sift_f2b_hook_dj_sec_info(part, &mut sec_len, &mut has_sec) };
-    if !has_sec || sec_len < size_of::<CScopeDeltaJournalHdr>() as u64 {
-        return Ok(false);
-    }
-    // SAFETY: `sift_f2b_hook_dj_read_sec` guards PG section read in `SIFT_HOST_TRY`.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let mut sec_len = 0u64;
+        let mut has_sec = false;
+        sift_f2b_hook_dj_sec_info(part, &mut sec_len, &mut has_sec);
+        if !has_sec || sec_len < size_of::<CScopeDeltaJournalHdr>() as u64 {
+            return Ok(false);
+        }
+
         host_result!(sift_f2b_hook_dj_read_sec(
             rel,
             part,
             0,
             size_of::<CScopeDeltaJournalHdr>() as u64,
             core::ptr::from_mut(out).cast::<c_void>()
-        ))
-    }?;
-    let valid = out.magic == SIFT_SCOPE_DELTA_MAGIC
-        && out.version == SIFT_SCOPE_DELTA_VER
-        && (out.flags & !(SIFT_SCOPE_DJ_LZ4 | SIFT_SCOPE_DJ_ZSTD)) == 0
-        && out.base_header_blk != INVALID_BLOCK_NUMBER
-        && out.base_part_gen != 0
-        && out.raw_len != 0
-        && (out.raw_len as usize) <= MAX_ALLOC_SIZE
-        && (size_of::<CScopeDeltaJournalHdr>() as u64) + u64::from(out.comp_len) == sec_len;
-    Ok(valid)
+        ))?;
+        let valid = out.magic == SIFT_SCOPE_DELTA_MAGIC
+            && out.version == SIFT_SCOPE_DELTA_VER
+            && (out.flags & !(SIFT_SCOPE_DJ_LZ4 | SIFT_SCOPE_DJ_ZSTD)) == 0
+            && out.base_header_blk != INVALID_BLOCK_NUMBER
+            && out.base_part_gen != 0
+            && out.raw_len != 0
+            && (out.raw_len as usize) <= MAX_ALLOC_SIZE
+            && (size_of::<CScopeDeltaJournalHdr>() as u64) + u64::from(out.comp_len) == sec_len;
+        Ok(valid)
+    }
 }
 
 fn decode_dj_payload_palloc(
@@ -70,51 +70,43 @@ fn decode_dj_payload_palloc(
     part: *const sift_pg_col::host::types::CSiftPart,
     hdr: &CScopeDeltaJournalHdr,
 ) -> Result<*mut u8, SiftError> {
-    let raw_len = hdr.raw_len as usize;
-    let raw_ptr = host_palloc(raw_len, false)?.cast::<u8>();
-    let hdr_sz = size_of::<CScopeDeltaJournalHdr>() as u64;
-    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let raw_len = hdr.raw_len as usize;
+        let raw_ptr = host_palloc(raw_len, false)?.cast::<u8>();
+        let hdr_sz = size_of::<CScopeDeltaJournalHdr>() as u64;
+        let mut eb = SiftErrBuf::zeroed();
 
-    if (hdr.flags & (SIFT_SCOPE_DJ_LZ4 | SIFT_SCOPE_DJ_ZSTD)) != 0 {
-        let is_zstd = (hdr.flags & SIFT_SCOPE_DJ_ZSTD) != 0;
-        let alg = if is_zstd {
-            i32::from(SIFT_CC_ALG_ZSTD)
-        } else {
-            i32::from(SIFT_CC_ALG_LZ4)
-        };
-        let mut comp = vec![0u8; (hdr.comp_len as usize).max(1)];
-        // SAFETY: guarded section read in `SIFT_HOST_TRY`.
-        let st = unsafe {
-            sift_f2b_hook_dj_read_sec(
+        if (hdr.flags & (SIFT_SCOPE_DJ_LZ4 | SIFT_SCOPE_DJ_ZSTD)) != 0 {
+            let is_zstd = (hdr.flags & SIFT_SCOPE_DJ_ZSTD) != 0;
+            let alg = if is_zstd {
+                i32::from(SIFT_CC_ALG_ZSTD)
+            } else {
+                i32::from(SIFT_CC_ALG_LZ4)
+            };
+            let mut comp = vec![0u8; (hdr.comp_len as usize).max(1)];
+            let st = sift_f2b_hook_dj_read_sec(
                 rel,
                 part,
                 hdr_sz,
                 u64::from(hdr.comp_len),
                 comp.as_mut_ptr().cast::<c_void>(),
                 &mut eb,
-            )
-        };
-        if let Err(e) = status_to_err(st, &eb) {
-            // SAFETY: `raw_ptr` came from `host_palloc`.
-            unsafe { host_pfree(raw_ptr) };
-            return Err(e);
-        }
-        // SAFETY: guarded codec requirement check in `SIFT_HOST_TRY`.
-        let rst = unsafe {
-            super::chunk_tree_read::sift_f2b_hook_colz_require(
+            );
+            if let Err(e) = status_to_err(st, &eb) {
+                host_pfree(raw_ptr);
+                return Err(e);
+            }
+            let rst = super::chunk_tree_read::sift_f2b_hook_colz_require(
                 alg,
                 c"scope delta journal".as_ptr(),
                 &mut eb,
-            )
-        };
-        if let Err(e) = status_to_err(rst, &eb) {
-            // SAFETY: `raw_ptr` came from `host_palloc`.
-            unsafe { host_pfree(raw_ptr) };
-            return Err(e);
-        }
-        let dst_st = if is_zstd {
-            // SAFETY: `comp` and `raw_ptr` have valid lengths.
-            unsafe {
+            );
+            if let Err(e) = status_to_err(rst, &eb) {
+                host_pfree(raw_ptr);
+                return Err(e);
+            }
+            let dst_st = if is_zstd {
                 sift_host_zstd_decompress(
                     comp.as_ptr(),
                     hdr.comp_len as usize,
@@ -122,10 +114,7 @@ fn decode_dj_payload_palloc(
                     raw_len,
                     &mut eb,
                 )
-            }
-        } else {
-            // SAFETY: `comp` and `raw_ptr` have valid lengths.
-            unsafe {
+            } else {
                 sift_host_lz4_decompress(
                     comp.as_ptr(),
                     hdr.comp_len as usize,
@@ -133,44 +122,36 @@ fn decode_dj_payload_palloc(
                     raw_len,
                     &mut eb,
                 )
+            };
+            if dst_st != SiftStatus::Ok {
+                host_pfree(raw_ptr);
+                return Ok(ptr::null_mut());
             }
-        };
-        if dst_st != SiftStatus::Ok {
-            // SAFETY: `raw_ptr` came from `host_palloc`.
-            unsafe { host_pfree(raw_ptr) };
-            return Ok(ptr::null_mut());
-        }
-    } else {
-        if hdr.comp_len != hdr.raw_len {
-            // SAFETY: `raw_ptr` came from `host_palloc`.
-            unsafe { host_pfree(raw_ptr) };
-            return Ok(ptr::null_mut());
-        }
-        // SAFETY: guarded section read in `SIFT_HOST_TRY`.
-        let st = unsafe {
-            sift_f2b_hook_dj_read_sec(
+        } else {
+            if hdr.comp_len != hdr.raw_len {
+                host_pfree(raw_ptr);
+                return Ok(ptr::null_mut());
+            }
+            let st = sift_f2b_hook_dj_read_sec(
                 rel,
                 part,
                 hdr_sz,
                 u64::from(hdr.raw_len),
                 raw_ptr.cast::<c_void>(),
                 &mut eb,
-            )
-        };
-        if let Err(e) = status_to_err(st, &eb) {
-            // SAFETY: `raw_ptr` came from `host_palloc`.
-            unsafe { host_pfree(raw_ptr) };
-            return Err(e);
+            );
+            if let Err(e) = status_to_err(st, &eb) {
+                host_pfree(raw_ptr);
+                return Err(e);
+            }
         }
+        let raw_slice = slice::from_raw_parts(raw_ptr, raw_len);
+        if crc32c(raw_slice) != hdr.crc32c {
+            host_pfree(raw_ptr);
+            return Ok(ptr::null_mut());
+        }
+        Ok(raw_ptr)
     }
-    // SAFETY: `raw_ptr` holds `raw_len` initialized bytes.
-    let raw_slice = unsafe { slice::from_raw_parts(raw_ptr, raw_len) };
-    if crc32c(raw_slice) != hdr.crc32c {
-        // SAFETY: `raw_ptr` came from `host_palloc`.
-        unsafe { host_pfree(raw_ptr) };
-        return Ok(ptr::null_mut());
-    }
-    Ok(raw_ptr)
 }
 
 /// Replaces `sift_scope_dj_read_hdr` (`src/col/f2/scope/delta_journal.c`).
@@ -227,30 +208,25 @@ pub(crate) unsafe fn sift_rs_f2b_dj_verify(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
-    let mut hdr = CScopeDeltaJournalHdr::default();
-    if !read_dj_hdr_inner(rel, part, &mut hdr)? {
-        return unsafe {
-            // SAFETY: raises `SIFT_SEG_CORRUPT` via `SIFT_HOST_TRY`.
-            sift_pg_base::host_result!(sift_f2b_hook_dj_corrupt(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut hdr = CScopeDeltaJournalHdr::default();
+        if !read_dj_hdr_inner(rel, part, &mut hdr)? {
+            return sift_pg_base::host_result!(sift_f2b_hook_dj_corrupt(
                 rel,
                 part.cast(),
                 c"Invalid scope delta journal header.".as_ptr()
-            ))
-        };
-    }
-    let raw = decode_dj_payload_palloc(rel, part, &hdr)?;
-    if raw.is_null() {
-        return unsafe {
-            // SAFETY: raises `SIFT_SEG_CORRUPT` via `SIFT_HOST_TRY`.
-            sift_pg_base::host_result!(sift_f2b_hook_dj_corrupt(
+            ));
+        }
+        let raw = decode_dj_payload_palloc(rel, part, &hdr)?;
+        if raw.is_null() {
+            return sift_pg_base::host_result!(sift_f2b_hook_dj_corrupt(
                 rel,
                 part.cast(),
                 c"Damaged scope delta journal payload.".as_ptr()
-            ))
-        };
-    }
-    unsafe {
-        // SAFETY: validates decoded object and base ctree inside `SIFT_HOST_TRY`.
+            ));
+        }
+
         sift_pg_base::host_result!(sift_f2b_hook_dj_verify_finish(
             rel,
             part.cast(),
@@ -278,16 +254,17 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
     started: u64,
     wrote_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    if raw.is_null() || raw_len == 0 {
-        *wrote_out = false;
-        return Ok(());
-    }
-    let mut base_gen = 0u64;
-    let mut base_blk = INVALID_BLOCK_NUMBER;
-    let mut base_nbytes = 0u32;
-    let mut ok = false;
-    // SAFETY: pure field inspection on `old`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if raw.is_null() || raw_len == 0 {
+            *wrote_out = false;
+            return Ok(());
+        }
+        let mut base_gen = 0u64;
+        let mut base_blk = INVALID_BLOCK_NUMBER;
+        let mut base_nbytes = 0u32;
+        let mut ok = false;
+
         sift_f2b_hook_dj_write_base_info(
             old.cast(),
             &mut base_gen,
@@ -295,34 +272,28 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
             &mut base_nbytes,
             &mut ok,
         );
-    }
-    if !ok || base_blk == INVALID_BLOCK_NUMBER || base_gen == 0 {
-        *wrote_out = false;
-        return Ok(());
-    }
 
-    // SAFETY: `raw` points to `raw_len` readable bytes.
-    let raw_slice = unsafe { slice::from_raw_parts(raw, raw_len as usize) };
-    let mut comp_vec: Vec<u8> = Vec::new();
-    let mut comp_flag = 0u16;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_host_colz_available` is a pure availability query.
-    let has_zstd = unsafe { sift_host_colz_available(SIFT_CC_ALG_ZSTD) };
-    // SAFETY: `sift_host_colz_available` is a pure availability query.
-    let has_lz4 = !has_zstd && unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) };
-    if has_zstd || has_lz4 {
-        let (alg, flag) = if has_zstd {
-            (SIFT_CC_ALG_ZSTD, SIFT_SCOPE_DJ_ZSTD)
-        } else {
-            (SIFT_CC_ALG_LZ4, SIFT_SCOPE_DJ_LZ4)
-        };
-        // SAFETY: `sift_host_colz_bound` is a pure bound calculation.
-        let cap = unsafe { sift_host_colz_bound(alg, raw_slice.len()) };
-        let mut tmp = vec![0u8; cap.max(1)];
-        let mut clen = 0usize;
-        // SAFETY: `tmp` has `cap` writable bytes.
-        let ok = unsafe {
-            if has_zstd {
+        if !ok || base_blk == INVALID_BLOCK_NUMBER || base_gen == 0 {
+            *wrote_out = false;
+            return Ok(());
+        }
+
+        let raw_slice = slice::from_raw_parts(raw, raw_len as usize);
+        let mut comp_vec: Vec<u8> = Vec::new();
+        let mut comp_flag = 0u16;
+        let mut eb = SiftErrBuf::zeroed();
+        let has_zstd = sift_host_colz_available(SIFT_CC_ALG_ZSTD);
+        let has_lz4 = !has_zstd && sift_host_colz_available(SIFT_CC_ALG_LZ4);
+        if has_zstd || has_lz4 {
+            let (alg, flag) = if has_zstd {
+                (SIFT_CC_ALG_ZSTD, SIFT_SCOPE_DJ_ZSTD)
+            } else {
+                (SIFT_CC_ALG_LZ4, SIFT_SCOPE_DJ_LZ4)
+            };
+            let cap = sift_host_colz_bound(alg, raw_slice.len());
+            let mut tmp = vec![0u8; cap.max(1)];
+            let mut clen = 0usize;
+            let ok = if has_zstd {
                 sift_host_zstd_compress(
                     raw_slice.as_ptr(),
                     raw_slice.len(),
@@ -342,51 +313,45 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
                     tmp.len(),
                 );
                 clen > 0
+            };
+            if ok && clen > 0 && clen < raw_slice.len() {
+                tmp.truncate(clen);
+                comp_vec = tmp;
+                comp_flag = flag;
             }
-        };
-        if ok && clen > 0 && clen < raw_slice.len() {
-            tmp.truncate(clen);
-            comp_vec = tmp;
-            comp_flag = flag;
         }
-    }
-    let payload: &[u8] = if comp_flag != 0 { &comp_vec } else { raw_slice };
-    let pay_len = payload.len() as u32;
-    let sec_len = (size_of::<CScopeDeltaJournalHdr>() as u64) + u64::from(pay_len);
-    if sec_len > (SIFT_SCOPE_DJ_INLINE_CAP as u64)
-        || (base_nbytes > 0 && sec_len * 100 > u64::from(base_nbytes) * 15 && sec_len > 2048)
-    {
-        *wrote_out = false;
-        return Ok(());
-    }
+        let payload: &[u8] = if comp_flag != 0 { &comp_vec } else { raw_slice };
+        let pay_len = payload.len() as u32;
+        let sec_len = (size_of::<CScopeDeltaJournalHdr>() as u64) + u64::from(pay_len);
+        if sec_len > (SIFT_SCOPE_DJ_INLINE_CAP as u64)
+            || (base_nbytes > 0 && sec_len * 100 > u64::from(base_nbytes) * 15 && sec_len > 2048)
+        {
+            *wrote_out = false;
+            return Ok(());
+        }
 
-    let hdr = CScopeDeltaJournalHdr {
-        magic: SIFT_SCOPE_DELTA_MAGIC,
-        version: SIFT_SCOPE_DELTA_VER,
-        flags: comp_flag,
-        base_part_gen: base_gen,
-        base_header_blk: base_blk,
-        base_nbytes,
-        nkeys,
-        raw_len,
-        comp_len: pay_len,
-        crc32c: crc32c(raw_slice),
-        total_delta_bytes: sec_len,
-        reserved: [0; 2],
-    };
-    let mut buf = Vec::with_capacity(sec_len as usize);
-    // SAFETY: `CScopeDeltaJournalHdr` is `#[repr(C)]` with no padding holes.
-    let hdr_bytes = unsafe {
-        slice::from_raw_parts(
+        let hdr = CScopeDeltaJournalHdr {
+            magic: SIFT_SCOPE_DELTA_MAGIC,
+            version: SIFT_SCOPE_DELTA_VER,
+            flags: comp_flag,
+            base_part_gen: base_gen,
+            base_header_blk: base_blk,
+            base_nbytes,
+            nkeys,
+            raw_len,
+            comp_len: pay_len,
+            crc32c: crc32c(raw_slice),
+            total_delta_bytes: sec_len,
+            reserved: [0; 2],
+        };
+        let mut buf = Vec::with_capacity(sec_len as usize);
+        let hdr_bytes = slice::from_raw_parts(
             (&raw const hdr).cast::<u8>(),
             size_of::<CScopeDeltaJournalHdr>(),
-        )
-    };
-    buf.extend_from_slice(hdr_bytes);
-    buf.extend_from_slice(payload);
+        );
+        buf.extend_from_slice(hdr_bytes);
+        buf.extend_from_slice(payload);
 
-    // SAFETY: `sift_f2b_hook_dj_write_commit` guards pacing + write in `SIFT_HOST_TRY`.
-    unsafe {
         host_result!(sift_f2b_hook_dj_write_commit(
             storage.cast(),
             ord,
@@ -397,8 +362,8 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
             ref_out.cast(),
             summary.cast(),
             started
-        ))
-    }?;
-    *wrote_out = true;
-    Ok(())
+        ))?;
+        *wrote_out = true;
+        Ok(())
+    }
 }

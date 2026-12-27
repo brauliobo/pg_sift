@@ -110,9 +110,7 @@ pub unsafe fn sift_r3_rs_num64_exc_datum_inner(
             if len > 0 {
                 ptr::copy_nonoverlapping(p.cast::<u8>(), dst.cast::<u8>(), len as usize);
             }
-            if !out.is_null() {
-                *out = dst as usize as u64;
-            }
+            sift_pg_base::guard::write_opt(out, dst as usize as u64);
         }
         crate::common::err_status(eb)
     }

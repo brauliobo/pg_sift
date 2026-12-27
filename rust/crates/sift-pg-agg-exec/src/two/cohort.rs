@@ -66,20 +66,17 @@ pub unsafe extern "C" fn sift_rs_two_cohort_plan_stream(
     max_pos: c_int,
     nstream_out: *mut c_int,
 ) -> bool {
-    // SAFETY: caller guarantees valid slices for `ncohort` and `max_pos`.
-    let (h, ns, sp) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (h, ns, sp) = (
             opt_slice(handled, ncohort.max(0) as usize),
             opt_slice(needs_stream, ncohort.max(0) as usize),
             opt_slice_mut(stream_pos, max_pos.max(0) as usize),
-        )
-    };
-    let (any, nstream) = cohort_plan_stream(ok_multi, cohort_stream_ok, h, ns, sp);
-    if !nstream_out.is_null() {
-        // SAFETY: `nstream_out` is writable.
-        unsafe { *nstream_out = nstream as c_int };
+        );
+        let (any, nstream) = cohort_plan_stream(ok_multi, cohort_stream_ok, h, ns, sp);
+        sift_pg_base::guard::write_opt(nstream_out, nstream as c_int);
+        any
     }
-    any
 }
 
 /// Returns the non-streaming cohort `TwoFold` finalization action (`0=Keep, 1=Drop, 2=CommitAndClear`).

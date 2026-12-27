@@ -87,9 +87,7 @@ fn ptr_to_ctx(p: *mut c_void) -> Option<CtxId> {
 unsafe fn write_bool(out: *mut bool, val: bool) {
     if !out.is_null() {
         // SAFETY: caller guarantees `out` is a valid writable `bool` pointer when non-null.
-        unsafe {
-            *out = val;
-        }
+        unsafe { *out = val };
     }
 }
 
@@ -98,9 +96,7 @@ unsafe fn write_bool(out: *mut bool, val: bool) {
 unsafe fn write_state(out: *mut CPlanViewState, st: SnapViewState) {
     if !out.is_null() {
         // SAFETY: caller guarantees `out` is a valid writable `CPlanViewState` pointer when non-null.
-        unsafe {
-            *out = CPlanViewState::from(st);
-        }
+        unsafe { *out = CPlanViewState::from(st) };
     }
 }
 
@@ -113,31 +109,30 @@ unsafe fn write_actions(
     cap: usize,
     more_out: *mut bool,
 ) -> usize {
-    let take = if out.is_null() {
-        0
-    } else {
-        actions.len().min(cap)
-    };
-    for (i, act) in actions.iter().take(take).enumerate() {
-        // SAFETY: caller guarantees `out` points to `cap` writable elements and `i < take <= cap`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let take = if out.is_null() {
+            0
+        } else {
+            actions.len().min(cap)
+        };
+        for (i, act) in actions.iter().take(take).enumerate() {
             out.add(i).write(CPlanCtxAction::from(*act));
         }
-    }
-    let has_more = actions.len() > take;
-    if has_more {
-        OVERFLOW_ACTIONS.with(|cell| {
-            let mut stack = cell.borrow_mut();
-            for act in actions.into_iter().skip(take).rev() {
-                stack.push(act);
-            }
-        });
-    }
-    // SAFETY: `more_out` validity is guaranteed by caller precondition.
-    unsafe {
+        let has_more = actions.len() > take;
+        if has_more {
+            OVERFLOW_ACTIONS.with(|cell| {
+                let mut stack = cell.borrow_mut();
+                for act in actions.into_iter().skip(take).rev() {
+                    stack.push(act);
+                }
+            });
+        }
+
         write_bool(more_out, has_more);
+
+        take
     }
-    take
 }
 
 /// # Safety
@@ -149,9 +144,7 @@ unsafe fn apply_state_op(
     let res = PLAN_LIFECYCLE.with(|cell| op(&mut cell.borrow_mut()));
     if let Some(st) = res {
         // SAFETY: `state_out` validity is guaranteed by caller precondition.
-        unsafe {
-            write_state(state_out, st);
-        }
+        unsafe { write_state(state_out, st) };
         true
     } else {
         false
@@ -298,19 +291,18 @@ pub unsafe fn sift_rs_plan_cache_share_card(
     cap: usize,
     more_out: &mut bool,
 ) -> usize {
-    let Some(parent_id) = ptr_to_ctx(shared_parent.cast()) else {
-        // SAFETY: `more_out` validity is guaranteed by caller precondition.
-        unsafe {
-            write_bool(more_out, false);
-        }
-        return 0;
-    };
-    let (st, actions) = PLAN_LIFECYCLE.with(|cell| {
-        cell.borrow_mut()
-            .share_card(SnapId(from_snap_id), SnapId(to_snap_id), parent_id)
-    });
-    // SAFETY: all out-pointers satisfy caller preconditions.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let Some(parent_id) = ptr_to_ctx(shared_parent.cast()) else {
+            write_bool(more_out, false);
+
+            return 0;
+        };
+        let (st, actions) = PLAN_LIFECYCLE.with(|cell| {
+            cell.borrow_mut()
+                .share_card(SnapId(from_snap_id), SnapId(to_snap_id), parent_id)
+        });
+
         write_state(to_state_out, st);
         write_actions(actions, acts, cap, more_out)
     }
@@ -340,33 +332,32 @@ pub unsafe fn sift_rs_plan_cache_drain_actions(
     cap: usize,
     more_out: &mut bool,
 ) -> usize {
-    let mut batch = Vec::new();
-    let mut has_more = false;
-    OVERFLOW_ACTIONS.with(|cell| {
-        let mut stack = cell.borrow_mut();
-        let n = if acts.is_null() {
-            0
-        } else {
-            stack.len().min(cap)
-        };
-        for _ in 0..n {
-            if let Some(act) = stack.pop() {
-                batch.push(act);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut batch = Vec::new();
+        let mut has_more = false;
+        OVERFLOW_ACTIONS.with(|cell| {
+            let mut stack = cell.borrow_mut();
+            let n = if acts.is_null() {
+                0
+            } else {
+                stack.len().min(cap)
+            };
+            for _ in 0..n {
+                if let Some(act) = stack.pop() {
+                    batch.push(act);
+                }
             }
-        }
-        has_more = !stack.is_empty();
-    });
-    for (i, act) in batch.iter().enumerate() {
-        // SAFETY: caller guarantees `acts` points to `cap` writable elements and `i < batch.len() <= cap`.
-        unsafe {
+            has_more = !stack.is_empty();
+        });
+        for (i, act) in batch.iter().enumerate() {
             acts.add(i).write(CPlanCtxAction::from(*act));
         }
-    }
-    // SAFETY: `more_out` validity is guaranteed by caller precondition.
-    unsafe {
+
         write_bool(more_out, has_more);
+
+        batch.len()
     }
-    batch.len()
 }
 
 /// Returns `true` if `snap_id` currently has `pins > 0`.

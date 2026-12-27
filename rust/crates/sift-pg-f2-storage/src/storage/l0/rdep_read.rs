@@ -23,8 +23,8 @@ fn note_dep_posting_decoded() {
     #[cfg(all(feature = "testing", feature = "host-pg"))]
     // SAFETY: `sift_preagg_refresh_stats` is a backend-local test stat struct in PG builds.
     unsafe {
-        sift_preagg_refresh_stats[PREAGG_STAT_DEP_POSTINGS_DECODED] += 1;
-    }
+        sift_preagg_refresh_stats[PREAGG_STAT_DEP_POSTINGS_DECODED] += 1
+    };
 }
 
 /// C-ABI mirror of `SiftRdepBmCtx` in `src/col/f2/ffi.h`.
@@ -99,104 +99,103 @@ unsafe fn decode_posting_raw(
     cb: Option<SiftRdepSliceCb>,
     arg: *mut c_void,
 ) -> bool {
-    if e.enc == SIFT_RDEP_ENC_SINGLETON {
-        if e.post_len != 0 {
-            return false;
-        }
-        if let Some(f) = cb {
-            // SAFETY: caller-provided slice callback.
-            unsafe { f(arg, e.post_off) };
-        }
-        return true;
-    }
-    if !range_within(
-        u64::from(e.post_off),
-        u64::from(e.post_len),
-        post_base.len() as u64,
-    ) || e.post_len == 0
-    {
-        return false;
-    }
-    let slice = &post_base[e.post_off as usize..e.post_off as usize + e.post_len as usize];
-    let mut pos = 0usize;
-    match e.enc {
-        SIFT_RDEP_ENC_DELTA => {
-            let Some(cnt) = varint_get(slice, &mut pos).filter(|&c| c > 0) else {
-                return false;
-            };
-            let mut prev = 0u64;
-            for i in 0..cnt {
-                let Some(d) = varint_get(slice, &mut pos) else {
-                    return false;
-                };
-                prev = if i == 0 { d } else { prev + 1 + d };
-                if prev > u64::from(u32::MAX) {
-                    return false;
-                }
-                if let Some(f) = cb {
-                    // SAFETY: caller-provided slice callback.
-                    unsafe { f(arg, prev as u32) };
-                }
-            }
-            pos == slice.len()
-        }
-        SIFT_RDEP_ENC_RUNS => {
-            let Some(nruns) = varint_get(slice, &mut pos).filter(|&c| c > 0) else {
-                return false;
-            };
-            let mut prev = 0u64;
-            for r in 0..nruns {
-                let (Some(gap), Some(rlen_m1)) =
-                    (varint_get(slice, &mut pos), varint_get(slice, &mut pos))
-                else {
-                    return false;
-                };
-                let start = if r == 0 { gap } else { prev + 1 + gap };
-                let rlen = rlen_m1 + 1;
-                if start > u64::from(u32::MAX) || rlen > u64::from(u32::MAX) - start + 1 {
-                    return false;
-                }
-                if let Some(f) = cb {
-                    for q in 0..rlen {
-                        // SAFETY: caller-provided slice callback.
-                        unsafe { f(arg, (start + q) as u32) };
-                    }
-                }
-                prev = start + rlen;
-            }
-            pos == slice.len()
-        }
-        SIFT_RDEP_ENC_BITMAP => {
-            let (Some(base), Some(nbits)) = (
-                varint_get(slice, &mut pos),
-                varint_get(slice, &mut pos).filter(|&b| b > 0),
-            ) else {
-                return false;
-            };
-            let nbytes = nbits.div_ceil(8);
-            if (slice.len() - pos) as u64 != nbytes
-                || base > u64::from(u32::MAX)
-                || nbits > u64::from(u32::MAX) - base + 1
-            {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if e.enc == SIFT_RDEP_ENC_SINGLETON {
+            if e.post_len != 0 {
                 return false;
             }
             if let Some(f) = cb {
-                for (bi, &byte) in slice[pos..].iter().enumerate() {
-                    let mut v = byte;
-                    while v != 0 {
-                        let bit = u64::from(v.trailing_zeros());
-                        let idx = (bi as u64) * 8 + bit;
-                        if idx < nbits {
-                            // SAFETY: caller-provided slice callback.
-                            unsafe { f(arg, (base + idx) as u32) };
-                        }
-                        v &= v - 1;
+                f(arg, e.post_off);
+            }
+            return true;
+        }
+        if !range_within(
+            u64::from(e.post_off),
+            u64::from(e.post_len),
+            post_base.len() as u64,
+        ) || e.post_len == 0
+        {
+            return false;
+        }
+        let slice = &post_base[e.post_off as usize..e.post_off as usize + e.post_len as usize];
+        let mut pos = 0usize;
+        match e.enc {
+            SIFT_RDEP_ENC_DELTA => {
+                let Some(cnt) = varint_get(slice, &mut pos).filter(|&c| c > 0) else {
+                    return false;
+                };
+                let mut prev = 0u64;
+                for i in 0..cnt {
+                    let Some(d) = varint_get(slice, &mut pos) else {
+                        return false;
+                    };
+                    prev = if i == 0 { d } else { prev + 1 + d };
+                    if prev > u64::from(u32::MAX) {
+                        return false;
+                    }
+                    if let Some(f) = cb {
+                        f(arg, prev as u32);
                     }
                 }
+                pos == slice.len()
             }
-            true
+            SIFT_RDEP_ENC_RUNS => {
+                let Some(nruns) = varint_get(slice, &mut pos).filter(|&c| c > 0) else {
+                    return false;
+                };
+                let mut prev = 0u64;
+                for r in 0..nruns {
+                    let (Some(gap), Some(rlen_m1)) =
+                        (varint_get(slice, &mut pos), varint_get(slice, &mut pos))
+                    else {
+                        return false;
+                    };
+                    let start = if r == 0 { gap } else { prev + 1 + gap };
+                    let rlen = rlen_m1 + 1;
+                    if start > u64::from(u32::MAX) || rlen > u64::from(u32::MAX) - start + 1 {
+                        return false;
+                    }
+                    if let Some(f) = cb {
+                        for q in 0..rlen {
+                            f(arg, (start + q) as u32);
+                        }
+                    }
+                    prev = start + rlen;
+                }
+                pos == slice.len()
+            }
+            SIFT_RDEP_ENC_BITMAP => {
+                let (Some(base), Some(nbits)) = (
+                    varint_get(slice, &mut pos),
+                    varint_get(slice, &mut pos).filter(|&b| b > 0),
+                ) else {
+                    return false;
+                };
+                let nbytes = nbits.div_ceil(8);
+                if (slice.len() - pos) as u64 != nbytes
+                    || base > u64::from(u32::MAX)
+                    || nbits > u64::from(u32::MAX) - base + 1
+                {
+                    return false;
+                }
+                if let Some(f) = cb {
+                    for (bi, &byte) in slice[pos..].iter().enumerate() {
+                        let mut v = byte;
+                        while v != 0 {
+                            let bit = u64::from(v.trailing_zeros());
+                            let idx = (bi as u64) * 8 + bit;
+                            if idx < nbits {
+                                f(arg, (base + idx) as u32);
+                            }
+                            v &= v - 1;
+                        }
+                    }
+                }
+                true
+            }
+            _ => false,
         }
-        _ => false,
     }
 }
 

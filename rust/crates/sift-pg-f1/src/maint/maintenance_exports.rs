@@ -77,9 +77,7 @@ pub unsafe extern "C" fn sift_col_maint_after_seal(index: *mut HostRel) {
 }
 
 pub unsafe fn sift_col_maint_init() {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| pg::raw::rs_f1_set_made_ring_fn(eb).0);
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::raw::rs_f1_set_made_ring_fn(eb).0) };
 }
 
 unsafe fn col_maint_tick_kind(
@@ -262,16 +260,12 @@ pub unsafe extern "C" fn sift_col_scan_note(
     index: *mut HostRel,
     src: *const crate::abi::src::SiftColSourceC,
 ) {
-    unsafe {
-        pg_rs_call(index, |eb| col_scan_note_try(index, src.cast_mut(), eb));
-    }
+    unsafe { pg_rs_call(index, |eb| col_scan_note_try(index, src.cast_mut(), eb)) };
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_reads_flush(index: *mut HostRel) {
-    unsafe {
-        pg_rs_call(index, |eb| pg::raw::reads_flush(index.cast(), eb).0);
-    }
+    unsafe { pg_rs_call(index, |eb| pg::raw::reads_flush(index.cast(), eb).0) };
 }
 
 #[unsafe(no_mangle)]

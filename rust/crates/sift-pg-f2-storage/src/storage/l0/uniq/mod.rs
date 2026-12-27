@@ -292,61 +292,7 @@ const _: () = assert!(core::mem::size_of::<CF2KeySet>() == 1816);
 pub const SIZEOF_PLAN_SNAPSHOT: usize = 608;
 pub const SIZEOF_PARTITION_ENTRY: usize = 192;
 pub const SIZEOF_PART_TAIL_VIEW: usize = 264;
-#[inline]
-pub fn plan_manifest_ver(p: *const c_void) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.byte_add(16).cast() }
-}
-#[inline]
-pub(crate) fn plan_npartitions(p: *const c_void) -> c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.byte_add(84).cast() }
-}
-#[inline]
-pub(crate) fn plan_npartitions_mut(p: *mut c_void) -> *mut c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.byte_add(84).cast() }
-}
-#[inline]
-pub(crate) fn plan_partitions(p: *const c_void) -> *const u8 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.byte_add(88).cast() }
-}
-#[inline]
-pub(crate) fn plan_partitions_mut(p: *mut c_void) -> *mut *mut u8 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.byte_add(88).cast() }
-}
-#[inline]
-pub(crate) fn plan_partlists(p: *const c_void) -> *mut CPlanPartList {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.byte_add(96).cast() }
-}
-#[inline]
-pub(crate) fn plan_partlists_mut(p: *mut c_void) -> *mut *mut CPlanPartList {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.byte_add(96).cast() }
-}
-#[inline]
-pub(crate) fn plan_tails(p: *const c_void) -> *const u8 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.byte_add(104).cast() }
-}
-#[inline]
-pub(crate) fn plan_tails_mut(p: *mut c_void) -> *mut *mut u8 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { p.byte_add(104).cast() }
-}
-#[inline]
-pub(crate) fn plan_parts_fp(p: *const c_void) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.byte_add(592).cast() }
-}
-#[inline]
-pub(crate) fn plan_vis_fp(p: *const c_void) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.byte_add(600).cast() }
-}
+
 #[inline]
 pub(crate) fn pe_part_id(pe: *const u8) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -583,9 +529,7 @@ pub unsafe fn sift_r3_uniq_walk_on_try(
                 crate::f2::storage::root::entry::sift_rs_walk_grow(wr, blk)
             })
         };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
     }
     *out = true;
     SiftStatus::Ok
@@ -671,3 +615,20 @@ pub use crate::f2::storage::root::stor_pg::{
     sift_r3_uniq_test_dsm_fail_owned, sift_r3_uniq_tranche_new, sift_r3_uniq_tranche_reg,
     sift_r3_uniq_unlock_page, sift_r3_uniq_xid_is_current, sift_r3_uniq_xid_runs,
 };
+
+sift_pg_base::ptr_field_accessors! {
+    pub(crate) fn plan_npartitions_mut(p: *mut c_void) -> *mut c_int = @84;
+    pub(crate) fn plan_partitions_mut(p: *mut c_void) -> *mut *mut u8 = @88;
+    pub(crate) fn plan_partlists_mut(p: *mut c_void) -> *mut *mut CPlanPartList = @96;
+    pub(crate) fn plan_tails_mut(p: *mut c_void) -> *mut *mut u8 = @104;
+}
+
+sift_pg_base::ptr_field_accessors! { val;
+    pub fn plan_manifest_ver(p: *const c_void) -> u64 = @16;
+    pub(crate) fn plan_npartitions(p: *const c_void) -> c_int = @84;
+    pub(crate) fn plan_partitions(p: *const c_void) -> *const u8 = @88;
+    pub(crate) fn plan_partlists(p: *const c_void) -> *mut CPlanPartList = @96;
+    pub(crate) fn plan_tails(p: *const c_void) -> *const u8 = @104;
+    pub(crate) fn plan_parts_fp(p: *const c_void) -> u64 = @592;
+    pub(crate) fn plan_vis_fp(p: *const c_void) -> u64 = @600;
+}

@@ -565,24 +565,23 @@ pub unsafe fn run_pg<T: Copy, F>(default: T, f: F) -> T
 where
     F: FnOnce() -> Result<T, SiftError>,
 {
-    let mut out = default;
-    let out_ptr = &raw mut out;
-    let cb = move |eb| {
-        {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut out = default;
+        let out_ptr = &raw mut out;
+        let cb = move |eb| {
             let _f = || {
-                // SAFETY: `out_ptr` points to live stack `out` on the caller frame.
-                unsafe { *out_ptr = f()? };
+                *out_ptr = f()?;
                 Ok(())
             };
-            unsafe { crate::guard::run_ffi(eb, _f) }
-        }
-    };
-    // SAFETY: `pg_rs_call` moves and drops `cb` before `sift_pg_raise_status`;
-    // `T: Copy` has no destructor so zero live `Drop` locals exist on stack.
-    unsafe {
+            crate::guard::run_ffi(eb, _f)
+        };
+        // `T: Copy` has no destructor so zero live `Drop` locals exist on stack.
+
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), cb);
+
+        out
     }
-    out
 }
 
 pub(crate) fn var_args(

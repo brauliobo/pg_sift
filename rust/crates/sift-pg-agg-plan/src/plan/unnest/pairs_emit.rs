@@ -501,14 +501,14 @@ unsafe extern "C" fn un_chunk_flush_cb(
     m: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `arg` points to stack `UnChunkCtx`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
             let c = &*arg.cast::<UnChunkCtx>();
             emit_pairs_inner(c.em, c.fact, c.ev, m)
-        }
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 unsafe extern "C" fn un_chunk_late_cb(
@@ -516,14 +516,14 @@ unsafe extern "C" fn un_chunk_late_cb(
     k: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `arg` points to stack `UnChunkCtx`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
             let c = &*arg.cast::<UnChunkCtx>();
             emit_late_pair_inner(c.em, c.fact, c.ev, c.row, k, *c.late.add(k as usize))
-        }
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// Exported C-ABI replacement for `sift_un_emit_chunk`.
@@ -588,9 +588,9 @@ unsafe extern "C" fn pair_buf_flush_cb(
     m: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `arg` points to stack `PairBufCtx`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
             let c = &*arg.cast::<PairBufCtx>();
             ptr::copy_nonoverlapping(pidx, (*c.em).pidx, m as usize);
             ptr::copy_nonoverlapping(eidx, (*c.em).eidx, m as usize);
@@ -603,9 +603,9 @@ unsafe extern "C" fn pair_buf_flush_cb(
                 }
             }
             Ok(())
-        }
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 unsafe extern "C" fn pair_buf_copy_cb(
@@ -615,9 +615,9 @@ unsafe extern "C" fn pair_buf_copy_cb(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `arg` points to stack `PairBufCtx`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
             let c = &*arg.cast::<PairBufCtx>();
             let old = mcxt_switch((*c.buf).str_cx)?;
             let mut dr = requests::Datum::default();
@@ -629,9 +629,9 @@ unsafe extern "C" fn pair_buf_copy_cb(
             let _ = mcxt_switch(old);
             *out = copied?.u64s[0];
             Ok(())
-        }
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 unsafe extern "C" fn pair_buf_late_cb(
@@ -639,14 +639,14 @@ unsafe extern "C" fn pair_buf_late_cb(
     k: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `arg` points to stack `PairBufCtx`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
             let c = &*arg.cast::<PairBufCtx>();
             emit_late_pair_inner(c.em, c.fact, c.ev, c.row, k, *c.late.add(k as usize))
-        }
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 unsafe fn pair_buf_ensure_init(

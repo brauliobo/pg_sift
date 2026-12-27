@@ -39,7 +39,7 @@ pub unsafe fn sift_r3_uniq_insert_state_try(
 ) -> SiftStatus {
     let res = (|| -> Result<*mut c_void, SiftError> {
         let mut ir = SiftF2DuReq::default().with_i32s([2]).p(0, info);
-        unsafe { du_fast(8, &mut ir) };
+        du_fast(8, &mut ir);
         let mut u = ir.p[1];
         if u.is_null() {
             let ii_cx = ir.p[2];
@@ -51,16 +51,18 @@ pub unsafe fn sift_r3_uniq_insert_state_try(
                     .with_i32s([0, 5])
                     .p(0, ii_cx)
                     .with_u64s([size_of::<UniqueInsert>() as u64]);
-                unsafe { du_op_res(12, &mut ar)? };
+                du_op_res(12, &mut ar)?;
                 let ui = ar.p[1].cast::<UniqueInsert>();
                 let mut pcx = SiftF2DuReq::default().with_i32s([13]).p(0, ii_cx);
                 pcx.p[2] = c"sift unique probe".as_ptr().cast_mut().cast();
-                unsafe { du_op_res(1, &mut pcx)? };
-                unsafe { (*ui).probe_cx = pcx.p[1].cast() };
-                unsafe { key_init(&mut (*ui).k, index)? };
+                du_op_res(1, &mut pcx)?;
+                unsafe {
+                    (*ui).probe_cx = pcx.p[1].cast();
+                    key_init(&mut (*ui).k, index)?;
+                }
                 let estate = if has_exprs {
                     let mut er = SiftF2DuReq::default().with_i32s([0, 0]);
-                    unsafe { du_op_res(12, &mut er)? };
+                    du_op_res(12, &mut er)?;
                     er.p[1]
                 } else {
                     ptr::null_mut()
@@ -77,7 +79,7 @@ pub unsafe fn sift_r3_uniq_insert_state_try(
             unsafe { sift_r3_mcxt_switch(old) };
             u = init_res?;
             let mut sr = SiftF2DuReq::default().with_i32s([3]).ptrs((info, u));
-            unsafe { du_fast(8, &mut sr) };
+            du_fast(8, &mut sr);
         }
         Ok(u)
     })();
@@ -209,9 +211,9 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
             let mut dr = SiftF2DuReq::default()
                 .with_i32s([0])
                 .p(0, dirty.as_mut_ptr());
-            unsafe { du_fast(8, &mut dr) };
+            du_fast(8, &mut dr);
             let mut br = SiftF2DuReq::default().with_i32s([0]).p(0, heap);
-            unsafe { du_op_res(13, &mut br)? };
+            du_op_res(13, &mut br)?;
             let fetch = br.p[1];
             let slot = br.p[2];
             let loop_res = (|| -> Result<(), SiftError> {
@@ -228,7 +230,7 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
                         slot,
                     ));
                     while c.found == 0 {
-                        unsafe { du_op_res(13, &mut fr)? };
+                        du_op_res(13, &mut fr)?;
                         if fr.i32s[1] == 0 {
                             break;
                         }
@@ -246,7 +248,7 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
                 Ok(())
             })();
             let mut er = SiftF2DuReq::default().with_i32s([2]).ptrs((fetch, slot));
-            let _ = unsafe { du_op_res(13, &mut er) };
+            let _ = du_op_res(13, &mut er);
             loop_res
         })();
         if !hits.hit.is_null() {
@@ -284,11 +286,11 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
                 let mut dr = SiftF2DuReq::default()
                     .with_i32s([0])
                     .p(0, dirty.as_mut_ptr());
-                unsafe { du_fast(8, &mut dr) };
+                du_fast(8, &mut dr);
                 let mut keys_buf = [0u64; INDEX_MAX_KEYS * 10];
                 unsafe { eq_keys(&u.k, values, isnull, keys_buf.as_mut_ptr().cast())? };
                 let mut br = SiftF2DuReq::default().with_i32s([0]).p(0, heap);
-                unsafe { du_op_res(13, &mut br)? };
+                du_op_res(13, &mut br)?;
                 let fetch_unused = br.p[1];
                 let slot = br.p[2];
                 let mut sr = SiftF2DuReq::default().with_i32s([5, u.k.n]).ptrs((
@@ -298,26 +300,26 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
                     keys_buf.as_mut_ptr(),
                     plan.cast_mut(),
                 ));
-                let scan_res = unsafe { du_op_res(13, &mut sr) };
+                let scan_res = du_op_res(13, &mut sr);
                 if let Err(e) = scan_res {
                     let mut er = SiftF2DuReq::default()
                         .with_i32s([2])
                         .ptrs((fetch_unused, slot));
-                    let _ = unsafe { du_op_res(13, &mut er) };
+                    let _ = du_op_res(13, &mut er);
                     return Err(e);
                 }
                 let scan = sr.p[5];
                 let scan_loop = (|| -> Result<(), SiftError> {
                     while c.found == 0 {
                         let mut nr = SiftF2DuReq::default().with_i32s([6]).ptrs((scan, slot));
-                        unsafe { du_op_res(13, &mut nr)? };
+                        du_op_res(13, &mut nr)?;
                         if nr.i32s[1] == 0 {
                             break;
                         }
                         let mut tid = CItemPointerData::default();
                         let mut tr = SiftF2DuReq::default().p(0, slot);
                         tr.p[3] = (&raw mut tid).cast();
-                        unsafe { du_fast(7, &mut tr) };
+                        du_fast(7, &mut tr);
                         if !item_ptr_eq(self_t, tid)
                             && unsafe { row_has_key(&u.k, &u.row, slot, values, isnull)? }
                         {
@@ -327,7 +329,7 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
                     Ok(())
                 })();
                 let mut endr = SiftF2DuReq::default().with_i32s([7]).p(0, scan);
-                let _ = unsafe { du_op_res(13, &mut endr) };
+                let _ = du_op_res(13, &mut endr);
                 unsafe { super::pg_leaf::du_drop_fetch_slot(fetch_unused, slot.cast()) };
                 scan_loop?;
             }
@@ -358,45 +360,47 @@ pub unsafe fn sift_r3_uniq_lookup_try(
     ok_out: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *ok_out = false };
-    let res = (|| -> Result<bool, SiftError> {
-        let mut sr = SiftF2DuReq::default().with_i32s([-1]).p(0, scan);
-        unsafe { du_fast(6, &mut sr) };
-        let index = sr.p[1];
-        let heap = sr.p[2];
-        let snap = sr.p[3];
-        let snap_type = sr.i32s[1];
-        let want_itup = sr.i32s[2] != 0;
-        let nkeys = sr.i32s[3];
-        let im = unsafe { index_meta(index.cast(), -1) };
-        if snap.is_null()
-            || snap_type != SNAPSHOT_DIRTY
-            || heap.is_null()
-            || want_itup
-            || im.i32s[3] == 0
-            || nkeys != im.i32s[1]
-        {
-            return Ok(false);
-        }
-        let mut values = [0usize; INDEX_MAX_KEYS];
-        let mut isnull = [false; INDEX_MAX_KEYS];
-        for i in 0..nkeys as usize {
-            let mut kr = SiftF2DuReq::default().with_i32s([i as i32]).p(0, scan);
-            unsafe { du_fast(6, &mut kr) };
-            if kr.i32s[1] != (i as i32) + 1 || kr.i32s[2] != BTEQUAL_STRATEGY {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *ok_out = false;
+        let res = (|| -> Result<bool, SiftError> {
+            let mut sr = SiftF2DuReq::default().with_i32s([-1]).p(0, scan);
+            du_fast(6, &mut sr);
+            let index = sr.p[1];
+            let heap = sr.p[2];
+            let snap = sr.p[3];
+            let snap_type = sr.i32s[1];
+            let want_itup = sr.i32s[2] != 0;
+            let nkeys = sr.i32s[3];
+            let im = index_meta(index.cast(), -1);
+            if snap.is_null()
+                || snap_type != SNAPSHOT_DIRTY
+                || heap.is_null()
+                || want_itup
+                || im.i32s[3] == 0
+                || nkeys != im.i32s[1]
+            {
                 return Ok(false);
             }
-            isnull[i] = (kr.i32s[3] & SK_ISNULL) != 0;
-            values[i] = if isnull[i] { 0 } else { kr.u64s[0] as usize };
-        }
-        let mut k = unsafe { core::mem::zeroed::<UniqueKey>() };
-        unsafe { key_init(&mut k, index.cast())? };
-        if unsafe { key_has_null(&k, isnull.as_ptr()) } && !k.nulls_not_distinct {
-            return Ok(false);
-        }
-        let mut rk = CUniqKey::default();
-        let h = unsafe { key_hash(&k, values.as_ptr(), isnull.as_ptr())? };
-        unsafe {
+            let mut values = [0usize; INDEX_MAX_KEYS];
+            let mut isnull = [false; INDEX_MAX_KEYS];
+            for i in 0..nkeys as usize {
+                let mut kr = SiftF2DuReq::default().with_i32s([i as i32]).p(0, scan);
+                du_fast(6, &mut kr);
+                if kr.i32s[1] != (i as i32) + 1 || kr.i32s[2] != BTEQUAL_STRATEGY {
+                    return Ok(false);
+                }
+                isnull[i] = (kr.i32s[3] & SK_ISNULL) != 0;
+                values[i] = if isnull[i] { 0 } else { kr.u64s[0] as usize };
+            }
+            let mut k = core::mem::zeroed::<UniqueKey>();
+            key_init(&mut k, index.cast())?;
+            if key_has_null(&k, isnull.as_ptr()) && !k.nulls_not_distinct {
+                return Ok(false);
+            }
+            let mut rk = CUniqKey::default();
+            let h = key_hash(&k, values.as_ptr(), isnull.as_ptr())?;
+
             registry_key(
                 &k,
                 index.cast(),
@@ -404,29 +408,27 @@ pub unsafe fn sift_r3_uniq_lookup_try(
                 values.as_ptr(),
                 isnull.as_ptr(),
                 &mut rk,
-            )?
-        };
-        unsafe { probe_staged(index.cast(), &rk, &mut (*out).hits)? };
-        let mut bir = SiftF2DuReq::default().with_i32s([0, 2]).p(0, index);
-        unsafe { du_op_res(12, &mut bir)? };
-        let info = bir.p[1];
-        let mut iir = SiftF2DuReq::default().with_i32s([2]).p(0, info);
-        unsafe { du_fast(8, &mut iir) };
-        let estate = if iir.i32s[1] != 0 {
-            let mut er = SiftF2DuReq::default().with_i32s([0, 0]);
-            unsafe { du_op_res(12, &mut er)? };
-            er.p[1]
-        } else {
-            ptr::null_mut()
-        };
-        let row = Row {
-            index: index.cast(),
-            info,
-            estate: estate.cast(),
-        };
-        let p_res = (|| -> Result<*const c_void, SiftError> {
-            let warm = unsafe {
-                warm_probe(
+            )?;
+            probe_staged(index.cast(), &rk, &mut (*out).hits)?;
+            let mut bir = SiftF2DuReq::default().with_i32s([0, 2]).p(0, index);
+            du_op_res(12, &mut bir)?;
+            let info = bir.p[1];
+            let mut iir = SiftF2DuReq::default().with_i32s([2]).p(0, info);
+            du_fast(8, &mut iir);
+            let estate = if iir.i32s[1] != 0 {
+                let mut er = SiftF2DuReq::default().with_i32s([0, 0]);
+                du_op_res(12, &mut er)?;
+                er.p[1]
+            } else {
+                ptr::null_mut()
+            };
+            let row = Row {
+                index: index.cast(),
+                info,
+                estate: estate.cast(),
+            };
+            let p_res = (|| -> Result<*const c_void, SiftError> {
+                let warm = warm_probe(
                     &mut k,
                     &row,
                     heap.cast(),
@@ -435,22 +437,22 @@ pub unsafe fn sift_r3_uniq_lookup_try(
                     isnull.as_ptr(),
                     true,
                     cx,
-                )?
-            };
-            unsafe { published_plan(&mut k, &row, heap.cast(), &rk, &warm, cx) }
+                )?;
+                published_plan(&mut k, &row, heap.cast(), &rk, &warm, cx)
+            })();
+            if !estate.is_null() {
+                let mut fr = SiftF2DuReq::default().with_i32s([1]).p(0, estate);
+                let _ = du_op_res(12, &mut fr);
+            }
+            (*out).plan = p_res?;
+            Ok(true)
         })();
-        if !estate.is_null() {
-            let mut fr = SiftF2DuReq::default().with_i32s([1]).p(0, estate);
-            let _ = unsafe { du_op_res(12, &mut fr) };
+        let (v, st) = res_to_status(res, err);
+        if let Some(ok) = v {
+            *ok_out = ok;
         }
-        unsafe { (*out).plan = p_res? };
-        Ok(true)
-    })();
-    let (v, st) = unsafe { res_to_status(res, err) };
-    if let Some(ok) = v {
-        unsafe { *ok_out = ok };
+        st
     }
-    st
 }
 
 pub unsafe fn sift_r3_uniq_order_violation_try(
@@ -459,43 +461,42 @@ pub unsafe fn sift_r3_uniq_order_violation_try(
     f_ptr: *const c_void,
     key: *const u8,
 ) -> Result<(), SiftError> {
-    (|| -> Result<(), SiftError> {
-        let mut sr = SiftF2DuReq::default().with_i32s([4]).p(0, index);
-        unsafe { du_op_res(10, &mut sr)? };
-        let schema = unsafe { &*sr.p[1].cast::<CSiftColSchema>() };
-        let f = unsafe { &*f_ptr.cast::<CSiftF2Rel>() };
-        let mut values = [0usize; INDEX_MAX_KEYS];
-        let mut isnull = [false; INDEX_MAX_KEYS];
-        let mut p = key;
-        let n = unsafe { index_meta(index, -1).i32s[1] } as usize;
-        for k in 0..n {
-            let mi = unsafe { index_meta(index, k as i32) };
-            let col = usize::from(f.key_cols[k]);
-            let len = u32::from_ne_bytes(unsafe { *(p.cast::<[u8; 4]>()) });
-            p = unsafe { p.add(4) };
-            isnull[k] = len == u32::MAX;
-            if isnull[k] {
-                continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        (|| -> Result<(), SiftError> {
+            let mut sr = SiftF2DuReq::default().with_i32s([4]).p(0, index);
+            du_op_res(10, &mut sr)?;
+            let schema = &*sr.p[1].cast::<CSiftColSchema>();
+            let f = &*f_ptr.cast::<CSiftF2Rel>();
+            let mut values = [0usize; INDEX_MAX_KEYS];
+            let mut isnull = [false; INDEX_MAX_KEYS];
+            let mut p = key;
+            let n = index_meta(index, -1).i32s[1] as usize;
+            for k in 0..n {
+                let mi = index_meta(index, k as i32);
+                let col = usize::from(f.key_cols[k]);
+                let len = u32::from_ne_bytes(*(p.cast::<[u8; 4]>()));
+                p = p.add(4);
+                isnull[k] = len == u32::MAX;
+                if isnull[k] {
+                    continue;
+                }
+                let mut cell = core::mem::zeroed::<CColValue>();
+                if *f.kinds.add(col) == SIFT_CELL_INT as i32 {
+                    cell.v_bits = u64::from_ne_bytes(*(p.cast::<[u8; 8]>()));
+                } else {
+                    cell.v_bits = p as usize as u64;
+                    cell.len = len;
+                }
+                let mut vr = SiftF2DuReq::default()
+                    .with_i32s([2, mi.i32s[4], mi.i32s[5]])
+                    .with_u32s([mi.u32s[0]])
+                    .ptrs((schema.cols.add(col), (&raw const cell).cast_mut()));
+                du_op_res(10, &mut vr)?;
+                values[k] = vr.u64s[0] as usize;
+                p = p.add(len as usize);
             }
-            let mut cell = unsafe { core::mem::zeroed::<CColValue>() };
-            if unsafe { *f.kinds.add(col) } == SIFT_CELL_INT as i32 {
-                cell.v_bits = u64::from_ne_bytes(unsafe { *(p.cast::<[u8; 8]>()) });
-            } else {
-                cell.v_bits = p as usize as u64;
-                cell.len = len;
-            }
-            let mut vr = SiftF2DuReq::default()
-                .with_i32s([2, mi.i32s[4], mi.i32s[5]])
-                .with_u32s([mi.u32s[0]])
-                .ptrs((
-                    unsafe { schema.cols.add(col) },
-                    (&raw const cell).cast_mut(),
-                ));
-            unsafe { du_op_res(10, &mut vr)? };
-            values[k] = vr.u64s[0] as usize;
-            p = unsafe { p.add(len as usize) };
-        }
-        unsafe {
+
             sift_pg_base::host_result!(sift_r3_uniq_key_violation_try(
                 index,
                 heap,
@@ -503,8 +504,8 @@ pub unsafe fn sift_r3_uniq_order_violation_try(
                 isnull.as_ptr(),
                 true
             ))
-        }
-    })()
+        })()
+    }
 }
 
 pub unsafe fn sift_r3_uniq_build_begin_try(
@@ -529,14 +530,14 @@ pub unsafe fn sift_r3_uniq_build_begin_try(
                     .with_i32s([5])
                     .p(0, mi.p[1])
                     .with_u32s([mi.u32s[0]]);
-                unsafe { du_op_res(11, &mut er)? };
+                du_op_res(11, &mut er)?;
             }
         }
         let mut ar = SiftF2DuReq::default()
             .with_i32s([0, 5])
             .p(0, unsafe { sift_r3_mcxt_current() })
             .with_u64s([size_of::<UniqueBuild>() as u64]);
-        unsafe { du_op_res(12, &mut ar)? };
+        du_op_res(12, &mut ar)?;
         let u = ar.p[1].cast::<UniqueBuild>();
         unsafe {
             (*u).heap = heap;
@@ -550,7 +551,7 @@ pub unsafe fn sift_r3_uniq_build_begin_try(
                 (*u).key.collation.as_mut_ptr()
             }));
         tr.p[5] = sort;
-        unsafe { du_op_res(14, &mut tr)? };
+        du_op_res(14, &mut tr)?;
         unsafe {
             (*u).desc = tr.p[3];
             (*u).sort = tr.p[4];
@@ -588,63 +589,62 @@ pub unsafe fn sift_r3_uniq_build_end_try(
     u_ptr: *mut c_void,
     partial: bool,
 ) -> Result<(), SiftError> {
-    (|| -> Result<(), SiftError> {
-        let u = unsafe { &*u_ptr.cast::<UniqueBuild>() };
-        let mut pr = SiftF2DuReq::default().with_i32s([2]).p(0, u.sort);
-        unsafe { du_op_res(14, &mut pr)? };
-        if !partial {
-            let make_slot = |desc: *mut c_void| -> Result<*mut c_void, SiftError> {
-                let mut sr = SiftF2DuReq::default().with_i32s([3]).p(0, desc);
-                unsafe { du_op_res(14, &mut sr)? };
-                Ok(sr.p[1])
-            };
-            let mut prev = make_slot(u.desc)?;
-            let mut cur = make_slot(u.desc)?;
-            let loop_res = (|| -> Result<(), SiftError> {
-                loop {
-                    let mut gr = SiftF2DuReq::default().with_i32s([4]).ptrs((u.sort, cur));
-                    unsafe { du_op_res(14, &mut gr)? };
-                    if gr.i32s[1] == 0 {
-                        break;
-                    }
-                    let mut pi = SiftF2DuReq::default().p(0, prev);
-                    unsafe { du_fast(7, &mut pi) };
-                    let mut ci = SiftF2DuReq::default().p(0, cur);
-                    unsafe { du_fast(7, &mut ci) };
-                    if pi.i32s[0] == 0
-                        && unsafe {
-                            key_equal(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        (|| -> Result<(), SiftError> {
+            let u = &*u_ptr.cast::<UniqueBuild>();
+            let mut pr = SiftF2DuReq::default().with_i32s([2]).p(0, u.sort);
+            du_op_res(14, &mut pr)?;
+            if !partial {
+                let make_slot = |desc: *mut c_void| -> Result<*mut c_void, SiftError> {
+                    let mut sr = SiftF2DuReq::default().with_i32s([3]).p(0, desc);
+                    du_op_res(14, &mut sr)?;
+                    Ok(sr.p[1])
+                };
+                let mut prev = make_slot(u.desc)?;
+                let mut cur = make_slot(u.desc)?;
+                let loop_res = (|| -> Result<(), SiftError> {
+                    loop {
+                        let mut gr = SiftF2DuReq::default().with_i32s([4]).ptrs((u.sort, cur));
+                        du_op_res(14, &mut gr)?;
+                        if gr.i32s[1] == 0 {
+                            break;
+                        }
+                        let mut pi = SiftF2DuReq::default().p(0, prev);
+                        du_fast(7, &mut pi);
+                        let mut ci = SiftF2DuReq::default().p(0, cur);
+                        du_fast(7, &mut ci);
+                        if pi.i32s[0] == 0
+                            && key_equal(
                                 &u.key,
                                 pi.p[1].cast(),
                                 pi.p[2].cast(),
                                 ci.p[1].cast(),
                                 ci.p[2].cast(),
                             )?
-                        }
-                    {
-                        unsafe {
+                        {
                             host_result!(sift_r3_uniq_key_violation_try(
                                 u.index,
                                 u.heap,
                                 ci.p[1].cast(),
                                 ci.p[2].cast(),
                                 true
-                            ))
-                        }?;
+                            ))?;
+                        }
+                        core::mem::swap(&mut prev, &mut cur);
                     }
-                    core::mem::swap(&mut prev, &mut cur);
-                }
-                Ok(())
-            })();
-            unsafe {
+                    Ok(())
+                })();
+
                 super::pg_leaf::du_drop_fetch_slot(ptr::null_mut(), prev.cast());
                 super::pg_leaf::du_drop_fetch_slot(ptr::null_mut(), cur.cast());
+
+                loop_res?;
             }
-            loop_res?;
-        }
-        let mut er = SiftF2DuReq::default().with_i32s([5]).ptrs((u.sort, u.put));
-        unsafe { du_op_res(14, &mut er) }
-    })()
+            let mut er = SiftF2DuReq::default().with_i32s([5]).ptrs((u.sort, u.put));
+            du_op_res(14, &mut er)
+        })()
+    }
 }
 
 pub unsafe fn sift_r3_uniq_order_matches_try(
@@ -661,7 +661,7 @@ pub unsafe fn sift_r3_uniq_order_matches_try(
             return Ok(false);
         }
         let mut sr = SiftF2DuReq::default().with_i32s([4]).p(0, index);
-        unsafe { du_op_res(10, &mut sr)? };
+        du_op_res(10, &mut sr)?;
         let schema = unsafe { &*sr.p[1].cast::<CSiftColSchema>() };
         for k in 0..n as usize {
             let d = unsafe { &*schema.cols.add(usize::from(f.key_cols[k])) };
@@ -669,7 +669,7 @@ pub unsafe fn sift_r3_uniq_order_matches_try(
             let mut br = SiftF2DuReq::default()
                 .with_i32s([3])
                 .with_u32s([mi.u32s[0]]);
-            unsafe { du_op_res(11, &mut br)? };
+            du_op_res(11, &mut br)?;
             let path_first = if d.path.is_null() {
                 0
             } else {
@@ -704,7 +704,7 @@ pub unsafe fn sift_r3_uniq_check_live_self_try(
 ) -> SiftStatus {
     *skip_out = false;
     let mut iir = SiftF2DuReq::default().with_i32s([2]).p(0, info);
-    unsafe { du_fast(8, &mut iir) };
+    du_fast(8, &mut iir);
     if iir.i32s[2] == 0 {
         return SiftStatus::Ok;
     }

@@ -182,13 +182,13 @@ unsafe fn open_route_sec(
     index: *mut sift_abi::HostRel,
     rec: *const SiftDerivedRecord,
 ) -> Option<(*const u8, u64)> {
-    // SAFETY: `rec` is valid.
-    let rr = unsafe { &*rec };
-    if rr.link.derived_gen == 0 {
-        return None;
-    }
-    // SAFETY: zero live `Drop` locals; opens route section in PG context.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let rr = &*rec;
+        if rr.link.derived_gen == 0 {
+            return None;
+        }
+
         let part = sift_part_open_desc(index, &rr.part, SIFT_DERIVED_PART_ID);
         let sec = sift_part_section(part, SEC_LOOKUP_ROUTE);
         if sec.is_null() {
@@ -293,39 +293,34 @@ pub(crate) unsafe fn lookup_route_affected(
     dirty: *const SiftLookupDirtyView,
     exact_out: *mut bool,
 ) -> *const u8 {
-    // SAFETY: `exact_out` is writable.
-    unsafe { exact_out.write(false) };
-    if rv.is_null() || dirty.is_null() {
-        return ptr::null();
-    }
-    // SAFETY: `rv` is valid.
-    let eng_ptr = unsafe { (*rv).rs };
-    if eng_ptr.is_null() {
-        return ptr::null();
-    }
-    // SAFETY: `eng_ptr` and `dirty` are valid.
-    let (eng, dr) = unsafe { (&mut *eng_ptr, &*dirty) };
-    // SAFETY: `entity_ids.keys` and `map_hashes.keys` cover their counts.
-    // SAFETY: `map_hashes.keys` covers `dr.map_hashes.n` elements.
-    let (eids, mhs) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        exact_out.write(false);
+        if rv.is_null() || dirty.is_null() {
+            return ptr::null();
+        }
+        let eng_ptr = (*rv).rs;
+        if eng_ptr.is_null() {
+            return ptr::null();
+        }
+        let (eng, dr) = (&mut *eng_ptr, &*dirty);
+        let (eids, mhs) = (
             opt_slice(dr.entity_ids.keys, dr.entity_ids.n as usize),
             opt_slice(dr.map_hashes.keys, dr.map_hashes.n as usize),
-        )
-    };
-    let (exact, bm) = eng.affected_bitmap(
-        &dr.key_raw,
-        dr.entity_unchanged,
-        dr.entity_exact,
-        dr.entity_unkeyed_add,
-        dr.lookup_unchanged,
-        dr.lookup_exact,
-        eids,
-        mhs,
-    );
-    // SAFETY: `exact_out` is writable.
-    unsafe { exact_out.write(exact) };
-    bm.map_or(ptr::null(), |s| s.as_ptr())
+        );
+        let (exact, bm) = eng.affected_bitmap(
+            &dr.key_raw,
+            dr.entity_unchanged,
+            dr.entity_exact,
+            dr.entity_unkeyed_add,
+            dr.lookup_unchanged,
+            dr.lookup_exact,
+            eids,
+            mhs,
+        );
+        exact_out.write(exact);
+        bm.map_or(ptr::null(), |s| s.as_ptr())
+    }
 }
 
 /// Checks whether `payload_id` is provably unaffected in `affected_bm`.
@@ -337,20 +332,20 @@ pub(crate) unsafe fn lookup_route_payload_clean(
     affected_bm: *const u8,
     payload_id: u64,
 ) -> bool {
-    if rv.is_null() || affected_bm.is_null() || payload_id == 0 {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if rv.is_null() || affected_bm.is_null() || payload_id == 0 {
+            return false;
+        }
+        let eng_ptr = (*rv).rs;
+        if eng_ptr.is_null() {
+            return false;
+        }
+        let eng = &*eng_ptr;
+        let bm_len = (eng.bm_bits as usize) / 8 + 1;
+        let bm = opt_slice(affected_bm, bm_len);
+        eng.payload_clean(bm, payload_id)
     }
-    // SAFETY: `rv` is valid.
-    let eng_ptr = unsafe { (*rv).rs };
-    if eng_ptr.is_null() {
-        return false;
-    }
-    // SAFETY: `eng_ptr` is a live `RouteViewEngine`.
-    let eng = unsafe { &*eng_ptr };
-    let bm_len = (eng.bm_bits as usize) / 8 + 1;
-    // SAFETY: `affected_bm` points to the bitmap owned by `eng`.
-    let bm = unsafe { opt_slice(affected_bm, bm_len) };
-    eng.payload_clean(bm, payload_id)
 }
 
 unsafe fn append_route_record(
@@ -381,17 +376,15 @@ unsafe fn append_route_record(
 }
 
 unsafe fn carry_route(previous: *const SiftDerivedLedger, build: *mut SiftDerivedBuildPrefix) {
-    if previous.is_null() {
-        return;
-    }
-    // SAFETY: `previous` is valid.
-    let first = unsafe { route_first(previous) };
-    // SAFETY: `previous` is valid.
-    let n = unsafe { route_count(previous, first) };
-    let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
-    for i in 0..n {
-        // SAFETY: reads and appends prior route leaf record.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if previous.is_null() {
+            return;
+        }
+        let first = route_first(previous);
+        let n = route_count(previous, first);
+        let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
+        for i in 0..n {
             let r = sift_derived_get(previous, first + i, item.as_mut_ptr());
             append_route_record(build, r, true);
         }
@@ -465,28 +458,24 @@ unsafe fn publish_leaves(
     nprior: usize,
     fresh: *const SiftDerivedRecord,
 ) {
-    let mut total: u64 = u64::from(!fresh.is_null());
-    for i in 0..nprior {
-        // SAFETY: `i < nprior`.
-        if unsafe { *prior_valid.add(i) && !*prior_fold.add(i) } {
-            total += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut total: u64 = u64::from(!fresh.is_null());
+        for i in 0..nprior {
+            if *prior_valid.add(i) && !*prior_fold.add(i) {
+                total += 1;
+            }
         }
-    }
-    let mut src_gen = SIFT_LOOKUP_ROUTE_SRC_GEN - total;
-    for i in 0..nprior {
-        // SAFETY: `i < nprior`.
-        if unsafe { *prior_valid.add(i) && !*prior_fold.add(i) } {
-            src_gen += 1;
-            // SAFETY: updates synthetic `src_gen` and appends carried leaf record.
-            unsafe {
+        let mut src_gen = SIFT_LOOKUP_ROUTE_SRC_GEN - total;
+        for i in 0..nprior {
+            if *prior_valid.add(i) && !*prior_fold.add(i) {
+                src_gen += 1;
+
                 (*prior_recs.add(i)).link.src_gen = src_gen;
                 append_route_record(build, prior_recs.add(i), true);
             }
         }
-    }
-    if !fresh.is_null() {
-        // SAFETY: copies fresh record and appends with final synthetic `src_gen`.
-        unsafe {
+        if !fresh.is_null() {
             let mut rec = *fresh;
             src_gen += 1;
             rec.link.src_gen = src_gen;

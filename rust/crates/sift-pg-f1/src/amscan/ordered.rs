@@ -128,9 +128,8 @@ struct ColOrd {
 }
 
 #[inline]
-unsafe fn ord_budget() -> usize {
-    // SAFETY: Pure GUC read.
-    unsafe { ord_work_mem_kb().saturating_mul(1024) }.min(4usize << 30)
+fn ord_budget() -> usize {
+    ord_work_mem_kb().saturating_mul(1024).min(4usize << 30)
 }
 
 #[inline]
@@ -926,7 +925,5 @@ pub unsafe extern "C" fn sift_col_ordered_mark(so: *mut ColScanOpaqueC) {
 /// `so` must be a valid `ColScanOpaque` with non-null `ord`.
 pub unsafe extern "C" fn sift_col_ordered_restore(so: *mut ColScanOpaqueC) {
     // SAFETY: `so` and `(*so).ord` are valid.
-    unsafe {
-        (*((*so).ord as *mut ColOrd)).replay = 0;
-    }
+    unsafe { (*((*so).ord as *mut ColOrd)).replay = 0 };
 }

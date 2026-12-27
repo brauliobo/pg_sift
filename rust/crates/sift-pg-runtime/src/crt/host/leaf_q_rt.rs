@@ -45,14 +45,10 @@ std::thread_local! {
     static HOR_CBS_DONE: Cell<bool> = const { Cell::new(false) };
 }
 unsafe extern "C" fn worker_slots_init(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe {
-        ptr::write_bytes(ptr.cast::<u8>(), 0, SIFT_MAINT_MAX_WORKERS * 8);
-    }
+    unsafe { ptr::write_bytes(ptr.cast::<u8>(), 0, SIFT_MAINT_MAX_WORKERS * 8) };
 }
 unsafe extern "C" fn worker_refused_init(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe {
-        ptr::write_bytes(ptr.cast::<u8>(), 0, SIFT_NJOBS * 8);
-    }
+    unsafe { ptr::write_bytes(ptr.cast::<u8>(), 0, SIFT_NJOBS * 8) };
 }
 #[inline]
 unsafe fn mcxt_alloc_or_zero(cx: *mut sift_abi::HostMemCtx) -> usize {
@@ -164,7 +160,7 @@ pub(super) unsafe fn wait_event_new(p0: *const c_void) -> u64 {
     unsafe { u64::from(WaitEventExtensionNew(p0.cast())) }
 }
 
-pub(super) unsafe fn op_memo_valid(i0: i64) -> u64 {
+pub(super) fn op_memo_valid(i0: i64) -> u64 {
     unsafe {
         let g = i0 as u64;
         pg::sift_crt_pg_memo_valid((&raw const g).cast())
@@ -273,7 +269,7 @@ pub(super) unsafe fn xid_mvcc_stat(p0: *const c_void, i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn xid_foreign_stat(i0: i64) -> u64 {
+pub(super) fn xid_foreign_stat(i0: i64) -> u64 {
     unsafe {
         let xid = i0 as u32;
         if TransactionIdIsInProgress(xid) {
@@ -399,7 +395,7 @@ pub(super) fn reg_hor_cbs() -> u64 {
     0
 }
 
-pub(super) unsafe fn standby_floor() -> u64 {
+pub(super) fn standby_floor() -> u64 {
     unsafe {
         let mut floor = u64::MAX;
         let _ = sift_maint_standby_info(ptr::null_mut(), &mut floor);
@@ -407,7 +403,7 @@ pub(super) unsafe fn standby_floor() -> u64 {
     }
 }
 
-pub(super) unsafe fn maint_autovac() -> u64 {
+pub(super) fn maint_autovac() -> u64 {
     unsafe {
         u64::from(
             super::pg_syms::MyBackendType == super::pg_syms::B_AUTOVAC_WORKER
@@ -416,7 +412,7 @@ pub(super) unsafe fn maint_autovac() -> u64 {
     }
 }
 
-pub(super) unsafe fn malloc_trim() -> u64 {
+pub(super) fn malloc_trim() -> u64 {
     unsafe {
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         let _ = super::pg_syms::malloc_trim(0);
@@ -424,7 +420,7 @@ pub(super) unsafe fn malloc_trim() -> u64 {
     }
 }
 
-pub(super) unsafe fn heap_free_bytes() -> u64 {
+pub(super) fn heap_free_bytes() -> u64 {
     unsafe {
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         {
@@ -538,7 +534,7 @@ pub(super) unsafe fn subxact_must_rethrow(p0: *const sift_abi::PgErrorData) -> u
     }
 }
 
-pub(super) unsafe fn wrk_slots() -> u64 {
+pub(super) fn wrk_slots() -> u64 {
     unsafe {
         worker_table(
             &WORKER_SLOTS_PTR,
@@ -550,7 +546,7 @@ pub(super) unsafe fn wrk_slots() -> u64 {
     }
 }
 
-pub(super) unsafe fn wrk_refused() -> u64 {
+pub(super) fn wrk_refused() -> u64 {
     unsafe {
         worker_table(
             &WORKER_REFUSED_PTR,
@@ -562,7 +558,7 @@ pub(super) unsafe fn wrk_refused() -> u64 {
     }
 }
 
-pub(super) unsafe fn wrk_lease_ms() -> u64 {
+pub(super) fn wrk_lease_ms() -> u64 {
     #[cfg(feature = "testing")]
     unsafe {
         i64::from(super::pg_syms::sift_test_worker_lease_ms) as u64
@@ -573,7 +569,7 @@ pub(super) unsafe fn wrk_lease_ms() -> u64 {
     }
 }
 
-pub(super) unsafe fn wrk_reg_held_exit() -> u64 {
+pub(super) fn wrk_reg_held_exit() -> u64 {
     unsafe {
         super::shm_budget_host::sift_shm_register_before_exit(worker_exit_cb, 0);
         0
@@ -586,7 +582,7 @@ pub(super) fn wrk_queue_enter_io() -> u64 {
     0
 }
 
-pub(super) unsafe fn par_reg_exit() -> u64 {
+pub(super) fn par_reg_exit() -> u64 {
     unsafe {
         super::shm_budget_host::sift_shm_register_before_exit(par_members_exit_cb, 0);
         0
@@ -627,7 +623,7 @@ pub(super) unsafe fn par_cv_prep(p0: *const c_void) -> u64 {
     }
 }
 
-pub(super) unsafe fn par_cv_cancel() -> u64 {
+pub(super) fn par_cv_cancel() -> u64 {
     unsafe {
         let _ = ConditionVariableCancelSleep();
         0
@@ -675,7 +671,7 @@ pub(super) unsafe fn terminate_workers(p0: *const sift_abi::HostParallelLeader, 
     }
 }
 
-pub(super) unsafe fn reg_syscache_cb(i0: i64) -> u64 {
+pub(super) fn reg_syscache_cb(i0: i64) -> u64 {
     unsafe {
         CacheRegisterSyscacheCallback(i0 as c_int, syscache_cb, 0);
         0
@@ -726,7 +722,7 @@ pub(super) unsafe fn rel_is_plain_slow(p0: *const c_void, i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn ops_can_track() -> u64 {
+pub(super) fn ops_can_track() -> u64 {
     unsafe {
         u64::from(
             IsTransactionState()
@@ -774,7 +770,7 @@ pub(super) fn pg_index_retire_begin() -> u64 {
     0
 }
 
-pub(super) unsafe fn test_disk_check(_i0: i64) -> u64 {
+pub(super) fn test_disk_check(_i0: i64) -> u64 {
     #[cfg(feature = "testing")]
     unsafe {
         let lim = super::pg_syms::sift_test_disk_blocks;
@@ -786,7 +782,7 @@ pub(super) unsafe fn test_disk_check(_i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn rel_kind_and_name(i0: i64) -> u64 {
+pub(super) fn rel_kind_and_name(i0: i64) -> u64 {
     unsafe {
         let relid = (i0 & 0xFFFF_FFFF) as u32;
         let mode = i0 >> 32;
@@ -798,7 +794,7 @@ pub(super) unsafe fn rel_kind_and_name(i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn heap_of_rel(relid: u32) -> u32 {
+pub(super) fn heap_of_rel(relid: u32) -> u32 {
     unsafe {
         match rel_kind_and_name(i64::from(relid)) as u8 {
             b'i' | b'I' => IndexGetRelation(relid, true),

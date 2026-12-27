@@ -92,8 +92,10 @@ pub unsafe extern "C" fn sift_dir_pin(index: *mut sift_abi::HostRel) -> i32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_version_peek(dirbuf: i32) -> u32 {
     let mut ba = pg_leaf!(InspectRuntime; n0: 2);
-    unsafe { ba.read() };
-    unsafe { ptr::read_volatile(dir_ptr(buf_page_info(dirbuf).page).cast::<u32>()) }
+    unsafe {
+        ba.read();
+        ptr::read_volatile(dir_ptr(buf_page_info(dirbuf).page).cast::<u32>())
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -278,8 +280,7 @@ pub(crate) fn f1c_test_sigkill_rs(kind: i32, msg_kind: i32, arg0: i32, _arg1: i3
             &mut eb,
         );
         unsafe { sift_wal_flush_inserted() };
-        // SAFETY: test-only intentional SIGKILL crash injection.
-        unsafe { libc_kill_self() };
+        libc_kill_self();
     } else {
         let msg = if msg_kind == 1 {
             format!(
@@ -308,13 +309,12 @@ pub(crate) fn f1c_test_sigkill_rs(kind: i32, msg_kind: i32, arg0: i32, _arg1: i3
         if kind == 1 {
             f1c_test_fault_error(false, arg0);
         }
-        // SAFETY: test-only intentional SIGKILL crash injection.
-        unsafe { libc_kill_self() };
+        libc_kill_self();
     }
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn libc_kill_self() {
+pub(crate) fn libc_kill_self() {
     // SAFETY: sends SIGKILL (9) to self for crash-recovery testing.
     unsafe { crate::pg::externs::kill(std::process::id() as c_int, 9) };
 }

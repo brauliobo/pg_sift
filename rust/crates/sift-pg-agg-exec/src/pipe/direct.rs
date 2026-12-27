@@ -116,7 +116,7 @@ pub(super) unsafe fn key_expr_restype(key: *mut c_void) -> u32 {
     }
 }
 
-pub(super) unsafe fn type_layout(typid: u32) -> Result<(i16, bool), SiftError> {
+pub(super) fn type_layout(typid: u32) -> Result<(i16, bool), SiftError> {
     unsafe {
         let mut tl = 0i16;
         let mut tbv = false;

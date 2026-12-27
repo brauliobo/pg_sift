@@ -148,7 +148,7 @@ impl AuxExternalHooks for CHooks {
 
 /// # Safety
 /// `p.dir_raw` covers `p.ngranules * 64` bytes when non-null.
-unsafe fn load_gran_descs(p: &F2RsAuxPartC) -> Vec<AuxGranDesc> {
+fn load_gran_descs(p: &F2RsAuxPartC) -> Vec<AuxGranDesc> {
     let ng = p.ngranules as usize;
     if p.dir_raw.is_null() || ng == 0 {
         return Vec::new();

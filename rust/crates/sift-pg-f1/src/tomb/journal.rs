@@ -144,103 +144,96 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
     cx: *mut c_void,
     out: *mut *mut CSiftJournalWalk,
 ) -> Result<(), sift_host::SiftError> {
-    sift_f1lt_visit_journal_phase(0);
-    // SAFETY: `log` is valid.
-    let t = unsafe { log.as_mut() }.ok_or_else(|| invariant_err("null tomb log"))?;
-    // SAFETY: allocates walk state in `cx`.
-    let w_ptr = unsafe { pg_alloc(cx.cast::<HostMemCtx>(), size_of::<CSiftJournalWalk>(), true)? }
-        .cast::<CSiftJournalWalk>();
-    sift_f1lt_visit_journal_phase(1);
-    if t.journal_pages.is_null() {
-        // SAFETY: allocates 512-slot page cache in `t.cxt`.
-        let jp = unsafe { pg_alloc(t.cxt, size_of::<CSiftJournalPages>(), true)? }
-            .cast::<CSiftJournalPages>();
-        // SAFETY: `jp` is newly allocated.
-        unsafe { (*jp).dir_blk = INVALID_BLOCK_NUMBER };
-        t.journal_pages = jp.cast();
-    }
-    // SAFETY: `t.journal_pages` is valid.
-    let pg = unsafe { &mut *t.journal_pages.cast::<CSiftJournalPages>() };
-    sift_f1lt_visit_journal_phase(2);
-    if pg.generation != t.generation {
-        pg.generation = t.generation;
-        pg.dir_blk = t.dir_head;
-        pg.dir_pos = 0;
-        pg.synced_published = 0;
-    } else if pg.dir_blk == INVALID_BLOCK_NUMBER && t.dir_head != INVALID_BLOCK_NUMBER {
-        pg.dir_blk = t.dir_head;
-        pg.dir_pos = 0;
-    }
-    if pg.dir_blk != INVALID_BLOCK_NUMBER
-        && !(pg.dir_blk == t.dir_tail && pg.synced_published == t.published)
-    {
-        let mut blk = pg.dir_blk;
-        let mut vis = 0u32;
-        let mut tmp_ents = [CPairJournalPageSummaryV1::default(); 150];
-        while blk != INVALID_BLOCK_NUMBER {
-            host_result!(sift_f1lt_check_interrupts_try())?;
-            vis = vis.saturating_add(1);
-            if vis > 4096 {
-                // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-                let nblks = host_out(0u32, |output, err| unsafe {
-                    sift_f1lt_rel_nblocks_try(rel, output, err)
-                })?;
-                if chain_step_is_cycle(vis, nblks, 4096) {
-                    return Err(tomb_corrupt(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f1lt_visit_journal_phase(0);
+        let t = log.as_mut().ok_or_else(|| invariant_err("null tomb log"))?;
+        let w_ptr = pg_alloc(cx.cast::<HostMemCtx>(), size_of::<CSiftJournalWalk>(), true)?
+            .cast::<CSiftJournalWalk>();
+        sift_f1lt_visit_journal_phase(1);
+        if t.journal_pages.is_null() {
+            let jp =
+                pg_alloc(t.cxt, size_of::<CSiftJournalPages>(), true)?.cast::<CSiftJournalPages>();
+            (*jp).dir_blk = INVALID_BLOCK_NUMBER;
+            t.journal_pages = jp.cast();
+        }
+        let pg = &mut *t.journal_pages.cast::<CSiftJournalPages>();
+        sift_f1lt_visit_journal_phase(2);
+        if pg.generation != t.generation {
+            pg.generation = t.generation;
+            pg.dir_blk = t.dir_head;
+            pg.dir_pos = 0;
+            pg.synced_published = 0;
+        } else if pg.dir_blk == INVALID_BLOCK_NUMBER && t.dir_head != INVALID_BLOCK_NUMBER {
+            pg.dir_blk = t.dir_head;
+            pg.dir_pos = 0;
+        }
+        if pg.dir_blk != INVALID_BLOCK_NUMBER
+            && !(pg.dir_blk == t.dir_tail && pg.synced_published == t.published)
+        {
+            let mut blk = pg.dir_blk;
+            let mut vis = 0u32;
+            let mut tmp_ents = [CPairJournalPageSummaryV1::default(); 150];
+            while blk != INVALID_BLOCK_NUMBER {
+                host_result!(sift_f1lt_check_interrupts_try())?;
+                vis = vis.saturating_add(1);
+                if vis > 4096 {
+                    let nblks = host_out(0u32, |output, err| {
+                        sift_f1lt_rel_nblocks_try(rel, output, err)
+                    })?;
+                    if chain_step_is_cycle(vis, nblks, 4096) {
+                        return Err(tomb_corrupt(
+                            rel,
+                            "The pair journal directory chain forms a loop.",
+                        ));
+                    }
+                }
+                let snap = host_out(CPjdirPageSnapshot::default(), |output, err| {
+                    sift_f1lt_jdir_read_page_try(
                         rel,
-                        "The pair journal directory chain forms a loop.",
-                    ));
+                        t.generation,
+                        blk,
+                        pg.dir_pos,
+                        tmp_ents.as_mut_ptr(),
+                        tmp_ents.len() as u16,
+                        output,
+                        err,
+                    )
+                })?;
+                let count = snap.nrecs.saturating_sub(pg.dir_pos) as usize;
+                for item in tmp_ents.iter().take(count) {
+                    jpages_store(pg, t.generation, *item);
+                }
+                if snap.next != INVALID_BLOCK_NUMBER {
+                    blk = snap.next;
+                    pg.dir_blk = snap.next;
+                    pg.dir_pos = 0;
+                } else {
+                    pg.dir_blk = blk;
+                    pg.dir_pos = snap.nrecs;
+                    break;
                 }
             }
-            // SAFETY: reads validated pjdir page entries from `pg.dir_pos..nrecs`.
-            let snap = host_out(CPjdirPageSnapshot::default(), |output, err| unsafe {
-                sift_f1lt_jdir_read_page_try(
-                    rel,
-                    t.generation,
-                    blk,
-                    pg.dir_pos,
-                    tmp_ents.as_mut_ptr(),
-                    tmp_ents.len() as u16,
-                    output,
-                    err,
-                )
-            })?;
-            let count = snap.nrecs.saturating_sub(pg.dir_pos) as usize;
-            for item in tmp_ents.iter().take(count) {
-                jpages_store(pg, t.generation, *item);
-            }
-            if snap.next != INVALID_BLOCK_NUMBER {
-                blk = snap.next;
-                pg.dir_blk = snap.next;
-                pg.dir_pos = 0;
-            } else {
-                pg.dir_blk = blk;
-                pg.dir_pos = snap.nrecs;
-                break;
-            }
+            pg.synced_published = t.published;
         }
-        pg.synced_published = t.published;
+        let w = &mut *w_ptr;
+        w.pages = t.journal_pages.cast();
+        w.generation = t.generation;
+        w.rel = rel;
+        w.remaining = t.published;
+        w.block = t.head;
+        w.dir_blk = t.dir_head;
+        w.xmin = xmin;
+        if !tag_bits.is_null() {
+            w.has_tags = true;
+            let tb = opt_slice(tag_bits, 4);
+            w.tag_bits.copy_from_slice(tb);
+        }
+        if let Some(o) = out.as_mut() {
+            *o = w_ptr;
+        }
+        Ok(())
     }
-    // SAFETY: initializes walk fields.
-    let w = unsafe { &mut *w_ptr };
-    w.pages = t.journal_pages.cast();
-    w.generation = t.generation;
-    w.rel = rel;
-    w.remaining = t.published;
-    w.block = t.head;
-    w.dir_blk = t.dir_head;
-    w.xmin = xmin;
-    if !tag_bits.is_null() {
-        w.has_tags = true;
-        // SAFETY: `tag_bits` holds 4 u64 words.
-        let tb = unsafe { opt_slice(tag_bits, 4) };
-        w.tag_bits.copy_from_slice(tb);
-    }
-    // SAFETY: `out` is writable.
-    if let Some(o) = unsafe { out.as_mut() } {
-        *o = w_ptr;
-    }
-    Ok(())
 }
 
 /// FFI entrypoint for `sift_journal_next`.
@@ -252,86 +245,84 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
     out: *mut *const CSiftTomb,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        sift_f1lt_visit_journal_phase(3);
-        // SAFETY: `walk` and `walk.pages` are valid.
-        let w = unsafe { walk.as_mut() }.ok_or_else(|| invariant_err("null journal walk"))?;
-        // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-        let pg = unsafe { &mut *w.pages };
-        let tags_opt = if w.has_tags { Some(&w.tag_bits) } else { None };
-        while w.pos == w.read.nent {
-            if w.remaining == 0 {
-                // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-                if let Some(o) = unsafe { out.as_mut() } {
-                    *o = ptr::null();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            sift_f1lt_visit_journal_phase(3);
+            let w = walk
+                .as_mut()
+                .ok_or_else(|| invariant_err("null journal walk"))?;
+            let pg = &mut *w.pages;
+            let tags_opt = if w.has_tags { Some(&w.tag_bits) } else { None };
+            while w.pos == w.read.nent {
+                if w.remaining == 0 {
+                    if let Some(o) = out.as_mut() {
+                        *o = ptr::null();
+                    }
+                    return Ok(());
                 }
-                return Ok(());
-            }
-            host_result!(sift_f1lt_check_interrupts_try())?;
-            w.ordinal = w.ordinal.saturating_add(1);
-            let bad_ord = if w.block == INVALID_BLOCK_NUMBER {
-                true
-            } else if w.ordinal > 4096 {
-                // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-                let nblks = host_out(0u32, |output, err| unsafe {
-                    sift_f1lt_rel_nblocks_try(w.rel, output, err)
-                })?;
-                chain_step_is_cycle(w.ordinal, nblks, 4096)
-            } else {
-                false
-            };
-            if bad_ord {
-                return Err(tomb_corrupt(
-                    w.rel,
-                    "The journal chain does not match its header.",
-                ));
-            }
-            let slot = pg.page[(w.block as usize) % JPAGES_SLOTS];
-            let mut have = slot.generation == w.generation && slot.sum.block == w.block;
-            let mut sum = slot.sum;
-            if !have && w.dir_blk != INVALID_BLOCK_NUMBER {
-                let mut single = CPairJournalPageSummaryV1::default();
-                // SAFETY: reads 1 entry at `w.dir_pos` from `w.dir_blk`.
-                let snap = host_out(CPjdirPageSnapshot::default(), |output, err| unsafe {
-                    sift_f1lt_jdir_read_page_try(
-                        w.rel,
-                        w.generation,
-                        w.dir_blk,
-                        w.dir_pos,
-                        &mut single,
-                        1,
-                        output,
-                        err,
-                    )
-                })?;
-                if w.dir_pos >= snap.nrecs {
-                    w.dir_blk = snap.next;
-                    w.dir_pos = 0;
-                    have = false;
+                host_result!(sift_f1lt_check_interrupts_try())?;
+                w.ordinal = w.ordinal.saturating_add(1);
+                let bad_ord = if w.block == INVALID_BLOCK_NUMBER {
+                    true
+                } else if w.ordinal > 4096 {
+                    let nblks = host_out(0u32, |output, err| {
+                        sift_f1lt_rel_nblocks_try(w.rel, output, err)
+                    })?;
+                    chain_step_is_cycle(w.ordinal, nblks, 4096)
                 } else {
-                    sum = single;
-                    w.dir_pos += 1;
-                    jpages_store(pg, w.generation, sum);
+                    false
+                };
+                if bad_ord {
+                    return Err(tomb_corrupt(
+                        w.rel,
+                        "The journal chain does not match its header.",
+                    ));
+                }
+                let slot = pg.page[(w.block as usize) % JPAGES_SLOTS];
+                let mut have = slot.generation == w.generation && slot.sum.block == w.block;
+                let mut sum = slot.sum;
+                if !have && w.dir_blk != INVALID_BLOCK_NUMBER {
+                    let mut single = CPairJournalPageSummaryV1::default();
+                    let snap = host_out(CPjdirPageSnapshot::default(), |output, err| {
+                        sift_f1lt_jdir_read_page_try(
+                            w.rel,
+                            w.generation,
+                            w.dir_blk,
+                            w.dir_pos,
+                            &mut single,
+                            1,
+                            output,
+                            err,
+                        )
+                    })?;
                     if w.dir_pos >= snap.nrecs {
                         w.dir_blk = snap.next;
                         w.dir_pos = 0;
+                        have = false;
+                    } else {
+                        sum = single;
+                        w.dir_pos += 1;
+                        jpages_store(pg, w.generation, sum);
+                        if w.dir_pos >= snap.nrecs {
+                            w.dir_blk = snap.next;
+                            w.dir_pos = 0;
+                        }
+                        have = sum.block == w.block;
                     }
-                    have = sum.block == w.block;
                 }
-            }
-            if have
-                && sum.nent > 0
-                && sum.next != INVALID_BLOCK_NUMBER
-                && u64::from(sum.nent) <= w.remaining
-                && should_skip_journal_page(w.xmin, w.has_tags, tags_opt, &sum.to_rs())
-            {
-                w.remaining -= u64::from(sum.nent);
-                w.block = sum.next;
-                sift_f1lt_journal_test_note(0, 0, 1);
-                continue;
-            }
-            // SAFETY: reads tombstone page `w.block`.
-            unsafe {
+                if have
+                    && sum.nent > 0
+                    && sum.next != INVALID_BLOCK_NUMBER
+                    && u64::from(sum.nent) <= w.remaining
+                    && should_skip_journal_page(w.xmin, w.has_tags, tags_opt, &sum.to_rs())
+                {
+                    w.remaining -= u64::from(sum.nent);
+                    w.block = sum.next;
+                    sift_f1lt_journal_test_note(0, 0, 1);
+                    continue;
+                }
+
                 host_result!(sift_f1lt_read_tomb_page_try(
                     w.rel,
                     w.generation,
@@ -340,30 +331,29 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
                     false,
                     w.remaining,
                     &mut w.read
-                ))
-            }?;
-            let read_n = (w.read.nent as usize).min(SIFT_TOMB_CAP);
-            let rs_sum = build_journal_summary(
-                w.block,
-                w.read.next,
-                as_tomb_slice(&w.read.entries[..read_n]),
-            );
-            jpages_store(pg, w.generation, CPairJournalPageSummaryV1::from_rs(rs_sum));
-            w.read.nent = w.remaining.min(u64::from(w.read.nent)) as u32;
-            w.remaining -= u64::from(w.read.nent);
-            w.block = w.read.next;
-            w.pos = 0;
-            sift_f1lt_journal_test_note(1, u64::from(w.read.nent), 0);
-        }
-        let idx = w.pos as usize;
-        w.pos += 1;
-        // SAFETY: `idx < w.read.nent <= SIFT_TOMB_CAP`.
-        if let Some(o) = unsafe { out.as_mut() } {
-            *o = &w.read.entries[idx];
-        }
-        Ok(())
-    };
-    unsafe { run_ffi(err, _f) }
+                ))?;
+                let read_n = (w.read.nent as usize).min(SIFT_TOMB_CAP);
+                let rs_sum = build_journal_summary(
+                    w.block,
+                    w.read.next,
+                    as_tomb_slice(&w.read.entries[..read_n]),
+                );
+                jpages_store(pg, w.generation, CPairJournalPageSummaryV1::from_rs(rs_sum));
+                w.read.nent = w.remaining.min(u64::from(w.read.nent)) as u32;
+                w.remaining -= u64::from(w.read.nent);
+                w.block = w.read.next;
+                w.pos = 0;
+                sift_f1lt_journal_test_note(1, u64::from(w.read.nent), 0);
+            }
+            let idx = w.pos as usize;
+            w.pos += 1;
+            if let Some(o) = out.as_mut() {
+                *o = &w.read.entries[idx];
+            }
+            Ok(())
+        };
+        run_ffi(err, _f)
+    }
 }
 
 /* ---- Lane iterator & bulkdelete ---- */
@@ -407,23 +397,21 @@ pub(crate) unsafe fn sift_rs_f1_lane_iter_next(
     hdrsize: usize,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `it` is valid.
-    let iter = unsafe { it.as_mut() }.ok_or_else(|| invariant_err("null lane iter"))?;
-    let mut blk = iter.nextblk;
-    while blk == INVALID_BLOCK_NUMBER && (iter.lane as usize) < SIFT_LANES {
-        blk = iter.head[iter.lane as usize];
-        iter.lane += 1;
-    }
-    if blk == INVALID_BLOCK_NUMBER {
-        // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-        if let Some(o) = unsafe { out.as_mut() } {
-            *o = false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let iter = it.as_mut().ok_or_else(|| invariant_err("null lane iter"))?;
+        let mut blk = iter.nextblk;
+        while blk == INVALID_BLOCK_NUMBER && (iter.lane as usize) < SIFT_LANES {
+            blk = iter.head[iter.lane as usize];
+            iter.lane += 1;
         }
-        return Ok(());
-    }
-    let nextblk = host_out(INVALID_BLOCK_NUMBER, |output, eb| {
-        // SAFETY: copies page `blk` (or head only if skipped) and reads `next`.
-        unsafe {
+        if blk == INVALID_BLOCK_NUMBER {
+            if let Some(o) = out.as_mut() {
+                *o = false;
+            }
+            return Ok(());
+        }
+        let nextblk = host_out(INVALID_BLOCK_NUMBER, |output, eb| {
             sift_f1lt_lane_iter_copy_try(
                 iter.index,
                 iter.entry,
@@ -436,15 +424,14 @@ pub(crate) unsafe fn sift_rs_f1_lane_iter_next(
                 output,
                 eb,
             )
+        })?;
+        iter.blk = blk;
+        iter.nextblk = nextblk;
+        if let Some(o) = out.as_mut() {
+            *o = true;
         }
-    })?;
-    iter.blk = blk;
-    iter.nextblk = nextblk;
-    // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-    if let Some(o) = unsafe { out.as_mut() } {
-        *o = true;
+        Ok(())
     }
-    Ok(())
 }
 
 /// FFI entrypoint for `sift_lane_bulkdelete`.
@@ -472,34 +459,33 @@ pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
     removed_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `entry` is valid.
-        let seg = unsafe { entry.as_ref() }.ok_or_else(|| invariant_err("null seg entry"))?;
-        let mut nb: c_int = 0;
-        // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-        let blks_ptr: *mut u32 = host_out(ptr::null_mut(), |output, err| unsafe {
-            sift_f1lt_lane_blocks_try(index, entry, &mut nb, output, err)
-        })?;
-        let cap = (SIFT_PAGE_PAYLOAD / minrec.max(1)).max(1);
-        let mut offs = vec![0usize; cap];
-        let mut tids = vec![CItemPointerData::default(); cap];
-        let mut total_removed = 0i64;
-        let mut total_live = 0i64;
-        // SAFETY: `blks_ptr` holds `nb` block numbers.
-        let blks = unsafe { opt_slice(blks_ptr, nb.max(0) as usize) }.to_vec();
-        // SAFETY: frees `blks_ptr`.
-        unsafe { pg_free(blks_ptr) };
-        for blk in blks {
-            sift_pg_base::host_result!(sift_f1lt_copy_data_page_try(
-                index,
-                blk,
-                seg.generation,
-                hdrsize,
-                scratch
-            ))?;
-            let (mut live_page, mut rem_page) = (0i64, 0i64);
-            // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let seg = entry
+                .as_ref()
+                .ok_or_else(|| invariant_err("null seg entry"))?;
+            let mut nb: c_int = 0;
+            let blks_ptr: *mut u32 = host_out(ptr::null_mut(), |output, err| {
+                sift_f1lt_lane_blocks_try(index, entry, &mut nb, output, err)
+            })?;
+            let cap = (SIFT_PAGE_PAYLOAD / minrec.max(1)).max(1);
+            let mut offs = vec![0usize; cap];
+            let mut tids = vec![CItemPointerData::default(); cap];
+            let mut total_removed = 0i64;
+            let mut total_live = 0i64;
+            let blks = opt_slice(blks_ptr, nb.max(0) as usize).to_vec();
+            pg_free(blks_ptr);
+            for blk in blks {
+                sift_pg_base::host_result!(sift_f1lt_copy_data_page_try(
+                    index,
+                    blk,
+                    seg.generation,
+                    hdrsize,
+                    scratch
+                ))?;
+                let (mut live_page, mut rem_page) = (0i64, 0i64);
+
                 host_result!(sift_f1lt_lane_bulkdelete_page_try(
                     index,
                     blk,
@@ -513,22 +499,21 @@ pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
                     tids.as_mut_ptr(),
                     &mut live_page,
                     &mut rem_page
-                ))
-            }?;
-            total_live += live_page;
-            total_removed += rem_page;
-            host_result!(sift_f1lt_check_interrupts_try())?;
-        }
-        // SAFETY: writes outputs.
-        unsafe {
+                ))?;
+                total_live += live_page;
+                total_removed += rem_page;
+                host_result!(sift_f1lt_check_interrupts_try())?;
+            }
+
             if let Some(o) = live_out.as_mut() {
                 *o = total_live;
             }
             if let Some(o) = removed_out.as_mut() {
                 *o = total_removed;
             }
-        }
-        Ok(())
-    };
-    unsafe { run_ffi(err, _f) }
+
+            Ok(())
+        };
+        run_ffi(err, _f)
+    }
 }

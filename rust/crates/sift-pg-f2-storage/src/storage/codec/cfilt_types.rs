@@ -114,7 +114,7 @@ pub use crate::f2::storage::codec::cfilt_simd::SiftCfSimdOps;
 use crate::f2::storage::codec::cfilt_simd::sift_cf_simd;
 
 #[inline]
-pub(crate) unsafe fn active_cf_simd() -> &'static SiftCfSimdOps {
+pub(crate) fn active_cf_simd() -> &'static SiftCfSimdOps {
     // SAFETY: `sift_cf_simd` is initialized by `col/granule/cfilt/simd.c` (or test stub)
     // to a valid `'static` `SiftCfSimdOps` table.
     unsafe { &*sift_cf_simd.load(Ordering::Relaxed) }

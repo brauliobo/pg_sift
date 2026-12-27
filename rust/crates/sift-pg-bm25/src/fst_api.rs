@@ -161,8 +161,7 @@ pub unsafe fn sift_fst_builder_finish_stream(b: *mut CSiftFstBuilder) -> u64 {
         pg_pfree(b);
         (st, bytes)
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    check_r3(st, &eb);
     bytes
 }
 
@@ -171,14 +170,14 @@ pub unsafe fn sift_fst_builder_finish_stream(b: *mut CSiftFstBuilder) -> u64 {
 /// # Safety
 /// `data[..len]` and `mcxt` must be valid.
 pub unsafe fn sift_fst_open_mem(data: *const u8, len: u64, mcxt: *mut HostMemCtx) -> *mut SiftFst {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates zeroed `SiftFst` in `mcxt` and validates FST payload.
-    let fst = unsafe { host_alloc_zero_checked::<SiftFst>(mcxt) };
-    // SAFETY: validates FST payload and populates `fst`.
-    let st2 = unsafe { sift_rs_fst_open_mem(data, len, fst, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_bm25(st2, &eb) };
-    fst
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let fst = host_alloc_zero_checked::<SiftFst>(mcxt);
+        let st2 = sift_rs_fst_open_mem(data, len, fst, &mut eb);
+        check_bm25(st2, &eb);
+        fst
+    }
 }
 
 /// Opens an FST payload from a stream reader (`sift_fst_open_stream`).
@@ -191,20 +190,18 @@ pub(crate) unsafe fn sift_fst_open_stream(
     len: u64,
     mcxt: *mut HostMemCtx,
 ) -> *mut SiftFst {
-    let mut raw = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    let alloc_len = (len as usize).max(1);
-    // SAFETY: allocates huge buffer in `mcxt` and copies FST payload from `sr`.
-    let st = unsafe { pg_alloc(mcxt, alloc_len, false, true, &mut raw, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    let buf = raw.cast::<u8>();
-    // SAFETY: reads `len` bytes from `sr` at `off` into `buf` and unlocks `sr`.
-    let st2 = unsafe { pos_sr_read_try(sr, off, buf, len as usize, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st2, &eb) };
-    // SAFETY: opens FST over `buf[..len]`.
-    unsafe { sift_fst_open_mem(buf, len, mcxt) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut raw = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let alloc_len = (len as usize).max(1);
+        let st = pg_alloc(mcxt, alloc_len, false, true, &mut raw, &mut eb);
+        check_r3(st, &eb);
+        let buf = raw.cast::<u8>();
+        let st2 = pos_sr_read_try(sr, off, buf, len as usize, &mut eb);
+        check_r3(st2, &eb);
+        sift_fst_open_mem(buf, len, mcxt)
+    }
 }
 
 /// Intersects `fst` with an expansion leaf, invoking `cb(arg, block_id)` (`sift_fst_scan_blocks`).
@@ -218,13 +215,13 @@ pub unsafe fn sift_fst_scan_blocks(
     cb: SiftFstBlockCbFn,
     arg: *mut c_void,
 ) -> bool {
-    let mut blocks = ptr::null_mut();
-    let mut count: usize = 0;
-    let mut handled = false;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: collects matching FST block IDs into host-allocated array.
-    let st = unsafe {
-        sift_rs_fst_scan_collect(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut blocks = ptr::null_mut();
+        let mut count: usize = 0;
+        let mut handled = false;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_rs_fst_scan_collect(
             fst,
             leaf,
             field,
@@ -232,28 +229,23 @@ pub unsafe fn sift_fst_scan_blocks(
             &mut count,
             &mut handled,
             &mut eb,
-        )
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_bm25(st, &eb) };
-    if !handled {
-        return false;
-    }
-    let mut cb_st = SiftStatus::Ok;
-    for i in 0..count {
-        let mut keep = true;
-        // SAFETY: `i < count`, invokes C block visitor inside `BM25_TRY_RET`.
-        cb_st =
-            unsafe { sift_bm25_host_fst_block_cb_try(cb, arg, *blocks.add(i), &mut keep, &mut eb) };
-        if cb_st != SiftStatus::Ok || !keep {
-            break;
+        );
+        check_bm25(st, &eb);
+        if !handled {
+            return false;
         }
+        let mut cb_st = SiftStatus::Ok;
+        for i in 0..count {
+            let mut keep = true;
+            cb_st = sift_bm25_host_fst_block_cb_try(cb, arg, *blocks.add(i), &mut keep, &mut eb);
+            if cb_st != SiftStatus::Ok || !keep {
+                break;
+            }
+        }
+        if !blocks.is_null() {
+            pg_pfree(blocks);
+        }
+        check_r3(cb_st, &eb);
+        true
     }
-    if !blocks.is_null() {
-        // SAFETY: `blocks` was allocated in `CurrentMemoryContext`.
-        unsafe { pg_pfree(blocks) };
-    }
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(cb_st, &eb) };
-    true
 }

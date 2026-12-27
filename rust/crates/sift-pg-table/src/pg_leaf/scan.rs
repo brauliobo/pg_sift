@@ -379,8 +379,10 @@ pub unsafe fn sc_set_snapshot_try(
             ..Default::default()
         },
     )?;
-    unsafe { sift_rs_tbl_f2_vis_begin(ptr::from_mut(&mut s.vis).cast(), s.rel, sn) };
-    unsafe { crate::pg_leaf::serializable_check(s.rel, sn.cast(), 0, 2) }
+    unsafe {
+        sift_rs_tbl_f2_vis_begin(ptr::from_mut(&mut s.vis).cast(), s.rel, sn);
+        crate::pg_leaf::serializable_check(s.rel, sn.cast(), 0, 2)
+    }
 }
 
 pub unsafe fn sc_validate_window_try(

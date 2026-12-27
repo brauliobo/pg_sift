@@ -332,8 +332,7 @@ pub(crate) fn nvme_recover_incremental_rs(
         return Ok(true);
     }
     let mut last_seg_id = 0u32;
-    // SAFETY: non-throwing SHM recovery claim.
-    if !unsafe { sift_fc_recover_begin(dir_hash, &mut last_seg_id) } {
+    if !sift_fc_recover_begin(dir_hash, &mut last_seg_id) {
         return Ok(true);
     }
 

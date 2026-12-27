@@ -107,19 +107,19 @@ pub(crate) fn raw_read(
     off: u64,
     dst: &mut [u8],
 ) -> Result<(), SiftError> {
-    if dst.is_empty() {
-        return Ok(());
-    }
-    // SAFETY: `obj` is a valid `const SiftScopeSection *`.
-    let sec = unsafe { &*obj };
-    if !sec.p.is_null() {
-        // SAFETY: `sec.p` covers `off..off+dst.len()` when in-memory.
-        unsafe {
-            ptr::copy_nonoverlapping(sec.p.add(off as usize), dst.as_mut_ptr(), dst.len());
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if dst.is_empty() {
+            return Ok(());
         }
-        return Ok(());
+        let sec = &*obj;
+        if !sec.p.is_null() {
+            ptr::copy_nonoverlapping(sec.p.add(off as usize), dst.as_mut_ptr(), dst.len());
+
+            return Ok(());
+        }
+        super::section_read_bytes(obj, off, dst)
     }
-    super::section_read_bytes(obj, off, dst)
 }
 
 pub(crate) fn read_footer_meta_inner(

@@ -12,54 +12,47 @@ pub unsafe fn sift_rs_f2a_sbld_unspill(
     nnodes: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit and reads build view + spec.
-    let (v, sp) = unsafe {
-        sift_f2a_bld_phase_visit(0);
-        let v = bld_view(b);
-        let sp = bld_spec(&v);
-        (v, sp)
-    };
-    loop {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if unsafe { (*k).spill_file } < 0 {
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (v, sp) = {
+            sift_f2a_bld_phase_visit(0);
+            let v = bld_view(b);
+            let sp = bld_spec(&v);
+            (v, sp)
+        };
+        loop {
+            if (*k).spill_file < 0 {
+                break;
+            }
+            crate::try_status!(sift_host_check_interrupts(err));
+            crate::try_status!(unspill_months(&v, &sp, k, err));
+            crate::try_status!(sift_rs_f2a_sbld_time_cut(b, k, false, err));
         }
-        // SAFETY: checks interrupts.
-        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-        // SAFETY: unspills one month frame.
-        crate::try_status!(unsafe { unspill_months(&v, &sp, k, err) });
-        // SAFETY: cuts time runs if needed.
-        crate::try_status!(unsafe { sift_rs_f2a_sbld_time_cut(b, k, false, err) });
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let spill_arr = unsafe { (*k).spill_arrival };
-    for j in 0..nnodes {
-        let mut node = MaybeUninit::<NodeRecC>::zeroed();
-        // SAFETY: reads `NodeRec` `j`.
-        crate::try_status!(unsafe { sbld_node_at(nodes, j, node.assume_init_mut(), err) });
-        // SAFETY: initialized by `sbld_node_at`.
-        let node = unsafe { node.assume_init() };
-        if node.first_arrival >= spill_arr {
-            continue;
-        }
-        // SAFETY: checks interrupts.
-        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-        // SAFETY: reads spilled node days into `k`.
-        let excl_days = unsafe {
-            if (*k).excl.is_null() {
+        let spill_arr = (*k).spill_arrival;
+        for j in 0..nnodes {
+            let mut node = MaybeUninit::<NodeRecC>::zeroed();
+            crate::try_status!(sbld_node_at(nodes, j, node.assume_init_mut(), err));
+            let node = node.assume_init();
+            if node.first_arrival >= spill_arr {
+                continue;
+            }
+            crate::try_status!(sift_host_check_interrupts(err));
+            let excl_days = if (*k).excl.is_null() {
                 ptr::null_mut()
             } else {
                 &mut (*(*k).excl).days as *mut SiftScopeDayTableC
-            }
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        crate::try_status!(unsafe {
-            read_spill_node_days(sec, &node, &mut (*k).l2_days, excl_days, err)
-        });
-        // SAFETY: cuts time runs if needed.
-        crate::try_status!(unsafe { sift_rs_f2a_sbld_time_cut(b, k, false, err) });
+            };
+            crate::try_status!(read_spill_node_days(
+                sec,
+                &node,
+                &mut (*k).l2_days,
+                excl_days,
+                err
+            ));
+            crate::try_status!(sift_rs_f2a_sbld_time_cut(b, k, false, err));
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 unsafe fn spill_l2_months(
@@ -93,8 +86,7 @@ unsafe fn spill_l2_months(
         }
     }
     let mut cubes = StringInfoDataC::default();
-    // SAFETY: initializes StringInfo.
-    unsafe { strinfo_init(&mut cubes) };
+    strinfo_init(&mut cubes);
     let mut dir = vec![0u32; ntotal * 2];
     let mut status = SiftStatus::Ok;
     for i in 0..(h.nmonths as usize) {
@@ -196,25 +188,21 @@ unsafe fn drop_l2(
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: checks whether L2 months must be spilled.
-    let track = unsafe { sbld_track_pcontrib(v, sp) };
-    let spill = sbld_l1_meas_only(sp) || track;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    if track && unsafe { (*k).open_part_id != 0 } {
-        // SAFETY: flushes open partition contribution.
-        crate::try_status!(unsafe { sift_rs_f2a_sbld_pcontrib_flush_key(b, k, err) });
-    }
-    let spill_bytes = if spill {
-        let mut n = 0usize;
-        // SAFETY: spills L2 months.
-        crate::try_status!(unsafe { spill_l2_months(v, k, &mut n, err) });
-        n
-    } else {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { (*k).est_l2m }
-    };
-    // SAFETY: updates stats and frees L2 month/day tables.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let track = sbld_track_pcontrib(v, sp);
+        let spill = sbld_l1_meas_only(sp) || track;
+        if track && (*k).open_part_id != 0 {
+            crate::try_status!(sift_rs_f2a_sbld_pcontrib_flush_key(b, k, err));
+        }
+        let spill_bytes = if spill {
+            let mut n = 0usize;
+            crate::try_status!(spill_l2_months(v, k, &mut n, err));
+            n
+        } else {
+            (*k).est_l2m
+        };
+
         *v.stats_core.add(ST_L2_SPILLS) += 1;
         *v.stats_core.add(ST_L2_SPILL_BYTES) += spill_bytes as u64;
         (*k).l2_from_l1 = !spill;
@@ -237,34 +225,32 @@ pub unsafe fn sift_rs_f2a_sbld_drop_l2_run(
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads view and spec.
-    let (v, sp) = unsafe {
-        let v = bld_view(b);
-        let sp = bld_spec(&v);
-        (v, sp)
-    };
-    // SAFETY: checks whether L2 months must be spilled vs rebuilt from L1.
-    let spill = unsafe { sbld_track_pcontrib(&v, &sp) }
-        || (sbld_l1_meas_only(&sp)
-            && (shape_needs_pcontrib(&sp.shape) || unsafe { (*k).spill_file >= 0 }));
-    if spill {
-        let mut _n = 0usize;
-        // SAFETY: spills L2 months.
-        crate::try_status!(unsafe { spill_l2_months(&v, k, &mut _n, err) });
-    } else {
-        // SAFETY: marks rebuild from L1.
-        unsafe { (*k).l2_from_l1 = true };
-    }
-    // SAFETY: frees L2 month/day tables.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (v, sp) = {
+            let v = bld_view(b);
+            let sp = bld_spec(&v);
+            (v, sp)
+        };
+        let spill = sbld_track_pcontrib(&v, &sp)
+            || (sbld_l1_meas_only(&sp)
+                && (shape_needs_pcontrib(&sp.shape) || (*k).spill_file >= 0));
+        if spill {
+            let mut _n = 0usize;
+            crate::try_status!(spill_l2_months(&v, k, &mut _n, err));
+        } else {
+            (*k).l2_from_l1 = true;
+        }
+
         sift_smonth_free(&mut (*k).l2_months);
         sift_sday_free(&mut (*k).l2_days);
         if !(*k).excl.is_null() {
             sift_smonth_free(&mut (*(*k).excl).months);
             sift_sday_free(&mut (*(*k).excl).days);
         }
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 unsafe fn take_evict_key(
@@ -290,21 +276,21 @@ unsafe fn drop_largest_l2(
     did_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: queries top of `l2m_heap`.
-    let idx = unsafe { sift_mheap_top(v.l2m_heap) };
-    // SAFETY: resolves key `idx` after checking interrupts.
-    let Some(k) = (match unsafe { take_evict_key(v, idx, did_out, err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    }) else {
-        return SiftStatus::Ok;
-    };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let st = unsafe { drop_l2(b, v, sp, k, err) };
-    if st.is_ok() {
-        *did_out = true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let idx = sift_mheap_top(v.l2m_heap);
+        let Some(k) = (match take_evict_key(v, idx, did_out, err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        }) else {
+            return SiftStatus::Ok;
+        };
+        let st = drop_l2(b, v, sp, k, err);
+        if st.is_ok() {
+            *did_out = true;
+        }
+        st
     }
-    st
 }
 
 unsafe fn flush_largest_open(
@@ -313,34 +299,31 @@ unsafe fn flush_largest_open(
     did_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: queries `open`, falling back to `open_small`.
-    let mut idx = unsafe { sift_mheap_top(v.open) };
-    if idx == u32::MAX {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        idx = unsafe { sift_mheap_top(v.open_small) };
-    }
-    // SAFETY: resolves key `idx` after checking interrupts.
-    let Some(k) = (match unsafe { take_evict_key(v, idx, did_out, err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    }) else {
-        return SiftStatus::Ok;
-    };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    crate::try_status!(unsafe { sift_rs_f2a_sbld_flush_l1(b, k, true, err) });
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    crate::try_status!(unsafe { sift_rs_f2a_sbld_account(b, k, err) });
-    // SAFETY: bumps eviction counters.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        *v.stats_core.add(ST_EVICTIONS) += 1;
-        *v.evictions += 1;
+        let mut idx = sift_mheap_top(v.open);
+        if idx == u32::MAX {
+            idx = sift_mheap_top(v.open_small);
+        }
+        let Some(k) = (match take_evict_key(v, idx, did_out, err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        }) else {
+            return SiftStatus::Ok;
+        };
+        crate::try_status!(sift_rs_f2a_sbld_flush_l1(b, k, true, err));
+        crate::try_status!(sift_rs_f2a_sbld_account(b, k, err));
+        {
+            *v.stats_core.add(ST_EVICTIONS) += 1;
+            *v.evictions += 1;
+        }
+        *did_out = true;
+        SiftStatus::Ok
     }
-    *did_out = true;
-    SiftStatus::Ok
 }
 
 #[inline]
-unsafe fn evict_room(v: &SiftBuildViewC) -> usize {
+fn evict_room(v: &SiftBuildViewC) -> usize {
     // SAFETY: reads `acc_room`, `live`, `open_live`, `l2m_live`.
     let (acc, live, open_live, l2m_live) =
         unsafe { (*v.acc_room, *v.live, *v.open_live, *v.l2m_live) };
@@ -349,10 +332,10 @@ unsafe fn evict_room(v: &SiftBuildViewC) -> usize {
 }
 
 #[inline]
-unsafe fn l2_can_drop(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -> bool {
+fn l2_can_drop(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -> bool {
     // SAFETY: checks `temp_file_limit` and spill requirements.
     !(unsafe { sift_f2a_temp_file_limit() } == 0
-        && (sbld_l1_meas_only(sp) || unsafe { sbld_track_pcontrib(v, sp) }))
+        && (sbld_l1_meas_only(sp) || sbld_track_pcontrib(v, sp)))
 }
 
 unsafe fn fit_l2(
@@ -363,28 +346,27 @@ unsafe fn fit_l2(
     dropped_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *dropped_out = false;
-    // SAFETY: reads `open_live` and `l2m_live`.
-    let (open_live, l2m_live) = unsafe { (*v.open_live, *v.l2m_live) };
-    let left = room.saturating_sub(open_live);
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    if !unsafe { l2_can_drop(v, sp) } || l2m_live <= left {
-        return SiftStatus::Ok;
-    }
-    loop {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if unsafe { *v.l2m_live } <= (left * 3) / 4 {
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *dropped_out = false;
+        let (open_live, l2m_live) = (*v.open_live, *v.l2m_live);
+        let left = room.saturating_sub(open_live);
+        if !l2_can_drop(v, sp) || l2m_live <= left {
+            return SiftStatus::Ok;
         }
-        let mut did = false;
-        // SAFETY: drops largest L2 key.
-        crate::try_status!(unsafe { drop_largest_l2(b, v, sp, &mut did, err) });
-        if !did {
-            break;
+        loop {
+            if *v.l2m_live <= (left * 3) / 4 {
+                break;
+            }
+            let mut did = false;
+            crate::try_status!(drop_largest_l2(b, v, sp, &mut did, err));
+            if !did {
+                break;
+            }
+            *dropped_out = true;
         }
-        *dropped_out = true;
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 #[inline]
@@ -398,7 +380,7 @@ const fn evict_admit(room: usize) -> usize {
 }
 
 #[inline]
-unsafe fn acc_limit_floor(v: &SiftBuildViewC) -> usize {
+fn acc_limit_floor(v: &SiftBuildViewC) -> usize {
     // SAFETY: `v.env_cap` is valid.
     (unsafe { *v.env_cap } / 2).min(512 * 1024)
 }
@@ -521,7 +503,7 @@ unsafe fn cut_frees(b: *const crate::cube::abi::RustScopeBuild, v: &SiftBuildVie
     }
 }
 
-unsafe fn acc_cx_allocated(v: &SiftBuildViewC) -> usize {
+fn acc_cx_allocated(v: &SiftBuildViewC) -> usize {
     // SAFETY: reads `acc_cx` and optional `excl_cx` allocations.
     unsafe {
         let excl_cx = *v.excl_cx_ptr;
@@ -542,8 +524,7 @@ unsafe fn sbld_cut_needed(
     cut_cap: usize,
 ) -> bool {
     can_cut
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        && unsafe { acc_cx_allocated(v) } > cut_cap
+        &&  acc_cx_allocated(v)  > cut_cap
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         && unsafe { sift_f2a_mcxt_mem_allocated(v.mcxt, true) } > unsafe { sbld_hard_cap(b, v, sp) }
 }
@@ -557,105 +538,82 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
     over_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads view, spec, and optional testing hook.
-    let (v, sp) = unsafe {
-        let v = bld_view(b);
-        let sp = bld_spec(&v);
-        sift_f2a_bld_testing_before_evict(b, *v.live);
-        (v, sp)
-    };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let can_drop_l2 = unsafe { l2_can_drop(&v, &sp) };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let can_cut = unsafe { sift_rs_f2a_sbld_runs_allowed(b) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let acc_lim = unsafe { *v.acc_limit };
-    let cut_cap = acc_lim + evict_slack(acc_lim);
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let max_iter = unsafe { *v.nactive } * 2 + 1;
-
-    for _ in 0..max_iter {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let mut room = unsafe { evict_room(&v) };
-        let mut evicted = false;
-        let mut dropped = false;
-        // SAFETY: fits L2 month/day tables.
-        crate::try_status!(unsafe { fit_l2(b, &v, &sp, room, &mut dropped, err) });
-        if dropped {
-            evicted = true;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            room = unsafe { evict_room(&v) };
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        while unsafe { *v.open_live > room || (!can_drop_l2 && *v.open_live + *v.l2m_live > room) }
-        {
-            let mut flushed = false;
-            // SAFETY: flushes largest open L1 node.
-            crate::try_status!(unsafe { flush_largest_open(b, &v, &mut flushed, err) });
-            if !flushed {
-                break;
-            }
-            evicted = true;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let r2 = unsafe { evict_room(&v) };
-            let mut d2 = false;
-            // SAFETY: re-fits L2 after flushing open node.
-            crate::try_status!(unsafe { fit_l2(b, &v, &sp, r2, &mut d2, err) });
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            if unsafe { sbld_cut_needed(b, &v, &sp, can_cut, cut_cap) } {
-                // SAFETY: records peak live and returns `true`.
-                unsafe {
-                    let peak = v.stats_core.add(ST_PEAK_LIVE);
-                    *peak = (*peak).max(*v.live as u64);
-                    *over_out = true;
-                }
-                return SiftStatus::Ok;
-            }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            room = unsafe { evict_room(&v) };
-        }
-        let mut d3 = false;
-        // SAFETY: final L2 check for this pass.
-        crate::try_status!(unsafe { fit_l2(b, &v, &sp, room, &mut d3, err) });
-        if !d3 && !evicted {
-            break;
-        }
-    }
-
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if (unsafe { *v.live > *v.acc_room } || unsafe { sift_rs_f2a_sbld_over_budget(b) })
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        && !unsafe { cut_frees(b, &v) }
-    {
-        loop {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            if unsafe { *v.live <= (*v.acc_room * 3) / 4 } {
-                break;
-            }
-            let mut did = false;
-            // SAFETY: tries flushing an open node first.
-            crate::try_status!(unsafe { flush_largest_open(b, &v, &mut did, err) });
-            if !did && can_drop_l2 {
-                // SAFETY: otherwise drops largest L2 table.
-                crate::try_status!(unsafe { drop_largest_l2(b, &v, &sp, &mut did, err) });
-            }
-            if !did {
-                break;
-            }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            if unsafe { sbld_cut_needed(b, &v, &sp, can_cut, cut_cap) } {
-                break;
-            }
-        }
-    }
-
-    // SAFETY: updates `peak_live` and sets `*over_out`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let peak = v.stats_core.add(ST_PEAK_LIVE);
-        *peak = (*peak).max(*v.live as u64);
-        *over_out = *v.live > *v.acc_room || sbld_cut_needed(b, &v, &sp, can_cut, cut_cap);
+        let (v, sp) = {
+            let v = bld_view(b);
+            let sp = bld_spec(&v);
+            sift_f2a_bld_testing_before_evict(b, *v.live);
+            (v, sp)
+        };
+        let can_drop_l2 = l2_can_drop(&v, &sp);
+        let can_cut = sift_rs_f2a_sbld_runs_allowed(b);
+        let acc_lim = *v.acc_limit;
+        let cut_cap = acc_lim + evict_slack(acc_lim);
+        let max_iter = (*v.nactive) * 2 + 1;
+
+        for _ in 0..max_iter {
+            let mut room = evict_room(&v);
+            let mut evicted = false;
+            let mut dropped = false;
+            crate::try_status!(fit_l2(b, &v, &sp, room, &mut dropped, err));
+            if dropped {
+                evicted = true;
+                room = evict_room(&v);
+            }
+            while *v.open_live > room || (!can_drop_l2 && *v.open_live + *v.l2m_live > room) {
+                let mut flushed = false;
+                crate::try_status!(flush_largest_open(b, &v, &mut flushed, err));
+                if !flushed {
+                    break;
+                }
+                evicted = true;
+                let r2 = evict_room(&v);
+                let mut d2 = false;
+                crate::try_status!(fit_l2(b, &v, &sp, r2, &mut d2, err));
+                if sbld_cut_needed(b, &v, &sp, can_cut, cut_cap) {
+                    {
+                        let peak = v.stats_core.add(ST_PEAK_LIVE);
+                        *peak = (*peak).max(*v.live as u64);
+                        *over_out = true;
+                    }
+                    return SiftStatus::Ok;
+                }
+                room = evict_room(&v);
+            }
+            let mut d3 = false;
+            crate::try_status!(fit_l2(b, &v, &sp, room, &mut d3, err));
+            if !d3 && !evicted {
+                break;
+            }
+        }
+
+        if (*v.live > *v.acc_room || sift_rs_f2a_sbld_over_budget(b)) && !cut_frees(b, &v) {
+            loop {
+                if *v.live <= (*v.acc_room * 3) / 4 {
+                    break;
+                }
+                let mut did = false;
+                crate::try_status!(flush_largest_open(b, &v, &mut did, err));
+                if !did && can_drop_l2 {
+                    crate::try_status!(drop_largest_l2(b, &v, &sp, &mut did, err));
+                }
+                if !did {
+                    break;
+                }
+                if sbld_cut_needed(b, &v, &sp, can_cut, cut_cap) {
+                    break;
+                }
+            }
+        }
+
+        {
+            let peak = v.stats_core.add(ST_PEAK_LIVE);
+            *peak = (*peak).max(*v.live as u64);
+            *over_out = *v.live > *v.acc_room || sbld_cut_needed(b, &v, &sp, can_cut, cut_cap);
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /* ---- Excl, gran cube folding, member folding, and L1 row materialization ---- */
@@ -669,34 +627,27 @@ pub unsafe fn sift_rs_f2a_sbld_ensure_excl(
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: checks `k.excl`.
-    if !unsafe { (*k).excl.is_null() } {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: reads view and spec, allocates `KeyExclAcc` in `excl_cx` or current context.
-    let (v, sp) = unsafe {
-        let v = bld_view(b.cast_mut());
-        let sp = bld_spec(&v);
-        (v, sp)
-    };
-    let cur = sift_host_current_mcxt();
-    let cx = if cur == v.acc_cx {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *v.excl_cx_ptr }
-    } else {
-        cur
-    };
-    // SAFETY: allocates zeroed `KeyExclAcc`.
-    let e = unsafe { palloc_in(cx, size_of::<KeyExclAccC>(), true) }.cast::<KeyExclAccC>();
-    // SAFETY: initializes excluded cube/month/day accumulators.
-    crate::try_status!(unsafe { scube_init_group_inner(&mut (*e).all, sp.shape, err) });
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if !(*k).excl.is_null() {
+            return SiftStatus::Ok;
+        }
+        let (v, sp) = {
+            let v = bld_view(b.cast_mut());
+            let sp = bld_spec(&v);
+            (v, sp)
+        };
+        let cur = sift_host_current_mcxt();
+        let cx = if cur == v.acc_cx { *v.excl_cx_ptr } else { cur };
+        let e = palloc_in(cx, size_of::<KeyExclAccC>(), true).cast::<KeyExclAccC>();
+        crate::try_status!(scube_init_group_inner(&mut (*e).all, sp.shape, err));
+
         sift_smonth_init(&mut (*e).months);
         sift_sday_init(&mut (*e).days);
         (*k).excl = e;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(super) unsafe fn ensure_l1_excl(
@@ -730,23 +681,23 @@ pub(super) unsafe fn fold_months_leaves(
     only_oob: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let min_mo = sift_scope_month_of(i64::MIN);
-    // SAFETY: `src` is valid.
-    let sr = unsafe { &*src };
-    for entry in unsafe { sift_pg_base::guard::opt_slice(sr.e, sr.n as usize) } {
-        let mo = entry.month_id;
-        let ms = if mo <= min_mo {
-            i64::MIN
-        } else {
-            sift_scope_month_start(mo)
-        };
-        if !only_oob || !sift_day_time_ok(ms) {
-            let mut slot = ptr::null_mut();
-            // SAFETY: fetches/creates month slot and merges leaves.
-            crate::try_status!(unsafe { sift_rs_f2a_smonth_get(dst, mo, l1_sh, &mut slot, err) });
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            crate::try_status!(unsafe { sift_rs_f2a_scube_merge_leaves(slot, &entry.cube, err) });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let min_mo = sift_scope_month_of(i64::MIN);
+        let sr = &*src;
+        for entry in sift_pg_base::guard::opt_slice(sr.e, sr.n as usize) {
+            let mo = entry.month_id;
+            let ms = if mo <= min_mo {
+                i64::MIN
+            } else {
+                sift_scope_month_start(mo)
+            };
+            if !only_oob || !sift_day_time_ok(ms) {
+                let mut slot = ptr::null_mut();
+                crate::try_status!(sift_rs_f2a_smonth_get(dst, mo, l1_sh, &mut slot, err));
+                crate::try_status!(sift_rs_f2a_scube_merge_leaves(slot, &entry.cube, err));
+            }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }

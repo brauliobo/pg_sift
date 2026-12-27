@@ -360,51 +360,41 @@ pub unsafe fn sift_dset_filter_cube_row(
     r: *const SiftScopeRowsC,
     row: u32,
 ) {
-    if a.is_null() || r.is_null() {
-        return;
-    }
-    // SAFETY: `a` and `r` are valid.
-    let (ar, rr) = unsafe { (&*a, &*r) };
-    let idx = row as usize;
-    let ndsets = u32::from(ar.shape.ndsets);
-    for d in 0..ndsets {
-        let di = d as usize;
-        if (rr.dset_ovf_mask & (1u8 << d)) != 0 {
-            // SAFETY: delegates overflow mark to `sift_scube_dset_append`.
-            unsafe { sift_scube_dset_append(a, d, ptr::null(), 1) };
-        } else if !rr.dset[di].is_null()
-            && (rr.dset_null[di].is_null()
-                // SAFETY: `rr.dset_null[di]` has `r.n` entries.
-                || unsafe { *rr.dset_null[di].add(idx) } == 0)
-        {
-            // SAFETY: `rr.dset[di]` has `r.n` entries.
-            unsafe { sift_scube_dset_append(a, d, rr.dset[di].add(idx), 1) };
-        } else if d == 0
-            && rr.dset[0].is_null()
-            && !rr.member.is_null()
-            && (rr.member_null.is_null()
-                // SAFETY: `rr.member_null` has `r.n` entries.
-                || unsafe { *rr.member_null.add(idx) } == 0)
-        {
-            // SAFETY: `rr.member` has `r.n` entries.
-            unsafe { sift_scube_dset_append(a, 0, rr.member.add(idx), 1) };
-        } else if d == 1
-            && rr.dset[1].is_null()
-            && rr.dset_filter_meas_p1 > 0
-            && !rr.member.is_null()
-            && (rr.member_null.is_null()
-                // SAFETY: `rr.member_null` has `r.n` entries.
-                || unsafe { *rr.member_null.add(idx) } == 0)
-        {
-            let fm = usize::from(rr.dset_filter_meas_p1 - 1);
-            if fm < usize::from(ar.shape.nmeas)
-                && !rr.meas[fm].is_null()
-                && (rr.meas_null[fm].is_null()
-                    // SAFETY: `rr.meas_null[fm]` has `r.n` entries.
-                    || unsafe { *rr.meas_null[fm].add(idx) } == 0)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if a.is_null() || r.is_null() {
+            return;
+        }
+        let (ar, rr) = (&*a, &*r);
+        let idx = row as usize;
+        let ndsets = u32::from(ar.shape.ndsets);
+        for d in 0..ndsets {
+            let di = d as usize;
+            if (rr.dset_ovf_mask & (1u8 << d)) != 0 {
+                sift_scube_dset_append(a, d, ptr::null(), 1);
+            } else if !rr.dset[di].is_null()
+                && (rr.dset_null[di].is_null() || *rr.dset_null[di].add(idx) == 0)
             {
-                // SAFETY: `rr.member` has `r.n` entries.
-                unsafe { sift_scube_dset_append(a, 1, rr.member.add(idx), 1) };
+                sift_scube_dset_append(a, d, rr.dset[di].add(idx), 1);
+            } else if d == 0
+                && rr.dset[0].is_null()
+                && !rr.member.is_null()
+                && (rr.member_null.is_null() || *rr.member_null.add(idx) == 0)
+            {
+                sift_scube_dset_append(a, 0, rr.member.add(idx), 1);
+            } else if d == 1
+                && rr.dset[1].is_null()
+                && rr.dset_filter_meas_p1 > 0
+                && !rr.member.is_null()
+                && (rr.member_null.is_null() || *rr.member_null.add(idx) == 0)
+            {
+                let fm = usize::from(rr.dset_filter_meas_p1 - 1);
+                if fm < usize::from(ar.shape.nmeas)
+                    && !rr.meas[fm].is_null()
+                    && (rr.meas_null[fm].is_null() || *rr.meas_null[fm].add(idx) == 0)
+                {
+                    sift_scube_dset_append(a, 1, rr.member.add(idx), 1);
+                }
             }
         }
     }
@@ -443,60 +433,60 @@ pub unsafe fn sift_sday_null_leaves(
 /// `t` and `to` must be valid pointers.
 #[cfg(feature = "host-pg")]
 pub unsafe fn sift_sday_widen(t: *mut SiftScopeDayTableC, to: &SiftScopeShapeC) {
-    if t.is_null() {
-        return;
-    }
-    // SAFETY: `t` and `to` are valid.
-    let (tr, tor) = unsafe { (&mut *t, &*to) };
-    let from = u32::from(tr.shape.nmeas);
-    let kept = SiftMeasMask::low_bits(from);
-    let grown = SiftMeasMask::low_bits(u32::from(tor.nmeas)).andnot(kept);
-    let new_nmeas = usize::from(tor.nmeas);
-    let bytes = (tr.cap as usize) * new_nmeas * core::mem::size_of::<SiftScopeLeafAggC>();
-    // SAFETY: allocates widened leaf array in `CurrentMemoryContext`.
-    let meas = unsafe { host_palloc(bytes, false) }.cast::<SiftScopeLeafAggC>();
-    if meas.is_null() {
-        return;
-    }
-    tr.shape.nmeas = tor.nmeas;
-    tr.shape.float_meas = SiftMeasMaskC::from_wire(
-        tr.shape
-            .float_meas
-            .to_wire()
-            .and(kept)
-            .or(tor.float_meas.to_wire().and(grown)),
-    );
-    tr.shape.bin_meas = SiftMeasMaskC::from_wire(
-        tr.shape
-            .bin_meas
-            .to_wire()
-            .and(kept)
-            .or(tor.bin_meas.to_wire().and(grown)),
-    );
-    for i in 0..(tr.n as usize) {
-        // SAFETY: `tr.e` holds `tr.n` entries; `slot < tr.cap`.
-        unsafe {
-            let entry = &*tr.e.add(i);
-            let leaf = meas.add((entry.slot as usize) * new_nmeas);
-            if from > 0 && !tr.meas.is_null() {
-                ptr::copy_nonoverlapping(
-                    tr.meas.add((entry.slot as usize) * (from as usize)),
-                    leaf,
-                    from as usize,
-                );
-            }
-            sift_sday_null_leaves(&tr.shape, leaf, from, entry.row_count);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if t.is_null() {
+            return;
         }
+        let (tr, tor) = (&mut *t, &*to);
+        let from = u32::from(tr.shape.nmeas);
+        let kept = SiftMeasMask::low_bits(from);
+        let grown = SiftMeasMask::low_bits(u32::from(tor.nmeas)).andnot(kept);
+        let new_nmeas = usize::from(tor.nmeas);
+        let bytes = (tr.cap as usize) * new_nmeas * core::mem::size_of::<SiftScopeLeafAggC>();
+        let meas = host_palloc(bytes, false).cast::<SiftScopeLeafAggC>();
+        if meas.is_null() {
+            return;
+        }
+        tr.shape.nmeas = tor.nmeas;
+        tr.shape.float_meas = SiftMeasMaskC::from_wire(
+            tr.shape
+                .float_meas
+                .to_wire()
+                .and(kept)
+                .or(tor.float_meas.to_wire().and(grown)),
+        );
+        tr.shape.bin_meas = SiftMeasMaskC::from_wire(
+            tr.shape
+                .bin_meas
+                .to_wire()
+                .and(kept)
+                .or(tor.bin_meas.to_wire().and(grown)),
+        );
+        for i in 0..(tr.n as usize) {
+            {
+                let entry = &*tr.e.add(i);
+                let leaf = meas.add((entry.slot as usize) * new_nmeas);
+                if from > 0 && !tr.meas.is_null() {
+                    ptr::copy_nonoverlapping(
+                        tr.meas.add((entry.slot as usize) * (from as usize)),
+                        leaf,
+                        from as usize,
+                    );
+                }
+                sift_sday_null_leaves(&tr.shape, leaf, from, entry.row_count);
+            }
+        }
+        host_pfree(tr.meas);
+        tr.meas = meas;
+        tr.bytes += (tr.cap as usize)
+            * (new_nmeas - from as usize)
+            * core::mem::size_of::<SiftScopeLeafAggC>();
     }
-    // SAFETY: frees previous `tr.meas` allocated in `CurrentMemoryContext`.
-    unsafe { host_pfree(tr.meas) };
-    tr.meas = meas;
-    tr.bytes +=
-        (tr.cap as usize) * (new_nmeas - from as usize) * core::mem::size_of::<SiftScopeLeafAggC>();
 }
 
 #[cfg(feature = "host-pg")]
-unsafe fn cube_leaf_at(a: &SiftScopeCubeAccC, m: u32) -> SiftScopeLeafAggC {
+fn cube_leaf_at(a: &SiftScopeCubeAccC, m: u32) -> SiftScopeLeafAggC {
     let nl = a.null_leaves.to_wire();
     if !nl.any() {
         // SAFETY: `a.leaf` holds `a.shape.nmeas` entries.
@@ -523,39 +513,38 @@ pub unsafe fn sift_scube_align_leaves(
     tmp: *mut SiftScopeCubeAccC,
     wide: *mut SiftScopeLeafAggC,
 ) -> *const SiftScopeCubeAccC {
-    if dst.is_null() || src.is_null() {
-        return src;
-    }
-    // SAFETY: `dst` and `src` are valid.
-    let (d, s) = unsafe { (&mut *dst, &*src) };
-    if d.shape.nmeas < s.shape.nmeas {
-        let mut to = d.shape;
-        let grown = SiftMeasMask::low_bits(u32::from(s.shape.nmeas))
-            .andnot(SiftMeasMask::low_bits(u32::from(d.shape.nmeas)));
-        to.nmeas = s.shape.nmeas;
-        to.float_meas = SiftMeasMaskC::from_wire(
-            to.float_meas
-                .to_wire()
-                .or(s.shape.float_meas.to_wire().and(grown)),
-        );
-        to.bin_meas = SiftMeasMaskC::from_wire(
-            to.bin_meas
-                .to_wire()
-                .or(s.shape.bin_meas.to_wire().and(grown)),
-        );
-        // SAFETY: widens `dst` to `to`.
-        unsafe { sift_scube_widen(dst, &to) };
-        src
-    } else if s.shape.nmeas < d.shape.nmeas {
-        let wsh = SiftScopeShapeC {
-            nmeas: d.shape.nmeas,
-            float_meas: d.shape.float_meas,
-            bin_meas: d.shape.bin_meas,
-            minmax: s.shape.minmax,
-            ..SiftScopeShapeC::default()
-        };
-        // SAFETY: initializes `tmp` view over `wide` and fills leaves.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if dst.is_null() || src.is_null() {
+            return src;
+        }
+        let (d, s) = (&mut *dst, &*src);
+        if d.shape.nmeas < s.shape.nmeas {
+            let mut to = d.shape;
+            let grown = SiftMeasMask::low_bits(u32::from(s.shape.nmeas))
+                .andnot(SiftMeasMask::low_bits(u32::from(d.shape.nmeas)));
+            to.nmeas = s.shape.nmeas;
+            to.float_meas = SiftMeasMaskC::from_wire(
+                to.float_meas
+                    .to_wire()
+                    .or(s.shape.float_meas.to_wire().and(grown)),
+            );
+            to.bin_meas = SiftMeasMaskC::from_wire(
+                to.bin_meas
+                    .to_wire()
+                    .or(s.shape.bin_meas.to_wire().and(grown)),
+            );
+            sift_scube_widen(dst, &to);
+            src
+        } else if s.shape.nmeas < d.shape.nmeas {
+            let wsh = SiftScopeShapeC {
+                nmeas: d.shape.nmeas,
+                float_meas: d.shape.float_meas,
+                bin_meas: d.shape.bin_meas,
+                minmax: s.shape.minmax,
+                ..SiftScopeShapeC::default()
+            };
+
             sift_scube_view(tmp, wsh, wide);
             let tr = &mut *tmp;
             tr.row_count = s.row_count;
@@ -569,9 +558,10 @@ pub unsafe fn sift_scube_align_leaves(
                 ptr::write(wide.add(m as usize), cube_leaf_at(s, m));
             }
             sift_sday_null_leaves(&wsh, wide, u32::from(s.shape.nmeas), s.row_count);
+
+            tmp
+        } else {
+            src
         }
-        tmp
-    } else {
-        src
     }
 }

@@ -452,35 +452,34 @@ pub unsafe fn sift_rs_pb_query_ir_add_cte(
     has_lateral_ref: bool,
     est_rows: f64,
 ) {
-    // SAFETY: caller passes valid `ir`.
-    let Some(q) = (unsafe { ir.as_mut() }) else {
-        return;
-    };
-    let cname = if name.is_null() {
-        String::new()
-    } else {
-        // SAFETY: caller passes valid NUL-terminated C string.
-        unsafe { CStr::from_ptr(name) }
-            .to_string_lossy()
-            .into_owned()
-    };
-    q.inner.ctes.push(CteIr {
-        name: cname,
-        recursive,
-        materialize: match materialize {
-            1 => CteMaterialize::Always,
-            2 => CteMaterialize::Never,
-            _ => CteMaterialize::Default,
-        },
-        ref_count,
-        is_dimension_like,
-        is_scope_pairs,
-        has_sift_scan,
-        has_raising_expr,
-        has_lateral_ref,
-        est_rows,
-        body: None,
-    });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(q) = ir.as_mut() else {
+            return;
+        };
+        let cname = if name.is_null() {
+            String::new()
+        } else {
+            CStr::from_ptr(name).to_string_lossy().into_owned()
+        };
+        q.inner.ctes.push(CteIr {
+            name: cname,
+            recursive,
+            materialize: match materialize {
+                1 => CteMaterialize::Always,
+                2 => CteMaterialize::Never,
+                _ => CteMaterialize::Default,
+            },
+            ref_count,
+            is_dimension_like,
+            is_scope_pairs,
+            has_sift_scan,
+            has_raising_expr,
+            has_lateral_ref,
+            est_rows,
+            body: None,
+        });
+    }
 }
 
 /// Records an existing candidate PG path summary on `ir`.
@@ -614,32 +613,32 @@ pub unsafe extern "C" fn sift_rs_pb_plan_query(
     out: *mut *mut PlannerDecisionWithRefusals,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: caller passes valid `ir`, `cat`, `out`.
-        let q = unsafe { req_ref(ir, "sift_rs_pb_plan_query ir") }?;
-        // SAFETY: caller passes valid `cat`.
-        let c = unsafe { req_ref(cat, "sift_rs_pb_plan_query catalog") }?;
-        // SAFETY: caller passes valid writable `out`.
-        let out_slot = unsafe { req_mut(out, "sift_rs_pb_plan_query out") }?;
-        // SAFETY: `cfg` is null (use defaults) or valid readable.
-        let pcfg = unsafe { cfg.as_ref() }
-            .copied()
-            .map(PlannerConfig::from)
-            .unwrap_or_default();
-        let dec = plan_query(&q.inner, &c.inner, &pcfg);
-        let to_cs = |s: &str| CString::new(s).unwrap_or_default();
-        let refusal_arms = dec.refusals.iter().map(|r| to_cs(&r.arm)).collect();
-        let refusal_slugs = dec.refusals.iter().map(|r| to_cs(r.slug.slug())).collect();
-        let refusal_details = dec.refusals.iter().map(|r| to_cs(&r.detail)).collect();
-        *out_slot = Box::into_raw(Box::new(PlannerDecisionWithRefusals {
-            inner: dec,
-            refusal_arms,
-            refusal_slugs,
-            refusal_details,
-        }));
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let q = req_ref(ir, "sift_rs_pb_plan_query ir")?;
+            let c = req_ref(cat, "sift_rs_pb_plan_query catalog")?;
+            let out_slot = req_mut(out, "sift_rs_pb_plan_query out")?;
+            let pcfg = cfg
+                .as_ref()
+                .copied()
+                .map(PlannerConfig::from)
+                .unwrap_or_default();
+            let dec = plan_query(&q.inner, &c.inner, &pcfg);
+            let to_cs = |s: &str| CString::new(s).unwrap_or_default();
+            let refusal_arms = dec.refusals.iter().map(|r| to_cs(&r.arm)).collect();
+            let refusal_slugs = dec.refusals.iter().map(|r| to_cs(r.slug.slug())).collect();
+            let refusal_details = dec.refusals.iter().map(|r| to_cs(&r.detail)).collect();
+            *out_slot = Box::into_raw(Box::new(PlannerDecisionWithRefusals {
+                inner: dec,
+                refusal_arms,
+                refusal_slugs,
+                refusal_details,
+            }));
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// Drops a `PlannerDecisionWithRefusals`.
@@ -824,20 +823,19 @@ pub unsafe extern "C" fn sift_rs_pb_cte_driver_begin(
     step_out: *mut SiftRsPbCteStep,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: caller passes valid `drv`, `ir`, `cat`, `step_out`.
-        let d = unsafe { req_mut(drv, "sift_rs_pb_cte_driver_begin driver") }?;
-        // SAFETY: caller passes valid `ir`.
-        let q = unsafe { req_ref(ir, "sift_rs_pb_cte_driver_begin ir") }?;
-        // SAFETY: caller passes valid `cat`.
-        let c = unsafe { req_ref(cat, "sift_rs_pb_cte_driver_begin catalog") }?;
-        // SAFETY: caller passes valid writable `step_out`.
-        let out = unsafe { req_mut(step_out, "sift_rs_pb_cte_driver_begin step_out") }?;
-        let step = d.inner.begin(&q.inner, &c.inner);
-        write_cte_step(d, step, out);
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let d = req_mut(drv, "sift_rs_pb_cte_driver_begin driver")?;
+            let q = req_ref(ir, "sift_rs_pb_cte_driver_begin ir")?;
+            let c = req_ref(cat, "sift_rs_pb_cte_driver_begin catalog")?;
+            let out = req_mut(step_out, "sift_rs_pb_cte_driver_begin step_out")?;
+            let step = d.inner.begin(&q.inner, &c.inner);
+            write_cte_step(d, step, out);
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// Feeds a PG `PlannedStmt` summary into `drv`, returning the next variant or final winner.
@@ -850,37 +848,37 @@ pub unsafe extern "C" fn sift_rs_pb_cte_driver_feed(
     step_out: *mut SiftRsPbCteStep,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: caller passes valid `drv`, `summary`, `step_out`.
-        let d = unsafe { req_mut(drv, "sift_rs_pb_cte_driver_feed driver") }?;
-        // SAFETY: caller passes valid `summary`.
-        let s = unsafe { req_ref(summary, "sift_rs_pb_cte_driver_feed summary") }?;
-        // SAFETY: caller passes valid writable `step_out`.
-        let out = unsafe { req_mut(step_out, "sift_rs_pb_cte_driver_feed step_out") }?;
-        let ps = PlannedStmtSummary {
-            variant: if s.has_variant {
-                Some(cte_variant_from_u32(s.variant))
-            } else {
-                None
-            },
-            cost: PathCost::new(s.startup_cost, s.total_cost),
-            equiv_plain_cost: if s.has_equiv_plain_cost {
-                Some(s.equiv_plain_cost)
-            } else {
-                None
-            },
-            runs_agg_scan: s.runs_agg_scan,
-            has_scope: s.has_scope,
-            has_parallel_append: s.has_parallel_append,
-            repeated_lateral_work: s.repeated_lateral_work,
-            union_scans_safe: s.union_scans_safe,
-            full_join_order_needed: s.full_join_order_needed,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let d = req_mut(drv, "sift_rs_pb_cte_driver_feed driver")?;
+            let s = req_ref(summary, "sift_rs_pb_cte_driver_feed summary")?;
+            let out = req_mut(step_out, "sift_rs_pb_cte_driver_feed step_out")?;
+            let ps = PlannedStmtSummary {
+                variant: if s.has_variant {
+                    Some(cte_variant_from_u32(s.variant))
+                } else {
+                    None
+                },
+                cost: PathCost::new(s.startup_cost, s.total_cost),
+                equiv_plain_cost: if s.has_equiv_plain_cost {
+                    Some(s.equiv_plain_cost)
+                } else {
+                    None
+                },
+                runs_agg_scan: s.runs_agg_scan,
+                has_scope: s.has_scope,
+                has_parallel_append: s.has_parallel_append,
+                repeated_lateral_work: s.repeated_lateral_work,
+                union_scans_safe: s.union_scans_safe,
+                full_join_order_needed: s.full_join_order_needed,
+            };
+            let step = d.inner.feed(ps);
+            write_cte_step(d, step, out);
+            Ok(())
         };
-        let step = d.inner.feed(ps);
-        write_cte_step(d, step, out);
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 // Keep `c_int` imported cleanly.

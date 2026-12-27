@@ -44,62 +44,59 @@ pub unsafe extern "C" fn sift_rs_agg_inset_index(
     s: *mut CSiftAggInSet,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees `s` is valid and `vals` has `n` elements when `n > 0`.
-    let set = unsafe { &mut *s };
-    let vals = if set.n > 0 && !set.vals.is_null() {
-        // SAFETY: `vals` has `set.n` ascending distinct elements.
-        unsafe { slice::from_raw_parts(set.vals, set.n as usize) }
-    } else {
-        &[]
-    };
-    if let (Some(&first), Some(&last)) = (vals.first(), vals.last()) {
-        set.vmin = first;
-        set.vmax = last;
-    } else {
-        set.vmin = i64::MAX;
-        set.vmax = i64::MIN;
-    }
-    set.bloom = ptr::null_mut();
-    set.table = ptr::null_mut();
-    set.has_empty = false;
-    if set.n <= INSET_PLAIN_LIMIT {
-        return SiftStatus::Ok;
-    }
-
-    let (words, cap) = inset_table_dims(set.n as u32);
-    let wm_bytes = (sift_r3_agv_work_mem_kb().max(0) as usize).saturating_mul(1024);
-    let table_bytes = (cap as usize).saturating_mul(core::mem::size_of::<i64>());
-    if table_bytes > MAX_ALLOC_SIZE.min(wm_bytes) {
-        return SiftStatus::Ok;
-    }
-
-    let bloom_bytes = (words as usize) * core::mem::size_of::<u64>();
-    // SAFETY: allocates zeroed bloom buffer and open-addressed table in `keep` under `SIFT_HOST_TRY`.
-    let (bloom, table) = unsafe {
-        let bloom = sift_host_alloc(keep, ptr::null_mut(), bloom_bytes, 8, true, err);
-        if bloom.is_null() {
-            return SiftStatus::ErrOom;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let set = &mut *s;
+        let vals = if set.n > 0 && !set.vals.is_null() {
+            slice::from_raw_parts(set.vals, set.n as usize)
+        } else {
+            &[]
+        };
+        if let (Some(&first), Some(&last)) = (vals.first(), vals.last()) {
+            set.vmin = first;
+            set.vmax = last;
+        } else {
+            set.vmin = i64::MAX;
+            set.vmax = i64::MIN;
         }
-        let table = sift_host_alloc(keep, ptr::null_mut(), table_bytes, 8, false, err);
-        if table.is_null() {
-            return SiftStatus::ErrOom;
+        set.bloom = ptr::null_mut();
+        set.table = ptr::null_mut();
+        set.has_empty = false;
+        if set.n <= INSET_PLAIN_LIMIT {
+            return SiftStatus::Ok;
         }
-        (bloom.cast::<u64>(), table.cast::<i64>())
-    };
-    set.bloom = bloom;
-    set.bloom_mask = words - 1;
-    set.table = table;
-    set.table_mask = cap - 1;
 
-    // SAFETY: `bloom` and `table` were allocated with `words` and `cap` elements.
-    let (bloom_s, table_s) = unsafe {
-        (
+        let (words, cap) = inset_table_dims(set.n as u32);
+        let wm_bytes = (sift_r3_agv_work_mem_kb().max(0) as usize).saturating_mul(1024);
+        let table_bytes = (cap as usize).saturating_mul(core::mem::size_of::<i64>());
+        if table_bytes > MAX_ALLOC_SIZE.min(wm_bytes) {
+            return SiftStatus::Ok;
+        }
+
+        let bloom_bytes = (words as usize) * core::mem::size_of::<u64>();
+        let (bloom, table) = {
+            let bloom = sift_host_alloc(keep, ptr::null_mut(), bloom_bytes, 8, true, err);
+            if bloom.is_null() {
+                return SiftStatus::ErrOom;
+            }
+            let table = sift_host_alloc(keep, ptr::null_mut(), table_bytes, 8, false, err);
+            if table.is_null() {
+                return SiftStatus::ErrOom;
+            }
+            (bloom.cast::<u64>(), table.cast::<i64>())
+        };
+        set.bloom = bloom;
+        set.bloom_mask = words - 1;
+        set.table = table;
+        set.table_mask = cap - 1;
+
+        let (bloom_s, table_s) = (
             slice::from_raw_parts_mut(bloom, words as usize),
             slice::from_raw_parts_mut(table, cap as usize),
-        )
-    };
-    set.has_empty = inset_populate(vals, bloom_s, table_s);
-    SiftStatus::Ok
+        );
+        set.has_empty = inset_populate(vals, bloom_s, table_s);
+        SiftStatus::Ok
+    }
 }
 
 /// Filters `out` bitmap over `n` rows of `col` by membership in `s` (`sift_agg_inset_filter`).

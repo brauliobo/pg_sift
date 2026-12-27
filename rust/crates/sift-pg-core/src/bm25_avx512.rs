@@ -15,13 +15,13 @@ use crate::bm25_simd::{
 };
 
 #[inline(always)]
-unsafe fn bz64(n: u32) -> u64 {
+fn bz64(n: u32) -> u64 {
     // SAFETY: called inside `#[target_feature(enable = "...bmi2...")]`.
     unsafe { _bzhi_u64(u64::MAX, n) }
 }
 
 #[inline(always)]
-unsafe fn hsum_u64x8(v: __m512i) -> u64 {
+fn hsum_u64x8(v: __m512i) -> u64 {
     // SAFETY: called inside `#[target_feature(enable = "avx512f,...")]`.
     unsafe {
         let s256 = _mm256_add_epi64(_mm512_castsi512_si256(v), _mm512_extracti64x4_epi64(v, 1));
@@ -360,13 +360,13 @@ const fn lane_base(k: u32) -> u32 {
 }
 
 #[inline(always)]
-unsafe fn lane_spread(pm: u32, k: u32) -> __mmask8 {
+fn lane_spread(pm: u32, k: u32) -> __mmask8 {
     // SAFETY: called inside BMI2 target_feature.
     unsafe { (_pdep_u32(pm, lane_base(k)).wrapping_mul((1u32 << k) - 1)) as __mmask8 }
 }
 
 #[inline(always)]
-unsafe fn lane_pages(lm: u32, k: u32) -> u32 {
+fn lane_pages(lm: u32, k: u32) -> u32 {
     let mut t = 0u32;
     for i in 0..k {
         t |= lm >> i;
@@ -797,7 +797,7 @@ unsafe extern "C" fn bm25_om_scan_avx512(
 }
 
 #[inline(always)]
-unsafe fn hmax_u8_512(v: __m512i) -> u8 {
+fn hmax_u8_512(v: __m512i) -> u8 {
     // SAFETY: called inside AVX-512BW target_feature.
     unsafe {
         let m2 = _mm256_max_epu8(_mm512_castsi512_si256(v), _mm512_extracti64x4_epi64(v, 1));

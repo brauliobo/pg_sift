@@ -195,46 +195,43 @@ pub unsafe fn sift_r3_pg_sort_plan_limit_vals(
     off_out: &mut i64,
     err: *mut SiftErrBuf,
 ) {
-    let mut qr = SiftF2AsPgReq::default().p(0, q.cast_mut());
-    if unsafe { sift_f2as_limits(&mut qr, err) } != SiftStatus::Ok {
-        return;
-    }
-    let mut er = SiftF2AsPgReq::default().p(0, root).p(1, qr.p[1]);
-    if unsafe { sift_f2as_estimate(&mut er, err) } != SiftStatus::Ok {
-        return;
-    }
-    let count = er.p[2];
-    let offset = if !qr.p[2].is_null() {
-        er.p[1] = qr.p[2];
-        if unsafe { sift_f2as_estimate(&mut er, err) } != SiftStatus::Ok {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut qr = SiftF2AsPgReq::default().p(0, q.cast_mut());
+        if sift_f2as_limits(&mut qr, err) != SiftStatus::Ok {
             return;
         }
-        er.p[2]
-    } else {
-        ptr::null_mut()
-    };
-    let mut nv = guess;
-    if !count.is_null() {
-        let mut nr = SiftF2AsPgReq::default().p(0, count);
-        if unsafe { sift_f2as_node_info(&mut nr, err) } == SiftStatus::Ok
-            && nr.i32s[1] == 4
-            && !nr.b[0]
-        {
-            nv = nr.u64s[0] as i64;
+        let mut er = SiftF2AsPgReq::default().p(0, root).p(1, qr.p[1]);
+        if sift_f2as_estimate(&mut er, err) != SiftStatus::Ok {
+            return;
         }
-    }
-    let mut ov = 0i64;
-    if !offset.is_null() {
-        let mut nr = SiftF2AsPgReq::default().p(0, offset);
-        if unsafe { sift_f2as_node_info(&mut nr, err) } == SiftStatus::Ok
-            && nr.i32s[1] == 4
-            && !nr.b[0]
-        {
-            ov = nr.u64s[0] as i64;
+        let count = er.p[2];
+        let offset = if !qr.p[2].is_null() {
+            er.p[1] = qr.p[2];
+            if sift_f2as_estimate(&mut er, err) != SiftStatus::Ok {
+                return;
+            }
+            er.p[2]
+        } else {
+            ptr::null_mut()
+        };
+        let mut nv = guess;
+        if !count.is_null() {
+            let mut nr = SiftF2AsPgReq::default().p(0, count);
+            if sift_f2as_node_info(&mut nr, err) == SiftStatus::Ok && nr.i32s[1] == 4 && !nr.b[0] {
+                nv = nr.u64s[0] as i64;
+            }
         }
+        let mut ov = 0i64;
+        if !offset.is_null() {
+            let mut nr = SiftF2AsPgReq::default().p(0, offset);
+            if sift_f2as_node_info(&mut nr, err) == SiftStatus::Ok && nr.i32s[1] == 4 && !nr.b[0] {
+                ov = nr.u64s[0] as i64;
+            }
+        }
+        *n_out = nv;
+        *off_out = ov;
     }
-    *n_out = nv;
-    *off_out = ov;
 }
 
 pub unsafe fn sift_r3_pg_sort_exec_limit_vals(

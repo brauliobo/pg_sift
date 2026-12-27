@@ -323,22 +323,19 @@ pub(crate) unsafe fn anc_match_vec<T: Copy, const STEP: usize>(
     mut step_mask: impl FnMut(*const T) -> u64,
     one: impl Fn(T) -> bool,
 ) {
-    let nw = (n as usize).div_ceil(64);
-    if nw > 0 {
-        // SAFETY: `bits` holds `ceil(n / 64)` u64s.
-        unsafe { slice::from_raw_parts_mut(bits, nw).fill(0) };
-    }
-    let mut i = 0u32;
-    while i + (STEP as u32) <= n {
-        // SAFETY: `i + STEP <= n` and `i >> 6 < nw`.
-        unsafe {
-            *bits.add((i >> 6) as usize) |= step_mask(a.add(i as usize)) << (i & 63);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nw = (n as usize).div_ceil(64);
+        if nw > 0 {
+            slice::from_raw_parts_mut(bits, nw).fill(0);
         }
-        i += STEP as u32;
-    }
-    for idx in i..n {
-        // SAFETY: `idx < n` and `idx >> 6 < nw`.
-        unsafe {
+        let mut i = 0u32;
+        while i + (STEP as u32) <= n {
+            *bits.add((i >> 6) as usize) |= step_mask(a.add(i as usize)) << (i & 63);
+
+            i += STEP as u32;
+        }
+        for idx in i..n {
             if one(*a.add(idx as usize)) {
                 *bits.add((idx >> 6) as usize) |= 1u64 << (idx & 63);
             }
@@ -356,9 +353,9 @@ pub(crate) unsafe fn call_zone_range(
     keep: *mut u64,
     f: impl FnOnce(&[i64], &[i64], i64, i64, &mut [u64]),
 ) {
-    if n > 0 {
-        // SAFETY: caller guarantees `mn`, `mx`, `keep` lengths.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n > 0 {
             f(
                 slice::from_raw_parts(mn, n as usize),
                 slice::from_raw_parts(mx, n as usize),
@@ -367,9 +364,8 @@ pub(crate) unsafe fn call_zone_range(
                 slice::from_raw_parts_mut(keep, (n as usize).div_ceil(64)),
             );
         }
+        zero_pad_bits(keep, n);
     }
-    // SAFETY: `keep` holds `SIFT_COL_NWORDS(n)` words.
-    unsafe { zero_pad_bits(keep, n) };
 }
 
 pub(crate) unsafe extern "C" fn colk_lut_u8_sc(
@@ -571,18 +567,18 @@ pub(crate) unsafe extern "C" fn colk_gather_stats_sc(
     mn: *mut i64,
     mx: *mut i64,
 ) {
-    let mut s = 0u64;
-    let mut lo = i64::MAX;
-    let mut hi = i64::MIN;
-    for k in 0..(n as usize) {
-        // SAFETY: caller guarantees `idx[k]` is in bounds of `a`.
-        let v = unsafe { *a.add(*idx.add(k) as usize) };
-        s = s.wrapping_add(v as u64);
-        lo = lo.min(v);
-        hi = hi.max(v);
-    }
-    // SAFETY: caller guarantees output pointers are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut s = 0u64;
+        let mut lo = i64::MAX;
+        let mut hi = i64::MIN;
+        for k in 0..(n as usize) {
+            let v = *a.add(*idx.add(k) as usize);
+            s = s.wrapping_add(v as u64);
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
+
         *sum = s as i64;
         *mn = lo;
         *mx = hi;

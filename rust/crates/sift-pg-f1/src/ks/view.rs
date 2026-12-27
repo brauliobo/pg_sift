@@ -161,51 +161,49 @@ impl RsKeyStore {
         dict_mcxt: *mut HostMemCtx,
         admitted: bool,
     ) {
-        // SAFETY: updates backend visit counter.
-        unsafe { sift_ks_visit(KS_VISIT_KVIEW_PUT) };
-        if admitted {
-            let need_register = RUN_CACHE.with(|cell| {
-                let mut cache = cell.borrow_mut();
-                let first = !cache.registered;
-                cache.registered = true;
-                cache.entries.insert(
-                    key,
-                    CachedRunEntry {
-                        dict,
-                        dict_mcxt,
-                        words: ptr::null_mut(),
-                        bits: 0,
-                        pins: 1,
-                        used: 0,
-                    },
-                );
-                first
-            });
-            if need_register {
-                // SAFETY: registers the keystore view cache kind once per backend.
-                unsafe { sift_ks_cache_register() };
-            }
-            self.pin = Some(key);
-            // SAFETY: adopts `dict_mcxt` into the backend cache root and commits budget.
-            unsafe { sift_cache_adopt(dict_mcxt) };
-            // SAFETY: checks whether budget commit succeeded.
-            if sift_cache_commit() {
-                return;
-            }
-            self.pin = None;
-            RUN_CACHE.with(|cell| {
-                let mut cache = cell.borrow_mut();
-                cache.entries.remove(&key);
-                if let Some(pos) = cache.idle.iter().position(|k| *k == key) {
-                    cache.idle.remove(pos);
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            sift_ks_visit(KS_VISIT_KVIEW_PUT);
+            if admitted {
+                let need_register = RUN_CACHE.with(|cell| {
+                    let mut cache = cell.borrow_mut();
+                    let first = !cache.registered;
+                    cache.registered = true;
+                    cache.entries.insert(
+                        key,
+                        CachedRunEntry {
+                            dict,
+                            dict_mcxt,
+                            words: ptr::null_mut(),
+                            bits: 0,
+                            pins: 1,
+                            used: 0,
+                        },
+                    );
+                    first
+                });
+                if need_register {
+                    sift_ks_cache_register();
                 }
-            });
-            // SAFETY: falls back to owning `dict_mcxt` under the view context.
-            unsafe { sift_cache_adopt_in(dict_mcxt, self.view_cx) };
+                self.pin = Some(key);
+                sift_cache_adopt(dict_mcxt);
+                if sift_cache_commit() {
+                    return;
+                }
+                self.pin = None;
+                RUN_CACHE.with(|cell| {
+                    let mut cache = cell.borrow_mut();
+                    cache.entries.remove(&key);
+                    if let Some(pos) = cache.idle.iter().position(|k| *k == key) {
+                        cache.idle.remove(pos);
+                    }
+                });
+                sift_cache_adopt_in(dict_mcxt, self.view_cx);
+            }
+            self.local_dict = dict;
+            self.local_mcxt = dict_mcxt;
+            self.local_gen = key.generation;
         }
-        self.local_dict = dict;
-        self.local_mcxt = dict_mcxt;
-        self.local_gen = key.generation;
     }
 
     pub fn pinned_words(&self) -> Option<(*mut u32, i32)> {

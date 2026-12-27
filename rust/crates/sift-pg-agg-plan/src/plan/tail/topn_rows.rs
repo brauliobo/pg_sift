@@ -741,9 +741,7 @@ pub unsafe extern "C" fn sift_agg_rows_index_price(
                 rows_index_price_impl(p2u(root), p2u(rel), p2u(ix), spec, &mut o, &mut sc, &mut w)?;
             *open = o;
             *scan = sc;
-            if !walks.is_null() {
-                *walks = w;
-            }
+            sift_pg_base::guard::write_opt(walks, w);
             Ok(fed)
         })
     }

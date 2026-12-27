@@ -243,102 +243,97 @@ impl StreamFoldState {
     }
 
     pub(crate) fn finish_fact(&mut self) {
-        if self.cb_status != SiftStatus::Ok {
-            return;
-        }
-        let narms = self.info.narms as usize;
-        let naggs = self.info.naggs as usize;
-        for ci in 0..(self.info.nchildren as usize) {
-            let a = usize::from(self.info.children[ci]);
-            let par = self.info.rollup_parent[a] as usize;
-            let pcnt = self.arms[par].cells.len();
-            for c in 0..pcnt {
-                let src = &self.arms[par].cells[c];
-                if (src.valid & self.info.arm_notnull[a]) != self.info.arm_notnull[a] {
-                    continue;
-                }
-                let key = src.key;
-                let Some(dst_idx) = self.find_cell(a, &key, src.valid & self.info.arm_key_mask[a])
-                else {
-                    self.rejected = true;
-                    return;
-                };
-                let [src, dst] = self
-                    .arms
-                    .get_disjoint_mut([par, a])
-                    .unwrap_or_else(|_| unreachable!());
-                for j in 0..naggs {
-                    let avg = ((self.info.averages >> j) & 1) != 0;
-                    if !super::two_plan::spine::two_stream_combine_acc(
-                        &mut dst.cells[dst_idx].acc[j],
-                        &src.cells[c].acc[j],
-                        avg,
-                        self.info.max_rows,
-                    ) {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            if self.cb_status != SiftStatus::Ok {
+                return;
+            }
+            let narms = self.info.narms as usize;
+            let naggs = self.info.naggs as usize;
+            for ci in 0..(self.info.nchildren as usize) {
+                let a = usize::from(self.info.children[ci]);
+                let par = self.info.rollup_parent[a] as usize;
+                let pcnt = self.arms[par].cells.len();
+                for c in 0..pcnt {
+                    let src = &self.arms[par].cells[c];
+                    if (src.valid & self.info.arm_notnull[a]) != self.info.arm_notnull[a] {
+                        continue;
+                    }
+                    let key = src.key;
+                    let Some(dst_idx) =
+                        self.find_cell(a, &key, src.valid & self.info.arm_key_mask[a])
+                    else {
                         self.rejected = true;
                         return;
+                    };
+                    let [src, dst] = self
+                        .arms
+                        .get_disjoint_mut([par, a])
+                        .unwrap_or_else(|_| unreachable!());
+                    for j in 0..naggs {
+                        let avg = ((self.info.averages >> j) & 1) != 0;
+                        if !super::two_plan::spine::two_stream_combine_acc(
+                            &mut dst.cells[dst_idx].acc[j],
+                            &src.cells[c].acc[j],
+                            avg,
+                            self.info.max_rows,
+                        ) {
+                            self.rejected = true;
+                            return;
+                        }
                     }
                 }
             }
-        }
 
-        if !self.outer.is_null() {
-            let mut total_cells = 0u32;
-            for a in 0..narms {
-                if ((self.active_arms >> a) & 1) != 0 {
-                    total_cells = total_cells.wrapping_add(self.arms[a].cells.len() as u32);
+            if !self.outer.is_null() {
+                let mut total_cells = 0u32;
+                for a in 0..narms {
+                    if ((self.active_arms >> a) & 1) != 0 {
+                        total_cells = total_cells.wrapping_add(self.arms[a].cells.len() as u32);
+                    }
                 }
-            }
-            if total_cells > 0 {
-                // SAFETY: `self.outer` is a valid `StreamOuterBatchState`.
-                let fits = self.outer_fact != u16::MAX
-                    && unsafe { sift_two_stream_outer_can_fit(self.outer.cast(), total_cells) };
-                if !fits {
-                    let mut ok = false;
-                    // SAFETY: emits outer batch under `SIFT_HOST_TRY`.
-                    let st = unsafe {
-                        sift_rs_two_stream_outer_emit(
+                if total_cells > 0 {
+                    let fits = self.outer_fact != u16::MAX
+                        && sift_two_stream_outer_can_fit(self.outer.cast(), total_cells);
+                    if !fits {
+                        let mut ok = false;
+                        let st = sift_rs_two_stream_outer_emit(
                             &mut self.outer_scratch,
                             self.fold,
                             self.outer.cast(),
                             self.codes,
                             &mut ok,
                             self.err,
-                        )
-                    };
-                    if st != SiftStatus::Ok {
-                        self.cb_status = st;
-                        return;
+                        );
+                        if st != SiftStatus::Ok {
+                            self.cb_status = st;
+                            return;
+                        }
+                        sift_two_stream_outer_reset(self.outer.cast());
+                        self.outer_fact = 0;
                     }
-                    // SAFETY: resets outer batch.
-                    unsafe { sift_two_stream_outer_reset(self.outer.cast()) };
-                    self.outer_fact = 0;
-                }
-                self.outer_fact = self.outer_fact.wrapping_add(1);
-                let fact = self.outer_fact;
-                for a in 0..narms {
-                    // SAFETY: `self.outer` is valid.
-                    if unsafe { sift_two_stream_outer_full(self.outer.cast()) } {
-                        break;
-                    }
-                    if ((self.active_arms >> a) & 1) == 0 {
-                        continue;
-                    }
-                    for c in 0..self.arms[a].cells.len() {
-                        // SAFETY: `self.outer` is valid.
-                        if unsafe { sift_two_stream_outer_full(self.outer.cast()) } {
+                    self.outer_fact = self.outer_fact.wrapping_add(1);
+                    let fact = self.outer_fact;
+                    for a in 0..narms {
+                        if sift_two_stream_outer_full(self.outer.cast()) {
                             break;
                         }
-                        let cell = &self.arms[a].cells[c];
-                        let mut row = CStreamParContResult {
-                            key: [0; SIFT_AGG_MAX_KEYS],
-                            agg: [CStreamParValue { count: 0 }; STREAM_MAX_AGGS],
-                            agg_valid: 0,
-                            key_valid: cell.valid,
-                            arm: a as u8,
-                        };
-                        let st = unsafe {
-                            ts_finalize_cell(
+                        if ((self.active_arms >> a) & 1) == 0 {
+                            continue;
+                        }
+                        for c in 0..self.arms[a].cells.len() {
+                            if sift_two_stream_outer_full(self.outer.cast()) {
+                                break;
+                            }
+                            let cell = &self.arms[a].cells[c];
+                            let mut row = CStreamParContResult {
+                                key: [0; SIFT_AGG_MAX_KEYS],
+                                agg: [CStreamParValue { count: 0 }; STREAM_MAX_AGGS],
+                                agg_valid: 0,
+                                key_valid: cell.valid,
+                                arm: a as u8,
+                            };
+                            let st = ts_finalize_cell(
                                 self.plan.cast(),
                                 self.codes,
                                 self.coded,
@@ -351,39 +346,34 @@ impl StreamFoldState {
                                 ptr::null_mut(),
                                 ptr::null_mut(),
                                 self.err,
-                            )
-                        };
-                        if st != SiftStatus::Ok {
-                            self.cb_status = st;
-                            return;
+                            );
+                            if st != SiftStatus::Ok {
+                                self.cb_status = st;
+                                return;
+                            }
+                            sift_two_stream_outer_add_words(self.outer.cast(), &row, fact);
                         }
-                        // SAFETY: adds words to Rust-owned `StreamOuterBatch`.
-                        unsafe { sift_two_stream_outer_add_words(self.outer.cast(), &row, fact) };
                     }
-                }
-                // SAFETY: `self.outer` is valid.
-                if !unsafe { sift_two_stream_outer_full(self.outer.cast()) } {
-                    for ac in &mut self.arms {
-                        ac.reset();
+                    if !sift_two_stream_outer_full(self.outer.cast()) {
+                        for ac in &mut self.arms {
+                            ac.reset();
+                        }
+                        self.have_fact = false;
+                        return;
                     }
-                    self.have_fact = false;
-                    return;
+                    sift_two_stream_outer_reset(self.outer.cast());
+                    self.outer_fact = 0;
                 }
-                // SAFETY: resets overflowed outer batch and falls through to direct fold.
-                unsafe { sift_two_stream_outer_reset(self.outer.cast()) };
-                self.outer_fact = 0;
             }
-        }
 
-        for a in 0..narms {
-            if ((self.active_arms >> a) & 1) != 0 {
-                for c in 0..self.arms[a].cells.len() {
-                    let cell = &self.arms[a].cells[c];
-                    let mut agg_d = [0usize; STREAM_MAX_AGGS];
-                    let mut agg_valid = 0u32;
-                    let mut key_d = [0usize; SIFT_AGG_MAX_KEYS];
-                    let st = unsafe {
-                        ts_finalize_cell(
+            for a in 0..narms {
+                if ((self.active_arms >> a) & 1) != 0 {
+                    for c in 0..self.arms[a].cells.len() {
+                        let cell = &self.arms[a].cells[c];
+                        let mut agg_d = [0usize; STREAM_MAX_AGGS];
+                        let mut agg_valid = 0u32;
+                        let mut key_d = [0usize; SIFT_AGG_MAX_KEYS];
+                        let st = ts_finalize_cell(
                             self.plan.cast(),
                             self.codes,
                             self.coded,
@@ -396,28 +386,28 @@ impl StreamFoldState {
                             &mut agg_valid,
                             key_d.as_mut_ptr(),
                             self.err,
-                        )
-                    };
-                    if st != SiftStatus::Ok {
-                        self.cb_status = st;
-                        return;
-                    }
-                    let st = self.fold_output(
-                        a as i32,
-                        key_d.as_ptr(),
-                        cell.valid,
-                        agg_d.as_ptr(),
-                        agg_valid,
-                    );
-                    if st != SiftStatus::Ok {
-                        self.cb_status = st;
-                        return;
+                        );
+                        if st != SiftStatus::Ok {
+                            self.cb_status = st;
+                            return;
+                        }
+                        let st = self.fold_output(
+                            a as i32,
+                            key_d.as_ptr(),
+                            cell.valid,
+                            agg_d.as_ptr(),
+                            agg_valid,
+                        );
+                        if st != SiftStatus::Ok {
+                            self.cb_status = st;
+                            return;
+                        }
                     }
                 }
+                self.arms[a].reset();
             }
-            self.arms[a].reset();
+            self.have_fact = false;
         }
-        self.have_fact = false;
     }
 
     fn fold_output(

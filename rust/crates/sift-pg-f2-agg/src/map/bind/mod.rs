@@ -269,12 +269,8 @@ pub(crate) unsafe fn bind_dims_rs(
         let is_map = kind == SIFT_PCUBE_ELEMENTS;
         let mut bound_mask = 0u32;
         let mut nf_dim: c_int = -1;
-        if !nf_covered.is_null() {
-            *nf_covered = 0;
-        }
-        if !dim_score.is_null() {
-            *dim_score = 0;
-        }
+        sift_pg_base::guard::write_opt(nf_covered, 0);
+        sift_pg_base::guard::write_opt(dim_score, 0);
         pbr.key_dim = -1;
         pbr.enum_direct = false;
         pbr.enum_where = false;
@@ -584,9 +580,7 @@ pub(crate) unsafe fn spec_ring_get_rs(
         }
         // SAFETY: caller provides valid writable out pointers.
         unsafe {
-            if !group_leaf_out.is_null() {
-                *group_leaf_out = e.group_leaf;
-            }
+            sift_pg_base::guard::write_opt(group_leaf_out, e.group_leaf);
             *gran_out = e.gran;
             if !layout_out.is_null() {
                 ptr::copy_nonoverlapping(e.layout.as_ptr(), layout_out, BIND_LAYOUT_BYTES);

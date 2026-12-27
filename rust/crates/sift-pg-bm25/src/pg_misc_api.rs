@@ -96,7 +96,7 @@ unsafe fn pg_index_key_info(
     a.p[0] = index.cast();
     a.p[1] = attnames_out.cast();
     let st = unsafe { crate::index_access::host_system::bm25a_leaf_sys(70, &mut a, &mut eb) };
-    unsafe { check_r3(st, &eb) };
+    check_r3(st, &eb);
     *opts_out = a.p[2];
     *explicit_fields_out = a.p[3].cast();
     *relname_out = a.p[4].cast();
@@ -176,24 +176,23 @@ pub unsafe fn sift_estimate_cached(
     nqueries: c_int,
     est: &mut CSiftEstimate,
 ) {
-    let mut srcs = [CSiftQuerySrc {
-        texts: ptr::null_mut(),
-        ntexts: 1,
-        any: false,
-    }; 16];
-    let n = nqueries.max(0) as usize;
-    if n <= srcs.len() {
-        for (i, slot) in srcs.iter_mut().take(n).enumerate() {
-            // SAFETY: `queries.add(i)` is valid.
-            slot.texts = unsafe { queries.add(i) };
-        }
-        // SAFETY: delegates to `sift_estimate_cached_src`.
-        unsafe { sift_estimate_cached_src(index, srcs.as_ptr(), nqueries, est) };
-        return;
-    }
-    let mut raw = ptr::null_mut();
-    // SAFETY: allocates temporary `CSiftQuerySrc` array in `CurrentMemoryContext`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut srcs = [CSiftQuerySrc {
+            texts: ptr::null_mut(),
+            ntexts: 1,
+            any: false,
+        }; 16];
+        let n = nqueries.max(0) as usize;
+        if n <= srcs.len() {
+            for (i, slot) in srcs.iter_mut().take(n).enumerate() {
+                slot.texts = queries.add(i);
+            }
+            sift_estimate_cached_src(index, srcs.as_ptr(), nqueries, est);
+            return;
+        }
+        let mut raw = ptr::null_mut();
+
         checked_call(|eb| {
             pg_alloc(
                 pg_mcxt_current(),
@@ -203,11 +202,9 @@ pub unsafe fn sift_estimate_cached(
                 &mut raw,
                 eb,
             )
-        })
-    };
-    let ptr_s = raw.cast::<CSiftQuerySrc>();
-    // SAFETY: initializes `ptr_s[..n]`, computes estimate, and frees `ptr_s`.
-    unsafe {
+        });
+        let ptr_s = raw.cast::<CSiftQuerySrc>();
+
         for i in 0..n {
             *ptr_s.add(i) = CSiftQuerySrc {
                 texts: queries.add(i),
@@ -230,42 +227,38 @@ pub unsafe fn sift_estimate_cached_src(
     nqueries: c_int,
     est: *mut CSiftEstimate,
 ) {
-    let key_opt = build_estimate_key(index, srcs, nqueries);
-    let hit = if let Some(ref k) = key_opt {
-        // SAFETY: queries Rust estimate cache.
-        unsafe { sift_rs_est_cache_find(k.as_ptr(), k.len(), pg_cache_tick(), est.cast()) }
-    } else {
-        false
-    };
-    if hit {
-        return;
-    }
-    // Copy key into host memory or drop `Vec` BEFORE calling PG errctx/estimate (which may longjmp!).
-    let key_len = key_opt.as_ref().map_or(0, Vec::len);
-    let mut key_copy: *mut u8 = ptr::null_mut();
-    if let Some(k) = key_opt {
-        let mut raw = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: copies key into `CurrentMemoryContext` so `Vec` drops before fallible call.
-        let st = unsafe {
-            pg_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let key_opt = build_estimate_key(index, srcs, nqueries);
+        let hit = if let Some(ref k) = key_opt {
+            sift_rs_est_cache_find(k.as_ptr(), k.len(), pg_cache_tick(), est.cast())
+        } else {
+            false
+        };
+        if hit {
+            return;
+        }
+        // Copy key into host memory or drop `Vec` BEFORE calling PG errctx/estimate (which may longjmp!).
+        let key_len = key_opt.as_ref().map_or(0, Vec::len);
+        let mut key_copy: *mut u8 = ptr::null_mut();
+        if let Some(k) = key_opt {
+            let mut raw = ptr::null_mut();
+            let mut eb = SiftErrBuf::zeroed();
+            let st = pg_alloc(
                 pg_mcxt_current(),
                 key_len.max(1),
                 false,
                 false,
                 &mut raw,
                 &mut eb,
-            )
-        };
-        if st == SiftStatus::Ok {
-            key_copy = raw.cast::<u8>();
-            // SAFETY: `key_copy` has `key_len` writable bytes.
-            unsafe { ptr::copy_nonoverlapping(k.as_ptr(), key_copy, key_len) };
+            );
+            if st == SiftStatus::Ok {
+                key_copy = raw.cast::<u8>();
+                ptr::copy_nonoverlapping(k.as_ptr(), key_copy, key_len);
+            }
+            drop(k);
         }
-        drop(k);
-    }
-    // SAFETY: zero live `Drop` locals; runs `sift_eval_estimate_src` inside PG `sift_errctx`.
-    unsafe {
+
         pg_eval_estimate_with_errctx(index, srcs, nqueries, est);
         if !key_copy.is_null() {
             let limit = pg_cache_limit_bytes();

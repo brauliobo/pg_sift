@@ -20,6 +20,12 @@ macro_rules! pg_leaf {
         }
 
         #[inline]
+        pub unsafe fn try_run(mut self) -> Result<Self, sift_host::SiftError> {
+            unsafe { self.try_call()? };
+            Ok(self)
+        }
+
+        #[inline]
         pub unsafe fn run(mut self) -> Self {
             let _ = unsafe { self.call(&mut sift_abi::SiftErrBuf::zeroed()) };
             self

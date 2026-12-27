@@ -861,47 +861,41 @@ pub(crate) unsafe fn sift_rs_f2b_route_probe_members(
     ckpt_cb: RouteCkptLookupFn,
     keep_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid input and output slices.
-    let (ks, ch, ms, keep) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (ks, ch, ms, keep) = (
             opt_slice(keys, nkeys as usize),
             opt_slice(changed, nchanged as usize),
             opt_slice(members, nmembers as usize),
             opt_slice_mut(keep_out, nmembers as usize),
-        )
-    };
-    let mut cbuf: Vec<i64> = vec![0i64; 64];
-    let res = probe_members_against_keys::<SiftError, _, _>(
-        ks,
-        ch,
-        ms,
-        |mem, skeys| {
-            let n = skeys.len() as u32;
-            host_out(|hit, eb| {
-                // SAFETY: invokes SIFT_HOST_TRY-guarded C callback.
-                unsafe { edited_cb(cb_ctx, mem, skeys.as_ptr(), n, hit, eb) }
-            })
-        },
-        |mem, skeys| {
-            let lookup = |buf: &mut [i64]| {
-                let (ptr, cap) = (buf.as_mut_ptr(), buf.len() as u32);
-                host_out(|got: &mut u32, eb| {
-                    // SAFETY: invokes SIFT_HOST_TRY-guarded C callback.
-                    unsafe { ckpt_cb(cb_ctx, mem, ptr, cap, got, eb) }
-                })
-            };
-            let mut got = lookup(&mut cbuf)? as usize;
-            if got > cbuf.len() {
-                cbuf.resize(got, 0);
-                got = lookup(&mut cbuf)? as usize;
-            }
-            Ok(cbuf[..got]
-                .iter()
-                .any(|&ck| skeys.binary_search(&ck).is_ok()))
-        },
-    )?;
-    keep.copy_from_slice(&res);
-    Ok(())
+        );
+        let mut cbuf: Vec<i64> = vec![0i64; 64];
+        let res = probe_members_against_keys::<SiftError, _, _>(
+            ks,
+            ch,
+            ms,
+            |mem, skeys| {
+                let n = skeys.len() as u32;
+                host_out(|hit, eb| edited_cb(cb_ctx, mem, skeys.as_ptr(), n, hit, eb))
+            },
+            |mem, skeys| {
+                let lookup = |buf: &mut [i64]| {
+                    let (ptr, cap) = (buf.as_mut_ptr(), buf.len() as u32);
+                    host_out(|got: &mut u32, eb| ckpt_cb(cb_ctx, mem, ptr, cap, got, eb))
+                };
+                let mut got = lookup(&mut cbuf)? as usize;
+                if got > cbuf.len() {
+                    cbuf.resize(got, 0);
+                    got = lookup(&mut cbuf)? as usize;
+                }
+                Ok(cbuf[..got]
+                    .iter()
+                    .any(|&ck| skeys.binary_search(&ck).is_ok()))
+            },
+        )?;
+        keep.copy_from_slice(&res);
+        Ok(())
+    }
 }
 
 /// Filters non-null IN-list values, sorts and deduplicates them, and allocates

@@ -199,42 +199,39 @@ unsafe extern "C" fn hook_unpack_gran(
     push_fn: unsafe extern "C" fn(*mut c_void, *const u8, u32),
     gc_out: *mut u32,
 ) -> bool {
-    // SAFETY: `cd_raw` is a 152-byte `SiftPreaggCubeDesc`; `raw[..raw_len]` is readable.
-    let (cd, bytes) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (cd, bytes) = (
             ptr::read_unaligned(cd_raw.cast::<SiftPreaggCubeDesc>()).to_rust(),
             opt_slice(raw, raw_len as usize),
-        )
-    };
-    let mut unpacked: Vec<u8> = Vec::new();
-    let res = if is_soa {
-        soa_gran_unpack_projected_into(&cd, bytes, None, |need| {
-            unpacked.resize(need, 0);
-            Some(unpacked.as_mut_slice())
-        })
-        .ok()
-        .map(|r| r.ncells)
-    } else {
-        compact_gran_unpack_into(&cd, bytes, |need| {
-            unpacked.resize(need, 0);
-            Some(unpacked.as_mut_slice())
-        })
-        .ok()
-    };
-    match res {
-        Some(gc) => {
-            if !unpacked.is_empty() {
-                // SAFETY: `push_fn` consumes `unpacked` bytes into `push_ctx`.
-                unsafe { push_fn(push_ctx, unpacked.as_ptr(), unpacked.len() as u32) };
+        );
+        let mut unpacked: Vec<u8> = Vec::new();
+        let res = if is_soa {
+            soa_gran_unpack_projected_into(&cd, bytes, None, |need| {
+                unpacked.resize(need, 0);
+                Some(unpacked.as_mut_slice())
+            })
+            .ok()
+            .map(|r| r.ncells)
+        } else {
+            compact_gran_unpack_into(&cd, bytes, |need| {
+                unpacked.resize(need, 0);
+                Some(unpacked.as_mut_slice())
+            })
+            .ok()
+        };
+        match res {
+            Some(gc) => {
+                if !unpacked.is_empty() {
+                    push_fn(push_ctx, unpacked.as_ptr(), unpacked.len() as u32);
+                }
+                *gc_out = gc as u32;
+                true
             }
-            // SAFETY: `gc_out` is writable.
-            unsafe { *gc_out = gc as u32 };
-            true
-        }
-        None => {
-            // SAFETY: `gc_out` is writable.
-            unsafe { *gc_out = 0 };
-            false
+            None => {
+                *gc_out = 0;
+                false
+            }
         }
     }
 }
@@ -362,132 +359,113 @@ pub unsafe extern "C" fn sift_aux_check(
     sec: *const c_void,
     len: u64,
 ) -> *const c_char {
-    // SAFETY: `p` is valid.
-    let part = unsafe { &*p };
-    let bytes = sec.cast::<u8>();
-    match tag {
-        SEC_DICTS | SEC_VERS | SEC_TID_INDEX | SEC_TID_OFFSETS | SEC_ZONES | SEC_PREAGG
-        | SEC_RANGE_ZONES | SEC_VARIANT_EXC | SEC_POINT => {
-            let pc = aux_part_c(part);
-            // SAFETY: `pc`, `bytes[..len]`, and `AUX_HOOKS` are valid.
-            unsafe { sift_f2rs_aux_check_builtin(&pc, tag, bytes, len, &AUX_HOOKS) }
-        }
-        SEC_PREAGG_CELL_COUNTS => {
-            // SAFETY: `sec[..len]` is readable.
-            let ok = unsafe { sift_preagg_cell_counts_validate(sec, len, ptr::null_mut(), 0) };
-            if ok {
-                ptr::null()
-            } else {
-                c"preagg cell counts section is malformed".as_ptr()
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let part = &*p;
+        let bytes = sec.cast::<u8>();
+        match tag {
+            SEC_DICTS | SEC_VERS | SEC_TID_INDEX | SEC_TID_OFFSETS | SEC_ZONES | SEC_PREAGG
+            | SEC_RANGE_ZONES | SEC_VARIANT_EXC | SEC_POINT => {
+                let pc = aux_part_c(part);
+                sift_f2rs_aux_check_builtin(&pc, tag, bytes, len, &AUX_HOOKS)
             }
-        }
-        SEC_DERIVED_LIST => {
-            let mut h = [0u8; 168];
-            let mut dict = MaybeUninit::<[CPartDict; 2]>::zeroed();
-            // SAFETY: `bytes[..len]` is readable; `h` and `dict` are writable.
-            unsafe {
-                let err = sift_derived_list_decode(
-                    sec,
-                    len,
-                    c_int::from(part.ncols),
-                    &mut h,
-                    dict.as_mut_ptr().cast::<CPartDict>(),
-                );
-                if !err.is_null() {
-                    return err;
+            SEC_PREAGG_CELL_COUNTS => {
+                let ok = sift_preagg_cell_counts_validate(sec, len, ptr::null_mut(), 0);
+                if ok {
+                    ptr::null()
+                } else {
+                    c"preagg cell counts section is malformed".as_ptr()
                 }
-                let dict = dict.assume_init();
-                let n_out = u16::from_ne_bytes([h[106], h[107]]);
-                let preagg_off = u32::from_ne_bytes([h[156], h[157], h[158], h[159]]);
-                let preagg_len = u32::from_ne_bytes([h[160], h[161], h[162], h[163]]);
-                check_derived_preagg(
-                    part,
-                    bytes,
-                    u64::from(preagg_off),
-                    u64::from(preagg_len),
-                    usize::from(n_out),
-                    &dict,
-                )
             }
-        }
-        SEC_LOOKUP_DEPS => {
-            // SAFETY: `sec[..len]` is readable.
-            unsafe { sift_deps_sec_validate(sec, len, part.ngranules) }
-        }
-        SEC_LOOKUP_RAW_CUBE => {
-            let mut h = MaybeUninit::<CSiftLookupRawHdr>::zeroed();
-            let mut dict = MaybeUninit::<[CPartDict; 2]>::zeroed();
-            // SAFETY: `bytes[..len]` is readable; `h` and `dict` are writable.
-            unsafe {
-                let err = sift_lookup_raw_decode(
-                    sec,
-                    len,
-                    c_int::from(part.ncols),
-                    h.as_mut_ptr(),
-                    dict.as_mut_ptr().cast::<CPartDict>(),
-                );
-                if !err.is_null() {
-                    return err;
+            SEC_DERIVED_LIST => {
+                let mut h = [0u8; 168];
+                let mut dict = MaybeUninit::<[CPartDict; 2]>::zeroed();
+                {
+                    let err = sift_derived_list_decode(
+                        sec,
+                        len,
+                        c_int::from(part.ncols),
+                        &mut h,
+                        dict.as_mut_ptr().cast::<CPartDict>(),
+                    );
+                    if !err.is_null() {
+                        return err;
+                    }
+                    let dict = dict.assume_init();
+                    let n_out = u16::from_ne_bytes([h[106], h[107]]);
+                    let preagg_off = u32::from_ne_bytes([h[156], h[157], h[158], h[159]]);
+                    let preagg_len = u32::from_ne_bytes([h[160], h[161], h[162], h[163]]);
+                    check_derived_preagg(
+                        part,
+                        bytes,
+                        u64::from(preagg_off),
+                        u64::from(preagg_len),
+                        usize::from(n_out),
+                        &dict,
+                    )
                 }
-                let h = h.assume_init();
-                let dict = dict.assume_init();
-                check_derived_preagg(
-                    part,
-                    bytes,
-                    u64::from(h.preagg_off),
-                    u64::from(h.preagg_len),
-                    usize::from(h.n_raw),
-                    &dict,
-                )
             }
-        }
-        SEC_LOOKUP_ROUTE => {
-            // SAFETY: `sec[..len]` is readable.
-            unsafe { sift_lookup_route_validate(sec, len) }
-        }
-        SEC_GRANULE_TSTRIDE => {
-            // SAFETY: `bytes[..len]` is readable.
-            let slice = unsafe { opt_slice(bytes, len as usize) };
-            check_tstride(slice, part.ngranules).map_or(ptr::null(), CStr::as_ptr)
-        }
-        SEC_KEY_MARKS => {
-            if part.km_spec.is_null() {
-                return c"the part has key marks and its sort order has no key they can be of"
-                    .as_ptr();
+            SEC_LOOKUP_DEPS => sift_deps_sec_validate(sec, len, part.ngranules),
+            SEC_LOOKUP_RAW_CUBE => {
+                let mut h = MaybeUninit::<CSiftLookupRawHdr>::zeroed();
+                let mut dict = MaybeUninit::<[CPartDict; 2]>::zeroed();
+                {
+                    let err = sift_lookup_raw_decode(
+                        sec,
+                        len,
+                        c_int::from(part.ncols),
+                        h.as_mut_ptr(),
+                        dict.as_mut_ptr().cast::<CPartDict>(),
+                    );
+                    if !err.is_null() {
+                        return err;
+                    }
+                    let h = h.assume_init();
+                    let dict = dict.assume_init();
+                    check_derived_preagg(
+                        part,
+                        bytes,
+                        u64::from(h.preagg_off),
+                        u64::from(h.preagg_len),
+                        usize::from(h.n_raw),
+                        &dict,
+                    )
+                }
             }
-            // SAFETY: `sec[..len]` and `km_spec` are valid.
-            unsafe { sift_key_marks_verify(sec, len, part.km_spec.cast(), part.ngranules) }
-        }
-        SEC_TIME_DAYMASK => {
-            // SAFETY: `sec[..len]` is readable.
-            unsafe { sift_daymask_verify(sec, len, part.ngranules) }
-        }
-        SEC_COL_STATS => {
-            let mut cs = MaybeUninit::<SiftColStatsC>::zeroed();
-            // SAFETY: `sec[..len]` is readable and `cs` is writable.
-            unsafe { sift_col_stats_open(sec, len, part.ncols, part.ngranules, cs.as_mut_ptr()) }
-        }
-        SEC_MERGEABLE_STATS => {
-            let mut ms = MaybeUninit::<SiftMStatsC>::zeroed();
-            // SAFETY: `sec[..len]` is readable and `ms` is writable.
-            unsafe { sift_mstats_open(sec, len, part.ncols, part.ngranules, ms.as_mut_ptr()) }
-        }
-        SEC_AGG_TOTALS => {
-            // SAFETY: `sec[..len]` is readable.
-            unsafe { sift_agg_totals_check(sec, len, part.ngranules, part.ncols) }
-        }
-        SEC_SCHEMA_DEFAULTS => {
-            let mut d = ptr::null_mut();
-            // SAFETY: `bytes[..len]` is readable.
-            unsafe {
+            SEC_LOOKUP_ROUTE => sift_lookup_route_validate(sec, len),
+            SEC_GRANULE_TSTRIDE => {
+                let slice = opt_slice(bytes, len as usize);
+                check_tstride(slice, part.ngranules).map_or(ptr::null(), CStr::as_ptr)
+            }
+            SEC_KEY_MARKS => {
+                if part.km_spec.is_null() {
+                    return c"the part has key marks and its sort order has no key they can be of"
+                        .as_ptr();
+                }
+                sift_key_marks_verify(sec, len, part.km_spec.cast(), part.ngranules)
+            }
+            SEC_TIME_DAYMASK => sift_daymask_verify(sec, len, part.ngranules),
+            SEC_COL_STATS => {
+                let mut cs = MaybeUninit::<SiftColStatsC>::zeroed();
+                sift_col_stats_open(sec, len, part.ncols, part.ngranules, cs.as_mut_ptr())
+            }
+            SEC_MERGEABLE_STATS => {
+                let mut ms = MaybeUninit::<SiftMStatsC>::zeroed();
+                sift_mstats_open(sec, len, part.ncols, part.ngranules, ms.as_mut_ptr())
+            }
+            SEC_AGG_TOTALS => sift_agg_totals_check(sec, len, part.ngranules, part.ncols),
+            SEC_SCHEMA_DEFAULTS => {
+                let mut d = ptr::null_mut();
+
                 let st = sift_defaults_decode(bytes, len, &mut d);
                 if st != SIFT_DEFAULTS_OK {
                     return sift_defaults_status_text(st);
                 }
                 sift_defaults_free(d);
+
+                ptr::null()
             }
-            ptr::null()
+            _ => ptr::null(),
         }
-        _ => ptr::null(),
     }
 }

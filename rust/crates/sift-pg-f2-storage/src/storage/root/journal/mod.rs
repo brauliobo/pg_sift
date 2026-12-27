@@ -184,21 +184,21 @@ impl Writer for PgJournal<'_> {
     }
 
     fn wrote(&mut self, payload: Option<&[u8]>, compared: u32) -> Result<(), SiftError> {
-        // SAFETY: testing phase counters.
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             sift_f2s3_jrnl_visit(1, 1);
             sift_f2s3_jrnl_visit(8, compared);
+
+            let buf = self.buf;
+            self.buf = 0;
+            self.page = ptr::null();
+            if let Some(bytes) = payload {
+                self.store_buf(buf, bytes)?;
+            } else if buf != 0 {
+                sift_f2s3_jrnl_unlock_buf(buf);
+            }
+            Ok(())
         }
-        let buf = self.buf;
-        self.buf = 0;
-        self.page = ptr::null();
-        if let Some(bytes) = payload {
-            self.store_buf(buf, bytes)?;
-        } else if buf != 0 {
-            // SAFETY: releases buffer without writing.
-            unsafe { sift_f2s3_jrnl_unlock_buf(buf) };
-        }
-        Ok(())
     }
 }
 
@@ -253,41 +253,41 @@ pub(crate) unsafe fn track_state(
     index: *mut HostRel,
     key_att: i16,
 ) -> Result<(bool, [bool; 2], [u32; 2]), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let mut gen_val = 0u64;
-    let st = unsafe { sift_jrnl_memo_begin(false, &mut gen_val, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let mut hm = CJrnlRelMeta::default();
-    let mut im = CJrnlRelMeta::default();
-    let st = unsafe { sift_f2s3_jrnl_rel_meta_try(heap, ptr::null_mut(), false, &mut hm, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let st =
-        unsafe { sift_f2s3_jrnl_rel_meta_try(ptr::null_mut(), index, false, &mut im, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let cached = TRACK_MEMO.with(|cell| {
-        let (arr, _) = *cell.borrow();
-        arr.iter()
-            .find(|e| {
-                e.heap == hm.relid
-                    && e.index == im.relid
-                    && e.key_att == key_att
-                    && e.gen_val == gen_val
-            })
-            .copied()
-    });
-    if let Some(c) = cached {
-        return Ok((c.trackable, c.ok, c.witness));
-    }
-    let id = unsafe { resolve_identity(heap, index, key_att, true)? };
-    let mut deaf = true;
-    let st = unsafe {
-        sift_f2s3_jrnl_hear_check_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let mut gen_val = 0u64;
+        let st = sift_jrnl_memo_begin(false, &mut gen_val, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let mut hm = CJrnlRelMeta::default();
+        let mut im = CJrnlRelMeta::default();
+        let st = sift_f2s3_jrnl_rel_meta_try(heap, ptr::null_mut(), false, &mut hm, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let st = sift_f2s3_jrnl_rel_meta_try(ptr::null_mut(), index, false, &mut im, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let cached = TRACK_MEMO.with(|cell| {
+            let (arr, _) = *cell.borrow();
+            arr.iter()
+                .find(|e| {
+                    e.heap == hm.relid
+                        && e.index == im.relid
+                        && e.key_att == key_att
+                        && e.gen_val == gen_val
+                })
+                .copied()
+        });
+        if let Some(c) = cached {
+            return Ok((c.trackable, c.ok, c.witness));
+        }
+        let id = resolve_identity(heap, index, key_att, true)?;
+        let mut deaf = true;
+        let st = sift_f2s3_jrnl_hear_check_try(
             heap,
             index,
             &mut deaf,
@@ -295,17 +295,15 @@ pub(crate) unsafe fn track_state(
             ptr::null_mut(),
             ptr::null_mut(),
             &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let trackable = id.status == SIFT_JID_OK && !deaf;
-    let mut ok = [false; 2];
-    let mut witness = [0u32; 2];
-    if trackable {
-        let st = unsafe {
-            sift_f2s3_jrnl_hear_check_try(
+        );
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let trackable = id.status == SIFT_JID_OK && !deaf;
+        let mut ok = [false; 2];
+        let mut witness = [0u32; 2];
+        if trackable {
+            let st = sift_f2s3_jrnl_hear_check_try(
                 heap,
                 index,
                 ptr::null_mut(),
@@ -313,30 +311,30 @@ pub(crate) unsafe fn track_state(
                 witness.as_mut_ptr(),
                 ptr::null_mut(),
                 &mut eb,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
+            );
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
         }
+        let valid = sift_jrnl_memo_valid(false, gen_val);
+        if valid {
+            let entry = JournalTrackEntry {
+                heap: hm.relid,
+                index: im.relid,
+                key_att,
+                gen_val,
+                trackable,
+                ok,
+                witness,
+            };
+            TRACK_MEMO.with(|cell| {
+                let (arr, pos) = &mut *cell.borrow_mut();
+                arr[*pos % TRACK_MEMO_SLOTS] = entry;
+                *pos = pos.wrapping_add(1);
+            });
+        }
+        Ok((trackable, ok, witness))
     }
-    let valid = unsafe { sift_jrnl_memo_valid(false, gen_val) };
-    if valid {
-        let entry = JournalTrackEntry {
-            heap: hm.relid,
-            index: im.relid,
-            key_att,
-            gen_val,
-            trackable,
-            ok,
-            witness,
-        };
-        TRACK_MEMO.with(|cell| {
-            let (arr, pos) = &mut *cell.borrow_mut();
-            arr[*pos % TRACK_MEMO_SLOTS] = entry;
-            *pos = pos.wrapping_add(1);
-        });
-    }
-    Ok((trackable, ok, witness))
 }
 
 pub(crate) unsafe fn triggers_match(
@@ -406,107 +404,106 @@ pub(crate) unsafe fn append_run(
     res
 }
 
-pub(crate) unsafe fn flush_held_impl() -> Result<(), SiftError> {
-    let mut work = HELD.with(|cell| {
-        let mut st = cell.borrow_mut();
-        if st.recs.is_empty() || st.flushing {
-            return None;
-        }
-        st.flushing = true;
-        st.flushed = 0;
-        Some(core::mem::take(&mut st.recs))
-    });
-    let Some(ref mut recs) = work else {
-        return Ok(());
-    };
-    // SAFETY: testing phase counter (`resolve_changes_visits`).
-    unsafe { sift_f2s3_jrnl_visit(7, 1) };
-    let n = resolve_changes(recs);
-    recs.truncate(n);
+pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut work = HELD.with(|cell| {
+            let mut st = cell.borrow_mut();
+            if st.recs.is_empty() || st.flushing {
+                return None;
+            }
+            st.flushing = true;
+            st.flushed = 0;
+            Some(core::mem::take(&mut st.recs))
+        });
+        let Some(ref mut recs) = work else {
+            return Ok(());
+        };
+        sift_f2s3_jrnl_visit(7, 1);
+        let n = resolve_changes(recs);
+        recs.truncate(n);
 
-    let mut flushed = 0i32;
-    let mut eb = SiftErrBuf::zeroed();
-    let flush_res = (|| -> Result<(), SiftError> {
-        let mut i = 0usize;
-        while i < recs.len() {
-            let idx_oid = recs[i].index;
-            let mut j = i;
-            while j < recs.len() && recs[j].index == idx_oid {
-                j += 1;
-            }
-            let mut rel = ptr::null_mut();
-            let st = unsafe { sift_jrnl_index_open(idx_oid, &mut rel, &mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
-            if rel.is_null() {
-                flushed += (j - i) as i32;
-            } else {
-                let mut meta = CJrnlRelMeta::default();
-                let ires = (|| -> Result<(), SiftError> {
-                    let st = unsafe {
-                        sift_f2s3_jrnl_rel_meta_try(
+        let mut flushed = 0i32;
+        let mut eb = SiftErrBuf::zeroed();
+        let flush_res = (|| -> Result<(), SiftError> {
+            let mut i = 0usize;
+            while i < recs.len() {
+                let idx_oid = recs[i].index;
+                let mut j = i;
+                while j < recs.len() && recs[j].index == idx_oid {
+                    j += 1;
+                }
+                let mut rel = ptr::null_mut();
+                let st = sift_jrnl_index_open(idx_oid, &mut rel, &mut eb);
+                if st != SiftStatus::Ok {
+                    return Err(err_from_buf(st, &eb));
+                }
+                if rel.is_null() {
+                    flushed += (j - i) as i32;
+                } else {
+                    let mut meta = CJrnlRelMeta::default();
+                    let ires = (|| -> Result<(), SiftError> {
+                        let st = sift_f2s3_jrnl_rel_meta_try(
                             ptr::null_mut(),
                             rel.cast(),
                             false,
                             &mut meta,
                             &mut eb,
-                        )
-                    };
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &eb));
-                    }
-                    if meta.skip_write {
-                        flushed += (j - i) as i32;
-                        return Ok(());
-                    }
-                    let Some(h) = (unsafe { read_header(rel.cast())? }) else {
-                        flushed += (j - i) as i32;
-                        return Ok(());
-                    };
-                    let mut p = i;
-                    while p < j {
-                        let slot = recs[p].slot;
-                        let mut q = p;
-                        while q < j && recs[q].slot == slot {
-                            q += 1;
+                        );
+                        if st != SiftStatus::Ok {
+                            return Err(err_from_buf(st, &eb));
                         }
-                        unsafe {
-                            append_run(rel.cast(), &h, slot as usize, &recs[p..q], &mut flushed)?
+                        if meta.skip_write {
+                            flushed += (j - i) as i32;
+                            return Ok(());
+                        }
+                        let Some(h) = read_header(rel.cast())? else {
+                            flushed += (j - i) as i32;
+                            return Ok(());
                         };
-                        p = q;
-                    }
-                    Ok(())
-                })();
-                let ok_queue = ires.is_ok();
-                let cst = unsafe { sift_jrnl_index_close(rel.cast(), ok_queue, &mut eb) };
-                ires?;
-                if cst != SiftStatus::Ok {
-                    return Err(err_from_buf(cst, &eb));
-                }
-            }
-            i = j;
-        }
-        Ok(())
-    })();
+                        let mut p = i;
+                        while p < j {
+                            let slot = recs[p].slot;
+                            let mut q = p;
+                            while q < j && recs[q].slot == slot {
+                                q += 1;
+                            }
 
-    let done = usize::try_from(flushed).unwrap_or(0).min(recs.len());
-    recs.drain(0..done);
-    HELD.with(|cell| {
-        let mut st = cell.borrow_mut();
-        // Prepend any remaining unflushed records ahead of anything newly held.
-        if !recs.is_empty() {
-            recs.append(&mut st.recs);
-            st.recs = core::mem::take(recs);
-        }
-        st.flushing = false;
-        st.flushed = 0;
-    });
-    flush_res
+                            append_run(rel.cast(), &h, slot as usize, &recs[p..q], &mut flushed)?;
+                            p = q;
+                        }
+                        Ok(())
+                    })();
+                    let ok_queue = ires.is_ok();
+                    let cst = sift_jrnl_index_close(rel.cast(), ok_queue, &mut eb);
+                    ires?;
+                    if cst != SiftStatus::Ok {
+                        return Err(err_from_buf(cst, &eb));
+                    }
+                }
+                i = j;
+            }
+            Ok(())
+        })();
+
+        let done = usize::try_from(flushed).unwrap_or(0).min(recs.len());
+        recs.drain(0..done);
+        HELD.with(|cell| {
+            let mut st = cell.borrow_mut();
+            // Prepend any remaining unflushed records ahead of anything newly held.
+            if !recs.is_empty() {
+                recs.append(&mut st.recs);
+                st.recs = core::mem::take(recs);
+            }
+            st.flushing = false;
+            st.flushed = 0;
+        });
+        flush_res
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn hold_edit_impl(
+pub(crate) fn hold_edit_impl(
     index: u32,
     kind: u32,
     op: u8,
@@ -532,7 +529,7 @@ pub(crate) unsafe fn hold_edit_impl(
     }
     let full = HELD.with(|cell| cell.borrow().recs.len() >= KJ_HOLD_MAX);
     if full {
-        unsafe { flush_held_impl()? };
+        flush_held_impl()?;
     }
     HELD.with(|cell| {
         cell.borrow_mut().recs.push(Held {

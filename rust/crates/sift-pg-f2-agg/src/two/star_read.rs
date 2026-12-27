@@ -65,38 +65,35 @@ const _: () = {
     assert!(size_of::<CSiftPreaggDimBound>() == 48);
 };
 
-unsafe fn spec_key(cd: &CSiftPreaggCubeDesc, spec: &CSiftPreaggReadSpec) -> u64 {
-    let mut h = u64::from(spec.bound_mask);
-    for d in 0..usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS) {
-        if (spec.bound_mask & (1u16 << d)) == 0 {
-            continue;
-        }
-        let b = &spec.dim_bound[d];
-        let head: [i64; 7] = [
-            i64::from(b.has_lo),
-            b.lo,
-            i64::from(b.has_hi),
-            b.hi,
-            i64::from(b.require_nonnull),
-            i64::from(b.require_null),
-            i64::from(b.nspans),
-        ];
-        // SAFETY: `head` is 56 readable bytes.
-        h = unsafe {
-            sift_host_hash_bytes_ext(head.as_ptr().cast::<u8>(), size_of::<[i64; 7]>(), h)
-        };
-        if b.nspans > 0 && !b.span_lo.is_null() {
-            // SAFETY: `b.span_lo` holds `b.nspans` `i64`s.
-            h = unsafe {
-                sift_host_hash_bytes_ext(
+fn spec_key(cd: &CSiftPreaggCubeDesc, spec: &CSiftPreaggReadSpec) -> u64 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut h = u64::from(spec.bound_mask);
+        for d in 0..usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS) {
+            if (spec.bound_mask & (1u16 << d)) == 0 {
+                continue;
+            }
+            let b = &spec.dim_bound[d];
+            let head: [i64; 7] = [
+                i64::from(b.has_lo),
+                b.lo,
+                i64::from(b.has_hi),
+                b.hi,
+                i64::from(b.require_nonnull),
+                i64::from(b.require_null),
+                i64::from(b.nspans),
+            ];
+            h = sift_host_hash_bytes_ext(head.as_ptr().cast::<u8>(), size_of::<[i64; 7]>(), h);
+            if b.nspans > 0 && !b.span_lo.is_null() {
+                h = sift_host_hash_bytes_ext(
                     b.span_lo.cast::<u8>(),
                     usize::from(b.nspans) * size_of::<i64>(),
                     h,
-                )
-            };
+                );
+            }
         }
+        h | 1
     }
-    h | 1
 }
 
 /// Builds a bounded `SiftPreaggReadSpec` from star fact predicates (`two_preagg_star_read_spec`).
@@ -110,77 +107,68 @@ pub(crate) unsafe fn two_preagg_star_read_spec(
     spec: *mut CSiftPreaggReadSpec,
     key: &mut u64,
 ) -> *const CSiftPreaggReadSpec {
-    *key = 0;
-    if ctx.is_null() || o.is_null() || cd.is_null() || spec.is_null() {
-        return ptr::null();
-    }
-    // SAFETY: `o` is non-null.
-    if unsafe { (*o).rows_pass } {
-        return ptr::null();
-    }
-    let mut sv = CTwoStarReadView {
-        pred: ptr::null(),
-        npred: 0,
-        pred_dim: ptr::null(),
-        dict: ptr::null(),
-    };
-    // SAFETY: non-throwing accessor.
-    unsafe { sift_f2e_pg_two_star_read_view(ctx, &mut sv) };
-    // SAFETY: zeroes `spec`.
-    unsafe { ptr::write_bytes(spec, 0, 1) };
-    // SAFETY: `cd` and `spec` are valid.
-    // SAFETY: `spec` is valid.
-    let (cdr, spr) = unsafe { (&*cd, &mut *spec) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *key = 0;
+        if ctx.is_null() || o.is_null() || cd.is_null() || spec.is_null() {
+            return ptr::null();
+        }
+        if (*o).rows_pass {
+            return ptr::null();
+        }
+        let mut sv = CTwoStarReadView {
+            pred: ptr::null(),
+            npred: 0,
+            pred_dim: ptr::null(),
+            dict: ptr::null(),
+        };
+        sift_f2e_pg_two_star_read_view(ctx, &mut sv);
+        ptr::write_bytes(spec, 0, 1);
+        let (cdr, spr) = (&*cd, &mut *spec);
 
-    if sv.npred > 0 && !sv.pred.is_null() && !sv.pred_dim.is_null() {
-        // SAFETY: `sv.pred` holds `sv.npred` entries.
-        let preds = unsafe { slice::from_raw_parts(sv.pred, sv.npred as usize) };
-        for (k, p) in preds.iter().enumerate() {
-            // SAFETY: `k < sv.npred` within `sv.pred_dim`.
-            let d = unsafe { *sv.pred_dim.add(k) };
-            if d < 0 {
-                continue;
-            }
-            // SAFETY: applies predicate bound to `spec`.
-            unsafe { sift_agg_preagg_apply_pred_bound(cd, sv.dict, d, p, spec) };
-            let du = d as usize;
-            let b = &mut spr.dim_bound[du];
-            if p.op == SIFT_COLOP_IN
-                && cdr.dim_kind[du] == SIFT_PDIM_INT64
-                && b.nspans == 0
-                && p.nvals > 1
-                && p.nvals <= c_int::from(u16::MAX)
-            {
-                let mut nsp = 0u16;
-                // SAFETY: PG_TRY-guarded C helper caches sorted unique IN values in `ctx->validation_mem`.
-                let vals = unsafe {
-                    sift_f2e_pg_two_star_in_values(
+        if sv.npred > 0 && !sv.pred.is_null() && !sv.pred_dim.is_null() {
+            let preds = slice::from_raw_parts(sv.pred, sv.npred as usize);
+            for (k, p) in preds.iter().enumerate() {
+                let d = *sv.pred_dim.add(k);
+                if d < 0 {
+                    continue;
+                }
+                sift_agg_preagg_apply_pred_bound(cd, sv.dict, d, p, spec);
+                let du = d as usize;
+                let b = &mut spr.dim_bound[du];
+                if p.op == SIFT_COLOP_IN
+                    && cdr.dim_kind[du] == SIFT_PDIM_INT64
+                    && b.nspans == 0
+                    && p.nvals > 1
+                    && p.nvals <= c_int::from(u16::MAX)
+                {
+                    let mut nsp = 0u16;
+                    let vals = sift_f2e_pg_two_star_in_values(
                         ctx,
                         k as c_int,
                         p.vals,
                         p.nvals,
                         &mut nsp,
                         SiftErrBuf::uninit_header().as_mut_ptr(),
-                    )
-                };
-                if !vals.is_null() {
-                    b.nspans = nsp;
-                    b.span_lo = vals;
-                    b.span_hi = vals;
+                    );
+                    if !vals.is_null() {
+                        b.nspans = nsp;
+                        b.span_lo = vals;
+                        b.span_hi = vals;
+                    }
                 }
             }
         }
+        if spr.bound_mask == 0 {
+            return ptr::null();
+        }
+        spr.dim_mask = u16::MAX;
+        spr.meas_mask = u16::MAX;
+        spr.sketch_mask = u16::MAX;
+        spr.dist_mask = u64::MAX;
+        spr.need_bins = true;
+        spr.need_fact = true;
+        *key = spec_key(cdr, spr);
+        spec
     }
-    if spr.bound_mask == 0 {
-        return ptr::null();
-    }
-    spr.dim_mask = u16::MAX;
-    spr.meas_mask = u16::MAX;
-    spr.sketch_mask = u16::MAX;
-    spr.dist_mask = u64::MAX;
-    spr.need_bins = true;
-    spr.need_fact = true;
-    // SAFETY: hashes `spec` bounds.
-    unsafe { *key = spec_key(cdr, spr) };
-    spec
 }

@@ -126,31 +126,29 @@ pub(crate) unsafe fn ensure_u32_buf(
     cap: *mut u32,
     need: u32,
 ) -> bool {
-    // SAFETY: caller guarantees `cap` and `buf` are valid.
-    let cur_cap = unsafe { *cap };
-    if need <= cur_cap {
-        return true;
-    }
-    let bytes = (need as usize) * core::mem::size_of::<u32>();
-    // SAFETY: `buf` is valid.
-    let old_ptr = unsafe { *buf };
-    let new_ptr = if old_ptr.is_null() {
-        // SAFETY: allocates in `pcx`.
-        unsafe { host_alloc_in(pcx, bytes, 4, false) }
-    } else {
-        // SAFETY: reallocates existing host buffer.
-        unsafe { host_realloc_ptr(old_ptr.cast::<c_void>(), bytes) }
-    }
-    .cast::<u32>();
-    if new_ptr.is_null() {
-        return false;
-    }
-    // SAFETY: updates caller pointers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let cur_cap = *cap;
+        if need <= cur_cap {
+            return true;
+        }
+        let bytes = (need as usize) * core::mem::size_of::<u32>();
+        let old_ptr = *buf;
+        let new_ptr = if old_ptr.is_null() {
+            host_alloc_in(pcx, bytes, 4, false)
+        } else {
+            host_realloc_ptr(old_ptr.cast::<c_void>(), bytes)
+        }
+        .cast::<u32>();
+        if new_ptr.is_null() {
+            return false;
+        }
+
         *buf = new_ptr;
         *cap = need;
+
+        true
     }
-    true
 }
 
 /// Returns the bin stride for a truncated timestamp/date preagg dimension kind.
@@ -164,7 +162,7 @@ pub(crate) const fn preagg_trunc_stride(kind: u8) -> i64 {
 /// # Safety
 /// `dict.off` and `dict.bytes` must be valid when non-null for `dict.n` entries.
 #[inline]
-pub(crate) unsafe fn dict_lookup_str(
+pub(crate) fn dict_lookup_str(
     dict: &sift_pg_agg_exec::CSiftGranuleDict,
     key: i64,
 ) -> Option<(*const c_char, u32)> {

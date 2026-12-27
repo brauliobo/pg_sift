@@ -695,84 +695,84 @@ pub unsafe extern "C" fn sift_rs_tier_test_evict_cache(relid: u32) -> i64 {
 /// Backing entrypoint for `sift_test_tier_batch`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_test_batch(relid: u32, want_shared: bool) -> i64 {
-    run_pg_out(ptr::null_mut(), 0, || {
-        let g = open_test_target(relid)?;
-        let mut n = 0i32;
-        let refs_p = unsafe { tier_refs_impl(g.rel, &mut n)? };
-        if n != 1 {
-            return Err(SiftError::invariant("sift: expected one remote part"));
-        }
-        let r0 = unsafe { &*refs_p };
-        let mut policy = CSiftTierPolicy::default();
-        unsafe { tier_policy_by_id_impl(g.rel, r0.policy_id, &mut policy)? };
-        let via = CTierVia {
-            be: unsafe { sift_tier_backend(&policy) },
-            cache: unsafe { sift_tier_cache(&policy) },
-        };
-        let mut key: [c_char; 160] = [0; 160];
-        unsafe { sift_tier_ref_key(key.as_mut_ptr(), key.len(), policy.scope_id, r0) };
-        let mut remote = ptr::null_mut();
-        let mut err = SiftTierErrC::default();
-        if unsafe { sift_tier_remote_open(&via, key.as_ptr(), r0, &mut remote, &mut err) }
-            != SIFT_TIER_OK
-        {
-            tier_raise_err(err.code, &err, "cannot open the remote part")?;
-        }
-        let stats = unsafe { &*sift_tier_cache_stats(via.cache.cast()) };
-        let (hits, misses, shared_hits) = (stats.hits, stats.misses, stats.shared_hits);
-        let rem = unsafe { &*remote };
-        if rem.hdr.nranges == 0 {
-            unsafe { sift_tier_remote_close(remote) };
-            return Err(SiftError::invariant("sift: expected a checksum range"));
-        }
-        let off0 = unsafe { (*rem.ranges).off };
-        let reqs = [
-            CByteRange {
-                off: off0,
-                len: 1,
-                dst_off: 0,
-            },
-            CByteRange {
-                off: off0,
-                len: 1,
-                dst_off: 1,
-            },
-            CByteRange {
-                off: off0,
-                len: 1,
-                dst_off: 2,
-            },
-        ];
-        let mut bytes: [c_char; 3] = [0; 3];
-        let rc = unsafe {
-            sift_tier_remote_read_ranges(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        run_pg_out(ptr::null_mut(), 0, || {
+            let g = open_test_target(relid)?;
+            let mut n = 0i32;
+            let refs_p = tier_refs_impl(g.rel, &mut n)?;
+            if n != 1 {
+                return Err(SiftError::invariant("sift: expected one remote part"));
+            }
+            let r0 = &*refs_p;
+            let mut policy = CSiftTierPolicy::default();
+            tier_policy_by_id_impl(g.rel, r0.policy_id, &mut policy)?;
+            let via = CTierVia {
+                be: sift_tier_backend(&policy),
+                cache: sift_tier_cache(&policy),
+            };
+            let mut key: [c_char; 160] = [0; 160];
+            sift_tier_ref_key(key.as_mut_ptr(), key.len(), policy.scope_id, r0);
+            let mut remote = ptr::null_mut();
+            let mut err = SiftTierErrC::default();
+            if sift_tier_remote_open(&via, key.as_ptr(), r0, &mut remote, &mut err) != SIFT_TIER_OK
+            {
+                tier_raise_err(err.code, &err, "cannot open the remote part")?;
+            }
+            let stats = &*sift_tier_cache_stats(via.cache.cast());
+            let (hits, misses, shared_hits) = (stats.hits, stats.misses, stats.shared_hits);
+            let rem = &*remote;
+            if rem.hdr.nranges == 0 {
+                sift_tier_remote_close(remote);
+                return Err(SiftError::invariant("sift: expected a checksum range"));
+            }
+            let off0 = (*rem.ranges).off;
+            let reqs = [
+                CByteRange {
+                    off: off0,
+                    len: 1,
+                    dst_off: 0,
+                },
+                CByteRange {
+                    off: off0,
+                    len: 1,
+                    dst_off: 1,
+                },
+                CByteRange {
+                    off: off0,
+                    len: 1,
+                    dst_off: 2,
+                },
+            ];
+            let mut bytes: [c_char; 3] = [0; 3];
+            let rc = sift_tier_remote_read_ranges(
                 &via,
                 remote,
                 reqs.as_ptr(),
                 3,
                 bytes.as_mut_ptr(),
                 &mut err,
-            )
-        };
-        unsafe { sift_tier_remote_close(remote) };
-        if rc != SIFT_TIER_OK {
-            tier_raise_err(err.code, &err, "cannot read the remote part")?;
-        }
-        if bytes[0] != bytes[1] || bytes[1] != bytes[2] {
-            return Err(SiftError::invariant("sift: overlapping reads disagree"));
-        }
-        let st_now = unsafe { &*sift_tier_cache_stats(via.cache.cast()) };
-        if want_shared {
-            let v = if st_now.shared_hits > shared_hits {
-                st_now.shared_hits - shared_hits
+            );
+            sift_tier_remote_close(remote);
+            if rc != SIFT_TIER_OK {
+                tier_raise_err(err.code, &err, "cannot read the remote part")?;
+            }
+            if bytes[0] != bytes[1] || bytes[1] != bytes[2] {
+                return Err(SiftError::invariant("sift: overlapping reads disagree"));
+            }
+            let st_now = &*sift_tier_cache_stats(via.cache.cast());
+            if want_shared {
+                let v = if st_now.shared_hits > shared_hits {
+                    st_now.shared_hits - shared_hits
+                } else {
+                    st_now.shared_hits
+                };
+                Ok(v as i64)
             } else {
-                st_now.shared_hits
-            };
-            Ok(v as i64)
-        } else {
-            Ok(((st_now.hits - hits) + (st_now.misses - misses)) as i64)
-        }
-    })
+                Ok(((st_now.hits - hits) + (st_now.misses - misses)) as i64)
+            }
+        })
+    }
 }
 
 /// # Safety

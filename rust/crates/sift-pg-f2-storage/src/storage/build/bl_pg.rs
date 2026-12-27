@@ -247,9 +247,10 @@ pub unsafe extern "C" fn sift_rs_l0_apply_page(
     rec_raw: *const c_void,
     batch: *const c_char,
 ) {
-    let rec = unsafe { &*rec_raw.cast::<CXlL0Append>() };
-    if rec.is_new != 0 {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rec = &*rec_raw.cast::<CXlL0Append>();
+        if rec.is_new != 0 {
             sift_r3_pf_page_init_part(page, SIFT_PT_L0_SLAB, rec.part_gen, rec.part_id);
             let sl = sift_r3_pf_page_data(page).cast::<u8>();
             *sl.cast::<u32>() = SIFT_L0_SLAB_MAGIC;
@@ -260,8 +261,7 @@ pub unsafe extern "C" fn sift_rs_l0_apply_page(
             *sl.add(32).cast::<u64>() = 0;
             sift_r3_pf_page_set_used(page, SIZEOF_L0_SLAB_HDR);
         }
-    }
-    unsafe {
+
         l0_write_batch_to_page(
             page,
             batch,

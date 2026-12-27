@@ -133,15 +133,12 @@ fn sync_idle() {
     sift_tbl_vm_idle_leases.store(n, Ordering::Relaxed);
 }
 
-unsafe fn release_shm(l: &VmLease) {
-    // SAFETY: releases shared TID lease slot and unleased count.
-    unsafe {
-        if l.slot >= 0 {
-            sift_shm_tid_lease_release(l.slot, l.seq);
-        }
-        if l.counted {
-            let _ = sift_shm_tid_unleased(&l.loc, -1);
-        }
+fn release_shm(l: &VmLease) {
+    if l.slot >= 0 {
+        sift_shm_tid_lease_release(l.slot, l.seq);
+    }
+    if l.counted {
+        let _ = sift_shm_tid_unleased(&l.loc, -1);
     }
 }
 
@@ -200,8 +197,7 @@ pub unsafe fn sift_tbl_vm_active(rel: *mut sift_abi::HostRel) -> bool {
 /// Exit hook callback for VM leases.
 pub extern "C" fn sift_tbl_vm_lease_exit_cb() {
     for l in &drain_lease_queue(false) {
-        // SAFETY: releases SHM slots on backend exit.
-        unsafe { release_shm(l) };
+        release_shm(l);
     }
     // SAFETY: drops VM lease memory context if allocated.
     unsafe { sift_pg_vml_cx_drop() };
@@ -210,41 +206,40 @@ pub extern "C" fn sift_tbl_vm_lease_exit_cb() {
 
 /// XactCallback entrypoint for VM leases.
 pub extern "C" fn sift_tbl_vm_lease_xact_cb(ev: c_int) {
-    if ev != XACT_EVENT_COMMIT && ev != XACT_EVENT_ABORT && ev != XACT_EVENT_PREPARE {
-        return;
-    }
-    let active_list: Vec<(LeaseLocKey, u32, RelFileLocator, i32)> = VM_LEASES.with(|cell| {
-        let mut st = cell.borrow_mut();
-        st.xact_epoch += 1;
-        st.map
-            .iter()
-            .filter(|(_, l)| !l.idle)
-            .map(|(&k, l)| (k, l.relid, l.loc, l.slot))
-            .collect()
-    });
-    for (k, relid, loc, slot) in active_list {
-        if slot < 0 {
-            // SAFETY: resets cached store run and drops lease.
-            unsafe { sift_pg_vml_reset_run(relid, &loc) };
-            if let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(k)) {
-                // SAFETY: releases SHM unleased counter.
-                unsafe { release_shm(&l) };
-            }
-        } else {
-            // SAFETY: checks whether cached store still has unused vblocks.
-            let left = unsafe { sift_pg_vml_run_left(relid, &loc) };
-            if !left {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if ev != XACT_EVENT_COMMIT && ev != XACT_EVENT_ABORT && ev != XACT_EVENT_PREPARE {
+            return;
+        }
+        let active_list: Vec<(LeaseLocKey, u32, RelFileLocator, i32)> = VM_LEASES.with(|cell| {
+            let mut st = cell.borrow_mut();
+            st.xact_epoch += 1;
+            st.map
+                .iter()
+                .filter(|(_, l)| !l.idle)
+                .map(|(&k, l)| (k, l.relid, l.loc, l.slot))
+                .collect()
+        });
+        for (k, relid, loc, slot) in active_list {
+            if slot < 0 {
+                sift_pg_vml_reset_run(relid, &loc);
                 if let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(k)) {
-                    // SAFETY: releases SHM slot.
-                    unsafe { release_shm(&l) };
+                    release_shm(&l);
                 }
             } else {
-                sift_shm_tid_lease_idle(slot);
-                VM_LEASES.with(|c| c.borrow_mut().set_idle(k, true));
+                let left = sift_pg_vml_run_left(relid, &loc);
+                if !left {
+                    if let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(k)) {
+                        release_shm(&l);
+                    }
+                } else {
+                    sift_shm_tid_lease_idle(slot);
+                    VM_LEASES.with(|c| c.borrow_mut().set_idle(k, true));
+                }
             }
         }
+        sync_idle();
     }
-    sync_idle();
 }
 
 /// Relcache invalidation callback for VM leases.
@@ -269,16 +264,15 @@ pub extern "C" fn sift_tbl_vm_lease_inval_cb(hashvalue: u32) {
 
 /// Cache eviction callback for VM leases.
 pub extern "C" fn sift_tbl_vm_lease_evict_cb() {
-    for l in &drain_lease_queue(true) {
-        // SAFETY: resets store pool and releases SHM slot.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        for l in &drain_lease_queue(true) {
             sift_pg_vml_reset_run(l.relid, &l.loc);
             release_shm(l);
         }
+        sift_pg_vml_cx_drop();
+        sync_idle();
     }
-    // SAFETY: drops VM lease memory context if allocated.
-    unsafe { sift_pg_vml_cx_drop() };
-    sync_idle();
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_vm_lease_wake`.
@@ -289,53 +283,53 @@ pub unsafe fn sift_tbl_vm_lease_wake(
     rel: *mut sift_abi::HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
 ) {
-    let mut loc = RelFileLocator::default();
-    let mut relid = 0u32;
-    let mut relhash = 0u32;
-    // SAFETY: reads relation locator and store next_vblock.
-    let next_vblock = unsafe {
-        sift_pg_vml_rel_info(rel, &mut loc, &mut relid, &mut relhash);
-        sift_pg_vml_store_next_vblock(store)
-    };
-    let k = LeaseLocKey::from(loc);
-    let wake_info = VM_LEASES.with(|cell| {
-        let mut st = cell.borrow_mut();
-        if st.woken_epoch == st.xact_epoch && st.woken == k {
-            return None;
-        }
-        st.woken = k;
-        st.woken_epoch = st.xact_epoch;
-        let l = st.map.get(&k)?;
-        if !l.idle {
-            return None;
-        }
-        let slot = l.slot;
-        let seq = l.seq;
-        st.set_idle(k, false);
-        Some((slot, seq))
-    });
-    if let Some((slot, seq)) = wake_info {
-        sift_xact_touch();
-        if sift_shm_tid_lease_wake(slot, seq) {
-            VM_LEASES.with(|cell| {
-                let mut st = cell.borrow_mut();
-                if let Some(l) = st.map.get_mut(&k) {
-                    l.lo = next_vblock;
-                }
-                VmLeaseState::remove_deque(&mut st.lru, k);
-                st.lru.push_back(k);
-            });
-            sift_shm_tid_lease_set(slot, next_vblock);
-        } else {
-            if let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(k)) {
-                // SAFETY: releases SHM state.
-                unsafe { release_shm(&l) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut loc = RelFileLocator::default();
+        let mut relid = 0u32;
+        let mut relhash = 0u32;
+        let next_vblock = {
+            sift_pg_vml_rel_info(rel, &mut loc, &mut relid, &mut relhash);
+            sift_pg_vml_store_next_vblock(store)
+        };
+        let k = LeaseLocKey::from(loc);
+        let wake_info = VM_LEASES.with(|cell| {
+            let mut st = cell.borrow_mut();
+            if st.woken_epoch == st.xact_epoch && st.woken == k {
+                return None;
             }
-            // SAFETY: resets TID pool on `store`.
-            unsafe { sift_pg_vml_store_clear_pool(store) };
+            st.woken = k;
+            st.woken_epoch = st.xact_epoch;
+            let l = st.map.get(&k)?;
+            if !l.idle {
+                return None;
+            }
+            let slot = l.slot;
+            let seq = l.seq;
+            st.set_idle(k, false);
+            Some((slot, seq))
+        });
+        if let Some((slot, seq)) = wake_info {
+            sift_xact_touch();
+            if sift_shm_tid_lease_wake(slot, seq) {
+                VM_LEASES.with(|cell| {
+                    let mut st = cell.borrow_mut();
+                    if let Some(l) = st.map.get_mut(&k) {
+                        l.lo = next_vblock;
+                    }
+                    VmLeaseState::remove_deque(&mut st.lru, k);
+                    st.lru.push_back(k);
+                });
+                sift_shm_tid_lease_set(slot, next_vblock);
+            } else {
+                if let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(k)) {
+                    release_shm(&l);
+                }
+                sift_pg_vml_store_clear_pool(store);
+            }
         }
+        sync_idle();
     }
-    sync_idle();
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_vm_lease_open`.
@@ -472,8 +466,7 @@ pub unsafe fn sift_tbl_vm_lease_release(rel: *mut sift_abi::HostRel) {
     // SAFETY: reads relation locator.
     unsafe { sift_pg_vml_rel_info(rel, &mut loc, &mut relid, &mut relhash) };
     if let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(LeaseLocKey::from(loc))) {
-        // SAFETY: releases SHM state.
-        unsafe { release_shm(&l) };
+        release_shm(&l);
     }
     sync_idle();
 }

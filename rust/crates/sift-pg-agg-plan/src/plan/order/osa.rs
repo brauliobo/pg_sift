@@ -341,37 +341,36 @@ pub unsafe extern "C" fn sift_ca_osa_hold_pair(
     value: usize,
     count: i64,
 ) {
-    rs_void(|| {
-        // SAFETY: `arg` points to `RsOsaHeld`.
-        let h = unsafe { &mut *arg.cast::<RsOsaHeld>() };
-        let mut need_tell = false;
-        unsafe { osa_ship_note_pair_inner(h.rs, sid, &mut need_tell) };
-        if need_tell {
-            let mut f = 0i32;
-            let mut o = 0i64;
-            unsafe { buffile_tell(h.pairs, &mut f, &mut o) };
-            unsafe { osa_ship_pos_set_inner(h.rs, sid, f, o, 0, false) };
-        }
-        let mut sa = ca::Serialize::default();
-        sa.oid0 = 2;
-        sa.value0 = value as u64;
-        sa.flag0 = h.typbyval;
-        sa.index0 = i32::from(h.typlen);
-        sa.execute()?;
-        let buf = sa.arg0.cast::<u8>();
-        let len = sa.oid0;
-        let write_res: Result<(), SiftError> = (|| {
-            unsafe {
-                sift_pg_base::c_host::buffile_write(h.pairs, (&raw const count).cast::<u8>(), 8)
-            }?;
-            unsafe {
-                sift_pg_base::c_host::buffile_write(h.pairs, (&raw const len).cast::<u8>(), 4)
-            }?;
-            unsafe { sift_pg_base::c_host::buffile_write(h.pairs, buf, len as usize) }
-        })();
-        pg_free(buf.cast());
-        write_res
-    });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        rs_void(|| {
+            let h = &mut *arg.cast::<RsOsaHeld>();
+            let mut need_tell = false;
+            osa_ship_note_pair_inner(h.rs, sid, &mut need_tell);
+            if need_tell {
+                let mut f = 0i32;
+                let mut o = 0i64;
+                buffile_tell(h.pairs, &mut f, &mut o);
+                osa_ship_pos_set_inner(h.rs, sid, f, o, 0, false);
+            }
+            let mut sa = ca::Serialize::default();
+            sa.oid0 = 2;
+            sa.value0 = value as u64;
+            sa.flag0 = h.typbyval;
+            sa.index0 = i32::from(h.typlen);
+            sa.execute()?;
+            let buf = sa.arg0.cast::<u8>();
+            let len = sa.oid0;
+            let write_res: Result<(), SiftError> = (|| {
+                sift_pg_base::c_host::buffile_write(h.pairs, (&raw const count).cast::<u8>(), 8)?;
+
+                sift_pg_base::c_host::buffile_write(h.pairs, (&raw const len).cast::<u8>(), 4)?;
+                sift_pg_base::c_host::buffile_write(h.pairs, buf, len as usize)
+            })();
+            pg_free(buf.cast());
+            write_res
+        });
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -490,11 +489,15 @@ pub unsafe extern "C" fn agg_osa_put(
             }
         }
         let mut no = 0i64;
-        unsafe { buffile_tell(h.pairs, &mut file, &mut no) };
-        unsafe { osa_ship_pos_set_inner(h.rs, sid, file, no, left, true) };
+        unsafe {
+            buffile_tell(h.pairs, &mut file, &mut no);
+            osa_ship_pos_set_inner(h.rs, sid, file, no, left, true);
+        }
         let dst = unsafe { (*buf).buf.add(header) };
-        unsafe { ptr::copy_nonoverlapping((&raw const npairs).cast::<u8>(), dst, 4) };
-        unsafe { (*out).v1 = 1 };
+        unsafe {
+            ptr::copy_nonoverlapping((&raw const npairs).cast::<u8>(), dst, 4);
+            (*out).v1 = 1;
+        }
         Ok(left > 0)
     })
 }

@@ -26,46 +26,46 @@ pub(crate) unsafe fn col_gorder_chunks_impl(
     flags: u32,
     complete_only: bool,
 ) -> Result<f64, SiftError> {
-    let RcFoldCtx { cx, .. } = unsafe { rc_fold_begin_ctx(index, 0)? };
-    let res: Result<f64, SiftError> = (|| {
-        let (snap, segs, nsegs, _, _, _, _, _, _) =
-            unsafe { dir_read_snap(index, 1, false, false)? };
-        let mut total = 0.0f64;
-        let loop_res: Result<(), SiftError> = (|| {
-            if nsegs > 0 && !segs.is_null() {
-                let slice = unsafe { core::slice::from_raw_parts(segs, nsegs as usize) };
-                let mut heb_g = SiftErrBuf::default();
-                for e in slice {
-                    if e.kind == SIFT_SEG_IMMUTABLE {
-                        let seg = unsafe { cseg_open_impl(index, e as *const SiftSegEntry, cx)? };
-                        let mut c = 0.0f64;
-                        let st = unsafe {
-                            sift_rs_cseg_gorder_chunks(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let RcFoldCtx { cx, .. } = rc_fold_begin_ctx(index, 0)?;
+        let res: Result<f64, SiftError> = (|| {
+            let (snap, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(index, 1, false, false)?;
+            let mut total = 0.0f64;
+            let loop_res: Result<(), SiftError> = (|| {
+                if nsegs > 0 && !segs.is_null() {
+                    let slice = core::slice::from_raw_parts(segs, nsegs as usize);
+                    let mut heb_g = SiftErrBuf::default();
+                    for e in slice {
+                        if e.kind == SIFT_SEG_IMMUTABLE {
+                            let seg = cseg_open_impl(index, e as *const SiftSegEntry, cx)?;
+                            let mut c = 0.0f64;
+                            let st = sift_rs_cseg_gorder_chunks(
                                 seg,
                                 leaf,
                                 flags,
                                 complete_only,
                                 &mut c,
                                 &mut heb_g,
-                            )
-                        };
-                        let cr = unsafe { cseg_close_impl(seg) };
-                        check_host_st(st, &heb_g)?;
-                        cr?;
-                        total += c;
+                            );
+                            let cr = cseg_close_impl(seg);
+                            check_host_st(st, &heb_g)?;
+                            cr?;
+                            total += c;
+                        }
                     }
                 }
+                Ok(())
+            })();
+            if !snap.is_null() {
+                crate::execution_kernels::sift_dir_free(snap);
             }
-            Ok(())
+            loop_res?;
+            Ok(total)
         })();
-        if !snap.is_null() {
-            unsafe { crate::execution_kernels::sift_dir_free(snap) };
-        }
-        loop_res?;
-        Ok(total)
-    })();
-    unsafe { mcxt_delete(cx) };
-    res
+        mcxt_delete(cx);
+        res
+    }
 }
 
 pub unsafe fn col_pre_stats_impl(
@@ -125,87 +125,84 @@ unsafe fn col_index_meta_impl(
     index: *mut HostRel,
     memo: *mut SiftColLeafMemoC,
 ) -> Result<*mut c_void, SiftError> {
-    let mut plan = 0u64;
-    let cx = unsafe { sift_col_plan_memo(&mut plan) };
-    let (key, _, _, _) = unsafe { rc_index_info(index)? };
-    let has_memo = !memo.is_null();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut plan = 0u64;
+        let cx = sift_col_plan_memo(&mut plan);
+        let (key, _, _, _) = rc_index_info(index)?;
+        let has_memo = !memo.is_null();
 
-    if cx.is_null() {
-        let (meta, snap) = unsafe { rc_index_meta_read_rs(index)? };
-        let lres = if has_memo {
-            leaf_cache_entry(index, snap.cast()).map(|(l0, _, l1, _)| (l0, l1))
-        } else {
-            Ok((ptr::null(), ptr::null()))
-        };
-        if !snap.is_null() {
-            unsafe { crate::execution_kernels::sift_dir_free(snap) };
-        }
-        let (l0, l1) = lres?;
-        if has_memo {
-            unsafe {
-                (*memo).leaves = l0.cast();
-                (*memo).scope_leaves = l1.cast();
-            }
-        }
-        return Ok(meta);
-    }
-
-    let cached = with_cache_state(|st| {
-        if st.meta_plan != plan {
-            st.meta_memo.clear();
-            st.meta_plan = plan;
-        }
-        st.meta_memo
-            .get(&key)
-            .map(|m| (m.meta, m.leaves, m.scope_leaves))
-    });
-    if let Some((meta, leaves, scope_leaves)) = cached {
-        if has_memo {
-            unsafe {
-                (*memo).leaves = leaves.cast();
-                (*memo).scope_leaves = scope_leaves.cast();
-            }
-        }
-        return Ok(meta);
-    }
-
-    let old = unsafe { crate::execution_kernels::sift_r3_mcxt_switch(cx) };
-    let read_r = unsafe { rc_index_meta_read_rs(index) };
-    let (meta, lres) = match read_r {
-        Ok((meta, snap)) => {
-            let lr = if has_memo {
+        if cx.is_null() {
+            let (meta, snap) = rc_index_meta_read_rs(index)?;
+            let lres = if has_memo {
                 leaf_cache_entry(index, snap.cast()).map(|(l0, _, l1, _)| (l0, l1))
             } else {
                 Ok((ptr::null(), ptr::null()))
             };
             if !snap.is_null() {
-                unsafe { crate::execution_kernels::sift_dir_free(snap) };
+                crate::execution_kernels::sift_dir_free(snap);
             }
-            (meta, lr)
+            let (l0, l1) = lres?;
+            if has_memo {
+                (*memo).leaves = l0.cast();
+                (*memo).scope_leaves = l1.cast();
+            }
+            return Ok(meta);
         }
-        Err(e) => (ptr::null_mut(), Err(e)),
-    };
-    unsafe { crate::execution_kernels::sift_r3_mcxt_switch(old) };
-    let (l0, l1) = lres?;
-    with_cache_state(|st| {
-        if st.meta_plan == plan {
-            st.meta_memo.insert(
-                key,
-                MetaMemoEntry {
-                    meta,
-                    leaves: l0,
-                    scope_leaves: l1,
-                },
-            );
+
+        let cached = with_cache_state(|st| {
+            if st.meta_plan != plan {
+                st.meta_memo.clear();
+                st.meta_plan = plan;
+            }
+            st.meta_memo
+                .get(&key)
+                .map(|m| (m.meta, m.leaves, m.scope_leaves))
+        });
+        if let Some((meta, leaves, scope_leaves)) = cached {
+            if has_memo {
+                (*memo).leaves = leaves.cast();
+                (*memo).scope_leaves = scope_leaves.cast();
+            }
+            return Ok(meta);
         }
-    });
-    if has_memo {
-        unsafe {
+
+        let old = crate::execution_kernels::sift_r3_mcxt_switch(cx);
+        let read_r = rc_index_meta_read_rs(index);
+        let (meta, lres) = match read_r {
+            Ok((meta, snap)) => {
+                let lr = if has_memo {
+                    leaf_cache_entry(index, snap.cast()).map(|(l0, _, l1, _)| (l0, l1))
+                } else {
+                    Ok((ptr::null(), ptr::null()))
+                };
+                if !snap.is_null() {
+                    crate::execution_kernels::sift_dir_free(snap);
+                }
+                (meta, lr)
+            }
+            Err(e) => (ptr::null_mut(), Err(e)),
+        };
+        crate::execution_kernels::sift_r3_mcxt_switch(old);
+        let (l0, l1) = lres?;
+        with_cache_state(|st| {
+            if st.meta_plan == plan {
+                st.meta_memo.insert(
+                    key,
+                    MetaMemoEntry {
+                        meta,
+                        leaves: l0,
+                        scope_leaves: l1,
+                    },
+                );
+            }
+        });
+        if has_memo {
             (*memo).leaves = l0.cast();
             (*memo).scope_leaves = l1.cast();
         }
+        Ok(meta)
     }
-    Ok(meta)
 }
 
 /// Public C entrypoint `sift_col_leaf_stats`.
@@ -217,12 +214,10 @@ pub unsafe extern "C" fn sift_col_leaf_stats(
     index: *mut HostRel,
     scope: bool,
 ) -> *const SiftColLeafStatsC {
-    unsafe {
-        cache_value(|| {
-            let (ls0, _, ls1, _) = leaf_cache_entry(index, ptr::null())?;
-            Ok(if scope { ls1 } else { ls0 })
-        })
-    }
+    cache_value(|| {
+        let (ls0, _, ls1, _) = leaf_cache_entry(index, ptr::null())?;
+        Ok(if scope { ls1 } else { ls0 })
+    })
 }
 
 /// Public C entrypoint `sift_col_zones`.
@@ -231,12 +226,10 @@ pub unsafe extern "C" fn sift_col_leaf_stats(
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_zones(index: *mut HostRel, scope: bool) -> *const c_void {
-    unsafe {
-        cache_value(|| {
-            let (_, z0, _, z1) = leaf_cache_entry(index, ptr::null())?;
-            Ok(if scope { z1 } else { z0 })
-        })
-    }
+    cache_value(|| {
+        let (_, z0, _, z1) = leaf_cache_entry(index, ptr::null())?;
+        Ok(if scope { z1 } else { z0 })
+    })
 }
 
 /// Public C entrypoint `sift_col_index_meta`.
@@ -268,7 +261,7 @@ pub unsafe fn col_leaf_fold_check_impl(
     }
 }
 
-unsafe fn cache_value<T: Default>(read: impl FnOnce() -> Result<T, SiftError>) -> T {
+fn cache_value<T: Default>(read: impl FnOnce() -> Result<T, SiftError>) -> T {
     let mut out = T::default();
     unsafe {
         pg_result(ptr::null_mut(), || {

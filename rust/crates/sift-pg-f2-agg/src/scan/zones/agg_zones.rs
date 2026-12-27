@@ -88,7 +88,7 @@ pub(crate) fn index_col(in_r: &CSiftAggInput, att: i16) -> c_int {
 }
 
 #[inline]
-unsafe fn alloc_ge_le_preds(leaf: c_int, lo: i64, hi: i64) -> *mut SiftColPred {
+fn alloc_ge_le_preds(leaf: c_int, lo: i64, hi: i64) -> *mut SiftColPred {
     // SAFETY: allocates 2 `SiftColPred` and 2 `SiftColValue` in `CurrentMemoryContext`.
     unsafe {
         let preds = host_alloc_in(ptr::null_mut(), 2 * size_of::<SiftColPred>(), 8, false)
@@ -287,19 +287,19 @@ pub(crate) unsafe fn star_zone_tests_impl(
     n: *mut c_int,
     err: *mut SiftErrBuf,
 ) {
-    if star.is_null() {
-        return;
-    }
-    const MAX_PUSHED_KEYS: usize = SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS;
-    let mut att = [0i32; MAX_PUSHED_KEYS];
-    let mut key = [0i32; MAX_PUSHED_KEYS];
-    let mut xdim = [ptr::null::<c_void>(); MAX_PUSHED_KEYS];
-    let mut dim = [ptr::null::<c_void>(); MAX_PUSHED_KEYS];
-    // SAFETY: `CSiftStarPush` is POD/zero-initializable.
-    let mut push: [CSiftStarPush; MAX_PUSHED_KEYS] = unsafe { core::mem::zeroed() };
-    let mut np: c_int = 0;
-    // SAFETY: guarded PG helper fills push arrays.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if star.is_null() {
+            return;
+        }
+        const MAX_PUSHED_KEYS: usize = SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS;
+        let mut att = [0i32; MAX_PUSHED_KEYS];
+        let mut key = [0i32; MAX_PUSHED_KEYS];
+        let mut xdim = [ptr::null::<c_void>(); MAX_PUSHED_KEYS];
+        let mut dim = [ptr::null::<c_void>(); MAX_PUSHED_KEYS];
+        let mut push: [CSiftStarPush; MAX_PUSHED_KEYS] = core::mem::zeroed();
+        let mut np: c_int = 0;
+
         let _ = sift_pg_zones_eval_op(
             10,
             star,

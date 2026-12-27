@@ -55,44 +55,40 @@ pub unsafe extern "C" fn sift_agg_preagg_fcols_reset(
     f: *mut SiftPreaggFcols,
     pb: *const HostPreaggBlock,
 ) {
-    // SAFETY: `f` is valid.
-    let fr = unsafe { &mut *f };
-    // SAFETY: extracts `pb` fields.
-    let info = unsafe { read_pb_fcols_info(pb) };
-    // SAFETY: zeroes `fr.valid`.
-    unsafe { ptr::write_bytes(fr.valid, 0, (fr.nfcols as usize) * VEC_WORDS) };
-    // SAFETY: `info.cd` is valid.
-    let cd = unsafe { &*info.cd };
-    let fcol_dim = info.fcol_dim;
-    for (c, &d) in unsafe { sift_pg_base::guard::opt_slice(fcol_dim, fr.nfcols as usize) }
-        .iter()
-        .enumerate()
-    {
-        if d == -1 {
-            continue;
-        }
-        let mut fc = CFcolInfo::default();
-        // SAFETY: `c < fr.nfcols`.
-        unsafe { crate::abi_readers::fcol_at(fr.spec, c as c_int, &mut fc) };
-        let vtype = if d == -2 {
-            if fc.agg_class == SAGG_C_TEXT {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let fr = &mut *f;
+        let info = read_pb_fcols_info(pb);
+        ptr::write_bytes(fr.valid, 0, (fr.nfcols as usize) * VEC_WORDS);
+        let cd = &*info.cd;
+        let fcol_dim = info.fcol_dim;
+        for (c, &d) in sift_pg_base::guard::opt_slice(fcol_dim, fr.nfcols as usize)
+            .iter()
+            .enumerate()
+        {
+            if d == -1 {
+                continue;
+            }
+            let mut fc = CFcolInfo::default();
+            crate::abi_readers::fcol_at(fr.spec, c as c_int, &mut fc);
+            let vtype = if d == -2 {
+                if fc.agg_class == SAGG_C_TEXT {
+                    SVEC_STRVIEW
+                } else {
+                    SVEC_I64
+                }
+            } else if cd.dim_kind[d as usize] == SIFT_PDIM_DICT32 {
                 SVEC_STRVIEW
+            } else if cd.dim_kind[d as usize] == SIFT_PDIM_IMAGE32 {
+                if fc.typid == UUIDOID {
+                    SVEC_UUID
+                } else {
+                    SVEC_STRVIEW
+                }
             } else {
                 SVEC_I64
-            }
-        } else if cd.dim_kind[d as usize] == SIFT_PDIM_DICT32 {
-            SVEC_STRVIEW
-        } else if cd.dim_kind[d as usize] == SIFT_PDIM_IMAGE32 {
-            if fc.typid == UUIDOID {
-                SVEC_UUID
-            } else {
-                SVEC_STRVIEW
-            }
-        } else {
-            SVEC_I64
-        };
-        // SAFETY: `c < fr.nfcols`.
-        unsafe {
+            };
+
             let vp = fr.vec.add(c);
             *vp = crate::common::make_sift_vec(
                 (*vp).data,
@@ -117,57 +113,56 @@ pub unsafe extern "C" fn sift_agg_preagg_fcols_put(
     grp: *const CSiftPreaggGroupHdr,
     r: c_int,
 ) {
-    // SAFETY: `f` and `grp` are valid.
-    // SAFETY: `grp` is valid.
-    let (fr, gr) = unsafe { (&mut *f, &*grp) };
-    // SAFETY: extracts `pb` fields.
-    let info = unsafe { read_pb_fcols_info(pb) };
-    // SAFETY: `info.cd` is valid.
-    let cd = unsafe { &*info.cd };
-    let fcol_dim = info.fcol_dim;
-    let dict = info.dict;
-    let ru = r as usize;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (fr, gr) = (&mut *f, &*grp);
+        let info = read_pb_fcols_info(pb);
+        let cd = &*info.cd;
+        let fcol_dim = info.fcol_dim;
+        let dict = info.dict;
+        let ru = r as usize;
 
-    for (c, &d) in unsafe { sift_pg_base::guard::opt_slice(fcol_dim, fr.nfcols as usize) }
-        .iter()
-        .enumerate()
-    {
-        if d < 0 || ((gr.dim_null_mask >> (d as u32)) & 1) != 0 {
-            continue;
-        }
-        // SAFETY: `c < fr.nfcols` and `ru < VEC_LEN`.
-        unsafe {
-            let vp = fr.vec.add(c);
-            *(*vp).valid.add(ru >> 6) |= 1u64 << (ru & 63);
-            let du = d as usize;
-            if (*vp).r#type == SVEC_UUID {
-                let gd = &(*dict.add(du)).d;
-                let code = dict_code(gr.keys[du], gd);
-                let off = *gd.off.add(code as usize) as usize;
-                let src = gd.bytes.add(off).cast::<u8>();
-                let bytes = core::slice::from_raw_parts(src, 16);
-                let hi = u64::from_be_bytes([
-                    bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-                ]);
-                let lo = u64::from_be_bytes([
-                    bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14],
-                    bytes[15],
-                ]);
-                *(*vp).data.cast::<[u64; 2]>().add(ru) = [hi, lo];
-            } else if cd.dim_kind[du] == SIFT_PDIM_DATE_DAY {
-                let key = gr.keys[du];
-                let day = if !(SIFT_TS_MIN_VALID..SIFT_TS_END_VALID).contains(&key) {
-                    if key < 0 {
-                        i64::from(i32::MIN)
+        for (c, &d) in sift_pg_base::guard::opt_slice(fcol_dim, fr.nfcols as usize)
+            .iter()
+            .enumerate()
+        {
+            if d < 0 || ((gr.dim_null_mask >> (d as u32)) & 1) != 0 {
+                continue;
+            }
+            {
+                let vp = fr.vec.add(c);
+                *(*vp).valid.add(ru >> 6) |= 1u64 << (ru & 63);
+                let du = d as usize;
+                if (*vp).r#type == SVEC_UUID {
+                    let gd = &(*dict.add(du)).d;
+                    let code = dict_code(gr.keys[du], gd);
+                    let off = *gd.off.add(code as usize) as usize;
+                    let src = gd.bytes.add(off).cast::<u8>();
+                    let bytes = core::slice::from_raw_parts(src, 16);
+                    let hi = u64::from_be_bytes([
+                        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6],
+                        bytes[7],
+                    ]);
+                    let lo = u64::from_be_bytes([
+                        bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14],
+                        bytes[15],
+                    ]);
+                    *(*vp).data.cast::<[u64; 2]>().add(ru) = [hi, lo];
+                } else if cd.dim_kind[du] == SIFT_PDIM_DATE_DAY {
+                    let key = gr.keys[du];
+                    let day = if !(SIFT_TS_MIN_VALID..SIFT_TS_END_VALID).contains(&key) {
+                        if key < 0 {
+                            i64::from(i32::MIN)
+                        } else {
+                            i64::from(i32::MAX)
+                        }
                     } else {
-                        i64::from(i32::MAX)
-                    }
+                        pag_floor_div(key, SIFT_DATEBIN_DAY)
+                    };
+                    *(*vp).data.cast::<i64>().add(ru) = day;
                 } else {
-                    pag_floor_div(key, SIFT_DATEBIN_DAY)
-                };
-                *(*vp).data.cast::<i64>().add(ru) = day;
-            } else {
-                sift_agg_preagg_dict_str_vec(vp, dict.add(du), gr.keys[du], ru as u32);
+                    sift_agg_preagg_dict_str_vec(vp, dict.add(du), gr.keys[du], ru as u32);
+                }
             }
         }
     }
@@ -184,21 +179,19 @@ pub unsafe fn sift_agg_preagg_fcols_gather_star(
     dim_rows: *const [u32; VEC_LEN],
     n: u16,
 ) {
-    if f.is_null() {
-        return;
-    }
-    // SAFETY: `f` is valid.
-    let fr = unsafe { &mut *f };
-    // SAFETY: extracts `pb` fields.
-    let fcol_dim = unsafe { read_pb_fcols_info(pb) }.fcol_dim;
-    for c in 0..(fr.nfcols as usize) {
-        // SAFETY: `c < fr.nfcols`.
-        if unsafe { *fcol_dim.add(c) } != -2 {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if f.is_null() {
+            return;
         }
-        let mut fc = CFcolInfo::default();
-        // SAFETY: `c < fr.nfcols`.
-        unsafe {
+        let fr = &mut *f;
+        let fcol_dim = read_pb_fcols_info(pb).fcol_dim;
+        for c in 0..(fr.nfcols as usize) {
+            if *fcol_dim.add(c) != -2 {
+                continue;
+            }
+            let mut fc = CFcolInfo::default();
+
             crate::abi_readers::fcol_at(fr.spec, c as c_int, &mut fc);
             let vp = fr.vec.add(c);
             ptr::write_bytes((*vp).valid, 0, VEC_WORDS);
@@ -228,29 +221,27 @@ pub unsafe extern "C" fn sift_agg_preagg_cells_to(
     acc: *const CAggAcc,
     n: u16,
 ) {
-    let (mut eval_mask, agg_mode) = if !pb.is_null() {
-        // SAFETY: `pb` is non-null.
-        let info = unsafe { read_pb_fcols_info(pb) };
-        (info.eval_mask, info.agg_mode)
-    } else {
-        (0u64, ptr::null())
-    };
-    if f.is_null() {
-        eval_mask = 0;
-    }
-    let argvec = if eval_mask != 0 {
-        // SAFETY: `f` is non-null.
-        let fr = unsafe { &mut *f };
-        for c in 0..(fr.nfcols as usize) {
-            // SAFETY: `c < fr.nfcols`.
-            unsafe { (*fr.vec.add(c)).len = n };
-        }
-        fr.argvec as *const *mut CSiftVec
-    } else {
-        ptr::null()
-    };
-    // SAFETY: calls PG_TRY-guarded `sift_agg_group_update_cells_prov`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (mut eval_mask, agg_mode) = if !pb.is_null() {
+            let info = read_pb_fcols_info(pb);
+            (info.eval_mask, info.agg_mode)
+        } else {
+            (0u64, ptr::null())
+        };
+        if f.is_null() {
+            eval_mask = 0;
+        }
+        let argvec = if eval_mask != 0 {
+            let fr = &mut *f;
+            for c in 0..(fr.nfcols as usize) {
+                (*fr.vec.add(c)).len = n;
+            }
+            fr.argvec as *const *mut CSiftVec
+        } else {
+            ptr::null()
+        };
+
         sift_f2e_pg_group_update_cells_prov(
             g,
             n,
@@ -260,8 +251,8 @@ pub unsafe extern "C" fn sift_agg_preagg_cells_to(
             eval_mask,
             agg_mode,
             SiftErrBuf::uninit_header().as_mut_ptr(),
-        )
-    };
+        );
+    }
 }
 
 /// Deliver `n` distinct values of aggregate `agg` into `g`.
@@ -277,15 +268,16 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_to(
     v: *mut CSiftVec,
     n: u16,
 ) {
-    let mut eval_mask = 0u64;
-    if !f.is_null() && !pb.is_null() {
-        let mut cd = ptr::null();
-        let mut fcol_dim = ptr::null();
-        let mut dict = ptr::null();
-        let mut res_mask = 0u64;
-        let mut agg_mode = ptr::null();
-        // SAFETY: `pb` is non-null.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eval_mask = 0u64;
+        if !f.is_null() && !pb.is_null() {
+            let mut cd = ptr::null();
+            let mut fcol_dim = ptr::null();
+            let mut dict = ptr::null();
+            let mut res_mask = 0u64;
+            let mut agg_mode = ptr::null();
+
             sift_f2e_pg_pb_fcols_info(
                 pb,
                 &mut cd,
@@ -296,20 +288,16 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_to(
                 &mut agg_mode,
             );
         }
-    }
-    let argvec = if eval_mask != 0 {
-        // SAFETY: `f` is non-null.
-        let fr = unsafe { &mut *f };
-        for c in 0..(fr.nfcols as usize) {
-            // SAFETY: `c < fr.nfcols`.
-            unsafe { (*fr.vec.add(c)).len = n };
-        }
-        fr.argvec
-    } else {
-        ptr::null_mut()
-    };
-    // SAFETY: calls PG_TRY-guarded dist merge helper.
-    unsafe {
+        let argvec = if eval_mask != 0 {
+            let fr = &mut *f;
+            for c in 0..(fr.nfcols as usize) {
+                (*fr.vec.add(c)).len = n;
+            }
+            fr.argvec
+        } else {
+            ptr::null_mut()
+        };
+
         sift_f2e_pg_group_dist_cells_prov(
             g,
             agg,
@@ -319,6 +307,6 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_to(
             argvec,
             eval_mask,
             SiftErrBuf::uninit_header().as_mut_ptr(),
-        )
-    };
+        );
+    }
 }

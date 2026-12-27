@@ -271,27 +271,26 @@ pub(crate) unsafe fn sift_rs_f2b_tail_ring_topk(
     max: u32,
     out: *mut SiftScopeTailC,
 ) -> u32 {
-    if nrows == 0 || max == 0 {
-        return 0;
-    }
-    // SAFETY: `vals`/`nulls` span `nrows`, `out` spans `max`.
-    let (vs, nls) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if nrows == 0 || max == 0 {
+            return 0;
+        }
+        let (vs, nls) = (
             opt_slice(vals, nrows as usize),
             opt_slice(nulls, nrows as usize),
-        )
-    };
-    let cap = (nrows as usize).min(max as usize);
-    let mut tmp = vec![TailRow::default(); cap];
-    let n = select_tail_ring_topk(vs, nls, max as usize, &mut tmp);
-    // SAFETY: `out` has room for at least `n <= cap <= max`.
-    let dst = unsafe { slice::from_raw_parts_mut(out, n) };
-    for (d, s) in dst.iter_mut().zip(tmp.iter().take(n)) {
-        d.time = s.time;
-        d.row_ord = s.row;
-        d.pad0 = 0;
+        );
+        let cap = (nrows as usize).min(max as usize);
+        let mut tmp = vec![TailRow::default(); cap];
+        let n = select_tail_ring_topk(vs, nls, max as usize, &mut tmp);
+        let dst = slice::from_raw_parts_mut(out, n);
+        for (d, s) in dst.iter_mut().zip(tmp.iter().take(n)) {
+            d.time = s.time;
+            d.row_ord = s.row;
+            d.pad0 = 0;
+        }
+        n as u32
     }
-    n as u32
 }
 
 /// Filters non-null members, sorts ascending, and deduplicates (`src_runs` in `ent.c`).
@@ -304,17 +303,17 @@ pub(crate) unsafe fn sift_rs_f2b_dedup_nonnull_i64(
     n: u32,
     out: *mut i64,
 ) -> u32 {
-    if n == 0 {
-        return 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n == 0 {
+            return 0;
+        }
+        let uniq = dedup_nonnull_i64(opt_slice(vals, n as usize), opt_slice(nulls, n as usize));
+        if !uniq.is_empty() {
+            slice::from_raw_parts_mut(out, uniq.len()).copy_from_slice(&uniq);
+        }
+        uniq.len() as u32
     }
-    // SAFETY: `vals`/`nulls` span `n`; `out` spans `n`.
-    let uniq =
-        unsafe { dedup_nonnull_i64(opt_slice(vals, n as usize), opt_slice(nulls, n as usize)) };
-    if !uniq.is_empty() {
-        // SAFETY: `uniq.len() <= n`.
-        unsafe { slice::from_raw_parts_mut(out, uniq.len()).copy_from_slice(&uniq) };
-    }
-    uniq.len() as u32
 }
 
 /// Scales `n` timestamps in place by `unit` (`scaled_ints` in `ent.c`).
@@ -465,36 +464,34 @@ pub(crate) unsafe fn sift_rs_f2b_slot_bisect(
     slot_idx_out: &mut u32,
     phys_g_out: *mut u32,
 ) -> bool {
-    if n == 0 || slots_base.is_null() {
-        return false;
-    }
-    let ord = if slot_order.is_null() {
-        None
-    } else {
-        // SAFETY: `slot_order` spans `n`.
-        Some(unsafe { slice::from_raw_parts(slot_order, n as usize) })
-    };
-    let found = bisect_slot_range(n as usize, gidx, |mid| {
-        let idx = ord.map_or(mid, |o| o[mid] as usize);
-        // SAFETY: `idx` is a valid slot index and field offsets come from C `offsetof`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n == 0 || slots_base.is_null() {
+            return false;
+        }
+        let ord = if slot_order.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(slot_order, n as usize))
+        };
+        let found = bisect_slot_range(n as usize, gidx, |mid| {
+            let idx = ord.map_or(mid, |o| o[mid] as usize);
+
             let p = slots_base.add(idx * slot_stride);
             let base = p.add(base_off).cast::<u32>().read();
             let ng = p.add(ng_off).cast::<u32>().read();
             let pf = p.add(phys_first_off).cast::<u32>().read();
             (idx, base, ng, pf)
-        }
-    });
-    match found {
-        Some((idx, pg)) => {
-            // SAFETY: outputs are valid.
-            unsafe {
+        });
+        match found {
+            Some((idx, pg)) => {
                 *slot_idx_out = idx as u32;
                 *phys_g_out = pg;
+
+                true
             }
-            true
+            None => false,
         }
-        None => false,
     }
 }
 

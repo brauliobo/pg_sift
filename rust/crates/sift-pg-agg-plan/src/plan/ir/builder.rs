@@ -118,47 +118,47 @@ pub unsafe fn sift_rs_query_ir_add_rel(
     cte_name_ptr: *const c_char,
     cte_name_len: usize,
 ) -> u32 {
-    // SAFETY: caller provides valid pointers for `ir` and `desc`.
-    let (Some(ir_ref), Some(d)) = (unsafe { ir.as_mut() }, unsafe { desc.as_ref() }) else {
-        return u32::MAX;
-    };
-    // SAFETY: caller upholds `name_ptr`/`name_len` validity.
-    let name = unsafe { c_bytes_to_string(name_ptr, name_len) };
-    let cte_name = if cte_name_ptr.is_null() || cte_name_len == 0 {
-        None
-    } else {
-        // SAFETY: caller upholds `cte_name_ptr`/`cte_name_len` validity.
-        Some(unsafe { c_bytes_to_string(cte_name_ptr, cte_name_len) })
-    };
-    let mut rel = RelIr::table(d.rti, d.rel_oid, name, d.pg_rows);
-    rel.rte_kind = decode_rte_kind(d.rte_kind);
-    rel.is_partitioned = d.is_partitioned;
-    rel.is_inh_parent = d.is_inh_parent;
-    rel.pg_tuples = d.pg_tuples;
-    rel.pg_pages = d.pg_pages;
-    rel.allvis_frac = d.allvis_frac;
-    rel.reltarget_width = d.reltarget_width;
-    rel.cheapest_cost = PathCost::from(d.cheapest_cost);
-    rel.cheapest_path_node = PgNodeId(d.cheapest_path_node);
-    rel.has_security_barrier = d.has_security_barrier;
-    rel.has_tablesample = d.has_tablesample;
-    rel.lateral_relids = decode_relid_mask(d.lateral_relid_mask);
-    rel.cte_name = cte_name;
-    rel.cte_levelsup = d.cte_levelsup;
-    rel.func_expr = d.has_func_expr.then_some(ExprId(d.func_expr_id));
-    rel.adaptive_branch = match d.adaptive_branch {
-        1 => AdaptiveBranch::Small,
-        2 => AdaptiveBranch::Large,
-        _ => AdaptiveBranch::None,
-    };
-    if d.has_sift_source {
-        rel.sift_source = Some(SiftSourceRef {
-            is_table: d.sift_is_table,
-            source_oid: d.sift_source_oid,
-            index_ids: vec![IndexId(d.sift_index_id)],
-        });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(ir_ref), Some(d)) = (ir.as_mut(), desc.as_ref()) else {
+            return u32::MAX;
+        };
+        let name = c_bytes_to_string(name_ptr, name_len);
+        let cte_name = if cte_name_ptr.is_null() || cte_name_len == 0 {
+            None
+        } else {
+            Some(c_bytes_to_string(cte_name_ptr, cte_name_len))
+        };
+        let mut rel = RelIr::table(d.rti, d.rel_oid, name, d.pg_rows);
+        rel.rte_kind = decode_rte_kind(d.rte_kind);
+        rel.is_partitioned = d.is_partitioned;
+        rel.is_inh_parent = d.is_inh_parent;
+        rel.pg_tuples = d.pg_tuples;
+        rel.pg_pages = d.pg_pages;
+        rel.allvis_frac = d.allvis_frac;
+        rel.reltarget_width = d.reltarget_width;
+        rel.cheapest_cost = PathCost::from(d.cheapest_cost);
+        rel.cheapest_path_node = PgNodeId(d.cheapest_path_node);
+        rel.has_security_barrier = d.has_security_barrier;
+        rel.has_tablesample = d.has_tablesample;
+        rel.lateral_relids = decode_relid_mask(d.lateral_relid_mask);
+        rel.cte_name = cte_name;
+        rel.cte_levelsup = d.cte_levelsup;
+        rel.func_expr = d.has_func_expr.then_some(ExprId(d.func_expr_id));
+        rel.adaptive_branch = match d.adaptive_branch {
+            1 => AdaptiveBranch::Small,
+            2 => AdaptiveBranch::Large,
+            _ => AdaptiveBranch::None,
+        };
+        if d.has_sift_source {
+            rel.sift_source = Some(SiftSourceRef {
+                is_table: d.sift_is_table,
+                source_oid: d.sift_source_oid,
+                index_ids: vec![IndexId(d.sift_index_id)],
+            });
+        }
+        ir_ref.inner.push_rel(rel).0
     }
-    ir_ref.inner.push_rel(rel).0
 }
 
 /// Appends a `Var` expression node to `QueryIr`, returning its `ExprId`.
@@ -614,52 +614,50 @@ pub unsafe fn sift_rs_catalog_add_store(
     typids: *const u32,
     natts: u32,
 ) -> u32 {
-    // SAFETY: caller provides a valid mutable `SiftRsCatalog` pointer.
-    let Some(cat_ref) = (unsafe { cat.as_mut() }) else {
-        return u32::MAX;
-    };
-    let mut caps = StoreCaps::f2_default();
-    caps.jsonb_raise_after_quals = jsonb_raise_after_quals;
-    caps.supports_scope_summary = supports_scope_summary;
-    caps.supports_scope_router = supports_scope_router;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(cat_ref) = cat.as_mut() else {
+            return u32::MAX;
+        };
+        let mut caps = StoreCaps::f2_default();
+        caps.jsonb_raise_after_quals = jsonb_raise_after_quals;
+        caps.supports_scope_summary = supports_scope_summary;
+        caps.supports_scope_router = supports_scope_router;
 
-    let mut atts = Vec::with_capacity(natts as usize);
-    if !attnos.is_null() && !typids.is_null() && natts > 0 {
-        // SAFETY: caller guarantees `attnos` and `typids` have `natts` readable entries.
-        // SAFETY: caller guarantees `typids` has `natts` readable entries.
-        let (att_slice, typ_slice) = unsafe {
-            (
+        let mut atts = Vec::with_capacity(natts as usize);
+        if !attnos.is_null() && !typids.is_null() && natts > 0 {
+            let (att_slice, typ_slice) = (
                 slice::from_raw_parts(attnos, natts as usize),
                 slice::from_raw_parts(typids, natts as usize),
-            )
-        };
-        for (&attno, &typid) in att_slice.iter().zip(typ_slice.iter()) {
-            atts.push(StoreAtt {
-                attno,
-                typid,
-                ..StoreAtt::default()
-            });
+            );
+            for (&attno, &typid) in att_slice.iter().zip(typ_slice.iter()) {
+                atts.push(StoreAtt {
+                    attno,
+                    typid,
+                    ..StoreAtt::default()
+                });
+            }
         }
-    }
 
-    let snap = StoreIndexSnapshot {
-        index_oid,
-        rel_oid,
-        is_table,
-        predicate_implied: true,
-        caps,
-        schema: StoreSchema {
+        let snap = StoreIndexSnapshot {
+            index_oid,
+            rel_oid,
             is_table,
-            lead_att: atts.first().map_or(0, |a| a.attno),
-            atts,
-            ..StoreSchema::default()
-        },
-        stats: StoreStats {
-            live_rows,
-            total_granules,
-            ..StoreStats::default()
-        },
-        ..StoreIndexSnapshot::default()
-    };
-    cat_ref.inner.push(snap).0
+            predicate_implied: true,
+            caps,
+            schema: StoreSchema {
+                is_table,
+                lead_att: atts.first().map_or(0, |a| a.attno),
+                atts,
+                ..StoreSchema::default()
+            },
+            stats: StoreStats {
+                live_rows,
+                total_granules,
+                ..StoreStats::default()
+            },
+            ..StoreIndexSnapshot::default()
+        };
+        cat_ref.inner.push(snap).0
+    }
 }

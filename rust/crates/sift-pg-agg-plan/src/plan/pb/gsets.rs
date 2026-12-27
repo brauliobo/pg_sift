@@ -339,157 +339,150 @@ pub(super) fn index_advice_rs(
     base: *mut c_void,
     spec: *const c_void,
 ) -> Result<*mut c_char, SiftError> {
-    // SAFETY: caller provides a valid `SiftAggSpec *`.
-    let sp = unsafe { &*spec.cast::<CSiftAggSpec>() };
-    if !sp.ext.is_null() {
-        return Ok(ptr::null_mut());
-    }
-    let rmeta = crate::plan::host::inspect::index_relation(base);
-    let base_oid = rmeta.oid;
-    let is_index = rmeta.has_index;
-    let heapoid = if is_index {
-        rmeta.index_relid
-    } else {
-        base_oid
-    };
-    let ctx = group::deparse_context(heapoid as u64)?;
-    let nkeys = sp.nkeys;
-    let naggs = sp.naggs;
-    let fact_quals = sp.fact_quals;
-
-    let mut keys = String::new();
-    let mut measures = String::new();
-    let push_item = |buf: &mut String, item: &str| {
-        if !buf.is_empty() {
-            buf.push_str(", ");
-        }
-        buf.push_str(item);
-    };
-
-    for i in 0..nkeys {
-        let col = unsafe { *sp.key.add(i as usize) };
-        if col.derive > 0 || col.jleaf > 0 {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let sp = &*spec.cast::<CSiftAggSpec>();
+        if !sp.ext.is_null() {
             return Ok(ptr::null_mut());
         }
-        let (name, ty) = group::advice_column(base, col.attno as i64)?;
-        if name.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        let qname_p = pg_leaf::quote_name(name)?.cast::<core::ffi::c_char>();
-        let mut src = unsafe { super::cstr_opt(qname_p) }
-            .unwrap_or("")
-            .to_string();
-        let bin = (0..sp.nbins.max(0) as usize)
-            .map(|b| sp.bin[b])
-            .find(|b| b.key == i);
-        if let Some(b) = bin {
-            if b.date_source {
-                src.push_str("::timestamp");
-            } else if ty as u32 == TIMESTAMPTZOID {
-                src.push_str(" AT TIME ZONE 'Etc/UTC'");
+        let rmeta = crate::plan::host::inspect::index_relation(base);
+        let base_oid = rmeta.oid;
+        let is_index = rmeta.has_index;
+        let heapoid = if is_index {
+            rmeta.index_relid
+        } else {
+            base_oid
+        };
+        let ctx = group::deparse_context(heapoid as u64)?;
+        let nkeys = sp.nkeys;
+        let naggs = sp.naggs;
+        let fact_quals = sp.fact_quals;
+
+        let mut keys = String::new();
+        let mut measures = String::new();
+        let push_item = |buf: &mut String, item: &str| {
+            if !buf.is_empty() {
+                buf.push_str(", ");
             }
-            if b.origin == 0
-                && b.status == 0
-                && let Some(unit) = advice_trunc_unit(b.stride_us)
-            {
-                push_item(&mut keys, &format!("date_trunc('{unit}', {src})"));
-            } else {
+            buf.push_str(item);
+        };
+
+        for i in 0..nkeys {
+            let col = *sp.key.add(i as usize);
+            if col.derive > 0 || col.jleaf > 0 {
                 return Ok(ptr::null_mut());
             }
-        } else {
-            push_item(&mut keys, &src);
-        }
-    }
-
-    for &agg in unsafe { sift_pg_base::guard::opt_slice(sp.agg, naggs.max(0) as usize) } {
-        let (fn_name, is_star, is_dist) = match agg.kind {
-            0 => ("count", true, false),
-            1 => ("count", false, false),
-            6 => ("count", false, true),
-            2 => ("sum", false, false),
-            3 => ("avg", false, false),
-            4 => ("min", false, false),
-            5 => ("max", false, false),
-            _ => return Ok(ptr::null_mut()),
-        };
-        if agg.arg.derive > 0 || agg.arg.jleaf > 0 {
-            return Ok(ptr::null_mut());
-        }
-        let col_str = if is_star {
-            "*".to_string()
-        } else {
-            let (name, _) = group::advice_column(base, agg.arg.attno as i64)?;
+            let (name, ty) = group::advice_column(base, col.attno as i64)?;
             if name.is_null() {
                 return Ok(ptr::null_mut());
             }
-            let qcol_p = pg_leaf::quote_name(name)?.cast::<core::ffi::c_char>();
-            unsafe { super::cstr_opt(qcol_p) }.unwrap_or("").to_string()
-        };
-        let dist_pref = if is_dist { "DISTINCT " } else { "" };
-        push_item(&mut measures, &format!("{fn_name}({dist_pref}{col_str})"));
-        if agg.fclause > 0 {
-            let (filter, _) =
-                group::deparse_quals(base, list_nth(sp.filter, agg.fclause - 1), ctx, 1, true)?;
-            if filter.is_null() {
+            let qname_p = pg_leaf::quote_name(name)?.cast::<core::ffi::c_char>();
+            let mut src = super::cstr_opt(qname_p).unwrap_or("").to_string();
+            let bin = (0..sp.nbins.max(0) as usize)
+                .map(|b| sp.bin[b])
+                .find(|b| b.key == i);
+            if let Some(b) = bin {
+                if b.date_source {
+                    src.push_str("::timestamp");
+                } else if ty as u32 == TIMESTAMPTZOID {
+                    src.push_str(" AT TIME ZONE 'Etc/UTC'");
+                }
+                if b.origin == 0
+                    && b.status == 0
+                    && let Some(unit) = advice_trunc_unit(b.stride_us)
+                {
+                    push_item(&mut keys, &format!("date_trunc('{unit}', {src})"));
+                } else {
+                    return Ok(ptr::null_mut());
+                }
+            } else {
+                push_item(&mut keys, &src);
+            }
+        }
+
+        for &agg in sift_pg_base::guard::opt_slice(sp.agg, naggs.max(0) as usize) {
+            let (fn_name, is_star, is_dist) = match agg.kind {
+                0 => ("count", true, false),
+                1 => ("count", false, false),
+                6 => ("count", false, true),
+                2 => ("sum", false, false),
+                3 => ("avg", false, false),
+                4 => ("min", false, false),
+                5 => ("max", false, false),
+                _ => return Ok(ptr::null_mut()),
+            };
+            if agg.arg.derive > 0 || agg.arg.jleaf > 0 {
                 return Ok(ptr::null_mut());
             }
-            let flt = unsafe { super::cstr_opt(filter.cast()) }.unwrap_or("");
-            measures.push_str(&format!(" FILTER (WHERE {flt})"));
+            let col_str = if is_star {
+                "*".to_string()
+            } else {
+                let (name, _) = group::advice_column(base, agg.arg.attno as i64)?;
+                if name.is_null() {
+                    return Ok(ptr::null_mut());
+                }
+                let qcol_p = pg_leaf::quote_name(name)?.cast::<core::ffi::c_char>();
+                super::cstr_opt(qcol_p).unwrap_or("").to_string()
+            };
+            let dist_pref = if is_dist { "DISTINCT " } else { "" };
+            push_item(&mut measures, &format!("{fn_name}({dist_pref}{col_str})"));
+            if agg.fclause > 0 {
+                let (filter, _) =
+                    group::deparse_quals(base, list_nth(sp.filter, agg.fclause - 1), ctx, 1, true)?;
+                if filter.is_null() {
+                    return Ok(ptr::null_mut());
+                }
+                let flt = super::cstr_opt(filter.cast()).unwrap_or("");
+                measures.push_str(&format!(" FILTER (WHERE {flt})"));
+            }
+            if keys.is_empty() && !is_star {
+                push_item(&mut keys, &col_str);
+            }
         }
-        if keys.is_empty() && !is_star {
-            push_item(&mut keys, &col_str);
-        }
-    }
 
-    let mut where_clause = String::new();
-    if !fact_quals.is_null() {
-        let (predicate, column) =
-            group::deparse_quals(base, fact_quals, ctx, u64::from(heapoid), false)?;
-        if predicate.is_null() {
+        let mut where_clause = String::new();
+        if !fact_quals.is_null() {
+            let (predicate, column) =
+                group::deparse_quals(base, fact_quals, ctx, u64::from(heapoid), false)?;
+            if predicate.is_null() {
+                return Ok(ptr::null_mut());
+            }
+            let pred = super::cstr_opt(predicate.cast()).unwrap_or("");
+            where_clause = format!(" WHERE {pred}");
+            if keys.is_empty() && !column.is_null() {
+                let qn = pg_leaf::quote_name(column)?.cast::<core::ffi::c_char>();
+                push_item(&mut keys, super::cstr_opt(qn).unwrap_or(""));
+            }
+        }
+        if keys.is_empty() {
             return Ok(ptr::null_mut());
         }
-        let pred = unsafe { super::cstr_opt(predicate.cast()) }.unwrap_or("");
-        where_clause = format!(" WHERE {pred}");
-        if keys.is_empty() && !column.is_null() {
-            let qn = pg_leaf::quote_name(column)?.cast::<core::ffi::c_char>();
-            push_item(&mut keys, unsafe { super::cstr_opt(qn) }.unwrap_or(""));
-        }
+        let qheap = {
+            let qr = pg_leaf::qualified_name(heapoid as u64)?;
+            super::cstr_opt(qr.cast()).unwrap_or("").to_string()
+        };
+        let meas_s = if naggs == 0 {
+            "count(*)"
+        } else {
+            measures.as_str()
+        };
+        let qmeas = {
+            let ql = pg_leaf::literal(meas_s.as_ptr().cast_mut().cast(), meas_s.len() as u64)?;
+            super::cstr_opt(ql.cast()).unwrap_or("").to_string()
+        };
+        let opts = if is_index {
+            let qr = pg_leaf::qualified_name(base_oid as u64)?;
+            let qbase = super::cstr_opt(qr.cast()).unwrap_or("");
+            let ql = pg_leaf::literal(qbase.as_ptr().cast_mut().cast(), qbase.len() as u64)?;
+            format!(", base = {}", super::cstr_opt(ql.cast()).unwrap_or(""))
+        } else {
+            String::new()
+        };
+        let full = format!(
+            "CREATE INDEX ON {qheap} USING sift_preagg ({keys}) WITH (measures = {qmeas}{opts}){where_clause}"
+        );
+        pg_pstrdup(&full)
     }
-    if keys.is_empty() {
-        return Ok(ptr::null_mut());
-    }
-    let qheap = {
-        let qr = pg_leaf::qualified_name(heapoid as u64)?;
-        unsafe { super::cstr_opt(qr.cast()) }
-            .unwrap_or("")
-            .to_string()
-    };
-    let meas_s = if naggs == 0 {
-        "count(*)"
-    } else {
-        measures.as_str()
-    };
-    let qmeas = {
-        let ql = pg_leaf::literal(meas_s.as_ptr().cast_mut().cast(), meas_s.len() as u64)?;
-        unsafe { super::cstr_opt(ql.cast()) }
-            .unwrap_or("")
-            .to_string()
-    };
-    let opts = if is_index {
-        let qr = pg_leaf::qualified_name(base_oid as u64)?;
-        let qbase = unsafe { super::cstr_opt(qr.cast()) }.unwrap_or("");
-        let ql = pg_leaf::literal(qbase.as_ptr().cast_mut().cast(), qbase.len() as u64)?;
-        format!(
-            ", base = {}",
-            unsafe { super::cstr_opt(ql.cast()) }.unwrap_or("")
-        )
-    } else {
-        String::new()
-    };
-    let full = format!(
-        "CREATE INDEX ON {qheap} USING sift_preagg ({keys}) WITH (measures = {qmeas}{opts}){where_clause}"
-    );
-    pg_pstrdup(&full)
 }
 
 pub(super) fn scope_index_advice_rs(

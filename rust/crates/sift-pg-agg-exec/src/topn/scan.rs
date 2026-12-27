@@ -25,24 +25,22 @@ pub unsafe fn scan_batch(
     allow_tie: bool,
     tournament: *mut c_void,
 ) -> Result<(), SiftError> {
-    let nu = n as usize;
-    let nku = nkeys.max(0) as usize;
-    if nu == 0 || nku == 0 {
-        return Ok(());
-    }
-    let nwords = nu.div_ceil(64);
-    // SAFETY: caller guarantees valid slices for batch of `nu` rows and `nku` keys.
-    let (mask_s, tag_s, kv_ptrs, ktyps) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nu = n as usize;
+        let nku = nkeys.max(0) as usize;
+        if nu == 0 || nku == 0 {
+            return Ok(());
+        }
+        let nwords = nu.div_ceil(64);
+        let (mask_s, tag_s, kv_ptrs, ktyps) = (
             (!mask.is_null()).then(|| slice::from_raw_parts(mask, nwords)),
             slice::from_raw_parts(tags, nu),
             slice::from_raw_parts(key_vecs, nku),
             opt_slice(key_typids, nku),
-        )
-    };
-    let mut cols: Vec<TopnColView<'_>> = Vec::with_capacity(nku);
-    // SAFETY: each `kv_ptrs[k]` points to a valid `CSiftVec` with `nu` elements.
-    unsafe {
+        );
+        let mut cols: Vec<TopnColView<'_>> = Vec::with_capacity(nku);
+
         for k in 0..nku {
             let v = &*kv_ptrs[k];
             let valid = (!v.valid.is_null()).then(|| slice::from_raw_parts(v.valid, nwords));
@@ -59,33 +57,34 @@ pub unsafe fn scan_batch(
                 data,
             });
         }
+
+        let theta = || {
+            let (mut value, mut null) = (0, false);
+            let available = sift_tourn_theta(tournament.cast(), &mut value, &mut null);
+            (available, value, null)
+        };
+        let (has_th, th_val, th_null) = theta();
+        scan_table_batch(
+            nu,
+            mask_s,
+            tag_s,
+            &cols,
+            desc0,
+            nulls_first0,
+            allow_tie,
+            has_th,
+            th_val,
+            th_null,
+            |tid, keys, nulls| {
+                let mut row = CSiftTopNWinRow {
+                    tid,
+                    nulls,
+                    ..Default::default()
+                };
+                row.key[..nku].copy_from_slice(&keys[..nku]);
+                c_try(|| sift_tourn_offer(tournament.cast(), (&raw const row).cast()))
+            },
+            theta,
+        )
     }
-    let theta = || {
-        let (mut value, mut null) = (0, false);
-        let available = unsafe { sift_tourn_theta(tournament.cast(), &mut value, &mut null) };
-        (available, value, null)
-    };
-    let (has_th, th_val, th_null) = theta();
-    scan_table_batch(
-        nu,
-        mask_s,
-        tag_s,
-        &cols,
-        desc0,
-        nulls_first0,
-        allow_tie,
-        has_th,
-        th_val,
-        th_null,
-        |tid, keys, nulls| {
-            let mut row = CSiftTopNWinRow {
-                tid,
-                nulls,
-                ..Default::default()
-            };
-            row.key[..nku].copy_from_slice(&keys[..nku]);
-            unsafe { c_try(|| sift_tourn_offer(tournament.cast(), (&raw const row).cast())) }
-        },
-        theta,
-    )
 }

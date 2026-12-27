@@ -200,7 +200,7 @@ pub fn part_tail_read_chain_at_inner(
     part_gen: u64,
     out: &mut CSiftPartTailView,
 ) -> Result<bool, SiftError> {
-    if unsafe { sift_f2_pg_recovery() } && snap_manifest_ver != 0 {
+    if sift_f2_pg_recovery() && snap_manifest_ver != 0 {
         part_tail_read_captured_inner(read.rel, entry, snap_manifest_ver, out)?;
         return Ok(true);
     }
@@ -211,7 +211,7 @@ pub fn part_tail_read_chain_at_inner(
             entry,
             &now,
             snap_manifest_ver,
-            unsafe { sift_f2_pg_recovery() },
+            sift_f2_pg_recovery(),
             part_gen,
         );
         if mv == 1 {
@@ -237,16 +237,13 @@ pub unsafe fn sift_part_tail_read_chain_at(
     part_gen: u64,
     out: *mut CSiftPartTailView,
 ) -> bool {
-    let r = unsafe { &*read };
-    pg_call_res(r.rel, || {
-        part_tail_read_chain_at_inner(
-            r,
-            unsafe { &mut *entry },
-            snap_manifest_ver,
-            part_gen,
-            unsafe { &mut *out },
-        )
-    })
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = &*read;
+        pg_call_res(r.rel, || {
+            part_tail_read_chain_at_inner(r, &mut *entry, snap_manifest_ver, part_gen, &mut *out)
+        })
+    }
 }
 
 pub fn part_tail_read_chain_inner(
@@ -268,15 +265,12 @@ pub unsafe fn sift_part_tail_read_chain(
     part_gen: u64,
     out: *mut CSiftPartTailView,
 ) -> bool {
-    pg_call_res(rel, || {
-        part_tail_read_chain_inner(
-            rel,
-            unsafe { &*entry },
-            snap_manifest_ver,
-            part_gen,
-            unsafe { &mut *out },
-        )
-    })
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        pg_call_res(rel, || {
+            part_tail_read_chain_inner(rel, &*entry, snap_manifest_ver, part_gen, &mut *out)
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -331,7 +325,7 @@ pub fn part_tail_read_inner(
     }
     let guard = StructReadGuard::begin(rel)?;
     if !part_tail_read_current_inner(guard.as_ref(), entry, out)? {
-        if unsafe { sift_f2_pg_recovery() } || tblk != INVALID_BLOCK_NUMBER {
+        if sift_f2_pg_recovery() || tblk != INVALID_BLOCK_NUMBER {
             return Err(serialization_err(
                 format!(
                     "sift index \"{}\": partition {} changed during the scan, retry",
@@ -532,8 +526,8 @@ fn read_plan_tails(
         if mode != TailLoad::Stats {
             #[cfg(feature = "testing")]
             unsafe {
-                sift_f2_note_plan_tail_hydration(tv);
-            }
+                sift_f2_note_plan_tail_hydration(tv)
+            };
             let inputs_mode = mode == TailLoad::Inputs;
             let inputs = if inputs_mode && !arg.is_null() {
                 unsafe { *arg.cast::<u64>() }
@@ -769,7 +763,7 @@ pub unsafe fn sift_plan_ensure_inputs(
     inputs: u64,
 ) {
     pg_call_res(rel, || {
-        unsafe { sift_mf_pg_phase_visit(25) };
+        sift_mf_pg_phase_visit(25);
         let cur = unsafe { *plan_p };
         if !plan_view(cur).tails.is_null() {
             return Ok(());
@@ -858,7 +852,7 @@ pub(crate) fn update_in_place_inner(
         set_l0_bounds,
         l0_bounds,
     )?;
-    unsafe { sift_mf_pg_test_fault_try(1) }?;
+    sift_mf_pg_test_fault_try(1)?;
     let c_rec_ptr = (&raw const core_rec).cast::<CSiftXlPartTailSet>();
     let raw_buf = buf.into_raw(); // `sift_part_tail_write_xlog` releases `buf`
     unsafe { sift_mf_pg_write_part_tail_xlog_try(rel, raw_buf, c_rec_ptr) }

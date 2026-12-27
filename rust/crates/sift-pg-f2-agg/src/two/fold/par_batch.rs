@@ -171,7 +171,7 @@ pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
 }
 
 #[inline]
-pub(crate) unsafe fn two_preagg_batch_is_sync(ctx: &CTwoPreaggCtx) -> bool {
+pub(crate) fn two_preagg_batch_is_sync(ctx: &CTwoPreaggCtx) -> bool {
     ctx.batch.is_null() || unsafe { (*ctx.batch.cast::<TwoPreaggBatchBox>()).threads < 2 }
 }
 

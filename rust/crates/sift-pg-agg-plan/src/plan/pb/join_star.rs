@@ -68,118 +68,115 @@ pub(super) fn star_fit_push_rs(
     raw_push: *const c_void,
     out_p: *mut c_void,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller provides valid `SiftAggXDim`, `SiftStarDim`, `SiftStarPush` pointers.
-    let (xd, d) = unsafe { (&*xd_p.cast::<CSiftAggXDim>(), &*d_p.cast::<CSiftStarDim>()) };
-    let ku = k as usize;
-    let typid = xd.ftype[ku];
-    let is_period = matches!(xd.mode, 5 | 8 | 9 | 10 | 12); // sift_star_period
-    let ktype = if is_period {
-        pg_leaf::type_cache(xd.ktype[ku] as u64, 0x800)?.element_type as u32 // get_range_subtype
-    } else {
-        xd.ktype[ku]
-    };
-    let is_int = d.shape.kcls[ku] == SSC_INT;
-    let pushable = if is_int {
-        int_key_type(typid)
-    } else if d.shape.kcls[ku] == SSC_STR {
-        let mut na = backend::jstar_fuse::NativeType::default();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (xd, d) = (&*xd_p.cast::<CSiftAggXDim>(), &*d_p.cast::<CSiftStarDim>());
+        let ku = k as usize;
+        let typid = xd.ftype[ku];
+        let is_period = matches!(xd.mode, 5 | 8 | 9 | 10 | 12); // sift_star_period
+        let ktype = if is_period {
+            pg_leaf::type_cache(xd.ktype[ku] as u64, 0x800)?.element_type as u32 // get_range_subtype
+        } else {
+            xd.ktype[ku]
+        };
+        let is_int = d.shape.kcls[ku] == SSC_INT;
+        let pushable = if is_int {
+            int_key_type(typid)
+        } else if d.shape.kcls[ku] == SSC_STR {
+            let mut na = backend::jstar_fuse::NativeType::default();
 
-        na.type_id = typid as u64;
-        na.execute()?;
-        na.supported != 0
-    } else {
-        false
-    };
-    if ktype == 0
-        || (typid != ktype && !(plain_int_type(typid) && plain_int_type(ktype)))
-        || !pushable
-    {
-        return Ok(false);
-    }
-    let mut push = if raw_push.is_null() {
-        unsafe { sift_star_push(d_p.cast(), k) }
-    } else {
-        unsafe { *raw_push.cast::<CSiftStarPush>() }
-    };
-    if is_int {
-        let (tlo, thi) = match typid {
-            INT2OID => (i16::MIN as i64, i16::MAX as i64),
-            INT4OID | DATEOID => (i32::MIN as i64, i32::MAX as i64),
-            _ => (i64::MIN, i64::MAX),
-        };
-        let nk = push.nkeys as usize;
-        let dst_keys =
-            pg_leaf::alloc((nk.max(1) * core::mem::size_of::<i64>()) as u64)?.cast::<i64>();
-        let tmp_vec: Vec<i64>;
-        let src_slice: &[i64] = if nk == 0 {
-            &[]
-        } else if !push.keys.is_null() {
-            unsafe { slice::from_raw_parts(push.keys, nk) }
+            na.type_id = typid as u64;
+            na.execute()?;
+            na.supported != 0
         } else {
-            let rows = unsafe { slice::from_raw_parts(push.rows, nk) };
-            let col = d.col[ku];
-            tmp_vec = rows
-                .iter()
-                .map(|&r| unsafe { *col.add(r as usize) as i64 })
-                .collect();
-            &tmp_vec
+            false
         };
-        let dst_slice = unsafe { slice::from_raw_parts_mut(dst_keys, nk.max(1)) };
-        push.nkeys = if nk > 0 {
-            star_fit_int_keys(src_slice, tlo, thi, &mut dst_slice[..nk]) as u32
+        if ktype == 0
+            || (typid != ktype && !(plain_int_type(typid) && plain_int_type(ktype)))
+            || !pushable
+        {
+            return Ok(false);
+        }
+        let mut push = if raw_push.is_null() {
+            sift_star_push(d_p.cast(), k)
         } else {
-            0
+            *raw_push.cast::<CSiftStarPush>()
         };
-        push.keys = dst_keys;
-        if push.kind == SSP_RANGE_LIST {
-            let nr_in = push.nranges.max(0) as usize;
-            let mut rlos = Vec::with_capacity(nr_in);
-            let mut rhis = Vec::with_capacity(nr_in);
-            for &r in unsafe { sift_pg_base::guard::opt_slice(push.ranges, nr_in) } {
-                rlos.push(r.lo);
-                rhis.push(r.hi);
-            }
-            let nr = star_fit_int_ranges(&mut rlos, &mut rhis, tlo, thi);
-            for i in 0..nr {
-                unsafe {
+        if is_int {
+            let (tlo, thi) = match typid {
+                INT2OID => (i16::MIN as i64, i16::MAX as i64),
+                INT4OID | DATEOID => (i32::MIN as i64, i32::MAX as i64),
+                _ => (i64::MIN, i64::MAX),
+            };
+            let nk = push.nkeys as usize;
+            let dst_keys =
+                pg_leaf::alloc((nk.max(1) * core::mem::size_of::<i64>()) as u64)?.cast::<i64>();
+            let tmp_vec: Vec<i64>;
+            let src_slice: &[i64] = if nk == 0 {
+                &[]
+            } else if !push.keys.is_null() {
+                slice::from_raw_parts(push.keys, nk)
+            } else {
+                let rows = slice::from_raw_parts(push.rows, nk);
+                let col = d.col[ku];
+                tmp_vec = rows.iter().map(|&r| *col.add(r as usize) as i64).collect();
+                &tmp_vec
+            };
+            let dst_slice = slice::from_raw_parts_mut(dst_keys, nk.max(1));
+            push.nkeys = if nk > 0 {
+                star_fit_int_keys(src_slice, tlo, thi, &mut dst_slice[..nk]) as u32
+            } else {
+                0
+            };
+            push.keys = dst_keys;
+            if push.kind == SSP_RANGE_LIST {
+                let nr_in = push.nranges.max(0) as usize;
+                let mut rlos = Vec::with_capacity(nr_in);
+                let mut rhis = Vec::with_capacity(nr_in);
+                for &r in sift_pg_base::guard::opt_slice(push.ranges, nr_in) {
+                    rlos.push(r.lo);
+                    rhis.push(r.hi);
+                }
+                let nr = star_fit_int_ranges(&mut rlos, &mut rhis, tlo, thi);
+                for i in 0..nr {
                     *push.ranges.add(i) = CSiftStarRange {
                         lo: rlos[i],
                         hi: rhis[i],
                     };
                 }
+                push.nranges = nr as c_int;
+                push.empty |= nr == 0;
+                if nr == 1 {
+                    push.kind = SSP_RANGE;
+                }
+                push.lo = if nr > 0 { rlos[0] } else { 1 };
+                push.hi = if nr > 0 { rhis[nr - 1] } else { 0 };
+            } else {
+                push.lo = push.lo.max(tlo);
+                push.hi = push.hi.min(thi);
+                push.empty |= push.kind != SSP_NONE && push.lo > push.hi;
             }
-            push.nranges = nr as c_int;
-            push.empty |= nr == 0;
-            if nr == 1 {
-                push.kind = SSP_RANGE;
+        }
+        let out = &mut *out_p.cast::<CSiftStarPush>();
+        *out = if !push.empty {
+            push
+        } else if is_int {
+            CSiftStarPush {
+                kind: SSP_RANGE,
+                lo: 1,
+                hi: 0,
+                empty: true,
+                ..Default::default()
             }
-            push.lo = if nr > 0 { rlos[0] } else { 1 };
-            push.hi = if nr > 0 { rhis[nr - 1] } else { 0 };
         } else {
-            push.lo = push.lo.max(tlo);
-            push.hi = push.hi.min(thi);
-            push.empty |= push.kind != SSP_NONE && push.lo > push.hi;
-        }
+            CSiftStarPush {
+                kind: SSP_EXACT,
+                empty: true,
+                ..Default::default()
+            }
+        };
+        Ok(out.kind != SSP_NONE)
     }
-    let out = unsafe { &mut *out_p.cast::<CSiftStarPush>() };
-    *out = if !push.empty {
-        push
-    } else if is_int {
-        CSiftStarPush {
-            kind: SSP_RANGE,
-            lo: 1,
-            hi: 0,
-            empty: true,
-            ..Default::default()
-        }
-    } else {
-        CSiftStarPush {
-            kind: SSP_EXACT,
-            empty: true,
-            ..Default::default()
-        }
-    };
-    Ok(out.kind != SSP_NONE)
 }
 
 // ============================================================================

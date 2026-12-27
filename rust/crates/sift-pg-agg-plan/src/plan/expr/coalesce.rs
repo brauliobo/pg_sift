@@ -64,38 +64,37 @@ pub unsafe extern "C" fn sift_agg_derive_vec_typed(d: *const CSiftAggDerive) -> 
 /// # Safety
 /// `spec` must be a valid `SiftAggSpec` pointer.
 pub unsafe fn sift_rs_has_float_sum_avg_native(spec: *const c_void) -> bool {
-    let base = spec.cast::<u8>();
-    // SAFETY: `SPEC_OFF_NAGGS` and `SPEC_OFF_AGG` match `SiftAggSpec` layout.
-    let (naggs, agg_ptr) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let base = spec.cast::<u8>();
+        let (naggs, agg_ptr) = (
             *base.add(SPEC_OFF_NAGGS).cast::<i32>(),
             *base.add(SPEC_OFF_AGG).cast::<*const u8>(),
-        )
-    };
-    if agg_ptr.is_null() || naggs <= 0 {
-        return false;
-    }
-    for j in 0..naggs as usize {
-        // SAFETY: `agg_ptr` has `naggs` `SiftAggCall` elements; offsets match C layout.
-        let (kind, typid) = unsafe {
-            let call = agg_ptr.add(j * SIFT_AGG_CALL_SIZE);
-            (
-                *call.add(CALL_OFF_KIND).cast::<u32>(),
-                *call.add(CALL_OFF_ARG + COL_OFF_TYPID).cast::<u32>(),
-            )
-        };
-        let base_kind = match kind {
-            SAGG_SUM_DISTINCT => SAGG_SUM,
-            SAGG_AVG_DISTINCT => SAGG_AVG,
-            k => k,
-        };
-        if (base_kind == SAGG_SUM || base_kind == SAGG_AVG)
-            && (typid == FLOAT4OID || typid == FLOAT8OID)
-        {
-            return true;
+        );
+        if agg_ptr.is_null() || naggs <= 0 {
+            return false;
         }
+        for j in 0..naggs as usize {
+            let (kind, typid) = {
+                let call = agg_ptr.add(j * SIFT_AGG_CALL_SIZE);
+                (
+                    *call.add(CALL_OFF_KIND).cast::<u32>(),
+                    *call.add(CALL_OFF_ARG + COL_OFF_TYPID).cast::<u32>(),
+                )
+            };
+            let base_kind = match kind {
+                SAGG_SUM_DISTINCT => SAGG_SUM,
+                SAGG_AVG_DISTINCT => SAGG_AVG,
+                k => k,
+            };
+            if (base_kind == SAGG_SUM || base_kind == SAGG_AVG)
+                && (typid == FLOAT4OID || typid == FLOAT8OID)
+            {
+                return true;
+            }
+        }
+        false
     }
-    false
 }
 
 /// Returns whether COALESCE can directly copy from `sv` into `out` (`sift_rs_coal_can_put_vec`).
@@ -244,34 +243,33 @@ pub unsafe extern "C" fn sift_rs_val_cache_extract_text(
     ptr_out: *mut *const u8,
     len_out: *mut u32,
 ) -> i32 {
-    // SAFETY: `v` is valid.
-    let vec = unsafe { &*v };
-    let idx = r as usize;
-    let (p, len) = if vec.r#type == SVEC_STRVIEW {
-        // SAFETY: `vec.data` holds `CSiftStrView` lanes; `sv` holds `sv.len` bytes.
-        let bytes = unsafe { (*vec.data.cast::<CSiftStrView>().add(idx)).as_bytes() };
-        (bytes.as_ptr(), bytes.len() as u32)
-    } else if vec.r#type == SVEC_DICT32 {
-        // SAFETY: `vec.dict`, `vec.data`, `d.off`, and `d.bytes` cover `idx` and `code`.
-        unsafe {
-            let d = &*vec.dict.cast::<CSiftGranuleDict>();
-            let code = *vec.data.cast::<u32>().add(idx) as usize;
-            let off0 = *d.off.add(code) as usize;
-            let off1 = *d.off.add(code + 1) as usize;
-            (d.bytes.add(off0).cast::<u8>(), (off1 - off0) as u32)
-        }
-    } else {
-        return 0;
-    };
-    // SAFETY: output pointers are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let vec = &*v;
+        let idx = r as usize;
+        let (p, len) = if vec.r#type == SVEC_STRVIEW {
+            let bytes = (*vec.data.cast::<CSiftStrView>().add(idx)).as_bytes();
+            (bytes.as_ptr(), bytes.len() as u32)
+        } else if vec.r#type == SVEC_DICT32 {
+            {
+                let d = &*vec.dict.cast::<CSiftGranuleDict>();
+                let code = *vec.data.cast::<u32>().add(idx) as usize;
+                let off0 = *d.off.add(code) as usize;
+                let off1 = *d.off.add(code + 1) as usize;
+                (d.bytes.add(off0).cast::<u8>(), (off1 - off0) as u32)
+            }
+        } else {
+            return 0;
+        };
+
         *ptr_out = p;
         *len_out = len;
-    }
-    if (len as usize) <= VAL_CACHE_MAX_KEY_LEN {
-        2
-    } else {
-        1
+
+        if (len as usize) <= VAL_CACHE_MAX_KEY_LEN {
+            2
+        } else {
+            1
+        }
     }
 }
 
@@ -288,45 +286,42 @@ pub unsafe extern "C" fn sift_rs_val_cache_lookup(
     val_out: *mut usize,
     isnull_out: *mut bool,
 ) -> bool {
-    // SAFETY: `vc` is valid; `vc.slots` covers `vc.cap` initialized entries; `sptr` covers `slen`.
-    let (c, slots, key_bytes) = unsafe {
-        let c = &mut *vc;
-        let sl = opt_slice(c.slots, c.cap as usize);
-        let kb = if c.is_text {
-            opt_slice(sptr, slen as usize)
-        } else {
-            &[]
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (c, slots, key_bytes) = {
+            let c = &mut *vc;
+            let sl = opt_slice(c.slots, c.cap as usize);
+            let kb = if c.is_text {
+                opt_slice(sptr, slen as usize)
+            } else {
+                &[]
+            };
+            (c, sl, kb)
         };
-        (c, sl, kb)
-    };
-    let mask = slots.len() - 1;
-    let mut idx = (hash as usize) & mask;
-    c.probes += 1;
-    loop {
-        let s = &slots[idx];
-        if s.hash == 0 {
-            return false;
-        }
-        let matched = if s.hash != hash {
-            false
-        } else if c.is_text {
-            s.slen == slen
-                && (slen == 0
-                    // SAFETY: `s.sptr` covers `s.slen` readable bytes when `s.slen > 0`.
-                    || unsafe { opt_slice(s.sptr, s.slen as usize) } == key_bytes)
-        } else {
-            s.ikey == ikey
-        };
-        if matched {
-            // SAFETY: output pointers are valid.
-            unsafe {
+        let mask = slots.len() - 1;
+        let mut idx = (hash as usize) & mask;
+        c.probes += 1;
+        loop {
+            let s = &slots[idx];
+            if s.hash == 0 {
+                return false;
+            }
+            let matched = if s.hash != hash {
+                false
+            } else if c.is_text {
+                s.slen == slen && (slen == 0 || opt_slice(s.sptr, s.slen as usize) == key_bytes)
+            } else {
+                s.ikey == ikey
+            };
+            if matched {
                 *val_out = s.val;
                 *isnull_out = s.isnull;
+
+                c.hits += 1;
+                return true;
             }
-            c.hits += 1;
-            return true;
+            idx = (idx + 1) & mask;
         }
-        idx = (idx + 1) & mask;
     }
 }
 
@@ -344,79 +339,69 @@ pub unsafe extern "C" fn sift_rs_val_cache_prepare_insert(
     can_insert_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `vc` is valid.
-    let c = unsafe { &mut *vc };
-    let slot_sz = size_of::<CSiftValSlot>();
-    if val_cache_must_freeze(c.n_entries, c.mem_bytes, c.cap, slot_sz) {
-        c.frozen = true;
-        // SAFETY: `can_insert_out` is valid.
-        unsafe { *can_insert_out = false };
-        return SiftStatus::Ok;
-    }
-    if (c.n_entries + 1) * 2 > c.cap && c.cap < SIFT_VAL_CACHE_MAX_CAP {
-        let new_cap = c.cap << 1;
-        let old_bytes = (c.cap as usize) * slot_sz;
-        let new_bytes = (new_cap as usize) * slot_sz;
-        // SAFETY: `sift_host_alloc` is `SIFT_HOST_TRY`-wrapped.
-        let raw = unsafe { sift_host_alloc(c.cache_cx, ptr::null_mut(), new_bytes, 8, true, err) };
-        if raw.is_null() {
-            return SiftStatus::ErrOom;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let c = &mut *vc;
+        let slot_sz = size_of::<CSiftValSlot>();
+        if val_cache_must_freeze(c.n_entries, c.mem_bytes, c.cap, slot_sz) {
+            c.frozen = true;
+            *can_insert_out = false;
+            return SiftStatus::Ok;
         }
-        let new_slots_ptr = raw.cast::<CSiftValSlot>();
-        // SAFETY: old and new slot tables cover `c.cap` and `new_cap` entries.
-        let (old_slots, new_slots) = unsafe {
-            (
+        if (c.n_entries + 1) * 2 > c.cap && c.cap < SIFT_VAL_CACHE_MAX_CAP {
+            let new_cap = c.cap << 1;
+            let old_bytes = (c.cap as usize) * slot_sz;
+            let new_bytes = (new_cap as usize) * slot_sz;
+            let raw = sift_host_alloc(c.cache_cx, ptr::null_mut(), new_bytes, 8, true, err);
+            if raw.is_null() {
+                return SiftStatus::ErrOom;
+            }
+            let new_slots_ptr = raw.cast::<CSiftValSlot>();
+            let (old_slots, new_slots) = (
                 opt_slice(c.slots, c.cap as usize),
                 opt_slice_mut(new_slots_ptr, new_cap as usize),
-            )
-        };
-        let mask = new_slots.len() - 1;
-        for &old in old_slots {
-            if old.hash == 0 {
-                continue;
+            );
+            let mask = new_slots.len() - 1;
+            for &old in old_slots {
+                if old.hash == 0 {
+                    continue;
+                }
+                let mut idx = (old.hash as usize) & mask;
+                while new_slots[idx].hash != 0 {
+                    idx = (idx + 1) & mask;
+                }
+                new_slots[idx] = old;
             }
-            let mut idx = (old.hash as usize) & mask;
-            while new_slots[idx].hash != 0 {
-                idx = (idx + 1) & mask;
+            sift_host_free(c.slots);
+            c.slots = new_slots_ptr;
+            c.cap = new_cap;
+            c.mem_bytes += new_bytes - old_bytes;
+        }
+        let mut kcopy = ptr::null();
+        let mut extra = 0usize;
+        if c.is_text {
+            let alloc_len = slen as usize + 1;
+            let copy =
+                sift_host_alloc(c.cache_cx, ptr::null_mut(), alloc_len, 1, false, err).cast::<u8>();
+            if copy.is_null() {
+                return SiftStatus::ErrOom;
             }
-            new_slots[idx] = old;
-        }
-        // SAFETY: `c.slots` was allocated in `c.cache_cx`.
-        unsafe { sift_host_free(c.slots) };
-        c.slots = new_slots_ptr;
-        c.cap = new_cap;
-        c.mem_bytes += new_bytes - old_bytes;
-    }
-    let mut kcopy = ptr::null();
-    let mut extra = 0usize;
-    if c.is_text {
-        let alloc_len = slen as usize + 1;
-        // SAFETY: `sift_host_alloc` is `SIFT_HOST_TRY`-wrapped.
-        let copy =
-            unsafe { sift_host_alloc(c.cache_cx, ptr::null_mut(), alloc_len, 1, false, err) }
-                .cast::<u8>();
-        if copy.is_null() {
-            return SiftStatus::ErrOom;
-        }
-        // SAFETY: `sptr` has `slen` readable bytes; `copy` has `alloc_len` writable bytes.
-        let (src_b, dst_b) = unsafe {
-            (
+            let (src_b, dst_b) = (
                 opt_slice(sptr, slen as usize),
                 opt_slice_mut(copy, alloc_len),
-            )
-        };
-        dst_b[..src_b.len()].copy_from_slice(src_b);
-        dst_b[src_b.len()] = 0;
-        kcopy = copy.cast_const();
-        extra = alloc_len;
-    }
-    // SAFETY: output pointers are valid.
-    unsafe {
+            );
+            dst_b[..src_b.len()].copy_from_slice(src_b);
+            dst_b[src_b.len()] = 0;
+            kcopy = copy.cast_const();
+            extra = alloc_len;
+        }
+
         *kcopy_out = kcopy;
         *extra_out = extra;
         *can_insert_out = true;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Inserts an evaluated entry into `vc` after `sift_rs_val_cache_prepare_insert`.

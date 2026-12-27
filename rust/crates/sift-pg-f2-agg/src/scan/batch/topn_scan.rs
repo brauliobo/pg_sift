@@ -62,8 +62,7 @@ unsafe fn sift_tourn_stats(t: *mut c_void) -> *mut CSiftTournStats {
 
 #[inline]
 fn topn_expand_phase() -> i32 {
-    // SAFETY: returns `SIFT_PHASE_agg_topn_f2_expand`.
-    unsafe { sift_pg_topn_phase_and_cap(4) as i32 }
+    sift_pg_topn_phase_and_cap(4) as i32
 }
 
 pub(super) unsafe extern "C" fn top_expand_cb(

@@ -27,7 +27,7 @@ pub(crate) struct CDocCursor {
 use crate::pg::externs::GetTopTransactionIdIfAny;
 
 #[inline]
-pub(crate) unsafe fn bm25a_attr_datum(typid: u32, d: u64) -> i64 {
+pub(crate) fn bm25a_attr_datum(typid: u32, d: u64) -> i64 {
     unsafe { crate::planner_maintenance::pg_syms::sift_attr_datum(typid, d as usize) }
 }
 
@@ -216,17 +216,14 @@ pub(crate) unsafe fn bm25a_doccursor_mark_restore_try(
         })
     }
 }
-pub(crate) unsafe fn bm25a_doctext_top_xid_valid() -> bool {
+pub(crate) fn bm25a_doctext_top_xid_valid() -> bool {
     unsafe { GetTopTransactionIdIfAny() != 0 }
 }
 pub(crate) unsafe fn bm25a_doctext_stages_rows(heap: *mut HostRel) -> bool {
     let a = Bm25aCall::new((heap,));
     unsafe { a.invoke_infallible(bm25a_leaf_doc, 17).b[0] }
 }
-pub(crate) unsafe fn bm25a_doctext_other_writers_try(
-    relid: u32,
-    wait: bool,
-) -> Result<bool, SiftError> {
+pub(crate) fn bm25a_doctext_other_writers_try(relid: u32, wait: bool) -> Result<bool, SiftError> {
     let a = unsafe {
         Bm25aCall::new(())
             .uints([u64::from(relid)])
@@ -468,22 +465,22 @@ pub(crate) unsafe fn bm25a_unique_seg_open_try(
     seg_mcxt_out: &mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let cx = if once {
-        parent_cx
-    } else {
-        let mut c = ptr::null_mut();
-        crate::try_status!(unsafe {
-            crate::index_access::host_system::bm25a_mcxt_create_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cx = if once {
+            parent_cx
+        } else {
+            let mut c = ptr::null_mut();
+            crate::try_status!(crate::index_access::host_system::bm25a_mcxt_create_try(
                 parent_cx,
                 c"sift unique reader".as_ptr(),
                 false,
                 &mut c,
                 err,
-            )
-        });
-        c
-    };
-    unsafe {
+            ));
+            c
+        };
+
         crate::index_access::guarded_status(err, || {
             let seg = if once {
                 crate::seg_api::sift_seg_open_once(index, entry, cx)

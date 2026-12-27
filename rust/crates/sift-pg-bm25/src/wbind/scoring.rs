@@ -207,7 +207,7 @@ pub(crate) unsafe fn bind_scoring_rs(
     Ok(())
 }
 
-pub(crate) unsafe fn score_wbuf_rs(p: &mut CSiftPlan) {
+pub(crate) fn score_wbuf_rs(p: &mut CSiftPlan) {
     // SAFETY: `p.mhit` and `p.leaves` are valid.
     unsafe {
         for i in 0..(p.nmhit as usize) {

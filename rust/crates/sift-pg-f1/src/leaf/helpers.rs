@@ -174,18 +174,20 @@ pub(crate) unsafe fn cpg_grow_huge(
 /// returning early with `SiftStatus` on error.
 #[macro_export]
 macro_rules! f1_b2_xact_open_rx {
-    ($indexoid:expr, $eb:expr) => {
-        match unsafe {
+    ($indexoid:expr, $eb:expr) => {{
+        #[allow(unused_unsafe)]
+        let __r = unsafe {
             $crate::leaf::helpers::b2_start_xact_open_index(
                 u64::from($indexoid),
                 i64::from($crate::abi::consts::ROW_EXCLUSIVE_LOCK),
                 $eb,
             )
-        } {
+        };
+        match __r {
             Ok(v) => v,
             Err(st) => return st,
         }
-    };
+    }};
 }
 
 ///

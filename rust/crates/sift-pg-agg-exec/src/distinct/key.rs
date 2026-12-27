@@ -107,41 +107,40 @@ pub unsafe extern "C" fn sift_dkey_free(k: *mut CSiftBytes) {
 }
 
 pub(crate) unsafe fn append(k: &mut CSiftBytes, data: &[u8]) -> Result<(), SiftError> {
-    let need = u64::from(k.len) + (data.len() as u64);
-    if need > u64::from(k.cap) {
-        if need > PG_MAX_ALLOC_SIZE as u64 {
-            return Err(SiftError::Limit {
-                msg: "a key of over 1 GB exceeds PostgreSQL allocation limit".into(),
-                detail: String::new(),
-                hint: "Group by or count a shorter value.".into(),
-            });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let need = u64::from(k.len) + (data.len() as u64);
+        if need > u64::from(k.cap) {
+            if need > PG_MAX_ALLOC_SIZE as u64 {
+                return Err(SiftError::Limit {
+                    msg: "a key of over 1 GB exceeds PostgreSQL allocation limit".into(),
+                    detail: String::new(),
+                    hint: "Group by or count a shorter value.".into(),
+                });
+            }
+            let ncap = (u64::from(k.cap) * 2)
+                .max(need)
+                .max(64)
+                .min(PG_MAX_ALLOC_SIZE as u64) as usize;
+            let new_buf = if k.buf.is_null() {
+                allocate(k.cx, ncap, 8, false)?
+            } else {
+                resize(k.buf.cast(), ncap)?
+            }
+            .cast::<u8>();
+            k.buf = new_buf;
+            k.cap = ncap as u32;
         }
-        let ncap = (u64::from(k.cap) * 2)
-            .max(need)
-            .max(64)
-            .min(PG_MAX_ALLOC_SIZE as u64) as usize;
-        let new_buf = if k.buf.is_null() {
-            // SAFETY: allocates inside `k.cx`.
-            unsafe { allocate(k.cx, ncap, 8, false) }?
-        } else {
-            // SAFETY: reallocates existing buffer inside `k.cx`.
-            unsafe { resize(k.buf.cast(), ncap) }?
-        }
-        .cast::<u8>();
-        k.buf = new_buf;
-        k.cap = ncap as u32;
-    }
-    if !data.is_empty() {
-        // SAFETY: `k.buf` has room for `k.len + data.len()` bytes.
-        unsafe {
+        if !data.is_empty() {
             sift_pg_base::guard::write_slice(k.buf.add(k.len as usize), data.as_ref());
+
+            k.len += data.len() as u32;
         }
-        k.len += data.len() as u32;
+        Ok(())
     }
-    Ok(())
 }
 
-pub(crate) unsafe fn integer(k: &mut CSiftBytes, v: i64) -> Result<(), SiftError> {
+pub(crate) fn integer(k: &mut CSiftBytes, v: i64) -> Result<(), SiftError> {
     let mut tmp = [0u8; 9];
     tmp[0] = 1;
     tmp[1..].copy_from_slice(&v.to_ne_bytes());
@@ -163,7 +162,7 @@ pub(crate) unsafe fn bytes(
     }
     Ok(())
 }
-pub(crate) unsafe fn fixed16(k: &mut CSiftBytes, bytes: &[u8; 16]) -> Result<(), SiftError> {
+pub(crate) fn fixed16(k: &mut CSiftBytes, bytes: &[u8; 16]) -> Result<(), SiftError> {
     let mut tmp = [0u8; 17];
     tmp[0] = 1;
     tmp[1..].copy_from_slice(bytes);

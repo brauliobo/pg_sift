@@ -110,22 +110,19 @@ unsafe fn finish_desc_section(
     cnt: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut start = 0u64;
-    // SAFETY: begins section.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, &mut start, err)
-    });
-    // SAFETY: streams payload pool and pads.
-    crate::try_status!(unsafe { stream_pool_and_pad(out, pay, has_pay, err) });
-    // SAFETY: reads `out->len`.
-    let pool = unsafe { (*out).len } - start;
-    // SAFETY: streams descriptor pool.
-    crate::try_status!(unsafe { stream_and_close_pool(out, desc, has_desc, err) });
-    // SAFETY: writes footer.
-    crate::try_status!(unsafe { write_sec_footer(out, cnt, 0, pool, err) });
-    // SAFETY: ends section.
-    unsafe { sift_emit_end_section(out, dir, nsec, start) };
-    SiftStatus::Ok
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut start = 0u64;
+        crate::try_status!(sift_rs_f2a_emit_begin_section(
+            out, dir, nsec, tag, &mut start, err
+        ));
+        crate::try_status!(stream_pool_and_pad(out, pay, has_pay, err));
+        let pool = (*out).len - start;
+        crate::try_status!(stream_and_close_pool(out, desc, has_desc, err));
+        crate::try_status!(write_sec_footer(out, cnt, 0, pool, err));
+        sift_emit_end_section(out, dir, nsec, start);
+        SiftStatus::Ok
+    }
 }
 
 /// FFI entrypoint for `sift_emit_stream_finish`.
@@ -148,8 +145,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
             "scope emit stream: unfinished key at stream finish",
         );
     }
-    // SAFETY: computes ring count from header.
-    let hdr_rings = unsafe { sift_hdr_rings(&hdr) };
+    let hdr_rings = sift_hdr_rings(&hdr);
     if s.wide != (hdr.total_granules > u64::from(SIFT_TOPK_COMPACT_GRANS))
         || s.nrings != hdr_rings
         || s.has_time != (hdr.time_leaf >= 0)
@@ -345,15 +341,15 @@ unsafe fn dump_shard_pool(
     len: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads `out->len`.
-    *off = unsafe { (*out).len };
-    // SAFETY: streams and closes pool.
-    let res = unsafe { stream_and_close_pool(out, p, flag, err) };
-    if res.is_ok() {
-        // SAFETY: computes written length.
-        *len = unsafe { (*out).len } - *off;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *off = (*out).len;
+        let res = stream_and_close_pool(out, p, flag, err);
+        if res.is_ok() {
+            *len = (*out).len - *off;
+        }
+        res
     }
-    res
 }
 
 /// FFI entrypoint for `sift_emit_stream_shard_finish`.
@@ -366,68 +362,63 @@ pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
     ft: *mut SiftParShardFooterC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `st` and `ft` are valid.
-    let (s, ftr) = unsafe { (&mut *st, &mut *ft) };
-    if !s.shard_mode || s.in_key {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope emit stream: invalid shard finish state",
-        );
-    }
-    *ftr = SiftParShardFooterC {
-        magic: SIFT_PAR_SHARD_MAGIC,
-        flags: (if s.l1_off64 {
-            SIFT_PAR_SHARD_L1_OFF64
-        } else {
-            0
-        }) | (if s.off64 { SIFT_PAR_SHARD_OFF64 } else { 0 }),
-        nkeys: s.nkeys,
-        nnodes: s.nnodes,
-        nyears: s.nyears,
-        ndays: s.ndays,
-        nexcl_keys: s.nexcl_keys,
-        nexcl_years: s.nexcl_years,
-        nexcl_months: s.nexcl_months,
-        nexcl_dbs: s.nexcl_dbs,
-        l1_off: s.l1_start,
-        // SAFETY: reads `out->len`.
-        l1_len: unsafe { (*out).len } - s.l1_start,
-        ..SiftParShardFooterC::default()
-    };
-    // SAFETY: frees temporary arrays.
-    unsafe { s.free_tmp_arrays() };
-    let dump_list =
-        |items: &mut [(*mut SiftScopePoolC, *mut bool, &mut u64, &mut u64)]| -> SiftStatus {
-            for (pool, flag, off, len) in items.iter_mut() {
-                // SAFETY: dumps pool into `out` and records offset/len in footer.
-                crate::try_status!(unsafe {
-                    dump_shard_pool(out, *pool, &mut **flag, off, len, err)
-                });
-            }
-            SiftStatus::Ok
-        };
-    let mut res = dump_list(&mut [(
-        &raw mut s.l1_desc_pool,
-        &raw mut s.has_l1_desc_pool,
-        &mut ftr.l1_desc_off,
-        &mut ftr.l1_desc_len,
-    )]);
-    if res.is_ok() {
-        if s.l1_off64 {
-            res = dump_list(&mut [(
-                &raw mut s.l1_hi_pool,
-                &raw mut s.has_l1_hi_pool,
-                &mut ftr.l1_hi_off,
-                &mut ftr.l1_hi_len,
-            )]);
-        } else if s.has_l1_hi_pool {
-            s.has_l1_hi_pool = false;
-            // SAFETY: closes unused `l1_hi_pool`.
-            unsafe { sift_scpool_close(&mut s.l1_hi_pool) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (s, ftr) = (&mut *st, &mut *ft);
+        if !s.shard_mode || s.in_key {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope emit stream: invalid shard finish state",
+            );
         }
-    }
-    macro_rules! dump_pools {
+        *ftr = SiftParShardFooterC {
+            magic: SIFT_PAR_SHARD_MAGIC,
+            flags: (if s.l1_off64 {
+                SIFT_PAR_SHARD_L1_OFF64
+            } else {
+                0
+            }) | (if s.off64 { SIFT_PAR_SHARD_OFF64 } else { 0 }),
+            nkeys: s.nkeys,
+            nnodes: s.nnodes,
+            nyears: s.nyears,
+            ndays: s.ndays,
+            nexcl_keys: s.nexcl_keys,
+            nexcl_years: s.nexcl_years,
+            nexcl_months: s.nexcl_months,
+            nexcl_dbs: s.nexcl_dbs,
+            l1_off: s.l1_start,
+            l1_len: (*out).len - s.l1_start,
+            ..SiftParShardFooterC::default()
+        };
+        s.free_tmp_arrays();
+        let dump_list =
+            |items: &mut [(*mut SiftScopePoolC, *mut bool, &mut u64, &mut u64)]| -> SiftStatus {
+                for (pool, flag, off, len) in items.iter_mut() {
+                    crate::try_status!(dump_shard_pool(out, *pool, &mut **flag, off, len, err));
+                }
+                SiftStatus::Ok
+            };
+        let mut res = dump_list(&mut [(
+            &raw mut s.l1_desc_pool,
+            &raw mut s.has_l1_desc_pool,
+            &mut ftr.l1_desc_off,
+            &mut ftr.l1_desc_len,
+        )]);
+        if res.is_ok() {
+            if s.l1_off64 {
+                res = dump_list(&mut [(
+                    &raw mut s.l1_hi_pool,
+                    &raw mut s.has_l1_hi_pool,
+                    &mut ftr.l1_hi_off,
+                    &mut ftr.l1_hi_len,
+                )]);
+            } else if s.has_l1_hi_pool {
+                s.has_l1_hi_pool = false;
+                sift_scpool_close(&mut s.l1_hi_pool);
+            }
+        }
+        macro_rules! dump_pools {
         ($(($cond:expr, $pool:ident, $has:ident, $off:ident, $len:ident)),+ $(,)?) => {
             for (cond, pool, has, off, len) in [
                 $(($cond, &raw mut s.$pool, &raw mut s.$has, &mut ftr.$off, &mut ftr.$len)),+
@@ -438,72 +429,69 @@ pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
             }
         };
     }
-    dump_pools!(
-        (true, topk_pool, has_topk_pool, topk_off, topk_len),
-        (true, mm_pool, has_mm_pool, mm_off, mm_len),
-        (true, l2_pool, has_l2_pool, l2_off, l2_len),
-        (true, root_pool, has_root_pool, root_off, root_len),
-        (s.has_time, year_pool, has_year_pool, year_off, year_len),
-        (
-            s.has_time,
-            year_desc_pool,
-            has_year_desc_pool,
-            year_desc_off,
-            year_desc_len
-        ),
-        (s.has_time, day_pool, has_day_pool, day_off, day_len),
-        (
-            s.has_time,
-            day_desc_pool,
-            has_day_desc_pool,
-            day_desc_off,
-            day_desc_len
-        ),
-        (s.has_excl, excl_pool, has_excl_pool, excl_off, excl_len),
-        (
-            s.has_excl,
-            excl_key_pool,
-            has_excl_key_pool,
-            excl_key_off,
-            excl_key_len
-        ),
-        (
-            s.has_excl,
-            excl_year_pool,
-            has_excl_year_pool,
-            excl_year_off,
-            excl_year_len
-        ),
-        (
-            s.has_excl,
-            excl_month_pool,
-            has_excl_month_pool,
-            excl_month_off,
-            excl_month_len
-        ),
-        (
-            s.has_excl,
-            excl_db_pool,
-            has_excl_db_pool,
-            excl_db_off,
-            excl_db_len
-        ),
-    );
-    if res.is_ok() {
-        // SAFETY: writes shard footer.
-        res = unsafe {
-            sift_f2a_scope_write(
+        dump_pools!(
+            (true, topk_pool, has_topk_pool, topk_off, topk_len),
+            (true, mm_pool, has_mm_pool, mm_off, mm_len),
+            (true, l2_pool, has_l2_pool, l2_off, l2_len),
+            (true, root_pool, has_root_pool, root_off, root_len),
+            (s.has_time, year_pool, has_year_pool, year_off, year_len),
+            (
+                s.has_time,
+                year_desc_pool,
+                has_year_desc_pool,
+                year_desc_off,
+                year_desc_len
+            ),
+            (s.has_time, day_pool, has_day_pool, day_off, day_len),
+            (
+                s.has_time,
+                day_desc_pool,
+                has_day_desc_pool,
+                day_desc_off,
+                day_desc_len
+            ),
+            (s.has_excl, excl_pool, has_excl_pool, excl_off, excl_len),
+            (
+                s.has_excl,
+                excl_key_pool,
+                has_excl_key_pool,
+                excl_key_off,
+                excl_key_len
+            ),
+            (
+                s.has_excl,
+                excl_year_pool,
+                has_excl_year_pool,
+                excl_year_off,
+                excl_year_len
+            ),
+            (
+                s.has_excl,
+                excl_month_pool,
+                has_excl_month_pool,
+                excl_month_off,
+                excl_month_len
+            ),
+            (
+                s.has_excl,
+                excl_db_pool,
+                has_excl_db_pool,
+                excl_db_off,
+                excl_db_len
+            ),
+        );
+        if res.is_ok() {
+            res = sift_f2a_scope_write(
                 out,
                 ft.cast::<c_void>(),
                 size_of::<SiftParShardFooterC>() as u64,
                 err,
-            )
-        };
+            );
+        }
+        crate::try_status!(res);
+        stream_close(st, false);
+        SiftStatus::Ok
     }
-    crate::try_status!(res);
-    // SAFETY: closes shard stream.
-    unsafe { stream_close(st, false) };
-    SiftStatus::Ok
 }
 
 /// C-ABI export for `sift_emit_stream_stitch_info`.
@@ -514,10 +502,10 @@ pub unsafe fn sift_emit_stream_stitch_info(
     st: *mut SiftEmitStreamState,
     info: *mut SiftEmitStreamStitchC,
 ) {
-    // SAFETY: `st` and `info` are valid.
-    let s = unsafe { &mut *st };
-    // SAFETY: writes stitch descriptor pointers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let s = &mut *st;
+
         *info = SiftEmitStreamStitchC {
             out: s.out,
             l1_start: s.l1_start,
@@ -562,54 +550,46 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
     need_off64: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `st` and `root` are valid.
-    let (s, rr) = unsafe { (&mut *st, &mut *root) };
-    // SAFETY: switches into `s.mcxt`.
-    let old = unsafe { sift_f2a_mcxt_switch(s.mcxt) };
-    let mut status = SiftStatus::Ok;
-    if !s.raw_topk && s.topk_blk_keys == SIFT_SCOPE_KEY_BLOCK {
-        // SAFETY: flushes full topk block.
-        status = unsafe { stream_topk_flush_block(s, err) };
-    }
-    if status.is_ok() && (rr.flags & SIFT_L2_HAS_TOPK) != 0 {
-        let off = if s.raw_topk {
-            s.topk_wr.len
-        } else {
-            s.topk_raw + (s.topk_blk.len as u64)
-        };
-        if s.raw_topk {
-            // SAFETY: writes raw topk bytes.
-            status = unsafe {
-                sift_f2a_scope_write(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (s, rr) = (&mut *st, &mut *root);
+        let old = sift_f2a_mcxt_switch(s.mcxt);
+        let mut status = SiftStatus::Ok;
+        if !s.raw_topk && s.topk_blk_keys == SIFT_SCOPE_KEY_BLOCK {
+            status = stream_topk_flush_block(s, err);
+        }
+        if status.is_ok() && (rr.flags & SIFT_L2_HAS_TOPK) != 0 {
+            let off = if s.raw_topk {
+                s.topk_wr.len
+            } else {
+                s.topk_raw + (s.topk_blk.len as u64)
+            };
+            if s.raw_topk {
+                status = sift_f2a_scope_write(
                     ptr::from_mut(&mut s.topk_wr),
                     topk_bytes.cast::<c_void>(),
                     u64::from(topk_len),
                     err,
-                )
-            };
-        } else if topk_len > 0 {
-            // SAFETY: `topk_bytes` spans `topk_len` bytes.
-            let sl =
-                unsafe { core::slice::from_raw_parts(topk_bytes.cast::<u8>(), topk_len as usize) };
-            // SAFETY: appends to `s.topk_blk`.
-            status = unsafe { si_append(ptr::from_mut(&mut s.topk_blk).cast::<c_void>(), sl, err) };
+                );
+            } else if topk_len > 0 {
+                let sl = core::slice::from_raw_parts(topk_bytes.cast::<u8>(), topk_len as usize);
+                status = si_append(ptr::from_mut(&mut s.topk_blk).cast::<c_void>(), sl, err);
+            }
+            rr.topk_off = off as u32;
+            rr.reserved0 = (off >> 32) as u32;
         }
-        rr.topk_off = off as u32;
-        rr.reserved0 = (off >> 32) as u32;
+        if !s.raw_topk {
+            s.topk_blk_keys += 1;
+        }
+        if need_off64 {
+            s.off64 = true;
+        }
+        if status.is_ok() {
+            status = stream_record_root(s, rr, err);
+        }
+        sift_f2a_mcxt_switch(old);
+        status
     }
-    if !s.raw_topk {
-        s.topk_blk_keys += 1;
-    }
-    if need_off64 {
-        s.off64 = true;
-    }
-    if status.is_ok() {
-        // SAFETY: records root descriptor.
-        status = unsafe { stream_record_root(s, rr, err) };
-    }
-    // SAFETY: restores context.
-    unsafe { sift_f2a_mcxt_switch(old) };
-    status
 }
 
 /// C-ABI export for `sift_key_rec_free`.
@@ -617,10 +597,10 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
 /// # Safety
 /// `rec` must be valid.
 pub unsafe fn sift_key_rec_free(rec: *mut SiftKeyRecC, free_node_blocks: bool) {
-    // SAFETY: `rec` is valid.
-    let rr = unsafe { &mut *rec };
-    // SAFETY: frees heap allocations owned by `rec`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let rr = &mut *rec;
+
         if !rr.nodes.is_null() {
             if free_node_blocks {
                 for j in 0..rr.nnodes {

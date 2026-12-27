@@ -20,59 +20,53 @@ pub(crate) unsafe fn sift_agg_preagg_count(
     group: *mut c_void,
     o: *const CSiftF2GranOffer,
 ) -> bool {
-    if spec.is_null() || group.is_null() || o.is_null() {
-        return false;
-    }
-    // SAFETY: `o` is non-null.
-    let or = unsafe { &*o };
-    if or.gd.is_null()
-        || or.vis != SIFT_GVIS_SETTLED
-        || !or.dead.is_null()
-        || or.pend_hit
-        || !or.patch.is_null()
-        || or.npreds > 1
-    {
-        return false;
-    }
-    let mut constant_groups = false;
-    // SAFETY: non-throwing C spec predicate check.
-    if !unsafe { crate::abi_readers::spec_count_star_simple(spec, &mut constant_groups) } {
-        return false;
-    }
-    // SAFETY: non-throwing accessor for `or.gd->nrows`.
-    let total = unsafe { crate::abi_readers::gd_nrows(or.gd.cast()) };
-    let mut count = total;
-
-    if or.npreds == 1 {
-        let decided0 = if or.decided.is_null() {
-            false
-        } else {
-            // SAFETY: `or.decided` has `or.npreds == 1` entry.
-            unsafe { *or.decided }
-        };
-        if !decided0 {
-            if or.zones.is_null() || or.preds.is_null() || or.exceptions.is_null() {
-                return false;
-            }
-            // SAFETY: `or.npreds == 1`.
-            let (zone, exc0, op) = unsafe { (*or.zones, *or.exceptions, (*or.preds).op) };
-            if zone.is_null() || exc0 || (op != SIFT_COLOP_ISNULL && op != SIFT_COLOP_NOTNULL) {
-                return false;
-            }
-            // SAFETY: `zone` is non-null.
-            let nnull = unsafe { (*zone).nnull };
-            count = if op == SIFT_COLOP_ISNULL {
-                nnull
-            } else {
-                total.saturating_sub(nnull)
-            };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if spec.is_null() || group.is_null() || o.is_null() {
+            return false;
         }
+        let or = &*o;
+        if or.gd.is_null()
+            || or.vis != SIFT_GVIS_SETTLED
+            || !or.dead.is_null()
+            || or.pend_hit
+            || !or.patch.is_null()
+            || or.npreds > 1
+        {
+            return false;
+        }
+        let mut constant_groups = false;
+        if !crate::abi_readers::spec_count_star_simple(spec, &mut constant_groups) {
+            return false;
+        }
+        let total = crate::abi_readers::gd_nrows(or.gd.cast());
+        let mut count = total;
+
+        if or.npreds == 1 {
+            let decided0 = if or.decided.is_null() {
+                false
+            } else {
+                *or.decided
+            };
+            if !decided0 {
+                if or.zones.is_null() || or.preds.is_null() || or.exceptions.is_null() {
+                    return false;
+                }
+                let (zone, exc0, op) = (*or.zones, *or.exceptions, (*or.preds).op);
+                if zone.is_null() || exc0 || (op != SIFT_COLOP_ISNULL && op != SIFT_COLOP_NOTNULL) {
+                    return false;
+                }
+                let nnull = (*zone).nnull;
+                count = if op == SIFT_COLOP_ISNULL {
+                    nnull
+                } else {
+                    total.saturating_sub(nnull)
+                };
+            }
+        }
+        if count > 0 || !constant_groups {
+            sift_f2e_pg_group_merge_count(group, count, SiftErrBuf::uninit_header().as_mut_ptr());
+        }
+        true
     }
-    if count > 0 || !constant_groups {
-        // SAFETY: PG_TRY-guarded C hook merges single count accumulator into `group`.
-        unsafe {
-            sift_f2e_pg_group_merge_count(group, count, SiftErrBuf::uninit_header().as_mut_ptr())
-        };
-    }
-    true
 }

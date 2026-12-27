@@ -113,9 +113,7 @@ pub(crate) unsafe fn sift_host_derived_tail_coarse(
         } else {
             blocks
         };
-        if !meta_out.is_null() {
-            *meta_out = meta;
-        }
+        sift_pg_base::guard::write_opt(meta_out, meta);
         *hw_out = hw;
         *nblocks_out = nblocks;
         *coarse_out = sift_fsm_tail_coarse(index, hw, nblocks);
@@ -407,9 +405,7 @@ unsafe extern "C" fn collect_base_part_cb(
                 }
             }
         }
-        if !parts.is_null() {
-            sift_host_free(parts);
-        }
+        sift_pg_base::guard::free_opt(parts);
         false
     }
 }

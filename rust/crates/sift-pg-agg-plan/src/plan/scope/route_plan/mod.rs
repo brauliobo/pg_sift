@@ -111,9 +111,7 @@ pub unsafe extern "C" fn sift_agg_route_keys(
         scope_pg_call(-1, || {
             let sl = crate::guard::opt_slice_mut(stack, capacity.max(0) as usize);
             let (n, ptr) = route_keys_eval(typid, value, sl)?;
-            if !out.is_null() {
-                *out = ptr;
-            }
+            sift_pg_base::guard::write_opt(out, ptr);
             Ok(n)
         })
     }

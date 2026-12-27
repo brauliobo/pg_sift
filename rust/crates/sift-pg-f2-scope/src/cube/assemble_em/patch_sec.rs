@@ -119,17 +119,17 @@ pub(super) unsafe fn patch_desc_section(
     is_year: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut old_nrec = 0u32;
-    let mut pat_nrec = 0u32;
-    let mut old_roff = 0u64;
-    let mut old_pool = 0u64;
-    let mut pat_roff = 0u64;
-    let mut pat_pool = 0u64;
-    let mut ok1 = false;
-    let mut ok2 = false;
-    // SAFETY: reads footers of old and patched descriptor sections.
-    crate::try_status!(unsafe {
-        read_sec_footer(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut old_nrec = 0u32;
+        let mut pat_nrec = 0u32;
+        let mut old_roff = 0u64;
+        let mut old_pool = 0u64;
+        let mut pat_roff = 0u64;
+        let mut pat_pool = 0u64;
+        let mut ok1 = false;
+        let mut ok2 = false;
+        crate::try_status!(read_sec_footer(
             old_sec,
             rec_size,
             &mut old_nrec,
@@ -138,11 +138,8 @@ pub(super) unsafe fn patch_desc_section(
             None,
             &mut ok1,
             err,
-        )
-    });
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    crate::try_status!(unsafe {
-        read_sec_footer(
+        ));
+        crate::try_status!(read_sec_footer(
             pat_sec,
             rec_size,
             &mut pat_nrec,
@@ -151,85 +148,68 @@ pub(super) unsafe fn patch_desc_section(
             None,
             &mut ok2,
             err,
-        )
-    });
-    if !ok1 || !ok2 {
-        return set_err(
-            err,
-            SiftStatus::ErrCorruptOtherData,
-            "corrupt scope object: malformed descriptor section footer",
-        );
-    }
-    let mut s = 0u64;
-    // SAFETY: begins section.
-    crate::try_status!(unsafe { sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, &mut s, err) });
-    let mut delta = 0u64;
-    let mut pool = 0u64;
-    // SAFETY: concatenates old and patched payload pools.
-    crate::try_status!(unsafe {
-        emit_concat_pool(
-            out, s, old_sec, old_pool, pat_sec, pat_pool, &mut delta, &mut pool, err,
-        )
-    });
-    let rsz = u64::from(rec_size);
-    let mut new_nrec = 0u32;
-    let mut cur = 0u32;
-    let mut pi = 0u32;
-    let stream_old_recs = |from: u32, count: u32, out_n: &mut u32| -> SiftStatus {
-        if count == 0 {
-            return SiftStatus::Ok;
+        ));
+        if !ok1 || !ok2 {
+            return set_err(
+                err,
+                SiftStatus::ErrCorruptOtherData,
+                "corrupt scope object: malformed descriptor section footer",
+            );
         }
-        // SAFETY: copies untouched descriptors.
-        let st = unsafe {
-            sift_rs_f2a_scope_stream_range(
+        let mut s = 0u64;
+        crate::try_status!(sift_rs_f2a_emit_begin_section(
+            out, dir, nsec, tag, &mut s, err
+        ));
+        let mut delta = 0u64;
+        let mut pool = 0u64;
+        crate::try_status!(emit_concat_pool(
+            out, s, old_sec, old_pool, pat_sec, pat_pool, &mut delta, &mut pool, err,
+        ));
+        let rsz = u64::from(rec_size);
+        let mut new_nrec = 0u32;
+        let mut cur = 0u32;
+        let mut pi = 0u32;
+        let stream_old_recs = |from: u32, count: u32, out_n: &mut u32| -> SiftStatus {
+            if count == 0 {
+                return SiftStatus::Ok;
+            }
+            let st = sift_rs_f2a_scope_stream_range(
                 out,
                 old_sec,
                 old_roff + u64::from(from) * rsz,
                 u64::from(count) * rsz,
                 err,
-            )
+            );
+            if st.is_ok() {
+                *out_n += count;
+            }
+            st
         };
-        if st.is_ok() {
-            *out_n += count;
-        }
-        st
-    };
-    for ip in 0..snap.nplans {
-        // SAFETY: `ip < snap.nplans`.
-        let ord = unsafe { (*snap.plans.add(ip as usize)).old_ord };
-        let mut lo = 0u32;
-        let mut hi = 0u32;
-        // SAFETY: finds `[lo, hi)` for `ord` in `old_sec`.
-        crate::try_status!(unsafe {
-            sec_key_bound(
+        for ip in 0..snap.nplans {
+            let ord = (*snap.plans.add(ip as usize)).old_ord;
+            let mut lo = 0u32;
+            let mut hi = 0u32;
+            crate::try_status!(sec_key_bound(
                 old_sec, old_roff, cur, old_nrec, rec_size, ord, false, &mut lo, err,
-            )
-        });
-        // SAFETY: finds upper bound `hi`.
-        crate::try_status!(unsafe {
-            sec_key_bound(
+            ));
+            crate::try_status!(sec_key_bound(
                 old_sec, old_roff, lo, old_nrec, rec_size, ord, true, &mut hi, err,
-            )
-        });
-        crate::try_status!(stream_old_recs(cur, lo.saturating_sub(cur), &mut new_nrec));
-        while pi < pat_nrec {
-            // SAFETY: peeks patched descriptor key ordinal.
-            let ko: u32 = match unsafe {
-                crate::f2::cube::read_pod(pat_sec, pat_roff + u64::from(pi) * rsz, err)
-            } {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-            if ko < ip {
-                pi += 1;
-                continue;
-            }
-            if ko > ip {
-                break;
-            }
-            let st = if is_year {
-                // SAFETY: reads, patches, and writes year cell.
-                unsafe {
+            ));
+            crate::try_status!(stream_old_recs(cur, lo.saturating_sub(cur), &mut new_nrec));
+            while pi < pat_nrec {
+                let ko: u32 =
+                    match crate::f2::cube::read_pod(pat_sec, pat_roff + u64::from(pi) * rsz, err) {
+                        Ok(v) => v,
+                        Err(st) => return st,
+                    };
+                if ko < ip {
+                    pi += 1;
+                    continue;
+                }
+                if ko > ip {
+                    break;
+                }
+                let st = if is_year {
                     patch_copy_rec::<SiftScopeYearCellC>(
                         pat_sec,
                         pat_roff,
@@ -241,10 +221,7 @@ pub(super) unsafe fn patch_desc_section(
                         },
                         err,
                     )
-                }
-            } else {
-                // SAFETY: reads, patches, and writes dayblock entry.
-                unsafe {
+                } else {
                     patch_copy_rec::<SiftScopeDayBlockEntryC>(
                         pat_sec,
                         pat_roff,
@@ -256,26 +233,24 @@ pub(super) unsafe fn patch_desc_section(
                         },
                         err,
                     )
-                }
-            };
-            crate::try_status!(st);
-            new_nrec += 1;
-            pi += 1;
+                };
+                crate::try_status!(st);
+                new_nrec += 1;
+                pi += 1;
+            }
+            cur = hi;
         }
-        cur = hi;
+        crate::try_status!(stream_old_recs(
+            cur,
+            old_nrec.saturating_sub(cur),
+            &mut new_nrec
+        ));
+        crate::try_status!(crate::f2::cube::write_sec_footer_st(
+            out, new_nrec, 0, pool, err
+        ));
+        sift_emit_end_section(out, dir, nsec, s);
+        SiftStatus::Ok
     }
-    crate::try_status!(stream_old_recs(
-        cur,
-        old_nrec.saturating_sub(cur),
-        &mut new_nrec
-    ));
-    // SAFETY: writes footer and ends section.
-    crate::try_status!(unsafe {
-        crate::f2::cube::write_sec_footer_st(out, new_nrec, 0, pool, err)
-    });
-    // SAFETY: ends section.
-    unsafe { sift_emit_end_section(out, dir, nsec, s) };
-    SiftStatus::Ok
 }
 
 unsafe fn patch_copy_rec<T: Default>(
@@ -312,12 +287,12 @@ pub(super) unsafe fn begin_concat_sec(
     pool_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: begins section.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, start_out, err)
-    });
-    // SAFETY: concatenates both payload pools.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        crate::try_status!(sift_rs_f2a_emit_begin_section(
+            out, dir, nsec, tag, start_out, err
+        ));
+
         emit_concat_pool(
             out, *start_out, a, a_len, b, b_len, delta_out, pool_out, err,
         )
@@ -335,20 +310,17 @@ pub(super) unsafe fn emit_concat_pool(
     pool_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if a_len > 0 {
-        // SAFETY: streams `a`.
-        crate::try_status!(unsafe { sift_rs_f2a_scope_stream_range(out, a, 0, a_len, err) });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if a_len > 0 {
+            crate::try_status!(sift_rs_f2a_scope_stream_range(out, a, 0, a_len, err));
+        }
+        crate::try_status!(sift_f2a_scope_write_pad(out, err));
+        *delta_out = (*out).len - sec_start;
+        if b_len > 0 {
+            crate::try_status!(sift_rs_f2a_scope_stream_range(out, b, 0, b_len, err));
+        }
+        *pool_out = (*out).len - sec_start;
+        sift_f2a_scope_write_pad(out, err)
     }
-    // SAFETY: pads output.
-    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out, err) });
-    // SAFETY: computes delta.
-    *delta_out = unsafe { (*out).len } - sec_start;
-    if b_len > 0 {
-        // SAFETY: streams `b`.
-        crate::try_status!(unsafe { sift_rs_f2a_scope_stream_range(out, b, 0, b_len, err) });
-    }
-    // SAFETY: captures pool length and pads.
-    *pool_out = unsafe { (*out).len } - sec_start;
-    // SAFETY: pads output.
-    unsafe { sift_f2a_scope_write_pad(out, err) }
 }

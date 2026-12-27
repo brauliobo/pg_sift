@@ -113,64 +113,63 @@ unsafe fn cow_decode_block(
     out: &mut CowBlockBuf,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut blk = SiftPairBlockV2C::default();
-    // SAFETY: reads block descriptor.
-    crate::try_status!(unsafe { pck2_read_block(s, h, bidx, &mut blk, err) });
-    let dlen = blk.data_len as usize;
-    raw_buf.resize(dlen, 0);
-    if dlen > 0 {
-        // SAFETY: reads block payload.
-        crate::try_status!(unsafe {
-            sift_f2a_bytes_read(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut blk = SiftPairBlockV2C::default();
+        crate::try_status!(pck2_read_block(s, h, bidx, &mut blk, err));
+        let dlen = blk.data_len as usize;
+        raw_buf.resize(dlen, 0);
+        if dlen > 0 {
+            crate::try_status!(sift_f2a_bytes_read(
                 s,
                 h.data_off + blk.data_off,
                 dlen as u64,
                 raw_buf.as_mut_ptr().cast::<c_void>(),
                 err,
-            )
-        });
-    }
-    let mut cur = WireCurC::from_raw(raw_buf.as_ptr().cast::<core::ffi::c_char>(), dlen);
-    let mut cur_mem = blk.first_member;
-    let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
-    let has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
-    out.nmembers = blk.nmembers;
-    out.keys.clear();
-    out.mults.clear();
-    out.npairs = 0;
-    out.run_off[0] = 0;
-    for i in 0..(blk.nmembers as usize) {
-        if cur.bad {
-            break;
+            ));
         }
-        cur_mem = if i > 0 {
-            (cur_mem as u64).wrapping_add(cur.get_var()) as i64
-        } else {
-            blk.first_member
-        };
-        out.members[i] = cur_mem;
-        let nd = if singleton { 1 } else { cur.get_var() };
-        let mut k = 0i64;
-        for j in 0..nd {
+        let mut cur = WireCurC::from_raw(raw_buf.as_ptr().cast::<core::ffi::c_char>(), dlen);
+        let mut cur_mem = blk.first_member;
+        let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
+        let has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
+        out.nmembers = blk.nmembers;
+        out.keys.clear();
+        out.mults.clear();
+        out.npairs = 0;
+        out.run_off[0] = 0;
+        for i in 0..(blk.nmembers as usize) {
             if cur.bad {
                 break;
             }
-            let mult =
-                crate::f2::cube::pair_ckpt::pck2_decode_key_mult(&mut cur, j, has_mult, &mut k);
-            out.keys.push(k);
-            out.mults.push(mult);
-            out.npairs += mult;
+            cur_mem = if i > 0 {
+                (cur_mem as u64).wrapping_add(cur.get_var()) as i64
+            } else {
+                blk.first_member
+            };
+            out.members[i] = cur_mem;
+            let nd = if singleton { 1 } else { cur.get_var() };
+            let mut k = 0i64;
+            for j in 0..nd {
+                if cur.bad {
+                    break;
+                }
+                let mult =
+                    crate::f2::cube::pair_ckpt::pck2_decode_key_mult(&mut cur, j, has_mult, &mut k);
+                out.keys.push(k);
+                out.mults.push(mult);
+                out.npairs += mult;
+            }
+            out.run_off[i + 1] = out.keys.len() as u32;
         }
-        out.run_off[i + 1] = out.keys.len() as u32;
+        if cur.bad || cur.rem() != 0 {
+            return crate::f2::cube::set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "invalid pair checkpoint block",
+            );
+        }
+        SiftStatus::Ok
     }
-    if cur.bad || cur.rem() != 0 {
-        return crate::f2::cube::set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "invalid pair checkpoint block",
-        );
-    }
-    SiftStatus::Ok
 }
 
 impl CowOverlayState {
@@ -208,61 +207,55 @@ pub(crate) unsafe fn sift_rs_f2a_cow_lookup_member(
     found_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `arg` and `found_out` are valid.
-    let p = unsafe {
-        *found_out = false;
-        &mut *arg
-    };
-    p.cur_keys.clear();
-    if !p.changed.is_empty() && p.changed.binary_search(&member).is_ok() {
-        if !p.edits.is_null() {
-            // SAFETY: collects owner keys in `p.edits`.
-            let st = unsafe {
-                crate::f2::cube::pairmap::for_each_owner_key(p.edits, member, err, |kv| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = {
+            *found_out = false;
+            &mut *arg
+        };
+        p.cur_keys.clear();
+        if !p.changed.is_empty() && p.changed.binary_search(&member).is_ok() {
+            if !p.edits.is_null() {
+                let st = crate::f2::cube::pairmap::for_each_owner_key(p.edits, member, err, |kv| {
                     p.cur_keys.push(kv);
                     SiftStatus::Ok
-                })
-            };
-            crate::try_status!(st);
-        }
-        // SAFETY: writes outputs.
-        unsafe {
+                });
+                crate::try_status!(st);
+            }
+
             *first = 0;
             *end = p.cur_keys.len() as u64;
             *found_out = !p.cur_keys.is_empty();
+
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    // SAFETY: locates block containing `member`.
-    let bidx =
-        match unsafe { crate::f2::cube::pair_ckpt::pck2_find_block_opt(&p.sec, &p.h, member, err) }
+        let bidx = match crate::f2::cube::pair_ckpt::pck2_find_block_opt(&p.sec, &p.h, member, err)
         {
             Ok(Some(v)) => v,
             Ok(None) => return SiftStatus::Ok,
             Err(st) => return st,
         };
-    // SAFETY: ensures block `bidx` is decoded.
-    crate::try_status!(unsafe { p.ensure_cached_blk(bidx, err) });
-    let ms = &p.cblk.members[..p.cblk.nmembers as usize];
-    let Ok(lo) = ms.binary_search(&member) else {
-        return SiftStatus::Ok;
-    };
-    let r0 = p.cblk.run_off[lo] as usize;
-    let r1 = p.cblk.run_off[lo + 1] as usize;
-    for r in r0..r1 {
-        let k = p.cblk.keys[r];
-        let mult = p.cblk.mults[r];
-        for _ in 0..mult {
-            p.cur_keys.push(k);
+        crate::try_status!(p.ensure_cached_blk(bidx, err));
+        let ms = &p.cblk.members[..p.cblk.nmembers as usize];
+        let Ok(lo) = ms.binary_search(&member) else {
+            return SiftStatus::Ok;
+        };
+        let r0 = p.cblk.run_off[lo] as usize;
+        let r1 = p.cblk.run_off[lo + 1] as usize;
+        for r in r0..r1 {
+            let k = p.cblk.keys[r];
+            let mult = p.cblk.mults[r];
+            for _ in 0..mult {
+                p.cur_keys.push(k);
+            }
         }
-    }
-    // SAFETY: writes outputs.
-    unsafe {
+
         *first = 0;
         *end = p.cur_keys.len() as u64;
         *found_out = !p.cur_keys.is_empty();
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Probe callback for `Pck2OverlayProbe.ordinal_at`.
@@ -287,14 +280,14 @@ unsafe fn cow_walk_blocks_range(
     err: *mut SiftErrBuf,
     mut on_block: impl FnMut(&CowOverlayState) -> Result<bool, SiftStatus>,
 ) -> SiftStatus {
-    if p.h.nblocks == 0 {
-        return SiftStatus::Ok;
-    }
-    let mut bidx = 0u64;
-    let mut found = false;
-    // SAFETY: finds starting block.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_pck2_find_block(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if p.h.nblocks == 0 {
+            return SiftStatus::Ok;
+        }
+        let mut bidx = 0u64;
+        let mut found = false;
+        crate::try_status!(sift_rs_f2a_pck2_find_block(
             &p.sec,
             &p.h,
             lo,
@@ -302,28 +295,26 @@ unsafe fn cow_walk_blocks_range(
             ptr::null_mut(),
             &mut found,
             err,
-        )
-    });
-    if !found {
-        bidx = 0;
-    }
-    while bidx < p.h.nblocks {
-        let mut blk = SiftPairBlockV2C::default();
-        // SAFETY: reads block descriptor.
-        crate::try_status!(unsafe { pck2_read_block(&p.sec, &p.h, bidx, &mut blk, err) });
-        if blk.first_member > hi {
-            return SiftStatus::Ok;
+        ));
+        if !found {
+            bidx = 0;
         }
-        // SAFETY: decodes block `bidx`.
-        crate::try_status!(unsafe { p.ensure_cached_blk(bidx, err) });
-        match on_block(p) {
-            Ok(true) => {}
-            Ok(false) => return SiftStatus::Ok,
-            Err(st) => return st,
+        while bidx < p.h.nblocks {
+            let mut blk = SiftPairBlockV2C::default();
+            crate::try_status!(pck2_read_block(&p.sec, &p.h, bidx, &mut blk, err));
+            if blk.first_member > hi {
+                return SiftStatus::Ok;
+            }
+            crate::try_status!(p.ensure_cached_blk(bidx, err));
+            match on_block(p) {
+                Ok(true) => {}
+                Ok(false) => return SiftStatus::Ok,
+                Err(st) => return st,
+            }
+            bidx += 1;
         }
-        bidx += 1;
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Probe callback for `Pck2OverlayProbe.range_hits`.
@@ -337,30 +328,27 @@ pub(crate) unsafe fn sift_rs_f2a_cow_range_hits(
     hit_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `arg` and `hit_out` are valid.
-    let p = unsafe {
-        *hit_out = false;
-        &mut *arg
-    };
-    if !p.edits.is_null() {
-        let mut h = false;
-        // SAFETY: checks `p.edits` range.
-        crate::try_status!(unsafe { sift_rs_f2a_spm_range_hits(p.edits, lo, hi, &mut h, err) });
-        if h {
-            // SAFETY: `hit_out` is valid.
-            unsafe { *hit_out = true };
-            return SiftStatus::Ok;
-        }
-    }
-    // SAFETY: walks cached blocks in `[lo, hi]`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let p = {
+            *hit_out = false;
+            &mut *arg
+        };
+        if !p.edits.is_null() {
+            let mut h = false;
+            crate::try_status!(sift_rs_f2a_spm_range_hits(p.edits, lo, hi, &mut h, err));
+            if h {
+                *hit_out = true;
+                return SiftStatus::Ok;
+            }
+        }
+
         cow_walk_blocks_range(p, lo, hi, err, |p| {
             for &m in &p.cblk.members[..p.cblk.nmembers as usize] {
                 if m > hi {
                     return Ok(false);
                 }
                 if m >= lo && p.changed.binary_search(&m).is_err() {
-                    // SAFETY: `hit_out` is valid.
                     *hit_out = true;
                     return Ok(false);
                 }
@@ -382,31 +370,24 @@ pub(crate) unsafe fn sift_rs_f2a_cow_scan_range(
     ctx: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `arg` is valid.
-    let p = unsafe { &mut *arg };
-    if !p.edits.is_null() {
-        // SAFETY: `p.edits` is valid.
-        let edr = unsafe { &*p.edits };
-        // SAFETY: visits edited members in `[lo, hi]`.
-        let st = unsafe {
-            for_each_member_span_in_range(edr, lo, hi, err, |sp| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = &mut *arg;
+        if !p.edits.is_null() {
+            let edr = &*p.edits;
+            let st = for_each_member_span_in_range(edr, lo, hi, err, |sp| {
                 for j in sp.first..sp.end {
                     let mut ord = 0u32;
-                    // SAFETY: reads ordinal.
                     crate::try_status!(spm_ordinal_at_res(edr, j, &mut ord, err));
                     let mut kv = 0i64;
-                    // SAFETY: reads key.
                     crate::try_status!(spm_key_of_res(edr, ord, &mut kv, err));
-                    // SAFETY: invokes scan callback.
                     crate::try_status!(sift_f2a_cow_call_scan_cb(cb, ctx, sp.id, kv, err));
                 }
                 SiftStatus::Ok
-            })
-        };
-        crate::try_status!(st);
-    }
-    // SAFETY: walks cached blocks in `[lo, hi]`.
-    unsafe {
+            });
+            crate::try_status!(st);
+        }
+
         cow_walk_blocks_range(p, lo, hi, err, |p| {
             for i in 0..(p.cblk.nmembers as usize) {
                 let m = p.cblk.members[i];
@@ -422,7 +403,6 @@ pub(crate) unsafe fn sift_rs_f2a_cow_scan_range(
                     let k = p.cblk.keys[r];
                     let mult = p.cblk.mults[r];
                     for _ in 0..mult {
-                        // SAFETY: invokes scan callback.
                         crate::check_status(sift_f2a_cow_call_scan_cb(cb, ctx, m, k, err))?;
                     }
                 }
@@ -447,16 +427,16 @@ unsafe fn cow_stage_emit_member(
     new_pairs: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let nr = keys.len() as u32;
-    if nr == 0 {
-        return SiftStatus::Ok;
-    }
-    if u32::from(st.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK
-        || (st.nmembers > 0 && st.nruns + nr > COW_STAGE_RUNS)
-    {
-        // SAFETY: flushes staged block.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_pck2_stage_flush(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nr = keys.len() as u32;
+        if nr == 0 {
+            return SiftStatus::Ok;
+        }
+        if u32::from(st.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK
+            || (st.nmembers > 0 && st.nruns + nr > COW_STAGE_RUNS)
+        {
+            crate::try_status!(sift_rs_f2a_pck2_stage_flush(
                 st,
                 pool,
                 ptr::null_mut(),
@@ -465,45 +445,38 @@ unsafe fn cow_stage_emit_member(
                 bcap,
                 any_mult,
                 err,
-            )
-        });
-    }
-    let start = st.nruns;
-    if st.nruns + nr > st.rcap {
-        let ncap = (st.rcap * 2).max(st.nruns + nr).max(64);
-        // SAFETY: grows stage arrays.
-        unsafe {
+            ));
+        }
+        let start = st.nruns;
+        if st.nruns + nr > st.rcap {
+            let ncap = (st.rcap * 2).max(st.nruns + nr).max(64);
+
             st.keys =
                 repalloc_or_alloc(st.keys.cast::<c_void>(), (ncap as usize) * 8).cast::<i64>();
             st.mults =
                 repalloc_or_alloc(st.mults.cast::<c_void>(), (ncap as usize) * 8).cast::<u64>();
+
+            st.rcap = ncap;
         }
-        st.rcap = ncap;
-    }
-    for j in 0..(nr as usize) {
-        // SAFETY: `st.nruns < st.rcap`.
-        unsafe {
+        for j in 0..(nr as usize) {
             *st.keys.add(st.nruns as usize) = keys[j];
             *st.mults.add(st.nruns as usize) = mults[j];
+
+            st.nruns += 1;
+            if mults[j] > 1 {
+                st.has_mult = true;
+            }
+            *new_pairs += mults[j];
         }
-        st.nruns += 1;
-        if mults[j] > 1 {
-            st.has_mult = true;
+        st.members[st.nmembers as usize] = member;
+        st.nmembers += 1;
+        st.run_off[st.nmembers as usize] = st.nruns;
+        if nr != 1 || *st.mults.add(start as usize) != 1 {
+            st.all_single = false;
         }
-        *new_pairs += mults[j];
-    }
-    st.members[st.nmembers as usize] = member;
-    st.nmembers += 1;
-    st.run_off[st.nmembers as usize] = st.nruns;
-    // SAFETY: `start < st.nruns`.
-    if nr != 1 || unsafe { *st.mults.add(start as usize) } != 1 {
-        st.all_single = false;
-    }
-    *new_members += 1;
-    if u32::from(st.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK || st.nruns >= COW_STAGE_RUNS {
-        // SAFETY: flushes full block.
-        return unsafe {
-            sift_rs_f2a_pck2_stage_flush(
+        *new_members += 1;
+        if u32::from(st.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK || st.nruns >= COW_STAGE_RUNS {
+            return sift_rs_f2a_pck2_stage_flush(
                 st,
                 pool,
                 ptr::null_mut(),
@@ -512,10 +485,10 @@ unsafe fn cow_stage_emit_member(
                 bcap,
                 any_mult,
                 err,
-            )
-        };
+            );
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -534,14 +507,14 @@ unsafe fn cow_emit_edited_member(
     new_pairs: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if p.edits.is_null() {
-        return SiftStatus::Ok;
-    }
-    ek.clear();
-    em.clear();
-    // SAFETY: collects edited owner keys for `member`.
-    let s = unsafe {
-        crate::f2::cube::pairmap::for_each_owner_key(p.edits, member, err, |k| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if p.edits.is_null() {
+            return SiftStatus::Ok;
+        }
+        ek.clear();
+        em.clear();
+        let s = crate::f2::cube::pairmap::for_each_owner_key(p.edits, member, err, |k| {
             if ek.last().copied() == Some(k) {
                 if let Some(last_m) = em.last_mut() {
                     *last_m += 1;
@@ -551,11 +524,9 @@ unsafe fn cow_emit_edited_member(
                 em.push(1);
             }
             SiftStatus::Ok
-        })
-    };
-    crate::try_status!(s);
-    // SAFETY: emits member runs into staged block.
-    unsafe {
+        });
+        crate::try_status!(s);
+
         cow_stage_emit_member(
             st,
             member,

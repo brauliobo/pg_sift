@@ -66,38 +66,36 @@ unsafe fn base_pair_matches(
     h: *const SiftDerivedListHdr,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut step = CTwoPsStep::default();
-    // SAFETY: `sift_f2pg_two_ps_inspect` is `F2AGG_TRY`-guarded.
-    unsafe { sift_f2pg_two_ps_inspect(ps, kslot, pslot, h, false, -1, &mut step, err) };
-    return_on_error!(err, false);
-    match step.kind {
-        1 => {
-            if step.nplans <= 0 || step.plans.is_null() {
-                return false;
-            }
-            for &child in
-                unsafe { sift_pg_base::guard::opt_slice(step.plans, step.nplans as usize) }
-            {
-                if !unsafe { base_pair_matches(child, kslot, pslot, h, err) } || err_failed(err) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut step = CTwoPsStep::default();
+        sift_f2pg_two_ps_inspect(ps, kslot, pslot, h, false, -1, &mut step, err);
+        return_on_error!(err, false);
+        match step.kind {
+            1 => {
+                if step.nplans <= 0 || step.plans.is_null() {
                     return false;
                 }
-            }
-            true
-        }
-        2 => unsafe { base_pair_matches(step.child, step.next_k, step.next_p, h, err) },
-        3 => {
-            for i in 0..(step.nparams.clamp(0, 16) as usize) {
-                if unsafe {
-                    entity_scan_pk_eq(step.child, step.next_p, h, step.paramnos[i], None, err)
-                } {
-                    return true;
+                for &child in sift_pg_base::guard::opt_slice(step.plans, step.nplans as usize) {
+                    if !base_pair_matches(child, kslot, pslot, h, err) || err_failed(err) {
+                        return false;
+                    }
                 }
-                return_on_error!(err, false);
+                true
             }
-            false
+            2 => base_pair_matches(step.child, step.next_k, step.next_p, h, err),
+            3 => {
+                for i in 0..(step.nparams.clamp(0, 16) as usize) {
+                    if entity_scan_pk_eq(step.child, step.next_p, h, step.paramnos[i], None, err) {
+                        return true;
+                    }
+                    return_on_error!(err, false);
+                }
+                false
+            }
+            4 => true,
+            _ => false,
         }
-        4 => true,
-        _ => false,
     }
 }
 

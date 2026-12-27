@@ -105,40 +105,39 @@ pub unsafe fn sift_rs_tbl_f2_key_leaf(
     key: *const c_char,
     len: c_int,
 ) -> c_int {
-    let mut first: c_int = -1;
-    let mut ncols: c_int = 0;
-    // SAFETY: reads `path_first[att]` and `ncols` from `SiftF2Store`.
-    if !unsafe { ops_key_leaf_info(st, att, &mut first, &mut ncols) } || first < 0 {
-        return -1;
-    }
-    let want = if len > 0 && !key.is_null() {
-        // SAFETY: `key` has `len` readable bytes.
-        unsafe { core::slice::from_raw_parts(key.cast::<u8>(), len as usize) }
-    } else {
-        &[]
-    };
-    for c in first..ncols {
-        let mut leaf_att: c_int = 0;
-        let mut kptr = ptr::null();
-        let mut klen: c_int = 0;
-        // SAFETY: inspects `leaf_attno[c]` and `sift_f2_def_top_key(&path_def[c])`.
-        let has_top = unsafe { ops_leaf_top_key(st, c, &mut leaf_att, &mut kptr, &mut klen) };
-        if leaf_att != att {
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut first: c_int = -1;
+        let mut ncols: c_int = 0;
+        if !ops_key_leaf_info(st, att, &mut first, &mut ncols) || first < 0 {
+            return -1;
         }
-        if has_top && klen == len {
-            let cur = if klen > 0 && !kptr.is_null() {
-                // SAFETY: `kptr` has `klen` readable bytes.
-                unsafe { core::slice::from_raw_parts(kptr.cast::<u8>(), klen as usize) }
-            } else {
-                &[]
-            };
-            if cur == want {
-                return c;
+        let want = if len > 0 && !key.is_null() {
+            core::slice::from_raw_parts(key.cast::<u8>(), len as usize)
+        } else {
+            &[]
+        };
+        for c in first..ncols {
+            let mut leaf_att: c_int = 0;
+            let mut kptr = ptr::null();
+            let mut klen: c_int = 0;
+            let has_top = ops_leaf_top_key(st, c, &mut leaf_att, &mut kptr, &mut klen);
+            if leaf_att != att {
+                break;
+            }
+            if has_top && klen == len {
+                let cur = if klen > 0 && !kptr.is_null() {
+                    core::slice::from_raw_parts(kptr.cast::<u8>(), klen as usize)
+                } else {
+                    &[]
+                };
+                if cur == want {
+                    return c;
+                }
             }
         }
+        -1
     }
-    -1
 }
 
 /// Entrypoint for `sift_tbl_v2_init`.
@@ -165,49 +164,44 @@ pub unsafe fn sift_rs_upgrade_table(
     relid: u32,
     upgraded_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let rel = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-        // SAFETY: opens target relation under AccessExclusiveLock with ACL_MAINTAIN.
-        unsafe { upg_open_try(relid, output, eb) }
-    })?;
-    let mut peek = CR3MetaPeek::default();
-    unsafe { upg_peek_try(rel, &mut peek) }?;
-    if peek.status == SIFT_FMT_OTHER as i32 {
-        // SAFETY: returns valid NUL-terminated relation name and module version.
-        // SAFETY: returns static NUL-terminated version string.
-        let (rname, mver) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let rel = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            upg_open_try(relid, output, eb)
+        })?;
+        let mut peek = CR3MetaPeek::default();
+        upg_peek_try(rel, &mut peek)?;
+        if peek.status == SIFT_FMT_OTHER as i32 {
+            let (rname, mver) = (
                 cstr_str(sift_r3_host_rel_name(rel)),
                 cstr_str(upg_module_version()),
-            )
-        };
-        return Err(raise_pg_err(
-            TABLE_ERR_FEATURE_NOT_SUPPORTED,
-            &format!(
-                "sift_table \"{rname}\" has format major {}, which this build (pg_sift {mver}) does not upgrade",
-                peek.major
-            ),
-            None,
-            Some("Dump and restore the table with the pg_sift release that wrote it."),
-        ));
+            );
+            return Err(raise_pg_err(
+                TABLE_ERR_FEATURE_NOT_SUPPORTED,
+                &format!(
+                    "sift_table \"{rname}\" has format major {}, which this build (pg_sift {mver}) does not upgrade",
+                    peek.major
+                ),
+                None,
+                Some("Dump and restore the table with the pg_sift release that wrote it."),
+            ));
+        }
+        if peek.status == SIFT_FMT_BAD as i32 {
+            let msg = CString::new("Block 0 is not a metapage.").unwrap_or_default();
+            let st = upg_corrupt_try(rel, msg.as_ptr(), &mut eb);
+            return Err(err_from_buf(st, &eb));
+        }
+        let mut major = 0u16;
+        upg_resolve_major_try(rel, &mut major)?;
+        if major == SIFT_FORMAT2_MAJOR {
+            let why = CString::new("is already on Format 2.0").unwrap_or_default();
+            upg_left_as_is_try(rel, why.as_ptr())?;
+            *upgraded_out = false;
+            return Ok(());
+        }
+        upg_execute_try(rel)?;
+        *upgraded_out = true;
+        Ok(())
     }
-    if peek.status == SIFT_FMT_BAD as i32 {
-        let msg = CString::new("Block 0 is not a metapage.").unwrap_or_default();
-        // SAFETY: raises `SIFT_CORRUPT` inside `SIFT_HOST_TRY`.
-        let st = unsafe { upg_corrupt_try(rel, msg.as_ptr(), &mut eb) };
-        return Err(err_from_buf(st, &eb));
-    }
-    let mut major = 0u16;
-    unsafe { upg_resolve_major_try(rel, &mut major) }?;
-    if major == SIFT_FORMAT2_MAJOR {
-        let why = CString::new("is already on Format 2.0").unwrap_or_default();
-        unsafe { upg_left_as_is_try(rel, why.as_ptr()) }?;
-        // SAFETY: caller provides writable `upgraded_out`.
-        unsafe { *upgraded_out = false };
-        return Ok(());
-    }
-    unsafe { upg_execute_try(rel) }?;
-    // SAFETY: caller provides writable `upgraded_out`.
-    unsafe { *upgraded_out = true };
-    Ok(())
 }

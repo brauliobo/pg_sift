@@ -55,25 +55,24 @@ pub(crate) fn tomb_corrupt(rel: *mut HostRel, detail: &str) -> SiftError {
 /// `dir` must point to a valid `SiftDirSnapshot`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_find_seg(dir: *const c_void) -> *const CSiftSegEntry {
-    if dir.is_null() {
-        return ptr::null();
-    }
-    let mut segs = ptr::null();
-    // SAFETY: `dir` is a valid `SiftDirSnapshot`.
-    let n = unsafe { sift_f1lt_dir_segs(dir, &mut segs) };
-    if n <= 0 || segs.is_null() {
-        return ptr::null();
-    }
-    // SAFETY: `segs` holds `n` entries.
-    let sl = unsafe { opt_slice(segs, n as usize) };
-    for (i, s) in sl.iter().enumerate() {
-        // SAFETY: pointer to `s` is valid.
-        if unsafe { sift_tomb_is_seg(s) } {
-            // SAFETY: `i < n`.
-            return unsafe { segs.add(i) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if dir.is_null() {
+            return ptr::null();
         }
+        let mut segs = ptr::null();
+        let n = sift_f1lt_dir_segs(dir, &mut segs);
+        if n <= 0 || segs.is_null() {
+            return ptr::null();
+        }
+        let sl = opt_slice(segs, n as usize);
+        for (i, s) in sl.iter().enumerate() {
+            if sift_tomb_is_seg(s) {
+                return segs.add(i);
+            }
+        }
+        ptr::null()
     }
-    ptr::null()
 }
 
 /// Direct C export: `sift_tomb_empty`.
@@ -95,7 +94,7 @@ pub unsafe fn sift_tomb_has_hot(t: *const CSiftTombLog) -> bool {
     unsafe { t.as_ref() }.is_some_and(|log| !log.hotm.is_null() || log.hotspilled.nruns > 0)
 }
 
-pub(crate) unsafe fn tomb_unread_inner(t: &mut CSiftTombLog, generation: u64, hdr: u32) {
+pub(crate) fn tomb_unread_inner(t: &mut CSiftTombLog, generation: u64, hdr: u32) {
     t.generation = generation;
     t.hdr = hdr;
     t.dir_head = INVALID_BLOCK_NUMBER;
@@ -128,19 +127,19 @@ pub(crate) unsafe fn tomb_unread_inner(t: &mut CSiftTombLog, generation: u64, hd
 /// # Safety
 /// `t` must be valid; `e` may be null.
 pub unsafe fn tomb_reset(t: *mut CSiftTombLog, e: *const CSiftSegEntry) {
-    // SAFETY: `t` is valid; `e` is null or valid.
-    let Some(log) = (unsafe { t.as_mut() }) else {
-        return;
-    };
-    // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-    let (generation, hdr) = unsafe { e.as_ref() }.map_or((0, INVALID_BLOCK_NUMBER), |seg| {
-        (seg.generation, seg.header_blk)
-    });
-    // SAFETY: resets `log` fields.
-    unsafe { tomb_unread_inner(log, generation, hdr) };
-    log.foldable = 0;
-    log.foldable_dv = 0;
-    log.fold_due = false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(log) = t.as_mut() else {
+            return;
+        };
+        let (generation, hdr) = e.as_ref().map_or((0, INVALID_BLOCK_NUMBER), |seg| {
+            (seg.generation, seg.header_blk)
+        });
+        tomb_unread_inner(log, generation, hdr);
+        log.foldable = 0;
+        log.foldable_dv = 0;
+        log.fold_due = false;
+    }
 }
 
 /// Direct C export: `sift_tomb_forget`.
@@ -158,17 +157,17 @@ pub unsafe extern "C" fn sift_tomb_forget(t: *mut CSiftTombLog) {
 /// # Safety
 /// `t` must be valid.
 pub unsafe fn sift_tomb_xact_end(t: *mut CSiftTombLog) {
-    // SAFETY: `t` is valid.
-    let Some(log) = (unsafe { t.as_mut() }) else {
-        return;
-    };
-    log.written = 0;
-    // SAFETY: checks whether sort run sets have active temp files.
-    let active = sift_f1lt_srun_active(&log.spilled) || sift_f1lt_srun_active(&log.hotspilled);
-    if active {
-        let (g, h) = (log.generation, log.hdr);
-        // SAFETY: resets spilled state.
-        unsafe { tomb_unread_inner(log, g, h) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(log) = t.as_mut() else {
+            return;
+        };
+        log.written = 0;
+        let active = sift_f1lt_srun_active(&log.spilled) || sift_f1lt_srun_active(&log.hotspilled);
+        if active {
+            let (g, h) = (log.generation, log.hdr);
+            tomb_unread_inner(log, g, h);
+        }
     }
 }
 
@@ -179,27 +178,27 @@ unsafe fn merge_into_arr(
     cap: &mut u32,
     b: &[CSiftTomb],
 ) -> Result<(), SiftError> {
-    let k = na.saturating_add(b.len() as u32);
-    if k > *cap {
-        let new_cap = grow_cap(*cap, k, 64);
-        let mut p = (*arr).cast::<c_void>();
-        // SAFETY: regrows `*arr` in `cxt`.
-        unsafe {
-            sift_f1lt_regrow_huge_try(cxt, &mut p, (new_cap as usize) * size_of::<CSiftTomb>())
-        }?;
-        *arr = p.cast::<CSiftTomb>();
-        *cap = new_cap;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let k = na.saturating_add(b.len() as u32);
+        if k > *cap {
+            let new_cap = grow_cap(*cap, k, 64);
+            let mut p = (*arr).cast::<c_void>();
+
+            sift_f1lt_regrow_huge_try(cxt, &mut p, (new_cap as usize) * size_of::<CSiftTomb>())?;
+            *arr = p.cast::<CSiftTomb>();
+            *cap = new_cap;
+        }
+        if !b.is_empty() && !(*arr).is_null() {
+            let dst = opt_slice_mut(*arr, k as usize);
+            merge_tombs_in_place(as_tomb_slice_mut(dst), *na as usize, as_tomb_slice(b));
+        }
+        *na = k;
+        Ok(())
     }
-    if !b.is_empty() && !(*arr).is_null() {
-        // SAFETY: `*arr` now has capacity >= `*na + b.len()`.
-        let dst = unsafe { opt_slice_mut(*arr, k as usize) };
-        merge_tombs_in_place(as_tomb_slice_mut(dst), *na as usize, as_tomb_slice(b));
-    }
-    *na = k;
-    Ok(())
 }
 
-pub(crate) unsafe fn tomb_flatten_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
+pub(crate) fn tomb_flatten_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
     if t.nrecent == 0 {
         return Ok(());
     }
@@ -222,34 +221,31 @@ pub(crate) unsafe fn tomb_flatten_inner(t: &mut CSiftTombLog) -> Result<(), Sift
 pub(crate) unsafe fn sift_rs_f1_tomb_flatten(t: *mut CSiftTombLog) -> Result<(), SiftError> {
     // SAFETY: `t` is valid.
     let log = unsafe { t.as_mut() }.ok_or_else(|| invariant_err("null tomb log"))?;
-    // SAFETY: flattens `recent` into `ents`.
-    unsafe { tomb_flatten_inner(log) }
+    tomb_flatten_inner(log)
 }
 
-unsafe fn tomb_spill_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
-    // SAFETY: flattens `recent` into `ents`.
-    unsafe { tomb_flatten_inner(t)? };
+fn tomb_spill_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        // SAFETY: spills `t.ents[..t.nents]` into `t.spilled`.
+        tomb_flatten_inner(t)?;
+
         sift_pg_base::host_result!(sift_f1lt_srun_add_try(
             &mut t.spilled,
             t.ents.cast(),
             u64::from(t.nents)
-        ))
-    }?;
-    // SAFETY: frees `t.ents`.
-    unsafe { pg_free(t.ents) };
-    t.ents = ptr::null_mut();
-    t.nents = 0;
-    t.capents = 0;
-    if !t.hotm.is_null() {
-        // SAFETY: spills `t.hotm` into `t.hotspilled` and destroys HTAB.
-        unsafe { host_result!(sift_f1lt_hotm_spill_try(&mut t.hotm, &mut t.hotspilled)) }?;
+        ))?;
+        pg_free(t.ents);
+        t.ents = ptr::null_mut();
+        t.nents = 0;
+        t.capents = 0;
+        if !t.hotm.is_null() {
+            host_result!(sift_f1lt_hotm_spill_try(&mut t.hotm, &mut t.hotspilled))?;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
-unsafe fn tomb_add_inner(
+fn tomb_add_inner(
     t: &mut CSiftTombLog,
     batch: &mut [CSiftTomb],
     limit: u64,
@@ -290,13 +286,11 @@ unsafe fn tomb_add_inner(
         t.nrecent = nrec;
         t.caprecent = caprec;
         if plan.flatten_after {
-            // SAFETY: flattens `recent` into `ents`.
-            unsafe { tomb_flatten_inner(t)? };
+            tomb_flatten_inner(t)?;
         }
     }
     if plan.spill_after {
-        // SAFETY: spills in-memory runs to temp files.
-        unsafe { tomb_spill_inner(t)? };
+        tomb_spill_inner(t)?;
     }
     Ok(())
 }
@@ -306,78 +300,75 @@ unsafe fn tomb_sync_hdr_inner(
     t: &mut CSiftTombLog,
     dir: *const c_void,
 ) -> Result<Option<(*const CSiftSegEntry, u64, u32, bool)>, SiftError> {
-    // SAFETY: `dir` is valid.
-    let e_ptr = unsafe { sift_tomb_find_seg(dir) };
-    // SAFETY: `e_ptr` is null or valid.
-    let Some(e) = (unsafe { e_ptr.as_ref() }) else {
-        // SAFETY: resets `t`.
-        unsafe { tomb_reset(t, ptr::null()) };
-        return Ok(None);
-    };
-    if e.generation != t.generation {
-        if t.generation == 0 {
-            // SAFETY: resets `t` to `e`.
-            unsafe { tomb_reset(t, e_ptr) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let e_ptr = sift_tomb_find_seg(dir);
+        let Some(e) = e_ptr.as_ref() else {
+            tomb_reset(t, ptr::null());
+            return Ok(None);
+        };
+        if e.generation != t.generation {
+            if t.generation == 0 {
+                tomb_reset(t, e_ptr);
+            } else {
+                t.seqbase = t.seqbase.wrapping_add(t.synced as u32);
+                t.generation = e.generation;
+                t.hdr = e.header_blk;
+                t.dir_head = INVALID_BLOCK_NUMBER;
+                t.dir_tail = INVALID_BLOCK_NUMBER;
+                t.synced = 0;
+                t.last = INVALID_BLOCK_NUMBER;
+                t.lastcnt = 0;
+                t.followed = true;
+            }
         } else {
-            t.seqbase = t.seqbase.wrapping_add(t.synced as u32);
-            t.generation = e.generation;
-            t.hdr = e.header_blk;
-            t.dir_head = INVALID_BLOCK_NUMBER;
-            t.dir_tail = INVALID_BLOCK_NUMBER;
-            t.synced = 0;
-            t.last = INVALID_BLOCK_NUMBER;
-            t.lastcnt = 0;
-            t.followed = true;
+            let mut n = 0u64;
+            let pub_ok = host_out(false, |output, err| {
+                sift_f1lt_tomb_table_count_try(rel, e_ptr, t, &mut n, output, err)
+            })?;
+            if pub_ok {
+                return Ok(Some((e_ptr, n, t.last, true)));
+            }
         }
-    } else {
-        let mut n = 0u64;
-        // SAFETY: reads published count atomically when possible.
-        let pub_ok = host_out(false, |output, err| unsafe {
-            sift_f1lt_tomb_table_count_try(rel, e_ptr, t, &mut n, output, err)
+        let info = host_out(CTombHdrInfo::default(), |output, err| {
+            sift_f1lt_read_tomb_hdr_try(rel, e_ptr, output, err)
         })?;
-        if pub_ok {
-            return Ok(Some((e_ptr, n, t.last, true)));
-        }
+        t.published = info.nentries;
+        t.head = info.head;
+        t.dir_head = info.dir_head;
+        t.dir_tail = info.dir_tail;
+        t.chan = if info.has_chan {
+            info.chan
+        } else {
+            CSiftTombChan::default()
+        };
+        t.keys_cover = info.keys_cover;
+        t.keys = if info.keys_cover {
+            info.keys
+        } else {
+            CSiftTombKeys::default()
+        };
+        t.append_gen = e.generation;
+        t.append_tail = info.tail;
+        let start_blk = if t.last != INVALID_BLOCK_NUMBER {
+            t.last
+        } else {
+            info.head
+        };
+        Ok(Some((e_ptr, info.nentries, start_blk, false)))
     }
-    // SAFETY: reads tombstone header page.
-    let info = host_out(CTombHdrInfo::default(), |output, err| unsafe {
-        sift_f1lt_read_tomb_hdr_try(rel, e_ptr, output, err)
-    })?;
-    t.published = info.nentries;
-    t.head = info.head;
-    t.dir_head = info.dir_head;
-    t.dir_tail = info.dir_tail;
-    t.chan = if info.has_chan {
-        info.chan
-    } else {
-        CSiftTombChan::default()
-    };
-    t.keys_cover = info.keys_cover;
-    t.keys = if info.keys_cover {
-        info.keys
-    } else {
-        CSiftTombKeys::default()
-    };
-    t.append_gen = e.generation;
-    t.append_tail = info.tail;
-    let start_blk = if t.last != INVALID_BLOCK_NUMBER {
-        t.last
-    } else {
-        info.head
-    };
-    Ok(Some((e_ptr, info.nentries, start_blk, false)))
 }
 
-pub(crate) unsafe fn spilled_range_inner(
+pub(crate) fn spilled_range_inner(
     t: &mut CSiftTombLog,
     lo: u64,
     hi: u64,
 ) -> Result<(*const CSiftTomb, u32), SiftError> {
-    t.nfound = 0;
-    if t.spilled.nruns > 0 {
-        let found_p = host_out(t.found.cast::<c_void>(), |output, eb| {
-            // SAFETY: queries spilled sort runs.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        t.nfound = 0;
+        if t.spilled.nruns > 0 {
+            let found_p = host_out(t.found.cast::<c_void>(), |output, eb| {
                 sift_f1lt_srun_range_try(
                     &t.spilled,
                     lo,
@@ -387,95 +378,80 @@ pub(crate) unsafe fn spilled_range_inner(
                     &mut t.capfound,
                     eb,
                 )
-            }
-        })?;
-        t.found = found_p.cast::<CSiftTomb>();
+            })?;
+            t.found = found_p.cast::<CSiftTomb>();
+        }
+        if t.nfound > 1 && !t.found.is_null() {
+            tomb_radix_sort(as_tomb_slice_mut(opt_slice_mut(t.found, t.nfound as usize)));
+        }
+        Ok((t.found, t.nfound))
     }
-    if t.nfound > 1 && !t.found.is_null() {
-        // SAFETY: `t.found` holds `t.nfound` writable entries.
-        tomb_radix_sort(as_tomb_slice_mut(unsafe {
-            opt_slice_mut(t.found, t.nfound as usize)
-        }));
-    }
-    Ok((t.found, t.nfound))
 }
 
-unsafe fn tomb_find_inner(
-    t: &mut CSiftTombLog,
-    key: u64,
-) -> Result<(*const CSiftTomb, c_int), SiftError> {
-    // SAFETY: `t.ents` / `t.recent` hold `t.nents` / `t.nrecent` entries.
-    let (m_sl, r_sl) = unsafe {
-        (
+fn tomb_find_inner(t: &mut CSiftTombLog, key: u64) -> Result<(*const CSiftTomb, c_int), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (m_sl, r_sl) = (
             opt_slice(t.ents, t.nents as usize),
             opt_slice(t.recent, t.nrecent as usize),
-        )
-    };
-    let (m_lo, nm) = find_tomb_run(as_tomb_slice(m_sl), key);
-    let (r_lo, nr) = find_tomb_run(as_tomb_slice(r_sl), key);
-    if t.spilled.nruns > 0 {
-        // SAFETY: reads matching range from spilled runs into `t.found`.
-        let (_, ns) = unsafe { spilled_range_inner(t, key, key)? };
-        let total = (ns as usize) + nm + nr;
-        if (total as u32) > t.capfound {
-            let new_cap = grow_cap(0, (total as u32).saturating_mul(2), 16);
-            let mut fp = t.found.cast::<c_void>();
-            // SAFETY: grows `t.found` in `t.cxt`.
-            unsafe {
+        );
+        let (m_lo, nm) = find_tomb_run(as_tomb_slice(m_sl), key);
+        let (r_lo, nr) = find_tomb_run(as_tomb_slice(r_sl), key);
+        if t.spilled.nruns > 0 {
+            let (_, ns) = spilled_range_inner(t, key, key)?;
+            let total = (ns as usize) + nm + nr;
+            if (total as u32) > t.capfound {
+                let new_cap = grow_cap(0, (total as u32).saturating_mul(2), 16);
+                let mut fp = t.found.cast::<c_void>();
+
                 sift_f1lt_regrow_huge_try(
                     t.cxt,
                     &mut fp,
                     (new_cap as usize) * size_of::<CSiftTomb>(),
-                )
-            }?;
-            t.found = fp.cast::<CSiftTomb>();
-            t.capfound = new_cap;
-        }
-        if total > 0 && !t.found.is_null() {
-            // SAFETY: `t.found` has capacity >= `total`.
-            let dst = unsafe { opt_slice_mut(t.found, total) };
-            let ns_u = ns as usize;
-            if nm > 0 {
-                dst[ns_u..ns_u + nm].copy_from_slice(&m_sl[m_lo..m_lo + nm]);
+                )?;
+                t.found = fp.cast::<CSiftTomb>();
+                t.capfound = new_cap;
             }
-            if nr > 0 {
-                dst[ns_u + nm..ns_u + nm + nr].copy_from_slice(&r_sl[r_lo..r_lo + nr]);
+            if total > 0 && !t.found.is_null() {
+                let dst = opt_slice_mut(t.found, total);
+                let ns_u = ns as usize;
+                if nm > 0 {
+                    dst[ns_u..ns_u + nm].copy_from_slice(&m_sl[m_lo..m_lo + nm]);
+                }
+                if nr > 0 {
+                    dst[ns_u + nm..ns_u + nm + nr].copy_from_slice(&r_sl[r_lo..r_lo + nr]);
+                }
             }
+            return Ok((
+                if total > 0 { t.found } else { ptr::null() },
+                total as c_int,
+            ));
         }
-        return Ok((
-            if total > 0 { t.found } else { ptr::null() },
-            total as c_int,
-        ));
+        let total = nm + nr;
+        if nr == 0 {
+            let ptr_m = if nm > 0 {
+                t.ents.add(m_lo)
+            } else {
+                ptr::null()
+            };
+            return Ok((ptr_m, total as c_int));
+        }
+        if nm == 0 {
+            return Ok((t.recent.add(r_lo), total as c_int));
+        }
+        if (total as u32) > t.caprun {
+            let new_cap = grow_cap(0, (total as u32).saturating_mul(2), 8);
+            let nb = pg_alloc(t.cxt, (new_cap as usize) * size_of::<CSiftTomb>(), false)?
+                .cast::<CSiftTomb>();
+            pg_free(t.run);
+            t.run = nb;
+            t.caprun = new_cap;
+        }
+        let dst = opt_slice_mut(t.run, total);
+        dst[..nm].copy_from_slice(&m_sl[m_lo..m_lo + nm]);
+        dst[nm..total].copy_from_slice(&r_sl[r_lo..r_lo + nr]);
+        Ok((t.run, total as c_int))
     }
-    let total = nm + nr;
-    if nr == 0 {
-        let ptr_m = if nm > 0 {
-            // SAFETY: `m_lo < t.nents`.
-            unsafe { t.ents.add(m_lo) }
-        } else {
-            ptr::null()
-        };
-        return Ok((ptr_m, total as c_int));
-    }
-    if nm == 0 {
-        // SAFETY: `r_lo < t.nrecent`.
-        return Ok((unsafe { t.recent.add(r_lo) }, total as c_int));
-    }
-    if (total as u32) > t.caprun {
-        let new_cap = grow_cap(0, (total as u32).saturating_mul(2), 8);
-        // SAFETY: allocates scratch run array in `t.cxt`.
-        let nb = unsafe { pg_alloc(t.cxt, (new_cap as usize) * size_of::<CSiftTomb>(), false)? }
-            .cast::<CSiftTomb>();
-        // SAFETY: frees previous scratch array.
-        unsafe { pg_free(t.run) };
-        t.run = nb;
-        t.caprun = new_cap;
-    }
-    // SAFETY: `t.run` has capacity >= `total`.
-    let dst = unsafe { opt_slice_mut(t.run, total) };
-    dst[..nm].copy_from_slice(&m_sl[m_lo..m_lo + nm]);
-    dst[nm..total].copy_from_slice(&r_sl[r_lo..r_lo + nr]);
-    Ok((t.run, total as c_int))
 }
 
 /// # Safety
@@ -500,63 +476,58 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
     dir: *const c_void,
     maint: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `t` is valid.
-    let log = unsafe { t.as_mut() }.ok_or_else(|| invariant_err("null tomb log"))?;
-    let (mut cache_lim, mut work_kb, mut maint_kb) = (0u64, 0u64, 0u64);
-    // SAFETY: reads PG memory config globals.
-    unsafe { sift_f1lt_sync_mem_params(&mut cache_lim, &mut work_kb, &mut maint_kb) };
-    let budget = compute_sync_budget(cache_lim, work_kb, maint_kb, log.written, maint, log.spill);
-    // SAFETY: reads tombstone header and starting block.
-    let Some((e_ptr, n, mut blk, pub_mode)) = (unsafe { tomb_sync_hdr_inner(rel, log, dir)? })
-    else {
-        return Ok(());
-    };
-    // SAFETY: `e_ptr` came from `sift_tomb_find_seg`.
-    let seg = unsafe { *e_ptr };
-    if log.spill && u64::from(log.nents) + u64::from(log.nrecent) > budget.limit {
-        // SAFETY: spills existing in-memory entries.
-        unsafe { tomb_spill_inner(log)? };
-    }
-    if n < log.synced {
-        return Err(tomb_corrupt(
-            rel,
-            &format!(
-                "The tombstone log header counts {} entries, {} were read before.",
-                n, log.synced
-            ),
-        ));
-    }
-    if n == log.synced {
-        return Ok(());
-    }
-    struct SyncBatchGuard(*mut c_void);
-    impl Drop for SyncBatchGuard {
-        fn drop(&mut self) {
-            sift_f1lt_sync_batch_end(self.0);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let log = t.as_mut().ok_or_else(|| invariant_err("null tomb log"))?;
+        let (mut cache_lim, mut work_kb, mut maint_kb) = (0u64, 0u64, 0u64);
+        sift_f1lt_sync_mem_params(&mut cache_lim, &mut work_kb, &mut maint_kb);
+        let budget =
+            compute_sync_budget(cache_lim, work_kb, maint_kb, log.written, maint, log.spill);
+        let Some((e_ptr, n, mut blk, pub_mode)) = tomb_sync_hdr_inner(rel, log, dir)? else {
+            return Ok(());
+        };
+        let seg = *e_ptr;
+        if log.spill && u64::from(log.nents) + u64::from(log.nrecent) > budget.limit {
+            tomb_spill_inner(log)?;
         }
-    }
-    let mut cap = ((n - log.synced).min(budget.chunk) as u32 + SIFT_TOMB_CAP as u32).max(64);
-    let mut scope_ptr = ptr::null_mut();
-    // SAFETY: creates `tomb_sync_batch` memory scope and allocates initial `SiftTomb` buffer.
-    let mut batch_ptr: *mut CSiftTomb =
-        sift_pg_base::guard::result_out(ptr::null_mut(), |output| unsafe {
-            sift_f1lt_sync_batch_begin_try(budget.batch_budget, cap, &mut scope_ptr, output)
-        })?;
-    let _batch_guard = SyncBatchGuard(scope_ptr);
-    let mut nb = 0u32;
-    let mut synced = log.synced;
-    let mut last = log.last;
-    let mut lc = log.lastcnt;
-    let mut vis = 0u32;
-    let mut rd = CSiftTombPageRead {
-        next: INVALID_BLOCK_NUMBER,
-        nent: 0,
-        entries: [CSiftTomb::default(); SIFT_TOMB_CAP],
-    };
-    while blk != INVALID_BLOCK_NUMBER {
-        let from = if blk == last { lc } else { 0 };
-        // SAFETY: reads tombstone page `blk` into `rd`.
-        unsafe {
+        if n < log.synced {
+            return Err(tomb_corrupt(
+                rel,
+                &format!(
+                    "The tombstone log header counts {} entries, {} were read before.",
+                    n, log.synced
+                ),
+            ));
+        }
+        if n == log.synced {
+            return Ok(());
+        }
+        struct SyncBatchGuard(*mut c_void);
+        impl Drop for SyncBatchGuard {
+            fn drop(&mut self) {
+                sift_f1lt_sync_batch_end(self.0);
+            }
+        }
+        let mut cap = ((n - log.synced).min(budget.chunk) as u32 + SIFT_TOMB_CAP as u32).max(64);
+        let mut scope_ptr = ptr::null_mut();
+        let mut batch_ptr: *mut CSiftTomb =
+            sift_pg_base::guard::result_out(ptr::null_mut(), |output| {
+                sift_f1lt_sync_batch_begin_try(budget.batch_budget, cap, &mut scope_ptr, output)
+            })?;
+        let _batch_guard = SyncBatchGuard(scope_ptr);
+        let mut nb = 0u32;
+        let mut synced = log.synced;
+        let mut last = log.last;
+        let mut lc = log.lastcnt;
+        let mut vis = 0u32;
+        let mut rd = CSiftTombPageRead {
+            next: INVALID_BLOCK_NUMBER,
+            nent: 0,
+            entries: [CSiftTomb::default(); SIFT_TOMB_CAP],
+        };
+        while blk != INVALID_BLOCK_NUMBER {
+            let from = if blk == last { lc } else { 0 };
+
             host_result!(sift_f1lt_read_tomb_page_try(
                 rel,
                 seg.generation,
@@ -565,73 +536,64 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
                 pub_mode && !maint,
                 n - synced,
                 &mut rd
-            ))
-        }?;
-        vis = vis.saturating_add(1);
-        if vis > 4096 {
-            // SAFETY: queries relation block count.
-            let nblks = host_out(0u32, |output, err| unsafe {
-                sift_f1lt_rel_nblocks_try(rel, output, err)
-            })?;
-            if chain_step_is_cycle(vis, nblks, 4096) {
-                return Err(tomb_corrupt(rel, "The tombstone pages form a loop."));
-            }
-        }
-        let count = rd.nent.saturating_sub(from);
-        if nb.saturating_add(count) > cap {
-            cap = cap
-                .saturating_mul(2)
-                .max(nb.saturating_add(rd.nent))
-                .max(64);
-            // SAFETY: regrows `batch_ptr` inside `tomb_sync_batch` context.
-            unsafe { sift_f1lt_sync_batch_grow_try(scope_ptr, &mut batch_ptr, cap) }?;
-        }
-        for i in 0..count as usize {
-            let mut ent = rd.entries[i];
-            ent.seq = log.seqbase.wrapping_add(synced as u32);
-            synced += 1;
-            if log.followed {
-                // SAFETY: checks if `ent` already exists in `log`.
-                let (h_ptr, hn) = unsafe { tomb_find_inner(log, ent.key)? };
-                // SAFETY: `h_ptr` holds `hn` entries when > 0.
-                let existing = unsafe { opt_slice(h_ptr, hn.max(0) as usize) };
-                if tomb_followed_dup(as_tomb_slice(existing), &TombEntry(ent)) {
-                    continue;
+            ))?;
+            vis = vis.saturating_add(1);
+            if vis > 4096 {
+                let nblks = host_out(0u32, |output, err| {
+                    sift_f1lt_rel_nblocks_try(rel, output, err)
+                })?;
+                if chain_step_is_cycle(vis, nblks, 4096) {
+                    return Err(tomb_corrupt(rel, "The tombstone pages form a loop."));
                 }
             }
-            // SAFETY: `nb < cap` ensured by grow check above.
-            unsafe { batch_ptr.add(nb as usize).write(ent) };
-            nb += 1;
+            let count = rd.nent.saturating_sub(from);
+            if nb.saturating_add(count) > cap {
+                cap = cap
+                    .saturating_mul(2)
+                    .max(nb.saturating_add(rd.nent))
+                    .max(64);
+                sift_f1lt_sync_batch_grow_try(scope_ptr, &mut batch_ptr, cap)?;
+            }
+            for i in 0..count as usize {
+                let mut ent = rd.entries[i];
+                ent.seq = log.seqbase.wrapping_add(synced as u32);
+                synced += 1;
+                if log.followed {
+                    let (h_ptr, hn) = tomb_find_inner(log, ent.key)?;
+                    let existing = opt_slice(h_ptr, hn.max(0) as usize);
+                    if tomb_followed_dup(as_tomb_slice(existing), &TombEntry(ent)) {
+                        continue;
+                    }
+                }
+                batch_ptr.add(nb as usize).write(ent);
+                nb += 1;
+            }
+            last = blk;
+            lc = rd.nent;
+            blk = rd.next;
+            if u64::from(nb) >= budget.chunk {
+                sift_f1lt_sync_batch_assert_try(scope_ptr)?;
+                let batch_slice = opt_slice_mut(batch_ptr, nb as usize);
+                tomb_add_inner(log, batch_slice, budget.limit)?;
+                nb = 0;
+                log.synced = synced;
+                log.last = last;
+                log.lastcnt = lc;
+            }
         }
-        last = blk;
-        lc = rd.nent;
-        blk = rd.next;
-        if u64::from(nb) >= budget.chunk {
+        if nb > 0 {
             sift_f1lt_sync_batch_assert_try(scope_ptr)?;
-            // SAFETY: `batch_ptr` holds `nb` initialized entries.
-            let batch_slice = unsafe { opt_slice_mut(batch_ptr, nb as usize) };
-            // SAFETY: merges chunk into `log`.
-            unsafe { tomb_add_inner(log, batch_slice, budget.limit)? };
-            nb = 0;
-            log.synced = synced;
-            log.last = last;
-            log.lastcnt = lc;
+            let batch_slice = opt_slice_mut(batch_ptr, nb as usize);
+            tomb_add_inner(log, batch_slice, budget.limit)?;
         }
+        log.synced = synced;
+        log.last = last;
+        log.lastcnt = lc;
+        if seg.kind == SIFT_SEG_WBUF_OPEN && log.append_gen == seg.generation {
+            log.append_tail = last;
+        }
+        Ok(())
     }
-    if nb > 0 {
-        sift_f1lt_sync_batch_assert_try(scope_ptr)?;
-        // SAFETY: `batch_ptr` holds `nb` initialized entries.
-        let batch_slice = unsafe { opt_slice_mut(batch_ptr, nb as usize) };
-        // SAFETY: merges remaining batch into `log`.
-        unsafe { tomb_add_inner(log, batch_slice, budget.limit)? };
-    }
-    log.synced = synced;
-    log.last = last;
-    log.lastcnt = lc;
-    if seg.kind == SIFT_SEG_WBUF_OPEN && log.append_gen == seg.generation {
-        log.append_tail = last;
-    }
-    Ok(())
 }
 
 /// # Safety
@@ -644,8 +606,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_find(
 ) -> Result<(), SiftError> {
     // SAFETY: `t` points to `SiftTombLog` whose scratch fields are logically mutable.
     let log = unsafe { t.cast_mut().as_mut() }.ok_or_else(|| invariant_err("null tomb log"))?;
-    // SAFETY: runs find over spilled + ents + recent.
-    let (p, n) = unsafe { tomb_find_inner(log, key)? };
+    let (p, n) = tomb_find_inner(log, key)?;
     // SAFETY: output pointers are valid.
     unsafe {
         if let Some(o) = n_out.as_mut() {
@@ -673,8 +634,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_any(
             // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
             || tomb_run_in_range(as_tomb_slice(unsafe { opt_slice(log.recent, log.nrecent as usize) }), lo, hi)
             || {
-                // SAFETY: checks spilled runs.
-                let (sp, ns) = unsafe { spilled_range_inner(log, lo, hi)? };
+                let (sp, ns) =  spilled_range_inner(log, lo, hi)? ;
                 // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
                 tomb_run_in_range(as_tomb_slice(unsafe { opt_slice(sp, ns as usize) }), lo, hi)
             };
@@ -693,49 +653,43 @@ pub(crate) unsafe fn sift_rs_f1_tomb_hot_pred(
     pred_out: *mut u64,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `t` is valid.
-    let log = unsafe { t.as_ref() }.ok_or_else(|| invariant_err("null tomb log"))?;
-    let mut pred = 0u64;
-    // SAFETY: probes in-memory HTAB if present.
-    if !log.hotm.is_null() && unsafe { sift_f1lt_hotm_find(log.hotm, key, &mut pred) } {
-        // SAFETY: writes outputs when non-null.
-        unsafe {
-            if let Some(p) = pred_out.as_mut() {
-                *p = pred;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let log = t.as_ref().ok_or_else(|| invariant_err("null tomb log"))?;
+        let mut pred = 0u64;
+        if !log.hotm.is_null() && sift_f1lt_hotm_find(log.hotm, key, &mut pred) {
+            {
+                if let Some(p) = pred_out.as_mut() {
+                    *p = pred;
+                }
+                if let Some(o) = out.as_mut() {
+                    *o = true;
+                }
             }
+            return Ok(());
+        }
+        if log.hotspilled.nruns == 0 {
             if let Some(o) = out.as_mut() {
-                *o = true;
+                *o = false;
+            }
+            return Ok(());
+        }
+
+        let (older, n, _cap) = host_out((ptr::null_mut(), 0u32, 0u32), |(older, n, cap), eb| {
+            sift_f1lt_srun_range_try(&log.hotspilled, key, key, older, n, cap, eb)
+        })?;
+        if n > 0 && !older.is_null() {
+            let links = opt_slice(older.cast::<CHotLink>(), n as usize);
+            if let Some(p) = pred_out.as_mut() {
+                *p = links[links.len() - 1].pred;
             }
         }
-        return Ok(());
-    }
-    if log.hotspilled.nruns == 0 {
-        // SAFETY: `out` is writable.
-        if let Some(o) = unsafe { out.as_mut() } {
-            *o = false;
+        pg_free(older);
+        if let Some(o) = out.as_mut() {
+            *o = n > 0;
         }
-        return Ok(());
+        Ok(())
     }
-
-    let (older, n, _cap) = host_out((ptr::null_mut(), 0u32, 0u32), |(older, n, cap), eb| {
-        // SAFETY: searches `hotspilled` runs.
-        unsafe { sift_f1lt_srun_range_try(&log.hotspilled, key, key, older, n, cap, eb) }
-    })?;
-    if n > 0 && !older.is_null() {
-        // SAFETY: `older` holds `n` `CHotLink` entries.
-        let links = unsafe { opt_slice(older.cast::<CHotLink>(), n as usize) };
-        // SAFETY: `pred_out` is writable when non-null.
-        if let Some(p) = unsafe { pred_out.as_mut() } {
-            *p = links[links.len() - 1].pred;
-        }
-    }
-    // SAFETY: frees temporary buffer.
-    unsafe { pg_free(older) };
-    // SAFETY: `out` is writable.
-    if let Some(o) = unsafe { out.as_mut() } {
-        *o = n > 0;
-    }
-    Ok(())
 }
 
 /// # Safety
@@ -757,8 +711,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_hot_offsets(
     let mask_sl = unsafe { opt_slice_mut(mask, SIFT_OFFMASK_WORDS) };
     let lo = u64::from(block) << 16;
     let hi = lo | 0xFFFF;
-    // SAFETY: queries spilled runs.
-    let (sp, ns) = unsafe { spilled_range_inner(log, lo, hi)? };
+    let (sp, ns) = spilled_range_inner(log, lo, hi)?;
     // SAFETY: slices are valid.
     // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
     let (sp_sl, m_sl, r_sl) = unsafe {

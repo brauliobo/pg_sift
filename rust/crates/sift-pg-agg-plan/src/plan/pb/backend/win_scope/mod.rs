@@ -71,26 +71,26 @@ pub unsafe extern "C" fn holds_marker_walk(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> bool {
-    if n.is_null() {
-        return false;
-    }
-    let mut hit = false;
-    // SAFETY: `err` and `st` are valid writable pointers from `ap_walk_mut_op`.
-    let rc = unsafe {
-        crate::guard::run_ffi(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n.is_null() {
+            return false;
+        }
+        let mut hit = false;
+        let rc = crate::guard::run_ffi(err, || {
             if is_marker(n)? {
                 hit = true;
                 return Ok(());
             }
             hit = pg_leaf::walk_expr(n, holds_marker_walk as *mut c_void, ptr::null_mut())? != 0;
             Ok(())
-        })
-    };
-    if rc != SiftStatus::Ok {
-        unsafe { *st = rc };
-        return true;
+        });
+        if rc != SiftStatus::Ok {
+            *st = rc;
+            return true;
+        }
+        hit
     }
-    hit
 }
 
 pub fn scope_tbl_oid(sp: *mut c_void) -> Result<u64, SiftError> {

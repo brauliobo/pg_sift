@@ -27,32 +27,32 @@ pub unsafe extern "C" fn reads_rel_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> bool {
-    if n.is_null() {
-        return false;
-    }
-    // SAFETY: `ctx` is `&mut ReadsRelCtx` passed by `run_reads_rel_walker`.
-    let c = unsafe { &mut *ctx.cast::<ReadsRelCtx>() };
-    let tag = node_tags(n, false).1;
-    let res = (|| -> Result<bool, SiftError> {
-        if tag == 1 {
-            return Ok(pg_leaf::walk_query(n, reads_rel_cb as *mut c_void, ctx, 1 << 4)? != 0);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n.is_null() {
+            return false;
         }
-        if tag == 23 {
-            let [rk, rid] = fd_batch(n, [FD_RANGETBLENTRY_RTEKIND, FD_RANGETBLENTRY_RELID]);
-            return Ok(rk == 0 && rid as u32 == c.rel);
-        }
-        Ok(pg_leaf::walk_expr(n, reads_rel_cb as *mut c_void, ctx)? != 0)
-    })();
-    res.unwrap_or_else(|e| {
-        // SAFETY: `st` and `err` are valid C callback error slots.
-        unsafe {
+        let c = &mut *ctx.cast::<ReadsRelCtx>();
+        let tag = node_tags(n, false).1;
+        let res = (|| -> Result<bool, SiftError> {
+            if tag == 1 {
+                return Ok(pg_leaf::walk_query(n, reads_rel_cb as *mut c_void, ctx, 1 << 4)? != 0);
+            }
+            if tag == 23 {
+                let [rk, rid] = fd_batch(n, [FD_RANGETBLENTRY_RTEKIND, FD_RANGETBLENTRY_RELID]);
+                return Ok(rk == 0 && rid as u32 == c.rel);
+            }
+            Ok(pg_leaf::walk_expr(n, reads_rel_cb as *mut c_void, ctx)? != 0)
+        })();
+        res.unwrap_or_else(|e| {
             if let Some(eb) = err.as_mut() {
                 e.write_to_buf(eb);
             }
             *st = e.status();
-        }
-        true
-    })
+
+            true
+        })
+    }
 }
 
 #[derive(Debug)]
@@ -67,29 +67,29 @@ pub unsafe extern "C" fn sublink_id_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> bool {
-    if n.is_null() {
-        return false;
-    }
-    // SAFETY: `ctx` is `&mut SublinkIdCtx`.
-    let c = unsafe { &mut *ctx.cast::<SublinkIdCtx>() };
-    if node_tags(n, false).1 == 27 {
-        let [pid, slt] = fd_batch(n, [FD_SUBPLAN_PLAN_ID, FD_SUBPLAN_SUBLINKTYPE]);
-        if pid as i32 == c.target_id {
-            c.found_type = slt as i32;
-            return true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n.is_null() {
+            return false;
         }
-    }
-    match pg_leaf::walk_expr(n, sublink_id_cb as *mut c_void, ctx) {
-        Ok(hit) => hit != 0,
-        Err(e) => {
-            // SAFETY: `st` and `err` are valid C callback error slots.
-            unsafe {
+        let c = &mut *ctx.cast::<SublinkIdCtx>();
+        if node_tags(n, false).1 == 27 {
+            let [pid, slt] = fd_batch(n, [FD_SUBPLAN_PLAN_ID, FD_SUBPLAN_SUBLINKTYPE]);
+            if pid as i32 == c.target_id {
+                c.found_type = slt as i32;
+                return true;
+            }
+        }
+        match pg_leaf::walk_expr(n, sublink_id_cb as *mut c_void, ctx) {
+            Ok(hit) => hit != 0,
+            Err(e) => {
                 if let Some(eb) = err.as_mut() {
                     e.write_to_buf(eb);
                 }
                 *st = e.status();
+
+                true
             }
-            true
         }
     }
 }
@@ -113,77 +113,76 @@ pub unsafe extern "C" fn var_mut_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: `ctx` is `&mut VarMutCtx`.
-    let m = unsafe { &mut *ctx.cast::<VarMutCtx>() };
-    if n.is_null() || !m.ok {
-        return ptr::null_mut();
-    }
-    let res = (|| -> Result<*mut c_void, SiftError> {
-        if m.mode == 4 {
-            for i in 0..m.npairs {
-                // SAFETY: `origs` and `vals` cover `npairs` entries per caller contract.
-                let (o, v) = unsafe { (*m.origs.add(i as usize), *m.vals.add(i as usize)) };
-                if pg_leaf::ast_equal(n, u2p(o))? != 0 {
-                    return Ok(pg_leaf::ast_copy(u2p(v))?);
-                }
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let m = &mut *ctx.cast::<VarMutCtx>();
+        if n.is_null() || !m.ok {
+            return ptr::null_mut();
         }
-        if node_tags(n, false).1 == 6 {
-            if m.mode == 0 {
-                let nv = pg_leaf::ast_copy(n)?;
-                fd_set(nv, FD_VAR_VARNULLINGRELS, 0);
-                return Ok(nv);
-            }
-            read_fields!(
-                n,
-                vno = FD_VAR_VARNO,
-                att = FD_VAR_VARATTNO,
-                lvl = FD_VAR_VARLEVELSUP,
-                ty = FD_VAR_VARTYPE,
-                tm = FD_VAR_VARTYPMOD,
-                co = FD_VAR_VARCOLLID
-            );
-            if vno as u32 == m.varno && lvl == 0 {
-                if m.mode == 1 {
-                    return pg_leaf::null_const(ty, tm as i64, co);
-                }
-                if m.mode == 2 && (m.attno == 0 || att as i16 == m.attno) {
-                    return Ok(pg_leaf::ast_copy(m.repl)?);
-                }
-                if m.mode == 3 || (m.mode == 4 && !m.row.is_null()) {
-                    let len = list_length(m.row.cast()) as i32;
-                    let att_i = att as i16 as i32;
-                    let k = if att_i > 0 && att_i <= len {
-                        u2p(list_ptr(m.row.cast(), i64::from(att_i - 1)))
-                    } else {
-                        ptr::null_mut()
-                    };
-                    if k.is_null() || node_tags(k, false).1 != 7 {
-                        m.ok = false;
-                        return Ok(n);
+        let res = (|| -> Result<*mut c_void, SiftError> {
+            if m.mode == 4 {
+                for i in 0..m.npairs {
+                    let (o, v) = (*m.origs.add(i as usize), *m.vals.add(i as usize));
+                    if pg_leaf::ast_equal(n, u2p(o))? != 0 {
+                        return Ok(pg_leaf::ast_copy(u2p(v))?);
                     }
-                    let ta = pg_leaf::expression_info(k)?;
-                    if ta.ty != ty {
-                        m.ok = false;
-                        return Ok(n);
-                    }
-                    return Ok(pg_leaf::ast_copy(k)?);
                 }
             }
-        }
-        pg_leaf::mutate_expr(n, var_mut_cb as *mut c_void, ctx)
-    })();
-    match res {
-        Ok(p) => p,
-        Err(e) => {
-            // SAFETY: `st` and `err` are valid C callback error slots.
-            unsafe {
+            if node_tags(n, false).1 == 6 {
+                if m.mode == 0 {
+                    let nv = pg_leaf::ast_copy(n)?;
+                    fd_set(nv, FD_VAR_VARNULLINGRELS, 0);
+                    return Ok(nv);
+                }
+                read_fields!(
+                    n,
+                    vno = FD_VAR_VARNO,
+                    att = FD_VAR_VARATTNO,
+                    lvl = FD_VAR_VARLEVELSUP,
+                    ty = FD_VAR_VARTYPE,
+                    tm = FD_VAR_VARTYPMOD,
+                    co = FD_VAR_VARCOLLID
+                );
+                if vno as u32 == m.varno && lvl == 0 {
+                    if m.mode == 1 {
+                        return pg_leaf::null_const(ty, tm as i64, co);
+                    }
+                    if m.mode == 2 && (m.attno == 0 || att as i16 == m.attno) {
+                        return Ok(pg_leaf::ast_copy(m.repl)?);
+                    }
+                    if m.mode == 3 || (m.mode == 4 && !m.row.is_null()) {
+                        let len = list_length(m.row.cast()) as i32;
+                        let att_i = att as i16 as i32;
+                        let k = if att_i > 0 && att_i <= len {
+                            u2p(list_ptr(m.row.cast(), i64::from(att_i - 1)))
+                        } else {
+                            ptr::null_mut()
+                        };
+                        if k.is_null() || node_tags(k, false).1 != 7 {
+                            m.ok = false;
+                            return Ok(n);
+                        }
+                        let ta = pg_leaf::expression_info(k)?;
+                        if ta.ty != ty {
+                            m.ok = false;
+                            return Ok(n);
+                        }
+                        return Ok(pg_leaf::ast_copy(k)?);
+                    }
+                }
+            }
+            pg_leaf::mutate_expr(n, var_mut_cb as *mut c_void, ctx)
+        })();
+        match res {
+            Ok(p) => p,
+            Err(e) => {
                 if let Some(eb) = err.as_mut() {
                     e.write_to_buf(eb);
                 }
                 *st = e.status();
+
+                n
             }
-            n
         }
     }
 }

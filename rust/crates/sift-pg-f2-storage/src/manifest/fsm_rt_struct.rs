@@ -237,7 +237,7 @@ fn append_entries_inner(
         )
     }?;
     if is_queue {
-        unsafe { sift_f2_pg_phase_visit(1) };
+        sift_f2_pg_phase_visit(1);
     }
     Ok(())
 }
@@ -247,7 +247,7 @@ pub(crate) fn stage_batch_inner(
     b: *mut CReleaseBatch,
     blk: u32,
 ) -> Result<(), SiftError> {
-    unsafe { sift_f2_pg_phase_visit(6) };
+    sift_f2_pg_phase_visit(6);
     let batch = unsafe { &mut *b };
     let mut flags = SIFT_FSM_PAGE_DEFERRED;
     if batch.cls == SIFT_FSM_CLASS_STRUCT_Q {
@@ -278,7 +278,7 @@ fn fence_batch_inner(
     head: &mut u32,
     tail: &mut u32,
 ) -> Result<(), SiftError> {
-    unsafe { sift_f2_pg_phase_visit(7) };
+    sift_f2_pg_phase_visit(7);
     let mut blk = b.head;
     let is_queue = b.cls == SIFT_FSM_CLASS_QUEUE;
     let mut forest = unsafe { core::mem::zeroed::<CFsmQueueForest>() };
@@ -369,7 +369,7 @@ pub(crate) fn attach_batches_inner(
     release: *const CSiftRetire,
     safexid: u64,
 ) -> Result<(), SiftError> {
-    unsafe { sift_f2_pg_phase_visit(8) };
+    sift_f2_pg_phase_visit(8);
     let root = unsafe { xlog_root_inner(rel, x)? };
     let r = unsafe { &*release };
     let s = &r.structural;
@@ -382,7 +382,7 @@ pub(crate) fn attach_batches_inner(
     }
     if s.count > 0 {
         let q = unsafe { fsm_struct_mut(root) };
-        let epoch = unsafe { sift_f2_pg_struct_epoch_advance(q.struct_epoch) };
+        let epoch = sift_f2_pg_struct_epoch_advance(q.struct_epoch);
         q.struct_epoch = epoch;
         if s.used > 0 {
             let tail = xlog_register_list_page(rel, x, q.tail, s.cls)?;
@@ -463,35 +463,35 @@ fn reclaim_struct_head(
     drain: bool,
     need_cap: &mut bool,
 ) -> Result<u32, SiftError> {
-    let rel = c.rel;
-    let mut x = PgXlog::start(rel, c.buf0)?;
-    let root = unsafe { xlog_root_inner(rel, &mut x.raw)? };
-    if unsafe { fsm_meta_mut(root).version } != SIFT_FSM_VERSION {
-        x.abort();
-        return Ok(0);
-    }
-    let q = unsafe { fsm_struct_mut(root) };
-    if q.head == INVALID_BLOCK_NUMBER {
-        x.abort();
-        return Ok(0);
-    }
-    if *root_lsn == 0 {
-        *root_lsn = unsafe { page_lsn(root) };
-    }
-    let head = q.head;
-    let hbuf = read_list_page_inner(rel, head, SIFT_FSM_CLASS_STRUCT_Q, BUFFER_LOCK_EXCLUSIVE)?;
-    let page = x.register_owned(hbuf, 0)?;
-    let meta = unsafe {
-        &*sift_f2_pg_buf_page(c.buf0)
-            .add(SIFT_PAGE_DATA_OFFSET)
-            .cast::<SiftColMetaPageData>()
-    };
-    let f24_ok = unsafe { sift_f2_pg_f24_write_allowed() }
-        && unsafe { sift_f2_pg_format_version() } >= SIFT_F2_FMT_2_4 as c_int
-        && meta.common.format_minor >= SIFT_F2_FMT_2_4;
-    let allow_head = f24_ok && (meta.common.compat_flags & SIFT_F24_FSM_STRUCT_HEAD) != 0;
-    let mut ev = CRsStructDrainEval::default();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let rel = c.rel;
+        let mut x = PgXlog::start(rel, c.buf0)?;
+        let root = xlog_root_inner(rel, &mut x.raw)?;
+        if fsm_meta_mut(root).version != SIFT_FSM_VERSION {
+            x.abort();
+            return Ok(0);
+        }
+        let q = fsm_struct_mut(root);
+        if q.head == INVALID_BLOCK_NUMBER {
+            x.abort();
+            return Ok(0);
+        }
+        if *root_lsn == 0 {
+            *root_lsn = page_lsn(root);
+        }
+        let head = q.head;
+        let hbuf = read_list_page_inner(rel, head, SIFT_FSM_CLASS_STRUCT_Q, BUFFER_LOCK_EXCLUSIVE)?;
+        let page = x.register_owned(hbuf, 0)?;
+        let meta = &*sift_f2_pg_buf_page(c.buf0)
+            .add(SIFT_PAGE_DATA_OFFSET)
+            .cast::<SiftColMetaPageData>();
+        let f24_ok = sift_f2_pg_f24_write_allowed()
+            && sift_f2_pg_format_version() >= SIFT_F2_FMT_2_4 as c_int
+            && meta.common.format_minor >= SIFT_F2_FMT_2_4;
+        let allow_head = f24_ok && (meta.common.compat_flags & SIFT_F24_FSM_STRUCT_HEAD) != 0;
+        let mut ev = CRsStructDrainEval::default();
+
         sift_rs_fsm_eval_struct_head_drain(
             root.cast_const(),
             page.cast_const(),
@@ -507,98 +507,95 @@ fn reclaim_struct_head(
             meta.common.format_minor,
             meta.common.compat_flags,
             &mut ev,
-        )
-    }?;
-    if ev.kind == 1 || ev.kind == 2 {
-        unsafe { sift_f2_pg_struct_epoch_bump_stat(c_int::from(ev.kind)) };
-    }
-    if ev.kind == 3 {
-        x.abort();
-        *need_cap = true;
-        return Ok(0);
-    }
-    let mut fenced = false;
-    if ev.freshly_fenced && ev.has_fence {
-        let new_upper = (SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_FENCE_OFF) as u16;
-        unsafe {
+        )?;
+        if ev.kind == 1 || ev.kind == 2 {
+            sift_f2_pg_struct_epoch_bump_stat(c_int::from(ev.kind));
+        }
+        if ev.kind == 3 {
+            x.abort();
+            *need_cap = true;
+            return Ok(0);
+        }
+        let mut fenced = false;
+        if ev.freshly_fenced && ev.has_fence {
+            let new_upper = (SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_FENCE_OFF) as u16;
+
             ptr::write_unaligned(root.add(14).cast::<u16>(), new_upper);
             *fsm_fence_mut(root) = SiftFsmStructFence {
                 epoch: ev.fence_epoch,
                 lsn: ev.fence_lsn,
             };
+
+            fenced = true;
         }
-        fenced = true;
-    }
-    let through = if ev.kind == 4 { ev.through } else { 0 };
-    let p = unsafe { list_page_mut(page) };
-    let old_head = p.pad;
-    let live_ptr = unsafe {
-        (p as *const CSiftFsmPageHdr)
+        let through = if ev.kind == 4 { ev.through } else { 0 };
+        let p = list_page_mut(page);
+        let old_head = p.pad;
+        let live_ptr = (p as *const CSiftFsmPageHdr)
             .byte_add(24)
             .cast::<SiftFsmExtent>()
-            .add(old_head as usize)
-    };
-    let mut n = 0u32;
-    if through != 0 && p.nentries > 0 && unsafe { (*live_ptr).fence } <= through {
-        let first_blk = unsafe { (*live_ptr).start };
-        let in_slab = unsafe { slab_contains_in_inner(rel, root, &mut x.raw, first_blk)? };
-        let mut data = [SiftFsmExtent {
-            start: 0,
-            nblocks: 0,
-            fence: 0,
-        }; SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES];
-        let max_n = p
-            .nentries
-            .min(limit)
-            .min(SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES as u32);
-        while n < max_n && unsafe { (*live_ptr.add(n as usize)).fence } <= through {
-            let blk = unsafe { (*live_ptr.add(n as usize)).start };
-            if unsafe { slab_contains_in_inner(rel, root, &mut x.raw, blk)? } != in_slab {
-                break;
-            }
-            if in_slab {
-                if !unsafe { slab_can_put_inner(rel, root, &mut x.raw, blk)? } {
+            .add(old_head as usize);
+        let mut n = 0u32;
+        if through != 0 && p.nentries > 0 && (*live_ptr).fence <= through {
+            let first_blk = (*live_ptr).start;
+            let in_slab = slab_contains_in_inner(rel, root, &mut x.raw, first_blk)?;
+            let mut data = [SiftFsmExtent {
+                start: 0,
+                nblocks: 0,
+                fence: 0,
+            }; SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES];
+            let max_n = p
+                .nentries
+                .min(limit)
+                .min(SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES as u32);
+            while n < max_n && (*live_ptr.add(n as usize)).fence <= through {
+                let blk = (*live_ptr.add(n as usize)).start;
+                if slab_contains_in_inner(rel, root, &mut x.raw, blk)? != in_slab {
                     break;
                 }
-                unsafe { slab_put_inner(rel, &mut x.raw, root, blk)? };
-            } else {
-                data[n as usize] = SiftFsmExtent {
-                    start: blk,
-                    nblocks: 1,
-                    fence: 0,
-                };
+                if in_slab {
+                    if !slab_can_put_inner(rel, root, &mut x.raw, blk)? {
+                        break;
+                    }
+                    slab_put_inner(rel, &mut x.raw, root, blk)?;
+                } else {
+                    data[n as usize] = SiftFsmExtent {
+                        start: blk,
+                        nblocks: 1,
+                        fence: 0,
+                    };
+                }
+                n += 1;
             }
-            n += 1;
+            if !in_slab {
+                n = push_class_in_inner(c, &mut x.raw, root, 0, data.as_ptr(), n as c_int)? as u32;
+            }
         }
-        if !in_slab {
-            n = unsafe { push_class_in_inner(c, &mut x.raw, root, 0, data.as_ptr(), n as c_int)? }
-                as u32;
+        let unlink = n < limit
+            && n == p.nentries
+            && (drain || q.tail != head)
+            && slab_can_put_inner(rel, root, &mut x.raw, head)?;
+        if n == 0 && !unlink && !fenced {
+            x.abort();
+            return Ok(0);
         }
-    }
-    let unlink = n < limit
-        && n == p.nentries
-        && (drain || q.tail != head)
-        && unsafe { slab_can_put_inner(rel, root, &mut x.raw, head)? };
-    if n == 0 && !unlink && !fenced {
-        x.abort();
-        return Ok(0);
-    }
-    if unlink {
-        q.head = p.next_blk;
-        if q.head == INVALID_BLOCK_NUMBER {
-            q.tail = INVALID_BLOCK_NUMBER;
+        if unlink {
+            q.head = p.next_blk;
+            if q.head == INVALID_BLOCK_NUMBER {
+                q.tail = INVALID_BLOCK_NUMBER;
+            }
+            slab_put_inner(rel, &mut x.raw, root, head)?;
         }
-        unsafe { slab_put_inner(rel, &mut x.raw, root, head)? };
+        if n > 0 {
+            sift_f2_pg_struct_reuse_log_try(rel, live_ptr, n)?;
+        }
+        sift_rs_fsm_advance_struct_head(page, n, allow_head)?;
+        q.blocks -= u64::from(n);
+        q.extents -= n;
+        sift_fsm_root_seal(root);
+        x.finish()?;
+        Ok(n + u32::from(unlink))
     }
-    if n > 0 {
-        unsafe { sift_f2_pg_struct_reuse_log_try(rel, live_ptr, n) }?;
-    }
-    unsafe { sift_rs_fsm_advance_struct_head(page, n, allow_head) }?;
-    q.blocks -= u64::from(n);
-    q.extents -= n;
-    unsafe { sift_fsm_root_seal(root) };
-    x.finish()?;
-    Ok(n + u32::from(unlink))
 }
 
 pub(crate) fn reclaim_struct_batch_inner(
@@ -619,7 +616,7 @@ pub(crate) fn reclaim_struct_batch_inner(
         && SIFT_FSM_ROOT_SLABS < SIFT_FSM_ROOT_SLABS_V3
         && !prepare_replay_fence_inner(c, false)?
     {
-        unsafe { ctx_exclusive_inner(c)? };
+        ctx_exclusive_inner(c)?;
         claim_slab_inner(c)?;
         if !prepare_replay_fence_inner(c, false)? {
             return Err(SiftError::Invariant {
@@ -641,7 +638,7 @@ pub(crate) fn reclaim_struct_batch_inner(
             &mut need_cap,
         )?;
         if need_cap {
-            unsafe { ctx_exclusive_inner(c)? };
+            ctx_exclusive_inner(c)?;
             let _ = prepare_replay_fence_inner(c, true)?;
             continue;
         }
@@ -708,7 +705,7 @@ pub(crate) unsafe fn exec_empty_victim_rs(
         drop(extra_buf);
     }
     if res.at_end {
-        unsafe { set_high_water_inner(c, &mut x.raw, res.new_hw)? };
+        set_high_water_inner(c, &mut x.raw, res.new_hw)?;
     }
     x.finish()?;
     unsafe { sift_f2_pg_point_try(c"sift-fsm-recycle-after-unlink".as_ptr()) }?;
@@ -797,7 +794,7 @@ pub(crate) unsafe fn exec_suffix_victim_rs(
         return Ok(0);
     }
     if res.at_end {
-        unsafe { set_high_water_inner(c, &mut x.raw, res.new_hw)? };
+        set_high_water_inner(c, &mut x.raw, res.new_hw)?;
     }
     x.finish()?;
     if !res.at_end {

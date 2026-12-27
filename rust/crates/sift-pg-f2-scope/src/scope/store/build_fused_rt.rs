@@ -173,30 +173,27 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
     nranges: i32,
     max_participants: i32,
 ) -> *mut CF2ScopeFuse {
-    let mut store = ptr::null_mut();
-    unsafe { pg_rs_call(index, |eb| sift_pg_f2_store_open(index, &mut store, eb)) };
-    if unsafe { sift_pg_store_is_table(store) }
-        || nranges < 2
-        || unsafe { sift_pg_w6b_temp_file_limit() } == 0
-    {
-        return ptr::null_mut();
-    }
-    let mut snap = ptr::null_mut();
-    unsafe { pg_rs_call(index, |eb| sift_pg_w6b_latest_snapshot(&mut snap, eb)) };
-    let max_p = max_participants.max(1);
-    let nscope = unsafe { sift_f2s_nscopes(store) };
-    let mut specs: Vec<CScopeBuildSpec> =
-        vec![unsafe { core::mem::zeroed() }; nscope.max(1) as usize];
-    let mut pms: Vec<*mut SiftScopePairMapC> = vec![ptr::null_mut(); nscope.max(1) as usize];
-    let mut ords = vec![0i32; nscope.max(1) as usize];
-    let mut n = 0usize;
-    for s in 0..nscope {
-        if !unsafe { sift_f2s_supported(index.cast(), store, s) } {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut store = ptr::null_mut();
+        pg_rs_call(index, |eb| sift_pg_f2_store_open(index, &mut store, eb));
+        if sift_pg_store_is_table(store) || nranges < 2 || sift_pg_w6b_temp_file_limit() == 0 {
+            return ptr::null_mut();
         }
-        let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
-        if unsafe {
-            prepare_scope(
+        let mut snap = ptr::null_mut();
+        pg_rs_call(index, |eb| sift_pg_w6b_latest_snapshot(&mut snap, eb));
+        let max_p = max_participants.max(1);
+        let nscope = sift_f2s_nscopes(store);
+        let mut specs: Vec<CScopeBuildSpec> = vec![core::mem::zeroed(); nscope.max(1) as usize];
+        let mut pms: Vec<*mut SiftScopePairMapC> = vec![ptr::null_mut(); nscope.max(1) as usize];
+        let mut ords = vec![0i32; nscope.max(1) as usize];
+        let mut n = 0usize;
+        for s in 0..nscope {
+            if !sift_f2s_supported(index.cast(), store, s) {
+                continue;
+            }
+            let mut cfg: CScopeCfgFull = core::mem::zeroed();
+            if prepare_scope(
                 heap,
                 index,
                 store.cast(),
@@ -205,31 +202,27 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
                 &mut cfg,
                 &mut specs[n],
                 &mut pms[n],
-            )
-        } {
-            ords[n] = s;
-            n += 1;
-        } else {
-            with_refreshes(|r| r.fused_declined += 1);
+            ) {
+                ords[n] = s;
+                n += 1;
+            } else {
+                with_refreshes(|r| r.fused_declined += 1);
+            }
         }
-    }
-    if n == 0 {
-        unsafe {
+        if n == 0 {
             sift_pg_base::pg::frame::pg_result(index, || {
                 sift_pg_w5b_unregister_snapshot(snap);
                 Ok(())
-            })
-        };
-        return ptr::null_mut();
-    }
-    let mut pbytes = [0usize; SIFT_SCOPE_MAX];
-    let mut poffs = [0usize; SIFT_SCOPE_MAX];
-    let (mut lens_off, mut size) = (0usize, 0usize);
-    for i in 0..n {
-        pbytes[i] = unsafe { sift_f2s_pair_bytes(pms[i].cast()) };
-    }
-    if !unsafe {
-        sift_rs_f2b_fuse_plan_header_layout(
+            });
+            return ptr::null_mut();
+        }
+        let mut pbytes = [0usize; SIFT_SCOPE_MAX];
+        let mut poffs = [0usize; SIFT_SCOPE_MAX];
+        let (mut lens_off, mut size) = (0usize, 0usize);
+        for i in 0..n {
+            pbytes[i] = sift_f2s_pair_bytes(pms[i].cast());
+        }
+        if !sift_rs_f2b_fuse_plan_header_layout(
             size_of::<CFuseHdr>(),
             size_of::<CFuseScope>(),
             n,
@@ -239,28 +232,25 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
             poffs.as_mut_ptr(),
             &mut lens_off,
             &mut size,
-        )
-    } {
-        for &pm in &pms[..n] {
-            unsafe { spm_free(pm) };
-        }
-        with_refreshes(|r| r.fused_declined += 1);
-        unsafe {
+        ) {
+            for &pm in &pms[..n] {
+                spm_free(pm);
+            }
+            with_refreshes(|r| r.fused_declined += 1);
+
             sift_pg_base::pg::frame::pg_result(index, || {
                 sift_pg_w5b_unregister_snapshot(snap);
                 Ok(())
-            })
-        };
-        return ptr::null_mut();
-    }
-    let mut h_raw = ptr::null_mut();
-    unsafe {
+            });
+            return ptr::null_mut();
+        }
+        let mut h_raw = ptr::null_mut();
+
         pg_rs_call(index, |eb| {
             sift_pg_w6b_alloc_huge(size, true, &mut h_raw, eb)
-        })
-    };
-    let h = h_raw.cast::<CFuseHdr>();
-    unsafe {
+        });
+        let h = h_raw.cast::<CFuseHdr>();
+
         (*h).nscopes = n as i32;
         (*h).nranges = nranges;
         (*h).max_participants = max_p;
@@ -285,26 +275,22 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
             fs.spec.output = ptr::null_mut();
             fs.spec.scratch = ptr::null_mut();
         }
-    }
-    let owned = unsafe {
-        crate::f2::scope::store::common::host_alloc_cur_a8(n * size_of::<*mut c_void>(), true)
-    }
-    .cast::<*mut SiftScopePairMapC>();
-    for i in 0..n {
-        unsafe { *owned.add(i) = pms[i] };
-    }
-    let local = unsafe {
-        crate::f2::scope::store::common::host_alloc_cur_a8(
+
+        let owned =
+            crate::f2::scope::store::common::host_alloc_cur_a8(n * size_of::<*mut c_void>(), true)
+                .cast::<*mut SiftScopePairMapC>();
+        for i in 0..n {
+            *owned.add(i) = pms[i];
+        }
+        let local = crate::f2::scope::store::common::host_alloc_cur_a8(
             n * max_p as usize * size_of::<*mut c_void>(),
             true,
         )
-    }
-    .cast::<*mut c_void>();
-    let fz = unsafe {
-        crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CF2ScopeFuse>(), true)
-    }
-    .cast::<CF2ScopeFuse>();
-    unsafe {
+        .cast::<*mut c_void>();
+        let fz =
+            crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CF2ScopeFuse>(), true)
+                .cast::<CF2ScopeFuse>();
+
         (*fz).heap = heap;
         (*fz).index = index;
         (*fz).h = h;
@@ -315,8 +301,9 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
         (*fz).owned = owned;
         (*fz).nowned = n as i32;
         (*fz).local = local;
+
+        fz
     }
-    fz
 }
 
 pub(super) unsafe extern "C" fn fuse_first_key_cb(
@@ -389,7 +376,7 @@ pub(super) unsafe fn decide_one(
     }
     fs.excl_leaf =
         i32::from(unsafe { sift_f2s_decide(shapes, &mut cfg, store, cl_flags, &mut fs.spec) });
-    unsafe { close_probe(&pm) };
+    close_probe(&pm);
     if !unsafe {
         sift_f2s_dims_from_p1(
             store.cast(),
@@ -425,84 +412,78 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_decide(
     codecs_ptr: *const CBuildSharedCodecs,
     nparticipants: i32,
 ) -> bool {
-    let (fz, codecs) = unsafe { (&mut *fz_ptr, &*codecs_ptr) };
-    let mut store = ptr::null_mut();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (fz, codecs) = (&mut *fz_ptr, &*codecs_ptr);
+        let mut store = ptr::null_mut();
+
         pg_rs_call(fz.index, |eb| {
             sift_pg_f2_store_open(fz.index, &mut store, eb)
-        })
-    };
-    if codecs.non_null.is_null()
-        || codecs.scope_cols.is_null()
-        || codecs.ncols != unsafe { (*store.cast::<CF2Store>()).ncols }
-    {
-        with_refreshes(|r| r.fused_declined += 1);
-        return false;
-    }
-    let mut cs = CodecShapes {
-        codecs: codecs_ptr,
-        store: store.cast(),
-    };
-    let shapes = CF2sShapes {
-        arg: (&raw mut cs).cast(),
-        direct: Some(codec_direct),
-        shape: Some(codec_shape),
-    };
-    let (dcx, old) = unsafe {
-        crate::f2::scope::store::common::mcxt_create_switch(
+        });
+        if codecs.non_null.is_null()
+            || codecs.scope_cols.is_null()
+            || codecs.ncols != (*store.cast::<CF2Store>()).ncols
+        {
+            with_refreshes(|r| r.fused_declined += 1);
+            return false;
+        }
+        let mut cs = CodecShapes {
+            codecs: codecs_ptr,
+            store: store.cast(),
+        };
+        let shapes = CF2sShapes {
+            arg: (&raw mut cs).cast(),
+            direct: Some(codec_direct),
+            shape: Some(codec_shape),
+        };
+        let (dcx, old) = crate::f2::scope::store::common::mcxt_create_switch(
             fz.index,
             c"sift scope fused decide",
             false,
-        )
-    };
-    let n0 = unsafe { (*fz.h).nscopes.max(1) as usize };
-    let mut plans: Vec<CScopeDimPlan> = vec![unsafe { core::mem::zeroed() }; n0];
-    let mut s = 0i32;
-    while s < unsafe { (*fz.h).nscopes } {
-        let fs = unsafe { &mut *fuse_scope_ptr(fz.h, s) };
-        if unsafe {
-            decide_one(
+        );
+        let n0 = (*fz.h).nscopes.max(1) as usize;
+        let mut plans: Vec<CScopeDimPlan> = vec![core::mem::zeroed(); n0];
+        let mut s = 0i32;
+        while s < (*fz.h).nscopes {
+            let fs = &mut *fuse_scope_ptr(fz.h, s);
+            if decide_one(
                 fz,
                 store.cast(),
                 &shapes,
                 codecs,
                 fs,
                 &mut plans[s as usize],
-            )
-        } {
-            s += 1;
-        } else {
-            let rem = unsafe { (*fz.h).nscopes - s - 1 };
-            if rem > 0 {
-                unsafe {
+            ) {
+                s += 1;
+            } else {
+                let rem = (*fz.h).nscopes - s - 1;
+                if rem > 0 {
                     ptr::copy(
                         fuse_scope_ptr(fz.h, s + 1),
                         fuse_scope_ptr(fz.h, s),
                         rem as usize,
-                    )
+                    );
+                }
+                (*fz.h).nscopes -= 1;
+                with_refreshes(|r| r.fused_declined += 1);
+            }
+        }
+        let n = (*fz.h).nscopes;
+        let packed = if n > 0 {
+            let mut ndicts = [0u32; SIFT_SCOPE_MAX];
+            let mut pbytes = [0usize; SIFT_SCOPE_MAX];
+            let mut loffs = [0usize; SIFT_SCOPE_MAX];
+            let mut doffs = [0usize; SIFT_SCOPE_MAX];
+            let mut total = fz.size;
+            for i in 0..n as usize {
+                ndicts[i] = plans[i].ndict;
+                pbytes[i] = if plans[i].ndict > 0 {
+                    dim_plan_bytes(&plans[i])
+                } else {
+                    0
                 };
             }
-            unsafe { (*fz.h).nscopes -= 1 };
-            with_refreshes(|r| r.fused_declined += 1);
-        }
-    }
-    let n = unsafe { (*fz.h).nscopes };
-    let packed = if n > 0 {
-        let mut ndicts = [0u32; SIFT_SCOPE_MAX];
-        let mut pbytes = [0usize; SIFT_SCOPE_MAX];
-        let mut loffs = [0usize; SIFT_SCOPE_MAX];
-        let mut doffs = [0usize; SIFT_SCOPE_MAX];
-        let mut total = fz.size;
-        for i in 0..n as usize {
-            ndicts[i] = plans[i].ndict;
-            pbytes[i] = if plans[i].ndict > 0 {
-                unsafe { dim_plan_bytes(&plans[i]) }
-            } else {
-                0
-            };
-        }
-        if !unsafe {
-            sift_rs_f2b_fuse_plan_dim_pack(
+            if !sift_rs_f2b_fuse_plan_dim_pack(
                 fz.size,
                 n as u32,
                 ndicts.as_ptr(),
@@ -511,49 +492,46 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_decide(
                 loffs.as_mut_ptr(),
                 doffs.as_mut_ptr(),
                 &mut total,
-            )
-        } {
-            false
-        } else {
-            if total != fz.size {
-                let mut nh = ptr::null_mut();
-                unsafe {
+            ) {
+                false
+            } else {
+                if total != fz.size {
+                    let mut nh = ptr::null_mut();
+
                     pg_rs_call(fz.index, |eb| {
                         sift_pg_w6b_repalloc_huge(fz.h.cast(), total, &mut nh, eb)
-                    })
-                };
-                fz.h = nh.cast();
-                for i in 0..n as usize {
-                    let fs = unsafe { &mut *fuse_scope_ptr(fz.h, i as i32) };
-                    fs.dict_n = plans[i].ndict;
-                    if plans[i].ndict == 0 {
-                        continue;
-                    }
-                    fs.dict_lens_off = loffs[i];
-                    fs.dict_data_off = doffs[i];
-                    unsafe {
+                    });
+                    fz.h = nh.cast();
+                    for i in 0..n as usize {
+                        let fs = &mut *fuse_scope_ptr(fz.h, i as i32);
+                        fs.dict_n = plans[i].ndict;
+                        if plans[i].ndict == 0 {
+                            continue;
+                        }
+                        fs.dict_lens_off = loffs[i];
+                        fs.dict_data_off = doffs[i];
+
                         sift_f2s_dim_plan_pack(
                             (&raw const plans[i]).cast(),
                             fz.h.byte_add(loffs[i]).cast(),
                             fz.h.byte_add(doffs[i]).cast(),
                         );
                     }
+                    fz.size = total;
                 }
-                fz.size = total;
+                true
             }
-            true
-        }
-    } else {
-        false
-    };
-    unsafe {
+        } else {
+            false
+        };
+
         let _ = sift_pg_mcxt_switch(old);
         pg_rs_call(fz.index, |eb| sift_host_pg_mcxt_delete(dcx.cast(), eb));
-    }
-    if !packed {
-        return false;
-    }
-    unsafe {
+
+        if !packed {
+            return false;
+        }
+
         (*fz.h).nparticipants = nparticipants;
         (*fz.h).mem_budget = sift_rs_f2b_fuse_builder_budget(
             (*fuse_scope_ptr(fz.h, 0)).spec.mem_budget,
@@ -562,8 +540,9 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_decide(
             (*fz.h).nscopes,
             BLCKSZ as u64,
         );
+
+        true
     }
-    true
 }
 
 /// Replaces `sift_f2_scope_fuse_size` (`src/col/f2/scope/build_fused.c`).
@@ -614,10 +593,8 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_attach(
     fs: *mut c_void,
     who: i32,
 ) -> *mut CF2ScopeFuse {
-    let fz = unsafe {
-        crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CF2ScopeFuse>(), true)
-    }
-    .cast::<CF2ScopeFuse>();
+    let fz = crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CF2ScopeFuse>(), true)
+        .cast::<CF2ScopeFuse>();
     let mut snap = ptr::null_mut();
     unsafe {
         pg_rs_call(index, |e| sift_pg_w6b_tx_snapshot(&mut snap, e));
@@ -679,7 +656,7 @@ pub(super) unsafe fn worker_builders_init(fz: &mut CF2ScopeFuse, store: *mut CF2
     }
     let old = unsafe { sift_pg_mcxt_switch(fz.bcx) };
     let bytes = (size_of::<CFuseBuilder>() + size_of::<i32>()) * nscopes.max(1) as usize;
-    fz.wb = unsafe { crate::f2::scope::store::common::host_alloc_cur_a8(bytes, true) }.cast();
+    fz.wb = crate::f2::scope::store::common::host_alloc_cur_a8(bytes, true).cast();
     fz.flush_order = unsafe { fz.wb.add(nscopes as usize).cast::<i32>() };
     let mut scope_nkeys = [0u32; SIFT_SCOPE_MAX];
     for s in 0..nscopes {

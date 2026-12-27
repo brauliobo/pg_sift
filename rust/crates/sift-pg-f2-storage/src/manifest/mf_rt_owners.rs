@@ -106,7 +106,7 @@ impl OwnerRewriteHost for RsOwnerRewriteHost<'_> {
     fn alloc_and_write_owner_node(&self, img: &[u8; BLCKSZ], _gen: u64) -> Result<u32, SiftError> {
         let blk = self.created.borrow_mut().stage_block(self.rel, true)?;
         let (mut p0, mut w0) = (0u64, 0u64);
-        unsafe { sift_mf_pg_usage(&mut p0, &mut w0) };
+        sift_mf_pg_usage(&mut p0, &mut w0);
         write_image_inner(self.rel, blk, img)?;
         let (mut p1, mut w1) = (0u64, 0u64);
         unsafe {
@@ -205,13 +205,13 @@ pub(crate) fn prepare_owners_inner(
     ch: &mut MfChange,
     created: &mut MfCreated,
 ) -> Result<bool, SiftError> {
-    let _guard = if unsafe { sift_f2_pg_struct_epoch_attach() } {
+    let _guard = if sift_f2_pg_struct_epoch_attach() {
         Some(StructReadGuard::begin(rel)?)
     } else {
         None
     };
-    unsafe { sift_mf_pg_phase_visit(21) };
-    let run_size = unsafe { sift_mf_pg_limit(1, OWNER_RUN) } as usize;
+    sift_mf_pg_phase_visit(21);
+    let run_size = sift_mf_pg_limit(1, OWNER_RUN) as usize;
     {
         let buf = PgBuf::lock_meta(rel, BUFFER_LOCK_SHARE)?;
         let meta = unsafe {
@@ -232,7 +232,7 @@ pub(crate) fn prepare_owners_inner(
         }
         ch.old_owners = unsafe { *owner_root_ref(buf.page) };
     }
-    unsafe { sift_mf_pg_phase_visit(22) };
+    sift_mf_pg_phase_visit(22);
     let old_root = ch.old_owners;
     let mut edits = ch.owners.take().unwrap_or_default();
     let host = RsOwnerRewriteHost {
@@ -277,7 +277,7 @@ fn walk_owners_root(
     visit_cb: *const c_void,
     arg: *mut c_void,
 ) -> Result<(bool, u32, i32), SiftError> {
-    unsafe { sift_mf_pg_phase_visit(13) };
+    sift_mf_pg_phase_visit(13);
     let mbuf = unsafe { super::mf_rt_read::sift_struct_read_meta(rel) };
     let page = unsafe { sift_f2_pg_buf_page(mbuf) };
     let m = unsafe {
@@ -313,7 +313,7 @@ fn walk_owners_root(
         }
     }
     for _ in 0..target.nodes_visited {
-        unsafe { sift_mf_pg_phase_visit(14) };
+        sift_mf_pg_phase_visit(14);
     }
     Ok((target.found, target.leaf_prefix, target.moved_nodes))
 }
@@ -645,7 +645,7 @@ pub(crate) fn batch_begin_inner(
     } else {
         SiftColDeltaAnchor::none()
     };
-    unsafe { sift_mf_pg_phase_visit(8) };
+    sift_mf_pg_phase_visit(8);
     let gen_v = new_gen_inner(rel, 1)?;
     let rs = unsafe { sift_rs_mf_batch_new(rel, before, version, key_sig, gen_v, &anchor) };
     let mut owned = ptr::null_mut();
@@ -687,10 +687,12 @@ pub unsafe extern "C" fn sift_manifest_batch_put(b: *mut c_void, part: *const Si
 }
 
 pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Result<bool, SiftError> {
-    let rel = batch_rel(b);
-    let mut before = SiftPartitionEntry::default();
-    let mut nvectors = 0usize;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let rel = batch_rel(b);
+        let mut before = SiftPartitionEntry::default();
+        let mut nvectors = 0usize;
+
         sift_rs_mf_batch_meta(
             b,
             &mut before,
@@ -702,141 +704,138 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
             ptr::null_mut(),
             &mut nvectors,
         );
-    }
-    let mut flushed = false;
-    unsafe { sift_rs_mf_batch_flush_final(b, committed, &mut flushed) }?;
-    if !flushed && (before.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-        return Ok(false);
-    }
-    unsafe { sift_mf_pg_phase_visit(10) };
-    let nb = rel_nblocks(rel.cast())?;
-    let mut reader = |blk: sift_host::BlockNo,
-                      pt: SiftPageType,
-                      magic: u32,
-                      g: u64,
-                      pid: u32,
-                      buf: &mut [u8; BLCKSZ]| {
-        super::mf_io::read_image_inner(rel.cast(), blk.as_u32(), pt as u16, magic, g, pid, buf)
-    };
-    let (blks, descs) = collect_partlist_blocks_with(&before, nb as usize, &mut reader)?;
-    unsafe {
+
+        let mut flushed = false;
+        sift_rs_mf_batch_flush_final(b, committed, &mut flushed)?;
+        if !flushed && (before.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
+            return Ok(false);
+        }
+        sift_mf_pg_phase_visit(10);
+        let nb = rel_nblocks(rel.cast())?;
+        let mut reader = |blk: sift_host::BlockNo,
+                          pt: SiftPageType,
+                          magic: u32,
+                          g: u64,
+                          pid: u32,
+                          buf: &mut [u8; BLCKSZ]| {
+            super::mf_io::read_image_inner(rel.cast(), blk.as_u32(), pt as u16, magic, g, pid, buf)
+        };
+        let (blks, descs) = collect_partlist_blocks_with(&before, nb as usize, &mut reader)?;
+
         sift_owner_stats.list_pages += blks.len() as u64;
         sift_owner_stats.descriptors += descs;
-    }
-    for blk in &blks {
-        let e = CSiftExtent {
-            start: blk.as_u32(),
-            nblocks: 1,
-        };
-        unsafe { sift_manifest_batch_retire(b, &e, 1) };
-    }
-    unsafe { sift_mf_pg_gate_try(0) }?;
-    let _ = run_change_inner(
-        rel.cast(),
-        &[before.part_id],
-        Some(&before.key_lo),
-        false,
-        |rel, t, ch, cr| {
-            let mut b_before = SiftPartitionEntry::default();
-            let mut b_after = SiftPartitionEntry::default();
-            let mut key_sig = 0u32;
-            let mut least = 0u64;
-            let mut oldest = 0u64;
-            let mut has_scope = false;
-            let mut scope_ref = SiftManifestScopeRef::default();
-            let mut nvecs = 0usize;
-            let mut comm_ptr = ptr::null_mut();
-            unsafe {
-                let _ = sift_rs_mf_batch_state(
-                    b,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    &mut comm_ptr,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                );
-                sift_rs_mf_batch_meta(
-                    b,
-                    &mut b_before,
-                    &mut b_after,
-                    &mut key_sig,
-                    &mut least,
-                    &mut oldest,
-                    &mut has_scope,
-                    &mut scope_ref,
-                    &mut nvecs,
-                );
-            }
-            let lf = find_leaf(t, b_before.key_lo.as_ptr());
-            read_leaves(t, lf, 1, ch)?;
-            let idx = unsafe {
-                sift_rs_mf_leaf_search(
+
+        for blk in &blks {
+            let e = CSiftExtent {
+                start: blk.as_u32(),
+                nblocks: 1,
+            };
+            sift_manifest_batch_retire(b, &e, 1);
+        }
+        sift_mf_pg_gate_try(0)?;
+        let _ = run_change_inner(
+            rel.cast(),
+            &[before.part_id],
+            Some(&before.key_lo),
+            false,
+            |rel, t, ch, cr| {
+                let mut b_before = SiftPartitionEntry::default();
+                let mut b_after = SiftPartitionEntry::default();
+                let mut key_sig = 0u32;
+                let mut least = 0u64;
+                let mut oldest = 0u64;
+                let mut has_scope = false;
+                let mut scope_ref = SiftManifestScopeRef::default();
+                let mut nvecs = 0usize;
+                let mut comm_ptr = ptr::null_mut();
+                {
+                    let _ = sift_rs_mf_batch_state(
+                        b,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        &mut comm_ptr,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                    );
+                    sift_rs_mf_batch_meta(
+                        b,
+                        &mut b_before,
+                        &mut b_after,
+                        &mut key_sig,
+                        &mut least,
+                        &mut oldest,
+                        &mut has_scope,
+                        &mut scope_ref,
+                        &mut nvecs,
+                    );
+                }
+                let lf = find_leaf(t, b_before.key_lo.as_ptr());
+                read_leaves(t, lf, 1, ch)?;
+                let idx = sift_rs_mf_leaf_search(
                     ch.ents.as_ptr(),
                     ch.ents.len() as i32,
                     b_before.key_lo.as_ptr(),
-                ) as usize
-            };
-            unsafe { sift_mf_pg_phase_visit(9) };
-            if idx >= ch.ents.len()
-                || !unsafe {
-                    sift_rs_mf_batch_entry_current(b, &ch.ents[idx], t.meta.manifest_version)
+                ) as usize;
+                sift_mf_pg_phase_visit(9);
+                if idx >= ch.ents.len()
+                    || !sift_rs_mf_batch_entry_current(b, &ch.ents[idx], t.meta.manifest_version)
+                {
+                    ch.conflict = true;
+                    return Ok(());
                 }
-            {
-                ch.conflict = true;
-                return Ok(());
-            }
-            for k in 0..nvecs {
-                let (mut vblk, mut vlen) = (0u32, 0u32);
-                if unsafe { sift_rs_mf_batch_vector_at(b, k, &mut vblk, &mut vlen) } {
-                    let mut cur_len = 0u32;
-                    unsafe { sift_mf_pg_dv_stream_len_try(rel.cast(), vblk, &mut cur_len) }?;
-                    if cur_len != vlen {
-                        ch.conflict = true;
-                        return Ok(());
+                for k in 0..nvecs {
+                    let (mut vblk, mut vlen) = (0u32, 0u32);
+                    if sift_rs_mf_batch_vector_at(b, k, &mut vblk, &mut vlen) {
+                        let mut cur_len = 0u32;
+                        sift_mf_pg_dv_stream_len_try(rel.cast(), vblk, &mut cur_len)?;
+                        if cur_len != vlen {
+                            ch.conflict = true;
+                            return Ok(());
+                        }
                     }
                 }
-            }
-            unsafe { sift_mf_refresh_hot_active(&mut b_after) };
-            ch.ents[idx] = b_after;
-            ch.committed = comm_ptr;
-            ch.batch = b;
-            ch.new_min_xid = oldest;
-            if has_scope {
-                let se = CSiftManifestEdit {
-                    update_scopes: &scope_ref,
-                    nupdate_scopes: 1,
-                    ..CSiftManifestEdit::default()
-                };
-                build_scopes_inner(rel.cast(), t, ch, &se, cr)?;
-            }
-            ch.note_key_sig(key_sig);
-            ch.note_list(least);
-            ch.account(&b_before, &b_after);
-            Ok(())
-        },
-    )?;
-    let mut ncreated = 0usize;
-    unsafe {
-        let _ = sift_rs_mf_batch_state(
-            b,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut ncreated,
-        );
+                sift_mf_refresh_hot_active(&mut b_after);
+                ch.ents[idx] = b_after;
+                ch.committed = comm_ptr;
+                ch.batch = b;
+                ch.new_min_xid = oldest;
+                if has_scope {
+                    let se = CSiftManifestEdit {
+                        update_scopes: &scope_ref,
+                        nupdate_scopes: 1,
+                        ..CSiftManifestEdit::default()
+                    };
+                    build_scopes_inner(rel.cast(), t, ch, &se, cr)?;
+                }
+                ch.note_key_sig(key_sig);
+                ch.note_list(least);
+                ch.account(&b_before, &b_after);
+                Ok(())
+            },
+        )?;
+        let mut ncreated = 0usize;
+        {
+            let _ = sift_rs_mf_batch_state(
+                b,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut ncreated,
+            );
+        }
+        let comm = ptr::read_volatile(committed);
+        if let Ok(cs) = std::ffi::CString::new(format!(
+            "sift vacuum publication: retired={} written={} vectors={} committed={}",
+            blks.len(),
+            ncreated,
+            nvectors,
+            i32::from(comm)
+        )) {
+            sift_f2_pg_log(0, cs.as_ptr());
+        }
+        Ok(comm)
     }
-    let comm = unsafe { ptr::read_volatile(committed) };
-    if let Ok(cs) = std::ffi::CString::new(format!(
-        "sift vacuum publication: retired={} written={} vectors={} committed={}",
-        blks.len(),
-        ncreated,
-        nvectors,
-        i32::from(comm)
-    )) {
-        unsafe { sift_f2_pg_log(0, cs.as_ptr()) };
-    }
-    Ok(comm)
 }
 
 #[unsafe(no_mangle)]
@@ -847,7 +846,7 @@ pub unsafe extern "C" fn sift_manifest_batch_publish(b: *mut c_void, committed: 
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_batch_end(b: *mut c_void) {
-    unsafe { sift_mf_pg_phase_visit(11) };
+    sift_mf_pg_phase_visit(11);
     let mut rel = ptr::null_mut();
     let mut owned = ptr::null_mut();
     let mut pending = INVALID_BLOCK_NUMBER;

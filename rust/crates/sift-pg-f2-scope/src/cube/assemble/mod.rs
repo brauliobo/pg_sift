@@ -99,28 +99,25 @@ pub(super) unsafe fn peek_merge_step(
     key_cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<(bool, PeekStep), SiftStatus> {
-    let has = idx < nkeys;
-    if has {
-        // SAFETY: reads root `idx`.
-        crate::check_status(unsafe { scope_root_at(meta, idx, buf, err) })?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let has = idx < nkeys;
+        if has {
+            crate::check_status(scope_root_at(meta, idx, buf, err))?;
+        }
+        let prev_cx = sift_f2a_mcxt_switch(key_cx);
+        let st = sift_host_check_interrupts(err);
+        let take_left =
+            ip >= snap.nplans || (has && { buf.scope_key < (*snap.plans.add(ip as usize)).key });
+        Ok((
+            has,
+            PeekStep {
+                prev_cx,
+                st,
+                take_left,
+            },
+        ))
     }
-    // SAFETY: switches into `key_cx` and checks interrupts.
-    let prev_cx = unsafe { sift_f2a_mcxt_switch(key_cx) };
-    // SAFETY: checks interrupts.
-    let st = unsafe { sift_host_check_interrupts(err) };
-    let take_left = ip >= snap.nplans
-        || (has && {
-            // SAFETY: `ip < snap.nplans`.
-            buf.scope_key < unsafe { (*snap.plans.add(ip as usize)).key }
-        });
-    Ok((
-        has,
-        PeekStep {
-            prev_cx,
-            st,
-            take_left,
-        },
-    ))
 }
 
 /// Joins a planned key without ref-renumbering callbacks into `dst`.
@@ -193,15 +190,14 @@ pub(super) unsafe fn copy_key_and_pcontrib(
     pcw: Option<(*mut SiftPartContribWriterC, u32, *mut SiftPcontribCursorC)>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (ref_fn, ref_arg) = ref_cb.unwrap_or((ptr::null(), ptr::null_mut()));
-    // SAFETY: copies key verbatim from `src_meta`.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_join_rec_copy_stream(dst, src_meta, src_ord, src_root, ref_fn, ref_arg, err)
-    });
-    if let Some((w, out_ord, pcur)) = pcw {
-        // SAFETY: copies part contributions for key.
-        return unsafe {
-            crate::f2::cube::part_contrib::sift_rs_f2a_pcw_copy_key_filtered(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (ref_fn, ref_arg) = ref_cb.unwrap_or((ptr::null(), ptr::null_mut()));
+        crate::try_status!(sift_rs_f2a_join_rec_copy_stream(
+            dst, src_meta, src_ord, src_root, ref_fn, ref_arg, err
+        ));
+        if let Some((w, out_ord, pcur)) = pcw {
+            return crate::f2::cube::part_contrib::sift_rs_f2a_pcw_copy_key_filtered(
                 w,
                 out_ord,
                 src_meta,
@@ -212,10 +208,10 @@ pub(super) unsafe fn copy_key_and_pcontrib(
                 pcur,
                 true,
                 err,
-            )
-        };
+            );
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 use crate::f2::cube::merge::scope_root_at;
 use crate::f2::cube::object::{
@@ -255,23 +251,22 @@ pub(crate) unsafe fn scope_slice_at(
     out: &mut SiftScopeL0SliceEntryC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `m` is valid.
-    let mr = unsafe { &*m };
-    if i >= mr.hdr.nl0_slices {
-        return set_err(
-            err,
-            SiftStatus::ErrCorruptOtherData,
-            "corrupt scope object: slice index out of range",
-        );
-    }
-    if !mr.slices.is_null() {
-        // SAFETY: `i < mr.hdr.nl0_slices`.
-        *out = unsafe { *mr.slices.add(i as usize) };
-        return SiftStatus::Ok;
-    }
-    let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
-    // SAFETY: reads L0 slice entry `i`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mr = &*m;
+        if i >= mr.hdr.nl0_slices {
+            return set_err(
+                err,
+                SiftStatus::ErrCorruptOtherData,
+                "corrupt scope object: slice index out of range",
+            );
+        }
+        if !mr.slices.is_null() {
+            *out = *mr.slices.add(i as usize);
+            return SiftStatus::Ok;
+        }
+        let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
+
         crate::f2::cube::read_pod_into(
             ptr::from_ref(&mr.l0),
             mr.slices_off + u64::from(i) * esz,
@@ -298,7 +293,7 @@ unsafe fn dup_typed<T>(src: *const T, n: usize) -> *mut T {
     unsafe { bytes_dup(src.cast::<c_void>(), n * size_of::<T>()).cast::<T>() }
 }
 
-unsafe fn repair_outputs_keep(p: &mut SiftCubeKeyPlanC) {
+fn repair_outputs_keep(p: &mut SiftCubeKeyPlanC) {
     // SAFETY: records phase visit and duplicates repair outputs into current context.
     unsafe {
         sift_f2a_phase_visit_refresh(1);
@@ -352,33 +347,28 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
     job: *mut crate::cube::abi::RustRefreshJob,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `p` is valid.
-    let pr = unsafe { &mut *p };
-    pr.drop = ptr::null_mut();
-    pr.dead_slices = ptr::null_mut();
-    pr.ndrop = 0;
-    pr.ndead = 0;
-    if pr.old.is_null() {
-        return SiftStatus::Ok;
-    }
-    let cx = sift_host_current_mcxt();
-    let mut repair_cx = ptr::null_mut();
-    // SAFETY: creates `repair_cx`.
-    crate::try_status!(unsafe {
-        sift_f2a_allocset_create(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pr = &mut *p;
+        pr.drop = ptr::null_mut();
+        pr.dead_slices = ptr::null_mut();
+        pr.ndrop = 0;
+        pr.ndead = 0;
+        if pr.old.is_null() {
+            return SiftStatus::Ok;
+        }
+        let cx = sift_host_current_mcxt();
+        let mut repair_cx = ptr::null_mut();
+        crate::try_status!(sift_f2a_allocset_create(
             cx,
             c"scope refresh key repair".as_ptr(),
             &mut repair_cx,
             err,
-        )
-    });
-    // SAFETY: switches into `repair_cx`.
-    unsafe { sift_f2a_mcxt_switch(repair_cx) };
-    let mut exact_grans = 0u64;
-    let mut after_part_grans = 0u64;
-    // SAFETY: plans key repair in `repair_cx`.
-    let st = unsafe {
-        sift_rs_f2a_plan_key_repair(
+        ));
+        sift_f2a_mcxt_switch(repair_cx);
+        let mut exact_grans = 0u64;
+        let mut after_part_grans = 0u64;
+        let st = sift_rs_f2a_plan_key_repair(
             old,
             spec,
             pm,
@@ -391,68 +381,57 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
             &mut exact_grans,
             &mut after_part_grans,
             err,
-        )
-    };
-    // SAFETY: restores `cx`.
-    unsafe { sift_f2a_mcxt_switch(cx) };
-    if !st.is_ok() {
-        // SAFETY: deletes `repair_cx`.
-        unsafe { sift_f2a_mcxt_delete(repair_cx) };
-        return st;
-    }
-    // SAFETY: spools kept tables and copies repair outputs into `cx`.
-    let st = unsafe { sift_rs_f2a_refresh_kept_spool(job, p, err) };
-    if st.is_ok() {
-        // SAFETY: copies repair outputs into `cx`.
-        unsafe { repair_outputs_keep(pr) };
-    }
-    // SAFETY: deletes `repair_cx`.
-    unsafe { sift_f2a_mcxt_delete(repair_cx) };
-    crate::try_status!(st);
-    // SAFETY: trims `old` subchunk cache.
-    crate::try_status!(unsafe { sift_rs_f2a_scope_meta_trim(old, err) });
-    // SAFETY: `pr.old` is non-null.
-    let (l1_first, l1_count) = unsafe { ((*pr.old).l1_first, (*pr.old).l1_count) };
-    let mut cap = 0u32;
-    for i in 0..l1_count {
-        let mut nd = SiftScopeL1NodeC::default();
-        // SAFETY: reads L1 node `l1_first + i`.
-        crate::try_status!(unsafe { sift_f2a_scope_node_at(old, l1_first + i, &mut nd, err) });
-        // SAFETY: `i < l1_count`.
-        let is_dirty = unsafe { *pr.dirty_node.add(i as usize) };
-        let mask = if !pr.dirty_refs.is_null() {
-            // SAFETY: `i < l1_count`.
-            unsafe { *pr.dirty_refs.add(i as usize) }
-        } else {
-            0
-        };
-        if !is_dirty && mask == 0 {
-            continue;
+        );
+        sift_f2a_mcxt_switch(cx);
+        if !st.is_ok() {
+            sift_f2a_mcxt_delete(repair_cx);
+            return st;
         }
-        let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
-        let mut _nr = 0u32;
-        // SAFETY: reads node refs.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_scope_node_refs(old, &nd, refs.as_mut_ptr(), &mut _nr, err)
-        });
-        let need = pr.ndrop + u32::from(nd.nrefs);
-        if need > cap {
-            cap = (cap * 2).max(need);
-            // SAFETY: grows `pr.drop` and `pr.dead_slices`.
-            unsafe {
+        let st = sift_rs_f2a_refresh_kept_spool(job, p, err);
+        if st.is_ok() {
+            repair_outputs_keep(pr);
+        }
+        sift_f2a_mcxt_delete(repair_cx);
+        crate::try_status!(st);
+        crate::try_status!(sift_rs_f2a_scope_meta_trim(old, err));
+        let (l1_first, l1_count) = ((*pr.old).l1_first, (*pr.old).l1_count);
+        let mut cap = 0u32;
+        for i in 0..l1_count {
+            let mut nd = SiftScopeL1NodeC::default();
+            crate::try_status!(sift_f2a_scope_node_at(old, l1_first + i, &mut nd, err));
+            let is_dirty = *pr.dirty_node.add(i as usize);
+            let mask = if !pr.dirty_refs.is_null() {
+                *pr.dirty_refs.add(i as usize)
+            } else {
+                0
+            };
+            if !is_dirty && mask == 0 {
+                continue;
+            }
+            let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
+            let mut _nr = 0u32;
+            crate::try_status!(sift_rs_f2a_scope_node_refs(
+                old,
+                &nd,
+                refs.as_mut_ptr(),
+                &mut _nr,
+                err
+            ));
+            let need = pr.ndrop + u32::from(nd.nrefs);
+            if need > cap {
+                cap = (cap * 2).max(need);
+
                 pr.drop =
                     repalloc_or_alloc(pr.drop.cast::<c_void>(), (cap as usize) * 4).cast::<u32>();
                 pr.dead_slices =
                     repalloc_or_alloc(pr.dead_slices.cast::<c_void>(), (cap as usize) * 4)
                         .cast::<u32>();
             }
-        }
-        for (q, r) in refs.iter().enumerate().take(usize::from(nd.nrefs)) {
-            if !is_dirty && (mask & (1u64 << q)) == 0 {
-                continue;
-            }
-            // SAFETY: `pr.ndrop < cap` and `pr.ndead <= pr.ndrop`.
-            unsafe {
+            for (q, r) in refs.iter().enumerate().take(usize::from(nd.nrefs)) {
+                if !is_dirty && (mask & (1u64 << q)) == 0 {
+                    continue;
+                }
+
                 *pr.drop.add(pr.ndrop as usize) = r.global_granule_idx;
                 pr.ndrop += 1;
                 if r.slice_id < SIFT_SCOPE_INLINE_SCAN {
@@ -461,18 +440,14 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
                 }
             }
         }
+        if pr.ndrop > 1 {
+            core::slice::from_raw_parts_mut(pr.drop, pr.ndrop as usize).sort_unstable();
+        }
+        if !job.is_null() {
+            sift_f2a_rjob_add_stats(job, exact_grans, after_part_grans, u64::from(pr.ndrop), 0);
+        }
+        SiftStatus::Ok
     }
-    if pr.ndrop > 1 {
-        // SAFETY: sorts `pr.drop` ascending.
-        unsafe { core::slice::from_raw_parts_mut(pr.drop, pr.ndrop as usize).sort_unstable() };
-    }
-    if !job.is_null() {
-        // SAFETY: accumulates optional SIFT_TESTING counters.
-        unsafe {
-            sift_f2a_rjob_add_stats(job, exact_grans, after_part_grans, u64::from(pr.ndrop), 0)
-        };
-    }
-    SiftStatus::Ok
 }
 
 /* ---- 2-slot LRU read cursor for fresh section during refresh ---- */
@@ -536,58 +511,56 @@ pub(crate) unsafe fn sift_rs_f2a_sec_cursor_read(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `arg` points to `SecCursor`.
-    let c = unsafe { &mut *arg };
-    let mut out = dst.cast::<u8>();
-    while len > 0 {
-        let mut hit: Option<usize> = None;
-        let mut victim = 0usize;
-        for i in 0..SIFT_SCOPE_SPILL_SLOTS_DEFAULT {
-            if c.buf_len[i] > 0
-                && off >= c.buf_off[i]
-                && off < c.buf_off[i] + u64::from(c.buf_len[i])
-            {
-                hit = Some(i);
-                break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let c = &mut *arg;
+        let mut out = dst.cast::<u8>();
+        while len > 0 {
+            let mut hit: Option<usize> = None;
+            let mut victim = 0usize;
+            for i in 0..SIFT_SCOPE_SPILL_SLOTS_DEFAULT {
+                if c.buf_len[i] > 0
+                    && off >= c.buf_off[i]
+                    && off < c.buf_off[i] + u64::from(c.buf_len[i])
+                {
+                    hit = Some(i);
+                    break;
+                }
+                if c.buf_len[i] == 0 || (c.buf_len[victim] > 0 && c.lru[i] < c.lru[victim]) {
+                    victim = i;
+                }
             }
-            if c.buf_len[i] == 0 || (c.buf_len[victim] > 0 && c.lru[i] < c.lru[victim]) {
-                victim = i;
-            }
-        }
-        let slot = match hit {
-            Some(i) => i,
-            None => {
-                let avail = c.base.len.saturating_sub(off);
-                let take = u64::from(c.buf_cap).min(avail) as u32;
-                // SAFETY: fills victim slot from underlying section.
-                crate::try_status!(unsafe {
-                    sift_f2a_bytes_read(
+            let slot = match hit {
+                Some(i) => i,
+                None => {
+                    let avail = c.base.len.saturating_sub(off);
+                    let take = u64::from(c.buf_cap).min(avail) as u32;
+                    crate::try_status!(sift_f2a_bytes_read(
                         ptr::from_ref(&c.base),
                         off,
                         u64::from(take),
                         c.buf[victim].as_mut_ptr().cast::<c_void>(),
                         err,
-                    )
-                });
-                c.buf_off[victim] = off;
-                c.buf_len[victim] = take;
-                victim
-            }
-        };
-        c.clock = c.clock.wrapping_add(1);
-        c.lru[slot] = c.clock;
-        let avail = (c.buf_off[slot] + u64::from(c.buf_len[slot])) - off;
-        let take = len.min(avail);
-        let start = (off - c.buf_off[slot]) as usize;
-        // SAFETY: copies slice to `out`.
-        unsafe {
+                    ));
+                    c.buf_off[victim] = off;
+                    c.buf_len[victim] = take;
+                    victim
+                }
+            };
+            c.clock = c.clock.wrapping_add(1);
+            c.lru[slot] = c.clock;
+            let avail = (c.buf_off[slot] + u64::from(c.buf_len[slot])) - off;
+            let take = len.min(avail);
+            let start = (off - c.buf_off[slot]) as usize;
+
             ptr::copy_nonoverlapping(c.buf[slot].as_ptr().add(start), out, take as usize);
             out = out.add(take as usize);
+
+            off += take;
+            len -= take;
         }
-        off += take;
-        len -= take;
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_refresh_join_key_stream`.
@@ -608,59 +581,56 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
     emitted_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
-    // SAFETY: snapshots `job` pointers.
-    let snap = unsafe {
-        sift_f2a_rjob_get(job, snap.as_mut_ptr());
-        snap.assume_init()
-    };
-    // SAFETY: `plan`, `snap.old`, `snap.sub` are valid.
-    let (pl, oldr, sub_nkeys) = unsafe { (&*plan, &*snap.old, (*snap.sub).nkeys) };
-    let old_meta = if pl.from_overlay {
-        oldr.delta_overlay
-    } else {
-        snap.old
-    };
-    let old_ord = if pl.from_overlay { pl.old_ord } else { o_ord };
-    let src = [
-        SiftJoinSrcC {
-            meta: old_meta,
-            root: pl.old,
-            root_ord: old_ord,
-            gidx_shift: 0,
-            part_gidx_map: ptr::null(),
-            npart_gidx_map: 0,
-            slice_base: 0,
-            dirty_node: pl.dirty_node,
-            dirty_refs: pl.dirty_refs,
-            patched_nodes: pl.patched_nodes,
-            drop: pl.drop,
-            ndrop: pl.ndrop,
-            pad0: 0,
-            taken: pl.taken,
-            ntaken: pl.ntaken,
-            pad1: 0,
-            kept_cube: pl.kept_cube,
-            kept_months: pl.kept_months,
-            kept_days: pl.kept_days,
-            kept_excl: pl.kept_excl,
-        },
-        {
-            // SAFETY: all-zero `SiftJoinSrcC` is valid with key fields populated.
-            let mut fsrc: SiftJoinSrcC = unsafe { core::mem::zeroed() };
-            fsrc.meta = fresh;
-            fsrc.root = froot;
-            fsrc.root_ord = u32::MAX;
-            fsrc
-        },
-    ];
-    let mut depth = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
-    for r in 0..oldr.ntopk_rings {
-        // SAFETY: computes ring depth.
-        depth[r as usize] = unsafe { sift_f2a_scope_ring_depth(snap.spec_ptr, sub_nkeys, r) };
-    }
-    // SAFETY: joins key across `old_meta` and `fresh`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
+        let snap = {
+            sift_f2a_rjob_get(job, snap.as_mut_ptr());
+            snap.assume_init()
+        };
+        let (pl, oldr, sub_nkeys) = (&*plan, &*snap.old, (*snap.sub).nkeys);
+        let old_meta = if pl.from_overlay {
+            oldr.delta_overlay
+        } else {
+            snap.old
+        };
+        let old_ord = if pl.from_overlay { pl.old_ord } else { o_ord };
+        let src = [
+            SiftJoinSrcC {
+                meta: old_meta,
+                root: pl.old,
+                root_ord: old_ord,
+                gidx_shift: 0,
+                part_gidx_map: ptr::null(),
+                npart_gidx_map: 0,
+                slice_base: 0,
+                dirty_node: pl.dirty_node,
+                dirty_refs: pl.dirty_refs,
+                patched_nodes: pl.patched_nodes,
+                drop: pl.drop,
+                ndrop: pl.ndrop,
+                pad0: 0,
+                taken: pl.taken,
+                ntaken: pl.ntaken,
+                pad1: 0,
+                kept_cube: pl.kept_cube,
+                kept_months: pl.kept_months,
+                kept_days: pl.kept_days,
+                kept_excl: pl.kept_excl,
+            },
+            {
+                let mut fsrc: SiftJoinSrcC = core::mem::zeroed();
+                fsrc.meta = fresh;
+                fsrc.root = froot;
+                fsrc.root_ord = u32::MAX;
+                fsrc
+            },
+        ];
+        let mut depth = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
+        for r in 0..oldr.ntopk_rings {
+            depth[r as usize] = sift_f2a_scope_ring_depth(snap.spec_ptr, sub_nkeys, r);
+        }
+
         sift_rs_f2a_join_key_stream(
             st,
             snap.spec_ptr,

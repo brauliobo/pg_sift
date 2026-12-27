@@ -153,32 +153,28 @@ pub unsafe fn sift_rs_trail_read_page(
     first_seq_out: *mut u32,
     why_out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ptr` is valid; output pointers writable when non-null.
-    let Some(trail) = (unsafe { ptr.cast::<TrailState>().as_mut() }) else {
-        return Ok(());
-    };
-    let mut host = PgTrailHost { read_fn, read_ctx };
-    let i = idx.max(0) as usize;
-    match trail.read_page_at(&mut host, i)? {
-        Ok(nrec) => {
-            let meta = trail.meta_at(i);
-            // SAFETY: output pointers are writable when non-null.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(trail) = ptr.cast::<TrailState>().as_mut() else {
+            return Ok(());
+        };
+        let mut host = PgTrailHost { read_fn, read_ctx };
+        let i = idx.max(0) as usize;
+        match trail.read_page_at(&mut host, i)? {
+            Ok(nrec) => {
+                let meta = trail.meta_at(i);
+
                 *why_out = ptr::null();
                 *page_out = trail.page_buf.as_ptr().cast::<c_char>();
-                if !nrec_out.is_null() {
-                    *nrec_out = nrec;
-                }
-                if !first_seq_out.is_null() {
-                    *first_seq_out = meta.first_seq;
-                }
+                sift_pg_base::guard::write_opt(nrec_out, nrec);
+                sift_pg_base::guard::write_opt(first_seq_out, meta.first_seq);
+            }
+            Err(why) => {
+                *why_out = why.as_ptr();
             }
         }
-        Err(why) => {
-            *why_out = why.as_ptr();
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Returns summary metadata of `trail` (`npages`, `ndir`, `from`, `nrecords`, `head_gen`, `min_xid`, `prefix_held`).
@@ -199,9 +195,7 @@ pub unsafe fn sift_rs_trail_info(
     // SAFETY: caller guarantees `ptr` is null or valid and non-null outputs are writable.
     unsafe {
         let Some(t) = ptr.cast::<TrailState>().as_ref() else {
-            if !npages_out.is_null() {
-                *npages_out = 0;
-            }
+            sift_pg_base::guard::write_opt(npages_out, 0);
             return;
         };
         if !npages_out.is_null() {
@@ -210,21 +204,11 @@ pub unsafe fn sift_rs_trail_info(
         if !ndir_out.is_null() {
             *ndir_out = t.dir_blks.len() as c_int;
         }
-        if !from_out.is_null() {
-            *from_out = t.from as c_int;
-        }
-        if !nrecords_out.is_null() {
-            *nrecords_out = t.nrecords;
-        }
-        if !head_gen_out.is_null() {
-            *head_gen_out = t.head_gen;
-        }
-        if !min_xid_out.is_null() {
-            *min_xid_out = t.min_xid;
-        }
-        if !prefix_held_out.is_null() {
-            *prefix_held_out = t.prefix_held;
-        }
+        sift_pg_base::guard::write_opt(from_out, t.from as c_int);
+        sift_pg_base::guard::write_opt(nrecords_out, t.nrecords);
+        sift_pg_base::guard::write_opt(head_gen_out, t.head_gen);
+        sift_pg_base::guard::write_opt(min_xid_out, t.min_xid);
+        sift_pg_base::guard::write_opt(prefix_held_out, t.prefix_held);
     }
 }
 

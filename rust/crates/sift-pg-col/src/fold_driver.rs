@@ -61,37 +61,35 @@ pub unsafe fn srcfold_new_driver(
     cx: *mut c_void,
     out_fold: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    let rs = sift_rs_srcfold_state_new();
-    let (fold, old_cx, count_only) = unsafe {
-        pg_leaf!(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rs = sift_rs_srcfold_state_new();
+        let (fold, old_cx, count_only) = pg_leaf!(
             [fold, old_cx, count_only],
             granules::sift_cm_fold_create,
             args.cast_mut(),
             cx,
             rs,
             (sift_rs_srcfold_state_drop as *const ()).cast_mut().cast()
-        )
-    }?;
-    let mut has_bq = false;
-    let step = (|| -> Result<(), SiftError> {
-        if !count_only {
-            has_bq = unsafe { pg_leaf!([bound], granules::sift_cm_fold_bind, fold) }?;
-            // SAFETY: `rs` is a valid `SrcFoldState`.
-            if unsafe { sift_rs_srcfold_any_gated(rs) } {
-                unsafe { pg_leaf!(granules::sift_cm_fold_gates, fold) }?;
+        )?;
+        let mut has_bq = false;
+        let step = (|| -> Result<(), SiftError> {
+            if !count_only {
+                has_bq = pg_leaf!([bound], granules::sift_cm_fold_bind, fold)?;
+                if sift_rs_srcfold_any_gated(rs) {
+                    pg_leaf!(granules::sift_cm_fold_gates, fold)?;
+                }
             }
+            sift_rs_srcfold_set_flags(rs, count_only, has_bq);
+            pg_leaf!(granules::sift_cm_fold_vectors, fold, old_cx)
+        })();
+        if step.is_err() {
+            crate::pg_prim::sift_cpg_mcxt_switch(old_cx.cast());
         }
-        // SAFETY: `rs` is valid.
-        unsafe { sift_rs_srcfold_set_flags(rs, count_only, has_bq) };
-        unsafe { pg_leaf!(granules::sift_cm_fold_vectors, fold, old_cx) }
-    })();
-    if step.is_err() {
-        unsafe { crate::pg_prim::sift_cpg_mcxt_switch(old_cx.cast()) };
+        step?;
+        *out_fold = fold;
+        Ok(())
     }
-    step?;
-    // SAFETY: `out_fold` is writable.
-    unsafe { *out_fold = fold };
-    Ok(())
 }
 
 pub unsafe fn srcfold_batch_driver(
@@ -99,98 +97,89 @@ pub unsafe fn srcfold_batch_driver(
     b: *const c_void,
     cb: PgOpCb,
 ) -> Result<(), SiftError> {
-    let fold_batch = unsafe { granules::sift_cm_fold_batch(f, b.cast_mut()) };
-    let (bs, src_mask, rs, vecs) = (
-        fold_batch.selection.cast::<CSiftBatchSel>(),
-        fold_batch.mask.cast::<u64>(),
-        fold_batch.state,
-        fold_batch.vectors.cast::<CSiftVec>(),
-    );
-    let (b_n, ncols) = (fold_batch.rows as u16, fold_batch.ncols as c_int);
-    let [count_only, has_bq_prefix, has_bq, has_gate] = [
-        fold_batch.count_only,
-        fold_batch.prefix,
-        fold_batch.qualified,
-        fold_batch.gated,
-    ];
-    // SAFETY: `bs` and `src_mask` come from live `SiftSrcFold` and `SiftAggBatch`.
-    if unsafe { sift_rs_srcfold_begin_batch(bs, src_mask, b_n) } == 0 {
-        return Ok(());
-    }
-    if count_only {
-        // SAFETY: `bs` is valid.
-        return unsafe {
-            pg_leaf!(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let fold_batch = granules::sift_cm_fold_batch(f, b.cast_mut());
+        let (bs, src_mask, rs, vecs) = (
+            fold_batch.selection.cast::<CSiftBatchSel>(),
+            fold_batch.mask.cast::<u64>(),
+            fold_batch.state,
+            fold_batch.vectors.cast::<CSiftVec>(),
+        );
+        let (b_n, ncols) = (fold_batch.rows as u16, fold_batch.ncols as c_int);
+        let [count_only, has_bq_prefix, has_bq, has_gate] = [
+            fold_batch.count_only,
+            fold_batch.prefix,
+            fold_batch.qualified,
+            fold_batch.gated,
+        ];
+        if sift_rs_srcfold_begin_batch(bs, src_mask, b_n) == 0 {
+            return Ok(());
+        }
+        if count_only {
+            return pg_leaf!(
                 granules::sift_cm_fold_count,
                 f,
                 u64::from({ (*bs).n_active })
-            )
-        };
-    }
+            );
+        }
 
-    let fold_columns = unsafe { granules::sift_cm_fold_columns(f, b.cast_mut()) };
-    let b_col = fold_columns.columns.cast::<CSiftVec>();
-    let raises = fold_columns.raises.cast::<*const u64>();
-    let tags = fold_columns.tags.cast::<u64>();
-    let scratch = fold_columns.scratch.cast::<u64>();
-    let has_bq_uncast = fold_columns.uncast;
-    unsafe { sift_rs_srcfold_load_vecs(rs, vecs, b_col, f, cb) }?;
-    if has_bq_prefix {
-        unsafe { pg_leaf!(granules::sift_cm_fold_prefix, f) }?;
-    }
-    if !raises.is_null() {
-        // SAFETY: copies current selection for uncast filter.
-        let mut uncast = unsafe { *bs };
-        if has_bq_uncast {
-            unsafe {
+        let fold_columns = granules::sift_cm_fold_columns(f, b.cast_mut());
+        let b_col = fold_columns.columns.cast::<CSiftVec>();
+        let raises = fold_columns.raises.cast::<*const u64>();
+        let tags = fold_columns.tags.cast::<u64>();
+        let scratch = fold_columns.scratch.cast::<u64>();
+        let has_bq_uncast = fold_columns.uncast;
+        sift_rs_srcfold_load_vecs(rs, vecs, b_col, f, cb)?;
+        if has_bq_prefix {
+            pg_leaf!(granules::sift_cm_fold_prefix, f)?;
+        }
+        if !raises.is_null() {
+            let mut uncast = *bs;
+            if has_bq_uncast {
                 pg_leaf!(
                     granules::sift_cm_fold_uncast,
                     f,
                     ptr::from_mut(&mut uncast).cast()
-                )
-            }?;
+                )?;
+            }
+            take_raises(
+                f,
+                rs,
+                bs,
+                raises,
+                ncols,
+                0,
+                uncast.mask.as_ptr(),
+                tags,
+                scratch,
+                cb,
+            )?;
         }
-        take_raises(
-            f,
-            rs,
-            bs,
-            raises,
-            ncols,
-            0,
-            uncast.mask.as_ptr(),
-            tags,
-            scratch,
-            cb,
-        )?;
-    }
-    if has_bq {
-        unsafe { pg_leaf!(granules::sift_cm_fold_filter, f) }?;
-    }
-    if !raises.is_null() {
-        // SAFETY: `bs` is valid.
-        let mask_ptr = unsafe { (*bs).mask.as_ptr() };
-        take_raises(f, rs, bs, raises, ncols, 1, mask_ptr, tags, scratch, cb)?;
-    }
-    // SAFETY: reads `n_active` from live `bs`.
-    if has_gate && unsafe { (*bs).n_active } > 0 {
-        let mut allowed = [0u64; SIFT_VEC_WORDS];
-        unsafe { pg_leaf!(granules::sift_cm_fold_gate, f, allowed.as_mut_ptr().cast()) }?;
-        // SAFETY: updates `bs` mask and active counts.
-        unsafe {
+        if has_bq {
+            pg_leaf!(granules::sift_cm_fold_filter, f)?;
+        }
+        if !raises.is_null() {
+            let mask_ptr = (*bs).mask.as_ptr();
+            take_raises(f, rs, bs, raises, ncols, 1, mask_ptr, tags, scratch, cb)?;
+        }
+        if has_gate && (*bs).n_active > 0 {
+            let mut allowed = [0u64; SIFT_VEC_WORDS];
+            pg_leaf!(granules::sift_cm_fold_gate, f, allowed.as_mut_ptr().cast())?;
+
             (*bs).n_active =
                 sift_rs_srcfold_and_gate((*bs).mask.as_mut_ptr(), allowed.as_ptr(), SIFT_VEC_WORDS);
             (*bs).all_active = (*bs).n_active == (*bs).n_raw;
         }
+        if (*bs).n_active == 0 {
+            return Ok(());
+        }
+        pg_leaf!(granules::sift_cm_fold_derive, f)?;
+        if !raises.is_null() {
+            take_raises(f, rs, bs, raises, ncols, 2, ptr::null(), tags, scratch, cb)?;
+        }
+        pg_leaf!(granules::sift_cm_fold_emit, f, u64::from(b_n))
     }
-    // SAFETY: reads `n_active`.
-    if unsafe { (*bs).n_active } == 0 {
-        return Ok(());
-    }
-    unsafe { pg_leaf!(granules::sift_cm_fold_derive, f) }?;
-    if !raises.is_null() {
-        take_raises(f, rs, bs, raises, ncols, 2, ptr::null(), tags, scratch, cb)?;
-    }
-    unsafe { pg_leaf!(granules::sift_cm_fold_emit, f, u64::from(b_n)) }
 }
 
 pub unsafe fn srcfold_open_driver(
@@ -199,41 +188,42 @@ pub unsafe fn srcfold_open_driver(
     open_arg: *mut c_void,
     out_src: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    let c_res = unsafe { granules::sift_cm_fold_state(f) };
-    // SAFETY: `c_res` is `f->rs`.
-    unsafe { sift_rs_srcfold_reset_seen(c_res) };
-    let mut o_res = ptr::null_mut();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let c_res = granules::sift_cm_fold_state(f);
+        sift_rs_srcfold_reset_seen(c_res);
+        let mut o_res = ptr::null_mut();
+
         pg_leaf!(
             granules::sift_cm_fold_open,
             f,
             open_fn,
             open_arg,
             &mut o_res
-        )
-    }?;
-    // SAFETY: `out_src` is writable.
-    unsafe { *out_src = o_res };
-    Ok(())
+        )?;
+        *out_src = o_res;
+        Ok(())
+    }
 }
 
 pub unsafe fn srcfold_drain_driver(
     f: *mut c_void,
     src: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let fold_drain_info = unsafe { granules::sift_cm_fold_drain_info(f) };
-    if fold_drain_info.no_joins {
-        return Ok(());
-    }
-    let rs = fold_drain_info.state;
-    let mut rcol: c_int = 0;
-    let mut rtag = 0u64;
-    // SAFETY: `rs` is valid.
-    let has_raise = unsafe { sift_rs_srcfold_get_raise(rs, &mut rcol, &mut rtag) };
-    let mut cur = [0u64; 10];
-    let mut st = [0u64; 10];
-    let mut post_res: bool = false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let fold_drain_info = granules::sift_cm_fold_drain_info(f);
+        if fold_drain_info.no_joins {
+            return Ok(());
+        }
+        let rs = fold_drain_info.state;
+        let mut rcol: c_int = 0;
+        let mut rtag = 0u64;
+        let has_raise = sift_rs_srcfold_get_raise(rs, &mut rcol, &mut rtag);
+        let mut cur = [0u64; 10];
+        let mut st = [0u64; 10];
+        let mut post_res: bool = false;
+
         pg_leaf!(
             granules::sift_cm_fold_counts,
             f,
@@ -244,15 +234,14 @@ pub unsafe fn srcfold_drain_driver(
             st.as_mut_ptr().cast(),
             cur.as_mut_ptr().cast(),
             &mut post_res
-        )
-    }?;
-    if post_res {
-        // SAFETY: merges 10 granule counters into `st`.
-        unsafe { sift_rs_srcfold_merge_gran(rs, st.as_mut_ptr(), cur.as_ptr()) };
+        )?;
+        if post_res {
+            sift_rs_srcfold_merge_gran(rs, st.as_mut_ptr(), cur.as_ptr());
 
-        unsafe { granules::sift_cm_fold_update_stats(f, st.as_ptr().cast_mut().cast()) };
+            granules::sift_cm_fold_update_stats(f, st.as_ptr().cast_mut().cast());
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 pub unsafe fn srcfold_arms_driver(
@@ -330,8 +319,10 @@ pub unsafe extern "C" fn sift_srcfold_run(
         return;
     }
     let src = unsafe { sift_srcfold_open(f, open, open_arg) };
-    unsafe { sift_srcfold_drain(f, src) };
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| granules::sift_cm_fold_close(src, eb)) }
+    unsafe {
+        sift_srcfold_drain(f, src);
+        pg_rs_call(ptr::null_mut(), |eb| granules::sift_cm_fold_close(src, eb))
+    }
 }
 
 #[unsafe(no_mangle)]

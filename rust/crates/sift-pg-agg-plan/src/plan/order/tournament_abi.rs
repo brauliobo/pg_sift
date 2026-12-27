@@ -133,57 +133,54 @@ pub unsafe fn sift_rs_tourn_push(
     accepted_out: *mut bool,
     tokens_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid handle.
-    let tr = unsafe { t.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: "sift_rs_tourn_push: null handle".to_owned(),
-    })?;
-    if tr.k == 0 {
-        // SAFETY: caller passes valid `accepted_out`.
-        if let Some(a) = unsafe { accepted_out.as_mut() } {
-            *a = false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let tr = t.as_mut().ok_or_else(|| SiftError::InvalidParam {
+            msg: "sift_rs_tourn_push: null handle".to_owned(),
+        })?;
+        if tr.k == 0 {
+            if let Some(a) = accepted_out.as_mut() {
+                *a = false;
+            }
+            return Ok(());
         }
-        return Ok(());
-    }
-    // SAFETY: `k0` and `k1` are null or valid readable `SiftTournBound`.
-    let (k0_ref, k1_ref) = unsafe { (k0.as_ref(), k1.as_ref()) };
-    let (best_val, null_prio) = best_of(tr.spec.keys[0], k0_ref);
-    let (best_tie, tie_prio) = if tr.spec.nkeys > 1
-        && let Some(b1) = k1_ref
-        && b1.known
-    {
-        best_of(tr.spec.keys[1], Some(b1))
-    } else {
-        (0, TOURN_NO_TIE)
-    };
-    let tok = SiftTopNSchedTok {
-        best_val,
-        best_tie,
-        part_slot,
-        local_g,
-        part_idx,
-        kind,
-        null_prio,
-        tie_prio,
-        pad: 0,
-    };
-    if tr.tok_verdict(&tok, shared_theta) != Verdict::Beat {
-        tr.count_pruned(&tok);
-        // SAFETY: `accepted_out` is null or valid writable.
-        if let Some(a) = unsafe { accepted_out.as_mut() } {
-            *a = false;
+        let (k0_ref, k1_ref) = (k0.as_ref(), k1.as_ref());
+        let (best_val, null_prio) = best_of(tr.spec.keys[0], k0_ref);
+        let (best_tie, tie_prio) = if tr.spec.nkeys > 1
+            && let Some(b1) = k1_ref
+            && b1.known
+        {
+            best_of(tr.spec.keys[1], Some(b1))
+        } else {
+            (0, TOURN_NO_TIE)
+        };
+        let tok = SiftTopNSchedTok {
+            best_val,
+            best_tie,
+            part_slot,
+            local_g,
+            part_idx,
+            kind,
+            null_prio,
+            tie_prio,
+            pad: 0,
+        };
+        if tr.tok_verdict(&tok, shared_theta) != Verdict::Beat {
+            tr.count_pruned(&tok);
+            if let Some(a) = accepted_out.as_mut() {
+                *a = false;
+            }
+            return Ok(());
         }
-        return Ok(());
+        tr.sched_add(tok)?;
+        if let Some(a) = accepted_out.as_mut() {
+            *a = true;
+        }
+        if let Some(tk) = tokens_out.as_mut() {
+            *tk = tr.frontier_tokens();
+        }
+        Ok(())
     }
-    tr.sched_add(tok)?;
-    // SAFETY: `accepted_out` is null or valid writable.
-    if let Some(a) = unsafe { accepted_out.as_mut() } {
-        *a = true;
-    }
-    // SAFETY: `tokens_out` is null or valid writable.
-    if let Some(tk) = unsafe { tokens_out.as_mut() } {
-        *tk = tr.frontier_tokens();
-    }
-    Ok(())
 }
 
 /// Offers a candidate row to the winner heap; writes `theta_out` (> 0) when shared theta updates.
@@ -197,29 +194,27 @@ pub unsafe fn sift_rs_tourn_offer(
     theta_out: *mut u64,
     win_added_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid handle and row.
-    let tr = unsafe { t.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: "sift_rs_tourn_offer: null handle".to_owned(),
-    })?;
-    // SAFETY: caller passes valid readable row.
-    let r = unsafe { row.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: "sift_rs_tourn_offer: null row".to_owned(),
-    })?;
-    let was_filling = (tr.win.len() as u64) < tr.k;
-    let (acc, pub_theta) = tr.offer(*r)?;
-    // SAFETY: `accepted_out` is null or valid writable.
-    if let Some(a) = unsafe { accepted_out.as_mut() } {
-        *a = acc;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let tr = t.as_mut().ok_or_else(|| SiftError::InvalidParam {
+            msg: "sift_rs_tourn_offer: null handle".to_owned(),
+        })?;
+        let r = row.as_ref().ok_or_else(|| SiftError::InvalidParam {
+            msg: "sift_rs_tourn_offer: null row".to_owned(),
+        })?;
+        let was_filling = (tr.win.len() as u64) < tr.k;
+        let (acc, pub_theta) = tr.offer(*r)?;
+        if let Some(a) = accepted_out.as_mut() {
+            *a = acc;
+        }
+        if let Some(th) = theta_out.as_mut() {
+            *th = pub_theta.unwrap_or(0);
+        }
+        if let Some(wa) = win_added_out.as_mut() {
+            *wa = was_filling && acc;
+        }
+        Ok(())
     }
-    // SAFETY: `theta_out` is null or valid writable.
-    if let Some(th) = unsafe { theta_out.as_mut() } {
-        *th = pub_theta.unwrap_or(0);
-    }
-    // SAFETY: `win_added_out` is null or valid writable.
-    if let Some(wa) = unsafe { win_added_out.as_mut() } {
-        *wa = was_filling && acc;
-    }
-    Ok(())
 }
 
 /// Returns current local theta if `k` rows are held (`sift_tourn_theta`).
@@ -231,20 +226,18 @@ pub unsafe extern "C" fn sift_rs_tourn_theta(
     key0: *mut i64,
     null0: *mut bool,
 ) -> bool {
-    // SAFETY: caller passes valid pointers.
-    let (Some(tr), Some(k0), Some(n0)) =
-        (unsafe { t.as_ref() }, unsafe { key0.as_mut() }, unsafe {
-            null0.as_mut()
-        })
-    else {
-        return false;
-    };
-    if tr.k == 0 || (tr.win.len() as u64) < tr.k {
-        return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(tr), Some(k0), Some(n0)) = (t.as_ref(), key0.as_mut(), null0.as_mut()) else {
+            return false;
+        };
+        if tr.k == 0 || (tr.win.len() as u64) < tr.k {
+            return false;
+        }
+        *k0 = tr.win[0].key[0];
+        *n0 = (tr.win[0].nulls & 1) != 0;
+        true
     }
-    *k0 = tr.win[0].key[0];
-    *n0 = (tr.win[0].nulls & 1) != 0;
-    true
 }
 
 /// Merges winners, ties, and spilled ties from `src` into `dst`.
@@ -257,60 +250,54 @@ pub unsafe extern "C" fn sift_rs_tourn_merge(
     theta_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: caller passes valid handles.
-        let d = unsafe { dst.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_rs_tourn_merge: null dst".to_owned(),
-        })?;
-        // SAFETY: caller passes valid readable `src`.
-        let s = unsafe { src.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_rs_tourn_merge: null src".to_owned(),
-        })?;
-        let mut best_th = 0u64;
-        for &r in &s.win {
-            if let (_, Some(th)) = d.offer(r)? {
-                best_th = best_th.max(th);
-            }
-        }
-        for &r in &s.tie {
-            if let (_, Some(th)) = d.offer(r)? {
-                best_th = best_th.max(th);
-            }
-        }
-        if !s.tie_spill.is_null() && s.tie_spilled > 0 {
-            host_call(|eb| {
-                // SAFETY: `s.tie_spill` is valid; callback uses `SIFT_HOST_TRY`.
-                unsafe { sift_host_buffile_seek(s.tie_spill, 0, 0, SEEK_SET, eb) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let d = dst.as_mut().ok_or_else(|| SiftError::InvalidParam {
+                msg: "sift_rs_tourn_merge: null dst".to_owned(),
             })?;
-            let host = CAbiHost;
-            for _ in 0..s.tie_spilled {
-                check_interrupts(&host)?;
-                let mut row = SiftTopNWinRow::default();
-                let mut eb2 = SiftErrBuf::zeroed();
-                // SAFETY: `row` is valid for `size_of::<SiftTopNWinRow>()` writable bytes.
-                let st2 = unsafe {
-                    sift_host_buffile_read_exact(
+            let s = src.as_ref().ok_or_else(|| SiftError::InvalidParam {
+                msg: "sift_rs_tourn_merge: null src".to_owned(),
+            })?;
+            let mut best_th = 0u64;
+            for &r in &s.win {
+                if let (_, Some(th)) = d.offer(r)? {
+                    best_th = best_th.max(th);
+                }
+            }
+            for &r in &s.tie {
+                if let (_, Some(th)) = d.offer(r)? {
+                    best_th = best_th.max(th);
+                }
+            }
+            if !s.tie_spill.is_null() && s.tie_spilled > 0 {
+                host_call(|eb| sift_host_buffile_seek(s.tie_spill, 0, 0, SEEK_SET, eb))?;
+                let host = CAbiHost;
+                for _ in 0..s.tie_spilled {
+                    check_interrupts(&host)?;
+                    let mut row = SiftTopNWinRow::default();
+                    let mut eb2 = SiftErrBuf::zeroed();
+                    let st2 = sift_host_buffile_read_exact(
                         s.tie_spill,
                         (&raw mut row).cast::<u8>(),
                         size_of::<SiftTopNWinRow>(),
                         &mut eb2,
-                    )
-                };
-                if !st2.is_ok() {
-                    return Err(SiftError::from_err_buf(st2, &eb2));
-                }
-                if let (_, Some(th)) = d.offer(row)? {
-                    best_th = best_th.max(th);
+                    );
+                    if !st2.is_ok() {
+                        return Err(SiftError::from_err_buf(st2, &eb2));
+                    }
+                    if let (_, Some(th)) = d.offer(row)? {
+                        best_th = best_th.max(th);
+                    }
                 }
             }
-        }
-        // SAFETY: `theta_out` is null or valid writable.
-        if let Some(th) = unsafe { theta_out.as_mut() } {
-            *th = best_th;
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            if let Some(th) = theta_out.as_mut() {
+                *th = best_th;
+            }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 fn host_call(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
@@ -427,54 +414,54 @@ pub unsafe extern "C" fn sift_rs_tourn_pop_step(
     tok_out: *mut SiftTopNSchedTok,
     saved_base_out: *mut u32,
 ) -> i32 {
-    // SAFETY: caller passes valid pointers.
-    let (Some(tr), Some(tok_slot), Some(base_slot)) =
-        (unsafe { t.as_mut() }, unsafe { tok_out.as_mut() }, unsafe {
-            saved_base_out.as_mut()
-        })
-    else {
-        return TOURN_STEP_STOP;
-    };
-    if tr.sched.len() == tr.sched_base {
-        return TOURN_STEP_STOP;
-    }
-    let tok = tr.sched_pop();
-    match tr.tok_verdict(&tok, shared_theta) {
-        Verdict::CannotKey0 => {
-            tr.count_pruned(&tok);
-            let base = tr.sched_base;
-            let rem: Vec<SiftTopNSchedTok> = tr.sched.drain(base..).collect();
-            for r in &rem {
-                tr.count_pruned(r);
-            }
-            tr.st.early_terminated = tr.depth == 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(tr), Some(tok_slot), Some(base_slot)) =
+            (t.as_mut(), tok_out.as_mut(), saved_base_out.as_mut())
+        else {
+            return TOURN_STEP_STOP;
+        };
+        if tr.sched.len() == tr.sched_base {
             return TOURN_STEP_STOP;
         }
-        Verdict::Cannot => {
-            tr.count_pruned(&tok);
-            return TOURN_STEP_SKIP;
-        }
-        Verdict::Beat => {}
-    }
-    *tok_slot = tok;
-    *base_slot = tr.sched_base as u32;
-    match tok.kind {
-        STOK_PARTITION | STOK_PART => {
-            if tr.depth != 0 {
-                tr.sched_base = tr.sched.len();
-                tr.depth += 1;
+        let tok = tr.sched_pop();
+        match tr.tok_verdict(&tok, shared_theta) {
+            Verdict::CannotKey0 => {
+                tr.count_pruned(&tok);
+                let base = tr.sched_base;
+                let rem: Vec<SiftTopNSchedTok> = tr.sched.drain(base..).collect();
+                for r in &rem {
+                    tr.count_pruned(r);
+                }
+                tr.st.early_terminated = tr.depth == 0;
+                return TOURN_STEP_STOP;
             }
-            TOURN_STEP_EXPAND
+            Verdict::Cannot => {
+                tr.count_pruned(&tok);
+                return TOURN_STEP_SKIP;
+            }
+            Verdict::Beat => {}
         }
-        STOK_KEY_FRONTIER => {
-            tr.st.granules_scanned += 1;
-            TOURN_STEP_FRONTIER_SCAN
+        *tok_slot = tok;
+        *base_slot = tr.sched_base as u32;
+        match tok.kind {
+            STOK_PARTITION | STOK_PART => {
+                if tr.depth != 0 {
+                    tr.sched_base = tr.sched.len();
+                    tr.depth += 1;
+                }
+                TOURN_STEP_EXPAND
+            }
+            STOK_KEY_FRONTIER => {
+                tr.st.granules_scanned += 1;
+                TOURN_STEP_FRONTIER_SCAN
+            }
+            STOK_GRANULE => {
+                tr.st.granules_scanned += 1;
+                TOURN_STEP_SCAN
+            }
+            _ => TOURN_STEP_SCAN,
         }
-        STOK_GRANULE => {
-            tr.st.granules_scanned += 1;
-            TOURN_STEP_SCAN
-        }
-        _ => TOURN_STEP_SCAN,
     }
 }
 
@@ -501,16 +488,16 @@ pub unsafe extern "C" fn sift_rs_tourn_progress(
     tokens_out: *mut u32,
     winners_out: *mut u32,
 ) {
-    // SAFETY: caller passes valid pointers.
-    let Some(tr) = (unsafe { t.as_ref() }) else {
-        return;
-    };
-    // SAFETY: `tokens_out` is null or valid writable.
-    if let Some(tk) = unsafe { tokens_out.as_mut() } {
-        *tk = tr.frontier_tokens();
-    }
-    // SAFETY: `winners_out` is null or valid writable.
-    if let Some(wl) = unsafe { winners_out.as_mut() } {
-        *wl = tr.win.len() as u32;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(tr) = t.as_ref() else {
+            return;
+        };
+        if let Some(tk) = tokens_out.as_mut() {
+            *tk = tr.frontier_tokens();
+        }
+        if let Some(wl) = winners_out.as_mut() {
+            *wl = tr.win.len() as u32;
+        }
     }
 }

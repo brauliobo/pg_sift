@@ -66,32 +66,32 @@ unsafe fn copy_view(v: &mut CColView, n: usize, cx: *mut HostMemCtx) -> Result<(
 }
 
 unsafe fn dict_code(d: &CSiftGranuleDict, s: *const u8, len: u32) -> u32 {
-    if d.n == 0 {
-        return 0;
-    }
-    // SAFETY: `d.off` holds `d.n + 1` monotonically non-decreasing offsets into `d.bytes`.
-    let offs = unsafe { slice::from_raw_parts(d.off, (d.n as usize) + 1) };
-    let mut lo = 0usize;
-    let mut hi = d.n as usize;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let (o0, o1) = (offs[mid], offs[mid + 1]);
-        // SAFETY: `d.bytes[o0..o1]` and `s[..len]` are valid string slices.
-        let cmp = unsafe { sift_f2_str_cmp(d.bytes.add(o0 as usize), o1 - o0, s.cast(), len) };
-        if cmp < 0 {
-            lo = mid + 1;
-        } else {
-            hi = mid;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if d.n == 0 {
+            return 0;
         }
-    }
-    if lo < d.n as usize {
-        let (o0, o1) = (offs[lo], offs[lo + 1]);
-        // SAFETY: `d.bytes[o0..o1]` and `s[..len]` are valid string slices.
-        if unsafe { sift_f2_str_cmp(d.bytes.add(o0 as usize), o1 - o0, s.cast(), len) } == 0 {
-            return lo as u32;
+        let offs = slice::from_raw_parts(d.off, (d.n as usize) + 1);
+        let mut lo = 0usize;
+        let mut hi = d.n as usize;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let (o0, o1) = (offs[mid], offs[mid + 1]);
+            let cmp = sift_f2_str_cmp(d.bytes.add(o0 as usize), o1 - o0, s.cast(), len);
+            if cmp < 0 {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
         }
+        if lo < d.n as usize {
+            let (o0, o1) = (offs[lo], offs[lo + 1]);
+            if sift_f2_str_cmp(d.bytes.add(o0 as usize), o1 - o0, s.cast(), len) == 0 {
+                return lo as u32;
+            }
+        }
+        d.n
     }
-    d.n
 }
 
 unsafe fn dict_to_strings(
@@ -205,29 +205,28 @@ unsafe fn remap_tids_inner(
     tids: *mut u64,
     n: c_int,
 ) -> Result<(), SiftError> {
-    if tids.is_null() {
-        return Ok(());
-    }
-    let mut it = CSiftColDeltaPatchIter {
-        n: 0,
-        at: [ptr::null(); 4],
-        end: [ptr::null(); 4],
-    };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_col_delta_patches_of(&mut it, gm, SIFT_CD_ATT_TID_REMAP) };
-    loop {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let p = unsafe { patch_next(&mut it) };
-        if p.is_null() {
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if tids.is_null() {
+            return Ok(());
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let pr = unsafe { &*p };
-        patch_check(pr, n)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *tids.add(pr.row_ordinal as usize) = pr.val_bits };
+        let mut it = CSiftColDeltaPatchIter {
+            n: 0,
+            at: [ptr::null(); 4],
+            end: [ptr::null(); 4],
+        };
+        sift_col_delta_patches_of(&mut it, gm, SIFT_CD_ATT_TID_REMAP);
+        loop {
+            let p = patch_next(&mut it);
+            if p.is_null() {
+                break;
+            }
+            let pr = &*p;
+            patch_check(pr, n)?;
+            *tids.add(pr.row_ordinal as usize) = pr.val_bits;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// FFI entrypoint for `sift_cdi_remap_tids`.
@@ -252,19 +251,18 @@ unsafe fn resize_elem_arr_inner(
     total: u32,
     cx: *mut HostMemCtx,
 ) -> Result<*mut u8, SiftError> {
-    let new_total = (total - old_cnt + new_cnt) as usize;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let dst = unsafe { try_alloc(cx, new_total.max(1) * esz, true, false)? };
-    if !src.is_null() {
-        let src_b = src.cast::<u8>();
-        if off > 0 {
-            // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-            unsafe { ptr::copy_nonoverlapping(src_b, dst, (off as usize) * esz) };
-        }
-        if total > off + old_cnt {
-            let tail = (total - off - old_cnt) as usize;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let new_total = (total - old_cnt + new_cnt) as usize;
+        let dst = try_alloc(cx, new_total.max(1) * esz, true, false)?;
+        if !src.is_null() {
+            let src_b = src.cast::<u8>();
+            if off > 0 {
+                ptr::copy_nonoverlapping(src_b, dst, (off as usize) * esz);
+            }
+            if total > off + old_cnt {
+                let tail = (total - off - old_cnt) as usize;
+
                 ptr::copy_nonoverlapping(
                     src_b.add(((off + old_cnt) as usize) * esz),
                     dst.add(((off + new_cnt) as usize) * esz),
@@ -272,8 +270,8 @@ unsafe fn resize_elem_arr_inner(
                 );
             }
         }
+        Ok(dst)
     }
-    Ok(dst)
 }
 
 /// # Safety
@@ -359,128 +357,114 @@ unsafe fn patch_group_views(
     n: c_int,
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    let mut elem_off = 0u32;
-    let mut elem_total = 0u32;
-    let payload = unsafe { group_payload(patch) };
-    walk_group(
-        payload,
-        |leaf_idx, kind, is_elem, elem_idx, count, cell_opt| {
-            if c_int::from(leaf_idx) >= ncols {
-                return Ok(());
-            }
-            let li = leaf_idx as usize;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let v = unsafe { &mut *views.add(li) };
-            if v.isnull.is_null() && v.keyp.is_null() {
-                return Ok(());
-            }
-            let (idx, view_n) = if is_elem {
-                if parent.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut elem_off = 0u32;
+        let mut elem_total = 0u32;
+        let payload = group_payload(patch);
+        walk_group(
+            payload,
+            |leaf_idx, kind, is_elem, elem_idx, count, cell_opt| {
+                if c_int::from(leaf_idx) >= ncols {
                     return Ok(());
                 }
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let pcol = unsafe { *parent.add(li) };
-                if pcol < 0 || c_int::from(pcol) >= ncols {
+                let li = leaf_idx as usize;
+                let v = &mut *views.add(li);
+                if v.isnull.is_null() && v.keyp.is_null() {
                     return Ok(());
                 }
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let pv = unsafe { &*orig_views.add(pcol as usize) };
-                if pv.isnull.is_null() || pv.i.is_null() {
-                    return Ok(());
-                }
-                if elem_idx == 0 {
-                    let mut off = 0u32;
-                    let mut old_cnt = 0u32;
-                    let mut total = 0u32;
-                    let target_r = usize::from(patch.row_ordinal);
-                    for i in 0..n as usize {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        let c = if unsafe { *pv.isnull.add(i) } {
-                            0
-                        } else {
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                            unsafe { *pv.i.add(i) as u32 }
-                        };
-                        if i < target_r {
-                            off += c;
-                        } else if i == target_r {
-                            old_cnt = c;
+                let (idx, view_n) = if is_elem {
+                    if parent.is_null() {
+                        return Ok(());
+                    }
+                    let pcol = *parent.add(li);
+                    if pcol < 0 || c_int::from(pcol) >= ncols {
+                        return Ok(());
+                    }
+                    let pv = &*orig_views.add(pcol as usize);
+                    if pv.isnull.is_null() || pv.i.is_null() {
+                        return Ok(());
+                    }
+                    if elem_idx == 0 {
+                        let mut off = 0u32;
+                        let mut old_cnt = 0u32;
+                        let mut total = 0u32;
+                        let target_r = usize::from(patch.row_ordinal);
+                        for i in 0..n as usize {
+                            let c = if *pv.isnull.add(i) {
+                                0
+                            } else {
+                                *pv.i.add(i) as u32
+                            };
+                            if i < target_r {
+                                off += c;
+                            } else if i == target_r {
+                                old_cnt = c;
+                            }
+                            total += c;
                         }
-                        total += c;
+                        elem_off = off;
+                        elem_total = total - old_cnt + count;
+                        if count != old_cnt {
+                            copy_view_resize(v, off, old_cnt, count, total, cx)?;
+                            copied[li] = true;
+                        } else if !copied[li] {
+                            copy_view(v, total as usize, cx)?;
+                            copied[li] = true;
+                        }
                     }
-                    elem_off = off;
-                    elem_total = total - old_cnt + count;
-                    if count != old_cnt {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe { copy_view_resize(v, off, old_cnt, count, total, cx)? };
-                        copied[li] = true;
-                    } else if !copied[li] {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe { copy_view(v, total as usize, cx)? };
-                        copied[li] = true;
+                    if count == 0 {
+                        return Ok(());
                     }
-                }
-                if count == 0 {
-                    return Ok(());
-                }
-                ((elem_off + elem_idx) as usize, elem_total as usize)
-            } else {
-                if elem_idx != 0 {
-                    return Ok(());
-                }
-                if !copied[li] {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { copy_view(v, n as usize, cx)? };
-                    copied[li] = true;
-                }
-                (usize::from(patch.row_ordinal), n as usize)
-            };
-            let Some(cell) = cell_opt else {
-                return Err(SiftError::InvalidParam {
-                    msg: "non-empty group element must carry cell".to_owned(),
-                });
-            };
-            let sp = CSiftColDeltaPatch {
-                row_ordinal: idx as u16,
-                attnum: (leaf_idx + 1) as i16,
-                flags: pack_col_flags(cell.isnull, kind)
-                    | if cell.tag != 0 { SIFT_CDCOL_HAS_TAG } else { 0 },
-                tag: cell.tag,
-                vlen: cell.slen as u16,
-                val_bits: if kind == SIFT_CELL_INT {
-                    cell.i as u64
-                } else if kind == SIFT_CELL_F8 {
-                    cell.f.to_bits()
+                    ((elem_off + elem_idx) as usize, elem_total as usize)
                 } else {
-                    cell.s as usize as u64
-                },
-            };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { put_cell(v, &sp, view_n, cx)? };
-            if !cell.xp.is_null() {
-                if v.xpay.is_null() {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    v.xpay = unsafe {
-                        try_alloc(cx, view_n.max(1) * size_of::<*const u8>(), true, false)?.cast()
-                    };
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    v.xplen = unsafe {
-                        try_alloc(cx, view_n.max(1) * size_of::<u32>(), true, false)?.cast()
-                    };
-                }
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
+                    if elem_idx != 0 {
+                        return Ok(());
+                    }
+                    if !copied[li] {
+                        copy_view(v, n as usize, cx)?;
+                        copied[li] = true;
+                    }
+                    (usize::from(patch.row_ordinal), n as usize)
+                };
+                let Some(cell) = cell_opt else {
+                    return Err(SiftError::InvalidParam {
+                        msg: "non-empty group element must carry cell".to_owned(),
+                    });
+                };
+                let sp = CSiftColDeltaPatch {
+                    row_ordinal: idx as u16,
+                    attnum: (leaf_idx + 1) as i16,
+                    flags: pack_col_flags(cell.isnull, kind)
+                        | if cell.tag != 0 { SIFT_CDCOL_HAS_TAG } else { 0 },
+                    tag: cell.tag,
+                    vlen: cell.slen as u16,
+                    val_bits: if kind == SIFT_CELL_INT {
+                        cell.i as u64
+                    } else if kind == SIFT_CELL_F8 {
+                        cell.f.to_bits()
+                    } else {
+                        cell.s as usize as u64
+                    },
+                };
+                put_cell(v, &sp, view_n, cx)?;
+                if !cell.xp.is_null() {
+                    if v.xpay.is_null() {
+                        v.xpay =
+                            try_alloc(cx, view_n.max(1) * size_of::<*const u8>(), true, false)?
+                                .cast();
+                        v.xplen =
+                            try_alloc(cx, view_n.max(1) * size_of::<u32>(), true, false)?.cast();
+                    }
+
                     *v.xpay.cast_mut().add(idx) = cell.xp;
                     *v.xplen.cast_mut().add(idx) = cell.xplen;
-                }
-            } else if !v.xpay.is_null() {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
+                } else if !v.xpay.is_null() {
                     *v.xpay.cast_mut().add(idx) = ptr::null();
                     *v.xplen.cast_mut().add(idx) = 0;
                 }
-            }
-            Ok(())
-        },
-    )
+                Ok(())
+            },
+        )
+    }
 }

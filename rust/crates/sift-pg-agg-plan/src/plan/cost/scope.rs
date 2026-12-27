@@ -129,32 +129,32 @@ pub unsafe fn sift_rs_star_pass_cost(
     passes_out: *mut f64,
     cost_out: *mut f64,
 ) -> bool {
-    // SAFETY: caller provides valid writable output pointers.
-    let (Some(p_out), Some(c_out)) = (unsafe { passes_out.as_mut() }, unsafe { cost_out.as_mut() })
-    else {
-        return false;
-    };
-    let mut passes = 1.0_f64;
-    let mut cost = 0.0_f64;
-    if !dims.is_null() && ndims > 0 {
-        // SAFETY: caller guarantees `dims` has `ndims` readable entries.
-        let ds = unsafe { slice::from_raw_parts(dims, ndims as usize) };
-        for d in ds.iter().rev() {
-            if passes > 1.0 && d.parts > 1.0 {
-                *p_out = passes;
-                *c_out = -1.0;
-                return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(p_out), Some(c_out)) = (passes_out.as_mut(), cost_out.as_mut()) else {
+            return false;
+        };
+        let mut passes = 1.0_f64;
+        let mut cost = 0.0_f64;
+        if !dims.is_null() && ndims > 0 {
+            let ds = slice::from_raw_parts(dims, ndims as usize);
+            for d in ds.iter().rev() {
+                if passes > 1.0 && d.parts > 1.0 {
+                    *p_out = passes;
+                    *c_out = -1.0;
+                    return false;
+                }
+                cost += (d.reads * passes - 1.0) * d.reread_cost;
+                if d.parts > 1.0 && d.bytes > 0.0 {
+                    cost += 2.0 * (d.bytes / (SIFT_RS_BLCKSZ as f64)).ceil() * seq_page_cost;
+                }
+                passes *= d.parts;
             }
-            cost += (d.reads * passes - 1.0) * d.reread_cost;
-            if d.parts > 1.0 && d.bytes > 0.0 {
-                cost += 2.0 * (d.bytes / (SIFT_RS_BLCKSZ as f64)).ceil() * seq_page_cost;
-            }
-            passes *= d.parts;
         }
+        *p_out = passes;
+        *c_out = cost + (passes - 1.0) * fact_scan_cost;
+        true
     }
-    *p_out = passes;
-    *c_out = cost + (passes - 1.0) * fact_scan_cost;
-    true
 }
 
 /// Maps `ScopeReadiness` code to `RefusalSlug` index (0 = Ready / none, 1..=25 = `RefusalSlug::ALL` + 1).

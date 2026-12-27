@@ -376,55 +376,53 @@ pub unsafe fn cdp_read_dir_head_try(
     tv_p: *const c_void,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let tv = unsafe { &*tv_p.cast::<CSiftPartTailView>() };
-    let a: CSiftColDeltaAnchor = unsafe { core::ptr::read(ptr::from_ref(&tv.col_delta).cast()) };
-    if (a.flags & SIFT_CDLA_INDEXED_DIR) == 0 {
-        unsafe { *out = a.delta_head_blkno };
-    } else if !tv.cd_entries.is_null() {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let tv = &*tv_p.cast::<CSiftPartTailView>();
+        let a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&tv.col_delta).cast());
+        if (a.flags & SIFT_CDLA_INDEXED_DIR) == 0 {
+            *out = a.delta_head_blkno;
+        } else if !tv.cd_entries.is_null() {
             *out = (*tv
                 .cd_entries
                 .cast::<CSiftColDeltaDirEntry>()
                 .add((a.npages - 1) as usize))
-            .blkno
-        };
-    } else {
-        let mut disk = CSiftColDeltaDiskReader {
-            rel,
-            part_id: pid,
-            snap_manifest_ver: ver,
-            head_mask: ptr::null_mut(),
-        };
-        let mut pg = [0u8; 8192];
-        cdi_read_typed_rs(
-            &mut disk,
-            SIFT_PT_COL_DELTA_DIR,
-            a.delta_head_blkno,
-            pg.as_mut_ptr().cast(),
-            false,
-        )?;
-        let (mut lo, mut hi) = (0i32, 0i32);
-        let why = unsafe {
-            sift_cddir_page_span(
+            .blkno;
+        } else {
+            let mut disk = CSiftColDeltaDiskReader {
+                rel,
+                part_id: pid,
+                snap_manifest_ver: ver,
+                head_mask: ptr::null_mut(),
+            };
+            let mut pg = [0u8; 8192];
+            cdi_read_typed_rs(
+                &mut disk,
+                SIFT_PT_COL_DELTA_DIR,
+                a.delta_head_blkno,
+                pg.as_mut_ptr().cast(),
+                false,
+            )?;
+            let (mut lo, mut hi) = (0i32, 0i32);
+            let why = sift_cddir_page_span(
                 pg.as_ptr().cast(),
                 c_int::from(a.npages),
                 true,
                 &mut lo,
                 &mut hi,
-            )
-        };
-        if !why.is_null() {
-            let ws = unsafe { core::ffi::CStr::from_ptr(why).to_string_lossy() };
-            return Err(cd_corrupt_err(rel, &format!("{ws} (partition {pid}).")));
-        }
-        let ents = unsafe {
-            pg.as_ptr()
+            );
+            if !why.is_null() {
+                let ws = core::ffi::CStr::from_ptr(why).to_string_lossy();
+                return Err(cd_corrupt_err(rel, &format!("{ws} (partition {pid}).")));
+            }
+            let ents = pg
+                .as_ptr()
                 .add(SIFT_PAGE_HDR_SIZE + 48)
-                .cast::<CSiftColDeltaDirEntry>()
-        };
-        unsafe { *out = (*ents.add((hi - lo - 1) as usize)).blkno };
+                .cast::<CSiftColDeltaDirEntry>();
+            *out = (*ents.add((hi - lo - 1) as usize)).blkno;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 pub unsafe fn cdp_tv_info(tv_p: *const c_void, out: &mut CPointTailView) {

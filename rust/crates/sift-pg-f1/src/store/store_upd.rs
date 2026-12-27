@@ -304,12 +304,8 @@ pub unsafe extern "C" fn sift_rs_f1_dir_test_point(
     }
     // SAFETY: caller guarantees non-null out pointers are writable.
     unsafe {
-        if !kind_out.is_null() {
-            *kind_out = kind;
-        }
-        if !msg_kind_out.is_null() {
-            *msg_kind_out = if after { 3 } else { 2 };
-        }
+        sift_pg_base::guard::write_opt(kind_out, kind);
+        sift_pg_base::guard::write_opt(msg_kind_out, if after { 3 } else { 2 });
         if !updates_out.is_null() {
             *updates_out = sift_test_dir_updates.load(Ordering::Relaxed);
         }

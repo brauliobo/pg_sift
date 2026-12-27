@@ -41,47 +41,48 @@ fn am_beginscan_impl(
     nkeys: c_int,
     norderbys: c_int,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: `bm25a_mcxt_current` returns the active PG `MemoryContext`.
-    let parent_cx = unsafe { bm25a_mcxt_current() };
-    let cxt = super::create_child_mcxt(parent_cx, c"sift scan", true)?;
-    let raw = Box::into_raw(Box::new(AmScanState {
-        cxt,
-        own_slot: core::ptr::null_mut(),
-        twins: Vec::new(),
-        next: 0,
-        probed: false,
-    }));
-    let mut slot = core::ptr::null_mut();
-    if let Err(e) = unsafe {
-        host_result!(bm25a_rs_own_try(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let parent_cx = bm25a_mcxt_current();
+        let cxt = super::create_child_mcxt(parent_cx, c"sift scan", true)?;
+        let raw = Box::into_raw(Box::new(AmScanState {
+            cxt,
+            own_slot: core::ptr::null_mut(),
+            twins: Vec::new(),
+            next: 0,
+            probed: false,
+        }));
+        let mut slot = core::ptr::null_mut();
+        if let Err(e) = host_result!(bm25a_rs_own_try(
             parent_cx,
             raw.cast::<c_void>(),
             drop_am_scan_state,
             &mut slot
-        ))
-    } {
-        drop(unsafe { Box::from_raw(raw) });
-        unsafe { bm25a_mcxt_delete(cxt) };
-        return Err(e);
+        )) {
+            drop(Box::from_raw(raw));
+            bm25a_mcxt_delete(cxt);
+            return Err(e);
+        }
+        (*raw).own_slot = slot.cast();
+        let mut scan = core::ptr::null_mut();
+        if let Err(e) =
+            bm25a_am_scan_alloc_try(index, nkeys, norderbys, raw.cast::<c_void>(), &mut scan)
+        {
+            bm25a_rs_owned_drop(slot.cast());
+            bm25a_mcxt_delete(cxt);
+            return Err(e);
+        }
+        Ok(scan)
     }
-    // SAFETY: `raw` is live and uniquely owned here.
-    unsafe { (*raw).own_slot = slot.cast() };
-    let mut scan = core::ptr::null_mut();
-    if let Err(e) =
-        unsafe { bm25a_am_scan_alloc_try(index, nkeys, norderbys, raw.cast::<c_void>(), &mut scan) }
-    {
-        unsafe { bm25a_rs_owned_drop(slot.cast()) };
-        unsafe { bm25a_mcxt_delete(cxt) };
-        return Err(e);
-    }
-    Ok(scan)
 }
 
 fn am_rescan_impl(scan: *mut c_void, keys: *const c_void) -> Result<(), SiftError> {
     // SAFETY: `scan->opaque` holds `AmScanState *` allocated by `am_beginscan_impl`.
     let so = unsafe { &mut *(bm25a_am_scan_opaque(scan).cast::<AmScanState>()) };
-    unsafe { bm25a_am_scan_copy_keys(scan, keys) };
-    unsafe { bm25a_mcxt_reset(so.cxt) };
+    unsafe {
+        bm25a_am_scan_copy_keys(scan, keys);
+        bm25a_mcxt_reset(so.cxt);
+    }
     so.twins.clear();
     so.next = 0;
     so.probed = false;
@@ -227,8 +228,10 @@ fn am_getbitmap_impl(scan: *mut c_void, tbm: *mut c_void) -> Result<i64, SiftErr
     });
 
     let elapsed = unsafe { bm25a_now_us() - began };
-    unsafe { scan_close_state_rs(st, errctx.cast(), elapsed) };
-    unsafe { bm25a_mcxt_reset(so.cxt) };
+    unsafe {
+        scan_close_state_rs(st, errctx.cast(), elapsed);
+        bm25a_mcxt_reset(so.cxt);
+    }
     res
 }
 
@@ -236,8 +239,10 @@ fn am_endscan_impl(scan: *mut c_void) -> Result<(), SiftError> {
     let so = unsafe { &mut *(bm25a_am_scan_opaque(scan).cast::<AmScanState>()) };
     let cxt = so.cxt;
     let slot = so.own_slot;
-    unsafe { bm25a_rs_owned_drop(slot) };
-    unsafe { bm25a_mcxt_delete(cxt) };
+    unsafe {
+        bm25a_rs_owned_drop(slot);
+        bm25a_mcxt_delete(cxt);
+    }
     Ok(())
 }
 

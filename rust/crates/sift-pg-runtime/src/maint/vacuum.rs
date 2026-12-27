@@ -169,100 +169,91 @@ fn vac_alloc_switch_ctx() -> Result<(*mut c_void, *mut c_void), SiftError> {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
-    pg_call(|| {
-        // SAFETY: `arg` points to `CBulkDelete`.
-        let bd = unsafe { &mut *arg.cast::<CBulkDelete>() };
-        // SAFETY: `bd.info` and `bd.stats` are valid.
-        let (index, report_prog, removed) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        pg_call(|| {
+            let bd = &mut *arg.cast::<CBulkDelete>();
+            let (index, report_prog, removed) = (
                 (*bd.info).index,
                 (*bd.info).report_progress,
                 (*bd.stats).tuples_removed,
-            )
-        };
-        let (cx, old) = vac_alloc_switch_ctx()?;
-        let mut mt = Scratch256([0; 256]);
-        let mut ctx = Scratch256([0; 256]);
-        let mut mi = maintenance_pg::MemInitSub {
-            arg0: (&raw mut mt).cast(),
-            arg1: (cx),
-        };
-        mi.execute()?;
-        // SAFETY: `index` is valid.
-        let _ = unsafe { sift_maint_lock(index, true) };
-        // SAFETY: `ctx` is valid scratch.
-        unsafe { sift_errctx_push((&raw mut ctx).cast(), rel_id(index.cast())) };
-        let mut da = maintenance_pg::DirRead {
-            arg0: (index).cast(),
-            ..Default::default()
-        };
-        da.execute()?;
-        let (snap, nsegs, segs) = (
-            da.arg1,
-            da.number1 as c_int,
-            da.arg2.cast::<CSiftSegEntry>(),
-        );
-        let mut order: Vec<c_int> = vec![0; (nsegs.max(1)) as usize];
-        // SAFETY: `snap` and `order` are valid.
-        let n = unsafe { sift_dir_clear_order(snap, order.as_mut_ptr()) };
-        let mut out = false;
-        for &ord in order.iter().take(n.max(0) as usize) {
-            let mut ba = maintenance_pg::IndexKnownOut {
-                arg0: (arg),
-                arg1: (snap),
-                number1: i64::from(ord),
+            );
+            let (cx, old) = vac_alloc_switch_ctx()?;
+            let mut mt = Scratch256([0; 256]);
+            let mut ctx = Scratch256([0; 256]);
+            let mut mi = maintenance_pg::MemInitSub {
+                arg0: (&raw mut mt).cast(),
+                arg1: (cx),
+            };
+            mi.execute()?;
+            let _ = sift_maint_lock(index, true);
+            sift_errctx_push((&raw mut ctx).cast(), rel_id(index.cast()));
+            let mut da = maintenance_pg::DirRead {
+                arg0: (index).cast(),
                 ..Default::default()
             };
-            ba.execute()?;
-            if ba.value1 != 0 {
-                out = true;
-                break;
+            da.execute()?;
+            let (snap, nsegs, segs) = (
+                da.arg1,
+                da.number1 as c_int,
+                da.arg2.cast::<CSiftSegEntry>(),
+            );
+            let mut order: Vec<c_int> = vec![0; (nsegs.max(1)) as usize];
+            let n = sift_dir_clear_order(snap, order.as_mut_ptr());
+            let mut out = false;
+            for &ord in order.iter().take(n.max(0) as usize) {
+                let mut ba = maintenance_pg::IndexKnownOut {
+                    arg0: (arg),
+                    arg1: (snap),
+                    number1: i64::from(ord),
+                    ..Default::default()
+                };
+                ba.execute()?;
+                if ba.value1 != 0 {
+                    out = true;
+                    break;
+                }
+                let mut ma = maintenance_pg::MemAssertWithin {
+                    arg0: (&raw mut mt).cast(),
+                };
+                ma.execute()?;
             }
-            let mut ma = maintenance_pg::MemAssertWithin {
-                arg0: (&raw mut mt).cast(),
-            };
-            ma.execute()?;
-        }
-        if !out && !report_prog {
-            for i in 0..nsegs {
-                // SAFETY: `segs` has `nsegs` entries; `SIFT_SEG_TOMB == 4`.
-                if unsafe { (*segs.add(i as usize)).kind } == 4 {
-                    let mut ta = maintenance_pg::BulkdeleteTomb {
-                        arg0: (arg),
-                        arg1: (snap),
-                        number1: i64::from(i),
-                    };
-                    ta.execute()?;
+            if !out && !report_prog {
+                for i in 0..nsegs {
+                    if (*segs.add(i as usize)).kind == 4 {
+                        let mut ta = maintenance_pg::BulkdeleteTomb {
+                            arg0: (arg),
+                            arg1: (snap),
+                            number1: i64::from(i),
+                        };
+                        ta.execute()?;
+                    }
                 }
             }
-        }
-        // SAFETY: `bd.stats` is valid.
-        if unsafe { (*bd.stats).tuples_removed } > removed && !out {
-            let mut ua = maintenance_pg::DirUpdate {
-                arg0: (index).cast(),
-            };
-            ua.execute()?;
-        }
-        // SAFETY: cleanup matches push/lock/alloc order.
-        unsafe {
+            if (*bd.stats).tuples_removed > removed && !out {
+                let mut ua = maintenance_pg::DirUpdate {
+                    arg0: (index).cast(),
+                };
+                ua.execute()?;
+            }
+
             sift_errctx_pop((&raw mut ctx).cast());
             sift_maint_unlock(index);
             sift_dir_free(snap);
-        }
-        let mut sw = maintenance_pg::MemAllocsetCreate {
-            arg0: (old),
-            number1: 1,
-            ..Default::default()
-        };
-        sw.execute()?;
-        // SAFETY: `cx` is valid.
-        unsafe { pg_mcxt_delete(cx.cast()) };
-        if out {
-            // SAFETY: `index` is valid.
-            unsafe { sift_pg_agg_plan::plan::maint::entry::sift_quarantine_stopped(index, 10) };
-        }
-        Ok(())
-    });
+
+            let mut sw = maintenance_pg::MemAllocsetCreate {
+                arg0: (old),
+                number1: 1,
+                ..Default::default()
+            };
+            sw.execute()?;
+            pg_mcxt_delete(cx.cast());
+            if out {
+                sift_pg_agg_plan::plan::maint::entry::sift_quarantine_stopped(index, 10);
+            }
+            Ok(())
+        });
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -328,140 +319,128 @@ struct VacCleanupState {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
-    pg_call(|| {
-        // SAFETY: `arg` points to `VacCleanupState`.
-        let st = unsafe { &mut *arg.cast::<VacCleanupState>() };
-        // SAFETY: `st.vc` is valid.
-        let vc = unsafe { &mut *st.vc };
-        // SAFETY: `vc.info` is valid.
-        let (index, msg_level) = unsafe { ((*vc.info).index, (*vc.info).message_level) };
-        let mut mt = Scratch256([0; 256]);
-        let mut ctx = Scratch256([0; 256]);
-        let mut mi = maintenance_pg::MemInitSub {
-            arg0: (&raw mut mt).cast(),
-            arg1: (st.cx),
-        };
-        mi.execute()?;
-        // SAFETY: `vc.ops` is valid.
-        let (step_lock, worker_kind) = unsafe {
-            let h = &*vc.ops.cast::<CMaintOpsHead>();
-            (h.step_lock, h.worker)
-        };
-        // SAFETY: acquires step_lock.
-        let _ = unsafe { maint_lock_mode(index, true, step_lock) };
-        // SAFETY: pushes errctx.
-        unsafe { sift_errctx_push((&raw mut ctx).cast(), st.relid) };
-        let mut pa = maintenance_pg::ProgressBegin {
-            arg0: (index).cast(),
-            arg1: (c"promote".as_ptr().cast_mut()).cast(),
-            number1: i64::from(SIFT_JOB_VACUUM),
-            ..Default::default()
-        };
-        pa.execute()?;
-        let began = pa.value0 != 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        pg_call(|| {
+            let st = &mut *arg.cast::<VacCleanupState>();
+            let vc = &mut *st.vc;
+            let (index, msg_level) = ((*vc.info).index, (*vc.info).message_level);
+            let mut mt = Scratch256([0; 256]);
+            let mut ctx = Scratch256([0; 256]);
+            let mut mi = maintenance_pg::MemInitSub {
+                arg0: (&raw mut mt).cast(),
+                arg1: (st.cx),
+            };
+            mi.execute()?;
+            let (step_lock, worker_kind) = {
+                let h = &*vc.ops.cast::<CMaintOpsHead>();
+                (h.step_lock, h.worker)
+            };
+            let _ = maint_lock_mode(index, true, step_lock);
+            sift_errctx_push((&raw mut ctx).cast(), st.relid);
+            let mut pa = maintenance_pg::ProgressBegin {
+                arg0: (index).cast(),
+                arg1: (c"promote".as_ptr().cast_mut()).cast(),
+                number1: i64::from(SIFT_JOB_VACUUM),
+                ..Default::default()
+            };
+            pa.execute()?;
+            let began = pa.value0 != 0;
 
-        let mut va = maintenance_pg::VacuumSeal {
-            arg0: vc.ops.cast_mut().cast(),
-            arg2: (index).cast(),
-        };
-        va.execute()?;
-        // SAFETY: promotes sealed write buffers.
-        let _ = unsafe { promote_locked(vc.ops, index, false, false) };
-        let mut va = maintenance_pg::VacuumLog {
-            arg0: vc.ops.cast_mut().cast(),
-            arg1: (vc.info).cast(),
-            arg2: (index).cast(),
-            ..Default::default()
-        };
-        va.value1 = u64::from(vc.skipped);
-        va.execute()?;
+            let mut va = maintenance_pg::VacuumSeal {
+                arg0: vc.ops.cast_mut().cast(),
+                arg2: (index).cast(),
+            };
+            va.execute()?;
+            let _ = promote_locked(vc.ops, index, false, false);
+            let mut va = maintenance_pg::VacuumLog {
+                arg0: vc.ops.cast_mut().cast(),
+                arg1: (vc.info).cast(),
+                arg2: (index).cast(),
+                ..Default::default()
+            };
+            va.value1 = u64::from(vc.skipped);
+            va.execute()?;
 
-        pa.number1 = -1;
-        pa.arg1 = c"merge".as_ptr().cast_mut().cast();
-        pa.execute()?;
-        let mut ti = [0u64; 6];
-        let _ = leaf_q(3, ptr::null(), ti.as_mut_ptr().cast(), 14);
-        let mut limited = false;
-        if ti[4] == 0 {
-            // SAFETY: `vc.ops`, `index`, `&mut limited` are valid.
-            unsafe { sift_rs_maint_vacuum_merge(vc.ops, index, msg_level, &mut limited) }?;
-        }
-        let mut ma = maintenance_pg::MemAssertWithin {
-            arg0: (&raw mut mt).cast(),
-        };
-        ma.execute()?;
-        let mut va = maintenance_pg::SiftTestGate {
-            arg0: vc.ops.cast_mut().cast(),
-            arg2: (index).cast(),
-        };
-        va.execute()?;
-        if step_lock != EXCLUSIVE_LOCK {
-            // SAFETY: upgrades step_lock to ExclusiveLock.
-            unsafe {
+            pa.number1 = -1;
+            pa.arg1 = c"merge".as_ptr().cast_mut().cast();
+            pa.execute()?;
+            let mut ti = [0u64; 6];
+            let _ = leaf_q(3, ptr::null(), ti.as_mut_ptr().cast(), 14);
+            let mut limited = false;
+            if ti[4] == 0 {
+                sift_rs_maint_vacuum_merge(vc.ops, index, msg_level, &mut limited)?;
+            }
+            let mut ma = maintenance_pg::MemAssertWithin {
+                arg0: (&raw mut mt).cast(),
+            };
+            ma.execute()?;
+            let mut va = maintenance_pg::SiftTestGate {
+                arg0: vc.ops.cast_mut().cast(),
+                arg2: (index).cast(),
+            };
+            va.execute()?;
+            if step_lock != EXCLUSIVE_LOCK {
                 maint_unlock_mode(index, step_lock);
                 maint_lock_mode(index, true, EXCLUSIVE_LOCK);
             }
-        }
-        let mut va = maintenance_pg::Recycle {
-            arg2: (index).cast(),
-        };
-        va.execute()?;
-        pa.arg1 = c"space".as_ptr().cast_mut().cast();
-        pa.execute()?;
-        let mut va = maintenance_pg::VacuumOwes {
-            arg0: vc.ops.cast_mut().cast(),
-            arg1: (vc.info).cast(),
-            ..Default::default()
-        };
-        va.execute()?;
-        let vac_owed = va.value1 != 0;
-        if !vac_owed {
-            reclaim_space_impl(vc.ops, index, msg_level)?;
-        }
-        sift_progress_end(began);
-        // SAFETY: pops errctx and unlocks maintenance page lock.
-        unsafe {
+            let mut va = maintenance_pg::Recycle {
+                arg2: (index).cast(),
+            };
+            va.execute()?;
+            pa.arg1 = c"space".as_ptr().cast_mut().cast();
+            pa.execute()?;
+            let mut va = maintenance_pg::VacuumOwes {
+                arg0: vc.ops.cast_mut().cast(),
+                arg1: (vc.info).cast(),
+                ..Default::default()
+            };
+            va.execute()?;
+            let vac_owed = va.value1 != 0;
+            if !vac_owed {
+                reclaim_space_impl(vc.ops, index, msg_level)?;
+            }
+            sift_progress_end(began);
+
             sift_errctx_pop((&raw mut ctx).cast());
             sift_maint_unlock(index);
-        }
-        let pers = leaf_q(2, index.cast(), ptr::null(), 16) as u8;
-        // SAFETY: `maint_opts(index)` is valid.
-        if limited
-            && worker_kind == SIFT_WK_BM25_READ_PROMOTE
-            && unsafe { (*maint_opts(index.cast())).enabled }
-            && pers != RELPERSISTENCE_TEMP
-        {
-            let req = CMaintReq {
-                db: my_db_id(),
-                rel: st.relid,
-                kind: SIFT_MK_BM25_MERGE,
-                tier: SIFT_MAINT_TIER_DEFAULT,
-                ..CMaintReq::default()
+
+            let pers = leaf_q(2, index.cast(), ptr::null(), 16) as u8;
+            if limited
+                && worker_kind == SIFT_WK_BM25_READ_PROMOTE
+                && (*maint_opts(index.cast())).enabled
+                && pers != RELPERSISTENCE_TEMP
+            {
+                let req = CMaintReq {
+                    db: my_db_id(),
+                    rel: st.relid,
+                    kind: SIFT_MK_BM25_MERGE,
+                    tier: SIFT_MAINT_TIER_DEFAULT,
+                    ..CMaintReq::default()
+                };
+                let _ = sift_maint_enqueue_here(&req);
+            }
+            let mut va = maintenance_pg::VacuumDone {
+                arg0: vc.ops.cast_mut().cast(),
+                arg2: (index).cast(),
             };
-            let _ = unsafe { sift_maint_enqueue_here(&req) };
-        }
-        let mut va = maintenance_pg::VacuumDone {
-            arg0: vc.ops.cast_mut().cast(),
-            arg2: (index).cast(),
-        };
-        va.execute()?;
-        let mut da = maintenance_pg::DirRead {
-            arg0: (index).cast(),
-            ..Default::default()
-        };
-        da.execute()?;
-        let (snap, nsegs, segs) = (
-            da.arg1,
-            da.number1 as c_int,
-            da.arg2.cast::<CSiftSegEntry>(),
-        );
-        let mut ba = maintenance_pg::RelationGetNumberOfBlocks {
-            arg0: (index).cast(),
-            ..Default::default()
-        };
-        ba.execute()?;
-        // SAFETY: `vc.stats` and `segs` are valid.
-        unsafe {
+            va.execute()?;
+            let mut da = maintenance_pg::DirRead {
+                arg0: (index).cast(),
+                ..Default::default()
+            };
+            da.execute()?;
+            let (snap, nsegs, segs) = (
+                da.arg1,
+                da.number1 as c_int,
+                da.arg2.cast::<CSiftSegEntry>(),
+            );
+            let mut ba = maintenance_pg::RelationGetNumberOfBlocks {
+                arg0: (index).cast(),
+                ..Default::default()
+            };
+            ba.execute()?;
+
             (*vc.stats).num_pages = ba.value1 as u32;
             (*vc.stats).estimated_count = false;
             if (*vc.stats).num_index_tuples == 0.0 {
@@ -470,54 +449,54 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
                 }
             }
             sift_dir_free(snap);
-        }
-        let mut sw = maintenance_pg::MemAllocsetCreate {
-            arg0: (st.old),
-            number1: 1,
-            ..Default::default()
-        };
-        sw.execute()?;
-        // SAFETY: `st.cx` is valid.
-        unsafe { pg_mcxt_delete(st.cx.cast()) };
-        st.vac_succeeded = !limited;
-        st.keep_hold = vac_owed;
-        Ok(())
-    });
+
+            let mut sw = maintenance_pg::MemAllocsetCreate {
+                arg0: (st.old),
+                number1: 1,
+                ..Default::default()
+            };
+            sw.execute()?;
+            pg_mcxt_delete(st.cx.cast());
+            st.vac_succeeded = !limited;
+            st.keep_hold = vac_owed;
+            Ok(())
+        });
+    }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_vaccleanup_cb(arg: *mut c_void) {
-    pg_call(|| {
-        let vc = arg.cast::<CVacuumCleanup>();
-        // SAFETY: `vc` and `(*vc).info` are valid.
-        let index = unsafe { (*(*vc).info).index };
-        let relid = rel_id(index.cast());
-        let (cx, old) = vac_alloc_switch_ctx()?;
-        let is_av = leaf_q(1, ptr::null(), ptr::null(), 9) != 0;
-        // SAFETY: registers vacuum hold when not autovacuum.
-        let vac_hold = !is_av && unsafe { sift_maint_rel_vacuum_begin(relid, true) };
-        let mut st = VacCleanupState {
-            vc,
-            cx,
-            old,
-            relid,
-            vac_hold,
-            keep_hold: false,
-            vac_succeeded: false,
-        };
-        let mut ta = maintenance_pg::RsMaintVaccleanupBodyCb {
-            arg0: (&raw mut st).cast(),
-            number1: 0,
-            value1: u64::from(if vac_hold { relid } else { 0 }),
-            ..Default::default()
-        };
-        let res = ta.execute();
-        if vac_hold && res.is_ok() {
-            // SAFETY: releases vacuum hold.
-            unsafe { sift_maint_rel_vacuum_end(relid, st.vac_succeeded, st.keep_hold) };
-        }
-        res
-    });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        pg_call(|| {
+            let vc = arg.cast::<CVacuumCleanup>();
+            let index = (*(*vc).info).index;
+            let relid = rel_id(index.cast());
+            let (cx, old) = vac_alloc_switch_ctx()?;
+            let is_av = leaf_q(1, ptr::null(), ptr::null(), 9) != 0;
+            let vac_hold = !is_av && sift_maint_rel_vacuum_begin(relid, true);
+            let mut st = VacCleanupState {
+                vc,
+                cx,
+                old,
+                relid,
+                vac_hold,
+                keep_hold: false,
+                vac_succeeded: false,
+            };
+            let mut ta = maintenance_pg::RsMaintVaccleanupBodyCb {
+                arg0: (&raw mut st).cast(),
+                number1: 0,
+                value1: u64::from(if vac_hold { relid } else { 0 }),
+                ..Default::default()
+            };
+            let res = ta.execute();
+            if vac_hold && res.is_ok() {
+                sift_maint_rel_vacuum_end(relid, st.vac_succeeded, st.keep_hold);
+            }
+            res
+        });
+    }
 }
 
 #[unsafe(no_mangle)]

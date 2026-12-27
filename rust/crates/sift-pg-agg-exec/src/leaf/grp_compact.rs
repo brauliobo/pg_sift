@@ -189,7 +189,7 @@ pub(crate) unsafe fn sets_fold_into_rs(
     }
 }
 
-unsafe fn in_group_context(
+fn in_group_context(
     g: &mut CSiftAggGroup,
     run: impl FnOnce() -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {

@@ -229,9 +229,7 @@ pub(crate) struct ShmLayouts {
 pub(crate) fn shm_layouts() -> ShmLayouts {
     let mut raw = [0usize; 24];
 
-    unsafe {
-        pg::sift_crt_pg_shm_layout(raw.as_mut_ptr().cast());
-    }
+    unsafe { pg::sift_crt_pg_shm_layout(raw.as_mut_ptr().cast()) };
     ShmLayouts {
         lwlock_sz: raw[0],
         dhash_ctrl_sz: raw[1],
@@ -395,9 +393,7 @@ pub(crate) unsafe fn sift_page_init_data(page: *mut c_void, ptype: u16, gen_id: 
 #[inline]
 pub(crate) unsafe fn sift_page_set_used(page: *mut c_void, used: u16) {
     // SAFETY: sets `PageHeaderData.pd_lower = 24 + used`.
-    unsafe {
-        *page.byte_add(12).cast::<u16>() = 24u16.wrapping_add(used);
-    }
+    unsafe { *page.byte_add(12).cast::<u16>() = 24u16.wrapping_add(used) };
 }
 
 pub(crate) use crate::col::am::tramps::sift_col_is_scope_journal;

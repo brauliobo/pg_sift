@@ -124,23 +124,22 @@ unsafe extern "C" fn sc_probe_key_cb(arg: *mut c_void, slot: *mut c_void) -> boo
 }
 
 unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: *mut SiftErrBuf) -> SiftStatus {
-    let use_probe = if ps.has_keys {
-        match unsafe { sc_leads(ps.btree, ps.skey, err) } {
-            Ok(leads) => {
-                leads
-                    && (ps.keys.len() as f64) * 3500.0
-                        < unsafe { sift_conn_rows_of(ps.rel) } * 130.0
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let use_probe = if ps.has_keys {
+            match sc_leads(ps.btree, ps.skey, err) {
+                Ok(leads) => {
+                    leads && (ps.keys.len() as f64) * 3500.0 < sift_conn_rows_of(ps.rel) * 130.0
+                }
+                Err(st) => return st,
             }
-            Err(st) => return st,
-        }
-    } else {
-        false
-    };
-    if use_probe {
-        let cur_cx = unsafe { sift_cpg_mcxt_current() };
-        let mut p = ptr::null_mut();
-        crate::try_status!(unsafe {
-            conn_probe_begin_on_rs(
+        } else {
+            false
+        };
+        if use_probe {
+            let cur_cx = sift_cpg_mcxt_current();
+            let mut p = ptr::null_mut();
+            crate::try_status!(conn_probe_begin_on_rs(
                 cur_cx,
                 ps.rel.cast(),
                 ps.btree,
@@ -148,54 +147,44 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: *mut SiftErrBuf) -> SiftSta
                 ps.snap,
                 &mut p,
                 err,
-            )
-        });
-        if !ps.km.is_null() {
-            unsafe { conn_probe_codec_rs(p, ps.km, err) };
-        }
-        unsafe { conn_probe_reads_rs(p, ps.member, ps.skey) };
-        let mut scan: SiftConnProbeScanC = unsafe { core::mem::zeroed() };
-        let st = unsafe { conn_probe_open_rs(p, &mut scan, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        if !ps.km.is_null() {
-            let (st, _) = unsafe { pg::raw::reader_keymap_release(false, ps.km, err) };
-            if st != SiftStatus::Ok {
-                let _ = unsafe { conn_probe_close_rs(&mut scan, err) };
-                return st;
+            ));
+            if !ps.km.is_null() {
+                conn_probe_codec_rs(p, ps.km, err);
             }
-        }
-        let mut res = SiftStatus::Ok;
-        for i in 0..ps.keys.len() {
-            ps.cur = ps.keys[i];
-            res = unsafe {
-                conn_probe_key_rs(
+            conn_probe_reads_rs(p, ps.member, ps.skey);
+            let mut scan: SiftConnProbeScanC = core::mem::zeroed();
+            let st = conn_probe_open_rs(p, &mut scan, err);
+            sift_pg_base::try_status!(st);
+            if !ps.km.is_null() {
+                let (st, _) = pg::raw::reader_keymap_release(false, ps.km, err);
+                if st != SiftStatus::Ok {
+                    let _ = conn_probe_close_rs(&mut scan, err);
+                    return st;
+                }
+            }
+            let mut res = SiftStatus::Ok;
+            for i in 0..ps.keys.len() {
+                ps.cur = ps.keys[i];
+                res = conn_probe_key_rs(
                     p,
                     &mut scan,
                     ps.cur,
                     sc_probe_key_cb,
                     core::ptr::from_mut(ps).cast(),
                     err,
-                )
-            };
-            if res != SiftStatus::Ok {
-                break;
+                );
+                if res != SiftStatus::Ok {
+                    break;
+                }
             }
-        }
-        if !ps.km.is_null() {
-            unsafe { pg::raw::reader_keymap_release(true, ps.km, err) };
-        }
-        let cst = unsafe { conn_probe_close_rs(&mut scan, err) };
-        if res != SiftStatus::Ok {
-            return res;
-        }
-        if cst != SiftStatus::Ok {
-            return cst;
-        }
-    } else {
-        crate::try_status!(unsafe {
-            conn_scan_pairs_rs(
+            if !ps.km.is_null() {
+                pg::raw::reader_keymap_release(true, ps.km, err);
+            }
+            let cst = conn_probe_close_rs(&mut scan, err);
+            sift_pg_base::try_status!(res);
+            sift_pg_base::try_status!(cst);
+        } else {
+            crate::try_status!(conn_scan_pairs_rs(
                 ps.rel,
                 ps.btree,
                 ps.member,
@@ -206,15 +195,15 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: *mut SiftErrBuf) -> SiftSta
                 sc_scan_pair_cb,
                 core::ptr::from_mut(ps).cast(),
                 err,
-            )
-        });
+            ));
+        }
+        let n = ps.out.len() as c_int;
+        if n > 0 {
+            let new_n = sift_scope_pairs_distinct(ps.out.as_mut_ptr(), n as u64) as c_int;
+            ps.out.truncate(new_n.max(0) as usize);
+        }
+        SiftStatus::Ok
     }
-    let n = ps.out.len() as c_int;
-    if n > 0 {
-        let new_n = unsafe { sift_scope_pairs_distinct(ps.out.as_mut_ptr(), n as u64) as c_int };
-        ps.out.truncate(new_n.max(0) as usize);
-    }
-    SiftStatus::Ok
 }
 
 unsafe fn sc_hop(
@@ -283,22 +272,23 @@ unsafe fn sc_key_pairs(
     nkeys: c_int,
     err: *mut SiftErrBuf,
 ) -> Result<Vec<CSiftScopePair>, SiftStatus> {
-    let (st, sc) = unsafe { pg::raw::scope_specs(idx.cast(), err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
-    let sp = sc as *const SiftScopeSpecsC;
-    let ord = unsafe { sc_ord(sp, kn) };
-    if ord < 0 {
-        let rq = unsafe { pg::index_state(idx.cast()) };
-        let rname = unsafe { CStr::from_ptr(rq.3.cast()) }.to_string_lossy();
-        let kname = unsafe { CStr::from_ptr(kn) }.to_string_lossy();
-        let msg =
-            CString::new(format!("index \"{rname}\" has no scope \"{kname}\"")).unwrap_or_default();
-        // ERROR
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (st, sc) = pg::raw::scope_specs(idx.cast(), err);
+        if st != SiftStatus::Ok {
+            return Err(st);
+        }
+        let sp = sc as *const SiftScopeSpecsC;
+        let ord = sc_ord(sp, kn);
+        if ord < 0 {
+            let rq = pg::index_state(idx.cast());
+            let rname = CStr::from_ptr(rq.3.cast()).to_string_lossy();
+            let kname = CStr::from_ptr(kn).to_string_lossy();
+            let msg = CString::new(format!("index \"{rname}\" has no scope \"{kname}\""))
+                .unwrap_or_default();
+            // ERROR
 
-        return Err(unsafe {
-            pg::raw::report(
+            return Err(pg::raw::report(
                 21,
                 i64::from(ERRCODE_UNDEFINED_OBJECT),
                 msg.as_ptr().cast_mut().cast(),
@@ -306,86 +296,85 @@ unsafe fn sc_key_pairs(
                 core::ptr::null_mut(),
                 err,
             )
-            .0
-        });
-    }
-    let spec = unsafe { (*sp).s[ord as usize] };
-    let mut sorted = Vec::new();
-    let has_keys = !keys.is_null();
-    if has_keys && nkeys > 0 {
-        sorted.extend_from_slice(unsafe { core::slice::from_raw_parts(keys, nkeys as usize) });
-        sorted.sort_unstable();
-        sorted.dedup();
-    }
-    let mut ps = PairScanRs::new(snap, &sorted, has_keys);
-    let (st, rc) = unsafe { pg::raw::scope_relation_index(0, heap, idx.cast(), spec, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
-    ps.btree = rc.0 as u32;
-    ps.rel = rc.1.cast();
-    ps.member = rc.2 as i16;
-    ps.skey = rc.3 as i16;
-    ps.km = km;
-    let (st, tc) = unsafe { pg::raw::keymap_transient(ps.rel.cast(), i64::from(ps.member), err) };
-    if st != SiftStatus::Ok {
-        unsafe { sift_cpg_table_close(ps.rel, NO_LOCK) };
-        return Err(st);
-    }
-    ps.kma = tc as *mut sift_pg_base::abi::engine::CSiftKeyMap;
-    let st = unsafe { sc_pairs_of_keys(&mut ps, err) };
-    unsafe { sift_cpg_table_close(ps.rel, NO_LOCK) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
+            .0);
+        }
+        let spec = (*sp).s[ord as usize];
+        let mut sorted = Vec::new();
+        let has_keys = !keys.is_null();
+        if has_keys && nkeys > 0 {
+            sorted.extend_from_slice(core::slice::from_raw_parts(keys, nkeys as usize));
+            sorted.sort_unstable();
+            sorted.dedup();
+        }
+        let mut ps = PairScanRs::new(snap, &sorted, has_keys);
+        let (st, rc) = pg::raw::scope_relation_index(0, heap, idx.cast(), spec, err);
+        if st != SiftStatus::Ok {
+            return Err(st);
+        }
+        ps.btree = rc.0 as u32;
+        ps.rel = rc.1.cast();
+        ps.member = rc.2 as i16;
+        ps.skey = rc.3 as i16;
+        ps.km = km;
+        let (st, tc) = pg::raw::keymap_transient(ps.rel.cast(), i64::from(ps.member), err);
+        if st != SiftStatus::Ok {
+            sift_cpg_table_close(ps.rel, NO_LOCK);
+            return Err(st);
+        }
+        ps.kma = tc as *mut sift_pg_base::abi::engine::CSiftKeyMap;
+        let st = sc_pairs_of_keys(&mut ps, err);
+        sift_cpg_table_close(ps.rel, NO_LOCK);
+        if st != SiftStatus::Ok {
+            return Err(st);
+        }
 
-    // Let's check hop 1 safely — if `joined` is non-null: `SiftScopeSpec` has `key_name(8), fk(8), rel(SiftScopeRel), joined(8)`.
-    // Better: check `sift_scope_has_joined`? Actually let's check exact `sizeof(SiftScopeRel)`!
+        // Let's check hop 1 safely — if `joined` is non-null: `SiftScopeSpec` has `key_name(8), fk(8), rel(SiftScopeRel), joined(8)`.
+        // Better: check `sift_scope_has_joined`? Actually let's check exact `sizeof(SiftScopeRel)`!
 
-    // We check `SiftScopeSpec.joined` via exact offset computed from `SiftScopeRel` (4 pointers = 32 bytes? Let's verify!).
-    let joined = unsafe { *(spec.byte_add(SCOPE_SPEC_JOINED_OFF).cast::<*mut c_void>()) };
-    if !joined.is_null() {
-        let mut g = PairScanRs::new(snap, &sorted, has_keys);
-        let st = unsafe { sc_hop(heap, idx, spec, 1, &mut g, km, ps.kma, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
-        let st = unsafe { sc_pairs_of_keys(&mut g, err) };
-        unsafe { sift_cpg_table_close(g.rel, NO_LOCK) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
-        let mut vias: Vec<i64> = g.out.iter().map(|p| p.member).collect();
-        vias.sort_unstable();
-        vias.dedup();
-        let mut v = PairScanRs::new(snap, &vias, true);
-        let st = unsafe { sc_hop(heap, idx, spec, 2, &mut v, km, ps.kma, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
-        let st = unsafe { sc_pairs_of_keys(&mut v, err) };
-        unsafe { sift_cpg_table_close(v.rel, NO_LOCK) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
-        for vp in &v.out {
-            let mut lo = g.out.partition_point(|gp| gp.member < vp.key);
-            while lo < g.out.len() && g.out[lo].member == vp.key {
-                ps.out.push(CSiftScopePair {
-                    member: vp.member,
-                    key: g.out[lo].key,
-                });
-                lo += 1;
+        // We check `SiftScopeSpec.joined` via exact offset computed from `SiftScopeRel` (4 pointers = 32 bytes? Let's verify!).
+        let joined = *(spec.byte_add(SCOPE_SPEC_JOINED_OFF).cast::<*mut c_void>());
+        if !joined.is_null() {
+            let mut g = PairScanRs::new(snap, &sorted, has_keys);
+            let st = sc_hop(heap, idx, spec, 1, &mut g, km, ps.kma, err);
+            if st != SiftStatus::Ok {
+                return Err(st);
+            }
+            let st = sc_pairs_of_keys(&mut g, err);
+            sift_cpg_table_close(g.rel, NO_LOCK);
+            if st != SiftStatus::Ok {
+                return Err(st);
+            }
+            let mut vias: Vec<i64> = g.out.iter().map(|p| p.member).collect();
+            vias.sort_unstable();
+            vias.dedup();
+            let mut v = PairScanRs::new(snap, &vias, true);
+            let st = sc_hop(heap, idx, spec, 2, &mut v, km, ps.kma, err);
+            if st != SiftStatus::Ok {
+                return Err(st);
+            }
+            let st = sc_pairs_of_keys(&mut v, err);
+            sift_cpg_table_close(v.rel, NO_LOCK);
+            if st != SiftStatus::Ok {
+                return Err(st);
+            }
+            for vp in &v.out {
+                let mut lo = g.out.partition_point(|gp| gp.member < vp.key);
+                while lo < g.out.len() && g.out[lo].member == vp.key {
+                    ps.out.push(CSiftScopePair {
+                        member: vp.member,
+                        key: g.out[lo].key,
+                    });
+                    lo += 1;
+                }
+            }
+            let n = ps.out.len() as c_int;
+            if n > 0 {
+                let new_n = sift_scope_pairs_distinct(ps.out.as_mut_ptr(), n as u64) as c_int;
+                ps.out.truncate(new_n.max(0) as usize);
             }
         }
-        let n = ps.out.len() as c_int;
-        if n > 0 {
-            let new_n =
-                unsafe { sift_scope_pairs_distinct(ps.out.as_mut_ptr(), n as u64) as c_int };
-            ps.out.truncate(new_n.max(0) as usize);
-        }
+        Ok(ps.out)
     }
-    Ok(ps.out)
 }
 
 // `SiftScopeRel` = { char *schema; char *rel; char *a; char *b; } (32 bytes on 64-bit) -> joined @ 48.
@@ -457,9 +446,7 @@ pub(crate) unsafe fn scope_groups_try(
     crate::try_status!(unsafe { sc_hop(heap, index, spec, 1, &mut g, km, ptr::null_mut(), err) });
     let st = unsafe { sc_pairs_of_keys(&mut g, err) };
     unsafe { sift_cpg_table_close(g.rel, NO_LOCK) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     match unsafe { sc_pair_vals_palloc(&g.out, false, &mut *(n), err) } {
         Ok(p) => {
             unsafe { *out = p };

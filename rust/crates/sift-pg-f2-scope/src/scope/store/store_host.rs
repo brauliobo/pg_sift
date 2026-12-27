@@ -190,34 +190,34 @@ pub(crate) unsafe fn sift_pg_w6b_note_fallback_reason(reason: *const c_char) {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_note_dirty(nkeys: u32, nmembers: u32) {
+pub(crate) fn sift_pg_w6b_note_dirty(nkeys: u32, nmembers: u32) {
     unsafe { sift_pg_w6b_note_stat(2, u64::from(nkeys), u64::from(nmembers), core::ptr::null()) };
 }
 
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_note_rebuilt_parts(n: u64) {
+pub(crate) fn sift_pg_w6b_note_rebuilt_parts(n: u64) {
     unsafe { sift_pg_w6b_note_stat(3, n, 0, core::ptr::null()) };
 }
 
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_note_folded_rows(n: u64) {
+pub(crate) fn sift_pg_w6b_note_folded_rows(n: u64) {
     unsafe { sift_pg_w6b_note_stat(4, n, 0, core::ptr::null()) };
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_note_granule_visits(n: u64) {
+pub(crate) fn sift_pg_w6b_note_granule_visits(n: u64) {
     unsafe { sift_pg_w6b_note_stat(5, n, 0, core::ptr::null()) };
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_note_par_workers(n: i32) {
+pub(crate) fn sift_pg_w6b_note_par_workers(n: i32) {
     unsafe { sift_pg_w6b_note_stat(6, n as u64, 0, core::ptr::null()) };
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_clear_internal_rebuild_reason() {
+pub(crate) fn sift_pg_w6b_clear_internal_rebuild_reason() {
     unsafe { sift_pg_w6b_note_stat(7, 0, 0, core::ptr::null()) };
 }
 
@@ -334,7 +334,7 @@ pub(crate) unsafe fn parts_allow_part_align(
 }
 
 #[inline]
-pub(crate) unsafe fn close_probe(pm: &SiftScopePairMapC) {
+pub(crate) fn close_probe(pm: &SiftScopePairMapC) {
     if !pm.probe.is_null() {
         let close_fn = unsafe {
             *(pm.probe

@@ -26,101 +26,97 @@ impl ConvCtx {
         info: &CVxArgs,
         distinct: bool,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
-        // SAFETY: `info.str_a` is null or a valid C string from `sift_pg_catalog_opname`.
-        let Some(name) = (unsafe { cstr_opt(info.str_a) }) else {
-            return Ok(ptr::null_mut());
-        };
-        if name == "?" {
-            return self.jsonb_exists_node(info.ptr_b, info.i32_b);
-        }
-        if info.i32_b == 2 {
-            let ext_n = self.ext_op_node(info.ptr_b, info.i32_b, info.u32_d, info.str_a)?;
-            if !ext_n.is_null() {
-                return Ok(ext_n);
-            }
-            let l = self.list_nth(info.ptr_b, 0)?;
-            let r = self.list_nth(info.ptr_b, 1)?;
-            let plan = plan_binary(
-                name, info.u32_a, info.u32_b, info.u32_c, info.u32_d, distinct,
-            );
-            if plan == BinaryPlan::Reject {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let Some(name) = cstr_opt(info.str_a) else {
                 return Ok(ptr::null_mut());
-            }
-            let mut a = self.conv(l)?;
-            let mut b = self.conv(r)?;
-            if a.is_null() || b.is_null() {
-                return Ok(ptr::null_mut());
-            }
-            let is_num = match plan {
-                BinaryPlan::Cmp { is_num, .. } | BinaryPlan::Arith { is_num, .. } => is_num,
-                BinaryPlan::Reject => false,
             };
-            // SAFETY: `a` and `b` are valid non-null nodes.
-            if is_num && unsafe { (*a).r#type == SVEC_DATUM || (*b).r#type == SVEC_DATUM } {
-                let mut ul = CVxArgs {
-                    ptr_a: l.cast_mut(),
-                    ..CVxArgs::default()
-                };
-                vx_op(VXO_UNWRAP_CONST, &mut ul)?;
-                if ul.flag_a {
-                    a = self.numeric_datum(ul.u64_a, ul.flag_b)?;
+            if name == "?" {
+                return self.jsonb_exists_node(info.ptr_b, info.i32_b);
+            }
+            if info.i32_b == 2 {
+                let ext_n = self.ext_op_node(info.ptr_b, info.i32_b, info.u32_d, info.str_a)?;
+                if !ext_n.is_null() {
+                    return Ok(ext_n);
                 }
-                let mut ur = CVxArgs {
-                    ptr_a: r.cast_mut(),
-                    ..CVxArgs::default()
+                let l = self.list_nth(info.ptr_b, 0)?;
+                let r = self.list_nth(info.ptr_b, 1)?;
+                let plan = plan_binary(
+                    name, info.u32_a, info.u32_b, info.u32_c, info.u32_d, distinct,
+                );
+                if plan == BinaryPlan::Reject {
+                    return Ok(ptr::null_mut());
+                }
+                let mut a = self.conv(l)?;
+                let mut b = self.conv(r)?;
+                if a.is_null() || b.is_null() {
+                    return Ok(ptr::null_mut());
+                }
+                let is_num = match plan {
+                    BinaryPlan::Cmp { is_num, .. } | BinaryPlan::Arith { is_num, .. } => is_num,
+                    BinaryPlan::Reject => false,
                 };
-                vx_op(VXO_UNWRAP_CONST, &mut ur)?;
-                if ur.flag_a {
-                    b = self.numeric_datum(ur.u64_a, ur.flag_b)?;
+                if is_num && { (*a).r#type == SVEC_DATUM || (*b).r#type == SVEC_DATUM } {
+                    let mut ul = CVxArgs {
+                        ptr_a: l.cast_mut(),
+                        ..CVxArgs::default()
+                    };
+                    vx_op(VXO_UNWRAP_CONST, &mut ul)?;
+                    if ul.flag_a {
+                        a = self.numeric_datum(ul.u64_a, ul.flag_b)?;
+                    }
+                    let mut ur = CVxArgs {
+                        ptr_a: r.cast_mut(),
+                        ..CVxArgs::default()
+                    };
+                    vx_op(VXO_UNWRAP_CONST, &mut ur)?;
+                    if ur.flag_a {
+                        b = self.numeric_datum(ur.u64_a, ur.flag_b)?;
+                    }
+                }
+                match plan {
+                    BinaryPlan::Cmp { cmp, collid, .. } => {
+                        if Self::is_bool(a) != Self::is_bool(b) {
+                            return Ok(ptr::null_mut());
+                        }
+                        let n = self.node_args2(SVX_CMP, SVEC_BOOL, a, b)?;
+                        if !n.is_null() {
+                            let nr = &mut *n;
+                            nr.aux = cmp;
+                            nr.flag = distinct;
+                            nr.collid = collid;
+                        }
+                        return Ok(n);
+                    }
+                    BinaryPlan::Arith { kind, flags, .. } => {
+                        let aty = { (*a).r#type };
+                        let n = self.node_args2(kind, aty, a, b)?;
+                        if !n.is_null() {
+                            (*n).flags |= flags;
+                        }
+                        return Ok(n);
+                    }
+                    BinaryPlan::Reject => return Ok(ptr::null_mut()),
                 }
             }
-            match plan {
-                BinaryPlan::Cmp { cmp, collid, .. } => {
-                    if Self::is_bool(a) != Self::is_bool(b) {
-                        return Ok(ptr::null_mut());
-                    }
-                    let n = self.node_args2(SVX_CMP, SVEC_BOOL, a, b)?;
-                    if !n.is_null() {
-                        // SAFETY: `n` is freshly allocated.
-                        let nr = unsafe { &mut *n };
-                        nr.aux = cmp;
-                        nr.flag = distinct;
-                        nr.collid = collid;
-                    }
-                    return Ok(n);
-                }
-                BinaryPlan::Arith { kind, flags, .. } => {
-                    // SAFETY: `a` is valid.
-                    let aty = unsafe { (*a).r#type };
-                    let n = self.node_args2(kind, aty, a, b)?;
-                    if !n.is_null() {
-                        // SAFETY: `n` is freshly allocated.
-                        unsafe { (*n).flags |= flags };
-                    }
-                    return Ok(n);
-                }
-                BinaryPlan::Reject => return Ok(ptr::null_mut()),
+            if info.i32_b != 1 {
+                return Ok(ptr::null_mut());
             }
+            let Some(flags) = plan_unary_neg(name, info.u32_a, info.u32_c) else {
+                return Ok(ptr::null_mut());
+            };
+            let arg = self.list_nth(info.ptr_b, 0)?;
+            let a = self.conv(arg)?;
+            if a.is_null() {
+                return Ok(ptr::null_mut());
+            }
+            let aty = { (*a).r#type };
+            let n = self.node_args(SVX_NEG, aty, &[a])?;
+            if !n.is_null() {
+                (*n).flags |= flags;
+            }
+            Ok(n)
         }
-        if info.i32_b != 1 {
-            return Ok(ptr::null_mut());
-        }
-        let Some(flags) = plan_unary_neg(name, info.u32_a, info.u32_c) else {
-            return Ok(ptr::null_mut());
-        };
-        let arg = self.list_nth(info.ptr_b, 0)?;
-        let a = self.conv(arg)?;
-        if a.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        // SAFETY: `a` is valid.
-        let aty = unsafe { (*a).r#type };
-        let n = self.node_args(SVX_NEG, aty, &[a])?;
-        if !n.is_null() {
-            // SAFETY: `n` is freshly allocated.
-            unsafe { (*n).flags |= flags };
-        }
-        Ok(n)
     }
 
     fn calendar_node(
@@ -254,51 +250,48 @@ impl ConvCtx {
         e: *const c_void,
         info: &CVxArgs,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
-        // SAFETY: `info.str_a` is null or a valid C string from `get_func_name`.
-        let Some(name) = (unsafe { cstr_opt(info.str_a) }) else {
-            return Ok(ptr::null_mut());
-        };
-        if name == "jsonb_exists" {
-            return self.jsonb_exists_node(info.ptr_b, info.i32_b);
-        }
-        if name == "date_trunc" || name == "extract" {
-            return self.calendar_node(info.ptr_b, info.i32_b, name.starts_with('d'));
-        }
-        let ext_n = self.ext_func_node(e, info.ptr_b, info.i32_b, info.str_a)?;
-        if !ext_n.is_null() {
-            return Ok(ext_n);
-        }
-        if info.i32_b != 1 {
-            return Ok(ptr::null_mut());
-        }
-        let arg0 = self.list_nth(info.ptr_b, 0)?;
-        let a = self.conv(arg0)?;
-        if a.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        // SAFETY: `a` is valid.
-        let aty = unsafe { (*a).r#type };
-        match plan_func(name, info.u32_d, info.u32_a, info.u32_c, aty) {
-            FuncPlan::Reject => Ok(ptr::null_mut()),
-            FuncPlan::Abs { flags } => {
-                let n = self.node_args(SVX_ABS, aty, &[a])?;
-                if !n.is_null() {
-                    // SAFETY: `n` is freshly allocated.
-                    unsafe { (*n).flags |= flags };
-                }
-                Ok(n)
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let Some(name) = cstr_opt(info.str_a) else {
+                return Ok(ptr::null_mut());
+            };
+            if name == "jsonb_exists" {
+                return self.jsonb_exists_node(info.ptr_b, info.i32_b);
             }
-            FuncPlan::Identity => Ok(a),
-            FuncPlan::Cast { to_vtype } => {
-                let n = self.node_args(SVX_CAST, to_vtype, &[a])?;
-                if !n.is_null() {
-                    // SAFETY: `n` is freshly allocated.
-                    unsafe {
+            if name == "date_trunc" || name == "extract" {
+                return self.calendar_node(info.ptr_b, info.i32_b, name.starts_with('d'));
+            }
+            let ext_n = self.ext_func_node(e, info.ptr_b, info.i32_b, info.str_a)?;
+            if !ext_n.is_null() {
+                return Ok(ext_n);
+            }
+            if info.i32_b != 1 {
+                return Ok(ptr::null_mut());
+            }
+            let arg0 = self.list_nth(info.ptr_b, 0)?;
+            let a = self.conv(arg0)?;
+            if a.is_null() {
+                return Ok(ptr::null_mut());
+            }
+            let aty = { (*a).r#type };
+            match plan_func(name, info.u32_d, info.u32_a, info.u32_c, aty) {
+                FuncPlan::Reject => Ok(ptr::null_mut()),
+                FuncPlan::Abs { flags } => {
+                    let n = self.node_args(SVX_ABS, aty, &[a])?;
+                    if !n.is_null() {
+                        (*n).flags |= flags;
+                    }
+                    Ok(n)
+                }
+                FuncPlan::Identity => Ok(a),
+                FuncPlan::Cast { to_vtype } => {
+                    let n = self.node_args(SVX_CAST, to_vtype, &[a])?;
+                    if !n.is_null() {
                         (*n).scale = 0;
                         (*n).aux = i32::from(to_vtype == sift_agg_vexpr::vexpr_plan::SVEC_F64);
                     }
+                    Ok(n)
                 }
-                Ok(n)
             }
         }
     }

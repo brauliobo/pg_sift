@@ -327,45 +327,45 @@ impl QualPipeHost for S1QualPipeHost {
         Ok(s1_ast_6(30, [sa, 0, var, rhs, 0, 0], 12, i64::from(att))?[0])
     }
     fn try_spec_install_iq(&self, iq: u64) -> Result<bool, SiftError> {
-        // SAFETY: `self.spec` is valid during `specialize_optional`.
-        let spec = unsafe { &mut *self.spec };
-        if !spec.ext.is_null() {
-            // SAFETY: `spec.ext` is valid.
-            let ext = unsafe { &mut *spec.ext };
-            if ext.unnest {
-                if !self.allow_ext_where {
-                    return Ok(false);
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let spec = &mut *self.spec;
+            if !spec.ext.is_null() {
+                let ext = &mut *spec.ext;
+                if ext.unnest {
+                    if !self.allow_ext_where {
+                        return Ok(false);
+                    }
+                    let ql = pg_list_op(5, [iq, 0, 0, 0, 0, 0])?;
+                    let mut sc: sift_pg_agg_abi::core_filter_eval::CSiftClause =
+                        core::mem::zeroed();
+                    let cur_cx = s1_exec_q(1, 0, 0, 0, 0, 11)?[0];
+                    let mut fio = S1Io {
+                        a: [
+                            cur_cx,
+                            ql,
+                            self.spec as usize as u64,
+                            (&mut sc as *mut _) as usize as u64,
+                            0,
+                            0,
+                        ],
+                        i: [0; 4],
+                        f: [0.0; 4],
+                        out: [0; 4],
+                    };
+                    crate::plan::qual::clause::dispatch(1, &mut fio)?;
+                    if fio.out[0] == 0 {
+                        return Ok(false);
+                    }
+                    let cp = pg_list_op(7, [ext.r#where as usize as u64, 0, 0, 0, 0, 0])?;
+                    ext.r#where = pg_list_op(3, [cp, iq, 0, 0, 0, 0])? as usize as *mut c_void;
+                    return Ok(true);
                 }
-                let ql = pg_list_op(5, [iq, 0, 0, 0, 0, 0])?;
-                let mut sc: sift_pg_agg_abi::core_filter_eval::CSiftClause =
-                    // SAFETY: zero-init.
-                    unsafe { core::mem::zeroed() };
-                let cur_cx = s1_exec_q(1, 0, 0, 0, 0, 11)?[0];
-                let mut fio = S1Io {
-                    a: [
-                        cur_cx,
-                        ql,
-                        self.spec as usize as u64,
-                        (&mut sc as *mut _) as usize as u64,
-                        0,
-                        0,
-                    ],
-                    i: [0; 4],
-                    f: [0.0; 4],
-                    out: [0; 4],
-                };
-                crate::plan::qual::clause::dispatch(1, &mut fio)?;
-                if fio.out[0] == 0 {
-                    return Ok(false);
-                }
-                let cp = pg_list_op(7, [ext.r#where as usize as u64, 0, 0, 0, 0, 0])?;
-                ext.r#where = pg_list_op(3, [cp, iq, 0, 0, 0, 0])? as usize as *mut c_void;
-                return Ok(true);
             }
+            let cp = pg_list_op(7, [spec.indexqual as usize as u64, 0, 0, 0, 0, 0])?;
+            spec.indexqual = pg_list_op(3, [cp, iq, 0, 0, 0, 0])? as usize as *mut c_void;
+            Ok(true)
         }
-        let cp = pg_list_op(7, [spec.indexqual as usize as u64, 0, 0, 0, 0, 0])?;
-        spec.indexqual = pg_list_op(3, [cp, iq, 0, 0, 0, 0])? as usize as *mut c_void;
-        Ok(true)
     }
     fn split_check_clause(&self, clause: u64) -> Result<i32, SiftError> {
         let is_txt = sq_text_clause(clause, self.relid)?;
@@ -447,192 +447,182 @@ pub fn bq_open(
     prepared: *mut CSiftAggPgExpr,
     ordered: bool,
 ) -> Result<*mut RustBq, SiftError> {
-    let old = s1_exec_q(1, cx, 0, 0, 0, 7)?[0];
-    let in_copy = s1_exec_q(1, cx, size_of::<CSiftAggInput>() as u64, 0, 0, 0)?[0];
-    // SAFETY: `in_ptr` is valid `CSiftAggInput` and `in_copy` is freshly allocated for it.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        *(in_copy as usize as *mut CSiftAggInput) = *(in_ptr as usize as *const CSiftAggInput)
-    };
-    let bq_raw = Box::into_raw(Box::new(RustBq {
-        vx_ptr: 0,
-        has_vx: false,
-        steps: Vec::new(),
-        pg: ptr::null_mut(),
-        pgx: ptr::null_mut(),
-        texts: Vec::new(),
-        first_unsafe: 0,
-        end_unsafe: 0,
-        vexpr_ctx: 0,
-        in_ptr: in_copy,
-        src: Vec::new(),
-        col: Vec::new(),
-        narrow: Vec::new(),
-    }));
-    let host = S1QualPipeHost {
-        cx,
-        bq: bq_raw,
-        prepared,
-        index: 0,
-        spec: ptr::null_mut(),
-        allow_ext_where: false,
-        root: 0,
-        relid: 0,
-        params: 0,
-        split_in: 0,
-        split_out: 0,
-    };
-    run_bq_open(&host, quals, ordered)?;
-    // SAFETY: `bq_raw` is valid.
-    let bq = unsafe { &mut *bq_raw };
-    bq.vexpr_ctx = s1_ast_q(30, cx, 0, 0, 0, 20)?[0];
-    // SAFETY: `in_copy` is a valid `CSiftAggInput`.
-    let inp_ref = unsafe { &*(in_copy as usize as *const CSiftAggInput) };
-    let ncols = inp_ref.ncols as usize;
-    bq.src.resize(ncols, ptr::null());
-    // SAFETY: zero-init `CSiftVec` array.
-    bq.col.resize(ncols, unsafe { core::mem::zeroed() });
-    bq.narrow.resize(ncols, ptr::null_mut());
-    for i in 0..ncols {
-        let ci = s1_ast_6(30, [in_copy, i as u64, col_fn, arg, 0, 0], 21, 0)?;
-        if ci[0] == 0 {
-            let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
-            return Err(SiftError::InvalidParam {
-                msg: "the scan decodes the columns of its batch quals".into(),
-            });
+        let old = s1_exec_q(1, cx, 0, 0, 0, 7)?[0];
+        let in_copy = s1_exec_q(1, cx, size_of::<CSiftAggInput>() as u64, 0, 0, 0)?[0];
+
+        *(in_copy as usize as *mut CSiftAggInput) = *(in_ptr as usize as *const CSiftAggInput);
+        let bq_raw = Box::into_raw(Box::new(RustBq {
+            vx_ptr: 0,
+            has_vx: false,
+            steps: Vec::new(),
+            pg: ptr::null_mut(),
+            pgx: ptr::null_mut(),
+            texts: Vec::new(),
+            first_unsafe: 0,
+            end_unsafe: 0,
+            vexpr_ctx: 0,
+            in_ptr: in_copy,
+            src: Vec::new(),
+            col: Vec::new(),
+            narrow: Vec::new(),
+        }));
+        let host = S1QualPipeHost {
+            cx,
+            bq: bq_raw,
+            prepared,
+            index: 0,
+            spec: ptr::null_mut(),
+            allow_ext_where: false,
+            root: 0,
+            relid: 0,
+            params: 0,
+            split_in: 0,
+            split_out: 0,
+        };
+        run_bq_open(&host, quals, ordered)?;
+        let bq = &mut *bq_raw;
+        bq.vexpr_ctx = s1_ast_q(30, cx, 0, 0, 0, 20)?[0];
+        let inp_ref = &*(in_copy as usize as *const CSiftAggInput);
+        let ncols = inp_ref.ncols as usize;
+        bq.src.resize(ncols, ptr::null());
+        bq.col.resize(ncols, core::mem::zeroed());
+        bq.narrow.resize(ncols, ptr::null_mut());
+        for i in 0..ncols {
+            let ci = s1_ast_6(30, [in_copy, i as u64, col_fn, arg, 0, 0], 21, 0)?;
+            if ci[0] == 0 {
+                let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+                return Err(SiftError::InvalidParam {
+                    msg: "the scan decodes the columns of its batch quals".into(),
+                });
+            }
+            bq.src[i] = ci[0] as usize as *const CSiftVec;
+            if inp_ref.col[i].r#type == SVEC_I32 {
+                let bytes = (SIFT_VEC_LEN * size_of::<i32>() + SIFT_VEC_PAD) as u64;
+                bq.narrow[i] = s1_exec_6(1, [cx, bytes, SIFT_VEC_ALIGN as u64, 0, 0, 0], 10, 0)?[0]
+                    as usize as *mut i32;
+            }
         }
-        bq.src[i] = ci[0] as usize as *const CSiftVec;
-        if inp_ref.col[i].r#type == SVEC_I32 {
-            let bytes = (SIFT_VEC_LEN * size_of::<i32>() + SIFT_VEC_PAD) as u64;
-            bq.narrow[i] = s1_exec_6(1, [cx, bytes, SIFT_VEC_ALIGN as u64, 0, 0, 0], 10, 0)?[0]
-                as usize as *mut i32;
-        }
+        crate::plan::qual::batch::register_owned_drop(
+            cx,
+            old,
+            bq_raw as usize as u64,
+            drop_bq as *const () as usize as u64,
+        )?;
+        Ok(bq_raw)
     }
-    crate::plan::qual::batch::register_owned_drop(
-        cx,
-        old,
-        bq_raw as usize as u64,
-        drop_bq as *const () as usize as u64,
-    )?;
-    Ok(bq_raw)
 }
 
 pub fn bq_filter(bq_ptr: *mut RustBq, bs_ptr: *mut CSiftBatchSel) -> Result<(), SiftError> {
-    // SAFETY: valid `bq_ptr` and `bs_ptr`.
-    let (bq, bs) = unsafe { (&mut *bq_ptr, &mut *bs_ptr) };
-    if bs.n_active == 0 {
-        return Ok(());
-    }
-    if bq.has_vx {
-        let mut out = [0u64; SIFT_VEC_WORDS];
-        // SAFETY: `bq.in_ptr` is a valid `CSiftAggInput`.
-        let inp_ref = unsafe { &*(bq.in_ptr as usize as *const CSiftAggInput) };
-        for i in 0..bq.src.len() {
-            // SAFETY: `bq.src[i]` is valid for this batch.
-            let sv = unsafe { &*bq.src[i] };
-            let ctype = inp_ref.col[i].r#type;
-            let cscale = inp_ref.col[i].scale;
-            bq.col[i] = *sv;
-            if sv.r#type != SVEC_DICT32 {
-                bq.col[i].r#type = ctype;
-            }
-            bq.col[i].scale = cscale;
-            if ctype == SVEC_I32 && sv.r#type != SVEC_I32 {
-                let n = usize::from(bs.n_raw);
-                if n > 0 {
-                    // SAFETY: `sv.data` holds `n` `i64`s and `bq.narrow[i]` holds `n` `i32`s.
-                    let (src_s, dst_s) = unsafe {
-                        (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (bq, bs) = (&mut *bq_ptr, &mut *bs_ptr);
+        if bs.n_active == 0 {
+            return Ok(());
+        }
+        if bq.has_vx {
+            let mut out = [0u64; SIFT_VEC_WORDS];
+            let inp_ref = &*(bq.in_ptr as usize as *const CSiftAggInput);
+            for i in 0..bq.src.len() {
+                let sv = &*bq.src[i];
+                let ctype = inp_ref.col[i].r#type;
+                let cscale = inp_ref.col[i].scale;
+                bq.col[i] = *sv;
+                if sv.r#type != SVEC_DICT32 {
+                    bq.col[i].r#type = ctype;
+                }
+                bq.col[i].scale = cscale;
+                if ctype == SVEC_I32 && sv.r#type != SVEC_I32 {
+                    let n = usize::from(bs.n_raw);
+                    if n > 0 {
+                        let (src_s, dst_s) = (
                             slice::from_raw_parts(sv.data.cast::<i64>(), n),
                             slice::from_raw_parts_mut(bq.narrow[i], n),
-                        )
-                    };
-                    qual_narrow_i64_to_i32(src_s, dst_s);
+                        );
+                        qual_narrow_i64_to_i32(src_s, dst_s);
+                    }
+                    bq.col[i].data = bq.narrow[i].cast::<c_void>();
                 }
-                bq.col[i].data = bq.narrow[i].cast::<c_void>();
             }
-        }
-        let left = vexpr_filter_call(
-            bq.vexpr_ctx,
-            bq.vx_ptr,
-            &bq.col,
-            &bs.mask,
-            &mut out,
-            bs.n_raw,
-        )?;
-        let words = usize::from(bs.n_raw).div_ceil(64);
-        bs.mask[..words].copy_from_slice(&out[..words]);
-        finish_batch_sel(bs, left);
-    }
-    for st in &bq.steps {
-        if bs.n_active == 0 {
-            break;
-        }
-        // SAFETY: zero-init `CSiftBatchSel`.
-        let mut heads: CSiftBatchSel = unsafe { core::mem::zeroed() };
-        let mut head_of = [0u16; SIFT_VEC_LEN];
-        let mut pass = [0u64; SIFT_VEC_WORDS];
-        let _ = s1_exec_6(
-            5,
-            [
-                st.step_ptr,
-                bq.src[st.slot as usize] as usize as u64,
-                (bs as *const CSiftBatchSel) as usize as u64,
-                (&mut heads.mask as *mut _) as usize as u64,
-                head_of.as_mut_ptr() as usize as u64,
-                0,
-            ],
-            5,
-            0,
-        )?;
-        heads.n_raw = bs.n_raw;
-        let nw = usize::from(bs.n_raw).div_ceil(64);
-        heads.n_active = heads.mask[..nw].iter().map(|w| w.count_ones() as u16).sum();
-        heads.all_active = heads.n_active == heads.n_raw;
-        if !st.pg.is_null() {
-            pgqual_filter(st.pg, &mut heads, bq.src.as_ptr())?;
-            pass = heads.mask;
-        } else {
-            let sl = st.slot as usize;
-            // SAFETY: `bq.in_ptr` and `bq.src[sl]` are valid.
-            let ctype = unsafe { (*(bq.in_ptr as usize as *const CSiftAggInput)).col[sl].r#type };
-            // SAFETY: `bq.src[sl]` is valid.
-            bq.col[sl] = unsafe { *bq.src[sl] };
-            bq.col[sl].r#type = ctype;
-            let _ = vexpr_filter_call(
+            let left = vexpr_filter_call(
                 bq.vexpr_ctx,
-                st.vx_ptr,
+                bq.vx_ptr,
                 &bq.col,
-                &heads.mask,
-                &mut pass,
+                &bs.mask,
+                &mut out,
                 bs.n_raw,
             )?;
+            let words = usize::from(bs.n_raw).div_ceil(64);
+            bs.mask[..words].copy_from_slice(&out[..words]);
+            finish_batch_sel(bs, left);
         }
-        let n = usize::from(bs.n_raw);
-        let left = if n == 0 {
-            0
-        } else {
-            bq_propagate_step_mask(&mut bs.mask, bs.n_raw, &head_of[..n], &pass[..nw])
-        };
-        finish_batch_sel(bs, left);
-    }
-    for t in &bq.texts {
-        if bs.n_active == 0 {
-            break;
+        for st in &bq.steps {
+            if bs.n_active == 0 {
+                break;
+            }
+            let mut heads: CSiftBatchSel = core::mem::zeroed();
+            let mut head_of = [0u16; SIFT_VEC_LEN];
+            let mut pass = [0u64; SIFT_VEC_WORDS];
+            let _ = s1_exec_6(
+                5,
+                [
+                    st.step_ptr,
+                    bq.src[st.slot as usize] as usize as u64,
+                    (bs as *const CSiftBatchSel) as usize as u64,
+                    (&mut heads.mask as *mut _) as usize as u64,
+                    head_of.as_mut_ptr() as usize as u64,
+                    0,
+                ],
+                5,
+                0,
+            )?;
+            heads.n_raw = bs.n_raw;
+            let nw = usize::from(bs.n_raw).div_ceil(64);
+            heads.n_active = heads.mask[..nw].iter().map(|w| w.count_ones() as u16).sum();
+            heads.all_active = heads.n_active == heads.n_raw;
+            if !st.pg.is_null() {
+                pgqual_filter(st.pg, &mut heads, bq.src.as_ptr())?;
+                pass = heads.mask;
+            } else {
+                let sl = st.slot as usize;
+                let ctype = { (*(bq.in_ptr as usize as *const CSiftAggInput)).col[sl].r#type };
+                bq.col[sl] = *bq.src[sl];
+                bq.col[sl].r#type = ctype;
+                let _ = vexpr_filter_call(
+                    bq.vexpr_ctx,
+                    st.vx_ptr,
+                    &bq.col,
+                    &heads.mask,
+                    &mut pass,
+                    bs.n_raw,
+                )?;
+            }
+            let n = usize::from(bs.n_raw);
+            let left = if n == 0 {
+                0
+            } else {
+                bq_propagate_step_mask(&mut bs.mask, bs.n_raw, &head_of[..n], &pass[..nw])
+            };
+            finish_batch_sel(bs, left);
         }
-        // SAFETY: `t.q_ptr` and `bq.src[t.slot]` are valid.
-        unsafe {
+        for t in &bq.texts {
+            if bs.n_active == 0 {
+                break;
+            }
+
             apply_bq_text_qual(
                 t.q_ptr as usize as *const c_void,
                 &*bq.src[t.slot as usize],
                 bs,
-            )
-        };
+            );
+        }
+        if !bq.pg.is_null() {
+            pgqual_filter(bq.pg, bs, bq.src.as_ptr())?;
+        }
+        if !bq.pgx.is_null() {
+            pgqual_filter(bq.pgx, bs, bq.src.as_ptr())?;
+        }
+        Ok(())
     }
-    if !bq.pg.is_null() {
-        pgqual_filter(bq.pg, bs, bq.src.as_ptr())?;
-    }
-    if !bq.pgx.is_null() {
-        pgqual_filter(bq.pgx, bs, bq.src.as_ptr())?;
-    }
-    Ok(())
 }

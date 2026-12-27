@@ -63,38 +63,37 @@ pub unsafe fn sift_rs_f1_dirchain_parts(
     nleaves: u32,
     out_parts: *mut *mut CSiftDirPart,
 ) -> i32 {
-    if out_parts.is_null() {
-        return 0;
-    }
-    let mut parts = Vec::new();
-    if nleaves > 0 && !leaves.is_null() {
-        // SAFETY: caller guarantees `leaves` points to `nleaves` readable entries.
-        let slice = unsafe { slice::from_raw_parts(leaves, nleaves as usize) };
-        let mut first = 0u32;
-        for r in slice {
-            let count = u32::from(r.n);
-            if r.lineage != 0 {
-                parts.push(CSiftDirPart {
-                    lineage: r.lineage,
-                    first,
-                    n: count,
-                    lo: r.lo,
-                });
-            }
-            first = first.saturating_add(count);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out_parts.is_null() {
+            return 0;
         }
+        let mut parts = Vec::new();
+        if nleaves > 0 && !leaves.is_null() {
+            let slice = slice::from_raw_parts(leaves, nleaves as usize);
+            let mut first = 0u32;
+            for r in slice {
+                let count = u32::from(r.n);
+                if r.lineage != 0 {
+                    parts.push(CSiftDirPart {
+                        lineage: r.lineage,
+                        first,
+                        n: count,
+                        lo: r.lo,
+                    });
+                }
+                first = first.saturating_add(count);
+            }
+        }
+        let alloc_count = parts.len().max(1);
+        let bytes = alloc_count * size_of::<CSiftDirPart>();
+        let dst = host_alloc_in(core::ptr::null_mut(), bytes, false).cast::<CSiftDirPart>();
+        if dst.is_null() {
+            *out_parts = core::ptr::null_mut();
+            return 0;
+        }
+        sift_pg_base::guard::write_slice(dst, parts.as_ref());
+        *out_parts = dst;
+        parts.len() as i32
     }
-    let alloc_count = parts.len().max(1);
-    let bytes = alloc_count * size_of::<CSiftDirPart>();
-    // SAFETY: allocates in current host MemoryContext via `SIFT_HOST_TRY` (always non-null so C `pfree` is safe).
-    let dst = unsafe { host_alloc_in(core::ptr::null_mut(), bytes, false) }.cast::<CSiftDirPart>();
-    if dst.is_null() {
-        // SAFETY: `out_parts` is valid.
-        unsafe { *out_parts = core::ptr::null_mut() };
-        return 0;
-    }
-    unsafe { sift_pg_base::guard::write_slice(dst, parts.as_ref()) };
-    // SAFETY: `out_parts` is valid.
-    unsafe { *out_parts = dst };
-    parts.len() as i32
 }

@@ -448,8 +448,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
     }
 
     fn lookup_next(&mut self) -> bool {
-        // SAFETY: `self.ctx` and `self.first` are valid.
-        unsafe { two_preagg_lookup_next(self.ctx, &self.first) }
+        two_preagg_lookup_next(self.ctx, &self.first)
     }
 
     fn has_spine(&self) -> bool {
@@ -742,7 +741,7 @@ pub(crate) unsafe fn two_preagg_emit_reduced(
     ngroups: u32,
     err: *mut SiftErrBuf,
 ) {
-    let exact_float = unsafe { sift_f2pg_two_exact_float() };
+    let exact_float = sift_f2pg_two_exact_float();
     let mut host = RsTwoFoldHost {
         ctx,
         o: ptr::null(),
@@ -776,7 +775,7 @@ impl<'a> RsTwoFoldHost<'a> {
     ) -> Self {
         let has_spine = !ctx.sp.hash.is_null();
         let spine_depends_expand = ctx.sp.spine_depends_expand;
-        let exact_float = unsafe { sift_f2pg_two_exact_float() };
+        let exact_float = sift_f2pg_two_exact_float();
         Self {
             ctx,
             o,

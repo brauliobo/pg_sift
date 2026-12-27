@@ -458,10 +458,10 @@ unsafe fn conds_raising(
     i: c_int,
     err: *mut SiftErrBuf,
 ) -> c_int {
-    let mut atts = [0i32; 64];
-    // SAFETY: guarded PG helper runs `pull_var_clause`.
-    let n = unsafe {
-        sift_pg_sflt_pipe_op(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut atts = [0i32; 64];
+        let n = sift_pg_sflt_pipe_op(
             4,
             atts.len() as *mut c_void,
             conds.cast_mut(),
@@ -470,24 +470,23 @@ unsafe fn conds_raising(
             ptr::null(),
             ptr::null(),
             err,
-        ) as usize
-    };
-    return_on_error!(err, -1);
-    // SAFETY: `s.pipe` is valid; `att - 1` indexes `p.rslot`.
-    unsafe {
-        let p = &*(*s).pipe.cast::<CSiftAggPipe>();
-        for &att in &atts[..n.min(atts.len())] {
-            let k = slot_raising(s, r, p.rslot[(att - 1) as usize], i);
-            if k >= 0 {
-                return k;
+        ) as usize;
+        return_on_error!(err, -1);
+        {
+            let p = &*(*s).pipe.cast::<CSiftAggPipe>();
+            for &att in &atts[..n.min(atts.len())] {
+                let k = slot_raising(s, r, p.rslot[(att - 1) as usize], i);
+                if k >= 0 {
+                    return k;
+                }
             }
         }
+        -1
     }
-    -1
 }
 
 #[inline]
-unsafe fn col_lazy_jexpr(s: &CAggScan, k: c_int) -> bool {
+fn col_lazy_jexpr(s: &CAggScan, k: c_int) -> bool {
     // SAFETY: `k` is bounds-checked.
     unsafe {
         k >= 0
@@ -567,7 +566,7 @@ unsafe extern "C" fn scan_slot_raising_cb(arg: *mut c_void, slot: c_int) -> c_in
     }
 }
 
-unsafe fn join_derive(s: &CAggScan, joined: &mut [bool], slot: c_int) {
+fn join_derive(s: &CAggScan, joined: &mut [bool], slot: c_int) {
     // SAFETY: `s.derived` covers `s.nderived`.
     unsafe {
         let nc = s.ncols;

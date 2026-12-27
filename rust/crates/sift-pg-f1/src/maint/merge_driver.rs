@@ -689,32 +689,34 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(
     index: *mut HostRel,
     out_why: *mut *const c_char,
 ) -> Result<(), SiftError> {
-    let env = read_env(index)?;
-    maint_pass_bytes.store(0, Ordering::Relaxed);
-    maint_pass_gen.store(0, Ordering::Relaxed);
-    maint_overlay_asked.store(false, Ordering::Relaxed);
-    maint_redecided.store(false, Ordering::Relaxed);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let env = read_env(index)?;
+        maint_pass_bytes.store(0, Ordering::Relaxed);
+        maint_pass_gen.store(0, Ordering::Relaxed);
+        maint_overlay_asked.store(false, Ordering::Relaxed);
+        maint_redecided.store(false, Ordering::Relaxed);
 
-    let ac = merge::allocate(
-        c"sift_col rewrite due".as_ptr().cast_mut().cast(),
-        env.maint_mem as u64,
-        1,
-        false,
-    )?;
-    let cx = ac.allocation.cast::<HostMemCtx>();
-    let mt = ac.tracker;
-    let (snap, segs, nsegs, _) = dir_read(index, true)?;
-    use_partitions(segs, nsegs, &env);
-    let part = maint_part_kb.load(Ordering::Relaxed) > 0;
-    let res = (|| -> Result<*const c_char, SiftError> {
-        let vc = merge::open_view(index, snap, cx.cast())?;
-        let v = vc.view.cast::<RewriteViewC>();
-        let v_n = unsafe { (*v).n }.max(1) as usize;
-        let (conn_stale, ko) = unsafe { ((*v).conn_stale, (*v).nkover) };
-        let mut take = vec![false; v_n];
-        let mut ev = OverlayEvC::default();
-        let mut ov_ok = false;
-        unsafe {
+        let ac = merge::allocate(
+            c"sift_col rewrite due".as_ptr().cast_mut().cast(),
+            env.maint_mem as u64,
+            1,
+            false,
+        )?;
+        let cx = ac.allocation.cast::<HostMemCtx>();
+        let mt = ac.tracker;
+        let (snap, segs, nsegs, _) = dir_read(index, true)?;
+        use_partitions(segs, nsegs, &env);
+        let part = maint_part_kb.load(Ordering::Relaxed) > 0;
+        let res = (|| -> Result<*const c_char, SiftError> {
+            let vc = merge::open_view(index, snap, cx.cast())?;
+            let v = vc.view.cast::<RewriteViewC>();
+            let v_n = (*v).n.max(1) as usize;
+            let (conn_stale, ko) = ((*v).conn_stale, (*v).nkover);
+            let mut take = vec![false; v_n];
+            let mut ev = OverlayEvC::default();
+            let mut ov_ok = false;
+
             sift_rs_maint_overlay_set(
                 env.is_index && env.key_cut,
                 if env.is_index && env.key_cut {
@@ -727,19 +729,17 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(
                 take.as_mut_ptr(),
                 &mut ev,
                 &mut ov_ok,
-            )
-        }?;
+            )?;
 
-        let ax = merge::rewrite_stats(index, snap)?;
-        let merge::RewriteStatsResult {
-            scans_paid,
-            covered,
-            shared,
-            shared_listed,
-        } = ax;
-        let ov_due = ov_ok
-            && unsafe {
-                sift_rs_maint_overlay_worth(
+            let ax = merge::rewrite_stats(index, snap)?;
+            let merge::RewriteStatsResult {
+                scans_paid,
+                covered,
+                shared,
+                shared_listed,
+            } = ax;
+            let ov_due = ov_ok
+                && sift_rs_maint_overlay_worth(
                     scans_paid as f64,
                     ev.forced,
                     ev.n,
@@ -747,11 +747,10 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(
                     ev.units,
                     ev.sum,
                     ev.cover,
-                )
-            };
-        let (mut rows, mut listed, mut dirty, mut over_listed, mut stale) =
-            (0u64, 0u64, 0u64, 0u64, false);
-        unsafe {
+                );
+            let (mut rows, mut listed, mut dirty, mut over_listed, mut stale) =
+                (0u64, 0u64, 0u64, 0u64, false);
+
             sift_rs_maint_rewrite_due_tally(
                 v,
                 part,
@@ -761,50 +760,50 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(
                 &mut dirty,
                 &mut over_listed,
                 &mut stale,
-            )
-        }?;
-        let buf_due = buf_share_due(index, segs, nsegs, rows)?;
-        let frag = f64::from_bits(sift_col_auto_merge_fragmentation.load(Ordering::Relaxed));
-        let after_b = maint_after_build.load(Ordering::Relaxed);
-        let why = if dirty > 0 {
-            c"dirty units".as_ptr()
-        } else if ko >= 2 {
-            c"key ranges overlap".as_ptr()
-        } else if covered > 0
-            && (!part || over_listed > 0)
-            && (listed as f64) >= frag * (covered as f64)
-        {
-            c"fragmented units".as_ptr()
-        } else if after_b
-            && env.key_cut
-            && shared > 1
-            && (shared_listed as f64) >= frag * (shared as f64)
-        {
-            c"fragmented units".as_ptr()
-        } else if ov_due {
-            maint_overlay_asked.store(true, Ordering::Relaxed);
-            c"overlay units".as_ptr()
-        } else if conn_stale {
-            c"stale connection".as_ptr()
-        } else {
-            let srd = merge::refill_due(index)?;
-            if stale || srd {
-                c"stale scope".as_ptr()
-            } else if env.nscope > 0 && scope_merge_due_impl(index, after_b)? {
-                c"scope segments".as_ptr()
-            } else if buf_due {
-                c"write buffer rows".as_ptr()
+            )?;
+            let buf_due = buf_share_due(index, segs, nsegs, rows)?;
+            let frag = f64::from_bits(sift_col_auto_merge_fragmentation.load(Ordering::Relaxed));
+            let after_b = maint_after_build.load(Ordering::Relaxed);
+            let why = if dirty > 0 {
+                c"dirty units".as_ptr()
+            } else if ko >= 2 {
+                c"key ranges overlap".as_ptr()
+            } else if covered > 0
+                && (!part || over_listed > 0)
+                && (listed as f64) >= frag * (covered as f64)
+            {
+                c"fragmented units".as_ptr()
+            } else if after_b
+                && env.key_cut
+                && shared > 1
+                && (shared_listed as f64) >= frag * (shared as f64)
+            {
+                c"fragmented units".as_ptr()
+            } else if ov_due {
+                maint_overlay_asked.store(true, Ordering::Relaxed);
+                c"overlay units".as_ptr()
+            } else if conn_stale {
+                c"stale connection".as_ptr()
             } else {
-                ptr::null()
-            }
-        };
-        Ok(why)
-    })();
-    let _ = unsafe { host_mcxt_delete(cx) };
-    dir_free(snap);
-    let why = res?;
+                let srd = merge::refill_due(index)?;
+                if stale || srd {
+                    c"stale scope".as_ptr()
+                } else if env.nscope > 0 && scope_merge_due_impl(index, after_b)? {
+                    c"scope segments".as_ptr()
+                } else if buf_due {
+                    c"write buffer rows".as_ptr()
+                } else {
+                    ptr::null()
+                }
+            };
+            Ok(why)
+        })();
+        let _ = host_mcxt_delete(cx);
+        dir_free(snap);
+        let why = res?;
 
-    merge::assert_memory(mt)?;
-    unsafe { *out_why = why };
-    Ok(())
+        merge::assert_memory(mt)?;
+        *out_why = why;
+        Ok(())
+    }
 }

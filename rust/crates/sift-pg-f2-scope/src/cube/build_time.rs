@@ -118,73 +118,69 @@ unsafe fn save_time(
     excl: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_build_time(0) };
-    let (mn, dn) = ((*months).n, (*days).n);
-    // SAFETY: allocates StringInfo buffer.
-    let mut buf = unsafe { crate::f2::cube::stringinfo_new(1024) };
-    let mut status = SiftStatus::Ok;
-    for i in 0..(mn + dn) {
-        let is_day = i >= mn;
-        // SAFETY: reads current pool length.
-        let off = unsafe { sift_f2a_scpool_len(cubes) };
-        let mut cell = TimeCellC {
-            off,
-            len: 0,
-            month: 0,
-            day: 0,
-            is_day,
-            excl,
-            pad: [0; 2],
-        };
-        buf.len = 0;
-        buf.cursor = 0;
-        if !buf.data.is_null() {
-            // SAFETY: resets NUL terminator.
-            unsafe { *buf.data = 0 };
-        }
-        if is_day {
-            let j = i - mn;
-            // SAFETY: `j < dn`.
-            cell.day = unsafe { (*(*days).e.add(j as usize)).day_id };
-            cell.month = scope_month_of(sift_scope_day_start(cell.day));
-            // SAFETY: serializes day cube `j`.
-            status = unsafe {
-                sift_rs_f2a_sday_write_cube(days, j, ptr::from_mut(&mut buf).cast::<c_void>(), err)
-            };
-        } else {
-            // SAFETY: `i < mn`.
-            let me = unsafe { &*(*months).e.add(i as usize) };
-            cell.month = me.month_id;
-            // SAFETY: serializes month cube `i`.
-            status = unsafe {
-                sift_rs_f2a_scube_write(ptr::from_mut(&mut buf).cast::<c_void>(), &me.cube, err)
-            };
-        }
-        if !status.is_ok() {
-            break;
-        }
-        cell.len = buf.len as u32;
-        // SAFETY: appends serialized cube to `cubes` pool.
-        status = unsafe {
-            sift_f2a_scpool_append(cubes, buf.data.cast::<c_void>(), u64::from(cell.len), err)
-        };
-        if !status.is_ok() {
-            break;
-        }
-        // SAFETY: puts `TimeCellC` into `order` sort.
-        status = unsafe { sift_f2a_scsort_put(order, ptr::from_ref(&cell).cast::<c_void>(), err) };
-        if !status.is_ok() {
-            break;
-        }
-    }
-    // SAFETY: frees StringInfo buffer and month/day tables.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        sift_f2a_phase_visit_build_time(0);
+        let (mn, dn) = ((*months).n, (*days).n);
+        let mut buf = crate::f2::cube::stringinfo_new(1024);
+        let mut status = SiftStatus::Ok;
+        for i in 0..(mn + dn) {
+            let is_day = i >= mn;
+            let off = sift_f2a_scpool_len(cubes);
+            let mut cell = TimeCellC {
+                off,
+                len: 0,
+                month: 0,
+                day: 0,
+                is_day,
+                excl,
+                pad: [0; 2],
+            };
+            buf.len = 0;
+            buf.cursor = 0;
+            if !buf.data.is_null() {
+                *buf.data = 0;
+            }
+            if is_day {
+                let j = i - mn;
+                cell.day = (*(*days).e.add(j as usize)).day_id;
+                cell.month = scope_month_of(sift_scope_day_start(cell.day));
+                status = sift_rs_f2a_sday_write_cube(
+                    days,
+                    j,
+                    ptr::from_mut(&mut buf).cast::<c_void>(),
+                    err,
+                );
+            } else {
+                let me = &*(*months).e.add(i as usize);
+                cell.month = me.month_id;
+                status = sift_rs_f2a_scube_write(
+                    ptr::from_mut(&mut buf).cast::<c_void>(),
+                    &me.cube,
+                    err,
+                );
+            }
+            if !status.is_ok() {
+                break;
+            }
+            cell.len = buf.len as u32;
+            status =
+                sift_f2a_scpool_append(cubes, buf.data.cast::<c_void>(), u64::from(cell.len), err);
+            if !status.is_ok() {
+                break;
+            }
+            status = sift_f2a_scsort_put(order, ptr::from_ref(&cell).cast::<c_void>(), err);
+            if !status.is_ok() {
+                break;
+            }
+        }
+
         pfree(buf.data);
         sift_smonth_free(months);
         sift_sday_free(days);
+
+        status
     }
-    status
 }
 
 /// FFI entrypoint for `sift_sbld_time_cut`.
@@ -197,68 +193,67 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
     finish: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads `b->end_work.time` and budget fields.
-    let SbldTimeInfo {
-        shape: _,
-        budget,
-        pool_budget,
-        order,
-        cubes,
-        directory: _,
-        block: _,
-    } = unsafe { sbld_time_info(b) };
-    // SAFETY: `k` is valid; computes byte usage.
-    let kr = unsafe { &mut *k };
-    let mut used = sift_smonth_bytes(&kr.l2_months) + sift_sday_bytes(&kr.l2_days);
-    // SAFETY: computes total key bytes.
-    let mut key_used = used + unsafe { sift_scube_bytes(&kr.l2_all) };
-    if !kr.excl.is_null() {
-        // SAFETY: `kr.excl` is non-null.
-        let ex = unsafe { &*kr.excl };
-        let excl_time = sift_smonth_bytes(&ex.months) + sift_sday_bytes(&ex.days);
-        used += excl_time;
-        // SAFETY: adds excl all cube size.
-        key_used += excl_time + unsafe { sift_scube_bytes(&ex.all) };
-    }
-    // SAFETY: reads current sort record count.
-    let order_n = unsafe { sift_f2a_scsort_len(order.cast()) };
-    if (used == 0 || (used <= budget / 2 && key_used <= budget * 3 / 4))
-        && (!finish || order_n == 0)
-    {
-        return SiftStatus::Ok;
-    }
-    if order_n == 0 {
-        let mcxt = sift_host_current_mcxt();
-        // SAFETY: initializes `order` sort for `TimeCellC`.
-        crate::try_status!(unsafe {
-            sift_f2a_scsort_init_time(order, mcxt, pool_budget, size_of::<TimeCellC>(), err)
-        });
-        // SAFETY: initializes `cubes` pool.
-        crate::try_status!(unsafe {
-            sift_f2a_scpool_init_blk(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let SbldTimeInfo {
+            shape: _,
+            budget,
+            pool_budget,
+            order,
+            cubes,
+            directory: _,
+            block: _,
+        } = sbld_time_info(b);
+        let kr = &mut *k;
+        let mut used = sift_smonth_bytes(&kr.l2_months) + sift_sday_bytes(&kr.l2_days);
+        let mut key_used = used + sift_scube_bytes(&kr.l2_all);
+        if !kr.excl.is_null() {
+            let ex = &*kr.excl;
+            let excl_time = sift_smonth_bytes(&ex.months) + sift_sday_bytes(&ex.days);
+            used += excl_time;
+            key_used += excl_time + sift_scube_bytes(&ex.all);
+        }
+        let order_n = sift_f2a_scsort_len(order.cast());
+        if (used == 0 || (used <= budget / 2 && key_used <= budget * 3 / 4))
+            && (!finish || order_n == 0)
+        {
+            return SiftStatus::Ok;
+        }
+        if order_n == 0 {
+            let mcxt = sift_host_current_mcxt();
+            crate::try_status!(sift_f2a_scsort_init_time(
+                order,
+                mcxt,
+                pool_budget,
+                size_of::<TimeCellC>(),
+                err
+            ));
+            crate::try_status!(sift_f2a_scpool_init_blk(
                 cubes,
                 mcxt,
                 (budget / 4) as u64,
                 SIFT_SCOPE_SPILL_BLK,
                 1,
                 err,
-            )
-        });
-        // SAFETY: attaches pool budget.
-        unsafe { sift_f2a_scpool_attach_budget(cubes, pool_budget) };
+            ));
+            sift_f2a_scpool_attach_budget(cubes, pool_budget);
+        }
+        crate::try_status!(save_time(
+            order,
+            cubes,
+            &mut kr.l2_months,
+            &mut kr.l2_days,
+            false,
+            err
+        ));
+        if !kr.excl.is_null() {
+            return {
+                let ex = &mut *kr.excl;
+                save_time(order, cubes, &mut ex.months, &mut ex.days, true, err)
+            };
+        }
+        SiftStatus::Ok
     }
-    // SAFETY: saves primary month/day tables.
-    crate::try_status!(unsafe {
-        save_time(order, cubes, &mut kr.l2_months, &mut kr.l2_days, false, err)
-    });
-    if !kr.excl.is_null() {
-        // SAFETY: saves excl month/day tables.
-        return unsafe {
-            let ex = &mut *kr.excl;
-            save_time(order, cubes, &mut ex.months, &mut ex.days, true, err)
-        };
-    }
-    SiftStatus::Ok
 }
 
 unsafe fn write_cube(
@@ -267,24 +262,21 @@ unsafe fn write_cube(
     len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: allocates StringInfo buffer.
-    let mut buf = unsafe { crate::f2::cube::stringinfo_new(1024) };
-    // SAFETY: serializes cube.
-    let st =
-        unsafe { sift_rs_f2a_scube_write(ptr::from_mut(&mut buf).cast::<c_void>(), cube, err) };
-    if !st.is_ok() {
-        // SAFETY: frees buffer.
-        unsafe { pfree(buf.data) };
-        return st;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut buf = crate::f2::cube::stringinfo_new(1024);
+        let st = sift_rs_f2a_scube_write(ptr::from_mut(&mut buf).cast::<c_void>(), cube, err);
+        if !st.is_ok() {
+            pfree(buf.data);
+            return st;
+        }
+        let len = buf.len as u32;
+        let st = sift_f2a_scope_write(out, buf.data.cast::<c_void>(), u64::from(len), err);
+        pfree(buf.data);
+        crate::try_status!(st);
+        *len_out = len;
+        SiftStatus::Ok
     }
-    let len = buf.len as u32;
-    // SAFETY: streams cube bytes to writer.
-    let st = unsafe { sift_f2a_scope_write(out, buf.data.cast::<c_void>(), u64::from(len), err) };
-    // SAFETY: frees buffer.
-    unsafe { pfree(buf.data) };
-    crate::try_status!(st);
-    *len_out = len;
-    SiftStatus::Ok
 }
 
 struct TimeOutput {
@@ -298,57 +290,51 @@ struct TimeOutput {
 }
 
 unsafe fn end_year(out: &mut TimeOutput, excl: bool, err: *mut SiftErrBuf) -> SiftStatus {
-    if !out.have_year {
-        return SiftStatus::Ok;
-    }
-    let wr = if excl { out.st.excl_wr } else { out.st.year_wr };
-    // SAFETY: `out.st.nkeys` and `out.root` are valid.
-    let (key_ord, root_nm) = unsafe { (*out.st.nkeys, (*out.root).nmonths) };
-    // SAFETY: reads writer length.
-    let cube_off = unsafe { sift_f2a_write_len(wr) };
-    let mut status = SiftStatus::Ok;
-    if excl || root_nm > 1 {
-        let mut cube_len = 0u32;
-        // SAFETY: writes year cube.
-        status = unsafe { write_cube(wr, &out.year.cube, &mut cube_len, err) };
-        if status.is_ok() {
-            let cell = SiftScopeYearCellC {
-                key_ord,
-                year: out.year.year,
-                cube_off,
-                cube_len,
-                pad: 0,
-            };
-            let pool = if excl {
-                out.st.excl_year_pool
-            } else {
-                out.st.year_desc_pool
-            };
-            // SAFETY: appends year cell descriptor to pool.
-            status = unsafe {
-                sift_f2a_scpool_append(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !out.have_year {
+            return SiftStatus::Ok;
+        }
+        let wr = if excl { out.st.excl_wr } else { out.st.year_wr };
+        let (key_ord, root_nm) = (*out.st.nkeys, (*out.root).nmonths);
+        let cube_off = sift_f2a_write_len(wr);
+        let mut status = SiftStatus::Ok;
+        if excl || root_nm > 1 {
+            let mut cube_len = 0u32;
+            status = write_cube(wr, &out.year.cube, &mut cube_len, err);
+            if status.is_ok() {
+                let cell = SiftScopeYearCellC {
+                    key_ord,
+                    year: out.year.year,
+                    cube_off,
+                    cube_len,
+                    pad: 0,
+                };
+                let pool = if excl {
+                    out.st.excl_year_pool
+                } else {
+                    out.st.year_desc_pool
+                };
+                status = sift_f2a_scpool_append(
                     pool.cast(),
                     ptr::from_ref(&cell).cast::<c_void>(),
                     size_of::<SiftScopeYearCellC>() as u64,
                     err,
-                )
-            };
-            if status.is_ok() {
-                if excl {
-                    out.excl.nyears += 1;
-                    // SAFETY: `out.st.nexcl_years` is valid.
-                    unsafe { *out.st.nexcl_years += 1 };
-                } else {
-                    // SAFETY: `out.st.nyears` is valid.
-                    unsafe { *out.st.nyears += 1 };
+                );
+                if status.is_ok() {
+                    if excl {
+                        out.excl.nyears += 1;
+                        *out.st.nexcl_years += 1;
+                    } else {
+                        *out.st.nyears += 1;
+                    }
                 }
             }
         }
+        sift_scube_free(&mut out.year.cube);
+        out.have_year = false;
+        status
     }
-    // SAFETY: frees year cube.
-    unsafe { sift_scube_free(&mut out.year.cube) };
-    out.have_year = false;
-    status
 }
 
 unsafe fn end_month(
@@ -359,120 +345,100 @@ unsafe fn end_month(
     days: *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `cube` and `days` are valid.
-    let (cr, dr) = unsafe { (&*cube, &*days) };
-    if cr.row_count > 0 {
-        let year = sift_scope_year_of(month);
-        let n_ptr = if excl {
-            &mut out.excl.nmonths
-        } else {
-            // SAFETY: `out.root` is valid.
-            unsafe { &mut (*out.root).nmonths }
-        };
-        if *n_ptr == u16::MAX {
-            return set_err_hint(
-                err,
-                SiftStatus::ErrLimit,
-                "scope summary month count exceeds 65535 limit",
-                "Narrow the timestamp range per scope key.",
-            );
-        }
-        *n_ptr += 1;
-        if out.have_year && year != out.year.year {
-            // SAFETY: flushes previous year.
-            crate::try_status!(unsafe { end_year(out, excl, err) });
-        }
-        if !out.have_year {
-            out.year.year = year;
-            // SAFETY: initializes new year cube.
-            crate::try_status!(unsafe { scube_init_inner(&mut out.year.cube, cr.shape, err) });
-            out.have_year = true;
-        }
-        // SAFETY: merges month cube into year cube.
-        crate::try_status!(unsafe {
-            scube_merge_inner(&mut out.year.cube, cube, ptr::null(), err)
-        });
-        if excl {
-            // SAFETY: reads excl writer length.
-            let cube_off = unsafe { sift_f2a_write_len(out.st.excl_wr) };
-            let mut cube_len = 0u32;
-            // SAFETY: writes excl month cube.
-            crate::try_status!(unsafe { write_cube(out.st.excl_wr, cube, &mut cube_len, err) });
-            let cell = SiftScopeExclMonthCellC {
-                month_id: month,
-                cube_len,
-                cube_off,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (cr, dr) = (&*cube, &*days);
+        if cr.row_count > 0 {
+            let year = sift_scope_year_of(month);
+            let n_ptr = if excl {
+                &mut out.excl.nmonths
+            } else {
+                &mut (*out.root).nmonths
             };
-            // SAFETY: appends excl month cell.
-            crate::try_status!(unsafe {
-                sift_f2a_scpool_append(
+            if *n_ptr == u16::MAX {
+                return set_err_hint(
+                    err,
+                    SiftStatus::ErrLimit,
+                    "scope summary month count exceeds 65535 limit",
+                    "Narrow the timestamp range per scope key.",
+                );
+            }
+            *n_ptr += 1;
+            if out.have_year && year != out.year.year {
+                crate::try_status!(end_year(out, excl, err));
+            }
+            if !out.have_year {
+                out.year.year = year;
+                crate::try_status!(scube_init_inner(&mut out.year.cube, cr.shape, err));
+                out.have_year = true;
+            }
+            crate::try_status!(scube_merge_inner(
+                &mut out.year.cube,
+                cube,
+                ptr::null(),
+                err
+            ));
+            if excl {
+                let cube_off = sift_f2a_write_len(out.st.excl_wr);
+                let mut cube_len = 0u32;
+                crate::try_status!(write_cube(out.st.excl_wr, cube, &mut cube_len, err));
+                let cell = SiftScopeExclMonthCellC {
+                    month_id: month,
+                    cube_len,
+                    cube_off,
+                };
+                crate::try_status!(sift_f2a_scpool_append(
                     out.st.excl_month_pool,
                     ptr::from_ref(&cell).cast::<c_void>(),
                     size_of::<SiftScopeExclMonthCellC>() as u64,
                     err,
-                )
-            });
-            // SAFETY: increments `nexcl_months`.
-            unsafe { *out.st.nexcl_months += 1 };
-        } else {
-            let block_wr_ptr = out.block_wr.as_mut_ptr().cast::<c_void>();
-            // SAFETY: reads block writer length.
-            let cube_off = unsafe { sift_f2a_write_len(block_wr_ptr.cast()) } as u32;
-            let mut cube_len = 0u32;
-            // SAFETY: writes primary month cube.
-            crate::try_status!(unsafe {
-                write_cube(block_wr_ptr.cast(), cube, &mut cube_len, err)
-            });
-            let cell = SiftScopeMonthCellC {
-                month_id: month,
-                cube_off,
-                cube_len,
-            };
-            // SAFETY: appends primary month cell to directory pool.
-            crate::try_status!(unsafe {
-                sift_f2a_scpool_append(
+                ));
+                *out.st.nexcl_months += 1;
+            } else {
+                let block_wr_ptr = out.block_wr.as_mut_ptr().cast::<c_void>();
+                let cube_off = sift_f2a_write_len(block_wr_ptr.cast()) as u32;
+                let mut cube_len = 0u32;
+                crate::try_status!(write_cube(block_wr_ptr.cast(), cube, &mut cube_len, err));
+                let cell = SiftScopeMonthCellC {
+                    month_id: month,
+                    cube_off,
+                    cube_len,
+                };
+                crate::try_status!(sift_f2a_scpool_append(
                     out.directory,
                     ptr::from_ref(&cell).cast::<c_void>(),
                     size_of::<SiftScopeMonthCellC>() as u64,
                     err,
-                )
-            });
+                ));
+            }
         }
-    }
-    if dr.n > 0 {
-        let mut entry = SiftScopeDayBlockEntryC::default();
-        // SAFETY: sorts `days` and packs month dayblock.
-        unsafe { sift_sday_sort(days) };
-        // SAFETY: `out.st.nkeys` is valid.
-        let key_ord = unsafe { *out.st.nkeys };
-        let wr = if excl { out.st.excl_wr } else { out.st.day_wr };
-        // SAFETY: packs dayblock into writer.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_dayblock_pack_month(key_ord, month, days, 0, dr.n, wr, 0, &mut entry, err)
-        });
-        let pool = if excl {
-            out.st.excl_db_pool
-        } else {
-            out.st.day_desc_pool
-        };
-        // SAFETY: appends dayblock entry descriptor.
-        crate::try_status!(unsafe {
-            sift_f2a_scpool_append(
+        if dr.n > 0 {
+            let mut entry = SiftScopeDayBlockEntryC::default();
+            sift_sday_sort(days);
+            let key_ord = *out.st.nkeys;
+            let wr = if excl { out.st.excl_wr } else { out.st.day_wr };
+            crate::try_status!(sift_rs_f2a_dayblock_pack_month(
+                key_ord, month, days, 0, dr.n, wr, 0, &mut entry, err
+            ));
+            let pool = if excl {
+                out.st.excl_db_pool
+            } else {
+                out.st.day_desc_pool
+            };
+            crate::try_status!(sift_f2a_scpool_append(
                 pool.cast(),
                 ptr::from_ref(&entry).cast::<c_void>(),
                 size_of::<SiftScopeDayBlockEntryC>() as u64,
                 err,
-            )
-        });
-        if excl {
-            // SAFETY: increments `nexcl_dbs`.
-            unsafe { *out.st.nexcl_dbs += 1 };
-        } else {
-            // SAFETY: increments `ndays`.
-            unsafe { *out.st.ndays += 1 };
+            ));
+            if excl {
+                *out.st.nexcl_dbs += 1;
+            } else {
+                *out.st.ndays += 1;
+            }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 unsafe fn merge_time(
@@ -482,63 +448,52 @@ unsafe fn merge_time(
     cubes: &SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_build_time(1) };
-    if order.len == 0 {
-        return SiftStatus::Ok;
-    }
-    let csz = size_of::<TimeCellC>() as u64;
-    // SAFETY: reads `TimeCellC` from section.
-    let mut cell: TimeCellC =
-        match unsafe { crate::f2::cube::read_pod(ptr::from_ref(order), 0, err) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2a_phase_visit_build_time(1);
+        if order.len == 0 {
+            return SiftStatus::Ok;
+        }
+        let csz = size_of::<TimeCellC>() as u64;
+        let mut cell: TimeCellC = match crate::f2::cube::read_pod(ptr::from_ref(order), 0, err) {
             Ok(v) => v,
             Err(st) => return st,
         };
-    let mut pos = 0u64;
-    while pos < order.len {
-        let excl = cell.excl;
-        let month = cell.month;
-        let mut days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
-        let mut cube = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        // SAFETY: initializes month cube and day table.
-        unsafe { sift_sday_init(days.as_mut_ptr()) };
-        // SAFETY: initializes `cube`.
-        let st = unsafe { scube_init_inner(cube.as_mut_ptr(), shape, err) };
-        if !st.is_ok() {
-            // SAFETY: frees `days`.
-            unsafe { sift_sday_free(days.as_mut_ptr()) };
-            return st;
-        }
-        // SAFETY: both are initialized.
-        let (cube, days) = unsafe { (cube.assume_init_mut(), days.assume_init_mut()) };
-        let mut status;
-        loop {
-            // SAFETY: checks interrupts.
-            status = unsafe { sift_host_check_interrupts(err) };
-            if !status.is_ok() {
-                break;
+        let mut pos = 0u64;
+        while pos < order.len {
+            let excl = cell.excl;
+            let month = cell.month;
+            let mut days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
+            let mut cube = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+            sift_sday_init(days.as_mut_ptr());
+            let st = scube_init_inner(cube.as_mut_ptr(), shape, err);
+            if !st.is_ok() {
+                sift_sday_free(days.as_mut_ptr());
+                return st;
             }
-            let mut owned = ptr::null_mut();
-            let mut bytes = ptr::null();
-            // SAFETY: views serialized cube.
-            status = unsafe {
-                sift_f2a_bytes_view(
+            let (cube, days) = (cube.assume_init_mut(), days.assume_init_mut());
+            let mut status;
+            loop {
+                status = sift_host_check_interrupts(err);
+                if !status.is_ok() {
+                    break;
+                }
+                let mut owned = ptr::null_mut();
+                let mut bytes = ptr::null();
+                status = sift_f2a_bytes_view(
                     ptr::from_ref(cubes),
                     cell.off,
                     u64::from(cell.len),
                     &mut owned,
                     &mut bytes,
                     err,
-                )
-            };
-            if !status.is_ok() {
-                break;
-            }
-            let mut part = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-            let mut ok = false;
-            // SAFETY: decodes cube bytes.
-            status = unsafe {
-                sift_rs_f2a_scube_read_bytes(
+                );
+                if !status.is_ok() {
+                    break;
+                }
+                let mut part = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+                let mut ok = false;
+                status = sift_rs_f2a_scube_read_bytes(
                     bytes,
                     cell.len,
                     part.as_mut_ptr(),
@@ -546,75 +501,69 @@ unsafe fn merge_time(
                     true,
                     &mut ok,
                     err,
-                )
-            };
-            // SAFETY: frees view copy if allocated.
-            unsafe { pfree(owned) };
-            if !status.is_ok() {
-                break;
-            }
-            if !ok {
-                status = set_err(
-                    err,
-                    SiftStatus::ErrInvariant,
-                    if cell.is_day {
-                        "scope build: damaged day in time run"
-                    } else {
-                        "scope build: damaged month in time run"
-                    },
                 );
-                break;
-            }
-            // SAFETY: `part` is initialized.
-            let part = unsafe { part.assume_init_mut() };
-            if cell.is_day {
-                // SAFETY: merges day cube.
-                status = unsafe {
-                    sift_rs_f2a_sday_merge_cube(days, part.shape, cell.day, part, ptr::null(), err)
-                };
-            } else {
-                // SAFETY: merges month cube.
-                status = unsafe { scube_merge_inner(cube, part, ptr::null(), err) };
-            }
-            // SAFETY: frees `part`.
-            unsafe { sift_scube_free(part) };
-            if !status.is_ok() {
-                break;
-            }
-            pos += csz;
-            if pos == order.len {
-                break;
-            }
-            // SAFETY: reads next `TimeCellC`.
-            status = unsafe {
-                sift_f2a_bytes_read(
+                pfree(owned);
+                if !status.is_ok() {
+                    break;
+                }
+                if !ok {
+                    status = set_err(
+                        err,
+                        SiftStatus::ErrInvariant,
+                        if cell.is_day {
+                            "scope build: damaged day in time run"
+                        } else {
+                            "scope build: damaged month in time run"
+                        },
+                    );
+                    break;
+                }
+                let part = part.assume_init_mut();
+                if cell.is_day {
+                    status = sift_rs_f2a_sday_merge_cube(
+                        days,
+                        part.shape,
+                        cell.day,
+                        part,
+                        ptr::null(),
+                        err,
+                    );
+                } else {
+                    status = scube_merge_inner(cube, part, ptr::null(), err);
+                }
+                sift_scube_free(part);
+                if !status.is_ok() {
+                    break;
+                }
+                pos += csz;
+                if pos == order.len {
+                    break;
+                }
+                status = sift_f2a_bytes_read(
                     ptr::from_ref(order),
                     pos,
                     csz,
                     ptr::from_mut(&mut cell).cast::<c_void>(),
                     err,
-                )
-            };
-            if !status.is_ok() || cell.month != month || cell.excl != excl {
-                break;
+                );
+                if !status.is_ok() || cell.month != month || cell.excl != excl {
+                    break;
+                }
             }
-        }
-        if status.is_ok() {
-            // SAFETY: emits completed month.
-            status = unsafe { end_month(out, excl, month, cube, days, err) };
-        }
-        if status.is_ok() && (pos == order.len || cell.excl != excl) {
-            // SAFETY: flushes completed year.
-            status = unsafe { end_year(out, excl, err) };
-        }
-        // SAFETY: frees month cube and day table.
-        unsafe {
+            if status.is_ok() {
+                status = end_month(out, excl, month, cube, days, err);
+            }
+            if status.is_ok() && (pos == order.len || cell.excl != excl) {
+                status = end_year(out, excl, err);
+            }
+
             sift_scube_free(cube);
             sift_sday_free(days);
+
+            crate::try_status!(status);
         }
-        crate::try_status!(status);
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_sbld_time_emit`.
@@ -628,159 +577,131 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
     rec: *mut SiftKeyRecC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads `b->end_work.time` fields.
-    let SbldTimeInfo {
-        shape,
-        budget,
-        pool_budget,
-        order: order_sort,
-        cubes: cubes_pool,
-        directory: dir_pool,
-        block: blk_pool,
-    } = unsafe { sbld_time_info(b) };
-
-    let mut order_sec = crate::f2::cube::empty_section();
-    // SAFETY: finishes sort on `order_sort`.
-    crate::try_status!(unsafe { sift_f2a_scsort_finish(order_sort, &mut order_sec, err) });
-
-    let mut out = TimeOutput {
-        // SAFETY: `st` is populated immediately by `sift_f2a_emit_stream_stitch_info`.
-        st: unsafe { core::mem::zeroed() },
-        block_wr: [0u64; 11],
-        directory: dir_pool,
-        // SAFETY: `rec` is valid.
-        root: unsafe { &mut (*rec).root },
-        excl: SiftScopeExclKeyC::default(),
-        // SAFETY: `have_year` is false so `year` is uninitialized until `scube_init_inner`.
-        year: unsafe { core::mem::zeroed() },
-        have_year: false,
-    };
-    // SAFETY: populates `out.st` and `out.block_wr`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let SbldTimeInfo {
+            shape,
+            budget,
+            pool_budget,
+            order: order_sort,
+            cubes: cubes_pool,
+            directory: dir_pool,
+            block: blk_pool,
+        } = sbld_time_info(b);
+
+        let mut order_sec = crate::f2::cube::empty_section();
+        crate::try_status!(sift_f2a_scsort_finish(order_sort, &mut order_sec, err));
+
+        let mut out = TimeOutput {
+            st: core::mem::zeroed(),
+            block_wr: [0u64; 11],
+            directory: dir_pool,
+            root: &mut (*rec).root,
+            excl: SiftScopeExclKeyC::default(),
+            year: core::mem::zeroed(),
+            have_year: false,
+        };
+
         sift_f2a_emit_stream_stitch_info(st_stream, &mut out.st);
         sift_f2a_scpool_write_init((out.block_wr.as_mut_ptr()).cast(), blk_pool);
-    }
-    let mcxt = sift_host_current_mcxt();
-    // SAFETY: initializes `dir_pool`.
-    crate::try_status!(unsafe { sift_f2a_scpool_init_entries(dir_pool, mcxt, err) });
-    // SAFETY: adjusts limit when `temp_file_limit == 0`.
-    if unsafe { sift_f2a_temp_file_limit() } == 0 {
-        // SAFETY: sets directory pool limit.
-        unsafe { sift_f2a_scpool_set_limit(dir_pool, budget as u64) };
-    }
-    // SAFETY: attaches pool budget to `dir_pool`.
-    unsafe { sift_f2a_scpool_attach_budget(dir_pool, pool_budget) };
-    // SAFETY: initializes `blk_pool`.
-    crate::try_status!(unsafe {
-        sift_f2a_scpool_init_blk(blk_pool, mcxt, budget as u64, SIFT_SCOPE_SPILL_BLK, 1, err)
-    });
-    // SAFETY: attaches pool budget and seals `cubes_pool`.
-    unsafe {
-        sift_f2a_scpool_attach_budget(blk_pool, pool_budget);
-    }
-    // SAFETY: seals `cubes_pool`.
-    crate::try_status!(unsafe { sift_f2a_scpool_seal(cubes_pool, err) });
 
-    // SAFETY: `k` and `rec` are valid.
-    let (kr, recr) = unsafe { (&mut *k, &mut *rec) };
-    let block_wr_ptr = out.block_wr.as_mut_ptr().cast::<c_void>();
-    // SAFETY: writes `l2_all` cube to `out.block_wr`.
-    crate::try_status!(unsafe {
-        write_cube(
+        let mcxt = sift_host_current_mcxt();
+        crate::try_status!(sift_f2a_scpool_init_entries(dir_pool, mcxt, err));
+        if sift_f2a_temp_file_limit() == 0 {
+            sift_f2a_scpool_set_limit(dir_pool, budget as u64);
+        }
+        sift_f2a_scpool_attach_budget(dir_pool, pool_budget);
+        crate::try_status!(sift_f2a_scpool_init_blk(
+            blk_pool,
+            mcxt,
+            budget as u64,
+            SIFT_SCOPE_SPILL_BLK,
+            1,
+            err
+        ));
+
+        sift_f2a_scpool_attach_budget(blk_pool, pool_budget);
+
+        crate::try_status!(sift_f2a_scpool_seal(cubes_pool, err));
+
+        let (kr, recr) = (&mut *k, &mut *rec);
+        let block_wr_ptr = out.block_wr.as_mut_ptr().cast::<c_void>();
+        crate::try_status!(write_cube(
             block_wr_ptr.cast(),
             &kr.l2_all,
             &mut recr.root.all_cube_len,
             err,
-        )
-    });
-    if !recr.excl.is_null() {
-        // SAFETY: `out.st.*` and `recr.excl` are valid.
-        let ex = unsafe { &*recr.excl };
-        // SAFETY: reads key ordinal and writer lengths.
-        out.excl.key_ord = unsafe { *out.st.nkeys };
-        // SAFETY: reads excl writer length.
-        out.excl.all_off = unsafe { sift_f2a_write_len(out.st.excl_wr) };
-        // SAFETY: writes excl all cube.
-        crate::try_status!(unsafe {
-            write_cube(out.st.excl_wr, &ex.all, &mut out.excl.all_len, err)
-        });
-        // SAFETY: copies excl metadata.
-        unsafe {
+        ));
+        if !recr.excl.is_null() {
+            let ex = &*recr.excl;
+            out.excl.key_ord = *out.st.nkeys;
+            out.excl.all_off = sift_f2a_write_len(out.st.excl_wr);
+            crate::try_status!(write_cube(
+                out.st.excl_wr,
+                &ex.all,
+                &mut out.excl.all_len,
+                err
+            ));
+
             out.excl.year_dir_off = *out.st.nexcl_years;
             out.excl.month_dir_off = *out.st.nexcl_months;
-        }
-        out.excl.ring_excl_mask = ex.ring_excl_mask;
-    }
 
-    let mut cubes_sec = crate::f2::cube::empty_section();
-    // SAFETY: gets section view of `cubes_pool`.
-    unsafe { sift_f2a_scpool_section(cubes_pool, &mut cubes_sec) };
-    // SAFETY: merges time cells.
-    let st = unsafe { merge_time(&mut out, shape, &order_sec, &cubes_sec, err) };
-    if !st.is_ok() {
-        if out.have_year {
-            // SAFETY: frees leaked year cube on error.
-            unsafe { sift_scube_free(&mut out.year.cube) };
+            out.excl.ring_excl_mask = ex.ring_excl_mask;
         }
-        return st;
-    }
-    if !recr.excl.is_null() {
-        // SAFETY: appends excl key descriptor.
-        crate::try_status!(unsafe {
-            sift_f2a_scpool_append(
+
+        let mut cubes_sec = crate::f2::cube::empty_section();
+        sift_f2a_scpool_section(cubes_pool, &mut cubes_sec);
+        let st = merge_time(&mut out, shape, &order_sec, &cubes_sec, err);
+        if !st.is_ok() {
+            if out.have_year {
+                sift_scube_free(&mut out.year.cube);
+            }
+            return st;
+        }
+        if !recr.excl.is_null() {
+            crate::try_status!(sift_f2a_scpool_append(
                 out.st.excl_key_pool,
                 ptr::from_ref(&out.excl).cast::<c_void>(),
                 size_of::<SiftScopeExclKeyC>() as u64,
                 err,
-            )
-        });
-        // SAFETY: increments `nexcl_keys`.
-        unsafe { *out.st.nexcl_keys += 1 };
-        recr.excl = ptr::null_mut();
-    }
+            ));
+            *out.st.nexcl_keys += 1;
+            recr.excl = ptr::null_mut();
+        }
 
-    let mut dir_sec = crate::f2::cube::empty_section();
-    // SAFETY: gets section view of `dir_pool`.
-    unsafe { sift_f2a_scpool_section(dir_pool, &mut dir_sec) };
-    // SAFETY: reads block length.
-    let blk_len0 = unsafe { sift_f2a_write_len(block_wr_ptr.cast()) };
-    if blk_len0 + dir_sec.len > u64::from(u32::MAX) {
-        return set_err_hint(
-            err,
-            SiftStatus::ErrLimit,
-            "scope summary level-2 block exceeds 4 GiB",
-            "Narrow the timestamp range per scope key.",
-        );
-    }
-    if dir_sec.len > 0 {
-        recr.root.flags |= SIFT_L2_HAS_MONTHS;
-        recr.root.month_dir_off = blk_len0 as u32;
-        // SAFETY: streams directory into block writer.
-        crate::try_status!(unsafe {
-            sift_f2a_scope_stream_range(
+        let mut dir_sec = crate::f2::cube::empty_section();
+        sift_f2a_scpool_section(dir_pool, &mut dir_sec);
+        let blk_len0 = sift_f2a_write_len(block_wr_ptr.cast());
+        if blk_len0 + dir_sec.len > u64::from(u32::MAX) {
+            return set_err_hint(
+                err,
+                SiftStatus::ErrLimit,
+                "scope summary level-2 block exceeds 4 GiB",
+                "Narrow the timestamp range per scope key.",
+            );
+        }
+        if dir_sec.len > 0 {
+            recr.root.flags |= SIFT_L2_HAS_MONTHS;
+            recr.root.month_dir_off = blk_len0 as u32;
+            crate::try_status!(sift_f2a_scope_stream_range(
                 block_wr_ptr.cast(),
                 ptr::from_ref(&dir_sec),
                 0,
                 dir_sec.len,
                 err,
-            )
-        });
-    }
-    // SAFETY: seals `blk_pool`.
-    crate::try_status!(unsafe { sift_f2a_scpool_seal(blk_pool, err) });
-    let mut blk_sec = crate::f2::cube::empty_section();
-    // SAFETY: gets section view of `blk_pool` and sets `rec->l2section` / `rec->l2block_len`.
-    unsafe {
+            ));
+        }
+        crate::try_status!(sift_f2a_scpool_seal(blk_pool, err));
+        let mut blk_sec = crate::f2::cube::empty_section();
+
         sift_f2a_scpool_section(blk_pool, &mut blk_sec);
         let final_len = sift_f2a_write_len(block_wr_ptr.cast()) as u32;
         sift_f2a_sbld_key_rec_set_l2(rec, &blk_sec, final_len);
+
+        crate::try_status!(sift_f2a_scpool_close(dir_pool, false, err));
+        crate::try_status!(sift_f2a_scpool_close(cubes_pool, false, err));
+        sift_f2a_scsort_close(order_sort, err)
     }
-    // SAFETY: closes temporary pools and sort.
-    crate::try_status!(unsafe { sift_f2a_scpool_close(dir_pool, false, err) });
-    // SAFETY: closes `cubes_pool`.
-    crate::try_status!(unsafe { sift_f2a_scpool_close(cubes_pool, false, err) });
-    // SAFETY: closes `order_sort`.
-    unsafe { sift_f2a_scsort_close(order_sort, err) }
 }
 
 /* ---- build_end_close.c + sift_sbld_end_close / sift_sbld_key_reset_cb ---- */

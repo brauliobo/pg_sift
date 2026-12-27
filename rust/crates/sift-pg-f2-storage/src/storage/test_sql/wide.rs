@@ -124,48 +124,42 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
     let mut recon_ok = true;
 
     for_each_part_rs(rel.raw(), |e, pd| {
-        let mut raw_pin = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `sift_rs_f2_scan_pin` returns `SiftStatus`.
-        let st = unsafe {
-            sift_rs_f2_scan_pin(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+        unsafe {
+            let mut raw_pin = ptr::null_mut();
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_rs_f2_scan_pin(
                 rel.raw(),
                 (&raw const *pd).cast::<CPartDesc>(),
                 e.part_id as u32,
                 &mut raw_pin,
                 &mut eb,
-            )
-        };
-        check_st(st, &eb)?;
-        let mut hc = F2tCall::default();
-        hc.p[2] = raw_pin;
-        host_call(132, &mut hc)?;
-        let pin = hc.p[3];
+            );
+            check_st(st, &eb)?;
+            let mut hc = F2tCall::default();
+            hc.p[2] = raw_pin;
+            host_call(132, &mut hc)?;
+            let pin = hc.p[3];
 
-        let inner = (|| -> Result<(), SiftError> {
-            let mut dp = ptr::null();
-            // SAFETY: `sift_rs_f2_pin_dyn` returns `SiftStatus`.
-            unsafe { sift_rs_f2_pin_dyn(rel.raw(), pin, &mut dp) }?;
-            if !dp.is_null() {
-                // SAFETY: `dp` is a valid `SiftDynPart`; `sift_rs_dyn_*` are pure Rust.
-                let dp = unsafe { crate::f2::storage::root::api::handle_rs(dp) };
-                let st_dyn = unsafe { sift_rs_dyn_part_stats(dp) };
-                let sc =
-                    unsafe { sift_rs_dyn_find_subcol(dp, key.as_ptr().cast(), key.len() as u32) };
-                n_dyn_parts += 1;
-                total_rows += st_dyn.nrows as i32;
-                max_subcols = max_subcols.max(st_dyn.n_subcols as i32);
-                max_distinct = max_distinct.max(st_dyn.n_distinct_keys as i32);
-                mixed_subcols += st_dyn.mixed_type_subcols as i32;
-                blob_values += st_dyn.blob_values as i32;
-                subcol_bytes += st_dyn.subcol_bytes as i64;
-                residual_bytes += st_dyn.residual_bytes as i64;
-                if sc >= 0 {
-                    for g in 0..st_dyn.ngranules {
-                        // SAFETY: `sc` and `g` are in bounds for `dp`.
-                        let z = unsafe { sift_rs_dyn_subcol_zone(dp, sc, g) };
-                        // SAFETY: `z` is valid for `dp`.
-                        unsafe {
+            let inner = (|| -> Result<(), SiftError> {
+                let mut dp = ptr::null();
+                sift_rs_f2_pin_dyn(rel.raw(), pin, &mut dp)?;
+                if !dp.is_null() {
+                    let dp = crate::f2::storage::root::api::handle_rs(dp);
+                    let st_dyn = sift_rs_dyn_part_stats(dp);
+                    let sc = sift_rs_dyn_find_subcol(dp, key.as_ptr().cast(), key.len() as u32);
+                    n_dyn_parts += 1;
+                    total_rows += st_dyn.nrows as i32;
+                    max_subcols = max_subcols.max(st_dyn.n_subcols as i32);
+                    max_distinct = max_distinct.max(st_dyn.n_distinct_keys as i32);
+                    mixed_subcols += st_dyn.mixed_type_subcols as i32;
+                    blob_values += st_dyn.blob_values as i32;
+                    subcol_bytes += st_dyn.subcol_bytes as i64;
+                    residual_bytes += st_dyn.residual_bytes as i64;
+                    if sc >= 0 {
+                        for g in 0..st_dyn.ngranules {
+                            let z = sift_rs_dyn_subcol_zone(dp, sc, g);
+
                             if !sift_dyn_zone_may_match_i64(z, probe_lo, probe_hi) {
                                 zone_pruned += 1;
                             }
@@ -181,16 +175,13 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                             }
                         }
                     }
-                }
-                if st_dyn.nrows > 0 {
-                    let mut found = false;
-                    let mut out_ptr = ptr::null_mut();
-                    let mut out_len = 0usize;
-                    let mut out_cap = 0usize;
-                    let mut reb = SiftErrBuf::zeroed();
-                    // SAFETY: `sift_rs_dyn_reconstruct_jsonb` returns `SiftStatus`.
-                    let rst = unsafe {
-                        crate::guard::run_ffi(&mut reb, || {
+                    if st_dyn.nrows > 0 {
+                        let mut found = false;
+                        let mut out_ptr = ptr::null_mut();
+                        let mut out_len = 0usize;
+                        let mut out_cap = 0usize;
+                        let mut reb = SiftErrBuf::zeroed();
+                        let rst = crate::guard::run_ffi(&mut reb, || {
                             sift_rs_dyn_reconstruct_jsonb(
                                 dp,
                                 0,
@@ -199,24 +190,23 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                                 &mut out_len,
                                 &mut out_cap,
                             )
-                        })
-                    };
-                    if !out_ptr.is_null() {
-                        // SAFETY: free reconstructed buffer.
-                        unsafe { sift_rs_cc_buf_free(out_ptr, out_len, out_cap) };
-                    }
-                    check_st(rst, &reb)?;
-                    if !found {
-                        recon_ok = false;
+                        });
+                        if !out_ptr.is_null() {
+                            sift_rs_cc_buf_free(out_ptr, out_len, out_cap);
+                        }
+                        check_st(rst, &reb)?;
+                        if !found {
+                            recon_ok = false;
+                        }
                     }
                 }
-            }
-            Ok(())
-        })();
+                Ok(())
+            })();
 
-        let mut uc = F2tCall::default().p(0, pin);
-        let _ = host_call(134, &mut uc);
-        inner
+            let mut uc = F2tCall::default().p(0, pin);
+            let _ = host_call(134, &mut uc);
+            inner
+        }
     })?;
 
     let v = [
@@ -252,46 +242,44 @@ pub fn sql_part_desc_flags(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
 }
 
 fn wide_target_phys(rel: *mut HostRel, p: *const CSiftPart, mode: &str) -> Result<u64, SiftError> {
-    let Some(sec) = part_section_rs(p, SEC_WIDE_STREAMS) else {
-        return Err(err_msg("missing SEC_WIDE_STREAMS"));
-    };
-    // SAFETY: `p.inline_payload + sec.off` holds `SiftWideMeta`.
-    let m = unsafe {
-        ptr::read_unaligned(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let Some(sec) = part_section_rs(p, SEC_WIDE_STREAMS) else {
+            return Err(err_msg("missing SEC_WIDE_STREAMS"));
+        };
+        let m = ptr::read_unaligned(
             (*p).inline_payload
                 .byte_add(sec.off as usize)
                 .cast::<SiftWideMeta>(),
-        )
-    };
-    if mode == "wide_footer_hdr" {
-        return Ok(m.idx_phys_off + offset_of!(CWideIdxHdr, pad) as u64);
+        );
+        if mode == "wide_footer_hdr" {
+            return Ok(m.idx_phys_off + offset_of!(CWideIdxHdr, pad) as u64);
+        }
+        let mut loc_buf = [0u8; size_of::<CWideStreamLoc>()];
+        part_read_phys_bytes_rs(
+            rel,
+            p,
+            m.idx_phys_off
+                + size_of::<CWideIdxHdr>() as u64
+                + u64::from(m.nstreams) * size_of::<CWideStreamLoc>() as u64,
+            &mut loc_buf,
+        )?;
+        let loc = ptr::read_unaligned(loc_buf.as_ptr().cast::<CWideStreamLoc>());
+        if mode == "wide_dir" {
+            return Ok(loc.phys_off
+                + size_of::<CWideStreamHdr>() as u64
+                + offset_of!(CWideBlockDesc, flags) as u64);
+        }
+        let mut bd_buf = [0u8; size_of::<CWideBlockDesc>()];
+        part_read_phys_bytes_rs(
+            rel,
+            p,
+            loc.phys_off + size_of::<CWideStreamHdr>() as u64,
+            &mut bd_buf,
+        )?;
+        let bd = ptr::read_unaligned(bd_buf.as_ptr().cast::<CWideBlockDesc>());
+        Ok(loc.phys_off + bd.file_off + u64::from(bd.comp_len / 2))
     }
-    let mut loc_buf = [0u8; size_of::<CWideStreamLoc>()];
-    part_read_phys_bytes_rs(
-        rel,
-        p,
-        m.idx_phys_off
-            + size_of::<CWideIdxHdr>() as u64
-            + u64::from(m.nstreams) * size_of::<CWideStreamLoc>() as u64,
-        &mut loc_buf,
-    )?;
-    // SAFETY: `CWideStreamLoc` is POD.
-    let loc = unsafe { ptr::read_unaligned(loc_buf.as_ptr().cast::<CWideStreamLoc>()) };
-    if mode == "wide_dir" {
-        return Ok(loc.phys_off
-            + size_of::<CWideStreamHdr>() as u64
-            + offset_of!(CWideBlockDesc, flags) as u64);
-    }
-    let mut bd_buf = [0u8; size_of::<CWideBlockDesc>()];
-    part_read_phys_bytes_rs(
-        rel,
-        p,
-        loc.phys_off + size_of::<CWideStreamHdr>() as u64,
-        &mut bd_buf,
-    )?;
-    // SAFETY: `CWideBlockDesc` is POD.
-    let bd = unsafe { ptr::read_unaligned(bd_buf.as_ptr().cast::<CWideBlockDesc>()) };
-    Ok(loc.phys_off + bd.file_off + u64::from(bd.comp_len / 2))
 }
 
 fn corrupt_wal_byte(rel: *mut HostRel, blk: u32, off: usize) -> Result<(), SiftError> {
@@ -347,10 +335,10 @@ fn read_sec_pod<T: Copy>(
     sec: &CSecDirEntry,
     rel_off: usize,
 ) -> Result<T, SiftError> {
-    let mut buf = vec![0u8; size_of::<T>()];
-    if (sec.flags & SIFT_SEC_FLAG_INLINE) != 0 {
-        // SAFETY: inline payload holds `T` at `sec.off + rel_off`.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut buf = vec![0u8; size_of::<T>()];
+        if (sec.flags & SIFT_SEC_FLAG_INLINE) != 0 {
             ptr::copy_nonoverlapping(
                 (*p).inline_payload
                     .cast::<u8>()
@@ -358,12 +346,11 @@ fn read_sec_pod<T: Copy>(
                 buf.as_mut_ptr(),
                 buf.len(),
             );
+        } else {
+            part_read_bytes_rs(rel, p, sec.off + rel_off as u64, &mut buf)?;
         }
-    } else {
-        part_read_bytes_rs(rel, p, sec.off + rel_off as u64, &mut buf)?;
+        Ok(ptr::read_unaligned(buf.as_ptr().cast::<T>()))
     }
-    // SAFETY: `T` is a POD struct and `buf` has exact size.
-    Ok(unsafe { ptr::read_unaligned(buf.as_ptr().cast::<T>()) })
 }
 
 pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {

@@ -166,9 +166,7 @@ pub unsafe extern "C" fn sift_col_rel_file_view(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_rel_file_view_close(v: *mut c_void) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| access::sift_cm_free_view(v, eb));
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| access::sift_cm_free_view(v, eb)) };
 }
 
 #[unsafe(no_mangle)]
@@ -203,8 +201,8 @@ pub unsafe extern "C" fn sift_col_rel_private(
     };
     #[cfg(feature = "testing")]
     unsafe {
-        crate::pg_prim::sift_col_test_inval(idx);
-    }
+        crate::pg_prim::sift_col_test_inval(idx)
+    };
     r
 }
 
@@ -228,9 +226,7 @@ pub unsafe extern "C" fn sift_col_peer_open(oid: u32) -> *mut c_void {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_peer_close(p: *mut c_void) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| access::sift_cm_close_relation(p, eb));
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| access::sift_cm_close_relation(p, eb)) };
 }
 
 #[unsafe(no_mangle)]
@@ -265,8 +261,8 @@ pub unsafe extern "C" fn sift_col_att_expr(idx: *mut HostRel, attno: c_int) -> *
     let ha = unsafe { *indkeys.add((attno - 1) as usize) };
     #[cfg(feature = "testing")]
     unsafe {
-        crate::pg_prim::sift_col_test_inval(idx);
-    }
+        crate::pg_prim::sift_col_test_inval(idx)
+    };
     let c_b0: bool;
     let c_i1: i64;
     let mut c_i2: i64 = 0;

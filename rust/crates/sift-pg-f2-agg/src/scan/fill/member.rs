@@ -130,7 +130,7 @@ fn str_view_eq(v: &CSiftStrView, name: &[u8]) -> bool {
 }
 
 #[inline]
-pub(super) unsafe fn tests_key(c: &CAggCol) -> bool {
+pub(super) fn tests_key(c: &CAggCol) -> bool {
     // SAFETY: `c.member` is valid for member columns.
     unsafe { (*c.member).group >= 0 && !(*c.member).key_datum.is_null() }
 }
@@ -507,7 +507,7 @@ pub(super) unsafe fn cut_cell(
     }
 }
 
-pub(super) unsafe fn leaf_cell(s: &CAggScan, v: &CColView, i: usize) -> Cell {
+pub(super) fn leaf_cell(s: &CAggScan, v: &CColView, i: usize) -> Cell {
     // SAFETY: `v` covers `i`.
     unsafe {
         if !*v.isnull.add(i) && v.kind == SIFT_CELL_STR {

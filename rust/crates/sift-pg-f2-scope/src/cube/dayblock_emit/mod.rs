@@ -67,21 +67,20 @@ unsafe fn stream_cube(
     opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    let mut cb = Vec::new();
-    // SAFETY: serializes cube.
-    let st =
-        unsafe { scube_write_ex_vec(&mut cb, cube, opt, ext_top2_key_min(cube.row_count), err) };
-    if !st.is_ok() {
-        return Err(st);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut cb = Vec::new();
+        let st = scube_write_ex_vec(&mut cb, cube, opt, ext_top2_key_min(cube.row_count), err);
+        if !st.is_ok() {
+            return Err(st);
+        }
+        let len = cb.len() as u32;
+        let st = sift_f2a_scope_write(out, cb.as_ptr().cast::<c_void>(), u64::from(len), err);
+        if !st.is_ok() {
+            return Err(st);
+        }
+        Ok(len)
     }
-    let len = cb.len() as u32;
-    // SAFETY: writes cube bytes.
-    let st =
-        unsafe { sift_f2a_scope_write(out, cb.as_ptr().cast::<c_void>(), u64::from(len), err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
-    Ok(len)
 }
 
 unsafe fn copy_or_rebind_cube(
@@ -93,60 +92,59 @@ unsafe fn copy_or_rebind_cube(
     opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    if len == 0 {
-        return Ok(0);
-    }
-    let can_stream = if opt.is_null() {
-        let mut ds = ptr::null();
-        let mut gs = ptr::null();
-        let mut od = ptr::null();
-        let mut c0 = ptr::null_mut();
-        let mut c1 = ptr::null_mut();
-        // SAFETY: queries optional stream lengths.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if len == 0 {
+            return Ok(0);
+        }
+        let can_stream = if opt.is_null() {
+            let mut ds = ptr::null();
+            let mut gs = ptr::null();
+            let mut od = ptr::null();
+            let mut c0 = ptr::null_mut();
+            let mut c1 = ptr::null_mut();
+
             sift_f2a_meta_opt_info(m, &mut ds, &mut gs, &mut od, &mut c0, &mut c1);
             (*ds).len == 0 && (*gs).len == 0
+        } else {
+            (*opt).base_src == m
+        };
+        if can_stream {
+            crate::check_status(sift_f2a_scope_stream_range(
+                out,
+                sec,
+                off,
+                u64::from(len),
+                err,
+            ))?;
+            return Ok(len);
         }
-    } else {
-        // SAFETY: `opt` is non-null.
-        unsafe { (*opt).base_src == m }
-    };
-    if can_stream {
-        // SAFETY: streams range verbatim.
-        crate::check_status(unsafe {
-            sift_f2a_scope_stream_range(out, sec, off, u64::from(len), err)
-        })?;
-        return Ok(len);
-    }
-    let mut cb = Vec::new();
-    // SAFETY: rebinds cube into `cb`.
-    crate::check_status(unsafe { opt_rebind_cube_vec(&mut cb, m, sec, off, len, opt, err) })?;
-    let out_len = cb.len() as u32;
-    if out_len == len {
-        // SAFETY: views section bytes.
-        let (owned, prev) = unsafe { crate::f2::cube::bytes_view(sec, off, u64::from(len), err)? };
-        // SAFETY: `prev` spans `len` bytes.
-        let same =
-            unsafe { slice::from_raw_parts(prev.cast::<u8>(), len as usize) } == cb.as_slice();
-        if !owned.is_null() {
-            // SAFETY: frees view buffer.
-            unsafe { pfree(owned) };
+        let mut cb = Vec::new();
+        crate::check_status(opt_rebind_cube_vec(&mut cb, m, sec, off, len, opt, err))?;
+        let out_len = cb.len() as u32;
+        if out_len == len {
+            let (owned, prev) = crate::f2::cube::bytes_view(sec, off, u64::from(len), err)?;
+            let same = slice::from_raw_parts(prev.cast::<u8>(), len as usize) == cb.as_slice();
+            if !owned.is_null() {
+                pfree(owned);
+            }
+            if same {
+                crate::check_status(sift_f2a_scope_stream_range(
+                    out,
+                    sec,
+                    off,
+                    u64::from(len),
+                    err,
+                ))?;
+                return Ok(out_len);
+            }
         }
-        if same {
-            // SAFETY: streams verbatim.
-            crate::check_status(unsafe {
-                sift_f2a_scope_stream_range(out, sec, off, u64::from(len), err)
-            })?;
-            return Ok(out_len);
+        let st = sift_f2a_scope_write(out, cb.as_ptr().cast::<c_void>(), u64::from(out_len), err);
+        if !st.is_ok() {
+            return Err(st);
         }
+        Ok(out_len)
     }
-    // SAFETY: writes rebound bytes.
-    let st =
-        unsafe { sift_f2a_scope_write(out, cb.as_ptr().cast::<c_void>(), u64::from(out_len), err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
-    Ok(out_len)
 }
 
 unsafe fn read_sec_footer(
@@ -348,13 +346,12 @@ pub unsafe fn sift_rs_f2a_emit_years_key(
     opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `r` is valid.
-    let rr = unsafe { &*r };
-    if rr.l2_years.is_null() {
-        if !rr.from.is_null() && rr.root.nmonths > 1 {
-            // SAFETY: copies year cells from base summary.
-            return unsafe {
-                copy_year_from_meta(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rr = &*r;
+        if rr.l2_years.is_null() {
+            if !rr.from.is_null() && rr.root.nmonths > 1 {
+                return copy_year_from_meta(
                     rr.from,
                     rr.from_ord,
                     key_ord,
@@ -366,15 +363,12 @@ pub unsafe fn sift_rs_f2a_emit_years_key(
                     dir_mcxt,
                     opt,
                     err,
-                )
-            };
+                );
+            }
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `rr.l2_years` is non-null.
-    let yt = unsafe { &*rr.l2_years };
-    // SAFETY: streams year cells.
-    unsafe {
+        let yt = &*rr.l2_years;
+
         excl::emit_year_table_cells(
             key_ord, yt, out, base, cells, nc, cap, 64, dir_mcxt, opt, err,
         )
@@ -388,39 +382,33 @@ unsafe fn write_dir_tail<T>(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let f = [n, 0u32];
-    // SAFETY: pads output to 8 bytes.
-    let st = unsafe { sift_f2a_scope_write_pad(out, err) };
-    if !st.is_ok() {
-        // SAFETY: frees `dir`.
-        unsafe { pfree(dir) };
-        return st;
-    }
-    // SAFETY: reads pool length.
-    let pool = unsafe { sift_f2a_write_len(out) } - base;
-    let mut st = SiftStatus::Ok;
-    if n > 0 {
-        // SAFETY: writes directory entries.
-        st = unsafe {
-            sift_f2a_scope_write(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let f = [n, 0u32];
+        let st = sift_f2a_scope_write_pad(out, err);
+        if !st.is_ok() {
+            pfree(dir);
+            return st;
+        }
+        let pool = sift_f2a_write_len(out) - base;
+        let mut st = SiftStatus::Ok;
+        if n > 0 {
+            st = sift_f2a_scope_write(
                 out,
                 dir.cast::<c_void>(),
                 u64::from(n) * (size_of::<T>() as u64),
                 err,
-            )
-        };
+            );
+        }
+        if st.is_ok() {
+            st = sift_f2a_scope_write(out, f.as_ptr().cast::<c_void>(), 8, err);
+        }
+        if st.is_ok() {
+            st = sift_f2a_scope_write(out, ptr::from_ref(&pool).cast::<c_void>(), 8, err);
+        }
+        pfree(dir);
+        st
     }
-    if st.is_ok() {
-        // SAFETY: writes footer count.
-        st = unsafe { sift_f2a_scope_write(out, f.as_ptr().cast::<c_void>(), 8, err) };
-    }
-    if st.is_ok() {
-        // SAFETY: writes pool length.
-        st = unsafe { sift_f2a_scope_write(out, ptr::from_ref(&pool).cast::<c_void>(), 8, err) };
-    }
-    // SAFETY: frees `dir`.
-    unsafe { pfree(dir) };
-    st
 }
 
 unsafe fn emit_dir_section<T>(
@@ -429,22 +417,22 @@ unsafe fn emit_dir_section<T>(
     err: *mut SiftErrBuf,
     mut emit_one: impl FnMut(u32, u64, *mut *mut T, *mut u32, *mut u32, *mut HostMemCtx) -> SiftStatus,
 ) -> SiftStatus {
-    // SAFETY: reads starting offset and current MemoryContext.
-    let base = unsafe { sift_f2a_write_len(out) };
-    let mcxt = sift_host_current_mcxt();
-    let mut dir = ptr::null_mut();
-    let mut n = 0u32;
-    let mut cap = 0u32;
-    for i in 0..nrecs {
-        let st = emit_one(i, base, &mut dir, &mut n, &mut cap, mcxt);
-        if !st.is_ok() {
-            // SAFETY: frees `dir` on error.
-            unsafe { pfree(dir) };
-            return st;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let base = sift_f2a_write_len(out);
+        let mcxt = sift_host_current_mcxt();
+        let mut dir = ptr::null_mut();
+        let mut n = 0u32;
+        let mut cap = 0u32;
+        for i in 0..nrecs {
+            let st = emit_one(i, base, &mut dir, &mut n, &mut cap, mcxt);
+            if !st.is_ok() {
+                pfree(dir);
+                return st;
+            }
         }
+        write_dir_tail(out, base, dir, n, err)
     }
-    // SAFETY: writes directory tail and frees `dir`.
-    unsafe { write_dir_tail(out, base, dir, n, err) }
 }
 
 /// FFI entrypoint for `sift_emit_years`.

@@ -51,7 +51,7 @@ pub use crate::shared::SiftColSchema;
 ///
 /// # Safety
 /// Must be called on a host thread with an active memory context.
-pub(crate) unsafe fn host_alloc_cstr(s: &str) -> *const c_char {
+pub(crate) fn host_alloc_cstr(s: &str) -> *const c_char {
     let bytes = s.as_bytes();
     // SAFETY: allocates in host memory context and copies NUL-terminated bytes.
     unsafe {
@@ -91,7 +91,7 @@ pub(crate) unsafe fn cstr_str<'a>(p: *const c_char) -> &'a str {
 ///
 /// # Safety
 /// `d.name` and `d.path` must be null or valid NUL-terminated C strings.
-pub(crate) unsafe fn c_col_to_safe(d: &SiftColDef) -> ColDef {
+pub(crate) fn c_col_to_safe(d: &SiftColDef) -> ColDef {
     // SAFETY: `d.name` and `d.path` are null or NUL-terminated per caller contract.
     let (name_b, path_b) = unsafe { (cstr_bytes(d.name), cstr_bytes(d.path)) };
     let mut flags = 0u32;
@@ -148,17 +148,14 @@ pub(crate) unsafe fn c_col_to_safe(d: &SiftColDef) -> ColDef {
 /// # Safety
 /// `s` must be null or point to a valid `SiftColSchema`.
 pub(crate) unsafe fn c_schema_to_safe(s: *const SiftColSchema) -> Option<ColSchema> {
-    // SAFETY: `s` is null or valid per caller contract.
-    let sr = unsafe { s.as_ref() }?;
-    let n = sr.ncols.max(0) as usize;
-    // SAFETY: `sr.cols` holds `n` valid entries when non-null.
-    let cols_c = unsafe { opt_slice(sr.cols, n) };
-    let cols = cols_c
-        .iter()
-        // SAFETY: each `SiftColDef` in `cols_c` has valid C strings.
-        .map(|d| unsafe { c_col_to_safe(d) })
-        .collect();
-    Some(ColSchema { cols })
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sr = s.as_ref()?;
+        let n = sr.ncols.max(0) as usize;
+        let cols_c = opt_slice(sr.cols, n);
+        let cols = cols_c.iter().map(|d| c_col_to_safe(d)).collect();
+        Some(ColSchema { cols })
+    }
 }
 
 fn copy_slice_to_arr(src: &[i32], dst: &mut [c_int], count_out: &mut c_int) {
@@ -192,33 +189,33 @@ pub unsafe extern "C" fn sift_preagg_decl_parse(
     decl: *mut SiftPreaggDecl,
     off: *mut bool,
 ) -> *const c_char {
-    // SAFETY: `decl` and `off` are writable; `opt` and `schema` are valid per caller contract.
-    let (bytes, safe_schema, limits) = unsafe {
-        ptr::write_bytes(decl, 0, 1);
-        *off = false;
-        let b = cstr_bytes(opt);
-        let sc = c_schema_to_safe(schema);
-        let lim = DeclLimits {
-            max_dims: sift_f2c_limit_preagg_dims().max(0) as usize,
-            max_meas: sift_f2c_limit_preagg_meas().max(0) as usize,
-            max_rleaves: sift_f2c_limit_preagg_rleaves().max(0) as usize,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (bytes, safe_schema, limits) = {
+            ptr::write_bytes(decl, 0, 1);
+            *off = false;
+            let b = cstr_bytes(opt);
+            let sc = c_schema_to_safe(schema);
+            let lim = DeclLimits {
+                max_dims: sift_f2c_limit_preagg_dims().max(0) as usize,
+                max_meas: sift_f2c_limit_preagg_meas().max(0) as usize,
+                max_rleaves: sift_f2c_limit_preagg_rleaves().max(0) as usize,
+            };
+            (b, sc, lim)
         };
-        (b, sc, lim)
-    };
-    match parse_decl(bytes, safe_schema.as_ref(), strict, limits) {
-        Ok((parsed, is_off)) => {
-            // SAFETY: `decl` and `off` are valid and writable per caller contract.
-            let (d, o) = unsafe { (&mut *decl, &mut *off) };
-            *o = is_off;
-            copy_slice_to_arr(&parsed.dims, &mut d.dim, &mut d.ndims);
-            copy_slice_to_arr(&parsed.meas, &mut d.meas, &mut d.nmeas);
-            copy_slice_to_arr(&parsed.dist, &mut d.dist, &mut d.ndist);
-            copy_slice_to_arr(&parsed.rdims, &mut d.rdim, &mut d.nrdims);
-            copy_slice_to_arr(&parsed.rmeas, &mut d.rmeas, &mut d.nrmeas);
-            ptr::null()
+        match parse_decl(bytes, safe_schema.as_ref(), strict, limits) {
+            Ok((parsed, is_off)) => {
+                let (d, o) = (&mut *decl, &mut *off);
+                *o = is_off;
+                copy_slice_to_arr(&parsed.dims, &mut d.dim, &mut d.ndims);
+                copy_slice_to_arr(&parsed.meas, &mut d.meas, &mut d.nmeas);
+                copy_slice_to_arr(&parsed.dist, &mut d.dist, &mut d.ndist);
+                copy_slice_to_arr(&parsed.rdims, &mut d.rdim, &mut d.nrdims);
+                copy_slice_to_arr(&parsed.rmeas, &mut d.rmeas, &mut d.nrmeas);
+                ptr::null()
+            }
+            Err(msg) => host_alloc_cstr(&msg),
         }
-        // SAFETY: active PG memory context.
-        Err(msg) => unsafe { host_alloc_cstr(&msg) },
     }
 }
 
@@ -235,8 +232,7 @@ pub(crate) unsafe fn sift_preagg_bucket_check(
     let (col, nm, cuts) = unsafe { (c_col_to_safe(&*d), cstr_str(name), [*cut, *cut.add(1)]) };
     match bucket_check(&col, nm, cuts) {
         Ok(()) => ptr::null(),
-        // SAFETY: active PG memory context.
-        Err(e) => unsafe { host_alloc_cstr(&e.to_string()) },
+        Err(e) => host_alloc_cstr(&e.to_string()),
     }
 }
 
@@ -273,8 +269,7 @@ pub unsafe extern "C" fn sift_preagg_buckets_parse(
             decl_ref.nbuckets = n as c_int;
             ptr::null()
         }
-        // SAFETY: active PG memory context.
-        Err(msg) => unsafe { host_alloc_cstr(&msg) },
+        Err(msg) => host_alloc_cstr(&msg),
     }
 }
 

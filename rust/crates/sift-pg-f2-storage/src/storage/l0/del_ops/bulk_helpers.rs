@@ -69,23 +69,24 @@ pub unsafe fn sift_rs_del_combine_recs(
     running_out: &mut *mut bool,
     out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let total = (n_in as i64) + (npend as i64);
-    if total >= i64::from(i32::MAX) {
-        return Err(limit_err(
-            format!(
-                "sift: a bulk delete of {n_in} rows meets {npend} pending deletes, more than {}",
-                i32::MAX - 1
-            ),
-            "Delete the rows in smaller batches.",
-        ));
-    }
-    let tot_u = total.max(0) as usize;
-    let rec_bytes = tot_u.max(1) * core::mem::size_of::<CPendDelRec>();
-    let recs_ptr = scope_alloc_huge(rec_bytes)?.cast::<CPendDelRec>();
-    let np = npend.max(0) as usize;
-    let ni = n_in.max(0) as usize;
-    // SAFETY: `recs_ptr` holds `tot_u` entries; `pend` holds `np` and `recs_in` holds `ni`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let total = (n_in as i64) + (npend as i64);
+        if total >= i64::from(i32::MAX) {
+            return Err(limit_err(
+                format!(
+                    "sift: a bulk delete of {n_in} rows meets {npend} pending deletes, more than {}",
+                    i32::MAX - 1
+                ),
+                "Delete the rows in smaller batches.",
+            ));
+        }
+        let tot_u = total.max(0) as usize;
+        let rec_bytes = tot_u.max(1) * core::mem::size_of::<CPendDelRec>();
+        let recs_ptr = scope_alloc_huge(rec_bytes)?.cast::<CPendDelRec>();
+        let np = npend.max(0) as usize;
+        let ni = n_in.max(0) as usize;
+
         let dst = raw_slice_mut(recs_ptr, tot_u);
         if np > 0 {
             dst[..np].copy_from_slice(raw_slice(pend, np));
@@ -93,19 +94,18 @@ pub unsafe fn sift_rs_del_combine_recs(
         if ni > 0 {
             dst[np..np + ni].copy_from_slice(raw_slice(recs_in, ni));
         }
+
+        let mut unp = 0;
+        sift_r3_pend_del_unpair(recs_ptr, tot_u as c_int, 0, keep_out, nkeep_out, &mut unp)?;
+        let run_ptr =
+            scope_alloc_huge((unp.max(1) as usize) * core::mem::size_of::<bool>())?.cast::<bool>();
+        let mut out_cnt = 0;
+        sift_r3_del_drop_aborted(recs_ptr, unp, run_ptr, &mut out_cnt)?;
+        *recs_out = recs_ptr;
+        *running_out = run_ptr;
+        *out_n = out_cnt;
+        Ok(())
     }
-    let mut unp = 0;
-    // SAFETY: unpairs update records in `recs_ptr[..tot_u]`.
-    unsafe { sift_r3_pend_del_unpair(recs_ptr, tot_u as c_int, 0, keep_out, nkeep_out, &mut unp) }?;
-    let run_ptr =
-        scope_alloc_huge((unp.max(1) as usize) * core::mem::size_of::<bool>())?.cast::<bool>();
-    let mut out_cnt = 0;
-    // SAFETY: drops aborted XIDs from `recs_ptr[..unp]` and populates `run_ptr`.
-    unsafe { sift_r3_del_drop_aborted(recs_ptr, unp, run_ptr, &mut out_cnt) }?;
-    *recs_out = recs_ptr;
-    *running_out = run_ptr;
-    *out_n = out_cnt;
-    Ok(())
 }
 
 /// # Safety
@@ -156,41 +156,36 @@ pub unsafe fn sift_rs_del_locate_part(
     unaborted_out: &mut bool,
     nm_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let mut part = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: opens `SiftPart` from descriptor `d`.
-    let st = unsafe { sift_r3_part_open_desc(rel, d, part_id as u32, &mut part, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let mut dir = ptr::null_mut();
-    // SAFETY: reads granule directory for `part`.
-    let st2 = unsafe { sift_r3_part_granule_dir(rel, part, &mut dir, &mut eb) };
-    if st2 != SiftStatus::Ok {
-        return Err(err_from_buf(st2, &eb));
-    }
-    // SAFETY: `part->hdr.ngranules` is at offset 48 of `SiftPart`.
-    let ng = unsafe { *part.byte_add(48).cast::<u32>() };
-    let grows = scope_alloc((ng.max(1) as usize) * 2, false)?.cast::<u16>();
-    // SAFETY: `dir` holds `ng` 64-byte `CGranuleDesc` entries (`nrows` at offset 12).
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut part = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_r3_part_open_desc(rel, d, part_id as u32, &mut part, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let mut dir = ptr::null_mut();
+        let st2 = sift_r3_part_granule_dir(rel, part, &mut dir, &mut eb);
+        if st2 != SiftStatus::Ok {
+            return Err(err_from_buf(st2, &eb));
+        }
+        let ng = *part.byte_add(48).cast::<u32>();
+        let grows = scope_alloc((ng.max(1) as usize) * 2, false)?.cast::<u16>();
+
         let dir_bytes = raw_slice(dir.cast::<u8>(), (ng as usize) * 64);
         let dst = raw_slice_mut(grows, ng as usize);
         for (g, slot) in dst.iter_mut().enumerate() {
             let off = g * 64 + 12;
             *slot = u16::from_ne_bytes([dir_bytes[off], dir_bytes[off + 1]]);
         }
-    }
-    // SAFETY: reads `d->dv_blk` from valid `CPartDesc`.
-    let dv_blk = unsafe { *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF) };
-    let mut dead = ptr::null_mut();
-    if dv_blk != INVALID_BLOCK_NUMBER {
-        // SAFETY: reads existing DV image for `d`.
-        unsafe { sift_r3_dv_image_read(rel, d, grows, unaborted_out, &mut dead) }?;
-    }
-    let mut nm = 0;
-    // SAFETY: locates all matching delete marks in `part`.
-    unsafe {
+
+        let dv_blk = *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF);
+        let mut dead = ptr::null_mut();
+        if dv_blk != INVALID_BLOCK_NUMBER {
+            sift_r3_dv_image_read(rel, d, grows, unaborted_out, &mut dead)?;
+        }
+        let mut nm = 0;
+
         sift_r3_del_locate(
             rel,
             part,
@@ -202,16 +197,15 @@ pub unsafe fn sift_rs_del_locate_part(
             dead.cast_const(),
             rm,
             &mut nm,
-        )
-    }?;
-    // SAFETY: writes output values.
-    unsafe {
+        )?;
+
         *ngranules_out = ng;
         *grows_out = grows;
         *dead_out = dead.cast_const();
         *nm_out = nm;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety

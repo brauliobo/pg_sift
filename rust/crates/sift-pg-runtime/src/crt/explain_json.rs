@@ -123,13 +123,13 @@ pub unsafe fn sift_explain_pct(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_explain_end(ln_ptr: *mut CExplainLine) {
-    // SAFETY: `ln_ptr` is valid.
-    let ln = unsafe { &mut *ln_ptr };
-    if ln.open {
-        append_str(&raw mut ln.buf, ")");
-    }
-    // SAFETY: emits text line (when non-empty) and frees `StringInfoData.data`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let ln = &mut *ln_ptr;
+        if ln.open {
+            append_str(&raw mut ln.buf, ")");
+        }
+
         if ln.buf.len > 0 {
             sift_r3_host_explain_prop_text(ln.es, ln.label, ln.buf.data);
         }

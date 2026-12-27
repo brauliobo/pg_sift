@@ -35,22 +35,21 @@ pub unsafe extern "C" fn sift_f1_spec_scan(
     scan: *const SiftF1ScanC,
     spec: *const c_void,
 ) -> SiftF1ScanC {
-    // SAFETY: zero-init or copy `scan`.
-    let mut out: SiftF1ScanC = if scan.is_null() {
-        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        unsafe { core::mem::zeroed() }
-    } else {
-        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        unsafe { *scan }
-    };
-    // SAFETY: `spec` points to a valid `SiftAggSpec`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut out: SiftF1ScanC = if scan.is_null() {
+            core::mem::zeroed()
+        } else {
+            *scan
+        };
+
         let sp = &*(spec as *const SiftAggSpecC);
         out.tid_range = sp.tid_range;
         out.tid_lo = sp.tid_lo;
         out.tid_hi = sp.tid_hi;
+
+        out
     }
-    out
 }
 
 /// Direct infallible C-ABI export for `SiftZoneOps.quals_keys`.
@@ -105,81 +104,72 @@ unsafe fn str_key(
     k: &ScanKeyDataC,
     out: &mut SiftSrcPruneC,
 ) -> Result<bool, SiftError> {
-    let (sk_flags, sk_attno, sk_strategy, sk_subtype, sk_collation, sk_arg) = (
-        k.sk_flags,
-        k.sk_attno,
-        k.sk_strategy,
-        k.sk_subtype,
-        k.sk_collation,
-        k.sk_argument,
-    );
-    // SAFETY: `lay` is valid.
-    let l = unsafe { sift_f1_att_leaf(lay, c_int::from(sk_attno)) };
-    if l.is_null() {
-        return Ok(false);
-    }
-    // SAFETY: `l` is non-null.
-    let lr = unsafe { &*l };
-    if lr.vtype != SCV_CODE
-        || lr.wide
-        || lr.lossy
-        || lr.astext
-        || lr.parent >= 0
-        || !lr.path.is_null()
-        || sk_strategy != BT_EQUAL_STRATEGY as u16
-        || sk_subtype != TEXTOID
-        || (sk_flags & SK_ISNULL as i32) != 0
-        || sk_collation == 0
-    {
-        return Ok(false);
-    }
-    // SAFETY: checks collation determinism via `SIFT_HOST_TRY`.
-    let is_det = unsafe { collation_is_det_try(sk_collation) }?;
-    if !is_det {
-        return Ok(false);
-    }
-    let mut one = sk_arg;
-    let mut vals: *mut usize = &mut one;
-    let mut nulls = ptr::null_mut();
-    let mut n: c_int = 1;
-    if (sk_flags & SK_SEARCHARRAY as i32) != 0 {
-        // SAFETY: deconstructs text[] datum via `SIFT_HOST_TRY`.
-        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        unsafe { deconstruct_text_array_try(sk_arg, &mut vals, &mut nulls, &mut n) }?;
-    }
-    // SAFETY: allocates in CurrentMemoryContext.
-    let strs = unsafe {
-        pg_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (sk_flags, sk_attno, sk_strategy, sk_subtype, sk_collation, sk_arg) = (
+            k.sk_flags,
+            k.sk_attno,
+            k.sk_strategy,
+            k.sk_subtype,
+            k.sk_collation,
+            k.sk_argument,
+        );
+        let l = sift_f1_att_leaf(lay, c_int::from(sk_attno));
+        if l.is_null() {
+            return Ok(false);
+        }
+        let lr = &*l;
+        if lr.vtype != SCV_CODE
+            || lr.wide
+            || lr.lossy
+            || lr.astext
+            || lr.parent >= 0
+            || !lr.path.is_null()
+            || sk_strategy != BT_EQUAL_STRATEGY as u16
+            || sk_subtype != TEXTOID
+            || (sk_flags & SK_ISNULL as i32) != 0
+            || sk_collation == 0
+        {
+            return Ok(false);
+        }
+        let is_det = collation_is_det_try(sk_collation)?;
+        if !is_det {
+            return Ok(false);
+        }
+        let mut one = sk_arg;
+        let mut vals: *mut usize = &mut one;
+        let mut nulls = ptr::null_mut();
+        let mut n: c_int = 1;
+        if (sk_flags & SK_SEARCHARRAY as i32) != 0 {
+            deconstruct_text_array_try(sk_arg, &mut vals, &mut nulls, &mut n)?;
+        }
+        let strs = pg_alloc(
             ptr::null_mut(),
             (n.max(1) as usize) * size_of::<SiftColValueC>(),
             8,
             true,
-        )?
-    } as *mut SiftColValueC;
-    // SAFETY: zero-init `out`.
-    *out = unsafe { core::mem::zeroed() };
-    out.leaf = lr.id;
-    out.strs = strs;
-    for i in 0..(n.max(0) as usize) {
-        // SAFETY: `nulls` is null or holds `n` entries.
-        if !nulls.is_null() && unsafe { *nulls.add(i) } {
-            continue;
-        }
-        let mut sptr = ptr::null();
-        // SAFETY: `vals[i]` is a valid text datum.
-        let slen: u32 = host_out(0, |output, err| unsafe {
-            text_datum_slice_try(*vals.add(i), &mut sptr, output, err)
-        })?;
-        let idx = out.nvals as usize;
-        // SAFETY: `idx < n`.
-        unsafe {
+        )? as *mut SiftColValueC;
+        *out = core::mem::zeroed();
+        out.leaf = lr.id;
+        out.strs = strs;
+        for i in 0..(n.max(0) as usize) {
+            if !nulls.is_null() && *nulls.add(i) {
+                continue;
+            }
+            let mut sptr = ptr::null();
+            let slen: u32 = host_out(0, |output, err| {
+                text_datum_slice_try(*vals.add(i), &mut sptr, output, err)
+            })?;
+            let idx = out.nvals as usize;
+
             let slot = &mut *strs.add(idx);
             slot.v = sptr as usize;
             slot.len = slen;
+
+            out.nvals += 1;
         }
-        out.nvals += 1;
+        Ok(out.nvals > 0)
     }
-    Ok(out.nvals > 0)
 }
 
 pub(crate) unsafe fn f1_key_scan_impl(
@@ -188,89 +178,81 @@ pub(crate) unsafe fn f1_key_scan_impl(
     nkeys: c_int,
     spec: *const c_void,
 ) -> Result<SiftF1ScanC, SiftError> {
-    let nprune: c_int = if spec.is_null() {
-        0
-    } else {
-        // SAFETY: `spec` points to a valid `SiftAggSpec`.
-        unsafe { (*(spec as *const SiftAggSpecC)).vqual_prune_n }
-    };
-    let cap = (nkeys.max(0) as usize)
-        + (nprune.max(0) as usize)
-        + SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS
-        + 1;
-    // SAFETY: allocates in CurrentMemoryContext.
-    let prunes = unsafe { pg_alloc(ptr::null_mut(), cap * size_of::<SiftSrcPruneC>(), 8, true)? }
-        as *mut SiftSrcPruneC;
-    // SAFETY: zero-init `SiftF1ScanC`.
-    let mut scan: SiftF1ScanC = unsafe { core::mem::zeroed() };
-    scan.prunes = prunes;
-
-    // SAFETY: fetches layout for `index`.
-    let lay = unsafe { rd_layout_try(f1_idx_reader_ptr(), index) }?;
-    // SAFETY: `index` is valid.
-    let indexoid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(index) };
-
-    let key_arr = keys as *const ScanKeyDataC;
-    for k in unsafe { sift_pg_base::guard::opt_slice(key_arr, nkeys.max(0) as usize) } {
-        let (sk_attno, sk_strategy, sk_arg) = (k.sk_attno, k.sk_strategy, k.sk_argument);
-        if sk_strategy != COL_STRAT_JSONB_TYPE && sk_strategy != COL_STRAT_JSONB_EXISTS {
-            // SAFETY: `scan.prunes[scan.nprunes]` is within `cap`.
-            if unsafe { str_key(lay, k, &mut *scan.prunes.add(scan.nprunes as usize))? } {
-                scan.nprunes += 1;
-            }
-            continue;
-        }
-        if (scan.ntypes as usize) >= SIFT_F1_MAX_TYPE_TESTS {
-            return Err(invariant_err(format!(
-                "an aggregate scan of index {indexoid} tests the JSON types of more than {SIFT_F1_MAX_TYPE_TESTS} keys"
-            )));
-        }
-        if sk_strategy == COL_STRAT_JSONB_TYPE {
-            let arg = sk_arg as i64;
-            scan.types[scan.ntypes as usize] = SiftF1TypeTestC {
-                leaf: (arg >> 16) as c_int,
-                types: ((arg & 0xFFFF) as u32) >> 1,
-                key: false,
-                rootless: false,
-            };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nprune: c_int = if spec.is_null() {
+            0
         } else {
-            // SAFETY: converts text datum to cstring via `SIFT_HOST_TRY`.
-            let name = unsafe { text_datum_cstring_try(sk_arg) }?;
-            // SAFETY: queries `f1_jsonb_ops.key_leaf` via `SIFT_HOST_TRY`.
-            let leaf = unsafe { jsonb_key_leaf_try(indexoid, sk_attno, name) }?;
-            scan.types[scan.ntypes as usize] = SiftF1TypeTestC {
-                leaf,
-                types: SIFT_SRC_JT_ALL & !SIFT_SRC_JT_NONE,
-                key: true,
-                rootless: false,
-            };
-        }
-        scan.ntypes += 1;
-    }
+            (*(spec as *const SiftAggSpecC)).vqual_prune_n
+        };
+        let cap = (nkeys.max(0) as usize)
+            + (nprune.max(0) as usize)
+            + SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS
+            + 1;
+        let prunes = pg_alloc(ptr::null_mut(), cap * size_of::<SiftSrcPruneC>(), 8, true)?
+            as *mut SiftSrcPruneC;
+        let mut scan: SiftF1ScanC = core::mem::zeroed();
+        scan.prunes = prunes;
 
-    if nprune > 0 {
-        // SAFETY: `spec` is non-null when `nprune > 0`.
-        let vqual = unsafe { (*(spec as *const SiftAggSpecC)).vqual as *const c_void };
-        for i in 0..nprune {
-            // SAFETY: `vqual` has at least `nprune` elements.
-            let q = unsafe { list_nth(vqual.cast(), i) };
-            // SAFETY: `scan.prunes[scan.nprunes]` is within `cap`.
-            let ok = host_out(false, |output, err| unsafe {
-                shape_qual_try(
-                    index,
-                    lay,
-                    q,
-                    scan.prunes.add(scan.nprunes as usize),
-                    output,
-                    err,
-                )
-            })?;
-            if ok {
-                scan.nprunes += 1;
+        let lay = rd_layout_try(f1_idx_reader_ptr(), index)?;
+        let indexoid = crate::col::pg_prim::sift_cpg_rel_oid(index);
+
+        let key_arr = keys as *const ScanKeyDataC;
+        for k in sift_pg_base::guard::opt_slice(key_arr, nkeys.max(0) as usize) {
+            let (sk_attno, sk_strategy, sk_arg) = (k.sk_attno, k.sk_strategy, k.sk_argument);
+            if sk_strategy != COL_STRAT_JSONB_TYPE && sk_strategy != COL_STRAT_JSONB_EXISTS {
+                if str_key(lay, k, &mut *scan.prunes.add(scan.nprunes as usize))? {
+                    scan.nprunes += 1;
+                }
+                continue;
+            }
+            if (scan.ntypes as usize) >= SIFT_F1_MAX_TYPE_TESTS {
+                return Err(invariant_err(format!(
+                    "an aggregate scan of index {indexoid} tests the JSON types of more than {SIFT_F1_MAX_TYPE_TESTS} keys"
+                )));
+            }
+            if sk_strategy == COL_STRAT_JSONB_TYPE {
+                let arg = sk_arg as i64;
+                scan.types[scan.ntypes as usize] = SiftF1TypeTestC {
+                    leaf: (arg >> 16) as c_int,
+                    types: ((arg & 0xFFFF) as u32) >> 1,
+                    key: false,
+                    rootless: false,
+                };
+            } else {
+                let name = text_datum_cstring_try(sk_arg)?;
+                let leaf = jsonb_key_leaf_try(indexoid, sk_attno, name)?;
+                scan.types[scan.ntypes as usize] = SiftF1TypeTestC {
+                    leaf,
+                    types: SIFT_SRC_JT_ALL & !SIFT_SRC_JT_NONE,
+                    key: true,
+                    rootless: false,
+                };
+            }
+            scan.ntypes += 1;
+        }
+
+        if nprune > 0 {
+            let vqual = { (*(spec as *const SiftAggSpecC)).vqual as *const c_void };
+            for i in 0..nprune {
+                let q = list_nth(vqual.cast(), i);
+                let ok = host_out(false, |output, err| {
+                    shape_qual_try(
+                        index,
+                        lay,
+                        q,
+                        scan.prunes.add(scan.nprunes as usize),
+                        output,
+                        err,
+                    )
+                })?;
+                if ok {
+                    scan.nprunes += 1;
+                }
             }
         }
+        Ok(scan)
     }
-    Ok(scan)
 }
 
 /// # Safety
@@ -294,59 +276,49 @@ pub(crate) unsafe fn f1_star_prunes_impl(
     star: *const c_void,
     scan: &mut SiftF1ScanC,
 ) -> Result<(), SiftError> {
-    if index.is_null() || star.is_null() {
-        return Ok(());
-    }
-    const MAX_ZONE_PUSHES: usize = SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS;
-    let mut att: [c_int; MAX_ZONE_PUSHES] = [0; MAX_ZONE_PUSHES];
-    // SAFETY: zero-init `SiftStarPushC` array.
-    let mut push: [SiftStarPushC; MAX_ZONE_PUSHES] = unsafe { core::mem::zeroed() };
-    // SAFETY: queries star attr pushes via `SIFT_HOST_TRY`.
-    let np = unsafe { star_attr_pushes_try(star, att.as_mut_ptr(), push.as_mut_ptr()) }?;
-    if np == 0 {
-        return Ok(());
-    }
-    // SAFETY: fetches layout for `index`.
-    let lay = unsafe { rd_layout_try(f1_idx_reader_ptr(), index) }?;
-    for i in 0..(np as usize) {
-        let l = if att[i] > 0 {
-            // SAFETY: `lay` is valid.
-            unsafe { sift_f1_att_leaf(lay, att[i]) }
-        } else {
-            ptr::null()
-        };
-        if l.is_null() {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if index.is_null() || star.is_null() {
+            return Ok(());
         }
-        // SAFETY: `l` is non-null.
-        let lr = unsafe { &*l };
-        if lr.wide
-            || (lr.vtype != SCV_I32 && lr.vtype != SCV_I64)
-            || push[i].kind != SSP_RANGE_LIST as i32
-        {
-            continue;
+        const MAX_ZONE_PUSHES: usize = SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS;
+        let mut att: [c_int; MAX_ZONE_PUSHES] = [0; MAX_ZONE_PUSHES];
+        let mut push: [SiftStarPushC; MAX_ZONE_PUSHES] = core::mem::zeroed();
+        let np = star_attr_pushes_try(star, att.as_mut_ptr(), push.as_mut_ptr())?;
+        if np == 0 {
+            return Ok(());
         }
-        let nr = push[i].nranges.max(0) as usize;
-        // SAFETY: allocates in CurrentMemoryContext.
-        let kids = unsafe {
-            pg_alloc(
+        let lay = rd_layout_try(f1_idx_reader_ptr(), index)?;
+        for i in 0..(np as usize) {
+            let l = if att[i] > 0 {
+                sift_f1_att_leaf(lay, att[i])
+            } else {
+                ptr::null()
+            };
+            if l.is_null() {
+                continue;
+            }
+            let lr = &*l;
+            if lr.wide
+                || (lr.vtype != SCV_I32 && lr.vtype != SCV_I64)
+                || push[i].kind != SSP_RANGE_LIST as i32
+            {
+                continue;
+            }
+            let nr = push[i].nranges.max(0) as usize;
+            let kids = pg_alloc(
                 ptr::null_mut(),
                 nr.max(1) * size_of::<SiftSrcPruneC>(),
                 8,
                 true,
-            )?
-        } as *mut SiftSrcPruneC;
-        for j in 0..nr {
-            // SAFETY: `push[i].ranges[j]` and `kids[j]` are valid.
-            unsafe {
+            )? as *mut SiftSrcPruneC;
+            for j in 0..nr {
                 let r = &*push[i].ranges.add(j);
                 (*kids.add(j)).leaf = lr.id;
                 (*kids.add(j)).lo = r.lo;
                 (*kids.add(j)).hi = r.hi;
             }
-        }
-        // SAFETY: `scan.prunes[scan.nprunes]` has room per `f1_key_scan_impl`.
-        unsafe {
+
             *scan.prunes.add(scan.nprunes as usize) = SiftSrcPruneC {
                 leaf: 0,
                 lo: 0,
@@ -359,10 +331,11 @@ pub(crate) unsafe fn f1_star_prunes_impl(
                 nulltest: 0,
                 strs: ptr::null_mut(),
             };
+
+            scan.nprunes += 1;
         }
-        scan.nprunes += 1;
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -391,19 +364,18 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_table(
     next_chunk: *const c_void,
     chunk_arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    if nskip != 0 {
-        // SAFETY: `rel` is valid.
-        let relid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(rel) };
-        return Err(invariant_err(format!(
-            "Format 1 has no device parts to leave out of the scan of table {relid}"
-        )));
-    }
-    let mut clauses = ptr::null_mut();
-    let mut estate = ptr::null_mut();
-    // SAFETY: extracts table quals clauses and estate.
-    unsafe { zone_table_quals(quals, &mut clauses, &mut estate) };
-    // SAFETY: runs fold via `SIFT_HOST_TRY`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if nskip != 0 {
+            let relid = crate::col::pg_prim::sift_cpg_rel_oid(rel);
+            return Err(invariant_err(format!(
+                "Format 1 has no device parts to leave out of the scan of table {relid}"
+            )));
+        }
+        let mut clauses = ptr::null_mut();
+        let mut estate = ptr::null_mut();
+        zone_table_quals(quals, &mut clauses, &mut estate);
+
         host_result!(zone_fold_run_try(
             spec,
             g,
@@ -417,9 +389,9 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_table(
             ptr::null(),
             next_chunk,
             chunk_arg
-        ))
-    }?;
-    Ok(())
+        ))?;
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -439,21 +411,18 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_run(
     next_chunk: *const c_void,
     chunk_arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    if nskip != 0 || !router.is_null() {
-        // SAFETY: `index` is valid.
-        let relid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(index) };
-        return Err(invariant_err(format!(
-            "Format 1 has no device parts or scope summaries to scan index {relid} by"
-        )));
-    }
-    // SAFETY: builds scan keys and star prunes.
-    let mut scan = unsafe { f1_key_scan_impl(index, keys, nkeys, spec)? };
-    // SAFETY: adds star prunes.
-    unsafe { f1_star_prunes_impl(index, star, &mut scan)? };
-    // SAFETY: builds scankey quals via `SIFT_HOST_TRY`.
-    let quals = unsafe { zone_scankey_quals_try(index, keys, nkeys) }?;
-    // SAFETY: runs fold via `SIFT_HOST_TRY`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if nskip != 0 || !router.is_null() {
+            let relid = crate::col::pg_prim::sift_cpg_rel_oid(index);
+            return Err(invariant_err(format!(
+                "Format 1 has no device parts or scope summaries to scan index {relid} by"
+            )));
+        }
+        let mut scan = f1_key_scan_impl(index, keys, nkeys, spec)?;
+        f1_star_prunes_impl(index, star, &mut scan)?;
+        let quals = zone_scankey_quals_try(index, keys, nkeys)?;
+
         host_result!(zone_fold_run_try(
             spec,
             g,
@@ -467,9 +436,9 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_run(
             &scan,
             next_chunk,
             chunk_arg
-        ))
-    }?;
-    Ok(())
+        ))?;
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -484,14 +453,13 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_arms(
     nkeys: c_int,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
-    // SAFETY: zero-init or compute key scan.
-    let scan: SiftF1ScanC = if !index.is_null() {
-        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        unsafe { f1_key_scan_impl(index, keys, nkeys, ptr::null())? }
-    } else {
-        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        unsafe { core::mem::zeroed() }
-    };
-    // SAFETY: delegates arms fold via `SIFT_HOST_TRY`.
-    unsafe { zone_scan_arms_try(cohort, arms, heap, index, keys, nkeys, snap, &scan) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let scan: SiftF1ScanC = if !index.is_null() {
+            f1_key_scan_impl(index, keys, nkeys, ptr::null())?
+        } else {
+            core::mem::zeroed()
+        };
+        zone_scan_arms_try(cohort, arms, heap, index, keys, nkeys, snap, &scan)
+    }
 }

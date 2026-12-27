@@ -69,9 +69,7 @@ pub(crate) unsafe fn u_pg_heap_open(
         let vet_slot = ur.vet.slot;
         let (st, dv, nl) =
             unsafe { crate::host::pg_slot_getattr(vet_slot.cast(), i32::from(ust.heap_att), err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         (dv, nl)
     };
     unsafe {
@@ -411,7 +409,7 @@ pub(crate) unsafe fn u_pg_op_strategy(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn u_pg_get_opcode(opno: u32) -> u32 {
+pub(crate) fn u_pg_get_opcode(opno: u32) -> u32 {
     let a = unsafe { leaf::primitives_pg::GetOpcode::new(9, opno).query() };
     a.oid0
 }
@@ -497,17 +495,18 @@ pub(crate) unsafe fn u_pg_rel_meta(
         let mut sm = leaf::primitives_pg::F2StoreOpen::new(host, true);
         crate::try_status!(unsafe { sm.call(err) });
         *store_io = sm.arg3.cast();
-        if !hdrless_out.is_null() {
-            unsafe { *hdrless_out = sm.flag2 };
-        }
+        // SAFETY: caller guarantees `hdrless_out` is writable when non-null.
+        unsafe { sift_pg_base::guard::write_opt(hdrless_out, sm.flag2) };
     } else if !hdrless_out.is_null() {
         let st_p = *store_io;
         if st_p.is_null() {
             unsafe { *hdrless_out = false };
         } else {
             let mut sm = leaf::primitives_pg::F2StoreOpen::new(host, true);
-            unsafe { sm.call(err) };
-            unsafe { *hdrless_out = sm.flag2 };
+            unsafe {
+                sm.call(err);
+                *hdrless_out = sm.flag2;
+            }
         }
     }
     let mut rm = leaf::primitives_pg::RelationGetDescr::new(host);
@@ -683,9 +682,7 @@ pub(crate) unsafe fn u_pg_par_plan_scan(
         ..Default::default()
     };
     let st = unsafe { is.call(err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let scan = is.arg0;
     let mut rs = leaf::preaggregate_pg::IndexRescan::new(scan);
     let mut st = unsafe { rs.call(err) };

@@ -95,55 +95,55 @@ pub(crate) unsafe fn sift_topk_read(
     wide: bool,
     out: *mut SiftScopeNewestC,
 ) {
-    let mut prev_time = 0i64;
-    #[allow(clippy::needless_range_loop)]
-    for i in 0..n {
-        let mut entry = if wide {
-            let mut e = SiftScopeTopKEntryWideC::default();
-            // SAFETY: reads 16-byte wide entry.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut prev_time = 0i64;
+        #[allow(clippy::needless_range_loop)]
+        for i in 0..n {
+            let mut entry = if wide {
+                let mut e = SiftScopeTopKEntryWideC::default();
+
                 ptr::copy_nonoverlapping(
                     slot.add((i as usize) * size_of::<SiftScopeTopKEntryWideC>())
                         .cast::<u8>(),
                     ptr::from_mut(&mut e).cast::<u8>(),
                     size_of::<SiftScopeTopKEntryWideC>(),
                 );
-            }
-            SiftScopeNewestC {
-                time: e.time,
-                gidx: e.gidx,
-                row_ord: u32::from(e.row_ord),
-            }
-        } else {
-            let mut e = SiftScopeTopKEntryC::default();
-            // SAFETY: reads 12-byte compact entry.
-            unsafe {
+
+                SiftScopeNewestC {
+                    time: e.time,
+                    gidx: e.gidx,
+                    row_ord: u32::from(e.row_ord),
+                }
+            } else {
+                let mut e = SiftScopeTopKEntryC::default();
+
                 ptr::copy_nonoverlapping(
                     slot.add((i as usize) * size_of::<SiftScopeTopKEntryC>())
                         .cast::<u8>(),
                     ptr::from_mut(&mut e).cast::<u8>(),
                     size_of::<SiftScopeTopKEntryC>(),
                 );
+
+                let loc = e.loc;
+                SiftScopeNewestC {
+                    time: e.time,
+                    gidx: loc >> SIFT_GRANULE_ROW_BITS,
+                    row_ord: loc & SIFT_GRANULE_ROW_MASK,
+                }
+            };
+            if i > 0 {
+                entry.time = (prev_time as u64).wrapping_sub(entry.time as u64) as i64;
             }
-            let loc = e.loc;
-            SiftScopeNewestC {
-                time: e.time,
-                gidx: loc >> SIFT_GRANULE_ROW_BITS,
-                row_ord: loc & SIFT_GRANULE_ROW_MASK,
-            }
-        };
-        if i > 0 {
-            entry.time = (prev_time as u64).wrapping_sub(entry.time as u64) as i64;
+            prev_time = entry.time;
+            *out.add(i as usize) = entry;
         }
-        prev_time = entry.time;
-        // SAFETY: `i < n`.
-        unsafe { *out.add(i as usize) = entry };
     }
 }
 
 /// # Safety
 /// `hdr` must be valid.
-pub(crate) unsafe fn sift_hdr_rings(hr: &SiftScopeMetaHeaderC) -> u32 {
+pub(crate) fn sift_hdr_rings(hr: &SiftScopeMetaHeaderC) -> u32 {
     if (hr.flags & SIFT_SMETA_MULTI_TOPK) == 0 {
         return 1;
     }
@@ -340,28 +340,26 @@ impl<'a> IdixTable<'a> {
     /// # Safety
     /// Table pointers must be valid for `self.n` entries of size `self.stride`.
     pub(crate) unsafe fn lookup(&self, key: i32) -> (bool, u32) {
-        if *self.unsorted {
-            // SAFETY: probes hash index.
-            let i =
-                unsafe { sift_idix_find(*self.ht, *self.ht_cap, self.entries, self.stride, key) };
-            if i >= 0 {
-                (true, i as u32)
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            if *self.unsorted {
+                let i = sift_idix_find(*self.ht, *self.ht_cap, self.entries, self.stride, key);
+                if i >= 0 {
+                    (true, i as u32)
+                } else {
+                    (false, self.n)
+                }
             } else {
-                (false, self.n)
-            }
-        } else {
-            let mut f = false;
-            // SAFETY: binary searches sorted entries.
-            let idx = unsafe {
-                crate::f2::cube::dim::sift_idix_search(
+                let mut f = false;
+                let idx = crate::f2::cube::dim::sift_idix_search(
                     self.entries,
                     self.stride,
                     self.n,
                     key,
                     &mut f,
-                )
-            };
-            (f, idx)
+                );
+                (f, idx)
+            }
         }
     }
 
@@ -375,24 +373,21 @@ impl<'a> IdixTable<'a> {
         sorted_max: u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        if !*self.unsorted && *lo < self.n && self.n >= sorted_max {
-            *self.unsorted = true;
-            // SAFETY: builds hash index.
-            crate::try_status!(unsafe {
-                sift_rs_f2a_idix_rebuild(
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            if !*self.unsorted && *lo < self.n && self.n >= sorted_max {
+                *self.unsorted = true;
+                crate::try_status!(sift_rs_f2a_idix_rebuild(
                     self.ht,
                     self.ht_cap,
                     self.entries,
                     self.stride,
                     self.n,
                     err,
-                )
-            });
-            *lo = self.n;
-        }
-        if !*self.unsorted && *lo < self.n {
-            // SAFETY: shifts trailing entries right by 1.
-            unsafe {
+                ));
+                *lo = self.n;
+            }
+            if !*self.unsorted && *lo < self.n {
                 ptr::copy(
                     self.entries.cast::<u8>().add((*lo as usize) * self.stride),
                     self.entries
@@ -401,8 +396,8 @@ impl<'a> IdixTable<'a> {
                     ((self.n - *lo) as usize) * self.stride,
                 );
             }
+            SiftStatus::Ok
         }
-        SiftStatus::Ok
     }
 
     /// Updates hash index after inserting at `lo` (with new count `new_n`).
@@ -489,55 +484,46 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: queries topk metadata.
-    let info = unsafe { meta_topk_info(m) };
-    if info.topk_packed {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope rings are read before sift_scope_meta_ensure_topk unpacked them",
-        );
-    }
-    // SAFETY: zeroes output buffer.
-    unsafe { ptr::write_bytes(out, 0, SIFT_SCOPE_TOPK_CAP) };
-    // SAFETY: checks ring presence.
-    if !unsafe { sift_scope_ring_present(m, r, ring) } {
-        *n_out = 0;
-        return SiftStatus::Ok;
-    }
-    let wide = (info.hdr_flags & SIFT_SMETA_TOPK_WIDE) != 0;
-    let esize = topk_entry_size(wide);
-    // SAFETY: reads ring count and offset.
-    let n = unsafe { sift_ring_count(r, ring) }.min(SIFT_SCOPE_TOPK_CAP as u32);
-    // SAFETY: computes ring start offset.
-    let at =
-        unsafe { sift_f2a_ring_offset(r) } + u64::from(unsafe { sift_ring_start(r, ring, wide) });
-    // SAFETY: `info.topk_sec` is valid.
-    let tsec = unsafe { &*info.topk_sec };
-    if at + u64::from(n) * u64::from(esize) > tsec.len {
-        *n_out = 0;
-        return SiftStatus::Ok;
-    }
-    if !tsec.p.is_null() {
-        // SAFETY: `tsec.p + at` spans `n * esize` bytes.
-        unsafe { sift_topk_read(tsec.p.add(at as usize), n, wide, out) };
-    } else {
-        let mut bytes = [0u8; SIFT_SCOPE_TOPK_CAP * size_of::<SiftScopeTopKEntryWideC>()];
-        // SAFETY: reads ring bytes.
-        crate::try_status!(unsafe {
-            sift_f2a_bytes_read(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let info = meta_topk_info(m);
+        if info.topk_packed {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope rings are read before sift_scope_meta_ensure_topk unpacked them",
+            );
+        }
+        ptr::write_bytes(out, 0, SIFT_SCOPE_TOPK_CAP);
+        if !sift_scope_ring_present(m, r, ring) {
+            *n_out = 0;
+            return SiftStatus::Ok;
+        }
+        let wide = (info.hdr_flags & SIFT_SMETA_TOPK_WIDE) != 0;
+        let esize = topk_entry_size(wide);
+        let n = sift_ring_count(r, ring).min(SIFT_SCOPE_TOPK_CAP as u32);
+        let at = sift_f2a_ring_offset(r) + u64::from(sift_ring_start(r, ring, wide));
+        let tsec = &*info.topk_sec;
+        if at + u64::from(n) * u64::from(esize) > tsec.len {
+            *n_out = 0;
+            return SiftStatus::Ok;
+        }
+        if !tsec.p.is_null() {
+            sift_topk_read(tsec.p.add(at as usize), n, wide, out);
+        } else {
+            let mut bytes = [0u8; SIFT_SCOPE_TOPK_CAP * size_of::<SiftScopeTopKEntryWideC>()];
+            crate::try_status!(sift_f2a_bytes_read(
                 info.topk_sec,
                 at,
                 u64::from(n) * u64::from(esize),
                 bytes.as_mut_ptr().cast::<c_void>(),
                 err,
-            )
-        });
-        // SAFETY: decodes ring entries.
-        unsafe { sift_topk_read(bytes.as_ptr().cast::<c_char>(), n, wide, out) };
+            ));
+            sift_topk_read(bytes.as_ptr().cast::<c_char>(), n, wide, out);
+        }
+        *n_out = n;
+        SiftStatus::Ok
     }
-    *n_out = n;
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_scope_topk_get_ring`.
@@ -609,68 +595,55 @@ pub unsafe fn sift_rs_f2a_mmap_add(
     ordinal: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut lo = 0u32;
-    let last_hit = ar.last < ar.n && {
-        // SAFETY: `ar.last < ar.n`.
-        unsafe { (*ar.e.add(ar.last as usize)).month_id == month_id }
-    };
-    if last_hit {
-        lo = ar.last;
-    } else if ar.unsorted {
-        // SAFETY: probes id hash table.
-        let at = unsafe {
-            sift_idix_find(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut lo = 0u32;
+        let last_hit = ar.last < ar.n && { (*ar.e.add(ar.last as usize)).month_id == month_id };
+        if last_hit {
+            lo = ar.last;
+        } else if ar.unsorted {
+            let at = sift_idix_find(
                 ar.ht,
                 ar.ht_cap,
                 ar.e.cast::<c_void>(),
                 size_of::<SiftMonthMapEntryC>(),
                 month_id,
-            )
-        };
-        lo = if at < 0 { ar.n } else { at as u32 };
-    } else {
-        let mut hi = ar.n;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            // SAFETY: `mid < ar.n`.
-            if unsafe { (*ar.e.add(mid as usize)).month_id } < month_id {
-                lo = mid + 1;
-            } else {
-                hi = mid;
+            );
+            lo = if at < 0 { ar.n } else { at as u32 };
+        } else {
+            let mut hi = ar.n;
+            while lo < hi {
+                let mid = lo + (hi - lo) / 2;
+                if (*ar.e.add(mid as usize)).month_id < month_id {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
             }
         }
-    }
-    let missing = lo == ar.n || {
-        // SAFETY: `lo < ar.n`.
-        unsafe { (*ar.e.add(lo as usize)).month_id != month_id }
-    };
-    if missing {
-        if ar.n == ar.cap {
-            ar.cap = if ar.cap == 0 { 8 } else { ar.cap * 2 };
-            // SAFETY: grows `ar.e`.
-            ar.e = unsafe {
-                repalloc_or_alloc(
+        let missing = lo == ar.n || { (*ar.e.add(lo as usize)).month_id != month_id };
+        if missing {
+            if ar.n == ar.cap {
+                ar.cap = if ar.cap == 0 { 8 } else { ar.cap * 2 };
+                ar.e = repalloc_or_alloc(
                     ar.e.cast::<c_void>(),
                     (ar.cap as usize) * size_of::<SiftMonthMapEntryC>(),
                 )
+                .cast::<SiftMonthMapEntryC>();
             }
-            .cast::<SiftMonthMapEntryC>();
-        }
-        // SAFETY: prepares slot `lo` (switching to hash index or shifting).
-        crate::try_status!(unsafe {
-            IdixTable {
-                unsorted: &mut ar.unsorted,
-                ht: &mut ar.ht,
-                ht_cap: &mut ar.ht_cap,
-                entries: ar.e.cast::<c_void>(),
-                stride: size_of::<SiftMonthMapEntryC>(),
-                n: ar.n,
-            }
-            .prepare_insert(&mut lo, MMAP_SORTED_MAX, err)
-        });
-        ar.n += 1;
-        // SAFETY: initializes new entry at `lo`.
-        unsafe {
+            crate::try_status!(
+                IdixTable {
+                    unsorted: &mut ar.unsorted,
+                    ht: &mut ar.ht,
+                    ht_cap: &mut ar.ht_cap,
+                    entries: ar.e.cast::<c_void>(),
+                    stride: size_of::<SiftMonthMapEntryC>(),
+                    n: ar.n,
+                }
+                .prepare_insert(&mut lo, MMAP_SORTED_MAX, err)
+            );
+            ar.n += 1;
+
             *ar.e.add(lo as usize) = SiftMonthMapEntryC {
                 month_id,
                 n: 0,
@@ -678,10 +651,8 @@ pub unsafe fn sift_rs_f2a_mmap_add(
                 pad: 0,
                 ord: ptr::null_mut(),
             };
-        }
-        // SAFETY: updates hash index after insert.
-        crate::try_status!(unsafe {
-            idix_after_insert(
+
+            crate::try_status!(idix_after_insert(
                 ar.unsorted,
                 &mut ar.ht,
                 &mut ar.ht_cap,
@@ -690,47 +661,38 @@ pub unsafe fn sift_rs_f2a_mmap_add(
                 ar.n,
                 lo,
                 err,
-            )
-        });
-    }
-    ar.last = lo;
-    // SAFETY: `lo < ar.n`.
-    let e = unsafe { &mut *ar.e.add(lo as usize) };
-    let dup_last = e.n > 0 && {
-        // SAFETY: `e.n > 0`.
-        unsafe { *e.ord.add((e.n - 1) as usize) == ordinal }
-    };
-    if dup_last {
-        return SiftStatus::Ok;
-    }
-    if e.n == e.cap {
-        e.cap = if e.cap == 0 { 8 } else { e.cap * 2 };
-        // SAFETY: grows `e.ord`.
-        e.ord = unsafe {
-            repalloc_or_alloc(e.ord.cast::<c_void>(), (e.cap as usize) * size_of::<u32>())
+            ));
         }
-        .cast::<u32>();
+        ar.last = lo;
+        let e = &mut *ar.e.add(lo as usize);
+        let dup_last = e.n > 0 && { *e.ord.add((e.n - 1) as usize) == ordinal };
+        if dup_last {
+            return SiftStatus::Ok;
+        }
+        if e.n == e.cap {
+            e.cap = if e.cap == 0 { 8 } else { e.cap * 2 };
+            e.ord = repalloc_or_alloc(e.ord.cast::<c_void>(), (e.cap as usize) * size_of::<u32>())
+                .cast::<u32>();
+        }
+        *e.ord.add(e.n as usize) = ordinal;
+        e.n += 1;
+        SiftStatus::Ok
     }
-    // SAFETY: `e.n < e.cap`.
-    unsafe { *e.ord.add(e.n as usize) = ordinal };
-    e.n += 1;
-    SiftStatus::Ok
 }
 
 /// # Safety
 /// `a` must be valid.
 pub unsafe fn sift_mmap_free(a: *mut SiftMonthMapAccC) {
-    if a.is_null() {
-        return;
-    }
-    // SAFETY: `a` is valid.
-    let ar = unsafe { &mut *a };
-    for i in 0..ar.n {
-        // SAFETY: frees ordinal array `i`.
-        unsafe { pfree((*ar.e.add(i as usize)).ord.cast::<c_void>()) };
-    }
-    // SAFETY: frees entry array, hash table, and zeroes `*a`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if a.is_null() {
+            return;
+        }
+        let ar = &mut *a;
+        for i in 0..ar.n {
+            pfree((*ar.e.add(i as usize)).ord.cast::<c_void>());
+        }
+
         pfree(ar.e);
         pfree(ar.ht);
         ptr::write_bytes(a, 0, 1);
@@ -742,24 +704,24 @@ unsafe fn remap_arrival(
     arrival: u32,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    // SAFETY: records phase visit.
-    unsafe { crate::f2::cube::abi::sift_f2a_bld_phase_visit(9) };
-    let rsz = size_of::<SiftArrivalRangeC>() as u64;
-    // SAFETY: `ranges` is valid.
-    let mut hi = (unsafe { (*ranges).len } / rsz) as u32;
-    let mut lo = 0u32;
-    let read_range = |idx: u32| -> Result<SiftArrivalRangeC, SiftStatus> {
-        // SAFETY: reads range `idx`.
-        unsafe { crate::f2::cube::read_pod(ranges, u64::from(idx) * rsz, err) }
-    };
-    while lo + 1 < hi {
-        let mid = lo + (hi - lo) / 2;
-        if read_range(mid)?.first <= arrival {
-            lo = mid;
-        } else {
-            hi = mid;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        crate::f2::cube::abi::sift_f2a_bld_phase_visit(9);
+        let rsz = size_of::<SiftArrivalRangeC>() as u64;
+        let mut hi = ((*ranges).len / rsz) as u32;
+        let mut lo = 0u32;
+        let read_range = |idx: u32| -> Result<SiftArrivalRangeC, SiftStatus> {
+            crate::f2::cube::read_pod(ranges, u64::from(idx) * rsz, err)
+        };
+        while lo + 1 < hi {
+            let mid = lo + (hi - lo) / 2;
+            if read_range(mid)?.first <= arrival {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
         }
+        let range = read_range(lo)?;
+        Ok(range.final_ord + (arrival - range.first))
     }
-    let range = read_range(lo)?;
-    Ok(range.final_ord + (arrival - range.first))
 }

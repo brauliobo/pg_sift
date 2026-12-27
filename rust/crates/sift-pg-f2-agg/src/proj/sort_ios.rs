@@ -74,25 +74,24 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_sort_ios_fill(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res: bool = (|| -> bool {
-        if slot.is_null() || cols.is_null() || row.is_null() {
-            return false;
-        }
-        // SAFETY: `cols` is valid; check exception tags before invoking PG slot fill.
-        let c = unsafe { &*cols };
-        for i in 0..c.n.max(0) as usize {
-            let leaf = c.leaf[i] as usize;
-            // SAFETY: `leaf` indexes `row`.
-            let cell = unsafe { &*row.add(leaf) };
-            if cell.tag != 0 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _res: bool = (|| -> bool {
+            if slot.is_null() || cols.is_null() || row.is_null() {
                 return false;
             }
-        }
-        // SAFETY: guarded PG slot fill hook.
-        unsafe { sift_r3_pg_sort_ios_fill_slot(slot.cast(), cols, store, row, cx, err) }
-    })();
-    // SAFETY: caller provides a valid writable `out` pointer (or null).
-    unsafe { finish_out(out, err, _res) }
+            let c = &*cols;
+            for i in 0..c.n.max(0) as usize {
+                let leaf = c.leaf[i] as usize;
+                let cell = &*row.add(leaf);
+                if cell.tag != 0 {
+                    return false;
+                }
+            }
+            sift_r3_pg_sort_ios_fill_slot(slot.cast(), cols, store, row, cx, err)
+        })();
+        finish_out(out, err, _res)
+    }
 }
 
 /// Rust worker behind `sift_agg_sort_ios_answers`.
@@ -130,44 +129,41 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_vet_cache_put(
     src: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    (|| {
-        if c.is_null() || src.is_null() {
-            return;
-        }
-        // SAFETY: `c` is valid.
-        let cache = unsafe { &mut *c };
-        if cache.ents.is_null() {
-            let bytes = SIFT_PROJ_VET_CACHE_SZ * size_of::<CSiftProjVetEnt>();
-            // SAFETY: allocates zeroed cache entries in `cx` via non-throwing host allocator.
-            cache.ents = unsafe { host_alloc_in(cx, bytes, 8, true) }.cast::<CSiftProjVetEnt>();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        (|| {
+            if c.is_null() || src.is_null() {
+                return;
+            }
+            let cache = &mut *c;
             if cache.ents.is_null() {
-                return;
+                let bytes = SIFT_PROJ_VET_CACHE_SZ * size_of::<CSiftProjVetEnt>();
+                cache.ents = host_alloc_in(cx, bytes, 8, true).cast::<CSiftProjVetEnt>();
+                if cache.ents.is_null() {
+                    return;
+                }
             }
-        }
-        if cache.slot.is_null() {
-            // SAFETY: guarded PG slot creation hook.
-            cache.slot = unsafe { sift_r3_pg_vet_cache_make_slot(cx, src, err) };
-            if err_failed(err) || cache.slot.is_null() {
-                return;
+            if cache.slot.is_null() {
+                cache.slot = sift_r3_pg_vet_cache_make_slot(cx, src, err);
+                if err_failed(err) || cache.slot.is_null() {
+                    return;
+                }
             }
-        }
-        let idx = vet_cache_idx(tid);
-        // SAFETY: `idx < SIFT_PROJ_VET_CACHE_SZ` within `cache.ents`.
-        let ent = unsafe { &mut *cache.ents.add(idx) };
-        if !ent.tup.is_null() {
-            // SAFETY: frees prior minimal tuple allocated by PG in `cx`.
-            unsafe { host_free_ptr(ent.tup) };
-            ent.tup = ptr::null_mut();
-            ent.valid = false;
-        }
-        // SAFETY: guarded PG minimal tuple copy hook.
-        let tup = unsafe { sift_r3_pg_vet_cache_copy_minimal(cx, src, err) };
-        return_on_error!(err);
-        ent.tid = tid;
-        ent.tup = tup;
-        ent.valid = true;
-    })();
-    err_status(err)
+            let idx = vet_cache_idx(tid);
+            let ent = &mut *cache.ents.add(idx);
+            if !ent.tup.is_null() {
+                host_free_ptr(ent.tup);
+                ent.tup = ptr::null_mut();
+                ent.valid = false;
+            }
+            let tup = sift_r3_pg_vet_cache_copy_minimal(cx, src, err);
+            return_on_error!(err);
+            ent.tid = tid;
+            ent.tup = tup;
+            ent.valid = true;
+        })();
+        err_status(err)
+    }
 }
 
 /// Rust worker behind `sift_proj_vet_cache_take`.
@@ -181,32 +177,30 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_vet_cache_take(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res: bool = (|| -> bool {
-        if c.is_null() || dst.is_null() {
-            return false;
-        }
-        // SAFETY: `c` is valid.
-        let cache = unsafe { &mut *c };
-        if cache.ents.is_null() {
-            return false;
-        }
-        let idx = vet_cache_idx(tid);
-        // SAFETY: `idx < SIFT_PROJ_VET_CACHE_SZ` within `cache.ents`.
-        let ent = unsafe { &mut *cache.ents.add(idx) };
-        if !ent.valid || ent.tid != tid {
-            return false;
-        }
-        let tup = ent.tup;
-        ent.tup = ptr::null_mut();
-        ent.valid = false;
-        // SAFETY: guarded PG slot copy hook.
-        unsafe { sift_r3_pg_vet_cache_copy_out(cache.slot, tup, dst, err) };
-        // SAFETY: frees minimal tuple after copying into `dst`.
-        unsafe { host_free_ptr(tup) };
-        !err_failed(err)
-    })();
-    // SAFETY: caller provides a valid writable `out` pointer (or null).
-    unsafe { finish_out(out, err, _res) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _res: bool = (|| -> bool {
+            if c.is_null() || dst.is_null() {
+                return false;
+            }
+            let cache = &mut *c;
+            if cache.ents.is_null() {
+                return false;
+            }
+            let idx = vet_cache_idx(tid);
+            let ent = &mut *cache.ents.add(idx);
+            if !ent.valid || ent.tid != tid {
+                return false;
+            }
+            let tup = ent.tup;
+            ent.tup = ptr::null_mut();
+            ent.valid = false;
+            sift_r3_pg_vet_cache_copy_out(cache.slot, tup, dst, err);
+            host_free_ptr(tup);
+            !err_failed(err)
+        })();
+        finish_out(out, err, _res)
+    }
 }
 
 /// Rust worker behind `sift_proj_vet_cache_end`.

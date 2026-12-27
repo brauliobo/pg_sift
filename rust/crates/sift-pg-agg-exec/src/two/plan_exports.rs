@@ -261,10 +261,8 @@ pub unsafe fn sift_rs_two_finalize_path_cost(
     );
     *startup_out = fin.startup;
     *total_out = fin.total;
-    if !groups_est_out.is_null() {
-        // SAFETY: caller guarantees `groups_est_out` is writable.
-        unsafe { *groups_est_out = fin.groups_est };
-    }
+    // SAFETY: caller guarantees `groups_est_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(groups_est_out, fin.groups_est) };
 }
 
 /// # Safety
@@ -387,49 +385,46 @@ pub unsafe fn sift_rs_two_solve_disjoint_arms(
     text_bytes_eq: *const bool,
     out_disjoint: *mut bool,
 ) {
-    if narms <= 0 || out_disjoint.is_null() {
-        return;
-    }
-    let na = narms as usize;
-    // SAFETY: caller guarantees `out_disjoint` is writable for `narms`.
-    let out = unsafe { opt_slice_mut(out_disjoint, narms) };
-    if na <= 1 || nkeys <= 0 || cells.is_null() || text_bytes_eq.is_null() {
-        out.fill(false);
-        return;
-    }
-    let nk = nkeys as usize;
-    let total = na.saturating_mul(nk);
-    // SAFETY: caller guarantees `cells` covers `narms * nkeys`.
-    // SAFETY: caller guarantees `text_bytes_eq` covers `nkeys`.
-    let (raw_cells, tbe) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if narms <= 0 || out_disjoint.is_null() {
+            return;
+        }
+        let na = narms as usize;
+        let out = opt_slice_mut(out_disjoint, narms);
+        if na <= 1 || nkeys <= 0 || cells.is_null() || text_bytes_eq.is_null() {
+            out.fill(false);
+            return;
+        }
+        let nk = nkeys as usize;
+        let total = na.saturating_mul(nk);
+        let (raw_cells, tbe) = (
             slice::from_raw_parts(cells, total),
             slice::from_raw_parts(text_bytes_eq, nk),
-        )
-    };
-    let mut rs_cells: Vec<DisjointCell<'_>> = Vec::with_capacity(total);
-    let mut types: Vec<u32> = Vec::with_capacity(total);
-    for c in raw_cells {
-        types.push(c.typid);
-        let dc = match c.kind {
-            1 => DisjointCell::NullConst,
-            2 => DisjointCell::ProvenNotNull,
-            3 => DisjointCell::IntConst(c.int_val),
-            4 => DisjointCell::BoolConst(c.bool_val),
-            5 => {
-                let s = if c.text_ptr.is_null() || c.text_len == 0 {
-                    &[][..]
-                } else {
-                    // SAFETY: caller guarantees `text_ptr` covers `text_len` bytes.
-                    unsafe { slice::from_raw_parts(c.text_ptr, c.text_len as usize) }
-                };
-                DisjointCell::TextConst(s)
-            }
-            _ => DisjointCell::Unknown,
-        };
-        rs_cells.push(dc);
+        );
+        let mut rs_cells: Vec<DisjointCell<'_>> = Vec::with_capacity(total);
+        let mut types: Vec<u32> = Vec::with_capacity(total);
+        for c in raw_cells {
+            types.push(c.typid);
+            let dc = match c.kind {
+                1 => DisjointCell::NullConst,
+                2 => DisjointCell::ProvenNotNull,
+                3 => DisjointCell::IntConst(c.int_val),
+                4 => DisjointCell::BoolConst(c.bool_val),
+                5 => {
+                    let s = if c.text_ptr.is_null() || c.text_len == 0 {
+                        &[][..]
+                    } else {
+                        slice::from_raw_parts(c.text_ptr, c.text_len as usize)
+                    };
+                    DisjointCell::TextConst(s)
+                }
+                _ => DisjointCell::Unknown,
+            };
+            rs_cells.push(dc);
+        }
+        solve_disjoint_arms(na, nk, allow_null_disjoint, &rs_cells, &types, tbe, out);
     }
-    solve_disjoint_arms(na, nk, allow_null_disjoint, &rs_cells, &types, tbe, out);
 }
 
 /// # Safety
@@ -450,34 +445,27 @@ pub unsafe fn sift_rs_two_find_per_gran_pair(
     a1_out: *mut i32,
     sub_ecol_out: *mut i32,
 ) -> bool {
-    // SAFETY: caller upholds pointer contracts for all slices.
-    let res = find_per_gran_pair(
-        x0,
-        x1,
-        common_mask,
-        unsafe { opt_slice(k0_kinds, nkeys) },
-        unsafe { opt_slice(k0_idx, nkeys) },
-        unsafe { opt_slice(k0_null, nkeys) },
-        unsafe { opt_slice(k1_kinds, nkeys) },
-        unsafe { opt_slice(k1_idx, nkeys) },
-        unsafe { opt_slice(k1_null, nkeys) },
-    );
-    let Some((a0, a1, ecol)) = res else {
-        return false;
-    };
-    if !a0_out.is_null() {
-        // SAFETY: caller guarantees `a0_out` is writable.
-        unsafe { *a0_out = a0 };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let res = find_per_gran_pair(
+            x0,
+            x1,
+            common_mask,
+            opt_slice(k0_kinds, nkeys),
+            opt_slice(k0_idx, nkeys),
+            opt_slice(k0_null, nkeys),
+            opt_slice(k1_kinds, nkeys),
+            opt_slice(k1_idx, nkeys),
+            opt_slice(k1_null, nkeys),
+        );
+        let Some((a0, a1, ecol)) = res else {
+            return false;
+        };
+        sift_pg_base::guard::write_opt(a0_out, a0);
+        sift_pg_base::guard::write_opt(a1_out, a1);
+        sift_pg_base::guard::write_opt(sub_ecol_out, ecol);
+        true
     }
-    if !a1_out.is_null() {
-        // SAFETY: caller guarantees `a1_out` is writable.
-        unsafe { *a1_out = a1 };
-    }
-    if !sub_ecol_out.is_null() {
-        // SAFETY: caller guarantees `sub_ecol_out` is writable.
-        unsafe { *sub_ecol_out = ecol };
-    }
-    true
 }
 
 /// # Safety
@@ -491,10 +479,8 @@ pub unsafe fn sift_rs_two_arm_stored_cells(
 ) {
     let (sc, fc) = two_arm_stored_cells(arm_rows, stored, gran_rows);
     *stored_cells_out = sc;
-    if !fold_cells_out.is_null() {
-        // SAFETY: caller guarantees `fold_cells_out` is writable.
-        unsafe { *fold_cells_out = fc };
-    }
+    // SAFETY: caller guarantees `fold_cells_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(fold_cells_out, fc) };
 }
 
 pub fn sift_rs_two_need_dim_slot(ndims: i32, dim0_kind: i32) -> bool {
@@ -508,10 +494,8 @@ pub unsafe fn sift_rs_two_compute_dim_offsets(
     ndims: i32,
     offs_out: *mut i32,
 ) -> i32 {
-    // SAFETY: caller upholds pointer contracts.
-    compute_dim_offsets(unsafe { opt_slice(ncols, ndims) }, unsafe {
-        opt_slice_mut(offs_out, ndims)
-    })
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe { compute_dim_offsets(opt_slice(ncols, ndims), opt_slice_mut(offs_out, ndims)) }
 }
 
 pub fn sift_rs_two_preagg_dims_ok(

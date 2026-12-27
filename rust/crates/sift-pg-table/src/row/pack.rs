@@ -167,7 +167,7 @@ pub fn block_crc(e: &SiftRowPackBlockEntryC, payload: &[u8]) -> u32 {
 }
 
 #[inline]
-unsafe fn col_is_null(col: &SiftColInC, r: usize) -> bool {
+fn col_is_null(col: &SiftColInC, r: usize) -> bool {
     if col.isnull.is_null() {
         return false;
     }
@@ -185,7 +185,7 @@ unsafe fn col_is_null(col: &SiftColInC, r: usize) -> bool {
 }
 
 #[inline]
-unsafe fn col_tags_clear(col: &SiftColInC, nrows: usize) -> bool {
+fn col_tags_clear(col: &SiftColInC, nrows: usize) -> bool {
     if col.tag.is_null() {
         return true;
     }
@@ -195,13 +195,12 @@ unsafe fn col_tags_clear(col: &SiftColInC, nrows: usize) -> bool {
 }
 
 #[inline]
-unsafe fn col_str_of(col: &SiftColInC, r: usize) -> (*const u8, u32) {
-    if !col.s.is_null() {
-        // SAFETY: `r < nrows` within `col.s` and `col.slen`.
-        unsafe { ((*col.s.add(r)).cast::<u8>(), *col.slen.add(r)) }
-    } else {
-        // SAFETY: `col.dcode` and `col.pdict` are valid when `col.s` is null.
-        unsafe {
+fn col_str_of(col: &SiftColInC, r: usize) -> (*const u8, u32) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !col.s.is_null() {
+            ((*col.s.add(r)).cast::<u8>(), *col.slen.add(r))
+        } else {
             let code = *col.dcode.add(r) as usize;
             let pd = &*col.pdict;
             ((*pd.p.add(code)).cast::<u8>(), *pd.len.add(code))
@@ -223,242 +222,224 @@ pub unsafe fn sift_rs_row_pack_build(
     built_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `built_out` is valid writable.
-    unsafe { *built_out = false };
-    if rows.is_null() || out.is_null() {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: caller guarantees valid `SiftRows`.
-    let r = unsafe { &*rows };
-    if r.ncols <= 0 || r.ncols > i32::from(u16::MAX) || r.nrows <= 0 || r.cols.is_null() {
-        return SiftStatus::Ok;
-    }
-    let nrows = r.nrows as usize;
-    let ncols = r.ncols as usize;
-    // SAFETY: `r.cols` has `ncols` entries, `r.tid` has `nrows` entries.
-    // SAFETY: `r.tid` has `nrows` entries.
-    let (col_ins, tids) = unsafe {
-        (
-            core::slice::from_raw_parts(r.cols, ncols),
-            core::slice::from_raw_parts(r.tid, nrows),
-        )
-    };
-
-    let mut cols = Vec::with_capacity(ncols);
-    for col in col_ins {
-        let mut pc = SiftRowPackColC {
-            kind: col.kind as u8,
-            width: if col.kind == SIFT_CELL_F8 { 8 } else { 0 },
-            pad16: 0,
-            pad32: 0,
-            base: 0,
-        };
-        // SAFETY: `col.tag` (if non-null) has `nrows` elements.
-        let tags_ok = unsafe { col_tags_clear(col, nrows) };
-        if col.group1 > 0 || !col.eoff.is_null() || (col.kind != SIFT_CELL_STR && !tags_ok) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *built_out = false;
+        if rows.is_null() || out.is_null() {
             return SiftStatus::Ok;
         }
-        if col.kind == SIFT_CELL_INT {
-            let mut lo = i64::MAX;
-            let mut hi = i64::MIN;
-            for row_idx in 0..nrows {
-                // SAFETY: `row_idx < nrows`.
-                if !unsafe { col_is_null(col, row_idx) } {
-                    // SAFETY: `col.i` has `nrows` entries.
-                    let v = unsafe { *col.i.add(row_idx) };
-                    lo = lo.min(v);
-                    hi = hi.max(v);
+        let r = &*rows;
+        if r.ncols <= 0 || r.ncols > i32::from(u16::MAX) || r.nrows <= 0 || r.cols.is_null() {
+            return SiftStatus::Ok;
+        }
+        let nrows = r.nrows as usize;
+        let ncols = r.ncols as usize;
+        let (col_ins, tids) = (
+            core::slice::from_raw_parts(r.cols, ncols),
+            core::slice::from_raw_parts(r.tid, nrows),
+        );
+
+        let mut cols = Vec::with_capacity(ncols);
+        for col in col_ins {
+            let mut pc = SiftRowPackColC {
+                kind: col.kind as u8,
+                width: if col.kind == SIFT_CELL_F8 { 8 } else { 0 },
+                pad16: 0,
+                pad32: 0,
+                base: 0,
+            };
+            let tags_ok = col_tags_clear(col, nrows);
+            if col.group1 > 0 || !col.eoff.is_null() || (col.kind != SIFT_CELL_STR && !tags_ok) {
+                return SiftStatus::Ok;
+            }
+            if col.kind == SIFT_CELL_INT {
+                let mut lo = i64::MAX;
+                let mut hi = i64::MIN;
+                for row_idx in 0..nrows {
+                    if !col_is_null(col, row_idx) {
+                        let v = *col.i.add(row_idx);
+                        lo = lo.min(v);
+                        hi = hi.max(v);
+                    }
+                }
+                if lo > hi {
+                    pc.base = 0;
+                    pc.width = width_of(0);
+                } else {
+                    pc.base = lo;
+                    pc.width = width_of((hi as u64).wrapping_sub(lo as u64));
                 }
             }
-            if lo > hi {
-                pc.base = 0;
-                pc.width = width_of(0);
-            } else {
-                pc.base = lo;
-                pc.width = width_of((hi as u64).wrapping_sub(lo as u64));
+            cols.push(pc);
+        }
+
+        let nblocks = nrows.div_ceil(SIFT_ROW_PACK_ROWS);
+        let meta_len = 32 + ncols * 16;
+        let dir_off = align8(meta_len + 4);
+        let data_off = align8(dir_off + nblocks * 20);
+        let mut section = vec![0u8; data_off];
+        let mut entries: Vec<SiftRowPackBlockEntryV2C> = Vec::with_capacity(nblocks);
+        let mut raw = Vec::new();
+        let mut null_bm = vec![0u8; null_bytes(ncols)];
+        let mut has_wide = false;
+        let mut sampled = 0u64;
+        let mut built = true;
+        let lz4_avail = sift_host_colz_available(SIFT_CC_ALG_LZ4);
+        let share_pct = if cfg!(feature = "testing") {
+            SHARE_PERCENT.load(Ordering::Relaxed)
+        } else {
+            SIFT_ROW_PACK_SHARE_PERCENT as i32
+        };
+
+        for b in 0..nblocks {
+            if !built {
+                break;
             }
-        }
-        cols.push(pc);
-    }
-
-    let nblocks = nrows.div_ceil(SIFT_ROW_PACK_ROWS);
-    let meta_len = 32 + ncols * 16;
-    let dir_off = align8(meta_len + 4);
-    let data_off = align8(dir_off + nblocks * 20);
-    let mut section = vec![0u8; data_off];
-    let mut entries: Vec<SiftRowPackBlockEntryV2C> = Vec::with_capacity(nblocks);
-    let mut raw = Vec::new();
-    let mut null_bm = vec![0u8; null_bytes(ncols)];
-    let mut has_wide = false;
-    let mut sampled = 0u64;
-    let mut built = true;
-    // SAFETY: pure C availability probe.
-    let lz4_avail = unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) };
-    let share_pct = if cfg!(feature = "testing") {
-        SHARE_PERCENT.load(Ordering::Relaxed)
-    } else {
-        SIFT_ROW_PACK_SHARE_PERCENT as i32
-    };
-
-    for b in 0..nblocks {
-        if !built {
-            break;
-        }
-        // SAFETY: `err` is valid writable; checks PG interrupts without longjmp.
-        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-        let from = b * SIFT_ROW_PACK_ROWS;
-        let n = SIFT_ROW_PACK_ROWS.min(nrows - from);
-        raw.clear();
-        raw.resize((n + 1) * 4, 0);
-        let mut offs = Vec::with_capacity(n + 1);
-        for i in 0..n {
-            let row_idx = from + i;
+            crate::try_status!(sift_host_check_interrupts(err));
+            let from = b * SIFT_ROW_PACK_ROWS;
+            let n = SIFT_ROW_PACK_ROWS.min(nrows - from);
+            raw.clear();
+            raw.resize((n + 1) * 4, 0);
+            let mut offs = Vec::with_capacity(n + 1);
+            for i in 0..n {
+                let row_idx = from + i;
+                offs.push(raw.len() as u32);
+                null_bm.fill(0);
+                for (c, col) in col_ins.iter().enumerate() {
+                    if col_is_null(col, row_idx) {
+                        null_bm[c / 8] |= 1u8 << (c % 8);
+                    }
+                }
+                raw.extend_from_slice(&tids[row_idx].to_le_bytes());
+                raw.extend_from_slice(&null_bm);
+                let fixed_at = raw.len();
+                raw.extend_from_slice(&0u16.to_le_bytes());
+                for (c, col) in col_ins.iter().enumerate() {
+                    if col.kind != SIFT_CELL_STR && (null_bm[c / 8] & (1u8 << (c % 8))) == 0 {
+                        if col.kind == SIFT_CELL_F8 {
+                            let fv = *col.f.add(row_idx);
+                            raw.extend_from_slice(&fv.to_le_bytes());
+                        } else {
+                            let iv = *col.i.add(row_idx);
+                            let diff = (iv as u64).wrapping_sub(cols[c].base as u64);
+                            let le = diff.to_le_bytes();
+                            raw.extend_from_slice(&le[..usize::from(cols[c].width)]);
+                        }
+                    }
+                }
+                let fixed_bytes = (raw.len() - fixed_at - 2) as u16;
+                raw[fixed_at..fixed_at + 2].copy_from_slice(&fixed_bytes.to_le_bytes());
+                for (c, col) in col_ins.iter().enumerate() {
+                    if col.kind == SIFT_CELL_STR && (null_bm[c / 8] & (1u8 << (c % 8))) == 0 {
+                        let (sp, slen) = col_str_of(col, row_idx);
+                        let ext_tag = !col.tag.is_null() && *col.tag.add(row_idx) != 0;
+                        let is_ext = ext_tag || (slen as usize) > SIFT_ROW_PACK_INLINE_MAX;
+                        let stored = if is_ext {
+                            has_wide = true;
+                            SIFT_ROW_PACK_EXT_SENTINEL
+                        } else {
+                            slen as u16
+                        };
+                        raw.extend_from_slice(&stored.to_le_bytes());
+                        if !is_ext && slen > 0 {
+                            let sbytes = core::slice::from_raw_parts(sp, slen as usize);
+                            raw.extend_from_slice(sbytes);
+                        }
+                    }
+                }
+            }
             offs.push(raw.len() as u32);
-            null_bm.fill(0);
-            for (c, col) in col_ins.iter().enumerate() {
-                // SAFETY: `row_idx < nrows`.
-                if unsafe { col_is_null(col, row_idx) } {
-                    null_bm[c / 8] |= 1u8 << (c % 8);
+            for (idx, off) in offs.iter().enumerate() {
+                raw[idx * 4..idx * 4 + 4].copy_from_slice(&off.to_le_bytes());
+            }
+
+            let mut base = SiftRowPackBlockEntryC {
+                off_qwords: ((section.len() - data_off) / 8) as u32,
+                comp_len: raw.len() as u32,
+                raw_len: raw.len() as u32,
+                nrows: n as u16,
+                codec_flags: SIFT_RPACK_CODEC_RAW,
+            };
+            let mut comp_buf = Vec::new();
+            let mut use_comp = false;
+            if lz4_avail {
+                let cap = sift_host_colz_bound(SIFT_CC_ALG_LZ4, raw.len());
+                comp_buf.resize(cap, 0);
+                if let Ok(clen) = CAbiHost.lz4_compress(&raw, &mut comp_buf)
+                    && clen > 0
+                    && clen < raw.len()
+                {
+                    comp_buf.truncate(clen);
+                    base.comp_len = clen as u32;
+                    base.codec_flags = SIFT_RPACK_CODEC_LZ4;
+                    use_comp = true;
                 }
             }
-            raw.extend_from_slice(&tids[row_idx].to_le_bytes());
-            raw.extend_from_slice(&null_bm);
-            let fixed_at = raw.len();
-            raw.extend_from_slice(&0u16.to_le_bytes());
-            for (c, col) in col_ins.iter().enumerate() {
-                if col.kind != SIFT_CELL_STR && (null_bm[c / 8] & (1u8 << (c % 8))) == 0 {
-                    if col.kind == SIFT_CELL_F8 {
-                        // SAFETY: `col.f` has `nrows` entries.
-                        let fv = unsafe { *col.f.add(row_idx) };
-                        raw.extend_from_slice(&fv.to_le_bytes());
-                    } else {
-                        // SAFETY: `col.i` has `nrows` entries.
-                        let iv = unsafe { *col.i.add(row_idx) };
-                        let diff = (iv as u64).wrapping_sub(cols[c].base as u64);
-                        let le = diff.to_le_bytes();
-                        raw.extend_from_slice(&le[..usize::from(cols[c].width)]);
-                    }
+            let payload = if use_comp {
+                comp_buf.as_slice()
+            } else {
+                raw.as_slice()
+            };
+            let crc = block_crc(&base, payload);
+            entries.push(SiftRowPackBlockEntryV2C { base, crc32c: crc });
+            if section.len() + payload.len() + 8 >= MAX_ALLOC_SIZE {
+                built = false;
+            } else {
+                section.extend_from_slice(payload);
+                while !section.len().is_multiple_of(8) {
+                    section.push(0);
                 }
             }
-            let fixed_bytes = (raw.len() - fixed_at - 2) as u16;
-            raw[fixed_at..fixed_at + 2].copy_from_slice(&fixed_bytes.to_le_bytes());
-            for (c, col) in col_ins.iter().enumerate() {
-                if col.kind == SIFT_CELL_STR && (null_bm[c / 8] & (1u8 << (c % 8))) == 0 {
-                    // SAFETY: `row_idx < nrows`.
-                    let (sp, slen) = unsafe { col_str_of(col, row_idx) };
-                    // SAFETY: `col.tag` (if non-null) has `nrows` entries.
-                    let ext_tag = !col.tag.is_null() && unsafe { *col.tag.add(row_idx) != 0 };
-                    let is_ext = ext_tag || (slen as usize) > SIFT_ROW_PACK_INLINE_MAX;
-                    let stored = if is_ext {
-                        has_wide = true;
-                        SIFT_ROW_PACK_EXT_SENTINEL
-                    } else {
-                        slen as u16
-                    };
-                    raw.extend_from_slice(&stored.to_le_bytes());
-                    if !is_ext && slen > 0 {
-                        // SAFETY: `sp` points to `slen` readable string bytes.
-                        let sbytes = unsafe { core::slice::from_raw_parts(sp, slen as usize) };
-                        raw.extend_from_slice(sbytes);
-                    }
-                }
+            if b < SIFT_ROW_PACK_SAMPLE_BLOCKS {
+                sampled += u64::from(base.comp_len);
             }
-        }
-        offs.push(raw.len() as u32);
-        for (idx, off) in offs.iter().enumerate() {
-            raw[idx * 4..idx * 4 + 4].copy_from_slice(&off.to_le_bytes());
+            let sample_n = SIFT_ROW_PACK_SAMPLE_BLOCKS.min(nblocks);
+            if built && b == sample_n - 1 {
+                let est = (sampled as f64) * (nblocks as f64) / (sample_n as f64) * 100.0;
+                let lim = (granules_len as f64) * (share_pct as f64);
+                built = est <= lim;
+            }
         }
 
-        let mut base = SiftRowPackBlockEntryC {
-            off_qwords: ((section.len() - data_off) / 8) as u32,
-            comp_len: raw.len() as u32,
-            raw_len: raw.len() as u32,
-            nrows: n as u16,
-            codec_flags: SIFT_RPACK_CODEC_RAW,
-        };
-        let mut comp_buf = Vec::new();
-        let mut use_comp = false;
-        if lz4_avail {
-            // SAFETY: pure bound calculation.
-            let cap = unsafe { sift_host_colz_bound(SIFT_CC_ALG_LZ4, raw.len()) };
-            comp_buf.resize(cap, 0);
-            if let Ok(clen) = CAbiHost.lz4_compress(&raw, &mut comp_buf)
-                && clen > 0
-                && clen < raw.len()
-            {
-                comp_buf.truncate(clen);
-                base.comp_len = clen as u32;
-                base.codec_flags = SIFT_RPACK_CODEC_LZ4;
-                use_comp = true;
-            }
+        if !built {
+            si_reset(out);
+            return SiftStatus::Ok;
         }
-        let payload = if use_comp {
-            comp_buf.as_slice()
+
+        let flags = if has_wide {
+            SIFT_RPACK_FLAG_HAS_WIDE
         } else {
-            raw.as_slice()
+            SIFT_RPACK_FLAG_NONE
         };
-        let crc = block_crc(&base, payload);
-        entries.push(SiftRowPackBlockEntryV2C { base, crc32c: crc });
-        if section.len() + payload.len() + 8 >= MAX_ALLOC_SIZE {
-            built = false;
-        } else {
-            section.extend_from_slice(payload);
-            while !section.len().is_multiple_of(8) {
-                section.push(0);
-            }
+        section[0..4].copy_from_slice(&SIFT_ROW_PACK_MAGIC.to_le_bytes());
+        section[4..6].copy_from_slice(&SIFT_ROW_PACK_VER.to_le_bytes());
+        section[6..8].copy_from_slice(&flags.to_le_bytes());
+        section[8..10].copy_from_slice(&(ncols as u16).to_le_bytes());
+        section[10..12].copy_from_slice(&(SIFT_ROW_PACK_ROWS as u16).to_le_bytes());
+        section[12..16].copy_from_slice(&(nblocks as u32).to_le_bytes());
+        section[16..20].copy_from_slice(&(nrows as u32).to_le_bytes());
+        section[20..24].copy_from_slice(&(dir_off as u32).to_le_bytes());
+        section[24..32].copy_from_slice(&(data_off as u64).to_le_bytes());
+        for (c, col) in cols.iter().enumerate() {
+            let o = 32 + c * 16;
+            section[o] = col.kind;
+            section[o + 1] = col.width;
+            section[o + 8..o + 16].copy_from_slice(&col.base.to_le_bytes());
         }
-        if b < SIFT_ROW_PACK_SAMPLE_BLOCKS {
-            sampled += u64::from(base.comp_len);
+        let meta_crc = crc32c(&section[..meta_len]);
+        section[meta_len..meta_len + 4].copy_from_slice(&meta_crc.to_le_bytes());
+        for (i, e2) in entries.iter().enumerate() {
+            let o = dir_off + i * 20;
+            section[o..o + 16].copy_from_slice(&block_entry_bytes(&e2.base));
+            section[o + 16..o + 20].copy_from_slice(&e2.crc32c.to_le_bytes());
         }
-        let sample_n = SIFT_ROW_PACK_SAMPLE_BLOCKS.min(nblocks);
-        if built && b == sample_n - 1 {
-            let est = (sampled as f64) * (nblocks as f64) / (sample_n as f64) * 100.0;
-            let lim = (granules_len as f64) * (share_pct as f64);
-            built = est <= lim;
+
+        let st = si_append(out, &section);
+        if st.is_ok() {
+            *built_out = true;
         }
+        st
     }
-
-    if !built {
-        // SAFETY: `out` is a valid `StringInfo`.
-        unsafe { si_reset(out) };
-        return SiftStatus::Ok;
-    }
-
-    let flags = if has_wide {
-        SIFT_RPACK_FLAG_HAS_WIDE
-    } else {
-        SIFT_RPACK_FLAG_NONE
-    };
-    section[0..4].copy_from_slice(&SIFT_ROW_PACK_MAGIC.to_le_bytes());
-    section[4..6].copy_from_slice(&SIFT_ROW_PACK_VER.to_le_bytes());
-    section[6..8].copy_from_slice(&flags.to_le_bytes());
-    section[8..10].copy_from_slice(&(ncols as u16).to_le_bytes());
-    section[10..12].copy_from_slice(&(SIFT_ROW_PACK_ROWS as u16).to_le_bytes());
-    section[12..16].copy_from_slice(&(nblocks as u32).to_le_bytes());
-    section[16..20].copy_from_slice(&(nrows as u32).to_le_bytes());
-    section[20..24].copy_from_slice(&(dir_off as u32).to_le_bytes());
-    section[24..32].copy_from_slice(&(data_off as u64).to_le_bytes());
-    for (c, col) in cols.iter().enumerate() {
-        let o = 32 + c * 16;
-        section[o] = col.kind;
-        section[o + 1] = col.width;
-        section[o + 8..o + 16].copy_from_slice(&col.base.to_le_bytes());
-    }
-    let meta_crc = crc32c(&section[..meta_len]);
-    section[meta_len..meta_len + 4].copy_from_slice(&meta_crc.to_le_bytes());
-    for (i, e2) in entries.iter().enumerate() {
-        let o = dir_off + i * 20;
-        section[o..o + 16].copy_from_slice(&block_entry_bytes(&e2.base));
-        section[o + 16..o + 20].copy_from_slice(&e2.crc32c.to_le_bytes());
-    }
-
-    // SAFETY: `out` is a valid `StringInfo`.
-    let st = unsafe { si_append(out, &section) };
-    if st.is_ok() {
-        // SAFETY: `built_out` is valid writable.
-        unsafe { *built_out = true };
-    }
-    st
 }
 
 /// Testing hook: sets row-pack share percent and returns previous value.
@@ -478,30 +459,24 @@ pub unsafe extern "C" fn sift_rs_row_pack_get_stats(
     rows_out: *mut u64,
     ext_out: *mut u64,
 ) {
-    let (b, r, e) = if reset {
-        (
-            BLOCKS_READ.swap(0, Ordering::Relaxed),
-            ROWS_READ.swap(0, Ordering::Relaxed),
-            EXTERNAL_CELLS.swap(0, Ordering::Relaxed),
-        )
-    } else {
-        (
-            BLOCKS_READ.load(Ordering::Relaxed),
-            ROWS_READ.load(Ordering::Relaxed),
-            EXTERNAL_CELLS.load(Ordering::Relaxed),
-        )
-    };
-    if !blocks_out.is_null() {
-        // SAFETY: caller guarantees valid writable pointer.
-        unsafe { *blocks_out = b };
-    }
-    if !rows_out.is_null() {
-        // SAFETY: caller guarantees valid writable pointer.
-        unsafe { *rows_out = r };
-    }
-    if !ext_out.is_null() {
-        // SAFETY: caller guarantees valid writable pointer.
-        unsafe { *ext_out = e };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (b, r, e) = if reset {
+            (
+                BLOCKS_READ.swap(0, Ordering::Relaxed),
+                ROWS_READ.swap(0, Ordering::Relaxed),
+                EXTERNAL_CELLS.swap(0, Ordering::Relaxed),
+            )
+        } else {
+            (
+                BLOCKS_READ.load(Ordering::Relaxed),
+                ROWS_READ.load(Ordering::Relaxed),
+                EXTERNAL_CELLS.load(Ordering::Relaxed),
+            )
+        };
+        sift_pg_base::guard::write_opt(blocks_out, b);
+        sift_pg_base::guard::write_opt(rows_out, r);
+        sift_pg_base::guard::write_opt(ext_out, e);
     }
 }
 

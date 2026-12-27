@@ -78,8 +78,7 @@ fn tid_to_key(tid: *const CItemPointerData) -> u64 {
 
 #[inline]
 fn seg_postings_for(budget: usize) -> u64 {
-    // SAFETY: reads testing knob and delegates to Rust sizing logic.
-    let knob = unsafe { pg_seg_postings_knob() };
+    let knob = pg_seg_postings_knob();
     sift_pg_core::sys::shm::bm25_runs::sift_rs_seg_postings(budget, knob)
 }
 
@@ -220,8 +219,7 @@ static INV_HOST_OPS: SiftInvHostOps = SiftInvHostOps {
 
 #[inline]
 fn pool_max() -> u32 {
-    // SAFETY: reads test knob or returns `POOL_MAX_BLOCKS`.
-    let k = unsafe { pg_inv_pool_max() };
+    let k = pg_inv_pool_max();
     if k > 0 { k } else { POOL_MAX_BLOCKS }
 }
 
@@ -477,8 +475,7 @@ unsafe fn inv_add_common(
             )
         })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    check_r3(st, &eb);
     full
 }
 
@@ -526,86 +523,84 @@ unsafe fn inv_write_tracked_inner(
     arg: *mut c_void,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut cxt = ptr::null_mut();
-    // SAFETY: creates temporary memory context under `b->parent`.
-    crate::try_status!(unsafe {
-        pg_mcxt_create(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut cxt = ptr::null_mut();
+        crate::try_status!(pg_mcxt_create(
             (*b).parent,
             c"sift segment write".as_ptr(),
             false,
             &mut cxt,
             eb,
-        )
-    });
-    // SAFETY: switches into `cxt` and restores + deletes on every exit path.
-    let old = unsafe { pg_mcxt_switch(cxt) };
-    // SAFETY: writes buffered inverted data into a new segment inside `cxt`.
-    let res = unsafe {
-        let budget = sift_rs_ib_stat((*b).rs, 2);
-        let nf = sift_rs_ib_stat((*b).rs, 3) as c_int;
-        let layout = sift_rs_ib_stat((*b).rs, 4) as u16;
-        let positions = sift_rs_ib_stat((*b).rs, 5) != 0;
-        let mut sw = ptr::null_mut();
-        let st1 = sift_rs_r3_segw_begin(wt, seg_gen, ref_p, cxt, positions, budget, &mut sw, eb);
-        if st1 != SiftStatus::Ok {
-            st1
-        } else {
-            let mut attr_src = ptr::null_mut();
-            let st2 = if layout == 0 {
-                pg_attr_src_try(wt, cxt, &mut attr_src, eb)
+        ));
+        let old = pg_mcxt_switch(cxt);
+        let res = {
+            let budget = sift_rs_ib_stat((*b).rs, 2);
+            let nf = sift_rs_ib_stat((*b).rs, 3) as c_int;
+            let layout = sift_rs_ib_stat((*b).rs, 4) as u16;
+            let positions = sift_rs_ib_stat((*b).rs, 5) != 0;
+            let mut sw = ptr::null_mut();
+            let st1 =
+                sift_rs_r3_segw_begin(wt, seg_gen, ref_p, cxt, positions, budget, &mut sw, eb);
+            if st1 != SiftStatus::Ok {
+                st1
             } else {
-                SiftStatus::Ok
-            };
-            if st2 != SiftStatus::Ok {
-                st2
-            } else {
-                let mut bt_raw = ptr::null_mut();
-                let st3 = pg_alloc(
-                    cxt,
-                    core::mem::size_of::<CBatch>(),
-                    true,
-                    false,
-                    &mut bt_raw,
-                    eb,
-                );
-                if st3 != SiftStatus::Ok {
-                    st3
+                let mut attr_src = ptr::null_mut();
+                let st2 = if layout == 0 {
+                    pg_attr_src_try(wt, cxt, &mut attr_src, eb)
                 } else {
-                    let bt = bt_raw.cast::<CBatch>();
-                    (*bt).pos_limit = batch_pos_limit(budget);
-                    let mut st4 = SiftStatus::Ok;
-                    if !attr_src.is_null() {
-                        st4 = sift_rs_r3_segw_attrs(sw, attr_src.cast(), eb);
-                    } else if layout != 0 {
-                        st4 = sift_rs_r3_segw_captured_attrs(sw, layout, eb);
+                    SiftStatus::Ok
+                };
+                if st2 != SiftStatus::Ok {
+                    st2
+                } else {
+                    let mut bt_raw = ptr::null_mut();
+                    let st3 = pg_alloc(
+                        cxt,
+                        core::mem::size_of::<CBatch>(),
+                        true,
+                        false,
+                        &mut bt_raw,
+                        eb,
+                    );
+                    if st3 != SiftStatus::Ok {
+                        st3
+                    } else {
+                        let bt = bt_raw.cast::<CBatch>();
+                        (*bt).pos_limit = batch_pos_limit(budget);
+                        let mut st4 = SiftStatus::Ok;
+                        if !attr_src.is_null() {
+                            st4 = sift_rs_r3_segw_attrs(sw, attr_src.cast(), eb);
+                        } else if layout != 0 {
+                            st4 = sift_rs_r3_segw_captured_attrs(sw, layout, eb);
+                        }
+                        if st4 == SiftStatus::Ok && nf != 0 {
+                            st4 = sift_rs_r3_segw_fields(sw, nf, eb);
+                        }
+                        if st4 == SiftStatus::Ok {
+                            sift_segw_track(sw, progress, arg);
+                            (*b).sw = sw;
+                            (*b).bt = bt;
+                            st4 = crate::guard::run_ffi(eb, || {
+                                sift_rs_ib_write((*b).rs, b.cast(), &INV_HOST_OPS)
+                            });
+                            (*b).sw = ptr::null_mut();
+                            (*b).bt = ptr::null_mut();
+                        }
+                        if st4 == SiftStatus::Ok {
+                            st4 = sift_rs_r3_segw_finish(sw, entry, eb);
+                        }
+                        st4
                     }
-                    if st4 == SiftStatus::Ok && nf != 0 {
-                        st4 = sift_rs_r3_segw_fields(sw, nf, eb);
-                    }
-                    if st4 == SiftStatus::Ok {
-                        sift_segw_track(sw, progress, arg);
-                        (*b).sw = sw;
-                        (*b).bt = bt;
-                        st4 = crate::guard::run_ffi(eb, || {
-                            sift_rs_ib_write((*b).rs, b.cast(), &INV_HOST_OPS)
-                        });
-                        (*b).sw = ptr::null_mut();
-                        (*b).bt = ptr::null_mut();
-                    }
-                    if st4 == SiftStatus::Ok {
-                        st4 = sift_rs_r3_segw_finish(sw, entry, eb);
-                    }
-                    st4
                 }
             }
-        }
-    };
-    // SAFETY: restores caller's memory context and deletes `cxt`.
-    unsafe {
+        };
+
         pg_mcxt_switch(old);
         pg_mcxt_delete(cxt);
+
+        res
     }
-    res
 }
 
 /// Writes buffered inverted data directly to a segment with progress tracking (`sift_inv_write_tracked`).
@@ -621,12 +616,12 @@ pub(crate) unsafe fn sift_inv_write_tracked(
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to zero-Drop-on-exit helper.
-    let st =
-        unsafe { inv_write_tracked_inner(b, wt, seg_gen, ref_p, entry, progress, arg, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let st = inv_write_tracked_inner(b, wt, seg_gen, ref_p, entry, progress, arg, &mut eb);
+        check_r3(st, &eb);
+    }
 }
 
 /// Writes buffered inverted data directly to a segment (`sift_inv_write`).
@@ -650,57 +645,54 @@ unsafe fn spill_to_inner(
     run: *mut CSiftRun,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut cx = ptr::null_mut();
-    // SAFETY: creates temporary spill context under `b->parent`.
-    let st = unsafe { pg_mcxt_create((*b).parent, c"sift inv spill".as_ptr(), false, &mut cx, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    // SAFETY: switches into `cx` and restores + deletes on every exit path.
-    let old = unsafe { pg_mcxt_switch(cx) };
-    // SAFETY: spills buffered inverted data to run inside `cx`.
-    let res = unsafe {
-        let mut io = MaybeUninit::<CRunIO>::zeroed().assume_init();
-        let mut meta = SiftSpillMetaC::default();
-        let budget = sift_rs_ib_stat((*b).rs, 2);
-        let st1 = sift_rs_r3_io_init_write(&mut io, run, budget, eb);
-        if st1 != SiftStatus::Ok {
-            st1
-        } else {
-            (*b).io = &mut io;
-            let st2 = crate::guard::run_ffi(eb, || {
-                sift_rs_ib_spill((*b).rs, b.cast(), &INV_HOST_OPS, &mut meta)
-            });
-            (*b).io = ptr::null_mut();
-            if st2 != SiftStatus::Ok {
-                st2
-            } else {
-                (*run).ndocs = u64::from(meta.ndocs);
-                (*run).sum_dl = meta.sum_dl;
-                if (*run).nfields > 0 {
-                    let fdl_dst = run.add(1).cast::<u64>();
-                    ptr::copy_nonoverlapping(
-                        meta.sum_fdl.as_ptr(),
-                        fdl_dst,
-                        (*run).nfields as usize,
-                    );
-                }
-                let st3 = sift_rs_r3_run_finish(run, &mut io, eb);
-                if st3 == SiftStatus::Ok {
-                    (*run).maxdf = meta.maxdf;
-                    (*run).maxblob = meta.maxblob;
-                    (*run).dict = meta.dict_bytes;
-                }
-                st3
-            }
-        }
-    };
-    // SAFETY: restores caller's memory context and deletes `cx`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut cx = ptr::null_mut();
+        let st = pg_mcxt_create((*b).parent, c"sift inv spill".as_ptr(), false, &mut cx, eb);
+        sift_pg_base::try_status!(st);
+        let old = pg_mcxt_switch(cx);
+        let res = {
+            let mut io = MaybeUninit::<CRunIO>::zeroed().assume_init();
+            let mut meta = SiftSpillMetaC::default();
+            let budget = sift_rs_ib_stat((*b).rs, 2);
+            let st1 = sift_rs_r3_io_init_write(&mut io, run, budget, eb);
+            if st1 != SiftStatus::Ok {
+                st1
+            } else {
+                (*b).io = &mut io;
+                let st2 = crate::guard::run_ffi(eb, || {
+                    sift_rs_ib_spill((*b).rs, b.cast(), &INV_HOST_OPS, &mut meta)
+                });
+                (*b).io = ptr::null_mut();
+                if st2 != SiftStatus::Ok {
+                    st2
+                } else {
+                    (*run).ndocs = u64::from(meta.ndocs);
+                    (*run).sum_dl = meta.sum_dl;
+                    if (*run).nfields > 0 {
+                        let fdl_dst = run.add(1).cast::<u64>();
+                        ptr::copy_nonoverlapping(
+                            meta.sum_fdl.as_ptr(),
+                            fdl_dst,
+                            (*run).nfields as usize,
+                        );
+                    }
+                    let st3 = sift_rs_r3_run_finish(run, &mut io, eb);
+                    if st3 == SiftStatus::Ok {
+                        (*run).maxdf = meta.maxdf;
+                        (*run).maxblob = meta.maxblob;
+                        (*run).dict = meta.dict_bytes;
+                    }
+                    st3
+                }
+            }
+        };
+
         pg_mcxt_switch(old);
         pg_mcxt_delete(cx);
+
+        res
     }
-    res
 }
 
 /// Spills `b` to a new sorted run (`sift_inv_spill`).

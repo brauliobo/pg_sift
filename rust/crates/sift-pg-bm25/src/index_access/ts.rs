@@ -192,7 +192,7 @@ fn classify_word(word: &[u8]) -> Option<c_int> {
 }
 
 fn lexize_pg(cfg: u32, tok_type: c_int, input: &[u8]) -> Result<(c_int, Vec<u8>), SiftError> {
-    let ndicts = unsafe { bm25a_ts_dict_count_try(cfg, tok_type) }?;
+    let ndicts = bm25a_ts_dict_count_try(cfg, tok_type)?;
     if ndicts <= 0 {
         return Ok((LEX_UNKNOWN, Vec::new()));
     }
@@ -234,7 +234,7 @@ fn stem_uncached(cfg: u32, word: &mut [u8]) -> Result<c_int, SiftError> {
     let Some(tok_type) = classify_word(word) else {
         return Ok(word.len() as c_int);
     };
-    let lenmap = unsafe { bm25a_ts_config_lenmap_try(cfg) }?;
+    let lenmap = bm25a_ts_config_lenmap_try(cfg)?;
     if lenmap <= tok_type {
         return Ok(LEX_UNKNOWN);
     }
@@ -275,7 +275,7 @@ fn ts_stem_impl(cfg: u32, w: *mut c_char, n: c_int) -> Result<c_int, SiftError> 
     let Some(tok_type) = classify_word(&in_bytes) else {
         return Ok(n);
     };
-    let lenmap = unsafe { bm25a_ts_config_lenmap_try(cfg) }?;
+    let lenmap = bm25a_ts_config_lenmap_try(cfg)?;
     let (rc, out) = if lenmap <= tok_type {
         (LEX_UNKNOWN, Vec::new())
     } else {
@@ -340,7 +340,7 @@ pub unsafe extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
         }
         let s = unsafe { CStr::from_ptr(name) }.to_str().unwrap_or("");
         let oid = ts_config_oid(s)?;
-        let lenmap = unsafe { bm25a_ts_config_lenmap_try(oid) }?;
+        let lenmap = bm25a_ts_config_lenmap_try(oid)?;
         if lenmap <= TS_NUMWORD {
             return Err(pg_ereport(
                 ERR_INVALID_PARAM,
@@ -401,9 +401,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_test_syn_lookup(
                     if !out_ptr.is_null() {
                         *out_ptr = map.add(val_off);
                     }
-                    if !out_len.is_null() {
-                        *out_len = val_len as c_int;
-                    }
+                    sift_pg_base::guard::write_opt(out_len, val_len as c_int);
                 }
                 return true;
             }

@@ -594,18 +594,18 @@ pub unsafe extern "C" fn sift_rs_two_preagg_try_granule(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ok = false;
-    let _ = {
-        let _f = || {
-            if !arg.is_null() && !o.is_null() {
-                // SAFETY: checked non-null.
-                ok =
-                    unsafe { two_preagg_try_granule_rs(&mut *arg.cast::<CTwoPreaggCtx>(), o, err) };
-            }
-            Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ok = false;
+        let _ = {
+            let _f = || {
+                if !arg.is_null() && !o.is_null() {
+                    ok = two_preagg_try_granule_rs(&mut *arg.cast::<CTwoPreaggCtx>(), o, err);
+                }
+                Ok(())
+            };
+            crate::guard::run_ffi(err, _f)
         };
-        unsafe { crate::guard::run_ffi(err, _f) }
-    };
-    // SAFETY: `out` and `err` are valid.
-    unsafe { finish_out(out, err, ok) }
+        finish_out(out, err, ok)
+    }
 }

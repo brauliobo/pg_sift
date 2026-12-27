@@ -110,62 +110,61 @@ unsafe fn dim_pair(
     ri: *const c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut io = CTgvIo::default().integers(&[0]).ptrs((ri.cast_mut(),));
-    unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
-    let [equality, null_safe_value, ..] = io.b;
-    if !equality {
-        return Ok(false);
-    }
-    let null_safe = null_safe_value;
-    let [operator_id, collation_id, ..] = io.u;
-    let opno = operator_id as u32;
-    let collid = collation_id as u32;
-    let l = unsafe {
-        let [_, left_expr, ..] = io.p;
-        crate::two::plan::two_phvs(left_expr, t, eb)
-    }?;
-    let r = unsafe {
-        let [_, _, right_expr, ..] = io.p;
-        crate::two::plan::two_phvs(right_expr, t, eb)
-    }?;
-    let mut hl = CTgvIo::default().integers(&[7]).ptrs((l,));
-    unsafe { two_call(TWO_OP_NODE, &mut hl, eb) }?;
-    let mut hr = CTgvIo::default().integers(&[7]).ptrs((r,));
-    unsafe { two_call(TWO_OP_NODE, &mut hr, eb) }?;
-    let [left_volatile, ..] = hl.b;
-    let [right_volatile, ..] = hr.b;
-    if left_volatile || right_volatile {
-        return Ok(false);
-    }
-    let ls = unsafe { vars_side(t, l, dim_idx, eb) }?;
-    let rs = unsafe { vars_side(t, r, dim_idx, eb) }?;
-    if ls < 0 || rs < 0 || ls == rs {
-        return Ok(false);
-    }
-    let left_has_vars =
-        unsafe { super::ops::contains_vars(l).map_err(|e| crate::guard::write_error(eb, &e)) }?;
-    let right_has_vars =
-        unsafe { super::ops::contains_vars(r).map_err(|e| crate::guard::write_error(eb, &e)) }?;
-    if !left_has_vars || !right_has_vars {
-        return Ok(false);
-    }
-    let eff_op = if ls == 0 {
-        opno
-    } else {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut io = CTgvIo::default().integers(&[0]).ptrs((ri.cast_mut(),));
+        two_call(TWO_OP_PLAN, &mut io, eb)?;
+        let [equality, null_safe_value, ..] = io.b;
+        if !equality {
+            return Ok(false);
+        }
+        let null_safe = null_safe_value;
+        let [operator_id, collation_id, ..] = io.u;
+        let opno = operator_id as u32;
+        let collid = collation_id as u32;
+        let l = {
+            let [_, left_expr, ..] = io.p;
+            crate::two::plan::two_phvs(left_expr, t, eb)
+        }?;
+        let r = {
+            let [_, _, right_expr, ..] = io.p;
+            crate::two::plan::two_phvs(right_expr, t, eb)
+        }?;
+        let mut hl = CTgvIo::default().integers(&[7]).ptrs((l,));
+        two_call(TWO_OP_NODE, &mut hl, eb)?;
+        let mut hr = CTgvIo::default().integers(&[7]).ptrs((r,));
+        two_call(TWO_OP_NODE, &mut hr, eb)?;
+        let [left_volatile, ..] = hl.b;
+        let [right_volatile, ..] = hr.b;
+        if left_volatile || right_volatile {
+            return Ok(false);
+        }
+        let ls = vars_side(t, l, dim_idx, eb)?;
+        let rs = vars_side(t, r, dim_idx, eb)?;
+        if ls < 0 || rs < 0 || ls == rs {
+            return Ok(false);
+        }
+        let left_has_vars =
+            super::ops::contains_vars(l).map_err(|e| crate::guard::write_error(eb, &e))?;
+        let right_has_vars =
+            super::ops::contains_vars(r).map_err(|e| crate::guard::write_error(eb, &e))?;
+        if !left_has_vars || !right_has_vars {
+            return Ok(false);
+        }
+        let eff_op = if ls == 0 {
+            opno
+        } else {
             crate::abi::pg_leaves::c_try(|| super::ops::get_commutator(opno))
-                .map_err(|e| crate::guard::write_error(eb, &e))
-        }?
-    };
-    // SAFETY: `t.dim` covers `dim_idx`.
-    let d = unsafe { &mut *t.dim.add(dim_idx as usize) };
-    d.cell_keys =
-        (unsafe { pg_lappend(d.cell_keys.cast(), if ls == 0 { l } else { r }, eb) }?).cast();
-    d.spine_keys = unsafe { pg_lappend(d.spine_keys, if ls == 0 { r } else { l }, eb) }?;
-    d.ops = unsafe { pg_lappend_oid(d.ops, eff_op, eb) }?;
-    d.colls = unsafe { pg_lappend_oid(d.colls, collid, eb) }?;
-    d.null_safe = unsafe { pg_lappend_int(d.null_safe, c_int::from(null_safe), eb) }?;
-    Ok(eff_op != 0)
+                .map_err(|e| crate::guard::write_error(eb, &e))?
+        };
+        let d = &mut *t.dim.add(dim_idx as usize);
+        d.cell_keys = (pg_lappend(d.cell_keys.cast(), if ls == 0 { l } else { r }, eb)?).cast();
+        d.spine_keys = pg_lappend(d.spine_keys, if ls == 0 { r } else { l }, eb)?;
+        d.ops = pg_lappend_oid(d.ops, eff_op, eb)?;
+        d.colls = pg_lappend_oid(d.colls, collid, eb)?;
+        d.null_safe = pg_lappend_int(d.null_safe, c_int::from(null_safe), eb)?;
+        Ok(eff_op != 0)
+    }
 }
 
 struct JoinStep {
@@ -268,67 +267,63 @@ unsafe fn try_join_path(
     p: *const c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut steps = Vec::new();
-    if !unsafe { decompose_join(t, p, &mut steps, eb) }? || steps.is_empty() {
-        return Ok(false);
-    }
-    steps.reverse();
-    t.ndims = steps.len() as c_int;
-    // SAFETY: allocates zeroed `TwoDim[ndims]` in `CurrentMemoryContext`.
-    let raw = unsafe {
-        sift_host_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut steps = Vec::new();
+        if !decompose_join(t, p, &mut steps, eb)? || steps.is_empty() {
+            return Ok(false);
+        }
+        steps.reverse();
+        t.ndims = steps.len() as c_int;
+        let raw = sift_host_alloc(
             ptr::null_mut(),
             ptr::null_mut(),
             steps.len() * size_of::<CTwoDim>(),
             0,
             true,
             eb,
-        )
-    };
-    if raw.is_null() {
-        return Err(SiftStatus::ErrOom);
-    }
-    t.dim = raw.cast::<CTwoDim>();
-    t.post_quals = ptr::null_mut();
-    let mut drows = Vec::with_capacity(steps.len());
-    let mut dwidths = Vec::with_capacity(steps.len());
-    let mut dnattrs = Vec::with_capacity(steps.len());
-    for (d, step) in steps.iter().enumerate() {
-        let (valid, dimension_rows, dimension_width, columns, relids, cheapest) = unsafe {
-            super::ops::dimension_info(t.root.cast(), step.dim)
-                .map_err(|e| crate::guard::write_error(eb, &e))
-        }?;
-        // SAFETY: `t.dim` covers `steps.len()`.
-        let dim = unsafe { &mut *t.dim.add(d) };
-        dim.rel = step.dim.cast();
-        dim.rels = relids;
-        dim.path = cheapest;
-        dim.kind = step.kind;
-        if !valid {
-            return Ok(false);
+        );
+        if raw.is_null() {
+            return Err(SiftStatus::ErrOom);
         }
-        drows.push(dimension_rows);
-        dwidths.push(dimension_width as c_int);
-        dnattrs.push(columns as c_int);
-    }
-    let budget = unsafe { crate::host::sift_hash_budget() } as f64;
-    if !unsafe {
-        sift_rs_two_join_dims_within_budget(
+        t.dim = raw.cast::<CTwoDim>();
+        t.post_quals = ptr::null_mut();
+        let mut drows = Vec::with_capacity(steps.len());
+        let mut dwidths = Vec::with_capacity(steps.len());
+        let mut dnattrs = Vec::with_capacity(steps.len());
+        for (d, step) in steps.iter().enumerate() {
+            let (valid, dimension_rows, dimension_width, columns, relids, cheapest) =
+                super::ops::dimension_info(t.root.cast(), step.dim)
+                    .map_err(|e| crate::guard::write_error(eb, &e))?;
+            let dim = &mut *t.dim.add(d);
+            dim.rel = step.dim.cast();
+            dim.rels = relids;
+            dim.path = cheapest;
+            dim.kind = step.kind;
+            if !valid {
+                return Ok(false);
+            }
+            drows.push(dimension_rows);
+            dwidths.push(dimension_width as c_int);
+            dnattrs.push(columns as c_int);
+        }
+        let budget = crate::host::sift_hash_budget() as f64;
+        if !sift_rs_two_join_dims_within_budget(
             drows.as_ptr(),
             dwidths.as_ptr(),
             dnattrs.as_ptr(),
             t.ndims,
             budget,
-        )
-    } {
-        return Ok(false);
-    }
-    for (d, step) in steps.iter().enumerate() {
-        if !unsafe { dim_join(t, d as c_int, step.restrictlist, eb) }? {
+        ) {
             return Ok(false);
         }
+        for (d, step) in steps.iter().enumerate() {
+            if !dim_join(t, d as c_int, step.restrictlist, eb)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
-    Ok(true)
 }
 
 pub unsafe fn two_candidates(

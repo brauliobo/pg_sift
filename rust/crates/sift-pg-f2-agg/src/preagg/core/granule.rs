@@ -78,15 +78,9 @@ pub(crate) unsafe fn preagg_matches_inner(
 ) -> bool {
     // SAFETY: pointers valid.
     unsafe {
-        if !hybrid_used.is_null() {
-            *hybrid_used = false;
-        }
-        if !matched_cube.is_null() {
-            *matched_cube = 0;
-        }
-        if !residual_frac.is_null() {
-            *residual_frac = 0.0;
-        }
+        sift_pg_base::guard::write_opt(hybrid_used, false);
+        sift_pg_base::guard::write_opt(matched_cube, 0);
+        sift_pg_base::guard::write_opt(residual_frac, 0.0);
         let stv = &*store.cast::<CSiftF2StoreView>();
         let pa = preagg_begin_inner(
             spec,
@@ -232,15 +226,9 @@ pub(crate) unsafe fn preagg_matches_inner(
             }
         }
         if best >= 0 {
-            if !hybrid_used.is_null() {
-                *hybrid_used = best_hybrid;
-            }
-            if !matched_cube.is_null() {
-                *matched_cube = best;
-            }
-            if !residual_frac.is_null() {
-                *residual_frac = best_rfrac;
-            }
+            sift_pg_base::guard::write_opt(hybrid_used, best_hybrid);
+            sift_pg_base::guard::write_opt(matched_cube, best);
+            sift_pg_base::guard::write_opt(residual_frac, best_rfrac);
         }
         preagg_end_inner(pa, err);
         best >= 0 && !has_err(err)

@@ -129,7 +129,7 @@ pub(crate) fn write_tree(
     dir: &SiftQueueDirectory,
     target: u32,
 ) -> Result<(), SiftError> {
-    unsafe { sift_f2_pg_phase_visit(19) };
+    sift_f2_pg_phase_visit(19);
     let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
     let b1 = read_list_page_inner(rel, blk, SIFT_FSM_CLASS_QUEUE, BUFFER_LOCK_EXCLUSIVE)?;
     let page = x.register_owned(b1, 0)?;
@@ -317,13 +317,13 @@ pub(crate) unsafe fn adopt_below(
         rel,
         ..CFsmCtx::default()
     };
-    unsafe { ctx_lock_inner(&mut c)? };
+    ctx_lock_inner(&mut c)?;
     let mut cg = CtxGuard(c);
     unsafe { adopt_slabs_inner(&mut cg.0, ext, n) }
 }
 
 /// Rehomes a single FSM list page below its current block number if possible.
-pub(crate) unsafe fn rehome_list_page(
+pub(crate) fn rehome_list_page(
     c: &mut CFsmCtx,
     cls: c_int,
     prev: u32,
@@ -345,7 +345,7 @@ pub(crate) unsafe fn rehome_list_page(
         }
         d.lowest_partial = -1;
         let mut dg = DirGuard(d);
-        let to = unsafe { dir_take_inner(&mut dg.0)? };
+        let to = dir_take_inner(&mut dg.0)?;
         if to != INVALID_BLOCK_NUMBER && to < blk {
             let old = read_list_page_inner(rel, blk, cls as u16, BUFFER_LOCK_EXCLUSIVE)?;
             let m = unsafe { fsm_meta_mut(root) };
@@ -383,7 +383,7 @@ pub(crate) unsafe fn rehome_list_page(
                 }
                 freed = unsafe { sift_fsm_dir_fits(&dg.0, blk) };
                 if freed {
-                    unsafe { dir_put_inner(&mut dg.0, blk)? };
+                    dir_put_inner(&mut dg.0, blk)?;
                 }
                 drop(dg);
                 unsafe { sift_fsm_root_seal(root) };
@@ -433,7 +433,7 @@ pub(crate) unsafe fn dir_take_n(
     let mut d = unsafe { dir_read_inner(rel, root_copy, ptr::null_mut())? };
     let mut res = Ok(());
     for slot in out_blks.iter_mut() {
-        match unsafe { dir_take_inner(&mut d) } {
+        match dir_take_inner(&mut d) {
             Ok(b) => *slot = b,
             Err(e) => {
                 res = Err(e);
@@ -462,7 +462,7 @@ pub(crate) unsafe fn format_list_page(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn coalesce_commit(
+pub(crate) fn coalesce_commit(
     c: &mut CFsmCtx,
     merge: bool,
     target: c_int,

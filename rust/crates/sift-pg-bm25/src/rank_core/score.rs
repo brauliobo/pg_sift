@@ -43,11 +43,7 @@ fn attr_code(ab: &CSiftAttrBlock, v: i64) -> u64 {
     if d >= (1u64 << 62) { 1u64 << 62 } else { d + 1 }
 }
 
-unsafe fn attr_codes(
-    at: &CSiftAttrTest,
-    ab: &CSiftAttrBlock,
-    wk: &mut RankWork,
-) -> Option<SiftAttrCodes> {
+fn attr_codes(at: &CSiftAttrTest, ab: &CSiftAttrBlock, wk: &mut RankWork) -> Option<SiftAttrCodes> {
     let top = ab.unk - 1;
     let v = attr_code(ab, at.v);
     let none = ab.unk + 1;

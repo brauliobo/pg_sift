@@ -30,33 +30,9 @@ pub use crate::host::sift_maint_stage;
 pub use crate::host::{sift_preagg_decl_dim, sift_preagg_decl_distinct};
 
 // Verified SiftDictEnc accessors.
-#[inline]
-pub fn dict_enc_n(d: *const c_void) -> u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *d.byte_add(0).cast() }
-}
-#[inline]
-pub fn dict_enc_row_codes_slot(d: *mut c_void) -> *mut *mut u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(24).cast() }
-}
 
 // Verified SiftPartDesc accessors (sizeof == 312).
-#[inline]
-pub fn pdesc_part_gen(d: *const CPartDesc) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *d.byte_add(0).cast() }
-}
-#[inline]
-pub fn pdesc_ext_flags_mut(d: *mut CPartDesc) -> *mut u8 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(9).cast() }
-}
-#[inline]
-pub fn pdesc_flags(d: *const CPartDesc) -> u16 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *d.byte_add(10).cast() }
-}
+
 #[inline]
 pub fn pdesc_key_lo_ptr(d: *const CPartDesc) -> *const u8 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -77,43 +53,8 @@ pub fn pdesc_key_hi_mut(d: *mut CPartDesc) -> *mut u8 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { d.cast::<u8>().add(120) }
 }
-#[inline]
-pub fn pdesc_time_min(d: *const CPartDesc) -> [i64; 2] {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *d.byte_add(160).cast() }
-}
-#[inline]
-pub fn pdesc_time_min_mut(d: *mut CPartDesc) -> *mut i64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(160).cast() }
-}
-#[inline]
-pub fn pdesc_time_max(d: *const CPartDesc) -> [i64; 2] {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *d.byte_add(176).cast() }
-}
-#[inline]
-pub fn pdesc_time_max_mut(d: *mut CPartDesc) -> *mut i64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { d.byte_add(176).cast() }
-}
 
 // Verified SiftPart extra header accessors.
-#[inline]
-pub fn part_granule_rows(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.byte_add(52).cast() }
-}
-#[inline]
-pub fn part_min_xid(p: *const sift_pg_col::host::types::CSiftPart) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.byte_add(56).cast() }
-}
-#[inline]
-pub fn part_max_xid(p: *const sift_pg_col::host::types::CSiftPart) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.byte_add(64).cast() }
-}
 
 #[inline]
 pub(crate) fn sift_r3_gpw_is_testing() -> bool {
@@ -368,3 +309,21 @@ pub use crate::host::{
     sift_r3_gpw_tstride_check, sift_r3_gpw_uniq_filter_sec_try, sift_r3_gpw_vers_maybe_compact_try,
     sift_r3_gpw_xid_to_fxid,
 };
+
+sift_pg_base::ptr_field_accessors! {
+    pub fn dict_enc_row_codes_slot(d: *mut c_void) -> *mut *mut u32 = @24;
+    pub fn pdesc_ext_flags_mut(d: *mut CPartDesc) -> *mut u8 = @9;
+    pub fn pdesc_time_min_mut(d: *mut CPartDesc) -> *mut i64 = @160;
+    pub fn pdesc_time_max_mut(d: *mut CPartDesc) -> *mut i64 = @176;
+}
+
+sift_pg_base::ptr_field_accessors! { val;
+    pub fn dict_enc_n(d: *const c_void) -> u32 = @0;
+    pub fn pdesc_part_gen(d: *const CPartDesc) -> u64 = @0;
+    pub fn pdesc_flags(d: *const CPartDesc) -> u16 = @10;
+    pub fn pdesc_time_min(d: *const CPartDesc) -> [i64; 2] = @160;
+    pub fn pdesc_time_max(d: *const CPartDesc) -> [i64; 2] = @176;
+    pub fn part_granule_rows(p: *const sift_pg_col::host::types::CSiftPart) -> u32 = @52;
+    pub fn part_min_xid(p: *const sift_pg_col::host::types::CSiftPart) -> u64 = @56;
+    pub fn part_max_xid(p: *const sift_pg_col::host::types::CSiftPart) -> u64 = @64;
+}

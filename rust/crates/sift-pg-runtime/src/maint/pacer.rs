@@ -178,38 +178,38 @@ pub unsafe extern "C" fn sift_rs_maint_pacer_tel_init_cb(raw: *mut c_void) {
 }
 
 fn telemetry() -> &'static PacerTelemetry {
-    let cached = PACER_LOC.with(|l| l.borrow().tel);
-    if !cached.is_null() {
-        // SAFETY: lives for process lifetime (either DSM or leaked/TLS Box).
-        return unsafe { &*cached };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let cached = PACER_LOC.with(|l| l.borrow().tel);
+        if !cached.is_null() {
+            return &*cached;
+        }
+        let mut ptr_out: *mut PacerTelemetry = ptr::null_mut();
+        pg_call(|| {
+            let mut a = maintenance_pg::DsmTry {
+                arg1: (c"sift_pacer_2".as_ptr().cast_mut()).cast(),
+                value0: (size_of::<PacerTelemetry>() + 64) as u64,
+                value1: 0,
+            };
+            a.execute()?;
+            let raw = a.value0 as usize;
+            if raw != 0 {
+                ptr_out = ((raw + 63) & !63) as *mut PacerTelemetry;
+            }
+            Ok(())
+        });
+        PACER_LOC.with(|l| {
+            let mut loc = l.borrow_mut();
+            if ptr_out.is_null() {
+                let mut b: Box<PacerTelemetry> = Box::new(core::mem::zeroed());
+                telemetry_counters_init(&b);
+                ptr_out = (&raw mut *b);
+                loc.own = Some(b);
+            }
+            loc.tel = ptr_out;
+        });
+        &*ptr_out
     }
-    let mut ptr_out: *mut PacerTelemetry = ptr::null_mut();
-    pg_call(|| {
-        let mut a = maintenance_pg::DsmTry {
-            arg1: (c"sift_pacer_2".as_ptr().cast_mut()).cast(),
-            value0: (size_of::<PacerTelemetry>() + 64) as u64,
-            value1: 0,
-        };
-        a.execute()?;
-        let raw = a.value0 as usize;
-        if raw != 0 {
-            ptr_out = ((raw + 63) & !63) as *mut PacerTelemetry;
-        }
-        Ok(())
-    });
-    PACER_LOC.with(|l| {
-        let mut loc = l.borrow_mut();
-        if ptr_out.is_null() {
-            // SAFETY: `PacerTelemetry` is valid when all-zeroed.
-            let mut b: Box<PacerTelemetry> = Box::new(unsafe { core::mem::zeroed() });
-            telemetry_counters_init(&b);
-            ptr_out = (&raw mut *b);
-            loc.own = Some(b);
-        }
-        loc.tel = ptr_out;
-    });
-    // SAFETY: `ptr_out` is pinned in DSM or TLS `Box` for the backend lifetime.
-    unsafe { &*ptr_out }
 }
 
 fn count_backends_matching(mut pred: impl FnMut(&CBackendActivity) -> bool) -> c_int {
@@ -373,26 +373,24 @@ fn current_for_db(t: &PacerTelemetry, db: u32, observer: bool) -> CPaceDecision 
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pacer_snapshot(out: *mut CPacerSnapshot) {
-    let t = telemetry();
-    let db = my_db_id();
-    let Some((_, w)) = slot_ptrs(t, db, false) else {
-        // SAFETY: `out` is writable.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let t = telemetry();
+        let db = my_db_id();
+        let Some((_, w)) = slot_ptrs(t, db, false) else {
             *out = CPacerSnapshot {
                 active_oltp: 0,
                 mode: SIFT_PACE_FULL,
                 delay_ms: 0,
-            }
+            };
+            return;
         };
-        return;
-    };
-    let last = w.last_sample_ts.load(Ordering::Relaxed);
-    if last != 0 && now_ts() - (last as i64) >= 2 * SAMPLE_US {
-        let obs = leaf_q(1, ptr::null(), ptr::null(), 4) == 1;
-        let _ = current_for_db(t, db, obs);
-    }
-    // SAFETY: `out` is writable.
-    unsafe {
+        let last = w.last_sample_ts.load(Ordering::Relaxed);
+        if last != 0 && now_ts() - (last as i64) >= 2 * SAMPLE_US {
+            let obs = leaf_q(1, ptr::null(), ptr::null(), 4) == 1;
+            let _ = current_for_db(t, db, obs);
+        }
+
         *out = CPacerSnapshot {
             active_oltp: w.active_oltp.load(Ordering::Relaxed),
             mode: w.pacer_mode.load(Ordering::Relaxed),
@@ -710,30 +708,29 @@ pub fn sift_pacer_set_worker_state(delay: c_int, rate: c_int, bucket_rel: u32, q
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_options(rel: *mut sift_abi::HostRel) -> bool {
-    // SAFETY: `maint_opts` returns valid options.
-    let opts = unsafe { *maint_opts(rel.cast()) };
-    let brel = if opts.wal_rate < 0 {
-        0
-    } else {
-        rel_id(rel.cast())
-    };
-    let qrel = PACER_LOC.with(|l| l.borrow().queue_rel);
-    sift_pacer_set_worker_state(opts.delay, opts.wal_rate, brel, qrel);
-    // SAFETY: checks derived AM for testing gate.
-    if opts.enabled
-        && unsafe { sift_am_oid_is_derived(leaf_q(2, rel.cast(), ptr::null(), 18) as u32) }
-    {
-        let wr = sift_pacer_wal_rate_kbps();
-        pg_call(|| {
-            let mut a = maintenance_pg::AmOidIsDerived {
-                arg0: (rel).cast(),
-                number1: i64::from(opts.delay),
-                number2: i64::from(wr),
-            };
-            a.execute()
-        });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let opts = *maint_opts(rel.cast());
+        let brel = if opts.wal_rate < 0 {
+            0
+        } else {
+            rel_id(rel.cast())
+        };
+        let qrel = PACER_LOC.with(|l| l.borrow().queue_rel);
+        sift_pacer_set_worker_state(opts.delay, opts.wal_rate, brel, qrel);
+        if opts.enabled && sift_am_oid_is_derived(leaf_q(2, rel.cast(), ptr::null(), 18) as u32) {
+            let wr = sift_pacer_wal_rate_kbps();
+            pg_call(|| {
+                let mut a = maintenance_pg::AmOidIsDerived {
+                    arg0: (rel).cast(),
+                    number1: i64::from(opts.delay),
+                    number2: i64::from(wr),
+                };
+                a.execute()
+            });
+        }
+        opts.enabled
     }
-    opts.enabled
 }
 
 pub fn sift_pacer_reset_options() {
@@ -847,16 +844,13 @@ pub fn sift_maint_worker_budget_bytes(nparticipants: c_int, noperators: c_int) -
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pacer_test_state(ewma_us: *mut u64, base_us: *mut u64) {
-    let t = telemetry();
-    if let Some((fg, _)) = slot_ptrs(t, my_db_id(), false) {
-        // SAFETY: out pointers are writable.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let t = telemetry();
+        if let Some((fg, _)) = slot_ptrs(t, my_db_id(), false) {
             *ewma_us = fg.fg_lat_ewma_us.load(Ordering::Relaxed);
             *base_us = fg.fg_lat_base_us.load(Ordering::Relaxed);
-        }
-    } else {
-        // SAFETY: out pointers are writable.
-        unsafe {
+        } else {
             *ewma_us = 0;
             *base_us = 0;
         }

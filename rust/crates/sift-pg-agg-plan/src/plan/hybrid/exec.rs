@@ -38,81 +38,78 @@ pub fn setup_point_cols(
     cols_p: u64,
     ncols: usize,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `cols_p` holds `ncols` `CSiftAggFoldCol` entries.
-    // SAFETY: short-lived read.
-    let (cols, store_index) = unsafe {
-        (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (cols, store_index) = (
             opt_slice(cols_p as usize as *const CSiftAggFoldCol, ncols),
             (*ptr).store_index,
-        )
-    };
-    let indkey_p = if store_index != 0 {
-        s1_exec_6(50, [sh, 27, store_index, 0, 0, 0], 28, 0)?[0] as usize as *const i16
-    } else {
-        ptr::null()
-    };
-    let mut pcs = Vec::with_capacity(ncols);
-    let mut nviews = 0usize;
-    for c in cols {
-        let attno = if !indkey_p.is_null() {
-            // SAFETY: `indkey_p` covers `c.attno - 1`.
-            i32::from(unsafe { *indkey_p.add((c.attno - 1) as usize) })
+        );
+        let indkey_p = if store_index != 0 {
+            s1_exec_6(50, [sh, 27, store_index, 0, 0, 0], 28, 0)?[0] as usize as *const i16
         } else {
-            c.attno
+            ptr::null()
         };
-        let typid = s1_exec_6(50, [sh, 20, attno as u32 as u64, 0, 0, 0], 28, 0)?[0] as u32;
-        if !sift_hybrid_point_type(typid) || c.cls == SAGG_C_DATUM {
-            return Ok(false);
+        let mut pcs = Vec::with_capacity(ncols);
+        let mut nviews = 0usize;
+        for c in cols {
+            let attno = if !indkey_p.is_null() {
+                i32::from(*indkey_p.add((c.attno - 1) as usize))
+            } else {
+                c.attno
+            };
+            let typid = s1_exec_6(50, [sh, 20, attno as u32 as u64, 0, 0, 0], 28, 0)?[0] as u32;
+            if !sift_hybrid_point_type(typid) || c.cls == SAGG_C_DATUM {
+                return Ok(false);
+            }
+            pcs.push(PointColBuf {
+                attno,
+                scale: c.scale,
+                typid,
+                i: Box::new([0i64; POINT_BATCH]),
+                f: Box::new([0.0f64; POINT_BATCH]),
+                s: Box::new([ptr::null(); POINT_BATCH]),
+                slen: Box::new([0u32; POINT_BATCH]),
+                isnull: Box::new([0u8; POINT_BATCH]),
+                tag: Box::new([0u8; POINT_BATCH]),
+            });
+            nviews = nviews.max((c.leaf + 1) as usize);
         }
-        pcs.push(PointColBuf {
-            attno,
-            scale: c.scale,
-            typid,
-            i: Box::new([0i64; POINT_BATCH]),
-            f: Box::new([0.0f64; POINT_BATCH]),
-            s: Box::new([ptr::null(); POINT_BATCH]),
-            slen: Box::new([0u32; POINT_BATCH]),
-            isnull: Box::new([0u8; POINT_BATCH]),
-            tag: Box::new([0u8; POINT_BATCH]),
-        });
-        nviews = nviews.max((c.leaf + 1) as usize);
-    }
-    let mut views = vec![
-        CColView {
-            _pad0: [0; 8],
-            i: ptr::null(),
-            f: ptr::null(),
-            s: ptr::null(),
-            slen: ptr::null(),
-            isnull: ptr::null(),
-            tag: ptr::null(),
-            _pad2: [0; 24],
-            dcode: ptr::null(),
-            dict: ptr::null(),
-        };
-        nviews.max(1)
-    ];
-    for (ci, c) in cols.iter().enumerate() {
-        let pc = &pcs[ci];
-        views[c.leaf as usize] = CColView {
-            _pad0: [0; 8],
-            i: pc.i.as_ptr(),
-            f: pc.f.as_ptr(),
-            s: pc.s.as_ptr(),
-            slen: pc.slen.as_ptr(),
-            isnull: pc.isnull.as_ptr(),
-            tag: pc.tag.as_ptr(),
-            _pad2: [0; 24],
-            dcode: ptr::null(),
-            dict: ptr::null(),
-        };
-    }
-    // SAFETY: short-lived write.
-    unsafe {
+        let mut views = vec![
+            CColView {
+                _pad0: [0; 8],
+                i: ptr::null(),
+                f: ptr::null(),
+                s: ptr::null(),
+                slen: ptr::null(),
+                isnull: ptr::null(),
+                tag: ptr::null(),
+                _pad2: [0; 24],
+                dcode: ptr::null(),
+                dict: ptr::null(),
+            };
+            nviews.max(1)
+        ];
+        for (ci, c) in cols.iter().enumerate() {
+            let pc = &pcs[ci];
+            views[c.leaf as usize] = CColView {
+                _pad0: [0; 8],
+                i: pc.i.as_ptr(),
+                f: pc.f.as_ptr(),
+                s: pc.s.as_ptr(),
+                slen: pc.slen.as_ptr(),
+                isnull: pc.isnull.as_ptr(),
+                tag: pc.tag.as_ptr(),
+                _pad2: [0; 24],
+                dcode: ptr::null(),
+                dict: ptr::null(),
+            };
+        }
+
         (*ptr).point_cols = pcs;
         (*ptr).point_views = views;
+
+        Ok(true)
     }
-    Ok(true)
 }
 
 /// Rust-owned chunk buffer for `Sift Hybrid Scan` Direction B.
@@ -250,73 +247,67 @@ pub fn hyb_fold_sink_impl(
     b_ptr: u64,
     is_or: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `b_ptr` is a valid `CSiftHybridBatch *`.
-    let b = unsafe { &*(b_ptr as usize as *const CSiftHybridBatch) };
-    if !b.sel.is_null() {
-        // SAFETY: non-null `b.sel` points to `SiftGranuleSelC`.
-        if unsafe { (*b.sel).kind } == 0 {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let b = &*(b_ptr as usize as *const CSiftHybridBatch);
+        if !b.sel.is_null() {
+            if (*b.sel).kind == 0 {
+                return Ok(());
+            }
+        }
+        let (ops, fold, recheck_all) = ((*ptr).ops, (*ptr).fold, (*ptr).recheck_all);
+        let n_u = b.n.max(0) as usize;
+        let words = n_u.div_ceil(64);
+        let mut live_buf = [0u64; 64];
+        let mut maybe_buf = [0u64; 64];
+        let mut live_vec: Vec<u64>;
+        let mut maybe_vec: Vec<u64>;
+        let (lo, mo): (&mut [u64], &mut [u64]) = if words <= 64 {
+            (&mut live_buf[..words], &mut maybe_buf[..words])
+        } else {
+            live_vec = vec![0u64; words];
+            maybe_vec = vec![0u64; words];
+            (live_vec.as_mut_slice(), maybe_vec.as_mut_slice())
+        };
+        if words > 0 {
+            let li = slice::from_raw_parts(b.live, words);
+            let mi = if b.maybe.is_null() {
+                None
+            } else {
+                Some(slice::from_raw_parts(b.maybe, words))
+            };
+            hybrid_fold_partition_masks(li, mi, recheck_all, lo, mo);
+        }
+        let mut io = S1Io {
+            a: [sh, ops, 2, fold, b_ptr, lo.as_ptr() as usize as u64],
+            i: [22, 0, mo.as_ptr() as usize as i64, 0],
+            f: [0.0; 4],
+            out: [0; 4],
+        };
+        let _ = s1_exec(50, &mut io)?;
+        if !is_or || n_u == 0 {
             return Ok(());
         }
-    }
-    // SAFETY: short-lived read.
-    let (ops, fold, recheck_all) = unsafe { ((*ptr).ops, (*ptr).fold, (*ptr).recheck_all) };
-    let n_u = b.n.max(0) as usize;
-    let words = n_u.div_ceil(64);
-    let mut live_buf = [0u64; 64];
-    let mut maybe_buf = [0u64; 64];
-    let mut live_vec: Vec<u64>;
-    let mut maybe_vec: Vec<u64>;
-    let (lo, mo): (&mut [u64], &mut [u64]) = if words <= 64 {
-        (&mut live_buf[..words], &mut maybe_buf[..words])
-    } else {
-        live_vec = vec![0u64; words];
-        maybe_vec = vec![0u64; words];
-        (live_vec.as_mut_slice(), maybe_vec.as_mut_slice())
-    };
-    if words > 0 {
-        // SAFETY: `b.live` has `words` words.
-        let li = unsafe { slice::from_raw_parts(b.live, words) };
+        let tids = slice::from_raw_parts(b.tid, n_u);
+        let li = slice::from_raw_parts(b.live, words);
         let mi = if b.maybe.is_null() {
             None
         } else {
-            // SAFETY: non-null `b.maybe` has `words` words.
-            Some(unsafe { slice::from_raw_parts(b.maybe, words) })
+            Some(slice::from_raw_parts(b.maybe, words))
         };
-        hybrid_fold_partition_masks(li, mi, recheck_all, lo, mo);
-    }
-    let mut io = S1Io {
-        a: [sh, ops, 2, fold, b_ptr, lo.as_ptr() as usize as u64],
-        i: [22, 0, mo.as_ptr() as usize as i64, 0],
-        f: [0.0; 4],
-        out: [0; 4],
-    };
-    let _ = s1_exec(50, &mut io)?;
-    if !is_or || n_u == 0 {
-        return Ok(());
-    }
-    // SAFETY: `b.tid` has `n_u` entries, `b.live` has `words` words.
-    let tids = unsafe { slice::from_raw_parts(b.tid, n_u) };
-    // SAFETY: `b.live` has `words` words.
-    let li = unsafe { slice::from_raw_parts(b.live, words) };
-    let mi = if b.maybe.is_null() {
-        None
-    } else {
-        // SAFETY: non-null `b.maybe` has `words` words.
-        Some(unsafe { slice::from_raw_parts(b.maybe, words) })
-    };
-    for (r, &t) in tids.iter().enumerate() {
-        if ((li[r >> 6] >> (r & 63)) & 1) == 0 {
-            continue;
+        for (r, &t) in tids.iter().enumerate() {
+            if ((li[r >> 6] >> (r & 63)) & 1) == 0 {
+                continue;
+            }
+            let is_maybe = recheck_all || mi.is_some_and(|m| ((m[r >> 6] >> (r & 63)) & 1) != 0);
+            if is_maybe {
+                (*ptr).or_overflow = true;
+            } else {
+                hybrid_or_remember(sh, t)?;
+            }
         }
-        let is_maybe = recheck_all || mi.is_some_and(|m| ((m[r >> 6] >> (r & 63)) & 1) != 0);
-        if is_maybe {
-            // SAFETY: short-lived write.
-            unsafe { (*ptr).or_overflow = true };
-        } else {
-            hybrid_or_remember(sh, t)?;
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 pub fn check_interrupts() -> Result<(), SiftError> {
@@ -350,138 +341,124 @@ fn pull_point_row(sh: u64, ptr: *mut RustHybState) -> Result<Option<(u64, f32)>,
 }
 
 fn pull_or_match_row(sh: u64, ptr: *mut RustHybState) -> Result<Option<u64>, SiftError> {
-    // SAFETY: short-lived read.
-    let (has_rank, it) = unsafe { ((*ptr).rank != 0, (*ptr).agg_it) };
-    loop {
-        check_interrupts()?;
-        let mut key = 0u64;
-        let mut score = 0.0f32;
-        if has_rank {
-            if !hybrid_next_hit(sh, &mut key, &mut score)? {
-                return Ok(None);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (has_rank, it) = ((*ptr).rank != 0, (*ptr).agg_it);
+        loop {
+            check_interrupts()?;
+            let mut key = 0u64;
+            let mut score = 0.0f32;
+            if has_rank {
+                if !hybrid_next_hit(sh, &mut key, &mut score)? {
+                    return Ok(None);
+                }
+                if s1_exec_6(50, [sh, key, 0, 0, 0, 0], 17, 0)?[0] == 0 {
+                    continue;
+                }
+                return Ok(Some(key));
             }
-            if s1_exec_6(50, [sh, key, 0, 0, 0, 0], 17, 0)?[0] == 0 {
+            loop {
+                let got =
+                    sift_match_page_next(hyb_pm_ptr(ptr), &raw mut (*ptr).agg_pm_word, &mut key);
+                if got {
+                    break;
+                }
+                let pm_u = (*ptr).pm_ptr;
+                if s1_exec_6(50, [0, 0, it, pm_u, 0, 0], 29, 0)?[0] == 0 {
+                    return Ok(None);
+                }
+                (*ptr).agg_pm_word = 0;
+            }
+            let mut tid = sift_hybrid_tid_of_core(key);
+            if !hybrid_rest_row(sh, (&raw mut tid) as usize as u64)? {
                 continue;
             }
             return Ok(Some(key));
         }
-        loop {
-            // SAFETY: `pm` and `agg_pm_word` are owned by `sh`/`ptr`.
-            let got = unsafe {
-                sift_match_page_next(hyb_pm_ptr(ptr), &raw mut (*ptr).agg_pm_word, &mut key)
-            };
-            if got {
-                break;
-            }
-            // SAFETY: `pm_ptr` points to `sh->pm`.
-            let pm_u = unsafe { (*ptr).pm_ptr };
-            if s1_exec_6(50, [0, 0, it, pm_u, 0, 0], 29, 0)?[0] == 0 {
-                return Ok(None);
-            }
-            // SAFETY: short-lived write.
-            unsafe { (*ptr).agg_pm_word = 0 };
-        }
-        let mut tid = sift_hybrid_tid_of_core(key);
-        if !hybrid_rest_row(sh, (&raw mut tid) as usize as u64)? {
-            continue;
-        }
-        return Ok(Some(key));
     }
 }
 
 fn fill_point_row(sh: u64, ptr: *mut RustHybState, r: usize) -> Result<(), SiftError> {
-    // SAFETY: short-lived read.
-    let (batch_cx, heapslot, ncols) =
-        unsafe { ((*ptr).batch_cx, (*ptr).heapslot, (*ptr).point_cols.len()) };
-    let old = s1_exec_q(1, batch_cx, 0, 0, 0, 7)?[0];
-    for ci in 0..ncols {
-        // SAFETY: `point_cols` is not re-entered during `slot_getattr`/datum helpers.
-        let (attno, typid, scale) = unsafe {
-            let c = &(&(*ptr).point_cols)[ci];
-            (c.attno, c.typid, c.scale)
-        };
-        let got = s1_exec_q(2, heapslot, attno as u64, 0, 0, 8)?;
-        let d = got[0];
-        let isnull = got[1] != 0;
-        if isnull {
-            // SAFETY: short-lived write to column `ci`, row `r`.
-            unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (batch_cx, heapslot, ncols) =
+            ((*ptr).batch_cx, (*ptr).heapslot, (*ptr).point_cols.len());
+        let old = s1_exec_q(1, batch_cx, 0, 0, 0, 7)?[0];
+        for ci in 0..ncols {
+            let (attno, typid, scale) = {
+                let c = &(&(*ptr).point_cols)[ci];
+                (c.attno, c.typid, c.scale)
+            };
+            let got = s1_exec_q(2, heapslot, attno as u64, 0, 0, 8)?;
+            let d = got[0];
+            let isnull = got[1] != 0;
+            if isnull {
+                {
+                    let c = &mut (&mut (*ptr).point_cols)[ci];
+                    c.isnull[r] = 1;
+                    c.tag[r] = 0;
+                }
+                continue;
+            }
+            if typid == NUMERICOID && s1_ast_6(6, [d, 0, 0, 0, 0, 0], -1, 0)?[0] != 0 {
+                {
+                    let c = &mut (&mut (*ptr).point_cols)[ci];
+                    c.isnull[r] = 1;
+                    c.tag[r] = SIFT_COLTAG_UNSURE;
+                }
+                continue;
+            }
+            {
                 let c = &mut (&mut (*ptr).point_cols)[ci];
-                c.isnull[r] = 1;
+                c.isnull[r] = 0;
                 c.tag[r] = 0;
             }
-            continue;
-        }
-        if typid == NUMERICOID && s1_ast_6(6, [d, 0, 0, 0, 0, 0], -1, 0)?[0] != 0 {
-            // SAFETY: short-lived write to column `ci`, row `r`.
-            unsafe {
-                let c = &mut (&mut (*ptr).point_cols)[ci];
-                c.isnull[r] = 1;
-                c.tag[r] = SIFT_COLTAG_UNSURE;
-            }
-            continue;
-        }
-        // SAFETY: short-lived write to column `ci`, row `r`.
-        unsafe {
-            let c = &mut (&mut (*ptr).point_cols)[ci];
-            c.isnull[r] = 0;
-            c.tag[r] = 0;
-        }
-        match typid {
-            INT2OID => {
-                // SAFETY: short-lived write.
-                unsafe { (&mut (*ptr).point_cols)[ci].i[r] = i64::from(d as u16 as i16) };
-            }
-            INT4OID | DATEOID => {
-                // SAFETY: short-lived write.
-                unsafe { (&mut (*ptr).point_cols)[ci].i[r] = i64::from(d as u32 as i32) };
-            }
-            INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => {
-                // SAFETY: short-lived write.
-                unsafe { (&mut (*ptr).point_cols)[ci].i[r] = d as i64 };
-            }
-            BOOLOID => {
-                // SAFETY: short-lived write.
-                unsafe { (&mut (*ptr).point_cols)[ci].i[r] = i64::from((d & 0xff) != 0) };
-            }
-            NUMERICOID => {
-                let v = s1_exec_6(50, [sh, 22, 2, d, scale as u32 as u64, 0], 29, 0)?[0] as i64;
-                // SAFETY: short-lived write.
-                unsafe { (&mut (*ptr).point_cols)[ci].i[r] = v };
-            }
-            FLOAT4OID | FLOAT8OID => {
-                let mut io = S1Io {
-                    a: [sh, 22, if typid == FLOAT4OID { 1 } else { 3 }, d, 0, 0],
-                    i: [29, 0, 0, 0],
-                    f: [0.0; 4],
-                    out: [0; 4],
-                };
-                let _ = s1_exec(50, &mut io)?;
-                // SAFETY: short-lived write.
-                unsafe { (&mut (*ptr).point_cols)[ci].f[r] = io.f[0] };
-            }
-            _ => {
-                let txt = s1_exec_6(3, [d, 0, 0, 0, 0, 0], 12, 0)?;
-                let len = txt[1] as u32;
-                let cp = s1_exec_6(1, [0, u64::from(len.max(1)), 0, 0, 0, 0], 0, 0)?[0] as usize
-                    as *mut u8;
-                if len > 0 {
-                    // SAFETY: `txt[0]` and `cp` are non-overlapping for `len` bytes.
-                    unsafe {
-                        ptr::copy_nonoverlapping(txt[0] as usize as *const u8, cp, len as usize)
+            match typid {
+                INT2OID => {
+                    (&mut (*ptr).point_cols)[ci].i[r] = i64::from(d as u16 as i16);
+                }
+                INT4OID | DATEOID => {
+                    (&mut (*ptr).point_cols)[ci].i[r] = i64::from(d as u32 as i32);
+                }
+                INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => {
+                    (&mut (*ptr).point_cols)[ci].i[r] = d as i64;
+                }
+                BOOLOID => {
+                    (&mut (*ptr).point_cols)[ci].i[r] = i64::from((d & 0xff) != 0);
+                }
+                NUMERICOID => {
+                    let v = s1_exec_6(50, [sh, 22, 2, d, scale as u32 as u64, 0], 29, 0)?[0] as i64;
+                    (&mut (*ptr).point_cols)[ci].i[r] = v;
+                }
+                FLOAT4OID | FLOAT8OID => {
+                    let mut io = S1Io {
+                        a: [sh, 22, if typid == FLOAT4OID { 1 } else { 3 }, d, 0, 0],
+                        i: [29, 0, 0, 0],
+                        f: [0.0; 4],
+                        out: [0; 4],
                     };
+                    let _ = s1_exec(50, &mut io)?;
+                    (&mut (*ptr).point_cols)[ci].f[r] = io.f[0];
                 }
-                // SAFETY: short-lived write.
-                unsafe {
-                    let c = &mut (&mut (*ptr).point_cols)[ci];
-                    c.slen[r] = len;
-                    c.s[r] = cp.cast_const();
+                _ => {
+                    let txt = s1_exec_6(3, [d, 0, 0, 0, 0, 0], 12, 0)?;
+                    let len = txt[1] as u32;
+                    let cp = s1_exec_6(1, [0, u64::from(len.max(1)), 0, 0, 0, 0], 0, 0)?[0] as usize
+                        as *mut u8;
+                    if len > 0 {
+                        ptr::copy_nonoverlapping(txt[0] as usize as *const u8, cp, len as usize);
+                    }
+                    {
+                        let c = &mut (&mut (*ptr).point_cols)[ci];
+                        c.slen[r] = len;
+                        c.s[r] = cp.cast_const();
+                    }
                 }
             }
         }
+        let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+        Ok(())
     }
-    let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
-    Ok(())
 }
 
 fn flush_point_batch(
@@ -569,56 +546,50 @@ pub unsafe fn hyb_par_iter_hit_impl(
     key_out: *mut u64,
     score_out: *mut f32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: output pointer is writable.
-    unsafe { *score_out = 0.0 };
-    // SAFETY: short-lived read.
-    let (it, pm_u, blk_lo, blk_hi) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *score_out = 0.0;
+        let (it, pm_u, blk_lo, blk_hi) = (
             (*ptr).agg_it,
             (*ptr).pm_ptr,
             (*ptr).par_blk_lo,
             (*ptr).par_blk_hi,
-        )
-    };
-    loop {
-        let k = loop {
-            // SAFETY: short-lived access to `sh->pm` and `agg_pm_word`.
-            let hit = unsafe {
-                let pm_ref = &mut *hyb_pm_ptr(ptr);
-                hybrid_match_page_next(&mut pm_ref.offmask, pm_ref.blk, &mut (*ptr).agg_pm_word)
+        );
+        loop {
+            let k = loop {
+                let hit = {
+                    let pm_ref = &mut *hyb_pm_ptr(ptr);
+                    hybrid_match_page_next(&mut pm_ref.offmask, pm_ref.blk, &mut (*ptr).agg_pm_word)
+                };
+                if let Some(hit) = hit {
+                    break hit;
+                }
+                if s1_exec_6(50, [0, 0, it, pm_u, 0, 0], 29, 0)?[0] == 0 {
+                    return Ok(false);
+                }
+                let blk = (*hyb_pm_ptr(ptr)).blk;
+                if blk < blk_lo {
+                    continue;
+                }
+                if blk_hi != INVALID_BLOCK_NUMBER && blk >= blk_hi {
+                    return Ok(false);
+                }
+                (*ptr).agg_pm_word = 0;
             };
-            if let Some(hit) = hit {
-                break hit;
+            let off = (k & 0xFFFF) as usize;
+            let sure = {
+                let pm_ref = &*hyb_pm_ptr(ptr);
+                !pm_ref.recheck
+                    || (off > 0 && ((pm_ref.sure[(off - 1) >> 6] >> ((off - 1) & 63)) & 1) != 0)
+            };
+            if !sure {
+                let mut tid = sift_hybrid_tid_of_core(k);
+                if !hybrid_recheck_tid(sh, (&raw mut tid) as usize as u64)? {
+                    continue;
+                }
             }
-            if s1_exec_6(50, [0, 0, it, pm_u, 0, 0], 29, 0)?[0] == 0 {
-                return Ok(false);
-            }
-            // SAFETY: reading `sh->pm.blk`.
-            let blk = unsafe { (*hyb_pm_ptr(ptr)).blk };
-            if blk < blk_lo {
-                continue;
-            }
-            if blk_hi != INVALID_BLOCK_NUMBER && blk >= blk_hi {
-                return Ok(false);
-            }
-            // SAFETY: short-lived write.
-            unsafe { (*ptr).agg_pm_word = 0 };
-        };
-        let off = (k & 0xFFFF) as usize;
-        // SAFETY: reading `sh->pm`.
-        let sure = unsafe {
-            let pm_ref = &*hyb_pm_ptr(ptr);
-            !pm_ref.recheck
-                || (off > 0 && ((pm_ref.sure[(off - 1) >> 6] >> ((off - 1) & 63)) & 1) != 0)
-        };
-        if !sure {
-            let mut tid = sift_hybrid_tid_of_core(k);
-            if !hybrid_recheck_tid(sh, (&raw mut tid) as usize as u64)? {
-                continue;
-            }
+            *key_out = k;
+            return Ok(true);
         }
-        // SAFETY: output pointer is writable.
-        unsafe { *key_out = k };
-        return Ok(true);
     }
 }

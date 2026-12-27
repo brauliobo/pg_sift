@@ -21,9 +21,7 @@ pub unsafe extern "C" fn sift_test_return_i64_row(
 
 pub unsafe fn sift_test_lookup_reverse_cubes(pa: *mut c_void, _ng: u32) {
     // SAFETY: `pa` is a valid `SiftPreaggBuild` pointer.
-    unsafe {
-        (*pa.cast::<crate::shared::CPreaggBuild>()).reverse_dims = true;
-    }
+    unsafe { (*pa.cast::<crate::shared::CPreaggBuild>()).reverse_dims = true };
 }
 
 pub(crate) fn sift_host_derived_test_add_pages_records(pages: u64, records: u64) {

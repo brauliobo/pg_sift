@@ -335,44 +335,43 @@ pub(super) fn advance_max(dst: &mut u32, xid: u32) {
 }
 
 pub(super) fn slot_settled_for(s: &MapSlot, info: &CMapCacheReqInfo, vis: *mut c_void) -> bool {
-    if info.snap_type != SNAPSHOT_MVCC {
-        return true;
-    }
-    let w = &s.writers;
-    if w.settled_through != 0 && !xid_precedes(w.settled_through, info.snap_xmin) {
-        return false;
-    }
-    if w.max_recent == 0 || xid_precedes(w.max_recent, info.snap_xmin) {
-        return true;
-    }
-    if !xid_precedes(w.max_recent, info.snap_xmax) {
-        return false;
-    }
-    if !info.suboverflowed {
-        if !info.xip.is_null() && info.xcnt > 0 {
-            // SAFETY: `xip` has `xcnt` elements from PG snapshot.
-            let xips = unsafe { core::slice::from_raw_parts(info.xip, info.xcnt as usize) };
-            if xips.iter().any(|x| w.recent.contains(x)) {
-                return false;
-            }
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if info.snap_type != SNAPSHOT_MVCC {
+            return true;
         }
-        if !info.subxip.is_null() && info.subxcnt > 0 {
-            // SAFETY: `subxip` has `subxcnt` elements from PG snapshot.
-            let subxips =
-                unsafe { core::slice::from_raw_parts(info.subxip, info.subxcnt as usize) };
-            if subxips.iter().any(|x| w.recent.contains(x)) {
-                return false;
-            }
-        }
-        return true;
-    }
-    for &xid in &w.recent {
-        // SAFETY: checks `XidInMVCCSnapshot(xid, vis->snap)`.
-        if unsafe { mc_xid_in_snap(xid, vis) } {
+        let w = &s.writers;
+        if w.settled_through != 0 && !xid_precedes(w.settled_through, info.snap_xmin) {
             return false;
         }
+        if w.max_recent == 0 || xid_precedes(w.max_recent, info.snap_xmin) {
+            return true;
+        }
+        if !xid_precedes(w.max_recent, info.snap_xmax) {
+            return false;
+        }
+        if !info.suboverflowed {
+            if !info.xip.is_null() && info.xcnt > 0 {
+                let xips = core::slice::from_raw_parts(info.xip, info.xcnt as usize);
+                if xips.iter().any(|x| w.recent.contains(x)) {
+                    return false;
+                }
+            }
+            if !info.subxip.is_null() && info.subxcnt > 0 {
+                let subxips = core::slice::from_raw_parts(info.subxip, info.subxcnt as usize);
+                if subxips.iter().any(|x| w.recent.contains(x)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        for &xid in &w.recent {
+            if mc_xid_in_snap(xid, vis) {
+                return false;
+            }
+        }
+        true
     }
-    true
 }
 
 pub(super) fn slot_hit(

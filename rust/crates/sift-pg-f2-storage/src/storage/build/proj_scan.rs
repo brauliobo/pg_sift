@@ -80,21 +80,20 @@ pub(crate) unsafe fn sift_rs_proj_leaves_unique(
     ninc: c_int,
     unique_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides `nkeys` and `ninc` elements.
-    let (ks, is) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (ks, is) = (
             raw_slice(key_leaves, nkeys.max(0) as usize),
             raw_slice(inc_leaves, ninc.max(0) as usize),
-        )
-    };
-    let ok = proj_leaves_unique(ks, is);
-    // SAFETY: null-checked before writing.
-    unsafe {
+        );
+        let ok = proj_leaves_unique(ks, is);
+
         if let Some(p) = unique_out.as_mut() {
             *p = ok;
         }
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety

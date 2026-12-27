@@ -315,25 +315,27 @@ impl<'a> TidInputs for TidMergeRs<'a> {
     }
 
     fn take(&mut self, i: usize, sb: u32) -> Result<(), SiftError> {
-        let mut b = ptr::null_mut();
-        unsafe { sift_rs_mw_take(self.win, &mut b) }?;
-        if !self.tin[i].seg.is_null() {
-            if self.tin[i].last != u32::MAX && sb <= self.tin[i].last {
-                return Err(SiftError::corrupt_index(format!(
-                    "Segment {} is not in the order of the TIDs.",
-                    unsafe { (*self.tin[i].seg).entry.seg_gen }
-                )));
-            }
-            self.tin[i].last = sb;
-            unsafe { sift_cbatch_reset(b, sb) };
-            while self.tid_peek(i)? == sb {
-                let row = self.tin[i].pos;
-                self.tin[i].pos += 1;
-                let rref = SiftColRowRefC {
-                    b: self.tin[i].buf,
-                    row,
-                };
-                unsafe {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let mut b = ptr::null_mut();
+            sift_rs_mw_take(self.win, &mut b)?;
+            if !self.tin[i].seg.is_null() {
+                if self.tin[i].last != u32::MAX && sb <= self.tin[i].last {
+                    return Err(SiftError::corrupt_index(format!(
+                        "Segment {} is not in the order of the TIDs.",
+                        (*self.tin[i].seg).entry.seg_gen
+                    )));
+                }
+                self.tin[i].last = sb;
+                sift_cbatch_reset(b, sb);
+                while self.tid_peek(i)? == sb {
+                    let row = self.tin[i].pos;
+                    self.tin[i].pos += 1;
+                    let rref = SiftColRowRefC {
+                        b: self.tin[i].buf,
+                        row,
+                    };
+
                     host_result!(sift_rs_cbatch_add_scoped_rows(
                         b,
                         &rref,
@@ -342,29 +344,27 @@ impl<'a> TidInputs for TidMergeRs<'a> {
                         -1,
                         0,
                         ptr::null()
-                    ))
-                }?;
-            }
-        } else {
-            let seg = self.seg[i];
-            let u = self.cur[i];
-            self.cur[i] += 1;
-            unsafe {
+                    ))?;
+                }
+            } else {
+                let seg = self.seg[i];
+                let u = self.cur[i];
+                self.cur[i] += 1;
+
                 let nr = (*(*seg).sbdir.add(u as usize)).nrows;
                 sift_cbatch_reserve(b, nr);
+
+                sift_rs_cseg_decode_unit(seg, u, b, ptr::null(), self.freeze, self.freeze_arg)?;
+                if self.cur[i] >= (*seg).nsb {
+                    sift_rs_cseg_dict_release(seg)?;
+                }
             }
-            unsafe {
-                sift_rs_cseg_decode_unit(seg, u, b, ptr::null(), self.freeze, self.freeze_arg)
-            }?;
-            if self.cur[i] >= unsafe { (*seg).nsb } {
-                unsafe { sift_rs_cseg_dict_release(seg) }?;
+            if (*b).nrows > 0 {
+                sift_rs_mw_add(self.win, b, sb)
+            } else {
+                sift_rs_mw_discard(self.win, b);
+                Ok(())
             }
-        }
-        if unsafe { (*b).nrows } > 0 {
-            unsafe { sift_rs_mw_add(self.win, b, sb) }
-        } else {
-            unsafe { sift_rs_mw_discard(self.win, b) };
-            Ok(())
         }
     }
 

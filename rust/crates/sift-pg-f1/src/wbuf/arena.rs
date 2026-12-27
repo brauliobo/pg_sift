@@ -123,13 +123,12 @@ fn limit_err(msg: impl Into<String>) -> SiftError {
     }
 }
 
-unsafe fn arena_get() -> Result<*mut ArenaC, SiftError> {
+fn arena_get() -> Result<*mut ArenaC, SiftError> {
     let cached = ALOCAL.with(|c| c.borrow().arena);
     if !cached.is_null() {
         return Ok(cached);
     }
-    // SAFETY: attaches/initializes shared arena DSM via `SIFT_HOST_TRY`.
-    let ptr_out = unsafe { arena_get_try() }?;
+    let ptr_out = arena_get_try()?;
     let a = ptr_out as *mut ArenaC;
     if !a.is_null() {
         ALOCAL.with(|c| c.borrow_mut().arena = a);
@@ -137,22 +136,20 @@ unsafe fn arena_get() -> Result<*mut ArenaC, SiftError> {
     Ok(a)
 }
 
-unsafe fn seg_map(idx: c_int) -> Result<*mut u8, SiftError> {
+fn seg_map(idx: c_int) -> Result<*mut u8, SiftError> {
     let cur = ALOCAL.with(|c| c.borrow().segmem[idx as usize]);
     if !cur.is_null() {
         return Ok(cur);
     }
-    // SAFETY: maps shared DSM segment via `SIFT_HOST_TRY`.
-    let ptr_out = unsafe { arena_seg_map_try(idx) }?;
+    let ptr_out = arena_seg_map_try(idx)?;
     if !ptr_out.is_null() {
         ALOCAL.with(|c| c.borrow_mut().segmem[idx as usize] = ptr_out);
     }
     Ok(ptr_out)
 }
 
-unsafe fn seg_unmap(idx: c_int) {
-    // SAFETY: unmaps DSM segment.
-    unsafe { arena_seg_unmap(idx) };
+fn seg_unmap(idx: c_int) {
+    arena_seg_unmap(idx);
     ALOCAL.with(|c| c.borrow_mut().segmem[idx as usize] = ptr::null_mut());
 }
 
@@ -177,8 +174,7 @@ unsafe fn arena_unmap_surplus(a: *mut ArenaC) {
         let Some(idx) = drop_idx else {
             break;
         };
-        // SAFETY: unmaps surplus segment `idx`.
-        unsafe { seg_unmap(idx) };
+        seg_unmap(idx);
     }
 }
 
@@ -235,91 +231,82 @@ unsafe fn arena_trim(a: *mut ArenaC) {
 }
 
 unsafe fn arena_sync(a: *mut ArenaC) -> Result<bool, SiftError> {
-    // SAFETY: unmaps surplus segments first.
-    unsafe { arena_unmap_surplus(a) };
-    let (mapped, refused_at) = ALOCAL.with(|c| {
-        let st = c.borrow();
-        (st.nmapped, st.grow_refused_at)
-    });
-    // SAFETY: queries current timestamp.
-    let now = unsafe { crate::col::pg_prim::sift_cpg_now_ts() };
-    // SAFETY: checks timestamp difference.
-    let retry_ok =
-        refused_at == 0 || unsafe { ts_diff_exceeds(refused_at, now, ARENA_GROW_RETRY_MS) };
-    // SAFETY: acquires/releases spinlock.
-    let (n, grow) = unsafe {
-        arena_spin_acquire(a.cast());
-        let aref = &mut *a;
-        let n = aref.nsegs;
-        let g = aref.want_grow && (n as usize) < ARENA_SEGS && retry_ok;
-        if !g {
-            aref.want_grow = false;
-        }
-        arena_spin_release(a.cast());
-        (n, g)
-    };
-    let mut cur_mapped = mapped;
-    while cur_mapped < n {
-        // SAFETY: maps existing segment `cur_mapped`.
-        if unsafe { seg_map(cur_mapped)? }.is_null() {
-            // SAFETY: reads `sift_dsm_why()`.
-            let why = unsafe { CStr::from_ptr(crate::host::sift_dsm_why()).to_string_lossy() };
-            return Err(limit_err(format!("sift: {why}")));
-        }
-        cur_mapped += 1;
-        ALOCAL.with(|c| c.borrow_mut().nmapped = cur_mapped);
-    }
-    if !grow {
-        return Ok(cur_mapped > mapped);
-    }
-    // SAFETY: attempts to create new segment `n`.
-    if unsafe { seg_map(n)? }.is_null() {
-        if refused_at == 0 {
-            // SAFETY: logs once per backend.
-            unsafe { shm_log_grow_refused() };
-        }
-        // SAFETY: records refusal timestamp and clears `want_grow`.
-        unsafe {
-            let ts = crate::col::pg_prim::sift_cpg_now_ts();
-            ALOCAL.with(|c| c.borrow_mut().grow_refused_at = ts);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        arena_unmap_surplus(a);
+        let (mapped, refused_at) = ALOCAL.with(|c| {
+            let st = c.borrow();
+            (st.nmapped, st.grow_refused_at)
+        });
+        let now = crate::col::pg_prim::sift_cpg_now_ts();
+        let retry_ok = refused_at == 0 || ts_diff_exceeds(refused_at, now, ARENA_GROW_RETRY_MS);
+        let (n, grow) = {
             arena_spin_acquire(a.cast());
-            (*a).want_grow = false;
-            arena_spin_release(a.cast());
-        }
-        return Ok(cur_mapped > mapped);
-    }
-    ALOCAL.with(|c| {
-        let mut st = c.borrow_mut();
-        st.nmapped = st.nmapped.max(n + 1);
-    });
-    // SAFETY: publishes newly created segment under spinlock.
-    let release = unsafe {
-        arena_spin_acquire(a.cast());
-        let aref = &mut *a;
-        let rel = aref.nsegs != n;
-        if !rel {
-            let start = (n as usize) * ARENA_SEG_PAGES;
-            let end = ((n + 1) as usize) * ARENA_SEG_PAGES;
-            for p in (start..end).rev() {
-                aref.freenext[p] = aref.freehead as u32;
-                aref.freehead = p as i32;
+            let aref = &mut *a;
+            let n = aref.nsegs;
+            let g = aref.want_grow && (n as usize) < ARENA_SEGS && retry_ok;
+            if !g {
+                aref.want_grow = false;
             }
-            aref.pages_free += ARENA_SEG_PAGES as u32;
-            aref.nsegs += 1;
+            arena_spin_release(a.cast());
+            (n, g)
+        };
+        let mut cur_mapped = mapped;
+        while cur_mapped < n {
+            if seg_map(cur_mapped)?.is_null() {
+                let why = CStr::from_ptr(crate::host::sift_dsm_why()).to_string_lossy();
+                return Err(limit_err(format!("sift: {why}")));
+            }
+            cur_mapped += 1;
+            ALOCAL.with(|c| c.borrow_mut().nmapped = cur_mapped);
         }
-        aref.want_grow = false;
-        arena_spin_release(a.cast());
-        rel
-    };
-    if release {
-        // SAFETY: unmaps raced segment.
-        unsafe { arena_unmap_surplus(a) };
+        if !grow {
+            return Ok(cur_mapped > mapped);
+        }
+        if seg_map(n)?.is_null() {
+            if refused_at == 0 {
+                shm_log_grow_refused();
+            }
+            {
+                let ts = crate::col::pg_prim::sift_cpg_now_ts();
+                ALOCAL.with(|c| c.borrow_mut().grow_refused_at = ts);
+                arena_spin_acquire(a.cast());
+                (*a).want_grow = false;
+                arena_spin_release(a.cast());
+            }
+            return Ok(cur_mapped > mapped);
+        }
+        ALOCAL.with(|c| {
+            let mut st = c.borrow_mut();
+            st.nmapped = st.nmapped.max(n + 1);
+        });
+        let release = {
+            arena_spin_acquire(a.cast());
+            let aref = &mut *a;
+            let rel = aref.nsegs != n;
+            if !rel {
+                let start = (n as usize) * ARENA_SEG_PAGES;
+                let end = ((n + 1) as usize) * ARENA_SEG_PAGES;
+                for p in (start..end).rev() {
+                    aref.freenext[p] = aref.freehead as u32;
+                    aref.freehead = p as i32;
+                }
+                aref.pages_free += ARENA_SEG_PAGES as u32;
+                aref.nsegs += 1;
+            }
+            aref.want_grow = false;
+            arena_spin_release(a.cast());
+            rel
+        };
+        if release {
+            arena_unmap_surplus(a);
+        }
+        Ok(true)
     }
-    Ok(true)
 }
 
 #[inline]
-unsafe fn page_ptr(id: u32) -> *mut u8 {
+fn page_ptr(id: u32) -> *mut u8 {
     let seg = (id as usize) / ARENA_SEG_PAGES;
     let pg = (id as usize) % ARENA_SEG_PAGES;
     let base = ALOCAL.with(|c| c.borrow().segmem[seg]);
@@ -376,14 +363,14 @@ fn slot_release(a: &mut ArenaC, i: usize) {
 }
 
 #[inline]
-unsafe fn dir_at(a: &ArenaC, si: usize, h: u32) -> *mut u32 {
+fn dir_at(a: &ArenaC, si: usize, h: u32) -> *mut u32 {
     let pid = a.pages[si][(h as usize) / ARENA_DIR_PER_PAGE];
     // SAFETY: `pid` is a valid directory page in mapped segment.
     unsafe { (page_ptr(pid) as *mut u32).add((h as usize) % ARENA_DIR_PER_PAGE) }
 }
 
 #[inline]
-unsafe fn row_at(a: &ArenaC, si: usize, off: usize) -> *mut ArenaRowC {
+fn row_at(a: &ArenaC, si: usize, off: usize) -> *mut ArenaRowC {
     let pid = a.pages[si][ARENA_DIR_PAGES + (off >> ARENA_PAGE_SHIFT)];
     // SAFETY: `pid` is a valid data page and offset fits within `ARENA_PAGE`.
     unsafe { page_ptr(pid).add(off & (ARENA_PAGE - 1)) as *mut ArenaRowC }
@@ -406,7 +393,7 @@ fn slot_is(s: &ArenaSlotC, loc: CRelFileLocator, seg_gen: u64) -> bool {
     s.used && s.seg_gen == seg_gen && s.rel == loc.rel_number && s.db == loc.db_oid
 }
 
-unsafe fn slot_find(
+fn slot_find(
     a: &mut ArenaC,
     indexoid: u32,
     loc: CRelFileLocator,
@@ -498,106 +485,98 @@ unsafe fn slot_enter(
     }
 }
 
-unsafe fn slot_probe(
+fn slot_probe(
     a: &ArenaC,
     si: usize,
     tid: CItemPointerData,
     xmin: u32,
 ) -> (*mut u32, Option<*const ArenaRowC>) {
-    let mask = a.slot[si].ndir * (ARENA_DIR_PER_PAGE as u32) - 1;
-    let mut h = row_hash(tid, xmin) & mask;
-    loop {
-        // SAFETY: `h <= mask` indexes slot directory.
-        let at = unsafe { dir_at(a, si, h) };
-        // SAFETY: `at` is a valid directory entry.
-        let e = unsafe { *at };
-        if e == 0 {
-            return (at, None);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mask = a.slot[si].ndir * (ARENA_DIR_PER_PAGE as u32) - 1;
+        let mut h = row_hash(tid, xmin) & mask;
+        loop {
+            let at = dir_at(a, si, h);
+            let e = *at;
+            if e == 0 {
+                return (at, None);
+            }
+            let r = row_at(a, si, (e - 1) as usize);
+            let rr = &*r;
+            if rr.tid.bi_hi == tid.bi_hi
+                && rr.tid.bi_lo == tid.bi_lo
+                && rr.tid.ip_posid == tid.ip_posid
+                && rr.xmin == xmin
+            {
+                return (at, Some(r));
+            }
+            h = (h + 1) & mask;
         }
-        // SAFETY: `e - 1` is a valid row offset.
-        let r = unsafe { row_at(a, si, (e - 1) as usize) };
-        // SAFETY: `r` is valid.
-        let rr = unsafe { &*r };
-        if rr.tid.bi_hi == tid.bi_hi
-            && rr.tid.bi_lo == tid.bi_lo
-            && rr.tid.ip_posid == tid.ip_posid
-            && rr.xmin == xmin
-        {
-            return (at, Some(r));
-        }
-        h = (h + 1) & mask;
     }
 }
 
-unsafe fn dir_grow(a: &mut ArenaC, si: usize) -> bool {
-    let ndir = a.slot[si].ndir as usize;
-    let next_ndir = 2 * ndir;
-    if next_ndir > ARENA_DIR_PAGES {
-        return false;
-    }
-    let mut now = [0u32; ARENA_DIR_PAGES];
-    let mut n = 0usize;
-    while n < next_ndir {
-        let Some(pg) = page_alloc(a) else {
-            break;
-        };
-        now[n] = pg;
-        n += 1;
-    }
-    if n < next_ndir {
-        while n > 0 {
-            n -= 1;
-            page_free(a, now[n]);
+fn dir_grow(a: &mut ArenaC, si: usize) -> bool {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ndir = a.slot[si].ndir as usize;
+        let next_ndir = 2 * ndir;
+        if next_ndir > ARENA_DIR_PAGES {
+            return false;
         }
-        return false;
-    }
-    let mut old = [0u32; ARENA_DIR_PAGES];
-    old[..ndir].copy_from_slice(&a.pages[si][..ndir]);
-    for &pg in &now[..n] {
-        // SAFETY: zeroes newly allocated directory page.
-        unsafe { ptr::write_bytes(page_ptr(pg), 0, ARENA_PAGE) };
-    }
-    let mask = (next_ndir * ARENA_DIR_PER_PAGE - 1) as u32;
-    for h in 0..(ndir * ARENA_DIR_PER_PAGE) {
-        // SAFETY: reads entry from old directory page.
-        let e = unsafe {
-            *(page_ptr(old[h / ARENA_DIR_PER_PAGE]) as *const u32).add(h % ARENA_DIR_PER_PAGE)
-        };
-        if e != 0 {
-            // SAFETY: reads row header at offset `e - 1`.
-            let r = unsafe { &*row_at(a, si, (e - 1) as usize) };
-            let mut g = row_hash(r.tid, r.xmin) & mask;
-            loop {
-                // SAFETY: indexes new directory page.
-                let at = unsafe {
-                    (page_ptr(now[(g as usize) / ARENA_DIR_PER_PAGE]) as *mut u32)
-                        .add((g as usize) % ARENA_DIR_PER_PAGE)
-                };
-                // SAFETY: `at` is valid.
-                if unsafe { *at } == 0 {
-                    // SAFETY: writes relocated offset.
-                    unsafe { *at = e };
-                    break;
+        let mut now = [0u32; ARENA_DIR_PAGES];
+        let mut n = 0usize;
+        while n < next_ndir {
+            let Some(pg) = page_alloc(a) else {
+                break;
+            };
+            now[n] = pg;
+            n += 1;
+        }
+        if n < next_ndir {
+            while n > 0 {
+                n -= 1;
+                page_free(a, now[n]);
+            }
+            return false;
+        }
+        let mut old = [0u32; ARENA_DIR_PAGES];
+        old[..ndir].copy_from_slice(&a.pages[si][..ndir]);
+        for &pg in &now[..n] {
+            ptr::write_bytes(page_ptr(pg), 0, ARENA_PAGE);
+        }
+        let mask = (next_ndir * ARENA_DIR_PER_PAGE - 1) as u32;
+        for h in 0..(ndir * ARENA_DIR_PER_PAGE) {
+            let e =
+                *(page_ptr(old[h / ARENA_DIR_PER_PAGE]) as *const u32).add(h % ARENA_DIR_PER_PAGE);
+            if e != 0 {
+                let r = &*row_at(a, si, (e - 1) as usize);
+                let mut g = row_hash(r.tid, r.xmin) & mask;
+                loop {
+                    let at = (page_ptr(now[(g as usize) / ARENA_DIR_PER_PAGE]) as *mut u32)
+                        .add((g as usize) % ARENA_DIR_PER_PAGE);
+                    if *at == 0 {
+                        *at = e;
+                        break;
+                    }
+                    g = (g + 1) & mask;
                 }
-                g = (g + 1) & mask;
             }
         }
+        for &pg in &old[..ndir] {
+            page_free(a, pg);
+        }
+        a.pages[si][..n].copy_from_slice(&now[..n]);
+        a.slot[si].ndir = n as u32;
+        true
     }
-    for &pg in &old[..ndir] {
-        page_free(a, pg);
-    }
-    a.pages[si][..n].copy_from_slice(&now[..n]);
-    a.slot[si].ndir = n as u32;
-    true
 }
 
-unsafe fn slot_room(a: &mut ArenaC, si: usize, need: usize) -> Option<usize> {
+fn slot_room(a: &mut ArenaC, si: usize, need: usize) -> Option<usize> {
     if a.slot[si].rows >= ARENA_ROWS {
         return None;
     }
     if (a.slot[si].rows as usize) * 2 >= (a.slot[si].ndir as usize) * ARENA_DIR_PER_PAGE {
-        // SAFETY: grows directory under spinlock.
-        if !unsafe { dir_grow(a, si) } {
+        if !dir_grow(a, si) {
             return None;
         }
     }

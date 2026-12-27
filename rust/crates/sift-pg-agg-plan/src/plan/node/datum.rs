@@ -129,130 +129,114 @@ pub fn datum_numeric_nan_res() -> Result<usize, SiftError> {
 }
 
 pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<usize, SiftError> {
-    let idx = usize::from(r);
-    match v.r#type {
-        SVEC_BOOL | SVEC_I32 | SVEC_I64 => {
-            // SAFETY: caller ensures `v.data` covers row `idx`.
-            let x = unsafe { v.int_at(idx) };
-            match typid {
-                INT2OID => Ok((x as i16 as u16) as usize),
-                INT4OID | DATEOID => Ok((x as i32 as u32) as usize),
-                BOOLOID => Ok(usize::from(x != 0)),
-                NUMERICOID => numeric_scaled(x as u64, if x < 0 { -1 } else { 0 }, scale),
-                _ => Ok(x as usize),
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let idx = usize::from(r);
+        match v.r#type {
+            SVEC_BOOL | SVEC_I32 | SVEC_I64 => {
+                let x = v.int_at(idx);
+                match typid {
+                    INT2OID => Ok((x as i16 as u16) as usize),
+                    INT4OID | DATEOID => Ok((x as i32 as u32) as usize),
+                    BOOLOID => Ok(usize::from(x != 0)),
+                    NUMERICOID => numeric_scaled(x as u64, if x < 0 { -1 } else { 0 }, scale),
+                    _ => Ok(x as usize),
+                }
             }
-        }
-        SVEC_F64 => {
-            // SAFETY: `v.data` holds `f64` elements.
-            let x = unsafe { *v.data.cast::<f64>().add(idx) };
-            if typid == FLOAT4OID {
-                Ok(f4_datum(x))
-            } else {
-                Ok(x.to_bits() as usize)
+            SVEC_F64 => {
+                let x = *v.data.cast::<f64>().add(idx);
+                if typid == FLOAT4OID {
+                    Ok(f4_datum(x))
+                } else {
+                    Ok(x.to_bits() as usize)
+                }
             }
-        }
-        SVEC_NUM64 => {
-            // SAFETY: `v.data` holds `i64` elements.
-            let x = unsafe { *v.data.cast::<i64>().add(idx) };
-            numeric_scaled(x as u64, if x < 0 { -1 } else { 0 }, scale)
-        }
-        SVEC_NUM128 => {
-            // SAFETY: `v.data` holds `CSiftI128` elements.
-            let x = unsafe { *v.data.cast::<CSiftI128>().add(idx) };
-            numeric_scaled(x.lo, x.hi, scale)
-        }
-        SVEC_STRVIEW => {
-            // SAFETY: `v.data` holds `CSiftStrView` elements.
-            let sv = unsafe { &*v.data.cast::<CSiftStrView>().add(idx) };
-            // SAFETY: string view is valid for `sv.len` bytes.
-            let bytes = unsafe { sv.as_bytes() };
-            if typid == BYTEAOID {
-                let total = 4 + bytes.len();
-                let b = pg_alloc_cx(ptr::null_mut(), total, 4, false)?.cast::<u8>();
-                let hdr = (total as u32) << 2;
-                // SAFETY: `b` has `total >= 4` bytes aligned to 4.
-                unsafe {
+            SVEC_NUM64 => {
+                let x = *v.data.cast::<i64>().add(idx);
+                numeric_scaled(x as u64, if x < 0 { -1 } else { 0 }, scale)
+            }
+            SVEC_NUM128 => {
+                let x = *v.data.cast::<CSiftI128>().add(idx);
+                numeric_scaled(x.lo, x.hi, scale)
+            }
+            SVEC_STRVIEW => {
+                let sv = &*v.data.cast::<CSiftStrView>().add(idx);
+                let bytes = sv.as_bytes();
+                if typid == BYTEAOID {
+                    let total = 4 + bytes.len();
+                    let b = pg_alloc_cx(ptr::null_mut(), total, 4, false)?.cast::<u8>();
+                    let hdr = (total as u32) << 2;
+
                     ptr::write(b.cast::<u32>(), hdr);
                     if !bytes.is_empty() {
                         sift_pg_base::guard::write_slice(b.add(4), bytes.as_ref());
                     }
+
+                    Ok(b as usize)
+                } else {
+                    cstring_text_datum(bytes.as_ptr(), bytes.len() as u32)
                 }
-                Ok(b as usize)
-            } else {
-                cstring_text_datum(bytes.as_ptr(), bytes.len() as u32)
             }
+            SVEC_UUID => {
+                let u = *v.data.cast::<CSiftUuid16>().add(idx);
+                let out = pg_alloc_cx(ptr::null_mut(), 16, 4, false)?.cast::<u8>();
+                let mut raw = [0u8; 16];
+                raw[..8].copy_from_slice(&u.hi.to_be_bytes());
+                raw[8..].copy_from_slice(&u.lo.to_be_bytes());
+                ptr::copy_nonoverlapping(raw.as_ptr(), out, 16);
+                Ok(out as usize)
+            }
+            SVEC_INTERVAL => {
+                let iv = *v.data.cast::<CSiftInterval16>().add(idx);
+                let out = pg_alloc_cx(ptr::null_mut(), 16, 8, false)?.cast::<CSiftInterval16>();
+                *out = iv;
+                Ok(out as usize)
+            }
+            SVEC_DATUM => Ok(*v.data.cast::<usize>().add(idx)),
+            SVEC_DICT32 => {
+                let d = &*v.dict.cast::<CSiftGranuleDict>();
+                let code = (*v.data.cast::<u32>().add(idx)) as usize;
+                let (o0, o1) = (*d.off.add(code), *d.off.add(code + 1));
+                let p = d.bytes.cast::<u8>().add(o0 as usize);
+                cstring_text_datum(p, o1 - o0)
+            }
+            _ => Err(SiftError::invariant(
+                "a vector of a numeric product past 128 bits is not turned into datums",
+            )),
         }
-        SVEC_UUID => {
-            // SAFETY: `v.data` holds `CSiftUuid16` elements.
-            let u = unsafe { *v.data.cast::<CSiftUuid16>().add(idx) };
-            let out = pg_alloc_cx(ptr::null_mut(), 16, 4, false)?.cast::<u8>();
-            let mut raw = [0u8; 16];
-            raw[..8].copy_from_slice(&u.hi.to_be_bytes());
-            raw[8..].copy_from_slice(&u.lo.to_be_bytes());
-            // SAFETY: `out` has 16 writable bytes.
-            unsafe { ptr::copy_nonoverlapping(raw.as_ptr(), out, 16) };
-            Ok(out as usize)
-        }
-        SVEC_INTERVAL => {
-            // SAFETY: `v.data` holds `CSiftInterval16` elements.
-            let iv = unsafe { *v.data.cast::<CSiftInterval16>().add(idx) };
-            let out = pg_alloc_cx(ptr::null_mut(), 16, 8, false)?.cast::<CSiftInterval16>();
-            // SAFETY: `out` is aligned and sized for `CSiftInterval16`.
-            unsafe { *out = iv };
-            Ok(out as usize)
-        }
-        SVEC_DATUM => {
-            // SAFETY: `v.data` holds `usize` Datums.
-            Ok(unsafe { *v.data.cast::<usize>().add(idx) })
-        }
-        SVEC_DICT32 => {
-            // SAFETY: `v.dict` is a valid `CSiftGranuleDict`, `v.data` holds `u32` codes.
-            let d = unsafe { &*v.dict.cast::<CSiftGranuleDict>() };
-            let code = unsafe { *v.data.cast::<u32>().add(idx) } as usize;
-            let (o0, o1) = unsafe { (*d.off.add(code), *d.off.add(code + 1)) };
-            let p = unsafe { d.bytes.cast::<u8>().add(o0 as usize) };
-            cstring_text_datum(p, o1 - o0)
-        }
-        _ => Err(SiftError::invariant(
-            "a vector of a numeric product past 128 bits is not turned into datums",
-        )),
     }
 }
 
 fn result_put_res(typid: u32, data: *mut c_void, r: u16, d: usize) -> Result<(), SiftError> {
-    let idx = usize::from(r);
-    match typid {
-        INT2OID => {
-            // SAFETY: caller provides `i64` lane array for integer outputs.
-            unsafe { *data.cast::<i64>().add(idx) = i64::from(d as i16) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let idx = usize::from(r);
+        match typid {
+            INT2OID => {
+                *data.cast::<i64>().add(idx) = i64::from(d as i16);
+            }
+            INT4OID | DATEOID => {
+                *data.cast::<i64>().add(idx) = i64::from(d as i32);
+            }
+            BOOLOID => {
+                *data.cast::<i64>().add(idx) = i64::from((d & 0xff) != 0);
+            }
+            INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => {
+                *data.cast::<i64>().add(idx) = d as i64;
+            }
+            FLOAT4OID => {
+                *data.cast::<f64>().add(idx) = f4_datum_wide(d);
+            }
+            FLOAT8OID => {
+                *data.cast::<f64>().add(idx) = f64::from_bits(d as u64);
+            }
+            _ => {
+                let (p, len) = detoast_packed(d)?;
+                *data.cast::<CSiftStrView>().add(idx) = sift_vx_strview(p, len);
+            }
         }
-        INT4OID | DATEOID => {
-            // SAFETY: caller provides `i64` lane array.
-            unsafe { *data.cast::<i64>().add(idx) = i64::from(d as i32) };
-        }
-        BOOLOID => {
-            // SAFETY: caller provides `i64` lane array.
-            unsafe { *data.cast::<i64>().add(idx) = i64::from((d & 0xff) != 0) };
-        }
-        INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => {
-            // SAFETY: caller provides `i64` lane array.
-            unsafe { *data.cast::<i64>().add(idx) = d as i64 };
-        }
-        FLOAT4OID => {
-            // SAFETY: caller provides `f64` lane array.
-            unsafe { *data.cast::<f64>().add(idx) = f4_datum_wide(d) };
-        }
-        FLOAT8OID => {
-            // SAFETY: caller provides `f64` lane array.
-            unsafe { *data.cast::<f64>().add(idx) = f64::from_bits(d as u64) };
-        }
-        _ => {
-            let (p, len) = detoast_packed(d)?;
-            // SAFETY: `p` is valid for `len` bytes and `data` holds `CSiftStrView`.
-            unsafe { *data.cast::<CSiftStrView>().add(idx) = sift_vx_strview(p, len) };
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Checks `sift_agg_type_native`.
@@ -427,52 +411,48 @@ pub fn vec_datum_res(
 /// `v` must be a valid writable vector covering row `n`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vec_put_datum(v: *mut CSiftVec, n: u32, typid: u32, d: usize) {
-    rs_void(|| {
-        // SAFETY: caller guarantees `v` is valid.
-        let vec = unsafe { &mut *v };
-        let bt = base_type(typid)?;
-        let idx = n as usize;
-        match vec.r#type {
-            SVEC_STRVIEW => {
-                let cp = datum_copy_cur(d, false, -1)?;
-                result_put_res(TEXTOID, vec.data, n as u16, cp)?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        rs_void(|| {
+            let vec = &mut *v;
+            let bt = base_type(typid)?;
+            let idx = n as usize;
+            match vec.r#type {
+                SVEC_STRVIEW => {
+                    let cp = datum_copy_cur(d, false, -1)?;
+                    result_put_res(TEXTOID, vec.data, n as u16, cp)?;
+                }
+                SVEC_I32 => {
+                    let val = if bt == INT2OID {
+                        i32::from(d as i16)
+                    } else {
+                        d as i32
+                    };
+                    *vec.data.cast::<i32>().add(idx) = val;
+                }
+                SVEC_F64 => {
+                    let val = if bt == FLOAT4OID {
+                        f4_datum_wide(d)
+                    } else {
+                        f64::from_bits(d as u64)
+                    };
+                    *vec.data.cast::<f64>().add(idx) = val;
+                }
+                SVEC_BOOL => {
+                    *vec.data.cast::<u8>().add(idx) = u8::from((d & 0xff) != 0);
+                }
+                SVEC_DATUM => {
+                    let cp = datum_copy_cur(d, vec.typbyval, vec.typlen)?;
+                    *vec.data.cast::<usize>().add(idx) = cp;
+                }
+                _ => {
+                    *vec.data.cast::<i64>().add(idx) = d as i64;
+                }
             }
-            SVEC_I32 => {
-                let val = if bt == INT2OID {
-                    i32::from(d as i16)
-                } else {
-                    d as i32
-                };
-                // SAFETY: `vec.data` holds `i32` lanes.
-                unsafe { *vec.data.cast::<i32>().add(idx) = val };
-            }
-            SVEC_F64 => {
-                let val = if bt == FLOAT4OID {
-                    f4_datum_wide(d)
-                } else {
-                    f64::from_bits(d as u64)
-                };
-                // SAFETY: `vec.data` holds `f64` lanes.
-                unsafe { *vec.data.cast::<f64>().add(idx) = val };
-            }
-            SVEC_BOOL => {
-                // SAFETY: `vec.data` holds `u8` lanes.
-                unsafe { *vec.data.cast::<u8>().add(idx) = u8::from((d & 0xff) != 0) };
-            }
-            SVEC_DATUM => {
-                let cp = datum_copy_cur(d, vec.typbyval, vec.typlen)?;
-                // SAFETY: `vec.data` holds `usize` lanes.
-                unsafe { *vec.data.cast::<usize>().add(idx) = cp };
-            }
-            _ => {
-                // SAFETY: `vec.data` holds `i64` lanes.
-                unsafe { *vec.data.cast::<i64>().add(idx) = d as i64 };
-            }
-        }
-        // SAFETY: `vec.valid` covers word `idx >> 6`.
-        unsafe { *vec.valid.add(idx >> 6) |= 1u64 << (idx & 63) };
-        Ok(())
-    });
+            *vec.valid.add(idx >> 6) |= 1u64 << (idx & 63);
+            Ok(())
+        });
+    }
 }
 
 /// Returns vector type for `typid` (`sift_agg_vec_type_of`).

@@ -157,7 +157,7 @@ pub fn read_col_delta_inner(
     if unsafe { sift_mf_anchor_get(loc, core::ptr::from_ref(entry).cast(), (&raw mut a).cast()) } {
         return Ok(a);
     }
-    unsafe { sift_mf_pg_phase_visit(2) };
+    sift_mf_pg_phase_visit(2);
     let mut img = [0u8; BLCKSZ];
     let (blk, mgen, pid) = (entry.manifest_blk, entry.manifest_gen, entry.part_id as u32);
     read_image_inner(
@@ -225,7 +225,7 @@ pub fn read_scopes_inner(
     *out_refs = ptr::null_mut();
     *out_nscopes = 0;
     if meta.scope_dir_blk != INVALID_BLOCK_NUMBER {
-        unsafe { sift_mf_pg_log_scope_guarded(sift_struct_read_active()) };
+        sift_mf_pg_log_scope_guarded(sift_struct_read_active());
     }
     unsafe {
         sift_rs_scopedir_read(
@@ -288,9 +288,8 @@ pub(crate) unsafe fn sift_manifest_find_tier(
 ) -> bool {
     pg_call_res(rel, || {
         let mut found = false;
-        if !pages_read.is_null() {
-            unsafe { *pages_read = 0 };
-        }
+        // SAFETY: caller guarantees `pages_read` is writable when non-null.
+        unsafe { sift_pg_base::guard::write_opt(pages_read, 0) };
         unsafe { sift_rs_tierdir_find(rel, meta, part_gen, out, &mut found, pages_read) }?;
         Ok(found)
     })
@@ -305,9 +304,8 @@ pub(crate) unsafe fn sift_manifest_find_tier_batch(
     found: *mut bool,
     pages_read: *mut c_int,
 ) -> c_int {
-    if !pages_read.is_null() {
-        unsafe { *pages_read = 0 };
-    }
+    // SAFETY: caller guarantees `pages_read` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(pages_read, 0) };
     if n <= 0 {
         return 0;
     }
@@ -323,8 +321,8 @@ pub(crate) unsafe fn sift_manifest_find_tier_batch(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_check(rel: *mut sift_abi::HostRel) -> u64 {
     pg_call_res(rel, || {
-        unsafe { sift_mf_pg_phase_visit(12) };
-        unsafe { sift_mf_pg_gate_try(2) }?;
+        sift_mf_pg_phase_visit(12);
+        sift_mf_pg_gate_try(2)?;
         if rel_nblocks(rel)? > 0 {
             let mut copy = [0u8; BLCKSZ];
             {
@@ -336,17 +334,17 @@ pub unsafe extern "C" fn sift_manifest_check(rel: *mut sift_abi::HostRel) -> u64
         let mut nparts = 0u64;
         let mut visits = [0u64; 3];
         unsafe { sift_rs_manifest_check(rel, &mut nparts, visits.as_mut_ptr()) }?;
-        unsafe {
-            if visits[0] > 0 {
-                sift_mf_pg_phase_visit(13);
-            }
-            for _ in 0..visits[1] {
-                sift_mf_pg_phase_visit(14);
-            }
-            for _ in 0..visits[2] {
-                sift_mf_pg_phase_visit(15);
-            }
+
+        if visits[0] > 0 {
+            sift_mf_pg_phase_visit(13);
         }
+        for _ in 0..visits[1] {
+            sift_mf_pg_phase_visit(14);
+        }
+        for _ in 0..visits[2] {
+            sift_mf_pg_phase_visit(15);
+        }
+
         Ok(nparts)
     })
 }
@@ -450,7 +448,7 @@ pub(crate) fn source_next_inner(
     cursor: *mut CSiftSourceCursor,
     page: *mut CSiftSourcePage,
 ) -> Result<bool, SiftError> {
-    unsafe { sift_mf_pg_phase_visit(18) };
+    sift_mf_pg_phase_visit(18);
     let c = unsafe { &mut *cursor };
     let had_image = !c.image.is_null();
     if !had_image {
@@ -588,7 +586,7 @@ pub(crate) unsafe fn part_tail_commit_heads_inner(
         if !e.committed.is_null() {
             unsafe { ptr::write_volatile(e.committed, true) };
         }
-        unsafe { super::mf_io::sift_mf_pg_test_postwal_fault() }?;
+        super::mf_io::sift_mf_pg_test_postwal_fault()?;
         return Ok(());
     }
     let _ = super::mf_rt_write::manifest_commit_inner(rel, e)?;

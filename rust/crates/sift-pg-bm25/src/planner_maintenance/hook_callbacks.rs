@@ -264,7 +264,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
             let nrte = list_len(q.rtable);
             for i in 0..nrte {
                 let rte = list_nth(q.rtable, i);
-                pg_try(|| unsafe {
+                pg_try(|| {
                     let subq = host::score_subquery(rte);
                     if subq.found {
                         let c0 = makeConst(INT8OID, -1, 0, 8, 0, false, true);

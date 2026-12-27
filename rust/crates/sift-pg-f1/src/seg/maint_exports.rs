@@ -37,19 +37,18 @@ unsafe fn mark_dead_and_check(
     r: &super::SiftColSBRefC,
     dead: &[u64],
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg.hdr` is valid.
-    let sbidx = r.id - unsafe { (*(*seg).hdr).sb_lo };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        // SAFETY: clears dead rows in `sbidx`.
+        let sbidx = r.id - (*(*seg).hdr).sb_lo;
+
         sift_pg_base::host_result!(sift_r3_mark_dirty_clear(
             seg,
             sbidx,
             dead.as_ptr(),
             dead.len() as c_int
-        ))
-    }?;
-    // SAFETY: checks interrupts via `SIFT_HOST_TRY`.
-    crate::pg::error::check_interrupts()
+        ))?;
+        crate::pg::error::check_interrupts()
+    }
 }
 
 unsafe fn walk_live_key_units(
@@ -59,24 +58,21 @@ unsafe fn walk_live_key_units(
     idx: *const c_void,
     mut on_unit: impl FnMut(u32, &[u32], &[u64]) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    let cap = (n.min(SIFT_COL_UNIT_MAX_ROWS) as usize).max(1);
-    let mut rows = vec![0u32; cap];
-    let mut at = vec![0u64; cap];
-    let mut live = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
-    let kslice = if n == 0 {
-        &[][..]
-    } else {
-        // SAFETY: `keys` covers `n` elements.
-        unsafe { core::slice::from_raw_parts(keys, n as usize) }
-    };
-    // SAFETY: `seg` is valid.
-    let nsb = unsafe { (*seg).nsb };
-    for u in 0..nsb {
-        // SAFETY: zero-init `SiftCUnitViewC`.
-        let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
-        // SAFETY: resolves live matching rows for unit `u`.
-        let nl = unsafe {
-            unit_live_rows(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cap = (n.min(SIFT_COL_UNIT_MAX_ROWS) as usize).max(1);
+        let mut rows = vec![0u32; cap];
+        let mut at = vec![0u64; cap];
+        let mut live = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+        let kslice = if n == 0 {
+            &[][..]
+        } else {
+            core::slice::from_raw_parts(keys, n as usize)
+        };
+        let nsb = (*seg).nsb;
+        for u in 0..nsb {
+            let mut v: SiftCUnitViewC = core::mem::zeroed();
+            let nl = unit_live_rows(
                 seg,
                 u,
                 kslice,
@@ -85,14 +81,14 @@ unsafe fn walk_live_key_units(
                 at.as_mut_ptr(),
                 live.as_mut_ptr(),
                 &mut v,
-            )?
-        };
-        if nl == 0 {
-            continue;
+            )?;
+            if nl == 0 {
+                continue;
+            }
+            on_unit(u, &rows[..nl as usize], &at[..nl as usize])?;
         }
-        on_unit(u, &rows[..nl as usize], &at[..nl as usize])?;
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -240,63 +236,55 @@ pub unsafe fn sift_rs_cseg_bulkdelete(
     stats: *mut c_void,
     out: *mut i64,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` is valid and properly aligned per caller contract.
-    let s = unsafe { &*seg };
-    let scope = (s.entry.flags & SIFT_SEG_SCOPE) != 0;
-    let mut dead = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
-    let mut keys = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
-    let mut live = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
-    let mut removed = 0i64;
-    let mut kept_tuples = 0i64;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*seg;
+        let scope = (s.entry.flags & SIFT_SEG_SCOPE) != 0;
+        let mut dead = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
+        let mut keys = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
+        let mut live = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+        let mut removed = 0i64;
+        let mut kept_tuples = 0i64;
 
-    for u in 0..s.nsb {
-        // SAFETY: `s.sbdir.add` is valid and properly aligned per caller contract.
-        let r = unsafe { &*s.sbdir.add(u as usize) };
-        let mut len = 0u32;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_impl`.
-        let rec = unsafe { cseg_unit_impl(seg, u, &mut len)? };
-        // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-        let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cunit_parse`.
-        if !unsafe { sift_cunit_parse(rec, len, s.schema, &mut v) } || v.nrows != r.nrows {
-            return Err(seg_corrupt(format!(
-                "Unit {u} (SB {}) does not parse.",
-                r.id
-            )));
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_keys`.
-        unsafe { host_result!(sift_rs_cunit_keys(&v, r.id, keys.as_mut_ptr())) }?;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_live_impl`.
-        unsafe { cseg_live_impl(seg, u, live.as_mut_ptr())? };
-        let mut nd = 0usize;
-        for i in 0..r.nrows {
-            if ((live[(i / 64) as usize] >> (i % 64)) & 1) == 0 {
+        for u in 0..s.nsb {
+            let r = &*s.sbdir.add(u as usize);
+            let mut len = 0u32;
+            let rec = cseg_unit_impl(seg, u, &mut len)?;
+            let mut v: SiftCUnitViewC = core::mem::zeroed();
+            if !sift_cunit_parse(rec, len, s.schema, &mut v) || v.nrows != r.nrows {
+                return Err(seg_corrupt(format!(
+                    "Unit {u} (SB {}) does not parse.",
+                    r.id
+                )));
+            }
+            host_result!(sift_rs_cunit_keys(&v, r.id, keys.as_mut_ptr()))?;
+            cseg_live_impl(seg, u, live.as_mut_ptr())?;
+            let mut nd = 0usize;
+            for i in 0..r.nrows {
+                if ((live[(i / 64) as usize] >> (i % 64)) & 1) == 0 {
+                    continue;
+                }
+                let is_dead = sift_r3_call_dead_cb(cb, cbstate, keys[i as usize])?;
+                if is_dead {
+                    dead[nd] = r.rank_base + u64::from(i);
+                    nd += 1;
+                } else if !scope {
+                    kept_tuples += 1;
+                }
+            }
+            if nd == 0 {
                 continue;
             }
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_call_dead_cb`.
-            let is_dead = unsafe { sift_r3_call_dead_cb(cb, cbstate, keys[i as usize]) }?;
-            if is_dead {
-                dead[nd] = r.rank_base + u64::from(i);
-                nd += 1;
-            } else if !scope {
-                kept_tuples += 1;
-            }
+            mark_dead_and_check(seg, r, &dead[..nd])?;
+            removed += nd as i64;
         }
-        if nd == 0 {
-            continue;
-        }
-        // SAFETY: marks dead rows and checks interrupts.
-        unsafe { mark_dead_and_check(seg, r, &dead[..nd])? };
-        removed += nd as i64;
-    }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_close_impl`.
-    unsafe { cseg_close_impl(seg)? };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_bulkdelete_stats_add`.
-    unsafe {
+        cseg_close_impl(seg)?;
+
         sift_r3_bulkdelete_stats_add(stats, kept_tuples, if scope { 0 } else { removed });
         *out = removed;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -308,34 +296,31 @@ pub(crate) unsafe fn sift_rs_cseg_clear_rows(
     n: u32,
     out: &mut i64,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` is valid and properly aligned per caller contract.
-    let s = unsafe { &*seg };
-    // SAFETY: `s.sbdir.add` is valid and properly aligned per caller contract.
-    let r = unsafe { &*s.sbdir.add(u as usize) };
-    let mut live = vec![0u64; crate::seg::net::col_nwords(r.nrows).max(8)];
-    let mut dead: Vec<u64> = Vec::with_capacity(n as usize);
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_live_impl`.
-    unsafe { cseg_live_impl(seg, u, live.as_mut_ptr())? };
-    for &row in unsafe { sift_pg_base::guard::opt_slice(rows, n as usize) } {
-        if ((live[(row / 64) as usize] >> (row % 64)) & 1) != 0 {
-            dead.push(r.rank_base + u64::from(row));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*seg;
+        let r = &*s.sbdir.add(u as usize);
+        let mut live = vec![0u64; crate::seg::net::col_nwords(r.nrows).max(8)];
+        let mut dead: Vec<u64> = Vec::with_capacity(n as usize);
+        cseg_live_impl(seg, u, live.as_mut_ptr())?;
+        for &row in sift_pg_base::guard::opt_slice(rows, n as usize) {
+            if ((live[(row / 64) as usize] >> (row % 64)) & 1) != 0 {
+                dead.push(r.rank_base + u64::from(row));
+            }
         }
-    }
-    if !dead.is_empty() {
-        // SAFETY: `s.hdr` is valid and non-null per caller contract.
-        let sbidx = r.id - unsafe { (*s.hdr).sb_lo };
-        unsafe {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mark_dirty_clear`.
+        if !dead.is_empty() {
+            let sbidx = r.id - (*s.hdr).sb_lo;
+
             sift_pg_base::host_result!(sift_r3_mark_dirty_clear(
                 seg,
                 sbidx,
                 dead.as_ptr(),
                 dead.len() as c_int
-            ))
-        }?;
+            ))?;
+        }
+        *out = dead.len() as i64;
+        Ok(())
     }
-    *out = dead.len() as i64;
-    Ok(())
 }
 
 /// # Safety
@@ -347,22 +332,20 @@ pub(crate) unsafe fn sift_rs_cseg_row_keys(
     nrows: u32,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-    let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_view_impl`.
-    if !unsafe { cseg_unit_view_impl(seg, u, &mut v)? } {
-        // SAFETY: `seg` is valid and non-null per caller contract.
-        let id = unsafe { (*(*seg).sbdir.add(u as usize)).id };
-        return Err(seg_corrupt(format!("Unit {u} (SB {id}) does not parse.")));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut v: SiftCUnitViewC = core::mem::zeroed();
+        if !cseg_unit_view_impl(seg, u, &mut v)? {
+            let id = (*(*seg).sbdir.add(u as usize)).id;
+            return Err(seg_corrupt(format!("Unit {u} (SB {id}) does not parse.")));
+        }
+        let sb = if v.keyed {
+            0
+        } else {
+            (*(*seg).sbdir.add(u as usize)).id
+        };
+        host_result!(sift_r3_cunit_row_keys(&v, sb, rows, nrows, out))
     }
-    let sb = if v.keyed {
-        0
-    } else {
-        // SAFETY: `seg` is valid and non-null per caller contract.
-        unsafe { (*(*seg).sbdir.add(u as usize)).id }
-    };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_cunit_row_keys`.
-    unsafe { host_result!(sift_r3_cunit_row_keys(&v, sb, rows, nrows, out)) }
 }
 
 /// FFI entrypoint for `sift_cseg_find_live`.
@@ -378,9 +361,9 @@ pub unsafe fn sift_rs_cseg_find_live(
     arg: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: walks units with live matching keys and invokes `fn_ptr`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
             walk_live_key_units(seg, keys, n, idx, |u, rows, at| {
                 sift_r3_call_found_cb(
                     fn_ptr,
@@ -392,9 +375,9 @@ pub unsafe fn sift_rs_cseg_find_live(
                 )?;
                 sift_pg_base::pg::check_interrupts()
             })
-        }
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// FFI entrypoint for `sift_cseg_clear_keys`.

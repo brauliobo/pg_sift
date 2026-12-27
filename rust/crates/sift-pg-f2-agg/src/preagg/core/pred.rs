@@ -70,7 +70,7 @@ const fn col_has_kinds(d: &SiftColDef) -> bool {
 }
 
 #[inline]
-pub(super) unsafe fn col_has_path(d: &SiftColDef) -> bool {
+pub(super) fn col_has_path(d: &SiftColDef) -> bool {
     // SAFETY: `d.path` is null or NUL-terminated.
     !d.path.is_null() && unsafe { *d.path != 0 }
 }

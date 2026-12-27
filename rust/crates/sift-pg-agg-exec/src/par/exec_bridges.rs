@@ -61,15 +61,9 @@ pub unsafe extern "C" fn sift_rs_radix_test_gen_row(
     let row = radix_test_gen_row(seed, groups, mode, r);
     // SAFETY: caller provides writable output pointers.
     unsafe {
-        if !id_out.is_null() {
-            *id_out = row.id;
-        }
-        if !v_out.is_null() {
-            *v_out = row.v;
-        }
-        if !d_out.is_null() {
-            *d_out = row.d;
-        }
+        sift_pg_base::guard::write_opt(id_out, row.id);
+        sift_pg_base::guard::write_opt(v_out, row.v);
+        sift_pg_base::guard::write_opt(d_out, row.d);
     }
 }
 
@@ -88,9 +82,7 @@ pub unsafe extern "C" fn sift_rs_radix_test_wide_key(
         if !buf_out.is_null() {
             slice::from_raw_parts_mut(buf_out, 24).copy_from_slice(&buf);
         }
-        if !nulls_out.is_null() {
-            *nulls_out = nulls;
-        }
+        sift_pg_base::guard::write_opt(nulls_out, nulls);
     }
 }
 
@@ -150,14 +142,14 @@ pub unsafe fn sift_rs_par_apply_int_qual(
     ival: i64,
     nact_out: *mut u32,
 ) -> bool {
-    if active.is_null() || isnull.is_null() || ivals.is_null() || nact_out.is_null() {
-        return false;
-    }
-    let words = (n as usize).div_ceil(64);
-    let nu = n as usize;
-    // SAFETY: caller guarantees slice bounds match `n`.
-    let (act, nul, vals, tags) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if active.is_null() || isnull.is_null() || ivals.is_null() || nact_out.is_null() {
+            return false;
+        }
+        let words = (n as usize).div_ceil(64);
+        let nu = n as usize;
+        let (act, nul, vals, tags) = (
             slice::from_raw_parts_mut(active, words),
             slice::from_raw_parts(isnull, nu),
             slice::from_raw_parts(ivals, nu),
@@ -166,15 +158,14 @@ pub unsafe fn sift_rs_par_apply_int_qual(
             } else {
                 Some(slice::from_raw_parts(tag, nu))
             },
-        )
-    };
-    match apply_int_qual_mask(n, act, nul, tags, vals, op, ival) {
-        Some(new_nact) => {
-            // SAFETY: `nact_out` is valid.
-            unsafe { *nact_out = new_nact };
-            true
+        );
+        match apply_int_qual_mask(n, act, nul, tags, vals, op, ival) {
+            Some(new_nact) => {
+                *nact_out = new_nact;
+                true
+            }
+            None => false,
         }
-        None => false,
     }
 }
 
@@ -199,10 +190,8 @@ pub unsafe fn sift_rs_par_reduce_unit_zones(
     let Some(best) = reduce_unit_zones(entries, desc, nulls_first) else {
         return false;
     };
-    if !best_out.is_null() {
-        // SAFETY: `best_out` is writable.
-        unsafe { *best_out = best };
-    }
+    // SAFETY: caller guarantees `best_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(best_out, best) };
     true
 }
 
@@ -271,27 +260,21 @@ pub unsafe fn sift_rs_par_split_batch_half(
     na_out: *mut u16,
     nb_out: *mut u16,
 ) {
-    let words = (n_raw as usize).div_ceil(64);
-    if mask.is_null() || half_a.is_null() || half_b.is_null() || words == 0 {
-        return;
-    }
-    // SAFETY: caller guarantees `words` elements in each bitmask array.
-    let (m, ha, hb) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let words = (n_raw as usize).div_ceil(64);
+        if mask.is_null() || half_a.is_null() || half_b.is_null() || words == 0 {
+            return;
+        }
+        let (m, ha, hb) = (
             slice::from_raw_parts(mask, words),
             slice::from_raw_parts_mut(half_a, words),
             slice::from_raw_parts_mut(half_b, words),
-        )
-    };
-    let (na, nb) = split_batch_mask_half(n_raw, n_active, m, ha, hb);
-    // SAFETY: output pointers are valid when non-null.
-    unsafe {
-        if !na_out.is_null() {
-            *na_out = na;
-        }
-        if !nb_out.is_null() {
-            *nb_out = nb;
-        }
+        );
+        let (na, nb) = split_batch_mask_half(n_raw, n_active, m, ha, hb);
+
+        sift_pg_base::guard::write_opt(na_out, na);
+        sift_pg_base::guard::write_opt(nb_out, nb);
     }
 }
 
@@ -374,10 +357,8 @@ pub unsafe fn sift_rs_par_scan_ms(
 ) -> f64 {
     let (scan_ms, serial_ms) =
         par_scan_and_serial_ms(tups, tq, pr, ns, ens, rr, rscale, groups, cold_ns_val);
-    if !serial_out.is_null() {
-        // SAFETY: `serial_out` is writable.
-        unsafe { *serial_out = serial_ms };
-    }
+    // SAFETY: caller guarantees `serial_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(serial_out, serial_ms) };
     scan_ms
 }
 

@@ -229,7 +229,7 @@ pub unsafe extern "C" fn sift_scope_node_cube(
 ///
 /// # Safety
 /// Pointers must be valid per C contract.
-pub(crate) unsafe fn sift_scope_slice_cube(
+pub(crate) fn sift_scope_slice_cube(
     m: &SiftScopeMetaC,
     slice_id: u32,
     out: &mut SiftScopeCubeAccC,

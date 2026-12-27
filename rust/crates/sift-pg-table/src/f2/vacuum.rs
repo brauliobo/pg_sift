@@ -532,22 +532,21 @@ pub unsafe fn sift_rs_vac_stage_run(
     deferred: *mut bool,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut host = PgVacHost { ctx };
-    // SAFETY: caller guarantees valid non-null out pointers.
-    let mut l = unsafe { *left };
-    // SAFETY: caller guarantees valid non-null out pointers.
-    let mut p = unsafe { *plan };
-    // SAFETY: caller guarantees valid non-null out pointers.
-    let mut d = unsafe { *deferred };
-    let res = run_vac_stage(&mut host, &mut l, &mut p, &mut d)?;
-    // SAFETY: caller guarantees valid non-null out pointers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut host = PgVacHost { ctx };
+        let mut l = *left;
+        let mut p = *plan;
+        let mut d = *deferred;
+        let res = run_vac_stage(&mut host, &mut l, &mut p, &mut d)?;
+
         *left = l;
         *plan = p;
         *deferred = d;
         *out = res;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Entrypoint for `sift_vac_settle` orchestration.
@@ -602,32 +601,30 @@ pub unsafe extern "C" fn sift_rs_f2_vac_select_dead(
     cb_ctx: *mut c_void,
     out_rows: *mut u16,
 ) -> u32 {
-    let nd = ndv.max(0) as usize;
-    // SAFETY: caller passes valid buffers sized `nd` and `nrows`.
-    // SAFETY: caller passes valid buffers sized `nrows` when needed.
-    let (dvr, dvx, xmins) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nd = ndv.max(0) as usize;
+        let (dvr, dvx, xmins) = (
             opt_slice(dv_rows, nd),
             opt_slice(dv_xmaxs, nd),
             opt_slice(row_xmins, usize::from(nrows)),
-        )
-    };
-    let dead = select_granule_dead_rows(
-        nrows,
-        frz,
-        sgl,
-        sab,
-        dvr,
-        dvx,
-        xmins,
-        old_x,
-        |x| did_commit(cb_ctx, x),
-        |x| xmin_aborted(cb_ctx, x),
-    );
-    // SAFETY: caller allocates `out_rows` with capacity >= `nrows`.
-    let dst = unsafe { opt_slice_mut(out_rows, dead.len()) };
-    dst.copy_from_slice(&dead);
-    dead.len() as u32
+        );
+        let dead = select_granule_dead_rows(
+            nrows,
+            frz,
+            sgl,
+            sab,
+            dvr,
+            dvx,
+            xmins,
+            old_x,
+            |x| did_commit(cb_ctx, x),
+            |x| xmin_aborted(cb_ctx, x),
+        );
+        let dst = opt_slice_mut(out_rows, dead.len());
+        dst.copy_from_slice(&dead);
+        dead.len() as u32
+    }
 }
 
 /// Pure helper: evaluates `vac_relstats_dirty`.

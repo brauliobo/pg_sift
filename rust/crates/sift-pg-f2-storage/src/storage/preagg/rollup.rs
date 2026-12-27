@@ -144,7 +144,7 @@ pub unsafe fn sift_preagg_rollup_elidable(
     rollup_elidable(&f.to_rust(), &c.to_rust())
 }
 
-unsafe fn part_buf_bytes(b: &SiftPartBuf) -> &[u8] {
+fn part_buf_bytes(b: &SiftPartBuf) -> &[u8] {
     {
         // SAFETY: caller guarantees `b.data` holds `b.len` readable bytes.
         unsafe { crate::guard::opt_slice(b.data, b.len as usize) }
@@ -166,116 +166,108 @@ pub unsafe fn sift_preagg_rollup_elide(
     out: *mut SiftPartBuf,
     out_first: *mut u32,
 ) -> bool {
-    // SAFETY: caller passes valid non-null descriptor and buffer pointers.
-    let (Some(c), Some(fc_buf), Some(c_buf), Some(d_buf), Some(out_buf)) = (
-        unsafe { cd.as_ref() },
-        unsafe { fcells.as_ref() },
-        unsafe { cells.as_ref() },
-        unsafe { dist.as_ref() },
-        unsafe { out.as_mut() },
-    ) else {
-        return false;
-    };
-    if ffirst.is_null() || first.is_null() || out_first.is_null() {
-        return false;
-    }
-    let ng_u = ng as usize;
-    let csize = c.cell_size() as usize;
-    let ndims = usize::from(c.ndims);
-    // SAFETY: `ffirst`, `first`, and `out_first` each have `ng + 1` elements.
-    // SAFETY: `first` has `ng + 1` elements.
-    // SAFETY: `out_first` has `ng + 1` writable elements.
-    let (ff, cf, of) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(c), Some(fc_buf), Some(c_buf), Some(d_buf), Some(out_buf)) = (
+            cd.as_ref(),
+            fcells.as_ref(),
+            cells.as_ref(),
+            dist.as_ref(),
+            out.as_mut(),
+        ) else {
+            return false;
+        };
+        if ffirst.is_null() || first.is_null() || out_first.is_null() {
+            return false;
+        }
+        let ng_u = ng as usize;
+        let csize = c.cell_size() as usize;
+        let ndims = usize::from(c.ndims);
+        let (ff, cf, of) = (
             slice::from_raw_parts(ffirst, ng_u + 1),
             slice::from_raw_parts(first, ng_u + 1),
             slice::from_raw_parts_mut(out_first, ng_u + 1),
-        )
-    };
-    // SAFETY: buffers are valid `SiftPartBuf`s.
-    let (fc_bytes, c_bytes, dist_bytes) = unsafe {
-        (
+        );
+        let (fc_bytes, c_bytes, dist_bytes) = (
             part_buf_bytes(fc_buf),
             part_buf_bytes(c_buf),
             part_buf_bytes(d_buf),
-        )
-    };
+        );
 
-    *out_buf = SiftPartBuf {
-        data: ptr::null_mut(),
-        len: 0,
-        cap: 0,
-    };
-    let mut saved = 0u64;
-    let mut extra = 0u64;
-    let mut projected = vec![0u8; csize];
-    let mut scratch = Vec::new();
+        *out_buf = SiftPartBuf {
+            data: ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        let mut saved = 0u64;
+        let mut extra = 0u64;
+        let mut projected = vec![0u8; csize];
+        let mut scratch = Vec::new();
 
-    for g in 0..ng_u {
-        let nfull = (ff[g + 1] - ff[g]) as usize;
-        let ncells = (cf[g + 1] - cf[g]) as usize;
-        let gstart = (cf[g] as usize) * csize;
-        let gend = gstart + ncells * csize;
-        of[g] = (scratch.len() / csize) as u32;
-        if nfull == 0 || ncells == 0 {
-            scratch.extend_from_slice(&c_bytes[gstart..gend]);
-            continue;
+        for g in 0..ng_u {
+            let nfull = (ff[g + 1] - ff[g]) as usize;
+            let ncells = (cf[g + 1] - cf[g]) as usize;
+            let gstart = (cf[g] as usize) * csize;
+            let gend = gstart + ncells * csize;
+            of[g] = (scratch.len() / csize) as u32;
+            if nfull == 0 || ncells == 0 {
+                scratch.extend_from_slice(&c_bytes[gstart..gend]);
+                continue;
+            }
+            let fstart = (ff[g] as usize) * csize;
+            let fend = fstart + nfull * csize;
+            let gfull = &fc_bytes[fstart..fend];
+            let gcells = &c_bytes[gstart..gend];
+            let idx = children_by_group(gfull, nfull, csize, ndims);
+            let base_len = scratch.len();
+            let mut kept = 0u32;
+            let mut paired = true;
+            let mut at = 0usize;
+            let mut j = 0usize;
+            while paired && at < nfull {
+                let end = group_end(gfull, csize, ndims, &idx, at);
+                if j >= ncells {
+                    paired = false;
+                    break;
+                }
+                let child = &gfull[idx[at] * csize..(idx[at] + 1) * csize];
+                let cell = &gcells[j * csize..(j + 1) * csize];
+                if projected_cmp(child, cell, ndims) != Ordering::Equal {
+                    paired = false;
+                    break;
+                }
+                if end - at == 1 {
+                    project_child(child, ndims, &mut projected);
+                }
+                if end - at > 1 || !same_cell(c, &projected, cell, dist_bytes) {
+                    scratch.extend_from_slice(cell);
+                    kept += 1;
+                }
+                at = end;
+                j += 1;
+            }
+            paired &= j == ncells;
+            if !paired {
+                scratch.truncate(base_len);
+                return false;
+            }
+            if kept == 0 {
+                scratch.extend_from_slice(&gcells[..csize]);
+                kept = 1;
+            }
+            saved += (ncells as u64) - u64::from(kept);
+            extra += nfull as u64;
         }
-        let fstart = (ff[g] as usize) * csize;
-        let fend = fstart + nfull * csize;
-        let gfull = &fc_bytes[fstart..fend];
-        let gcells = &c_bytes[gstart..gend];
-        let idx = children_by_group(gfull, nfull, csize, ndims);
-        let base_len = scratch.len();
-        let mut kept = 0u32;
-        let mut paired = true;
-        let mut at = 0usize;
-        let mut j = 0usize;
-        while paired && at < nfull {
-            let end = group_end(gfull, csize, ndims, &idx, at);
-            if j >= ncells {
-                paired = false;
-                break;
-            }
-            let child = &gfull[idx[at] * csize..(idx[at] + 1) * csize];
-            let cell = &gcells[j * csize..(j + 1) * csize];
-            if projected_cmp(child, cell, ndims) != Ordering::Equal {
-                paired = false;
-                break;
-            }
-            if end - at == 1 {
-                project_child(child, ndims, &mut projected);
-            }
-            if end - at > 1 || !same_cell(c, &projected, cell, dist_bytes) {
-                scratch.extend_from_slice(cell);
-                kept += 1;
-            }
-            at = end;
-            j += 1;
-        }
-        paired &= j == ncells;
-        if !paired {
-            scratch.truncate(base_len);
+        of[ng_u] = (scratch.len() / csize) as u32;
+        if saved == 0 || 2 * saved < extra {
             return false;
         }
-        if kept == 0 {
-            scratch.extend_from_slice(&gcells[..csize]);
-            kept = 1;
+        if !part_buf_append(out_buf, &scratch) {
+            part_buf_free(out_buf);
+            return false;
         }
-        saved += (ncells as u64) - u64::from(kept);
-        extra += nfull as u64;
+        true
     }
-    of[ng_u] = (scratch.len() / csize) as u32;
-    if saved == 0 || 2 * saved < extra {
-        return false;
-    }
-    // SAFETY: `out_buf` is a valid initialized `SiftPartBuf`.
-    if !unsafe { part_buf_append(out_buf, &scratch) } {
-        // SAFETY: `out_buf` is valid.
-        unsafe { part_buf_free(out_buf) };
-        return false;
-    }
-    true
 }
 
 /// # Safety
@@ -288,72 +280,71 @@ pub unsafe fn sift_preagg_rollup_fill(
     nstored: u32,
     out: *mut u8,
 ) -> u32 {
-    // SAFETY: caller passes valid `cd`.
-    let Some(c) = (unsafe { cd.as_ref() }) else {
-        return u32::MAX;
-    };
-    let csize = c.cell_size() as usize;
-    let ndims = usize::from(c.ndims);
-    let nf = nfull as usize;
-    let ns = nstored as usize;
-    let full_s = if nf == 0 || full.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `full` holds `nf * csize` readable bytes.
-        unsafe { slice::from_raw_parts(full, nf * csize) }
-    };
-    let stored_s = if ns == 0 || stored.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `stored` holds `ns * csize` readable bytes.
-        unsafe { slice::from_raw_parts(stored, ns * csize) }
-    };
-    let out_cap = (nf + ns) * csize;
-    if out_cap > 0 && out.is_null() {
-        return u32::MAX;
-    }
-    let out_s = if out_cap == 0 {
-        &mut [][..]
-    } else {
-        // SAFETY: caller guarantees `out` holds `(nf + ns) * csize` writable bytes.
-        unsafe { slice::from_raw_parts_mut(out, out_cap) }
-    };
-    let idx = children_by_group(full_s, nf, csize, ndims);
-    let mut n = 0usize;
-    let mut at = 0usize;
-    let mut j = 0usize;
-    while at < nf || j < ns {
-        let end = if at < nf {
-            group_end(full_s, csize, ndims, &idx, at)
-        } else {
-            at
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(c) = cd.as_ref() else {
+            return u32::MAX;
         };
-        let child = (at < nf).then(|| &full_s[idx[at] * csize..(idx[at] + 1) * csize]);
-        let cmp = match child {
-            None => Ordering::Greater,
-            Some(ch) if j == ns => {
-                let _ = ch;
-                Ordering::Less
-            }
-            Some(ch) => projected_cmp(ch, &stored_s[j * csize..(j + 1) * csize], ndims),
-        };
-        let dst = &mut out_s[n * csize..(n + 1) * csize];
-        if cmp != Ordering::Less {
-            dst.copy_from_slice(&stored_s[j * csize..(j + 1) * csize]);
-            j += 1;
-        } else if end - at == 1 {
-            if let Some(ch) = child {
-                project_child(ch, ndims, dst);
-            }
+        let csize = c.cell_size() as usize;
+        let ndims = usize::from(c.ndims);
+        let nf = nfull as usize;
+        let ns = nstored as usize;
+        let full_s = if nf == 0 || full.is_null() {
+            &[][..]
         } else {
+            slice::from_raw_parts(full, nf * csize)
+        };
+        let stored_s = if ns == 0 || stored.is_null() {
+            &[][..]
+        } else {
+            slice::from_raw_parts(stored, ns * csize)
+        };
+        let out_cap = (nf + ns) * csize;
+        if out_cap > 0 && out.is_null() {
             return u32::MAX;
         }
-        n += 1;
-        if cmp != Ordering::Greater {
-            at = end;
+        let out_s = if out_cap == 0 {
+            &mut [][..]
+        } else {
+            slice::from_raw_parts_mut(out, out_cap)
+        };
+        let idx = children_by_group(full_s, nf, csize, ndims);
+        let mut n = 0usize;
+        let mut at = 0usize;
+        let mut j = 0usize;
+        while at < nf || j < ns {
+            let end = if at < nf {
+                group_end(full_s, csize, ndims, &idx, at)
+            } else {
+                at
+            };
+            let child = (at < nf).then(|| &full_s[idx[at] * csize..(idx[at] + 1) * csize]);
+            let cmp = match child {
+                None => Ordering::Greater,
+                Some(ch) if j == ns => {
+                    let _ = ch;
+                    Ordering::Less
+                }
+                Some(ch) => projected_cmp(ch, &stored_s[j * csize..(j + 1) * csize], ndims),
+            };
+            let dst = &mut out_s[n * csize..(n + 1) * csize];
+            if cmp != Ordering::Less {
+                dst.copy_from_slice(&stored_s[j * csize..(j + 1) * csize]);
+                j += 1;
+            } else if end - at == 1 {
+                if let Some(ch) = child {
+                    project_child(ch, ndims, dst);
+                }
+            } else {
+                return u32::MAX;
+            }
+            n += 1;
+            if cmp != Ordering::Greater {
+                at = end;
+            }
         }
+        n as u32
     }
-    n as u32
 }
 
 fn encode_measure_aos(m: &PreaggMeasure, out: &mut Vec<u8>) {
@@ -409,7 +400,7 @@ fn encode_aos_cell(
     }
 }
 
-unsafe fn sec_gran_unpack(
+fn sec_gran_unpack(
     sec: &[u8],
     layout: u32,
     cd: &SiftPreaggCubeDesc,
@@ -417,110 +408,107 @@ unsafe fn sec_gran_unpack(
     cells: &mut SiftPartBuf,
     ncells: &mut u32,
 ) -> bool {
-    *ncells = 0;
-    let gdir_off = u64::from(cd.gran_dir_off);
-    let need_dir = gdir_off.saturating_add((u64::from(g) + 2) * 4);
-    if need_dir > sec.len() as u64 {
-        return false;
-    }
-    let o0 = (gdir_off + u64::from(g) * 4) as usize;
-    let pf0 = read_u32_le(sec, o0);
-    let pf1 = read_u32_le(sec, o0 + 4);
-    let is_byte_dir = layout == WIRE_COMPACT || layout == WIRE_SOA;
-    let csize = cd.cell_size() as usize;
-    let hdr_v2_size = 48usize;
-    let hdr_size = core::mem::size_of::<SiftPreaggGroupHdr>();
-    let wsize = if layout == WIRE_LEGACY_V2 {
-        hdr_v2_size + (csize - hdr_size)
-    } else {
-        csize
-    };
-    if pf0 > pf1 || cd.cells_off > sec.len() as u64 {
-        return false;
-    }
-    let avail = (sec.len() as u64) - cd.cells_off;
-    if is_byte_dir {
-        if u64::from(pf1) > avail {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *ncells = 0;
+        let gdir_off = u64::from(cd.gran_dir_off);
+        let need_dir = gdir_off.saturating_add((u64::from(g) + 2) * 4);
+        if need_dir > sec.len() as u64 {
             return false;
         }
-    } else if u64::from(pf1).saturating_mul(wsize as u64) > avail {
-        return false;
-    }
-
-    if !is_byte_dir {
-        let count = (pf1 - pf0) as usize;
-        *ncells = count as u32;
-        if count == 0 {
-            return true;
+        let o0 = (gdir_off + u64::from(g) * 4) as usize;
+        let pf0 = read_u32_le(sec, o0);
+        let pf1 = read_u32_le(sec, o0 + 4);
+        let is_byte_dir = layout == WIRE_COMPACT || layout == WIRE_SOA;
+        let csize = cd.cell_size() as usize;
+        let hdr_v2_size = 48usize;
+        let hdr_size = core::mem::size_of::<SiftPreaggGroupHdr>();
+        let wsize = if layout == WIRE_LEGACY_V2 {
+            hdr_v2_size + (csize - hdr_size)
+        } else {
+            csize
+        };
+        if pf0 > pf1 || cd.cells_off > sec.len() as u64 {
+            return false;
         }
-        let src_start = (cd.cells_off as usize) + (pf0 as usize) * wsize;
-        if layout != WIRE_LEGACY_V2 {
-            // SAFETY: `cells` is a valid `SiftPartBuf`.
-            return unsafe { part_buf_append(cells, &sec[src_start..src_start + count * csize]) };
-        }
-        let mut unpacked = Vec::with_capacity(count * csize);
-        for i in 0..count {
-            let s = &sec[src_start + i * wsize..src_start + (i + 1) * wsize];
-            unpacked.extend_from_slice(&s[0..8]); // row_count
-            unpacked.extend_from_slice(&u16::from(s[8]).to_le_bytes()); // dim_null_mask
-            unpacked.push(s[9]); // flags
-            unpacked.push(0); // pad
-            unpacked.extend_from_slice(&0u32.to_le_bytes()); // pad2
-            unpacked.extend_from_slice(&s[16..48]); // 4 keys
-            unpacked.resize(unpacked.len() + 12 * 8, 0); // remaining 12 keys
-            if csize > hdr_size {
-                unpacked.extend_from_slice(&s[hdr_v2_size..]);
+        let avail = (sec.len() as u64) - cd.cells_off;
+        if is_byte_dir {
+            if u64::from(pf1) > avail {
+                return false;
             }
+        } else if u64::from(pf1).saturating_mul(wsize as u64) > avail {
+            return false;
         }
-        // SAFETY: `cells` is a valid `SiftPartBuf`.
-        return unsafe { part_buf_append(cells, &unpacked) };
-    }
 
-    let wire_start = (cd.cells_off as usize) + (pf0 as usize);
-    let wire_len = (pf1 - pf0) as usize;
-    let wire = &sec[wire_start..wire_start + wire_len];
-    if layout == WIRE_SOA {
-        // SAFETY: delegates to C `sift_preagg_soa_gran_unpack_into` (never longjmps).
-        return unsafe {
-            sift_preagg_soa_gran_unpack_into(
+        if !is_byte_dir {
+            let count = (pf1 - pf0) as usize;
+            *ncells = count as u32;
+            if count == 0 {
+                return true;
+            }
+            let src_start = (cd.cells_off as usize) + (pf0 as usize) * wsize;
+            if layout != WIRE_LEGACY_V2 {
+                return part_buf_append(cells, &sec[src_start..src_start + count * csize]);
+            }
+            let mut unpacked = Vec::with_capacity(count * csize);
+            for i in 0..count {
+                let s = &sec[src_start + i * wsize..src_start + (i + 1) * wsize];
+                unpacked.extend_from_slice(&s[0..8]); // row_count
+                unpacked.extend_from_slice(&u16::from(s[8]).to_le_bytes()); // dim_null_mask
+                unpacked.push(s[9]); // flags
+                unpacked.push(0); // pad
+                unpacked.extend_from_slice(&0u32.to_le_bytes()); // pad2
+                unpacked.extend_from_slice(&s[16..48]); // 4 keys
+                unpacked.resize(unpacked.len() + 12 * 8, 0); // remaining 12 keys
+                if csize > hdr_size {
+                    unpacked.extend_from_slice(&s[hdr_v2_size..]);
+                }
+            }
+            return part_buf_append(cells, &unpacked);
+        }
+
+        let wire_start = (cd.cells_off as usize) + (pf0 as usize);
+        let wire_len = (pf1 - pf0) as usize;
+        let wire = &sec[wire_start..wire_start + wire_len];
+        if layout == WIRE_SOA {
+            return sift_preagg_soa_gran_unpack_into(
                 cd,
                 wire.as_ptr().cast(),
                 wire_len as u64,
                 cells,
                 ncells,
-            )
-        };
-    }
+            );
+        }
 
-    // WIRE_COMPACT
-    if wire_len == 0 {
-        *ncells = 0;
-        return true;
-    }
-    let mut sp = Span::new(wire);
-    let Some(cnt) = sp.read_varint32() else {
-        return false;
-    };
-    if cnt == 0 || (cnt as usize) > wire_len {
-        return false;
-    }
-    let r_cd = cd.to_rust();
-    let mut unpacked = Vec::with_capacity((cnt as usize) * csize);
-    for _ in 0..cnt {
-        let Some(cell) = unpack_cell(&r_cd, &mut sp) else {
+        // WIRE_COMPACT
+        if wire_len == 0 {
+            *ncells = 0;
+            return true;
+        }
+        let mut sp = Span::new(wire);
+        let Some(cnt) = sp.read_varint32() else {
             return false;
         };
-        encode_aos_cell(&r_cd, &cell, &mut unpacked);
+        if cnt == 0 || (cnt as usize) > wire_len {
+            return false;
+        }
+        let r_cd = cd.to_rust();
+        let mut unpacked = Vec::with_capacity((cnt as usize) * csize);
+        for _ in 0..cnt {
+            let Some(cell) = unpack_cell(&r_cd, &mut sp) else {
+                return false;
+            };
+            encode_aos_cell(&r_cd, &cell, &mut unpacked);
+        }
+        if !sp.is_empty() {
+            return false;
+        }
+        if !part_buf_append(cells, &unpacked) {
+            return false;
+        }
+        *ncells = cnt;
+        true
     }
-    if !sp.is_empty() {
-        return false;
-    }
-    // SAFETY: `cells` is a valid `SiftPartBuf`.
-    if !unsafe { part_buf_append(cells, &unpacked) } {
-        return false;
-    }
-    *ncells = cnt;
-    true
 }
 
 /// # Safety
@@ -536,69 +524,57 @@ pub unsafe fn sift_preagg_sec_gran_cells(
     cells: *mut SiftPartBuf,
     ncells_ref: &mut u32,
 ) -> bool {
-    if sec.is_null() || cubes.is_null() || cells.is_null() || k < 0 {
-        return false;
-    }
-    // SAFETY: caller guarantees `sec` holds `slen` readable bytes.
-    // SAFETY: caller guarantees `cubes` holds at least `k + 1` entries.
-    // SAFETY: `cells` and `ncells` are valid writable pointers.
-    let (sec_s, cubes_s, cells_buf) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if sec.is_null() || cubes.is_null() || cells.is_null() || k < 0 {
+            return false;
+        }
+        let (sec_s, cubes_s, cells_buf) = (
             slice::from_raw_parts(sec, slen as usize),
             slice::from_raw_parts(cubes, (k as usize) + 1),
             &mut *cells,
-        )
-    };
-    let cd = &cubes_s[k as usize];
-    let csize = cd.cell_size() as usize;
-    let base = cells_buf.len;
+        );
+        let cd = &cubes_s[k as usize];
+        let csize = cd.cell_size() as usize;
+        let base = cells_buf.len;
 
-    // SAFETY: `cells_buf` and `ncells_ref` are valid.
-    if !unsafe { sec_gran_unpack(sec_s, layout, cd, g, cells_buf, ncells_ref) } {
-        return false;
-    }
-    if k == 0 || (cd.flags & SIFT_PCUBE_ROLLUP_ELIDED) == 0 || *ncells_ref == 0 {
-        return true;
-    }
-    let mut full = SiftPartBuf {
-        data: ptr::null_mut(),
-        len: 0,
-        cap: 0,
-    };
-    let mut nfull = 0u32;
-    // SAFETY: `full` is a valid stack `SiftPartBuf`.
-    if !unsafe { sec_gran_unpack(sec_s, layout, &cubes_s[0], g, &mut full, &mut nfull) } {
-        // SAFETY: `full` is valid.
-        unsafe { part_buf_free(&mut full) };
-        return false;
-    }
-    if nfull > 0 {
-        let cap = ((nfull as usize) + (*ncells_ref as usize)) * csize;
-        let mut filled = vec![0u8; cap];
-        // SAFETY: `full.data` holds `nfull * csize` bytes, `cells_buf.data + base` holds `*ncells_ref * csize` bytes.
-        let stored_ptr = unsafe { cells_buf.data.add(base as usize) };
-        // SAFETY: all buffers sized according to `sift_preagg_rollup_fill`.
-        let n = unsafe {
-            sift_preagg_rollup_fill(
+        if !sec_gran_unpack(sec_s, layout, cd, g, cells_buf, ncells_ref) {
+            return false;
+        }
+        if k == 0 || (cd.flags & SIFT_PCUBE_ROLLUP_ELIDED) == 0 || *ncells_ref == 0 {
+            return true;
+        }
+        let mut full = SiftPartBuf {
+            data: ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        let mut nfull = 0u32;
+        if !sec_gran_unpack(sec_s, layout, &cubes_s[0], g, &mut full, &mut nfull) {
+            part_buf_free(&mut full);
+            return false;
+        }
+        if nfull > 0 {
+            let cap = ((nfull as usize) + (*ncells_ref as usize)) * csize;
+            let mut filled = vec![0u8; cap];
+            let stored_ptr = cells_buf.data.add(base as usize);
+            let n = sift_preagg_rollup_fill(
                 cd,
                 full.data,
                 nfull,
                 stored_ptr,
                 *ncells_ref,
                 filled.as_mut_ptr(),
-            )
-        };
-        // SAFETY: `full` is valid.
-        unsafe { part_buf_free(&mut full) };
-        if n == u32::MAX {
-            return false;
+            );
+            part_buf_free(&mut full);
+            if n == u32::MAX {
+                return false;
+            }
+            *ncells_ref = n;
+            cells_buf.len = base;
+            return part_buf_append(cells_buf, &filled[..(n as usize) * csize]);
         }
-        *ncells_ref = n;
-        cells_buf.len = base;
-        // SAFETY: `cells_buf` is valid.
-        return unsafe { part_buf_append(cells_buf, &filled[..(n as usize) * csize]) };
+        part_buf_free(&mut full);
+        true
     }
-    // SAFETY: `full` is valid.
-    unsafe { part_buf_free(&mut full) };
-    true
 }

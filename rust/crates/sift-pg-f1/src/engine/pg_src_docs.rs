@@ -85,7 +85,7 @@ fn f4_datum_wide(d: u64) -> f64 {
     f64::from(f32::from_bits(d as u32))
 }
 
-unsafe fn src_fetch_row_impl(s: &mut SiftF1SrcC, tag: u64) -> Result<bool, SiftError> {
+fn src_fetch_row_impl(s: &mut SiftF1SrcC, tag: u64) -> Result<bool, SiftError> {
     let blk = (tag >> 16) as u32;
     let off = (tag & 0xFFFF) as u32;
     if !s.index_fetch.is_null() {
@@ -93,8 +93,10 @@ unsafe fn src_fetch_row_impl(s: &mut SiftF1SrcC, tag: u64) -> Result<bool, SiftE
         unsafe { r.try_call()? };
         Ok(r.b0)
     } else {
-        let mut r = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 7, p0: s.rels.heap, p1: s.snap, p2: s.fslot, u32s_0: blk, u32s_1: off);
-        unsafe { r.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let r = unsafe {
+            pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 7, p0: s.rels.heap, p1: s.snap, p2: s.fslot, u32s_0: blk, u32s_1: off).try_run()?
+        };
         Ok(r.b0)
     }
 }
@@ -119,12 +121,14 @@ unsafe fn src_fetch_via_base(
     vals: *mut usize,
     nulls: *mut bool,
 ) -> Result<bool, SiftError> {
-    let mut r = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: ptr::addr_of_mut!(s.base), u64s_0: tag, p1: atts.cast_mut(), i32s_3: n, p2: vals, p3: nulls);
-    unsafe { r.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r = unsafe {
+        pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: ptr::addr_of_mut!(s.base), u64s_0: tag, p1: atts.cast_mut(), i32s_3: n, p2: vals, p3: nulls).try_run()?
+    };
     Ok(r.b3)
 }
 
-pub(super) unsafe fn src_fetch_doc_impl(
+pub(super) fn src_fetch_doc_impl(
     s: &mut SiftF1SrcC,
     tag: u64,
     att: c_int,
@@ -135,7 +139,7 @@ pub(super) unsafe fn src_fetch_doc_impl(
     if heapatt != 0 {
         return unsafe { src_fetch_via_base(s, tag, &heapatt, 1, doc, isnull) };
     }
-    if !unsafe { src_fetch_row_impl(s, tag)? } {
+    if !src_fetch_row_impl(s, tag)? {
         return Ok(false);
     }
     if s.doc_estate.is_null() {
@@ -164,8 +168,10 @@ pub(super) unsafe fn src_fetch_doc_impl(
         r?;
         unsafe { *s.doc_expr.add(idx) = rpe.p2 };
     }
-    let mut res_es = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: s.doc_estate);
-    unsafe { res_es.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let res_es = unsafe {
+        pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: s.doc_estate).try_run()?
+    };
     let ec = res_es.p3;
 
     {
@@ -173,16 +179,20 @@ pub(super) unsafe fn src_fetch_doc_impl(
             let _ = unsafe { pg::reset_expr_context(ec.cast()) };
         }
     };
-    let mut rev = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 4, p0: unsafe { *s.doc_expr.add(idx) }, p1: ec, p2: s.fslot);
-    unsafe { rev.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rev = unsafe {
+        pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 4, p0:  *s.doc_expr.add(idx) , p1: ec, p2: s.fslot).try_run()?
+    };
     *doc = rev.u64s_0 as usize;
     *isnull = rev.b0;
     Ok(true)
 }
 
 unsafe fn doc_type(doc: usize, path: *mut c_void) -> Result<u8, SiftError> {
-    let mut r = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 0, u64s_0: doc as u64, p0: path);
-    unsafe { r.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r = unsafe {
+        pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 0, u64s_0: doc as u64, p0: path).try_run()?
+    };
     Ok(r.i32s_2 as u8)
 }
 
@@ -203,7 +213,7 @@ unsafe fn fetch_types(
         let tag = (blk << 16) | u64::from(t.ip_posid);
         let mut doc = 0usize;
         let mut isnull = false;
-        if unsafe { src_fetch_doc_impl(s, tag, l.attno, &mut doc, &mut isnull)? } {
+        if src_fetch_doc_impl(s, tag, l.attno, &mut doc, &mut isnull)? {
             let tg = if isnull {
                 JT_NONE
             } else {
@@ -256,8 +266,7 @@ pub unsafe extern "C" fn sift_f1_src_filter_types(
             let nw = nwords(s.unit.nrow);
             let mut given = vec![0u64; nw + 8];
             ptr::copy_nonoverlapping(bits, given.as_mut_ptr(), nw);
-            let mut rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, u32s_0: types, p3: bits);
-            rft.try_call()?;
+            let rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, u32s_0: types, p3: bits).try_run()?;
             if rft.b1 {
                 out = rft.b0;
                 return Ok(());
@@ -295,8 +304,7 @@ pub unsafe extern "C" fn sift_f1_src_read_types(s_p: *mut SiftF1SrcC, i: c_int) 
             let mut bits = vec![0u64; nw + 8];
             for (t, &mask) in SIFT_SRC_JT_MASKS.iter().enumerate() {
                 ptr::copy_nonoverlapping(s.bits, bits.as_mut_ptr(), nw);
-                let mut rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: jl.id, u32s_0: mask, p3: bits.as_mut_ptr());
-                rft.try_call()?;
+                let rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: jl.id, u32s_0: mask, p3: bits.as_mut_ptr()).try_run()?;
                 if !rft.b0 && rft.b1 {
                     continue;
                 }
@@ -318,62 +326,57 @@ pub unsafe extern "C" fn sift_f1_src_read_types(s_p: *mut SiftF1SrcC, i: c_int) 
     }
 }
 
-unsafe fn fill_docs_impl(s: &mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), SiftError> {
-    if s.ndocs <= 0 {
-        return Ok(());
-    }
-    let nd = s.ndocs as usize;
-    let mut vals = [0usize; SIFT_AGG_MAX_COLS];
-    let mut nulls = [false; SIFT_AGG_MAX_COLS];
-    for r in 0..b.n as usize {
-        if !b.mask.is_null() && !unsafe { src_bit(b.mask, r) } {
-            continue;
+fn fill_docs_impl(s: &mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.ndocs <= 0 {
+            return Ok(());
         }
-        let found = unsafe {
-            src_fetch_via_base(
+        let nd = s.ndocs as usize;
+        let mut vals = [0usize; SIFT_AGG_MAX_COLS];
+        let mut nulls = [false; SIFT_AGG_MAX_COLS];
+        for r in 0..b.n as usize {
+            if !b.mask.is_null() && !src_bit(b.mask, r) {
+                continue;
+            }
+            let found = src_fetch_via_base(
                 s,
                 *b.tag.add(r),
                 s.doc_att.as_ptr(),
                 s.ndocs,
                 vals.as_mut_ptr(),
                 nulls.as_mut_ptr(),
-            )?
-        };
-        if !found {
-            return Err(SiftError::Invariant {
-                msg: "a row the aggregate scan keeps is there when its document is read".into(),
-            });
-        }
-        let old = unsafe { mcxt_switch(s.batch_cx) };
-        let res = (|| -> Result<(), SiftError> {
-            for d in 0..nd {
-                let i = s.doc_col[d] as usize;
-                if !nulls[d] {
-                    let mut rdt = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 1, u64s_0: vals[d] as u64);
-                    unsafe { rdt.try_call()? };
-                    unsafe {
+            )?;
+            if !found {
+                return Err(SiftError::Invariant {
+                    msg: "a row the aggregate scan keeps is there when its document is read".into(),
+                });
+            }
+            let old = mcxt_switch(s.batch_cx);
+            let res = (|| -> Result<(), SiftError> {
+                for d in 0..nd {
+                    let i = s.doc_col[d] as usize;
+                    if !nulls[d] {
+                        let rdt = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 1, u64s_0: vals[d] as u64).try_run()?;
+
                         *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
                         *s.data[i].cast::<usize>().add(r) = rdt.u64s_1 as usize;
                     }
                 }
-            }
-            Ok(())
-        })();
-        unsafe { mcxt_switch(old) };
-        res?;
+                Ok(())
+            })();
+            mcxt_switch(old);
+            res?;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
-unsafe fn exception_member(
-    s: &mut SiftF1SrcC,
-    i: usize,
-    tag: u64,
-) -> Result<*const c_void, SiftError> {
+fn exception_member(s: &mut SiftF1SrcC, i: usize, tag: u64) -> Result<*const c_void, SiftError> {
     let mut doc = 0usize;
     let mut isnull = false;
     let l = unsafe { &*s.col_leaf[i] };
-    if !unsafe { src_fetch_doc_impl(s, tag, l.attno, &mut doc, &mut isnull)? } {
+    if !src_fetch_doc_impl(s, tag, l.attno, &mut doc, &mut isnull)? {
         return Err(SiftError::Invariant {
             msg: "a row the aggregate scan keeps is there when its document is read".into(),
         });
@@ -387,8 +390,10 @@ unsafe fn exception_member(
         unsafe { rm.try_call()? };
         return Ok(rm.p1);
     }
-    let mut rp = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 3, u64s_0: doc as u64, p0: l.path, p1: s.batch_cx);
-    unsafe { rp.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let rp = unsafe {
+        pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 3, u64s_0: doc as u64, p0: l.path, p1: s.batch_cx).try_run()?
+    };
     Ok(if rp.b0 { rp.p2 } else { ptr::null() })
 }
 
@@ -413,46 +418,45 @@ unsafe fn put_exception(
     r: usize,
     m: *const c_void,
 ) -> Result<(), SiftError> {
-    let typid = exception_type(s, i);
-    let mlen = unsafe { varlena_size(m) };
-    let col = &s.r#in.col[i];
-    if col.r#type == SVEC_I64 as c_int && !col.jint && !col.jsonb_cast && typid == INT8OID {
-        let mut out_v = 0i64;
-        if unsafe { crate::col::shred::exports::sift_rs_shred_held_int(m.cast(), mlen, &mut out_v) }
-            > 0
-        {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let typid = exception_type(s, i);
+        let mlen = varlena_size(m);
+        let col = &s.r#in.col[i];
+        if col.r#type == SVEC_I64 as c_int && !col.jint && !col.jsonb_cast && typid == INT8OID {
+            let mut out_v = 0i64;
+            if crate::col::shred::exports::sift_rs_shred_held_int(m.cast(), mlen, &mut out_v) > 0 {
                 *s.data[i].cast::<i64>().add(r) = out_v;
                 *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
             }
+            return Ok(());
         }
-        return Ok(());
-    }
-    let mut v = SiftAggJsonValueC {
-        text: ptr::null(),
-        tlen: 0,
-        value: 0,
-    };
-    let mut rr = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 21, u32s_0: typid, u32s_1: mlen, p1: m.cast_mut(), p2: s.batch_cx, p3: ptr::from_mut(&mut v), b0: false, b1: col.jsonb_cast);
-    unsafe { rr.try_call()? };
-    let x = rr.i32s_3;
-    let raises = x == JSON_EXTRACT_RAISES as c_int;
-    unsafe { *s.raises[i].add(r >> 6) |= u64::from(raises) << (r & 63) };
-    s.has_raises |= raises;
-    if x != JSON_EXTRACT_VALUE {
-        return Ok(());
-    }
-    unsafe {
-        if col.r#type == SVEC_F64 as c_int {
-            *s.data[i].cast::<f64>().add(r) = f64::from_bits(v.value as u64);
-        } else if col.r#type == SVEC_I64 as c_int {
-            *s.data[i].cast::<i64>().add(r) = sift_f1_datum_int(typid, v.value);
-        } else {
-            *s.data[i].cast::<SiftStrViewC>().add(r) = SiftStrViewC::make(v.text.cast(), v.tlen);
+        let mut v = SiftAggJsonValueC {
+            text: ptr::null(),
+            tlen: 0,
+            value: 0,
+        };
+        let rr = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 21, u32s_0: typid, u32s_1: mlen, p1: m.cast_mut(), p2: s.batch_cx, p3: ptr::from_mut(&mut v), b0: false, b1: col.jsonb_cast).try_run()?;
+        let x = rr.i32s_3;
+        let raises = x == JSON_EXTRACT_RAISES as c_int;
+        *s.raises[i].add(r >> 6) |= u64::from(raises) << (r & 63);
+        s.has_raises |= raises;
+        if x != JSON_EXTRACT_VALUE {
+            return Ok(());
         }
-        *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
+        {
+            if col.r#type == SVEC_F64 as c_int {
+                *s.data[i].cast::<f64>().add(r) = f64::from_bits(v.value as u64);
+            } else if col.r#type == SVEC_I64 as c_int {
+                *s.data[i].cast::<i64>().add(r) = sift_f1_datum_int(typid, v.value);
+            } else {
+                *s.data[i].cast::<SiftStrViewC>().add(r) =
+                    SiftStrViewC::make(v.text.cast(), v.tlen);
+            }
+            *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 #[unsafe(no_mangle)]
@@ -531,8 +535,7 @@ pub unsafe extern "C" fn sift_f1_src_raise(base: *mut c_void, col: c_int, tag: u
                 let m = exception_member(s, c, tag)?;
                 if !m.is_null() {
                     let mlen = varlena_size(m);
-                    let mut rr = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 21, u32s_0: exception_type(s, c), u32s_1: mlen, p1: m.cast_mut(), p2: s.batch_cx, b0: true, b1: s.r#in.col[c].jsonb_cast);
-                    rr.try_call()?;
+                    let _rr = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 21, u32s_0: exception_type(s, c), u32s_1: mlen, p1: m.cast_mut(), p2: s.batch_cx, b0: true, b1: s.r#in.col[c].jsonb_cast).try_run()?;
                 }
             }
             Err(SiftError::Invariant {
@@ -547,9 +550,7 @@ pub unsafe extern "C" fn sift_f1_src_raise(base: *mut c_void, col: c_int, tag: u
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_fill_docs(s: *mut SiftF1SrcC, b: *const SiftAggBatchC) {
-    unsafe {
-        pg_result(ptr::null_mut(), || fill_docs_impl(&mut *s, &*b));
-    }
+    unsafe { pg_result(ptr::null_mut(), || fill_docs_impl(&mut *s, &*b)) };
 }
 
 pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
@@ -557,103 +558,99 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
     vb: *mut c_void,
     docs: bool,
 ) -> Result<(), SiftError> {
-    let s = unsafe { &mut *vs.cast::<SiftF1SrcC>() };
-    let b = unsafe { &mut *vb.cast::<SiftAggBatchC>() };
-    s.reread.fill(0);
-    if docs {
-        unsafe { fill_docs_impl(s, b)? };
-    }
-    let old = unsafe { mcxt_switch(s.batch_cx) };
-    let res1 = (|| -> Result<(), SiftError> {
-        let nc = s.r#in.ncols as usize;
-        let bn = b.n as usize;
-        for i in 0..nc {
-            if !s.has_unheld[i] {
-                continue;
-            }
-            for r in 0..bn {
-                if !unsafe { src_bit(s.unheld[i], r) }
-                    || (!b.mask.is_null() && !unsafe { src_bit(b.mask, r) })
-                {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &mut *vs.cast::<SiftF1SrcC>();
+        let b = &mut *vb.cast::<SiftAggBatchC>();
+        s.reread.fill(0);
+        if docs {
+            fill_docs_impl(s, b)?;
+        }
+        let old = mcxt_switch(s.batch_cx);
+        let res1 = (|| -> Result<(), SiftError> {
+            let nc = s.r#in.ncols as usize;
+            let bn = b.n as usize;
+            for i in 0..nc {
+                if !s.has_unheld[i] {
                     continue;
                 }
-                s.reread[r >> 6] |= 1u64 << (r & 63);
-                if s.jkind[i] == SIFT_F1_JSON_NUM_MATCH {
-                    let m = unsafe { exception_member(s, i, s.tag[r])? };
-                    if !m.is_null() {
-                        let mlen = unsafe { varlena_size(m) };
-                        let v = unsafe {
-                            sift_f1_num_match_payload(s.r#in.col[i].numeric_match, m.cast(), mlen)
-                        };
-                        unsafe {
+                for r in 0..bn {
+                    if !src_bit(s.unheld[i], r) || (!b.mask.is_null() && !src_bit(b.mask, r)) {
+                        continue;
+                    }
+                    s.reread[r >> 6] |= 1u64 << (r & 63);
+                    if s.jkind[i] == SIFT_F1_JSON_NUM_MATCH {
+                        let m = exception_member(s, i, s.tag[r])?;
+                        if !m.is_null() {
+                            let mlen = varlena_size(m);
+                            let v = sift_f1_num_match_payload(
+                                s.r#in.col[i].numeric_match,
+                                m.cast(),
+                                mlen,
+                            );
+
                             *s.data[i].cast::<i64>().add(r) = v;
                             *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
                         }
-                    }
-                } else if s.jkind[i] != SIFT_F1_JSON_VALUE {
-                    let mut d = 0usize;
-                    let mut isnull = false;
-                    let att = unsafe { (*s.col_leaf[i]).attno } as i16;
-                    let found =
-                        unsafe { src_fetch_via_base(s, s.tag[r], &att, 1, &mut d, &mut isnull)? };
-                    if !found || isnull {
-                        return Err(SiftError::Invariant {
-                            msg: format!(
-                                "row {} of relation {} has the NaN its leaf holds",
-                                s.tag[r], s.r#in.indexoid
-                            ),
-                        });
-                    }
-                    if s.r#in.col[i].r#type == SVEC_F64 as c_int {
-                        let fv = if unsafe { (*s.col_leaf[i]).typid } == FLOAT4OID {
-                            f4_datum_wide(d as u64)
+                    } else if s.jkind[i] != SIFT_F1_JSON_VALUE {
+                        let mut d = 0usize;
+                        let mut isnull = false;
+                        let att = (*s.col_leaf[i]).attno as i16;
+                        let found = src_fetch_via_base(s, s.tag[r], &att, 1, &mut d, &mut isnull)?;
+                        if !found || isnull {
+                            return Err(SiftError::Invariant {
+                                msg: format!(
+                                    "row {} of relation {} has the NaN its leaf holds",
+                                    s.tag[r], s.r#in.indexoid
+                                ),
+                            });
+                        }
+                        if s.r#in.col[i].r#type == SVEC_F64 as c_int {
+                            let fv = if (*s.col_leaf[i]).typid == FLOAT4OID {
+                                f4_datum_wide(d as u64)
+                            } else {
+                                f64::from_bits(d as u64)
+                            };
+                            *s.data[i].cast::<f64>().add(r) = fv;
                         } else {
-                            f64::from_bits(d as u64)
-                        };
-                        unsafe { *s.data[i].cast::<f64>().add(r) = fv };
+                            *s.data[i].cast::<usize>().add(r) = d;
+                        }
                     } else {
-                        unsafe { *s.data[i].cast::<usize>().add(r) = d };
-                    }
-                } else {
-                    let m = unsafe { exception_member(s, i, s.tag[r])? };
-                    if !m.is_null() {
-                        unsafe { put_exception(s, i, r, m)? };
+                        let m = exception_member(s, i, s.tag[r])?;
+                        if !m.is_null() {
+                            put_exception(s, i, r, m)?;
+                        }
                     }
                 }
             }
-        }
-        Ok(())
-    })();
-    unsafe { mcxt_switch(old) };
-    res1?;
+            Ok(())
+        })();
+        mcxt_switch(old);
+        res1?;
 
-    let nc = s.r#in.ncols as usize;
-    let bn = b.n as usize;
-    for i in 0..nc {
-        if s.col_mem[i].is_null() {
-            continue;
-        }
-        let poison = unsafe { sift_f1_member_poison(s.col_mem[i]) };
-        for r in 0..bn {
-            if !unsafe { src_bit(poison, r) }
-                || (!b.mask.is_null() && !unsafe { src_bit(b.mask, r) })
-            {
+        let nc = s.r#in.ncols as usize;
+        let bn = b.n as usize;
+        for i in 0..nc {
+            if s.col_mem[i].is_null() {
                 continue;
             }
-            s.reread[r >> 6] |= 1u64 << (r & 63);
-            let mut doc = 0usize;
-            let mut isnull = false;
-            let tag = unsafe { *b.tag.add(r) };
-            if !unsafe {
-                src_fetch_doc_impl(s, tag, i32::from(s.mem_att[i]), &mut doc, &mut isnull)?
-            } {
-                return Err(SiftError::Invariant {
-                    msg: "a row the aggregate scan keeps is there when its document is read".into(),
-                });
-            }
-            let mut ok_doc = false;
-            if !isnull {
-                unsafe {
+            let poison = sift_f1_member_poison(s.col_mem[i]);
+            for r in 0..bn {
+                if !src_bit(poison, r) || (!b.mask.is_null() && !src_bit(b.mask, r)) {
+                    continue;
+                }
+                s.reread[r >> 6] |= 1u64 << (r & 63);
+                let mut doc = 0usize;
+                let mut isnull = false;
+                let tag = *b.tag.add(r);
+                if !src_fetch_doc_impl(s, tag, i32::from(s.mem_att[i]), &mut doc, &mut isnull)? {
+                    return Err(SiftError::Invariant {
+                        msg: "a row the aggregate scan keeps is there when its document is read"
+                            .into(),
+                    });
+                }
+                let mut ok_doc = false;
+                if !isnull {
                     sift_rs_f1_member_doc(
                         s.col_mem[i],
                         doc,
@@ -663,10 +660,9 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                         s.raises[i],
                         &mut s.has_raises,
                         &mut ok_doc,
-                    )
-                }?;
-            }
-            unsafe {
+                    )?;
+                }
+
                 if ok_doc {
                     *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
                 } else {
@@ -674,16 +670,16 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                 }
             }
         }
+        b.pad_40 = if s.has_raises {
+            s.raises.as_ptr() as usize as u64
+        } else {
+            0
+        };
+        for w in 0..nwords(c_int::from(b.n)) {
+            s.rows_reread += u64::from(s.reread[w].count_ones());
+        }
+        Ok(())
     }
-    b.pad_40 = if s.has_raises {
-        s.raises.as_ptr() as usize as u64
-    } else {
-        0
-    };
-    for w in 0..nwords(c_int::from(b.n)) {
-        s.rows_reread += u64::from(s.reread[w].count_ones());
-    }
-    Ok(())
 }
 
 pub(super) unsafe fn row_tids(
@@ -696,7 +692,9 @@ pub(super) unsafe fn row_tids(
         bi_lo: 0,
         ip_posid: 0,
     }; SIFT_VEC_LEN];
-    let mut rt = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 15, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), p3: rows.cast_mut(), i32s_3: n as i32, p4: tids.as_mut_ptr());
-    unsafe { rt.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let _rt = unsafe {
+        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 15, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), p3: rows.cast_mut(), i32s_3: n as i32, p4: tids.as_mut_ptr()).try_run()?
+    };
     Ok(tids)
 }

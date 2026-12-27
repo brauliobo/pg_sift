@@ -500,7 +500,7 @@ pub(crate) unsafe fn load_sb_rs(
 }
 
 /// Records a delete this handle made in `sb` in the dirty-SB bits it has already read.
-pub(crate) unsafe fn note_sb_dirty(seg: &mut CSiftSegment, sb: u32) {
+pub(crate) fn note_sb_dirty(seg: &mut CSiftSegment, sb: u32) {
     // SAFETY: `seg.hdr` is valid, `sb` is one of its SBs and `live`, when read, holds a bit per SB.
     unsafe {
         let idx = sb - (*seg.hdr).sb_lo;

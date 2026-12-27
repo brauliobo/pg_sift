@@ -64,32 +64,30 @@ pub(crate) unsafe fn sift_rs_f2b_select_delta_patch_rows(
     nrows_out: &mut u32,
     bad_row_out: &mut u32,
 ) -> bool {
-    let np = npatches as usize;
-    // SAFETY: slices cover declared lengths.
-    let (atts, prows, af, w, pl) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let np = npatches as usize;
+        let (atts, prows, af, w, pl) = (
             opt_slice(patch_atts, np),
             opt_slice(patch_rows, np),
             opt_slice(att_first, natt_first as usize),
             opt_slice(want, ncols as usize),
             opt_slice_mut(patched_leaves, ncols as usize),
-        )
-    };
-    let pairs: Vec<(i16, u32)> = atts.iter().copied().zip(prows.iter().copied()).collect();
-    match select_delta_patch_rows(&pairs, nrows, is_table, af, ncols as usize, has_px, w, pl) {
-        Ok(rows) => {
-            // SAFETY: `rows_out` covers `nrows >= rows.len()`; `nrows_out` is writable.
-            unsafe {
+        );
+        let pairs: Vec<(i16, u32)> = atts.iter().copied().zip(prows.iter().copied()).collect();
+        match select_delta_patch_rows(&pairs, nrows, is_table, af, ncols as usize, has_px, w, pl) {
+            Ok(rows) => {
                 if !rows.is_empty() {
                     opt_slice_mut(rows_out, rows.len()).copy_from_slice(&rows);
                 }
                 *nrows_out = rows.len() as u32;
+
+                true
             }
-            true
-        }
-        Err(bad) => {
-            *bad_row_out = bad;
-            false
+            Err(bad) => {
+                *bad_row_out = bad;
+                false
+            }
         }
     }
 }
@@ -109,10 +107,10 @@ pub(crate) unsafe fn sift_rs_f2b_filter_live_replaced(
     encoded_out: *mut u64,
     live_out: *mut u16,
 ) -> u32 {
-    let nu = n as usize;
-    // SAFETY: slices cover declared counts.
-    let (rs, ds, ins) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nu = n as usize;
+        let (rs, ds, ins) = (
             opt_slice(rows, nu),
             opt_slice(dead_sorted, ndead as usize),
             if inserted_ok.is_null() {
@@ -120,19 +118,18 @@ pub(crate) unsafe fn sift_rs_f2b_filter_live_replaced(
             } else {
                 Some(opt_slice(inserted_ok, nu))
             },
-        )
-    };
-    let (enc, live) = filter_live_replaced_rows(g, rs, ds, ins);
-    // SAFETY: outputs hold `nu` entries.
-    unsafe {
+        );
+        let (enc, live) = filter_live_replaced_rows(g, rs, ds, ins);
+
         if !enc.is_empty() {
             opt_slice_mut(encoded_out, enc.len()).copy_from_slice(&enc);
         }
         if !live.is_empty() {
             opt_slice_mut(live_out, live.len()).copy_from_slice(&live);
         }
+
+        live.len() as u32
     }
-    live.len() as u32
 }
 
 pub(crate) fn sift_rs_f2b_replacement_row_limit(cap: u64, eligible: u64) -> u64 {
@@ -198,24 +195,23 @@ pub(crate) unsafe fn sift_rs_f2b_scope_refs_superseded(
     old_idx_out: *mut u32,
     new_idx_out: *mut u32,
 ) -> u32 {
-    // SAFETY: slices cover declared lengths.
-    let (o, r) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (o, r) = (
             opt_slice(old, nold as usize),
             opt_slice(refs, nrefs as usize),
-        )
-    };
-    let pairs = scope_refs_superseded_pairs(&to_ref_ids(o), &to_ref_ids(r), held_flag);
-    // SAFETY: outputs cover `nold >= pairs.len()`.
-    unsafe {
+        );
+        let pairs = scope_refs_superseded_pairs(&to_ref_ids(o), &to_ref_ids(r), held_flag);
+
         let oo = opt_slice_mut(old_idx_out, pairs.len());
         let no = opt_slice_mut(new_idx_out, pairs.len());
         for (k, &(oi, ni)) in pairs.iter().enumerate() {
             oo[k] = oi as u32;
             no[k] = ni as u32;
         }
+
+        pairs.len() as u32
     }
-    pairs.len() as u32
 }
 
 /// Patches CoW directory span header blocks using moved `(gen, new_blk)` pairs.
@@ -440,22 +436,22 @@ pub(crate) unsafe fn sift_rs_f2b_cfg_select_auto(
     dims_out: *mut i32,
     ndims_out: &mut u32,
 ) {
-    // SAFETY: `cols` covers `ncols` entries.
-    let raw = unsafe { opt_slice(cols, ncols as usize) };
-    let metas: Vec<CfgColMeta> = raw.iter().map(to_cfg_meta).collect();
-    let sel = select_auto_cfg_cols(
-        &metas,
-        member_leaf,
-        time_leaf,
-        auto_dims,
-        auto_meas,
-        cur_nmeas as usize,
-        cur_ndims as usize,
-        meas_cap as usize,
-        dims_cap as usize,
-    );
-    // SAFETY: outputs cover declared capacities.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let raw = opt_slice(cols, ncols as usize);
+        let metas: Vec<CfgColMeta> = raw.iter().map(to_cfg_meta).collect();
+        let sel = select_auto_cfg_cols(
+            &metas,
+            member_leaf,
+            time_leaf,
+            auto_dims,
+            auto_meas,
+            cur_nmeas as usize,
+            cur_ndims as usize,
+            meas_cap as usize,
+            dims_cap as usize,
+        );
+
         if !sel.meas_leaves.is_empty() {
             opt_slice_mut(meas_out, sel.meas_leaves.len()).copy_from_slice(&sel.meas_leaves);
         }

@@ -90,49 +90,42 @@ pub(crate) unsafe fn scan_view_load_impl(
     view: *const c_void,
     keys: *const SiftKeyRangeC,
 ) -> Result<bool, SiftError> {
-    let sp = src as *mut SiftColSourceC;
-    if !view.is_null() {
-        // SAFETY: `view` starts with `ColViewHdrC` (8 bytes) followed by `SiftDirSnapshot`.
-        let (hdr, dir_src) = unsafe {
-            let vh = view as *const ColViewHdrC;
-            (*vh, vh.add(1).cast::<c_void>())
-        };
-        // SAFETY: copies `SiftDirSnapshot` via `SIFT_HOST_TRY`.
-        let dir_copy = unsafe { dir_copy_try(dir_src) }?;
-        // SAFETY: `sp` points to a valid `SiftColSource`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sp = src as *mut SiftColSourceC;
+        if !view.is_null() {
+            let (hdr, dir_src) = {
+                let vh = view as *const ColViewHdrC;
+                (*vh, vh.add(1).cast::<c_void>())
+            };
+            let dir_copy = dir_copy_try(dir_src)?;
+
             (*sp).dir = dir_copy.cast::<SiftDirSnapshotC>();
             (*sp).heap_sbs = hdr.heap_sbs;
+
+            return Ok(hdr.ends);
         }
-        return Ok(hdr.ends);
-    }
-    // SAFETY: `sp` points to a valid `SiftColSource`.
-    let (index, flags) = unsafe { ((*sp).index, (*sp).flags) };
-    // SAFETY: flushes pending rows of this backend.
-    let _ = unsafe { cwbuf_flush_impl(index)? };
-    // SAFETY: reads heap block count via `SIFT_HOST_TRY`.
-    let nblocks: u32 = host_out(0, |output, err| unsafe {
-        sift_cpg_rel_nblocks(heap, output, err)
-    })?;
-    let scope = (flags & crate::scan::SIFT_COLO_SCOPE) != 0;
-    // SAFETY: reads directory snapshot via `SIFT_HOST_TRY`.
-    let dir: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-        dir_read_try(index, scope, keys, output, err)
-    })?;
-    let heap_sbs = if nblocks == 0 {
-        0
-    } else {
-        block_sb(nblocks - 1) + 1
-    };
-    // SAFETY: `sp` points to a valid `SiftColSource`.
-    unsafe {
+        let (index, flags) = ((*sp).index, (*sp).flags);
+        let _ = cwbuf_flush_impl(index)?;
+        let nblocks: u32 = host_out(0, |output, err| sift_cpg_rel_nblocks(heap, output, err))?;
+        let scope = (flags & crate::scan::SIFT_COLO_SCOPE) != 0;
+        let dir: *mut c_void = host_out(ptr::null_mut(), |output, err| {
+            dir_read_try(index, scope, keys, output, err)
+        })?;
+        let heap_sbs = if nblocks == 0 {
+            0
+        } else {
+            block_sb(nblocks - 1) + 1
+        };
+
         (*sp).dir = dir.cast::<SiftDirSnapshotC>();
         (*sp).heap_sbs = heap_sbs;
         if !keys.is_null() {
             (*sp).keys = *keys;
         }
+
+        Ok(false)
     }
-    Ok(false)
 }
 
 /// C-ABI FFI entrypoint for `scan_view_load`.
@@ -190,56 +183,48 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     keys: *const SiftCWbufKeysC,
 ) -> Result<(), SiftError> {
-    let sp = src as *mut SiftColSourceC;
-    // SAFETY: `sp` points to a valid `SiftColSource`.
-    let (index, mcxt, schema, dir, nwtok_cur) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sp = src as *mut SiftColSourceC;
+        let (index, mcxt, schema, dir, nwtok_cur) = (
             (*sp).index,
             (*sp).mcxt,
             (*sp).schema,
             (*sp).dir,
             (*sp).nwtok,
-        )
-    };
-    let own = nwtok_cur >= 0;
-    // SAFETY: `dir` points to a valid `SiftDirSnapshot`.
-    let (nsegs, dirver, segs) = unsafe {
-        let d = &*dir;
-        (d.nsegs as usize, d.version, d.segs_ptr())
-    };
-    let mut wtok: *mut SiftCWbufTokenC = ptr::null_mut();
-    let mut nwtok: c_int = 0;
-    if own {
-        // SAFETY: allocates token array in `mcxt`.
-        wtok = unsafe { pg_alloc(mcxt, nsegs.max(1) * size_of::<SiftCWbufTokenC>(), 8, true)? }
-            as *mut SiftCWbufTokenC;
-        // SAFETY: `sp` points to a valid `SiftColSource`.
-        unsafe {
+        );
+        let own = nwtok_cur >= 0;
+        let (nsegs, dirver, segs) = {
+            let d = &*dir;
+            (d.nsegs as usize, d.version, d.segs_ptr())
+        };
+        let mut wtok: *mut SiftCWbufTokenC = ptr::null_mut();
+        let mut nwtok: c_int = 0;
+        if own {
+            wtok = pg_alloc(mcxt, nsegs.max(1) * size_of::<SiftCWbufTokenC>(), 8, true)?
+                as *mut SiftCWbufTokenC;
+
             (*sp).wtok = wtok;
             (*sp).nwtok = 0;
         }
-    }
-    let mut partial = false;
-    for seg in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs) } {
-        if seg.kind != SIFT_SEG_WBUF_OPEN && seg.kind != SIFT_SEG_WBUF_SEALED {
-            continue;
-        }
-        let mut n: c_int = 0;
-        let mut seg_partial = false;
-        let mut stamp: u32 = INVALID_XID;
-        let mut bs: *mut *mut SiftColBatchC = ptr::null_mut();
-        let tok_ptr = if own {
-            // SAFETY: `nwtok < nsegs`.
-            let p = unsafe { wtok.add(nwtok as usize) };
-            nwtok += 1;
-            // SAFETY: updates `sp->nwtok`.
-            unsafe { (*sp).nwtok = nwtok };
-            p
-        } else {
-            ptr::null_mut()
-        };
-        // SAFETY: loads batches via Rust entrypoint.
-        unsafe {
+        let mut partial = false;
+        for seg in sift_pg_base::guard::opt_slice(segs, nsegs) {
+            if seg.kind != SIFT_SEG_WBUF_OPEN && seg.kind != SIFT_SEG_WBUF_SEALED {
+                continue;
+            }
+            let mut n: c_int = 0;
+            let mut seg_partial = false;
+            let mut stamp: u32 = INVALID_XID;
+            let mut bs: *mut *mut SiftColBatchC = ptr::null_mut();
+            let tok_ptr = if own {
+                let p = wtok.add(nwtok as usize);
+                nwtok += 1;
+                (*sp).nwtok = nwtok;
+                p
+            } else {
+                ptr::null_mut()
+            };
+
             sift_rs_cwbuf_batches_keys(
                 index,
                 seg,
@@ -252,28 +237,23 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
                 &mut stamp,
                 &mut seg_partial,
                 &mut bs,
-            )
-        }?;
-        partial |= seg_partial;
-        let roots = (seg.flags & SIFT_SEG_ROOTS) != 0;
-        for j in 0..(n.max(0) as usize) {
-            // SAFETY: `bs[j]` is valid.
-            unsafe { scan_add_mem_impl(src, *bs.add(j), true, stamp, roots)? };
+            )?;
+            partial |= seg_partial;
+            let roots = (seg.flags & SIFT_SEG_ROOTS) != 0;
+            for j in 0..(n.max(0) as usize) {
+                scan_add_mem_impl(src, *bs.add(j), true, stamp, roots)?;
+            }
         }
-    }
-    if partial {
-        // SAFETY: clears `sp->wtok` and records `sp->mem_keys`.
-        unsafe {
+        if partial {
             (*sp).wtok = ptr::null_mut();
             (*sp).mem_keys = *keys;
         }
-    }
-    // SAFETY: updates `mem_partial` and `mem_loaded`.
-    unsafe {
+
         (*sp).mem_partial = partial;
         (*sp).mem_loaded = true;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `scan_load_wbuf`.
@@ -292,105 +272,99 @@ pub(crate) unsafe fn scan_load_mem_impl(
     preds: *const SiftColPredC,
     npreds: c_int,
 ) -> Result<(), SiftError> {
-    let sp = src as *mut SiftColSourceC;
-    // SAFETY: `sp` points to a valid `SiftColSource`.
-    let (flags, index, mem_partial, mem_loaded, mem_keys) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sp = src as *mut SiftColSourceC;
+        let (flags, index, mem_partial, mem_loaded, mem_keys) = (
             (*sp).flags,
             (*sp).index,
             (*sp).mem_partial,
             (*sp).mem_loaded,
             (*sp).mem_keys,
-        )
-    };
-    if (flags & SIFT_COLO_NOWBUF) != 0 {
-        return Ok(());
-    }
-    let mut keys = SiftCWbufKeysC {
-        leaf: -1,
-        lo: i64::MIN,
-        hi: i64::MAX,
-    };
-    let mut has_keys = false;
-    if (flags & COLO_TABLE) == 0 {
-        // SAFETY: queries write-buffer key leaf.
-        let leaf = unsafe { sift_cwbuf_key_leaf(index) };
-        if leaf >= 0 {
-            keys.leaf = leaf;
-            for p in unsafe { sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize) } {
-                if p.col != leaf || p.nvals < 1 {
-                    continue;
+        );
+        if (flags & SIFT_COLO_NOWBUF) != 0 {
+            return Ok(());
+        }
+        let mut keys = SiftCWbufKeysC {
+            leaf: -1,
+            lo: i64::MIN,
+            hi: i64::MAX,
+        };
+        let mut has_keys = false;
+        if (flags & COLO_TABLE) == 0 {
+            let leaf = sift_cwbuf_key_leaf(index);
+            if leaf >= 0 {
+                keys.leaf = leaf;
+                for p in sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize) {
+                    if p.col != leaf || p.nvals < 1 {
+                        continue;
+                    }
+                    let v0 = (*p.vals).v as i64;
+                    match p.op as u32 {
+                        SIFT_COLOP_EQ => {
+                            keys.lo = keys.lo.max(v0);
+                            keys.hi = keys.hi.min(v0);
+                        }
+                        SIFT_COLOP_LT => {
+                            keys.hi = keys.hi.min(if v0 == i64::MIN { i64::MIN } else { v0 - 1 });
+                            if v0 == i64::MIN {
+                                keys.lo = i64::MAX;
+                            }
+                        }
+                        SIFT_COLOP_LE => {
+                            keys.hi = keys.hi.min(v0);
+                        }
+                        SIFT_COLOP_GT => {
+                            keys.lo = keys.lo.max(if v0 == i64::MAX { i64::MAX } else { v0 + 1 });
+                            if v0 == i64::MAX {
+                                keys.hi = i64::MIN;
+                            }
+                        }
+                        SIFT_COLOP_GE => {
+                            keys.lo = keys.lo.max(v0);
+                        }
+                        SIFT_COLOP_IN => {
+                            let mut lo = v0;
+                            let mut hi = v0;
+                            for k in 1..(p.nvals as usize) {
+                                let vk = (*p.vals.add(k)).v as i64;
+                                lo = lo.min(vk);
+                                hi = hi.max(vk);
+                            }
+                            keys.lo = keys.lo.max(lo);
+                            keys.hi = keys.hi.min(hi);
+                        }
+                        _ => continue,
+                    }
+                    has_keys = true;
                 }
-                // SAFETY: `p.vals[0]` is valid when `p.nvals >= 1`.
-                let v0 = unsafe { (*p.vals).v as i64 };
-                match p.op as u32 {
-                    SIFT_COLOP_EQ => {
-                        keys.lo = keys.lo.max(v0);
-                        keys.hi = keys.hi.min(v0);
-                    }
-                    SIFT_COLOP_LT => {
-                        keys.hi = keys.hi.min(if v0 == i64::MIN { i64::MIN } else { v0 - 1 });
-                        if v0 == i64::MIN {
-                            keys.lo = i64::MAX;
-                        }
-                    }
-                    SIFT_COLOP_LE => {
-                        keys.hi = keys.hi.min(v0);
-                    }
-                    SIFT_COLOP_GT => {
-                        keys.lo = keys.lo.max(if v0 == i64::MAX { i64::MAX } else { v0 + 1 });
-                        if v0 == i64::MAX {
-                            keys.hi = i64::MIN;
-                        }
-                    }
-                    SIFT_COLOP_GE => {
-                        keys.lo = keys.lo.max(v0);
-                    }
-                    SIFT_COLOP_IN => {
-                        let mut lo = v0;
-                        let mut hi = v0;
-                        for k in 1..(p.nvals as usize) {
-                            // SAFETY: `p.vals[k]` is valid.
-                            let vk = unsafe { (*p.vals.add(k)).v as i64 };
-                            lo = lo.min(vk);
-                            hi = hi.max(vk);
-                        }
-                        keys.lo = keys.lo.max(lo);
-                        keys.hi = keys.hi.min(hi);
-                    }
-                    _ => continue,
-                }
-                has_keys = true;
             }
         }
-    }
-    let mut keys_ptr = if has_keys {
-        &keys as *const SiftCWbufKeysC
-    } else {
-        ptr::null()
-    };
-    let mut loaded = mem_loaded;
-    if mem_partial
-        && !(has_keys
-            && keys.leaf == mem_keys.leaf
-            && keys.lo >= mem_keys.lo
-            && keys.hi <= mem_keys.hi)
-    {
-        // SAFETY: resets partial memory batches and reloads whole buffer.
-        unsafe {
+        let mut keys_ptr = if has_keys {
+            &keys as *const SiftCWbufKeysC
+        } else {
+            ptr::null()
+        };
+        let mut loaded = mem_loaded;
+        if mem_partial
+            && !(has_keys
+                && keys.leaf == mem_keys.leaf
+                && keys.lo >= mem_keys.lo
+                && keys.hi <= mem_keys.hi)
+        {
             (*sp).nmem = 0;
             (*sp).nwtok = 0;
             (*sp).mem_loaded = false;
             (*sp).mem_partial = false;
+
+            loaded = false;
+            keys_ptr = ptr::null();
         }
-        loaded = false;
-        keys_ptr = ptr::null();
+        if !loaded {
+            scan_load_wbuf_keys_impl(src, keys_ptr)?;
+        }
+        Ok(())
     }
-    if !loaded {
-        // SAFETY: loads write buffer batches.
-        unsafe { scan_load_wbuf_keys_impl(src, keys_ptr)? };
-    }
-    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `scan_load_mem`.
@@ -408,16 +382,14 @@ pub unsafe fn sift_rs_scan_load_mem(
 
 // ---- hfblocks.c ----
 
-unsafe fn hf_blocks_make(sp: &mut SiftColSourceC, cap: u32) -> Result<(), SiftError> {
-    // SAFETY: `sp` points to a valid `SiftColSource`.
-    let (mcxt, hfgen, old) = (sp.mcxt, sp.hfgen, sp.hfblocks as *mut ColHfBlocksC);
-    // SAFETY: allocates new hash table in `mcxt`.
-    let c = unsafe { pg_alloc(mcxt, size_of::<ColHfBlocksC>(), 8, true)? } as *mut ColHfBlocksC;
-    // SAFETY: allocates entries array in `mcxt`.
-    let e = unsafe { pg_alloc(mcxt, (cap as usize) * size_of::<ColHfBlockC>(), 8, true)? }
-        as *mut ColHfBlockC;
-    // SAFETY: initializes `c` and rehashes existing entries.
+fn hf_blocks_make(sp: &mut SiftColSourceC, cap: u32) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (mcxt, hfgen, old) = (sp.mcxt, sp.hfgen, sp.hfblocks as *mut ColHfBlocksC);
+        let c = pg_alloc(mcxt, size_of::<ColHfBlocksC>(), 8, true)? as *mut ColHfBlocksC;
+        let e =
+            pg_alloc(mcxt, (cap as usize) * size_of::<ColHfBlockC>(), 8, true)? as *mut ColHfBlockC;
+
         (*c).hf_gen = hfgen;
         (*c).cap = cap;
         (*c).e = e;
@@ -444,98 +416,84 @@ unsafe fn hf_blocks_make(sp: &mut SiftColSourceC, cap: u32) -> Result<(), SiftEr
             pg_free(old);
         }
         sp.hfblocks = c.cast();
+
+        Ok(())
     }
-    Ok(())
 }
 
 unsafe fn col_hf_block(sp: *mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBlockC, SiftError> {
-    // SAFETY: `sp` points to a valid `SiftColSource`.
-    let (mut c, hfgen, mcxt) =
-        unsafe { ((*sp).hfblocks as *mut ColHfBlocksC, (*sp).hfgen, (*sp).mcxt) };
-    // SAFETY: `c` is valid and non-null per caller contract.
-    if c.is_null() || unsafe { (*c).hf_gen } != hfgen {
-        // SAFETY: resets `hfblocks` and creates table.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (mut c, hfgen, mcxt) = ((*sp).hfblocks as *mut ColHfBlocksC, (*sp).hfgen, (*sp).mcxt);
+        if c.is_null() || (*c).hf_gen != hfgen {
             (*sp).hfblocks = ptr::null_mut();
             hf_blocks_make(&mut *(sp), 64)?;
             c = (*sp).hfblocks as *mut ColHfBlocksC;
         }
-    }
-    if blk >= HF_SEEN_MAX {
-        return Ok(ptr::null_mut());
-    }
-    // SAFETY: `c` is valid.
-    let cr = unsafe { &mut *c };
-    let word = blk / 64;
-    if word >= cr.nseen {
-        let n = (word + 1).max(cr.nseen * 2);
-        // SAFETY: allocates seen bitmap in `mcxt`.
-        let s = unsafe { pg_alloc(mcxt, (n as usize) * size_of::<u64>(), 8, true)? } as *mut u64;
-        if cr.nseen > 0 {
-            // SAFETY: copies old seen words and frees old buffer.
-            unsafe {
+        if blk >= HF_SEEN_MAX {
+            return Ok(ptr::null_mut());
+        }
+        let cr = &mut *c;
+        let word = blk / 64;
+        if word >= cr.nseen {
+            let n = (word + 1).max(cr.nseen * 2);
+            let s = pg_alloc(mcxt, (n as usize) * size_of::<u64>(), 8, true)? as *mut u64;
+            if cr.nseen > 0 {
                 ptr::copy_nonoverlapping(cr.seen, s, cr.nseen as usize);
                 pg_free(cr.seen);
             }
+            cr.seen = s;
+            cr.nseen = n;
         }
-        cr.seen = s;
-        cr.nseen = n;
-    }
-    let bit = 1u64 << (blk % 64);
-    // SAFETY: `word < cr.nseen`.
-    unsafe {
+        let bit = 1u64 << (blk % 64);
+
         if (*cr.seen.add(word as usize) & bit) == 0 {
             *cr.seen.add(word as usize) |= bit;
             return Ok(ptr::null_mut());
         }
-    }
-    let mut mask = cr.cap - 1;
-    let mut i = hash_u32(blk) & mask;
-    loop {
-        // SAFETY: `i <= mask < cr.cap`.
-        let ent = unsafe { &mut *cr.e.add(i as usize) };
-        if !ent.used {
-            break;
-        }
-        if ent.blk == blk {
-            return Ok(ent);
-        }
-        i = (i + 1) & mask;
-    }
-    if cr.n >= cr.cap / 2 {
-        if cr.cap >= HF_BLOCKS_MAX {
-            return Ok(ptr::null_mut());
-        }
-        let next_cap = cr.cap * 2;
-        // SAFETY: doubles table capacity.
-        unsafe {
-            hf_blocks_make(&mut *(sp), next_cap)?;
-            c = (*sp).hfblocks as *mut ColHfBlocksC;
-        }
-        // SAFETY: `c` is valid.
-        let cr2 = unsafe { &mut *c };
-        mask = cr2.cap - 1;
-        i = hash_u32(blk) & mask;
-        // SAFETY: `cr2.e.add` is valid and within bounds per caller contract.
-        while unsafe { (*cr2.e.add(i as usize)).used } {
+
+        let mut mask = cr.cap - 1;
+        let mut i = hash_u32(blk) & mask;
+        loop {
+            let ent = &mut *cr.e.add(i as usize);
+            if !ent.used {
+                break;
+            }
+            if ent.blk == blk {
+                return Ok(ent);
+            }
             i = (i + 1) & mask;
         }
-        // SAFETY: initializes new slot.
-        unsafe {
-            let ent = &mut *cr2.e.add(i as usize);
+        if cr.n >= cr.cap / 2 {
+            if cr.cap >= HF_BLOCKS_MAX {
+                return Ok(ptr::null_mut());
+            }
+            let next_cap = cr.cap * 2;
+
+            hf_blocks_make(&mut *(sp), next_cap)?;
+            c = (*sp).hfblocks as *mut ColHfBlocksC;
+
+            let cr2 = &mut *c;
+            mask = cr2.cap - 1;
+            i = hash_u32(blk) & mask;
+            while (*cr2.e.add(i as usize)).used {
+                i = (i + 1) & mask;
+            }
+            {
+                let ent = &mut *cr2.e.add(i as usize);
+                ent.used = true;
+                ent.blk = blk;
+                cr2.n += 1;
+                return Ok(ent);
+            }
+        }
+        {
+            let ent = &mut *cr.e.add(i as usize);
             ent.used = true;
             ent.blk = blk;
-            cr2.n += 1;
-            return Ok(ent);
+            cr.n += 1;
+            Ok(ent)
         }
-    }
-    // SAFETY: initializes new slot.
-    unsafe {
-        let ent = &mut *cr.e.add(i as usize);
-        ent.used = true;
-        ent.blk = blk;
-        cr.n += 1;
-        Ok(ent)
     }
 }
 
@@ -543,22 +501,21 @@ pub(crate) unsafe fn col_hf_block_any_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     blk: u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: looks up or allocates cache entry.
-    let b = unsafe { col_hf_block(src as *mut SiftColSourceC, blk)? };
-    if b.is_null() {
-        // SAFETY: queries tombstone log directly.
-        return unsafe { col_hf_deleted_impl(src, blk, 1, ptr::null_mut()) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let b = col_hf_block(src as *mut SiftColSourceC, blk)?;
+        if b.is_null() {
+            return col_hf_deleted_impl(src, blk, 1, ptr::null_mut());
+        }
+        let br = &mut *b;
+        if (br.have & HF_ANY) == 0 {
+            br.any = col_hf_deleted_impl(src, blk, 1, ptr::null_mut())?;
+            br.have |= HF_ANY;
+        } else {
+            sift_col_hf_block_hits.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(br.any)
     }
-    // SAFETY: `b` is valid.
-    let br = unsafe { &mut *b };
-    if (br.have & HF_ANY) == 0 {
-        // SAFETY: queries tombstone log.
-        br.any = unsafe { col_hf_deleted_impl(src, blk, 1, ptr::null_mut())? };
-        br.have |= HF_ANY;
-    } else {
-        sift_col_hf_block_hits.fetch_add(1, Ordering::Relaxed);
-    }
-    Ok(br.any)
 }
 
 pub(crate) unsafe fn col_hf_block_gone_impl(
@@ -566,42 +523,37 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
     blk: u32,
     gone: *mut u64,
 ) -> Result<bool, SiftError> {
-    let sp = src as *mut SiftColSourceC;
-    // SAFETY: looks up or allocates cache entry.
-    let b = unsafe { col_hf_block(sp, blk)? };
-    if !b.is_null() {
-        // SAFETY: `b` is valid.
-        let br = unsafe { &*b };
-        if (br.have & HF_GONE) != 0 {
-            sift_col_hf_block_hits.fetch_add(1, Ordering::Relaxed);
-            // SAFETY: copies `SIFT_OFFMASK_WORDS` words into `gone`.
-            unsafe { ptr::copy_nonoverlapping(br.gone.as_ptr(), gone, SIFT_OFFMASK_WORDS) };
-            return Ok(br.ok);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sp = src as *mut SiftColSourceC;
+        let b = col_hf_block(sp, blk)?;
+        if !b.is_null() {
+            let br = &*b;
+            if (br.have & HF_GONE) != 0 {
+                sift_col_hf_block_hits.fetch_add(1, Ordering::Relaxed);
+                ptr::copy_nonoverlapping(br.gone.as_ptr(), gone, SIFT_OFFMASK_WORDS);
+                return Ok(br.ok);
+            }
         }
-    }
-    // SAFETY: `sp` points to a valid `SiftColSource`.
-    let (index, hflog, snap, memo) = unsafe {
-        (
+        let (index, hflog, snap, memo) = (
             (*sp).index,
             (*sp).hflog,
             (*sp).snap,
             ptr::addr_of_mut!((*sp).hfmemo).cast::<c_void>(),
-        )
-    };
-    // SAFETY: queries `sift_tomb_deleted_offsets` via `SIFT_HOST_TRY`.
-    let ok = sift_pg_base::guard::result_out(false, |output| unsafe {
-        tomb_deleted_offsets_try(index, hflog, snap, blk, 4096, gone, memo, output)
-    })?;
-    if !b.is_null() {
-        // SAFETY: caches result in `b`.
-        unsafe {
-            let br = &mut *b;
-            br.have |= HF_GONE;
-            br.ok = ok;
-            ptr::copy_nonoverlapping(gone, br.gone.as_mut_ptr(), SIFT_OFFMASK_WORDS);
+        );
+        let ok = sift_pg_base::guard::result_out(false, |output| {
+            tomb_deleted_offsets_try(index, hflog, snap, blk, 4096, gone, memo, output)
+        })?;
+        if !b.is_null() {
+            {
+                let br = &mut *b;
+                br.have |= HF_GONE;
+                br.ok = ok;
+                ptr::copy_nonoverlapping(gone, br.gone.as_mut_ptr(), SIFT_OFFMASK_WORDS);
+            }
         }
+        Ok(ok)
     }
-    Ok(ok)
 }
 
 // ---- dvec.c ----

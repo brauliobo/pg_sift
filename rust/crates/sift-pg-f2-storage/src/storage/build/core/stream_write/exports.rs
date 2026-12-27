@@ -15,10 +15,7 @@ pub unsafe extern "C" fn sift_r3_stream_flush_granule(
     w: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    run_status(err, || unsafe {
-        stream_flush_granule_impl(CStreamPtr(w.cast()))
-    })
+    run_status(err, || stream_flush_granule_impl(CStreamPtr(w.cast())))
 }
 
 /// # Safety

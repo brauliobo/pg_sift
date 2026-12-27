@@ -50,7 +50,7 @@ unsafe fn alloc_zmask(ncells: u32, err: *mut SiftErrBuf) -> Option<*mut u64> {
     }
 }
 
-unsafe fn find_pair_rollup_cube(
+fn find_pair_rollup_cube(
     pb: &CTwoPartBind,
     cd: &CSiftPreaggCubeDesc,
     sub_dim: usize,

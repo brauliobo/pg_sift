@@ -170,29 +170,30 @@ pub unsafe fn list_cube_run(
     keys: &[i64],
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let st = unsafe { state_tail(st_ptr) };
-    let sp = unsafe { &*st.spec };
-    if !st.merge.is_null()
-        || !unsafe { crate::f2::scope::store::list_cube::sift_f2_scope_list_cube_clean(sc) }
-    {
-        st.inexact = true;
-        st.fallback = c"list cube summary has unrefreshed overlay changes".as_ptr();
-        return Ok(false);
-    }
-    if w.ranged
-        && !w.empty
-        && ((w.has_lo && scope_month_first(w.first) != w.lo)
-            || (!w.hi_max && scope_month_end(w.last) != w.hi))
-    {
-        st.inexact = true;
-        st.fallback = c"list cube time window is not calendar-month aligned".as_ptr();
-        return Ok(false);
-    }
-    let mut hdr = CSiftScopeListCubeHdr::default();
-    let mut groups = [CSiftScopeListCubeGroup::default(); SIFT_SLC_MAX_GROUPS];
-    let mut hdr_ok = false;
-    crate::check_status(unsafe {
-        f2s_pg_entity_op(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let st = state_tail(st_ptr);
+        let sp = &*st.spec;
+        if !st.merge.is_null()
+            || !crate::f2::scope::store::list_cube::sift_f2_scope_list_cube_clean(sc)
+        {
+            st.inexact = true;
+            st.fallback = c"list cube summary has unrefreshed overlay changes".as_ptr();
+            return Ok(false);
+        }
+        if w.ranged
+            && !w.empty
+            && ((w.has_lo && scope_month_first(w.first) != w.lo)
+                || (!w.hi_max && scope_month_end(w.last) != w.hi))
+        {
+            st.inexact = true;
+            st.fallback = c"list cube time window is not calendar-month aligned".as_ptr();
+            return Ok(false);
+        }
+        let mut hdr = CSiftScopeListCubeHdr::default();
+        let mut groups = [CSiftScopeListCubeGroup::default(); SIFT_SLC_MAX_GROUPS];
+        let mut hdr_ok = false;
+        crate::check_status(f2s_pg_entity_op(
             sc,
             8,
             0,
@@ -204,24 +205,21 @@ pub unsafe fn list_cube_run(
             ptr::null_mut(),
             &mut hdr_ok,
             err,
-        )
-    })?;
-    if !hdr_ok
-        || u16::from(sp.lc_group_idx) >= hdr.ngroups
-        || groups[usize::from(sp.lc_group_idx)].complete == 0
-    {
-        st.inexact = true;
-        st.fallback = c"list cube section is missing or incomplete".as_ptr();
-        return Ok(false);
-    }
-    let work_cx =
-        unsafe { pg_mcxt_create(ptr::null_mut(), c"sift scope list cube run".as_ptr(), err)? };
-    let old_cx = unsafe { switch_cx(work_cx) };
-    let res = (|| -> Result<bool, SiftStatus> {
-        let mut dict_offs_p: *mut u32 = ptr::null_mut();
-        let mut dict_data_p: *mut u8 = ptr::null_mut();
-        crate::check_status(unsafe {
-            f2s_pg_entity_op(
+        ))?;
+        if !hdr_ok
+            || u16::from(sp.lc_group_idx) >= hdr.ngroups
+            || groups[usize::from(sp.lc_group_idx)].complete == 0
+        {
+            st.inexact = true;
+            st.fallback = c"list cube section is missing or incomplete".as_ptr();
+            return Ok(false);
+        }
+        let work_cx = pg_mcxt_create(ptr::null_mut(), c"sift scope list cube run".as_ptr(), err)?;
+        let old_cx = switch_cx(work_cx);
+        let res = (|| -> Result<bool, SiftStatus> {
+            let mut dict_offs_p: *mut u32 = ptr::null_mut();
+            let mut dict_data_p: *mut u8 = ptr::null_mut();
+            crate::check_status(f2s_pg_entity_op(
                 sc,
                 9,
                 0,
@@ -233,66 +231,64 @@ pub unsafe fn list_cube_run(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 err,
-            )
-        })?;
-        let dict_offs = if !dict_offs_p.is_null() && hdr.nstrings > 0 {
-            unsafe { slice::from_raw_parts(dict_offs_p, hdr.nstrings as usize + 1) }
-        } else {
-            &[]
-        };
-        let dict_data = if !dict_offs.is_empty() && !dict_data_p.is_null() {
-            unsafe { slice::from_raw_parts(dict_data_p, dict_offs[hdr.nstrings as usize] as usize) }
-        } else {
-            &[]
-        };
-        let mut flts: Vec<LcFilterDescC> = Vec::with_capacity(usize::from(sp.lc_nfilters));
-        for f in 0..usize::from(sp.lc_nfilters) {
-            let lf = sp.lc_filters[f];
-            let tid = if lf.op == SLC_FLT_EQ || lf.op == SLC_FLT_NE {
-                let (s_p, s_len) = unsafe { list_str(sp.lc_filter_vals, i32::from(lf.val_idx)) };
-                let s_sl = unsafe { crate::guard::opt_slice(s_p.cast::<u8>(), s_len as usize) };
-                if dict_offs.is_empty() {
-                    -2
-                } else {
-                    lc_dict_find(dict_offs, dict_data, s_sl)
-                }
+            ))?;
+            let dict_offs = if !dict_offs_p.is_null() && hdr.nstrings > 0 {
+                slice::from_raw_parts(dict_offs_p, hdr.nstrings as usize + 1)
             } else {
-                -1
+                &[]
             };
-            flts.push(LcFilterDescC {
-                str_idx: lf.str_idx,
-                op: lf.op,
-                is_where: lf.is_where != 0,
-                target_id: tid,
-            });
-        }
-        let naggs = sp.naggs.max(0) as usize;
-        let mut aggs: Vec<LcAggDescC> = Vec::with_capacity(naggs);
-        for a in unsafe { sift_pg_base::guard::opt_slice(sp.agg, naggs) } {
-            aggs.push(LcAggDescC {
-                kind: a.kind,
-                attno: a.arg.attno,
-                fclause: a.fclause,
-            });
-        }
-        let mut tab = ListCubeExecTable::new(naggs.max(1));
-        if !w.empty {
-            let bound = sp.key_given || sp.key_rel;
-            let niter = if bound {
-                keys.len()
+            let dict_data = if !dict_offs.is_empty() && !dict_data_p.is_null() {
+                slice::from_raw_parts(dict_data_p, dict_offs[hdr.nstrings as usize] as usize)
             } else {
-                hdr.nkeys as usize
+                &[]
             };
-            for ki in 0..niter {
-                check_interrupts(err)?;
-                let sk = if bound {
-                    keys[ki]
+            let mut flts: Vec<LcFilterDescC> = Vec::with_capacity(usize::from(sp.lc_nfilters));
+            for f in 0..usize::from(sp.lc_nfilters) {
+                let lf = sp.lc_filters[f];
+                let tid = if lf.op == SLC_FLT_EQ || lf.op == SLC_FLT_NE {
+                    let (s_p, s_len) = list_str(sp.lc_filter_vals, i32::from(lf.val_idx));
+                    let s_sl = crate::guard::opt_slice(s_p.cast::<u8>(), s_len as usize);
+                    if dict_offs.is_empty() {
+                        -2
+                    } else {
+                        lc_dict_find(dict_offs, dict_data, s_sl)
+                    }
                 } else {
-                    let mut ke = CSiftScopeListCubeKeyEntry::default();
-                    let off = hdr.key_dir_off
-                        + (ki as u64) * (size_of::<CSiftScopeListCubeKeyEntry>() as u64);
-                    crate::check_status(unsafe {
-                        f2s_pg_entity_op(
+                    -1
+                };
+                flts.push(LcFilterDescC {
+                    str_idx: lf.str_idx,
+                    op: lf.op,
+                    is_where: lf.is_where != 0,
+                    target_id: tid,
+                });
+            }
+            let naggs = sp.naggs.max(0) as usize;
+            let mut aggs: Vec<LcAggDescC> = Vec::with_capacity(naggs);
+            for a in sift_pg_base::guard::opt_slice(sp.agg, naggs) {
+                aggs.push(LcAggDescC {
+                    kind: a.kind,
+                    attno: a.arg.attno,
+                    fclause: a.fclause,
+                });
+            }
+            let mut tab = ListCubeExecTable::new(naggs.max(1));
+            if !w.empty {
+                let bound = sp.key_given || sp.key_rel;
+                let niter = if bound {
+                    keys.len()
+                } else {
+                    hdr.nkeys as usize
+                };
+                for ki in 0..niter {
+                    check_interrupts(err)?;
+                    let sk = if bound {
+                        keys[ki]
+                    } else {
+                        let mut ke = CSiftScopeListCubeKeyEntry::default();
+                        let off = hdr.key_dir_off
+                            + (ki as u64) * (size_of::<CSiftScopeListCubeKeyEntry>() as u64);
+                        crate::check_status(f2s_pg_entity_op(
                             sc,
                             11,
                             off as i64,
@@ -304,16 +300,14 @@ pub unsafe fn list_cube_run(
                             ptr::null_mut(),
                             ptr::null_mut(),
                             err,
-                        )
-                    })?;
-                    ke.scope_key
-                };
-                st.keys_read += 1;
-                let mut cells_p: *mut LcCellC = ptr::null_mut();
-                let mut ncells = 0u32;
-                let mut read_ok = false;
-                crate::check_status(unsafe {
-                    f2s_pg_entity_op(
+                        ))?;
+                        ke.scope_key
+                    };
+                    st.keys_read += 1;
+                    let mut cells_p: *mut LcCellC = ptr::null_mut();
+                    let mut ncells = 0u32;
+                    let mut read_ok = false;
+                    crate::check_status(f2s_pg_entity_op(
                         sc,
                         10,
                         sk,
@@ -325,44 +319,42 @@ pub unsafe fn list_cube_run(
                         &mut ncells,
                         &mut read_ok,
                         err,
-                    )
-                })?;
-                if !read_ok {
-                    st.inexact = true;
-                    return Ok(false);
-                }
-                if !cells_p.is_null() && ncells > 0 {
-                    let cs = unsafe { slice::from_raw_parts(cells_p, ncells as usize) };
-                    tab.fold_cells(
-                        sk,
-                        cs,
-                        sp.lc_group_idx,
-                        w.ranged,
-                        w.first,
-                        w.last,
-                        sp.by_key,
-                        sp.by_month,
-                        st.time_grain,
-                        &sp.lc_group_str[..usize::from(sp.lc_ngroup_strs)],
-                        &flts,
-                        &aggs,
-                    );
-                }
-                unsafe { pg_pfree(cells_p) };
-            }
-        }
-        if sp.by_month {
-            for gk in &tab.keys {
-                if !unsafe { bucket_ok(sp, st.time_grain, gk.bucket, err)? } {
-                    st.inexact = true;
-                    return Ok(false);
+                    ))?;
+                    if !read_ok {
+                        st.inexact = true;
+                        return Ok(false);
+                    }
+                    if !cells_p.is_null() && ncells > 0 {
+                        let cs = slice::from_raw_parts(cells_p, ncells as usize);
+                        tab.fold_cells(
+                            sk,
+                            cs,
+                            sp.lc_group_idx,
+                            w.ranged,
+                            w.first,
+                            w.last,
+                            sp.by_key,
+                            sp.by_month,
+                            st.time_grain,
+                            &sp.lc_group_str[..usize::from(sp.lc_ngroup_strs)],
+                            &flts,
+                            &aggs,
+                        );
+                    }
+                    pg_pfree(cells_p);
                 }
             }
-        }
-        let stride = naggs.max(1);
-        if !tab.keys.is_empty() {
-            for (i, gk) in tab.keys.iter().enumerate() {
-                unsafe {
+            if sp.by_month {
+                for gk in &tab.keys {
+                    if !bucket_ok(sp, st.time_grain, gk.bucket, err)? {
+                        st.inexact = true;
+                        return Ok(false);
+                    }
+                }
+            }
+            let stride = naggs.max(1);
+            if !tab.keys.is_empty() {
+                for (i, gk) in tab.keys.iter().enumerate() {
                     lc_emit_group(
                         st_ptr,
                         gk,
@@ -372,23 +364,23 @@ pub unsafe fn list_cube_run(
                         err,
                     )?;
                 }
+            } else if !sp.by_key && !sp.by_month && sp.lc_ngroup_strs == 0 && !sp.grouped_const {
+                let gk = LcGroupKeyC {
+                    scope_key: 0,
+                    bucket: 0,
+                    str_id: [-1; SCOPE_LAYOUT_LC_STR],
+                };
+                let zeros = vec![LcAggAccC::default(); stride];
+                lc_emit_group(st_ptr, &gk, &zeros, dict_offs, dict_data_p, err)?;
             }
-        } else if !sp.by_key && !sp.by_month && sp.lc_ngroup_strs == 0 && !sp.grouped_const {
-            let gk = LcGroupKeyC {
-                scope_key: 0,
-                bucket: 0,
-                str_id: [-1; SCOPE_LAYOUT_LC_STR],
-            };
-            let zeros = vec![LcAggAccC::default(); stride];
-            unsafe { lc_emit_group(st_ptr, &gk, &zeros, dict_offs, dict_data_p, err)? };
-        }
-        Ok(true)
-    })();
-    unsafe {
+            Ok(true)
+        })();
+
         switch_cx(old_cx.cast());
         pg_mcxt_delete(work_cx);
+
+        res
     }
-    res
 }
 
 // ---- Scope Summary Read Dispatch (`read_summary`) ----
@@ -518,49 +510,48 @@ pub unsafe fn read_summary(
     keys: &[i64],
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let st = unsafe { state_tail(st_ptr) };
-    let sp = unsafe { &*st.spec };
-    let sv = unsafe { scope_view(sc) };
-    let meta_flags = unsafe { (*sv.meta).hdr.flags };
-    let need = unsafe { scope_need(sc) };
-    let q = CSiftScopeQueryNeeds {
-        minmax: unsafe { spec_has_agg_kind(st.spec, false) },
-        distinct: unsafe { spec_has_agg_kind(st.spec, true) },
-        dim_bins: sp.has_dim_usage && need.dim_bins,
-        month: SIFT_SCOPE_NO_MONTH,
-        has_need: true,
-        need,
-        unfiltered_excl: sp.excl_col == 0 && (meta_flags & SIFT_SMETA_DUAL_EXCL) != 0,
-        ..CSiftScopeQueryNeeds::default()
-    };
-    let keys_bound = sp.key_given || sp.key_rel;
-    let keys_listed = sp.key_array || sp.key_rel;
-    if !w.empty && (!keys_bound || !keys.is_empty()) {
-        let mut pe_ok = false;
-        crate::check_status(unsafe {
-            crate::guard::run_ffi(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let st = state_tail(st_ptr);
+        let sp = &*st.spec;
+        let sv = scope_view(sc);
+        let meta_flags = (*sv.meta).hdr.flags;
+        let need = scope_need(sc);
+        let q = CSiftScopeQueryNeeds {
+            minmax: spec_has_agg_kind(st.spec, false),
+            distinct: spec_has_agg_kind(st.spec, true),
+            dim_bins: sp.has_dim_usage && need.dim_bins,
+            month: SIFT_SCOPE_NO_MONTH,
+            has_need: true,
+            need,
+            unfiltered_excl: sp.excl_col == 0 && (meta_flags & SIFT_SMETA_DUAL_EXCL) != 0,
+            ..CSiftScopeQueryNeeds::default()
+        };
+        let keys_bound = sp.key_given || sp.key_rel;
+        let keys_listed = sp.key_array || sp.key_rel;
+        if !w.empty && (!keys_bound || !keys.is_empty()) {
+            let mut pe_ok = false;
+            crate::check_status(crate::guard::run_ffi(err, || {
                 crate::f2::scope::store::over_dv::sift_rs_f2b_prepare_exclusions(
                     sc,
                     to_f2b_span(window_to_span(w)),
                     &mut pe_ok,
                 )
-            })
-        })?;
-        if !pe_ok {
-            st.fallback = c"the exclusion overlay exceeds its row limit".as_ptr();
-            return Ok(false);
+            }))?;
+            if !pe_ok {
+                st.fallback = c"the exclusion overlay exceeds its row limit".as_ptr();
+                return Ok(false);
+            }
         }
-    }
-    if sp.by_member || spec_has_member_lookup(sp) {
-        if sp.nlookups > 0 {
-            let kd = if st.emit_key && !keys.is_empty() {
-                unsafe { scope_key_datum(sp.key_type, st.km, keys[0], err)? }
-            } else {
-                0
-            };
-            let mut ok = false;
-            let status = unsafe {
-                crate::f2::scope::exec::lookup_exec::sift_rs_scope_lookup_read_member(
+        if sp.by_member || spec_has_member_lookup(sp) {
+            if sp.nlookups > 0 {
+                let kd = if st.emit_key && !keys.is_empty() {
+                    scope_key_datum(sp.key_type, st.km, keys[0], err)?
+                } else {
+                    0
+                };
+                let mut ok = false;
+                let status = crate::f2::scope::exec::lookup_exec::sift_rs_scope_lookup_read_member(
                     sc,
                     st.spec.cast(),
                     (&raw const st.dx).cast(),
@@ -577,23 +568,22 @@ pub unsafe fn read_summary(
                     &mut st.fallback,
                     &mut ok,
                     err,
-                )
-            };
-            return if status != SiftStatus::Ok {
-                Err(status)
+                );
+                return if status != SiftStatus::Ok {
+                    Err(status)
+                } else {
+                    Ok(ok)
+                };
+            }
+            let mut rollup = SiftScopeCubeAccC::default();
+            let mut has_rollup = false;
+            let ok = if keys.is_empty() {
+                true
             } else {
-                Ok(ok)
-            };
-        }
-        let mut rollup = SiftScopeCubeAccC::default();
-        let mut has_rollup = false;
-        let ok = if keys.is_empty() {
-            true
-        } else {
-            let mut cb = |c: &SiftScopeCubeAccC, k: i64, mo: i32, eb: *mut SiftErrBuf| unsafe {
-                add_row(st_ptr, c, k, mo, eb)
-            };
-            unsafe {
+                let mut cb = |c: &SiftScopeCubeAccC, k: i64, mo: i32, eb: *mut SiftErrBuf| {
+                    add_row(st_ptr, c, k, mo, eb)
+                };
+
                 read_member(
                     sc,
                     sp,
@@ -616,42 +606,40 @@ pub unsafe fn read_summary(
                     &mut cb,
                     err,
                 )?
-            }
-        };
-        if ok && sp.member_rollup {
-            st.member_is_null = true;
-            let res = if has_rollup {
-                let r = unsafe { add_row(st_ptr, &rollup, 0, 0, err) };
-                unsafe { scube_free(&mut rollup) };
-                r
-            } else if sp.nperiods == 0 {
-                unsafe { add_row(st_ptr, &*scube_none(), 0, 0, err) }
-            } else {
-                Ok(())
             };
-            st.member_is_null = false;
-            res?;
-        } else if has_rollup {
-            unsafe { scube_free(&mut rollup) };
-        }
-        return Ok(ok && !st.inexact);
-    }
-    if sp.nkey_rel_groups > 0 && !sp.by_key {
-        let kv_sl = unsafe { crate::guard::opt_slice(st.kr_vals, keys.len()) };
-        let kn_sl = unsafe { crate::guard::opt_slice(st.kr_nulls, keys.len()) };
-        let groups = unsafe { scope_group_kr(sp, keys, kv_sl, kn_sl, err)? };
-        let mut ok = true;
-        for grp in groups {
-            if !ok || st.inexact {
-                break;
+            if ok && sp.member_rollup {
+                st.member_is_null = true;
+                let res = if has_rollup {
+                    let r = add_row(st_ptr, &rollup, 0, 0, err);
+                    scube_free(&mut rollup);
+                    r
+                } else if sp.nperiods == 0 {
+                    add_row(st_ptr, &*scube_none(), 0, 0, err)
+                } else {
+                    Ok(())
+                };
+                st.member_is_null = false;
+                res?;
+            } else if has_rollup {
+                scube_free(&mut rollup);
             }
-            st.cur_kr_vals = grp.vals;
-            st.dim_ext.cur_kr_vals = grp.vals;
-            st.cur_kr_nulls = grp.nulls;
-            st.dim_ext.cur_kr_nulls = grp.nulls;
-            if !sp.by_month {
-                ok = unsafe {
-                    read_merged_call(
+            return Ok(ok && !st.inexact);
+        }
+        if sp.nkey_rel_groups > 0 && !sp.by_key {
+            let kv_sl = crate::guard::opt_slice(st.kr_vals, keys.len());
+            let kn_sl = crate::guard::opt_slice(st.kr_nulls, keys.len());
+            let groups = scope_group_kr(sp, keys, kv_sl, kn_sl, err)?;
+            let mut ok = true;
+            for grp in groups {
+                if !ok || st.inexact {
+                    break;
+                }
+                st.cur_kr_vals = grp.vals;
+                st.dim_ext.cur_kr_vals = grp.vals;
+                st.cur_kr_nulls = grp.nulls;
+                st.dim_ext.cur_kr_nulls = grp.nulls;
+                if !sp.by_month {
+                    ok = read_merged_call(
                         st_ptr,
                         sc,
                         grp.keys.as_ptr(),
@@ -659,190 +647,183 @@ pub unsafe fn read_summary(
                         &q,
                         w,
                         err,
-                    )?
-                };
-            } else if sp.has_dim_usage {
-                let mut mt: SiftScopeMonthTableC = unsafe { core::mem::zeroed() };
-                unsafe { crate::f2::cube::cube::sift_smonth_init(&raw mut mt) };
-                st.kr_mt = &mut mt;
-                for &k in &grp.keys {
-                    if !ok {
-                        break;
-                    }
-                    let mut rbuf = SiftScopeL2RootC::default();
-                    let r = match unsafe { scope_l2_find(sv.meta, k, &mut rbuf, err) } {
-                        Ok(p) => p,
-                        Err(s) => {
-                            st.kr_mt = ptr::null_mut();
-                            unsafe { crate::f2::cube::cube::sift_smonth_free(&raw mut mt) };
-                            return Err(s);
-                        }
-                    };
-                    match unsafe { read_months_for(st_ptr, sc, r, k, &q, w, err) } {
-                        Ok(o) => ok = o,
-                        Err(s) => {
-                            st.kr_mt = ptr::null_mut();
-                            unsafe { crate::f2::cube::cube::sift_smonth_free(&raw mut mt) };
-                            return Err(s);
-                        }
-                    }
-                }
-                st.kr_mt = ptr::null_mut();
-                let mut err_out = SiftStatus::Ok;
-                if ok && !st.inexact {
-                    unsafe { crate::f2::cube::cube::sift_smonth_sort(&raw const mt) };
-                    for i in 0..(mt.n as usize) {
-                        if st.inexact {
+                    )?;
+                } else if sp.has_dim_usage {
+                    let mut mt: SiftScopeMonthTableC = core::mem::zeroed();
+                    crate::f2::cube::cube::sift_smonth_init(&raw mut mt);
+                    st.kr_mt = &mut mt;
+                    for &k in &grp.keys {
+                        if !ok {
                             break;
                         }
-                        let e = unsafe { &*mt.e.add(i) };
-                        if e.cube.row_count > 0 {
-                            if let Err(s) = unsafe { add_row(st_ptr, &e.cube, 0, e.month_id, err) }
-                            {
-                                err_out = s;
-                                break;
+                        let mut rbuf = SiftScopeL2RootC::default();
+                        let r = match scope_l2_find(sv.meta, k, &mut rbuf, err) {
+                            Ok(p) => p,
+                            Err(s) => {
+                                st.kr_mt = ptr::null_mut();
+                                crate::f2::cube::cube::sift_smonth_free(&raw mut mt);
+                                return Err(s);
+                            }
+                        };
+                        match read_months_for(st_ptr, sc, r, k, &q, w, err) {
+                            Ok(o) => ok = o,
+                            Err(s) => {
+                                st.kr_mt = ptr::null_mut();
+                                crate::f2::cube::cube::sift_smonth_free(&raw mut mt);
+                                return Err(s);
                             }
                         }
                     }
-                }
-                unsafe { crate::f2::cube::cube::sift_smonth_free(&raw mut mt) };
-                if err_out != SiftStatus::Ok {
-                    return Err(err_out);
-                }
-            } else {
-                let saved = st.merge;
-                let mut km_ptr = ptr::null_mut();
-                crate::check_status(unsafe {
-                    crate::f2::scope::exec::merge::sift_rs_scope_merge_begin(
+                    st.kr_mt = ptr::null_mut();
+                    let mut err_out = SiftStatus::Ok;
+                    if ok && !st.inexact {
+                        crate::f2::cube::cube::sift_smonth_sort(&raw const mt);
+                        for i in 0..(mt.n as usize) {
+                            if st.inexact {
+                                break;
+                            }
+                            let e = &*mt.e.add(i);
+                            if e.cube.row_count > 0 {
+                                if let Err(s) = add_row(st_ptr, &e.cube, 0, e.month_id, err) {
+                                    err_out = s;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    crate::f2::cube::cube::sift_smonth_free(&raw mut mt);
+                    if err_out != SiftStatus::Ok {
+                        return Err(err_out);
+                    }
+                } else {
+                    let saved = st.merge;
+                    let mut km_ptr = ptr::null_mut();
+                    crate::check_status(crate::f2::scope::exec::merge::sift_rs_scope_merge_begin(
                         st.spec.cast(),
                         &mut km_ptr,
                         err,
-                    )
-                })?;
-                st.merge = km_ptr;
-                for &k in &grp.keys {
-                    if !ok {
-                        break;
+                    ))?;
+                    st.merge = km_ptr;
+                    for &k in &grp.keys {
+                        if !ok {
+                            break;
+                        }
+                        let mut rbuf = SiftScopeL2RootC::default();
+                        let r = match scope_l2_find(sv.meta, k, &mut rbuf, err) {
+                            Ok(p) => p,
+                            Err(s) => {
+                                st.merge = saved;
+
+                                crate::f2::scope::exec::merge::sift_scope_merge_free(km_ptr.cast());
+                                return Err(s);
+                            }
+                        };
+                        match read_months_for(st_ptr, sc, r, k, &q, w, err) {
+                            Ok(o) => ok = o,
+                            Err(s) => {
+                                st.merge = saved;
+
+                                crate::f2::scope::exec::merge::sift_scope_merge_free(km_ptr.cast());
+                                return Err(s);
+                            }
+                        }
                     }
-                    let mut rbuf = SiftScopeL2RootC::default();
-                    let r = match unsafe { scope_l2_find(sv.meta, k, &mut rbuf, err) } {
-                        Ok(p) => p,
-                        Err(s) => {
-                            st.merge = saved;
-                            unsafe {
-                                crate::f2::scope::exec::merge::sift_scope_merge_free(km_ptr.cast())
-                            };
-                            return Err(s);
-                        }
-                    };
-                    match unsafe { read_months_for(st_ptr, sc, r, k, &q, w, err) } {
-                        Ok(o) => ok = o,
-                        Err(s) => {
-                            st.merge = saved;
-                            unsafe {
-                                crate::f2::scope::exec::merge::sift_scope_merge_free(km_ptr.cast())
-                            };
-                            return Err(s);
-                        }
+                    st.merge = saved;
+                    if ok && !st.inexact {
+                        crate::check_status(
+                            crate::f2::scope::exec::merge::sift_rs_scope_merge_emit_counted(
+                                km_ptr.cast(),
+                                1usize as *const c_void,
+                                st_ptr,
+                                &mut st.merged_keys,
+                                err,
+                            ),
+                        )?;
+                    } else {
+                        crate::f2::scope::exec::merge::sift_scope_merge_free(km_ptr.cast());
                     }
                 }
-                st.merge = saved;
-                if ok && !st.inexact {
-                    crate::check_status(unsafe {
-                        crate::f2::scope::exec::merge::sift_rs_scope_merge_emit_counted(
-                            km_ptr.cast(),
-                            1usize as *const c_void,
-                            st_ptr,
-                            &mut st.merged_keys,
-                            err,
-                        )
-                    })?;
+            }
+            return Ok(ok && !st.inexact);
+        }
+        if !keys_bound && !sp.by_key {
+            let n_all = (*sv.meta).hdr.nkeys;
+            return read_merged_call(st_ptr, sc, ptr::null(), n_all, &q, w, err);
+        }
+        if keys_listed && !sp.by_key {
+            return read_merged_call(st_ptr, sc, keys.as_ptr(), keys.len() as u32, &q, w, err);
+        }
+        if keys_bound {
+            if keys.is_empty() {
+                if spec_is_scalar(st.spec) {
+                    add_row(st_ptr, &*scube_none(), 0, 0, err)?;
+                }
+                return Ok(!st.inexact);
+            }
+            let mut ok = true;
+            for (i, &k) in keys.iter().enumerate() {
+                let mut rbuf = SiftScopeL2RootC::default();
+                let root = scope_l2_find(sv.meta, k, &mut rbuf, err)?;
+                if !st.kr_vals.is_null() {
+                    let (kv, kn) = (*st.kr_vals.add(i), *st.kr_nulls.add(i));
+                    st.cur_kr_vals = kv;
+                    st.dim_ext.cur_kr_vals = kv;
+                    st.cur_kr_nulls = kn;
+                    st.dim_ext.cur_kr_nulls = kn;
+                }
+                if sp.by_month {
+                    ok = ok && read_months_for(st_ptr, sc, root, k, &q, w, err)?;
                 } else {
-                    unsafe { crate::f2::scope::exec::merge::sift_scope_merge_free(km_ptr.cast()) };
+                    read_key(st_ptr, sc, root, k, &q, w, err)?;
                 }
             }
+            return Ok(ok && !st.inexact);
         }
-        return Ok(ok && !st.inexact);
-    }
-    if !keys_bound && !sp.by_key {
-        let n_all = unsafe { (*sv.meta).hdr.nkeys };
-        return unsafe { read_merged_call(st_ptr, sc, ptr::null(), n_all, &q, w, err) };
-    }
-    if keys_listed && !sp.by_key {
-        return unsafe {
-            read_merged_call(st_ptr, sc, keys.as_ptr(), keys.len() as u32, &q, w, err)
-        };
-    }
-    if keys_bound {
-        if keys.is_empty() {
-            if unsafe { spec_is_scalar(st.spec) } {
-                unsafe { add_row(st_ptr, &*scube_none(), 0, 0, err)? };
-            }
-            return Ok(!st.inexact);
-        }
+        let mut ak_p = ptr::null_mut();
+        let mut na = 0u32;
+        crate::check_status(crate::f2::scope::store::added_rows::sift_rs_f2b_added_keys(
+            sc, &mut ak_p, &mut na, err,
+        ))?;
+        let ak = crate::guard::opt_slice(ak_p, na as usize);
+        let n_meta = (*sv.meta).hdr.nkeys;
+        let (mut i, mut j) = (0u32, 0usize);
         let mut ok = true;
-        for (i, &k) in keys.iter().enumerate() {
+        while i < n_meta || j < ak.len() {
             let mut rbuf = SiftScopeL2RootC::default();
-            let root = unsafe { scope_l2_find(sv.meta, k, &mut rbuf, err)? };
-            if !st.kr_vals.is_null() {
-                let (kv, kn) = unsafe { (*st.kr_vals.add(i), *st.kr_nulls.add(i)) };
-                st.cur_kr_vals = kv;
-                st.dim_ext.cur_kr_vals = kv;
-                st.cur_kr_nulls = kn;
-                st.dim_ext.cur_kr_nulls = kn;
-            }
-            if sp.by_month {
-                ok = ok && unsafe { read_months_for(st_ptr, sc, root, k, &q, w, err)? };
-            } else {
-                unsafe { read_key(st_ptr, sc, root, k, &q, w, err)? };
-            }
-        }
-        return Ok(ok && !st.inexact);
-    }
-    let mut ak_p = ptr::null_mut();
-    let mut na = 0u32;
-    crate::check_status(unsafe {
-        crate::f2::scope::store::added_rows::sift_rs_f2b_added_keys(sc, &mut ak_p, &mut na, err)
-    })?;
-    let ak = unsafe { crate::guard::opt_slice(ak_p, na as usize) };
-    let n_meta = unsafe { (*sv.meta).hdr.nkeys };
-    let (mut i, mut j) = (0u32, 0usize);
-    let mut ok = true;
-    while i < n_meta || j < ak.len() {
-        let mut rbuf = SiftScopeL2RootC::default();
-        let r = if i < n_meta {
-            match unsafe { scope_root_at(sv.meta, i, &mut rbuf, err) } {
-                Ok(p) => p,
-                Err(s) => {
-                    unsafe { pg_pfree(ak_p) };
-                    return Err(s);
+            let r = if i < n_meta {
+                match scope_root_at(sv.meta, i, &mut rbuf, err) {
+                    Ok(p) => p,
+                    Err(s) => {
+                        pg_pfree(ak_p);
+                        return Err(s);
+                    }
                 }
-            }
-        } else {
-            ptr::null()
-        };
-        let (key, root) = if !r.is_null() && (j == ak.len() || unsafe { (*r).scope_key } <= ak[j]) {
-            let k = unsafe { (*r).scope_key };
-            i += 1;
-            if j < ak.len() && ak[j] == k {
+            } else {
+                ptr::null()
+            };
+            let (key, root) = if !r.is_null() && (j == ak.len() || (*r).scope_key <= ak[j]) {
+                let k = (*r).scope_key;
+                i += 1;
+                if j < ak.len() && ak[j] == k {
+                    j += 1;
+                }
+                (k, r)
+            } else {
+                let k = ak[j];
                 j += 1;
+                (k, ptr::null())
+            };
+            let step = if sp.by_month {
+                read_months_for(st_ptr, sc, root, key, &q, w, err).map(|o| ok &= o)
+            } else {
+                read_key(st_ptr, sc, root, key, &q, w, err)
+            };
+            if let Err(s) = step {
+                pg_pfree(ak_p);
+                return Err(s);
             }
-            (k, r)
-        } else {
-            let k = ak[j];
-            j += 1;
-            (k, ptr::null())
-        };
-        let step = if sp.by_month {
-            unsafe { read_months_for(st_ptr, sc, root, key, &q, w, err) }.map(|o| ok &= o)
-        } else {
-            unsafe { read_key(st_ptr, sc, root, key, &q, w, err) }
-        };
-        if let Err(s) = step {
-            unsafe { pg_pfree(ak_p) };
-            return Err(s);
         }
+        pg_pfree(ak_p);
+        Ok(ok && !st.inexact)
     }
-    unsafe { pg_pfree(ak_p) };
-    Ok(ok && !st.inexact)
 }

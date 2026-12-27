@@ -221,64 +221,64 @@ fn next_gap_in_place(bk: &mut SiftPosBlk, bytes: &[u8], rbp: &mut u64) -> Option
 /// # Safety
 /// `bk` must have been initialized by `sift_posblk_open`; `v` must have room for `bk.cnt[i]` `u32`s.
 pub unsafe extern "C" fn sift_posblk_get(bk: *mut SiftPosBlk, i: u32, v: *mut u32) -> bool {
-    if bk.is_null() || v.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `bk`.
-    let bk = unsafe { &mut *bk };
-    let idx = i as usize;
-    if idx >= bk.k as usize || bk.b.is_null() {
-        return false;
-    }
-    let byte_len = (bk.nbits / 8) as usize;
-    // SAFETY: `bk.b` holds at least `byte_len` readable bytes from `sift_posblk_open`.
-    let bytes = unsafe { slice::from_raw_parts(bk.b, byte_len) };
-    let n = bk.cnt[idx] as usize;
-    // SAFETY: caller guarantees `v` has capacity for `n` `u32`s.
-    let out = unsafe { slice::from_raw_parts_mut(v, n) };
-
-    if (bytes[0] & BLK_RAW) != 0 {
-        let mut q = bk.gofs[idx] as usize;
-        let mut pos = leb_unchecked(&mut q, bytes) >> 1;
-        out[0] = pos;
-        if n > 1 {
-            let _ = leb_unchecked(&mut q, bytes);
-            for slot in out.iter_mut().skip(1) {
-                pos = pos.wrapping_add(leb_unchecked(&mut q, bytes) + 1);
-                *slot = pos;
-            }
-        }
-        return true;
-    }
-
-    let mut pos = br_get(
-        bytes,
-        bk.first_bp + u64::from(i) * u64::from(bk.wf),
-        bk.wf as usize,
-    ) as u32;
-    out[0] = pos;
-    if n == 1 {
-        return true;
-    }
-    if !unary_seek_in_place(bk, bytes, bk.gofs[idx]) {
-        return false;
-    }
-    if (i & 7) == 0 {
-        let c = (i >> 3) as usize;
-        bk.uck_g[c] = bk.ug;
-        bk.uck_pos[c] = bk.upos;
-        bk.uck_valid |= 1u8 << c;
-    }
-    let mut rbp = bk.rb + bk.gofs[idx] * u64::from(bk.kr);
-    for slot in out.iter_mut().skip(1) {
-        let Some(g) = next_gap_in_place(bk, bytes, &mut rbp) else {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if bk.is_null() || v.is_null() {
             return false;
-        };
-        pos = pos.wrapping_add(g + 1);
-        *slot = pos;
+        }
+        let bk = &mut *bk;
+        let idx = i as usize;
+        if idx >= bk.k as usize || bk.b.is_null() {
+            return false;
+        }
+        let byte_len = (bk.nbits / 8) as usize;
+        let bytes = slice::from_raw_parts(bk.b, byte_len);
+        let n = bk.cnt[idx] as usize;
+        let out = slice::from_raw_parts_mut(v, n);
+
+        if (bytes[0] & BLK_RAW) != 0 {
+            let mut q = bk.gofs[idx] as usize;
+            let mut pos = leb_unchecked(&mut q, bytes) >> 1;
+            out[0] = pos;
+            if n > 1 {
+                let _ = leb_unchecked(&mut q, bytes);
+                for slot in out.iter_mut().skip(1) {
+                    pos = pos.wrapping_add(leb_unchecked(&mut q, bytes) + 1);
+                    *slot = pos;
+                }
+            }
+            return true;
+        }
+
+        let mut pos = br_get(
+            bytes,
+            bk.first_bp + u64::from(i) * u64::from(bk.wf),
+            bk.wf as usize,
+        ) as u32;
+        out[0] = pos;
+        if n == 1 {
+            return true;
+        }
+        if !unary_seek_in_place(bk, bytes, bk.gofs[idx]) {
+            return false;
+        }
+        if (i & 7) == 0 {
+            let c = (i >> 3) as usize;
+            bk.uck_g[c] = bk.ug;
+            bk.uck_pos[c] = bk.upos;
+            bk.uck_valid |= 1u8 << c;
+        }
+        let mut rbp = bk.rb + bk.gofs[idx] * u64::from(bk.kr);
+        for slot in out.iter_mut().skip(1) {
+            let Some(g) = next_gap_in_place(bk, bytes, &mut rbp) else {
+                return false;
+            };
+            pos = pos.wrapping_add(g + 1);
+            *slot = pos;
+        }
+        bk.ug += (n - 1) as u64;
+        true
     }
-    bk.ug += (n - 1) as u64;
-    true
 }
 
 /// Encodes `k` LEB128 position records from `p[0..len]` into a freshly allocated buffer
@@ -344,75 +344,75 @@ pub unsafe extern "C" fn sift_rs_posblk_record_vec(
     out_len: *mut usize,
     out_cap: *mut usize,
 ) -> bool {
-    if bk.is_null() || out_vec.is_null() || out_len.is_null() || out_cap.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `bk`.
-    let bk = unsafe { &mut *bk };
-    let idx = i as usize;
-    if idx >= bk.k as usize || bk.b.is_null() {
-        return false;
-    }
-    let byte_len = (bk.nbits / 8) as usize;
-    // SAFETY: `bk.b` has `byte_len` readable bytes.
-    let bytes = unsafe { slice::from_raw_parts(bk.b, byte_len) };
-    let mut rec = Vec::new();
-
-    if (bytes[0] & BLK_RAW) != 0 {
-        let start = bk.gofs[idx] as usize;
-        let end = bk.gofs[idx + 1] as usize;
-        if end > bytes.len() || start > end {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if bk.is_null() || out_vec.is_null() || out_len.is_null() || out_cap.is_null() {
             return false;
         }
-        rec.extend_from_slice(&bytes[start..end]);
-    } else {
-        let n = bk.cnt[idx];
-        let first = br_get(
-            bytes,
-            bk.first_bp + u64::from(i) * u64::from(bk.wf),
-            bk.wf as usize,
-        );
-        put_varint(&mut rec, (first << 1) | u64::from(n > 1));
-        if n > 1 {
-            if !unary_seek_in_place(bk, bytes, bk.gofs[idx]) {
+        let bk = &mut *bk;
+        let idx = i as usize;
+        if idx >= bk.k as usize || bk.b.is_null() {
+            return false;
+        }
+        let byte_len = (bk.nbits / 8) as usize;
+        let bytes = slice::from_raw_parts(bk.b, byte_len);
+        let mut rec = Vec::new();
+
+        if (bytes[0] & BLK_RAW) != 0 {
+            let start = bk.gofs[idx] as usize;
+            let end = bk.gofs[idx + 1] as usize;
+            if end > bytes.len() || start > end {
                 return false;
             }
-            put_varint(&mut rec, u64::from(n - 2));
-            let mut rbp = bk.rb + bk.gofs[idx] * u64::from(bk.kr);
-            for _ in 1..n {
-                let Some(g) = next_gap_in_place(bk, bytes, &mut rbp) else {
+            rec.extend_from_slice(&bytes[start..end]);
+        } else {
+            let n = bk.cnt[idx];
+            let first = br_get(
+                bytes,
+                bk.first_bp + u64::from(i) * u64::from(bk.wf),
+                bk.wf as usize,
+            );
+            put_varint(&mut rec, (first << 1) | u64::from(n > 1));
+            if n > 1 {
+                if !unary_seek_in_place(bk, bytes, bk.gofs[idx]) {
                     return false;
-                };
-                if g < 0x80 {
-                    rec.push(g as u8);
-                } else {
-                    put_varint(&mut rec, u64::from(g));
+                }
+                put_varint(&mut rec, u64::from(n - 2));
+                let mut rbp = bk.rb + bk.gofs[idx] * u64::from(bk.kr);
+                for _ in 1..n {
+                    let Some(g) = next_gap_in_place(bk, bytes, &mut rbp) else {
+                        return false;
+                    };
+                    if g < 0x80 {
+                        rec.push(g as u8);
+                    } else {
+                        put_varint(&mut rec, u64::from(g));
+                    }
+                }
+                bk.ug += u64::from(n - 1);
+            }
+            if i + 1 == bk.k {
+                if bk.multi != 0 && !unary_seek_in_place(bk, bytes, bk.gofs[bk.k as usize]) {
+                    return false;
+                }
+                let end_bits = if bk.multi != 0 { bk.upos } else { bk.end_bp };
+                if end_bits.div_ceil(8) != bk.nbits / 8 {
+                    return false;
                 }
             }
-            bk.ug += u64::from(n - 1);
         }
-        if i + 1 == bk.k {
-            if bk.multi != 0 && !unary_seek_in_place(bk, bytes, bk.gofs[bk.k as usize]) {
-                return false;
-            }
-            let end_bits = if bk.multi != 0 { bk.upos } else { bk.end_bp };
-            if end_bits.div_ceil(8) != bk.nbits / 8 {
-                return false;
-            }
-        }
-    }
 
-    let rlen = rec.len();
-    let rcap = rec.capacity();
-    let rptr = rec.as_mut_ptr();
-    core::mem::forget(rec);
-    // SAFETY: caller guarantees valid output pointers.
-    unsafe {
+        let rlen = rec.len();
+        let rcap = rec.capacity();
+        let rptr = rec.as_mut_ptr();
+        core::mem::forget(rec);
+
         *out_vec = rptr;
         *out_len = rlen;
         *out_cap = rcap;
+
+        true
     }
-    true
 }
 
 /// Validates `SiftPosBytes` layout compatibility at compile time.

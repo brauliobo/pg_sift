@@ -320,10 +320,10 @@ pub(crate) unsafe fn sift_rs_f2b_filter_added_granule(
     rows_out: *mut u16,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let nr = nrows as usize;
-    // SAFETY: slices cover `nr`.
-    let (ms, mn, ex, lv) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nr = nrows as usize;
+        let (ms, mn, ex, lv) = (
             opt_slice(members, nr),
             opt_slice(member_null, nr),
             if excluded.is_null() {
@@ -336,27 +336,25 @@ pub(crate) unsafe fn sift_rs_f2b_filter_added_granule(
             } else {
                 Some(opt_slice(live, nr))
             },
-        )
-    };
-    let (out_m, out_r) = filter_added_granule_members(ms, mn, ex, lv, filter_keys, |m| {
-        if let Some(cb) = owns_cb {
-            let mut ok = false;
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: invokes SIFT_HOST_TRY-guarded C callback.
-            let st = unsafe { cb(owns_arg, m, &mut ok, &mut eb) };
-            super::status_to_err(st, &eb)?;
-            Ok::<_, sift_host::SiftError>(ok)
-        } else {
-            Ok(true)
-        }
-    })?;
-    // SAFETY: output buffers cover `nr >= out_m.len()`.
-    unsafe {
+        );
+        let (out_m, out_r) = filter_added_granule_members(ms, mn, ex, lv, filter_keys, |m| {
+            if let Some(cb) = owns_cb {
+                let mut ok = false;
+                let mut eb = SiftErrBuf::zeroed();
+                let st = cb(owns_arg, m, &mut ok, &mut eb);
+                super::status_to_err(st, &eb)?;
+                Ok::<_, sift_host::SiftError>(ok)
+            } else {
+                Ok(true)
+            }
+        })?;
+
         if !out_m.is_empty() {
             sift_pg_base::guard::write_slice(members_out, out_m.as_ref());
             sift_pg_base::guard::write_slice(rows_out, out_r.as_ref());
         }
         *n_out = out_m.len() as u32;
+
+        Ok(())
     }
-    Ok(())
 }

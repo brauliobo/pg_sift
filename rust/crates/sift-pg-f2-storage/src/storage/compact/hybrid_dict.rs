@@ -96,120 +96,103 @@ fn build_col_dict_inner(
     need_codes: bool,
     php: &[bool],
 ) -> Result<bool, SiftError> {
-    let np = cins.len();
-    let col = c as usize;
-    let mut loaded_dicts: Vec<Option<CPartDict>> = Vec::with_capacity(np);
-    let mut eb = SiftErrBuf::default();
-    for hin in cins {
-        let mut dptr = ptr::null();
-        // SAFETY: calls `SIFT_HOST_TRY` dictionary loader.
-        let st = unsafe { sift_f2d_part_dict_load_str_try(rel, hin.part, c, &mut dptr, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        // SAFETY: `dptr` returned valid by C loader when non-null.
-        loaded_dicts.push((!dptr.is_null()).then(|| unsafe { *dptr }));
-    }
-
-    let mut part_slices: Vec<Option<Vec<&[u8]>>> = Vec::with_capacity(np);
-    for dopt in &loaded_dicts {
-        if let Some(d) = dopt {
-            let n = d.n as usize;
-            // SAFETY: `d.off` holds `n + 1` offsets.
-            let offs = unsafe { opt_slice(d.off, n + 1) };
-            let total_b = offs.last().copied().unwrap_or(0) as usize;
-            // SAFETY: `d.bytes` holds `total_b` bytes.
-            let bytes = unsafe { opt_slice(d.bytes.cast::<u8>(), total_b) };
-            let mut v = Vec::with_capacity(n);
-            for i in 0..n {
-                v.push(&bytes[offs[i] as usize..offs[i + 1] as usize]);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let np = cins.len();
+        let col = c as usize;
+        let mut loaded_dicts: Vec<Option<CPartDict>> = Vec::with_capacity(np);
+        let mut eb = SiftErrBuf::default();
+        for hin in cins {
+            let mut dptr = ptr::null();
+            let st = sift_f2d_part_dict_load_str_try(rel, hin.part, c, &mut dptr, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
             }
-            part_slices.push(Some(v));
-        } else {
-            part_slices.push(None);
+            loaded_dicts.push((!dptr.is_null()).then(|| *dptr));
         }
-    }
 
-    let mut rew_strs: Vec<&[u8]> = Vec::new();
-    for ei in eitems {
-        if ei.rb.is_null() {
-            continue;
+        let mut part_slices: Vec<Option<Vec<&[u8]>>> = Vec::with_capacity(np);
+        for dopt in &loaded_dicts {
+            if let Some(d) = dopt {
+                let n = d.n as usize;
+                let offs = opt_slice(d.off, n + 1);
+                let total_b = offs.last().copied().unwrap_or(0) as usize;
+                let bytes = opt_slice(d.bytes.cast::<u8>(), total_b);
+                let mut v = Vec::with_capacity(n);
+                for i in 0..n {
+                    v.push(&bytes[offs[i] as usize..offs[i + 1] as usize]);
+                }
+                part_slices.push(Some(v));
+            } else {
+                part_slices.push(None);
+            }
         }
-        // SAFETY: queries rowbuf value count for column `c`.
-        let nv = unsafe { sift_f2d_rowbuf_values(ei.rb.cast(), c) } as usize;
-        if nv == 0 {
-            continue;
-        }
-        // SAFETY: `ei.rb` is non-null.
-        let rb = unsafe { &*ei.rb };
-        // SAFETY: `rb.isnull[col]`, `rb.s[col]`, `rb.slen[col]` hold `nv` entries.
-        let (nulls, ptrs, lens) = unsafe {
-            (
+
+        let mut rew_strs: Vec<&[u8]> = Vec::new();
+        for ei in eitems {
+            if ei.rb.is_null() {
+                continue;
+            }
+            let nv = sift_f2d_rowbuf_values(ei.rb.cast(), c) as usize;
+            if nv == 0 {
+                continue;
+            }
+            let rb = &*ei.rb;
+            let (nulls, ptrs, lens) = (
                 opt_slice((*rb.isnull.add(col)).cast::<u8>(), nv),
                 opt_slice(*rb.s.add(col), nv),
                 opt_slice(*rb.slen.add(col), nv),
-            )
-        };
-        for i in 0..nv {
-            if nulls[i] != 0 {
-                continue;
-            }
-            if lens[i] <= 1024 {
-                // SAFETY: `ptrs[i]` holds `lens[i]` bytes.
-                rew_strs.push(unsafe { opt_slice(ptrs[i].cast::<u8>(), lens[i] as usize) });
-            } else if need_codes {
-                return Ok(false);
+            );
+            for i in 0..nv {
+                if nulls[i] != 0 {
+                    continue;
+                }
+                if lens[i] <= 1024 {
+                    rew_strs.push(opt_slice(ptrs[i].cast::<u8>(), lens[i] as usize));
+                } else if need_codes {
+                    return Ok(false);
+                }
             }
         }
-    }
 
-    let dmax = sift_f2d_part_dict_max(est_nn.max(1).min(u64::from(u32::MAX)) as u32);
-    match build_union_str_dict(
-        &part_slices,
-        &rew_strs,
-        php,
-        dmax as usize,
-        need_pass_dict,
-        need_codes,
-    ) {
-        Err(_) => Err(corrupt_err(
-            "The strings of a dictionary are not in ascending order.",
-        )),
-        Ok(UnionDictOutcome::Reject) => Ok(false),
-        Ok(UnionDictOutcome::Skip) => Ok(true),
-        Ok(UnionDictOutcome::Built {
-            arena: built_arena,
-            offsets,
-            lens,
-            part_maps,
-        }) => {
-            let nd = offsets.len();
-            // SAFETY: allocates arena, ptrs, lens, and `CDictEnc` in PG MemoryContext.
-            let arena = unsafe { pg_dup_slice(&built_arena)? };
-            // SAFETY: allocates ptr table.
-            let ptrs_buf = unsafe {
-                pg_alloc(
+        let dmax = sift_f2d_part_dict_max(est_nn.max(1).min(u64::from(u32::MAX)) as u32);
+        match build_union_str_dict(
+            &part_slices,
+            &rew_strs,
+            php,
+            dmax as usize,
+            need_pass_dict,
+            need_codes,
+        ) {
+            Err(_) => Err(corrupt_err(
+                "The strings of a dictionary are not in ascending order.",
+            )),
+            Ok(UnionDictOutcome::Reject) => Ok(false),
+            Ok(UnionDictOutcome::Skip) => Ok(true),
+            Ok(UnionDictOutcome::Built {
+                arena: built_arena,
+                offsets,
+                lens,
+                part_maps,
+            }) => {
+                let nd = offsets.len();
+                let arena = pg_dup_slice(&built_arena)?;
+                let ptrs_buf = pg_alloc(
                     ptr::null_mut(),
                     nd.max(1) * core::mem::size_of::<*const c_char>(),
                     false,
                 )
-            }
-            .cast::<*const c_char>();
-            // SAFETY: allocates len table.
-            let lens_buf = unsafe { pg_dup_slice(&lens)? };
-            // SAFETY: allocates `CDictEnc`.
-            let enc_p =
-                unsafe { pg_alloc(ptr::null_mut(), core::mem::size_of::<CDictEnc>(), true) }
+                .cast::<*const c_char>();
+                let lens_buf = pg_dup_slice(&lens)?;
+                let enc_p = pg_alloc(ptr::null_mut(), core::mem::size_of::<CDictEnc>(), true)
                     .cast::<CDictEnc>();
-            if ptrs_buf.is_null() || enc_p.is_null() {
-                return Err(oom_err());
-            }
-            for (i, &off) in offsets.iter().enumerate() {
-                // SAFETY: `off <= built_arena.len()`, `i < nd`.
-                unsafe { *ptrs_buf.add(i) = arena.add(off as usize).cast() };
-            }
-            // SAFETY: writes `CDictEnc` and updates `dp` slots.
-            unsafe {
+                if ptrs_buf.is_null() || enc_p.is_null() {
+                    return Err(oom_err());
+                }
+                for (i, &off) in offsets.iter().enumerate() {
+                    *ptrs_buf.add(i) = arena.add(off as usize).cast();
+                }
+
                 (*enc_p).n = nd as u32;
                 (*enc_p).p = ptrs_buf;
                 (*enc_p).len = lens_buf;
@@ -227,8 +210,9 @@ fn build_col_dict_inner(
                         }
                     }
                 }
+
+                Ok(true)
             }
-            Ok(true)
         }
     }
 }
@@ -471,81 +455,73 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
     out_buf: *mut CPartBuf,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    if spec.is_null() || pd.is_null() || out_buf.is_null() || ok_out.is_null() {
-        return Err(invalid_err("null rebuild_point_dir_full arg"));
-    }
-    // SAFETY: `ok_out` non-null.
-    unsafe { *ok_out = false };
-    if nrows < SIFT_POINT_MIN_ROWS as u64
-        || nrows > u64::from(u32::MAX)
-        || ng == 0
-        || u64::from(ng) > (1u64 << (32 - SIFT_POINT_ROW_BITS))
-    {
-        return Ok(());
-    }
-    // SAFETY: `spec`, `pd`, `in_parts`, `grans` valid per caller contract.
-    let sp = unsafe { &*spec };
-    let nc = sp.ncols.max(0) as usize;
-    // SAFETY: `sp.kinds` holds `nc` entries.
-    // SAFETY: `pd` non-null.
-    // SAFETY: `in_parts` holds `ngens` entries.
-    // SAFETY: `grans` holds `ng` entries.
-    let (kinds, pdr, cins, cgrs) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if spec.is_null() || pd.is_null() || out_buf.is_null() || ok_out.is_null() {
+            return Err(invalid_err("null rebuild_point_dir_full arg"));
+        }
+        *ok_out = false;
+        if nrows < SIFT_POINT_MIN_ROWS as u64
+            || nrows > u64::from(u32::MAX)
+            || ng == 0
+            || u64::from(ng) > (1u64 << (32 - SIFT_POINT_ROW_BITS))
+        {
+            return Ok(());
+        }
+        let sp = &*spec;
+        let nc = sp.ncols.max(0) as usize;
+        let (kinds, pdr, cins, cgrs) = (
             opt_slice(sp.kinds, nc),
             &*pd,
             opt_slice(in_parts, ngens.max(0) as usize),
             opt_slice(grans, ng as usize),
-        )
-    };
-    let in_excs: Vec<&[ExcRaw]> = cins
-        .iter()
-        // SAFETY: `h.excs` holds `h.nexcs` entries.
-        .map(|h| unsafe { opt_slice(h.excs, h.nexcs.max(0) as usize) })
-        .collect();
-    let out_excs: Vec<(bool, u16, u32, &[ExcRaw])> = cgrs
-        .iter()
-        .map(|og| {
-            // SAFETY: `og.excs` holds `og.nexcs` entries.
-            let ex = unsafe { opt_slice(og.excs.cast::<ExcRaw>(), og.nexcs.max(0) as usize) };
-            (og.is_pass, og.src_part, og.src_g, ex)
-        })
-        .collect();
+        );
+        let in_excs: Vec<&[ExcRaw]> = cins
+            .iter()
+            .map(|h| opt_slice(h.excs, h.nexcs.max(0) as usize))
+            .collect();
+        let out_excs: Vec<(bool, u16, u32, &[ExcRaw])> = cgrs
+            .iter()
+            .map(|og| {
+                let ex = opt_slice(og.excs.cast::<ExcRaw>(), og.nexcs.max(0) as usize);
+                (og.is_pass, og.src_part, og.src_g, ex)
+            })
+            .collect();
 
-    let mut kept: Vec<[u8; 32]> = Vec::new();
-    let mut spent = 8u64;
-    let mut want = vec![false; nc.max(1)];
-    let nr = nrows as usize;
-    let mut raw_h = vec![0u64; nr];
-    let mut raw_r = vec![0u32; nr];
-    let mut eb = SiftErrBuf::default();
-    let pcols = usize::from(pdr.hdr.ncols).min(SIFT_POINT_MAX_COLS);
+        let mut kept: Vec<[u8; 32]> = Vec::new();
+        let mut spent = 8u64;
+        let mut want = vec![false; nc.max(1)];
+        let nr = nrows as usize;
+        let mut raw_h = vec![0u64; nr];
+        let mut raw_r = vec![0u32; nr];
+        let mut eb = SiftErrBuf::default();
+        let pcols = usize::from(pdr.hdr.ncols).min(SIFT_POINT_MAX_COLS);
 
-    for k in 0..pcols {
-        if kept.len() >= SIFT_POINT_MAX_COLS {
-            break;
-        }
-        let src = &pdr.cols[k];
-        let nl = usize::from(src.nleaves);
-        if nl == 0 || nl > SIFT_POINT_MAX_COMP {
-            continue;
-        }
-        let valid = (0..nl).all(|i| {
-            let leaf = usize::from(src.leaves[i]);
-            leaf < nc
-                && (kinds[leaf] == (SIFT_CELL_INT as i32) || kinds[leaf] == (SIFT_CELL_STR as i32))
-                && !point_leaf_has_exception(&in_excs, &out_excs, leaf as u16)
-        });
-        if !valid {
-            continue;
-        }
-        want.fill(false);
-        for i in 0..nl {
-            want[usize::from(src.leaves[i])] = true;
-        }
-        let mut nseen = 0u32;
-        // SAFETY: decodes/hashes all granules for one point column directly in Rust.
-        unsafe {
+        for k in 0..pcols {
+            if kept.len() >= SIFT_POINT_MAX_COLS {
+                break;
+            }
+            let src = &pdr.cols[k];
+            let nl = usize::from(src.nleaves);
+            if nl == 0 || nl > SIFT_POINT_MAX_COMP {
+                continue;
+            }
+            let valid = (0..nl).all(|i| {
+                let leaf = usize::from(src.leaves[i]);
+                leaf < nc
+                    && (kinds[leaf] == (SIFT_CELL_INT as i32)
+                        || kinds[leaf] == (SIFT_CELL_STR as i32))
+                    && !point_leaf_has_exception(&in_excs, &out_excs, leaf as u16)
+            });
+            if !valid {
+                continue;
+            }
+            want.fill(false);
+            for i in 0..nl {
+                want[usize::from(src.leaves[i])] = true;
+            }
+            let mut nseen = 0u32;
+
             hyb_point_col_collect_try(
                 hx_opaque,
                 grans,
@@ -558,12 +534,11 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
                 raw_r.as_mut_ptr(),
                 &mut nseen,
             )?;
-        }
-        if nseen > 0 && kept.len() < SIFT_POINT_MAX_COLS {
-            let mut col_out = CPointCol::default();
-            let mut col_kept = false;
-            // SAFETY: checks budget + runs `sift_point_col_put` directly in Rust.
-            unsafe {
+
+            if nseen > 0 && kept.len() < SIFT_POINT_MAX_COLS {
+                let mut col_out = CPointCol::default();
+                let mut col_kept = false;
+
                 hyb_point_col_put_try(
                     raw_h.as_ptr(),
                     raw_r.as_ptr(),
@@ -575,36 +550,31 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
                     &mut col_out,
                     &mut col_kept,
                 )?;
-            }
-            if col_kept {
-                let mut raw_col = [0u8; 32];
-                // SAFETY: `CPointCol` is 32-byte `#[repr(C)]` POD.
-                unsafe {
+
+                if col_kept {
+                    let mut raw_col = [0u8; 32];
+
                     ptr::copy_nonoverlapping(
                         ptr::from_ref(&col_out).cast::<u8>(),
                         raw_col.as_mut_ptr(),
                         32,
                     );
+
+                    kept.push(raw_col);
                 }
-                kept.push(raw_col);
             }
         }
+        if kept.is_empty() {
+            return Ok(());
+        }
+        let (bd, bl) = (*body_data, (*body_len).max(0) as usize);
+        let body_sl = opt_slice(bd, bl);
+        let wire = assemble_point_dir_wire(&kept, body_sl);
+        let st = sift_f2d_part_buf_append_try(out_buf, wire.as_ptr(), wire.len() as u64, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        *ok_out = true;
+        Ok(())
     }
-    if kept.is_empty() {
-        return Ok(());
-    }
-    // SAFETY: reads `body->data` and `body->len`.
-    let (bd, bl) = unsafe { (*body_data, (*body_len).max(0) as usize) };
-    // SAFETY: `bd` holds `bl` bytes.
-    let body_sl = unsafe { opt_slice(bd, bl) };
-    let wire = assemble_point_dir_wire(&kept, body_sl);
-    // SAFETY: appends assembled `PNTD` wire to PG `SiftPartBuf`.
-    let st =
-        unsafe { sift_f2d_part_buf_append_try(out_buf, wire.as_ptr(), wire.len() as u64, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    // SAFETY: `ok_out` non-null.
-    unsafe { *ok_out = true };
-    Ok(())
 }

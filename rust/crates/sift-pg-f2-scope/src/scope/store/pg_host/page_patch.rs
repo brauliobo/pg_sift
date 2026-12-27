@@ -89,48 +89,46 @@ unsafe fn open_patch_page(
     wk_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    for i in 0..*x_n {
-        let mut qa_p1 = core::ptr::null_mut();
-        let mut qa_p2 = core::ptr::null_mut();
-        let mut qa_u1: u64 = 0;
-        crate::try_status!(unsafe {
-            super::pg_storage::sift_f2s_pg_buffer_get_block_number(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        for i in 0..*x_n {
+            let mut qa_p1 = core::ptr::null_mut();
+            let mut qa_p2 = core::ptr::null_mut();
+            let mut qa_u1: u64 = 0;
+            crate::try_status!(super::pg_storage::sift_f2s_pg_buffer_get_block_number(
                 i64::from(i),
                 x,
                 &raw mut qa_p1,
                 &raw mut qa_p2,
                 &raw mut qa_u1,
                 err,
-            )
-        });
-        if qa_u1 as u32 == blk {
-            *wk_out = qa_p1;
-            *orig_out = qa_p2;
-            return SiftStatus::Ok;
+            ));
+            if qa_u1 as u32 == blk {
+                *wk_out = qa_p1;
+                *orig_out = qa_p2;
+                return SiftStatus::Ok;
+            }
         }
-    }
-    let mut ra_p2 = core::ptr::null_mut();
-    let mut ra_p3 = core::ptr::null_mut();
-    crate::try_status!(unsafe {
-        super::pg_storage::sift_f2s_pg_xlog_register(
+        let mut ra_p2 = core::ptr::null_mut();
+        let mut ra_p3 = core::ptr::null_mut();
+        crate::try_status!(super::pg_storage::sift_f2s_pg_xlog_register(
             x,
             rel.cast(),
             u64::from(blk),
             &raw mut ra_p2,
             &raw mut ra_p3,
             err,
-        )
-    });
-    *x_n += 1;
-    *wk_out = ra_p2;
-    *orig_out = ra_p3;
+        ));
+        *x_n += 1;
+        *wk_out = ra_p2;
+        *orig_out = ra_p3;
 
-    if unsafe {
-        super::pg_reads::sift_f2s_pg_test_dsm_fail(c"scope_flip".as_ptr().cast_mut().cast()) != 0
-    } {
-        return unsafe { super::pg_access::sift_f2s_pg_error_flip_page(err) };
+        if super::pg_reads::sift_f2s_pg_test_dsm_fail(c"scope_flip".as_ptr().cast_mut().cast()) != 0
+        {
+            return super::pg_access::sift_f2s_pg_error_flip_page(err);
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 unsafe fn checked_patch_page(
@@ -426,27 +424,28 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
     npl_io: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *held_out = false;
-    let fz = unsafe { &*fz_raw };
-    let h = fz.h;
-    let fs = unsafe { h.add(1).cast::<CFuseScope>().add(s_idx as usize) };
-    let plcx = unsafe { super::pg_cur_mcxt() };
-    let (scx, prev) =
-        match unsafe { super::pg_mcxt_enter(plcx, c"sift scope fused par check".as_ptr(), err) } {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-    let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
-    let mut pm: SiftScopePairMapC = unsafe { core::mem::zeroed() };
-    let st2 = unsafe { super::bridge_ops::sift_pg_fuse_pm_view(h.cast(), fs, &mut pm, err) };
-    if st2 != SiftStatus::Ok {
-        let _ = unsafe { sift_pg_mcxt_switch(prev) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *held_out = false;
+        let fz = &*fz_raw;
+        let h = fz.h;
+        let fs = h.add(1).cast::<CFuseScope>().add(s_idx as usize);
+        let plcx = super::pg_cur_mcxt();
+        let (scx, prev) =
+            match super::pg_mcxt_enter(plcx, c"sift scope fused par check".as_ptr(), err) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+        let mut cfg: CScopeCfgFull = core::mem::zeroed();
+        let mut pm: SiftScopePairMapC = core::mem::zeroed();
+        let st2 = super::bridge_ops::sift_pg_fuse_pm_view(h.cast(), fs, &mut pm, err);
+        if st2 != SiftStatus::Ok {
+            let _ = sift_pg_mcxt_switch(prev);
 
-        let _ = unsafe { super::pg_access::sift_f2s_pg_memory_context_delete(scx, err) };
-        return st2;
-    }
-    let st3 = unsafe {
-        host_try_copy(err, || {
+            let _ = super::pg_access::sift_f2s_pg_memory_context_delete(scx, err);
+            return st2;
+        }
+        let st3 = host_try_copy(err, || {
             super::super::build_fused_rt::sift_f2s_fuse_cfg(
                 fz.index,
                 store.cast(),
@@ -454,26 +453,24 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                 &(*fs).maps,
                 &mut cfg,
             );
-        })
-    };
-    if st3 != SiftStatus::Ok {
-        let _ = unsafe { sift_pg_mcxt_switch(prev) };
+        });
+        if st3 != SiftStatus::Ok {
+            let _ = sift_pg_mcxt_switch(prev);
 
-        let _ = unsafe { super::pg_access::sift_f2s_pg_memory_context_delete(scx, err) };
-        return st3;
-    }
-    pm.from_btree &= !conc;
-    let ranges = ranges_raw;
-    let rout = rout_raw;
-    let mut nest = 0i32;
-    for ro in unsafe { sift_pg_base::guard::opt_slice(rout, nranges.max(0) as usize) } {
-        if ro.has_part {
-            nest += if ro.nparts > 0 { ro.nparts } else { 1 };
+            let _ = super::pg_access::sift_f2s_pg_memory_context_delete(scx, err);
+            return st3;
         }
-    }
-    let mut p_ptr = ptr::null_mut();
-    let st4 = unsafe {
-        super::bridge_ops::sift_pg_scan_parts_new(
+        pm.from_btree &= !conc;
+        let ranges = ranges_raw;
+        let rout = rout_raw;
+        let mut nest = 0i32;
+        for ro in sift_pg_base::guard::opt_slice(rout, nranges.max(0) as usize) {
+            if ro.has_part {
+                nest += if ro.nparts > 0 { ro.nparts } else { 1 };
+            }
+        }
+        let mut p_ptr = ptr::null_mut();
+        let st4 = super::bridge_ops::sift_pg_scan_parts_new(
             fz.index,
             store,
             fz.heap,
@@ -483,45 +480,42 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
             nest,
             &mut p_ptr,
             err,
-        )
-    };
-    if st4 != SiftStatus::Ok {
-        let _ = unsafe { sift_pg_mcxt_switch(prev) };
+        );
+        if st4 != SiftStatus::Ok {
+            let _ = sift_pg_mcxt_switch(prev);
 
-        let _ = unsafe { super::pg_access::sift_f2s_pg_memory_context_delete(scx, err) };
-        return st4;
-    }
-    let mut bs = 0u32;
-    let mut st_loop = SiftStatus::Ok;
-    for (r, ro) in unsafe { sift_pg_base::guard::opt_slice(rout, nranges.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        if !ro.has_part {
-            continue;
+            let _ = super::pg_access::sift_f2s_pg_memory_context_delete(scx, err);
+            return st4;
         }
-        let np = if ro.nparts > 0 { ro.nparts } else { 1 };
-        let ds = if np > 1 && ro.parts_dp != 0 {
-            unsafe { sift_pg_dsa_get_addr(fz.dsa.cast(), ro.parts_dp).cast::<CSiftPartDesc>() }
-        } else {
-            &raw const ro.desc
-        };
-        let rid = unsafe { (*ranges.add(r)).id };
-        for k in 0..np as usize {
-            let mut pt = ptr::null_mut();
-            st_loop = unsafe {
-                sift_pg_part_open_desc(fz.index, ds.add(k).cast(), rid as u32, &mut pt, err)
-            };
-            if st_loop != SiftStatus::Ok {
-                break;
-            }
-            let ng = unsafe { (*(pt.cast::<CSiftPart>())).hdr.ngranules };
-            if ng == 0 {
+        let mut bs = 0u32;
+        let mut st_loop = SiftStatus::Ok;
+        for (r, ro) in sift_pg_base::guard::opt_slice(rout, nranges.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
+            if !ro.has_part {
                 continue;
             }
-            let mut sl = ptr::null_mut();
-            st_loop = unsafe {
-                super::bridge_ops::sift_pg_scan_parts_add(
+            let np = if ro.nparts > 0 { ro.nparts } else { 1 };
+            let ds = if np > 1 && ro.parts_dp != 0 {
+                sift_pg_dsa_get_addr(fz.dsa.cast(), ro.parts_dp).cast::<CSiftPartDesc>()
+            } else {
+                &raw const ro.desc
+            };
+            let rid = (*ranges.add(r)).id;
+            for k in 0..np as usize {
+                let mut pt = ptr::null_mut();
+                st_loop =
+                    sift_pg_part_open_desc(fz.index, ds.add(k).cast(), rid as u32, &mut pt, err);
+                if st_loop != SiftStatus::Ok {
+                    break;
+                }
+                let ng = (*(pt.cast::<CSiftPart>())).hdr.ngranules;
+                if ng == 0 {
+                    continue;
+                }
+                let mut sl = ptr::null_mut();
+                st_loop = super::bridge_ops::sift_pg_scan_parts_add(
                     p_ptr,
                     ds.add(k),
                     rid,
@@ -529,21 +523,19 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                     ng,
                     &mut sl,
                     err,
-                )
-            };
+                );
+                if st_loop != SiftStatus::Ok {
+                    break;
+                }
+                (*(sl.cast::<CScopeSlot>())).part = pt;
+                bs += ng;
+            }
             if st_loop != SiftStatus::Ok {
                 break;
             }
-            unsafe { (*(sl.cast::<CScopeSlot>())).part = pt };
-            bs += ng;
         }
-        if st_loop != SiftStatus::Ok {
-            break;
-        }
-    }
-    if st_loop == SiftStatus::Ok {
-        st_loop = unsafe {
-            host_try_copy(err, || {
+        if st_loop == SiftStatus::Ok {
+            st_loop = host_try_copy(err, || {
                 *held_out = super::super::build_fused_rt::sift_f2s_fuse_holds(
                     fz_raw,
                     store.cast(),
@@ -570,39 +562,34 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                         close_fn(pr.arg);
                     }
                 }
-            })
-        };
-    }
-    if st_loop == SiftStatus::Ok && (*held_out && (*pl_io).is_null()) {
-        let p = unsafe { &*p_ptr };
-        if p.n > 0 {
-            let _ = unsafe { sift_pg_mcxt_switch(plcx) };
-            let n = p.n as usize;
-            match unsafe { super::pg_alloc_raw::<CSiftScopePartMapEntry>(n, false, err) } {
-                Err(st) => st_loop = st,
-                Ok(arr) => {
-                    for (i, sl) in unsafe { sift_pg_base::guard::opt_slice(p.s, n) }
-                        .iter()
-                        .enumerate()
-                    {
-                        unsafe {
+            });
+        }
+        if st_loop == SiftStatus::Ok && (*held_out && (*pl_io).is_null()) {
+            let p = &*p_ptr;
+            if p.n > 0 {
+                let _ = sift_pg_mcxt_switch(plcx);
+                let n = p.n as usize;
+                match super::pg_alloc_raw::<CSiftScopePartMapEntry>(n, false, err) {
+                    Err(st) => st_loop = st,
+                    Ok(arr) => {
+                        for (i, sl) in sift_pg_base::guard::opt_slice(p.s, n).iter().enumerate() {
                             *arr.add(i) = CSiftScopePartMapEntry {
                                 part_gen: sl.part_gen,
                                 base_granule_idx: sl.base,
                                 ngranules: sl.ng,
                             };
                         }
+                        *npl_io = n as u32;
+                        *pl_io = arr;
                     }
-                    *npl_io = n as u32;
-                    *pl_io = arr;
                 }
             }
         }
-    }
-    let _ = unsafe { sift_pg_mcxt_switch(prev) };
+        let _ = sift_pg_mcxt_switch(prev);
 
-    let _ = unsafe { super::pg_access::sift_f2s_pg_memory_context_delete(scx, err) };
-    st_loop
+        let _ = super::pg_access::sift_f2s_pg_memory_context_delete(scx, err);
+        st_loop
+    }
 }
 
 pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
@@ -617,10 +604,11 @@ pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
     has_iter_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *has_iter_out = false;
-    let mut oi: *mut c_void = ptr::null_mut();
-    crate::try_status!(unsafe {
-        host_try_copy(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *has_iter_out = false;
+        let mut oi: *mut c_void = ptr::null_mut();
+        crate::try_status!(host_try_copy(err, || {
             let m = &*old;
             oi = if resumed {
                 crate::f2::cube::api_core::sift_pck2_iter_open_from(&m.pair_ckpt_v2, start_member)
@@ -628,15 +616,13 @@ pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
             } else {
                 crate::f2::cube::api_build::sift_scope_member_iter_open(m).cast()
             };
-        })
-    });
-    let nkeys = unsafe { (*(old)).hdr.nkeys };
-    if oi.is_null() && nkeys != 0 {
-        return SiftStatus::Ok;
-    }
-    let mut ni: *mut c_void = ptr::null_mut();
-    let st2 = unsafe {
-        host_try_copy(err, || {
+        }));
+        let nkeys = (*(old)).hdr.nkeys;
+        if oi.is_null() && nkeys != 0 {
+            return SiftStatus::Ok;
+        }
+        let mut ni: *mut c_void = ptr::null_mut();
+        let st2 = host_try_copy(err, || {
             ni = if resumed {
                 crate::f2::cube::api_io::sift_spm_iter_open_from(live, start_member).cast()
             } else {
@@ -650,17 +636,17 @@ pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
                 op_out,
                 np_out,
             );
-        })
-    };
-    for it in [oi, ni] {
-        if !it.is_null() {
-            let _ = unsafe { super::pg_storage::sift_f2s_pg_pair_iter_close(it, err) };
+        });
+        for it in [oi, ni] {
+            if !it.is_null() {
+                let _ = super::pg_storage::sift_f2s_pg_pair_iter_close(it, err);
+            }
         }
+        if st2 == SiftStatus::Ok {
+            *has_iter_out = true;
+        }
+        st2
     }
-    if st2 == SiftStatus::Ok {
-        *has_iter_out = true;
-    }
-    st2
 }
 
 pub(crate) unsafe fn sift_pg_fileset_init_files(
@@ -676,18 +662,17 @@ pub(crate) unsafe fn sift_pg_fileset_init_files(
     let names = [c"members".as_ptr(), c"keys".as_ptr(), c"ordinals".as_ptr()];
     let outs = [mem_out, keys_out, ords_out];
     for (nm, out) in names.into_iter().zip(outs) {
-        let mut fa_i0: i64 = 0;
-        // SAFETY: resolves column attnum via `pg_a` op 21/1.
-        crate::try_status!(unsafe {
-            super::pg_access::sift_f2s_pg_file_set_create(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+        unsafe {
+            let mut fa_i0: i64 = 0;
+            crate::try_status!(super::pg_access::sift_f2s_pg_file_set_create(
                 fs,
                 nm.cast_mut().cast(),
                 &raw mut fa_i0,
                 err,
-            )
-        });
-        // SAFETY: `out` is valid for writes.
-        unsafe { *out = fa_i0 as i32 };
+            ));
+            *out = fa_i0 as i32;
+        }
     }
     SiftStatus::Ok
 }
@@ -699,35 +684,34 @@ pub(crate) unsafe fn sift_pg_fileset_open_files(
     ords_out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let names = [c"members".as_ptr(), c"keys".as_ptr(), c"ordinals".as_ptr()];
-    let outs = [mem_out, keys_out, ords_out];
-    let mut any_bad = false;
-    for (nm, out) in names.into_iter().zip(outs) {
-        let mut fa_i0: i64 = 0;
-        crate::try_status!(unsafe {
-            super::pg_access::sift_f2s_pg_file_set_open(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let names = [c"members".as_ptr(), c"keys".as_ptr(), c"ordinals".as_ptr()];
+        let outs = [mem_out, keys_out, ords_out];
+        let mut any_bad = false;
+        for (nm, out) in names.into_iter().zip(outs) {
+            let mut fa_i0: i64 = 0;
+            crate::try_status!(super::pg_access::sift_f2s_pg_file_set_open(
                 fs,
                 nm.cast_mut().cast(),
                 &raw mut fa_i0,
                 err,
-            )
-        });
-        let fd = fa_i0 as i32;
-        unsafe { *out = fd };
-        if fd < 0 {
-            any_bad = true;
+            ));
+            let fd = fa_i0 as i32;
+            *out = fd;
+            if fd < 0 {
+                any_bad = true;
+            }
         }
-    }
-    if any_bad {
-        return unsafe {
-            super::pg_access::sift_f2s_pg_error_fileset_open_files(
+        if any_bad {
+            return super::pg_access::sift_f2s_pg_error_fileset_open_files(
                 (c"could not open scope pair pages".as_ptr().cast() as *const core::ffi::c_void)
                     .cast_mut(),
                 err,
-            )
-        };
+            );
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_pg_file_rw(

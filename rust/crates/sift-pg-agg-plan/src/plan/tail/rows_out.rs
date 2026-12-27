@@ -184,164 +184,164 @@ fn rows_out_ext(
     d: i32,
     in_i32: &[i32],
 ) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    let mut col = zero_col();
-    match d {
-        1 => out[0] = window_aggref(a)?,
-        2 => {
-            // SAFETY: `p` is valid.
-            let ap = unsafe { &mut *p };
-            let w0 = node_get(39, a, 0);
-            if b == 0 {
-                let msg =
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut out = [0u64; 4];
+        let mut col = zero_col();
+        match d {
+            1 => out[0] = window_aggref(a)?,
+            2 => {
+                let ap = &mut *p;
+                let w0 = node_get(39, a, 0);
+                if b == 0 {
+                    let msg =
                     b"a window has PARTITION BY, ORDER BY or a frame that is not all the rows\0";
-                let _ = invoke::call!(
-                    sift_agg_arm_refused_by,
-                    void_ptr_u32_ptr,
-                    p2u(SIFT_AGG_ARM_TOPN.as_ptr()),
-                    u64::from(AGG_REFUSE_TOPN_SHAPE),
-                    p2u(msg.as_ptr())
-                )?;
-                return Ok(out);
+                    let _ = invoke::call!(
+                        sift_agg_arm_refused_by,
+                        void_ptr_u32_ptr,
+                        p2u(SIFT_AGG_ARM_TOPN.as_ptr()),
+                        u64::from(AGG_REFUSE_TOPN_SHAPE),
+                        p2u(msg.as_ptr())
+                    )?;
+                    return Ok(out);
+                }
+                let fnoid = w0[0] & 0xFFFF_FFFF;
+                if ((w0[1] >> 32) & 1) == 0 {
+                    let fnm = pg_try(69, &[fnoid])?[0];
+                    let msg = pg_try(126, &[0, fnm, 0, 10])?[0];
+                    let _ = invoke::call!(
+                        sift_agg_arm_refused_by,
+                        void_ptr_u32_ptr,
+                        p2u(SIFT_AGG_ARM_TOPN.as_ptr()),
+                        u64::from(AGG_REFUSE_TOPN_SHAPE),
+                        msg
+                    )?;
+                    return Ok(out);
+                }
+                let ag = window_aggref(a)?;
+                if !compile_agg_native_impl(p, ag)? {
+                    let fnm = pg_try(69, &[fnoid])?[0];
+                    let msg = pg_try(126, &[0, fnm, 0, 11])?[0];
+                    let _ = invoke::call!(
+                        sift_agg_arm_refused_by,
+                        void_ptr_u32_ptr,
+                        p2u(SIFT_AGG_ARM_TOPN.as_ptr()),
+                        u64::from(AGG_REFUSE_AGGREGATE),
+                        msg
+                    )?;
+                    return Ok(out);
+                }
+                let rel0 = node_get(48, p2u(ap.rel), 0);
+                let relid = node_get(
+                    2,
+                    pg_try(116, &[rel0[0] & 0xFFFF, p2u(ap.root), 0, 0, 8])?[0],
+                    0,
+                )[1];
+                let named = copy_object(ag)?;
+                let vnos = pg_try(51, &[p2u(ap.root), ag, u64::MAX, 1])?[0];
+                let desc = if !bms_is_subset(vnos, rel0[1])? {
+                    invoke::call!(
+                        sift_agg_deparse_planning,
+                        ptr_ptr_ptr_bool,
+                        p2u(ap.root),
+                        ag,
+                        1
+                    )?
+                } else {
+                    let _ = pg_try(47, &[named, rel0[0] & 0xFFFF, 1, 0, 1])?;
+                    pg_try(57, &[named, relid, 0, 7])?[0]
+                };
+                let snode = pg_try(28, &[desc, 0, 0, 0, 8])?[0];
+                ap.spec.agg_desc = u2p(lappend(p2u(ap.spec.agg_desc), snode)?);
+                let at = ap.spec.naggs - 1;
+                out[0] = u64::from(push_out(
+                    p,
+                    CSiftAggRowOut {
+                        from: SAGG_OUT_TOTAL,
+                        at,
+                    },
+                    c,
+                )?);
             }
-            let fnoid = w0[0] & 0xFFFF_FFFF;
-            if ((w0[1] >> 32) & 1) == 0 {
-                let fnm = pg_try(69, &[fnoid])?[0];
-                let msg = pg_try(126, &[0, fnm, 0, 10])?[0];
-                let _ = invoke::call!(
-                    sift_agg_arm_refused_by,
-                    void_ptr_u32_ptr,
-                    p2u(SIFT_AGG_ARM_TOPN.as_ptr()),
-                    u64::from(AGG_REFUSE_TOPN_SHAPE),
-                    msg
-                )?;
-                return Ok(out);
-            }
-            let ag = window_aggref(a)?;
-            if !compile_agg_native_impl(p, ag)? {
-                let fnm = pg_try(69, &[fnoid])?[0];
-                let msg = pg_try(126, &[0, fnm, 0, 11])?[0];
-                let _ = invoke::call!(
-                    sift_agg_arm_refused_by,
-                    void_ptr_u32_ptr,
-                    p2u(SIFT_AGG_ARM_TOPN.as_ptr()),
-                    u64::from(AGG_REFUSE_AGGREGATE),
-                    msg
-                )?;
-                return Ok(out);
-            }
-            let rel0 = node_get(48, p2u(ap.rel), 0);
-            let relid = node_get(
-                2,
-                pg_try(116, &[rel0[0] & 0xFFFF, p2u(ap.root), 0, 0, 8])?[0],
-                0,
-            )[1];
-            let named = copy_object(ag)?;
-            let vnos = pg_try(51, &[p2u(ap.root), ag, u64::MAX, 1])?[0];
-            let desc = if !bms_is_subset(vnos, rel0[1])? {
-                invoke::call!(
-                    sift_agg_deparse_planning,
-                    ptr_ptr_ptr_bool,
-                    p2u(ap.root),
-                    ag,
-                    1
-                )?
-            } else {
-                let _ = pg_try(47, &[named, rel0[0] & 0xFFFF, 1, 0, 1])?;
-                pg_try(57, &[named, relid, 0, 7])?[0]
-            };
-            let snode = pg_try(28, &[desc, 0, 0, 0, 8])?[0];
-            ap.spec.agg_desc = u2p(lappend(p2u(ap.spec.agg_desc), snode)?);
-            let at = ap.spec.naggs - 1;
-            out[0] = u64::from(push_out(
-                p,
-                CSiftAggRowOut {
-                    from: SAGG_OUT_TOTAL,
-                    at,
-                },
-                c,
-            )?);
-        }
-        3 => {
-            if invoke::call!(
-                sift_agg_score_col,
-                bool_ptr_ptr_ptr,
-                p2u(p),
-                a,
-                p2u(&raw mut col)
-            )? != 0
-            {
-                out[0] = u64::from(push_col_key(p, &col, true, b)?);
-            }
-        }
-        4 => {
-            let ok = dim_wide_ref(p, a, b)?
-                || (invoke::call!(
-                    sift_agg_star_column,
+            3 => {
+                if invoke::call!(
+                    sift_agg_score_col,
                     bool_ptr_ptr_ptr,
                     p2u(p),
                     a,
                     p2u(&raw mut col)
                 )? != 0
-                    && add_dim_key(p, col, SAGG_OUT_KEY, b)?);
-            out[0] = u64::from(ok);
-        }
-        5 => {
-            if compile_sort_key_impl(p, a, &raw mut col)? {
-                out[0] = u64::from(push_col_key(p, &col, true, b)?);
+                {
+                    out[0] = u64::from(push_col_key(p, &col, true, b)?);
+                }
             }
-        }
-        6 => {
-            let rel = plan_rel_impl(p)?;
-            if invoke::call!(sift_agg_values_exact, bool_ptr, p2u(&raw const rel))? != 0
-                && compile_sort_key_impl(p, a, &raw mut col)?
-            {
-                out[0] = u64::from(push_col_key(p, &col, false, b)?);
+            4 => {
+                let ok = dim_wide_ref(p, a, b)?
+                    || (invoke::call!(
+                        sift_agg_star_column,
+                        bool_ptr_ptr_ptr,
+                        p2u(p),
+                        a,
+                        p2u(&raw mut col)
+                    )? != 0
+                        && add_dim_key(p, col, SAGG_OUT_KEY, b)?);
+                out[0] = u64::from(ok);
             }
-        }
-        7 => {
-            out[0] = invoke::call!(
-                sift_agg_score_col,
-                bool_ptr_ptr_ptr,
-                p2u(p),
-                a,
-                p2u(&raw mut col)
-            )?
-        }
-        8 => {
-            // SAFETY: `p` is valid.
-            let ap = unsafe { &*p };
-            out = [
-                node_get(48, p2u(ap.out), 2)[1],
-                node_get(48, p2u(ap.rel), 0)[0] & 0xFFFF,
-                u64::from(ap.rows_from_store),
-                node_get(47, p2u(ap.root), 0)[0],
-            ];
-        }
-        9 => {
-            // SAFETY: `p` is valid.
-            let ap = unsafe { &mut *p };
-            if in_i32[0] == 0 {
-                ap.scan_tlist = core::ptr::null_mut();
-                ap.spec.out = u2p(palloc(
-                    (a as i32).max(1) as usize * core::mem::size_of::<CSiftAggRowOut>(),
-                )?);
-            } else if in_i32[0] == 1 {
-                out[0] = u64::from(push_out(
-                    p,
-                    CSiftAggRowOut {
-                        from: SAGG_OUT_HEAP,
-                        at: 0,
-                    },
+            5 => {
+                if compile_sort_key_impl(p, a, &raw mut col)? {
+                    out[0] = u64::from(push_col_key(p, &col, true, b)?);
+                }
+            }
+            6 => {
+                let rel = plan_rel_impl(p)?;
+                if invoke::call!(sift_agg_values_exact, bool_ptr, p2u(&raw const rel))? != 0
+                    && compile_sort_key_impl(p, a, &raw mut col)?
+                {
+                    out[0] = u64::from(push_col_key(p, &col, false, b)?);
+                }
+            }
+            7 => {
+                out[0] = invoke::call!(
+                    sift_agg_score_col,
+                    bool_ptr_ptr_ptr,
+                    p2u(p),
                     a,
-                )?);
-            } else {
-                out[0] = p2u(ap.scan_tlist);
+                    p2u(&raw mut col)
+                )?
             }
+            8 => {
+                let ap = &*p;
+                out = [
+                    node_get(48, p2u(ap.out), 2)[1],
+                    node_get(48, p2u(ap.rel), 0)[0] & 0xFFFF,
+                    u64::from(ap.rows_from_store),
+                    node_get(47, p2u(ap.root), 0)[0],
+                ];
+            }
+            9 => {
+                let ap = &mut *p;
+                if in_i32[0] == 0 {
+                    ap.scan_tlist = core::ptr::null_mut();
+                    ap.spec.out = u2p(palloc(
+                        (a as i32).max(1) as usize * core::mem::size_of::<CSiftAggRowOut>(),
+                    )?);
+                } else if in_i32[0] == 1 {
+                    out[0] = u64::from(push_out(
+                        p,
+                        CSiftAggRowOut {
+                            from: SAGG_OUT_HEAP,
+                            at: 0,
+                        },
+                        a,
+                    )?);
+                } else {
+                    out[0] = p2u(ap.scan_tlist);
+                }
+            }
+            _ => {}
         }
-        _ => {}
+        Ok(out)
     }
-    Ok(out)
 }
 
 pub fn rows_window_aggs_impl(expr: u64) -> Result<u64, SiftError> {
@@ -730,9 +730,7 @@ pub unsafe fn sift_agg_placeholder_key(
             if !out_n.is_null() {
                 *out_n = u2p(res);
             }
-            if !unmatched.is_null() {
-                *unmatched = unm;
-            }
+            sift_pg_base::guard::write_opt(unmatched, unm);
             Ok(ok)
         })
     }

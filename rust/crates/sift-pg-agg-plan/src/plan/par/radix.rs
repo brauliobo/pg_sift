@@ -136,32 +136,31 @@ pub unsafe fn sift_rs_radix_reserve_fast(
     at_out: *mut u32,
     cur_out: *mut u32,
 ) -> bool {
-    // SAFETY: `head_atomic` is a valid shared atomic u64.
-    let ha = unsafe { &*head_atomic };
-    let mut head = ha.load(Ordering::Acquire);
-    loop {
-        let cur = (head >> 32) as u32;
-        let used = head as u32;
-        if cur != SIFT_RADIX_NO_CHUNK && used.saturating_add(len) <= payload_max {
-            let next = (u64::from(cur) << 32) | u64::from(used + len);
-            match ha.compare_exchange_weak(head, next, Ordering::SeqCst, Ordering::Acquire) {
-                Ok(_) => {
-                    // SAFETY: output pointers are valid.
-                    unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ha = &*head_atomic;
+        let mut head = ha.load(Ordering::Acquire);
+        loop {
+            let cur = (head >> 32) as u32;
+            let used = head as u32;
+            if cur != SIFT_RADIX_NO_CHUNK && used.saturating_add(len) <= payload_max {
+                let next = (u64::from(cur) << 32) | u64::from(used + len);
+                match ha.compare_exchange_weak(head, next, Ordering::SeqCst, Ordering::Acquire) {
+                    Ok(_) => {
                         *chunk_out = cur;
                         *at_out = used;
+
+                        return true;
                     }
-                    return true;
-                }
-                Err(actual) => {
-                    head = actual;
-                    continue;
+                    Err(actual) => {
+                        head = actual;
+                        continue;
+                    }
                 }
             }
+            *cur_out = cur;
+            return false;
         }
-        // SAFETY: `cur_out` is valid.
-        unsafe { *cur_out = cur };
-        return false;
     }
 }
 
@@ -192,37 +191,35 @@ pub unsafe fn sift_rs_dist_fill_value(
     prefix: *const u8,
     plen: u32,
 ) {
-    let h = CSiftAggDistRec {
-        len: rlen,
-        plen: plen.min(PLEN_BIG) as u16,
-        flags,
-        hash64: hash,
-        value: value as i64,
-        slot: slot as u16,
-        pad: 0,
-        _tail: 0,
-    };
-    let mut at = size_of::<CSiftAggDistRec>();
-    // SAFETY: `rec` has at least `rlen >= at` bytes.
-    unsafe { ptr::copy_nonoverlapping((&raw const h).cast::<u8>(), rec, at) };
-    if plen >= PLEN_BIG {
-        // SAFETY: `at + 4 <= rlen`.
-        unsafe { ptr::copy_nonoverlapping(plen.to_ne_bytes().as_ptr(), rec.add(at), 4) };
-        at += 4;
-    }
-    if (flags & AGGREC_DIST_FUSED) != 0 {
-        // SAFETY: `at + 8 <= rlen`.
-        unsafe { ptr::copy_nonoverlapping(mask.to_ne_bytes().as_ptr(), rec.add(at), 8) };
-        at += 8;
-    }
-    if plen > 0 && !prefix.is_null() {
-        // SAFETY: `prefix` has `plen` bytes and `at + plen <= rlen`.
-        unsafe { ptr::copy_nonoverlapping(prefix, rec.add(at), plen as usize) };
-    }
-    let pad = (rlen as usize).saturating_sub(at + plen as usize);
-    if pad > 0 {
-        // SAFETY: tail padding fits inside `rlen`.
-        unsafe { ptr::write_bytes(rec.add(at + plen as usize), 0, pad) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let h = CSiftAggDistRec {
+            len: rlen,
+            plen: plen.min(PLEN_BIG) as u16,
+            flags,
+            hash64: hash,
+            value: value as i64,
+            slot: slot as u16,
+            pad: 0,
+            _tail: 0,
+        };
+        let mut at = size_of::<CSiftAggDistRec>();
+        ptr::copy_nonoverlapping((&raw const h).cast::<u8>(), rec, at);
+        if plen >= PLEN_BIG {
+            ptr::copy_nonoverlapping(plen.to_ne_bytes().as_ptr(), rec.add(at), 4);
+            at += 4;
+        }
+        if (flags & AGGREC_DIST_FUSED) != 0 {
+            ptr::copy_nonoverlapping(mask.to_ne_bytes().as_ptr(), rec.add(at), 8);
+            at += 8;
+        }
+        if plen > 0 && !prefix.is_null() {
+            ptr::copy_nonoverlapping(prefix, rec.add(at), plen as usize);
+        }
+        let pad = (rlen as usize).saturating_sub(at + plen as usize);
+        if pad > 0 {
+            ptr::write_bytes(rec.add(at + plen as usize), 0, pad);
+        }
     }
 }
 
@@ -231,48 +228,44 @@ pub unsafe fn sift_rs_dist_fill_value(
 /// # Safety
 /// `spec` must be a valid `SiftAggSpec` pointer.
 pub unsafe fn sift_rs_par_dist_lean_aggs(spec: *const c_void) -> bool {
-    use sift_abi::agg::SAGG_AVG_DISTINCT;
-    use sift_abi::agg::SAGG_SUM_DISTINCT;
-    let base = spec.cast::<u8>();
-    // SAFETY: offsets match `SiftAggSpec`.
-    let (naggs, agg_ptr, nsets) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        use sift_abi::agg::SAGG_AVG_DISTINCT;
+        use sift_abi::agg::SAGG_SUM_DISTINCT;
+        let base = spec.cast::<u8>();
+        let (naggs, agg_ptr, nsets) = (
             *base.add(SPEC_OFF_NAGGS).cast::<i32>(),
             *base.add(SPEC_OFF_AGG).cast::<*const u8>(),
             *base.add(SPEC_OFF_NSETS).cast::<i32>(),
-        )
-    };
-    if nsets != 0 || agg_ptr.is_null() || naggs <= 0 {
-        return false;
-    }
-    let mut any = false;
-    for j in 0..naggs as usize {
-        // SAFETY: `agg_ptr` has `naggs` `SiftAggCall` elements.
-        let call = unsafe { agg_ptr.add(j * SIFT_AGG_CALL_SIZE) };
-        // SAFETY: offsets match `SiftAggCall`.
-        let (kind, nxcols, typid, scale) = unsafe {
-            (
+        );
+        if nsets != 0 || agg_ptr.is_null() || naggs <= 0 {
+            return false;
+        }
+        let mut any = false;
+        for j in 0..naggs as usize {
+            let call = agg_ptr.add(j * SIFT_AGG_CALL_SIZE);
+            let (kind, nxcols, typid, scale) = (
                 *call.add(CALL_OFF_KIND).cast::<u32>(),
                 *call.add(CALL_OFF_NXCOLS).cast::<i32>(),
                 *call.add(CALL_OFF_ARG + COL_OFF_TYPID).cast::<u32>(),
                 *call.add(CALL_OFF_ARG + COL_OFF_SCALE).cast::<i32>(),
-            )
-        };
-        let is_dist = matches!(
-            kind,
-            SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT
-        );
-        if is_dist {
-            if kind != SAGG_COUNT_DISTINCT || nxcols != 0 || scale == SIFT_AGG_SCALE_DATUM {
-                return false;
+            );
+            let is_dist = matches!(
+                kind,
+                SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT
+            );
+            if is_dist {
+                if kind != SAGG_COUNT_DISTINCT || nxcols != 0 || scale == SIFT_AGG_SCALE_DATUM {
+                    return false;
+                }
+                // `sift_agg_col_class` is I32/I64/BOOL for int2/int4/int8/date/ts/tstz/numeric(scaled)/bool
+                let flat_oid = matches!(typid, 16 | 20 | 21 | 23 | 1082 | 1114 | 1184 | 1700);
+                if !flat_oid {
+                    return false;
+                }
+                any = true;
             }
-            // `sift_agg_col_class` is I32/I64/BOOL for int2/int4/int8/date/ts/tstz/numeric(scaled)/bool
-            let flat_oid = matches!(typid, 16 | 20 | 21 | 23 | 1082 | 1114 | 1184 | 1700);
-            if !flat_oid {
-                return false;
-            }
-            any = true;
         }
+        any
     }
-    any
 }

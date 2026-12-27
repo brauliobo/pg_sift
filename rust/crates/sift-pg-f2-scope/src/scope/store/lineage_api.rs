@@ -278,9 +278,7 @@ pub(crate) unsafe fn sift_f2s_handoff_build_object(
 pub unsafe extern "C" fn sift_f2_scope_prebuildable(rel: *mut sift_abi::HostRel) -> bool {
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_prebuildable` under `pg_rs_call`.
-    unsafe {
-        crate::pg_status(rel, |eb| sift_rs_f2b_prebuildable(rel, &mut ret_val, eb));
-    }
+    unsafe { crate::pg_status(rel, |eb| sift_rs_f2b_prebuildable(rel, &mut ret_val, eb)) };
     ret_val
 }
 
@@ -421,9 +419,7 @@ pub unsafe fn sift_f2s_lineage_attach_run(
 /// All pointer arguments must satisfy the C signature contract.
 pub unsafe extern "C" fn sift_f2s_lineage_abort(rel: *mut sift_abi::HostRel, prep: *mut c_void) {
     // SAFETY: invokes `sift_rs_f2b_lineage_abort` under `pg_rs_call`.
-    unsafe {
-        crate::pg_result(rel, || sift_rs_f2b_lineage_abort(rel, prep));
-    }
+    unsafe { crate::pg_result(rel, || sift_rs_f2b_lineage_abort(rel, prep)) };
 }
 
 /// Direct C-ABI entrypoint `sift_f2s_lineage_has_folded`.
@@ -525,9 +521,7 @@ pub unsafe extern "C" fn sift_f2s_commit_lineage_cas(
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_lineage_prune(rel: *mut sift_abi::HostRel) {
     // SAFETY: invokes `sift_rs_f2b_lineage_prune` under `pg_rs_call`.
-    unsafe {
-        crate::pg_result(rel, || sift_rs_f2b_lineage_prune(rel));
-    }
+    unsafe { crate::pg_result(rel, || sift_rs_f2b_lineage_prune(rel)) };
 }
 
 /// Direct C-ABI entrypoint `sift_f2s_lazy_slot_load`.

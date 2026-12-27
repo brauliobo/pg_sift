@@ -657,9 +657,7 @@ pub unsafe extern "C" fn sift_agg_union_cte_collapse(
             if !raising_rels.is_null() {
                 *raising_rels = u2p(ptr_u(rels));
             }
-            if !exact_safe.is_null() {
-                *exact_safe = ex;
-            }
+            sift_pg_base::guard::write_opt(exact_safe, ex);
             Ok(changed)
         })
     }

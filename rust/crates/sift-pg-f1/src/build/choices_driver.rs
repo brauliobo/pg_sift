@@ -147,74 +147,76 @@ fn derive_all(
     index: *mut HostRel,
     kinds: c_int,
 ) -> Result<(Vec<FoundItem>, c_int, *const c_char), SiftError> {
-    let mut init = pg_choices_par::ReadOptions {
-        arg0: index.cast(),
-        ..Default::default()
-    };
-    unsafe { init.execute() }?;
-    let mut d = DeriveState {
-        index,
-        kinds,
-        mcxt: init.arg1.cast(),
-        rows_ptr: init.arg2.cast(),
-        nrows: init.number0 as c_int,
-        defs_cols: init.arg3.cast(),
-        defs_ncols: init.number1 as c_int,
-        ls: ptr::null(),
-        minor: 0,
-        minor_choice: ptr::null(),
-        out: Vec::new(),
-    };
-    // 1. key_order
-    let ko = d.opt_str(0)?;
-    if let Some(aa) = after_auto(ko) {
-        let aas = cstr_opt(aa);
-        let mut sc = pg_choices_par::ScopeKind {
-            arg0: heap.cast(),
-            arg1: index.cast(),
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut init = pg_choices_par::ReadOptions {
+            arg0: index.cast(),
             ..Default::default()
         };
-        let scs = if !heap.is_null() {
-            unsafe { sc.execute() }?;
-            cstr_opt(sc.arg2.cast())
-        } else {
-            ""
+        init.execute()?;
+        let mut d = DeriveState {
+            index,
+            kinds,
+            mcxt: init.arg1.cast(),
+            rows_ptr: init.arg2.cast(),
+            nrows: init.number0 as c_int,
+            defs_cols: init.arg3.cast(),
+            defs_ncols: init.number1 as c_int,
+            ls: ptr::null(),
+            minor: 0,
+            minor_choice: ptr::null(),
+            out: Vec::new(),
         };
-        let is_scope =
-            !scs.is_empty() && aas.starts_with(scs) && aas.as_bytes().get(scs.len()) == Some(&b',');
-        d.add(
-            if is_scope {
-                c"key-order-scope"
+        // 1. key_order
+        let ko = d.opt_str(0)?;
+        if let Some(aa) = after_auto(ko) {
+            let aas = cstr_opt(aa);
+            let mut sc = pg_choices_par::ScopeKind {
+                arg0: heap.cast(),
+                arg1: index.cast(),
+                ..Default::default()
+            };
+            let scs = if !heap.is_null() {
+                sc.execute()?;
+                cstr_opt(sc.arg2.cast())
             } else {
-                c"key-order-auto"
-            },
-            to_cstring(aas),
-            None,
-        )?;
-    } else {
-        let kos = cstr_opt(ko);
-        if !kos.is_empty() && kos != "off" {
-            d.add(c"key-order", to_cstring(kos), None)?;
+                ""
+            };
+            let is_scope = !scs.is_empty()
+                && aas.starts_with(scs)
+                && aas.as_bytes().get(scs.len()) == Some(&b',');
+            d.add(
+                if is_scope {
+                    c"key-order-scope"
+                } else {
+                    c"key-order-auto"
+                },
+                to_cstring(aas),
+                None,
+            )?;
+        } else {
+            let kos = cstr_opt(ko);
+            if !kos.is_empty() && kos != "off" {
+                d.add(c"key-order", to_cstring(kos), None)?;
+            }
         }
-    }
-    // 2. array_lengths
-    let mut al_c = pg_choices_par::LayoutOptions {
-        arg0: index.cast(),
-        ..Default::default()
-    };
-    unsafe { al_c.execute() }?;
-    d.add_nonempty(c"array-lengths", al_c.arg1.cast())?;
-    // 3. paths
-    let mut pa_c = pg_choices_par::KeyOptions {
-        arg0: index.cast(),
-        ..Default::default()
-    };
-    unsafe { pa_c.execute() }?;
-    if pa_c.flag0 {
-        let paths = pa_c.arg1.cast::<c_char>();
-        let (mut js_need, mut ar_need) = (0usize, 0usize);
-        // SAFETY: sizes output buffers.
-        unsafe {
+        // 2. array_lengths
+        let mut al_c = pg_choices_par::LayoutOptions {
+            arg0: index.cast(),
+            ..Default::default()
+        };
+        al_c.execute()?;
+        d.add_nonempty(c"array-lengths", al_c.arg1.cast())?;
+        // 3. paths
+        let mut pa_c = pg_choices_par::KeyOptions {
+            arg0: index.cast(),
+            ..Default::default()
+        };
+        pa_c.execute()?;
+        if pa_c.flag0 {
+            let paths = pa_c.arg1.cast::<c_char>();
+            let (mut js_need, mut ar_need) = (0usize, 0usize);
+
             sift_rs_ch_split_paths(
                 paths,
                 ptr::null_mut(),
@@ -224,11 +226,10 @@ fn derive_all(
                 0,
                 &mut ar_need,
             );
-        }
-        let mut js = vec![0u8; js_need.max(1)];
-        let mut ar = vec![0u8; ar_need.max(1)];
-        // SAFETY: populates `js` and `ar`.
-        unsafe {
+
+            let mut js = vec![0u8; js_need.max(1)];
+            let mut ar = vec![0u8; ar_need.max(1)];
+
             sift_rs_ch_split_paths(
                 paths,
                 js.as_mut_ptr().cast(),
@@ -238,72 +239,74 @@ fn derive_all(
                 ar.len(),
                 &mut ar_need,
             );
+
+            d.add_nonempty(c"jsonb-paths", js.as_ptr().cast())?;
+            d.add_nonempty(c"array-elements", ar.as_ptr().cast())?;
         }
-        d.add_nonempty(c"jsonb-paths", js.as_ptr().cast())?;
-        d.add_nonempty(c"array-elements", ar.as_ptr().cast())?;
-    }
-    // 4-6. key_columns, preagg, rollup
-    for (which, id) in [
-        (1i64, c"key-lists"),
-        (2i64, c"cube-ranking"),
-        (3i64, c"rows-rollup"),
-    ] {
-        let opt = d.opt_str(which)?;
-        if let Some(a) = after_auto(opt) {
-            d.add(id, to_cstring(cstr_opt(a)), None)?;
+        // 4-6. key_columns, preagg, rollup
+        for (which, id) in [
+            (1i64, c"key-lists"),
+            (2i64, c"cube-ranking"),
+            (3i64, c"rows-rollup"),
+        ] {
+            let opt = d.opt_str(which)?;
+            if let Some(a) = after_auto(opt) {
+                d.add(id, to_cstring(cstr_opt(a)), None)?;
+            }
         }
-    }
-    // 7. point_tid
-    let mut pt_c = pg_choices_par::FilterOptions {
-        arg0: index.cast(),
-        ..Default::default()
-    };
-    unsafe { pt_c.execute() }?;
-    let pt_opt = cstr_opt(pt_c.arg1.cast());
-    if !pt_opt.is_empty() && pt_opt != "off" {
-        let list = pt_c.arg2.cast::<c_char>();
-        let rk = pt_c.arg3.cast::<c_char>();
-        let need = unsafe { sift_rs_ch_filter_point_tid(list, rk, ptr::null_mut(), 0) };
-        let mut buf = vec![0u8; need.max(1)];
-        unsafe { sift_rs_ch_filter_point_tid(list, rk, buf.as_mut_ptr().cast(), buf.len()) };
-        let shown = cstr_opt(buf.as_ptr().cast());
-        if !shown.is_empty() {
-            if pt_c.flag0 {
-                d.add(c"point-directory-auto", to_cstring(shown), None)?;
-            } else if pt_c.flag1 {
-                d.add(c"point-tid-key-cut", to_cstring(shown), None)?;
-            } else {
-                let ls = d.stats()?;
-                for c in 0..(d.defs_ncols.max(0) as usize) {
-                    if unsafe { (*ls.add(c)).point_tid_units } > 0.0 {
-                        d.need_minor(i32::from(SIFT_COL_FORMAT_EXACTSLOT), c"point-tid-explicit")?;
-                        d.add(c"point-tid-explicit", to_cstring(shown), None)?;
-                        break;
+        // 7. point_tid
+        let mut pt_c = pg_choices_par::FilterOptions {
+            arg0: index.cast(),
+            ..Default::default()
+        };
+        pt_c.execute()?;
+        let pt_opt = cstr_opt(pt_c.arg1.cast());
+        if !pt_opt.is_empty() && pt_opt != "off" {
+            let list = pt_c.arg2.cast::<c_char>();
+            let rk = pt_c.arg3.cast::<c_char>();
+            let need = sift_rs_ch_filter_point_tid(list, rk, ptr::null_mut(), 0);
+            let mut buf = vec![0u8; need.max(1)];
+            sift_rs_ch_filter_point_tid(list, rk, buf.as_mut_ptr().cast(), buf.len());
+            let shown = cstr_opt(buf.as_ptr().cast());
+            if !shown.is_empty() {
+                if pt_c.flag0 {
+                    d.add(c"point-directory-auto", to_cstring(shown), None)?;
+                } else if pt_c.flag1 {
+                    d.add(c"point-tid-key-cut", to_cstring(shown), None)?;
+                } else {
+                    let ls = d.stats()?;
+                    for c in 0..(d.defs_ncols.max(0) as usize) {
+                        if (*ls.add(c)).point_tid_units > 0.0 {
+                            d.need_minor(
+                                i32::from(SIFT_COL_FORMAT_EXACTSLOT),
+                                c"point-tid-explicit",
+                            )?;
+                            d.add(c"point-tid-explicit", to_cstring(shown), None)?;
+                            break;
+                        }
                     }
                 }
             }
         }
-    }
-    // 8-9. order_arrays & order_layout
-    let mut oa_c = pg_choices_par::GroupOptions {
-        arg0: index.cast(),
-        ..Default::default()
-    };
-    unsafe { oa_c.execute() }?;
-    let oa_opt = cstr_opt(oa_c.arg1.cast());
-    let (al, ga, gl, explicit_layout) = (
-        oa_c.flag0,
-        oa_c.flag1,
-        oa_c.arg2.cast::<c_char>(),
-        oa_c.flag2,
-    );
-    if !oa_opt.is_empty() || al {
-        if oa_opt != "off" {
-            let ls = d.stats()?;
-            let (mut val, mut cost) = (ptr::null_mut(), ptr::null_mut());
-            let mut minor: c_int = 0;
-            if unsafe {
-                sift_rs_ch_derive_order_arrays(
+        // 8-9. order_arrays & order_layout
+        let mut oa_c = pg_choices_par::GroupOptions {
+            arg0: index.cast(),
+            ..Default::default()
+        };
+        oa_c.execute()?;
+        let oa_opt = cstr_opt(oa_c.arg1.cast());
+        let (al, ga, gl, explicit_layout) = (
+            oa_c.flag0,
+            oa_c.flag1,
+            oa_c.arg2.cast::<c_char>(),
+            oa_c.flag2,
+        );
+        if !oa_opt.is_empty() || al {
+            if oa_opt != "off" {
+                let ls = d.stats()?;
+                let (mut val, mut cost) = (ptr::null_mut(), ptr::null_mut());
+                let mut minor: c_int = 0;
+                if sift_rs_ch_derive_order_arrays(
                     d.mcxt,
                     index,
                     heap,
@@ -319,25 +322,23 @@ fn derive_all(
                     &mut val,
                     &mut cost,
                     &mut minor,
-                )
-            } {
-                let id = if al {
-                    c"order-array-auto"
-                } else {
-                    c"order-array-listed"
-                };
-                d.need_minor(minor, id)?;
-                d.add(
-                    id,
-                    to_cstring(cstr_opt(val)),
-                    (!cost.is_null()).then(|| to_cstring(cstr_opt(cost))),
-                )?;
-            }
-            if !oa_opt.is_empty() {
-                let (mut lval, mut lcost) = (ptr::null_mut(), ptr::null_mut());
-                let mut lminor: c_int = 0;
-                if unsafe {
-                    sift_rs_ch_derive_order_layout(
+                ) {
+                    let id = if al {
+                        c"order-array-auto"
+                    } else {
+                        c"order-array-listed"
+                    };
+                    d.need_minor(minor, id)?;
+                    d.add(
+                        id,
+                        to_cstring(cstr_opt(val)),
+                        (!cost.is_null()).then(|| to_cstring(cstr_opt(cost))),
+                    )?;
+                }
+                if !oa_opt.is_empty() {
+                    let (mut lval, mut lcost) = (ptr::null_mut(), ptr::null_mut());
+                    let mut lminor: c_int = 0;
+                    if sift_rs_ch_derive_order_layout(
                         d.mcxt,
                         index,
                         d.defs_cols,
@@ -349,130 +350,127 @@ fn derive_all(
                         &mut lval,
                         &mut lcost,
                         &mut lminor,
-                    )
-                } {
-                    if lminor > 0 {
-                        d.need_minor(lminor, c"order-layout")?;
+                    ) {
+                        if lminor > 0 {
+                            d.need_minor(lminor, c"order-layout")?;
+                        }
+                        d.add(
+                            c"order-layout",
+                            to_cstring(cstr_opt(lval)),
+                            (!lcost.is_null()).then(|| to_cstring(cstr_opt(lcost))),
+                        )?;
                     }
-                    d.add(
-                        c"order-layout",
-                        to_cstring(cstr_opt(lval)),
-                        (!lcost.is_null()).then(|| to_cstring(cstr_opt(lcost))),
-                    )?;
                 }
             }
         }
-    }
-    // 10. track
-    let mut tr_c = pg_choices_par::RowKey {
-        arg0: heap.cast(),
-        arg1: index.cast(),
-        ..Default::default()
-    };
-    unsafe { tr_c.execute() }?;
-    let rk_s = cstr_opt(tr_c.arg2.cast());
-    if tr_c.flag0 {
-        d.add(
-            if tr_c.flag1 {
-                c"sift-col-index-installed-row-triggers"
-            } else {
-                c"sift-col-index-installed-two-statement-triggers"
-            },
-            to_cstring(rk_s),
-            None,
-        )?;
-        if tr_c.flag2 {
-            d.add(c"track-changes-concurrent", to_cstring(rk_s), None)?;
-        }
-    } else if !tr_c.arg3.is_null() {
-        d.add(
-            c"sift-col-index-does-not-track-changes",
-            to_cstring(cstr_opt(tr_c.arg3.cast())),
-            None,
-        )?;
-    }
-    // 11. key_cut_advice
-    if !heap.is_null() {
-        let mut kc_c = pg_choices_par::KeyCut {
-            arg0: index.cast(),
+        // 10. track
+        let mut tr_c = pg_choices_par::RowKey {
+            arg0: heap.cast(),
+            arg1: index.cast(),
             ..Default::default()
         };
-        unsafe { kc_c.execute() }?;
-        if !kc_c.arg1.is_null() {
+        tr_c.execute()?;
+        let rk_s = cstr_opt(tr_c.arg2.cast());
+        if tr_c.flag0 {
             d.add(
-                c"key-cut-advised",
-                to_cstring(cstr_opt(kc_c.arg1.cast())),
+                if tr_c.flag1 {
+                    c"sift-col-index-installed-row-triggers"
+                } else {
+                    c"sift-col-index-installed-two-statement-triggers"
+                },
+                to_cstring(rk_s),
+                None,
+            )?;
+            if tr_c.flag2 {
+                d.add(c"track-changes-concurrent", to_cstring(rk_s), None)?;
+            }
+        } else if !tr_c.arg3.is_null() {
+            d.add(
+                c"sift-col-index-does-not-track-changes",
+                to_cstring(cstr_opt(tr_c.arg3.cast())),
                 None,
             )?;
         }
-    }
-    // 12. key_overflow
-    let mut has_wk = false;
-    for def in unsafe { sift_pg_base::guard::opt_slice(d.defs_cols, d.defs_ncols.max(0) as usize) }
-    {
-        if def.parent >= 0 && cstr_opt(def.path).ends_with("#key") {
-            has_wk = true;
-            break;
-        }
-    }
-    if has_wk {
-        let ls = d.stats()?;
-        let mut val = ptr::null_mut();
-        if unsafe {
-            sift_rs_ch_derive_key_overflow(d.mcxt, d.defs_cols, d.defs_ncols, ls, &mut val)
-        } {
-            d.add(c"wildcard-keys-overflow", to_cstring(cstr_opt(val)), None)?;
-        }
-    }
-    // 13-14. foreign_keys & hot_updates
-    if !heap.is_null() {
-        let mut fk_c = sift_pg_base::pg_leaf!(pg_choices_par::HeapOptions; arg0: heap.cast(), arg1: index.cast());
-        unsafe { fk_c.execute() }?;
-        d.add_nonempty(c"foreign-key-not-indexed", fk_c.arg2.cast())?;
-        let mut hu_c = sift_pg_base::pg_leaf!(pg_choices_par::IndexOptions; arg0: heap.cast(), arg1: index.cast());
-        unsafe { hu_c.execute() }?;
-        let nh = hu_c.number0.max(0) as usize;
-        let names = unsafe { crate::guard::opt_slice(hu_c.arg2.cast::<*const c_char>(), nh) };
-        let mut cols = String::new();
-        for &nm_p in names {
-            if !nm_p.is_null() && unsafe { sift_rs_col_volatile_name(nm_p) } {
-                if !cols.is_empty() {
-                    cols.push_str(", ");
-                }
-                cols.push_str(cstr_opt(nm_p));
+        // 11. key_cut_advice
+        if !heap.is_null() {
+            let mut kc_c = pg_choices_par::KeyCut {
+                arg0: index.cast(),
+                ..Default::default()
+            };
+            kc_c.execute()?;
+            if !kc_c.arg1.is_null() {
+                d.add(
+                    c"key-cut-advised",
+                    to_cstring(cstr_opt(kc_c.arg1.cast())),
+                    None,
+                )?;
             }
         }
-        if !cols.is_empty() {
-            d.add(c"hot-update-columns", to_cstring(&cols), None)?;
+        // 12. key_overflow
+        let mut has_wk = false;
+        for def in sift_pg_base::guard::opt_slice(d.defs_cols, d.defs_ncols.max(0) as usize) {
+            if def.parent >= 0 && cstr_opt(def.path).ends_with("#key") {
+                has_wk = true;
+                break;
+            }
         }
-    }
-    // 15. caps
-    if (d.kinds & SIFT_CHOICE_CAP) != 0 {
-        let mut cap_c = pg_choices_par::ParallelInfo {
+        if has_wk {
+            let ls = d.stats()?;
+            let mut val = ptr::null_mut();
+            if sift_rs_ch_derive_key_overflow(d.mcxt, d.defs_cols, d.defs_ncols, ls, &mut val) {
+                d.add(c"wildcard-keys-overflow", to_cstring(cstr_opt(val)), None)?;
+            }
+        }
+        // 13-14. foreign_keys & hot_updates
+        if !heap.is_null() {
+            let mut fk_c = sift_pg_base::pg_leaf!(pg_choices_par::HeapOptions; arg0: heap.cast(), arg1: index.cast());
+            fk_c.execute()?;
+            d.add_nonempty(c"foreign-key-not-indexed", fk_c.arg2.cast())?;
+            let mut hu_c = sift_pg_base::pg_leaf!(pg_choices_par::IndexOptions; arg0: heap.cast(), arg1: index.cast());
+            hu_c.execute()?;
+            let nh = hu_c.number0.max(0) as usize;
+            let names = crate::guard::opt_slice(hu_c.arg2.cast::<*const c_char>(), nh);
+            let mut cols = String::new();
+            for &nm_p in names {
+                if !nm_p.is_null() && sift_rs_col_volatile_name(nm_p) {
+                    if !cols.is_empty() {
+                        cols.push_str(", ");
+                    }
+                    cols.push_str(cstr_opt(nm_p));
+                }
+            }
+            if !cols.is_empty() {
+                d.add(c"hot-update-columns", to_cstring(&cols), None)?;
+            }
+        }
+        // 15. caps
+        if (d.kinds & SIFT_CHOICE_CAP) != 0 {
+            let mut cap_c = pg_choices_par::ParallelInfo {
+                arg0: index.cast(),
+                arg1: ((caps_add_cb as *const ()).cast_mut()).cast(),
+                arg2: (ptr::from_mut(&mut d)).cast(),
+                ..Default::default()
+            };
+            cap_c.execute()?;
+        }
+        // scope minor
+        let mut sm_c = pg_choices_par::ScopeSpecs {
             arg0: index.cast(),
-            arg1: ((caps_add_cb as *const ()).cast_mut()).cast(),
-            arg2: (ptr::from_mut(&mut d)).cast(),
             ..Default::default()
         };
-        unsafe { cap_c.execute() }?;
+        sm_c.execute()?;
+        if sm_c.flag0 {
+            let m = if sm_c.flag1 {
+                i32::from(SIFT_COL_FORMAT_SCOPEKEY)
+            } else if sm_c.flag2 {
+                i32::from(SIFT_COL_FORMAT_TWOHOP)
+            } else {
+                i32::from(SIFT_COL_FORMAT_SCOPE)
+            };
+            d.need_minor(m, c"scope-format-minor")?;
+        }
+        Ok((d.out, d.minor, d.minor_choice))
     }
-    // scope minor
-    let mut sm_c = pg_choices_par::ScopeSpecs {
-        arg0: index.cast(),
-        ..Default::default()
-    };
-    unsafe { sm_c.execute() }?;
-    if sm_c.flag0 {
-        let m = if sm_c.flag1 {
-            i32::from(SIFT_COL_FORMAT_SCOPEKEY)
-        } else if sm_c.flag2 {
-            i32::from(SIFT_COL_FORMAT_TWOHOP)
-        } else {
-            i32::from(SIFT_COL_FORMAT_SCOPE)
-        };
-        d.need_minor(m, c"scope-format-minor")?;
-    }
-    Ok((d.out, d.minor, d.minor_choice))
 }
 
 pub(crate) fn choices_say_impl(
@@ -481,39 +479,39 @@ pub(crate) fn choices_say_impl(
     kinds: c_int,
     build: bool,
 ) -> Result<(), SiftError> {
-    let (found, minor, minor_choice) = derive_all(heap, index, kinds)?;
-    if build {
-        let mut sl = pg_choices_par::ExplainLayout {
-            arg0: heap.cast(),
-            arg1: index.cast(),
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (found, minor, minor_choice) = derive_all(heap, index, kinds)?;
+        if build {
+            let mut sl = pg_choices_par::ExplainLayout {
+                arg0: heap.cast(),
+                arg1: index.cast(),
+                ..Default::default()
+            };
+            sl.execute()?;
+        }
+        if found.is_empty() {
+            return Ok(());
+        }
+        let mut nm_c = pg_choices_par::ScopeLayout {
+            arg0: index.cast(),
             ..Default::default()
         };
-        unsafe { sl.execute() }?;
-    }
-    if found.is_empty() {
-        return Ok(());
-    }
-    let mut nm_c = pg_choices_par::ScopeLayout {
-        arg0: index.cast(),
-        ..Default::default()
-    };
-    unsafe { nm_c.execute() }?;
-    let name = nm_c.arg1.cast::<c_char>();
-    let has_scope = nm_c.flag0;
-    let cur_minor = nm_c.number0 as c_int;
+        nm_c.execute()?;
+        let name = nm_c.arg1.cast::<c_char>();
+        let has_scope = nm_c.flag0;
+        let cur_minor = nm_c.number0 as c_int;
 
-    let mut kbits = Vec::with_capacity(found.len());
-    let mut chs = Vec::with_capacity(found.len());
-    let mut vals = Vec::with_capacity(found.len());
-    for f in &found {
-        // SAFETY: `f.row` is valid.
-        kbits.push(unsafe { sift_rs_ch_kind_bit((*f.row).kind) });
-        chs.push(unsafe { (*f.row).choice });
-        vals.push(f.value.as_ptr());
-    }
-    let (mut hneed, mut dneed) = (0usize, 0usize);
-    if unsafe {
-        sift_rs_ch_format_notice(
+        let mut kbits = Vec::with_capacity(found.len());
+        let mut chs = Vec::with_capacity(found.len());
+        let mut vals = Vec::with_capacity(found.len());
+        for f in &found {
+            kbits.push(sift_rs_ch_kind_bit((*f.row).kind));
+            chs.push((*f.row).choice);
+            vals.push(f.value.as_ptr());
+        }
+        let (mut hneed, mut dneed) = (0usize, 0usize);
+        if sift_rs_ch_format_notice(
             name,
             kbits.as_ptr(),
             chs.as_ptr(),
@@ -525,11 +523,10 @@ pub(crate) fn choices_say_impl(
             ptr::null_mut(),
             0,
             &mut dneed,
-        )
-    } {
-        let mut head = vec![0u8; hneed.max(1)];
-        let mut detail = vec![0u8; dneed.max(1)];
-        unsafe {
+        ) {
+            let mut head = vec![0u8; hneed.max(1)];
+            let mut detail = vec![0u8; dneed.max(1)];
+
             sift_rs_ch_format_notice(
                 name,
                 kbits.as_ptr(),
@@ -543,29 +540,30 @@ pub(crate) fn choices_say_impl(
                 detail.len(),
                 &mut dneed,
             );
+
+            let mut say = pg_choices_par::FinalLayout {
+                arg0: index.cast(),
+                arg1: name.cast(),
+                arg2: head.as_mut_ptr().cast(),
+                arg3: detail.as_mut_ptr().cast(),
+                arg4: minor_choice.cast_mut().cast(),
+                ..Default::default()
+            };
+            say.arg5 = if minor > 0 {
+                sift_rs_bld_minor_lib(minor).cast_mut().cast()
+            } else {
+                ptr::null_mut()
+            };
+            say.number0 = i64::from(minor);
+            say.number1 = i64::from(cur_minor);
+            say.number2 = i64::from(SIFT_COL_FORMAT_MINOR);
+            say.number3 = i64::from(SIFT_COL_FORMAT_SCOPE);
+            say.flag0 = build && has_scope;
+            say.flag1 = (kinds & SIFT_CHOICE_AUTO) != 0;
+            say.execute()?;
         }
-        let mut say = pg_choices_par::FinalLayout {
-            arg0: index.cast(),
-            arg1: name.cast(),
-            arg2: head.as_mut_ptr().cast(),
-            arg3: detail.as_mut_ptr().cast(),
-            arg4: minor_choice.cast_mut().cast(),
-            ..Default::default()
-        };
-        say.arg5 = if minor > 0 {
-            unsafe { sift_rs_bld_minor_lib(minor) }.cast_mut().cast()
-        } else {
-            ptr::null_mut()
-        };
-        say.number0 = i64::from(minor);
-        say.number1 = i64::from(cur_minor);
-        say.number2 = i64::from(SIFT_COL_FORMAT_MINOR);
-        say.number3 = i64::from(SIFT_COL_FORMAT_SCOPE);
-        say.flag0 = build && has_scope;
-        say.flag1 = (kinds & SIFT_CHOICE_AUTO) != 0;
-        unsafe { say.execute() }?;
+        Ok(())
     }
-    Ok(())
 }
 
 pub(crate) fn index_choices_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {

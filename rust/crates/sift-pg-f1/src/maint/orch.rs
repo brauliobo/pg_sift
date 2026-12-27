@@ -247,39 +247,37 @@ pub(crate) unsafe fn sift_rs_maint_scope_chained(
     runs_out: &mut bool,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let nu = n.max(0) as usize;
-    let mut lo = vec![0i64; nu.max(1)];
-    let mut hi = vec![0i64; nu.max(1)];
-    let (mut bytes, mut rows) = (0u64, 0u64);
-    let mut ch = true;
-    for (i, e) in unsafe { sift_pg_base::guard::opt_slice(sel, nu) }
-        .iter()
-        .enumerate()
-    {
-        if (e.flags & SIFT_SEG_DIRTY) != 0 {
-            ch = false;
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nu = n.max(0) as usize;
+        let mut lo = vec![0i64; nu.max(1)];
+        let mut hi = vec![0i64; nu.max(1)];
+        let (mut bytes, mut rows) = (0u64, 0u64);
+        let mut ch = true;
+        for (i, e) in sift_pg_base::guard::opt_slice(sel, nu).iter().enumerate() {
+            if (e.flags & SIFT_SEG_DIRTY) != 0 {
+                ch = false;
+                break;
+            }
+            bytes += e.bytes;
+            rows += e.ndocs;
+            let seg = cseg_open_impl(index, e, scx)?;
+            let r = sift_rs_maint_seg_key_range(seg, leaf, &mut lo[i], &mut hi[i]);
+            let cl = cseg_close_impl(seg);
+            r?;
+            cl?;
+            host_mcxt_reset(scx)?;
         }
-        bytes += e.bytes;
-        rows += e.ndocs;
-        let seg = unsafe { cseg_open_impl(index, e, scx) }?;
-        let r = unsafe { sift_rs_maint_seg_key_range(seg, leaf, &mut lo[i], &mut hi[i]) };
-        let cl = unsafe { cseg_close_impl(seg) };
-        r?;
-        cl?;
-        unsafe { host_mcxt_reset(scx) }?;
+        let mut runs = false;
+        if ch {
+            ch = crate::maint::merge::sift_rs_col_key_chain(lo.as_ptr(), hi.as_ptr(), n, &mut runs);
+        }
+        *bytes_out = bytes;
+        *rows_out = rows;
+        *runs_out = runs;
+        *ok_out = ch;
+        Ok(())
     }
-    let mut runs = false;
-    if ch {
-        ch = unsafe {
-            crate::maint::merge::sift_rs_col_key_chain(lo.as_ptr(), hi.as_ptr(), n, &mut runs)
-        };
-    }
-    *bytes_out = bytes;
-    *rows_out = rows;
-    *runs_out = runs;
-    *ok_out = ch;
-    Ok(())
 }
 
 /// Rust implementation of `maint_wbuf_read_due` loop.
@@ -390,67 +388,64 @@ pub(crate) unsafe fn sift_rs_maint_adopt_scan(
     lo_out: *mut SiftBound,
     np_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    let nu = nsegs.max(0) as usize;
-    let _ = maint_part_kb.load(Ordering::Relaxed);
-    let mut ranges: Vec<SiftRange> = Vec::with_capacity(nu);
-    let mut bytes: Vec<u64> = Vec::with_capacity(nu);
-    let mut idx: Vec<c_int> = Vec::with_capacity(nu);
-    for (i, e) in unsafe { sift_pg_base::guard::opt_slice(segs, nu) }
-        .iter()
-        .enumerate()
-    {
-        if e.kind != SIFT_SEG_IMMUTABLE
-            || (e.flags & SIFT_SEG_SCOPE) != 0
-            || (e.flags & SIFT_SEG_BYKEY) == 0
-            || !unsafe { sift_rs_maint_is_partition(e) }
-        {
-            continue;
-        }
-        let seg = unsafe { cseg_open_impl(index, e, scx) }?;
-        let mut rg: SiftRange = unsafe { MaybeUninit::zeroed().assume_init() };
-        let mut ok1 = false;
-        let mut ok2 = false;
-        let step = (|| -> Result<bool, SiftError> {
-            unsafe { host_result!(bound_cb(seg, false, &mut rg.lo, &mut ok1)) }?;
-            if !ok1 {
-                return Ok(false);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nu = nsegs.max(0) as usize;
+        let _ = maint_part_kb.load(Ordering::Relaxed);
+        let mut ranges: Vec<SiftRange> = Vec::with_capacity(nu);
+        let mut bytes: Vec<u64> = Vec::with_capacity(nu);
+        let mut idx: Vec<c_int> = Vec::with_capacity(nu);
+        for (i, e) in sift_pg_base::guard::opt_slice(segs, nu).iter().enumerate() {
+            if e.kind != SIFT_SEG_IMMUTABLE
+                || (e.flags & SIFT_SEG_SCOPE) != 0
+                || (e.flags & SIFT_SEG_BYKEY) == 0
+                || !sift_rs_maint_is_partition(e)
+            {
+                continue;
             }
-            unsafe { host_result!(bound_cb(seg, true, &mut rg.hi, &mut ok2)) }?;
-            Ok(ok2)
-        })();
-        let cl = unsafe { cseg_close_impl(seg) };
-        let ok = step?;
-        cl?;
-        unsafe { host_mcxt_reset(scx) }?;
-        if ok {
-            ranges.push(rg);
-            bytes.push(e.bytes);
-            idx.push(i as c_int);
+            let seg = cseg_open_impl(index, e, scx)?;
+            let mut rg: SiftRange = MaybeUninit::zeroed().assume_init();
+            let mut ok1 = false;
+            let mut ok2 = false;
+            let step = (|| -> Result<bool, SiftError> {
+                host_result!(bound_cb(seg, false, &mut rg.lo, &mut ok1))?;
+                if !ok1 {
+                    return Ok(false);
+                }
+                host_result!(bound_cb(seg, true, &mut rg.hi, &mut ok2))?;
+                Ok(ok2)
+            })();
+            let cl = cseg_close_impl(seg);
+            let ok = step?;
+            cl?;
+            host_mcxt_reset(scx)?;
+            if ok {
+                ranges.push(rg);
+                bytes.push(e.bytes);
+                idx.push(i as c_int);
+            }
         }
-    }
-    let nc = ranges.len();
-    let mut pick = vec![0u32; nc.max(1)];
-    let np = if nc > 0 {
-        unsafe {
+        let nc = ranges.len();
+        let mut pick = vec![0u32; nc.max(1)];
+        let np = if nc > 0 {
             sift_range_apart(
                 ranges.as_ptr(),
                 bytes.as_ptr(),
                 nc as u32,
                 pick.as_mut_ptr(),
             )
-        }
-    } else {
-        0
-    };
-    for k in 0..(np as usize) {
-        let p = pick[k] as usize;
-        unsafe {
+        } else {
+            0
+        };
+        for k in 0..(np as usize) {
+            let p = pick[k] as usize;
+
             *idx_out.add(k) = idx[p];
             *lo_out.add(k) = ranges[p].lo;
         }
+        *np_out = np as c_int;
+        Ok(())
     }
-    unsafe { *np_out = np as c_int };
-    Ok(())
 }
 
 /// Rust implementation of `maint_view_open` partition-to-segment matching loop.
@@ -477,9 +472,8 @@ pub(crate) unsafe fn sift_rs_maint_view_match_parts(
         }
         let dst = unsafe { vr.lo.add(vr.np as usize) };
         if !unsafe { sift_pg_core::sys::root::range::sift_bound_unpack(pk.lo.as_ptr(), dst) } {
-            if !bad_lineage_out.is_null() {
-                unsafe { *bad_lineage_out = pk.lineage };
-            }
+            // SAFETY: caller guarantees `bad_lineage_out` is writable when non-null.
+            unsafe { sift_pg_base::guard::write_opt(bad_lineage_out, pk.lineage) };
             return false;
         }
         for e in pk.first..(pk.first + pk.n) {

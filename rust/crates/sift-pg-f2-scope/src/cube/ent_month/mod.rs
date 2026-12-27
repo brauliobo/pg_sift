@@ -164,9 +164,8 @@ fn em_hll_add(hll: &mut [u8; EM_HLL_M], h: u64) {
     }
 }
 
-unsafe fn em_hll_union(a: &mut SiftEntityMonthAccC) {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_em(0) };
+fn em_hll_union(a: &mut SiftEntityMonthAccC) {
+    sift_f2a_phase_visit_em(0);
     if a.shared_hll.is_null() {
         return;
     }
@@ -195,7 +194,7 @@ fn em_too_sparse(a: &SiftEntityMonthAccC) -> bool {
 }
 
 #[inline]
-unsafe fn em_slot_at(a: &SiftEntityMonthAccC, idx: u32) -> *mut c_char {
+fn em_slot_at(a: &SiftEntityMonthAccC, idx: u32) -> *mut c_char {
     // SAFETY: `idx < a.cap`.
     unsafe { a.slots.add((idx as usize) * a.slot_size) }
 }
@@ -226,12 +225,12 @@ unsafe fn em_slot_bins(a: &SiftEntityMonthAccC, slot: *mut c_char, bslot: i8) ->
 }
 
 #[inline]
-unsafe fn em_slot_dims(a: &SiftEntityMonthAccC, dim_slot: u32) -> *mut SiftScopeDimC {
+fn em_slot_dims(a: &SiftEntityMonthAccC, dim_slot: u32) -> *mut SiftScopeDimC {
     // SAFETY: `dim_slot < a.cap`.
     unsafe { a.slot_dims.add((dim_slot as usize) * (a.ndim_all as usize)) }
 }
 
-unsafe fn em_release_dims(a: &mut SiftEntityMonthAccC, free_arr: bool) {
+fn em_release_dims(a: &mut SiftEntityMonthAccC, free_arr: bool) {
     if !a.slot_dims.is_null() {
         let total = (a.n as usize) * (a.ndim_all as usize);
         for i in 0..total {
@@ -296,73 +295,65 @@ unsafe fn em_slot_to_cube(
     leaf: *mut SiftScopeLeafAggC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: initializes cube view over `leaf`.
-    crate::try_status!(unsafe { sift_rs_f2a_scube_view(dst, a.shape, leaf, err) });
-    // SAFETY: `slot` and `dst` are valid.
-    let (h, el, dr) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        crate::try_status!(sift_rs_f2a_scube_view(dst, a.shape, leaf, err));
+        let (h, el, dr) = (
             &*slot.cast::<EmSlotHdrC>(),
             slot.add(size_of::<EmSlotHdrC>()).cast::<EmLeafC>(),
             &mut *dst,
-        )
-    };
-    dr.row_count = h.row_count;
-    dr.time_min = h.time_min;
-    dr.time_max = h.time_max;
-    dr.time_nn = u64::from(h.time_nn);
-    dr.time_min_cnt = u64::from(h.time_min_cnt);
-    dr.time_max_cnt = u64::from(h.time_max_cnt);
-    dr.has_time = slot_has_time(h);
-    for m in 0..u32::from(a.shape.nmeas) {
-        let mi = m as usize;
-        // SAFETY: `mi < a.shape.nmeas`.
-        let (l, elm) = unsafe { (&mut *dr.leaf.add(mi), &*el.add(mi)) };
-        let fl = mm_test(a.shape.float_meas, m);
-        l.zflags = (if fl { SIFT_SLA_FLOAT } else { 0 })
-            | (if mm_test(h.skip_mask, m) {
-                SIFT_SLA_SKIP
+        );
+        dr.row_count = h.row_count;
+        dr.time_min = h.time_min;
+        dr.time_max = h.time_max;
+        dr.time_nn = u64::from(h.time_nn);
+        dr.time_min_cnt = u64::from(h.time_min_cnt);
+        dr.time_max_cnt = u64::from(h.time_max_cnt);
+        dr.has_time = slot_has_time(h);
+        for m in 0..u32::from(a.shape.nmeas) {
+            let mi = m as usize;
+            let (l, elm) = (&mut *dr.leaf.add(mi), &*el.add(mi));
+            let fl = mm_test(a.shape.float_meas, m);
+            l.zflags = (if fl { SIFT_SLA_FLOAT } else { 0 })
+                | (if mm_test(h.skip_mask, m) {
+                    SIFT_SLA_SKIP
+                } else {
+                    0
+                })
+                | (if mm_test(h.bin_mask, m) {
+                    SIFT_SLA_BINS
+                } else {
+                    0
+                });
+            l.nnull = elm.nnull;
+            l.min = elm.min;
+            l.max = elm.max;
+            l.min_cnt = elm.min_cnt;
+            l.max_cnt = elm.max_cnt;
+            if fl {
+                l.sum_f = f64::from_bits(elm.sum.lo);
             } else {
-                0
-            })
-            | (if mm_test(h.bin_mask, m) {
-                SIFT_SLA_BINS
-            } else {
-                0
-            });
-        l.nnull = elm.nnull;
-        l.min = elm.min;
-        l.max = elm.max;
-        l.min_cnt = elm.min_cnt;
-        l.max_cnt = elm.max_cnt;
-        if fl {
-            l.sum_f = f64::from_bits(elm.sum.lo);
-        } else {
-            l.sum = elm.sum;
+                l.sum = elm.sum;
+            }
+            if mm_test(h.bin_mask, m) {
+                let bn = em_slot_bins(a, slot.cast_mut(), a.bin_slot[mi]);
+                ptr::copy_nonoverlapping(bn, l.bin_n.as_mut_ptr(), 5);
+            }
         }
-        if mm_test(h.bin_mask, m) {
-            // SAFETY: reads 5 bin counters for `a.bin_slot[mi]`.
-            let bn = unsafe { em_slot_bins(a, slot.cast_mut(), a.bin_slot[mi]) };
-            // SAFETY: `bn` spans 5 `u64`s.
-            unsafe { ptr::copy_nonoverlapping(bn, l.bin_n.as_mut_ptr(), 5) };
+        if !a.slot_dims.is_null() {
+            let sd = em_slot_dims(a, slot_dim_slot(h));
+            for i in 0..(a.ndim_all as usize) {
+                sift_sdim_sort(&a.shape, sd.add(i));
+            }
+            for d in 0..usize::from(a.shape.ndims) {
+                dr.dim[d] = *sd.add(d);
+            }
+            for r in 0..usize::from(a.shape.nrollups) {
+                dr.rollup[r] = *sd.add(usize::from(a.shape.ndims) + r);
+            }
         }
+        SiftStatus::Ok
     }
-    if !a.slot_dims.is_null() {
-        // SAFETY: gets slot dim array.
-        let sd = unsafe { em_slot_dims(a, slot_dim_slot(h)) };
-        for i in 0..(a.ndim_all as usize) {
-            // SAFETY: sorts slot dim in place.
-            unsafe { sift_sdim_sort(&a.shape, sd.add(i)) };
-        }
-        for d in 0..usize::from(a.shape.ndims) {
-            // SAFETY: shallow-copies dim.
-            dr.dim[d] = unsafe { *sd.add(d) };
-        }
-        for r in 0..usize::from(a.shape.nrollups) {
-            // SAFETY: shallow-copies rollup.
-            dr.rollup[r] = unsafe { *sd.add(usize::from(a.shape.ndims) + r) };
-        }
-    }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_em_slot_add_row`.
@@ -377,84 +368,75 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
     map: *const SiftScopeDictMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a`, `slot`, `r` are valid.
-    let (ar, h, el, rr) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (ar, h, el, rr) = (
             &mut *a,
             &mut *slot.cast::<EmSlotHdrC>(),
             em_slot_leaves(slot),
             &*r,
-        )
-    };
-    let sh = ar.shape;
-    let ri = row as usize;
-    let mut valid = [false; SIFT_SCOPE_MEAS_CAP as usize];
-    for m in 0..u32::from(sh.nmeas) {
-        let mi = m as usize;
-        valid[mi] = false;
-        let state = if rr.meas_null[mi].is_null() {
-            0
-        } else {
-            // SAFETY: `ri < rr.n`.
-            unsafe { *rr.meas_null[mi].add(ri) }
-        };
-        if rr.meas[mi].is_null() || state == SIFT_MEAS_ASIDE {
-            mm_set(&mut h.skip_mask, m);
-            continue;
-        }
-        // SAFETY: `mi < sh.nmeas`.
-        let elm = unsafe { &mut *el.add(mi) };
-        if state != 0 {
-            elm.nnull += 1;
-            if ar.bin_slot[mi] >= 0 && ar.has_cut {
-                mm_set(&mut h.bin_mask, m);
-            }
-            continue;
-        }
-        valid[mi] = true;
-        // SAFETY: `ri < rr.n`.
-        let v = unsafe { *rr.meas[mi].add(ri) };
-        let first = h.row_count == elm.nnull;
-        if mm_test(sh.float_meas, m) {
-            let mut sum_f = f64::from_bits(elm.sum.lo);
-            if !f8_add_kept(&mut sum_f, f64::from_bits(v as u64)) {
-                mm_set(&mut h.skip_mask, m);
-            }
-            elm.sum.lo = sum_f.to_bits();
-        } else {
-            ci128_add_i64(&mut elm.sum, v);
-        }
-        let mut dmin2 = 0u32;
-        let mut dmax2 = 0u32;
-        ext_add_one2(
-            &sh,
-            m,
-            first,
-            v,
-            &mut elm.min,
-            &mut elm.max,
-            &mut elm.min_cnt,
-            &mut elm.max_cnt,
-            &mut dmin2,
-            &mut dmax2,
         );
-        if ar.bin_slot[mi] >= 0 && ar.has_cut {
-            let mut tmp = MaybeUninit::<SiftScopeLeafAggC>::zeroed();
-            // SAFETY: zero-initialized POD.
-            let tmp = unsafe { tmp.assume_init_mut() };
-            shape_bin_add(&sh, ar.bin_cut.as_ptr(), tmp, m, v);
-            if (tmp.zflags & SIFT_SLA_BINS) != 0 {
-                // SAFETY: updates 5 bin counters.
-                unsafe { add_slot_bins(ar, slot, h, m, ar.bin_slot[mi], &tmp.bin_n) };
+        let sh = ar.shape;
+        let ri = row as usize;
+        let mut valid = [false; SIFT_SCOPE_MEAS_CAP as usize];
+        for m in 0..u32::from(sh.nmeas) {
+            let mi = m as usize;
+            valid[mi] = false;
+            let state = if rr.meas_null[mi].is_null() {
+                0
+            } else {
+                *rr.meas_null[mi].add(ri)
+            };
+            if rr.meas[mi].is_null() || state == SIFT_MEAS_ASIDE {
+                mm_set(&mut h.skip_mask, m);
+                continue;
+            }
+            let elm = &mut *el.add(mi);
+            if state != 0 {
+                elm.nnull += 1;
+                if ar.bin_slot[mi] >= 0 && ar.has_cut {
+                    mm_set(&mut h.bin_mask, m);
+                }
+                continue;
+            }
+            valid[mi] = true;
+            let v = *rr.meas[mi].add(ri);
+            let first = h.row_count == elm.nnull;
+            if mm_test(sh.float_meas, m) {
+                let mut sum_f = f64::from_bits(elm.sum.lo);
+                if !f8_add_kept(&mut sum_f, f64::from_bits(v as u64)) {
+                    mm_set(&mut h.skip_mask, m);
+                }
+                elm.sum.lo = sum_f.to_bits();
+            } else {
+                ci128_add_i64(&mut elm.sum, v);
+            }
+            let mut dmin2 = 0u32;
+            let mut dmax2 = 0u32;
+            ext_add_one2(
+                &sh,
+                m,
+                first,
+                v,
+                &mut elm.min,
+                &mut elm.max,
+                &mut elm.min_cnt,
+                &mut elm.max_cnt,
+                &mut dmin2,
+                &mut dmax2,
+            );
+            if ar.bin_slot[mi] >= 0 && ar.has_cut {
+                let mut tmp = MaybeUninit::<SiftScopeLeafAggC>::zeroed();
+                let tmp = tmp.assume_init_mut();
+                shape_bin_add(&sh, ar.bin_cut.as_ptr(), tmp, m, v);
+                if (tmp.zflags & SIFT_SLA_BINS) != 0 {
+                    add_slot_bins(ar, slot, h, m, ar.bin_slot[mi], &tmp.bin_n);
+                }
             }
         }
-    }
-    if !ar.slot_dims.is_null() {
-        // SAFETY: switches into `ar.mcxt` and adds row to slot dims.
-        let old = unsafe { sift_f2a_mcxt_switch(ar.mcxt) };
-        // SAFETY: updates dim groups.
-        let st = unsafe {
-            sift_rs_f2a_scube_dim_add_row(
+        if !ar.slot_dims.is_null() {
+            let old = sift_f2a_mcxt_switch(ar.mcxt);
+            let st = sift_rs_f2a_scube_dim_add_row(
                 &ar.shape,
                 em_slot_dims(ar, slot_dim_slot(h)),
                 r,
@@ -468,28 +450,22 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
                 },
                 &mut ar.dim_bytes,
                 err,
-            )
-        };
-        // SAFETY: restores memory context.
-        unsafe { sift_f2a_mcxt_switch(old) };
-        crate::try_status!(st);
+            );
+            sift_f2a_mcxt_switch(old);
+            crate::try_status!(st);
+        }
+        let has_t =
+            !rr.time.is_null() && (rr.time_null.is_null() || { *rr.time_null.add(ri) == 0 });
+        if has_t {
+            let ts = *rr.time.add(ri);
+            em_time_add(h, ts, ts, 1, 1, 1);
+            sift_em_dm_add_row(h, em_slot_dmasks(ar, slot), &sh, valid.as_ptr(), ts);
+        } else {
+            h.set_day_unknown(true);
+        }
+        h.row_count += 1;
+        SiftStatus::Ok
     }
-    let has_t = !rr.time.is_null()
-        && (rr.time_null.is_null() || {
-            // SAFETY: `ri < rr.n`.
-            unsafe { *rr.time_null.add(ri) == 0 }
-        });
-    if has_t {
-        // SAFETY: `ri < rr.n`.
-        let ts = unsafe { *rr.time.add(ri) };
-        em_time_add(h, ts, ts, 1, 1, 1);
-        // SAFETY: updates day masks.
-        unsafe { sift_em_dm_add_row(h, em_slot_dmasks(ar, slot), &sh, valid.as_ptr(), ts) };
-    } else {
-        h.set_day_unknown(true);
-    }
-    h.row_count += 1;
-    SiftStatus::Ok
 }
 
 unsafe fn add_slot_bins(
@@ -517,93 +493,87 @@ unsafe fn em_slot_add_cube(
     track_day: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `slot` is valid.
-    let (h, el) = unsafe { (&mut *slot.cast::<EmSlotHdrC>(), em_slot_leaves(slot)) };
-    let sh = a.shape;
-    for m in 0..u32::from(sh.nmeas) {
-        let mi = m as usize;
-        // SAFETY: `mi < sh.nmeas`.
-        let (o, elm) = unsafe { (&*src.leaf.add(mi), &mut *el.add(mi)) };
-        if (o.zflags & SIFT_SLA_SKIP) != 0 {
-            mm_set(&mut h.skip_mask, m);
-            if mm_test(sh.float_meas, m) {
-                let s = f64::from_bits(elm.sum.lo) + o.sum_f;
-                elm.sum.lo = s.to_bits();
-            }
-            continue;
-        }
-        let dst_has = h.row_count > elm.nnull;
-        let src_has = src.row_count > o.nnull;
-        let (mut dmin2, mut dmax2) = (0u32, 0u32);
-        ext_merge2(
-            &sh,
-            m,
-            dst_has,
-            src_has,
-            &mut elm.min,
-            &mut elm.max,
-            &mut elm.min_cnt,
-            &mut elm.max_cnt,
-            &mut dmin2,
-            &mut dmax2,
-            o.min,
-            o.max,
-            o.min_cnt,
-            o.max_cnt,
-            0,
-            0,
-        );
-        elm.nnull += o.nnull;
-        if mm_test(sh.float_meas, m) {
-            let mut sum_f = f64::from_bits(elm.sum.lo);
-            if !f8_add_kept(&mut sum_f, o.sum_f) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (h, el) = (&mut *slot.cast::<EmSlotHdrC>(), em_slot_leaves(slot));
+        let sh = a.shape;
+        for m in 0..u32::from(sh.nmeas) {
+            let mi = m as usize;
+            let (o, elm) = (&*src.leaf.add(mi), &mut *el.add(mi));
+            if (o.zflags & SIFT_SLA_SKIP) != 0 {
                 mm_set(&mut h.skip_mask, m);
+                if mm_test(sh.float_meas, m) {
+                    let s = f64::from_bits(elm.sum.lo) + o.sum_f;
+                    elm.sum.lo = s.to_bits();
+                }
+                continue;
             }
-            elm.sum.lo = sum_f.to_bits();
-        } else {
-            ci128_add(&mut elm.sum, o.sum);
-        }
-        if a.bin_slot[mi] >= 0 {
-            if (o.zflags & SIFT_SLA_BINS) != 0 && (h.row_count == 0 || mm_test(h.bin_mask, m)) {
-                // SAFETY: updates 5 bin counters.
-                unsafe { add_slot_bins(a, slot, h, m, a.bin_slot[mi], &o.bin_n) };
+            let dst_has = h.row_count > elm.nnull;
+            let src_has = src.row_count > o.nnull;
+            let (mut dmin2, mut dmax2) = (0u32, 0u32);
+            ext_merge2(
+                &sh,
+                m,
+                dst_has,
+                src_has,
+                &mut elm.min,
+                &mut elm.max,
+                &mut elm.min_cnt,
+                &mut elm.max_cnt,
+                &mut dmin2,
+                &mut dmax2,
+                o.min,
+                o.max,
+                o.min_cnt,
+                o.max_cnt,
+                0,
+                0,
+            );
+            elm.nnull += o.nnull;
+            if mm_test(sh.float_meas, m) {
+                let mut sum_f = f64::from_bits(elm.sum.lo);
+                if !f8_add_kept(&mut sum_f, o.sum_f) {
+                    mm_set(&mut h.skip_mask, m);
+                }
+                elm.sum.lo = sum_f.to_bits();
             } else {
-                mm_clear(&mut h.bin_mask, m);
+                ci128_add(&mut elm.sum, o.sum);
+            }
+            if a.bin_slot[mi] >= 0 {
+                if (o.zflags & SIFT_SLA_BINS) != 0 && (h.row_count == 0 || mm_test(h.bin_mask, m)) {
+                    add_slot_bins(a, slot, h, m, a.bin_slot[mi], &o.bin_n);
+                } else {
+                    mm_clear(&mut h.bin_mask, m);
+                }
             }
         }
-    }
-    if !a.slot_dims.is_null() {
-        // SAFETY: switches into `a.mcxt` and merges dims.
-        let old = unsafe { sift_f2a_mcxt_switch(a.mcxt) };
-        // SAFETY: merges `src` dims into slot dims.
-        let st = unsafe {
-            sift_rs_f2a_scube_dim_merge_dims(
+        if !a.slot_dims.is_null() {
+            let old = sift_f2a_mcxt_switch(a.mcxt);
+            let st = sift_rs_f2a_scube_dim_merge_dims(
                 &a.shape,
                 em_slot_dims(a, slot_dim_slot(h)),
                 src,
                 map,
                 &mut a.dim_bytes,
                 err,
-            )
-        };
-        // SAFETY: restores context.
-        unsafe { sift_f2a_mcxt_switch(old) };
-        crate::try_status!(st);
+            );
+            sift_f2a_mcxt_switch(old);
+            crate::try_status!(st);
+        }
+        if src.has_time {
+            em_time_add(
+                h,
+                src.time_min,
+                src.time_max,
+                src.time_nn,
+                src.time_min_cnt,
+                src.time_max_cnt,
+            );
+        }
+        if track_day {
+            sift_em_dm_add_cube(h, em_slot_dmasks(a, slot), &sh, src);
+        }
+        h.row_count += src.row_count;
+        SiftStatus::Ok
     }
-    if src.has_time {
-        em_time_add(
-            h,
-            src.time_min,
-            src.time_max,
-            src.time_nn,
-            src.time_min_cnt,
-            src.time_max_cnt,
-        );
-    }
-    if track_day {
-        // SAFETY: updates day masks from `src`.
-        unsafe { sift_em_dm_add_cube(h, em_slot_dmasks(a, slot), &sh, src) };
-    }
-    h.row_count += src.row_count;
-    SiftStatus::Ok
 }

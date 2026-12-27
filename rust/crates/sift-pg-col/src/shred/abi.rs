@@ -303,13 +303,13 @@ pub fn ctx_delete(cx: *mut HostMemCtx) {
     #[cfg(feature = "host-pg")]
     // SAFETY: `cx` was created by `sift_r3_shred_ctx_create`.
     unsafe {
-        sift_r3_shred_ctx_delete(cx);
-    }
+        sift_r3_shred_ctx_delete(cx)
+    };
     #[cfg(not(feature = "host-pg"))]
     // SAFETY: `cx` was created by `AllocSetContextCreate`.
     unsafe {
-        crate::abi::externs::MemoryContextDelete(cx.cast());
-    }
+        crate::abi::externs::MemoryContextDelete(cx.cast())
+    };
 }
 
 fn call_pay_fn(pay_fn: PayFn, ev: *const c_void) -> Result<(*const c_char, u32), SiftError> {
@@ -357,7 +357,7 @@ pub fn pay_hash(key: i32, slot: u32) -> u32 {
     (sift_fib64(packed) >> 32) as u32
 }
 
-unsafe fn reserve_elems(sh: &mut CSiftShred, g: usize, need: u32) -> Result<(), SiftError> {
+fn reserve_elems(sh: &mut CSiftShred, g: usize, need: u32) -> Result<(), SiftError> {
     // SAFETY: caller guarantees `sh.spec` and `sh.doc` arrays are valid for `g < ngroups`.
     unsafe {
         let gr = &mut *sh.doc.grp.add(g);
@@ -387,7 +387,7 @@ unsafe fn reserve_elems(sh: &mut CSiftShred, g: usize, need: u32) -> Result<(), 
     Ok(())
 }
 
-unsafe fn reserve_parents(sh: &mut CSiftShred, g: usize, need: u32) -> Result<(), SiftError> {
+fn reserve_parents(sh: &mut CSiftShred, g: usize, need: u32) -> Result<(), SiftError> {
     // SAFETY: caller guarantees `g < ngroups`.
     unsafe {
         let gr = &mut *sh.doc.grp.add(g);
@@ -496,7 +496,7 @@ pub unsafe fn release_large(sh: &mut CSiftShred) {
     }
 }
 
-unsafe fn pay_ht_insert(doc: &mut CSiftShredDoc, idx: u32) {
+fn pay_ht_insert(doc: &mut CSiftShredDoc, idx: u32) {
     // SAFETY: `doc.pay_ht` is a power-of-two array of `doc.pay_ht_cap` entries; `idx < doc.npay`.
     unsafe {
         let p = &mut *doc.pay.add(idx as usize);
@@ -534,7 +534,7 @@ pub unsafe fn pay_ht_reset(doc: &mut CSiftShredDoc) {
     }
 }
 
-unsafe fn pay_ht_grow(sh: &mut CSiftShred) -> Result<(), SiftError> {
+fn pay_ht_grow(sh: &mut CSiftShred) -> Result<(), SiftError> {
     let mut cap = 64u32.max(sh.doc.pay_ht_cap);
     while cap < sh.doc.npay.saturating_mul(2) {
         cap *= 2;
@@ -588,114 +588,109 @@ pub unsafe fn pay_keep(
     slot: u32,
     tag: u8,
 ) -> Result<(), SiftError> {
-    let Some(pay_fn) = sh.pay_fn else {
-        return Ok(());
-    };
-    if ev.is_null() || tag == SIFT_COLTAG_UNKNOWN || tag == SIFT_COLTAG_NONE {
-        return Ok(());
-    }
-    let (bytes, len) = call_pay_fn(pay_fn, ev)?;
-    let total = (sh.doc.npaytext as u64)
-        .saturating_add(sh.doc.pay_own_bytes)
-        .saturating_add(u64::from(len));
-    if total > PG_MAX_ALLOC_SIZE as u64 {
-        // SAFETY: `bytes` was palloc'd by `pay_fn`.
-        unsafe { sift_host_free(bytes.cast_mut()) };
-        return Err(pay_limit_err());
-    }
-    if sh.doc.npay == sh.doc.paycap {
-        let mut cap = sh.doc.paycap;
-        let q = match pay_grow(
-            sh,
-            sh.doc.pay.cast(),
-            &mut cap,
-            16,
-            (sh.doc.npay as usize) + 1,
-            core::mem::size_of::<CSiftShredPay>(),
-        ) {
-            Ok(q) => q,
-            Err(e) => {
-                // SAFETY: free serialized bytes before propagating error.
-                unsafe { sift_host_free(bytes.cast_mut()) };
-                return Err(e);
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(pay_fn) = sh.pay_fn else {
+            return Ok(());
         };
-        sh.doc.pay = q.cast();
-        sh.doc.paycap = cap;
-    }
-    if len >= PAY_STANDALONE_MIN {
-        let copy = match alloc_in(sh.mcxt, len as usize, false) {
-            Ok(p) => p.cast::<c_char>(),
-            Err(e) => {
-                // SAFETY: free serialized bytes before propagating error.
-                unsafe { sift_host_free(bytes.cast_mut()) };
-                return Err(e);
-            }
-        };
-        // SAFETY: `copy` and `bytes` are disjoint buffers of `len` bytes.
-        unsafe {
-            ptr::copy_nonoverlapping(bytes, copy, len as usize);
-            sift_host_free(bytes.cast_mut());
-            let idx = sh.doc.npay as usize;
-            ptr::write(
-                sh.doc.pay.add(idx),
-                CSiftShredPay {
-                    key,
-                    slot,
-                    off: 0,
-                    len,
-                    tag,
-                    hslot: 0,
-                    ptr: copy,
-                },
-            );
-            sh.doc.npay += 1;
-            sh.doc.pay_own_bytes += u64::from(len);
+        if ev.is_null() || tag == SIFT_COLTAG_UNKNOWN || tag == SIFT_COLTAG_NONE {
+            return Ok(());
         }
-    } else {
-        let need_text = (sh.doc.npaytext as usize) + (len as usize);
-        if need_text > sh.doc.paytextcap as usize {
-            let mut cap = sh.doc.paytextcap;
-            let q = match pay_grow(sh, sh.doc.paytext.cast(), &mut cap, 256, need_text, 1) {
+        let (bytes, len) = call_pay_fn(pay_fn, ev)?;
+        let total = (sh.doc.npaytext as u64)
+            .saturating_add(sh.doc.pay_own_bytes)
+            .saturating_add(u64::from(len));
+        if total > PG_MAX_ALLOC_SIZE as u64 {
+            sift_host_free(bytes.cast_mut());
+            return Err(pay_limit_err());
+        }
+        if sh.doc.npay == sh.doc.paycap {
+            let mut cap = sh.doc.paycap;
+            let q = match pay_grow(
+                sh,
+                sh.doc.pay.cast(),
+                &mut cap,
+                16,
+                (sh.doc.npay as usize) + 1,
+                core::mem::size_of::<CSiftShredPay>(),
+            ) {
                 Ok(q) => q,
                 Err(e) => {
-                    // SAFETY: free serialized bytes before propagating error.
-                    unsafe { sift_host_free(bytes.cast_mut()) };
+                    sift_host_free(bytes.cast_mut());
                     return Err(e);
                 }
             };
-            sh.doc.paytext = q.cast();
-            sh.doc.paytextcap = cap;
+            sh.doc.pay = q.cast();
+            sh.doc.paycap = cap;
         }
-        // SAFETY: `paytext + npaytext` holds at least `len` writable bytes.
-        unsafe {
-            if len > 0 {
-                ptr::copy_nonoverlapping(
-                    bytes,
-                    sh.doc.paytext.add(sh.doc.npaytext as usize),
-                    len as usize,
+        if len >= PAY_STANDALONE_MIN {
+            let copy = match alloc_in(sh.mcxt, len as usize, false) {
+                Ok(p) => p.cast::<c_char>(),
+                Err(e) => {
+                    sift_host_free(bytes.cast_mut());
+                    return Err(e);
+                }
+            };
+            {
+                ptr::copy_nonoverlapping(bytes, copy, len as usize);
+                sift_host_free(bytes.cast_mut());
+                let idx = sh.doc.npay as usize;
+                ptr::write(
+                    sh.doc.pay.add(idx),
+                    CSiftShredPay {
+                        key,
+                        slot,
+                        off: 0,
+                        len,
+                        tag,
+                        hslot: 0,
+                        ptr: copy,
+                    },
                 );
+                sh.doc.npay += 1;
+                sh.doc.pay_own_bytes += u64::from(len);
             }
-            sift_host_free(bytes.cast_mut());
-            let idx = sh.doc.npay as usize;
-            ptr::write(
-                sh.doc.pay.add(idx),
-                CSiftShredPay {
-                    key,
-                    slot,
-                    off: sh.doc.npaytext,
-                    len,
-                    tag,
-                    hslot: 0,
-                    ptr: ptr::null(),
-                },
-            );
-            sh.doc.npay += 1;
-            sh.doc.npaytext += len;
+        } else {
+            let need_text = (sh.doc.npaytext as usize) + (len as usize);
+            if need_text > sh.doc.paytextcap as usize {
+                let mut cap = sh.doc.paytextcap;
+                let q = match pay_grow(sh, sh.doc.paytext.cast(), &mut cap, 256, need_text, 1) {
+                    Ok(q) => q,
+                    Err(e) => {
+                        sift_host_free(bytes.cast_mut());
+                        return Err(e);
+                    }
+                };
+                sh.doc.paytext = q.cast();
+                sh.doc.paytextcap = cap;
+            }
+            {
+                if len > 0 {
+                    ptr::copy_nonoverlapping(
+                        bytes,
+                        sh.doc.paytext.add(sh.doc.npaytext as usize),
+                        len as usize,
+                    );
+                }
+                sift_host_free(bytes.cast_mut());
+                let idx = sh.doc.npay as usize;
+                ptr::write(
+                    sh.doc.pay.add(idx),
+                    CSiftShredPay {
+                        key,
+                        slot,
+                        off: sh.doc.npaytext,
+                        len,
+                        tag,
+                        hslot: 0,
+                        ptr: ptr::null(),
+                    },
+                );
+                sh.doc.npay += 1;
+                sh.doc.npaytext += len;
+            }
         }
-    }
-    // SAFETY: `sh.doc.pay` has `sh.doc.npay` valid entries.
-    unsafe {
+
         if sh.doc.pay_ht.is_null() {
             if sh.doc.npay > PAY_HT_MIN_PAYLOADS {
                 pay_ht_grow(sh)?;
@@ -706,6 +701,7 @@ pub unsafe fn pay_keep(
             let last = sh.doc.npay - 1;
             pay_ht_insert(&mut sh.doc, last);
         }
+
+        Ok(())
     }
-    Ok(())
 }

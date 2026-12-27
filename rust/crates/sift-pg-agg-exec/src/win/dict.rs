@@ -67,28 +67,27 @@ pub unsafe extern "C" fn sift_win_dict_reset(d: *mut CSiftWinDict) {
     dict.bytes = 0;
 }
 
-unsafe fn dict_find(d: &CSiftWinDict, needle: &[u8], h: u64) -> Option<u32> {
-    if d.ht_cap == 0 || d.ht.is_null() {
-        return None;
-    }
-    // SAFETY: `d.ht`, `d.hashes`, `d.len`, and `d.vals` cover `ht_cap`/`n` entries.
-    let (ht, hashes, lens, vals) = unsafe {
-        let n = d.n as usize;
-        (
-            slice::from_raw_parts(d.ht, d.ht_cap as usize),
-            slice::from_raw_parts(d.hashes, n),
-            slice::from_raw_parts(d.len, n),
-            slice::from_raw_parts(d.vals, n),
-        )
-    };
-    win_dict_probe(ht, hashes, lens, h, needle.len() as u32, |c| {
-        // SAFETY: `vals[c]` points to a valid PG `text` varlena.
-        unsafe {
+fn dict_find(d: &CSiftWinDict, needle: &[u8], h: u64) -> Option<u32> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if d.ht_cap == 0 || d.ht.is_null() {
+            return None;
+        }
+        let (ht, hashes, lens, vals) = {
+            let n = d.n as usize;
+            (
+                slice::from_raw_parts(d.ht, d.ht_cap as usize),
+                slice::from_raw_parts(d.hashes, n),
+                slice::from_raw_parts(d.len, n),
+                slice::from_raw_parts(d.vals, n),
+            )
+        };
+        win_dict_probe(ht, hashes, lens, h, needle.len() as u32, |c| {
             let t = vals[c];
             let (hdr_len, total) = varlena_meta(t);
             slice::from_raw_parts(t.add(hdr_len), total.saturating_sub(hdr_len)) == needle
-        }
-    })
+        })
+    }
 }
 
 /// Estimates bytes added if `(p, len)` were interned (`sift_win_dict_extra_bytes`).
@@ -133,98 +132,94 @@ pub unsafe extern "C" fn sift_rs_win_dict_intern_prep(
     found_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `d_ptr` and `p[..len]` are valid per caller contract.
-    let (d, bytes) = unsafe {
-        let bytes = if len > 0 {
-            slice::from_raw_parts(p, len as usize)
-        } else {
-            &[]
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (d, bytes) = {
+            let bytes = if len > 0 {
+                slice::from_raw_parts(p, len as usize)
+            } else {
+                &[]
+            };
+            (&mut *d_ptr, bytes)
         };
-        (&mut *d_ptr, bytes)
-    };
-    let h = hash_bytes(bytes);
-    // SAFETY: searches existing dictionary entries.
-    if let Some(code) = unsafe { dict_find(d, bytes, h) } {
-        d.hits += 1;
-        // SAFETY: outputs are writable.
-        unsafe {
+        let h = hash_bytes(bytes);
+        if let Some(code) = dict_find(d, bytes, h) {
+            d.hits += 1;
+
             *code_out = code;
             *added_out = 0;
             *found_out = true;
-        }
-        return SiftStatus::Ok;
-    }
 
-    let mut inc = 0u64;
-    if d.n == d.cap {
-        let ncap = if d.cap != 0 { d.cap * 2 } else { 32 };
-        let elem = (size_of::<*mut u8>() + size_of::<u32>() + size_of::<u64>()) as u64;
-        let ncap_u = ncap as usize;
-        // SAFETY: allocates or grows `vals`, `len`, and `hashes` in `cx`.
-        let ok = unsafe {
-            let new_vals = if d.vals.is_null() {
-                alloc_pg_bytes(cx, ncap_u * size_of::<*mut u8>(), 8, false, err)
-            } else {
-                realloc_pg_bytes(d.vals.cast(), ncap_u * size_of::<*mut u8>(), err)
-            };
-            let new_len = if d.len.is_null() {
-                alloc_pg_bytes(cx, ncap_u * size_of::<u32>(), 8, false, err)
-            } else {
-                realloc_pg_bytes(d.len.cast(), ncap_u * size_of::<u32>(), err)
-            };
-            let new_hashes = if d.hashes.is_null() {
-                alloc_pg_bytes(cx, ncap_u * size_of::<u64>(), 8, false, err)
-            } else {
-                realloc_pg_bytes(d.hashes.cast(), ncap_u * size_of::<u64>(), err)
-            };
-            if new_vals.is_null() || new_len.is_null() || new_hashes.is_null() {
-                false
-            } else {
-                d.vals = new_vals.cast();
-                d.len = new_len.cast();
-                d.hashes = new_hashes.cast();
-                true
-            }
-        };
-        if !ok {
-            return SiftStatus::ErrOom;
+            return SiftStatus::Ok;
         }
-        inc += (u64::from(ncap) - u64::from(d.cap)) * elem;
-        d.cap = ncap;
-    }
 
-    if u64::from(d.n + 1) * 10 >= u64::from(d.ht_cap) * 7 {
-        let nht_cap = if d.ht_cap != 0 { d.ht_cap * 2 } else { 64 };
-        // SAFETY: allocates zeroed hash table, rehashes existing hashes, and frees old table.
-        let ok = unsafe {
-            let nht = alloc_pg_bytes(cx, (nht_cap as usize) * 4, 8, true, err).cast::<u32>();
-            if nht.is_null() {
-                false
-            } else {
-                let hashes = if d.n == 0 {
-                    &[]
+        let mut inc = 0u64;
+        if d.n == d.cap {
+            let ncap = if d.cap != 0 { d.cap * 2 } else { 32 };
+            let elem = (size_of::<*mut u8>() + size_of::<u32>() + size_of::<u64>()) as u64;
+            let ncap_u = ncap as usize;
+            let ok = {
+                let new_vals = if d.vals.is_null() {
+                    alloc_pg_bytes(cx, ncap_u * size_of::<*mut u8>(), 8, false, err)
                 } else {
-                    slice::from_raw_parts(d.hashes, d.n as usize)
+                    realloc_pg_bytes(d.vals.cast(), ncap_u * size_of::<*mut u8>(), err)
                 };
-                win_dict_rehash(hashes, slice::from_raw_parts_mut(nht, nht_cap as usize));
-                if !d.ht.is_null() {
-                    sift_host_free(d.ht);
+                let new_len = if d.len.is_null() {
+                    alloc_pg_bytes(cx, ncap_u * size_of::<u32>(), 8, false, err)
+                } else {
+                    realloc_pg_bytes(d.len.cast(), ncap_u * size_of::<u32>(), err)
+                };
+                let new_hashes = if d.hashes.is_null() {
+                    alloc_pg_bytes(cx, ncap_u * size_of::<u64>(), 8, false, err)
+                } else {
+                    realloc_pg_bytes(d.hashes.cast(), ncap_u * size_of::<u64>(), err)
+                };
+                if new_vals.is_null() || new_len.is_null() || new_hashes.is_null() {
+                    false
+                } else {
+                    d.vals = new_vals.cast();
+                    d.len = new_len.cast();
+                    d.hashes = new_hashes.cast();
+                    true
                 }
-                d.ht = nht;
-                true
+            };
+            if !ok {
+                return SiftStatus::ErrOom;
             }
-        };
-        if !ok {
-            return SiftStatus::ErrOom;
+            inc += (u64::from(ncap) - u64::from(d.cap)) * elem;
+            d.cap = ncap;
         }
-        inc += u64::from(nht_cap - d.ht_cap) * 4;
-        d.ht_cap = nht_cap;
-    }
 
-    let code = d.n;
-    d.n += 1;
-    // SAFETY: writes metadata and inserts `code + 1` into `d.ht`, then writes outputs.
-    unsafe {
+        if u64::from(d.n + 1) * 10 >= u64::from(d.ht_cap) * 7 {
+            let nht_cap = if d.ht_cap != 0 { d.ht_cap * 2 } else { 64 };
+            let ok = {
+                let nht = alloc_pg_bytes(cx, (nht_cap as usize) * 4, 8, true, err).cast::<u32>();
+                if nht.is_null() {
+                    false
+                } else {
+                    let hashes = if d.n == 0 {
+                        &[]
+                    } else {
+                        slice::from_raw_parts(d.hashes, d.n as usize)
+                    };
+                    win_dict_rehash(hashes, slice::from_raw_parts_mut(nht, nht_cap as usize));
+                    if !d.ht.is_null() {
+                        sift_host_free(d.ht);
+                    }
+                    d.ht = nht;
+                    true
+                }
+            };
+            if !ok {
+                return SiftStatus::ErrOom;
+            }
+            inc += u64::from(nht_cap - d.ht_cap) * 4;
+            d.ht_cap = nht_cap;
+        }
+
+        let code = d.n;
+        d.n += 1;
+
         *d.len.add(code as usize) = len;
         *d.hashes.add(code as usize) = h;
         win_dict_insert_slot(slice::from_raw_parts_mut(d.ht, d.ht_cap as usize), h, code);
@@ -234,8 +229,9 @@ pub unsafe extern "C" fn sift_rs_win_dict_intern_prep(
         *code_out = code;
         *added_out = inc;
         *found_out = false;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Spills all dictionary `text *` values to `var_spill` (`sift_rs_win_dict_spill`).
@@ -250,49 +246,47 @@ pub unsafe extern "C" fn sift_rs_win_dict_spill(
     locs_out: *mut *mut CSiftWinVarLoc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `d_ptr` is valid; allocates `locs` array in `cx` and reads `d.vals`.
-    let (n, vals, locs_ptr, locs, mut off) = unsafe {
-        let d = &*d_ptr;
-        let n = d.n as usize;
-        let locs_ptr = alloc_pg_bytes(cx, n * size_of::<CSiftWinVarLoc>(), 8, false, err)
-            .cast::<CSiftWinVarLoc>();
-        if locs_ptr.is_null() {
-            return SiftStatus::ErrOom;
-        }
-        let vals = if n == 0 {
-            &[]
-        } else {
-            slice::from_raw_parts(d.vals, n)
-        };
-        (
-            n,
-            vals,
-            locs_ptr,
-            slice::from_raw_parts_mut(locs_ptr, n),
-            *var_off,
-        )
-    };
-    for c in 0..n {
-        let t = vals[c];
-        // SAFETY: reads total varlena byte length and writes to `var_spill`.
-        let (sz, st) = unsafe {
-            let (_, sz) = varlena_meta(t);
-            let st = sift_host_buffile_write(var_spill, t, sz, err);
-            (sz, st)
-        };
-        if !st.is_ok() {
-            return st;
-        }
-        locs[c] = CSiftWinVarLoc {
-            off,
-            len: sz as u32,
-        };
-        off += sz as i64;
-    }
-    // SAFETY: writes updated offset and `locs_out`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (n, vals, locs_ptr, locs, mut off) = {
+            let d = &*d_ptr;
+            let n = d.n as usize;
+            let locs_ptr = alloc_pg_bytes(cx, n * size_of::<CSiftWinVarLoc>(), 8, false, err)
+                .cast::<CSiftWinVarLoc>();
+            if locs_ptr.is_null() {
+                return SiftStatus::ErrOom;
+            }
+            let vals = if n == 0 {
+                &[]
+            } else {
+                slice::from_raw_parts(d.vals, n)
+            };
+            (
+                n,
+                vals,
+                locs_ptr,
+                slice::from_raw_parts_mut(locs_ptr, n),
+                *var_off,
+            )
+        };
+        for c in 0..n {
+            let t = vals[c];
+            let (sz, st) = {
+                let (_, sz) = varlena_meta(t);
+                let st = sift_host_buffile_write(var_spill, t, sz, err);
+                (sz, st)
+            };
+            sift_pg_base::try_status!(st);
+            locs[c] = CSiftWinVarLoc {
+                off,
+                len: sz as u32,
+            };
+            off += sz as i64;
+        }
+
         *var_off = off;
         *locs_out = locs_ptr;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }

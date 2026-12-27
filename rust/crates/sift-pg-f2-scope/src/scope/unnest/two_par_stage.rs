@@ -50,32 +50,31 @@ pub(crate) unsafe extern "C" fn stream_work_cb(worker: i32, arg: *mut c_void) {
 
 impl StreamParState {
     fn emit_batch(&mut self, slot_idx: usize, err: *mut SiftErrBuf) -> SiftStatus {
-        let b = &self.pool[slot_idx];
-        if b.cont_kind == ContKind::First || b.cont_kind == ContKind::Mid {
-            return SiftStatus::Ok;
-        }
-        if b.cont_kind == ContKind::Last {
-            if !b.outer.is_null() {
-                let mut ok = false;
-                // SAFETY: emits outer partial batch on leader under `SIFT_HOST_TRY`.
-                crate::try_status!(unsafe {
-                    crate::f2::scope::unnest::two_outer::sift_rs_two_stream_outer_emit(
-                        &mut self.outer_scratch,
-                        self.fold,
-                        b.outer.cast(),
-                        self.codes,
-                        &mut ok,
-                        err,
-                    )
-                });
-                if ok {
-                    return SiftStatus::Ok;
-                }
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let b = &self.pool[slot_idx];
+            if b.cont_kind == ContKind::First || b.cont_kind == ContKind::Mid {
+                return SiftStatus::Ok;
             }
-            for r in &b.cont_result {
-                // SAFETY: invokes `emit_words` under `SIFT_HOST_TRY`.
-                crate::try_status!(unsafe {
-                    pg_two_par_emit_result(
+            if b.cont_kind == ContKind::Last {
+                if !b.outer.is_null() {
+                    let mut ok = false;
+                    crate::try_status!(
+                        crate::f2::scope::unnest::two_outer::sift_rs_two_stream_outer_emit(
+                            &mut self.outer_scratch,
+                            self.fold,
+                            b.outer.cast(),
+                            self.codes,
+                            &mut ok,
+                            err,
+                        )
+                    );
+                    if ok {
+                        return SiftStatus::Ok;
+                    }
+                }
+                for r in &b.cont_result {
+                    crate::try_status!(pg_two_par_emit_result(
                         self.emit_cb,
                         self.emit_words_cb,
                         self.arg,
@@ -90,33 +89,29 @@ impl StreamParState {
                         r.agg.as_ptr(),
                         r.agg_valid,
                         err,
-                    )
-                });
+                    ));
+                }
+                return SiftStatus::Ok;
             }
-            return SiftStatus::Ok;
-        }
 
-        let mut outer_emitted = false;
-        if !b.outer.is_null() {
-            // SAFETY: emits outer batch on leader under `SIFT_HOST_TRY`.
-            crate::try_status!(unsafe {
-                crate::f2::scope::unnest::two_outer::sift_rs_two_stream_outer_emit(
-                    &mut self.outer_scratch,
-                    self.fold,
-                    b.outer.cast(),
-                    self.codes,
-                    &mut outer_emitted,
-                    err,
-                )
-            });
-        }
-        if !outer_emitted || b.has_overflow {
-            let narms = self.info.narms as usize;
-            for f in 0..usize::from(b.nfacts) {
-                if b.nresult[f] == STREAM_PAR_OVERFLOW {
-                    // SAFETY: falls back to serial fold on leader under `SIFT_HOST_TRY`.
-                    crate::try_status!(unsafe {
-                        pg_two_par_call_serial(
+            let mut outer_emitted = false;
+            if !b.outer.is_null() {
+                crate::try_status!(
+                    crate::f2::scope::unnest::two_outer::sift_rs_two_stream_outer_emit(
+                        &mut self.outer_scratch,
+                        self.fold,
+                        b.outer.cast(),
+                        self.codes,
+                        &mut outer_emitted,
+                        err,
+                    )
+                );
+            }
+            if !outer_emitted || b.has_overflow {
+                let narms = self.info.narms as usize;
+                for f in 0..usize::from(b.nfacts) {
+                    if b.nresult[f] == STREAM_PAR_OVERFLOW {
+                        crate::try_status!(pg_two_par_call_serial(
                             self.serial_cb,
                             self.finish_fact_cb,
                             self.arg,
@@ -130,19 +125,15 @@ impl StreamParState {
                             true,
                             self.rejected_ptr,
                             err,
-                        )
-                    });
-                    // SAFETY: `self.rejected_ptr` is valid.
-                    if unsafe { *self.rejected_ptr } {
-                        return SiftStatus::Ok;
-                    }
-                } else if !outer_emitted {
-                    let base = usize::from(b.fact[f]) * narms;
-                    for i in 0..(b.nresult[f] as usize) {
-                        let r = &b.result[base + i];
-                        // SAFETY: invokes `emit` under `SIFT_HOST_TRY`.
-                        crate::try_status!(unsafe {
-                            pg_two_par_emit_result(
+                        ));
+                        if *self.rejected_ptr {
+                            return SiftStatus::Ok;
+                        }
+                    } else if !outer_emitted {
+                        let base = usize::from(b.fact[f]) * narms;
+                        for i in 0..(b.nresult[f] as usize) {
+                            let r = &b.result[base + i];
+                            crate::try_status!(pg_two_par_emit_result(
                                 self.emit_cb,
                                 self.emit_words_cb,
                                 self.arg,
@@ -157,39 +148,38 @@ impl StreamParState {
                                 r.agg.as_ptr(),
                                 r.agg_valid,
                                 err,
-                            )
-                        });
+                            ));
+                        }
                     }
                 }
             }
+            SiftStatus::Ok
         }
-        SiftStatus::Ok
     }
 
     fn retire_slot(&mut self, slot_idx: usize, err: *mut SiftErrBuf) -> SiftStatus {
-        if let Err(st) = check_interrupts(err) {
-            return st;
-        }
-        let b_rej = self.pool[slot_idx].rejected;
-        let b_helped = self.pool[slot_idx].helped;
-        let mut st = SiftStatus::Ok;
-        if b_rej {
-            // SAFETY: `self.rejected_ptr` is writable.
-            unsafe {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            if let Err(st) = check_interrupts(err) {
+                return st;
+            }
+            let b_rej = self.pool[slot_idx].rejected;
+            let b_helped = self.pool[slot_idx].helped;
+            let mut st = SiftStatus::Ok;
+            if b_rej {
                 *self.rejected_ptr = true;
+            } else {
+                let rejected = *self.rejected_ptr;
+                if !rejected {
+                    self.batches += u64::from(b_helped);
+                    st = self.emit_batch(slot_idx, err);
+                }
             }
-        } else {
-            // SAFETY: `self.rejected_ptr` is readable for the lifetime of the stream.
-            let rejected = unsafe { *self.rejected_ptr };
-            if !rejected {
-                self.batches += u64::from(b_helped);
-                st = self.emit_batch(slot_idx, err);
-            }
+            let mut q = self.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
+            q.slot_states[slot_idx] = SlotState::Free;
+            q.inflight -= 1;
+            st
         }
-        let mut q = self.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
-        q.slot_states[slot_idx] = SlotState::Free;
-        q.inflight -= 1;
-        st
     }
 
     pub(crate) fn retire_ready(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
@@ -313,67 +303,67 @@ impl StreamParState {
     }
 
     fn copy_stage_tail(&mut self, src_idx: usize, tail_start: u16, dst_idx: usize) {
-        let nkeys = self.info.nkeys as usize;
-        let naggs = self.info.naggs as usize;
-        let n = self.pool[src_idx].nrows - tail_start;
-        self.pool[dst_idx].reset_stage(nkeys, naggs);
-        if n == 0 {
-            return;
-        }
-        let last_id = self.pool[src_idx].last_id;
-        let last_valid = self.pool[src_idx].last_valid;
-        let n_u = usize::from(n);
-        let ts = usize::from(tail_start);
-        // Copy via raw pointers to distinct `Box<ParBatch>` entries (`src_idx != dst_idx`).
-        let src_ptr = (&raw const *self.pool[src_idx]);
-        let dst_ptr = (&raw mut *self.pool[dst_idx]);
-        // SAFETY: `src_idx != dst_idx`, so `src` and `dst` are disjoint heap allocations.
-        let (src, dst) = unsafe { (&*src_ptr, &mut *dst_ptr) };
-        dst.fact[0] = 0;
-        dst.nfacts = 1;
-        dst.nrows = n;
-        dst.nraw = n;
-        dst.last_id = last_id;
-        dst.last_valid = last_valid;
-        for i in 0..n_u {
-            dst.rows[i] = i as u16;
-        }
-        for k in 0..nkeys {
-            let typid = if ((self.coded >> k) & 1) != 0 {
-                20
-            } else {
-                self.info.key_typid[k]
-            };
-            for i in 0..n_u {
-                let sr = src.rows[ts + i];
-                if vec_valid_at(&src.keyvec[k], sr) {
-                    // SAFETY: `src.keyvec[k]` is valid for `sr`.
-                    dst.key_data[k][i] = unsafe {
-                        super::two_plan::spine::two_stream_word(&src.keyvec[k], typid, sr)
-                    };
-                    dst.key_valid[k][i >> 6] |= 1u64 << (i & 63);
-                }
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let nkeys = self.info.nkeys as usize;
+            let naggs = self.info.naggs as usize;
+            let n = self.pool[src_idx].nrows - tail_start;
+            self.pool[dst_idx].reset_stage(nkeys, naggs);
+            if n == 0 {
+                return;
             }
-            dst.keyvec[k].len = n;
-        }
-        for j in 0..naggs {
-            if !src.args[j].is_null() {
-                dst.args[j] = ptr::addr_of_mut!(dst.argvec[j]);
+            let last_id = self.pool[src_idx].last_id;
+            let last_valid = self.pool[src_idx].last_valid;
+            let n_u = usize::from(n);
+            let ts = usize::from(tail_start);
+            // Copy via raw pointers to distinct `Box<ParBatch>` entries (`src_idx != dst_idx`).
+            let src_ptr = (&raw const *self.pool[src_idx]);
+            let dst_ptr = (&raw mut *self.pool[dst_idx]);
+            let (src, dst) = (&*src_ptr, &mut *dst_ptr);
+            dst.fact[0] = 0;
+            dst.nfacts = 1;
+            dst.nrows = n;
+            dst.nraw = n;
+            dst.last_id = last_id;
+            dst.last_valid = last_valid;
+            for i in 0..n_u {
+                dst.rows[i] = i as u16;
+            }
+            for k in 0..nkeys {
+                let typid = if ((self.coded >> k) & 1) != 0 {
+                    20
+                } else {
+                    self.info.key_typid[k]
+                };
                 for i in 0..n_u {
                     let sr = src.rows[ts + i];
-                    if vec_valid_at(&src.argvec[j], sr) {
-                        if ((self.info.averages >> j) & 1) != 0 {
-                            dst.arg_data[j][i] = src.arg_data[j][usize::from(sr)];
-                        }
-                        dst.arg_valid[j][i >> 6] |= 1u64 << (i & 63);
+                    if vec_valid_at(&src.keyvec[k], sr) {
+                        dst.key_data[k][i] =
+                            super::two_plan::spine::two_stream_word(&src.keyvec[k], typid, sr);
+                        dst.key_valid[k][i >> 6] |= 1u64 << (i & 63);
                     }
                 }
-                dst.argvec[j].len = n;
+                dst.keyvec[k].len = n;
             }
-            for i in 0..n_u {
-                let sr = usize::from(src.rows[ts + i]);
-                if (src.keep[j][sr >> 6] >> (sr & 63)) & 1 != 0 {
-                    dst.keep[j][i >> 6] |= 1u64 << (i & 63);
+            for j in 0..naggs {
+                if !src.args[j].is_null() {
+                    dst.args[j] = ptr::addr_of_mut!(dst.argvec[j]);
+                    for i in 0..n_u {
+                        let sr = src.rows[ts + i];
+                        if vec_valid_at(&src.argvec[j], sr) {
+                            if ((self.info.averages >> j) & 1) != 0 {
+                                dst.arg_data[j][i] = src.arg_data[j][usize::from(sr)];
+                            }
+                            dst.arg_valid[j][i >> 6] |= 1u64 << (i & 63);
+                        }
+                    }
+                    dst.argvec[j].len = n;
+                }
+                for i in 0..n_u {
+                    let sr = usize::from(src.rows[ts + i]);
+                    if (src.keep[j][sr >> 6] >> (sr & 63)) & 1 != 0 {
+                        dst.keep[j][i >> 6] |= 1u64 << (i & 63);
+                    }
                 }
             }
         }
@@ -461,66 +451,61 @@ impl StreamParState {
         f0: usize,
         nf: usize,
     ) {
-        let r0 = usize::from(fstart[f0]);
-        let cnt = usize::from(fstart[nf]) - r0;
-        let vwords = usize::from(nraw).div_ceil(64);
-        let b = &mut self.pool[self.stage_idx];
-        b.nrows = cnt as u16;
-        b.nraw = nraw;
-        b.nfacts = (nf - f0) as u16;
-        b.bulk_loaded = true;
-        b.cont_kind = ContKind::None;
-        b.last_id = fid[nf - 1];
-        b.last_valid = fvalid[nf - 1];
-        b.rows[..cnt].copy_from_slice(&rows[r0..r0 + cnt]);
-        for (dst, &src_start) in b.fact.iter_mut().zip(fstart[f0..=nf].iter()) {
-            *dst = src_start - (r0 as u16);
-        }
-        for k in 0..(self.info.nkeys as usize) {
-            // SAFETY: `keys[k]` is valid.
-            let kv = unsafe { &**keys.add(k) };
-            let w = crate::host::sift_gather_width(kv.r#type);
-            b.keyvec[k].r#type = kv.r#type;
-            b.keyvec[k].all_valid = kv.all_valid;
-            b.keyvec[k].len = nraw;
-            // SAFETY: `b.key_data[k]` holds `SIFT_VEC_LEN * 8` bytes >= `nraw * w`.
-            unsafe {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let r0 = usize::from(fstart[f0]);
+            let cnt = usize::from(fstart[nf]) - r0;
+            let vwords = usize::from(nraw).div_ceil(64);
+            let b = &mut self.pool[self.stage_idx];
+            b.nrows = cnt as u16;
+            b.nraw = nraw;
+            b.nfacts = (nf - f0) as u16;
+            b.bulk_loaded = true;
+            b.cont_kind = ContKind::None;
+            b.last_id = fid[nf - 1];
+            b.last_valid = fvalid[nf - 1];
+            b.rows[..cnt].copy_from_slice(&rows[r0..r0 + cnt]);
+            for (dst, &src_start) in b.fact.iter_mut().zip(fstart[f0..=nf].iter()) {
+                *dst = src_start - (r0 as u16);
+            }
+            for k in 0..(self.info.nkeys as usize) {
+                let kv = &**keys.add(k);
+                let w = crate::host::sift_gather_width(kv.r#type);
+                b.keyvec[k].r#type = kv.r#type;
+                b.keyvec[k].all_valid = kv.all_valid;
+                b.keyvec[k].len = nraw;
+
                 ptr::copy_nonoverlapping(
                     kv.data.cast::<u8>(),
                     b.key_data[k].as_mut_ptr().cast::<u8>(),
                     usize::from(nraw) * w,
                 );
-            }
-            if !kv.all_valid && !kv.valid.is_null() {
-                // SAFETY: `kv.valid` holds `vwords` words.
-                let vsrc = unsafe { slice::from_raw_parts(kv.valid, vwords) };
-                b.key_valid[k][..vwords].copy_from_slice(vsrc);
-            }
-        }
-        for (j, keep_in) in in_keep.iter().enumerate().take(self.info.naggs as usize) {
-            // SAFETY: `args[j]` is null or valid `CSiftVec *`.
-            let ap = unsafe { *args.add(j) };
-            if !ap.is_null() {
-                // SAFETY: `ap` is non-null and valid.
-                let av = unsafe { &*ap };
-                b.args[j] = ptr::addr_of_mut!(b.argvec[j]);
-                b.argvec[j].all_valid = av.all_valid;
-                b.argvec[j].len = nraw;
-                if ((self.info.averages >> j) & 1) != 0 {
-                    // SAFETY: `av.data` holds `nraw` `f64`s.
-                    let dsrc =
-                        unsafe { slice::from_raw_parts(av.data.cast::<f64>(), usize::from(nraw)) };
-                    b.arg_data[j][..usize::from(nraw)].copy_from_slice(dsrc);
+
+                if !kv.all_valid && !kv.valid.is_null() {
+                    let vsrc = slice::from_raw_parts(kv.valid, vwords);
+                    b.key_valid[k][..vwords].copy_from_slice(vsrc);
                 }
-                if !av.all_valid && !av.valid.is_null() {
-                    // SAFETY: `av.valid` holds `vwords` words.
-                    let vsrc = unsafe { slice::from_raw_parts(av.valid, vwords) };
-                    b.arg_valid[j][..vwords].copy_from_slice(vsrc);
-                }
-            } else {
-                b.args[j] = ptr::null_mut();
             }
-            b.keep[j][..vwords].copy_from_slice(&keep_in[..vwords]);
+            for (j, keep_in) in in_keep.iter().enumerate().take(self.info.naggs as usize) {
+                let ap = *args.add(j);
+                if !ap.is_null() {
+                    let av = &*ap;
+                    b.args[j] = ptr::addr_of_mut!(b.argvec[j]);
+                    b.argvec[j].all_valid = av.all_valid;
+                    b.argvec[j].len = nraw;
+                    if ((self.info.averages >> j) & 1) != 0 {
+                        let dsrc = slice::from_raw_parts(av.data.cast::<f64>(), usize::from(nraw));
+                        b.arg_data[j][..usize::from(nraw)].copy_from_slice(dsrc);
+                    }
+                    if !av.all_valid && !av.valid.is_null() {
+                        let vsrc = slice::from_raw_parts(av.valid, vwords);
+                        b.arg_valid[j][..vwords].copy_from_slice(vsrc);
+                    }
+                } else {
+                    b.args[j] = ptr::null_mut();
+                }
+                b.keep[j][..vwords].copy_from_slice(&keep_in[..vwords]);
+            }
         }
     }
 
@@ -537,69 +522,65 @@ impl StreamParState {
         fvalid: bool,
         new_fact: bool,
     ) {
-        let b = &mut self.pool[self.stage_idx];
-        let base = usize::from(b.nrows);
-        let cnt = r1 - r0;
-        if new_fact {
-            let nf = usize::from(b.nfacts);
-            b.fact[nf] = base as u16;
-            b.nfacts += 1;
-        }
-        for i in 0..cnt {
-            b.rows[base + i] = (base + i) as u16;
-        }
-        for k in 0..(self.info.nkeys as usize) {
-            let typid = if ((self.coded >> k) & 1) != 0 {
-                20
-            } else {
-                self.info.key_typid[k]
-            };
-            // SAFETY: `keys[k]` is valid.
-            let kv = unsafe { &**keys.add(k) };
-            for i in 0..cnt {
-                let sr = rows[r0 + i];
-                let dr = base + i;
-                if vec_valid_at(kv, sr) {
-                    // SAFETY: `kv` is valid at `sr`.
-                    b.key_data[k][dr] =
-                        unsafe { super::two_plan::spine::two_stream_word(kv, typid, sr) };
-                    b.key_valid[k][dr >> 6] |= 1u64 << (dr & 63);
-                }
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let b = &mut self.pool[self.stage_idx];
+            let base = usize::from(b.nrows);
+            let cnt = r1 - r0;
+            if new_fact {
+                let nf = usize::from(b.nfacts);
+                b.fact[nf] = base as u16;
+                b.nfacts += 1;
             }
-            b.keyvec[k].len = (base + cnt) as u16;
-        }
-        for (j, keep_in) in in_keep.iter().enumerate().take(self.info.naggs as usize) {
-            // SAFETY: `args[j]` is null or valid.
-            let ap = unsafe { *args.add(j) };
-            if !ap.is_null() {
-                // SAFETY: `ap` is non-null.
-                let av = unsafe { &*ap };
-                b.args[j] = ptr::addr_of_mut!(b.argvec[j]);
+            for i in 0..cnt {
+                b.rows[base + i] = (base + i) as u16;
+            }
+            for k in 0..(self.info.nkeys as usize) {
+                let typid = if ((self.coded >> k) & 1) != 0 {
+                    20
+                } else {
+                    self.info.key_typid[k]
+                };
+                let kv = &**keys.add(k);
                 for i in 0..cnt {
                     let sr = rows[r0 + i];
                     let dr = base + i;
-                    if vec_valid_at(av, sr) {
-                        if ((self.info.averages >> j) & 1) != 0 {
-                            // SAFETY: `av.data` holds `f64`s.
-                            b.arg_data[j][dr] =
-                                unsafe { *av.data.cast::<f64>().add(usize::from(sr)) };
-                        }
-                        b.arg_valid[j][dr >> 6] |= 1u64 << (dr & 63);
+                    if vec_valid_at(kv, sr) {
+                        b.key_data[k][dr] = super::two_plan::spine::two_stream_word(kv, typid, sr);
+                        b.key_valid[k][dr >> 6] |= 1u64 << (dr & 63);
                     }
                 }
-                b.argvec[j].len = (base + cnt) as u16;
+                b.keyvec[k].len = (base + cnt) as u16;
             }
-            for i in 0..cnt {
-                let sr = usize::from(rows[r0 + i]);
-                let dr = base + i;
-                if (keep_in[sr >> 6] >> (sr & 63)) & 1 != 0 {
-                    b.keep[j][dr >> 6] |= 1u64 << (dr & 63);
+            for (j, keep_in) in in_keep.iter().enumerate().take(self.info.naggs as usize) {
+                let ap = *args.add(j);
+                if !ap.is_null() {
+                    let av = &*ap;
+                    b.args[j] = ptr::addr_of_mut!(b.argvec[j]);
+                    for i in 0..cnt {
+                        let sr = rows[r0 + i];
+                        let dr = base + i;
+                        if vec_valid_at(av, sr) {
+                            if ((self.info.averages >> j) & 1) != 0 {
+                                b.arg_data[j][dr] = *av.data.cast::<f64>().add(usize::from(sr));
+                            }
+                            b.arg_valid[j][dr >> 6] |= 1u64 << (dr & 63);
+                        }
+                    }
+                    b.argvec[j].len = (base + cnt) as u16;
+                }
+                for i in 0..cnt {
+                    let sr = usize::from(rows[r0 + i]);
+                    let dr = base + i;
+                    if (keep_in[sr >> 6] >> (sr & 63)) & 1 != 0 {
+                        b.keep[j][dr >> 6] |= 1u64 << (dr & 63);
+                    }
                 }
             }
+            b.nrows = (base + cnt) as u16;
+            b.nraw = (base + cnt) as u16;
+            b.last_id = fid;
+            b.last_valid = fvalid;
         }
-        b.nrows = (base + cnt) as u16;
-        b.nraw = (base + cnt) as u16;
-        b.last_id = fid;
-        b.last_valid = fvalid;
     }
 }

@@ -403,50 +403,48 @@ enum StrayTreeBuf {
 }
 
 pub unsafe fn sift_vac_runs_add(runs_p: *mut CSiftVacRuns, page_p: *mut CSiftSourcePage) {
-    let (runs, page) = unsafe { (&mut *runs_p, &mut *page_p) };
-    let slice = if page.n > 0 {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (runs, page) = (&mut *runs_p, &mut *page_p);
+        let slice = if page.n > 0 {
             core::slice::from_raw_parts_mut(
                 page.parts.as_mut_ptr().cast::<CSiftPartDesc>(),
                 page.n as usize,
             )
-        }
-    } else {
-        &mut []
-    };
-    slice.sort_by(|a, b| {
-        a.min_xid
-            .cmp(&b.min_xid)
-            .then_with(|| a.part_gen.cmp(&b.part_gen))
-    });
-    for d in slice.iter() {
-        let xid = d.min_xid;
-        let pgen = d.part_gen;
-        let key = CSiftVacKey {
-            xid,
-            gen_id: pgen,
-            part_xid: xid,
-            part_gen: pgen,
-            lo: d.key_lo,
+        } else {
+            &mut []
         };
-        runs.hosts |= d.nbytes >= SIFT_COMPACT_STRAY_BYTES;
-        runs.strays |= d.nbytes < SIFT_COMPACT_STRAY_BYTES;
-        if runs.runs == 0
-            || unsafe {
-                sift_rs_vac_key_cmp(
+        slice.sort_by(|a, b| {
+            a.min_xid
+                .cmp(&b.min_xid)
+                .then_with(|| a.part_gen.cmp(&b.part_gen))
+        });
+        for d in slice.iter() {
+            let xid = d.min_xid;
+            let pgen = d.part_gen;
+            let key = CSiftVacKey {
+                xid,
+                gen_id: pgen,
+                part_xid: xid,
+                part_gen: pgen,
+                lo: d.key_lo,
+            };
+            runs.hosts |= d.nbytes >= SIFT_COMPACT_STRAY_BYTES;
+            runs.strays |= d.nbytes < SIFT_COMPACT_STRAY_BYTES;
+            if runs.runs == 0
+                || sift_rs_vac_key_cmp(
                     runs.by_key,
                     ptr::from_ref(&runs.last).cast(),
                     ptr::from_ref(&key).cast(),
-                )
-            } > 0
-        {
-            runs.runs += 1;
-        }
-        let slot = ((runs.runs - 1) % 2) as usize;
-        if runs.file[slot].is_null() {
-            runs.file[slot] = unsafe { sift_spool_pool(runs.pool.cast()) };
-        }
-        unsafe {
+                ) > 0
+            {
+                runs.runs += 1;
+            }
+            let slot = ((runs.runs - 1) % 2) as usize;
+            if runs.file[slot].is_null() {
+                runs.file[slot] = sift_spool_pool(runs.pool.cast());
+            }
+
             sift_spool_write(
                 runs.file[slot],
                 ptr::from_ref(d).cast(),
@@ -454,8 +452,9 @@ pub unsafe fn sift_vac_runs_add(runs_p: *mut CSiftVacRuns, page_p: *mut CSiftSou
             );
             sift_spool_write(runs.file[slot], ptr::from_ref(&xid).cast(), 8);
             sift_spool_write(runs.file[slot], ptr::from_ref(&pgen).cast(), 8);
+
+            runs.last = key;
         }
-        runs.last = key;
     }
 }
 

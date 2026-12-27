@@ -215,24 +215,23 @@ pub unsafe fn scope_excl_cube_checked(
     out: &mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut got = false;
-    let st = if is_year {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut got = false;
+        let st = if is_year {
             crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube(
                 meta, key_ord, mo_or_yr, false, out, &mut got, err,
             )
-        }
-    } else {
-        unsafe {
+        } else {
             crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube(
                 meta, key_ord, mo_or_yr, false, out, &mut got, err,
             )
+        };
+        if st != SiftStatus::Ok {
+            Err(st)
+        } else {
+            Ok(got)
         }
-    };
-    if st != SiftStatus::Ok {
-        Err(st)
-    } else {
-        Ok(got)
     }
 }
 

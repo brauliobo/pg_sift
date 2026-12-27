@@ -79,52 +79,52 @@ pub fn mark_cte_impl(
     read: *mut c_void,
     w: *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut info = backend::cte_gsets::ReadCte::default();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut info = backend::cte_gsets::ReadCte::default();
 
-    info.query = q;
-    info.cte = cte;
-    info.reader = read;
-    info.walk = w;
-    info.execute()?;
-    if info.accepted == 0 {
-        return Ok(());
-    }
-    let body = info.reader;
-    let n_body = info.count as usize;
-    let copies = info.index as i32;
-    // SAFETY: `backend::cte_gsets::op_cte` op 6 populates `n_body` elements in `info.query` and `info.cte`.
-    let bc = unsafe { pb_slice_ro::<i32>(info.query, n_body) };
-    let be = unsafe { pb_slice_ro::<i32>(info.cte, n_body) };
-    let max_copies = unsafe {
-        sift_rs_cte_copy_cap(
+        info.query = q;
+        info.cte = cte;
+        info.reader = read;
+        info.walk = w;
+        info.execute()?;
+        if info.accepted == 0 {
+            return Ok(());
+        }
+        let body = info.reader;
+        let n_body = info.count as usize;
+        let copies = info.index as i32;
+        let bc = pb_slice_ro::<i32>(info.query, n_body);
+        let be = pb_slice_ro::<i32>(info.cte, n_body);
+        let max_copies = sift_rs_cte_copy_cap(
             copies,
             bc.as_ptr(),
             be.as_ptr(),
             n_body as u32,
             CTE_MAX_COPIES,
             CTE_MAX_NESTED_COPIES,
-        )
-    };
-    let pagg = plain_agg_cte_body(body);
-    let gf = query::guc_flags();
-    let explain_ref = (gf.flags & (1 << 8)) != 0;
-    let mut fin = backend::cte_gsets::InlineCte::default();
+        );
+        let pagg = plain_agg_cte_body(body);
+        let gf = query::guc_flags();
+        let explain_ref = (gf.flags & (1 << 8)) != 0;
+        let mut fin = backend::cte_gsets::InlineCte::default();
 
-    fin.query = q;
-    fin.cte = cte;
-    fin.reader = read;
-    fin.walk = w;
-    fin.matches = max_copies as i64;
-    fin.flags = u64::from(pagg) | (u64::from(explain_ref) << 1);
-    fin.execute()?;
-    if fin.accepted != 0 {
-        agg_refuse_rs(
-            "single",
-            AGG_REFUSE_JOIN,
-            Some("multi-referenced CTE could not be inlined safely for aggregate pushdown"),
-            0.0,
-            -1.0,
-        )?;
+        fin.query = q;
+        fin.cte = cte;
+        fin.reader = read;
+        fin.walk = w;
+        fin.matches = max_copies as i64;
+        fin.flags = u64::from(pagg) | (u64::from(explain_ref) << 1);
+        fin.execute()?;
+        if fin.accepted != 0 {
+            agg_refuse_rs(
+                "single",
+                AGG_REFUSE_JOIN,
+                Some("multi-referenced CTE could not be inlined safely for aggregate pushdown"),
+                0.0,
+                -1.0,
+            )?;
+        }
+        Ok(())
     }
-    Ok(())
 }

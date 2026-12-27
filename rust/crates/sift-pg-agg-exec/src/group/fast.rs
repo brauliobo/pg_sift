@@ -103,7 +103,7 @@ fn grow_cap(cur: usize, need: usize) -> Option<usize> {
 
 #[cold]
 #[inline(never)]
-unsafe fn batch_room_grow(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
+fn batch_room_grow(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
     let new_cap = grow_cap(wb.cap, need).ok_or_else(|| SiftError::Limit {
         msg: "the keys of a batch of groups exceed MaxAllocSize".into(),
         detail: String::new(),
@@ -115,12 +115,11 @@ unsafe fn batch_room_grow(wb: &mut CSiftWideBatch, need: usize) -> Result<(), Si
 }
 
 #[inline(always)]
-unsafe fn batch_room(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
+fn batch_room(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
     if need <= wb.cap {
         return Ok(());
     }
-    // SAFETY: `wb` is valid and `need > wb.cap`.
-    unsafe { batch_room_grow(wb, need) }
+    batch_room_grow(wb, need)
 }
 
 #[derive(Copy, Clone)]
@@ -181,31 +180,29 @@ pub unsafe fn sift_pack_plan(
     nk: c_int,
     ps: *mut CSiftPackSpec,
 ) -> bool {
-    let mut spec = CSiftPackSpec {
-        nk,
-        width: [0; SIFT_PACK_MAX_KEYS],
-        sign: [false; SIFT_PACK_MAX_KEYS],
-        shift: [0; SIFT_PACK_MAX_KEYS],
-    };
-    if nk < 2 || (nk as usize) > SIFT_PACK_MAX_KEYS {
-        // SAFETY: `ps` is writable.
-        unsafe { *ps = spec };
-        return false;
-    }
-    let n = nk as usize;
-    // SAFETY: `width` and `sign` cover `n` readable elements.
-    let (ws, ss) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut spec = CSiftPackSpec {
+            nk,
+            width: [0; SIFT_PACK_MAX_KEYS],
+            sign: [false; SIFT_PACK_MAX_KEYS],
+            shift: [0; SIFT_PACK_MAX_KEYS],
+        };
+        if nk < 2 || (nk as usize) > SIFT_PACK_MAX_KEYS {
+            *ps = spec;
+            return false;
+        }
+        let n = nk as usize;
+        let (ws, ss) = (
             slice::from_raw_parts(width, n),
             slice::from_raw_parts(sign, n),
-        )
-    };
-    spec.width[..n].copy_from_slice(ws);
-    spec.sign[..n].copy_from_slice(ss);
-    let ok = inline_pack_plan(&spec.width[..n], &mut spec.shift[..n]);
-    // SAFETY: `ps` is writable.
-    unsafe { *ps = spec };
-    ok
+        );
+        spec.width[..n].copy_from_slice(ws);
+        spec.sign[..n].copy_from_slice(ss);
+        let ok = inline_pack_plan(&spec.width[..n], &mut spec.shift[..n]);
+        *ps = spec;
+        ok
+    }
 }
 
 /// Packs one tuple of integer keys into a 16-byte inline key (`sift_pack_key`).
@@ -357,7 +354,7 @@ pub unsafe extern "C" fn sift_wide_batch_free(wb: *mut CSiftWideBatch) {
     }
 }
 
-unsafe fn append_dict32_code(
+fn append_dict32_code(
     b: &mut CSiftWideBatch,
     at: &mut usize,
     kv: &CSiftVec,
@@ -388,40 +385,37 @@ unsafe fn upsert_strview_pass(
     n_usize: usize,
     null_hash: Option<u64>,
 ) -> Result<(), SiftError> {
-    for k in 0..n_usize {
-        // SAFETY: `sel` covers `k`.
-        let r = usize::from(unsafe { *sel.add(k) });
-        let is_null = !valid.is_null()
-            // SAFETY: `valid` covers word `r >> 6`.
-            && ((unsafe { *valid.add(r >> 6) } >> (r & 63)) & 1) == 0;
-        if is_null && let Some(nh) = null_hash {
-            // SAFETY: `hash` covers `k`.
-            unsafe { *hash.add(k) = nh };
-        }
-        let mut found = false;
-        let mut slot = ptr::null_mut();
-        // SAFETY: upserts key into `ht`.
-        unsafe {
-            let hk = *hash.add(k);
-            if is_null {
-                ht_probe_insert(
-                    &mut *ht,
-                    hk,
-                    InsertKey::Wide(ptr::null(), 0, ptr::null(), 0, 1),
-                    true,
-                    &mut found,
-                    &mut slot,
-                )
-            } else {
-                let sv = &*views.add(r);
-                let bytes = sv.as_bytes();
-                upsert_lenpfx_lazy(ht, hk, bytes.as_ptr().cast(), sv.len, &mut found, &mut slot)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        for k in 0..n_usize {
+            let r = usize::from(*sel.add(k));
+            let is_null = !valid.is_null() && (((*valid.add(r >> 6)) >> (r & 63)) & 1) == 0;
+            if is_null && let Some(nh) = null_hash {
+                *hash.add(k) = nh;
             }
-        }?;
-        // SAFETY: `slots` covers `k`.
-        unsafe { *slots.add(k) = slot };
+            let mut found = false;
+            let mut slot = ptr::null_mut();
+            {
+                let hk = *hash.add(k);
+                if is_null {
+                    ht_probe_insert(
+                        &mut *ht,
+                        hk,
+                        InsertKey::Wide(ptr::null(), 0, ptr::null(), 0, 1),
+                        true,
+                        &mut found,
+                        &mut slot,
+                    )
+                } else {
+                    let sv = &*views.add(r);
+                    let bytes = sv.as_bytes();
+                    upsert_lenpfx_lazy(ht, hk, bytes.as_ptr().cast(), sv.len, &mut found, &mut slot)
+                }
+            }?;
+            *slots.add(k) = slot;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 #[inline(always)]
@@ -432,8 +426,7 @@ unsafe fn ensure_cached_room(
     need: usize,
 ) -> Result<(), SiftError> {
     if need > *cap {
-        // SAFETY: grows `b.buf` and refreshes cached `buf`/`cap`.
-        unsafe { batch_room_grow(b, need) }?;
+        batch_room_grow(b, need)?;
         *buf = b.buf;
         *cap = b.cap;
     }
@@ -472,31 +465,28 @@ unsafe fn append_meta_key(
     m: &WideKeyMeta,
     r: usize,
 ) -> Result<(), SiftError> {
-    if m.vtype == SVEC_DICT32 {
-        // SAFETY: `m.dict` and `m.data` cover `r`.
-        let (src, slen) = unsafe {
-            let d = &*m.dict;
-            let code = *m.data.cast::<u32>().add(r) as usize;
-            let off0 = *d.off.add(code) as usize;
-            let off1 = *d.off.add(code + 1) as usize;
-            (d.bytes.cast::<u8>().add(off0), (off1 - off0) as u32)
-        };
-        // SAFETY: appends length-prefixed dict string into `buf`.
-        return unsafe { write_len_bytes(b, buf, cap, at, src, slen) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if m.vtype == SVEC_DICT32 {
+            let (src, slen) = {
+                let d = &*m.dict;
+                let code = *m.data.cast::<u32>().add(r) as usize;
+                let off0 = *d.off.add(code) as usize;
+                let off1 = *d.off.add(code + 1) as usize;
+                (d.bytes.cast::<u8>().add(off0), (off1 - off0) as u32)
+            };
+            return write_len_bytes(b, buf, cap, at, src, slen);
+        }
+        if m.vtype == SVEC_STRVIEW {
+            let s = &*m.data.cast::<CSiftStrView>().add(r);
+            return write_len_bytes(b, buf, cap, at, s.as_bytes().as_ptr(), s.len);
+        }
+        let need = *at + 8;
+        ensure_cached_room(b, buf, cap, need)?;
+        ptr::write_unaligned((*buf).add(*at).cast::<i64>(), m.int_at(r));
+        *at = need;
+        Ok(())
     }
-    if m.vtype == SVEC_STRVIEW {
-        // SAFETY: `m.data` holds `CSiftStrView` entries covering `r`.
-        let s = unsafe { &*m.data.cast::<CSiftStrView>().add(r) };
-        // SAFETY: `s` is valid and `write_len_bytes` ensures capacity.
-        return unsafe { write_len_bytes(b, buf, cap, at, s.as_bytes().as_ptr(), s.len) };
-    }
-    let need = *at + 8;
-    // SAFETY: ensures `*buf` has room for `need` bytes.
-    unsafe { ensure_cached_room(b, buf, cap, need) }?;
-    // SAFETY: `m` holds integer at `r` and `*buf` has room for 8 bytes.
-    unsafe { ptr::write_unaligned((*buf).add(*at).cast::<i64>(), m.int_at(r)) };
-    *at = need;
-    Ok(())
 }
 
 /// Builds wide byte keys and hashes for rows `sel[0..n]` (`sift_rs_wide_batch_build`).
@@ -522,68 +512,61 @@ pub(crate) unsafe fn wide_batch_build(
     sel: *const u16,
     n: u16,
 ) -> Result<(), SiftError> {
-    // SAFETY: `wb` is valid.
-    let b = unsafe { &mut *wb };
-    if n > b.cap_rows {
-        let nr = usize::from(n);
-        // SAFETY: `b.off`, `b.len`, `b.nulls`, `b.hash` are live PG allocations.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let b = &mut *wb;
+        if n > b.cap_rows {
+            let nr = usize::from(n);
+
             b.off = resize(b.off.cast(), nr * size_of::<u32>())?.cast();
             b.len = resize(b.len.cast(), nr * size_of::<u32>())?.cast();
             b.nulls = resize(b.nulls.cast(), nr * size_of::<u64>())?.cast();
             b.hash = resize(b.hash.cast(), nr * size_of::<u64>())?.cast();
             b.cap_rows = n;
         }
-    }
 
-    let mut at = 0usize;
-    let n_usize = usize::from(n);
-    let nk_usize = nk as usize;
-    let mut storage = [WideKeyMeta::EMPTY; SIFT_AGG_MAX_KEYS];
-    let metas = &mut storage[..nk_usize];
-    let mut all_fixed = true;
-    for (i, slot) in metas.iter_mut().enumerate() {
-        // SAFETY: `kidx[i]` indexes into `keyvec`.
-        let kv = unsafe { &*(*keyvec.add(*kidx.add(i) as usize)) };
-        if kv.r#type == SVEC_DICT32 || kv.r#type == SVEC_STRVIEW {
-            all_fixed = false;
+        let mut at = 0usize;
+        let n_usize = usize::from(n);
+        let nk_usize = nk as usize;
+        let mut storage = [WideKeyMeta::EMPTY; SIFT_AGG_MAX_KEYS];
+        let metas = &mut storage[..nk_usize];
+        let mut all_fixed = true;
+        for (i, slot) in metas.iter_mut().enumerate() {
+            let kv = &*(*keyvec.add(*kidx.add(i) as usize));
+            if kv.r#type == SVEC_DICT32 || kv.r#type == SVEC_STRVIEW {
+                all_fixed = false;
+            }
+            *slot = WideKeyMeta::from_vec(kv);
         }
-        *slot = WideKeyMeta::from_vec(kv);
-    }
-    let all_valid = metas.iter().all(|m| m.all_valid);
-    let pre_need = n_usize.saturating_mul(nk_usize).saturating_mul(8);
-    // SAFETY: pre-reserves `b.buf` once for the batch.
-    unsafe { batch_room(b, pre_need) }?;
-    let (off_ptr, len_ptr, nulls_ptr) = (b.off, b.len, b.nulls);
-    let (mut buf, mut cap) = (b.buf, b.cap);
-    for k in 0..n_usize {
-        // SAFETY: sel covers n rows and each key vector covers the selected row.
-        let r = usize::from(unsafe { *sel.add(k) });
-        let start = at;
-        let mut nulls = 0u64;
-        for (i, m) in metas.iter().enumerate() {
-            // SAFETY: m covers r.
-            if !all_valid && !unsafe { m.is_valid(r) } {
-                nulls |= 1u64 << i;
-            } else if all_fixed {
-                // SAFETY: n * nk * 8 bytes were reserved for fixed-width keys.
-                unsafe { ptr::write_unaligned(buf.add(at).cast::<i64>(), m.int_at(r)) };
-                at += 8;
-            } else {
-                // SAFETY: append refreshes buf and cap on growth.
-                unsafe { append_meta_key(b, &mut buf, &mut cap, &mut at, m, r) }?;
+        let all_valid = metas.iter().all(|m| m.all_valid);
+        let pre_need = n_usize.saturating_mul(nk_usize).saturating_mul(8);
+        batch_room(b, pre_need)?;
+        let (off_ptr, len_ptr, nulls_ptr) = (b.off, b.len, b.nulls);
+        let (mut buf, mut cap) = (b.buf, b.cap);
+        for k in 0..n_usize {
+            let r = usize::from(*sel.add(k));
+            let start = at;
+            let mut nulls = 0u64;
+            for (i, m) in metas.iter().enumerate() {
+                if !all_valid && !m.is_valid(r) {
+                    nulls |= 1u64 << i;
+                } else if all_fixed {
+                    ptr::write_unaligned(buf.add(at).cast::<i64>(), m.int_at(r));
+                    at += 8;
+                } else {
+                    append_meta_key(b, &mut buf, &mut cap, &mut at, m, r)?;
+                }
+            }
+            {
+                *off_ptr.add(k) = start as u32;
+                *len_ptr.add(k) = (at - start) as u32;
+                *nulls_ptr.add(k) = nulls;
+                let bytes = slice::from_raw_parts(buf.add(start), at - start);
+                *b.hash.add(k) = hash1(agg_hash_bytes(bytes) ^ nulls);
             }
         }
-        // SAFETY: arrays cover n rows and the encoded row occupies start..at.
-        unsafe {
-            *off_ptr.add(k) = start as u32;
-            *len_ptr.add(k) = (at - start) as u32;
-            *nulls_ptr.add(k) = nulls;
-            let bytes = slice::from_raw_parts(buf.add(start), at - start);
-            *b.hash.add(k) = hash1(agg_hash_bytes(bytes) ^ nulls);
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Upserts a `SiftWideBatch` into a wide `SiftSaltedHT` (`sift_rs_wide_batch_upsert`).
@@ -605,36 +588,35 @@ pub(crate) unsafe fn wide_batch_upsert(
     n: u16,
     slots: *mut *mut CSiftAggSlot64,
 ) -> Result<(), SiftError> {
-    // SAFETY: reserves space in `ht` via Rust `sift_agg_exec::ht`.
-    unsafe { reserve_batch(&mut *ht, u32::from(n)) }?;
-    // SAFETY: `wb` is valid.
-    let b = unsafe { &*wb };
-    for k in 0..usize::from(n) {
-        let mut found = false;
-        let mut slot = ptr::null_mut();
-        // SAFETY: `b.hash`, `b.off`, `b.len`, `b.nulls`, `b.buf` cover `k`.
-        unsafe {
-            #[cfg(target_arch = "x86_64")]
-            if k + 8 < usize::from(n) {
-                crate::hash::table::prefetch_probe(&*ht, *b.hash.add(k + 8));
-            }
-            let h = *b.hash.add(k);
-            let off = *b.off.add(k) as usize;
-            let len = *b.len.add(k);
-            let nulls = *b.nulls.add(k);
-            ht_probe_insert(
-                &mut *ht,
-                h,
-                InsertKey::Wide(b.buf.add(off), len, ptr::null(), 0, nulls),
-                true,
-                &mut found,
-                &mut slot,
-            )
-        }?;
-        // SAFETY: `slots` covers `n`.
-        unsafe { *slots.add(k) = slot };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        reserve_batch(&mut *ht, u32::from(n))?;
+        let b = &*wb;
+        for k in 0..usize::from(n) {
+            let mut found = false;
+            let mut slot = ptr::null_mut();
+            {
+                #[cfg(target_arch = "x86_64")]
+                if k + 8 < usize::from(n) {
+                    crate::hash::table::prefetch_probe(&*ht, *b.hash.add(k + 8));
+                }
+                let h = *b.hash.add(k);
+                let off = *b.off.add(k) as usize;
+                let len = *b.len.add(k);
+                let nulls = *b.nulls.add(k);
+                ht_probe_insert(
+                    &mut *ht,
+                    h,
+                    InsertKey::Wide(b.buf.add(off), len, ptr::null(), 0, nulls),
+                    true,
+                    &mut found,
+                    &mut slot,
+                )
+            }?;
+            *slots.add(k) = slot;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Composite key upsert with dictionary-code fast cache (`sift_rs_wide_dict_upsert`).
@@ -688,161 +670,137 @@ pub(crate) unsafe fn wide_dict_upsert(
     slots: *mut *mut CSiftAggSlot64,
     handled_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `handled_out` is writable.
-    unsafe { *handled_out = false };
-    if nk < 2 || (nk as usize) > WIDE_DICT_KEYS {
-        return Ok(());
-    }
-    let nk_usize = nk as usize;
-    let mut has_dict = false;
-    for i in 0..nk_usize {
-        // SAFETY: `kidx[i]` indexes into `keyvec`.
-        let t = unsafe { (*(*keyvec.add(*kidx.add(i) as usize))).r#type };
-        if t == SVEC_DICT32 {
-            has_dict = true;
-        } else if t == SVEC_STRVIEW {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *handled_out = false;
+        if nk < 2 || (nk as usize) > WIDE_DICT_KEYS {
             return Ok(());
         }
-    }
-    if !has_dict {
-        return Ok(());
-    }
-    // SAFETY: reserves space in `ht`.
-    unsafe { reserve_batch(&mut *ht, u32::from(n)) }?;
-    // SAFETY: `wb` is valid.
-    let b = unsafe { &mut *wb };
-    if b.dcache.is_null() {
-        // SAFETY: allocates zeroed `CSiftWideDictCache` inside `cx`.
-        let p = unsafe { allocate(cx, size_of::<CSiftWideDictCache>(), 8, true)? };
-        b.dcache = p.cast();
-    }
-    // SAFETY: `b.dcache` and `ht` are valid.
-    // SAFETY: `ht` is valid.
-    let (dc, htr) = unsafe { (&mut *b.dcache, &*ht) };
-    let mut reset = dc.epoch == 0
-        || dc.ht != ht.cast_const()
-        || dc.ht_gen != htr.gen_id
-        || dc.ht_cap != u64::from(htr.capacity)
-        || dc.ht_lock_at != u64::from(htr.lock_at)
-        || dc.nk != nk;
-    if !reset {
+        let nk_usize = nk as usize;
+        let mut has_dict = false;
         for i in 0..nk_usize {
-            // SAFETY: `kidx[i]` indexes into `keyvec`.
-            let kv = unsafe { &*(*keyvec.add(*kidx.add(i) as usize)) };
-            if kv.r#type == SVEC_DICT32 {
-                // SAFETY: `kv.dict` is a valid `CSiftKeyDict`.
-                let kd = unsafe { &*kv.dict.cast::<CSiftKeyDict>() };
-                // SAFETY: `kd.d.off` covers index `kd.d.n`.
-                let dbytes = unsafe { *kd.d.off.add(kd.d.n as usize) };
-                if kd.gen_id == 0
-                    || dc.dgen[i] != kd.gen_id
-                    || dc.dn[i] != kd.d.n
-                    || dc.dbytes[i] != dbytes
-                {
-                    reset = true;
+            let t = { (*(*keyvec.add(*kidx.add(i) as usize))).r#type };
+            if t == SVEC_DICT32 {
+                has_dict = true;
+            } else if t == SVEC_STRVIEW {
+                return Ok(());
+            }
+        }
+        if !has_dict {
+            return Ok(());
+        }
+        reserve_batch(&mut *ht, u32::from(n))?;
+        let b = &mut *wb;
+        if b.dcache.is_null() {
+            let p = allocate(cx, size_of::<CSiftWideDictCache>(), 8, true)?;
+            b.dcache = p.cast();
+        }
+        let (dc, htr) = (&mut *b.dcache, &*ht);
+        let mut reset = dc.epoch == 0
+            || dc.ht != ht.cast_const()
+            || dc.ht_gen != htr.gen_id
+            || dc.ht_cap != u64::from(htr.capacity)
+            || dc.ht_lock_at != u64::from(htr.lock_at)
+            || dc.nk != nk;
+        if !reset {
+            for i in 0..nk_usize {
+                let kv = &*(*keyvec.add(*kidx.add(i) as usize));
+                if kv.r#type == SVEC_DICT32 {
+                    let kd = &*kv.dict.cast::<CSiftKeyDict>();
+                    let dbytes = *kd.d.off.add(kd.d.n as usize);
+                    if kd.gen_id == 0
+                        || dc.dgen[i] != kd.gen_id
+                        || dc.dn[i] != kd.d.n
+                        || dc.dbytes[i] != dbytes
+                    {
+                        reset = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if reset {
+            dc.epoch = dc.epoch.wrapping_add(1);
+            if dc.epoch == 0 {
+                for ent in &mut dc.ent {
+                    ent.epoch = 0;
+                }
+                dc.epoch = 1;
+            }
+            dc.ht = ht;
+            dc.ht_gen = htr.gen_id;
+            dc.ht_cap = u64::from(htr.capacity);
+            dc.ht_lock_at = u64::from(htr.lock_at);
+            dc.nk = nk;
+            for i in 0..nk_usize {
+                let kv = &*(*keyvec.add(*kidx.add(i) as usize));
+                if kv.r#type == SVEC_DICT32 {
+                    let kd = &*kv.dict.cast::<CSiftKeyDict>();
+                    dc.dgen[i] = kd.gen_id;
+                    dc.dn[i] = kd.d.n;
+                    dc.dbytes[i] = *kd.d.off.add(kd.d.n as usize);
+                } else {
+                    dc.dgen[i] = 0;
+                }
+            }
+        }
+
+        for k in 0..usize::from(n) {
+            let r = usize::from(*sel.add(k));
+            let mut vals = [0u64; WIDE_DICT_KEYS];
+            let mut nulls = 0u64;
+            for (i, slot_val) in vals.iter_mut().enumerate().take(nk_usize) {
+                let kv = &*(*keyvec.add(*kidx.add(i) as usize));
+                if !vec_is_valid(kv, r) {
+                    nulls |= 1u64 << i;
+                } else if kv.r#type == SVEC_DICT32 {
+                    *slot_val = u64::from(*kv.data.cast::<u32>().add(r));
+                } else {
+                    *slot_val = vec_int_at(kv, r) as u64;
+                }
+            }
+            let ch = hash1(vals[0] ^ hash1(vals[1] ^ hash1(vals[2] ^ vals[3] ^ nulls)));
+            let home = (ch as usize) & (WIDE_DICT_CAP - 1);
+            let mut hit_idx: Option<usize> = None;
+            let mut cached = false;
+            for p in 0..WIDE_DICT_PROBE {
+                let idx = (home + p) & (WIDE_DICT_CAP - 1);
+                let e = &dc.ent[idx];
+                if e.epoch != dc.epoch {
+                    hit_idx = Some(idx);
+                    break;
+                }
+                if e.nulls == nulls && e.k == vals {
+                    *slots.add(k) = e.slot;
+                    *hash.add(k) = e.hash;
+
+                    cached = true;
                     break;
                 }
             }
-        }
-    }
-    if reset {
-        dc.epoch = dc.epoch.wrapping_add(1);
-        if dc.epoch == 0 {
-            for ent in &mut dc.ent {
-                ent.epoch = 0;
-            }
-            dc.epoch = 1;
-        }
-        dc.ht = ht;
-        dc.ht_gen = htr.gen_id;
-        dc.ht_cap = u64::from(htr.capacity);
-        dc.ht_lock_at = u64::from(htr.lock_at);
-        dc.nk = nk;
-        for i in 0..nk_usize {
-            // SAFETY: `kidx[i]` indexes into `keyvec`.
-            let kv = unsafe { &*(*keyvec.add(*kidx.add(i) as usize)) };
-            if kv.r#type == SVEC_DICT32 {
-                // SAFETY: `kv.dict` is a valid `CSiftKeyDict`.
-                let kd = unsafe { &*kv.dict.cast::<CSiftKeyDict>() };
-                dc.dgen[i] = kd.gen_id;
-                dc.dn[i] = kd.d.n;
-                // SAFETY: `kd.d.off` covers `kd.d.n`.
-                dc.dbytes[i] = unsafe { *kd.d.off.add(kd.d.n as usize) };
-            } else {
-                dc.dgen[i] = 0;
-            }
-        }
-    }
-
-    for k in 0..usize::from(n) {
-        // SAFETY: `sel` covers `n`.
-        let r = usize::from(unsafe { *sel.add(k) });
-        let mut vals = [0u64; WIDE_DICT_KEYS];
-        let mut nulls = 0u64;
-        for (i, slot_val) in vals.iter_mut().enumerate().take(nk_usize) {
-            // SAFETY: `kidx[i]` indexes into `keyvec`.
-            let kv = unsafe { &*(*keyvec.add(*kidx.add(i) as usize)) };
-            // SAFETY: `kv` covers row `r`.
-            if !unsafe { vec_is_valid(kv, r) } {
-                nulls |= 1u64 << i;
-            } else if kv.r#type == SVEC_DICT32 {
-                // SAFETY: `kv.data` has `u32` codes.
-                *slot_val = u64::from(unsafe { *kv.data.cast::<u32>().add(r) });
-            } else {
-                // SAFETY: `kv` holds integer at `r`.
-                *slot_val = unsafe { vec_int_at(kv, r) } as u64;
-            }
-        }
-        let ch = hash1(vals[0] ^ hash1(vals[1] ^ hash1(vals[2] ^ vals[3] ^ nulls)));
-        let home = (ch as usize) & (WIDE_DICT_CAP - 1);
-        let mut hit_idx: Option<usize> = None;
-        let mut cached = false;
-        for p in 0..WIDE_DICT_PROBE {
-            let idx = (home + p) & (WIDE_DICT_CAP - 1);
-            let e = &dc.ent[idx];
-            if e.epoch != dc.epoch {
-                hit_idx = Some(idx);
-                break;
-            }
-            if e.nulls == nulls && e.k == vals {
-                // SAFETY: `slots` and `hash` cover `k`.
-                unsafe {
-                    *slots.add(k) = e.slot;
-                    *hash.add(k) = e.hash;
-                }
-                cached = true;
-                break;
-            }
-        }
-        if cached {
-            continue;
-        }
-        let mut at = 0usize;
-        for (i, &val_i) in vals.iter().enumerate().take(nk_usize) {
-            if ((nulls >> i) & 1) != 0 {
+            if cached {
                 continue;
             }
-            // SAFETY: `kidx[i]` indexes into `keyvec`.
-            let kv = unsafe { &*(*keyvec.add(*kidx.add(i) as usize)) };
-            if kv.r#type == SVEC_DICT32 {
-                // SAFETY: appends length-prefixed dict string to `b`.
-                unsafe { append_dict32_code(b, &mut at, kv, val_i as usize) }?;
-            } else {
-                // SAFETY: grows `b.buf` as needed.
-                unsafe { batch_room(b, at + 8) }?;
-                // SAFETY: `b.buf` has room for 8 bytes.
-                unsafe {
-                    ptr::copy_nonoverlapping(val_i.to_ne_bytes().as_ptr(), b.buf.add(at), 8);
+            let mut at = 0usize;
+            for (i, &val_i) in vals.iter().enumerate().take(nk_usize) {
+                if ((nulls >> i) & 1) != 0 {
+                    continue;
                 }
-                at += 8;
+                let kv = &*(*keyvec.add(*kidx.add(i) as usize));
+                if kv.r#type == SVEC_DICT32 {
+                    append_dict32_code(b, &mut at, kv, val_i as usize)?;
+                } else {
+                    batch_room(b, at + 8)?;
+
+                    ptr::copy_nonoverlapping(val_i.to_ne_bytes().as_ptr(), b.buf.add(at), 8);
+
+                    at += 8;
+                }
             }
-        }
-        // SAFETY: `b.buf` has `at` valid bytes.
-        let gh = hash1(hash_bytes(unsafe { slice::from_raw_parts(b.buf, at) }) ^ nulls);
-        let mut found = false;
-        let mut slot = ptr::null_mut();
-        // SAFETY: upserts wide key into `ht`.
-        unsafe {
+            let gh = hash1(hash_bytes(slice::from_raw_parts(b.buf, at)) ^ nulls);
+            let mut found = false;
+            let mut slot = ptr::null_mut();
+
             ht_probe_insert(
                 &mut *ht,
                 gh,
@@ -850,25 +808,22 @@ pub(crate) unsafe fn wide_dict_upsert(
                 true,
                 &mut found,
                 &mut slot,
-            )
-        }?;
-        let target = hit_idx.unwrap_or(home);
-        dc.ent[target] = WideDictEnt {
-            k: vals,
-            nulls,
-            hash: gh,
-            slot,
-            epoch: dc.epoch,
-        };
-        // SAFETY: `slots` and `hash` cover `k`.
-        unsafe {
+            )?;
+            let target = hit_idx.unwrap_or(home);
+            dc.ent[target] = WideDictEnt {
+                k: vals,
+                nulls,
+                hash: gh,
+                slot,
+                epoch: dc.epoch,
+            };
+
             *slots.add(k) = slot;
             *hash.add(k) = gh;
         }
+        *handled_out = true;
+        Ok(())
     }
-    // SAFETY: `handled_out` is writable.
-    unsafe { *handled_out = true };
-    Ok(())
 }
 
 /// Zero-copy string key batch upsert (`sift_rs_str_batch_upsert`).
@@ -883,27 +838,24 @@ pub(crate) unsafe fn str_batch_upsert(
     hash: *mut u64,
     slots: *mut *mut CSiftAggSlot64,
 ) -> Result<(), SiftError> {
-    // SAFETY: `kv` and `ht` are valid.
-    let v_ref = unsafe { &*kv };
-    let views = v_ref.data.cast::<CSiftStrView>();
-    let valid = if v_ref.all_valid {
-        ptr::null()
-    } else {
-        v_ref.valid.cast_const()
-    };
-    // SAFETY: `ht` is valid.
-    let gen0 = unsafe { (*ht).gen_id };
-    // SAFETY: pure hash kernel.
-    unsafe { sift_aggk_hash_str_batch(hash, views.cast(), valid, sel, n) };
-    let nh = null_key_hash();
-    let n_usize = usize::from(n);
-    // SAFETY: upserts batch keys and updates null hashes on first pass.
-    unsafe { upsert_strview_pass(ht, sel, valid, views, hash, slots, n_usize, Some(nh)) }?;
-    // Re-resolve slot pointers if the table grew mid-batch.
-    // SAFETY: `ht` is valid.
-    if unsafe { (*ht).gen_id } != gen0 {
-        // SAFETY: re-fetches stable slot pointers after grow.
-        return unsafe { upsert_strview_pass(ht, sel, valid, views, hash, slots, n_usize, None) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let v_ref = &*kv;
+        let views = v_ref.data.cast::<CSiftStrView>();
+        let valid = if v_ref.all_valid {
+            ptr::null()
+        } else {
+            v_ref.valid.cast_const()
+        };
+        let gen0 = (*ht).gen_id;
+        sift_aggk_hash_str_batch(hash, views.cast(), valid, sel, n);
+        let nh = null_key_hash();
+        let n_usize = usize::from(n);
+        upsert_strview_pass(ht, sel, valid, views, hash, slots, n_usize, Some(nh))?;
+        // Re-resolve slot pointers if the table grew mid-batch.
+        if (*ht).gen_id != gen0 {
+            return upsert_strview_pass(ht, sel, valid, views, hash, slots, n_usize, None);
+        }
+        Ok(())
     }
-    Ok(())
 }

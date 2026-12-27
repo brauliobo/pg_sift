@@ -165,24 +165,21 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_read(
     len: u64,
     out: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    if len == 0 {
-        return Ok(());
-    }
-    // SAFETY: `handle` is live and `out` spans `len` writable bytes.
-    let (h, dst) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if len == 0 {
+            return Ok(());
+        }
+        let (h, dst) = (
             &mut *handle.cast::<RouteReaderHandle>(),
             slice::from_raw_parts_mut(out, len as usize),
-        )
-    };
-    let (rel, part, sec, read_sec, zstd_decomp, crc32c) =
-        (h.rel, h.part, h.sec, h.read_sec, h.zstd_decomp, h.crc32c);
-    match h.inner.read_range(
-        off,
-        dst,
-        |sec_off, buf| {
-            // SAFETY: `read_sec` uses `SIFT_HOST_TRY`.
-            unsafe {
+        );
+        let (rel, part, sec, read_sec, zstd_decomp, crc32c) =
+            (h.rel, h.part, h.sec, h.read_sec, h.zstd_decomp, h.crc32c);
+        match h.inner.read_range(
+            off,
+            dst,
+            |sec_off, buf| {
                 host_result!(read_sec(
                     rel,
                     part,
@@ -191,12 +188,9 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_read(
                     buf.len() as u64,
                     buf.as_mut_ptr()
                 ))
-            }
-        },
-        |src, buf| {
-            sift_pg_base::guard::host_out(false, |output, eb| {
-                // SAFETY: `zstd_decomp` uses `SIFT_HOST_TRY`.
-                unsafe {
+            },
+            |src, buf| {
+                sift_pg_base::guard::host_out(false, |output, eb| {
                     zstd_decomp(
                         src.as_ptr(),
                         src.len(),
@@ -205,20 +199,17 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_read(
                         output,
                         eb,
                     )
-                }
-            })
-        },
-        |buf| {
-            // SAFETY: pure CRC32C helper.
-            unsafe { crc32c(buf.as_ptr(), buf.len()) }
-        },
-    ) {
-        Ok(()) => Ok(()),
-        Err(RouteReaderErr::Host(e)) => Err(e),
-        Err(RouteReaderErr::Corrupt(msg)) => Err(sift_host::SiftError::CorruptIndex {
-            msg: msg.to_owned(),
-            detail: String::new(),
-        }),
+                })
+            },
+            |buf| crc32c(buf.as_ptr(), buf.len()),
+        ) {
+            Ok(()) => Ok(()),
+            Err(RouteReaderErr::Host(e)) => Err(e),
+            Err(RouteReaderErr::Corrupt(msg)) => Err(sift_host::SiftError::CorruptIndex {
+                msg: msg.to_owned(),
+                detail: String::new(),
+            }),
+        }
     }
 }
 

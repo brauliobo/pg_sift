@@ -628,9 +628,7 @@ pub unsafe extern "C" fn sift_rs_join_cscan_exec(
                 3 => crate::plan::join::push::exec::push_cscan_exec(op, n, pa, pb, flags)?,
                 _ => 0,
             };
-            if !out.is_null() {
-                *out = val;
-            }
+            sift_pg_base::guard::write_opt(out, val);
             Ok(())
         })
     }
@@ -697,9 +695,7 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
                 17 => crate::plan::join::lookup_found::cb_lookup_reads_walk(ctx, a)?,
                 _ => 0,
             };
-            if !out.is_null() {
-                *out = val;
-            }
+            sift_pg_base::guard::write_opt(out, val);
             Ok(())
         })
     }

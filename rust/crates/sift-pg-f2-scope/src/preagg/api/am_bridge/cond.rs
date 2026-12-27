@@ -274,9 +274,7 @@ pub unsafe extern "C" fn sift_preagg_cond_open(
             &mut len,
         );
         if raw.is_null() || len < size_of::<SiftPreaggCondSecHdr>() as u64 {
-            if !raw.is_null() {
-                sift_host_free(raw);
-            }
+            sift_pg_base::guard::free_opt(raw);
             return ptr::null_mut();
         }
         let mut hdr = MaybeUninit::<SiftPreaggCondSecHdr>::zeroed().assume_init();

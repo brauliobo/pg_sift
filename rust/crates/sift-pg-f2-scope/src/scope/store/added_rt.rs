@@ -105,9 +105,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_ctx(
     let mut r = ptr::null();
     let st =
         unsafe { sift_rs_f2a_scope_l2_find_ord(&sc.meta, key, rs, ptr::null_mut(), &mut r, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     unsafe {
         *ch = sc.changed;
         *nch = sc.nchanged;
@@ -182,9 +180,10 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
         )
     });
     if !hit {
-        let mut dstats = SiftScopeDeltaStatsC::default();
-        crate::try_status!(unsafe {
-            sift_rs_f2a_scope_object_cube_live(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+        unsafe {
+            let mut dstats = SiftScopeDeltaStatsC::default();
+            crate::try_status!(sift_rs_f2a_scope_object_cube_live(
                 &sc.meta,
                 rb,
                 qq_ptr.cast::<SiftScopeQueryNeedsC>(),
@@ -193,15 +192,14 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
                 &mut dstats,
                 &mut hv,
                 err,
-            )
-        });
-        let is_exact = !dstats.aborted;
-        unsafe { *ex = is_exact };
-        if is_exact && (dstats.node_descents > 0 || dstats.granule_scans > 0 || dstats.surgical > 0)
-        {
-            let store_p = if hv { out_ptr } else { ptr::null() };
-            crate::try_status!(unsafe {
-                sift_pg_over_live_cube_store(
+            ));
+            let is_exact = !dstats.aborted;
+            *ex = is_exact;
+            if is_exact
+                && (dstats.node_descents > 0 || dstats.granule_scans > 0 || dstats.surgical > 0)
+            {
+                let store_p = if hv { out_ptr } else { ptr::null() };
+                crate::try_status!(sift_pg_over_live_cube_store(
                     mp,
                     key,
                     qq.month,
@@ -209,8 +207,8 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
                     qq.distinct,
                     store_p,
                     err,
-                )
-            });
+                ));
+            }
         }
     }
     if !unsafe { *ex } {
@@ -238,12 +236,13 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
     have: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sc = unsafe { &*sc_ptr };
-    let sh = unsafe { (*(*sc.entity.arg).sc).shape };
-    let r_ptr = if hr { rb } else { ptr::null() };
-    let mut ed: SiftScopeEditC = unsafe { core::mem::zeroed() };
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scope_overlay_classify(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sc = &*sc_ptr;
+        let sh = (*(*sc.entity.arg).sc).shape;
+        let r_ptr = if hr { rb } else { ptr::null() };
+        let mut ed: SiftScopeEditC = core::mem::zeroed();
+        crate::try_status!(sift_rs_f2a_scope_overlay_classify(
             (&raw const sc.meta),
             r_ptr,
             key,
@@ -253,11 +252,9 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
             nch,
             &mut ed,
             err,
-        )
-    });
-    let mut has = false;
-    let st = unsafe {
-        sift_rs_f2a_scope_overlay_key_cube(
+        ));
+        let mut has = false;
+        let st = sift_rs_f2a_scope_overlay_key_cube(
             (&raw const sc.meta),
             r_ptr,
             sh,
@@ -268,42 +265,36 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
             ex,
             &mut has,
             err,
-        )
-    };
-    unsafe { sift_scope_edit_free(&mut ed) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    if !unsafe { *ex } {
-        if has {
-            unsafe { sift_scube_free(out_ptr.cast()) };
+        );
+        sift_scope_edit_free(&mut ed);
+        sift_pg_base::try_status!(st);
+        if !*ex {
+            if has {
+                sift_scube_free(out_ptr.cast());
+            }
+            *have = false;
+            return SiftStatus::Ok;
         }
-        *have = false;
-        return SiftStatus::Ok;
-    }
-    if !has {
-        crate::try_status!(unsafe { sift_rs_f2a_scube_init(out_ptr.cast(), sh, err) });
-    }
-    let mut hv_inited = true;
-    crate::try_status!(unsafe {
-        merge_added_cube_opt(
+        if !has {
+            crate::try_status!(sift_rs_f2a_scube_init(out_ptr.cast(), sh, err));
+        }
+        let mut hv_inited = true;
+        crate::try_status!(merge_added_cube_opt(
             sc,
             key,
             super::over_core::span_month((*qq_ptr).month),
             out_ptr.cast(),
             &mut hv_inited,
             err,
-        )
-    });
-    if unsafe { (*out_ptr.cast::<SiftScopeCubeAccC>()).row_count > 0 } {
-        *have = true;
-    } else {
-        unsafe {
+        ));
+        if (*out_ptr.cast::<SiftScopeCubeAccC>()).row_count > 0 {
+            *have = true;
+        } else {
             sift_scube_free(out_ptr.cast());
             *have = false;
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -458,69 +449,60 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
     have: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sc = unsafe { &*sc_ptr };
-    let m = &sc.meta;
-    let m_v: *const crate::cube::abi::SiftScopeMetaC = (&raw const sc.meta);
-    let need_c: SiftScopeNeedMaskC = unsafe { ptr::read((&raw const need).cast()) };
-    let mut ex = SiftScopeCubeAccC::default();
-    let (mut hv, mut ge) = (false, false);
-    let st = if kind == 0 {
-        let s1 = unsafe {
-            sift_rs_f2a_scope_key_year_cube_mask_stored(m, ord, a, need_c, out_ptr, &mut hv, err)
-        };
-        if s1 == SiftStatus::Ok && ue && hex {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sc = &*sc_ptr;
+        let m = &sc.meta;
+        let m_v: *const crate::cube::abi::SiftScopeMetaC = (&raw const sc.meta);
+        let need_c: SiftScopeNeedMaskC = ptr::read((&raw const need).cast());
+        let mut ex = SiftScopeCubeAccC::default();
+        let (mut hv, mut ge) = (false, false);
+        let st = if kind == 0 {
+            let s1 = sift_rs_f2a_scope_key_year_cube_mask_stored(
+                m, ord, a, need_c, out_ptr, &mut hv, err,
+            );
+            if s1 == SiftStatus::Ok && ue && hex {
                 sift_rs_f2a_scope_excl_year_cube_mask_stored(
                     m_v, ord, a, need_c, &mut ex, &mut ge, err,
                 )
+            } else {
+                s1
             }
-        } else {
-            s1
-        }
-    } else if kind == 1 {
-        let s1 = unsafe {
-            sift_rs_f2a_scope_key_cube_mask_stored(m, rb, a, need_c, out_ptr, &mut hv, err)
-        };
-        if s1 == SiftStatus::Ok && ue && hex {
-            unsafe {
+        } else if kind == 1 {
+            let s1 =
+                sift_rs_f2a_scope_key_cube_mask_stored(m, rb, a, need_c, out_ptr, &mut hv, err);
+            if s1 == SiftStatus::Ok && ue && hex {
                 sift_rs_f2a_scope_excl_cube_mask_stored(m_v, ord, a, need_c, &mut ex, &mut ge, err)
+            } else {
+                s1
             }
         } else {
-            s1
-        }
-    } else {
-        let s1 = unsafe {
-            sift_rs_f2a_scope_key_dayrange_cube_stored(m, ord, a, b, out_ptr, &mut hv, err)
-        };
-        if s1 == SiftStatus::Ok && ue && hex {
-            unsafe {
+            let s1 =
+                sift_rs_f2a_scope_key_dayrange_cube_stored(m, ord, a, b, out_ptr, &mut hv, err);
+            if s1 == SiftStatus::Ok && ue && hex {
                 sift_rs_f2a_scope_excl_dayrange_cube_stored(m_v, ord, a, b, &mut ex, &mut ge, err)
+            } else {
+                s1
             }
-        } else {
-            s1
-        }
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    if hv {
-        unsafe { sift_scube_flatten_leaves(out_ptr) };
-    }
-    if ge {
-        unsafe { sift_scube_flatten_leaves(&mut ex) };
+        };
+        sift_pg_base::try_status!(st);
         if hv {
-            let st = unsafe { sift_rs_f2a_scube_merge(out_ptr, &ex, ptr::null(), err) };
-            unsafe { sift_scube_free(&mut ex) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
-        } else {
-            unsafe { ptr::write(out_ptr, ex) };
-            hv = true;
+            sift_scube_flatten_leaves(out_ptr);
         }
+        if ge {
+            sift_scube_flatten_leaves(&mut ex);
+            if hv {
+                let st = sift_rs_f2a_scube_merge(out_ptr, &ex, ptr::null(), err);
+                sift_scube_free(&mut ex);
+                sift_pg_base::try_status!(st);
+            } else {
+                ptr::write(out_ptr, ex);
+                hv = true;
+            }
+        }
+        *have = hv;
+        SiftStatus::Ok
     }
-    *have = hv;
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_f2b_hook_delta_dset_cand_ids(
@@ -797,11 +779,12 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
     cells: *mut CSiftF2ScopeCell,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (p, g0) = unsafe { (&*p_ptr, &**grp) };
-    if (g0.src & SIFT_F2S_SRC_CACHED_SLAB) != 0 {
-        let old = unsafe { sift_pg_mcxt_switch(cx) };
-        let st = unsafe {
-            sift_pg_over_cached_slab_cells(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (p, g0) = (&*p_ptr, &**grp);
+        if (g0.src & SIFT_F2S_SRC_CACHED_SLAB) != 0 {
+            let old = sift_pg_mcxt_switch(cx);
+            let st = sift_pg_over_cached_slab_cells(
                 p_ptr,
                 g0.src & !SIFT_F2S_SRC_CACHED_SLAB,
                 grp,
@@ -812,36 +795,31 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
                 cells,
                 out_cx,
                 err,
-            )
-        };
-        let _ = unsafe { sift_pg_mcxt_switch(old) };
-        let st2 = unsafe { sift_host_pg_mcxt_reset(cx, err) };
-        return if st != SiftStatus::Ok { st } else { st2 };
-    }
-    if (g0.src & SIFT_F2S_SRC_PART) == 0 {
-        let a = unsafe { &*p.added };
-        for &gq in unsafe { sift_pg_base::guard::opt_slice(grp, cnt as usize) } {
-            let rb = unsafe { *a.bufs.add((*gq).src as usize) };
-            let off = unsafe { gq.offset_from(rows) as usize } * (nl as usize);
-            let dst = unsafe { cells.add(off) };
-            let st =
-                unsafe { sift_pg_rowbuf_copy_cells(rb, (*gq).row as i32, leaves, nl, dst, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            );
+            let _ = sift_pg_mcxt_switch(old);
+            let st2 = sift_host_pg_mcxt_reset(cx, err);
+            return if st != SiftStatus::Ok { st } else { st2 };
         }
-        return SiftStatus::Ok;
-    }
-    let mut pk: Vec<*const CSiftScopeNewest> = Vec::with_capacity(cnt as usize);
-    for q in 0..(cnt as usize) {
-        let idx = unsafe { (*grp.add(q)).offset_from(rows) as usize };
-        pk.push(unsafe { as_rows.add(idx) });
-    }
-    let slot_idx = (g0.src & !SIFT_F2S_SRC_PART) as usize;
-    let slot_ptr = unsafe { p.s.add(slot_idx) };
-    let old = unsafe { sift_pg_mcxt_switch(cx) };
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
+        if (g0.src & SIFT_F2S_SRC_PART) == 0 {
+            let a = &*p.added;
+            for &gq in sift_pg_base::guard::opt_slice(grp, cnt as usize) {
+                let rb = *a.bufs.add((*gq).src as usize);
+                let off = (gq.offset_from(rows) as usize) * (nl as usize);
+                let dst = cells.add(off);
+                let st = sift_pg_rowbuf_copy_cells(rb, (*gq).row as i32, leaves, nl, dst, err);
+                sift_pg_base::try_status!(st);
+            }
+            return SiftStatus::Ok;
+        }
+        let mut pk: Vec<*const CSiftScopeNewest> = Vec::with_capacity(cnt as usize);
+        for q in 0..(cnt as usize) {
+            let idx = (*grp.add(q)).offset_from(rows) as usize;
+            pk.push(as_rows.add(idx));
+        }
+        let slot_idx = (g0.src & !SIFT_F2S_SRC_PART) as usize;
+        let slot_ptr = p.s.add(slot_idx);
+        let old = sift_pg_mcxt_switch(cx);
+        let st = crate::guard::run_ffi(err, || {
             sift_rs_f2b_granule_cells(
                 p_ptr,
                 slot_ptr.cast(),
@@ -854,9 +832,9 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
                 cells,
                 out_cx,
             )
-        })
-    };
-    let _ = unsafe { sift_pg_mcxt_switch(old) };
-    let st2 = unsafe { sift_host_pg_mcxt_reset(cx, err) };
-    if st != SiftStatus::Ok { st } else { st2 }
+        });
+        let _ = sift_pg_mcxt_switch(old);
+        let st2 = sift_host_pg_mcxt_reset(cx, err);
+        if st != SiftStatus::Ok { st } else { st2 }
+    }
 }

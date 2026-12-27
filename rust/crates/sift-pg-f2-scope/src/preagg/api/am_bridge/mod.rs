@@ -416,9 +416,7 @@ unsafe fn read_list_hdr(
             );
             *where_str.add(wlen) = 0;
         }
-        if !part_out.is_null() {
-            *part_out = part;
-        }
+        sift_pg_base::guard::write_opt(part_out, part);
         where_str
     }
 }

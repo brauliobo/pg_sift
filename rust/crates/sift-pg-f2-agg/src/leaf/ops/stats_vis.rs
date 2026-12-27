@@ -231,7 +231,7 @@ pub(crate) unsafe fn sift_f2e_pg_colstat_register_cache(
     };
 }
 
-pub(crate) unsafe fn sift_f2e_pg_colstat_cache_commit() -> bool {
+pub(crate) fn sift_f2e_pg_colstat_cache_commit() -> bool {
     let a = unsafe { leaf::preaggregate_pg::CacheCommit::default().query() };
     a.flag0
 }

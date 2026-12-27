@@ -221,7 +221,7 @@ pub(super) unsafe fn own_strings(
     SiftStatus::Ok
 }
 
-pub(super) unsafe fn slot_materialize_dict(sl: &mut UnParSlotFull) {
+pub(super) fn slot_materialize_dict(sl: &mut UnParSlotFull) {
     for c in 0..(sl.base.nel as usize) {
         let v = &mut sl.base.elem[c];
         if v.r#type != SVEC_DICT32 || v.dict.is_null() {
@@ -256,18 +256,19 @@ pub(super) unsafe fn alloc_slot(
     types: &[u32; MAX_UNNEST_COLUMNS + MAX_UNNEST_ELEMENTS],
     err: *mut SiftErrBuf,
 ) -> Result<Box<UnParSlotFull>, SiftStatus> {
-    let mut sl: Box<UnParSlotFull> = Box::new(unsafe { core::mem::zeroed() });
-    sl.base.ncols = ncols as c_int;
-    sl.base.nel = nel as c_int;
-    sl.base.strings =
-        unsafe { sift_f2agg_mcxt_create(cx, c"sift unnest slot strings".as_ptr(), err).cast() };
-    if sl.base.strings.is_null() {
-        return Err(status_from_err(err));
-    }
-    for i in 0..ncols {
-        let w = sift_gather_width(types[i]);
-        sl.base.data[i] = unsafe {
-            u_pg_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut sl: Box<UnParSlotFull> = Box::new(core::mem::zeroed());
+        sl.base.ncols = ncols as c_int;
+        sl.base.nel = nel as c_int;
+        sl.base.strings =
+            sift_f2agg_mcxt_create(cx, c"sift unnest slot strings".as_ptr(), err).cast();
+        if sl.base.strings.is_null() {
+            return Err(status_from_err(err));
+        }
+        for i in 0..ncols {
+            let w = sift_gather_width(types[i]);
+            sl.base.data[i] = u_pg_alloc(
                 cx,
                 ptr::null_mut(),
                 0,
@@ -275,10 +276,8 @@ pub(super) unsafe fn alloc_slot(
                 UN_VEC_ALIGN,
                 false,
                 err,
-            )
-        };
-        sl.base.valid[i] = unsafe {
-            u_pg_alloc(
+            );
+            sl.base.valid[i] = u_pg_alloc(
                 cx,
                 ptr::null_mut(),
                 0,
@@ -287,23 +286,21 @@ pub(super) unsafe fn alloc_slot(
                 true,
                 err,
             )
+            .cast();
+            if sl.base.data[i].is_null() || sl.base.valid[i].is_null() {
+                return Err(status_from_err(err));
+            }
         }
-        .cast();
-        if sl.base.data[i].is_null() || sl.base.valid[i].is_null() {
+        let ew = (SIFT_UN_CHUNK_ELEMS as usize).div_ceil(64) + 1;
+        sl.base.ebits =
+            u_pg_alloc(cx, ptr::null_mut(), 0, ew * size_of::<u64>(), 0, true, err).cast();
+        if sl.base.ebits.is_null() {
             return Err(status_from_err(err));
         }
-    }
-    let ew = (SIFT_UN_CHUNK_ELEMS as usize).div_ceil(64) + 1;
-    sl.base.ebits =
-        unsafe { u_pg_alloc(cx, ptr::null_mut(), 0, ew * size_of::<u64>(), 0, true, err) }.cast();
-    if sl.base.ebits.is_null() {
-        return Err(status_from_err(err));
-    }
-    for c in 0..nel {
-        if ((eused >> c) & 1) != 0 {
-            let w = sift_gather_width(types[ncols + c]);
-            sl.base.edata[c] = unsafe {
-                u_pg_alloc(
+        for c in 0..nel {
+            if ((eused >> c) & 1) != 0 {
+                let w = sift_gather_width(types[ncols + c]);
+                sl.base.edata[c] = u_pg_alloc(
                     cx,
                     ptr::null_mut(),
                     0,
@@ -311,15 +308,14 @@ pub(super) unsafe fn alloc_slot(
                     UN_VEC_ALIGN,
                     false,
                     err,
-                )
-            };
-            sl.base.evalid[c] =
-                unsafe { u_pg_alloc(cx, ptr::null_mut(), 0, ew * size_of::<u64>(), 0, true, err) }
-                    .cast();
-            if sl.base.edata[c].is_null() || sl.base.evalid[c].is_null() {
-                return Err(status_from_err(err));
+                );
+                sl.base.evalid[c] =
+                    u_pg_alloc(cx, ptr::null_mut(), 0, ew * size_of::<u64>(), 0, true, err).cast();
+                if sl.base.edata[c].is_null() || sl.base.evalid[c].is_null() {
+                    return Err(status_from_err(err));
+                }
             }
         }
+        Ok(sl)
     }
-    Ok(sl)
 }

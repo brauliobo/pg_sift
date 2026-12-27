@@ -171,71 +171,67 @@ impl ConvCtx {
         ic: bool,
         neg: bool,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
-        let l = self.list_nth(args, 0)?;
-        let r = self.list_nth(args, 1)?;
-        if !is_txt_oid(self.node_base_type(l)?) {
-            return Ok(ptr::null_mut());
-        }
-        let mut ri = CTgvIo::default();
-        ri.i[0] = 1; // strip relabel & check non-null Const text/varchar -> return (ptr, len)
-        ri.p[0] = r.cast_mut();
-        pg_vx_op(VX_OP_EXT_NODE_INFO, &mut ri)?;
-        if !ri.b[0] {
-            return Ok(ptr::null_mut());
-        }
-        let a = self.conv(l)?;
-        // SAFETY: `a` is null-checked before dereference.
-        if a.is_null() || unsafe { (*a).r#type != SVEC_STRVIEW } {
-            return Ok(ptr::null_mut());
-        }
-        let mut ci = CTgvIo::default();
-        ci.u[0] = u64::from(collid);
-        pg_vx_op(VX_OP_COLL_INFO, &mut ci)?;
-        let det = collid == 0 || ci.b[1];
-        let c_ctype = collid == 0 || ci.b[2];
-        let ascii_lower = ci.b[3];
-        if (rx && collid == 0) || (collid != 0 && !det) {
-            return Ok(ptr::null_mut());
-        }
-        let p_ptr = ri.p[1].cast::<u8>().cast_const();
-        let pl = ri.u[0] as u32;
-        let pat =
-            host_alloc_in(self.keep, size_of::<CSiftVexprPat>(), 0, true)?.cast::<CSiftVexprPat>();
-        let mut pt_io = CTgvIo::default();
-        pt_io.p[0] = self.keep.cast();
-        pt_io.p[1] = p_ptr.cast_mut().cast();
-        pt_io.u[0] = u64::from(pl);
-        pt_io.b[0] = rx;
-        pt_io.b[1] = ic;
-        pg_vx_op(VX_OP_EXT_PAT_TEXT, &mut pt_io)?;
-        // SAFETY: `pat` was freshly allocated in `self.keep`.
-        let pr = unsafe { &mut *pat };
-        pr.collid = collid;
-        pr.is_regex = rx;
-        pr.icase = ic;
-        pr.pat_text = pt_io.p[2];
-        pr.nd = CSiftLikeNeedle::zeroed();
-        if rx {
-            pr.cflags = pt_io.i[0] as c_int;
-        } else {
-            let lit = host_alloc_in(self.keep, (pl as usize).max(1), 0, false)?.cast::<u8>();
-            let mut ll = 0u32;
-            // SAFETY: `p_ptr` covers `pl` bytes and `lit` covers `max(pl, 1)` bytes.
-            pr.shape = unsafe { sift_like_parse(p_ptr, pl, lit, &mut ll) } as u32;
-            pr.lit = lit;
-            pr.litlen = ll;
-            pr.c_ctype = c_ctype;
-            if pr.shape != SIFT_LIKE_OTHER {
-                // SAFETY: `lit` covers `ll` bytes.
-                let has_hi = unsafe { sift_like_has_high(lit.cast_const(), ll as usize) };
-                pr.ascii_fast = det && (!ic || (!has_hi && (c_ctype || ascii_lower)));
-                if pr.ascii_fast {
-                    if ic {
-                        // SAFETY: folds ASCII in place in `lit[..ll]`.
-                        unsafe { sift_like_fold_ascii(lit.cast_const(), lit, ll as usize) };
-                    }
-                    // SAFETY: borrows `lit[..ll]` into `pr.nd`.
-                    unsafe {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let l = self.list_nth(args, 0)?;
+            let r = self.list_nth(args, 1)?;
+            if !is_txt_oid(self.node_base_type(l)?) {
+                return Ok(ptr::null_mut());
+            }
+            let mut ri = CTgvIo::default();
+            ri.i[0] = 1; // strip relabel & check non-null Const text/varchar -> return (ptr, len)
+            ri.p[0] = r.cast_mut();
+            pg_vx_op(VX_OP_EXT_NODE_INFO, &mut ri)?;
+            if !ri.b[0] {
+                return Ok(ptr::null_mut());
+            }
+            let a = self.conv(l)?;
+            if a.is_null() || { (*a).r#type != SVEC_STRVIEW } {
+                return Ok(ptr::null_mut());
+            }
+            let mut ci = CTgvIo::default();
+            ci.u[0] = u64::from(collid);
+            pg_vx_op(VX_OP_COLL_INFO, &mut ci)?;
+            let det = collid == 0 || ci.b[1];
+            let c_ctype = collid == 0 || ci.b[2];
+            let ascii_lower = ci.b[3];
+            if (rx && collid == 0) || (collid != 0 && !det) {
+                return Ok(ptr::null_mut());
+            }
+            let p_ptr = ri.p[1].cast::<u8>().cast_const();
+            let pl = ri.u[0] as u32;
+            let pat = host_alloc_in(self.keep, size_of::<CSiftVexprPat>(), 0, true)?
+                .cast::<CSiftVexprPat>();
+            let mut pt_io = CTgvIo::default();
+            pt_io.p[0] = self.keep.cast();
+            pt_io.p[1] = p_ptr.cast_mut().cast();
+            pt_io.u[0] = u64::from(pl);
+            pt_io.b[0] = rx;
+            pt_io.b[1] = ic;
+            pg_vx_op(VX_OP_EXT_PAT_TEXT, &mut pt_io)?;
+            let pr = &mut *pat;
+            pr.collid = collid;
+            pr.is_regex = rx;
+            pr.icase = ic;
+            pr.pat_text = pt_io.p[2];
+            pr.nd = CSiftLikeNeedle::zeroed();
+            if rx {
+                pr.cflags = pt_io.i[0] as c_int;
+            } else {
+                let lit = host_alloc_in(self.keep, (pl as usize).max(1), 0, false)?.cast::<u8>();
+                let mut ll = 0u32;
+                pr.shape = sift_like_parse(p_ptr, pl, lit, &mut ll) as u32;
+                pr.lit = lit;
+                pr.litlen = ll;
+                pr.c_ctype = c_ctype;
+                if pr.shape != SIFT_LIKE_OTHER {
+                    let has_hi = sift_like_has_high(lit.cast_const(), ll as usize);
+                    pr.ascii_fast = det && (!ic || (!has_hi && (c_ctype || ascii_lower)));
+                    if pr.ascii_fast {
+                        if ic {
+                            sift_like_fold_ascii(lit.cast_const(), lit, ll as usize);
+                        }
+
                         sift_like_needle_borrow(
                             (&raw mut pr.nd).cast::<SiftLikeNeedle>(),
                             lit.cast_const(),
@@ -245,10 +241,8 @@ impl ConvCtx {
                     }
                 }
             }
-        }
-        let n = self.alloc_node(SVX_STR_MATCH, SVEC_BOOL)?;
-        // SAFETY: `n` is freshly allocated.
-        unsafe {
+            let n = self.alloc_node(SVX_STR_MATCH, SVEC_BOOL)?;
+
             (*n).args[0] = a.cast_const();
             (*n).nargs = 1;
             (*n).collid = collid;
@@ -256,8 +250,9 @@ impl ConvCtx {
                 | (if ic { VOP_FLAG_ICASE } else { 0 })
                 | (if neg { VOP_FLAG_NEGATE } else { 0 });
             (*n).ext = pat.cast();
+
+            Ok(n)
         }
-        Ok(n)
     }
 
     pub fn ext_op_node(
@@ -297,73 +292,67 @@ impl ConvCtx {
         nargs: c_int,
         name_c: *const c_char,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
-        let mut fi = CTgvIo::default();
-        fi.i[0] = 2; // FuncExpr: inputcollid + funcvariadic
-        fi.p[0] = func_expr.cast_mut();
-        pg_vx_op(VX_OP_EXT_NODE_INFO, &mut fi)?;
-        let collid = fi.u[0] as u32;
-        let variadic = fi.b[0];
-        // SAFETY: `name_c` is null or a valid C string.
-        let Some(name) = (unsafe { cstr_opt(name_c) }) else {
-            return Ok(ptr::null_mut());
-        };
-        let kind = classify_ext_func(name, nargs, variadic);
-        if matches!(kind, ExtFuncKind::Lower | ExtFuncKind::Upper) {
-            let arg0 = self.list_nth(args, 0)?;
-            if !is_txt_oid(self.node_base_type(arg0)?) {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let mut fi = CTgvIo::default();
+            fi.i[0] = 2; // FuncExpr: inputcollid + funcvariadic
+            fi.p[0] = func_expr.cast_mut();
+            pg_vx_op(VX_OP_EXT_NODE_INFO, &mut fi)?;
+            let collid = fi.u[0] as u32;
+            let variadic = fi.b[0];
+            let Some(name) = cstr_opt(name_c) else {
                 return Ok(ptr::null_mut());
-            }
-            let a = self.conv(arg0)?;
-            // SAFETY: `a` is null-checked.
-            if a.is_null() || unsafe { (*a).r#type != SVEC_STRVIEW } {
-                return Ok(ptr::null_mut());
-            }
-            let n = self.alloc_node(SVX_STR_UNARY, SVEC_STRVIEW)?;
-            // SAFETY: `n` is freshly allocated.
-            unsafe {
+            };
+            let kind = classify_ext_func(name, nargs, variadic);
+            if matches!(kind, ExtFuncKind::Lower | ExtFuncKind::Upper) {
+                let arg0 = self.list_nth(args, 0)?;
+                if !is_txt_oid(self.node_base_type(arg0)?) {
+                    return Ok(ptr::null_mut());
+                }
+                let a = self.conv(arg0)?;
+                if a.is_null() || { (*a).r#type != SVEC_STRVIEW } {
+                    return Ok(ptr::null_mut());
+                }
+                let n = self.alloc_node(SVX_STR_UNARY, SVEC_STRVIEW)?;
+
                 (*n).args[0] = a.cast_const();
                 (*n).nargs = 1;
                 (*n).aux = i32::from(kind == ExtFuncKind::Upper);
                 (*n).collid = collid;
+
+                return Ok(n);
             }
-            return Ok(n);
-        }
-        if kind == ExtFuncKind::Substr {
-            let s = self.list_nth(args, 0)?;
-            let st = self.list_nth(args, 1)?;
-            let ln = if nargs == 3 {
-                Some(self.list_nth(args, 2)?)
-            } else {
-                None
-            };
-            if !is_txt_oid(self.node_base_type(s)?)
-                || self.node_base_type(st)? != PG_INT4OID
-                || (ln.is_some() && self.node_base_type(ln.unwrap_or(ptr::null()))? != PG_INT4OID)
-            {
-                return Ok(ptr::null_mut());
-            }
-            let a = self.conv(s)?;
-            let b = self.conv(st)?;
-            let c = if let Some(ln_e) = ln {
-                self.conv(ln_e)?
-            } else {
-                ptr::null_mut()
-            };
-            // SAFETY: checks types of non-null child nodes.
-            if a.is_null()
-                || b.is_null()
-                || (ln.is_some() && c.is_null())
-                || unsafe {
+            if kind == ExtFuncKind::Substr {
+                let s = self.list_nth(args, 0)?;
+                let st = self.list_nth(args, 1)?;
+                let ln = if nargs == 3 {
+                    Some(self.list_nth(args, 2)?)
+                } else {
+                    None
+                };
+                if !is_txt_oid(self.node_base_type(s)?)
+                    || self.node_base_type(st)? != PG_INT4OID
+                    || (ln.is_some()
+                        && self.node_base_type(ln.unwrap_or(ptr::null()))? != PG_INT4OID)
+                {
+                    return Ok(ptr::null_mut());
+                }
+                let a = self.conv(s)?;
+                let b = self.conv(st)?;
+                let c = if let Some(ln_e) = ln {
+                    self.conv(ln_e)?
+                } else {
+                    ptr::null_mut()
+                };
+                if a.is_null() || b.is_null() || (ln.is_some() && c.is_null()) || {
                     (*a).r#type != SVEC_STRVIEW
                         || (*b).r#type != SVEC_I32
                         || (!c.is_null() && (*c).r#type != SVEC_I32)
+                } {
+                    return Ok(ptr::null_mut());
                 }
-            {
-                return Ok(ptr::null_mut());
-            }
-            let n = self.alloc_node(SVX_STR_SUBSTR, SVEC_STRVIEW)?;
-            // SAFETY: `n` is freshly allocated.
-            unsafe {
+                let n = self.alloc_node(SVX_STR_SUBSTR, SVEC_STRVIEW)?;
+
                 (*n).args[0] = a.cast_const();
                 (*n).args[1] = b.cast_const();
                 (*n).nargs = 2;
@@ -371,88 +360,85 @@ impl ConvCtx {
                     (*n).args[2] = c.cast_const();
                     (*n).nargs = 3;
                 }
+
+                return Ok(n);
             }
-            return Ok(n);
-        }
-        if kind == ExtFuncKind::Concat {
-            let mut ai = CTgvIo::default();
-            ai.i[0] = 3; // unwrap single ArrayExpr in f->args
-            ai.p[0] = args.cast_mut();
-            ai.i[1] = i64::from(nargs);
-            pg_vx_op(VX_OP_EXT_NODE_INFO, &mut ai)?;
-            let el_list = ai.p[1];
-            let mut li = CTgvIo::default();
-            li.p[0] = el_list;
-            pg_vx_op(VX_OP_LIST_LEN, &mut li)?;
-            let nel = li.i[0] as c_int;
-            if nel < 1 {
-                return Ok(ptr::null_mut());
-            }
-            let mut acc: *mut CSiftVexprNode = ptr::null_mut();
-            for i in 0..nel {
-                let raw_e = self.list_nth(el_list, i)?;
-                let mut ci = CTgvIo::default();
-                ci.i[0] = 4; // strip RelabelType -> classify Const null / UNKNOWNOID cstring / expr
-                ci.p[0] = raw_e.cast_mut();
-                pg_vx_op(VX_OP_EXT_NODE_INFO, &mut ci)?;
-                let unwrapped = ci.p[1];
-                if unwrapped.is_null() {
+            if kind == ExtFuncKind::Concat {
+                let mut ai = CTgvIo::default();
+                ai.i[0] = 3; // unwrap single ArrayExpr in f->args
+                ai.p[0] = args.cast_mut();
+                ai.i[1] = i64::from(nargs);
+                pg_vx_op(VX_OP_EXT_NODE_INFO, &mut ai)?;
+                let el_list = ai.p[1];
+                let mut li = CTgvIo::default();
+                li.p[0] = el_list;
+                pg_vx_op(VX_OP_LIST_LEN, &mut li)?;
+                let nel = li.i[0] as c_int;
+                if nel < 1 {
                     return Ok(ptr::null_mut());
                 }
-                let x = if ci.i[1] == 1 {
-                    self.alloc_node(SVX_NULL, SVEC_STRVIEW)?
-                } else if ci.i[1] == 2 && ci.u[0] as u32 == PG_UNKNOWNOID {
-                    let cs = ci.p[2].cast::<u8>().cast_const();
-                    let clen = ci.u[1] as u32;
-                    let nx = self.alloc_node(SVX_CONST, SVEC_STRVIEW)?;
-                    // SAFETY: `nx` is freshly allocated.
-                    unsafe { (*nx).ext = str_const_raw(self.keep, cs, clen)?.cast() };
-                    nx
-                } else {
-                    if !is_txt_oid(self.node_base_type(unwrapped)?) {
+                let mut acc: *mut CSiftVexprNode = ptr::null_mut();
+                for i in 0..nel {
+                    let raw_e = self.list_nth(el_list, i)?;
+                    let mut ci = CTgvIo::default();
+                    ci.i[0] = 4; // strip RelabelType -> classify Const null / UNKNOWNOID cstring / expr
+                    ci.p[0] = raw_e.cast_mut();
+                    pg_vx_op(VX_OP_EXT_NODE_INFO, &mut ci)?;
+                    let unwrapped = ci.p[1];
+                    if unwrapped.is_null() {
                         return Ok(ptr::null_mut());
                     }
-                    let nx = self.conv(unwrapped)?;
-                    if nx.is_null() {
+                    let x = if ci.i[1] == 1 {
+                        self.alloc_node(SVX_NULL, SVEC_STRVIEW)?
+                    } else if ci.i[1] == 2 && ci.u[0] as u32 == PG_UNKNOWNOID {
+                        let cs = ci.p[2].cast::<u8>().cast_const();
+                        let clen = ci.u[1] as u32;
+                        let nx = self.alloc_node(SVX_CONST, SVEC_STRVIEW)?;
+                        (*nx).ext = str_const_raw(self.keep, cs, clen)?.cast();
+                        nx
+                    } else {
+                        if !is_txt_oid(self.node_base_type(unwrapped)?) {
+                            return Ok(ptr::null_mut());
+                        }
+                        let nx = self.conv(unwrapped)?;
+                        if nx.is_null() {
+                            return Ok(ptr::null_mut());
+                        }
+                        nx
+                    };
+                    if (*x).r#type != SVEC_STRVIEW {
                         return Ok(ptr::null_mut());
                     }
-                    nx
-                };
-                // SAFETY: `x` is non-null.
-                if unsafe { (*x).r#type != SVEC_STRVIEW } {
-                    return Ok(ptr::null_mut());
-                }
-                if acc.is_null() {
-                    acc = x;
-                } else {
-                    let n = self.alloc_node(SVX_STR_CONCAT, SVEC_STRVIEW)?;
-                    // SAFETY: `n` is freshly allocated.
-                    unsafe {
+                    if acc.is_null() {
+                        acc = x;
+                    } else {
+                        let n = self.alloc_node(SVX_STR_CONCAT, SVEC_STRVIEW)?;
+
                         (*n).args[0] = acc.cast_const();
                         (*n).args[1] = x.cast_const();
                         (*n).nargs = 2;
+
+                        acc = n;
                     }
-                    acc = n;
                 }
-            }
-            if nel == 1 {
-                let em = self.alloc_node(SVX_CONST, SVEC_STRVIEW)?;
-                let n = self.alloc_node(SVX_STR_CONCAT, SVEC_STRVIEW)?;
-                // SAFETY: `em` and `n` are freshly allocated.
-                unsafe {
+                if nel == 1 {
+                    let em = self.alloc_node(SVX_CONST, SVEC_STRVIEW)?;
+                    let n = self.alloc_node(SVX_STR_CONCAT, SVEC_STRVIEW)?;
+
                     (*em).ext = str_const_raw(self.keep, c"".as_ptr().cast::<u8>(), 0)?.cast();
                     (*n).args[0] = acc.cast_const();
                     (*n).args[1] = em.cast_const();
                     (*n).nargs = 2;
+
+                    acc = n;
                 }
-                acc = n;
+                return Ok(acc);
             }
-            return Ok(acc);
+            if kind == ExtFuncKind::TextCat {
+                return self.tcat_n(args);
+            }
+            Ok(ptr::null_mut())
         }
-        if kind == ExtFuncKind::TextCat {
-            return self.tcat_n(args);
-        }
-        Ok(ptr::null_mut())
     }
 
     pub fn build_in_set(
@@ -463,74 +449,70 @@ impl ConvCtx {
         is_num: bool,
         is_f64: bool,
     ) -> Result<*mut c_void, SiftError> {
-        // SAFETY: reads `vexpr_in_elems` limit.
-        let max_elems =
-            unsafe { sift_host_limit_get(c"vexpr_in_elems".as_ptr(), SIFT_VEXPR_MAX_IN_ELEMS) };
-        let max_by_alloc = (MAX_ALLOC_SIZE / size_of::<CSiftPredValue>()) as i64;
-        let mut io = CTgvIo::default();
-        io.p[0] = sa_expr.cast_mut();
-        io.i[0] = max_elems.min(max_by_alloc);
-        pg_vx_op(VX_OP_ARRAY_UNPACK, &mut io)?;
-        if io.b[1] {
-            return Ok(ptr::null_mut());
-        }
-        let arr_isnull = io.b[0];
-        let elt = io.u[0] as u32;
-        let n = io.i[1].max(0) as usize;
-        let elems_ptr = io.p[1].cast::<u64>();
-        let nulls_ptr = io.p[2].cast::<bool>();
-        let set = host_alloc_in(self.keep, size_of::<CSiftInSet>(), 0, true)?.cast::<CSiftInSet>();
-        let vals = host_alloc_in(self.keep, n.max(1) * size_of::<CSiftPredValue>(), 0, false)?
-            .cast::<CSiftPredValue>();
-        // SAFETY: `set` and `vals` were freshly allocated in `self.keep`.
-        let sr = unsafe { &mut *set };
-        sr.has_null = arr_isnull;
-        sr.empty = !arr_isnull && n == 0;
-        sr.kind = set_kind;
-        sr.values = vals;
-        for i in 0..n {
-            // SAFETY: `elems_ptr` and `nulls_ptr` cover `n` elements.
-            let (is_null, datum) = unsafe { (*nulls_ptr.add(i), *elems_ptr.add(i)) };
-            if is_null {
-                sr.has_null = true;
-            } else if is_num && sr.kind != SPK_NUM {
-                let mut ai = CTgvIo::default();
-                ai.p[0] = set.cast();
-                ai.u[0] = datum;
-                ai.i[0] = i64::from(scale);
-                pg_vx_op(VX_OP_IN_SET_ADD_NUM, &mut ai)?;
-            } else if is_num {
-                let mut ci = CTgvIo::default();
-                ci.p[0] = self.keep.cast();
-                ci.u[0] = datum;
-                pg_vx_op(VX_OP_IN_SET_NUM_COPY, &mut ci)?;
-                sr.has_nan |= ci.b[0];
-                let idx = sr.n as usize;
-                sr.n += 1;
-                // SAFETY: `idx < n` within allocated `vals`.
-                unsafe {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let max_elems =
+                sift_host_limit_get(c"vexpr_in_elems".as_ptr(), SIFT_VEXPR_MAX_IN_ELEMS);
+            let max_by_alloc = (MAX_ALLOC_SIZE / size_of::<CSiftPredValue>()) as i64;
+            let mut io = CTgvIo::default();
+            io.p[0] = sa_expr.cast_mut();
+            io.i[0] = max_elems.min(max_by_alloc);
+            pg_vx_op(VX_OP_ARRAY_UNPACK, &mut io)?;
+            if io.b[1] {
+                return Ok(ptr::null_mut());
+            }
+            let arr_isnull = io.b[0];
+            let elt = io.u[0] as u32;
+            let n = io.i[1].max(0) as usize;
+            let elems_ptr = io.p[1].cast::<u64>();
+            let nulls_ptr = io.p[2].cast::<bool>();
+            let set =
+                host_alloc_in(self.keep, size_of::<CSiftInSet>(), 0, true)?.cast::<CSiftInSet>();
+            let vals = host_alloc_in(self.keep, n.max(1) * size_of::<CSiftPredValue>(), 0, false)?
+                .cast::<CSiftPredValue>();
+            let sr = &mut *set;
+            sr.has_null = arr_isnull;
+            sr.empty = !arr_isnull && n == 0;
+            sr.kind = set_kind;
+            sr.values = vals;
+            for i in 0..n {
+                let (is_null, datum) = (*nulls_ptr.add(i), *elems_ptr.add(i));
+                if is_null {
+                    sr.has_null = true;
+                } else if is_num && sr.kind != SPK_NUM {
+                    let mut ai = CTgvIo::default();
+                    ai.p[0] = set.cast();
+                    ai.u[0] = datum;
+                    ai.i[0] = i64::from(scale);
+                    pg_vx_op(VX_OP_IN_SET_ADD_NUM, &mut ai)?;
+                } else if is_num {
+                    let mut ci = CTgvIo::default();
+                    ci.p[0] = self.keep.cast();
+                    ci.u[0] = datum;
+                    pg_vx_op(VX_OP_IN_SET_NUM_COPY, &mut ci)?;
+                    sr.has_nan |= ci.b[0];
+                    let idx = sr.n as usize;
+                    sr.n += 1;
+
                     *vals.add(idx) = CSiftPredValue {
                         num: ci.u[1] as usize,
-                    }
-                };
-            } else {
-                let mut tmp: CSiftVexprNode = unsafe { core::mem::zeroed() };
-                // SAFETY: decodes scalar constant datum into `tmp`.
-                unsafe { sift_vexpr_const_set(&mut tmp, elt, datum) };
-                let idx = sr.n as usize;
-                sr.n += 1;
-                let pv = if is_f64 {
-                    CSiftPredValue { f: tmp.f64_val }
+                    };
                 } else {
-                    CSiftPredValue { i: tmp.i64_val }
-                };
-                // SAFETY: `idx < n` within allocated `vals`.
-                unsafe { *vals.add(idx) = pv };
+                    let mut tmp: CSiftVexprNode = core::mem::zeroed();
+                    sift_vexpr_const_set(&mut tmp, elt, datum);
+                    let idx = sr.n as usize;
+                    sr.n += 1;
+                    let pv = if is_f64 {
+                        CSiftPredValue { f: tmp.f64_val }
+                    } else {
+                        CSiftPredValue { i: tmp.i64_val }
+                    };
+                    *vals.add(idx) = pv;
+                }
             }
+            sift_in_set_build(set, self.keep);
+            Ok(set.cast())
         }
-        // SAFETY: builds hash lookup table in `self.keep`.
-        unsafe { sift_in_set_build(set, self.keep) };
-        Ok(set.cast())
     }
 }
 

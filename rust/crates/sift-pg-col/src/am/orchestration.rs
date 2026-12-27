@@ -59,8 +59,8 @@ pub unsafe fn sift_rs_col_key_order_auto_pending(opt: *const c_char) -> bool {
 /// # Safety
 /// `rk` and `conn` must be null or valid NUL-terminated C strings.
 pub unsafe fn sift_rs_col_is_scope_journal(rk: *const c_char, conn: *const c_char) -> bool {
-    // SAFETY: reads C strings.
-    is_scope_journal_opts(unsafe { cstr_or_empty(rk) }, unsafe { cstr_or_empty(conn) })
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe { is_scope_journal_opts(cstr_or_empty(rk), cstr_or_empty(conn)) }
 }
 
 /// # Safety
@@ -91,11 +91,11 @@ pub unsafe extern "C" fn sift_rs_col_expand_ko_offsets(
     group_out: *mut c_int,
     key_out: *mut c_int,
 ) {
-    // SAFETY: `ko_names` holds `n` readable elements.
-    let sl = unsafe { opt_slice(ko_names, n.max(0) as usize) };
-    let (lead, last, grp, key) = expand_key_order_offsets(sl, autochosen);
-    // SAFETY: output pointers are valid stack pointers from C caller.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let sl = opt_slice(ko_names, n.max(0) as usize);
+        let (lead, last, grp, key) = expand_key_order_offsets(sl, autochosen);
+
         if let Some(o) = lead_out.as_mut() {
             *o = lead;
         }

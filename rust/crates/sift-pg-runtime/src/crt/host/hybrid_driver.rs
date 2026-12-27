@@ -88,7 +88,7 @@ pub struct CSiftHybridRun {
     pub check_arg: *mut c_void,
 }
 
-unsafe fn hybrid_account(r: &mut CSiftHybridRun) {
+fn hybrid_account(r: &mut CSiftHybridRun) {
     // SAFETY: `r.br` is finalized non-null `SiftTidBridge`.
     let br = unsafe { &*r.br };
     r.stats.chunks += 1;
@@ -116,30 +116,27 @@ struct BuildArg {
 }
 
 unsafe extern "C" fn hybrid_build_sink(arg: *mut c_void, b_ptr: *const CSiftHybridBatch) {
-    // SAFETY: `arg` points to stack `BuildArg`, `b_ptr` is valid batch.
-    let ba = unsafe { &*arg.cast::<BuildArg>() };
-    let (r, b) = unsafe { (&mut *ba.run, &*b_ptr) };
-    let n = b.n.max(0) as usize;
-    r.exact_vis &= b.exact_vis;
-    if !b.maybe.is_null() {
-        let nw = n.div_ceil(64);
-        for w in 0..nw {
-            // SAFETY: `b.maybe` has `nw` words.
-            r.exact_quals &= unsafe { *b.maybe.add(w) } == 0;
-        }
-    }
-    for i in 0..n {
-        if !b.live.is_null() {
-            // SAFETY: `b.live` has at least `n` bits.
-            let word = unsafe { *b.live.add(i / 64) };
-            if ((word >> (i % 64)) & 1) == 0 {
-                continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ba = &*arg.cast::<BuildArg>();
+        let (r, b) = (&mut *ba.run, &*b_ptr);
+        let n = b.n.max(0) as usize;
+        r.exact_vis &= b.exact_vis;
+        if !b.maybe.is_null() {
+            let nw = n.div_ceil(64);
+            for w in 0..nw {
+                r.exact_quals &= *b.maybe.add(w) == 0;
             }
         }
-        // SAFETY: `b.tid` has `n` entries.
-        let tid = unsafe { *b.tid.add(i) };
-        if ba.rowloc {
-            unsafe {
+        for i in 0..n {
+            if !b.live.is_null() {
+                let word = *b.live.add(i / 64);
+                if ((word >> (i % 64)) & 1) == 0 {
+                    continue;
+                }
+            }
+            let tid = *b.tid.add(i);
+            if ba.rowloc {
                 sift_tidbridge_add_rowloc(
                     r.br,
                     tid,
@@ -149,9 +146,9 @@ unsafe extern "C" fn hybrid_build_sink(arg: *mut c_void, b_ptr: *const CSiftHybr
                         row_ord: i as u16,
                     },
                 );
+            } else {
+                sift_tidbridge_add_tid(r.br, tid);
             }
-        } else {
-            unsafe { sift_tidbridge_add_tid(r.br, tid) };
         }
     }
 }
@@ -474,7 +471,7 @@ unsafe fn finish_tidbridge_chunk(
         let msg = format!("sift: a {chunk} of {count} {unit} fits its byte budget");
         return Err(unsafe { set_invariant(eb, &msg) });
     }
-    unsafe { hybrid_account(r) };
+    hybrid_account(r);
     Ok(true)
 }
 

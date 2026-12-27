@@ -9,7 +9,7 @@ use crate::plan::s1::host::{S1Io, s1_pg_call};
 pub use crate::pg::p2u;
 
 #[inline]
-unsafe fn call_q(entry: u32, a: [u64; 6], i0: i64, i1: i64) -> [u64; 4] {
+fn call_q(entry: u32, a: [u64; 6], i0: i64, i1: i64) -> [u64; 4] {
     // SAFETY: caller is a PG C entrypoint.
     unsafe {
         s1_pg_call([0u64; 4], || {
@@ -26,7 +26,7 @@ unsafe fn call_q(entry: u32, a: [u64; 6], i0: i64, i1: i64) -> [u64; 4] {
 }
 
 #[inline]
-unsafe fn call_jb(entry: u32, a: [u64; 6], i0: i64) -> [u64; 4] {
+fn call_jb(entry: u32, a: [u64; 6], i0: i64) -> [u64; 4] {
     // SAFETY: caller is a PG C entrypoint.
     unsafe {
         s1_pg_call([0u64; 4], || {
@@ -50,8 +50,7 @@ pub unsafe extern "C" fn sift_agg_pgqual_plan_ok(
     inp: *const c_void,
     clause: *const c_void,
 ) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_q(90, [p2u(root), p2u(inp), p2u(clause), 0, 0, 0], 0, 0)[0] != 0 }
+    call_q(90, [p2u(root), p2u(inp), p2u(clause), 0, 0, 0], 0, 0)[0] != 0
 }
 
 #[unsafe(no_mangle)]
@@ -61,15 +60,12 @@ pub unsafe extern "C" fn sift_agg_pgqual_prepare(
     quals: *const c_void,
     ordered: bool,
 ) -> *mut c_void {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe {
-        call_q(
-            91,
-            [p2u(cx), p2u(ps), p2u(quals), 0, 0, 0],
-            i64::from(ordered),
-            0,
-        )[0] as usize as *mut c_void
-    }
+    call_q(
+        91,
+        [p2u(cx), p2u(ps), p2u(quals), 0, 0, 0],
+        i64::from(ordered),
+        0,
+    )[0] as usize as *mut c_void
 }
 
 #[unsafe(no_mangle)]
@@ -78,8 +74,7 @@ pub unsafe extern "C" fn sift_agg_bq_plan_stage(
     inp: *const c_void,
     clause: *const c_void,
 ) -> c_int {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_q(94, [p2u(root), p2u(inp), p2u(clause), 0, 0, 0], 0, 0)[0] as c_int }
+    call_q(94, [p2u(root), p2u(inp), p2u(clause), 0, 0, 0], 0, 0)[0] as c_int
 }
 
 #[unsafe(no_mangle)]
@@ -88,14 +83,12 @@ pub unsafe extern "C" fn sift_agg_bq_plan_ok(
     inp: *const c_void,
     clause: *const c_void,
 ) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_q(95, [p2u(root), p2u(inp), p2u(clause), 0, 0, 0], 0, 0)[0] != 0 }
+    call_q(95, [p2u(root), p2u(inp), p2u(clause), 0, 0, 0], 0, 0)[0] != 0
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_step(clause: *const c_void) -> i64 {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_q(96, [p2u(clause), 0, 0, 0, 0, 0], 0, 0)[0] as i64 }
+    call_q(96, [p2u(clause), 0, 0, 0, 0, 0], 0, 0)[0] as i64
 }
 
 #[unsafe(no_mangle)]
@@ -103,28 +96,24 @@ pub unsafe extern "C" fn sift_agg_bq_clause_stage(
     inp: *const c_void,
     clause: *const c_void,
 ) -> c_int {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_q(97, [p2u(inp), p2u(clause), 0, 0, 0, 0], 0, 0)[0] as c_int }
+    call_q(97, [p2u(inp), p2u(clause), 0, 0, 0, 0], 0, 0)[0] as c_int
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_vx_stable(inp: *const c_void, quals: *const c_void) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_q(98, [p2u(inp), p2u(quals), 0, 0, 0, 0], 0, 0)[0] != 0 }
+    call_q(98, [p2u(inp), p2u(quals), 0, 0, 0, 0], 0, 0)[0] != 0
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_runs_pg(inp: *const c_void, clause: *const c_void) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_q(99, [p2u(inp), p2u(clause), 0, 0, 0, 0], 0, 0)[0] != 0 }
+    call_q(99, [p2u(inp), p2u(clause), 0, 0, 0, 0], 0, 0)[0] != 0
 }
 
 pub unsafe extern "C" fn sift_agg_bq_pg_clauses(
     ix: *const c_void,
     vqual: *const c_void,
 ) -> *mut c_void {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_q(100, [p2u(ix), p2u(vqual), 0, 0, 0, 0], 0, 0)[0] as usize as *mut c_void }
+    call_q(100, [p2u(ix), p2u(vqual), 0, 0, 0, 0], 0, 0)[0] as usize as *mut c_void
 }
 
 #[unsafe(no_mangle)]
@@ -137,21 +126,17 @@ pub unsafe extern "C" fn sift_agg_bq_open(
     ex: *const c_void,
     ord: bool,
 ) -> *mut c_void {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe {
-        call_q(
-            101,
-            [p2u(cx), p2u(q), p2u(inp), p2u(col), p2u(arg), p2u(ex)],
-            i64::from(ord),
-            0,
-        )[0] as usize as *mut c_void
-    }
+    call_q(
+        101,
+        [p2u(cx), p2u(q), p2u(inp), p2u(col), p2u(arg), p2u(ex)],
+        i64::from(ord),
+        0,
+    )[0] as usize as *mut c_void
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_uncast(quals: *const c_void) -> *mut c_void {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_q(102, [p2u(quals), 0, 0, 0, 0, 0], 0, 0)[0] as usize as *mut c_void }
+    call_q(102, [p2u(quals), 0, 0, 0, 0, 0], 0, 0)[0] as usize as *mut c_void
 }
 
 #[unsafe(no_mangle)]
@@ -164,21 +149,17 @@ pub unsafe extern "C" fn sift_agg_bq_open_uncast(
     ex: *const c_void,
     ord: bool,
 ) -> *mut c_void {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe {
-        call_q(
-            103,
-            [p2u(cx), p2u(q), p2u(inp), p2u(col), p2u(arg), p2u(ex)],
-            i64::from(ord),
-            0,
-        )[0] as usize as *mut c_void
-    }
+    call_q(
+        103,
+        [p2u(cx), p2u(q), p2u(inp), p2u(col), p2u(arg), p2u(ex)],
+        i64::from(ord),
+        0,
+    )[0] as usize as *mut c_void
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_filter(bq: *mut c_void, bs: *mut c_void) {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    let _ = unsafe { call_q(104, [p2u(bq), p2u(bs), 0, 0, 0, 0], 0, 0) };
+    let _ = call_q(104, [p2u(bq), p2u(bs), 0, 0, 0, 0], 0, 0);
 }
 
 #[unsafe(no_mangle)]
@@ -187,15 +168,12 @@ pub unsafe extern "C" fn sift_agg_bq_limit_text_pruning(
     safe_prefix: c_int,
     nquals: c_int,
 ) {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    let _ = unsafe {
-        call_q(
-            105,
-            [p2u(bq), 0, 0, 0, 0, 0],
-            i64::from(safe_prefix),
-            i64::from(nquals),
-        )
-    };
+    let _ = call_q(
+        105,
+        [p2u(bq), 0, 0, 0, 0, 0],
+        i64::from(safe_prefix),
+        i64::from(nquals),
+    );
 }
 
 pub unsafe fn sift_agg_bq_text(
@@ -203,28 +181,21 @@ pub unsafe fn sift_agg_bq_text(
     next: *mut c_int,
     attno: *mut i16,
 ) -> *const c_void {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe {
-        call_q(106, [p2u(bq), p2u(next), p2u(attno), 0, 0, 0], 0, 0)[0] as usize as *const c_void
-    }
+    call_q(106, [p2u(bq), p2u(next), p2u(attno), 0, 0, 0], 0, 0)[0] as usize as *const c_void
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_qual_private_strategy(opno: u32, opfamily: u32) -> c_int {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe {
-        call_q(
-            107,
-            [u64::from(opno), u64::from(opfamily), 0, 0, 0, 0],
-            0,
-            0,
-        )[0] as c_int
-    }
+    call_q(
+        107,
+        [u64::from(opno), u64::from(opfamily), 0, 0, 0, 0],
+        0,
+        0,
+    )[0] as c_int
 }
 
 pub unsafe extern "C" fn sift_agg_qual_like_exact(pattern: *const c_void) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_q(108, [p2u(pattern), 0, 0, 0, 0, 0], 0, 0)[0] != 0 }
+    call_q(108, [p2u(pattern), 0, 0, 0, 0, 0], 0, 0)[0] != 0
 }
 
 #[unsafe(no_mangle)]
@@ -240,22 +211,19 @@ pub unsafe extern "C" fn sift_agg_qual_scankeys(
     nrt: *mut c_int,
 ) {
     let outp = [p2u(keys), p2u(nkeys), p2u(rtkeys), p2u(nrt)];
-    // SAFETY: forwards to guarded Rust dispatcher.
-    let _ = unsafe {
-        call_q(
-            109,
-            [
-                p2u(ps),
-                p2u(jsonqual),
-                p2u(index),
-                p2u(quals),
-                outp.as_ptr() as usize as u64,
-                0,
-            ],
-            i64::from(extra),
+    let _ = call_q(
+        109,
+        [
+            p2u(ps),
+            p2u(jsonqual),
+            p2u(index),
+            p2u(quals),
+            outp.as_ptr() as usize as u64,
             0,
-        )
-    };
+        ],
+        i64::from(extra),
+        0,
+    );
 }
 
 pub unsafe extern "C" fn sift_agg_qual_eval_null_test(
@@ -263,8 +231,7 @@ pub unsafe extern "C" fn sift_agg_qual_eval_null_test(
     params: *mut c_void,
     result: *mut bool,
 ) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher; writes `*result`.
-    let out = unsafe { call_q(110, [p2u(guard), p2u(params), 0, 0, 0, 0], 0, 0) };
+    let out = call_q(110, [p2u(guard), p2u(params), 0, 0, 0, 0], 0, 0);
     if out[0] != 0 && !result.is_null() {
         // SAFETY: caller provides writable `result`.
         unsafe { *result = out[1] != 0 };
@@ -276,8 +243,7 @@ pub unsafe extern "C" fn sift_agg_qual_optional_param(
     clause: *const c_void,
     guard_out: *mut *mut c_void,
 ) -> *mut c_void {
-    // SAFETY: forwards to guarded Rust dispatcher; writes `*guard_out`.
-    let out = unsafe { call_q(111, [p2u(clause), 0, 0, 0, 0, 0], 0, 0) };
+    let out = call_q(111, [p2u(clause), 0, 0, 0, 0, 0], 0, 0);
     if out[0] != 0 && !guard_out.is_null() {
         // SAFETY: caller provides writable `guard_out`.
         unsafe { *guard_out = out[1] as usize as *mut c_void };
@@ -293,8 +259,7 @@ pub unsafe extern "C" fn sift_agg_qual_plan_optional(
     vq_out: *mut *mut c_void,
     pn_out: *mut c_int,
 ) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher; writes outputs when true.
-    let out = unsafe { call_q(112, [p2u(spec), p2u(index), 0, 0, 0, 0], 0, 0) };
+    let out = call_q(112, [p2u(spec), p2u(index), 0, 0, 0, 0], 0, 0);
     if out[0] == 0 {
         return false;
     }
@@ -313,15 +278,12 @@ pub unsafe extern "C" fn sift_agg_qual_specialize_optional(
     index: *mut sift_abi::HostRel,
     allow_ext_where: bool,
 ) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe {
-        call_q(
-            113,
-            [p2u(spec), p2u(index), 0, 0, 0, 0],
-            i64::from(allow_ext_where),
-            0,
-        )[0] != 0
-    }
+    call_q(
+        113,
+        [p2u(spec), p2u(index), 0, 0, 0, 0],
+        i64::from(allow_ext_where),
+        0,
+    )[0] != 0
 }
 
 pub unsafe extern "C" fn sift_agg_split_quals(
@@ -333,27 +295,23 @@ pub unsafe extern "C" fn sift_agg_split_quals(
     inp: *mut c_void,
     out: *mut c_void,
 ) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe {
-        call_q(
-            114,
-            [
-                p2u(cx),
-                p2u(root),
-                p2u(quals),
-                p2u(params),
-                p2u(inp),
-                p2u(out),
-            ],
-            i64::from(relid),
-            0,
-        )[0] != 0
-    }
+    call_q(
+        114,
+        [
+            p2u(cx),
+            p2u(root),
+            p2u(quals),
+            p2u(params),
+            p2u(inp),
+            p2u(out),
+        ],
+        i64::from(relid),
+        0,
+    )[0] != 0
 }
 
 pub unsafe extern "C" fn sift_agg_split_quals_columns(inp: *mut c_void, sq: *const c_void) {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    let _ = unsafe { call_q(115, [p2u(inp), p2u(sq), 0, 0, 0, 0], 0, 0) };
+    let _ = call_q(115, [p2u(inp), p2u(sq), 0, 0, 0, 0], 0, 0);
 }
 
 pub unsafe extern "C" fn sift_agg_source_over_quals(
@@ -362,10 +320,7 @@ pub unsafe extern "C" fn sift_agg_source_over_quals(
     inp: *const c_void,
     sq: *const c_void,
 ) -> *mut c_void {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe {
-        call_q(116, [p2u(cx), p2u(inner), p2u(inp), p2u(sq), 0, 0], 0, 0)[0] as usize as *mut c_void
-    }
+    call_q(116, [p2u(cx), p2u(inner), p2u(inp), p2u(sq), 0, 0], 0, 0)[0] as usize as *mut c_void
 }
 
 // ---- qual_jsonb (entries 120..138) ----
@@ -374,8 +329,7 @@ pub unsafe extern "C" fn sift_agg_contains_quals(
     rel: *const c_void,
     clause: *const c_void,
 ) -> *mut c_void {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_jb(120, [p2u(rel), p2u(clause), 0, 0, 0, 0], 0)[0] as usize as *mut c_void }
+    call_jb(120, [p2u(rel), p2u(clause), 0, 0, 0, 0], 0)[0] as usize as *mut c_void
 }
 
 #[unsafe(no_mangle)]
@@ -387,26 +341,24 @@ pub unsafe extern "C" fn sift_agg_json_payload_member(
     out: *mut *const c_char,
     outlen: *mut u32,
 ) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher; writes outputs.
-    let r = unsafe {
-        call_jb(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = call_jb(
             121,
             [p2u(payload), u64::from(len), p2u(keys), p2u(cx), 0, 0],
             0,
-        )
-    };
-    // SAFETY: caller provides writable `out` and `outlen`.
-    unsafe {
-        *out = r[1] as usize as *const c_char;
-        *outlen = r[2] as u32;
+        );
+        {
+            *out = r[1] as usize as *const c_char;
+            *outlen = r[2] as u32;
+        }
+        r[0] != 0
     }
-    r[0] != 0
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_leaves(rel: *const c_void) -> *const c_void {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_jb(122, [p2u(rel), 0, 0, 0, 0, 0], 0)[0] as usize as *const c_void }
+    call_jb(122, [p2u(rel), 0, 0, 0, 0, 0], 0)[0] as usize as *const c_void
 }
 
 #[unsafe(no_mangle)]
@@ -415,8 +367,7 @@ pub unsafe extern "C" fn sift_agg_json_doc_att(
     e: *const c_void,
     att: *mut c_int,
 ) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher; writes `*att`.
-    let r = unsafe { call_jb(123, [p2u(rel), p2u(e), 0, 0, 0, 0], 0) };
+    let r = call_jb(123, [p2u(rel), p2u(e), 0, 0, 0, 0], 0);
     // SAFETY: caller provides writable `att`.
     unsafe { *att = r[1] as c_int };
     r[0] != 0
@@ -424,8 +375,7 @@ pub unsafe extern "C" fn sift_agg_json_doc_att(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_expr_has_jsonb(n: *mut c_void) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_jb(124, [p2u(n), 0, 0, 0, 0, 0], 0)[0] != 0 }
+    call_jb(124, [p2u(n), 0, 0, 0, 0, 0], 0)[0] != 0
 }
 
 #[unsafe(no_mangle)]
@@ -435,8 +385,7 @@ pub unsafe extern "C" fn sift_agg_json_member(
     doc: *mut *const c_void,
     key: *mut *const c_char,
 ) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher; writes `*doc` and `*key` when true.
-    let r = unsafe { call_jb(125, [p2u(e), 0, 0, 0, 0, 0], i64::from(as_text)) };
+    let r = call_jb(125, [p2u(e), 0, 0, 0, 0, 0], i64::from(as_text));
     if r[0] == 0 {
         return false;
     }
@@ -453,8 +402,7 @@ pub unsafe extern "C" fn sift_agg_doc_chain(
     e: *const c_void,
     path: *mut *mut c_void,
 ) -> *const c_void {
-    // SAFETY: forwards to guarded Rust dispatcher; writes `*path`.
-    let r = unsafe { call_jb(126, [p2u(e), 0, 0, 0, 0, 0], 0) };
+    let r = call_jb(126, [p2u(e), 0, 0, 0, 0, 0], 0);
     // SAFETY: caller provides writable `path`.
     unsafe { *path = r[1] as usize as *mut c_void };
     r[0] as usize as *const c_void
@@ -464,8 +412,7 @@ pub unsafe extern "C" fn sift_agg_json_qual(
     rel: *const c_void,
     clause: *const c_void,
 ) -> *mut c_void {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_jb(127, [p2u(rel), p2u(clause), 0, 0, 0, 0], 0)[0] as usize as *mut c_void }
+    call_jb(127, [p2u(rel), p2u(clause), 0, 0, 0, 0], 0)[0] as usize as *mut c_void
 }
 
 #[unsafe(no_mangle)]
@@ -473,13 +420,11 @@ pub unsafe extern "C" fn sift_agg_json_presence(
     rel: *const c_void,
     clause: *const c_void,
 ) -> c_int {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_jb(128, [p2u(rel), p2u(clause), 0, 0, 0, 0], 0)[0] as c_int }
+    call_jb(128, [p2u(rel), p2u(clause), 0, 0, 0, 0], 0)[0] as c_int
 }
 
 pub unsafe extern "C" fn sift_agg_values_exact(rel: *const c_void) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_jb(129, [p2u(rel), 0, 0, 0, 0, 0], 0)[0] != 0 }
+    call_jb(129, [p2u(rel), 0, 0, 0, 0, 0], 0)[0] != 0
 }
 
 pub unsafe extern "C" fn sift_agg_json_group(
@@ -487,8 +432,7 @@ pub unsafe extern "C" fn sift_agg_json_group(
     e: *const c_void,
     out: *mut c_void,
 ) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_jb(130, [p2u(rel), p2u(e), p2u(out), 0, 0, 0], 0)[0] != 0 }
+    call_jb(130, [p2u(rel), p2u(e), p2u(out), 0, 0, 0], 0)[0] != 0
 }
 
 #[unsafe(no_mangle)]
@@ -497,8 +441,7 @@ pub unsafe extern "C" fn sift_agg_json_read(
     e: *const c_void,
     out: *mut c_void,
 ) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_jb(131, [p2u(rel), p2u(e), p2u(out), 0, 0, 0], 0)[0] != 0 }
+    call_jb(131, [p2u(rel), p2u(e), p2u(out), 0, 0, 0], 0)[0] != 0
 }
 
 #[unsafe(no_mangle)]
@@ -508,8 +451,7 @@ pub unsafe extern "C" fn sift_agg_json_map_member(
     out: *mut c_void,
     path: *mut *mut c_void,
 ) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher; writes `*path`.
-    let r = unsafe { call_jb(132, [p2u(rel), p2u(e), p2u(out), 0, 0, 0], 0) };
+    let r = call_jb(132, [p2u(rel), p2u(e), p2u(out), 0, 0, 0], 0);
     // SAFETY: caller provides writable `path`.
     unsafe { *path = r[1] as usize as *mut c_void };
     r[0] != 0
@@ -524,14 +466,11 @@ pub unsafe extern "C" fn sift_agg_json_vars(
     member: *const c_void,
     arg: *mut c_void,
 ) -> *mut c_void {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe {
-        call_jb(
-            133,
-            [p2u(rel), p2u(e), p2u(member), p2u(arg), 0, 0],
-            i64::from(values) | (i64::from(truth) << 1),
-        )[0] as usize as *mut c_void
-    }
+    call_jb(
+        133,
+        [p2u(rel), p2u(e), p2u(member), p2u(arg), 0, 0],
+        i64::from(values) | (i64::from(truth) << 1),
+    )[0] as usize as *mut c_void
 }
 
 #[unsafe(no_mangle)]
@@ -540,27 +479,23 @@ pub unsafe extern "C" fn sift_agg_json_type_col(
     v: *const c_void,
     out: *mut c_void,
 ) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_jb(134, [p2u(rel), p2u(v), p2u(out), 0, 0, 0], 0)[0] != 0 }
+    call_jb(134, [p2u(rel), p2u(v), p2u(out), 0, 0, 0], 0)[0] != 0
 }
 
 pub unsafe extern "C" fn sift_agg_json_type_clash(s: *const c_void) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_jb(135, [p2u(s), 0, 0, 0, 0, 0], 0)[0] != 0 }
+    call_jb(135, [p2u(s), 0, 0, 0, 0, 0], 0)[0] != 0
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_text_unambiguous(s: *const c_char) -> bool {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_jb(136, [p2u(s), 0, 0, 0, 0, 0], 0)[0] != 0 }
+    call_jb(136, [p2u(s), 0, 0, 0, 0, 0], 0)[0] != 0
 }
 
 pub unsafe extern "C" fn sift_agg_json_text_qual(
     rel: *const c_void,
     op: *const c_void,
 ) -> *mut c_void {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_jb(137, [p2u(rel), p2u(op), 0, 0, 0, 0], 0)[0] as usize as *mut c_void }
+    call_jb(137, [p2u(rel), p2u(op), 0, 0, 0, 0], 0)[0] as usize as *mut c_void
 }
 
 #[unsafe(no_mangle)]
@@ -571,19 +506,16 @@ pub unsafe extern "C" fn sift_agg_json_append_scankeys(
     keys: *mut c_void,
     nkeys: *mut c_int,
 ) {
-    // SAFETY: forwards to guarded Rust dispatcher.
-    let _ = unsafe {
-        call_jb(
-            138,
-            [
-                p2u(jsonqual),
-                u64::from(reloid),
-                p2u(keys),
-                p2u(nkeys),
-                0,
-                0,
-            ],
-            i64::from(is_table),
-        )
-    };
+    let _ = call_jb(
+        138,
+        [
+            p2u(jsonqual),
+            u64::from(reloid),
+            p2u(keys),
+            p2u(nkeys),
+            0,
+            0,
+        ],
+        i64::from(is_table),
+    );
 }

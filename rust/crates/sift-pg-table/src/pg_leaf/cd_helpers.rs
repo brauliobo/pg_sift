@@ -151,22 +151,19 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
     ntot: u32,
     rec_p: *const CSiftXlCddirAppend,
 ) {
-    let rec = unsafe { &*rec_p };
-    let pt = unsafe {
-        &*tpage
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rec = &*rec_p;
+        let pt = &*tpage
             .add(SIFT_PAGE_HDR_SIZE)
-            .cast::<CSiftPartTailPageData>()
-    };
-    let mut a: CSiftColDeltaAnchor =
-        unsafe { core::ptr::read(ptr::from_ref(&pt.col_delta).cast()) };
-    if !cd_anchor_sane(&a) {
-        unsafe {
+            .cast::<CSiftPartTailPageData>();
+        let mut a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&pt.col_delta).cast());
+        if !cd_anchor_sane(&a) {
             cd_invariant_fail(
                 c"PartTail column delta anchor is invalid during CDDIR append".as_ptr(),
-            )
-        };
-    }
-    unsafe {
+            );
+        }
+
         sift_rs_cddir_apply_tail_anchor(
             ptr::from_mut(&mut a),
             dblk,
@@ -175,29 +172,30 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
             rec.min_xid,
             rec.max_xid,
         );
+
+        let mut oio = CSiftF2PgIo {
+            a: 13,
+            cp0: tpage.cast(),
+            ..Default::default()
+        };
+        let _ = cd_op(7, &mut oio);
+        let mut tset: CSiftXlPartTailSet = zeroed();
+        tset.pgen = oio.u0;
+        tset.tail_seq = pt.tail_seq + 1;
+        tset.part_id = oio.b;
+        tset.is_new = 0;
+        tset.l0_head = pt.l0_head;
+        tset.l0_pages = pt.l0_pages;
+        tset.l0_rows = pt.l0_rows;
+        tset.pd_head = pt.pd_head;
+        tset.pd_pages = pt.pd_pages;
+        tset.pd_recs = pt.pd_recs;
+        tset.col_delta = core::ptr::read(ptr::from_ref(&a).cast());
+        if pt.version >= SIFT_PART_TAIL_VER {
+            tset.l0_bounds = pt.l0_bounds;
+        }
+        sift_part_tail_apply(tpage, &tset);
     }
-    let mut oio = CSiftF2PgIo {
-        a: 13,
-        cp0: tpage.cast(),
-        ..Default::default()
-    };
-    let _ = cd_op(7, &mut oio);
-    let mut tset: CSiftXlPartTailSet = unsafe { zeroed() };
-    tset.pgen = oio.u0;
-    tset.tail_seq = pt.tail_seq + 1;
-    tset.part_id = oio.b;
-    tset.is_new = 0;
-    tset.l0_head = pt.l0_head;
-    tset.l0_pages = pt.l0_pages;
-    tset.l0_rows = pt.l0_rows;
-    tset.pd_head = pt.pd_head;
-    tset.pd_pages = pt.pd_pages;
-    tset.pd_recs = pt.pd_recs;
-    tset.col_delta = unsafe { core::ptr::read(ptr::from_ref(&a).cast()) };
-    if pt.version >= SIFT_PART_TAIL_VER {
-        tset.l0_bounds = pt.l0_bounds;
-    }
-    unsafe { sift_part_tail_apply(tpage, &tset) };
 }
 
 #[unsafe(no_mangle)]
@@ -212,41 +210,37 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
     cov: *const CSiftCdCoverage,
     ncov: u32,
 ) {
-    let rec = unsafe { &*rec_p };
-    let v2 = (rec.flags & SIFT_XL_CDDIR_V2_COV) != 0;
-    if (rec.flags & SIFT_XL_CDDIR_NEW_PAGE) != 0 {
-        let nh = unsafe { &*nh_p };
-        if v2 {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rec = &*rec_p;
+        let v2 = (rec.flags & SIFT_XL_CDDIR_V2_COV) != 0;
+        if (rec.flags & SIFT_XL_CDDIR_NEW_PAGE) != 0 {
+            let nh = &*nh_p;
+            if v2 {
                 sift_cddir_cov_page_init(
                     dpage.cast(),
                     nh.page_gen,
                     nh.part_id,
                     nh.next_dir_blk,
                     rec.prev_total_delta_pages,
-                )
-            };
-        } else {
-            unsafe {
+                );
+            } else {
                 sift_cddir_page_init(
                     dpage.cast(),
                     nh.page_gen,
                     nh.part_id,
                     nh.next_dir_blk,
                     rec.prev_total_delta_pages,
-                )
-            };
+                );
+            }
         }
-    }
-    if (rec.flags & SIFT_XL_CDDIR_PREFIX) != 0 {
-        let nh = unsafe { &*nh_p };
-        unsafe {
+        if (rec.flags & SIFT_XL_CDDIR_PREFIX) != 0 {
+            let nh = &*nh_p;
+
             *dpage.add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>() |= 1;
             *dpage.add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>() = nh.prefix as u32;
         }
-    }
-    if v2 {
-        unsafe {
+        if v2 {
             sift_cddir_cov_page_append(
                 dpage.cast(),
                 ents,
@@ -257,9 +251,7 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
                 CFullTransactionId { value: rec.min_xid },
                 CFullTransactionId { value: rec.max_xid },
             );
-        }
-    } else {
-        unsafe {
+        } else {
             sift_cddir_page_append_batch(
                 dpage.cast(),
                 ents,
@@ -269,9 +261,7 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
                 rec.max_xid,
             );
         }
-    }
-    if !tpage.is_null() {
-        unsafe {
+        if !tpage.is_null() {
             sift_rs_cddir_apply_tail(
                 tpage,
                 dblk,
@@ -292,23 +282,22 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
     npreds: c_int,
     bloom: u64,
 ) -> *const c_void {
-    let st = unsafe { &*st_p.cast::<CSiftF2Store>() };
-    let cx = unsafe { sift_r3_mcxt_current() };
-    let psets = unsafe { sift_f2_pred_sets_new(cx, npreds) };
-    let f = unsafe { sift_f2_store_rel(st_p.cast()) };
-    let mut keys: CF2KeySet = unsafe { zeroed() };
-    let mut tw: CF2TimeWin = unsafe { zeroed() };
-    let mut plan: CSiftKeyPlan = unsafe { zeroed() };
-    if unsafe {
-        sift_f2_key_set(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let st = &*st_p.cast::<CSiftF2Store>();
+        let cx = sift_r3_mcxt_current();
+        let psets = sift_f2_pred_sets_new(cx, npreds);
+        let f = sift_f2_store_rel(st_p.cast());
+        let mut keys: CF2KeySet = zeroed();
+        let mut tw: CF2TimeWin = zeroed();
+        let mut plan: CSiftKeyPlan = zeroed();
+        if sift_f2_key_set(
             rel,
             ptr::from_ref(&f).cast(),
             preds.cast(),
             npreds,
             &mut keys,
-        )
-    } {
-        unsafe {
+        ) {
             sift_f2_key_plan(
                 ptr::from_ref(&f).cast(),
                 (*st.schema).cols.cast(),
@@ -318,9 +307,8 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
                 ptr::from_mut(&mut plan).cast(),
             );
         }
-    }
-    let _ = unsafe { sift_f2_time_window(ptr::from_ref(&f).cast(), preds.cast(), npreds, &mut tw) };
-    unsafe {
+        let _ = sift_f2_time_window(ptr::from_ref(&f).cast(), preds.cast(), npreds, &mut tw);
+
         sift_rs_f2_prune_new(
             preds,
             psets.cast(),

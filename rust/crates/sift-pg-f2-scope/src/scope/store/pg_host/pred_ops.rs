@@ -159,16 +159,15 @@ unsafe fn pred_lf(
     ph_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ph = -1i32;
-    crate::try_status!(unsafe {
-        host_try_copy(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut ph = -1i32;
+        crate::try_status!(host_try_copy(err, || {
             ph = super::super::slot_meta_rt::sift_f2s_slot_phys(p, s, lf);
-        })
-    });
-    let map = unsafe { (*(s.cast::<CScopeSlotFull>())).map };
-    let mut mode = 0i32;
-    if !map.is_null() {
-        unsafe {
+        }));
+        let map = (*(s.cast::<CScopeSlotFull>())).map;
+        let mut mode = 0i32;
+        if !map.is_null() {
             super::phase_stats::sift_pg_w5a_col_map_info(
                 map,
                 lf,
@@ -177,24 +176,20 @@ unsafe fn pred_lf(
                 ptr::null_mut(),
             );
         }
-    }
-    if ph < 0 || (!map.is_null() && mode != 0) {
-        let name = unsafe {
-            (*(*(*((*p).store.cast::<CF2Store>())).schema)
+        if ph < 0 || (!map.is_null() && mode != 0) {
+            let name = (*(*(*((*p).store.cast::<CF2Store>())).schema)
                 .cols
                 .add(lf as usize))
-            .name
-        };
-        return unsafe {
-            super::pg_access::sift_f2s_pg_error_pred_lf(
+            .name;
+            return super::pg_access::sift_f2s_pg_error_pred_lf(
                 (c"column".as_ptr().cast() as *const core::ffi::c_void).cast_mut(),
                 name.cast_mut().cast(),
                 err,
-            )
-        };
+            );
+        }
+        *ph_out = ph;
+        SiftStatus::Ok
     }
-    *ph_out = ph;
-    SiftStatus::Ok
 }
 
 unsafe fn pred_null_match(
@@ -237,23 +232,27 @@ unsafe fn pred_match(
     mt_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let pr = unsafe { &*(*p).predicate.cast::<ScopePredicate>() };
-    let mut ba_p2 = core::ptr::null_mut();
-    crate::try_status!(unsafe {
-        super::pg_storage::sift_f2s_pg_exec_clear_tuple(pr.slot, pr.ctx, &raw mut ba_p2, err)
-    });
-    let old_cx = ba_p2;
-    let natts = p_list_len(pr.atts as usize as u64);
-    let cols = unsafe { (*(*(*p).store.cast::<CF2Store>()).schema).cols };
-    for idx in 0..natts {
-        let att = crate::host::p_list_nth_int(pr.atts as usize as u64, idx);
-        let lf = unsafe { *pr.leaves.add(att as usize) };
-        let mut ph = -1i32;
-        let mut sb = [unsafe { core::mem::zeroed::<CColView>() }; 8];
-        let cv_ptr = if !rb.is_null() {
-            let lanes = unsafe { sift_pg_col_value_lanes(cols.add(lf as usize)) }.min(8);
-            let st_v = unsafe {
-                host_try_copy(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pr = &*(*p).predicate.cast::<ScopePredicate>();
+        let mut ba_p2 = core::ptr::null_mut();
+        crate::try_status!(super::pg_storage::sift_f2s_pg_exec_clear_tuple(
+            pr.slot,
+            pr.ctx,
+            &raw mut ba_p2,
+            err
+        ));
+        let old_cx = ba_p2;
+        let natts = p_list_len(pr.atts as usize as u64);
+        let cols = (*(*(*p).store.cast::<CF2Store>()).schema).cols;
+        for idx in 0..natts {
+            let att = crate::host::p_list_nth_int(pr.atts as usize as u64, idx);
+            let lf = *pr.leaves.add(att as usize);
+            let mut ph = -1i32;
+            let mut sb = [core::mem::zeroed::<CColView>(); 8];
+            let cv_ptr = if !rb.is_null() {
+                let lanes = sift_pg_col_value_lanes(cols.add(lf as usize)).min(8);
+                let st_v = host_try_copy(err, || {
                     for k in 0..lanes {
                         let cv = crate::host::sift_f2_rowbuf_view(rb.cast(), lf + k);
                         ptr::copy_nonoverlapping(
@@ -262,24 +261,21 @@ unsafe fn pred_match(
                             size_of::<CColView>(),
                         );
                     }
-                })
+                });
+                if st_v != SiftStatus::Ok {
+                    let _ = super::phase_stats::sift_pg_mcxt_switch(old_cx);
+                    return st_v;
+                }
+                sb.as_ptr()
+            } else {
+                let st_lf = pred_lf(p, s, lf, &mut ph, err);
+                if st_lf != SiftStatus::Ok {
+                    let _ = super::phase_stats::sift_pg_mcxt_switch(old_cx);
+                    return st_lf;
+                }
+                vws.add(lf as usize)
             };
-            if st_v != SiftStatus::Ok {
-                let _ = unsafe { super::phase_stats::sift_pg_mcxt_switch(old_cx) };
-                return st_v;
-            }
-            sb.as_ptr()
-        } else {
-            let st_lf = unsafe { pred_lf(p, s, lf, &mut ph, err) };
-            if st_lf != SiftStatus::Ok {
-                let _ = unsafe { super::phase_stats::sift_pg_mcxt_switch(old_cx) };
-                return st_lf;
-            }
-            unsafe { vws.add(lf as usize) }
-        };
-        // SAFETY: evaluates predicate datum via `pg_b` op 36/3.
-        let _da = match unsafe {
-            {
+            let _da = match {
                 crate::check_status(super::pg_storage::sift_f2s_pg_pred_match(
                     i64::from(att),
                     i64::from(lf),
@@ -292,34 +288,32 @@ unsafe fn pred_match(
                     err,
                 ))
                 .map(|()| ())
+            } {
+                Ok(a) => a,
+                Err(st_d) => return st_d,
+            };
+            let st_d = SiftStatus::Ok;
+            if st_d != SiftStatus::Ok {
+                let _ = super::phase_stats::sift_pg_mcxt_switch(old_cx);
+                return st_d;
             }
-        } {
-            Ok(a) => a,
-            Err(st_d) => return st_d,
-        };
-        let st_d = SiftStatus::Ok;
-        if st_d != SiftStatus::Ok {
-            let _ = unsafe { super::phase_stats::sift_pg_mcxt_switch(old_cx) };
-            return st_d;
         }
-    }
-    let mut qa_u1: u64 = 0;
-    let st_q = unsafe {
-        super::pg_storage::sift_f2s_pg_exec_store_virtual_tuple(
+        let mut qa_u1: u64 = 0;
+        let st_q = super::pg_storage::sift_f2s_pg_exec_store_virtual_tuple(
             pr.slot,
             pr.qual,
             pr.ctx,
             old_cx,
             &raw mut qa_u1,
             err,
-        )
-    };
-    if st_q == SiftStatus::Ok {
-        *mt_out = qa_u1 != 0;
-    } else {
-        let _ = unsafe { super::phase_stats::sift_pg_mcxt_switch(old_cx) };
+        );
+        if st_q == SiftStatus::Ok {
+            *mt_out = qa_u1 != 0;
+        } else {
+            let _ = super::phase_stats::sift_pg_mcxt_switch(old_cx);
+        }
+        st_q
     }
-    st_q
 }
 
 pub(crate) unsafe fn sift_pg_pred_init(
@@ -327,83 +321,83 @@ pub(crate) unsafe fn sift_pg_pred_init(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = ptr::null_mut() };
-    let p = unsafe { &*p_in };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    if sc.predicate.is_null() {
-        return SiftStatus::Ok;
-    }
-    let pr = match unsafe { super::pg_alloc_raw::<ScopePredicate>(1, true, err) } {
-        Ok(p) => p,
-        Err(st) => return st,
-    };
-
-    let natts = unsafe { super::pg_reads::sift_f2s_pg_rel_natts(p.heap.cast()) as usize };
-    let leaves = unsafe {
-        crate::f2::scope::store::common::host_alloc_cur((natts + 1) * size_of::<i32>(), true, err)
-    }
-    .cast::<i32>();
-    if leaves.is_null() {
-        return SiftStatus::ErrOom;
-    }
-    unsafe { (*pr).leaves = leaves };
-    let mut atts_arr = ptr::null_mut();
-    let mut nvars = 0i32;
-    crate::try_status!(unsafe {
-        sift_pg_pull_var_attnos(sc.predicate, &mut atts_arr, &mut nvars, err)
-    });
-    for &att in unsafe { sift_pg_base::guard::opt_slice(atts_arr, nvars.max(0) as usize) } {
-        let mut lf = -1i32;
-        crate::try_status!(unsafe {
-            host_try_copy(err, || {
-                lf = super::super::cfg_api::sift_f2s_predicate_col(p.rel, p.store, att as i16);
-            })
-        });
-        if !unsafe { sift_pg_list_has_int((*pr).atts, att) } {
-            crate::try_status!(unsafe {
-                sift_pg_list_append_int((&raw mut (*pr).atts).cast(), att, err)
-            });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out = ptr::null_mut();
+        let p = &*p_in;
+        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        if sc.predicate.is_null() {
+            return SiftStatus::Ok;
         }
-        unsafe { *leaves.add(att as usize) = lf };
-    }
-    let mut nt_i0: i64 = 0;
-    let mut nt_u1: u64 = 0;
-    let mut nt_u2: u64 = 0;
-    crate::try_status!(unsafe {
-        super::pg_storage::sift_f2s_pg_null_test(
+        let pr = match super::pg_alloc_raw::<ScopePredicate>(1, true, err) {
+            Ok(p) => p,
+            Err(st) => return st,
+        };
+
+        let natts = super::pg_reads::sift_f2s_pg_rel_natts(p.heap.cast()) as usize;
+        let leaves = crate::f2::scope::store::common::host_alloc_cur(
+            (natts + 1) * size_of::<i32>(),
+            true,
+            err,
+        )
+        .cast::<i32>();
+        if leaves.is_null() {
+            return SiftStatus::ErrOom;
+        }
+        (*pr).leaves = leaves;
+        let mut atts_arr = ptr::null_mut();
+        let mut nvars = 0i32;
+        crate::try_status!(sift_pg_pull_var_attnos(
+            sc.predicate,
+            &mut atts_arr,
+            &mut nvars,
+            err
+        ));
+        for &att in sift_pg_base::guard::opt_slice(atts_arr, nvars.max(0) as usize) {
+            let mut lf = -1i32;
+            crate::try_status!(host_try_copy(err, || {
+                lf = super::super::cfg_api::sift_f2s_predicate_col(p.rel, p.store, att as i16);
+            }));
+            if !sift_pg_list_has_int((*pr).atts, att) {
+                crate::try_status!(sift_pg_list_append_int(
+                    (&raw mut (*pr).atts).cast(),
+                    att,
+                    err
+                ));
+            }
+            *leaves.add(att as usize) = lf;
+        }
+        let mut nt_i0: i64 = 0;
+        let mut nt_u1: u64 = 0;
+        let mut nt_u2: u64 = 0;
+        crate::try_status!(super::pg_storage::sift_f2s_pg_null_test(
             sc.predicate.cast_mut(),
             &raw mut nt_i0,
             &raw mut nt_u1,
             &raw mut nt_u2,
             err,
-        )
-    });
-    let mut is_nt = false;
-    if nt_u1 != 0 {
-        let lf = unsafe { *leaves.add(nt_i0 as usize) };
-        let cols = unsafe { (*(*(p.store.cast::<CF2Store>())).schema).cols };
-        let plain =
-            unsafe { super::super::cfg_maps::sift_f2s_plain_leaf(cols.add(lf as usize).cast()) };
-        if plain {
-            unsafe {
+        ));
+        let mut is_nt = false;
+        if nt_u1 != 0 {
+            let lf = *leaves.add(nt_i0 as usize);
+            let cols = (*(*(p.store.cast::<CF2Store>())).schema).cols;
+            let plain = super::super::cfg_maps::sift_f2s_plain_leaf(cols.add(lf as usize).cast());
+            if plain {
                 (*pr).null_leaf = lf;
                 (*pr).want_null = nt_u2 != 0;
+
+                is_nt = true;
             }
-            is_nt = true;
         }
-    }
-    if !is_nt {
-        let mut td_q_p1 = core::ptr::null_mut();
-        let ds = unsafe {
-            super::pg_reads::sift_f2s_pg_tuple_desc(p.heap.cast(), &raw mut td_q_p1) as usize
-                as *mut c_void
-        };
-        let mut ei_p2 = core::ptr::null_mut();
-        let mut ei_p3 = core::ptr::null_mut();
-        let mut ei_p4 = core::ptr::null_mut();
-        let mut ei_p5 = core::ptr::null_mut();
-        crate::try_status!(unsafe {
-            super::pg_storage::sift_f2s_pg_create_executor_state(
+        if !is_nt {
+            let mut td_q_p1 = core::ptr::null_mut();
+            let ds = super::pg_reads::sift_f2s_pg_tuple_desc(p.heap.cast(), &raw mut td_q_p1)
+                as usize as *mut c_void;
+            let mut ei_p2 = core::ptr::null_mut();
+            let mut ei_p3 = core::ptr::null_mut();
+            let mut ei_p4 = core::ptr::null_mut();
+            let mut ei_p5 = core::ptr::null_mut();
+            crate::try_status!(super::pg_storage::sift_f2s_pg_create_executor_state(
                 sc.predicate.cast_mut(),
                 ds,
                 &raw mut ei_p2,
@@ -411,18 +405,17 @@ pub(crate) unsafe fn sift_pg_pred_init(
                 &raw mut ei_p4,
                 &raw mut ei_p5,
                 err,
-            )
-        });
-        unsafe {
+            ));
+
             (*pr).null_leaf = -1;
             (*pr).es = ei_p2;
             (*pr).qual = ei_p3;
             (*pr).ctx = ei_p4;
             (*pr).slot = ei_p5;
         }
+        *out = pr.cast();
+        SiftStatus::Ok
     }
-    unsafe { *out = pr.cast() };
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_pg_pred_want(
@@ -456,42 +449,41 @@ pub(crate) unsafe fn sift_pg_pred_slab(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = p_in;
-    let pr_ptr = unsafe { (*p).predicate.cast::<ScopePredicate>() };
-    if pr_ptr.is_null() {
-        unsafe { *ok_out = true };
-        return SiftStatus::Ok;
-    }
-    let pr = unsafe { &*pr_ptr };
-    if pr.null_leaf >= 0 {
-        let mut cv: CColView = unsafe { core::mem::zeroed() };
-        let nl_lf = pr.null_leaf;
-        crate::try_status!(unsafe {
-            host_try_copy(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = p_in;
+        let pr_ptr = (*p).predicate.cast::<ScopePredicate>();
+        if pr_ptr.is_null() {
+            *ok_out = true;
+            return SiftStatus::Ok;
+        }
+        let pr = &*pr_ptr;
+        if pr.null_leaf >= 0 {
+            let mut cv: CColView = core::mem::zeroed();
+            let nl_lf = pr.null_leaf;
+            crate::try_status!(host_try_copy(err, || {
                 let v = crate::host::sift_f2_rowbuf_view(rb.cast(), nl_lf);
                 ptr::copy_nonoverlapping(
                     (&raw const v).cast::<u8>(),
                     (&raw mut cv).cast::<u8>(),
                     size_of::<CColView>(),
                 );
-            })
-        });
-        let nl = unsafe { *cv.isnull.add(row as usize) };
-        let tg = if cv.tag.is_null() {
-            0
-        } else {
-            unsafe { *cv.tag.add(row as usize) }
-        };
-        let mut ok = false;
-        let st2 = unsafe { pred_null_match(&*(p), nl, tg, &mut ok, err) };
-        if st2 == SiftStatus::Ok {
-            unsafe { *ok_out = ok };
+            }));
+            let nl = *cv.isnull.add(row as usize);
+            let tg = if cv.tag.is_null() {
+                0
+            } else {
+                *cv.tag.add(row as usize)
+            };
+            let mut ok = false;
+            let st2 = pred_null_match(&*(p), nl, tg, &mut ok, err);
+            if st2 == SiftStatus::Ok {
+                *ok_out = ok;
+            }
+            return st2;
         }
-        return st2;
-    }
-    let mut mt = false;
-    let st = unsafe {
-        pred_match(
+        let mut mt = false;
+        let st = pred_match(
             p,
             ptr::null(),
             ptr::null_mut(),
@@ -500,12 +492,12 @@ pub(crate) unsafe fn sift_pg_pred_slab(
             row,
             &mut mt,
             err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *ok_out = mt };
+        );
+        if st == SiftStatus::Ok {
+            *ok_out = mt;
+        }
+        st
     }
-    st
 }
 
 pub(crate) unsafe fn sift_pg_pred_filter(
@@ -517,42 +509,39 @@ pub(crate) unsafe fn sift_pg_pred_filter(
     any_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = p_in;
-    let s = s_in;
-    let v = v_in;
-    let (r, pr, store) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = p_in;
+        let s = s_in;
+        let v = v_in;
+        let (r, pr, store) = (
             &mut *r_in,
             &*(*p).predicate.cast::<ScopePredicate>(),
             &*(*p).store.cast::<CF2Store>(),
-        )
-    };
-    let cols = unsafe { (*store.schema).cols };
-    if pr.null_leaf >= 0 {
-        let mut ph = -1i32;
-        let st = unsafe { pred_lf(p, s, pr.null_leaf, &mut ph, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let flags = unsafe {
-            let chunks = (*v).hdr.add(1).cast::<CChunkRef>();
-            (*chunks.add((ph + 1) as usize)).flags
-        };
-        let fast = super::super::cfg_hooks::sift_rs_f2b_cfg_null_filter_fast(flags, pr.want_null);
-        if fast >= 0 {
-            unsafe { *any_out = fast != 0 };
-            return SiftStatus::Ok;
-        }
-        let d = unsafe { &*cols.add(pr.null_leaf as usize) };
-        let rn = r.n.max(1) as usize;
-        let ex =
-            unsafe { crate::f2::scope::store::common::host_alloc_cur(rn, false, err) }.cast::<u8>();
-        if ex.is_null() {
-            return SiftStatus::ErrOom;
-        }
-        let mut ch = [0u64; 11]; // SiftChunk (88 bytes)
-        let oa = match unsafe {
-            {
+        );
+        let cols = (*store.schema).cols;
+        if pr.null_leaf >= 0 {
+            let mut ph = -1i32;
+            let st = pred_lf(p, s, pr.null_leaf, &mut ph, err);
+            sift_pg_base::try_status!(st);
+            let flags = {
+                let chunks = (*v).hdr.add(1).cast::<CChunkRef>();
+                (*chunks.add((ph + 1) as usize)).flags
+            };
+            let fast =
+                super::super::cfg_hooks::sift_rs_f2b_cfg_null_filter_fast(flags, pr.want_null);
+            if fast >= 0 {
+                *any_out = fast != 0;
+                return SiftStatus::Ok;
+            }
+            let d = &*cols.add(pr.null_leaf as usize);
+            let rn = r.n.max(1) as usize;
+            let ex = crate::f2::scope::store::common::host_alloc_cur(rn, false, err).cast::<u8>();
+            if ex.is_null() {
+                return SiftStatus::ErrOom;
+            }
+            let mut ch = [0u64; 11]; // SiftChunk (88 bytes)
+            let oa = match {
                 let mut result_i1: i64 = 0;
                 let mut result_p2 = core::ptr::null_mut();
                 let mut result_u1: u64 = 0;
@@ -566,57 +555,53 @@ pub(crate) unsafe fn sift_pg_pred_filter(
                     err,
                 ))
                 .map(|()| (result_i1, result_p2, result_u1))
-            }
-        } {
-            Ok(a) => a,
-            Err(st) => return st,
-        };
-        let ch_nrows = oa.2 as usize;
-        let exc_entries = oa.1.cast::<VariantExcEntry>();
-        let exc_n = oa.0.max(0) as usize;
-        let mut tg = if !exc_entries.is_null() {
-            let mut buf = vec![0u8; ch_nrows.max(1)];
-            for &ent in unsafe { sift_pg_base::guard::opt_slice(exc_entries, exc_n) } {
-                if (ent.row_idx as usize) < buf.len() {
-                    buf[ent.row_idx as usize] = ent.reserved;
-                }
-            }
-            Some(buf)
-        } else {
-            None
-        };
-        let mut rtg = tg.as_ref().map(|_| vec![0u8; rn]);
-        let mut valid = vec![false; rn];
-        let close_ch = |ch: &mut [u64; 11], err: *mut SiftErrBuf| unsafe {
-            super::pg_storage::sift_f2s_pg_chunk_close(ch.as_mut_ptr().cast(), err)
-        };
-        for i in 0..r.n as usize {
-            let rw = if at.is_null() {
-                i as u32
-            } else {
-                u32::from(unsafe { *at.add(i) })
+            } {
+                Ok(a) => a,
+                Err(st) => return st,
             };
-            let mut va_u2: u64 = 0;
-            let st3 = unsafe {
-                super::pg_storage::sift_f2s_pg_chunk_row_valid(
+            let ch_nrows = oa.2 as usize;
+            let exc_entries = oa.1.cast::<VariantExcEntry>();
+            let exc_n = oa.0.max(0) as usize;
+            let mut tg = if !exc_entries.is_null() {
+                let mut buf = vec![0u8; ch_nrows.max(1)];
+                for &ent in sift_pg_base::guard::opt_slice(exc_entries, exc_n) {
+                    if (ent.row_idx as usize) < buf.len() {
+                        buf[ent.row_idx as usize] = ent.reserved;
+                    }
+                }
+                Some(buf)
+            } else {
+                None
+            };
+            let mut rtg = tg.as_ref().map(|_| vec![0u8; rn]);
+            let mut valid = vec![false; rn];
+            let close_ch = |ch: &mut [u64; 11], err: *mut SiftErrBuf| {
+                super::pg_storage::sift_f2s_pg_chunk_close(ch.as_mut_ptr().cast(), err)
+            };
+            for i in 0..r.n as usize {
+                let rw = if at.is_null() {
+                    i as u32
+                } else {
+                    u32::from(*at.add(i))
+                };
+                let mut va_u2: u64 = 0;
+                let st3 = super::pg_storage::sift_f2s_pg_chunk_row_valid(
                     ch.as_mut_ptr().cast(),
                     u64::from(rw),
                     &raw mut va_u2,
                     err,
-                )
-            };
-            if st3 != SiftStatus::Ok {
-                let _ = close_ch(&mut ch, err);
-                return st3;
+                );
+                if st3 != SiftStatus::Ok {
+                    let _ = close_ch(&mut ch, err);
+                    return st3;
+                }
+                valid[i] = va_u2 != 0;
+                if let (Some(t), Some(rt)) = (tg.as_ref(), rtg.as_mut()) {
+                    rt[i] = t[rw as usize];
+                }
             }
-            valid[i] = va_u2 != 0;
-            if let (Some(t), Some(rt)) = (tg.as_ref(), rtg.as_mut()) {
-                rt[i] = t[rw as usize];
-            }
-        }
-        crate::try_status!(close_ch(&mut ch, err));
-        let fres = unsafe {
-            super::super::cfg_hooks::sift_rs_f2b_cfg_null_filter_rows(
+            crate::try_status!(close_ch(&mut ch, err));
+            let fres = super::super::cfg_hooks::sift_rs_f2b_cfg_null_filter_rows(
                 d.r#type,
                 sift_pg_store_is_table((*p).store),
                 pr.want_null,
@@ -625,43 +610,38 @@ pub(crate) unsafe fn sift_pg_pred_filter(
                 rtg.as_ref().map_or(ptr::null(), Vec::as_ptr),
                 r.n,
                 ex,
-            )
-        };
-        if fres < 0 {
-            return unsafe {
-                super::pg_access::sift_f2s_pg_error_pred_lf(
+            );
+            if fres < 0 {
+                return super::pg_access::sift_f2s_pg_error_pred_lf(
                     (c"value in column".as_ptr().cast() as *const core::ffi::c_void).cast_mut(),
                     (d.name.cast() as *const core::ffi::c_void).cast_mut(),
                     err,
-                )
-            };
+                );
+            }
+            r.excluded = ex;
+            *any_out = fres != 0;
+            let _ = tg.take();
+            return SiftStatus::Ok;
         }
-        r.excluded = ex;
-        unsafe { *any_out = fres != 0 };
-        let _ = tg.take();
-        return SiftStatus::Ok;
-    }
-    let ncols = store.ncols.max(1) as usize;
-    let mut vs = vec![unsafe { core::mem::zeroed::<CColView>() }; ncols];
-    let ex =
-        unsafe { crate::f2::scope::store::common::host_alloc_cur(r.n.max(1) as usize, false, err) }
+        let ncols = store.ncols.max(1) as usize;
+        let mut vs = vec![core::mem::zeroed::<CColView>(); ncols];
+        let ex = crate::f2::scope::store::common::host_alloc_cur(r.n.max(1) as usize, false, err)
             .cast::<u8>();
-    if ex.is_null() {
-        return SiftStatus::ErrOom;
-    }
-    let vnrows = i32::from(unsafe { (*(*v).hdr).nrows });
-    let natts = p_list_len(pr.atts as usize as u64);
-    for idx in 0..natts {
-        let att = crate::host::p_list_nth_int(pr.atts as usize as u64, idx);
-        let lf = unsafe { *pr.leaves.add(att as usize) };
-        let ln = unsafe { sift_pg_col_value_lanes(cols.add(lf as usize)) };
-        for k in 0..ln {
-            let mut ph = -1i32;
-            crate::try_status!(unsafe { pred_lf(p, s, lf + k, &mut ph, err) });
-            let dst = unsafe { vs.as_mut_ptr().add((lf + k) as usize) };
-            let rn = r.n;
-            crate::try_status!(unsafe {
-                host_try_copy(err, || {
+        if ex.is_null() {
+            return SiftStatus::ErrOom;
+        }
+        let vnrows = i32::from((*(*v).hdr).nrows);
+        let natts = p_list_len(pr.atts as usize as u64);
+        for idx in 0..natts {
+            let att = crate::host::p_list_nth_int(pr.atts as usize as u64, idx);
+            let lf = *pr.leaves.add(att as usize);
+            let ln = sift_pg_col_value_lanes(cols.add(lf as usize));
+            for k in 0..ln {
+                let mut ph = -1i32;
+                crate::try_status!(pred_lf(p, s, lf + k, &mut ph, err));
+                let dst = vs.as_mut_ptr().add((lf + k) as usize);
+                let rn = r.n;
+                crate::try_status!(host_try_copy(err, || {
                     let cv = crate::host::sift_f2_decode_view(
                         cols.add((lf + k) as usize).cast(),
                         v,
@@ -676,31 +656,38 @@ pub(crate) unsafe fn sift_pg_pred_filter(
                         dst.cast::<u8>(),
                         size_of::<CColView>(),
                     );
-                })
-            });
+                }));
+            }
         }
-    }
-    for i in 0..r.n as usize {
-        let prev = !r.excluded.is_null() && unsafe { *r.excluded.add(i) } != 0;
-        let excl = if prev {
-            true
-        } else {
-            let rw = if at.is_null() {
-                i as i32
+        for i in 0..r.n as usize {
+            let prev = !r.excluded.is_null() && *r.excluded.add(i) != 0;
+            let excl = if prev {
+                true
             } else {
-                i32::from(unsafe { *at.add(i) })
+                let rw = if at.is_null() {
+                    i as i32
+                } else {
+                    i32::from(*at.add(i))
+                };
+                let mut mt = false;
+                crate::try_status!(pred_match(
+                    p,
+                    vs.as_ptr(),
+                    s,
+                    v,
+                    ptr::null(),
+                    rw,
+                    &mut mt,
+                    err
+                ));
+                !mt
             };
-            let mut mt = false;
-            crate::try_status!(unsafe {
-                pred_match(p, vs.as_ptr(), s, v, ptr::null(), rw, &mut mt, err)
-            });
-            !mt
-        };
-        unsafe { *ex.add(i) = u8::from(excl) };
+            *ex.add(i) = u8::from(excl);
+        }
+        r.excluded = ex;
+        *any_out = true;
+        SiftStatus::Ok
     }
-    r.excluded = ex;
-    unsafe { *any_out = true };
-    SiftStatus::Ok
 }
 
 /* ---- Tuplesort Orchestration ---- */

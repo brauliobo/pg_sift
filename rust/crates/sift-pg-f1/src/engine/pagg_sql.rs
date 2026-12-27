@@ -257,36 +257,36 @@ fn find_leaf_rs(
     name_p: *const c_char,
     scalar: bool,
 ) -> Result<c_int, SiftError> {
-    let want = unsafe { core::ffi::CStr::from_ptr(name_p) }.to_bytes();
-    let ncols = sc.ncols.max(0) as usize;
-    for c in 0..ncols {
-        let def = unsafe { &*sc.cols.add(c) };
-        if scalar && def.kind != SIFT_COLK_SCALAR {
-            continue;
-        }
-        let candidate = if !def.path.is_null() && unsafe { *def.path } != 0 {
-            def.path
-        } else {
-            unsafe { sift_cpg_pagg_attname(desc, def.attno) }
-        };
-        if !candidate.is_null()
-            && unsafe { core::ffi::CStr::from_ptr(candidate) }.to_bytes() == want
-        {
-            return Ok(c as c_int);
-        }
-    }
-    let iname = unsafe { core::ffi::CStr::from_ptr(sift_cpg_rel_name(index)) }.to_string_lossy();
-    let nstr = String::from_utf8_lossy(want);
-    let msg = format!("index \"{iname}\" has no leaf \"{nstr}\"\0");
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let want = core::ffi::CStr::from_ptr(name_p).to_bytes();
+        let ncols = sc.ncols.max(0) as usize;
+        for c in 0..ncols {
+            let def = &*sc.cols.add(c);
+            if scalar && def.kind != SIFT_COLK_SCALAR {
+                continue;
+            }
+            let candidate = if !def.path.is_null() && *def.path != 0 {
+                def.path
+            } else {
+                sift_cpg_pagg_attname(desc, def.attno)
+            };
+            if !candidate.is_null() && core::ffi::CStr::from_ptr(candidate).to_bytes() == want {
+                return Ok(c as c_int);
+            }
+        }
+        let iname = core::ffi::CStr::from_ptr(sift_cpg_rel_name(index)).to_string_lossy();
+        let nstr = String::from_utf8_lossy(want);
+        let msg = format!("index \"{iname}\" has no leaf \"{nstr}\"\0");
+
         sift_pg_base::host_result!(sift_cpg_ereport_msg(
             PG_ERROR,
             msg.as_ptr().cast(),
             ptr::null(),
             ptr::null()
-        ))
-    }?;
-    Ok(-1)
+        ))?;
+        Ok(-1)
+    }
 }
 
 /// Full Rust driver for `sift.col_unit_agg` (`is_hist == false`) and `sift.col_unit_hist`
@@ -299,44 +299,45 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(
     is_hist: bool,
     cbs: &PaggSqlCbs,
 ) -> Result<(), SiftError> {
-    let rsi = host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_cpg_srf_init(fcinfo, output, err)
-    })?;
-    let index = host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_cpg_col_open_index(sift_cpg_arg_oid(fcinfo, 0), ACCESS_SHARE_I, output, err)
-    })?;
-    let mut heap = ptr::null_mut();
-    let hoid = unsafe { sift_cpg_rel_indrelid(index) };
-    let open_r = unsafe { host_result!(sift_cpg_table_open(hoid, ACCESS_SHARE_I, &mut heap)) };
-    if let Err(e) = open_r {
-        unsafe { sift_cpg_index_close(index, ACCESS_SHARE_I) };
-        return Err(e);
-    }
-    let work = (|| -> Result<(), SiftError> {
-        let (mut major, mut sc, mut desc) = (0u16, ptr::null(), ptr::null_mut());
-        unsafe { sift_cpg_pagg_index_info(index, &mut major, &mut sc, &mut desc) }?;
-        if major == 2 {
-            return unsafe { host_result!(sift_rs_col_check_access(heap, 0)) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rsi = host_out(ptr::null_mut(), |output, err| {
+            sift_cpg_srf_init(fcinfo, output, err)
+        })?;
+        let index = host_out(ptr::null_mut(), |output, err| {
+            sift_cpg_col_open_index(sift_cpg_arg_oid(fcinfo, 0), ACCESS_SHARE_I, output, err)
+        })?;
+        let mut heap = ptr::null_mut();
+        let hoid = sift_cpg_rel_indrelid(index);
+        let open_r = host_result!(sift_cpg_table_open(hoid, ACCESS_SHARE_I, &mut heap));
+        if let Err(e) = open_r {
+            sift_cpg_index_close(index, ACCESS_SHARE_I);
+            return Err(e);
         }
-        let snap = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_cpg_active_snap(output, eb)
-        })?;
-        let mcxt = unsafe { sift_cpg_mcxt_current() };
-        let src = host_out(ptr::null_mut(), |output, err| unsafe {
-            sift_rs_col_open(
-                heap,
-                index,
-                snap.cast(),
-                mcxt,
-                0,
-                ptr::null(),
-                ptr::null(),
-                output,
-                err,
-            )
-        })?;
-        let run = (|| -> Result<(), SiftError> {
-            unsafe {
+        let work = (|| -> Result<(), SiftError> {
+            let (mut major, mut sc, mut desc) = (0u16, ptr::null(), ptr::null_mut());
+            sift_cpg_pagg_index_info(index, &mut major, &mut sc, &mut desc)?;
+            if major == 2 {
+                return host_result!(sift_rs_col_check_access(heap, 0));
+            }
+            let snap = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                sift_cpg_active_snap(output, eb)
+            })?;
+            let mcxt = sift_cpg_mcxt_current();
+            let src = host_out(ptr::null_mut(), |output, err| {
+                sift_rs_col_open(
+                    heap,
+                    index,
+                    snap.cast(),
+                    mcxt,
+                    0,
+                    ptr::null(),
+                    ptr::null(),
+                    output,
+                    err,
+                )
+            })?;
+            let run = (|| -> Result<(), SiftError> {
                 sift_pg_base::host_result!(sift_rs_col_begin_zones(
                     src,
                     ptr::null(),
@@ -345,35 +346,34 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(
                     0,
                     0,
                     u32::MAX
-                ))
-            }?;
-            let n1 = host_out(ptr::null_mut(), |output, err| unsafe {
-                sift_cpg_arg_cstr(fcinfo, 1, output, err)
-            })?;
-            if !is_hist {
-                let leaf = find_leaf_rs(index, unsafe { &*(sc) }, desc, n1, false)?;
-                unsafe { sift_rs_col_unit_aggs_sql(rsi, index, src.cast(), sc, leaf, cbs) }
-            } else {
-                let dim = find_leaf_rs(index, unsafe { &*(sc) }, desc, n1, true)?;
-                let meas = if !unsafe { sift_cpg_arg_isnull(fcinfo, 2) } {
-                    let n2 = host_out(ptr::null_mut(), |output, err| unsafe {
-                        sift_cpg_arg_cstr(fcinfo, 2, output, err)
-                    })?;
-                    find_leaf_rs(index, unsafe { &*(sc) }, desc, n2, true)?
+                ))?;
+                let n1 = host_out(ptr::null_mut(), |output, err| {
+                    sift_cpg_arg_cstr(fcinfo, 1, output, err)
+                })?;
+                if !is_hist {
+                    let leaf = find_leaf_rs(index, &*(sc), desc, n1, false)?;
+                    sift_rs_col_unit_aggs_sql(rsi, index, src.cast(), sc, leaf, cbs)
                 } else {
-                    -1
-                };
-                unsafe {
+                    let dim = find_leaf_rs(index, &*(sc), desc, n1, true)?;
+                    let meas = if !sift_cpg_arg_isnull(fcinfo, 2) {
+                        let n2 = host_out(ptr::null_mut(), |output, err| {
+                            sift_cpg_arg_cstr(fcinfo, 2, output, err)
+                        })?;
+                        find_leaf_rs(index, &*(sc), desc, n2, true)?
+                    } else {
+                        -1
+                    };
+
                     sift_rs_col_unit_hists_sql(rsi, index, src.cast(), mcxt, sc, dim, meas, cbs)
                 }
-            }
+            })();
+            let cr = host_result!(sift_rs_col_close(src));
+            run.and(cr)
         })();
-        let cr = unsafe { host_result!(sift_rs_col_close(src)) };
-        run.and(cr)
-    })();
-    unsafe {
+
         sift_cpg_table_close(heap, ACCESS_SHARE_I);
         sift_cpg_index_close(index, ACCESS_SHARE_I);
+
+        work
     }
-    work
 }

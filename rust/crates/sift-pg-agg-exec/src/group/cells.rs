@@ -13,7 +13,6 @@ use sift_vec::VEC_LEN;
 use crate::abi::agg::CAggAcc;
 use crate::abi::vec::CSiftBatchSel;
 use crate::abi::vec::CSiftSaltedHT;
-use crate::c_host::sift_host_free;
 use crate::common::{agg_kind_distinct, alloc_pg_bytes, ht_bytes, set_err};
 use crate::shared::exec_abi_vec::CSiftVec;
 
@@ -133,7 +132,7 @@ fn all_rows(n: u16) -> CSiftBatchSel {
 }
 
 #[inline]
-unsafe fn acc_nan_row(v: &CSiftVec, r: usize) -> bool {
+fn acc_nan_row(v: &CSiftVec, r: usize) -> bool {
     if v.nan.is_null() {
         false
     } else {
@@ -315,7 +314,7 @@ enum ChunkKind<'a> {
     },
 }
 
-unsafe fn dist_cell_arms(g: &CSiftAggGroup, f: i32, aggs: &[i32], i: usize) -> u64 {
+fn dist_cell_arms(g: &CSiftAggGroup, f: i32, aggs: &[i32], i: usize) -> u64 {
     // SAFETY: reads `dslot`, `dfused`, `dfused_arm` from `SiftAggGroup`.
     unsafe {
         let mut arms = 0u64;
@@ -613,9 +612,7 @@ pub unsafe fn sift_rs_cells_dist_update(
             err,
         );
         if !st.is_ok() {
-            if !owned_argvec.is_null() {
-                sift_host_free(owned_argvec);
-            }
+            sift_pg_base::guard::free_opt(owned_argvec);
             return st;
         }
         (*g).filters_active = filters && (*g).nfilters > 0;
@@ -721,9 +718,7 @@ pub unsafe fn sift_rs_cells_dist_update(
             crate::shared::externs::sift_cpg_mcxt_switch(old_cx.cast());
             fail_st
         };
-        if !owned_argvec.is_null() {
-            sift_host_free(owned_argvec);
-        }
+        sift_pg_base::guard::free_opt(owned_argvec);
         leave_st
     }
 }

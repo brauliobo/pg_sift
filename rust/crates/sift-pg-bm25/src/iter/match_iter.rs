@@ -322,7 +322,7 @@ unsafe fn iter_merge(
     Ok(())
 }
 
-unsafe fn iter_start_at(it: &mut CSiftMatchIter, sb: u32) {
+fn iter_start_at(it: &mut CSiftMatchIter, sb: u32) {
     it.next_sb = sb;
     // SAFETY: `it.plan` and `mhit` are valid.
     unsafe {
@@ -335,7 +335,7 @@ unsafe fn iter_start_at(it: &mut CSiftMatchIter, sb: u32) {
     }
 }
 
-unsafe fn iter_filter_seek(it: &mut CSiftMatchIter, sb: u32) -> bool {
+fn iter_filter_seek(it: &mut CSiftMatchIter, sb: u32) -> bool {
     // SAFETY: `it.plan` and `filter` are valid.
     unsafe {
         let f = &*(*it.plan).filter;

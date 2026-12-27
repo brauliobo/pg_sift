@@ -297,10 +297,10 @@ pub unsafe fn sift_segs_write_docs(
     ref_p: *const CSiftScoreRef,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CSiftSegmentWriter {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: merges doc headers from segments inside a temporary context.
-    let (st, sw) = unsafe {
-        host_in_temp_mcxt(c"sift segment docs", false, |_cxt, _e| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let (st, sw) = host_in_temp_mcxt(c"sift segment docs", false, |_cxt, _e| {
             let mut positions = false;
             let rd = open_seg_readers(
                 segs,
@@ -330,14 +330,13 @@ pub unsafe fn sift_segs_write_docs(
                 sift_seg_cursor_close((*rd.add(i)).sc.cast());
             }
             (st, sw)
-        })
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe {
+        });
+
         check_r3(st, &eb);
         sift_segw_finish_docs(sw);
+
+        sw
     }
-    sw
 }
 
 /// # Safety
@@ -350,10 +349,10 @@ pub unsafe fn sift_segs_write_range(
     hi: *const CSiftTermCut,
     rw: *mut CSiftSegmentWriter,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: merges segment terms in `[lo, hi)` inside a temporary context.
-    let st = unsafe {
-        host_in_temp_mcxt(c"sift segment range", true, |_cxt, _e| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let st = host_in_temp_mcxt(c"sift segment range", true, |_cxt, _e| {
             let mut positions = false;
             let rd = open_seg_readers(segs, nsegs, budget, true, lo, &mut positions, &mut eb);
             let mut mo = MaybeUninit::<CMergeOut>::zeroed().assume_init();
@@ -365,10 +364,9 @@ pub unsafe fn sift_segs_write_range(
                 sift_seg_cursor_close((*rd.add(i)).sc.cast());
             }
             st
-        })
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+        });
+        check_r3(st, &eb);
+    }
 }
 
 /// # Safety
@@ -408,11 +406,11 @@ unsafe extern "C" fn dump_docs_cb(
     fdl: *const u16,
     n: c_int,
 ) {
-    let ds = arg.cast::<DumpState>();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: dumps docs batch into run IO.
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ds = arg.cast::<DumpState>();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_r3_dump_docs(
                 &raw mut (*ds).io,
                 &raw mut (*ds).prev,
@@ -422,10 +420,8 @@ unsafe extern "C" fn dump_docs_cb(
                 (*ds).nf,
                 n,
             )
-        })
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe {
+        });
+
         check_r3(st, &eb);
         (*ds).ndocs -= n as u64;
     }

@@ -8,31 +8,28 @@ pub(crate) unsafe fn sparse_merge_day_inner(
     dst: *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut cube = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-    // SAFETY: `cube` is writable.
-    let ok = unsafe { sparse_read_day_inner(c, sh, vf, day_id, true, cube.as_mut_ptr(), err)? };
-    if !ok {
-        return Ok(false);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut cube = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let ok = sparse_read_day_inner(c, sh, vf, day_id, true, cube.as_mut_ptr(), err)?;
+        if !ok {
+            return Ok(false);
+        }
+        let mut cube = cube.assume_init();
+        let dr = &*dst;
+        let compat = dr.cap == 0 || sift_scope_shape_compatible(&dr.shape, &cube.shape);
+        if !compat {
+            sift_scube_free(&mut cube);
+            c.bad = true;
+            return Ok(false);
+        }
+        let st = sday_merge_cube_inner(dst, cube.shape, day_id, &cube, err);
+        sift_scube_free(&mut cube);
+        if !st.is_ok() {
+            return Err(st);
+        }
+        Ok(true)
     }
-    // SAFETY: `sparse_read_day_inner` initialized `cube` on `Ok(true)`.
-    let mut cube = unsafe { cube.assume_init() };
-    // SAFETY: `dst` is valid.
-    let dr = unsafe { &*dst };
-    let compat = dr.cap == 0 || sift_scope_shape_compatible(&dr.shape, &cube.shape);
-    if !compat {
-        // SAFETY: frees decoded cube.
-        unsafe { sift_scube_free(&mut cube) };
-        c.bad = true;
-        return Ok(false);
-    }
-    // SAFETY: merges cube into `dst`.
-    let st = unsafe { sday_merge_cube_inner(dst, cube.shape, day_id, &cube, err) };
-    // SAFETY: frees decoded cube.
-    unsafe { sift_scube_free(&mut cube) };
-    if !st.is_ok() {
-        return Err(st);
-    }
-    Ok(true)
 }
 
 /// FFI entrypoint for `sift_dayblock_pack_key`.
@@ -47,115 +44,104 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let force_dense = sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed);
-    if force_dense || dt.is_null() {
-        *ok_out = false;
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `dt` is valid.
-    let dtr = unsafe { &*dt };
-    if dtr.n == 0 {
-        *ok_out = false;
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `dtr.n > 0`.
-    let (first_day, last_day) =
-        unsafe { ((*dtr.e).day_id, (*dtr.e.add((dtr.n - 1) as usize)).day_id) };
-    let first_mid = scope_month_of(sift_scope_day_start(first_day));
-    let last_mid = scope_month_of(sift_scope_day_start(last_day));
-    let span = i64::from(last_mid) - i64::from(first_mid);
-    if span < 0 || span > i64::from(u32::MAX) {
-        *ok_out = false;
-        return SiftStatus::Ok;
-    }
-    let mut nmonths = 0u32;
-    let mut k = 0u32;
-    while k < dtr.n {
-        // SAFETY: `k < dtr.n`.
-        let mid = scope_month_of(sift_scope_day_start(unsafe {
-            (*dtr.e.add(k as usize)).day_id
-        }));
-        nmonths += 1;
-        k += 1;
-        while k < dtr.n {
-            // SAFETY: `k < dtr.n`.
-            let km = scope_month_of(sift_scope_day_start(unsafe {
-                (*dtr.e.add(k as usize)).day_id
-            }));
-            if km != mid {
-                break;
-            }
-            k += 1;
-        }
-    }
-    if nmonths <= 1 {
-        *ok_out = false;
-        return SiftStatus::Ok;
-    }
-    let vf = sparse_analyze_inner(dtr, 0, dtr.n);
-    let mut raw = Vec::new();
-    sparse_write_header_vec(&mut raw, &dtr.shape, vf);
-    put_var(&mut raw, u64::from(nmonths));
-    let mut prev_mid = first_mid;
-    let mut i = 0u32;
-    while i < dtr.n {
-        // SAFETY: `i < dtr.n`.
-        let mid = scope_month_of(sift_scope_day_start(unsafe {
-            (*dtr.e.add(i as usize)).day_id
-        }));
-        let mstart = sift_scope_day_of(sift_scope_month_start(mid));
-        let mut j = i;
-        let mut mask = 0u32;
-        while j < dtr.n {
-            // SAFETY: `j < dtr.n`.
-            let dj = unsafe { (*dtr.e.add(j as usize)).day_id };
-            if scope_month_of(sift_scope_day_start(dj)) != mid {
-                break;
-            }
-            let d = dj - mstart;
-            if !(0..31).contains(&d) {
-                return set_err(err, SiftStatus::ErrInvariant, "dayblock: day outside month");
-            }
-            mask |= 1u32 << (d as u32);
-            j += 1;
-        }
-        if i > 0 {
-            put_var(&mut raw, (i64::from(mid) - i64::from(prev_mid) - 1) as u64);
-        }
-        put_var(&mut raw, u64::from(mask));
-        for kk in i..j {
-            crate::try_status!(sparse_write_day_vec(&mut raw, dtr, kk, vf, err));
-        }
-        if raw.len() > SIFT_DAYBLOCK_KEY_PACK_MAX_RAW {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let force_dense = sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed);
+        if force_dense || dt.is_null() {
             *ok_out = false;
             return SiftStatus::Ok;
         }
-        prev_mid = mid;
-        i = j;
+        let dtr = &*dt;
+        if dtr.n == 0 {
+            *ok_out = false;
+            return SiftStatus::Ok;
+        }
+        let (first_day, last_day) = ((*dtr.e).day_id, (*dtr.e.add((dtr.n - 1) as usize)).day_id);
+        let first_mid = scope_month_of(sift_scope_day_start(first_day));
+        let last_mid = scope_month_of(sift_scope_day_start(last_day));
+        let span = i64::from(last_mid) - i64::from(first_mid);
+        if span < 0 || span > i64::from(u32::MAX) {
+            *ok_out = false;
+            return SiftStatus::Ok;
+        }
+        let mut nmonths = 0u32;
+        let mut k = 0u32;
+        while k < dtr.n {
+            let mid = scope_month_of(sift_scope_day_start((*dtr.e.add(k as usize)).day_id));
+            nmonths += 1;
+            k += 1;
+            while k < dtr.n {
+                let km = scope_month_of(sift_scope_day_start((*dtr.e.add(k as usize)).day_id));
+                if km != mid {
+                    break;
+                }
+                k += 1;
+            }
+        }
+        if nmonths <= 1 {
+            *ok_out = false;
+            return SiftStatus::Ok;
+        }
+        let vf = sparse_analyze_inner(dtr, 0, dtr.n);
+        let mut raw = Vec::new();
+        sparse_write_header_vec(&mut raw, &dtr.shape, vf);
+        put_var(&mut raw, u64::from(nmonths));
+        let mut prev_mid = first_mid;
+        let mut i = 0u32;
+        while i < dtr.n {
+            let mid = scope_month_of(sift_scope_day_start((*dtr.e.add(i as usize)).day_id));
+            let mstart = sift_scope_day_of(sift_scope_month_start(mid));
+            let mut j = i;
+            let mut mask = 0u32;
+            while j < dtr.n {
+                let dj = (*dtr.e.add(j as usize)).day_id;
+                if scope_month_of(sift_scope_day_start(dj)) != mid {
+                    break;
+                }
+                let d = dj - mstart;
+                if !(0..31).contains(&d) {
+                    return set_err(err, SiftStatus::ErrInvariant, "dayblock: day outside month");
+                }
+                mask |= 1u32 << (d as u32);
+                j += 1;
+            }
+            if i > 0 {
+                put_var(&mut raw, (i64::from(mid) - i64::from(prev_mid) - 1) as u64);
+            }
+            put_var(&mut raw, u64::from(mask));
+            for kk in i..j {
+                crate::try_status!(sparse_write_day_vec(&mut raw, dtr, kk, vf, err));
+            }
+            if raw.len() > SIFT_DAYBLOCK_KEY_PACK_MAX_RAW {
+                *ok_out = false;
+                return SiftStatus::Ok;
+            }
+            prev_mid = mid;
+            i = j;
+        }
+        let packed = if raw.len() >= 128 && scope_inner_lz4() {
+            lz4_try_compress(&raw)
+        } else {
+            None
+        };
+        let (stored_bytes, is_lz4) = match &packed {
+            Some(p) => (p.as_slice(), true),
+            None => (raw.as_slice(), false),
+        };
+        *entry = SiftScopeDayBlockEntryC {
+            key_ord,
+            month_id: first_mid,
+            day_mask: span as u32,
+            len: stored_bytes.len() as u32,
+            off: 0,
+            raw_len: raw.len() as u32,
+            flags: SIFT_DAYBLOCK_KEY_PACK | if is_lz4 { SIFT_DAYBLOCK_LZ4 } else { 0 },
+            pad: [0; 3],
+        };
+        crate::try_status!(si_append(out_buf, stored_bytes, err));
+        *ok_out = true;
+        SiftStatus::Ok
     }
-    let packed = if raw.len() >= 128 && scope_inner_lz4() {
-        lz4_try_compress(&raw)
-    } else {
-        None
-    };
-    let (stored_bytes, is_lz4) = match &packed {
-        Some(p) => (p.as_slice(), true),
-        None => (raw.as_slice(), false),
-    };
-    *entry = SiftScopeDayBlockEntryC {
-        key_ord,
-        month_id: first_mid,
-        day_mask: span as u32,
-        len: stored_bytes.len() as u32,
-        off: 0,
-        raw_len: raw.len() as u32,
-        flags: SIFT_DAYBLOCK_KEY_PACK | if is_lz4 { SIFT_DAYBLOCK_LZ4 } else { 0 },
-        pad: [0; 3],
-    };
-    // SAFETY: appends stored bytes to `out_buf`.
-    crate::try_status!(unsafe { si_append(out_buf, stored_bytes, err) });
-    *ok_out = true;
-    SiftStatus::Ok
 }
 
 fn sparse_read_key_month_hdr(
@@ -212,52 +198,51 @@ pub(crate) unsafe fn sparse_key_walk_inner(
     dst: *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    if (entry.flags & !SIFT_DAYBLOCK_KNOWN) != 0 || (entry.flags & SIFT_DAYBLOCK_KEY_PACK) == 0 {
-        return Ok(false);
-    }
-    let mut raw_vec = Vec::new();
-    // SAFETY: `bytes` spans `entry.len` bytes.
-    let Some(raw_slice) = (unsafe { dayblock_raw_inner(bytes, entry, &mut raw_vec, err)? }) else {
-        return Ok(false);
-    };
-    let mut c = WireCurC::from_raw(raw_slice.as_ptr().cast::<c_char>(), raw_slice.len());
-    let mut sh = SiftScopeShapeC::default();
-    let mut vf = 0u8;
-    let mut nmonths = 0u64;
-    let mut cur_mid = 0i64;
-    if sparse_key_open(&mut c, entry, &mut sh, &mut vf, &mut nmonths, &mut cur_mid) {
-        for mi in 0..nmonths {
-            if c.bad {
-                break;
-            }
-            let mut mask64 = 0u64;
-            if !sparse_read_key_month_hdr(&mut c, mi, &mut cur_mid, &mut mask64) {
-                break;
-            }
-            let mstart = sift_scope_day_of(sift_scope_month_start(cur_mid as i32));
-            for d in 0..31u32 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if (entry.flags & !SIFT_DAYBLOCK_KNOWN) != 0 || (entry.flags & SIFT_DAYBLOCK_KEY_PACK) == 0
+        {
+            return Ok(false);
+        }
+        let mut raw_vec = Vec::new();
+        let Some(raw_slice) = dayblock_raw_inner(bytes, entry, &mut raw_vec, err)? else {
+            return Ok(false);
+        };
+        let mut c = WireCurC::from_raw(raw_slice.as_ptr().cast::<c_char>(), raw_slice.len());
+        let mut sh = SiftScopeShapeC::default();
+        let mut vf = 0u8;
+        let mut nmonths = 0u64;
+        let mut cur_mid = 0i64;
+        if sparse_key_open(&mut c, entry, &mut sh, &mut vf, &mut nmonths, &mut cur_mid) {
+            for mi in 0..nmonths {
                 if c.bad {
                     break;
                 }
-                if ((mask64 >> d) & 1) == 0 {
-                    continue;
+                let mut mask64 = 0u64;
+                if !sparse_read_key_month_hdr(&mut c, mi, &mut cur_mid, &mut mask64) {
+                    break;
                 }
-                let day_id = mstart + (d as i32);
-                if !dst.is_null() {
-                    // SAFETY: merges day into `dst`.
-                    if !unsafe { sparse_merge_day_inner(&mut c, &sh, vf, day_id, dst, err)? } {
+                let mstart = sift_scope_day_of(sift_scope_month_start(cur_mid as i32));
+                for d in 0..31u32 {
+                    if c.bad {
                         break;
                     }
-                } else {
-                    let want = day_id >= lo_day && day_id <= hi_day;
-                    let at = if per_day && want {
-                        (day_id - lo_day) as usize
+                    if ((mask64 >> d) & 1) == 0 {
+                        continue;
+                    }
+                    let day_id = mstart + (d as i32);
+                    if !dst.is_null() {
+                        if !sparse_merge_day_inner(&mut c, &sh, vf, day_id, dst, err)? {
+                            break;
+                        }
                     } else {
-                        0
-                    };
-                    // SAFETY: reads sparse day and merges into `out[at]` if wanted.
-                    if !unsafe {
-                        crate::f2::cube::dayblock::unpack::sparse_read_and_put_day(
+                        let want = day_id >= lo_day && day_id <= hi_day;
+                        let at = if per_day && want {
+                            (day_id - lo_day) as usize
+                        } else {
+                            0
+                        };
+                        if !crate::f2::cube::dayblock::unpack::sparse_read_and_put_day(
                             &mut c,
                             &sh,
                             vf,
@@ -266,15 +251,15 @@ pub(crate) unsafe fn sparse_key_walk_inner(
                             out.add(at),
                             any.add(at),
                             err,
-                        )?
-                    } {
-                        break;
+                        )? {
+                            break;
+                        }
                     }
                 }
             }
         }
+        Ok(!c.bad && c.p == c.end)
     }
-    Ok(!c.bad && c.p == c.end)
 }
 
 /// FFI entrypoint for `sift_dayblock_sparse_key_walk`.
@@ -294,16 +279,15 @@ pub unsafe fn sift_rs_f2a_dayblock_sparse_key_walk(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pointers are valid.
-    match unsafe {
-        sparse_key_walk_inner(bytes, &*entry, lo_day, hi_day, out, any, per_day, dst, err)
-    } {
-        Ok(ok) => {
-            // SAFETY: `ok_out` is valid.
-            unsafe { *ok_out = ok };
-            SiftStatus::Ok
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match sparse_key_walk_inner(bytes, &*entry, lo_day, hi_day, out, any, per_day, dst, err) {
+            Ok(ok) => {
+                *ok_out = ok;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
 
@@ -333,60 +317,45 @@ pub(crate) unsafe fn lz4_wrap_read_ex_inner(
     is_sparse: *mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    *owned = false;
-    if !is_sparse.is_null() {
-        // SAFETY: `is_sparse` is valid.
-        unsafe { *is_sparse = false };
-    }
-    if len < 1 {
-        return Ok(false);
-    }
-    // SAFETY: `len >= 1`.
-    let alg = unsafe { *bytes as u8 };
-    if alg == 0 || (!is_sparse.is_null() && alg == 2) {
-        if !is_sparse.is_null() {
-            // SAFETY: `is_sparse` is valid.
-            unsafe { *is_sparse = alg == 2 };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *owned = false;
+        sift_pg_base::guard::write_opt(is_sparse, false);
+        if len < 1 {
+            return Ok(false);
         }
-        // SAFETY: `raw_out` and `raw_len` are valid.
-        unsafe {
+        let alg = *bytes as u8;
+        if alg == 0 || (!is_sparse.is_null() && alg == 2) {
+            sift_pg_base::guard::write_opt(is_sparse, alg == 2);
+
             *raw_out = bytes.add(1).cast_mut();
             *raw_len = len - 1;
+
+            return Ok(true);
         }
-        return Ok(true);
-    }
-    if (alg != 1 && (is_sparse.is_null() || alg != 3)) || len < 5 {
-        return Ok(false);
-    }
-    if !is_sparse.is_null() {
-        // SAFETY: `is_sparse` is valid.
-        unsafe { *is_sparse = alg == 3 };
-    }
-    crate::check_status(require_lz4(err))?;
-    let mut rlen_bytes = [0u8; 4];
-    // SAFETY: `len >= 5`.
-    unsafe { ptr::copy_nonoverlapping(bytes.add(1).cast::<u8>(), rlen_bytes.as_mut_ptr(), 4) };
-    let rlen = u32::from_ne_bytes(rlen_bytes);
-    if rlen == 0 || rlen / 255 > len - 5 || (rlen as usize) > PG_MAX_ALLOC_SIZE {
-        return Ok(false);
-    }
-    // SAFETY: allocates `rlen` bytes in `CurrentMemoryContext`.
-    let raw = unsafe { palloc(rlen as usize, false) };
-    // SAFETY: `bytes + 5` spans `len - 5` bytes and `raw` spans `rlen` bytes.
-    // SAFETY: `raw` spans `rlen` bytes.
-    let (src, dst) = unsafe {
-        (
+        if (alg != 1 && (is_sparse.is_null() || alg != 3)) || len < 5 {
+            return Ok(false);
+        }
+        sift_pg_base::guard::write_opt(is_sparse, alg == 3);
+        crate::check_status(require_lz4(err))?;
+        let mut rlen_bytes = [0u8; 4];
+        ptr::copy_nonoverlapping(bytes.add(1).cast::<u8>(), rlen_bytes.as_mut_ptr(), 4);
+        let rlen = u32::from_ne_bytes(rlen_bytes);
+        if rlen == 0 || rlen / 255 > len - 5 || (rlen as usize) > PG_MAX_ALLOC_SIZE {
+            return Ok(false);
+        }
+        let raw = palloc(rlen as usize, false);
+        let (src, dst) = (
             slice::from_raw_parts(bytes.add(5).cast::<u8>(), (len - 5) as usize),
             slice::from_raw_parts_mut(raw, rlen as usize),
-        )
-    };
-    if !lz4_decompress_exact(src, dst) {
-        // SAFETY: frees temporary allocation.
-        unsafe { crate::f2::cube::pfree(raw) };
-        return Ok(false);
+        );
+        if !lz4_decompress_exact(src, dst) {
+            crate::f2::cube::pfree(raw);
+            return Ok(false);
+        }
+        *raw_out = raw.cast::<c_char>();
+        *raw_len = rlen;
+        *owned = true;
+        Ok(true)
     }
-    *raw_out = raw.cast::<c_char>();
-    *raw_len = rlen;
-    *owned = true;
-    Ok(true)
 }

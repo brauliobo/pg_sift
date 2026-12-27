@@ -76,54 +76,49 @@ pub unsafe extern "C" fn sift_gpu_blob_unwrap(
     out: *mut c_void,
     why: *mut *const c_char,
 ) -> bool {
-    let bytes = if blen == 0 || blob.is_null() {
-        &[]
-    } else {
-        // SAFETY: `blob` has `blen` readable bytes.
-        unsafe { slice::from_raw_parts(blob, blen as usize) }
-    };
-    let res = unwrap_codec_blob(bytes, |src, dst| {
-        // SAFETY: queries zstd availability (infallible).
-        if !unsafe { sift_host_colz_available(SIFT_CC_ALG_ZSTD) } {
-            return Err("a chunk is wrapped in zstd and this build has no zstd");
-        }
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `src` and `dst` are valid non-overlapping slices.
-        let st = unsafe {
-            sift_host_zstd_decompress(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let bytes = if blen == 0 || blob.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(blob, blen as usize)
+        };
+        let res = unwrap_codec_blob(bytes, |src, dst| {
+            if !sift_host_colz_available(SIFT_CC_ALG_ZSTD) {
+                return Err("a chunk is wrapped in zstd and this build has no zstd");
+            }
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_host_zstd_decompress(
                 src.as_ptr(),
                 src.len(),
                 dst.as_mut_ptr(),
                 dst.len(),
                 &mut eb,
-            )
-        };
-        if !st.is_ok() {
-            return Err("a zstd wrapper of a chunk does not unwrap");
-        }
-        Ok(())
-    });
-    match res {
-        Ok(BlobUnwrapOutcome::Unchanged) => true,
-        Ok(BlobUnwrapOutcome::Rewritten(tmp)) => {
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: appends built blob into PG `StringInfo` via `SIFT_HOST_TRY`.
-            let st = unsafe { sift_host_stringinfo_append(out, tmp.as_ptr(), tmp.len(), &mut eb) };
+            );
             if !st.is_ok() {
-                if !why.is_null() {
-                    // SAFETY: `why` is writable.
-                    unsafe { *why = c"out of memory unwrapping GPU blob".as_ptr() };
+                return Err("a zstd wrapper of a chunk does not unwrap");
+            }
+            Ok(())
+        });
+        match res {
+            Ok(BlobUnwrapOutcome::Unchanged) => true,
+            Ok(BlobUnwrapOutcome::Rewritten(tmp)) => {
+                let mut eb = SiftErrBuf::zeroed();
+                let st = sift_host_stringinfo_append(out, tmp.as_ptr(), tmp.len(), &mut eb);
+                if !st.is_ok() {
+                    if !why.is_null() {
+                        *why = c"out of memory unwrapping GPU blob".as_ptr();
+                    }
+                    return false;
                 }
-                return false;
+                true
             }
-            true
-        }
-        Err(msg) => {
-            if !why.is_null() {
-                // SAFETY: `why` is writable.
-                unsafe { *why = unwrap_err_cstr(msg).as_ptr() };
+            Err(msg) => {
+                if !why.is_null() {
+                    *why = unwrap_err_cstr(msg).as_ptr();
+                }
+                false
             }
-            false
         }
     }
 }

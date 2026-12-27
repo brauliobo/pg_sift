@@ -85,13 +85,13 @@ unsafe fn load_chain_checked(
     part_gen: u64,
     chain: &mut CSiftColDeltaChain,
 ) -> Result<bool, SiftError> {
-    let mut loaded = false;
-    let mut recycled = false;
-    let mut why = ptr::null();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: loads chain pages under `SIFT_HOST_TRY`.
-    let st = unsafe {
-        sift_cd_pg_chain_load_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut loaded = false;
+        let mut recycled = false;
+        let mut why = ptr::null();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_cd_pg_chain_load_try(
             rel,
             e,
             tv,
@@ -104,23 +104,22 @@ unsafe fn load_chain_checked(
             &mut recycled,
             &mut why,
             &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    if !loaded {
-        return Ok(false);
-    }
-    if !why.is_null() {
-        // SAFETY: `e` is valid.
-        let pid = unsafe { (*e).part_id };
-        if recycled {
-            return Err(cd_serial_err(rel, true, pid));
+        );
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
         }
-        return Err(cd_corrupt(rel, why, pid, true));
+        if !loaded {
+            return Ok(false);
+        }
+        if !why.is_null() {
+            let pid = (*e).part_id;
+            if recycled {
+                return Err(cd_serial_err(rel, true, pid));
+            }
+            return Err(cd_corrupt(rel, why, pid, true));
+        }
+        Ok(true)
     }
-    Ok(true)
 }
 
 pub(crate) unsafe fn remap_load_ops_impl(
@@ -130,10 +129,10 @@ pub(crate) unsafe fn remap_load_ops_impl(
     snap_manifest_ver: u64,
     ops: *const CCdOps,
 ) -> Result<*mut CSiftCdRemapMap, SiftError> {
-    // SAFETY: `CSiftColDeltaChain` is POD.
-    let mut chain: CSiftColDeltaChain = unsafe { zeroed() };
-    if !unsafe {
-        load_chain_checked(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut chain: CSiftColDeltaChain = zeroed();
+        if !load_chain_checked(
             rel,
             entry,
             tv,
@@ -142,20 +141,18 @@ pub(crate) unsafe fn remap_load_ops_impl(
             false,
             0,
             &mut chain,
-        )?
-    } {
-        return Ok(ptr::null_mut());
+        )? {
+            return Ok(ptr::null_mut());
+        }
+        let mut rm = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_rs_cd_remap_build(&chain, ops.cast(), &mut rm, &mut eb);
+        sift_col_delta_chain_free(&mut chain);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        Ok(rm)
     }
-    let mut rm = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: builds remap map in Rust and frees chain pages.
-    let st = unsafe { sift_rs_cd_remap_build(&chain, ops.cast(), &mut rm, &mut eb) };
-    // SAFETY: frees chain arena and block arrays.
-    unsafe { sift_col_delta_chain_free(&mut chain) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    Ok(rm)
 }
 
 pub(crate) unsafe fn cdi_remap_load_inner(
@@ -329,27 +326,23 @@ unsafe fn point_row_impl(
     leaf: c_int,
     value: i64,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: records phase visit.
-    unsafe { sift_cd_pg_misc_hook(0, 1, ptr::null()) };
-    // SAFETY: reads `gdir[g].nrows`.
-    let n = unsafe { (*(*pin).gdir.add(g as usize)).nrows } as usize;
-    let cur = unsafe { sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
-    let mut tmp = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: creates temporary context under `SIFT_HOST_TRY`.
-    let st =
-        unsafe { sift_r3_host_alloc_exact_cx(cur, c"sift delta key".as_ptr(), &mut tmp, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let mut vals = vec![0i64; n];
-    let mut nulls = vec![false; n];
-    let read_res = {
-        // SAFETY: switches into `tmp` and restores on drop.
-        let _g = unsafe { McxtRestoreGuard::switch_to(tmp) };
-        let mut reb = SiftErrBuf::zeroed();
-        let rst = unsafe {
-            sift_cd_pg_point_row_read_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_cd_pg_misc_hook(0, 1, ptr::null());
+        let n = (*(*pin).gdir.add(g as usize)).nrows as usize;
+        let cur = sift_cd_pg_mcxt_op(0, ptr::null_mut());
+        let mut tmp = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_r3_host_alloc_exact_cx(cur, c"sift delta key".as_ptr(), &mut tmp, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let mut vals = vec![0i64; n];
+        let mut nulls = vec![false; n];
+        let read_res = {
+            let _g = McxtRestoreGuard::switch_to(tmp);
+            let mut reb = SiftErrBuf::zeroed();
+            let rst = sift_cd_pg_point_row_read_try(
                 rel,
                 pin,
                 g,
@@ -357,18 +350,17 @@ unsafe fn point_row_impl(
                 vals.as_mut_ptr(),
                 nulls.as_mut_ptr(),
                 &mut reb,
-            )
+            );
+            if rst != SiftStatus::Ok {
+                Err(err_from_buf(rst, &reb))
+            } else {
+                Ok(())
+            }
         };
-        if rst != SiftStatus::Ok {
-            Err(err_from_buf(rst, &reb))
-        } else {
-            Ok(())
-        }
-    };
-    // SAFETY: deletes temporary context.
-    unsafe { pg_mcxt_delete(tmp) };
-    read_res?;
-    Ok(find_unique_point_row(&vals, &nulls, value))
+        pg_mcxt_delete(tmp);
+        read_res?;
+        Ok(find_unique_point_row(&vals, &nulls, value))
+    }
 }
 
 #[inline]
@@ -382,12 +374,12 @@ pub(crate) unsafe fn sift_cdi_point_pred(
     rel: *mut HostRel,
     s: *const sift_abi::HostF2Scan,
 ) -> *const CColPred {
-    // SAFETY: records phase visit.
-    unsafe { sift_cd_pg_misc_hook(0, 2, ptr::null()) };
-    let mut f_ptr = ptr::null();
-    let mut schema = ptr::null();
-    // SAFETY: reads relation `SiftF2Rel` and `SiftColSchema`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        sift_cd_pg_misc_hook(0, 2, ptr::null());
+        let mut f_ptr = ptr::null();
+        let mut schema = ptr::null();
+
         sift_cd_pg_col_info(
             rel,
             ptr::null(),
@@ -397,40 +389,39 @@ pub(crate) unsafe fn sift_cdi_point_pred(
             &mut f_ptr,
             ptr::null_mut(),
         );
-    }
-    // SAFETY: `f_ptr` and `schema` are valid.
-    let (f, sch) = unsafe { (&*f_ptr, &*schema) };
-    let leaf = if f.nkey > 0 {
-        f.key_cols[0] as c_int
-    } else {
-        -1
-    };
-    // SAFETY: reads scan info.
-    let mut info: CCdScanInfo = unsafe { zeroed() };
-    unsafe { sift_cd_pg_scan_info(s.cast_mut(), &mut info) };
-    if leaf < 0 || info.has_union_keys {
-        return ptr::null();
-    }
-    // SAFETY: `leaf` is in bounds of `sch.cols`.
-    let col_def = unsafe { &*sch.cols.add(leaf as usize) };
-    if !is_integer_leaf(col_def) {
-        return ptr::null();
-    }
-    for p in unsafe { sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize) } {
-        if p.col == leaf && p.op == COLOP_EQ_I32 && p.nvals == 1 && !p.vals.is_null() {
-            // SAFETY: `p.vals[0]` exists when `nvals == 1`.
-            let v0 = unsafe { &*p.vals };
-            let overflow = v0._rest[9] != 0;
-            if !v0.is_null()
-                && !overflow
-                // SAFETY: non-throwing Rust predicate check.
-                && !unsafe { sift_f2_undecided(core::ptr::from_ref(col_def).cast(), core::ptr::from_ref(p).cast()) }
-            {
-                return p;
+
+        let (f, sch) = (&*f_ptr, &*schema);
+        let leaf = if f.nkey > 0 {
+            f.key_cols[0] as c_int
+        } else {
+            -1
+        };
+        let mut info: CCdScanInfo = zeroed();
+        sift_cd_pg_scan_info(s.cast_mut(), &mut info);
+        if leaf < 0 || info.has_union_keys {
+            return ptr::null();
+        }
+        let col_def = &*sch.cols.add(leaf as usize);
+        if !is_integer_leaf(col_def) {
+            return ptr::null();
+        }
+        for p in sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize) {
+            if p.col == leaf && p.op == COLOP_EQ_I32 && p.nvals == 1 && !p.vals.is_null() {
+                let v0 = &*p.vals;
+                let overflow = v0._rest[9] != 0;
+                if !v0.is_null()
+                    && !overflow
+                    && !sift_f2_undecided(
+                        core::ptr::from_ref(col_def).cast(),
+                        core::ptr::from_ref(p).cast(),
+                    )
+                {
+                    return p;
+                }
             }
         }
+        ptr::null()
     }
-    ptr::null()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -447,50 +438,43 @@ unsafe fn point_map_impl(
     g: u32,
     map_out: *mut *const CSiftColDeltaPartMap,
 ) -> Result<bool, SiftError> {
-    // SAFETY: checks if query has a single-key integer point predicate.
-    let p = unsafe { sift_cdi_point_pred(rel, s) };
-    if p.is_null() {
-        return Ok(false);
-    }
-    // SAFETY: `p` and `p.vals[0]` are valid when `sift_cdi_point_pred` returns non-null.
-    let (col, val_i) = unsafe { ((*p).col, (*(*p).vals).i64_val()) };
-    let row = unsafe { point_row_impl(rel, pin, g, col, val_i)? };
-    if row < 0 {
-        return Ok(false);
-    }
-    let cd = unsafe { scan_state_impl(s, schema, snap)? };
-    let dst = if !slot.is_null() {
-        slot
-    } else {
-        unsafe { &raw mut (*cd).own }
-    };
-    unsafe { slot_drop(dst)? };
-    // SAFETY: switches into `dst.cx` and restores on drop.
-    let _g = unsafe { McxtRestoreGuard::switch_to((*dst).cx) };
-    let mut collector = ptr::null_mut();
-    let mut ceb = SiftErrBuf::zeroed();
-    // SAFETY: creates collector in current PG context.
-    let cst = unsafe {
-        crate::guard::run_ffi(&mut ceb, || sift_rs_col_delta_collector_new(&mut collector))
-    };
-    if cst != SiftStatus::Ok {
-        return Err(err_from_buf(cst, &ceb));
-    }
-    // SAFETY: `pin` is valid.
-    let (part_gen, ngranules) = unsafe { ((*pin).part_gen, (*(*pin).part).hdr.ngranules) };
-    let mut target = CSiftColDeltaTarget {
-        part_gen,
-        granule_id: g,
-        row_ordinal: row as u16,
-        tid: 0,
-    };
-    // SAFETY: initializes ops with `cd.xc`.
-    let mut ops: CCdOps = unsafe { zeroed() };
-    unsafe { sift_col_delta_ops_make(&mut ops, (&raw mut (*cd).xc).cast(), snapshot_sees_cb) };
-    let mut peb = SiftErrBuf::zeroed();
-    // SAFETY: point-reads delta chain into collector under `SIFT_HOST_TRY`.
-    let pst = unsafe {
-        sift_cd_pg_col_delta_point_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = sift_cdi_point_pred(rel, s);
+        if p.is_null() {
+            return Ok(false);
+        }
+        let (col, val_i) = ((*p).col, (*(*p).vals).i64_val());
+        let row = point_row_impl(rel, pin, g, col, val_i)?;
+        if row < 0 {
+            return Ok(false);
+        }
+        let cd = scan_state_impl(s, schema, snap)?;
+        let dst = if !slot.is_null() {
+            slot
+        } else {
+            &raw mut (*cd).own
+        };
+        slot_drop(dst)?;
+        let _g = McxtRestoreGuard::switch_to((*dst).cx);
+        let mut collector = ptr::null_mut();
+        let mut ceb = SiftErrBuf::zeroed();
+        let cst =
+            crate::guard::run_ffi(&mut ceb, || sift_rs_col_delta_collector_new(&mut collector));
+        if cst != SiftStatus::Ok {
+            return Err(err_from_buf(cst, &ceb));
+        }
+        let (part_gen, ngranules) = ((*pin).part_gen, (*(*pin).part).hdr.ngranules);
+        let mut target = CSiftColDeltaTarget {
+            part_gen,
+            granule_id: g,
+            row_ordinal: row as u16,
+            tid: 0,
+        };
+        let mut ops: CCdOps = zeroed();
+        sift_col_delta_ops_make(&mut ops, (&raw mut (*cd).xc).cast(), snapshot_sees_cb);
+        let mut peb = SiftErrBuf::zeroed();
+        let pst = sift_cd_pg_col_delta_point_try(
             rel,
             (*e).part_id,
             tv,
@@ -499,34 +483,26 @@ unsafe fn point_map_impl(
             &ops,
             collector,
             &mut peb,
-        )
-    };
-    if pst != SiftStatus::Ok {
-        // SAFETY: frees collector on error.
-        unsafe { sift_col_delta_collector_free(collector) };
-        return Err(err_from_buf(pst, &peb));
-    }
-    let mut map = ptr::null_mut();
-    let mut teb = SiftErrBuf::zeroed();
-    // SAFETY: materializes part map from collector.
-    let tst = unsafe {
-        crate::guard::run_ffi(&mut teb, || {
-            sift_rs_col_delta_part_map_take(collector, part_gen, ngranules, &mut map)
-        })
-    };
-    // SAFETY: frees collector.
-    unsafe { sift_col_delta_collector_free(collector) };
-    if tst != SiftStatus::Ok {
-        return Err(err_from_buf(tst, &teb));
-    }
-    // SAFETY: stores map in `dst` and writes optional `map_out`.
-    unsafe {
-        (*dst).map = map;
-        if !map_out.is_null() {
-            *map_out = map;
+        );
+        if pst != SiftStatus::Ok {
+            sift_col_delta_collector_free(collector);
+            return Err(err_from_buf(pst, &peb));
         }
+        let mut map = ptr::null_mut();
+        let mut teb = SiftErrBuf::zeroed();
+        let tst = crate::guard::run_ffi(&mut teb, || {
+            sift_rs_col_delta_part_map_take(collector, part_gen, ngranules, &mut map)
+        });
+        sift_col_delta_collector_free(collector);
+        if tst != SiftStatus::Ok {
+            return Err(err_from_buf(tst, &teb));
+        }
+
+        (*dst).map = map;
+        sift_pg_base::guard::write_opt(map_out, map);
+
+        Ok(true)
     }
-    Ok(true)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -541,45 +517,42 @@ unsafe fn scan_begin_part_impl(
     part: *const CSiftPart,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<*const CSiftColDeltaPartMap, SiftError> {
-    // SAFETY: `tv` / `e` validity upheld by caller.
-    let has_cd = if !tv.is_null() {
-        unsafe { (*tv).has_col_delta }
-    } else {
-        unsafe { ((*e).flags & CD_PARTENTRY_HAS_COL_DELTA) != 0 }
-    };
-    if !has_cd {
-        if !slot.is_null() {
-            unsafe { slot_drop(slot)? };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let has_cd = if !tv.is_null() {
+            (*tv).has_col_delta
         } else {
-            // SAFETY: reads `s->cd`.
-            let mut info: CCdScanInfo = unsafe { zeroed() };
-            unsafe { sift_cd_pg_scan_info(s, &mut info) };
-            if !info.cd.is_null() {
-                unsafe { slot_drop(&raw mut (*info.cd.cast::<SiftCdiScan>()).own)? };
+            ((*e).flags & CD_PARTENTRY_HAS_COL_DELTA) != 0
+        };
+        if !has_cd {
+            if !slot.is_null() {
+                slot_drop(slot)?;
+            } else {
+                let mut info: CCdScanInfo = zeroed();
+                sift_cd_pg_scan_info(s, &mut info);
+                if !info.cd.is_null() {
+                    slot_drop(&raw mut (*info.cd.cast::<SiftCdiScan>()).own)?;
+                }
             }
+            return Ok(ptr::null());
         }
-        return Ok(ptr::null());
-    }
-    let cd = unsafe { scan_state_impl(s, schema, snap)? };
-    let dst = if !slot.is_null() {
-        slot
-    } else {
-        unsafe { &raw mut (*cd).own }
-    };
-    // SAFETY: `dst`, `e`, `part` are valid.
-    let (sl, pid, pgen) = unsafe { (&mut *dst, (*e).part_id, (*part).hdr.part_gen) };
-    if sl.built && sl.part_id == pid && sl.part_gen == pgen {
-        return Ok(sl.map);
-    }
-    unsafe { slot_drop(dst)? };
-    sl.part_id = pid;
-    sl.part_gen = pgen;
-    let _g = unsafe { McxtRestoreGuard::switch_to(sl.cx) };
-    let mut map_out = ptr::null();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: opens snapshot map under `SIFT_HOST_TRY`.
-    let st = unsafe {
-        sift_cd_pg_snapshot_map_try(
+        let cd = scan_state_impl(s, schema, snap)?;
+        let dst = if !slot.is_null() {
+            slot
+        } else {
+            &raw mut (*cd).own
+        };
+        let (sl, pid, pgen) = (&mut *dst, (*e).part_id, (*part).hdr.part_gen);
+        if sl.built && sl.part_id == pid && sl.part_gen == pgen {
+            return Ok(sl.map);
+        }
+        slot_drop(dst)?;
+        sl.part_id = pid;
+        sl.part_gen = pgen;
+        let _g = McxtRestoreGuard::switch_to(sl.cx);
+        let mut map_out = ptr::null();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_cd_pg_snapshot_map_try(
             rel,
             e,
             tv,
@@ -588,14 +561,14 @@ unsafe fn scan_begin_part_impl(
             (&raw mut (*cd).xc).cast(),
             &mut map_out,
             &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
+        );
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        sl.map = map_out.cast_mut().cast();
+        sl.built = true;
+        Ok(sl.map)
     }
-    sl.map = map_out.cast_mut().cast();
-    sl.built = true;
-    Ok(sl.map)
 }
 
 /// # Safety
@@ -625,16 +598,16 @@ unsafe fn map_exceptions_impl(
     exc: *const CVariantExcSummary,
     nexc: *mut c_int,
 ) -> Result<*const CVariantExcSummary, SiftError> {
-    if map.is_null() {
-        return Ok(exc);
-    }
-    // SAFETY: reads `s->cx` and `s->cd`.
-    let mut info: CCdScanInfo = unsafe { zeroed() };
-    unsafe { sift_cd_pg_scan_info(s, &mut info) };
-    let _g = unsafe { McxtRestoreGuard::switch_to(info.cx) };
-    let mut out = ptr::null();
-    // SAFETY: calls Rust exceptions merger directly.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if map.is_null() {
+            return Ok(exc);
+        }
+        let mut info: CCdScanInfo = zeroed();
+        sift_cd_pg_scan_info(s, &mut info);
+        let _g = McxtRestoreGuard::switch_to(info.cx);
+        let mut out = ptr::null();
+
         sift_rs_cdi_exceptions(
             map,
             exc.cast(),
@@ -643,9 +616,9 @@ unsafe fn map_exceptions_impl(
             (*schema).ncols,
             nexc,
             &mut out,
-        )
-    }?;
-    Ok(out.cast())
+        )?;
+        Ok(out.cast())
+    }
 }
 
 /// # Safety
@@ -680,11 +653,10 @@ pub(crate) unsafe fn sift_cdi_pin_exceptions(
     nexc: *mut c_int,
     map_out: *mut *const CSiftColDeltaPartMap,
 ) -> *const CVariantExcSummary {
-    // SAFETY: `sift_f2_pin_exc` runs before any Rust `Drop` local is live.
-    let exc = unsafe { sift_f2_pin_exc(rel, pin.cast(), nexc) };
-    run_pg_out(rel, exc, || {
-        // SAFETY: caller upholds valid pointers.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let exc = sift_f2_pin_exc(rel, pin.cast(), nexc);
+        run_pg_out(rel, exc, || {
             let mut map = ptr::null();
             if !tv.is_null()
                 && (*tv).has_col_delta
@@ -694,18 +666,14 @@ pub(crate) unsafe fn sift_cdi_pin_exceptions(
                     s, slot, rel, schema, e, tv, ver, pin, snap, only_g, &mut map,
                 )?
             {
-                if !map_out.is_null() {
-                    *map_out = map;
-                }
+                sift_pg_base::guard::write_opt(map_out, map);
                 return map_exceptions_impl(s, map, schema, exc, nexc);
             }
             map = scan_begin_part_impl(s, slot, rel, schema, e, tv, ver, (*pin).part, snap)?;
-            if !map_out.is_null() {
-                *map_out = map;
-            }
+            sift_pg_base::guard::write_opt(map_out, map);
             map_exceptions_impl(s, map, schema, exc, nexc)
-        }
-    })
+        })
+    }
 }
 
 /// # Safety

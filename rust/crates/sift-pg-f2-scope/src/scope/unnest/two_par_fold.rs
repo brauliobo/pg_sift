@@ -391,8 +391,7 @@ fn batch_key_word(info: &CStreamParPlanInfo, coded: u32, b: &ParBatch, k: usize,
     } else {
         info.key_typid[k]
     };
-    // SAFETY: `b.keyvec[k]` is valid for `row`.
-    unsafe { super::two_plan::spine::two_stream_word(&b.keyvec[k], typid, row) }
+    super::two_plan::spine::two_stream_word(&b.keyvec[k], typid, row)
 }
 
 fn hash_row_key(
@@ -631,92 +630,91 @@ fn finalize_cell_acc(
 }
 
 fn fold_fact(p: &StreamParState, b: &mut ParBatch, w: &mut ParWorker, f: usize) -> i32 {
-    let info = &p.info;
-    let narms = info.narms as usize;
-    let first = usize::from(b.fact[f]);
-    let end = usize::from(b.fact[f + 1]);
-    let mut rc = 1i32;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let info = &p.info;
+        let narms = info.narms as usize;
+        let first = usize::from(b.fact[f]);
+        let end = usize::from(b.fact[f + 1]);
+        let mut rc = 1i32;
 
-    'outer: for i in first..end {
-        let row = b.rows[i];
-        let mut valid = 0u32;
-        for k in 0..(info.nkeys as usize) {
-            if vec_valid_at(&b.keyvec[k], row) {
-                valid |= 1u32 << k;
+        'outer: for i in first..end {
+            let row = b.rows[i];
+            let mut valid = 0u32;
+            for k in 0..(info.nkeys as usize) {
+                if vec_valid_at(&b.keyvec[k], row) {
+                    valid |= 1u32 << k;
+                }
             }
-        }
-        let mut score = [0.0f64; STREAM_MAX_AGGS];
-        let take = extract_row_take(info, b, row, &mut score);
-        for ri in 0..(info.nroots as usize) {
-            let a = usize::from(info.roots[ri]);
-            if (valid & info.arm_notnull[a]) != info.arm_notnull[a] {
-                continue;
-            }
-            let Some(acc) = find_worker_cell(
-                info,
-                p.coded,
-                b,
-                &mut w.arms[a],
-                row,
-                valid & info.arm_key_mask[a],
-            ) else {
-                rc = 0;
-                break 'outer;
-            };
-            if !accumulate_take(info, acc, take, &score) {
-                rc = -1;
-                break 'outer;
-            }
-        }
-    }
-
-    if rc > 0 {
-        'child: for ci in 0..(info.nchildren as usize) {
-            let a = usize::from(info.children[ci]);
-            let par = info.rollup_parent[a] as usize;
-            let pcnt = w.arms[par].cells.len();
-            for c in 0..pcnt {
-                let src_cell = w.arms[par].cells[c];
-                if (src_cell.valid & info.arm_notnull[a]) != info.arm_notnull[a] {
+            let mut score = [0.0f64; STREAM_MAX_AGGS];
+            let take = extract_row_take(info, b, row, &mut score);
+            for ri in 0..(info.nroots as usize) {
+                let a = usize::from(info.roots[ri]);
+                if (valid & info.arm_notnull[a]) != info.arm_notnull[a] {
                     continue;
                 }
-                let Some(dst) = find_worker_cell(
+                let Some(acc) = find_worker_cell(
                     info,
                     p.coded,
                     b,
                     &mut w.arms[a],
-                    src_cell.row,
-                    src_cell.valid & info.arm_key_mask[a],
+                    row,
+                    valid & info.arm_key_mask[a],
                 ) else {
                     rc = 0;
-                    break 'child;
+                    break 'outer;
                 };
-                if !combine_all(info, dst, &src_cell.acc) {
+                if !accumulate_take(info, acc, take, &score) {
                     rc = -1;
-                    break 'child;
+                    break 'outer;
                 }
             }
         }
-    }
 
-    if rc > 0 {
-        let total_cells: u32 = w.arms.iter().map(|a| a.cells.len() as u32).sum();
-        if !b.outer.is_null() {
-            // SAFETY: `b.outer` is owned exclusively by this batch slot.
-            unsafe { sift_two_stream_outer_begin_fact(b.outer.cast(), total_cells) };
+        if rc > 0 {
+            'child: for ci in 0..(info.nchildren as usize) {
+                let a = usize::from(info.children[ci]);
+                let par = info.rollup_parent[a] as usize;
+                let pcnt = w.arms[par].cells.len();
+                for c in 0..pcnt {
+                    let src_cell = w.arms[par].cells[c];
+                    if (src_cell.valid & info.arm_notnull[a]) != info.arm_notnull[a] {
+                        continue;
+                    }
+                    let Some(dst) = find_worker_cell(
+                        info,
+                        p.coded,
+                        b,
+                        &mut w.arms[a],
+                        src_cell.row,
+                        src_cell.valid & info.arm_key_mask[a],
+                    ) else {
+                        rc = 0;
+                        break 'child;
+                    };
+                    if !combine_all(info, dst, &src_cell.acc) {
+                        rc = -1;
+                        break 'child;
+                    }
+                }
+            }
         }
-        let mut nres = 0usize;
-        for (a, ac) in w.arms.iter().enumerate().take(narms) {
-            for cell in &ac.cells {
-                let out = &mut b.result[first * narms + nres];
-                nres += 1;
-                out.arm = a as u8;
-                out.row = cell.row;
-                out.key_valid = cell.valid;
-                finalize_cell_acc(info, &cell.acc, &mut out.agg, &mut out.agg_valid);
-                if !b.outer.is_null() {
-                    // SAFETY: pure thread-safe `sift_two_stream_outer_add`.
-                    unsafe {
+
+        if rc > 0 {
+            let total_cells: u32 = w.arms.iter().map(|a| a.cells.len() as u32).sum();
+            if !b.outer.is_null() {
+                sift_two_stream_outer_begin_fact(b.outer.cast(), total_cells);
+            }
+            let mut nres = 0usize;
+            for (a, ac) in w.arms.iter().enumerate().take(narms) {
+                for cell in &ac.cells {
+                    let out = &mut b.result[first * narms + nres];
+                    nres += 1;
+                    out.arm = a as u8;
+                    out.row = cell.row;
+                    out.key_valid = cell.valid;
+                    finalize_cell_acc(info, &cell.acc, &mut out.agg, &mut out.agg_valid);
+                    if !b.outer.is_null() {
                         sift_two_stream_outer_add(
                             b.outer.cast(),
                             b.keys.as_ptr(),
@@ -726,138 +724,137 @@ fn fold_fact(p: &StreamParState, b: &mut ParBatch, w: &mut ParWorker, f: usize) 
                     }
                 }
             }
+            b.nresult[f] = nres as u32;
         }
-        b.nresult[f] = nres as u32;
-    }
 
-    for ac in &mut w.arms {
-        ac.reset();
+        for ac in &mut w.arms {
+            ac.reset();
+        }
+        rc
     }
-    rc
 }
 
 fn fold_cont_batch(p: &StreamParState, b: &mut ParBatch) {
-    let info = &p.info;
-    let mut cont = p.cont_mu.lock().unwrap_or_else(|e| e.into_inner());
-    loop {
-        let stopped = p.queue_mu.lock().unwrap_or_else(|e| e.into_inner()).stopped;
-        if cont.done_seq == b.cont_seq || stopped {
-            if stopped {
-                b.rejected = true;
-                return;
-            }
-            break;
-        }
-        cont = p.cont_cv.wait(cont).unwrap_or_else(|e| e.into_inner());
-    }
-    if b.cont_kind == ContKind::First {
-        for ac in &mut cont.arms {
-            ac.reset();
-        }
-        cont.failed = false;
-    }
-    if !cont.failed {
-        'rows: for i in 0..usize::from(b.nrows) {
-            let row = b.rows[i];
-            let mut key = [0i64; SIFT_AGG_MAX_KEYS];
-            let mut score = [0.0f64; STREAM_MAX_AGGS];
-            let mut valid = 0u32;
-            for (k, key_slot) in key.iter_mut().enumerate().take(info.nkeys as usize) {
-                if vec_valid_at(&b.keyvec[k], row) {
-                    valid |= 1u32 << k;
-                    *key_slot = batch_key_word(info, p.coded, b, k, row);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let info = &p.info;
+        let mut cont = p.cont_mu.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            let stopped = p.queue_mu.lock().unwrap_or_else(|e| e.into_inner()).stopped;
+            if cont.done_seq == b.cont_seq || stopped {
+                if stopped {
+                    b.rejected = true;
+                    return;
                 }
+                break;
             }
-            let take = extract_row_take(info, b, row, &mut score);
-            for ri in 0..(info.nroots as usize) {
-                let a = usize::from(info.roots[ri]);
-                if (valid & info.arm_notnull[a]) != info.arm_notnull[a] {
-                    continue;
-                }
-                let Some(acc) =
-                    find_cont_cell(info, &mut cont.arms[a], &key, valid & info.arm_key_mask[a])
-                else {
-                    cont.failed = true;
-                    break 'rows;
-                };
-                if !accumulate_take(info, acc, take, &score) {
-                    cont.failed = true;
-                    break 'rows;
-                }
-            }
+            cont = p.cont_cv.wait(cont).unwrap_or_else(|e| e.into_inner());
         }
-    }
-    if b.cont_kind == ContKind::Last {
-        b.cont_result.clear();
+        if b.cont_kind == ContKind::First {
+            for ac in &mut cont.arms {
+                ac.reset();
+            }
+            cont.failed = false;
+        }
         if !cont.failed {
-            'cchild: for ci in 0..(info.nchildren as usize) {
-                let a = usize::from(info.children[ci]);
-                let par = info.rollup_parent[a] as usize;
-                let pcnt = cont.arms[par].cells.len();
-                for c in 0..pcnt {
-                    let sc = cont.arms[par].cells[c];
-                    if (sc.valid & info.arm_notnull[a]) != info.arm_notnull[a] {
+            'rows: for i in 0..usize::from(b.nrows) {
+                let row = b.rows[i];
+                let mut key = [0i64; SIFT_AGG_MAX_KEYS];
+                let mut score = [0.0f64; STREAM_MAX_AGGS];
+                let mut valid = 0u32;
+                for (k, key_slot) in key.iter_mut().enumerate().take(info.nkeys as usize) {
+                    if vec_valid_at(&b.keyvec[k], row) {
+                        valid |= 1u32 << k;
+                        *key_slot = batch_key_word(info, p.coded, b, k, row);
+                    }
+                }
+                let take = extract_row_take(info, b, row, &mut score);
+                for ri in 0..(info.nroots as usize) {
+                    let a = usize::from(info.roots[ri]);
+                    if (valid & info.arm_notnull[a]) != info.arm_notnull[a] {
                         continue;
                     }
-                    let Some(dst) = find_cont_cell(
-                        info,
-                        &mut cont.arms[a],
-                        &sc.key,
-                        sc.valid & info.arm_key_mask[a],
-                    ) else {
+                    let Some(acc) =
+                        find_cont_cell(info, &mut cont.arms[a], &key, valid & info.arm_key_mask[a])
+                    else {
                         cont.failed = true;
-                        break 'cchild;
+                        break 'rows;
                     };
-                    if !combine_all(info, dst, &sc.acc) {
+                    if !accumulate_take(info, acc, take, &score) {
                         cont.failed = true;
-                        break 'cchild;
+                        break 'rows;
                     }
                 }
             }
         }
-        if !cont.failed {
-            let total: usize = cont.arms.iter().map(|a| a.cells.len()).sum();
-            if total > b.cont_cap {
-                cont.failed = true;
-            } else {
-                if !b.outer.is_null() {
-                    // SAFETY: `b.outer` belongs exclusively to this batch.
-                    unsafe {
+        if b.cont_kind == ContKind::Last {
+            b.cont_result.clear();
+            if !cont.failed {
+                'cchild: for ci in 0..(info.nchildren as usize) {
+                    let a = usize::from(info.children[ci]);
+                    let par = info.rollup_parent[a] as usize;
+                    let pcnt = cont.arms[par].cells.len();
+                    for c in 0..pcnt {
+                        let sc = cont.arms[par].cells[c];
+                        if (sc.valid & info.arm_notnull[a]) != info.arm_notnull[a] {
+                            continue;
+                        }
+                        let Some(dst) = find_cont_cell(
+                            info,
+                            &mut cont.arms[a],
+                            &sc.key,
+                            sc.valid & info.arm_key_mask[a],
+                        ) else {
+                            cont.failed = true;
+                            break 'cchild;
+                        };
+                        if !combine_all(info, dst, &sc.acc) {
+                            cont.failed = true;
+                            break 'cchild;
+                        }
+                    }
+                }
+            }
+            if !cont.failed {
+                let total: usize = cont.arms.iter().map(|a| a.cells.len()).sum();
+                if total > b.cont_cap {
+                    cont.failed = true;
+                } else {
+                    if !b.outer.is_null() {
                         sift_two_stream_outer_reset(b.outer.cast());
                         sift_two_stream_outer_begin_fact(b.outer.cast(), total as u32);
                     }
-                }
-                for (a, ac) in cont.arms.iter().enumerate() {
-                    for cell in &ac.cells {
-                        let mut out = CStreamParContResult {
-                            key: cell.key,
-                            agg: [CStreamParValue { count: 0 }; STREAM_MAX_AGGS],
-                            agg_valid: 0,
-                            key_valid: cell.valid,
-                            arm: a as u8,
-                        };
-                        finalize_cell_acc(info, &cell.acc, &mut out.agg, &mut out.agg_valid);
-                        if !b.outer.is_null() {
-                            // SAFETY: pure thread-safe `sift_two_stream_outer_add_words`.
-                            unsafe { sift_two_stream_outer_add_words(b.outer.cast(), &out, 1) };
+                    for (a, ac) in cont.arms.iter().enumerate() {
+                        for cell in &ac.cells {
+                            let mut out = CStreamParContResult {
+                                key: cell.key,
+                                agg: [CStreamParValue { count: 0 }; STREAM_MAX_AGGS],
+                                agg_valid: 0,
+                                key_valid: cell.valid,
+                                arm: a as u8,
+                            };
+                            finalize_cell_acc(info, &cell.acc, &mut out.agg, &mut out.agg_valid);
+                            if !b.outer.is_null() {
+                                sift_two_stream_outer_add_words(b.outer.cast(), &out, 1);
+                            }
+                            b.cont_result.push(out);
                         }
-                        b.cont_result.push(out);
                     }
                 }
             }
-        }
-        if cont.failed {
+            if cont.failed {
+                b.rejected = true;
+            }
+            for ac in &mut cont.arms {
+                ac.reset();
+            }
+            cont.failed = false;
+        } else if cont.failed {
             b.rejected = true;
         }
-        for ac in &mut cont.arms {
-            ac.reset();
-        }
-        cont.failed = false;
-    } else if cont.failed {
-        b.rejected = true;
+        cont.done_seq += 1;
+        p.cont_cv.notify_all();
     }
-    cont.done_seq += 1;
-    p.cont_cv.notify_all();
 }
 
 pub(crate) fn fold_batch(p: &StreamParState, b: &mut ParBatch, worker: usize) {

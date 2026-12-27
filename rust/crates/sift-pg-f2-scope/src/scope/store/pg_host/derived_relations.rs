@@ -532,7 +532,7 @@ pub(crate) unsafe fn sift_pg_plan_ensure_inputs<T>(
     plan_io: *mut *const T,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mcxt = unsafe { super::pg_cur_mcxt() };
+    let mcxt = super::pg_cur_mcxt();
     unsafe {
         host_try_copy(err, || {
             crate::host::sift_plan_ensure_inputs(base.cast(), plan_io.cast(), mcxt, 0);
@@ -544,7 +544,7 @@ pub(crate) unsafe fn sift_pg_w6a_plan_ensure_hydrated(
     plan_io: *mut *const CPlanSnapshot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mcxt = unsafe { super::pg_cur_mcxt() };
+    let mcxt = super::pg_cur_mcxt();
     unsafe {
         host_try_copy(err, || {
             crate::host::sift_plan_ensure_hydrated(rel, plan_io.cast(), mcxt);
@@ -662,27 +662,26 @@ pub(crate) unsafe fn sift_pg_w5b_refresh_for_edits(
     p1_tier: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if unsafe { super::phase_stats::sift_pg_w5b_rel_is_scope_am(rel) } {
-        let mut wants = p1_tier;
-        if !wants {
-            crate::try_status!(unsafe {
-                host_try_copy(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if super::phase_stats::sift_pg_w5b_rel_is_scope_am(rel) {
+            let mut wants = p1_tier;
+            if !wants {
+                crate::try_status!(host_try_copy(err, || {
                     wants = crate::f2::preagg::derived_maint_api::maint_step::sift_derived_wants_restart(rel);
-                })
-            });
+                }));
+            }
+            if wants {
+                return super::pg_storage::sift_f2s_pg_derived_request_delayed(rel.cast(), err);
+            }
+            return SiftStatus::Ok;
         }
-        if wants {
-            return unsafe {
-                super::pg_storage::sift_f2s_pg_derived_request_delayed(rel.cast(), err)
-            };
+        if p1_tier {
+            let mut ok = false;
+            sift_pg_maint_request_scope(rel, true, &mut ok, err)
+        } else {
+            sift_pg_w6b_maint_request_refresh(rel, err)
         }
-        return SiftStatus::Ok;
-    }
-    if p1_tier {
-        let mut ok = false;
-        unsafe { sift_pg_maint_request_scope(rel, true, &mut ok, err) }
-    } else {
-        unsafe { sift_pg_w6b_maint_request_refresh(rel, err) }
     }
 }
 pub(crate) unsafe fn sift_pg_w6b_tbl_flush_and_fold(

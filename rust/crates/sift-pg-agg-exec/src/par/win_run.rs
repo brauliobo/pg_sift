@@ -88,7 +88,7 @@ pub struct CSiftParWinSpill {
     vec: [CSiftVec; SIFT_AGG_MAX_COLS],
 }
 
-unsafe fn spill_col(
+fn spill_col(
     s: &mut CSiftParWinSpill,
     cols: &mut [i32; SIFT_AGG_MAX_COLS],
     slot: i32,
@@ -482,7 +482,7 @@ pub unsafe fn sift_agg_par_win_wanted(
 }
 
 #[inline]
-unsafe fn batch_act(b: &CSiftAggBatch, r: u32) -> bool {
+fn batch_act(b: &CSiftAggBatch, r: u32) -> bool {
     if b.mask.is_null() {
         true
     } else {
@@ -492,7 +492,7 @@ unsafe fn batch_act(b: &CSiftAggBatch, r: u32) -> bool {
 }
 
 #[inline]
-unsafe fn read_part_key(w: &mut CSiftAggParWinRun, r: u32) {
+fn read_part_key(w: &mut CSiftAggParWinRun, r: u32) {
     // SAFETY: reads partition key columns for row `r`.
     unsafe {
         for k in 0..(w.n_part as usize) {
@@ -504,7 +504,7 @@ unsafe fn read_part_key(w: &mut CSiftAggParWinRun, r: u32) {
 }
 
 #[inline]
-unsafe fn read_row_vals(w: &mut CSiftAggParWinRun, r: u32) {
+fn read_row_vals(w: &mut CSiftAggParWinRun, r: u32) {
     // SAFETY: reads order and argument columns for row `r`.
     unsafe {
         for k in 0..(w.ws.n_ord as usize) {
@@ -547,7 +547,7 @@ unsafe fn next_batch(w: *mut CSiftAggParWinRun) -> Result<bool, SiftError> {
     }
 }
 
-unsafe fn seal_slot(w: &mut CSiftAggParWinRun, item: u32) {
+fn seal_slot(w: &mut CSiftAggParWinRun, item: u32) {
     // SAFETY: seals ring slot `item` into `w->slot[item].item`.
     unsafe {
         let n = sift_rs_par_win_seal_slot(

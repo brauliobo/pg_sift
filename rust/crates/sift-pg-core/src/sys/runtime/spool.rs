@@ -135,20 +135,20 @@ unsafe fn arena_take(arena: *mut c_void) -> usize {
 
 #[inline]
 unsafe fn shared_write(sp: &mut CSiftSpool, data: *const u8, len: usize) -> usize {
-    let mut written = 0usize;
-    loop {
-        let step = plan_shared_write_step(sp.sref.mem, sp.resident_blocks, len - written);
-        if step.stop {
-            break;
-        }
-        if step.need_alloc {
-            // SAFETY: `sp.arena` is valid when shared spool writes.
-            let next = unsafe { arena_take(sp.arena) };
-            if next == 0 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut written = 0usize;
+        loop {
+            let step = plan_shared_write_step(sp.sref.mem, sp.resident_blocks, len - written);
+            if step.stop {
                 break;
             }
-            // SAFETY: links newly acquired block into spool's chain.
-            unsafe {
+            if step.need_alloc {
+                let next = arena_take(sp.arena);
+                if next == 0 {
+                    break;
+                }
+
                 if sp.block != 0 {
                     *arena_block_next_ptr(sp.arena, sp.block) = next;
                 } else {
@@ -157,16 +157,15 @@ unsafe fn shared_write(sp: &mut CSiftSpool, data: *const u8, len: usize) -> usiz
                 sp.block = next;
                 *arena_block_next_ptr(sp.arena, next) = 0;
             }
-        }
-        // SAFETY: `step.block_off + step.chunk_len <= SPOOL_BLOCK_DATA`, `written + chunk_len <= len`.
-        unsafe {
+
             let dst = arena_block_data_ptr(sp.arena, sp.block).add(step.block_off);
             ptr::copy_nonoverlapping(data.add(written), dst, step.chunk_len);
+
+            sp.sref.mem += step.chunk_len as u64;
+            written += step.chunk_len;
         }
-        sp.sref.mem += step.chunk_len as u64;
-        written += step.chunk_len;
+        written
     }
-    written
 }
 
 #[inline]
@@ -176,16 +175,15 @@ fn fail_invariant(eb: &mut SiftErrBuf, msg: &str) -> SiftStatus {
 }
 
 #[inline]
-unsafe fn raise_pair(st: SiftStatus, eb: &SiftErrBuf) -> ! {
+fn raise_pair(st: SiftStatus, eb: &SiftErrBuf) -> ! {
     // SAFETY: callers drop all Rust `Drop` locals before calling `raise_pair`.
     unsafe { sift_util_raise(ptr::null_mut(), st, eb) };
 }
 
-unsafe fn raise_on_err(f: impl FnOnce(&mut SiftErrBuf) -> Result<(), SiftStatus>) {
+fn raise_on_err(f: impl FnOnce(&mut SiftErrBuf) -> Result<(), SiftStatus>) {
     let mut eb = SiftErrBuf::zeroed();
     if let Err(st) = f(&mut eb) {
-        // SAFETY: callers hold zero live `Drop` locals.
-        unsafe { raise_pair(st, &eb) };
+        raise_pair(st, &eb);
     }
 }
 
@@ -218,66 +216,59 @@ pub unsafe fn spool_read_try(
     len: usize,
     eb: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `sp` is valid.
-    let sp = unsafe { &mut *sp.cast::<CSiftSpool>() };
-    let plan = plan_spool_read(sp.pos, len, sp.sref.len, sp.sref.mem, !sp.buf.is_null());
-    if !plan.ok {
-        let mut fmt = StackFmt::<256>::new();
-        let _ = write!(
-            fmt,
-            "sift: a spool of {} bytes read to {}",
-            sp.sref.len,
-            sp.pos.wrapping_add(len as u64)
-        );
-        return Err(fail_invariant(eb, fmt.as_str()));
-    }
-    let mut read = 0usize;
-    if plan.buf_len > 0 {
-        if !dst.is_null() {
-            // SAFETY: `plan.buf_off + plan.buf_len <= sp.sref.mem <= sp.cap`.
-            unsafe { ptr::copy_nonoverlapping(sp.buf.add(plan.buf_off), dst, plan.buf_len) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sp = &mut *sp.cast::<CSiftSpool>();
+        let plan = plan_spool_read(sp.pos, len, sp.sref.len, sp.sref.mem, !sp.buf.is_null());
+        if !plan.ok {
+            let mut fmt = StackFmt::<256>::new();
+            let _ = write!(
+                fmt,
+                "sift: a spool of {} bytes read to {}",
+                sp.sref.len,
+                sp.pos.wrapping_add(len as u64)
+            );
+            return Err(fail_invariant(eb, fmt.as_str()));
         }
-        sp.pos += plan.buf_len as u64;
-        read += plan.buf_len;
-    }
-    let mut arena_len = plan.arena_len;
-    while arena_len > 0 {
-        let off = (sp.pos as usize) % SPOOL_BLOCK_DATA;
-        let n = arena_len.min(SPOOL_BLOCK_DATA - off);
-        if !dst.is_null() {
-            // SAFETY: `sp.block` is a valid 1-based block in `sp.arena`.
-            unsafe {
+        let mut read = 0usize;
+        if plan.buf_len > 0 {
+            if !dst.is_null() {
+                ptr::copy_nonoverlapping(sp.buf.add(plan.buf_off), dst, plan.buf_len);
+            }
+            sp.pos += plan.buf_len as u64;
+            read += plan.buf_len;
+        }
+        let mut arena_len = plan.arena_len;
+        while arena_len > 0 {
+            let off = (sp.pos as usize) % SPOOL_BLOCK_DATA;
+            let n = arena_len.min(SPOOL_BLOCK_DATA - off);
+            if !dst.is_null() {
                 let src = arena_block_data_ptr(sp.arena, sp.block).add(off);
                 ptr::copy_nonoverlapping(src, dst.add(read), n);
             }
-        }
-        sp.pos += n as u64;
-        read += n;
-        arena_len -= n;
-        if off + n == SPOOL_BLOCK_DATA {
-            // SAFETY: advances to the next block in the chain.
-            sp.block = unsafe { *arena_block_next_ptr(sp.arena, sp.block) };
-        }
-    }
-    if plan.file_len > 0 {
-        if !dst.is_null() {
-            // SAFETY: `sift_host_buffile_read_exact` runs inside `SIFT_HOST_TRY` / `SQ_TRY`.
-            let st =
-                unsafe { sift_host_buffile_read_exact(sp.file, dst.add(read), plan.file_len, eb) };
-            if !st.is_ok() {
-                return Err(st);
-            }
-        } else {
-            // SAFETY: `sift_host_buffile_seek` runs inside `SIFT_HOST_TRY` / `SQ_TRY`.
-            let st =
-                unsafe { sift_host_buffile_seek(sp.file, 0, plan.file_len as i64, SEEK_CUR, eb) };
-            if !st.is_ok() {
-                return Err(fail_invariant(eb, "sift: could not skip spool bytes"));
+            sp.pos += n as u64;
+            read += n;
+            arena_len -= n;
+            if off + n == SPOOL_BLOCK_DATA {
+                sp.block = *arena_block_next_ptr(sp.arena, sp.block);
             }
         }
-        sp.pos += plan.file_len as u64;
+        if plan.file_len > 0 {
+            if !dst.is_null() {
+                let st = sift_host_buffile_read_exact(sp.file, dst.add(read), plan.file_len, eb);
+                if !st.is_ok() {
+                    return Err(st);
+                }
+            } else {
+                let st = sift_host_buffile_seek(sp.file, 0, plan.file_len as i64, SEEK_CUR, eb);
+                if !st.is_ok() {
+                    return Err(fail_invariant(eb, "sift: could not skip spool bytes"));
+                }
+            }
+            sp.pos += plan.file_len as u64;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 // ---- Public C-ABI exports (matching `src/core/spool.h`) ----
@@ -360,31 +351,29 @@ pub unsafe extern "C" fn sift_spool_spilled(sp: *const c_void) -> bool {
 /// Must be called with a valid host memory context.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_budget(budget: usize) -> *mut c_void {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_host_alloc` runs inside `SIFT_HOST_TRY` / `SQ_TRY`.
-    let raw = unsafe {
-        sift_host_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let raw = sift_host_alloc(
             ptr::null_mut(),
             ptr::null_mut(),
             core::mem::size_of::<CSiftSpool>(),
             0,
             true,
             &mut eb,
-        )
-    };
-    if raw.is_null() {
-        let st = SiftStatus::from_u32(eb.status);
-        let eff = if st.is_ok() { SiftStatus::ErrOom } else { st };
-        // SAFETY: zero live `Drop` locals.
-        unsafe { raise_pair(eff, &eb) };
-    }
-    let sp = raw.cast::<CSiftSpool>();
-    // SAFETY: `sp` was just zero-allocated.
-    unsafe {
+        );
+        if raw.is_null() {
+            let st = SiftStatus::from_u32(eb.status);
+            let eff = if st.is_ok() { SiftStatus::ErrOom } else { st };
+            raise_pair(eff, &eb);
+        }
+        let sp = raw.cast::<CSiftSpool>();
+
         (*sp).mcxt = sift_util_current_mcxt();
         (*sp).max = budget.min(MAX_ALLOC_SIZE);
+
+        raw
     }
-    raw
 }
 
 /// # Safety
@@ -522,84 +511,74 @@ pub unsafe extern "C" fn sift_spool_delete(
 /// `sp` must be valid and `data` must hold `len` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_write(sp: *mut c_void, data: *const c_void, len: usize) {
-    if len == 0 {
-        return;
-    }
-    // SAFETY: `sp` is valid; `data` holds `len` readable bytes.
-    let sp = unsafe { &mut *sp.cast::<CSiftSpool>() };
-    let src = data.cast::<u8>();
-    let mut mem = 0usize;
-    if sp.file.is_null() {
-        if !sp.arena.is_null() {
-            // SAFETY: shared arena write.
-            mem = unsafe { shared_write(sp, src, len) };
-        } else {
-            let (has_pool, pool_budget, pool_used) = if sp.pool.is_null() {
-                (false, 0, 0)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if len == 0 {
+            return;
+        }
+        let sp = &mut *sp.cast::<CSiftSpool>();
+        let src = data.cast::<u8>();
+        let mut mem = 0usize;
+        if sp.file.is_null() {
+            if !sp.arena.is_null() {
+                mem = shared_write(sp, src, len);
             } else {
-                // SAFETY: `sp.pool` is valid.
-                let p = unsafe { &*sp.pool };
-                (true, p.budget, p.used)
-            };
-            let plan = plan_local_write(
-                sp.max,
-                sp.cap,
-                has_pool,
-                pool_budget,
-                pool_used,
-                sp.sref.mem,
-                len,
-            );
-            mem = plan.to_mem;
-            if plan.grow_cap > 0 {
-                let mut eb = SiftErrBuf::zeroed();
-                // SAFETY: grows or allocates `sp.buf` inside `SIFT_HOST_TRY` / `SQ_TRY`.
-                let grown = unsafe {
-                    if !sp.buf.is_null() {
+                let (has_pool, pool_budget, pool_used) = if sp.pool.is_null() {
+                    (false, 0, 0)
+                } else {
+                    let p = &*sp.pool;
+                    (true, p.budget, p.used)
+                };
+                let plan = plan_local_write(
+                    sp.max,
+                    sp.cap,
+                    has_pool,
+                    pool_budget,
+                    pool_used,
+                    sp.sref.mem,
+                    len,
+                );
+                mem = plan.to_mem;
+                if plan.grow_cap > 0 {
+                    let mut eb = SiftErrBuf::zeroed();
+                    let grown = if !sp.buf.is_null() {
                         sift_host_realloc(sp.buf.cast(), ptr::null_mut(), plan.grow_cap, &mut eb)
                     } else {
                         sift_host_alloc(sp.mcxt, ptr::null_mut(), plan.grow_cap, 0, false, &mut eb)
+                    };
+                    if grown.is_null() {
+                        let st = SiftStatus::from_u32(eb.status);
+                        raise_pair(if st.is_ok() { SiftStatus::ErrOom } else { st }, &eb);
                     }
-                };
-                if grown.is_null() {
-                    let st = SiftStatus::from_u32(eb.status);
-                    // SAFETY: zero live `Drop` locals.
-                    unsafe { raise_pair(if st.is_ok() { SiftStatus::ErrOom } else { st }, &eb) };
+                    sp.buf = grown.cast::<u8>();
+                    if !sp.pool.is_null() {
+                        (*sp.pool).used += plan.pool_delta;
+                    }
+                    sp.cap = plan.grow_cap;
                 }
-                sp.buf = grown.cast::<u8>();
-                if !sp.pool.is_null() {
-                    // SAFETY: `sp.pool` is valid.
-                    unsafe { (*sp.pool).used += plan.pool_delta };
+                if mem > 0 {
+                    ptr::copy_nonoverlapping(src, sp.buf.add(sp.sref.mem as usize), mem);
+                    sp.sref.mem += mem as u64;
                 }
-                sp.cap = plan.grow_cap;
-            }
-            if mem > 0 {
-                // SAFETY: `sp.sref.mem + mem <= sp.cap`.
-                unsafe { ptr::copy_nonoverlapping(src, sp.buf.add(sp.sref.mem as usize), mem) };
-                sp.sref.mem += mem as u64;
             }
         }
-    }
-    if mem < len {
-        let mut eb = SiftErrBuf::zeroed();
-        if sp.file.is_null() {
-            let mut f: *mut HostBufFile = ptr::null_mut();
-            // SAFETY: switches to `sp.mcxt` and creates temp/fileset BufFile under `UTIL_TRY`.
-            let st = unsafe { sift_util_buffile_create(sp.mcxt, sp.fs, sp.name, &mut f, &mut eb) };
+        if mem < len {
+            let mut eb = SiftErrBuf::zeroed();
+            if sp.file.is_null() {
+                let mut f: *mut HostBufFile = ptr::null_mut();
+                let st = sift_util_buffile_create(sp.mcxt, sp.fs, sp.name, &mut f, &mut eb);
+                if !st.is_ok() {
+                    raise_pair(st, &eb);
+                }
+                sp.file = f;
+            }
+            let st = sift_host_buffile_write(sp.file, src.add(mem), len - mem, &mut eb);
             if !st.is_ok() {
-                // SAFETY: zero live `Drop` locals.
-                unsafe { raise_pair(st, &eb) };
+                raise_pair(st, &eb);
             }
-            sp.file = f;
         }
-        // SAFETY: writes remaining tail bytes to `sp.file` under `SIFT_HOST_TRY` / `SQ_TRY`.
-        let st = unsafe { sift_host_buffile_write(sp.file, src.add(mem), len - mem, &mut eb) };
-        if !st.is_ok() {
-            // SAFETY: zero live `Drop` locals.
-            unsafe { raise_pair(st, &eb) };
-        }
+        sp.sref.len += len as u64;
     }
-    sp.sref.len += len as u64;
 }
 
 /// # Safety
@@ -621,41 +600,34 @@ pub unsafe extern "C" fn sift_spool_read(sp: *mut c_void, dst: *mut c_void, len:
 /// # Safety
 /// `sp` must point to a valid `SiftSpool`.
 pub unsafe fn sift_spool_seek(sp: *mut c_void, pos: u64) {
-    // SAFETY: `sp` is valid.
-    let s = unsafe { &mut *sp.cast::<CSiftSpool>() };
-    match plan_spool_seek(pos, s.pos, s.sref.len, s.sref.mem, !s.file.is_null()) {
-        SeekAction::OutOfBounds => {
-            let mut fmt = StackFmt::<256>::new();
-            let _ = write!(fmt, "sift: a spool of {} bytes sought to {pos}", s.sref.len);
-            // SAFETY: zero live `Drop` locals.
-            unsafe { raise_on_err(|eb| Err(fail_invariant(eb, fmt.as_str()))) };
-        }
-        SeekAction::Noop => {}
-        SeekAction::FileSeek(off) => {
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: `sift_host_buffile_seek` runs inside `SIFT_HOST_TRY` / `SQ_TRY`.
-            let st = unsafe { sift_host_buffile_seek(s.file, 0, off as i64, SEEK_SET, &mut eb) };
-            if !st.is_ok() {
-                // SAFETY: zero live `Drop` locals.
-                unsafe {
-                    raise_on_err(|eb| Err(fail_invariant(eb, "sift: could not seek spool bytes")))
-                };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &mut *sp.cast::<CSiftSpool>();
+        match plan_spool_seek(pos, s.pos, s.sref.len, s.sref.mem, !s.file.is_null()) {
+            SeekAction::OutOfBounds => {
+                let mut fmt = StackFmt::<256>::new();
+                let _ = write!(fmt, "sift: a spool of {} bytes sought to {pos}", s.sref.len);
+                raise_on_err(|eb| Err(fail_invariant(eb, fmt.as_str())));
             }
-            s.block = 0;
-            s.pos = pos;
-        }
-        SeekAction::RewindAndSkip(skip) => {
-            // SAFETY: rewinds then skips; any error raises with zero live `Drop` locals.
-            unsafe {
+            SeekAction::Noop => {}
+            SeekAction::FileSeek(off) => {
+                let mut eb = SiftErrBuf::zeroed();
+                let st = sift_host_buffile_seek(s.file, 0, off as i64, SEEK_SET, &mut eb);
+                if !st.is_ok() {
+                    raise_on_err(|eb| Err(fail_invariant(eb, "sift: could not seek spool bytes")));
+                }
+                s.block = 0;
+                s.pos = pos;
+            }
+            SeekAction::RewindAndSkip(skip) => {
                 raise_on_err(|eb| {
                     spool_rewind_try(sp, eb)
                         .and_then(|()| spool_read_try(sp, ptr::null_mut(), skip as usize, eb))
-                })
-            };
-        }
-        SeekAction::Skip(skip) => {
-            // SAFETY: skips forward; any error raises with zero live `Drop` locals.
-            unsafe { raise_on_err(|eb| spool_read_try(sp, ptr::null_mut(), skip as usize, eb)) };
+                });
+            }
+            SeekAction::Skip(skip) => {
+                raise_on_err(|eb| spool_read_try(sp, ptr::null_mut(), skip as usize, eb));
+            }
         }
     }
 }

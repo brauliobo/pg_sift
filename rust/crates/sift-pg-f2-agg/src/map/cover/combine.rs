@@ -419,9 +419,7 @@ pub(super) unsafe fn open_month_day_recs_rs(
             if !miss_reason.is_null() {
                 *miss_reason = SLUG_COST_EXCEEDS.as_ptr().cast::<c_char>();
             }
-            if !miss_fixable.is_null() {
-                *miss_fixable = false;
-            }
+            sift_pg_base::guard::write_opt(miss_fixable, false);
             return false;
         }
         true

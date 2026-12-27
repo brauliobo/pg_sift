@@ -398,102 +398,101 @@ pub unsafe fn def_attach_scan_try(
     bad_txt: &mut *const c_char,
     enc_fail: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let store = unsafe { &mut *store_p };
-    let old = unsafe { sift_r3_mcxt_switch(store.cx) };
-    let mut tmp: *mut c_void = ptr::null_mut();
-    let res = (|| -> Result<(), SiftError> {
-        tmp = crate::pg_leaf::alloc_mcxt(store.cx, c"sift table defaults")?;
-        let natts = rel_natts(rel)?;
-        let d = sift_defaults_new();
-        *bad_att = 0;
-        *bad_st = SIFT_DEFAULTS_OK;
-        *bad_txt = ptr::null();
-        *enc_fail = false;
-        for a in 1..=natts {
-            let (f, _) = crate::pg_leaf::def_att_info(rel, a)?;
-            let mut ds = SIFT_DEFAULTS_OK;
-            if (f & 1) != 0 {
-                ds = unsafe { sift_defaults_add_dropped(d, a as i16) };
-            } else if (f & 2) != 0 && (f & 4) != 0 {
-                let k = (f >> 8) as u32;
-                let mut dv: CSiftDefaultVal = unsafe { zeroed() };
-                dv.attnum = a as i16;
-                dv.kind = if k == SIFT_CELL_INT {
-                    SIFT_DEFAULT_INT
-                } else if k == SIFT_CELL_F8 {
-                    SIFT_DEFAULT_F8
-                } else {
-                    SIFT_DEFAULT_STR
-                };
-                let mut cell: CSiftCell = unsafe { zeroed() };
-                let isnull = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-                    sift_f2_pg_def_pth_op_try(
-                        3,
-                        rel,
-                        store_p.cast(),
-                        tmp,
-                        a,
-                        0,
-                        ptr::from_mut(&mut cell).cast(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        output,
-                        eb,
-                    )
-                })?;
-                dv.isnull = isnull;
-                if !isnull {
-                    if cell.tag != 0 {
-                        dv.kind = SIFT_DEFAULT_STR;
-                        dv.s = cell.xp.cast();
-                        dv.slen = cell.xplen;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let store = &mut *store_p;
+        let old = sift_r3_mcxt_switch(store.cx);
+        let mut tmp: *mut c_void = ptr::null_mut();
+        let res = (|| -> Result<(), SiftError> {
+            tmp = crate::pg_leaf::alloc_mcxt(store.cx, c"sift table defaults")?;
+            let natts = rel_natts(rel)?;
+            let d = sift_defaults_new();
+            *bad_att = 0;
+            *bad_st = SIFT_DEFAULTS_OK;
+            *bad_txt = ptr::null();
+            *enc_fail = false;
+            for a in 1..=natts {
+                let (f, _) = crate::pg_leaf::def_att_info(rel, a)?;
+                let mut ds = SIFT_DEFAULTS_OK;
+                if (f & 1) != 0 {
+                    ds = sift_defaults_add_dropped(d, a as i16);
+                } else if (f & 2) != 0 && (f & 4) != 0 {
+                    let k = (f >> 8) as u32;
+                    let mut dv: CSiftDefaultVal = zeroed();
+                    dv.attnum = a as i16;
+                    dv.kind = if k == SIFT_CELL_INT {
+                        SIFT_DEFAULT_INT
+                    } else if k == SIFT_CELL_F8 {
+                        SIFT_DEFAULT_F8
                     } else {
-                        dv.i = cell.i;
-                        dv.f = cell.f;
-                        dv.s = cell.s.cast();
-                        dv.slen = cell.slen;
+                        SIFT_DEFAULT_STR
+                    };
+                    let mut cell: CSiftCell = zeroed();
+                    let isnull = sift_pg_base::guard::host_out(false, |output, eb| {
+                        sift_f2_pg_def_pth_op_try(
+                            3,
+                            rel,
+                            store_p.cast(),
+                            tmp,
+                            a,
+                            0,
+                            ptr::from_mut(&mut cell).cast(),
+                            ptr::null_mut(),
+                            ptr::null_mut(),
+                            output,
+                            eb,
+                        )
+                    })?;
+                    dv.isnull = isnull;
+                    if !isnull {
+                        if cell.tag != 0 {
+                            dv.kind = SIFT_DEFAULT_STR;
+                            dv.s = cell.xp.cast();
+                            dv.slen = cell.xplen;
+                        } else {
+                            dv.i = cell.i;
+                            dv.f = cell.f;
+                            dv.s = cell.s.cast();
+                            dv.slen = cell.slen;
+                        }
                     }
+                    ds = sift_defaults_add(d, &dv);
                 }
-                ds = unsafe { sift_defaults_add(d, &dv) };
+                if ds != SIFT_DEFAULTS_OK {
+                    *bad_att = a;
+                    *bad_st = ds;
+                    *bad_txt = sift_defaults_status_text(ds);
+                    break;
+                }
             }
-            if ds != SIFT_DEFAULTS_OK {
-                *bad_att = a;
-                *bad_st = ds;
-                *bad_txt = sift_defaults_status_text(ds);
-                break;
+            if !tmp.is_null() {
+                pg_mcxt_delete(tmp.cast());
+                tmp = ptr::null_mut();
             }
-        }
-        if !tmp.is_null() {
-            unsafe { pg_mcxt_delete(tmp.cast()) };
-            tmp = ptr::null_mut();
-        }
-        let dr = unsafe { &*d };
-        if *bad_st == SIFT_DEFAULTS_OK && (dr.n > 0 || dr.ndropped > 0) {
-            let mut bytes = ptr::null_mut();
-            let mut len = 0u64;
-            if unsafe { sift_defaults_encode(d, &mut bytes, &mut len) } != SIFT_DEFAULTS_OK {
-                unsafe {
+            let dr = &*d;
+            if *bad_st == SIFT_DEFAULTS_OK && (dr.n > 0 || dr.ndropped > 0) {
+                let mut bytes = ptr::null_mut();
+                let mut len = 0u64;
+                if sift_defaults_encode(d, &mut bytes, &mut len) != SIFT_DEFAULTS_OK {
                     *enc_fail = true;
                     sift_defaults_free(d);
-                }
-            } else {
-                unsafe {
+                } else {
                     (*tbl_extra(store_p)).defaults = d.cast();
                     store.spec.defaults = bytes.cast();
                     store.spec.defaults_len = len;
                     store.spec.defaults_stamp = dr.stamp;
                 }
+            } else {
+                sift_defaults_free(d);
             }
-        } else {
-            unsafe { sift_defaults_free(d) };
+            Ok(())
+        })();
+        if !tmp.is_null() {
+            pg_mcxt_delete(tmp.cast());
         }
-        Ok(())
-    })();
-    if !tmp.is_null() {
-        unsafe { pg_mcxt_delete(tmp.cast()) };
+        sift_r3_mcxt_switch(old);
+        res
     }
-    unsafe { sift_r3_mcxt_switch(old) };
-    res
 }
 
 pub unsafe fn def_build_col_remap_try(
@@ -503,175 +502,166 @@ pub unsafe fn def_build_col_remap_try(
     cx: *mut sift_abi::HostMemCtx,
     out: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let m_raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_rs_tbl_f2_build_col_map(store_p, rel, part, cx, output, eb)
-    })?;
-    if m_raw.is_null() {
-        unsafe { *out = ptr::null() };
-        return Ok(());
-    }
-    let store = unsafe { &*store_p };
-    let m = unsafe { &*m_raw.cast::<CSiftF2ColMap>() };
-    let mut slen = 0u64;
-    let mut bytes = ptr::null_mut();
-    unsafe { sift_r3_part_read_section(rel, part, SEC_SCHEMA_DEFAULTS, &mut slen, &mut bytes) }?;
-    if !bytes.is_null() {
-        let mut pd = ptr::null_mut();
-        let ds = unsafe { sift_defaults_decode(bytes.cast(), slen, &mut pd) };
-        unsafe { sift_host_free(bytes) };
-        if ds != SIFT_DEFAULTS_OK {
-            let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
-            let dtxt = unsafe { cstr_str(sift_defaults_status_text(ds)) };
-            let msg = CString::new(format!(
-                "the defaults of a part of sift_table \"{rname}\" are damaged: {dtxt}"
-            ))
-            .unwrap_or_default();
-            unsafe { aux_damage_other_try(msg.as_ptr()) }?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let m_raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_rs_tbl_f2_build_col_map(store_p, rel, part, cx, output, eb)
+        })?;
+        if m_raw.is_null() {
+            *out = ptr::null();
+            return Ok(());
         }
-        let pdr = unsafe { &mut *pd };
-        for i in 0..pdr.n.max(0) as usize {
-            let e = unsafe { &mut *pdr.e.add(i) };
-            let lf = if c_int::from(e.attnum) <= store.natts {
-                unsafe { *store.att_first.add(e.attnum as usize) }
-            } else {
-                -1
-            };
-            if e.isnull
-                || lf < 0
-                || unsafe { *m.phys_col.add(lf as usize) } < 0
-                || unsafe { *m.phys_kind.add(lf as usize) } != SIFT_CELL_INT as u8
-                || unsafe { *store.kinds.add(lf as usize) } != SIFT_CELL_STR as i32
-                || (e.kind != SIFT_DEFAULT_INT
-                    && (e.kind != SIFT_DEFAULT_STR || !plain_varlena(e.s, e.slen)))
-            {
-                continue;
+        let store = &*store_p;
+        let m = &*m_raw.cast::<CSiftF2ColMap>();
+        let mut slen = 0u64;
+        let mut bytes = ptr::null_mut();
+        sift_r3_part_read_section(rel, part, SEC_SCHEMA_DEFAULTS, &mut slen, &mut bytes)?;
+        if !bytes.is_null() {
+            let mut pd = ptr::null_mut();
+            let ds = sift_defaults_decode(bytes.cast(), slen, &mut pd);
+            sift_host_free(bytes);
+            if ds != SIFT_DEFAULTS_OK {
+                let rname = cstr_str(sift_r3_host_rel_name(rel));
+                let dtxt = cstr_str(sift_defaults_status_text(ds));
+                let msg = CString::new(format!(
+                    "the defaults of a part of sift_table \"{rname}\" are damaged: {dtxt}"
+                ))
+                .unwrap_or_default();
+                aux_damage_other_try(msg.as_ptr())?;
             }
-            let mut cell: CSiftCell = unsafe { zeroed() };
-            let mut num_d = 0u64;
-            if e.kind == SIFT_DEFAULT_INT {
-                let sc = unsafe { *m.old_scale.add(lf as usize) };
-                unsafe { sift_r3_rs_num64_datum(e.i, sc, &mut num_d) }?;
-            } else {
-                let cur_cx = unsafe { sift_r3_mcxt_current() };
-                unsafe {
+            let pdr = &mut *pd;
+            for i in 0..pdr.n.max(0) as usize {
+                let e = &mut *pdr.e.add(i);
+                let lf = if c_int::from(e.attnum) <= store.natts {
+                    *store.att_first.add(e.attnum as usize)
+                } else {
+                    -1
+                };
+                if e.isnull
+                    || lf < 0
+                    || *m.phys_col.add(lf as usize) < 0
+                    || *m.phys_kind.add(lf as usize) != SIFT_CELL_INT as u8
+                    || *store.kinds.add(lf as usize) != SIFT_CELL_STR as i32
+                    || (e.kind != SIFT_DEFAULT_INT
+                        && (e.kind != SIFT_DEFAULT_STR || !plain_varlena(e.s, e.slen)))
+                {
+                    continue;
+                }
+                let mut cell: CSiftCell = zeroed();
+                let mut num_d = 0u64;
+                if e.kind == SIFT_DEFAULT_INT {
+                    let sc = *m.old_scale.add(lf as usize);
+                    sift_r3_rs_num64_datum(e.i, sc, &mut num_d)?;
+                } else {
+                    let cur_cx = sift_r3_mcxt_current();
+
                     sift_pg_base::host_result!(sift_r3_rs_num64_exc_datum(
                         e.s.cast(),
                         e.slen,
                         cur_cx,
                         &mut num_d
-                    ))
-                }?;
-            }
-            let num_ptr = num_d as usize as *mut c_void;
-            d_op(
-                10,
-                &mut CSiftF2PgIo {
-                    p0: rel.cast(),
-                    cp0: store_p.cast(),
-                    a: c_int::from(e.attnum) as u32,
-                    u0: num_d,
-                    p2: ptr::from_mut(&mut cell).cast(),
-                    ..Default::default()
-                },
-            )?;
-            if !e.s.is_null() {
-                unsafe { sift_host_free(e.s.cast_mut()) };
-            }
-            let mut eb = SiftErrBuf::zeroed();
-            let cur_cx = unsafe { sift_r3_mcxt_current() };
-            let cp = unsafe {
-                sift_host_alloc(
+                    ))?;
+                }
+                let num_ptr = num_d as usize as *mut c_void;
+                d_op(
+                    10,
+                    &mut CSiftF2PgIo {
+                        p0: rel.cast(),
+                        cp0: store_p.cast(),
+                        a: c_int::from(e.attnum) as u32,
+                        u0: num_d,
+                        p2: ptr::from_mut(&mut cell).cast(),
+                        ..Default::default()
+                    },
+                )?;
+                if !e.s.is_null() {
+                    sift_host_free(e.s.cast_mut());
+                }
+                let mut eb = SiftErrBuf::zeroed();
+                let cur_cx = sift_r3_mcxt_current();
+                let cp = sift_host_alloc(
                     cur_cx,
                     ptr::null_mut(),
                     (cell.slen as usize).max(1),
                     8,
                     false,
                     &mut eb,
-                )
-            };
-            if cp.is_null() {
-                return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-            }
-            if cell.slen > 0 {
-                unsafe {
-                    ptr::copy_nonoverlapping(cell.s.cast::<u8>(), cp.cast(), cell.slen as usize)
+                );
+                if cp.is_null() {
+                    return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+                }
+                if cell.slen > 0 {
+                    ptr::copy_nonoverlapping(cell.s.cast::<u8>(), cp.cast(), cell.slen as usize);
+                }
+                *e = CSiftDefaultVal {
+                    attnum: e.attnum,
+                    kind: SIFT_DEFAULT_STR,
+                    isnull: false,
+                    _pad0: 0,
+                    i: 0,
+                    f: 0.0,
+                    s: cp.cast(),
+                    slen: cell.slen,
+                    _pad1: 0,
                 };
+                if cell.s.cast::<c_void>() != num_ptr && !cell.s.is_null() {
+                    sift_host_free(cell.s.cast_mut());
+                }
+                sift_pg_base::guard::free_opt(num_ptr);
             }
-            *e = CSiftDefaultVal {
-                attnum: e.attnum,
-                kind: SIFT_DEFAULT_STR,
-                isnull: false,
-                _pad0: 0,
-                i: 0,
-                f: 0.0,
-                s: cp.cast(),
-                slen: cell.slen,
-                _pad1: 0,
-            };
-            if cell.s.cast::<c_void>() != num_ptr && !cell.s.is_null() {
-                unsafe { sift_host_free(cell.s.cast_mut()) };
-            }
-            if !num_ptr.is_null() {
-                unsafe { sift_host_free(num_ptr) };
-            }
-        }
-        let none: CSiftSchemaDefaults = unsafe { zeroed() };
-        let cat = unsafe { (*tbl_extra(store_p)).defaults.cast::<CSiftSchemaDefaults>() };
-        let mut bad: i16 = 0;
-        let chk =
-            unsafe { sift_defaults_check(pd, if cat.is_null() { &none } else { cat }, &mut bad) };
-        unsafe { sift_defaults_free(pd) };
-        if chk != SIFT_DEFAULTS_OK {
-            let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
-            let msg = CString::new(format!(
+            let none: CSiftSchemaDefaults = zeroed();
+            let cat = (*tbl_extra(store_p)).defaults.cast::<CSiftSchemaDefaults>();
+            let mut bad: i16 = 0;
+            let chk = sift_defaults_check(pd, if cat.is_null() { &none } else { cat }, &mut bad);
+            sift_defaults_free(pd);
+            if chk != SIFT_DEFAULTS_OK {
+                let rname = cstr_str(sift_r3_host_rel_name(rel));
+                let msg = CString::new(format!(
                     "column {bad} of sift_table \"{rname}\" has another fast default or another dropped state than a part was written under"
                 ))
                 .unwrap_or_default();
-            unsafe { aux_damage_other_try(msg.as_ptr()) }?;
-        }
-    }
-    let mut num64: *mut i16 = ptr::null_mut();
-    let cur_n = usize::from(m.cur_ncols);
-    for c in 0..cur_n {
-        if unsafe { *m.phys_col.add(c) } >= 0
-            && unsafe { *m.phys_kind.add(c) } == SIFT_CELL_INT as u8
-            && unsafe { *store.kinds.add(c) } == SIFT_CELL_STR as i32
-        {
-            if num64.is_null() {
-                let mut eb = SiftErrBuf::zeroed();
-                let p =
-                    unsafe { sift_host_alloc(cx, ptr::null_mut(), cur_n * 2, 2, false, &mut eb) };
-                if p.is_null() {
-                    return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-                }
-                unsafe { ptr::write_bytes(p.cast::<u8>(), 0xFF, cur_n * 2) };
-                num64 = p.cast();
+                aux_damage_other_try(msg.as_ptr())?;
             }
-            unsafe { *num64.add(c) = i16::from(*m.old_scale.add(c)) };
         }
-    }
-    let mut eb = SiftErrBuf::zeroed();
-    let rp = unsafe {
-        sift_host_alloc(
+        let mut num64: *mut i16 = ptr::null_mut();
+        let cur_n = usize::from(m.cur_ncols);
+        for c in 0..cur_n {
+            if *m.phys_col.add(c) >= 0
+                && *m.phys_kind.add(c) == SIFT_CELL_INT as u8
+                && *store.kinds.add(c) == SIFT_CELL_STR as i32
+            {
+                if num64.is_null() {
+                    let mut eb = SiftErrBuf::zeroed();
+                    let p = sift_host_alloc(cx, ptr::null_mut(), cur_n * 2, 2, false, &mut eb);
+                    if p.is_null() {
+                        return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+                    }
+                    ptr::write_bytes(p.cast::<u8>(), 0xFF, cur_n * 2);
+                    num64 = p.cast();
+                }
+                *num64.add(c) = i16::from(*m.old_scale.add(c));
+            }
+        }
+        let mut eb = SiftErrBuf::zeroed();
+        let rp = sift_host_alloc(
             cx,
             ptr::null_mut(),
             size_of::<CSiftColRemap>(),
             8,
             false,
             &mut eb,
-        )
-    };
-    if rp.is_null() {
-        return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-    }
-    let mut incomplete = false;
-    for c in 0..store.ncols.max(0) as usize {
-        if unsafe { *m.phys_col.add(c) } < 0 && leaf_is_path(store, c as c_int) {
-            incomplete = true;
-            break;
+        );
+        if rp.is_null() {
+            return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
         }
-    }
-    unsafe {
+        let mut incomplete = false;
+        for c in 0..store.ncols.max(0) as usize {
+            if *m.phys_col.add(c) < 0 && leaf_is_path(store, c as c_int) {
+                incomplete = true;
+                break;
+            }
+        }
+
         *rp.cast::<CSiftColRemap>() = CSiftColRemap {
             ncols: c_int::from(m.cur_ncols),
             _pad0: 0,
@@ -682,6 +672,7 @@ pub unsafe fn def_build_col_remap_try(
             _pad1: [0; 7],
         };
         *out = rp;
+
+        Ok(())
     }
-    Ok(())
 }

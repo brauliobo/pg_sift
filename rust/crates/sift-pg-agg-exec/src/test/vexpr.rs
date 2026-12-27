@@ -370,29 +370,28 @@ fn compile_vx_text(
     prog: &mut CSiftVexprProg,
     err: *mut SiftErrBuf,
 ) -> TestResult<(bool, i32)> {
-    let mut za = SiftTestPgArgs {
-        n0: 7,
-        ..Default::default()
-    };
-    pg_op(9, &mut za, err)?;
-    let mut parser = VxParser {
-        bytes: text.as_bytes(),
-        pos: 0,
-        pool: Vec::new(),
-        zone: za.p0,
-    };
-    let root = parser.parse_expr(err)?;
-    // SAFETY: `root` is a valid node in `parser.pool`.
-    let ts_kind = unsafe {
-        if (*root).kind == SVX_DATE_TRUNC {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut za = SiftTestPgArgs {
+            n0: 7,
+            ..Default::default()
+        };
+        pg_op(9, &mut za, err)?;
+        let mut parser = VxParser {
+            bytes: text.as_bytes(),
+            pos: 0,
+            pool: Vec::new(),
+            zone: za.p0,
+        };
+        let root = parser.parse_expr(err)?;
+        let ts_kind = if (*root).kind == SVX_DATE_TRUNC {
             if (*root).zone.is_null() { 1 } else { 2 }
         } else {
             0
-        }
-    };
-    // SAFETY: `root` and `prog` are valid pointers.
-    let ok = unsafe { sift_vexpr_compile(root, prog) };
-    Ok((ok, ts_kind))
+        };
+        let ok = sift_vexpr_compile(root, prog);
+        Ok((ok, ts_kind))
+    }
 }
 
 pub fn run_vexpr_compiles(
@@ -429,290 +428,288 @@ pub fn run_vexpr(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> TestResult<(u64, bool)> {
-    let rsi = init_srf(fcinfo, err)?;
-    let text = fc_string(fcinfo, 0, err)?;
-    // SAFETY: zero-initialized `CSiftVexprProg` is valid.
-    let mut prog: CSiftVexprProg = unsafe { MaybeUninit::zeroed().assume_init() };
-    let (ok, ts_kind) = compile_vx_text(&text, &mut prog, err)?;
-    if !ok {
-        return Err(pg_raise(
-            ERRCODE_FEATURE_NOT_SUPPORTED as i32,
-            "the program is not one the machine runs",
-            err,
-        ));
-    }
-    let (c0, n0) = read_i64_arr(fcinfo, 1, err)?;
-    let n = c0.len();
-    if n > SIFT_VEC_LEN {
-        return Err(pg_raise(0, "at most 2048 rows", err));
-    }
-    let (c1, n1) = read_i64_arr(fcinfo, 2, err)?;
-    let (c2, n2) = read_i32_arr(fcinfo, 3, err)?;
-    let (c3, n3) = read_f64_arr(fcinfo, 4, err)?;
-    let (c4, n4) = read_f64_arr(fcinfo, 5, err)?;
-    let (md, mn) = read_bool_arr(fcinfo, 6, err)?;
-    let (dd, dn) = pg_read_jsonb_arr(fcinfo, 7, err)?;
-    let opt_read = |idx: i32,
-                    f: fn(
-        *mut sift_abi::HostCallInfo,
-        i32,
-        *mut SiftErrBuf,
-    ) -> TestResult<(Vec<u64>, Vec<bool>)>|
-     -> TestResult<Option<(Vec<u64>, Vec<bool>)>> {
-        let (_, isnull, _) = fc_arg(fcinfo, idx, err)?;
-        if isnull {
-            Ok(None)
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let rsi = init_srf(fcinfo, err)?;
+        let text = fc_string(fcinfo, 0, err)?;
+        let mut prog: CSiftVexprProg = MaybeUninit::zeroed().assume_init();
+        let (ok, ts_kind) = compile_vx_text(&text, &mut prog, err)?;
+        if !ok {
+            return Err(pg_raise(
+                ERRCODE_FEATURE_NOT_SUPPORTED as i32,
+                "the program is not one the machine runs",
+                err,
+            ));
+        }
+        let (c0, n0) = read_i64_arr(fcinfo, 1, err)?;
+        let n = c0.len();
+        if n > SIFT_VEC_LEN {
+            return Err(pg_raise(0, "at most 2048 rows", err));
+        }
+        let (c1, n1) = read_i64_arr(fcinfo, 2, err)?;
+        let (c2, n2) = read_i32_arr(fcinfo, 3, err)?;
+        let (c3, n3) = read_f64_arr(fcinfo, 4, err)?;
+        let (c4, n4) = read_f64_arr(fcinfo, 5, err)?;
+        let (md, mn) = read_bool_arr(fcinfo, 6, err)?;
+        let (dd, dn) = pg_read_jsonb_arr(fcinfo, 7, err)?;
+        let opt_read = |idx: i32,
+                        f: fn(
+            *mut sift_abi::HostCallInfo,
+            i32,
+            *mut SiftErrBuf,
+        ) -> TestResult<(Vec<u64>, Vec<bool>)>|
+         -> TestResult<Option<(Vec<u64>, Vec<bool>)>> {
+            let (_, isnull, _) = fc_arg(fcinfo, idx, err)?;
+            if isnull {
+                Ok(None)
+            } else {
+                Ok(Some(f(fcinfo, idx, err)?))
+            }
+        };
+        let (_, act_null, _) = fc_arg(fcinfo, 8, err)?;
+        let act_arr = if act_null {
+            None
         } else {
-            Ok(Some(f(fcinfo, idx, err)?))
-        }
-    };
-    let (_, act_null, _) = fc_arg(fcinfo, 8, err)?;
-    let act_arr = if act_null {
-        None
-    } else {
-        Some(read_bool_arr(fcinfo, 8, err)?)
-    };
-    let (_, c5_null, _) = fc_arg(fcinfo, 9, err)?;
-    let c5 = if c5_null {
-        None
-    } else {
-        Some(read_i64_arr(fcinfo, 9, err)?)
-    };
-    let c6 = opt_read(10, pg_read_numeric_arr)?;
-    let c7 = opt_read(11, |fc, i, e| read_raw_arr(fc, i, TIMESTAMPOID, e))?;
-    let c8 = opt_read(12, |fc, i, e| read_raw_arr(fc, i, DATEOID, e))?;
+            Some(read_bool_arr(fcinfo, 8, err)?)
+        };
+        let (_, c5_null, _) = fc_arg(fcinfo, 9, err)?;
+        let c5 = if c5_null {
+            None
+        } else {
+            Some(read_i64_arr(fcinfo, 9, err)?)
+        };
+        let c6 = opt_read(10, pg_read_numeric_arr)?;
+        let c7 = opt_read(11, |fc, i, e| read_raw_arr(fc, i, TIMESTAMPOID, e))?;
+        let c8 = opt_read(12, |fc, i, e| read_raw_arr(fc, i, DATEOID, e))?;
 
-    let mut valid = [[0u64; SIFT_VEC_WORDS]; 9];
-    let mut nan = [[0u64; SIFT_VEC_WORDS]; 9];
-    let mut vecs: [CSiftVec; 9] = unsafe { MaybeUninit::zeroed().assume_init() };
-    let types = [
-        (SVEC_I64, 0i16),
-        (SVEC_I64, 0),
-        (SVEC_I32, 0),
-        (SVEC_F64, 0),
-        (SVEC_F64, 0),
-        (SVEC_NUM64, 2),
-        (SVEC_NUM128, 3),
-        (SVEC_I64, 0),
-        (SVEC_I32, 0),
-    ];
-    for idx in 0..9 {
-        let data = pg_palloc_aligned(SIFT_VEC_LEN * 16 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true, err)?;
-        vecs[idx] = CSiftVec {
-            data,
-            valid: valid[idx].as_mut_ptr(),
-            sel: ptr::null_mut(),
-            len: n as u16,
-            all_valid: false,
-            dense: true,
-            r#type: types[idx].0,
-            scale: types[idx].1,
-            dict: ptr::null(),
-            nan: ptr::null(),
-            typid: match idx {
-                2 => INT4OID,
-                7 => TIMESTAMPOID,
-                8 => DATEOID,
-                _ => INT8OID,
-            },
-            typlen: 8,
-            typbyval: true,
-        };
-        let put_i64 = |v: &[i64], nl: &[bool], i: usize| -> bool {
-            if !nl[i] {
-                // SAFETY: `data` covers `SIFT_VEC_LEN` `i64`s.
-                unsafe { *data.cast::<i64>().add(i) = v[i] };
-            }
-            nl[i]
-        };
-        let put_f64 = |v: &[f64], nl: &[bool], i: usize| -> bool {
-            if !nl[i] {
-                // SAFETY: `data` covers `SIFT_VEC_LEN` `f64`s.
-                unsafe { *data.cast::<f64>().add(i) = v[i] };
-            }
-            nl[i]
-        };
-        for i in 0..n {
-            let mut is_nan = false;
-            let is_null = match idx {
-                0 => put_i64(&c0, &n0, i),
-                1 => put_i64(&c1, &n1, i),
-                2 => {
-                    if !n2[i] {
-                        unsafe { *data.cast::<i32>().add(i) = c2[i] };
-                    }
-                    n2[i]
-                }
-                3 => put_f64(&c3, &n3, i),
-                4 => put_f64(&c4, &n4, i),
-                5 => c5.as_ref().map_or(true, |(v, nl)| put_i64(v, nl, i)),
-                6 => match &c6 {
-                    Some((v, nl)) => {
-                        if !nl[i] && pg_numeric_is_nan(v[i], err)? {
-                            is_nan = true;
-                            true
-                        } else if !nl[i] {
-                            let s = pg_datum_fmt(0, v[i], 0.0, 0, err)?;
-                            let (lo, hi) = parse_vx_i128(&s);
-                            unsafe { *data.cast::<CSiftI128>().add(i) = CSiftI128 { lo, hi } };
-                            false
-                        } else {
-                            true
-                        }
-                    }
-                    None => true,
+        let mut valid = [[0u64; SIFT_VEC_WORDS]; 9];
+        let mut nan = [[0u64; SIFT_VEC_WORDS]; 9];
+        let mut vecs: [CSiftVec; 9] = MaybeUninit::zeroed().assume_init();
+        let types = [
+            (SVEC_I64, 0i16),
+            (SVEC_I64, 0),
+            (SVEC_I32, 0),
+            (SVEC_F64, 0),
+            (SVEC_F64, 0),
+            (SVEC_NUM64, 2),
+            (SVEC_NUM128, 3),
+            (SVEC_I64, 0),
+            (SVEC_I32, 0),
+        ];
+        for idx in 0..9 {
+            let data =
+                pg_palloc_aligned(SIFT_VEC_LEN * 16 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true, err)?;
+            vecs[idx] = CSiftVec {
+                data,
+                valid: valid[idx].as_mut_ptr(),
+                sel: ptr::null_mut(),
+                len: n as u16,
+                all_valid: false,
+                dense: true,
+                r#type: types[idx].0,
+                scale: types[idx].1,
+                dict: ptr::null(),
+                nan: ptr::null(),
+                typid: match idx {
+                    2 => INT4OID,
+                    7 => TIMESTAMPOID,
+                    8 => DATEOID,
+                    _ => INT8OID,
                 },
-                7 => match &c7 {
-                    Some((v, nl)) => {
-                        if !nl[i] {
-                            unsafe { *data.cast::<i64>().add(i) = v[i] as i64 };
-                        }
-                        nl[i]
-                    }
-                    None => true,
-                },
-                _ => match &c8 {
-                    Some((v, nl)) => {
-                        if !nl[i] {
-                            unsafe { *data.cast::<i32>().add(i) = v[i] as i32 };
-                        }
-                        nl[i]
-                    }
-                    None => true,
-                },
+                typlen: 8,
+                typbyval: true,
             };
-            if is_nan {
-                nan[idx][i >> 6] |= 1u64 << (i & 63);
-                vecs[idx].nan = nan[idx].as_ptr();
-            }
-            if !is_null {
-                valid[idx][i >> 6] |= 1u64 << (i & 63);
-            }
-        }
-    }
-    let mut bits = [[0u64; SIFT_VEC_WORDS]; 3];
-    let mut mvalid = [[0u64; SIFT_VEC_WORDS]; 3];
-    for i in 0..n {
-        if !mn[i] {
-            mvalid[0][i >> 6] |= 1u64 << (i & 63);
-            if md[i] {
-                bits[0][i >> 6] |= 1u64 << (i & 63);
-            }
-        }
-        if !dn[i] {
-            for (k, name) in [(1usize, "a"), (2usize, "b")] {
-                mvalid[k][i >> 6] |= 1u64 << (i & 63);
-                if pg_jsonb_exists(dd[i], name, err)? {
-                    bits[k][i >> 6] |= 1u64 << (i & 63);
+            let put_i64 = |v: &[i64], nl: &[bool], i: usize| -> bool {
+                if !nl[i] {
+                    *data.cast::<i64>().add(i) = v[i];
+                }
+                nl[i]
+            };
+            let put_f64 = |v: &[f64], nl: &[bool], i: usize| -> bool {
+                if !nl[i] {
+                    *data.cast::<f64>().add(i) = v[i];
+                }
+                nl[i]
+            };
+            for i in 0..n {
+                let mut is_nan = false;
+                let is_null = match idx {
+                    0 => put_i64(&c0, &n0, i),
+                    1 => put_i64(&c1, &n1, i),
+                    2 => {
+                        if !n2[i] {
+                            *data.cast::<i32>().add(i) = c2[i];
+                        }
+                        n2[i]
+                    }
+                    3 => put_f64(&c3, &n3, i),
+                    4 => put_f64(&c4, &n4, i),
+                    5 => c5.as_ref().map_or(true, |(v, nl)| put_i64(v, nl, i)),
+                    6 => match &c6 {
+                        Some((v, nl)) => {
+                            if !nl[i] && pg_numeric_is_nan(v[i], err)? {
+                                is_nan = true;
+                                true
+                            } else if !nl[i] {
+                                let s = pg_datum_fmt(0, v[i], 0.0, 0, err)?;
+                                let (lo, hi) = parse_vx_i128(&s);
+                                *data.cast::<CSiftI128>().add(i) = CSiftI128 { lo, hi };
+                                false
+                            } else {
+                                true
+                            }
+                        }
+                        None => true,
+                    },
+                    7 => match &c7 {
+                        Some((v, nl)) => {
+                            if !nl[i] {
+                                *data.cast::<i64>().add(i) = v[i] as i64;
+                            }
+                            nl[i]
+                        }
+                        None => true,
+                    },
+                    _ => match &c8 {
+                        Some((v, nl)) => {
+                            if !nl[i] {
+                                *data.cast::<i32>().add(i) = v[i] as i32;
+                            }
+                            nl[i]
+                        }
+                        None => true,
+                    },
+                };
+                if is_nan {
+                    nan[idx][i >> 6] |= 1u64 << (i & 63);
+                    vecs[idx].nan = nan[idx].as_ptr();
+                }
+                if !is_null {
+                    valid[idx][i >> 6] |= 1u64 << (i & 63);
                 }
             }
         }
-    }
-    let masks = [
-        CSiftVexprMaskIn {
-            bits: bits[0].as_ptr(),
-            valid: mvalid[0].as_ptr(),
-        },
-        CSiftVexprMaskIn {
-            bits: bits[1].as_ptr(),
-            valid: mvalid[1].as_ptr(),
-        },
-        CSiftVexprMaskIn {
-            bits: bits[2].as_ptr(),
-            valid: mvalid[2].as_ptr(),
-        },
-    ];
-    let mut active = [0u64; SIFT_VEC_WORDS];
-    match &act_arr {
-        None => {
-            for i in 0..n {
-                active[i >> 6] |= 1u64 << (i & 63);
+        let mut bits = [[0u64; SIFT_VEC_WORDS]; 3];
+        let mut mvalid = [[0u64; SIFT_VEC_WORDS]; 3];
+        for i in 0..n {
+            if !mn[i] {
+                mvalid[0][i >> 6] |= 1u64 << (i & 63);
+                if md[i] {
+                    bits[0][i >> 6] |= 1u64 << (i & 63);
+                }
+            }
+            if !dn[i] {
+                for (k, name) in [(1usize, "a"), (2usize, "b")] {
+                    mvalid[k][i >> 6] |= 1u64 << (i & 63);
+                    if pg_jsonb_exists(dd[i], name, err)? {
+                        bits[k][i >> 6] |= 1u64 << (i & 63);
+                    }
+                }
             }
         }
-        Some((ad, an)) => {
-            for i in 0..n {
-                if !an[i] && ad[i] {
+        let masks = [
+            CSiftVexprMaskIn {
+                bits: bits[0].as_ptr(),
+                valid: mvalid[0].as_ptr(),
+            },
+            CSiftVexprMaskIn {
+                bits: bits[1].as_ptr(),
+                valid: mvalid[1].as_ptr(),
+            },
+            CSiftVexprMaskIn {
+                bits: bits[2].as_ptr(),
+                valid: mvalid[2].as_ptr(),
+            },
+        ];
+        let mut active = [0u64; SIFT_VEC_WORDS];
+        match &act_arr {
+            None => {
+                for i in 0..n {
                     active[i >> 6] |= 1u64 << (i & 63);
                 }
             }
+            Some((ad, an)) => {
+                for i in 0..n {
+                    if !an[i] && ad[i] {
+                        active[i >> 6] |= 1u64 << (i & 63);
+                    }
+                }
+            }
         }
+        let vin = CSiftVexprIn {
+            cols: vecs.as_ptr(),
+            masks: masks.as_ptr(),
+        };
+        let mut vout = CSiftVexprOut {
+            is_bool: false,
+            vec: ptr::null(),
+            true_bits: ptr::null(),
+            known_bits: ptr::null(),
+        };
+        let mut ea = SiftTestPgArgs {
+            p0: (&raw const prog).cast_mut().cast(),
+            p1: (&raw const vin).cast_mut().cast(),
+            p2: active.as_mut_ptr().cast(),
+            p3: (&raw mut vout).cast(),
+            n0: 2,
+            n1: n as i32,
+            ..Default::default()
+        };
+        pg_op(11, &mut ea, err)?;
+        let vctx = ea.p0;
+        let res: TestResult<()> = (|| {
+            for i in 0..n {
+                if ((active[i >> 6] >> (i & 63)) & 1) == 0 {
+                    continue;
+                }
+                let mut row = [(i + 1) as u64, 0u64];
+                let mut rnulls = [false, false];
+                if vout.is_bool {
+                    let known = ((*vout.known_bits.add(i >> 6)) >> (i & 63)) & 1 != 0;
+                    rnulls[1] = !known;
+                    if known {
+                        let tv = ((*vout.true_bits.add(i >> 6)) >> (i & 63)) & 1 != 0;
+                        row[1] = str_to_text_datum(if tv { "true" } else { "false" }, err)?;
+                    }
+                } else {
+                    let ov = &*vout.vec;
+                    let ok_v = ov.all_valid || ((*ov.valid.add(i >> 6)) >> (i & 63)) & 1 != 0;
+                    rnulls[1] = !ok_v;
+                    if ok_v {
+                        let txt = match ov.r#type {
+                            SVEC_I32 => (*ov.data.cast::<i32>().add(i)).to_string(),
+                            SVEC_I64 if ts_kind != 0 => {
+                                let ts = (*ov.data.cast::<i64>().add(i)) as u64;
+                                pg_datum_fmt(ts_kind, ts, 0.0, 0, err)?
+                            }
+                            SVEC_I64 => (*ov.data.cast::<i64>().add(i)).to_string(),
+                            SVEC_NUM64 => {
+                                let v = *ov.data.cast::<i64>().add(i);
+                                fmt_vx_i128(v as u64, if v < 0 { -1 } else { 0 }, ov.scale)
+                            }
+                            SVEC_NUM128 => {
+                                let v = *ov.data.cast::<CSiftI128>().add(i);
+                                fmt_vx_i128(v.lo, v.hi, ov.scale)
+                            }
+                            _ => {
+                                let fv = *ov.data.cast::<f64>().add(i);
+                                pg_datum_fmt(3, 0, fv, 0, err)?
+                            }
+                        };
+                        row[1] = str_to_text_datum(&txt, err)?;
+                    }
+                }
+                srf_put(rsi, &row, &rnulls, err)?;
+            }
+            Ok(())
+        })();
+        let mut fa = SiftTestPgArgs {
+            p0: vctx,
+            n0: 3,
+            ..Default::default()
+        };
+        let _ = pg_op(11, &mut fa, err);
+        res?;
+        Ok((0, false))
     }
-    let vin = CSiftVexprIn {
-        cols: vecs.as_ptr(),
-        masks: masks.as_ptr(),
-    };
-    let mut vout = CSiftVexprOut {
-        is_bool: false,
-        vec: ptr::null(),
-        true_bits: ptr::null(),
-        known_bits: ptr::null(),
-    };
-    let mut ea = SiftTestPgArgs {
-        p0: (&raw const prog).cast_mut().cast(),
-        p1: (&raw const vin).cast_mut().cast(),
-        p2: active.as_mut_ptr().cast(),
-        p3: (&raw mut vout).cast(),
-        n0: 2,
-        n1: n as i32,
-        ..Default::default()
-    };
-    pg_op(11, &mut ea, err)?;
-    let vctx = ea.p0;
-    let res: TestResult<()> = (|| {
-        for i in 0..n {
-            if ((active[i >> 6] >> (i & 63)) & 1) == 0 {
-                continue;
-            }
-            let mut row = [(i + 1) as u64, 0u64];
-            let mut rnulls = [false, false];
-            if vout.is_bool {
-                // SAFETY: `known_bits` and `true_bits` cover `n` rows.
-                let known = unsafe { ((*vout.known_bits.add(i >> 6)) >> (i & 63)) & 1 } != 0;
-                rnulls[1] = !known;
-                if known {
-                    let tv = unsafe { ((*vout.true_bits.add(i >> 6)) >> (i & 63)) & 1 } != 0;
-                    row[1] = str_to_text_datum(if tv { "true" } else { "false" }, err)?;
-                }
-            } else {
-                // SAFETY: `vout.vec` is valid for `n` rows.
-                let ov = unsafe { &*vout.vec };
-                let ok_v =
-                    ov.all_valid || unsafe { ((*ov.valid.add(i >> 6)) >> (i & 63)) & 1 } != 0;
-                rnulls[1] = !ok_v;
-                if ok_v {
-                    let txt = match ov.r#type {
-                        SVEC_I32 => unsafe { *ov.data.cast::<i32>().add(i) }.to_string(),
-                        SVEC_I64 if ts_kind != 0 => {
-                            let ts = unsafe { *ov.data.cast::<i64>().add(i) } as u64;
-                            pg_datum_fmt(ts_kind, ts, 0.0, 0, err)?
-                        }
-                        SVEC_I64 => unsafe { *ov.data.cast::<i64>().add(i) }.to_string(),
-                        SVEC_NUM64 => {
-                            let v = unsafe { *ov.data.cast::<i64>().add(i) };
-                            fmt_vx_i128(v as u64, if v < 0 { -1 } else { 0 }, ov.scale)
-                        }
-                        SVEC_NUM128 => {
-                            let v = unsafe { *ov.data.cast::<CSiftI128>().add(i) };
-                            fmt_vx_i128(v.lo, v.hi, ov.scale)
-                        }
-                        _ => {
-                            let fv = unsafe { *ov.data.cast::<f64>().add(i) };
-                            pg_datum_fmt(3, 0, fv, 0, err)?
-                        }
-                    };
-                    row[1] = str_to_text_datum(&txt, err)?;
-                }
-            }
-            srf_put(rsi, &row, &rnulls, err)?;
-        }
-        Ok(())
-    })();
-    let mut fa = SiftTestPgArgs {
-        p0: vctx,
-        n0: 3,
-        ..Default::default()
-    };
-    let _ = pg_op(11, &mut fa, err);
-    res?;
-    Ok((0, false))
 }

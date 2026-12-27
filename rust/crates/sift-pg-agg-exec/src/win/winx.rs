@@ -207,19 +207,18 @@ impl Drop for RsWinx {
 impl RsWinx {
     #[inline]
     unsafe fn vec_i64(v_ptr: *const CSiftVec, r: usize) -> Option<i64> {
-        // SAFETY: `v_ptr` is valid.
-        let v = unsafe { &*v_ptr };
-        // SAFETY: `v` covers row `r`.
-        if !unsafe { crate::common::vec_is_valid(v, r) } {
-            return None;
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let v = &*v_ptr;
+            if !crate::common::vec_is_valid(v, r) {
+                return None;
+            }
+            Some(if v.r#type == SVEC_I32 {
+                i64::from(*v.data.cast::<i32>().add(r))
+            } else {
+                *v.data.cast::<i64>().add(r)
+            })
         }
-        Some(if v.r#type == SVEC_I32 {
-            // SAFETY: `v.data` holds `i32`s.
-            i64::from(unsafe { *v.data.cast::<i32>().add(r) })
-        } else {
-            // SAFETY: `v.data` holds `i64`s.
-            unsafe { *v.data.cast::<i64>().add(r) }
-        })
     }
 
     #[inline]
@@ -230,38 +229,30 @@ impl RsWinx {
     }
 
     unsafe fn cell_at(arg_type: u32, v_ptr: *const CSiftVec, r: usize) -> WinxCell {
-        // SAFETY: `v_ptr` is valid.
-        let v = unsafe { &*v_ptr };
-        // SAFETY: checks NaN and validity.
-        if unsafe { Self::vec_nan_at(v, r) } {
-            return WinxCell {
-                nan: true,
-                ..WinxCell::default()
-            };
-        }
-        // SAFETY: checks validity.
-        if !unsafe { crate::common::vec_is_valid(v, r) } {
-            return WinxCell::null_cell();
-        }
-        match arg_type {
-            SVEC_F64 => {
-                // SAFETY: `v.data` holds `f64`s.
-                let bits = unsafe { *v.data.cast::<f64>().add(r) }.to_bits();
-                WinxCell::from_i128(i128::from(bits))
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let v = &*v_ptr;
+            if Self::vec_nan_at(v, r) {
+                return WinxCell {
+                    nan: true,
+                    ..WinxCell::default()
+                };
             }
-            SVEC_NUM128 => {
-                // SAFETY: `v.data` holds `CSiftI128`s.
-                let p = unsafe { &*v.data.cast::<CSiftI128>().add(r) };
-                let x = (((p.hi as u64 as u128) << 64) | u128::from(p.lo)) as i128;
-                WinxCell::from_i128(x)
+            if !crate::common::vec_is_valid(v, r) {
+                return WinxCell::null_cell();
             }
-            SVEC_I32 => {
-                // SAFETY: `v.data` holds `i32`s.
-                WinxCell::from_i128(i128::from(unsafe { *v.data.cast::<i32>().add(r) }))
-            }
-            _ => {
-                // SAFETY: `v.data` holds `i64`s.
-                WinxCell::from_i128(i128::from(unsafe { *v.data.cast::<i64>().add(r) }))
+            match arg_type {
+                SVEC_F64 => {
+                    let bits = (*v.data.cast::<f64>().add(r)).to_bits();
+                    WinxCell::from_i128(i128::from(bits))
+                }
+                SVEC_NUM128 => {
+                    let p = &*v.data.cast::<CSiftI128>().add(r);
+                    let x = (((p.hi as u64 as u128) << 64) | u128::from(p.lo)) as i128;
+                    WinxCell::from_i128(x)
+                }
+                SVEC_I32 => WinxCell::from_i128(i128::from(*v.data.cast::<i32>().add(r))),
+                _ => WinxCell::from_i128(i128::from(*v.data.cast::<i64>().add(r))),
             }
         }
     }
@@ -389,110 +380,101 @@ impl RsWinx {
     }
 
     pub unsafe fn row_fold(&mut self, r: usize) -> Result<(), SiftError> {
-        let nf = self.funcs.len();
-        for f in 0..nf {
-            let fn_spec = self.funcs[f];
-            if !winx_is_state(fn_spec.kind) {
-                continue;
-            }
-            if fn_spec.kind == SWX_FIRST_VALUE {
-                if !self.fs[f].have_first {
-                    // SAFETY: `batch_arg[f]` is valid.
-                    self.fs[f].first =
-                        unsafe { Self::cell_at(fn_spec.arg_type, self.batch_arg[f], r) };
-                    self.fs[f].have_first = true;
-                    self.fs[f].dirty = true;
-                }
-                continue;
-            }
-            if fn_spec.filter >= 0 {
-                let fbits = self.batch_filter[fn_spec.filter as usize];
-                // SAFETY: `fbits` covers word `r >> 6`.
-                let word = unsafe { *fbits.add(r >> 6) };
-                if ((word >> (r & 63)) & 1) == 0 {
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            let nf = self.funcs.len();
+            for f in 0..nf {
+                let fn_spec = self.funcs[f];
+                if !winx_is_state(fn_spec.kind) {
                     continue;
                 }
-            }
-            if fn_spec.kind == SWX_COUNT_STAR {
-                self.fs[f].n += 1;
-                self.fs[f].dirty = true;
-                continue;
-            }
-            // SAFETY: `batch_arg[f]` is valid.
-            let v = unsafe { &*self.batch_arg[f] };
-            // SAFETY: checks NaN and validity.
-            if unsafe { Self::vec_nan_at(v, r) } {
-                self.fs[f].nans += 1;
-                self.fs[f].dirty = true;
-                continue;
-            }
-            // SAFETY: checks validity.
-            if !unsafe { crate::common::vec_is_valid(v, r) } {
-                continue;
-            }
-            if fn_spec.kind == SWX_COUNT {
-                self.fs[f].n += 1;
-                self.fs[f].dirty = true;
-                continue;
-            }
-            let s = &mut self.fs[f];
-            let is_sum = fn_spec.kind == SWX_SUM || fn_spec.kind == SWX_AVG;
-            let is_min = fn_spec.kind == SWX_MIN;
-            match fn_spec.arg_type {
-                SVEC_F64 => {
-                    // SAFETY: `v.data` holds `f64`s.
-                    let x = unsafe { *v.data.cast::<f64>().add(r) };
-                    if winx_is_var(fn_spec.kind) {
-                        // SAFETY: pure Rust FFI.
-                        if !unsafe { sift_winvar_f64_add(&raw mut s.vf, x) } {
-                            return Err(range_error("value out of range: overflow"));
-                        }
-                    } else if is_sum && s.n == 0 {
-                        s.f = x;
-                    } else if is_sum {
-                        let res = s.f + x;
-                        if res.is_infinite() && !s.f.is_infinite() && !x.is_infinite() {
-                            return Err(range_error("value out of range: overflow"));
-                        }
-                        s.f = res;
-                    } else if s.n == 0 || f8_takes(x, s.f, is_min) {
-                        s.f = x;
+                if fn_spec.kind == SWX_FIRST_VALUE {
+                    if !self.fs[f].have_first {
+                        self.fs[f].first = Self::cell_at(fn_spec.arg_type, self.batch_arg[f], r);
+                        self.fs[f].have_first = true;
+                        self.fs[f].dirty = true;
+                    }
+                    continue;
+                }
+                if fn_spec.filter >= 0 {
+                    let fbits = self.batch_filter[fn_spec.filter as usize];
+                    let word = *fbits.add(r >> 6);
+                    if ((word >> (r & 63)) & 1) == 0 {
+                        continue;
                     }
                 }
-                SVEC_NUM128 => {
-                    // SAFETY: `v.data` holds `CSiftI128`s.
-                    let p = unsafe { &*v.data.cast::<CSiftI128>().add(r) };
-                    let x = (((p.hi as u64 as u128) << 64) | u128::from(p.lo)) as i128;
-                    if s.n == 0 || if is_min { x < s.ext } else { x > s.ext } {
-                        s.ext = x;
-                    }
+                if fn_spec.kind == SWX_COUNT_STAR {
+                    self.fs[f].n += 1;
+                    self.fs[f].dirty = true;
+                    continue;
                 }
-                _ => {
-                    let x = if fn_spec.arg_type == SVEC_I32 {
-                        // SAFETY: `v.data` holds `i32`s.
-                        i64::from(unsafe { *v.data.cast::<i32>().add(r) })
-                    } else {
-                        // SAFETY: `v.data` holds `i64`s.
-                        unsafe { *v.data.cast::<i64>().add(r) }
-                    };
-                    if winx_is_var(fn_spec.kind) {
-                        // SAFETY: pure Rust FFI.
-                        if !unsafe { sift_winvar_int_add(&raw mut s.vi, x) } {
-                            return Err(range_error(
-                                "window: the sum of squares needs more than 256 bits",
-                            ));
+                let v = &*self.batch_arg[f];
+                if Self::vec_nan_at(v, r) {
+                    self.fs[f].nans += 1;
+                    self.fs[f].dirty = true;
+                    continue;
+                }
+                if !crate::common::vec_is_valid(v, r) {
+                    continue;
+                }
+                if fn_spec.kind == SWX_COUNT {
+                    self.fs[f].n += 1;
+                    self.fs[f].dirty = true;
+                    continue;
+                }
+                let s = &mut self.fs[f];
+                let is_sum = fn_spec.kind == SWX_SUM || fn_spec.kind == SWX_AVG;
+                let is_min = fn_spec.kind == SWX_MIN;
+                match fn_spec.arg_type {
+                    SVEC_F64 => {
+                        let x = *v.data.cast::<f64>().add(r);
+                        if winx_is_var(fn_spec.kind) {
+                            if !sift_winvar_f64_add(&raw mut s.vf, x) {
+                                return Err(range_error("value out of range: overflow"));
+                            }
+                        } else if is_sum && s.n == 0 {
+                            s.f = x;
+                        } else if is_sum {
+                            let res = s.f + x;
+                            if res.is_infinite() && !s.f.is_infinite() && !x.is_infinite() {
+                                return Err(range_error("value out of range: overflow"));
+                            }
+                            s.f = res;
+                        } else if s.n == 0 || f8_takes(x, s.f, is_min) {
+                            s.f = x;
                         }
-                    } else if is_sum {
-                        s.sum = s.sum.wrapping_add(i128::from(x));
-                    } else if s.n == 0 || if is_min { x < s.i } else { x > s.i } {
-                        s.i = x;
+                    }
+                    SVEC_NUM128 => {
+                        let p = &*v.data.cast::<CSiftI128>().add(r);
+                        let x = (((p.hi as u64 as u128) << 64) | u128::from(p.lo)) as i128;
+                        if s.n == 0 || if is_min { x < s.ext } else { x > s.ext } {
+                            s.ext = x;
+                        }
+                    }
+                    _ => {
+                        let x = if fn_spec.arg_type == SVEC_I32 {
+                            i64::from(*v.data.cast::<i32>().add(r))
+                        } else {
+                            *v.data.cast::<i64>().add(r)
+                        };
+                        if winx_is_var(fn_spec.kind) {
+                            if !sift_winvar_int_add(&raw mut s.vi, x) {
+                                return Err(range_error(
+                                    "window: the sum of squares needs more than 256 bits",
+                                ));
+                            }
+                        } else if is_sum {
+                            s.sum = s.sum.wrapping_add(i128::from(x));
+                        } else if s.n == 0 || if is_min { x < s.i } else { x > s.i } {
+                            s.i = x;
+                        }
                     }
                 }
+                s.n += 1;
+                s.dirty = true;
             }
-            s.n += 1;
-            s.dirty = true;
+            Ok(())
         }
-        Ok(())
     }
 
     pub unsafe fn row_cells(&mut self, r: usize) {

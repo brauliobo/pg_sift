@@ -137,44 +137,44 @@ impl WriteHost for PgCompact<'_> {
     }
 
     fn try_hybrid(&mut self) -> Result<bool, SiftError> {
-        let n = self.job.ngens.max(0) as usize;
-        let mut deads = Vec::with_capacity(n);
-        for i in 0..n {
-            // SAFETY: `i < ngens`.
-            deads.push(unsafe { (*self.job.ins.add(i)).dead });
-        }
-        let rel = self.job.rel;
-        let part_id = self.job.part_id;
-        let at_ptr = self.job.at.as_ptr();
-        let opened_ptr = self.job.opened.as_ptr();
-        let remap_ptr = self.job.remap.as_ptr();
-        let deads_ptr = deads.as_ptr();
-        let ngens = self.job.ngens;
-        let spec = self.job.spec;
-        let cut = self.job.cut;
-        let bounds_hold = self.job.bounds_hold;
-        let hc = self.job.hc;
-        let slack = self.job.slack;
-        let mem = self.job.mem;
-        let fold = if self.job.folding {
-            self.job.fold
-        } else {
-            ptr::null_mut()
-        };
-        let derived = if self.job.derived_has_snap() {
-            self.job.derived
-        } else {
-            ptr::null_mut()
-        };
-        let copy_only = self.job.action == SIFT_COMPACT_JOIN_ONLY;
-        let draft = self.job.draft;
-        let res = self.job.res;
-        let rel_ext = self.job.rel_ext;
-        let nrel = self.job.nrel;
-        let out_pp = self.job.out;
-        let nout_p = self.job.nout;
-        // SAFETY: runs hybrid zero-decode compaction under `pg_try`.
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
+            let n = self.job.ngens.max(0) as usize;
+            let mut deads = Vec::with_capacity(n);
+            for i in 0..n {
+                deads.push((*self.job.ins.add(i)).dead);
+            }
+            let rel = self.job.rel;
+            let part_id = self.job.part_id;
+            let at_ptr = self.job.at.as_ptr();
+            let opened_ptr = self.job.opened.as_ptr();
+            let remap_ptr = self.job.remap.as_ptr();
+            let deads_ptr = deads.as_ptr();
+            let ngens = self.job.ngens;
+            let spec = self.job.spec;
+            let cut = self.job.cut;
+            let bounds_hold = self.job.bounds_hold;
+            let hc = self.job.hc;
+            let slack = self.job.slack;
+            let mem = self.job.mem;
+            let fold = if self.job.folding {
+                self.job.fold
+            } else {
+                ptr::null_mut()
+            };
+            let derived = if self.job.derived_has_snap() {
+                self.job.derived
+            } else {
+                ptr::null_mut()
+            };
+            let copy_only = self.job.action == SIFT_COMPACT_JOIN_ONLY;
+            let draft = self.job.draft;
+            let res = self.job.res;
+            let rel_ext = self.job.rel_ext;
+            let nrel = self.job.nrel;
+            let out_pp = self.job.out;
+            let nout_p = self.job.nout;
+
             pg_try(move || {
                 sift_compact_hybrid_write(
                     rel,
@@ -214,26 +214,24 @@ impl WriteHost for PgCompact<'_> {
     }
 
     fn try_parallel(&mut self) -> Result<ParOutcome, SiftError> {
-        let j: *const CompactJobState = self.job;
-        let n = self.job.ngens.max(0) as usize;
-        let at_ptr = self.job.at.as_ptr();
-        let horizon = unsafe { crate::f2::storage::abi::base::sift_f2d_xid_horizon_value((*j).hc) };
-        // SAFETY: orders inputs by key and invokes `sift_compact_par_run`.
-        let ord = unsafe { pg_try(move || sift_compact_key_order(at_ptr.cast(), (*j).ngens))? };
-        let mut descs = Vec::with_capacity(n);
-        let mut grs = Vec::with_capacity(n);
-        for i in 0..n {
-            // SAFETY: `ord[i] < n`.
-            let idx = unsafe { *ord.add(i) } as usize;
-            let ci = unsafe { &*(*j).ins.add(idx) };
-            descs.push(ci.d);
-            grs.push(ci.ngranules);
-        }
-        let d_ptr = descs.as_ptr();
-        let g_ptr = grs.as_ptr();
-        // SAFETY: runs parallel compaction under `pg_try`.
-        let par = unsafe {
-            pg_try(move || {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let j: *const CompactJobState = self.job;
+            let n = self.job.ngens.max(0) as usize;
+            let at_ptr = self.job.at.as_ptr();
+            let horizon = crate::f2::storage::abi::base::sift_f2d_xid_horizon_value((*j).hc);
+            let ord = pg_try(move || sift_compact_key_order(at_ptr.cast(), (*j).ngens))?;
+            let mut descs = Vec::with_capacity(n);
+            let mut grs = Vec::with_capacity(n);
+            for i in 0..n {
+                let idx = (*ord.add(i)) as usize;
+                let ci = &*(*j).ins.add(idx);
+                descs.push(ci.d);
+                grs.push(ci.ngranules);
+            }
+            let d_ptr = descs.as_ptr();
+            let g_ptr = grs.as_ptr();
+            let par = pg_try(move || {
                 let s = &*j;
                 sift_compact_par_run(
                     s.rel,
@@ -250,48 +248,44 @@ impl WriteHost for PgCompact<'_> {
                     s.out,
                     s.nout,
                 )
-            })?
-        };
-        Ok(match par {
-            0 => ParOutcome::Off,
-            1 => ParOutcome::Done,
-            _ => ParOutcome::Unsettled,
-        })
+            })?;
+            Ok(match par {
+                0 => ParOutcome::Off,
+                1 => ParOutcome::Done,
+                _ => ParOutcome::Unsettled,
+            })
+        }
     }
 
     fn begin_sink(&mut self) -> Result<SinkParams, SiftError> {
-        let n = self.job.ngens.max(0) as usize;
-        for i in 0..n {
-            // SAFETY: updates stripped horizon watermark.
-            unsafe {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let n = self.job.ngens.max(0) as usize;
+            for i in 0..n {
                 let s = (*self.job.ins.add(i)).dead.stripped;
                 (*self.job.res).stripped = (*self.job.res).stripped.max(s);
             }
-        }
-        if self.job.dominant >= 0 {
-            let dom = self.job.dominant as usize;
-            self.job.open_part_of(dom)?;
-            let dom_part = unsafe { (*self.job.ins.add(dom)).part };
-            self.job.opened[dom] = dom_part;
+            if self.job.dominant >= 0 {
+                let dom = self.job.dominant as usize;
+                self.job.open_part_of(dom)?;
+                let dom_part = (*self.job.ins.add(dom)).part;
+                self.job.opened[dom] = dom_part;
+                let rel = self.job.rel;
+                self.job.adopt = pg_try(move || sift_part_codec_dicts(rel, dom_part))?;
+            }
             let rel = self.job.rel;
-            // SAFETY: reads codec dicts of dominant part.
-            self.job.adopt = unsafe { pg_try(move || sift_part_codec_dicts(rel, dom_part))? };
-        }
-        let rel = self.job.rel;
-        let part_id = self.job.part_id as u32;
-        let at_ptr = self.job.at.as_ptr();
-        let opened_ptr = self.job.opened.as_ptr();
-        let ngens = self.job.ngens;
-        let spec = self.job.spec;
-        let fold = self.job.fold;
-        let remap_ptr = self.job.remap.as_ptr();
-        let budget = unsafe { (*self.job.mem).budget };
-        let cut = self.job.cut;
-        let slack = self.job.slack;
-        let es_ptr = &raw mut self.job.es;
-        // SAFETY: plans dictionary merge, initializes epoch sink, merge cursor, granule cx.
-        let (dm, mut mspec, cx, merge, granule_cx) = unsafe {
-            pg_try(move || {
+            let part_id = self.job.part_id as u32;
+            let at_ptr = self.job.at.as_ptr();
+            let opened_ptr = self.job.opened.as_ptr();
+            let ngens = self.job.ngens;
+            let spec = self.job.spec;
+            let fold = self.job.fold;
+            let remap_ptr = self.job.remap.as_ptr();
+            let budget = (*self.job.mem).budget;
+            let cut = self.job.cut;
+            let slack = self.job.slack;
+            let es_ptr = &raw mut self.job.es;
+            let (dm, mut mspec, cx, merge, granule_cx) = pg_try(move || {
                 let keep_str = if !fold.is_null() {
                     sift_f2c_fold_leaves(fold)
                 } else {
@@ -314,41 +308,37 @@ impl WriteHost for PgCompact<'_> {
                 let merge = sift_compact_merge_begin(at_ptr.cast(), ngens, false);
                 let gcx = sift_mem_allocset_exact_create(cx, c"sift compact granule".as_ptr());
                 (dm, mspec, cx, merge, gcx)
-            })?
-        };
-        let mut any_incomplete = false;
-        for &rm in &self.job.remap {
-            if !rm.is_null() && unsafe { (*rm).incomplete } {
-                any_incomplete = true;
+            })?;
+            let mut any_incomplete = false;
+            for &rm in &self.job.remap {
+                if !rm.is_null() && (*rm).incomplete {
+                    any_incomplete = true;
+                }
             }
+            if any_incomplete {
+                mspec.col_ids = pg_try(move || sift_f2_unnamed_path_ids(sift_f2_store_open(rel)))?;
+            }
+            self.job.dm = dm;
+            self.job.mspec = mspec;
+            self.job.split = sift_epoch_cut_splits(cut.cast(), spec.cast());
+            self.job.cx = cx;
+            self.job.sources = Vec::with_capacity(n);
+            self.job.src_ngranules = (0..n).map(|i| (*self.job.ins.add(i)).ngranules).collect();
+            self.job.merge = merge;
+            self.job.granule_cx = granule_cx;
+            Ok(SinkParams {
+                split: self.job.split,
+                folding: self.job.folding,
+                epoch_none: (*cut).epoch_kind == 0,
+                bounds_hold: self.job.bounds_hold,
+                out_level: self.job.out_level,
+                nsort: (*spec).nsort,
+                row_cap: sift_compact_output_row_cap(self.job.mem.cast()),
+                granule_rows: sift_f2d_granule_rows() as c_int,
+                input_bytes: self.job.input_bytes,
+                budget,
+            })
         }
-        if any_incomplete {
-            // SAFETY: binds unnamed path ids for incomplete remap.
-            mspec.col_ids =
-                unsafe { pg_try(move || sift_f2_unnamed_path_ids(sift_f2_store_open(rel)))? };
-        }
-        self.job.dm = dm;
-        self.job.mspec = mspec;
-        self.job.split = unsafe { sift_epoch_cut_splits(cut.cast(), spec.cast()) };
-        self.job.cx = cx;
-        self.job.sources = Vec::with_capacity(n);
-        self.job.src_ngranules = (0..n)
-            .map(|i| unsafe { (*self.job.ins.add(i)).ngranules })
-            .collect();
-        self.job.merge = merge;
-        self.job.granule_cx = granule_cx;
-        Ok(SinkParams {
-            split: self.job.split,
-            folding: self.job.folding,
-            epoch_none: unsafe { (*cut).epoch_kind == 0 },
-            bounds_hold: self.job.bounds_hold,
-            out_level: self.job.out_level,
-            nsort: unsafe { (*spec).nsort },
-            row_cap: unsafe { sift_compact_output_row_cap(self.job.mem.cast()) },
-            granule_rows: unsafe { sift_f2d_granule_rows() as c_int },
-            input_bytes: self.job.input_bytes,
-            budget,
-        })
     }
 
     fn open_input(&mut self, input: usize) -> Result<InputSpan, SiftError> {

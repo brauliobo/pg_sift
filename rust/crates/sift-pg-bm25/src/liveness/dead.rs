@@ -143,7 +143,7 @@ unsafe extern "C" fn dead_term_cb(
     }
 }
 
-unsafe fn dead_window_rs(ds: &mut DeadScanCtx, last: bool) -> Result<(), SiftStatus> {
+fn dead_window_rs(ds: &mut DeadScanCtx, last: bool) -> Result<(), SiftStatus> {
     ds.slot = 0;
     ds.is_last = last;
     ds.next_counts.clear();

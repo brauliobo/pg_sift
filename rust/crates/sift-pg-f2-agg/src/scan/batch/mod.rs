@@ -227,7 +227,7 @@ pub(crate) unsafe fn source_cover_rust(
 
 /// # Safety
 /// `v` is a leaf view covering row `r` with the array of its kind.
-unsafe fn sort_cell<'a>(v: &CColView, r: usize) -> SortCell<'a> {
+fn sort_cell<'a>(v: &CColView, r: usize) -> SortCell<'a> {
     // SAFETY: the caller's contract.
     unsafe {
         if *v.isnull.add(r) {

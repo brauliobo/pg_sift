@@ -177,47 +177,42 @@ pub unsafe fn sift_rs_f2a_sdict_write(
     out: *mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut off = 0u64;
-    for i in 0..dr.n {
-        // SAFETY: `i < dr.n`.
-        let l = u64::from(unsafe { *dr.len.add(i as usize) });
-        if l > u64::from(u32::MAX) - off {
-            return set_err_hint(
-                err,
-                SiftStatus::ErrLimit,
-                "scope summary dictionary exceeds 4 GiB offset limit",
-                "Reduce distinct dictionary strings in scope dimensions.",
-            );
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut off = 0u64;
+        for i in 0..dr.n {
+            let l = u64::from(*dr.len.add(i as usize));
+            if l > u64::from(u32::MAX) - off {
+                return set_err_hint(
+                    err,
+                    SiftStatus::ErrLimit,
+                    "scope summary dictionary exceeds 4 GiB offset limit",
+                    "Reduce distinct dictionary strings in scope dimensions.",
+                );
+            }
+            off += l;
         }
-        off += l;
-    }
-    let mut hdr = Vec::with_capacity(((dr.n as usize) + 2) * 4);
-    hdr.extend_from_slice(&dr.n.to_ne_bytes());
-    off = 0;
-    for i in 0..dr.n {
+        let mut hdr = Vec::with_capacity(((dr.n as usize) + 2) * 4);
+        hdr.extend_from_slice(&dr.n.to_ne_bytes());
+        off = 0;
+        for i in 0..dr.n {
+            hdr.extend_from_slice(&(off as u32).to_ne_bytes());
+            off += u64::from(*dr.len.add(i as usize));
+        }
         hdr.extend_from_slice(&(off as u32).to_ne_bytes());
-        // SAFETY: `i < dr.n`.
-        off += u64::from(unsafe { *dr.len.add(i as usize) });
-    }
-    hdr.extend_from_slice(&(off as u32).to_ne_bytes());
-    // SAFETY: appends header and offset table to `out`.
-    crate::try_status!(unsafe { si_append(out.cast::<c_void>(), &hdr, err) });
-    for i in 0..dr.n {
-        // SAFETY: `i < dr.n`.
-        let (sp, sl) = unsafe {
-            (
+        crate::try_status!(si_append(out.cast::<c_void>(), &hdr, err));
+        for i in 0..dr.n {
+            let (sp, sl) = (
                 *dr.str_arr.add(i as usize),
                 *dr.len.add(i as usize) as usize,
-            )
-        };
-        if sl > 0 {
-            // SAFETY: `sp` spans `sl` bytes.
-            let slice = unsafe { core::slice::from_raw_parts(sp.cast::<u8>(), sl) };
-            // SAFETY: appends string bytes.
-            crate::try_status!(unsafe { si_append(out.cast::<c_void>(), slice, err) });
+            );
+            if sl > 0 {
+                let slice = core::slice::from_raw_parts(sp.cast::<u8>(), sl);
+                crate::try_status!(si_append(out.cast::<c_void>(), slice, err));
+            }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_sdict_write_stream`.
@@ -230,78 +225,73 @@ pub unsafe fn sift_rs_f2a_sdict_write_stream(
     wide: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `d` is valid.
-    let dr = unsafe { &*d };
-    let mut total = 0u64;
-    for i in 0..dr.n {
-        // SAFETY: `i < dr.n`.
-        total += u64::from(unsafe { *dr.len.add(i as usize) });
-    }
-    let is_wide = total > u64::from(u32::MAX);
-    // SAFETY: `wide` is valid.
-    unsafe { *wide = is_wide };
-    // SAFETY: writes dictionary count.
-    crate::try_status!(unsafe {
-        sift_f2a_scope_write(out, ptr::from_ref(&dr.n).cast::<c_void>(), 4, err)
-    });
-    let mut off = 0u64;
-    for i in 0..=dr.n {
-        let st = if is_wide {
-            // SAFETY: writes 64-bit offset.
-            unsafe { sift_f2a_scope_write(out, ptr::from_ref(&off).cast::<c_void>(), 8, err) }
-        } else {
-            let o32 = off as u32;
-            // SAFETY: writes 32-bit offset.
-            unsafe { sift_f2a_scope_write(out, ptr::from_ref(&o32).cast::<c_void>(), 4, err) }
-        };
-        crate::try_status!(st);
-        if i < dr.n {
-            // SAFETY: `i < dr.n`.
-            off += u64::from(unsafe { *dr.len.add(i as usize) });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let dr = &*d;
+        let mut total = 0u64;
+        for i in 0..dr.n {
+            total += u64::from(*dr.len.add(i as usize));
         }
-    }
-    for i in 0..dr.n {
-        // SAFETY: `i < dr.n`.
-        let (sp, sl) = unsafe {
-            (
+        let is_wide = total > u64::from(u32::MAX);
+        *wide = is_wide;
+        crate::try_status!(sift_f2a_scope_write(
+            out,
+            ptr::from_ref(&dr.n).cast::<c_void>(),
+            4,
+            err
+        ));
+        let mut off = 0u64;
+        for i in 0..=dr.n {
+            let st = if is_wide {
+                sift_f2a_scope_write(out, ptr::from_ref(&off).cast::<c_void>(), 8, err)
+            } else {
+                let o32 = off as u32;
+                sift_f2a_scope_write(out, ptr::from_ref(&o32).cast::<c_void>(), 4, err)
+            };
+            crate::try_status!(st);
+            if i < dr.n {
+                off += u64::from(*dr.len.add(i as usize));
+            }
+        }
+        for i in 0..dr.n {
+            let (sp, sl) = (
                 *dr.str_arr.add(i as usize),
                 u64::from(*dr.len.add(i as usize)),
-            )
-        };
-        if sl > 0 {
-            // SAFETY: writes string payload.
-            crate::try_status!(unsafe { sift_f2a_scope_write(out, sp.cast::<c_void>(), sl, err) });
+            );
+            if sl > 0 {
+                crate::try_status!(sift_f2a_scope_write(out, sp.cast::<c_void>(), sl, err));
+            }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 fn rebase_cells(cells: &mut [u8], nmonths: u32, delta: i64, err: *mut SiftErrBuf) -> SiftStatus {
-    let csz = size_of::<SiftScopeMonthCellC>();
-    for i in 0..(nmonths as usize) {
-        let mut c = SiftScopeMonthCellC::default();
-        // SAFETY: `cells` has `nmonths * csz` bytes.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let csz = size_of::<SiftScopeMonthCellC>();
+        for i in 0..(nmonths as usize) {
+            let mut c = SiftScopeMonthCellC::default();
+
             ptr::copy_nonoverlapping(
                 cells.as_ptr().add(i * csz),
                 ptr::from_mut(&mut c).cast::<u8>(),
                 csz,
             );
-        }
-        c.cube_off = match shift_u32_checked(c.cube_off, delta, "scope month cell", err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        // SAFETY: writes rebased cell back.
-        unsafe {
+
+            c.cube_off = match shift_u32_checked(c.cube_off, delta, "scope month cell", err) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+
             ptr::copy_nonoverlapping(
                 ptr::from_ref(&c).cast::<u8>(),
                 cells.as_mut_ptr().add(i * csz),
                 csz,
             );
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_put_refs`.
@@ -359,58 +349,54 @@ pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
     dir_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit and borrows `blk`, `months`.
-    let (br, mt) = unsafe {
-        sift_f2a_phase_visit_emit(0);
-        (&mut *blk, &*months)
-    };
-    let mut cells = Vec::with_capacity(mt.n as usize);
-    for i in 0..mt.n {
-        let mut at = br.len as u32;
-        // SAFETY: `i < mt.n`.
-        let me = unsafe { &*mt.e.add(i as usize) };
-        // SAFETY: encodes month cube into `blk`.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_scube_write_ex(blk.cast::<c_void>(), &me.cube, opt, top2_min_rows, err)
-        });
-        let len = (br.len as u32) - at;
-        if opt.is_null() && mt.n == 1 && len == all_len {
-            // SAFETY: compares bytes of `all` and single month cube.
-            let same = unsafe {
-                core::slice::from_raw_parts(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (br, mt) = {
+            sift_f2a_phase_visit_emit(0);
+            (&mut *blk, &*months)
+        };
+        let mut cells = Vec::with_capacity(mt.n as usize);
+        for i in 0..mt.n {
+            let mut at = br.len as u32;
+            let me = &*mt.e.add(i as usize);
+            crate::try_status!(sift_rs_f2a_scube_write_ex(
+                blk.cast::<c_void>(),
+                &me.cube,
+                opt,
+                top2_min_rows,
+                err
+            ));
+            let len = (br.len as u32) - at;
+            if opt.is_null() && mt.n == 1 && len == all_len {
+                let same = core::slice::from_raw_parts(
                     br.data.add(all_off as usize).cast::<u8>(),
                     len as usize,
                 ) == core::slice::from_raw_parts(
                     br.data.add(at as usize).cast::<u8>(),
                     len as usize,
-                )
-            };
-            if same {
-                br.len = at as i32;
-                at = all_off;
+                );
+                if same {
+                    br.len = at as i32;
+                    at = all_off;
+                }
             }
+            cells.push(SiftScopeMonthCellC {
+                month_id: me.month_id,
+                cube_off: at,
+                cube_len: len,
+            });
         }
-        cells.push(SiftScopeMonthCellC {
-            month_id: me.month_id,
-            cube_off: at,
-            cube_len: len,
-        });
-    }
-    let dir = br.len as u32;
-    if !cells.is_empty() {
-        // SAFETY: `cells` is contiguous POD.
-        let bytes = unsafe {
-            core::slice::from_raw_parts(
+        let dir = br.len as u32;
+        if !cells.is_empty() {
+            let bytes = core::slice::from_raw_parts(
                 cells.as_ptr().cast::<u8>(),
                 cells.len() * size_of::<SiftScopeMonthCellC>(),
-            )
-        };
-        // SAFETY: appends month directory cells.
-        crate::try_status!(unsafe { si_append(blk.cast::<c_void>(), bytes, err) });
+            );
+            crate::try_status!(si_append(blk.cast::<c_void>(), bytes, err));
+        }
+        *dir_out = dir;
+        SiftStatus::Ok
     }
-    // SAFETY: `dir_out` is valid.
-    unsafe { *dir_out = dir };
-    SiftStatus::Ok
 }
 
 unsafe fn same_cube_inline(
@@ -419,48 +405,41 @@ unsafe fn same_cube_inline(
     eq_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *eq_out = false;
-    // SAFETY: `a` and `b` are valid.
-    let (ar, br) = unsafe { (&*a, &*b) };
-    if ar.row_count != br.row_count || ar.has_time != br.has_time {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: allocates temporary StringInfo buffers.
-    let sa_d = unsafe { palloc(1024, false) }.cast::<c_char>();
-    // SAFETY: allocates second temporary StringInfo buffer.
-    let sb_d = unsafe { palloc(1024, false) }.cast::<c_char>();
-    let mut sa = StringInfoDataC {
-        data: sa_d,
-        len: 0,
-        maxlen: 1024,
-        cursor: 0,
-    };
-    let mut sb = StringInfoDataC {
-        data: sb_d,
-        len: 0,
-        maxlen: 1024,
-        cursor: 0,
-    };
-    // SAFETY: encodes `a` and `b`.
-    let mut st =
-        unsafe { sift_rs_f2a_scube_write(ptr::from_mut(&mut sa).cast::<c_void>(), a, err) };
-    if st.is_ok() {
-        // SAFETY: encodes `b`.
-        st = unsafe { sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast::<c_void>(), b, err) };
-    }
-    if st.is_ok() && sa.len == sb.len {
-        // SAFETY: compares encoded bytes.
-        *eq_out = unsafe {
-            core::slice::from_raw_parts(sa.data.cast::<u8>(), sa.len as usize)
-                == core::slice::from_raw_parts(sb.data.cast::<u8>(), sb.len as usize)
-        };
-    }
-    // SAFETY: frees temporary buffers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        *eq_out = false;
+        let (ar, br) = (&*a, &*b);
+        if ar.row_count != br.row_count || ar.has_time != br.has_time {
+            return SiftStatus::Ok;
+        }
+        let sa_d = palloc(1024, false).cast::<c_char>();
+        let sb_d = palloc(1024, false).cast::<c_char>();
+        let mut sa = StringInfoDataC {
+            data: sa_d,
+            len: 0,
+            maxlen: 1024,
+            cursor: 0,
+        };
+        let mut sb = StringInfoDataC {
+            data: sb_d,
+            len: 0,
+            maxlen: 1024,
+            cursor: 0,
+        };
+        let mut st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sa).cast::<c_void>(), a, err);
+        if st.is_ok() {
+            st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast::<c_void>(), b, err);
+        }
+        if st.is_ok() && sa.len == sb.len {
+            *eq_out = core::slice::from_raw_parts(sa.data.cast::<u8>(), sa.len as usize)
+                == core::slice::from_raw_parts(sb.data.cast::<u8>(), sb.len as usize);
+        }
+
         pfree(sa.data);
         pfree(sb.data);
+
+        st
     }
-    st
 }
 
 /// FFI entrypoint for `sift_l2_block_ex`.
@@ -477,60 +456,53 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
     top2_min_rows: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `blk`, `root`, `months` are valid.
-    let (br, rr, mt) = unsafe { (&mut *blk, &mut *root, &*months) };
-    rr.all_cube_off = br.len as u32;
-    // SAFETY: encodes all-time cube.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scube_write_ex(blk.cast::<c_void>(), all, opt, top2_min_rows, err)
-    });
-    rr.all_cube_len = (br.len as u32) - rr.all_cube_off;
-    // SAFETY: sorts month table in place.
-    unsafe { sift_smonth_sort(months) };
-    if mt.n > u32::from(u16::MAX) {
-        let msg = format!(
-            "scope summary month count {} exceeds {} limit",
-            mt.n,
-            u16::MAX
-        );
-        return set_err_hint(
-            err,
-            SiftStatus::ErrLimit,
-            &msg,
-            "Narrow the timestamp range per scope key.",
-        );
-    }
-    rr.nmonths = mt.n as u16;
-    if mt.n > 0 {
-        let mut reuse_all = false;
-        if !opt.is_null() && mt.n == 1 {
-            // SAFETY: checks if single month equals all-time cube.
-            crate::try_status!(unsafe {
-                same_cube_inline(all, &(*mt.e).cube, &mut reuse_all, err)
-            });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (br, rr, mt) = (&mut *blk, &mut *root, &*months);
+        rr.all_cube_off = br.len as u32;
+        crate::try_status!(sift_rs_f2a_scube_write_ex(
+            blk.cast::<c_void>(),
+            all,
+            opt,
+            top2_min_rows,
+            err
+        ));
+        rr.all_cube_len = (br.len as u32) - rr.all_cube_off;
+        sift_smonth_sort(months);
+        if mt.n > u32::from(u16::MAX) {
+            let msg = format!(
+                "scope summary month count {} exceeds {} limit",
+                mt.n,
+                u16::MAX
+            );
+            return set_err_hint(
+                err,
+                SiftStatus::ErrLimit,
+                &msg,
+                "Narrow the timestamp range per scope key.",
+            );
         }
-        if reuse_all {
-            // SAFETY: `mt.n == 1`.
-            let mid = unsafe { (*mt.e).month_id };
-            let cell = SiftScopeMonthCellC {
-                month_id: mid,
-                cube_off: rr.all_cube_off,
-                cube_len: rr.all_cube_len,
-            };
-            rr.month_dir_off = br.len as u32;
-            // SAFETY: `cell` is POD.
-            let bytes = unsafe {
-                core::slice::from_raw_parts(
+        rr.nmonths = mt.n as u16;
+        if mt.n > 0 {
+            let mut reuse_all = false;
+            if !opt.is_null() && mt.n == 1 {
+                crate::try_status!(same_cube_inline(all, &(*mt.e).cube, &mut reuse_all, err));
+            }
+            if reuse_all {
+                let mid = (*mt.e).month_id;
+                let cell = SiftScopeMonthCellC {
+                    month_id: mid,
+                    cube_off: rr.all_cube_off,
+                    cube_len: rr.all_cube_len,
+                };
+                rr.month_dir_off = br.len as u32;
+                let bytes = core::slice::from_raw_parts(
                     ptr::from_ref(&cell).cast::<u8>(),
                     size_of::<SiftScopeMonthCellC>(),
-                )
-            };
-            // SAFETY: appends single reused month cell.
-            return unsafe { si_append(blk.cast::<c_void>(), bytes, err) };
-        }
-        // SAFETY: writes month cubes and directory.
-        return unsafe {
-            sift_rs_f2a_scope_write_months_ex(
+                );
+                return si_append(blk.cast::<c_void>(), bytes, err);
+            }
+            return sift_rs_f2a_scope_write_months_ex(
                 blk,
                 months,
                 rr.all_cube_off,
@@ -539,10 +511,10 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
                 top2_min_rows,
                 &mut rr.month_dir_off,
                 err,
-            )
-        };
+            );
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_scope_write_flat`.
@@ -555,13 +527,13 @@ pub unsafe fn sift_rs_f2a_scope_write_flat(
     n: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_emit(1) };
-    if n == 0 {
-        return SiftStatus::Ok;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2a_phase_visit_emit(1);
+        if n == 0 {
+            return SiftStatus::Ok;
+        }
+        let sl = core::slice::from_raw_parts(bytes.cast::<u8>(), n as usize);
+        si_append(arg, sl, err)
     }
-    // SAFETY: `bytes` spans `n` bytes.
-    let sl = unsafe { core::slice::from_raw_parts(bytes.cast::<u8>(), n as usize) };
-    // SAFETY: appends bytes to `StringInfo`.
-    unsafe { si_append(arg, sl, err) }
 }

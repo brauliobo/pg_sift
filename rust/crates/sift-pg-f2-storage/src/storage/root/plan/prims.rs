@@ -479,7 +479,7 @@ pub(super) unsafe fn sift_f2s3_cost_pages_fetched(
     unsafe { leaf::f2r_pages_fetched(root.cast(), path, pages_total, index_pages) }
 }
 
-pub(super) unsafe fn sift_f2s3_cost_visit() {
+pub(super) fn sift_f2s3_cost_visit() {
     unsafe { leaf::f2r_cost_visit() };
 }
 

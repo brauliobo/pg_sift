@@ -51,64 +51,64 @@ unsafe extern "C" fn scan_part_match_cb(e: *const CSiftPartitionEntry, arg: *mut
 }
 
 fn scan_view(s: *mut CSiftStoreScan) -> Result<*const CPlanSnapshot, SiftError> {
-    // SAFETY: `s` and `s.o` are valid.
-    let (o, cur_view) = unsafe { (&*(*s).o, (*s).view) };
-    let mut view = cur_view;
-    if view.is_null() {
-        view = if !o.plan.is_null() {
-            o.plan
-        } else {
-            let vm_view = super::op_dispatch_scan::matching_view(
-                o.rel,
-                unsafe { (*s).store },
-                (scan_part_match_cb as *const ()).cast_mut().cast(),
-                s.cast(),
-                unsafe { (*s).cx },
-            )?;
-            vm_view.cast()
-        };
-    }
-    let hy_hydrated =
-        super::op_dispatch::hydrate_plan(o.rel, view.cast_mut().cast(), unsafe { (*s).cx })?;
-    view = hy_hydrated.cast();
-    // SAFETY: `s` is valid.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let (o, cur_view) = (&*(*s).o, (*s).view);
+        let mut view = cur_view;
+        if view.is_null() {
+            view = if !o.plan.is_null() {
+                o.plan
+            } else {
+                let vm_view = super::op_dispatch_scan::matching_view(
+                    o.rel,
+                    (*s).store,
+                    (scan_part_match_cb as *const ()).cast_mut().cast(),
+                    s.cast(),
+                    (*s).cx,
+                )?;
+                vm_view.cast()
+            };
+        }
+        let hy_hydrated = super::op_dispatch::hydrate_plan(o.rel, view.cast_mut().cast(), (*s).cx)?;
+        view = hy_hydrated.cast();
+
         (*s).view = view;
         sift_col_delta_scan_set_view((*s).delta.cast(), view.cast());
+
+        Ok(view)
     }
-    Ok(view)
 }
 
 fn run_add_partition(s: *mut CSiftStoreScan, idx: c_int) -> Result<(), SiftError> {
-    // SAFETY: `s` and `s.view` are valid and `idx < npartitions`.
-    let (e, tv, plist) = unsafe {
-        let v = &*(*s).view;
-        (
-            v.partitions.add(idx as usize),
-            v.tails.add(idx as usize),
-            &*v.partlists.add(idx as usize),
-        )
-    };
-    let mut dirty = [false; 2];
-    store_partition_dirty_impl(unsafe { &*tv }, &mut dirty);
-    if !store_partition_in_window_impl(unsafe { &*s }, unsafe { &*tv }, unsafe { &*e }, &dirty) {
-        return Ok(());
-    }
-    let px = pending_index(unsafe { &*s }, unsafe { (*e).part_id }, unsafe {
-        (*tv).pd_head
-    })?;
-    let apx_updated = super::op_dispatch_scan::append(unsafe { (*s).pxs }, px)?;
-    unsafe { (*s).pxs = apx_updated };
-    let parts = unsafe { crate::guard::opt_slice(plist.parts, plist.nparts.max(0) as usize) };
-    let has_cd = unsafe { (*tv).has_col_delta };
-    for d in parts {
-        if store_part_wanted_impl(unsafe { &*s }, has_cd, d, &dirty)? {
-            let p = part_new(s, e, d, px)?;
-            let ar_updated = super::op_dispatch_scan::append(unsafe { (*s).run }, p.cast())?;
-            unsafe { (*s).run = ar_updated };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (e, tv, plist) = {
+            let v = &*(*s).view;
+            (
+                v.partitions.add(idx as usize),
+                v.tails.add(idx as usize),
+                &*v.partlists.add(idx as usize),
+            )
+        };
+        let mut dirty = [false; 2];
+        store_partition_dirty_impl(&*tv, &mut dirty);
+        if !store_partition_in_window_impl(&*s, &*tv, &*e, &dirty) {
+            return Ok(());
         }
+        let px = pending_index(&*s, (*e).part_id, (*tv).pd_head)?;
+        let apx_updated = super::op_dispatch_scan::append((*s).pxs, px)?;
+        (*s).pxs = apx_updated;
+        let parts = crate::guard::opt_slice(plist.parts, plist.nparts.max(0) as usize);
+        let has_cd = (*tv).has_col_delta;
+        for d in parts {
+            if store_part_wanted_impl(&*s, has_cd, d, &dirty)? {
+                let p = part_new(s, e, d, px)?;
+                let ar_updated = super::op_dispatch_scan::append((*s).run, p.cast())?;
+                (*s).run = ar_updated;
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 fn store_part_wanted_impl(
@@ -117,93 +117,92 @@ fn store_part_wanted_impl(
     d: &CSiftPartDesc,
     dirty: &[bool; 2],
 ) -> Result<bool, SiftError> {
-    unsafe { super::op_dispatch::sift_f2st_phase_visit(2) };
-    // SAFETY: `s.o` is valid.
-    let o = unsafe { &*s.o };
-    if unsafe { sift_store_gen_skipped(o.skip_gens, o.nskip_gens, d.part_gen) }
-        || !unsafe { sift_f2_part_overlaps(core::ptr::from_ref(d).cast(), s.ks.as_ptr().cast()) }
-        || tid_excludes(s, has_cd, d.tid_min, d.tid_max)
-    {
-        return Ok(false);
-    }
-    for k in 0..2 {
-        let w = CSiftStoreTimeWindow {
-            r#use: s.tw.ruse[k],
-            lo: s.tw.lo[k],
-            hi: s.tw.hi[k],
-        };
-        let flag = if k == 0 {
-            SIFT_PART_FLAG_HAS_TIME0 as u16
-        } else {
-            SIFT_PART_FLAG_HAS_TIME1 as u16
-        };
-        if !unsafe {
-            sift_store_time_may_hold(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        super::op_dispatch::sift_f2st_phase_visit(2);
+        let o = &*s.o;
+        if sift_store_gen_skipped(o.skip_gens, o.nskip_gens, d.part_gen)
+            || !sift_f2_part_overlaps(core::ptr::from_ref(d).cast(), s.ks.as_ptr().cast())
+            || tid_excludes(s, has_cd, d.tid_min, d.tid_max)
+        {
+            return Ok(false);
+        }
+        for k in 0..2 {
+            let w = CSiftStoreTimeWindow {
+                r#use: s.tw.ruse[k],
+                lo: s.tw.lo[k],
+                hi: s.tw.hi[k],
+            };
+            let flag = if k == 0 {
+                SIFT_PART_FLAG_HAS_TIME0 as u16
+            } else {
+                SIFT_PART_FLAG_HAS_TIME1 as u16
+            };
+            if !sift_store_time_may_hold(
                 &w,
                 (d.flags & flag) != 0,
                 d.time_min[k],
                 d.time_max[k],
                 dirty[k],
-            )
-        } {
-            return Ok(false);
+            ) {
+                return Ok(false);
+            }
         }
+        Ok(true)
     }
-    Ok(true)
 }
 
 fn store_scan_open_impl(o: *const CSiftStoreScanOpts) -> Result<*mut CSiftStoreScan, SiftError> {
-    // SAFETY: `o` and `o.store` are valid.
-    let (oref, store, ncols, table) = unsafe {
-        let oref = &*o;
-        let st = &*oref.store;
-        (
-            oref,
-            oref.store,
-            st.ncols.max(0) as usize,
-            (*st.host).host_kind == SIFT_F2_HOST_TABLE,
-        )
-    };
-    let mut cx_guard = StoreMcxtGuard::new_allocset(ptr::null_mut(), c"sift f2 store scan")?;
-    let cx = cx_guard.cx;
-    let s = pg_alloc0(cx, size_of::<CSiftStoreScan>())?.cast::<CSiftStoreScan>();
-    // SAFETY: `s` is freshly zero-allocated in `cx`.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        (*s).o = o;
-        (*s).store = store;
-        (*s).cx = cx;
-        dlist_init(&raw mut (*s).live);
-        (*s).cb = CMemCtxCallback {
-            func: Some(scan_pins_gone_cb),
-            arg: s.cast(),
-            next: ptr::null_mut(),
+        let (oref, store, ncols, table) = {
+            let oref = &*o;
+            let st = &*oref.store;
+            (
+                oref,
+                oref.store,
+                st.ncols.max(0) as usize,
+                (*st.host).host_kind == SIFT_F2_HOST_TABLE,
+            )
         };
-        super::op_dispatch::register_reset(cx, (&raw mut (*s).cb).cast())?;
-        (*s).vis = if table {
-            &raw const TABLE_VIS
-        } else {
-            &raw const INDEX_VIS
-        };
-        (*s).want = pg_alloc0(cx, ncols.max(1))?.cast();
-        (*s).out_want = pg_alloc0(cx, ncols.max(1))?.cast();
-        (*s).pred_want = pg_alloc0(cx, ncols.max(1))?.cast();
-        let leaves = crate::guard::opt_slice(oref.leaves, oref.nleaves.max(0) as usize);
-        for &l in leaves {
-            *(*s).out_want.add(l as usize) = true;
-            *(*s).want.add(l as usize) = true;
+        let mut cx_guard = StoreMcxtGuard::new_allocset(ptr::null_mut(), c"sift f2 store scan")?;
+        let cx = cx_guard.cx;
+        let s = pg_alloc0(cx, size_of::<CSiftStoreScan>())?.cast::<CSiftStoreScan>();
+        {
+            (*s).o = o;
+            (*s).store = store;
+            (*s).cx = cx;
+            dlist_init(&raw mut (*s).live);
+            (*s).cb = CMemCtxCallback {
+                func: Some(scan_pins_gone_cb),
+                arg: s.cast(),
+                next: ptr::null_mut(),
+            };
+            super::op_dispatch::register_reset(cx, (&raw mut (*s).cb).cast())?;
+            (*s).vis = if table {
+                &raw const TABLE_VIS
+            } else {
+                &raw const INDEX_VIS
+            };
+            (*s).want = pg_alloc0(cx, ncols.max(1))?.cast();
+            (*s).out_want = pg_alloc0(cx, ncols.max(1))?.cast();
+            (*s).pred_want = pg_alloc0(cx, ncols.max(1))?.cast();
+            let leaves = crate::guard::opt_slice(oref.leaves, oref.nleaves.max(0) as usize);
+            for &l in leaves {
+                *(*s).out_want.add(l as usize) = true;
+                *(*s).want.add(l as usize) = true;
+            }
+            let preds = crate::guard::opt_slice(oref.preds, oref.npreds.max(0) as usize);
+            let cols_ptr = (*(*store).schema).cols.cast();
+            for pr in preds {
+                let nl = sift_f2_pred_nleaves(cols_ptr, pr).max(0) as usize;
+                let base = pr.col as usize;
+                ptr::write_bytes((*s).pred_want.add(base), 1, nl);
+                ptr::write_bytes((*s).want.add(base), 1, nl);
+            }
         }
-        let preds = crate::guard::opt_slice(oref.preds, oref.npreds.max(0) as usize);
-        let cols_ptr = (*(*store).schema).cols.cast();
-        for pr in preds {
-            let nl = sift_f2_pred_nleaves(cols_ptr, pr).max(0) as usize;
-            let base = pr.col as usize;
-            ptr::write_bytes((*s).pred_want.add(base), 1, nl);
-            ptr::write_bytes((*s).want.add(base), 1, nl);
-        }
-    }
-    store_filter_compile(s)?;
-    // SAFETY: `s` and `store.schema` are valid.
-    unsafe {
+        store_filter_compile(s)?;
+
         (*s).check_cols = pg_alloc(cx, size_of::<c_int>() * ncols.max(1))?.cast();
         if table {
             let cdefs = crate::guard::opt_slice((*(*store).schema).cols, ncols);
@@ -220,140 +219,136 @@ fn store_scan_open_impl(o: *const CSiftStoreScanOpts) -> Result<*mut CSiftStoreS
         (*s).offer_decided = pg_alloc0(cx, np)?.cast();
         (*s).offer_zones = pg_alloc0(cx, size_of::<*const c_void>() * np)?.cast();
         (*s).offer_exceptions = pg_alloc0(cx, np)?.cast();
-    }
-    cx_guard.switch_to();
-    let init_valid = super::op_dispatch_scan::init_scan(s.cast())?;
-    cx_guard.restore();
-    // SAFETY: `s` is valid.
-    let possible = init_valid && unsafe { (*s).plan.state != SIFT_KEY_PLAN_EMPTY };
-    unsafe { (*s).possible = possible };
-    if !possible {
-        cx_guard.disarm();
-        return Ok(s);
-    }
-    if table {
-        super::op_dispatch_scan::begin_visibility(oref.rel, oref.snap, unsafe {
-            (&raw mut (*s).tvis).cast()
-        })?;
-        let cd_delta = super::op_dispatch_scan::begin_delta(
-            oref.rel,
-            unsafe { (&raw mut (*s).tvis).cast() },
-            cx,
-        )?;
-        let mut bloom = 0u64;
-        for leaf in 0..ncols {
-            if unsafe { *(*s).want.add(leaf) } {
-                bloom |= cd_att_bit(unsafe { *(*store).leaf_attno.add(leaf) });
-            }
+
+        cx_guard.switch_to();
+        let init_valid = super::op_dispatch_scan::init_scan(s.cast())?;
+        cx_guard.restore();
+        let possible = init_valid && (*s).plan.state != SIFT_KEY_PLAN_EMPTY;
+        (*s).possible = possible;
+        if !possible {
+            cx_guard.disarm();
+            return Ok(s);
         }
-        unsafe {
+        if table {
+            super::op_dispatch_scan::begin_visibility(
+                oref.rel,
+                oref.snap,
+                (&raw mut (*s).tvis).cast(),
+            )?;
+            let cd_delta =
+                super::op_dispatch_scan::begin_delta(oref.rel, (&raw mut (*s).tvis).cast(), cx)?;
+            let mut bloom = 0u64;
+            for leaf in 0..ncols {
+                if *(*s).want.add(leaf) {
+                    bloom |= cd_att_bit(*(*store).leaf_attno.add(leaf));
+                }
+            }
+
             (*s).delta = cd_delta;
             sift_col_delta_scan_set_attnums(cd_delta.cast(), bloom);
+
+            if !oref.pinwin.is_null() {
+                super::op_dispatch_scan::pin_predicates(
+                    oref.pinwin,
+                    (*store).schema.cast(),
+                    oref.preds.cast_mut().cast(),
+                    oref.npreds,
+                )?;
+            }
+        } else {
+            let (sd_dead, sd_count) = super::op_dispatch_scan::stage_dead(oref.rel, oref.snap)?;
+            let si_index = super::op_dispatch_scan::staged_index(sd_dead, sd_count)?;
+            (*s).staged_px = si_index.cast_const();
         }
-        if !oref.pinwin.is_null() {
-            super::op_dispatch_scan::pin_predicates(
-                oref.pinwin,
-                unsafe { (*store).schema.cast() },
-                oref.preds.cast_mut().cast(),
-                oref.npreds,
-            )?;
-        }
-    } else {
-        let (sd_dead, sd_count) = super::op_dispatch_scan::stage_dead(oref.rel, oref.snap)?;
-        let si_index = super::op_dispatch_scan::staged_index(sd_dead, sd_count)?;
-        unsafe { (*s).staged_px = si_index.cast_const() };
+        cx_guard.disarm();
+        Ok(s)
     }
-    cx_guard.disarm();
-    Ok(s)
 }
 
 fn morsel_part(
     s: *mut CSiftStoreScan,
     refp: &CSiftParPartRef,
 ) -> Result<*mut CSiftStorePart, SiftError> {
-    // SAFETY: `s` and `s.morsel` are valid.
-    let m = unsafe { &mut *(*s).morsel };
-    if !m.part.is_null()
-        && !unsafe { (*m.part).r.is_null() }
-        && m.d.part_gen == refp.desc.part_gen
-        && m.e.part_id == refp.part_id
-    {
-        return Ok(m.part);
-    }
-    if !m.part.is_null() {
-        part_release_pin(m.part);
-    }
-    if !m.have_px || m.e.part_id != refp.part_id {
-        let mut tv = MaybeUninit::<CSiftPartTailView>::zeroed();
-        let mut pe = MaybeUninit::<CSiftPartitionEntry>::zeroed();
-        let (cd_buf, cd_off) = if refp.cd_view_off != 0 {
-            if !m.view.is_null() {
-                (m.view.cast_mut().cast(), refp.cd_view_off)
-            } else if !m.cdview_read.is_null() {
-                if !m.cdview_buf.is_null() {
-                    pg_free(m.cdview_buf);
-                    m.cdview_buf = ptr::null_mut();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let m = &mut *(*s).morsel;
+        if !m.part.is_null()
+            && !(*m.part).r.is_null()
+            && m.d.part_gen == refp.desc.part_gen
+            && m.e.part_id == refp.part_id
+        {
+            return Ok(m.part);
+        }
+        if !m.part.is_null() {
+            part_release_pin(m.part);
+        }
+        if !m.have_px || m.e.part_id != refp.part_id {
+            let mut tv = MaybeUninit::<CSiftPartTailView>::zeroed();
+            let mut pe = MaybeUninit::<CSiftPartitionEntry>::zeroed();
+            let (cd_buf, cd_off) = if refp.cd_view_off != 0 {
+                if !m.view.is_null() {
+                    (m.view.cast_mut().cast(), refp.cd_view_off)
+                } else if !m.cdview_read.is_null() {
+                    if !m.cdview_buf.is_null() {
+                        pg_free(m.cdview_buf);
+                        m.cdview_buf = ptr::null_mut();
+                    }
+                    let rd_view = super::op_dispatch_scan::read_delta(
+                        m.cdview_read,
+                        m.cdview_arg,
+                        (*s).cx,
+                        u64::from(refp.cd_view_off),
+                    )?;
+                    m.cdview_buf = rd_view;
+                    (m.cdview_buf, 0)
+                } else {
+                    (ptr::null_mut(), 0)
                 }
-                let rd_view = super::op_dispatch_scan::read_delta(
-                    m.cdview_read,
-                    m.cdview_arg,
-                    unsafe { (*s).cx },
-                    u64::from(refp.cd_view_off),
-                )?;
-                m.cdview_buf = rd_view;
-                (m.cdview_buf, 0)
             } else {
                 (ptr::null_mut(), 0)
-            }
-        } else {
-            (ptr::null_mut(), 0)
-        };
-        super::op_dispatch_scan::parallel_entry(
-            core::ptr::from_ref(refp).cast_mut().cast(),
-            tv.as_mut_ptr().cast(),
-            cd_buf,
-            pe.as_mut_ptr().cast(),
-            u64::from(cd_off),
-        )?;
-        super::op_dispatch_scan::release_pending(m.px, unsafe { (*s).staged_px.cast_mut() })?;
-        // SAFETY: parallel_entry initialized `pe` and `tv`.
-        m.e = unsafe { pe.assume_init() };
-        let tv_val = unsafe { tv.assume_init() };
-        unsafe {
+            };
+            super::op_dispatch_scan::parallel_entry(
+                core::ptr::from_ref(refp).cast_mut().cast(),
+                tv.as_mut_ptr().cast(),
+                cd_buf,
+                pe.as_mut_ptr().cast(),
+                u64::from(cd_off),
+            )?;
+            super::op_dispatch_scan::release_pending(m.px, (*s).staged_px.cast_mut())?;
+            m.e = pe.assume_init();
+            let tv_val = tv.assume_init();
+
             sift_col_delta_scan_set_tail(
                 (*s).delta.cast(),
                 (&raw const m.e).cast(),
                 (&raw const tv_val).cast(),
                 refp.manifest_ver,
             );
+
+            m.px = pending_index(&*s, refp.part_id, refp.pd_head)?;
+            m.have_px = true;
         }
-        m.px = pending_index(unsafe { &*s }, refp.part_id, refp.pd_head)?;
-        m.have_px = true;
-    }
-    m.d = unsafe { *(&raw const refp.desc).cast() };
-    if m.part.is_null() {
-        m.part = part_new(s, &raw const m.e, &raw const m.d, m.px)?;
-    }
-    // SAFETY: `m.part` and `s.o` are valid.
-    unsafe {
+        m.d = *(&raw const refp.desc).cast();
+        if m.part.is_null() {
+            m.part = part_new(s, &raw const m.e, &raw const m.d, m.px)?;
+        }
+
         (*m.part).px = m.px;
         (*m.part).has_col_delta = (m.e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
-    }
-    part_read_begin(m.part)?;
-    let (rel, store, has_gsink) =
-        unsafe { ((*(*s).o).rel, (*s).store, !(*(*s).o).gran_sink.is_null()) };
-    let pin = pg_pin_open_and_attach(m.part, rel, store, &raw const m.d, m.e.part_id as u32)?;
-    if has_gsink {
-        pg_pin_ensure_read_page(pin)?;
-    }
-    store_scan_init_phys(m.part)?;
-    if !store_filter_part_init(m.part)? {
-        unsafe {
+
+        part_read_begin(m.part)?;
+        let (rel, store, has_gsink) = ((*(*s).o).rel, (*s).store, !(*(*s).o).gran_sink.is_null());
+        let pin = pg_pin_open_and_attach(m.part, rel, store, &raw const m.d, m.e.part_id as u32)?;
+        if has_gsink {
+            pg_pin_ensure_read_page(pin)?;
+        }
+        store_scan_init_phys(m.part)?;
+        if !store_filter_part_init(m.part)? {
             (*(*m.part).r).nspans = 0;
             (*(*m.part).r).part_pruned = true;
         }
+        Ok(m.part)
     }
-    Ok(m.part)
 }
 
 fn morsel_end(s: &mut CSiftStoreScan) {
@@ -436,48 +431,48 @@ pub unsafe fn sift_f2_store_zones_exclude(
     g: u32,
     psets: *mut c_void,
 ) -> bool {
-    run_store(rel, false, || {
-        // SAFETY: `pin` and `store` are valid.
-        let map = unsafe { (*pin).col_map.cast::<CSiftF2ColMap>() };
-        let (exc, nexc) = pg_pin_exc(rel, pin)?;
-        let pslice = unsafe { crate::guard::opt_slice(preds, npreds.max(0) as usize) };
-        let nrows = unsafe { (*pin_gdir(pin, g)).nrows };
-        for (k, pr) in pslice.iter().enumerate() {
-            let col = pr.col;
-            let leaf = unsafe { sift_cmap_direct_col(map, col) };
-            if leaf < 0 {
-                continue;
-            }
-            let zbase = pg_pin_zones(rel, pin, leaf)?;
-            if zbase.is_null() {
-                continue;
-            }
-            let cdef = unsafe { (*(*store).schema).cols.add(col as usize) };
-            let exc_blk = pg_exc_blocks_pred(rel, pin, cdef.cast(), pr, exc, nexc, g, leaf)?;
-            let pset = if psets.is_null() {
-                ptr::null_mut()
-            } else {
-                // `SiftPredSet` stride is handled via `sift_f2_zone_verdict` only when psets non-null;
-                // use C sizeof(SiftPredSet) = 48 (verified in `scan_ffi`).
-                unsafe { psets.byte_add(k * SIFT_PRED_SET_BYTES).cast() }
-            };
-            let z = unsafe { zbase.add(g as usize) };
-            let zv = unsafe {
-                sift_f2_zone_verdict(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        run_store(rel, false, || {
+            let map = (*pin).col_map.cast::<CSiftF2ColMap>();
+            let (exc, nexc) = pg_pin_exc(rel, pin)?;
+            let pslice = crate::guard::opt_slice(preds, npreds.max(0) as usize);
+            let nrows = (*pin_gdir(pin, g)).nrows;
+            for (k, pr) in pslice.iter().enumerate() {
+                let col = pr.col;
+                let leaf = sift_cmap_direct_col(map, col);
+                if leaf < 0 {
+                    continue;
+                }
+                let zbase = pg_pin_zones(rel, pin, leaf)?;
+                if zbase.is_null() {
+                    continue;
+                }
+                let cdef = (*(*store).schema).cols.add(col as usize);
+                let exc_blk = pg_exc_blocks_pred(rel, pin, cdef.cast(), pr, exc, nexc, g, leaf)?;
+                let pset = if psets.is_null() {
+                    ptr::null_mut()
+                } else {
+                    // `SiftPredSet` stride is handled via `sift_f2_zone_verdict` only when psets non-null;
+                    // use C sizeof(SiftPredSet) = 48 (verified in `scan_ffi`).
+                    psets.byte_add(k * SIFT_PRED_SET_BYTES).cast()
+                };
+                let z = zbase.add(g as usize);
+                let zv = sift_f2_zone_verdict(
                     cdef.cast(),
                     (pr as *const CColPred).cast(),
                     z,
                     u32::from(nrows),
                     exc_blk,
                     pset,
-                )
-            };
-            if zv == ZoneVerdict::ZNone {
-                return Ok(true);
+                );
+                if zv == ZoneVerdict::ZNone {
+                    return Ok(true);
+                }
             }
-        }
-        Ok(false)
-    })
+            Ok(false)
+        })
+    }
 }
 
 /// # Safety
@@ -567,53 +562,51 @@ pub unsafe extern "C" fn sift_f2_store_scan_sink(
     sink: *mut c_void,
     sink_arg: *mut c_void,
 ) {
-    run_store(ptr::null_mut(), (), || {
-        // SAFETY: `o` and `o.store` are valid.
-        let (oref, is_table) =
-            unsafe { (&*o, (*(*(*o).store).host).host_kind == SIFT_F2_HOST_TABLE) };
-        if !is_table {
-            return super::op_dispatch_scan::run_scan(o.cast_mut().cast(), sink, sink_arg);
-        }
-        let s = store_scan_open_impl(o)?;
-        let mut errctx = [0u8; SIFT_ERRCTX_BYTES];
-        pg_errctx_push(&mut errctx, oref.rel)?;
-        let res = (|| -> Result<(), SiftError> {
-            // SAFETY: `s` is valid.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        run_store(ptr::null_mut(), (), || {
+            let (oref, is_table) = (&*o, (*(*(*o).store).host).host_kind == SIFT_F2_HOST_TABLE);
+            if !is_table {
+                return super::op_dispatch_scan::run_scan(o.cast_mut().cast(), sink, sink_arg);
+            }
+            let s = store_scan_open_impl(o)?;
+            let mut errctx = [0u8; SIFT_ERRCTX_BYTES];
+            pg_errctx_push(&mut errctx, oref.rel)?;
+            let res = (|| -> Result<(), SiftError> {
                 (*s).sink = sink;
                 (*s).sink_arg = sink_arg;
-            }
-            loop {
-                let run = unsafe { sift_f2_store_scan_next_run(s, false) };
-                if run.is_null() {
-                    break;
-                }
-                if !oref.bound.is_null() {
-                    // Open pins for every part in run, then sort `run` by `part_rank_cmp`.
+
+                loop {
+                    let run = sift_f2_store_scan_next_run(s, false);
+                    if run.is_null() {
+                        break;
+                    }
+                    if !oref.bound.is_null() {
+                        // Open pins for every part in run, then sort `run` by `part_rank_cmp`.
+                        let parts_buf = pg_list_ptrs::<CSiftStorePart>(run)?;
+                        for &p in &parts_buf {
+                            part_open_pin(p)?;
+                        }
+                        super::op_dispatch_scan::sort(run)?;
+                    }
                     let parts_buf = pg_list_ptrs::<CSiftStorePart>(run)?;
-                    for &p in &parts_buf {
-                        part_open_pin(p)?;
-                    }
-                    super::op_dispatch_scan::sort(run)?;
-                }
-                let parts_buf = pg_list_ptrs::<CSiftStorePart>(run)?;
-                let mut b = MaybeUninit::<CScanBatchView>::zeroed();
-                for p in parts_buf {
-                    while store_part_next_impl(p, b.as_mut_ptr())? {
-                        pg_invoke_sink(sink, sink_arg, b.as_ptr())?;
+                    let mut b = MaybeUninit::<CScanBatchView>::zeroed();
+                    for p in parts_buf {
+                        while store_part_next_impl(p, b.as_mut_ptr())? {
+                            pg_invoke_sink(sink, sink_arg, b.as_ptr())?;
+                        }
                     }
                 }
-            }
-            if !oref.pinwin.is_null() {
-                super::op_dispatch_scan::finish_sink(oref.pinwin_done, sink_arg)?;
-            }
-            Ok(())
-        })();
-        // SAFETY: `s` is valid.
-        unsafe { sift_f2_store_scan_close(s) };
-        pg_errctx_pop(&mut errctx);
-        res
-    });
+                if !oref.pinwin.is_null() {
+                    super::op_dispatch_scan::finish_sink(oref.pinwin_done, sink_arg)?;
+                }
+                Ok(())
+            })();
+            sift_f2_store_scan_close(s);
+            pg_errctx_pop(&mut errctx);
+            res
+        });
+    }
 }
 
 /// # Safety

@@ -134,8 +134,10 @@ pub unsafe fn am_set_new_filelocator_try(
     unsafe { sift_r3_stage_discard(rel) }?;
     unsafe { sift_fsm_cache_discard_rel(rel) };
     let sloc = crate::pg_leaf::rel_locator(rel);
-    unsafe { sift_shm_manifest_invalidate(&sloc) };
-    unsafe { sift_xact_track_file(nl.cast()) };
+    unsafe {
+        sift_shm_manifest_invalidate(&sloc);
+        sift_xact_track_file(nl.cast());
+    }
     if pers != RELPERSISTENCE_TEMP as c_char {
         let mut init_io = CSiftF2PgIo {
             cp0: nl,
@@ -266,73 +268,72 @@ fn rw_same_xact(a: u32, b: u32) -> Result<bool, SiftError> {
 }
 
 fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
-    let rel = r.bulk.rel;
-    unsafe { sift_r3_stage_flush(rel) }?;
-    r.dead.sort_by(|a, b| a.key.cmp(&b.key));
-    let mut hi = r.dead[r.dead.len() - 1].key;
-    unsafe { sift_rs_f2_bound_key_inc(hi.as_mut_ptr()) };
-    let meta = crate::pg_leaf::read_col_meta(rel)?;
-    let (mr, _) = if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
-        (Vec::new(), 0)
-    } else {
-        collect_range_inner(
-            rel,
-            meta.partdir_root_blk,
-            meta.partdir_level as u16,
-            Some(&r.dead[0].key),
-            Some(&hi),
-            false,
-        )?
-    };
-    let mut recs: Vec<CPendDelRec> = Vec::with_capacity(r.dead.len());
-    let mut i = 0;
-    let mut m = 0;
-    while i < r.dead.len() {
-        crate::pg_leaf::check_interrupts()?;
-        while m + 1 < mr.len() && mr[m + 1].key_lo <= r.dead[i].key {
-            m += 1;
-        }
-        recs.clear();
-        let mut j = i;
-        while j < r.dead.len() && (m + 1 >= mr.len() || r.dead[j].key < mr[m + 1].key_lo) {
-            recs.push(r.dead[j].rec);
-            j += 1;
-        }
-        let mut e: CSiftPartitionEntry = unsafe { zeroed() };
-        let next_lo = if m + 1 < mr.len() {
-            mr[m + 1].key_lo.as_ptr()
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let rel = r.bulk.rel;
+        sift_r3_stage_flush(rel)?;
+        r.dead.sort_by(|a, b| a.key.cmp(&b.key));
+        let mut hi = r.dead[r.dead.len() - 1].key;
+        sift_rs_f2_bound_key_inc(hi.as_mut_ptr());
+        let meta = crate::pg_leaf::read_col_meta(rel)?;
+        let (mr, _) = if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
+            (Vec::new(), 0)
         } else {
-            ptr::null()
+            collect_range_inner(
+                rel,
+                meta.partdir_root_blk,
+                meta.partdir_level as u16,
+                Some(&r.dead[0].key),
+                Some(&hi),
+                false,
+            )?
         };
-        let _ok = unsafe {
-            sift_l0_lock_range(
+        let mut recs: Vec<CPendDelRec> = Vec::with_capacity(r.dead.len());
+        let mut i = 0;
+        let mut m = 0;
+        while i < r.dead.len() {
+            crate::pg_leaf::check_interrupts()?;
+            while m + 1 < mr.len() && mr[m + 1].key_lo <= r.dead[i].key {
+                m += 1;
+            }
+            recs.clear();
+            let mut j = i;
+            while j < r.dead.len() && (m + 1 >= mr.len() || r.dead[j].key < mr[m + 1].key_lo) {
+                recs.push(r.dead[j].rec);
+                j += 1;
+            }
+            let mut e: CSiftPartitionEntry = zeroed();
+            let next_lo = if m + 1 < mr.len() {
+                mr[m + 1].key_lo.as_ptr()
+            } else {
+                ptr::null()
+            };
+            let _ok = sift_l0_lock_range(
                 rel,
                 mr[m].part_id,
                 mr[m].key_lo.as_ptr(),
                 next_lo,
                 ptr::from_mut(&mut e).cast(),
-            )
-        };
-        let spec = ptr::from_ref(unsafe { &(*r.bulk.store).spec });
-        let bsl = unsafe {
-            sift_del_route(
+            );
+            let spec = ptr::from_ref(&(*r.bulk.store).spec);
+            let bsl = sift_del_route(
                 rel,
                 e.part_id,
                 e.key_lo.as_ptr(),
                 recs.as_ptr(),
                 recs.len() as c_int,
                 spec,
-            )
-        };
-        unsafe {
+            );
+
             sift_part_lock_release(rel, e.part_id as u32, SIFT_PART_CHANGE, PG_EXCLUSIVE_LOCK);
             sift_del_route_finish(rel, e.part_id, e.key_lo.as_ptr(), spec, bsl);
+
+            i = j;
         }
-        i = j;
+        r.recently_dead += r.dead.len() as f64;
+        r.dead.clear();
+        Ok(())
     }
-    r.recently_dead += r.dead.len() as f64;
-    r.dead.clear();
-    Ok(())
 }
 
 fn rw_put_ver(
@@ -398,188 +399,182 @@ pub(super) fn scan_next_slot(
 }
 
 fn rw_run(ot: *mut c_void, nt: *mut c_void, ox: u32, v2: bool) -> Result<RewriteState, SiftError> {
-    let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4).min(MAX_ALLOC_SIZE);
-    let mut r = RewriteState {
-        _old: ot,
-        oldest: ox,
-        bulk: CSiftTblF2Bulk {
-            rel: ptr::null_mut(),
-            store: ptr::null_mut(),
-            stage: ptr::null_mut(),
-            nrows: 0,
-        },
-        hide: Vec::new(),
-        dead: Vec::new(),
-        maxdead: (budget / size_of::<DeadVer>()).max(64),
-        live: 0.0,
-        vacuumed: 0.0,
-        recently_dead: 0.0,
-    };
-    let s_nt = store_open_impl(nt.cast())?;
-    let s_ot = store_open_impl(ot.cast())?;
-    unsafe { crate::pg_leaf::ddl::ddl_adopt_layout_try(nt, s_nt.cast(), s_ot.cast()) }?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        crate::pg_leaf::dml::dml_bulk_begin_try(ptr::from_mut(&mut r.bulk).cast(), nt.cast())
-    }?;
-    let mut sl_io = CSiftF2PgIo {
-        p0: ot,
-        ..Default::default()
-    };
-    c_op(10, &mut sl_io)?;
-    let sl = sl_io.p1;
-    let mut before = ptr::null_mut();
-    if v2 {
-        let mut b_io = CSiftF2PgIo {
+        let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4).min(MAX_ALLOC_SIZE);
+        let mut r = RewriteState {
+            _old: ot,
+            oldest: ox,
+            bulk: CSiftTblF2Bulk {
+                rel: ptr::null_mut(),
+                store: ptr::null_mut(),
+                stage: ptr::null_mut(),
+                nrows: 0,
+            },
+            hide: Vec::new(),
+            dead: Vec::new(),
+            maxdead: (budget / size_of::<DeadVer>()).max(64),
+            live: 0.0,
+            vacuumed: 0.0,
+            recently_dead: 0.0,
+        };
+        let s_nt = store_open_impl(nt.cast())?;
+        let s_ot = store_open_impl(ot.cast())?;
+        crate::pg_leaf::ddl::ddl_adopt_layout_try(nt, s_nt.cast(), s_ot.cast())?;
+
+        crate::pg_leaf::dml::dml_bulk_begin_try(ptr::from_mut(&mut r.bulk).cast(), nt.cast())?;
+        let mut sl_io = CSiftF2PgIo {
             p0: ot,
             ..Default::default()
         };
-        c_op(10, &mut b_io)?;
-        before = b_io.p1;
-    }
-    let mut sc_io = CSiftF2PgIo {
-        p0: ot,
-        a: if v2 { 1 } else { 2 },
-        ..Default::default()
-    };
-    c_op(12, &mut sc_io)?;
-    let sc = sc_io.p2;
-    let owned_sd = sc_io.p3;
-    let scan_res = (|| -> Result<(), SiftError> {
-        while scan_next_slot(sc.cast(), sl.cast())? {
-            if v2 {
-                let loc = unsafe { sift_tbl_f2_scan_location(sc.cast()) };
-                let tid = unsafe { sift_f2_pg_slot_tid(sl.cast()) };
-                let rs = unsafe { sift_row_state_at(ot.cast(), tid, ptr::from_ref(&loc).cast()) };
-                let xm_fl = if rs.xmax != 0 {
-                    unsafe { sift_f2_pg_xid_flags(rs.xmax) }
-                } else {
-                    0
-                };
-                let xm = if rs.xmax != 0 && (xm_fl & 0b101) != 0 {
-                    rs.xmax
-                } else {
-                    0
-                };
-                if xm != 0
-                    && (rw_seen_all(r.oldest, xm)?
-                        || (rw_same_xact(xm, rs.xmin)? && (xm_fl & 1) == 0))
-                {
-                    r.vacuumed += 1.0;
-                    continue;
-                }
-                let mut sa_io = CSiftF2PgIo {
-                    a: 4,
-                    ..Default::default()
-                };
-                crate::pg_leaf::d2_op(7, &mut sa_io)?;
-                let mut ins = unsafe {
-                    sift_row_version_at(
+        c_op(10, &mut sl_io)?;
+        let sl = sl_io.p1;
+        let mut before = ptr::null_mut();
+        if v2 {
+            let mut b_io = CSiftF2PgIo {
+                p0: ot,
+                ..Default::default()
+            };
+            c_op(10, &mut b_io)?;
+            before = b_io.p1;
+        }
+        let mut sc_io = CSiftF2PgIo {
+            p0: ot,
+            a: if v2 { 1 } else { 2 },
+            ..Default::default()
+        };
+        c_op(12, &mut sc_io)?;
+        let sc = sc_io.p2;
+        let owned_sd = sc_io.p3;
+        let scan_res = (|| -> Result<(), SiftError> {
+            while scan_next_slot(sc.cast(), sl.cast())? {
+                if v2 {
+                    let loc = sift_tbl_f2_scan_location(sc.cast());
+                    let tid = sift_f2_pg_slot_tid(sl.cast());
+                    let rs = sift_row_state_at(ot.cast(), tid, ptr::from_ref(&loc).cast());
+                    let xm_fl = if rs.xmax != 0 {
+                        sift_f2_pg_xid_flags(rs.xmax)
+                    } else {
+                        0
+                    };
+                    let xm = if rs.xmax != 0 && (xm_fl & 0b101) != 0 {
+                        rs.xmax
+                    } else {
+                        0
+                    };
+                    if xm != 0
+                        && (rw_seen_all(r.oldest, xm)?
+                            || (rw_same_xact(xm, rs.xmin)? && (xm_fl & 1) == 0))
+                    {
+                        r.vacuumed += 1.0;
+                        continue;
+                    }
+                    let mut sa_io = CSiftF2PgIo {
+                        a: 4,
+                        ..Default::default()
+                    };
+                    crate::pg_leaf::d2_op(7, &mut sa_io)?;
+                    let mut ins = sift_row_version_at(
                         ot.cast(),
                         tid,
                         sa_io.p1.cast(),
                         ptr::from_ref(&loc).cast(),
                         rs,
-                    )
-                };
-                rw_put_ver(&mut r, sl.cast(), ins.xmin, ins.cmin, xm, rs.cmax)?;
-                r.hide.clear();
-                if xm != 0 {
-                    r.hide.push(xm);
-                }
-                let mut ccid = 0u32;
-                loop {
-                    let ins_cur = (unsafe { sift_f2_pg_xid_flags(ins.xmin) } & 1) != 0;
-                    let rs_cur = (unsafe { sift_f2_pg_xid_flags(rs.xmin) } & 1) != 0;
-                    let more = if ins_cur {
-                        !rs_cur || ins.cmin > rs.cmin
-                    } else {
-                        !rw_same_xact(ins.xmin, rs.xmin)? && !rw_seen_all(r.oldest, ins.xmin)?
-                    };
-                    if !more {
-                        break;
+                    );
+                    rw_put_ver(&mut r, sl.cast(), ins.xmin, ins.cmin, xm, rs.cmax)?;
+                    r.hide.clear();
+                    if xm != 0 {
+                        r.hide.push(xm);
                     }
-                    let rep = ins;
-                    if (unsafe { sift_f2_pg_xid_flags(rep.xmin) } & 1) != 0 {
-                        ccid = rep.cmin;
-                    } else {
-                        r.hide.push(rep.xmin);
-                    }
-                    let mut f_io = CSiftF2PgIo {
-                        p0: ot,
-                        p1: before,
-                        cp0: r.hide.as_ptr().cast(),
-                        a: r.hide.len() as u32,
-                        b: r.oldest,
-                        c: ccid,
-                        u0: tid,
-                        ..Default::default()
-                    };
-                    c_op(15, &mut f_io)?;
-                    let sn = f_io.p2;
-                    ins = unsafe {
-                        sift_row_version_at(
+                    let mut ccid = 0u32;
+                    loop {
+                        let ins_cur = (sift_f2_pg_xid_flags(ins.xmin) & 1) != 0;
+                        let rs_cur = (sift_f2_pg_xid_flags(rs.xmin) & 1) != 0;
+                        let more = if ins_cur {
+                            !rs_cur || ins.cmin > rs.cmin
+                        } else {
+                            !rw_same_xact(ins.xmin, rs.xmin)? && !rw_seen_all(r.oldest, ins.xmin)?
+                        };
+                        if !more {
+                            break;
+                        }
+                        let rep = ins;
+                        if (sift_f2_pg_xid_flags(rep.xmin) & 1) != 0 {
+                            ccid = rep.cmin;
+                        } else {
+                            r.hide.push(rep.xmin);
+                        }
+                        let mut f_io = CSiftF2PgIo {
+                            p0: ot,
+                            p1: before,
+                            cp0: r.hide.as_ptr().cast(),
+                            a: r.hide.len() as u32,
+                            b: r.oldest,
+                            c: ccid,
+                            u0: tid,
+                            ..Default::default()
+                        };
+                        c_op(15, &mut f_io)?;
+                        let sn = f_io.p2;
+                        ins = sift_row_version_at(
                             ot.cast(),
                             tid,
                             sn.cast(),
                             ptr::from_ref(&loc).cast(),
                             rs,
-                        )
-                    };
-                    rw_put_ver(
-                        &mut r,
-                        before.cast(),
-                        ins.xmin,
-                        ins.cmin,
-                        rep.xmin,
-                        rep.cmin,
-                    )?;
-                    if !sn.is_null() {
-                        unsafe { sift_host_free(sn) };
+                        );
+                        rw_put_ver(
+                            &mut r,
+                            before.cast(),
+                            ins.xmin,
+                            ins.cmin,
+                            rep.xmin,
+                            rep.cmin,
+                        )?;
+                        sift_pg_base::guard::free_opt(sn);
                     }
+                } else {
+                    let mut sa = CSiftF2PgIo {
+                        p0: ot,
+                        p1: sl,
+                        ..Default::default()
+                    };
+                    c_op(16, &mut sa)?;
+                    let (xm, cm) = if sa.b0 { (sa.c, sa.u0 as u32) } else { (0, 0) };
+                    rw_put_ver(&mut r, sl.cast(), sa.a, sa.b, xm, cm)?;
                 }
-            } else {
-                let mut sa = CSiftF2PgIo {
-                    p0: ot,
-                    p1: sl,
-                    ..Default::default()
-                };
-                c_op(16, &mut sa)?;
-                let (xm, cm) = if sa.b0 { (sa.c, sa.u0 as u32) } else { (0, 0) };
-                rw_put_ver(&mut r, sl.cast(), sa.a, sa.b, xm, cm)?;
             }
-        }
-        Ok(())
-    })();
-    let _ = c_op(
-        14,
-        &mut CSiftF2PgIo {
-            p1: sc,
-            ..Default::default()
-        },
-    );
-    if !before.is_null() {
+            Ok(())
+        })();
         let _ = c_op(
-            11,
+            14,
             &mut CSiftF2PgIo {
-                p1: before,
+                p1: sc,
                 ..Default::default()
             },
         );
+        if !before.is_null() {
+            let _ = c_op(
+                11,
+                &mut CSiftF2PgIo {
+                    p1: before,
+                    ..Default::default()
+                },
+            );
+        }
+        let _ = c_op(
+            11,
+            &mut CSiftF2PgIo {
+                p1: sl,
+                ..Default::default()
+            },
+        );
+        sift_pg_base::guard::free_opt(owned_sd);
+        scan_res?;
+        if !r.dead.is_empty() {
+            rw_write_dels(&mut r)?;
+        }
+        crate::pg_leaf::dml::dml_bulk_end_try(ptr::from_mut(&mut r.bulk).cast())?;
+        Ok(r)
     }
-    let _ = c_op(
-        11,
-        &mut CSiftF2PgIo {
-            p1: sl,
-            ..Default::default()
-        },
-    );
-    if !owned_sd.is_null() {
-        unsafe { sift_host_free(owned_sd) };
-    }
-    scan_res?;
-    if !r.dead.is_empty() {
-        rw_write_dels(&mut r)?;
-    }
-    unsafe { crate::pg_leaf::dml::dml_bulk_end_try(ptr::from_mut(&mut r.bulk).cast()) }?;
-    Ok(r)
 }

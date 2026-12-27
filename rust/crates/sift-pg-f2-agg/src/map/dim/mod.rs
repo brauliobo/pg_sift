@@ -83,25 +83,23 @@ const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
 
 use crate::map::cover::combine::zone_has_int_range;
 
-unsafe fn ldim_lookup_impl(d: &CSiftStarDim, key: i64) -> u32 {
-    if d.nrows == 0 {
-        return 0;
-    }
-    if d.dense {
-        // SAFETY: `d` is a valid dense `SiftStarDim`.
-        return unsafe { crate::map_helpers::star_dense_row(d, key) };
-    }
-    let ht_cap = d.ht_cap as usize;
-    let nkeys = d.shape.nkeys.max(0) as usize;
-    // SAFETY: `d.head` covers `ht_cap`, and `d.null[k]` / `d.col[k]` cover `d.nrows`.
-    let head = unsafe { opt_slice(d.head, ht_cap) };
-    ldim_hash_probe(nkeys, ht_cap, head, key, |r0, k, kval| {
-        // SAFETY: `r0 < d.nrows` and `k < nkeys`.
-        unsafe {
+fn ldim_lookup_impl(d: &CSiftStarDim, key: i64) -> u32 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if d.nrows == 0 {
+            return 0;
+        }
+        if d.dense {
+            return crate::map_helpers::star_dense_row(d, key);
+        }
+        let ht_cap = d.ht_cap as usize;
+        let nkeys = d.shape.nkeys.max(0) as usize;
+        let head = opt_slice(d.head, ht_cap);
+        ldim_hash_probe(nkeys, ht_cap, head, key, |r0, k, kval| {
             let is_null = *d.null[k].add(r0 as usize) != 0;
             !is_null && *d.col[k].add(r0 as usize) == kval as u64
-        }
-    })
+        })
+    }
 }
 
 /// Pure Rust equivalent of `sift_agg_map_bind_notnull`.
@@ -215,12 +213,8 @@ pub(crate) unsafe fn sift_agg_map_in_zone_bounds(
             let nv = pr.nvals.max(0) as usize;
             let vals: Vec<i64> = opt_slice(pr.vals, nv).iter().map(|v| v.v.i).collect();
             let (lo, hi) = in_zone_bounds(&vals, (*z).min_bits as i64, (*z).max_bits as i64);
-            if !lo_out.is_null() {
-                *lo_out = lo;
-            }
-            if !hi_out.is_null() {
-                *hi_out = hi;
-            }
+            sift_pg_base::guard::write_opt(lo_out, lo);
+            sift_pg_base::guard::write_opt(hi_out, hi);
             ok = true;
         }
         Ok(())
@@ -236,15 +230,13 @@ pub(crate) unsafe fn sift_agg_map_mem_exact_keys(
     m: *const CMapPreagg,
     n_out: *mut u32,
 ) -> *const i64 {
-    if m.is_null() {
-        if !n_out.is_null() {
-            // SAFETY: `n_out` checked non-null.
-            unsafe { *n_out = 0 };
-        }
-        return ptr::null();
-    }
-    // SAFETY: `m` checked non-null.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if m.is_null() {
+            sift_pg_base::guard::write_opt(n_out, 0);
+            return ptr::null();
+        }
+
         let mr = &*m;
         if mr.dim_ctx.ldim >= 0 {
             let ldim = (*(*mr.u).pipe).dim[mr.dim_ctx.ldim as usize].cast::<CSiftStarDim>();
@@ -256,14 +248,10 @@ pub(crate) unsafe fn sift_agg_map_mem_exact_keys(
             }
         }
         if !mr.dim_ctx.mem_in_vals.is_null() && mr.dim_ctx.mem_in_nvals > 0 {
-            if !n_out.is_null() {
-                *n_out = mr.dim_ctx.mem_in_nvals;
-            }
+            sift_pg_base::guard::write_opt(n_out, mr.dim_ctx.mem_in_nvals);
             return mr.dim_ctx.mem_in_vals;
         }
-        if !n_out.is_null() {
-            *n_out = 0;
-        }
+        sift_pg_base::guard::write_opt(n_out, 0);
         ptr::null()
     }
 }
@@ -620,13 +608,9 @@ pub unsafe extern "C" fn sift_agg_map_month_start_of_cell(
     // SAFETY: pointers checked non-null.
     unsafe {
         let mr = &*m;
-        if !ok_out.is_null() {
-            *ok_out = true;
-        }
+        sift_pg_base::guard::write_opt(ok_out, true);
         if mr.has_const_month {
-            if !d0_out.is_null() {
-                *d0_out = mr.const_month as i32;
-            }
+            sift_pg_base::guard::write_opt(d0_out, mr.const_month as i32);
             return true;
         }
         let mkd = mr.pb.eb.month_key_dim;
@@ -636,9 +620,7 @@ pub unsafe extern "C" fn sift_agg_map_month_start_of_cell(
         let stride = sift_agg_month_unit_stride(mr.dim_ctx.month_unit);
         let mut val = 0i64;
         let ok = sift_agg_preagg_cal_value(cd, grp, mkd, stride, DATEOID, true, false, &mut val);
-        if !ok_out.is_null() {
-            *ok_out = ok;
-        }
+        sift_pg_base::guard::write_opt(ok_out, ok);
         if ok && !d0_out.is_null() {
             *d0_out = val as i32;
         }

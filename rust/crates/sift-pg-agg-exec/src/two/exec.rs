@@ -119,34 +119,33 @@ unsafe fn drain_inner_group_inner(
     fold: *mut TwoFold,
     eb: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    unsafe { super::ops::finish_group(igroup).map_err(|e| crate::guard::write_error(eb, &e)) }?;
-    loop {
-        let mut nio = CTgvIo::default().integers(&[17]).ptrs((igroup, css, sub));
-        unsafe { two_call(TWO_OP_EXEC, &mut nio, eb) }?;
-        let [has_row, ..] = nio.b;
-        if !has_row {
-            break;
-        }
-        let [_, _, _, projected, ..] = nio.p;
-        let out_slot = projected;
-        if !hash.is_null() {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        super::ops::finish_group(igroup).map_err(|e| crate::guard::write_error(eb, &e))?;
+        loop {
+            let mut nio = CTgvIo::default().integers(&[17]).ptrs((igroup, css, sub));
+            two_call(TWO_OP_EXEC, &mut nio, eb)?;
+            let [has_row, ..] = nio.b;
+            if !has_row {
+                break;
+            }
+            let [_, _, _, projected, ..] = nio.p;
+            let out_slot = projected;
+            if !hash.is_null() {
                 pg_hash_probe_each(hash, out_slot, eb, |sp| {
                     two_fold_pair(st_ptr, fold, out_slot, sp, eb)
-                })
-            }?;
-        } else {
-            unsafe {
+                })?;
+            } else {
                 super::abi::check(super::fold::sift_rs_two_fold_cell(
                     fold,
                     out_slot,
                     core::ptr::null_mut(),
                     eb,
-                ))
-            }?;
+                ))?;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Direct C-ABI export of `sift_two_drain_inner_group` (`src/agg/two/ffi.h`).
@@ -207,100 +206,91 @@ unsafe fn two_run(
     estate: *mut PgExecutorState,
     eb: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st = unsafe { state_tail(st_ptr) };
-    let old_context = unsafe {
-        super::ops_exec::init_groups(st_ptr).map_err(|e| crate::guard::write_error(eb, &e))
-    }?;
-    let old_cx = old_context;
-    st.preagg_grans = 0;
-    st.stored_preagg_arms = 0;
-    st.fallback_reason = ptr::null();
-    st.disjoint_folds = 0;
-    st.cells = 0;
-    st.n_arm_groups = 0;
-    st.arm_group_at = 0;
-    let res = (|| -> Result<(), SiftStatus> {
-        let mut fold = ptr::null_mut();
-        if !unsafe { two_run_preagg(st_ptr, estate, &mut fold, eb) }? {
-            let dk0 = if st.ndims > 0 {
-                unsafe { *st.dim_kind }
-            } else {
-                0
-            };
-            if sift_rs_two_stream_fallback_ok(st.ndims, dk0, !st.post.is_null()) {
-                let fallback_group = unsafe {
-                    ops_exec::stream_fallback(st_ptr).map_err(|e| crate::guard::write_error(eb, &e))
-                }?;
-                fold = fallback_group.cast::<TwoFold>();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let st = state_tail(st_ptr);
+        let old_context =
+            super::ops_exec::init_groups(st_ptr).map_err(|e| crate::guard::write_error(eb, &e))?;
+        let old_cx = old_context;
+        st.preagg_grans = 0;
+        st.stored_preagg_arms = 0;
+        st.fallback_reason = ptr::null();
+        st.disjoint_folds = 0;
+        st.cells = 0;
+        st.n_arm_groups = 0;
+        st.arm_group_at = 0;
+        let res = (|| -> Result<(), SiftStatus> {
+            let mut fold = ptr::null_mut();
+            if !two_run_preagg(st_ptr, estate, &mut fold, eb)? {
+                let dk0 = if st.ndims > 0 { *st.dim_kind } else { 0 };
+                if sift_rs_two_stream_fallback_ok(st.ndims, dk0, !st.post.is_null()) {
+                    let fallback_group = ops_exec::stream_fallback(st_ptr)
+                        .map_err(|e| crate::guard::write_error(eb, &e))?;
+                    fold = fallback_group.cast::<TwoFold>();
+                }
+                if fold.is_null() {
+                    fold = two_open_fold_inner(st_ptr, eb)?;
+                    two_fold_arms(st_ptr, fold, eb)?;
+                }
             }
-            if fold.is_null() {
-                fold = unsafe { two_open_fold_inner(st_ptr, eb) }?;
-                unsafe { two_fold_arms(st_ptr, fold, eb) }?;
+            let folded_group =
+                super::abi::output(|out| super::fold::sift_rs_two_fold_finish(fold, out, eb))?;
+            st.group = folded_group;
+            st.stream_parallel_batches = sift_two_fold_stream_parallel_batches(fold);
+            st.cells += sift_two_fold_cells(fold);
+            st.ran = true;
+            if !st.sort.is_null() {
+                sort_groups(st_ptr, eb)?;
             }
-        }
-        let folded_group = unsafe {
-            super::abi::output(|out| super::fold::sift_rs_two_fold_finish(fold, out, eb))
-        }?;
-        st.group = folded_group;
-        st.stream_parallel_batches = unsafe { sift_two_fold_stream_parallel_batches(fold) };
-        st.cells += unsafe { sift_two_fold_cells(fold) };
-        st.ran = true;
-        if !st.sort.is_null() {
-            unsafe { sort_groups(st_ptr, eb) }?;
-        }
-        Ok(())
-    })();
-    crate::abi::pg_leaves::mcxt_switch(old_cx.cast());
-    res
+            Ok(())
+        })();
+        crate::abi::pg_leaves::mcxt_switch(old_cx.cast());
+        res
+    }
 }
 
 unsafe fn two_reset(st_ptr: *mut PgCustomScanState) {
-    let st = unsafe { state_tail(st_ptr) };
-    if !st.sorted.is_null() {
-        let _ = unsafe {
-            super::ops_exec::end_sort(st.sorted)
-                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
-        };
-        st.sorted = ptr::null_mut();
-    }
-    for &g in
-        unsafe { sift_pg_base::guard::opt_slice(st.arm_groups, st.n_arm_groups.max(0) as usize) }
-    {
-        if !g.is_null() {
-            let _ = unsafe {
-                super::ops::free_group(g)
-                    .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
-            };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let st = state_tail(st_ptr);
+        if !st.sorted.is_null() {
+            let _ = super::ops_exec::end_sort(st.sorted)
+                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
+            st.sorted = ptr::null_mut();
         }
+        for &g in sift_pg_base::guard::opt_slice(st.arm_groups, st.n_arm_groups.max(0) as usize) {
+            if !g.is_null() {
+                let _ = super::ops::free_group(g)
+                    .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
+            }
+        }
+        st.n_arm_groups = 0;
+        st.arm_group_at = 0;
+        if !st.group.is_null() {
+            let _ = super::ops::free_group(st.group)
+                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
+        }
+        if !st.gcx.is_null() {
+            mcxt_delete(st.gcx.cast());
+        }
+        st.gcx = ptr::null_mut();
+        st.group = ptr::null_mut();
+        st.cells = 0;
+        st.preagg_grans = 0;
+        st.stored_preagg_arms = 0;
+        st.fallback_reason = ptr::null();
+        st.scope_served = false;
+        st.scope_dirty = false;
+        st.streamed = 0;
+        st.stream_parallel_batches = 0;
+        st.inner_peak_bytes = 0;
+        st.inner_budget_bytes = 0;
+        st.inner_spill_count = 0;
+        st.inner_spill_bytes = 0;
+        st.inner_spill_parts = 0;
+        st.ran = false;
+        let _ = crate::abi::pg_leaves::plan_op(11, &[0, crate::abi::pg_leaves::p_u64(st.fold_cx)]);
     }
-    st.n_arm_groups = 0;
-    st.arm_group_at = 0;
-    if !st.group.is_null() {
-        let _ = unsafe {
-            super::ops::free_group(st.group)
-                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
-        };
-    }
-    if !st.gcx.is_null() {
-        unsafe { mcxt_delete(st.gcx.cast()) };
-    }
-    st.gcx = ptr::null_mut();
-    st.group = ptr::null_mut();
-    st.cells = 0;
-    st.preagg_grans = 0;
-    st.stored_preagg_arms = 0;
-    st.fallback_reason = ptr::null();
-    st.scope_served = false;
-    st.scope_dirty = false;
-    st.streamed = 0;
-    st.stream_parallel_batches = 0;
-    st.inner_peak_bytes = 0;
-    st.inner_budget_bytes = 0;
-    st.inner_spill_count = 0;
-    st.inner_spill_bytes = 0;
-    st.inner_spill_parts = 0;
-    st.ran = false;
-    let _ = crate::abi::pg_leaves::plan_op(11, &[0, crate::abi::pg_leaves::p_u64(st.fold_cx)]);
 }
 
 // ---- `CustomExecMethods` Direct Rust Entrypoints ----
@@ -365,8 +355,7 @@ pub unsafe extern "C" fn sift_tgv_two_next(ss: *mut PgCustomScanState) -> *mut c
 /// `node` must be a valid `TwoState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_exec(node: *mut c_void) -> *mut c_void {
-    // SAFETY: PostgreSQL passes a live TwoState to this executor callback.
-    pg_run(ptr::null_mut(), || unsafe {
+    pg_run(ptr::null_mut(), || {
         let mut io = CTgvIo::default().integers(&[6]).ptrs((node,));
         ops_exec::state_op(&mut io)?;
         let [_, tuple_slot, ..] = io.p;

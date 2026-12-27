@@ -53,9 +53,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
     if !syn.is_null() {
         let mut sa = leaf::preaggregate_pg::Hdr::new(1, syn.cast_mut(), hdr_out.cast());
         let st = unsafe { sa.call(err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         let flags = sa.oid0;
         let ncubes = sa.oid1 as usize;
         let sample_bytes = sa.value0;
@@ -84,9 +82,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
                 fm_out.cast(),
             );
             let st = unsafe { fa.call(err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
         }
         return SiftStatus::Ok;
     }
@@ -99,9 +95,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
         arg2: (&raw mut ledger).cast(),
     };
     let st = unsafe { la.call(err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     unsafe {
         ptr::copy_nonoverlapping(
             (&raw const ledger.header).cast::<u8>(),
@@ -310,9 +304,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
     }
     let mut hg = leaf::preaggregate_pg::HorizonReadGuard::new(index.cast());
     let st = unsafe { hg.call(err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let guarded = hg.flag0;
     let old = unsafe { pg_mcxt_current() };
     let mut mc = leaf::primitives_pg::AllocSetContextCreateInternal::new(
@@ -467,153 +459,151 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
     out: *mut CSiftUnitZone,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut av = leaf::preaggregate_pg::Scan::new(s_p);
-    unsafe { av.call(err) };
-    if av.arg0.is_null() {
-        return false;
-    }
-    let host = av.arg1;
-    let snap = av.arg2;
-    let mut rm = leaf::primitives_pg::RelationGetDescr::new(host);
-    if unsafe { rm.call(err) } != SiftStatus::Ok {
-        return false;
-    }
-    let natts = rm.index0;
-    if attno <= 0 || i32::from(attno) > natts {
-        return false;
-    }
-    let mut sm = leaf::primitives_pg::F2StoreOpen {
-        arg0: host,
-        ..Default::default()
-    };
-    if unsafe { sm.call(err) } != SiftStatus::Ok {
-        return false;
-    }
-    let schema = unsafe { &*sm.arg1.cast::<SiftColSchema>() };
-    let first: *const c_int = sm.arg2.cast();
-    let leaf = unsafe { *first.add(attno as usize) };
-    if leaf < 0 {
-        return false;
-    }
-    let cols: *const SiftColDef = schema.cols;
-    if unsafe { (*cols.add(leaf as usize)).store } != SIFT_COLS_INT {
-        return false;
-    }
-    let plan = unsafe { &*plan_p.cast::<CSiftParPlanPrefix>() };
-    let mut cur = out;
-    for i in 0..plan.nrefs as usize {
-        // `SiftParPartRef` (456 bytes): hdr(ngranules@0:u32, flags@4:u16), desc@16, part_id@328:u64, g_base@392:u32, entry_flags@396:u32, l0_head@404:u32.
-        let rptr = unsafe { plan.refs.add(i * 456) };
-        let (ngrans, hdr_flags, part_id, g_base, entry_flags) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut av = leaf::preaggregate_pg::Scan::new(s_p);
+        av.call(err);
+        if av.arg0.is_null() {
+            return false;
+        }
+        let host = av.arg1;
+        let snap = av.arg2;
+        let mut rm = leaf::primitives_pg::RelationGetDescr::new(host);
+        if rm.call(err) != SiftStatus::Ok {
+            return false;
+        }
+        let natts = rm.index0;
+        if attno <= 0 || i32::from(attno) > natts {
+            return false;
+        }
+        let mut sm = leaf::primitives_pg::F2StoreOpen {
+            arg0: host,
+            ..Default::default()
+        };
+        if sm.call(err) != SiftStatus::Ok {
+            return false;
+        }
+        let schema = &*sm.arg1.cast::<SiftColSchema>();
+        let first: *const c_int = sm.arg2.cast();
+        let leaf = *first.add(attno as usize);
+        if leaf < 0 {
+            return false;
+        }
+        let cols: *const SiftColDef = schema.cols;
+        if (*cols.add(leaf as usize)).store != SIFT_COLS_INT {
+            return false;
+        }
+        let plan = &*plan_p.cast::<CSiftParPlanPrefix>();
+        let mut cur = out;
+        for i in 0..plan.nrefs as usize {
+            // `SiftParPartRef` (456 bytes): hdr(ngranules@0:u32, flags@4:u16), desc@16, part_id@328:u64, g_base@392:u32, entry_flags@396:u32, l0_head@404:u32.
+            let rptr = plan.refs.add(i * 456);
+            let (ngrans, hdr_flags, part_id, g_base, entry_flags) = (
                 *rptr.cast::<u32>(),
                 *rptr.add(4).cast::<u16>(),
                 *rptr.add(328).cast::<u64>(),
                 *rptr.add(392).cast::<u32>(),
                 *rptr.add(396).cast::<u32>(),
-            )
-        };
-        let l0_head = unsafe { *rptr.add(404).cast::<u32>() };
-        if (u32::from(hdr_flags) & SIFT_PAR_PART_L0_SLAB as u32) != 0 {
-            let mut l0 = leaf::preaggregate_pg::L0SlabRows::new(l0_head, part_id as i32, host);
-            if unsafe { l0.call(err) } != SiftStatus::Ok {
-                return false;
-            }
-            unsafe {
+            );
+            let l0_head = *rptr.add(404).cast::<u32>();
+            if (u32::from(hdr_flags) & SIFT_PAR_PART_L0_SLAB as u32) != 0 {
+                let mut l0 = leaf::preaggregate_pg::L0SlabRows::new(l0_head, part_id as i32, host);
+                if l0.call(err) != SiftStatus::Ok {
+                    return false;
+                }
+
                 *cur = CSiftUnitZone {
                     rows: l0.value0.min(u64::from(u32::MAX)) as u32,
                     ..Default::default()
                 };
-            }
-        } else {
-            let mut pn = leaf::preaggregate_pg::F2PinHold {
-                oid1: part_id as u32,
-                flag0: true,
-                arg0: host,
-                arg1: (unsafe { rptr.add(16) }.cast_mut()).cast(),
-                ..Default::default()
-            };
-            if unsafe { pn.call(err) } != SiftStatus::Ok {
-                return false;
-            }
-            let pin = pn.arg0;
-            let part = pn.arg1;
-            let gdir: *const CSiftGranuleDesc = pn.arg2.cast();
-            let exc = pn.arg3;
-            let nexc = pn.index0;
-            let has_col_map = pn.flag0;
-            let z: *const SiftZone = if has_col_map {
-                ptr::null()
             } else {
-                let mut pz = leaf::preaggregate_pg::F2PinZones::new(leaf, host, pin);
-                if unsafe { pz.call(err) } != SiftStatus::Ok {
-                    let _uh = unsafe { leaf::preaggregate_pg::F2PinUnhold::new(pin).query() };
+                let mut pn = leaf::preaggregate_pg::F2PinHold {
+                    oid1: part_id as u32,
+                    flag0: true,
+                    arg0: host,
+                    arg1: (rptr.add(16).cast_mut()).cast(),
+                    ..Default::default()
+                };
+                if pn.call(err) != SiftStatus::Ok {
                     return false;
                 }
-                pz.arg0.cast()
-            };
-            for j in 0..ngrans {
-                let g = g_base + j;
-                let ex =
-                    unsafe { leaf::preaggregate_pg::F2ExcHas::new(g, nexc, leaf, exc).query() };
-                let zp = if z.is_null() {
+                let pin = pn.arg0;
+                let part = pn.arg1;
+                let gdir: *const CSiftGranuleDesc = pn.arg2.cast();
+                let exc = pn.arg3;
+                let nexc = pn.index0;
+                let has_col_map = pn.flag0;
+                let z: *const SiftZone = if has_col_map {
                     ptr::null()
                 } else {
-                    unsafe { z.add(g as usize) }
-                };
-                let nrows = u32::from(unsafe { (*gdir.add(g as usize)).nrows });
-                unsafe {
-                    *cur.add(j as usize) = sift_rs_unit_zone_from_granule(zp, nrows, ex.flag0);
-                }
-            }
-            if !z.is_null() && (entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-                let mut xc_buf = [0u64; 256];
-                let mut rd_buf = [0u64; 64];
-                let mut op = leaf::preaggregate_pg::ParPartEntry::new(
-                    host,
-                    rptr.cast_mut().cast(),
-                    part,
-                    xc_buf.as_mut_ptr().cast(),
-                    rd_buf.as_mut_ptr().cast(),
-                    snap,
-                );
-                if unsafe { op.call(err) } != SiftStatus::Ok {
-                    let _uh = unsafe { leaf::preaggregate_pg::F2PinUnhold::new(pin).query() };
-                    return false;
-                }
-                loop {
-                    let mut nx = leaf::preaggregate_pg::Next::new(rd_buf.as_mut_ptr().cast());
-                    if unsafe { nx.call(err) } != SiftStatus::Ok {
-                        let _cl = unsafe {
-                            leaf::preaggregate_pg::Close::new(rd_buf.as_mut_ptr().cast()).query()
-                        };
-                        let _uh = unsafe { leaf::preaggregate_pg::F2PinUnhold::new(pin).query() };
+                    let mut pz = leaf::preaggregate_pg::F2PinZones::new(leaf, host, pin);
+                    if pz.call(err) != SiftStatus::Ok {
+                        let _uh = leaf::preaggregate_pg::F2PinUnhold::new(pin).query();
                         return false;
                     }
-                    if nx.arg0.is_null() {
-                        break;
+                    pz.arg0.cast()
+                };
+                for j in 0..ngrans {
+                    let g = g_base + j;
+                    let ex = leaf::preaggregate_pg::F2ExcHas::new(g, nexc, leaf, exc).query();
+                    let zp = if z.is_null() {
+                        ptr::null()
+                    } else {
+                        z.add(g as usize)
+                    };
+                    let nrows = u32::from((*gdir.add(g as usize)).nrows);
+
+                    *cur.add(j as usize) = sift_rs_unit_zone_from_granule(zp, nrows, ex.flag0);
+                }
+                if !z.is_null() && (entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
+                    let mut xc_buf = [0u64; 256];
+                    let mut rd_buf = [0u64; 64];
+                    let mut op = leaf::preaggregate_pg::ParPartEntry::new(
+                        host,
+                        rptr.cast_mut().cast(),
+                        part,
+                        xc_buf.as_mut_ptr().cast(),
+                        rd_buf.as_mut_ptr().cast(),
+                        snap,
+                    );
+                    if op.call(err) != SiftStatus::Ok {
+                        let _uh = leaf::preaggregate_pg::F2PinUnhold::new(pin).query();
+                        return false;
                     }
-                    let gm = unsafe { &*nx.arg0.cast::<CSiftColDeltaGranMap>() };
-                    if gm.granule_id >= g_base && gm.granule_id < g_base + ngrans {
-                        let dst = unsafe { cur.add((gm.granule_id - g_base) as usize) };
-                        // SAFETY: `gm.patches` covers the input range.
-                        for pt in unsafe {
-                            sift_pg_base::guard::opt_slice(gm.patches, gm.npatches as usize)
-                        } {
-                            if i32::from(pt.attnum) - 1 == leaf {
-                                unsafe {
-                                    sift_rs_unit_zone_apply_patch(dst, pt.flags, pt.val_bits as i64)
-                                };
+                    loop {
+                        let mut nx = leaf::preaggregate_pg::Next::new(rd_buf.as_mut_ptr().cast());
+                        if nx.call(err) != SiftStatus::Ok {
+                            let _cl = leaf::preaggregate_pg::Close::new(rd_buf.as_mut_ptr().cast())
+                                .query();
+                            let _uh = leaf::preaggregate_pg::F2PinUnhold::new(pin).query();
+                            return false;
+                        }
+                        if nx.arg0.is_null() {
+                            break;
+                        }
+                        let gm = &*nx.arg0.cast::<CSiftColDeltaGranMap>();
+                        if gm.granule_id >= g_base && gm.granule_id < g_base + ngrans {
+                            let dst = cur.add((gm.granule_id - g_base) as usize);
+                            for pt in
+                                sift_pg_base::guard::opt_slice(gm.patches, gm.npatches as usize)
+                            {
+                                if i32::from(pt.attnum) - 1 == leaf {
+                                    sift_rs_unit_zone_apply_patch(
+                                        dst,
+                                        pt.flags,
+                                        pt.val_bits as i64,
+                                    );
+                                }
                             }
                         }
                     }
+                    let mut cl = leaf::preaggregate_pg::Close::new(rd_buf.as_mut_ptr().cast());
+                    cl.call(err);
                 }
-                let mut cl = leaf::preaggregate_pg::Close::new(rd_buf.as_mut_ptr().cast());
-                unsafe { cl.call(err) };
+                let _uh = leaf::preaggregate_pg::F2PinUnhold::new(pin).query();
             }
-            let _uh = unsafe { leaf::preaggregate_pg::F2PinUnhold::new(pin).query() };
+            cur = cur.add(ngrans as usize);
         }
-        cur = unsafe { cur.add(ngrans as usize) };
+        true
     }
-    true
 }

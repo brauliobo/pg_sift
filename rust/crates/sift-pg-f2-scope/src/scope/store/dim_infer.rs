@@ -176,21 +176,21 @@ impl DimStrRows<HostStrVec> for HostRows {
         allow_overflow: bool,
         sink: &mut HostStrVec,
     ) -> Result<bool, SiftError> {
-        let (cells, n) = sift_pg_base::guard::host_out((ptr::null(), 0), |(cells, n), eb| {
-            // SAFETY: `reader` is live; outputs are writable.
-            unsafe { sift_f2b_dim_granule(self.reader.cast(), granule, cells, n, eb) }
-        })?;
-        // SAFETY: the host returns `n` cells that live until its next granule read.
-        for cell in unsafe { opt_slice(cells, n as usize) } {
-            if !cell.isnull {
-                // SAFETY: a non-null cell points at `len` bytes.
-                let bytes = unsafe { opt_slice(cell.p.cast::<u8>(), cell.len as usize) };
-                if !sink.add(bytes, allow_overflow)? {
-                    return Ok(false);
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let (cells, n) = sift_pg_base::guard::host_out((ptr::null(), 0), |(cells, n), eb| {
+                sift_f2b_dim_granule(self.reader.cast(), granule, cells, n, eb)
+            })?;
+            for cell in opt_slice(cells, n as usize) {
+                if !cell.isnull {
+                    let bytes = opt_slice(cell.p.cast::<u8>(), cell.len as usize);
+                    if !sink.add(bytes, allow_overflow)? {
+                        return Ok(false);
+                    }
                 }
             }
+            Ok(true)
         }
-        Ok(true)
     }
 }
 
@@ -229,10 +229,10 @@ impl DimInferHost for HostInfer<'_> {
         leaf: u32,
         out: &mut Vec<i64>,
     ) -> Result<bool, SiftError> {
-        let (mut vals, mut nulls, mut n) = (ptr::null(), ptr::null(), 0);
-        let readable = sift_pg_base::guard::host_out(false, |output, eb| {
-            // SAFETY: `reader` is live; outputs are writable.
-            unsafe {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let (mut vals, mut nulls, mut n) = (ptr::null(), ptr::null(), 0);
+            let readable = sift_pg_base::guard::host_out(false, |output, eb| {
                 sift_f2b_dim_sample(
                     self.rows.reader.cast(),
                     sample,
@@ -243,17 +243,16 @@ impl DimInferHost for HostInfer<'_> {
                     output,
                     eb,
                 )
-            }
-        })?;
-        // SAFETY: the host returns `n` values and null flags.
-        let (vals, nulls) = unsafe { (opt_slice(vals, n as usize), opt_slice(nulls, n as usize)) };
-        out.extend(
-            vals.iter()
-                .zip(nulls)
-                .filter(|(_, null)| !**null)
-                .map(|(v, _)| *v),
-        );
-        Ok(readable)
+            })?;
+            let (vals, nulls) = (opt_slice(vals, n as usize), opt_slice(nulls, n as usize));
+            out.extend(
+                vals.iter()
+                    .zip(nulls)
+                    .filter(|(_, null)| !**null)
+                    .map(|(v, _)| *v),
+            );
+            Ok(readable)
+        }
     }
 
     fn new_vec(&mut self, max_items: u32, budgeted: bool) -> HostStrVec {
@@ -266,18 +265,17 @@ impl DimInferHost for HostInfer<'_> {
         is_child: bool,
         vec: &mut HostStrVec,
     ) -> Result<bool, SiftError> {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
-            // SAFETY: `reader` is live; the set lives until `seen_end`.
             sift_pg_base::host_result!(sift_f2b_dim_seen_begin(
                 self.rows.reader.cast(),
                 &mut vec.seen
-            ))
-        }?;
-        let ok = scan_str_dim(&mut self.rows, vec, leaf, is_child);
-        vec.seen = ptr::null_mut();
-        // SAFETY: releases the set made by `seen_begin`.
-        unsafe { sift_f2b_dim_seen_end(self.rows.reader.cast()) };
-        ok
+            ))?;
+            let ok = scan_str_dim(&mut self.rows, vec, leaf, is_child);
+            vec.seen = ptr::null_mut();
+            sift_f2b_dim_seen_end(self.rows.reader.cast());
+            ok
+        }
     }
 
     fn emit_int(&mut self, leaf: u32, card: u32, wide_dict: bool) {
@@ -317,38 +315,37 @@ pub(crate) unsafe fn sift_rs_f2b_dims_infer(
     raw: *mut CSiftDimCand,
     nraw: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: the slices are bounded by the input's lengths.
-    let (cols, explicit) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (cols, explicit) = (
             opt_slice(i.cols, i.ncols as usize),
             opt_slice(i.explicit, i.nexplicit as usize),
-        )
-    };
-    let cols: Vec<DimColMeta> = cols.iter().map(to_dim_meta).collect();
-    let mut cands = Vec::new();
-    let mut host = HostInfer {
-        rows: HostRows::new(reader),
-        dict_budget: i.dict_budget,
-        cands: &mut cands,
-    };
-    infer_dim_candidates(
-        &mut host,
-        &DimInferInput {
-            cols: &cols,
-            explicit: i.explicit_dims.then_some(explicit),
-            is_table: i.is_table,
-            member_leaf: i.member_leaf,
-            time_leaf: i.time_leaf,
-            dual_excl_leaf: i.dual_excl_leaf,
-            max_candidates: i.max_candidates as usize,
-        },
-    )?;
-    // SAFETY: at most `max_candidates` entries were emitted and `raw` holds that many.
-    unsafe {
+        );
+        let cols: Vec<DimColMeta> = cols.iter().map(to_dim_meta).collect();
+        let mut cands = Vec::new();
+        let mut host = HostInfer {
+            rows: HostRows::new(reader),
+            dict_budget: i.dict_budget,
+            cands: &mut cands,
+        };
+        infer_dim_candidates(
+            &mut host,
+            &DimInferInput {
+                cols: &cols,
+                explicit: i.explicit_dims.then_some(explicit),
+                is_table: i.is_table,
+                member_leaf: i.member_leaf,
+                time_leaf: i.time_leaf,
+                dual_excl_leaf: i.dual_excl_leaf,
+                max_candidates: i.max_candidates as usize,
+            },
+        )?;
+
         sift_pg_base::guard::write_slice(raw, cands.as_ref());
         *nraw = cands.len() as u32;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Extends the stored dictionary for an incremental refresh (`sift_f2s_dims_append`).

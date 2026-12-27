@@ -188,10 +188,7 @@ pub extern "C" fn sift_agg_elem_vatt_col(attno: c_int, typid: u32) -> CSiftAggCo
 }
 
 #[inline]
-unsafe fn att_leaf_range(
-    lv: &CSiftAggLeaves,
-    att: c_int,
-) -> (*mut CSiftColDef, core::ops::Range<c_int>) {
+fn att_leaf_range(lv: &CSiftAggLeaves, att: c_int) -> (*mut CSiftColDef, core::ops::Range<c_int>) {
     // SAFETY: caller guarantees `lv` covers `att`.
     unsafe {
         let first = *lv.first.add(att as usize);
@@ -672,10 +669,8 @@ pub unsafe extern "C" fn sift_agg_shift_date(
     let Some(res) = shift_date(d0, interval_is_finite(v), v.time, v.day, v.month) else {
         return false;
     };
-    if !out.is_null() {
-        // SAFETY: `out` is writable.
-        unsafe { *out = res };
-    }
+    // SAFETY: caller guarantees `out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(out, res) };
     true
 }
 

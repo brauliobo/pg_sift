@@ -57,7 +57,7 @@ unsafe extern "C" fn tier_cache_reset_cb(arg: *mut c_void) {
     }
 }
 
-unsafe fn sift_tier_cache_alloc_host() -> *mut CSiftTierCache {
+fn sift_tier_cache_alloc_host() -> *mut CSiftTierCache {
     unsafe {
         let cx = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
         let Ok(c_raw) =
@@ -100,12 +100,12 @@ unsafe fn quota_slot_find(
     hash: u64,
     create: bool,
 ) -> *mut TierQuotaSlot {
-    let start = (hash as u32 as usize) % TIER_QUOTA_SLOTS;
-    for k in 0..TIER_QUOTA_SLOTS {
-        // SAFETY: `slots` holds `TIER_QUOTA_SLOTS` entries under spinlock.
-        let s = unsafe { slots.add((start + k) % TIER_QUOTA_SLOTS) };
-        // SAFETY: `s` is within bounds.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let start = (hash as u32 as usize) % TIER_QUOTA_SLOTS;
+        for k in 0..TIER_QUOTA_SLOTS {
+            let s = slots.add((start + k) % TIER_QUOTA_SLOTS);
+
             if (*s).hash == hash {
                 return s;
             }
@@ -119,8 +119,8 @@ unsafe fn quota_slot_find(
                 return s;
             }
         }
+        ptr::null_mut()
     }
-    ptr::null_mut()
 }
 
 unsafe fn with_quota_slot<R>(
@@ -129,16 +129,15 @@ unsafe fn with_quota_slot<R>(
     default: R,
     f: impl FnOnce(&mut TierQuotaSlot) -> R,
 ) -> R {
-    // SAFETY: `c` is valid.
-    let dir_hash = unsafe { (*c).dir_hash };
-    let mut lock = ptr::null_mut();
-    let mut slots_raw = ptr::null_mut();
-    // SAFETY: queries DSM or standalone static quota table.
-    if !unsafe { sift_tier_quota_dsm_get(&mut lock, &mut slots_raw) } || slots_raw.is_null() {
-        return default;
-    }
-    // SAFETY: locks spinlock (when non-null) while accessing quota slot.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let dir_hash = (*c).dir_hash;
+        let mut lock = ptr::null_mut();
+        let mut slots_raw = ptr::null_mut();
+        if !sift_tier_quota_dsm_get(&mut lock, &mut slots_raw) || slots_raw.is_null() {
+            return default;
+        }
+
         if !lock.is_null() {
             sift_shm_host_spin_lock(lock);
         }
@@ -156,10 +155,10 @@ unsafe fn with_quota_slot<R>(
 /// # Safety
 /// `c` must be valid.
 pub(crate) unsafe fn sift_tier_quota_total(c: *const CSiftTierCache) -> u64 {
-    // SAFETY: `c` is valid.
-    let resident = unsafe { (*c).st.resident_bytes };
-    // SAFETY: reads shared quota slot under spinlock.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let resident = (*c).st.resident_bytes;
+
         with_quota_slot(c, false, resident, |s| {
             if s.inited {
                 s.bytes.max(resident)
@@ -218,21 +217,21 @@ pub unsafe extern "C" fn sift_tier_cache_open_ext(
     persistent: bool,
     err: *mut SiftTierErrC,
 ) -> *mut CSiftTierCache {
-    // SAFETY: allocates `CSiftTierCache` and registers PG MemoryContext cleanup callback.
-    let c = unsafe { sift_tier_cache_alloc_host() };
-    let mut ok = false;
-    // SAFETY: initializes Rust cache engine via `pg_rs_call`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let c = sift_tier_cache_alloc_host();
+        let mut ok = false;
+
         pg_result(ptr::null_mut(), || {
             sift_rs_tier_cache_init(c, dir, budget_bytes, chunk_bytes, persistent, err, &mut ok)
         });
+
+        if !ok {
+            sift_tier_cache_close(c);
+            return ptr::null_mut();
+        }
+        c
     }
-    if !ok {
-        // SAFETY: closes and frees failed cache instance.
-        unsafe { sift_tier_cache_close(c) };
-        return ptr::null_mut();
-    }
-    c
 }
 
 /// Closes and frees a tiered local cache instance (`sift_tier_cache_close`).

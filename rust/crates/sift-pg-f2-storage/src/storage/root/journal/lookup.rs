@@ -60,33 +60,30 @@ unsafe fn tuple_map_hash(
 }
 
 unsafe fn map_specs(heap: *mut HostRel, index_oid: u32) -> Result<MapSpecSet, SiftError> {
-    unsafe { sift_f2s3_jrnl_visit(17, 1) };
-    let mut eb = SiftErrBuf::zeroed();
-    let mut gen_val = 0u64;
-    check_eb(
-        unsafe { sift_jrnl_memo_begin(true, &mut gen_val, &mut eb) },
-        &eb,
-    )?;
-    let mut meta = CJrnlRelMeta::default();
-    check_eb(
-        unsafe { sift_f2s3_jrnl_rel_meta_try(heap, ptr::null_mut(), false, &mut meta, &mut eb) },
-        &eb,
-    )?;
-    let heap_oid = meta.relid;
-    if let Some(set) = MAP_SPEC_MEMO.with(|m| m.borrow().get(heap_oid, index_oid, gen_val)) {
-        return Ok(set);
-    }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2s3_jrnl_visit(17, 1);
+        let mut eb = SiftErrBuf::zeroed();
+        let mut gen_val = 0u64;
+        check_eb(sift_jrnl_memo_begin(true, &mut gen_val, &mut eb), &eb)?;
+        let mut meta = CJrnlRelMeta::default();
+        check_eb(
+            sift_f2s3_jrnl_rel_meta_try(heap, ptr::null_mut(), false, &mut meta, &mut eb),
+            &eb,
+        )?;
+        let heap_oid = meta.relid;
+        if let Some(set) = MAP_SPEC_MEMO.with(|m| m.borrow().get(heap_oid, index_oid, gen_val)) {
+            return Ok(set);
+        }
 
-    // SAFETY: testing phase counter (`discover_specs_visits`).
-    unsafe { sift_f2s3_jrnl_visit(16, 1) };
-    let mut lk = [0i16; 64];
-    let mut k0 = [0i16; 64];
-    let mut k1 = [0i16; 64];
-    let mut sig = [0u32; 64];
-    let mut n_raw: c_int = 0;
-    let mut ovf_raw = false;
-    let st = unsafe {
-        sift_f2s3_jrnl_discover_specs_try(
+        sift_f2s3_jrnl_visit(16, 1);
+        let mut lk = [0i16; 64];
+        let mut k0 = [0i16; 64];
+        let mut k1 = [0i16; 64];
+        let mut sig = [0u32; 64];
+        let mut n_raw: c_int = 0;
+        let mut ovf_raw = false;
+        let st = sift_f2s3_jrnl_discover_specs_try(
             heap,
             index_oid,
             lk.as_mut_ptr(),
@@ -97,28 +94,27 @@ unsafe fn map_specs(heap: *mut HostRel, index_oid: u32) -> Result<MapSpecSet, Si
             &mut n_raw,
             &mut ovf_raw,
             &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let mut set = MapSpecSet {
-        specs: [JournalMapSpec::default(); MAP_SPECS_MAX],
-        n: 0,
-        overflow: ovf_raw,
-    };
-    let nr = usize::try_from(n_raw).unwrap_or(0).min(64);
-    for i in 0..nr {
-        // SAFETY: testing phase counter (`add_spec_visits`).
-        unsafe { sift_f2s3_jrnl_visit(15, 1) };
-        set.add(lk[i], k0[i], k1[i], sig[i]);
-    }
+        );
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let mut set = MapSpecSet {
+            specs: [JournalMapSpec::default(); MAP_SPECS_MAX],
+            n: 0,
+            overflow: ovf_raw,
+        };
+        let nr = usize::try_from(n_raw).unwrap_or(0).min(64);
+        for i in 0..nr {
+            sift_f2s3_jrnl_visit(15, 1);
+            set.add(lk[i], k0[i], k1[i], sig[i]);
+        }
 
-    let valid = unsafe { sift_jrnl_memo_valid(true, gen_val) };
-    if valid {
-        MAP_SPEC_MEMO.with(|m| m.borrow_mut().put(heap_oid, index_oid, gen_val, set));
+        let valid = sift_jrnl_memo_valid(true, gen_val);
+        if valid {
+            MAP_SPEC_MEMO.with(|m| m.borrow_mut().put(heap_oid, index_oid, gen_val, set));
+        }
+        Ok(set)
     }
-    Ok(set)
 }
 
 unsafe fn capture_maps(
@@ -128,46 +124,46 @@ unsafe fn capture_maps(
     repl: *mut c_void,
     attrs: u64,
 ) -> Result<(u32, u64, bool), SiftError> {
-    // SAFETY: testing phase counter (`journal_capture_maps_visits`).
-    unsafe { sift_f2s3_jrnl_visit(19, 1) };
-    let set = unsafe { map_specs(heap, index_oid)? };
-    let op = if !repl.is_null() {
-        SIFT_KJ_OP_UPDATE
-    } else {
-        SIFT_KJ_OP_DELETE
-    };
-    if set.overflow {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2s3_jrnl_visit(19, 1);
+        let set = map_specs(heap, index_oid)?;
+        let op = if !repl.is_null() {
+            SIFT_KJ_OP_UPDATE
+        } else {
+            SIFT_KJ_OP_DELETE
+        };
+        if set.overflow {
             hold_edit_impl(index_oid, 0, op, SIFT_KJ_DOM_MAPPING, 0, 0, 0, 0, 0, attrs)?;
+
+            return Ok((0, 0, false));
         }
-        return Ok((0, 0, false));
-    }
-    if set.n == 0 {
-        return Ok((0, 0, false));
-    }
-    let _eb = SiftErrBuf::zeroed();
-    for spec in set.as_slice() {
-        let km = spec_key_mask(spec);
-        let mode = capture_map_mode(!old.is_null(), !repl.is_null(), attrs, km) as u8;
-        let mut has_old = false;
-        let mut has_new = false;
-        let mut h_old = 0i64;
-        let mut h_new = 0i64;
-        if mode == 1 {
-            (h_old, has_old) = unsafe { tuple_map_hash(heap, old, spec)? };
-            has_new = has_old;
-            h_new = h_old;
-        } else if mode == 2 {
-            if !old.is_null() {
-                (h_old, has_old) = unsafe { tuple_map_hash(heap, old, spec)? };
-            }
-            if !repl.is_null() {
-                (h_new, has_new) = unsafe { tuple_map_hash(heap, repl, spec)? };
-            }
+        if set.n == 0 {
+            return Ok((0, 0, false));
         }
-        let (kind, eflags) =
-            classify_map_edit(has_old, has_new, !repl.is_null(), attrs, km, spec.sig);
-        unsafe {
+        let _eb = SiftErrBuf::zeroed();
+        for spec in set.as_slice() {
+            let km = spec_key_mask(spec);
+            let mode = capture_map_mode(!old.is_null(), !repl.is_null(), attrs, km) as u8;
+            let mut has_old = false;
+            let mut has_new = false;
+            let mut h_old = 0i64;
+            let mut h_new = 0i64;
+            if mode == 1 {
+                (h_old, has_old) = tuple_map_hash(heap, old, spec)?;
+                has_new = has_old;
+                h_new = h_old;
+            } else if mode == 2 {
+                if !old.is_null() {
+                    (h_old, has_old) = tuple_map_hash(heap, old, spec)?;
+                }
+                if !repl.is_null() {
+                    (h_new, has_new) = tuple_map_hash(heap, repl, spec)?;
+                }
+            }
+            let (kind, eflags) =
+                classify_map_edit(has_old, has_new, !repl.is_null(), attrs, km, spec.sig);
+
             hold_edit_impl(
                 index_oid,
                 kind,
@@ -181,14 +177,14 @@ unsafe fn capture_maps(
                 attrs,
             )?;
         }
+        let tag = if set.n == 1 {
+            set.specs[0].sig
+        } else {
+            SIFT_KJ_MULTI_SPEC
+        };
+        let spec64 = if set.n == 1 { set.specs[0].spec64 } else { 0 };
+        Ok((tag, spec64, true))
     }
-    let tag = if set.n == 1 {
-        set.specs[0].sig
-    } else {
-        SIFT_KJ_MULTI_SPEC
-    };
-    let spec64 = if set.n == 1 { set.specs[0].spec64 } else { 0 };
-    Ok((tag, spec64, true))
 }
 
 /// # Safety

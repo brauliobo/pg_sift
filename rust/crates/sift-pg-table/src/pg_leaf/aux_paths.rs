@@ -281,69 +281,69 @@ pub unsafe fn pth_ready_try(
     store_p: *mut crate::types::CSiftF2Store,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let store = unsafe { &*store_p };
-    let cur = unsafe { sift_r3_mcxt_current() };
-    let snap = unsafe { sift_plan_cache_get(rel, cur) };
-    let x = unsafe { &mut *tbl_extra(store_p) };
-    if x.path_parts.is_null() {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let store = &*store_p;
+        let cur = sift_r3_mcxt_current();
+        let snap = sift_plan_cache_get(rel, cur);
+        let x = &mut *tbl_extra(store_p);
+        if x.path_parts.is_null() {
             sift_pg_base::host_result!(sift_host_mcxt_register_cb(
                 store.cx,
                 sift_rs_f2_path_ready_drop,
                 store_p.cast()
-            ))
-        }?;
-        x.path_parts = store_p.cast();
-    }
-    let s = unsafe { &*snap };
-    let mut all_ok = true;
-    for i in 0..s.npartitions.max(0) as usize {
-        if !all_ok {
-            break;
+            ))?;
+            x.path_parts = store_p.cast();
         }
-        let (pl, pid) = unsafe { (&*s.partlists.add(i), (*s.partitions.add(i)).part_id as u32) };
-        for k in 0..pl.nparts.max(0) as usize {
+        let s = &*snap;
+        let mut all_ok = true;
+        for i in 0..s.npartitions.max(0) as usize {
             if !all_ok {
                 break;
             }
-            let d = unsafe { &*pl.parts.add(k) };
-            if sift_rs_f2_path_ready_has(store_p, d.part_gen) {
-                continue;
-            }
-            let tmp = crate::pg_leaf::alloc_mcxt(cur, c"sift table path parts check")?;
-            let old = unsafe { sift_r3_mcxt_switch(tmp.cast()) };
-            let chk_res = (|| -> Result<bool, SiftError> {
-                let mut part = ptr::null_mut();
-                unsafe { sift_r3_part_open_desc(rel, ptr::from_ref(d).cast(), pid, &mut part) }?;
-                let map_raw =
-                    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            let (pl, pid) = (&*s.partlists.add(i), (*s.partitions.add(i)).part_id as u32);
+            for k in 0..pl.nparts.max(0) as usize {
+                if !all_ok {
+                    break;
+                }
+                let d = &*pl.parts.add(k);
+                if sift_rs_f2_path_ready_has(store_p, d.part_gen) {
+                    continue;
+                }
+                let tmp = crate::pg_leaf::alloc_mcxt(cur, c"sift table path parts check")?;
+                let old = sift_r3_mcxt_switch(tmp.cast());
+                let chk_res = (|| -> Result<bool, SiftError> {
+                    let mut part = ptr::null_mut();
+                    sift_r3_part_open_desc(rel, ptr::from_ref(d).cast(), pid, &mut part)?;
+                    let map_raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                         sift_rs_tbl_f2_build_col_map(store_p, rel, part, tmp.cast(), output, eb)
                     })?;
-                let mut ready = true;
-                if !map_raw.is_null() {
-                    let m = unsafe { &*map_raw.cast::<CSiftF2ColMap>() };
-                    for c in 0..store.ncols.max(0) as usize {
-                        if unsafe { *m.phys_col.add(c) } < 0 && leaf_is_path(store, c as c_int) {
-                            ready = false;
-                            break;
+                    let mut ready = true;
+                    if !map_raw.is_null() {
+                        let m = &*map_raw.cast::<CSiftF2ColMap>();
+                        for c in 0..store.ncols.max(0) as usize {
+                            if *m.phys_col.add(c) < 0 && leaf_is_path(store, c as c_int) {
+                                ready = false;
+                                break;
+                            }
                         }
                     }
-                }
-                Ok(ready)
-            })();
-            unsafe {
+                    Ok(ready)
+                })();
+
                 sift_r3_mcxt_switch(old);
                 pg_mcxt_delete(tmp.cast());
-            }
-            if chk_res? {
-                sift_rs_f2_path_ready_put(store_p, d.part_gen);
-            } else {
-                all_ok = false;
+
+                if chk_res? {
+                    sift_rs_f2_path_ready_put(store_p, d.part_gen);
+                } else {
+                    all_ok = false;
+                }
             }
         }
+        *out = all_ok;
+        Ok(())
     }
-    unsafe { *out = all_ok };
-    Ok(())
 }
 
 /* ---- Wide Blob host hooks ---- */

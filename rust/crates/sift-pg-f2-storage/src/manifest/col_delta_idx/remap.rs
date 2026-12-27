@@ -64,7 +64,7 @@ fn summary_add(s: &mut CSiftCdSummary, r: &CSiftCdRemap, at: c_int) {
     s.n += 1;
 }
 
-unsafe fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
+fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
     let n = m.n as usize;
     // SAFETY: allocates `parts` and `grans` summary arrays in CurrentMemoryContext and reads `m.slot[0..n]`.
     let (slots, parts, grans) = unsafe {
@@ -139,89 +139,73 @@ pub unsafe fn sift_rs_cd_remap_build(
     out: &mut *mut CSiftCdRemapMap,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let mut v: Vec<CSiftCdRemap> = Vec::new();
-        let mut seq = 0u32;
-        let mut recs = Box::<CSiftColDeltaRecs>::new_uninit();
-        for i in 0..ch.npages as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let page_ptr = unsafe { ch.arena.add(i * BLCKSZ) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let buf = unsafe { &*page_ptr.cast::<[u8; BLCKSZ]>() };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let first = unsafe {
-                buf.as_ptr()
-                    .add(SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>())
-            };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let end = unsafe {
-                buf.as_ptr()
-                    .add(SIFT_PAGE_DATA_OFFSET + page_get_used(buf) as usize)
-            };
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_col_delta_recs_init_hdrs(recs.as_mut_ptr(), first, end) };
-            // SAFETY: C-ABI POD struct is valid when zero-initialized or initialized by FFI call.
-            let recs_ref = unsafe { recs.assume_init_mut() };
-            let mut rec = ptr::null();
-            let mut h = SiftColDeltaEntryHdr::default();
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            while unsafe { sift_col_delta_recs_next(recs_ref, &mut rec, &mut h) } {
-                let mut mv = CSiftColDeltaMove::default();
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                if unsafe { sift_col_delta_decode_move(recs_ref, rec, &h, &mut mv) } {
-                    let vis = sift_pg_base::guard::host_out(false, |output, eb| {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe { sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid, output, eb) }
-                    })?;
-                    if vis {
-                        v.push(CSiftCdRemap {
-                            part_gen: mv.part_gen,
-                            granule_id: mv.granule_id,
-                            row: mv.row_ordinal,
-                            new_tid: mv.new_tid,
-                            seq,
-                        });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let mut v: Vec<CSiftCdRemap> = Vec::new();
+            let mut seq = 0u32;
+            let mut recs = Box::<CSiftColDeltaRecs>::new_uninit();
+            for i in 0..ch.npages as usize {
+                let page_ptr = ch.arena.add(i * BLCKSZ);
+                let buf = &*page_ptr.cast::<[u8; BLCKSZ]>();
+                let first = buf
+                    .as_ptr()
+                    .add(SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>());
+                let end = buf
+                    .as_ptr()
+                    .add(SIFT_PAGE_DATA_OFFSET + page_get_used(buf) as usize);
+                sift_col_delta_recs_init_hdrs(recs.as_mut_ptr(), first, end);
+                let recs_ref = recs.assume_init_mut();
+                let mut rec = ptr::null();
+                let mut h = SiftColDeltaEntryHdr::default();
+                while sift_col_delta_recs_next(recs_ref, &mut rec, &mut h) {
+                    let mut mv = CSiftColDeltaMove::default();
+                    if sift_col_delta_decode_move(recs_ref, rec, &h, &mut mv) {
+                        let vis = sift_pg_base::guard::host_out(false, |output, eb| {
+                            sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid, output, eb)
+                        })?;
+                        if vis {
+                            v.push(CSiftCdRemap {
+                                part_gen: mv.part_gen,
+                                granule_id: mv.granule_id,
+                                row: mv.row_ordinal,
+                                new_tid: mv.new_tid,
+                                seq,
+                            });
+                        }
                     }
+                    seq = seq.wrapping_add(1);
                 }
-                seq = seq.wrapping_add(1);
             }
-        }
-        if v.is_empty() {
-            *out = ptr::null_mut();
-            return Ok(());
-        }
-        v.sort_unstable_by(|a, b| slot_cmp(a, b).then_with(|| a.seq.cmp(&b.seq)));
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let cx = unsafe { sift_r3_current_mcxt() };
-        let map_ptr: *mut CSiftCdRemapMap =
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { try_alloc(cx, size_of::<CSiftCdRemapMap>(), true, false)?.cast() };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let map = unsafe { &mut *map_ptr };
-        map.slot =
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { try_alloc(cx, v.len() * size_of::<CSiftCdRemap>(), false, false)?.cast() };
-        let mut m = 0usize;
-        for i in 0..v.len() {
-            if i + 1 == v.len() || slot_cmp(&v[i], &v[i + 1]) != Ordering::Equal {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *map.slot.add(m) = v[i] };
-                m += 1;
+            if v.is_empty() {
+                *out = ptr::null_mut();
+                return Ok(());
             }
-        }
-        map.n = m as c_int;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        map.by_new = unsafe { try_alloc(cx, m * size_of::<CSiftCdRemap>(), false, false)?.cast() };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+            v.sort_unstable_by(|a, b| slot_cmp(a, b).then_with(|| a.seq.cmp(&b.seq)));
+            let cx = sift_r3_current_mcxt();
+            let map_ptr: *mut CSiftCdRemapMap =
+                try_alloc(cx, size_of::<CSiftCdRemapMap>(), true, false)?.cast();
+            let map = &mut *map_ptr;
+            map.slot = try_alloc(cx, v.len() * size_of::<CSiftCdRemap>(), false, false)?.cast();
+            let mut m = 0usize;
+            for i in 0..v.len() {
+                if i + 1 == v.len() || slot_cmp(&v[i], &v[i + 1]) != Ordering::Equal {
+                    *map.slot.add(m) = v[i];
+                    m += 1;
+                }
+            }
+            map.n = m as c_int;
+            map.by_new = try_alloc(cx, m * size_of::<CSiftCdRemap>(), false, false)?.cast();
+
             ptr::copy_nonoverlapping(map.slot, map.by_new, m);
             slice::from_raw_parts_mut(map.by_new, m).sort_unstable_by(new_cmp);
             remap_index(map)?;
             *out = map_ptr;
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// Direct C-ABI export replacing `sift_cd_remap_free`.
@@ -229,13 +213,13 @@ pub unsafe fn sift_rs_cd_remap_build(
 /// # Safety
 /// `m` must be null or a valid `CSiftCdRemapMap`.
 pub(crate) unsafe fn sift_cd_remap_free(m: *mut CSiftCdRemapMap) {
-    if m.is_null() {
-        return;
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let map = unsafe { &*m };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if m.is_null() {
+            return;
+        }
+        let map = &*m;
+
         sift_r3_pfree(map.slot);
         sift_r3_pfree(map.by_new);
         sift_r3_pfree(map.parts);
@@ -256,36 +240,36 @@ pub(crate) unsafe fn sift_cd_remap_by_new(
     m: *const CSiftCdRemapMap,
     tid: u64,
 ) -> *const CSiftCdRemap {
-    // SAFETY: caller passes null or a valid `CSiftCdRemapMap`.
-    let Some(map) = (unsafe { m.as_ref() }) else {
-        return ptr::null();
-    };
-    // SAFETY: `map.by_new` holds `map.n` valid entries.
-    let by_new = unsafe { slice::from_raw_parts(map.by_new, map.n as usize) };
-    if map.new_ht.is_null() {
-        let a = by_new.partition_point(|r| r.new_tid <= tid);
-        return if a > 0 && by_new[a - 1].new_tid == tid {
-            ptr::from_ref(&by_new[a - 1])
-        } else {
-            ptr::null()
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(map) = m.as_ref() else {
+            return ptr::null();
         };
-    }
-    // SAFETY: `map.new_ht` holds `map.ht_mask + 1` valid u32 slots.
-    let new_ht = unsafe { slice::from_raw_parts(map.new_ht, (map.ht_mask as usize) + 1) };
-    let mut latest: *const CSiftCdRemap = ptr::null();
-    let mut h = new_home(map.ht_mask, tid);
-    loop {
-        let entry = new_ht[h as usize];
-        if entry == 0 {
-            break;
+        let by_new = slice::from_raw_parts(map.by_new, map.n as usize);
+        if map.new_ht.is_null() {
+            let a = by_new.partition_point(|r| r.new_tid <= tid);
+            return if a > 0 && by_new[a - 1].new_tid == tid {
+                ptr::from_ref(&by_new[a - 1])
+            } else {
+                ptr::null()
+            };
         }
-        let cand = &by_new[(entry - 1) as usize];
-        if cand.new_tid == tid {
-            latest = ptr::from_ref(cand);
+        let new_ht = slice::from_raw_parts(map.new_ht, (map.ht_mask as usize) + 1);
+        let mut latest: *const CSiftCdRemap = ptr::null();
+        let mut h = new_home(map.ht_mask, tid);
+        loop {
+            let entry = new_ht[h as usize];
+            if entry == 0 {
+                break;
+            }
+            let cand = &by_new[(entry - 1) as usize];
+            if cand.new_tid == tid {
+                latest = ptr::from_ref(cand);
+            }
+            h = (h + 1) & map.ht_mask;
         }
-        h = (h + 1) & map.ht_mask;
+        latest
     }
-    latest
 }
 
 /// Direct C-ABI export replacing `sift_cd_remap_new_tid`.
@@ -298,40 +282,40 @@ pub(crate) unsafe fn sift_cd_remap_new_tid(
     granule_id: u32,
     row: u16,
 ) -> u64 {
-    // SAFETY: caller passes null or a valid `CSiftCdRemapMap`.
-    let Some(map) = (unsafe { m.as_ref() }) else {
-        return 0;
-    };
-    // SAFETY: `map.slot` holds `map.n` valid entries.
-    let slots = unsafe { slice::from_raw_parts(map.slot, map.n as usize) };
-    let key = CSiftCdRemap {
-        part_gen,
-        granule_id,
-        row,
-        new_tid: 0,
-        seq: 0,
-    };
-    if !map.slot_ht.is_null() {
-        // SAFETY: `map.slot_ht` holds `map.ht_mask + 1` valid u32 slots.
-        let slot_ht = unsafe { slice::from_raw_parts(map.slot_ht, (map.ht_mask as usize) + 1) };
-        let mut h = slot_home(map.ht_mask, part_gen, granule_id, row);
-        loop {
-            let entry = slot_ht[h as usize];
-            if entry == 0 {
-                return 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(map) = m.as_ref() else {
+            return 0;
+        };
+        let slots = slice::from_raw_parts(map.slot, map.n as usize);
+        let key = CSiftCdRemap {
+            part_gen,
+            granule_id,
+            row,
+            new_tid: 0,
+            seq: 0,
+        };
+        if !map.slot_ht.is_null() {
+            let slot_ht = slice::from_raw_parts(map.slot_ht, (map.ht_mask as usize) + 1);
+            let mut h = slot_home(map.ht_mask, part_gen, granule_id, row);
+            loop {
+                let entry = slot_ht[h as usize];
+                if entry == 0 {
+                    return 0;
+                }
+                let cand = &slots[(entry - 1) as usize];
+                if slot_cmp(cand, &key) == Ordering::Equal {
+                    return cand.new_tid;
+                }
+                h = (h + 1) & map.ht_mask;
             }
-            let cand = &slots[(entry - 1) as usize];
-            if slot_cmp(cand, &key) == Ordering::Equal {
-                return cand.new_tid;
-            }
-            h = (h + 1) & map.ht_mask;
         }
-    }
-    let a = slots.partition_point(|r| slot_cmp(r, &key) == Ordering::Less);
-    if a < slots.len() && slot_cmp(&slots[a], &key) == Ordering::Equal {
-        slots[a].new_tid
-    } else {
-        0
+        let a = slots.partition_point(|r| slot_cmp(r, &key) == Ordering::Less);
+        if a < slots.len() && slot_cmp(&slots[a], &key) == Ordering::Equal {
+            slots[a].new_tid
+        } else {
+            0
+        }
     }
 }
 
@@ -475,7 +459,7 @@ pub(crate) unsafe fn sift_cd_remap_part_cursor_init(
 ///
 /// # Safety
 /// `cur` must be valid.
-pub(crate) unsafe fn sift_cd_remap_cursor_new_tid(cur: &mut CSiftCdRemapCursor, row: u16) -> u64 {
+pub(crate) fn sift_cd_remap_cursor_new_tid(cur: &mut CSiftCdRemapCursor, row: u16) -> u64 {
     // SAFETY: `cur` is valid and when `pos < end`, `cur.rm` points to a valid map with `slot[0..n]`.
     let (c, slots) = unsafe {
         let c = &mut *cur;

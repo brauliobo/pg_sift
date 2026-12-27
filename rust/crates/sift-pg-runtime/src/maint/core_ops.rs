@@ -181,31 +181,28 @@ pub unsafe fn host_dir_snap_info_try(
     out: *mut DirSnapInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = maintenance_pg::DirRead {
-        arg0: (index).cast(),
-        ..Default::default()
-    };
-    // SAFETY: runs inside `SIFT_HOST_TRY`.
-    let st = unsafe { a.call(err) };
-    if !st.is_ok() {
-        return st;
-    }
-    let snap = a.arg1;
-    let nsegs = a.number1 as c_int;
-    let segs = a.arg2.cast::<CSiftSegEntry>();
-    let cap = a.number2 as c_int;
-    let flags = a.value0 as u32;
-    let req_at = a.value1 as i64;
-    let mut ti = [0u64; 6];
-    let _ = leaf_q(3, ptr::null(), ti.as_mut_ptr().cast(), 14);
-    let test_room = ti[0] as i64 as c_int;
-    // SAFETY: `segs` holds `nsegs` entries.
-    let nsealed = unsafe { sift_rs_maint_count_sealed(segs, nsegs) };
-    let nap = leaf_q(2, ptr::null(), ptr::null(), 1) as i64;
-    let bo_lim = leaf_q(2, ptr::null(), ptr::null(), 6) as i64;
-    let now = now_ts();
-    // SAFETY: `out` is writable; `snap` is freed.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut a = maintenance_pg::DirRead {
+            arg0: (index).cast(),
+            ..Default::default()
+        };
+        let st = a.call(err);
+        sift_pg_base::try_status!(st);
+        let snap = a.arg1;
+        let nsegs = a.number1 as c_int;
+        let segs = a.arg2.cast::<CSiftSegEntry>();
+        let cap = a.number2 as c_int;
+        let flags = a.value0 as u32;
+        let req_at = a.value1 as i64;
+        let mut ti = [0u64; 6];
+        let _ = leaf_q(3, ptr::null(), ti.as_mut_ptr().cast(), 14);
+        let test_room = ti[0] as i64 as c_int;
+        let nsealed = sift_rs_maint_count_sealed(segs, nsegs);
+        let nap = leaf_q(2, ptr::null(), ptr::null(), 1) as i64;
+        let bo_lim = leaf_q(2, ptr::null(), ptr::null(), 6) as i64;
+        let now = now_ts();
+
         *out = DirSnapInfo {
             nsegs,
             nsealed,
@@ -216,8 +213,9 @@ pub unsafe fn host_dir_snap_info_try(
             retry_at: sift_rs_maint_f1_retry_at(req_at, flags, nap, nsealed > 0, bo_lim),
         };
         sift_dir_free(snap);
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub unsafe fn host_step_lock_mode(ops: *const HostMaintOps) -> c_int {
@@ -451,21 +449,20 @@ pub unsafe fn host_rewrite_due_try(
     all_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = maintenance_pg::RewriteDue {
-        arg0: ops.cast_mut().cast(),
-        arg1: (index).cast(),
-        ..Default::default()
-    };
-    // SAFETY: runs inside `SIFT_HOST_TRY`.
-    let st = unsafe { a.call(err) };
-    if st.is_ok() {
-        // SAFETY: out pointers are writable.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut a = maintenance_pg::RewriteDue {
+            arg0: ops.cast_mut().cast(),
+            arg1: (index).cast(),
+            ..Default::default()
+        };
+        let st = a.call(err);
+        if st.is_ok() {
             *why_out = a.arg2.cast();
             *all_out = a.value0 != 0;
         }
+        st
     }
-    st
 }
 
 pub unsafe fn host_cut_free_end_try(

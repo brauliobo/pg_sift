@@ -153,14 +153,14 @@ pub unsafe fn sift_rs_tbl_f2_index_fetch_tuple(
     all_dead: *mut bool,
     found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let found = fetch_one_rs(scan, packed, snap, slot)?;
-    // SAFETY: caller provides writable `call_again`.
-    unsafe { *call_again = false };
-    // SAFETY: records EPQ ack and computes `all_dead` inside `SIFT_HOST_TRY`.
-    unsafe { ft_index_finish_try(scan, packed, snap.cast(), found, all_dead) }?;
-    // SAFETY: caller provides writable `found_out`.
-    unsafe { *found_out = found };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let found = fetch_one_rs(scan, packed, snap, slot)?;
+        *call_again = false;
+        ft_index_finish_try(scan, packed, snap.cast(), found, all_dead)?;
+        *found_out = found;
+        Ok(())
+    }
 }
 
 /// Entrypoint for `sift_tbl_f2_tuple_fetch_row_version`.
@@ -196,31 +196,31 @@ pub unsafe fn sift_rs_tbl_f2_store_locked_row(
     slot: *mut HostSlot,
     stored_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut f = ptr::null_mut();
-    unsafe { ft_tx_for_try(rel, &mut f) }?;
-    // state_out: 1 = stored, 0 = absent, -1 = retry
-    for _ in 0..SIFT_POINT_FETCH_MAX_RETRIES {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut f = ptr::null_mut();
+        ft_tx_for_try(rel, &mut f)?;
+        // state_out: 1 = stored, 0 = absent, -1 = retry
+        for _ in 0..SIFT_POINT_FETCH_MAX_RETRIES {
+            let mut state: c_int = -1;
+            ft_store_locked_step_try(f, rel, store, loc, slot, false, &mut state)?;
+            if state >= 0 {
+                *stored_out = state > 0;
+                return Ok(());
+            }
+        }
         let mut state: c_int = -1;
-        unsafe { ft_store_locked_step_try(f, rel, store, loc, slot, false, &mut state) }?;
+        ft_store_locked_step_try(f, rel, store, loc, slot, true, &mut state)?;
         if state >= 0 {
-            // SAFETY: caller provides writable `stored_out`.
-            unsafe { *stored_out = state > 0 };
+            *stored_out = state > 0;
             return Ok(());
         }
+        let rname = cstr_str(sift_r3_host_rel_name(rel));
+        Err(raise_pg_err(
+            TABLE_ERR_SERIALIZATION_FAILURE,
+            &format!("sift table \"{rname}\": row moved repeatedly during materialization"),
+            None,
+            None,
+        ))
     }
-    let mut state: c_int = -1;
-    unsafe { ft_store_locked_step_try(f, rel, store, loc, slot, true, &mut state) }?;
-    if state >= 0 {
-        // SAFETY: caller provides writable `stored_out`.
-        unsafe { *stored_out = state > 0 };
-        return Ok(());
-    }
-    // SAFETY: returns valid NUL-terminated relation name.
-    let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
-    Err(raise_pg_err(
-        TABLE_ERR_SERIALIZATION_FAILURE,
-        &format!("sift table \"{rname}\": row moved repeatedly during materialization"),
-        None,
-        None,
-    ))
 }

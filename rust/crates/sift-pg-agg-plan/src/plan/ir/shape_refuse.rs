@@ -302,54 +302,54 @@ pub unsafe extern "C" fn sift_shape_datebin(
     s: *const SiftDateBinShape,
     out: *mut SiftDateBin,
 ) -> c_int {
-    // SAFETY: caller passes valid `s`.
-    let Some(sh) = (unsafe { s.as_ref() }) else {
-        return verdict_to_c(ShapeVerdict::DateBinArgs);
-    };
-    let ir = DateBinShape {
-        stride_const: sh.stride_const,
-        stride_null: sh.stride_null,
-        origin_const: sh.origin_const,
-        origin_null: sh.origin_null,
-        source_ok: sh.source_ok,
-        stride: Interval16 {
-            time_us: sh.stride.time,
-            days: sh.stride.day,
-            months: sh.stride.month,
-        },
-        origin: sh.origin,
-    };
-    match check_datebin_shape(&ir) {
-        Ok(spec) => {
-            // SAFETY: caller passes valid writable `out`.
-            if let Some(o) = unsafe { out.as_mut() } {
-                *o = SiftDateBin {
-                    stride_us: spec.stride_us,
-                    origin: spec.origin_us,
-                    date_source: false,
-                    out_date: false,
-                    stride_status: 0, // SDB_OK
-                };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(sh) = s.as_ref() else {
+            return verdict_to_c(ShapeVerdict::DateBinArgs);
+        };
+        let ir = DateBinShape {
+            stride_const: sh.stride_const,
+            stride_null: sh.stride_null,
+            origin_const: sh.origin_const,
+            origin_null: sh.origin_null,
+            source_ok: sh.source_ok,
+            stride: Interval16 {
+                time_us: sh.stride.time,
+                days: sh.stride.day,
+                months: sh.stride.month,
+            },
+            origin: sh.origin,
+        };
+        match check_datebin_shape(&ir) {
+            Ok(spec) => {
+                if let Some(o) = out.as_mut() {
+                    *o = SiftDateBin {
+                        stride_us: spec.stride_us,
+                        origin: spec.origin_us,
+                        date_source: false,
+                        out_date: false,
+                        stride_status: 0, // SDB_OK
+                    };
+                }
+                verdict_to_c(ShapeVerdict::Ok)
             }
-            verdict_to_c(ShapeVerdict::Ok)
-        }
-        Err(v) => {
-            // SAFETY: caller passes valid writable `out` (or null).
-            if let Some(o) = unsafe { out.as_mut() } {
-                let st = match v {
-                    ShapeVerdict::DateBinOrigin => 1, // SDB_ORIGIN_RANGE
-                    ShapeVerdict::DateBinMonths => 2, // SDB_STRIDE_MONTHS
-                    _ => 4,                           // SDB_STRIDE_NOT_POSITIVE
-                };
-                *o = SiftDateBin {
-                    stride_us: 0,
-                    origin: sh.origin,
-                    date_source: false,
-                    out_date: false,
-                    stride_status: st,
-                };
+            Err(v) => {
+                if let Some(o) = out.as_mut() {
+                    let st = match v {
+                        ShapeVerdict::DateBinOrigin => 1, // SDB_ORIGIN_RANGE
+                        ShapeVerdict::DateBinMonths => 2, // SDB_STRIDE_MONTHS
+                        _ => 4,                           // SDB_STRIDE_NOT_POSITIVE
+                    };
+                    *o = SiftDateBin {
+                        stride_us: 0,
+                        origin: sh.origin,
+                        date_source: false,
+                        out_date: false,
+                        stride_status: st,
+                    };
+                }
+                verdict_to_c(v)
             }
-            verdict_to_c(v)
         }
     }
 }

@@ -284,8 +284,7 @@ pub(crate) unsafe fn sift_dict_scan_skipping(
     let mut it = ptr::null_mut();
     // SAFETY: opens iterator in `CurrentMemoryContext`.
     let st = unsafe { dict_iter_open_status(d, lo, lolen, pg_mcxt_current(), &mut it, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    check_r3(st, &eb);
     let mut term = ptr::null();
     let mut len: c_int = 0;
     let mut info = core::mem::MaybeUninit::<SiftTermInfo>::zeroed();
@@ -321,8 +320,7 @@ pub(crate) unsafe fn sift_dict_scan_skipping(
     }
     // SAFETY: closes iterator before raising any error.
     unsafe { sift_dict_iter_close(it) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(loop_st, &eb) };
+    check_r3(loop_st, &eb);
 }
 
 /// Scans dictionary `d` in `[lo, hi)` (`sift_dict_scan`).
@@ -394,18 +392,16 @@ pub(crate) unsafe fn matcher_create_status(
     out: &mut *mut CSiftTermMatcher,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: allocates zeroed `CSiftTermMatcher` in `CurrentMemoryContext`.
-    let m = match unsafe {
-        host_alloc_typed::<CSiftTermMatcher>(pg_mcxt_current(), 1, true, false, eb)
-    } {
-        Ok(p) => p,
-        Err(st) => return st,
-    };
-    let mut raw_pfx = ptr::null();
-    let mut owned_pfx = ptr::null_mut();
-    let mut raw_len: c_int = 0;
-    // SAFETY: extracts fuzzy/regex prefix via host helper and creates `RsTermMatcher`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let m = match host_alloc_typed::<CSiftTermMatcher>(pg_mcxt_current(), 1, true, false, eb) {
+            Ok(p) => p,
+            Err(st) => return st,
+        };
+        let mut raw_pfx = ptr::null();
+        let mut owned_pfx = ptr::null_mut();
+        let mut raw_len: c_int = 0;
+
         (*m).leaf = leaf;
         let kind = (*leaf).kind;
         if kind == SQ_FUZZY || kind == SQ_REGEX {
@@ -434,13 +430,12 @@ pub(crate) unsafe fn matcher_create_status(
         if !owned_pfx.is_null() {
             pg_pfree(owned_pfx);
         }
-        if st2 != SiftStatus::Ok {
-            return st2;
-        }
+        sift_pg_base::try_status!(st2);
         rs_register_drop(pg_mcxt_current(), (*m).rs.cast(), tm_drop_void);
         *out = m;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Returns lexicographic scan bounds `[lo, hi)` of `m` (`sift_matcher_bounds`).
@@ -640,22 +635,22 @@ pub(crate) unsafe extern "C" fn sift_dict_scan_matcher(
     visit: SiftDictVisitFn,
     arg: *mut c_void,
 ) {
-    let mut fst_off: u64 = 0;
-    let mut fst_len: u64 = 0;
-    let mut nblocks: u64 = 0;
-    // SAFETY: queries FST metadata from `RsDictReader`.
-    unsafe { sift_rs_dr_fst_meta((*d).rs, &mut fst_off, &mut fst_len, &mut nblocks) };
-    if fst_len > 0 && nblocks > 0 {
-        let mut ctx = FstScanCtx {
-            d,
-            m,
-            visit,
-            arg,
-            err_st: SiftStatus::Ok,
-            eb: SiftErrBuf::zeroed(),
-        };
-        // SAFETY: opens FST stream lazily and intersects with leaf automaton.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut fst_off: u64 = 0;
+        let mut fst_len: u64 = 0;
+        let mut nblocks: u64 = 0;
+        sift_rs_dr_fst_meta((*d).rs, &mut fst_off, &mut fst_len, &mut nblocks);
+        if fst_len > 0 && nblocks > 0 {
+            let mut ctx = FstScanCtx {
+                d,
+                m,
+                visit,
+                arg,
+                err_st: SiftStatus::Ok,
+                eb: SiftErrBuf::zeroed(),
+            };
+
             if (*d).fst.is_null() {
                 (*d).fst = sift_fst_open_stream((*d).sr.cast(), fst_off, fst_len, (*d).mcxt);
             }
@@ -674,14 +669,12 @@ pub(crate) unsafe extern "C" fn sift_dict_scan_matcher(
                 return;
             }
         }
-    }
-    let mut lo = ptr::null();
-    let mut hi = ptr::null();
-    let mut lolen: c_int = 0;
-    let mut hilen: c_int = 0;
-    let mut fc = FallbackCtx { m, visit, arg };
-    // SAFETY: falls back to bounded range scan with optional dead-prefix skipping.
-    unsafe {
+        let mut lo = ptr::null();
+        let mut hi = ptr::null();
+        let mut lolen: c_int = 0;
+        let mut hilen: c_int = 0;
+        let mut fc = FallbackCtx { m, visit, arg };
+
         sift_matcher_bounds(m, &mut lo, &mut lolen, &mut hi, &mut hilen);
         let skip: SiftDictSkipFn = if sift_matcher_skips(m) {
             Some(fallback_skip_cb)

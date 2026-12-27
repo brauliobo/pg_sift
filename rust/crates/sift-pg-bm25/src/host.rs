@@ -207,24 +207,23 @@ pub(crate) unsafe fn host_alloc_arr_checked<T>(
 /// `mcxt` must be valid; caller must hold zero live `Drop` locals.
 #[inline]
 pub(crate) unsafe fn host_alloc_zero_checked<T>(mcxt: *mut HostMemCtx) -> *mut T {
-    let mut raw = core::ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates zeroed `T` in `mcxt`.
-    let st = unsafe {
-        pg_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut raw = core::ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = pg_alloc(
             mcxt,
             core::mem::size_of::<T>(),
             true,
             false,
             &mut raw,
             &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        // SAFETY: zero live `Drop` locals.
-        unsafe { pg_raise_err(st, &eb) };
+        );
+        if st != SiftStatus::Ok {
+            pg_raise_err(st, &eb);
+        }
+        raw.cast::<T>()
     }
-    raw.cast::<T>()
 }
 
 /// Allocates one zeroed `T` and an aligned `buf_bytes` decode buffer in `cx`.
@@ -264,23 +263,22 @@ pub(crate) unsafe fn host_in_temp_mcxt<R>(
     small: bool,
     f: impl FnOnce(*mut c_void, *mut SiftErrBuf) -> R,
 ) -> R {
-    let mut eb = SiftErrBuf::zeroed();
-    let mut cxt = core::ptr::null_mut();
-    // SAFETY: creates temporary context under `CurrentMemoryContext`.
-    let st = unsafe { pg_mcxt_create(pg_mcxt_current(), name.as_ptr(), small, &mut cxt, &mut eb) };
-    if st != SiftStatus::Ok {
-        // SAFETY: zero live `Drop` locals.
-        unsafe { pg_raise_err(st, &eb) };
-    }
-    // SAFETY: switches into `cxt`, runs `f`, switches back, and deletes `cxt`.
-    let old = unsafe { pg_mcxt_switch(cxt) };
-    let res = f(cxt.cast(), &mut eb);
-    // SAFETY: restores caller context and deletes `cxt`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let mut cxt = core::ptr::null_mut();
+        let st = pg_mcxt_create(pg_mcxt_current(), name.as_ptr(), small, &mut cxt, &mut eb);
+        if st != SiftStatus::Ok {
+            pg_raise_err(st, &eb);
+        }
+        let old = pg_mcxt_switch(cxt);
+        let res = f(cxt.cast(), &mut eb);
+
         pg_mcxt_switch(old);
         pg_mcxt_delete(cxt);
+
+        res
     }
-    res
 }
 
 /// Trampoline adapter from `*const u8` visitor callbacks to `*const c_char` `SiftDictVisitFn`.

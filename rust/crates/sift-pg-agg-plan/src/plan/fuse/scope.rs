@@ -413,184 +413,166 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
     shared_keys_only: bool,
     explain_only: bool,
 ) -> *mut CSiftAggFuseCohort {
-    let mut out = ptr::null_mut();
-    crate::plan::bridge::pg_common::pg_call(|| {
-        let r = fuse_reg_get_or_create(estate)?;
-        // SAFETY: `estate` is valid.
-        let cursor_exec = unsafe { sift_agg_fuse_cursor_exec(estate, 0) }
-            || unsafe { sift_agg_fuse_run_bounded(estate) };
-        // SAFETY: `arm` is valid.
-        let lead = unsafe { &mut *arm };
-        let lead_rs = fuse_arm_to_rs(lead, 1);
-        if lead.started
-            || lead.detached
-            || explain_only
-            || sift_rs_fuse_arm_excluded(
-                lead.param_exec,
-                lead.cube_served,
-                lead.dependency,
-                false,
-                cursor_exec,
-                u64::from(lead.raise_mask),
-            )
-        {
-            lead.started = true;
-            return Ok(());
-        }
-        // SAFETY: `r` is valid.
-        let arms_list = unsafe { (*r).arms };
-        let nlist = list_len(arms_list.cast()) as usize;
-        let hdr_off = leaf_q(1, ptr::null(), ptr::null(), 16) as usize;
-        let qcxt = leaf_q(1, estate.cast(), ptr::null(), 4) as usize as *mut c_void;
-        let c = pg_alloc_in(
-            qcxt.cast(),
-            hdr_off + nlist * size_of::<*mut CSiftAggFuseArm>(),
-            true,
-        )?
-        .cast::<CSiftAggFuseCohort>();
-        // SAFETY: `c` is freshly zero-allocated with room for `nlist` arms.
-        unsafe {
-            let ap = cohort_arms_ptr(c);
-            *ap = arm;
-            (*c).narms = 1;
-            (*c).same_keys = true;
-            (*c).union_keys = lead.key_set;
-            (*c).union_time = lead.time_win;
-        }
-        let lead_has_marker = leaf_q(1, arm.cast(), ptr::null(), 10) != 0;
-        for i in 0..nlist {
-            let b_ptr = list_nth(arms_list.cast(), i as c_int).cast::<CSiftAggFuseArm>();
-            if b_ptr == arm {
-                continue;
-            }
-            // SAFETY: `b_ptr` is valid.
-            let b = unsafe { &*b_ptr };
-            let b_rs = fuse_arm_to_rs(b, 2);
-            // SAFETY: `lead_rs` and `b_rs` are valid.
-            if b.started
-                || b.detached
-                || !unsafe { sift_rs_fuse_arms_may_fuse(&lead_rs, &b_rs, cursor_exec) }
-                || lead_has_marker
-                || leaf_q(1, b_ptr.cast(), ptr::null(), 10) != 0
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut out = ptr::null_mut();
+        crate::plan::bridge::pg_common::pg_call(|| {
+            let r = fuse_reg_get_or_create(estate)?;
+            let cursor_exec =
+                sift_agg_fuse_cursor_exec(estate, 0) || sift_agg_fuse_run_bounded(estate);
+            let lead = &mut *arm;
+            let lead_rs = fuse_arm_to_rs(lead, 1);
+            if lead.started
+                || lead.detached
+                || explain_only
+                || sift_rs_fuse_arm_excluded(
+                    lead.param_exec,
+                    lead.cube_served,
+                    lead.dependency,
+                    false,
+                    cursor_exec,
+                    u64::from(lead.raise_mask),
+                )
             {
-                continue;
+                lead.started = true;
+                return Ok(());
             }
-            let mut eq_a = planner_pg::Equal::default();
-
-            eq_a.arg0 = b.jsonqual;
-            eq_a.arg1 = lead.jsonqual;
-            eq_a.execute()?;
-            // SAFETY: pure route comparison.
-            let route_ok = unsafe {
-                let ls = lead.spec;
-                let bs = b.spec;
-                let lr = if ls.is_null() {
-                    ptr::null()
-                } else {
-                    (*ls.cast::<sift_pg_agg_abi::agg::CSiftAggSpec>()).route
-                };
-                let br = if bs.is_null() {
-                    ptr::null()
-                } else {
-                    (*bs.cast::<sift_pg_agg_abi::agg::CSiftAggSpec>()).route
-                };
-                sift_agg_scope_route_same(lr, br)
-            };
-            if !route_ok || eq_a.value0 == 0 {
-                continue;
+            let arms_list = (*r).arms;
+            let nlist = list_len(arms_list.cast()) as usize;
+            let hdr_off = leaf_q(1, ptr::null(), ptr::null(), 16) as usize;
+            let qcxt = leaf_q(1, estate.cast(), ptr::null(), 4) as usize as *mut c_void;
+            let c = pg_alloc_in(
+                qcxt.cast(),
+                hdr_off + nlist * size_of::<*mut CSiftAggFuseArm>(),
+                true,
+            )?
+            .cast::<CSiftAggFuseCohort>();
+            {
+                let ap = cohort_arms_ptr(c);
+                *ap = arm;
+                (*c).narms = 1;
+                (*c).same_keys = true;
+                (*c).union_keys = lead.key_set;
+                (*c).union_time = lead.time_win;
             }
-            let different = b.scan_sig != lead.scan_sig;
-            let mut merged_keys = None;
-            let mut merged_time = None;
-            if different && !lead.unnest {
-                if shared_keys_only {
+            let lead_has_marker = leaf_q(1, arm.cast(), ptr::null(), 10) != 0;
+            for i in 0..nlist {
+                let b_ptr = list_nth(arms_list.cast(), i as c_int).cast::<CSiftAggFuseArm>();
+                if b_ptr == arm {
                     continue;
                 }
-                let mut mu = planner_pg::MayUnion::default();
-
-                mu.arg0 = arm.cast();
-                mu.arg1 = b_ptr.cast();
-                mu.execute()?;
-                if mu.value0 == 0 {
+                let b = &*b_ptr;
+                let b_rs = fuse_arm_to_rs(b, 2);
+                if b.started
+                    || b.detached
+                    || !sift_rs_fuse_arms_may_fuse(&lead_rs, &b_rs, cursor_exec)
+                    || lead_has_marker
+                    || leaf_q(1, b_ptr.cast(), ptr::null(), 10) != 0
+                {
                     continue;
                 }
-                // SAFETY: `c` is valid.
-                let (ck, ct) = unsafe { (&(*c).union_keys, &(*c).union_time) };
-                let (Some(uk), Some(ut)) = (
-                    fuse_union_keys_rs(ck, &b.key_set),
-                    fuse_union_time_rs(ct, &b.time_win),
-                ) else {
-                    continue;
+                let mut eq_a = planner_pg::Equal::default();
+
+                eq_a.arg0 = b.jsonqual;
+                eq_a.arg1 = lead.jsonqual;
+                eq_a.execute()?;
+                let route_ok = {
+                    let ls = lead.spec;
+                    let bs = b.spec;
+                    let lr = if ls.is_null() {
+                        ptr::null()
+                    } else {
+                        (*ls.cast::<sift_pg_agg_abi::agg::CSiftAggSpec>()).route
+                    };
+                    let br = if bs.is_null() {
+                        ptr::null()
+                    } else {
+                        (*bs.cast::<sift_pg_agg_abi::agg::CSiftAggSpec>()).route
+                    };
+                    sift_agg_scope_route_same(lr, br)
                 };
-                merged_keys = Some(uk);
-                merged_time = Some(ut);
-            }
-            // SAFETY: `c` has capacity `nlist`.
-            unsafe {
+                if !route_ok || eq_a.value0 == 0 {
+                    continue;
+                }
+                let different = b.scan_sig != lead.scan_sig;
+                let mut merged_keys = None;
+                let mut merged_time = None;
+                if different && !lead.unnest {
+                    if shared_keys_only {
+                        continue;
+                    }
+                    let mut mu = planner_pg::MayUnion::default();
+
+                    mu.arg0 = arm.cast();
+                    mu.arg1 = b_ptr.cast();
+                    mu.execute()?;
+                    if mu.value0 == 0 {
+                        continue;
+                    }
+                    let (ck, ct) = (&(*c).union_keys, &(*c).union_time);
+                    let (Some(uk), Some(ut)) = (
+                        fuse_union_keys_rs(ck, &b.key_set),
+                        fuse_union_time_rs(ct, &b.time_win),
+                    ) else {
+                        continue;
+                    };
+                    merged_keys = Some(uk);
+                    merged_time = Some(ut);
+                }
+
                 let idx = (*c).narms as usize;
                 *cohort_arms_ptr(c).add(idx) = b_ptr;
                 (*c).narms += 1;
-            }
-            // SAFETY: `c` is valid.
-            let same_now = unsafe { (*c).same_keys };
-            if !lead.unnest && (!same_now || different) {
-                let mut ga = planner_pg::AggFuseGatesFit::default();
 
-                ga.arg0 = c.cast();
-                ga.execute()?;
-                if ga.value0 == 0 {
-                    // SAFETY: `c` is valid.
-                    unsafe { (*c).narms -= 1 };
-                    continue;
+                let same_now = (*c).same_keys;
+                if !lead.unnest && (!same_now || different) {
+                    let mut ga = planner_pg::AggFuseGatesFit::default();
+
+                    ga.arg0 = c.cast();
+                    ga.execute()?;
+                    if ga.value0 == 0 {
+                        (*c).narms -= 1;
+                        continue;
+                    }
                 }
-            }
-            if let (Some(uk), Some(ut)) = (merged_keys, merged_time) {
-                // SAFETY: `c` is valid.
-                unsafe {
+                if let (Some(uk), Some(ut)) = (merged_keys, merged_time) {
                     (*c).union_keys = uk;
                     (*c).union_time = ut;
                 }
+                (*c).same_keys &= !different;
             }
-            // SAFETY: `c` is valid.
-            unsafe { (*c).same_keys &= !different };
-        }
-        lead.started = true;
-        // SAFETY: `c` is valid.
-        let narms = unsafe { (*c).narms };
-        if narms == 1 {
-            // SAFETY: `c` was allocated in PG MemoryContext.
-            unsafe { sift_host_free(c) };
-            return Ok(());
-        }
-        let mut eb2 = sift_abi::SiftErrBuf::zeroed();
-        // SAFETY: shrinks cohort allocation in PG MemoryContext under `SIFT_HOST_TRY`.
-        let c2 = unsafe {
-            sift_host_realloc(
+            lead.started = true;
+            let narms = (*c).narms;
+            if narms == 1 {
+                sift_host_free(c);
+                return Ok(());
+            }
+            let mut eb2 = sift_abi::SiftErrBuf::zeroed();
+            let c2 = sift_host_realloc(
                 c.cast(),
                 ptr::null_mut(),
                 hdr_off + (narms as usize) * size_of::<*mut CSiftAggFuseArm>(),
                 &mut eb2,
             )
-        }
-        .cast::<CSiftAggFuseCohort>();
-        if c2.is_null() {
-            return Err(crate::guard::err_from_buf(
-                sift_abi::SiftStatus::ErrOom,
-                &eb2,
-            ));
-        }
-        // SAFETY: `c2` holds `narms` arm pointers.
-        unsafe {
-            let ap = cohort_arms_ptr(c2);
-            for &a_p in sift_pg_base::guard::opt_slice(ap, narms as usize) {
-                (*a_p).started = true;
-                (*a_p).cohort = c2;
+            .cast::<CSiftAggFuseCohort>();
+            if c2.is_null() {
+                return Err(crate::guard::err_from_buf(
+                    sift_abi::SiftStatus::ErrOom,
+                    &eb2,
+                ));
             }
-        }
-        out = c2;
-        Ok(())
-    });
-    out
+            {
+                let ap = cohort_arms_ptr(c2);
+                for &a_p in sift_pg_base::guard::opt_slice(ap, narms as usize) {
+                    (*a_p).started = true;
+                    (*a_p).cohort = c2;
+                }
+            }
+            out = c2;
+            Ok(())
+        });
+        out
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -679,39 +661,38 @@ pub unsafe extern "C" fn sift_agg_fuse_explain(
     arm: *const CSiftAggFuseArm,
     es: *mut sift_abi::PgExplainState,
 ) {
-    // SAFETY: `arm` is valid.
-    let c = unsafe { (*arm).cohort };
-    if c.is_null() {
-        return;
-    }
-    crate::plan::bridge::pg_common::pg_call(|| {
-        // SAFETY: `c` and `arms[0]` are valid.
-        let (narms, is_lead, same_keys, vetted) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let c = (*arm).cohort;
+        if c.is_null() {
+            return;
+        }
+        crate::plan::bridge::pg_common::pg_call(|| {
+            let (narms, is_lead, same_keys, vetted) = (
                 i64::from((*c).narms),
                 *cohort_arms_ptr(c) == arm.cast_mut(),
                 (*c).same_keys,
                 (*c).rows_shared_vetted as i64,
-            )
-        };
-        explain_int(c"Aggregates Sharing Scan", narms, es)?;
-        explain_text(
-            c"Shared Scan Role",
-            if is_lead { c"Producer" } else { c"Consumer" }.as_ptr(),
-            es,
-        )?;
-        explain_text(
-            c"Shared Scan Keys",
-            if same_keys {
-                c"Same keys"
-            } else {
-                c"Union of keys"
-            }
-            .as_ptr(),
-            es,
-        )?;
-        explain_int(c"Shared Rows Checked For Visibility", vetted, es)
-    });
+            );
+            explain_int(c"Aggregates Sharing Scan", narms, es)?;
+            explain_text(
+                c"Shared Scan Role",
+                if is_lead { c"Producer" } else { c"Consumer" }.as_ptr(),
+                es,
+            )?;
+            explain_text(
+                c"Shared Scan Keys",
+                if same_keys {
+                    c"Same keys"
+                } else {
+                    c"Union of keys"
+                }
+                .as_ptr(),
+                es,
+            )?;
+            explain_int(c"Shared Rows Checked For Visibility", vetted, es)
+        });
+    }
 }
 
 #[unsafe(no_mangle)]

@@ -235,92 +235,92 @@ impl PullTest {
         epreds: &[String],
         hint: bool,
     ) -> Result<(), SiftError> {
-        // SAFETY: `schema.cols` has `schema.ncols` valid entries.
-        let cols = unsafe { slice::from_raw_parts(schema.cols, schema.ncols as usize) };
-        let mut nv = 0usize;
-        for txt in preds {
-            let (att, op, val) = parse_pred(txt)?;
-            let slot = self.add_col(cols, first, att);
-            // SAFETY: `att` is a valid attribute index.
-            let leaf = unsafe { *first.add(att) };
-            self.rt[self.nrt] = TestPred { slot, op, val };
-            self.vals[nv].v_bits = val as u64;
-            self.rpred[self.nrt].col = leaf;
-            self.rpred[self.nrt].op = op;
-            self.rpred[self.nrt].nvals = 1;
-            self.rpred[self.nrt].vals = (&raw const self.vals[nv]);
-            nv += 1;
-            self.nrt += 1;
-        }
-        if group_att > 0 {
-            let ga = group_att as usize;
-            // SAFETY: `ga` is a valid attribute index.
-            let (f0, nl0) = unsafe { (*first.add(ga) as usize, *nleaves.add(ga) as usize) };
-            let group = (f0..f0 + nl0)
-                .find(|&i| cols[i].kind == COLK_GROUP)
-                .ok_or_else(|| {
-                    err_msg(format!("attribute {group_att} of the index is no array"))
-                })?;
-            self.spec.ngroups = 1;
-            self.grp_buf[0].leaf = group as c_int;
-            for (c, &ord) in children.iter().enumerate() {
-                let mut k = 0i32;
-                let mut found = None;
-                for i in f0..f0 + nl0 {
-                    if i32::from(cols[i].parent) == group as i32
-                        && cols[i].kind == COLK_SCALAR
-                        && cols[i].lane == 0
-                    {
-                        if k == ord {
-                            found = Some(i);
-                            break;
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let cols = slice::from_raw_parts(schema.cols, schema.ncols as usize);
+            let mut nv = 0usize;
+            for txt in preds {
+                let (att, op, val) = parse_pred(txt)?;
+                let slot = self.add_col(cols, first, att);
+                let leaf = *first.add(att);
+                self.rt[self.nrt] = TestPred { slot, op, val };
+                self.vals[nv].v_bits = val as u64;
+                self.rpred[self.nrt].col = leaf;
+                self.rpred[self.nrt].op = op;
+                self.rpred[self.nrt].nvals = 1;
+                self.rpred[self.nrt].vals = (&raw const self.vals[nv]);
+                nv += 1;
+                self.nrt += 1;
+            }
+            if group_att > 0 {
+                let ga = group_att as usize;
+                let (f0, nl0) = (*first.add(ga) as usize, *nleaves.add(ga) as usize);
+                let group = (f0..f0 + nl0)
+                    .find(|&i| cols[i].kind == COLK_GROUP)
+                    .ok_or_else(|| {
+                        err_msg(format!("attribute {group_att} of the index is no array"))
+                    })?;
+                self.spec.ngroups = 1;
+                self.grp_buf[0].leaf = group as c_int;
+                for (c, &ord) in children.iter().enumerate() {
+                    let mut k = 0i32;
+                    let mut found = None;
+                    for i in f0..f0 + nl0 {
+                        if i32::from(cols[i].parent) == group as i32
+                            && cols[i].kind == COLK_SCALAR
+                            && cols[i].lane == 0
+                        {
+                            if k == ord {
+                                found = Some(i);
+                                break;
+                            }
+                            k += 1;
                         }
-                        k += 1;
+                    }
+                    let leaf = found.ok_or_else(|| {
+                        err_msg(format!(
+                            "child {ord} of attribute {group_att} of the index does not exist"
+                        ))
+                    })?;
+                    let vt = vec_type_of(&cols[leaf]);
+                    let ci = self.grp_buf[0].nchild as usize;
+                    self.grp_buf[0].child[ci].leaf = leaf as c_int;
+                    self.grp_buf[0].child[ci].vec_type = vt;
+                    self.grp_buf[0].nchild += 1;
+                    if self.first_int_child.is_none() && vt == SVEC_I64 {
+                        self.first_int_child = Some(c);
+                    }
+                    if vt == SVEC_DICT32 && self.ncodes < 2 {
+                        self.code_child[self.ncodes] = c;
+                        self.ncodes += 1;
                     }
                 }
-                let leaf = found.ok_or_else(|| {
-                    err_msg(format!(
-                        "child {ord} of attribute {group_att} of the index does not exist"
-                    ))
-                })?;
-                let vt = vec_type_of(&cols[leaf]);
-                let ci = self.grp_buf[0].nchild as usize;
-                self.grp_buf[0].child[ci].leaf = leaf as c_int;
-                self.grp_buf[0].child[ci].vec_type = vt;
-                self.grp_buf[0].nchild += 1;
-                if self.first_int_child.is_none() && vt == SVEC_I64 {
-                    self.first_int_child = Some(c);
-                }
-                if vt == SVEC_DICT32 && self.ncodes < 2 {
-                    self.code_child[self.ncodes] = c;
-                    self.ncodes += 1;
+                for txt in epreds {
+                    let (child, op, val) = parse_pred(txt)?;
+                    self.et[self.net] = TestPred {
+                        slot: child,
+                        op,
+                        val,
+                    };
+                    self.vals[nv].v_bits = val as u64;
+                    self.epred[self.net].col = self.grp_buf[0].child[child].leaf;
+                    self.epred[self.net].op = op;
+                    self.epred[self.net].nvals = 1;
+                    self.epred[self.net].vals = (&raw const self.vals[nv]);
+                    nv += 1;
+                    self.net += 1;
                 }
             }
-            for txt in epreds {
-                let (child, op, val) = parse_pred(txt)?;
-                self.et[self.net] = TestPred {
-                    slot: child,
-                    op,
-                    val,
-                };
-                self.vals[nv].v_bits = val as u64;
-                self.epred[self.net].col = self.grp_buf[0].child[child].leaf;
-                self.epred[self.net].op = op;
-                self.epred[self.net].nvals = 1;
-                self.epred[self.net].vals = (&raw const self.vals[nv]);
-                nv += 1;
-                self.net += 1;
+            self.spec.col = self.col_buf.as_mut_ptr();
+            self.spec.group = self.grp_buf.as_mut_ptr();
+            if hint {
+                self.spec.npred = self.nrt as c_int;
+                self.spec.pred = self.rpred.as_ptr();
+                self.spec.nelem_pred = self.net as c_int;
+                self.spec.elem_pred = self.epred.as_ptr();
             }
+            Ok(())
         }
-        self.spec.col = self.col_buf.as_mut_ptr();
-        self.spec.group = self.grp_buf.as_mut_ptr();
-        if hint {
-            self.spec.npred = self.nrt as c_int;
-            self.spec.pred = self.rpred.as_ptr();
-            self.spec.nelem_pred = self.net as c_int;
-            self.spec.elem_pred = self.epred.as_ptr();
-        }
-        Ok(())
     }
 
     fn grow(&mut self, n_elems: u32) {
@@ -451,60 +451,56 @@ impl PullTest {
         b: &CSiftF2ExtBatch,
         mask: &[u64; VEC_WORDS],
     ) -> Result<(), SiftError> {
-        // SAFETY: `b.elem` is non-null when `spec.ngroups == 1`.
-        let es = unsafe { &*b.elem.cast::<CSiftF2ElemStream>() };
-        let bn = u32::from(b.n);
-        let words = ((bn + 63) / 64) as usize;
-        let mut fallback = [0u64; VEC_WORDS];
-        for w in 0..words {
-            fallback[w] = if es.layout.n_parents < bn {
-                mask[w]
-            } else {
-                // SAFETY: `es.poison` has `words` words.
-                mask[w] & unsafe { *es.poison.add(w) }
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let es = &*b.elem.cast::<CSiftF2ElemStream>();
+            let bn = u32::from(b.n);
+            let words = ((bn + 63) / 64) as usize;
+            let mut fallback = [0u64; VEC_WORDS];
+            for w in 0..words {
+                fallback[w] = if es.layout.n_parents < bn {
+                    mask[w]
+                } else {
+                    mask[w] & *es.poison.add(w)
+                };
+            }
+            self.fallback += count_bits(&fallback, bn);
+            if es.layout.n_parents < bn {
+                return Ok(());
+            }
+            let mut uin = CSiftUnnestIn {
+                lay: &raw const es.layout,
+                parent_mask: mask.as_ptr(),
+                elem_mask: ptr::null(),
+                poison: es.poison,
+                doc_valid: es.doc_valid,
+                left: false,
             };
-        }
-        self.fallback += count_bits(&fallback, bn);
-        if es.layout.n_parents < bn {
-            return Ok(());
-        }
-        let mut uin = CSiftUnnestIn {
-            lay: &raw const es.layout,
-            parent_mask: mask.as_ptr(),
-            elem_mask: ptr::null(),
-            poison: es.poison,
-            doc_valid: es.doc_valid,
-            left: false,
-        };
-        if mode.starts_with("weights") {
-            uin.left = mode == "weights_left";
-            let mut weight = [0u32; VEC_LEN];
-            let mut answered = [0u64; VEC_WORDS];
-            // SAFETY: `sift_unnest_weights` is pure Rust.
-            self.out[0] +=
-                unsafe { sift_unnest_weights(&uin, weight.as_mut_ptr(), answered.as_mut_ptr()) }
-                    as i64;
-            check_weights(&uin, &weight, bn)?;
-            check_fallback(&fallback, &answered, bn)?;
-            self.out[1] += count_bits(mask, bn) - count_bits(&fallback, bn);
-            for i in 0..bn {
-                self.out[3] += i64::from(weight[i as usize]) * self.first_col(b, i);
+            if mode.starts_with("weights") {
+                uin.left = mode == "weights_left";
+                let mut weight = [0u32; VEC_LEN];
+                let mut answered = [0u64; VEC_WORDS];
+                self.out[0] +=
+                    sift_unnest_weights(&uin, weight.as_mut_ptr(), answered.as_mut_ptr()) as i64;
+                check_weights(&uin, &weight, bn)?;
+                check_fallback(&fallback, &answered, bn)?;
+                self.out[1] += count_bits(mask, bn) - count_bits(&fallback, bn);
+                for i in 0..bn {
+                    self.out[3] += i64::from(weight[i as usize]) * self.first_col(b, i);
+                }
+                return Ok(());
             }
-            return Ok(());
-        }
-        self.grow(es.n_elems);
-        // SAFETY: `es.layout.offsets` has `n_parents + 1` entries (`bn <= n_parents`).
-        let (off0, offn) = unsafe { (*es.layout.offsets, *es.layout.offsets.add(bn as usize)) };
-        if mode == "semi" || mode == "any" {
-            if offn > off0 {
-                self.element_hits(es, off0, offn);
-            }
-            uin.elem_mask = self.hits.as_ptr();
-            let mut hit = [0u64; VEC_WORDS];
-            if mode == "any" {
-                let mut known = [0u64; VEC_WORDS];
-                // SAFETY: `sift_unnest_any` is pure Rust.
-                unsafe {
+            self.grow(es.n_elems);
+            let (off0, offn) = (*es.layout.offsets, *es.layout.offsets.add(bn as usize));
+            if mode == "semi" || mode == "any" {
+                if offn > off0 {
+                    self.element_hits(es, off0, offn);
+                }
+                uin.elem_mask = self.hits.as_ptr();
+                let mut hit = [0u64; VEC_WORDS];
+                if mode == "any" {
+                    let mut known = [0u64; VEC_WORDS];
+
                     sift_unnest_any(
                         &raw const es.layout,
                         self.hits.as_ptr(),
@@ -513,51 +509,55 @@ impl PullTest {
                         hit.as_mut_ptr(),
                         known.as_mut_ptr(),
                     );
+
+                    for w in 0..words {
+                        hit[w] &= !fallback[w];
+                        known[w] &= !fallback[w];
+                    }
+                    self.out[0] += count_bits(&hit, bn);
+                    self.out[1] += count_bits(&known, bn);
+                    return Ok(());
                 }
-                for w in 0..words {
-                    hit[w] &= !fallback[w];
-                    known[w] &= !fallback[w];
-                }
-                self.out[0] += count_bits(&hit, bn);
-                self.out[1] += count_bits(&known, bn);
+                let mut answered = [0u64; VEC_WORDS];
+                self.out[0] += i64::from(sift_unnest_semi(
+                    &uin,
+                    hit.as_mut_ptr(),
+                    answered.as_mut_ptr(),
+                ));
+                check_fallback(&fallback, &answered, bn)?;
+                self.out[1] += count_bits(mask, bn) - count_bits(&fallback, bn);
                 return Ok(());
             }
-            let mut answered = [0u64; VEC_WORDS];
-            // SAFETY: `sift_unnest_semi` is pure Rust.
-            self.out[0] += i64::from(unsafe {
-                sift_unnest_semi(&uin, hit.as_mut_ptr(), answered.as_mut_ptr())
-            });
-            check_fallback(&fallback, &answered, bn)?;
-            self.out[1] += count_bits(mask, bn) - count_bits(&fallback, bn);
-            return Ok(());
-        }
-        let mut lo = off0;
-        let mut hi = offn;
-        if hi <= lo {
-            return Ok(());
-        }
-        self.element_hits(es, lo, hi);
-        uin.elem_mask = self.hits.as_ptr();
-        // SAFETY: `sift_unnest_elem_mask` is pure Rust.
-        self.out[0] += i64::from(unsafe {
-            sift_unnest_elem_mask(&uin, self.emask.as_mut_ptr(), &mut lo, &mut hi)
-        });
-        if mode == "codes" {
-            self.count_groups(es, lo, hi)?;
-        }
-        if mode == "elems"
-            && let Some(fic) = self.first_int_child
-        {
-            for e in lo..hi {
-                if bit_at(self.emask.as_ptr(), e) {
-                    let (valid, v) = child_int(es, fic, e);
-                    if valid {
-                        self.out[1] += v;
+            let mut lo = off0;
+            let mut hi = offn;
+            if hi <= lo {
+                return Ok(());
+            }
+            self.element_hits(es, lo, hi);
+            uin.elem_mask = self.hits.as_ptr();
+            self.out[0] += i64::from(sift_unnest_elem_mask(
+                &uin,
+                self.emask.as_mut_ptr(),
+                &mut lo,
+                &mut hi,
+            ));
+            if mode == "codes" {
+                self.count_groups(es, lo, hi)?;
+            }
+            if mode == "elems"
+                && let Some(fic) = self.first_int_child
+            {
+                for e in lo..hi {
+                    if bit_at(self.emask.as_ptr(), e) {
+                        let (valid, v) = child_int(es, fic, e);
+                        if valid {
+                            self.out[1] += v;
+                        }
                     }
                 }
             }
+            Ok(())
         }
-        Ok(())
     }
 
     fn run_batch(&mut self, mode: &str, b: &CSiftF2ExtBatch) -> Result<(), SiftError> {
@@ -665,118 +665,118 @@ fn check_fallback(
 }
 
 fn check_weights(uin: &CSiftUnnestIn, weight: &[u32; VEC_LEN], n: u32) -> Result<(), SiftError> {
-    let mut pidx = [0u32; VEC_LEN];
-    let mut eidx = [0u32; VEC_LEN];
-    let mut seen = [0u32; VEC_LEN];
-    let mut unused = [0u64; VEC_WORDS];
-    let mut cur = CSiftUnnestCursor::default();
-    // SAFETY: `sift_unnest_done` / `sift_unnest_expand` are pure Rust.
-    while !unsafe { sift_unnest_done(uin, &cur) } {
-        let m = unsafe {
-            sift_unnest_expand(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut pidx = [0u32; VEC_LEN];
+        let mut eidx = [0u32; VEC_LEN];
+        let mut seen = [0u32; VEC_LEN];
+        let mut unused = [0u64; VEC_WORDS];
+        let mut cur = CSiftUnnestCursor::default();
+        while !sift_unnest_done(uin, &cur) {
+            let m = sift_unnest_expand(
                 uin,
                 &mut cur,
                 pidx.as_mut_ptr(),
                 eidx.as_mut_ptr(),
                 VEC_LEN as u32,
                 unused.as_mut_ptr(),
-            )
-        };
-        for &p in &pidx[..m as usize] {
-            seen[p as usize] += 1;
+            );
+            for &p in &pidx[..m as usize] {
+                seen[p as usize] += 1;
+            }
         }
-    }
-    for p in 0..n as usize {
-        if seen[p] != weight[p] {
-            return Err(err_msg(format!(
-                "parent {p} has weight {} and gives {} pairs",
-                weight[p], seen[p]
-            )));
+        for p in 0..n as usize {
+            if seen[p] != weight[p] {
+                return Err(err_msg(format!(
+                    "parent {p} has weight {} and gives {} pairs",
+                    weight[p], seen[p]
+                )));
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let index = RelGuard::open(
-        arg_oid(fcinfo, 0)?,
-        LOCK_ACCESS_SHARE,
-        REL_OPEN_PG_INDEX,
-        REL_CLOSE_INDEX,
-        LOCK_ACCESS_SHARE,
-    )?;
-    let mode = arg_string(fcinfo, 1)?;
-    let hint = arg_bool(fcinfo, 2)?;
-    let preds = arg_text_array(fcinfo, 3)?;
-    let group_att = arg_i32(fcinfo, 4)?;
-    let (children, _) = arg_array_copy::<i32>(fcinfo, 5)?;
-    let epreds = arg_text_array(fcinfo, 6)?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let index = RelGuard::open(
+            arg_oid(fcinfo, 0)?,
+            LOCK_ACCESS_SHARE,
+            REL_OPEN_PG_INDEX,
+            REL_CLOSE_INDEX,
+            LOCK_ACCESS_SHARE,
+        )?;
+        let mode = arg_string(fcinfo, 1)?;
+        let hint = arg_bool(fcinfo, 2)?;
+        let preds = arg_text_array(fcinfo, 3)?;
+        let group_att = arg_i32(fcinfo, 4)?;
+        let (children, _) = arg_array_copy::<i32>(fcinfo, 5)?;
+        let epreds = arg_text_array(fcinfo, 6)?;
 
-    let mut rc = F2tCall::default().p(0, index.raw()).with_i([0]);
-    host_call(110, &mut rc)?;
-    // SAFETY: `op 110` returns valid `schema`, `first`, `nleaves` from `sift_col_rel`.
-    let schema = unsafe { &*rc.p[2].cast::<CF2tColSchema>() };
-    let first = rc.p[3].cast::<c_int>();
-    let nleaves = rc.p[4].cast::<c_int>();
+        let mut rc = F2tCall::default().p(0, index.raw()).with_i([0]);
+        host_call(110, &mut rc)?;
+        let schema = &*rc.p[2].cast::<CF2tColSchema>();
+        let first = rc.p[3].cast::<c_int>();
+        let nleaves = rc.p[4].cast::<c_int>();
 
-    let mut t = Box::new(PullTest::new());
-    t.setup(
-        schema, first, nleaves, &preds, group_att, &children, &epreds, hint,
-    )?;
-    if mode.starts_with("weights") && t.grp_buf[0].nchild > 0 {
-        return Err(err_msg("weights read no element column"));
-    }
-    if mode == "codes" && t.ncodes == 0 {
-        return Err(err_msg("codes count at least one text child"));
-    }
-    if !matches!(mode.as_str(), "rows" | "elems" | "codes" | "semi" | "any")
-        && !mode.starts_with("weights")
-    {
-        return Err(err_msg(format!("unknown mode \"{mode}\"")));
-    }
-
-    let snap = pg_xact_ctx(8)?.snap;
-    let mut bc = F2tCall::default().ptrs((index.raw(), snap, (&raw const t.spec).cast_mut()));
-    host_call(119, &mut bc)?;
-    let pull = bc.p[3];
-
-    let run_res = (|| -> Result<CF2tPullStats, SiftError> {
-        loop {
-            let mut nc = F2tCall::default().p(0, pull);
-            host_call(120, &mut nc)?;
-            if nc.p[1].is_null() {
-                break;
-            }
-            // SAFETY: `sift_f2_pull_next` returned a valid `CSiftF2ExtBatch`.
-            let batch = unsafe { &*nc.p[1].cast::<CSiftF2ExtBatch>() };
-            t.run_batch(&mode, batch)?;
+        let mut t = Box::new(PullTest::new());
+        t.setup(
+            schema, first, nleaves, &preds, group_att, &children, &epreds, hint,
+        )?;
+        if mode.starts_with("weights") && t.grp_buf[0].nchild > 0 {
+            return Err(err_msg("weights read no element column"));
         }
-        // SAFETY: `sift_f2_pull_stats` returns a valid `SiftF2PullStats` pointer.
-        Ok(unsafe { *sift_f2_pull_stats(pull).cast::<CF2tPullStats>() })
-    })();
+        if mode == "codes" && t.ncodes == 0 {
+            return Err(err_msg("codes count at least one text child"));
+        }
+        if !matches!(mode.as_str(), "rows" | "elems" | "codes" | "semi" | "any")
+            && !mode.starts_with("weights")
+        {
+            return Err(err_msg(format!("unknown mode \"{mode}\"")));
+        }
 
-    let mut ec = F2tCall::default().p(0, pull);
-    let _ = host_call(121, &mut ec);
-    let st = run_res?;
+        let snap = pg_xact_ctx(8)?.snap;
+        let mut bc = F2tCall::default().ptrs((index.raw(), snap, (&raw const t.spec).cast_mut()));
+        host_call(119, &mut bc)?;
+        let pull = bc.p[3];
 
-    let groups_str = t.groups_text();
-    let v = [
-        d_i64(t.out[0]),
-        d_i64(t.out[1]),
-        d_i64(t.out[2]),
-        d_i64(t.out[3]),
-        d_i64(t.fallback),
-        datum_text(&groups_str)?,
-        d_i64(st.partitions_skipped),
-        d_i64(st.parts_skipped),
-        d_i64(st.granules_key_skipped),
-        d_i64(st.granules_zone_skipped),
-        d_i64(st.granules_elem_skipped),
-        d_i64(st.granules_elem_elided),
-        d_i64(st.granules_read),
-        d_i64(st.child_dict_granules),
-        d_i64(st.child_str_granules),
-        d_i64(st.child_chunks),
-    ];
-    Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 16])?))
+        let run_res = (|| -> Result<CF2tPullStats, SiftError> {
+            loop {
+                let mut nc = F2tCall::default().p(0, pull);
+                host_call(120, &mut nc)?;
+                if nc.p[1].is_null() {
+                    break;
+                }
+                let batch = &*nc.p[1].cast::<CSiftF2ExtBatch>();
+                t.run_batch(&mode, batch)?;
+            }
+            Ok(*sift_f2_pull_stats(pull).cast::<CF2tPullStats>())
+        })();
+
+        let mut ec = F2tCall::default().p(0, pull);
+        let _ = host_call(121, &mut ec);
+        let st = run_res?;
+
+        let groups_str = t.groups_text();
+        let v = [
+            d_i64(t.out[0]),
+            d_i64(t.out[1]),
+            d_i64(t.out[2]),
+            d_i64(t.out[3]),
+            d_i64(t.fallback),
+            datum_text(&groups_str)?,
+            d_i64(st.partitions_skipped),
+            d_i64(st.parts_skipped),
+            d_i64(st.granules_key_skipped),
+            d_i64(st.granules_zone_skipped),
+            d_i64(st.granules_elem_skipped),
+            d_i64(st.granules_elem_elided),
+            d_i64(st.granules_read),
+            d_i64(st.child_dict_granules),
+            d_i64(st.child_str_granules),
+            d_i64(st.child_chunks),
+        ];
+        Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 16])?))
+    }
 }

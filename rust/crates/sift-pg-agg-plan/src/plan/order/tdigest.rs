@@ -73,7 +73,7 @@ fn buf_limit(td: &SiftTDigest) -> u32 {
 
 /// # Safety
 /// `td` must point to an initialized `SiftTDigest` with a valid host memory context.
-unsafe fn ensure_cents(td: &mut SiftTDigest, need: u32) {
+fn ensure_cents(td: &mut SiftTDigest, need: u32) {
     // SAFETY: `td.cents` was allocated by `sift_host_alloc` in `td.cxt` with `td.ncents <= td.cap_cents`.
     unsafe {
         host_regrow_in(
@@ -89,7 +89,7 @@ unsafe fn ensure_cents(td: &mut SiftTDigest, need: u32) {
 
 /// # Safety
 /// `td` must point to an initialized `SiftTDigest` with a valid host memory context.
-unsafe fn ensure_buf(td: &mut SiftTDigest, need: u32) {
+fn ensure_buf(td: &mut SiftTDigest, need: u32) {
     // SAFETY: `td.buf` was allocated by `sift_host_alloc` in `td.cxt` with `td.nbuf <= td.cap_buf`.
     unsafe {
         host_regrow_in(
@@ -105,7 +105,7 @@ unsafe fn ensure_buf(td: &mut SiftTDigest, need: u32) {
 
 /// # Safety
 /// `td` must be initialized with valid `cents` (`ncents`) and `buf` (`nbuf`) pointers.
-unsafe fn load_tdigest(td: &SiftTDigest) -> TDigest {
+fn load_tdigest(td: &SiftTDigest) -> TDigest {
     // SAFETY: `td.cents` holds `td.ncents` centroids and `td.buf` holds `td.nbuf` f64s.
     let (cents_s, buf_s) = unsafe {
         (
@@ -135,98 +135,95 @@ unsafe fn load_tdigest(td: &SiftTDigest) -> TDigest {
 
 /// # Safety
 /// `td` must be a valid mutable `SiftTDigest`.
-unsafe fn store_tdigest(td: &mut SiftTDigest, src: &TDigest) {
-    td.compression = src.compression();
-    td.total_weight = src.total_weight();
-    td.min_val = src.min_val();
-    td.max_val = src.max_val();
-    td.neg_inf_count = src.neg_inf_count();
-    td.pos_inf_count = src.pos_inf_count();
-    td.nan_count = src.nan_count();
+fn store_tdigest(td: &mut SiftTDigest, src: &TDigest) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        td.compression = src.compression();
+        td.total_weight = src.total_weight();
+        td.min_val = src.min_val();
+        td.max_val = src.max_val();
+        td.neg_inf_count = src.neg_inf_count();
+        td.pos_inf_count = src.pos_inf_count();
+        td.nan_count = src.nan_count();
 
-    let cents = src.centroids();
-    let ncents = cents.len() as u32;
-    if ncents > 0 {
-        // SAFETY: `td` is valid; grows `td.cents` inside `td.cxt`.
-        unsafe { ensure_cents(td, ncents) };
-        if !td.cents.is_null() && td.cap_cents >= ncents {
-            // SAFETY: `td.cents` has at least `ncents` writable centroids.
-            let dst = unsafe { c_slice_mut(td.cents, ncents as usize) };
-            for (slot, c) in dst.iter_mut().zip(cents.iter()) {
-                *slot = SiftTDigestCentroid {
-                    mean: c.mean,
-                    weight: c.weight,
-                };
+        let cents = src.centroids();
+        let ncents = cents.len() as u32;
+        if ncents > 0 {
+            ensure_cents(td, ncents);
+            if !td.cents.is_null() && td.cap_cents >= ncents {
+                let dst = c_slice_mut(td.cents, ncents as usize);
+                for (slot, c) in dst.iter_mut().zip(cents.iter()) {
+                    *slot = SiftTDigestCentroid {
+                        mean: c.mean,
+                        weight: c.weight,
+                    };
+                }
+                td.ncents = ncents;
             }
-            td.ncents = ncents;
+        } else {
+            td.ncents = 0;
         }
-    } else {
-        td.ncents = 0;
-    }
 
-    let buf = src.buf();
-    let nbuf = buf.len() as u32;
-    if nbuf > 0 {
-        // SAFETY: `td` is valid; grows `td.buf` inside `td.cxt`.
-        unsafe { ensure_buf(td, nbuf) };
-        if !td.buf.is_null() && td.cap_buf >= nbuf {
-            // SAFETY: `td.buf` has at least `nbuf` writable `f64` elements.
-            let dst = unsafe { c_slice_mut(td.buf, nbuf as usize) };
-            dst.copy_from_slice(buf);
-            td.nbuf = nbuf;
+        let buf = src.buf();
+        let nbuf = buf.len() as u32;
+        if nbuf > 0 {
+            ensure_buf(td, nbuf);
+            if !td.buf.is_null() && td.cap_buf >= nbuf {
+                let dst = c_slice_mut(td.buf, nbuf as usize);
+                dst.copy_from_slice(buf);
+                td.nbuf = nbuf;
+            }
+        } else {
+            td.nbuf = 0;
         }
-    } else {
-        td.nbuf = 0;
     }
 }
 
 /// # Safety
 /// `t` must be an initialized `SiftTDigest`.
-unsafe fn compress_in_place(t: &mut SiftTDigest) {
+fn compress_in_place(t: &mut SiftTDigest) {
     if (t.nbuf == 0 && t.ncents <= (t.compression * 1.5) as u32) || (t.ncents == 0 && t.nbuf == 0) {
         return;
     }
-    // SAFETY: `t` is initialized.
-    let mut rs = unsafe { load_tdigest(t) };
+    let mut rs = load_tdigest(t);
     rs.compress();
-    // SAFETY: `t` is valid.
-    unsafe { store_tdigest(t, &rs) };
+    store_tdigest(t, &rs);
 }
 
 /// # Safety
 /// `t` must be an initialized `SiftTDigest`.
-unsafe fn add_one(t: &mut SiftTDigest, x: f64) {
-    let mut meta = t.meta();
-    if meta.record_special(x) {
-        t.apply_meta(meta);
-        return;
-    }
-    if t.nbuf == t.cap_buf {
-        let lim = buf_limit(t);
-        if t.nbuf >= lim {
-            // SAFETY: `t` is initialized.
-            unsafe { compress_in_place(t) };
-        } else {
-            let target = t
-                .cap_buf
-                .saturating_mul(2)
-                .max(TDIGEST_BUF_MIN as u32)
-                .min(lim);
-            // SAFETY: `t` is valid.
-            unsafe { ensure_buf(t, target) };
+fn add_one(t: &mut SiftTDigest, x: f64) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut meta = t.meta();
+        if meta.record_special(x) {
+            t.apply_meta(meta);
+            return;
         }
-    }
-    if !t.buf.is_null() && t.nbuf < t.cap_buf {
-        // SAFETY: `t.buf` has `t.cap_buf` writable `f64`s and `t.nbuf < t.cap_buf`.
-        let buf = unsafe { c_slice_mut(t.buf, t.cap_buf as usize) };
-        buf[t.nbuf as usize] = x;
-        t.nbuf += 1;
-        t.total_weight += 1.0;
-        if x < t.min_val {
-            t.min_val = x;
+        if t.nbuf == t.cap_buf {
+            let lim = buf_limit(t);
+            if t.nbuf >= lim {
+                compress_in_place(t);
+            } else {
+                let target = t
+                    .cap_buf
+                    .saturating_mul(2)
+                    .max(TDIGEST_BUF_MIN as u32)
+                    .min(lim);
+                ensure_buf(t, target);
+            }
         }
-        if x > t.max_val {
-            t.max_val = x;
+        if !t.buf.is_null() && t.nbuf < t.cap_buf {
+            let buf = c_slice_mut(t.buf, t.cap_buf as usize);
+            buf[t.nbuf as usize] = x;
+            t.nbuf += 1;
+            t.total_weight += 1.0;
+            if x < t.min_val {
+                t.min_val = x;
+            }
+            if x > t.max_val {
+                t.max_val = x;
+            }
         }
     }
 }
@@ -302,8 +299,7 @@ pub unsafe extern "C" fn sift_tdigest_free(td: *mut SiftTDigest) {
 pub unsafe extern "C" fn sift_tdigest_add(td: *mut SiftTDigest, x: f64) {
     // SAFETY: caller passes a valid mutable `SiftTDigest`.
     if let Some(t) = unsafe { td.as_mut() } {
-        // SAFETY: `t` is initialized.
-        unsafe { add_one(t, x) };
+        add_one(t, x);
     }
 }
 
@@ -319,42 +315,39 @@ pub unsafe extern "C" fn sift_tdigest_add_batch_f64(
     valid: *const u64,
     n: u16,
 ) {
-    let nwords = usize::from(n).div_ceil(64);
-    // SAFETY: caller passes valid `td`, `vals[..n]`, and optional `valid[..nwords]`.
-    let (Some(t), val_slice, valid_slice) = (unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nwords = usize::from(n).div_ceil(64);
+        let (Some(t), val_slice, valid_slice) = (
             td.as_mut(),
             c_slice(vals, usize::from(n)),
             c_slice(valid, nwords),
-        )
-    }) else {
-        return;
-    };
-    if val_slice.is_empty() {
-        return;
-    }
-    let lim = buf_limit(t);
-    if t.cap_buf < lim {
-        // SAFETY: `t` is valid.
-        unsafe { ensure_buf(t, lim) };
-    }
-    if valid_slice.is_empty() {
-        for &x in val_slice {
-            // SAFETY: `t` is initialized.
-            unsafe { add_one(t, x) };
+        ) else {
+            return;
+        };
+        if val_slice.is_empty() {
+            return;
         }
-        return;
-    }
-    for (w, &raw_bits) in valid_slice.iter().enumerate() {
-        let mut bits = raw_bits;
-        if (w + 1) * 64 > usize::from(n) {
-            bits &= (1u64 << (usize::from(n) & 63)) - 1;
+        let lim = buf_limit(t);
+        if t.cap_buf < lim {
+            ensure_buf(t, lim);
         }
-        while bits != 0 {
-            let r = w * 64 + bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            // SAFETY: `t` is initialized and `r < val_slice.len()`.
-            unsafe { add_one(t, val_slice[r]) };
+        if valid_slice.is_empty() {
+            for &x in val_slice {
+                add_one(t, x);
+            }
+            return;
+        }
+        for (w, &raw_bits) in valid_slice.iter().enumerate() {
+            let mut bits = raw_bits;
+            if (w + 1) * 64 > usize::from(n) {
+                bits &= (1u64 << (usize::from(n) & 63)) - 1;
+            }
+            while bits != 0 {
+                let r = w * 64 + bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                add_one(t, val_slice[r]);
+            }
         }
     }
 }
@@ -365,21 +358,21 @@ pub unsafe extern "C" fn sift_tdigest_add_batch_f64(
 /// `dst` and `src` must point to initialized `SiftTDigest` structs.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_merge(dst: *mut SiftTDigest, src: *const SiftTDigest) {
-    // SAFETY: caller passes valid `SiftTDigest` pointers.
-    let (Some(d), Some(s)) = (unsafe { (dst.as_mut(), src.as_ref()) }) else {
-        return;
-    };
-    if s.ncents == 0 && s.nbuf == 0 {
-        d.neg_inf_count += s.neg_inf_count;
-        d.pos_inf_count += s.pos_inf_count;
-        d.nan_count += s.nan_count;
-        return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(d), Some(s)) = (dst.as_mut(), src.as_ref()) else {
+            return;
+        };
+        if s.ncents == 0 && s.nbuf == 0 {
+            d.neg_inf_count += s.neg_inf_count;
+            d.pos_inf_count += s.pos_inf_count;
+            d.nan_count += s.nan_count;
+            return;
+        }
+        let (mut rs_d, rs_s) = (load_tdigest(d), load_tdigest(s));
+        rs_d.merge(&rs_s);
+        store_tdigest(d, &rs_d);
     }
-    // SAFETY: `d` and `s` are initialized.
-    let (mut rs_d, rs_s) = unsafe { (load_tdigest(d), load_tdigest(s)) };
-    rs_d.merge(&rs_s);
-    // SAFETY: `d` is valid.
-    unsafe { store_tdigest(d, &rs_d) };
 }
 
 /// Returns total observation count including infinities and NaNs (`sift_tdigest_count`).
@@ -398,17 +391,17 @@ pub unsafe extern "C" fn sift_tdigest_count(td: *const SiftTDigest) -> u64 {
 /// `td` must point to an initialized `SiftTDigest`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_quantile(td: *mut SiftTDigest, q: f64) -> f64 {
-    // SAFETY: caller passes a valid mutable `SiftTDigest`.
-    let Some(t) = (unsafe { td.as_mut() }) else {
-        return f64::NAN;
-    };
-    if t.nbuf > 0 {
-        // SAFETY: `t` is initialized.
-        unsafe { compress_in_place(t) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(t) = td.as_mut() else {
+            return f64::NAN;
+        };
+        if t.nbuf > 0 {
+            compress_in_place(t);
+        }
+        let cents = c_slice(t.cents, t.ncents as usize);
+        eval_quantile(&t.meta(), cents, q)
     }
-    // SAFETY: `t.cents` holds `t.ncents` readable centroids.
-    let cents = unsafe { c_slice(t.cents, t.ncents as usize) };
-    eval_quantile(&t.meta(), cents, q)
 }
 
 /// Estimates discrete quantile `q in [0, 1]` (`sift_tdigest_disc`).
@@ -417,17 +410,17 @@ pub unsafe extern "C" fn sift_tdigest_quantile(td: *mut SiftTDigest, q: f64) -> 
 /// `td` must point to an initialized `SiftTDigest`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_disc(td: *mut SiftTDigest, q: f64) -> f64 {
-    // SAFETY: caller passes a valid mutable `SiftTDigest`.
-    let Some(t) = (unsafe { td.as_mut() }) else {
-        return f64::NAN;
-    };
-    if t.nbuf > 0 {
-        // SAFETY: `t` is initialized.
-        unsafe { compress_in_place(t) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(t) = td.as_mut() else {
+            return f64::NAN;
+        };
+        if t.nbuf > 0 {
+            compress_in_place(t);
+        }
+        let cents = c_slice(t.cents, t.ncents as usize);
+        eval_disc(&t.meta(), cents, q)
     }
-    // SAFETY: `t.cents` holds `t.ncents` readable centroids.
-    let cents = unsafe { c_slice(t.cents, t.ncents as usize) };
-    eval_disc(&t.meta(), cents, q)
 }
 
 /// Returns encoded byte size after compressing any buffered values (`sift_tdigest_encoded_size`).
@@ -441,8 +434,7 @@ pub unsafe extern "C" fn sift_tdigest_encoded_size(td: *mut SiftTDigest) -> usiz
         return 0;
     };
     if t.nbuf > 0 {
-        // SAFETY: `t` is initialized.
-        unsafe { compress_in_place(t) };
+        compress_in_place(t);
     }
     TD_WIRE_HDR_BYTES + (t.ncents as usize) * size_of::<SiftTDigestCentroid>()
 }
@@ -457,17 +449,17 @@ pub unsafe extern "C" fn sift_tdigest_encode(
     dst: *mut u8,
     cap: usize,
 ) -> usize {
-    // SAFETY: caller passes valid `td` and `dst[..cap]`.
-    let (Some(t), out) = (unsafe { (td.as_mut(), c_slice_mut(dst, cap)) }) else {
-        return 0;
-    };
-    if t.nbuf > 0 {
-        // SAFETY: `t` is initialized.
-        unsafe { compress_in_place(t) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(t), out) = (td.as_mut(), c_slice_mut(dst, cap)) else {
+            return 0;
+        };
+        if t.nbuf > 0 {
+            compress_in_place(t);
+        }
+        let cents = c_slice(t.cents, t.ncents as usize);
+        encode_wire(&t.meta(), cents, out)
     }
-    // SAFETY: `t.cents` holds `t.ncents` readable centroids.
-    let cents = unsafe { c_slice(t.cents, t.ncents as usize) };
-    encode_wire(&t.meta(), cents, out)
 }
 
 /// Decodes a `TDG1` wire payload into `td` (`sift_tdigest_decode`).
@@ -480,28 +472,28 @@ pub unsafe extern "C" fn sift_tdigest_decode(
     src: *const u8,
     len: usize,
 ) -> bool {
-    // SAFETY: caller passes valid `td` and `src[..len]`.
-    let (Some(t), bytes) = (unsafe { (td.as_mut(), c_slice(src, len)) }) else {
-        return false;
-    };
-    let Some((meta, ncents)) = decode_wire_header(bytes) else {
-        return false;
-    };
-    t.apply_meta(meta);
-    t.nbuf = 0;
-    if ncents > 0 {
-        // SAFETY: `t` is valid; grows `t.cents` inside `t.cxt`.
-        unsafe { ensure_cents(t, ncents) };
-        if t.cents.is_null() || t.cap_cents < ncents {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(t), bytes) = (td.as_mut(), c_slice(src, len)) else {
+            return false;
+        };
+        let Some((meta, ncents)) = decode_wire_header(bytes) else {
+            return false;
+        };
+        t.apply_meta(meta);
+        t.nbuf = 0;
+        if ncents > 0 {
+            ensure_cents(t, ncents);
+            if t.cents.is_null() || t.cap_cents < ncents {
+                t.ncents = 0;
+                return true;
+            }
+            let dst = c_slice_mut(t.cents, ncents as usize);
+            decode_wire_centroids(bytes, dst);
+            t.ncents = ncents;
+        } else {
             t.ncents = 0;
-            return true;
         }
-        // SAFETY: `t.cents` holds `ncents <= t.cap_cents` writable centroids.
-        let dst = unsafe { c_slice_mut(t.cents, ncents as usize) };
-        decode_wire_centroids(bytes, dst);
-        t.ncents = ncents;
-    } else {
-        t.ncents = 0;
+        true
     }
-    true
 }

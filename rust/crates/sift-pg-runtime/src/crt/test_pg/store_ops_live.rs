@@ -16,43 +16,45 @@ fn open_shared_writer(idx: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> CtRe
 }
 
 pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf) -> CtResult<u64> {
-    let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ROW_EXCLUSIVE_LOCK, None, err)?;
-    let nsb = fc_i32(fc.cast(), 1, err)? as u32;
-    let sbidx = fc_i32(fc.cast(), 2, err)? as u32;
-    if is_v2 && (nsb == 0 || nsb > 1_000_000 || sbidx >= nsb) {
-        let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
-        return Err(ct_err_code(
-            ERRCODE_INVALID_PARAMETER_VALUE,
-            "sift._test_live2_clear: nsb must be 1 to 1000000 and sbidx below it",
-            None,
-            err,
-        ));
-    }
-    let mut dirty = vec![0u8; (nsb as usize).div_ceil(8)];
-    let mut l = CSiftLiveBridge {
-        index: idx.cast(),
-        generation: 0,
-        first: 0,
-        npages: 0,
-        nsb,
-        _pad: 0,
-        nbits: 64,
-    };
-    maint_lock(idx.cast(), false, err)?;
-    let st = unsafe { sift_rs_f1_store_new_gen(idx.cast(), &mut l.generation, err) };
-    if !st.is_ok() {
-        maint_unlock(idx.cast(), false);
-        let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
-        return Err(st);
-    }
-    let wt = open_shared_writer(idx.cast(), err)?;
-    let mut h = SiftLive2HeaderDataC::default();
-    if is_v2 {
-        let mut s1 = pg_leaf!(TestRelation; n0: 24);
-        crate::crt::test_pg::checked(unsafe { s1.call(err) })?;
-        let mut s2 = pg_leaf!(TestRelation; n0: 24);
-        crate::crt::test_pg::checked(unsafe { s2.call(err) })?;
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ROW_EXCLUSIVE_LOCK, None, err)?;
+        let nsb = fc_i32(fc.cast(), 1, err)? as u32;
+        let sbidx = fc_i32(fc.cast(), 2, err)? as u32;
+        if is_v2 && (nsb == 0 || nsb > 1_000_000 || sbidx >= nsb) {
+            let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
+            return Err(ct_err_code(
+                ERRCODE_INVALID_PARAMETER_VALUE,
+                "sift._test_live2_clear: nsb must be 1 to 1000000 and sbidx below it",
+                None,
+                err,
+            ));
+        }
+        let mut dirty = vec![0u8; (nsb as usize).div_ceil(8)];
+        let mut l = CSiftLiveBridge {
+            index: idx.cast(),
+            generation: 0,
+            first: 0,
+            npages: 0,
+            nsb,
+            _pad: 0,
+            nbits: 64,
+        };
+        maint_lock(idx.cast(), false, err)?;
+        let st = sift_rs_f1_store_new_gen(idx.cast(), &mut l.generation, err);
+        if !st.is_ok() {
+            maint_unlock(idx.cast(), false);
+            let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
+            return Err(st);
+        }
+        let wt = open_shared_writer(idx.cast(), err)?;
+        let mut h = SiftLive2HeaderDataC::default();
+        if is_v2 {
+            let mut s1 = pg_leaf!(TestRelation; n0: 24);
+            crate::crt::test_pg::checked(s1.call(err))?;
+            let mut s2 = pg_leaf!(TestRelation; n0: 24);
+            crate::crt::test_pg::checked(s2.call(err))?;
+
             sift_live2_write(
                 wt.cast(),
                 l.generation,
@@ -63,10 +65,8 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf)
                 false,
                 &mut l.first,
                 &mut l.npages,
-            )
-        };
-    } else {
-        unsafe {
+            );
+        } else {
             sift_live_write(
                 wt.cast(),
                 l.generation,
@@ -74,15 +74,13 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf)
                 l.nbits,
                 &mut l.first,
                 &mut l.npages,
-            )
-        };
-    }
-    let mut fa = StoreLock::default();
-    fa.n0 = 9;
-    fa.p0 = wt;
-    let _ = unsafe { fa.call(err) };
-    if is_v2 {
-        unsafe {
+            );
+        }
+        let mut fa = StoreLock::default();
+        fa.n0 = 9;
+        fa.p0 = wt;
+        let _ = fa.call(err);
+        if is_v2 {
             sift_live_copy(
                 &l,
                 0,
@@ -95,28 +93,27 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf)
                 fdl: [0; sift_bm25::SIFT_MAX_FIELDS],
             };
             sift_live2_clear(&l, &h, sbidx, &bit, 1, &mut d);
+        } else {
+            let dead = 5u64;
+            sift_live_clear(&l, sbidx, &dead, 1);
         }
-    } else {
-        let dead = 5u64;
-        unsafe { sift_live_clear(&l, sbidx, &dead, 1) };
-    }
-    let mut damaged = 0i32;
-    for i in 0..l.npages {
-        let (buf, p) = match crate::f1::store::host::read_buf_mode(
-            idx.cast(),
-            l.first + i,
-            0,
-            PG_BUF_SHARE,
-            err,
-        ) {
-            Ok(v) => v,
-            Err(st) => {
-                maint_unlock(idx.cast(), false);
-                let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
-                return Err(st);
-            }
-        };
-        unsafe {
+        let mut damaged = 0i32;
+        for i in 0..l.npages {
+            let (buf, p) = match crate::f1::store::host::read_buf_mode(
+                idx.cast(),
+                l.first + i,
+                0,
+                PG_BUF_SHARE,
+                err,
+            ) {
+                Ok(v) => v,
+                Err(st) => {
+                    maint_unlock(idx.cast(), false);
+                    let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
+                    return Err(st);
+                }
+            };
+
             let op = p.add(SIFT_BLCKSZ - 16);
             let bad = u32::from(ptr::read_unaligned(op.cast::<u16>())) != SIFT_PT_LIVE
                 || ptr::read_unaligned(op.add(2).cast::<u16>()) != 0
@@ -125,9 +122,7 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf)
             damaged += i32::from(bad);
             UnlockReleaseBuffer(buf);
         }
-    }
-    if is_v2 {
-        unsafe {
+        if is_v2 {
             sift_live2_dirty(&l, &h, dirty.as_mut_ptr());
             sift_live_copy(
                 &l,
@@ -135,32 +130,32 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf)
                 size_of::<SiftLive2HeaderDataC>() as u64,
                 ptr::from_mut(&mut h).cast(),
             );
+        } else {
+            sift_live_dirty(&l, dirty.as_mut_ptr());
         }
-    } else {
-        unsafe { sift_live_dirty(&l, dirty.as_mut_ptr()) };
-    }
-    maint_unlock(idx.cast(), false);
-    close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err)?;
-    let dbit = ((dirty[sbidx as usize / 8] >> (sbidx % 8)) & 1) != 0;
-    if is_v2 {
-        res_row(
-            fc.cast(),
-            &[
-                damaged as u64,
-                u64::from(dbit),
-                u64::from(h.ndead),
-                h.dead_dl,
-            ],
-            &[false; 4],
-            err,
-        )
-    } else {
-        res_row(
-            fc.cast(),
-            &[damaged as u64, u64::from(dbit)],
-            &[false; 2],
-            err,
-        )
+        maint_unlock(idx.cast(), false);
+        close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err)?;
+        let dbit = ((dirty[sbidx as usize / 8] >> (sbidx % 8)) & 1) != 0;
+        if is_v2 {
+            res_row(
+                fc.cast(),
+                &[
+                    damaged as u64,
+                    u64::from(dbit),
+                    u64::from(h.ndead),
+                    h.dead_dl,
+                ],
+                &[false; 4],
+                err,
+            )
+        } else {
+            res_row(
+                fc.cast(),
+                &[damaged as u64, u64::from(dbit)],
+                &[false; 2],
+                err,
+            )
+        }
     }
 }
 

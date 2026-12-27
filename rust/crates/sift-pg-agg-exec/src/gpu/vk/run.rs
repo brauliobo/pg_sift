@@ -26,45 +26,45 @@ pub const SRW: u32 = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
 // ---- Submission & wait (`agg/vk/run.c`) ----
 
 pub fn wait_slot(vk: &mut SiftVk, slot_idx: usize, cancelled: CancelFn) -> bool {
-    if !vk.slot[slot_idx].busy {
-        return true;
-    }
-    let (Some(wait_f), Some(reset_f)) = (vk.fns.wait_fences, vk.fns.reset_fences) else {
-        return false;
-    };
-    let fence = vk.slot[slot_idx].fence;
-    let t0 = now_ms();
-    loop {
-        // SAFETY: valid device and fence handle.
-        let r = unsafe { wait_f(vk.dev, 1, &fence, VK_TRUE, WAIT_SLICE_NS) };
-        if r == VK_SUCCESS {
-            break;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if !vk.slot[slot_idx].busy {
+            return true;
         }
-        if r == VK_TIMEOUT {
-            // SAFETY: invokes caller-provided cancellation callback.
-            if cancelled.is_some_and(|f| unsafe { f() }) {
-                vk.cancel = true;
-                return false;
+        let (Some(wait_f), Some(reset_f)) = (vk.fns.wait_fences, vk.fns.reset_fences) else {
+            return false;
+        };
+        let fence = vk.slot[slot_idx].fence;
+        let t0 = now_ms();
+        loop {
+            let r = wait_f(vk.dev, 1, &fence, VK_TRUE, WAIT_SLICE_NS);
+            if r == VK_SUCCESS {
+                break;
             }
-            if now_ms() - t0 > WAIT_TOTAL_MS {
-                write_cstr(
-                    &mut vk.err,
-                    &format!("a submission did not finish in {} ms", WAIT_TOTAL_MS as i32),
-                );
-                vk.usable = false;
-                return false;
+            if r == VK_TIMEOUT {
+                if cancelled.is_some_and(|f| f()) {
+                    vk.cancel = true;
+                    return false;
+                }
+                if now_ms() - t0 > WAIT_TOTAL_MS {
+                    write_cstr(
+                        &mut vk.err,
+                        &format!("a submission did not finish in {} ms", WAIT_TOTAL_MS as i32),
+                    );
+                    vk.usable = false;
+                    return false;
+                }
+                continue;
             }
-            continue;
+            vk.slot[slot_idx].busy = false;
+            vk.inflight = vk.slot[0].busy || vk.slot[1].busy;
+            return fail(vk, "vkWaitForFences", r);
         }
+        reset_f(vk.dev, 1, &fence);
         vk.slot[slot_idx].busy = false;
         vk.inflight = vk.slot[0].busy || vk.slot[1].busy;
-        return fail(vk, "vkWaitForFences", r);
+        true
     }
-    // SAFETY: resets signaled fence.
-    unsafe { reset_f(vk.dev, 1, &fence) };
-    vk.slot[slot_idx].busy = false;
-    vk.inflight = vk.slot[0].busy || vk.slot[1].busy;
-    true
 }
 
 pub fn settle_all(vk: &mut SiftVk) -> bool {

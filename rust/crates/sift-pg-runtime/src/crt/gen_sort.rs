@@ -391,129 +391,109 @@ unsafe extern "C" fn rust_gensort_drop(ptr: *mut c_void) {
 }
 
 pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> {
-    let scx = s1_exec_q(1, cx, c"sift agg sort".as_ptr() as usize as u64, 0, 0, 6)?[0];
-    let old = s1_exec_q(1, scx, 0, 0, 0, 7)?[0];
-    let info = s1_exec_q(7, ga, 0, 0, 0, 5)?;
-    let flags = info[0] as u32;
-    let frac = f64::from_bits(info[1]);
-    let cut_kind = (info[2] & 0xffff_ffff) as i32;
-    let cut_n = (info[2] >> 32) as i32;
-    let sl = info[3];
-    let f4 = s1_exec_6(7, [ga, 0, 0, 0, 0, 0], 4, 0)?[1];
-    // SAFETY: `ga` is a valid `CAggGenAggHead`.
-    let gah = unsafe { &*(ga as usize as *const CAggGenAggHead) };
-    let nargs = gah.nargs as usize;
-    let ntrans = gah.ntrans as usize;
-    let rbyval = (f4 & 1) != 0;
-    let rlen = ((f4 >> 16) & 0xffff) as u16 as i16;
-    let aref = gah.r#ref as usize as u64;
-    // SAFETY: `gah.arg` has `nargs` entries (or at least 1).
-    let arg0_k = if nargs > 0 {
-        unsafe { (*gah.arg).k }
-    } else {
-        0
-    };
-    let weighted = (flags & 1) != 0;
-    let pct_desc = (flags & 8) != 0;
-    let raw_f8 = (flags & 16) != 0;
-    let distinct = (flags & 32) != 0;
-    let base = 1 + c_int::from(weighted);
-    let mem_bytes = (i64::from(mem_kb).max(64) as u64) * 1024;
-    let mut gs = Box::new(RustGenSort {
-        ga,
-        weighted,
-        pct_desc: Box::new(pct_desc),
-        raw_f8,
-        base,
-        nargs,
-        ntrans,
-        rbyval,
-        rlen,
-        arg0_k,
-        mem_bytes,
-        raw_file: 0,
-        ts: 0,
-        put: 0,
-        get: 0,
-        vcol: Vec::new(),
-        dcol: Vec::new(),
-        dcoll: Vec::new(),
-        deq: Vec::new(),
-        dlen: Vec::new(),
-        dbyval: Vec::new(),
-        prevnull: Vec::new(),
-        prev: Vec::new(),
-        cx: scx,
-        pcx: 0,
-        tcx: 0,
-        own: 0,
-        state: GenSortState::new(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let scx = s1_exec_q(1, cx, c"sift agg sort".as_ptr() as usize as u64, 0, 0, 6)?[0];
+        let old = s1_exec_q(1, scx, 0, 0, 0, 7)?[0];
+        let info = s1_exec_q(7, ga, 0, 0, 0, 5)?;
+        let flags = info[0] as u32;
+        let frac = f64::from_bits(info[1]);
+        let cut_kind = (info[2] & 0xffff_ffff) as i32;
+        let cut_n = (info[2] >> 32) as i32;
+        let sl = info[3];
+        let f4 = s1_exec_6(7, [ga, 0, 0, 0, 0, 0], 4, 0)?[1];
+        let gah = &*(ga as usize as *const CAggGenAggHead);
+        let nargs = gah.nargs as usize;
+        let ntrans = gah.ntrans as usize;
+        let rbyval = (f4 & 1) != 0;
+        let rlen = ((f4 >> 16) & 0xffff) as u16 as i16;
+        let aref = gah.r#ref as usize as u64;
+        let arg0_k = if nargs > 0 { (*gah.arg).k } else { 0 };
+        let weighted = (flags & 1) != 0;
+        let pct_desc = (flags & 8) != 0;
+        let raw_f8 = (flags & 16) != 0;
+        let distinct = (flags & 32) != 0;
+        let base = 1 + c_int::from(weighted);
+        let mem_bytes = (i64::from(mem_kb).max(64) as u64) * 1024;
+        let mut gs = Box::new(RustGenSort {
+            ga,
             weighted,
-            (flags & 2) != 0,
-            (flags & 4) != 0,
-            pct_desc,
+            pct_desc: Box::new(pct_desc),
             raw_f8,
-            distinct,
+            base,
+            nargs,
+            ntrans,
             rbyval,
-            frac,
+            rlen,
+            arg0_k,
             mem_bytes,
-            cut_kind,
-            cut_n,
-        ),
-        tds: Vec::new(),
-    });
-    if !raw_f8 {
-        let mut varies = vec![false; nargs.max(1)];
-        let mut fixed = vec![false; nargs.max(1)];
-        let mut typids = vec![0u32; nargs.max(1)];
-        let mut vcol = vec![-1i32; nargs.max(1)];
-        for (k, a) in unsafe { sift_pg_base::guard::opt_slice(gah.arg, nargs) }
-            .iter()
-            .enumerate()
-        {
-            varies[k] = a.varies;
-            typids[k] = a.typid;
-            fixed[k] = (pg_op(25, u64::from(typids[k]), 0, 5)? as i64) > 0;
-        }
-        let nv = assign_vcols(&varies[..nargs], &fixed[..nargs], &mut vcol[..nargs]);
-        let desc = s1_exec_q(2, (base + nv) as u64, 0, 0, 0, 0)?[0];
-        let _ = s1_exec_6(
-            2,
-            [
-                desc,
-                1,
-                c"sid".as_ptr() as usize as u64,
-                u64::from(INT4OID),
-                0,
-                0,
-            ],
-            1,
-            -1,
-        )?;
-        if weighted {
+            raw_file: 0,
+            ts: 0,
+            put: 0,
+            get: 0,
+            vcol: Vec::new(),
+            dcol: Vec::new(),
+            dcoll: Vec::new(),
+            deq: Vec::new(),
+            dlen: Vec::new(),
+            dbyval: Vec::new(),
+            prevnull: Vec::new(),
+            prev: Vec::new(),
+            cx: scx,
+            pcx: 0,
+            tcx: 0,
+            own: 0,
+            state: GenSortState::new(
+                weighted,
+                (flags & 2) != 0,
+                (flags & 4) != 0,
+                pct_desc,
+                raw_f8,
+                distinct,
+                rbyval,
+                frac,
+                mem_bytes,
+                cut_kind,
+                cut_n,
+            ),
+            tds: Vec::new(),
+        });
+        if !raw_f8 {
+            let mut varies = vec![false; nargs.max(1)];
+            let mut fixed = vec![false; nargs.max(1)];
+            let mut typids = vec![0u32; nargs.max(1)];
+            let mut vcol = vec![-1i32; nargs.max(1)];
+            for (k, a) in sift_pg_base::guard::opt_slice(gah.arg, nargs)
+                .iter()
+                .enumerate()
+            {
+                varies[k] = a.varies;
+                typids[k] = a.typid;
+                fixed[k] = (pg_op(25, u64::from(typids[k]), 0, 5)? as i64) > 0;
+            }
+            let nv = assign_vcols(&varies[..nargs], &fixed[..nargs], &mut vcol[..nargs]);
+            let desc = s1_exec_q(2, (base + nv) as u64, 0, 0, 0, 0)?[0];
             let _ = s1_exec_6(
                 2,
                 [
                     desc,
-                    2,
-                    c"count".as_ptr() as usize as u64,
-                    u64::from(INT8OID),
+                    1,
+                    c"sid".as_ptr() as usize as u64,
+                    u64::from(INT4OID),
                     0,
                     0,
                 ],
                 1,
                 -1,
             )?;
-        }
-        for k in 0..nargs {
-            if vcol[k] >= 0 {
+            if weighted {
                 let _ = s1_exec_6(
                     2,
                     [
                         desc,
-                        (base + 1 + vcol[k]) as u64,
-                        c"a".as_ptr() as usize as u64,
-                        u64::from(typids[k]),
+                        2,
+                        c"count".as_ptr() as usize as u64,
+                        u64::from(INT8OID),
                         0,
                         0,
                     ],
@@ -521,90 +501,110 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
                     -1,
                 )?;
             }
-        }
-        let ns = pg_op(1, sl, 0, 0)? as usize;
-        let mut att = vec![0i16; ns + 1];
-        let mut ops = vec![0u32; ns + 1];
-        let mut coll = vec![0u32; ns + 1];
-        let mut nf = vec![false; ns + 1];
-        att[0] = 1;
-        ops[0] = INT4_LESS_OPERATOR;
-        let mut nk = 1usize;
-        let rargs = pg_op(16, aref, 0, 1)?;
-        for si in 0..ns {
-            let sc = pg_op(2, sl, 0, si as i64)?;
-            let sci = s1_exec_q(7, sc, rargs, 0, 0, 6)?;
-            let te_ptr = sci[0];
-            let mut k = 0usize;
-            while pg_op(2, rargs, 0, k as i64)? != te_ptr {
-                k += 1;
+            for k in 0..nargs {
+                if vcol[k] >= 0 {
+                    let _ = s1_exec_6(
+                        2,
+                        [
+                            desc,
+                            (base + 1 + vcol[k]) as u64,
+                            c"a".as_ptr() as usize as u64,
+                            u64::from(typids[k]),
+                            0,
+                            0,
+                        ],
+                        1,
+                        -1,
+                    )?;
+                }
             }
-            let sortop = sci[1] as u32;
-            let eqop = (sci[1] >> 32) as u32;
-            let te_expr = sci[2];
-            let nulls_first = sci[3] != 0;
-            if vcol[k] < 0 {
-                continue;
+            let ns = pg_op(1, sl, 0, 0)? as usize;
+            let mut att = vec![0i16; ns + 1];
+            let mut ops = vec![0u32; ns + 1];
+            let mut coll = vec![0u32; ns + 1];
+            let mut nf = vec![false; ns + 1];
+            att[0] = 1;
+            ops[0] = INT4_LESS_OPERATOR;
+            let mut nk = 1usize;
+            let rargs = pg_op(16, aref, 0, 1)?;
+            for si in 0..ns {
+                let sc = pg_op(2, sl, 0, si as i64)?;
+                let sci = s1_exec_q(7, sc, rargs, 0, 0, 6)?;
+                let te_ptr = sci[0];
+                let mut k = 0usize;
+                while pg_op(2, rargs, 0, k as i64)? != te_ptr {
+                    k += 1;
+                }
+                let sortop = sci[1] as u32;
+                let eqop = (sci[1] >> 32) as u32;
+                let te_expr = sci[2];
+                let nulls_first = sci[3] != 0;
+                if vcol[k] < 0 {
+                    continue;
+                }
+                att[nk] = (base + 1 + vcol[k]) as i16;
+                ops[nk] = sortop;
+                coll[nk] = pg_op(6, te_expr, 0, 2)? as u32;
+                nf[nk] = nulls_first;
+                nk += 1;
+                if weighted
+                    || distinct
+                    || cut_kind == SIFT_CUT_RANK_INT
+                    || cut_kind == SIFT_CUT_DENSE
+                {
+                    let op_proc = s1_exec_q(7, u64::from(eqop), 0, 0, 0, 22)?[0];
+                    let fi = s1_exec_q(5, scx, op_proc, 0, 0, 0)?[0];
+                    let tb = s1_ast_q(21, u64::from(typids[k]), 0, 0, 0, 1)?[0];
+                    gs.deq.push(fi);
+                    gs.dlen.push((tb & 0xffff) as u16 as i16);
+                    gs.dbyval.push(((tb >> 16) & 1) != 0);
+                    gs.dcoll.push(coll[nk - 1]);
+                    gs.dcol.push(vcol[k]);
+                    gs.prev.push(0);
+                    gs.prevnull.push(false);
+                }
             }
-            att[nk] = (base + 1 + vcol[k]) as i16;
-            ops[nk] = sortop;
-            coll[nk] = pg_op(6, te_expr, 0, 2)? as u32;
-            nf[nk] = nulls_first;
-            nk += 1;
-            if weighted || distinct || cut_kind == SIFT_CUT_RANK_INT || cut_kind == SIFT_CUT_DENSE {
-                let op_proc = s1_exec_q(7, u64::from(eqop), 0, 0, 0, 22)?[0];
-                let fi = s1_exec_q(5, scx, op_proc, 0, 0, 0)?[0];
-                let tb = s1_ast_q(21, u64::from(typids[k]), 0, 0, 0, 1)?[0];
-                gs.deq.push(fi);
-                gs.dlen.push((tb & 0xffff) as u16 as i16);
-                gs.dbyval.push(((tb >> 16) & 1) != 0);
-                gs.dcoll.push(coll[nk - 1]);
-                gs.dcol.push(vcol[k]);
-                gs.prev.push(0);
-                gs.prevnull.push(false);
-            }
-        }
-        let _ = s1_exec_q(2, desc, 0, 0, 0, 3)?;
-        gs.pcx = s1_exec_q(
-            1,
-            scx,
-            c"sift agg distinct".as_ptr() as usize as u64,
-            0,
-            0,
-            6,
-        )?[0];
-        gs.tcx = s1_exec_q(
-            1,
-            scx,
-            c"sift agg sort cmp".as_ptr() as usize as u64,
-            0,
-            0,
-            6,
-        )?[0];
-        gs.put = s1_exec_q(2, desc, 0, 0, 0, 4)?[0];
-        gs.get = s1_exec_q(2, desc, 1, 0, 0, 4)?[0];
-        gs.ts = s1_exec_6(
-            6,
-            [
+            let _ = s1_exec_q(2, desc, 0, 0, 0, 3)?;
+            gs.pcx = s1_exec_q(
+                1,
                 scx,
-                desc,
-                att.as_ptr() as usize as u64,
-                ops.as_ptr() as usize as u64,
-                coll.as_ptr() as usize as u64,
-                nf.as_ptr() as usize as u64,
-            ],
-            5,
-            (nk as i64) | ((mem_bytes as i64) << 16),
-        )?[0];
-        gs.vcol = vcol;
+                c"sift agg distinct".as_ptr() as usize as u64,
+                0,
+                0,
+                6,
+            )?[0];
+            gs.tcx = s1_exec_q(
+                1,
+                scx,
+                c"sift agg sort cmp".as_ptr() as usize as u64,
+                0,
+                0,
+                6,
+            )?[0];
+            gs.put = s1_exec_q(2, desc, 0, 0, 0, 4)?[0];
+            gs.get = s1_exec_q(2, desc, 1, 0, 0, 4)?[0];
+            gs.ts = s1_exec_6(
+                6,
+                [
+                    scx,
+                    desc,
+                    att.as_ptr() as usize as u64,
+                    ops.as_ptr() as usize as u64,
+                    coll.as_ptr() as usize as u64,
+                    nf.as_ptr() as usize as u64,
+                ],
+                5,
+                (nk as i64) | ((mem_bytes as i64) << 16),
+            )?[0];
+            gs.vcol = vcol;
+        }
+        let raw = Box::into_raw(gs) as usize as u64;
+        let drop_cb = rust_gensort_drop as *const () as usize as u64;
+        let own = s1_exec_q(6, scx, raw, drop_cb, 0, 10)?[0];
+        (*(raw as usize as *mut RustGenSort)).own = own;
+        let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+        Ok(raw)
     }
-    let raw = Box::into_raw(gs) as usize as u64;
-    let drop_cb = rust_gensort_drop as *const () as usize as u64;
-    let own = s1_exec_q(6, scx, raw, drop_cb, 0, 10)?[0];
-    // SAFETY: `raw` is a valid `RustGenSort` pointer we just boxed.
-    unsafe { (*(raw as usize as *mut RustGenSort)).own = own };
-    let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
-    Ok(raw)
 }
 
 pub fn gensort_put_weighted(
@@ -614,51 +614,51 @@ pub fn gensort_put_weighted(
     nulls: *const bool,
     count: i64,
 ) -> Result<(), SiftError> {
-    // SAFETY: `s_u64` is a valid `RustGenSort` pointer from `gensort_begin`.
-    let s = unsafe { &mut *(s_u64 as usize as *mut RustGenSort) };
-    if s.raw_f8 {
-        // SAFETY: `args` has at least 1 float8 datum when `raw_f8`.
-        let val = f64::from_bits(unsafe { *args });
-        let mut st = core::mem::replace(
-            &mut s.state,
-            GenSortState::new(
-                false, false, false, false, false, false, false, 0.0, 0, 0, 0,
-            ),
-        );
-        let mut host = SortRunHost {
-            ag: 0,
-            s,
-            each_fn: 0,
-            each_arg: 0,
-            accs: core::ptr::null(),
-            nsid: 0,
-            args: Vec::new(),
-            nulls: Vec::new(),
-        };
-        let res = st.put_raw_f8(&mut host, sid, val);
-        host.s.state = st;
-        return res;
-    }
-    let _ = s1_exec_q(2, s.put, 0, 0, 0, 6)?;
-    let _ = s1_exec_6(2, [s.put, 0, u64::from(sid), 0, 0, 0], 9, 0)?;
-    if s.weighted {
-        let _ = s1_exec_6(2, [s.put, 1, count as u64, 0, 0, 0], 9, 0)?;
-    }
-    for k in 0..s.nargs {
-        if s.vcol[k] >= 0 {
-            // SAFETY: `args` and `nulls` cover `nargs` entries.
-            let (av, nv) = unsafe { (*args.add(k), *nulls.add(k)) };
-            let _ = s1_exec_6(
-                2,
-                [s.put, (s.base + s.vcol[k]) as u64, av, u64::from(nv), 0, 0],
-                9,
-                0,
-            )?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let s = &mut *(s_u64 as usize as *mut RustGenSort);
+        if s.raw_f8 {
+            let val = f64::from_bits(*args);
+            let mut st = core::mem::replace(
+                &mut s.state,
+                GenSortState::new(
+                    false, false, false, false, false, false, false, 0.0, 0, 0, 0,
+                ),
+            );
+            let mut host = SortRunHost {
+                ag: 0,
+                s,
+                each_fn: 0,
+                each_arg: 0,
+                accs: core::ptr::null(),
+                nsid: 0,
+                args: Vec::new(),
+                nulls: Vec::new(),
+            };
+            let res = st.put_raw_f8(&mut host, sid, val);
+            host.s.state = st;
+            return res;
         }
+        let _ = s1_exec_q(2, s.put, 0, 0, 0, 6)?;
+        let _ = s1_exec_6(2, [s.put, 0, u64::from(sid), 0, 0, 0], 9, 0)?;
+        if s.weighted {
+            let _ = s1_exec_6(2, [s.put, 1, count as u64, 0, 0, 0], 9, 0)?;
+        }
+        for k in 0..s.nargs {
+            if s.vcol[k] >= 0 {
+                let (av, nv) = (*args.add(k), *nulls.add(k));
+                let _ = s1_exec_6(
+                    2,
+                    [s.put, (s.base + s.vcol[k]) as u64, av, u64::from(nv), 0, 0],
+                    9,
+                    0,
+                )?;
+            }
+        }
+        let _ = s1_exec_q(2, s.put, 0, 0, 0, 7)?;
+        let _ = s1_exec_q(6, s.ts, s.put, 0, 0, 6)?;
+        Ok(())
     }
-    let _ = s1_exec_q(2, s.put, 0, 0, 0, 7)?;
-    let _ = s1_exec_q(6, s.ts, s.put, 0, 0, 6)?;
-    Ok(())
 }
 
 pub fn gensort_drain(

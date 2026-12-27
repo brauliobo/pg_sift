@@ -115,26 +115,25 @@ unsafe fn read_part_root_view_try(
     part: *const CSiftPart,
     rv: &mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
-    if part.is_null() {
-        return Ok(false);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if part.is_null() {
+            return Ok(false);
+        }
+        if sift_f2d_part_section(part, SEC_TRANSFORM_EVENT).is_null() {
+            return Ok(false);
+        }
+        let (hblk, pgen) = ((*part).header_blk, (*part).hdr.part_gen);
+        if rcache_lookup_part_try(rel, hblk, pgen, rv)? {
+            return Ok(true);
+        }
+        let (raw, len) = read_sec_raw_try(rel, part, SEC_TRANSFORM_EVENT)?;
+        note_root_read();
+        if raw.is_null() {
+            return Ok(false);
+        }
+        parse_raw_or_free(raw, len, rv)
     }
-    // SAFETY: checks if `SEC_TRANSFORM_EVENT` exists in `part`.
-    if unsafe { sift_f2d_part_section(part, SEC_TRANSFORM_EVENT) }.is_null() {
-        return Ok(false);
-    }
-    // SAFETY: `part` non-null.
-    let (hblk, pgen) = unsafe { ((*part).header_blk, (*part).hdr.part_gen) };
-    // SAFETY: non-throwing cache lookup.
-    if unsafe { rcache_lookup_part_try(rel, hblk, pgen, rv)? } {
-        return Ok(true);
-    }
-    let (raw, len) = read_sec_raw_try(rel, part, SEC_TRANSFORM_EVENT)?;
-    note_root_read();
-    if raw.is_null() {
-        return Ok(false);
-    }
-    // SAFETY: parses or frees `raw`.
-    unsafe { parse_raw_or_free(raw, len, rv) }
 }
 
 fn part_blocks_vec(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError> {
@@ -220,8 +219,7 @@ pub(crate) unsafe fn sift_rs_xform_part_blocks_full(
     let ext_ptr = if all_ext.is_empty() {
         ptr::null_mut()
     } else {
-        // SAFETY: duplicates `all_ext` into PG MemoryContext.
-        unsafe { pg_dup_slice(&all_ext)? }
+        pg_dup_slice(&all_ext)?
     };
     // SAFETY: outputs validated non-null.
     unsafe {
@@ -240,7 +238,7 @@ pub(crate) unsafe fn sift_rs_xform_verify_full(
     rel: *mut HostRel,
     root_part: *const CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { super::exec_core::xform_lineage_api::sift_xform_pg_visit(19) };
+    super::exec_core::xform_lineage_api::sift_xform_pg_visit(19);
     if root_part.is_null() {
         return Ok(());
     }
@@ -533,29 +531,28 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
     let n1 = old_root_ext.len();
     let n_rel = n0 + n1;
     let rel_ext = if n_rel > 0 {
-        // SAFETY: allocates combined release extent array.
-        let p = unsafe {
-            pg_alloc(
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let p = pg_alloc(
                 ptr::null_mut(),
                 n_rel * core::mem::size_of::<CExtent>(),
                 false,
             )
-        }
-        .cast::<CExtent>();
-        if p.is_null() {
-            free_raw_opt(new_raw);
-            return Err(oom_err());
-        }
-        // SAFETY: copies freed + old_root extents into `p`.
-        unsafe {
+            .cast::<CExtent>();
+            if p.is_null() {
+                free_raw_opt(new_raw);
+                return Err(oom_err());
+            }
+
             if n0 > 0 && !mv.freed.is_null() {
                 ptr::copy_nonoverlapping(mv.freed, p, n0);
             }
             if n1 > 0 {
                 ptr::copy_nonoverlapping(old_root_ext.as_ptr(), p.add(n0), n1);
             }
+
+            p
         }
-        p
     } else {
         ptr::null_mut()
     };

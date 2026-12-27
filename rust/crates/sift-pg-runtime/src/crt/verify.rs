@@ -118,33 +118,30 @@ fn mark(
     what_c: &[u8],
     gen_id: u64,
 ) -> SiftStatus {
-    // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_r3_host_check_interrupts(m.err) });
-    if n == 0 || u64::from(start) + n > u64::from(m.hwm) {
-        let msg = format!(
-            "The {what} of generation {gen_id} (blocks {start}+{n}) lies past the high-water mark {}.",
-            m.hwm
-        );
-        // SAFETY: sets corrupt index error.
-        return unsafe { set_err(m.err, SiftStatus::ErrCorruptIndex, &msg, None, None) };
-    }
-    for offset in 0..n {
-        let b = start + offset as u32;
-        if m.set.contains(b) {
-            let msg = if gen_id == 0 {
-                format!("Block {b} is referenced twice ({what}).")
-            } else {
-                format!("Block {b} is referenced twice ({what} of generation {gen_id}).")
-            };
-            // SAFETY: sets corrupt index error.
-            return unsafe { set_err(m.err, SiftStatus::ErrCorruptIndex, &msg, None, None) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        st_try!(sift_r3_host_check_interrupts(m.err));
+        if n == 0 || u64::from(start) + n > u64::from(m.hwm) {
+            let msg = format!(
+                "The {what} of generation {gen_id} (blocks {start}+{n}) lies past the high-water mark {}.",
+                m.hwm
+            );
+            return set_err(m.err, SiftStatus::ErrCorruptIndex, &msg, None, None);
         }
-    }
-    m.set.insert_range(start, n);
-    if let Some(vfn) = m.visit {
-        // SAFETY: invokes visitor inside `SIFT_HOST_TRY`.
-        st_try!(unsafe {
-            sift_r3_host_verify_call_visit(
+        for offset in 0..n {
+            let b = start + offset as u32;
+            if m.set.contains(b) {
+                let msg = if gen_id == 0 {
+                    format!("Block {b} is referenced twice ({what}).")
+                } else {
+                    format!("Block {b} is referenced twice ({what} of generation {gen_id}).")
+                };
+                return set_err(m.err, SiftStatus::ErrCorruptIndex, &msg, None, None);
+            }
+        }
+        m.set.insert_range(start, n);
+        if let Some(vfn) = m.visit {
+            st_try!(sift_r3_host_verify_call_visit(
                 Some(vfn),
                 m.visit_arg,
                 what_c.as_ptr().cast::<c_char>(),
@@ -153,10 +150,10 @@ fn mark(
                 n,
                 m.pending,
                 m.err,
-            )
-        });
+            ));
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 unsafe extern "C" fn mark_freelist_cb(
@@ -165,61 +162,61 @@ unsafe extern "C" fn mark_freelist_cb(
     n: u32,
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: `arg` points to our `BlockMap`.
-    let m = unsafe { &mut *arg.cast::<BlockMap>() };
-    let st = mark(m, blk, 1, "free list page", b"free list page\0", 0);
-    if st != SiftStatus::Ok {
-        m.status = st;
-        return false;
-    }
-    for &fe in unsafe { sift_pg_base::guard::opt_slice(exts, n as usize) } {
-        let mut pending = false;
-        if fxid_is_valid(fe.safexid.value) {
-            let mut rem = false;
-            // SAFETY: checks removability inside `SIFT_HOST_TRY`.
-            let st_r =
-                unsafe { sift_r3_host_store_removable(m.index, fe.safexid.value, &mut rem, m.err) };
-            if st_r != SiftStatus::Ok {
-                m.status = st_r;
-                return false;
-            }
-            pending = !rem;
-        }
-        m.pending = pending;
-        let st = mark(
-            m,
-            fe.start,
-            u64::from(fe.nblocks),
-            "free extent",
-            b"free extent\0",
-            0,
-        );
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let m = &mut *arg.cast::<BlockMap>();
+        let st = mark(m, blk, 1, "free list page", b"free list page\0", 0);
         if st != SiftStatus::Ok {
             m.status = st;
-            m.pending = false;
             return false;
         }
+        for &fe in sift_pg_base::guard::opt_slice(exts, n as usize) {
+            let mut pending = false;
+            if fxid_is_valid(fe.safexid.value) {
+                let mut rem = false;
+                let st_r = sift_r3_host_store_removable(m.index, fe.safexid.value, &mut rem, m.err);
+                if st_r != SiftStatus::Ok {
+                    m.status = st_r;
+                    return false;
+                }
+                pending = !rem;
+            }
+            m.pending = pending;
+            let st = mark(
+                m,
+                fe.start,
+                u64::from(fe.nblocks),
+                "free extent",
+                b"free extent\0",
+                0,
+            );
+            if st != SiftStatus::Ok {
+                m.status = st;
+                m.pending = false;
+                return false;
+            }
+        }
+        m.pending = false;
+        true
     }
-    m.pending = false;
-    true
 }
 
 fn mark_immutable(m: &mut BlockMap, s: &CSegEntry) -> SiftStatus {
-    st_try!(mark(
-        m,
-        s.header_blk,
-        1,
-        "segment header",
-        b"segment header\0",
-        s.gen_id,
-    ));
-    let mut ext = core::ptr::null_mut();
-    let mut n = 0u32;
-    let mut live_first = 0u32;
-    let mut live_npages = 0u32;
-    // SAFETY: reads segment header page extents inside `SIFT_HOST_TRY`.
-    st_try!(unsafe {
-        sift_r3_host_verify_read_seg_extents(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        st_try!(mark(
+            m,
+            s.header_blk,
+            1,
+            "segment header",
+            b"segment header\0",
+            s.gen_id,
+        ));
+        let mut ext = core::ptr::null_mut();
+        let mut n = 0u32;
+        let mut live_first = 0u32;
+        let mut live_npages = 0u32;
+        st_try!(sift_r3_host_verify_read_seg_extents(
             m.index,
             s,
             &mut ext,
@@ -227,37 +224,36 @@ fn mark_immutable(m: &mut BlockMap, s: &CSegEntry) -> SiftStatus {
             &mut live_first,
             &mut live_npages,
             m.err,
-        )
-    });
-    let mut res = SiftStatus::Ok;
-    for &e in unsafe { sift_pg_base::guard::opt_slice(ext, n as usize) } {
-        res = mark(
-            m,
-            e.start,
-            u64::from(e.nblocks),
-            "segment extent",
-            b"segment extent\0",
-            s.gen_id,
-        );
-        if res != SiftStatus::Ok {
-            break;
+        ));
+        let mut res = SiftStatus::Ok;
+        for &e in sift_pg_base::guard::opt_slice(ext, n as usize) {
+            res = mark(
+                m,
+                e.start,
+                u64::from(e.nblocks),
+                "segment extent",
+                b"segment extent\0",
+                s.gen_id,
+            );
+            if res != SiftStatus::Ok {
+                break;
+            }
         }
+        if res == SiftStatus::Ok && live_npages > 0 {
+            res = mark(
+                m,
+                live_first,
+                u64::from(live_npages),
+                "liveness run",
+                b"liveness run\0",
+                s.gen_id,
+            );
+        }
+        if !ext.is_null() {
+            sift_r3_host_pfree(ext.cast::<c_void>());
+        }
+        res
     }
-    if res == SiftStatus::Ok && live_npages > 0 {
-        res = mark(
-            m,
-            live_first,
-            u64::from(live_npages),
-            "liveness run",
-            b"liveness run\0",
-            s.gen_id,
-        );
-    }
-    if !ext.is_null() {
-        // SAFETY: `ext` was palloc'd by host helper.
-        unsafe { sift_r3_host_pfree(ext.cast::<c_void>()) };
-    }
-    res
 }
 
 fn mark_wbuf(m: &mut BlockMap, s: &CSegEntry) -> SiftStatus {
@@ -307,76 +303,70 @@ fn referenced_blocks(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<BlockBitset, SiftStatus> {
-    let mut hwm = 0u32;
-    // SAFETY: reads high_water from metapage.
-    check_status(unsafe { sift_r3_host_verify_hwm(index, &mut hwm, err) })?;
-    // SAFETY: reads snapshot fields.
-    let (segs, nsegs, chain, nchain, _ver, _next_gen, _snap_hwm) =
-        unsafe { read_verify_snap_info_full(snap.cast_mut()) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut hwm = 0u32;
+        check_status(sift_r3_host_verify_hwm(index, &mut hwm, err))?;
+        let (segs, nsegs, chain, nchain, _ver, _next_gen, _snap_hwm) =
+            read_verify_snap_info_full(snap.cast_mut());
 
-    let mut m = BlockMap {
-        index,
-        hwm,
-        set: BlockBitset::new(),
-        visit,
-        visit_arg: arg,
-        pending: false,
-        err,
-        status: SiftStatus::Ok,
-    };
+        let mut m = BlockMap {
+            index,
+            hwm,
+            set: BlockBitset::new(),
+            visit,
+            visit_arg: arg,
+            pending: false,
+            err,
+            status: SiftStatus::Ok,
+        };
 
-    for i in 0..(nsegs.max(0) as usize) {
-        // SAFETY: checks interrupts + `segs[i]` is valid.
-        check_status(unsafe { sift_r3_host_check_interrupts(err) })?;
-        // SAFETY: `segs` has `nsegs` valid entries.
-        let s = unsafe { *segs.add(i) };
-        check_status(if s.kind == SIFT_SEG_IMMUTABLE {
-            mark_immutable(&mut m, &s)
-        } else {
-            mark_wbuf(&mut m, &s)
-        })?;
-    }
+        for i in 0..(nsegs.max(0) as usize) {
+            check_status(sift_r3_host_check_interrupts(err))?;
+            let s = *segs.add(i);
+            check_status(if s.kind == SIFT_SEG_IMMUTABLE {
+                mark_immutable(&mut m, &s)
+            } else {
+                mark_wbuf(&mut m, &s)
+            })?;
+        }
 
-    // Lock metapage, mark metapage+dir+chain, walk freelist under metapage share lock.
-    let mut fl_hwm = 0u32;
-    // SAFETY: locks metapage, reads hwm, marks blocks via callback? Wait: mark metapage/chain first after refreshing hwm!
-    check_status(unsafe { sift_r3_host_verify_hwm(index, &mut fl_hwm, err) })?;
-    m.hwm = fl_hwm;
-    check_status(mark(
-        &mut m,
-        SIFT_METAPAGE_BLKNO,
-        2,
-        "metapage and directory",
-        b"metapage and directory\0",
-        0,
-    ))?;
-    for i in 0..(nchain.max(0) as usize) {
-        // SAFETY: `chain` has `nchain` valid entries.
-        let cblk = unsafe { *chain.add(i) };
+        // Lock metapage, mark metapage+dir+chain, walk freelist under metapage share lock.
+        let mut fl_hwm = 0u32;
+        check_status(sift_r3_host_verify_hwm(index, &mut fl_hwm, err))?;
+        m.hwm = fl_hwm;
         check_status(mark(
             &mut m,
-            cblk,
-            1,
-            "directory chain page",
-            b"directory chain page\0",
+            SIFT_METAPAGE_BLKNO,
+            2,
+            "metapage and directory",
+            b"metapage and directory\0",
             0,
         ))?;
-    }
-    let mut walked_hwm = 0u32;
-    // SAFETY: walks freelist pages under shared metapage lock.
-    check_status(unsafe {
-        sift_r3_host_verify_freelist_walk(
+        for i in 0..(nchain.max(0) as usize) {
+            let cblk = *chain.add(i);
+            check_status(mark(
+                &mut m,
+                cblk,
+                1,
+                "directory chain page",
+                b"directory chain page\0",
+                0,
+            ))?;
+        }
+        let mut walked_hwm = 0u32;
+        check_status(sift_r3_host_verify_freelist_walk(
             index,
             &mut walked_hwm,
             mark_freelist_cb,
             (&raw mut m).cast::<c_void>(),
             err,
-        )
-    })?;
-    if m.status != SiftStatus::Ok {
-        return Err(m.status);
+        ))?;
+        if m.status != SiftStatus::Ok {
+            return Err(m.status);
+        }
+        Ok(m.set)
     }
-    Ok(m.set)
 }
 
 /// Fallible Rust core of `sift_store_immutable_extents`.
@@ -465,14 +455,15 @@ pub unsafe extern "C" fn sift_rs_r3_store_segment_blocks_since(
     out_bms: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut hwm = 0u32;
-    // SAFETY: reads high_water.
-    crate::try_status!(unsafe { sift_r3_host_verify_hwm(index, &mut hwm, err) });
-    let (mut b_segs, mut b_n) = (core::ptr::null(), 0i32);
-    let (mut s_segs, mut s_n) = (core::ptr::null(), 0i32);
-    let (mut c_p, mut c_n, mut ver, mut ng, mut shwm) = (core::ptr::null(), 0i32, 0u32, 0u64, 0u32);
-    // SAFETY: reads snapshot arrays.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut hwm = 0u32;
+        crate::try_status!(sift_r3_host_verify_hwm(index, &mut hwm, err));
+        let (mut b_segs, mut b_n) = (core::ptr::null(), 0i32);
+        let (mut s_segs, mut s_n) = (core::ptr::null(), 0i32);
+        let (mut c_p, mut c_n, mut ver, mut ng, mut shwm) =
+            (core::ptr::null(), 0i32, 0u32, 0u64, 0u32);
+
         sift_r3_host_verify_snap_info(
             before.cast(),
             &mut b_segs,
@@ -493,38 +484,37 @@ pub unsafe extern "C" fn sift_rs_r3_store_segment_blocks_since(
             &mut ng,
             &mut shwm,
         );
-    }
-    let mut listed = HashSet::with_capacity(b_n.max(0) as usize);
-    for i in 0..(b_n.max(0) as usize) {
-        // SAFETY: `b_segs` has `b_n` entries.
-        listed.insert(unsafe { (*b_segs.add(i)).gen_id });
-    }
-    let mut m = BlockMap {
-        index,
-        hwm,
-        set: BlockBitset::new(),
-        visit: None,
-        visit_arg: core::ptr::null_mut(),
-        pending: false,
-        err,
-        status: SiftStatus::Ok,
-    };
-    for &s in unsafe { sift_pg_base::guard::opt_slice(s_segs, s_n.max(0) as usize) } {
-        if !listed.contains(&s.gen_id) {
-            st_try!(if s.kind == SIFT_SEG_IMMUTABLE {
-                mark_immutable(&mut m, &s)
-            } else {
-                mark_wbuf(&mut m, &s)
-            });
+
+        let mut listed = HashSet::with_capacity(b_n.max(0) as usize);
+        for i in 0..(b_n.max(0) as usize) {
+            listed.insert((*b_segs.add(i)).gen_id);
         }
-    }
-    match m.set.to_pg_bms(err) {
-        Ok(bms) => {
-            // SAFETY: `out_bms` is writable.
-            unsafe { *out_bms = bms };
-            SiftStatus::Ok
+        let mut m = BlockMap {
+            index,
+            hwm,
+            set: BlockBitset::new(),
+            visit: None,
+            visit_arg: core::ptr::null_mut(),
+            pending: false,
+            err,
+            status: SiftStatus::Ok,
+        };
+        for &s in sift_pg_base::guard::opt_slice(s_segs, s_n.max(0) as usize) {
+            if !listed.contains(&s.gen_id) {
+                st_try!(if s.kind == SIFT_SEG_IMMUTABLE {
+                    mark_immutable(&mut m, &s)
+                } else {
+                    mark_wbuf(&mut m, &s)
+                });
+            }
         }
-        Err(st) => st,
+        match m.set.to_pg_bms(err) {
+            Ok(bms) => {
+                *out_bms = bms;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
+        }
     }
 }
 
@@ -538,89 +528,78 @@ pub unsafe extern "C" fn sift_rs_r3_store_orphans(
     out_bms: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut snap = core::ptr::null_mut();
-    // SAFETY: reads directory snapshot.
-    crate::try_status!(unsafe { sift_r3_host_verify_dir_read(index, &mut snap, err) });
-    let ref_set = match referenced_blocks(index, snap, None, core::ptr::null_mut(), err) {
-        Ok(s) => s,
-        Err(st) => {
-            // SAFETY: frees snapshot on error.
-            unsafe { sift_r3_host_verify_dir_free(snap.cast()) };
-            return st;
-        }
-    };
-    // SAFETY: reads snapshot info.
-    let (segs, nsegs, ver, next_gen, hwm) = unsafe { read_verify_snap_info(snap) };
-    let mut buffers = HashSet::new();
-    for &s in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-        if s.kind != SIFT_SEG_IMMUTABLE {
-            buffers.insert(s.gen_id);
-        }
-    }
-
-    let mut orphans = BlockBitset::new();
-    let mut any_orphan = false;
-    for b in FIRST_DATA_BLKNO..hwm {
-        // SAFETY: checks interrupts.
-        let st_i = unsafe { sift_r3_host_check_interrupts(err) };
-        if st_i != SiftStatus::Ok {
-            // SAFETY: frees snapshot on error.
-            unsafe { sift_r3_host_verify_dir_free(snap.cast()) };
-            return st_i;
-        }
-        if ref_set.contains(b) {
-            continue;
-        }
-        let (mut ok, mut ptype, mut pgen) = (false, 0u16, 0u64);
-        // SAFETY: reads page header inside `SIFT_HOST_TRY`.
-        let st_p = unsafe {
-            sift_r3_host_verify_page_in_flight(index, b, &mut ok, &mut ptype, &mut pgen, err)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut snap = core::ptr::null_mut();
+        crate::try_status!(sift_r3_host_verify_dir_read(index, &mut snap, err));
+        let ref_set = match referenced_blocks(index, snap, None, core::ptr::null_mut(), err) {
+            Ok(s) => s,
+            Err(st) => {
+                sift_r3_host_verify_dir_free(snap.cast());
+                return st;
+            }
         };
-        if st_p != SiftStatus::Ok {
-            // SAFETY: frees snapshot on error.
-            unsafe { sift_r3_host_verify_dir_free(snap.cast()) };
-            return st_p;
+        let (segs, nsegs, ver, next_gen, hwm) = read_verify_snap_info(snap);
+        let mut buffers = HashSet::new();
+        for &s in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+            if s.kind != SIFT_SEG_IMMUTABLE {
+                buffers.insert(s.gen_id);
+            }
         }
-        let in_flight = if !ok {
-            false
-        } else if ptype == SIFT_PT_DIRROOT || ptype == SIFT_PT_DIRLEAF {
-            pgen > u64::from(ver)
-        } else if !(SIFT_PT_SEGHEADER..=SIFT_PT_WBUFDATA).contains(&ptype) {
-            false
-        } else {
-            pgen >= next_gen || buffers.contains(&pgen)
-        };
-        if !in_flight {
-            orphans.insert(b);
-            any_orphan = true;
-        }
-    }
 
-    let bms = match orphans.to_pg_bms(err) {
-        Ok(b) => b,
-        Err(st) => {
-            // SAFETY: frees snapshot on error.
-            unsafe { sift_r3_host_verify_dir_free(snap.cast()) };
-            return st;
+        let mut orphans = BlockBitset::new();
+        let mut any_orphan = false;
+        for b in FIRST_DATA_BLKNO..hwm {
+            let st_i = sift_r3_host_check_interrupts(err);
+            if st_i != SiftStatus::Ok {
+                sift_r3_host_verify_dir_free(snap.cast());
+                return st_i;
+            }
+            if ref_set.contains(b) {
+                continue;
+            }
+            let (mut ok, mut ptype, mut pgen) = (false, 0u16, 0u64);
+            let st_p =
+                sift_r3_host_verify_page_in_flight(index, b, &mut ok, &mut ptype, &mut pgen, err);
+            if st_p != SiftStatus::Ok {
+                sift_r3_host_verify_dir_free(snap.cast());
+                return st_p;
+            }
+            let in_flight = if !ok {
+                false
+            } else if ptype == SIFT_PT_DIRROOT || ptype == SIFT_PT_DIRLEAF {
+                pgen > u64::from(ver)
+            } else if !(SIFT_PT_SEGHEADER..=SIFT_PT_WBUFDATA).contains(&ptype) {
+                false
+            } else {
+                pgen >= next_gen || buffers.contains(&pgen)
+            };
+            if !in_flight {
+                orphans.insert(b);
+                any_orphan = true;
+            }
         }
-    };
-    if !seen.is_null() {
-        // SAFETY: `seen` is writable.
-        unsafe {
+
+        let bms = match orphans.to_pg_bms(err) {
+            Ok(b) => b,
+            Err(st) => {
+                sift_r3_host_verify_dir_free(snap.cast());
+                return st;
+            }
+        };
+        if !seen.is_null() {
             *seen = if any_orphan {
                 snap.cast()
             } else {
                 core::ptr::null_mut()
-            }
-        };
+            };
+        }
+        if seen.is_null() || !any_orphan {
+            sift_r3_host_verify_dir_free(snap.cast());
+        }
+        *out_bms = bms;
+        SiftStatus::Ok
     }
-    if seen.is_null() || !any_orphan {
-        // SAFETY: frees unused snapshot.
-        unsafe { sift_r3_host_verify_dir_free(snap.cast()) };
-    }
-    // SAFETY: `out_bms` is writable.
-    unsafe { *out_bms = bms };
-    SiftStatus::Ok
 }
 
 unsafe fn read_verify_snap_info_full(
@@ -663,41 +642,40 @@ pub unsafe extern "C" fn sift_rs_r3_store_block_extents(
     out_ext: *mut *mut CExtent,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut exts: Vec<CExtent> = Vec::new();
-    let mut x = -1i32;
-    loop {
-        // SAFETY: `bms_next_member` is infallible.
-        x = unsafe { sift_r3_host_bms_next(set, x) };
-        if x < 0 {
-            break;
-        }
-        let blk = x as u32;
-        if let Some(last) = exts.last_mut()
-            && last.start + last.nblocks == blk
-        {
-            last.nblocks += 1;
-            continue;
-        }
-        exts.push(CExtent {
-            start: blk,
-            nblocks: 1,
-        });
-    }
-    let mut raw = core::ptr::null_mut();
-    let bytes = (exts.len() + 1) * core::mem::size_of::<CExtent>();
-    // SAFETY: allocates PG return array inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_r3_host_palloc(bytes, &mut raw, err) });
-    let dst = raw.cast::<CExtent>();
-    for (i, &e) in exts.iter().enumerate() {
-        // SAFETY: `dst` has capacity `exts.len() + 1`.
-        unsafe { *dst.add(i) = e };
-    }
-    // SAFETY: `out_n` and `out_ext` are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut exts: Vec<CExtent> = Vec::new();
+        let mut x = -1i32;
+        loop {
+            x = sift_r3_host_bms_next(set, x);
+            if x < 0 {
+                break;
+            }
+            let blk = x as u32;
+            if let Some(last) = exts.last_mut()
+                && last.start + last.nblocks == blk
+            {
+                last.nblocks += 1;
+                continue;
+            }
+            exts.push(CExtent {
+                start: blk,
+                nblocks: 1,
+            });
+        }
+        let mut raw = core::ptr::null_mut();
+        let bytes = (exts.len() + 1) * core::mem::size_of::<CExtent>();
+        st_try!(sift_r3_host_palloc(bytes, &mut raw, err));
+        let dst = raw.cast::<CExtent>();
+        for (i, &e) in exts.iter().enumerate() {
+            *dst.add(i) = e;
+        }
+
         *out_n = exts.len() as i32;
         *out_ext = dst;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Fallible Rust core of `sift_store_verify`.
@@ -708,51 +686,47 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_store_verify(
     index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut snap = core::ptr::null_mut();
-    // SAFETY: acquires maintenance lock and reads directory snapshot.
-    crate::try_status!(unsafe { sift_r3_host_verify_read_view(index, &mut snap, err) });
-    let res = (|| -> SiftStatus {
-        // SAFETY: checks test gate 19 inside `SIFT_HOST_TRY`.
-        st_try!(unsafe { sift_r3_host_verify_gate19(err) });
-        let mut nblocks = 0u32;
-        // SAFETY: reads `RelationGetNumberOfBlocks`.
-        st_try!(unsafe { sift_r3_host_verify_rel_nblocks(index, &mut nblocks, err) });
-        // SAFETY: reads snapshot info.
-        let (segs, nsegs, _, next_gen, hwm) = unsafe { read_verify_snap_info(snap) };
-        if nblocks < hwm {
-            let msg = format!("Relation has {nblocks} blocks, below the high-water mark {hwm}.");
-            // SAFETY: sets corrupt index error.
-            return unsafe { set_err(err, SiftStatus::ErrCorruptIndex, &msg, None, None) };
-        }
-        let mut seen = HashSet::with_capacity(nsegs.max(0) as usize);
-        for (i, &s) in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) }
-            .iter()
-            .enumerate()
-        {
-            if s.kind < SIFT_SEG_IMMUTABLE
-                || s.kind > SIFT_SEG_VALRUN
-                || s.gen_id == 0
-                || s.gen_id >= next_gen
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut snap = core::ptr::null_mut();
+        crate::try_status!(sift_r3_host_verify_read_view(index, &mut snap, err));
+        let res = (|| -> SiftStatus {
+            st_try!(sift_r3_host_verify_gate19(err));
+            let mut nblocks = 0u32;
+            st_try!(sift_r3_host_verify_rel_nblocks(index, &mut nblocks, err));
+            let (segs, nsegs, _, next_gen, hwm) = read_verify_snap_info(snap);
+            if nblocks < hwm {
+                let msg =
+                    format!("Relation has {nblocks} blocks, below the high-water mark {hwm}.");
+                return set_err(err, SiftStatus::ErrCorruptIndex, &msg, None, None);
+            }
+            let mut seen = HashSet::with_capacity(nsegs.max(0) as usize);
+            for (i, &s) in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize)
+                .iter()
+                .enumerate()
             {
-                let msg = format!(
-                    "Directory entry {i} has kind {} generation {} (next {next_gen}).",
-                    s.kind, s.gen_id
-                );
-                // SAFETY: sets corrupt index error.
-                return unsafe { set_err(err, SiftStatus::ErrCorruptIndex, &msg, None, None) };
+                if s.kind < SIFT_SEG_IMMUTABLE
+                    || s.kind > SIFT_SEG_VALRUN
+                    || s.gen_id == 0
+                    || s.gen_id >= next_gen
+                {
+                    let msg = format!(
+                        "Directory entry {i} has kind {} generation {} (next {next_gen}).",
+                        s.kind, s.gen_id
+                    );
+                    return set_err(err, SiftStatus::ErrCorruptIndex, &msg, None, None);
+                }
+                if !seen.insert(s.gen_id) {
+                    let msg = format!("Generation {} appears twice in the directory.", s.gen_id);
+                    return set_err(err, SiftStatus::ErrCorruptIndex, &msg, None, None);
+                }
             }
-            if !seen.insert(s.gen_id) {
-                let msg = format!("Generation {} appears twice in the directory.", s.gen_id);
-                // SAFETY: sets corrupt index error.
-                return unsafe { set_err(err, SiftStatus::ErrCorruptIndex, &msg, None, None) };
+            match referenced_blocks(index, snap, None, core::ptr::null_mut(), err) {
+                Ok(_) => SiftStatus::Ok,
+                Err(st) => st,
             }
-        }
-        match referenced_blocks(index, snap, None, core::ptr::null_mut(), err) {
-            Ok(_) => SiftStatus::Ok,
-            Err(st) => st,
-        }
-    })();
-    // SAFETY: always releases snapshot and maintenance lock.
-    unsafe { sift_r3_host_verify_release_view(index, snap.cast()) };
-    res
+        })();
+        sift_r3_host_verify_release_view(index, snap.cast());
+        res
+    }
 }

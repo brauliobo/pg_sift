@@ -251,19 +251,18 @@ pub unsafe fn sift_rs_ks_read_group(
     keys_cap: u32,
     n_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let (rdr, ops_v, out_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (rdr, ops_v, out_s) = (
             &mut (*r).0,
             *ops,
             opt_slice_mut(keys_out, keys_cap as usize),
-        )
-    };
-    let mut host = KsAdapter { ctx, ops: ops_v };
-    let k = rdr.next_group(&mut host, out_s)?;
-    // SAFETY: `n_out` is writable.
-    unsafe { *n_out = k as u32 };
-    Ok(())
+        );
+        let mut host = KsAdapter { ctx, ops: ops_v };
+        let k = rdr.next_group(&mut host, out_s)?;
+        *n_out = k as u32;
+        Ok(())
+    }
 }
 
 /// Encodes a keyspool as a LIST blob with optional Format 11 restarts.
@@ -330,27 +329,26 @@ pub unsafe fn sift_rs_pos_get(
     reserve_cb: Option<unsafe extern "C" fn(*mut c_void, u32) -> *mut u32>,
     out_arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let (pc, ops_v, m) = unsafe { (&mut (*cache).0, *ops, PosMeta::from(*meta)) };
-    let inl = if (m.flags & 0x02) != 0 {
-        // SAFETY: `inline_pos` is valid for `poslen` bytes for inline terms.
-        unsafe { opt_slice(inline_pos, m.poslen as usize) }
-    } else {
-        &[]
-    };
-    let mut host = PosAdapter { ctx, ops: ops_v };
-    let mut tmp = Vec::new();
-    pc.positions(&mut host, m, inl, rank, &mut tmp)?;
-    let cb = reserve_cb.ok_or_else(|| SiftError::Invariant {
-        msg: "missing reserve_cb".to_owned(),
-    })?;
-    // SAFETY: `cb` allocates/reserves `tmp.len()` `u32` slots and sets `out->n`.
-    let dst = unsafe { cb(out_arg, tmp.len() as u32) };
-    if !tmp.is_empty() && !dst.is_null() {
-        // SAFETY: `dst` has `tmp.len()` writable `u32` entries.
-        unsafe { sift_pg_base::guard::write_slice(dst, tmp.as_ref()) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (pc, ops_v, m) = (&mut (*cache).0, *ops, PosMeta::from(*meta));
+        let inl = if (m.flags & 0x02) != 0 {
+            opt_slice(inline_pos, m.poslen as usize)
+        } else {
+            &[]
+        };
+        let mut host = PosAdapter { ctx, ops: ops_v };
+        let mut tmp = Vec::new();
+        pc.positions(&mut host, m, inl, rank, &mut tmp)?;
+        let cb = reserve_cb.ok_or_else(|| SiftError::Invariant {
+            msg: "missing reserve_cb".to_owned(),
+        })?;
+        let dst = cb(out_arg, tmp.len() as u32);
+        if !tmp.is_empty() && !dst.is_null() {
+            sift_pg_base::guard::write_slice(dst, tmp.as_ref());
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Opens a `RsPosReader`.
@@ -476,27 +474,25 @@ pub unsafe fn sift_rs_phrase_filter_group(
     out_grp: *mut SiftGrp,
     matched_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `g` is a valid `SiftGrp`.
-    let gr = unsafe { &*g };
-    let cb = pred_try.ok_or_else(|| SiftError::Invariant {
-        msg: "missing pred_try".to_owned(),
-    })?;
-    let np: usize = gr.pages.iter().map(|w| w.count_ones() as usize).sum();
-    let bytes = np * (gr.w as usize);
-    // SAFETY: `gr.off` has `bytes` readable bytes and `dst_buf` has `SIFT_GRP_BYTES`.
-    let (src, dst) = unsafe { (opt_slice(gr.off, bytes), opt_slice_mut(dst_buf, bytes)) };
-    let res = filter_phrase_group(gr.pages, gr.w as usize, src, dst, |page, off| {
-        let mut ok = false;
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps C phrase match in `PG_TRY`.
-        let st = unsafe { cb(pred_arg, page, off, &mut ok, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
-        Ok(ok)
-    })?;
-    // SAFETY: `out_grp` and `matched_out` are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let gr = &*g;
+        let cb = pred_try.ok_or_else(|| SiftError::Invariant {
+            msg: "missing pred_try".to_owned(),
+        })?;
+        let np: usize = gr.pages.iter().map(|w| w.count_ones() as usize).sum();
+        let bytes = np * (gr.w as usize);
+        let (src, dst) = (opt_slice(gr.off, bytes), opt_slice_mut(dst_buf, bytes));
+        let res = filter_phrase_group(gr.pages, gr.w as usize, src, dst, |page, off| {
+            let mut ok = false;
+            let mut eb = SiftErrBuf::default();
+            let st = cb(pred_arg, page, off, &mut ok, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(SiftError::from_err_buf(st, &eb));
+            }
+            Ok(ok)
+        })?;
+
         match res {
             Some(pages) => {
                 *out_grp = SiftGrp {
@@ -511,8 +507,9 @@ pub unsafe fn sift_rs_phrase_filter_group(
             }
             None => *matched_out = false,
         }
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Evaluates a 2-term or N-term phrase match using a zero-longjmp `get_pos_try` callback
@@ -538,97 +535,95 @@ pub unsafe fn sift_rs_phrase_match_eval(
     >,
     matched_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let cb = get_pos_try.ok_or_else(|| SiftError::Invariant {
-        msg: "missing get_pos_try".to_owned(),
-    })?;
-    let nt = nterms.max(0) as usize;
-    // SAFETY: `order[..nt]` is readable.
-    let ord = unsafe { opt_slice(order, nt) };
-    let fetch = |leaf_idx: i32| -> Result<(*const u32, usize), SiftError> {
-        let mut ptr = core::ptr::null();
-        let mut len = 0u32;
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` loads positions for `leaf_idx` in `PG_TRY`.
-        let st = unsafe { cb(ctx, leaf_idx, &mut ptr, &mut len, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(SiftError::from_err_buf(st, &eb));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cb = get_pos_try.ok_or_else(|| SiftError::Invariant {
+            msg: "missing get_pos_try".to_owned(),
+        })?;
+        let nt = nterms.max(0) as usize;
+        let ord = opt_slice(order, nt);
+        let fetch = |leaf_idx: i32| -> Result<(*const u32, usize), SiftError> {
+            let mut ptr = core::ptr::null();
+            let mut len = 0u32;
+            let mut eb = SiftErrBuf::default();
+            let st = cb(ctx, leaf_idx, &mut ptr, &mut len, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(SiftError::from_err_buf(st, &eb));
+            }
+            Ok((ptr, len as usize))
+        };
+        if nt == 2 {
+            let i0 = ord[0] as usize;
+            let i1 = ord[1] as usize;
+            let (l0, l1, oa, ob) = {
+                let l0 = *leaves.add(i0);
+                let l1 = *leaves.add(i1);
+                let oa = if offs.is_null() {
+                    i0 as u32
+                } else {
+                    *offs.add(i0) as u32
+                };
+                let ob = if offs.is_null() {
+                    i1 as u32
+                } else {
+                    *offs.add(i1) as u32
+                };
+                (l0, l1, oa, ob)
+            };
+            let (p0, n0) = fetch(l0)?;
+            let (p1, n1) = fetch(l1)?;
+            let ok = sift_bm25::posting::phrase::phrase_match2(
+                opt_slice(p0, n0),
+                oa,
+                opt_slice(p1, n1),
+                ob,
+            );
+            *matched_out = ok;
+            return Ok(());
         }
-        Ok((ptr, len as usize))
-    };
-    if nt == 2 {
-        let i0 = ord[0] as usize;
-        let i1 = ord[1] as usize;
-        // SAFETY: `leaves[i0]`, `leaves[i1]` and optional `offs` are readable.
-        let (l0, l1, oa, ob) = unsafe {
-            let l0 = *leaves.add(i0);
-            let l1 = *leaves.add(i1);
-            let oa = if offs.is_null() {
-                i0 as u32
-            } else {
-                *offs.add(i0) as u32
+        let mut ptrs = Vec::with_capacity(nt);
+        let mut lens = Vec::with_capacity(nt);
+        let mut ovec = Vec::with_capacity(nt);
+        for &oi in ord {
+            let i = oi as usize;
+            let (leaf, off_v) = {
+                let l = *leaves.add(i);
+                let o = if offs.is_null() {
+                    i as u32
+                } else {
+                    *offs.add(i) as u32
+                };
+                (l, o)
             };
-            let ob = if offs.is_null() {
-                i1 as u32
-            } else {
-                *offs.add(i1) as u32
-            };
-            (l0, l1, oa, ob)
-        };
-        let (p0, n0) = fetch(l0)?;
-        let (p1, n1) = fetch(l1)?;
-        // SAFETY: `p0[..n0]` and `p1[..n1]` are valid position slices.
-        let ok = unsafe {
-            sift_bm25::posting::phrase::phrase_match2(opt_slice(p0, n0), oa, opt_slice(p1, n1), ob)
-        };
-        // SAFETY: `matched_out` is writable.
-        unsafe { *matched_out = ok };
-        return Ok(());
-    }
-    let mut ptrs = Vec::with_capacity(nt);
-    let mut lens = Vec::with_capacity(nt);
-    let mut ovec = Vec::with_capacity(nt);
-    for &oi in ord {
-        let i = oi as usize;
-        // SAFETY: `leaves[i]` and optional `offs[i]` are readable.
-        let (leaf, off_v) = unsafe {
-            let l = *leaves.add(i);
-            let o = if offs.is_null() {
-                i as u32
-            } else {
-                *offs.add(i) as u32
-            };
-            (l, o)
-        };
-        let (p, n) = fetch(leaf)?;
-        ptrs.push(p);
-        lens.push(n);
-        ovec.push(off_v);
-    }
-    let mut drive = 0usize;
-    if nt > 0 && lens[0] > 64 {
-        for k in 1..nt {
-            if lens[k] < lens[drive] {
-                drive = k;
+            let (p, n) = fetch(leaf)?;
+            ptrs.push(p);
+            lens.push(n);
+            ovec.push(off_v);
+        }
+        let mut drive = 0usize;
+        if nt > 0 && lens[0] > 64 {
+            for k in 1..nt {
+                if lens[k] < lens[drive] {
+                    drive = k;
+                }
             }
         }
+        let mut slices: Vec<&[u32]> = Vec::with_capacity(nt);
+        let mut doffs: Vec<u32> = Vec::with_capacity(nt);
+        for s in 0..nt {
+            let k = if s == 0 {
+                drive
+            } else if s - 1 < drive {
+                s - 1
+            } else {
+                s
+            };
+            slices.push(opt_slice(ptrs[k], lens[k]));
+            doffs.push(ovec[k]);
+        }
+        let mut scratch = vec![0u32; slices.first().map_or(0, |s| s.len())];
+        let ok = sift_bm25::posting::phrase::phrase_match_n(&slices, &doffs, &mut scratch);
+        *matched_out = ok;
+        Ok(())
     }
-    let mut slices: Vec<&[u32]> = Vec::with_capacity(nt);
-    let mut doffs: Vec<u32> = Vec::with_capacity(nt);
-    for s in 0..nt {
-        let k = if s == 0 {
-            drive
-        } else if s - 1 < drive {
-            s - 1
-        } else {
-            s
-        };
-        // SAFETY: `ptrs[k][..lens[k]]` is valid in `PosCtx`.
-        slices.push(unsafe { opt_slice(ptrs[k], lens[k]) });
-        doffs.push(ovec[k]);
-    }
-    let mut scratch = vec![0u32; slices.first().map_or(0, |s| s.len())];
-    let ok = sift_bm25::posting::phrase::phrase_match_n(&slices, &doffs, &mut scratch);
-    // SAFETY: `matched_out` is writable.
-    unsafe { *matched_out = ok };
-    Ok(())
 }

@@ -183,11 +183,11 @@ pub(crate) unsafe fn sift_pg_scan_preagg_par_open(
     n: c_int,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    if which == 7 {
-        let mut run: sift_pg_f2_scope::scope::unnest::run::abi::CUnRun =
-            unsafe { core::mem::zeroed() };
-        let _ = unsafe {
-            sift_pg_f2_scope::scope::unnest::run::sift_rs_agg_unnest_scan_rows(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if which == 7 {
+            let mut run: sift_pg_f2_scope::scope::unnest::run::abi::CUnRun = core::mem::zeroed();
+            let _ = sift_pg_f2_scope::scope::unnest::run::sift_rs_agg_unnest_scan_rows(
                 (&raw mut run).cast(),
                 spec,
                 rows,
@@ -201,38 +201,38 @@ pub(crate) unsafe fn sift_pg_scan_preagg_par_open(
                 c0,
                 stats,
                 err,
-            )
-        };
-        return ptr::null_mut();
+            );
+            return ptr::null_mut();
+        }
+        let mut a = F2AggLeafArgs::default().ws_arr([1]).ss_arr([30 + which, n]);
+        match which {
+            0 => {
+                a = a.ptrs((spec.cast_mut(), g, first.cast_mut(), a0, b0, stats, c0));
+            }
+            1 => {
+                a = a.ptrs((a0, heap, index, snap, b0, c0, g, rows));
+            }
+            5 | 6 => {
+                a.p[0] = a0;
+            }
+            _ => {
+                let source = if which == 4 {
+                    heap.cast()
+                } else {
+                    spec.cast_mut()
+                };
+                a = a
+                    .ptrs((source, g, rows, stats, first.cast_mut(), index, snap))
+                    .p(7, a0)
+                    .p(8, b0)
+                    .p(9, c0);
+            }
+        }
+        if call_b(108, &mut a, err) != SiftStatus::Ok {
+            return ptr::null_mut();
+        }
+        a.p[0]
     }
-    let mut a = F2AggLeafArgs::default().ws_arr([1]).ss_arr([30 + which, n]);
-    match which {
-        0 => {
-            a = a.ptrs((spec.cast_mut(), g, first.cast_mut(), a0, b0, stats, c0));
-        }
-        1 => {
-            a = a.ptrs((a0, heap, index, snap, b0, c0, g, rows));
-        }
-        5 | 6 => {
-            a.p[0] = a0;
-        }
-        _ => {
-            let source = if which == 4 {
-                heap.cast()
-            } else {
-                spec.cast_mut()
-            };
-            a = a
-                .ptrs((source, g, rows, stats, first.cast_mut(), index, snap))
-                .p(7, a0)
-                .p(8, b0)
-                .p(9, c0);
-        }
-    }
-    if unsafe { call_b(108, &mut a, err) } != SiftStatus::Ok {
-        return ptr::null_mut();
-    }
-    a.p[0]
 }
 
 #[allow(clippy::too_many_arguments)]

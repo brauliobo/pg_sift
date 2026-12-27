@@ -143,16 +143,16 @@ pub(crate) unsafe fn sift_rs_scope_map_meas_write(
     out_len: &mut usize,
     out_cap: &mut usize,
 ) {
-    if maps.is_null() {
-        // SAFETY: caller guarantees `out_*` are writable.
-        unsafe { export_vec_buf(Vec::new(), out_ptr, out_len, out_cap) };
-        return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if maps.is_null() {
+            export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
+            return;
+        }
+        let rust_maps = maps_from_c(&*maps);
+        let wire = encode_map_meas(&rust_maps).unwrap_or_default();
+        export_vec_buf(wire, out_ptr, out_len, out_cap);
     }
-    // SAFETY: caller guarantees `maps` is valid.
-    let rust_maps = maps_from_c(unsafe { &*maps });
-    let wire = encode_map_meas(&rust_maps).unwrap_or_default();
-    // SAFETY: caller guarantees `out_*` are writable.
-    unsafe { export_vec_buf(wire, out_ptr, out_len, out_cap) };
 }
 
 /// Decodes `SEC_SCOPE_MAP_MEAS` bytes into `CMapMeasures` (`sift_scope_map_meas_read`).
@@ -207,24 +207,23 @@ pub unsafe fn sift_scope_base_bins_of(
     maps: *const CMapMeasures,
     out: *mut CBaseBins,
 ) {
-    if out.is_null() {
-        return;
-    }
-    let rust_maps = if maps.is_null() {
-        None
-    } else {
-        // SAFETY: caller guarantees `maps` is valid.
-        Some(maps_from_c(unsafe { &*maps }))
-    };
-    let cuts_opt: Option<&[[f64; 2]]> = if bin_cut.is_null() {
-        None
-    } else {
-        // SAFETY: caller guarantees `bin_cut` holds `MEAS_CAP` pairs.
-        Some(unsafe { slice::from_raw_parts(bin_cut, MEAS_CAP) })
-    };
-    let res = base_bins_of(SiftMeasMask::from(bin_meas), cuts_opt, rust_maps.as_ref());
-    // SAFETY: `out` checked non-null.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if out.is_null() {
+            return;
+        }
+        let rust_maps = if maps.is_null() {
+            None
+        } else {
+            Some(maps_from_c(&*maps))
+        };
+        let cuts_opt: Option<&[[f64; 2]]> = if bin_cut.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(bin_cut, MEAS_CAP))
+        };
+        let res = base_bins_of(SiftMeasMask::from(bin_meas), cuts_opt, rust_maps.as_ref());
+
         ptr::write(
             out,
             CBaseBins {
@@ -245,20 +244,20 @@ pub(crate) unsafe fn sift_rs_scope_base_bins_write(
     out_len: &mut usize,
     out_cap: &mut usize,
 ) {
-    if bins.is_null() {
-        // SAFETY: caller guarantees `out_*` are writable.
-        unsafe { export_vec_buf(Vec::new(), out_ptr, out_len, out_cap) };
-        return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if bins.is_null() {
+            export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
+            return;
+        }
+        let b = &*bins;
+        let rust_bins = SiftScopeBaseBins {
+            bin_meas: SiftMeasMask::from(b.bin_meas),
+            bin_cut: b.bin_cut,
+        };
+        let wire = encode_base_bins(&rust_bins);
+        export_vec_buf(wire, out_ptr, out_len, out_cap);
     }
-    // SAFETY: caller guarantees `bins` is valid.
-    let b = unsafe { &*bins };
-    let rust_bins = SiftScopeBaseBins {
-        bin_meas: SiftMeasMask::from(b.bin_meas),
-        bin_cut: b.bin_cut,
-    };
-    let wire = encode_base_bins(&rust_bins);
-    // SAFETY: caller guarantees `out_*` are writable.
-    unsafe { export_vec_buf(wire, out_ptr, out_len, out_cap) };
 }
 
 /// Decodes `SEC_SCOPE_BASE_BINS` (`sift_scope_base_bins_read`).
@@ -305,45 +304,45 @@ pub(crate) unsafe fn sift_rs_scope_list_meas_write(
     out_len: &mut usize,
     out_cap: &mut usize,
 ) {
-    if lists.is_null() {
-        // SAFETY: caller guarantees `out_*` are writable.
-        unsafe { export_vec_buf(Vec::new(), out_ptr, out_len, out_cap) };
-        return;
-    }
-    // SAFETY: caller guarantees `lists` is valid.
-    let l = unsafe { &*lists };
-    let n = usize::from(l.n).min(LIST_MAX);
-    let mut out = Vec::new();
-    out.extend_from_slice(&(n as u16).to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes());
-    for m in &l.entry[..n] {
-        out.extend_from_slice(&m.parent_leaf.to_le_bytes());
-        out.extend_from_slice(&m.val_leaf.to_le_bytes());
-        out.extend_from_slice(&m.avg_slot.to_le_bytes());
-        out.extend_from_slice(&m.cnt_slot.to_le_bytes());
-        out.push(if m.has_bins != 0 { LIST_MEAS_BINS } else { 0 });
-        out.push(m.nenums);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if lists.is_null() {
+            export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
+            return;
+        }
+        let l = &*lists;
+        let n = usize::from(l.n).min(LIST_MAX);
+        let mut out = Vec::new();
+        out.extend_from_slice(&(n as u16).to_le_bytes());
         out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&m.enum_complete_mask.to_le_bytes());
-        out.extend_from_slice(&m.bin_cut[0].to_le_bytes());
-        out.extend_from_slice(&m.bin_cut[1].to_le_bytes());
-        let ne = usize::from(m.nenums).min(LIST_ENUM_MAX);
-        for en in &m.enums[..ne] {
-            let vlen = c_str_bytes(&en.val).len() as u16;
-            out.extend_from_slice(&en.leaf.to_le_bytes());
-            out.extend_from_slice(&en.slot.to_le_bytes());
-            out.extend_from_slice(&vlen.to_le_bytes());
+        for m in &l.entry[..n] {
+            out.extend_from_slice(&m.parent_leaf.to_le_bytes());
+            out.extend_from_slice(&m.val_leaf.to_le_bytes());
+            out.extend_from_slice(&m.avg_slot.to_le_bytes());
+            out.extend_from_slice(&m.cnt_slot.to_le_bytes());
+            out.push(if m.has_bins != 0 { LIST_MEAS_BINS } else { 0 });
+            out.push(m.nenums);
             out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&m.enum_complete_mask.to_le_bytes());
+            out.extend_from_slice(&m.bin_cut[0].to_le_bytes());
+            out.extend_from_slice(&m.bin_cut[1].to_le_bytes());
+            let ne = usize::from(m.nenums).min(LIST_ENUM_MAX);
+            for en in &m.enums[..ne] {
+                let vlen = c_str_bytes(&en.val).len() as u16;
+                out.extend_from_slice(&en.leaf.to_le_bytes());
+                out.extend_from_slice(&en.slot.to_le_bytes());
+                out.extend_from_slice(&vlen.to_le_bytes());
+                out.extend_from_slice(&0u16.to_le_bytes());
+            }
         }
-    }
-    for m in &l.entry[..n] {
-        let ne = usize::from(m.nenums).min(LIST_ENUM_MAX);
-        for en in &m.enums[..ne] {
-            out.extend_from_slice(c_str_bytes(&en.val));
+        for m in &l.entry[..n] {
+            let ne = usize::from(m.nenums).min(LIST_ENUM_MAX);
+            for en in &m.enums[..ne] {
+                out.extend_from_slice(c_str_bytes(&en.val));
+            }
         }
+        export_vec_buf(out, out_ptr, out_len, out_cap);
     }
-    // SAFETY: caller guarantees `out_*` are writable.
-    unsafe { export_vec_buf(out, out_ptr, out_len, out_cap) };
 }
 
 /// Decodes `SEC_SCOPE_LIST_MEAS` (`sift_scope_list_meas_read`).

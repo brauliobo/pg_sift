@@ -175,47 +175,46 @@ pub unsafe extern "C" fn sift_datebin_one(
     mut ts: i64,
     out: *mut i64,
 ) -> u32 {
-    // SAFETY: `b` is valid.
-    let db = unsafe { &*b };
-    if db.date_source {
-        match calendar_date_timestamp(ts) {
-            Some(t) => ts = t,
-            None => return SDB_TS_RANGE,
-        }
-    }
-    if !ts_finite(ts) {
-        let res = if db.out_date {
-            if ts > 0 {
-                i64::from(i32::MAX)
-            } else {
-                i64::from(i32::MIN)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let db = &*b;
+        if db.date_source {
+            match calendar_date_timestamp(ts) {
+                Some(t) => ts = t,
+                None => return SDB_TS_RANGE,
             }
-        } else {
-            ts
-        };
-        // SAFETY: `out` is writable.
-        unsafe { *out = res };
-        return SDB_OK;
+        }
+        if !ts_finite(ts) {
+            let res = if db.out_date {
+                if ts > 0 {
+                    i64::from(i32::MAX)
+                } else {
+                    i64::from(i32::MIN)
+                }
+            } else {
+                ts
+            };
+            *out = res;
+            return SDB_OK;
+        }
+        if db.stride_status != SDB_OK {
+            return db.stride_status;
+        }
+        let mut res = 0i64;
+        let st = sift_datebin_row(ts, db.origin, db.stride_us, &mut res);
+        if st == SDB_OK && db.out_date {
+            res = if ts_finite(res) {
+                let q = res / USECS_PER_DAY;
+                i64::from((if res % USECS_PER_DAY < 0 { q - 1 } else { q }) as i32)
+            } else if res == i64::MIN {
+                i64::from(i32::MIN)
+            } else {
+                i64::from(i32::MAX)
+            };
+        }
+        *out = res;
+        st
     }
-    if db.stride_status != SDB_OK {
-        return db.stride_status;
-    }
-    let mut res = 0i64;
-    // SAFETY: delegates to Rust `sift_datebin_row`.
-    let st = unsafe { sift_datebin_row(ts, db.origin, db.stride_us, &mut res) };
-    if st == SDB_OK && db.out_date {
-        res = if ts_finite(res) {
-            let q = res / USECS_PER_DAY;
-            i64::from((if res % USECS_PER_DAY < 0 { q - 1 } else { q }) as i32)
-        } else if res == i64::MIN {
-            i64::from(i32::MIN)
-        } else {
-            i64::from(i32::MAX)
-        };
-    }
-    // SAFETY: `out` is writable.
-    unsafe { *out = res };
-    st
 }
 
 /// Evaluates `date_bin` over a batch (`sift_datebin_batch`).
@@ -230,38 +229,34 @@ pub unsafe extern "C" fn sift_datebin_batch(
     out: *mut i64,
     err_row: *mut u32,
 ) -> u32 {
-    // SAFETY: `b`, `bs`, `in_v` are valid.
-    let db = unsafe { &*b };
-    if db.stride_status == SDB_OK && !db.date_source && !db.out_date {
-        // SAFETY: fast path in `agg_exec_f2_ffi::tseries_win`.
-        return unsafe { sift_datebin_batch_run(b, bs, in_v, out, err_row) };
-    }
-    // SAFETY: `bs` and `in_v` are valid.
-    // SAFETY: `in_v` is valid.
-    let (sel, v) = unsafe { (&*bs, &*in_v) };
-    let x = v.data.cast::<i64>();
-    let n_words = usize::from(sel.n_raw).div_ceil(64);
-    for w in 0..n_words {
-        let mut bits = sel.mask[w];
-        if w + 1 == n_words && (sel.n_raw & 63) != 0 {
-            bits &= (1u64 << (sel.n_raw & 63)) - 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let db = &*b;
+        if db.stride_status == SDB_OK && !db.date_source && !db.out_date {
+            return sift_datebin_batch_run(b, bs, in_v, out, err_row);
         }
-        while bits != 0 {
-            let r = (w << 6) + bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            // SAFETY: `v` covers row `r`.
-            if unsafe { crate::common::vec_is_valid(v, r) } {
-                // SAFETY: `x[r]` and `out[r]` are valid.
-                let st = unsafe { sift_datebin_one(b, *x.add(r), out.add(r)) };
-                if st != SDB_OK {
-                    // SAFETY: `err_row` is writable.
-                    unsafe { *err_row = r as u32 };
-                    return st;
+        let (sel, v) = (&*bs, &*in_v);
+        let x = v.data.cast::<i64>();
+        let n_words = usize::from(sel.n_raw).div_ceil(64);
+        for w in 0..n_words {
+            let mut bits = sel.mask[w];
+            if w + 1 == n_words && (sel.n_raw & 63) != 0 {
+                bits &= (1u64 << (sel.n_raw & 63)) - 1;
+            }
+            while bits != 0 {
+                let r = (w << 6) + bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                if crate::common::vec_is_valid(v, r) {
+                    let st = sift_datebin_one(b, *x.add(r), out.add(r));
+                    if st != SDB_OK {
+                        *err_row = r as u32;
+                        return st;
+                    }
                 }
             }
         }
+        SDB_OK
     }
-    SDB_OK
 }
 
 /// Returns the PostgreSQL error message for `SiftDateBinStatus` (`sift_datebin_message`).

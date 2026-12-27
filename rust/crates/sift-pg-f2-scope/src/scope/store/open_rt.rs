@@ -331,7 +331,7 @@ pub(crate) unsafe fn sift_f2b_open_mask_inputs(
             w: cfg.shape.bin_meas.w,
         },
         base_bins: CSiftMeasMask { w: mbb.bin_meas.w },
-        base_measures: unsafe { base_measures_of(cfg) }.max(0) as u32,
+        base_measures: base_measures_of(cfg).max(0) as u32,
         has_base_bins: u8::from(m.has_base_bins),
         nrollups: m.nrollups_meta,
         rollup_nd: [0; 4],
@@ -364,7 +364,7 @@ pub(crate) unsafe fn sift_f2b_open_apply_masks(
     let o = unsafe { &mut *o_ptr };
     let cfg = unsafe { &mut *o.cfg };
     let meta = unsafe { &mut (*o.sc).meta };
-    let base = unsafe { base_measures_of(cfg) }.max(0) as usize;
+    let base = base_measures_of(cfg).max(0) as usize;
     cfg.shape.float_meas.w = float_meas.w;
     cfg.shape.bin_meas.w = bin_meas.w;
     for m in 0..base {
@@ -393,27 +393,27 @@ pub(crate) unsafe fn sift_f2b_open_key_bins(
     bins_base: &mut bool,
     _e: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *has_cube = false;
-    *bins_base = false;
-    let o = unsafe { &*o_ptr };
-    let m = unsafe { &(*o.sc).meta };
-    let mut root = SiftScopeL2RootC::default();
-    let mut cube = SiftScopeCubeAccC::default();
-    let mut need = SiftScopeNeedMaskC::default();
-    need.dim_bins = true;
-    let rptr = unsafe { sift_scope_root_at(m, key, &mut root) };
-    if unsafe {
-        sift_scope_key_cube_mask(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *has_cube = false;
+        *bins_base = false;
+        let o = &*o_ptr;
+        let m = &(*o.sc).meta;
+        let mut root = SiftScopeL2RootC::default();
+        let mut cube = SiftScopeCubeAccC::default();
+        let mut need = SiftScopeNeedMaskC::default();
+        need.dim_bins = true;
+        let rptr = sift_scope_root_at(m, key, &mut root);
+        if sift_scope_key_cube_mask(
             (m as *const SiftScopeMetaC).cast(),
             rptr.cast(),
             SIFT_SCOPE_NO_MONTH,
             need,
             &mut cube,
-        )
-    } {
-        let nb = unsafe { base_measures_of(&*o.cfg) }.max(0) as u32;
-        let low = crate::f2::scope::store::common::meas_mask_low_bits(nb);
-        unsafe {
+        ) {
+            let nb = base_measures_of(&*o.cfg).max(0) as u32;
+            let low = crate::f2::scope::store::common::meas_mask_low_bits(nb);
+
             *has_cube = true;
             *bins_base = CSiftMeasMask {
                 w: cube.shape.bin_meas.w,
@@ -422,8 +422,8 @@ pub(crate) unsafe fn sift_f2b_open_key_bins(
             .any();
             sift_scube_free(&mut cube);
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_f2b_open_incomplete_maps(
@@ -584,19 +584,18 @@ pub(crate) unsafe fn sift_f2b_open_pair_edits(
 }
 
 pub(crate) unsafe fn sift_f2b_open_stamp(o_ptr: *mut F2bScopeOpen) {
-    let o = unsafe { &mut *o_ptr };
-    let m = unsafe { &(*o.sc).meta };
-    let p = unsafe { &mut *o.p };
-    p.pair_gen = if o.live {
-        unsafe { (*o.sref).meta_gen }
-    } else {
-        0
-    };
-    p.membership_epoch = if o.owner != o.rel.cast() && m.hdr.meta_epoch != 0 {
-        m.hdr.meta_epoch
-    } else {
-        p.pair_gen
-    };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let o = &mut *o_ptr;
+        let m = &(*o.sc).meta;
+        let p = &mut *o.p;
+        p.pair_gen = if o.live { (*o.sref).meta_gen } else { 0 };
+        p.membership_epoch = if o.owner != o.rel.cast() && m.hdr.meta_epoch != 0 {
+            m.hdr.meta_epoch
+        } else {
+            p.pair_gen
+        };
+    }
 }
 
 pub(crate) unsafe fn sift_f2b_open_take_edits(o_ptr: *mut F2bScopeOpen) -> bool {
@@ -617,9 +616,10 @@ pub(crate) unsafe fn sift_f2b_open_translate_stored(
     n: &mut u32,
     _e: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let o = unsafe { &mut *o_ptr };
-    let ok = unsafe {
-        sift_f2s_mem_translate_stored(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let o = &mut *o_ptr;
+        let ok = sift_f2s_mem_translate_stored(
             o.cfg.cast(),
             o.words,
             o.nwords,
@@ -627,10 +627,9 @@ pub(crate) unsafe fn sift_f2b_open_translate_stored(
             &mut (*o.sc).nchanged,
             SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
             all_stored,
-        )
-    };
-    // SAFETY: records translation result on `o`, `fits`, and `n`.
-    unsafe { finish_translate(o, ok, &mut *(fits), n) }
+        );
+        finish_translate(o, ok, &mut *(fits), n)
+    }
 }
 
 unsafe fn finish_translate(
@@ -657,17 +656,17 @@ pub(crate) unsafe fn sift_f2b_open_translate_transient(
     n: &mut u32,
     _e: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let o = unsafe { &mut *o_ptr };
-    let ok = unsafe {
-        sift_f2s_mem_translate_transient(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let o = &mut *o_ptr;
+        let ok = sift_f2s_mem_translate_transient(
             o.cfg.cast(),
             o.words,
             o.nwords,
             &mut (*o.sc).changed,
             &mut (*o.sc).nchanged,
             SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
-        )
-    };
-    // SAFETY: records translation result on `o`, `fits`, and `n`.
-    unsafe { finish_translate(o, ok, &mut *(fits), n) }
+        );
+        finish_translate(o, ok, &mut *(fits), n)
+    }
 }

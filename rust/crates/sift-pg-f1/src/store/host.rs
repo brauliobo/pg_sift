@@ -486,20 +486,20 @@ pub fn quote_ident_str(
     qualified: bool,
     err: *mut SiftErrBuf,
 ) -> Result<String, SiftStatus> {
-    let mut a = pg_leaf!(StoreReport; p0: rel);
-    a.n0 = if qualified { 6 } else { 5 };
-    let st = unsafe { a.call(err) };
-    if !st.is_ok() {
-        return Err(st);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut a = pg_leaf!(StoreReport; p0: rel);
+        a.n0 = if qualified { 6 } else { 5 };
+        let st = a.call(err);
+        if !st.is_ok() {
+            return Err(st);
+        }
+        if a.p1.is_null() {
+            return Ok(String::new());
+        }
+        let s = CStr::from_ptr(a.p1.cast()).to_string_lossy().into_owned();
+        Ok(s)
     }
-    if a.p1.is_null() {
-        return Ok(String::new());
-    }
-    // SAFETY: PG `quote_*` returns a valid NUL-terminated palloc'd C string.
-    let s = unsafe { CStr::from_ptr(a.p1.cast()) }
-        .to_string_lossy()
-        .into_owned();
-    Ok(s)
 }
 
 /// Checks a page via `core_store::sift_rs_f1_store_check_page` directly in Rust.

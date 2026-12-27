@@ -64,55 +64,46 @@ unsafe fn walk_folded_trail_recs(
         &SiftColDeltaEntryHdr,
     ) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    // SAFETY: allocates `SiftColDeltaPassRs` in Rust.
-    let pass = unsafe { sift_col_delta_pass_begin(gens, ngens, live, nlive, hz, u32::MAX) };
-    let res: Result<(), SiftError> = (|| {
-        for i in 0..npages {
-            on_page()?;
-            let (mut pg, mut nrec, mut fs, mut why): (*const c_char, u32, u32, *const c_char) =
-                (ptr::null(), 0, 0, ptr::null());
-            // SAFETY: reads trail page `i`.
-            host_call(|eb| unsafe {
-                crate::guard::run_ffi(eb, || {
-                    sift_rs_trail_read_page(
-                        trail, i, read_fn, read_ctx, &mut pg, &mut nrec, &mut fs, &mut why,
-                    )
-                })
-            })?;
-            if !why.is_null() {
-                // SAFETY: `why_out` is writable.
-                unsafe { *why_out = why };
-                return Ok(());
-            }
-            // SAFETY: `pg` is an 8192-byte column-delta page.
-            let (page_bytes, mut recs) = unsafe { init_page_recs(pg, false) };
-            let mut rec_ptr = ptr::null();
-            let mut h = SiftColDeltaEntryHdr::default();
-            let mut left = nrec;
-            let mut seq = fs;
-            while left > 0
-                && unsafe {
-                    // SAFETY: advances record iterator over validated page.
-                    sift_col_delta_recs_next(&mut recs, &mut rec_ptr, &mut h)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pass = sift_col_delta_pass_begin(gens, ngens, live, nlive, hz, u32::MAX);
+        let res: Result<(), SiftError> = (|| {
+            for i in 0..npages {
+                on_page()?;
+                let (mut pg, mut nrec, mut fs, mut why): (*const c_char, u32, u32, *const c_char) =
+                    (ptr::null(), 0, 0, ptr::null());
+                host_call(|eb| {
+                    crate::guard::run_ffi(eb, || {
+                        sift_rs_trail_read_page(
+                            trail, i, read_fn, read_ctx, &mut pg, &mut nrec, &mut fs, &mut why,
+                        )
+                    })
+                })?;
+                if !why.is_null() {
+                    *why_out = why;
+                    return Ok(());
                 }
-            {
-                left -= 1;
-                let mut strip = false;
-                let mut fx = 0u64;
-                // SAFETY: classifies record during compaction.
-                let cls =
-                    unsafe { sift_col_delta_pass_class(pass, rec_ptr, seq, &mut strip, &mut fx) };
-                if cls == SIFT_CDC_FOLD {
-                    on_fold(i, seq, page_bytes, pg.cast::<u8>(), rec_ptr, &h)?;
+                let (page_bytes, mut recs) = init_page_recs(pg, false);
+                let mut rec_ptr = ptr::null();
+                let mut h = SiftColDeltaEntryHdr::default();
+                let mut left = nrec;
+                let mut seq = fs;
+                while left > 0 && sift_col_delta_recs_next(&mut recs, &mut rec_ptr, &mut h) {
+                    left -= 1;
+                    let mut strip = false;
+                    let mut fx = 0u64;
+                    let cls = sift_col_delta_pass_class(pass, rec_ptr, seq, &mut strip, &mut fx);
+                    if cls == SIFT_CDC_FOLD {
+                        on_fold(i, seq, page_bytes, pg.cast::<u8>(), rec_ptr, &h)?;
+                    }
+                    seq = seq.wrapping_add(1);
                 }
-                seq = seq.wrapping_add(1);
             }
-        }
-        Ok(())
-    })();
-    // SAFETY: always frees `pass`.
-    unsafe { sift_col_delta_pass_end(pass) };
-    res
+            Ok(())
+        })();
+        sift_col_delta_pass_end(pass);
+        res
+    }
 }
 
 /// Runs the entire `sift_r3_cdfo_fold_gens_collect_try` pass loop in Rust (`maint_pg.c`).

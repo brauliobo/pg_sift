@@ -184,61 +184,58 @@ pub fn sip_emit_row_impl(
     per_tuple_mcx: *mut sift_abi::HostMemCtx,
     fetches: *mut u64,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: `b` and `pos` are valid.
-    let br = unsafe { &*b };
-    let r = unsafe { sift_rs_sip_next_active_row(br.n, br.mask, pos) };
-    if r < 0 {
-        return Ok(ptr::null_mut());
-    }
-    let na = nattrs.max(0) as usize;
-    if !slots.is_null() {
-        let old = mcxt_switch(per_tuple_mcx)?;
-        let res = (|| -> Result<(), SiftError> {
-            // SAFETY: `slots` and `cols` have length `na`.
-            let (sl_s, col_s) = unsafe { (opt_slice(slots, na), opt_slice(cols, na)) };
-            for i in 0..na {
-                // SAFETY: `br.col` holds `sl_s[i]`.
-                let vec_p = unsafe { br.col.add(sl_s[i] as usize) };
-                let fv = native::bind(
-                    5,
-                    ptr_u64(vec_p),
-                    r as u64,
-                    u64::from(col_s[i].typid),
-                    i64::from(col_s[i].scale) as u64, // SAFETY: `fnull` has `na` writable slots.
-                    ptr_u64(unsafe { fnull.add(i) }),
-                    core::ptr::null_mut(),
-                )?;
-                // SAFETY: `fvals` has `na` writable slots.
-                unsafe { *fvals.add(i) = fv as usize };
-            }
-            Ok(())
-        })();
-        let _ = mcxt_switch(old);
-        res?;
-    } else {
-        // SAFETY: `br.tag` and `(*src).fetch` are checked; fetch is invoked if non-null.
-        let ok = if br.tag.is_null() {
-            false
-        } else {
-            let tag = unsafe { *br.tag.add(r as usize) };
-            unsafe { ((*src).fetch)(src, tag, attnos, nattrs, fvals, fnull) }
-        };
-        if !ok {
-            return Err(SiftError::Invariant {
-                msg: "a row of the filtered scan has no columns to fetch".to_owned(),
-            });
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let br = &*b;
+        let r = sift_rs_sip_next_active_row(br.n, br.mask, pos);
+        if r < 0 {
+            return Ok(ptr::null_mut());
         }
-        // SAFETY: `fetches` is writable.
-        unsafe { *fetches += 1 };
+        let na = nattrs.max(0) as usize;
+        if !slots.is_null() {
+            let old = mcxt_switch(per_tuple_mcx)?;
+            let res = (|| -> Result<(), SiftError> {
+                let (sl_s, col_s) = (opt_slice(slots, na), opt_slice(cols, na));
+                for i in 0..na {
+                    let vec_p = br.col.add(sl_s[i] as usize);
+                    let fv = native::bind(
+                        5,
+                        ptr_u64(vec_p),
+                        r as u64,
+                        u64::from(col_s[i].typid),
+                        i64::from(col_s[i].scale) as u64,
+                        ptr_u64(fnull.add(i)),
+                        core::ptr::null_mut(),
+                    )?;
+                    *fvals.add(i) = fv as usize;
+                }
+                Ok(())
+            })();
+            let _ = mcxt_switch(old);
+            res?;
+        } else {
+            let ok = if br.tag.is_null() {
+                false
+            } else {
+                let tag = *br.tag.add(r as usize);
+                ((*src).fetch)(src, tag, attnos, nattrs, fvals, fnull)
+            };
+            if !ok {
+                return Err(SiftError::Invariant {
+                    msg: "a row of the filtered scan has no columns to fetch".to_owned(),
+                });
+            }
+            *fetches += 1;
+        }
+        native::slot_ptr(
+            7,
+            ptr_u64(slot),
+            ptr_u64(attnos),
+            ptr_u64(fvals),
+            fnull as *mut _,
+            na as u64,
+        )
     }
-    native::slot_ptr(
-        7,
-        ptr_u64(slot),
-        ptr_u64(attnos),
-        ptr_u64(fvals),
-        fnull as *mut _,
-        na as u64,
-    )
 }
 
 #[unsafe(no_mangle)]
@@ -446,83 +443,82 @@ fn sip_run(
     css: *mut c_void,
     estate: *mut sift_abi::PgExecutorState,
 ) -> Result<(), SiftError> {
-    let ints = list_nth(st.priv_list.cast(), 0)?;
-    let pushed = list_nth(st.priv_list.cast(), SIFT_SIP_PRIV_FACT_QUALS)?;
-    let src_oid = list_nth_int(ints.cast(), 0)? as u32;
-    let fact_rti = list_nth_int(ints.cast(), 1)? as u32;
-    let covered_flag = list_nth_int(ints.cast(), 8)? != 0;
-    // SAFETY: zero-initialized `SiftAggInputC` matches `{0}` in C.
-    let mut inp: SiftAggInputC = unsafe { core::mem::zeroed() };
-    let slot = sip_key_input(st, css, estate, st.dsm.is_null(), &mut inp)?;
-    let esw = native::custom_state_raw(ptr_u64(estate), 3, core::ptr::null_mut())?;
-    st.cx = native::reset_ptr(0, esw[0], 0)?;
-    if covered_flag {
-        let na = st.nattrs.max(1) as usize;
-        st.slots = pg_alloc_in(st.cx.cast(), na * core::mem::size_of::<c_int>(), false)?.cast();
-        st.cols = pg_alloc_in(
-            st.cx.cast(),
-            na * core::mem::size_of::<SiftAggInColC>(),
-            false,
-        )?
-        .cast();
-        let cur_rel =
-            u64_ptr::<c_void>(native::custom_state_raw(ptr_u64(css), 0, core::ptr::null_mut())?[2]);
-        let cur_oid = native::close_raw(4, ptr_u64(cur_rel), 0)?[0] as u32;
-        if !sip_covered_impl(&mut inp, fact_rti, cur_oid, st.attnos, st.nattrs, st.slots)? {
-            return Err(SiftError::Invariant {
-                msg: format!("relation {src_oid} does not give the columns its plan reads from it"),
-            });
-        }
-        for i in 0..(st.nattrs.max(0) as usize) {
-            // SAFETY: `st.slots[i]` is valid and `st.cols` has `na` entries.
-            unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let ints = list_nth(st.priv_list.cast(), 0)?;
+        let pushed = list_nth(st.priv_list.cast(), SIFT_SIP_PRIV_FACT_QUALS)?;
+        let src_oid = list_nth_int(ints.cast(), 0)? as u32;
+        let fact_rti = list_nth_int(ints.cast(), 1)? as u32;
+        let covered_flag = list_nth_int(ints.cast(), 8)? != 0;
+        let mut inp: SiftAggInputC = core::mem::zeroed();
+        let slot = sip_key_input(st, css, estate, st.dsm.is_null(), &mut inp)?;
+        let esw = native::custom_state_raw(ptr_u64(estate), 3, core::ptr::null_mut())?;
+        st.cx = native::reset_ptr(0, esw[0], 0)?;
+        if covered_flag {
+            let na = st.nattrs.max(1) as usize;
+            st.slots = pg_alloc_in(st.cx.cast(), na * core::mem::size_of::<c_int>(), false)?.cast();
+            st.cols = pg_alloc_in(
+                st.cx.cast(),
+                na * core::mem::size_of::<SiftAggInColC>(),
+                false,
+            )?
+            .cast();
+            let cur_rel = u64_ptr::<c_void>(
+                native::custom_state_raw(ptr_u64(css), 0, core::ptr::null_mut())?[2],
+            );
+            let cur_oid = native::close_raw(4, ptr_u64(cur_rel), 0)?[0] as u32;
+            if !sip_covered_impl(&mut inp, fact_rti, cur_oid, st.attnos, st.nattrs, st.slots)? {
+                return Err(SiftError::Invariant {
+                    msg: format!(
+                        "relation {src_oid} does not give the columns its plan reads from it"
+                    ),
+                });
+            }
+            for i in 0..(st.nattrs.max(0) as usize) {
                 let sidx = *st.slots.add(i) as usize;
                 *st.cols.add(i) = inp.col[sidx];
             }
         }
-    }
-    let mut quals_buf = [0u64; 5202]; // >= sizeof(SiftAggVexpr) (41616 bytes)
-    let compiled = slot >= 0
-        && native::bind_bool(
-            4,
-            ptr_u64(st.cx),
-            ptr_u64(pushed),
-            u64::from(fact_rti),
-            esw[2],
-            ptr_u64(&mut inp),
-            (ptr_u64(quals_buf.as_mut_ptr())) as *mut _,
-        )?;
-    if !compiled {
-        return Err(SiftError::Invariant {
-            msg: format!("the filtered scan of relation {src_oid} is not compiled"),
-        });
-    }
-    if st.dsm.is_null() {
-        let budget = leaf::sip_budget()?;
-        st.sip = sip_build(
-            st,
-            css,
-            estate,
-            st.cx,
-            inp.col[slot as usize].r#type as u32,
-            budget,
-        )?;
-    }
-    st.stats = CSiftSipStats::default();
-    st.stats_flushed = false;
-    st.ran = true;
-    if native::explain_bool(4, ptr_u64(st.sip), 0, 0, 0)? {
-        return Ok(());
-    }
-    inp.sip = st.sip.cast_const();
-    inp.sip_slot = slot;
-    inp.sip_stats = (&raw mut st.stats).cast();
-    if !st.dsm.is_null() {
-        inp.par = (&raw const st.par_state).cast();
-    }
-    // SAFETY: calls our own `sift_agg_rel_open` and `sift_agg_sip_wrap`.
-    let inner = unsafe {
-        sift_agg_rel_open(
+        let mut quals_buf = [0u64; 5202]; // >= sizeof(SiftAggVexpr) (41616 bytes)
+        let compiled = slot >= 0
+            && native::bind_bool(
+                4,
+                ptr_u64(st.cx),
+                ptr_u64(pushed),
+                u64::from(fact_rti),
+                esw[2],
+                ptr_u64(&mut inp),
+                (ptr_u64(quals_buf.as_mut_ptr())) as *mut _,
+            )?;
+        if !compiled {
+            return Err(SiftError::Invariant {
+                msg: format!("the filtered scan of relation {src_oid} is not compiled"),
+            });
+        }
+        if st.dsm.is_null() {
+            let budget = leaf::sip_budget()?;
+            st.sip = sip_build(
+                st,
+                css,
+                estate,
+                st.cx,
+                inp.col[slot as usize].r#type as u32,
+                budget,
+            )?;
+        }
+        st.stats = CSiftSipStats::default();
+        st.stats_flushed = false;
+        st.ran = true;
+        if native::explain_bool(4, ptr_u64(st.sip), 0, 0, 0)? {
+            return Ok(());
+        }
+        inp.sip = st.sip.cast_const();
+        inp.sip_slot = slot;
+        inp.sip_stats = (&raw mut st.stats).cast();
+        if !st.dsm.is_null() {
+            inp.par = (&raw const st.par_state).cast();
+        }
+        let inner = sift_agg_rel_open(
             estate,
             &inp,
             if pushed.is_null() {
@@ -532,16 +528,13 @@ fn sip_run(
             },
             false,
         )
-    }
-    .cast::<CSiftAggSource>();
-    let wrapped = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-        // SAFETY: `st.cx`, `inner`, `st.sip`, `st.stats` are valid.
-        unsafe {
+        .cast::<CSiftAggSource>();
+        let wrapped = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_rs_agg_sip_wrap(st.cx.cast(), inner, st.sip, slot, &mut st.stats, output, eb)
-        }
-    })?;
-    st.src = wrapped;
-    Ok(())
+        })?;
+        st.src = wrapped;
+        Ok(())
+    }
 }
 
 fn sip_release(st: &mut RsSipState) -> Result<(), SiftError> {

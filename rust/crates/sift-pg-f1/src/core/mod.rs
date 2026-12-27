@@ -241,37 +241,35 @@ pub(crate) unsafe fn zero_null_lanes<T: Copy>(nulls: *const u64, n: u32, dst: &m
 }
 
 #[inline]
-pub(crate) unsafe fn reset_cvals_bitmaps(
+pub(crate) fn reset_cvals_bitmaps(
     v: &mut SiftCValsC,
     count: u32,
     clear_eoff: bool,
     clear_noted: bool,
 ) {
-    if !v.nulls.is_null() {
-        // SAFETY: caller guarantees `v.nulls` holds `words_of(count)` words.
-        unsafe { core::ptr::write_bytes(v.nulls, 0, words_of(count)) };
-    }
-    if !v.ovf.is_null() {
-        // SAFETY: caller guarantees `v.ovf` holds `words_of(count)` words.
-        unsafe { core::ptr::write_bytes(v.ovf, 0, words_of(count)) };
-    }
-    if !v.otag.is_null() {
-        // SAFETY: caller guarantees `v.otag` holds `count` bytes.
-        unsafe { core::ptr::write_bytes(v.otag, 0, count as usize) };
-    }
-    v.n = 0;
-    v.str_bytes = 0;
-    v.str_long = false;
-    if clear_noted {
-        v.noted = false;
-    }
-    if clear_eoff && !v.eoff.is_null() {
-        // SAFETY: caller guarantees `v.eoff` has at least 1 entry.
-        unsafe { *v.eoff = 0 };
-    }
-    if !v.voff.is_null() {
-        // SAFETY: caller guarantees `v.voff` has at least 1 entry.
-        unsafe { *v.voff = 0 };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !v.nulls.is_null() {
+            core::ptr::write_bytes(v.nulls, 0, words_of(count));
+        }
+        if !v.ovf.is_null() {
+            core::ptr::write_bytes(v.ovf, 0, words_of(count));
+        }
+        if !v.otag.is_null() {
+            core::ptr::write_bytes(v.otag, 0, count as usize);
+        }
+        v.n = 0;
+        v.str_bytes = 0;
+        v.str_long = false;
+        if clear_noted {
+            v.noted = false;
+        }
+        if clear_eoff && !v.eoff.is_null() {
+            *v.eoff = 0;
+        }
+        if !v.voff.is_null() {
+            *v.voff = 0;
+        }
     }
 }
 

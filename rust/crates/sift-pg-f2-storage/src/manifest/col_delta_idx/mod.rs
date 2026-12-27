@@ -108,39 +108,35 @@ fn patch_cell_cmp(a: &CSiftColDeltaPatch, b: &CSiftColDeltaPatch) -> Ordering {
 }
 
 pub unsafe fn patch_next(it: &mut CSiftColDeltaPatchIter) -> *const CSiftColDeltaPatch {
-    if it.n == 1 {
-        if it.at[0] == it.end[0] {
-            return ptr::null();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if it.n == 1 {
+            if it.at[0] == it.end[0] {
+                return ptr::null();
+            }
+            let p = it.at[0];
+            it.at[0] = p.add(1);
+            return p;
         }
-        let p = it.at[0];
-        // SAFETY: `at[0] < end[0]`.
-        it.at[0] = unsafe { p.add(1) };
-        return p;
-    }
-    let mut best: *const CSiftColDeltaPatch = ptr::null();
-    for i in 0..it.n as usize {
-        if it.at[i] != it.end[i]
-            && (best.is_null()
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                || patch_cell_cmp(unsafe { &*it.at[i] }, unsafe { &*best }) == Ordering::Less)
-        {
-            best = it.at[i];
-        }
-    }
-    if !best.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let best_ref = unsafe { &*best };
+        let mut best: *const CSiftColDeltaPatch = ptr::null();
         for i in 0..it.n as usize {
             if it.at[i] != it.end[i]
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                && patch_cell_cmp(unsafe { &*it.at[i] }, best_ref) == Ordering::Equal
+                && (best.is_null() || patch_cell_cmp(&*it.at[i], &*best) == Ordering::Less)
             {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                it.at[i] = unsafe { it.at[i].add(1) };
+                best = it.at[i];
             }
         }
+        if !best.is_null() {
+            let best_ref = &*best;
+            for i in 0..it.n as usize {
+                if it.at[i] != it.end[i] && patch_cell_cmp(&*it.at[i], best_ref) == Ordering::Equal
+                {
+                    it.at[i] = it.at[i].add(1);
+                }
+            }
+        }
+        best
     }
-    best
 }
 
 /* ---- records ---- */
@@ -186,18 +182,20 @@ pub(crate) unsafe fn sift_cdi_prepare(
     group_replace: *const bool,
     nleaf: c_int,
 ) -> c_int {
-    if nleaf < 0 || (nleaf as usize) + 1 > SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR {
-        return 0;
-    }
-    let mut flags =
-        SIFT_CDENT_FLAG_LEAF_ADDR | time_flags | if subxid { SIFT_CDENT_FLAG_SUBXID } else { 0 };
-    let mut n = 0usize;
-    let tid_cell = CSiftCell {
-        i: new_tid as i64,
-        ..CSiftCell::default()
-    };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if nleaf < 0 || (nleaf as usize) + 1 > SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR {
+            return 0;
+        }
+        let mut flags = SIFT_CDENT_FLAG_LEAF_ADDR
+            | time_flags
+            | if subxid { SIFT_CDENT_FLAG_SUBXID } else { 0 };
+        let mut n = 0usize;
+        let tid_cell = CSiftCell {
+            i: new_tid as i64,
+            ..CSiftCell::default()
+        };
+
         *cols.add(n) = CSiftColDeltaCol {
             attnum: SIFT_CD_ATT_TID_REMAP,
             kind: SIFT_CELL_INT,
@@ -205,16 +203,13 @@ pub(crate) unsafe fn sift_cdi_prepare(
             key_absent: false,
             group_replace: false,
         };
-    }
-    n += 1;
-    for i in 0..nleaf as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let gr = !group_replace.is_null() && unsafe { *group_replace.add(i) };
-        let (lf, c) = unsafe { (*leaf.add(i), *cell.add(i)) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let ka = !gr && !key_absent.is_null() && unsafe { *key_absent.add(i) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+
+        n += 1;
+        for i in 0..nleaf as usize {
+            let gr = !group_replace.is_null() && *group_replace.add(i);
+            let (lf, c) = (*leaf.add(i), *cell.add(i));
+            let ka = !gr && !key_absent.is_null() && *key_absent.add(i);
+
             *cols.add(n) = CSiftColDeltaCol {
                 attnum: lf + 1,
                 kind: if gr {
@@ -226,14 +221,15 @@ pub(crate) unsafe fn sift_cdi_prepare(
                 key_absent: ka,
                 group_replace: gr,
             };
+
+            n += 1;
+            if !gr && c.tag != 0 {
+                flags |= SIFT_CDENT_FLAG_TAG_BYTE;
+            }
         }
-        n += 1;
-        if !gr && c.tag != 0 {
-            flags |= SIFT_CDENT_FLAG_TAG_BYTE;
-        }
+        *flags_out = flags;
+        n as c_int
     }
-    *flags_out = flags;
-    n as c_int
 }
 
 fn put_bytes(dst: &mut &mut [u8], bytes: &[u8]) -> Option<()> {
@@ -241,7 +237,7 @@ fn put_bytes(dst: &mut &mut [u8], bytes: &[u8]) -> Option<()> {
     Some(())
 }
 
-unsafe fn put_group_cell(dst: &mut &mut [u8], kind: u32, c: &CSiftCell) -> Option<()> {
+fn put_group_cell(dst: &mut &mut [u8], kind: u32, c: &CSiftCell) -> Option<()> {
     let flags = u8::from(c.isnull) | (u8::from(!c.xp.is_null()) << 1) | (u8::from(c.tag != 0) << 2);
     *dst.split_off_first_mut()? = flags;
     if c.tag != 0 {
@@ -299,7 +295,7 @@ pub(crate) unsafe fn sift_cdi_encode_group(
             &[a, b, kind as u8, u8::from(pcol >= 0), w, x, y, z],
         )?;
         for cell in cells {
-            unsafe { put_group_cell(&mut tail, kind, cell)? };
+            put_group_cell(&mut tail, kind, cell)?;
         }
         nleaves += 1;
     }
@@ -338,7 +334,7 @@ fn decode_group_cell(src: &mut &[u8], kind: u32) -> Option<CSiftCell> {
     Some(cell)
 }
 
-unsafe fn group_payload(patch: &CSiftColDeltaPatch) -> &[u8] {
+fn group_payload(patch: &CSiftColDeltaPatch) -> &[u8] {
     unsafe {
         sift_pg_base::guard::opt_slice(patch.val_bits as usize as *const u8, patch.vlen as usize)
     }

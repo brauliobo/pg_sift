@@ -197,7 +197,7 @@ fn serial_checkpoint(t: &CMemTracker, handoff: bool, err: *mut SiftErrBuf) -> Ct
         phase_gate_val(),
         my_pid(err),
         if handoff { "handoff" } else { "input" },
-        unsafe { sift_r3_host_hash_mem_limit() },
+        sift_r3_host_hash_mem_limit(),
         t.budget,
         t.cls
     );

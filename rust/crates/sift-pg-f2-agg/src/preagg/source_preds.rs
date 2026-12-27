@@ -61,116 +61,93 @@ pub unsafe extern "C" fn sift_preagg_cube_covers_preds(
     uncovered_out: *mut c_int,
     decided_ok_out: *mut bool,
 ) -> bool {
-    if cd.is_null() {
-        return false;
-    }
-    // SAFETY: `cd` is non-null.
-    let cdr = unsafe { &*cd };
-    let sc = if !o.is_null() {
-        // SAFETY: `o` is non-null.
-        unsafe { (*o).schema }
-    } else {
-        schema
-    };
-    if sc.is_null() {
-        return false;
-    }
-    // SAFETY: `sc` is non-null.
-    let cols = unsafe { (*sc).cols };
-    let ps = if npred <= 0 || preds.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: `preds` holds `npred` entries.
-        unsafe { slice::from_raw_parts(preds, npred as usize) }
-    };
-
-    let mut uncovered = 0i32;
-    let mut decided_ok = true;
-    let ndims = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
-
-    for (k, p) in ps.iter().enumerate() {
-        let phys = if !o.is_null() {
-            // SAFETY: `o` is non-null.
-            unsafe { (*o).offer_leaf(p.col) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if cd.is_null() {
+            return false;
+        }
+        let cdr = &*cd;
+        let sc = if !o.is_null() { (*o).schema } else { schema };
+        if sc.is_null() {
+            return false;
+        }
+        let cols = (*sc).cols;
+        let ps = if npred <= 0 || preds.is_null() {
+            &[][..]
         } else {
-            p.col
+            slice::from_raw_parts(preds, npred as usize)
         };
-        // SAFETY: `p.col` indexes `cols`.
-        let d = unsafe { cols.add(p.col as usize) };
-        // SAFETY: non-throwing bitmapset check.
-        let mut in_cube = unsafe { sift_f2e_pg_bms_is_member(k as c_int, implied) };
-        for dim in 0..ndims {
+
+        let mut uncovered = 0i32;
+        let mut decided_ok = true;
+        let ndims = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
+
+        for (k, p) in ps.iter().enumerate() {
+            let phys = if !o.is_null() {
+                (*o).offer_leaf(p.col)
+            } else {
+                p.col
+            };
+            let d = cols.add(p.col as usize);
+            let mut in_cube = sift_f2e_pg_bms_is_member(k as c_int, implied);
+            for dim in 0..ndims {
+                if in_cube {
+                    break;
+                }
+                if c_int::from(cdr.dim_leaf[dim]) == phys {
+                    if sift_agg_preagg_pred_on_dim(d, p, u32::from(cdr.dim_kind[dim])) {
+                        in_cube = true;
+                    }
+                }
+            }
             if in_cube {
-                break;
-            }
-            if c_int::from(cdr.dim_leaf[dim]) == phys {
-                // SAFETY: `d` and `p` are valid.
-                if unsafe { sift_agg_preagg_pred_on_dim(d, p, u32::from(cdr.dim_kind[dim])) } {
-                    in_cube = true;
-                }
-            }
-        }
-        if in_cube {
-            continue;
-        }
-        uncovered += 1;
-        if !o.is_null() {
-            // SAFETY: `o` is non-null.
-            let or = unsafe { &*o };
-            if or.preds == preds && (k as c_int) < or.npreds {
-                if !or.decided.is_null() {
-                    // SAFETY: `k < or.npreds` within `or.decided`.
-                    if unsafe { *or.decided.add(k) } {
-                        continue;
-                    }
-                }
-                if !or.gd.is_null() {
-                    if !or.zones.is_null() {
-                        let zexc = if or.exceptions.is_null() {
-                            false
-                        } else {
-                            // SAFETY: `k < or.npreds` within `or.exceptions`.
-                            unsafe { *or.exceptions.add(k) }
-                        };
-                        let pset = if !psets.is_null() {
-                            // SAFETY: `k < npred` within `psets`.
-                            unsafe { psets.add(k) }.cast::<c_void>()
-                        } else {
-                            offer_pred_set(or, k).cast()
-                        };
-                        // SAFETY: `k < or.npreds` within `or.zones`.
-                        let z = unsafe { *or.zones.add(k) };
-                        if z.is_null() {
-                            decided_ok = false;
-                        } else {
-                            // SAFETY: non-throwing accessor for `or.gd->nrows`.
-                            let nrows = unsafe { crate::abi_readers::gd_nrows(or.gd.cast()) };
-                            // SAFETY: calls Rust `sift_f2_zone_verdict`.
-                            let v =
-                                unsafe { sift_f2_zone_verdict(d, p, z, nrows, zexc, pset.cast()) };
-                            if v != ZoneVerdict::ZAll {
-                                decided_ok = false;
-                            }
-                        }
-                    }
-                    continue;
-                }
-            } else if !or.gd.is_null() {
                 continue;
             }
+            uncovered += 1;
+            if !o.is_null() {
+                let or = &*o;
+                if or.preds == preds && (k as c_int) < or.npreds {
+                    if !or.decided.is_null() {
+                        if *or.decided.add(k) {
+                            continue;
+                        }
+                    }
+                    if !or.gd.is_null() {
+                        if !or.zones.is_null() {
+                            let zexc = if or.exceptions.is_null() {
+                                false
+                            } else {
+                                *or.exceptions.add(k)
+                            };
+                            let pset = if !psets.is_null() {
+                                psets.add(k).cast::<c_void>()
+                            } else {
+                                offer_pred_set(or, k).cast()
+                            };
+                            let z = *or.zones.add(k);
+                            if z.is_null() {
+                                decided_ok = false;
+                            } else {
+                                let nrows = crate::abi_readers::gd_nrows(or.gd.cast());
+                                let v = sift_f2_zone_verdict(d, p, z, nrows, zexc, pset.cast());
+                                if v != ZoneVerdict::ZAll {
+                                    decided_ok = false;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                } else if !or.gd.is_null() {
+                    continue;
+                }
+            }
+            decided_ok = false;
         }
-        decided_ok = false;
-    }
 
-    if !uncovered_out.is_null() {
-        // SAFETY: `uncovered_out` is valid.
-        unsafe { *uncovered_out = uncovered };
+        sift_pg_base::guard::write_opt(uncovered_out, uncovered);
+        sift_pg_base::guard::write_opt(decided_ok_out, decided_ok);
+        uncovered == 0 || (!o.is_null() && decided_ok)
     }
-    if !decided_ok_out.is_null() {
-        // SAFETY: `decided_ok_out` is valid.
-        unsafe { *decided_ok_out = decided_ok };
-    }
-    uncovered == 0 || (!o.is_null() && decided_ok)
 }
 
 /// Evaluates whether cube `c` of `q.layout` satisfies `q` (called by C trampoline
@@ -183,57 +160,50 @@ pub(crate) unsafe fn sift_rs_preagg_layout_cube_preds_ok(
     q: *const CSiftPreaggPlanPredQuery,
     c: c_int,
 ) -> bool {
-    if q.is_null() || c < 0 {
-        return false;
-    }
-    // SAFETY: `q` is non-null.
-    let qr = unsafe { &*q };
-    if qr.layout.is_null() {
-        return false;
-    }
-    // SAFETY: `qr.layout` is valid.
-    let layout = unsafe { &*qr.layout };
-    if c >= layout.ncubes || (c as usize) >= SIFT_PREAGG_MAX_CUBES {
-        return false;
-    }
-    let cd = &layout.cube[c as usize];
-    if qr.want_kind >= 0 && (cd.flags & SIFT_PCUBE_KIND) != (qr.want_kind as u8) {
-        return false;
-    }
-    let o = qr.offer;
-    let all_pass = if qr.npred == 0 {
-        true
-    } else if !o.is_null() {
-        // SAFETY: `o` is non-null.
-        unsafe { (*o).rows_pass }
-    } else {
-        false
-    };
-    if all_pass {
-        return true;
-    }
-    let have_decided = if o.is_null() {
-        false
-    } else {
-        // SAFETY: `o` is non-null.
-        unsafe { !(*o).decided.is_null() && (*o).npreds == qr.npred }
-    };
-    let have_zones = if o.is_null() || have_decided {
-        false
-    } else {
-        // SAFETY: `o` is non-null.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if q.is_null() || c < 0 {
+            return false;
+        }
+        let qr = &*q;
+        if qr.layout.is_null() {
+            return false;
+        }
+        let layout = &*qr.layout;
+        if c >= layout.ncubes || (c as usize) >= SIFT_PREAGG_MAX_CUBES {
+            return false;
+        }
+        let cd = &layout.cube[c as usize];
+        if qr.want_kind >= 0 && (cd.flags & SIFT_PCUBE_KIND) != (qr.want_kind as u8) {
+            return false;
+        }
+        let o = qr.offer;
+        let all_pass = if qr.npred == 0 {
+            true
+        } else if !o.is_null() {
+            (*o).rows_pass
+        } else {
+            false
+        };
+        if all_pass {
+            return true;
+        }
+        let have_decided = if o.is_null() {
+            false
+        } else {
+            !(*o).decided.is_null() && (*o).npreds == qr.npred
+        };
+        let have_zones = if o.is_null() || have_decided {
+            false
+        } else {
             !(*o).zones.is_null()
                 && (*o).preds == qr.preds
                 && (*o).npreds == qr.npred
                 && !(*o).gd.is_null()
-        }
-    };
-    let mut uncovered = 0i32;
-    let mut decided_ok = true;
-    // SAFETY: delegates to `sift_preagg_cube_covers_preds`.
-    if unsafe {
-        sift_preagg_cube_covers_preds(
+        };
+        let mut uncovered = 0i32;
+        let mut decided_ok = true;
+        if sift_preagg_cube_covers_preds(
             cd,
             o,
             qr.schema,
@@ -243,16 +213,16 @@ pub(crate) unsafe fn sift_rs_preagg_layout_cube_preds_ok(
             qr.psets,
             &mut uncovered,
             &mut decided_ok,
-        )
-    } {
-        if qr.reject_all_uncovered_without_zones
-            && !have_decided
-            && !have_zones
-            && uncovered == qr.npred
-        {
-            return false;
+        ) {
+            if qr.reject_all_uncovered_without_zones
+                && !have_decided
+                && !have_zones
+                && uncovered == qr.npred
+            {
+                return false;
+            }
+            return true;
         }
-        return true;
+        false
     }
-    false
 }

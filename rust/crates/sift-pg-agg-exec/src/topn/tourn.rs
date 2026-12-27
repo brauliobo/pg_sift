@@ -104,9 +104,8 @@ pub unsafe fn sift_tourn_stats(t: *mut CSiftTournament) -> *mut SiftTournStats {
 /// `t` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_page_frontier(t: *mut CSiftTournament, capacity: u32) {
-    unsafe { sift_tourn_note_frontier() };
-    // SAFETY: runs under `pg_rs_call`.
     unsafe {
+        sift_tourn_note_frontier();
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             sift_rs_tourn_page_frontier((*t).rs, capacity)
         });
@@ -127,19 +126,17 @@ pub unsafe extern "C" fn sift_tourn_push(
     k0: *const SiftTournBound,
     k1: *const SiftTournBound,
 ) -> bool {
-    // SAFETY: `t` and optional `queue` are valid.
-    let shared = unsafe {
-        if (*t).queue.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let shared = if (*t).queue.is_null() {
             0
         } else {
             sift_morsel_theta_load((*t).queue)
-        }
-    };
-    let mut accepted = false;
-    let mut tokens = 0u32;
-    unsafe { sift_tourn_note_push() };
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe {
+        };
+        let mut accepted = false;
+        let mut tokens = 0u32;
+        sift_tourn_note_push();
+
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             sift_rs_tourn_push(
                 (*t).rs,
@@ -154,11 +151,12 @@ pub unsafe extern "C" fn sift_tourn_push(
                 &mut tokens,
             )
         });
+
+        if accepted {
+            sift_tourn_note_tokens(u64::from(tokens));
+        }
+        accepted
     }
-    if accepted {
-        unsafe { sift_tourn_note_tokens(u64::from(tokens)) };
-    }
-    accepted
 }
 
 /// Offers a candidate winner row (`sift_tourn_offer`).
@@ -251,67 +249,65 @@ unsafe fn tourn_step_inner(
     ops: *const c_void,
     src: *mut c_void,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `t` and optional `queue` are valid.
-    let shared = unsafe {
-        if (*t).queue.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let shared = if (*t).queue.is_null() {
             0
         } else {
             sift_morsel_theta_load((*t).queue)
-        }
-    };
-    let mut tok = SiftTopNSchedTok {
-        best_val: 0,
-        best_tie: 0,
-        part_slot: 0,
-        local_g: 0,
-        part_idx: 0,
-        kind: 0,
-        null_prio: 0,
-        tie_prio: 0,
-        pad: 0,
-    };
-    let mut saved_base = 0u32;
-    // SAFETY: `t` is valid.
-    let act = unsafe { sift_rs_tourn_pop_step((*t).rs, shared, &mut tok, &mut saved_base) };
-    match act {
-        0 => Ok(false),
-        1 => Ok(true),
-        2 => {
-            let mut a = SiftCoreBArgs {
-                p0: ops.cast_mut(),
-                p1: src,
-                p2: t.cast::<c_void>(),
-                p3: (&raw mut tok).cast::<c_void>(),
-                u0: 1,
-                ..SiftCoreBArgs::default()
-            };
-            crate::pipe::callbacks::tourn_ops_call(&mut a)?;
-            // SAFETY: `t` is valid.
-            unsafe { sift_rs_tourn_expand_end((*t).rs, saved_base) };
-            Ok(true)
-        }
-        _ => {
-            if act == 3 {
+        };
+        let mut tok = SiftTopNSchedTok {
+            best_val: 0,
+            best_tie: 0,
+            part_slot: 0,
+            local_g: 0,
+            part_idx: 0,
+            kind: 0,
+            null_prio: 0,
+            tie_prio: 0,
+            pad: 0,
+        };
+        let mut saved_base = 0u32;
+        let act = sift_rs_tourn_pop_step((*t).rs, shared, &mut tok, &mut saved_base);
+        match act {
+            0 => Ok(false),
+            1 => Ok(true),
+            2 => {
                 let mut a = SiftCoreBArgs {
                     p0: ops.cast_mut(),
                     p1: src,
                     p2: t.cast::<c_void>(),
                     p3: (&raw mut tok).cast::<c_void>(),
-                    u0: 2,
+                    u0: 1,
                     ..SiftCoreBArgs::default()
                 };
                 crate::pipe::callbacks::tourn_ops_call(&mut a)?;
+                sift_rs_tourn_expand_end((*t).rs, saved_base);
+                Ok(true)
             }
-            let mut a = SiftCoreBArgs {
-                p0: ops.cast_mut(),
-                p1: src,
-                p2: t.cast::<c_void>(),
-                p3: (&raw mut tok).cast::<c_void>(),
-                u0: 3,
-                ..SiftCoreBArgs::default()
-            };
-            crate::pipe::callbacks::tourn_ops_call(&mut a)?;
-            Ok(true)
+            _ => {
+                if act == 3 {
+                    let mut a = SiftCoreBArgs {
+                        p0: ops.cast_mut(),
+                        p1: src,
+                        p2: t.cast::<c_void>(),
+                        p3: (&raw mut tok).cast::<c_void>(),
+                        u0: 2,
+                        ..SiftCoreBArgs::default()
+                    };
+                    crate::pipe::callbacks::tourn_ops_call(&mut a)?;
+                }
+                let mut a = SiftCoreBArgs {
+                    p0: ops.cast_mut(),
+                    p1: src,
+                    p2: t.cast::<c_void>(),
+                    p3: (&raw mut tok).cast::<c_void>(),
+                    u0: 3,
+                    ..SiftCoreBArgs::default()
+                };
+                crate::pipe::callbacks::tourn_ops_call(&mut a)?;
+                Ok(true)
+            }
         }
     }
 }

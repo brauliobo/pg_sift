@@ -315,46 +315,46 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
     isnull: *mut bool,
     n_out: &mut u16,
 ) -> bool {
-    let oa = unsafe { leaf::preaggregate_pg::Rel1064::new(4, o.cast_mut().cast()).query() };
-    let mut it: CSiftColDeltaPatchIter = unsafe { core::mem::zeroed() };
-    let _init = unsafe {
-        leaf::preaggregate_pg::ColDeltaPatchesOf::new(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let oa = leaf::preaggregate_pg::Rel1064::new(4, o.cast_mut().cast()).query();
+        let mut it: CSiftColDeltaPatchIter = core::mem::zeroed();
+        let _init = leaf::preaggregate_pg::ColDeltaPatchesOf::new(
             i32::from(attno),
             (&raw mut it).cast(),
             oa.arg3,
         )
-        .query()
-    };
-    let mut n = 0u16;
-    let mut d = 0i32;
-    loop {
-        let nx =
-            unsafe { leaf::preaggregate_pg::ColDeltaPatchNext::new((&raw mut it).cast()).query() };
-        if nx.arg0.is_null() {
-            break;
-        }
-        let p = unsafe { &*nx.arg0.cast::<CSiftColDeltaPatch>() };
-        while d < ndead && unsafe { *dead.add(d as usize) } < p.row_ordinal {
-            d += 1;
-        }
-        if d < ndead && unsafe { *dead.add(d as usize) } == p.row_ordinal {
-            continue;
-        }
-        let is_nl = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
-        let kind = u32::from((p.flags >> 1) & 0x07);
-        if !is_nl && kind != SIFT_CELL_INT {
-            *n_out = n;
-            return false;
-        }
-        unsafe {
+        .query();
+        let mut n = 0u16;
+        let mut d = 0i32;
+        loop {
+            let nx = leaf::preaggregate_pg::ColDeltaPatchNext::new((&raw mut it).cast()).query();
+            if nx.arg0.is_null() {
+                break;
+            }
+            let p = &*nx.arg0.cast::<CSiftColDeltaPatch>();
+            while d < ndead && *dead.add(d as usize) < p.row_ordinal {
+                d += 1;
+            }
+            if d < ndead && *dead.add(d as usize) == p.row_ordinal {
+                continue;
+            }
+            let is_nl = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
+            let kind = u32::from((p.flags >> 1) & 0x07);
+            if !is_nl && kind != SIFT_CELL_INT {
+                *n_out = n;
+                return false;
+            }
+
             *rows.add(usize::from(n)) = p.row_ordinal;
             *values.add(usize::from(n)) = p.val_bits as i64;
             *isnull.add(usize::from(n)) = is_nl;
+
+            n += 1;
         }
-        n += 1;
+        *n_out = n;
+        true
     }
-    *n_out = n;
-    true
 }
 
 #[allow(clippy::too_many_arguments)]

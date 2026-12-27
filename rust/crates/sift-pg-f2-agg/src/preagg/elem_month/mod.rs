@@ -267,65 +267,61 @@ pub unsafe extern "C" fn sift_agg_preagg_find_date_span(
     date_leaf_out: *mut c_int,
     split_out: *mut CSiftPreaggMonthDaySplit,
 ) -> bool {
-    if preds.is_null() || npred < 2 || schema.is_null() {
-        return false;
-    }
-    // SAFETY: `preds` holds `npred` entries.
-    // SAFETY: `schema` is valid.
-    let (ps, cols) = unsafe { (slice::from_raw_parts(preds, npred as usize), (*schema).cols) };
-    let mut lo_idx = -1i32;
-    let mut hi_idx = -1i32;
-    let mut date_leaf = -1i32;
-    let mut lo_day = 0i32;
-    let mut hi_day = 0i32;
-
-    for (i, p) in ps.iter().enumerate() {
-        if p.col < 0 || p.nvals != 1 || p.vals.is_null() || !pred_is_bound(p.op) {
-            continue;
-        }
-        // SAFETY: `p.col` indexes `cols`.
-        if unsafe { (*cols.add(p.col as usize)).col_type } != SIFT_COLT_DATE {
-            continue;
-        }
-        if date_leaf >= 0 && p.col != date_leaf {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if preds.is_null() || npred < 2 || schema.is_null() {
             return false;
         }
-        date_leaf = p.col;
-        // SAFETY: `p.vals[0]` holds integer date value.
-        let v = unsafe { (*p.vals).v.i } as i32;
-        if p.op == SIFT_COLOP_GE || p.op == SIFT_COLOP_GT {
-            if lo_idx >= 0 {
+        let (ps, cols) = (slice::from_raw_parts(preds, npred as usize), (*schema).cols);
+        let mut lo_idx = -1i32;
+        let mut hi_idx = -1i32;
+        let mut date_leaf = -1i32;
+        let mut lo_day = 0i32;
+        let mut hi_day = 0i32;
+
+        for (i, p) in ps.iter().enumerate() {
+            if p.col < 0 || p.nvals != 1 || p.vals.is_null() || !pred_is_bound(p.op) {
+                continue;
+            }
+            if (*cols.add(p.col as usize)).col_type != SIFT_COLT_DATE {
+                continue;
+            }
+            if date_leaf >= 0 && p.col != date_leaf {
                 return false;
             }
-            lo_idx = i as i32;
-            lo_day = v + i32::from(p.op == SIFT_COLOP_GT);
-        } else {
-            if hi_idx >= 0 {
-                return false;
+            date_leaf = p.col;
+            let v = (*p.vals).v.i as i32;
+            if p.op == SIFT_COLOP_GE || p.op == SIFT_COLOP_GT {
+                if lo_idx >= 0 {
+                    return false;
+                }
+                lo_idx = i as i32;
+                lo_day = v + i32::from(p.op == SIFT_COLOP_GT);
+            } else {
+                if hi_idx >= 0 {
+                    return false;
+                }
+                hi_idx = i as i32;
+                hi_day = v - i32::from(p.op == SIFT_COLOP_LT);
             }
-            hi_idx = i as i32;
-            hi_day = v - i32::from(p.op == SIFT_COLOP_LT);
         }
-    }
-    if lo_idx < 0 || hi_idx < 0 {
-        return false;
-    }
-    // SAFETY: `split_out` is valid.
-    if !unsafe { sift_agg_preagg_split_month_day(lo_day, hi_day, split_out) } {
-        return false;
-    }
-    // SAFETY: `split_out` was just written.
-    let sp = unsafe { &*split_out };
-    if !sp.has_interior || sp.nboundary <= 0 {
-        return false;
-    }
-    // SAFETY: output pointers are valid.
-    unsafe {
+        if lo_idx < 0 || hi_idx < 0 {
+            return false;
+        }
+        if !sift_agg_preagg_split_month_day(lo_day, hi_day, split_out) {
+            return false;
+        }
+        let sp = &*split_out;
+        if !sp.has_interior || sp.nboundary <= 0 {
+            return false;
+        }
+
         *lo_idx_out = lo_idx;
         *hi_idx_out = hi_idx;
         *date_leaf_out = date_leaf;
+
+        true
     }
-    true
 }
 
 /// Returns whether cube `cd` stores `date_leaf` at month grain without day grain
@@ -422,76 +418,70 @@ pub unsafe extern "C" fn sift_agg_preagg_date_bounds_month_viable(
     allow_partial: bool,
     decided: *mut bool,
 ) -> bool {
-    // SAFETY: `decided` is valid.
-    unsafe { *decided = false };
-    if !rdim.is_null() && range_leaf == date_leaf {
-        // SAFETY: `decided` is valid.
-        unsafe { *decided = true };
-        // SAFETY: `rdim` is non-null.
-        if unsafe { sift_agg_preagg_range_month_aligned(rdim) } {
-            return true;
-        }
-        if !allow_partial {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *decided = false;
+        if !rdim.is_null() && range_leaf == date_leaf {
+            *decided = true;
+            if sift_agg_preagg_range_month_aligned(rdim) {
+                return true;
+            }
+            if !allow_partial {
+                return false;
+            }
+            let nrng = crate::abi_readers::rdim_nrng(rdim);
+            for r in 0..nrng {
+                let mut lo = 0i64;
+                let mut hi = 0i64;
+                if sift_star_dim_range(rdim, r, &mut lo, &mut hi)
+                    && sift_agg_preagg_full_month_days(lo, hi) > 0
+                {
+                    return true;
+                }
+            }
             return false;
         }
-        // SAFETY: non-throwing C accessor.
-        let nrng = unsafe { crate::abi_readers::rdim_nrng(rdim) };
-        for r in 0..nrng {
+        if npred > 0 && !preds.is_null() {
+            let ps = slice::from_raw_parts(preds, npred as usize);
+            let mut has_lo = false;
+            let mut has_hi = false;
+            let mut lo_aligned = false;
+            let mut hi_aligned = false;
             let mut lo = 0i64;
             let mut hi = 0i64;
-            // SAFETY: `r < nrng` within `rdim`.
-            if unsafe { sift_star_dim_range(rdim, r, &mut lo, &mut hi) }
-                && sift_agg_preagg_full_month_days(lo, hi) > 0
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-    if npred > 0 && !preds.is_null() {
-        // SAFETY: `preds` holds `npred` entries.
-        let ps = unsafe { slice::from_raw_parts(preds, npred as usize) };
-        let mut has_lo = false;
-        let mut has_hi = false;
-        let mut lo_aligned = false;
-        let mut hi_aligned = false;
-        let mut lo = 0i64;
-        let mut hi = 0i64;
-        for pr in ps {
-            if pr.col != date_leaf || pr.nvals != 1 || pr.vals.is_null() {
-                continue;
-            }
-            // SAFETY: `pr.vals[0]` is valid.
-            let v0 = unsafe { &*pr.vals };
-            if v0.isnull || v0.overflow {
-                continue;
-            }
-            // SAFETY: integer date value uses union field `i`.
-            let vi = unsafe { v0.v.i };
-            if pr.op == SIFT_COLOP_GE || pr.op == SIFT_COLOP_GT {
-                let d = vi + i64::from(pr.op == SIFT_COLOP_GT);
-                if !has_lo || d > lo {
-                    lo = d;
-                    has_lo = true;
-                    lo_aligned = day_is_month_start(d);
+            for pr in ps {
+                if pr.col != date_leaf || pr.nvals != 1 || pr.vals.is_null() {
+                    continue;
                 }
-            } else if pr.op == SIFT_COLOP_LE || pr.op == SIFT_COLOP_LT {
-                let d = vi - i64::from(pr.op == SIFT_COLOP_LT);
-                if !has_hi || d < hi {
-                    hi = d;
-                    has_hi = true;
-                    hi_aligned = day_is_month_end(d);
+                let v0 = &*pr.vals;
+                if v0.isnull || v0.overflow {
+                    continue;
+                }
+                let vi = v0.v.i;
+                if pr.op == SIFT_COLOP_GE || pr.op == SIFT_COLOP_GT {
+                    let d = vi + i64::from(pr.op == SIFT_COLOP_GT);
+                    if !has_lo || d > lo {
+                        lo = d;
+                        has_lo = true;
+                        lo_aligned = day_is_month_start(d);
+                    }
+                } else if pr.op == SIFT_COLOP_LE || pr.op == SIFT_COLOP_LT {
+                    let d = vi - i64::from(pr.op == SIFT_COLOP_LT);
+                    if !has_hi || d < hi {
+                        hi = d;
+                        has_hi = true;
+                        hi_aligned = day_is_month_end(d);
+                    }
                 }
             }
-        }
-        if has_lo && has_hi {
-            // SAFETY: `decided` is valid.
-            unsafe { *decided = true };
-            if lo_aligned && hi_aligned {
-                return true;
+            if has_lo && has_hi {
+                *decided = true;
+                if lo_aligned && hi_aligned {
+                    return true;
+                }
+                return sift_agg_preagg_full_month_days(lo, hi) > 0;
             }
-            return sift_agg_preagg_full_month_days(lo, hi) > 0;
         }
+        true
     }
-    true
 }

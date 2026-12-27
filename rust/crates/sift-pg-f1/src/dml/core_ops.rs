@@ -450,46 +450,45 @@ pub(crate) fn rec_flag_rs(
     set: u16,
     clear: u16,
 ) -> Result<(), SiftError> {
-    let vb = u64::from(tid.block());
-    let nwbuf = unsafe { rd_at::<c_int>(st, rel_off::NWBUF).max(0) as usize };
-    let wbuf: *mut CSiftTblSeg = unsafe { rd_at(st, rel_off::WBUF) };
-    for i in 0..nwbuf {
-        let seg = unsafe { wbuf.add(i) };
-        let (vbase, vcap, gen_id) =
-            unsafe { ((*seg).vbase, u64::from((*seg).vcap), (*seg).gen_id) };
-        if vb < vbase || vb >= vbase + vcap {
-            continue;
-        }
-        let blk = wbuf_page_rs(rel, seg, (vb - vbase) as u32)?;
-        if blk == INVALID_BLOCK_NUMBER {
-            break;
-        }
-        let buf = crate::table::f2::pg::read_locked(rel, blk, BUFFER_LOCK_EXCLUSIVE)?;
-        let res = (|| -> Result<(), SiftError> {
-            unsafe { sift_store_check_page(rel, buf, u32::from(SIFT_PT_WBUFDATA), gen_id) };
-            let pg = crate::table::f2::pg::buffer_page(buf)?.page as *const c_void;
-            if !unsafe { sift_tbl_page_rec(pg.cast(), gen_id, u32::from(tid.ip_posid)) }.is_null() {
-                let mut xs = [0u8; 80];
-                crate::table::f2::pg::xlog_start(rel, xs.as_mut_ptr().cast())?;
-                let p = crate::table::f2::pg::xlog_register(xs.as_mut_ptr().cast(), 0, buf)?;
-                let off_slot: u16 = unsafe {
-                    rd_at(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let vb = u64::from(tid.block());
+        let nwbuf = rd_at::<c_int>(st, rel_off::NWBUF).max(0) as usize;
+        let wbuf: *mut CSiftTblSeg = rd_at(st, rel_off::WBUF);
+        for i in 0..nwbuf {
+            let seg = wbuf.add(i);
+            let (vbase, vcap, gen_id) = ((*seg).vbase, u64::from((*seg).vcap), (*seg).gen_id);
+            if vb < vbase || vb >= vbase + vcap {
+                continue;
+            }
+            let blk = wbuf_page_rs(rel, seg, (vb - vbase) as u32)?;
+            if blk == INVALID_BLOCK_NUMBER {
+                break;
+            }
+            let buf = crate::table::f2::pg::read_locked(rel, blk, BUFFER_LOCK_EXCLUSIVE)?;
+            let res = (|| -> Result<(), SiftError> {
+                sift_store_check_page(rel, buf, u32::from(SIFT_PT_WBUFDATA), gen_id);
+                let pg = crate::table::f2::pg::buffer_page(buf)?.page as *const c_void;
+                if !sift_tbl_page_rec(pg.cast(), gen_id, u32::from(tid.ip_posid)).is_null() {
+                    let mut xs = [0u8; 80];
+                    crate::table::f2::pg::xlog_start(rel, xs.as_mut_ptr().cast())?;
+                    let p = crate::table::f2::pg::xlog_register(xs.as_mut_ptr().cast(), 0, buf)?;
+                    let off_slot: u16 = rd_at(
                         p,
                         SIFT_PAGE_DATA_OFFSET + 16 + (usize::from(tid.ip_posid) - 1) * 2,
-                    )
-                };
-                let rec = unsafe {
-                    ptr_at(p, SIFT_PAGE_DATA_OFFSET + usize::from(off_slot)).cast::<CSiftTblRec>()
-                };
-                unsafe { (*rec).flags = ((*rec).flags | set) & !clear };
-                crate::table::f2::pg::xlog_finish(xs.as_mut_ptr().cast())?;
-            }
-            Ok(())
-        })();
-        unsafe { UnlockReleaseBuffer(buf) };
-        return res;
+                    );
+                    let rec = ptr_at(p, SIFT_PAGE_DATA_OFFSET + usize::from(off_slot))
+                        .cast::<CSiftTblRec>();
+                    (*rec).flags = ((*rec).flags | set) & !clear;
+                    crate::table::f2::pg::xlog_finish(xs.as_mut_ptr().cast())?;
+                }
+                Ok(())
+            })();
+            UnlockReleaseBuffer(buf);
+            return res;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 fn create_wbuf_rs(

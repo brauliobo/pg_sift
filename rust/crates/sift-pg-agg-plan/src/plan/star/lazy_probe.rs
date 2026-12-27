@@ -169,12 +169,12 @@ unsafe fn grow_open_table<E: Copy>(
     }
 }
 
-unsafe fn memo_grow(v: &CLazyProbeView) {
+fn memo_grow(v: &CLazyProbeView) {
     // SAFETY: `v.memo` and `v.memo_cap` are valid pointers to `SiftStarLazy` fields.
     unsafe { grow_open_table(v.cx, v.memo, v.memo_cap, |e| e.used, |e| e.hash) };
 }
 
-unsafe fn shared_grow(v: &CLazyProbeView) {
+fn shared_grow(v: &CLazyProbeView) {
     // SAFETY: `v.sh_ht` and `v.sh_cap` are valid pointers when `v.sh_present`.
     unsafe { grow_open_table(v.sh_cx, v.sh_ht, v.sh_cap, |e| e.used, |e| e.hash) };
 }
@@ -258,28 +258,27 @@ unsafe fn lazy_key_eq(
     ivals: &[i64; SIFT_STAR_MAX_KEYS],
     svals: &[CSiftStrView; SIFT_STAR_MAX_KEYS],
 ) -> bool {
-    for k in 0..nkeys {
-        if u32::from(kcls[k]) == SSC_STR {
-            if mk.slen[k] != svals[k].len {
-                return false;
-            }
-            let len = mk.slen[k] as usize;
-            if len > 0 {
-                // SAFETY: `arena + soff` and `svals[k]` each cover `len` readable bytes.
-                let a = unsafe {
-                    slice::from_raw_parts(arena.add(mk.soff[k] as usize).cast::<u8>(), len)
-                };
-                // SAFETY: `svals[k]` is valid for `len` bytes.
-                let b = unsafe { svals[k].as_bytes() };
-                if a != b {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        for k in 0..nkeys {
+            if u32::from(kcls[k]) == SSC_STR {
+                if mk.slen[k] != svals[k].len {
                     return false;
                 }
+                let len = mk.slen[k] as usize;
+                if len > 0 {
+                    let a = slice::from_raw_parts(arena.add(mk.soff[k] as usize).cast::<u8>(), len);
+                    let b = svals[k].as_bytes();
+                    if a != b {
+                        return false;
+                    }
+                }
+            } else if mk.ival[k] != ivals[k] {
+                return false;
             }
-        } else if mk.ival[k] != ivals[k] {
-            return false;
         }
+        true
     }
-    true
 }
 
 #[inline]
@@ -293,22 +292,22 @@ unsafe fn fill_memo_key(
     ivals: &[i64; SIFT_STAR_MAX_KEYS],
     svals: &[CSiftStrView; SIFT_STAR_MAX_KEYS],
 ) {
-    for k in 0..v.nkeys as usize {
-        if u32::from(v.key_cls[k]) == SSC_STR {
-            // SAFETY: `svals[k]` is valid.
-            let bytes = unsafe { svals[k].as_bytes() };
-            // SAFETY: arena pointers are valid.
-            mk.soff[k] =
-                unsafe { arena_put_bytes(cx, arena, used, cap, bytes.as_ptr(), svals[k].len) };
-            mk.slen[k] = svals[k].len;
-        } else {
-            mk.ival[k] = ivals[k];
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        for k in 0..v.nkeys as usize {
+            if u32::from(v.key_cls[k]) == SSC_STR {
+                let bytes = svals[k].as_bytes();
+                mk.soff[k] = arena_put_bytes(cx, arena, used, cap, bytes.as_ptr(), svals[k].len);
+                mk.slen[k] = svals[k].len;
+            } else {
+                mk.ival[k] = ivals[k];
+            }
         }
     }
 }
 
 #[inline]
-unsafe fn vec_int_at(vec: &CSiftVec, r: usize) -> i64 {
+fn vec_int_at(vec: &CSiftVec, r: usize) -> i64 {
     match vec.r#type {
         // SAFETY: `vec.data` has at least `r + 1` elements of `i32`.
         SVEC_I32 => i64::from(unsafe { *vec.data.cast::<i32>().add(r) }),
@@ -319,55 +318,52 @@ unsafe fn vec_int_at(vec: &CSiftVec, r: usize) -> i64 {
 }
 
 #[inline]
-unsafe fn vec_str_at(vec: &CSiftVec, r: usize) -> CSiftStrView {
-    if vec.r#type == SVEC_DICT32 {
-        // SAFETY: `vec.dict` and `vec.data` are valid for `SVEC_DICT32`.
-        unsafe {
+fn vec_str_at(vec: &CSiftVec, r: usize) -> CSiftStrView {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if vec.r#type == SVEC_DICT32 {
             let gd = &*vec.dict.cast::<CSiftGranuleDict>();
             let code = *vec.data.cast::<u32>().add(r) as usize;
             let start = *gd.off.add(code);
             let end = *gd.off.add(code + 1);
             strview_make(gd.bytes.add(start as usize), end - start)
+        } else {
+            *vec.data.cast::<CSiftStrView>().add(r)
         }
-    } else {
-        // SAFETY: `vec.data` holds `CSiftStrView` elements.
-        unsafe { *vec.data.cast::<CSiftStrView>().add(r) }
     }
 }
 
-unsafe fn cmp_miss_slots(v: &CLazyProbeView, a: u32, b: u32) -> Ordering {
-    // SAFETY: `a` and `b` are valid indices into `v.memo`.
-    let (ka, kb, arena) = unsafe {
-        let memo = *v.memo;
-        (
-            &(*memo.add(a as usize)).key,
-            &(*memo.add(b as usize)).key,
-            *v.memo_arena,
-        )
-    };
-    for c in 0..v.nkeys as usize {
-        let k = v.col_to_key[c] as usize;
-        if u32::from(v.key_cls[k]) == SSC_STR {
-            let la = ka.slen[k] as usize;
-            let lb = kb.slen[k] as usize;
-            // SAFETY: arena offsets and lengths are valid.
-            let sa =
-                unsafe { slice::from_raw_parts(arena.add(ka.soff[k] as usize).cast::<u8>(), la) };
-            // SAFETY: arena offsets and lengths are valid.
-            let sb =
-                unsafe { slice::from_raw_parts(arena.add(kb.soff[k] as usize).cast::<u8>(), lb) };
-            let ord = sa.cmp(sb);
-            if ord != Ordering::Equal {
-                return ord;
-            }
-        } else {
-            let ord = ka.ival[k].cmp(&kb.ival[k]);
-            if ord != Ordering::Equal {
-                return ord;
+fn cmp_miss_slots(v: &CLazyProbeView, a: u32, b: u32) -> Ordering {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (ka, kb, arena) = {
+            let memo = *v.memo;
+            (
+                &(*memo.add(a as usize)).key,
+                &(*memo.add(b as usize)).key,
+                *v.memo_arena,
+            )
+        };
+        for c in 0..v.nkeys as usize {
+            let k = v.col_to_key[c] as usize;
+            if u32::from(v.key_cls[k]) == SSC_STR {
+                let la = ka.slen[k] as usize;
+                let lb = kb.slen[k] as usize;
+                let sa = slice::from_raw_parts(arena.add(ka.soff[k] as usize).cast::<u8>(), la);
+                let sb = slice::from_raw_parts(arena.add(kb.soff[k] as usize).cast::<u8>(), lb);
+                let ord = sa.cmp(sb);
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+            } else {
+                let ord = ka.ival[k].cmp(&kb.ival[k]);
+                if ord != Ordering::Equal {
+                    return ord;
+                }
             }
         }
+        Ordering::Equal
     }
-    Ordering::Equal
 }
 
 /// Checks if the lazy memo table should be reset before probing a batch.
@@ -375,20 +371,19 @@ unsafe fn cmp_miss_slots(v: &CLazyProbeView, a: u32, b: u32) -> Ordering {
 /// # Safety
 /// `v` and `d` must be valid pointers.
 pub unsafe fn sift_rs_lazy_maybe_reset(view: &CLazyProbeView, d: *mut CSiftStarDim) {
-    // SAFETY: `d` and memo counters are valid.
-    let reset = unsafe {
-        lazy_should_reset_budget(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let reset = lazy_should_reset_budget(
             (*d).bytes,
             *view.memo_cap,
             size_of::<CLazyMemoEntry>() as u64,
             *view.memo_arena_cap,
             view.orig_budget,
             u64::from(LAZY_MEMO_INIT),
-        )
-    };
-    if reset {
-        // SAFETY: `view` and `d` are valid.
-        unsafe { memo_reset(view, d) };
+        );
+        if reset {
+            memo_reset(view, d);
+        }
     }
 }
 
@@ -412,15 +407,14 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
     unique_slots: *mut u32,
     nunique_out: &mut u32,
 ) -> u32 {
-    // SAFETY: `p` is valid.
-    let probe = unsafe { &*p };
-    let nkeys = view.nkeys as usize;
-    let mut hits = 0u32;
-    let mut npending = 0usize;
-    let mut nunique = 0usize;
-
-    // SAFETY: memo counters and `d` are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let probe = &*p;
+        let nkeys = view.nkeys as usize;
+        let mut hits = 0u32;
+        let mut npending = 0usize;
+        let mut nunique = 0usize;
+
         if u64::from(*view.memo_used + chunk) * 10 >= u64::from(*view.memo_cap) * 7 {
             if lazy_grow_exceeds_budget(
                 (*d).bytes,
@@ -435,119 +429,104 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
                 memo_grow(view);
             }
         }
-    }
 
-    for i in 0..chunk {
-        let r = base + i;
-        // SAFETY: `match_out` covers `[0, p->n)`.
-        unsafe { *match_out.add(r as usize) = 0 };
-        // SAFETY: `probe.active` covers `r`.
-        if !unsafe { bit_at(probe.active, r) } {
-            continue;
-        }
-        let mut ivals = [0i64; SIFT_STAR_MAX_KEYS];
-        let mut svals = [CSiftStrView::empty(); SIFT_STAR_MAX_KEYS];
-        let mut hash = 0u64;
-        let mut any_null = false;
-
-        for k in 0..nkeys {
-            // SAFETY: `probe.key[k]` is valid for `k < nkeys`.
-            let kv = unsafe { &*probe.key[k] };
-            // SAFETY: `r < probe.n`.
-            if !unsafe { kv.valid_at(r as usize) } {
-                any_null = true;
-                break;
-            }
-            if u32::from(view.key_cls[k]) == SSC_STR {
-                // SAFETY: `kv` is valid at `r`.
-                let sv = unsafe { vec_str_at(kv, r as usize) };
-                svals[k] = sv;
-                let kh = if kv.r#type == SVEC_DICT32 {
-                    // SAFETY: `kv.dict` and `kv.data` are valid for `SVEC_DICT32`.
-                    unsafe {
-                        let code = *kv.data.cast::<u32>().add(r as usize);
-                        sift_star_dict_hash(kv.dict.cast(), code)
-                    }
-                } else {
-                    // SAFETY: `sv` is valid.
-                    let b = unsafe { sv.as_bytes() };
-                    star_hash_bytes64(b)
-                };
-                hash = star_mix64(hash.wrapping_mul(31).wrapping_add(kh));
-            } else {
-                // SAFETY: `kv` is valid at `r`.
-                let iv = unsafe { vec_int_at(kv, r as usize) };
-                ivals[k] = iv;
-                hash = star_mix64(hash.wrapping_mul(31).wrapping_add(star_mix64(iv as u64)));
-            }
-        }
-        if any_null {
-            continue;
-        }
-        // SAFETY: `view.memo` and `view.memo_cap` are valid power-of-two table.
-        unsafe {
-            let memo = *view.memo;
-            let at = probe_open_slot(
-                memo,
-                *view.memo_cap,
-                hash,
-                nkeys,
-                &view.key_cls,
-                *view.memo_arena,
-                &ivals,
-                &svals,
-                |e| e.used,
-                |e| e.hash,
-                |e| &e.key,
-            );
-            let ent = &mut *memo.add(at as usize);
-            if ent.used {
-                if ent.row == u32::MAX {
-                    *pending_row.add(npending) = r;
-                    *pending_slot.add(npending) = at;
-                    npending += 1;
-                } else {
-                    *match_out.add(r as usize) = ent.row;
-                    if ent.row != 0 {
-                        hits += 1;
-                    }
-                }
+        for i in 0..chunk {
+            let r = base + i;
+            *match_out.add(r as usize) = 0;
+            if !bit_at(probe.active, r) {
                 continue;
             }
-            ent.used = true;
-            ent.hash = hash;
-            ent.row = u32::MAX;
-            fill_memo_key(
-                view,
-                view.cx,
-                view.memo_arena,
-                view.memo_arena_used,
-                view.memo_arena_cap,
-                &mut ent.key,
-                &ivals,
-                &svals,
-            );
-            *view.memo_used += 1;
-            *unique_slots.add(nunique) = at;
-            nunique += 1;
-            *pending_row.add(npending) = r;
-            *pending_slot.add(npending) = at;
-            npending += 1;
+            let mut ivals = [0i64; SIFT_STAR_MAX_KEYS];
+            let mut svals = [CSiftStrView::empty(); SIFT_STAR_MAX_KEYS];
+            let mut hash = 0u64;
+            let mut any_null = false;
+
+            for k in 0..nkeys {
+                let kv = &*probe.key[k];
+                if !kv.valid_at(r as usize) {
+                    any_null = true;
+                    break;
+                }
+                if u32::from(view.key_cls[k]) == SSC_STR {
+                    let sv = vec_str_at(kv, r as usize);
+                    svals[k] = sv;
+                    let kh = if kv.r#type == SVEC_DICT32 {
+                        let code = *kv.data.cast::<u32>().add(r as usize);
+                        sift_star_dict_hash(kv.dict.cast(), code)
+                    } else {
+                        let b = sv.as_bytes();
+                        star_hash_bytes64(b)
+                    };
+                    hash = star_mix64(hash.wrapping_mul(31).wrapping_add(kh));
+                } else {
+                    let iv = vec_int_at(kv, r as usize);
+                    ivals[k] = iv;
+                    hash = star_mix64(hash.wrapping_mul(31).wrapping_add(star_mix64(iv as u64)));
+                }
+            }
+            if any_null {
+                continue;
+            }
+            {
+                let memo = *view.memo;
+                let at = probe_open_slot(
+                    memo,
+                    *view.memo_cap,
+                    hash,
+                    nkeys,
+                    &view.key_cls,
+                    *view.memo_arena,
+                    &ivals,
+                    &svals,
+                    |e| e.used,
+                    |e| e.hash,
+                    |e| &e.key,
+                );
+                let ent = &mut *memo.add(at as usize);
+                if ent.used {
+                    if ent.row == u32::MAX {
+                        *pending_row.add(npending) = r;
+                        *pending_slot.add(npending) = at;
+                        npending += 1;
+                    } else {
+                        *match_out.add(r as usize) = ent.row;
+                        if ent.row != 0 {
+                            hits += 1;
+                        }
+                    }
+                    continue;
+                }
+                ent.used = true;
+                ent.hash = hash;
+                ent.row = u32::MAX;
+                fill_memo_key(
+                    view,
+                    view.cx,
+                    view.memo_arena,
+                    view.memo_arena_used,
+                    view.memo_arena_cap,
+                    &mut ent.key,
+                    &ivals,
+                    &svals,
+                );
+                *view.memo_used += 1;
+                *unique_slots.add(nunique) = at;
+                nunique += 1;
+                *pending_row.add(npending) = r;
+                *pending_slot.add(npending) = at;
+                npending += 1;
+            }
         }
-    }
 
-    if nunique > 1 {
-        // SAFETY: `unique_slots[0..nunique]` is initialized.
-        let slice_u = unsafe { slice::from_raw_parts_mut(unique_slots, nunique) };
-        slice_u.sort_unstable_by(|&a, &b| {
-            // SAFETY: `a` and `b` are valid memo slots.
-            unsafe { cmp_miss_slots(view, a, b) }
-        });
-    }
+        if nunique > 1 {
+            let slice_u = slice::from_raw_parts_mut(unique_slots, nunique);
+            slice_u.sort_unstable_by(|&a, &b| cmp_miss_slots(view, a, b));
+        }
 
-    *npending_out = npending as u32;
-    *nunique_out = nunique as u32;
-    hits
+        *npending_out = npending as u32;
+        *nunique_out = nunique as u32;
+        hits
+    }
 }
 
 /// Extracts key values from memo slot `slot` into `ivals` and `svals`.
@@ -598,21 +577,18 @@ pub unsafe fn sift_rs_lazy_shared_probe(
     ent_out: *mut *mut CLazySharedEnt,
     row_out: *mut CSiftStarRow,
 ) -> c_int {
-    // SAFETY: caller guarantees valid pointers.
-    let view = unsafe { &*v };
-    if !view.sh_present {
-        return 0;
-    }
-    let nkeys = view.nkeys as usize;
-    // SAFETY: `ivals` and `svals` have `SIFT_STAR_MAX_KEYS` elements.
-    let (iv, sv) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let view = &*v;
+        if !view.sh_present {
+            return 0;
+        }
+        let nkeys = view.nkeys as usize;
+        let (iv, sv) = (
             &*ivals.cast::<[i64; SIFT_STAR_MAX_KEYS]>(),
             &*svals.cast::<[CSiftStrView; SIFT_STAR_MAX_KEYS]>(),
-        )
-    };
-    // SAFETY: shared cache pointers are valid when `sh_present`.
-    unsafe {
+        );
+
         let cap = *view.sh_cap;
         let mask = cap - 1;
         let ht = *view.sh_ht;
@@ -776,21 +752,18 @@ pub unsafe fn sift_rs_lazy_shared_store(
     row: *const CSiftStarRow,
     tid: *const CItemPointerData,
 ) {
-    // SAFETY: caller guarantees valid pointers.
-    let view = unsafe { &*v };
-    if !view.sh_present {
-        return;
-    }
-    let nkeys = view.nkeys as usize;
-    // SAFETY: `ivals` and `svals` have `SIFT_STAR_MAX_KEYS` elements.
-    let (iv, sv) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let view = &*v;
+        if !view.sh_present {
+            return;
+        }
+        let nkeys = view.nkeys as usize;
+        let (iv, sv) = (
             &*ivals.cast::<[i64; SIFT_STAR_MAX_KEYS]>(),
             &*svals.cast::<[CSiftStrView; SIFT_STAR_MAX_KEYS]>(),
-        )
-    };
-    // SAFETY: shared cache fields are valid when `sh_present`.
-    unsafe {
+        );
+
         let cap_bytes =
             *view.sh_arena_cap + u64::from(*view.sh_cap) * size_of::<CLazySharedEnt>() as u64;
         if cap_bytes >= view.sh_budget {

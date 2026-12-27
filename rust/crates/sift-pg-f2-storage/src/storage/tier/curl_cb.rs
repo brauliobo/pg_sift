@@ -72,7 +72,7 @@ unsafe extern "C" {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_curl_c_interrupt_pending() -> bool {
+pub(crate) fn sift_curl_c_interrupt_pending() -> bool {
     unsafe { sift_curl_c_ctl(0, ptr::null_mut()) != 0 }
 }
 
@@ -131,9 +131,7 @@ pub unsafe extern "C" fn sift_tier_curl_write_cb(
     } else if !r.dst.is_null() && x.hdr_status / 100 != 2 {
         return n as usize;
     } else if !r.dst.is_null() && r.received + n <= r.dst_cap {
-        unsafe {
-            ptr::copy_nonoverlapping(ptr, r.dst.add(r.received as usize), n as usize);
-        }
+        unsafe { ptr::copy_nonoverlapping(ptr, r.dst.add(r.received as usize), n as usize) };
     } else if !r.dst.is_null() {
         x.overflow = true;
         return 0;
@@ -216,83 +214,81 @@ pub(crate) unsafe fn curl_set_options(
     x: *mut CCurlXferData,
     hdrs: *mut c_void,
 ) -> c_int {
-    let req = unsafe { &*r };
-    let body_bytes = if !req.upload.is_null() {
-        unsafe { (*req.upload.cast::<CSiftTierSrc>()).len }
-    } else {
-        req.dst_cap
-    };
-    let secs = curl_timeout_secs(req.cleanup, body_bytes);
-    let lopts: [(c_int, i64); 8] = [
-        (SC_FOLLOWLOCATION, 0),
-        (SC_PROTOCOLS, SC_PROTO_HTTP_HTTPS),
-        (SC_NOSIGNAL, 1),
-        (SC_CONNECTTIMEOUT, 10),
-        (SC_LOW_SPEED_LIMIT, 1),
-        (SC_LOW_SPEED_TIME, 60),
-        (SC_TIMEOUT, secs),
-        (SC_NOPROGRESS, 0),
-    ];
-    let popts: [(c_int, *const c_void); 9] = [
-        (SC_URL, req.url.cast()),
-        (SC_USERAGENT, c"pg_sift-tier".as_ptr().cast()),
-        (SC_HTTPHEADER, hdrs),
-        (SC_WRITEFUNCTION, sift_tier_curl_write_cb as *const c_void),
-        (SC_WRITEDATA, x.cast()),
-        (SC_HEADERFUNCTION, curl_header_cb as *const c_void),
-        (SC_HEADERDATA, x.cast()),
-        (SC_XFERINFOFUNCTION, curl_progress_cb as *const c_void),
-        (SC_XFERINFODATA, x.cast()),
-    ];
-    for (opt, val) in lopts {
-        let rc = unsafe { sift_curl_c_setopt(c, easy, 0, opt, val, ptr::null()) };
-        if rc != SC_OK {
-            return rc;
-        }
-    }
-    for (opt, val) in popts {
-        let rc = unsafe { sift_curl_c_setopt(c, easy, 1, opt, 0, val) };
-        if rc != SC_OK {
-            return rc;
-        }
-    }
-    let method = unsafe { CStr::from_ptr(req.method) }.to_bytes();
-    if method == b"HEAD" {
-        return unsafe { sift_curl_c_setopt(c, easy, 0, SC_NOBODY, 1, ptr::null()) };
-    }
-    if method == b"DELETE" {
-        return unsafe {
-            sift_curl_c_setopt(c, easy, 1, SC_CUSTOMREQUEST, 0, c"DELETE".as_ptr().cast())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let req = &*r;
+        let body_bytes = if !req.upload.is_null() {
+            (*req.upload.cast::<CSiftTierSrc>()).len
+        } else {
+            req.dst_cap
         };
-    }
-    let mut rc = SC_OK;
-    if !req.upload.is_null() {
-        let len = unsafe { (*req.upload.cast::<CSiftTierSrc>()).len as i64 };
-        rc = unsafe { sift_curl_c_setopt(c, easy, 0, SC_UPLOAD, 1, ptr::null()) };
-        if rc == SC_OK {
-            rc = unsafe { sift_curl_c_setopt(c, easy, 2, SC_INFILESIZE_LARGE, len, ptr::null()) };
+        let secs = curl_timeout_secs(req.cleanup, body_bytes);
+        let lopts: [(c_int, i64); 8] = [
+            (SC_FOLLOWLOCATION, 0),
+            (SC_PROTOCOLS, SC_PROTO_HTTP_HTTPS),
+            (SC_NOSIGNAL, 1),
+            (SC_CONNECTTIMEOUT, 10),
+            (SC_LOW_SPEED_LIMIT, 1),
+            (SC_LOW_SPEED_TIME, 60),
+            (SC_TIMEOUT, secs),
+            (SC_NOPROGRESS, 0),
+        ];
+        let popts: [(c_int, *const c_void); 9] = [
+            (SC_URL, req.url.cast()),
+            (SC_USERAGENT, c"pg_sift-tier".as_ptr().cast()),
+            (SC_HTTPHEADER, hdrs),
+            (SC_WRITEFUNCTION, sift_tier_curl_write_cb as *const c_void),
+            (SC_WRITEDATA, x.cast()),
+            (SC_HEADERFUNCTION, curl_header_cb as *const c_void),
+            (SC_HEADERDATA, x.cast()),
+            (SC_XFERINFOFUNCTION, curl_progress_cb as *const c_void),
+            (SC_XFERINFODATA, x.cast()),
+        ];
+        for (opt, val) in lopts {
+            let rc = sift_curl_c_setopt(c, easy, 0, opt, val, ptr::null());
+            if rc != SC_OK {
+                return rc;
+            }
         }
-        if rc == SC_OK {
-            rc = unsafe {
-                sift_curl_c_setopt(
+        for (opt, val) in popts {
+            let rc = sift_curl_c_setopt(c, easy, 1, opt, 0, val);
+            if rc != SC_OK {
+                return rc;
+            }
+        }
+        let method = CStr::from_ptr(req.method).to_bytes();
+        if method == b"HEAD" {
+            return sift_curl_c_setopt(c, easy, 0, SC_NOBODY, 1, ptr::null());
+        }
+        if method == b"DELETE" {
+            return sift_curl_c_setopt(c, easy, 1, SC_CUSTOMREQUEST, 0, c"DELETE".as_ptr().cast());
+        }
+        let mut rc = SC_OK;
+        if !req.upload.is_null() {
+            let len = (*req.upload.cast::<CSiftTierSrc>()).len as i64;
+            rc = sift_curl_c_setopt(c, easy, 0, SC_UPLOAD, 1, ptr::null());
+            if rc == SC_OK {
+                rc = sift_curl_c_setopt(c, easy, 2, SC_INFILESIZE_LARGE, len, ptr::null());
+            }
+            if rc == SC_OK {
+                rc = sift_curl_c_setopt(
                     c,
                     easy,
                     1,
                     SC_READFUNCTION,
                     0,
                     curl_read_cb as *const c_void,
-                )
-            };
+                );
+            }
+            if rc == SC_OK {
+                rc = sift_curl_c_setopt(c, easy, 1, SC_READDATA, 0, x.cast());
+            }
         }
-        if rc == SC_OK {
-            rc = unsafe { sift_curl_c_setopt(c, easy, 1, SC_READDATA, 0, x.cast()) };
+        if rc == SC_OK && method == b"POST" {
+            rc = sift_curl_c_setopt(c, easy, 1, SC_CUSTOMREQUEST, 0, c"POST".as_ptr().cast());
         }
+        rc
     }
-    if rc == SC_OK && method == b"POST" {
-        rc =
-            unsafe { sift_curl_c_setopt(c, easy, 1, SC_CUSTOMREQUEST, 0, c"POST".as_ptr().cast()) };
-    }
-    rc
 }
 
 pub(crate) unsafe fn curl_response_code(c: *mut CSiftCurl, easy: *mut c_void) -> c_long {

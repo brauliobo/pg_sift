@@ -175,61 +175,63 @@ pub(crate) unsafe fn members_cubes_scan_rust(
     ws: *const bool,
     out: *mut SiftScopeCubeAccC,
 ) {
-    let p = unsafe { &*p_ptr };
-    let (sc, store) = unsafe { (&*p.sc.cast::<CScopeCfgFull>(), &*p.store.cast::<CF2Store>()) };
-    let mem = sc.mem;
-    let out_cx = sift_host_current_mcxt().cast::<c_void>();
-    if !mem.is_null() {
-        unsafe { sift_f2s_mem_hold(mem.cast()) };
-    }
-    let mut vals = [CColVal {
-        v: 0,
-        len: 0,
-        ..unsafe { core::mem::zeroed() }
-    }; SIFT_SCOPE_MEMBERS_BATCH];
-    for i in 0..(n as usize).min(SIFT_SCOPE_MEMBERS_BATCH) {
-        unsafe { sift_scube_init(out.add(i), sc.shape) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = &*p_ptr;
+        let (sc, store) = (&*p.sc.cast::<CScopeCfgFull>(), &*p.store.cast::<CF2Store>());
+        let mem = sc.mem;
+        let out_cx = sift_host_current_mcxt().cast::<c_void>();
         if !mem.is_null() {
-            let mut slen = 0u32;
-            let s = unsafe { sift_f2s_mem_bytes(mem.cast(), *members.add(i), &mut slen) };
-            vals[i].v = s as usize as u64;
-            vals[i].len = slen;
-        } else {
-            vals[i].v = unsafe { *members.add(i) } as u64;
+            sift_f2s_mem_hold(mem.cast());
         }
-    }
-    let mut tm = CF2TimeWin {
-        ruse: [false; 2],
-        _pad: [0; 6],
-        lo: [0; 2],
-        hi: [0; 2],
-    };
-    if !span.all && sc.time_leaf >= 0 {
-        let (mut tc0, mut tc1, mut _tc) = (0i32, 0i32, 0i32);
-        unsafe { sift_pg_w5a_store_time_cols(p.store.cast(), &mut tc0, &mut tc1, &mut _tc) };
-        let tcs = [tc0, tc1];
-        for i in 0..2 {
-            if tcs[i] - 1 == sc.time_leaf {
-                tm.ruse[i] = true;
-                tm.lo[i] = if span.lo == i64::MIN {
-                    i64::MIN
-                } else {
-                    span.lo / sc.time_unit
-                };
-                tm.hi[i] = if span.hi_open {
-                    i64::MAX
-                } else {
-                    span.hi / sc.time_unit
-                };
+        let mut vals = [CColVal {
+            v: 0,
+            len: 0,
+            ..core::mem::zeroed()
+        }; SIFT_SCOPE_MEMBERS_BATCH];
+        for i in 0..(n as usize).min(SIFT_SCOPE_MEMBERS_BATCH) {
+            sift_scube_init(out.add(i), sc.shape);
+            if !mem.is_null() {
+                let mut slen = 0u32;
+                let s = sift_f2s_mem_bytes(mem.cast(), *members.add(i), &mut slen);
+                vals[i].v = s as usize as u64;
+                vals[i].len = slen;
+            } else {
+                vals[i].v = (*members.add(i)) as u64;
             }
         }
-    }
-    let mut f_buf = [0u64; 39];
-    let mut keys_buf = [0u64; 227];
-    let mut plan_buf = [0u64; 171];
-    let mut kp_ok = false;
-    let mut cx = ptr::null_mut();
-    unsafe {
+        let mut tm = CF2TimeWin {
+            ruse: [false; 2],
+            _pad: [0; 6],
+            lo: [0; 2],
+            hi: [0; 2],
+        };
+        if !span.all && sc.time_leaf >= 0 {
+            let (mut tc0, mut tc1, mut _tc) = (0i32, 0i32, 0i32);
+            sift_pg_w5a_store_time_cols(p.store.cast(), &mut tc0, &mut tc1, &mut _tc);
+            let tcs = [tc0, tc1];
+            for i in 0..2 {
+                if tcs[i] - 1 == sc.time_leaf {
+                    tm.ruse[i] = true;
+                    tm.lo[i] = if span.lo == i64::MIN {
+                        i64::MIN
+                    } else {
+                        span.lo / sc.time_unit
+                    };
+                    tm.hi[i] = if span.hi_open {
+                        i64::MAX
+                    } else {
+                        span.hi / sc.time_unit
+                    };
+                }
+            }
+        }
+        let mut f_buf = [0u64; 39];
+        let mut keys_buf = [0u64; 227];
+        let mut plan_buf = [0u64; 171];
+        let mut kp_ok = false;
+        let mut cx = ptr::null_mut();
+
         pg_rs_call(p.rel, |eb| {
             crate::try_status!(sift_pg_mcxt_create(
                 out_cx.cast(),
@@ -251,30 +253,33 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                 eb,
             )
         });
-    }
-    if kp_ok {
-        let def = unsafe { (*store.schema).cols.add(sc.member_leaf as usize) }.cast::<c_void>();
-        for i in 0..p.n.max(0) as usize {
-            let s_ptr = unsafe { p.s.add(i) };
-            let s = unsafe { &*s_ptr.cast::<CScopeSlotFull>() };
-            if s.part_gen == 0
-                || (!ws.is_null() && !unsafe { *ws.add(i) })
-                || !unsafe { sift_pg_w5a_part_overlaps(&s.d, keys_buf.as_ptr().cast()) }
-                || !unsafe { sift_f2_part_meets_time((&raw const s.d).cast(), &tm) }
-            {
-                continue;
-            }
-            let old = unsafe { sift_pg_mcxt_switch(cx) };
-            let lf = unsafe { sift_f2s_slot_phys(p_ptr, s_ptr, sc.member_leaf) };
-            let part = unsafe { slot_part_open(p_ptr, s_ptr) };
-            if lf >= 0 {
-                let mut sp_buf = [0u64; 17];
-                let local_span = [[s.phys_first, s.phys_first + s.ng]];
-                let (mut items, mut ns) = (local_span.as_ptr(), 1i32);
-                let mut used_spans = false;
-                if s.map.is_null() {
-                    used_spans = true;
-                    unsafe {
+
+        if kp_ok {
+            let def = (*store.schema)
+                .cols
+                .add(sc.member_leaf as usize)
+                .cast::<c_void>();
+            for i in 0..p.n.max(0) as usize {
+                let s_ptr = p.s.add(i);
+                let s = &*s_ptr.cast::<CScopeSlotFull>();
+                if s.part_gen == 0
+                    || (!ws.is_null() && !*ws.add(i))
+                    || !sift_pg_w5a_part_overlaps(&s.d, keys_buf.as_ptr().cast())
+                    || !sift_f2_part_meets_time((&raw const s.d).cast(), &tm)
+                {
+                    continue;
+                }
+                let old = sift_pg_mcxt_switch(cx);
+                let lf = sift_f2s_slot_phys(p_ptr, s_ptr, sc.member_leaf);
+                let part = slot_part_open(p_ptr, s_ptr);
+                if lf >= 0 {
+                    let mut sp_buf = [0u64; 17];
+                    let local_span = [[s.phys_first, s.phys_first + s.ng]];
+                    let (mut items, mut ns) = (local_span.as_ptr(), 1i32);
+                    let mut used_spans = false;
+                    if s.map.is_null() {
+                        used_spans = true;
+
                         pg_rs_call(p.rel, |eb| {
                             sift_pg_mc_gran_spans(
                                 p.rel,
@@ -289,10 +294,10 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                             )
                         });
                     }
-                }
-                if ns > 0 {
-                    let (mut sk, mut q, mut skip_all) = (ptr::null_mut(), ptr::null_mut(), false);
-                    unsafe {
+                    if ns > 0 {
+                        let (mut sk, mut q, mut skip_all) =
+                            (ptr::null_mut(), ptr::null_mut(), false);
+
                         pg_rs_call(p.rel, |eb| {
                             sift_pg_mc_skip_open(
                                 p.rel,
@@ -309,40 +314,36 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                 eb,
                             )
                         });
-                    }
-                    if !skip_all {
-                        let gdir = if mem.is_null() {
-                            unsafe { sift_f2s_slot_gdir(p_ptr, s_ptr) }
-                        } else {
-                            ptr::null()
-                        };
-                        // SAFETY: `items` covers the input range.
-                        for &seg in unsafe { sift_pg_base::guard::opt_slice(items, ns as usize) } {
-                            let lo = seg[0].max(s.phys_first);
-                            let hi = seg[1].min(s.phys_first + s.ng);
-                            for g in lo..hi {
-                                if !span.all {
-                                    let tz = unsafe {
-                                        sift_f2s_slot_zone(p_ptr, s_ptr, sc.time_leaf, g)
-                                    };
-                                    if (tz.flags & SIFT_ZONE_NONE) != 0
-                                        || !sift_rs_f2b_span_meets_scaled(
-                                            span,
-                                            tz.lo_bits as i64,
-                                            tz.hi_bits as i64,
-                                            sc.time_unit,
-                                        )
-                                    {
-                                        continue;
+
+                        if !skip_all {
+                            let gdir = if mem.is_null() {
+                                sift_f2s_slot_gdir(p_ptr, s_ptr)
+                            } else {
+                                ptr::null()
+                            };
+                            for &seg in sift_pg_base::guard::opt_slice(items, ns as usize) {
+                                let lo = seg[0].max(s.phys_first);
+                                let hi = seg[1].min(s.phys_first + s.ng);
+                                for g in lo..hi {
+                                    if !span.all {
+                                        let tz = sift_f2s_slot_zone(p_ptr, s_ptr, sc.time_leaf, g);
+                                        if (tz.flags & SIFT_ZONE_NONE) != 0
+                                            || !sift_rs_f2b_span_meets_scaled(
+                                                span,
+                                                tz.lo_bits as i64,
+                                                tz.hi_bits as i64,
+                                                sc.time_unit,
+                                            )
+                                        {
+                                            continue;
+                                        }
                                     }
-                                }
-                                if mem.is_null() {
-                                    let mz = unsafe {
-                                        sift_f2s_slot_zone(p_ptr, s_ptr, sc.member_leaf, g)
-                                    };
-                                    let nrows = unsafe { (*gdir.add(g as usize)).nrows };
-                                    let mut is_none = false;
-                                    unsafe {
+                                    if mem.is_null() {
+                                        let mz =
+                                            sift_f2s_slot_zone(p_ptr, s_ptr, sc.member_leaf, g);
+                                        let nrows = (*gdir.add(g as usize)).nrows;
+                                        let mut is_none = false;
+
                                         pg_rs_call(p.rel, |eb| {
                                             sift_pg_mc_zone_verdict(
                                                 def,
@@ -356,14 +357,14 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                                 eb,
                                             )
                                         });
+
+                                        if is_none {
+                                            continue;
+                                        }
                                     }
-                                    if is_none {
-                                        continue;
-                                    }
-                                }
-                                if !q.is_null() {
-                                    let mut pruned = false;
-                                    unsafe {
+                                    if !q.is_null() {
+                                        let mut pruned = false;
+
                                         pg_rs_call(p.rel, |eb| {
                                             sift_pg_mc_skip_probe(
                                                 p.rel,
@@ -374,17 +375,15 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                                 &mut pruned,
                                                 eb,
                                             )
-                                        })
-                                    };
-                                    if pruned {
-                                        continue;
+                                        });
+                                        if pruned {
+                                            continue;
+                                        }
                                     }
-                                }
-                                let mut gn = ptr::null();
-                                let ngn =
-                                    unsafe { sift_f2s_granule_excl(p_ptr, s_ptr, g, &mut gn) };
-                                let mut gcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
-                                unsafe {
+                                    let mut gn = ptr::null();
+                                    let ngn = sift_f2s_granule_excl(p_ptr, s_ptr, g, &mut gn);
+                                    let mut gcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
+
                                     pg_rs_call(p.rel, |eb| match reset_parts_gcx(p_ptr, eb) {
                                         Ok(c) => {
                                             gcx = c;
@@ -392,10 +391,10 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                         }
                                         Err(st) => st,
                                     });
-                                }
-                                let g_old = unsafe { sift_pg_mcxt_switch(gcx) };
-                                let mut r: CScopeRowsFull = unsafe { core::mem::zeroed() };
-                                unsafe {
+
+                                    let g_old = sift_pg_mcxt_switch(gcx);
+                                    let mut r: CScopeRowsFull = core::mem::zeroed();
+
                                     sift_f2s_decode_cols(
                                         p_ptr,
                                         s_ptr,
@@ -404,13 +403,11 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                         0,
                                         SIFT_F2S_NEED_MEMBER,
                                         &mut r,
-                                    )
-                                };
-                                let mut sm = vec![0i64; (r.n as usize).max(1)];
-                                let mut rw = [0u16; SIFT_GRANULE_ROWS];
-                                let mut ow = [0u16; SIFT_GRANULE_ROWS];
-                                let nr = unsafe {
-                                    sift_rs_f2b_match_member_batch(
+                                    );
+                                    let mut sm = vec![0i64; (r.n as usize).max(1)];
+                                    let mut rw = [0u16; SIFT_GRANULE_ROWS];
+                                    let mut ow = [0u16; SIFT_GRANULE_ROWS];
+                                    let nr = sift_rs_f2b_match_member_batch(
                                         members,
                                         n,
                                         r.member,
@@ -422,11 +419,9 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                         sm.as_mut_ptr(),
                                         rw.as_mut_ptr(),
                                         ow.as_mut_ptr(),
-                                    )
-                                };
-                                let mut zeros = Vec::new();
-                                if nr > 0 {
-                                    unsafe {
+                                    );
+                                    let mut zeros = Vec::new();
+                                    if nr > 0 {
                                         sift_f2s_decode_cols(
                                             p_ptr,
                                             s_ptr,
@@ -436,23 +431,20 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                             SIFT_F2S_NEED_ALL & !SIFT_F2S_NEED_MEMBER,
                                             &mut r,
                                         );
+
+                                        zeros.resize(nr as usize, 0u8);
+                                        r.member = sm.as_ptr();
+                                        r.member_null = zeros.as_ptr();
                                     }
-                                    zeros.resize(nr as usize, 0u8);
-                                    r.member = sm.as_ptr();
-                                    r.member_null = zeros.as_ptr();
-                                }
-                                let _ = unsafe { sift_pg_mcxt_switch(out_cx.cast()) };
-                                for (ri, &owner) in ow[..nr as usize].iter().enumerate() {
-                                    if span.all
-                                        || unsafe {
-                                            span_has(
+                                    let _ = sift_pg_mcxt_switch(out_cx.cast());
+                                    for (ri, &owner) in ow[..nr as usize].iter().enumerate() {
+                                        if span.all
+                                            || span_has(
                                                 &span,
                                                 *r.time.add(ri),
                                                 *r.time_null.add(ri) != 0,
                                             )
-                                        }
-                                    {
-                                        unsafe {
+                                        {
                                             sift_scube_add_row(
                                                 out.add(usize::from(owner)),
                                                 &r,
@@ -462,23 +454,23 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                             );
                                         }
                                     }
+                                    let _ = sift_pg_mcxt_switch(g_old);
                                 }
-                                let _ = unsafe { sift_pg_mcxt_switch(g_old) };
                             }
                         }
                     }
+                    if used_spans {
+                        sift_pg_mc_spans_release(sp_buf.as_mut_ptr().cast());
+                    }
                 }
-                if used_spans {
-                    unsafe { sift_pg_mc_spans_release(sp_buf.as_mut_ptr().cast()) };
-                }
+                let _ = sift_pg_mcxt_switch(old);
+                pg_rs_call(p.rel, |eb| super::delta_rt::sift_host_pg_mcxt_reset(cx, eb));
             }
-            let _ = unsafe { sift_pg_mcxt_switch(old) };
-            unsafe { pg_rs_call(p.rel, |eb| super::delta_rt::sift_host_pg_mcxt_reset(cx, eb)) };
         }
-    }
-    unsafe { pg_rs_call(p.rel, |eb| sift_host_pg_mcxt_delete(cx, eb)) };
-    if !mem.is_null() {
-        unsafe { sift_f2s_mem_release(mem.cast()) };
+        pg_rs_call(p.rel, |eb| sift_host_pg_mcxt_delete(cx, eb));
+        if !mem.is_null() {
+            sift_f2s_mem_release(mem.cast());
+        }
     }
 }
 

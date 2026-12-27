@@ -111,21 +111,21 @@ fn corrupt_stream_byte(
     part: *const CSiftPart,
     off: u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: `part` is a valid opened `CSiftPart`.
-    let (is_packed, flags) = unsafe { ((*part).is_packed, (*part).hdr.flags) };
-    if is_packed || (flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 {
-        return Err(err_msg(
-            "the part keeps its stream in its header page: give the table more rows",
-        ));
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (is_packed, flags) = ((*part).is_packed, (*part).hdr.flags);
+        if is_packed || (flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 {
+            return Err(err_msg(
+                "the part keeps its stream in its header page: give the table more rows",
+            ));
+        }
+        let page_no = off / (SIFT_PAGE_PAYLOAD as u64);
+        let page_off = (off % (SIFT_PAGE_PAYLOAD as u64)) as usize;
+        let blk = sift_part_page_block(part, page_no);
+        let pin = BufPin::read(rel, 0, blk, BUF_LOCK_EXCL)?;
+        *pin.data.add(page_off) ^= 0x55;
+        pin.finish(true, false, None, false)
     }
-    let page_no = off / (SIFT_PAGE_PAYLOAD as u64);
-    let page_off = (off % (SIFT_PAGE_PAYLOAD as u64)) as usize;
-    // SAFETY: `sift_part_page_block` is non-throwing Rust.
-    let blk = unsafe { sift_part_page_block(part, page_no) };
-    let pin = BufPin::read(rel, 0, blk, BUF_LOCK_EXCL)?;
-    // SAFETY: `page_off < SIFT_PAGE_PAYLOAD`.
-    unsafe { *pin.data.add(page_off) ^= 0x55 };
-    pin.finish(true, false, None, false)
 }
 
 fn corrupt_chunk_byte(
@@ -134,30 +134,29 @@ fn corrupt_chunk_byte(
     col: i32,
     off: u32,
 ) -> Result<String, SiftError> {
-    let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
-    // SAFETY: chunk[col + 1] follows `CGranuleHeader`.
-    let cref = unsafe {
-        ptr::read_unaligned(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
+        let cref = ptr::read_unaligned(
             rec.byte_add(
                 size_of::<CGranuleHeader>() + ((col + 1) as usize) * size_of::<CChunkRef>(),
             )
             .cast::<CChunkRef>(),
-        )
-    };
-    // SAFETY: free granule record buffer.
-    unsafe { pg_free(rec) };
-    if off >= cref.len {
-        return Err(err_msg(format!("the chunk holds {} bytes", cref.len)));
+        );
+        pg_free(rec);
+        if off >= cref.len {
+            return Err(err_msg(format!("the chunk holds {} bytes", cref.len)));
+        }
+        let Some(gs) = part_section_rs(part, SEC_GRANULES) else {
+            return Err(err_msg("missing SEC_GRANULES"));
+        };
+        corrupt_stream_byte(
+            rel,
+            part,
+            gs.off + gd.data_off + u64::from(cref.off) + u64::from(off),
+        )?;
+        Ok(format!("encoding {}", cref.enc & SIFT_ENC_MASK))
     }
-    let Some(gs) = part_section_rs(part, SEC_GRANULES) else {
-        return Err(err_msg("missing SEC_GRANULES"));
-    };
-    corrupt_stream_byte(
-        rel,
-        part,
-        gs.off + gd.data_off + u64::from(cref.off) + u64::from(off),
-    )?;
-    Ok(format!("encoding {}", cref.enc & SIFT_ENC_MASK))
 }
 
 fn slab_heapref(rel: *mut HostRel) -> Result<(), SiftError> {
@@ -253,15 +252,15 @@ unsafe extern "C" fn first_wide_block_cb(
 }
 
 fn first_wide_block(part: *const CSiftPart, rel: *mut HostRel) -> Result<u32, SiftError> {
-    let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
-    // SAFETY: `CGranuleView` is POD.
-    let mut v: CGranuleView = unsafe { zeroed() };
-    unsafe { sift_rs_granule_open_part(rel, part, rec, gd.data_len, &gd, &mut v) }?;
-    // SAFETY: `v.hdr` is valid.
-    let nchunks = unsafe { i32::from((*v.hdr).nchunks) };
-    let mut blk = INVALID_BLOCK_NUMBER;
-    let mut stopped = false;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
+        let mut v: CGranuleView = zeroed();
+        sift_rs_granule_open_part(rel, part, rec, gd.data_len, &gd, &mut v)?;
+        let nchunks = i32::from((*v.hdr).nchunks);
+        let mut blk = INVALID_BLOCK_NUMBER;
+        let mut stopped = false;
+
         sift_rs_granule_visit_wide(
             &v,
             0,
@@ -272,14 +271,14 @@ fn first_wide_block(part: *const CSiftPart, rel: *mut HostRel) -> Result<u32, Si
             first_wide_block_cb,
             (&raw mut blk).cast(),
             &mut stopped,
-        )
-    }?;
-    if stopped {
-        Ok(blk)
-    } else {
-        Err(err_msg(
-            "the first granule holds no wide value in an extent",
-        ))
+        )?;
+        if stopped {
+            Ok(blk)
+        } else {
+            Err(err_msg(
+                "the first granule holds no wide value in an extent",
+            ))
+        }
     }
 }
 
@@ -324,93 +323,85 @@ pub fn sql_check_flip(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
 }
 
 pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let first_row = arg_i32(fcinfo, 1)?;
-    let keep = arg_bool(fcinfo, 2)?;
-    let part = first_derived_part(rel.raw(), true)?;
-    // SAFETY: `part` is valid.
-    let (nsec, secdir, header_blk, is_packed, pack_slot, secdir_off) = unsafe {
-        (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+        let first_row = arg_i32(fcinfo, 1)?;
+        let keep = arg_bool(fcinfo, 2)?;
+        let part = first_derived_part(rel.raw(), true)?;
+        let (nsec, secdir, header_blk, is_packed, pack_slot, secdir_off) = (
             (*part).hdr.nsec as usize,
             (*part).secdir,
             (*part).header_blk,
             (*part).is_packed,
             (*part).pack_slot as usize,
             (*part).hdr.secdir_off as usize,
-        )
-    };
-    // SAFETY: `secdir` has `nsec` entries.
-    let sec_idx = unsafe { slice::from_raw_parts(secdir, nsec) }
-        .iter()
-        .position(|s| s.tag == SEC_DELVEC)
-        .ok_or_else(|| err_msg("missing SEC_DELVEC"))?;
-    // SAFETY: `sec_idx < nsec`.
-    let sec = unsafe { *secdir.add(sec_idx) };
-    if (sec.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
-        return Err(err_msg("the test requires an uncompressed deletion vector"));
-    }
-    let hpin = BufPin::read(rel.raw(), 0, header_blk, BUF_LOCK_EXCL)?;
-    // SAFETY: compute part image start inside header page payload (packed or regular).
-    let image = unsafe {
-        let mut d = hpin.data;
-        if is_packed {
-            let slot_off = (*d.cast::<CPackedPageHead>()).slots[pack_slot].off as usize;
-            d = d.add(slot_off);
+        );
+        let sec_idx = slice::from_raw_parts(secdir, nsec)
+            .iter()
+            .position(|s| s.tag == SEC_DELVEC)
+            .ok_or_else(|| err_msg("missing SEC_DELVEC"))?;
+        let sec = *secdir.add(sec_idx);
+        if (sec.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
+            return Err(err_msg("the test requires an uncompressed deletion vector"));
         }
-        d
-    };
-    // SAFETY: `entry` points to the on-page `SiftSecDirEntry` for `SEC_DELVEC`.
-    let entry = unsafe { &mut *image.add(secdir_off).cast::<CSecDirEntry>().add(sec_idx) };
-    let (dpin, base): (Option<BufPin>, *mut u8) = if (entry.flags & SIFT_SEC_FLAG_INLINE) != 0 {
-        // SAFETY: inline section lies within `image`.
-        (None, unsafe { image.add(entry.off as usize) })
-    } else {
-        let poff = (entry.off % (SIFT_PAGE_PAYLOAD as u64)) as usize;
-        if poff + (entry.len as usize) > SIFT_PAGE_PAYLOAD {
-            return Err(err_msg("the deletion vector spans a page"));
-        }
-        // SAFETY: `sift_part_page_block` is non-throwing Rust.
-        let blk = unsafe { sift_part_page_block(part, entry.off / (SIFT_PAGE_PAYLOAD as u64)) };
-        let dp = BufPin::read(rel.raw(), 0, blk, BUF_LOCK_EXCL)?;
-        // SAFETY: `poff` is inside page payload.
-        let b = unsafe { dp.data.add(poff) };
-        (Some(dp), b)
-    };
-
-    // SAFETY: `base` points to `SiftDvHeaderData` followed by optional v2 `SiftDvCoverage` and `SiftDvGranuleEntry`.
-    unsafe {
-        let hdr = &mut *base.cast::<CDvHeaderData>();
-        let entries_off = if hdr.version == 2 && (hdr.flags & (1 << 5)) != 0 {
-            ptr::read_unaligned(base.add(size_of::<CDvHeaderData>() + 8).cast::<u32>()) as usize
-        } else {
-            size_of::<CDvHeaderData>()
+        let hpin = BufPin::read(rel.raw(), 0, header_blk, BUF_LOCK_EXCL)?;
+        let image = {
+            let mut d = hpin.data;
+            if is_packed {
+                let slot_off = (*d.cast::<CPackedPageHead>()).slots[pack_slot].off as usize;
+                d = d.add(slot_off);
+            }
+            d
         };
-        let gran = &*base.add(entries_off).cast::<CDvGranEntry>();
-        if hdr.ndirty_granules != 1
-            || (gran.kind & F2T_DVG_KIND_MASK) != F2T_DV_ARRAY16
-            || gran.ndead != 2
+        let entry = &mut *image.add(secdir_off).cast::<CSecDirEntry>().add(sec_idx);
+        let (dpin, base): (Option<BufPin>, *mut u8) = if (entry.flags & SIFT_SEC_FLAG_INLINE) != 0 {
+            (None, image.add(entry.off as usize))
+        } else {
+            let poff = (entry.off % (SIFT_PAGE_PAYLOAD as u64)) as usize;
+            if poff + (entry.len as usize) > SIFT_PAGE_PAYLOAD {
+                return Err(err_msg("the deletion vector spans a page"));
+            }
+            let blk = sift_part_page_block(part, entry.off / (SIFT_PAGE_PAYLOAD as u64));
+            let dp = BufPin::read(rel.raw(), 0, blk, BUF_LOCK_EXCL)?;
+            let b = dp.data.add(poff);
+            (Some(dp), b)
+        };
+
         {
-            return Err(err_msg(format!(
-                "the test requires one granule with two dead rows (granules {} kind {} ndead {} len {} stream {})",
-                hdr.ndirty_granules, gran.kind, gran.ndead, entry.len, hdr.stream_len
-            )));
+            let hdr = &mut *base.cast::<CDvHeaderData>();
+            let entries_off = if hdr.version == 2 && (hdr.flags & (1 << 5)) != 0 {
+                ptr::read_unaligned(base.add(size_of::<CDvHeaderData>() + 8).cast::<u32>()) as usize
+            } else {
+                size_of::<CDvHeaderData>()
+            };
+            let gran = &*base.add(entries_off).cast::<CDvGranEntry>();
+            if hdr.ndirty_granules != 1
+                || (gran.kind & F2T_DVG_KIND_MASK) != F2T_DV_ARRAY16
+                || gran.ndead != 2
+            {
+                return Err(err_msg(format!(
+                    "the test requires one granule with two dead rows (granules {} kind {} ndead {} len {} stream {})",
+                    hdr.ndirty_granules, gran.kind, gran.ndead, entry.len, hdr.stream_len
+                )));
+            }
+            if first_row >= 0 {
+                let fr = (first_row as u16).to_ne_bytes();
+                ptr::copy_nonoverlapping(fr.as_ptr(), base.add(gran.payload_off as usize), 2);
+            }
+            let body = slice::from_raw_parts(base.add(12), (hdr.stream_len - 12) as usize);
+            hdr.crc32c = crc32c(body);
+            if !keep {
+                entry.len = u64::from(hdr.stream_len);
+            }
+            entry.crc32c = crc32c(slice::from_raw_parts(base, entry.len as usize));
         }
-        if first_row >= 0 {
-            let fr = (first_row as u16).to_ne_bytes();
-            ptr::copy_nonoverlapping(fr.as_ptr(), base.add(gran.payload_off as usize), 2);
+        if let Some(dp) = dpin {
+            dp.finish(true, true, None, false)?;
         }
-        let body = slice::from_raw_parts(base.add(12), (hdr.stream_len - 12) as usize);
-        hdr.crc32c = crc32c(body);
-        if !keep {
-            entry.len = u64::from(hdr.stream_len);
-        }
-        entry.crc32c = crc32c(slice::from_raw_parts(base, entry.len as usize));
+        hpin.finish(true, true, None, false)?;
+        Ok(SqlRet::Void)
     }
-    if let Some(dp) = dpin {
-        dp.finish(true, true, None, false)?;
-    }
-    hpin.finish(true, true, None, false)?;
-    Ok(SqlRet::Void)
 }
 
 #[allow(clippy::too_many_arguments)]

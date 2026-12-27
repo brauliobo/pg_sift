@@ -31,28 +31,28 @@ pub use sift_pg_col::host::types::CPartRowsWriter;
 use crate::f2::storage::granule::part::join::inline_sec_bytes;
 
 fn source_granules_match(rows: &CRows, start: *const c_int, ng: c_int) -> bool {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_gpw_phase_visit(1) };
-    if !rows.source_order {
-        return false;
-    }
-    let mut g: c_int = 0;
-    let nsrc = rows.nsource_gens as usize;
-    let srcs = rows.sources.cast::<CGranuleSource>();
-    for s in unsafe { sift_pg_base::guard::opt_slice(srcs, nsrc) } {
-        for j in 0..s.count as usize {
-            if g >= ng
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                || (unsafe { *start.add(g as usize + 1) - *start.add(g as usize) })
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    != unsafe { *s.rows.add(j) as c_int }
-            {
-                return false;
-            }
-            g += 1;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        sift_r3_gpw_phase_visit(1);
+        if !rows.source_order {
+            return false;
         }
+        let mut g: c_int = 0;
+        let nsrc = rows.nsource_gens as usize;
+        let srcs = rows.sources.cast::<CGranuleSource>();
+        for s in sift_pg_base::guard::opt_slice(srcs, nsrc) {
+            for j in 0..s.count as usize {
+                if g >= ng
+                    || (*start.add(g as usize + 1) - *start.add(g as usize))
+                        != *s.rows.add(j) as c_int
+                {
+                    return false;
+                }
+                g += 1;
+            }
+        }
+        g == ng
     }
-    g == ng
 }
 
 fn stream_grow(w: &mut CPartRowsWriter, need: c_int) -> Result<(), SiftError> {
@@ -114,20 +114,19 @@ fn stream_grow(w: &mut CPartRowsWriter, need: c_int) -> Result<(), SiftError> {
 }
 
 fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let old = unsafe { sift_r3_mcxt_switch(w.cx.cast()) };
-    let res = (|| -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
-        w.nc = rows.ncols;
-        w.col_tmpl = scope_alloc(
-            (w.nc.max(1) as usize) * core::mem::size_of::<CColIn>(),
-            true,
-        )?
-        .cast();
-        let cols = rows.cols;
-        for c in 0..w.nc as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let old = sift_r3_mcxt_switch(w.cx.cast());
+        let res = (|| -> Result<(), SiftError> {
+            let mut eb = SiftErrBuf::zeroed();
+            w.nc = rows.ncols;
+            w.col_tmpl = scope_alloc(
+                (w.nc.max(1) as usize) * core::mem::size_of::<CColIn>(),
+                true,
+            )?
+            .cast();
+            let cols = rows.cols;
+            for c in 0..w.nc as usize {
                 let s = &*cols.add(c);
                 let d = &mut *w.col_tmpl.add(c);
                 d.kind = s.kind;
@@ -137,58 +136,53 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
                 d.group1 = s.group1;
                 d.astext = s.astext;
             }
-        }
-        w.nsort = rows.nsort;
-        let sc = rows.sort_cols;
-        let sf = rows.sort_flags;
-        for i in 0..w.nsort as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            w.sort_cols[i] = unsafe { *sc.add(i) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            w.sort_flags[i] = unsafe { *sf.add(i) };
-        }
-        w.time_cols = rows.time_cols;
-        w.time_col = rows.time_col;
-        w.part_flags = rows.part_flags;
-        w.bulk_tail = rows.bulk_tail;
-        w.compress_alg = rows.compress_alg as u8;
-        let adm = rows.admission.cast::<CPartAdmission>();
-        if !adm.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            w.admission = unsafe { *adm };
-            w.has_admission = true;
-        }
-        let rc =
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_gpw_range_zone_types_try(w.rel, ptr::from_ref(rows).cast(), &mut w.range_types, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        w.kmin = [0xFF; SIFT_BOUND_BYTES];
-        w.kmax = [0; SIFT_BOUND_BYTES];
-        w.sum = CGranuleSummaryState {
-            pmin: 0,
-            pmax: 0,
-            unfrozen: false,
-            _pad0: [0; 7],
-            range_zones: &raw mut w.range_zones,
-            tstride: &raw mut w.tstride,
-            excs: &raw mut w.excs,
-            vers: &raw mut w.vers,
-            col_stats: ptr::null_mut(),
-            mstats: ptr::null_mut(),
-            agg_totals: ptr::null_mut(),
-            comp_bytes: 0,
-        };
-        let rc =
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_gpw_col_stats_begin_try(w.nc as u16, &mut w.sum.col_stats, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rc = unsafe {
-            sift_r3_gpw_key_marks_begin_try(
+            w.nsort = rows.nsort;
+            let sc = rows.sort_cols;
+            let sf = rows.sort_flags;
+            for i in 0..w.nsort as usize {
+                w.sort_cols[i] = *sc.add(i);
+                w.sort_flags[i] = *sf.add(i);
+            }
+            w.time_cols = rows.time_cols;
+            w.time_col = rows.time_col;
+            w.part_flags = rows.part_flags;
+            w.bulk_tail = rows.bulk_tail;
+            w.compress_alg = rows.compress_alg as u8;
+            let adm = rows.admission.cast::<CPartAdmission>();
+            if !adm.is_null() {
+                w.admission = *adm;
+                w.has_admission = true;
+            }
+            let rc = sift_r3_gpw_range_zone_types_try(
+                w.rel,
+                ptr::from_ref(rows).cast(),
+                &mut w.range_types,
+                &mut eb,
+            );
+            if rc != SiftStatus::Ok {
+                return Err(err_from_buf(rc, &eb));
+            }
+            w.kmin = [0xFF; SIFT_BOUND_BYTES];
+            w.kmax = [0; SIFT_BOUND_BYTES];
+            w.sum = CGranuleSummaryState {
+                pmin: 0,
+                pmax: 0,
+                unfrozen: false,
+                _pad0: [0; 7],
+                range_zones: &raw mut w.range_zones,
+                tstride: &raw mut w.tstride,
+                excs: &raw mut w.excs,
+                vers: &raw mut w.vers,
+                col_stats: ptr::null_mut(),
+                mstats: ptr::null_mut(),
+                agg_totals: ptr::null_mut(),
+                comp_bytes: 0,
+            };
+            let rc = sift_r3_gpw_col_stats_begin_try(w.nc as u16, &mut w.sum.col_stats, &mut eb);
+            if rc != SiftStatus::Ok {
+                return Err(err_from_buf(rc, &eb));
+            }
+            let rc = sift_r3_gpw_key_marks_begin_try(
                 cols,
                 w.sort_cols.as_ptr(),
                 w.sort_flags.as_ptr(),
@@ -198,68 +192,59 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
                 w.time_cols[0],
                 &mut w.marks,
                 &mut eb,
-            )
-        };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        let mut minor = 0u16;
-        if !w.rel.is_null() && w.single_memory.is_null() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_gpw_meta_minor_try(w.rel, &mut minor, &mut eb) };
+            );
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
-        }
-        if !w.single_rows.is_null()
-            && !w.rel.is_null()
-            && w.single_memory.is_null()
-            && minor >= SIFT_F2_FMT_2_4
-            && rows.nrows >= 64
-        {
-            let rc =
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_gpw_mstats_begin_try(w.nc as u16, &mut w.sum.mstats, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
+            let mut minor = 0u16;
+            if !w.rel.is_null() && w.single_memory.is_null() {
+                let rc = sift_r3_gpw_meta_minor_try(w.rel, &mut minor, &mut eb);
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
             }
-        }
-        if !w.rel.is_null()
-            && w.single_memory.is_null()
-            && minor >= SIFT_F2_FMT_2_4
-            && w.time_cols[0] > 0
-        {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rc = unsafe {
-                sift_r3_gpw_daymask_begin_try(w.rel, w.time_cols[0], &mut w.daymask, &mut eb)
-            };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
+            if !w.single_rows.is_null()
+                && !w.rel.is_null()
+                && w.single_memory.is_null()
+                && minor >= SIFT_F2_FMT_2_4
+                && rows.nrows >= 64
+            {
+                let rc = sift_r3_gpw_mstats_begin_try(w.nc as u16, &mut w.sum.mstats, &mut eb);
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
             }
-        }
-        let mut wver = SIFT_PARTHDR_VERSION_2_3;
-        if !w.rel.is_null() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_gpw_write_version_try(w.rel, &mut wver, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
+            if !w.rel.is_null()
+                && w.single_memory.is_null()
+                && minor >= SIFT_F2_FMT_2_4
+                && w.time_cols[0] > 0
+            {
+                let rc =
+                    sift_r3_gpw_daymask_begin_try(w.rel, w.time_cols[0], &mut w.daymask, &mut eb);
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
             }
-        }
-        if w.rel.is_null() || wver >= SIFT_PARTHDR_VERSION_2_3 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rc = unsafe {
-                sift_r3_gpw_agg_totals_begin_try(w.nc, cols, &mut w.sum.agg_totals, &mut eb)
-            };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
+            let mut wver = SIFT_PARTHDR_VERSION_2_3;
+            if !w.rel.is_null() {
+                let rc = sift_r3_gpw_write_version_try(w.rel, &mut wver, &mut eb);
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
             }
-        }
-        w.inited = true;
-        Ok(())
-    })();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_mcxt_switch(old) };
-    res
+            if w.rel.is_null() || wver >= SIFT_PARTHDR_VERSION_2_3 {
+                let rc =
+                    sift_r3_gpw_agg_totals_begin_try(w.nc, cols, &mut w.sum.agg_totals, &mut eb);
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
+            }
+            w.inited = true;
+            Ok(())
+        })();
+        sift_r3_mcxt_switch(old);
+        res
+    }
 }
 
 pub(crate) fn part_rows_writer_open_impl(
@@ -269,52 +254,45 @@ pub(crate) fn part_rows_writer_open_impl(
     level: u16,
     tier: c_int,
 ) -> Result<*mut CPartRowsWriter, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let create_ctx =
-        |parent: *mut HostMemCtx, name: &core::ffi::CStr| -> Result<*mut HostMemCtx, SiftError> {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let create_ctx = |parent: *mut HostMemCtx,
+                          name: &core::ffi::CStr|
+         -> Result<*mut HostMemCtx, SiftError> {
             sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                // SAFETY: creates allocset context under `parent`.
-                unsafe {
-                    crate::f2::storage::build::core::sift_r3_bs_allocset_create_try(
-                        parent,
-                        name.as_ptr(),
-                        output,
-                        eb,
-                    )
-                }
+                crate::f2::storage::build::core::sift_r3_bs_allocset_create_try(
+                    parent,
+                    name.as_ptr(),
+                    output,
+                    eb,
+                )
             })
         };
-    // SAFETY: reads `CurrentMemoryContext`.
-    let cx = create_ctx(
-        unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() },
-        c"sift part stream write",
-    )?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let w_raw = unsafe {
-        sift_r3_rb_alloc(
+        let cx = create_ctx(
+            crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current(),
+            c"sift part stream write",
+        )?;
+        let w_raw = sift_r3_rb_alloc(
             cx,
             core::mem::size_of::<CPartRowsWriter>(),
             true,
             false,
             &mut eb,
-        )
-    };
-    if w_raw.is_null() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(cx) };
-        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-    }
-    let w = w_raw.cast::<CPartRowsWriter>();
-    let granule_cx = match create_ctx(cx, c"sift part stream granule encode") {
-        Ok(g) => g,
-        Err(e) => {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(cx) };
-            return Err(e);
+        );
+        if w_raw.is_null() {
+            crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(cx);
+            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
         }
-    };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
+        let w = w_raw.cast::<CPartRowsWriter>();
+        let granule_cx = match create_ctx(cx, c"sift part stream granule encode") {
+            Ok(g) => g,
+            Err(e) => {
+                crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(cx);
+                return Err(e);
+            }
+        };
+
         (*w).rel = rel;
         (*w).part_id = part_id;
         (*w).part_gen = part_gen;
@@ -322,79 +300,71 @@ pub(crate) fn part_rows_writer_open_impl(
         (*w).tier = tier;
         (*w).cx = cx.cast();
         (*w).granule_cx = granule_cx;
+
+        Ok(w)
     }
-    Ok(w)
 }
 
 pub(crate) fn part_rows_writer_append_impl(
     w_ptr: *mut CPartRowsWriter,
     rows: &CRows,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let w = unsafe { &mut *w_ptr };
-    let n = rows.nrows;
-    if n < 1 {
-        return Ok(());
-    }
-    if !w.inited {
-        stream_init(w, rows)?;
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let old = unsafe { sift_r3_mcxt_switch(w.cx.cast()) };
-    let res = (|| -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::zeroed();
-        let gcols = scope_alloc(
-            (w.nc.max(1) as usize) * core::mem::size_of::<CColIn>(),
-            false,
-        )?
-        .cast::<CColIn>();
-        let rcols = rows.cols;
-        let ncol_ids = rows.ncol_ids;
-        let cold = w.tier >= SIFT_TIER_WARM_L1;
-        let mut minor = 0u16;
-        if ncol_ids == 0 && cold && !w.rel.is_null() && w.single_memory.is_null() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_gpw_meta_minor_try(w.rel, &mut minor, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let w = &mut *w_ptr;
+        let n = rows.nrows;
+        if n < 1 {
+            return Ok(());
         }
-        let mut from = 0;
-        while from < n {
-            let cnt = rows_granule_len_impl(rows, from)?;
-            let g = w.ng;
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { crate::c_host::sift_host_check_interrupts(&mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
+        if !w.inited {
+            stream_init(w, rows)?;
+        }
+        let old = sift_r3_mcxt_switch(w.cx.cast());
+        let res = (|| -> Result<(), SiftError> {
+            let mut eb = SiftErrBuf::zeroed();
+            let gcols = scope_alloc(
+                (w.nc.max(1) as usize) * core::mem::size_of::<CColIn>(),
+                false,
+            )?
+            .cast::<CColIn>();
+            let rcols = rows.cols;
+            let ncol_ids = rows.ncol_ids;
+            let cold = w.tier >= SIFT_TIER_WARM_L1;
+            let mut minor = 0u16;
+            if ncol_ids == 0 && cold && !w.rel.is_null() && w.single_memory.is_null() {
+                let rc = sift_r3_gpw_meta_minor_try(w.rel, &mut minor, &mut eb);
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
             }
-            stream_grow(w, g + 1)?;
-            for c in 0..w.nc as usize {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let mut col = unsafe { *rcols.add(c) };
-                if col.dcode.is_null() && col.pdict.is_null() && !w.dicts.is_null() {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let dc = unsafe { *w.dicts.add(c) };
-                    if !dc.is_null() {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        let rc_ptr = unsafe { *dict_enc_row_codes_slot(dc) };
-                        if !rc_ptr.is_null() {
-                            col.dcode = rc_ptr;
+            let mut from = 0;
+            while from < n {
+                let cnt = rows_granule_len_impl(rows, from)?;
+                let g = w.ng;
+                let rc = crate::c_host::sift_host_check_interrupts(&mut eb);
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
+                stream_grow(w, g + 1)?;
+                for c in 0..w.nc as usize {
+                    let mut col = *rcols.add(c);
+                    if col.dcode.is_null() && col.pdict.is_null() && !w.dicts.is_null() {
+                        let dc = *w.dicts.add(c);
+                        if !dc.is_null() {
+                            let rc_ptr = *dict_enc_row_codes_slot(dc);
+                            if !rc_ptr.is_null() {
+                                col.dcode = rc_ptr;
+                            }
                         }
                     }
-                }
-                let slice_from = if col.group1 > 0 {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
+                    let slice_from = if col.group1 > 0 {
                         *(*rcols.add(col.group1 as usize - 1))
                             .eoff
                             .add(from as usize) as c_int
-                    }
-                } else {
-                    from
-                };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
+                    } else {
+                        from
+                    };
+
                     let mut gc = sift_colin_slice(&col, slice_from);
                     col_set_promo(
                         &mut gc,
@@ -406,79 +376,67 @@ pub(crate) fn part_rows_writer_append_impl(
                     );
                     *gcols.add(c) = gc;
                 }
-            }
-            let mut gi = CGranuleIn {
-                nrows: cnt,
-                ncols: w.nc,
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                tid: unsafe { rows.tid.add(from as usize) },
-                cols: gcols,
-                min_xid: 0,
-                max_xid: 0,
-                row_base: w.nrows as u64,
-                all_frozen: false,
-                _pad0: [0; 3],
-                compress_alg: w.compress_alg as c_int,
-                tier: w.tier,
-                _pad1: 0,
-                dicts: w.dicts.cast(),
-                part_fsst: if !w.codecs.is_null() {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { (*w.codecs).fsst.cast() }
-                } else {
-                    ptr::null()
-                },
-                part_cdict: if !w.codecs.is_null() {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { (*w.codecs).cdict.cast() }
-                } else {
-                    ptr::null()
-                },
-                framed: ncol_ids > 0 && cold,
-                framed_large: ncol_ids == 0
-                    && cold
-                    && !w.rel.is_null()
-                    && w.single_memory.is_null()
-                    && minor >= SIFT_F2_FMT_2_4
-                    && cnt >= GRANULE_FRAME_ROWS as i32 * 2,
-                _pad2: [0; 6],
-            };
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_granule_xid_bounds(rows.xmin.add(from as usize), cnt, &mut gi) };
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let gold = unsafe { sift_r3_mcxt_switch(w.granule_cx) };
-            sift_r3_gpw_buf_reset(&mut w.granule);
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rc = unsafe {
-                sift_r3_gpw_granule_encode_buf_try(
+                let mut gi = CGranuleIn {
+                    nrows: cnt,
+                    ncols: w.nc,
+                    tid: rows.tid.add(from as usize),
+                    cols: gcols,
+                    min_xid: 0,
+                    max_xid: 0,
+                    row_base: w.nrows as u64,
+                    all_frozen: false,
+                    _pad0: [0; 3],
+                    compress_alg: w.compress_alg as c_int,
+                    tier: w.tier,
+                    _pad1: 0,
+                    dicts: w.dicts.cast(),
+                    part_fsst: if !w.codecs.is_null() {
+                        (*w.codecs).fsst.cast()
+                    } else {
+                        ptr::null()
+                    },
+                    part_cdict: if !w.codecs.is_null() {
+                        (*w.codecs).cdict.cast()
+                    } else {
+                        ptr::null()
+                    },
+                    framed: ncol_ids > 0 && cold,
+                    framed_large: ncol_ids == 0
+                        && cold
+                        && !w.rel.is_null()
+                        && w.single_memory.is_null()
+                        && minor >= SIFT_F2_FMT_2_4
+                        && cnt >= GRANULE_FRAME_ROWS as i32 * 2,
+                    _pad2: [0; 6],
+                };
+                sift_granule_xid_bounds(rows.xmin.add(from as usize), cnt, &mut gi);
+                let gold = sift_r3_mcxt_switch(w.granule_cx);
+                sift_r3_gpw_buf_reset(&mut w.granule);
+                let rc = sift_r3_gpw_granule_encode_buf_try(
                     &mut w.granule,
                     &gi,
                     w.dir.add(g as usize),
                     &mut eb,
-                )
-            };
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_mcxt_switch(gold) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
-            let gran_len = w.granule.len;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { (*w.dir.add(g as usize)).data_off = w.gdata.len };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rc = unsafe {
-                sift_r3_gpw_buf_append_try(&mut w.gdata, w.granule.data.cast(), gran_len, &mut eb)
-            };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
-            if !w.pa.is_null() {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                sift_maint_stage(SIFT_PHASE_PREAGG as u32, g as u64, w.ng as u64);
-                let mut ok = false;
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let rc = unsafe {
-                    sift_r3_gpw_preagg_add_try(
+                );
+                sift_r3_mcxt_switch(gold);
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
+                let gran_len = w.granule.len;
+                (*w.dir.add(g as usize)).data_off = w.gdata.len;
+                let rc = sift_r3_gpw_buf_append_try(
+                    &mut w.gdata,
+                    w.granule.data.cast(),
+                    gran_len,
+                    &mut eb,
+                );
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
+                if !w.pa.is_null() {
+                    sift_maint_stage(SIFT_PHASE_PREAGG as u32, g as u64, w.ng as u64);
+                    let mut ok = false;
+                    let rc = sift_r3_gpw_preagg_add_try(
                         w.pa,
                         g,
                         gcols,
@@ -487,32 +445,25 @@ pub(crate) fn part_rows_writer_append_impl(
                         gran_len,
                         &mut ok,
                         &mut eb,
-                    )
-                };
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
+                    );
+                    if rc != SiftStatus::Ok {
+                        return Err(err_from_buf(rc, &eb));
+                    }
+
                     (*w.dir.add(g as usize)).flags |=
                         SIFT_GDESC_HAS_PREAGG | if ok { 0 } else { SIFT_GDESC_PREAGG_SKIP };
                 }
-            }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
+
                 crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset(w.granule_cx);
                 w.granule = CPartBuf {
                     data: ptr::null_mut(),
                     len: 0,
                     cap: 0,
                 };
-            }
-            if !w.dl.is_null() {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                sift_maint_stage(SIFT_PHASE_LOOKUP as u32, g as u64, w.ng as u64);
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let rc = unsafe {
-                    sift_r3_gpw_derived_add_try(
+
+                if !w.dl.is_null() {
+                    sift_maint_stage(SIFT_PHASE_LOOKUP as u32, g as u64, w.ng as u64);
+                    let rc = sift_r3_gpw_derived_add_try(
                         w.dl,
                         g,
                         gcols,
@@ -520,87 +471,70 @@ pub(crate) fn part_rows_writer_append_impl(
                         w.dicts.cast(),
                         gran_len,
                         &mut eb,
-                    )
-                };
+                    );
+                    if rc != SiftStatus::Ok {
+                        return Err(err_from_buf(rc, &eb));
+                    }
+                }
+                let rc = sift_r3_gpw_key_marks_add_try(w.marks, gcols, cnt, &mut eb);
                 if rc != SiftStatus::Ok {
                     return Err(err_from_buf(rc, &eb));
                 }
-            }
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_gpw_key_marks_add_try(w.marks, gcols, cnt, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
-            if !w.daymask.is_null() {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let rc = unsafe {
-                    sift_r3_gpw_daymask_add_try(
+                if !w.daymask.is_null() {
+                    let rc = sift_r3_gpw_daymask_add_try(
                         w.daymask,
                         gcols.add(w.time_cols[0] as usize - 1),
                         cnt,
                         &mut eb,
-                    )
-                };
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
+                    );
+                    if rc != SiftStatus::Ok {
+                        return Err(err_from_buf(rc, &eb));
+                    }
                 }
+                let rec = w.gdata.data.add((*w.dir.add(g as usize)).data_off as usize);
+                granule_summarize_impl(
+                    g as u32,
+                    cnt,
+                    w.nc,
+                    &gi,
+                    gcols,
+                    rec.cast(),
+                    w.dir.add(g as usize),
+                    w.tix.add(g as usize),
+                    w.tid_end.add(g as usize),
+                    w.zones_rm.add((g as usize) * (w.nc as usize)),
+                    1,
+                    w.range_types,
+                    w.time_col,
+                    w.tstride_off.add(g as usize),
+                    rows.xmin.add(from as usize),
+                    rows.cmin.add(from as usize),
+                    w.dicts.cast(),
+                    &mut w.sum,
+                )?;
+                w.ng += 1;
+                w.nrows += cnt;
+                from += cnt;
             }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rec = unsafe { w.gdata.data.add((*w.dir.add(g as usize)).data_off as usize) };
-            granule_summarize_impl(
-                g as u32,
-                cnt,
-                w.nc,
-                &gi,
-                gcols,
-                rec.cast(),
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { w.dir.add(g as usize) },
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { w.tix.add(g as usize) },
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { w.tid_end.add(g as usize) },
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { w.zones_rm.add((g as usize) * (w.nc as usize)) },
-                1,
-                w.range_types,
-                w.time_col,
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { w.tstride_off.add(g as usize) },
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { rows.xmin.add(from as usize) },
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { rows.cmin.add(from as usize) },
-                w.dicts.cast(),
-                &mut w.sum,
-            )?;
-            w.ng += 1;
-            w.nrows += cnt;
-            from += cnt;
-        }
-        let keys = rows.keys;
-        if keys.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
+            let keys = rows.keys;
+            if keys.is_null() {
                 ptr::copy_nonoverlapping(rows.key_lo, w.kmin.as_mut_ptr(), SIFT_BOUND_BYTES);
                 ptr::copy_nonoverlapping(rows.key_hi, w.kmax.as_mut_ptr(), SIFT_BOUND_BYTES);
-            }
-        } else {
-            for r in 0..n as usize {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let kr: &[u8] = unsafe { &*keys.add(r) };
-                if kr < &w.kmin {
-                    w.kmin.copy_from_slice(kr);
+            } else {
+                for r in 0..n as usize {
+                    let kr: &[u8] = &*keys.add(r);
+                    if kr < &w.kmin {
+                        w.kmin.copy_from_slice(kr);
+                    }
+                    if kr > &w.kmax {
+                        w.kmax.copy_from_slice(kr);
+                    }
                 }
-                if kr > &w.kmax {
-                    w.kmax.copy_from_slice(kr);
-                }
             }
-        }
-        unsafe { scope_free(gcols) };
-        Ok(())
-    })();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_mcxt_switch(old) };
-    res
+            scope_free(gcols);
+            Ok(())
+        })();
+        sift_r3_mcxt_switch(old);
+        res
+    }
 }

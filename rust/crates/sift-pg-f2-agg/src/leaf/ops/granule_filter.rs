@@ -51,9 +51,7 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
         spec.cast_mut(),
     );
     let st = unsafe { rd.call(err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let (full_days, window_days) = (rd.cost0, rd.cost1);
     if !rd.flag0
         || window_days <= 0.0
@@ -83,9 +81,7 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
         ix_a.w[1] = ix_oid;
         ix_a.s[0] = 1; // AccessShareLock
         let st = unsafe { call_a(A_REL_OPEN_CLOSE, &mut ix_a, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         let idx_rel = ix_a.p[0];
         let mut da =
             leaf::preaggregate_pg::AggDerivedPreaggCatalogDef::new(heap.cast(), idx_rel, base);
@@ -93,9 +89,7 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
         let def = da.arg0;
         let mut cl = leaf::primitives_pg::IndexClose::new(1, idx_rel);
         unsafe { cl.call(err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         if !def.is_null() {
             let def_r = unsafe { &*def.cast::<crate::preagg::core::abi::CSiftPreaggIndexSpec>() };
             if def_r.plan.ncubes > 0
@@ -146,10 +140,11 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
         }
         unsafe { *veto_io = kept };
     }
-    if !cover_share_out.is_null() {
-        unsafe { *cover_share_out = full_days / window_days };
+    // SAFETY: caller guarantees `cover_share_out` is writable when non-null.
+    unsafe {
+        sift_pg_base::guard::write_opt(cover_share_out, full_days / window_days);
+        *out = month_oid;
     }
-    unsafe { *out = month_oid };
     SiftStatus::Ok
 }
 
@@ -274,12 +269,13 @@ pub unsafe extern "C" fn sift_rs_f2_gf_eval(
     active: *mut u64,
     nactive: *mut u32,
 ) -> bool {
-    let ga = unsafe { leaf::preaggregate_pg::Rel::new(ctx).query() };
-    let decided: *mut bool = ga.arg6.cast();
-    let mut mask = [0u64; SIFT_CFILT_WORDS + 2];
-    let mut recheck = [0u64; SIFT_CFILT_WORDS + 2];
-    let ev = unsafe {
-        leaf::preaggregate_pg::GranuleFilterCompressedLiveEx::new(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ga = leaf::preaggregate_pg::Rel::new(ctx).query();
+        let decided: *mut bool = ga.arg6.cast();
+        let mut mask = [0u64; SIFT_CFILT_WORDS + 2];
+        let mut recheck = [0u64; SIFT_CFILT_WORDS + 2];
+        let ev = leaf::preaggregate_pg::GranuleFilterCompressedLiveEx::new(
             1,
             slot,
             ctx,
@@ -287,10 +283,8 @@ pub unsafe extern "C" fn sift_rs_f2_gf_eval(
             mask.as_mut_ptr().cast(),
             recheck.as_mut_ptr().cast(),
         )
-        .query()
-    };
-    if !unsafe {
-        sift_f2_cfilt_apply_res(
+        .query();
+        if !sift_f2_cfilt_apply_res(
             ev.oid0,
             mask.as_mut_ptr(),
             recheck.as_ptr(),
@@ -299,12 +293,12 @@ pub unsafe extern "C" fn sift_rs_f2_gf_eval(
             active,
             nactive,
             decided.add(slot as usize),
-        )
-    } {
-        return false;
+        ) {
+            return false;
+        }
+        let _st = sift_pg_f2_storage::storage::leaf_bridge::qb(105, 1, 3, &[ctx]);
+        true
     }
-    let _st = unsafe { sift_pg_f2_storage::storage::leaf_bridge::qb(105, 1, 3, &[ctx]) };
-    true
 }
 
 #[unsafe(no_mangle)]

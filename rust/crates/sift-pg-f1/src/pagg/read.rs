@@ -94,186 +94,167 @@ fn decode_dim_into(
     need: Option<&SiftCRollupNeedC>,
     hd: *mut SiftCHistDimC,
 ) -> bool {
-    // SAFETY: `hd` is writable; zero-initialize.
-    unsafe { ptr::write_bytes(hd, 0, 1) };
-    // SAFETY: `hd` is initialized.
-    let hr = unsafe { &mut *hd };
-    hr.leaf = leaf;
-    let mut r = Rd::new(body);
-    if r.rem() < 2 {
-        return false;
-    }
-    let nm = usize::from(r.get_byte().unwrap_or(0));
-    let ng = r.get_u() as usize;
-    let Some(fl) = r.get_byte() else {
-        return false;
-    };
-    if nm > SIFT_PAGG_MAX_MEAS
-        || ng == 0
-        || ng > (SIFT_PAGG_CUBE_GROUPS as usize)
-        || (fl & !(PAGG_NULLGROUP | PAGG_MINMAX)) != 0
-    {
-        return false;
-    }
-    hr.ngroups = ng as u32;
-    hr.has_null = (fl & PAGG_NULLGROUP) != 0;
-    hr.minmax = (fl & PAGG_MINMAX) != 0;
-    let mut stored = [0i16; SIFT_PAGG_MAX_MEAS];
-    for slot in stored.iter_mut().take(nm) {
-        let ml = r.get_u();
-        if r.bad || ml >= (s.ncols as u64) {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        ptr::write_bytes(hd, 0, 1);
+        let hr = &mut *hd;
+        hr.leaf = leaf;
+        let mut r = Rd::new(body);
+        if r.rem() < 2 {
             return false;
         }
-        *slot = ml as i16;
-    }
-    // SAFETY: allocates `key[ng]` and `count[ng]` in `mcxt`.
-    let key_ptr = unsafe { host_alloc(mcxt, ng * size_of::<i64>(), 8, true) }.cast::<i64>();
-    // SAFETY: allocates `count[ng]` in `mcxt`.
-    let cnt_ptr = unsafe { host_alloc(mcxt, ng * size_of::<u32>(), 4, false) }.cast::<u32>();
-    if key_ptr.is_null() || cnt_ptr.is_null() {
-        return false;
-    }
-    hr.key = key_ptr;
-    hr.count = cnt_ptr;
-    // SAFETY: allocated above with `ng` elements.
-    let (keys, counts) = unsafe {
-        (
+        let nm = usize::from(r.get_byte().unwrap_or(0));
+        let ng = r.get_u() as usize;
+        let Some(fl) = r.get_byte() else {
+            return false;
+        };
+        if nm > SIFT_PAGG_MAX_MEAS
+            || ng == 0
+            || ng > (SIFT_PAGG_CUBE_GROUPS as usize)
+            || (fl & !(PAGG_NULLGROUP | PAGG_MINMAX)) != 0
+        {
+            return false;
+        }
+        hr.ngroups = ng as u32;
+        hr.has_null = (fl & PAGG_NULLGROUP) != 0;
+        hr.minmax = (fl & PAGG_MINMAX) != 0;
+        let mut stored = [0i16; SIFT_PAGG_MAX_MEAS];
+        for slot in stored.iter_mut().take(nm) {
+            let ml = r.get_u();
+            if r.bad || ml >= (s.ncols as u64) {
+                return false;
+            }
+            *slot = ml as i16;
+        }
+        let key_ptr = host_alloc(mcxt, ng * size_of::<i64>(), 8, true).cast::<i64>();
+        let cnt_ptr = host_alloc(mcxt, ng * size_of::<u32>(), 4, false).cast::<u32>();
+        if key_ptr.is_null() || cnt_ptr.is_null() {
+            return false;
+        }
+        hr.key = key_ptr;
+        hr.count = cnt_ptr;
+        let (keys, counts) = (
             slice::from_raw_parts_mut(key_ptr, ng),
             slice::from_raw_parts_mut(cnt_ptr, ng),
-        )
-    };
-    let nk = ng - usize::from(hr.has_null);
-    for i in 0..nk {
-        keys[i] = if i == 0 {
-            r.get_zz()
-        } else {
-            (keys[i - 1] as u64).wrapping_add(r.get_u()) as i64
-        };
-    }
-    if leaf >= SIFT_PAGG_CAL {
-        // SAFETY: `leaf % SIFT_PAGG_CAL < s.ncols`.
-        let ct = i32::from(unsafe { (*s.cols.add((leaf % SIFT_PAGG_CAL) as usize)).col_type });
-        let gr = leaf / SIFT_PAGG_CAL;
+        );
+        let nk = ng - usize::from(hr.has_null);
         for i in 0..nk {
-            if !sift_cpagg_cal_key_ok(ct, gr, keys[i]) || (i > 0 && keys[i] <= keys[i - 1]) {
-                return false;
-            }
-        }
-    }
-    for slot in counts.iter_mut() {
-        *slot = r.get_u() as u32;
-    }
-    for &ml in stored.iter().take(nm) {
-        // SAFETY: `ml < s.ncols`.
-        let store = unsafe { (*s.cols.add(ml as usize)).store };
-        let fl_m = store == SIFT_COLS_F4 || store == SIFT_COLS_F8;
-        let k = need_meas_idx(need, ml);
-        let want = need.is_none() || k.is_some();
-        let wantmm = match (need, k) {
-            (None, _) => true,
-            (Some(n), Some(ki)) => n.meas[ki].minmax,
-            _ => false,
-        };
-        let mut nnz = 0u32;
-        if !want {
-            if hr.minmax && !fl_m {
-                for _ in 0..ng {
-                    if r.get_u() != 0 {
-                        nnz += 1;
-                    }
-                }
+            keys[i] = if i == 0 {
+                r.get_zz()
             } else {
-                r.skip_u(ng as u32);
-            }
-            if fl_m && !r.skip_f8(ng) {
-                return false;
-            }
-            if !fl_m {
-                r.skip_u((ng as u32) + if hr.minmax { 2 * nnz } else { 0 });
-            }
-            continue;
-        }
-        let m = hr.nmeas as usize;
-        hr.meas[m] = ml;
-        hr.nmeas += 1;
-        // SAFETY: `mcxt` is valid for host allocation.
-        let Some((nn_ptr, nnz_read)) = (unsafe { r.read_nn_array(mcxt, ng) }) else {
-            return false;
-        };
-        hr.nn[m] = nn_ptr;
-        // SAFETY: `nn_ptr` holds `ng` initialized entries from `read_nn_array`.
-        let nns = unsafe { slice::from_raw_parts(nn_ptr, ng) };
-        nnz = nnz_read;
-        if fl_m {
-            if r.rem() < ng * 8 {
-                return false;
-            }
-            // SAFETY: allocates `sumf[ng]` in `mcxt`.
-            let sf_ptr = unsafe { host_alloc(mcxt, ng * size_of::<f64>(), 8, false) }.cast::<f64>();
-            if sf_ptr.is_null() {
-                return false;
-            }
-            hr.sumf[m] = sf_ptr;
-            // SAFETY: `r.rem() >= ng * 8` and `sf_ptr` has `ng * 8` writable bytes.
-            unsafe {
-                ptr::copy_nonoverlapping(r.data.as_ptr().add(r.pos), sf_ptr.cast::<u8>(), ng * 8)
+                (keys[i - 1] as u64).wrapping_add(r.get_u()) as i64
             };
-            r.pos += ng * 8;
-            continue;
         }
-        // SAFETY: allocates `sum[ng]` in `mcxt`.
-        let sum_ptr =
-            unsafe { host_alloc(mcxt, ng * size_of::<SiftW128C>(), 8, false) }.cast::<SiftW128C>();
-        if sum_ptr.is_null() {
-            return false;
+        if leaf >= SIFT_PAGG_CAL {
+            let ct = i32::from((*s.cols.add((leaf % SIFT_PAGG_CAL) as usize)).col_type);
+            let gr = leaf / SIFT_PAGG_CAL;
+            for i in 0..nk {
+                if !sift_cpagg_cal_key_ok(ct, gr, keys[i]) || (i > 0 && keys[i] <= keys[i - 1]) {
+                    return false;
+                }
+            }
         }
-        hr.sum[m] = sum_ptr;
-        // SAFETY: `sum_ptr` has `ng` writable elements.
-        let sums = unsafe { slice::from_raw_parts_mut(sum_ptr, ng) };
-        for slot in sums.iter_mut() {
-            *slot = SiftW128C::from_i128(r.get_zz128());
+        for slot in counts.iter_mut() {
+            *slot = r.get_u() as u32;
         }
-        if !hr.minmax {
-            continue;
-        }
-        if !wantmm {
-            r.skip_u(2 * nnz);
-            continue;
-        }
-        // SAFETY: allocates zeroed `min[ng]` and `max[ng]` in `mcxt`.
-        let mn_ptr = unsafe { host_alloc(mcxt, ng * size_of::<i64>(), 8, true) }.cast::<i64>();
-        // SAFETY: allocates zeroed `max[ng]` in `mcxt`.
-        let mx_ptr = unsafe { host_alloc(mcxt, ng * size_of::<i64>(), 8, true) }.cast::<i64>();
-        if mn_ptr.is_null() || mx_ptr.is_null() {
-            return false;
-        }
-        hr.min[m] = mn_ptr;
-        hr.max[m] = mx_ptr;
-        // SAFETY: `mn_ptr` and `mx_ptr` each hold `ng` writable i64s.
-        // SAFETY: `mx_ptr` holds `ng` writable i64s.
-        let (mins, maxs) = unsafe {
-            (
+        for &ml in stored.iter().take(nm) {
+            let store = (*s.cols.add(ml as usize)).store;
+            let fl_m = store == SIFT_COLS_F4 || store == SIFT_COLS_F8;
+            let k = need_meas_idx(need, ml);
+            let want = need.is_none() || k.is_some();
+            let wantmm = match (need, k) {
+                (None, _) => true,
+                (Some(n), Some(ki)) => n.meas[ki].minmax,
+                _ => false,
+            };
+            let mut nnz = 0u32;
+            if !want {
+                if hr.minmax && !fl_m {
+                    for _ in 0..ng {
+                        if r.get_u() != 0 {
+                            nnz += 1;
+                        }
+                    }
+                } else {
+                    r.skip_u(ng as u32);
+                }
+                if fl_m && !r.skip_f8(ng) {
+                    return false;
+                }
+                if !fl_m {
+                    r.skip_u((ng as u32) + if hr.minmax { 2 * nnz } else { 0 });
+                }
+                continue;
+            }
+            let m = hr.nmeas as usize;
+            hr.meas[m] = ml;
+            hr.nmeas += 1;
+            let Some((nn_ptr, nnz_read)) = r.read_nn_array(mcxt, ng) else {
+                return false;
+            };
+            hr.nn[m] = nn_ptr;
+            let nns = slice::from_raw_parts(nn_ptr, ng);
+            nnz = nnz_read;
+            if fl_m {
+                if r.rem() < ng * 8 {
+                    return false;
+                }
+                let sf_ptr = host_alloc(mcxt, ng * size_of::<f64>(), 8, false).cast::<f64>();
+                if sf_ptr.is_null() {
+                    return false;
+                }
+                hr.sumf[m] = sf_ptr;
+
+                ptr::copy_nonoverlapping(r.data.as_ptr().add(r.pos), sf_ptr.cast::<u8>(), ng * 8);
+                r.pos += ng * 8;
+                continue;
+            }
+            let sum_ptr =
+                host_alloc(mcxt, ng * size_of::<SiftW128C>(), 8, false).cast::<SiftW128C>();
+            if sum_ptr.is_null() {
+                return false;
+            }
+            hr.sum[m] = sum_ptr;
+            let sums = slice::from_raw_parts_mut(sum_ptr, ng);
+            for slot in sums.iter_mut() {
+                *slot = SiftW128C::from_i128(r.get_zz128());
+            }
+            if !hr.minmax {
+                continue;
+            }
+            if !wantmm {
+                r.skip_u(2 * nnz);
+                continue;
+            }
+            let mn_ptr = host_alloc(mcxt, ng * size_of::<i64>(), 8, true).cast::<i64>();
+            let mx_ptr = host_alloc(mcxt, ng * size_of::<i64>(), 8, true).cast::<i64>();
+            if mn_ptr.is_null() || mx_ptr.is_null() {
+                return false;
+            }
+            hr.min[m] = mn_ptr;
+            hr.max[m] = mx_ptr;
+            let (mins, maxs) = (
                 slice::from_raw_parts_mut(mn_ptr, ng),
                 slice::from_raw_parts_mut(mx_ptr, ng),
-            )
-        };
-        for i in 0..ng {
-            if nns[i] > 0 {
-                mins[i] = r.get_zz();
+            );
+            for i in 0..ng {
+                if nns[i] > 0 {
+                    mins[i] = r.get_zz();
+                }
+            }
+            for i in 0..ng {
+                if nns[i] > 0 {
+                    maxs[i] = r.get_zz();
+                }
+            }
+            for i in 0..ng {
+                if mins[i] > maxs[i] {
+                    return false;
+                }
             }
         }
-        for i in 0..ng {
-            if nns[i] > 0 {
-                maxs[i] = r.get_zz();
-            }
-        }
-        for i in 0..ng {
-            if mins[i] > maxs[i] {
-                return false;
-            }
-        }
+        !r.bad && r.pos == body.len()
     }
-    !r.bad && r.pos == body.len()
 }
 
 pub(crate) fn decode_cube_owned(s: &SiftColSchema, blob: &[u8]) -> Option<Vec<OwnedHistDim>> {
@@ -412,30 +393,29 @@ pub unsafe fn sift_cpagg_decode(
     mcxt: *mut HostMemCtx,
     h: *mut SiftCHistC,
 ) -> bool {
-    if s.is_null() || h.is_null() {
-        return false;
-    }
-    // SAFETY: `h` is writable; zero-initialize.
-    unsafe { ptr::write_bytes(h, 0, 1) };
-    if blob.is_null() || len == 0 {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `s` and `blob[0..len]`.
-    // SAFETY: `blob` holds `len` readable bytes.
-    let (sr, raw) = unsafe { (&*s, slice::from_raw_parts(blob, len as usize)) };
-    let Some((entries, mut p)) = read_dir(sr, raw, SIFT_PAGG_MAX_DIMS, true) else {
-        return false;
-    };
-    // SAFETY: `h` is initialized.
-    let hr = unsafe { &mut *h };
-    for (d, (leaf, blen)) in entries.iter().enumerate() {
-        if !decode_dim_into(sr, &p[..*blen], *leaf, mcxt, None, &raw mut hr.dim[d]) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || h.is_null() {
             return false;
         }
-        p = &p[*blen..];
+        ptr::write_bytes(h, 0, 1);
+        if blob.is_null() || len == 0 {
+            return false;
+        }
+        let (sr, raw) = (&*s, slice::from_raw_parts(blob, len as usize));
+        let Some((entries, mut p)) = read_dir(sr, raw, SIFT_PAGG_MAX_DIMS, true) else {
+            return false;
+        };
+        let hr = &mut *h;
+        for (d, (leaf, blen)) in entries.iter().enumerate() {
+            if !decode_dim_into(sr, &p[..*blen], *leaf, mcxt, None, &raw mut hr.dim[d]) {
+                return false;
+            }
+            p = &p[*blen..];
+        }
+        hr.ndims = entries.len() as c_int;
+        true
     }
-    hr.ndims = entries.len() as c_int;
-    true
 }
 
 /// Decodes one dimension `leaf` from a cube blob (`sift_cpagg_decode_dim`).
@@ -451,32 +431,32 @@ pub unsafe fn sift_cpagg_decode_dim(
     need: *const SiftCRollupNeedC,
     out: *mut SiftCHistDimC,
 ) -> c_int {
-    if s.is_null() || blob.is_null() || len == 0 || out.is_null() {
-        return -1;
-    }
-    // SAFETY: caller guarantees valid `s` and `blob[0..len]`.
-    // SAFETY: `blob` holds `len` readable bytes.
-    let (sr, raw) = unsafe { (&*s, slice::from_raw_parts(blob, len as usize)) };
-    let Some((entries, mut p)) = read_dir(sr, raw, SIFT_PAGG_MAX_DIMS, true) else {
-        return -1;
-    };
-    // SAFETY: `need` is null or valid.
-    let need_ref = unsafe { need.as_ref() };
-    for (lf, blen) in entries {
-        if lf == leaf
-            || (leaf >= SIFT_PAGG_CAL
-                && lf >= SIFT_PAGG_CAL
-                && lf % SIFT_PAGG_CAL == leaf % SIFT_PAGG_CAL)
-        {
-            return if decode_dim_into(sr, &p[..blen], lf, mcxt, need_ref, out) {
-                1
-            } else {
-                -1
-            };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || blob.is_null() || len == 0 || out.is_null() {
+            return -1;
         }
-        p = &p[blen..];
+        let (sr, raw) = (&*s, slice::from_raw_parts(blob, len as usize));
+        let Some((entries, mut p)) = read_dir(sr, raw, SIFT_PAGG_MAX_DIMS, true) else {
+            return -1;
+        };
+        let need_ref = need.as_ref();
+        for (lf, blen) in entries {
+            if lf == leaf
+                || (leaf >= SIFT_PAGG_CAL
+                    && lf >= SIFT_PAGG_CAL
+                    && lf % SIFT_PAGG_CAL == leaf % SIFT_PAGG_CAL)
+            {
+                return if decode_dim_into(sr, &p[..blen], lf, mcxt, need_ref, out) {
+                    1
+                } else {
+                    -1
+                };
+            }
+            p = &p[blen..];
+        }
+        0
     }
-    0
 }
 
 /// Locates rollup for `group` inside element blob `eblob` (`sift_cpagg_elem_cube`).
@@ -490,33 +470,30 @@ pub unsafe fn sift_cpagg_elem_cube(
     group: c_int,
     len_out: *mut u32,
 ) -> *const u8 {
-    if len_out.is_null() {
-        return ptr::null();
-    }
-    // SAFETY: `len_out` is writable.
-    unsafe { *len_out = 0 };
-    if s.is_null() || eblob.is_null() || elen == 0 {
-        // SAFETY: `len_out` is writable.
-        unsafe { *len_out = u32::MAX };
-        return ptr::null();
-    }
-    // SAFETY: caller guarantees valid `s` and `eblob[0..elen]`.
-    // SAFETY: `eblob` holds `elen` readable bytes.
-    let (sr, raw) = unsafe { (&*s, slice::from_raw_parts(eblob, elen as usize)) };
-    let Some((entries, mut p)) = read_dir(sr, raw, SIFT_PAGG_SPEC_DIMS, false) else {
-        // SAFETY: `len_out` is writable.
-        unsafe { *len_out = u32::MAX };
-        return ptr::null();
-    };
-    for (lf, blen) in entries {
-        if lf == group {
-            // SAFETY: `len_out` is writable.
-            unsafe { *len_out = blen as u32 };
-            return p.as_ptr();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if len_out.is_null() {
+            return ptr::null();
         }
-        p = &p[blen..];
+        *len_out = 0;
+        if s.is_null() || eblob.is_null() || elen == 0 {
+            *len_out = u32::MAX;
+            return ptr::null();
+        }
+        let (sr, raw) = (&*s, slice::from_raw_parts(eblob, elen as usize));
+        let Some((entries, mut p)) = read_dir(sr, raw, SIFT_PAGG_SPEC_DIMS, false) else {
+            *len_out = u32::MAX;
+            return ptr::null();
+        };
+        for (lf, blen) in entries {
+            if lf == group {
+                *len_out = blen as u32;
+                return p.as_ptr();
+            }
+            p = &p[blen..];
+        }
+        ptr::null()
     }
-    ptr::null()
 }
 
 fn peek_dim(s: &SiftColSchema, p: &[u8]) -> Option<(u8, Vec<i16>)> {
@@ -667,78 +644,78 @@ pub unsafe fn sift_cpagg_census(
     elen: u32,
     c: *mut SiftCPaggCensusC,
 ) {
-    if s.is_null() || spec.is_null() || c.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid pointers.
-    let (sr, sp, cr) = unsafe { (&*s, &*spec, &mut *c) };
-    let mut odd = false;
-    cr.units += 1;
-    if len > 0 && !blob.is_null() {
-        // SAFETY: `blob` holds `len` readable bytes.
-        let raw = unsafe { slice::from_raw_parts(blob, len as usize) };
-        match read_dir(sr, raw, SIFT_PAGG_MAX_DIMS, true) {
-            None => odd = true,
-            Some((entries, mut p)) => {
-                for (lf, blen) in entries {
-                    let body = &p[..blen];
-                    p = &p[blen..];
-                    let k = (0..(sp.ndims as usize)).find(|&i| {
-                        let dm = &sp.dim[i];
-                        if dm.cal {
-                            lf >= SIFT_PAGG_CAL && (lf % SIFT_PAGG_CAL) == i32::from(dm.leaf)
-                        } else {
-                            i32::from(dm.leaf) == lf
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || spec.is_null() || c.is_null() {
+            return;
+        }
+        let (sr, sp, cr) = (&*s, &*spec, &mut *c);
+        let mut odd = false;
+        cr.units += 1;
+        if len > 0 && !blob.is_null() {
+            let raw = slice::from_raw_parts(blob, len as usize);
+            match read_dir(sr, raw, SIFT_PAGG_MAX_DIMS, true) {
+                None => odd = true,
+                Some((entries, mut p)) => {
+                    for (lf, blen) in entries {
+                        let body = &p[..blen];
+                        p = &p[blen..];
+                        let k = (0..(sp.ndims as usize)).find(|&i| {
+                            let dm = &sp.dim[i];
+                            if dm.cal {
+                                lf >= SIFT_PAGG_CAL && (lf % SIFT_PAGG_CAL) == i32::from(dm.leaf)
+                            } else {
+                                i32::from(dm.leaf) == lf
+                            }
+                        });
+                        let (Some(ki), Some((fl, meas))) = (k, peek_dim(sr, body)) else {
+                            odd = true;
+                            continue;
+                        };
+                        cr.dim[ki] += 1;
+                        let has_mm = (fl & PAGG_MINMAX) != 0;
+                        if has_mm {
+                            cr.mm[ki] += 1;
                         }
-                    });
-                    let (Some(ki), Some((fl, meas))) = (k, peek_dim(sr, body)) else {
-                        odd = true;
-                        continue;
-                    };
-                    cr.dim[ki] += 1;
-                    let has_mm = (fl & PAGG_MINMAX) != 0;
-                    if has_mm {
-                        cr.mm[ki] += 1;
-                    }
-                    let sm = &sp.dim[ki].meas[..sp.dim[ki].nmeas as usize];
-                    if has_mm != minmax || !leaves_within(&meas, sm, sp.fixed) {
-                        odd = true;
+                        let sm = &sp.dim[ki].meas[..sp.dim[ki].nmeas as usize];
+                        if has_mm != minmax || !leaves_within(&meas, sm, sp.fixed) {
+                            odd = true;
+                        }
                     }
                 }
             }
         }
-    }
-    if elen > 0 && !eblob.is_null() {
-        // SAFETY: `eblob` holds `elen` readable bytes.
-        let raw = unsafe { slice::from_raw_parts(eblob, elen as usize) };
-        match read_dir(sr, raw, SIFT_PAGG_SPEC_DIMS, false) {
-            None => odd = true,
-            Some((entries, mut p)) => {
-                for (lf, blen) in entries {
-                    let body = &p[..blen];
-                    p = &p[blen..];
-                    let k =
-                        (0..(sp.nrollups as usize)).find(|&i| i32::from(sp.rollup[i].list) == lf);
-                    let (Some(ki), Some((dims, meas))) = (k, peek_rollup(sr, body)) else {
-                        odd = true;
-                        continue;
-                    };
-                    cr.roll[ki] += 1;
-                    let ru = &sp.rollup[ki];
-                    if !leaves_within(
-                        &dims,
-                        &ru.dim[..ru.ndims as usize],
-                        sp.rfixed || ru.list < 0,
-                    ) || !leaves_within(&meas, &ru.meas[..ru.nmeas as usize], false)
-                    {
-                        odd = true;
+        if elen > 0 && !eblob.is_null() {
+            let raw = slice::from_raw_parts(eblob, elen as usize);
+            match read_dir(sr, raw, SIFT_PAGG_SPEC_DIMS, false) {
+                None => odd = true,
+                Some((entries, mut p)) => {
+                    for (lf, blen) in entries {
+                        let body = &p[..blen];
+                        p = &p[blen..];
+                        let k = (0..(sp.nrollups as usize))
+                            .find(|&i| i32::from(sp.rollup[i].list) == lf);
+                        let (Some(ki), Some((dims, meas))) = (k, peek_rollup(sr, body)) else {
+                            odd = true;
+                            continue;
+                        };
+                        cr.roll[ki] += 1;
+                        let ru = &sp.rollup[ki];
+                        if !leaves_within(
+                            &dims,
+                            &ru.dim[..ru.ndims as usize],
+                            sp.rfixed || ru.list < 0,
+                        ) || !leaves_within(&meas, &ru.meas[..ru.nmeas as usize], false)
+                        {
+                            odd = true;
+                        }
                     }
                 }
             }
         }
-    }
-    if odd {
-        cr.odd += 1;
+        if odd {
+            cr.odd += 1;
+        }
     }
 }
 

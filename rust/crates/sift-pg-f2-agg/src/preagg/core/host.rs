@@ -3,7 +3,7 @@
 pub(crate) use sift_pg_f2_scope::preagg::pdl_pg::derived_am::sift_derived_part_id;
 
 #[inline]
-pub(crate) unsafe fn sift_derived_kind(amoid: u32) -> u32 {
+pub(crate) fn sift_derived_kind(amoid: u32) -> u32 {
     unsafe { (sift_pg_f2_scope::preagg::pdl_pg::derived_bind::sift_derived_kind(amoid)) as _ }
 }
 pub(crate) use crate::leaf::ops::{
@@ -237,9 +237,7 @@ pub(crate) unsafe fn sift_pg_pp_rel_schema(
             if !key_cols_out.is_null() {
                 *key_cols_out = (*st).key_cols.as_ptr();
             }
-            if !stale_out.is_null() {
-                *stale_out = false;
-            }
+            sift_pg_base::guard::write_opt(stale_out, false);
         } else {
             let mut ptrs = [ptr::null::<c_void>(); 3];
             let mut ints = [0i32; 2];
@@ -449,7 +447,7 @@ pub(crate) const fn sift_pag_month_first_day(month_id: i32) -> i32 {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_host_current_mcxt() -> *mut HostMemCtx {
+pub(crate) fn sift_host_current_mcxt() -> *mut HostMemCtx {
     sift_pg_agg_exec::sift_host_current_mcxt()
 }
 
@@ -484,8 +482,7 @@ pub(crate) unsafe fn run_pg_ret<T, F: FnOnce(*mut SiftErrBuf) -> T>(
 #[inline]
 pub(crate) fn pg_env() -> CPgEnvState {
     let mut st = CPgEnvState::default();
-    // SAFETY: writes to stack struct.
-    unsafe { sift_pg_pp_env(&mut st) };
+    sift_pg_pp_env(&mut st);
     st
 }
 
@@ -584,7 +581,7 @@ pub(crate) unsafe fn pg_list_append_oid(
 }
 
 #[inline]
-pub(crate) unsafe fn pg_alloc_cur(bytes: usize, zero: bool) -> *mut u8 {
+pub(crate) fn pg_alloc_cur(bytes: usize, zero: bool) -> *mut u8 {
     // SAFETY: allocates in current PG MemoryContext.
     unsafe { host_alloc_in(ptr::null_mut::<HostMemCtx>(), bytes.max(1), 8, zero).cast::<u8>() }
 }
@@ -757,7 +754,7 @@ pub(crate) unsafe fn cube_stat_at(
 
 /// Checks whether a `SiftPreaggGranOffer` leaf maps through `phys`.
 #[inline]
-pub(crate) unsafe fn offer_leaf_of(o: &CSiftF2GranOffer, leaf: c_int) -> c_int {
+pub(crate) fn offer_leaf_of(o: &CSiftF2GranOffer, leaf: c_int) -> c_int {
     // SAFETY: delegates to `CSiftF2GranOffer::offer_leaf`.
     unsafe { o.offer_leaf(leaf) }
 }

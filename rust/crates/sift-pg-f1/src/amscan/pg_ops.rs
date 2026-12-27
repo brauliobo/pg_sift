@@ -80,7 +80,7 @@ pub(super) unsafe fn form_index_tuple(
 }
 
 #[inline]
-unsafe fn int_key_pg(typid: u32, datum: usize) -> Result<i64, SiftError> {
+fn int_key_pg(typid: u32, datum: usize) -> Result<i64, SiftError> {
     let r = unsafe { pg::int_key(typid, datum as u64) }?;
     Ok(r)
 }
@@ -130,9 +130,8 @@ pub(super) unsafe fn col_rel_scan_info(
     ),
     SiftError,
 > {
-    let mut r = pg_leaf!(RootOptions; i32s_0: 4, p0: index);
-    // SAFETY: calls `sift_col_rel` under `SIFT_HOST_TRY` in `f1_pg_root_hooks.c`.
-    unsafe { r.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r = unsafe { pg_leaf!(RootOptions; i32s_0: 4, p0: index).try_run()? };
     Ok((
         r.p1.cast(),
         r.p2.cast(),
@@ -145,7 +144,7 @@ pub(super) unsafe fn col_rel_scan_info(
     ))
 }
 
-pub(crate) unsafe fn gbuf_register() {
+pub(crate) fn gbuf_register() {
     // SAFETY: registers `f1a1_gbuf_kind` with cache budget.
     unsafe {
         {
@@ -171,11 +170,11 @@ pub(crate) unsafe fn ordm_register_release_try(
     )
 }
 
-pub(crate) unsafe fn noskip_enabled() -> bool {
+pub(crate) fn noskip_enabled() -> bool {
     unsafe { pg::no_skip() }
 }
 
-pub(crate) unsafe fn gdead_stat_add(delta: u64) {
+pub(crate) fn gdead_stat_add(delta: u64) {
     let _ = unsafe { pg::count_dead(delta) };
 }
 
@@ -293,28 +292,25 @@ pub(super) unsafe fn fetch_heap_tuple(
     snap: *mut sift_abi::HostSnap,
     tid: &CItemPointerData,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `so` is valid and `so->heap` is open.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if so.fetch.is_null() {
             let old = mcxt_switch(so.cxt);
             let res = (|| -> Result<(), SiftError> {
-                let mut rf = pg_leaf!(RootPage; i32s_0: 8, p0: so.heap);
-                rf.try_call()?;
+                let rf = pg_leaf!(RootPage; i32s_0: 8, p0: so.heap).try_run()?;
                 so.fetch = rf.p1;
-                let mut rs = pg_leaf!(RootPage; i32s_0: 8, p0: so.heap, b1: true);
-                rs.try_call()?;
+                let rs = pg_leaf!(RootPage; i32s_0: 8, p0: so.heap, b1: true).try_run()?;
                 so.slot = rs.p1.cast();
                 Ok(())
             })();
             mcxt_switch(old);
             res?;
         }
+
+        let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
+        let req = pg_leaf!(RootPage; i32s_0: 9, p0: so.fetch, p1: snap, p2: so.slot, u32s_0: blk, u32s_1: u32::from(tid.ip_posid)).try_run()?;
+        Ok(req.b0)
     }
-    let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
-    let mut req = pg_leaf!(RootPage; i32s_0: 9, p0: so.fetch, p1: snap, p2: so.slot, u32s_0: blk, u32s_1: u32::from(tid.ip_posid));
-    // SAFETY: the fetch descriptor and slot belong to this open scan.
-    unsafe { req.try_call()? };
-    Ok(req.b0)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -331,31 +327,29 @@ pub(crate) unsafe fn ord_heap_key_pg_try(
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let (_, idx, snap, _, _, _, _, _) = unsafe { scan_fields(scan) };
-        let rm = unsafe { rel_meta_info(idx.cast())? };
-        if !unsafe { fetch_heap_tuple(&mut *so, snap.cast(), t)? } {
-            *out = false;
-            return Ok(());
-        }
-        let mut ok = true;
-        if pair {
-            let att0 = unsafe { *rm.indkey } as i32;
-            let mut rg = pg_leaf!(RootPage; i32s_0: 10, p0: unsafe { (*so).slot }, i32s_2: att0);
-            // SAFETY: reads `slot_getattr` under `SIFT_HOST_TRY`.
-            unsafe { rg.try_call()? };
-            if rg.b0 || unsafe { int_key_pg(gtype, rg.u64s_0 as usize)? } != gcur {
-                ok = false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let res = (|| -> Result<(), SiftError> {
+            let (_, idx, snap, _, _, _, _, _) = scan_fields(scan);
+            let rm = rel_meta_info(idx.cast())?;
+            if !fetch_heap_tuple(&mut *so, snap.cast(), t)? {
+                *out = false;
+                return Ok(());
             }
-        }
-        if ok {
-            let att = unsafe { *rm.indkey.add(usize::from(pair)) } as i32;
-            let mut rg = pg_leaf!(RootPage; i32s_0: 10, p0: unsafe { (*so).slot }, i32s_2: att);
-            // SAFETY: reads `slot_getattr` under `SIFT_HOST_TRY`.
-            unsafe { rg.try_call()? };
-            let isn = rg.b0;
-            // SAFETY: `isnull` and `key` are writable.
-            unsafe {
+            let mut ok = true;
+            if pair {
+                let att0 = (*rm.indkey) as i32;
+                let mut rg = pg_leaf!(RootPage; i32s_0: 10, p0:  (*so).slot , i32s_2: att0);
+                rg.try_call()?;
+                if rg.b0 || int_key_pg(gtype, rg.u64s_0 as usize)? != gcur {
+                    ok = false;
+                }
+            }
+            if ok {
+                let att = (*rm.indkey.add(usize::from(pair))) as i32;
+                let rg = pg_leaf!(RootPage; i32s_0: 10, p0:  (*so).slot , i32s_2: att).try_run()?;
+                let isn = rg.b0;
+
                 *isnull = isn;
                 *key = if isn {
                     0
@@ -363,19 +357,19 @@ pub(crate) unsafe fn ord_heap_key_pg_try(
                     int_key_pg(otype, rg.u64s_0 as usize)?
                 };
             }
-        }
-        *out = ok;
-        Ok(())
-    })();
-    status_from_res(res, err)
+            *out = ok;
+            Ok(())
+        })();
+        status_from_res(res, err)
+    }
 }
 
-pub(crate) unsafe fn ord_work_mem_kb() -> usize {
+pub(crate) fn ord_work_mem_kb() -> usize {
     let r = unsafe { pg::col_am_oid() }.unwrap_or_default();
     r.0 as usize
 }
 
-pub(crate) unsafe fn ord_spill_visit() {
+pub(crate) fn ord_spill_visit() {
     // SAFETY: records spill phase visit.
     unsafe {
         {
@@ -505,7 +499,7 @@ pub(crate) unsafe fn ord_pair_key_pg_try(
             if (flags & SK_ISNULL as i32) != 0 {
                 *is_null = true;
             } else {
-                let v = unsafe { int_key_pg(gtype, arg)? };
+                let v = int_key_pg(gtype, arg)?;
                 *only = v;
             }
         }

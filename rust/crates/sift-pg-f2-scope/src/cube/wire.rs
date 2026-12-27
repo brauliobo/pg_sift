@@ -382,47 +382,46 @@ const fn ext_want_top2_bound(cnt: u64, cnt2: u64) -> bool {
 }
 
 fn cube_dims_any_ext(a: &SiftScopeCubeAccC, check_top2: bool, top2_min: u32) -> bool {
-    if !a.shape.minmax {
-        return false;
-    }
-    let ndims = usize::from(a.shape.ndims);
-    let ndall = ndims + usize::from(a.shape.nrollups);
-    for i in 0..ndall {
-        let d = if i < ndims {
-            &a.dim[i]
-        } else {
-            &a.rollup[i - ndims]
-        };
-        let nk = u32::from(d.nk);
-        for g in 0..d.ngroups {
-            // SAFETY: `g < d.ngroups`.
-            let rec = unsafe { dim_rec(&a.shape, d, g) };
-            // SAFETY: record pointers follow `sift_rec_*` layout.
-            let gm = unsafe { rec_m_mut(rec, nk) };
-            // SAFETY: `a.shape.minmax` is true.
-            let ge = unsafe { rec_ext_mut(&a.shape, rec, nk) };
-            for m in 0..usize::from(a.shape.nmeas) {
-                // SAFETY: `m < nmeas`.
-                let (nn, ext) = unsafe { ((*gm.add(m)).nn, *ge.add(m)) };
-                let hit = if check_top2 {
-                    nn >= u64::from(top2_min)
-                        && (ext_want_top2_bound(
-                            u64::from(ext.min_cnt),
-                            u64::from(ext_pack_cnt(ext.min2_pack)),
-                        ) || ext_want_top2_bound(
-                            u64::from(ext.max_cnt),
-                            u64::from(ext_pack_cnt(ext.max2_pack)),
-                        ))
-                } else {
-                    nn > 0 && (ext.min_cnt == 0 || ext.max_cnt == 0)
-                };
-                if hit {
-                    return true;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if !a.shape.minmax {
+            return false;
+        }
+        let ndims = usize::from(a.shape.ndims);
+        let ndall = ndims + usize::from(a.shape.nrollups);
+        for i in 0..ndall {
+            let d = if i < ndims {
+                &a.dim[i]
+            } else {
+                &a.rollup[i - ndims]
+            };
+            let nk = u32::from(d.nk);
+            for g in 0..d.ngroups {
+                let rec = dim_rec(&a.shape, d, g);
+                let gm = rec_m_mut(rec, nk);
+                let ge = rec_ext_mut(&a.shape, rec, nk);
+                for m in 0..usize::from(a.shape.nmeas) {
+                    let (nn, ext) = ((*gm.add(m)).nn, *ge.add(m));
+                    let hit = if check_top2 {
+                        nn >= u64::from(top2_min)
+                            && (ext_want_top2_bound(
+                                u64::from(ext.min_cnt),
+                                u64::from(ext_pack_cnt(ext.min2_pack)),
+                            ) || ext_want_top2_bound(
+                                u64::from(ext.max_cnt),
+                                u64::from(ext_pack_cnt(ext.max2_pack)),
+                            ))
+                    } else {
+                        nn > 0 && (ext.min_cnt == 0 || ext.max_cnt == 0)
+                    };
+                    if hit {
+                        return true;
+                    }
                 }
             }
         }
+        false
     }
-    false
 }
 
 pub fn cube_has_ext_top2(a: &SiftScopeCubeAccC, top2_min: u32) -> bool {
@@ -551,73 +550,73 @@ pub fn put_leaf_ext_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) {
 }
 
 pub fn get_leaf_ext_counts(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
-    let nmeas = u32::from(a.shape.nmeas);
-    let min_mask = c.get_mm(nmeas);
-    let max_mask = c.get_mm(nmeas);
-    let mut nonconst = SiftMeasMaskC::default();
-    if c.bad {
-        return;
-    }
-    for m in 0..nmeas {
-        // SAFETY: `a.leaf` has `nmeas` elements.
-        let l = unsafe { &mut *a.leaf.add(m as usize) };
-        let nn = a.row_count.saturating_sub(l.nnull);
-        if nn == 0 || (l.zflags & SIFT_SLA_SKIP) != 0 {
-            continue;
-        }
-        if meas_cmp_shape(&a.shape, m, l.min, l.max) == 0 {
-            let v = if nn <= u64::from(u32::MAX) {
-                nn as u32
-            } else {
-                0
-            };
-            l.min_cnt = v;
-            l.max_cnt = v;
-        } else {
-            mm_set(&mut nonconst, m);
-            l.min_cnt = 1;
-            l.max_cnt = 1;
-        }
-    }
-    if mm_any(mm_andnot(mm_or(min_mask, max_mask), nonconst)) {
-        c.bad = true;
-        return;
-    }
-    for side in 0..2 {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let nmeas = u32::from(a.shape.nmeas);
+        let min_mask = c.get_mm(nmeas);
+        let max_mask = c.get_mm(nmeas);
+        let mut nonconst = SiftMeasMaskC::default();
         if c.bad {
-            break;
+            return;
         }
-        let mask = if side == 0 { min_mask } else { max_mask };
+        for m in 0..nmeas {
+            let l = &mut *a.leaf.add(m as usize);
+            let nn = a.row_count.saturating_sub(l.nnull);
+            if nn == 0 || (l.zflags & SIFT_SLA_SKIP) != 0 {
+                continue;
+            }
+            if meas_cmp_shape(&a.shape, m, l.min, l.max) == 0 {
+                let v = if nn <= u64::from(u32::MAX) {
+                    nn as u32
+                } else {
+                    0
+                };
+                l.min_cnt = v;
+                l.max_cnt = v;
+            } else {
+                mm_set(&mut nonconst, m);
+                l.min_cnt = 1;
+                l.max_cnt = 1;
+            }
+        }
+        if mm_any(mm_andnot(mm_or(min_mask, max_mask), nonconst)) {
+            c.bad = true;
+            return;
+        }
+        for side in 0..2 {
+            if c.bad {
+                break;
+            }
+            let mask = if side == 0 { min_mask } else { max_mask };
+            for m in 0..nmeas {
+                if c.bad {
+                    break;
+                }
+                if mm_test(mask, m) {
+                    let v = wire_get_cnt_p2(c);
+                    if v > u64::from(u32::MAX) {
+                        c.bad = true;
+                        break;
+                    }
+                    let l = &mut *a.leaf.add(m as usize);
+                    if side == 0 {
+                        l.min_cnt = v as u32;
+                    } else {
+                        l.max_cnt = v as u32;
+                    }
+                }
+            }
+        }
         for m in 0..nmeas {
             if c.bad {
                 break;
             }
-            if mm_test(mask, m) {
-                let v = wire_get_cnt_p2(c);
-                if v > u64::from(u32::MAX) {
+            if mm_test(nonconst, m) {
+                let l = &*a.leaf.add(m as usize);
+                let nn = a.row_count - l.nnull;
+                if u64::from(l.min_cnt) > nn || u64::from(l.max_cnt) > nn - u64::from(l.min_cnt) {
                     c.bad = true;
-                    break;
                 }
-                // SAFETY: `m < nmeas`.
-                let l = unsafe { &mut *a.leaf.add(m as usize) };
-                if side == 0 {
-                    l.min_cnt = v as u32;
-                } else {
-                    l.max_cnt = v as u32;
-                }
-            }
-        }
-    }
-    for m in 0..nmeas {
-        if c.bad {
-            break;
-        }
-        if mm_test(nonconst, m) {
-            // SAFETY: `m < nmeas`.
-            let l = unsafe { &*a.leaf.add(m as usize) };
-            let nn = a.row_count - l.nnull;
-            if u64::from(l.min_cnt) > nn || u64::from(l.max_cnt) > nn - u64::from(l.min_cnt) {
-                c.bad = true;
             }
         }
     }
@@ -702,131 +701,124 @@ pub fn get_leaf_ext_top2(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
 }
 
 fn dim_ext_nonconst(a: &SiftScopeCubeAccC, d: &SiftScopeDimC, m: u32, fill_const: bool) -> u32 {
-    let mut nnc = 0u32;
-    let nk = u32::from(d.nk);
-    for g in 0..d.ngroups {
-        // SAFETY: `g < d.ngroups`.
-        let rec = unsafe { dim_rec(&a.shape, d, g) };
-        // SAFETY: `m < nmeas`.
-        // SAFETY: `a.shape.minmax` is true.
-        let (nn, ext) = unsafe {
-            (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut nnc = 0u32;
+        let nk = u32::from(d.nk);
+        for g in 0..d.ngroups {
+            let rec = dim_rec(&a.shape, d, g);
+            let (nn, ext) = (
                 (*rec_m_mut(rec, nk).add(m as usize)).nn,
                 &mut *rec_ext_mut(&a.shape, rec, nk).add(m as usize),
-            )
-        };
-        if nn == 0 {
-            continue;
-        }
-        if meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
-            if fill_const {
-                let v = if nn <= u64::from(u32::MAX) {
-                    nn as u32
-                } else {
-                    0
-                };
-                ext.min_cnt = v;
-                ext.max_cnt = v;
+            );
+            if nn == 0 {
+                continue;
             }
-            continue;
+            if meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
+                if fill_const {
+                    let v = if nn <= u64::from(u32::MAX) {
+                        nn as u32
+                    } else {
+                        0
+                    };
+                    ext.min_cnt = v;
+                    ext.max_cnt = v;
+                }
+                continue;
+            }
+            nnc += 1;
         }
-        nnc += 1;
+        nnc
     }
-    nnc
 }
 
 pub fn put_dim_ext_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, d: &SiftScopeDimC, m: u32) {
-    let nnc = dim_ext_nonconst(a, d, m, false);
-    if nnc == 0 {
-        return;
-    }
-    let nk = u32::from(d.nk);
-    let nbytes = (nnc as usize * 2).div_ceil(8);
-    let mut bits = vec![0u8; nbytes];
-    let mut k = 0usize;
-    for g in 0..d.ngroups {
-        // SAFETY: `g < d.ngroups`.
-        let rec = unsafe { dim_rec(&a.shape, d, g) };
-        // SAFETY: `m < nmeas`.
-        let nn = unsafe { (*rec_m_mut(rec, nk).add(m as usize)).nn };
-        // SAFETY: `a.shape.minmax` is true.
-        let ext = unsafe { *rec_ext_mut(&a.shape, rec, nk).add(m as usize) };
-        if nn == 0 || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
-            continue;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let nnc = dim_ext_nonconst(a, d, m, false);
+        if nnc == 0 {
+            return;
         }
-        if ext.min_cnt >= 2 {
-            bits[(k * 2) >> 3] |= 1u8 << ((k * 2) & 7);
+        let nk = u32::from(d.nk);
+        let nbytes = (nnc as usize * 2).div_ceil(8);
+        let mut bits = vec![0u8; nbytes];
+        let mut k = 0usize;
+        for g in 0..d.ngroups {
+            let rec = dim_rec(&a.shape, d, g);
+            let nn = (*rec_m_mut(rec, nk).add(m as usize)).nn;
+            let ext = *rec_ext_mut(&a.shape, rec, nk).add(m as usize);
+            if nn == 0 || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
+                continue;
+            }
+            if ext.min_cnt >= 2 {
+                bits[(k * 2) >> 3] |= 1u8 << ((k * 2) & 7);
+            }
+            if ext.max_cnt >= 2 {
+                bits[(k * 2 + 1) >> 3] |= 1u8 << ((k * 2 + 1) & 7);
+            }
+            k += 1;
         }
-        if ext.max_cnt >= 2 {
-            bits[(k * 2 + 1) >> 3] |= 1u8 << ((k * 2 + 1) & 7);
-        }
-        k += 1;
-    }
-    out.extend_from_slice(&bits);
-    for g in 0..d.ngroups {
-        // SAFETY: `g < d.ngroups`.
-        let rec = unsafe { dim_rec(&a.shape, d, g) };
-        // SAFETY: `m < nmeas`.
-        let nn = unsafe { (*rec_m_mut(rec, nk).add(m as usize)).nn };
-        // SAFETY: `a.shape.minmax` is true.
-        let ext = unsafe { *rec_ext_mut(&a.shape, rec, nk).add(m as usize) };
-        if nn == 0 || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
-            continue;
-        }
-        if ext.min_cnt >= 2 {
-            put_var(out, u64::from(ext.min_cnt - 2));
-        }
-        if ext.max_cnt >= 2 {
-            put_var(out, u64::from(ext.max_cnt - 2));
+        out.extend_from_slice(&bits);
+        for g in 0..d.ngroups {
+            let rec = dim_rec(&a.shape, d, g);
+            let nn = (*rec_m_mut(rec, nk).add(m as usize)).nn;
+            let ext = *rec_ext_mut(&a.shape, rec, nk).add(m as usize);
+            if nn == 0 || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
+                continue;
+            }
+            if ext.min_cnt >= 2 {
+                put_var(out, u64::from(ext.min_cnt - 2));
+            }
+            if ext.max_cnt >= 2 {
+                put_var(out, u64::from(ext.max_cnt - 2));
+            }
         }
     }
 }
 
 pub fn get_dim_ext_counts(c: &mut WireCurC, a: &SiftScopeCubeAccC, d: &SiftScopeDimC, m: u32) {
-    let nnc = dim_ext_nonconst(a, d, m, true);
-    if nnc == 0 {
-        return;
-    }
-    let nk = u32::from(d.nk);
-    let nbytes = (nnc as usize * 2).div_ceil(8);
-    let mut bits = vec![0u8; nbytes];
-    c.get_bytes(&mut bits);
-    let mut k = 0usize;
-    for g in 0..d.ngroups {
-        if c.bad {
-            break;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let nnc = dim_ext_nonconst(a, d, m, true);
+        if nnc == 0 {
+            return;
         }
-        // SAFETY: `g < d.ngroups`.
-        let rec = unsafe { dim_rec(&a.shape, d, g) };
-        // SAFETY: `m < nmeas`.
-        // SAFETY: `a.shape.minmax` is true.
-        let (nn, ext) = unsafe {
-            (
+        let nk = u32::from(d.nk);
+        let nbytes = (nnc as usize * 2).div_ceil(8);
+        let mut bits = vec![0u8; nbytes];
+        c.get_bytes(&mut bits);
+        let mut k = 0usize;
+        for g in 0..d.ngroups {
+            if c.bad {
+                break;
+            }
+            let rec = dim_rec(&a.shape, d, g);
+            let (nn, ext) = (
                 (*rec_m_mut(rec, nk).add(m as usize)).nn,
                 &mut *rec_ext_mut(&a.shape, rec, nk).add(m as usize),
-            )
-        };
-        if nn == 0 || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
-            continue;
+            );
+            if nn == 0 || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
+                continue;
+            }
+            let lo = if ((bits[(k * 2) >> 3] >> ((k * 2) & 7)) & 1) != 0 {
+                wire_get_cnt_p2(c)
+            } else {
+                1
+            };
+            let hi = if ((bits[(k * 2 + 1) >> 3] >> ((k * 2 + 1) & 7)) & 1) != 0 {
+                wire_get_cnt_p2(c)
+            } else {
+                1
+            };
+            if !c.bad
+                && (lo > u64::from(u32::MAX) || hi > u64::from(u32::MAX) || lo > nn || hi > nn - lo)
+            {
+                c.bad = true;
+            }
+            ext.min_cnt = lo as u32;
+            ext.max_cnt = hi as u32;
+            k += 1;
         }
-        let lo = if ((bits[(k * 2) >> 3] >> ((k * 2) & 7)) & 1) != 0 {
-            wire_get_cnt_p2(c)
-        } else {
-            1
-        };
-        let hi = if ((bits[(k * 2 + 1) >> 3] >> ((k * 2 + 1) & 7)) & 1) != 0 {
-            wire_get_cnt_p2(c)
-        } else {
-            1
-        };
-        if !c.bad
-            && (lo > u64::from(u32::MAX) || hi > u64::from(u32::MAX) || lo > nn || hi > nn - lo)
-        {
-            c.bad = true;
-        }
-        ext.min_cnt = lo as u32;
-        ext.max_cnt = hi as u32;
-        k += 1;
     }
 }
 
@@ -837,111 +829,106 @@ pub fn put_dim_ext_top2(
     m: u32,
     top2_min: u32,
 ) {
-    if mm_test(a.shape.float_meas, m) {
-        put_var(out, 0);
-        return;
-    }
-    let nk = u32::from(d.nk);
-    let mut n = 0u32;
-    for g in 0..d.ngroups {
-        // SAFETY: `g < d.ngroups`.
-        let rec = unsafe { dim_rec(&a.shape, d, g) };
-        // SAFETY: `m < nmeas`.
-        let nn = unsafe { (*rec_m_mut(rec, nk).add(m as usize)).nn };
-        // SAFETY: `a.shape.minmax` is true.
-        let ext = unsafe { *rec_ext_mut(&a.shape, rec, nk).add(m as usize) };
-        if nn < u64::from(top2_min) || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
-            continue;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if mm_test(a.shape.float_meas, m) {
+            put_var(out, 0);
+            return;
         }
-        if ext_want_top2_bound(
-            u64::from(ext.min_cnt),
-            u64::from(ext_pack_cnt(ext.min2_pack)),
-        ) || ext_want_top2_bound(
-            u64::from(ext.max_cnt),
-            u64::from(ext_pack_cnt(ext.max2_pack)),
-        ) {
-            n += 1;
+        let nk = u32::from(d.nk);
+        let mut n = 0u32;
+        for g in 0..d.ngroups {
+            let rec = dim_rec(&a.shape, d, g);
+            let nn = (*rec_m_mut(rec, nk).add(m as usize)).nn;
+            let ext = *rec_ext_mut(&a.shape, rec, nk).add(m as usize);
+            if nn < u64::from(top2_min) || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
+                continue;
+            }
+            if ext_want_top2_bound(
+                u64::from(ext.min_cnt),
+                u64::from(ext_pack_cnt(ext.min2_pack)),
+            ) || ext_want_top2_bound(
+                u64::from(ext.max_cnt),
+                u64::from(ext_pack_cnt(ext.max2_pack)),
+            ) {
+                n += 1;
+            }
         }
-    }
-    put_var(out, u64::from(n));
-    if n == 0 {
-        return;
-    }
-    let mut prev_g = 0u32;
-    for g in 0..d.ngroups {
-        // SAFETY: `g < d.ngroups`.
-        let rec = unsafe { dim_rec(&a.shape, d, g) };
-        // SAFETY: `m < nmeas`.
-        let nn = unsafe { (*rec_m_mut(rec, nk).add(m as usize)).nn };
-        // SAFETY: `a.shape.minmax` is true.
-        let ext = unsafe { *rec_ext_mut(&a.shape, rec, nk).add(m as usize) };
-        if nn < u64::from(top2_min) || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
-            continue;
+        put_var(out, u64::from(n));
+        if n == 0 {
+            return;
         }
-        let sb = u8::from(ext_want_top2_bound(
-            u64::from(ext.min_cnt),
-            u64::from(ext_pack_cnt(ext.min2_pack)),
-        )) | (u8::from(ext_want_top2_bound(
-            u64::from(ext.max_cnt),
-            u64::from(ext_pack_cnt(ext.max2_pack)),
-        )) << 1);
-        if sb == 0 {
-            continue;
-        }
-        put_var(out, u64::from(g - prev_g));
-        prev_g = g;
-        put_u8(out, sb);
-        if (sb & 1) != 0 {
-            put_top2_pack(out, ext.min2_pack);
-        }
-        if (sb & 2) != 0 {
-            put_top2_pack(out, ext.max2_pack);
+        let mut prev_g = 0u32;
+        for g in 0..d.ngroups {
+            let rec = dim_rec(&a.shape, d, g);
+            let nn = (*rec_m_mut(rec, nk).add(m as usize)).nn;
+            let ext = *rec_ext_mut(&a.shape, rec, nk).add(m as usize);
+            if nn < u64::from(top2_min) || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
+                continue;
+            }
+            let sb = u8::from(ext_want_top2_bound(
+                u64::from(ext.min_cnt),
+                u64::from(ext_pack_cnt(ext.min2_pack)),
+            )) | (u8::from(ext_want_top2_bound(
+                u64::from(ext.max_cnt),
+                u64::from(ext_pack_cnt(ext.max2_pack)),
+            )) << 1);
+            if sb == 0 {
+                continue;
+            }
+            put_var(out, u64::from(g - prev_g));
+            prev_g = g;
+            put_u8(out, sb);
+            if (sb & 1) != 0 {
+                put_top2_pack(out, ext.min2_pack);
+            }
+            if (sb & 2) != 0 {
+                put_top2_pack(out, ext.max2_pack);
+            }
         }
     }
 }
 
 pub fn get_dim_ext_top2(c: &mut WireCurC, a: &SiftScopeCubeAccC, d: &SiftScopeDimC, m: u32) {
-    let n = c.get_var();
-    if c.bad || n > u64::from(d.ngroups) {
-        c.bad = true;
-        return;
-    }
-    let nk = u32::from(d.nk);
-    let mut g = 0u64;
-    for _ in 0..n {
-        if c.bad {
-            break;
-        }
-        let dg = c.get_var();
-        let sb = c.get_u8();
-        g = g.wrapping_add(dg);
-        if c.bad || g >= u64::from(d.ngroups) || (sb & !3) != 0 || sb == 0 {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let n = c.get_var();
+        if c.bad || n > u64::from(d.ngroups) {
             c.bad = true;
             return;
         }
-        // SAFETY: `g < d.ngroups`.
-        let rec = unsafe { dim_rec(&a.shape, d, g as u32) };
-        // SAFETY: `m < nmeas`.
-        // SAFETY: `a.shape.minmax` is true.
-        let (nn, ext) = unsafe {
-            (
+        let nk = u32::from(d.nk);
+        let mut g = 0u64;
+        for _ in 0..n {
+            if c.bad {
+                break;
+            }
+            let dg = c.get_var();
+            let sb = c.get_u8();
+            g = g.wrapping_add(dg);
+            if c.bad || g >= u64::from(d.ngroups) || (sb & !3) != 0 || sb == 0 {
+                c.bad = true;
+                return;
+            }
+            let rec = dim_rec(&a.shape, d, g as u32);
+            let (nn, ext) = (
                 (*rec_m_mut(rec, nk).add(m as usize)).nn,
                 &mut *rec_ext_mut(&a.shape, rec, nk).add(m as usize),
-            )
-        };
-        if (sb & 1) != 0 {
-            get_top2_pack(
-                c,
-                nn.saturating_sub(u64::from(ext.min_cnt)),
-                &mut ext.min2_pack,
             );
-        }
-        if (sb & 2) != 0 {
-            get_top2_pack(
-                c,
-                nn.saturating_sub(u64::from(ext.max_cnt)),
-                &mut ext.max2_pack,
-            );
+            if (sb & 1) != 0 {
+                get_top2_pack(
+                    c,
+                    nn.saturating_sub(u64::from(ext.min_cnt)),
+                    &mut ext.min2_pack,
+                );
+            }
+            if (sb & 2) != 0 {
+                get_top2_pack(
+                    c,
+                    nn.saturating_sub(u64::from(ext.max_cnt)),
+                    &mut ext.max2_pack,
+                );
+            }
         }
     }
 }

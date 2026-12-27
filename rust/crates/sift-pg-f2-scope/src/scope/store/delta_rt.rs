@@ -99,19 +99,19 @@ fn delta_payload_bytes(l: &DeltaLayout, is_slab: bool) -> usize {
 }
 
 unsafe fn lane_copy<T>(p: &mut *mut u8, bytes: usize, src: *const T) -> *mut T {
-    let dst = *p;
-    // SAFETY: advances bump pointer within pre-sized allocation.
-    *p = unsafe { dst.add(bytes) };
-    if bytes > 0 {
-        if !src.is_null() {
-            // SAFETY: copies `bytes` from `src` to `dst`.
-            unsafe { ptr::copy_nonoverlapping(src.cast::<u8>(), dst, bytes) };
-        } else {
-            // SAFETY: zeroes `bytes` at `dst`.
-            unsafe { ptr::write_bytes(dst, 0, bytes) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let dst = *p;
+        *p = dst.add(bytes);
+        if bytes > 0 {
+            if !src.is_null() {
+                ptr::copy_nonoverlapping(src.cast::<u8>(), dst, bytes);
+            } else {
+                ptr::write_bytes(dst, 0, bytes);
+            }
         }
+        dst.cast::<T>()
     }
-    dst.cast::<T>()
 }
 
 unsafe fn copy_delta_payload(
@@ -237,8 +237,8 @@ pub(crate) unsafe fn sift_f2b_hook_dv_delta_copy_in(
         Err(st) => return st,
     };
     let v = unsafe { &mut *raw.cast::<CScopeDvDeltaEntry>() };
-    unsafe { copy_delta_payload(&layout, v, None, raw.cast::<u8>().add(hdr_sz), val, None) };
     unsafe {
+        copy_delta_payload(&layout, v, None, raw.cast::<u8>().add(hdr_sz), val, None);
         *cx_out = cx;
         *copy_out = raw;
         *ok_out = true;
@@ -253,32 +253,31 @@ pub(crate) unsafe fn sift_f2b_hook_slab_entry_copy_in(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let val = unsafe { &*val_ptr };
-    let layout = compute_delta_layout(&val.columns, Some(val));
-    let hdr_sz = maxalign(size_of::<CScopeSlabCacheEntry>());
-    let sz = hdr_sz + delta_payload_bytes(&layout, true);
-    // SAFETY: allocates cached slab delta blob in a dedicated child memory context.
-    let res = unsafe {
-        alloc_cache_blob(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let val = &*val_ptr;
+        let layout = compute_delta_layout(&val.columns, Some(val));
+        let hdr_sz = maxalign(size_of::<CScopeSlabCacheEntry>());
+        let sz = hdr_sz + delta_payload_bytes(&layout, true);
+        let res = alloc_cache_blob(
             c"sift cache scope slab delta".as_ptr(),
             sz,
             cx_out,
             copy_out,
             &mut *(ok_out),
             err,
-        )
-    };
-    let Ok(Some((cx, raw))) = res else {
-        return res.err().unwrap_or(SiftStatus::Ok);
-    };
-    let v = unsafe { &mut *raw.cast::<CScopeSlabCacheEntry>() };
-    v.nrings = val.nrings;
-    v.is_href = val.is_href;
-    v.exact = val.exact;
-    v.time_min = val.time_min;
-    v.time_max = val.time_max;
-    let cols_ptr = &raw mut v.columns;
-    unsafe {
+        );
+        let Ok(Some((cx, raw))) = res else {
+            return res.err().unwrap_or(SiftStatus::Ok);
+        };
+        let v = &mut *raw.cast::<CScopeSlabCacheEntry>();
+        v.nrings = val.nrings;
+        v.is_href = val.is_href;
+        v.exact = val.exact;
+        v.time_min = val.time_min;
+        v.time_max = val.time_max;
+        let cols_ptr = &raw mut v.columns;
+
         copy_delta_payload(
             &layout,
             &mut *cols_ptr,
@@ -286,14 +285,14 @@ pub(crate) unsafe fn sift_f2b_hook_slab_entry_copy_in(
             raw.cast::<u8>().add(hdr_sz),
             &val.columns,
             Some(val),
-        )
-    };
-    unsafe {
+        );
+
         *cx_out = cx;
         *copy_out = raw;
         *ok_out = true;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_f2b_hook_live_cube_copy_in(
@@ -319,9 +318,7 @@ pub(crate) unsafe fn sift_f2b_hook_live_cube_copy_in(
     let mut cx = ptr::null_mut();
     let st =
         unsafe { sift_pg_cache_create_cx(c"sift cache scope live cube".as_ptr(), &mut cx, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let mut c_ptr: *mut c_void = ptr::null_mut();
     if !cube.is_null() {
         c_ptr = match unsafe { copy_cube_in_cx(cx, cube, err) } {
@@ -346,24 +343,24 @@ unsafe fn copy_cube_in_cx(
     cube: *const c_void,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    // SAFETY: switches to `cx`, allocates `SiftScopeCubeAccC`, copies `cube`, and restores context.
-    let old = unsafe { sift_pg_mcxt_switch(cx) };
-    let copy = unsafe {
-        crate::f2::scope::store::common::host_alloc_in(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let old = sift_pg_mcxt_switch(cx);
+        let copy = crate::f2::scope::store::common::host_alloc_in(
             cx,
             size_of::<SiftScopeCubeAccC>(),
             false,
             err,
-        )
-    };
-    if !copy.is_null() {
-        unsafe { sift_scube_copy(copy.cast(), cube.cast()) };
-    }
-    let _ = unsafe { sift_pg_mcxt_switch(old) };
-    if copy.is_null() {
-        Err(SiftStatus::ErrOom)
-    } else {
-        Ok(copy)
+        );
+        if !copy.is_null() {
+            sift_scube_copy(copy.cast(), cube.cast());
+        }
+        let _ = sift_pg_mcxt_switch(old);
+        if copy.is_null() {
+            Err(SiftStatus::ErrOom)
+        } else {
+            Ok(copy)
+        }
     }
 }
 
@@ -375,9 +372,7 @@ pub(crate) unsafe fn sift_f2b_hook_scube_copy_in_cx(
 ) -> SiftStatus {
     let mut cx = ptr::null_mut();
     let st = unsafe { sift_pg_cache_create_cx(c"sift cache scope cube".as_ptr(), &mut cx, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let copy = match unsafe { copy_cube_in_cx(cx, cube, err) } {
         Ok(p) => p,
         Err(st) => return st,
@@ -417,22 +412,22 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ok_out = false;
         *hits_tid_out = ptr::null_mut();
         *hits_gran_out = ptr::null_mut();
         *nhits_out = 0;
-    }
-    let mut part = ptr::null_mut();
-    crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part, err) });
-    let (p, s) = unsafe { (&*p_ptr, &*s_ptr.cast::<CScopeSlot>()) };
-    if unsafe { sift_pg_part_section(part, SEC_TID_HASH).is_null() }
-        || u64::from(nmiss) * 2 >= u64::from(s.ng)
-    {
-        return SiftStatus::Ok;
-    }
-    let st = unsafe {
-        sift_pg_tid_hash_find_batch(
+
+        let mut part = ptr::null_mut();
+        crate::try_status!(sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part, err));
+        let (p, s) = (&*p_ptr, &*s_ptr.cast::<CScopeSlot>());
+        if sift_pg_part_section(part, SEC_TID_HASH).is_null()
+            || u64::from(nmiss) * 2 >= u64::from(s.ng)
+        {
+            return SiftStatus::Ok;
+        }
+        let st = sift_pg_tid_hash_find_batch(
             p.rel,
             part,
             s.d.nrows,
@@ -442,12 +437,12 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
             hits_gran_out,
             nhits_out,
             err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        *ok_out = true;
+        );
+        if st == SiftStatus::Ok {
+            *ok_out = true;
+        }
+        st
     }
-    st
 }
 
 pub(crate) unsafe fn sift_f2b_hook_gone_parts_key(

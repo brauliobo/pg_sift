@@ -152,10 +152,10 @@ pub unsafe extern "C" fn sift_sday_free(t: *mut SiftScopeDayTableC) {
 /// `ct` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sday_sort(ct: *const SiftScopeDayTableC) {
-    // SAFETY: mirrors C lazy sort.
-    let t = unsafe { &mut *ct.cast_mut() };
-    // SAFETY: `t.e` has `t.n` entries.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let t = &mut *ct.cast_mut();
+
         crate::f2::cube::sort_lazy_table(t.e, t.n, &mut t.unsorted, &mut t.last, |e| e.day_id);
     }
 }
@@ -166,107 +166,95 @@ unsafe fn sday_slot(
     shape: SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> Result<*mut SiftScopeDayEntryC, SiftStatus> {
-    // SAFETY: `t` is valid.
-    let tr = unsafe { &mut *t };
-    if tr.cap > 0 && shape.nmeas > tr.shape.nmeas {
-        // SAFETY: delegates widening to `f2_storage::cube::sift_sday_widen`.
-        unsafe { sift_sday_widen(t, &shape) };
-    } else if tr.n == 0 && tr.cap == 0 {
-        tr.shape = SiftScopeShapeC {
-            nmeas: shape.nmeas,
-            float_meas: shape.float_meas,
-            bin_meas: shape.bin_meas,
-            minmax: shape.minmax,
-            ..SiftScopeShapeC::default()
-        };
-    }
-    if tr.last < tr.n {
-        // SAFETY: `tr.last < tr.n`.
-        let last_e = unsafe { tr.e.add(tr.last as usize) };
-        // SAFETY: `last_e` is valid.
-        if unsafe { (*last_e).day_id } == day_id {
-            return Ok(last_e);
-        }
-    }
-    let esz = size_of::<SiftScopeDayEntryC>();
-    // SAFETY: looks up `day_id` in sorted or hashed index.
-    let (found, mut at) = unsafe { crate::f2::cube::topk::IdixTable::from_days(tr).lookup(day_id) };
-    if found {
-        tr.last = at;
-        // SAFETY: `at < tr.n`.
-        return Ok(unsafe { tr.e.add(at as usize) });
-    }
-    if tr.n == tr.cap {
-        let stride = esz + usize::from(tr.shape.nmeas) * size_of::<SiftScopeLeafAggC>();
-        let old = (tr.cap as usize) * stride;
-        tr.cap = if tr.cap == 0 {
-            1
-        } else if tr.cap >= 256 {
-            tr.cap + tr.cap / 4
-        } else {
-            tr.cap * 2
-        };
-        // SAFETY: grows `tr.e`.
-        tr.e = unsafe { repalloc_or_alloc(tr.e.cast::<c_void>(), (tr.cap as usize) * esz) }
-            .cast::<SiftScopeDayEntryC>();
-        if tr.shape.nmeas > 0 {
-            let msz =
-                (tr.cap as usize) * usize::from(tr.shape.nmeas) * size_of::<SiftScopeLeafAggC>();
-            // SAFETY: grows `tr.meas`.
-            tr.meas = unsafe { repalloc_or_alloc(tr.meas.cast::<c_void>(), msz) }
-                .cast::<SiftScopeLeafAggC>();
-        }
-        tr.bytes += (tr.cap as usize) * stride - old;
-    }
-    let slot = tr.n;
-    // SAFETY: prepares insertion slot `at`.
-    crate::check_status(unsafe {
-        crate::f2::cube::topk::IdixTable::from_days(tr).prepare_insert(
-            &mut at,
-            SDAY_SORTED_MAX,
-            err,
-        )
-    })?;
-    tr.n += 1;
-    // SAFETY: `at < tr.n <= tr.cap`.
-    let de = unsafe { tr.e.add(at as usize) };
-    // SAFETY: initializes new day entry.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let tr = &mut *t;
+        if tr.cap > 0 && shape.nmeas > tr.shape.nmeas {
+            sift_sday_widen(t, &shape);
+        } else if tr.n == 0 && tr.cap == 0 {
+            tr.shape = SiftScopeShapeC {
+                nmeas: shape.nmeas,
+                float_meas: shape.float_meas,
+                bin_meas: shape.bin_meas,
+                minmax: shape.minmax,
+                ..SiftScopeShapeC::default()
+            };
+        }
+        if tr.last < tr.n {
+            let last_e = tr.e.add(tr.last as usize);
+            if (*last_e).day_id == day_id {
+                return Ok(last_e);
+            }
+        }
+        let esz = size_of::<SiftScopeDayEntryC>();
+        let (found, mut at) = crate::f2::cube::topk::IdixTable::from_days(tr).lookup(day_id);
+        if found {
+            tr.last = at;
+            return Ok(tr.e.add(at as usize));
+        }
+        if tr.n == tr.cap {
+            let stride = esz + usize::from(tr.shape.nmeas) * size_of::<SiftScopeLeafAggC>();
+            let old = (tr.cap as usize) * stride;
+            tr.cap = if tr.cap == 0 {
+                1
+            } else if tr.cap >= 256 {
+                tr.cap + tr.cap / 4
+            } else {
+                tr.cap * 2
+            };
+            tr.e = repalloc_or_alloc(tr.e.cast::<c_void>(), (tr.cap as usize) * esz)
+                .cast::<SiftScopeDayEntryC>();
+            if tr.shape.nmeas > 0 {
+                let msz = (tr.cap as usize)
+                    * usize::from(tr.shape.nmeas)
+                    * size_of::<SiftScopeLeafAggC>();
+                tr.meas =
+                    repalloc_or_alloc(tr.meas.cast::<c_void>(), msz).cast::<SiftScopeLeafAggC>();
+            }
+            tr.bytes += (tr.cap as usize) * stride - old;
+        }
+        let slot = tr.n;
+        crate::check_status(
+            crate::f2::cube::topk::IdixTable::from_days(tr).prepare_insert(
+                &mut at,
+                SDAY_SORTED_MAX,
+                err,
+            ),
+        )?;
+        tr.n += 1;
+        let de = tr.e.add(at as usize);
+
         *de = SiftScopeDayEntryC {
             day_id,
             slot,
             ..SiftScopeDayEntryC::default()
         };
-    }
-    if tr.shape.nmeas > 0 {
-        let nm = usize::from(tr.shape.nmeas);
-        // SAFETY: `slot < tr.cap`.
-        let leaf = unsafe { tr.meas.add((slot as usize) * nm) };
-        // SAFETY: zeroes `nm` leaves.
-        unsafe { ptr::write_bytes(leaf, 0, nm) };
-        for m in 0..u32::from(tr.shape.nmeas) {
-            let zf = (if mm_test(tr.shape.float_meas, m) {
-                SIFT_SLA_FLOAT
-            } else {
-                0
-            }) | (if mm_test(tr.shape.bin_meas, m) {
-                SIFT_SLA_BINS
-            } else {
-                0
-            });
-            // SAFETY: `m < nm`.
-            unsafe { (*leaf.add(m as usize)).zflags = zf };
+
+        if tr.shape.nmeas > 0 {
+            let nm = usize::from(tr.shape.nmeas);
+            let leaf = tr.meas.add((slot as usize) * nm);
+            ptr::write_bytes(leaf, 0, nm);
+            for m in 0..u32::from(tr.shape.nmeas) {
+                let zf = (if mm_test(tr.shape.float_meas, m) {
+                    SIFT_SLA_FLOAT
+                } else {
+                    0
+                }) | (if mm_test(tr.shape.bin_meas, m) {
+                    SIFT_SLA_BINS
+                } else {
+                    0
+                });
+                (*leaf.add(m as usize)).zflags = zf;
+            }
         }
+        let new_n = tr.n;
+        let st = crate::f2::cube::topk::IdixTable::from_days(tr).after_insert(new_n, at, err);
+        if !st.is_ok() {
+            return Err(st);
+        }
+        tr.last = at;
+        Ok(de)
     }
-    let new_n = tr.n;
-    // SAFETY: updates hash index after insert.
-    let st =
-        unsafe { crate::f2::cube::topk::IdixTable::from_days(tr).after_insert(new_n, at, err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
-    tr.last = at;
-    Ok(de)
 }
 
 unsafe fn sday_add_leaf_row(
@@ -276,65 +264,60 @@ unsafe fn sday_add_leaf_row(
     row: u32,
     bin_cut: *const [f64; 2],
 ) {
-    let nm = usize::from(t.shape.nmeas);
-    let leaf = if nm > 0 {
-        // SAFETY: `de.slot < t.cap`.
-        unsafe { t.meas.add((de.slot as usize) * nm) }
-    } else {
-        ptr::null_mut()
-    };
-    for m in 0..nm {
-        // SAFETY: `m < nm`.
-        let l = unsafe { &mut *leaf.add(m) };
-        let is_aside = r.meas[m].is_null()
-            || (!r.meas_null[m].is_null()
-                // SAFETY: `row < r.n`.
-                && unsafe { *r.meas_null[m].add(row as usize) } == SIFT_MEAS_ASIDE);
-        if is_aside {
-            l.zflags |= SIFT_SLA_SKIP;
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nm = usize::from(t.shape.nmeas);
+        let leaf = if nm > 0 {
+            t.meas.add((de.slot as usize) * nm)
+        } else {
+            ptr::null_mut()
+        };
+        for m in 0..nm {
+            let l = &mut *leaf.add(m);
+            let is_aside = r.meas[m].is_null()
+                || (!r.meas_null[m].is_null()
+                    && *r.meas_null[m].add(row as usize) == SIFT_MEAS_ASIDE);
+            if is_aside {
+                l.zflags |= SIFT_SLA_SKIP;
+                continue;
+            }
+            if !r.meas_null[m].is_null() && *r.meas_null[m].add(row as usize) != 0 {
+                l.nnull += 1;
+                continue;
+            }
+            let v = *r.meas[m].add(row as usize);
+            leaf_add_val(&t.shape, bin_cut, l, m as u32, de.row_count == l.nnull, v);
         }
-        if !r.meas_null[m].is_null()
-            // SAFETY: `row < r.n`.
-            && unsafe { *r.meas_null[m].add(row as usize) } != 0
-        {
-            l.nnull += 1;
-            continue;
-        }
-        // SAFETY: `row < r.n` and `r.meas[m]` is non-null.
-        let v = unsafe { *r.meas[m].add(row as usize) };
-        leaf_add_val(&t.shape, bin_cut, l, m as u32, de.row_count == l.nnull, v);
+        let mut tnn = u64::from(de.time_nn);
+        let mut tlo = u64::from(de.time_min_cnt);
+        let mut thi = u64::from(de.time_max_cnt);
+        let ts = *r.time.add(row as usize);
+        time_add_one(
+            &mut de.has_time,
+            &mut de.time_min,
+            &mut de.time_max,
+            &mut tnn,
+            &mut tlo,
+            &mut thi,
+            ts,
+        );
+        de.time_nn = if tnn <= u64::from(u32::MAX) {
+            tnn as u32
+        } else {
+            0
+        };
+        de.time_min_cnt = if tlo <= u64::from(u32::MAX) {
+            tlo as u32
+        } else {
+            0
+        };
+        de.time_max_cnt = if thi <= u64::from(u32::MAX) {
+            thi as u32
+        } else {
+            0
+        };
+        de.row_count += 1;
     }
-    let mut tnn = u64::from(de.time_nn);
-    let mut tlo = u64::from(de.time_min_cnt);
-    let mut thi = u64::from(de.time_max_cnt);
-    // SAFETY: `row < r.n` and `r.time` is non-null.
-    let ts = unsafe { *r.time.add(row as usize) };
-    time_add_one(
-        &mut de.has_time,
-        &mut de.time_min,
-        &mut de.time_max,
-        &mut tnn,
-        &mut tlo,
-        &mut thi,
-        ts,
-    );
-    de.time_nn = if tnn <= u64::from(u32::MAX) {
-        tnn as u32
-    } else {
-        0
-    };
-    de.time_min_cnt = if tlo <= u64::from(u32::MAX) {
-        tlo as u32
-    } else {
-        0
-    };
-    de.time_max_cnt = if thi <= u64::from(u32::MAX) {
-        thi as u32
-    } else {
-        0
-    };
-    de.row_count += 1;
 }
 
 /// FFI entrypoint for `sift_sday_add_rows`.
@@ -352,20 +335,18 @@ pub unsafe fn sift_rs_f2a_sday_add_rows(
     bin_cut: *const [f64; 2],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `r` is valid.
-    let rr = unsafe { &*r };
-    // SAFETY: iterates non-null timed rows in `sel`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let rr = &*r;
+
         crate::f2::cube::for_each_timed_row(r, sel, nsel, |row, ts| {
             if !day_time_in_range(ts) {
                 return SiftStatus::Ok;
             }
-            // SAFETY: finds or creates day slot.
             let de = match sday_slot(t, sift_scope_day_of(ts), shape, err) {
                 Ok(p) => p,
                 Err(st) => return st,
             };
-            // SAFETY: `t` and `de` are valid.
             sday_add_leaf_row(&*t, &mut *de, rr, row, bin_cut);
             SiftStatus::Ok
         })
@@ -386,65 +367,62 @@ unsafe fn sday_merge_leaves(
     mut src_leaf: *const SiftScopeLeafAggC,
     src_nmeas: u32,
 ) {
-    let nm = usize::from(t.shape.nmeas);
-    let leaf = if nm > 0 {
-        // SAFETY: `de.slot < t.cap`.
-        unsafe { t.meas.add((de.slot as usize) * nm) }
-    } else {
-        ptr::null_mut()
-    };
-    let mut wide = [SiftScopeLeafAggC::default(); SIFT_SCOPE_MEAS_CAP as usize];
-    if src_nmeas < u32::from(t.shape.nmeas) {
-        if src_nmeas > 0 {
-            // SAFETY: copies `src_nmeas` leaves.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nm = usize::from(t.shape.nmeas);
+        let leaf = if nm > 0 {
+            t.meas.add((de.slot as usize) * nm)
+        } else {
+            ptr::null_mut()
+        };
+        let mut wide = [SiftScopeLeafAggC::default(); SIFT_SCOPE_MEAS_CAP as usize];
+        if src_nmeas < u32::from(t.shape.nmeas) {
+            if src_nmeas > 0 {
                 ptr::copy_nonoverlapping(src_leaf, wide.as_mut_ptr(), src_nmeas as usize);
             }
+            sift_sday_null_leaves(&t.shape, wide.as_mut_ptr(), src_nmeas, src_rows);
+            src_leaf = wide.as_ptr();
         }
-        // SAFETY: initializes widened null leaves.
-        unsafe { sift_sday_null_leaves(&t.shape, wide.as_mut_ptr(), src_nmeas, src_rows) };
-        src_leaf = wide.as_ptr();
+        for m in 0..nm {
+            let (dl, sl) = (&mut *leaf.add(m), &*src_leaf.add(m));
+            leaf_merge(&t.shape, m as u32, dl, de.row_count, sl, src_rows);
+        }
+        if src_has_time {
+            let mut tnn = u64::from(de.time_nn);
+            let mut tlo = u64::from(de.time_min_cnt);
+            let mut thi = u64::from(de.time_max_cnt);
+            time_merge(
+                &mut de.has_time,
+                &mut de.time_min,
+                &mut de.time_max,
+                &mut tnn,
+                &mut tlo,
+                &mut thi,
+                true,
+                src_tmin,
+                src_tmax,
+                src_tnn,
+                src_tmin_c,
+                src_tmax_c,
+            );
+            de.time_nn = if tnn <= u64::from(u32::MAX) {
+                tnn as u32
+            } else {
+                0
+            };
+            de.time_min_cnt = if tlo <= u64::from(u32::MAX) {
+                tlo as u32
+            } else {
+                0
+            };
+            de.time_max_cnt = if thi <= u64::from(u32::MAX) {
+                thi as u32
+            } else {
+                0
+            };
+        }
+        de.row_count += src_rows;
     }
-    for m in 0..nm {
-        // SAFETY: `m < nm`.
-        let (dl, sl) = unsafe { (&mut *leaf.add(m), &*src_leaf.add(m)) };
-        leaf_merge(&t.shape, m as u32, dl, de.row_count, sl, src_rows);
-    }
-    if src_has_time {
-        let mut tnn = u64::from(de.time_nn);
-        let mut tlo = u64::from(de.time_min_cnt);
-        let mut thi = u64::from(de.time_max_cnt);
-        time_merge(
-            &mut de.has_time,
-            &mut de.time_min,
-            &mut de.time_max,
-            &mut tnn,
-            &mut tlo,
-            &mut thi,
-            true,
-            src_tmin,
-            src_tmax,
-            src_tnn,
-            src_tmin_c,
-            src_tmax_c,
-        );
-        de.time_nn = if tnn <= u64::from(u32::MAX) {
-            tnn as u32
-        } else {
-            0
-        };
-        de.time_min_cnt = if tlo <= u64::from(u32::MAX) {
-            tlo as u32
-        } else {
-            0
-        };
-        de.time_max_cnt = if thi <= u64::from(u32::MAX) {
-            thi as u32
-        } else {
-            0
-        };
-    }
-    de.row_count += src_rows;
 }
 
 pub(crate) unsafe fn sday_merge_cube_inner(
@@ -510,28 +488,26 @@ pub unsafe fn sift_rs_f2a_sday_merge(
     _map: *const SiftScopeDictMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `src` is valid.
-    let sr = unsafe { &*src };
-    let snm = usize::from(sr.shape.nmeas);
-    for se in unsafe { sift_pg_base::guard::opt_slice(sr.e, sr.n.max(0) as usize) } {
-        let pick_sh = if sr.shape.nmeas > shape.nmeas {
-            sr.shape
-        } else {
-            shape
-        };
-        // SAFETY: finds or creates day slot in `dst`.
-        let de = match unsafe { sday_slot(dst, se.day_id, pick_sh, err) } {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
-        let sl = if snm > 0 {
-            // SAFETY: `se.slot < sr.cap`.
-            unsafe { sr.meas.add((se.slot as usize) * snm) }
-        } else {
-            ptr::null()
-        };
-        // SAFETY: merges source day leaves into `dst`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sr = &*src;
+        let snm = usize::from(sr.shape.nmeas);
+        for se in sift_pg_base::guard::opt_slice(sr.e, sr.n.max(0) as usize) {
+            let pick_sh = if sr.shape.nmeas > shape.nmeas {
+                sr.shape
+            } else {
+                shape
+            };
+            let de = match sday_slot(dst, se.day_id, pick_sh, err) {
+                Ok(p) => p,
+                Err(st) => return st,
+            };
+            let sl = if snm > 0 {
+                sr.meas.add((se.slot as usize) * snm)
+            } else {
+                ptr::null()
+            };
+
             sday_merge_leaves(
                 &*dst,
                 &mut *de,
@@ -546,8 +522,8 @@ pub unsafe fn sift_rs_f2a_sday_merge(
                 u32::from(sr.shape.nmeas),
             );
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 pub fn sift_sday_bytes(t: &SiftScopeDayTableC) -> usize {

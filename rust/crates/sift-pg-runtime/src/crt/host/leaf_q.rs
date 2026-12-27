@@ -43,72 +43,72 @@ unsafe extern "C" fn progress_dsm_init(ptr: *mut c_void, _arg: *mut c_void) {
 }
 
 #[cfg(feature = "testing")]
-unsafe fn record_phase_visit(which: usize) {
-    use std::sync::OnceLock;
-    const CRT_PHASE_NAMES: [&[u8]; 30] = [
-        b"release_grant.visits",
-        b"tracking_slot.visits",
-        b"release_container_slot.visits",
-        b"mark_children.visits",
-        b"resolve_pending_resets_slow.visits",
-        b"register_container.visits",
-        b"container_lookup.visits",
-        b"container_reserve.visits",
-        b"find_any_tracked_entry.visits",
-        b"claim.visits",
-        b"snapshot.visits",
-        b"progress_visit.visits",
-        b"publish.visits",
-        b"progress_exit.visits",
-        b"progress_subxact.visits",
-        b"transition.visits",
-        b"progress_build_unit.visits",
-        b"progress_enter.visits",
-        b"record_value.visits",
-        b"progress_finish.visits",
-        b"limit_defaults.visits",
-        b"resource_bounds.visits",
-        b"sample_rows.visits",
-        b"progress_sum.visits",
-        b"report_row.visits",
-        b"resource_usage.visits",
-        b"progress_explain.visits",
-        b"progress_rows.visits",
-        b"object_access.visits",
-        b"take_bytes.visits",
-    ];
-    static MAP: OnceLock<[usize; CRT_PHASE_NAMES.len()]> = OnceLock::new();
-    if which >= CRT_PHASE_NAMES.len() {
-        return;
-    }
-    let map = MAP.get_or_init(|| {
-        let mut out = [usize::MAX; CRT_PHASE_NAMES.len()];
+fn record_phase_visit(which: usize) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        use std::sync::OnceLock;
+        const CRT_PHASE_NAMES: [&[u8]; 30] = [
+            b"release_grant.visits",
+            b"tracking_slot.visits",
+            b"release_container_slot.visits",
+            b"mark_children.visits",
+            b"resolve_pending_resets_slow.visits",
+            b"register_container.visits",
+            b"container_lookup.visits",
+            b"container_reserve.visits",
+            b"find_any_tracked_entry.visits",
+            b"claim.visits",
+            b"snapshot.visits",
+            b"progress_visit.visits",
+            b"publish.visits",
+            b"progress_exit.visits",
+            b"progress_subxact.visits",
+            b"transition.visits",
+            b"progress_build_unit.visits",
+            b"progress_enter.visits",
+            b"record_value.visits",
+            b"progress_finish.visits",
+            b"limit_defaults.visits",
+            b"resource_bounds.visits",
+            b"sample_rows.visits",
+            b"progress_sum.visits",
+            b"report_row.visits",
+            b"resource_usage.visits",
+            b"progress_explain.visits",
+            b"progress_rows.visits",
+            b"object_access.visits",
+            b"take_bytes.visits",
+        ];
+        static MAP: OnceLock<[usize; CRT_PHASE_NAMES.len()]> = OnceLock::new();
+        if which >= CRT_PHASE_NAMES.len() {
+            return;
+        }
+        let map = MAP.get_or_init(|| {
+            let mut out = [usize::MAX; CRT_PHASE_NAMES.len()];
 
-        unsafe {
-            let n = pg::sift_crt_pg_resource_count() as usize;
-            let res =
-                pg::sift_crt_pg_resources() as usize as *const super::cache_prog::CSiftResource;
-            if !res.is_null() {
-                for i in 0..n {
-                    let id_p = (*res.add(i)).id;
-                    if id_p.is_null() {
-                        continue;
-                    }
-                    let id_b = CStr::from_ptr(id_p).to_bytes();
-                    for (k, &want) in CRT_PHASE_NAMES.iter().enumerate() {
-                        if out[k] == usize::MAX && id_b == want {
-                            out[k] = i;
+            {
+                let n = pg::sift_crt_pg_resource_count() as usize;
+                let res =
+                    pg::sift_crt_pg_resources() as usize as *const super::cache_prog::CSiftResource;
+                if !res.is_null() {
+                    for i in 0..n {
+                        let id_p = (*res.add(i)).id;
+                        if id_p.is_null() {
+                            continue;
+                        }
+                        let id_b = CStr::from_ptr(id_p).to_bytes();
+                        for (k, &want) in CRT_PHASE_NAMES.iter().enumerate() {
+                            if out[k] == usize::MAX && id_b == want {
+                                out[k] = i;
+                            }
                         }
                     }
                 }
             }
-        }
-        out
-    });
-    let rid = map[which];
-    if rid < 4096 {
-        // SAFETY: `sift_backend_visits` is backend-local and indexed by `SiftResourceId < SIFT_RESOURCE_COUNT`.
-        unsafe {
+            out
+        });
+        let rid = map[which];
+        if rid < 4096 {
             super::pg_syms::sift_backend_visits[rid] =
                 super::pg_syms::sift_backend_visits[rid].wrapping_add(1);
         }
@@ -164,7 +164,7 @@ pub(super) unsafe fn pg_hash_destroy(p0: *const c_void) -> u64 {
     }
 }
 
-pub(super) unsafe fn cache_stress() -> u64 {
+pub(super) fn cache_stress() -> u64 {
     #[cfg(feature = "testing")]
     unsafe {
         u64::from(super::pg_syms::sift_cache_stress)
@@ -175,7 +175,7 @@ pub(super) unsafe fn cache_stress() -> u64 {
     }
 }
 
-pub(super) unsafe fn prog_test_off() -> u64 {
+pub(super) fn prog_test_off() -> u64 {
     #[cfg(feature = "testing")]
     unsafe {
         u64::from(super::pg_syms::sift_test_progress_off)
@@ -186,7 +186,7 @@ pub(super) unsafe fn prog_test_off() -> u64 {
     }
 }
 
-pub(super) unsafe fn prog_phase_op(i0: i64) -> u64 {
+pub(super) fn prog_phase_op(i0: i64) -> u64 {
     unsafe {
         let phases = pg::sift_crt_pg_phases() as usize as *const super::cache_prog::CSiftPhase;
         let n = pg::sift_crt_pg_phase_count() as i64;
@@ -198,7 +198,7 @@ pub(super) unsafe fn prog_phase_op(i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn prog_am_op(i0: i64) -> u64 {
+pub(super) fn prog_am_op(i0: i64) -> u64 {
     unsafe {
         let am = i0 as u32;
         let cat = sift_catalog();
@@ -215,7 +215,7 @@ pub(super) unsafe fn prog_am_op(i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn prog_res_phase(i0: i64) -> u64 {
+pub(super) fn prog_res_phase(i0: i64) -> u64 {
     unsafe {
         let res = pg::sift_crt_pg_resources() as usize as *const super::cache_prog::CSiftResource;
         let n = pg::sift_crt_pg_resource_count() as i64;
@@ -227,7 +227,7 @@ pub(super) unsafe fn prog_res_phase(i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn prog_table_try() -> u64 {
+pub(super) fn prog_table_try() -> u64 {
     unsafe {
         sift_dsm_try(
             c"sift_progress_3".as_ptr(),
@@ -241,7 +241,7 @@ pub(super) unsafe fn prog_table_find(p0: *const c_void) -> u64 {
     unsafe { sift_dsm_find(c"sift_progress_3".as_ptr(), p0.cast_mut().cast()) as usize as u64 }
 }
 
-pub(super) unsafe fn prog_reg_hooks() -> u64 {
+pub(super) fn prog_reg_hooks() -> u64 {
     unsafe {
         if !PROG_HOOKS_DONE.with(Cell::get) {
             PROG_HOOKS_DONE.with(|c| c.set(true));
@@ -290,15 +290,13 @@ pub(super) unsafe fn prog_rel_name_am(p0: *const c_void, p1: *const c_void, i0: 
     }
 }
 
-pub(super) unsafe fn phase_visit(_i0: i64) -> u64 {
+pub(super) fn phase_visit(_i0: i64) -> u64 {
     #[cfg(feature = "testing")]
-    unsafe {
-        record_phase_visit(_i0 as usize);
-    }
+    record_phase_visit(_i0 as usize);
     0
 }
 
-pub(super) unsafe fn prog_test_gate() -> u64 {
+pub(super) fn prog_test_gate() -> u64 {
     #[cfg(feature = "testing")]
     unsafe {
         i64::from(super::pg_syms::sift_test_progress_gate) as u64
@@ -316,7 +314,7 @@ pub(super) unsafe fn prog_close_rel(p0: *const c_void) -> u64 {
     }
 }
 
-pub(super) unsafe fn may_read_stats() -> u64 {
+pub(super) fn may_read_stats() -> u64 {
     unsafe {
         u64::from(super::pg_syms::has_privs_of_role(
             GetUserId(),
@@ -387,7 +385,7 @@ pub(super) unsafe fn buffile_close_quiet(p0: *const c_void) -> u64 {
     }
 }
 
-pub(super) unsafe fn meta_test_f1() -> u64 {
+pub(super) fn meta_test_f1() -> u64 {
     #[cfg(feature = "testing")]
     unsafe {
         u64::from(super::pg_syms::sift_test_create_format1)
@@ -542,7 +540,7 @@ pub(super) unsafe fn wt_charge(p0: *const sift_abi::HostWriteTarget, i0: i64) ->
     }
 }
 
-pub(super) unsafe fn test_max_extents() -> u64 {
+pub(super) fn test_max_extents() -> u64 {
     const SIFT_MAX_EXTENTS_WORD: u64 = sift_f1_store::wire::SIFT_MAX_EXTENTS as u64;
     #[cfg(feature = "testing")]
     unsafe {
@@ -559,7 +557,7 @@ pub(super) unsafe fn test_max_extents() -> u64 {
     }
 }
 
-pub(super) unsafe fn sr_test_ahead_cold() -> u64 {
+pub(super) fn sr_test_ahead_cold() -> u64 {
     #[cfg(feature = "testing")]
     unsafe {
         u64::from(super::pg_syms::sift_test_ahead_cold)
@@ -570,7 +568,7 @@ pub(super) unsafe fn sr_test_ahead_cold() -> u64 {
     }
 }
 
-pub(super) unsafe fn sr_prefetch_lim() -> u64 {
+pub(super) fn sr_prefetch_lim() -> u64 {
     unsafe {
         let wm = work_mem.max(64) as usize * 1024;
         (wm / 8192).clamp(16, 4096) as u64

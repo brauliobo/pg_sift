@@ -272,36 +272,36 @@ pub(super) unsafe fn stamp_key_of(
     out_stamp: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let idx = arg_index;
-    let s_ptr = match unsafe { scope_spec(idx, arg_ordinal, eb) } {
-        Ok(spec) => spec,
-        Err(st) => return st,
-    };
-    let sv = unsafe { read_spec(s_ptr, 0) };
-    let hoid = unsafe { cm_rel_info(idx) }.heap_oid;
-    let roid = match unsafe {
-        crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, NO_LOCK, true, eb)
-    } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let mut ty = 0u32;
-    if roid != 0 {
-        let att = unsafe { sift_cpg_get_attnum(roid, sv.b) };
-        if att != 0 {
-            let mut rel = ptr::null_mut();
-            if unsafe { sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, &mut rel, eb) }
-                == SiftStatus::Ok
-            {
-                let aq = unsafe { attribute_info(cm_rel_info(rel).desc, att) };
-                ty = aq.type_oid;
-                unsafe { sift_cpg_table_close(rel, ACCESS_SHARE_LOCK) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let idx = arg_index;
+        let s_ptr = match scope_spec(idx, arg_ordinal, eb) {
+            Ok(spec) => spec,
+            Err(st) => return st,
+        };
+        let sv = read_spec(s_ptr, 0);
+        let hoid = cm_rel_info(idx).heap_oid;
+        let roid =
+            match crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, NO_LOCK, true, eb) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+        let mut ty = 0u32;
+        if roid != 0 {
+            let att = sift_cpg_get_attnum(roid, sv.b);
+            if att != 0 {
+                let mut rel = ptr::null_mut();
+                if sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, &mut rel, eb) == SiftStatus::Ok {
+                    let aq = attribute_info(cm_rel_info(rel).desc, att);
+                    ty = aq.type_oid;
+                    sift_cpg_table_close(rel, ACCESS_SHARE_LOCK);
+                }
             }
         }
-    }
-    *out_stamp = sift_scope_word_type(ty) && !sift_conn_integer_type(ty);
+        *out_stamp = sift_scope_word_type(ty) && !sift_conn_integer_type(ty);
 
-    SiftStatus::Ok
+        SiftStatus::Ok
+    }
 }
 pub(super) unsafe fn init_scope_leaf(
     arg_index: *mut sift_abi::HostRel,
@@ -310,49 +310,48 @@ pub(super) unsafe fn init_scope_leaf(
     arg_column: i64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let idx = arg_index;
-    let defs = arg_defs.cast::<SiftColDef>();
-    let s_ptr = match unsafe { scope_spec(idx, arg_ordinal, eb) } {
-        Ok(spec) => spec,
-        Err(st) => return st,
-    };
-    let sv = unsafe { read_spec(s_ptr, 0) };
-    let hoid = unsafe { cm_rel_info(idx) }.heap_oid;
-    let hat = unsafe { sift_cpg_get_attnum(hoid, sv.fk) };
-    let mut ic_res: i64 = hat as i64;
-    crate::try_status!(unsafe { access::sift_cm_index_column(idx.cast(), &mut ic_res, eb) });
-    let fk = ic_res as i16;
-    if fk == 0 {
-        let (kn, fks) = unsafe { (cstr_lossy(sv.key_name), cstr_lossy(sv.fk)) };
-        return unsafe {
-            raise(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let idx = arg_index;
+        let defs = arg_defs.cast::<SiftColDef>();
+        let s_ptr = match scope_spec(idx, arg_ordinal, eb) {
+            Ok(spec) => spec,
+            Err(st) => return st,
+        };
+        let sv = read_spec(s_ptr, 0);
+        let hoid = cm_rel_info(idx).heap_oid;
+        let hat = sift_cpg_get_attnum(hoid, sv.fk);
+        let mut ic_res: i64 = hat as i64;
+        crate::try_status!(access::sift_cm_index_column(idx.cast(), &mut ic_res, eb));
+        let fk = ic_res as i16;
+        if fk == 0 {
+            let (kn, fks) = (cstr_lossy(sv.key_name), cstr_lossy(sv.fk));
+            return raise(
                 5,
                 &format!("scope \"{kn}\": \"{fks}\" is not a column of this index"),
                 None,
                 Some("Name the column of the index that holds the member key."),
                 eb,
-            )
+            );
+        }
+        let coded = match (
+            col_is_text(idx, s_ptr, true, eb),
+            col_is_text(idx, s_ptr, false, eb),
+        ) {
+            (Ok(a), Ok(b)) => a || b,
+            (Err(s), _) | (_, Err(s)) => return s,
         };
-    }
-    let coded = match (unsafe { col_is_text(idx, s_ptr, true, eb) }, unsafe {
-        col_is_text(idx, s_ptr, false, eb)
-    }) {
-        (Ok(a), Ok(b)) => a || b,
-        (Err(s), _) | (_, Err(s)) => return s,
-    };
-    let kn = unsafe { cstr_lossy(sv.key_name) };
-    let pstr = format!("{kn}#scope");
-    let mut pbuf = ptr::null_mut();
-    crate::try_status!(unsafe {
-        sift_cpg_palloc(
+        let kn = cstr_lossy(sv.key_name);
+        let pstr = format!("{kn}#scope");
+        let mut pbuf = ptr::null_mut();
+        crate::try_status!(sift_cpg_palloc(
             sift_cpg_mcxt_current().cast(),
             pstr.len() + 1,
             false,
             &mut pbuf,
             eb,
-        )
-    });
-    unsafe {
+        ));
+
         ptr::copy_nonoverlapping(pstr.as_ptr(), pbuf.cast::<u8>(), pstr.len());
         *pbuf.cast::<u8>().add(pstr.len()) = 0;
         let n = arg_column as c_int;
@@ -366,8 +365,9 @@ pub(super) unsafe fn init_scope_leaf(
         d.col_type = SIFT_COLT_INT8;
         d.path = pbuf.cast();
         *defs.add(n as usize) = d;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 pub(super) unsafe fn scope_kept_data(
     arg_index: *mut sift_abi::HostRel,
@@ -377,64 +377,63 @@ pub(super) unsafe fn scope_kept_data(
     out_count: &mut u64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let idx = arg_index;
-    let s_ptr = match unsafe { scope_spec(idx, arg_ordinal, eb) } {
-        Ok(spec) => spec,
-        Err(st) => return st,
-    };
-    let sv = unsafe { read_spec(s_ptr, 0) };
-    *out_has_cols = sv.has_cols;
-    if sv.has_cols {
-        let mut names = ptr::null_mut();
-        let mut count = 0;
-        crate::try_status!(unsafe { ffi::sift_sc_names(sv.cols_list, &mut names, &mut count, eb) });
-        let nc = count as usize;
-        let mut arr_p = ptr::null_mut();
-        let st = unsafe {
-            sift_cpg_palloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let idx = arg_index;
+        let s_ptr = match scope_spec(idx, arg_ordinal, eb) {
+            Ok(spec) => spec,
+            Err(st) => return st,
+        };
+        let sv = read_spec(s_ptr, 0);
+        *out_has_cols = sv.has_cols;
+        if sv.has_cols {
+            let mut names = ptr::null_mut();
+            let mut count = 0;
+            crate::try_status!(ffi::sift_sc_names(sv.cols_list, &mut names, &mut count, eb));
+            let nc = count as usize;
+            let mut arr_p = ptr::null_mut();
+            let st = sift_cpg_palloc(
                 sift_cpg_mcxt_current().cast(),
                 (nc + 1) * 2,
                 false,
                 &mut arr_p,
                 eb,
-            )
-        };
-        if st != SiftStatus::Ok {
-            if !names.is_null() {
-                unsafe { sift_cpg_pfree(names.cast()) };
+            );
+            if st != SiftStatus::Ok {
+                if !names.is_null() {
+                    sift_cpg_pfree(names.cast());
+                }
+                return st;
             }
-            return st;
-        }
-        let atts = arr_p.cast::<i16>();
-        let iinfo = unsafe { cm_rel_info(idx) };
-        let hat = unsafe { sift_cpg_get_attnum(iinfo.heap_oid, sv.fk) };
-        let mut ic_res: i64 = hat as i64;
-        crate::try_status!(unsafe { access::sift_cm_index_column(idx.cast(), &mut ic_res, eb) });
-        let mut natt = 0usize;
-        unsafe { *atts.add(natt) = ic_res as i16 };
-        natt += 1;
-        let natts = iinfo.natts as usize;
-        // SAFETY: `names` covers the input range.
-        for &nm in unsafe { sift_pg_base::guard::opt_slice(names, nc) } {
-            for a in 1..=natts {
-                let aq = unsafe { attribute_info(iinfo.desc, a as i16) };
-                if unsafe {
-                    core::ffi::CStr::from_ptr(aq.name).to_bytes()
+            let atts = arr_p.cast::<i16>();
+            let iinfo = cm_rel_info(idx);
+            let hat = sift_cpg_get_attnum(iinfo.heap_oid, sv.fk);
+            let mut ic_res: i64 = hat as i64;
+            crate::try_status!(access::sift_cm_index_column(idx.cast(), &mut ic_res, eb));
+            let mut natt = 0usize;
+            *atts.add(natt) = ic_res as i16;
+            natt += 1;
+            let natts = iinfo.natts as usize;
+            for &nm in sift_pg_base::guard::opt_slice(names, nc) {
+                for a in 1..=natts {
+                    let aq = attribute_info(iinfo.desc, a as i16);
+                    if core::ffi::CStr::from_ptr(aq.name).to_bytes()
                         == core::ffi::CStr::from_ptr(nm).to_bytes()
-                } {
-                    unsafe { *atts.add(natt) = a as i16 };
-                    natt += 1;
-                    break;
+                    {
+                        *atts.add(natt) = a as i16;
+                        natt += 1;
+                        break;
+                    }
                 }
             }
+            if !names.is_null() {
+                sift_cpg_pfree(names.cast());
+            }
+            *out_attrs = arr_p;
+            *out_count = natt as u64;
         }
-        if !names.is_null() {
-            unsafe { sift_cpg_pfree(names.cast()) };
-        }
-        *out_attrs = arr_p;
-        *out_count = natt as u64;
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 pub(super) unsafe fn pairs_multiset_index(
     arg_index: *mut sift_abi::HostRel,
@@ -466,16 +465,16 @@ pub(super) unsafe fn check_dup_hop_err(
     arg_hop: i64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sv = unsafe { read_spec(arg_spec, arg_hop) };
-    let (kn, rn, ra, rb) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sv = read_spec(arg_spec, arg_hop);
+        let (kn, rn, ra, rb) = (
             cstr_lossy(sv.key_name),
             cstr_lossy(sv.name),
             cstr_lossy(sv.a),
             cstr_lossy(sv.b),
-        )
-    };
-    unsafe {
+        );
+
         raise(
             2,
             &format!("scope \"{kn}\": the declaration reads \"{rn}\" ({ra}, {rb}) twice"),

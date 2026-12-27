@@ -290,92 +290,82 @@ pub unsafe fn sift_compact_drop_dead_outputs(
     from: c_int,
     es: *mut c_void,
 ) {
-    // SAFETY: `nout` and `es` are valid.
-    // SAFETY: `es` points to a valid `SiftEpochSink`.
-    let (n, esr) = unsafe { (*nout, &*es.cast::<CSiftEpochSink>()) };
-    let nbuckets = esr.nbuckets;
-    let mut live = from;
-    let mut map = if nbuckets > 1 {
-        vec![0i32; (n - from).max(0) as usize]
-    } else {
-        Vec::new()
-    };
-    let out_p = out.cast::<CSiftPartDesc>();
-    for i in from..n {
-        // SAFETY: `i < n`.
-        let nr = unsafe { (*out_p.add(i as usize)).nrows };
-        if nr == 0 {
-            continue;
-        }
-        if !map.is_empty() {
-            map[(i - from) as usize] = live;
-        }
-        if live != i {
-            // SAFETY: non-overlapping copy of `SiftPartDesc` (`live < i`).
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (n, esr) = (*nout, &*es.cast::<CSiftEpochSink>());
+        let nbuckets = esr.nbuckets;
+        let mut live = from;
+        let mut map = if nbuckets > 1 {
+            vec![0i32; (n - from).max(0) as usize]
+        } else {
+            Vec::new()
+        };
+        let out_p = out.cast::<CSiftPartDesc>();
+        for i in from..n {
+            let nr = (*out_p.add(i as usize)).nrows;
+            if nr == 0 {
+                continue;
+            }
+            if !map.is_empty() {
+                map[(i - from) as usize] = live;
+            }
+            if live != i {
                 ptr::copy_nonoverlapping(out_p.add(i as usize), out_p.add(live as usize), 1);
             }
+            live += 1;
         }
-        live += 1;
-    }
-    if !map.is_empty() {
-        let items = esr.items;
-        for k in 0..(nbuckets as usize) {
-            // SAFETY: `k < nbuckets`.
-            let ok = unsafe { &mut *items.add(k) };
-            let jc = ok.join_count.max(0) as usize;
-            for s in ok.join_slots.iter_mut().take(jc) {
-                if *s >= from {
-                    *s = map[(*s - from) as usize];
+        if !map.is_empty() {
+            let items = esr.items;
+            for k in 0..(nbuckets as usize) {
+                let ok = &mut *items.add(k);
+                let jc = ok.join_count.max(0) as usize;
+                for s in ok.join_slots.iter_mut().take(jc) {
+                    if *s >= from {
+                        *s = map[(*s - from) as usize];
+                    }
                 }
             }
         }
+        *nout = live;
     }
-    // SAFETY: `nout` is writable.
-    unsafe { *nout = live };
 }
 
 /* ---- 6. compact/neighbours.c ---- */
 
 unsafe fn can_join_entries(a: *const u8, b: *const u8) -> bool {
-    // SAFETY: checks idle status via `sift_f2d_partentry_idle`.
-    if !unsafe { sift_f2d_partentry_idle(a.cast()) }
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        || !unsafe { sift_f2d_partentry_idle(b.cast()) }
-    {
-        return false;
-    }
-    // SAFETY: `a` and `b` point to valid `SiftPartitionEntry` values.
-    let (ar, br) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !sift_f2d_partentry_idle(a.cast()) || !sift_f2d_partentry_idle(b.cast()) {
+            return false;
+        }
+        let (ar, br) = (
             &*a.cast::<CSiftPartitionEntry>(),
             &*b.cast::<CSiftPartitionEntry>(),
-        )
-    };
-    if ar.total_bytes.saturating_add(br.total_bytes) >= SIFT_PARTITION_MERGE_BYTES {
-        return false;
+        );
+        if ar.total_bytes.saturating_add(br.total_bytes) >= SIFT_PARTITION_MERGE_BYTES {
+            return false;
+        }
+        ar.key_hi == br.key_lo
     }
-    ar.key_hi == br.key_lo
 }
 
 /// # Safety
 /// `mr` points to a valid `SiftManifestRead`.
 pub unsafe fn sift_compact_neighbours_due(mr: *const c_void) -> bool {
-    // SAFETY: `mr` points to a valid `SiftManifestRead`.
-    let mrr = unsafe { &*mr.cast::<CSiftManifestRead>() };
-    let ents = mrr.entries;
-    let n = mrr.n;
-    for i in 0..(n - 1).max(0) as usize {
-        // SAFETY: `i + 1 < n`.
-        let a = unsafe { ents.add(i) }.cast::<u8>();
-        // SAFETY: `i + 1 < n`.
-        let b = unsafe { ents.add(i + 1) }.cast::<u8>();
-        // SAFETY: checks joinability.
-        if unsafe { can_join_entries(a, b) } {
-            return true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mrr = &*mr.cast::<CSiftManifestRead>();
+        let ents = mrr.entries;
+        let n = mrr.n;
+        for i in 0..(n - 1).max(0) as usize {
+            let a = ents.add(i).cast::<u8>();
+            let b = ents.add(i + 1).cast::<u8>();
+            if can_join_entries(a, b) {
+                return true;
+            }
         }
+        false
     }
-    false
 }
 
 /// # Safety
@@ -392,56 +382,44 @@ pub unsafe fn sift_rs_compact_merge_due(
     e: *const u8,
     due_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `due_out` is writable.
-    unsafe { *due_out = false };
-    // SAFETY: `e` points to a valid `SiftPartitionEntry`.
-    let er = unsafe { &*e.cast::<CSiftPartitionEntry>() };
-    // SAFETY: checks idle status and `total_bytes`.
-    if !unsafe { sift_f2d_partentry_idle(e.cast()) } || er.total_bytes >= SIFT_PARTITION_MERGE_BYTES
-    {
-        return Ok(());
-    }
-    let mut neighbour = [0u8; PART_ENTRY_SIZE];
-    // SAFETY: `e->key_hi` @48.
-    let ehi = unsafe { e.add(48) };
-    // SAFETY: C-ABI pointers and verified offsets.
-    if unsafe { *ehi } != 0 {
-        // SAFETY: looks up right neighbour under SIFT_HOST_TRY.
-        unsafe { host_result!(sift_f2d_mf_find_key_try(rel, ehi, neighbour.as_mut_ptr())) }?;
-        // SAFETY: C-ABI pointers and verified offsets.
-        if unsafe { can_join_entries(e, neighbour.as_ptr()) } {
-            // SAFETY: `due_out` is writable.
-            unsafe { *due_out = true };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *due_out = false;
+        let er = &*e.cast::<CSiftPartitionEntry>();
+        if !sift_f2d_partentry_idle(e.cast()) || er.total_bytes >= SIFT_PARTITION_MERGE_BYTES {
             return Ok(());
         }
-    }
-    // SAFETY: `e->key_lo` @8.
-    let elo = unsafe { e.add(8) };
-    // SAFETY: C-ABI pointers and verified offsets.
-    if unsafe { *elo } == 0 {
-        return Ok(());
-    }
-    let mut left = [0u8; SIFT_BOUND_BYTES];
-    // SAFETY: copies `e->key_lo`.
-    unsafe { ptr::copy_nonoverlapping(elo, left.as_mut_ptr(), SIFT_BOUND_BYTES) };
-    for b in left.iter_mut().rev() {
-        let prev = *b;
-        *b = prev.wrapping_sub(1);
-        if prev != 0 {
-            break;
+        let mut neighbour = [0u8; PART_ENTRY_SIZE];
+        let ehi = e.add(48);
+        if *ehi != 0 {
+            host_result!(sift_f2d_mf_find_key_try(rel, ehi, neighbour.as_mut_ptr()))?;
+            if can_join_entries(e, neighbour.as_ptr()) {
+                *due_out = true;
+                return Ok(());
+            }
         }
-    }
-    unsafe {
-        // SAFETY: looks up left neighbour under SIFT_HOST_TRY.
+        let elo = e.add(8);
+        if *elo == 0 {
+            return Ok(());
+        }
+        let mut left = [0u8; SIFT_BOUND_BYTES];
+        ptr::copy_nonoverlapping(elo, left.as_mut_ptr(), SIFT_BOUND_BYTES);
+        for b in left.iter_mut().rev() {
+            let prev = *b;
+            *b = prev.wrapping_sub(1);
+            if prev != 0 {
+                break;
+            }
+        }
+
         sift_pg_base::host_result!(sift_f2d_mf_find_key_try(
             rel,
             left.as_ptr(),
             neighbour.as_mut_ptr()
-        ))
-    }?;
-    // SAFETY: checks left neighbour joinability.
-    unsafe { *due_out = can_join_entries(neighbour.as_ptr(), e) };
-    Ok(())
+        ))?;
+        *due_out = can_join_entries(neighbour.as_ptr(), e);
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -511,49 +489,45 @@ pub(crate) unsafe fn sift_rs_compact_parts_joinable(
     allow_micro: bool,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut total_rows = 0u64;
-    let mut total_granules = 0u64;
-    for (i, &sp) in unsafe { sift_pg_base::guard::opt_slice(src, n.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        // SAFETY: checks for `SEC_DERIVED_LIST`.
-        if !unsafe { sift_f2d_part_section(sp, SEC_DERIVED_LIST) }.is_null() {
-            // SAFETY: `ok_out` is writable.
-            unsafe { *ok_out = false };
-            return Ok(());
-        }
-        // SAFETY: `at[i]` points to a valid `SiftPartDesc`.
-        total_rows += unsafe { (*(*at.add(i)).cast::<CSiftPartDesc>()).nrows };
-        // SAFETY: `SiftPart.hdr` is `CPartHeaderData` at offset 0.
-        total_granules += u64::from(unsafe { (*sp.cast::<CPartHeaderData>()).ngranules });
-    }
-    if !allow_micro && n > 1 && total_granules > 0 {
-        // SAFETY: reads granule row target.
-        let gran = unsafe { sift_f2d_granule_rows() };
-        let packed = total_rows.div_ceil(gran);
-        if total_granules > packed + 1
-            && total_rows < total_granules * (gran / SIFT_JOIN_MICRO_GRAN_DIV)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut total_rows = 0u64;
+        let mut total_granules = 0u64;
+        for (i, &sp) in sift_pg_base::guard::opt_slice(src, n.max(0) as usize)
+            .iter()
+            .enumerate()
         {
-            // SAFETY: `ok_out` is writable.
-            unsafe { *ok_out = false };
-            return Ok(());
+            if !sift_f2d_part_section(sp, SEC_DERIVED_LIST).is_null() {
+                *ok_out = false;
+                return Ok(());
+            }
+            total_rows += (*(*at.add(i)).cast::<CSiftPartDesc>()).nrows;
+            total_granules += u64::from((*sp.cast::<CPartHeaderData>()).ngranules);
         }
+        if !allow_micro && n > 1 && total_granules > 0 {
+            let gran = sift_f2d_granule_rows();
+            let packed = total_rows.div_ceil(gran);
+            if total_granules > packed + 1
+                && total_rows < total_granules * (gran / SIFT_JOIN_MICRO_GRAN_DIV)
+            {
+                *ok_out = false;
+                return Ok(());
+            }
+        }
+        sift_f2d_parts_joinable_try(rel, src, n, freeze, ok_out)?;
+        let _ = (
+            sift_host_check_interrupts,
+            sift_f2_spec_key_sig,
+            sift_rs_f2_part_key_sig,
+            SIFT_PART_FLAG_UNFROZEN,
+            SIFT_PART_FLAG_TIME_HOT,
+            SIFT_PART_FLAG_TIME_COLD,
+            SEC_PREAGG,
+            SEC_KLL,
+            core::mem::size_of::<CGranuleDesc>(),
+        );
+        Ok(())
     }
-    // SAFETY: delegates to `sift_parts_joinable` under SIFT_HOST_TRY.
-    unsafe { sift_f2d_parts_joinable_try(rel, src, n, freeze, ok_out) }?;
-    let _ = (
-        sift_host_check_interrupts,
-        sift_f2_spec_key_sig,
-        sift_rs_f2_part_key_sig,
-        SIFT_PART_FLAG_UNFROZEN,
-        SIFT_PART_FLAG_TIME_HOT,
-        SIFT_PART_FLAG_TIME_COLD,
-        SEC_PREAGG,
-        SEC_KLL,
-        core::mem::size_of::<CGranuleDesc>(),
-    );
-    Ok(())
 }
 
 /// # Safety

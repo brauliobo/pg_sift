@@ -110,7 +110,7 @@ impl F1IndexBuild {
         #[cfg(feature = "testing")]
         {
             crate::build::sift_test_col_merge_slices.store(0, Ordering::Relaxed);
-            unsafe { peak_begin() };
+            peak_begin();
         }
         let mut chosen = false;
         unsafe {
@@ -154,7 +154,7 @@ impl F1IndexBuild {
         if self.scoped {
             unsafe { pg::pop_snapshot() }?;
         }
-        unsafe { pg_test_phase_wait(SIFT_TEST_PHASE_COL_TAIL)? };
+        pg_test_phase_wait(SIFT_TEST_PHASE_COL_TAIL)?;
         let rsp = unsafe { pg::scan_scope_specs(index) }?;
         let has_scopes = !rsp.is_null();
         if self.concurrent && has_scopes {

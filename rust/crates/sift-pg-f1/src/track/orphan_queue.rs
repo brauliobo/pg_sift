@@ -19,7 +19,7 @@ use super::transaction_hooks::*;
 // `sift_r3_drop_*` & `OrphanShm` orchestration (replacing `f1_pg_track_drop.c`)
 // =========================================================================
 
-pub(super) unsafe fn orphan_shm_ptr() -> *mut OrphanShmC {
+pub(super) fn orphan_shm_ptr() -> *mut OrphanShmC {
     unsafe { pg::orphan_shm_get() as *mut OrphanShmC }
 }
 
@@ -120,13 +120,13 @@ pub(crate) unsafe fn sift_r3_drop_ask_orphans(xid: u32, eb: *mut SiftErrBuf) -> 
     if !env.3 {
         return SiftStatus::Ok;
     }
-    let shm = unsafe { orphan_shm_ptr() };
+    let shm = orphan_shm_ptr();
     if shm.is_null() {
         return unsafe { pg::raw::worker_register(u64::from(xid), eb).0 };
     }
     let valid_xid = xid_is_valid(xid);
     let now = unsafe { sift_cpg_now_ts() };
-    let nap_us = i64::from(unsafe { sift_r3_trk_naptime_ms() }) * 1000;
+    let nap_us = i64::from(sift_r3_trk_naptime_ms()) * 1000;
     let mut bail = false;
     let mut need_spawn = true;
     let mut wake_procno = 0i32;
@@ -204,22 +204,21 @@ pub(crate) unsafe fn sift_r3_drop_list_orphans(
     out_n: *mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe {
-        pg::raw::host_oid_scan_begin(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (st, c) = pg::raw::host_oid_scan_begin(
             u64::from(funcoid),
             u64::from(heapoid_filter),
             true,
             core::ptr::null_mut(),
             eb,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe {
+        );
+        if st == SiftStatus::Ok {
             *out_arr = c.1.cast();
             *out_n = c.0 as c_int;
         }
+        st
     }
-    st
 }
 
 unsafe fn drop_cond_lock_rel(
@@ -317,43 +316,41 @@ pub(crate) unsafe fn sift_r3_drop_cci(eb: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::command_counter_increment(eb).0 }
 }
 
-pub(crate) unsafe fn sift_r3_drop_top_xid() -> Result<u32, sift_host::SiftError> {
+pub(crate) fn sift_r3_drop_top_xid() -> Result<u32, sift_host::SiftError> {
     let c = unsafe { pg::get_top_transaction_id() }?;
     Ok(c as u32)
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_drop_top_xid_if_any() -> u32 {
+pub(crate) fn sift_r3_drop_top_xid_if_any() -> u32 {
     unsafe { pg::get_top_transaction_id_if_any() as u32 }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_drop_stmt_start_ts() -> i64 {
+pub(crate) fn sift_r3_drop_stmt_start_ts() -> i64 {
     unsafe { pg::get_current_statement_start_timestamp() as i64 }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_drop_xact_is_pre_end(event: c_int) -> bool {
+pub(crate) fn sift_r3_drop_xact_is_pre_end(event: c_int) -> bool {
     unsafe { pg::xact_is_pre_end(i64::from(event)) != 0 }
 }
 
-pub(crate) unsafe fn sift_r3_drop_rel_exists(oid: u32) -> Result<bool, sift_host::SiftError> {
+pub(crate) fn sift_r3_drop_rel_exists(oid: u32) -> Result<bool, sift_host::SiftError> {
     let c = unsafe { pg::search_sys_cache_exists1(u64::from(oid)) }?;
     Ok(c != 0)
 }
 
-pub(crate) unsafe fn sift_r3_drop_finish_concurrent(
-    heapoid: u32,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_r3_drop_finish_concurrent(heapoid: u32) -> Result<(), sift_host::SiftError> {
     unsafe { pg::note_drop(u64::from(heapoid)) }
 }
 
-pub(crate) unsafe fn sift_r3_drop_finish_keystore() -> Result<bool, sift_host::SiftError> {
+pub(crate) fn sift_r3_drop_finish_keystore() -> Result<bool, sift_host::SiftError> {
     let c = unsafe { pg::keystore_finish_drops() }?;
     Ok(c != 0)
 }
 
-pub(crate) unsafe fn sift_r3_drop_test_gate_and_mutant() -> Result<bool, sift_host::SiftError> {
+pub(crate) fn sift_r3_drop_test_gate_and_mutant() -> Result<bool, sift_host::SiftError> {
     let c = unsafe { pg::orphan_gate() }?;
     Ok(c != 0)
 }
@@ -381,8 +378,8 @@ pub(crate) unsafe fn sift_r3_drop_worker_enter(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let cur_cx = unsafe { crate::col::pg_prim::sift_cpg_mcxt_current() };
-    unsafe { pg::worker_context(cur_cx) };
     unsafe {
+        pg::worker_context(cur_cx);
         *out_run = false;
         *out_funcoid = INVALID_OID;
         *out_slot = ptr::null_mut();
@@ -391,7 +388,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_enter(
     let mydb = env.0 as u32;
     let mypid = env.1 as i32;
     let myprocno = env.2 as i32;
-    let shm = unsafe { orphan_shm_ptr() };
+    let shm = orphan_shm_ptr();
     crate::pg_value!(unsafe { pg::raw::set_current_statement_start_timestamp(eb) });
     let lc = crate::pg_value!(unsafe { pg::raw::set_locktag_advisory(!xid_is_valid(xid), eb) });
     if lc == 0 {
@@ -419,8 +416,8 @@ pub(crate) unsafe fn sift_r3_drop_worker_enter(
                 (*slot).state = 1;
                 (*slot).worker_pid = mypid;
                 (*slot).procno = myprocno + 1;
+                pg::worker_slot(true, idx);
             }
-            unsafe { pg::worker_slot(true, idx) };
         }
         unsafe { orphan_spin(shm, false) };
     }
@@ -429,8 +426,10 @@ pub(crate) unsafe fn sift_r3_drop_worker_enter(
     crate::pg_value!(unsafe { pg::raw::commit_transaction_command(eb) });
     unsafe { crate::col::pg_prim::sift_cpg_mcxt_switch(cur_cx) };
     if !oid_is_valid(funcoid) {
-        unsafe { pg::worker_cleanup() };
-        unsafe { pg::raw::lock_release(eb) };
+        unsafe {
+            pg::worker_cleanup();
+            pg::raw::lock_release(eb);
+        }
         return SiftStatus::Ok;
     }
     unsafe {

@@ -120,9 +120,7 @@ unsafe fn sift_agg_group_fold_rec(
     key_nulls: u64,
     acc: *const CSiftAggAccIn,
 ) {
-    unsafe {
-        crate::abi::entry::sift_agg_group_fold_rec(g, key, str_in, key_nulls, acc);
-    }
+    unsafe { crate::abi::entry::sift_agg_group_fold_rec(g, key, str_in, key_nulls, acc) };
 }
 
 #[inline]
@@ -322,9 +320,7 @@ unsafe extern "C" fn dist_emit(arg: *mut c_void, row: *const CSiftParDistinctRow
 
 unsafe extern "C" fn dist_done(p: *mut CSiftAggParScan) {
     // SAFETY: `p` and `p.op` are valid.
-    unsafe {
-        sift_par_distinct_each((*p).op, dist_emit, p.cast());
-    }
+    unsafe { sift_par_distinct_each((*p).op, dist_emit, p.cast()) };
 }
 
 unsafe extern "C" fn dist_val(
@@ -381,9 +377,7 @@ unsafe extern "C" fn dist_val(
 
 unsafe extern "C" fn dist_partial(p: *mut CSiftAggParScan) {
     // SAFETY: `p` and `p.op` are valid.
-    unsafe {
-        sift_par_distinct_each_input((*p).op, dist_emit, dist_val, p.cast());
-    }
+    unsafe { sift_par_distinct_each_input((*p).op, dist_emit, dist_val, p.cast()) };
 }
 
 #[unsafe(no_mangle)]
@@ -468,9 +462,7 @@ unsafe extern "C" fn rows_sizes(
     sz: *mut CParSizes,
 ) {
     // SAFETY: `sh`, `sz`, and PG `work_mem` are valid.
-    unsafe {
-        sift_rs_par_rows_sizes(u32::from((*sh).rs.k), work_mem as u64, nt, sz);
-    }
+    unsafe { sift_rs_par_rows_sizes(u32::from((*sh).rs.k), work_mem as u64, nt, sz) };
 }
 
 unsafe extern "C" fn rows_setup(p: *mut CSiftAggParScan) {

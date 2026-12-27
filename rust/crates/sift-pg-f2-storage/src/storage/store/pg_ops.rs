@@ -290,16 +290,12 @@ pub(crate) fn pg_errctx_push(buf: &mut [u8], rel: *mut sift_abi::HostRel) -> Res
     if st != sift_abi::SiftStatus::Ok {
         return Err(crate::guard::err_from_buf(st, &eb));
     }
-    unsafe {
-        crate::host::sift_errctx_push(buf.as_mut_ptr().cast(), r.u32s[0]);
-    }
+    unsafe { crate::host::sift_errctx_push(buf.as_mut_ptr().cast(), r.u32s[0]) };
     Ok(())
 }
 
 pub(crate) fn pg_errctx_pop(buf: &mut [u8]) {
-    unsafe {
-        crate::host::sift_errctx_pop(buf.as_mut_ptr().cast());
-    }
+    unsafe { crate::host::sift_errctx_pop(buf.as_mut_ptr().cast()) };
 }
 
 pub(crate) fn pg_pin_zones_for_phys(

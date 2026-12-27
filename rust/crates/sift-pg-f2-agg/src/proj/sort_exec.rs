@@ -204,9 +204,10 @@ pub(crate) unsafe fn stream_close(p: &mut CPartStream, err: *mut SiftErrBuf) {
         return;
     }
     // SAFETY: reads cursor counters before closing.
-    unsafe { sift_proj_cursor_stats(p.cur.cast(), &mut p.skipped, &mut p.read) };
-    // SAFETY: guarded cursor close hook.
-    unsafe { sift_r3_pg_sort_cursor_close(p.cur, err) };
+    unsafe {
+        sift_proj_cursor_stats(p.cur.cast(), &mut p.skipped, &mut p.read);
+        sift_r3_pg_sort_cursor_close(p.cur, err);
+    }
     p.cur = ptr::null_mut();
 }
 
@@ -222,58 +223,50 @@ pub unsafe extern "C" fn sift_r3_rs_sort_part_next(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res: bool = (|| -> bool {
-        // SAFETY: `p_ptr` points to a live `CPartStream`.
-        let p = unsafe { &mut *p_ptr.cast::<CPartStream>() };
-        while !p.cur.is_null() {
-            let mut tid = 0u64;
-            // SAFETY: guarded cursor step fills `p.row` and `tid`.
-            let got =
-                unsafe { sift_r3_pg_sort_cursor_step(p.cur, p.pps, p.ncols, p.row, &mut tid, err) };
-            if err_failed(err) || !got {
-                break;
-            }
-            // SAFETY: `sift_proj_row_verdict` is pure Rust in `agg_exec_f2_ffi`.
-            let v = unsafe { sift_proj_row_verdict(p.first, p.preds, p.npreds, p.row) };
-            if v == SRV_END {
-                break;
-            }
-            // SAFETY: guarded dead check.
-            let dead = unsafe { sift_r3_pg_sort_row_dead(p.dead, tid, err) };
-            if err_failed(err) {
-                break;
-            }
-            if dead {
-                continue;
-            }
-            if v == SRV_TAKE {
-                // SAFETY: pure decidability check.
-                let quals = unsafe { needs_vet(p.vet_all, p.preds, p.npreds, p.row) };
-                let kept = if !(quals || p.heap_vis) {
-                    true
-                } else {
-                    // SAFETY: guarded vet callback.
-                    unsafe { sift_r3_pg_sort_call_vet(p.vet, p.vet_arg, p.guard, tid, quals, err) }
-                };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _res: bool = (|| -> bool {
+            let p = &mut *p_ptr.cast::<CPartStream>();
+            while !p.cur.is_null() {
+                let mut tid = 0u64;
+                let got = sift_r3_pg_sort_cursor_step(p.cur, p.pps, p.ncols, p.row, &mut tid, err);
+                if err_failed(err) || !got {
+                    break;
+                }
+                let v = sift_proj_row_verdict(p.first, p.preds, p.npreds, p.row);
+                if v == SRV_END {
+                    break;
+                }
+                let dead = sift_r3_pg_sort_row_dead(p.dead, tid, err);
                 if err_failed(err) {
                     break;
                 }
-                if kept {
-                    // SAFETY: output pointers valid.
-                    unsafe {
+                if dead {
+                    continue;
+                }
+                if v == SRV_TAKE {
+                    let quals = needs_vet(p.vet_all, p.preds, p.npreds, p.row);
+                    let kept = if !(quals || p.heap_vis) {
+                        true
+                    } else {
+                        sift_r3_pg_sort_call_vet(p.vet, p.vet_arg, p.guard, tid, quals, err)
+                    };
+                    if err_failed(err) {
+                        break;
+                    }
+                    if kept {
                         *tid_out = tid;
                         *row_out = p.row;
+
+                        return true;
                     }
-                    return true;
                 }
             }
-        }
-        // SAFETY: closes cursor and records stats.
-        unsafe { stream_close(p, err) };
-        false
-    })();
-    // SAFETY: caller provides a valid writable `out` pointer (or null).
-    unsafe { finish_out(out, err, _res) }
+            stream_close(p, err);
+            false
+        })();
+        finish_out(out, err, _res)
+    }
 }
 
 /// Callback for `sift_agg_host_scan_rest` feeding unserved rows into `s.rest`.
@@ -285,62 +278,59 @@ pub unsafe extern "C" fn sift_r3_rs_sort_rest_row(
     tid: u64,
     row: *const CSiftCell,
 ) {
-    // SAFETY: `arg` points to a live `SiftAggSortScan`.
-    let s = unsafe { &mut *arg.cast::<SiftAggSortScan>() };
-    // SAFETY: pure decidability check.
-    let quals = unsafe { needs_vet(s.vet_rest, s.preds, s.npreds, row) };
-    if quals || !s.hv.heap.is_null() {
-        let mut eb = SiftErrBuf::uninit_header();
-        // SAFETY: guarded vet callback.
-        let ok = unsafe {
-            sift_r3_pg_sort_call_vet(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &mut *arg.cast::<SiftAggSortScan>();
+        let quals = needs_vet(s.vet_rest, s.preds, s.npreds, row);
+        if quals || !s.hv.heap.is_null() {
+            let mut eb = SiftErrBuf::uninit_header();
+            let ok = sift_r3_pg_sort_call_vet(
                 s.vet,
                 s.vet_arg,
                 ptr::null_mut(),
                 tid,
                 quals,
                 eb.as_mut_ptr(),
-            )
-        };
-        if eb.status != SiftStatus::Ok as u32 || !ok {
-            if eb.status != SiftStatus::Ok as u32 {
-                s.rest_over = true;
+            );
+            if eb.status != SiftStatus::Ok as u32 || !ok {
+                if eb.status != SiftStatus::Ok as u32 {
+                    s.rest_over = true;
+                }
+                return;
             }
-            return;
         }
+        let added = sift_proj_topk_add(s.rest, tid, row, false);
+        if !added {
+            s.rest_over = true;
+        }
+        s.nrest_rows += 1;
     }
-    // SAFETY: `s.rest` is a valid `SiftProjTopK`.
-    let added = unsafe { sift_proj_topk_add(s.rest, tid, row, false) };
-    if !added {
-        s.rest_over = true;
-    }
-    s.nrest_rows += 1;
 }
 
-unsafe fn query_with_preds(hv: &CProjHostView, rq: &CSiftAggProjQuery) -> CSiftAggProjQuery {
-    let mut q = *rq;
-    q.npred = 0;
-    for k in 0..hv.npreds.max(0) as usize {
-        // SAFETY: `k < hv.npreds`.
-        let pred = unsafe { hv.preds.add(k) };
-        // SAFETY: `sift_agg_proj_query_pred` is pure Rust.
-        q.pred[q.npred as usize] = unsafe { sift_agg_proj_query_pred(pred) };
-        q.npred += 1;
-        // SAFETY: `pred` is valid.
-        let leaf = unsafe { (*pred).leaf };
-        let mut seen = false;
-        for i in 0..q.nread.max(0) as usize {
-            if q.read[i] == leaf {
-                seen = true;
-                break;
+fn query_with_preds(hv: &CProjHostView, rq: &CSiftAggProjQuery) -> CSiftAggProjQuery {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut q = *rq;
+        q.npred = 0;
+        for k in 0..hv.npreds.max(0) as usize {
+            let pred = hv.preds.add(k);
+            q.pred[q.npred as usize] = sift_agg_proj_query_pred(pred);
+            q.npred += 1;
+            let leaf = (*pred).leaf;
+            let mut seen = false;
+            for i in 0..q.nread.max(0) as usize {
+                if q.read[i] == leaf {
+                    seen = true;
+                    break;
+                }
+            }
+            if !seen && (q.nread as usize) < q.read.len() {
+                q.read[q.nread as usize] = leaf;
+                q.nread += 1;
             }
         }
-        if !seen && (q.nread as usize) < q.read.len() {
-            q.read[q.nread as usize] = leaf;
-            q.nread += 1;
-        }
+        q
     }
-    q
 }
 
 unsafe fn compute_first_key_bounds(
@@ -397,41 +387,36 @@ pub(crate) unsafe fn init_stream(
     first_kind: u32,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `s.sv.spec` is valid.
-    let spec = unsafe { &*s.sv.spec };
-    let mut stream_preds = preds;
-    let mut npreds = s.hv.npreds;
-    if stale && npreds > 0 {
-        // SAFETY: allocate key-only predicates in current context.
-        let kp = unsafe {
-            host_alloc_in(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let spec = &*s.sv.spec;
+        let mut stream_preds = preds;
+        let mut npreds = s.hv.npreds;
+        if stale && npreds > 0 {
+            let kp = host_alloc_in(
                 ptr::null_mut(),
                 (npreds as usize) * size_of::<CSiftProjPred>(),
                 8,
                 false,
             )
-        }
-        .cast::<CSiftProjPred>();
-        if !kp.is_null() {
-            let mut nk = 0usize;
-            for &pr in unsafe { sift_pg_base::guard::opt_slice(preds, npreds as usize) } {
-                for j in 0..spec.nkeys.max(0) as usize {
-                    if pr.leaf == spec.key[j].leaf {
-                        // SAFETY: `nk < npreds`.
-                        unsafe { *kp.add(nk) = pr };
-                        nk += 1;
-                        break;
+            .cast::<CSiftProjPred>();
+            if !kp.is_null() {
+                let mut nk = 0usize;
+                for &pr in sift_pg_base::guard::opt_slice(preds, npreds as usize) {
+                    for j in 0..spec.nkeys.max(0) as usize {
+                        if pr.leaf == spec.key[j].leaf {
+                            *kp.add(nk) = pr;
+                            nk += 1;
+                            break;
+                        }
                     }
                 }
+                stream_preds = kp;
+                npreds = nk as c_int;
             }
-            stream_preds = kp;
-            npreds = nk as c_int;
         }
-    }
-    let mut seeked = false;
-    // SAFETY: guarded cursor open + seek hook.
-    let cur = unsafe {
-        sift_r3_pg_sort_cursor_on_seek(
+        let mut seeked = false;
+        let cur = sift_r3_pg_sort_cursor_on_seek(
             read,
             s.pps,
             s.sv.spec,
@@ -440,44 +425,40 @@ pub(crate) unsafe fn init_stream(
             s.seek_cx,
             &mut seeked,
             err,
-        )
-    };
-    return_on_error!(err);
-    if seeked {
-        s.nseeked += 1;
-    }
-    *p = CPartStream {
-        dead,
-        guard,
-        vet_all: s.vet_all || (stale && s.hv.npreds > 0),
-        cur,
-        pps: s.pps,
-        first: &s.first,
-        preds: stream_preds,
-        npreds,
-        ncols: s.hv.store_ncols,
-        row,
-        vet: s.vet,
-        vet_arg: s.vet_arg,
-        heap_vis: !s.hv.heap.is_null(),
-        stale,
-        skipped: 0,
-        read: 0,
-    };
-    if s.backward {
-        // SAFETY: cursor is live.
-        unsafe { sift_proj_cursor_reverse(cur.cast()) };
-    }
-    // SAFETY: configures cursor columns & progressive fetch.
-    unsafe {
+        );
+        return_on_error!(err);
+        if seeked {
+            s.nseeked += 1;
+        }
+        *p = CPartStream {
+            dead,
+            guard,
+            vet_all: s.vet_all || (stale && s.hv.npreds > 0),
+            cur,
+            pps: s.pps,
+            first: &s.first,
+            preds: stream_preds,
+            npreds,
+            ncols: s.hv.store_ncols,
+            row,
+            vet: s.vet,
+            vet_arg: s.vet_arg,
+            heap_vis: !s.hv.heap.is_null(),
+            stale,
+            skipped: 0,
+            read: 0,
+        };
+        if s.backward {
+            sift_proj_cursor_reverse(cur.cast());
+        }
+
         sift_proj_cursor_columns(cur.cast(), s.want);
         sift_proj_cursor_progressive(cur);
-    }
-    // SAFETY: pure leading integer key bounds extraction.
-    let bounds = unsafe { compute_first_key_bounds(first_kind, spec, preds, s.hv.npreds) };
-    if let Some((lo, hi)) = bounds {
-        // SAFETY: sets cursor key window.
-        unsafe { sift_proj_cursor_window(cur.cast(), lo, hi) };
+
+        let bounds = compute_first_key_bounds(first_kind, spec, preds, s.hv.npreds);
+        if let Some((lo, hi)) = bounds {
+            sift_proj_cursor_window(cur.cast(), lo, hi);
+        }
     }
 }
 
@@ -499,41 +480,31 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_sort_begin(
     out: *mut *mut SiftAggSortScan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res: *mut SiftAggSortScan = (|| -> *mut SiftAggSortScan {
-        if h.is_null() || rq.is_null() {
-            return ptr::null_mut();
-        }
-        // SAFETY: creates scan memory context.
-        let scan_cx =
-            unsafe { sift_r3_pg_mcxt_create(cx, c"sift projection streams".as_ptr(), err) };
-        if err_failed(err) || scan_cx.is_null() {
-            return ptr::null_mut();
-        }
-        // SAFETY: switches into `scan_cx`.
-        let old = unsafe { sift_r3_pg_mcxt_switch(scan_cx) };
-        // SAFETY: allocates zeroed `SiftAggSortScan` in `scan_cx`.
-        let s_ptr =
-            unsafe { host_alloc_in(ptr::null_mut(), size_of::<SiftAggSortScan>(), 8, true) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _res: *mut SiftAggSortScan = (|| -> *mut SiftAggSortScan {
+            if h.is_null() || rq.is_null() {
+                return ptr::null_mut();
+            }
+            let scan_cx = sift_r3_pg_mcxt_create(cx, c"sift projection streams".as_ptr(), err);
+            if err_failed(err) || scan_cx.is_null() {
+                return ptr::null_mut();
+            }
+            let old = sift_r3_pg_mcxt_switch(scan_cx);
+            let s_ptr = host_alloc_in(ptr::null_mut(), size_of::<SiftAggSortScan>(), 8, true)
                 .cast::<SiftAggSortScan>();
-        if s_ptr.is_null() {
-            // SAFETY: cleans up on OOM.
-            unsafe {
+            if s_ptr.is_null() {
                 sift_r3_pg_mcxt_switch(old);
                 sift_host_pg_mcxt_delete(scan_cx, err);
+
+                return ptr::null_mut();
             }
-            return ptr::null_mut();
-        }
-        // SAFETY: `s_ptr` is newly allocated and valid.
-        let s = unsafe { &mut *s_ptr };
-        s.h = h;
-        // SAFETY: reads `SiftAggProjHost` fields.
-        unsafe { sift_r3_pg_sort_host_view(h, &mut s.hv) };
-        // SAFETY: `rq` is valid.
-        let q = unsafe { query_with_preds(&s.hv, &*rq) };
-        let mut ch = CSiftAggProjChoice::default();
-        // SAFETY: opens `SiftAggProjCtx` and chooses candidate projection.
-        let opened = unsafe {
-            sift_r3_pg_sort_ctx_alloc_open(
+            let s = &mut *s_ptr;
+            s.h = h;
+            sift_r3_pg_sort_host_view(h, &mut s.hv);
+            let q = query_with_preds(&s.hv, &*rq);
+            let mut ch = CSiftAggProjChoice::default();
+            let opened = sift_r3_pg_sort_ctx_alloc_open(
                 h,
                 &q,
                 &mut s.ctx_storage,
@@ -542,56 +513,46 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_sort_begin(
                 &mut s.src_ptr,
                 &mut s.sv,
                 err,
-            )
-        };
-        if err_failed(err) || !opened || ch.cand < 0 {
-            // SAFETY: cleans up `scan_cx`.
-            unsafe {
+            );
+            if err_failed(err) || !opened || ch.cand < 0 {
                 sift_r3_pg_mcxt_switch(old);
                 sift_host_pg_mcxt_delete(scan_cx, err);
+
+                return ptr::null_mut();
             }
-            return ptr::null_mut();
-        }
-        if q.norder > 0 {
-            // SAFETY: pure sort-use check.
-            let use_s = unsafe { sift_agg_sort_use(s.sv.spec, &q) };
-            if !use_s.order {
-                // SAFETY: ends scan and cleans up `scan_cx`.
-                unsafe {
+            if q.norder > 0 {
+                let use_s = sift_agg_sort_use(s.sv.spec, &q);
+                if !use_s.order {
                     sift_r3_rs_proj_sort_end(s_ptr, err);
                     sift_r3_pg_mcxt_switch(old);
                     sift_host_pg_mcxt_delete(scan_cx, err);
+
+                    return ptr::null_mut();
                 }
-                return ptr::null_mut();
             }
-        }
-        s.preds = s.hv.preds;
-        s.npreds = s.hv.npreds;
-        s.vet = vet;
-        s.vet_arg = vet_arg;
-        s.vet_all = vet_all;
-        s.vet_rest = vet_all || s.hv.derived_has_pred;
-        // SAFETY: opens streams / drains Top-K.
-        let ok = unsafe { open_streams(s, &q, err) };
-        if ok && !err_failed(err) {
-            if !s.hv.derived.is_null() {
-                // SAFETY: updates pgstat index scan counter.
-                unsafe { sift_r3_pg_count_index_scan(s.hv.derived.cast()) };
+            s.preds = s.hv.preds;
+            s.npreds = s.hv.npreds;
+            s.vet = vet;
+            s.vet_arg = vet_arg;
+            s.vet_all = vet_all;
+            s.vet_rest = vet_all || s.hv.derived_has_pred;
+            let ok = open_streams(s, &q, err);
+            if ok && !err_failed(err) {
+                if !s.hv.derived.is_null() {
+                    sift_r3_pg_count_index_scan(s.hv.derived.cast());
+                }
+                sift_r3_pg_mcxt_switch(old);
+                return s_ptr;
             }
-            // SAFETY: restores caller context.
-            unsafe { sift_r3_pg_mcxt_switch(old) };
-            return s_ptr;
-        }
-        // SAFETY: cleans up on fallback or error.
-        unsafe {
+
             sift_r3_rs_proj_sort_end(s_ptr, err);
             sift_r3_pg_mcxt_switch(old);
             sift_host_pg_mcxt_delete(scan_cx, err);
-        }
-        ptr::null_mut()
-    })();
-    // SAFETY: caller provides a valid writable `out` pointer (or null).
-    unsafe { finish_out(out, err, _res) }
+
+            ptr::null_mut()
+        })();
+        finish_out(out, err, _res)
+    }
 }
 
 /// Fetches the next sorted row (`sift_agg_proj_sort_next`).
@@ -615,23 +576,22 @@ pub(crate) unsafe fn sift_agg_proj_sort_next(
 /// # Safety
 /// `s` must be a valid `SiftAggSortScan`.
 pub(crate) unsafe fn sift_agg_proj_sort_guard(s: *const SiftAggSortScan) -> *mut c_void {
-    if s.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `s` is valid.
-    let scan = unsafe { &*s };
-    // SAFETY: pure merge source query.
-    let src = unsafe { sift_proj_merge_source(scan.merge) }.cast::<CPartStream>();
-    if !scan.streams.is_null() && scan.nstreams > 0 {
-        let base = scan.streams.cast_const();
-        // SAFETY: computes end pointer of `streams`.
-        let end = unsafe { base.add(scan.nstreams as usize) };
-        if src.cast_const() >= base && src.cast_const() < end {
-            // SAFETY: `src` is a valid element of `scan.streams`.
-            return unsafe { (*src).guard };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() {
+            return ptr::null_mut();
         }
+        let scan = &*s;
+        let src = sift_proj_merge_source(scan.merge).cast::<CPartStream>();
+        if !scan.streams.is_null() && scan.nstreams > 0 {
+            let base = scan.streams.cast_const();
+            let end = base.add(scan.nstreams as usize);
+            if src.cast_const() >= base && src.cast_const() < end {
+                return (*src).guard;
+            }
+        }
+        ptr::null_mut()
     }
-    ptr::null_mut()
 }
 
 /// Returns whether the cells of the last row are current (`sift_agg_proj_sort_cells_current`).
@@ -639,29 +599,27 @@ pub(crate) unsafe fn sift_agg_proj_sort_guard(s: *const SiftAggSortScan) -> *mut
 /// # Safety
 /// `s` must be a valid `SiftAggSortScan`.
 pub(crate) unsafe fn sift_agg_proj_sort_cells_current(s: *const SiftAggSortScan) -> bool {
-    if s.is_null() {
-        return true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() {
+            return true;
+        }
+        let scan = &*s;
+        let src = sift_proj_merge_source(scan.merge);
+        if src == scan.rest.cast::<c_void>() {
+            return !sift_proj_topk_stale(scan.rest);
+        }
+        let p = src.cast::<CPartStream>();
+        if scan.streams.is_null() || scan.nstreams <= 0 {
+            return true;
+        }
+        let base = scan.streams.cast_const();
+        let end = base.add(scan.nstreams as usize);
+        if p.cast_const() < base || p.cast_const() >= end {
+            return true;
+        }
+        !(*p).stale
     }
-    // SAFETY: `s` is valid.
-    let scan = unsafe { &*s };
-    // SAFETY: pure merge source query.
-    let src = unsafe { sift_proj_merge_source(scan.merge) };
-    if src == scan.rest.cast::<c_void>() {
-        // SAFETY: pure Top-K stale query.
-        return unsafe { !sift_proj_topk_stale(scan.rest) };
-    }
-    let p = src.cast::<CPartStream>();
-    if scan.streams.is_null() || scan.nstreams <= 0 {
-        return true;
-    }
-    let base = scan.streams.cast_const();
-    // SAFETY: computes end pointer of `streams`.
-    let end = unsafe { base.add(scan.nstreams as usize) };
-    if p.cast_const() < base || p.cast_const() >= end {
-        return true;
-    }
-    // SAFETY: `p` is within `scan.streams`.
-    unsafe { !(*p).stale }
 }
 
 /// Returns the chosen projection name (`sift_agg_proj_sort_name`).
@@ -681,31 +639,31 @@ pub(crate) unsafe fn sift_agg_proj_sort_name(s: *const SiftAggSortScan) -> *cons
 /// # Safety
 /// `s` must be a valid `SiftAggSortScan`.
 pub(crate) unsafe fn sift_agg_proj_sort_stats(s: *const SiftAggSortScan) -> CSiftAggSortStats {
-    if s.is_null() {
-        return CSiftAggSortStats::default();
-    }
-    // SAFETY: `s` is valid.
-    let scan = unsafe { &*s };
-    let mut st = CSiftAggSortStats {
-        nparts: scan.nparts,
-        nseeked: scan.nseeked,
-        nbase: scan.nbase,
-        nrest_rows: scan.nrest_rows,
-        granules_skipped: scan.granules_skipped,
-        granules_read: scan.granules_read,
-    };
-    for p in unsafe { sift_pg_base::guard::opt_slice(scan.streams, scan.nstreams.max(0) as usize) }
-    {
-        let mut skipped = p.skipped;
-        let mut read = p.read;
-        if !p.cur.is_null() {
-            // SAFETY: reads live cursor stats.
-            unsafe { sift_proj_cursor_stats(p.cur.cast(), &mut skipped, &mut read) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() {
+            return CSiftAggSortStats::default();
         }
-        st.granules_skipped += skipped;
-        st.granules_read += read;
+        let scan = &*s;
+        let mut st = CSiftAggSortStats {
+            nparts: scan.nparts,
+            nseeked: scan.nseeked,
+            nbase: scan.nbase,
+            nrest_rows: scan.nrest_rows,
+            granules_skipped: scan.granules_skipped,
+            granules_read: scan.granules_read,
+        };
+        for p in sift_pg_base::guard::opt_slice(scan.streams, scan.nstreams.max(0) as usize) {
+            let mut skipped = p.skipped;
+            let mut read = p.read;
+            if !p.cur.is_null() {
+                sift_proj_cursor_stats(p.cur.cast(), &mut skipped, &mut read);
+            }
+            st.granules_skipped += skipped;
+            st.granules_read += read;
+        }
+        st
     }
-    st
 }
 
 /// Rust worker behind `sift_agg_proj_sort_end`.
@@ -716,28 +674,25 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_sort_end(
     s: *mut SiftAggSortScan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    (|| {
-        if s.is_null() {
-            return;
-        }
-        // SAFETY: `s` is valid.
-        let scan = unsafe { &mut *s };
-        for i in 0..scan.nstreams.max(0) as usize {
-            // SAFETY: `i < scan.nstreams`.
-            let p = unsafe { &mut *scan.streams.add(i) };
-            // SAFETY: closes cursor safely.
-            unsafe { stream_close(p, err) };
-        }
-        if !scan.merge.is_null() {
-            // SAFETY: frees merge state.
-            unsafe { sift_proj_merge_free(scan.merge) };
-        }
-        if !scan.rest.is_null() {
-            // SAFETY: frees Top-K state.
-            unsafe { sift_proj_topk_free(scan.rest) };
-        }
-        // SAFETY: frees `s`.
-        unsafe { host_free_ptr(s) };
-    })();
-    err_status(err)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        (|| {
+            if s.is_null() {
+                return;
+            }
+            let scan = &mut *s;
+            for i in 0..scan.nstreams.max(0) as usize {
+                let p = &mut *scan.streams.add(i);
+                stream_close(p, err);
+            }
+            if !scan.merge.is_null() {
+                sift_proj_merge_free(scan.merge);
+            }
+            if !scan.rest.is_null() {
+                sift_proj_topk_free(scan.rest);
+            }
+            host_free_ptr(s);
+        })();
+        err_status(err)
+    }
 }

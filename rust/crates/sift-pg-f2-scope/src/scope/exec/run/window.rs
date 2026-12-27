@@ -321,112 +321,112 @@ unsafe fn eval_bound(
     hi_max: Option<&mut bool>,
     err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
-    if (strat & UTC_ONLY_BOUND) != 0 {
-        if !unsafe { tz_is_utc() } {
-            return Ok(BOUND_FALLBACK);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if (strat & UTC_ONLY_BOUND) != 0 {
+            if !tz_is_utc() {
+                return Ok(BOUND_FALLBACK);
+            }
+            strat &= !UTC_ONLY_BOUND;
         }
-        strat &= !UTC_ONLY_BOUND;
-    }
-    let (d, isnull) = unsafe { eval_expr(e, ec, err)? };
-    if isnull {
-        return Ok(BOUND_EMPTY);
-    }
-    let neg_inf = if btype == DATEOID {
-        (d as i32) == DATEVAL_NOBEGIN
-    } else {
-        (d as i64) == DT_NOBEGIN
-    };
-    let pos_inf = if btype == DATEOID {
-        (d as i32) == DATEVAL_NOEND
-    } else {
-        (d as i64) == DT_NOEND
-    };
-    if neg_inf || pos_inf {
-        let (v, val, hm) = eval_inf_bound(neg_inf, coltype == DATEOID, strat, upper);
-        if v == BOUND_OK {
-            *out = val;
-            if upper {
-                if let Some(hmp) = hi_max {
-                    *hmp = hm;
+        let (d, isnull) = eval_expr(e, ec, err)?;
+        if isnull {
+            return Ok(BOUND_EMPTY);
+        }
+        let neg_inf = if btype == DATEOID {
+            (d as i32) == DATEVAL_NOBEGIN
+        } else {
+            (d as i64) == DT_NOBEGIN
+        };
+        let pos_inf = if btype == DATEOID {
+            (d as i32) == DATEVAL_NOEND
+        } else {
+            (d as i64) == DT_NOEND
+        };
+        if neg_inf || pos_inf {
+            let (v, val, hm) = eval_inf_bound(neg_inf, coltype == DATEOID, strat, upper);
+            if v == BOUND_OK {
+                *out = val;
+                if upper {
+                    if let Some(hmp) = hi_max {
+                        *hmp = hm;
+                    }
                 }
             }
+            return Ok(v);
         }
-        return Ok(v);
-    }
-    if coltype == DATEOID {
-        if btype == DATEOID || btype == TIMESTAMPOID {
-            let raw = if btype == DATEOID {
-                i64::from(d as i32)
+        if coltype == DATEOID {
+            if btype == DATEOID || btype == TIMESTAMPOID {
+                let raw = if btype == DATEOID {
+                    i64::from(d as i32)
+                } else {
+                    d as i64
+                };
+                let (v, val) = eval_date_col_bound(btype == DATEOID, raw, strat);
+                return Ok(finish_dst_bound(v, val, upper, out, hi_max));
+            }
+            let t = d as i64;
+            if t <= MIN_TIMESTAMP + 2 * USECS_PER_DAY || t >= END_TIMESTAMP - 2 * USECS_PER_DAY {
+                return Ok(BOUND_FALLBACK);
+            }
+            let mut day = tz_op_call(3, t, 0, 0, 0, err)?.0 as i32;
+            while is_valid_date(day - 1) && tz_op_call(0, i64::from(day), 0, 0, 0, err)?.0 > t {
+                day -= 1;
+            }
+            while is_valid_date(day + 1) && tz_op_call(0, i64::from(day + 1), 0, 0, 0, err)?.0 <= t
+            {
+                day += 1;
+            }
+            let day_bound = if strat == BT_GREATER_STRATEGY || strat == BT_LESS_EQUAL_STRAT {
+                i64::from(day) + 1
+            } else if tz_op_call(0, i64::from(day), 0, 0, 0, err)?.0 == t {
+                i64::from(day)
             } else {
-                d as i64
+                i64::from(day) + 1
             };
-            let (v, val) = eval_date_col_bound(btype == DATEOID, raw, strat);
-            return Ok(finish_dst_bound(v, val, upper, out, hi_max));
+            let Some(mul) = day_bound.checked_mul(USECS_PER_DAY) else {
+                return Ok(BOUND_FALLBACK);
+            };
+            return Ok(finish_dst_bound(BOUND_OK, mul, upper, out, hi_max));
         }
-        let t = d as i64;
-        if t <= MIN_TIMESTAMP + 2 * USECS_PER_DAY || t >= END_TIMESTAMP - 2 * USECS_PER_DAY {
-            return Ok(BOUND_FALLBACK);
-        }
-        let mut day = unsafe { tz_op_call(3, t, 0, 0, 0, err)?.0 } as i32;
-        while is_valid_date(day - 1)
-            && unsafe { tz_op_call(0, i64::from(day), 0, 0, 0, err)?.0 } > t
-        {
-            day -= 1;
-        }
-        while is_valid_date(day + 1)
-            && unsafe { tz_op_call(0, i64::from(day + 1), 0, 0, 0, err)?.0 } <= t
-        {
-            day += 1;
-        }
-        let day_bound = if strat == BT_GREATER_STRATEGY || strat == BT_LESS_EQUAL_STRAT {
-            i64::from(day) + 1
-        } else if unsafe { tz_op_call(0, i64::from(day), 0, 0, 0, err)?.0 } == t {
-            i64::from(day)
-        } else {
-            i64::from(day) + 1
-        };
-        let Some(mul) = day_bound.checked_mul(USECS_PER_DAY) else {
-            return Ok(BOUND_FALLBACK);
-        };
-        return Ok(finish_dst_bound(BOUND_OK, mul, upper, out, hi_max));
-    }
-    if coltype == TIMESTAMPOID {
-        if btype == TIMESTAMPTZOID {
-            let tz_b = d as i64;
-            let (v, val, clr) = if unsafe { tz_is_utc() } {
-                eval_tz_to_ts_dst(tz_b, 1, 0, 0, 0, strat, upper)
+        if coltype == TIMESTAMPOID {
+            if btype == TIMESTAMPTZOID {
+                let tz_b = d as i64;
+                let (v, val, clr) = if tz_is_utc() {
+                    eval_tz_to_ts_dst(tz_b, 1, 0, 0, 0, strat, upper)
+                } else {
+                    if tz_b <= MIN_TIMESTAMP + 2 * USECS_PER_DAY
+                        || tz_b >= END_TIMESTAMP - 2 * USECS_PER_DAY
+                    {
+                        return Ok(BOUND_FALLBACK);
+                    }
+                    let (from1, off0, off1, nz) = tz_op_call(5, tz_b, 0, 0, 0, err)?;
+                    if nz < 0 {
+                        return Ok(BOUND_FALLBACK);
+                    }
+                    eval_tz_to_ts_dst(tz_b, nz, from1, off0, off1, strat, upper)
+                };
+                return Ok(finish_dst_bound(v, val, clr, out, hi_max));
+            }
+            let (t, ovf) = if btype == TIMESTAMPOID {
+                (d as i64, 0)
             } else {
-                if tz_b <= MIN_TIMESTAMP + 2 * USECS_PER_DAY
-                    || tz_b >= END_TIMESTAMP - 2 * USECS_PER_DAY
-                {
-                    return Ok(BOUND_FALLBACK);
-                }
-                let (from1, off0, off1, nz) = unsafe { tz_op_call(5, tz_b, 0, 0, 0, err)? };
-                if nz < 0 {
-                    return Ok(BOUND_FALLBACK);
-                }
-                eval_tz_to_ts_dst(tz_b, nz, from1, off0, off1, strat, upper)
+                let (r, _, _, o) = tz_op_call(1, i64::from(d as i32), 0, 0, 0, err)?;
+                (r, o)
             };
-            return Ok(finish_dst_bound(v, val, clr, out, hi_max));
+            return Ok(finish_conv_bound(t, ovf, strat, upper, out, hi_max));
         }
-        let (t, ovf) = if btype == TIMESTAMPOID {
+        let (t, ovf) = if btype == TIMESTAMPTZOID {
             (d as i64, 0)
+        } else if btype == DATEOID {
+            let (r, _, _, o) = tz_op_call(0, i64::from(d as i32), 0, 0, 0, err)?;
+            (r, o)
         } else {
-            let (r, _, _, o) = unsafe { tz_op_call(1, i64::from(d as i32), 0, 0, 0, err)? };
+            let (r, _, _, o) = tz_op_call(2, d as i64, 0, 0, 0, err)?;
             (r, o)
         };
-        return Ok(finish_conv_bound(t, ovf, strat, upper, out, hi_max));
+        Ok(finish_conv_bound(t, ovf, strat, upper, out, hi_max))
     }
-    let (t, ovf) = if btype == TIMESTAMPTZOID {
-        (d as i64, 0)
-    } else if btype == DATEOID {
-        let (r, _, _, o) = unsafe { tz_op_call(0, i64::from(d as i32), 0, 0, 0, err)? };
-        (r, o)
-    } else {
-        let (r, _, _, o) = unsafe { tz_op_call(2, d as i64, 0, 0, 0, err)? };
-        (r, o)
-    };
-    Ok(finish_conv_bound(t, ovf, strat, upper, out, hi_max))
 }
 
 pub unsafe fn bucket_ok(
@@ -571,25 +571,26 @@ pub unsafe fn month_window(
     w: &mut ScopeMonthWindowC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    *w = ScopeMonthWindowC {
-        ranged: false,
-        empty: false,
-        has_lo: false,
-        hi_max: true,
-        lo: i64::MIN,
-        hi: i64::MAX,
-        first: i32::MIN,
-        last: i32::MAX,
-    };
-    if !spec.ranged {
-        return Ok(true);
-    }
-    w.ranged = true;
-    for i in 0..(spec.nlo.max(0) as usize) {
-        let mut v = 0i64;
-        let strat = unsafe { *spec.bound_strat.add(i) };
-        let bv = unsafe {
-            eval_bound(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *w = ScopeMonthWindowC {
+            ranged: false,
+            empty: false,
+            has_lo: false,
+            hi_max: true,
+            lo: i64::MIN,
+            hi: i64::MAX,
+            first: i32::MIN,
+            last: i32::MAX,
+        };
+        if !spec.ranged {
+            return Ok(true);
+        }
+        w.ranged = true;
+        for i in 0..(spec.nlo.max(0) as usize) {
+            let mut v = 0i64;
+            let strat = *spec.bound_strat.add(i);
+            let bv = eval_bound(
                 ec,
                 spec.time_type,
                 *lo.add(i),
@@ -599,23 +600,21 @@ pub unsafe fn month_window(
                 &mut v,
                 None,
                 err,
-            )?
-        };
-        if bv == BOUND_FALLBACK {
-            return Ok(false);
+            )?;
+            if bv == BOUND_FALLBACK {
+                return Ok(false);
+            }
+            if bv == BOUND_EMPTY {
+                w.empty = true;
+            } else {
+                w.lo = w.lo.max(v);
+            }
         }
-        if bv == BOUND_EMPTY {
-            w.empty = true;
-        } else {
-            w.lo = w.lo.max(v);
-        }
-    }
-    for i in 0..(spec.nhi.max(0) as usize) {
-        let mut v = 0i64;
-        let mut hm = false;
-        let strat = unsafe { *spec.bound_strat.add(spec.nlo as usize + i) };
-        let bv = unsafe {
-            eval_bound(
+        for i in 0..(spec.nhi.max(0) as usize) {
+            let mut v = 0i64;
+            let mut hm = false;
+            let strat = *spec.bound_strat.add(spec.nlo as usize + i);
+            let bv = eval_bound(
                 ec,
                 spec.time_type,
                 *hi.add(i),
@@ -625,33 +624,33 @@ pub unsafe fn month_window(
                 &mut v,
                 Some(&mut hm),
                 err,
-            )?
-        };
-        if bv == BOUND_FALLBACK {
-            return Ok(false);
+            )?;
+            if bv == BOUND_FALLBACK {
+                return Ok(false);
+            }
+            if bv == BOUND_EMPTY {
+                w.empty = true;
+            } else if !hm {
+                w.hi = if w.hi_max { v } else { w.hi.min(v) };
+                w.hi_max = false;
+            }
         }
-        if bv == BOUND_EMPTY {
+        if w.empty || (!w.hi_max && w.lo >= w.hi) {
             w.empty = true;
-        } else if !hm {
-            w.hi = if w.hi_max { v } else { w.hi.min(v) };
-            w.hi_max = false;
+            return Ok(true);
         }
+        w.has_lo = w.lo > i64::MIN;
+        if w.has_lo {
+            w.first = scope_month_of(w.lo);
+        }
+        if !w.hi_max {
+            w.last = scope_month_of(w.hi - 1);
+        }
+        Ok(spec.by_month
+            || !w.has_lo
+            || w.hi_max
+            || i64::from(w.last) - i64::from(w.first) < MONTH_WINDOW_MAX)
     }
-    if w.empty || (!w.hi_max && w.lo >= w.hi) {
-        w.empty = true;
-        return Ok(true);
-    }
-    w.has_lo = w.lo > i64::MIN;
-    if w.has_lo {
-        w.first = scope_month_of(w.lo);
-    }
-    if !w.hi_max {
-        w.last = scope_month_of(w.hi - 1);
-    }
-    Ok(spec.by_month
-        || !w.has_lo
-        || w.hi_max
-        || i64::from(w.last) - i64::from(w.first) < MONTH_WINDOW_MAX)
 }
 
 pub unsafe fn apply_period_shift(scopes: *const c_void, spec0: *mut CScopeSpec, period: i32) {

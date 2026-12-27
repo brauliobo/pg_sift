@@ -305,7 +305,7 @@ fn add_jexpr_attr(ctx: &mut CTwoPreaggCtx, raw_leaf: c_int, typid: u32) -> c_int
     idx as c_int
 }
 
-unsafe fn bind_two_jexpr_in(
+fn bind_two_jexpr_in(
     ctx: &mut CTwoPreaggCtx,
     je: &mut CTwoJExpr,
     c: usize,
@@ -350,24 +350,24 @@ unsafe fn init_one_two_jexpr(
     kp: &CSiftTwoKeyPlan,
     err: *mut SiftErrBuf,
 ) -> c_int {
-    let is_jx = kp.kind == TWO_KEY_JEXPR;
-    for j in 0..(ctx.sp.njexpr.max(0) as usize) {
-        if ctx.sp.jexpr[j].is_jexpr == is_jx && ctx.sp.jexpr[j].idx == kp.idx {
-            return j as c_int;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let is_jx = kp.kind == TWO_KEY_JEXPR;
+        for j in 0..(ctx.sp.njexpr.max(0) as usize) {
+            if ctx.sp.jexpr[j].is_jexpr == is_jx && ctx.sp.jexpr[j].idx == kp.idx {
+                return j as c_int;
+            }
         }
-    }
-    if (ctx.sp.njexpr as usize) >= TWO_MAX_KEYS {
-        return -1;
-    }
-    let mut need_exec = false;
-    let mut has_exec_item = false;
-    let mut nin = 0;
-    let mut ridxs: [c_int; TWO_MAX_COLS] = [0; TWO_MAX_COLS];
-    let mut vars = ptr::null_mut();
-    let mut it = MaybeUninit::<CSiftAggPgItem>::zeroed();
-    // SAFETY: `ctx` is valid; `sift_f2pg_two_jexpr_prep` is `F2AGG_TRY`-guarded.
-    let ok = unsafe {
-        sift_f2pg_two_jexpr_prep(
+        if (ctx.sp.njexpr as usize) >= TWO_MAX_KEYS {
+            return -1;
+        }
+        let mut need_exec = false;
+        let mut has_exec_item = false;
+        let mut nin = 0;
+        let mut ridxs: [c_int; TWO_MAX_COLS] = [0; TWO_MAX_COLS];
+        let mut vars = ptr::null_mut();
+        let mut it = MaybeUninit::<CSiftAggPgItem>::zeroed();
+        let ok = sift_f2pg_two_jexpr_prep(
             ctx,
             is_jx,
             kp.idx,
@@ -378,22 +378,18 @@ unsafe fn init_one_two_jexpr(
             &mut vars,
             it.as_mut_ptr(),
             err,
-        )
-    };
-    if !ok || err_failed(err) {
-        return -1;
-    }
-    // SAFETY: initialized by `sift_f2pg_two_jexpr_prep` when `!is_jx`.
-    let itr = unsafe { it.assume_init_ref() };
-    let mut je: CTwoJExpr = unsafe { core::mem::zeroed() };
-    je.is_jexpr = is_jx;
-    je.idx = kp.idx;
-    je.nin = nin;
-    let mut pin = [CSiftAggPgIn::default(); TWO_MAX_COLS];
-    for c in 0..(nin.max(0) as usize) {
-        // SAFETY: `ctx.inner_spec`, `ctx.u`, and `itr` are valid.
-        let (rc, slot) = unsafe {
-            if is_jx {
+        );
+        if !ok || err_failed(err) {
+            return -1;
+        }
+        let itr = it.assume_init_ref();
+        let mut je: CTwoJExpr = core::mem::zeroed();
+        je.is_jexpr = is_jx;
+        je.idx = kp.idx;
+        je.nin = nin;
+        let mut pin = [CSiftAggPgIn::default(); TWO_MAX_COLS];
+        for c in 0..(nin.max(0) as usize) {
+            let (rc, slot) = if is_jx {
                 let ri = ridxs[c] as usize;
                 (
                     &(*(*ctx.inner_spec).ext).rcol[ri],
@@ -404,19 +400,15 @@ unsafe fn init_one_two_jexpr(
                     &itr.col[c],
                     *(*(*ctx.u).em_pgslot.add(kp.idx as usize)).add(c),
                 )
+            };
+            if !bind_two_jexpr_in(ctx, &mut je, c, rc, slot, &mut pin[c]) {
+                if !vars.is_null() {
+                    super::pg::sift_f2pg_two_list_free(vars);
+                }
+                return -1;
             }
-        };
-        if !unsafe { bind_two_jexpr_in(ctx, &mut je, c, rc, slot, &mut pin[c]) } {
-            if !vars.is_null() {
-                // SAFETY: `vars` is a PG `List *`.
-                unsafe { super::pg::sift_f2pg_two_list_free(vars) };
-            }
-            return -1;
         }
-    }
-    // SAFETY: `sift_f2pg_two_jexpr_finish` is `F2AGG_TRY`-guarded.
-    let pg = unsafe {
-        sift_f2pg_two_jexpr_finish(
+        let pg = sift_f2pg_two_jexpr_finish(
             ctx,
             is_jx,
             kp.idx,
@@ -426,17 +418,17 @@ unsafe fn init_one_two_jexpr(
             nin,
             pin.as_ptr(),
             err,
-        )
-    };
-    if pg.is_null() || err_failed(err) {
-        return -1;
+        );
+        if pg.is_null() || err_failed(err) {
+            return -1;
+        }
+        je.pg = pg;
+        je.pg_owned = if is_jx { !need_exec } else { !has_exec_item };
+        let slot_idx = ctx.sp.njexpr as usize;
+        ctx.sp.jexpr[slot_idx] = je;
+        ctx.sp.njexpr += 1;
+        slot_idx as c_int
     }
-    je.pg = pg;
-    je.pg_owned = if is_jx { !need_exec } else { !has_exec_item };
-    let slot_idx = ctx.sp.njexpr as usize;
-    ctx.sp.jexpr[slot_idx] = je;
-    ctx.sp.njexpr += 1;
-    slot_idx as c_int
 }
 
 /// Initializes spine probing, element eval, jexprs, and filter clauses (`two_preagg_spine_init`).

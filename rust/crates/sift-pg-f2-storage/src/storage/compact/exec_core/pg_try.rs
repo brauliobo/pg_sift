@@ -200,8 +200,8 @@ unsafe extern "C" {
 use crate::f2::storage::compact::exec_core::f2cv_vac_op::sift_f2st_phase_visit;
 
 #[inline]
-pub(crate) unsafe fn sift_f2c_compact_visit(tag: c_int) {
-    unsafe { sift_f2st_phase_visit(75 + (tag - 30)) };
+pub(crate) fn sift_f2c_compact_visit(tag: c_int) {
+    sift_f2st_phase_visit(75 + (tag - 30));
 }
 pub(crate) use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_f2c_holdoff_count, sift_f2c_interrupts_hold, sift_f2c_page_lock, sift_f2c_page_unlock,
@@ -437,7 +437,7 @@ where
 /// # Safety
 /// Same as `pg_try`.
 #[inline]
-pub(crate) unsafe fn pg_try_void<F: Copy + FnOnce()>(f: F) -> Result<(), SiftError> {
+pub(crate) fn pg_try_void<F: Copy + FnOnce()>(f: F) -> Result<(), SiftError> {
     // SAFETY: forwards to `pg_try`.
     unsafe { pg_try(f) }
 }

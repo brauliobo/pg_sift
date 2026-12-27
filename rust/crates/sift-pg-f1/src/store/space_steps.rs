@@ -58,12 +58,13 @@ pub(crate) unsafe fn space_move_rs(
     move_p: *mut CSpaceMove,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mv = unsafe { &mut *move_p };
-    let ops = unsafe { sift_mops_of(rel) };
-    let mut fresh = CSiftSegEntry::default();
-    let mut written = 0u64;
-    crate::try_status!(unsafe {
-        crate::guard::run_ffi(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mv = &mut *move_p;
+        let ops = sift_mops_of(rel);
+        let mut fresh = CSiftSegEntry::default();
+        let mut written = 0u64;
+        crate::try_status!(crate::guard::run_ffi(err, || {
             sift_rs_f1_store_relocate(
                 rel,
                 wt,
@@ -76,47 +77,46 @@ pub(crate) unsafe fn space_move_rs(
                 mv.relocate_page,
                 &mut written,
             )
-        })
-    });
-    mv.written = written;
-    if written == 0 {
-        return SiftStatus::Ok;
-    }
-    mv.header = fresh.header_blk;
-    if !ops.is_null() {
-        let mut ra = pg_leaf!(StoreColumn; n0: 18, n1: 0, p0: ops.cast_mut(), p1: rel);
-        ra.u0 = unsafe { (*mv.entry).generation };
-        ra.u1 = fresh.generation;
-        ra.u2 = mv.recut;
-        crate::try_status!(unsafe { ra.call(err) });
-    }
-    let old_gen = unsafe { (*mv.entry).generation };
-    crate::try_status!(wt_publish_switch(
-        wt,
-        old_gen,
-        &fresh,
-        0,
-        mv.release,
-        mv.nrelease,
-        0,
-        0,
-        err
-    ));
-    if !ops.is_null() {
-        let mut sa = pg_leaf!(StoreColumn; n0: 18, n1: 1, p0: ops.cast_mut(), p1: rel);
-        crate::try_status!(unsafe { sa.call(err) });
-    }
-    let ndocs = unsafe { (*mv.entry).ndocs };
-    unsafe {
+        }));
+        mv.written = written;
+        if written == 0 {
+            return SiftStatus::Ok;
+        }
+        mv.header = fresh.header_blk;
+        if !ops.is_null() {
+            let mut ra = pg_leaf!(StoreColumn; n0: 18, n1: 0, p0: ops.cast_mut(), p1: rel);
+            ra.u0 = (*mv.entry).generation;
+            ra.u1 = fresh.generation;
+            ra.u2 = mv.recut;
+            crate::try_status!(ra.call(err));
+        }
+        let old_gen = (*mv.entry).generation;
+        crate::try_status!(wt_publish_switch(
+            wt,
+            old_gen,
+            &fresh,
+            0,
+            mv.release,
+            mv.nrelease,
+            0,
+            0,
+            err
+        ));
+        if !ops.is_null() {
+            let mut sa = pg_leaf!(StoreColumn; n0: 18, n1: 1, p0: ops.cast_mut(), p1: rel);
+            crate::try_status!(sa.call(err));
+        }
+        let ndocs = (*mv.entry).ndocs;
+
         sift_log_maint(
             rel,
             c"relocated".as_ptr(),
             GetCurrentTimestamp(),
             ndocs as i64,
             fresh.bytes as i64,
-        )
-    };
-    SiftStatus::Ok
+        );
+        SiftStatus::Ok
+    }
 }
 
 /// Clears the step's written count and returns its start time with an empty target entry.
@@ -231,8 +231,10 @@ pub(crate) unsafe fn space_shrink_rs(
         err,
     ));
     tp.i0 = 6;
-    unsafe { tp.read() };
-    unsafe { log_space_step(rel, c"shrunk", start, &*(sh.entry), &fresh) }
+    unsafe {
+        tp.read();
+        log_space_step(rel, c"shrunk", start, &*(sh.entry), &fresh)
+    }
 }
 
 pub(crate) unsafe fn space_chain_rs(

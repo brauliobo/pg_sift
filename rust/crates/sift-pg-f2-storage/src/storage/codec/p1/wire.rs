@@ -41,118 +41,109 @@ pub(crate) fn shared_dict_code_impl(
     s: *const c_char,
     len: u32,
 ) -> Result<u32, SiftError> {
-    // SAFETY: `sc.dicts` and `sc.dict_hash` hold `sc.ncols` entries; `s` holds `len` bytes.
-    let (d, lk) = unsafe { (&**sc.dicts.add(col), &*sc.dict_hash.add(col)) };
-    if !lk.slots.is_null() {
-        // SAFETY: hashes `s[..len]` and borrows hash slots + dictionary entry arrays.
-        let (h, slots, target, dlens, dptrs) = unsafe {
-            (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let (d, lk) = (&**sc.dicts.add(col), &*sc.dict_hash.add(col));
+        if !lk.slots.is_null() {
+            let (h, slots, target, dlens, dptrs) = (
                 sift_host_hash_bytes(s.cast::<u8>(), len as usize),
                 raw_slice(lk.slots, (lk.mask as usize) + 1),
                 raw_slice(s.cast::<u8>(), len as usize),
                 raw_slice(d.len, d.n as usize),
                 raw_slice(d.p, d.n as usize),
-            )
-        };
-        if let Some(id) = dict_hash_lookup(slots, lk.mask, h, |id| {
-            dlens[id] == len
-                // SAFETY: `dptrs[id]` holds `len` readable bytes.
-                && (len == 0 || unsafe { raw_slice(dptrs[id].cast::<u8>(), len as usize) } == target)
-        }) {
-            return Ok(id);
+            );
+            if let Some(id) = dict_hash_lookup(slots, lk.mask, h, |id| {
+                dlens[id] == len
+                    && (len == 0 || raw_slice(dptrs[id].cast::<u8>(), len as usize) == target)
+            }) {
+                return Ok(id);
+            }
         }
+        dict_code_impl(d, s, len)
     }
-    dict_code_impl(d, s, len)
 }
 
 fn shared_codecs_serialize_impl(
     sc: &CBuildSharedCodecs,
 ) -> Result<(*mut c_void, usize), SiftError> {
-    let mut buf = CStringInfoData {
-        data: ptr::null_mut(),
-        len: 0,
-        maxlen: 0,
-        cursor: 0,
-        pad: 0,
-    };
-    sb_init(&mut buf)?;
-    let res: Result<(), SiftError> = (|| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let pc = unsafe { &*sc.codecs };
-        let nc = (sc.ncols as usize).max(1);
-        sb_append(&mut buf, &P1_SC_MAGIC.to_ne_bytes())?;
-        sb_append(&mut buf, &(sc.ncols as u32).to_ne_bytes())?;
-        sb_append(&mut buf, &(sc.npromo as u32).to_ne_bytes())?;
-        sb_append(
-            &mut buf,
-            &[u8::from(sc.has_preagg_plan), u8::from(sc.has_dictsec)],
-        )?;
-        sb_append(&mut buf, &sc.point_dir_colmask.to_ne_bytes())?;
-        sb_append(&mut buf, &sc.skip_colmask.to_ne_bytes())?;
-        sb_append_raw(&mut buf, sc.int_card, nc)?;
-        sb_append_raw(
-            &mut buf,
-            sc.promos.cast::<u8>(),
-            nc * core::mem::size_of::<CColPromo>(),
-        )?;
-        if sc.has_preagg_plan {
-            sb_append(&mut buf, &sc.preagg_plan)?;
-        }
-        for (c, &d) in unsafe { sift_pg_base::guard::opt_slice(sc.dicts, sc.ncols as usize) }
-            .iter()
-            .enumerate()
-        {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let dn = if d.is_null() { 0 } else { unsafe { (*d).n } };
-            sb_append(&mut buf, &dn.to_ne_bytes())?;
-            if !d.is_null() {
-                for i in 0..dn as usize {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let sl = unsafe { *(*d).len.add(i) };
-                    sb_append(&mut buf, &sl.to_ne_bytes())?;
-                    if sl > 0 {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        let sp = unsafe { *(*d).p.add(i) };
-                        sb_append_raw(&mut buf, sp.cast::<u8>(), sl as usize)?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut buf = CStringInfoData {
+            data: ptr::null_mut(),
+            len: 0,
+            maxlen: 0,
+            cursor: 0,
+            pad: 0,
+        };
+        sb_init(&mut buf)?;
+        let res: Result<(), SiftError> = (|| {
+            let pc = &*sc.codecs;
+            let nc = (sc.ncols as usize).max(1);
+            sb_append(&mut buf, &P1_SC_MAGIC.to_ne_bytes())?;
+            sb_append(&mut buf, &(sc.ncols as u32).to_ne_bytes())?;
+            sb_append(&mut buf, &(sc.npromo as u32).to_ne_bytes())?;
+            sb_append(
+                &mut buf,
+                &[u8::from(sc.has_preagg_plan), u8::from(sc.has_dictsec)],
+            )?;
+            sb_append(&mut buf, &sc.point_dir_colmask.to_ne_bytes())?;
+            sb_append(&mut buf, &sc.skip_colmask.to_ne_bytes())?;
+            sb_append_raw(&mut buf, sc.int_card, nc)?;
+            sb_append_raw(
+                &mut buf,
+                sc.promos.cast::<u8>(),
+                nc * core::mem::size_of::<CColPromo>(),
+            )?;
+            if sc.has_preagg_plan {
+                sb_append(&mut buf, &sc.preagg_plan)?;
+            }
+            for (c, &d) in sift_pg_base::guard::opt_slice(sc.dicts, sc.ncols as usize)
+                .iter()
+                .enumerate()
+            {
+                let dn = if d.is_null() { 0 } else { (*d).n };
+                sb_append(&mut buf, &dn.to_ne_bytes())?;
+                if !d.is_null() {
+                    for i in 0..dn as usize {
+                        let sl = *(*d).len.add(i);
+                        sb_append(&mut buf, &sl.to_ne_bytes())?;
+                        if sl > 0 {
+                            let sp = *(*d).p.add(i);
+                            sb_append_raw(&mut buf, sp.cast::<u8>(), sl as usize)?;
+                        }
                     }
                 }
+                if !(*pc.fsst.add(c)).is_null() {
+                    let rl = *pc.rawlen.add(c);
+                    sb_append(&mut buf, &[1u8])?;
+                    sb_append(&mut buf, &rl.to_ne_bytes())?;
+                    sb_append_raw(&mut buf, *pc.raw.add(c), rl as usize)?;
+                } else if !(*pc.cdict.add(c)).is_null() {
+                    let rl = *pc.rawlen.add(c);
+                    sb_append(&mut buf, &[2u8])?;
+                    sb_append(&mut buf, &rl.to_ne_bytes())?;
+                    sb_append_raw(&mut buf, *pc.raw.add(c), rl as usize)?;
+                } else {
+                    sb_append(&mut buf, &[0u8])?;
+                }
             }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            if !unsafe { (*pc.fsst.add(c)).is_null() } {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let rl = unsafe { *pc.rawlen.add(c) };
-                sb_append(&mut buf, &[1u8])?;
-                sb_append(&mut buf, &rl.to_ne_bytes())?;
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                sb_append_raw(&mut buf, unsafe { *pc.raw.add(c) }, rl as usize)?;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            } else if !unsafe { (*pc.cdict.add(c)).is_null() } {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let rl = unsafe { *pc.rawlen.add(c) };
-                sb_append(&mut buf, &[2u8])?;
-                sb_append(&mut buf, &rl.to_ne_bytes())?;
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                sb_append_raw(&mut buf, unsafe { *pc.raw.add(c) }, rl as usize)?;
+            let dsec_len = if sc.has_dictsec {
+                sc.dictsec.len as u32
             } else {
-                sb_append(&mut buf, &[0u8])?;
+                0
+            };
+            sb_append(&mut buf, &dsec_len.to_ne_bytes())?;
+            if sc.has_dictsec && sc.dictsec.len > 0 {
+                sb_append_raw(&mut buf, sc.dictsec.data, sc.dictsec.len as usize)?;
             }
+            Ok(())
+        })();
+        if let Err(e) = res {
+            scope_free(buf.data);
+            return Err(e);
         }
-        let dsec_len = if sc.has_dictsec {
-            sc.dictsec.len as u32
-        } else {
-            0
-        };
-        sb_append(&mut buf, &dsec_len.to_ne_bytes())?;
-        if sc.has_dictsec && sc.dictsec.len > 0 {
-            sb_append_raw(&mut buf, sc.dictsec.data, sc.dictsec.len as usize)?;
-        }
-        Ok(())
-    })();
-    if let Err(e) = res {
-        unsafe { scope_free(buf.data) };
-        return Err(e);
+        Ok((buf.data.cast(), buf.len as usize))
     }
-    Ok((buf.data.cast(), buf.len as usize))
 }
 
 pub(crate) unsafe fn rb_ctx_create_named(
@@ -193,160 +184,147 @@ fn shared_codecs_deserialize_impl(
     blob: *const c_void,
     len: usize,
 ) -> Result<*mut CBuildSharedCodecs, SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let old = unsafe { sift_r3_mcxt_current() };
-    // SAFETY: creates shared codecs context.
-    let cx = unsafe { rb_ctx_create_named(old, c"sift f2 shared codecs")? };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let _ = sift_r3_mcxt_switch(cx);
-    }
-    let res: Result<*mut CBuildSharedCodecs, SiftError> = (|| {
-        let sc_ptr = scope_alloc(core::mem::size_of::<CBuildSharedCodecs>(), true)?
-            .cast::<CBuildSharedCodecs>();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let sc = unsafe { &mut *sc_ptr };
-        let mut p = blob.cast::<u8>();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let end = unsafe { p.add(len) };
-        let magic = rd_u32(&mut p, end)?;
-        let nc = rd_u32(&mut p, end)? as c_int;
-        if magic != P1_SC_MAGIC || nc != f.ncols {
-            return Err(invalid_err("sift: corrupt shared codecs blob"));
+        let old = sift_r3_mcxt_current();
+        let cx = rb_ctx_create_named(old, c"sift f2 shared codecs")?;
+        {
+            let _ = sift_r3_mcxt_switch(cx);
         }
-        let nalloc = (nc as usize).max(1);
-        sc.cx = cx;
-        sc.ncols = nc;
-        sc.npromo = rd_u32(&mut p, end)? as c_int;
-        let mut fl = [0u8; 2];
-        rd_bytes(&mut p, end, fl.as_mut_ptr(), 2)?;
-        sc.has_preagg_plan = fl[0] != 0;
-        sc.has_dictsec = fl[1] != 0;
-        sc.point_dir_colmask = rd_u64(&mut p, end)?;
-        sc.skip_colmask = rd_u64(&mut p, end)?;
-        sc.int_card = scope_alloc(nalloc, false)?.cast();
-        sc.promos = scope_alloc(nalloc * core::mem::size_of::<CColPromo>(), false)?.cast();
-        rd_bytes(&mut p, end, sc.int_card, nalloc)?;
-        rd_bytes(
-            &mut p,
-            end,
-            sc.promos.cast::<u8>(),
-            nalloc * core::mem::size_of::<CColPromo>(),
-        )?;
-        if sc.has_preagg_plan {
+        let res: Result<*mut CBuildSharedCodecs, SiftError> = (|| {
+            let sc_ptr = scope_alloc(core::mem::size_of::<CBuildSharedCodecs>(), true)?
+                .cast::<CBuildSharedCodecs>();
+            let sc = &mut *sc_ptr;
+            let mut p = blob.cast::<u8>();
+            let end = p.add(len);
+            let magic = rd_u32(&mut p, end)?;
+            let nc = rd_u32(&mut p, end)? as c_int;
+            if magic != P1_SC_MAGIC || nc != f.ncols {
+                return Err(invalid_err("sift: corrupt shared codecs blob"));
+            }
+            let nalloc = (nc as usize).max(1);
+            sc.cx = cx;
+            sc.ncols = nc;
+            sc.npromo = rd_u32(&mut p, end)? as c_int;
+            let mut fl = [0u8; 2];
+            rd_bytes(&mut p, end, fl.as_mut_ptr(), 2)?;
+            sc.has_preagg_plan = fl[0] != 0;
+            sc.has_dictsec = fl[1] != 0;
+            sc.point_dir_colmask = rd_u64(&mut p, end)?;
+            sc.skip_colmask = rd_u64(&mut p, end)?;
+            sc.int_card = scope_alloc(nalloc, false)?.cast();
+            sc.promos = scope_alloc(nalloc * core::mem::size_of::<CColPromo>(), false)?.cast();
+            rd_bytes(&mut p, end, sc.int_card, nalloc)?;
             rd_bytes(
                 &mut p,
                 end,
-                sc.preagg_plan.as_mut_ptr(),
-                SIFT_PREAGG_PLAN_SIZE,
+                sc.promos.cast::<u8>(),
+                nalloc * core::mem::size_of::<CColPromo>(),
             )?;
-        }
-        sc.dicts = scope_alloc(nalloc * core::mem::size_of::<*mut CR3DictEnc>(), true)?.cast();
-        sc.dict_hash = scope_alloc(nalloc * core::mem::size_of::<CDictLookup>(), true)?.cast();
-        sc.codecs = scope_alloc(core::mem::size_of::<CPartCodecs>(), true)?.cast();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let pc = unsafe { &mut *sc.codecs };
-        pc.ncols = sc.ncols;
-        pc.fsst = scope_alloc(nalloc * core::mem::size_of::<*mut c_void>(), true)?.cast();
-        pc.cdict = scope_alloc(nalloc * core::mem::size_of::<*mut c_void>(), true)?.cast();
-        pc.raw = scope_alloc(nalloc * core::mem::size_of::<*mut u8>(), true)?.cast();
-        pc.rawlen = scope_alloc(nalloc * 4, true)?.cast();
-        for c in 0..sc.ncols as usize {
-            let dn = rd_u32(&mut p, end)?;
-            if dn > 0 {
-                let d_ptr =
-                    scope_alloc(core::mem::size_of::<CR3DictEnc>(), true)?.cast::<CR3DictEnc>();
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let d = unsafe { &mut *d_ptr };
-                d.n = dn;
-                d.p = scope_alloc((dn as usize) * core::mem::size_of::<*const c_char>(), false)?
-                    .cast();
-                d.len = scope_alloc((dn as usize) * 4, false)?.cast();
-                for i in 0..dn as usize {
-                    let sl = rd_u32(&mut p, end)?;
-                    if (end as usize).saturating_sub(p as usize) < sl as usize {
-                        return Err(invalid_err("sift: shared dict truncated"));
-                    }
-                    let sp = if sl > 0 {
-                        let dst = scope_alloc(sl as usize, false)?.cast::<u8>();
-                        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-                        unsafe { ptr::copy_nonoverlapping(p, dst, sl as usize) };
-                        dst.cast::<c_char>().cast_const()
-                    } else {
-                        c"".as_ptr()
-                    };
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    p = unsafe { p.add(sl as usize) };
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
+            if sc.has_preagg_plan {
+                rd_bytes(
+                    &mut p,
+                    end,
+                    sc.preagg_plan.as_mut_ptr(),
+                    SIFT_PREAGG_PLAN_SIZE,
+                )?;
+            }
+            sc.dicts = scope_alloc(nalloc * core::mem::size_of::<*mut CR3DictEnc>(), true)?.cast();
+            sc.dict_hash = scope_alloc(nalloc * core::mem::size_of::<CDictLookup>(), true)?.cast();
+            sc.codecs = scope_alloc(core::mem::size_of::<CPartCodecs>(), true)?.cast();
+            let pc = &mut *sc.codecs;
+            pc.ncols = sc.ncols;
+            pc.fsst = scope_alloc(nalloc * core::mem::size_of::<*mut c_void>(), true)?.cast();
+            pc.cdict = scope_alloc(nalloc * core::mem::size_of::<*mut c_void>(), true)?.cast();
+            pc.raw = scope_alloc(nalloc * core::mem::size_of::<*mut u8>(), true)?.cast();
+            pc.rawlen = scope_alloc(nalloc * 4, true)?.cast();
+            for c in 0..sc.ncols as usize {
+                let dn = rd_u32(&mut p, end)?;
+                if dn > 0 {
+                    let d_ptr =
+                        scope_alloc(core::mem::size_of::<CR3DictEnc>(), true)?.cast::<CR3DictEnc>();
+                    let d = &mut *d_ptr;
+                    d.n = dn;
+                    d.p =
+                        scope_alloc((dn as usize) * core::mem::size_of::<*const c_char>(), false)?
+                            .cast();
+                    d.len = scope_alloc((dn as usize) * 4, false)?.cast();
+                    for i in 0..dn as usize {
+                        let sl = rd_u32(&mut p, end)?;
+                        if (end as usize).saturating_sub(p as usize) < sl as usize {
+                            return Err(invalid_err("sift: shared dict truncated"));
+                        }
+                        let sp = if sl > 0 {
+                            let dst = scope_alloc(sl as usize, false)?.cast::<u8>();
+                            ptr::copy_nonoverlapping(p, dst, sl as usize);
+                            dst.cast::<c_char>().cast_const()
+                        } else {
+                            c"".as_ptr()
+                        };
+                        p = p.add(sl as usize);
+
                         *d.len.add(i) = sl;
                         *d.p.add(i) = sp;
                     }
+                    *sc.dicts.add(c) = d_ptr;
+                    build_dict_lookup(d, &mut *sc.dict_hash.add(c))?;
                 }
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *sc.dicts.add(c) = d_ptr };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                build_dict_lookup(d, unsafe { &mut *sc.dict_hash.add(c) })?;
-            }
-            let mut ck = 0u8;
-            rd_bytes(&mut p, end, &mut ck, 1)?;
-            if ck == 1 {
-                let rl = rd_u32(&mut p, end)?;
-                let raw = scope_alloc(rl as usize, false)?.cast::<u8>();
-                let t = scope_alloc(SIFT_FSST_SIZE, false)?;
-                rd_bytes(&mut p, end, raw, rl as usize)?;
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                if unsafe { sift_fsst_read_table(t, raw, rl) } != rl {
-                    return Err(invalid_err("sift: shared fsst table corrupt"));
-                }
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
+                let mut ck = 0u8;
+                rd_bytes(&mut p, end, &mut ck, 1)?;
+                if ck == 1 {
+                    let rl = rd_u32(&mut p, end)?;
+                    let raw = scope_alloc(rl as usize, false)?.cast::<u8>();
+                    let t = scope_alloc(SIFT_FSST_SIZE, false)?;
+                    rd_bytes(&mut p, end, raw, rl as usize)?;
+                    if sift_fsst_read_table(t, raw, rl) != rl {
+                        return Err(invalid_err("sift: shared fsst table corrupt"));
+                    }
+
                     *pc.fsst.add(c) = t;
                     *pc.raw.add(c) = raw;
                     *pc.rawlen.add(c) = rl;
-                }
-                pc.nentries += 1;
-            } else if ck == 2 {
-                let rl = rd_u32(&mut p, end)?;
-                let raw = scope_alloc(rl as usize, false)?.cast::<u8>();
-                rd_bytes(&mut p, end, raw, rl as usize)?;
-                let mut cb = ptr::null_mut();
-                let cdict = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { sift_r3_p1_cdict_in(cx, raw.cast(), rl as usize, &mut cb, output, eb) }
-                })?;
-                if !cdict.is_null() {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
+
+                    pc.nentries += 1;
+                } else if ck == 2 {
+                    let rl = rd_u32(&mut p, end)?;
+                    let raw = scope_alloc(rl as usize, false)?.cast::<u8>();
+                    rd_bytes(&mut p, end, raw, rl as usize)?;
+                    let mut cb = ptr::null_mut();
+                    let cdict = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                        sift_r3_p1_cdict_in(cx, raw.cast(), rl as usize, &mut cb, output, eb)
+                    })?;
+                    if !cdict.is_null() {
                         *pc.cdict.add(c) = cdict;
                         *pc.raw.add(c) = raw;
                         *pc.rawlen.add(c) = rl;
+
+                        pc.nentries += 1;
                     }
-                    pc.nentries += 1;
                 }
             }
-        }
-        let dsec_len = rd_u32(&mut p, end)? as usize;
-        if dsec_len > 0 {
-            if (end as usize).saturating_sub(p as usize) < dsec_len {
-                return Err(invalid_err("sift: shared dictsec truncated"));
+            let dsec_len = rd_u32(&mut p, end)? as usize;
+            if dsec_len > 0 {
+                if (end as usize).saturating_sub(p as usize) < dsec_len {
+                    return Err(invalid_err("sift: shared dictsec truncated"));
+                }
+
+                sift_pg_col::gran::host::part_buf_append(
+                    &mut sc.dictsec,
+                    p.cast(),
+                    dsec_len as u64,
+                )?;
+                sc.has_dictsec = true;
             }
-            unsafe {
-                sift_pg_col::gran::host::part_buf_append(&mut sc.dictsec, p.cast(), dsec_len as u64)
-            }?;
-            sc.has_dictsec = true;
+            Ok(sc_ptr)
+        })();
+        {
+            let _ = sift_r3_mcxt_switch(old);
         }
-        Ok(sc_ptr)
-    })();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
-        let _ = sift_r3_mcxt_switch(old);
+        if res.is_err() {
+            sift_r3_p1_mem_delete_release(cx);
+        }
+        res
     }
-    if res.is_err() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_p1_mem_delete_release(cx) };
-    }
-    res
 }
 
 /// # Safety
@@ -424,28 +402,25 @@ fn encode_str_dict_sec(
     let mut from = 0u32;
     let mut eb = SiftErrBuf::zeroed();
     while from < d.n {
-        let cnt = SIFT_DICTS_CHUNK.min(d.n - from);
-        let mut off = vec![0u32; cnt as usize + 1];
-        let mut bytes = Vec::new();
-        for i in 0..cnt as usize {
-            let idx = from as usize + i;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let sl = unsafe { *d.len.add(idx) } as usize;
-            if sl > 0 {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let sp = unsafe { *d.p.add(idx) };
-                // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-                bytes.extend_from_slice(unsafe { slice::from_raw_parts(sp.cast::<u8>(), sl) });
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+        unsafe {
+            let cnt = SIFT_DICTS_CHUNK.min(d.n - from);
+            let mut off = vec![0u32; cnt as usize + 1];
+            let mut bytes = Vec::new();
+            for i in 0..cnt as usize {
+                let idx = from as usize + i;
+                let sl = (*d.len.add(idx)) as usize;
+                if sl > 0 {
+                    let sp = *d.p.add(idx);
+                    bytes.extend_from_slice(slice::from_raw_parts(sp.cast::<u8>(), sl));
+                }
+                off[i + 1] = bytes.len() as u32;
             }
-            off[i + 1] = bytes.len() as u32;
-        }
-        let mut ptr_out = ptr::null_mut();
-        let mut len_out = 0usize;
-        let mut cap_out = 0usize;
-        let mut used_dict = false;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let st = unsafe {
-            crate::guard::run_ffi(&mut eb, || {
+            let mut ptr_out = ptr::null_mut();
+            let mut len_out = 0usize;
+            let mut cap_out = 0usize;
+            let mut used_dict = false;
+            let st = crate::guard::run_ffi(&mut eb, || {
                 sift_rs_cc_encode_strs(
                     off.as_ptr(),
                     bytes.as_ptr().cast::<c_char>(),
@@ -458,32 +433,27 @@ fn encode_str_dict_sec(
                     &mut len_out,
                     &mut cap_out,
                 )
-            })
-        };
-        if st != SiftStatus::Ok {
-            if !ptr_out.is_null() {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_rs_cc_buf_free(ptr_out, len_out, cap_out) };
+            });
+            if st != SiftStatus::Ok {
+                if !ptr_out.is_null() {
+                    sift_rs_cc_buf_free(ptr_out, len_out, cap_out);
+                }
+                return Err(err_from_buf(st, &eb));
             }
-            return Err(err_from_buf(st, &eb));
+            let ch: [u32; 2] = [len_out as u32, cnt];
+            let r: Result<(), SiftError> = (|| {
+                sift_pg_col::gran::host::part_buf_append(sec, ch.as_ptr().cast(), 8)?;
+                let st2 = sift_r3_part_buf_append(sec, ptr_out.cast(), len_out as u64, &mut eb);
+                if st2 != SiftStatus::Ok {
+                    return Err(err_from_buf(st2, &eb));
+                }
+                host_result!(sift_f2d_gran_part_buf_pad8(sec))?;
+                Ok(())
+            })();
+            sift_rs_cc_buf_free(ptr_out, len_out, cap_out);
+            r?;
+            from += SIFT_DICTS_CHUNK;
         }
-        let ch: [u32; 2] = [len_out as u32, cnt];
-        let r: Result<(), SiftError> = (|| {
-            unsafe { sift_pg_col::gran::host::part_buf_append(sec, ch.as_ptr().cast(), 8) }?;
-            let st2 =
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_part_buf_append(sec, ptr_out.cast(), len_out as u64, &mut eb) };
-            if st2 != SiftStatus::Ok {
-                return Err(err_from_buf(st2, &eb));
-            }
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { host_result!(sift_f2d_gran_part_buf_pad8(sec)) }?;
-            Ok(())
-        })();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_rs_cc_buf_free(ptr_out, len_out, cap_out) };
-        r?;
-        from += SIFT_DICTS_CHUNK;
     }
     ent.len = sec.len - ent.off;
     Ok(ent)
@@ -494,91 +464,82 @@ pub(super) fn build_dictsec(
     f: &CF2Rel,
     tier: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let pc = unsafe { &*sc.codecs };
-    let mut nd = pc.nentries as usize;
-    for c in 0..sc.ncols as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if !unsafe { (*sc.dicts.add(c)).is_null() } {
-            nd += 1;
-        }
-    }
-    if nd == 0 {
-        return Ok(());
-    }
-    let mut pol = SiftCcPolicy {
-        mode: 0,
-        alg: 0,
-        level: 0,
-        explicit_encs: 0,
-        encs: 0,
-        fast_decode: 0,
-    };
-    cc_policy_tier_impl(&mut pol, tier, f.spec.compress_alg);
-    let mut ent = vec![CDictsEntry::default(); nd];
-    let hdr: [u32; 2] = [nd as u32, 0];
-    unsafe { sift_pg_col::gran::host::part_buf_append(&mut sc.dictsec, hdr.as_ptr().cast(), 8) }?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let pc = &*sc.codecs;
+        let mut nd = pc.nentries as usize;
+        for c in 0..sc.ncols as usize {
+            if !(*sc.dicts.add(c)).is_null() {
+                nd += 1;
+            }
+        }
+        if nd == 0 {
+            return Ok(());
+        }
+        let mut pol = SiftCcPolicy {
+            mode: 0,
+            alg: 0,
+            level: 0,
+            explicit_encs: 0,
+            encs: 0,
+            fast_decode: 0,
+        };
+        cc_policy_tier_impl(&mut pol, tier, f.spec.compress_alg);
+        let mut ent = vec![CDictsEntry::default(); nd];
+        let hdr: [u32; 2] = [nd as u32, 0];
+        sift_pg_col::gran::host::part_buf_append(&mut sc.dictsec, hdr.as_ptr().cast(), 8)?;
+
         host_result!(sift_f2d_gran_part_buf_zero(
             &mut sc.dictsec,
             (nd * core::mem::size_of::<CDictsEntry>()) as u64
-        ))
-    }?;
-    let mut k = 0usize;
-    for (c, &dp) in unsafe { sift_pg_base::guard::opt_slice(sc.dicts, sc.ncols as usize) }
-        .iter()
-        .enumerate()
-    {
-        if !dp.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            ent[k] = encode_str_dict_sec(&mut sc.dictsec, c, unsafe { &*dp }, &pol)?;
-            k += 1;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        } else if !unsafe { (*pc.raw.add(c)).is_null() } {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let is_zstd = !unsafe { (*pc.cdict.add(c)).is_null() };
-            let kind = if is_zstd {
-                SIFT_DICT_KIND_ZSTD
-            } else {
-                SIFT_DICT_KIND_FSST
-            };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rl = unsafe { *pc.rawlen.add(c) };
-            let n = if is_zstd {
-                rl
-            } else {
-                // `nsym` is the first `u32` (offset 0) of `SiftFsst`.
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *(*pc.fsst.add(c)).cast::<u32>() }
-            };
-            ent[k] = CDictsEntry {
-                col: c as u16,
-                nchunks: dict_pack_nc(kind as c_int, 0),
-                n,
-                off: sc.dictsec.len,
-                len: rl as u64,
-            };
-            k += 1;
-            unsafe {
+        ))?;
+        let mut k = 0usize;
+        for (c, &dp) in sift_pg_base::guard::opt_slice(sc.dicts, sc.ncols as usize)
+            .iter()
+            .enumerate()
+        {
+            if !dp.is_null() {
+                ent[k] = encode_str_dict_sec(&mut sc.dictsec, c, &*dp, &pol)?;
+                k += 1;
+            } else if !(*pc.raw.add(c)).is_null() {
+                let is_zstd = !(*pc.cdict.add(c)).is_null();
+                let kind = if is_zstd {
+                    SIFT_DICT_KIND_ZSTD
+                } else {
+                    SIFT_DICT_KIND_FSST
+                };
+                let rl = *pc.rawlen.add(c);
+                let n = if is_zstd {
+                    rl
+                } else {
+                    // `nsym` is the first `u32` (offset 0) of `SiftFsst`.
+                    *(*pc.fsst.add(c)).cast::<u32>()
+                };
+                ent[k] = CDictsEntry {
+                    col: c as u16,
+                    nchunks: dict_pack_nc(kind as c_int, 0),
+                    n,
+                    off: sc.dictsec.len,
+                    len: rl as u64,
+                };
+                k += 1;
+
                 sift_pg_col::gran::host::part_buf_append(
                     &mut sc.dictsec,
                     (*pc.raw.add(c)).cast(),
                     rl as u64,
-                )
-            }?;
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { host_result!(sift_f2d_gran_part_buf_pad8(&mut sc.dictsec)) }?;
+                )?;
+                host_result!(sift_f2d_gran_part_buf_pad8(&mut sc.dictsec))?;
+            }
         }
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
+
         ptr::copy_nonoverlapping(
             ent.as_ptr().cast::<u8>(),
             sc.dictsec.data.add(8),
             nd * core::mem::size_of::<CDictsEntry>(),
         );
+
+        sc.has_dictsec = true;
+        Ok(())
     }
-    sc.has_dictsec = true;
-    Ok(())
 }

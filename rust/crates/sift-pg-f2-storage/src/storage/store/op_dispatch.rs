@@ -33,9 +33,7 @@ pub(super) unsafe fn pin_slot_attach(
 ) {
     // SAFETY: mirrors PG `dlist_init` / `dlist_push_tail` on `SiftF2PartPin::holds`.
     unsafe {
-        if !slot.is_null() {
-            *slot = pin;
-        }
+        sift_pg_base::guard::write_opt(slot, pin);
         (*s).pin = pin;
         (*s).slot = slot;
         if pin.is_null() {

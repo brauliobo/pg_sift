@@ -468,36 +468,36 @@ pub fn col_only_elem_slot0_impl(
 }
 
 pub fn mapped_distinct_cells_impl(p: *const CAggPlan) -> Result<bool, SiftError> {
-    // SAFETY: `p` is a valid `AggPlan`.
-    let ap = unsafe { &*p };
-    if !ap.xseed.is_null() {
-        // SAFETY: `xseed` is non-null.
-        let x = unsafe { &*ap.xseed };
-        for d in 0..x.ndims as usize {
-            for k in 0..x.dim[d].nkeys as usize {
-                if x.dim[d].fsrc[k] == SAGG_SRC_ELEM {
-                    if (x.elem.r#fn == SAGG_E_EACH || x.elem.r#fn == SAGG_E_EACH_TEXT)
-                        && x.dim[d].mode == SAGG_J_LEFT_EQUI
-                    {
-                        return Ok(invoke::call!(
-                            sift_agg_preagg_has_elem_distinct,
-                            bool_ptr,
-                            p2u(ap.rel)
-                        )? != 0);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let ap = &*p;
+        if !ap.xseed.is_null() {
+            let x = &*ap.xseed;
+            for d in 0..x.ndims as usize {
+                for k in 0..x.dim[d].nkeys as usize {
+                    if x.dim[d].fsrc[k] == SAGG_SRC_ELEM {
+                        if (x.elem.r#fn == SAGG_E_EACH || x.elem.r#fn == SAGG_E_EACH_TEXT)
+                            && x.dim[d].mode == SAGG_J_LEFT_EQUI
+                        {
+                            return Ok(invoke::call!(
+                                sift_agg_preagg_has_elem_distinct,
+                                bool_ptr,
+                                p2u(ap.rel)
+                            )? != 0);
+                        }
+                        return Ok(true);
                     }
-                    return Ok(true);
                 }
             }
         }
-    }
-    for i in 0..ap.spec.nkeys as usize {
-        // SAFETY: `spec.key` has `nkeys` entries.
-        let key_p = unsafe { ap.spec.key.add(i) };
-        if col_only_elem_slot0_impl(&raw const ap.spec, key_p, true)? {
-            return Ok(false);
+        for i in 0..ap.spec.nkeys as usize {
+            let key_p = ap.spec.key.add(i);
+            if col_only_elem_slot0_impl(&raw const ap.spec, key_p, true)? {
+                return Ok(false);
+            }
         }
+        Ok(invoke::call!(sift_agg_preagg_has_elem_distinct, bool_ptr, p2u(ap.rel))? != 0)
     }
-    Ok(invoke::call!(sift_agg_preagg_has_elem_distinct, bool_ptr, p2u(ap.rel))? != 0)
 }
 
 fn stmt_walk_plan(

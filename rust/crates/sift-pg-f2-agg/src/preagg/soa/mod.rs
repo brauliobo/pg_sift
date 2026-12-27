@@ -161,35 +161,33 @@ pub unsafe fn sift_agg_preagg_tighten_bound(
 }
 
 unsafe fn dict_lookup_code(d: &CSiftGranuleDict, s: *const c_char, slen: u32) -> Option<u32> {
-    if d.n == 0 || d.off.is_null() || d.bytes.is_null() {
-        return None;
-    }
-    let needle = if slen == 0 {
-        &[][..]
-    } else {
-        // SAFETY: `s` is readable for `slen` bytes.
-        unsafe { slice::from_raw_parts(s.cast::<u8>(), slen as usize) }
-    };
-    for i in 0..d.n as usize {
-        // SAFETY: `i + 1 <= d.n`.
-        let off = unsafe { *d.off.add(i) };
-        // SAFETY: `i + 1 <= d.n`.
-        let end = unsafe { *d.off.add(i + 1) };
-        let len = end - off;
-        if len == slen {
-            if slen == 0 {
-                return Some(i as u32);
-            }
-            // SAFETY: `d.bytes + off` is valid for `slen` bytes.
-            let cand = unsafe {
-                slice::from_raw_parts(d.bytes.add(off as usize).cast::<u8>(), slen as usize)
-            };
-            if cand == needle {
-                return Some(i as u32);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if d.n == 0 || d.off.is_null() || d.bytes.is_null() {
+            return None;
+        }
+        let needle = if slen == 0 {
+            &[][..]
+        } else {
+            slice::from_raw_parts(s.cast::<u8>(), slen as usize)
+        };
+        for i in 0..d.n as usize {
+            let off = *d.off.add(i);
+            let end = *d.off.add(i + 1);
+            let len = end - off;
+            if len == slen {
+                if slen == 0 {
+                    return Some(i as u32);
+                }
+                let cand =
+                    slice::from_raw_parts(d.bytes.add(off as usize).cast::<u8>(), slen as usize);
+                if cand == needle {
+                    return Some(i as u32);
+                }
             }
         }
+        None
     }
-    None
 }
 
 /// Applies predicate `p` on cube dimension `d` to SoA block-pruning `spec`
@@ -445,22 +443,21 @@ unsafe fn apply_qual_bounds(
     q: *const CSiftPreaggQual,
     spec: *mut CSiftPreaggReadSpec,
 ) {
-    if q.is_null() {
-        return;
-    }
-    // SAFETY: `q` is non-null.
-    let qr = unsafe { &*q };
-    if qr.kind == PQ_PRED {
-        // SAFETY: `qr.leaf_id` indexes `qual_dim`.
-        let d = unsafe { *qual_dim.add(qr.leaf_id as usize) };
-        if d >= 0 {
-            // SAFETY: applies predicate bound.
-            unsafe { sift_agg_preagg_apply_pred_bound(cd, dict, d, &qr.pred, spec) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if q.is_null() {
+            return;
         }
-    } else if qr.kind == PQ_AND {
-        for i in 0..qr.nkids.max(0) as usize {
-            // SAFETY: `i < qr.nkids`.
-            unsafe { apply_qual_bounds(cd, dict, qual_dim, qr.kids.add(i), spec) };
+        let qr = &*q;
+        if qr.kind == PQ_PRED {
+            let d = *qual_dim.add(qr.leaf_id as usize);
+            if d >= 0 {
+                sift_agg_preagg_apply_pred_bound(cd, dict, d, &qr.pred, spec);
+            }
+        } else if qr.kind == PQ_AND {
+            for i in 0..qr.nkids.max(0) as usize {
+                apply_qual_bounds(cd, dict, qual_dim, qr.kids.add(i), spec);
+            }
         }
     }
 }
@@ -477,19 +474,19 @@ pub(crate) unsafe fn sift_agg_preagg_build_read_spec(
     allow_soa_only: bool,
     spec: *mut CSiftPreaggReadSpec,
 ) {
-    if pa.is_null() || pb.is_null() || o.is_null() || spec.is_null() {
-        return;
-    }
-    // SAFETY: zeroes `spec`.
-    unsafe { ptr::write_bytes(spec, 0, 1) };
-    let mut cd = ptr::null();
-    let mut dict = ptr::null();
-    let mut pred_dim = ptr::null();
-    let mut quals = ptr::null();
-    let mut nquals = 0i32;
-    let mut qual_dim = ptr::null();
-    // SAFETY: non-throwing C helper fills dim/meas/dist/sketch masks & extracts pointers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if pa.is_null() || pb.is_null() || o.is_null() || spec.is_null() {
+            return;
+        }
+        ptr::write_bytes(spec, 0, 1);
+        let mut cd = ptr::null();
+        let mut dict = ptr::null();
+        let mut pred_dim = ptr::null();
+        let mut quals = ptr::null();
+        let mut nquals = 0i32;
+        let mut qual_dim = ptr::null();
+
         sift_f2e_pg_soa_build_read_spec_masks(
             pa,
             pb,
@@ -503,28 +500,24 @@ pub(crate) unsafe fn sift_agg_preagg_build_read_spec(
             &mut nquals,
             &mut qual_dim,
         );
-    }
-    // SAFETY: `o` is valid.
-    let or = unsafe { &*o };
-    for (k, &d) in unsafe { sift_pg_base::guard::opt_slice(pred_dim, or.npreds.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        let dec = if or.decided.is_null() {
-            false
-        } else {
-            // SAFETY: `k < or.npreds` within `or.decided`.
-            unsafe { *or.decided.add(k) }
-        };
-        if d >= 0 && !dec {
-            // SAFETY: `spec` is valid.
-            unsafe { (*spec).dim_mask |= 1u16 << (d as u32) };
-            // SAFETY: `k < or.npreds`.
-            unsafe { sift_agg_preagg_apply_pred_bound(cd, dict, d, or.preds.add(k), spec) };
+
+        let or = &*o;
+        for (k, &d) in sift_pg_base::guard::opt_slice(pred_dim, or.npreds.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
+            let dec = if or.decided.is_null() {
+                false
+            } else {
+                *or.decided.add(k)
+            };
+            if d >= 0 && !dec {
+                (*spec).dim_mask |= 1u16 << (d as u32);
+                sift_agg_preagg_apply_pred_bound(cd, dict, d, or.preds.add(k), spec);
+            }
         }
-    }
-    for k in 0..nquals.max(0) as usize {
-        // SAFETY: `k < nquals`.
-        unsafe { apply_qual_bounds(cd, dict, qual_dim, quals.add(k), spec) };
+        for k in 0..nquals.max(0) as usize {
+            apply_qual_bounds(cd, dict, qual_dim, quals.add(k), spec);
+        }
     }
 }

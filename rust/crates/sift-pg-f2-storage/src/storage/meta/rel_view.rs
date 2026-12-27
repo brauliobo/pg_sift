@@ -57,14 +57,13 @@ pub unsafe fn sift_f2rs_collect_exc_rows(
     n: c_int,
     rows_out: *mut u32,
 ) -> c_int {
-    let len = usize::try_from(n).unwrap_or(0);
-    // SAFETY: input slices hold `len` entries.
-    let found = collect_exc_rows(unsafe { opt_slice(isnull, len) }, unsafe {
-        opt_slice(tags, len)
-    });
-    // SAFETY: `rows_out` holds `len` writable entries.
-    let out = unsafe { opt_slice_mut(rows_out, len) };
-    let k = found.len().min(out.len());
-    out[..k].copy_from_slice(&found[..k]);
-    k as c_int
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let len = usize::try_from(n).unwrap_or(0);
+        let found = collect_exc_rows(opt_slice(isnull, len), opt_slice(tags, len));
+        let out = opt_slice_mut(rows_out, len);
+        let k = found.len().min(out.len());
+        out[..k].copy_from_slice(&found[..k]);
+        k as c_int
+    }
 }

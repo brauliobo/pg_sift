@@ -63,7 +63,7 @@ unsafe fn grow_open_hash_table<T: Copy>(
     }
 }
 
-unsafe fn part_bytes_grow(st: &mut CSiftColDeltaStage) -> Result<(), SiftError> {
+fn part_bytes_grow(st: &mut CSiftColDeltaStage) -> Result<(), SiftError> {
     let cap = (st.part_bytes_cap * 2).max(16);
     // SAFETY: rehashes `st.part_bytes_tab` into fresh `cap`-slot table.
     let tab = unsafe {
@@ -84,42 +84,41 @@ unsafe fn part_bytes_grow(st: &mut CSiftColDeltaStage) -> Result<(), SiftError> 
     Ok(())
 }
 
-unsafe fn stage_book_inner(
+fn stage_book_inner(
     st: &mut CSiftColDeltaStage,
     it: &CSiftStageColDelta,
     bytes: i64,
     items: c_int,
 ) -> Result<(), SiftError> {
-    if (st.part_bytes_n + 1) * 2 > st.part_bytes_cap {
-        // SAFETY: grows open-addressing table safely.
-        unsafe { part_bytes_grow(st)? };
-    }
-    // SAFETY: table has capacity >= 16 and load <= 0.5.
-    let tab = unsafe {
-        slice::from_raw_parts_mut(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if (st.part_bytes_n + 1) * 2 > st.part_bytes_cap {
+            part_bytes_grow(st)?;
+        }
+        let tab = slice::from_raw_parts_mut(
             st.part_bytes_tab.cast::<CSiftCdPartBytes>(),
             st.part_bytes_cap as usize,
-        )
-    };
-    let idx = part_slot_idx(tab, it.part_id);
-    let ent = &mut tab[idx];
-    if !ent.used {
-        ent.used = true;
-        ent.part_id = it.part_id;
-        st.part_bytes_n += 1;
+        );
+        let idx = part_slot_idx(tab, it.part_id);
+        let ent = &mut tab[idx];
+        if !ent.used {
+            ent.used = true;
+            ent.part_id = it.part_id;
+            st.part_bytes_n += 1;
+        }
+        if bytes < 0 && ent.bytes < bytes.unsigned_abs() {
+            return Err(internal_err(format!(
+                "the books of a column delta stage hold fewer bytes for partition {} than a record leaving it",
+                it.part_id
+            )));
+        }
+        ent.bytes = ent.bytes.wrapping_add(bytes as u64);
+        st.bytes = st.bytes.wrapping_add(bytes as u64);
+        if it.subxid != TOP_SUBTRANSACTION_ID {
+            st.sub_items += items;
+        }
+        Ok(())
     }
-    if bytes < 0 && ent.bytes < bytes.unsigned_abs() {
-        return Err(internal_err(format!(
-            "the books of a column delta stage hold fewer bytes for partition {} than a record leaving it",
-            it.part_id
-        )));
-    }
-    ent.bytes = ent.bytes.wrapping_add(bytes as u64);
-    st.bytes = st.bytes.wrapping_add(bytes as u64);
-    if it.subxid != TOP_SUBTRANSACTION_ID {
-        st.sub_items += items;
-    }
-    Ok(())
 }
 
 /// # Safety
@@ -147,28 +146,27 @@ fn tid_slot_idx(tab: &[u64], tid: u64) -> usize {
     }
 }
 
-unsafe fn tids_add(st: &mut CSiftColDeltaStage, tid: u64) -> Result<(), SiftError> {
-    if (st.tids_n + 1) * 2 > st.tids_cap {
-        let cap = (st.tids_cap * 2).max(64);
-        // SAFETY: rehashes `st.tids` into fresh `cap`-slot table.
-        st.tids = unsafe {
-            grow_open_hash_table(st.tids, st.tids_cap, cap, |dst, v| {
+fn tids_add(st: &mut CSiftColDeltaStage, tid: u64) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if (st.tids_n + 1) * 2 > st.tids_cap {
+            let cap = (st.tids_cap * 2).max(64);
+            st.tids = grow_open_hash_table(st.tids, st.tids_cap, cap, |dst, v| {
                 if v != 0 {
                     let slot = tid_slot_idx(dst, v - 1);
                     dst[slot] = v;
                 }
-            })?
-        };
-        st.tids_cap = cap;
+            })?;
+            st.tids_cap = cap;
+        }
+        let tids = slice::from_raw_parts_mut(st.tids, st.tids_cap as usize);
+        let i = tid_slot_idx(tids, tid);
+        if tids[i] == 0 {
+            st.tids_n += 1;
+        }
+        tids[i] = tid + 1;
+        Ok(())
     }
-    // SAFETY: `st.tids` has capacity `st.tids_cap` and load <= 0.5.
-    let tids = unsafe { slice::from_raw_parts_mut(st.tids, st.tids_cap as usize) };
-    let i = tid_slot_idx(tids, tid);
-    if tids[i] == 0 {
-        st.tids_n += 1;
-    }
-    tids[i] = tid + 1;
-    Ok(())
 }
 
 /// Direct C-ABI export replacing `sift_col_delta_stage_holds_in`.
@@ -209,67 +207,58 @@ unsafe fn stage_add_inner(
     subxid: u32,
     rec: *const u8,
 ) -> Result<*mut CSiftStageColDelta, SiftError> {
-    let mut h = SiftColDeltaEntryHdr::default();
-    // SAFETY: `rec` holds a valid record.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut h = SiftColDeltaEntryHdr::default();
+
         ptr::copy_nonoverlapping(
             rec,
             (&raw mut h).cast::<u8>(),
             size_of::<SiftColDeltaEntryHdr>(),
         );
-    }
-    if st.n == st.cap {
-        st.cap = (st.cap * 2).max(16);
-        let bytes = (st.cap as usize) * size_of::<CSiftStageColDelta>();
-        st.items = if st.items.is_null() {
-            // SAFETY: allocates in TopTransactionContext.
-            unsafe { try_alloc(sift_r3_top_xact_mcxt(), bytes, false, false)?.cast() }
-        } else {
-            // SAFETY: reallocates existing array.
-            unsafe { try_realloc(st.items.cast(), bytes, false)?.cast() }
-        };
-    }
-    // SAFETY: `st.n < st.cap`.
-    let it_ptr = unsafe { st.items.add(st.n as usize) };
-    st.n += 1;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let it = unsafe { &mut *it_ptr };
-    it.part_id = part_id;
-    it.manifest_gen = 0;
-    it.anchor_tid = hdr_tid(&h);
-    // SAFETY: `key_lo` has `SIFT_BOUND_BYTES` readable bytes.
-    unsafe {
+
+        if st.n == st.cap {
+            st.cap = (st.cap * 2).max(16);
+            let bytes = (st.cap as usize) * size_of::<CSiftStageColDelta>();
+            st.items = if st.items.is_null() {
+                try_alloc(sift_r3_top_xact_mcxt(), bytes, false, false)?.cast()
+            } else {
+                try_realloc(st.items.cast(), bytes, false)?.cast()
+            };
+        }
+        let it_ptr = st.items.add(st.n as usize);
+        st.n += 1;
+        let it = &mut *it_ptr;
+        it.part_id = part_id;
+        it.manifest_gen = 0;
+        it.anchor_tid = hdr_tid(&h);
+
         ptr::copy_nonoverlapping(key_lo, it.key_lo.as_mut_ptr(), SIFT_BOUND_BYTES);
-    }
-    it.subxid = subxid;
-    if st.records.is_null() {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: creates PG GenerationContext under TopTransactionContext.
-        let rcx = unsafe {
-            sift_r3_gen_mcxt_create_try(
+
+        it.subxid = subxid;
+        if st.records.is_null() {
+            let mut eb = SiftErrBuf::default();
+            let rcx = sift_r3_gen_mcxt_create_try(
                 sift_r3_top_xact_mcxt(),
                 c"sift staged column delta records".as_ptr(),
                 &mut eb,
-            )
-        };
-        if rcx.is_null() {
-            return Err(err_from_buf_u32(eb.status, &eb));
+            );
+            if rcx.is_null() {
+                return Err(err_from_buf_u32(eb.status, &eb));
+            }
+            st.records = rcx;
         }
-        st.records = rcx;
-    }
-    // SAFETY: allocates record copy in `st.records`.
-    let rbuf = unsafe { try_alloc(st.records, h.rec_bytes as usize, false, false)? };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
+        let rbuf = try_alloc(st.records, h.rec_bytes as usize, false, false)?;
+
         ptr::copy_nonoverlapping(rec, rbuf, h.rec_bytes as usize);
-    }
-    it.rec = rbuf;
-    // SAFETY: updates tid set and bookkeeping.
-    unsafe {
+
+        it.rec = rbuf;
+
         tids_add(st, hdr_tid(&h))?;
         stage_book_inner(st, &*it_ptr, i64::from(h.rec_bytes), 1)?;
+
+        Ok(it_ptr)
     }
-    Ok(it_ptr)
 }
 
 /// # Safety
@@ -288,27 +277,26 @@ pub unsafe fn sift_rs_col_delta_stage_add(
     Ok(())
 }
 
-unsafe fn stage_release_inner(st: &mut CSiftColDeltaStage, i: c_int) -> Result<(), SiftError> {
-    // SAFETY: `0 <= i < st.n`.
-    let it_ptr = unsafe { st.items.add(i as usize) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let it = unsafe { &mut *it_ptr };
-    let mut h = SiftColDeltaEntryHdr::default();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+fn stage_release_inner(st: &mut CSiftColDeltaStage, i: c_int) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let it_ptr = st.items.add(i as usize);
+        let it = &mut *it_ptr;
+        let mut h = SiftColDeltaEntryHdr::default();
+
         ptr::copy_nonoverlapping(
             it.rec,
             (&raw mut h).cast::<u8>(),
             size_of::<SiftColDeltaEntryHdr>(),
         );
+
+        let rec_ptr = it.rec;
+        let it_copy = *it;
+        stage_book_inner(st, &it_copy, -i64::from(h.rec_bytes), -1)?;
+        sift_r3_pfree(rec_ptr);
+        it.rec = ptr::null_mut();
+        Ok(())
     }
-    let rec_ptr = it.rec;
-    let it_copy = *it;
-    // SAFETY: updates books and frees record.
-    unsafe { stage_book_inner(st, &it_copy, -i64::from(h.rec_bytes), -1)? };
-    unsafe { sift_r3_pfree(rec_ptr) };
-    it.rec = ptr::null_mut();
-    Ok(())
 }
 
 /// # Safety
@@ -327,38 +315,34 @@ pub unsafe fn sift_rs_col_delta_stage_drop_sub(
     st: *mut CSiftColDeltaStage,
     sub: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid stage.
-    let stage = unsafe { &mut *st };
-    if stage.sub_items <= 0 {
-        return Ok(());
-    }
-    let mut i = stage.n;
-    while i > 0 {
-        // SAFETY: `i - 1 < stage.n`.
-        let it = unsafe { &*stage.items.add((i - 1) as usize) };
-        if !(it.rec.is_null() || it.subxid == sub) {
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let stage = &mut *st;
+        if stage.sub_items <= 0 {
+            return Ok(());
         }
-        i -= 1;
-    }
-    for k in i..stage.n {
-        // SAFETY: `k < stage.n`.
-        let it = unsafe { &*stage.items.add(k as usize) };
-        if !it.rec.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { stage_release_inner(stage, k)? };
+        let mut i = stage.n;
+        while i > 0 {
+            let it = &*stage.items.add((i - 1) as usize);
+            if !(it.rec.is_null() || it.subxid == sub) {
+                break;
+            }
+            i -= 1;
         }
-    }
-    stage.n = i;
-    if !stage.tids.is_null() {
-        stage.tids_n = 0;
-        // SAFETY: `stage.tids` has `stage.tids_cap` u64 entries.
-        unsafe { ptr::write_bytes(stage.tids, 0, stage.tids_cap as usize) };
-        for it in unsafe { sift_pg_base::guard::opt_slice(stage.items, stage.n.max(0) as usize) } {
+        for k in i..stage.n {
+            let it = &*stage.items.add(k as usize);
             if !it.rec.is_null() {
-                let mut h = SiftColDeltaEntryHdr::default();
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
+                stage_release_inner(stage, k)?;
+            }
+        }
+        stage.n = i;
+        if !stage.tids.is_null() {
+            stage.tids_n = 0;
+            ptr::write_bytes(stage.tids, 0, stage.tids_cap as usize);
+            for it in sift_pg_base::guard::opt_slice(stage.items, stage.n.max(0) as usize) {
+                if !it.rec.is_null() {
+                    let mut h = SiftColDeltaEntryHdr::default();
+
                     ptr::copy_nonoverlapping(
                         it.rec,
                         (&raw mut h).cast::<u8>(),
@@ -368,8 +352,8 @@ pub unsafe fn sift_rs_col_delta_stage_drop_sub(
                 }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Direct C-ABI export replacing `sift_col_delta_stage_promote_sub`.
@@ -404,21 +388,21 @@ pub unsafe fn sift_col_delta_stage_promote_sub(st: *mut CSiftColDeltaStage, sub:
 /// # Safety
 /// `st` must be valid.
 pub unsafe fn sift_col_delta_stage_normalize_top(st: *mut CSiftColDeltaStage, top_xid: u32) {
-    // SAFETY: caller provides valid stage with `items[0..n]`.
-    let items = unsafe {
-        let stage = &*st;
-        if stage.n <= 0 {
-            return;
-        }
-        slice::from_raw_parts(stage.items, stage.n as usize)
-    };
-    for it in items {
-        if it.rec.is_null() {
-            continue;
-        }
-        let mut h = SiftColDeltaEntryHdr::default();
-        // SAFETY: `it.rec` holds a valid writable `SiftColDeltaEntryHdr`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let items = {
+            let stage = &*st;
+            if stage.n <= 0 {
+                return;
+            }
+            slice::from_raw_parts(stage.items, stage.n as usize)
+        };
+        for it in items {
+            if it.rec.is_null() {
+                continue;
+            }
+            let mut h = SiftColDeltaEntryHdr::default();
+
             ptr::copy_nonoverlapping(
                 it.rec,
                 (&raw mut h).cast::<u8>(),
@@ -463,54 +447,46 @@ pub unsafe fn sift_rs_col_delta_stage_by_part(
     nlive: *mut c_int,
     out_ord: *mut *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let stage = unsafe { &*st };
-    let cap = (stage.n.max(1) as usize) * size_of::<c_int>();
-    let ord: *mut c_int =
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { try_alloc(sift_r3_current_mcxt(), cap, false, false)?.cast() };
-    let mut live = 0usize;
-    let mut largest = 0u64;
-    for i in 0..stage.n {
-        // SAFETY: `i < stage.n`.
-        let it = unsafe { &*stage.items.add(i as usize) };
-        let bytes = if pressure {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_col_delta_stage_part_bytes(st, it.part_id) }
-        } else {
-            0
-        };
-        if it.rec.is_null() {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let stage = &*st;
+        let cap = (stage.n.max(1) as usize) * size_of::<c_int>();
+        let ord: *mut c_int = try_alloc(sift_r3_current_mcxt(), cap, false, false)?.cast();
+        let mut live = 0usize;
+        let mut largest = 0u64;
+        for i in 0..stage.n {
+            let it = &*stage.items.add(i as usize);
+            let bytes = if pressure {
+                sift_col_delta_stage_part_bytes(st, it.part_id)
+            } else {
+                0
+            };
+            if it.rec.is_null() {
+                continue;
+            }
+            if bytes > largest {
+                live = 0;
+                largest = bytes;
+            }
+            if bytes == largest {
+                *ord.add(live) = i;
+                live += 1;
+            }
         }
-        if bytes > largest {
-            live = 0;
-            largest = bytes;
-        }
-        if bytes == largest {
-            // SAFETY: `live < stage.n`.
-            unsafe { *ord.add(live) = i };
-            live += 1;
-        }
-    }
-    // SAFETY: `ord[0..live]` is initialized.
-    let ord_slice = unsafe { slice::from_raw_parts_mut(ord, live) };
-    ord_slice.sort_by(|&a, &b| {
-        // SAFETY: `a` and `b` are valid indices in `0..stage.n`.
-        let (ia, ib) = unsafe {
-            (
+        let ord_slice = slice::from_raw_parts_mut(ord, live);
+        ord_slice.sort_by(|&a, &b| {
+            let (ia, ib) = (
                 (*stage.items.add(a as usize)).part_id,
                 (*stage.items.add(b as usize)).part_id,
-            )
-        };
-        ia.cmp(&ib).then_with(|| a.cmp(&b))
-    });
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
+            );
+            ia.cmp(&ib).then_with(|| a.cmp(&b))
+        });
+
         *nlive = live as c_int;
         *out_ord = ord;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -518,55 +494,46 @@ pub unsafe fn sift_rs_col_delta_stage_by_part(
 pub unsafe fn sift_rs_col_delta_stage_compact(
     st: *mut CSiftColDeltaStage,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid stage.
-    let stage = unsafe { &mut *st };
-    let records: *mut HostMemCtx = stage.records;
-    let n = stage.n;
-    stage.n = 0;
-    stage.sub_items = 0;
-    stage.tids_n = 0;
-    stage.part_bytes_n = 0;
-    if !stage.tids.is_null() {
-        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-        unsafe { ptr::write_bytes(stage.tids, 0, stage.tids_cap as usize) };
-    }
-    if !stage.part_bytes_tab.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let stage = &mut *st;
+        let records: *mut HostMemCtx = stage.records;
+        let n = stage.n;
+        stage.n = 0;
+        stage.sub_items = 0;
+        stage.tids_n = 0;
+        stage.part_bytes_n = 0;
+        if !stage.tids.is_null() {
+            ptr::write_bytes(stage.tids, 0, stage.tids_cap as usize);
+        }
+        if !stage.part_bytes_tab.is_null() {
             ptr::write_bytes(
                 stage.part_bytes_tab.cast::<CSiftCdPartBytes>(),
                 0,
                 stage.part_bytes_cap as usize,
             );
         }
-    }
-    if stage.bytes == 0 {
-        if !records.is_null() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_mcxt_reset(records) };
+        if stage.bytes == 0 {
+            if !records.is_null() {
+                sift_r3_mcxt_reset(records);
+            }
+            return Ok(());
         }
-        return Ok(());
-    }
-    stage.bytes = 0;
-    stage.records = ptr::null_mut();
-    for &it in unsafe { sift_pg_base::guard::opt_slice(stage.items, n as usize) } {
-        if !it.rec.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let d = unsafe {
-                stage_add_inner(stage, it.part_id, it.key_lo.as_ptr(), it.subxid, it.rec)?
-            };
-            // SAFETY: `d` is valid pointer returned by `stage_add_inner`.
-            unsafe {
+        stage.bytes = 0;
+        stage.records = ptr::null_mut();
+        for &it in sift_pg_base::guard::opt_slice(stage.items, n as usize) {
+            if !it.rec.is_null() {
+                let d = stage_add_inner(stage, it.part_id, it.key_lo.as_ptr(), it.subxid, it.rec)?;
+
                 (*d).anchor_tid = it.anchor_tid;
                 (*d).manifest_gen = it.manifest_gen;
             }
         }
+        if !records.is_null() {
+            sift_r3_mcxt_delete(records);
+        }
+        Ok(())
     }
-    if !records.is_null() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_mcxt_delete(records) };
-    }
-    Ok(())
 }
 
 /// Direct C-ABI export replacing `sift_col_delta_stage_free`.

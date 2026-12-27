@@ -56,10 +56,10 @@ pub unsafe extern "C" fn sift_vis_begin(
 /// `v` and `pagemask` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_sb_mask(v: *mut CSiftVis, sb: u32, pagemask: *mut u64) {
-    // SAFETY: `v` is a valid `SiftVis` pointer.
-    let heap = unsafe { (*v).heap };
-    // SAFETY: pushes/pops `SiftFfiFrame` and computes superblock visibility mask.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let heap = (*v).heap;
+
         pg_rs_call(heap, |eb| sift_rs_vis_sb_mask(v, sb, pagemask, eb));
     }
 }
@@ -74,10 +74,10 @@ pub unsafe extern "C" fn sift_vis_blocks_allvisible(
     n: u32,
     bits: *mut u64,
 ) {
-    // SAFETY: `v` is a valid `SiftVis` pointer.
-    let heap = unsafe { (*v).heap };
-    // SAFETY: pushes/pops `SiftFfiFrame` and computes block all-visible bits.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let heap = (*v).heap;
+
         pg_rs_call(heap, |eb| {
             sift_rs_vis_blocks_allvisible(v, blocks, n, bits, eb)
         });
@@ -116,10 +116,10 @@ pub unsafe extern "C" fn sift_vis_stream_begin(
     arg: *mut c_void,
     whole: bool,
 ) {
-    // SAFETY: `v` is a valid `SiftVis` pointer.
-    let heap = unsafe { (*v).heap };
-    // SAFETY: pushes/pops `SiftFfiFrame` and opens visibility read stream.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let heap = (*v).heap;
+
         pg_rs_call(heap, |eb| sift_rs_vis_stream_begin(v, next, arg, whole, eb));
     }
 }
@@ -160,8 +160,6 @@ pub unsafe extern "C" fn sift_vis_fetch(
     // SAFETY: `v` is a valid `SiftVis` pointer.
     let heap = unsafe { (*v).heap };
     // SAFETY: pushes/pops `SiftFfiFrame` and fetches visible tuple.
-    unsafe {
-        pg_rs_call(heap, |eb| sift_rs_vis_fetch(v, tid, slot, &mut ok, eb));
-    }
+    unsafe { pg_rs_call(heap, |eb| sift_rs_vis_fetch(v, tid, slot, &mut ok, eb)) };
     ok
 }

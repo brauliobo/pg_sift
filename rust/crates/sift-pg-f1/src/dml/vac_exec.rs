@@ -400,8 +400,10 @@ fn relation_vacuum_rs(
                 }
                 unsafe { sift_rs_f1_vac_note_passed_step(batch, st.cast(), tomb_ptr, e) };
             }
-            unsafe { sift_tomb_walk_end(w1.as_mut_ptr().cast()) };
-            unsafe { sift_rs_f1_vac_sort_passed(batch) };
+            unsafe {
+                sift_tomb_walk_end(w1.as_mut_ptr().cast());
+                sift_rs_f1_vac_sort_passed(batch);
+            }
             let mut changes = false;
             let mut w2 = [0u8; 72];
             unsafe { sift_tomb_walk_begin(w2.as_mut_ptr().cast(), tomb_ptr.cast()) };
@@ -451,8 +453,10 @@ fn relation_vacuum_rs(
         Ok(())
     })();
     sift_rs_f1_maint_set_flag(1, 0);
-    unsafe { sift_rs_f1_vac_batch_free(batch) };
-    unsafe { crate::table::f2::pg::sift_table_pg_maint_unlock(rel.cast()) };
+    unsafe {
+        sift_rs_f1_vac_batch_free(batch);
+        crate::table::f2::pg::sift_table_pg_maint_unlock(rel.cast());
+    }
     res?;
     let nblks = crate::table::f2::pg::blocks(rel)? as u64;
     crate::table::f2::pg::update_relstats(

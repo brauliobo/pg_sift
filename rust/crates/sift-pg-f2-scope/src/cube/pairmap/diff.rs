@@ -66,17 +66,17 @@ pub(crate) unsafe fn spm_next_res(
     has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if it.pm.is_null() {
-        *has_out = false;
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `it.pm` is valid.
-    let pm = unsafe { &*it.pm };
-    while it.pos < it.end {
-        let pos = it.pos;
-        it.pos += 1;
-        // SAFETY: reads ordinal at `pos` and maps subset key if probe-backed.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if it.pm.is_null() {
+            *has_out = false;
+            return SiftStatus::Ok;
+        }
+        let pm = &*it.pm;
+        while it.pos < it.end {
+            let pos = it.pos;
+            it.pos += 1;
+
             crate::try_status!(spm_ordinal_at_res(pm, pos, ord, err));
             if pm.probe.is_null() || pm.scope_keys.is_null() {
                 *has_out = true;
@@ -92,9 +92,9 @@ pub(crate) unsafe fn spm_next_res(
                 return SiftStatus::Ok;
             }
         }
+        *has_out = false;
+        SiftStatus::Ok
     }
-    *has_out = false;
-    SiftStatus::Ok
 }
 
 /// FFI entrypoint for `sift_spm_next`.

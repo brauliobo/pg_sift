@@ -208,63 +208,60 @@ pub(crate) unsafe extern "C" fn sift_rs_store_ops_register(
     ops: *const CStoreOps,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let valid = if ops.is_null() {
-        false
-    } else {
-        // SAFETY: `ops` is non-null.
-        let o = unsafe { &*ops };
-        let order_ok = if o.order.is_null() {
-            true
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let valid = if ops.is_null() {
+            false
         } else {
-            // SAFETY: `o.order` is non-null.
-            let ord = unsafe { &*o.order };
-            !ord.sorted_by.is_null() && !ord.lead_att.is_null()
+            let o = &*ops;
+            let order_ok = if o.order.is_null() {
+                true
+            } else {
+                let ord = &*o.order;
+                !ord.sorted_by.is_null() && !ord.lead_att.is_null()
+            };
+            !o.name.is_null()
+                && o.owns_rel.is_some()
+                && !o.schema.is_null()
+                && !o.stats.is_null()
+                && !o.open.is_null()
+                && !o.leaf_holds.is_null()
+                && order_ok
         };
-        !o.name.is_null()
-            && o.owns_rel.is_some()
-            && !o.schema.is_null()
-            && !o.stats.is_null()
-            && !o.open.is_null()
-            && !o.leaf_holds.is_null()
-            && order_ok
-    };
-    if !valid {
-        // SAFETY: raises invariant error inside `SIFT_HOST_TRY`.
-        return unsafe {
-            sift_store_host_raise_invariant(
+        if !valid {
+            return sift_store_host_raise_invariant(
                 c"sift: incomplete SiftStoreOps registration".as_ptr(),
                 err,
-            )
-        };
-    }
+            );
+        }
 
-    let overflow = STORE_OPS.with(|cell| {
-        let mut reg = cell.borrow_mut();
-        for i in 0..reg.len {
-            if reg.ops[i] == ops {
-                return false;
+        let overflow = STORE_OPS.with(|cell| {
+            let mut reg = cell.borrow_mut();
+            for i in 0..reg.len {
+                if reg.ops[i] == ops {
+                    return false;
+                }
             }
-        }
-        if reg.len >= SIFT_STORE_OPS_MAX {
-            return true;
-        }
-        let idx = reg.len;
-        reg.ops[idx] = ops;
-        reg.len += 1;
-        // SAFETY: `ops` is non-null.
-        if unsafe { (*ops).any_am } {
-            reg.any_am = true;
-        }
-        false
-    });
+            if reg.len >= SIFT_STORE_OPS_MAX {
+                return true;
+            }
+            let idx = reg.len;
+            reg.ops[idx] = ops;
+            reg.len += 1;
+            if (*ops).any_am {
+                reg.any_am = true;
+            }
+            false
+        });
 
-    if overflow {
-        // SAFETY: raises invariant error inside `SIFT_HOST_TRY`.
-        return unsafe {
-            sift_store_host_raise_invariant(c"sift: too many SiftStoreOps providers".as_ptr(), err)
-        };
+        if overflow {
+            return sift_store_host_raise_invariant(
+                c"sift: too many SiftStoreOps providers".as_ptr(),
+                err,
+            );
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Unregisters a previously registered `SiftStoreOps` provider.
@@ -292,8 +289,7 @@ pub unsafe extern "C" fn sift_store_ops_unregister(ops: *const CStoreOps) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_store_ops_may_own(relam: u32, is_table: bool) -> bool {
-    // SAFETY: reads `sift_catalog()->tbl_am` or `col_am`.
-    let cat_am = unsafe { sift_store_host_catalog_am(is_table) };
+    let cat_am = sift_store_host_catalog_am(is_table);
     if relam != 0 && relam == cat_am {
         return true;
     }
@@ -337,38 +333,36 @@ pub(crate) unsafe extern "C" fn sift_rs_store_ops_for_oid(
     out_ops: *mut *const CStoreOps,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides writable `out_ops`.
-    unsafe { *out_ops = ptr::null() };
-    if relid == 0 {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: looks up relation AM OID from syscache.
-    let relam = unsafe { sift_store_host_relid_relam(relid) };
-    if !sift_store_ops_may_own(relam, is_table) {
-        return SiftStatus::Ok;
-    }
-    // Snapshot registered providers so `owns_rel` can safely re-enter without borrowing `STORE_OPS`.
-    let (snapshot, len) = STORE_OPS.with(|cell| {
-        let reg = cell.borrow();
-        (reg.ops, reg.len)
-    });
-    for &p in &snapshot[..len] {
-        // SAFETY: `p` is a valid registered `CStoreOps`.
-        let Some(owns_fn) = (unsafe { (*p).owns_rel }) else {
-            continue;
-        };
-        let mut owned = false;
-        // SAFETY: calls `owns_rel` inside `SIFT_HOST_TRY`.
-        try_status!(unsafe {
-            sift_store_host_call_owns_rel(owns_fn, relid, is_table, &mut owned, err)
-        });
-        if owned {
-            // SAFETY: caller provides writable `out_ops`.
-            unsafe { *out_ops = p };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out_ops = ptr::null();
+        if relid == 0 {
             return SiftStatus::Ok;
         }
+        let relam = sift_store_host_relid_relam(relid);
+        if !sift_store_ops_may_own(relam, is_table) {
+            return SiftStatus::Ok;
+        }
+        // Snapshot registered providers so `owns_rel` can safely re-enter without borrowing `STORE_OPS`.
+        let (snapshot, len) = STORE_OPS.with(|cell| {
+            let reg = cell.borrow();
+            (reg.ops, reg.len)
+        });
+        for &p in &snapshot[..len] {
+            let Some(owns_fn) = (*p).owns_rel else {
+                continue;
+            };
+            let mut owned = false;
+            try_status!(sift_store_host_call_owns_rel(
+                owns_fn, relid, is_table, &mut owned, err
+            ));
+            if owned {
+                *out_ops = p;
+                return SiftStatus::Ok;
+            }
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Core FFI entry for `sift_store_ops_require`.
@@ -381,14 +375,14 @@ pub(crate) unsafe extern "C" fn sift_rs_store_ops_require(
     out_ops: *mut *const CStoreOps,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `sift_rs_store_ops_for_oid`.
-    try_status!(unsafe { sift_rs_store_ops_for_oid(relid, is_table, out_ops, err) });
-    // SAFETY: `out_ops` is valid.
-    if unsafe { *out_ops }.is_null() {
-        // SAFETY: raises `ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE` inside `SIFT_HOST_TRY`.
-        return unsafe { sift_store_host_raise_no_owner(relid, err) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        try_status!(sift_rs_store_ops_for_oid(relid, is_table, out_ops, err));
+        if (*out_ops).is_null() {
+            return sift_store_host_raise_no_owner(relid, err);
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 #[inline]
@@ -582,41 +576,34 @@ pub(crate) unsafe extern "C" fn sift_rs_store_caps_intersect(
     out_ops: *mut *const CStoreOps,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if a == b || a.is_null() || b.is_null() {
-        // SAFETY: caller provides writable `out_ops`.
-        unsafe { *out_ops = if a == b { a } else { ptr::null() } };
-        return SiftStatus::Ok;
-    }
-    // SAFETY: both `a` and `b` are non-null.
-    let (ar, br) = unsafe { (&*a, &*b) };
-    let mut o = *ar;
-    // SAFETY: each helper allocates in `cx` via `SIFT_HOST_TRY`.
-    let res = (|| -> Result<*const CStoreOps, SiftStatus> {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        o.order = unsafe { order_intersect(ar.order, br.order, cx, err) }?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        o.zone = unsafe { zone_intersect(ar.zone, br.zone, cx, err) }?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        o.jsonb = unsafe { jsonb_intersect(ar.jsonb, br.jsonb, cx, err) }?;
-        o.preagg = both_ptr(ar.preagg, br.preagg);
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        o.scope = unsafe { scope_intersect(ar.scope, br.scope, cx, err) }?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        o.hybrid = unsafe { hybrid_intersect(ar.hybrid, br.hybrid, cx, err) }?;
-        o.gpu = both_ptr(ar.gpu, br.gpu);
-        o.dict = both_ptr(ar.dict, br.dict);
-        o.par = both_ptr(ar.par, br.par);
-        o.conn = both_ptr(ar.conn, br.conn);
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let p = unsafe { alloc_copy(cx, o, err) }?;
-        Ok(p as *const CStoreOps)
-    })();
-    match res {
-        Ok(p) => {
-            // SAFETY: caller provides writable `out_ops`.
-            unsafe { *out_ops = p };
-            SiftStatus::Ok
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if a == b || a.is_null() || b.is_null() {
+            *out_ops = if a == b { a } else { ptr::null() };
+            return SiftStatus::Ok;
         }
-        Err(st) => st,
+        let (ar, br) = (&*a, &*b);
+        let mut o = *ar;
+        let res = (|| -> Result<*const CStoreOps, SiftStatus> {
+            o.order = order_intersect(ar.order, br.order, cx, err)?;
+            o.zone = zone_intersect(ar.zone, br.zone, cx, err)?;
+            o.jsonb = jsonb_intersect(ar.jsonb, br.jsonb, cx, err)?;
+            o.preagg = both_ptr(ar.preagg, br.preagg);
+            o.scope = scope_intersect(ar.scope, br.scope, cx, err)?;
+            o.hybrid = hybrid_intersect(ar.hybrid, br.hybrid, cx, err)?;
+            o.gpu = both_ptr(ar.gpu, br.gpu);
+            o.dict = both_ptr(ar.dict, br.dict);
+            o.par = both_ptr(ar.par, br.par);
+            o.conn = both_ptr(ar.conn, br.conn);
+            let p = alloc_copy(cx, o, err)?;
+            Ok(p as *const CStoreOps)
+        })();
+        match res {
+            Ok(p) => {
+                *out_ops = p;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
+        }
     }
 }

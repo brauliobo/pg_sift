@@ -8,35 +8,35 @@ pub unsafe fn cc_cd_create_try(
     cx_out: &mut *mut sift_abi::HostMemCtx,
     log_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2_pg_gate(SIFT_F2_GATE_CD_LOG);
         sift_f2_pg_point(c"sift-col-delta-log-load".as_ptr());
-    }
-    let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_f2s3_chk_mcxt_create_try(c"sift cache f2 chain log".as_ptr(), output, eb)
-    })?;
-    let e = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
-    let t = unsafe { &*tv.cast::<CSiftPartTailView>() };
-    let a: CSiftColDeltaAnchor = unsafe { core::ptr::read(ptr::from_ref(&t.col_delta).cast()) };
-    let raw = Box::into_raw(Box::new(ColDeltaLogRs {
-        watch: unsafe { zeroed() },
-        n: 0,
-        ix_rs: ptr::null_mut(),
-        headers: Vec::new(),
-        err: None,
-    }));
-    let mut dr = CSiftColDeltaDiskReader {
-        rel,
-        part_id: e.part_id as u32,
-        snap_manifest_ver: 0,
-        head_mask: ptr::null_mut(),
-    };
-    let reader = unsafe { sift_col_delta_disk_reader(&mut dr) };
-    let old = unsafe { sift_r3_mcxt_switch(cx) };
-    let mut r: CSiftColDeltaWatchRead = unsafe { zeroed() };
-    let mut ok = false;
-    let run_res = unsafe {
-        sift_rs_watch_read_run(
+
+        let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_f2s3_chk_mcxt_create_try(c"sift cache f2 chain log".as_ptr(), output, eb)
+        })?;
+        let e = &*entry.cast::<CSiftPartitionEntry>();
+        let t = &*tv.cast::<CSiftPartTailView>();
+        let a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&t.col_delta).cast());
+        let raw = Box::into_raw(Box::new(ColDeltaLogRs {
+            watch: zeroed(),
+            n: 0,
+            ix_rs: ptr::null_mut(),
+            headers: Vec::new(),
+            err: None,
+        }));
+        let mut dr = CSiftColDeltaDiskReader {
+            rel,
+            part_id: e.part_id as u32,
+            snap_manifest_ver: 0,
+            head_mask: ptr::null_mut(),
+        };
+        let reader = sift_col_delta_disk_reader(&mut dr);
+        let old = sift_r3_mcxt_switch(cx);
+        let mut r: CSiftColDeltaWatchRead = zeroed();
+        let mut ok = false;
+        let run_res = sift_rs_watch_read_run(
             e.manifest_blk,
             e.manifest_gen,
             partentry_disk_tail_blk(e),
@@ -51,51 +51,47 @@ pub unsafe fn cc_cd_create_try(
             raw.cast(),
             &mut r,
             &mut ok,
-        )
-    };
-    unsafe { sift_r3_mcxt_switch(old) };
-    if let Some(err_cb) = unsafe { (*raw).err.take() } {
-        unsafe {
+        );
+        sift_r3_mcxt_switch(old);
+        if let Some(err_cb) = (*raw).err.take() {
             drop(Box::from_raw(raw));
             pg_mcxt_delete(cx);
+
+            return Err(err_cb);
         }
-        return Err(err_cb);
-    }
-    if let Err(err_run) = run_res {
-        unsafe {
+        if let Err(err_run) = run_res {
             drop(Box::from_raw(raw));
             pg_mcxt_delete(cx);
+
+            return Err(err_run);
         }
-        return Err(err_run);
-    }
-    if !ok {
-        unsafe {
+        if !ok {
             drop(Box::from_raw(raw));
             pg_mcxt_delete(cx);
+
+            let msg = std::ffi::CString::new(format!(
+                "the column delta chain of partition {} cannot be read.",
+                e.part_id
+            ))
+            .unwrap_or_default();
+            report_chain_corruption(rel, &msg)?;
         }
-        let msg = std::ffi::CString::new(format!(
-            "the column delta chain of partition {} cannot be read.",
-            e.part_id
-        ))
-        .unwrap_or_default();
-        report_chain_corruption(rel, &msg)?;
-    }
-    unsafe {
+
         sift_rs_col_delta_watch_set(&mut (*raw).watch, c_int::from(a.npages), &r);
         sift_col_delta_watch_release(&mut r);
+
+        let raw =
+            match crate::pg_leaf::register_mcxt_drop_box(cx, drop_cd_log_cb, Box::from_raw(raw)) {
+                Ok(p) => p,
+                Err(e) => {
+                    pg_mcxt_delete(cx);
+                    return Err(e);
+                }
+            };
+        *cx_out = cx;
+        *log_out = raw.cast();
+        Ok(())
     }
-    let raw = match crate::pg_leaf::register_mcxt_drop_box(cx, drop_cd_log_cb, unsafe {
-        Box::from_raw(raw)
-    }) {
-        Ok(p) => p,
-        Err(e) => {
-            unsafe { pg_mcxt_delete(cx) };
-            return Err(e);
-        }
-    };
-    *cx_out = cx;
-    *log_out = raw.cast();
-    Ok(())
 }
 
 unsafe extern "C" fn cc_cnt_rows_cb(arg: *mut c_void, page: *const c_char, _d: c_int) {
@@ -173,7 +169,7 @@ pub unsafe fn cc_cd_fits_read_try(
 /* ---- GCache (Granule / Frame / Row-Pack) host hooks ---- */
 
 pub unsafe fn gc_g_init() {
-    let cx = unsafe { init_cache_kind(c"sift cache f2 table granules", &GC_G_KIND.0, true) };
+    let cx = init_cache_kind(c"sift cache f2 table granules", &GC_G_KIND.0, true);
     let mut s = CACHE_CX.get();
     s.gc_g_cx = cx.cast();
     CACHE_CX.set(s);
@@ -257,14 +253,14 @@ unsafe fn dlist_push_tail(head: *mut CDlistNode, node: *mut CDlistNode) {
     }
 }
 
-unsafe fn dlist_delete(node: &mut CDlistNode) {
+fn dlist_delete(node: &mut CDlistNode) {
     unsafe {
         (*node.prev).next = node.next;
         (*node.next).prev = node.prev;
     }
 }
 
-unsafe fn lru_first_entry() -> *mut CF2GcEntry {
+fn lru_first_entry() -> *mut CF2GcEntry {
     let head = unsafe { &raw mut (*F2_GC_EVICTION.0.get()).eligible };
     unsafe {
         if (*head).next.is_null() || (*head).next == head {
@@ -285,7 +281,7 @@ unsafe extern "C" fn f2_gc_idle_cb(ent: *mut c_void, idle: bool) {
 }
 
 pub unsafe fn gc_g_victim(k: &mut GKey) -> bool {
-    let e = unsafe { lru_first_entry() };
+    let e = lru_first_entry();
     if !e.is_null() {
         unsafe { *k = (*e).key };
         true
@@ -295,7 +291,7 @@ pub unsafe fn gc_g_victim(k: &mut GKey) -> bool {
 }
 
 pub unsafe fn gc_g_oldest_tick() -> u64 {
-    let e = unsafe { lru_first_entry() };
+    let e = lru_first_entry();
     if e.is_null() {
         u64::MAX
     } else {
@@ -444,7 +440,7 @@ pub unsafe fn gc_g_refcnt(gb: *const c_void) -> i64 {
 }
 
 pub unsafe fn gc_f_init() {
-    let cx = unsafe { init_cache_kind(c"sift cache f2 table frames", &GC_F_KIND.0, true) };
+    let cx = init_cache_kind(c"sift cache f2 table frames", &GC_F_KIND.0, true);
     let mut s = CACHE_CX.get();
     s.gc_f_cx = cx.cast();
     CACHE_CX.set(s);
@@ -654,7 +650,7 @@ pub unsafe fn gc_f_copy_keep_try(
 }
 
 pub unsafe fn gc_b_init() {
-    let cx = unsafe { init_cache_kind(c"sift cache f2 table row pack blocks", &GC_B_KIND.0, true) };
+    let cx = init_cache_kind(c"sift cache f2 table row pack blocks", &GC_B_KIND.0, true);
     let mut s = CACHE_CX.get();
     s.gc_b_cx = cx.cast();
     CACHE_CX.set(s);
@@ -729,8 +725,10 @@ pub unsafe fn gc_b_read_cached_try(
     let part = unsafe { (*pin.cast::<CSiftF2PartPin>()).part };
     let old = unsafe { sift_r3_mcxt_switch(bcx) };
     let res = row_pack_read_block_rs(rel, part.cast(), blk);
-    unsafe { sift_r3_mcxt_switch(old) };
-    unsafe { *out = res?.cast() };
+    unsafe {
+        sift_r3_mcxt_switch(old);
+        *out = res?.cast();
+    }
     Ok(())
 }
 

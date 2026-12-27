@@ -485,30 +485,29 @@ pub extern "C" fn sift_rs_swept_clean_evict() -> bool {
 }
 
 pub(crate) unsafe fn swept_clean_op(loc: *const CRelFileLocator, op: core::ffi::c_int) -> bool {
-    let key = unsafe { &*loc };
-    if op == 0 {
-        let table = SWEPT_CLEAN.get().0;
-        if table.initialized() {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let key = &*loc;
+        if op == 0 {
+            let table = SWEPT_CLEAN.get().0;
+            if table.initialized() {
                 table.remove(key);
             }
+            return true;
         }
-        return true;
-    }
-    if op == 1 {
-        let table = SWEPT_CLEAN.get().0;
-        let found = table.initialized() && !unsafe { table.find(key) }.is_null();
-        if found {
-            SWEPT_TICK.set(crate::host::sift_cache_tick());
+        if op == 1 {
+            let table = SWEPT_CLEAN.get().0;
+            let found = table.initialized() && !table.find(key).is_null();
+            if found {
+                SWEPT_TICK.set(crate::host::sift_cache_tick());
+            }
+            return found;
         }
-        return found;
-    }
-    if !unsafe { sift_cache_room(8192) } {
-        return false;
-    }
-    let mut table = SWEPT_CLEAN.get().0;
-    if !table.initialized() {
-        unsafe {
+        if !sift_cache_room(8192) {
+            return false;
+        }
+        let mut table = SWEPT_CLEAN.get().0;
+        if !table.initialized() {
             sift_cf2_rt_swept_cache_register();
             let cx =
                 crate::host::sift_cache_create_context(c"sift cache clean orphan sweeps".as_ptr());
@@ -516,16 +515,16 @@ pub(crate) unsafe fn swept_clean_op(loc: *const CRelFileLocator, op: core::ffi::
                 PgHash::create::<CRelFileLocator, CRelFileLocator>(cx, c"sift clean orphan sweeps");
             SWEPT_CLEAN.set((table, cx));
         }
-    }
-    unsafe {
+
         table.enter(key);
+
+        SWEPT_TICK.set(crate::host::sift_cache_tick());
+        if !sift_cache_commit() {
+            sift_rs_swept_clean_evict();
+            return false;
+        }
+        true
     }
-    SWEPT_TICK.set(crate::host::sift_cache_tick());
-    if !unsafe { sift_cache_commit() } {
-        sift_rs_swept_clean_evict();
-        return false;
-    }
-    true
 }
 
 /* ---- WideIoShm DSM counters (SIFT_TESTING) ---- */

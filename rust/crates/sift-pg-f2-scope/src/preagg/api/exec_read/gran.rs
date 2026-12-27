@@ -126,9 +126,7 @@ unsafe fn decode_rowbuf_cols(
         if !cols_out.is_null() {
             let _ = sift_rowbuf_rows(rb, cols_out, layout as *const CPartSpec);
         }
-        if !rb_out.is_null() {
-            *rb_out = rb;
-        }
+        sift_pg_base::guard::write_opt(rb_out, rb);
         true
     }
 }
@@ -253,9 +251,7 @@ pub(crate) unsafe fn read_granule_exec(
                     );
                 }
                 *selection = selected;
-                if !nrows_out.is_null() {
-                    *nrows_out = 0;
-                }
+                sift_pg_base::guard::write_opt(nrows_out, 0);
                 return true;
             }
             sift_part_read_granule_into((*base).rel, part, g, phys_want, gd, bytes);

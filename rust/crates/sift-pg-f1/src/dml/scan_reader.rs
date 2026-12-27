@@ -174,40 +174,40 @@ pub(crate) unsafe fn sift_rs_f1_analyze_plan(
     total_v_out: &mut u64,
     keep_out: &mut u32,
 ) {
-    let n = nseg.max(0) as usize;
-    // SAFETY: `segs` (when `n > 0`) and `ranges_out` are valid per caller contract.
-    let seg_slice = if n > 0 {
-        // SAFETY: `segs` is valid and readable for the slice length.
-        unsafe { slice::from_raw_parts(segs, n) }
-    } else {
-        &[]
-    };
-    // SAFETY: `ranges_out` is valid and writable for the slice length.
-    let ranges = unsafe { slice::from_raw_parts_mut(ranges_out, (n + 1) * 2) };
-    let mut at = 0u64;
-    let mut nranges = 0usize;
-    let mut total_v = 0u64;
-    for seg in seg_slice.iter().take(n) {
-        let end = seg.vbase;
-        if end > at {
-            ranges[2 * nranges] = at;
-            ranges[2 * nranges + 1] = end;
-            nranges += 1;
-            total_v += end - at;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = nseg.max(0) as usize;
+        let seg_slice = if n > 0 {
+            slice::from_raw_parts(segs, n)
+        } else {
+            &[]
+        };
+        let ranges = slice::from_raw_parts_mut(ranges_out, (n + 1) * 2);
+        let mut at = 0u64;
+        let mut nranges = 0usize;
+        let mut total_v = 0u64;
+        for seg in seg_slice.iter().take(n) {
+            let end = seg.vbase;
+            if end > at {
+                ranges[2 * nranges] = at;
+                ranges[2 * nranges + 1] = end;
+                nranges += 1;
+                total_v += end - at;
+            }
+            at = seg.vbase + seg.vcap as u64;
         }
-        at = seg.vbase + seg.vcap as u64;
+        if next_vblock > at {
+            ranges[2 * nranges] = at;
+            ranges[2 * nranges + 1] = next_vblock;
+            nranges += 1;
+            total_v += next_vblock - at;
+        }
+        let denom = ANALYZE_ROWS_PER_TARGET * 300.0 * (stat_target.max(1) as f64);
+        let keep = ((ndocs as f64) / denom) as u64;
+        *nranges_out = nranges as i32;
+        *total_v_out = total_v;
+        *keep_out = keep.max(1) as u32;
     }
-    if next_vblock > at {
-        ranges[2 * nranges] = at;
-        ranges[2 * nranges + 1] = next_vblock;
-        nranges += 1;
-        total_v += next_vblock - at;
-    }
-    let denom = ANALYZE_ROWS_PER_TARGET * 300.0 * (stat_target.max(1) as f64);
-    let keep = ((ndocs as f64) / denom) as u64;
-    *nranges_out = nranges as i32;
-    *total_v_out = total_v;
-    *keep_out = keep.max(1) as u32;
 }
 
 /// Maps logical group vblock ordinal `n` to physical vblock using `ranges[0..2*nranges]`.
@@ -377,60 +377,58 @@ pub(crate) unsafe fn sift_rs_f1_build_verdict(
     verdict_out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `rv` and `verdict_out` are valid.
-    let r = unsafe { &*rv };
-    let verdict = if mvcc {
-        // SAFETY: checks MVCC visibility.
-        if unsafe { sift_tbl_visible(rel, st, snap, rv) } {
-            BUILD_LIVE
-        } else {
-            BUILD_SKIP
-        }
-    } else {
-        let mut skip = false;
-        if r.xmin >= FIRST_NORMAL_XID {
-            if (r.flags & SIFT_TBL_REC_DEAD) != 0 {
-                skip = true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = &*rv;
+        let verdict = if mvcc {
+            if sift_tbl_visible(rel, st, snap, rv) {
+                BUILD_LIVE
             } else {
-                let is_cur = sift_t1_xid_is_current(r.xmin);
-                let committed = is_cur || sift_t1_xid_did_commit(r.xmin);
-                if !committed {
-                    if sift_t1_xid_in_progress(r.xmin) {
-                        if anyvisible {
-                            // SAFETY: `verdict_out` is writable.
-                            unsafe { *verdict_out = BUILD_LIVE };
-                            return SiftStatus::Ok;
-                        }
-                        crate::try_status!(sift_t1_xact_wait_try(rel, r.xmin, err));
-                        if !sift_t1_xid_did_commit(r.xmin) {
+                BUILD_SKIP
+            }
+        } else {
+            let mut skip = false;
+            if r.xmin >= FIRST_NORMAL_XID {
+                if (r.flags & SIFT_TBL_REC_DEAD) != 0 {
+                    skip = true;
+                } else {
+                    let is_cur = sift_t1_xid_is_current(r.xmin);
+                    let committed = is_cur || sift_t1_xid_did_commit(r.xmin);
+                    if !committed {
+                        if sift_t1_xid_in_progress(r.xmin) {
+                            if anyvisible {
+                                *verdict_out = BUILD_LIVE;
+                                return SiftStatus::Ok;
+                            }
+                            crate::try_status!(sift_t1_xact_wait_try(rel, r.xmin, err));
+                            if !sift_t1_xid_did_commit(r.xmin) {
+                                skip = true;
+                            }
+                        } else {
                             skip = true;
                         }
-                    } else {
-                        skip = true;
                     }
                 }
             }
-        }
-        if skip {
-            BUILD_SKIP
-        } else {
-            let mut del = CSiftTblDel::default();
-            // SAFETY: queries deletion state.
-            unsafe { sift_tbl_del_state(st, r.key, &mut del) };
-            if del.state == DelState::None as i32 || del.state == DelState::InProgress as i32 {
-                BUILD_LIVE
-            } else if del.state == DelState::Self_ as i32 {
-                BUILD_RECENTLY_DEAD
-            } else if sift_t1_xid_precedes(del.xid, oldest) {
+            if skip {
                 BUILD_SKIP
             } else {
-                BUILD_RECENTLY_DEAD
+                let mut del = CSiftTblDel::default();
+                sift_tbl_del_state(st, r.key, &mut del);
+                if del.state == DelState::None as i32 || del.state == DelState::InProgress as i32 {
+                    BUILD_LIVE
+                } else if del.state == DelState::Self_ as i32 {
+                    BUILD_RECENTLY_DEAD
+                } else if sift_t1_xid_precedes(del.xid, oldest) {
+                    BUILD_SKIP
+                } else {
+                    BUILD_RECENTLY_DEAD
+                }
             }
-        }
-    };
-    // SAFETY: `verdict_out` is writable.
-    unsafe { *verdict_out = verdict };
-    SiftStatus::Ok
+        };
+        *verdict_out = verdict;
+        SiftStatus::Ok
+    }
 }
 
 /// Binary searches `tids[0..n]` for the first entry with `block >= vblock` (`gscan/cache.c`).
@@ -471,31 +469,31 @@ pub(crate) unsafe fn sift_rs_f1_gscan_exc_find(
     ptr_out: &mut *const u8,
     len_out: &mut u32,
 ) -> bool {
-    if base.is_null() || total_len < 6 {
-        return false;
-    }
-    // SAFETY: `base` points to `total_len` readable bytes.
-    let buf = unsafe { slice::from_raw_parts(base, total_len as usize) };
-    let mut off = 0usize;
-    while off + 6 <= buf.len() {
-        let a = u16::from_ne_bytes([buf[off], buf[off + 1]]);
-        let l = u32::from_ne_bytes([buf[off + 2], buf[off + 3], buf[off + 4], buf[off + 5]]);
-        off += 6;
-        let len = l as usize;
-        if off + len > buf.len() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if base.is_null() || total_len < 6 {
             return false;
         }
-        if a as i32 == attno {
-            // SAFETY: outputs are writable and `base.add(off)` is in-bounds.
-            unsafe {
+        let buf = slice::from_raw_parts(base, total_len as usize);
+        let mut off = 0usize;
+        while off + 6 <= buf.len() {
+            let a = u16::from_ne_bytes([buf[off], buf[off + 1]]);
+            let l = u32::from_ne_bytes([buf[off + 2], buf[off + 3], buf[off + 4], buf[off + 5]]);
+            off += 6;
+            let len = l as usize;
+            if off + len > buf.len() {
+                return false;
+            }
+            if a as i32 == attno {
                 *ptr_out = base.add(off);
                 *len_out = l;
+
+                return true;
             }
-            return true;
+            off += len;
         }
-        off += len;
+        false
     }
-    false
 }
 
 /// Computes `win_rows` for a group scan (`gscan/gscan.c`).
@@ -638,50 +636,46 @@ pub(crate) unsafe fn sift_rs_f1_wide_dict_intern(
     code_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `dict` and `img` are valid.
-    let d = unsafe { &mut *dict };
-    let data = if len == 0 {
-        &[]
-    } else {
-        // SAFETY: `img` is valid and readable for the slice length.
-        unsafe { slice::from_raw_parts(img, len as usize) }
-    };
-    if let Some(&code) = d.map.get(data) {
-        // SAFETY: `code_out` is writable.
-        unsafe { *code_out = code };
-        return SiftStatus::Ok;
-    }
-    let aligned = (data.len().max(1) + 7) & !7;
-    let end = d.bytes.len().saturating_add(aligned);
-    if end > d.limit {
-        let col = if col_name.is_null() {
-            "?"
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let d = &mut *dict;
+        let data = if len == 0 {
+            &[]
         } else {
-            // SAFETY: `col_name` is a NUL-terminated PG attribute name.
-            unsafe { core::ffi::CStr::from_ptr(col_name) }
-                .to_str()
-                .unwrap_or("?")
+            slice::from_raw_parts(img, len as usize)
         };
-        let e = limit_err(
-            format!(
-                "the distinct values of column \"{col}\" in the rows of one unit take more than {} bytes",
-                d.limit
-            ),
-            "",
-            format!(
-                "A unit holds up to {SIFT_COL_UNIT_MAX_ROWS} rows: values of a wide column that are that large and distinct cannot be read together."
-            ),
-        );
-        return unsafe { crate::guard::run_ffi(err, || Err(e)) };
+        if let Some(&code) = d.map.get(data) {
+            *code_out = code;
+            return SiftStatus::Ok;
+        }
+        let aligned = (data.len().max(1) + 7) & !7;
+        let end = d.bytes.len().saturating_add(aligned);
+        if end > d.limit {
+            let col = if col_name.is_null() {
+                "?"
+            } else {
+                core::ffi::CStr::from_ptr(col_name).to_str().unwrap_or("?")
+            };
+            let e = limit_err(
+                format!(
+                    "the distinct values of column \"{col}\" in the rows of one unit take more than {} bytes",
+                    d.limit
+                ),
+                "",
+                format!(
+                    "A unit holds up to {SIFT_COL_UNIT_MAX_ROWS} rows: values of a wide column that are that large and distinct cannot be read together."
+                ),
+            );
+            return crate::guard::run_ffi(err, || Err(e));
+        }
+        let code = (d.offsets.len() - 1) as u32;
+        d.bytes.extend_from_slice(data);
+        d.bytes.resize(end, 0);
+        d.offsets.push(end as u32);
+        d.map.insert(data.to_vec(), code);
+        *code_out = code;
+        SiftStatus::Ok
     }
-    let code = (d.offsets.len() - 1) as u32;
-    d.bytes.extend_from_slice(data);
-    d.bytes.resize(end, 0);
-    d.offsets.push(end as u32);
-    d.map.insert(data.to_vec(), code);
-    // SAFETY: `code_out` is writable.
-    unsafe { *code_out = code };
-    SiftStatus::Ok
 }
 
 /// Returns sizes and pointers of the built wide dictionary before C copies them into `wcxt`.

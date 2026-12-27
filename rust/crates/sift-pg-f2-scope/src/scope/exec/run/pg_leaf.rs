@@ -247,23 +247,23 @@ unsafe fn child_run(
     rescan: bool,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let estate = unsafe { *child.cast::<*mut c_void>().add(2) };
-    let (status, query) =
-        unsafe { leaf::preaggregate_pg::EsQueryCxt::new(estate).with_status(err) };
-    crate::check_status(status)?;
-    let old = unsafe { pg_mcxt_switch(query.arg0.cast()) };
-    let (status, slot) = unsafe {
-        Args::ws(2, if rescan { 2 } else { 1 })
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let estate = *child.cast::<*mut c_void>().add(2);
+        let (status, query) = leaf::preaggregate_pg::EsQueryCxt::new(estate).with_status(err);
+        crate::check_status(status)?;
+        let old = pg_mcxt_switch(query.arg0.cast());
+        let (status, slot) = Args::ws(2, if rescan { 2 } else { 1 })
             .ptrs((child,))
-            .run_c(201, err)
-    };
-    unsafe { pg_mcxt_switch(old) };
-    crate::check_status(status)?;
-    Ok(if slot.b[0] {
-        ptr::null_mut()
-    } else {
-        slot.p[0]
-    })
+            .run_c(201, err);
+        pg_mcxt_switch(old);
+        crate::check_status(status)?;
+        Ok(if slot.b[0] {
+            ptr::null_mut()
+        } else {
+            slot.p[0]
+        })
+    }
 }
 
 pub unsafe fn child_next(

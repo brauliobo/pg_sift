@@ -48,39 +48,35 @@ const fn anchor_sane(a: &SiftColDeltaAnchor) -> bool {
 /// # Safety
 /// `page` must point to a writable `BLCKSZ`-byte page; `rec` must be valid.
 pub unsafe extern "C" fn sift_part_tail_apply(page: *mut u8, rec: *const CSiftXlPartTailSet) {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let buf = unsafe { &mut *page.cast::<[u8; BLCKSZ]>() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let r = unsafe { &*rec };
-    let pt_ptr: *mut CSiftPartTailPageData =
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { buf.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET).cast() };
-    if r.is_new != 0 {
-        page_init_part(buf, SiftPageType::PartTail as u16, r.pgen, r.part_id);
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let buf = &mut *page.cast::<[u8; BLCKSZ]>();
+        let r = &*rec;
+        let pt_ptr: *mut CSiftPartTailPageData = buf.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET).cast();
+        if r.is_new != 0 {
+            page_init_part(buf, SiftPageType::PartTail as u16, r.pgen, r.part_id);
+
             ptr::write_bytes(pt_ptr, 0, 1);
             (*pt_ptr).magic = SIFT_PART_TAIL_MAGIC;
             (*pt_ptr).version = SIFT_PART_TAIL_VER;
         }
+        let pt = &mut *pt_ptr;
+        pt.tail_seq = r.tail_seq;
+        pt.l0_head = r.l0_head;
+        pt.l0_pages = r.l0_pages;
+        pt.l0_rows = r.l0_rows;
+        pt.pd_head = r.pd_head;
+        pt.pd_pages = r.pd_pages;
+        pt.pd_recs = r.pd_recs;
+        pt.col_delta = r.col_delta;
+        if pt.version >= SIFT_PART_TAIL_VER {
+            pt.l0_bounds = r.l0_bounds;
+            page_set_used(buf, SIFT_PART_TAIL_SIZE as u32);
+        } else {
+            page_set_used(buf, SIFT_PART_TAIL_LEGACY_SIZE as u32);
+        }
+        page_seal(buf);
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let pt = unsafe { &mut *pt_ptr };
-    pt.tail_seq = r.tail_seq;
-    pt.l0_head = r.l0_head;
-    pt.l0_pages = r.l0_pages;
-    pt.l0_rows = r.l0_rows;
-    pt.pd_head = r.pd_head;
-    pt.pd_pages = r.pd_pages;
-    pt.pd_recs = r.pd_recs;
-    pt.col_delta = r.col_delta;
-    if pt.version >= SIFT_PART_TAIL_VER {
-        pt.l0_bounds = r.l0_bounds;
-        page_set_used(buf, SIFT_PART_TAIL_SIZE as u32);
-    } else {
-        page_set_used(buf, SIFT_PART_TAIL_LEGACY_SIZE as u32);
-    }
-    page_seal(buf);
 }
 
 /// Validates and decodes a `SiftXlPartTailSet` WAL record payload.
@@ -134,28 +130,27 @@ pub(crate) unsafe fn sift_rs_part_tail_check_redo_page(
     page: *const u8,
     part_id: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let buf = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
-    let op_pid = u32::from_ne_bytes([buf[8180], buf[8181], buf[8182], buf[8183]]);
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let pt = unsafe {
-        &*buf
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let buf = &*page.cast::<[u8; BLCKSZ]>();
+        let op_pid = u32::from_ne_bytes([buf[8180], buf[8181], buf[8182], buf[8183]]);
+        let pt = &*buf
             .as_ptr()
             .add(SIFT_PAGE_DATA_OFFSET)
-            .cast::<CSiftPartTailPageData>()
-    };
-    if !page_layout_ok(buf)
-        || page_opaque_type(buf) != SiftPageType::PartTail as u16
-        || op_pid != part_id
-        || pt.magic != SIFT_PART_TAIL_MAGIC
-        || (pt.version != SIFT_PART_TAIL_VER && pt.version != SIFT_PART_TAIL_VER_LEGACY)
-    {
-        return Err(SiftError::CorruptOtherData {
-            msg: format!("sift part tail redo target page is invalid (part {part_id})"),
-            detail: String::new(),
-        });
+            .cast::<CSiftPartTailPageData>();
+        if !page_layout_ok(buf)
+            || page_opaque_type(buf) != SiftPageType::PartTail as u16
+            || op_pid != part_id
+            || pt.magic != SIFT_PART_TAIL_MAGIC
+            || (pt.version != SIFT_PART_TAIL_VER && pt.version != SIFT_PART_TAIL_VER_LEGACY)
+        {
+            return Err(SiftError::CorruptOtherData {
+                msg: format!("sift part tail redo target page is invalid (part {part_id})"),
+                detail: String::new(),
+            });
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Formats `sift_part_tail_xlog_desc` text into `dst[..cap]` (NUL-terminated).
@@ -168,47 +163,47 @@ pub(crate) unsafe fn sift_rs_part_tail_desc(
     dst: *mut c_char,
     cap: usize,
 ) -> c_int {
-    let text = if data.is_null() || len == 0 {
-        "full page image".to_owned()
-    } else if len < SIFT_XL_PART_TAIL_LEGACY_SIZE || len > size_of::<CSiftXlPartTailSet>() {
-        format!("short record of {len} bytes")
-    } else {
-        let mut rec_bytes = [0u8; size_of::<CSiftXlPartTailSet>()];
-        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-        unsafe { ptr::copy_nonoverlapping(data, rec_bytes.as_mut_ptr(), len) };
-        let rec: CSiftXlPartTailSet =
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { ptr::read_unaligned(rec_bytes.as_ptr().cast::<CSiftXlPartTailSet>()) };
-        let l0b_flags = if len >= size_of::<CSiftXlPartTailSet>() {
-            rec.l0_bounds.flags
-        } else {
-            0
-        };
-        format!(
-            "part {} new {} seq {} l0 {} ({}/{}) pd {} ({}/{}) cd {} ({}) l0b 0x{:x}",
-            rec.part_id,
-            rec.is_new,
-            rec.tail_seq,
-            rec.l0_head,
-            rec.l0_pages,
-            rec.l0_rows,
-            rec.pd_head,
-            rec.pd_pages,
-            rec.pd_recs,
-            rec.col_delta.delta_head_blkno,
-            rec.col_delta.npages,
-            l0b_flags
-        )
-    };
-    if cap == 0 || dst.is_null() {
-        return 0;
-    }
-    let bytes = text.as_bytes();
-    let n = bytes.len().min(cap - 1);
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let text = if data.is_null() || len == 0 {
+            "full page image".to_owned()
+        } else if len < SIFT_XL_PART_TAIL_LEGACY_SIZE || len > size_of::<CSiftXlPartTailSet>() {
+            format!("short record of {len} bytes")
+        } else {
+            let mut rec_bytes = [0u8; size_of::<CSiftXlPartTailSet>()];
+            ptr::copy_nonoverlapping(data, rec_bytes.as_mut_ptr(), len);
+            let rec: CSiftXlPartTailSet =
+                ptr::read_unaligned(rec_bytes.as_ptr().cast::<CSiftXlPartTailSet>());
+            let l0b_flags = if len >= size_of::<CSiftXlPartTailSet>() {
+                rec.l0_bounds.flags
+            } else {
+                0
+            };
+            format!(
+                "part {} new {} seq {} l0 {} ({}/{}) pd {} ({}/{}) cd {} ({}) l0b 0x{:x}",
+                rec.part_id,
+                rec.is_new,
+                rec.tail_seq,
+                rec.l0_head,
+                rec.l0_pages,
+                rec.l0_rows,
+                rec.pd_head,
+                rec.pd_pages,
+                rec.pd_recs,
+                rec.col_delta.delta_head_blkno,
+                rec.col_delta.npages,
+                l0b_flags
+            )
+        };
+        if cap == 0 || dst.is_null() {
+            return 0;
+        }
+        let bytes = text.as_bytes();
+        let n = bytes.len().min(cap - 1);
+
         ptr::copy_nonoverlapping(bytes.as_ptr(), dst.cast::<u8>(), n);
         *dst.add(n) = 0;
+
+        n as c_int
     }
-    n as c_int
 }

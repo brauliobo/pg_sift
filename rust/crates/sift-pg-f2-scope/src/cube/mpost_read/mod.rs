@@ -109,8 +109,7 @@ fn decode_member_grans(
     grans: Option<&mut Vec<u32>>,
     ng_out: Option<&mut u32>,
 ) -> bool {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_mpost_read(0) };
+    sift_f2a_phase_visit_mpost_read(0);
     let tag = cur.get_var();
     if cur.bad {
         return false;
@@ -246,19 +245,18 @@ pub(super) unsafe fn mpost_with_block_view<R>(
     err: *mut SiftErrBuf,
     run: impl FnOnce(*const c_char) -> Result<R, SiftStatus>,
 ) -> Result<R, SiftStatus> {
-    // SAFETY: views block bytes.
-    let (owned, raw) = unsafe {
-        crate::f2::cube::bytes_view(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (owned, raw) = crate::f2::cube::bytes_view(
             ptr::from_ref(s),
             h.data_off + blk.data_off,
             u64::from(blk.data_len),
             err,
-        )?
-    };
-    let res = run(raw);
-    // SAFETY: frees view copy if allocated.
-    unsafe { pfree(owned) };
-    res
+        )?;
+        let res = run(raw);
+        pfree(owned);
+        res
+    }
 }
 
 unsafe fn mpost_validate_block(
@@ -366,84 +364,76 @@ pub unsafe fn sift_rs_f2a_mpost_check(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit, initializes `*ok_out`, borrows `s`.
-    let sr = unsafe {
-        sift_f2a_phase_visit_mpost_read(1);
-        *ok_out = false;
-        &*s
-    };
-    let mut h = SiftMemberPostHdrC::default();
-    let mut nb = 0u64;
-    // SAFETY: reads header.
-    match unsafe { mpost_read_hdr(sr, &mut h, Some(&mut nb), err) } {
-        Ok(true) => {}
-        Ok(false) => return SiftStatus::Ok,
-        Err(st) => return st,
-    }
-    let data_cap = if (h.flags & SIFT_MPOST_HDR_RDEP) != 0 {
-        sr.len - u64::from(h.reserved) - h.data_off
-    } else {
-        sr.len - h.data_off
-    };
-    if (h.flags & SIFT_MPOST_HDR_RDEP) != 0 {
-        // SAFETY: views section bytes.
-        let (owned, raw) = match unsafe {
-            crate::f2::cube::bytes_view(
-                s,
-                sr.len - u64::from(h.reserved),
-                u64::from(h.reserved),
-                err,
-            )
-        } {
-            Ok(v) => v,
-            Err(st) => return st,
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sr = {
+            sift_f2a_phase_visit_mpost_read(1);
+            *ok_out = false;
+            &*s
         };
-        // SAFETY: validates rdep blob.
-        let valid = unsafe { sift_f2a_mpost_rdep_validate(raw, u64::from(h.reserved)) };
-        // SAFETY: frees view copy.
-        unsafe { pfree(owned) };
-        if !valid {
-            return SiftStatus::Ok;
-        }
-    }
-    let psz = size_of::<SiftMemberPostPartC>() as u64;
-    let mut prev_pid = 0u64;
-    for i in 0..h.nparts {
-        // SAFETY: reads `SiftMemberPostPartC` from section.
-        let p: SiftMemberPostPartC =
-            match unsafe { crate::f2::cube::read_pod(s, h.parts_off + u64::from(i) * psz, err) } {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-        if i > 0 && p.part_id <= prev_pid {
-            return SiftStatus::Ok;
-        }
-        // SAFETY: validates part.
-        match unsafe { mpost_validate_part(sr, &h, nb, data_cap, &p, err) } {
+        let mut h = SiftMemberPostHdrC::default();
+        let mut nb = 0u64;
+        match mpost_read_hdr(sr, &mut h, Some(&mut nb), err) {
             Ok(true) => {}
             Ok(false) => return SiftStatus::Ok,
             Err(st) => return st,
         }
-        prev_pid = p.part_id;
-    }
-    for i in 0..nb {
-        // SAFETY: reads block descriptor.
-        let b = match unsafe { mpost_read_block_desc(sr, &h, i, err) } {
-            Ok(v) => v,
-            Err(st) => return st,
+        let data_cap = if (h.flags & SIFT_MPOST_HDR_RDEP) != 0 {
+            sr.len - u64::from(h.reserved) - h.data_off
+        } else {
+            sr.len - h.data_off
         };
-        if b.flags != 0
-            || b.nmembers == 0
-            || u32::from(b.nmembers) > SIFT_MPOST_BLOCK
-            || b.data_off > data_cap
-            || u64::from(b.data_len) > data_cap - b.data_off
-        {
-            return SiftStatus::Ok;
+        if (h.flags & SIFT_MPOST_HDR_RDEP) != 0 {
+            let (owned, raw) = match crate::f2::cube::bytes_view(
+                s,
+                sr.len - u64::from(h.reserved),
+                u64::from(h.reserved),
+                err,
+            ) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+            let valid = sift_f2a_mpost_rdep_validate(raw, u64::from(h.reserved));
+            pfree(owned);
+            if !valid {
+                return SiftStatus::Ok;
+            }
         }
+        let psz = size_of::<SiftMemberPostPartC>() as u64;
+        let mut prev_pid = 0u64;
+        for i in 0..h.nparts {
+            let p: SiftMemberPostPartC =
+                match crate::f2::cube::read_pod(s, h.parts_off + u64::from(i) * psz, err) {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
+            if i > 0 && p.part_id <= prev_pid {
+                return SiftStatus::Ok;
+            }
+            match mpost_validate_part(sr, &h, nb, data_cap, &p, err) {
+                Ok(true) => {}
+                Ok(false) => return SiftStatus::Ok,
+                Err(st) => return st,
+            }
+            prev_pid = p.part_id;
+        }
+        for i in 0..nb {
+            let b = match mpost_read_block_desc(sr, &h, i, err) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+            if b.flags != 0
+                || b.nmembers == 0
+                || u32::from(b.nmembers) > SIFT_MPOST_BLOCK
+                || b.data_off > data_cap
+                || u64::from(b.data_len) > data_cap - b.data_off
+            {
+                return SiftStatus::Ok;
+            }
+        }
+        *ok_out = true;
+        SiftStatus::Ok
     }
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = true };
-    SiftStatus::Ok
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -456,38 +446,37 @@ unsafe fn mpost_lookup_in_part(
     grans: &mut Vec<u32>,
     err: *mut SiftErrBuf,
 ) -> Result<LookupStatus, SiftStatus> {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_mpost_read(2) };
-    grans.clear();
-    if p.block_count == 0 || member < p.member_lo || member > p.member_hi {
-        return Ok(LookupStatus::Absent);
-    }
-    let mut lo = 0u32;
-    let mut hi = p.block_count;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        // SAFETY: reads block descriptor.
-        let blk = unsafe { mpost_read_block_desc(s, h, u64::from(p.block_first + mid), err)? };
-        if blk.first_member <= member {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    if lo == 0 {
-        return Ok(LookupStatus::Absent);
-    }
-    // SAFETY: reads candidate block descriptor.
-    let blk = unsafe { mpost_read_block_desc(s, h, u64::from(p.block_first + lo - 1), err)? };
-    if blk.flags != 0
-        || blk.nmembers == 0
-        || u32::from(blk.nmembers) > SIFT_MPOST_BLOCK
-        || blk.data_off > data_cap
-        || u64::from(blk.data_len) > data_cap - blk.data_off
-    {
-        return Ok(LookupStatus::Corrupt);
-    }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        sift_f2a_phase_visit_mpost_read(2);
+        grans.clear();
+        if p.block_count == 0 || member < p.member_lo || member > p.member_hi {
+            return Ok(LookupStatus::Absent);
+        }
+        let mut lo = 0u32;
+        let mut hi = p.block_count;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let blk = mpost_read_block_desc(s, h, u64::from(p.block_first + mid), err)?;
+            if blk.first_member <= member {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        if lo == 0 {
+            return Ok(LookupStatus::Absent);
+        }
+        let blk = mpost_read_block_desc(s, h, u64::from(p.block_first + lo - 1), err)?;
+        if blk.flags != 0
+            || blk.nmembers == 0
+            || u32::from(blk.nmembers) > SIFT_MPOST_BLOCK
+            || blk.data_off > data_cap
+            || u64::from(blk.data_len) > data_cap - blk.data_off
+        {
+            return Ok(LookupStatus::Corrupt);
+        }
+
         mpost_with_block_view(s, h, &blk, err, |raw| {
             let mut cur = WireCurC::from_raw(raw, blk.data_len as usize);
             let mut cur_mem = blk.first_member;

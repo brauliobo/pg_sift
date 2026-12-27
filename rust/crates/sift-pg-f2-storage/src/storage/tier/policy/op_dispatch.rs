@@ -123,9 +123,7 @@ pub(crate) unsafe fn sift_r3_tier_src_read_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let st_int = unsafe { sift_f2_pg_check_interrupts_try(err) };
-    if st_int != SiftStatus::Ok {
-        return st_int;
-    }
+    sift_pg_base::try_status!(st_int);
     unsafe {
         pg_try_into_err(err, move || {
             let s = &*src.cast::<CTierSrc>();
@@ -157,8 +155,8 @@ pub(crate) unsafe fn sift_r3_tier_host_pf_open_try(
     out_pf: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out_pf = ptr::null_mut() };
     unsafe {
+        *out_pf = ptr::null_mut();
         pg_try_into_err(err, move || {
             *out_pf = crate::f2::storage::tier::build_anchor::sift_tier_host_pf_open(rel, remote);
         })
@@ -200,8 +198,8 @@ pub(crate) unsafe fn sift_r3_be_head_try(
     rc_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *rc_out = SIFT_TIER_OK };
     unsafe {
+        *rc_out = SIFT_TIER_OK;
         pg_try_into_err(err, move || {
             if let Some(f) = (*(*be).ops.cast::<CTierBackendOps>()).head {
                 *rc_out = f(be, key, info, tier_err);
@@ -221,8 +219,8 @@ pub(crate) unsafe fn sift_r3_be_get_try(
     rc_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *rc_out = SIFT_TIER_OK };
     unsafe {
+        *rc_out = SIFT_TIER_OK;
         pg_try_into_err(err, move || {
             if let Some(f) = (*(*be).ops.cast::<CTierBackendOps>()).get {
                 *rc_out = f(be, key, off, len, dst, tier_err);
@@ -239,8 +237,8 @@ pub(crate) unsafe fn sift_r3_be_get_batch_try(
     rc_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *rc_out = SIFT_TIER_OK };
     unsafe {
+        *rc_out = SIFT_TIER_OK;
         pg_try_into_err(err, move || {
             if let Some(f) = (*(*be).ops.cast::<CTierBackendOps>()).get_batch {
                 *rc_out = f(be, gets, n, tier_err);
@@ -256,8 +254,8 @@ pub(crate) unsafe fn sift_r3_be_del_try(
     rc_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *rc_out = SIFT_TIER_OK };
     unsafe {
+        *rc_out = SIFT_TIER_OK;
         pg_try_into_err(err, move || {
             if let Some(f) = (*(*be).ops.cast::<CTierBackendOps>()).del {
                 *rc_out = f(be, key, tier_err);
@@ -274,8 +272,8 @@ pub(crate) unsafe fn sift_r3_be_list_try(
     rc_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *rc_out = SIFT_TIER_OK };
     unsafe {
+        *rc_out = SIFT_TIER_OK;
         pg_try_into_err(err, move || {
             if let Some(f) = (*(*be).ops.cast::<CTierBackendOps>()).list {
                 *rc_out = f(be, prefix, page, tier_err);
@@ -294,8 +292,8 @@ pub(crate) unsafe fn sift_r3_be_put_empty_try(
     rc_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *rc_out = SIFT_TIER_OK };
     unsafe {
+        *rc_out = SIFT_TIER_OK;
         pg_try_into_err(err, move || {
             let empty: CTierSrc = zeroed();
             if let Some(f) = (*(*be).ops.cast::<CTierBackendOps>()).put {
@@ -326,8 +324,8 @@ pub(crate) unsafe fn sift_r3_be_upload_try(
     rc_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *rc_out = SIFT_TIER_OK };
     unsafe {
+        *rc_out = SIFT_TIER_OK;
         pg_try_into_err(err, move || {
             let src_p = (&raw const (*obj.cast::<SiftTierObjC>()).src).cast::<CTierSrc>();
             let ops = &*(*be).ops.cast::<CTierBackendOps>();
@@ -356,8 +354,8 @@ pub(crate) unsafe fn sift_r3_cache_read_staged_try(
     rc_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *rc_out = SIFT_TIER_OK };
     unsafe {
+        *rc_out = SIFT_TIER_OK;
         pg_try_into_err(err, move || {
             *rc_out = crate::f2::storage::tier::cache_api::sift_tier_cache_read_staged(
                 cache.cast::<CSiftTierCache>(),

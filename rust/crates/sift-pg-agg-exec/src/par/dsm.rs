@@ -215,7 +215,7 @@ pub extern "C" fn sift_agg_par_fit_workers(workers: c_int, rows: bool, distinct:
     (workers as u64).min(slots - leader) as c_int
 }
 
-unsafe fn admit_bounds(
+fn admit_bounds(
     sh: &CSiftAggParShape,
     plan_window: usize,
 ) -> (usize, usize, usize, usize, usize, u32) {
@@ -255,20 +255,16 @@ pub unsafe fn sift_agg_par_admit_fits(sh_raw: *const c_void, plan_window: usize)
     if sh.nworkers <= 0 {
         return false;
     }
-    // SAFETY: computes admission bounds.
-    let (_, _, fixed, min_pool, priv_b, _) = unsafe { admit_bounds(sh, plan_window) };
+    let (_, _, fixed, min_pool, priv_b, _) = admit_bounds(sh, plan_window);
     let mem_budget = sh.mem_budget as usize;
     let available = mem_budget.saturating_sub(fixed);
     available >= min_pool && available - min_pool >= priv_b
 }
 
-pub(crate) unsafe fn admit(
-    sh: &mut CSiftAggParShape,
-    plan_window: usize,
-) -> Result<usize, SiftError> {
+pub(crate) fn admit(sh: &mut CSiftAggParShape, plan_window: usize) -> Result<usize, SiftError> {
     // SAFETY: computes admission bounds.
     let (bytes, pool, fixed, min_pool, mut private_bytes, consumers) =
-        unsafe { admit_bounds(sh, plan_window) };
+        admit_bounds(sh, plan_window);
     sh.consumers = consumers;
     let mem_budget = sh.mem_budget as usize;
     let available = mem_budget.saturating_sub(fixed);

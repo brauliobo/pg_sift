@@ -71,7 +71,7 @@ pub unsafe extern "C" fn sift_derived_check_base_alter(
 pub unsafe fn sift_derived_flush_requests() {
     pg_call(|| {
         f2c_phase_visit(156);
-        let mut demand = unsafe { core::mem::zeroed::<SiftDerivedDemand>() };
+        let mut demand = SiftDerivedDemand::default();
         if !sift_derived_demand_next(0, &mut demand) {
             return Ok(());
         }

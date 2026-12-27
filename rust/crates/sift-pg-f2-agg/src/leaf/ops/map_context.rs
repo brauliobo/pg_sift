@@ -13,7 +13,7 @@ use sift_pg_f2_storage::storage::leaf_bridge::{
     F2AggLeafArgs, call_b, pg_chunk_cx, pg_list_len, pg_list_nth,
 };
 
-pub(crate) unsafe fn sift_pg_map_my_pid() -> u32 {
+pub(crate) fn sift_pg_map_my_pid() -> u32 {
     let a = unsafe { leaf::primitives_pg::Catalog230::default().query() };
     a.oid5
 }
@@ -54,7 +54,7 @@ pub(crate) unsafe fn sift_pg_map_var_attno(v: *const c_void) -> c_int {
     a.attno
 }
 
-pub(crate) unsafe fn sift_pg_map_base_type(typid: u32) -> u32 {
+pub(crate) fn sift_pg_map_base_type(typid: u32) -> u32 {
     let a = unsafe { leaf::primitives_pg::GetBaseType::new(typid).query() };
     a.oid0
 }

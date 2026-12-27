@@ -386,24 +386,25 @@ pub unsafe fn pending_index_head_res(
     head: u32,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<*mut c_void, SiftError> {
-    let ts = unsafe { sift_stage_peek(rel) };
-    let nst = if ts.is_null() {
-        0
-    } else {
-        unsafe { *st_ndels_mut(ts.cast_mut()) }
-    };
-    let stype = unsafe { snap_type_of(snap) };
-    if (head == INVALID_BLOCK_NUMBER && nst == 0) || stype == SNAPSHOT_ANY {
-        return Ok(ptr::null_mut());
-    }
-    let mut v: CSiftTblVis = unsafe { zeroed() };
-    let ds = unsafe { dsave(snap) };
-    unsafe { sift_rs_tbl_f2_vis_begin((&raw mut v).cast(), rel, snap) };
-    let mut n: c_int = 0;
-    let mut recs = ptr::null_mut();
-    let res = (|| -> Result<*mut c_void, SiftError> {
-        if head != INVALID_BLOCK_NUMBER {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ts = sift_stage_peek(rel);
+        let nst = if ts.is_null() {
+            0
+        } else {
+            *st_ndels_mut(ts.cast_mut())
+        };
+        let stype = snap_type_of(snap);
+        if (head == INVALID_BLOCK_NUMBER && nst == 0) || stype == SNAPSHOT_ANY {
+            return Ok(ptr::null_mut());
+        }
+        let mut v: CSiftTblVis = zeroed();
+        let ds = dsave(snap);
+        sift_rs_tbl_f2_vis_begin((&raw mut v).cast(), rel, snap);
+        let mut n: c_int = 0;
+        let mut recs = ptr::null_mut();
+        let res = (|| -> Result<*mut c_void, SiftError> {
+            if head != INVALID_BLOCK_NUMBER {
                 sift_r3_pend_del_read_chain(
                     rel,
                     pid,
@@ -417,39 +418,38 @@ pub unsafe fn pending_index_head_res(
                     ptr::null_mut(),
                     ptr::null_mut(),
                     &mut recs,
-                )
-            }?;
-        }
-        let mut dead = Vec::with_capacity((n.max(0) + nst.max(0)) as usize);
-        for &rec in unsafe { sift_pg_base::guard::opt_slice(recs, n.max(0) as usize) } {
-            if (rec.tid & SIFT_PD_TID_SUCC) == 0
-                && unsafe { chg_vis(&mut v, rec.xmax, rec.cmax, false)? }
-            {
-                dead.push(rec.tid & SIFT_PD_TID_MASK);
+                )?;
             }
-        }
-        if !ts.is_null() && nst > 0 {
-            let dels = st_dels(ts);
-            for rec in unsafe { sift_pg_base::guard::opt_slice(dels, nst as usize) } {
-                if unsafe { chg_vis(&mut v, rec.xmax, rec.cmax, false)? } {
-                    dead.push(rec.tid);
+            let mut dead = Vec::with_capacity((n.max(0) + nst.max(0)) as usize);
+            for &rec in sift_pg_base::guard::opt_slice(recs, n.max(0) as usize) {
+                if (rec.tid & SIFT_PD_TID_SUCC) == 0 && chg_vis(&mut v, rec.xmax, rec.cmax, false)?
+                {
+                    dead.push(rec.tid & SIFT_PD_TID_MASK);
                 }
             }
+            if !ts.is_null() && nst > 0 {
+                let dels = st_dels(ts);
+                for rec in sift_pg_base::guard::opt_slice(dels, nst as usize) {
+                    if chg_vis(&mut v, rec.xmax, rec.cmax, false)? {
+                        dead.push(rec.tid);
+                    }
+                }
+            }
+            if dead.is_empty() {
+                return Ok(ptr::null_mut());
+            }
+            let mut idx = ptr::null_mut();
+            sift_r3_pdel_idx_build(dead.as_ptr(), dead.len() as c_int, &mut idx)?;
+            Ok(idx)
+        })();
+        if !recs.is_null() {
+            crate::host::pg_free(recs.cast());
         }
-        if dead.is_empty() {
-            return Ok(ptr::null_mut());
+        if stype == SNAPSHOT_DIRTY {
+            drest(snap, ds);
         }
-        let mut idx = ptr::null_mut();
-        unsafe { sift_r3_pdel_idx_build(dead.as_ptr(), dead.len() as c_int, &mut idx) }?;
-        Ok(idx)
-    })();
-    if !recs.is_null() {
-        unsafe { crate::host::pg_free(recs.cast()) };
+        res
     }
-    if stype == SNAPSHOT_DIRTY {
-        unsafe { drest(snap, ds) };
-    }
-    res
 }
 
 pub unsafe fn pending_dead_try(

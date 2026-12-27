@@ -126,24 +126,24 @@ pub unsafe extern "C" fn sift_key_marks_begin(
     spec: *const SiftKeySpec,
     has_hi: bool,
 ) -> *mut SiftKeyMarksBuilder {
-    if spec.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: caller guarantees valid `spec`.
-    let sp = unsafe { *spec };
-    // SAFETY: allocates zeroed builder in `CurrentMemoryContext`.
-    let b = unsafe { host_palloc(core::mem::size_of::<SiftKeyMarksBuilder>(), true) }
-        .cast::<SiftKeyMarksBuilder>();
-    if b.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `b` is valid writable storage.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if spec.is_null() {
+            return ptr::null_mut();
+        }
+        let sp = *spec;
+        let b = host_palloc(core::mem::size_of::<SiftKeyMarksBuilder>(), true)
+            .cast::<SiftKeyMarksBuilder>();
+        if b.is_null() {
+            return ptr::null_mut();
+        }
+
         (*b).spec = sp;
         (*b).has_hi = has_hi;
         (*b).exact = true;
+
+        b
     }
-    b
 }
 
 /// # Safety
@@ -195,35 +195,32 @@ pub unsafe fn sift_key_marks_add_sub(
     time_min: i64,
     time_max: i64,
 ) {
-    if b.is_null() {
-        return;
-    }
-    // SAFETY: `b` is valid.
-    let br = unsafe { &mut *b };
-    if !br.has_sub {
-        return;
-    }
-    let kb = usize::from(br.spec.key_bytes);
-    if br.nsub == br.sub_cap {
-        let ncap = if br.sub_cap != 0 { br.sub_cap * 2 } else { 256 };
-        let bytes = (ncap as usize) * (br.sub_stride as usize);
-        // SAFETY: allocates or grows `br.sub_bytes` in `CurrentMemoryContext`.
-        let next = unsafe {
-            if br.sub_bytes.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if b.is_null() {
+            return;
+        }
+        let br = &mut *b;
+        if !br.has_sub {
+            return;
+        }
+        let kb = usize::from(br.spec.key_bytes);
+        if br.nsub == br.sub_cap {
+            let ncap = if br.sub_cap != 0 { br.sub_cap * 2 } else { 256 };
+            let bytes = (ncap as usize) * (br.sub_stride as usize);
+            let next = if br.sub_bytes.is_null() {
                 host_palloc(bytes, false)
             } else {
                 host_repalloc(br.sub_bytes.cast(), bytes)
+            };
+            if next.is_null() {
+                return;
             }
-        };
-        if next.is_null() {
-            return;
+            br.sub_bytes = next;
+            br.sub_cap = ncap;
         }
-        br.sub_bytes = next;
-        br.sub_cap = ncap;
-    }
-    let mut cut = false;
-    // SAFETY: `br.nsub < br.sub_cap` after growth above.
-    unsafe {
+        let mut cut = false;
+
         let dst = br
             .sub_bytes
             .add((br.nsub as usize) * (br.sub_stride as usize));
@@ -239,9 +236,10 @@ pub unsafe fn sift_key_marks_add_sub(
             ptr::copy_nonoverlapping(time_min.to_le_bytes().as_ptr(), dst.add(kb * 2), 8);
             ptr::copy_nonoverlapping(time_max.to_le_bytes().as_ptr(), dst.add(kb * 2 + 8), 8);
         }
+
+        br.exact &= !cut;
+        br.nsub += 1;
     }
-    br.exact &= !cut;
-    br.nsub += 1;
 }
 
 /// # Safety
@@ -251,52 +249,46 @@ pub unsafe fn sift_key_marks_add(
     first: *const SiftKeyValC,
     last: *const SiftKeyValC,
 ) {
-    if b.is_null() {
-        return;
-    }
-    // SAFETY: `b` is valid.
-    let br = unsafe { &mut *b };
-    let kb = usize::from(br.spec.key_bytes);
-    let stride = kb * if br.has_hi { 2 } else { 1 };
-    if br.n == br.cap {
-        let mut ncap = if br.cap != 0 { br.cap * 2 } else { 64 };
-        if (ncap as u64) * (stride as u64) > PG_MAX_ALLOC_SIZE as u64 {
-            ncap = (PG_MAX_ALLOC_SIZE / stride) as u32;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if b.is_null() {
+            return;
         }
-        let bytes = (ncap as usize) * stride;
-        // SAFETY: allocates or grows `br.bytes` in `CurrentMemoryContext`.
-        let next = unsafe {
-            if br.bytes.is_null() {
+        let br = &mut *b;
+        let kb = usize::from(br.spec.key_bytes);
+        let stride = kb * if br.has_hi { 2 } else { 1 };
+        if br.n == br.cap {
+            let mut ncap = if br.cap != 0 { br.cap * 2 } else { 64 };
+            if (ncap as u64) * (stride as u64) > PG_MAX_ALLOC_SIZE as u64 {
+                ncap = (PG_MAX_ALLOC_SIZE / stride) as u32;
+            }
+            let bytes = (ncap as usize) * stride;
+            let next = if br.bytes.is_null() {
                 host_palloc(bytes, false)
             } else {
                 host_repalloc(br.bytes.cast(), bytes)
+            };
+            if next.is_null() {
+                return;
             }
-        };
-        if next.is_null() {
-            return;
-        }
-        br.bytes = next;
-        if br.has_sub {
-            let off_bytes = ((ncap as usize) + 1) * 4;
-            // SAFETY: allocates or grows `br.sub_off` in `CurrentMemoryContext`.
-            let next_off = unsafe {
-                if br.sub_off.is_null() {
+            br.bytes = next;
+            if br.has_sub {
+                let off_bytes = ((ncap as usize) + 1) * 4;
+                let next_off = (if br.sub_off.is_null() {
                     host_palloc(off_bytes, true)
                 } else {
                     host_repalloc(br.sub_off.cast(), off_bytes)
+                })
+                .cast::<u32>();
+                if next_off.is_null() {
+                    return;
                 }
+                br.sub_off = next_off;
             }
-            .cast::<u32>();
-            if next_off.is_null() {
-                return;
-            }
-            br.sub_off = next_off;
+            br.cap = ncap;
         }
-        br.cap = ncap;
-    }
-    let mut cut = false;
-    // SAFETY: `br.n < br.cap` after growth above.
-    unsafe {
+        let mut cut = false;
+
         let dst = br.bytes.add((br.n as usize) * stride);
         sift_key_enc_tuple(&br.spec, first, i32::from(br.spec.ncols), dst, &mut cut);
         if br.has_hi {
@@ -308,12 +300,10 @@ pub unsafe fn sift_key_marks_add(
                 &mut cut,
             );
         }
-    }
-    br.exact &= !cut;
-    br.n += 1;
-    if br.has_sub && !br.sub_off.is_null() {
-        // SAFETY: `br.sub_off` has `br.cap + 1 >= br.n + 1` entries.
-        unsafe {
+
+        br.exact &= !cut;
+        br.n += 1;
+        if br.has_sub && !br.sub_off.is_null() {
             *br.sub_off.add(br.n as usize) = br.nsub;
         }
     }
@@ -339,10 +329,8 @@ pub unsafe extern "C" fn sift_key_marks_finish(
     len: *mut u64,
 ) -> *mut c_void {
     if b.is_null() {
-        if !len.is_null() {
-            // SAFETY: `len` is valid writable u64.
-            unsafe { *len = 0 };
-        }
+        // SAFETY: caller guarantees `len` is writable when non-null.
+        unsafe { sift_pg_base::guard::write_opt(len, 0) };
         return ptr::null_mut();
     }
     // SAFETY: `b` is valid and owned by this call (freed before return).
@@ -428,9 +416,7 @@ pub unsafe extern "C" fn sift_key_marks_finish(
                     ptr::copy_nonoverlapping(br.sub_bytes, dst.add(at), sub_body_len as usize);
                 }
             }
-            if !len.is_null() {
-                *len = total;
-            }
+            sift_pg_base::guard::write_opt(len, total);
         }
         host_pfree(br.bytes);
         host_pfree(br.sub_off);
@@ -450,48 +436,43 @@ pub unsafe fn sift_key_marks_open(
     ngranules: u32,
     km: *mut SiftKeyMarksC,
 ) -> *const c_char {
-    if blob.is_null() || (len as usize) < SiftKeyMarksHdr::WIRE_SIZE {
-        return c"the key marks are shorter than their header".as_ptr();
-    }
-    if spec.is_null() {
-        return c"the key marks are of another key than the index's".as_ptr();
-    }
-    // SAFETY: `blob` is readable for `len` bytes and `spec` is valid.
-    let (bytes, sp) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if blob.is_null() || (len as usize) < SiftKeyMarksHdr::WIRE_SIZE {
+            return c"the key marks are shorter than their header".as_ptr();
+        }
+        if spec.is_null() {
+            return c"the key marks are of another key than the index's".as_ptr();
+        }
+        let (bytes, sp) = (
             slice::from_raw_parts(blob.cast::<u8>(), len as usize),
             &*spec,
-        )
-    };
-    match KeyMarks::open(bytes, sp, ngranules) {
-        Ok(parsed) => {
-            if !km.is_null() {
-                let base_ptr = blob.cast::<u8>();
-                let base_len =
-                    key_marks_base_size(parsed.ngranules(), parsed.key_bytes(), parsed.has_hi())
-                        as usize;
-                let off_bytes = key_marks_sub_off_bytes(parsed.ngranules()) as usize;
-                let (sub_off, sub_base, sub_stride) = if parsed.has_sub() {
-                    // SAFETY: validated by `KeyMarks::open`.
-                    let off_ptr = unsafe {
-                        base_ptr
+        );
+        match KeyMarks::open(bytes, sp, ngranules) {
+            Ok(parsed) => {
+                if !km.is_null() {
+                    let base_ptr = blob.cast::<u8>();
+                    let base_len = key_marks_base_size(
+                        parsed.ngranules(),
+                        parsed.key_bytes(),
+                        parsed.has_hi(),
+                    ) as usize;
+                    let off_bytes = key_marks_sub_off_bytes(parsed.ngranules()) as usize;
+                    let (sub_off, sub_base, sub_stride) = if parsed.has_sub() {
+                        let off_ptr = base_ptr
                             .add(base_len + SiftKeySubMarksHdr::WIRE_SIZE)
-                            .cast::<u32>()
+                            .cast::<u32>();
+                        let sub_ptr =
+                            base_ptr.add(base_len + SiftKeySubMarksHdr::WIRE_SIZE + off_bytes);
+                        (
+                            off_ptr,
+                            sub_ptr,
+                            key_marks_sub_stride(parsed.key_bytes(), parsed.sub_time_col()),
+                        )
+                    } else {
+                        (ptr::null(), ptr::null(), 0)
                     };
-                    // SAFETY: validated by `KeyMarks::open`.
-                    let sub_ptr = unsafe {
-                        base_ptr.add(base_len + SiftKeySubMarksHdr::WIRE_SIZE + off_bytes)
-                    };
-                    (
-                        off_ptr,
-                        sub_ptr,
-                        key_marks_sub_stride(parsed.key_bytes(), parsed.sub_time_col()),
-                    )
-                } else {
-                    (ptr::null(), ptr::null(), 0)
-                };
-                // SAFETY: `km` is valid writable storage.
-                unsafe {
+
                     ptr::write(
                         km,
                         SiftKeyMarksC {
@@ -511,13 +492,13 @@ pub unsafe fn sift_key_marks_open(
                         },
                     );
                 }
+                ptr::null()
             }
-            ptr::null()
-        }
-        Err(e) => {
-            let mut eb = sift_abi::SiftErrBuf::zeroed();
-            e.write_to_buf(&mut eb);
-            key_marks_err_cstr(eb.msg_str())
+            Err(e) => {
+                let mut eb = sift_abi::SiftErrBuf::zeroed();
+                e.write_to_buf(&mut eb);
+                key_marks_err_cstr(eb.msg_str())
+            }
         }
     }
 }
@@ -525,78 +506,72 @@ pub unsafe fn sift_key_marks_open(
 /// # Safety
 /// `km` must point to a valid `SiftKeyMarksC` initialized by `sift_key_marks_open`.
 pub(crate) unsafe fn sift_key_marks_check(km: *const SiftKeyMarksC) -> *const c_char {
-    if km.is_null() {
-        return ptr::null();
-    }
-    // SAFETY: caller guarantees valid `km`.
-    let k = unsafe { &*km };
-    let kb = usize::from(k.key_bytes);
-    let stride = kb * if k.has_hi { 2 } else { 1 };
-    for g in 0..k.ngranules {
-        // SAFETY: `k.base` holds `k.ngranules * stride` readable bytes.
-        let lo = unsafe { slice::from_raw_parts(k.base.add((g as usize) * stride), kb) };
-        let hi = if k.has_hi {
-            // SAFETY: `hi` follows `lo` within the same granule stride.
-            Some(unsafe { slice::from_raw_parts(k.base.add((g as usize) * stride + kb), kb) })
-        } else {
-            None
-        };
-        if let Some(hi_b) = hi
-            && lo > hi_b
-        {
-            return c"a granule's first key is above its last".as_ptr();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if km.is_null() {
+            return ptr::null();
         }
-        if g + 1 < k.ngranules {
-            // SAFETY: `g + 1 < k.ngranules`.
-            let next_lo =
-                unsafe { slice::from_raw_parts(k.base.add(((g + 1) as usize) * stride), kb) };
-            let top = hi.unwrap_or(lo);
-            if top > next_lo {
-                return c"a granule's last key is above the next one's first".as_ptr();
+        let k = &*km;
+        let kb = usize::from(k.key_bytes);
+        let stride = kb * if k.has_hi { 2 } else { 1 };
+        for g in 0..k.ngranules {
+            let lo = slice::from_raw_parts(k.base.add((g as usize) * stride), kb);
+            let hi = if k.has_hi {
+                Some(slice::from_raw_parts(
+                    k.base.add((g as usize) * stride + kb),
+                    kb,
+                ))
+            } else {
+                None
+            };
+            if let Some(hi_b) = hi
+                && lo > hi_b
+            {
+                return c"a granule's first key is above its last".as_ptr();
             }
-        }
-        if k.has_sub {
-            // SAFETY: `k.sub_off` holds `k.ngranules + 1` entries.
-            let (s0, s1) =
-                unsafe { (*k.sub_off.add(g as usize), *k.sub_off.add((g + 1) as usize)) };
-            let nf = s1.saturating_sub(s0);
-            for f in 0..nf {
-                let off = ((s0 + f) as usize) * (k.sub_stride as usize);
-                // SAFETY: `k.sub_base` holds `k.total_sub * k.sub_stride` bytes.
-                // SAFETY: `shi` follows `slo`.
-                let (slo, shi) = unsafe {
-                    (
+            if g + 1 < k.ngranules {
+                let next_lo = slice::from_raw_parts(k.base.add(((g + 1) as usize) * stride), kb);
+                let top = hi.unwrap_or(lo);
+                if top > next_lo {
+                    return c"a granule's last key is above the next one's first".as_ptr();
+                }
+            }
+            if k.has_sub {
+                let (s0, s1) = (*k.sub_off.add(g as usize), *k.sub_off.add((g + 1) as usize));
+                let nf = s1.saturating_sub(s0);
+                for f in 0..nf {
+                    let off = ((s0 + f) as usize) * (k.sub_stride as usize);
+                    let (slo, shi) = (
                         slice::from_raw_parts(k.sub_base.add(off), kb),
                         slice::from_raw_parts(k.sub_base.add(off + kb), kb),
-                    )
-                };
-                if slo > shi {
-                    return c"a sub-granule's first key is above its last".as_ptr();
-                }
-                if f == 0 && slo != lo {
-                    return c"a granule's first sub-granule key does not match its first key"
-                        .as_ptr();
-                }
-                if f + 1 == nf
-                    && let Some(hi_b) = hi
-                    && shi != hi_b
-                {
-                    return c"a granule's last sub-granule key does not match its last key"
-                        .as_ptr();
-                }
-                if f + 1 < nf {
-                    let next_off = ((s0 + f + 1) as usize) * (k.sub_stride as usize);
-                    // SAFETY: `f + 1 < nf`.
-                    let next_slo = unsafe { slice::from_raw_parts(k.sub_base.add(next_off), kb) };
-                    if shi > next_slo {
-                        return c"a sub-granule's last key is above the next sub-granule's first"
+                    );
+                    if slo > shi {
+                        return c"a sub-granule's first key is above its last".as_ptr();
+                    }
+                    if f == 0 && slo != lo {
+                        return c"a granule's first sub-granule key does not match its first key"
                             .as_ptr();
+                    }
+                    if f + 1 == nf
+                        && let Some(hi_b) = hi
+                        && shi != hi_b
+                    {
+                        return c"a granule's last sub-granule key does not match its last key"
+                            .as_ptr();
+                    }
+                    if f + 1 < nf {
+                        let next_off = ((s0 + f + 1) as usize) * (k.sub_stride as usize);
+                        let next_slo = slice::from_raw_parts(k.sub_base.add(next_off), kb);
+                        if shi > next_slo {
+                            return c"a sub-granule's last key is above the next sub-granule's first"
+                            .as_ptr();
+                        }
                     }
                 }
             }
         }
+        ptr::null()
     }
-    ptr::null()
 }
 
 /// # Safety
@@ -647,37 +622,36 @@ pub(crate) unsafe fn sift_key_marks_concat(
     n: i32,
     len: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: `blobs` and `lens` hold `n` valid entries when `n > 0`.
-    let Some(slices) = (unsafe { collect_c_blobs(blobs, lens, n, SiftKeyMarksHdr::WIRE_SIZE) })
-    else {
-        return ptr::null_mut();
-    };
-    let Ok(out_vec) = concat_key_marks(&slices) else {
-        return ptr::null_mut();
-    };
-    // Double-check spec validity if header had invalid ncols/key_bytes.
-    let Ok(hdr) = SiftKeyMarksHdr::decode(&out_vec) else {
-        return ptr::null_mut();
-    };
-    let mut dummy = SiftKeySpec {
-        ncols: hdr.nkey_cols,
-        key_bytes: hdr.key_bytes,
-        cols: [SiftKeyCol::default(); SIFT_KEY_COLS_MAX],
-    };
-    for i in 0..usize::from(hdr.nkey_cols).min(SIFT_KEY_COLS_MAX) {
-        dummy.cols[i].kind = SiftKeyKind::Int8 as u8;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(slices) = collect_c_blobs(blobs, lens, n, SiftKeyMarksHdr::WIRE_SIZE) else {
+            return ptr::null_mut();
+        };
+        let Ok(out_vec) = concat_key_marks(&slices) else {
+            return ptr::null_mut();
+        };
+        // Double-check spec validity if header had invalid ncols/key_bytes.
+        let Ok(hdr) = SiftKeyMarksHdr::decode(&out_vec) else {
+            return ptr::null_mut();
+        };
+        let mut dummy = SiftKeySpec {
+            ncols: hdr.nkey_cols,
+            key_bytes: hdr.key_bytes,
+            cols: [SiftKeyCol::default(); SIFT_KEY_COLS_MAX],
+        };
+        for i in 0..usize::from(hdr.nkey_cols).min(SIFT_KEY_COLS_MAX) {
+            dummy.cols[i].kind = SiftKeyKind::Int8 as u8;
+        }
+        if KeyMarks::verify(&out_vec, &dummy, hdr.ngranules).is_err() {
+            return ptr::null_mut();
+        }
+        let out = host_palloc_copy(&out_vec);
+        if out.is_null() {
+            return ptr::null_mut();
+        }
+        if !len.is_null() {
+            *len = out_vec.len() as u64;
+        }
+        out.cast()
     }
-    if KeyMarks::verify(&out_vec, &dummy, hdr.ngranules).is_err() {
-        return ptr::null_mut();
-    }
-    // SAFETY: allocates output buffer in `CurrentMemoryContext` and copies bytes.
-    let out = unsafe { host_palloc_copy(&out_vec) };
-    if out.is_null() {
-        return ptr::null_mut();
-    }
-    if !len.is_null() {
-        // SAFETY: `len` is valid writable u64.
-        unsafe { *len = out_vec.len() as u64 };
-    }
-    out.cast()
 }

@@ -35,7 +35,7 @@ pub unsafe fn sift_f2a_ent_live(
 #[inline]
 pub unsafe fn sift_f2a_ent_meta_excl_covered(e: *const sift_abi::HostScopeEntity) -> bool {
     let mut a = SiftF2aPgArgs::new(&[3], &[e.cast_mut().cast()]);
-    unsafe { f2a_q(5, &mut a) };
+    f2a_q(5, &mut a);
     a.b[0]
 }
 
@@ -450,8 +450,10 @@ pub unsafe fn sift_f2a_ent_added_months(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let a = SiftF2aPgArgs::new(&[16], &[e.cast_mut().cast(), months_out.cast()]).signed(&[key]);
-    unsafe { *months_out = ptr::null() };
-    unsafe { f2a_op_u32(13, a, 2, n_out, err) }
+    unsafe {
+        *months_out = ptr::null();
+        f2a_op_u32(13, a, 2, n_out, err)
+    }
 }
 
 #[inline]

@@ -131,26 +131,24 @@ pub(crate) unsafe fn sift_rs_lineage_gmap_is_concat(
     view: *const CSiftCompactLineageView,
     out_ok: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `view` is valid per caller contract.
-    let ok = if let Some(v) = unsafe { view.as_ref() } {
-        // SAFETY: slice pointers match `v.hdr` counts.
-        let srcs: Vec<CompactLineageSrc> = unsafe { opt_slice(v.sources, v.hdr.nsources as usize) }
-            .iter()
-            .map(to_src_rs)
-            .collect();
-        // SAFETY: slice pointers match `v.hdr` counts.
-        let grans: Vec<CompactLineageGran> =
-            unsafe { opt_slice(v.grans, v.hdr.ngranules as usize) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ok = if let Some(v) = view.as_ref() {
+            let srcs: Vec<CompactLineageSrc> = opt_slice(v.sources, v.hdr.nsources as usize)
+                .iter()
+                .map(to_src_rs)
+                .collect();
+            let grans: Vec<CompactLineageGran> = opt_slice(v.grans, v.hdr.ngranules as usize)
                 .iter()
                 .map(to_gran_rs)
                 .collect();
-        lineage_gmap_is_concat(v.hdr.flags, &srcs, &grans)
-    } else {
-        false
-    };
-    // SAFETY: `out_ok` is writable.
-    unsafe { out_ok.write(ok) };
-    Ok(())
+            lineage_gmap_is_concat(v.hdr.flags, &srcs, &grans)
+        } else {
+            false
+        };
+        out_ok.write(ok);
+        Ok(())
+    }
 }
 
 /// Looks up the dictionary remap slice for `(src_idx, leaf)` in a `SiftCompactLineageView`.
@@ -166,39 +164,33 @@ pub(crate) unsafe fn sift_rs_lineage_dict_map(
     ncodes_out: *mut u32,
     codes_ptr_out: *mut *const u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: output pointers are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         unmapped_out.write(false);
         ncodes_out.write(0);
         codes_ptr_out.write(ptr::null());
-    }
-    // SAFETY: `view` is valid when non-null.
-    let Some(v) = (unsafe { view.as_ref() }) else {
-        return Ok(());
-    };
-    // SAFETY: arrays match `v.hdr` counts.
-    let srcs: Vec<CompactLineageSrc> = unsafe { opt_slice(v.sources, v.hdr.nsources as usize) }
-        .iter()
-        .map(to_src_rs)
-        .collect();
-    // SAFETY: arrays match `v.hdr` counts.
-    let dicts: Vec<CompactLineageDict> = unsafe { opt_slice(v.dicts, v.hdr.ndicts as usize) }
-        .iter()
-        .map(to_dict_rs)
-        .collect();
-    match lineage_dict_map_lookup(v.hdr.flags, &srcs, &dicts, src_idx, leaf, v.legacy_join) {
-        DictMapLookup::Identity => {}
-        DictMapLookup::Unmapped => {
-            // SAFETY: `unmapped_out` is writable.
-            unsafe { unmapped_out.write(true) };
-        }
-        DictMapLookup::Mapped { off, ncodes } => {
-            // SAFETY: `v.codes` holds at least `off + ncodes` elements.
-            unsafe {
+
+        let Some(v) = view.as_ref() else {
+            return Ok(());
+        };
+        let srcs: Vec<CompactLineageSrc> = opt_slice(v.sources, v.hdr.nsources as usize)
+            .iter()
+            .map(to_src_rs)
+            .collect();
+        let dicts: Vec<CompactLineageDict> = opt_slice(v.dicts, v.hdr.ndicts as usize)
+            .iter()
+            .map(to_dict_rs)
+            .collect();
+        match lineage_dict_map_lookup(v.hdr.flags, &srcs, &dicts, src_idx, leaf, v.legacy_join) {
+            DictMapLookup::Identity => {}
+            DictMapLookup::Unmapped => {
+                unmapped_out.write(true);
+            }
+            DictMapLookup::Mapped { off, ncodes } => {
                 ncodes_out.write(ncodes);
                 codes_ptr_out.write(v.codes.add(off as usize));
             }
         }
+        Ok(())
     }
-    Ok(())
 }

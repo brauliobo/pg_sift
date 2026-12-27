@@ -41,7 +41,7 @@ unsafe fn read_fc_text_arg(
     Ok(buf)
 }
 
-unsafe fn append_str(si: &mut CStringInfoData, s: &[u8]) {
+fn append_str(si: &mut CStringInfoData, s: &[u8]) {
     // SAFETY: appends `s` bytes to PG `StringInfo`.
     unsafe {
         appendBinaryStringInfo(

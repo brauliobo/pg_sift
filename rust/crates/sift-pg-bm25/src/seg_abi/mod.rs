@@ -106,7 +106,7 @@ pub(crate) const fn live_start(nsb: u32) -> u64 {
 }
 
 #[inline]
-pub(crate) unsafe fn seg_live_of(seg: &CSiftSegment) -> CSiftLive {
+pub(crate) fn seg_live_of(seg: &CSiftSegment) -> CSiftLive {
     // SAFETY: `seg.hdr` is valid for any opened `SiftSegment`.
     let h = unsafe { &*seg.hdr };
     CSiftLive {

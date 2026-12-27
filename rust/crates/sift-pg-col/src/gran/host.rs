@@ -200,9 +200,7 @@ pub unsafe fn sift_r3_f2_icontains_utf8_try(
     out: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *out = crate::host::f2::sift_f2_icontains_utf8(collid, nd.cast(), s, len);
-    }
+    unsafe { *out = crate::host::f2::sift_f2_icontains_utf8(collid, nd.cast(), s, len) };
     SiftStatus::Ok
 }
 #[inline]
@@ -212,9 +210,7 @@ pub unsafe fn sift_r3_f2_str_verdict_try(
     len: u32,
     out: &mut c_int,
 ) {
-    unsafe {
-        *out = crate::host::f2::sift_f2_str_verdict(p.cast(), s, len) as c_int;
-    }
+    unsafe { *out = crate::host::f2::sift_f2_str_verdict(p.cast(), s, len) as c_int };
 }
 #[inline]
 pub unsafe fn sift_r3_f2_str_pred_try(
@@ -223,9 +219,7 @@ pub unsafe fn sift_r3_f2_str_pred_try(
     len: u32,
     out: &mut bool,
 ) {
-    unsafe {
-        *out = crate::host::f2::sift_f2_str_pred(p.cast(), s, len);
-    }
+    unsafe { *out = crate::host::f2::sift_f2_str_pred(p.cast(), s, len) };
 }
 
 // Keep `CColIn` imported cleanly if needed by future wrappers.

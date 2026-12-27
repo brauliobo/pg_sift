@@ -52,13 +52,13 @@ use super::cache::{
 pub(super) use sift_pg_base::abi::consts::SIFT_BUDGET_HASH_MEM;
 
 #[inline]
-unsafe fn pull_untouched(ctx: &CTwoPreaggCtx) -> bool {
+fn pull_untouched(ctx: &CTwoPreaggCtx) -> bool {
     // SAFETY: `ctx.u` and `ctx.u->stats` are valid.
     !ctx.progress.used_fallback && unsafe { (*(*ctx.u).stats).grans_preagg == ctx.progress.grans0 }
 }
 
 #[inline]
-unsafe fn can_bail(ctx: &CTwoPreaggCtx, include_data_rejected: bool, include_pair: bool) -> bool {
+fn can_bail(ctx: &CTwoPreaggCtx, include_data_rejected: bool, include_pair: bool) -> bool {
     if ctx.ext.is_null() {
         return false;
     }
@@ -139,21 +139,21 @@ pub unsafe extern "C" fn sift_rs_two_solo_probe_cb(
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _ = {
-        let _f = || {
-            if !arg.is_null() && !o.is_null() {
-                // SAFETY: checked non-null.
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _ = {
+            let _f = || {
+                if !arg.is_null() && !o.is_null() {
                     let desc = &*(*o).desc.cast::<CSiftPartDesc>();
                     let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg((*o).rel);
                     probe_one(&mut *arg.cast::<CTwoPreaggCtx>(), o, no_emb, err);
                 }
-            }
-            Ok(())
+                Ok(())
+            };
+            crate::guard::run_ffi(err, _f)
         };
-        unsafe { crate::guard::run_ffi(err, _f) }
-    };
-    err_status(err)
+        err_status(err)
+    }
 }
 
 pub(super) unsafe fn two_preagg_pull(
@@ -334,9 +334,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
                 } else {
                     ptr::null()
                 };
-                if !used_fallback.is_null() {
-                    *used_fallback = false;
-                }
+                sift_pg_base::guard::write_opt(used_fallback, false);
                 let mut run = Box::<CTwoUnRun>::new(core::mem::zeroed());
                 let mut ctx = Box::<CTwoPreaggCtx>::new(core::mem::zeroed());
                 let mut init_ok = false;
@@ -494,10 +492,7 @@ pub(super) fn ctx_month_plans_equal(a: &CTwoPreaggCtx, b: &CTwoPreaggCtx) -> boo
     }
 }
 
-pub(super) unsafe fn shared_disable_deferred(
-    sh: &mut TwoSharedScanState,
-    any_partial: bool,
-) -> bool {
+pub(super) fn shared_disable_deferred(sh: &mut TwoSharedScanState, any_partial: bool) -> bool {
     sh.deferred_stream = false;
     // SAFETY: `sh.ctxs` covers `sh.narms`.
     unsafe {

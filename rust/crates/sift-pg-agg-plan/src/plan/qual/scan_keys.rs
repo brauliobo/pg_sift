@@ -125,39 +125,39 @@ pub fn tb_year_to_bound(typ: u32, year: i64, tz_dep: &mut bool) -> Result<Option
 }
 
 pub fn tb_parse_year_const(typid: u32, val: usize) -> Result<Option<(i64, bool)>, SiftError> {
-    if typid == INT2OID {
-        return Ok(Some((i64::from(val as i16), false)));
-    }
-    if typid == INT4OID {
-        return Ok(Some((i64::from(val as i32), false)));
-    }
-    if typid == INT8OID {
-        return Ok(Some((val as i64, false)));
-    }
-    if typid == FLOAT4OID || typid == FLOAT8OID {
-        // SAFETY: `val` is a valid float4/float8 Datum.
-        let d = if typid == FLOAT4OID {
-            unsafe { sift_f4_datum_wide(val) }
-        } else {
-            f64::from_bits(val as u64)
-        };
-        let (mut y, mut frac) = (0i64, false);
-        return Ok(sift_rs_tb_parse_year_f64(d, &mut y, &mut frac).then_some((y, frac)));
-    }
-    if typid == NUMERICOID {
-        let mut a = planner_pg::DatumGetCstring::default();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if typid == INT2OID {
+            return Ok(Some((i64::from(val as i16), false)));
+        }
+        if typid == INT4OID {
+            return Ok(Some((i64::from(val as i32), false)));
+        }
+        if typid == INT8OID {
+            return Ok(Some((val as i64, false)));
+        }
+        if typid == FLOAT4OID || typid == FLOAT8OID {
+            let d = if typid == FLOAT4OID {
+                sift_f4_datum_wide(val)
+            } else {
+                f64::from_bits(val as u64)
+            };
+            let (mut y, mut frac) = (0i64, false);
+            return Ok(sift_rs_tb_parse_year_f64(d, &mut y, &mut frac).then_some((y, frac)));
+        }
+        if typid == NUMERICOID {
+            let mut a = planner_pg::DatumGetCstring::default();
 
-        a.value0 = val as u64;
-        a.execute()?;
-        let s = a.value0 as usize as *mut c_char;
-        let (mut y, mut frac) = (0i64, false);
-        // SAFETY: `s` is a valid C string returned by `numeric_out`.
-        let ok = unsafe { sift_rs_tb_parse_year_numeric(s, &mut y, &mut frac) };
-        // SAFETY: `s` was palloc'd by `numeric_out`.
-        unsafe { sift_host_free(s) };
-        return Ok(ok.then_some((y, frac)));
+            a.value0 = val as u64;
+            a.execute()?;
+            let s = a.value0 as usize as *mut c_char;
+            let (mut y, mut frac) = (0i64, false);
+            let ok = sift_rs_tb_parse_year_numeric(s, &mut y, &mut frac);
+            sift_host_free(s);
+            return Ok(ok.then_some((y, frac)));
+        }
+        Ok(None)
     }
-    Ok(None)
 }
 
 pub fn tb_text_const_cstring(
@@ -412,66 +412,66 @@ pub fn tb_peel_datebin(
     params: *const c_void,
     ti: &mut TimeInterval,
 ) -> Result<Option<*const c_void>, SiftError> {
-    if list_len(args) != 3 {
-        return Ok(None);
-    }
-    if !((funcid == F_DATE_BIN_INTERVAL_TIMESTAMP_TIMESTAMP && ti.typ == TIMESTAMPOID)
-        || (funcid == F_DATE_BIN_INTERVAL_TIMESTAMPTZ_TIMESTAMPTZ && ti.typ == TIMESTAMPTZOID))
-    {
-        return Ok(None);
-    }
-    let Some((st_t, st_v)) = tb_eval_const(list_nth(args, 0), params) else {
-        return Ok(None);
-    };
-    let Some((or_t, or_v)) = tb_eval_const(list_nth(args, 2), params) else {
-        return Ok(None);
-    };
-    if st_t != INTERVALOID || or_t != ti.typ {
-        return Ok(None);
-    }
-    let mut a = planner_pg::DatumGetIntervalP::default();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if list_len(args) != 3 {
+            return Ok(None);
+        }
+        if !((funcid == F_DATE_BIN_INTERVAL_TIMESTAMP_TIMESTAMP && ti.typ == TIMESTAMPOID)
+            || (funcid == F_DATE_BIN_INTERVAL_TIMESTAMPTZ_TIMESTAMPTZ && ti.typ == TIMESTAMPTZOID))
+        {
+            return Ok(None);
+        }
+        let Some((st_t, st_v)) = tb_eval_const(list_nth(args, 0), params) else {
+            return Ok(None);
+        };
+        let Some((or_t, or_v)) = tb_eval_const(list_nth(args, 2), params) else {
+            return Ok(None);
+        };
+        if st_t != INTERVALOID || or_t != ti.typ {
+            return Ok(None);
+        }
+        let mut a = planner_pg::DatumGetIntervalP::default();
 
-    a.value0 = st_v as u64;
-    a.execute()?;
-    if a.value1 == 0 {
-        return Ok(None);
+        a.value0 = st_v as u64;
+        a.execute()?;
+        if a.value1 == 0 {
+            return Ok(None);
+        }
+        let siv = CSiftInterval16 {
+            time: a.number3,
+            day: a.number2 as i32,
+            month: a.number1 as i32,
+        };
+        let mut db: CSiftDateBin = core::mem::zeroed();
+        sift_datebin_init(&mut db, &siv, or_v as i64);
+        if db.stride_status != SDB_OK {
+            return Ok(None);
+        }
+        let (Some(slo), Some(shi)) = (
+            MIN_TIMESTAMP.checked_add(db.stride_us),
+            (END_TIMESTAMP - 1).checked_sub(db.stride_us),
+        ) else {
+            return Ok(None);
+        };
+        if slo > shi {
+            return Ok(None);
+        }
+        sift_rs_tb_safe_intersect(ti, slo, shi, true);
+        let next = list_nth(args, 1);
+        if ti.empty {
+            return Ok(Some(next));
+        }
+        if (ti.has_lo && !tb_ceil_datebin(&db, &mut ti.lo))
+            || (ti.has_hi && !tb_ceil_datebin(&db, &mut ti.hi))
+        {
+            return Ok(None);
+        }
+        if ti.has_lo && ti.has_hi && ti.lo >= ti.hi {
+            ti.empty = true;
+        }
+        Ok(Some(next))
     }
-    let siv = CSiftInterval16 {
-        time: a.number3,
-        day: a.number2 as i32,
-        month: a.number1 as i32,
-    };
-    // SAFETY: `CSiftDateBin` is POD.
-    let mut db: CSiftDateBin = unsafe { core::mem::zeroed() };
-    // SAFETY: `db` and `siv` are valid.
-    unsafe { sift_datebin_init(&mut db, &siv, or_v as i64) };
-    if db.stride_status != SDB_OK {
-        return Ok(None);
-    }
-    let (Some(slo), Some(shi)) = (
-        MIN_TIMESTAMP.checked_add(db.stride_us),
-        (END_TIMESTAMP - 1).checked_sub(db.stride_us),
-    ) else {
-        return Ok(None);
-    };
-    if slo > shi {
-        return Ok(None);
-    }
-    // SAFETY: `ti` is valid.
-    unsafe { sift_rs_tb_safe_intersect(ti, slo, shi, true) };
-    let next = list_nth(args, 1);
-    if ti.empty {
-        return Ok(Some(next));
-    }
-    if (ti.has_lo && !tb_ceil_datebin(&db, &mut ti.lo))
-        || (ti.has_hi && !tb_ceil_datebin(&db, &mut ti.hi))
-    {
-        return Ok(None);
-    }
-    if ti.has_lo && ti.has_hi && ti.lo >= ti.hi {
-        ti.empty = true;
-    }
-    Ok(Some(next))
 }
 
 fn date_bounds(

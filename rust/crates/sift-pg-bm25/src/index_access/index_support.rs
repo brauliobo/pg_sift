@@ -185,7 +185,7 @@ pub(super) unsafe fn attach_queue(shared: *mut c_void, endpoint: QueueEndpoint) 
     }
 }
 
-unsafe fn queue_error(message: &CStr) {
+fn queue_error(message: &CStr) {
     let mut err = SiftErrBuf::zeroed();
     unsafe {
         check_st(
@@ -197,7 +197,7 @@ unsafe fn queue_error(message: &CStr) {
 
 pub(super) unsafe fn send_range(queue: *mut c_void, bytes: &[u8]) {
     if unsafe { shm_mq_send(queue, bytes.len(), bytes.as_ptr().cast(), false, true) } != 0 {
-        unsafe { queue_error(c"posting range receiver detached") };
+        queue_error(c"posting range receiver detached");
     }
 }
 

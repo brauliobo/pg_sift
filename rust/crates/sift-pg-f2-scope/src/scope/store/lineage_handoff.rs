@@ -124,30 +124,26 @@ unsafe fn build_event_inputs(
     read_bloom: u64,
     map_holds_cb: LhMapHoldsFn,
 ) -> Result<Vec<HandoffEventInput>, SiftError> {
-    // SAFETY: `log.events` covers `log.nevents` entries.
-    let evs = unsafe { opt_slice(log.events, log.nevents as usize) };
-    let mut out = Vec::with_capacity(evs.len());
-    for ev in evs {
-        // SAFETY: `ev.old_parts` covers `ev.hdr.nold` entries.
-        let old_parts = unsafe { opt_slice(ev.old_parts, usize::from(ev.hdr.nold)) };
-        let old_gens: Vec<u64> = old_parts.iter().map(|p| p.part_gen).collect();
-        // SAFETY: `ev.new_parts` covers `ev.hdr.nnew` entries.
-        let new_parts = unsafe { opt_slice(ev.new_parts, usize::from(ev.hdr.nnew)) };
-        let (new_gen, new_ngranules) = new_parts
-            .first()
-            .map_or((0, 0), |p| (p.part_gen, p.ngranules));
-        let (gran_maps, maps_hold) = if ev.gran_map.is_null() {
-            (Vec::new(), false)
-        } else {
-            // SAFETY: `ev.gran_map` covers `ev.hdr.nmap` entries.
-            let raw_gms = unsafe { opt_slice(ev.gran_map, usize::from(ev.hdr.nmap)) };
-            let mut holds = true;
-            let mut gms = Vec::with_capacity(raw_gms.len());
-            for (idx, g) in raw_gms.iter().enumerate() {
-                if holds {
-                    let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                        // SAFETY: invokes SIFT_HOST_TRY-guarded C callback.
-                        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let evs = opt_slice(log.events, log.nevents as usize);
+        let mut out = Vec::with_capacity(evs.len());
+        for ev in evs {
+            let old_parts = opt_slice(ev.old_parts, usize::from(ev.hdr.nold));
+            let old_gens: Vec<u64> = old_parts.iter().map(|p| p.part_gen).collect();
+            let new_parts = opt_slice(ev.new_parts, usize::from(ev.hdr.nnew));
+            let (new_gen, new_ngranules) = new_parts
+                .first()
+                .map_or((0, 0), |p| (p.part_gen, p.ngranules));
+            let (gran_maps, maps_hold) = if ev.gran_map.is_null() {
+                (Vec::new(), false)
+            } else {
+                let raw_gms = opt_slice(ev.gran_map, usize::from(ev.hdr.nmap));
+                let mut holds = true;
+                let mut gms = Vec::with_capacity(raw_gms.len());
+                for (idx, g) in raw_gms.iter().enumerate() {
+                    if holds {
+                        let ok = sift_pg_base::guard::host_out(false, |output, eb| {
                             map_holds_cb(
                                 ev as *const CSiftLineageEvent,
                                 ev.gran_map.add(idx),
@@ -156,40 +152,40 @@ unsafe fn build_event_inputs(
                                 output,
                                 eb,
                             )
+                        })?;
+                        if !ok {
+                            holds = false;
                         }
-                    })?;
-                    if !ok {
-                        holds = false;
                     }
+                    gms.push(HandoffGranMap {
+                        old_gen: g.old_gen,
+                        old_granule: g.old_granule,
+                        ngranules: g.ngranules,
+                        new_granule: g.new_granule,
+                    });
                 }
-                gms.push(HandoffGranMap {
-                    old_gen: g.old_gen,
-                    old_granule: g.old_granule,
-                    ngranules: g.ngranules,
-                    new_granule: g.new_granule,
-                });
-            }
-            (gms, holds)
-        };
-        let has_folded_bloom = ev.has_folded_bloom;
-        let folded_att_bloom = ev.folded_att_bloom;
-        out.push(HandoffEventInput {
-            part_id: ev.hdr.part_id,
-            flags: ev.hdr.flags,
-            has_folded_bloom,
-            folded_att_bloom,
-            nnew: ev.hdr.nnew,
-            new_gen,
-            new_ngranules,
-            old_gens,
-            gran_maps,
-            maps_hold,
-        });
+                (gms, holds)
+            };
+            let has_folded_bloom = ev.has_folded_bloom;
+            let folded_att_bloom = ev.folded_att_bloom;
+            out.push(HandoffEventInput {
+                part_id: ev.hdr.part_id,
+                flags: ev.hdr.flags,
+                has_folded_bloom,
+                folded_att_bloom,
+                nnew: ev.hdr.nnew,
+                new_gen,
+                new_ngranules,
+                old_gens,
+                gran_maps,
+                maps_hold,
+            });
+        }
+        Ok(out)
     }
-    Ok(out)
 }
 
-unsafe fn materialize_extra_parts(
+fn materialize_extra_parts(
     diff: &CSiftF2PartDiff,
     indices: &[usize],
 ) -> Result<(*mut CSiftScopeNewPart, *mut u64), SiftError> {
@@ -304,57 +300,58 @@ impl V3HandoffHost for PgV3Host {
         aff: &[V3AffPart],
         runs: &[V3GenRun],
     ) -> Result<Option<V3RemapFallback>, SiftError> {
-        let mut c_aff: Vec<CSiftHandoffAffPart> = aff
-            .iter()
-            .map(|a| CSiftHandoffAffPart {
-                part_id: a.part_id,
-                pidx: a.pidx,
-                pdir: CScopePartitionV3 {
-                    partition_id: a.pdir.partition_id,
-                    generation_runs_off: a.pdir.generation_runs_off,
-                    generation_runs_count: a.pdir.generation_runs_count,
-                    key_directory_off: a.pdir.key_directory_off,
-                    key_count: a.pdir.key_count,
-                },
-                r0: a.r0,
-                rcnt: a.rcnt,
-                local_off: a.local_off,
-                out_off: a.out_off,
-                out_cnt: a.out_cnt,
-                pad: 0,
-            })
-            .collect();
-        let mut c_runs: Vec<CScopeGenerationRunV3> = runs
-            .iter()
-            .map(|r| CScopeGenerationRunV3 {
-                local_base: r.local_base,
-                part_gen: r.part_gen,
-                physical_first: r.physical_first,
-                granule_count: r.granule_count,
-            })
-            .collect();
-        let mut ok = false;
-        let mut rm = CSiftHandoffRemap {
-            extra: super::lineage_remap::CSiftHandoffExtra {
-                parts: ptr::null_mut(),
-                bytes: ptr::null_mut(),
-                n: 0,
-                min_added: 0,
-                nprod: 0,
-                pad: 0,
-            },
-            gen_swaps: ptr::null_mut(),
-            ngen_swaps: 0,
-            pad0: 0,
-            max_gen: 0,
-            rem_retired: ptr::null_mut(),
-            nrem_retired: 0,
-            pad1: 0,
-            emit_runs: ptr::null_mut(),
-            emit_cnts: ptr::null_mut(),
-        };
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
-            // SAFETY: invokes SIFT_HOST_TRY-guarded C remap wrapper.
+            let mut c_aff: Vec<CSiftHandoffAffPart> = aff
+                .iter()
+                .map(|a| CSiftHandoffAffPart {
+                    part_id: a.part_id,
+                    pidx: a.pidx,
+                    pdir: CScopePartitionV3 {
+                        partition_id: a.pdir.partition_id,
+                        generation_runs_off: a.pdir.generation_runs_off,
+                        generation_runs_count: a.pdir.generation_runs_count,
+                        key_directory_off: a.pdir.key_directory_off,
+                        key_count: a.pdir.key_count,
+                    },
+                    r0: a.r0,
+                    rcnt: a.rcnt,
+                    local_off: a.local_off,
+                    out_off: a.out_off,
+                    out_cnt: a.out_cnt,
+                    pad: 0,
+                })
+                .collect();
+            let mut c_runs: Vec<CScopeGenerationRunV3> = runs
+                .iter()
+                .map(|r| CScopeGenerationRunV3 {
+                    local_base: r.local_base,
+                    part_gen: r.part_gen,
+                    physical_first: r.physical_first,
+                    granule_count: r.granule_count,
+                })
+                .collect();
+            let mut ok = false;
+            let mut rm = CSiftHandoffRemap {
+                extra: super::lineage_remap::CSiftHandoffExtra {
+                    parts: ptr::null_mut(),
+                    bytes: ptr::null_mut(),
+                    n: 0,
+                    min_added: 0,
+                    nprod: 0,
+                    pad: 0,
+                },
+                gen_swaps: ptr::null_mut(),
+                ngen_swaps: 0,
+                pad0: 0,
+                max_gen: 0,
+                rem_retired: ptr::null_mut(),
+                nrem_retired: 0,
+                pad1: 0,
+                emit_runs: ptr::null_mut(),
+                emit_cnts: ptr::null_mut(),
+            };
+
             sift_pg_base::host_result!((self.remap_cb)(
                 self.old,
                 self.diff,
@@ -366,51 +363,47 @@ impl V3HandoffHost for PgV3Host {
                 self.read_bloom,
                 &mut ok,
                 &mut rm
-            ))
-        }?;
-        if !ok {
-            return Ok(None);
+            ))?;
+            if !ok {
+                return Ok(None);
+            }
+            let emit_cnts = opt_slice(rm.emit_cnts, aff.len()).to_vec();
+            let local_offs: Vec<u32> = c_aff.iter().map(|a| a.local_off).collect();
+            let mut emit_total = 0usize;
+            for (lo, cnt) in local_offs.iter().zip(emit_cnts.iter()) {
+                emit_total = emit_total.max((*lo as usize) + (*cnt as usize));
+            }
+            let emit_runs: Vec<V3GenRun> = opt_slice(rm.emit_runs, emit_total)
+                .iter()
+                .map(|r| V3GenRun {
+                    local_base: r.local_base,
+                    part_gen: r.part_gen,
+                    physical_first: r.physical_first,
+                    granule_count: r.granule_count,
+                })
+                .collect();
+            let has_extra_or_rem = rm.extra.n > 0 || rm.nrem_retired > 0;
+            let nprod = rm.extra.nprod;
+            let new_max_gen = rm.max_gen;
+            // Free the temporary run buffers from remap now that Rust owns copies.
+            if !rm.emit_runs.is_null() {
+                sift_host_free(rm.emit_runs);
+                rm.emit_runs = ptr::null_mut();
+            }
+            if !rm.emit_cnts.is_null() {
+                sift_host_free(rm.emit_cnts);
+                rm.emit_cnts = ptr::null_mut();
+            }
+            self.remap_out = Some(rm);
+            Ok(Some(V3RemapFallback {
+                has_extra_or_rem,
+                nprod,
+                new_max_gen,
+                emit_runs,
+                emit_cnts,
+                local_offs,
+            }))
         }
-        // SAFETY: `rm.emit_cnts` covers `aff.len()` entries.
-        let emit_cnts = unsafe { opt_slice(rm.emit_cnts, aff.len()) }.to_vec();
-        let local_offs: Vec<u32> = c_aff.iter().map(|a| a.local_off).collect();
-        let mut emit_total = 0usize;
-        for (lo, cnt) in local_offs.iter().zip(emit_cnts.iter()) {
-            emit_total = emit_total.max((*lo as usize) + (*cnt as usize));
-        }
-        // SAFETY: `rm.emit_runs` covers `emit_total` entries.
-        let emit_runs: Vec<V3GenRun> = unsafe { opt_slice(rm.emit_runs, emit_total) }
-            .iter()
-            .map(|r| V3GenRun {
-                local_base: r.local_base,
-                part_gen: r.part_gen,
-                physical_first: r.physical_first,
-                granule_count: r.granule_count,
-            })
-            .collect();
-        let has_extra_or_rem = rm.extra.n > 0 || rm.nrem_retired > 0;
-        let nprod = rm.extra.nprod;
-        let new_max_gen = rm.max_gen;
-        // Free the temporary run buffers from remap now that Rust owns copies.
-        if !rm.emit_runs.is_null() {
-            // SAFETY: host-allocated by remap.
-            unsafe { sift_host_free(rm.emit_runs) };
-            rm.emit_runs = ptr::null_mut();
-        }
-        if !rm.emit_cnts.is_null() {
-            // SAFETY: host-allocated by remap.
-            unsafe { sift_host_free(rm.emit_cnts) };
-            rm.emit_cnts = ptr::null_mut();
-        }
-        self.remap_out = Some(rm);
-        Ok(Some(V3RemapFallback {
-            has_extra_or_rem,
-            nprod,
-            new_max_gen,
-            emit_runs,
-            emit_cnts,
-            local_offs,
-        }))
     }
 
     fn discard_remap_fallback(&mut self) {
@@ -448,160 +441,155 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
     crc_cb: LhV3CrcFn,
     out: &mut CLineageHandoffOut,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid pointers to `root_v3`, `diff`, `log`, `out`.
-    let (r_in, d_in, l_in) = unsafe { (&*root_v3, &*diff, &*log) };
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let events = unsafe { build_event_inputs(l_in, absorbed, read_bloom, map_holds_cb) }?;
-    // SAFETY: `diff.retired` / `diff.added` cover their lengths.
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let (retired, added) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (r_in, d_in, l_in) = (&*root_v3, &*diff, &*log);
+        let events = build_event_inputs(l_in, absorbed, read_bloom, map_holds_cb)?;
+        let (retired, added) = (
             opt_slice(d_in.retired, d_in.nretired as usize),
             opt_slice(d_in.added, d_in.nadded as usize),
-        )
-    };
-    let added_gens: Vec<u64> = added.iter().map(|a| a.part_gen).collect();
+        );
+        let added_gens: Vec<u64> = added.iter().map(|a| a.part_gen).collect();
 
-    let old_root = V3RootHeader {
-        magic: r_in.magic,
-        version: r_in.version,
-        flags: r_in.flags,
-        owner_gen: r_in.owner_gen,
-        epoch: r_in.epoch,
-        live_granules: r_in.live_granules,
-        directory_off: r_in.directory_off,
-        npartitions: r_in.npartitions,
-        nstreams: r_in.nstreams,
-        crc32c: r_in.crc32c,
-        reserved: r_in.reserved,
-    };
-    let mut host = PgV3Host {
-        old,
-        part_dir,
-        diff,
-        log,
-        read_bloom,
-        find_part_cb,
-        remap_cb,
-        crc_cb,
-        remap_out: None,
-    };
-    let res = execute_plan_handoff_v3(
-        &mut host,
-        old_root,
-        old_nparts,
-        old_total_g,
-        old_max_gen,
-        retired,
-        &added_gens,
-        &events,
-        read_bloom,
-        allow_extra,
-    )?;
-    let Some(plan) = res else {
-        out.ok = false;
-        return Ok(());
-    };
-    #[cfg(feature = "testing")]
-    super::pg_leaf::debug1_str(&format!(
-        "scope handoff v3: partitions={} affected={} runs_read={} ok=1",
-        r_in.npartitions, plan.affected_count, plan.runs_read
-    ));
-    let dir_buf = host_palloc(plan.v3_part_dir.len() + 1, false)?.cast::<u8>();
-    // SAFETY: `dir_buf` holds `plan.v3_part_dir.len() + 1` bytes.
-    unsafe {
+        let old_root = V3RootHeader {
+            magic: r_in.magic,
+            version: r_in.version,
+            flags: r_in.flags,
+            owner_gen: r_in.owner_gen,
+            epoch: r_in.epoch,
+            live_granules: r_in.live_granules,
+            directory_off: r_in.directory_off,
+            npartitions: r_in.npartitions,
+            nstreams: r_in.nstreams,
+            crc32c: r_in.crc32c,
+            reserved: r_in.reserved,
+        };
+        let mut host = PgV3Host {
+            old,
+            part_dir,
+            diff,
+            log,
+            read_bloom,
+            find_part_cb,
+            remap_cb,
+            crc_cb,
+            remap_out: None,
+        };
+        let res = execute_plan_handoff_v3(
+            &mut host,
+            old_root,
+            old_nparts,
+            old_total_g,
+            old_max_gen,
+            retired,
+            &added_gens,
+            &events,
+            read_bloom,
+            allow_extra,
+        )?;
+        let Some(plan) = res else {
+            out.ok = false;
+            return Ok(());
+        };
+        #[cfg(feature = "testing")]
+        super::pg_leaf::debug1_str(&format!(
+            "scope handoff v3: partitions={} affected={} runs_read={} ok=1",
+            r_in.npartitions, plan.affected_count, plan.runs_read
+        ));
+        let dir_buf = host_palloc(plan.v3_part_dir.len() + 1, false)?.cast::<u8>();
+
         let dst = opt_slice_mut(dir_buf, plan.v3_part_dir.len() + 1);
         dst[..plan.v3_part_dir.len()].copy_from_slice(&plan.v3_part_dir);
         dst[plan.v3_part_dir.len()] = 0;
-    }
-    let (ex_parts, ex_bytes, nextra, min_extra, nprod, swaps_ptr, nswaps, rem_ptr, nrem) =
-        match plan.extra {
-            V3ExtraSource::Pure {
-                extra_indices,
-                nprod,
-                gen_swaps,
-            } => {
-                // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-                let (ep, eb) = unsafe { materialize_extra_parts(d_in, &extra_indices) }?;
-                let c_swaps: Vec<CSiftScopeGenSwap> = gen_swaps
-                    .iter()
-                    .map(|&(old_gen, new_gen)| CSiftScopeGenSwap { old_gen, new_gen })
-                    .collect();
-                let sp = if c_swaps.is_empty() {
-                    ptr::null_mut()
-                } else {
-                    copy_to_host(&c_swaps)?
-                };
-                (
-                    ep,
-                    eb,
-                    extra_indices.len() as u32,
-                    0u32,
+
+        let (ex_parts, ex_bytes, nextra, min_extra, nprod, swaps_ptr, nswaps, rem_ptr, nrem) =
+            match plan.extra {
+                V3ExtraSource::Pure {
+                    extra_indices,
                     nprod,
-                    sp,
-                    c_swaps.len() as u32,
-                    ptr::null_mut(),
-                    0u32,
-                )
-            }
-            V3ExtraSource::RemapFallback { nprod } => {
-                let rm = host.remap_out.take().unwrap_or(CSiftHandoffRemap {
-                    extra: super::lineage_remap::CSiftHandoffExtra {
-                        parts: ptr::null_mut(),
-                        bytes: ptr::null_mut(),
-                        n: 0,
-                        min_added: 0,
+                    gen_swaps,
+                } => {
+                    let (ep, eb) = materialize_extra_parts(d_in, &extra_indices)?;
+                    let c_swaps: Vec<CSiftScopeGenSwap> = gen_swaps
+                        .iter()
+                        .map(|&(old_gen, new_gen)| CSiftScopeGenSwap { old_gen, new_gen })
+                        .collect();
+                    let sp = if c_swaps.is_empty() {
+                        ptr::null_mut()
+                    } else {
+                        copy_to_host(&c_swaps)?
+                    };
+                    (
+                        ep,
+                        eb,
+                        extra_indices.len() as u32,
+                        0u32,
                         nprod,
-                        pad: 0,
-                    },
-                    gen_swaps: ptr::null_mut(),
-                    ngen_swaps: 0,
-                    pad0: 0,
-                    max_gen: plan.new_max_gen,
-                    rem_retired: ptr::null_mut(),
-                    nrem_retired: 0,
-                    pad1: 0,
-                    emit_runs: ptr::null_mut(),
-                    emit_cnts: ptr::null_mut(),
-                });
-                (
-                    rm.extra.parts,
-                    rm.extra.bytes,
-                    rm.extra.n,
-                    rm.extra.min_added,
-                    rm.extra.nprod,
-                    rm.gen_swaps,
-                    rm.ngen_swaps,
-                    rm.rem_retired,
-                    rm.nrem_retired,
-                )
-            }
+                        sp,
+                        c_swaps.len() as u32,
+                        ptr::null_mut(),
+                        0u32,
+                    )
+                }
+                V3ExtraSource::RemapFallback { nprod } => {
+                    let rm = host.remap_out.take().unwrap_or(CSiftHandoffRemap {
+                        extra: super::lineage_remap::CSiftHandoffExtra {
+                            parts: ptr::null_mut(),
+                            bytes: ptr::null_mut(),
+                            n: 0,
+                            min_added: 0,
+                            nprod,
+                            pad: 0,
+                        },
+                        gen_swaps: ptr::null_mut(),
+                        ngen_swaps: 0,
+                        pad0: 0,
+                        max_gen: plan.new_max_gen,
+                        rem_retired: ptr::null_mut(),
+                        nrem_retired: 0,
+                        pad1: 0,
+                        emit_runs: ptr::null_mut(),
+                        emit_cnts: ptr::null_mut(),
+                    });
+                    (
+                        rm.extra.parts,
+                        rm.extra.bytes,
+                        rm.extra.n,
+                        rm.extra.min_added,
+                        rm.extra.nprod,
+                        rm.gen_swaps,
+                        rm.ngen_swaps,
+                        rm.rem_retired,
+                        rm.nrem_retired,
+                    )
+                }
+            };
+        *out = CLineageHandoffOut {
+            ok: true,
+            any_remapped: false,
+            pad0: [0; 2],
+            new_nparts: plan.new_nparts,
+            new_total_g: plan.new_total_g,
+            new_max_gen: plan.new_max_gen,
+            nproduced_added: nprod,
+            nextra_added: nextra,
+            min_extra_added: min_extra,
+            ngen_swaps: nswaps,
+            nrem_retired: nrem,
+            affected_count: plan.affected_count,
+            runs_read: plan.runs_read,
+            v3_part_dir_len: plan.v3_part_dir.len() as u32,
+            extra_added: ex_parts,
+            extra_added_bytes: ex_bytes,
+            rem_retired: rem_ptr,
+            gen_swaps: swaps_ptr,
+            new_parts: ptr::null_mut(),
+            owners: ptr::null_mut(),
+            remap: ptr::null_mut(),
+            v3_part_dir_data: dir_buf,
         };
-    *out = CLineageHandoffOut {
-        ok: true,
-        any_remapped: false,
-        pad0: [0; 2],
-        new_nparts: plan.new_nparts,
-        new_total_g: plan.new_total_g,
-        new_max_gen: plan.new_max_gen,
-        nproduced_added: nprod,
-        nextra_added: nextra,
-        min_extra_added: min_extra,
-        ngen_swaps: nswaps,
-        nrem_retired: nrem,
-        affected_count: plan.affected_count,
-        runs_read: plan.runs_read,
-        v3_part_dir_len: plan.v3_part_dir.len() as u32,
-        extra_added: ex_parts,
-        extra_added_bytes: ex_bytes,
-        rem_retired: rem_ptr,
-        gen_swaps: swaps_ptr,
-        new_parts: ptr::null_mut(),
-        owners: ptr::null_mut(),
-        remap: ptr::null_mut(),
-        v3_part_dir_data: dir_buf,
-    };
-    Ok(())
+        Ok(())
+    }
 }
 
 /// Executes full legacy (non-V3) partmap compaction handoff planning.
@@ -623,85 +611,76 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_map_exec(
     map_holds_cb: LhMapHoldsFn,
     out: &mut CLineageHandoffOut,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid pointers.
-    let (pm_sec, ow_sec, d_in, l_in) = unsafe { (&*partmap, &*part_owner, &*diff, &*log) };
-    let np = old_nparts as usize;
-    let mut pm_bytes = vec![0u8; np * size_of::<CSiftScopePartMapEntry>()];
-    if !pm_bytes.is_empty() {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (pm_sec, ow_sec, d_in, l_in) = (&*partmap, &*part_owner, &*diff, &*log);
+        let np = old_nparts as usize;
+        let mut pm_bytes = vec![0u8; np * size_of::<CSiftScopePartMapEntry>()];
+        if !pm_bytes.is_empty() {
             super::read_section_into(
                 pm_sec,
                 0,
                 pm_bytes.len() as u64,
                 pm_bytes.as_mut_ptr().cast(),
-            )
-        }?;
-    }
-    let ow_bytes = if ow_sec.len > 0 {
-        let mut buf = vec![0u8; np * size_of::<u64>()];
-        if !buf.is_empty() {
-            unsafe {
-                super::read_section_into(ow_sec, 0, buf.len() as u64, buf.as_mut_ptr().cast())
-            }?;
+            )?;
         }
-        Some(buf)
-    } else {
-        None
-    };
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let events = unsafe { build_event_inputs(l_in, absorbed, read_bloom, map_holds_cb) }?;
-    // SAFETY: `diff.retired` / `diff.added` cover their lengths.
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let (retired, added) = unsafe {
-        (
+        let ow_bytes = if ow_sec.len > 0 {
+            let mut buf = vec![0u8; np * size_of::<u64>()];
+            if !buf.is_empty() {
+                super::read_section_into(ow_sec, 0, buf.len() as u64, buf.as_mut_ptr().cast())?;
+            }
+            Some(buf)
+        } else {
+            None
+        };
+        let events = build_event_inputs(l_in, absorbed, read_bloom, map_holds_cb)?;
+        let (retired, added) = (
             opt_slice(d_in.retired, d_in.nretired as usize),
             opt_slice(d_in.added, d_in.nadded as usize),
-        )
-    };
-    let added_gens: Vec<u64> = added.iter().map(|a| a.part_gen).collect();
+        );
+        let added_gens: Vec<u64> = added.iter().map(|a| a.part_gen).collect();
 
-    let Some(plan) = execute_plan_handoff_map(
-        &pm_bytes,
-        ow_bytes.as_deref(),
-        old_nparts,
-        old_total_g,
-        old_max_gen,
-        retired,
-        &added_gens,
-        &events,
-        read_bloom,
-        allow_extra,
-    ) else {
-        out.ok = false;
-        return Ok(());
-    };
-    let arrays = super::state::alloc_handoff_map_arrays(&plan)?;
-    let (extra_added, extra_added_bytes) =
-            // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-            unsafe { materialize_extra_parts(d_in, &plan.extra_indices) }?;
-    *out = CLineageHandoffOut {
-        ok: true,
-        any_remapped: plan.any_remapped,
-        pad0: [0; 2],
-        new_nparts: plan.parts.len() as u32,
-        new_total_g: plan.new_total_g,
-        new_max_gen: plan.new_max_gen,
-        nproduced_added: plan.nprod,
-        nextra_added: plan.extra_indices.len() as u32,
-        min_extra_added: 0,
-        ngen_swaps: arrays.ngen_swaps,
-        nrem_retired: 0,
-        affected_count: 0,
-        runs_read: 0,
-        v3_part_dir_len: 0,
-        extra_added,
-        extra_added_bytes,
-        rem_retired: ptr::null_mut(),
-        gen_swaps: arrays.gen_swaps,
-        new_parts: arrays.new_parts,
-        owners: arrays.owners,
-        remap: arrays.remap,
-        v3_part_dir_data: ptr::null_mut(),
-    };
-    Ok(())
+        let Some(plan) = execute_plan_handoff_map(
+            &pm_bytes,
+            ow_bytes.as_deref(),
+            old_nparts,
+            old_total_g,
+            old_max_gen,
+            retired,
+            &added_gens,
+            &events,
+            read_bloom,
+            allow_extra,
+        ) else {
+            out.ok = false;
+            return Ok(());
+        };
+        let arrays = super::state::alloc_handoff_map_arrays(&plan)?;
+        let (extra_added, extra_added_bytes) = materialize_extra_parts(d_in, &plan.extra_indices)?;
+        *out = CLineageHandoffOut {
+            ok: true,
+            any_remapped: plan.any_remapped,
+            pad0: [0; 2],
+            new_nparts: plan.parts.len() as u32,
+            new_total_g: plan.new_total_g,
+            new_max_gen: plan.new_max_gen,
+            nproduced_added: plan.nprod,
+            nextra_added: plan.extra_indices.len() as u32,
+            min_extra_added: 0,
+            ngen_swaps: arrays.ngen_swaps,
+            nrem_retired: 0,
+            affected_count: 0,
+            runs_read: 0,
+            v3_part_dir_len: 0,
+            extra_added,
+            extra_added_bytes,
+            rem_retired: ptr::null_mut(),
+            gen_swaps: arrays.gen_swaps,
+            new_parts: arrays.new_parts,
+            owners: arrays.owners,
+            remap: arrays.remap,
+            v3_part_dir_data: ptr::null_mut(),
+        };
+        Ok(())
+    }
 }

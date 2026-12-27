@@ -233,12 +233,7 @@ fn leaf_bytes(leaves: &[SiftSrcLeafC], st: &SiftSrcStatsC) -> Vec<f64> {
     per_row
 }
 
-unsafe fn zone_overlap(
-    l: &SiftSrcLeafC,
-    st: &SiftSrcStatsC,
-    z: &SiftColZonesC,
-    nsample: u32,
-) -> f64 {
+fn zone_overlap(l: &SiftSrcLeafC, st: &SiftSrcStatsC, z: &SiftColZonesC, nsample: u32) -> f64 {
     let i = l.id as usize;
     if nsample == 0 || z.lo.is_null() || z.hi.is_null() || !has_range(l, st) {
         return 1.0;
@@ -372,45 +367,40 @@ pub unsafe extern "C" fn sift_rs_f1_card_view(
     st: *const SiftSrcStatsC,
     z: *const SiftColZonesC,
 ) -> *const SiftCardStatsViewC {
-    if lay.is_null() || st.is_null() || z.is_null() {
-        return ptr::null();
-    }
-    // SAFETY: caller guarantees valid `lay`, `st`, and `z`.
-    let (lr, sr, zr) = unsafe { (&*lay, &*st, &*z) };
-    let nleaves = lr.nleaves.max(0) as usize;
-    // SAFETY: `lr.leaf` holds `nleaves` entries.
-    let leaves = unsafe { opt_slice(lr.leaf, nleaves) };
-    let nsample = zr.n.min(CARDINALITY_SAMPLE_GRANULES);
-    let rows = sr.nrows.max(1.0);
-    let unit_rows = (rows / sr.nunits.max(1.0)).min(f64::from(u16::MAX)) as u32;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if lay.is_null() || st.is_null() || z.is_null() {
+            return ptr::null();
+        }
+        let (lr, sr, zr) = (&*lay, &*st, &*z);
+        let nleaves = lr.nleaves.max(0) as usize;
+        let leaves = opt_slice(lr.leaf, nleaves);
+        let nsample = zr.n.min(CARDINALITY_SAMPLE_GRANULES);
+        let rows = sr.nrows.max(1.0);
+        let unit_rows = (rows / sr.nunits.max(1.0)).min(f64::from(u16::MAX)) as u32;
 
-    let sz_view = align8(size_of::<SiftCardStatsViewC>());
-    let sz_cols = align8(nleaves * size_of::<SiftColCardStatsC>());
-    let sz_samp = align8((nsample as usize) * size_of::<SiftSampleGranuleC>());
-    let sz_zones = align8(nleaves * (nsample as usize) * size_of::<CSiftCardZone>());
-    // SAFETY: allocates zeroed contiguous block in `CurrentMemoryContext`.
-    let base = unsafe {
-        host_alloc(
+        let sz_view = align8(size_of::<SiftCardStatsViewC>());
+        let sz_cols = align8(nleaves * size_of::<SiftColCardStatsC>());
+        let sz_samp = align8((nsample as usize) * size_of::<SiftSampleGranuleC>());
+        let sz_zones = align8(nleaves * (nsample as usize) * size_of::<CSiftCardZone>());
+        let base = host_alloc(
             ptr::null_mut(),
             sz_view + sz_cols + sz_samp + sz_zones,
             8,
             true,
-        )
-    };
-    if base.is_null() {
-        return ptr::null();
-    }
-    let v_ptr = base.cast::<SiftCardStatsViewC>();
-    // SAFETY: offsets lie within allocated `base`.
-    let cols_ptr = unsafe { base.add(sz_view) }.cast::<SiftColCardStatsC>();
-    // SAFETY: offsets lie within allocated `base`.
-    let samp_ptr = unsafe { base.add(sz_view + sz_cols) }.cast::<SiftSampleGranuleC>();
-    // SAFETY: offsets lie within allocated `base`.
-    let zones_ptr = unsafe { base.add(sz_view + sz_cols + sz_samp) }.cast::<CSiftCardZone>();
+        );
+        if base.is_null() {
+            return ptr::null();
+        }
+        let v_ptr = base.cast::<SiftCardStatsViewC>();
+        let cols_ptr = base.add(sz_view).cast::<SiftColCardStatsC>();
+        let samp_ptr = base.add(sz_view + sz_cols).cast::<SiftSampleGranuleC>();
+        let zones_ptr = base
+            .add(sz_view + sz_cols + sz_samp)
+            .cast::<CSiftCardZone>();
 
-    let bytes = leaf_bytes(leaves, sr);
-    // SAFETY: `v_ptr` points to writable `SiftCardStatsViewC`.
-    unsafe {
+        let bytes = leaf_bytes(leaves, sr);
+
         *v_ptr = SiftCardStatsViewC {
             total_live_rows: rows as u64,
             total_granules: sr.nunits.max(1.0) as u64,
@@ -433,18 +423,15 @@ pub unsafe extern "C" fn sift_rs_f1_card_view(
             joints: ptr::null(),
             n_joints: 0,
         };
-    }
-    for (i, l) in leaves.iter().enumerate() {
-        // SAFETY: `zr` holds valid zone arrays for `l`.
-        let ov = unsafe { zone_overlap(l, sr, zr, nsample) };
-        // SAFETY: `i < nleaves`.
-        unsafe { *cols_ptr.add(i) = leaf_stats(l, sr, rows, bytes[i], ov) };
-    }
-    for g in 0..nsample {
-        let k = ((u64::from(g) * u64::from(zr.n)) / u64::from(nsample)) as usize;
-        let denom = f64::from(nsample) * f64::from(unit_rows.max(1));
-        // SAFETY: `g < nsample`.
-        unsafe {
+
+        for (i, l) in leaves.iter().enumerate() {
+            let ov = zone_overlap(l, sr, zr, nsample);
+            *cols_ptr.add(i) = leaf_stats(l, sr, rows, bytes[i], ov);
+        }
+        for g in 0..nsample {
+            let k = ((u64::from(g) * u64::from(zr.n)) / u64::from(nsample)) as usize;
+            let denom = f64::from(nsample) * f64::from(unit_rows.max(1));
+
             *samp_ptr.add(g as usize) = SiftSampleGranuleC {
                 part_idx: 0,
                 nrows: unit_rows as u16,
@@ -454,13 +441,12 @@ pub unsafe extern "C" fn sift_rs_f1_card_view(
                 tid_min: 0,
                 tid_max: 0,
             };
+
+            for (i, l) in leaves.iter().enumerate() {
+                let cz = sample_zone(l, sr, zr, k, unit_rows);
+                *zones_ptr.add(i * (nsample as usize) + (g as usize)) = cz;
+            }
         }
-        for (i, l) in leaves.iter().enumerate() {
-            // SAFETY: `k < zr.n` and `i * nsample + g` is within `zones_ptr`.
-            let cz = unsafe { sample_zone(l, sr, zr, k, unit_rows) };
-            // SAFETY: within `zones_ptr` capacity.
-            unsafe { *zones_ptr.add(i * (nsample as usize) + (g as usize)) = cz };
-        }
+        v_ptr
     }
-    v_ptr
 }

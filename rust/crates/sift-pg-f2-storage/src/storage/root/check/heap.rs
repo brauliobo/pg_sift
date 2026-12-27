@@ -27,41 +27,36 @@ unsafe fn run_key_units_impl(
     units: &[KeyCheckUnit],
     next: &AtomicU32,
 ) -> Result<KeyCheckCounts, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let mut spec_ptr = ptr::null();
-    // SAFETY: `sift_f2s3_chk_store_info_try` uses `SIFT_HOST_TRY`.
-    let st = unsafe { sift_f2s3_chk_store_info_try(rel, &mut spec_ptr, ptr::null_mut(), &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let part_cx = unsafe { create_mcxt(c"sift f2 check part")? };
-    let mut counts = KeyCheckCounts::default();
-    let nunits = units.len() as u32;
-    loop {
-        let i = next.fetch_add(1, Ordering::Relaxed);
-        if i >= nunits {
-            break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let mut spec_ptr = ptr::null();
+        let st = sift_f2s3_chk_store_info_try(rel, &mut spec_ptr, ptr::null_mut(), &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
         }
-        let u = &units[i as usize];
-        // SAFETY: switches into `part_cx` for this unit.
-        let old = unsafe { sift_f2s3_chk_mcxt_switch(part_cx.0.cast()) };
-        let ures = (|| -> Result<(), SiftError> {
-            // SAFETY: `sift_f2_pg_check_interrupts_try` uses `SIFT_HOST_TRY`.
-            let st = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
+        let part_cx = create_mcxt(c"sift f2 check part")?;
+        let mut counts = KeyCheckCounts::default();
+        let nunits = units.len() as u32;
+        loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            if i >= nunits {
+                break;
             }
-            if u.l0 {
-                // SAFETY: `sift_rs_f2_check_l0` returns `SiftStatus` without longjmping.
-                let st = unsafe {
-                    sift_rs_f2_check_l0(rel, spec_ptr, (&raw const u.entry).cast(), &mut eb)
-                };
+            let u = &units[i as usize];
+            let old = sift_f2s3_chk_mcxt_switch(part_cx.0.cast());
+            let ures = (|| -> Result<(), SiftError> {
+                let st = sift_f2_pg_check_interrupts_try(&mut eb);
                 if st != SiftStatus::Ok {
                     return Err(err_from_buf(st, &eb));
                 }
-            } else {
-                // SAFETY: `spec_ptr` is valid.
-                unsafe {
+                if u.l0 {
+                    let st =
+                        sift_rs_f2_check_l0(rel, spec_ptr, (&raw const u.entry).cast(), &mut eb);
+                    if st != SiftStatus::Ok {
+                        return Err(err_from_buf(st, &eb));
+                    }
+                } else {
                     check_part_impl(
                         rel,
                         &*spec_ptr,
@@ -70,19 +65,19 @@ unsafe fn run_key_units_impl(
                         &mut counts.granules,
                         &mut counts.rows,
                     )?;
+
+                    counts.parts += 1;
                 }
-                counts.parts += 1;
-            }
-            Ok(())
-        })();
-        // SAFETY: restores caller context and resets per-part context.
-        unsafe {
+                Ok(())
+            })();
+
             sift_f2s3_chk_mcxt_switch(old);
             pg_mcxt_reset(part_cx.0.cast());
+
+            ures?;
         }
-        ures?;
+        Ok(counts)
     }
-    Ok(counts)
 }
 
 /// Parallel worker entrypoint called from `sift_f2_check_keys_worker` and leader.
@@ -99,21 +94,19 @@ pub unsafe extern "C" fn sift_f2s3_chk_run_units_rs(
     counts_out: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `units` holds `nunits` entries; `next_atomic` is `AtomicU32`.
-        let (sl, next) = unsafe {
-            (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            let (sl, next) = (
                 opt_slice(units.cast::<KeyCheckUnit>(), nunits as usize),
                 &*next_atomic.cast::<AtomicU32>(),
-            )
+            );
+            let c = run_key_units_impl(rel, sl, next)?;
+            *counts_out.cast::<KeyCheckCounts>() = c;
+            Ok(())
         };
-        // SAFETY: `rel`, `sl`, `next` are valid.
-        let c = unsafe { run_key_units_impl(rel, sl, next)? };
-        // SAFETY: `counts_out` is writable.
-        unsafe { *counts_out.cast::<KeyCheckCounts>() = c };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 unsafe fn check_key_batch(
@@ -124,19 +117,18 @@ unsafe fn check_key_batch(
     batch_cx: *mut sift_abi::HostMemCtx,
     counts: &mut KeyCheckCounts,
 ) -> Result<(), SiftError> {
-    if units.is_empty() {
-        return Ok(());
-    }
-    // SAFETY: switches into `batch_cx` and restores/resets after.
-    let old = unsafe { sift_f2s3_chk_mcxt_switch(batch_cx) };
-    let res = (|| -> Result<(), SiftError> {
-        let mut ran = false;
-        if parallel && units.len() > 1 && max_workers > 0 {
-            let nworkers = max_workers.min((units.len() - 1) as c_int);
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: `sift_f2s3_chk_par_run_try` uses `SIFT_HOST_TRY`.
-            let st = unsafe {
-                sift_f2s3_chk_par_run_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if units.is_empty() {
+            return Ok(());
+        }
+        let old = sift_f2s3_chk_mcxt_switch(batch_cx);
+        let res = (|| -> Result<(), SiftError> {
+            let mut ran = false;
+            if parallel && units.len() > 1 && max_workers > 0 {
+                let nworkers = max_workers.min((units.len() - 1) as c_int);
+                let mut eb = SiftErrBuf::zeroed();
+                let st = sift_f2s3_chk_par_run_try(
                     rel,
                     units.as_ptr().cast(),
                     units.len() as u32,
@@ -145,78 +137,69 @@ unsafe fn check_key_batch(
                     core::ptr::from_mut(counts).cast(),
                     &mut ran,
                     &mut eb,
-                )
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
+                );
+                if st != SiftStatus::Ok {
+                    return Err(err_from_buf(st, &eb));
+                }
             }
-        }
-        if !ran {
-            let next = AtomicU32::new(0);
-            // SAFETY: `rel` and `units` are valid.
-            let batch = unsafe { run_key_units_impl(rel, units, &next)? };
-            counts.parts += batch.parts;
-            counts.granules += batch.granules;
-            counts.rows += batch.rows;
-        }
-        Ok(())
-    })();
-    // SAFETY: restores caller context and resets per-batch context.
-    unsafe {
+            if !ran {
+                let next = AtomicU32::new(0);
+                let batch = run_key_units_impl(rel, units, &next)?;
+                counts.parts += batch.parts;
+                counts.granules += batch.granules;
+                counts.rows += batch.rows;
+            }
+            Ok(())
+        })();
+
         sift_f2s3_chk_mcxt_switch(old);
         pg_mcxt_reset(batch_cx);
+
+        res
     }
-    res
 }
 
 unsafe fn check_keys_impl(rel: *mut HostRel) -> Result<*mut c_char, SiftError> {
-    // SAFETY: `mf_read_range` uses `SIFT_HOST_TRY`.
-    let mr = unsafe { mf_read_range(rel, ptr::null(), ptr::null())? };
-    let mut max_workers: c_int = 0;
-    let mut parallel = false;
-    let mut lim_units = 0u32;
-    // SAFETY: reads PG GUCs and relation locality.
-    unsafe { sift_f2s3_chk_par_env(rel, &mut max_workers, &mut parallel, &mut lim_units) };
-    let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4);
-    let mem_lim = budget / (2 * size_of::<KeyCheckUnit>());
-    let limit = (lim_units as usize).min(mem_lim).max(1);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mr = mf_read_range(rel, ptr::null(), ptr::null())?;
+        let mut max_workers: c_int = 0;
+        let mut parallel = false;
+        let mut lim_units = 0u32;
+        sift_f2s3_chk_par_env(rel, &mut max_workers, &mut parallel, &mut lim_units);
+        let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4);
+        let mem_lim = budget / (2 * size_of::<KeyCheckUnit>());
+        let limit = (lim_units as usize).min(mem_lim).max(1);
 
-    let nmr = usize::try_from(mr.n).unwrap_or(0);
-    // SAFETY: `mr.entries` holds `nmr` entries.
-    let entries = unsafe { opt_slice(mr.entries, nmr) };
-    let mut planned = nmr as u64;
-    for ent in entries {
-        planned += u64::from(ent.nparts);
-    }
-    let cap = (planned as usize).min(limit).max(1);
-    let batch_cx = unsafe { create_mcxt(c"sift f2 check work batch")? };
-    let mut units: Vec<KeyCheckUnit> = Vec::with_capacity(cap);
-    let mut counts = KeyCheckCounts::default();
-
-    let run_res = (|| -> Result<(), SiftError> {
+        let nmr = usize::try_from(mr.n).unwrap_or(0);
+        let entries = opt_slice(mr.entries, nmr);
+        let mut planned = nmr as u64;
         for ent in entries {
-            // SAFETY: `mf_read_parts` uses `SIFT_HOST_TRY`.
-            let (parts_ptr, np) = unsafe { mf_read_parts(rel, ent)? };
-            let npu = usize::try_from(np).unwrap_or(0);
-            let pres = (|| -> Result<(), SiftError> {
-                for p in 0..=npu {
-                    let is_l0 = p == npu;
-                    // SAFETY: `p < npu` in `parts_ptr` when `!is_l0`.
-                    let desc = if is_l0 {
-                        // SAFETY: `CSiftPartDesc` is POD.
-                        unsafe { zeroed() }
-                    } else {
-                        // SAFETY: `parts_ptr` holds `npu` `CSiftPartDesc`s.
-                        unsafe { *parts_ptr.cast::<CSiftPartDesc>().add(p) }
-                    };
-                    units.push(KeyCheckUnit {
-                        entry: *ent,
-                        desc,
-                        l0: is_l0,
-                    });
-                    if units.len() == cap {
-                        // SAFETY: `rel`, `units`, `batch_cx.0` are valid.
-                        unsafe {
+            planned += u64::from(ent.nparts);
+        }
+        let cap = (planned as usize).min(limit).max(1);
+        let batch_cx = create_mcxt(c"sift f2 check work batch")?;
+        let mut units: Vec<KeyCheckUnit> = Vec::with_capacity(cap);
+        let mut counts = KeyCheckCounts::default();
+
+        let run_res = (|| -> Result<(), SiftError> {
+            for ent in entries {
+                let (parts_ptr, np) = mf_read_parts(rel, ent)?;
+                let npu = usize::try_from(np).unwrap_or(0);
+                let pres = (|| -> Result<(), SiftError> {
+                    for p in 0..=npu {
+                        let is_l0 = p == npu;
+                        let desc = if is_l0 {
+                            zeroed()
+                        } else {
+                            *parts_ptr.cast::<CSiftPartDesc>().add(p)
+                        };
+                        units.push(KeyCheckUnit {
+                            entry: *ent,
+                            desc,
+                            l0: is_l0,
+                        });
+                        if units.len() == cap {
                             check_key_batch(
                                 rel,
                                 &units,
@@ -225,20 +208,18 @@ unsafe fn check_keys_impl(rel: *mut HostRel) -> Result<*mut c_char, SiftError> {
                                 batch_cx.0.cast(),
                                 &mut counts,
                             )?;
+
+                            units.clear();
                         }
-                        units.clear();
                     }
+                    Ok(())
+                })();
+                if !parts_ptr.is_null() {
+                    pg_free(parts_ptr);
                 }
-                Ok(())
-            })();
-            if !parts_ptr.is_null() {
-                // SAFETY: frees PG-allocated parts array.
-                unsafe { pg_free(parts_ptr) };
+                pres?;
             }
-            pres?;
-        }
-        // SAFETY: flushes trailing batch.
-        unsafe {
+
             check_key_batch(
                 rel,
                 &units,
@@ -246,35 +227,32 @@ unsafe fn check_keys_impl(rel: *mut HostRel) -> Result<*mut c_char, SiftError> {
                 max_workers,
                 batch_cx.0.cast(),
                 &mut counts,
-            )?
-        };
-        Ok(())
-    })();
+            )?;
+            Ok(())
+        })();
 
-    drop(batch_cx);
-    drop(units);
-    if !mr.entries.is_null() {
-        // SAFETY: frees PG-allocated manifest entries array.
-        unsafe { pg_free(mr.entries) };
+        drop(batch_cx);
+        drop(units);
+        if !mr.entries.is_null() {
+            pg_free(mr.entries);
+        }
+        run_res?;
+
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_rs_f2_check_objects(rel, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        sift_mem_trim_os();
+
+        let text = format!(
+            "parts={} granules={} rows={} exact\0",
+            counts.parts, counts.granules, counts.rows
+        );
+        let out = pg_alloc_cur(text.len(), false)?;
+        sift_pg_base::guard::write_slice(out, text.as_ref());
+        Ok(out.cast::<c_char>())
     }
-    run_res?;
-
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_rs_f2_check_objects` returns `SiftStatus` without longjmping.
-    let st = unsafe { sift_rs_f2_check_objects(rel, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    sift_mem_trim_os();
-
-    let text = format!(
-        "parts={} granules={} rows={} exact\0",
-        counts.parts, counts.granules, counts.rows
-    );
-    let out = pg_alloc_cur(text.len(), false)?;
-    // SAFETY: `out` has `text.len()` writable bytes.
-    unsafe { sift_pg_base::guard::write_slice(out, text.as_ref()) };
-    Ok(out.cast::<c_char>())
 }
 
 /// # Safety
@@ -338,15 +316,15 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_slice_rs(
     tids_out: *mut *const u64,
     n_out: *mut c_int,
 ) {
-    sift_pg_base::ffi_catch_or!((), {
-        // SAFETY: `tracker` is live.
-        let sl = unsafe { (*tracker.cast::<HeapTidTracker>()).sort_recheck() };
-        // SAFETY: out pointers are writable.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_pg_base::ffi_catch_or!((), {
+            let sl = (*tracker.cast::<HeapTidTracker>()).sort_recheck();
+
             *tids_out = sl.as_ptr();
             *n_out = sl.len() as c_int;
-        }
-    });
+        });
+    }
 }
 
 /// # Safety
@@ -360,47 +338,43 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_clear_rs(tracker: *mut c_voi
 }
 
 unsafe fn check_heap_impl(index: *mut HostRel) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let mut heap = ptr::null_mut();
-    let mut snap = ptr::null_mut();
-    let mut cap = 0i64;
-    let mut moves = ptr::null_mut();
-    // SAFETY: `sift_f2s3_chk_heap_open_try` uses `SIFT_HOST_TRY`.
-    let st = unsafe {
-        sift_f2s3_chk_heap_open_try(index, &mut heap, &mut snap, &mut cap, &mut moves, &mut eb)
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let _close = HeapCloseGuard {
-        heap: heap.cast(),
-        snap,
-        moves,
-    };
-    let recheck_cap = (cap / 8 + 1).min(HEAP_RECHECK_BATCH).max(1) as usize;
-    let mut tracker = HeapTidTracker::new(cap.max(1) as usize, recheck_cap);
-    let tr_ptr = (&raw mut tracker).cast::<c_void>();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let mut heap = ptr::null_mut();
+        let mut snap = ptr::null_mut();
+        let mut cap = 0i64;
+        let mut moves = ptr::null_mut();
+        let st =
+            sift_f2s3_chk_heap_open_try(index, &mut heap, &mut snap, &mut cap, &mut moves, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let _close = HeapCloseGuard {
+            heap: heap.cast(),
+            snap,
+            moves,
+        };
+        let recheck_cap = (cap / 8 + 1).min(HEAP_RECHECK_BATCH).max(1) as usize;
+        let mut tracker = HeapTidTracker::new(cap.max(1) as usize, recheck_cap);
+        let tr_ptr = (&raw mut tracker).cast::<c_void>();
 
-    // SAFETY: `sift_f2s3_chk_index_scan_try` uses `SIFT_HOST_TRY`.
-    let st = unsafe { sift_f2s3_chk_index_scan_try(heap.cast(), index, snap, tr_ptr, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    sift_mem_trim_os();
-    tracker.finish_index_pass();
-    // SAFETY: bumps testing counter if compiled with SIFT_TESTING.
-    unsafe { sift_f2s3_chk_test_bump(1, 1) };
+        let st = sift_f2s3_chk_index_scan_try(heap.cast(), index, snap, tr_ptr, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        sift_mem_trim_os();
+        tracker.finish_index_pass();
+        sift_f2s3_chk_test_bump(1, 1);
 
-    // SAFETY: `sift_f2s3_chk_heap_range_scan_try` uses `SIFT_HOST_TRY`.
-    let st = unsafe {
-        sift_f2s3_chk_heap_range_scan_try(heap.cast(), index, snap, tr_ptr, moves, &mut eb)
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
+        let st =
+            sift_f2s3_chk_heap_range_scan_try(heap.cast(), index, snap, tr_ptr, moves, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        sift_f2s3_chk_test_bump(2, 1);
+        Ok(())
     }
-    // SAFETY: bumps testing counter if compiled with SIFT_TESTING.
-    unsafe { sift_f2s3_chk_test_bump(2, 1) };
-    Ok(())
 }
 
 /// # Safety
@@ -409,7 +383,5 @@ unsafe fn check_heap_impl(index: *mut HostRel) -> Result<(), SiftError> {
 pub unsafe extern "C" fn sift_f2_check_heap(index: *mut HostRel) {
     // SAFETY: `pg_rs_call` drops all Rust locals (including `HeapCloseGuard` + `HeapTidTracker`)
     // before any PG error raise.
-    unsafe {
-        pg_rs_call(index, |eb| run_ffi(eb, || check_heap_impl(index)));
-    }
+    unsafe { pg_rs_call(index, |eb| run_ffi(eb, || check_heap_impl(index))) };
 }

@@ -185,12 +185,8 @@ pub unsafe extern "C" fn sift_rs_semi_find(
                     if tick != 0 {
                         e.used = tick;
                     }
-                    if !out_set.is_null() {
-                        *out_set = e.set;
-                    }
-                    if !out_nset.is_null() {
-                        *out_nset = e.nset;
-                    }
+                    sift_pg_base::guard::write_opt(out_set, e.set);
+                    sift_pg_base::guard::write_opt(out_nset, e.nset);
                     return true;
                 }
             }

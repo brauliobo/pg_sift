@@ -472,13 +472,15 @@ pub unsafe fn sift_rs_f1_hyb_fold_batch(
     score: *const f32,
     total: c_int,
 ) -> Result<(), SiftError> {
-    let vf = unsafe { &mut *state.cast::<HybFoldState>() };
-    let tot = total.max(0) as usize;
-    let mut off = 0usize;
-    while off < tot {
-        let n = SIFT_VEC_LEN.min(tot - off);
-        let mut mask = [0u64; SIFT_VEC_WORDS];
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let vf = &mut *state.cast::<HybFoldState>();
+        let tot = total.max(0) as usize;
+        let mut off = 0usize;
+        while off < tot {
+            let n = SIFT_VEC_LEN.min(tot - off);
+            let mut mask = [0u64; SIFT_VEC_WORDS];
+
             sift_rs_eng_hyb_fold_mask(
                 off as c_int,
                 n as c_int,
@@ -489,61 +491,57 @@ pub unsafe fn sift_rs_f1_hyb_fold_batch(
                 vf.recheck_arg,
                 mask.as_mut_ptr(),
             );
-        }
-        for i in 0..vf.ncols {
-            vf.vecs[i].data = vf.data_bufs[i].as_mut_ptr().cast();
-            vf.vecs[i].valid = vf.valid_bufs[i].as_mut_ptr();
-            vf.vecs[i].len = n as u16;
-            vf.vecs[i].all_valid = true;
-            vf.vecs[i].sel = ptr::null_mut();
-            if vf.attno[i] == SIFT_AGG_SCORE_ATTNO {
-                let dst = vf.vecs[i].data.cast::<f64>();
-                for r in 0..n {
-                    let sv = if score.is_null() {
-                        0.0
-                    } else {
-                        f64::from(unsafe { *score.add(off + r) })
-                    };
-                    unsafe { *dst.add(r) = sv };
+
+            for i in 0..vf.ncols {
+                vf.vecs[i].data = vf.data_bufs[i].as_mut_ptr().cast();
+                vf.vecs[i].valid = vf.valid_bufs[i].as_mut_ptr();
+                vf.vecs[i].len = n as u16;
+                vf.vecs[i].all_valid = true;
+                vf.vecs[i].sel = ptr::null_mut();
+                if vf.attno[i] == SIFT_AGG_SCORE_ATTNO {
+                    let dst = vf.vecs[i].data.cast::<f64>();
+                    for r in 0..n {
+                        let sv = if score.is_null() {
+                            0.0
+                        } else {
+                            f64::from(*score.add(off + r))
+                        };
+                        *dst.add(r) = sv;
+                    }
+                    continue;
                 }
-                continue;
-            }
-            let cv = unsafe { &*views.add(vf.leaf[i] as usize) };
-            let vt = vf.vecs[i].r#type as u32;
-            if vt == SVEC_F64 {
-                let dst = vf.vecs[i].data.cast::<f64>();
-                for r in 0..n {
-                    unsafe { *dst.add(r) = *cv.f.add(off + r) };
-                }
-            } else if vt == SVEC_STRVIEW {
-                let dst = vf.vecs[i].data.cast::<SiftStrViewC>();
-                for r in 0..n {
-                    unsafe {
+                let cv = &*views.add(vf.leaf[i] as usize);
+                let vt = vf.vecs[i].r#type as u32;
+                if vt == SVEC_F64 {
+                    let dst = vf.vecs[i].data.cast::<f64>();
+                    for r in 0..n {
+                        *dst.add(r) = *cv.f.add(off + r);
+                    }
+                } else if vt == SVEC_STRVIEW {
+                    let dst = vf.vecs[i].data.cast::<SiftStrViewC>();
+                    for r in 0..n {
                         *dst.add(r) =
                             SiftStrViewC::make((*cv.s.add(off + r)).cast(), *cv.slen.add(off + r));
                     }
-                }
-            } else if vt == SVEC_DATUM {
-                let dst = vf.vecs[i].data.cast::<usize>();
-                for r in 0..n {
-                    let is_n = !cv.isnull.is_null() && unsafe { *cv.isnull.add(off + r) };
-                    let mut d = 0usize;
-                    if !is_n {
-                        let x = unsafe { *cv.i.add(off + r) };
-                        unsafe {
-                            host_result!(sift_cpg_hyb_scaled_numeric(x, vf.scale[i], &mut d))
-                        }?;
+                } else if vt == SVEC_DATUM {
+                    let dst = vf.vecs[i].data.cast::<usize>();
+                    for r in 0..n {
+                        let is_n = !cv.isnull.is_null() && *cv.isnull.add(off + r);
+                        let mut d = 0usize;
+                        if !is_n {
+                            let x = *cv.i.add(off + r);
+
+                            host_result!(sift_cpg_hyb_scaled_numeric(x, vf.scale[i], &mut d))?;
+                        }
+                        *dst.add(r) = d;
                     }
-                    unsafe { *dst.add(r) = d };
+                } else {
+                    let dst = vf.vecs[i].data.cast::<i64>();
+                    for r in 0..n {
+                        *dst.add(r) = *cv.i.add(off + r);
+                    }
                 }
-            } else {
-                let dst = vf.vecs[i].data.cast::<i64>();
-                for r in 0..n {
-                    unsafe { *dst.add(r) = *cv.i.add(off + r) };
-                }
-            }
-            if !cv.isnull.is_null() {
-                unsafe {
+                if !cv.isnull.is_null() {
                     sift_rs_eng_isnull_to_valid(
                         off as c_int,
                         n as c_int,
@@ -551,11 +549,11 @@ pub unsafe fn sift_rs_f1_hyb_fold_batch(
                         vf.vecs[i].valid,
                         SIFT_VEC_WORDS,
                     );
+
+                    vf.vecs[i].all_valid = false;
                 }
-                vf.vecs[i].all_valid = false;
             }
-        }
-        unsafe {
+
             host_result!(sift_cpg_hyb_fold_batch(
                 vf.fold,
                 vf.stats,
@@ -563,11 +561,11 @@ pub unsafe fn sift_rs_f1_hyb_fold_batch(
                 vf.vecs.as_mut_ptr(),
                 mask.as_ptr(),
                 tid.add(off)
-            ))
-        }?;
-        off += SIFT_VEC_LEN;
+            ))?;
+            off += SIFT_VEC_LEN;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Frees a `HybFoldState` and deletes its PG memory context (`f1_hybrid_ops.fold_end`).
@@ -626,7 +624,7 @@ pub unsafe fn sift_rs_f1_scope_key_members(
         for i in 0..(n as usize) {
             let p = unsafe { *pairs.add(i) };
             if i == 0 || p.member != unsafe { (*pairs.add(i - 1)).member } {
-                let d = unsafe { sift_cpg_scope_key_datum(member_type, p.member) };
+                let d = sift_cpg_scope_key_datum(member_type, p.member);
                 unsafe {
                     *mem_ptr.add(out_n as usize) = d;
                     *nk_ptr.add(out_n as usize) = 0;

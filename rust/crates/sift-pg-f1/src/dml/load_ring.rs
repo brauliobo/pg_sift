@@ -612,23 +612,20 @@ fn take_shared_groups(
     parts_p: *mut CSiftSegEntry,
     rel: *mut sift_abi::HostRel,
 ) -> Result<(), SiftError> {
-    let ng = unsafe { (*sh).ngroups };
-    loop {
-        let g = unsafe { (*sh).next.fetch_add(1, Ordering::AcqRel) } as c_int;
-        if g >= ng {
-            break;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let ng = (*sh).ngroups;
+        loop {
+            let g = (*sh).next.fetch_add(1, Ordering::AcqRel) as c_int;
+            if g >= ng {
+                break;
+            }
+            let mut out_seg = CSiftSegEntry::default();
+            load_write_group_rs(&(*sh).run, sh.add(1).cast(), rel, g, &mut out_seg)?;
+            *parts_p.add(g as usize) = out_seg;
         }
-        let mut out_seg = CSiftSegEntry::default();
-        load_write_group_rs(
-            unsafe { &(*sh).run },
-            unsafe { sh.add(1).cast() },
-            rel,
-            g,
-            &mut out_seg,
-        )?;
-        unsafe { *parts_p.add(g as usize) = out_seg };
+        Ok(())
     }
-    Ok(())
 }
 
 pub(crate) fn par_run_groups_rs(

@@ -136,7 +136,7 @@ fn verdict_of(any: bool, all: bool, no_nulls: bool) -> c_int {
     }
 }
 
-unsafe fn int_holds(p: &CColPred, v: i64) -> bool {
+fn int_holds(p: &CColPred, v: i64) -> bool {
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let vals = unsafe { slice::from_raw_parts(p.vals, p.nvals.max(0) as usize) };
     match p.op as u32 {
@@ -153,7 +153,7 @@ unsafe fn int_holds(p: &CColPred, v: i64) -> bool {
     }
 }
 
-unsafe fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
+fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let p = unsafe { &*q.p };
     let c = if p.nvals > 0 && !p.vals.is_null() {
@@ -219,161 +219,156 @@ fn hash_in(sorted: &[u8], nd: usize, h: u64) -> bool {
     sift_granule::skip::hash_in_sorted_bytes(sorted, nd, h)
 }
 
-unsafe fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let p = unsafe { &*q.p };
-    match d.kind {
-        2 => {
-            // SIFT_SKIP_INT_BITSET64
-            if pay.len() != 16 {
-                return SIFT_SKIP_MAY_MATCH;
-            }
-            let base = i64::from_le_bytes([
-                pay[0], pay[1], pay[2], pay[3], pay[4], pay[5], pay[6], pay[7],
-            ]);
-            let bits = u64::from_le_bytes([
-                pay[8], pay[9], pay[10], pay[11], pay[12], pay[13], pay[14], pay[15],
-            ]);
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let hold = unsafe { bitset_hold(q, base) };
-            verdict_of((bits & hold) != 0, (bits & !hold) == 0, no_nulls)
-        }
-        3 => {
-            // SIFT_SKIP_EXACT_SET
-            if pay.len() < 8 {
-                return SIFT_SKIP_MAY_MATCH;
-            }
-            let nd = u32::from_le_bytes([pay[0], pay[1], pay[2], pay[3]]) as usize;
-            if pay.len() != 8 + nd * 8 {
-                return SIFT_SKIP_MAY_MATCH;
-            }
-            if q.is_int {
-                let set_op = p.op == (SIFT_COLOP_IN as i32) || p.op == (SIFT_COLOP_NOTIN as i32);
-                let ivals = if q.ivals.is_null() {
-                    &[]
-                } else {
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    unsafe { slice::from_raw_parts(q.ivals, q.nivals as usize) }
-                };
-                let mut any = false;
-                let mut all = true;
-                for i in 0..nd {
-                    let o = 8 + i * 8;
-                    let v = i64::from_le_bytes([
-                        pay[o],
-                        pay[o + 1],
-                        pay[o + 2],
-                        pay[o + 3],
-                        pay[o + 4],
-                        pay[o + 5],
-                        pay[o + 6],
-                        pay[o + 7],
-                    ]);
-                    let yes = if set_op {
-                        ivals.binary_search(&v).is_ok() == (p.op == (SIFT_COLOP_IN as i32))
-                    } else {
-                        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                        unsafe { int_holds(p, v) }
-                    };
-                    any |= yes;
-                    all &= yes;
+fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = &*q.p;
+        match d.kind {
+            2 => {
+                // SIFT_SKIP_INT_BITSET64
+                if pay.len() != 16 {
+                    return SIFT_SKIP_MAY_MATCH;
                 }
-                return verdict_of(any, all, no_nulls);
+                let base = i64::from_le_bytes([
+                    pay[0], pay[1], pay[2], pay[3], pay[4], pay[5], pay[6], pay[7],
+                ]);
+                let bits = u64::from_le_bytes([
+                    pay[8], pay[9], pay[10], pay[11], pay[12], pay[13], pay[14], pay[15],
+                ]);
+                let hold = bitset_hold(q, base);
+                verdict_of((bits & hold) != 0, (bits & !hold) == 0, no_nulls)
             }
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let qh = unsafe { slice::from_raw_parts(q.hashes, q.nhashes as usize) };
-            if qh.len() > nd {
-                for i in 0..nd {
-                    let o = 8 + i * 8;
-                    let gh = u64::from_le_bytes([
-                        pay[o],
-                        pay[o + 1],
-                        pay[o + 2],
-                        pay[o + 3],
-                        pay[o + 4],
-                        pay[o + 5],
-                        pay[o + 6],
-                        pay[o + 7],
-                    ]);
-                    if qh.binary_search(&gh).is_ok() {
+            3 => {
+                // SIFT_SKIP_EXACT_SET
+                if pay.len() < 8 {
+                    return SIFT_SKIP_MAY_MATCH;
+                }
+                let nd = u32::from_le_bytes([pay[0], pay[1], pay[2], pay[3]]) as usize;
+                if pay.len() != 8 + nd * 8 {
+                    return SIFT_SKIP_MAY_MATCH;
+                }
+                if q.is_int {
+                    let set_op =
+                        p.op == (SIFT_COLOP_IN as i32) || p.op == (SIFT_COLOP_NOTIN as i32);
+                    let ivals = if q.ivals.is_null() {
+                        &[]
+                    } else {
+                        slice::from_raw_parts(q.ivals, q.nivals as usize)
+                    };
+                    let mut any = false;
+                    let mut all = true;
+                    for i in 0..nd {
+                        let o = 8 + i * 8;
+                        let v = i64::from_le_bytes([
+                            pay[o],
+                            pay[o + 1],
+                            pay[o + 2],
+                            pay[o + 3],
+                            pay[o + 4],
+                            pay[o + 5],
+                            pay[o + 6],
+                            pay[o + 7],
+                        ]);
+                        let yes = if set_op {
+                            ivals.binary_search(&v).is_ok() == (p.op == (SIFT_COLOP_IN as i32))
+                        } else {
+                            int_holds(p, v)
+                        };
+                        any |= yes;
+                        all &= yes;
+                    }
+                    return verdict_of(any, all, no_nulls);
+                }
+                let qh = slice::from_raw_parts(q.hashes, q.nhashes as usize);
+                if qh.len() > nd {
+                    for i in 0..nd {
+                        let o = 8 + i * 8;
+                        let gh = u64::from_le_bytes([
+                            pay[o],
+                            pay[o + 1],
+                            pay[o + 2],
+                            pay[o + 3],
+                            pay[o + 4],
+                            pay[o + 5],
+                            pay[o + 6],
+                            pay[o + 7],
+                        ]);
+                        if qh.binary_search(&gh).is_ok() {
+                            return SIFT_SKIP_MAY_MATCH;
+                        }
+                    }
+                    return SIFT_SKIP_PRUNE;
+                }
+                for &h in qh {
+                    if hash_in(&pay[8..], nd, h) {
                         return SIFT_SKIP_MAY_MATCH;
                     }
                 }
-                return SIFT_SKIP_PRUNE;
+                SIFT_SKIP_PRUNE
             }
-            for &h in qh {
-                if hash_in(&pay[8..], nd, h) {
+            1 => {
+                // SIFT_SKIP_DICT_BITSET
+                if pay.len() != usize::from(d.param) * 8 || q.dict.is_null() {
                     return SIFT_SKIP_MAY_MATCH;
                 }
-            }
-            SIFT_SKIP_PRUNE
-        }
-        1 => {
-            // SIFT_SKIP_DICT_BITSET
-            if pay.len() != usize::from(d.param) * 8 || q.dict.is_null() {
-                return SIFT_SKIP_MAY_MATCH;
-            }
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let dc = unsafe { &*q.dict };
-            let mut any = 0u64;
-            let mut rest = 0u64;
-            for i in 0..usize::from(d.param) {
-                let o = i * 8;
-                let w = u64::from_le_bytes([
-                    pay[o],
-                    pay[o + 1],
-                    pay[o + 2],
-                    pay[o + 3],
-                    pay[o + 4],
-                    pay[o + 5],
-                    pay[o + 6],
-                    pay[o + 7],
-                ]);
-                if (i as u32) < dc.nwords64 {
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    let yes = unsafe { *dc.bits.add(i) };
-                    let maybe = if dc.maybe_bits.is_null() {
-                        0
+                let dc = &*q.dict;
+                let mut any = 0u64;
+                let mut rest = 0u64;
+                for i in 0..usize::from(d.param) {
+                    let o = i * 8;
+                    let w = u64::from_le_bytes([
+                        pay[o],
+                        pay[o + 1],
+                        pay[o + 2],
+                        pay[o + 3],
+                        pay[o + 4],
+                        pay[o + 5],
+                        pay[o + 6],
+                        pay[o + 7],
+                    ]);
+                    if (i as u32) < dc.nwords64 {
+                        let yes = *dc.bits.add(i);
+                        let maybe = if dc.maybe_bits.is_null() {
+                            0
+                        } else {
+                            *dc.maybe_bits.add(i)
+                        };
+                        any |= w & (yes | maybe);
+                        rest |= w & !yes;
                     } else {
-                        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                        unsafe { *dc.maybe_bits.add(i) }
-                    };
-                    any |= w & (yes | maybe);
-                    rest |= w & !yes;
+                        rest |= w;
+                    }
+                }
+                if any == 0 {
+                    SIFT_SKIP_PRUNE
+                } else if rest == 0 && no_nulls {
+                    SIFT_SKIP_ALL_MATCH
                 } else {
-                    rest |= w;
+                    SIFT_SKIP_MAY_MATCH
                 }
             }
-            if any == 0 {
-                SIFT_SKIP_PRUNE
-            } else if rest == 0 && no_nulls {
-                SIFT_SKIP_ALL_MATCH
-            } else {
-                SIFT_SKIP_MAY_MATCH
-            }
-        }
-        4 | 5 => {
-            if pay.is_empty() || !pay.len().is_multiple_of(SBBF_BLOCK_BYTES) {
-                return SIFT_SKIP_MAY_MATCH;
-            }
-            let Ok(view) = SbbfView::from_bytes(pay) else {
-                return SIFT_SKIP_MAY_MATCH;
-            };
-            if d.kind == 4 {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let qh = unsafe { slice::from_raw_parts(q.hashes, q.nhashes as usize) };
-                if view.probe_any(qh) {
+            4 | 5 => {
+                if pay.is_empty() || !pay.len().is_multiple_of(SBBF_BLOCK_BYTES) {
+                    return SIFT_SKIP_MAY_MATCH;
+                }
+                let Ok(view) = SbbfView::from_bytes(pay) else {
+                    return SIFT_SKIP_MAY_MATCH;
+                };
+                if d.kind == 4 {
+                    let qh = slice::from_raw_parts(q.hashes, q.nhashes as usize);
+                    if view.probe_any(qh) {
+                        SIFT_SKIP_MAY_MATCH
+                    } else {
+                        SIFT_SKIP_PRUNE
+                    }
+                } else if view.probe_all(&q.tri[..q.ntri as usize]) {
                     SIFT_SKIP_MAY_MATCH
                 } else {
                     SIFT_SKIP_PRUNE
                 }
-            } else if view.probe_all(&q.tri[..q.ntri as usize]) {
-                SIFT_SKIP_MAY_MATCH
-            } else {
-                SIFT_SKIP_PRUNE
             }
+            _ => SIFT_SKIP_MAY_MATCH,
         }
-        _ => SIFT_SKIP_MAY_MATCH,
     }
 }
 
@@ -384,36 +379,30 @@ pub unsafe fn sift_rs_skip_open(
     part: *const sift_pg_col::host::types::CSiftPart,
     out_reader: *mut *mut CSkipReader,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    unsafe { *out_reader = ptr::null_mut() };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let sec = unsafe { sift_f2d_part_section(part, SEC_SKIP_INDEX) };
-    if sec.is_null() {
-        return Ok(());
-    }
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let sr = unsafe { *sec };
-    let hdr_sz = core::mem::size_of::<SkipIndexHeader>() as u64;
-    if sr.len < hdr_sz {
-        return Err(corrupt_err(
-            "The skipping indexes of the part are shorter than their header.",
-        ));
-    }
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let r = unsafe { pg_alloc(ptr::null_mut(), core::mem::size_of::<CSkipReader>(), true) }
-        .cast::<CSkipReader>();
-    if r.is_null() {
-        return Err(oom_err());
-    }
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let rr = unsafe { &mut *r };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    rr.cx = unsafe { sift_f2d_current_mcxt() };
-    rr.sec = sr;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let st = unsafe {
-        sift_f2d_part_read_sec_bytes_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *out_reader = ptr::null_mut();
+        let sec = sift_f2d_part_section(part, SEC_SKIP_INDEX);
+        if sec.is_null() {
+            return Ok(());
+        }
+        let sr = *sec;
+        let hdr_sz = core::mem::size_of::<SkipIndexHeader>() as u64;
+        if sr.len < hdr_sz {
+            return Err(corrupt_err(
+                "The skipping indexes of the part are shorter than their header.",
+            ));
+        }
+        let r = pg_alloc(ptr::null_mut(), core::mem::size_of::<CSkipReader>(), true)
+            .cast::<CSkipReader>();
+        if r.is_null() {
+            return Err(oom_err());
+        }
+        let rr = &mut *r;
+        rr.cx = sift_f2d_current_mcxt();
+        rr.sec = sr;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_f2d_part_read_sec_bytes_try(
             rel,
             part,
             sec,
@@ -421,50 +410,40 @@ pub unsafe fn sift_rs_skip_open(
             hdr_sz,
             (&raw mut rr.h).cast::<c_void>(),
             &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    // SAFETY: `part` points to a valid `SiftPart`.
-    let phdr = unsafe { (*part).hdr };
-    let ng = phdr.ngranules;
-    let desc_sz = core::mem::size_of::<SkipColDesc>() as u64;
-    let hdr_end = hdr_sz + u64::from(rr.h.nentries) * desc_sz;
-    if rr.h.magic != SKIP_MAGIC
-        || rr.h.version != SKIP_VERSION
-        || rr.h.ngranules != ng
-        || sr.len < hdr_end
-    {
-        return Err(corrupt_err(
-            "The skipping indexes of the part do not describe its granules.",
-        ));
-    }
-    if rr.h.nentries == 0 {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe { pg_free(r.cast::<c_void>()) };
-        return Ok(());
-    }
-    let ne = rr.h.nentries as usize;
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    rr.desc =
-        unsafe { pg_alloc(ptr::null_mut(), ne * (desc_sz as usize), false) }.cast::<SkipColDesc>();
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    rr.meta = unsafe {
-        pg_alloc(
+        );
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let phdr = (*part).hdr;
+        let ng = phdr.ngranules;
+        let desc_sz = core::mem::size_of::<SkipColDesc>() as u64;
+        let hdr_end = hdr_sz + u64::from(rr.h.nentries) * desc_sz;
+        if rr.h.magic != SKIP_MAGIC
+            || rr.h.version != SKIP_VERSION
+            || rr.h.ngranules != ng
+            || sr.len < hdr_end
+        {
+            return Err(corrupt_err(
+                "The skipping indexes of the part do not describe its granules.",
+            ));
+        }
+        if rr.h.nentries == 0 {
+            pg_free(r.cast::<c_void>());
+            return Ok(());
+        }
+        let ne = rr.h.nentries as usize;
+        rr.desc = pg_alloc(ptr::null_mut(), ne * (desc_sz as usize), false).cast::<SkipColDesc>();
+        rr.meta = pg_alloc(
             ptr::null_mut(),
             ne * core::mem::size_of::<EntryMeta>(),
             true,
         )
-    }
-    .cast::<EntryMeta>();
-    if rr.desc.is_null() || rr.meta.is_null() {
-        return Err(oom_err());
-    }
-    let mut deb = SiftErrBuf::zeroed();
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let dst = unsafe {
-        sift_f2d_part_read_sec_bytes_try(
+        .cast::<EntryMeta>();
+        if rr.desc.is_null() || rr.meta.is_null() {
+            return Err(oom_err());
+        }
+        let mut deb = SiftErrBuf::zeroed();
+        let dst = sift_f2d_part_read_sec_bytes_try(
             rel,
             part,
             sec,
@@ -472,30 +451,28 @@ pub unsafe fn sift_rs_skip_open(
             u64::from(rr.h.nentries) * desc_sz,
             rr.desc.cast::<c_void>(),
             &mut deb,
-        )
-    };
-    if dst != SiftStatus::Ok {
-        return Err(err_from_buf(dst, &deb));
-    }
-    let meta_sz = maxalign64((u64::from(ng) + 1) * 4 + u64::from(ng));
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let descs = unsafe { slice::from_raw_parts(rr.desc, ne) };
-    for d in descs {
-        if d.col >= phdr.ncols
-            || d.kind < 1
-            || usize::from(d.kind) > SKIP_NKINDS
-            || u64::from(d.meta_off) < hdr_end
-            || u64::from(d.meta_off) + meta_sz > u64::from(d.data_off)
-            || u64::from(d.data_off) > sr.len
-        {
-            return Err(corrupt_err(
-                "An entry of the skipping indexes of the part lies outside it.",
-            ));
+        );
+        if dst != SiftStatus::Ok {
+            return Err(err_from_buf(dst, &deb));
         }
+        let meta_sz = maxalign64((u64::from(ng) + 1) * 4 + u64::from(ng));
+        let descs = slice::from_raw_parts(rr.desc, ne);
+        for d in descs {
+            if d.col >= phdr.ncols
+                || d.kind < 1
+                || usize::from(d.kind) > SKIP_NKINDS
+                || u64::from(d.meta_off) < hdr_end
+                || u64::from(d.meta_off) + meta_sz > u64::from(d.data_off)
+                || u64::from(d.data_off) > sr.len
+            {
+                return Err(corrupt_err(
+                    "An entry of the skipping indexes of the part lies outside it.",
+                ));
+            }
+        }
+        *out_reader = r;
+        Ok(())
     }
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    unsafe { *out_reader = r };
-    Ok(())
 }
 
 /// # Safety
@@ -504,29 +481,26 @@ pub unsafe fn sift_rs_skip_check(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = ptr::null_mut();
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    unsafe { sift_rs_skip_open(rel, part, &mut r) }?;
-    if r.is_null() {
-        return Ok(());
-    }
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let rr = unsafe { &*r };
-    let ng = rr.h.ngranules;
-    let off_bytes = (u64::from(ng) + 1) * 4;
-    let mut off_buf = vec![0u32; SKIP_CHECK_CHUNK + 1];
-    let mut fl_buf = vec![0u8; SKIP_CHECK_CHUNK];
-    let res = (|| -> Result<(), sift_host::SiftError> {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let descs = unsafe { slice::from_raw_parts(rr.desc, rr.h.nentries as usize) };
-        for d in descs {
-            let flags_off = u64::from(d.meta_off) + off_bytes;
-            let mut last_off = 0u32;
-            if ng == 0 {
-                let mut seb = SiftErrBuf::zeroed();
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let sst = unsafe {
-                    sift_f2d_part_read_sec_bytes_try(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut r = ptr::null_mut();
+        sift_rs_skip_open(rel, part, &mut r)?;
+        if r.is_null() {
+            return Ok(());
+        }
+        let rr = &*r;
+        let ng = rr.h.ngranules;
+        let off_bytes = (u64::from(ng) + 1) * 4;
+        let mut off_buf = vec![0u32; SKIP_CHECK_CHUNK + 1];
+        let mut fl_buf = vec![0u8; SKIP_CHECK_CHUNK];
+        let res = (|| -> Result<(), sift_host::SiftError> {
+            let descs = slice::from_raw_parts(rr.desc, rr.h.nentries as usize);
+            for d in descs {
+                let flags_off = u64::from(d.meta_off) + off_bytes;
+                let mut last_off = 0u32;
+                if ng == 0 {
+                    let mut seb = SiftErrBuf::zeroed();
+                    let sst = sift_f2d_part_read_sec_bytes_try(
                         rel,
                         part,
                         &rr.sec,
@@ -534,30 +508,26 @@ pub unsafe fn sift_rs_skip_check(
                         4,
                         (&raw mut last_off).cast::<c_void>(),
                         &mut seb,
-                    )
-                };
-                if sst != SiftStatus::Ok {
-                    return Err(err_from_buf(sst, &seb));
+                    );
+                    if sst != SiftStatus::Ok {
+                        return Err(err_from_buf(sst, &seb));
+                    }
+                    if last_off != 0 {
+                        return Err(corrupt_err(format!(
+                            "An entry of the skipping indexes of the part has nonzero initial offset {last_off}."
+                        )));
+                    }
                 }
-                if last_off != 0 {
-                    return Err(corrupt_err(format!(
-                        "An entry of the skipping indexes of the part has nonzero initial offset {last_off}."
-                    )));
-                }
-            }
-            let mut at = 0u64;
-            while at < u64::from(ng) {
-                let n = (SKIP_CHECK_CHUNK as u64).min(u64::from(ng) - at) as usize;
-                let mut ieb = SiftErrBuf::zeroed();
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let ist = unsafe { sift_host_check_interrupts(&mut ieb) };
-                if ist != SiftStatus::Ok {
-                    return Err(err_from_buf(ist, &ieb));
-                }
-                let mut oeb = SiftErrBuf::zeroed();
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let ost = unsafe {
-                    sift_f2d_part_read_sec_bytes_try(
+                let mut at = 0u64;
+                while at < u64::from(ng) {
+                    let n = (SKIP_CHECK_CHUNK as u64).min(u64::from(ng) - at) as usize;
+                    let mut ieb = SiftErrBuf::zeroed();
+                    let ist = sift_host_check_interrupts(&mut ieb);
+                    if ist != SiftStatus::Ok {
+                        return Err(err_from_buf(ist, &ieb));
+                    }
+                    let mut oeb = SiftErrBuf::zeroed();
+                    let ost = sift_f2d_part_read_sec_bytes_try(
                         rel,
                         part,
                         &rr.sec,
@@ -565,15 +535,12 @@ pub unsafe fn sift_rs_skip_check(
                         ((n + 1) * 4) as u64,
                         off_buf.as_mut_ptr().cast::<c_void>(),
                         &mut oeb,
-                    )
-                };
-                if ost != SiftStatus::Ok {
-                    return Err(err_from_buf(ost, &oeb));
-                }
-                let mut feb = SiftErrBuf::zeroed();
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let fst = unsafe {
-                    sift_f2d_part_read_sec_bytes_try(
+                    );
+                    if ost != SiftStatus::Ok {
+                        return Err(err_from_buf(ost, &oeb));
+                    }
+                    let mut feb = SiftErrBuf::zeroed();
+                    let fst = sift_f2d_part_read_sec_bytes_try(
                         rel,
                         part,
                         &rr.sec,
@@ -581,61 +548,61 @@ pub unsafe fn sift_rs_skip_check(
                         n as u64,
                         fl_buf.as_mut_ptr().cast::<c_void>(),
                         &mut feb,
-                    )
-                };
-                if fst != SiftStatus::Ok {
-                    return Err(err_from_buf(fst, &feb));
+                    );
+                    if fst != SiftStatus::Ok {
+                        return Err(err_from_buf(fst, &feb));
+                    }
+                    if at == 0 && off_buf[0] != 0 {
+                        return Err(corrupt_err(format!(
+                            "An entry of the skipping indexes of the part has nonzero initial offset {}.",
+                            off_buf[0]
+                        )));
+                    }
+                    for i in 0..n {
+                        let fl = fl_buf[i];
+                        let from = off_buf[i];
+                        let to = off_buf[i + 1];
+                        let gi = at + (i as u64);
+                        if fl != SKIP_GRAN_PRESENT && fl != SKIP_GRAN_EMPTY && fl != SKIP_GRAN_NONE
+                        {
+                            return Err(corrupt_err(format!(
+                                "An entry of the skipping indexes of the part has invalid flag {fl} at granule {gi}."
+                            )));
+                        }
+                        if to < from {
+                            return Err(corrupt_err(format!(
+                                "An entry of the skipping indexes of the part has descending offsets at granule {gi}."
+                            )));
+                        }
+                        if fl == SKIP_GRAN_PRESENT && to == from {
+                            return Err(corrupt_err(format!(
+                                "An entry of the skipping indexes of the part has an empty payload for present granule {gi}."
+                            )));
+                        }
+                        if fl != SKIP_GRAN_PRESENT && to != from {
+                            return Err(corrupt_err(format!(
+                                "An entry of the skipping indexes of the part has payload bytes for absent granule {gi}."
+                            )));
+                        }
+                    }
+                    last_off = off_buf[n];
+                    at += n as u64;
                 }
-                if at == 0 && off_buf[0] != 0 {
-                    return Err(corrupt_err(format!(
-                        "An entry of the skipping indexes of the part has nonzero initial offset {}.",
-                        off_buf[0]
-                    )));
+                if u64::from(d.data_off) + u64::from(last_off) > rr.sec.len {
+                    return Err(corrupt_err(
+                        "An entry of the skipping indexes of the part extends past its section.",
+                    ));
                 }
-                for i in 0..n {
-                    let fl = fl_buf[i];
-                    let from = off_buf[i];
-                    let to = off_buf[i + 1];
-                    let gi = at + (i as u64);
-                    if fl != SKIP_GRAN_PRESENT && fl != SKIP_GRAN_EMPTY && fl != SKIP_GRAN_NONE {
-                        return Err(corrupt_err(format!(
-                            "An entry of the skipping indexes of the part has invalid flag {fl} at granule {gi}."
-                        )));
-                    }
-                    if to < from {
-                        return Err(corrupt_err(format!(
-                            "An entry of the skipping indexes of the part has descending offsets at granule {gi}."
-                        )));
-                    }
-                    if fl == SKIP_GRAN_PRESENT && to == from {
-                        return Err(corrupt_err(format!(
-                            "An entry of the skipping indexes of the part has an empty payload for present granule {gi}."
-                        )));
-                    }
-                    if fl != SKIP_GRAN_PRESENT && to != from {
-                        return Err(corrupt_err(format!(
-                            "An entry of the skipping indexes of the part has payload bytes for absent granule {gi}."
-                        )));
-                    }
-                }
-                last_off = off_buf[n];
-                at += n as u64;
             }
-            if u64::from(d.data_off) + u64::from(last_off) > rr.sec.len {
-                return Err(corrupt_err(
-                    "An entry of the skipping indexes of the part extends past its section.",
-                ));
-            }
-        }
-        Ok(())
-    })();
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    unsafe {
+            Ok(())
+        })();
+
         pg_free(rr.desc.cast::<c_void>());
         pg_free(rr.meta.cast::<c_void>());
         pg_free(r.cast::<c_void>());
+
+        res
     }
-    res
 }
 
 mod query;

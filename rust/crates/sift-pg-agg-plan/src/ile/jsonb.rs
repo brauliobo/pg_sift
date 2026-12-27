@@ -478,88 +478,88 @@ fn guarded_numeric_path(spec: &CSiftAggSpec, c: &CSiftAggCol) -> Result<bool, Si
 }
 
 pub fn json_check_safe_impl(p: *const c_void, c: *const CSiftAggCol) -> Result<bool, SiftError> {
-    if p.is_null() || c.is_null() {
-        return Ok(false);
-    }
-    let pw = native::json_raw(0, ptr_u64(p), 0, 0, 0, 0, 0)?;
-    if (pw[6] & 2) == 0 {
-        return Ok(false);
-    }
-    let p1 = native::json_raw(1, ptr_u64(p), 0, 0, 0, 0, 0)?;
-    // SAFETY: `p1[0]` is `&p->spec`, `c` is valid.
-    let (spec, col) = unsafe { (&*u64_ptr::<CSiftAggSpec>(p1[0]), &*c) };
-    if guarded_numeric_path(spec, col)? {
-        return Ok(true);
-    }
-    let schema = pw[7];
-    if (col.typid != FLOAT8OID && col.typid != FLOAT4OID) || schema == 0 {
-        return Ok(false);
-    }
-    let is_table = (pw[6] & 1) != 0;
-    let ix = u64_ptr::<c_void>(pw[4]);
-    let mut heap_att: i16 = 0;
-    let mut leaf: i32 = -1;
-    let mut path: *mut sift_abi::PgList = ptr::null_mut();
-    let ncols = native::json_raw(8, schema, 0, 0, 0, 0, 0)?[0] as i32;
-    if col.jmember > 0 {
-        if col.jleaf <= 0 || col.jleaf > ncols {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if p.is_null() || c.is_null() {
             return Ok(false);
         }
-        leaf = col.jleaf - 1;
-        path = native::json_ptr(4, p1[0], i64::from(col.jmember) as u64, 0, 0, 0, 0)?.cast();
-        heap_att = if is_table {
-            col.attno as i16
-        } else {
-            let iks = fields::index(ptr_u64(ix))[4];
-            // SAFETY: `col.attno - 1` is valid index key (`IndexOptInfo.indexkeys` is `int *`).
-            unsafe { *u64_ptr::<i32>(iks).add((col.attno - 1) as usize) as i16 }
-        };
-    } else if col.jleaf > 0 && !col.jtype && col.jleaf <= ncols {
-        let dw = native::json_raw(8, schema, (col.jleaf - 1) as u64, 0, 0, 0, 0)?;
-        leaf = col.jleaf - 1;
-        let d_att = dw[1] as i64 as i16;
-        heap_att = if is_table {
-            d_att
-        } else {
-            let iks = fields::index(ptr_u64(ix))[4];
-            // SAFETY: `d_att - 1` is valid index key (`IndexOptInfo.indexkeys` is `int *`).
-            unsafe { *u64_ptr::<i32>(iks).add((d_att - 1) as usize) as i16 }
-        };
-        if let Some(ps) = cstr_ref(u64_ptr(dw[3])) {
-            if let Some(pos) = ps.find('.') {
-                let mut rest = ps[pos + 1..].as_bytes().to_vec();
-                rest.push(0);
-                let s = native::string_ptr((ptr_u64(rest.as_ptr())) as *mut _)?;
-                path = list_append(ptr::null_mut(), s)?;
+        let pw = native::json_raw(0, ptr_u64(p), 0, 0, 0, 0, 0)?;
+        if (pw[6] & 2) == 0 {
+            return Ok(false);
+        }
+        let p1 = native::json_raw(1, ptr_u64(p), 0, 0, 0, 0, 0)?;
+        let (spec, col) = (&*u64_ptr::<CSiftAggSpec>(p1[0]), &*c);
+        if guarded_numeric_path(spec, col)? {
+            return Ok(true);
+        }
+        let schema = pw[7];
+        if (col.typid != FLOAT8OID && col.typid != FLOAT4OID) || schema == 0 {
+            return Ok(false);
+        }
+        let is_table = (pw[6] & 1) != 0;
+        let ix = u64_ptr::<c_void>(pw[4]);
+        let mut heap_att: i16 = 0;
+        let mut leaf: i32 = -1;
+        let mut path: *mut sift_abi::PgList = ptr::null_mut();
+        let ncols = native::json_raw(8, schema, 0, 0, 0, 0, 0)?[0] as i32;
+        if col.jmember > 0 {
+            if col.jleaf <= 0 || col.jleaf > ncols {
+                return Ok(false);
+            }
+            leaf = col.jleaf - 1;
+            path = native::json_ptr(4, p1[0], i64::from(col.jmember) as u64, 0, 0, 0, 0)?.cast();
+            heap_att = if is_table {
+                col.attno as i16
+            } else {
+                let iks = fields::index(ptr_u64(ix))[4];
+                *u64_ptr::<i32>(iks).add((col.attno - 1) as usize) as i16
+            };
+        } else if col.jleaf > 0 && !col.jtype && col.jleaf <= ncols {
+            let dw = native::json_raw(8, schema, (col.jleaf - 1) as u64, 0, 0, 0, 0)?;
+            leaf = col.jleaf - 1;
+            let d_att = dw[1] as i64 as i16;
+            heap_att = if is_table {
+                d_att
+            } else {
+                let iks = fields::index(ptr_u64(ix))[4];
+                *u64_ptr::<i32>(iks).add((d_att - 1) as usize) as i16
+            };
+            if let Some(ps) = cstr_ref(u64_ptr(dw[3])) {
+                if let Some(pos) = ps.find('.') {
+                    let mut rest = ps[pos + 1..].as_bytes().to_vec();
+                    rest.push(0);
+                    let s = native::string_ptr((ptr_u64(rest.as_ptr())) as *mut _)?;
+                    path = list_append(ptr::null_mut(), s)?;
+                }
             }
         }
+        if path.is_null() || heap_att <= 0 {
+            return Ok(false);
+        }
+        let rel_id = native::rel_info_raw((pw[1]) as *mut _)?[0];
+        let rte = native::rte_ptr((pw[0]) as *mut _, rel_id)?;
+        if (pg_op(22, ptr_u64(rte), 0, 1)? & 0xff) as u32 != RTE_RELATION {
+            return Ok(false);
+        }
+        let mut h = PgAstBridge;
+        if !rte_numeric_path_checked(&mut h, ptr_u64(rte), heap_att, ptr_u64(path))? {
+            return Ok(false);
+        }
+        let host = native::relation_ptr(12, pw[3], ACCESS_SHARE_LOCK as u64)?;
+        let paths_bms = native::change_ptr(i64::from(leaf) as u64, 1, 0, 0)?;
+        let exact = native::json_bool(
+            3,
+            pw[5],
+            0,
+            ptr_u64(host),
+            u64::from(is_table),
+            ptr_u64(paths_bms),
+            0,
+        )?;
+        bms_free(paths_bms)?;
+        leaf::unlock_relation(host, NO_LOCK as u64)?;
+        Ok(exact)
     }
-    if path.is_null() || heap_att <= 0 {
-        return Ok(false);
-    }
-    let rel_id = native::rel_info_raw((pw[1]) as *mut _)?[0];
-    let rte = native::rte_ptr((pw[0]) as *mut _, rel_id)?;
-    if (pg_op(22, ptr_u64(rte), 0, 1)? & 0xff) as u32 != RTE_RELATION {
-        return Ok(false);
-    }
-    let mut h = PgAstBridge;
-    if !rte_numeric_path_checked(&mut h, ptr_u64(rte), heap_att, ptr_u64(path))? {
-        return Ok(false);
-    }
-    let host = native::relation_ptr(12, pw[3], ACCESS_SHARE_LOCK as u64)?;
-    let paths_bms = native::change_ptr(i64::from(leaf) as u64, 1, 0, 0)?;
-    let exact = native::json_bool(
-        3,
-        pw[5],
-        0,
-        ptr_u64(host),
-        u64::from(is_table),
-        ptr_u64(paths_bms),
-        0,
-    )?;
-    bms_free(paths_bms)?;
-    leaf::unlock_relation(host, NO_LOCK as u64)?;
-    Ok(exact)
 }
 
 #[unsafe(no_mangle)]

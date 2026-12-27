@@ -81,21 +81,20 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_leaf_passes_str_eq(
     val_bytes: *const u8,
     val_len: u32,
 ) -> bool {
-    let nu = n.max(0) as usize;
-    // SAFETY: input pointer/length arrays are valid.
-    let (ps, ls, val) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nu = n.max(0) as usize;
+        let (ps, ls, val) = (
             opt_slice(ptrs, nu),
             opt_slice(lens, nu),
             opt_slice(val_bytes, val_len as usize),
-        )
-    };
-    let mut needles = Vec::with_capacity(nu);
-    for i in 0..nu {
-        // SAFETY: `ps[i]` is readable for `ls[i]` bytes.
-        needles.push(unsafe { opt_slice(ps[i], ls[i] as usize) });
+        );
+        let mut needles = Vec::with_capacity(nu);
+        for i in 0..nu {
+            needles.push(opt_slice(ps[i], ls[i] as usize));
+        }
+        leaf_pred_passes_str_eq(kind, op, &needles, val)
     }
-    leaf_pred_passes_str_eq(kind, op, &needles, val)
 }
 
 /// Evaluates `sift_f1_zone_tests_net`.
@@ -137,23 +136,23 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_cube_unit_verdict(
     alone_out: *mut bool,
     by_group_out: *mut bool,
 ) -> c_int {
-    let nu = n.max(0) as usize;
-    // SAFETY: `kinds[..n]` and `leaves[..n]` are readable.
-    let (ks, ls) = unsafe { (opt_slice(kinds, nu), opt_slice(leaves, nu)) };
-    let pairs: Vec<(i32, i32)> = ks.iter().copied().zip(ls.iter().copied()).collect();
-    let (v, exc, alone, by_grp) = eval_cube_unit_verdict(&pairs, hist_leaf, |i| {
-        let cb = verdict_cb?;
-        // SAFETY: `cb` returns `-1` for unavailable zone or `0..=2` verdict.
-        let r = unsafe { cb(arg, i as c_int) };
-        if r < 0 { None } else { Some(r) }
-    });
-    // SAFETY: output pointers are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let nu = n.max(0) as usize;
+        let (ks, ls) = (opt_slice(kinds, nu), opt_slice(leaves, nu));
+        let pairs: Vec<(i32, i32)> = ks.iter().copied().zip(ls.iter().copied()).collect();
+        let (v, exc, alone, by_grp) = eval_cube_unit_verdict(&pairs, hist_leaf, |i| {
+            let cb = verdict_cb?;
+            let r = cb(arg, i as c_int);
+            if r < 0 { None } else { Some(r) }
+        });
+
         *except_out = exc;
         *alone_out = alone;
         *by_group_out = by_grp;
+
+        v
     }
-    v
 }
 
 impl From<&SiftCubeAggMetaC> for CubeAggMeta {
@@ -185,14 +184,13 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_cube_bind_hist(
     nmeas: c_int,
     slots_out: *mut c_int,
 ) -> bool {
-    let na = naggs.max(0) as usize;
-    let nm = nmeas.max(0) as usize;
-    // SAFETY: caller provides valid metadata and measure slices.
-    let aslice = unsafe { opt_slice(aggs, na) };
-    let metas: Vec<CubeAggMeta> = aslice.iter().map(CubeAggMeta::from).collect();
-    // SAFETY: caller provides valid measure arrays of length `nm` and `slots_out[..na]`.
-    let slots_opt = unsafe {
-        cube_bind_hist_slots(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let na = naggs.max(0) as usize;
+        let nm = nmeas.max(0) as usize;
+        let aslice = opt_slice(aggs, na);
+        let metas: Vec<CubeAggMeta> = aslice.iter().map(CubeAggMeta::from).collect();
+        let slots_opt = cube_bind_hist_slots(
             &metas,
             key_leaf0,
             hist_leaf,
@@ -200,14 +198,13 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_cube_bind_hist(
             opt_slice(has_sum, nm),
             opt_slice(has_sumf, nm),
             opt_slice(has_minmax, nm),
-        )
-    };
-    let Some(slots) = slots_opt else {
-        return false;
-    };
-    // SAFETY: `slots_out` has capacity `na`.
-    unsafe { opt_slice_mut(slots_out, na) }.copy_from_slice(&slots);
-    true
+        );
+        let Some(slots) = slots_opt else {
+            return false;
+        };
+        opt_slice_mut(slots_out, na).copy_from_slice(&slots);
+        true
+    }
 }
 
 /// Evaluates `sift_f1_cube_seg_leaf`.
@@ -275,30 +272,29 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_rollup_map_dims(
     kdim_out: *mut c_int,
     pdim_out: *mut c_int,
 ) -> bool {
-    let (nr, nk, np) = (
-        nrdims.max(0) as usize,
-        nkeys.max(0) as usize,
-        npred.max(0) as usize,
-    );
-    // SAFETY: all input slices match their passed lengths.
-    let mapped = unsafe {
-        rollup_map_dims(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (nr, nk, np) = (
+            nrdims.max(0) as usize,
+            nkeys.max(0) as usize,
+            npred.max(0) as usize,
+        );
+        let mapped = rollup_map_dims(
             opt_slice(rdims, nr),
             opt_slice(rhas_dict, nr),
             opt_slice(key_leaves, nk),
             opt_slice(key_text, nk),
             opt_slice(pred_leaves, np),
-        )
-    };
-    let Some((kd, pd)) = mapped else {
-        return false;
-    };
-    // SAFETY: output slices have lengths `nk` and `np`.
-    unsafe {
+        );
+        let Some((kd, pd)) = mapped else {
+            return false;
+        };
+
         opt_slice_mut(kdim_out, nk).copy_from_slice(&kd);
         opt_slice_mut(pdim_out, np).copy_from_slice(&pd);
+
+        true
     }
-    true
 }
 
 /// Expands `SiftSrcPresence` keys/bitmap in chunks of `chunk_max`, invoking `flush_cb`.
@@ -316,18 +312,17 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_presence_chunks(
     flush_cb: Option<unsafe extern "C" fn(*mut c_void, *const i64, u32)>,
     arg: *mut c_void,
 ) {
-    // SAFETY: input slices are valid when non-null.
-    let (ks, ws) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (ks, ws) = (
             opt_slice(keys, nkeys as usize),
             opt_slice(words, (nwords as usize).saturating_mul(8)),
-        )
-    };
-    if let Some(cb) = flush_cb {
-        expand_presence_chunks(ks, wbase, ws, nwords, chunk_max.max(1) as usize, |chunk| {
-            // SAFETY: `chunk` is valid for `chunk.len()` `i64`s.
-            unsafe { cb(arg, chunk.as_ptr(), chunk.len() as u32) };
-        });
+        );
+        if let Some(cb) = flush_cb {
+            expand_presence_chunks(ks, wbase, ws, nwords, chunk_max.max(1) as usize, |chunk| {
+                cb(arg, chunk.as_ptr(), chunk.len() as u32);
+            });
+        }
     }
 }
 

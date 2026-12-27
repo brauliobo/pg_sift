@@ -326,9 +326,8 @@ pub(crate) unsafe fn sift_pg_cdict_intern(
             err,
         )
     };
-    if !code_out.is_null() {
-        unsafe { *code_out = a_u2 as u32 };
-    }
+    // SAFETY: caller guarantees `code_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(code_out, a_u2 as u32) };
     st
 }
 pub(crate) unsafe fn sift_pg_part_dict_code(
@@ -444,9 +443,8 @@ pub(crate) unsafe fn sift_pg_par_barrier_step(
             err,
         )
     };
-    if !ok_out.is_null() {
-        unsafe { *ok_out = a_u1 != 0 };
-    }
+    // SAFETY: caller guarantees `ok_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(ok_out, a_u1 != 0) };
     st
 }
 pub(crate) unsafe fn sift_pg_w6b_par_enter(
@@ -613,19 +611,18 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
     pk_io: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut mem: super::super::store_abi::CMemTracker = unsafe { core::mem::zeroed() };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut mem: super::super::store_abi::CMemTracker = core::mem::zeroed();
 
-    crate::try_status!(unsafe {
-        super::pg_access::sift_f2s_pg_mem_init_sub(
+        crate::try_status!(super::pg_access::sift_f2s_pg_mem_init_sub(
             (&raw mut mem).cast(),
             c"scope_fused_par_merge".as_ptr().cast_mut().cast(),
             scx,
             mem_budget,
             err,
-        )
-    });
-    let st2 = unsafe {
-        host_try_copy(err, || {
+        ));
+        let st2 = host_try_copy(err, || {
             crate::f2::cube::api_build::sift_scope_par_merge_worker(
                 job.cast(),
                 plan.cast(),
@@ -633,18 +630,16 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
                 pfx,
                 ptr::null_mut(),
             );
-        })
-    };
-    let mut ma_u1: u64 = 0;
-    let _ = unsafe {
-        super::pg_access::sift_f2s_pg_mem_used_fuse_par_merge_worker(
+        });
+        let mut ma_u1: u64 = 0;
+        let _ = super::pg_access::sift_f2s_pg_mem_used_fuse_par_merge_worker(
             (&raw mut mem).cast(),
             &raw mut ma_u1,
             err,
-        )
-    };
-    *pk_io = (*pk_io).max(ma_u1);
+        );
+        *pk_io = (*pk_io).max(ma_u1);
 
-    let _ = unsafe { super::pg_access::sift_f2s_pg_mem_end((&raw mut mem).cast(), err) };
-    st2
+        let _ = super::pg_access::sift_f2s_pg_mem_end((&raw mut mem).cast(), err);
+        st2
+    }
 }

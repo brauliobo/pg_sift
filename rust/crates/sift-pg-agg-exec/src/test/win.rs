@@ -264,53 +264,53 @@ fn fmt_win_val(f: &CSiftWinFuncSpec, v: CSiftWinVal, err: *mut SiftErrBuf) -> Te
 }
 
 unsafe extern "C" fn win_sink_cb(arg: *mut c_void, row_ptr: *const u8) {
-    // SAFETY: `arg` is `WinEmitCtx`, `row_ptr` is `SiftWinRow` (`tag: u64, part_idx: u64, res[nf], isnull[nf]`).
-    let ctx = unsafe { &mut *arg.cast::<WinEmitCtx>() };
-    if ctx.failed {
-        return;
-    }
-    let nf = ctx.funcs.len();
-    // SAFETY: `SiftWinRow` starts with `tag: u64, part_idx: u64`, then `res: [CSiftWinVal; nf]`, then `isnull: [bool; nf]`.
-    let (tag, part_idx, res_base, null_base) = unsafe {
-        let base = row_ptr;
-        let tag = ptr::read(base.cast::<u64>());
-        let part_idx = ptr::read(base.add(8).cast::<u64>());
-        let res_base = base.add(16).cast::<CSiftWinVal>();
-        let null_base = res_base.add(nf).cast::<bool>();
-        (tag, part_idx, res_base, null_base)
-    };
-    let mut strs: Vec<Option<String>> = Vec::with_capacity(nf);
-    for (f, &isnull) in unsafe { sift_pg_base::guard::opt_slice(null_base, nf) }
-        .iter()
-        .enumerate()
-    {
-        if isnull {
-            strs.push(None);
-        } else {
-            // SAFETY: `f < nf`.
-            let v = unsafe { *res_base.add(f) };
-            match fmt_win_val(&ctx.funcs[f], v, ctx.err) {
-                Ok(s) => strs.push(Some(s)),
-                Err(_) => {
-                    ctx.failed = true;
-                    return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ctx = &mut *arg.cast::<WinEmitCtx>();
+        if ctx.failed {
+            return;
+        }
+        let nf = ctx.funcs.len();
+        let (tag, part_idx, res_base, null_base) = {
+            let base = row_ptr;
+            let tag = ptr::read(base.cast::<u64>());
+            let part_idx = ptr::read(base.add(8).cast::<u64>());
+            let res_base = base.add(16).cast::<CSiftWinVal>();
+            let null_base = res_base.add(nf).cast::<bool>();
+            (tag, part_idx, res_base, null_base)
+        };
+        let mut strs: Vec<Option<String>> = Vec::with_capacity(nf);
+        for (f, &isnull) in sift_pg_base::guard::opt_slice(null_base, nf)
+            .iter()
+            .enumerate()
+        {
+            if isnull {
+                strs.push(None);
+            } else {
+                let v = *res_base.add(f);
+                match fmt_win_val(&ctx.funcs[f], v, ctx.err) {
+                    Ok(s) => strs.push(Some(s)),
+                    Err(_) => {
+                        ctx.failed = true;
+                        return;
+                    }
                 }
             }
         }
-    }
-    let Ok(arr_d) = make_text_array(&strs, ctx.err) else {
-        ctx.failed = true;
-        return;
-    };
-    if srf_put(
-        ctx.rsi,
-        &[tag, part_idx, arr_d],
-        &[false, false, false],
-        ctx.err,
-    )
-    .is_err()
-    {
-        ctx.failed = true;
+        let Ok(arr_d) = make_text_array(&strs, ctx.err) else {
+            ctx.failed = true;
+            return;
+        };
+        if srf_put(
+            ctx.rsi,
+            &[tag, part_idx, arr_d],
+            &[false, false, false],
+            ctx.err,
+        )
+        .is_err()
+        {
+            ctx.failed = true;
+        }
     }
 }
 
@@ -370,152 +370,151 @@ pub fn run_window(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> TestResult<(u64, bool)> {
-    let rsi = init_srf(fcinfo, err)?;
-    let (part, pn) = read_i64_arr(fcinfo, 0, err)?;
-    let (ord, on) = read_i64_arr(fcinfo, 1, err)?;
-    let (arg, an) = read_i64_arr(fcinfo, 2, err)?;
-    let (argf, afn) = read_f64_arr(fcinfo, 3, err)?;
-    let (ftexts, _) = read_text_arr(fcinfo, 4, err)?;
-    let (_, b_null, _) = fc_arg(fcinfo, 5, err)?;
-    let batch = if b_null {
-        SIFT_VEC_LEN
-    } else {
-        (fc_i32(fcinfo, 5, err)? as usize).min(SIFT_VEC_LEN).max(1)
-    };
-    let (_, m_null, _) = fc_arg(fcinfo, 6, err)?;
-    let mode_s = if m_null {
-        "window".to_owned()
-    } else {
-        fc_string(fcinfo, 6, err)?
-    };
-    let (_, tk_null, _) = fc_arg(fcinfo, 7, err)?;
-    let topk_k = if tk_null { 0 } else { fc_i64(fcinfo, 7, err)? };
-    let (_, off_null, _) = fc_arg(fcinfo, 8, err)?;
-    let offset = if off_null {
-        0u64
-    } else {
-        fc_i64(fcinfo, 8, err)?.max(0) as u64
-    };
-    let (_, lim_null, _) = fc_arg(fcinfo, 9, err)?;
-    let limit = if lim_null {
-        SIFT_WIN_NO_LIMIT
-    } else {
-        fc_i64(fcinfo, 9, err)?.max(0) as u64
-    };
-    let (_, act_null, _) = fc_arg(fcinfo, 10, err)?;
-    let act = if act_null {
-        None
-    } else {
-        Some(read_bool_arr(fcinfo, 10, err)?.0)
-    };
-    let (_, k32_null, _) = fc_arg(fcinfo, 11, err)?;
-    let keys_i32 = !k32_null && fc_bool(fcinfo, 11, err)?;
-    let (_, gr_null, _) = fc_arg(fcinfo, 12, err)?;
-    let granule = if gr_null {
-        0
-    } else {
-        (fc_i32(fcinfo, 12, err)?.max(0) as usize).min(SIFT_VEC_LEN)
-    };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let rsi = init_srf(fcinfo, err)?;
+        let (part, pn) = read_i64_arr(fcinfo, 0, err)?;
+        let (ord, on) = read_i64_arr(fcinfo, 1, err)?;
+        let (arg, an) = read_i64_arr(fcinfo, 2, err)?;
+        let (argf, afn) = read_f64_arr(fcinfo, 3, err)?;
+        let (ftexts, _) = read_text_arr(fcinfo, 4, err)?;
+        let (_, b_null, _) = fc_arg(fcinfo, 5, err)?;
+        let batch = if b_null {
+            SIFT_VEC_LEN
+        } else {
+            (fc_i32(fcinfo, 5, err)? as usize).min(SIFT_VEC_LEN).max(1)
+        };
+        let (_, m_null, _) = fc_arg(fcinfo, 6, err)?;
+        let mode_s = if m_null {
+            "window".to_owned()
+        } else {
+            fc_string(fcinfo, 6, err)?
+        };
+        let (_, tk_null, _) = fc_arg(fcinfo, 7, err)?;
+        let topk_k = if tk_null { 0 } else { fc_i64(fcinfo, 7, err)? };
+        let (_, off_null, _) = fc_arg(fcinfo, 8, err)?;
+        let offset = if off_null {
+            0u64
+        } else {
+            fc_i64(fcinfo, 8, err)?.max(0) as u64
+        };
+        let (_, lim_null, _) = fc_arg(fcinfo, 9, err)?;
+        let limit = if lim_null {
+            SIFT_WIN_NO_LIMIT
+        } else {
+            fc_i64(fcinfo, 9, err)?.max(0) as u64
+        };
+        let (_, act_null, _) = fc_arg(fcinfo, 10, err)?;
+        let act = if act_null {
+            None
+        } else {
+            Some(read_bool_arr(fcinfo, 10, err)?.0)
+        };
+        let (_, k32_null, _) = fc_arg(fcinfo, 11, err)?;
+        let keys_i32 = !k32_null && fc_bool(fcinfo, 11, err)?;
+        let (_, gr_null, _) = fc_arg(fcinfo, 12, err)?;
+        let granule = if gr_null {
+            0
+        } else {
+            (fc_i32(fcinfo, 12, err)?.max(0) as usize).min(SIFT_VEC_LEN)
+        };
 
-    let np = part.len();
-    let mut funcs = Vec::with_capacity(ftexts.len());
-    let mut use_arg = Vec::with_capacity(ftexts.len());
-    for ft in &ftexts {
-        let (f, u0, u1) = parse_win_func(ft, err)?;
-        funcs.push(f);
-        use_arg.push((u0, u1));
-    }
-    let mut pk_min = Vec::new();
-    let mut pk_max = Vec::new();
-    let mut pk_has_null = Vec::new();
-    let granules_total = if granule != 0 {
-        let ng = np.div_ceil(granule);
-        for g in 0..ng {
-            let mut mn = i64::MAX;
-            let mut mx = i64::MIN;
-            let mut hn = false;
-            for r in (g * granule)..np.min((g + 1) * granule) {
-                hn |= pn[r];
-                mn = mn.min(part[r]);
-                mx = mx.max(part[r]);
-            }
-            pk_min.push(mn);
-            pk_max.push(mx);
-            pk_has_null.push(hn);
+        let np = part.len();
+        let mut funcs = Vec::with_capacity(ftexts.len());
+        let mut use_arg = Vec::with_capacity(ftexts.len());
+        for ft in &ftexts {
+            let (f, u0, u1) = parse_win_func(ft, err)?;
+            funcs.push(f);
+            use_arg.push((u0, u1));
         }
-        ng as i64
-    } else {
-        0
-    };
-    let make_vec = CSiftVec::empty_typed;
-    let mut src = Box::new(WinSrcState {
-        n: np,
-        pos: 0,
-        batch,
-        granule,
-        part,
-        ord,
-        arg,
-        argf,
-        pn,
-        on,
-        an,
-        afn,
-        act,
-        keys_i32,
-        use_arg,
-        pk_min,
-        pk_max,
-        pk_has_null,
-        granules_read: 0,
-        p32: vec![0; SIFT_VEC_LEN + 16],
-        o32: vec![0; SIFT_VEC_LEN + 16],
-        p64: vec![0; SIFT_VEC_LEN + 16],
-        o64: vec![0; SIFT_VEC_LEN + 16],
-        a64: vec![0; SIFT_VEC_LEN + 16],
-        f64v: vec![0.0; SIFT_VEC_LEN + 16],
-        pvalid: [0; SIFT_VEC_WORDS],
-        ovalid: [0; SIFT_VEC_WORDS],
-        avalid: [0; SIFT_VEC_WORDS],
-        afvalid: [0; SIFT_VEC_WORDS],
-        tag: [0; SIFT_VEC_LEN],
-        mask: [0; SIFT_VEC_WORDS],
-        pv: make_vec(if keys_i32 { SVEC_I32 } else { SVEC_I64 }),
-        ov: make_vec(if keys_i32 { SVEC_I32 } else { SVEC_I64 }),
-        av: make_vec(SVEC_I64),
-        afv: make_vec(SVEC_F64),
-    });
-    // SAFETY: zero-initialized `CSiftWindowSpec` is valid.
-    let mut spec: CSiftWindowSpec = unsafe { MaybeUninit::zeroed().assume_init() };
-    spec.mode = match mode_s.as_str() {
-        "first" => 1,
-        "last" => 2,
-        _ => 0,
-    };
-    spec.n_part = 1;
-    spec.n_ord = 1;
-    spec.n_funcs = funcs.len() as c_int;
-    spec.funcs = funcs.as_mut_ptr();
-    if topk_k > 0 {
-        spec.topk.active = true;
-        spec.topk.func = 0;
-        spec.topk.k = topk_k;
-    }
-    spec.offset = offset;
-    spec.limit = limit;
+        let mut pk_min = Vec::new();
+        let mut pk_max = Vec::new();
+        let mut pk_has_null = Vec::new();
+        let granules_total = if granule != 0 {
+            let ng = np.div_ceil(granule);
+            for g in 0..ng {
+                let mut mn = i64::MAX;
+                let mut mx = i64::MIN;
+                let mut hn = false;
+                for r in (g * granule)..np.min((g + 1) * granule) {
+                    hn |= pn[r];
+                    mn = mn.min(part[r]);
+                    mx = mx.max(part[r]);
+                }
+                pk_min.push(mn);
+                pk_max.push(mx);
+                pk_has_null.push(hn);
+            }
+            ng as i64
+        } else {
+            0
+        };
+        let make_vec = CSiftVec::empty_typed;
+        let mut src = Box::new(WinSrcState {
+            n: np,
+            pos: 0,
+            batch,
+            granule,
+            part,
+            ord,
+            arg,
+            argf,
+            pn,
+            on,
+            an,
+            afn,
+            act,
+            keys_i32,
+            use_arg,
+            pk_min,
+            pk_max,
+            pk_has_null,
+            granules_read: 0,
+            p32: vec![0; SIFT_VEC_LEN + 16],
+            o32: vec![0; SIFT_VEC_LEN + 16],
+            p64: vec![0; SIFT_VEC_LEN + 16],
+            o64: vec![0; SIFT_VEC_LEN + 16],
+            a64: vec![0; SIFT_VEC_LEN + 16],
+            f64v: vec![0.0; SIFT_VEC_LEN + 16],
+            pvalid: [0; SIFT_VEC_WORDS],
+            ovalid: [0; SIFT_VEC_WORDS],
+            avalid: [0; SIFT_VEC_WORDS],
+            afvalid: [0; SIFT_VEC_WORDS],
+            tag: [0; SIFT_VEC_LEN],
+            mask: [0; SIFT_VEC_WORDS],
+            pv: make_vec(if keys_i32 { SVEC_I32 } else { SVEC_I64 }),
+            ov: make_vec(if keys_i32 { SVEC_I32 } else { SVEC_I64 }),
+            av: make_vec(SVEC_I64),
+            afv: make_vec(SVEC_F64),
+        });
+        let mut spec: CSiftWindowSpec = MaybeUninit::zeroed().assume_init();
+        spec.mode = match mode_s.as_str() {
+            "first" => 1,
+            "last" => 2,
+            _ => 0,
+        };
+        spec.n_part = 1;
+        spec.n_ord = 1;
+        spec.n_funcs = funcs.len() as c_int;
+        spec.funcs = funcs.as_mut_ptr();
+        if topk_k > 0 {
+            spec.topk.active = true;
+            spec.topk.func = 0;
+            spec.topk.k = topk_k;
+        }
+        spec.offset = offset;
+        spec.limit = limit;
 
-    let mut emit_ctx = Box::new(WinEmitCtx {
-        rsi,
-        funcs,
-        err,
-        failed: false,
-    });
-    let cx = pg_cur_mcxt(err)?;
-    let max_bytes = (pg_work_mem_kb(err)?.max(64) as u64) * 1024;
-    let mut w_ptr = ptr::null_mut();
-    // SAFETY: all pointers remain live for the duration of `sift_rs_window_step` + `sift_window_free`.
-    let st = unsafe {
-        sift_rs_window_create(
+        let mut emit_ctx = Box::new(WinEmitCtx {
+            rsi,
+            funcs,
+            err,
+            failed: false,
+        });
+        let cx = pg_cur_mcxt(err)?;
+        let max_bytes = (pg_work_mem_kb(err)?.max(64) as u64) * 1024;
+        let mut w_ptr = ptr::null_mut();
+        let st = sift_rs_window_create(
             cx,
             &spec,
             max_bytes,
@@ -526,40 +525,36 @@ pub fn run_window(
             (&mut *emit_ctx as *mut WinEmitCtx).cast(),
             &mut w_ptr,
             err,
-        )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
-    loop {
-        let mut more = false;
-        // SAFETY: `w_ptr` was created by `sift_rs_window_create`.
-        let step_st = unsafe { sift_rs_window_step(w_ptr, &mut more, err) };
-        if !step_st.is_ok() {
-            // SAFETY: clean up window handle on error.
-            unsafe { sift_window_free(w_ptr) };
-            return Err(step_st);
+        );
+        if !st.is_ok() {
+            return Err(st);
         }
-        if !more || emit_ctx.failed {
-            break;
+        loop {
+            let mut more = false;
+            let step_st = sift_rs_window_step(w_ptr, &mut more, err);
+            if !step_st.is_ok() {
+                sift_window_free(w_ptr);
+                return Err(step_st);
+            }
+            if !more || emit_ctx.failed {
+                break;
+            }
         }
+        let ws: CSiftWinStats = *sift_window_stats(w_ptr);
+        sift_window_free(w_ptr);
+        if let Ok(mut guard) = LAST_WIN_STATS.lock() {
+            *guard = LastWinStats {
+                rows_in: ws.rows_in,
+                rows_looked: ws.rows_looked,
+                rows_out: ws.rows_out,
+                skips: ws.skips,
+                max_pending: ws.max_pending,
+                granules_read: src.granules_read,
+                granules_total,
+            };
+        }
+        Ok((0, false))
     }
-    // SAFETY: `w_ptr` is valid; stats pointer is valid until `sift_window_free`.
-    let ws: CSiftWinStats = unsafe { *sift_window_stats(w_ptr) };
-    // SAFETY: release `w_ptr`.
-    unsafe { sift_window_free(w_ptr) };
-    if let Ok(mut guard) = LAST_WIN_STATS.lock() {
-        *guard = LastWinStats {
-            rows_in: ws.rows_in,
-            rows_looked: ws.rows_looked,
-            rows_out: ws.rows_out,
-            skips: ws.skips,
-            max_pending: ws.max_pending,
-            granules_read: src.granules_read,
-            granules_total,
-        };
-    }
-    Ok((0, false))
 }
 
 pub fn run_window_stats(

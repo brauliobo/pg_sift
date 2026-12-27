@@ -272,7 +272,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_window(r: *mut CSiftAggPinRun) -> *mut 
     unsafe { (*r).win }
 }
 
-unsafe fn pin_replay_from(r: &mut CSiftAggPinRun, first: u32) -> Result<(), SiftError> {
+fn pin_replay_from(r: &mut CSiftAggPinRun, first: u32) -> Result<(), SiftError> {
     // SAFETY: replays handed-over granules from `first..items` on leader.
     unsafe {
         let items = sift_pin_win_items(r.win);
@@ -690,7 +690,7 @@ pub unsafe fn par_quals_of(
 }
 
 #[inline]
-unsafe fn par_str_at(cv: &CColView, r: usize) -> CSiftStrRef {
+fn par_str_at(cv: &CColView, r: usize) -> CSiftStrRef {
     // SAFETY: reads dictionary or flat string slice for row `r`.
     unsafe {
         if !cv.dcode.is_null() {

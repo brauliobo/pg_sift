@@ -124,8 +124,7 @@ pub extern "C" fn sift_progress_requests(count: u64) {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_progress_begin(index: *mut sift_abi::HostRel, job: i32) -> bool {
-    // SAFETY: reads `SIFT_PHASE_COUNT`.
-    let pc = unsafe { sift_r3_host_prog_phase_count() };
+    let pc = sift_r3_host_prog_phase_count();
     let _ = start_frame(index, job, pc);
     true
 }
@@ -202,8 +201,7 @@ pub unsafe extern "C" fn sift_progress_phase(index: *mut sift_abi::HostRel, phas
             .map(|idx| st.frames[idx].row.phase_seq)
             .unwrap_or(0)
     });
-    // SAFETY: checks test gate under `SIFT_TESTING`.
-    unsafe { sift_r3_host_prog_gate_check_maint(seq) };
+    sift_r3_host_prog_gate_check_maint(seq);
 }
 
 /// Replaces `sift_progress_phase_total` from `src/core/progress.c`.
@@ -231,8 +229,7 @@ pub unsafe fn sift_progress_phase_total(_index: *mut c_void, phase: *const c_cha
             .map(|idx| st.frames[idx].row.phase_seq)
             .unwrap_or(0)
     });
-    // SAFETY: checks test gate under `SIFT_TESTING`.
-    unsafe { sift_r3_host_prog_gate_check_maint(seq) };
+    sift_r3_host_prog_gate_check_maint(seq);
 }
 
 /// Replaces `sift_progress_step` from `src/core/progress.c`.
@@ -263,8 +260,7 @@ pub fn sift_progress_step(done: i64, bytes: u64) {
 /// Replaces `sift_progress_end_more` from `src/core/progress.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_progress_end_more(began: bool, more: bool) {
-    // SAFETY: checks SIFT_TEST_MUTANT(1).
-    if unsafe { sift_r3_host_prog_mutant1() } || !began {
+    if sift_r3_host_prog_mutant1() || !began {
         return;
     }
     PROG.with(|cell| {
@@ -286,8 +282,7 @@ pub extern "C" fn sift_progress_end(began: bool) {
 
 /// Replaces `sift_progress_in_build` from `src/core/progress.c`.
 pub fn sift_progress_in_build() -> bool {
-    // SAFETY: reads `SIFT_PHASE_COUNT`.
-    let pc = unsafe { sift_r3_host_prog_phase_count() };
+    let pc = sift_r3_host_prog_phase_count();
     PROG.with(|cell| {
         let st = cell.borrow();
         let Some(idx) = st.active_idx() else {
@@ -308,22 +303,22 @@ pub unsafe extern "C" fn sift_progress_build(
     index: *mut sift_abi::HostRel,
     phase: *const c_char,
 ) {
-    // SAFETY: reads `SIFT_PHASE_COUNT`.
-    let pc = unsafe { sift_r3_host_prog_phase_count() };
-    let Some(idx) = start_frame(rel, SIFT_JOB_NONE, pc) else {
-        return;
-    };
-    let mut name: [c_char; 64] = [0; 64];
-    let mut am = 0u32;
-    // SAFETY: reads `index->rd_rel->relname` and `relam`.
-    unsafe { sift_r3_host_prog_rel_name_am(index, name.as_mut_ptr(), &mut am) };
-    PROG.with(|cell| {
-        let mut st = cell.borrow_mut();
-        st.frames[idx].name = name;
-        st.frames[idx].row.am = am;
-    });
-    // SAFETY: delegates to `sift_progress_build_phase`.
-    unsafe { sift_progress_build_phase(phase, 0) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let pc = sift_r3_host_prog_phase_count();
+        let Some(idx) = start_frame(rel, SIFT_JOB_NONE, pc) else {
+            return;
+        };
+        let mut name: [c_char; 64] = [0; 64];
+        let mut am = 0u32;
+        sift_r3_host_prog_rel_name_am(index, name.as_mut_ptr(), &mut am);
+        PROG.with(|cell| {
+            let mut st = cell.borrow_mut();
+            st.frames[idx].name = name;
+            st.frames[idx].row.am = am;
+        });
+        sift_progress_build_phase(phase, 0);
+    }
 }
 
 /// Replaces `sift_progress_build_inputs` from `src/core/progress.c`.
@@ -373,8 +368,7 @@ pub extern "C" fn sift_progress_build_rows(rows: u32) {
     let Some(first_batch) = res else { return };
     sift_progress_checkpoint();
     if first_batch {
-        // SAFETY: checks build gate 31 under `SIFT_TESTING`.
-        unsafe { sift_r3_host_prog_gate_check_build(31) };
+        sift_r3_host_prog_gate_check_build(31);
     }
 }
 
@@ -484,8 +478,7 @@ pub extern "C" fn sift_progress_build_count(done: u64, total: u64) {
 /// Replaces `sift_progress_build_unit` from `src/core/progress.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_progress_build_unit() {
-    // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressBuildUnit as i32) };
+    sift_r3_host_phase_visit(PhaseVisit::ProgressBuildUnit as i32);
     with_active_build_checkpoint(|f| {
         let goal_v = f.row.goal.value;
         let samp = &mut f.row.participants[f.ordinal];
@@ -525,58 +518,57 @@ pub extern "C" fn sift_progress_build_mem(mem_bytes: u64, mem_budget: u64, spill
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_progress_build_phase(phase: *const c_char, total: u64) {
-    if !sift_progress_in_build() {
-        return;
-    }
-    // SAFETY: `phase` is NUL-terminated.
-    let phase_str = unsafe { cstr_or_empty(phase) };
-    let state = PROG.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let idx = st.active_idx()?;
-        let f = &mut st.frames[idx];
-        if f.ordinal != 0 {
-            return None;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !sift_progress_in_build() {
+            return;
         }
-        // SAFETY: `f.row.label` is NUL-terminated.
-        let cur = unsafe { cstr_or_empty(f.row.label.as_ptr()) }.to_owned();
-        if cur == phase_str {
-            if total != 0 {
-                f.row.goal = CBoundValue::known(total);
-                return Some((true, true, cur));
+        let phase_str = cstr_or_empty(phase);
+        let state = PROG.with(|cell| {
+            let mut st = cell.borrow_mut();
+            let idx = st.active_idx()?;
+            let f = &mut st.frames[idx];
+            if f.ordinal != 0 {
+                return None;
             }
-            return Some((true, false, cur));
+            let cur = cstr_or_empty(f.row.label.as_ptr()).to_owned();
+            if cur == phase_str {
+                if total != 0 {
+                    f.row.goal = CBoundValue::known(total);
+                    return Some((true, true, cur));
+                }
+                return Some((true, false, cur));
+            }
+            Some((false, false, cur))
+        });
+        let Some((same, do_ckpt, prev_label)) = state else {
+            return;
+        };
+        if same {
+            if do_ckpt {
+                sift_progress_checkpoint();
+            }
+            return;
         }
-        Some((false, false, cur))
-    });
-    let Some((same, do_ckpt, prev_label)) = state else {
-        return;
-    };
-    if same {
-        if do_ckpt {
-            sift_progress_checkpoint();
+        let gate_key = match prev_label.as_str() {
+            "scan" => Some(32),
+            "spill_merge" => Some(33),
+            "summaries" => Some(34),
+            "write" => Some(35),
+            _ => None,
+        };
+        if let Some(k) = gate_key {
+            sift_r3_host_prog_gate_check_build(k);
         }
-        return;
-    }
-    let gate_key = match prev_label.as_str() {
-        "scan" => Some(32),
-        "spill_merge" => Some(33),
-        "summaries" => Some(34),
-        "write" => Some(35),
-        _ => None,
-    };
-    if let Some(k) = gate_key {
-        // SAFETY: build gate check under `SIFT_TESTING`.
-        unsafe { sift_r3_host_prog_gate_check_build(k) };
-    }
-    let goal = if total != 0 {
-        CBoundValue::known(total)
-    } else {
-        CBoundValue::unknown()
-    };
-    transition_active(phase, goal);
-    if phase_str == "scan" {
-        // SAFETY: build gate 30 under `SIFT_TESTING`.
-        unsafe { sift_r3_host_prog_gate_check_build(30) };
+        let goal = if total != 0 {
+            CBoundValue::known(total)
+        } else {
+            CBoundValue::unknown()
+        };
+        transition_active(phase, goal);
+        if phase_str == "scan" {
+            sift_r3_host_prog_gate_check_build(30);
+        }
     }
 }
 
@@ -682,8 +674,7 @@ pub fn sift_progress_attach(handle: CProgressHandle, participant: i32) {
     let Some(idx) = push_frame(participant as usize) else {
         return;
     };
-    // SAFETY: reads `MyProcPid`.
-    let pid = unsafe { sift_r3_host_my_pid() };
+    let pid = sift_r3_host_my_pid();
     PROG.with(|cell| {
         let mut st = cell.borrow_mut();
         let f = &mut st.frames[idx];
@@ -716,49 +707,47 @@ pub unsafe extern "C" fn sift_progress_enter(
     phase: i32,
     inputs: *const c_void,
 ) {
-    // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressEnter as i32) };
-    let Some(idx) = start_frame(rel, SIFT_JOB_NONE, phase) else {
-        return;
-    };
-    // SAFETY: reads `SIFT_RESOURCE_COUNT`.
-    let nres = unsafe { sift_r3_host_prog_resource_count() };
-    let mut ids = [0i32; PROGRESS_CELLS];
-    let mut bounds = [CBoundValue::unknown(); PROGRESS_CELLS];
-    let mut ncells = 0usize;
-    let mut truncated = false;
-    for i in 0..nres {
-        // SAFETY: reads `sift_resources[i].phase` and computes bound.
-        if unsafe { sift_r3_host_prog_resource_phase(i) } != phase {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_r3_host_phase_visit(PhaseVisit::ProgressEnter as i32);
+        let Some(idx) = start_frame(rel, SIFT_JOB_NONE, phase) else {
+            return;
+        };
+        let nres = sift_r3_host_prog_resource_count();
+        let mut ids = [0i32; PROGRESS_CELLS];
+        let mut bounds = [CBoundValue::unknown(); PROGRESS_CELLS];
+        let mut ncells = 0usize;
+        let mut truncated = false;
+        for i in 0..nres {
+            if sift_r3_host_prog_resource_phase(i) != phase {
+                continue;
+            }
+            if ncells == PROGRESS_CELLS {
+                truncated = true;
+                break;
+            }
+            ids[ncells] = i;
+            bounds[ncells] = sift_r3_host_prog_resource_bound(i, inputs);
+            ncells += 1;
         }
-        if ncells == PROGRESS_CELLS {
-            truncated = true;
-            break;
-        }
-        ids[ncells] = i;
-        // SAFETY: evaluates `sift_resource_bound`.
-        bounds[ncells] = unsafe { sift_r3_host_prog_resource_bound(i, inputs) };
-        ncells += 1;
+        PROG.with(|cell| {
+            let mut st = cell.borrow_mut();
+            let f = &mut st.frames[idx];
+            f.row.phase_seq = 1;
+            f.row.ids = ids;
+            f.row.bounds = bounds;
+            f.row.ncells = ncells as i32;
+            if truncated {
+                f.row.participants[f.ordinal].loss = PROGRESS_TRUNCATED;
+            }
+            f.row.participants[f.ordinal].state = PROGRESS_RUNNING;
+        });
+        sift_progress_checkpoint();
     }
-    PROG.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let f = &mut st.frames[idx];
-        f.row.phase_seq = 1;
-        f.row.ids = ids;
-        f.row.bounds = bounds;
-        f.row.ncells = ncells as i32;
-        if truncated {
-            f.row.participants[f.ordinal].loss = PROGRESS_TRUNCATED;
-        }
-        f.row.participants[f.ordinal].state = PROGRESS_RUNNING;
-    });
-    sift_progress_checkpoint();
 }
 
 fn record_value(id: i32, value: u64, reserved: CBoundValue) {
-    // SAFETY: phase visit + reads `sift_resources[id].phase`.
-    let res_phase = unsafe {
+    let res_phase = {
         sift_r3_host_phase_visit(PhaseVisit::ProgressRecordValue as i32);
         sift_r3_host_prog_resource_phase(id)
     };
@@ -813,8 +802,7 @@ pub fn sift_progress_reservation(id: i32, current: u64, reserved: u64) {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_progress_finish(cx: *mut c_void) -> *mut CProgressRow {
-    // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressFinish as i32) };
+    sift_r3_host_phase_visit(PhaseVisit::ProgressFinish as i32);
     let idx_opt = PROG.with(|c| c.borrow().active_idx());
     release_frame(true);
     let Some(idx) = idx_opt else {
@@ -844,9 +832,7 @@ pub unsafe fn sift_progress_test_state(
         let active = st.active_idx();
         // SAFETY: each out-pointer is checked for non-null before writing.
         unsafe {
-            if !idle.is_null() {
-                *idle = st.depth == 0;
-            }
+            sift_pg_base::guard::write_opt(idle, st.depth == 0);
             if !handle.is_null() {
                 *handle = active.map(|i| st.frames[i].row.handle).unwrap_or_default();
             }

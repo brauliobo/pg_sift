@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_f2b_open_finish(
     let m = unsafe { &(*o.sc).meta };
     if !p.added.is_null() {
         let a = unsafe { &*p.added.cast::<CScopeRowSetFull>() };
-        unsafe { sift_pg_w5b_xs_add_added(u64::from(a.n), u64::from(a.nbufs + a.ncslabs)) };
+        sift_pg_w5b_xs_add_added(u64::from(a.n), u64::from(a.nbufs + a.ncslabs));
     }
     if !o.live {
         unsafe { sift_f2s_stored_visibility(o.p, o.plan) };
@@ -236,51 +236,52 @@ pub(crate) unsafe fn sift_f2s_scope_open(
     complete_maps: bool,
     dim_bins: bool,
 ) -> *mut CScopeHandle {
-    let storage = unsafe { &*storage_ptr };
-    let mut store_raw = ptr::null_mut();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let storage = &*storage_ptr;
+        let mut store_raw = ptr::null_mut();
+
         pg_rs_call(storage.base.cast(), |eb| {
             sift_pg_f2_store_open(storage.base.cast(), &mut store_raw, eb)
-        })
-    };
-    let mut req = COpenRequest {
-        measures,
-        dim_mask,
-        nkeys,
-        live,
-        distinct,
-        complete_maps,
-        dim_bins,
-        retried: false,
-    };
-    loop {
-        let mut o = F2bScopeOpen {
-            storage: storage_ptr,
-            ord,
-            snap,
-            excl_col,
-            keys,
+        });
+        let mut req = COpenRequest {
+            measures,
+            dim_mask,
             nkeys,
-            km,
-            maps,
-            span,
-            complete_maps,
             live,
-            rel: storage.base.cast(),
-            owner: storage.summaries,
-            heap: ptr::null_mut(),
-            store: store_raw.cast(),
-            cx: ptr::null_mut(),
-            old: ptr::null_mut(),
-            plan: ptr::null(),
-            sref: ptr::null(),
-            sc: ptr::null_mut(),
-            cfg: ptr::null_mut(),
-            p: ptr::null_mut(),
-            words: ptr::null(),
-            nwords: 0,
+            distinct,
+            complete_maps,
+            dim_bins,
+            retried: false,
         };
-        unsafe {
+        loop {
+            let mut o = F2bScopeOpen {
+                storage: storage_ptr,
+                ord,
+                snap,
+                excl_col,
+                keys,
+                nkeys,
+                km,
+                maps,
+                span,
+                complete_maps,
+                live,
+                rel: storage.base.cast(),
+                owner: storage.summaries,
+                heap: ptr::null_mut(),
+                store: store_raw.cast(),
+                cx: ptr::null_mut(),
+                old: ptr::null_mut(),
+                plan: ptr::null(),
+                sref: ptr::null(),
+                sc: ptr::null_mut(),
+                cfg: ptr::null_mut(),
+                p: ptr::null_mut(),
+                words: ptr::null(),
+                nwords: 0,
+            };
+
             let parent = sift_host_current_mcxt();
             pg_rs_call(o.rel, |eb| {
                 crate::try_status!(sift_pg_mcxt_create(
@@ -317,29 +318,28 @@ pub(crate) unsafe fn sift_f2s_scope_open(
                     sift_pg_w4_table_open_fact(o.rel, &mut o.heap, eb)
                 }
             });
-        }
-        let mut res = COpenResult {
-            why: ptr::null(),
-            missing: 0,
-            state: 0,
-        };
-        unsafe { crate::pg_result(o.rel, || sift_rs_f2b_scope_open(&mut o, &req, &mut res)) };
-        if res.state == 0 {
-            let _ = unsafe { sift_pg_mcxt_switch(o.old) };
-            return o.sc;
-        }
-        if res.state == 1 {
-            return unsafe { scope_abandon(&mut o, res.why) };
-        }
-        if res.state != 2 {
-            unsafe {
+
+            let mut res = COpenResult {
+                why: ptr::null(),
+                missing: 0,
+                state: 0,
+            };
+            crate::pg_result(o.rel, || sift_rs_f2b_scope_open(&mut o, &req, &mut res));
+            if res.state == 0 {
+                let _ = sift_pg_mcxt_switch(o.old);
+                return o.sc;
+            }
+            if res.state == 1 {
+                return scope_abandon(&mut o, res.why);
+            }
+            if res.state != 2 {
                 pg_rs_call(o.rel, |eb| {
                     sift_pg_w5b_open_stale_err(o.rel, o.ord, res.state, res.missing, eb)
-                })
-            };
+                });
+            }
+            let _ = scope_abandon(&mut o, ptr::null());
+            req.retried = true;
         }
-        let _ = unsafe { scope_abandon(&mut o, ptr::null()) };
-        req.retried = true;
     }
 }
 
@@ -509,12 +509,13 @@ pub(crate) unsafe fn sift_f2b_np_skippable(
     ok: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &*p_ptr };
-    let meta = meta_ptr;
-    let mut pe = SiftScopePartMapEntryC::default();
-    let e = unsafe { sift_scope_part_at(meta, entry, &mut pe) };
-    if !*mask_ready {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = &*p_ptr;
+        let meta = meta_ptr;
+        let mut pe = SiftScopePartMapEntryC::default();
+        let e = sift_scope_part_at(meta, entry, &mut pe);
+        if !*mask_ready {
             *mask_ready = true;
             *can_prune = !p.added_span.all && !time_dirty;
             if *can_prune {
@@ -530,12 +531,11 @@ pub(crate) unsafe fn sift_f2b_np_skippable(
                 );
             }
         }
-    }
-    unsafe {
+
         *ok =
-            *can_prune && !sift_rmask_want_span(mask.cast(), (*e).base_granule_idx, (*e).ngranules)
-    };
-    SiftStatus::Ok
+            *can_prune && !sift_rmask_want_span(mask.cast(), (*e).base_granule_idx, (*e).ngranules);
+        SiftStatus::Ok
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -594,9 +594,7 @@ pub(crate) unsafe fn sift_f2b_np_finish(
         sl.sort_by_key(|s| s.base);
     }
     unsafe {
-        if !mask_want.is_null() {
-            sift_host_free(mask_want);
-        }
+        sift_pg_base::guard::free_opt(mask_want);
         if missing != 0 && pinned {
             crate::try_status!(sift_pg_w5b_bridge_unpin(p_ptr, err));
         }

@@ -83,10 +83,10 @@ pub unsafe fn sift_runs_cuts(
     plan: &mut CSiftRunPlan,
     name: *const c_char,
 ) -> c_int {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: chooses balanced term cuts inside a temporary context.
-    let (res, ncuts) = unsafe {
-        host_in_temp_mcxt(c"sift run cuts", false, |cxt, _e| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let (res, ncuts) = host_in_temp_mcxt(c"sift run cuts", false, |cxt, _e| {
             let mut ios_raw = ptr::null_mut();
             let mut wins_raw = ptr::null_mut();
             let mut pool = ptr::null_mut();
@@ -200,11 +200,10 @@ pub unsafe fn sift_runs_cuts(
                 SiftStatus::Ok
             })();
             (res, ncuts)
-        })
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(res, &eb) };
-    ncuts
+        });
+        check_r3(res, &eb);
+        ncuts
+    }
 }
 
 /// # Safety
@@ -220,10 +219,10 @@ pub unsafe fn sift_runs_write_docs(
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
 ) -> *mut CSiftSegmentWriter {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: merges doc headers from runs inside a temporary context.
-    let (st, sw) = unsafe {
-        host_in_temp_mcxt(c"sift run docs", false, |_cxt, _e| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let (st, sw) = host_in_temp_mcxt(c"sift run docs", false, |_cxt, _e| {
             let (st1, rd, _positions, mut mo) = runs_open_and_begin(
                 runs, nruns, budget, wt, seg_gen, ref_p, mcxt, progress, arg, &mut eb,
             );
@@ -236,11 +235,10 @@ pub unsafe fn sift_runs_write_docs(
                 runs_run_release(*runs.add(i));
             }
             (st2, sw)
-        })
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    sw
+        });
+        check_r3(st, &eb);
+        sw
+    }
 }
 
 /// # Safety
@@ -254,10 +252,10 @@ pub unsafe fn sift_runs_write_range(
     hi: *const CSiftTermCut,
     rw: *mut CSiftSegmentWriter,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: seeks runs to `lo` and merges terms up to `hi` inside a temporary context.
-    let st = unsafe {
-        host_in_temp_mcxt(c"sift run range", false, |_cxt, _e| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let st = host_in_temp_mcxt(c"sift run range", false, |_cxt, _e| {
             let mut positions = false;
             let mut ndocs: u64 = 0;
             let mut rd = ptr::null_mut();
@@ -283,8 +281,7 @@ pub unsafe fn sift_runs_write_range(
                 runs_run_release(*runs.add(i));
             }
             st
-        })
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+        });
+        check_r3(st, &eb);
+    }
 }

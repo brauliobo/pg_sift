@@ -582,149 +582,138 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_write(
     nrelease: *mut i32,
     root_out: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees `segs` holds `n as usize` readable elements when non-null.
-    // SAFETY: caller guarantees `parts` holds `nparts as usize` readable elements when non-null.
-    let (seg_slice, part_slice) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (seg_slice, part_slice) = (
             crate::guard::opt_slice(segs, n as usize),
             crate::guard::opt_slice(parts, nparts as usize),
-        )
-    };
-    let (old_ref, old_leaves, old_inner, old_blocks, old_segs) = if !old.is_null() {
-        // SAFETY: `old` is a valid `CSiftDirChain`.
-        let oc = unsafe { &*old };
-        // SAFETY: caller guarantees `oc.leaf` holds `oc.nleaves as usize` readable elements when non-null.
-        // SAFETY: caller guarantees `oc.inner` holds `oc.ninner as usize` readable elements when non-null.
-        // SAFETY: caller guarantees `oc.blocks` holds `oc.nblocks as usize` readable elements when non-null.
-        let (ol, oi, ob) = unsafe {
-            (
+        );
+        let (old_ref, old_leaves, old_inner, old_blocks, old_segs) = if !old.is_null() {
+            let oc = &*old;
+            let (ol, oi, ob) = (
                 crate::guard::opt_slice(oc.leaf, oc.nleaves as usize),
                 crate::guard::opt_slice(oc.inner, oc.ninner as usize),
                 crate::guard::opt_slice(oc.blocks, oc.nblocks as usize),
-            )
+            );
+            let total_old: usize = ol.iter().map(|r| usize::from(r.n)).sum();
+            let os = crate::guard::opt_slice(oldsegs, total_old);
+            (Some(oc), ol, oi, ob, os)
+        } else {
+            (None, &[][..], &[][..], &[][..], &[][..])
         };
-        let total_old: usize = ol.iter().map(|r| usize::from(r.n)).sum();
-        // SAFETY: caller guarantees `oldsegs` holds `total_old` readable elements when non-null.
-        let os = unsafe { crate::guard::opt_slice(oldsegs, total_old) };
-        (Some(oc), ol, oi, ob, os)
-    } else {
-        (None, &[][..], &[][..], &[][..], &[][..])
-    };
 
-    let mut by_gen: Vec<GenPos> = seg_slice
-        .iter()
-        .enumerate()
-        .map(|(i, s)| GenPos {
-            generation: s.generation,
-            pos: i,
-        })
-        .collect();
-    by_gen.sort_unstable_by_key(|gp| gp.generation);
+        let mut by_gen: Vec<GenPos> = seg_slice
+            .iter()
+            .enumerate()
+            .map(|(i, s)| GenPos {
+                generation: s.generation,
+                pos: i,
+            })
+            .collect();
+        by_gen.sort_unstable_by_key(|gp| gp.generation);
 
-    let head = if !part_slice.is_empty() {
-        part_slice[0].first as usize
-    } else {
-        seg_slice.len()
-    };
-    let g = dir_groups(old_leaves, old_segs, seg_slice, &by_gen, head, part_slice);
-    let mut keep_ref = vec![-1i32; g.len()];
-    let mut rewrite_below = below;
-    if old_ref.is_some() {
-        plan_keep(
+        let head = if !part_slice.is_empty() {
+            part_slice[0].first as usize
+        } else {
+            seg_slice.len()
+        };
+        let g = dir_groups(old_leaves, old_segs, seg_slice, &by_gen, head, part_slice);
+        let mut keep_ref = vec![-1i32; g.len()];
+        let mut rewrite_below = below;
+        if old_ref.is_some() {
+            plan_keep(
+                old_leaves,
+                old_segs,
+                seg_slice,
+                &by_gen,
+                &g,
+                rewrite_below,
+                &mut keep_ref,
+            );
+        }
+
+        let mut o = ChainOut::new(index, metabuf, version, below);
+        if below != INVALID_BLOCK_NUMBER {
+            let any_above = old_blocks.iter().any(|&b| b >= below);
+            let need = chain_pages_needed(old_leaves, old_inner, &g, &keep_ref, rewrite_below);
+            let have_below = free_blocks_below_rs(index, metabuf, below, need)?;
+            if (below_mode == BELOW_DEFER && old_ref.is_some() && !any_above) || !have_below {
+                if below_mode == BELOW_DEFER {
+                    *root_out = INVALID_BLOCK_NUMBER;
+                    return Ok(());
+                }
+                if below_mode == BELOW_STRICT {
+                    return Err(no_free_below_err(index, below));
+                }
+                o.fallback = true;
+                rewrite_below = INVALID_BLOCK_NUMBER;
+                keep_ref.fill(-1);
+                if old_ref.is_some() {
+                    plan_keep(
+                        old_leaves,
+                        old_segs,
+                        seg_slice,
+                        &by_gen,
+                        &g,
+                        rewrite_below,
+                        &mut keep_ref,
+                    );
+                }
+            }
+        }
+
+        let mut kept = vec![false; old_leaves.len()];
+        let mut kept_inner = vec![false; old_inner.len()];
+        let mut i = 0usize;
+        while i < g.len() {
+            if keep_ref[i] >= 0 {
+                let kr = keep_ref[i] as usize;
+                o.refs.push(old_leaves[kr]);
+                kept[kr] = true;
+                i += 1;
+                continue;
+            }
+            let mut j = i;
+            while j < g.len() && keep_ref[j] < 0 {
+                j += 1;
+            }
+            o.put_leaves(seg_slice, &g, i, j)?;
+            i = j;
+        }
+        let rootblk = put_top(
+            &mut o,
+            seg_slice.len(),
             old_leaves,
-            old_segs,
-            seg_slice,
-            &by_gen,
-            &g,
+            old_inner,
             rewrite_below,
-            &mut keep_ref,
-        );
-    }
+            &mut kept_inner,
+        )?;
+        o.flush()?;
 
-    let mut o = ChainOut::new(index, metabuf, version, below);
-    if below != INVALID_BLOCK_NUMBER {
-        let any_above = old_blocks.iter().any(|&b| b >= below);
-        let need = chain_pages_needed(old_leaves, old_inner, &g, &keep_ref, rewrite_below);
-        let have_below = free_blocks_below_rs(index, metabuf, below, need)?;
-        if (below_mode == BELOW_DEFER && old_ref.is_some() && !any_above) || !have_below {
-            if below_mode == BELOW_DEFER {
-                // SAFETY: `root_out` is writable.
-                unsafe { *root_out = INVALID_BLOCK_NUMBER };
-                return Ok(());
-            }
-            if below_mode == BELOW_STRICT {
-                return Err(no_free_below_err(index, below));
-            }
-            o.fallback = true;
-            rewrite_below = INVALID_BLOCK_NUMBER;
-            keep_ref.fill(-1);
-            if old_ref.is_some() {
-                plan_keep(
-                    old_leaves,
-                    old_segs,
-                    seg_slice,
-                    &by_gen,
-                    &g,
-                    rewrite_below,
-                    &mut keep_ref,
-                );
-            }
-        }
-    }
-
-    let mut kept = vec![false; old_leaves.len()];
-    let mut kept_inner = vec![false; old_inner.len()];
-    let mut i = 0usize;
-    while i < g.len() {
-        if keep_ref[i] >= 0 {
-            let kr = keep_ref[i] as usize;
-            o.refs.push(old_leaves[kr]);
-            kept[kr] = true;
-            i += 1;
-            continue;
-        }
-        let mut j = i;
-        while j < g.len() && keep_ref[j] < 0 {
-            j += 1;
-        }
-        o.put_leaves(seg_slice, &g, i, j)?;
-        i = j;
-    }
-    let rootblk = put_top(
-        &mut o,
-        seg_slice.len(),
-        old_leaves,
-        old_inner,
-        rewrite_below,
-        &mut kept_inner,
-    )?;
-    o.flush()?;
-
-    if let Some(oc) = old_ref {
-        // SAFETY: `release` and `nrelease` are valid writable outputs.
-        unsafe {
-            let push = |blk: u32| {
-                let idx = *nrelease as usize;
-                *release.add(idx) = CSiftExtent {
-                    start: blk,
-                    nblocks: 1,
+        if let Some(oc) = old_ref {
+            {
+                let push = |blk: u32| {
+                    let idx = *nrelease as usize;
+                    *release.add(idx) = CSiftExtent {
+                        start: blk,
+                        nblocks: 1,
+                    };
+                    *nrelease = (idx + 1) as i32;
                 };
-                *nrelease = (idx + 1) as i32;
-            };
-            push(oc.root);
-            for (k, oi) in old_inner.iter().enumerate() {
-                if !kept_inner[k] {
-                    push(oi.r.blk);
+                push(oc.root);
+                for (k, oi) in old_inner.iter().enumerate() {
+                    if !kept_inner[k] {
+                        push(oi.r.blk);
+                    }
                 }
-            }
-            for (k, ol) in old_leaves.iter().enumerate() {
-                if !kept[k] && (k == 0 || ol.blk != old_leaves[k - 1].blk) {
-                    push(ol.blk);
+                for (k, ol) in old_leaves.iter().enumerate() {
+                    if !kept[k] && (k == 0 || ol.blk != old_leaves[k - 1].blk) {
+                        push(ol.blk);
+                    }
                 }
             }
         }
+        *root_out = rootblk;
+        Ok(())
     }
-    // SAFETY: `root_out` is writable.
-    unsafe { *root_out = rootblk };
-    Ok(())
 }

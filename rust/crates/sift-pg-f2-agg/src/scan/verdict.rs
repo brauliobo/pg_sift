@@ -53,35 +53,31 @@ pub unsafe extern "C" fn sift_f2_row_verdict(
     decided: *const bool,
     r: c_int,
 ) -> u32 {
-    if schema.is_null() || s.is_null() || views.is_null() || decided.is_null() {
-        return V_MAYBE;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if schema.is_null() || s.is_null() || views.is_null() || decided.is_null() {
+            return V_MAYBE;
+        }
+        let sv = load_verdict_view(s);
+        let cols = (*schema).cols;
+        let mut all = V_YES;
+        for k in 0..sv.npreds.max(0) as usize {
+            if *decided.add(k) {
+                continue;
+            }
+            let pred = sv.preds.add(k);
+            let pr = &*pred;
+            let col = pr.col as usize;
+            let v = sift_f2_pred_row(cols.add(col), pred, sv.psets.add(k), views.add(col), r);
+            if v == V_NO {
+                return V_NO;
+            }
+            if v == V_MAYBE && !(sv.ext_recheck && (pr.op == SIFT_COLOP_IIN || pr.exc_pass)) {
+                all = V_MAYBE;
+            }
+        }
+        all
     }
-    // SAFETY: non-throwing C field accessor for `F2Scan`.
-    let sv = unsafe { load_verdict_view(s) };
-    // SAFETY: `schema` is valid.
-    let cols = unsafe { (*schema).cols };
-    let mut all = V_YES;
-    for k in 0..sv.npreds.max(0) as usize {
-        // SAFETY: `k < sv.npreds` within `decided`.
-        if unsafe { *decided.add(k) } {
-            continue;
-        }
-        // SAFETY: `k < sv.npreds` within `sv.preds`.
-        let pred = unsafe { sv.preds.add(k) };
-        // SAFETY: `pred` is valid.
-        let pr = unsafe { &*pred };
-        let col = pr.col as usize;
-        // SAFETY: `col` indexes `cols` and `views`; `k` indexes `sv.psets`.
-        let v =
-            unsafe { sift_f2_pred_row(cols.add(col), pred, sv.psets.add(k), views.add(col), r) };
-        if v == V_NO {
-            return V_NO;
-        }
-        if v == V_MAYBE && !(sv.ext_recheck && (pr.op == SIFT_COLOP_IIN || pr.exc_pass)) {
-            all = V_MAYBE;
-        }
-    }
-    all
 }
 
 unsafe fn load_verdict_view(s: *const sift_abi::HostF2Scan) -> CF2ScanVerdictView {
@@ -163,69 +159,69 @@ pub unsafe extern "C" fn sift_f2_scan_window(
     active: *mut u64,
     n: c_int,
 ) -> u32 {
-    if s.is_null() || active.is_null() || n <= 0 {
-        return 0;
-    }
-    // SAFETY: non-throwing C field accessor for `F2Scan`.
-    let sv = unsafe { load_verdict_view(s) };
-    if sv.rowwin.is_null() {
-        return 0;
-    }
-    // SAFETY: `sv.rowwin` points to `s->rowwin`.
-    let w = unsafe { &mut *sv.rowwin };
-    let nwords = (n as usize).div_ceil(64);
-    // SAFETY: `active` holds `nwords` writable `u64` words.
-    let words = unsafe { slice::from_raw_parts_mut(active, nwords) };
-    let mut total = 0u32;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || active.is_null() || n <= 0 {
+            return 0;
+        }
+        let sv = load_verdict_view(s);
+        if sv.rowwin.is_null() {
+            return 0;
+        }
+        let w = &mut *sv.rowwin;
+        let nwords = (n as usize).div_ceil(64);
+        let words = slice::from_raw_parts_mut(active, nwords);
+        let mut total = 0u32;
 
-    w.end = if w.fwd { w.hi } else { w.lo };
-    for (i, word) in words.iter_mut().enumerate() {
-        let lo = i32::from(w.lo) - (i as i32) * 64;
-        let hi = i32::from(w.hi) - (i as i32) * 64;
-        let lo_mask = if lo <= 0 {
-            u64::MAX
-        } else if lo >= 64 {
-            0
-        } else {
-            u64::MAX << (lo as u32)
-        };
-        let hi_mask = if hi >= 64 {
-            u64::MAX
-        } else if hi <= 0 {
-            0
-        } else {
-            (1u64 << (hi as u32)) - 1
-        };
-        *word &= lo_mask & hi_mask;
-        total += word.count_ones();
-    }
-    let keep = u32::from(w.keep);
-    if keep == 0 || total <= keep {
-        return total;
-    }
-    let target = if w.fwd { keep } else { total - keep + 1 };
-    let cut = nth_row(words, target);
-    for (i, word) in words.iter_mut().enumerate() {
-        let at = cut - (i as i32) * 64;
-        let m = if w.fwd {
-            if at >= 63 {
+        w.end = if w.fwd { w.hi } else { w.lo };
+        for (i, word) in words.iter_mut().enumerate() {
+            let lo = i32::from(w.lo) - (i as i32) * 64;
+            let hi = i32::from(w.hi) - (i as i32) * 64;
+            let lo_mask = if lo <= 0 {
                 u64::MAX
-            } else if at < 0 {
+            } else if lo >= 64 {
                 0
             } else {
-                (1u64 << ((at + 1) as u32)) - 1
-            }
-        } else if at <= 0 {
-            u64::MAX
-        } else if at >= 64 {
-            0
-        } else {
-            u64::MAX << (at as u32)
-        };
-        *word &= m;
+                u64::MAX << (lo as u32)
+            };
+            let hi_mask = if hi >= 64 {
+                u64::MAX
+            } else if hi <= 0 {
+                0
+            } else {
+                (1u64 << (hi as u32)) - 1
+            };
+            *word &= lo_mask & hi_mask;
+            total += word.count_ones();
+        }
+        let keep = u32::from(w.keep);
+        if keep == 0 || total <= keep {
+            return total;
+        }
+        let target = if w.fwd { keep } else { total - keep + 1 };
+        let cut = nth_row(words, target);
+        for (i, word) in words.iter_mut().enumerate() {
+            let at = cut - (i as i32) * 64;
+            let m = if w.fwd {
+                if at >= 63 {
+                    u64::MAX
+                } else if at < 0 {
+                    0
+                } else {
+                    (1u64 << ((at + 1) as u32)) - 1
+                }
+            } else if at <= 0 {
+                u64::MAX
+            } else if at >= 64 {
+                0
+            } else {
+                u64::MAX << (at as u32)
+            };
+            *word &= m;
+        }
+        w.end = if w.fwd { (cut + 1) as u16 } else { cut as u16 };
+        keep
     }
-    w.end = if w.fwd { (cut + 1) as u16 } else { cut as u16 };
-    keep
 }
 
 /// Returns one past the highest set bit index in `active[0..n)` (`sift_f2_scan_rows_to`).

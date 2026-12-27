@@ -146,7 +146,7 @@ use sift_pg_rel_nblocks as sift_pg_w4_rel_nblocks;
 use sift_preagg_stored_close as sift_pg_w4_preagg_close;
 
 #[inline]
-pub(super) unsafe fn sift_pg_w4_preagg_same_cube(a: &CPreaggCubeFull, b: &CPreaggCubeFull) -> bool {
+pub(super) fn sift_pg_w4_preagg_same_cube(a: &CPreaggCubeFull, b: &CPreaggCubeFull) -> bool {
     unsafe { crate::f2::preagg::v2_join::sift_preagg_same_cube(a, b) }
 }
 
@@ -514,9 +514,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_close(sp_ptr: *mut CSiblingPreagg) 
         unsafe { sift_pg_w4_preagg_close(&mut (*sp.cands.add(i)).stored) };
     }
     let cx = sp.cx;
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_host_pg_mcxt_delete(cx, eb));
-    }
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_host_pg_mcxt_delete(cx, eb)) };
 }
 
 /// Replaces `sift_f2s_preagg_measures_to_leaves` (`src/col/f2/scope/sibling_preagg.c`).

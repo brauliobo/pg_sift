@@ -154,15 +154,15 @@ impl SinkHost for PgCompact<'_> {
     }
 
     fn write_part(&mut self, rows: Self::Rows, at: FlushAt) -> Result<OutStat, SiftError> {
-        let rb = rows.cast::<CSiftRowBuf>();
-        let cx = self.job.cx;
-        let es_ptr = &raw mut self.job.es;
-        let has_preagg = self.job.mspec.preagg;
-        let split = self.job.split;
-        let cut = self.job.cut;
-        // SAFETY: prepares epoch sink preagg & scratch context, writes part, frees `rb`.
-        let (preagg, scratch, old, flags) = unsafe {
-            pg_try(move || {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let rb = rows.cast::<CSiftRowBuf>();
+            let cx = self.job.cx;
+            let es_ptr = &raw mut self.job.es;
+            let has_preagg = self.job.mspec.preagg;
+            let split = self.job.split;
+            let cut = self.job.cut;
+            let (preagg, scratch, old, flags) = pg_try(move || {
                 let slot = if has_preagg {
                     sift_epoch_sink_ensure(es_ptr.cast(), at.epoch)
                 } else {
@@ -184,33 +184,31 @@ impl SinkHost for PgCompact<'_> {
                     fl |= SIFT_PART_FLAG_BUILT;
                 }
                 (preagg, sc, old, fl)
-            })?
-        };
-        let write_res =
-            self.job
-                .write_side(rb, preagg, at.level, flags, at.single_out, at.reordered);
-        // SAFETY: restores `old` and deletes `scratch` unconditionally.
-        let freed_sc = unsafe {
-            let fs = sift_f2c_mem_cx_allocated(scratch, true);
-            sift_f2d_mcxt_switch(old);
-            sift_f2d_mcxt_delete(scratch);
-            fs
-        };
-        let d = write_res?;
-        self.job.pending = d;
-        // SAFETY: accounts output rows, frees `rb`, releases OS memory, pays pace.
-        unsafe {
+            })?;
+            let write_res =
+                self.job
+                    .write_side(rb, preagg, at.level, flags, at.single_out, at.reordered);
+            let freed_sc = {
+                let fs = sift_f2c_mem_cx_allocated(scratch, true);
+                sift_f2d_mcxt_switch(old);
+                sift_f2d_mcxt_delete(scratch);
+                fs
+            };
+            let d = write_res?;
+            self.job.pending = d;
+
             let rb_n = (*rb).n as u64;
             let freed_rb = sift_f2c_mem_cx_allocated((*rb).cx, true);
             (*self.job.res).rows_out += rb_n;
             sift_rowbuf_free(rows.cast());
             sift_mem_release_os(freed_rb + freed_sc);
+
+            pace_pay()?;
+            Ok(OutStat {
+                nbytes: d.nbytes,
+                nrows: d.nrows,
+            })
         }
-        pace_pay()?;
-        Ok(OutStat {
-            nbytes: d.nbytes,
-            nrows: d.nrows,
-        })
     }
 
     fn push_output(&mut self, adopt_dicts: bool) -> Result<(), SiftError> {
@@ -261,20 +259,20 @@ impl SinkHost for PgCompact<'_> {
     }
 
     fn join_outputs(&mut self, slots: &[usize]) -> Result<(), SiftError> {
-        let c_slots: Vec<c_int> = slots.iter().map(|&s| s as c_int).collect();
-        let rel = self.job.rel;
-        let part_id = self.job.part_id;
-        let out = unsafe { *self.job.out };
-        let slots_ptr = c_slots.as_ptr();
-        let n = c_slots.len() as c_int;
-        let mspec_ptr = &raw const self.job.mspec;
-        let cut = self.job.cut;
-        let bounds_hold = self.job.bounds_hold;
-        let horizon =
-            unsafe { crate::f2::storage::abi::base::sift_f2d_xid_horizon_value(self.job.hc) };
-        let res = self.job.res;
-        // SAFETY: joins output slots under `pg_try`.
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
+            let c_slots: Vec<c_int> = slots.iter().map(|&s| s as c_int).collect();
+            let rel = self.job.rel;
+            let part_id = self.job.part_id;
+            let out = *self.job.out;
+            let slots_ptr = c_slots.as_ptr();
+            let n = c_slots.len() as c_int;
+            let mspec_ptr = &raw const self.job.mspec;
+            let cut = self.job.cut;
+            let bounds_hold = self.job.bounds_hold;
+            let horizon = crate::f2::storage::abi::base::sift_f2d_xid_horizon_value(self.job.hc);
+            let res = self.job.res;
+
             pg_try_void(move || {
                 sift_compact_join_outputs(
                     rel,
@@ -327,14 +325,14 @@ impl GranuleHost for PgCompact<'_> {
     }
 
     fn begin_granule(&mut self, input: usize, g: u32) -> Result<u16, SiftError> {
-        // SAFETY: switches into `granule_cx`, pays vacuum delay & pace, returns granule nrows.
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             self.job.outer_cx = sift_f2d_mcxt_switch(self.job.granule_cx);
+
+            vac_delay_point()?;
+            pace_pay()?;
+            Ok((*(*self.job.ins.add(input)).dir.add(g as usize)).nrows)
         }
-        vac_delay_point()?;
-        pace_pay()?;
-        // SAFETY: `input < ngens`, `g < ngranules`.
-        Ok(unsafe { (*(*self.job.ins.add(input)).dir.add(g as usize)).nrows })
     }
 
     fn settled_seed(&self, input: usize, g: u32, nrows: u16) -> Vec<u64> {

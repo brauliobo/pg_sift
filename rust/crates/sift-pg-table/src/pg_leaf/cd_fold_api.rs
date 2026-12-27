@@ -158,9 +158,7 @@ pub unsafe fn cd_gc_replace_segment(
         d.replace_blks.clear();
         sift_col_delta_disk_finish(cd_p);
         sift_col_delta_chain_out_free(co);
-        if !rl.is_null() {
-            sift_host_free(rl);
-        }
+        sift_pg_base::guard::free_opt(rl);
     }
     let _ = sift_col_delta_disk_abort;
 }
@@ -242,80 +240,76 @@ pub unsafe fn cd_test_classify_bytes(
     page_fn: unsafe extern "C" fn(*mut c_void, c_int, *mut u32, *mut u32) -> *const c_char,
     page_ctx: *mut c_void,
 ) -> i64 {
-    let parts = read_parts_vec(
-        rel,
-        unsafe { &*e.cast::<SiftPartitionEntry>() },
-        None,
-        None,
-        None,
-        None,
-    )
-    .ok()
-    .flatten()
-    .unwrap_or_default();
-    let live = unsafe { sift_col_delta_sorted_gens(parts.as_ptr().cast(), parts.len() as c_int) };
-    let mut hc: CXidHorizonCache = unsafe { zeroed() };
-    unsafe { sift_xid_horizon_init(&mut hc, CFullTransactionId { value: hz_u64 }) };
-    let hz = CSiftColDeltaHorizon {
-        ctx: ptr::from_mut(&mut hc).cast(),
-        status: unsafe {
-            core::ptr::read(ptr::from_ref(&(sift_col_delta_horizon_status as *const c_void)).cast())
-        },
-    };
-    let mut cx = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    let _ = unsafe {
-        sift_f2s3_chk_mcxt_create_try(c"sift delta classification".as_ptr(), &mut cx, &mut eb)
-    };
-    let outer = unsafe { sift_r3_mcxt_switch(cx) };
-    let pass = unsafe {
-        sift_col_delta_pass_begin(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let parts = read_parts_vec(
+            rel,
+            &*e.cast::<SiftPartitionEntry>(),
+            None,
+            None,
+            None,
+            None,
+        )
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+        let live = sift_col_delta_sorted_gens(parts.as_ptr().cast(), parts.len() as c_int);
+        let mut hc: CXidHorizonCache = zeroed();
+        sift_xid_horizon_init(&mut hc, CFullTransactionId { value: hz_u64 });
+        let hz = CSiftColDeltaHorizon {
+            ctx: ptr::from_mut(&mut hc).cast(),
+            status: core::ptr::read(
+                ptr::from_ref(&(sift_col_delta_horizon_status as *const c_void)).cast(),
+            ),
+        };
+        let mut cx = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let _ =
+            sift_f2s3_chk_mcxt_create_try(c"sift delta classification".as_ptr(), &mut cx, &mut eb);
+        let outer = sift_r3_mcxt_switch(cx);
+        let pass = sift_col_delta_pass_begin(
             live,
             parts.len() as c_int,
             live,
             parts.len() as c_int,
             &hz,
             u32::MAX,
-        )
-    };
-    for j in 0..npages {
-        let (mut seq, mut left) = (0u32, 0u32);
-        let pg = unsafe { page_fn(page_ctx, j, &mut seq, &mut left) };
-        let used = usize::from(unsafe { *pg.byte_add(12).cast::<u16>() })
-            .saturating_sub(SIFT_PAGE_HDR_SIZE);
-        let first = unsafe { pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 64) };
-        let end = unsafe { pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + used) };
-        let mut recs: CSiftColDeltaRecs = unsafe { zeroed() };
-        let mut h: CSiftColDeltaEntryHdr = unsafe { zeroed() };
-        let mut rec = ptr::null();
-        unsafe { sift_col_delta_recs_init(&mut recs, first, end) };
-        while left > 0
-            && unsafe {
-                sift_col_delta_recs_next(&mut recs, &mut rec, ptr::from_mut(&mut h).cast())
+        );
+        for j in 0..npages {
+            let (mut seq, mut left) = (0u32, 0u32);
+            let pg = page_fn(page_ctx, j, &mut seq, &mut left);
+            let used =
+                usize::from(*pg.byte_add(12).cast::<u16>()).saturating_sub(SIFT_PAGE_HDR_SIZE);
+            let first = pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 64);
+            let end = pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + used);
+            let mut recs: CSiftColDeltaRecs = zeroed();
+            let mut h: CSiftColDeltaEntryHdr = zeroed();
+            let mut rec = ptr::null();
+            sift_col_delta_recs_init(&mut recs, first, end);
+            while left > 0
+                && sift_col_delta_recs_next(&mut recs, &mut rec, ptr::from_mut(&mut h).cast())
+            {
+                left -= 1;
+                let mut frz = false;
+                let mut stp = 0u64;
+                let _ = sift_col_delta_pass_class(pass, rec, seq, &mut frz, &mut stp);
+                seq += 1;
             }
-        {
-            left -= 1;
-            let mut frz = false;
-            let mut stp = 0u64;
-            let _ = unsafe { sift_col_delta_pass_class(pass, rec, seq, &mut frz, &mut stp) };
-            seq += 1;
         }
-    }
-    let mut mio = CSiftF2PgIo {
-        a: 4,
-        p1: cx.cast(),
-        ..Default::default()
-    };
-    let _ = cd_op(8, &mut mio);
-    unsafe {
+        let mut mio = CSiftF2PgIo {
+            a: 4,
+            p1: cx.cast(),
+            ..Default::default()
+        };
+        let _ = cd_op(8, &mut mio);
+
         sift_col_delta_pass_end(pass);
         sift_r3_mcxt_switch(outer);
         pg_mcxt_delete(cx);
-        if !live.is_null() {
-            sift_host_free(live);
-        }
+        sift_pg_base::guard::free_opt(live);
+
+        mio.u0 as i64
     }
-    mio.u0 as i64
 }
 
 /* ---- CDDIR / ParView / Cov helpers (`cd_api.rs`) ---- */
@@ -507,6 +501,7 @@ pub unsafe fn sift_col_delta_patch_widened(
     unsafe { sift_col_delta_patches_of(&mut it, arg, attnum) };
     let mut eb = SiftErrBuf::zeroed();
     loop {
+        // SAFETY: advances patch iterator.
         let at = unsafe { patch_iter_next(&mut it) };
         if at.is_null() {
             break;

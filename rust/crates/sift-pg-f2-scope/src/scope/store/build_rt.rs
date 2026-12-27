@@ -185,8 +185,7 @@ pub(crate) unsafe fn sift_f2s_spec_init(
     spec.store_l0 = sc.store_l0;
     spec.row_filter = !sc.predicate.is_null();
     spec.legacy_f2 = minor < SIFT_F2_FMT_2_3 as i32;
-    spec.opt_stream_v2 =
-        minor >= SIFT_F2_FMT_2_4 as i32 && unsafe { sift_pg_w6b_opt_stream_v2_allowed() };
+    spec.opt_stream_v2 = minor >= SIFT_F2_FMT_2_4 as i32 && sift_pg_w6b_opt_stream_v2_allowed();
     spec_copy_shape(spec, sc);
     spec.extra_leaf = [-1; 3];
     for q in 1..sc.nrings.clamp(0, 4) as usize {
@@ -238,7 +237,7 @@ pub(super) fn is_key_order_leaf(store: &CF2Store, leaf: i32) -> bool {
     false
 }
 
-pub(super) unsafe fn detect_dual_excl_leaf(
+pub(super) fn detect_dual_excl_leaf(
     shapes: &CF2sShapes,
     store: &CF2Store,
     cfg: &CScopeCfgFull,
@@ -276,7 +275,7 @@ pub(super) unsafe fn detect_dual_excl_leaf(
     unsafe { sift_rs_f2b_select_dual_excl(cands.as_ptr(), cands.len() as u32) }
 }
 
-pub(super) unsafe fn pick_rings(
+pub(super) fn pick_rings(
     shapes: &CF2sShapes,
     cfg: &mut CScopeCfgFull,
     store: &CF2Store,
@@ -341,12 +340,12 @@ pub(crate) unsafe fn sift_f2s_decide(
     spec: &mut CScopeBuildSpec,
 ) -> i16 {
     let (shapes, cfg, store) = unsafe { (&*shapes_ptr, &mut *cfg_ptr, &*store_ptr) };
-    unsafe { pick_rings(shapes, cfg, store, spec) };
+    pick_rings(shapes, cfg, store, spec);
     spec.flags |= cluster;
     let excl_leaf = if spec.store_l0 || spec.row_filter {
         -1
     } else {
-        unsafe { detect_dual_excl_leaf(shapes, store, cfg) }
+        detect_dual_excl_leaf(shapes, store, cfg)
     };
     if excl_leaf >= 0 {
         spec.flags |= SIFT_SMETA_DUAL_EXCL;
@@ -368,7 +367,7 @@ unsafe extern "C" fn parts_shape(arg: *mut c_void, leaf: i32, sh: *mut CScopeLea
     unsafe { *sh = (*stats.add(leaf as usize)).shape };
 }
 
-pub(super) unsafe fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpec) {
+pub(super) fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpec) {
     let store = unsafe { &*scan.store.cast::<CF2Store>() };
     let cfg = unsafe { &*scan.cfg.cast::<CScopeCfgFull>() };
     unsafe {
@@ -641,25 +640,24 @@ unsafe extern "C" fn part_run_gran_cb(
 
 /// Replaces `sift_f2s_parts_rows` (`src/col/f2/scope/build.c`).
 pub(crate) unsafe extern "C" fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> u64 {
-    let p = unsafe { &*p_ptr };
-    Phase::PartsRows.visit();
-    let n = p.n.max(0) as usize;
-    let mut slots = Vec::<CPartRunSlot>::with_capacity(n.max(1));
-    let raw = p.s.cast::<CScopeSlotFull>();
-    for (i, s) in unsafe { sift_pg_base::guard::opt_slice(raw, n) }
-        .iter()
-        .enumerate()
-    {
-        slots.push(CPartRunSlot {
-            part_gen: s.part_gen,
-            slot_idx: i as u32,
-            phys_first: s.phys_first,
-            ng: s.ng,
-            pad: 0,
-        });
-    }
-    let mut rows = 0u64;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let p = &*p_ptr;
+        Phase::PartsRows.visit();
+        let n = p.n.max(0) as usize;
+        let mut slots = Vec::<CPartRunSlot>::with_capacity(n.max(1));
+        let raw = p.s.cast::<CScopeSlotFull>();
+        for (i, s) in sift_pg_base::guard::opt_slice(raw, n).iter().enumerate() {
+            slots.push(CPartRunSlot {
+                part_gen: s.part_gen,
+                slot_idx: i as u32,
+                phys_first: s.phys_first,
+                ng: s.ng,
+                pad: 0,
+            });
+        }
+        let mut rows = 0u64;
+
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_f2b_sum_part_runs_rows(
                 slots.as_ptr(),
@@ -670,8 +668,9 @@ pub(crate) unsafe extern "C" fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> 
                 &mut rows,
             )
         });
+
+        p.lazy_extra_rows + rows
     }
-    p.lazy_extra_rows + rows
 }
 
 /// Replaces `sift_f2s_granule_done` (`src/col/f2/scope/build.c`).
@@ -689,10 +688,10 @@ pub(crate) unsafe fn sift_f2s_granule_done(
     } else {
         0
     };
-    unsafe { sift_pg_w6b_granule_progress(rows, blocks, report) };
+    sift_pg_w6b_granule_progress(rows, blocks, report);
 }
 
-pub(super) unsafe fn build_serial(
+pub(super) fn build_serial(
     scan: &mut CScopeCursor,
     excl_leaf: i32,
     spec: &CScopeBuildSpec,

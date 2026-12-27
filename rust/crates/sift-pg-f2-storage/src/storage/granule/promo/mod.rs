@@ -505,16 +505,16 @@ const fn promo_valid(pm: CPromoSpec) -> bool {
 }
 
 #[inline]
-unsafe fn col_str_bytes(col: &CColIn, i: usize) -> &[u8] {
-    // SAFETY: `col.s` and `col.slen` hold `n` entries.
-    let p = unsafe { *col.s.add(i) };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let len = unsafe { *col.slen.add(i) } as usize;
-    if len == 0 || p.is_null() {
-        &[]
-    } else {
-        // SAFETY: `p` holds `len` readable bytes.
-        unsafe { slice::from_raw_parts(p.cast::<u8>(), len) }
+fn col_str_bytes(col: &CColIn, i: usize) -> &[u8] {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let p = *col.s.add(i);
+        let len = (*col.slen.add(i)) as usize;
+        if len == 0 || p.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(p.cast::<u8>(), len)
+        }
     }
 }
 
@@ -527,91 +527,73 @@ pub unsafe extern "C" fn sift_promo_infer(
     dict: *const CDictEnc,
     out: *mut CPromoSpec,
 ) -> bool {
-    if !dict.is_null() {
-        // SAFETY: delegates prefix-int inference when dictionary is present.
-        return unsafe { sift_promo_prefix_infer(col, n, dict, out) };
-    }
-    // SAFETY: `col` is valid.
-    let cr = unsafe { &*col };
-    if cr.kind != (SIFT_CELL_STR as i32)
-        || !cr.astext
-        || cr.hint != SIFT_CHINT_AUTO
-        || !cr.dcode.is_null()
-        || cr.group1 > 0
-        || cr.s.is_null()
-    {
-        // SAFETY: fallback to prefix-int inference.
-        return unsafe { sift_promo_prefix_infer(col, n, ptr::null(), out) };
-    }
-    let nr = n.max(0) as usize;
-    let mut nn = 0usize;
-    for i in 0..nr {
-        // SAFETY: `cr.isnull` is null or holds `nr` bools.
-        if cr.isnull.is_null() || !unsafe { *cr.isnull.add(i) } {
-            nn += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !dict.is_null() {
+            return sift_promo_prefix_infer(col, n, dict, out);
         }
-    }
-    if nn < SIFT_PROMO_MIN_ROWS {
-        return false;
-    }
-    let step = (nn / SIFT_PROMO_SAMPLE).max(1);
-    let mut sampled = 0usize;
-    let mut k = 0usize;
-    let mut count = [0usize; SIFT_PROMO_NSLOTS];
-    for i in 0..nr {
-        // SAFETY: `cr.isnull` is null or holds `nr` bools.
-        if !cr.isnull.is_null() && unsafe { *cr.isnull.add(i) } {
-            continue;
+        let cr = &*col;
+        if cr.kind != (SIFT_CELL_STR as i32)
+            || !cr.astext
+            || cr.hint != SIFT_CHINT_AUTO
+            || !cr.dcode.is_null()
+            || cr.group1 > 0
+            || cr.s.is_null()
+        {
+            return sift_promo_prefix_infer(col, n, ptr::null(), out);
         }
-        let cur = k;
-        k += 1;
-        if !cur.is_multiple_of(step) {
-            continue;
-        }
-        sampled += 1;
-        // SAFETY: reads string and optional tag for row `i`.
-        let s = unsafe { col_str_bytes(cr, i) };
-        let tag = if cr.tag.is_null() {
-            0
-        } else {
-            // SAFETY: `cr.tag` holds `nr` bytes.
-            unsafe { *cr.tag.add(i) }
-        };
-        for (slot, cnt) in count.iter_mut().enumerate() {
-            let pm = slot_promo(slot);
-            if row_is_typed(pm, s, tag).is_some() {
-                *cnt += 1;
+        let nr = n.max(0) as usize;
+        let mut nn = 0usize;
+        for i in 0..nr {
+            if cr.isnull.is_null() || !*cr.isnull.add(i) {
+                nn += 1;
             }
         }
-    }
-    let Some(best) = pick_slot(&count, sampled) else {
-        // SAFETY: fallback to prefix-int inference.
-        return unsafe { sift_promo_prefix_infer(col, n, ptr::null(), out) };
-    };
-    let chosen = slot_promo(best);
-    // SAFETY: `out` is writable.
-    unsafe { *out = chosen };
-    let mut conforming = 0i64;
-    for i in 0..nr {
-        // SAFETY: `cr.isnull` is null or holds `nr` bools.
-        if !cr.isnull.is_null() && unsafe { *cr.isnull.add(i) } {
-            continue;
+        if nn < SIFT_PROMO_MIN_ROWS {
+            return false;
         }
-        // SAFETY: reads string and optional tag for row `i`.
-        let s = unsafe { col_str_bytes(cr, i) };
-        let tag = if cr.tag.is_null() {
-            0
-        } else {
-            // SAFETY: `cr.tag` holds `nr` bytes.
-            unsafe { *cr.tag.add(i) }
+        let step = (nn / SIFT_PROMO_SAMPLE).max(1);
+        let mut sampled = 0usize;
+        let mut k = 0usize;
+        let mut count = [0usize; SIFT_PROMO_NSLOTS];
+        for i in 0..nr {
+            if !cr.isnull.is_null() && *cr.isnull.add(i) {
+                continue;
+            }
+            let cur = k;
+            k += 1;
+            if !cur.is_multiple_of(step) {
+                continue;
+            }
+            sampled += 1;
+            let s = col_str_bytes(cr, i);
+            let tag = if cr.tag.is_null() { 0 } else { *cr.tag.add(i) };
+            for (slot, cnt) in count.iter_mut().enumerate() {
+                let pm = slot_promo(slot);
+                if row_is_typed(pm, s, tag).is_some() {
+                    *cnt += 1;
+                }
+            }
+        }
+        let Some(best) = pick_slot(&count, sampled) else {
+            return sift_promo_prefix_infer(col, n, ptr::null(), out);
         };
-        if row_is_typed(chosen, s, tag).is_some() {
-            conforming += 1;
+        let chosen = slot_promo(best);
+        *out = chosen;
+        let mut conforming = 0i64;
+        for i in 0..nr {
+            if !cr.isnull.is_null() && *cr.isnull.add(i) {
+                continue;
+            }
+            let s = col_str_bytes(cr, i);
+            let tag = if cr.tag.is_null() { 0 } else { *cr.tag.add(i) };
+            if row_is_typed(chosen, s, tag).is_some() {
+                conforming += 1;
+            }
         }
+        conforming * 1000 >= (nn as i64) * SIFT_PROMO_PART_PERMILLE
+            || sift_promo_prefix_infer(col, n, ptr::null(), out)
     }
-    conforming * 1000 >= (nn as i64) * SIFT_PROMO_PART_PERMILLE
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        || unsafe { sift_promo_prefix_infer(col, n, ptr::null(), out) }
 }
 
 /// # Safety
@@ -623,47 +605,41 @@ pub unsafe extern "C" fn sift_promo_zone(
     n: c_int,
     z: *mut CZone,
 ) {
-    // SAFETY: pointers are valid.
-    let (pmr, cr, zr) = unsafe { (&*pm, &*col, &mut *z) };
-    let mut any = false;
-    zr.flags = SIFT_ZONE_NONE;
-    for i in 0..(n.max(0) as usize) {
-        // SAFETY: `cr.isnull` is null or holds `n` bools.
-        if !cr.isnull.is_null() && unsafe { *cr.isnull.add(i) } {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            if !cr.tag.is_null() && unsafe { *cr.tag.add(i) } != 0 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (pmr, cr, zr) = (&*pm, &*col, &mut *z);
+        let mut any = false;
+        zr.flags = SIFT_ZONE_NONE;
+        for i in 0..(n.max(0) as usize) {
+            if !cr.isnull.is_null() && *cr.isnull.add(i) {
+                if !cr.tag.is_null() && *cr.tag.add(i) != 0 {
+                    zr.flags |= SIFT_ZONE_PROMO_EXC;
+                }
+                continue;
+            }
+            let s = col_str_bytes(cr, i);
+            let tag = if cr.tag.is_null() { 0 } else { *cr.tag.add(i) };
+            if let Some(v) = row_is_typed(*pmr, s, tag) {
+                if !any {
+                    zr.min = v;
+                    zr.max = v;
+                    any = true;
+                } else {
+                    zr.min = zr.min.min(v);
+                    zr.max = zr.max.max(v);
+                }
+            } else {
                 zr.flags |= SIFT_ZONE_PROMO_EXC;
             }
-            continue;
         }
-        // SAFETY: reads string and optional tag for row `i`.
-        let s = unsafe { col_str_bytes(cr, i) };
-        let tag = if cr.tag.is_null() {
-            0
-        } else {
-            // SAFETY: `cr.tag` holds `n` bytes.
-            unsafe { *cr.tag.add(i) }
-        };
-        if let Some(v) = row_is_typed(*pmr, s, tag) {
-            if !any {
-                zr.min = v;
-                zr.max = v;
-                any = true;
-            } else {
-                zr.min = zr.min.min(v);
-                zr.max = zr.max.max(v);
-            }
-        } else {
-            zr.flags |= SIFT_ZONE_PROMO_EXC;
+        if any {
+            zr.flags &= !SIFT_ZONE_NONE;
         }
+        zr.flags |= SIFT_ZONE_PROMO
+            | (u32::from(pmr.kind) << 8)
+            | (u32::from(pmr.param) << 12)
+            | (u32::from(pmr.flags) << 16);
     }
-    if any {
-        zr.flags &= !SIFT_ZONE_NONE;
-    }
-    zr.flags |= SIFT_ZONE_PROMO
-        | (u32::from(pmr.kind) << 8)
-        | (u32::from(pmr.param) << 12)
-        | (u32::from(pmr.flags) << 16);
 }
 
 /// # Safety

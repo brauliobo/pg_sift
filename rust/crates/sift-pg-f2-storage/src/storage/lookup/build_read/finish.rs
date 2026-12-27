@@ -363,9 +363,7 @@ pub unsafe extern "C" fn sift_derived_list_finish(
                 sift_host_free(pa_ptr);
             }
             for d in dwire {
-                if !d.is_null() {
-                    sift_host_free(d);
-                }
+                sift_pg_base::guard::free_opt(d);
             }
         }
         if !out_data.is_null() {

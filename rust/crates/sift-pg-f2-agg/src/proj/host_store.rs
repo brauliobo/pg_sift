@@ -31,49 +31,44 @@ use crate::proj::host::{
 /// # Safety
 /// `v` must be valid per the C-ABI contract.
 pub(crate) unsafe fn sift_r3_rs_cell_of_view(v: *const CColView, r: c_int) -> CSiftCell {
-    // SAFETY: `v` is valid and properly aligned per caller contract.
-    let view = unsafe { &*v };
-    let idx = r as usize;
-    // SAFETY: `view.isnull.add` is valid and within bounds per caller contract.
-    let isnull = unsafe { *view.isnull.add(idx) };
-    let tag = if view.tag.is_null() {
-        0
-    } else {
-        // SAFETY: `view.tag.add` is valid and within bounds per caller contract.
-        unsafe { *view.tag.add(idx) }
-    };
-    let (xp, xplen) = if view.xpay.is_null() {
-        (ptr::null(), 0)
-    } else {
-        // SAFETY: `view.xpay.add` is valid and within bounds per caller contract.
-        unsafe { (*view.xpay.add(idx), *view.xplen.add(idx)) }
-    };
-    let mut c = CSiftCell {
-        isnull,
-        tag,
-        i: 0,
-        f: 0.0,
-        s: ptr::null(),
-        slen: 0,
-        xp,
-        xplen,
-    };
-    if isnull {
-        return c;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let view = &*v;
+        let idx = r as usize;
+        let isnull = *view.isnull.add(idx);
+        let tag = if view.tag.is_null() {
+            0
+        } else {
+            *view.tag.add(idx)
+        };
+        let (xp, xplen) = if view.xpay.is_null() {
+            (ptr::null(), 0)
+        } else {
+            (*view.xpay.add(idx), *view.xplen.add(idx))
+        };
+        let mut c = CSiftCell {
+            isnull,
+            tag,
+            i: 0,
+            f: 0.0,
+            s: ptr::null(),
+            slen: 0,
+            xp,
+            xplen,
+        };
+        if isnull {
+            return c;
+        }
+        if view.kind == SIFT_CELL_INT {
+            c.i = *view.i.add(idx);
+        } else if view.kind == SIFT_CELL_F8 {
+            c.f = *view.f.add(idx);
+        } else {
+            c.s = *view.s.add(idx);
+            c.slen = *view.slen.add(idx);
+        }
+        c
     }
-    if view.kind == SIFT_CELL_INT {
-        // SAFETY: `view.i.add` is valid and within bounds per caller contract.
-        c.i = unsafe { *view.i.add(idx) };
-    } else if view.kind == SIFT_CELL_F8 {
-        // SAFETY: `view.f.add` is valid and within bounds per caller contract.
-        c.f = unsafe { *view.f.add(idx) };
-    } else {
-        // SAFETY: `view.s.add` is valid and within bounds per caller contract.
-        c.s = unsafe { *view.s.add(idx) };
-        // SAFETY: `view.slen.add` is valid and within bounds per caller contract.
-        c.slen = unsafe { *view.slen.add(idx) };
-    }
-    c
 }
 
 /// Rust cutover for `sift_agg_host_base`.
@@ -110,32 +105,26 @@ pub(crate) unsafe fn sift_r3_rs_agg_host_scan_rest(
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res: bool = 'body: {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_pg_host_assert_plan_hydrated`.
-        unsafe { sift_r3_pg_host_assert_plan_hydrated(plan, err) };
-        if err_failed(err) {
-            break 'body false;
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `rd`.
-        let heap: *mut HostRel = unsafe { rd(h, OFF_H_HEAP) };
-        if !heap.is_null() {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_pg_host_scan_rest_col`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _res: bool = 'body: {
+            sift_r3_pg_host_assert_plan_hydrated(plan, err);
+            if err_failed(err) {
+                break 'body false;
+            }
+            let heap: *mut HostRel = rd(h, OFF_H_HEAP);
+            if !heap.is_null() {
                 sift_r3_pg_host_scan_rest_col(
                     h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, err,
                 )
-            }
-        } else {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_pg_host_scan_rest_table`.
-            unsafe {
+            } else {
                 sift_r3_pg_host_scan_rest_table(
                     h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, err,
                 )
             }
-        }
-    };
-    // SAFETY: caller provides a valid writable `out` pointer (or null).
-    unsafe { finish_out(out, err, _res) }
+        };
+        finish_out(out, err, _res)
+    }
 }
 
 /// Rust cutover for `sift_f2_store_par_plan`.
@@ -166,17 +155,17 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_store_par_stream(
     out: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res: usize = 'body: {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `rd`.
-        let possible: bool = unsafe { rd(s, OFF_SS_POSSIBLE) };
-        if !possible {
-            break 'body 0;
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_pg_store_par_stream`.
-        unsafe { sift_r3_pg_store_par_stream(s, bytes, emit, arg, err) }
-    };
-    // SAFETY: caller provides a valid writable `out` pointer (or null).
-    unsafe { finish_out(out, err, _res) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _res: usize = 'body: {
+            let possible: bool = rd(s, OFF_SS_POSSIBLE);
+            if !possible {
+                break 'body 0;
+            }
+            sift_r3_pg_store_par_stream(s, bytes, emit, arg, err)
+        };
+        finish_out(out, err, _res)
+    }
 }
 
 /// Rust cutover for `sift_f2_store_compile_quals`.

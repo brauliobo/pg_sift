@@ -31,13 +31,13 @@ pub(crate) unsafe fn u_pg_estate_open(
     let old = unsafe { pg_mcxt_current() };
     let mut ce = leaf::custom_scan_pg::CreateExecutorState::default();
     let st = unsafe { ce.call(err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     ur.estate = ce.arg0.cast();
     let mut ei = leaf::preaggregate_pg::EsQueryCxt::new(ur.estate.cast());
-    unsafe { ei.call(err) };
-    unsafe { pg_mcxt_switch(ei.arg0.cast()) };
+    unsafe {
+        ei.call(err);
+        pg_mcxt_switch(ei.arg0.cast());
+    }
     let sp = unsafe { &*ur.spec };
     ur.hqual = unsafe { (*sp.exec.cast::<CSiftAggExec>()).heap_qual };
     let mut rm = leaf::primitives_pg::RelationGetDescr::new(heap.cast());

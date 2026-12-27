@@ -37,7 +37,7 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use crate::c_host::{sift_host_colz_available, sift_host_free};
+use crate::c_host::sift_host_colz_available;
 use crate::host::host_alloc_bytes;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 
@@ -122,23 +122,19 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
     nblocks: *mut c_int,
     below: u32,
 ) -> u32 {
-    let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
-    // SAFETY: initializes stack `SiftDerivedPgIoCtxC` and host callback table.
-    let host = unsafe { sift_derived_io_host_make(io.as_mut_ptr(), index, guard) };
-    // SAFETY: queries runtime LZ4 codec availability.
-    let allow_lz4 = unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) };
-    let mut root = INVALID_BLOCK_NUMBER;
-    let mut reused = 0u64;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
+        let host = sift_derived_io_host_make(io.as_mut_ptr(), index, guard);
+        let allow_lz4 = sift_host_colz_available(SIFT_CC_ALG_LZ4);
+        let mut root = INVALID_BLOCK_NUMBER;
+        let mut reused = 0u64;
 
-    // SAFETY: `ledger` is valid per caller contract.
-    let led = unsafe { &*ledger };
-    let out_p = led.output.cast::<DerivedOutputPrefix>();
-    // SAFETY: when `out_p` is non-null it points to `SiftDerivedOutput`.
-    if !out_p.is_null() && unsafe { (*out_p).records.is_null() } && led.n > 0 {
-        // SAFETY: caller guarantees valid C-ABI pointers and bounds.
-        let sort_ctx = unsafe { (*out_p).sort };
-        // SAFETY: invokes streaming V4 writer via `pg_rs_call`.
-        unsafe {
+        let led = &*ledger;
+        let out_p = led.output.cast::<DerivedOutputPrefix>();
+        if !out_p.is_null() && (*out_p).records.is_null() && led.n > 0 {
+            let sort_ctx = (*out_p).sort;
+
             crate::pg_result(index, || {
                 sift_rs_derived_v4_dir_write_stream(
                     &host,
@@ -152,35 +148,30 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
                     &mut root,
                 )
             });
-        }
-        return root;
-    }
 
-    // SAFETY: `previous` is null or valid `SiftDerivedLedger`.
-    let has_old = !previous.is_null() && unsafe { (*previous).v4 && (*previous).nleaves > 0 };
-    let validate = below == INVALID_BLOCK_NUMBER
-        && has_old
-        && !led.input.is_null()
-        // SAFETY: caller guarantees valid C-ABI pointers and bounds.
-        && led.input == unsafe { (*previous).input };
-    let mut root_branches: *mut DerivedBranchEntry = ptr::null_mut();
-    let mut nroot: c_int = 0;
-
-    if !out_p.is_null() {
-        // SAFETY: `out_p` is valid; zero live `Drop` locals.
-        let recs = unsafe { (*out_p).records };
-        if !recs.is_null() {
-            // SAFETY: rewinds spool before CoW scan.
-            unsafe { sift_spool_rewind(recs) };
+            return root;
         }
-    }
-    if validate {
-        let mut count = [0i32; GRANULE_DIR_LEVELS];
-        let mut offset = [0i32; GRANULE_DIR_LEVELS];
-        let mut levels: c_int = 0;
-        let mut npages: c_int = 0;
-        // SAFETY: `previous` is non-null when `validate` is true; zero live `Drop` locals.
-        unsafe {
+
+        let has_old = !previous.is_null() && (*previous).v4 && (*previous).nleaves > 0;
+        let validate = below == INVALID_BLOCK_NUMBER
+            && has_old
+            && !led.input.is_null()
+            && led.input == (*previous).input;
+        let mut root_branches: *mut DerivedBranchEntry = ptr::null_mut();
+        let mut nroot: c_int = 0;
+
+        if !out_p.is_null() {
+            let recs = (*out_p).records;
+            if !recs.is_null() {
+                sift_spool_rewind(recs);
+            }
+        }
+        if validate {
+            let mut count = [0i32; GRANULE_DIR_LEVELS];
+            let mut offset = [0i32; GRANULE_DIR_LEVELS];
+            let mut levels: c_int = 0;
+            let mut npages: c_int = 0;
+
             derived_tree_shape_levels(
                 V4_BRANCH_CAP as i32,
                 GRANULE_DIR_LEVELS as c_int,
@@ -206,10 +197,7 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
                 );
             }
         }
-    }
 
-    // SAFETY: invokes CoW V4 writer via `pg_rs_call`.
-    unsafe {
         crate::pg_result(index, || {
             sift_rs_derived_v4_dir_write_cow(
                 &host,
@@ -235,15 +223,14 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
                 &mut root,
             )
         });
-        if !root_branches.is_null() {
-            sift_host_free(root_branches);
-        }
+        sift_pg_base::guard::free_opt(root_branches);
         #[cfg(feature = "testing")]
         {
             sift_link_reused += reused;
         }
+
+        root
     }
-    root
 }
 
 /// Runs a derived-index candidate callback under corruption quarantine guard (`sift_derived_quarantine_guard`).

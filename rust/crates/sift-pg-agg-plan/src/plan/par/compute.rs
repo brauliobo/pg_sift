@@ -65,49 +65,46 @@ pub unsafe fn sift_rs_par_star_slice(
     at: c_int,
     cnt: c_int,
 ) {
-    let nf = nfact.max(0) as usize;
-    let a = at.max(0) as usize;
-    let c = cnt.max(0) as usize;
-    // SAFETY: `fact`, `vec`, `data`, and `valid_base` cover `nf` columns.
-    let (facts, vecs, dsts, valids) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nf = nfact.max(0) as usize;
+        let a = at.max(0) as usize;
+        let c = cnt.max(0) as usize;
+        let (facts, vecs, dsts, valids) = (
             opt_slice(fact, nf),
             opt_slice_mut(vec, nf),
             opt_slice(data, nf),
             opt_slice_mut(valid_base, nf * VEC_WORDS),
-        )
-    };
-    for i in 0..nf {
-        // SAFETY: `facts[i].v`/`isnull` cover `a + c` rows and `dsts[i]` covers `c` rows.
-        let (src_v, src_null, dst_v) = unsafe {
-            (
+        );
+        for i in 0..nf {
+            let (src_v, src_null, dst_v) = (
                 opt_slice(facts[i].v.add(a), c),
                 opt_slice(facts[i].isnull.add(a), c),
                 opt_slice_mut(dsts[i], c),
-            )
-        };
-        dst_v.copy_from_slice(src_v);
-        let valid_slice = &mut valids[i * VEC_WORDS..(i + 1) * VEC_WORDS];
-        let nulls = pack_valid_from_isnull(src_null, valid_slice);
-        vecs[i] = CSiftVec {
-            data: dsts[i].cast::<c_void>(),
-            valid: if nulls {
-                valid_slice.as_mut_ptr()
-            } else {
-                ptr::null_mut()
-            },
-            sel: ptr::null_mut(),
-            len: c as u16,
-            all_valid: !nulls,
-            dense: true,
-            r#type: SVEC_I64,
-            scale: 0,
-            dict: ptr::null(),
-            nan: ptr::null(),
-            typid: 0,
-            typlen: 0,
-            typbyval: false,
-        };
+            );
+            dst_v.copy_from_slice(src_v);
+            let valid_slice = &mut valids[i * VEC_WORDS..(i + 1) * VEC_WORDS];
+            let nulls = pack_valid_from_isnull(src_null, valid_slice);
+            vecs[i] = CSiftVec {
+                data: dsts[i].cast::<c_void>(),
+                valid: if nulls {
+                    valid_slice.as_mut_ptr()
+                } else {
+                    ptr::null_mut()
+                },
+                sel: ptr::null_mut(),
+                len: c as u16,
+                all_valid: !nulls,
+                dense: true,
+                r#type: SVEC_I64,
+                scale: 0,
+                dict: ptr::null(),
+                nan: ptr::null(),
+                typid: 0,
+                typlen: 0,
+                typbyval: false,
+            };
+        }
     }
 }
 

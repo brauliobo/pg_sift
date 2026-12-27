@@ -80,7 +80,7 @@ const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
 }
 
 #[inline]
-unsafe fn star_pay_null(d: &CSiftStarDim, pay: usize, i: usize) -> bool {
+fn star_pay_null(d: &CSiftStarDim, pay: usize, i: usize) -> bool {
     // SAFETY: `d` arrays are initialized for `i < d.nrows`.
     unsafe {
         if d.dense {
@@ -92,7 +92,7 @@ unsafe fn star_pay_null(d: &CSiftStarDim, pay: usize, i: usize) -> bool {
 }
 
 #[inline]
-unsafe fn star_pay_bits(d: &CSiftStarDim, pay: usize, i: usize) -> u64 {
+fn star_pay_bits(d: &CSiftStarDim, pay: usize, i: usize) -> u64 {
     // SAFETY: `d` arrays are initialized for `i < d.nrows`.
     unsafe {
         if d.dense {
@@ -114,7 +114,7 @@ unsafe fn star_pay_bits(d: &CSiftStarDim, pay: usize, i: usize) -> u64 {
 }
 
 #[inline]
-unsafe fn star_pay_len(d: &CSiftStarDim, pay: usize, i: usize) -> u32 {
+fn star_pay_len(d: &CSiftStarDim, pay: usize, i: usize) -> u32 {
     // SAFETY: `d` arrays are initialized for `i < d.nrows`.
     unsafe {
         if d.dense {
@@ -126,7 +126,7 @@ unsafe fn star_pay_len(d: &CSiftStarDim, pay: usize, i: usize) -> u32 {
 }
 
 #[inline]
-unsafe fn star_row_null_key(d: &CSiftStarDim, i: usize) -> bool {
+fn star_row_null_key(d: &CSiftStarDim, i: usize) -> bool {
     if d.dense {
         return false;
     }
@@ -141,7 +141,7 @@ unsafe fn star_row_null_key(d: &CSiftStarDim, i: usize) -> bool {
 }
 
 #[inline]
-unsafe fn star_rows_equal(d: &CSiftStarDim, a: usize, b: usize) -> bool {
+fn star_rows_equal(d: &CSiftStarDim, a: usize, b: usize) -> bool {
     let nk = d.shape.nkeys.max(0) as usize;
     for k in 0..nk {
         // SAFETY: `d.null[k]`, `d.col[k]`, `d.len[k]`, `d.arena` cover rows `a`, `b`.
@@ -181,16 +181,16 @@ unsafe fn star_rows_equal(d: &CSiftStarDim, a: usize, b: usize) -> bool {
     true
 }
 
-unsafe fn chain_distinct_ok(d: &CSiftStarDim, pay: &[usize], head: u32, len: u32) -> bool {
-    let mut set = StarChainDistinct::with_capacity(len as usize);
-    let mut parts: [KeyPart<'_>; SIFT_STAR_MAX_PAY] = [KeyPart::Null; SIFT_STAR_MAX_PAY];
-    let mut r = head;
-    while r != 0 {
-        let ri = (r - 1) as usize;
-        for (k, &p) in pay.iter().enumerate() {
-            // SAFETY: `ri < d.nrows` and `p < SIFT_STAR_MAX_PAY`.
-            parts[k] = unsafe {
-                if star_pay_null(d, p, ri) {
+fn chain_distinct_ok(d: &CSiftStarDim, pay: &[usize], head: u32, len: u32) -> bool {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut set = StarChainDistinct::with_capacity(len as usize);
+        let mut parts: [KeyPart<'_>; SIFT_STAR_MAX_PAY] = [KeyPart::Null; SIFT_STAR_MAX_PAY];
+        let mut r = head;
+        while r != 0 {
+            let ri = (r - 1) as usize;
+            for (k, &p) in pay.iter().enumerate() {
+                parts[k] = if star_pay_null(d, p, ri) {
                     KeyPart::Null
                 } else if d.shape.pcls[p] == SSC_STR {
                     let off = star_pay_bits(d, p, ri) as usize;
@@ -205,16 +205,15 @@ unsafe fn chain_distinct_ok(d: &CSiftStarDim, pay: &[usize], head: u32, len: u32
                     KeyPart::Word(canonical_f64_distinct_bits(star_pay_bits(d, p, ri)))
                 } else {
                     KeyPart::Word(star_pay_bits(d, p, ri))
-                }
-            };
+                };
+            }
+            if !set.insert_unique(parts[..pay.len()].iter().copied()) {
+                return false;
+            }
+            r = *d.next.add(ri);
         }
-        if !set.insert_unique(parts[..pay.len()].iter().copied()) {
-            return false;
-        }
-        // SAFETY: `d.next` covers `d.nrows`.
-        r = unsafe { *d.next.add(ri) };
+        true
     }
-    true
 }
 
 pub(crate) fn kdim_attr_type_ok_rs(base_typid: u32) -> bool {
@@ -330,7 +329,7 @@ pub(crate) unsafe fn sift_agg_kmap_dim_keys_unique(dim: *const CSiftStarDim) -> 
 }
 
 #[inline]
-unsafe fn star_dim_str_eq(dim: &CSiftStarDim, c: usize, r0: usize, want: &[u8]) -> bool {
+fn star_dim_str_eq(dim: &CSiftStarDim, c: usize, r0: usize, want: &[u8]) -> bool {
     // SAFETY: `dim.len[c]`, `dim.col[c]`, and `dim.arena` cover row `r0`.
     unsafe {
         let dl = *dim.len[c].add(r0) as usize;
@@ -472,60 +471,54 @@ pub(crate) unsafe fn sift_agg_map_dim_kdim_next(m: *const CMapPreagg, dr: u32) -
     }
 }
 
-unsafe fn kmap_col_depends(mr: &CMapPreagg, c: &CSiftAggCol) -> bool {
-    // SAFETY: `mr.spec` is valid.
-    let spec = unsafe { &*mr.spec };
-    let dc = &mr.dim_ctx;
-    if c.derive > 0 {
-        let d = &spec.derive[(c.derive - 1) as usize];
-        if d.kind != SVD_PG_EXPR {
-            for i in 0..(d.ncond.max(0) as usize) {
-                // SAFETY: recursive call on valid `mr`.
-                if unsafe { kmap_col_depends(mr, &d.cond[i]) } {
-                    return true;
-                }
-            }
-            // SAFETY: recursive call on valid `mr`.
-            return unsafe { kmap_col_depends(mr, &d.src) };
-        }
-        // SAFETY: POD zero-init filled by `sift_agg_pgexpr_item`.
-        let mut it: CSiftAggPgItem = unsafe { core::mem::zeroed() };
-        // SAFETY: `mr.spec` and `d` are valid.
-        unsafe { sift_agg_pgexpr_item(mr.spec, d, &mut it) };
-        for i in 0..(it.nin.max(0) as usize).min(SIFT_AGG_MAX_COLS) {
-            // SAFETY: recursive call on valid `mr`.
-            if unsafe { kmap_col_depends(mr, &it.col[i]) } {
-                return true;
-            }
-        }
-        return false;
-    }
-    if c.src == SAGG_SRC_ELEM && c.slot == 0 {
-        return true;
-    }
-    if dc.kdim >= 0 && c.src == SAGG_SRC_DIM && c.dim == dc.kdim {
-        return true;
-    }
-    if c.src == SAGG_SRC_DIM && c.dim == SIFT_AGG_JOINED_DIM {
-        for j in 0..(dc.njexpr.max(0) as usize) {
-            let je = &dc.jexpr[j];
-            if je.is_jexpr && je.idx == c.slot {
-                for i in 0..(je.nin.max(0) as usize) {
-                    if je.src_kind[i] == MJ_SRC_KDIM || je.src_kind[i] == MJ_SRC_ELEM0 {
+fn kmap_col_depends(mr: &CMapPreagg, c: &CSiftAggCol) -> bool {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let spec = &*mr.spec;
+        let dc = &mr.dim_ctx;
+        if c.derive > 0 {
+            let d = &spec.derive[(c.derive - 1) as usize];
+            if d.kind != SVD_PG_EXPR {
+                for i in 0..(d.ncond.max(0) as usize) {
+                    if kmap_col_depends(mr, &d.cond[i]) {
                         return true;
                     }
                 }
-                return false;
+                return kmap_col_depends(mr, &d.src);
+            }
+            let mut it: CSiftAggPgItem = core::mem::zeroed();
+            sift_agg_pgexpr_item(mr.spec, d, &mut it);
+            for i in 0..(it.nin.max(0) as usize).min(SIFT_AGG_MAX_COLS) {
+                if kmap_col_depends(mr, &it.col[i]) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if c.src == SAGG_SRC_ELEM && c.slot == 0 {
+            return true;
+        }
+        if dc.kdim >= 0 && c.src == SAGG_SRC_DIM && c.dim == dc.kdim {
+            return true;
+        }
+        if c.src == SAGG_SRC_DIM && c.dim == SIFT_AGG_JOINED_DIM {
+            for j in 0..(dc.njexpr.max(0) as usize) {
+                let je = &dc.jexpr[j];
+                if je.is_jexpr && je.idx == c.slot {
+                    for i in 0..(je.nin.max(0) as usize) {
+                        if je.src_kind[i] == MJ_SRC_KDIM || je.src_kind[i] == MJ_SRC_ELEM0 {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
             }
         }
+        false
     }
-    false
 }
 
-unsafe fn collect_kmap_keys(
-    mr: &CMapPreagg,
-    kidx: &mut [usize; SIFT_AGG_MAX_KEYS],
-) -> Option<usize> {
+fn collect_kmap_keys(mr: &CMapPreagg, kidx: &mut [usize; SIFT_AGG_MAX_KEYS]) -> Option<usize> {
     // SAFETY: `mr.spec` is valid.
     unsafe {
         let spec = &*mr.spec;
@@ -565,7 +558,7 @@ pub(crate) unsafe fn sift_agg_map_dim_kmap_keys_ok(m: *const CMapPreagg) -> bool
 }
 
 #[inline]
-unsafe fn strview_bytes(s: &CSiftStrView) -> &[u8] {
+fn strview_bytes(s: &CSiftStrView) -> &[u8] {
     let len = s.len as usize;
     if len == 0 {
         &[]
@@ -578,7 +571,7 @@ unsafe fn strview_bytes(s: &CSiftStrView) -> &[u8] {
     }
 }
 
-unsafe fn inj_check_cell(
+fn inj_check_cell(
     inj: &mut KmapInjectiveSet,
     mr: &CMapPreagg,
     cd: &CSiftPreaggCubeDesc,
@@ -631,12 +624,13 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res: bool = (|| -> bool {
-        if m.is_null() || o.is_null() || cd.is_null() || gran.is_null() {
-            return false;
-        }
-        // SAFETY: pointers checked non-null and valid for the duration of the call.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _res: bool = (|| -> bool {
+            if m.is_null() || o.is_null() || cd.is_null() || gran.is_null() {
+                return false;
+            }
+
             let mr = &mut *m;
             let cdr = &*cd;
             let gr = &*gran;
@@ -752,8 +746,7 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
                 }
             }
             ok
-        }
-    })();
-    // SAFETY: caller provides a valid writable `out` pointer (or null).
-    unsafe { finish_out(out, err, _res) }
+        })();
+        finish_out(out, err, _res)
+    }
 }

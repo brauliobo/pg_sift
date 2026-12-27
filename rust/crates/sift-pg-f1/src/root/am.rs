@@ -94,9 +94,8 @@ pub fn batch_hook_impl() -> Result<(), SiftError> {
     // SAFETY: single-threaded backend state.
     let b = unsafe { &mut *BATCH.0.get() };
     if !b.hooked {
-        let mut r = pg_leaf!(RootCallbacks; i32s_0: 2);
-        // SAFETY: registers PG xact & subxact callbacks once.
-        unsafe { r.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let _r = unsafe { pg_leaf!(RootCallbacks; i32s_0: 2).try_run()? };
         b.hooked = true;
     }
     Ok(())
@@ -105,14 +104,16 @@ pub fn batch_hook_impl() -> Result<(), SiftError> {
 pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
     tombs_flush_impl()?;
     loop {
-        let mut r_p = pg_leaf!(RootWriteBuffer; i32s_0: 0);
-        unsafe { r_p.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let r_p = unsafe { pg_leaf!(RootWriteBuffer; i32s_0: 0).try_run()? };
         if !r_p.b0 {
             break;
         }
         let oid = r_p.u32s_0;
-        let mut r_op = pg_leaf!(RootOpen; i32s_0: 1, u32s_0: oid, i32s_2: ROW_EXCLUSIVE_LOCK);
-        unsafe { r_op.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let r_op = unsafe {
+            pg_leaf!(RootOpen; i32s_0: 1, u32s_0: oid, i32s_2: ROW_EXCLUSIVE_LOCK).try_run()?
+        };
         let idx = r_op.p0;
         let qres = {
             let mut r_q = pg_leaf!(RootWriteBuffer; i32s_0: 1, p0: idx, p1: idx, i32s_2: 0);
@@ -217,8 +218,8 @@ pub(super) unsafe fn stmt_note_impl(
     } else {
         Vec::new()
     };
-    let mut r_cb = pg_leaf!(RootCallbacks; i32s_0: 4, p0: estate, u64s_0: id);
-    unsafe { r_cb.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let _r_cb = unsafe { pg_leaf!(RootCallbacks; i32s_0: 4, p0: estate, u64s_0: id).try_run()? };
 
     let prev_cid = b.cid;
     let prev_set = b.cid_set;
@@ -232,7 +233,7 @@ pub(super) unsafe fn stmt_note_impl(
         roots,
     });
     if writing {
-        b.cid = unsafe { xid_op(0)? };
+        b.cid = xid_op(0)?;
         b.cid_set = true;
     }
     if speculative {
@@ -252,7 +253,7 @@ pub(crate) fn stmt_cid_impl() -> Result<u32, SiftError> {
     if b.cid_set {
         return Ok(b.cid);
     }
-    unsafe { xid_op(0) }
+    xid_op(0)
 }
 
 fn ends_rows_impl(heapoid: u32) -> Result<bool, SiftError> {
@@ -268,8 +269,8 @@ fn ends_rows_impl(heapoid: u32) -> Result<bool, SiftError> {
             return Ok(true);
         }
         if !st.roots.is_empty() {
-            let mut r_an = pg_leaf!(RootFormat; i32s_0: 9, u32s_0: heapoid);
-            unsafe { r_an.try_call()? };
+            // SAFETY: caller upholds PG leaf call invariants.
+            let r_an = unsafe { pg_leaf!(RootFormat; i32s_0: 9, u32s_0: heapoid).try_run()? };
             let above = r_an.p1;
             let mut hit = false;
             for &root in &st.roots {
@@ -322,9 +323,7 @@ unsafe fn aminsert_impl(
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_flush_held() {
-    unsafe {
-        pg_result(ptr::null_mut(), || flush_held_impl());
-    }
+    unsafe { pg_result(ptr::null_mut(), || flush_held_impl()) };
 }
 
 /// Public C entrypoint `sift_col_stmt_loaded`.
@@ -353,9 +352,7 @@ pub unsafe extern "C" fn sift_col_stmt_loaded() {
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_stmt_start(qd: *mut c_void) {
-    unsafe {
-        pg_result(ptr::null_mut(), || stmt_note_pg_rs(qd, false));
-    }
+    unsafe { pg_result(ptr::null_mut(), || stmt_note_pg_rs(qd, false)) };
 }
 
 /// Public C entrypoint `sift_col_stmt_finish`.
@@ -366,8 +363,7 @@ pub unsafe extern "C" fn sift_col_stmt_start(qd: *mut c_void) {
 pub unsafe extern "C" fn sift_col_stmt_finish(qd: *mut c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let mut r_qd = pg_leaf!(RootQuery; i32s_0: 0, p0: qd);
-            r_qd.try_call()?;
+            let r_qd = pg_leaf!(RootQuery; i32s_0: 0, p0: qd).try_run()?;
             if r_qd.b0 && !stmt_is_open_impl(r_qd.p1.cast()) {
                 stmt_note_pg_rs(qd, true)?;
             }

@@ -17,7 +17,7 @@ use super::super::structs::CScopeParts;
 
 /* ---- Direct Rust Stats / XS / Telemetry Helpers ---- */
 
-pub(crate) unsafe fn sift_pg_chunk_stats_add(kind: u32, val: u64) {
+pub(crate) fn sift_pg_chunk_stats_add(kind: u32, val: u64) {
     #[cfg(feature = "testing")]
     unsafe {
         let s = &mut *sift_f2_scope_chunk_stats.as_ptr();
@@ -47,7 +47,7 @@ pub(crate) unsafe fn sift_pg_chunk_stats_add(kind: u32, val: u64) {
     }
 }
 
-pub(crate) unsafe fn sift_pg_opt_stats_set(dset_bytes: i64, lazy_bytes: i64) {
+pub(crate) fn sift_pg_opt_stats_set(dset_bytes: i64, lazy_bytes: i64) {
     #[cfg(feature = "testing")]
     unsafe {
         let s = &mut *crate::f2::cube::opt_stream::sift_f2_scope_opt_stats.as_ptr();
@@ -60,11 +60,11 @@ pub(crate) unsafe fn sift_pg_opt_stats_set(dset_bytes: i64, lazy_bytes: i64) {
     }
 }
 
-pub(crate) unsafe fn sift_pg_meta_probe_step() {
+pub(crate) fn sift_pg_meta_probe_step() {
     #[cfg(feature = "testing")]
     unsafe {
-        *super::super::slot_rt::SIFT_F2S_META_PROBE_STEPS.as_ptr() += 1;
-    }
+        *super::super::slot_rt::SIFT_F2S_META_PROBE_STEPS.as_ptr() += 1
+    };
 }
 
 pub(crate) fn sift_pg_refreshes_inc(kind: i32) {
@@ -76,7 +76,7 @@ pub(crate) fn sift_pg_refreshes_inc(kind: i32) {
     });
 }
 
-pub(crate) unsafe fn sift_pg_xs_add_gone(rows: u64, grans: u64) {
+pub(crate) fn sift_pg_xs_add_gone(rows: u64, grans: u64) {
     if xs_on() {
         let xs = unsafe { &mut *sift_scope_xs.as_ptr() };
         xs.gone_rows += rows;
@@ -93,7 +93,7 @@ pub(crate) unsafe fn sift_pg_w4_xs_fallback(reason: *const c_char) {
     }
 }
 
-pub(crate) unsafe fn sift_pg_w5a_xs_add(kind: i32, v: u64) {
+pub(crate) fn sift_pg_w5a_xs_add(kind: i32, v: u64) {
     if kind == 1 && xs_on() {
         unsafe { (*sift_scope_xs.as_ptr()).added_parts += v };
     }
@@ -108,7 +108,7 @@ pub(crate) unsafe fn sift_pg_w5a_xs_bypass(why: *const c_char) {
     }
 }
 
-pub(crate) unsafe fn sift_pg_w5b_xs_mask(kept: u64) {
+pub(crate) fn sift_pg_w5b_xs_mask(kept: u64) {
     if xs_on() {
         let xs = unsafe { &mut *sift_scope_xs.as_ptr() };
         xs.l1_mask_scans += 1;
@@ -116,7 +116,7 @@ pub(crate) unsafe fn sift_pg_w5b_xs_mask(kept: u64) {
     }
 }
 
-pub(crate) unsafe fn sift_pg_w5b_xs_add_added(rows: u64, slabs: u64) {
+pub(crate) fn sift_pg_w5b_xs_add_added(rows: u64, slabs: u64) {
     if xs_on() {
         let xs = unsafe { &mut *sift_scope_xs.as_ptr() };
         xs.added_rows += rows;
@@ -170,11 +170,11 @@ pub(crate) unsafe fn sift_pg_w5a_note_window(scan: *mut c_void) {
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_pg_w5a_inc_gdir_loads() {
+pub(crate) fn sift_pg_w5a_inc_gdir_loads() {
     unsafe { super::pg_reads::sift_f2s_pg_note_dir_load() }
 }
 
-pub(crate) unsafe fn sift_pg_w5a_proj_em_inc(kind: i32) {
+pub(crate) fn sift_pg_w5a_proj_em_inc(kind: i32) {
     #[cfg(feature = "testing")]
     unsafe {
         let s = &mut *super::test_sql::sift_f2_scope_proj_em_stats.as_ptr();
@@ -317,75 +317,75 @@ pub(crate) fn sift_pg_usage_snap() -> [i64; 7] {
     unsafe { super::pg_reads::sift_f2s_pg_usage_snap(out.as_mut_ptr()) };
     out
 }
-pub(crate) unsafe fn sift_pg_f24_ext_write_allowed() -> bool {
+pub(crate) fn sift_pg_f24_ext_write_allowed() -> bool {
     unsafe { super::pg_reads::sift_f2s_pg_f24_ext_write_allowed_f24_ext_write_allowed() != 0 }
 }
-pub(crate) unsafe fn sift_pg_w6b_opt_stream_v2_allowed() -> bool {
+pub(crate) fn sift_pg_w6b_opt_stream_v2_allowed() -> bool {
     unsafe { super::pg_reads::sift_f2s_pg_f25_write_allowed() != 0 }
 }
 pub(crate) unsafe fn sift_pg_temp_file_limit() -> i32 {
     unsafe { super::pg_reads::sift_f2s_pg_temp_file_limit() as i32 }
 }
-pub(crate) unsafe fn sift_pg_limit_or_refresh_members(val: u64) -> u64 {
+pub(crate) fn sift_pg_limit_or_refresh_members(val: u64) -> u64 {
     unsafe { super::pg_reads::sift_f2s_pg_limit_or(val) }
 }
-pub(crate) unsafe fn sift_pg_w6b_max_par_maint_workers() -> i32 {
+pub(crate) fn sift_pg_w6b_max_par_maint_workers() -> i32 {
     unsafe { super::pg_reads::sift_f2s_pg_w6b_max_par_maint_workers() as i32 }
 }
-pub(crate) unsafe fn sift_pg_w6b_limit_granule_rows() -> u64 {
+pub(crate) fn sift_pg_w6b_limit_granule_rows() -> u64 {
     unsafe { super::pg_reads::sift_f2s_pg_w6b_limit_granule_rows() }
 }
-pub(crate) unsafe fn sift_pg_w6b_limit_build_mem_min() -> u64 {
+pub(crate) fn sift_pg_w6b_limit_build_mem_min() -> u64 {
     unsafe { super::pg_reads::sift_f2s_pg_w6b_limit_build_mem_min() }
 }
-pub(crate) unsafe fn sift_pg_w6b_is_in_parallel_mode() -> bool {
+pub(crate) fn sift_pg_w6b_is_in_parallel_mode() -> bool {
     unsafe { super::pg_reads::sift_f2s_pg_is_in_parallel_mode_w6b_is_in_parallel_mode() != 0 }
 }
-pub(crate) unsafe fn sift_pg_w6b_is_autovacuum() -> bool {
+pub(crate) fn sift_pg_w6b_is_autovacuum() -> bool {
     unsafe { super::pg_reads::sift_f2s_pg_am_auto_vacuum_worker_process() != 0 }
 }
-pub(crate) unsafe fn sift_pg_frozen_fxid() -> u64 {
+pub(crate) fn sift_pg_frozen_fxid() -> u64 {
     unsafe { super::pg_reads::sift_f2s_pg_frozen_fxid() }
 }
-pub(crate) unsafe fn sift_pg_read_next_fxid() -> u64 {
+pub(crate) fn sift_pg_read_next_fxid() -> u64 {
     unsafe { super::pg_reads::sift_f2s_pg_read_next_fxid() }
 }
-pub(crate) unsafe fn sift_pg_w5a_in_xact_xid() -> bool {
+pub(crate) fn sift_pg_w5a_in_xact_xid() -> bool {
     unsafe { super::pg_reads::sift_f2s_pg_transaction_id_is_valid() != 0 }
 }
-pub(crate) unsafe fn sift_pg_w6a_top_fxid() -> u64 {
+pub(crate) fn sift_pg_w6a_top_fxid() -> u64 {
     unsafe { super::pg_reads::sift_f2s_pg_w6a_top_fxid() }
 }
-pub(crate) unsafe fn sift_pg_w6a_cur_subxid() -> u32 {
+pub(crate) fn sift_pg_w6a_cur_subxid() -> u32 {
     unsafe { super::pg_reads::sift_f2s_pg_w6a_cur_subxid() as u32 }
 }
-pub(crate) unsafe fn sift_pg_w6b_par_worker_num() -> i32 {
+pub(crate) fn sift_pg_w6b_par_worker_num() -> i32 {
     unsafe { super::pg_reads::sift_f2s_pg_w6b_par_worker_num() as i32 }
 }
-pub(crate) unsafe fn sift_pg_w6b_current_resowner() -> *mut c_void {
+pub(crate) fn sift_pg_w6b_current_resowner() -> *mut c_void {
     let mut a_p0 = core::ptr::null_mut();
     unsafe {
         super::pg_reads::sift_f2s_pg_w6b_current_resowner(&raw mut a_p0);
         a_p0
     }
 }
-pub(crate) unsafe fn sift_pg_w6b_top_xact_mcxt() -> *mut sift_abi::HostMemCtx {
+pub(crate) fn sift_pg_w6b_top_xact_mcxt() -> *mut sift_abi::HostMemCtx {
     let mut a_p0 = core::ptr::null_mut();
     unsafe {
         super::pg_reads::sift_f2s_pg_w6b_top_xact_mcxt(&raw mut a_p0);
         a_p0
     }
 }
-pub(crate) unsafe fn sift_pg_hold_interrupts(hold: bool) {
+pub(crate) fn sift_pg_hold_interrupts(hold: bool) {
     unsafe { super::pg_reads::sift_f2s_pg_hold_interrupts(u64::from(hold)) };
 }
-pub(crate) unsafe fn sift_pg_pack_threads(nsub: u32) -> i32 {
+pub(crate) fn sift_pg_pack_threads(nsub: u32) -> i32 {
     unsafe { super::pg_reads::sift_f2s_pg_par_pool_usable(u64::from(nsub)) as i32 }
 }
-pub(crate) unsafe fn sift_pg_w6b_par_barrier_event() -> u32 {
+pub(crate) fn sift_pg_w6b_par_barrier_event() -> u32 {
     unsafe { super::pg_reads::sift_f2s_pg___atomic_load_n() as u32 }
 }
-pub(crate) unsafe fn sift_pg_w6a_proc_self(pid_out: &mut i32, procno_out: &mut i32) {
+pub(crate) fn sift_pg_w6a_proc_self(pid_out: &mut i32, procno_out: &mut i32) {
     let mut a_i0: i64 = 0;
     let mut a_i1: i64 = 0;
     unsafe {
@@ -394,7 +394,7 @@ pub(crate) unsafe fn sift_pg_w6a_proc_self(pid_out: &mut i32, procno_out: &mut i
         *procno_out = a_i1 as i32;
     }
 }
-pub(crate) unsafe fn sift_pg_w6a_proc_alive(pid: i32, procno: i32) -> bool {
+pub(crate) fn sift_pg_w6a_proc_alive(pid: i32, procno: i32) -> bool {
     unsafe {
         super::pg_reads::sift_f2s_pg_get_pgproc_by_number(i64::from(pid), i64::from(procno)) != 0
     }

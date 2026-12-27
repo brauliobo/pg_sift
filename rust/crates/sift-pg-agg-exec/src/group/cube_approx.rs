@@ -80,9 +80,7 @@ pub unsafe extern "C" fn sift_stats_index_advice(
     ddl: *const c_char,
 ) {
     // SAFETY: caller passes valid NUL-terminated C strings.
-    unsafe {
-        crate::host::sift_rs_stats_index_advice(rel, slug, units, ddl);
-    }
+    unsafe { crate::host::sift_rs_stats_index_advice(rel, slug, units, ddl) };
 }
 
 // ---- 2. Direct cube.h exports (replaces domain predicates in src/agg/cube.c) ----
@@ -119,7 +117,7 @@ fn key_has_bin(spec: &CSiftAggSpec, key_idx: c_int) -> bool {
     spec.bin[..nb].iter().any(|b| b.key == key_idx)
 }
 
-unsafe fn spec_reads_score(spec: &CSiftAggSpec) -> bool {
+fn spec_reads_score(spec: &CSiftAggSpec) -> bool {
     if spec.nkeys > 0 && !spec.key.is_null() {
         // SAFETY: `spec.key` covers `spec.nkeys` entries.
         let keys = unsafe { slice::from_raw_parts(spec.key, spec.nkeys as usize) };
@@ -240,49 +238,48 @@ unsafe fn agg_cubeable(
     sketches: bool,
     paths: bool,
 ) -> bool {
-    let cls = agg_class(a.arg.typid);
-    if a.kind == SAGG_GROUPING {
-        return true;
-    }
-    if a.nxcols != 0 || a.arg.src != SAGG_SRC_ATTR || (!paths && a.arg.jleaf > 0) {
-        return false;
-    }
-    if a.arg.derive > 0 {
-        let mut lin = CSiftAggLinear {
-            mul: 0,
-            add: 0,
-            r#type: 0,
-        };
-        // SAFETY: `spec`, `a`, and `lin` are valid pointers.
-        return unsafe { sift_agg_agg_linear(spec, a, &mut lin) };
-    }
-    match a.kind {
-        SAGG_COUNT_STAR => true,
-        SAGG_COUNT => a.arg.attno > 0,
-        SAGG_SUM | SAGG_AVG | SAGG_MIN | SAGG_MAX => {
-            cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_F64
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let cls = agg_class(a.arg.typid);
+        if a.kind == SAGG_GROUPING {
+            return true;
         }
-        SAGG_BOOL_OR | SAGG_BOOL_AND => {
-            cls == SAGG_C_BOOL
-                && if a.arg.jleaf == 0 {
-                    a.arg.attno > 0
-                } else {
-                    paths
-                }
+        if a.nxcols != 0 || a.arg.src != SAGG_SRC_ATTR || (!paths && a.arg.jleaf > 0) {
+            return false;
         }
-        SAGG_COUNT_DISTINCT => {
-            cls == SAGG_C_I32
-                || cls == SAGG_C_I64
-                || cls == SAGG_C_TEXT
-                || a.arg.typid == UUIDOID
-                || a.arg.typid == BYTEAOID
-                || cls == SAGG_C_BOOL
+        if a.arg.derive > 0 {
+            let mut lin = CSiftAggLinear {
+                mul: 0,
+                add: 0,
+                r#type: 0,
+            };
+            return sift_agg_agg_linear(spec, a, &mut lin);
         }
-        SAGG_GEN_PG => {
-            // SAFETY: `spec` and `a` are valid pointers.
-            sketches && unsafe { sift_agg_agg_sketch(spec, a) }
+        match a.kind {
+            SAGG_COUNT_STAR => true,
+            SAGG_COUNT => a.arg.attno > 0,
+            SAGG_SUM | SAGG_AVG | SAGG_MIN | SAGG_MAX => {
+                cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_F64
+            }
+            SAGG_BOOL_OR | SAGG_BOOL_AND => {
+                cls == SAGG_C_BOOL
+                    && if a.arg.jleaf == 0 {
+                        a.arg.attno > 0
+                    } else {
+                        paths
+                    }
+            }
+            SAGG_COUNT_DISTINCT => {
+                cls == SAGG_C_I32
+                    || cls == SAGG_C_I64
+                    || cls == SAGG_C_TEXT
+                    || a.arg.typid == UUIDOID
+                    || a.arg.typid == BYTEAOID
+                    || cls == SAGG_C_BOOL
+            }
+            SAGG_GEN_PG => sketches && sift_agg_agg_sketch(spec, a),
+            _ => false,
         }
-        _ => false,
     }
 }
 
@@ -291,102 +288,98 @@ unsafe fn agg_cubeable(
 /// # Safety
 /// `spec` must point to a valid `CSiftAggSpec`.
 pub unsafe fn agg_preagg_star_ok_inner(spec: *const CSiftAggSpec) -> bool {
-    // SAFETY: caller guarantees `spec` is valid.
-    let Some(sp) = (unsafe { spec.as_ref() }) else {
-        return false;
-    };
-    // SAFETY: `sp.ext` is null or valid `CSiftAggExt`.
-    let Some(ext) = (unsafe { sp.ext.as_ref() }) else {
-        return false;
-    };
-    if ext.unnest
-        || ext.ntests != 0
-        || ext.ndims < 1
-        || ext.ndims as usize > SIFT_STAR_MAX_DIMS
-        || !ext.resid.is_null()
-        || ext.series.lo != 0
-        || !ext.kexpr.is_null()
-        || !ext.jexpr.is_null()
-    {
-        return false;
-    }
-    if sp.naggs > 0 && !sp.agg.is_null() {
-        // SAFETY: `sp.agg` covers `sp.naggs` entries.
-        let aggs = unsafe { slice::from_raw_parts(sp.agg, sp.naggs as usize) };
-        for a in aggs {
-            // SAFETY: `spec` and `a` are valid.
-            if a.kind == SAGG_COUNT_DISTINCT && !unsafe { agg_cubeable(spec, a, false, false) } {
-                return false;
-            }
-        }
-    }
-    for d in 0..(ext.ndims as usize) {
-        let xd = &ext.dim[d];
-        if !ext.on[d].is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(sp) = spec.as_ref() else {
             return false;
-        }
-        if xd.mode != SAGG_J_INNER_EQUI
-            && xd.mode != SAGG_J_LEFT_EQUI
-            && xd.mode != SAGG_J_SEMI_EQUI
-            && xd.mode != SAGG_J_RANGE_SMALL
+        };
+        let Some(ext) = sp.ext.as_ref() else {
+            return false;
+        };
+        if ext.unnest
+            || ext.ntests != 0
+            || ext.ndims < 1
+            || ext.ndims as usize > SIFT_STAR_MAX_DIMS
+            || !ext.resid.is_null()
+            || ext.series.lo != 0
+            || !ext.kexpr.is_null()
+            || !ext.jexpr.is_null()
         {
             return false;
         }
-        if xd.null_safe != 0
-            || xd.guard_dims != 0
-            || (xd.nkeys < 1 && xd.mode != SAGG_J_SEMI_EQUI)
-            || xd.nkeys as usize > SIFT_STAR_MAX_KEYS
-        {
-            return false;
-        }
-        for k in 0..(xd.nkeys.max(0) as usize) {
-            if xd.fsrc[k] != SAGG_SRC_ATTR || xd.kx[k] != 0 || xd.fatt[k] <= 0 {
-                return false;
+        if sp.naggs > 0 && !sp.agg.is_null() {
+            let aggs = slice::from_raw_parts(sp.agg, sp.naggs as usize);
+            for a in aggs {
+                if a.kind == SAGG_COUNT_DISTINCT && !agg_cubeable(spec, a, false, false) {
+                    return false;
+                }
             }
         }
+        for d in 0..(ext.ndims as usize) {
+            let xd = &ext.dim[d];
+            if !ext.on[d].is_null() {
+                return false;
+            }
+            if xd.mode != SAGG_J_INNER_EQUI
+                && xd.mode != SAGG_J_LEFT_EQUI
+                && xd.mode != SAGG_J_SEMI_EQUI
+                && xd.mode != SAGG_J_RANGE_SMALL
+            {
+                return false;
+            }
+            if xd.null_safe != 0
+                || xd.guard_dims != 0
+                || (xd.nkeys < 1 && xd.mode != SAGG_J_SEMI_EQUI)
+                || xd.nkeys as usize > SIFT_STAR_MAX_KEYS
+            {
+                return false;
+            }
+            for k in 0..(xd.nkeys.max(0) as usize) {
+                if xd.fsrc[k] != SAGG_SRC_ATTR || xd.kx[k] != 0 || xd.fatt[k] <= 0 {
+                    return false;
+                }
+            }
+        }
+        true
     }
-    true
 }
 
 unsafe fn key_cubeable(spec: *const CSiftAggSpec, i: c_int, paths: bool, sets: bool) -> bool {
-    // SAFETY: caller guarantees `spec` and `spec.key[i]` are valid.
-    let sp = unsafe { &*spec };
-    if i < 0 || i >= sp.nkeys || sp.key.is_null() {
-        return false;
-    }
-    // SAFETY: `0 <= i < sp.nkeys`.
-    let k = unsafe { &*sp.key.add(i as usize) };
-    let cls = agg_class(k.typid);
-    if !sets && key_has_bin(sp, i) {
-        return false;
-    }
-    let plain_cls =
-        cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT;
-    if k.src == SAGG_SRC_DIM {
-        // SAFETY: `spec` is valid; if `preagg_star_ok`, `sp.ext` is non-null.
-        if !sets || !unsafe { agg_preagg_star_ok_inner(spec) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sp = &*spec;
+        if i < 0 || i >= sp.nkeys || sp.key.is_null() {
             return false;
         }
-        // SAFETY: `sift_agg_preagg_star_ok` verified `sp.ext` is non-null.
-        let ndims = unsafe { (*sp.ext).ndims };
-        return k.dim >= 0
-            && k.dim < ndims
-            && k.derive == 0
-            && plain_cls
-            // SAFETY: `spec` and `k` are valid.
-            && !unsafe { sift_agg_key_generic(spec, k) };
+        let k = &*sp.key.add(i as usize);
+        let cls = agg_class(k.typid);
+        if !sets && key_has_bin(sp, i) {
+            return false;
+        }
+        let plain_cls =
+            cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT;
+        if k.src == SAGG_SRC_DIM {
+            if !sets || !agg_preagg_star_ok_inner(spec) {
+                return false;
+            }
+            let ndims = (*sp.ext).ndims;
+            return k.dim >= 0
+                && k.dim < ndims
+                && k.derive == 0
+                && plain_cls
+                && !sift_agg_key_generic(spec, k);
+        }
+        if k.src != SAGG_SRC_ATTR
+            || (k.jleaf != 0 && !(paths && k.jmember == 0 && !k.jtype))
+            || k.derive != 0
+        {
+            return false;
+        }
+        if paths && (k.typid == NUMERICOID || k.typid == UUIDOID || k.typid == BYTEAOID) {
+            return true;
+        }
+        plain_cls && !sift_agg_key_generic(spec, k)
     }
-    if k.src != SAGG_SRC_ATTR
-        || (k.jleaf != 0 && !(paths && k.jmember == 0 && !k.jtype))
-        || k.derive != 0
-    {
-        return false;
-    }
-    if paths && (k.typid == NUMERICOID || k.typid == UUIDOID || k.typid == BYTEAOID) {
-        return true;
-    }
-    // SAFETY: `spec` and `k` are valid.
-    plain_cls && !unsafe { sift_agg_key_generic(spec, k) }
 }
 
 /// Checks whether key `i` of `spec` is directly cubeable.
@@ -408,30 +401,30 @@ unsafe fn spec_cube_aggs(
     sets: bool,
     allow_text_covered: bool,
 ) -> bool {
-    // SAFETY: caller guarantees `spec` is valid.
-    let sp = unsafe { &*spec };
-    if ((sp.nsets != 0 || sp.nfuncs != 0) && !sets)
-        || (!sp.ext.is_null() && (!sets || !unsafe { agg_preagg_star_ok_inner(spec) }))
-        || (!sp.text_queries.is_null() && (!allow_text_covered || unsafe { spec_reads_score(sp) }))
-        || !sp.jsonqual.is_null()
-        || sp.lock_k != 0
-        || sp.rows
-        || sp.affine
-        || !sp.scope_weights.is_null()
-    {
-        return false;
-    }
-    if sp.naggs > 0 && !sp.agg.is_null() {
-        // SAFETY: `sp.agg` covers `sp.naggs` entries.
-        let aggs = unsafe { slice::from_raw_parts(sp.agg, sp.naggs as usize) };
-        for a in aggs {
-            // SAFETY: `spec` and `a` are valid.
-            if !unsafe { agg_cubeable(spec, a, sketches, paths) } {
-                return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sp = &*spec;
+        if ((sp.nsets != 0 || sp.nfuncs != 0) && !sets)
+            || (!sp.ext.is_null() && (!sets || !agg_preagg_star_ok_inner(spec)))
+            || (!sp.text_queries.is_null() && (!allow_text_covered || spec_reads_score(sp)))
+            || !sp.jsonqual.is_null()
+            || sp.lock_k != 0
+            || sp.rows
+            || sp.affine
+            || !sp.scope_weights.is_null()
+        {
+            return false;
+        }
+        if sp.naggs > 0 && !sp.agg.is_null() {
+            let aggs = slice::from_raw_parts(sp.agg, sp.naggs as usize);
+            for a in aggs {
+                if !agg_cubeable(spec, a, sketches, paths) {
+                    return false;
+                }
             }
         }
+        true
     }
-    true
 }
 
 /// Checks whether `spec`'s aggregates alone are cubeable.
@@ -456,21 +449,21 @@ pub unsafe fn agg_spec_cubeable_inner(
     paths: bool,
     sets: bool,
 ) -> bool {
-    // SAFETY: caller guarantees `spec` is valid.
-    let Some(sp) = (unsafe { spec.as_ref() }) else {
-        return false;
-    };
-    if sp.naggs == 0 && (!sets || sp.nkeys == 0) {
-        return false;
-    }
-    for i in 0..sp.nkeys {
-        // SAFETY: `spec` is valid and `0 <= i < sp.nkeys`.
-        if !unsafe { key_cubeable(spec, i, paths, sets) } {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(sp) = spec.as_ref() else {
+            return false;
+        };
+        if sp.naggs == 0 && (!sets || sp.nkeys == 0) {
             return false;
         }
+        for i in 0..sp.nkeys {
+            if !key_cubeable(spec, i, paths, sets) {
+                return false;
+            }
+        }
+        spec_cube_aggs(spec, sketches, paths, sets, false)
     }
-    // SAFETY: `spec` is valid.
-    unsafe { spec_cube_aggs(spec, sketches, paths, sets, false) }
 }
 
 // ---- 3. Direct approx.h vectorized HLL folding (replaces loops in src/agg/approx.c) ----
@@ -487,58 +480,50 @@ unsafe fn ensure_hll_acc(ga: *mut c_void, acc: *mut CAggAcc) -> *mut SiftHll {
 }
 
 #[inline]
-unsafe fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
-    match v.r#type {
-        SVEC_I32 => {
-            // SAFETY: `v.data` holds `i32` elements covering index `r`.
-            let x = unsafe { *v.data.cast::<i32>().add(r) };
-            hash_i32(&CAbiHost, x)
-        }
-        SVEC_I64 => {
-            // SAFETY: `v.data` holds `i64` elements covering index `r`.
-            let x = unsafe { *v.data.cast::<i64>().add(r) };
-            if approx_i64_uses_i32_hash(typid) {
-                hash_i32(&CAbiHost, x as i32)
-            } else {
-                hash_i64(&CAbiHost, x)
+fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match v.r#type {
+            SVEC_I32 => {
+                let x = *v.data.cast::<i32>().add(r);
+                hash_i32(&CAbiHost, x)
             }
-        }
-        SVEC_STRVIEW => {
-            // SAFETY: `v.data` holds `CSiftStrView` elements covering index `r`.
-            let sv = unsafe { &*v.data.cast::<CSiftStrView>().add(r) };
-            // SAFETY: `sv` points to valid string bytes.
-            hash_bytes(&CAbiHost, unsafe { sv.as_bytes() })
-        }
-        SVEC_DICT32 => {
-            // SAFETY: `v.dict` is a valid `CSiftGranuleDict` and `v.data` holds `u32` codes.
-            let d = unsafe { &*v.dict.cast::<CSiftGranuleDict>() };
-            // SAFETY: `r` is in bounds of `v.data`.
-            let code = unsafe { *v.data.cast::<u32>().add(r) } as usize;
-            // SAFETY: `code + 1` is in bounds of `d.off`.
-            let start = unsafe { *d.off.add(code) } as usize;
-            // SAFETY: `code + 1` is in bounds of `d.off`.
-            let end = unsafe { *d.off.add(code + 1) } as usize;
-            let len = end.saturating_sub(start);
-            if len == 0 || d.bytes.is_null() {
-                hash_bytes(&CAbiHost, &[])
-            } else {
-                // SAFETY: `d.bytes[start..end]` is readable.
-                let slice = unsafe { slice::from_raw_parts(d.bytes.cast::<u8>().add(start), len) };
-                hash_bytes(&CAbiHost, slice)
+            SVEC_I64 => {
+                let x = *v.data.cast::<i64>().add(r);
+                if approx_i64_uses_i32_hash(typid) {
+                    hash_i32(&CAbiHost, x as i32)
+                } else {
+                    hash_i64(&CAbiHost, x)
+                }
             }
-        }
-        SVEC_UUID => {
-            // SAFETY: `v.data` holds `CSiftUuid16` elements covering index `r`.
-            let u = unsafe { &*v.data.cast::<CSiftUuid16>().add(r) };
-            let mut buf = [0u8; 16];
-            buf[..8].copy_from_slice(&u.hi.to_be_bytes());
-            buf[8..].copy_from_slice(&u.lo.to_be_bytes());
-            hash_bytes(&CAbiHost, &buf)
-        }
-        _ => {
-            // SAFETY: `v.data` holds `Datum` (`u64`) elements covering index `r`.
-            let d = unsafe { *v.data.cast::<u64>().add(r) };
-            approx_hash_simple_datum(typid, d)
+            SVEC_STRVIEW => {
+                let sv = &*v.data.cast::<CSiftStrView>().add(r);
+                hash_bytes(&CAbiHost, sv.as_bytes())
+            }
+            SVEC_DICT32 => {
+                let d = &*v.dict.cast::<CSiftGranuleDict>();
+                let code = (*v.data.cast::<u32>().add(r)) as usize;
+                let start = (*d.off.add(code)) as usize;
+                let end = (*d.off.add(code + 1)) as usize;
+                let len = end.saturating_sub(start);
+                if len == 0 || d.bytes.is_null() {
+                    hash_bytes(&CAbiHost, &[])
+                } else {
+                    let slice = slice::from_raw_parts(d.bytes.cast::<u8>().add(start), len);
+                    hash_bytes(&CAbiHost, slice)
+                }
+            }
+            SVEC_UUID => {
+                let u = &*v.data.cast::<CSiftUuid16>().add(r);
+                let mut buf = [0u8; 16];
+                buf[..8].copy_from_slice(&u.hi.to_be_bytes());
+                buf[8..].copy_from_slice(&u.lo.to_be_bytes());
+                hash_bytes(&CAbiHost, &buf)
+            }
+            _ => {
+                let d = *v.data.cast::<u64>().add(r);
+                approx_hash_simple_datum(typid, d)
+            }
         }
     }
 }
@@ -553,21 +538,18 @@ pub unsafe extern "C" fn sift_approx_fold_vec_row(
     v: *const CSiftVec,
     r: u16,
 ) {
-    // SAFETY: caller guarantees `v` is valid.
-    let vec = unsafe { &*v };
-    let idx = r as usize;
-    // SAFETY: `idx` is in bounds of `vec`.
-    if !unsafe { vec.valid_at(idx) } {
-        return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let vec = &*v;
+        let idx = r as usize;
+        if !vec.valid_at(idx) {
+            return;
+        }
+        let typid = sift_host_approx_arg0_typid(ga);
+        let h = ensure_hll_acc(ga, acc);
+        let hash = hash_vec_row(vec, typid, idx);
+        sift_hll_add(h, hash);
     }
-    // SAFETY: `ga` is valid.
-    let typid = unsafe { sift_host_approx_arg0_typid(ga) };
-    // SAFETY: `ga`, `acc`, and `vec` are valid.
-    let h = unsafe { ensure_hll_acc(ga, acc) };
-    // SAFETY: `idx` is valid and in bounds.
-    let hash = unsafe { hash_vec_row(vec, typid, idx) };
-    // SAFETY: `h` is a valid initialized `SiftHll`.
-    unsafe { sift_hll_add(h, hash) };
 }
 
 /// Folds `n` rows of `v` (filtered by optional bitmap `mk`) into a plain HLL accumulator.
@@ -581,53 +563,42 @@ pub unsafe fn sift_approx_fold_vec_plain(
     mk: *const u64,
     n: u16,
 ) {
-    if n == 0 {
-        return;
-    }
-    // SAFETY: caller guarantees `v` and `ga` are valid.
-    let vec = unsafe { &*v };
-    // SAFETY: `ga` is valid.
-    let typid = unsafe { sift_host_approx_arg0_typid(ga) };
-    let mut h: *mut SiftHll = core::ptr::null_mut();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n == 0 {
+            return;
+        }
+        let vec = &*v;
+        let typid = sift_host_approx_arg0_typid(ga);
+        let mut h: *mut SiftHll = core::ptr::null_mut();
 
-    if mk.is_null() && vec.all_valid {
-        // SAFETY: `ga` and `acc` are valid.
-        h = unsafe { ensure_hll_acc(ga, acc) };
-        for r in 0..(n as usize) {
-            // SAFETY: `r < n` is in bounds of `vec` and `h` is valid.
-            let hash = unsafe { hash_vec_row(vec, typid, r) };
-            // SAFETY: `h` is a valid initialized `SiftHll`.
-            unsafe { sift_hll_add(h, hash) };
-        }
-        return;
-    }
-
-    let nwords = (n as usize).div_ceil(64);
-    for w in 0..nwords {
-        // SAFETY: `w < nwords` is in bounds of `mk` when non-null.
-        let mut bits = if mk.is_null() {
-            u64::MAX
-        } else {
-            unsafe { *mk.add(w) }
-        };
-        if !vec.all_valid && !vec.valid.is_null() {
-            // SAFETY: `w < nwords` is in bounds of `vec.valid`.
-            bits &= unsafe { *vec.valid.add(w) };
-        }
-        if (w + 1) * 64 > n as usize {
-            bits &= (1u64 << (n & 63)) - 1;
-        }
-        while bits != 0 {
-            let r = w * 64 + bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            if h.is_null() {
-                // SAFETY: `ga` and `acc` are valid.
-                h = unsafe { ensure_hll_acc(ga, acc) };
+        if mk.is_null() && vec.all_valid {
+            h = ensure_hll_acc(ga, acc);
+            for r in 0..(n as usize) {
+                let hash = hash_vec_row(vec, typid, r);
+                sift_hll_add(h, hash);
             }
-            // SAFETY: `r < n` is in bounds and `h` is valid.
-            let hash = unsafe { hash_vec_row(vec, typid, r) };
-            // SAFETY: `h` is a valid initialized `SiftHll`.
-            unsafe { sift_hll_add(h, hash) };
+            return;
+        }
+
+        let nwords = (n as usize).div_ceil(64);
+        for w in 0..nwords {
+            let mut bits = if mk.is_null() { u64::MAX } else { *mk.add(w) };
+            if !vec.all_valid && !vec.valid.is_null() {
+                bits &= *vec.valid.add(w);
+            }
+            if (w + 1) * 64 > n as usize {
+                bits &= (1u64 << (n & 63)) - 1;
+            }
+            while bits != 0 {
+                let r = w * 64 + bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                if h.is_null() {
+                    h = ensure_hll_acc(ga, acc);
+                }
+                let hash = hash_vec_row(vec, typid, r);
+                sift_hll_add(h, hash);
+            }
         }
     }
 }

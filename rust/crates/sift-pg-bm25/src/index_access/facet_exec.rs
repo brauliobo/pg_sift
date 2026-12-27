@@ -80,14 +80,13 @@ unsafe extern "C" fn fct_recheck_verify_tramp(
 }
 
 #[inline]
-unsafe fn fct_op9(sub: i64, fill: impl FnOnce(&mut Bm25aCall)) -> Bm25aCall {
+fn fct_op9(sub: i64, fill: impl FnOnce(&mut Bm25aCall)) -> Bm25aCall {
     let mut a = Bm25aCall::new(()).ints([sub]);
     fill(&mut a);
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `bm25a_leaf_facet(9, ...)` is a `SIFT_HOST_TRY`-guarded leaf.
     let st = unsafe { bm25a_leaf_facet(9, &mut a, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_st(st, &eb) };
+    check_st(st, &eb);
     a
 }
 
@@ -566,9 +565,7 @@ pub(crate) unsafe fn facet_reduce_spool_op_rs(
                 err
             ));
             let st2 = pg_spool_read(*state_slot, (&raw mut ln).cast(), size_of::<c_int>(), err);
-            if st2 != SiftStatus::Ok {
-                return st2;
-            }
+            sift_pg_base::try_status!(st2);
             let st3 = pg_spool_read(*state_slot, out_buf.cast(), ln as usize, err);
             if st3 == SiftStatus::Ok {
                 *out_count = cnt;

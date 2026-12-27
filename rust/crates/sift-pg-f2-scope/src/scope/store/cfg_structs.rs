@@ -175,7 +175,7 @@ pub(crate) unsafe fn sift_f2_def_map_key(d: *const CColDef) -> bool {
 }
 
 #[inline]
-pub(crate) unsafe fn base_measures_of(cfg: &CScopeCfgFull) -> i32 {
+pub(crate) fn base_measures_of(cfg: &CScopeCfgFull) -> i32 {
     let mn = if cfg.map_meas.is_null() {
         0
     } else {

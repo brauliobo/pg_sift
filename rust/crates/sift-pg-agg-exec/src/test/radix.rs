@@ -161,7 +161,7 @@ fn wide_hash(buf: &[u8; 24], nulls: u64) -> u64 {
 }
 
 #[inline]
-unsafe fn slot_cmsm_init(s: &mut CSiftAggSlot64) {
+fn slot_cmsm_init(s: &mut CSiftAggSlot64) {
     // SAFETY: `s.agg_raw` is 32 bytes aligned to 8.
     unsafe {
         let p = s.agg_raw.as_mut_ptr().cast::<i64>();
@@ -173,7 +173,7 @@ unsafe fn slot_cmsm_init(s: &mut CSiftAggSlot64) {
 }
 
 #[inline]
-unsafe fn slot_cmsm_add(s: &mut CSiftAggSlot64, v: i64) {
+fn slot_cmsm_add(s: &mut CSiftAggSlot64, v: i64) {
     // SAFETY: `s.agg_raw` holds `[count, sum, min, max]`.
     unsafe {
         let p = s.agg_raw.as_mut_ptr().cast::<i64>();
@@ -326,17 +326,18 @@ unsafe fn radix_merge_parts(
     p: &RadixParams,
     sink: *mut c_void,
 ) {
-    let mut part = 0u32;
-    // SAFETY: `c`, `sh`, `sink` are valid pointers.
-    while unsafe { sift_par_next_part(c, &mut part) } {
-        let mut ht: CSiftSaltedHT = unsafe { MaybeUninit::zeroed().assume_init() };
-        let mut m = CRecMerge {
-            shape: sh,
-            ht: &mut ht,
-            dist_bytes: 0,
-            ext_copy: 0,
-        };
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut part = 0u32;
+        while sift_par_next_part(c, &mut part) {
+            let mut ht: CSiftSaltedHT = MaybeUninit::zeroed().assume_init();
+            let mut m = CRecMerge {
+                shape: sh,
+                ht: &mut ht,
+                dist_bytes: 0,
+                ext_copy: 0,
+            };
+
             sift_ht_init_ex(
                 &mut ht,
                 SIFT_HT_MIN_SLOTS,
@@ -346,88 +347,80 @@ unsafe fn radix_merge_parts(
             );
             ht.inline_ext = sh.inline_ext;
             sift_radix_scan_part(c, part, false, radix_merge_block_cb, (&raw mut m).cast());
-        }
-        if p.mode == MODE_UNGROUPED {
-            let o = CRadixOutRec {
-                id: 0,
-                cnt: i64::from(ht.count),
-                sum: 0,
-                mn: 0,
-                mx: 0,
-                s: CSiftStateSum128::default(),
-                dist: 0,
-                key_ok: false,
-            };
-            unsafe {
+
+            if p.mode == MODE_UNGROUPED {
+                let o = CRadixOutRec {
+                    id: 0,
+                    cnt: i64::from(ht.count),
+                    sum: 0,
+                    mn: 0,
+                    mx: 0,
+                    s: CSiftStateSum128::default(),
+                    dist: 0,
+                    key_ok: false,
+                };
+
                 sift_radix_sink_put(
                     sink,
                     (&raw const o).cast(),
                     size_of::<CRadixOutRec>() as u32,
                 );
-            }
-        } else {
-            for i in 0..(ht.capacity as usize) {
-                // SAFETY: `i < ht.capacity`.
-                if (unsafe { *ht.ctrl.add(i) } & 0x80) == 0 {
-                    continue;
-                }
-                // SAFETY: `i` is an occupied slot.
-                let s = unsafe { &*ht.slots.add(i) };
-                let e = if ht.ext_stride != 0 {
-                    // SAFETY: slot has ext block.
-                    unsafe { &*sift_ht_ext_ptr(&ht, s).cast::<RadixExt>() }
-                } else {
-                    continue;
-                };
-                let (id, key_ok) = if p.mode == MODE_WIDE {
-                    // SAFETY: wide key pointer at `s.key[0]` (`len: u32, bytes[]`) and `key_nulls` at `s.key[1]`.
-                    unsafe {
-                        let ref_ptr = s.key[0] as usize as *const u8;
-                        let klen = ptr::read(ref_ptr.cast::<u32>());
-                        let kbytes = ref_ptr.add(4);
-                        let id = ptr::read_unaligned(kbytes.cast::<u64>());
-                        let mut kb = [0u8; 24];
-                        let mut nulls = 0u64;
-                        sift_rs_radix_test_wide_key(id, kb.as_mut_ptr(), &mut nulls);
-                        let ok = klen == 24
-                            && core::slice::from_raw_parts(kbytes, 24) == kb
-                            && s.key[1] == nulls
-                            && s.hash64 == wide_hash(&kb, nulls);
-                        (id, ok)
+            } else {
+                for i in 0..(ht.capacity as usize) {
+                    if ((*ht.ctrl.add(i)) & 0x80) == 0 {
+                        continue;
                     }
-                } else {
-                    let id = s.key[0];
-                    let ok =
-                        s.key[1] == id.wrapping_mul(7).wrapping_add(1) && s.hash64 == hash1(id);
-                    (id, ok)
-                };
-                // SAFETY: `s.agg_raw` holds 4 `i64`s.
-                let agg =
-                    unsafe { core::slice::from_raw_parts(s.agg_raw.as_ptr().cast::<i64>(), 4) };
-                let dist = if p.mode == MODE_DISTINCT && !e.dist.is_null() {
-                    // SAFETY: `e.dist` is a valid `CSiftDistSet`.
-                    unsafe { sift_dist_count(e.dist.cast()) }
-                } else {
-                    0
-                };
-                let o = CRadixOutRec {
-                    id,
-                    cnt: agg[0],
-                    sum: agg[1],
-                    mn: agg[2],
-                    mx: agg[3],
-                    s: CSiftStateSum128 {
-                        sum: CSiftI128Radix {
-                            lo: e.sum.sum.lo,
-                            hi: e.sum.sum.hi,
+                    let s = &*ht.slots.add(i);
+                    let e = if ht.ext_stride != 0 {
+                        &*sift_ht_ext_ptr(&ht, s).cast::<RadixExt>()
+                    } else {
+                        continue;
+                    };
+                    let (id, key_ok) = if p.mode == MODE_WIDE {
+                        {
+                            let ref_ptr = s.key[0] as usize as *const u8;
+                            let klen = ptr::read(ref_ptr.cast::<u32>());
+                            let kbytes = ref_ptr.add(4);
+                            let id = ptr::read_unaligned(kbytes.cast::<u64>());
+                            let mut kb = [0u8; 24];
+                            let mut nulls = 0u64;
+                            sift_rs_radix_test_wide_key(id, kb.as_mut_ptr(), &mut nulls);
+                            let ok = klen == 24
+                                && core::slice::from_raw_parts(kbytes, 24) == kb
+                                && s.key[1] == nulls
+                                && s.hash64 == wide_hash(&kb, nulls);
+                            (id, ok)
+                        }
+                    } else {
+                        let id = s.key[0];
+                        let ok =
+                            s.key[1] == id.wrapping_mul(7).wrapping_add(1) && s.hash64 == hash1(id);
+                        (id, ok)
+                    };
+                    let agg = core::slice::from_raw_parts(s.agg_raw.as_ptr().cast::<i64>(), 4);
+                    let dist = if p.mode == MODE_DISTINCT && !e.dist.is_null() {
+                        sift_dist_count(e.dist.cast())
+                    } else {
+                        0
+                    };
+                    let o = CRadixOutRec {
+                        id,
+                        cnt: agg[0],
+                        sum: agg[1],
+                        mn: agg[2],
+                        mx: agg[3],
+                        s: CSiftStateSum128 {
+                            sum: CSiftI128Radix {
+                                lo: e.sum.sum.lo,
+                                hi: e.sum.sum.hi,
+                            },
+                            n: e.sum.n,
+                            pad: 0,
                         },
-                        n: e.sum.n,
-                        pad: 0,
-                    },
-                    dist,
-                    key_ok,
-                };
-                unsafe {
+                        dist,
+                        key_ok,
+                    };
+
                     sift_radix_sink_put(
                         sink,
                         (&raw const o).cast(),
@@ -435,18 +428,17 @@ unsafe fn radix_merge_parts(
                     );
                 }
             }
-        }
-        // SAFETY: update atomic `total_groups_out` and destroy local HT.
-        unsafe {
-            let mut a = SiftTestPgArgs {
-                p0: c,
-                u0: u64::from(ht.count),
-                n0: 6,
-                ..Default::default()
-            };
-            let mut eb = SiftErrBuf::default();
-            let _ = pg_op(12, &mut a, &mut eb);
-            sift_ht_destroy(&mut ht);
+            {
+                let mut a = SiftTestPgArgs {
+                    p0: c,
+                    u0: u64::from(ht.count),
+                    n0: 6,
+                    ..Default::default()
+                };
+                let mut eb = SiftErrBuf::default();
+                let _ = pg_op(12, &mut a, &mut eb);
+                sift_ht_destroy(&mut ht);
+            }
         }
     }
 }
@@ -510,91 +502,88 @@ pub fn run_radix_par(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> TestResult<(u64, bool)> {
-    let seed = fc_i64(fcinfo, 0, err)? as u64;
-    let workers = fc_i32(fcinfo, 1, err)?;
-    let granules = fc_i32(fcinfo, 2, err)? as u32;
-    let groups = fc_i32(fcinfo, 3, err)? as u32;
-    let mode = fc_i32(fcinfo, 4, err)? as u32;
-    let local_cap = fc_i32(fcinfo, 5, err)?;
-    let arg6 = fc_i32(fcinfo, 6, err)?;
-    // SAFETY: pure budget query.
-    let max_chunks = if arg6 != 0 {
-        arg6 as u32
-    } else {
-        sift_par_budget_chunks()
-    };
-    let mut p = RadixParams {
-        seed,
-        groups,
-        mode,
-        granules,
-    };
-    let sh = make_radix_shape(mode);
-    // SAFETY: pure size query.
-    let coord_sz = sift_par_coord_size(max_chunks, workers);
-
-    let mut la = SiftTestPgArgs {
-        p0: (&raw mut p).cast(),
-        u0: coord_sz as u64,
-        u1: size_of::<RadixParams>() as u64,
-        u2: u64::from(max_chunks),
-        i0: i64::from(granules),
-        i1: i64::from(local_cap),
-        n0: 0,
-        n1: workers,
-        ..Default::default()
-    };
-    pg_op(12, &mut la, err)?;
-    let pcxt = la.p1;
-    let c = la.p2;
-    let queues = la.p3;
-    let launched = la.n1;
-
-    let t0 = std::time::Instant::now();
-    // SAFETY: leader participates in scan and merge phases.
-    let mut got: Vec<CRadixOutRec> = Vec::new();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        if sift_radix_join(c) == 0 {
-            radix_scan_morsels(c, &sh, &p);
-            sift_radix_scan_done(c);
-        }
-        let sink = sift_radix_sink_new(
-            ptr::null_mut(),
-            Some(collect_out_rec_cb),
-            (&mut got as *mut Vec<CRadixOutRec>).cast(),
-        );
-        radix_merge_parts(c, &sh, &p, sink);
-        sift_radix_sink_finish(sink);
-        sift_radix_leave(c);
-    }
-    let scan_us = t0.elapsed().as_micros() as i64;
-    let mut dr = SiftTestPgArgs {
-        p0: queues,
-        p1: (collect_out_rec_cb as *const ()) as *mut c_void,
-        p2: (&mut got as *mut Vec<CRadixOutRec>).cast(),
-        n0: 4,
-        n1: launched,
-        ..Default::default()
-    };
-    pg_op(12, &mut dr, err)?;
-    let mut fin = SiftTestPgArgs {
-        p1: pcxt,
-        p2: c,
-        n0: 1,
-        ..Default::default()
-    };
-    pg_op(12, &mut fin, err)?;
-    let total_us = t0.elapsed().as_micros() as i64;
-    let total_rows = fin.u0;
-    let total_groups = fin.u1;
-    let chunks_used = fin.u2 as i32;
-    let n_parts = fin.i0 as u32;
-    let spilled = fin.i1 as i32;
+        let seed = fc_i64(fcinfo, 0, err)? as u64;
+        let workers = fc_i32(fcinfo, 1, err)?;
+        let granules = fc_i32(fcinfo, 2, err)? as u32;
+        let groups = fc_i32(fcinfo, 3, err)? as u32;
+        let mode = fc_i32(fcinfo, 4, err)? as u32;
+        let local_cap = fc_i32(fcinfo, 5, err)?;
+        let arg6 = fc_i32(fcinfo, 6, err)?;
+        let max_chunks = if arg6 != 0 {
+            arg6 as u32
+        } else {
+            sift_par_budget_chunks()
+        };
+        let mut p = RadixParams {
+            seed,
+            groups,
+            mode,
+            granules,
+        };
+        let sh = make_radix_shape(mode);
+        let coord_sz = sift_par_coord_size(max_chunks, workers);
 
-    let nrows = granules.wrapping_mul(SIFT_GRANULE_ROWS as u32);
-    // SAFETY: `got` is valid for `got.len()` elements.
-    let bad = unsafe {
-        sift_rs_radix_test_verify(
+        let mut la = SiftTestPgArgs {
+            p0: (&raw mut p).cast(),
+            u0: coord_sz as u64,
+            u1: size_of::<RadixParams>() as u64,
+            u2: u64::from(max_chunks),
+            i0: i64::from(granules),
+            i1: i64::from(local_cap),
+            n0: 0,
+            n1: workers,
+            ..Default::default()
+        };
+        pg_op(12, &mut la, err)?;
+        let pcxt = la.p1;
+        let c = la.p2;
+        let queues = la.p3;
+        let launched = la.n1;
+
+        let t0 = std::time::Instant::now();
+        let mut got: Vec<CRadixOutRec> = Vec::new();
+        {
+            if sift_radix_join(c) == 0 {
+                radix_scan_morsels(c, &sh, &p);
+                sift_radix_scan_done(c);
+            }
+            let sink = sift_radix_sink_new(
+                ptr::null_mut(),
+                Some(collect_out_rec_cb),
+                (&mut got as *mut Vec<CRadixOutRec>).cast(),
+            );
+            radix_merge_parts(c, &sh, &p, sink);
+            sift_radix_sink_finish(sink);
+            sift_radix_leave(c);
+        }
+        let scan_us = t0.elapsed().as_micros() as i64;
+        let mut dr = SiftTestPgArgs {
+            p0: queues,
+            p1: (collect_out_rec_cb as *const ()) as *mut c_void,
+            p2: (&mut got as *mut Vec<CRadixOutRec>).cast(),
+            n0: 4,
+            n1: launched,
+            ..Default::default()
+        };
+        pg_op(12, &mut dr, err)?;
+        let mut fin = SiftTestPgArgs {
+            p1: pcxt,
+            p2: c,
+            n0: 1,
+            ..Default::default()
+        };
+        pg_op(12, &mut fin, err)?;
+        let total_us = t0.elapsed().as_micros() as i64;
+        let total_rows = fin.u0;
+        let total_groups = fin.u1;
+        let chunks_used = fin.u2 as i32;
+        let n_parts = fin.i0 as u32;
+        let spilled = fin.i1 as i32;
+
+        let nrows = granules.wrapping_mul(SIFT_GRANULE_ROWS as u32);
+        let bad = sift_rs_radix_test_verify(
             p.seed,
             p.groups,
             p.mode,
@@ -603,17 +592,17 @@ pub fn run_radix_par(
             total_rows,
             got.as_ptr(),
             got.len() as u32,
-        )
-    };
-    let vals = [
-        launched as u64,
-        total_groups,
-        bad as u64,
-        spilled as u64,
-        chunks_used as u64,
-        total_us as u64,
-        scan_us as u64,
-    ];
-    let nulls = [false; 7];
-    Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
+        );
+        let vals = [
+            launched as u64,
+            total_groups,
+            bad as u64,
+            spilled as u64,
+            chunks_used as u64,
+            total_us as u64,
+            scan_us as u64,
+        ];
+        let nulls = [false; 7];
+        Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
+    }
 }

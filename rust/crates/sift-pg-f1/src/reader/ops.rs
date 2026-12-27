@@ -10,30 +10,25 @@ pub(crate) unsafe fn sift_rs_f1_idx_read(
     leaf: c_int,
     vec: *mut SiftSrcVecC,
 ) -> Result<(), SiftError> {
-    // SAFETY: `impl_ptr` and `vec` are valid.
-    let r = unsafe { &mut *(impl_ptr as *mut SiftF1IdxC) };
-    // SAFETY: `r.unit`, `lane_n` are valid.
-    let lane_n: u32 = host_out(0, |output, err| unsafe {
-        sift_rs_col_lane_n(&r.unit, leaf, output, err)
-    })?;
-    let idx = leaf as usize;
-    // SAFETY: `r.buf[idx]` is valid.
-    let b = unsafe { &mut *r.buf.add(idx) };
-    // SAFETY: `r.cxt`, `b` are valid.
-    unsafe { srcsel_leaf_buf_impl(r.cxt, b, lane_n as usize)? };
-    let buf = SiftSrcBufC {
-        data: b.data,
-        isnull: b.isnull,
-        ovf: b.ovf,
-    };
-    // SAFETY: `r` is valid.
-    if unsafe { idx_is_wide(r, leaf) } {
-        // SAFETY: builds wide dictionary and copies codes.
-        let w = unsafe { &*wide_unit(r, leaf)? };
-        let m = w.n as usize;
-        let codes = buf.data as *mut u32;
-        // SAFETY: `codes` and `buf.isnull` hold `m + SIFT_SRC_PAD` slots.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = &mut *(impl_ptr as *mut SiftF1IdxC);
+        let lane_n: u32 = host_out(0, |output, err| {
+            sift_rs_col_lane_n(&r.unit, leaf, output, err)
+        })?;
+        let idx = leaf as usize;
+        let b = &mut *r.buf.add(idx);
+        srcsel_leaf_buf_impl(r.cxt, b, lane_n as usize)?;
+        let buf = SiftSrcBufC {
+            data: b.data,
+            isnull: b.isnull,
+            ovf: b.ovf,
+        };
+        if idx_is_wide(r, leaf) {
+            let w = &*wide_unit(r, leaf)?;
+            let m = w.n as usize;
+            let codes = buf.data as *mut u32;
+
             ptr::copy_nonoverlapping(w.codes, codes, m);
             ptr::copy_nonoverlapping(w.isnull, buf.isnull, m);
             ptr::write_bytes(codes.add(m), 0, SIFT_SRC_PAD);
@@ -45,19 +40,13 @@ pub(crate) unsafe fn sift_rs_f1_idx_read(
                 ovf: ptr::null(),
                 eoff: ptr::null(),
             };
-        }
-    } else if r.sel.compact {
-        // SAFETY: zero-init `SiftColVecC`.
-        let mut v: SiftColVecC = unsafe { core::mem::zeroed() };
-        // SAFETY: toggles lazy dict around read.
-        unsafe { sift_col_unit_lazy_dict(&r.unit, true) };
-        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        let read_res = unsafe { srcsel_read_impl(&r.sel, &r.unit, leaf, &mut v) };
-        // SAFETY: always restore lazy_dict to false.
-        unsafe { sift_col_unit_lazy_dict(&r.unit, false) };
-        read_res?;
-        // SAFETY: `r.lay.leaf[idx]` and `r.dict[idx]` are valid.
-        unsafe {
+        } else if r.sel.compact {
+            let mut v: SiftColVecC = core::mem::zeroed();
+            sift_col_unit_lazy_dict(&r.unit, true);
+            let read_res = srcsel_read_impl(&r.sel, &r.unit, leaf, &mut v);
+            sift_col_unit_lazy_dict(&r.unit, false);
+            read_res?;
+
             srcsel_fill_impl(
                 &r.sel,
                 &*(*r.lay).leaf.add(idx),
@@ -66,10 +55,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_read(
                 r.dict.add(idx),
                 &mut *vec,
             )?;
-        }
-    } else {
-        // SAFETY: `r.lay.leaf[idx]` and `r.dict[idx]` are valid.
-        unsafe {
+        } else {
             srcsel_read_lane_impl(
                 &r.sel,
                 &r.unit,
@@ -80,8 +66,8 @@ pub(crate) unsafe fn sift_rs_f1_idx_read(
                 &mut *vec,
             )?;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -123,28 +109,26 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_text(
     left: *mut bool,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `impl_ptr` is valid.
-    let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
-    if r.sel.compact {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    // SAFETY: `r.unit`, `c`, `bits`, `handled` are valid.
-    let handled = host_out(false, |output, err| unsafe {
-        sift_rs_col_unit_filter_inline_text(&r.unit, leaf, op, c, negate, bits, output, err)
-    })?;
-    if !handled {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
-        return Ok(());
-    }
-    // SAFETY: `unit`, `bits`, `left`, `out` are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let r = &*(impl_ptr as *const SiftF1IdxC);
+        if r.sel.compact {
+            *out = false;
+            return Ok(());
+        }
+        let handled = host_out(false, |output, err| {
+            sift_rs_col_unit_filter_inline_text(&r.unit, leaf, op, c, negate, bits, output, err)
+        })?;
+        if !handled {
+            *out = false;
+            return Ok(());
+        }
+
         *left = sift_srcsel_rows_left(bits, (*unit).nrow as u32);
         *out = true;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -159,20 +143,18 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_types(
     known: *mut bool,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `impl_ptr`, `unit`, `bits`, `known`, `out` are valid.
-    let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
-    // SAFETY: `r.lay.leaf[leaf]` is valid.
-    let l = unsafe { &*(*r.lay).leaf.add(leaf as usize) };
-    // SAFETY: `r.sel`, `r.cs`, `r.unit`, `bits` are valid.
-    let k = unsafe {
-        srcsel_filter_types_impl(&r.sel, r.cs, &r.unit, leaf, l.typid, l.astext, types, bits)?
-    };
-    // SAFETY: `known`, `out`, `unit`, `bits` are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let r = &*(impl_ptr as *const SiftF1IdxC);
+        let l = &*(*r.lay).leaf.add(leaf as usize);
+        let k =
+            srcsel_filter_types_impl(&r.sel, r.cs, &r.unit, leaf, l.typid, l.astext, types, bits)?;
+
         *known = k;
         *out = sift_srcsel_rows_left(bits, (*unit).nrow as u32);
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -182,17 +164,17 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_rows(
     _unit: *const SiftSrcUnitC,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `impl_ptr` and `out` are valid.
-    let r = unsafe { &mut *(impl_ptr as *mut SiftF1IdxC) };
-    let res = if r.sel.compact {
-        -1
-    } else {
-        // SAFETY: `r.unit` is valid.
-        unsafe { f1_unit_rows_impl(&mut r.unit)? }
-    };
-    // SAFETY: `out` is valid.
-    unsafe { *out = res };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = &mut *(impl_ptr as *mut SiftF1IdxC);
+        let res = if r.sel.compact {
+            -1
+        } else {
+            f1_unit_rows_impl(&mut r.unit)?
+        };
+        *out = res;
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -203,14 +185,12 @@ pub(crate) unsafe fn sift_rs_f1_idx_zone(
     leaf: c_int,
     z: *mut SiftSrcZoneC,
 ) -> Result<(), SiftError> {
-    // SAFETY: `impl_ptr` and `z` are valid.
-    let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
-    // SAFETY: zero-init `SiftColZoneC`.
-    let mut cz: SiftColZoneC = unsafe { core::mem::zeroed() };
-    // SAFETY: `r.unit`, `cz` are valid.
-    unsafe { host_result!(sift_rs_col_zone(&r.unit, leaf, &mut cz)) }?;
-    // SAFETY: `z` is valid writable memory.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let r = &*(impl_ptr as *const SiftF1IdxC);
+        let mut cz: SiftColZoneC = core::mem::zeroed();
+        host_result!(sift_rs_col_zone(&r.unit, leaf, &mut cz))?;
+
         *z = SiftSrcZoneC {
             min: cz.min,
             max: cz.max,
@@ -218,8 +198,9 @@ pub(crate) unsafe fn sift_rs_f1_idx_zone(
             nnull: cz.nnull,
             inexact: cz.has_ovf || cz.inline_vals || r.unit.in_wbuf,
         };
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety
@@ -234,17 +215,17 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_head(
     out_ent: *mut SiftCHeadEntC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `impl_ptr` is valid.
-    let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
-    let ok = if r.sel.compact {
-        false
-    } else {
-        // SAFETY: `r.unit`, `out_ent` are valid.
-        unsafe { f1_unit_head_impl(&r.unit, leaf, desc, want, out_ent)? }
-    };
-    // SAFETY: `out` is valid.
-    unsafe { *out = ok };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = &*(impl_ptr as *const SiftF1IdxC);
+        let ok = if r.sel.compact {
+            false
+        } else {
+            f1_unit_head_impl(&r.unit, leaf, desc, want, out_ent)?
+        };
+        *out = ok;
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -256,31 +237,29 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_agg(
     agg: *mut SiftSrcUnitAggC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `impl_ptr`, `agg`, `out` are valid.
-    let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
-    // SAFETY: `r.cs` is valid.
-    let def = unsafe { &*crate::scan::source::ops::sift_col_def(r.cs.cast(), leaf) };
-    // SAFETY: `r.unit`, `def`, `agg` are valid.
-    let ok = unsafe { f1_unit_agg_impl(&r.unit, leaf, def, &mut *agg)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = ok };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = &*(impl_ptr as *const SiftF1IdxC);
+        let def = &*crate::scan::source::ops::sift_col_def(r.cs.cast(), leaf);
+        let ok = f1_unit_agg_impl(&r.unit, leaf, def, &mut *agg)?;
+        *out = ok;
+        Ok(())
+    }
 }
 
-unsafe fn unit_cx(r: &mut SiftF1IdxC) -> Result<*mut HostMemCtx, SiftError> {
-    if r.hcx.is_null() {
-        unsafe {
-            // SAFETY: `r.cxt` is valid.
+fn unit_cx(r: &mut SiftF1IdxC) -> Result<*mut HostMemCtx, SiftError> {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if r.hcx.is_null() {
             sift_pg_base::host_result!(allocset_create(
                 r.cxt,
                 c"sift f1 histogram".as_ptr(),
                 &mut r.hcx
-            ))
-        }?;
+            ))?;
+        }
+        sift_r3_mcxt_reset(r.hcx);
+        Ok(r.hcx)
     }
-    // SAFETY: `r.hcx` is non-null.
-    unsafe { sift_r3_mcxt_reset(r.hcx) };
-    Ok(r.hcx)
 }
 
 /// # Safety
@@ -293,15 +272,12 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_hist(
     h: *mut SiftSrcHistC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `impl_ptr`, `need`, `h`, `out` are valid.
-    let r = unsafe { &mut *(impl_ptr as *mut SiftF1IdxC) };
-    // SAFETY: `r` is valid.
-    let hcx = unsafe { unit_cx(r)? };
-    // SAFETY: `r.cs` is valid.
-    let def = unsafe { &*crate::scan::source::ops::sift_col_def(r.cs.cast(), dim % SIFT_SRC_CAL) };
-    // SAFETY: all pointers valid.
-    let ok = unsafe {
-        f1_unit_hist_impl(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = &mut *(impl_ptr as *mut SiftF1IdxC);
+        let hcx = unit_cx(r)?;
+        let def = &*crate::scan::source::ops::sift_col_def(r.cs.cast(), dim % SIFT_SRC_CAL);
+        let ok = f1_unit_hist_impl(
             &r.unit,
             dim,
             def,
@@ -311,11 +287,10 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_hist(
             &*need,
             &mut r.hdict,
             &mut *h,
-        )?
-    };
-    // SAFETY: `out` is valid.
-    unsafe { *out = ok };
-    Ok(())
+        )?;
+        *out = ok;
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -328,13 +303,11 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_rollup(
     out_r: *mut SiftSrcRollupC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `impl_ptr`, `out_r`, `out` are valid.
-    let r = unsafe { &mut *(impl_ptr as *mut SiftF1IdxC) };
-    // SAFETY: `r` is valid.
-    let hcx = unsafe { unit_cx(r)? };
-    // SAFETY: all pointers valid.
-    let ok = unsafe {
-        f1_unit_rollup_impl(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = &mut *(impl_ptr as *mut SiftF1IdxC);
+        let hcx = unit_cx(r)?;
+        let ok = f1_unit_rollup_impl(
             &r.unit,
             list,
             hcx,
@@ -343,11 +316,10 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_rollup(
             need,
             r.rdict.as_mut_ptr(),
             &mut *out_r,
-        )?
-    };
-    // SAFETY: `out` is valid.
-    unsafe { *out = ok };
-    Ok(())
+        )?;
+        *out = ok;
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -397,15 +369,14 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_presence(
     p: *mut SiftSrcPresenceC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `impl_ptr` is valid.
-    let r = unsafe { &mut *(impl_ptr as *mut SiftF1IdxC) };
-    // SAFETY: `r` is valid.
-    let hcx = unsafe { unit_cx(r)? };
-    // SAFETY: `r.unit`, `hcx`, `p` are valid.
-    let has = unsafe { f1_unit_presence_impl(&r.unit, leaf, hcx, p)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = has };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = &mut *(impl_ptr as *mut SiftF1IdxC);
+        let hcx = unit_cx(r)?;
+        let has = f1_unit_presence_impl(&r.unit, leaf, hcx, p)?;
+        *out = has;
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -452,16 +423,16 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_count(
     rows: *mut u64,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `impl_ptr` is valid.
-    let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
-    if r.sel.compact {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = &*(impl_ptr as *const SiftF1IdxC);
+        if r.sel.compact {
+            *out = false;
+            return Ok(());
+        }
+        host_result!(sift_rs_col_unit_seg_count(&r.unit, leaf, op, c, rows, out))?;
+        Ok(())
     }
-    // SAFETY: `r.unit`, `c`, `rows`, `out` are valid.
-    unsafe { host_result!(sift_rs_col_unit_seg_count(&r.unit, leaf, op, c, rows, out)) }?;
-    Ok(())
 }
 
 /// # Safety
@@ -473,16 +444,16 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_elem_count(
     rows: *mut u64,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `impl_ptr` is valid.
-    let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
-    if r.sel.compact {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = &*(impl_ptr as *const SiftF1IdxC);
+        if r.sel.compact {
+            *out = false;
+            return Ok(());
+        }
+        host_result!(sift_rs_col_unit_seg_elems(&r.unit, p, rows, out))?;
+        Ok(())
     }
-    // SAFETY: `r.unit`, `p`, `rows`, `out` are valid.
-    unsafe { host_result!(sift_rs_col_unit_seg_elems(&r.unit, p, rows, out)) }?;
-    Ok(())
 }
 
 /// # Safety
@@ -498,15 +469,14 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_range_count(
     read: *mut *mut c_void,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `impl_ptr` is valid.
-    let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
-    if r.sel.compact {
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
-        return Ok(());
-    }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        // SAFETY: `r.unit`, `range`, `cx`, `rows`, `read`, `out` are valid.
+        let r = &*(impl_ptr as *const SiftF1IdxC);
+        if r.sel.compact {
+            *out = false;
+            return Ok(());
+        }
+
         sift_pg_base::host_result!(sift_rs_col_unit_seg_range(
             &r.unit,
             leaf,
@@ -515,9 +485,9 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_range_count(
             rows,
             read,
             out
-        ))
-    }?;
-    Ok(())
+        ))?;
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -529,15 +499,15 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_hist(
     h: *mut SiftSrcHistC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `impl_ptr` and `h` are valid.
-    let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
-    let ok = if r.sel.compact {
-        false
-    } else {
-        // SAFETY: `r.unit`, `h` are valid.
-        unsafe { f1_seg_hist_impl(&r.unit, dim, ptr::null(), &mut *h)? }
-    };
-    // SAFETY: `out` is valid.
-    unsafe { *out = ok };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let r = &*(impl_ptr as *const SiftF1IdxC);
+        let ok = if r.sel.compact {
+            false
+        } else {
+            f1_seg_hist_impl(&r.unit, dim, ptr::null(), &mut *h)?
+        };
+        *out = ok;
+        Ok(())
+    }
 }

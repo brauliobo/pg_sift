@@ -183,7 +183,7 @@ unsafe fn read_rescan_begin_view(s: *const c_void, f_raw: *const c_void) -> Resc
 }
 
 #[inline]
-unsafe fn col_at(c: &RcCol, r: usize) -> i64 {
+fn col_at(c: &RcCol, r: usize) -> i64 {
     if c.wide {
         // SAFETY: `c.v` holds `i64` elements.
         unsafe { *c.v.cast::<i64>().add(r) }
@@ -194,7 +194,7 @@ unsafe fn col_at(c: &RcCol, r: usize) -> i64 {
 }
 
 #[inline]
-unsafe fn tid_at(gr: &RcGranule, r: usize) -> u64 {
+fn tid_at(gr: &RcGranule, r: usize) -> u64 {
     if gr.tid_wide {
         // SAFETY: `gr.tid` holds `u64` elements.
         unsafe { *gr.tid.cast::<u64>().add(r) }
@@ -831,10 +831,7 @@ pub(crate) unsafe fn rescan_granule_impl(
             sc.nonnull,
             sc.first,
             sc.last,
-            |idx| {
-                // SAFETY: `idx < gr_copy.n` within `key_col`.
-                unsafe { col_at(key_col, idx) }
-            },
+            |idx| col_at(key_col, idx),
         );
 
         // Materialize `sc.views` for `[lo, hi)`.

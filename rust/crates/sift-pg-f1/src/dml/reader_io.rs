@@ -103,9 +103,7 @@ fn rdr_wide_read_rs(
         let v_nulls: *const u64 = v.map_or(ptr::null(), |vr| unsafe {
             rd_at(vr as *const CSiftColVecRaw, col_off::VEC_NULLS)
         });
-        let def_p: *const c_void = p.map_or(ptr::null(), |pr| unsafe {
-            column_def(pr, pr.col[leaf]).cast()
-        });
+        let def_p: *const c_void = p.map_or(ptr::null(), |pr| column_def(pr, pr.col[leaf]).cast());
         for i in 0..n {
             let isnull = if v.is_some() {
                 !v_nulls.is_null() && unsafe { sift_col_bit_test(v_nulls, i as u32) }
@@ -498,7 +496,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_head(
     }
 }
 
-unsafe fn column_def(part: &TblPartRs, col: c_int) -> *const u8 {
+fn column_def(part: &TblPartRs, col: c_int) -> *const u8 {
     let cols: *const u8 = unsafe { rd_at(part.schema, col_off::SCHEMA_COLS) };
     unsafe { cols.add(col as usize * col_off::DEF_SIZE) }
 }

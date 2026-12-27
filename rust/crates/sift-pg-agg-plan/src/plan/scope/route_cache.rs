@@ -103,17 +103,16 @@ pub fn scope_route_cache_clear_cx(cx: usize) {
 /// # Safety
 /// `head` must be null or a valid writable `CSiftAggScopeRoute` list.
 pub unsafe fn scope_route_clear_star_list(head: *mut CSiftAggScopeRoute) -> bool {
-    if head.is_null() {
-        return false;
-    }
-    // SAFETY: `head` is valid.
-    if !unsafe { (*head).keys }.is_null() {
-        return false;
-    }
-    let mut cur = head;
-    while !cur.is_null() {
-        // SAFETY: `cur` is valid writable.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if head.is_null() {
+            return false;
+        }
+        if !(*head).keys.is_null() {
+            return false;
+        }
+        let mut cur = head;
+        while !cur.is_null() {
             (*cur).router = ptr::null();
             (*cur).active_summary_oid = 0;
             (*cur).active_ord = 0;
@@ -121,8 +120,8 @@ pub unsafe fn scope_route_clear_star_list(head: *mut CSiftAggScopeRoute) -> bool
             (*cur).total = 0;
             cur = (*cur).next;
         }
+        true
     }
-    true
 }
 
 pub fn scope_route_placed_msg(is_array_sublink: bool) -> *const c_char {

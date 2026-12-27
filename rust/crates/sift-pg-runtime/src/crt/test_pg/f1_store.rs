@@ -15,7 +15,7 @@ pub(super) mod prelude {
         SIFT_FORMAT_MAJOR, SIFT_MAGIC, SiftSegKind,
     };
 
-    pub(crate) use crate::c_host::{sift_host_alloc, sift_host_free};
+    pub(crate) use crate::c_host::sift_host_alloc;
     pub(crate) use crate::crt::pg_rs_call;
     pub(crate) use crate::crt::test_pg::{
         CtResult, ct_err, ct_err_code, fc_bool, fc_i32, fc_i64, fc_oid, pg_f1_check_int, res_row,
@@ -146,17 +146,15 @@ pub unsafe extern "C" fn sift_test_open_index_am(
     mode: c_int,
     want: *const c_char,
 ) -> *mut sift_abi::HostRel {
-    let mut out = ptr::null_mut();
-    let w = if want.is_null() {
-        None
-    } else {
-        Some(
-            unsafe { CStr::from_ptr(want) }
-                .to_string_lossy()
-                .into_owned(),
-        )
-    };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut out = ptr::null_mut();
+        let w = if want.is_null() {
+            None
+        } else {
+            Some(CStr::from_ptr(want).to_string_lossy().into_owned())
+        };
+
         pg_rs_call(ptr::null_mut(), |eb| {
             match open_index(relid, i64::from(mode), w.as_deref(), eb) {
                 Ok(r) => {
@@ -166,8 +164,9 @@ pub unsafe extern "C" fn sift_test_open_index_am(
                 Err(st) => st,
             }
         });
+
+        out.cast()
     }
-    out.cast()
 }
 
 pub(crate) fn sleep_ms_rs(mut ms: i32, err: *mut SiftErrBuf) -> CtResult<()> {

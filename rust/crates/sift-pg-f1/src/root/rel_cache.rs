@@ -120,8 +120,8 @@ pub(super) unsafe fn rc_index_info(
     index: *mut HostRel,
 ) -> Result<(u32, u32, c_int, u32), SiftError> {
     let meta = unsafe { rel_meta_info(index)? };
-    let mut r_df = pg_leaf!(RootOptions; i32s_0: 3, p0: index);
-    unsafe { r_df.try_call()? };
+    // SAFETY: caller upholds PG leaf call invariants.
+    let r_df = unsafe { pg_leaf!(RootOptions; i32s_0: 3, p0: index).try_run()? };
     let ph = unsafe { relops_pagg_hash_rs(index)? };
     Ok((meta.oid, meta.relnum, r_df.i32s_2, ph))
 }
@@ -187,7 +187,7 @@ pub(super) fn leaf_reap(current: u32) {
     }
     let mut missing = Vec::new();
     for k in candidates {
-        if !unsafe { rel_exists(k) } {
+        if !rel_exists(k) {
             missing.push(k);
         }
     }
@@ -419,8 +419,8 @@ pub(crate) fn leaf_cache_entry(
 
     unsafe { crate::store::host::sift_stat_add(SIFT_STAT_LEAF_DIR_READ, 1) };
     let (own, sdir, dirver, segs0, n0, segs1, n1) = if snap.is_null() {
-        let mut r_f = pg_leaf!(RootDirectory; i32s_0: 2, p0: index);
-        unsafe { r_f.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let r_f = unsafe { pg_leaf!(RootDirectory; i32s_0: 2, p0: index).try_run()? };
         (
             r_f.p1,
             r_f.p3,
@@ -431,8 +431,8 @@ pub(crate) fn leaf_cache_entry(
             r_f.i32s_4,
         )
     } else {
-        let mut r_sp = pg_leaf!(RootDirectory; i32s_0: 5, p0: snap.cast_mut());
-        unsafe { r_sp.try_call()? };
+        // SAFETY: caller upholds PG leaf call invariants.
+        let r_sp = unsafe { pg_leaf!(RootDirectory; i32s_0: 5, p0: snap.cast_mut()).try_run()? };
         let (sd, s1, c1, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 3, true, false)? };
         (
             ptr::null_mut(),
@@ -460,8 +460,8 @@ pub(crate) fn leaf_cache_entry(
         }
 
         if !with_cache_state(|st| st.registered) {
-            let mut r_rg = pg_leaf!(RootCallbacks; i32s_0: 0);
-            unsafe { r_rg.try_call()? };
+            // SAFETY: caller upholds PG leaf call invariants.
+            let _r_rg = unsafe { pg_leaf!(RootCallbacks; i32s_0: 0).try_run()? };
             with_cache_state(|st| st.registered = true);
         }
 

@@ -72,7 +72,7 @@ impl FbScanState {
     }
 
     fn count_row(&mut self) -> Result<(), SiftError> {
-        let lim = unsafe { bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) } as c_int;
+        let lim = bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
         for i in 0..self.nclause {
             let (_ok, doc_ptr) = self.op(FB_OP_CLAUSE_DOC, i as c_int, false, 0.0)?;
             if !doc_ptr.is_null() {
@@ -83,7 +83,7 @@ impl FbScanState {
     }
 
     fn row_score(&self) -> Result<f32, SiftError> {
-        let lim = unsafe { bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) } as c_int;
+        let lim = bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
         let mut total = 0.0f32;
         for i in 0..self.nclause {
             let (_ok, doc_ptr) = self.op(FB_OP_CLAUSE_DOC, i as c_int, false, 0.0)?;
@@ -99,8 +99,8 @@ impl FbScanState {
         self.started = true;
         self.empty = false;
         self.clauses.clear();
-        let utf8 = unsafe { bm25a_is_utf8() };
-        let lim = unsafe { bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) } as c_int;
+        let utf8 = bm25a_is_utf8();
+        let lim = bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
         for i in 0..self.nclause {
             let (mut root, mut k1, mut b, mut ok) = (ptr::null(), 0.0f32, 0.0f32, false);
             unsafe {

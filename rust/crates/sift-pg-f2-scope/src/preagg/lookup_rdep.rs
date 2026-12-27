@@ -58,131 +58,119 @@ pub unsafe fn sift_lookup_rdep_dirty_granules(
     dirty_bm_out: *mut *mut u8,
     nchanged_out: *mut u32,
 ) -> bool {
-    // SAFETY: `dirty_bm_out` and `nchanged_out` are writable per caller contract.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *dirty_bm_out = ptr::null_mut();
         *nchanged_out = 0;
-    }
-    if dlp.is_null() || dirty.is_null() || ng == 0 {
-        return false;
-    }
-    // SAFETY: `dlp` is a valid 408-byte `SiftDerivedListPart`.
-    let rdep_data = unsafe {
-        dlp.byte_add(DLP_OFF_RDEP_DATA)
-            .cast::<*const c_void>()
-            .read()
-    };
-    if rdep_data.is_null() {
-        return false;
-    }
-    // SAFETY: `dlp` is valid.
-    // SAFETY: `dirty` is valid.
-    let (rdep_len, dv) = unsafe { (dlp.byte_add(DLP_OFF_RDEP_LEN).cast::<u64>().read(), &*dirty) };
-    if !dv.entity_unchanged && (!dv.entity_exact || dv.entity_unkeyed_add) {
-        return false;
-    }
-    if !dv.lookup_unchanged && !dv.lookup_exact {
-        return false;
-    }
-    // SAFETY: `dlp` is valid.
-    let p = unsafe { &*dlp };
-    let spec64 = make_lookup_spec(
-        p.hdr.lk_attr_attnum,
-        p.hdr.lk_key_attnum[0],
-        p.hdr.lk_key_attnum[1],
-    );
-    #[cfg(feature = "testing")]
-    {
-        // SAFETY: single-threaded PG backend stats struct.
-        unsafe { sift_preagg_refresh_stats.rdep_payload_evals += 1 };
-    }
-    let bm_bytes = (ng as usize).div_ceil(8);
-    // SAFETY: active PG memory context.
-    let bm = unsafe { host_alloc_bytes(bm_bytes, true) };
-    let mut ctx = SiftRdepBmCtx {
-        bm,
-        limit: ng,
-        nset: 0,
-    };
-    // SAFETY: `rdep_data` covers `rdep_len` bytes; `ctx` is valid.
-    unsafe {
-        let _ = sift_rdep_lookup_i64(
-            rdep_data,
-            rdep_len,
-            SIFT_RDEP_DOMAIN_CANDIDATE_ONLY,
-            0,
-            0,
-            Some(crate::host::sift_rdep_mark_bm),
-            (&raw mut ctx).cast::<c_void>(),
+
+        if dlp.is_null() || dirty.is_null() || ng == 0 {
+            return false;
+        }
+        let rdep_data = {
+            dlp.byte_add(DLP_OFF_RDEP_DATA)
+                .cast::<*const c_void>()
+                .read()
+        };
+        if rdep_data.is_null() {
+            return false;
+        }
+        let (rdep_len, dv) = (dlp.byte_add(DLP_OFF_RDEP_LEN).cast::<u64>().read(), &*dirty);
+        if !dv.entity_unchanged && (!dv.entity_exact || dv.entity_unkeyed_add) {
+            return false;
+        }
+        if !dv.lookup_unchanged && !dv.lookup_exact {
+            return false;
+        }
+        let p = &*dlp;
+        let spec64 = make_lookup_spec(
+            p.hdr.lk_attr_attnum,
+            p.hdr.lk_key_attnum[0],
+            p.hdr.lk_key_attnum[1],
         );
-    }
-    if !dv.entity_unchanged && dv.entity_ids.n > 0 && !dv.entity_ids.keys.is_null() {
-        // SAFETY: `dv.entity_ids.keys` holds `dv.entity_ids.n` entries.
-        let keys = unsafe { slice::from_raw_parts(dv.entity_ids.keys, dv.entity_ids.n as usize) };
-        for &k in keys {
-            // SAFETY: valid pointers.
-            unsafe {
-                let _ = sift_rdep_lookup_i64(
-                    rdep_data,
-                    rdep_len,
-                    SIFT_RDEP_DOMAIN_LOOKUP_ENTITY,
-                    spec64,
-                    k,
-                    Some(crate::host::sift_rdep_mark_bm),
-                    (&raw mut ctx).cast::<c_void>(),
-                );
+        #[cfg(feature = "testing")]
+        {
+            sift_preagg_refresh_stats.rdep_payload_evals += 1;
+        }
+        let bm_bytes = (ng as usize).div_ceil(8);
+        let bm = host_alloc_bytes(bm_bytes, true);
+        let mut ctx = SiftRdepBmCtx {
+            bm,
+            limit: ng,
+            nset: 0,
+        };
+        {
+            let _ = sift_rdep_lookup_i64(
+                rdep_data,
+                rdep_len,
+                SIFT_RDEP_DOMAIN_CANDIDATE_ONLY,
+                0,
+                0,
+                Some(crate::host::sift_rdep_mark_bm),
+                (&raw mut ctx).cast::<c_void>(),
+            );
+        }
+        if !dv.entity_unchanged && dv.entity_ids.n > 0 && !dv.entity_ids.keys.is_null() {
+            let keys = slice::from_raw_parts(dv.entity_ids.keys, dv.entity_ids.n as usize);
+            for &k in keys {
+                {
+                    let _ = sift_rdep_lookup_i64(
+                        rdep_data,
+                        rdep_len,
+                        SIFT_RDEP_DOMAIN_LOOKUP_ENTITY,
+                        spec64,
+                        k,
+                        Some(crate::host::sift_rdep_mark_bm),
+                        (&raw mut ctx).cast::<c_void>(),
+                    );
+                }
             }
         }
-    }
-    if !dv.lookup_unchanged && dv.map_hashes.n > 0 && !dv.map_hashes.keys.is_null() {
-        // SAFETY: `dv.map_hashes.keys` holds `dv.map_hashes.n` entries.
-        let keys = unsafe { slice::from_raw_parts(dv.map_hashes.keys, dv.map_hashes.n as usize) };
-        for &k in keys {
-            // SAFETY: valid pointers.
-            unsafe {
-                let _ = sift_rdep_lookup_hash(
-                    rdep_data,
-                    rdep_len,
-                    SIFT_RDEP_DOMAIN_LOOKUP_MAP,
-                    spec64,
-                    k as u64,
-                    ptr::null(),
-                    0,
-                    Some(crate::host::sift_rdep_mark_bm),
-                    (&raw mut ctx).cast::<c_void>(),
-                );
+        if !dv.lookup_unchanged && dv.map_hashes.n > 0 && !dv.map_hashes.keys.is_null() {
+            let keys = slice::from_raw_parts(dv.map_hashes.keys, dv.map_hashes.n as usize);
+            for &k in keys {
+                {
+                    let _ = sift_rdep_lookup_hash(
+                        rdep_data,
+                        rdep_len,
+                        SIFT_RDEP_DOMAIN_LOOKUP_MAP,
+                        spec64,
+                        k as u64,
+                        ptr::null(),
+                        0,
+                        Some(crate::host::sift_rdep_mark_bm),
+                        (&raw mut ctx).cast::<c_void>(),
+                    );
+                }
             }
         }
-    }
-    #[cfg(feature = "testing")]
-    {
-        // SAFETY: single-threaded PG backend stats struct.
-        unsafe { sift_preagg_refresh_stats.logical_slices_changed += i64::from(ctx.nset) };
-    }
-    // SAFETY: `dirty_bm_out` and `nchanged_out` are writable.
-    unsafe {
+        #[cfg(feature = "testing")]
+        {
+            sift_preagg_refresh_stats.logical_slices_changed += i64::from(ctx.nset);
+        }
+
         *dirty_bm_out = ctx.bm;
         *nchanged_out = ctx.nset;
+
+        true
     }
-    true
 }
 
 unsafe fn view_probe_and_where(base: *const u8) -> (usize, *const core::ffi::c_char, usize) {
-    // SAFETY: verified offsets in `SiftDerivedListBuildView`.
-    let probe_bytes = unsafe { base.add(VIEW_OFF_PROBE_BYTES).cast::<usize>().read() };
-    // SAFETY: verified offset for `where` string pointer.
-    let where_ptr = unsafe {
-        base.add(VIEW_OFF_WHERE)
-            .cast::<*const core::ffi::c_char>()
-            .read()
-    };
-    let where_bytes = if where_ptr.is_null() {
-        0
-    } else {
-        // SAFETY: `where_ptr` is NUL-terminated.
-        unsafe { cstr_bytes(where_ptr).len() + 1 }
-    };
-    (probe_bytes, where_ptr, where_bytes)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let probe_bytes = base.add(VIEW_OFF_PROBE_BYTES).cast::<usize>().read();
+        let where_ptr = {
+            base.add(VIEW_OFF_WHERE)
+                .cast::<*const core::ffi::c_char>()
+                .read()
+        };
+        let where_bytes = if where_ptr.is_null() {
+            0
+        } else {
+            cstr_bytes(where_ptr).len() + 1
+        };
+        (probe_bytes, where_ptr, where_bytes)
+    }
 }
 
 /// Computes the packed byte size of a `SiftDerivedListBuildView` for parallel DSM transfer.
@@ -205,35 +193,31 @@ pub(crate) unsafe fn sift_derived_list_view_pack_size(view: *const c_void) -> us
 /// # Safety
 /// `view` must be valid; `buf` must hold at least `sift_derived_list_view_pack_size(view)` bytes.
 pub(crate) unsafe fn sift_derived_list_view_pack(view: *const c_void, buf: *mut c_void) {
-    let base = view.cast::<u8>();
-    let mut stamps = [0u8; VIEW_STAMPS_SIZE];
-    // SAFETY: verified offsets in `SiftDerivedListBuildView`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let base = view.cast::<u8>();
+        let mut stamps = [0u8; VIEW_STAMPS_SIZE];
+
         ptr::copy_nonoverlapping(
             base.add(VIEW_OFF_STAMPS),
             stamps.as_mut_ptr(),
             VIEW_STAMPS_SIZE,
         );
-    }
-    // SAFETY: verified offset for `header`.
-    let header = unsafe {
-        base.add(VIEW_OFF_HEADER)
+
+        let header = base
+            .add(VIEW_OFF_HEADER)
             .cast::<SiftDerivedListHdr>()
-            .read()
-    };
-    // SAFETY: verified offset for `probe`.
-    let probe_ptr = unsafe { base.add(VIEW_OFF_PROBE).cast::<*const u8>().read() };
-    // SAFETY: verified offsets in `SiftDerivedListBuildView`.
-    let (probe_bytes, where_ptr, where_bytes) = unsafe { view_probe_and_where(base) };
-    let meta = ViewPackMeta {
-        stamps,
-        header,
-        probe_bytes,
-        where_bytes,
-    };
-    let dst = buf.cast::<u8>();
-    // SAFETY: `buf` has sufficient capacity per caller contract.
-    unsafe {
+            .read();
+        let probe_ptr = { base.add(VIEW_OFF_PROBE).cast::<*const u8>().read() };
+        let (probe_bytes, where_ptr, where_bytes) = view_probe_and_where(base);
+        let meta = ViewPackMeta {
+            stamps,
+            header,
+            probe_bytes,
+            where_bytes,
+        };
+        let dst = buf.cast::<u8>();
+
         ptr::copy_nonoverlapping(
             (&raw const meta).cast::<u8>(),
             dst,

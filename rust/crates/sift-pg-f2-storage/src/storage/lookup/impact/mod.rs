@@ -232,32 +232,30 @@ unsafe fn make_stamp_part(
     es: &SiftConnStamp,
     ls: &SiftConnStamp,
 ) -> SiftDerivedListPart {
-    // SAFETY: zero-initializing POD C mirror struct.
-    let mut dlp: SiftDerivedListPart = unsafe { MaybeUninit::zeroed().assume_init() };
-    dlp.source = source;
-    let mut h = *hdr;
-    if !where_str.is_null() {
-        // SAFETY: `where_str` is NUL-terminated.
-        h.where_str_len = unsafe { core::ffi::CStr::from_ptr(where_str) }
-            .to_bytes()
-            .len() as u32;
-    }
-    h.entity_stamp_lineage = es.lineage;
-    h.entity_stamp_xmin = es.xmin;
-    h.entity_stamp_reserved = es.reserved;
-    h.lookup_stamp_lineage = ls.lineage;
-    h.lookup_stamp_xmin = ls.xmin;
-    h.lookup_stamp_reserved = ls.reserved;
-    // SAFETY: `CDerivedListHdr` and `SiftDerivedListHdr` are both 168-byte C-ABI mirrors of the same C struct.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut dlp: SiftDerivedListPart = MaybeUninit::zeroed().assume_init();
+        dlp.source = source;
+        let mut h = *hdr;
+        if !where_str.is_null() {
+            h.where_str_len = core::ffi::CStr::from_ptr(where_str).to_bytes().len() as u32;
+        }
+        h.entity_stamp_lineage = es.lineage;
+        h.entity_stamp_xmin = es.xmin;
+        h.entity_stamp_reserved = es.reserved;
+        h.lookup_stamp_lineage = ls.lineage;
+        h.lookup_stamp_xmin = ls.xmin;
+        h.lookup_stamp_reserved = ls.reserved;
+
         ptr::copy_nonoverlapping(
             (&raw const h).cast::<u8>(),
             (&raw mut dlp.hdr).cast::<u8>(),
             size_of::<CDerivedListHdr>(),
         );
+
+        dlp.where_str = where_str;
+        dlp
     }
-    dlp.where_str = where_str;
-    dlp
 }
 
 #[inline]

@@ -67,7 +67,7 @@ pub unsafe fn sift_f2d_repalloc_huge(
 }
 
 pub unsafe fn sift_f2d_top_xact_mcxt() -> *mut HostMemCtx {
-    unsafe { stor_globals().p[0].cast() }
+    stor_globals().p[0].cast()
 }
 
 pub unsafe fn sift_f2d_mcxt_create(
@@ -89,7 +89,7 @@ pub unsafe fn sift_f2d_pglz_compress(src: *const c_char, slen: i32, dst: *mut c_
     let mut r = SiftF2StorReq::default()
         .with_i32s([1, slen])
         .ptrs((src.cast_mut(), dst));
-    unsafe { st_fast(1, &mut r) };
+    st_fast(1, &mut r);
     r.i32s[1]
 }
 
@@ -102,7 +102,7 @@ pub unsafe fn sift_f2d_pglz_decompress(
     let mut r = SiftF2StorReq::default()
         .with_i32s([2, slen, rawsize])
         .ptrs((src.cast_mut(), dst));
-    unsafe { st_fast(1, &mut r) };
+    st_fast(1, &mut r);
     r.i32s[1]
 }
 
@@ -122,7 +122,7 @@ pub unsafe fn sift_f2d_snap_info(
     let mut r = SiftF2StorReq::default()
         .with_i32s([4])
         .p(0, snap.cast_mut());
-    unsafe { st_fast(1, &mut r) };
+    st_fast(1, &mut r);
     *snap_type = r.i32s[1];
     *xmin = r.u32s[0];
 }
@@ -134,7 +134,7 @@ pub unsafe fn sift_f2d_register_preferred_cbs(
     let mut r = SiftF2StorReq::default()
         .with_i32s([5])
         .ptrs((xact_cb as *mut c_void, subxact_cb as *mut c_void));
-    unsafe { crate::storage::root::stor_pg::st_op_res(1, &mut r) }
+    crate::storage::root::stor_pg::st_op_res(1, &mut r)
 }
 
 pub unsafe fn sift_f2d_xlog_write_packed_try(
@@ -145,7 +145,7 @@ pub unsafe fn sift_f2d_xlog_write_packed_try(
     let mut r = SiftF2StorReq::default()
         .with_i32s([6, 0])
         .ptrs((rel, page_img.cast_mut()));
-    unsafe { crate::storage::root::stor_pg::st_op_res(1, &mut r) }?;
+    crate::storage::root::stor_pg::st_op_res(1, &mut r)?;
 
     *blk_out = r.u32s[0];
 
@@ -176,7 +176,7 @@ pub unsafe fn sift_f2d_meta_upgrade_minor_try(
 }
 
 pub unsafe fn sift_f2d_format_version() -> c_int {
-    unsafe { crate::f2::storage::root::stor_pg::stor_sift_globals().i32s[0] }
+    crate::f2::storage::root::stor_pg::stor_sift_globals().i32s[0]
 }
 
 pub unsafe fn sift_f2d_pred_i64_set_try(
@@ -190,7 +190,7 @@ pub unsafe fn sift_f2d_pred_i64_set_try(
     let mut r = SiftF2StorReq::default()
         .with_i32s([6])
         .ptrs((ps, pred.cast_mut()));
-    unsafe { crate::storage::root::stor_pg::st_op_res(2, &mut r) }?;
+    crate::storage::root::stor_pg::st_op_res(2, &mut r)?;
 
     *out_ptr = r.p[2].cast();
     *out_n = r.u32s[0];
@@ -200,7 +200,7 @@ pub unsafe fn sift_f2d_pred_i64_set_try(
 
 pub unsafe fn sift_f2d_cache_stats_zone(hit: bool) {
     let mut r = SiftF2StorReq::default().with_i32s([8, 11, SIFT_CACHE_CLS_ZONE, i32::from(hit)]);
-    unsafe { st_fast(2, &mut r) };
+    st_fast(2, &mut r);
 }
 
 pub unsafe fn sift_f2d_range_zone_read_try(
@@ -212,7 +212,7 @@ pub unsafe fn sift_f2d_range_zone_read_try(
     *n_out = 0;
     *out_ptr = ptr::null_mut();
     let mut r = crate::f2::storage::root::stor_pg::st_req(7, 0, rel.cast(), part.cast_mut());
-    unsafe { crate::storage::root::stor_pg::st_op_res(2, &mut r) }?;
+    crate::storage::root::stor_pg::st_op_res(2, &mut r)?;
 
     *n_out = r.i32s[1];
     *out_ptr = r.p[2];
@@ -233,7 +233,7 @@ pub unsafe fn sift_f2d_dyn_deserialize_in_try(
         .with_i32s([12, 1])
         .p(0, buf.cast_mut());
     r.u64s[0] = len;
-    let result = unsafe { st_op_res(4, &mut r) };
+    let result = st_op_res(4, &mut r);
     unsafe { sift_r3_mcxt_switch(old) };
     result?;
 
@@ -252,7 +252,7 @@ pub unsafe fn sift_f2d_xid_snapshot_sees(
         .with_i32s([5, 2, i32::from(is_ins)])
         .p(0, snap.cast_mut())
         .with_u32s([xid, cid]);
-    unsafe { st_fast(1, &mut r) };
+    st_fast(1, &mut r);
     r.i32s[1] != 0
 }
 
@@ -266,7 +266,7 @@ pub unsafe fn sift_f2d_xid_visible_cached(
         .with_i32s([5, 3, i32::from(is_ins)])
         .p(0, cache)
         .with_u32s([xid, cid]);
-    unsafe { st_fast(1, &mut r) };
+    st_fast(1, &mut r);
     r.i32s[1] != 0
 }
 
@@ -297,7 +297,7 @@ pub unsafe fn sift_f2d_mf_write_image_try(
 }
 
 pub unsafe fn sift_f2d_inval_and_cid(inval_out: &mut u64, cid_out: &mut u32) {
-    let g = unsafe { stor_globals() };
+    let g = stor_globals();
     *inval_out = g.u64s[0];
     *cid_out = g.u32s[0];
 }
@@ -322,7 +322,7 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
             }
         }
         let _eg = EndG(&mut read);
-        let (pg, _) = unsafe { buf_page_and_blk(read.meta) };
+        let (pg, _) = buf_page_and_blk(read.meta);
         let meta_ptr = unsafe { pg.add(24) };
         let m = unsafe { &*meta_ptr.cast::<sift_f2_manifest::wire::SiftColMetaPageData>() };
         let base_end = size_of::<sift_f2_manifest::wire::SiftColMetaPageData>()
@@ -337,7 +337,7 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
             let mut cr = SiftF2StorReq::default()
                 .with_i32s([9])
                 .ptrs((pg, inline_entries, n));
-            unsafe { st_op_res(1, &mut cr)? };
+            st_op_res(1, &mut cr)?;
         }
         let mut tlen: usize = 0;
         if !tail_buf.is_null() && struct_size > base_end {
@@ -352,18 +352,16 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
             db_oid: 0,
             rel_number: 0,
         };
-        unsafe { sift_f2d_rel_locator(rel, &mut loc) };
-        unsafe { sift_col_meta_plan_put_page((&raw const loc), pg) };
-        if !tail_len_out.is_null() {
-            unsafe { *tail_len_out = tlen };
-        }
         unsafe {
+            sift_f2d_rel_locator(rel, &mut loc);
+            sift_col_meta_plan_put_page((&raw const loc), pg);
+            sift_pg_base::guard::write_opt(tail_len_out, tlen);
             ptr::copy_nonoverlapping(
                 meta_ptr,
                 meta_out,
                 size_of::<sift_f2_manifest::wire::SiftColMetaPageData>(),
-            )
-        };
+            );
+        }
         Ok(())
     })()
 }
@@ -407,7 +405,7 @@ pub unsafe fn sift_r3_diff_varlena_fast_equal(a: usize, b: usize) -> bool {
     let mut r = SiftF2StorReq::default()
         .with_i32s([6])
         .with_u64s([a as u64, b as u64]);
-    unsafe { st_fast(1, &mut r) };
+    st_fast(1, &mut r);
     r.i32s[1] != 0
 }
 
@@ -504,65 +502,66 @@ pub unsafe fn sift_r3_diff_update_try(
     newt: *const c_void,
     res: *mut CSiftF2DiffResult,
 ) -> Result<(), SiftError> {
-    let env = unsafe { &*env_ptr.cast::<CDiffEnv>() };
-    unsafe { ptr::write_bytes(res, 0, 1) };
-    let mut ov = [0usize; INDEX_MAX_KEYS];
-    let mut nv = [0usize; INDEX_MAX_KEYS];
-    let mut on = [false; INDEX_MAX_KEYS];
-    let mut nn = [false; INDEX_MAX_KEYS];
-    let extract = |tuple: *const c_void,
-                   values: &mut [usize; INDEX_MAX_KEYS],
-                   nulls: &mut [bool; INDEX_MAX_KEYS]| {
-        let mut req = SiftF2StorReq::default().with_i32s([2]).ptrs((
-            env_ptr.cast_mut(),
-            tuple.cast_mut(),
-            values.as_mut_ptr(),
-            nulls.as_mut_ptr(),
-        ));
-        unsafe { st_op_res(2, &mut req) }?;
-        Ok::<_, SiftError>(req.i32s[1] != 0)
-    };
-    let old_in = extract(oldt, &mut ov, &mut on)?;
-    let new_in = extract(newt, &mut nv, &mut nn)?;
-    let pred = sift_f2_pred_move(old_in, new_in);
-    unsafe { (*res).pred = pred };
-    if pred == SIFT_PRED_BOTH {
-        let natts = unsafe { stor_rel_info(env.index, ptr::null_mut()).i32s[3] };
-        let mut atts = [CSiftF2AttDesc {
-            attlen: 0,
-            attbyval: false,
-        }; INDEX_MAX_KEYS];
-        let mut att_is_jsonb = [false; INDEX_MAX_KEYS];
-        for a in 0..natts as usize {
-            let ai = unsafe { stor_rel_att(env.index, a as i32) };
-            atts[a] = CSiftF2AttDesc {
-                attlen: ai.i32s[2] as i16,
-                attbyval: ai.i32s[3] != 0,
-            };
-            att_is_jsonb[a] = ai.u32s[0] == JSONBOID;
-        }
-        let changed = unsafe { sift_f2_att_diff(&atts[..natts as usize], &ov, &on, &nv, &nn) };
-        unsafe { (*res).nchanged_atts = changed.count_ones() as c_int };
-        if changed != 0 {
-            let mut rcr = SiftF2StorReq::default().with_i32s([11]).p(0, env.index);
-            unsafe { st_op_res(2, &mut rcr)? };
-            let rowcxt = rcr.p[2];
-            let f = unsafe { &*env.f };
-            let nc_n = f.ncols as usize;
-            let cell_sz = size_of::<crate::f2::manifest::col_delta_types::CSiftCell>();
-            let oc = unsafe { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * cell_sz)? }.cast();
-            let nc = unsafe { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * cell_sz)? }.cast();
-            let oe =
-                unsafe { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * size_of::<*mut c_void>())? }
-                    .cast();
-            let ne =
-                unsafe { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * size_of::<*mut c_void>())? }
-                    .cast();
-            let want = unsafe { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n)? }.cast::<bool>();
-            let schema = unsafe {
-                crate::f2::storage::root::stor_pg::compact_prune::sift_f2d_col_rel_schema(env.index)
-            };
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let env = &*env_ptr.cast::<CDiffEnv>();
+        ptr::write_bytes(res, 0, 1);
+        let mut ov = [0usize; INDEX_MAX_KEYS];
+        let mut nv = [0usize; INDEX_MAX_KEYS];
+        let mut on = [false; INDEX_MAX_KEYS];
+        let mut nn = [false; INDEX_MAX_KEYS];
+        let extract = |tuple: *const c_void,
+                       values: &mut [usize; INDEX_MAX_KEYS],
+                       nulls: &mut [bool; INDEX_MAX_KEYS]| {
+            let mut req = SiftF2StorReq::default().with_i32s([2]).ptrs((
+                env_ptr.cast_mut(),
+                tuple.cast_mut(),
+                values.as_mut_ptr(),
+                nulls.as_mut_ptr(),
+            ));
+            st_op_res(2, &mut req)?;
+            Ok::<_, SiftError>(req.i32s[1] != 0)
+        };
+        let old_in = extract(oldt, &mut ov, &mut on)?;
+        let new_in = extract(newt, &mut nv, &mut nn)?;
+        let pred = sift_f2_pred_move(old_in, new_in);
+        (*res).pred = pred;
+        if pred == SIFT_PRED_BOTH {
+            let natts = stor_rel_info(env.index, ptr::null_mut()).i32s[3];
+            let mut atts = [CSiftF2AttDesc {
+                attlen: 0,
+                attbyval: false,
+            }; INDEX_MAX_KEYS];
+            let mut att_is_jsonb = [false; INDEX_MAX_KEYS];
+            for a in 0..natts as usize {
+                let ai = stor_rel_att(env.index, a as i32);
+                atts[a] = CSiftF2AttDesc {
+                    attlen: ai.i32s[2] as i16,
+                    attbyval: ai.i32s[3] != 0,
+                };
+                att_is_jsonb[a] = ai.u32s[0] == JSONBOID;
+            }
+            let changed = sift_f2_att_diff(&atts[..natts as usize], &ov, &on, &nv, &nn);
+            (*res).nchanged_atts = changed.count_ones() as c_int;
+            if changed != 0 {
+                let mut rcr = SiftF2StorReq::default().with_i32s([11]).p(0, env.index);
+                st_op_res(2, &mut rcr)?;
+                let rowcxt = rcr.p[2];
+                let f = &*env.f;
+                let nc_n = f.ncols as usize;
+                let cell_sz = size_of::<crate::f2::manifest::col_delta_types::CSiftCell>();
+                let oc = stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * cell_sz)?.cast();
+                let nc = stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * cell_sz)?.cast();
+                let oe =
+                    stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * size_of::<*mut c_void>())?.cast();
+                let ne =
+                    stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * size_of::<*mut c_void>())?.cast();
+                let want = stor_mcxt_alloc_zero(rowcxt.cast(), nc_n)?.cast::<bool>();
+                let schema =
+                    crate::f2::storage::root::stor_pg::compact_prune::sift_f2d_col_rel_schema(
+                        env.index,
+                    );
+
                 diff_shred(
                     env,
                     rowcxt.cast(),
@@ -583,42 +582,41 @@ pub unsafe fn sift_r3_diff_update_try(
                     nc,
                     ne,
                 )?;
-            }
-            let sc = unsafe { &*schema };
-            let (cols, want) = unsafe {
-                (
+
+                let sc = &*schema;
+                let (cols, want) = (
                     sift_pg_base::guard::opt_slice(sc.cols, nc_n),
                     sift_pg_base::guard::opt_slice_mut(want, nc_n),
-                )
-            };
-            for (slot, col) in want.iter_mut().zip(cols) {
-                *slot = ((changed >> (col.attno - 1)) & 1) != 0;
+                );
+                for (slot, col) in want.iter_mut().zip(cols) {
+                    *slot = ((changed >> (col.attno - 1)) & 1) != 0;
+                }
+                let fin_res = {
+                    use sift_pg_base::guard::opt_slice;
+                    sift_rs_diff_finish_shred(
+                        schema,
+                        opt_slice(f.kinds.cast(), nc_n),
+                        opt_slice(f.parent, nc_n),
+                        &att_is_jsonb[..natts as usize],
+                        &f.key_cols[..f.nkey as usize],
+                        changed,
+                        want,
+                        opt_slice(oc, nc_n),
+                        opt_slice(oe, nc_n),
+                        opt_slice(nc, nc_n),
+                        opt_slice(ne, nc_n),
+                        env.cx.cast(),
+                        &mut *res,
+                    )
+                };
+                reset_mcxt(rowcxt.cast());
+                fin_res?;
             }
-            let fin_res = unsafe {
-                use sift_pg_base::guard::opt_slice;
-                sift_rs_diff_finish_shred(
-                    schema,
-                    opt_slice(f.kinds.cast(), nc_n),
-                    opt_slice(f.parent, nc_n),
-                    &att_is_jsonb[..natts as usize],
-                    &f.key_cols[..f.nkey as usize],
-                    changed,
-                    want,
-                    opt_slice(oc, nc_n),
-                    opt_slice(oe, nc_n),
-                    opt_slice(nc, nc_n),
-                    opt_slice(ne, nc_n),
-                    env.cx.cast(),
-                    &mut *res,
-                )
-            };
-            unsafe { reset_mcxt(rowcxt.cast()) };
-            fin_res?;
         }
+        if !env.direct {
+            let mut rr = SiftF2StorReq::default().with_i32s([3]).p(0, env.estate);
+            st_op_res(2, &mut rr)?;
+        }
+        Ok(())
     }
-    if !env.direct {
-        let mut rr = SiftF2StorReq::default().with_i32s([3]).p(0, env.estate);
-        unsafe { st_op_res(2, &mut rr)? };
-    }
-    Ok(())
 }

@@ -41,7 +41,7 @@ unsafe extern "C" {
 }
 
 #[inline(always)]
-pub(crate) unsafe fn du_fast(op: u32, r: &mut SiftF2DuReq) {
+pub(crate) fn du_fast(op: u32, r: &mut SiftF2DuReq) {
     let is_sift = match op {
         1 => matches!(r.i32s[0], 4 | 5),
         2 => true,
@@ -73,7 +73,7 @@ pub(crate) unsafe fn du_op(op: u32, r: &mut SiftF2DuReq, err: *mut SiftErrBuf) -
 }
 
 #[inline(always)]
-pub(crate) unsafe fn du_op_res(op: u32, r: &mut SiftF2DuReq) -> Result<(), SiftError> {
+pub(crate) fn du_op_res(op: u32, r: &mut SiftF2DuReq) -> Result<(), SiftError> {
     // SAFETY: The host call catches PostgreSQL errors and writes to the supplied buffer.
     unsafe { host_result!(du_op(op, r)) }
 }
@@ -148,17 +148,15 @@ pub(crate) unsafe fn part_change_lock_res(
 
 /// Non-throwing Rust wrapper around `sift_part_lock_release` (`SIFT_PART_CHANGE`, `ExclusiveLock`).
 pub(crate) unsafe fn part_change_unlock(rel: *mut HostRel, part_id: u64) {
-    unsafe {
-        crate::host::sift_part_lock_release(rel, part_id as u32, 20986, 7);
-    }
+    unsafe { crate::host::sift_part_lock_release(rel, part_id as u32, 20986, 7) };
 }
 
 /// Non-throwing Rust helper to check `sift_maint_step_can_write_est`.
-pub(crate) unsafe fn maint_step_can_write_est(budget: u64, bytes: u64, force_one: bool) -> bool {
+pub(crate) fn maint_step_can_write_est(budget: u64, bytes: u64, force_one: bool) -> bool {
     let mut r = SiftF2DuReq::default()
         .with_i32s([4, i32::from(force_one)])
         .with_u64s([budget, bytes]);
-    unsafe { du_fast(1, &mut r) };
+    du_fast(1, &mut r);
     r.i32s[1] != 0
 }
 
@@ -169,25 +167,25 @@ pub(crate) unsafe fn alloc_small_cx(
 ) -> Result<*mut c_void, SiftError> {
     let mut r = SiftF2DuReq::default().with_i32s([13]).p(0, parent);
     r.p[2] = name.cast_mut().cast();
-    unsafe { du_op_res(1, &mut r)? };
+    du_op_res(1, &mut r)?;
     Ok(r.p[1])
 }
 
 /// Resets a PG `MemoryContext` (`MemoryContextReset`).
 pub(crate) unsafe fn reset_mcxt(cx: *mut sift_abi::HostMemCtx) {
     let mut r = SiftF2DuReq::default().with_i32s([0]).p(0, cx);
-    unsafe { du_fast(4, &mut r) };
+    du_fast(4, &mut r);
 }
 
 /// Calls `UnlockReleaseBuffer(buf)`.
-pub(crate) unsafe fn unlock_release_buf(buf: c_int) {
+pub(crate) fn unlock_release_buf(buf: c_int) {
     let mut r = SiftF2DuReq::default().with_i32s([1, buf]);
-    unsafe { du_fast(4, &mut r) };
+    du_fast(4, &mut r);
 }
 
 /// Returns `(BufferGetPage(buf), BufferGetBlockNumber(buf))`.
-pub(crate) unsafe fn buf_page_and_blk(buf: c_int) -> (*mut u8, u32) {
+pub(crate) fn buf_page_and_blk(buf: c_int) -> (*mut u8, u32) {
     let mut r = SiftF2DuReq::default().with_i32s([2, buf]);
-    unsafe { du_fast(4, &mut r) };
+    du_fast(4, &mut r);
     (r.p[0].cast(), r.u32s[0])
 }

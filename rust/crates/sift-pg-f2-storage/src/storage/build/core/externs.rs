@@ -413,15 +413,16 @@ pub unsafe fn sift_r3_bs_abort_release_quiet(
     extlist_n: c_int,
     hdr_blk: u32,
 ) {
-    let old = unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() };
-    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx) };
-    let mut pages = ptr::null_mut();
-    let mut npages = 0;
-    let mut eb = SiftErrBuf::zeroed();
-    if extlist_blk != sift_abi::pg::INVALID_BLOCK_NUMBER {
-        let mut ext_ign = ptr::null_mut();
-        let _ = unsafe {
-            crate::guard::run_ffi(&mut eb, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
+        crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx);
+        let mut pages = ptr::null_mut();
+        let mut npages = 0;
+        let mut eb = SiftErrBuf::zeroed();
+        if extlist_blk != sift_abi::pg::INVALID_BLOCK_NUMBER {
+            let mut ext_ign = ptr::null_mut();
+            let _ = crate::guard::run_ffi(&mut eb, || {
                 crate::f2::manifest::core_ext_vis::sift_rs_extlist_read(
                     rel,
                     extlist_blk,
@@ -432,40 +433,38 @@ pub unsafe fn sift_r3_bs_abort_release_quiet(
                     &mut npages,
                     &mut ext_ign,
                 )
-            })
-        };
-    }
-    let mut back: Vec<CExtent> = Vec::with_capacity(
-        (nextents.max(0) as usize)
-            + (npages.max(0) as usize)
-            + usize::from(hdr_blk != sift_abi::pg::INVALID_BLOCK_NUMBER),
-    );
-    for i in 0..nextents.max(0) as usize {
-        back.push(unsafe { *extents.add(i) });
-    }
-    for i in 0..npages.max(0) as usize {
-        back.push(CExtent {
-            start: unsafe { *pages.add(i) },
-            nblocks: 1,
-        });
-    }
-    if hdr_blk != sift_abi::pg::INVALID_BLOCK_NUMBER {
-        back.push(CExtent {
-            start: hdr_blk,
-            nblocks: 1,
-        });
-    }
-    if !back.is_empty() {
-        let _ = unsafe {
-            crate::f2::storage::abi::base::sift_f2d_fsm_release_try(
+            });
+        }
+        let mut back: Vec<CExtent> = Vec::with_capacity(
+            (nextents.max(0) as usize)
+                + (npages.max(0) as usize)
+                + usize::from(hdr_blk != sift_abi::pg::INVALID_BLOCK_NUMBER),
+        );
+        for i in 0..nextents.max(0) as usize {
+            back.push(*extents.add(i));
+        }
+        for i in 0..npages.max(0) as usize {
+            back.push(CExtent {
+                start: *pages.add(i),
+                nblocks: 1,
+            });
+        }
+        if hdr_blk != sift_abi::pg::INVALID_BLOCK_NUMBER {
+            back.push(CExtent {
+                start: hdr_blk,
+                nblocks: 1,
+            });
+        }
+        if !back.is_empty() {
+            let _ = crate::f2::storage::abi::base::sift_f2d_fsm_release_try(
                 rel,
                 back.as_ptr(),
                 back.len() as c_int,
                 &mut eb,
-            )
-        };
+            );
+        }
+        crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old);
     }
-    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old) };
 }
 pub unsafe fn sift_r3_bs_release_one_part_quiet(
     rel: *mut sift_abi::HostRel,
@@ -473,38 +472,36 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
     hdr_blk: u32,
     part_gen: u64,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
-    let mut part = ptr::null_mut();
-    if unsafe {
-        crate::f2::storage::part::base::sift_r3_part_open(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let mut part = ptr::null_mut();
+        if crate::f2::storage::part::base::sift_r3_part_open(
             rel,
             hdr_blk,
             part_gen,
             part_id as u32,
             &mut part,
             &mut eb,
-        )
-    } != SiftStatus::Ok
-    {
-        return;
-    }
-    let mut nb = 0;
-    let mut blocks = ptr::null_mut();
-    if unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+        ) != SiftStatus::Ok
+        {
+            return;
+        }
+        let mut nb = 0;
+        let mut blocks = ptr::null_mut();
+        if crate::guard::run_ffi(&mut eb, || {
             crate::f2::storage::part::base::read::sift_r3_part_blocks(part, &mut nb, &mut blocks)
-        })
-    } != SiftStatus::Ok
-    {
-        return;
-    }
-    if nb > 0 {
-        let _ = unsafe {
-            crate::f2::storage::abi::base::sift_f2d_fsm_release_try(rel, blocks, nb, &mut eb)
-        };
-    }
-    if !blocks.is_null() {
-        unsafe { crate::c_host::sift_host_free(blocks) };
+        }) != SiftStatus::Ok
+        {
+            return;
+        }
+        if nb > 0 {
+            let _ =
+                crate::f2::storage::abi::base::sift_f2d_fsm_release_try(rel, blocks, nb, &mut eb);
+        }
+        if !blocks.is_null() {
+            crate::c_host::sift_host_free(blocks);
+        }
     }
 }
 

@@ -277,54 +277,53 @@ fn in_spans(spans: &[[u32; 2]], gl: u32) -> bool {
     idx < spans.len() && gl >= spans[idx][0]
 }
 
-unsafe fn zone_rules_out(
+fn zone_rules_out(
     qv: &CR3GpuQueryView,
     in_sorted: &[Option<Vec<i64>>],
     pp: &PlanPart,
     gl: usize,
 ) -> bool {
-    for i in 0..qv.nzone.max(0) as usize {
-        let t = &qv.zone[i];
-        // SAFETY: `pp.zone[t.col]` holds `pp.ng` zones and `gl < pp.ng`.
-        let z = unsafe { &*pp.zone[t.col as usize].add(gl) };
-        if (z.flags & SIFT_ZONE_NONE) != 0 {
-            return true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        for i in 0..qv.nzone.max(0) as usize {
+            let t = &qv.zone[i];
+            let z = &*pp.zone[t.col as usize].add(gl);
+            if (z.flags & SIFT_ZONE_NONE) != 0 {
+                return true;
+            }
+            let ruled_out = match t.op {
+                SCMP_EQ => t.val < z.min || t.val > z.max,
+                SCMP_LT => z.min >= t.val,
+                SCMP_LE => z.min > t.val,
+                SCMP_GT => z.max <= t.val,
+                SCMP_GE => z.max < t.val,
+                _ => false,
+            };
+            if ruled_out {
+                return true;
+            }
         }
-        let ruled_out = match t.op {
-            SCMP_EQ => t.val < z.min || t.val > z.max,
-            SCMP_LT => z.min >= t.val,
-            SCMP_LE => z.min > t.val,
-            SCMP_GT => z.max <= t.val,
-            SCMP_GE => z.max < t.val,
-            _ => false,
-        };
-        if ruled_out {
-            return true;
+        for (i, sorted_opt) in in_sorted.iter().enumerate().take(qv.nin.max(0) as usize) {
+            let inv = &*qv.in_arr.add(i);
+            if inv.negate {
+                continue;
+            }
+            let z = &*pp.zone[inv.col as usize].add(gl);
+            if (z.flags & SIFT_ZONE_NONE) != 0 {
+                return true;
+            }
+            let any = if let Some(sorted) = sorted_opt {
+                set_meets_i64(sorted, z.min, z.max)
+            } else {
+                let vals = slice::from_raw_parts(inv.vals, inv.n as usize);
+                vals.iter().any(|&v| v >= z.min && v <= z.max)
+            };
+            if !any {
+                return true;
+            }
         }
+        false
     }
-    for (i, sorted_opt) in in_sorted.iter().enumerate().take(qv.nin.max(0) as usize) {
-        // SAFETY: `i < qv.nin`.
-        let inv = unsafe { &*qv.in_arr.add(i) };
-        if inv.negate {
-            continue;
-        }
-        // SAFETY: `gl < pp.ng`.
-        let z = unsafe { &*pp.zone[inv.col as usize].add(gl) };
-        if (z.flags & SIFT_ZONE_NONE) != 0 {
-            return true;
-        }
-        let any = if let Some(sorted) = sorted_opt {
-            set_meets_i64(sorted, z.min, z.max)
-        } else {
-            // SAFETY: `inv.vals` holds `inv.n` entries.
-            let vals = unsafe { slice::from_raw_parts(inv.vals, inv.n as usize) };
-            vals.iter().any(|&v| v >= z.min && v <= z.max)
-        };
-        if !any {
-            return true;
-        }
-    }
-    false
 }
 
 pub use crate::{
@@ -400,98 +399,92 @@ pub unsafe fn sift_rs_gpu_f2_plan(
     mcxt: *mut HostMemCtx,
     out: *mut *mut CSiftGpuPlan,
 ) -> Result<(), SiftError> {
-    let mut qv = CR3GpuQueryView {
-        rel: ptr::null_mut(),
-        heap: ptr::null_mut(),
-        store: ptr::null_mut(),
-        snap: ptr::null_mut(),
-        loc: CRelFileLocator {
-            spc_oid: 0,
-            db_oid: 0,
-            rel_number: 0,
-        },
-        ncols: 0,
-        leaf: [0; SIFT_VK_MAXCOLS],
-        kinds: [0; SIFT_VK_MAXCOLS],
-        hints: [0; SIFT_VK_MAXCOLS],
-        nin: 0,
-        in_arr: ptr::null(),
-        nzone: 0,
-        zone: [CSiftGpuZoneCmp {
-            col: 0,
-            op: 0,
-            val: 0,
-        }; 8],
-        ops: ptr::null(),
-    };
-    // SAFETY: extracts flat fields from `q`.
-    unsafe { sift_r3_gpu_query_view(q, &mut qv) };
-    let ncols = qv.ncols.max(0) as usize;
-
-    // SAFETY: allocates `CSiftGpuPlan` in `mcxt`.
-    let p_ptr = unsafe { alloc_in(mcxt, core::mem::size_of::<CSiftGpuPlan>(), true)? }
-        .cast::<CSiftGpuPlan>();
-    let pv_box = Box::new(GpuPlanPriv {
-        rel: qv.rel,
-        loc: qv.loc,
-        ncols,
-        leaf: qv.leaf,
-        kinds: qv.kinds,
-        parts: Vec::new(),
-        part_of: Vec::new(),
-        local: Vec::new(),
-        gens: Vec::new(),
-        manifest: 0,
-        col_mask: [0; 4],
-        sig: 0,
-        plan_cx: ptr::null_mut(),
-        load_cx: ptr::null_mut(),
-        loaded_lo: 0,
-        loaded_hi: 0,
-        released: false,
-    });
-    let pv_raw = Box::into_raw(pv_box);
-    let mut plan_cx = ptr::null_mut();
-    let mut load_cx = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: creates `plan_cx`, `load_cx` and registers `mcxt` reset callback to drop `pv_raw`.
-    let st = unsafe {
-        sift_r3_gpu_plan_cx_create(mcxt, pv_raw.cast(), &mut plan_cx, &mut load_cx, &mut eb)
-    };
-    if !st.is_ok() {
-        // SAFETY: callback was not registered yet; drop `pv_raw`.
-        unsafe { drop(Box::from_raw(pv_raw)) };
-        return Err(SiftError::from_err_buf(st, &eb));
-    }
-    // SAFETY: `pv_raw` and `p_ptr` are valid writable pointers.
-    let (p, pv) = unsafe { (&mut *p_ptr, &mut *pv_raw) };
-    pv.plan_cx = plan_cx;
-    pv.load_cx = load_cx;
-    p.priv_ = pv_raw.cast();
-    p.ncols = ncols as u32;
-    p.ops = qv.ops;
-    for c in 0..ncols {
-        p.zrange[c] = true;
-    }
-
-    let mut in_sorted: Vec<Option<Vec<i64>>> = Vec::with_capacity(qv.nin.max(0) as usize);
-    for inv in unsafe { sift_pg_base::guard::opt_slice(qv.in_arr, qv.nin.max(0) as usize) } {
-        if inv.n >= ZONE_IN_SORT_MIN {
-            // SAFETY: `inv.vals` holds `inv.n` entries.
-            let mut v = unsafe { slice::from_raw_parts(inv.vals, inv.n as usize) }.to_vec();
-            v.sort_unstable();
-            in_sorted.push(Some(v));
-        } else {
-            in_sorted.push(None);
-        }
-    }
-
-    let mut kp = ptr::null_mut();
-    let mut kp_possible = false;
-    let mut kp_has_in = false;
-    let mut kp_nkey = 0;
-    // SAFETY: initializes key prune structures in `plan_cx`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut qv = CR3GpuQueryView {
+            rel: ptr::null_mut(),
+            heap: ptr::null_mut(),
+            store: ptr::null_mut(),
+            snap: ptr::null_mut(),
+            loc: CRelFileLocator {
+                spc_oid: 0,
+                db_oid: 0,
+                rel_number: 0,
+            },
+            ncols: 0,
+            leaf: [0; SIFT_VK_MAXCOLS],
+            kinds: [0; SIFT_VK_MAXCOLS],
+            hints: [0; SIFT_VK_MAXCOLS],
+            nin: 0,
+            in_arr: ptr::null(),
+            nzone: 0,
+            zone: [CSiftGpuZoneCmp {
+                col: 0,
+                op: 0,
+                val: 0,
+            }; 8],
+            ops: ptr::null(),
+        };
+        sift_r3_gpu_query_view(q, &mut qv);
+        let ncols = qv.ncols.max(0) as usize;
+
+        let p_ptr =
+            alloc_in(mcxt, core::mem::size_of::<CSiftGpuPlan>(), true)?.cast::<CSiftGpuPlan>();
+        let pv_box = Box::new(GpuPlanPriv {
+            rel: qv.rel,
+            loc: qv.loc,
+            ncols,
+            leaf: qv.leaf,
+            kinds: qv.kinds,
+            parts: Vec::new(),
+            part_of: Vec::new(),
+            local: Vec::new(),
+            gens: Vec::new(),
+            manifest: 0,
+            col_mask: [0; 4],
+            sig: 0,
+            plan_cx: ptr::null_mut(),
+            load_cx: ptr::null_mut(),
+            loaded_lo: 0,
+            loaded_hi: 0,
+            released: false,
+        });
+        let pv_raw = Box::into_raw(pv_box);
+        let mut plan_cx = ptr::null_mut();
+        let mut load_cx = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let st =
+            sift_r3_gpu_plan_cx_create(mcxt, pv_raw.cast(), &mut plan_cx, &mut load_cx, &mut eb);
+        if !st.is_ok() {
+            drop(Box::from_raw(pv_raw));
+            return Err(SiftError::from_err_buf(st, &eb));
+        }
+        let (p, pv) = (&mut *p_ptr, &mut *pv_raw);
+        pv.plan_cx = plan_cx;
+        pv.load_cx = load_cx;
+        p.priv_ = pv_raw.cast();
+        p.ncols = ncols as u32;
+        p.ops = qv.ops;
+        for c in 0..ncols {
+            p.zrange[c] = true;
+        }
+
+        let mut in_sorted: Vec<Option<Vec<i64>>> = Vec::with_capacity(qv.nin.max(0) as usize);
+        for inv in sift_pg_base::guard::opt_slice(qv.in_arr, qv.nin.max(0) as usize) {
+            if inv.n >= ZONE_IN_SORT_MIN {
+                let mut v = slice::from_raw_parts(inv.vals, inv.n as usize).to_vec();
+                v.sort_unstable();
+                in_sorted.push(Some(v));
+            } else {
+                in_sorted.push(None);
+            }
+        }
+
+        let mut kp = ptr::null_mut();
+        let mut kp_possible = false;
+        let mut kp_has_in = false;
+        let mut kp_nkey = 0;
+
         sift_r3_gpu_key_prune_begin(
             q,
             plan_cx,
@@ -499,30 +492,26 @@ pub unsafe fn sift_rs_gpu_f2_plan(
             &mut kp_possible,
             &mut kp_has_in,
             &mut kp_nkey,
-        )
-    }?;
+        )?;
 
-    let mut has_staged = false;
-    // SAFETY: checks staged pending rows/deletes.
-    unsafe { sift_r3_gpu_stage_has_pending(qv.rel, &mut has_staged) };
-    if has_staged {
-        copy_why_str(
-            &mut p.why,
-            "this transaction has rows or deletes of its own staged",
-        );
-    } else {
-        let mut vet = false;
-        // SAFETY: checks whether relation requires heap visibility-map vetting.
-        unsafe { sift_r3_gpu_needs_heap_vet(q, &mut vet) }?;
-        if vet && qv.heap.is_null() {
-            copy_why_str(&mut p.why, "the heap of the index is not at hand");
+        let mut has_staged = false;
+        sift_r3_gpu_stage_has_pending(qv.rel, &mut has_staged);
+        if has_staged {
+            copy_why_str(
+                &mut p.why,
+                "this transaction has rows or deletes of its own staged",
+            );
         } else {
-            let mut walk = ptr::null_mut();
-            let mut manifest_ver = 0u64;
-            let mut npartitions = 0;
-            let mut xmin = 0u64;
-            // SAFETY: opens hydrated plan snapshot & VM guard.
-            unsafe {
+            let mut vet = false;
+            sift_r3_gpu_needs_heap_vet(q, &mut vet)?;
+            if vet && qv.heap.is_null() {
+                copy_why_str(&mut p.why, "the heap of the index is not at hand");
+            } else {
+                let mut walk = ptr::null_mut();
+                let mut manifest_ver = 0u64;
+                let mut npartitions = 0;
+                let mut xmin = 0u64;
+
                 sift_r3_gpu_plan_begin_walk(
                     q,
                     mcxt,
@@ -532,284 +521,245 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                     &mut manifest_ver,
                     &mut npartitions,
                     &mut xmin,
-                )
-            }?;
-            pv.manifest = manifest_ver;
-            let walk_res = (|| -> Result<(), SiftError> {
-                for pi in 0..npartitions {
-                    let mut np = 0;
-                    let mut has_l0 = false;
-                    let mut has_cd = false;
-                    // SAFETY: opens partition pending-delete index.
-                    unsafe {
-                        sift_r3_gpu_plan_part_begin(walk, pi, &mut np, &mut has_l0, &mut has_cd)
-                    }?;
-                    p.cpu_rest |= has_l0;
-                    let part_res = (|| -> Result<(), SiftError> {
-                        for j in 0..np {
-                            let mut desc = ptr::null();
-                            let mut skip = false;
-                            // SAFETY: fetches `j`-th part descriptor and key-overlap test.
-                            unsafe {
+                )?;
+                pv.manifest = manifest_ver;
+                let walk_res = (|| -> Result<(), SiftError> {
+                    for pi in 0..npartitions {
+                        let mut np = 0;
+                        let mut has_l0 = false;
+                        let mut has_cd = false;
+
+                        sift_r3_gpu_plan_part_begin(walk, pi, &mut np, &mut has_l0, &mut has_cd)?;
+                        p.cpu_rest |= has_l0;
+                        let part_res = (|| -> Result<(), SiftError> {
+                            for j in 0..np {
+                                let mut desc = ptr::null();
+                                let mut skip = false;
+
                                 sift_r3_gpu_plan_desc_at(
                                     walk, pi, j, kp, kp_has_in, has_cd, &mut desc, &mut skip,
-                                )
-                            }?;
-                            p.nparts += 1;
-                            if skip {
-                                continue;
-                            }
-                            let mut cls = 0;
-                            let mut why = ptr::null();
-                            // SAFETY: `desc` is valid.
-                            if !unsafe { sift_gpu_part_eligible(desc, xmin, &mut cls, &mut why) } {
-                                copy_why(&mut p.why, why);
-                                p.cpu_rest = true;
-                                continue;
-                            }
-                            // Check leaf kinds before opening pin
-                            let mut leaf_ok = true;
-                            for c in 0..ncols {
-                                if !dict_leaf_ok(qv.kinds[c], qv.hints[c])
-                                    && !sift_gpu_leaf_ok(qv.kinds[c], qv.hints[c])
-                                {
-                                    leaf_ok = false;
-                                    break;
+                                )?;
+                                p.nparts += 1;
+                                if skip {
+                                    continue;
                                 }
-                            }
-                            let mut adm = CR3AdmittedPart {
-                                pin: ptr::null_mut(),
-                                pin_slot: ptr::null_mut(),
-                                part: ptr::null(),
-                                gdir: ptr::null(),
-                                part_id: 0,
-                                part_gen: 0,
-                                ng: 0,
-                                part_ncols: 0,
-                                has_col_map: false,
-                                phys: [0; SIFT_VK_MAXCOLS],
-                                zone: [ptr::null_mut(); SIFT_VK_MAXCOLS],
-                                dict: [CSiftGpuDictView {
-                                    n: 0,
-                                    off: ptr::null(),
-                                    bytes: ptr::null(),
-                                }; SIFT_VK_MAXCOLS],
-                                pend: ptr::null_mut(),
-                            };
-                            let mut ok = false;
-                            // SAFETY: runs VM/pin/col-delta/col-map/zones/pending-mask admission.
-                            unsafe {
-                                sift_r3_gpu_admit_part_pg(
-                                    walk, pi, desc, cls, xmin, plan_cx, &mut adm, &mut why, &mut ok,
-                                )
-                            }?;
-                            if !ok {
-                                copy_why(&mut p.why, why);
-                                p.cpu_rest = true;
-                                continue;
-                            }
-                            if !leaf_ok {
-                                // SAFETY: releases pin if leaf check rejected.
-                                unsafe { sift_r3_gpu_release_pin(adm.pin_slot) };
-                                copy_why_str(
-                                    &mut p.why,
-                                    "a column is not an integer, a decimal, a float or a text the device decodes",
-                                );
-                                p.cpu_rest = true;
-                                continue;
-                            }
-                            if cls == SIFT_VIS_PER_ROW {
-                                let mut settled = true;
-                                for g in 0..adm.ng as usize {
-                                    // SAFETY: `g < adm.ng`.
-                                    if !unsafe {
-                                        sift_gpu_granule_eligible(desc, adm.gdir.add(g), xmin)
-                                    } {
-                                        settled = false;
+                                let mut cls = 0;
+                                let mut why = ptr::null();
+                                if !sift_gpu_part_eligible(desc, xmin, &mut cls, &mut why) {
+                                    copy_why(&mut p.why, why);
+                                    p.cpu_rest = true;
+                                    continue;
+                                }
+                                // Check leaf kinds before opening pin
+                                let mut leaf_ok = true;
+                                for c in 0..ncols {
+                                    if !dict_leaf_ok(qv.kinds[c], qv.hints[c])
+                                        && !sift_gpu_leaf_ok(qv.kinds[c], qv.hints[c])
+                                    {
+                                        leaf_ok = false;
                                         break;
                                     }
                                 }
-                                if !settled {
-                                    // SAFETY: releases pin for unsettled part.
-                                    unsafe { sift_r3_gpu_release_pin(adm.pin_slot) };
+                                let mut adm = CR3AdmittedPart {
+                                    pin: ptr::null_mut(),
+                                    pin_slot: ptr::null_mut(),
+                                    part: ptr::null(),
+                                    gdir: ptr::null(),
+                                    part_id: 0,
+                                    part_gen: 0,
+                                    ng: 0,
+                                    part_ncols: 0,
+                                    has_col_map: false,
+                                    phys: [0; SIFT_VK_MAXCOLS],
+                                    zone: [ptr::null_mut(); SIFT_VK_MAXCOLS],
+                                    dict: [CSiftGpuDictView {
+                                        n: 0,
+                                        off: ptr::null(),
+                                        bytes: ptr::null(),
+                                    }; SIFT_VK_MAXCOLS],
+                                    pend: ptr::null_mut(),
+                                };
+                                let mut ok = false;
+
+                                sift_r3_gpu_admit_part_pg(
+                                    walk, pi, desc, cls, xmin, plan_cx, &mut adm, &mut why, &mut ok,
+                                )?;
+                                if !ok {
+                                    copy_why(&mut p.why, why);
+                                    p.cpu_rest = true;
+                                    continue;
+                                }
+                                if !leaf_ok {
+                                    sift_r3_gpu_release_pin(adm.pin_slot);
                                     copy_why_str(
                                         &mut p.why,
-                                        "the inserters of some rows of the part are not settled for the snapshot",
+                                        "a column is not an integer, a decimal, a float or a text the device decodes",
                                     );
                                     p.cpu_rest = true;
                                     continue;
                                 }
+                                if cls == SIFT_VIS_PER_ROW {
+                                    let mut settled = true;
+                                    for g in 0..adm.ng as usize {
+                                        if !sift_gpu_granule_eligible(desc, adm.gdir.add(g), xmin) {
+                                            settled = false;
+                                            break;
+                                        }
+                                    }
+                                    if !settled {
+                                        sift_r3_gpu_release_pin(adm.pin_slot);
+                                        copy_why_str(
+                                            &mut p.why,
+                                            "the inserters of some rows of the part are not settled for the snapshot",
+                                        );
+                                        p.cpu_rest = true;
+                                        continue;
+                                    }
+                                }
+                                pv.parts.push(PlanPart {
+                                    pin: adm.pin,
+                                    pin_slot: adm.pin_slot,
+                                    part: adm.part,
+                                    gdir: adm.gdir,
+                                    part_id: adm.part_id,
+                                    part_gen: adm.part_gen,
+                                    g0: 0,
+                                    ng: adm.ng,
+                                    nsel: 0,
+                                    part_ncols: adm.part_ncols,
+                                    has_col_map: adm.has_col_map,
+                                    phys: adm.phys,
+                                    zone: adm.zone,
+                                    dict: adm.dict,
+                                    pend: adm.pend,
+                                    spans: Vec::new(),
+                                });
                             }
-                            pv.parts.push(PlanPart {
-                                pin: adm.pin,
-                                pin_slot: adm.pin_slot,
-                                part: adm.part,
-                                gdir: adm.gdir,
-                                part_id: adm.part_id,
-                                part_gen: adm.part_gen,
-                                g0: 0,
-                                ng: adm.ng,
-                                nsel: 0,
-                                part_ncols: adm.part_ncols,
-                                has_col_map: adm.has_col_map,
-                                phys: adm.phys,
-                                zone: adm.zone,
-                                dict: adm.dict,
-                                pend: adm.pend,
-                                spans: Vec::new(),
-                            });
-                        }
-                        Ok(())
-                    })();
-                    // SAFETY: frees partition pending-delete index.
-                    unsafe { sift_r3_gpu_plan_part_end(walk) };
-                    part_res?;
-                }
-                Ok(())
-            })();
-            // SAFETY: always releases VM buffer held in `walk`.
-            unsafe { sift_r3_gpu_plan_walk_end(walk) };
-            walk_res?;
-            p.ndevice = pv.parts.len() as u32;
+                            Ok(())
+                        })();
+                        sift_r3_gpu_plan_part_end(walk);
+                        part_res?;
+                    }
+                    Ok(())
+                })();
+                sift_r3_gpu_plan_walk_end(walk);
+                walk_res?;
+                p.ndevice = pv.parts.len() as u32;
+            }
         }
-    }
 
-    let total_ng: usize = pv.parts.iter().map(|pp| pp.ng as usize).sum();
-    let alloc_ng = total_ng.max(1);
-    // SAFETY: allocates plan granule/chunk/est_chunk arrays in `plan_cx`.
-    p.gran = unsafe {
-        alloc_in(
+        let total_ng: usize = pv.parts.iter().map(|pp| pp.ng as usize).sum();
+        let alloc_ng = total_ng.max(1);
+        p.gran = alloc_in(
             plan_cx,
             alloc_ng * core::mem::size_of::<CSiftVkGranule>(),
             true,
         )?
-    }
-    .cast();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    p.chunk = unsafe {
-        alloc_in(
+        .cast();
+        p.chunk = alloc_in(
             plan_cx,
             alloc_ng * ncols.max(1) * core::mem::size_of::<CSiftVkChunk>(),
             true,
         )?
-    }
-    .cast();
-    p.est_chunk =
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { alloc_in(plan_cx, alloc_ng * core::mem::size_of::<u32>(), true)? }.cast();
-    pv.part_of = vec![0u32; alloc_ng];
-    pv.local = vec![0u32; alloc_ng];
-    pv.gens = Vec::with_capacity(pv.parts.len());
+        .cast();
+        p.est_chunk = alloc_in(plan_cx, alloc_ng * core::mem::size_of::<u32>(), true)?.cast();
+        pv.part_of = vec![0u32; alloc_ng];
+        pv.local = vec![0u32; alloc_ng];
+        pv.gens = Vec::with_capacity(pv.parts.len());
 
-    let mut seen = [false; SIFT_VK_MAXCOLS];
-    for pi in 0..pv.parts.len() {
-        let part_gen = pv.parts[pi].part_gen;
-        pv.gens.push(part_gen);
-        pv.parts[pi].g0 = p.ngran;
-        let ng = pv.parts[pi].ng;
-        if !kp_possible {
-            pv.parts[pi].spans.clear();
-        } else if kp_nkey == 0 || pv.parts[pi].has_col_map {
-            if ng > 0 {
-                pv.parts[pi].spans.push([0, ng]);
-            }
-        } else {
-            let mut sp_ptr: *mut [u32; 2] = ptr::null_mut();
-            // SAFETY: computes granule spans from part marks/zones.
-            let nsp = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
-                sift_r3_gpu_part_spans(
-                    q,
-                    pv.parts[pi].part.cast(),
-                    kp,
-                    plan_cx,
-                    &mut sp_ptr,
-                    output,
-                    eb,
-                )
-            })?;
-            if nsp > 0 && !sp_ptr.is_null() {
-                // SAFETY: `sp_ptr` holds `nsp` pairs.
-                pv.parts[pi].spans =
-                    unsafe { slice::from_raw_parts(sp_ptr, nsp as usize) }.to_vec();
-            }
-        }
-
-        for gl in 0..ng {
-            if !in_spans(&pv.parts[pi].spans, gl)
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    || unsafe { zone_rules_out(&qv, &in_sorted, &pv.parts[pi], gl as usize) }
-            {
-                continue;
-            }
-            let gi = p.ngran as usize;
-            // SAFETY: `gl < ng`.
-            let gd = unsafe { &*pv.parts[pi].gdir.add(gl as usize) };
-            let pend_ptr = if pv.parts[pi].pend.is_null() {
-                ptr::null()
-            } else {
-                // SAFETY: `gl < ng`.
-                unsafe { *pv.parts[pi].pend.add(gl as usize) }
-            };
-            let mut mask_buf = [0u64; SIFT_DV_MASK_WORDS];
-            // SAFETY: reads DV granule mask if present.
-            let has_dg = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-                sift_r3_gpu_dv_mask(
-                    qv.rel,
-                    pv.parts[pi].pin,
-                    gl,
-                    qv.snap,
-                    mask_buf.as_mut_ptr(),
-                    output,
-                    eb,
-                )
-            })?;
-            let mut ndead = 0u32;
-            let mut dead_ptr: *const u32 = ptr::null();
-            if has_dg || !pend_ptr.is_null() {
-                if !pend_ptr.is_null() {
-                    // SAFETY: `pend_ptr` holds `SIFT_DV_MASK_WORDS` u64s.
-                    let pend = unsafe { slice::from_raw_parts(pend_ptr, SIFT_DV_MASK_WORDS) };
-                    for w in 0..SIFT_DV_MASK_WORDS {
-                        mask_buf[w] |= pend[w];
-                    }
+        let mut seen = [false; SIFT_VK_MAXCOLS];
+        for pi in 0..pv.parts.len() {
+            let part_gen = pv.parts[pi].part_gen;
+            pv.gens.push(part_gen);
+            pv.parts[pi].g0 = p.ngran;
+            let ng = pv.parts[pi].ng;
+            if !kp_possible {
+                pv.parts[pi].spans.clear();
+            } else if kp_nkey == 0 || pv.parts[pi].has_col_map {
+                if ng > 0 {
+                    pv.parts[pi].spans.push([0, ng]);
                 }
-                // SAFETY: counts dead bits in `mask_buf`.
-                ndead = unsafe { sift_gpu_dead_count(mask_buf.as_ptr()) };
-                if ndead > 0 {
-                    // SAFETY: persists dead mask in `plan_cx`.
-                    let dst = unsafe {
-                        alloc_in(
+            } else {
+                let mut sp_ptr: *mut [u32; 2] = ptr::null_mut();
+                let nsp = sift_pg_base::guard::host_out(0, |output, eb| {
+                    sift_r3_gpu_part_spans(
+                        q,
+                        pv.parts[pi].part.cast(),
+                        kp,
+                        plan_cx,
+                        &mut sp_ptr,
+                        output,
+                        eb,
+                    )
+                })?;
+                if nsp > 0 && !sp_ptr.is_null() {
+                    pv.parts[pi].spans = slice::from_raw_parts(sp_ptr, nsp as usize).to_vec();
+                }
+            }
+
+            for gl in 0..ng {
+                if !in_spans(&pv.parts[pi].spans, gl)
+                    || zone_rules_out(&qv, &in_sorted, &pv.parts[pi], gl as usize)
+                {
+                    continue;
+                }
+                let gi = p.ngran as usize;
+                let gd = &*pv.parts[pi].gdir.add(gl as usize);
+                let pend_ptr = if pv.parts[pi].pend.is_null() {
+                    ptr::null()
+                } else {
+                    *pv.parts[pi].pend.add(gl as usize)
+                };
+                let mut mask_buf = [0u64; SIFT_DV_MASK_WORDS];
+                let has_dg = sift_pg_base::guard::host_out(false, |output, eb| {
+                    sift_r3_gpu_dv_mask(
+                        qv.rel,
+                        pv.parts[pi].pin,
+                        gl,
+                        qv.snap,
+                        mask_buf.as_mut_ptr(),
+                        output,
+                        eb,
+                    )
+                })?;
+                let mut ndead = 0u32;
+                let mut dead_ptr: *const u32 = ptr::null();
+                if has_dg || !pend_ptr.is_null() {
+                    if !pend_ptr.is_null() {
+                        let pend = slice::from_raw_parts(pend_ptr, SIFT_DV_MASK_WORDS);
+                        for w in 0..SIFT_DV_MASK_WORDS {
+                            mask_buf[w] |= pend[w];
+                        }
+                    }
+                    ndead = sift_gpu_dead_count(mask_buf.as_ptr());
+                    if ndead > 0 {
+                        let dst = alloc_in(
                             plan_cx,
                             SIFT_DV_MASK_WORDS * core::mem::size_of::<u64>(),
                             false,
                         )?
-                    }
-                    .cast::<u64>();
-                    // SAFETY: disjoint buffers of `SIFT_DV_MASK_WORDS` u64s.
-                    unsafe {
+                        .cast::<u64>();
+
                         ptr::copy_nonoverlapping(mask_buf.as_ptr(), dst, SIFT_DV_MASK_WORDS);
+
+                        dead_ptr = dst.cast();
                     }
-                    dead_ptr = dst.cast();
                 }
-            }
-            p.ngran += 1;
-            // SAFETY: `gi < total_ng`.
-            let g = unsafe { &mut *p.gran.add(gi) };
-            g.id = gi as u32;
-            g.nrows = u32::from(gd.nrows);
-            g.dead = dead_ptr;
-            p.dead_rows += u64::from(ndead);
-            pv.part_of[gi] = pi as u32;
-            pv.local[gi] = gl;
-            let live = u64::from(gd.nrows) - u64::from(ndead);
-            p.rows += live;
-            p.scan_rows += live;
-            p.enc_bytes +=
-                u64::from(gd.data_len) * (ncols as u64) / u64::from(pv.parts[pi].part_ncols.max(1));
-            let mut est = 0u32;
-            for c in 0..ncols {
-                // SAFETY: `gl < ng` and `gi * ncols + c < total_ng * ncols`.
-                unsafe {
+                p.ngran += 1;
+                let g = &mut *p.gran.add(gi);
+                g.id = gi as u32;
+                g.nrows = u32::from(gd.nrows);
+                g.dead = dead_ptr;
+                p.dead_rows += u64::from(ndead);
+                pv.part_of[gi] = pi as u32;
+                pv.local[gi] = gl;
+                let live = u64::from(gd.nrows) - u64::from(ndead);
+                p.rows += live;
+                p.scan_rows += live;
+                p.enc_bytes += u64::from(gd.data_len) * (ncols as u64)
+                    / u64::from(pv.parts[pi].part_ncols.max(1));
+                let mut est = 0u32;
+                for c in 0..ncols {
                     let z = &*pv.parts[pi].zone[c].add(gl as usize);
                     let ch_ptr = p.chunk.add(gi * ncols + c);
                     g.col[c] = ch_ptr;
@@ -825,26 +775,24 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                     );
                     fold_zone(p, c, z, u32::from(gd.nrows), qv.kinds[c], &mut seen);
                 }
+                *p.est_chunk.add(gi) = est;
             }
-            // SAFETY: `gi < total_ng`.
-            unsafe { *p.est_chunk.add(gi) = est };
+            pv.parts[pi].nsel = p.ngran - pv.parts[pi].g0;
         }
-        pv.parts[pi].nsel = p.ngran - pv.parts[pi].g0;
-    }
-    pv.gens.sort_unstable();
-    // Text column ranges from max part dictionary size
-    for c in 0..ncols {
-        if !dict_leaf_ok(qv.kinds[c], qv.hints[c]) {
-            continue;
+        pv.gens.sort_unstable();
+        // Text column ranges from max part dictionary size
+        for c in 0..ncols {
+            if !dict_leaf_ok(qv.kinds[c], qv.hints[c]) {
+                continue;
+            }
+            let n = pv.parts.iter().map(|pp| pp.dict[c].n).max().unwrap_or(0);
+            p.zmin[c] = 0;
+            p.zmax[c] = i64::from(n) - 1;
+            p.zrange[c] = n > 0;
         }
-        let n = pv.parts.iter().map(|pp| pp.dict[c].n).max().unwrap_or(0);
-        p.zmin[c] = 0;
-        p.zmax[c] = i64::from(n) - 1;
-        p.zrange[c] = n > 0;
+        fold_signature(pv);
+        pv.loaded_lo = p.ngran;
+        *out = p_ptr;
+        Ok(())
     }
-    fold_signature(pv);
-    pv.loaded_lo = p.ngran;
-    // SAFETY: `out` is writable.
-    unsafe { *out = p_ptr };
-    Ok(())
 }

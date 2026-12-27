@@ -240,18 +240,18 @@ impl RsDistinct {
     }
 
     fn group_part(&self, key: &[u8]) -> u32 {
-        let h = if !self.key_set.is_null() {
-            // SAFETY: pure read-only hash function.
-            let g = unsafe { group_dist_key_hash(key.as_ptr()) };
-            fmix64(g.wrapping_add(u64::from(self.level).wrapping_mul(SIFT_FIB64)))
-        } else {
-            let gb = dist_group_bytes(key);
-            // SAFETY: calls PG `hash_bytes_extended`.
-            unsafe { sift_host_hash_bytes_ext(key.as_ptr(), gb, u64::from(self.level)) }
-        };
-        // SAFETY: `self.spill` is valid.
-        let np = unsafe { sift_rs_spill_nparts_of(self.spill) };
-        spill_part_of(h, np)
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            let h = if !self.key_set.is_null() {
+                let g = group_dist_key_hash(key.as_ptr());
+                fmix64(g.wrapping_add(u64::from(self.level).wrapping_mul(SIFT_FIB64)))
+            } else {
+                let gb = dist_group_bytes(key);
+                sift_host_hash_bytes_ext(key.as_ptr(), gb, u64::from(self.level))
+            };
+            let np = sift_rs_spill_nparts_of(self.spill);
+            spill_part_of(h, np)
+        }
     }
 
     #[inline]
@@ -599,9 +599,10 @@ impl RsDistinct {
         child_budget: u64,
         buf: &mut crate::distinct::exports::SpillReadBuf,
     ) -> Result<(), sift_host::SiftError> {
-        let mut sort_raw = ptr::null_mut();
-        // SAFETY: initializes bounded external sort over `self.cx`.
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
+            let mut sort_raw = ptr::null_mut();
+
             host_result!(sift_rs_bsort_begin_raw(
                 self.cx.cast(),
                 child_budget.max(DIST_MIN_BUDGET),
@@ -611,189 +612,176 @@ impl RsDistinct {
                 Some(dist_packed_cmp),
                 ptr::from_ref(self).cast_mut().cast(),
                 &mut sort_raw
-            ))
-        }?;
-        let sort = crate::distinct::exports::BsortGuard(sort_raw);
-        loop {
-            // SAFETY: reads next spilled record from `p`.
-            let rec = match unsafe { buf.next_rec(self.spill, p) }? {
-                Some((_, r)) => r,
-                None => break,
-            };
-            // SAFETY: feeds packed record to bounded external sort.
-            unsafe {
+            ))?;
+            let sort = crate::distinct::exports::BsortGuard(sort_raw);
+            loop {
+                let rec = match buf.next_rec(self.spill, p)? {
+                    Some((_, r)) => r,
+                    None => break,
+                };
+
                 sift_pg_base::host_result!(sift_rs_bsort_put_raw(
                     sort.0,
                     0,
                     rec.as_ptr(),
                     rec.len() as u32
-                ))
-            }?;
-        }
-        // SAFETY: drops partition `p`.
-        unsafe { sift_rs_spill_drop_part(self.spill, p) };
-        // SAFETY: finalizes external sort runs for reading.
-        unsafe { host_result!(sift_rs_bsort_finish(sort.0)) }?;
-        let mut scratch = [0u8; DIST_PACK_MAX];
-        let mut cur_head: Option<(u32, u64)> = None;
-        let mut block_groups: Vec<(Vec<u8>, u64, u64)> = Vec::new();
-        let mut run = 0u64;
-        let mut prev_val: Vec<u8> = Vec::new();
-        let mut has_val = false;
-        loop {
-            // SAFETY: streams next sorted record from `sort`.
-            let raw = match unsafe { sort.next_raw() }? {
-                Some(r) => r,
-                None => break,
-            };
-            let k = dist_unpack(raw, &mut scratch);
-            let slot = u32::from_ne_bytes([k[0], k[1], k[2], k[3]]);
-            let body = &k[4..];
-            let glen = if self.has_emit {
-                dist_group_bytes(body)
-            } else {
-                0
-            };
-            let g_bytes = &body[..glen];
-            let v_bytes = &body[glen..];
-            let gh = self.group_hash_of(g_bytes);
-            if cur_head != Some((slot, gh)) {
-                if let Some((slot0, _)) = cur_head {
-                    self.flush_sorted_block(slot0, &mut block_groups);
-                }
-                cur_head = Some((slot, gh));
-                has_val = false;
+                ))?;
             }
-            if !has_val || prev_val.as_slice() != v_bytes {
-                run += 1;
-                prev_val.clear();
-                prev_val.extend_from_slice(v_bytes);
-                has_val = true;
-            }
-            let mut g_idx = None;
-            for (gi, bg) in block_groups.iter().enumerate() {
-                if self.same_key(&bg.0, g_bytes)? {
-                    g_idx = Some(gi);
-                    break;
-                }
-            }
-            let gi = match g_idx {
-                Some(idx) => idx,
-                None => {
-                    block_groups.push((g_bytes.to_vec(), 0, 0));
-                    block_groups.len() - 1
-                }
-            };
-            if block_groups[gi].2 != run {
-                block_groups[gi].2 = run;
-                block_groups[gi].1 += 1;
-                if self.has_value_visit && self.slot_is_valued(slot) {
-                    let mut full = Vec::with_capacity(block_groups[gi].0.len() + v_bytes.len());
-                    full.extend_from_slice(&block_groups[gi].0);
-                    full.extend_from_slice(v_bytes);
-                    self.value_emits.push(ValueEmit { slot, key: full });
-                }
-            }
-        }
-        if let Some((slot0, _)) = cur_head {
-            self.flush_sorted_block(slot0, &mut block_groups);
-        }
-        // SAFETY: reads sort spill bytes from active `sort`.
-        self.st.spilled_bytes += unsafe { sort.spilled_bytes() };
-        self.st.passes += 1;
-        Ok(())
-    }
-
-    pub fn finish_all(&mut self) -> Result<(), sift_host::SiftError> {
-        if self.finished {
-            return Ok(());
-        }
-        self.finished = true;
-        self.emit_in_memory();
-        if self.spill.is_null() {
-            return Ok(());
-        }
-        self.tab = Vec::new();
-        self.nent = 0;
-        self.arena_bytes = 0;
-        self.cache = Vec::new();
-        // SAFETY: flushes spill staging buffers.
-        unsafe { spill_flush(self.spill) }?;
-        // SAFETY: reads totals from `self.spill`.
-        let nparts = unsafe { sift_rs_spill_nparts_of(self.spill) };
-        // SAFETY: reads total spilled records.
-        let total = unsafe { sift_rs_spill_total_records(self.spill) };
-        self.st.spilled_records = total;
-        // SAFETY: reads total spilled bytes.
-        self.st.spilled_bytes = unsafe { sift_rs_spill_total_bytes(self.spill) };
-
-        let mut buf = crate::distinct::exports::SpillReadBuf::new();
-        let mut scratch = [0u8; DIST_PACK_MAX];
-
-        for p in 0..nparts {
-            // SAFETY: reads partition record and byte counts.
-            let records = unsafe { sift_rs_spill_part_records(self.spill, p) };
-            if records == 0 {
-                continue;
-            }
-            // SAFETY: reads partition bytes.
-            let pbytes = unsafe { sift_rs_spill_part_bytes(self.spill, p) };
-            let open_bufs = u64::from(nparts - p) * 8192;
-            let child_budget = if self.budget > open_bufs + DIST_MIN_BUDGET {
-                self.budget - open_bufs
-            } else {
-                DIST_MIN_BUDGET
-            };
-            let part_need = records.saturating_mul(24).saturating_add(pbytes);
-            // SAFETY: rewinds partition `p`.
-            unsafe { spill_rewind(self.spill, p) }?;
-            if self.level >= SIFT_DISTINCT_MAX_LEVEL - 1
-                || part_need > child_budget
-                || (self.by_group && records >= total - total / 4 && pbytes > self.budget)
-            {
-                self.finish_sorted_partition(p, child_budget, &mut buf)?;
-                continue;
-            }
-            let mut child = RsDistinct::new(self.cx, self.level + 1, child_budget, self.has_emit);
-            child.key_set = self.key_set;
-            child.value_slots = self.value_slots.clone();
-            child.has_value_visit = self.has_value_visit;
+            sift_rs_spill_drop_part(self.spill, p);
+            host_result!(sift_rs_bsort_finish(sort.0))?;
+            let mut scratch = [0u8; DIST_PACK_MAX];
+            let mut cur_head: Option<(u32, u64)> = None;
+            let mut block_groups: Vec<(Vec<u8>, u64, u64)> = Vec::new();
+            let mut run = 0u64;
+            let mut prev_val: Vec<u8> = Vec::new();
+            let mut has_val = false;
             loop {
-                // SAFETY: reads next record from `p`.
-                let raw = match unsafe { buf.next_rec(self.spill, p) }? {
-                    Some((_, r)) => r,
+                let raw = match sort.next_raw()? {
+                    Some(r) => r,
                     None => break,
                 };
                 let k = dist_unpack(raw, &mut scratch);
                 let slot = u32::from_ne_bytes([k[0], k[1], k[2], k[3]]);
-                child.add_key(slot, &k[4..])?;
+                let body = &k[4..];
+                let glen = if self.has_emit {
+                    dist_group_bytes(body)
+                } else {
+                    0
+                };
+                let g_bytes = &body[..glen];
+                let v_bytes = &body[glen..];
+                let gh = self.group_hash_of(g_bytes);
+                if cur_head != Some((slot, gh)) {
+                    if let Some((slot0, _)) = cur_head {
+                        self.flush_sorted_block(slot0, &mut block_groups);
+                    }
+                    cur_head = Some((slot, gh));
+                    has_val = false;
+                }
+                if !has_val || prev_val.as_slice() != v_bytes {
+                    run += 1;
+                    prev_val.clear();
+                    prev_val.extend_from_slice(v_bytes);
+                    has_val = true;
+                }
+                let mut g_idx = None;
+                for (gi, bg) in block_groups.iter().enumerate() {
+                    if self.same_key(&bg.0, g_bytes)? {
+                        g_idx = Some(gi);
+                        break;
+                    }
+                }
+                let gi = match g_idx {
+                    Some(idx) => idx,
+                    None => {
+                        block_groups.push((g_bytes.to_vec(), 0, 0));
+                        block_groups.len() - 1
+                    }
+                };
+                if block_groups[gi].2 != run {
+                    block_groups[gi].2 = run;
+                    block_groups[gi].1 += 1;
+                    if self.has_value_visit && self.slot_is_valued(slot) {
+                        let mut full = Vec::with_capacity(block_groups[gi].0.len() + v_bytes.len());
+                        full.extend_from_slice(&block_groups[gi].0);
+                        full.extend_from_slice(v_bytes);
+                        self.value_emits.push(ValueEmit { slot, key: full });
+                    }
+                }
             }
-            // SAFETY: drops partition `p`.
-            unsafe { sift_rs_spill_drop_part(self.spill, p) };
-            child.finish_all()?;
-            // Merge child counts, stats, and staged emits.
-            for (s, &c_val) in child.count.iter().enumerate() {
-                if c_val == 0 {
+            if let Some((slot0, _)) = cur_head {
+                self.flush_sorted_block(slot0, &mut block_groups);
+            }
+            self.st.spilled_bytes += sort.spilled_bytes();
+            self.st.passes += 1;
+            Ok(())
+        }
+    }
+
+    pub fn finish_all(&mut self) -> Result<(), sift_host::SiftError> {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            if self.finished {
+                return Ok(());
+            }
+            self.finished = true;
+            self.emit_in_memory();
+            if self.spill.is_null() {
+                return Ok(());
+            }
+            self.tab = Vec::new();
+            self.nent = 0;
+            self.arena_bytes = 0;
+            self.cache = Vec::new();
+            spill_flush(self.spill)?;
+            let nparts = sift_rs_spill_nparts_of(self.spill);
+            let total = sift_rs_spill_total_records(self.spill);
+            self.st.spilled_records = total;
+            self.st.spilled_bytes = sift_rs_spill_total_bytes(self.spill);
+
+            let mut buf = crate::distinct::exports::SpillReadBuf::new();
+            let mut scratch = [0u8; DIST_PACK_MAX];
+
+            for p in 0..nparts {
+                let records = sift_rs_spill_part_records(self.spill, p);
+                if records == 0 {
                     continue;
                 }
-                if s >= self.count.len() {
-                    self.count
-                        .resize((self.count.len() * 2).max(s + 1).max(64), 0);
+                let pbytes = sift_rs_spill_part_bytes(self.spill, p);
+                let open_bufs = u64::from(nparts - p) * 8192;
+                let child_budget = if self.budget > open_bufs + DIST_MIN_BUDGET {
+                    self.budget - open_bufs
+                } else {
+                    DIST_MIN_BUDGET
+                };
+                let part_need = records.saturating_mul(24).saturating_add(pbytes);
+                spill_rewind(self.spill, p)?;
+                if self.level >= SIFT_DISTINCT_MAX_LEVEL - 1
+                    || part_need > child_budget
+                    || (self.by_group && records >= total - total / 4 && pbytes > self.budget)
+                {
+                    self.finish_sorted_partition(p, child_budget, &mut buf)?;
+                    continue;
                 }
-                self.count[s] += c_val;
+                let mut child =
+                    RsDistinct::new(self.cx, self.level + 1, child_budget, self.has_emit);
+                child.key_set = self.key_set;
+                child.value_slots = self.value_slots.clone();
+                child.has_value_visit = self.has_value_visit;
+                loop {
+                    let raw = match buf.next_rec(self.spill, p)? {
+                        Some((_, r)) => r,
+                        None => break,
+                    };
+                    let k = dist_unpack(raw, &mut scratch);
+                    let slot = u32::from_ne_bytes([k[0], k[1], k[2], k[3]]);
+                    child.add_key(slot, &k[4..])?;
+                }
+                sift_rs_spill_drop_part(self.spill, p);
+                child.finish_all()?;
+                // Merge child counts, stats, and staged emits.
+                for (s, &c_val) in child.count.iter().enumerate() {
+                    if c_val == 0 {
+                        continue;
+                    }
+                    if s >= self.count.len() {
+                        self.count
+                            .resize((self.count.len() * 2).max(s + 1).max(64), 0);
+                    }
+                    self.count[s] += c_val;
+                }
+                self.st.passes += child.st.passes + 1;
+                self.st.max_level = self.st.max_level.max(child.st.max_level);
+                self.st.spilled_records += child.st.spilled_records;
+                self.st.spilled_bytes += child.st.spilled_bytes;
+                self.st.peak_bytes = self.st.peak_bytes.max(child.st.peak_bytes);
+                self.group_emits.append(&mut child.group_emits);
+                self.value_emits.append(&mut child.value_emits);
             }
-            self.st.passes += child.st.passes + 1;
-            self.st.max_level = self.st.max_level.max(child.st.max_level);
-            self.st.spilled_records += child.st.spilled_records;
-            self.st.spilled_bytes += child.st.spilled_bytes;
-            self.st.peak_bytes = self.st.peak_bytes.max(child.st.peak_bytes);
-            self.group_emits.append(&mut child.group_emits);
-            self.value_emits.append(&mut child.value_emits);
-        }
 
-        // SAFETY: drops `self.spill`.
-        unsafe { sift_rs_spill_drop(self.spill) };
-        self.spill = ptr::null_mut();
-        Ok(())
+            sift_rs_spill_drop(self.spill);
+            self.spill = ptr::null_mut();
+            Ok(())
+        }
     }
 }

@@ -68,46 +68,39 @@ pub unsafe extern "C" fn sift_preagg_copy_sketches(
     len: u64,
     data: *mut SiftPartBuf,
 ) -> bool {
-    // SAFETY: `cd`, `sec`, `data` are valid per caller contract.
-    let c = unsafe { &*cd };
-    if c.nsketches == 0 {
-        return true;
-    }
-    // SAFETY: `sec` holds at least `size_of::<SiftPreaggSecHdr>()` readable bytes.
-    let hdr: SiftPreaggSecHdr = unsafe { super::read_pod(sec.cast::<u8>()) };
-    let sk_off = (c.cell_size() as usize)
-        - (c.cell_ndist() as usize + usize::from(c.nsketches)) * size_of::<SiftPreaggSketchRef>();
-    // SAFETY: `sk_off` lies inside the AoS cell at `group`.
-    // SAFETY: `data` is valid and writable.
-    let (sk_ptr, out) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let c = &*cd;
+        if c.nsketches == 0 {
+            return true;
+        }
+        let hdr: SiftPreaggSecHdr = super::read_pod(sec.cast::<u8>());
+        let sk_off = (c.cell_size() as usize)
+            - (c.cell_ndist() as usize + usize::from(c.nsketches))
+                * size_of::<SiftPreaggSketchRef>();
+        let (sk_ptr, out) = (
             group.byte_add(sk_off).cast::<SiftPreaggSketchRef>(),
             &mut *data,
-        )
-    };
-    for s in 0..usize::from(c.nsketches) {
-        // SAFETY: `s < c.nsketches`.
-        let r = unsafe { &mut *sk_ptr.add(s) };
-        if r.len == 0 {
-            continue;
-        }
-        let off = u64::from(r.off);
-        let rlen = u64::from(r.len);
-        if hdr.dist_off == 0 || !join_sec_within(hdr.dist_off, off, rlen, len) {
-            return false;
-        }
-        r.off = out.len as u32;
-        // SAFETY: `hdr.dist_off + off + rlen <= len` within `sec`.
-        let bytes = unsafe {
-            slice::from_raw_parts(
+        );
+        for s in 0..usize::from(c.nsketches) {
+            let r = &mut *sk_ptr.add(s);
+            if r.len == 0 {
+                continue;
+            }
+            let off = u64::from(r.off);
+            let rlen = u64::from(r.len);
+            if hdr.dist_off == 0 || !join_sec_within(hdr.dist_off, off, rlen, len) {
+                return false;
+            }
+            r.off = out.len as u32;
+            let bytes = slice::from_raw_parts(
                 sec.cast::<u8>().add((hdr.dist_off + off) as usize),
                 r.len as usize,
-            )
-        };
-        // SAFETY: `out` is valid.
-        let _ = unsafe { part_buf_append(out, bytes) };
+            );
+            let _ = part_buf_append(out, bytes);
+        }
+        true
     }
-    true
 }
 
 /// Checks whether a PAG2 section with per-cube `cell_bytes` and `dist_len` fits section limits.
@@ -171,17 +164,17 @@ pub unsafe fn sift_preagg_v2_cells_fit(
     dist: *const SiftPartBuf,
     ncells: u64,
 ) -> bool {
-    let nc = (ncubes.max(0) as usize).min(SIFT_PREAGG_MAX_CUBES);
-    let mut bytes = [0u64; SIFT_PREAGG_MAX_CUBES];
-    if nc > 0 && !cells.is_null() {
-        // SAFETY: `cells` holds `nc` entries.
-        let cs = unsafe { slice::from_raw_parts(cells, nc) };
-        for (dst, src) in bytes.iter_mut().zip(cs.iter()) {
-            *dst = src.len;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nc = (ncubes.max(0) as usize).min(SIFT_PREAGG_MAX_CUBES);
+        let mut bytes = [0u64; SIFT_PREAGG_MAX_CUBES];
+        if nc > 0 && !cells.is_null() {
+            let cs = slice::from_raw_parts(cells, nc);
+            for (dst, src) in bytes.iter_mut().zip(cs.iter()) {
+                *dst = src.len;
+            }
         }
+        let dlen = (*dist).len;
+        sift_preagg_v2_bytes_fit(ncubes, cube, ng, bytes.as_ptr(), dlen, ncells)
     }
-    // SAFETY: `dist` is valid.
-    let dlen = unsafe { (*dist).len };
-    // SAFETY: delegates to `sift_preagg_v2_bytes_fit`.
-    unsafe { sift_preagg_v2_bytes_fit(ncubes, cube, ng, bytes.as_ptr(), dlen, ncells) }
 }

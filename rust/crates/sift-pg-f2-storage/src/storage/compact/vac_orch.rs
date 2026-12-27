@@ -749,12 +749,8 @@ pub(crate) unsafe fn sift_rs_vac_policy_and_job(
     let (thr, sc) = resolve_compact_policy(raw_l0_threshold, raw_dead_scale, pct, 10);
     // SAFETY: output pointers checked non-null.
     unsafe {
-        if !l0_out.is_null() {
-            *l0_out = thr;
-        }
-        if !scale_out.is_null() {
-            *scale_out = sc;
-        }
+        sift_pg_base::guard::write_opt(l0_out, thr);
+        sift_pg_base::guard::write_opt(scale_out, sc);
         if !job_out.is_null() {
             *job_out = maint_job_of(maint_kind);
         }

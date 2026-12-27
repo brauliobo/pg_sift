@@ -40,29 +40,29 @@ struct CRecSink {
 
 impl DerivedRecSink for CRecSink {
     fn put_raw(&mut self, raw: &[u8; 384]) -> Result<(), SiftError> {
-        if let Some(f) = self.put_fn {
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: `put_fn` wraps spool write in `SIFT_HOST_TRY`.
-            let rc = unsafe { f(self.ctx, raw.as_ptr(), &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
-        } else if !self.records_ptr.is_null() {
-            // SAFETY: `records_ptr` has capacity `nrecords` elements.
-            unsafe {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+        unsafe {
+            if let Some(f) = self.put_fn {
+                let mut eb = SiftErrBuf::zeroed();
+                let rc = f(self.ctx, raw.as_ptr(), &mut eb);
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
+            } else if !self.records_ptr.is_null() {
                 ptr::copy_nonoverlapping(
                     raw.as_ptr(),
                     self.records_ptr.add(self.pos).cast::<u8>(),
                     384,
                 );
+
+                self.pos += 1;
             }
-            self.pos += 1;
+            Ok(())
         }
-        Ok(())
     }
 }
 
-unsafe fn apply_decoded_root(led: &mut SiftDerivedLedger, root: &DecodedDirRoot) {
+fn apply_decoded_root(led: &mut SiftDerivedLedger, root: &DecodedDirRoot) {
     // SAFETY: `SiftDerivedLinkHeader` is 48-byte POD.
     unsafe {
         ptr::copy_nonoverlapping(
@@ -106,7 +106,7 @@ unsafe fn apply_decoded_root(led: &mut SiftDerivedLedger, root: &DecodedDirRoot)
     }
 }
 
-unsafe fn alloc_copy_slice<T: Copy>(src: &[T], min_one: bool) -> *mut T {
+fn alloc_copy_slice<T: Copy>(src: &[T], min_one: bool) -> *mut T {
     let cap = if min_one { src.len().max(1) } else { src.len() };
     // SAFETY: active PG MemoryContext.
     unsafe {

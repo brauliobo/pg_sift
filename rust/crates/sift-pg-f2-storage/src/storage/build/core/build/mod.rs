@@ -174,117 +174,117 @@ pub(crate) fn check_host(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftErro
 
 /* Additional field accessors on CBuildPtr (offsets verified in probe_w11) */
 #[inline]
-unsafe fn b_rb(b: CBuildPtr) -> *mut *mut CRowBuf {
+fn b_rb(b: CBuildPtr) -> *mut *mut CRowBuf {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(304) }
 }
 #[inline]
-unsafe fn b_cells(b: CBuildPtr) -> *mut *mut CCell {
+fn b_cells(b: CBuildPtr) -> *mut *mut CCell {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(312) }
 }
 #[inline]
-unsafe fn b_elem(b: CBuildPtr) -> *mut *mut *mut CCell {
+fn b_elem(b: CBuildPtr) -> *mut *mut *mut CCell {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(320) }
 }
 #[inline]
-unsafe fn b_runcx(b: CBuildPtr) -> *mut *mut c_void {
+fn b_runcx(b: CBuildPtr) -> *mut *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(336) }
 }
 #[inline]
-unsafe fn b_rowcxt(b: CBuildPtr) -> *mut *mut c_void {
+fn b_rowcxt(b: CBuildPtr) -> *mut *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(344) }
 }
 #[inline]
-unsafe fn b_ended(b: CBuildPtr) -> *mut *mut CPendDelRec {
+fn b_ended(b: CBuildPtr) -> *mut *mut CPendDelRec {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(352) }
 }
 #[inline]
-unsafe fn b_nended(b: CBuildPtr) -> *mut c_int {
+fn b_nended(b: CBuildPtr) -> *mut c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(360) }
 }
 #[inline]
-unsafe fn b_capended(b: CBuildPtr) -> *mut c_int {
+fn b_capended(b: CBuildPtr) -> *mut c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(364) }
 }
 #[inline]
-unsafe fn b_written(b: CBuildPtr) -> *mut CPartDesc {
+fn b_written(b: CBuildPtr) -> *mut CPartDesc {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(368) }
 }
 #[inline]
-unsafe fn b_nwritten(b: CBuildPtr) -> *mut c_int {
+fn b_nwritten(b: CBuildPtr) -> *mut c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8168) }
 }
 #[inline]
-unsafe fn b_rows(b: CBuildPtr) -> *mut u64 {
+fn b_rows(b: CBuildPtr) -> *mut u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8184) }
 }
 #[inline]
-unsafe fn b_tick(b: CBuildPtr) -> *mut c_void {
+fn b_tick(b: CBuildPtr) -> *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8192) }
 }
 #[inline]
-unsafe fn b_unique(b: CBuildPtr) -> *mut *mut c_void {
+fn b_unique(b: CBuildPtr) -> *mut *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8200) }
 }
 #[inline]
-unsafe fn b_hand(b: CBuildPtr) -> *mut *mut CBuildHand {
+fn b_hand(b: CBuildPtr) -> *mut *mut CBuildHand {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8208) }
 }
 #[inline]
-unsafe fn b_gens(b: CBuildPtr) -> *mut *mut CBuildGens {
+fn b_gens(b: CBuildPtr) -> *mut *mut CBuildGens {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8216) }
 }
 #[inline]
-unsafe fn b_commit_lock(b: CBuildPtr) -> *mut *mut c_void {
+fn b_commit_lock(b: CBuildPtr) -> *mut *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8224) }
 }
 #[inline]
-unsafe fn b_range_gen_taken(b: CBuildPtr) -> *mut *mut bool {
+fn b_range_gen_taken(b: CBuildPtr) -> *mut *mut bool {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8232) }
 }
 #[inline]
-unsafe fn b_range(b: CBuildPtr) -> *mut c_int {
+fn b_range(b: CBuildPtr) -> *mut c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8244) }
 }
 #[inline]
-unsafe fn b_est_comp_bytes(b: CBuildPtr) -> *mut f64 {
+fn b_est_comp_bytes(b: CBuildPtr) -> *mut f64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8256) }
 }
 #[inline]
-unsafe fn b_presorted(b: CBuildPtr) -> *mut bool {
+fn b_presorted(b: CBuildPtr) -> *mut bool {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8288) }
 }
 #[inline]
-unsafe fn b_keys_cover_order(b: CBuildPtr) -> *mut bool {
+fn b_keys_cover_order(b: CBuildPtr) -> *mut bool {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8289) }
 }
 #[inline]
-unsafe fn b_tiny(b: CBuildPtr) -> *mut bool {
+fn b_tiny(b: CBuildPtr) -> *mut bool {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8290) }
 }
 #[inline]
-unsafe fn b_stage_stats(b: CBuildPtr) -> *mut c_void {
+fn b_stage_stats(b: CBuildPtr) -> *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8312) }
 }
@@ -398,7 +398,7 @@ unsafe fn sift_host_pg_mcxt_create_small(
     unsafe { crate::pg::externs::sift_host_pg_mcxt_create_small(parent, name, out, err) }
 }
 
-unsafe fn run_full(b: CBuildPtr) -> bool {
+fn run_full(b: CBuildPtr) -> bool {
     // SAFETY: `b` and `b.rb` are valid.
     unsafe {
         let rb = &**b_rb(b);
@@ -412,7 +412,7 @@ unsafe fn run_full(b: CBuildPtr) -> bool {
     }
 }
 
-unsafe fn write_ended(b: CBuildPtr) -> Result<(), SiftError> {
+fn write_ended(b: CBuildPtr) -> Result<(), SiftError> {
     // SAFETY: `b` is valid.
     unsafe {
         if *b_nended(b) > 0 {
@@ -456,7 +456,7 @@ unsafe fn commit_parts(b: CBuildPtr, parts: *const CPartDesc, n: c_int) -> Resul
     }
 }
 
-unsafe fn commit_written(b: CBuildPtr, ended: bool) -> Result<(), SiftError> {
+fn commit_written(b: CBuildPtr, ended: bool) -> Result<(), SiftError> {
     // SAFETY: `b` is valid.
     unsafe {
         let lock = *b_commit_lock(b);
@@ -479,7 +479,7 @@ unsafe fn commit_written(b: CBuildPtr, ended: bool) -> Result<(), SiftError> {
     }
 }
 
-unsafe fn hand_over(b: CBuildPtr) {
+fn hand_over(b: CBuildPtr) {
     // SAFETY: `b.hand` is non-null.
     unsafe {
         let nw = *b_nwritten(b) as usize;
@@ -493,7 +493,7 @@ unsafe fn hand_over(b: CBuildPtr) {
     }
 }
 
-unsafe fn next_gen(b: CBuildPtr) -> Result<u64, SiftError> {
+fn next_gen(b: CBuildPtr) -> Result<u64, SiftError> {
     // SAFETY: `b` is valid.
     unsafe {
         let gens = *b_gens(b);
@@ -513,7 +513,7 @@ unsafe fn next_gen(b: CBuildPtr) -> Result<u64, SiftError> {
     }
 }
 
-unsafe fn reset_rowbuf(b: CBuildPtr) -> Result<(), SiftError> {
+fn reset_rowbuf(b: CBuildPtr) -> Result<(), SiftError> {
     // SAFETY: `b` and `b.rb` are valid.
     unsafe {
         let freed = (**b_rb(b)).mem_bytes as usize;

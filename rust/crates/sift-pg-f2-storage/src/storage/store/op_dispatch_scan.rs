@@ -630,6 +630,7 @@ pub(super) fn lookup_index(
     lookup: *mut c_void,
     arg: *mut c_void,
 ) -> Result<*mut sift_abi::HostPendingIndex, SiftError> {
+    // SAFETY: records phase visit.
     unsafe { sift_f2st_phase_visit(1) };
     if lookup.is_null() {
         return Ok(ptr::null_mut());

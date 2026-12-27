@@ -50,9 +50,9 @@ pub(crate) unsafe fn sift_r3_host_verify_read_seg_extents(
     out_live_npages: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads segment header block and copies extents under `SIFT_HOST_TRY`.
-    match unsafe {
-        super::outputs(|(result_p2, result_u0, result_u1, result_u2)| {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match super::outputs(|(result_p2, result_u0, result_u1, result_u2)| {
             super::leaf_op::verify_seg_ext(
                 index.cast(),
                 s.cast_mut().cast(),
@@ -62,19 +62,17 @@ pub(crate) unsafe fn sift_r3_host_verify_read_seg_extents(
                 result_u2,
                 err,
             )
-        })
-    } {
-        Ok((result_p2, result_u0, result_u1, result_u2)) => {
-            // SAFETY: caller pointers are valid and writable.
-            unsafe {
+        }) {
+            Ok((result_p2, result_u0, result_u1, result_u2)) => {
                 *out_ext = result_p2.cast();
                 *out_n = result_u0 as u32;
                 *out_live_first = result_u1 as u32;
                 *out_live_npages = result_u2 as u32;
+
+                SiftStatus::Ok
             }
-            SiftStatus::Ok
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
 
@@ -150,9 +148,7 @@ pub(crate) unsafe fn sift_r3_host_verify_read_view(
 #[inline]
 pub(crate) unsafe fn sift_r3_host_verify_release_view(index: *mut HostRel, snap: *mut c_void) {
     // SAFETY: frees snapshot and unlocks maint page.
-    unsafe {
-        pg::sift_crt_pg_release_view(index.cast(), snap);
-    }
+    unsafe { pg::sift_crt_pg_release_view(index.cast(), snap) };
 }
 
 pub(crate) unsafe fn sift_r3_host_verify_dir_read(
@@ -171,9 +167,7 @@ pub(crate) unsafe fn sift_r3_host_verify_dir_read(
 #[inline]
 pub(crate) unsafe fn sift_r3_host_verify_dir_free(snap: *mut c_void) {
     // SAFETY: calls `sift_dir_free`.
-    unsafe {
-        super::leaf_q::verify_dir_free(snap);
-    }
+    unsafe { super::leaf_q::verify_dir_free(snap) };
 }
 
 #[repr(C)]
@@ -430,17 +424,13 @@ pub(crate) unsafe fn sift_r3_host_srun_resowner_enter(
 #[inline]
 pub(crate) unsafe fn sift_r3_host_srun_resowner_leave(old: *mut c_void) {
     // SAFETY: restores `CurrentResourceOwner`.
-    unsafe {
-        super::leaf_q::resowner_leave(old);
-    }
+    unsafe { super::leaf_q::resowner_leave(old) };
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_srun_resowner_release(owner: *mut c_void) {
     // SAFETY: releases and deletes ResourceOwner.
-    unsafe {
-        super::leaf_q::resowner_release(owner);
-    }
+    unsafe { super::leaf_q::resowner_release(owner) };
 }
 
 pub(crate) unsafe fn sift_r3_host_srun_buffile_create(
@@ -488,9 +478,7 @@ pub(crate) unsafe fn sift_r3_host_srun_buffile_read_exact(
 #[inline]
 pub(crate) unsafe fn sift_r3_host_srun_buffile_close_quiet(file: *mut c_void) {
     // SAFETY: closes BufFile ignoring errors.
-    unsafe {
-        super::leaf_q::buffile_close_quiet(file);
-    }
+    unsafe { super::leaf_q::buffile_close_quiet(file) };
 }
 
 pub(crate) unsafe fn sift_r3_host_srun_test_phase(
@@ -504,37 +492,37 @@ pub(crate) unsafe fn sift_r3_host_srun_test_phase(
 // ---- MetaPeek host adapters & direct C-ABI exports ----
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_meta_major_memo_slot() -> usize {
+pub(crate) fn sift_r3_host_meta_major_memo_slot() -> usize {
     unsafe { pg::sift_crt_pg_memo_slot() as usize }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_meta_base_size() -> u32 {
+pub(crate) fn sift_r3_host_meta_base_size() -> u32 {
     unsafe { pg::sift_crt_pg_meta_size() as u32 }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_meta_module_version() -> *const c_char {
+pub(crate) fn sift_r3_host_meta_module_version() -> *const c_char {
     unsafe { (pg::sift_crt_pg_module_version() as usize as *mut c_void).cast() }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_meta_new_format_journal() -> bool {
+pub(crate) fn sift_r3_host_meta_new_format_journal() -> bool {
     unsafe { super::pg_syms::sift_new_format_journal }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_meta_test_create_f1() -> bool {
-    unsafe { super::leaf_q::meta_test_f1() != 0 }
+pub(crate) fn sift_r3_host_meta_test_create_f1() -> bool {
+    super::leaf_q::meta_test_f1() != 0
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_meta_format_version() -> i32 {
+pub(crate) fn sift_r3_host_meta_format_version() -> i32 {
     unsafe { super::pg_syms::sift_format_version }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_meta_format_write_ceiling() -> i32 {
+pub(crate) fn sift_r3_host_meta_format_write_ceiling() -> i32 {
     unsafe { super::pg_syms::sift_format_write_ceiling }
 }
 

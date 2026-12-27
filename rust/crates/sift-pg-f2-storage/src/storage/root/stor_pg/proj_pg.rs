@@ -93,11 +93,11 @@ unsafe fn derived_proj_spec_inner(
     spec.all_columns = ri.i32s[7] != 0;
 
     let mut expr_r = SiftF2StorReq::default().with_i32s([6, 1]).p(0, index);
-    unsafe { st_op_res(7, &mut expr_r)? };
+    st_op_res(7, &mut expr_r)?;
     let has_exprs = expr_r.i32s[2] != 0;
 
     let mut pred_r = SiftF2StorReq::default().with_i32s([6, 2]).p(0, index);
-    unsafe { st_op_res(7, &mut pred_r)? };
+    st_op_res(7, &mut pred_r)?;
     let pred_ok = pred_r.i32s[2] != 0;
 
     let max_order =
@@ -182,7 +182,7 @@ unsafe fn derived_proj_spec_inner(
             let mut br = SiftF2StorReq::default()
                 .with_i32s([5, 6, bit])
                 .p(0, base.required);
-            unsafe { st_fast(1, &mut br) };
+            st_fast(1, &mut br);
             bit = br.i32s[1];
             if bit < 0 {
                 break;
@@ -305,7 +305,7 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
             let mut br =
                 crate::f2::storage::root::stor_pg::st_req(8, 10, ptr::null_mut(), ptr::null_mut());
             br.i32s[2] = att;
-            unsafe { st_fast(2, &mut br) };
+            st_fast(2, &mut br);
             bloom |= br.u64s[0];
         }
     }
@@ -396,7 +396,7 @@ pub unsafe extern "C" fn sift_rs_proj_hash_options_cb(index: *mut HostRel, spec_
     let mut r = SiftF2StorReq::default()
         .with_i32s([8, s.len() as i32, 1])
         .ptrs((s.as_ptr().cast_mut(), spec_si));
-    let _ = unsafe { st_op_res(2, &mut r) };
+    let _ = st_op_res(2, &mut r);
 }
 
 pub unsafe fn sift_proj_host_store_ncols(
@@ -464,7 +464,7 @@ pub unsafe fn sift_r3_pa_spool_new_try(
     let mut r = SiftF2StorReq::default()
         .with_i32s([14, 0])
         .with_u64s([budget]);
-    unsafe { crate::storage::root::stor_pg::st_op_res(4, &mut r) }?;
+    crate::storage::root::stor_pg::st_op_res(4, &mut r)?;
 
     *out = r.p[0];
 
@@ -480,7 +480,7 @@ pub unsafe fn sift_r3_pa_spool_write_try(
         .with_i32s([14, 1])
         .ptrs((sp, data.cast_mut()))
         .with_u64s([len as u64]);
-    unsafe { crate::storage::root::stor_pg::st_op_res(4, &mut r) }
+    crate::storage::root::stor_pg::st_op_res(4, &mut r)
 }
 
 pub unsafe fn sift_r3_pa_spool_read_try(
@@ -492,17 +492,17 @@ pub unsafe fn sift_r3_pa_spool_read_try(
         .with_i32s([14, 2])
         .ptrs((sp, dst))
         .with_u64s([len as u64]);
-    unsafe { crate::storage::root::stor_pg::st_op_res(4, &mut r) }
+    crate::storage::root::stor_pg::st_op_res(4, &mut r)
 }
 
 pub unsafe fn sift_r3_pa_spool_rewind_try(sp: *mut c_void) -> Result<(), SiftError> {
     let mut r = SiftF2StorReq::default().with_i32s([14, 3]).p(0, sp);
-    unsafe { crate::storage::root::stor_pg::st_op_res(4, &mut r) }
+    crate::storage::root::stor_pg::st_op_res(4, &mut r)
 }
 
 pub unsafe fn sift_r3_pa_spool_close(sp: *mut c_void) {
     let mut r = SiftF2StorReq::default().with_i32s([8, 7]).p(0, sp);
-    unsafe { st_fast(2, &mut r) };
+    st_fast(2, &mut r);
 }
 
 #[allow(clippy::too_many_arguments)]

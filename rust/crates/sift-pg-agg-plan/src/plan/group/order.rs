@@ -78,39 +78,37 @@ unsafe fn expr_of(
 }
 
 unsafe fn sort_begin(o: &mut SiftAggOrder, eb: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `o.spec` is valid for query lifetime.
-    let spec = unsafe { &*o.spec };
-    let nord = (spec.nord.max(0) as usize).min(SIFT_AGG_MAX_TOPK_ITEMS);
-    let mut att = [0i16; SIFT_AGG_MAX_TOPK_ITEMS];
-    let mut op = [0u32; SIFT_AGG_MAX_TOPK_ITEMS];
-    let mut coll = [0u32; SIFT_AGG_MAX_TOPK_ITEMS];
-    let mut nf = [false; SIFT_AGG_MAX_TOPK_ITEMS];
-    let mut has_expr = [false; SIFT_AGG_MAX_TOPK_ITEMS];
-    let mut ord_pos = [0i32; SIFT_AGG_MAX_TOPK_ITEMS];
-    for i in 0..nord {
-        let ex = match unsafe { expr_of(spec, i, eb) } {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
-        has_expr[i] = !ex.is_null();
-        ord_pos[i] = spec.ord[i].pos;
-        op[i] = spec.ord[i].sortop;
-        coll[i] = spec.ord[i].collid;
-        nf[i] = spec.ord[i].nulls_first;
-    }
-    group_order_sort_attnos(
-        o.natts,
-        &has_expr[..nord],
-        &ord_pos[..nord],
-        &mut att[..nord],
-    );
-    // SAFETY: reads `work_mem` and `bsort_bytes` limit.
-    let lim = unsafe { sift_host_limit_get(c"bsort_bytes".as_ptr(), (MAX_ALLOC_SIZE / 4) as i64) };
-    // SAFETY: reads PG `work_mem`.
-    let wm = unsafe { ord_work_mem_bytes() as u64 };
-    let budget = wm.min(lim.max(0) as u64);
-    // SAFETY: starts tuple block sort directly in Rust.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let spec = &*o.spec;
+        let nord = (spec.nord.max(0) as usize).min(SIFT_AGG_MAX_TOPK_ITEMS);
+        let mut att = [0i16; SIFT_AGG_MAX_TOPK_ITEMS];
+        let mut op = [0u32; SIFT_AGG_MAX_TOPK_ITEMS];
+        let mut coll = [0u32; SIFT_AGG_MAX_TOPK_ITEMS];
+        let mut nf = [false; SIFT_AGG_MAX_TOPK_ITEMS];
+        let mut has_expr = [false; SIFT_AGG_MAX_TOPK_ITEMS];
+        let mut ord_pos = [0i32; SIFT_AGG_MAX_TOPK_ITEMS];
+        for i in 0..nord {
+            let ex = match expr_of(spec, i, eb) {
+                Ok(p) => p,
+                Err(st) => return st,
+            };
+            has_expr[i] = !ex.is_null();
+            ord_pos[i] = spec.ord[i].pos;
+            op[i] = spec.ord[i].sortop;
+            coll[i] = spec.ord[i].collid;
+            nf[i] = spec.ord[i].nulls_first;
+        }
+        group_order_sort_attnos(
+            o.natts,
+            &has_expr[..nord],
+            &ord_pos[..nord],
+            &mut att[..nord],
+        );
+        let lim = sift_host_limit_get(c"bsort_bytes".as_ptr(), (MAX_ALLOC_SIZE / 4) as i64);
+        let wm = ord_work_mem_bytes() as u64;
+        let budget = wm.min(lim.max(0) as u64);
+
         sift_rs_bsort_begin_tuple(
             o.cx.cast(),
             o.desc,
@@ -136,55 +134,46 @@ unsafe fn sort_groups(
     is_band: bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: begins block sort in `o.cx`.
-    st_try!(unsafe { sort_begin(o, eb) });
-    let mut context = core::ptr::null_mut();
-    // SAFETY: `sift_apc_rank_cxt_new` creates an AllocSet context under `SIFT_HOST_TRY`.
-    st_try!(unsafe {
-        sift_apc_rank_cxt_new(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        st_try!(sort_begin(o, eb));
+        let mut context = core::ptr::null_mut();
+        st_try!(sift_apc_rank_cxt_new(
             o.cx.cast(),
             c"sift agg group order row".as_ptr(),
             &mut context,
             eb,
-        )
-    });
-    let row_cx = context;
-    // SAFETY: `o.spec` is valid.
-    let nord = unsafe { (*o.spec).nord };
-    let mut st;
-    loop {
-        let mut io = CTgvIo::default();
-        io.p[0] = row_cx;
-        io.p[1] = slot;
-        io.p[2] = o.in_slot;
-        io.p[3] = o.econtext.cast();
-        io.p[4] = o.expr.as_ptr().cast_mut().cast();
-        io.p[5] = arg;
-        io.i[0] = i64::from(o.natts);
-        io.i[1] = i64::from(nord);
-        io.u[0] = next.map_or(0, |f| f as usize as u64);
-        io.b[0] = is_band;
-        // SAFETY: evaluates next group + order expressions into `o.in_slot` inside `SIFT_HOST_TRY`.
-        st = unsafe { vector_leaf(VX_OP_GROUP_ORDER_STEP, &mut io, eb) };
-        if st != SiftStatus::Ok || !io.b[1] {
-            break;
+        ));
+        let row_cx = context;
+        let nord = (*o.spec).nord;
+        let mut st;
+        loop {
+            let mut io = CTgvIo::default();
+            io.p[0] = row_cx;
+            io.p[1] = slot;
+            io.p[2] = o.in_slot;
+            io.p[3] = o.econtext.cast();
+            io.p[4] = o.expr.as_ptr().cast_mut().cast();
+            io.p[5] = arg;
+            io.i[0] = i64::from(o.natts);
+            io.i[1] = i64::from(nord);
+            io.u[0] = next.map_or(0, |f| f as usize as u64);
+            io.b[0] = is_band;
+            st = vector_leaf(VX_OP_GROUP_ORDER_STEP, &mut io, eb);
+            if st != SiftStatus::Ok || !io.b[1] {
+                break;
+            }
+            st = sift_rs_bsort_put_slot(o.sort, o.in_slot.cast(), eb);
+            if st != SiftStatus::Ok {
+                break;
+            }
+            o.groups += 1;
+            mcxt_reset(row_cx);
         }
-        // SAFETY: puts virtual slot into block sort.
-        st = unsafe { sift_rs_bsort_put_slot(o.sort, o.in_slot.cast(), eb) };
-        if st != SiftStatus::Ok {
-            break;
-        }
-        o.groups += 1;
-        // SAFETY: resets per-group scratch context.
-        unsafe { mcxt_reset(row_cx) };
+        mcxt_delete(row_cx);
+        sift_pg_base::try_status!(st);
+        sift_rs_bsort_finish(o.sort, eb)
     }
-    // SAFETY: deletes per-group scratch context.
-    unsafe { mcxt_delete(row_cx) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    // SAFETY: finishes block sort.
-    unsafe { sift_rs_bsort_finish(o.sort, eb) }
 }
 
 /// Runs ordered group sorting (`sift_agg_order_run`).
@@ -415,46 +404,43 @@ unsafe fn explain_groups_inner(
     es: *mut PgExplainState,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if o.is_null() {
-        return SiftStatus::Ok;
-    }
-    let mut em = CTgvIo::default();
-    em.p[0] = es.cast();
-    // SAFETY: queries `es->analyze` and `es->format`.
-    st_try!(unsafe { vector_leaf(VX_OP_EXPLAIN_META, &mut em, eb) });
-    if !em.b[0] {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `o` and `spec` are valid.
-    let (ord, sp) = unsafe { (&*o, &*spec) };
-    if !ord.sweep.is_null() {
-        spills = ord.spills;
-    }
-    if !em.b[1] {
-        if ord.sweep.is_null() && !ord.sort.is_null() && unsafe { sift_bsort_spilled(ord.sort) } {
-            // SAFETY: reads block sort stats.
-            let st = unsafe { &*sift_bsort_stats(ord.sort) };
-            let pairs: [(&core::ffi::CStr, u64); 12] = [
-                (c"Sort Initial Runs", u64::from(st.initial_runs)),
-                (c"Sort Peak Headers", u64::from(st.peak_headers)),
-                (c"Sort Fan-in", u64::from(st.fan)),
-                (c"Sort Budget", st.budget),
-                (c"Sort Peak Bytes", st.peak_bytes),
-                (c"Sort Input Buffer", st.input_buffer),
-                (c"Sort Run Comparisons", st.run_comparisons),
-                (c"Sort Merge Comparisons", st.merge_comparisons),
-                (c"Sort Merge Rows", st.merge_rows),
-                (c"Sort Run Bytes", st.run_bytes),
-                (c"Sort Bytes Written", st.written),
-                (c"Sort Bytes Read", st.read),
-            ];
-            for (lbl, val) in pairs {
-                // SAFETY: emits EXPLAIN UInteger property.
-                st_try!(unsafe { explain_uint(es, lbl.as_ptr(), ptr::null(), val, eb) });
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if o.is_null() {
+            return SiftStatus::Ok;
         }
-        // SAFETY: emits structured group-order EXPLAIN properties in exact order.
-        unsafe {
+        let mut em = CTgvIo::default();
+        em.p[0] = es.cast();
+        st_try!(vector_leaf(VX_OP_EXPLAIN_META, &mut em, eb));
+        if !em.b[0] {
+            return SiftStatus::Ok;
+        }
+        let (ord, sp) = (&*o, &*spec);
+        if !ord.sweep.is_null() {
+            spills = ord.spills;
+        }
+        if !em.b[1] {
+            if ord.sweep.is_null() && !ord.sort.is_null() && sift_bsort_spilled(ord.sort) {
+                let st = &*sift_bsort_stats(ord.sort);
+                let pairs: [(&core::ffi::CStr, u64); 12] = [
+                    (c"Sort Initial Runs", u64::from(st.initial_runs)),
+                    (c"Sort Peak Headers", u64::from(st.peak_headers)),
+                    (c"Sort Fan-in", u64::from(st.fan)),
+                    (c"Sort Budget", st.budget),
+                    (c"Sort Peak Bytes", st.peak_bytes),
+                    (c"Sort Input Buffer", st.input_buffer),
+                    (c"Sort Run Comparisons", st.run_comparisons),
+                    (c"Sort Merge Comparisons", st.merge_comparisons),
+                    (c"Sort Merge Rows", st.merge_rows),
+                    (c"Sort Run Bytes", st.run_bytes),
+                    (c"Sort Bytes Written", st.written),
+                    (c"Sort Bytes Read", st.read),
+                ];
+                for (lbl, val) in pairs {
+                    st_try!(explain_uint(es, lbl.as_ptr(), ptr::null(), val, eb));
+                }
+            }
+
             for (lbl, val, is_int) in [
                 (c"Groups Sorted".as_ptr(), ord.groups, false),
                 (c"Group Sort Key Count".as_ptr(), sp.nord as u64, true),
@@ -474,11 +460,9 @@ unsafe fn explain_groups_inner(
             }
             return SiftStatus::Ok;
         }
-    }
-    let mut line = group_order_explain_text(ord.groups, sp.nord, ord.batches, spills);
-    line.push('\0');
-    // SAFETY: `line` is NUL-terminated.
-    unsafe {
+        let mut line = group_order_explain_text(ord.groups, sp.nord, ord.batches, spills);
+        line.push('\0');
+
         explain_text(
             es,
             c"Group Order".as_ptr(),

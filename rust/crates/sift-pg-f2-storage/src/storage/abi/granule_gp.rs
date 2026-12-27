@@ -538,37 +538,30 @@ pub unsafe fn host_colz_compress(
     dst: *mut c_void,
     dst_cap: usize,
 ) -> usize {
-    let mut out_len = 0usize;
-    let mut eb = SiftErrBuf::zeroed();
-    let st = match alg as u8 {
-        SIFT_CC_ALG_LZ4 => {
-            // SAFETY: caller guarantees valid non-overlapping `src` and `dst` buffers.
-            unsafe {
-                crate::c_host::sift_host_lz4_compress(
-                    src.cast(),
-                    src_len,
-                    dst.cast(),
-                    dst_cap,
-                    &mut out_len,
-                    &mut eb,
-                )
-            }
-        }
-        SIFT_CC_ALG_ZSTD => {
-            // SAFETY: caller guarantees valid non-overlapping `src` and `dst` buffers.
-            unsafe {
-                crate::c_host::sift_host_zstd_compress(
-                    src.cast(),
-                    src_len,
-                    level,
-                    dst.cast(),
-                    dst_cap,
-                    &mut out_len,
-                    &mut eb,
-                )
-            }
-        }
-        _ => return 0,
-    };
-    if st.is_ok() { out_len } else { 0 }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut out_len = 0usize;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = match alg as u8 {
+            SIFT_CC_ALG_LZ4 => crate::c_host::sift_host_lz4_compress(
+                src.cast(),
+                src_len,
+                dst.cast(),
+                dst_cap,
+                &mut out_len,
+                &mut eb,
+            ),
+            SIFT_CC_ALG_ZSTD => crate::c_host::sift_host_zstd_compress(
+                src.cast(),
+                src_len,
+                level,
+                dst.cast(),
+                dst_cap,
+                &mut out_len,
+                &mut eb,
+            ),
+            _ => return 0,
+        };
+        if st.is_ok() { out_len } else { 0 }
+    }
 }

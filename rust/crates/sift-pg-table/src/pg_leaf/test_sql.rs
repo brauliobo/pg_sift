@@ -344,7 +344,7 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
             let indexes = oio.p1.cast::<*mut c_void>();
             let stats = oio.p2.cast::<*mut c_void>();
             let fx = CFullTransactionId { value: oldest };
-            let seen: CVmOrphanSeen = unsafe { zeroed() };
+            let seen: CVmOrphanSeen = CVmOrphanSeen::default();
             let complete = unsafe {
                 sift_tbl_vm_vacuum_opts(
                     rel,
@@ -522,79 +522,77 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
     out_bytes: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            let rel = test_open_rel(oid, 6, true)?;
-            let res = (|| -> Result<i64, sift_host::SiftError> {
-                let old_x = crate::pg_leaf::vm_oldest_xid(rel)?;
-                let horizon = xid_fxid_at(unsafe { sift_r3_host_read_next_fxid() }, old_x as u32);
-                let outer = unsafe { sift_r3_mcxt_current() };
-                let work = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                    sift_f2s3_chk_mcxt_create_try(c"sift delta partition".as_ptr(), output, eb)
-                })?;
-                let meta = crate::pg_leaf::read_col_meta(rel)?;
-                let (entries, _) = if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
-                    (Vec::new(), 0)
-                } else {
-                    collect_range_inner(
-                        rel,
-                        meta.partdir_root_blk,
-                        meta.partdir_level as u16,
-                        None,
-                        None,
-                        false,
-                    )?
-                };
-                let mut bytes = 0i64;
-                let run = (|| -> Result<(), sift_host::SiftError> {
-                    for e in &entries {
-                        let ce: CSiftPartitionEntry =
-                            unsafe { core::ptr::read(ptr::from_ref(e).cast()) };
-                        unsafe { sift_r3_mcxt_switch(work) };
-                        if do_gc {
-                            let mut gc = crate::cd::fold::CSiftColDeltaGc::default();
-                            let r = unsafe {
-                                sift_rs_col_delta_gc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                let rel = test_open_rel(oid, 6, true)?;
+                let res = (|| -> Result<i64, sift_host::SiftError> {
+                    let old_x = crate::pg_leaf::vm_oldest_xid(rel)?;
+                    let horizon = xid_fxid_at(sift_r3_host_read_next_fxid(), old_x as u32);
+                    let outer = sift_r3_mcxt_current();
+                    let work = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                        sift_f2s3_chk_mcxt_create_try(c"sift delta partition".as_ptr(), output, eb)
+                    })?;
+                    let meta = crate::pg_leaf::read_col_meta(rel)?;
+                    let (entries, _) = if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
+                        (Vec::new(), 0)
+                    } else {
+                        collect_range_inner(
+                            rel,
+                            meta.partdir_root_blk,
+                            meta.partdir_level as u16,
+                            None,
+                            None,
+                            false,
+                        )?
+                    };
+                    let mut bytes = 0i64;
+                    let run = (|| -> Result<(), sift_host::SiftError> {
+                        for e in &entries {
+                            let ce: CSiftPartitionEntry = core::ptr::read(ptr::from_ref(e).cast());
+                            sift_r3_mcxt_switch(work);
+                            if do_gc {
+                                let mut gc = crate::cd::fold::CSiftColDeltaGc::default();
+                                let r = sift_rs_col_delta_gc(
                                     rel,
                                     ce.part_id,
                                     ce.key_lo.as_ptr(),
                                     horizon,
                                     &mut gc,
-                                )
-                            };
-                            unsafe {
+                                );
+
                                 sift_r3_mcxt_switch(outer);
                                 pg_mcxt_reset(work);
-                            }
-                            r?;
-                            bytes += gc.bytes_written as i64;
-                        } else {
-                            let b = unsafe {
-                                sift_tbl_cd_test_classify_entry(
+
+                                r?;
+                                bytes += gc.bytes_written as i64;
+                            } else {
+                                let b = sift_tbl_cd_test_classify_entry(
                                     rel,
                                     ptr::from_ref(&ce).cast(),
                                     CFullTransactionId { value: horizon },
-                                )
-                            };
-                            unsafe {
+                                );
+
                                 sift_r3_mcxt_switch(outer);
                                 pg_mcxt_reset(work);
+
+                                bytes = bytes.max(b);
                             }
-                            bytes = bytes.max(b);
                         }
-                    }
-                    Ok(())
+                        Ok(())
+                    })();
+                    pg_mcxt_delete(work);
+                    run?;
+                    let _ = SIFT_BOUND_BYTES;
+                    Ok(bytes)
                 })();
-                unsafe { pg_mcxt_delete(work) };
-                run?;
-                let _ = SIFT_BOUND_BYTES;
-                Ok(bytes)
-            })();
-            test_close_rel(rel, 6);
-            unsafe { *out_bytes = res? };
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+                test_close_rel(rel, 6);
+                *out_bytes = res?;
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 
@@ -606,47 +604,47 @@ pub unsafe extern "C" fn sift_rs_test_tbl_par_scan_run(
     out_val: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            let rel = test_open_rel(oid, 1, false)?;
-            let res = (|| -> Result<i64, sift_host::SiftError> {
-                let s = unsafe { core::ffi::CStr::from_ptr(step) }
-                    .to_str()
-                    .unwrap_or("");
-                let mut w = crate::pg_leaf::scan::CSiftScanWork::default();
-                sift_rs_test_last_scan_work(&mut w);
-                let val = match s {
-                    "estimate" => {
-                        let est = unsafe { sift_tbl_f2_parallelscan_estimate(rel) };
-                        LAST_PAR_BYTES.store(est, Ordering::Relaxed);
-                        est as i64
-                    }
-                    "initialize" => {
-                        let est = LAST_PAR_BYTES.load(Ordering::Relaxed);
-                        let mut buf = vec![0u8; est.max(8)];
-                        let got = unsafe {
-                            sift_tbl_f2_parallelscan_initialize(rel, buf.as_mut_ptr().cast())
-                        };
-                        got as i64
-                    }
-                    "directory_pages" => w.directory_pages as i64,
-                    "source_pages" => w.source_pages as i64,
-                    "peak" => w.peak as i64,
-                    "plan_window" => plan_window,
-                    "plan_peak" => LAST_PLAN_PEAK.load(Ordering::Relaxed) as i64,
-                    _ => {
-                        return Err(sift_host::SiftError::InvalidParam {
-                            msg: format!("sift._test_tbl_par_scan: unknown step \"{s}\""),
-                        });
-                    }
-                };
-                Ok(val)
-            })();
-            test_close_rel(rel, 1);
-            unsafe { *out_val = res? };
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        {
+            let _f = || {
+                let rel = test_open_rel(oid, 1, false)?;
+                let res = (|| -> Result<i64, sift_host::SiftError> {
+                    let s = core::ffi::CStr::from_ptr(step).to_str().unwrap_or("");
+                    let mut w = crate::pg_leaf::scan::CSiftScanWork::default();
+                    sift_rs_test_last_scan_work(&mut w);
+                    let val = match s {
+                        "estimate" => {
+                            let est = sift_tbl_f2_parallelscan_estimate(rel);
+                            LAST_PAR_BYTES.store(est, Ordering::Relaxed);
+                            est as i64
+                        }
+                        "initialize" => {
+                            let est = LAST_PAR_BYTES.load(Ordering::Relaxed);
+                            let mut buf = vec![0u8; est.max(8)];
+                            let got =
+                                sift_tbl_f2_parallelscan_initialize(rel, buf.as_mut_ptr().cast());
+                            got as i64
+                        }
+                        "directory_pages" => w.directory_pages as i64,
+                        "source_pages" => w.source_pages as i64,
+                        "peak" => w.peak as i64,
+                        "plan_window" => plan_window,
+                        "plan_peak" => LAST_PLAN_PEAK.load(Ordering::Relaxed) as i64,
+                        _ => {
+                            return Err(sift_host::SiftError::InvalidParam {
+                                msg: format!("sift._test_tbl_par_scan: unknown step \"{s}\""),
+                            });
+                        }
+                    };
+                    Ok(val)
+                })();
+                test_close_rel(rel, 1);
+                *out_val = res?;
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
 

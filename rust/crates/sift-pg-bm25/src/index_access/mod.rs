@@ -170,28 +170,28 @@ pub(crate) unsafe fn register_box_drop<T>(
     mcxt: *mut HostMemCtx,
     val: Box<T>,
 ) -> Result<*mut T, SiftError> {
-    unsafe extern "C" fn drop_boxed<T>(p: *mut c_void) {
-        if !p.is_null() {
-            // SAFETY: `p` was created via `Box::into_raw`.
-            drop(unsafe { Box::from_raw(p.cast::<T>()) });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        unsafe extern "C" fn drop_boxed<T>(p: *mut c_void) {
+            if !p.is_null() {
+                // SAFETY: `p` was created via `Box::into_raw`.
+                drop(unsafe { Box::from_raw(p.cast::<T>()) });
+            }
         }
-    }
-    let raw = Box::into_raw(val);
-    let mut slot = core::ptr::null_mut();
-    let res = unsafe {
-        sift_pg_base::host_result!(host_system::bm25a_rs_own_try(
+        let raw = Box::into_raw(val);
+        let mut slot = core::ptr::null_mut();
+        let res = sift_pg_base::host_result!(host_system::bm25a_rs_own_try(
             mcxt,
             raw.cast::<c_void>(),
             drop_boxed::<T>,
             &mut slot
-        ))
-    };
-    if let Err(e) = res {
-        // SAFETY: registration failed before PG took ownership; reclaim `raw`.
-        drop(unsafe { Box::from_raw(raw) });
-        return Err(e);
+        ));
+        if let Err(e) = res {
+            drop(Box::from_raw(raw));
+            return Err(e);
+        }
+        Ok(raw)
     }
-    Ok(raw)
 }
 
 /// Helper to raise a formatted PG error via `SIFT_HOST_TRY` preserving exact PG errcode/detail/hint.

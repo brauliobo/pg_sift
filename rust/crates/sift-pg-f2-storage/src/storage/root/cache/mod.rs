@@ -176,7 +176,7 @@ unsafe fn sync_lifecycle(s: *mut CSiftPlanSnapshot, st: &CPlanViewState) {
     sr.card_old = st.first_retired_card;
 }
 
-unsafe fn run_plan_actions(acts: &[CPlanCtxAction]) {
+fn run_plan_actions(acts: &[CPlanCtxAction]) {
     for a in acts {
         if a.kind == SIFT_PLAN_ACT_ADOPT_IN {
             // SAFETY: adopts child context into parent.
@@ -188,9 +188,8 @@ unsafe fn run_plan_actions(acts: &[CPlanCtxAction]) {
     }
 }
 
-unsafe fn apply_plan_actions(acts: &[CPlanCtxAction], mut more: bool) {
-    // SAFETY: applies initial batch then drains remaining.
-    unsafe { run_plan_actions(acts) };
+fn apply_plan_actions(acts: &[CPlanCtxAction], mut more: bool) {
+    run_plan_actions(acts);
     let mut extra = [CPlanCtxAction {
         kind: 0,
         child: ptr::null_mut(),
@@ -200,7 +199,7 @@ unsafe fn apply_plan_actions(acts: &[CPlanCtxAction], mut more: bool) {
         let m = unsafe {
             sift_rs_plan_cache_drain_actions(extra.as_mut_ptr(), SIFT_PLAN_ACT_BATCH, &mut more)
         };
-        unsafe { run_plan_actions(&extra[..m]) };
+        run_plan_actions(&extra[..m]);
     }
 }
 
@@ -247,7 +246,7 @@ unsafe fn lifecycle_step(s: *mut CSiftPlanSnapshot, id: u64, retire: bool) -> bo
     } else {
         unsafe { sync_lifecycle(s, &st) };
     }
-    unsafe { apply_plan_actions(&acts[..n], more) };
+    apply_plan_actions(&acts[..n], more);
     flag
 }
 
@@ -271,7 +270,7 @@ unsafe extern "C" fn snap_card_release_cb(arg: *mut c_void) {
     let n = unsafe {
         sift_rs_plan_cache_on_context_deleted(id, acts.as_mut_ptr(), SIFT_PLAN_ACT_BATCH, &mut more)
     };
-    unsafe { apply_plan_actions(&acts[..n], more) };
+    apply_plan_actions(&acts[..n], more);
 }
 
 unsafe extern "C" fn unpin_cb(arg: *mut c_void) {
@@ -352,7 +351,7 @@ pub unsafe extern "C" fn sift_f2s3_cache_bytes_rs(_ctx: *mut c_void) -> usize {
     unsafe { sift_cache_cx_bytes(cx) }
 }
 
-pub(crate) unsafe fn ensure_cache_init() -> Result<*mut sift_abi::HostMemCtx, SiftError> {
+pub(crate) fn ensure_cache_init() -> Result<*mut sift_abi::HostMemCtx, SiftError> {
     let (mut cx, dir_cx) = CACHE.with(|c| {
         let st = c.borrow();
         (st.cache_cx, st.dir_cx)
@@ -416,21 +415,21 @@ pub unsafe fn sift_plan_card_replace(
     s: *mut CSiftPlanSnapshot,
     card_cx: *mut sift_abi::HostMemCtx,
 ) {
-    let id = unsafe { ensure_lifecycle(s) };
-    let mut acts = empty_actions();
-    let mut st = CPlanViewState::default();
-    let mut more = false;
-    let n = unsafe {
-        sift_rs_plan_cache_replace_card(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let id = ensure_lifecycle(s);
+        let mut acts = empty_actions();
+        let mut st = CPlanViewState::default();
+        let mut more = false;
+        let n = sift_rs_plan_cache_replace_card(
             id,
             card_cx,
             &mut st,
             acts.as_mut_ptr(),
             SIFT_PLAN_ACT_BATCH,
             &mut more,
-        )
-    };
-    unsafe {
+        );
+
         sync_lifecycle(s, &st);
         apply_plan_actions(&acts[..n], more);
     }

@@ -129,38 +129,35 @@ pub unsafe fn gid_try_fast_f64_sum(
     ng: usize,
     mut acc_ptr: impl FnMut(usize) -> *mut CAggAcc,
 ) -> bool {
-    if exact_float {
-        return false;
-    }
-    for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
-        if c_bg > 0 {
-            // SAFETY: caller guarantees `acc_ptr(bg)` is a valid `CAggAcc`.
-            if fsum_has_nan(unsafe { &*acc_ptr(bg) }) {
-                return false;
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if exact_float {
+            return false;
         }
-    }
-    let mut fsum_buf = [MaybeUninit::<f64>::uninit(); VEC_LEN];
-    let mut pzero_buf = [MaybeUninit::<u8>::uninit(); VEC_LEN];
-    let mut bin = -1i32;
-    // SAFETY: `gid_sum_f64_try` initializes `pzero[..ng]` and `fsum[..ng]` before reading.
-    let (fsum, pzero) = unsafe {
-        (
-            core::slice::from_raw_parts_mut(fsum_buf.as_mut_ptr().cast::<f64>(), ng),
-            core::slice::from_raw_parts_mut(pzero_buf.as_mut_ptr().cast::<u8>(), ng),
-        )
-    };
-    // SAFETY: runs fast f64 sum when eligible.
-    let ok = unsafe { gid_sum_f64_try(v_data, gid_by_row, sel_use, nv, ng, fsum, pzero, &mut bin) };
-    if ok {
         for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
             if c_bg > 0 {
-                // SAFETY: caller guarantees `acc_ptr(bg)` is writable.
-                unsafe { gid_fsum_deposit(&mut *acc_ptr(bg), fsum[bg], bin, pzero[bg], c_bg) };
+                if fsum_has_nan(&*acc_ptr(bg)) {
+                    return false;
+                }
             }
         }
+        let mut fsum_buf = [MaybeUninit::<f64>::uninit(); VEC_LEN];
+        let mut pzero_buf = [MaybeUninit::<u8>::uninit(); VEC_LEN];
+        let mut bin = -1i32;
+        let (fsum, pzero) = (
+            core::slice::from_raw_parts_mut(fsum_buf.as_mut_ptr().cast::<f64>(), ng),
+            core::slice::from_raw_parts_mut(pzero_buf.as_mut_ptr().cast::<u8>(), ng),
+        );
+        let ok = gid_sum_f64_try(v_data, gid_by_row, sel_use, nv, ng, fsum, pzero, &mut bin);
+        if ok {
+            for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
+                if c_bg > 0 {
+                    gid_fsum_deposit(&mut *acc_ptr(bg), fsum[bg], bin, pzero[bg], c_bg);
+                }
+            }
+        }
+        ok
     }
-    ok
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -321,37 +318,32 @@ pub unsafe fn gid_compact_sel(
     m1: *const u64,
     out: &mut [u16; VEC_LEN + SEL_SLACK],
 ) -> u16 {
-    let rows = unsafe { sift_pg_base::guard::opt_slice(sel, usize::from(n)) };
-    if rows.first() == Some(&0) && rows.last() == Some(&(n - 1)) {
-        // SAFETY: invokes SIMD bitmap kernels from `sift_aggk`.
-        let to_sel = unsafe { crate::common::aggk().mask_to_sel16 };
-        if !m0.is_null() && !m1.is_null() {
-            let mut comb = [0u64; VEC_WORDS];
-            // SAFETY: valid masks for `n` bits.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let rows = sift_pg_base::guard::opt_slice(sel, usize::from(n));
+        if rows.first() == Some(&0) && rows.last() == Some(&(n - 1)) {
+            let to_sel = crate::common::aggk().mask_to_sel16;
+            if !m0.is_null() && !m1.is_null() {
+                let mut comb = [0u64; VEC_WORDS];
+
                 (crate::common::aggk().mask_and)(comb.as_mut_ptr(), m0, m1, n);
                 return to_sel(out.as_mut_ptr(), comb.as_ptr(), n);
             }
+            let m = if !m0.is_null() { m0 } else { m1 };
+            return to_sel(out.as_mut_ptr(), m, n);
         }
-        let m = if !m0.is_null() { m0 } else { m1 };
-        // SAFETY: valid mask for `n` bits.
-        return unsafe { to_sel(out.as_mut_ptr(), m, n) };
-    }
-    let mut nv = 0usize;
-    for &r in rows {
-        let ru = usize::from(r);
-        let ok0 = m0.is_null()
-            // SAFETY: `m0` covers word `ru >> 6`.
-            || ((unsafe { *m0.add(ru >> 6) } >> (ru & 63)) & 1) != 0;
-        let ok1 = m1.is_null()
-            // SAFETY: `m1` covers word `ru >> 6`.
-            || ((unsafe { *m1.add(ru >> 6) } >> (ru & 63)) & 1) != 0;
-        if ok0 && ok1 {
-            out[nv] = r;
-            nv += 1;
+        let mut nv = 0usize;
+        for &r in rows {
+            let ru = usize::from(r);
+            let ok0 = m0.is_null() || (((*m0.add(ru >> 6)) >> (ru & 63)) & 1) != 0;
+            let ok1 = m1.is_null() || (((*m1.add(ru >> 6)) >> (ru & 63)) & 1) != 0;
+            if ok0 && ok1 {
+                out[nv] = r;
+                nv += 1;
+            }
         }
+        nv as u16
     }
-    nv as u16
 }
 
 #[inline]
@@ -406,58 +398,55 @@ pub unsafe fn gid_sum_i128(
     nv: u16,
     ng: usize,
 ) {
-    if v.r#type == SVEC_I32 {
-        let mut sum64 = [0i64; VEC_LEN];
-        // SAFETY: invokes `sum_gid_i32` with valid arrays.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if v.r#type == SVEC_I32 {
+            let mut sum64 = [0i64; VEC_LEN];
+
             (crate::common::aggk().sum_gid_i32)(
                 sum64.as_mut_ptr(),
                 gid_by_row,
                 v.data.cast(),
                 sel,
                 nv,
-            )
-        };
-        for bg in 0..ng {
-            let x = sum64[bg];
-            sum[bg] = CSiftI128 {
-                lo: x as u64,
-                hi: if x < 0 { -1 } else { 0 },
-            };
+            );
+            for bg in 0..ng {
+                let x = sum64[bg];
+                sum[bg] = CSiftI128 {
+                    lo: x as u64,
+                    hi: if x < 0 { -1 } else { 0 },
+                };
+            }
+            return;
         }
-        return;
-    }
-    sum[..ng].fill(CSiftI128::default());
-    // SAFETY: invokes `sum_gid_i64_to_i128` with valid arrays.
-    unsafe {
+        sum[..ng].fill(CSiftI128::default());
+
         (crate::common::aggk().sum_gid_i64_to_i128)(
             sum.as_mut_ptr().cast(),
             gid_by_row,
             v.data.cast(),
             sel,
             nv,
-        )
-    };
+        );
+    }
 }
 
 #[inline]
 pub(crate) unsafe fn set_slot_ext(set: &CAggSet, slot: *const CSiftAggSlot64) -> *mut u8 {
-    let tlht: *const CSiftTwoLevelHT = set.tlht.cast::<CSiftTwoLevelHT>();
-    if !tlht.is_null() {
-        // SAFETY: `tlht` is a valid `CSiftTwoLevelHT`.
-        let t = unsafe { &*tlht };
-        if !t.two_level {
-            // SAFETY: `t.single` owns `slot`.
-            unsafe { sift_ht_ext_ptr(&t.single, slot) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let tlht: *const CSiftTwoLevelHT = set.tlht.cast::<CSiftTwoLevelHT>();
+        if !tlht.is_null() {
+            let t = &*tlht;
+            if !t.two_level {
+                sift_ht_ext_ptr(&t.single, slot)
+            } else {
+                let b = ((*slot).hash64 >> 56) as usize;
+                sift_ht_ext_ptr(&t.buckets[b], slot)
+            }
         } else {
-            // SAFETY: reads `slot->hash64` to select bucket.
-            let b = (unsafe { (*slot).hash64 } >> 56) as usize;
-            // SAFETY: `t.buckets[b]` owns `slot`.
-            unsafe { sift_ht_ext_ptr(&t.buckets[b], slot) }
+            sift_ht_ext_ptr(&set.ht, slot)
         }
-    } else {
-        // SAFETY: `set->ht` owns `slot`.
-        unsafe { sift_ht_ext_ptr(&set.ht, slot) }
     }
 }
 
@@ -475,220 +464,202 @@ pub unsafe extern "C" fn sift_rs_group_gid_fold_slice(
     fb_out: *mut CSliceFoldFallback,
     fb_cap: usize,
 ) -> usize {
-    if n == 0 {
-        return 0;
-    }
-    // SAFETY: caller guarantees `g_raw`, `set_raw`, and `g->spec` are valid.
-    let (g, set, spec) = unsafe {
-        let g = &*g_raw.cast::<CSiftAggGroup>();
-        (g, &mut *set_raw.cast::<CAggSet>(), &*g.spec)
-    };
-    let naggs = spec.naggs as usize;
-    let aggs = spec.agg;
-    let offs = g.off;
-    let gsel = g.sel.as_ptr();
-    let gslots = g.slots.as_ptr();
-    let filters_active = g.filters_active;
-    let fmasks = g.fmasks.cast_const();
-    let dist_tiers = !g.dist_done && g.dist_count_pieces == 0;
-    // SAFETY: reads `sift_agg_exact_float`.
-    let exact_float = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);
-
-    let last_n = set.last_n;
-    let last_ng = set.last_ng;
-    let gid_skip = set.gid_skip;
-    let high_card = last_n >= 16 && u32::from(last_ng) * 2 > u32::from(last_n);
-    let skip_gid = high_card && (gid_skip & 15) != 0;
-    set.gid_skip = if high_card {
-        gid_skip.wrapping_add(1)
-    } else {
-        0
-    };
-
-    let mut gid_by_row = [0u32; VEC_LEN];
-    let mut uniq = [ptr::null_mut::<c_void>(); VEC_LEN];
-    let mut all_cnt = [0i64; VEC_LEN];
-    let mut cnt = [0i64; VEC_LEN];
-    let mut sel_v = [0u16; VEC_LEN + SEL_SLACK];
-    let mut cached_fclause: i32 = -1;
-    let mut cached_valid: *const u64 = ptr::null();
-    let mut cached_nv: u16 = 0;
-    let mut cached_cnt_ok = false;
-    let mut mm_fclause: i32 = -1;
-    let mut mm_vec: *const CSiftVec = ptr::null();
-    let mut fmn = [0.0f64; VEC_LEN];
-    let mut fmx = [0.0f64; VEC_LEN];
-    let mut imn = [0i64; VEC_LEN];
-    let mut imx = [0i64; VEC_LEN];
-    let mut ng = 0usize;
-    let mut mapped = false;
-    let mut n_fb = 0usize;
-
-    for (j, a) in unsafe { sift_pg_base::guard::opt_slice(aggs, naggs) }
-        .iter()
-        .enumerate()
-    {
-        let kind = a.kind;
-        let typid = a.arg.typid;
-        let scale = a.arg.scale;
-        let derive = a.arg.derive;
-        let nxcols = a.nxcols;
-        let fclause = a.fclause;
-        // SAFETY: reads `g->off[j]`.
-        let off = unsafe { *offs.add(j) } as usize;
-        // SAFETY: reads `argvec[j]`.
-        let v_ptr = unsafe { *argvec.add(j) }.cast_const();
-
-        let cls = agg_col_class(typid, scale);
-        let dist_fusable = kind == SAGG_COUNT_DISTINCT
-            && nxcols == 0
-            && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL);
-        if dist_tiers && dist_fusable {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if n == 0 {
+            return 0;
         }
+        let (g, set, spec) = {
+            let g = &*g_raw.cast::<CSiftAggGroup>();
+            (g, &mut *set_raw.cast::<CAggSet>(), &*g.spec)
+        };
+        let naggs = spec.naggs as usize;
+        let aggs = spec.agg;
+        let offs = g.off;
+        let gsel = g.sel.as_ptr();
+        let gslots = g.slots.as_ptr();
+        let filters_active = g.filters_active;
+        let fmasks = g.fmasks.cast_const();
+        let dist_tiers = !g.dist_done && g.dist_count_pieces == 0;
+        let exact_float = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);
 
-        let sum_wide = (kind == SAGG_SUM || kind == SAGG_AVG) && derive > 0 && typid == NUMERICOID;
-        let vec_ok = if kind == SAGG_COUNT_STAR {
-            true
-        } else if !v_ptr.is_null() {
-            // SAFETY: `v_ptr` is non-null.
-            let v = unsafe { &*v_ptr };
-            v.nan.is_null()
-                && (kind == SAGG_COUNT
-                    || ((kind == SAGG_SUM || kind == SAGG_AVG)
-                        && !sum_wide
-                        && (v.r#type == SVEC_I32
-                            || v.r#type == SVEC_I64
-                            || v.r#type == SVEC_NUM64
-                            || (v.r#type == SVEC_F64 && !exact_float)))
-                    || ((kind == SAGG_MIN || kind == SAGG_MAX)
-                        && (v.r#type == SVEC_I64
-                            || v.r#type == SVEC_NUM64
-                            || v.r#type == SVEC_F64)))
+        let last_n = set.last_n;
+        let last_ng = set.last_ng;
+        let gid_skip = set.gid_skip;
+        let high_card = last_n >= 16 && u32::from(last_ng) * 2 > u32::from(last_n);
+        let skip_gid = high_card && (gid_skip & 15) != 0;
+        set.gid_skip = if high_card {
+            gid_skip.wrapping_add(1)
         } else {
-            false
+            0
         };
 
-        let use_gid = !skip_gid
-            && n >= 16
-            && !agg_is_gen(kind)
-            && !agg_kind_distinct(kind)
-            && !agg_is_ext(kind, typid)
-            && kind != SAGG_ARG_MIN
-            && kind != SAGG_ARG_MAX
-            && kind != SAGG_GROUPING
-            && vec_ok;
+        let mut gid_by_row = [0u32; VEC_LEN];
+        let mut uniq = [ptr::null_mut::<c_void>(); VEC_LEN];
+        let mut all_cnt = [0i64; VEC_LEN];
+        let mut cnt = [0i64; VEC_LEN];
+        let mut sel_v = [0u16; VEC_LEN + SEL_SLACK];
+        let mut cached_fclause: i32 = -1;
+        let mut cached_valid: *const u64 = ptr::null();
+        let mut cached_nv: u16 = 0;
+        let mut cached_cnt_ok = false;
+        let mut mm_fclause: i32 = -1;
+        let mut mm_vec: *const CSiftVec = ptr::null();
+        let mut fmn = [0.0f64; VEC_LEN];
+        let mut fmx = [0.0f64; VEC_LEN];
+        let mut imn = [0i64; VEC_LEN];
+        let mut imx = [0i64; VEC_LEN];
+        let mut ng = 0usize;
+        let mut mapped = false;
+        let mut n_fb = 0usize;
 
-        if use_gid && !mapped {
-            // SAFETY: maps `g->slots[0..n]` to dense group ids.
-            ng = unsafe {
-                gid_map_ptrs(
+        for (j, a) in sift_pg_base::guard::opt_slice(aggs, naggs)
+            .iter()
+            .enumerate()
+        {
+            let kind = a.kind;
+            let typid = a.arg.typid;
+            let scale = a.arg.scale;
+            let derive = a.arg.derive;
+            let nxcols = a.nxcols;
+            let fclause = a.fclause;
+            let off = (*offs.add(j)) as usize;
+            let v_ptr = (*argvec.add(j)).cast_const();
+
+            let cls = agg_col_class(typid, scale);
+            let dist_fusable = kind == SAGG_COUNT_DISTINCT
+                && nxcols == 0
+                && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL);
+            if dist_tiers && dist_fusable {
+                continue;
+            }
+
+            let sum_wide =
+                (kind == SAGG_SUM || kind == SAGG_AVG) && derive > 0 && typid == NUMERICOID;
+            let vec_ok = if kind == SAGG_COUNT_STAR {
+                true
+            } else if !v_ptr.is_null() {
+                let v = &*v_ptr;
+                v.nan.is_null()
+                    && (kind == SAGG_COUNT
+                        || ((kind == SAGG_SUM || kind == SAGG_AVG)
+                            && !sum_wide
+                            && (v.r#type == SVEC_I32
+                                || v.r#type == SVEC_I64
+                                || v.r#type == SVEC_NUM64
+                                || (v.r#type == SVEC_F64 && !exact_float)))
+                        || ((kind == SAGG_MIN || kind == SAGG_MAX)
+                            && (v.r#type == SVEC_I64
+                                || v.r#type == SVEC_NUM64
+                                || v.r#type == SVEC_F64)))
+            } else {
+                false
+            };
+
+            let use_gid = !skip_gid
+                && n >= 16
+                && !agg_is_gen(kind)
+                && !agg_kind_distinct(kind)
+                && !agg_is_ext(kind, typid)
+                && kind != SAGG_ARG_MIN
+                && kind != SAGG_ARG_MAX
+                && kind != SAGG_GROUPING
+                && vec_ok;
+
+            if use_gid && !mapped {
+                ng = gid_map_ptrs(
                     gslots.cast(),
                     gsel,
                     n,
                     &mut gid_by_row,
                     &mut uniq,
                     &mut all_cnt,
-                )
-            } as usize;
-            set.last_ng = ng as u16;
-            set.last_n = n;
-            mapped = true;
-        }
+                ) as usize;
+                set.last_ng = ng as u16;
+                set.last_n = n;
+                mapped = true;
+            }
 
-        let v_is_f64 = !v_ptr.is_null()
-            // SAFETY: `v_ptr` is non-null.
-            && unsafe { (*v_ptr).r#type == SVEC_F64 };
-        if use_gid && (ng * 2 <= usize::from(n) || v_is_f64) {
-            let fc = if filters_active { fclause } else { 0 };
-            let vbits = if kind == SAGG_COUNT_STAR
-                // SAFETY: `v_ptr` is valid when `kind != SAGG_COUNT_STAR`.
-                || unsafe { (*v_ptr).all_valid }
-            {
-                ptr::null()
-            } else {
-                // SAFETY: `v_ptr` is valid.
-                unsafe { (*v_ptr).valid.cast_const() }
-            };
+            let v_is_f64 = !v_ptr.is_null() && { (*v_ptr).r#type == SVEC_F64 };
+            if use_gid && (ng * 2 <= usize::from(n) || v_is_f64) {
+                let fc = if filters_active { fclause } else { 0 };
+                let vbits = if kind == SAGG_COUNT_STAR || (*v_ptr).all_valid {
+                    ptr::null()
+                } else {
+                    (*v_ptr).valid.cast_const()
+                };
 
-            let (sel_use, cnt_use, nv): (*const u16, &[i64], u16) = if fc == 0 && vbits.is_null() {
-                (gsel, &all_cnt, n)
-            } else {
-                if fc != cached_fclause || vbits != cached_valid {
-                    let fbits = if fc > 0 {
-                        // SAFETY: fetches clause bitmap.
-                        unsafe { sift_fmasks_bits(fmasks, fc - 1) }
-                    } else {
-                        ptr::null()
-                    };
-                    // SAFETY: compacts selection vector.
-                    cached_nv = unsafe { gid_compact_sel(gsel, n, fbits, vbits, &mut sel_v) };
-                    cached_fclause = fc;
-                    cached_valid = vbits;
-                    cached_cnt_ok = false;
-                }
-                let nv_cur = cached_nv;
-                if nv_cur == 0 {
-                    continue;
-                }
-                if nv_cur < 8 {
-                    if kind == SAGG_COUNT_STAR || kind == SAGG_COUNT {
-                        for &r in &sel_v[..usize::from(nv_cur)] {
-                            let slot =
-                                uniq[gid_by_row[usize::from(r)] as usize].cast::<CSiftAggSlot64>();
-                            // SAFETY: increments `acc->n`.
-                            unsafe {
-                                let acc = &mut *set_slot_ext(set, slot).add(off).cast::<CAggAcc>();
-                                acc.n += 1;
+                let (sel_use, cnt_use, nv): (*const u16, &[i64], u16) = if fc == 0
+                    && vbits.is_null()
+                {
+                    (gsel, &all_cnt, n)
+                } else {
+                    if fc != cached_fclause || vbits != cached_valid {
+                        let fbits = if fc > 0 {
+                            sift_fmasks_bits(fmasks, fc - 1)
+                        } else {
+                            ptr::null()
+                        };
+                        cached_nv = gid_compact_sel(gsel, n, fbits, vbits, &mut sel_v);
+                        cached_fclause = fc;
+                        cached_valid = vbits;
+                        cached_cnt_ok = false;
+                    }
+                    let nv_cur = cached_nv;
+                    if nv_cur == 0 {
+                        continue;
+                    }
+                    if nv_cur < 8 {
+                        if kind == SAGG_COUNT_STAR || kind == SAGG_COUNT {
+                            for &r in &sel_v[..usize::from(nv_cur)] {
+                                let slot = uniq[gid_by_row[usize::from(r)] as usize]
+                                    .cast::<CSiftAggSlot64>();
+                                {
+                                    let acc =
+                                        &mut *set_slot_ext(set, slot).add(off).cast::<CAggAcc>();
+                                    acc.n += 1;
+                                }
                             }
-                        }
-                    } else if n_fb < fb_cap {
-                        // SAFETY: records sparse filtered fallback for C shell.
-                        unsafe {
+                        } else if n_fb < fb_cap {
                             *fb_out.add(n_fb) = CSliceFoldFallback {
                                 agg_idx: j as i32,
                                 kind: 2,
                                 fc,
                                 vbits,
                             };
+
+                            n_fb += 1;
                         }
-                        n_fb += 1;
+                        continue;
                     }
-                    continue;
-                }
-                if !cached_cnt_ok {
-                    cnt[..ng].fill(0);
-                    // SAFETY: invokes `count_gid` with valid arrays.
-                    unsafe {
+                    if !cached_cnt_ok {
+                        cnt[..ng].fill(0);
+
                         (crate::common::aggk().count_gid)(
                             cnt.as_mut_ptr(),
                             gid_by_row.as_ptr(),
                             sel_v.as_ptr(),
                             nv_cur,
                         );
-                    }
-                    cached_cnt_ok = true;
-                }
-                (sel_v.as_ptr(), &cnt, nv_cur)
-            };
 
-            if kind == SAGG_COUNT_STAR || kind == SAGG_COUNT {
-                for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
-                    // SAFETY: updates `acc->n`.
-                    unsafe {
-                        let acc = &mut *set_slot_ext(set, uniq[bg].cast())
-                            .add(off)
-                            .cast::<CAggAcc>();
-                        acc.n += c_bg;
+                        cached_cnt_ok = true;
                     }
-                }
-            } else if kind == SAGG_SUM || kind == SAGG_AVG {
-                // SAFETY: `v_ptr` is non-null.
-                let v = unsafe { &*v_ptr };
-                if v.r#type == SVEC_F64 {
-                    // SAFETY: `uniq[bg]` ext slot holds a writable `CAggAcc` at `off`.
-                    let try_ok = unsafe {
-                        gid_try_fast_f64_sum(
+                    (sel_v.as_ptr(), &cnt, nv_cur)
+                };
+
+                if kind == SAGG_COUNT_STAR || kind == SAGG_COUNT {
+                    for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
+                        {
+                            let acc = &mut *set_slot_ext(set, uniq[bg].cast())
+                                .add(off)
+                                .cast::<CAggAcc>();
+                            acc.n += c_bg;
+                        }
+                    }
+                } else if kind == SAGG_SUM || kind == SAGG_AVG {
+                    let v = &*v_ptr;
+                    if v.r#type == SVEC_F64 {
+                        let try_ok = gid_try_fast_f64_sum(
                             false,
                             v.data.cast(),
                             gid_by_row.as_ptr(),
@@ -701,51 +672,43 @@ pub unsafe extern "C" fn sift_rs_group_gid_fold_slice(
                                     .add(off)
                                     .cast::<CAggAcc>()
                             },
-                        )
-                    };
-                    if !try_ok && n_fb < fb_cap {
-                        // SAFETY: records f64 sum fallback.
-                        unsafe {
+                        );
+                        if !try_ok && n_fb < fb_cap {
                             *fb_out.add(n_fb) = CSliceFoldFallback {
                                 agg_idx: j as i32,
                                 kind: 3,
                                 fc,
                                 vbits,
                             };
+
+                            n_fb += 1;
                         }
-                        n_fb += 1;
+                        continue;
                     }
-                    continue;
-                }
-                let mut sum128 = [CSiftI128::default(); VEC_LEN];
-                // SAFETY: computes 128-bit sums.
-                unsafe { gid_sum_i128(&mut sum128, v, gid_by_row.as_ptr(), sel_use, nv, ng) };
-                for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
-                    if c_bg > 0 {
-                        // SAFETY: updates `acc`.
-                        unsafe {
-                            let acc = &mut *set_slot_ext(set, uniq[bg].cast())
-                                .add(off)
-                                .cast::<CAggAcc>();
-                            let mut s = CSiftI128 {
-                                lo: acc.v0,
-                                hi: acc.v1,
-                            };
-                            i128_add(&mut s, sum128[bg]);
-                            acc.v0 = s.lo;
-                            acc.v1 = s.hi;
-                            acc.n += c_bg;
+                    let mut sum128 = [CSiftI128::default(); VEC_LEN];
+                    gid_sum_i128(&mut sum128, v, gid_by_row.as_ptr(), sel_use, nv, ng);
+                    for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
+                        if c_bg > 0 {
+                            {
+                                let acc = &mut *set_slot_ext(set, uniq[bg].cast())
+                                    .add(off)
+                                    .cast::<CAggAcc>();
+                                let mut s = CSiftI128 {
+                                    lo: acc.v0,
+                                    hi: acc.v1,
+                                };
+                                i128_add(&mut s, sum128[bg]);
+                                acc.v0 = s.lo;
+                                acc.v1 = s.hi;
+                                acc.n += c_bg;
+                            }
                         }
                     }
-                }
-            } else {
-                let is_min = kind == SAGG_MIN;
-                // SAFETY: `v_ptr` is non-null.
-                let v = unsafe { &*v_ptr };
-                let is_f64 = v.r#type == SVEC_F64;
-                if mm_fclause != fc || mm_vec != v_ptr {
-                    // SAFETY: computes per-group min/max over active rows.
-                    unsafe {
+                } else {
+                    let is_min = kind == SAGG_MIN;
+                    let v = &*v_ptr;
+                    let is_f64 = v.r#type == SVEC_F64;
+                    if mm_fclause != fc || mm_vec != v_ptr {
                         gid_compute_minmax(
                             is_f64,
                             ng,
@@ -758,62 +721,59 @@ pub unsafe extern "C" fn sift_rs_group_gid_fold_slice(
                             sel_use,
                             nv,
                         );
+
+                        mm_fclause = fc;
+                        mm_vec = v_ptr;
                     }
-                    mm_fclause = fc;
-                    mm_vec = v_ptr;
-                }
-                for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
-                    if c_bg > 0 {
-                        // SAFETY: updates `acc`.
-                        unsafe {
-                            let acc = &mut *set_slot_ext(set, uniq[bg].cast())
-                                .add(off)
-                                .cast::<CAggAcc>();
-                            if is_f64 {
-                                let cand = if is_min { fmn[bg] } else { fmx[bg] };
-                                let cur = f64::from_bits(acc.v0);
-                                if acc.n == 0 || f8_takes(cand, cur, is_min) {
-                                    acc.v0 = cand.to_bits();
+                    for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
+                        if c_bg > 0 {
+                            {
+                                let acc = &mut *set_slot_ext(set, uniq[bg].cast())
+                                    .add(off)
+                                    .cast::<CAggAcc>();
+                                if is_f64 {
+                                    let cand = if is_min { fmn[bg] } else { fmx[bg] };
+                                    let cur = f64::from_bits(acc.v0);
+                                    if acc.n == 0 || f8_takes(cand, cur, is_min) {
+                                        acc.v0 = cand.to_bits();
+                                    }
+                                } else {
+                                    let cand = if is_min { imn[bg] } else { imx[bg] };
+                                    let cur = acc.v0 as i64;
+                                    if acc.n == 0 || if is_min { cand < cur } else { cand > cur } {
+                                        acc.v0 = cand as u64;
+                                    }
                                 }
-                            } else {
-                                let cand = if is_min { imn[bg] } else { imx[bg] };
-                                let cur = acc.v0 as i64;
-                                if acc.n == 0 || if is_min { cand < cur } else { cand > cur } {
-                                    acc.v0 = cand as u64;
-                                }
+                                acc.n += c_bg;
                             }
-                            acc.n += c_bg;
                         }
                     }
                 }
+                continue;
             }
-            continue;
-        }
 
-        if kind == SAGG_COUNT_STAR && fclause == 0 {
-            for k in 0..usize::from(n) {
-                // SAFETY: updates `acc->n` for `g->slots[k]`.
-                unsafe {
-                    let slot = *gslots.add(k);
-                    let acc = &mut *set_slot_ext(set, slot).add(off).cast::<CAggAcc>();
-                    acc.n += 1;
+            if kind == SAGG_COUNT_STAR && fclause == 0 {
+                for k in 0..usize::from(n) {
+                    {
+                        let slot = *gslots.add(k);
+                        let acc = &mut *set_slot_ext(set, slot).add(off).cast::<CAggAcc>();
+                        acc.n += 1;
+                    }
                 }
+                continue;
             }
-            continue;
-        }
 
-        if n_fb < fb_cap {
-            // SAFETY: records fallback for `agg_gen_fold` or `fold_row`.
-            unsafe {
+            if n_fb < fb_cap {
                 *fb_out.add(n_fb) = CSliceFoldFallback {
                     agg_idx: j as i32,
                     kind: u8::from(agg_is_gen(kind)),
                     fc: 0,
                     vbits: ptr::null(),
                 };
+
+                n_fb += 1;
             }
-            n_fb += 1;
         }
+        n_fb
     }
-    n_fb
 }

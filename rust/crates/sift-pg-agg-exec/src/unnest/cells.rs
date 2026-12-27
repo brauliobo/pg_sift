@@ -167,51 +167,42 @@ pub unsafe fn sift_rs_un_filter_dims_f2(
     ldim_out: *mut c_int,
     kdim_out: *mut c_int,
 ) -> bool {
-    // SAFETY: `ldim_out` and `kdim_out` are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        if !ldim_out.is_null() {
-            *ldim_out = -1;
+        sift_pg_base::guard::write_opt(ldim_out, -1);
+        sift_pg_base::guard::write_opt(kdim_out, -1);
+
+        if x.is_null() {
+            return false;
         }
-        if !kdim_out.is_null() {
-            *kdim_out = -1;
-        }
-    }
-    if x.is_null() {
-        return false;
-    }
-    // SAFETY: `x` is valid; `ftype_base` and `ktype_base` cover `nd * 8` OIDs.
-    let (ext, ft, kt) = unsafe {
-        let ext = &*x;
+        let (ext, ft, kt) = {
+            let ext = &*x;
+            let nd = (ext.ndims.max(0) as usize).min(SIFT_STAR_MAX_DIMS);
+            (
+                ext,
+                slice::from_raw_parts(ftype_base, nd * SIFT_STAR_MAX_KEYS),
+                slice::from_raw_parts(ktype_base, nd * SIFT_STAR_MAX_KEYS),
+            )
+        };
         let nd = (ext.ndims.max(0) as usize).min(SIFT_STAR_MAX_DIMS);
-        (
-            ext,
-            slice::from_raw_parts(ftype_base, nd * SIFT_STAR_MAX_KEYS),
-            slice::from_raw_parts(ktype_base, nd * SIFT_STAR_MAX_KEYS),
-        )
-    };
-    let nd = (ext.ndims.max(0) as usize).min(SIFT_STAR_MAX_DIMS);
-    let mut metas = Vec::with_capacity(nd);
-    for d in 0..nd {
-        let mut fb = [0u32; SIFT_STAR_MAX_KEYS];
-        let mut kb = [0u32; SIFT_STAR_MAX_KEYS];
-        let base = d * SIFT_STAR_MAX_KEYS;
-        fb.copy_from_slice(&ft[base..base + SIFT_STAR_MAX_KEYS]);
-        kb.copy_from_slice(&kt[base..base + SIFT_STAR_MAX_KEYS]);
-        metas.push(dim_to_meta(ext, d, fb, kb));
-    }
-    let Some((ld, kd)) = cells_filter_dims_f2_ok(&metas) else {
-        return false;
-    };
-    // SAFETY: output pointers are writable.
-    unsafe {
-        if !ldim_out.is_null() {
-            *ldim_out = ld;
+        let mut metas = Vec::with_capacity(nd);
+        for d in 0..nd {
+            let mut fb = [0u32; SIFT_STAR_MAX_KEYS];
+            let mut kb = [0u32; SIFT_STAR_MAX_KEYS];
+            let base = d * SIFT_STAR_MAX_KEYS;
+            fb.copy_from_slice(&ft[base..base + SIFT_STAR_MAX_KEYS]);
+            kb.copy_from_slice(&kt[base..base + SIFT_STAR_MAX_KEYS]);
+            metas.push(dim_to_meta(ext, d, fb, kb));
         }
-        if !kdim_out.is_null() {
-            *kdim_out = kd;
-        }
+        let Some((ld, kd)) = cells_filter_dims_f2_ok(&metas) else {
+            return false;
+        };
+
+        sift_pg_base::guard::write_opt(ldim_out, ld);
+        sift_pg_base::guard::write_opt(kdim_out, kd);
+
+        true
     }
-    true
 }
 
 /// Evaluates `attr_key_ok` (`allow_bool = false`) or `sift_agg_cells_attr_input_ok` (`allow_bool = true`).

@@ -204,151 +204,149 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
     mask: *const u64,
     n: c_int,
 ) {
-    let d = unsafe { &*ctx.cast::<F2DeferredLoadCtx>() };
-    run_pg(d.rel, || {
-        if nleaves <= 0 {
-            return Ok(());
-        }
-        let _mg = unsafe { McxtRestoreGuard::switch_to(d.gcx) };
-        let nc_sch = unsafe { (*d.schema).ncols }.max(0) as usize;
-        let mut leaf_vec: Vec<c_int> =
-            unsafe { crate::guard::opt_slice(leaves, nleaves as usize) }.to_vec();
-        let mut full_decode = false;
-        if d.has_cdi {
-            let gm = unsafe { sift_cdi_map_granule((*d.pp).cd_map.cast(), d.g) };
-            if !gm.is_null() {
-                let mut parent = ptr::null_mut();
-                unsafe { sift_rs_cdi_schema_parent(d.schema, d.gcx, &mut parent) }?;
-                let mut extra = vec![0i32; nc_sch];
-                let nextra = unsafe {
-                    sift_cdi_gran_group_leaves(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let d = &*ctx.cast::<F2DeferredLoadCtx>();
+        run_pg(d.rel, || {
+            if nleaves <= 0 {
+                return Ok(());
+            }
+            let _mg = McxtRestoreGuard::switch_to(d.gcx);
+            let nc_sch = (*d.schema).ncols.max(0) as usize;
+            let mut leaf_vec: Vec<c_int> =
+                crate::guard::opt_slice(leaves, nleaves as usize).to_vec();
+            let mut full_decode = false;
+            if d.has_cdi {
+                let gm = sift_cdi_map_granule((*d.pp).cd_map.cast(), d.g);
+                if !gm.is_null() {
+                    let mut parent = ptr::null_mut();
+                    sift_rs_cdi_schema_parent(d.schema, d.gcx, &mut parent)?;
+                    let mut extra = vec![0i32; nc_sch];
+                    let nextra = sift_cdi_gran_group_leaves(
                         gm,
                         parent,
                         nc_sch as c_int,
                         extra.as_mut_ptr(),
                         nc_sch as c_int,
-                    )
-                };
-                if nextra > 0 {
-                    leaf_vec.extend_from_slice(&extra[..nextra as usize]);
-                    full_decode = true;
-                }
-            }
-        }
-        let mut arows = [0u16; SIFT_POINT_ROWS_MAX + SIFT_SEL_SLACK];
-        let mut nrows = 0i32;
-        if !full_decode {
-            let nu = d.n.max(0) as usize;
-            let nw = nu.div_ceil(64);
-            let m_opt = if !mask.is_null() && n == d.n {
-                Some(unsafe { crate::guard::opt_slice(mask, nw) })
-            } else {
-                None
-            };
-            let l_opt = if d.live.is_null() {
-                None
-            } else {
-                Some(unsafe { crate::guard::opt_slice(d.live, nw) })
-            };
-            let mb_opt = if d.maybe.is_null() {
-                None
-            } else {
-                Some(unsafe { crate::guard::opt_slice(d.maybe, nw) })
-            };
-            let mut active = [0u64; 130];
-            let (has_m, any_set, cnt) =
-                compute_deferred_active_mask(m_opt, l_opt, mb_opt, nu, &mut active);
-            if has_m && any_set {
-                nrows = active_rows_sparse(&active, cnt, nu, &mut arows[..SIFT_POINT_ROWS_MAX])
-                    as c_int;
-            }
-        }
-        let rows_ptr = if nrows > 0 {
-            arows.as_ptr()
-        } else {
-            ptr::null()
-        };
-        let loaded = unsafe { crate::guard::opt_slice((*d.lg).loaded, nc_sch + 1) };
-        let chunks = collect_unloaded_leaf_chunks(
-            &leaf_vec,
-            |leaf| leaf < nc_sch && !unsafe { (*d.views.add(leaf)).isnull }.is_null(),
-            loaded,
-        );
-        if !chunks.is_empty() {
-            let mut lop = CScanOp {
-                rel: d.rel,
-                s: d.s,
-                lg: d.lg,
-                p0: chunks.as_ptr().cast_mut().cast(),
-                n: chunks.len() as c_int,
-                p1: rows_ptr.cast_mut().cast(),
-                k: nrows,
-                b0: true,
-                ..Default::default()
-            };
-            pg_op(9, &mut lop)?;
-        }
-        let info = unsafe { CScanPgInfo::load(d.s) };
-        let mut any_decoded = false;
-        for &leaf in &leaf_vec {
-            if leaf < 0 {
-                continue;
-            }
-            let lu = leaf as usize;
-            let mut mop = CScanOp {
-                schema: d.schema,
-                k: leaf,
-                ..Default::default()
-            };
-            unsafe { sift_scan_pg_misc_cb(5, &mut mop) };
-            if unsafe { (*d.views.add(lu)).isnull }.is_null() {
-                let mut want_dict = false;
-                if !info.sink_dict.is_null() {
-                    for j in 0..info.nsink_leaves.max(0) as usize {
-                        if unsafe { *info.sink_leaves.add(j) == leaf && *info.sink_dict.add(j) } {
-                            want_dict = true;
-                            break;
-                        }
+                    );
+                    if nextra > 0 {
+                        leaf_vec.extend_from_slice(&extra[..nextra as usize]);
+                        full_decode = true;
                     }
                 }
-                let mut dop = CScanOp {
-                    schema: d.schema,
-                    gv: d.v.cast_mut(),
-                    p0: d.views.cast(),
-                    k: leaf,
-                    n: d.n,
-                    b0: want_dict,
-                    b1: mop.b1,
-                    p1: rows_ptr.cast_mut().cast(),
-                    g: nrows as u32,
-                    ..Default::default()
-                };
-                pg_op(40, &mut dop)?;
-                if !info.grans.is_null() {
-                    let bdec = unsafe {
-                        sift_f2_colview_decoded_bytes(d.views.add(lu), d.n, rows_ptr, nrows)
-                    };
-                    unsafe { sift_scan_pg_gran_stat(d.s, GSTAT_BYTES_DEC, bdec) };
-                }
-                any_decoded = true;
-            } else if mop.b1 && unsafe { (*d.views.add(lu)).xpay }.is_null() {
-                let mut dop = CScanOp {
-                    schema: d.schema,
-                    gv: d.v.cast_mut(),
-                    p0: d.views.cast(),
-                    k: leaf,
-                    n: d.n,
-                    b0: false,
-                    b1: true,
-                    p1: rows_ptr.cast_mut().cast(),
-                    g: nrows as u32,
-                    ..Default::default()
-                };
-                pg_op(40, &mut dop)?;
             }
-        }
-        if any_decoded && d.has_cdi {
-            unsafe {
+            let mut arows = [0u16; SIFT_POINT_ROWS_MAX + SIFT_SEL_SLACK];
+            let mut nrows = 0i32;
+            if !full_decode {
+                let nu = d.n.max(0) as usize;
+                let nw = nu.div_ceil(64);
+                let m_opt = if !mask.is_null() && n == d.n {
+                    Some(crate::guard::opt_slice(mask, nw))
+                } else {
+                    None
+                };
+                let l_opt = if d.live.is_null() {
+                    None
+                } else {
+                    Some(crate::guard::opt_slice(d.live, nw))
+                };
+                let mb_opt = if d.maybe.is_null() {
+                    None
+                } else {
+                    Some(crate::guard::opt_slice(d.maybe, nw))
+                };
+                let mut active = [0u64; 130];
+                let (has_m, any_set, cnt) =
+                    compute_deferred_active_mask(m_opt, l_opt, mb_opt, nu, &mut active);
+                if has_m && any_set {
+                    nrows = active_rows_sparse(&active, cnt, nu, &mut arows[..SIFT_POINT_ROWS_MAX])
+                        as c_int;
+                }
+            }
+            let rows_ptr = if nrows > 0 {
+                arows.as_ptr()
+            } else {
+                ptr::null()
+            };
+            let loaded = crate::guard::opt_slice((*d.lg).loaded, nc_sch + 1);
+            let chunks = collect_unloaded_leaf_chunks(
+                &leaf_vec,
+                |leaf| leaf < nc_sch && !(*d.views.add(leaf)).isnull.is_null(),
+                loaded,
+            );
+            if !chunks.is_empty() {
+                let mut lop = CScanOp {
+                    rel: d.rel,
+                    s: d.s,
+                    lg: d.lg,
+                    p0: chunks.as_ptr().cast_mut().cast(),
+                    n: chunks.len() as c_int,
+                    p1: rows_ptr.cast_mut().cast(),
+                    k: nrows,
+                    b0: true,
+                    ..Default::default()
+                };
+                pg_op(9, &mut lop)?;
+            }
+            let info = CScanPgInfo::load(d.s);
+            let mut any_decoded = false;
+            for &leaf in &leaf_vec {
+                if leaf < 0 {
+                    continue;
+                }
+                let lu = leaf as usize;
+                let mut mop = CScanOp {
+                    schema: d.schema,
+                    k: leaf,
+                    ..Default::default()
+                };
+                sift_scan_pg_misc_cb(5, &mut mop);
+                if (*d.views.add(lu)).isnull.is_null() {
+                    let mut want_dict = false;
+                    if !info.sink_dict.is_null() {
+                        for j in 0..info.nsink_leaves.max(0) as usize {
+                            if *info.sink_leaves.add(j) == leaf && *info.sink_dict.add(j) {
+                                want_dict = true;
+                                break;
+                            }
+                        }
+                    }
+                    let mut dop = CScanOp {
+                        schema: d.schema,
+                        gv: d.v.cast_mut(),
+                        p0: d.views.cast(),
+                        k: leaf,
+                        n: d.n,
+                        b0: want_dict,
+                        b1: mop.b1,
+                        p1: rows_ptr.cast_mut().cast(),
+                        g: nrows as u32,
+                        ..Default::default()
+                    };
+                    pg_op(40, &mut dop)?;
+                    if !info.grans.is_null() {
+                        let bdec =
+                            sift_f2_colview_decoded_bytes(d.views.add(lu), d.n, rows_ptr, nrows);
+                        sift_scan_pg_gran_stat(d.s, GSTAT_BYTES_DEC, bdec);
+                    }
+                    any_decoded = true;
+                } else if mop.b1 && (*d.views.add(lu)).xpay.is_null() {
+                    let mut dop = CScanOp {
+                        schema: d.schema,
+                        gv: d.v.cast_mut(),
+                        p0: d.views.cast(),
+                        k: leaf,
+                        n: d.n,
+                        b0: false,
+                        b1: true,
+                        p1: rows_ptr.cast_mut().cast(),
+                        g: nrows as u32,
+                        ..Default::default()
+                    };
+                    pg_op(40, &mut dop)?;
+                }
+            }
+            if any_decoded && d.has_cdi {
                 let _ = sift_cdi_map_patch(
                     (*d.pp).cd_map.cast(),
                     d.schema,
@@ -359,9 +357,9 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                     d.gcx,
                 );
             }
-        }
-        Ok(())
-    });
+            Ok(())
+        });
+    }
 }
 
 /// # Safety

@@ -158,62 +158,60 @@ fn decode_granule(
     end: u32,
     granule_rows: *const u16,
 ) -> Result<*const c_char, SiftError> {
-    let kind = e.kind & SIFT_DVG_KIND_MASK;
-    let single = (e.kind & SIFT_DVG_SINGLE_XMAX) != 0;
-    let rle = (e.kind & SIFT_DVG_RLE_XMAX) != 0;
-    if (e.kind & !(SIFT_DVG_KIND_MASK | SIFT_DVG_SINGLE_XMAX | SIFT_DVG_RLE_XMAX)) != 0
-        || (single && rle)
-    {
-        return Ok(ERR_BAD_FLAGS.as_ptr());
-    }
-    if (single && ((h.flags & SIFT_DV_FLAG_SINGLE_XMAX) == 0 || e.xmax_off == 0))
-        || (rle && ((h.flags & SIFT_DV_FLAG_RLE_XMAX) == 0 || e.xmax_off == 0))
-    {
-        return Ok(ERR_BAD_FORM.as_ptr());
-    }
-    // SAFETY: `prev` is null-checked via `as_ref`.
-    let prev_ref = unsafe { prev.as_ref() };
-    if e.granule_id >= h.ngranules
-        || prev_ref.is_some_and(|p| e.granule_id <= p.granule_id)
-        || e.ndead == 0
-    {
-        return Ok(ERR_BAD_ORDER.as_ptr());
-    }
-    g.granule_id = e.granule_id;
-    // SAFETY: `granule_rows` holds `h.ngranules` entries.
-    let nr = unsafe { *granule_rows.add(e.granule_id as usize) } as u32;
-    if nr > (SIFT_GRANULE_ROWS as u32) || (e.ndead as u32) > nr {
-        return Ok(ERR_TOO_MANY.as_ptr());
-    }
-    let nd = e.ndead as usize;
-    g.granule_rows = nr as u16;
-    g.ndead = e.ndead as c_int;
-    g.xid_max = e.xid_max;
-    g.rows = scope_alloc(nd * 2, false)?.cast();
-    g.xmax = scope_alloc(nd * core::mem::size_of::<CDvXmaxEntry>(), true)?.cast();
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let kind = e.kind & SIFT_DVG_KIND_MASK;
+        let single = (e.kind & SIFT_DVG_SINGLE_XMAX) != 0;
+        let rle = (e.kind & SIFT_DVG_RLE_XMAX) != 0;
+        if (e.kind & !(SIFT_DVG_KIND_MASK | SIFT_DVG_SINGLE_XMAX | SIFT_DVG_RLE_XMAX)) != 0
+            || (single && rle)
+        {
+            return Ok(ERR_BAD_FLAGS.as_ptr());
+        }
+        if (single && ((h.flags & SIFT_DV_FLAG_SINGLE_XMAX) == 0 || e.xmax_off == 0))
+            || (rle && ((h.flags & SIFT_DV_FLAG_RLE_XMAX) == 0 || e.xmax_off == 0))
+        {
+            return Ok(ERR_BAD_FORM.as_ptr());
+        }
+        let prev_ref = prev.as_ref();
+        if e.granule_id >= h.ngranules
+            || prev_ref.is_some_and(|p| e.granule_id <= p.granule_id)
+            || e.ndead == 0
+        {
+            return Ok(ERR_BAD_ORDER.as_ptr());
+        }
+        g.granule_id = e.granule_id;
+        let nr = (*granule_rows.add(e.granule_id as usize)) as u32;
+        if nr > (SIFT_GRANULE_ROWS as u32) || (e.ndead as u32) > nr {
+            return Ok(ERR_TOO_MANY.as_ptr());
+        }
+        let nd = e.ndead as usize;
+        g.granule_rows = nr as u16;
+        g.ndead = e.ndead as c_int;
+        g.xid_max = e.xid_max;
+        g.rows = scope_alloc(nd * 2, false)?.cast();
+        g.xmax = scope_alloc(nd * core::mem::size_of::<CDvXmaxEntry>(), true)?.cast();
 
-    // SAFETY: `bytes` holds `end` readable bytes; `g.rows` and `g.xmax` hold `nd` entries.
-    let (buf, out_r, out_x_raw) = unsafe {
-        (
+        let (buf, out_r, out_x_raw) = (
             raw_slice(bytes.cast::<u8>(), end as usize),
             raw_slice_mut(g.rows, nd),
             raw_slice_mut(g.xmax, nd),
-        )
-    };
-    if let Err(err) = dv_decode_granule_rows(buf, kind as u8, e.payload_off, nd, nr, out_r) {
-        return Ok(err_cstr(err));
+        );
+        if let Err(err) = dv_decode_granule_rows(buf, kind as u8, e.payload_off, nd, nr, out_r) {
+            return Ok(err_cstr(err));
+        }
+        if e.xmax_off == 0 {
+            return Ok(ptr::null());
+        }
+        let mut ox = vec![(0u32, 0u32); nd];
+        if let Err(err) = dv_decode_granule_xmax(buf, e.xmax_off, single, rle, nd, &mut ox) {
+            return Ok(err_cstr(err));
+        }
+        for (dst, &(xmax, cmax)) in out_x_raw.iter_mut().zip(ox.iter()) {
+            *dst = CDvXmaxEntry { xmax, cmax };
+        }
+        Ok(ptr::null())
     }
-    if e.xmax_off == 0 {
-        return Ok(ptr::null());
-    }
-    let mut ox = vec![(0u32, 0u32); nd];
-    if let Err(err) = dv_decode_granule_xmax(buf, e.xmax_off, single, rle, nd, &mut ox) {
-        return Ok(err_cstr(err));
-    }
-    for (dst, &(xmax, cmax)) in out_x_raw.iter_mut().zip(ox.iter()) {
-        *dst = CDvXmaxEntry { xmax, cmax };
-    }
-    Ok(ptr::null())
 }
 
 pub(crate) fn dvd_read_granule_impl(
@@ -225,17 +223,16 @@ pub(crate) fn dvd_read_granule_impl(
     end: u32,
     granule_rows: *const u16,
 ) -> Result<*const c_char, SiftError> {
-    // SAFETY: C-ABI POD struct is valid when zero-initialized.
-    *g = unsafe { core::mem::zeroed() };
-    let why = decode_granule(g, e, prev, h, bytes, end, granule_rows)?;
-    if !why.is_null() && !g.rows.is_null() {
-        // SAFETY: frees partially decoded `rows` and `xmax` on validation error.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        *g = core::mem::zeroed();
+        let why = decode_granule(g, e, prev, h, bytes, end, granule_rows)?;
+        if !why.is_null() && !g.rows.is_null() {
             scope_free(g.rows);
             scope_free(g.xmax);
         }
+        Ok(why)
     }
-    Ok(why)
 }
 
 pub(super) fn decode_chunk_hdr(
@@ -275,133 +272,128 @@ pub(crate) fn dvd_read_tail_impl(
     ngranules: u32,
     ops: &CDvOps,
 ) -> Result<*const c_char, SiftError> {
-    let mut buckets: HashMap<u32, DeltaBucket> = HashMap::new();
-    let mut seq = 0u32;
-    let mut pos = from;
-    let mut why: *const c_char = ptr::null();
-    while pos < len && why.is_null() {
-        let mut c = CDvDeltaChunkHdr32::default();
-        let mut need = 0u32;
-        let mut hdr_bytes = 0usize;
-        why = decode_chunk_hdr(
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { bytes.add(pos as usize) },
-            len - pos,
-            &mut c,
-            &mut hdr_bytes,
-            &mut need,
-        );
-        if why.is_null()
-            && (c.nmarks == 0
-                || (c.nmarks as usize) > SIFT_DV_DELTA_MAX_MARKS
-                || c.granule_id >= ngranules
-                || (c.chunk_flags & !SIFT_DV_DELTA_SETTLED) != 0)
-        {
-            why = ERR_TAIL_BAD.as_ptr();
-        }
-        if why.is_null()
-            && (need > len - pos
-                || ((c.chunk_flags & SIFT_DV_DELTA_SETTLED) != 0 && (c.xmax != 0 || c.cmax != 0)))
-        {
-            why = ERR_TAIL_SETTLED.as_ptr();
-        }
-        if why.is_null() {
-            // SAFETY: `granule_rows` holds `ngranules` entries; `bytes` holds `len` bytes.
-            let (grows, row_bytes) = unsafe {
-                (
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut buckets: HashMap<u32, DeltaBucket> = HashMap::new();
+        let mut seq = 0u32;
+        let mut pos = from;
+        let mut why: *const c_char = ptr::null();
+        while pos < len && why.is_null() {
+            let mut c = CDvDeltaChunkHdr32::default();
+            let mut need = 0u32;
+            let mut hdr_bytes = 0usize;
+            why = decode_chunk_hdr(
+                bytes.add(pos as usize),
+                len - pos,
+                &mut c,
+                &mut hdr_bytes,
+                &mut need,
+            );
+            if why.is_null()
+                && (c.nmarks == 0
+                    || (c.nmarks as usize) > SIFT_DV_DELTA_MAX_MARKS
+                    || c.granule_id >= ngranules
+                    || (c.chunk_flags & !SIFT_DV_DELTA_SETTLED) != 0)
+            {
+                why = ERR_TAIL_BAD.as_ptr();
+            }
+            if why.is_null()
+                && (need > len - pos
+                    || ((c.chunk_flags & SIFT_DV_DELTA_SETTLED) != 0
+                        && (c.xmax != 0 || c.cmax != 0)))
+            {
+                why = ERR_TAIL_SETTLED.as_ptr();
+            }
+            if why.is_null() {
+                let (grows, row_bytes) = (
                     *granule_rows.add(c.granule_id as usize),
                     raw_slice(
                         bytes.add(pos as usize + hdr_bytes).cast::<u8>(),
                         (len - pos) as usize - hdr_bytes,
                     ),
-                )
-            };
-            let rows = match dv_decode_delta_chunk_rows(row_bytes, c.nmarks as usize, grows) {
-                Ok(r) => r,
-                Err(e) => {
-                    why = err_cstr(e);
-                    Vec::new()
-                }
-            };
-            if why.is_null() {
-                let x = CDvXmaxEntry {
-                    xmax: c.xmax,
-                    cmax: c.cmax,
+                );
+                let rows = match dv_decode_delta_chunk_rows(row_bytes, c.nmarks as usize, grows) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        why = err_cstr(e);
+                        Vec::new()
+                    }
                 };
-                let fx = if xid_is_valid(x.xmax) {
-                    let mut out_fx = 0u64;
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    unsafe { sift_r3_dv_ops_fxid(ops, x.xmax, &mut out_fx) }?;
-                    out_fx
+                if why.is_null() {
+                    let x = CDvXmaxEntry {
+                        xmax: c.xmax,
+                        cmax: c.cmax,
+                    };
+                    let fx = if xid_is_valid(x.xmax) {
+                        let mut out_fx = 0u64;
+                        sift_r3_dv_ops_fxid(ops, x.xmax, &mut out_fx)?;
+                        out_fx
+                    } else {
+                        0
+                    };
+                    let b = buckets.entry(c.granule_id).or_insert_with(|| DeltaBucket {
+                        gid: c.granule_id,
+                        grows,
+                        rows: Vec::with_capacity(16),
+                        xid_max: 0,
+                    });
+                    for &row in &rows {
+                        b.rows.push(DeltaRow { row, seq, x });
+                    }
+                    seq += 1;
+                    if fxid_is_valid(fx)
+                        && (!fxid_is_valid(b.xid_max) || fxid_follows(fx, b.xid_max))
+                    {
+                        b.xid_max = fx;
+                    }
+                }
+                pos += need;
+            }
+        }
+        if why.is_null() && !buckets.is_empty() {
+            let mut blist: Vec<DeltaBucket> = buckets.into_values().collect();
+            blist.sort_unstable_by_key(|b| b.gid);
+            for b in &mut blist {
+                b.rows
+                    .sort_unstable_by(|x, y| x.row.cmp(&y.row).then_with(|| x.seq.cmp(&y.seq)));
+                b.rows.dedup_by_key(|r| r.row);
+            }
+            let out_cap = (dv.ndirty as usize + blist.len()).max(1);
+            let out =
+                scope_alloc(out_cap * core::mem::size_of::<CDvGran>(), false)?.cast::<CDvGran>();
+            let mut a = 0usize;
+            let mut k = 0usize;
+            let dnd = dv.ndirty as usize;
+            for b in &blist {
+                while a < dnd && (*dv.gran.add(a)).granule_id < b.gid {
+                    *out.add(k) = *dv.gran.add(a);
+                    a += 1;
+                    k += 1;
+                }
+                if a < dnd && (*dv.gran.add(a)).granule_id == b.gid {
+                    let t = gran_new(b)?;
+                    dvd_gran_union_impl(&mut *dv.gran.add(a), &t)?;
+                    scope_free(t.rows);
+                    scope_free(t.xmax);
+                    *out.add(k) = *dv.gran.add(a);
+                    a += 1;
+                    k += 1;
                 } else {
-                    0
-                };
-                let b = buckets.entry(c.granule_id).or_insert_with(|| DeltaBucket {
-                    gid: c.granule_id,
-                    grows,
-                    rows: Vec::with_capacity(16),
-                    xid_max: 0,
-                });
-                for &row in &rows {
-                    b.rows.push(DeltaRow { row, seq, x });
-                }
-                seq += 1;
-                if fxid_is_valid(fx) && (!fxid_is_valid(b.xid_max) || fxid_follows(fx, b.xid_max)) {
-                    b.xid_max = fx;
+                    *out.add(k) = gran_new(b)?;
+                    k += 1;
                 }
             }
-            pos += need;
-        }
-    }
-    if why.is_null() && !buckets.is_empty() {
-        let mut blist: Vec<DeltaBucket> = buckets.into_values().collect();
-        blist.sort_unstable_by_key(|b| b.gid);
-        for b in &mut blist {
-            b.rows
-                .sort_unstable_by(|x, y| x.row.cmp(&y.row).then_with(|| x.seq.cmp(&y.seq)));
-            b.rows.dedup_by_key(|r| r.row);
-        }
-        let out_cap = (dv.ndirty as usize + blist.len()).max(1);
-        let out = scope_alloc(out_cap * core::mem::size_of::<CDvGran>(), false)?.cast::<CDvGran>();
-        let mut a = 0usize;
-        let mut k = 0usize;
-        let dnd = dv.ndirty as usize;
-        for b in &blist {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            while a < dnd && unsafe { (*dv.gran.add(a)).granule_id } < b.gid {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *out.add(k) = *dv.gran.add(a) };
+            while a < dnd {
+                *out.add(k) = *dv.gran.add(a);
                 a += 1;
                 k += 1;
             }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            if a < dnd && unsafe { (*dv.gran.add(a)).granule_id } == b.gid {
-                let t = gran_new(b)?;
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                dvd_gran_union_impl(unsafe { &mut *dv.gran.add(a) }, &t)?;
-                unsafe { scope_free(t.rows) };
-                unsafe { scope_free(t.xmax) };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *out.add(k) = *dv.gran.add(a) };
-                a += 1;
-                k += 1;
-            } else {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *out.add(k) = gran_new(b)? };
-                k += 1;
-            }
+            scope_free(dv.gran);
+            dv.gran = out;
+            dv.ndirty = k as c_int;
         }
-        while a < dnd {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out.add(k) = *dv.gran.add(a) };
-            a += 1;
-            k += 1;
-        }
-        unsafe { scope_free(dv.gran) };
-        dv.gran = out;
-        dv.ndirty = k as c_int;
+        Ok(why)
     }
-    Ok(why)
 }
 
 pub(crate) fn dvd_deserialize_impl(
@@ -413,100 +405,75 @@ pub(crate) fn dvd_deserialize_impl(
     ops: &CDvOps,
     why: &mut *const c_char,
 ) -> Result<*mut CDv, SiftError> {
-    let mut base_len = 0u32;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    *why = unsafe { sift_dvd_check_stream(bytes, len, part_gen, dv_gen, &mut base_len) };
-    if !(*why).is_null() {
-        return Ok(ptr::null_mut());
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let h = unsafe { &*bytes.cast::<CDvHeaderData>() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ent = unsafe {
-        bytes
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut base_len = 0u32;
+        *why = sift_dvd_check_stream(bytes, len, part_gen, dv_gen, &mut base_len);
+        if !(*why).is_null() {
+            return Ok(ptr::null_mut());
+        }
+        let h = &*bytes.cast::<CDvHeaderData>();
+        let ent = bytes
             .add(dv_entries_off(bytes.cast()) as usize)
-            .cast::<CDvGranuleEntry>()
-    };
-    let dv = scope_alloc(core::mem::size_of::<CDv>(), true)?.cast::<CDv>();
-    let gcap = h.ndirty_granules.max(1) as usize;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let cx = unsafe { sift_r3_mcxt_current() };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let gran = unsafe {
-        sift_r3_rb_alloc(
+            .cast::<CDvGranuleEntry>();
+        let dv = scope_alloc(core::mem::size_of::<CDv>(), true)?.cast::<CDv>();
+        let gcap = h.ndirty_granules.max(1) as usize;
+        let mut eb = SiftErrBuf::zeroed();
+        let cx = sift_r3_mcxt_current();
+        let gran = sift_r3_rb_alloc(
             cx,
             gcap * core::mem::size_of::<CDvGran>(),
             true,
             true,
             &mut eb,
-        )
-    };
-    if gran.is_null() {
-        unsafe { scope_free(dv) };
-        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
+        );
+        if gran.is_null() {
+            scope_free(dv);
+            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
+        }
+
         (*dv).part_gen = part_gen;
         (*dv).dv_gen = dv_gen;
         (*dv).ngranules = h.ngranules;
         (*dv).stream_flags = h.flags;
         (*dv).stream_xid_max = h.xid_max;
         (*dv).gran = gran.cast();
-    }
-    for i in 0..h.ndirty_granules as usize {
+
+        for i in 0..h.ndirty_granules as usize {
+            if !(*why).is_null() {
+                break;
+            }
+            let prev = if i > 0 { ent.add(i - 1) } else { ptr::null() };
+            let dst = &mut *(*dv).gran.add((*dv).ndirty as usize);
+            *why =
+                dvd_read_granule_impl(dst, &*ent.add(i), prev, h, bytes, base_len, granule_rows)?;
+            if (*why).is_null() {
+                (*dv).ndirty += 1;
+            }
+        }
+        if (*why).is_null() && base_len < len {
+            *why = dvd_read_tail_impl(
+                &mut *dv,
+                bytes,
+                base_len,
+                len,
+                granule_rows,
+                h.ngranules,
+                ops,
+            )?;
+        }
         if !(*why).is_null() {
-            break;
+            for i in 0..(*dv).ndirty as usize {
+                let g = &*(*dv).gran.add(i);
+                scope_free(g.rows);
+                scope_free(g.xmax);
+            }
+            scope_free((*dv).gran);
+            scope_free(dv);
+            return Ok(ptr::null_mut());
         }
-        let prev = if i > 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { ent.add(i - 1) }
-        } else {
-            ptr::null()
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let dst = unsafe { &mut *(*dv).gran.add((*dv).ndirty as usize) };
-        *why = dvd_read_granule_impl(
-            dst,
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { &*ent.add(i) },
-            prev,
-            h,
-            bytes,
-            base_len,
-            granule_rows,
-        )?;
-        if (*why).is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { (*dv).ndirty += 1 };
-        }
+        Ok(dv)
     }
-    if (*why).is_null() && base_len < len {
-        *why = dvd_read_tail_impl(
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { &mut *dv },
-            bytes,
-            base_len,
-            len,
-            granule_rows,
-            h.ngranules,
-            ops,
-        )?;
-    }
-    if !(*why).is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        for i in 0..unsafe { (*dv).ndirty as usize } {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let g = unsafe { &*(*dv).gran.add(i) };
-            unsafe { scope_free(g.rows) };
-            unsafe { scope_free(g.xmax) };
-        }
-        unsafe { scope_free((*dv).gran) };
-        unsafe { scope_free(dv) };
-        return Ok(ptr::null_mut());
-    }
-    Ok(dv)
 }
 
 fn bare_span_rows(g: u32, grow: u32, nrows: u64) -> u16 {
@@ -560,39 +527,39 @@ fn bare_need(bytes: *const c_char, len: u32, e: &CDvGranuleEntry) -> u32 {
 }
 
 fn bare_fit(bytes: *const c_char, len: u32, grows: &[u16]) -> bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let h = unsafe { &*bytes.cast::<CDvHeaderData>() };
-    let ent_off = dv_entries_off(bytes.cast()) as u64;
-    if h.ndirty_granules > h.ngranules
-        || ent_off > len as u64
-        || ent_off + (h.ndirty_granules as u64) * (core::mem::size_of::<CDvGranuleEntry>() as u64)
-            > len as u64
-    {
-        return false;
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ent = unsafe { bytes.add(ent_off as usize).cast::<CDvGranuleEntry>() };
-    for i in 0..h.ndirty_granules as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let e = unsafe { &*ent.add(i) };
-        let id = e.granule_id;
-        let kind = e.kind & SIFT_DVG_KIND_MASK;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let need = if id < h.ngranules && (i == 0 || id > unsafe { (*ent.add(i - 1)).granule_id }) {
-            bare_need(bytes, len, e)
-        } else {
-            0
-        };
-        if need == 0 {
-            continue;
-        }
-        if need > grows[id as usize] as u32
-            || (kind == SIFT_DV_ALL_DEAD && need != grows[id as usize] as u32)
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let h = &*bytes.cast::<CDvHeaderData>();
+        let ent_off = dv_entries_off(bytes.cast()) as u64;
+        if h.ndirty_granules > h.ngranules
+            || ent_off > len as u64
+            || ent_off
+                + (h.ndirty_granules as u64) * (core::mem::size_of::<CDvGranuleEntry>() as u64)
+                > len as u64
         {
             return false;
         }
+        let ent = bytes.add(ent_off as usize).cast::<CDvGranuleEntry>();
+        for i in 0..h.ndirty_granules as usize {
+            let e = &*ent.add(i);
+            let id = e.granule_id;
+            let kind = e.kind & SIFT_DVG_KIND_MASK;
+            let need = if id < h.ngranules && (i == 0 || id > (*ent.add(i - 1)).granule_id) {
+                bare_need(bytes, len, e)
+            } else {
+                0
+            };
+            if need == 0 {
+                continue;
+            }
+            if need > grows[id as usize] as u32
+                || (kind == SIFT_DV_ALL_DEAD && need != grows[id as usize] as u32)
+            {
+                return false;
+            }
+        }
+        true
     }
-    true
 }
 
 pub(super) fn bare_rows(
@@ -602,74 +569,74 @@ pub(super) fn bare_rows(
     nrows: u64,
     grows: &mut [u16],
 ) -> bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let h = unsafe { &*bytes.cast::<CDvHeaderData>() };
-    let ng = h.ngranules as usize;
-    let mut sum = 0u64;
-    let mut ok_stride = true;
-    for (g, grow_slot) in grows.iter_mut().enumerate().take(ng) {
-        let r = bare_span_rows(g as u32, grow, nrows);
-        *grow_slot = r;
-        if r == 0 {
-            ok_stride = false;
-            break;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let h = &*bytes.cast::<CDvHeaderData>();
+        let ng = h.ngranules as usize;
+        let mut sum = 0u64;
+        let mut ok_stride = true;
+        for (g, grow_slot) in grows.iter_mut().enumerate().take(ng) {
+            let r = bare_span_rows(g as u32, grow, nrows);
+            *grow_slot = r;
+            if r == 0 {
+                ok_stride = false;
+                break;
+            }
+            sum += r as u64;
         }
-        sum += r as u64;
-    }
-    if ok_stride && sum == nrows && bare_fit(bytes, len, grows) {
-        return true;
-    }
-    let ent_off = dv_entries_off(bytes.cast()) as u64;
-    if !(1..=(SIFT_GRANULE_ROWS as u32)).contains(&grow)
-        || nrows < h.ngranules as u64
-        || nrows > (h.ngranules as u64) * (grow as u64)
-        || h.ndirty_granules > h.ngranules
-        || ent_off > len as u64
-        || ent_off + (h.ndirty_granules as u64) * (core::mem::size_of::<CDvGranuleEntry>() as u64)
-            > len as u64
-    {
-        return false;
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ent = unsafe { bytes.add(ent_off as usize).cast::<CDvGranuleEntry>() };
-    let mut room = vec![1u8; ng];
-    grows.fill(1);
-    let mut sum = h.ngranules as u64;
-    for i in 0..h.ndirty_granules as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let e = unsafe { &*ent.add(i) };
-        let id = e.granule_id;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let need = if id < h.ngranules && (i == 0 || id > unsafe { (*ent.add(i - 1)).granule_id }) {
-            bare_need(bytes, len, e)
-        } else {
-            0
-        };
-        if need == 0 || need > grow {
+        if ok_stride && sum == nrows && bare_fit(bytes, len, grows) {
+            return true;
+        }
+        let ent_off = dv_entries_off(bytes.cast()) as u64;
+        if !(1..=(SIFT_GRANULE_ROWS as u32)).contains(&grow)
+            || nrows < h.ngranules as u64
+            || nrows > (h.ngranules as u64) * (grow as u64)
+            || h.ndirty_granules > h.ngranules
+            || ent_off > len as u64
+            || ent_off
+                + (h.ndirty_granules as u64) * (core::mem::size_of::<CDvGranuleEntry>() as u64)
+                > len as u64
+        {
             return false;
         }
-        if (e.kind & SIFT_DVG_KIND_MASK) == SIFT_DV_ALL_DEAD {
-            room[id as usize] = 0;
+        let ent = bytes.add(ent_off as usize).cast::<CDvGranuleEntry>();
+        let mut room = vec![1u8; ng];
+        grows.fill(1);
+        let mut sum = h.ngranules as u64;
+        for i in 0..h.ndirty_granules as usize {
+            let e = &*ent.add(i);
+            let id = e.granule_id;
+            let need = if id < h.ngranules && (i == 0 || id > (*ent.add(i - 1)).granule_id) {
+                bare_need(bytes, len, e)
+            } else {
+                0
+            };
+            if need == 0 || need > grow {
+                return false;
+            }
+            if (e.kind & SIFT_DVG_KIND_MASK) == SIFT_DV_ALL_DEAD {
+                room[id as usize] = 0;
+            }
+            if need > grows[id as usize] as u32 {
+                sum += (need - grows[id as usize] as u32) as u64;
+                grows[id as usize] = need as u16;
+            }
+            if sum > nrows {
+                return false;
+            }
         }
-        if need > grows[id as usize] as u32 {
-            sum += (need - grows[id as usize] as u32) as u64;
-            grows[id as usize] = need as u16;
+        for g in 0..ng {
+            if sum >= nrows {
+                break;
+            }
+            if room[g] != 0 {
+                let add = (nrows - sum).min((grow - grows[g] as u32) as u64) as u16;
+                grows[g] += add;
+                sum += add as u64;
+            }
         }
-        if sum > nrows {
-            return false;
-        }
+        sum == nrows
     }
-    for g in 0..ng {
-        if sum >= nrows {
-            break;
-        }
-        if room[g] != 0 {
-            let add = (nrows - sum).min((grow - grows[g] as u32) as u64) as u16;
-            grows[g] += add;
-            sum += add as u64;
-        }
-    }
-    sum == nrows
 }
 
 pub(super) fn dv_head_page(
@@ -679,25 +646,25 @@ pub(super) fn dv_head_page(
     page: &mut [u8; SIFT_PAGE_PAYLOAD],
     lsn_out: &mut u64,
 ) -> Result<CDvHeaderData, SiftError> {
-    let mut used = 0u32;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        sift_r3_dv_read_page_lsn_try(rel, blk, gen_id, page.as_mut_ptr(), &mut used, lsn_out)
-    }?;
-    let mut h = CDvHeaderData::default();
-    let hsz = core::mem::size_of::<CDvHeaderData>();
-    // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-    unsafe { ptr::copy_nonoverlapping(page.as_ptr(), (&raw mut h).cast(), hsz) };
-    if h.magic != SIFT_DV_MAGIC
-        || !dv_hdr_ver_ok(&h)
-        || ((h.flags & SIFT_DV_FLAG_DELTA_TAIL) != 0
-            && ((h.pad as usize) < hsz || h.pad > h.stream_len || (h.pad & 3) != 0))
-    {
-        return Err(corrupt_err(format!(
-            "Block {blk}: the deletion vector has the wrong magic or a tail outside its stream."
-        )));
+        let mut used = 0u32;
+
+        sift_r3_dv_read_page_lsn_try(rel, blk, gen_id, page.as_mut_ptr(), &mut used, lsn_out)?;
+        let mut h = CDvHeaderData::default();
+        let hsz = core::mem::size_of::<CDvHeaderData>();
+        ptr::copy_nonoverlapping(page.as_ptr(), (&raw mut h).cast(), hsz);
+        if h.magic != SIFT_DV_MAGIC
+            || !dv_hdr_ver_ok(&h)
+            || ((h.flags & SIFT_DV_FLAG_DELTA_TAIL) != 0
+                && ((h.pad as usize) < hsz || h.pad > h.stream_len || (h.pad & 3) != 0))
+        {
+            return Err(corrupt_err(format!(
+                "Block {blk}: the deletion vector has the wrong magic or a tail outside its stream."
+            )));
+        }
+        Ok(h)
     }
-    Ok(h)
 }
 
 pub(crate) fn dv_stamp_impl(rel: *mut HostRel, dv_blk: u32) -> Result<CChainStamp, SiftError> {

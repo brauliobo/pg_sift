@@ -195,93 +195,90 @@ pub unsafe extern "C" fn sift_mstats_open(
     ngranules: u32,
     ms: *mut SiftMStatsC,
 ) -> *const c_char {
-    if blob.is_null() || (len as usize) < core::mem::size_of::<SiftMStatsHdr>() {
-        return c"the mergeable statistics are shorter than their header".as_ptr();
-    }
-    // SAFETY: `blob` has at least header bytes.
-    let hdr = unsafe { ptr::read_unaligned(blob.cast::<SiftMStatsHdr>()) };
-    if hdr.magic != SIFT_MSTATS_MAGIC || hdr.version != SIFT_MSTATS_VERSION {
-        return c"the mergeable statistics have another magic or version".as_ptr();
-    }
-    if hdr.flags != 0 {
-        return c"the mergeable statistics have flags this build does not know".as_ptr();
-    }
-    if hdr.ncols != ncols || (ngranules != 0 && hdr.ngranules != ngranules) {
-        return c"the mergeable statistics are of another schema or part than the one read"
-            .as_ptr();
-    }
-    if usize::from(hdr.njoints) > SIFT_MSTATS_JOINT_MAX {
-        return c"the mergeable statistics have more joint pairs than allowed".as_ptr();
-    }
-    let dir_end = (core::mem::size_of::<SiftMStatsHdr>() as u64)
-        + u64::from(hdr.ncols) * (core::mem::size_of::<SiftMStatsCol>() as u64)
-        + u64::from(hdr.njoints) * (core::mem::size_of::<SiftMStatsJoint>() as u64);
-    if dir_end > len {
-        return c"the mergeable statistics directory extends past the section".as_ptr();
-    }
-    let base = blob.cast::<u8>();
-    // SAFETY: `dir_end <= len`, so `cols` and `joints` lie within `blob`.
-    let cols = unsafe { base.add(core::mem::size_of::<SiftMStatsHdr>()) };
-    // SAFETY: `dir_end <= len`.
-    let joints =
-        unsafe { cols.add(usize::from(hdr.ncols) * core::mem::size_of::<SiftMStatsCol>()) };
-    let local = SiftMStatsC {
-        base,
-        len,
-        hdr,
-        cols,
-        joints,
-    };
-    for c in 0..usize::from(hdr.ncols) {
-        // SAFETY: `c < hdr.ncols`.
-        let mc = unsafe { sift_mstats_col_get(&local, c as i32) };
-        if usize::from(mc.n_mcv) > SIFT_MSTATS_MCV_MAX
-            || (mc.n_hist != 0 && usize::from(mc.n_hist) != SIFT_MSTATS_HIST_BINS)
-        {
-            return c"the mergeable statistics have invalid MCV or histogram counts".as_ptr();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if blob.is_null() || (len as usize) < core::mem::size_of::<SiftMStatsHdr>() {
+            return c"the mergeable statistics are shorter than their header".as_ptr();
         }
-        if (mc.flags & SIFT_MCOL_HAS_NDV) != 0
-            && (u64::from(mc.ndv_off) < dir_end
-                || !range_ok(u64::from(mc.ndv_off), SIFT_MSTATS_NDV_REGS as u64, len))
-        {
-            return c"the mergeable statistics NDV sketch lies outside the section".as_ptr();
+        let hdr = ptr::read_unaligned(blob.cast::<SiftMStatsHdr>());
+        if hdr.magic != SIFT_MSTATS_MAGIC || hdr.version != SIFT_MSTATS_VERSION {
+            return c"the mergeable statistics have another magic or version".as_ptr();
         }
-        if (mc.flags & SIFT_MCOL_HAS_MCV) != 0
-            && mc.n_mcv > 0
-            && (u64::from(mc.mcv_off) < dir_end
-                || !range_ok(
-                    u64::from(mc.mcv_off),
-                    u64::from(mc.n_mcv) * (core::mem::size_of::<SiftMStatsMcv>() as u64),
-                    len,
-                ))
-        {
-            return c"the mergeable statistics MCV list lies outside the section".as_ptr();
+        if hdr.flags != 0 {
+            return c"the mergeable statistics have flags this build does not know".as_ptr();
         }
-        if (mc.flags & SIFT_MCOL_HAS_HIST) != 0
-            && mc.n_hist > 0
-            && (u64::from(mc.hist_off) < dir_end
-                || !range_ok(u64::from(mc.hist_off), (u64::from(mc.n_hist) + 1) * 8, len))
-        {
-            return c"the mergeable statistics histogram lies outside the section".as_ptr();
+        if hdr.ncols != ncols || (ngranules != 0 && hdr.ngranules != ngranules) {
+            return c"the mergeable statistics are of another schema or part than the one read"
+                .as_ptr();
         }
+        if usize::from(hdr.njoints) > SIFT_MSTATS_JOINT_MAX {
+            return c"the mergeable statistics have more joint pairs than allowed".as_ptr();
+        }
+        let dir_end = (core::mem::size_of::<SiftMStatsHdr>() as u64)
+            + u64::from(hdr.ncols) * (core::mem::size_of::<SiftMStatsCol>() as u64)
+            + u64::from(hdr.njoints) * (core::mem::size_of::<SiftMStatsJoint>() as u64);
+        if dir_end > len {
+            return c"the mergeable statistics directory extends past the section".as_ptr();
+        }
+        let base = blob.cast::<u8>();
+        let cols = base.add(core::mem::size_of::<SiftMStatsHdr>());
+        let joints = cols.add(usize::from(hdr.ncols) * core::mem::size_of::<SiftMStatsCol>());
+        let local = SiftMStatsC {
+            base,
+            len,
+            hdr,
+            cols,
+            joints,
+        };
+        for c in 0..usize::from(hdr.ncols) {
+            let mc = sift_mstats_col_get(&local, c as i32);
+            if usize::from(mc.n_mcv) > SIFT_MSTATS_MCV_MAX
+                || (mc.n_hist != 0 && usize::from(mc.n_hist) != SIFT_MSTATS_HIST_BINS)
+            {
+                return c"the mergeable statistics have invalid MCV or histogram counts".as_ptr();
+            }
+            if (mc.flags & SIFT_MCOL_HAS_NDV) != 0
+                && (u64::from(mc.ndv_off) < dir_end
+                    || !range_ok(u64::from(mc.ndv_off), SIFT_MSTATS_NDV_REGS as u64, len))
+            {
+                return c"the mergeable statistics NDV sketch lies outside the section".as_ptr();
+            }
+            if (mc.flags & SIFT_MCOL_HAS_MCV) != 0
+                && mc.n_mcv > 0
+                && (u64::from(mc.mcv_off) < dir_end
+                    || !range_ok(
+                        u64::from(mc.mcv_off),
+                        u64::from(mc.n_mcv) * (core::mem::size_of::<SiftMStatsMcv>() as u64),
+                        len,
+                    ))
+            {
+                return c"the mergeable statistics MCV list lies outside the section".as_ptr();
+            }
+            if (mc.flags & SIFT_MCOL_HAS_HIST) != 0
+                && mc.n_hist > 0
+                && (u64::from(mc.hist_off) < dir_end
+                    || !range_ok(u64::from(mc.hist_off), (u64::from(mc.n_hist) + 1) * 8, len))
+            {
+                return c"the mergeable statistics histogram lies outside the section".as_ptr();
+            }
+        }
+        for j in 0..usize::from(hdr.njoints) {
+            let mj = sift_mstats_joint_get(&local, j as i32);
+            if mj.col_a >= hdr.ncols || mj.col_b >= hdr.ncols || mj.col_a == mj.col_b {
+                return c"the mergeable statistics joint pair names an invalid column".as_ptr();
+            }
+            if u64::from(mj.ndv_off) < dir_end
+                || !range_ok(u64::from(mj.ndv_off), SIFT_MSTATS_NDV_REGS as u64, len)
+            {
+                return c"the mergeable statistics joint NDV sketch lies outside the section"
+                    .as_ptr();
+            }
+        }
+        if !ms.is_null() {
+            ptr::write(ms, local);
+        }
+        ptr::null()
     }
-    for j in 0..usize::from(hdr.njoints) {
-        // SAFETY: `j < hdr.njoints`.
-        let mj = unsafe { sift_mstats_joint_get(&local, j as i32) };
-        if mj.col_a >= hdr.ncols || mj.col_b >= hdr.ncols || mj.col_a == mj.col_b {
-            return c"the mergeable statistics joint pair names an invalid column".as_ptr();
-        }
-        if u64::from(mj.ndv_off) < dir_end
-            || !range_ok(u64::from(mj.ndv_off), SIFT_MSTATS_NDV_REGS as u64, len)
-        {
-            return c"the mergeable statistics joint NDV sketch lies outside the section".as_ptr();
-        }
-    }
-    if !ms.is_null() {
-        // SAFETY: `ms` is valid writable storage.
-        unsafe { ptr::write(ms, local) };
-    }
-    ptr::null()
 }
 
 /// # Safety
@@ -333,25 +330,24 @@ pub unsafe extern "C" fn sift_mstats_col_mcvs(
     out: *mut SiftMStatsMcv,
     max_out: i32,
 ) -> i32 {
-    if ms.is_null() || out.is_null() || max_out <= 0 {
-        return 0;
-    }
-    // SAFETY: `ms` is valid.
-    let mc = unsafe { sift_mstats_col_get(ms, c) };
-    if (mc.flags & SIFT_MCOL_HAS_MCV) == 0 || mc.n_mcv == 0 {
-        return 0;
-    }
-    let n = i32::from(mc.n_mcv).min(max_out);
-    for i in 0..(n as usize) {
-        // SAFETY: `mcv_off` validated by `sift_mstats_open`; `out` holds `max_out` entries.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ms.is_null() || out.is_null() || max_out <= 0 {
+            return 0;
+        }
+        let mc = sift_mstats_col_get(ms, c);
+        if (mc.flags & SIFT_MCOL_HAS_MCV) == 0 || mc.n_mcv == 0 {
+            return 0;
+        }
+        let n = i32::from(mc.n_mcv).min(max_out);
+        for i in 0..(n as usize) {
             let src = (*ms)
                 .base
                 .add((mc.mcv_off as usize) + i * core::mem::size_of::<SiftMStatsMcv>());
             ptr::write(out.add(i), ptr::read_unaligned(src.cast::<SiftMStatsMcv>()));
         }
+        n
     }
-    n
 }
 
 /// # Safety
@@ -458,7 +454,7 @@ fn hist_point(s: &SiftMStatsHistSrc, val_or_hash: u64, rest: bool, kept: &[u64])
     s.rest && !(rest && kept.contains(&val_or_hash))
 }
 
-unsafe fn merged_rows_le(srcs: &[SiftMStatsHistSrc], rest: bool, kept: &[u64], x: i64) -> f64 {
+fn merged_rows_le(srcs: &[SiftMStatsHistSrc], rest: bool, kept: &[u64], x: i64) -> f64 {
     let mut r = 0.0f64;
     for s in srcs {
         let nb = usize::from(s.nb);
@@ -488,68 +484,65 @@ pub unsafe fn sift_mstats_merge_hists(
     out_fences: *mut i64,
     rest: &mut bool,
 ) -> bool {
-    if out_fences.is_null() {
-        return false;
-    }
-    if n <= 0 || src.is_null() {
-        *rest = false;
-        return false;
-    }
-    // SAFETY: `src` holds `n` valid entries.
-    let srcs = unsafe { slice::from_raw_parts(src, n as usize) };
-    let kept_slice = if n_kept <= 0 || kept.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: `kept` holds `n_kept` entries.
-        unsafe { slice::from_raw_parts(kept, n_kept as usize) }
-    };
-    let all_rest = srcs.iter().all(|s| s.rest);
-    *rest = all_rest;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if out_fences.is_null() {
+            return false;
+        }
+        if n <= 0 || src.is_null() {
+            *rest = false;
+            return false;
+        }
+        let srcs = slice::from_raw_parts(src, n as usize);
+        let kept_slice = if n_kept <= 0 || kept.is_null() {
+            &[][..]
+        } else {
+            slice::from_raw_parts(kept, n_kept as usize)
+        };
+        let all_rest = srcs.iter().all(|s| s.rest);
+        *rest = all_rest;
 
-    let mut lo = i64::MAX;
-    let mut hi = i64::MIN;
-    let mut total = 0.0f64;
-    for s in srcs {
-        let nb = usize::from(s.nb);
-        // SAFETY: `s.fences` holds `nb + 1` i64s.
-        let fences = unsafe { slice::from_raw_parts(s.fences, nb + 1) };
-        lo = lo.min(fences[0]);
-        hi = hi.max(fences[nb]);
-        total += s.weight * s.rows;
-        if !s.mcvs.is_null() && s.n_mcv > 0 {
-            // SAFETY: `s.mcvs` holds `s.n_mcv` entries.
-            let mcvs = unsafe { slice::from_raw_parts(s.mcvs, s.n_mcv as usize) };
-            for m in mcvs {
-                if hist_point(s, m.val_or_hash, all_rest, kept_slice) {
-                    let v = m.val_or_hash as i64;
-                    lo = lo.min(v);
-                    hi = hi.max(v);
-                    total += s.weight * (m.count as f64);
+        let mut lo = i64::MAX;
+        let mut hi = i64::MIN;
+        let mut total = 0.0f64;
+        for s in srcs {
+            let nb = usize::from(s.nb);
+            let fences = slice::from_raw_parts(s.fences, nb + 1);
+            lo = lo.min(fences[0]);
+            hi = hi.max(fences[nb]);
+            total += s.weight * s.rows;
+            if !s.mcvs.is_null() && s.n_mcv > 0 {
+                let mcvs = slice::from_raw_parts(s.mcvs, s.n_mcv as usize);
+                for m in mcvs {
+                    if hist_point(s, m.val_or_hash, all_rest, kept_slice) {
+                        let v = m.val_or_hash as i64;
+                        lo = lo.min(v);
+                        hi = hi.max(v);
+                        total += s.weight * (m.count as f64);
+                    }
                 }
             }
         }
-    }
-    if total <= 0.0 || lo > hi {
-        return false;
-    }
-    // SAFETY: `out_fences` holds `SIFT_MSTATS_HIST_BINS + 1` writable i64s.
-    let out = unsafe { slice::from_raw_parts_mut(out_fences, SIFT_MSTATS_HIST_BINS + 1) };
-    out[0] = lo;
-    out[SIFT_MSTATS_HIST_BINS] = hi;
-    for b in 1..SIFT_MSTATS_HIST_BINS {
-        let target = total * (b as f64) / (SIFT_MSTATS_HIST_BINS as f64);
-        let mut a = lo;
-        let mut c = hi;
-        while a < c {
-            let mid = a.wrapping_add(((c as u64).wrapping_sub(a as u64) / 2) as i64);
-            // SAFETY: `srcs` entries are valid.
-            if unsafe { merged_rows_le(srcs, all_rest, kept_slice, mid) } < target {
-                a = mid + 1;
-            } else {
-                c = mid;
-            }
+        if total <= 0.0 || lo > hi {
+            return false;
         }
-        out[b] = out[b - 1].max(a);
+        let out = slice::from_raw_parts_mut(out_fences, SIFT_MSTATS_HIST_BINS + 1);
+        out[0] = lo;
+        out[SIFT_MSTATS_HIST_BINS] = hi;
+        for b in 1..SIFT_MSTATS_HIST_BINS {
+            let target = total * (b as f64) / (SIFT_MSTATS_HIST_BINS as f64);
+            let mut a = lo;
+            let mut c = hi;
+            while a < c {
+                let mid = a.wrapping_add(((c as u64).wrapping_sub(a as u64) / 2) as i64);
+                if merged_rows_le(srcs, all_rest, kept_slice, mid) < target {
+                    a = mid + 1;
+                } else {
+                    c = mid;
+                }
+            }
+            out[b] = out[b - 1].max(a);
+        }
+        true
     }
-    true
 }

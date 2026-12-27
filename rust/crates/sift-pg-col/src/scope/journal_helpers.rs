@@ -111,32 +111,31 @@ unsafe fn journal_tagatt(
     index: *mut HostRel,
     eb: *mut SiftErrBuf,
 ) -> Result<i16, SiftStatus> {
-    let mut specs = ptr::null_mut();
-    let mut fact = 0;
-    let mut count = 0;
-    let st = unsafe {
-        super::ffi::sift_sc_owner_specs(owner, index, &mut fact, &mut count, &mut specs, eb)
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
-    let mut att = 0i16;
-    let n = count as usize;
-    let hoid = unsafe { sift_cpg_rel_oid(heap) };
-    let iinfo = unsafe { cm_rel_info(index) };
-    let ik0 = unsafe { *(iinfo.keys) };
-    // SAFETY: `specs` covers the input range.
-    for &s_ptr in unsafe { sift_pg_base::guard::opt_slice(specs, n) } {
-        let sv0 = unsafe { read_spec(s_ptr, 0) };
-        let nj = if sv0.has_joined { 3 } else { 1 };
-        for j in 0..nj {
-            let sv = unsafe { read_spec(s_ptr, j) };
-            if sv.schema.is_null() && fact == 0 {
-                continue;
-            }
-            let mut rc2_res: u64 = 0;
-            if unsafe {
-                access::sift_cm_relation_oid(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut specs = ptr::null_mut();
+        let mut fact = 0;
+        let mut count = 0;
+        let st =
+            super::ffi::sift_sc_owner_specs(owner, index, &mut fact, &mut count, &mut specs, eb);
+        if st != SiftStatus::Ok {
+            return Err(st);
+        }
+        let mut att = 0i16;
+        let n = count as usize;
+        let hoid = sift_cpg_rel_oid(heap);
+        let iinfo = cm_rel_info(index);
+        let ik0 = *(iinfo.keys);
+        for &s_ptr in sift_pg_base::guard::opt_slice(specs, n) {
+            let sv0 = read_spec(s_ptr, 0);
+            let nj = if sv0.has_joined { 3 } else { 1 };
+            for j in 0..nj {
+                let sv = read_spec(s_ptr, j);
+                if sv.schema.is_null() && fact == 0 {
+                    continue;
+                }
+                let mut rc2_res: u64 = 0;
+                if access::sift_cm_relation_oid(
                     fact as u64,
                     sv.schema as *mut c_void,
                     sv.name as *mut c_void,
@@ -144,34 +143,33 @@ unsafe fn journal_tagatt(
                     true,
                     &mut rc2_res,
                     eb,
-                )
-            } != SiftStatus::Ok
-                || rc2_res as u32 != hoid
-            {
-                continue;
+                ) != SiftStatus::Ok
+                    || rc2_res as u32 != hoid
+                {
+                    continue;
+                }
+                let a = sift_cpg_get_attnum(hoid, sv.a);
+                let b = sift_cpg_get_attnum(hoid, sv.b);
+                if a <= 0 || b <= 0 {
+                    continue;
+                }
+                let (want0, want1) = if j == 2 { (b, a) } else { (a, b) };
+                if ik0 != want0 {
+                    continue;
+                }
+                let mut ic_res: i64;
+                ic_res = want1 as i64;
+                if access::sift_cm_index_column(index.cast(), &mut ic_res, eb) == SiftStatus::Ok
+                    && ic_res != 0
+                {
+                    att = want1;
+                    break;
+                }
             }
-            let a = unsafe { sift_cpg_get_attnum(hoid, sv.a) };
-            let b = unsafe { sift_cpg_get_attnum(hoid, sv.b) };
-            if a <= 0 || b <= 0 {
-                continue;
-            }
-            let (want0, want1) = if j == 2 { (b, a) } else { (a, b) };
-            if ik0 != want0 {
-                continue;
-            }
-            let mut ic_res: i64;
-            ic_res = want1 as i64;
-            if unsafe { access::sift_cm_index_column(index.cast(), &mut ic_res, eb) }
-                == SiftStatus::Ok
-                && ic_res != 0
-            {
-                att = want1;
+            if att != 0 {
                 break;
             }
         }
-        if att != 0 {
-            break;
-        }
+        Ok(att)
     }
-    Ok(att)
 }

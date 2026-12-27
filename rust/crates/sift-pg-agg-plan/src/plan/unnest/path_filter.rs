@@ -207,8 +207,7 @@ fn term_to_expr(
 }
 
 fn path_atom_spec_zero() -> PathAtomSpec {
-    // SAFETY: `PathAtomSpec` is pure POD integers/floats/booleans.
-    let mut spec: PathAtomSpec = unsafe { core::mem::zeroed() };
+    let mut spec: PathAtomSpec = PathAtomSpec::default();
     spec.vcol = -1;
     spec.kcol = -1;
     spec
@@ -251,7 +250,7 @@ unsafe fn atom_clause(
     Ok(out)
 }
 
-unsafe fn parse_filter_ast(
+fn parse_filter_ast(
     c: &mut PathCtx<'_>,
     nodes: &mut Vec<PathExprNode>,
     atoms: &mut Vec<PathAtomSpec>,
@@ -259,211 +258,208 @@ unsafe fn parse_filter_ast(
     v_buf: &mut [u8],
     v_type: i32,
 ) -> Result<i32, SiftError> {
-    check_stack_and_interrupts()?;
-    let mut hr = requests::JsonPath::default();
-    hr.i32s[0] = 3;
-    hr.arg0 = v_buf.as_mut_ptr().cast();
-    if hr.execute()?.u64s[0] != 0 || nodes.len() >= PATH_AST_MAX_NODES {
-        c.ok = false;
-        return Ok(-1);
-    }
-    let sz = v_buf.len();
-    if v_type == UN_JPI_NOT {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        check_stack_and_interrupts()?;
+        let mut hr = requests::JsonPath::default();
+        hr.i32s[0] = 3;
+        hr.arg0 = v_buf.as_mut_ptr().cast();
+        if hr.execute()?.u64s[0] != 0 || nodes.len() >= PATH_AST_MAX_NODES {
+            c.ok = false;
+            return Ok(-1);
+        }
+        let sz = v_buf.len();
+        if v_type == UN_JPI_NOT {
+            let mut l_buf = vec![0u8; sz];
+            let mut ar = requests::JsonPath::default();
+            ar.i32s[0] = 4;
+            ar.arg0 = v_buf.as_mut_ptr().cast();
+            ar.arg1 = l_buf.as_mut_ptr().cast();
+            let lt = ar.execute()?.i32s[0];
+            let li = parse_filter_ast(c, nodes, atoms, lits, &mut l_buf, lt)?;
+            if !c.ok || nodes.len() >= PATH_AST_MAX_NODES {
+                c.ok = false;
+                return Ok(-1);
+            }
+            let idx = nodes.len() as i32;
+            nodes.push(PathExprNode {
+                lhs: li as u16,
+                rhs: 0,
+                kind: 1,
+                _pad: 0,
+            });
+            return Ok(idx);
+        }
+        let mut cr = requests::JsonPath::default();
+        cr.i32s[0] = 7;
+        cr.arg0 = v_buf.as_mut_ptr().cast();
+        let mut op = cr.execute()?.u64s[0] as i32;
+        if op < 0 && v_type != UN_JPI_AND && v_type != UN_JPI_OR {
+            c.ok = false;
+            return Ok(-1);
+        }
         let mut l_buf = vec![0u8; sz];
-        let mut ar = requests::JsonPath::default();
-        ar.i32s[0] = 4;
-        ar.arg0 = v_buf.as_mut_ptr().cast();
-        ar.arg1 = l_buf.as_mut_ptr().cast();
-        let lt = ar.execute()?.i32s[0];
-        // SAFETY: recursion on child.
-        let li = unsafe { parse_filter_ast(c, nodes, atoms, lits, &mut l_buf, lt)? };
-        if !c.ok || nodes.len() >= PATH_AST_MAX_NODES {
+        let mut r_buf = vec![0u8; sz];
+        let mut lr = requests::JsonPath::default();
+        lr.i32s[0] = 5;
+        lr.arg0 = v_buf.as_mut_ptr().cast();
+        lr.arg1 = l_buf.as_mut_ptr().cast();
+        lr.arg2 = r_buf.as_mut_ptr().cast();
+        let lo = lr.execute()?;
+        if op < 0 {
+            let li = parse_filter_ast(c, nodes, atoms, lits, &mut l_buf, lo.i32s[0])?;
+            let ri = if c.ok {
+                parse_filter_ast(c, nodes, atoms, lits, &mut r_buf, lo.i32s[1])?
+            } else {
+                -1
+            };
+            if !c.ok || nodes.len() >= PATH_AST_MAX_NODES {
+                c.ok = false;
+                return Ok(-1);
+            }
+            let idx = nodes.len() as i32;
+            nodes.push(PathExprNode {
+                lhs: li as u16,
+                rhs: ri as u16,
+                kind: if v_type == UN_JPI_AND { 2 } else { 3 },
+                _pad: 0,
+            });
+            return Ok(idx);
+        }
+        let mut lit = CLit {
+            kind: 0,
+            s: ptr::null(),
+            len: 0,
+            num: ptr::null_mut(),
+            b: false,
+        };
+        let get_key = |buf: &mut [u8]| -> Result<*mut c_char, SiftError> {
+            let mut kr = requests::JsonPath::default();
+            kr.i32s[0] = 8;
+            kr.arg0 = buf.as_mut_ptr().cast();
+            Ok(kr.execute()?.arg0.cast())
+        };
+        let get_lit =
+            |buf: &mut [u8], vars: *const c_void, out: &mut CLit| -> Result<bool, SiftError> {
+                let mut lreq = requests::JsonPath::default();
+                lreq.i32s[0] = 9;
+                lreq.arg0 = buf.as_mut_ptr().cast();
+                lreq.arg1 = vars.cast_mut();
+                lreq.arg2 = core::ptr::from_mut(out).cast();
+                Ok(lreq.execute()?.u64s[0] != 0)
+            };
+        let lk = get_key(&mut l_buf)?;
+        let key = if !lk.is_null() && get_lit(&mut r_buf, c.vars, &mut lit)? {
+            lk
+        } else {
+            let rk = get_key(&mut r_buf)?;
+            if !rk.is_null() && get_lit(&mut l_buf, c.vars, &mut lit)? {
+                op = sift_rs_un_path_commute_op(op);
+                rk
+            } else {
+                c.ok = false;
+                return Ok(-1);
+            }
+        };
+        if atoms.len() >= PATH_AST_MAX_ATOMS || nodes.len() >= PATH_AST_MAX_NODES {
             c.ok = false;
             return Ok(-1);
         }
+        let mut spec = path_atom_spec_zero();
+        if !fill_atom_spec(c, key, op, &lit, &mut spec)? {
+            c.ok = false;
+            return Ok(-1);
+        }
+        let atom_idx = atoms.len() as u16;
+        atoms.push(spec);
+        lits.push(lit);
         let idx = nodes.len() as i32;
         nodes.push(PathExprNode {
-            lhs: li as u16,
+            lhs: atom_idx,
             rhs: 0,
-            kind: 1,
+            kind: 4,
             _pad: 0,
         });
-        return Ok(idx);
+        Ok(idx)
     }
-    let mut cr = requests::JsonPath::default();
-    cr.i32s[0] = 7;
-    cr.arg0 = v_buf.as_mut_ptr().cast();
-    let mut op = cr.execute()?.u64s[0] as i32;
-    if op < 0 && v_type != UN_JPI_AND && v_type != UN_JPI_OR {
-        c.ok = false;
-        return Ok(-1);
-    }
-    let mut l_buf = vec![0u8; sz];
-    let mut r_buf = vec![0u8; sz];
-    let mut lr = requests::JsonPath::default();
-    lr.i32s[0] = 5;
-    lr.arg0 = v_buf.as_mut_ptr().cast();
-    lr.arg1 = l_buf.as_mut_ptr().cast();
-    lr.arg2 = r_buf.as_mut_ptr().cast();
-    let lo = lr.execute()?;
-    if op < 0 {
-        // SAFETY: recursion on children.
-        let li = unsafe { parse_filter_ast(c, nodes, atoms, lits, &mut l_buf, lo.i32s[0])? };
-        let ri = if c.ok {
-            // SAFETY: recursion on right child.
-            unsafe { parse_filter_ast(c, nodes, atoms, lits, &mut r_buf, lo.i32s[1])? }
-        } else {
-            -1
-        };
-        if !c.ok || nodes.len() >= PATH_AST_MAX_NODES {
-            c.ok = false;
-            return Ok(-1);
-        }
-        let idx = nodes.len() as i32;
-        nodes.push(PathExprNode {
-            lhs: li as u16,
-            rhs: ri as u16,
-            kind: if v_type == UN_JPI_AND { 2 } else { 3 },
-            _pad: 0,
-        });
-        return Ok(idx);
-    }
-    let mut lit = CLit {
-        kind: 0,
-        s: ptr::null(),
-        len: 0,
-        num: ptr::null_mut(),
-        b: false,
-    };
-    let get_key = |buf: &mut [u8]| -> Result<*mut c_char, SiftError> {
-        let mut kr = requests::JsonPath::default();
-        kr.i32s[0] = 8;
-        kr.arg0 = buf.as_mut_ptr().cast();
-        Ok(kr.execute()?.arg0.cast())
-    };
-    let get_lit =
-        |buf: &mut [u8], vars: *const c_void, out: &mut CLit| -> Result<bool, SiftError> {
-            let mut lreq = requests::JsonPath::default();
-            lreq.i32s[0] = 9;
-            lreq.arg0 = buf.as_mut_ptr().cast();
-            lreq.arg1 = vars.cast_mut();
-            lreq.arg2 = core::ptr::from_mut(out).cast();
-            Ok(lreq.execute()?.u64s[0] != 0)
-        };
-    let lk = get_key(&mut l_buf)?;
-    let key = if !lk.is_null() && get_lit(&mut r_buf, c.vars, &mut lit)? {
-        lk
-    } else {
-        let rk = get_key(&mut r_buf)?;
-        if !rk.is_null() && get_lit(&mut l_buf, c.vars, &mut lit)? {
-            op = sift_rs_un_path_commute_op(op);
-            rk
-        } else {
-            c.ok = false;
-            return Ok(-1);
-        }
-    };
-    if atoms.len() >= PATH_AST_MAX_ATOMS || nodes.len() >= PATH_AST_MAX_NODES {
-        c.ok = false;
-        return Ok(-1);
-    }
-    let mut spec = path_atom_spec_zero();
-    // SAFETY: `c.p` is valid.
-    if !unsafe { fill_atom_spec(c, key, op, &lit, &mut spec)? } {
-        c.ok = false;
-        return Ok(-1);
-    }
-    let atom_idx = atoms.len() as u16;
-    atoms.push(spec);
-    lits.push(lit);
-    let idx = nodes.len() as i32;
-    nodes.push(PathExprNode {
-        lhs: atom_idx,
-        rhs: 0,
-        kind: 4,
-        _pad: 0,
-    });
-    Ok(idx)
 }
 
 unsafe fn path_clauses(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c_void, SiftError> {
-    let args = func_args(e)?;
-    let mut silent = true;
-    if call_func(e)? == F_JSONB_PATH_EXISTS {
-        if list_len(args)? != 4 {
-            return Ok(ptr::null_mut());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let args = func_args(e)?;
+        let mut silent = true;
+        if call_func(e)? == F_JSONB_PATH_EXISTS {
+            if list_len(args)? != 4 {
+                return Ok(ptr::null_mut());
+            }
+            let arg = node_inspect(strip_relabel(list_nth(args, 3)?)?)?;
+            if arg.tag != TAG_CONST || arg.i32s[2] != 0 {
+                return Ok(ptr::null_mut());
+            }
+            silent = arg.u64s[0] != 0;
+            let mut vr = requests::JsonPath::default();
+            vr.i32s[0] = 10;
+            vr.arg0 = list_nth(args, 2)?;
+            let vo = vr.execute()?;
+            c.vars = vo.arg0;
+            c.ok = vo.u64s[0] != 0;
         }
-        let arg = node_inspect(strip_relabel(list_nth(args, 3)?)?)?;
-        if arg.tag != TAG_CONST || arg.i32s[2] != 0 {
+        let Some((jp, hdr)) = call_path(e)? else {
             return Ok(ptr::null_mut());
-        }
-        silent = arg.u64s[0] != 0;
-        let mut vr = requests::JsonPath::default();
-        vr.i32s[0] = 10;
-        vr.arg0 = list_nth(args, 2)?;
-        let vo = vr.execute()?;
-        c.vars = vo.arg0;
-        c.ok = vo.u64s[0] != 0;
-    }
-    let Some((jp, hdr)) = call_path(e)? else {
-        return Ok(ptr::null_mut());
-    };
-    if !c.ok {
-        return Ok(ptr::null_mut());
-    }
-    c.strict = (hdr & JSONPATH_LAX) == 0;
-    let sz = jpi_size()?;
-    let mut any_buf = vec![0u8; sz];
-    let mut filt_buf = vec![0u8; sz];
-    let mut expr_buf = vec![0u8; sz];
-    let mut key = ptr::null_mut();
-    if !path_head(jp, &mut any_buf, &mut key)? || (c.strict && !key.is_null() && !silent) {
-        return Ok(ptr::null_mut());
-    }
-    let mut nr = requests::JsonPath::default();
-    nr.i32s[0] = 2;
-    nr.arg0 = any_buf.as_mut_ptr().cast();
-    nr.arg1 = filt_buf.as_mut_ptr().cast();
-    let no = nr.execute()?;
-    if no.u64s[0] == 0 || no.i32s[0] != UN_JPI_FILTER {
-        return Ok(ptr::null_mut());
-    }
-    let mut hr = requests::JsonPath::default();
-    hr.i32s[0] = 3;
-    hr.arg0 = filt_buf.as_mut_ptr().cast();
-    if hr.execute()?.u64s[0] != 0 {
-        return Ok(ptr::null_mut());
-    }
-    c.keyed = !key.is_null();
-    let mut ar = requests::JsonPath::default();
-    ar.i32s[0] = 4;
-    ar.arg0 = filt_buf.as_mut_ptr().cast();
-    ar.arg1 = expr_buf.as_mut_ptr().cast();
-    let et = ar.execute()?.i32s[0];
-    let mut nodes = Vec::new();
-    let mut atoms = Vec::new();
-    let mut lits = Vec::new();
-    // SAFETY: `c.p` is valid.
-    let root =
-        unsafe { parse_filter_ast(c, &mut nodes, &mut atoms, &mut lits, &mut expr_buf, et)? };
-    let mut offs = [0i32; PATH_CNF_CLAUSES + 1];
-    let mut terms = vec![
-        PathPredTerm {
-            col: 0,
-            typid: 0,
-            op: 0,
-            arg: 0,
-            is_kind: false,
-            _pad: [0; 3],
         };
-        PATH_CNF_CLAUSES * PATH_CNF_TERMS
-    ];
-    let mut nclauses = 0i32;
-    if !c.ok
-        || root < 0
-        // SAFETY: slices are valid.
-        || !unsafe {
-            sift_rs_un_path_compile_cnf(
+        if !c.ok {
+            return Ok(ptr::null_mut());
+        }
+        c.strict = (hdr & JSONPATH_LAX) == 0;
+        let sz = jpi_size()?;
+        let mut any_buf = vec![0u8; sz];
+        let mut filt_buf = vec![0u8; sz];
+        let mut expr_buf = vec![0u8; sz];
+        let mut key = ptr::null_mut();
+        if !path_head(jp, &mut any_buf, &mut key)? || (c.strict && !key.is_null() && !silent) {
+            return Ok(ptr::null_mut());
+        }
+        let mut nr = requests::JsonPath::default();
+        nr.i32s[0] = 2;
+        nr.arg0 = any_buf.as_mut_ptr().cast();
+        nr.arg1 = filt_buf.as_mut_ptr().cast();
+        let no = nr.execute()?;
+        if no.u64s[0] == 0 || no.i32s[0] != UN_JPI_FILTER {
+            return Ok(ptr::null_mut());
+        }
+        let mut hr = requests::JsonPath::default();
+        hr.i32s[0] = 3;
+        hr.arg0 = filt_buf.as_mut_ptr().cast();
+        if hr.execute()?.u64s[0] != 0 {
+            return Ok(ptr::null_mut());
+        }
+        c.keyed = !key.is_null();
+        let mut ar = requests::JsonPath::default();
+        ar.i32s[0] = 4;
+        ar.arg0 = filt_buf.as_mut_ptr().cast();
+        ar.arg1 = expr_buf.as_mut_ptr().cast();
+        let et = ar.execute()?.i32s[0];
+        let mut nodes = Vec::new();
+        let mut atoms = Vec::new();
+        let mut lits = Vec::new();
+        let root = parse_filter_ast(c, &mut nodes, &mut atoms, &mut lits, &mut expr_buf, et)?;
+        let mut offs = [0i32; PATH_CNF_CLAUSES + 1];
+        let mut terms = vec![
+            PathPredTerm {
+                col: 0,
+                typid: 0,
+                op: 0,
+                arg: 0,
+                is_kind: false,
+                _pad: [0; 3],
+            };
+            PATH_CNF_CLAUSES * PATH_CNF_TERMS
+        ];
+        let mut nclauses = 0i32;
+        if !c.ok
+            || root < 0
+            || !sift_rs_un_path_compile_cnf(
                 nodes.as_ptr(),
                 nodes.len() as i32,
                 atoms.as_ptr(),
@@ -476,20 +472,20 @@ unsafe fn path_clauses(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c_v
                 terms.len() as i32,
                 &mut nclauses,
             )
+        {
+            c.ok = false;
+            return Ok(ptr::null_mut());
         }
-    {
-        c.ok = false;
-        return Ok(ptr::null_mut());
-    }
-    let mut out = ptr::null_mut();
-    for ci in 0..nclauses as usize {
-        let mut cl = ptr::null_mut();
-        for ti in offs[ci] as usize..offs[ci + 1] as usize {
-            cl = lappend(cl, term_to_expr(&terms[ti], &atoms, &lits)?)?;
+        let mut out = ptr::null_mut();
+        for ci in 0..nclauses as usize {
+            let mut cl = ptr::null_mut();
+            for ti in offs[ci] as usize..offs[ci + 1] as usize {
+                cl = lappend(cl, term_to_expr(&terms[ti], &atoms, &lits)?)?;
+            }
+            out = lappend(out, cl)?;
         }
-        out = lappend(out, cl)?;
+        Ok(out)
     }
-    Ok(out)
 }
 
 unsafe fn object_clauses(
@@ -648,38 +644,37 @@ unsafe fn string_parts(
 }
 
 unsafe fn int_parts(c: &PathCtx<'_>, ints: *const c_void) -> Result<*mut c_void, SiftError> {
-    let mut astext = false;
-    // SAFETY: `c.p` is valid.
-    let typ = unsafe { unnest_member_type_inner(c.p, c.rte, ptr::null(), &mut astext)? };
-    let n = list_len(ints)?;
-    if n as usize > SIFT_AGG_XPARTS {
-        return Ok(ptr::null_mut());
-    }
-    let mut raw = [0i64; SIFT_AGG_XPARTS];
-    let mut valid = [0i64; SIFT_AGG_XPARTS];
-    for i in 0..n as usize {
-        raw[i] = node_inspect(list_nth(ints, i as i32)?)?.u64s[0] as i64;
-    }
-    // SAFETY: arrays hold `SIFT_AGG_XPARTS`.
-    let nv = unsafe {
-        sift_rs_un_path_validate_ints(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut astext = false;
+        let typ = unnest_member_type_inner(c.p, c.rte, ptr::null(), &mut astext)?;
+        let n = list_len(ints)?;
+        if n as usize > SIFT_AGG_XPARTS {
+            return Ok(ptr::null_mut());
+        }
+        let mut raw = [0i64; SIFT_AGG_XPARTS];
+        let mut valid = [0i64; SIFT_AGG_XPARTS];
+        for i in 0..n as usize {
+            raw[i] = node_inspect(list_nth(ints, i as i32)?)?.u64s[0] as i64;
+        }
+        let nv = sift_rs_un_path_validate_ints(
             raw.as_ptr(),
             n,
             typ,
             SIFT_AGG_XPARTS as i32,
             valid.as_mut_ptr(),
-        )
-    };
-    if nv <= 0 {
-        return Ok(ptr::null_mut());
+        );
+        if nv <= 0 {
+            return Ok(ptr::null_mut());
+        }
+        let mut parts = ptr::null_mut();
+        for &v in &valid[..nv as usize] {
+            let d = lit_datum(typ, None, v, 0.0)?;
+            let pred = unnest_cmp_pred_inner(0, typ, SCMP_EQ, d)?;
+            parts = lappend(parts, list_make1(list_make1(pred)?)?)?;
+        }
+        Ok(parts)
     }
-    let mut parts = ptr::null_mut();
-    for &v in &valid[..nv as usize] {
-        let d = lit_datum(typ, None, v, 0.0)?;
-        let pred = unnest_cmp_pred_inner(0, typ, SCMP_EQ, d)?;
-        parts = lappend(parts, list_make1(list_make1(pred)?)?)?;
-    }
-    Ok(parts)
 }
 
 pub unsafe fn unnest_path_quals_inner(

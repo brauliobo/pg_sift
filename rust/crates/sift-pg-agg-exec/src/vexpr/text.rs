@@ -30,10 +30,8 @@ pub unsafe extern "C" fn sift_rs_agg_text_cost_calc(
     touch_out: *mut f64,
 ) -> f64 {
     let (cost, touch) = text_bridge_cost(tuples, granule_rows, sel, dict_cost, cpu_op_cost);
-    if !touch_out.is_null() {
-        // SAFETY: caller provides writable `touch_out`.
-        unsafe { *touch_out = touch };
-    }
+    // SAFETY: caller guarantees `touch_out` is writable when non-null.
+    unsafe { sift_pg_base::guard::write_opt(touch_out, touch) };
     cost
 }
 
@@ -58,34 +56,33 @@ pub unsafe extern "C" fn sift_rs_text_recheck_page(
     ) -> SiftStatus,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees valid `pm`.
-    let page = unsafe { &mut *pm };
-    if !page.recheck {
-        return SiftStatus::Ok;
-    }
-    let blk = page.blk;
-    for w in 0..SIFT_OFFMASK_WORDS {
-        let mut bits = page.offmask[w] & !page.sure[w];
-        while bits != 0 {
-            let bit = bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            let mut matched = false;
-            // SAFETY: host recheck callback is wrapped in `SIFT_HOST_TRY`/`SIFT_HOST_CATCH`.
-            crate::try_status!(unsafe {
-                recheck_fn(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let page = &mut *pm;
+        if !page.recheck {
+            return SiftStatus::Ok;
+        }
+        let blk = page.blk;
+        for w in 0..SIFT_OFFMASK_WORDS {
+            let mut bits = page.offmask[w] & !page.sure[w];
+            while bits != 0 {
+                let bit = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let mut matched = false;
+                crate::try_status!(recheck_fn(
                     recheck_ctx,
                     blk,
                     (w * 64 + bit + 1) as c_int,
                     &mut matched,
                     err,
-                )
-            });
-            if !matched {
-                page.offmask[w] &= !(1u64 << bit);
+                ));
+                if !matched {
+                    page.offmask[w] &= !(1u64 << bit);
+                }
             }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Picks the smallest block across active arms, ORs their `offmask` into `out_page`, and

@@ -57,44 +57,43 @@ pub struct CSiftF2DiffResult {
 
 use crate::f2::storage::root::stor_pg::{sift_r3_diff_update_try, sift_r3_diff_varlena_fast_equal};
 
-pub(crate) unsafe fn sift_f2_att_diff(
+pub(crate) fn sift_f2_att_diff(
     atts: &[CSiftF2AttDesc],
     oldv: &[usize],
     oldnull: &[bool],
     newv: &[usize],
     newnull: &[bool],
 ) -> u64 {
-    let mut mask = 0u64;
-    let old = oldv.iter().zip(oldnull);
-    let new = newv.iter().zip(newnull);
-    for (a, ((att, (&ov, &on)), (&nv, &nn))) in atts.iter().zip(old).zip(new).enumerate() {
-        let eq = if on || nn {
-            on && nn
-        } else {
-            if att.attbyval {
-                ov == nv
-            } else if att.attlen > 0 {
-                let len = att.attlen as usize;
-                // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-                let (oa, na) = unsafe {
-                    (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut mask = 0u64;
+        let old = oldv.iter().zip(oldnull);
+        let new = newv.iter().zip(newnull);
+        for (a, ((att, (&ov, &on)), (&nv, &nn))) in atts.iter().zip(old).zip(new).enumerate() {
+            let eq = if on || nn {
+                on && nn
+            } else {
+                if att.attbyval {
+                    ov == nv
+                } else if att.attlen > 0 {
+                    let len = att.attlen as usize;
+                    let (oa, na) = (
                         slice::from_raw_parts(ov as *const u8, len),
                         slice::from_raw_parts(nv as *const u8, len),
-                    )
-                };
-                oa == na
-            } else if att.attlen == -1 {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_diff_varlena_fast_equal(ov, nv) }
-            } else {
-                false
+                    );
+                    oa == na
+                } else if att.attlen == -1 {
+                    sift_r3_diff_varlena_fast_equal(ov, nv)
+                } else {
+                    false
+                }
+            };
+            if !eq {
+                mask |= 1u64 << a;
             }
-        };
-        if !eq {
-            mask |= 1u64 << a;
         }
+        mask
     }
-    mask
 }
 
 /// Direct C-ABI export replacing `sift_f2_pred_move`.
@@ -113,7 +112,7 @@ pub(crate) fn sift_f2_pred_move(old_in: bool, new_in: bool) -> c_int {
 }
 
 #[inline]
-unsafe fn cell_same(kind: u32, a: &CSiftCell, b: &CSiftCell) -> bool {
+fn cell_same(kind: u32, a: &CSiftCell, b: &CSiftCell) -> bool {
     if a.isnull != b.isnull || a.tag != b.tag {
         return false;
     }
@@ -157,71 +156,67 @@ unsafe fn sift_f2_leaf_diff(
     newc: &[CSiftCell],
     newe: &[*mut CSiftCell],
 ) -> CSiftF2LeafDiff {
-    let mut res = CSiftF2LeafDiff::default();
-    let mut is_len = vec![false; parent.len()];
-    for &p in parent {
-        if p >= 0 {
-            is_len[p as usize] = true;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut res = CSiftF2LeafDiff::default();
+        let mut is_len = vec![false; parent.len()];
+        for &p in parent {
+            if p >= 0 {
+                is_len[p as usize] = true;
+            }
         }
-    }
-    let columns = kinds.iter().zip(parent).zip(want).zip(&is_len);
-    let cells = oldc.iter().zip(newc);
-    let elements = olde.iter().zip(newe);
-    for (c, (((((&kind, &p), &wanted), &is_len_c), (oc, nc_cell)), (&oe, &ne))) in
-        columns.zip(cells).zip(elements).enumerate()
-    {
-        if res.rejected {
-            break;
-        }
-        if !wanted {
-            continue;
-        }
-        if p >= 0 {
-            let g = p as usize;
-            let (ng, og, group_kind) = unsafe {
-                (
+        let columns = kinds.iter().zip(parent).zip(want).zip(&is_len);
+        let cells = oldc.iter().zip(newc);
+        let elements = olde.iter().zip(newe);
+        for (c, (((((&kind, &p), &wanted), &is_len_c), (oc, nc_cell)), (&oe, &ne))) in
+            columns.zip(cells).zip(elements).enumerate()
+        {
+            if res.rejected {
+                break;
+            }
+            if !wanted {
+                continue;
+            }
+            if p >= 0 {
+                let g = p as usize;
+                let (ng, og, group_kind) = (
                     newc.get_unchecked(g),
                     oldc.get_unchecked(g),
                     *kinds.get_unchecked(g),
-                )
-            };
-            let n = if ng.isnull { 0 } else { ng.i };
-            let same_len = unsafe { cell_same(group_kind, og, ng) };
-            let mut same_elems = true;
-            if same_len && n > 0 {
-                let (old, new) = unsafe {
-                    (
+                );
+                let n = if ng.isnull { 0 } else { ng.i };
+                let same_len = cell_same(group_kind, og, ng);
+                let mut same_elems = true;
+                if same_len && n > 0 {
+                    let (old, new) = (
                         slice::from_raw_parts(oe, n as usize),
                         slice::from_raw_parts(ne, n as usize),
-                    )
-                };
-                same_elems = old
-                    .iter()
-                    .zip(new)
-                    .all(|(a, b)| unsafe { cell_same(kind, a, b) });
+                    );
+                    same_elems = old.iter().zip(new).all(|(a, b)| cell_same(kind, a, b));
+                }
+                if !same_len || !same_elems {
+                    res.rejected = true;
+                }
+                continue;
             }
-            if !same_len || !same_elems {
+            if cell_same(kind, oc, nc_cell) {
+                continue;
+            }
+            if is_len_c
+                || !nc_cell.xp.is_null()
+                || !oc.xp.is_null()
+                || (res.nchanged as usize) == SIFT_F2_DIFF_MAX_LEAVES
+            {
                 res.rejected = true;
+            } else {
+                let idx = res.nchanged as usize;
+                res.leaf[idx] = c as i16;
+                res.cell[idx] = *nc_cell;
+                res.nchanged += 1;
             }
-            continue;
         }
-        if unsafe { cell_same(kind, oc, nc_cell) } {
-            continue;
-        }
-        if is_len_c
-            || !nc_cell.xp.is_null()
-            || !oc.xp.is_null()
-            || (res.nchanged as usize) == SIFT_F2_DIFF_MAX_LEAVES
-        {
-            res.rejected = true;
-        } else {
-            let idx = res.nchanged as usize;
-            res.leaf[idx] = c as i16;
-            res.cell[idx] = *nc_cell;
-            res.nchanged += 1;
-        }
+        res
     }
-    res
 }
 
 /// Direct C-ABI export replacing `sift_f2_col_delta_admit_index`.

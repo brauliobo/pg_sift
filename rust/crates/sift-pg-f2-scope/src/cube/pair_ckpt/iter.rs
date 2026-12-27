@@ -12,90 +12,87 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit and initializes `*n_out`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_pck2(4);
         *n_out = 0;
-    }
-    let mut h = SiftPairCkptV2HdrC::default();
-    let mut hok = false;
-    // SAFETY: reads header.
-    let st = unsafe { sift_rs_f2a_pck2_read_hdr(s, &mut h, &mut hok, err) };
-    if !st.is_ok() || !hok || h.nblocks == 0 {
-        return st;
-    }
-    let mut bidx = 0u64;
-    let mut blk = SiftPairBlockV2C::default();
-    let mut found = false;
-    // SAFETY: finds candidate block.
-    let st =
-        unsafe { sift_rs_f2a_pck2_find_block(s, &h, member, &mut bidx, &mut blk, &mut found, err) };
-    if !st.is_ok() || !found {
-        return st;
-    }
-    // SAFETY: views section bytes.
-    let (owned, raw) = match unsafe {
-        crate::f2::cube::bytes_view(s, h.data_off + blk.data_off, u64::from(blk.data_len), err)
-    } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let mut cur = WireCurC::from_raw(raw, blk.data_len as usize);
-    let mut cur_mem = blk.first_member;
-    let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
-    let has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
-    for i in 0..blk.nmembers {
-        if cur.bad {
-            break;
+
+        let mut h = SiftPairCkptV2HdrC::default();
+        let mut hok = false;
+        let st = sift_rs_f2a_pck2_read_hdr(s, &mut h, &mut hok, err);
+        if !st.is_ok() || !hok || h.nblocks == 0 {
+            return st;
         }
-        if i > 0 {
-            cur_mem = (cur_mem as u64).wrapping_add(cur.get_var()) as i64;
+        let mut bidx = 0u64;
+        let mut blk = SiftPairBlockV2C::default();
+        let mut found = false;
+        let st = sift_rs_f2a_pck2_find_block(s, &h, member, &mut bidx, &mut blk, &mut found, err);
+        if !st.is_ok() || !found {
+            return st;
         }
-        let nd = if singleton { 1 } else { cur.get_var() };
-        if cur_mem == member {
-            let mut total = 0u64;
-            let mut k = 0i64;
-            for j in 0..nd {
-                if cur.bad {
-                    break;
-                }
-                k = if j == 0 {
-                    wire_unzig(cur.get_var())
-                } else {
-                    (k as u64).wrapping_add(cur.get_var()) as i64
-                };
-                let mult = if has_mult { cur.get_var() + 1 } else { 1 };
-                for _ in 0..mult {
-                    if total < u64::from(max) {
-                        // SAFETY: `total < max`.
-                        unsafe { *keys.add(total as usize) = k };
-                    }
-                    total += 1;
-                }
-            }
-            // SAFETY: frees view copy and stores output count.
-            unsafe {
-                pfree(owned);
-                *n_out = total.min(u64::from(u32::MAX)) as u32;
-            }
-            return SiftStatus::Ok;
-        }
-        if cur_mem > member {
-            break;
-        }
-        for _ in 0..nd {
+        let (owned, raw) = match crate::f2::cube::bytes_view(
+            s,
+            h.data_off + blk.data_off,
+            u64::from(blk.data_len),
+            err,
+        ) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        let mut cur = WireCurC::from_raw(raw, blk.data_len as usize);
+        let mut cur_mem = blk.first_member;
+        let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
+        let has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
+        for i in 0..blk.nmembers {
             if cur.bad {
                 break;
             }
-            let _ = cur.get_var();
-            if has_mult {
+            if i > 0 {
+                cur_mem = (cur_mem as u64).wrapping_add(cur.get_var()) as i64;
+            }
+            let nd = if singleton { 1 } else { cur.get_var() };
+            if cur_mem == member {
+                let mut total = 0u64;
+                let mut k = 0i64;
+                for j in 0..nd {
+                    if cur.bad {
+                        break;
+                    }
+                    k = if j == 0 {
+                        wire_unzig(cur.get_var())
+                    } else {
+                        (k as u64).wrapping_add(cur.get_var()) as i64
+                    };
+                    let mult = if has_mult { cur.get_var() + 1 } else { 1 };
+                    for _ in 0..mult {
+                        if total < u64::from(max) {
+                            *keys.add(total as usize) = k;
+                        }
+                        total += 1;
+                    }
+                }
+
+                pfree(owned);
+                *n_out = total.min(u64::from(u32::MAX)) as u32;
+
+                return SiftStatus::Ok;
+            }
+            if cur_mem > member {
+                break;
+            }
+            for _ in 0..nd {
+                if cur.bad {
+                    break;
+                }
                 let _ = cur.get_var();
+                if has_mult {
+                    let _ = cur.get_var();
+                }
             }
         }
+        pfree(owned);
+        SiftStatus::Ok
     }
-    // SAFETY: frees view copy.
-    unsafe { pfree(owned) };
-    SiftStatus::Ok
 }
 
 /* ---- Streaming Iterators (Pck2Iter, SpmIter, RouteIter) ---- */
@@ -117,27 +114,25 @@ struct Pck2IterState {
 
 impl Pck2IterState {
     unsafe fn fetch_block(&mut self, idx: u64, err: *mut SiftErrBuf) -> SiftStatus {
-        // SAFETY: records phase visit.
-        unsafe { sift_f2a_phase_visit_pck2(5) };
-        // SAFETY: reads block descriptor.
-        crate::try_status!(unsafe { pck2_read_block(self.s, &self.h, idx, &mut self.blk, err) });
-        let dlen = self.blk.data_len as usize;
-        self.buf.resize(dlen, 0);
-        if dlen > 0 {
-            // SAFETY: reads block bytes.
-            crate::try_status!(unsafe {
-                sift_f2a_bytes_read(
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            sift_f2a_phase_visit_pck2(5);
+            crate::try_status!(pck2_read_block(self.s, &self.h, idx, &mut self.blk, err));
+            let dlen = self.blk.data_len as usize;
+            self.buf.resize(dlen, 0);
+            if dlen > 0 {
+                crate::try_status!(sift_f2a_bytes_read(
                     self.s,
                     self.h.data_off + self.blk.data_off,
                     dlen as u64,
                     self.buf.as_mut_ptr().cast::<c_void>(),
                     err,
-                )
-            });
+                ));
+            }
+            self.cur_off = 0;
+            self.cur_bad = false;
+            SiftStatus::Ok
         }
-        self.cur_off = 0;
-        self.cur_bad = false;
-        SiftStatus::Ok
     }
 
     fn cur(&self) -> WireCurC {
@@ -168,70 +163,70 @@ pub unsafe extern "C" fn sift_rs_f2a_pck2_iter_next(
     has_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit, borrows state, initializes `*has_out`.
-    let it = unsafe {
-        sift_f2a_phase_visit_pck2(6);
-        *has_out = false;
-        &mut *arg.cast::<Pck2IterState>()
-    };
-    loop {
-        if it.keys_rem > 0 {
-            let mut c = it.cur();
-            let k = if it.key_idx == 0 {
-                wire_unzig(c.get_var())
-            } else {
-                (it.prev_key as u64).wrapping_add(c.get_var()) as i64
-            };
-            let mult = if (it.blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0 {
-                c.get_var() + 1
-            } else {
-                1
-            };
-            it.save_cur(&c);
-            if it.cur_bad {
-                return SiftStatus::Ok;
-            }
-            it.prev_key = k;
-            it.key_idx += 1;
-            it.keys_rem -= 1;
-            // SAFETY: writes output run.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let it = {
+            sift_f2a_phase_visit_pck2(6);
+            *has_out = false;
+            &mut *arg.cast::<Pck2IterState>()
+        };
+        loop {
+            if it.keys_rem > 0 {
+                let mut c = it.cur();
+                let k = if it.key_idx == 0 {
+                    wire_unzig(c.get_var())
+                } else {
+                    (it.prev_key as u64).wrapping_add(c.get_var()) as i64
+                };
+                let mult = if (it.blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0 {
+                    c.get_var() + 1
+                } else {
+                    1
+                };
+                it.save_cur(&c);
+                if it.cur_bad {
+                    return SiftStatus::Ok;
+                }
+                it.prev_key = k;
+                it.key_idx += 1;
+                it.keys_rem -= 1;
+
                 *out = SiftPairRunC {
                     member: it.cur_mem,
                     key: k,
                     mult,
                 };
                 *has_out = true;
-            }
-            return SiftStatus::Ok;
-        }
-        if it.mem_idx >= it.blk.nmembers {
-            if it.blk_idx >= it.h.nblocks {
+
                 return SiftStatus::Ok;
             }
-            let bidx = it.blk_idx;
-            it.blk_idx += 1;
-            // SAFETY: fetches next block.
-            crate::try_status!(unsafe { it.fetch_block(bidx, err) });
-            it.mem_idx = 0;
-            it.cur_mem = it.blk.first_member;
-            it.keys_rem = 0;
+            if it.mem_idx >= it.blk.nmembers {
+                if it.blk_idx >= it.h.nblocks {
+                    return SiftStatus::Ok;
+                }
+                let bidx = it.blk_idx;
+                it.blk_idx += 1;
+                crate::try_status!(it.fetch_block(bidx, err));
+                it.mem_idx = 0;
+                it.cur_mem = it.blk.first_member;
+                it.keys_rem = 0;
+                it.key_idx = 0;
+            }
+            let mut c = it.cur();
+            if it.mem_idx > 0 {
+                it.cur_mem = (it.cur_mem as u64).wrapping_add(c.get_var()) as i64;
+            }
+            it.keys_rem = if (it.blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0 {
+                1
+            } else {
+                c.get_var()
+            };
+            it.save_cur(&c);
             it.key_idx = 0;
-        }
-        let mut c = it.cur();
-        if it.mem_idx > 0 {
-            it.cur_mem = (it.cur_mem as u64).wrapping_add(c.get_var()) as i64;
-        }
-        it.keys_rem = if (it.blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0 {
-            1
-        } else {
-            c.get_var()
-        };
-        it.save_cur(&c);
-        it.key_idx = 0;
-        it.mem_idx += 1;
-        if it.cur_bad {
-            return SiftStatus::Ok;
+            it.mem_idx += 1;
+            if it.cur_bad {
+                return SiftStatus::Ok;
+            }
         }
     }
 }
@@ -254,35 +249,34 @@ unsafe fn pck2_iter_open_opt(
     out: *mut *mut SiftPairIterC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit, zeroes `*out`, and reads header.
-    let Some(h) = (match unsafe { pck2_begin_open(s, 8, out, err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    }) else {
-        return SiftStatus::Ok;
-    };
-    let mut st_box = Box::new(Pck2IterState {
-        s,
-        h,
-        blk_idx: 0,
-        blk: SiftPairBlockV2C::default(),
-        buf: Vec::new(),
-        cur_off: 0,
-        cur_bad: false,
-        mem_idx: 0,
-        cur_mem: 0,
-        keys_rem: 0,
-        key_idx: 0,
-        prev_key: 0,
-    });
-    if let Some(start_member) = start_member
-        && st_box.h.nblocks > 0
-    {
-        let mut bidx = 0u64;
-        let mut found = false;
-        // SAFETY: locates starting block.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_pck2_find_block(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let Some(h) = (match pck2_begin_open(s, 8, out, err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        }) else {
+            return SiftStatus::Ok;
+        };
+        let mut st_box = Box::new(Pck2IterState {
+            s,
+            h,
+            blk_idx: 0,
+            blk: SiftPairBlockV2C::default(),
+            buf: Vec::new(),
+            cur_off: 0,
+            cur_bad: false,
+            mem_idx: 0,
+            cur_mem: 0,
+            keys_rem: 0,
+            key_idx: 0,
+            prev_key: 0,
+        });
+        if let Some(start_member) = start_member
+            && st_box.h.nblocks > 0
+        {
+            let mut bidx = 0u64;
+            let mut found = false;
+            crate::try_status!(sift_rs_f2a_pck2_find_block(
                 s,
                 &st_box.h,
                 start_member,
@@ -290,47 +284,44 @@ unsafe fn pck2_iter_open_opt(
                 ptr::null_mut(),
                 &mut found,
                 err,
-            )
-        });
-        if found {
-            st_box.blk_idx = bidx + 1;
-            // SAFETY: fetches starting block.
-            crate::try_status!(unsafe { st_box.fetch_block(bidx, err) });
-            st_box.cur_mem = st_box.blk.first_member;
-            let singleton = (st_box.blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
-            let has_mult = (st_box.blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
-            let mut c = st_box.cur();
-            while st_box.mem_idx < st_box.blk.nmembers && !c.bad {
-                if st_box.mem_idx > 0 {
-                    st_box.cur_mem = (st_box.cur_mem as u64).wrapping_add(c.get_var()) as i64;
-                }
-                let nd = if singleton { 1 } else { c.get_var() };
-                st_box.mem_idx += 1;
-                if st_box.cur_mem >= start_member {
-                    st_box.keys_rem = nd;
-                    break;
-                }
-                for _ in 0..nd {
-                    if c.bad {
+            ));
+            if found {
+                st_box.blk_idx = bidx + 1;
+                crate::try_status!(st_box.fetch_block(bidx, err));
+                st_box.cur_mem = st_box.blk.first_member;
+                let singleton = (st_box.blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
+                let has_mult = (st_box.blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
+                let mut c = st_box.cur();
+                while st_box.mem_idx < st_box.blk.nmembers && !c.bad {
+                    if st_box.mem_idx > 0 {
+                        st_box.cur_mem = (st_box.cur_mem as u64).wrapping_add(c.get_var()) as i64;
+                    }
+                    let nd = if singleton { 1 } else { c.get_var() };
+                    st_box.mem_idx += 1;
+                    if st_box.cur_mem >= start_member {
+                        st_box.keys_rem = nd;
                         break;
                     }
-                    let _ = c.get_var();
-                    if has_mult {
+                    for _ in 0..nd {
+                        if c.bad {
+                            break;
+                        }
                         let _ = c.get_var();
+                        if has_mult {
+                            let _ = c.get_var();
+                        }
                     }
                 }
+                st_box.save_cur(&c);
             }
-            st_box.save_cur(&c);
         }
+        let raw = Box::into_raw(st_box).cast::<c_void>();
+        let st = sift_f2a_pck2_make_iter(raw, out, err);
+        if !st.is_ok() {
+            drop(Box::from_raw(raw.cast::<Pck2IterState>()));
+        }
+        st
     }
-    let raw = Box::into_raw(st_box).cast::<c_void>();
-    // SAFETY: wraps state in `SiftPairIter` struct in C.
-    let st = unsafe { sift_f2a_pck2_make_iter(raw, out, err) };
-    if !st.is_ok() {
-        // SAFETY: drops leaked box on OOM.
-        unsafe { drop(Box::from_raw(raw.cast::<Pck2IterState>())) };
-    }
-    st
 }
 
 /// FFI entrypoint for `sift_pck2_iter_open`.
@@ -377,56 +368,51 @@ pub unsafe extern "C" fn sift_rs_f2a_spm_iter_next(
     has_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit, borrows state, initializes `*has_out`.
-    let it = unsafe {
-        sift_f2a_phase_visit_pck2(9);
-        *has_out = false;
-        &mut *arg.cast::<SpmIterState>()
-    };
-    // SAFETY: `it.pm` is valid.
-    let pmr = unsafe { &*it.pm };
-    while it.pos >= it.span.end {
-        if it.m_idx >= pmr.nmembers {
-            return SiftStatus::Ok;
-        }
-        let idx = it.m_idx;
-        it.m_idx += 1;
-        // SAFETY: reads member span `idx`.
-        crate::try_status!(unsafe { spm_member_at_res(pmr, idx, &mut it.span, err) });
-        it.pos = it.span.first;
-    }
-    let p0 = it.pos;
-    it.pos += 1;
-    let mut ord0 = 0u32;
-    // SAFETY: reads ordinal at `p0`.
-    crate::try_status!(unsafe { spm_ordinal_at_res(pmr, p0, &mut ord0, err) });
-    let mut k = 0i64;
-    // SAFETY: reads key of `ord0`.
-    crate::try_status!(unsafe { spm_key_of_res(pmr, ord0, &mut k, err) });
-    let mut mult = 1u64;
-    while it.pos < it.span.end {
-        let mut ord = 0u32;
-        // SAFETY: reads next ordinal.
-        crate::try_status!(unsafe { spm_ordinal_at_res(pmr, it.pos, &mut ord, err) });
-        let mut nk = 0i64;
-        // SAFETY: reads next key.
-        crate::try_status!(unsafe { spm_key_of_res(pmr, ord, &mut nk, err) });
-        if nk != k {
-            break;
-        }
-        it.pos += 1;
-        mult += 1;
-    }
-    // SAFETY: writes output run.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let it = {
+            sift_f2a_phase_visit_pck2(9);
+            *has_out = false;
+            &mut *arg.cast::<SpmIterState>()
+        };
+        let pmr = &*it.pm;
+        while it.pos >= it.span.end {
+            if it.m_idx >= pmr.nmembers {
+                return SiftStatus::Ok;
+            }
+            let idx = it.m_idx;
+            it.m_idx += 1;
+            crate::try_status!(spm_member_at_res(pmr, idx, &mut it.span, err));
+            it.pos = it.span.first;
+        }
+        let p0 = it.pos;
+        it.pos += 1;
+        let mut ord0 = 0u32;
+        crate::try_status!(spm_ordinal_at_res(pmr, p0, &mut ord0, err));
+        let mut k = 0i64;
+        crate::try_status!(spm_key_of_res(pmr, ord0, &mut k, err));
+        let mut mult = 1u64;
+        while it.pos < it.span.end {
+            let mut ord = 0u32;
+            crate::try_status!(spm_ordinal_at_res(pmr, it.pos, &mut ord, err));
+            let mut nk = 0i64;
+            crate::try_status!(spm_key_of_res(pmr, ord, &mut nk, err));
+            if nk != k {
+                break;
+            }
+            it.pos += 1;
+            mult += 1;
+        }
+
         *out = SiftPairRunC {
             member: it.span.id,
             key: k,
             mult,
         };
         *has_out = true;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// FFI callback for `SpmIter.close`.
@@ -450,22 +436,22 @@ pub unsafe fn sift_rs_f2a_spm_iter_open(
     out: *mut *mut SiftPairIterC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_pck2(11) };
-    let st_box = Box::new(SpmIterState {
-        pm,
-        m_idx: 0,
-        span: SiftScopeMemberSpanC::default(),
-        pos: 0,
-    });
-    let raw = Box::into_raw(st_box).cast::<c_void>();
-    // SAFETY: wraps state in `SiftPairIter`.
-    let st = unsafe { sift_f2a_pck2_make_spm_iter(raw, out, err) };
-    if !st.is_ok() {
-        // SAFETY: drops leaked box on OOM.
-        unsafe { drop(Box::from_raw(raw.cast::<SpmIterState>())) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2a_phase_visit_pck2(11);
+        let st_box = Box::new(SpmIterState {
+            pm,
+            m_idx: 0,
+            span: SiftScopeMemberSpanC::default(),
+            pos: 0,
+        });
+        let raw = Box::into_raw(st_box).cast::<c_void>();
+        let st = sift_f2a_pck2_make_spm_iter(raw, out, err);
+        if !st.is_ok() {
+            drop(Box::from_raw(raw.cast::<SpmIterState>()));
+        }
+        st
     }
-    st
 }
 
 /// FFI entrypoint for `sift_spm_iter_open_from`.
@@ -478,25 +464,24 @@ pub unsafe fn sift_rs_f2a_spm_iter_open_from(
     out: *mut *mut SiftPairIterC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2a_phase_visit_pck2(11) };
-    let mut lb = 0u32;
-    // SAFETY: finds lower bound of `start_member`.
-    crate::try_status!(unsafe { spm_member_lower_bound_res(&*pm, start_member, &mut lb, err) });
-    let st_box = Box::new(SpmIterState {
-        pm,
-        m_idx: lb,
-        span: SiftScopeMemberSpanC::default(),
-        pos: 0,
-    });
-    let raw = Box::into_raw(st_box).cast::<c_void>();
-    // SAFETY: wraps state in `SiftPairIter`.
-    let st = unsafe { sift_f2a_pck2_make_spm_iter(raw, out, err) };
-    if !st.is_ok() {
-        // SAFETY: drops leaked box on OOM.
-        unsafe { drop(Box::from_raw(raw.cast::<SpmIterState>())) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        sift_f2a_phase_visit_pck2(11);
+        let mut lb = 0u32;
+        crate::try_status!(spm_member_lower_bound_res(&*pm, start_member, &mut lb, err));
+        let st_box = Box::new(SpmIterState {
+            pm,
+            m_idx: lb,
+            span: SiftScopeMemberSpanC::default(),
+            pos: 0,
+        });
+        let raw = Box::into_raw(st_box).cast::<c_void>();
+        let st = sift_f2a_pck2_make_spm_iter(raw, out, err);
+        if !st.is_ok() {
+            drop(Box::from_raw(raw.cast::<SpmIterState>()));
+        }
+        st
     }
-    st
 }
 
 pub(super) struct RouteIterState {

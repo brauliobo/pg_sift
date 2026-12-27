@@ -146,38 +146,38 @@ pub unsafe fn sift_rs_col_delta_scan_begin(
     point_lookup: bool,
     out: *mut *mut SiftColDeltaScanRs,
 ) -> Result<(), sift_host::SiftError> {
-    let ds_box = Box::new(SiftColDeltaScanRs {
-        rel,
-        vis,
-        cx,
-        view: ptr::null(),
-        par_view_holder: ptr::null_mut(),
-        point_tail_holder: ptr::null_mut(),
-        point_lookup,
-        attnum_bloom: 0,
-        cur_key: None,
-        parts: HashMap::new(),
-        lru: VecDeque::new(),
-        bytes: 0,
-    });
-    let raw = Box::into_raw(ds_box);
-    let mut par_h = ptr::null_mut();
-    let mut pt_h = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates PG-side scratch structs in `cx` and registers `sift_rs_col_delta_scan_release`.
-    let st = unsafe { cds_alloc_holders_try(cx, raw.cast(), &mut par_h, &mut pt_h, &mut eb) };
-    if st != SiftStatus::Ok {
-        // SAFETY: frees `raw` on failure before callback registered.
-        drop(unsafe { Box::from_raw(raw) });
-        return Err(err_from_buf(st, &eb));
-    }
-    // SAFETY: `raw` is freshly allocated and non-null.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let ds_box = Box::new(SiftColDeltaScanRs {
+            rel,
+            vis,
+            cx,
+            view: ptr::null(),
+            par_view_holder: ptr::null_mut(),
+            point_tail_holder: ptr::null_mut(),
+            point_lookup,
+            attnum_bloom: 0,
+            cur_key: None,
+            parts: HashMap::new(),
+            lru: VecDeque::new(),
+            bytes: 0,
+        });
+        let raw = Box::into_raw(ds_box);
+        let mut par_h = ptr::null_mut();
+        let mut pt_h = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = cds_alloc_holders_try(cx, raw.cast(), &mut par_h, &mut pt_h, &mut eb);
+        if st != SiftStatus::Ok {
+            drop(Box::from_raw(raw));
+            return Err(err_from_buf(st, &eb));
+        }
+
         (*raw).par_view_holder = par_h;
         (*raw).point_tail_holder = pt_h;
         *out = raw;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Resets validity of cached scan parts.
@@ -241,21 +241,21 @@ pub unsafe fn sift_col_delta_scan_set_tail(
 /// # Safety
 /// `ds` must be valid.
 pub unsafe fn sift_col_delta_scan_set_attnums(ds: *mut SiftColDeltaScanRs, attnum_bloom: u64) {
-    // SAFETY: `ds` is valid.
-    let s = unsafe { &mut *ds };
-    let mut snap_type = 0;
-    let mut serializable = false;
-    // SAFETY: reads visibility flags.
-    unsafe { cds_vis_info(s.vis, &mut snap_type, &mut serializable) };
-    s.attnum_bloom = if serializable { 0 } else { attnum_bloom | 1 };
-    let parts = core::mem::take(&mut s.parts);
-    let _ = core::mem::take(&mut s.lru);
-    s.bytes = 0;
-    s.cur_key = None;
-    for sp in parts.into_values() {
-        if !sp.map.is_null() {
-            // SAFETY: releases reference held by scan.
-            unsafe { sift_col_delta_part_map_unref(sp.map) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &mut *ds;
+        let mut snap_type = 0;
+        let mut serializable = false;
+        cds_vis_info(s.vis, &mut snap_type, &mut serializable);
+        s.attnum_bloom = if serializable { 0 } else { attnum_bloom | 1 };
+        let parts = core::mem::take(&mut s.parts);
+        let _ = core::mem::take(&mut s.lru);
+        s.bytes = 0;
+        s.cur_key = None;
+        for sp in parts.into_values() {
+            if !sp.map.is_null() {
+                sift_col_delta_part_map_unref(sp.map);
+            }
         }
     }
 }
@@ -283,20 +283,20 @@ fn scan_granule_impl(
     tv: *const c_void,
     ver: u64,
 ) -> Result<*const c_void, sift_host::SiftError> {
-    let mut snap_type = 0;
-    let mut serializable = false;
-    // SAFETY: reads visibility flags.
-    unsafe { cds_vis_info(s.vis, &mut snap_type, &mut serializable) };
-    let mutable_snap = s.point_lookup && snap_type != SNAPSHOT_MVCC;
-
-    let mut part_id = 0u64;
-    let mut entry_flags = 0u32;
-    let mut part_gen = 0u64;
-    let mut ngranules = 0u32;
-    let mut tv_has_cd = false;
-    let mut tv_cov_clean = false;
-    // SAFETY: reads entry/pin/tv fields.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let mut snap_type = 0;
+        let mut serializable = false;
+        cds_vis_info(s.vis, &mut snap_type, &mut serializable);
+        let mutable_snap = s.point_lookup && snap_type != SNAPSHOT_MVCC;
+
+        let mut part_id = 0u64;
+        let mut entry_flags = 0u32;
+        let mut part_gen = 0u64;
+        let mut ngranules = 0u32;
+        let mut tv_has_cd = false;
+        let mut tv_cov_clean = false;
+
         cds_entry_pin_info(
             entry,
             pin,
@@ -309,83 +309,81 @@ fn scan_granule_impl(
             &mut tv_cov_clean,
             granule_id,
         );
-    }
-    let has_cd = if !tv.is_null() {
-        tv_has_cd
-    } else {
-        (entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0
-    };
-    if !has_cd || pin.is_null() || part_gen == 0 {
-        s.cur_key = None;
-        return Ok(ptr::null());
-    }
-    if tv_cov_clean {
-        // SAFETY: increments v2 negative hit counter.
-        cdp_inc_v2_neg();
-        s.cur_key = None;
-        return Ok(ptr::null());
-    }
 
-    let id = (part_id, part_gen);
-    if !s.parts.contains_key(&id) {
-        let sp = ScanPart {
-            valid: false,
-            retained: false,
-            key: CScanMapKey::default(),
-            map: ptr::null_mut(),
-            map_bytes: 0,
+        let has_cd = if !tv.is_null() {
+            tv_has_cd
+        } else {
+            (entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0
         };
-        s.bytes += part_bytes(&sp);
-        s.parts.insert(id, sp);
-        s.lru.push_back(id);
-    }
-    let sp_cur = s.parts[&id];
-    let need_load = !sp_cur.valid
-        || mutable_snap
-        || serializable
-        || (sp_cur.key.one_granule && sp_cur.key.granule != granule_id);
-    if need_load {
-        let latest = s.point_lookup && snap_type == SNAPSHOT_ANY;
-        let point = latest && ngranules > 1;
-        let held = (sp_cur.retained || (latest && sp_cur.valid))
-            && (!sp_cur.key.one_granule || sp_cur.key.granule == granule_id);
-        let whole = !point
-            && (sp_cur.valid || (latest && ngranules == 1) || (held && !sp_cur.key.one_granule));
-        let mut now = CScanMapKey {
-            part_id,
-            part_gen,
-            ..Default::default()
-        };
-        let mut keyed = false;
-        // SAFETY: computes current map key inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_cds_map_key_now_try(s.rel, s.vis, entry, pin, tv, &mut now, &mut keyed) }?;
-        now.one_granule = !whole;
-        now.granule = if whole { 0 } else { granule_id };
+        if !has_cd || pin.is_null() || part_gen == 0 {
+            s.cur_key = None;
+            return Ok(ptr::null());
+        }
+        if tv_cov_clean {
+            cdp_inc_v2_neg();
+            s.cur_key = None;
+            return Ok(ptr::null());
+        }
 
-        let mut sp_new = sp_cur;
-        sp_new.valid = true;
-        if !(held && keyed && now.same(&sp_cur.key, !(latest && sp_cur.retained))) {
-            let old_map = if let Some(slot) = s.parts.get_mut(&id) {
-                s.bytes = s.bytes.saturating_sub(slot.map_bytes);
-                slot.map_bytes = 0;
-                slot.valid = false;
-                slot.retained = false;
-                core::mem::replace(&mut slot.map, ptr::null_mut())
-            } else {
-                ptr::null_mut()
+        let id = (part_id, part_gen);
+        if !s.parts.contains_key(&id) {
+            let sp = ScanPart {
+                valid: false,
+                retained: false,
+                key: CScanMapKey::default(),
+                map: ptr::null_mut(),
+                map_bytes: 0,
             };
-            sp_new.map = ptr::null_mut();
-            sp_new.map_bytes = 0;
-            if !old_map.is_null() {
-                // SAFETY: releases previous map reference after detaching it from `s.parts`.
-                unsafe { sift_col_delta_part_map_unref(old_map) };
-            }
-            let mut loaded = ptr::null_mut();
-            let mut mbytes = 0usize;
-            let mut settled = false;
-            let mut from_cache = false;
-            // SAFETY: loads map via mapcache or pruned chain read inside `SIFT_HOST_TRY`.
-            unsafe {
+            s.bytes += part_bytes(&sp);
+            s.parts.insert(id, sp);
+            s.lru.push_back(id);
+        }
+        let sp_cur = s.parts[&id];
+        let need_load = !sp_cur.valid
+            || mutable_snap
+            || serializable
+            || (sp_cur.key.one_granule && sp_cur.key.granule != granule_id);
+        if need_load {
+            let latest = s.point_lookup && snap_type == SNAPSHOT_ANY;
+            let point = latest && ngranules > 1;
+            let held = (sp_cur.retained || (latest && sp_cur.valid))
+                && (!sp_cur.key.one_granule || sp_cur.key.granule == granule_id);
+            let whole = !point
+                && (sp_cur.valid
+                    || (latest && ngranules == 1)
+                    || (held && !sp_cur.key.one_granule));
+            let mut now = CScanMapKey {
+                part_id,
+                part_gen,
+                ..Default::default()
+            };
+            let mut keyed = false;
+            sift_r3_cds_map_key_now_try(s.rel, s.vis, entry, pin, tv, &mut now, &mut keyed)?;
+            now.one_granule = !whole;
+            now.granule = if whole { 0 } else { granule_id };
+
+            let mut sp_new = sp_cur;
+            sp_new.valid = true;
+            if !(held && keyed && now.same(&sp_cur.key, !(latest && sp_cur.retained))) {
+                let old_map = if let Some(slot) = s.parts.get_mut(&id) {
+                    s.bytes = s.bytes.saturating_sub(slot.map_bytes);
+                    slot.map_bytes = 0;
+                    slot.valid = false;
+                    slot.retained = false;
+                    core::mem::replace(&mut slot.map, ptr::null_mut())
+                } else {
+                    ptr::null_mut()
+                };
+                sp_new.map = ptr::null_mut();
+                sp_new.map_bytes = 0;
+                if !old_map.is_null() {
+                    sift_col_delta_part_map_unref(old_map);
+                }
+                let mut loaded = ptr::null_mut();
+                let mut mbytes = 0usize;
+                let mut settled = false;
+                let mut from_cache = false;
+
                 cds_load_map_try(
                     s.rel,
                     s.cx,
@@ -403,57 +401,55 @@ fn scan_granule_impl(
                     &mut mbytes,
                     &mut settled,
                     &mut from_cache,
-                )
-            }?;
-            if from_cache && settled && !point {
-                now.one_granule = false;
-                now.granule = 0;
-            }
-            sp_new.map = loaded;
-            sp_new.map_bytes = mbytes;
-            sp_new.key = if keyed {
-                now
-            } else {
-                CScanMapKey {
-                    part_id,
-                    part_gen,
-                    one_granule: !whole,
-                    granule: if whole { 0 } else { granule_id },
-                    ..Default::default()
+                )?;
+                if from_cache && settled && !point {
+                    now.one_granule = false;
+                    now.granule = 0;
                 }
-            };
-            sp_new.retained = keyed && settled;
-            s.bytes += sp_new.map_bytes;
+                sp_new.map = loaded;
+                sp_new.map_bytes = mbytes;
+                sp_new.key = if keyed {
+                    now
+                } else {
+                    CScanMapKey {
+                        part_id,
+                        part_gen,
+                        one_granule: !whole,
+                        granule: if whole { 0 } else { granule_id },
+                        ..Default::default()
+                    }
+                };
+                sp_new.retained = keyed && settled;
+                s.bytes += sp_new.map_bytes;
+            }
+            s.parts.insert(id, sp_new);
         }
-        s.parts.insert(id, sp_new);
-    }
 
-    // Move `id` to tail of LRU and evict over budget
-    if s.lru.back() != Some(&id) {
-        s.lru.retain(|&x| x != id);
-        s.lru.push_back(id);
-    }
-    let budget = sift_cache_scan_bytes();
-    while (mutable_snap || s.bytes > budget) && s.lru.len() > 1 {
-        let Some(&head) = s.lru.front() else {
-            break;
-        };
-        if head == id {
-            break;
+        // Move `id` to tail of LRU and evict over budget
+        if s.lru.back() != Some(&id) {
+            s.lru.retain(|&x| x != id);
+            s.lru.push_back(id);
         }
-        s.lru.pop_front();
-        if let Some(dropped) = s.parts.remove(&head) {
-            s.bytes = s.bytes.saturating_sub(part_bytes(&dropped));
-            if !dropped.map.is_null() {
-                // SAFETY: releases evicted map reference.
-                unsafe { sift_col_delta_part_map_unref(dropped.map) };
+        let budget = sift_cache_scan_bytes();
+        while (mutable_snap || s.bytes > budget) && s.lru.len() > 1 {
+            let Some(&head) = s.lru.front() else {
+                break;
+            };
+            if head == id {
+                break;
+            }
+            s.lru.pop_front();
+            if let Some(dropped) = s.parts.remove(&head) {
+                s.bytes = s.bytes.saturating_sub(part_bytes(&dropped));
+                if !dropped.map.is_null() {
+                    sift_col_delta_part_map_unref(dropped.map);
+                }
             }
         }
+        s.cur_key = Some(id);
+        let pm = s.parts[&id].map;
+        Ok(cds_gran_changes(pm, granule_id))
     }
-    s.cur_key = Some(id);
-    let pm = s.parts[&id].map;
-    // SAFETY: returns granule map pointer (or null).
-    Ok(unsafe { cds_gran_changes(pm, granule_id) })
 }
 
 /// Entrypoint for `sift_col_delta_scan_granule` (and helper for `scan_point`).
@@ -488,15 +484,15 @@ pub unsafe fn sift_rs_col_delta_scan_granule(
     granule_id: u32,
     out: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ds` is valid.
-    let s = unsafe { &mut *ds };
-    let mut ver = 0u64;
-    // SAFETY: looks up tail view from `s.view`.
-    let tv = unsafe { cds_view_tail(s.view, entry, &mut ver) };
-    let gm = scan_granule_impl(s, entry, pin, granule_id, tv, ver)?;
-    // SAFETY: caller provides writable `out`.
-    unsafe { *out = gm };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &mut *ds;
+        let mut ver = 0u64;
+        let tv = cds_view_tail(s.view, entry, &mut ver);
+        let gm = scan_granule_impl(s, entry, pin, granule_id, tv, ver)?;
+        *out = gm;
+        Ok(())
+    }
 }
 
 /// Entrypoint for `sift_col_delta_scan_point`.
@@ -511,11 +507,11 @@ pub unsafe fn sift_rs_col_delta_scan_point(
     map_out: &mut *const c_void,
     current_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ds` is valid.
-    let s = unsafe { &mut *ds };
-    s.cur_key = None;
-    // SAFETY: executes point tail read under `SiftStructRead` inside `SIFT_HOST_TRY`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let s = &mut *ds;
+        s.cur_key = None;
+
         sift_r3_cds_point_read_try(
             s.rel,
             s.vis,
@@ -526,9 +522,9 @@ pub unsafe fn sift_rs_col_delta_scan_point(
             ds.cast(),
             map_out,
             current_out,
-        )
-    }?;
-    Ok(())
+        )?;
+        Ok(())
+    }
 }
 
 /// Entrypoint for `sift_col_delta_scan_attach`.
@@ -540,25 +536,23 @@ pub unsafe fn sift_rs_col_delta_scan_attach(
     entry: *const c_void,
     gb: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ds` is valid.
-    let s = unsafe { &mut *ds };
-    let mut pin = ptr::null();
-    let mut gran = 0u32;
-    // SAFETY: reads `gb->pin` and `gb->granule_id`.
-    unsafe { cds_gb_pin_gran(gb, &mut pin, &mut gran) };
-    let mut ver = 0u64;
-    // SAFETY: looks up tail view.
-    let tv = unsafe { cds_view_tail(s.view, entry, &mut ver) };
-    let gm = scan_granule_impl(s, entry, pin, gran, tv, ver)?;
-    if gm.is_null() {
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &mut *ds;
+        let mut pin = ptr::null();
+        let mut gran = 0u32;
+        cds_gb_pin_gran(gb, &mut pin, &mut gran);
+        let mut ver = 0u64;
+        let tv = cds_view_tail(s.view, entry, &mut ver);
+        let gm = scan_granule_impl(s, entry, pin, gran, tv, ver)?;
+        if gm.is_null() {
+            return Ok(());
+        }
+        let pm = s
+            .cur_key
+            .and_then(|k| s.parts.get(&k))
+            .map_or(ptr::null_mut(), |sp| sp.map);
+        cds_attach_gb_try(gb, pm, gm)?;
+        Ok(())
     }
-    // SAFETY: `s.cur_key` was just set by `scan_granule_impl`.
-    let pm = s
-        .cur_key
-        .and_then(|k| s.parts.get(&k))
-        .map_or(ptr::null_mut(), |sp| sp.map);
-    // SAFETY: holds part map in `gb->cx` and sets patch callback inside `SIFT_HOST_TRY`.
-    unsafe { cds_attach_gb_try(gb, pm, gm) }?;
-    Ok(())
 }

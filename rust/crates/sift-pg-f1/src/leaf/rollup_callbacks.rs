@@ -183,23 +183,21 @@ pub unsafe extern "C" fn sift_rs_b3_cb_u64(
     a: u64,
     b: u64,
 ) -> u64 {
-    match id {
-        2 => unsafe {
-            crate::leaf::scan_visibility::dv_unit_cb_rs(p0, p1, a as u32) as usize as u64
-        },
-        3 => unsafe {
-            u64::from(crate::leaf::predicate_hooks::bound_keys_cb_rs(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match id {
+            2 => crate::leaf::scan_visibility::dv_unit_cb_rs(p0, p1, a as u32) as usize as u64,
+            3 => u64::from(crate::leaf::predicate_hooks::bound_keys_cb_rs(
                 a as i64 as c_int,
                 p0,
                 p1.cast(),
                 p2.cast(),
                 b as usize as *mut bool,
-            ))
-        },
-        5 => {
-            // rollup_is_done_cb(index, gen, hash)
-            let mut done = false;
-            unsafe {
+            )),
+            5 => {
+                // rollup_is_done_cb(index, gen, hash)
+                let mut done = false;
+
                 pg_rs_call(ptr::null_mut(), |eb| {
                     let sh = match rollup_shared_ptr(eb) {
                         Ok(p) => p,
@@ -217,25 +215,26 @@ pub unsafe extern "C" fn sift_rs_b3_cb_u64(
                     b3_spin(sh.cast(), false);
                     SiftStatus::Ok
                 });
+
+                u64::from(done)
             }
-            u64::from(done)
-        }
-        8 => {
-            // has_rows_cb (a==1) / quarter_unit_cb (a==0)
-            let first_only = a != 0;
-            let mut rows = 0u64;
-            unsafe {
+            8 => {
+                // has_rows_cb (a==1) / quarter_unit_cb (a==0)
+                let first_only = a != 0;
+                let mut rows = 0u64;
+
                 pg_result(p0.cast(), || {
                     sift_rs_wbuf_count_rows(p0.cast(), p1.cast(), first_only, &mut rows)
                 });
+
+                if first_only {
+                    u64::from(rows > 0)
+                } else {
+                    u64::from(rows >= 74496 / 4)
+                }
             }
-            if first_only {
-                u64::from(rows > 0)
-            } else {
-                u64::from(rows >= 74496 / 4)
-            }
+            _ => 0,
         }
-        _ => 0,
     }
 }
 
@@ -427,9 +426,7 @@ crate::col::maintenance_request!(RefreshSegment { number0: i64, arg0: *mut c_voi
         )
     };
     #[cfg(feature = "testing")]
-    unsafe {
-        sift_test_col_refresh_sleep_armed = 0;
-    }
+    unsafe { sift_test_col_refresh_sleep_armed = 0 };
     if st != SiftStatus::Ok {
         return st;
     }

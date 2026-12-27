@@ -284,37 +284,33 @@ pub unsafe extern "C" fn sift_toast_decode(
     write_fn: PlainToastWriteFn,
     output: *mut c_void,
 ) -> bool {
-    let mut dec = ToastDecoder {
-        read: |dst: *mut u8, n: i32| -> Result<bool, SiftStatus> {
-            // SAFETY: caller guarantees infallible `read_fn`.
-            Ok(unsafe { read_fn(input, dst, n) })
-        },
-        write: |src: *const u8, n: i32| -> Result<(), SiftStatus> {
-            // SAFETY: caller guarantees infallible `write_fn`.
-            unsafe { write_fn(output, src, n) };
-            Ok(())
-        },
-        history,
-        chunk,
-        mask: if codec == TOAST_PGLZ_COMPRESSION_ID {
-            4095
-        } else {
-            65535
-        },
-        off: 0,
-        len,
-    };
-    // SAFETY: `history` and `chunk` satisfy caller invariants.
-    let ok = unsafe {
-        if codec == TOAST_PGLZ_COMPRESSION_ID {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut dec = ToastDecoder {
+            read: |dst: *mut u8, n: i32| -> Result<bool, SiftStatus> { Ok(read_fn(input, dst, n)) },
+            write: |src: *const u8, n: i32| -> Result<(), SiftStatus> {
+                write_fn(output, src, n);
+                Ok(())
+            },
+            history,
+            chunk,
+            mask: if codec == TOAST_PGLZ_COMPRESSION_ID {
+                4095
+            } else {
+                65535
+            },
+            off: 0,
+            len,
+        };
+        let ok = if codec == TOAST_PGLZ_COMPRESSION_ID {
             dec.decode_pglz().unwrap_or(false)
         } else {
             dec.decode_lz4().unwrap_or(false)
+        };
+        if !ok {
+            return false;
         }
-    };
-    if !ok {
-        return false;
+        let mut extra = 0u8;
+        !(dec.read)(&raw mut extra, 1).unwrap_or(true)
     }
-    let mut extra = 0u8;
-    !(dec.read)(&raw mut extra, 1).unwrap_or(true)
 }

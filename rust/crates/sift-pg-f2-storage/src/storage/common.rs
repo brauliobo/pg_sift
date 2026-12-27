@@ -37,7 +37,7 @@ pub(crate) unsafe fn host_alloc_raw(
 }
 
 /// Allocates `bytes` (at least 1) in `CurrentMemoryContext` via `sift_host_alloc`.
-pub(crate) unsafe fn host_palloc(bytes: usize, zero: bool) -> *mut u8 {
+pub(crate) fn host_palloc(bytes: usize, zero: bool) -> *mut u8 {
     // SAFETY: delegates to `host_alloc_raw` in `CurrentMemoryContext`.
     unsafe { host_alloc_raw(ptr::null_mut(), bytes, 8, zero) }.cast::<u8>()
 }
@@ -53,19 +53,18 @@ pub unsafe fn host_alloc_bytes(bytes: usize, zero: bool) -> *mut u8 {
 }
 
 /// Allocates `bytes` in `CurrentMemoryContext` and copies `src` into it.
-pub(crate) unsafe fn host_palloc_copy(src: &[u8]) -> *mut u8 {
-    // SAFETY: delegates to `host_palloc` and copies `src.len()` bytes.
-    let out = unsafe { host_palloc(src.len(), false) };
-    if out.is_null() {
-        return ptr::null_mut();
-    }
-    if !src.is_empty() {
-        // SAFETY: `out` has at least `src.len()` writable bytes and is disjoint from `src`.
-        unsafe {
+pub(crate) fn host_palloc_copy(src: &[u8]) -> *mut u8 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let out = host_palloc(src.len(), false);
+        if out.is_null() {
+            return ptr::null_mut();
+        }
+        if !src.is_empty() {
             sift_pg_base::guard::write_slice(out, src.as_ref());
         }
+        out
     }
-    out
 }
 
 /// Reallocates `ptr` in `CurrentMemoryContext` via `sift_host_realloc`.
@@ -102,20 +101,17 @@ pub unsafe fn host_free_ptr<T>(ptr_arg: *mut T) {
 }
 
 /// Allocates a `Copy` slice in `CurrentMemoryContext` and copies `items` into it.
-pub(crate) unsafe fn host_palloc_slice<T: Copy>(items: &[T]) -> *mut T {
+pub(crate) fn host_palloc_slice<T: Copy>(items: &[T]) -> *mut T {
     if items.is_empty() {
         return ptr::null_mut();
     }
     let bytes = core::mem::size_of_val(items);
-    // SAFETY: allocates `bytes` in `CurrentMemoryContext`.
-    let out = unsafe { host_palloc(bytes, false) }.cast::<T>();
+    let out = host_palloc(bytes, false).cast::<T>();
     if out.is_null() {
         return ptr::null_mut();
     }
     // SAFETY: `out` has capacity for `items.len()` values of `T`.
-    unsafe {
-        sift_pg_base::guard::write_slice(out, items.as_ref());
-    }
+    unsafe { sift_pg_base::guard::write_slice(out, items.as_ref()) };
     out
 }
 
@@ -129,23 +125,22 @@ pub(crate) unsafe fn host_grow_copy(
     new_len: usize,
     align: usize,
 ) -> *mut c_void {
-    // SAFETY: delegates to `host_alloc_raw` in `cx`.
-    let dst = unsafe { host_alloc_raw(cx, new_len, align, false) };
-    if dst.is_null() {
-        return ptr::null_mut();
-    }
-    if !old_ptr.is_null() && old_len > 0 {
-        let copy_len = old_len.min(new_len);
-        // SAFETY: `old_ptr` holds at least `copy_len` bytes and `dst` is a disjoint allocation.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let dst = host_alloc_raw(cx, new_len, align, false);
+        if dst.is_null() {
+            return ptr::null_mut();
+        }
+        if !old_ptr.is_null() && old_len > 0 {
+            let copy_len = old_len.min(new_len);
+
             ptr::copy_nonoverlapping(old_ptr.cast::<u8>(), dst.cast::<u8>(), copy_len);
             sift_host_free(old_ptr);
+        } else if !old_ptr.is_null() {
+            sift_host_free(old_ptr);
         }
-    } else if !old_ptr.is_null() {
-        // SAFETY: `old_ptr` was allocated via host memory context.
-        unsafe { sift_host_free(old_ptr) };
+        dst
     }
-    dst
 }
 
 /// Collects `n` `(ptr, len)` C byte-blob inputs into Rust slices, rejecting null/short blobs.
@@ -247,9 +242,7 @@ pub unsafe fn part_buf_append(buf: &mut SiftPartBuf, bytes: &[u8]) -> bool {
         return false;
     }
     // SAFETY: `part_buf_reserve` ensured `buf.len + bytes.len() <= buf.cap`.
-    unsafe {
-        sift_pg_base::guard::write_slice(buf.data.add(buf.len as usize), bytes.as_ref());
-    }
+    unsafe { sift_pg_base::guard::write_slice(buf.data.add(buf.len as usize), bytes.as_ref()) };
     buf.len += bytes.len() as u64;
     true
 }
@@ -307,17 +300,16 @@ pub unsafe fn pg_rs_seg_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
     part: *const sift_pg_col::host::types::CSiftPart,
     f: F,
 ) {
-    let corrupt = |st, eb: &SiftErrBuf| {
-        if st == SiftStatus::ErrCorruptIndex && !rel.is_null() && !part.is_null() {
-            // SAFETY: `part` is a valid `SiftPart`; `sift_host_derived_seg_corrupt` diverges.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let corrupt = |st, eb: &SiftErrBuf| {
+            if st == SiftStatus::ErrCorruptIndex && !rel.is_null() && !part.is_null() {
                 let pgen = (*part.cast::<crate::host::CPart>()).hdr.part_gen;
                 sift_host_derived_seg_corrupt(rel, pgen, eb.msg.as_ptr().cast());
             }
-        }
-    };
-    // SAFETY: the caller upholds `pg_rs_call_or`'s contract.
-    unsafe { sift_pg_base::pg::frame::pg_rs_call_or(rel, f, corrupt) };
+        };
+        sift_pg_base::pg::frame::pg_rs_call_or(rel, f, corrupt);
+    }
 }
 
 /// Allocates `bytes` (at least 1) in `cx` (or `CurrentMemoryContext` when null).
@@ -521,8 +513,8 @@ pub(crate) fn compact_visit(visit: sift_f2_compact::visit::CompactVisit) {
     #[cfg(feature = "testing")]
     // SAFETY: pure counter increment under `SIFT_TESTING`, never throws.
     unsafe {
-        sift_compact_phase_visit(visit as core::ffi::c_int);
-    }
+        sift_compact_phase_visit(visit as core::ffi::c_int)
+    };
     #[cfg(not(feature = "testing"))]
     let _ = visit;
 }

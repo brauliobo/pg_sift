@@ -327,34 +327,34 @@ fn check_row(
     got: &SiftColRowC,
     exact: bool,
 ) -> Result<u64, SiftError> {
-    // SAFETY: `got->val[0]` is valid.
-    let id = unsafe { (*got.val).v as u64 };
-    let want = gen_row(unsafe { &*(sc) }, seed, id);
-    let tid_eq = got.tid.bi_hi == want.tid.bi_hi
-        && got.tid.bi_lo == want.tid.bi_lo
-        && got.tid.ip_posid == want.tid.ip_posid;
-    if got.ncols != TEST_ROW_COLUMNS as c_int || !tid_eq {
-        return Err(differs("tid", id, 0, 0));
-    }
-    // SAFETY: `sc->cols[..TEST_ROW_COLUMNS]` is valid.
-    let cols = unsafe { core::slice::from_raw_parts((*sc).cols, TEST_ROW_COLUMNS) };
-    for c in 0..TEST_ROW_COLUMNS {
-        let def = &cols[c];
-        if def.parent < 0 {
-            // SAFETY: `got.val[c]` is valid.
-            same_value(def, unsafe { &*got.val.add(c) }, &want.val[c], id, 0, exact)?;
-        } else {
-            let p = &want.val[def.parent as usize];
-            if !p.isnull {
-                let n = p.v as i64 as usize;
-                let ge = unsafe { *got.elem.add(c) };
-                for j in 0..n {
-                    same_value(def, unsafe { &*ge.add(j) }, &want.elems[c][j], id, j, exact)?;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let id = (*got.val).v as u64;
+        let want = gen_row(&*(sc), seed, id);
+        let tid_eq = got.tid.bi_hi == want.tid.bi_hi
+            && got.tid.bi_lo == want.tid.bi_lo
+            && got.tid.ip_posid == want.tid.ip_posid;
+        if got.ncols != TEST_ROW_COLUMNS as c_int || !tid_eq {
+            return Err(differs("tid", id, 0, 0));
+        }
+        let cols = core::slice::from_raw_parts((*sc).cols, TEST_ROW_COLUMNS);
+        for c in 0..TEST_ROW_COLUMNS {
+            let def = &cols[c];
+            if def.parent < 0 {
+                same_value(def, &*got.val.add(c), &want.val[c], id, 0, exact)?;
+            } else {
+                let p = &want.val[def.parent as usize];
+                if !p.isnull {
+                    let n = p.v as i64 as usize;
+                    let ge = *got.elem.add(c);
+                    for j in 0..n {
+                        same_value(def, &*ge.add(j), &want.elems[c][j], id, j, exact)?;
+                    }
                 }
             }
         }
+        Ok(id)
     }
-    Ok(id)
 }
 
 fn is_wbuf(e: &SiftSegEntryC) -> bool {
@@ -523,16 +523,17 @@ pub unsafe fn sift_rs_test_wbuf_batches(
     dirver: i64,
     cbs: *const WbufTestCbs,
 ) -> Result<(), SiftError> {
-    let _ = cbs;
-    let ver = if dirver < 0 { snap_ver } else { dirver as u32 };
-    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-        if !is_wbuf(e) {
-            continue;
-        }
-        let mut nb: c_int = 0;
-        let mut bs = ptr::null_mut();
-        if shared {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _ = cbs;
+        let ver = if dirver < 0 { snap_ver } else { dirver as u32 };
+        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+            if !is_wbuf(e) {
+                continue;
+            }
+            let mut nb: c_int = 0;
+            let mut bs = ptr::null_mut();
+            if shared {
                 sift_rs_cwbuf_batches_shared(
                     index,
                     e,
@@ -543,54 +544,52 @@ pub unsafe fn sift_rs_test_wbuf_batches(
                     ptr::null_mut(),
                     ptr::null_mut(),
                     &mut bs,
-                )
-            }?;
-        } else {
-            unsafe {
-                sift_rs_cwbuf_batches(index, e, sc, mcxt, &mut nb, ptr::null_mut(), &mut bs)
-            }?;
-        }
-        let mut prev_sb = 0u32;
-        for (k, &b) in unsafe { sift_pg_base::guard::opt_slice(bs, nb.max(0) as usize) }
-            .iter()
-            .enumerate()
-        {
-            let sb = unsafe { (*b).sb };
-            if k > 0 && sb <= prev_sb {
-                return Err(SiftError::Invariant {
-                    msg: format!("batches of segment {} do not ascend by superblock", e.r#gen),
-                });
-            }
-            prev_sb = sb;
-            let nrows = unsafe { (*b).nrows };
-            let mut row = MaybeUninit::<SiftColRowC>::zeroed();
-            for x in 0..nrows {
-                let kx = unsafe { *(*b).keys.add(x as usize) };
-                if x > 0 && kx <= unsafe { *(*b).keys.add((x - 1) as usize) } {
-                    return Err(SiftError::Invariant {
-                        msg: format!("keys of a batch of segment {} do not ascend", e.r#gen),
-                    });
-                }
-                let bsb = block_sb(key_block(kx));
-                if bsb != sb {
-                    return Err(SiftError::Invariant {
-                        msg: format!("a key of superblock {bsb} in a batch of superblock {sb}"),
-                    });
-                }
-                if batch_dead(unsafe { &*(b) }, x) {
-                    continue;
-                }
-                unsafe { sift_cbatch_row(b, x, row.as_mut_ptr()) };
-                let id = check_row(sc, seed, unsafe { row.assume_init_ref() }, false)?;
-                put_row(
-                    rsinfo,
-                    [e.r#gen as usize, sb as usize, id as usize],
-                    [false; 3],
                 )?;
+            } else {
+                sift_rs_cwbuf_batches(index, e, sc, mcxt, &mut nb, ptr::null_mut(), &mut bs)?;
+            }
+            let mut prev_sb = 0u32;
+            for (k, &b) in sift_pg_base::guard::opt_slice(bs, nb.max(0) as usize)
+                .iter()
+                .enumerate()
+            {
+                let sb = (*b).sb;
+                if k > 0 && sb <= prev_sb {
+                    return Err(SiftError::Invariant {
+                        msg: format!("batches of segment {} do not ascend by superblock", e.r#gen),
+                    });
+                }
+                prev_sb = sb;
+                let nrows = (*b).nrows;
+                let mut row = MaybeUninit::<SiftColRowC>::zeroed();
+                for x in 0..nrows {
+                    let kx = *(*b).keys.add(x as usize);
+                    if x > 0 && kx <= *(*b).keys.add((x - 1) as usize) {
+                        return Err(SiftError::Invariant {
+                            msg: format!("keys of a batch of segment {} do not ascend", e.r#gen),
+                        });
+                    }
+                    let bsb = block_sb(key_block(kx));
+                    if bsb != sb {
+                        return Err(SiftError::Invariant {
+                            msg: format!("a key of superblock {bsb} in a batch of superblock {sb}"),
+                        });
+                    }
+                    if batch_dead(&*(b), x) {
+                        continue;
+                    }
+                    sift_cbatch_row(b, x, row.as_mut_ptr());
+                    let id = check_row(sc, seed, row.assume_init_ref(), false)?;
+                    put_row(
+                        rsinfo,
+                        [e.r#gen as usize, sb as usize, id as usize],
+                        [false; 3],
+                    )?;
+                }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Rust implementation of `sift_test_col_wbuf_keyed`.

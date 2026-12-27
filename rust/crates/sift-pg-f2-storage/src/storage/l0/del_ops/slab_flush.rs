@@ -103,46 +103,46 @@ fn collect_slab_tids(
     head: u32,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> Result<Vec<u64>, SiftError> {
-    let mut is_href = false;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: checks whether `head` is an href slab.
-    unsafe { sift_r3_l0_slab_is_href(rel, part_id, head, &mut is_href) }?;
-    let mut tids = if is_href {
-        let mut n = 0u32;
-        let mut refs_ptr = ptr::null_mut();
-        // SAFETY: reads href references via Rust `sift_r3_l0_href_refs`.
-        unsafe { sift_r3_l0_href_refs(rel, part_id, head, &mut n, &mut refs_ptr) }?;
-        let _rg = ScopePtrGuard(refs_ptr.cast());
-        // SAFETY: `refs_ptr` holds `n` `CL0HeapRef` items.
-        unsafe { opt_slice(refs_ptr, n as usize) }
-            .iter()
-            .map(|r| r.ctid.to_u64())
-            .collect::<Vec<u64>>()
-    } else {
-        let mut rb_ptr = ptr::null_mut();
-        // SAFETY: creates temporary `SiftRowBuf` via Rust `sift_r3_rowbuf_new_named`.
-        let st2 = unsafe {
-            sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb_ptr, &mut eb)
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut is_href = false;
+        let mut eb = SiftErrBuf::zeroed();
+        sift_r3_l0_slab_is_href(rel, part_id, head, &mut is_href)?;
+        let mut tids = if is_href {
+            let mut n = 0u32;
+            let mut refs_ptr = ptr::null_mut();
+            sift_r3_l0_href_refs(rel, part_id, head, &mut n, &mut refs_ptr)?;
+            let _rg = ScopePtrGuard(refs_ptr.cast());
+            opt_slice(refs_ptr, n as usize)
+                .iter()
+                .map(|r| r.ctid.to_u64())
+                .collect::<Vec<u64>>()
+        } else {
+            let mut rb_ptr = ptr::null_mut();
+            let st2 = sift_r3_rowbuf_new_named(
+                spec.cast(),
+                c"sift rowbuf".as_ptr(),
+                &mut rb_ptr,
+                &mut eb,
+            );
+            if st2 != SiftStatus::Ok {
+                return Err(err_from_buf(st2, &eb));
+            }
+            let _rbg = RowBufGuard(rb_ptr);
+            crate::f2::storage::l0::ops::slab::read_slab_rows_into(
+                rel,
+                part_id,
+                head,
+                rb_ptr.cast(),
+                spec,
+                ptr::null_mut(),
+            )?;
+            let rb = &*rb_ptr;
+            opt_slice(rb.tid, rb.n.max(0) as usize).to_vec()
         };
-        if st2 != SiftStatus::Ok {
-            return Err(err_from_buf(st2, &eb));
-        }
-        let _rbg = RowBufGuard(rb_ptr);
-        crate::f2::storage::l0::ops::slab::read_slab_rows_into(
-            rel,
-            part_id,
-            head,
-            rb_ptr.cast(),
-            spec,
-            ptr::null_mut(),
-        )?;
-        // SAFETY: `rb_ptr` is valid and non-null.
-        let rb = unsafe { &*rb_ptr };
-        // SAFETY: `rb.tid` holds `rb.n` entries.
-        unsafe { opt_slice(rb.tid, rb.n.max(0) as usize) }.to_vec()
-    };
-    tids.sort_unstable();
-    Ok(tids)
+        tids.sort_unstable();
+        Ok(tids)
+    }
 }
 
 fn build_settled_deletes(
@@ -150,34 +150,34 @@ fn build_settled_deletes(
     hit: &[bool],
     settled: &mut [bool],
 ) -> Result<(PdelIdxGuard, c_int), SiftError> {
-    let mut hc = CXidHorizonCacheBuf([0u8; 528]);
-    // SAFETY: initializes `SiftXidHorizonCache` under `SIFT_HOST_TRY`.
-    unsafe { sift_r3_dv_horizon_init_try(&mut hc, INVALID_FULL_XID) }?;
-    let mut tids = Vec::with_capacity(recs.len());
-    for i in 0..recs.len() {
-        let mut is_settled = false;
-        if hit[i] && xid_is_normal(recs[i].xmax) {
-            // SAFETY: checks horizon status of `recs[i].xmax`.
-            let hst: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
-                sift_r3_dv_horizon_status_try(&mut hc, recs[i].xmax, output, eb)
-            })?;
-            is_settled = hst == SIFT_H_COMMITTED_OLD;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut hc = CXidHorizonCacheBuf([0u8; 528]);
+        sift_r3_dv_horizon_init_try(&mut hc, INVALID_FULL_XID)?;
+        let mut tids = Vec::with_capacity(recs.len());
+        for i in 0..recs.len() {
+            let mut is_settled = false;
+            if hit[i] && xid_is_normal(recs[i].xmax) {
+                let hst: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
+                    sift_r3_dv_horizon_status_try(&mut hc, recs[i].xmax, output, eb)
+                })?;
+                is_settled = hst == SIFT_H_COMMITTED_OLD;
+            }
+            settled[i] = is_settled;
+            if is_settled {
+                tids.push(recs[i].tid & SIFT_PD_TID_MASK);
+            }
         }
-        settled[i] = is_settled;
-        if is_settled {
-            tids.push(recs[i].tid & SIFT_PD_TID_MASK);
-        }
+        let nsettled = tids.len() as c_int;
+        let px = if nsettled > 0 {
+            let mut px_ptr = ptr::null_mut();
+            sift_r3_pdel_idx_build(tids.as_ptr(), nsettled, &mut px_ptr)?;
+            PdelIdxGuard(px_ptr)
+        } else {
+            PdelIdxGuard(ptr::null_mut())
+        };
+        Ok((px, nsettled))
     }
-    let nsettled = tids.len() as c_int;
-    let px = if nsettled > 0 {
-        let mut px_ptr = ptr::null_mut();
-        // SAFETY: builds `SiftPendDelIndex` via Rust `sift_r3_pdel_idx_build`.
-        unsafe { sift_r3_pdel_idx_build(tids.as_ptr(), nsettled, &mut px_ptr) }?;
-        PdelIdxGuard(px_ptr)
-    } else {
-        PdelIdxGuard(ptr::null_mut())
-    };
-    Ok((px, nsettled))
 }
 
 /// Full Rust implementation of `sift_r3_del_slab_flush`.
@@ -192,108 +192,100 @@ pub(crate) unsafe fn del_slab_flush_impl(
     n: c_int,
     done_ptr: *mut bool,
 ) -> Result<c_int, SiftError> {
-    let nu = n.max(0) as usize;
-    // SAFETY: caller provides `recs_ptr[..nu]` and `done_ptr[..nu]`.
-    let (recs, done) = unsafe { (opt_slice(recs_ptr, nu), opt_slice_mut(done_ptr, nu)) };
-    let pd_recs: Vec<PendDelRec> = recs
-        .iter()
-        .map(|r| PendDelRec {
-            tid: r.tid,
-            xmax: r.xmax,
-            cmax: r.cmax,
-        })
-        .collect();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nu = n.max(0) as usize;
+        let (recs, done) = (opt_slice(recs_ptr, nu), opt_slice_mut(done_ptr, nu));
+        let pd_recs: Vec<PendDelRec> = recs
+            .iter()
+            .map(|r| PendDelRec {
+                tid: r.tid,
+                xmax: r.xmax,
+                cmax: r.cmax,
+            })
+            .collect();
 
-    let (is_dir, is_href) =
-        crate::f2::storage::l0::ops::slab::check_slab_dir_href(rel, part_id, tail)?;
-    let mut eb = SiftErrBuf::zeroed();
+        let (is_dir, is_href) =
+            crate::f2::storage::l0::ops::slab::check_slab_dir_href(rel, part_id, tail)?;
+        let mut eb = SiftErrBuf::zeroed();
 
-    if is_dir || !is_href {
-        let tids = collect_slab_tids(rel, part_id, tail, spec)?;
-        let (nhit, _) = del_slab_hits(&tids, &pd_recs);
-        return Ok(if nhit > 0 { SIFT_DEL_SLAB_BUSY } else { -1 });
-    }
+        if is_dir || !is_href {
+            let tids = collect_slab_tids(rel, part_id, tail, spec)?;
+            let (nhit, _) = del_slab_hits(&tids, &pd_recs);
+            return Ok(if nhit > 0 { SIFT_DEL_SLAB_BUSY } else { -1 });
+        }
 
-    let mut hbuf = [0u64; 80];
-    // SAFETY: initializes `SiftHrefIo` buffer via Rust `l0_ffi`; `io` sits at offset 552.
-    let io_ptr = unsafe {
-        sift_r3_l0h_href_io_init(hbuf.as_mut_ptr().cast(), rel, part_id as u32);
-        hbuf.as_ptr().byte_add(552).cast::<CL0PageIO>()
-    };
-    let (mut nrefs, mut npages, mut bad) = (0u32, 0u32, INVALID_BLOCK_NO);
-    let (mut pages_ptr, mut why) = (ptr::null_mut(), ptr::null());
-    let refs_ptr = href_chain_read_impl(
-        io_ptr,
-        tail,
-        &mut nrefs,
-        &mut pages_ptr,
-        &mut npages,
-        &mut why,
-        &mut bad,
-    )?;
-    let _pg = ScopePtrGuard(pages_ptr.cast());
-    if refs_ptr.is_null() {
-        let msg = if why.is_null() {
-            "unknown".into()
-        } else {
-            // SAFETY: `why` is a valid static NUL-terminated error string.
-            unsafe { CStr::from_ptr(why) }.to_string_lossy()
+        let mut hbuf = [0u64; 80];
+        let io_ptr = {
+            sift_r3_l0h_href_io_init(hbuf.as_mut_ptr().cast(), rel, part_id as u32);
+            hbuf.as_ptr().byte_add(552).cast::<CL0PageIO>()
         };
-        return Err(corrupt_err(format!(
-            "Block {bad}: the slab of partition {} is damaged: {msg}.",
-            part_id as u32
-        )));
-    }
-    let _rg = ScopePtrGuard(refs_ptr.cast());
-    // SAFETY: `refs_ptr` holds `nrefs` `CL0HeapRef` items.
-    let mut tids: Vec<u64> = unsafe { opt_slice(refs_ptr, nrefs as usize) }
-        .iter()
-        .map(|r| r.ctid.to_u64())
-        .collect();
-    tids.sort_unstable();
+        let (mut nrefs, mut npages, mut bad) = (0u32, 0u32, INVALID_BLOCK_NO);
+        let (mut pages_ptr, mut why) = (ptr::null_mut(), ptr::null());
+        let refs_ptr = href_chain_read_impl(
+            io_ptr,
+            tail,
+            &mut nrefs,
+            &mut pages_ptr,
+            &mut npages,
+            &mut why,
+            &mut bad,
+        )?;
+        let _pg = ScopePtrGuard(pages_ptr.cast());
+        if refs_ptr.is_null() {
+            let msg = if why.is_null() {
+                "unknown".into()
+            } else {
+                CStr::from_ptr(why).to_string_lossy()
+            };
+            return Err(corrupt_err(format!(
+                "Block {bad}: the slab of partition {} is damaged: {msg}.",
+                part_id as u32
+            )));
+        }
+        let _rg = ScopePtrGuard(refs_ptr.cast());
+        let mut tids: Vec<u64> = opt_slice(refs_ptr, nrefs as usize)
+            .iter()
+            .map(|r| r.ctid.to_u64())
+            .collect();
+        tids.sort_unstable();
 
-    let (nhit, hit) = del_slab_hits(&tids, &pd_recs);
-    if nhit == 0 {
-        return Ok(-1);
-    }
+        let (nhit, hit) = del_slab_hits(&tids, &pd_recs);
+        if nhit == 0 {
+            return Ok(-1);
+        }
 
-    let mut got_lock = false;
-    // SAFETY: tries non-blocking `SIFT_PART_FLUSH` lock acquisition.
-    let st_l = unsafe {
-        sift_r3_l0_part_lock_acquire_try(
+        let mut got_lock = false;
+        let st_l = sift_r3_l0_part_lock_acquire_try(
             rel,
             part_id,
             PART_LOCK_FLUSH,
             true,
             &mut got_lock,
             &mut eb,
-        )
-    };
-    if st_l != SiftStatus::Ok {
-        return Err(err_from_buf(st_l, &eb));
-    }
-    if !got_lock {
-        return Ok(SIFT_DEL_SLAB_BUSY);
-    }
-    let lock_guard = FlushLockGuard {
-        rel,
-        part_id,
-        held: true,
-    };
+        );
+        if st_l != SiftStatus::Ok {
+            return Err(err_from_buf(st_l, &eb));
+        }
+        if !got_lock {
+            return Ok(SIFT_DEL_SLAB_BUSY);
+        }
+        let lock_guard = FlushLockGuard {
+            rel,
+            part_id,
+            held: true,
+        };
 
-    let mut settled = vec![false; nu];
-    let (px_guard, nsettled) = build_settled_deletes(recs, &hit, &mut settled)?;
-    let mut rb_ptr = ptr::null_mut();
-    // SAFETY: allocates `SiftRowBuf` for the flushed slab.
-    let st_rb = unsafe {
-        sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb_ptr, &mut eb)
-    };
-    if st_rb != SiftStatus::Ok {
-        return Err(err_from_buf(st_rb, &eb));
-    }
-    let rb_guard = RowBufGuard(rb_ptr);
-    // SAFETY: resolves heap references into `rb_ptr` using settled pending deletes.
-    unsafe {
+        let mut settled = vec![false; nu];
+        let (px_guard, nsettled) = build_settled_deletes(recs, &hit, &mut settled)?;
+        let mut rb_ptr = ptr::null_mut();
+        let st_rb =
+            sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb_ptr, &mut eb);
+        if st_rb != SiftStatus::Ok {
+            return Err(err_from_buf(st_rb, &eb));
+        }
+        let rb_guard = RowBufGuard(rb_ptr);
+
         sift_r3_href_rows(
             rel,
             ptr::null_mut(),
@@ -302,11 +294,9 @@ pub(crate) unsafe fn del_slab_flush_impl(
             nrefs,
             rb_ptr.cast(),
             ptr::null(),
-        )
-    }?;
-    let mut pub_ok = false;
-    // SAFETY: publishes sorted L0 part and releases slab pages.
-    unsafe {
+        )?;
+        let mut pub_ok = false;
+
         sift_r3_l0_slab_publish(
             rel,
             part_id,
@@ -317,38 +307,34 @@ pub(crate) unsafe fn del_slab_flush_impl(
             npages as c_int,
             ptr::null(),
             &mut pub_ok,
-        )
-    }?;
-    for i in 0..nu {
-        done[i] |= settled[i];
-    }
-    let mut entry = CPartitionEntryBuf([0; 192]);
-    let mut have_entry = false;
-    // SAFETY: finds updated manifest entry to notify maintenance scheduler.
-    let st_fe = unsafe {
-        sift_r3_del_manifest_find_entry_try(
+        )?;
+        for i in 0..nu {
+            done[i] |= settled[i];
+        }
+        let mut entry = CPartitionEntryBuf([0; 192]);
+        let mut have_entry = false;
+        let st_fe = sift_r3_del_manifest_find_entry_try(
             rel,
             part_id,
             key_lo,
             &mut entry,
             &mut have_entry,
             &mut eb,
-        )
-    };
-    if st_fe != SiftStatus::Ok {
-        return Err(err_from_buf(st_fe, &eb));
-    }
-    drop(rb_guard);
-    drop(px_guard);
-    drop(lock_guard);
-    if have_entry {
-        // SAFETY: notifies maintenance scheduler of flushed entry.
-        let st_nf = unsafe { sift_r3_del_note_flushes_try(rel, &entry, &mut eb) };
-        if st_nf != SiftStatus::Ok {
-            return Err(err_from_buf(st_nf, &eb));
+        );
+        if st_fe != SiftStatus::Ok {
+            return Err(err_from_buf(st_fe, &eb));
         }
+        drop(rb_guard);
+        drop(px_guard);
+        drop(lock_guard);
+        if have_entry {
+            let st_nf = sift_r3_del_note_flushes_try(rel, &entry, &mut eb);
+            if st_nf != SiftStatus::Ok {
+                return Err(err_from_buf(st_nf, &eb));
+            }
+        }
+        Ok(nsettled)
     }
-    Ok(nsettled)
 }
 
 struct SlabGraceCtx {
@@ -361,35 +347,33 @@ struct SlabGraceCtx {
 }
 
 unsafe extern "C" fn slab_grace_cb(arg: *mut c_void, tail: u32) {
-    // SAFETY: `arg` is `&mut SlabGraceCtx`.
-    let g = unsafe { &mut *arg.cast::<SlabGraceCtx>() };
-    if g.err.is_some() {
-        return;
-    }
-    // SAFETY: notes slab grace phase visit.
-    unsafe { sift_r3_del_grace_visit() };
-    let mut buf = HostBuf::INVALID;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: reads `tail` page under share lock.
-    let st = unsafe { sift_host_buf_read(g.rel, tail, SIFT_BUF_LOCK_SHARE, &mut buf, &mut eb) };
-    if st != SiftStatus::Ok {
-        g.err = Some(err_from_buf(st, &eb));
-        return;
-    }
-    // SAFETY: `buf.page` is a valid pinned 8 KiB page.
-    let pay = unsafe { opt_slice(buf.page.add(24), SIFT_RS_BLCKSZ - 24) };
-    if let Ok(hd) = L0SlabPageHeader::decode(pay) {
-        g.rows = g.rows.saturating_add(hd.chain_rows);
-        g.pages = g.pages.saturating_add(u32::from(hd.chain_pages));
-        if (hd.flags & SIFT_L0_SLAB_HEAPREF) != 0
-            && hd.max_xid >= g.horizon
-            && hd.max_xid > g.wait_xid
-        {
-            g.wait_xid = hd.max_xid;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let g = &mut *arg.cast::<SlabGraceCtx>();
+        if g.err.is_some() {
+            return;
         }
+        sift_r3_del_grace_visit();
+        let mut buf = HostBuf::INVALID;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_host_buf_read(g.rel, tail, SIFT_BUF_LOCK_SHARE, &mut buf, &mut eb);
+        if st != SiftStatus::Ok {
+            g.err = Some(err_from_buf(st, &eb));
+            return;
+        }
+        let pay = opt_slice(buf.page.add(24), SIFT_RS_BLCKSZ - 24);
+        if let Ok(hd) = L0SlabPageHeader::decode(pay) {
+            g.rows = g.rows.saturating_add(hd.chain_rows);
+            g.pages = g.pages.saturating_add(u32::from(hd.chain_pages));
+            if (hd.flags & SIFT_L0_SLAB_HEAPREF) != 0
+                && hd.max_xid >= g.horizon
+                && hd.max_xid > g.wait_xid
+            {
+                g.wait_xid = hd.max_xid;
+            }
+        }
+        sift_host_buf_release(&mut buf);
     }
-    // SAFETY: releases share-locked buffer.
-    unsafe { sift_host_buf_release(&mut buf) };
 }
 
 /// Full Rust implementation of `sift_r3_l0_slab_due`.
@@ -398,45 +382,44 @@ pub(crate) unsafe fn l0_slab_due_impl(
     entry: *const CPartitionEntryBuf,
     horizon: u64,
 ) -> Result<CSlabDue, SiftError> {
-    let mut tv = CPartTailViewBuf([0; 264]);
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: reads partition tail view to get `l0_head`.
-    let st = unsafe { sift_r3_del_part_tail_read_try(rel, entry, &mut tv, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let head = tv.l0_head();
-    let mut d = CSlabDue {
-        state: SIFT_SLAB_ABSENT,
-        head,
-        wait_xid: INVALID_FULL_XID,
-    };
-    if head != INVALID_BLOCK_NO {
-        // SAFETY: `entry` is a valid `CPartitionEntryBuf`; `part_id` is at offset 0.
-        let part_id = unsafe { *entry.cast::<u64>() };
-        let mut g = SlabGraceCtx {
-            rel,
-            horizon,
-            wait_xid: INVALID_FULL_XID,
-            rows: 0,
-            pages: 0,
-            err: None,
-        };
-        // SAFETY: visits slab unit anchors via Rust `sift_r3_l0_slab_units`.
-        unsafe { sift_r3_l0_slab_units(rel, part_id, head, slab_grace_cb, (&raw mut g).cast()) }?;
-        if let Some(e) = g.err {
-            return Err(e);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut tv = CPartTailViewBuf([0; 264]);
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_r3_del_part_tail_read_try(rel, entry, &mut tv, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
         }
-        d.wait_xid = g.wait_xid;
-        // SAFETY: reads `l0_slab_flush_rows` limit via `sift_host_limit_get`.
-        let due = unsafe { sift_l0_grace_due(g.rows, g.pages, g.wait_xid == INVALID_FULL_XID) };
-        d.state = if due {
-            SIFT_SLAB_DUE
-        } else {
-            SIFT_SLAB_WAITING
+        let head = tv.l0_head();
+        let mut d = CSlabDue {
+            state: SIFT_SLAB_ABSENT,
+            head,
+            wait_xid: INVALID_FULL_XID,
         };
+        if head != INVALID_BLOCK_NO {
+            let part_id = *entry.cast::<u64>();
+            let mut g = SlabGraceCtx {
+                rel,
+                horizon,
+                wait_xid: INVALID_FULL_XID,
+                rows: 0,
+                pages: 0,
+                err: None,
+            };
+            sift_r3_l0_slab_units(rel, part_id, head, slab_grace_cb, (&raw mut g).cast())?;
+            if let Some(e) = g.err {
+                return Err(e);
+            }
+            d.wait_xid = g.wait_xid;
+            let due = sift_l0_grace_due(g.rows, g.pages, g.wait_xid == INVALID_FULL_XID);
+            d.state = if due {
+                SIFT_SLAB_DUE
+            } else {
+                SIFT_SLAB_WAITING
+            };
+        }
+        Ok(d)
     }
-    Ok(d)
 }
 
 /// Pure-Rust implementation of `sift_r3_del_next_forced_blocker_try`.

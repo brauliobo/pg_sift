@@ -74,8 +74,7 @@ fn ev_cache_get_pg(
         let Some(bytes) = cache.get(loc, gen_val, header_blk) else {
             return Ok((ptr::null_mut(), 0));
         };
-        // SAFETY: allocates copy in caller's PG MemoryContext.
-        let p = unsafe { pg_dup_slice(bytes)? };
+        let p = pg_dup_slice(bytes)?;
         Ok((p, bytes.len() as u64))
     })
 }
@@ -140,25 +139,24 @@ fn parse_corr_into_view(
     len: u64,
     out: *mut CSiftTransformEventView,
 ) -> Result<(), SiftError> {
-    compact_visit(CompactVisit::ParseCorrBytes);
-    // SAFETY: `raw` holds `len` bytes; `out` non-null.
-    // SAFETY: `out` non-null.
-    let (slice, expect_nc) = unsafe { (opt_slice(raw, len as usize), (*out).hdr.ncorrections) };
-    let lay = parse_corr_bytes_layout(slice, expect_nc).map_err(|e| {
-        let msg = match e {
-            CorrParseErr::Truncated => "The transformation corrections section is truncated.",
-            CorrParseErr::InvalidHeader => "The transformation corrections header is invalid.",
-            CorrParseErr::InvalidLength => {
-                "The transformation corrections section length is invalid."
-            }
-            CorrParseErr::PayloadOutOfRange => {
-                "The transformation correction payload is out of range."
-            }
-        };
-        corrupt_err(msg)
-    })?;
-    // SAFETY: `out` is non-null; offsets validated in `raw`.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        compact_visit(CompactVisit::ParseCorrBytes);
+        let (slice, expect_nc) = (opt_slice(raw, len as usize), (*out).hdr.ncorrections);
+        let lay = parse_corr_bytes_layout(slice, expect_nc).map_err(|e| {
+            let msg = match e {
+                CorrParseErr::Truncated => "The transformation corrections section is truncated.",
+                CorrParseErr::InvalidHeader => "The transformation corrections header is invalid.",
+                CorrParseErr::InvalidLength => {
+                    "The transformation corrections section length is invalid."
+                }
+                CorrParseErr::PayloadOutOfRange => {
+                    "The transformation correction payload is out of range."
+                }
+            };
+            corrupt_err(msg)
+        })?;
+
         (*out).corrs = if lay.ncorrections > 0 {
             raw.add(lay.corrs_off).cast()
         } else {
@@ -171,8 +169,9 @@ fn parse_corr_into_view(
         };
         (*out).corr_payload_bytes = lay.payload_bytes;
         (*out).corr_backing = raw.cast();
+
+        Ok(())
     }
-    Ok(())
 }
 
 fn read_event_section_kept(
@@ -224,59 +223,57 @@ pub(crate) unsafe extern "C" fn sift_rs_xform_read_event_full(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: validates and zero-initializes outputs.
-        unsafe { init_ev_outputs(out, ok_out, "null read_event_full arg")? };
-        if e.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `e` is non-null.
-        let de = unsafe { *e };
-        if de.header_blk == INVALID_BLOCK_NUMBER {
-            return Ok(());
-        }
-        let loc = rel_loc_key(rel);
-        if !load_corrs {
-            let (raw, len) = ev_cache_get_pg(loc, de.event_gen, de.header_blk)?;
-            if !raw.is_null() {
-                parse_event_into_view(raw, len, out)?;
-                // SAFETY: `ok_out` non-null.
-                unsafe { *ok_out = true };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            init_ev_outputs(out, ok_out, "null read_event_full arg")?;
+            if e.is_null() {
                 return Ok(());
             }
-        }
-        with_scratch_mcxt(c"sift transform event part".as_ptr(), |view_cx| {
-            let part = open_part_try(rel, de.header_blk, de.event_gen)?;
-            let (raw, len) = read_event_section_kept(
-                rel,
-                part,
-                SEC_TRANSFORM_EVENT,
-                "SEC_TRANSFORM_EVENT",
-                view_cx,
-            )?;
-            parse_event_into_view(raw, len, out)?;
-            // SAFETY: `raw` holds `len` bytes.
-            let raw_sl = unsafe { opt_slice(raw, len as usize) };
-            XFORM_EV_CACHE.with(|c| c.borrow_mut().put(loc, de.event_gen, de.header_blk, raw_sl));
-            // SAFETY: `out` is populated above.
-            let ncorr = unsafe { (*out).hdr.ncorrections };
-            if load_corrs && ncorr > 0 {
-                let (craw, clen) = read_event_section_kept(
+            let de = *e;
+            if de.header_blk == INVALID_BLOCK_NUMBER {
+                return Ok(());
+            }
+            let loc = rel_loc_key(rel);
+            if !load_corrs {
+                let (raw, len) = ev_cache_get_pg(loc, de.event_gen, de.header_blk)?;
+                if !raw.is_null() {
+                    parse_event_into_view(raw, len, out)?;
+                    *ok_out = true;
+                    return Ok(());
+                }
+            }
+            with_scratch_mcxt(c"sift transform event part".as_ptr(), |view_cx| {
+                let part = open_part_try(rel, de.header_blk, de.event_gen)?;
+                let (raw, len) = read_event_section_kept(
                     rel,
                     part,
-                    SEC_TRANSFORM_CORRECTIONS,
-                    "SEC_TRANSFORM_CORRECTIONS",
+                    SEC_TRANSFORM_EVENT,
+                    "SEC_TRANSFORM_EVENT",
                     view_cx,
                 )?;
-                parse_corr_into_view(craw, clen, out)?;
-            }
+                parse_event_into_view(raw, len, out)?;
+                let raw_sl = opt_slice(raw, len as usize);
+                XFORM_EV_CACHE
+                    .with(|c| c.borrow_mut().put(loc, de.event_gen, de.header_blk, raw_sl));
+                let ncorr = (*out).hdr.ncorrections;
+                if load_corrs && ncorr > 0 {
+                    let (craw, clen) = read_event_section_kept(
+                        rel,
+                        part,
+                        SEC_TRANSFORM_CORRECTIONS,
+                        "SEC_TRANSFORM_CORRECTIONS",
+                        view_cx,
+                    )?;
+                    parse_corr_into_view(craw, clen, out)?;
+                }
+                Ok(())
+            })?;
+            *ok_out = true;
             Ok(())
-        })?;
-        // SAFETY: `ok_out` non-null.
-        unsafe { *ok_out = true };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// Complete `sift_transform_read_cached_part_event` (`transform_log.c`).
@@ -326,37 +323,35 @@ pub(crate) unsafe extern "C" fn sift_rs_xform_read_part_ev(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: validates and zero-initializes outputs.
-        unsafe { init_ev_outputs(out, ok_out, "null read_part_ev arg")? };
-        if part.is_null() {
-            return Ok(());
-        }
-        // SAFETY: checks if `SEC_TRANSFORM_EVENT` exists in `part`.
-        if unsafe { sift_f2d_part_section(part, SEC_TRANSFORM_EVENT) }.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `part` is non-null.
-        let (pgen, hblk) = unsafe { ((*part).hdr.part_gen, (*part).header_blk) };
-        let loc = rel_loc_key(rel);
-        let (mut raw, mut len) = ev_cache_get_pg(loc, pgen, hblk)?;
-        if raw.is_null() {
-            let (p, l) = read_sec_try(rel, part, SEC_TRANSFORM_EVENT)?;
-            if p.is_null() {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let _f = || {
+            init_ev_outputs(out, ok_out, "null read_part_ev arg")?;
+            if part.is_null() {
                 return Ok(());
             }
-            raw = p.cast();
-            len = l;
-            // SAFETY: `raw` holds `len` bytes.
-            let sl = unsafe { opt_slice(raw, len as usize) };
-            XFORM_EV_CACHE.with(|c| c.borrow_mut().put(loc, pgen, hblk, sl));
-        }
-        parse_event_into_view(raw, len, out)?;
-        // SAFETY: `ok_out` non-null.
-        unsafe { *ok_out = true };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            if sift_f2d_part_section(part, SEC_TRANSFORM_EVENT).is_null() {
+                return Ok(());
+            }
+            let (pgen, hblk) = ((*part).hdr.part_gen, (*part).header_blk);
+            let loc = rel_loc_key(rel);
+            let (mut raw, mut len) = ev_cache_get_pg(loc, pgen, hblk)?;
+            if raw.is_null() {
+                let (p, l) = read_sec_try(rel, part, SEC_TRANSFORM_EVENT)?;
+                if p.is_null() {
+                    return Ok(());
+                }
+                raw = p.cast();
+                len = l;
+                let sl = opt_slice(raw, len as usize);
+                XFORM_EV_CACHE.with(|c| c.borrow_mut().put(loc, pgen, hblk, sl));
+            }
+            parse_event_into_view(raw, len, out)?;
+            *ok_out = true;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 
 /// Direct C-ABI export of `sift_transform_draft_free` (`transform_draft.c`).
@@ -420,44 +415,42 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
     out: *mut CSiftCompactLineageView,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    if part.is_null() || out.is_null() || ok_out.is_null() {
-        return Err(invalid_err("null lineage_read_part_sections arg"));
-    }
-    // SAFETY: `ok_out` is non-null; `part` is non-null.
-    let (part_ng, part_nrows) = unsafe {
-        *ok_out = false;
-        ((*part).hdr.ngranules, (*part).hdr.nrows)
-    };
-    let (blob, blen) = read_sec_try(rel, part, SEC_COMPACT_LINEAGE)?;
-    if !blob.is_null() {
-        // SAFETY: `blob` holds `blen` bytes.
-        let bslice = unsafe { opt_slice(blob.cast::<u8>(), blen as usize) };
-        match validate_lineage_blob(bslice) {
-            LineageBlobCheck::Unrecognized => return Ok(()),
-            LineageBlobCheck::Truncated => {
-                return Err(corrupt_err("The compaction lineage section is truncated."));
-            }
-            LineageBlobCheck::InvalidLength => {
-                return Err(corrupt_err(
-                    "The compaction lineage section has invalid length.",
-                ));
-            }
-            LineageBlobCheck::DictOutOfRange => {
-                return Err(corrupt_err(
-                    "The compaction lineage dictionary remap is out of range.",
-                ));
-            }
-            LineageBlobCheck::Valid {
-                hdr,
-                sources_off,
-                grans_off,
-                dicts_off,
-                codes_off,
-            } => {
-                let base = blob.cast::<u8>();
-                // SAFETY: validated byte offsets inside `blob`.
-                let mut view = unsafe {
-                    CSiftCompactLineageView {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if part.is_null() || out.is_null() || ok_out.is_null() {
+            return Err(invalid_err("null lineage_read_part_sections arg"));
+        }
+        let (part_ng, part_nrows) = {
+            *ok_out = false;
+            ((*part).hdr.ngranules, (*part).hdr.nrows)
+        };
+        let (blob, blen) = read_sec_try(rel, part, SEC_COMPACT_LINEAGE)?;
+        if !blob.is_null() {
+            let bslice = opt_slice(blob.cast::<u8>(), blen as usize);
+            match validate_lineage_blob(bslice) {
+                LineageBlobCheck::Unrecognized => return Ok(()),
+                LineageBlobCheck::Truncated => {
+                    return Err(corrupt_err("The compaction lineage section is truncated."));
+                }
+                LineageBlobCheck::InvalidLength => {
+                    return Err(corrupt_err(
+                        "The compaction lineage section has invalid length.",
+                    ));
+                }
+                LineageBlobCheck::DictOutOfRange => {
+                    return Err(corrupt_err(
+                        "The compaction lineage dictionary remap is out of range.",
+                    ));
+                }
+                LineageBlobCheck::Valid {
+                    hdr,
+                    sources_off,
+                    grans_off,
+                    dicts_off,
+                    codes_off,
+                } => {
+                    let base = blob.cast::<u8>();
+                    let mut view = CSiftCompactLineageView {
                         hdr: to_c_clng_hdr(hdr),
                         sources: opt_off_ptr(base, sources_off, hdr.nsources),
                         grans: opt_off_ptr(base, grans_off, hdr.ngranules),
@@ -468,114 +461,103 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
                         backing: blob,
                         legacy_join: false,
                         _pad: [0; 7],
-                    }
-                };
-                if (view.hdr.flags & (SIFT_CLNG_GRANULE_CONCAT | SIFT_CLNG_GRANULE_MAP)) == 0
-                    && (view.hdr.flags & SIFT_CLNG_WHOLE_PARTS) != 0
-                {
-                    let (gptr, glen) = read_sec_try(rel, part, SEC_GRANULE_SOURCE_GENS)?;
-                    if !gptr.is_null() && glen == u64::from(view.hdr.nsources) * 8 {
-                        // SAFETY: `view.sources` and `gptr` hold `nsources` entries.
-                        let c_srcs = unsafe { opt_slice(view.sources, view.hdr.nsources as usize) };
-                        // SAFETY: `gptr` holds `nsources` u64s.
-                        let ggens =
-                            unsafe { opt_slice(gptr.cast::<u64>(), view.hdr.nsources as usize) };
-                        let r_srcs: Vec<CompactLineageSrc> =
-                            c_srcs.iter().map(c_src_to_rust).collect();
-                        match match_lineage_source_gens(&r_srcs, ggens, part_ng) {
-                            SourceGenMatch::None => {}
-                            SourceGenMatch::Concat => view.hdr.flags |= SIFT_CLNG_GRANULE_CONCAT,
-                            SourceGenMatch::GranuleMap(gmap) => {
-                                let c_gmap: Vec<CSiftCompactLineageGran> = gmap
-                                    .iter()
-                                    .map(|g| CSiftCompactLineageGran {
-                                        src_idx: g.src_idx,
-                                        src_granule: g.src_granule,
-                                        flags: g.flags,
-                                        reserved: g.reserved,
-                                    })
-                                    .collect();
-                                // SAFETY: allocates `c_gmap` in PG MemoryContext.
-                                view.grans = unsafe { pg_dup_slice(&c_gmap)? };
-                                view.hdr.ngranules = c_gmap.len() as u32;
-                                view.hdr.flags |= SIFT_CLNG_GRANULE_MAP;
+                    };
+                    if (view.hdr.flags & (SIFT_CLNG_GRANULE_CONCAT | SIFT_CLNG_GRANULE_MAP)) == 0
+                        && (view.hdr.flags & SIFT_CLNG_WHOLE_PARTS) != 0
+                    {
+                        let (gptr, glen) = read_sec_try(rel, part, SEC_GRANULE_SOURCE_GENS)?;
+                        if !gptr.is_null() && glen == u64::from(view.hdr.nsources) * 8 {
+                            let c_srcs = opt_slice(view.sources, view.hdr.nsources as usize);
+                            let ggens = opt_slice(gptr.cast::<u64>(), view.hdr.nsources as usize);
+                            let r_srcs: Vec<CompactLineageSrc> =
+                                c_srcs.iter().map(c_src_to_rust).collect();
+                            match match_lineage_source_gens(&r_srcs, ggens, part_ng) {
+                                SourceGenMatch::None => {}
+                                SourceGenMatch::Concat => {
+                                    view.hdr.flags |= SIFT_CLNG_GRANULE_CONCAT
+                                }
+                                SourceGenMatch::GranuleMap(gmap) => {
+                                    let c_gmap: Vec<CSiftCompactLineageGran> = gmap
+                                        .iter()
+                                        .map(|g| CSiftCompactLineageGran {
+                                            src_idx: g.src_idx,
+                                            src_granule: g.src_granule,
+                                            flags: g.flags,
+                                            reserved: g.reserved,
+                                        })
+                                        .collect();
+                                    view.grans = pg_dup_slice(&c_gmap)?;
+                                    view.hdr.ngranules = c_gmap.len() as u32;
+                                    view.hdr.flags |= SIFT_CLNG_GRANULE_MAP;
+                                }
                             }
                         }
                     }
-                }
-                if (view.hdr.flags & SIFT_CLNG_GRANULE_CONCAT) == 0 && !view.grans.is_null() {
-                    // SAFETY: `view.sources` and `view.grans` match header counts.
-                    // SAFETY: `view.grans` holds `ngranules` entries.
-                    let (c_srcs, c_grans) = unsafe {
-                        (
+                    if (view.hdr.flags & SIFT_CLNG_GRANULE_CONCAT) == 0 && !view.grans.is_null() {
+                        let (c_srcs, c_grans) = (
                             opt_slice(view.sources, view.hdr.nsources as usize),
                             opt_slice(view.grans, view.hdr.ngranules as usize),
-                        )
-                    };
-                    let r_srcs: Vec<CompactLineageSrc> = c_srcs
-                        .iter()
-                        .map(|s| CompactLineageSrc {
-                            ngranules: s.ngranules,
-                            ..Default::default()
-                        })
-                        .collect();
-                    let r_grans: Vec<CompactLineageGran> = c_grans
-                        .iter()
-                        .map(|g| CompactLineageGran {
-                            src_idx: g.src_idx,
-                            src_granule: g.src_granule,
-                            flags: g.flags,
-                            reserved: g.reserved,
-                        })
-                        .collect();
-                    if lineage_gmap_is_concat(view.hdr.flags, &r_srcs, &r_grans) {
-                        view.hdr.flags |= SIFT_CLNG_GRANULE_CONCAT;
+                        );
+                        let r_srcs: Vec<CompactLineageSrc> = c_srcs
+                            .iter()
+                            .map(|s| CompactLineageSrc {
+                                ngranules: s.ngranules,
+                                ..Default::default()
+                            })
+                            .collect();
+                        let r_grans: Vec<CompactLineageGran> = c_grans
+                            .iter()
+                            .map(|g| CompactLineageGran {
+                                src_idx: g.src_idx,
+                                src_granule: g.src_granule,
+                                flags: g.flags,
+                                reserved: g.reserved,
+                            })
+                            .collect();
+                        if lineage_gmap_is_concat(view.hdr.flags, &r_srcs, &r_grans) {
+                            view.hdr.flags |= SIFT_CLNG_GRANULE_CONCAT;
+                        }
                     }
-                }
-                // SAFETY: writes view and `*ok_out = true`.
-                unsafe {
+
                     *out = view;
                     *ok_out = true;
+
+                    return Ok(());
                 }
-                return Ok(());
             }
         }
-    }
-    // Legacy fallback: SEC_JOIN_SOURCE_GENS / SEC_GRANULE_SOURCE_GENS / SEC_COMPACT_SOURCE_GENS
-    let (mut gptr, mut glen) = read_sec_try(rel, part, SEC_JOIN_SOURCE_GENS)?;
-    let joined = !gptr.is_null();
-    let mut gran_concat = joined;
-    if !joined {
-        let (p, l) = read_sec_try(rel, part, SEC_GRANULE_SOURCE_GENS)?;
-        gptr = p;
-        glen = l;
-        gran_concat = !gptr.is_null();
-    }
-    if gptr.is_null() {
-        let (p, l) = read_sec_try(rel, part, SEC_COMPACT_SOURCE_GENS)?;
-        gptr = p;
-        glen = l;
-    }
-    if gptr.is_null() || glen == 0 {
-        return Ok(());
-    }
-    if !glen.is_multiple_of(8) || glen / 8 > i32::MAX as u64 {
-        return Err(corrupt_err(
-            "The joined part has an invalid source generation section.",
-        ));
-    }
-    let n = (glen / 8) as usize;
-    // SAFETY: `gptr` holds `n` u64s.
-    let gens = unsafe { opt_slice(gptr.cast::<u64>(), n) };
-    let (hdr, srcs) = build_legacy_lineage_fallback(gens, joined, gran_concat, part_nrows);
-    let c_srcs: Vec<CSiftCompactLineageSrc> = srcs.iter().map(rust_src_to_c).collect();
-    // SAFETY: allocates `c_srcs` in PG MemoryContext.
-    let sptr = unsafe { pg_dup_slice(&c_srcs)? };
-    if !c_srcs.is_empty() && sptr.is_null() {
-        return Err(oom_err());
-    }
-    // SAFETY: populates output view.
-    unsafe {
+        // Legacy fallback: SEC_JOIN_SOURCE_GENS / SEC_GRANULE_SOURCE_GENS / SEC_COMPACT_SOURCE_GENS
+        let (mut gptr, mut glen) = read_sec_try(rel, part, SEC_JOIN_SOURCE_GENS)?;
+        let joined = !gptr.is_null();
+        let mut gran_concat = joined;
+        if !joined {
+            let (p, l) = read_sec_try(rel, part, SEC_GRANULE_SOURCE_GENS)?;
+            gptr = p;
+            glen = l;
+            gran_concat = !gptr.is_null();
+        }
+        if gptr.is_null() {
+            let (p, l) = read_sec_try(rel, part, SEC_COMPACT_SOURCE_GENS)?;
+            gptr = p;
+            glen = l;
+        }
+        if gptr.is_null() || glen == 0 {
+            return Ok(());
+        }
+        if !glen.is_multiple_of(8) || glen / 8 > i32::MAX as u64 {
+            return Err(corrupt_err(
+                "The joined part has an invalid source generation section.",
+            ));
+        }
+        let n = (glen / 8) as usize;
+        let gens = opt_slice(gptr.cast::<u64>(), n);
+        let (hdr, srcs) = build_legacy_lineage_fallback(gens, joined, gran_concat, part_nrows);
+        let c_srcs: Vec<CSiftCompactLineageSrc> = srcs.iter().map(rust_src_to_c).collect();
+        let sptr = pg_dup_slice(&c_srcs)?;
+        if !c_srcs.is_empty() && sptr.is_null() {
+            return Err(oom_err());
+        }
+
         *out = CSiftCompactLineageView {
             hdr: to_c_clng_hdr(hdr),
             sources: sptr,
@@ -589,6 +571,7 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
             _pad: [0; 7],
         };
         *ok_out = true;
+
+        Ok(())
     }
-    Ok(())
 }

@@ -81,75 +81,60 @@ pub unsafe fn sift_rs_f2_pull_prune_begin(
     index: *mut HostRel,
     spec: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let prp = pr.cast::<CSiftF2PullPrune>();
-    // SAFETY: zeroes `SiftF2PullPrune` and reads `SiftF2PullSpec`.
-    let (prr, sr) = unsafe {
-        ptr::write_bytes(prp, 0, 1);
-        (&mut *prp, &*spec.cast::<CSiftF2PullSpec>())
-    };
-    let npred = sr.npred;
-    let pred = sr.pred;
-    prr.index = index;
-    prr.npred = npred;
-    prr.pred = pred;
-    prr.nzone_tests = sr.nzones;
-    prr.zone_tests = sr.zones;
-    prr.nelem = sr.nelem_pred;
-    prr.elem = sr.elem_pred;
-    prr.possible = true;
-    prr.router = sr.router;
-    // SAFETY: allocates predicate set array.
-    prr.psets = unsafe { sift_f2d_pred_sets_new(npred + sr.nelem_pred) };
-    if npred == 0 {
-        return Ok(());
-    }
-    // SAFETY: allocates `cf` and `cf_ok` in CurrentMemoryContext.
-    let cf = unsafe {
-        pg_alloc(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let prp = pr.cast::<CSiftF2PullPrune>();
+        let (prr, sr) = {
+            ptr::write_bytes(prp, 0, 1);
+            (&mut *prp, &*spec.cast::<CSiftF2PullSpec>())
+        };
+        let npred = sr.npred;
+        let pred = sr.pred;
+        prr.index = index;
+        prr.npred = npred;
+        prr.pred = pred;
+        prr.nzone_tests = sr.nzones;
+        prr.zone_tests = sr.zones;
+        prr.nelem = sr.nelem_pred;
+        prr.elem = sr.elem_pred;
+        prr.possible = true;
+        prr.router = sr.router;
+        prr.psets = sift_f2d_pred_sets_new(npred + sr.nelem_pred);
+        if npred == 0 {
+            return Ok(());
+        }
+        let cf = pg_alloc(
             ptr::null_mut(),
             (npred as usize) * core::mem::size_of::<CSiftCfiltPred>(),
             false,
         )
-    }
-    .cast::<CSiftCfiltPred>();
-    // SAFETY: allocates `cf_ok`.
-    let cf_ok = unsafe { pg_alloc(ptr::null_mut(), npred as usize, false) }.cast::<bool>();
-    if cf.is_null() || cf_ok.is_null() {
-        return Err(oom_err());
-    }
-    prr.cf = cf;
-    prr.cf_ok = cf_ok;
-    // SAFETY: reads schema and F2 rel.
-    let schema = unsafe { sift_f2d_col_rel_schema(index) };
-    // SAFETY: `schema` points to a valid `SiftColSchema`.
-    let cols = unsafe { (*schema).cols };
-    for k in 0..(npred as usize) {
-        // SAFETY: `k < npred`.
-        let pk = unsafe { pred.add(k) };
-        // SAFETY: `(*pk).col` indexes `cols`.
-        let cdef = unsafe { cols.add((*pk).col as usize) }.cast::<c_void>();
-        // SAFETY: compiles compressed filter predicate.
-        let ok = unsafe { sift_f2d_cfilt_compile(cf.add(k).cast::<c_void>(), cdef, pk) };
-        // SAFETY: `k < npred`.
-        unsafe { *cf_ok.add(k) = ok };
-    }
-    // SAFETY: reads `SiftF2Rel`.
-    let f = unsafe { sift_f2d_f2_rel(index) };
-    let keys_ptr = ptr::from_mut(&mut prr.keys);
-    let win_ptr = ptr::from_mut(&mut prr.win);
-    let plan_ptr = ptr::from_mut(&mut prr.plan).cast::<c_void>();
-    let mut ks_ok = false;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: builds key set.
-    let st =
-        unsafe { sift_rs_f2_key_set(index, f.cast(), pred, npred, keys_ptr, &mut ks_ok, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    // SAFETY: narrows time window.
-    let tw_ok = ks_ok && unsafe { sift_f2_time_window(f.cast(), pred, npred, win_ptr) };
-    // SAFETY: builds key plan under SIFT_HOST_TRY.
-    unsafe {
+        .cast::<CSiftCfiltPred>();
+        let cf_ok = pg_alloc(ptr::null_mut(), npred as usize, false).cast::<bool>();
+        if cf.is_null() || cf_ok.is_null() {
+            return Err(oom_err());
+        }
+        prr.cf = cf;
+        prr.cf_ok = cf_ok;
+        let schema = sift_f2d_col_rel_schema(index);
+        let cols = (*schema).cols;
+        for k in 0..(npred as usize) {
+            let pk = pred.add(k);
+            let cdef = cols.add((*pk).col as usize).cast::<c_void>();
+            let ok = sift_f2d_cfilt_compile(cf.add(k).cast::<c_void>(), cdef, pk);
+            *cf_ok.add(k) = ok;
+        }
+        let f = sift_f2d_f2_rel(index);
+        let keys_ptr = ptr::from_mut(&mut prr.keys);
+        let win_ptr = ptr::from_mut(&mut prr.win);
+        let plan_ptr = ptr::from_mut(&mut prr.plan).cast::<c_void>();
+        let mut ks_ok = false;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_rs_f2_key_set(index, f.cast(), pred, npred, keys_ptr, &mut ks_ok, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let tw_ok = ks_ok && sift_f2_time_window(f.cast(), pred, npred, win_ptr);
+
         sift_f2d_key_plan_try(
             f.cast(),
             cols.cast::<c_void>(),
@@ -157,10 +142,10 @@ pub unsafe fn sift_rs_f2_pull_prune_begin(
             npred,
             keys_ptr,
             plan_ptr,
-        )
-    }?;
-    prr.possible = tw_ok && prr.plan.state != 1;
-    Ok(())
+        )?;
+        prr.possible = tw_ok && prr.plan.state != 1;
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -182,16 +167,16 @@ pub unsafe fn sift_rs_f2_time_window_clean(
     w: *const CF2TimeWin,
     out: *mut CF2TimeWin,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `e` points to a valid `SiftPartitionEntry`.
-    let eflags = unsafe { (*e.cast::<CSiftPartitionEntry>()).flags };
-    let mut dirty = 0u16;
-    if (eflags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-        // SAFETY: reads column delta anchor flags under SIFT_HOST_TRY.
-        unsafe { host_result!(sift_f2d_mf_read_col_delta_flags_try(index, e, &mut dirty)) }?;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let eflags = (*e.cast::<CSiftPartitionEntry>()).flags;
+        let mut dirty = 0u16;
+        if (eflags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
+            host_result!(sift_f2d_mf_read_col_delta_flags_try(index, e, &mut dirty))?;
+        }
+        *out = sift_f2_time_window_clean_flags(dirty, w);
+        Ok(())
     }
-    // SAFETY: computes clean window and writes output.
-    unsafe { *out = sift_f2_time_window_clean_flags(dirty, w) };
-    Ok(())
 }
 
 pub unsafe fn sift_rs_f2_pull_prune_entry(
@@ -199,46 +184,39 @@ pub unsafe fn sift_rs_f2_pull_prune_entry(
     e: *const c_void,
     prune_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `pr` points to a valid `SiftF2PullPrune`.
-    let prr = unsafe { &*pr.cast::<CSiftF2PullPrune>() };
-    if prr.npred == 0 {
-        *prune_out = false;
-        return Ok(());
-    }
-    let keys = ptr::from_ref(&prr.keys);
-    // SAFETY: C-ABI pointers and verified offsets.
-    if !prr.possible || !unsafe { sift_f2_entry_overlaps(e, keys) } {
-        *prune_out = true;
-        return Ok(());
-    }
-    let index = prr.index;
-    // SAFETY: `CSiftPartTailView` is a plain-old-data C struct valid when zeroed.
-    let tv: CSiftPartTailView = sift_pg_base::guard::host_out(
-        unsafe { core::mem::zeroed::<CSiftPartTailView>() },
-        |output, eb| {
-            // SAFETY: reads part tail view under SIFT_HOST_TRY.
-            unsafe { sift_f2d_part_tail_read_try(index, e, ptr::from_mut(output).cast::<u8>(), eb) }
-        },
-    )?;
-    let cd_flags = if tv.has_col_delta {
-        tv.col_delta.flags
-    } else {
-        0
-    };
-    let win_ptr = ptr::from_ref(&prr.win);
-    // SAFETY: cleans time window.
-    let clean = unsafe { sift_f2_time_window_clean_flags(cd_flags, win_ptr) };
-    // SAFETY: reads `SiftF2Rel`.
-    let f = unsafe { sift_f2d_f2_rel(index) };
-    // SAFETY: computes key sig for L0 bounds check.
-    let sig = unsafe { sift_f2_spec_key_sig(ptr::from_ref(&(*f).spec)) };
-    // SAFETY: checks entry time and L0 bounds.
-    let prune = !unsafe { sift_f2_entry_meets_time(e, &clean) }
-        && !unsafe {
-            sift_f2_l0_bounds_wanted(ptr::from_ref(&tv).cast::<c_void>(), keys, win_ptr, sig)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let prr = &*pr.cast::<CSiftF2PullPrune>();
+        if prr.npred == 0 {
+            *prune_out = false;
+            return Ok(());
+        }
+        let keys = ptr::from_ref(&prr.keys);
+        if !prr.possible || !sift_f2_entry_overlaps(e, keys) {
+            *prune_out = true;
+            return Ok(());
+        }
+        let index = prr.index;
+        let tv: CSiftPartTailView = sift_pg_base::guard::host_out(
+            core::mem::zeroed::<CSiftPartTailView>(),
+            |output, eb| {
+                sift_f2d_part_tail_read_try(index, e, ptr::from_mut(output).cast::<u8>(), eb)
+            },
+        )?;
+        let cd_flags = if tv.has_col_delta {
+            tv.col_delta.flags
+        } else {
+            0
         };
-    *prune_out = prune;
-    Ok(())
+        let win_ptr = ptr::from_ref(&prr.win);
+        let clean = sift_f2_time_window_clean_flags(cd_flags, win_ptr);
+        let f = sift_f2d_f2_rel(index);
+        let sig = sift_f2_spec_key_sig(ptr::from_ref(&(*f).spec));
+        let prune = !sift_f2_entry_meets_time(e, &clean)
+            && !sift_f2_l0_bounds_wanted(ptr::from_ref(&tv).cast::<c_void>(), keys, win_ptr, sig);
+        *prune_out = prune;
+        Ok(())
+    }
 }
 
 pub unsafe fn sift_rs_f2_pull_prune_part(
@@ -248,42 +226,37 @@ pub unsafe fn sift_rs_f2_pull_prune_part(
     st_ptr: *mut c_void,
     prune_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `pr` points to a valid `SiftF2PullPrune`.
-    let prr = unsafe { &*pr.cast::<CSiftF2PullPrune>() };
-    if prr.npred != 0 {
-        let win_ptr = ptr::from_ref(&prr.win);
-        let mut clean = CF2TimeWin::default();
-        // SAFETY: reads clean time window.
-        unsafe { sift_rs_f2_time_window_clean(prr.index, e, win_ptr, &mut clean) }?;
-        let keys = ptr::from_ref(&prr.keys);
-        if !prr.possible
-                // SAFETY: C-ABI pointers and verified offsets.
-                || !unsafe { sift_f2_part_overlaps(d, keys) }
-                // SAFETY: C-ABI pointers and verified offsets.
-                || !unsafe { sift_f2_part_meets_time(d, &clean) }
-        {
-            *prune_out = true;
-            return Ok(());
-        }
-    }
-    let router = prr.router;
-    if !router.is_null() {
-        // SAFETY: `d` points to a valid `SiftPartDesc`.
-        let pgen = unsafe { (*d.cast::<CPartDesc>()).part_gen };
-        // SAFETY: C-ABI pointers and verified offsets.
-        if !unsafe { sift_f2d_router_wants_part(router, pgen) } {
-            if !st_ptr.is_null() {
-                // SAFETY: updates `SiftF2PullStats.granules_router_skipped`.
-                let add = unsafe { sift_f2d_router_part_ngranules(router, pgen) } as i64;
-                // SAFETY: `st_ptr` points to a valid `SiftF2PullStats`.
-                unsafe { (*st_ptr.cast::<CSiftF2PullStats>()).granules_router_skipped += add };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let prr = &*pr.cast::<CSiftF2PullPrune>();
+        if prr.npred != 0 {
+            let win_ptr = ptr::from_ref(&prr.win);
+            let mut clean = CF2TimeWin::default();
+            sift_rs_f2_time_window_clean(prr.index, e, win_ptr, &mut clean)?;
+            let keys = ptr::from_ref(&prr.keys);
+            if !prr.possible
+                || !sift_f2_part_overlaps(d, keys)
+                || !sift_f2_part_meets_time(d, &clean)
+            {
+                *prune_out = true;
+                return Ok(());
             }
-            *prune_out = true;
-            return Ok(());
         }
+        let router = prr.router;
+        if !router.is_null() {
+            let pgen = (*d.cast::<CPartDesc>()).part_gen;
+            if !sift_f2d_router_wants_part(router, pgen) {
+                if !st_ptr.is_null() {
+                    let add = sift_f2d_router_part_ngranules(router, pgen) as i64;
+                    (*st_ptr.cast::<CSiftF2PullStats>()).granules_router_skipped += add;
+                }
+                *prune_out = true;
+                return Ok(());
+            }
+        }
+        *prune_out = false;
+        Ok(())
     }
-    *prune_out = false;
-    Ok(())
 }
 
 mod open;

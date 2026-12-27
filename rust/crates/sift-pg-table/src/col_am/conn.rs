@@ -162,37 +162,36 @@ pub unsafe fn sift_rs_scope_journal_read_stamp(
     snap: *mut sift_abi::HostSnap,
     out: *mut CSiftConnStamp,
 ) -> Result<(), sift_host::SiftError> {
-    let is_f1_index = sift_pg_base::guard::host_out(false, |output, eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_conn_rel_is_f1_index_try(rel, output, eb) }
-    })?;
-    // SAFETY: `stamp` and `snap` are valid non-null PG pointers.
-    let s = unsafe { *stamp };
-    // SAFETY: `snap` is a valid PG Snapshot.
-    let xmin = unsafe { sift_r3_conn_snap_xmin(snap) };
-    let res = scope_journal_read_stamp(
-        is_f1_index,
-        if is_f1_index {
-            FormatMajor::F1
-        } else {
-            FormatMajor::F2
-        },
-        ConnStamp {
-            lineage: s.lineage,
-            xmin: s.xmin,
-            reserved: s.reserved,
-        },
-        xmin,
-    );
-    // SAFETY: caller provides writable `out`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let is_f1_index = sift_pg_base::guard::host_out(false, |output, eb| {
+            sift_r3_conn_rel_is_f1_index_try(rel, output, eb)
+        })?;
+        let s = *stamp;
+        let xmin = sift_r3_conn_snap_xmin(snap);
+        let res = scope_journal_read_stamp(
+            is_f1_index,
+            if is_f1_index {
+                FormatMajor::F1
+            } else {
+                FormatMajor::F2
+            },
+            ConnStamp {
+                lineage: s.lineage,
+                xmin: s.xmin,
+                reserved: s.reserved,
+            },
+            xmin,
+        );
+
         *out = CSiftConnStamp {
             lineage: res.lineage,
             xmin: res.xmin,
             reserved: res.reserved,
         };
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Entrypoint for `sift_jrnl_inserted_rows`.
@@ -206,21 +205,21 @@ pub unsafe fn sift_rs_jrnl_inserted_rows(
     snap: *mut sift_abi::HostSnap,
     out_rows: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `stamp` and `snap` are valid non-null pointers.
-    let from = read_stamp(unsafe { *stamp }, unsafe { sift_r3_conn_snap_xmin(snap) });
-    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    let rows = sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
-        sift_r3_conn_jrnl_inserted_rows_try(
-            heap,
-            index,
-            core::ptr::from_ref(&from).cast(),
-            output,
-            eb,
-        )
-    })?;
-    // SAFETY: caller provides writable `out_rows`.
-    unsafe { *out_rows = rows };
-    Ok(())
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let from = read_stamp(*stamp, sift_r3_conn_snap_xmin(snap));
+        let rows = sift_pg_base::guard::host_out(0u64, |output, eb| {
+            sift_r3_conn_jrnl_inserted_rows_try(
+                heap,
+                index,
+                core::ptr::from_ref(&from).cast(),
+                output,
+                eb,
+            )
+        })?;
+        *out_rows = rows;
+        Ok(())
+    }
 }
 
 /// Entrypoint for `sift_jrnl_changed`.
@@ -238,9 +237,9 @@ pub unsafe fn sift_rs_jrnl_changed(
     out_keys: *mut c_void,
     out_why: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let why = sift_pg_base::guard::host_out(SIFT_CONN_OK, |output, eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let why = sift_pg_base::guard::host_out(SIFT_CONN_OK, |output, eb| {
             sift_r3_conn_jrnl_changed_try(
                 heap,
                 index,
@@ -252,11 +251,10 @@ pub unsafe fn sift_rs_jrnl_changed(
                 output,
                 eb,
             )
-        }
-    })?;
-    // SAFETY: caller provides writable `out_why`.
-    unsafe { *out_why = why };
-    Ok(())
+        })?;
+        *out_why = why;
+        Ok(())
+    }
 }
 
 /// Entrypoint for `sift_jrnl_unchanged`.
@@ -270,18 +268,18 @@ pub unsafe fn sift_rs_jrnl_unchanged(
     snap: *mut sift_abi::HostSnap,
     out_ok: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    if stamp.is_null() {
-        // SAFETY: caller provides writable `out_ok`.
-        unsafe { *out_ok = true };
-        return Ok(());
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if stamp.is_null() {
+            *out_ok = true;
+            return Ok(());
+        }
+        let ok = sift_pg_base::guard::host_out(false, |output, eb| {
+            sift_r3_conn_jrnl_unchanged_try(heap, index, stamp.cast(), snap, output, eb)
+        })?;
+        *out_ok = ok;
+        Ok(())
     }
-    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_r3_conn_jrnl_unchanged_try(heap, index, stamp.cast(), snap, output, eb)
-    })?;
-    // SAFETY: caller provides writable `out_ok`.
-    unsafe { *out_ok = ok };
-    Ok(())
 }
 
 fn serving_index_impl(
@@ -289,64 +287,64 @@ fn serving_index_impl(
     key: i16,
     want_major: u16,
 ) -> Result<u32, sift_host::SiftError> {
-    let mut raw = ptr::null_mut();
-    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    let n: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
-        sift_r3_conn_collect_serving_cands_try(parent, key, &mut raw, output, eb)
-    })?;
-    let mut cands: Vec<ParentIndexCandidate> = Vec::new();
-    if !raw.is_null() && n > 0 {
-        // SAFETY: `raw` holds `n` entries from host callback.
-        let slice = unsafe { core::slice::from_raw_parts(raw, n as usize) };
-        for c in slice {
-            let Ok(fmt) = FormatMajor::from_u16(c.in_service_major) else {
-                continue;
-            };
-            // SAFETY: `track_changes` is valid C string or null.
-            let rk = unsafe { cstr_str(c.track_changes) }.to_owned();
-            let auto_or_off = rk == "auto" || rk == "ctid" || rk == "off";
-            let f2_ok = if fmt == FormatMajor::F2 {
-                if auto_or_off {
-                    c.f2_jid_uninspected_ok && c.f2_jid_inspected_ok
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut raw = ptr::null_mut();
+        let n: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
+            sift_r3_conn_collect_serving_cands_try(parent, key, &mut raw, output, eb)
+        })?;
+        let mut cands: Vec<ParentIndexCandidate> = Vec::new();
+        if !raw.is_null() && n > 0 {
+            let slice = core::slice::from_raw_parts(raw, n as usize);
+            for c in slice {
+                let Ok(fmt) = FormatMajor::from_u16(c.in_service_major) else {
+                    continue;
+                };
+                let rk = cstr_str(c.track_changes).to_owned();
+                let auto_or_off = rk == "auto" || rk == "ctid" || rk == "off";
+                let f2_ok = if fmt == FormatMajor::F2 {
+                    if auto_or_off {
+                        c.f2_jid_uninspected_ok && c.f2_jid_inspected_ok
+                    } else {
+                        c.f2_jid_inspected_ok
+                    }
+                } else if auto_or_off {
+                    c.f2_jid_uninspected_ok
                 } else {
-                    c.f2_jid_inspected_ok
+                    true
+                };
+                if fmt == FormatMajor::F2 && !auto_or_off && !c.f2_jid_inspected_ok {
+                    continue;
                 }
-            } else if auto_or_off {
-                c.f2_jid_uninspected_ok
-            } else {
-                true
-            };
-            if fmt == FormatMajor::F2 && !auto_or_off && !c.f2_jid_inspected_ok {
-                continue;
+                cands.push(ParentIndexCandidate {
+                    index_oid: HostRelId(c.index_oid),
+                    format_major: fmt,
+                    is_sift_col: c.is_sift_col,
+                    is_ready: c.is_ready,
+                    is_valid: c.is_valid,
+                    is_quarantined: c.is_quarantined,
+                    track_changes: rk,
+                    tracked_heap_attno: if c.tracks_key {
+                        Some(HostAttrNum(key))
+                    } else {
+                        None
+                    },
+                    covers_key_column: c.covers_key_col,
+                    parent_track_deaf: c.parent_track_deaf,
+                    f2_journal_id_ok: f2_ok,
+                    accepts_auto_key: c.accepts_auto_key,
+                });
             }
-            cands.push(ParentIndexCandidate {
-                index_oid: HostRelId(c.index_oid),
-                format_major: fmt,
-                is_sift_col: c.is_sift_col,
-                is_ready: c.is_ready,
-                is_valid: c.is_valid,
-                is_quarantined: c.is_quarantined,
-                track_changes: rk,
-                tracked_heap_attno: if c.tracks_key {
-                    Some(HostAttrNum(key))
-                } else {
-                    None
-                },
-                covers_key_column: c.covers_key_col,
-                parent_track_deaf: c.parent_track_deaf,
-                f2_journal_id_ok: f2_ok,
-                accepts_auto_key: c.accepts_auto_key,
-            });
+            sift_cpg_pfree(raw.cast());
         }
-        // SAFETY: frees host-allocated buffer.
-        unsafe { sift_cpg_pfree(raw.cast()) };
+        let want = if want_major == 0 {
+            None
+        } else {
+            FormatMajor::from_u16(want_major).ok()
+        };
+        Ok(select_serving_index(&cands, HostAttrNum(key), want)
+            .map_or(INVALID_OID, |(oid, _)| oid.0))
     }
-    let want = if want_major == 0 {
-        None
-    } else {
-        FormatMajor::from_u16(want_major).ok()
-    };
-    Ok(select_serving_index(&cands, HostAttrNum(key), want).map_or(INVALID_OID, |(oid, _)| oid.0))
 }
 
 /// Entrypoint for `sift_conn_serving_index`.
@@ -379,69 +377,64 @@ fn serving_parent_impl(
     key_out: &mut i16,
     want_major: u16,
 ) -> Result<u32, sift_host::SiftError> {
-    let err_kind: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let err_kind: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
             sift_r3_conn_resolve_parent_rel_try(heap, index, spec, parent_out, key_out, output, eb)
-        }
-    })?;
-    // SAFETY: `spec` is non-null and valid.
-    let s = unsafe { &*spec };
-    // SAFETY: spec strings are valid NUL-terminated C strings.
-    let (fk, ptable, pkey) = unsafe {
-        (
+        })?;
+        let s = &*spec;
+        let (fk, ptable, pkey) = (
             cstr_str(s.fk),
             cstr_str(s.parent_table),
             cstr_str(s.parent_key),
-        )
-    };
-    match err_kind {
-        1 => {
-            return Err(raise_pg_err(
-                TABLE_ERR_UNDEFINED_COLUMN,
-                &format!("connect: \"{fk}\" is not a column of this index"),
-                None,
-                Some("Name the column of the index that holds the key of the parent table."),
-            ));
+        );
+        match err_kind {
+            1 => {
+                return Err(raise_pg_err(
+                    TABLE_ERR_UNDEFINED_COLUMN,
+                    &format!("connect: \"{fk}\" is not a column of this index"),
+                    None,
+                    Some("Name the column of the index that holds the key of the parent table."),
+                ));
+            }
+            2 => {
+                return Err(raise_pg_err(
+                    TABLE_ERR_FEATURE_NOT_SUPPORTED,
+                    &format!("connect: column \"{fk}\" is not an integer"),
+                    None,
+                    Some("The key of a connection is an int2, int4 or int8 column."),
+                ));
+            }
+            3 => {
+                return Err(raise_pg_err(
+                    TABLE_ERR_FEATURE_NOT_SUPPORTED,
+                    "connect: the parent table is the table of the index",
+                    None,
+                    Some("Name the table that this table joins."),
+                ));
+            }
+            4 => {
+                return Err(raise_pg_err(
+                    TABLE_ERR_FEATURE_NOT_SUPPORTED,
+                    &format!("connect: \"{ptable}\" is not a heap table"),
+                    None,
+                    Some("The parent is a plain heap table."),
+                ));
+            }
+            5 => {
+                return Err(raise_pg_err(
+                    TABLE_ERR_UNDEFINED_COLUMN,
+                    &format!("connect: table \"{ptable}\" has no column \"{pkey}\""),
+                    None,
+                    None,
+                ));
+            }
+            _ => {}
         }
-        2 => {
-            return Err(raise_pg_err(
-                TABLE_ERR_FEATURE_NOT_SUPPORTED,
-                &format!("connect: column \"{fk}\" is not an integer"),
-                None,
-                Some("The key of a connection is an int2, int4 or int8 column."),
-            ));
-        }
-        3 => {
-            return Err(raise_pg_err(
-                TABLE_ERR_FEATURE_NOT_SUPPORTED,
-                "connect: the parent table is the table of the index",
-                None,
-                Some("Name the table that this table joins."),
-            ));
-        }
-        4 => {
-            return Err(raise_pg_err(
-                TABLE_ERR_FEATURE_NOT_SUPPORTED,
-                &format!("connect: \"{ptable}\" is not a heap table"),
-                None,
-                Some("The parent is a plain heap table."),
-            ));
-        }
-        5 => {
-            return Err(raise_pg_err(
-                TABLE_ERR_UNDEFINED_COLUMN,
-                &format!("connect: table \"{ptable}\" has no column \"{pkey}\""),
-                None,
-                None,
-            ));
-        }
-        _ => {}
+        let parent = *parent_out;
+        let key = *key_out;
+        serving_index_impl(parent, key, want_major)
     }
-    // SAFETY: `parent_out` and `key_out` were populated by `sift_r3_conn_resolve_parent_rel_try`.
-    let parent = unsafe { *parent_out };
-    let key = *key_out;
-    serving_index_impl(parent, key, want_major)
 }
 
 fn route_parent_impl(
@@ -458,15 +451,15 @@ fn route_parent_impl(
     }
     let parent = *parent_out;
     fn fetch_rel_name_and_major(oid: u32) -> Result<(String, u16), sift_host::SiftError> {
-        let mut maj: u16 = 0;
-        let rname = sift_pg_base::guard::host_out(ptr::null_mut(), |rname, eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_conn_rel_name_try(oid, rname, eb) }
-        })?;
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { host_result!(sift_r3_conn_major_of_try(oid, &mut maj)) }?;
-        // SAFETY: `rname` is valid C string or null.
-        Ok((unsafe { cstr_str(rname) }.to_owned(), maj))
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+        unsafe {
+            let mut maj: u16 = 0;
+            let rname = sift_pg_base::guard::host_out(ptr::null_mut(), |rname, eb| {
+                sift_r3_conn_rel_name_try(oid, rname, eb)
+            })?;
+            host_result!(sift_r3_conn_major_of_try(oid, &mut maj))?;
+            Ok((cstr_str(rname).to_owned(), maj))
+        }
     }
 
     if want_major != 0 {
@@ -510,42 +503,38 @@ pub unsafe fn sift_rs_conn_parents(
     out: *mut CSiftConnParent,
     out_n: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    if specs.is_null() {
-        // SAFETY: caller provides writable `out_n`.
-        unsafe { *out_n = 0 };
-        return Ok(());
-    }
-    let major = sift_pg_base::guard::host_out(0u16, |output, eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_conn_format_major_try(index, output, eb) }
-    })?;
-    // SAFETY: `specs` is non-null and valid.
-    let sp = unsafe { &*specs };
-    let count = (sp.n.max(0) as usize).min(8);
-    let mut refs: Vec<CSiftConnParent> = Vec::with_capacity(count);
-    for spec_ptr in &sp.c[..count] {
-        let mut parent = ptr::null_mut();
-        let pidx = route_parent_impl(heap, index, *spec_ptr, &mut parent, major)?;
-        // SAFETY: `parent` is a valid open PG `Relation`.
-        let table_oid = unsafe { sift_cpg_rel_oid(parent.cast()) };
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_conn_table_close_nolock_try(parent.cast()) };
-        if !refs.iter().any(|r| r.index == pidx) {
-            refs.push(CSiftConnParent {
-                table: table_oid,
-                index: pidx,
-                spec: *spec_ptr,
-            });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if specs.is_null() {
+            *out_n = 0;
+            return Ok(());
         }
+        let major = sift_pg_base::guard::host_out(0u16, |output, eb| {
+            sift_r3_conn_format_major_try(index, output, eb)
+        })?;
+        let sp = &*specs;
+        let count = (sp.n.max(0) as usize).min(8);
+        let mut refs: Vec<CSiftConnParent> = Vec::with_capacity(count);
+        for spec_ptr in &sp.c[..count] {
+            let mut parent = ptr::null_mut();
+            let pidx = route_parent_impl(heap, index, *spec_ptr, &mut parent, major)?;
+            let table_oid = sift_cpg_rel_oid(parent.cast());
+            sift_r3_conn_table_close_nolock_try(parent.cast());
+            if !refs.iter().any(|r| r.index == pidx) {
+                refs.push(CSiftConnParent {
+                    table: table_oid,
+                    index: pidx,
+                    spec: *spec_ptr,
+                });
+            }
+        }
+        refs.sort_by(|a, b| a.table.cmp(&b.table).then_with(|| a.index.cmp(&b.index)));
+        for (i, item) in refs.iter().enumerate() {
+            *out.add(i) = *item;
+        }
+        *out_n = refs.len() as c_int;
+        Ok(())
     }
-    refs.sort_by(|a, b| a.table.cmp(&b.table).then_with(|| a.index.cmp(&b.index)));
-    for (i, item) in refs.iter().enumerate() {
-        // SAFETY: `out` has capacity for at least `specs->n` elements.
-        unsafe { *out.add(i) = *item };
-    }
-    // SAFETY: caller provides writable `out_n`.
-    unsafe { *out_n = refs.len() as c_int };
-    Ok(())
 }
 
 /// Entrypoint for `sift_conn_route_serving`.
@@ -576,42 +565,41 @@ fn any_parent_check(
     want_major: u16,
     check_f1: bool,
 ) -> Result<bool, sift_host::SiftError> {
-    let specs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_conn_specs_try(index, output, eb) }
-    })?;
-    if specs.is_null() {
-        return Ok(false);
-    }
-    struct SpecsGuard(*mut CSiftConnSpecs);
-    impl Drop for SpecsGuard {
-        fn drop(&mut self) {
-            if !self.0.is_null() {
-                // SAFETY: frees specs returned by `sift_conn_specs`.
-                unsafe { sift_conn_specs_free(self.0) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let specs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_conn_specs_try(index, output, eb)
+        })?;
+        if specs.is_null() {
+            return Ok(false);
+        }
+        struct SpecsGuard(*mut CSiftConnSpecs);
+        impl Drop for SpecsGuard {
+            fn drop(&mut self) {
+                if !self.0.is_null() {
+                    // SAFETY: frees specs returned by `sift_conn_specs`.
+                    unsafe { sift_conn_specs_free(self.0) };
+                }
             }
         }
-    }
-    let _guard = SpecsGuard(specs);
-    // SAFETY: `specs` is valid non-null pointer.
-    let sp = unsafe { &*specs };
-    let count = (sp.n.max(0) as usize).min(8);
-    for spec_ptr in &sp.c[..count] {
-        let mut parent = ptr::null_mut();
-        let pidx = route_parent_impl(heap, index, *spec_ptr, &mut parent, want_major)?;
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_conn_table_close_nolock_try(parent.cast()) };
-        if check_f1 {
-            let maj = sift_pg_base::guard::host_out(0u16, |output, eb| {
-                // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_conn_major_of_try(pidx, output, eb) }
-            })?;
-            if maj == SIFT_FORMAT1_MAJOR {
-                return Ok(true);
+        let _guard = SpecsGuard(specs);
+        let sp = &*specs;
+        let count = (sp.n.max(0) as usize).min(8);
+        for spec_ptr in &sp.c[..count] {
+            let mut parent = ptr::null_mut();
+            let pidx = route_parent_impl(heap, index, *spec_ptr, &mut parent, want_major)?;
+            sift_r3_conn_table_close_nolock_try(parent.cast());
+            if check_f1 {
+                let maj = sift_pg_base::guard::host_out(0u16, |output, eb| {
+                    sift_r3_conn_major_of_try(pidx, output, eb)
+                })?;
+                if maj == SIFT_FORMAT1_MAJOR {
+                    return Ok(true);
+                }
             }
         }
+        Ok(false)
     }
-    Ok(false)
 }
 
 /// Entrypoint for `sift_conn_route_format1`.

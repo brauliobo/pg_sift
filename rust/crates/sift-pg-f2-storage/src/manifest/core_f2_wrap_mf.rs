@@ -99,7 +99,7 @@ pub(crate) unsafe fn sift_mf_pg_split_unlock(rel: *mut HostRel, excl: bool) {
     };
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_usage(out_pages: &mut u64, out_wal: &mut u64) {
+pub(crate) fn sift_mf_pg_usage(out_pages: &mut u64, out_wal: &mut u64) {
     let mut a = PeekUsage::default();
     unsafe {
         a.read();
@@ -342,16 +342,16 @@ pub(crate) unsafe fn sift_mf_pg_struct_epoch_leave(rel: *mut HostRel) {
     unsafe { sift_struct_epoch_leave(rel) };
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_bump_meta_locks() {
+pub(crate) fn sift_mf_pg_bump_meta_locks() {
     let mut a = pg_leaf!(PeekRuntime; n0: 5);
     unsafe { a.read() };
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_holdoff() -> u32 {
+pub(crate) fn sift_mf_pg_holdoff() -> u32 {
     unsafe { InterruptHoldoffCount }
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_xlog_catch_release_buf(holdoff: u32, buf: i32) {
+pub(crate) fn sift_mf_pg_xlog_catch_release_buf(holdoff: u32, buf: i32) {
     let mut xl = CSiftXlog::default();
     unsafe { super::rt_io_meta::sift_xlog_catch_release(&mut xl, holdoff, buf) };
 }
@@ -370,7 +370,7 @@ pub(crate) unsafe fn sift_mf_pg_waits_own_xid(rel: *mut HostRel, nrel: c_int) ->
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_get_top_xid_try(out_xid: &mut u64) -> Result<(), SiftError> {
+pub(crate) fn sift_mf_pg_get_top_xid_try(out_xid: &mut u64) -> Result<(), SiftError> {
     let mut a = Cf2Transaction::default();
     unsafe { a.try_call() }?;
 
@@ -379,18 +379,18 @@ pub(crate) unsafe fn sift_mf_pg_get_top_xid_try(out_xid: &mut u64) -> Result<(),
     Ok(())
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_max_standby_delay() -> c_int {
+pub(crate) fn sift_mf_pg_max_standby_delay() -> c_int {
     unsafe { max_standby_streaming_delay }
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_limit(which: c_int, def: i64) -> i64 {
+pub(crate) fn sift_mf_pg_limit(which: c_int, def: i64) -> i64 {
     let mut a = pg_leaf!(PeekLimit; i0: i64::from(which));
     a.i2 = def;
     unsafe { a.read() };
     a.i1
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_phase_visit(which: c_int) {
+pub(crate) fn sift_mf_pg_phase_visit(which: c_int) {
     let mut a = PeekPhase {
         n1: which as u32,
         n0: 1,
@@ -398,23 +398,23 @@ pub(crate) unsafe fn sift_mf_pg_phase_visit(which: c_int) {
     unsafe { a.read() };
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_gate_try(which: c_int) -> Result<(), SiftError> {
+pub(crate) fn sift_mf_pg_gate_try(which: c_int) -> Result<(), SiftError> {
     let mut a = Cf2Gate {
         n0: (which + 1) as u32,
     };
     unsafe { a.try_call() }
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_test_fault_try(which: c_int) -> Result<(), SiftError> {
+pub(crate) fn sift_mf_pg_test_fault_try(which: c_int) -> Result<(), SiftError> {
     let mut a = Cf2TestPoint { n0: which as u32 };
     unsafe { a.try_call() }
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_test_postwal_fault() -> Result<(), SiftError> {
-    unsafe { sift_mf_pg_test_fault_try(4) }
+pub(crate) fn sift_mf_pg_test_postwal_fault() -> Result<(), SiftError> {
+    sift_mf_pg_test_fault_try(4)
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_log_scope_guarded(guarded: bool) {
+pub(crate) fn sift_mf_pg_log_scope_guarded(guarded: bool) {
     let mut a = PeekPhaseLog { b0: guarded };
     unsafe { a.read() };
 }
@@ -680,9 +680,7 @@ pub(crate) unsafe fn sift_mf_pg_plan_snap_clone_try(
 ) -> SiftStatus {
     let mut a = pg_leaf!(Cf2Alloc; p0: mcxt, u0: 608);
     let st = unsafe { a.call(err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     unsafe {
         let dst = a.p1.cast::<u8>();
         ptr::copy_nonoverlapping(src.cast::<u8>(), dst, 608);

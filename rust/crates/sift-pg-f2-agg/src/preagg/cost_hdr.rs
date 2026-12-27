@@ -154,98 +154,95 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
     stats_out: &mut CPreaggCubeStatsCache,
     hit_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: non-throwing accessors.
-    let key = unsafe { read_cost_hdr_key(index, meta) };
-    let CostHdrKey {
-        hdr_bytes,
-        fm_bytes,
-        loc,
-        link_blk,
-        nlinks,
-        link_gen,
-    } = key;
-
-    if find_matching_entry(&key, true, |e| {
-        if e.header.len() != hdr_bytes {
-            return false;
-        }
-        unsafe {
-            core::ptr::copy_nonoverlapping(e.header.as_ptr(), out.cast::<u8>(), hdr_bytes);
-            *stats_out = e.cube_stats;
-            *hit_out = true;
-        }
-        true
-    }) {
-        return Ok(());
-    }
-
-    let (hdr, fm, stats, syn_flags) = sift_pg_base::guard::host_out(
-        (
-            vec![0u8; hdr_bytes],
-            vec![0u8; fm_bytes],
-            CPreaggCubeStatsCache::default(),
-            0u32,
-        ),
-        |(hdr, fm, stats, syn_flags), eb| {
-            // SAFETY: SIFT_HOST_TRY-guarded C hook reads synopsis or ledger + samples cube stats.
-            unsafe {
-                sift_f2e_pg_cost_hdr_load_miss(index, meta, syn, hdr, stats, syn_flags, fm, eb)
-            }
-        },
-    )?;
-    // SAFETY: `out`, `stats_out`, and `hit_out` are valid writable pointers.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        core::ptr::copy_nonoverlapping(hdr.as_ptr(), out.cast::<u8>(), hdr_bytes);
-        *stats_out = stats;
-        *hit_out = false;
-    }
-
-    if let Ok(mut guard) = HDR_CACHE.lock() {
-        let cache = guard.get_or_insert_with(HdrCache::new);
-        let mut slot = -1i8;
-        for i in 0..cache.nused {
-            if cache.entries[i].valid && cache.entries[i].locator == loc {
-                slot = i as i8;
-                break;
-            }
-        }
-        let was_match = slot >= 0;
-        let chosen = if was_match {
-            cache.unlink(slot);
-            slot
-        } else if cache.nused < DERIVED_HDR_CACHE_SIZE {
-            let s = cache.nused as i8;
-            cache.nused += 1;
-            s
-        } else if cache.cold.head >= 0 {
-            let s = cache.cold.head;
-            cache.unlink(s);
-            s
-        } else {
-            let s = cache.hot.tail;
-            cache.unlink(s);
-            s
-        };
-        let has_fm = !syn.is_null() && (syn_flags & SIFT_PSYN_HAS_FAMILY_META) != 0;
-        cache.entries[chosen as usize] = CacheEntry {
-            locator: loc,
+        let key = read_cost_hdr_key(index, meta);
+        let CostHdrKey {
+            hdr_bytes,
+            fm_bytes,
+            loc,
             link_blk,
             nlinks,
             link_gen,
-            header: hdr,
-            cube_stats: stats,
-            family_meta_loaded: has_fm,
-            family_meta_global: has_fm && (syn_flags & SIFT_PSYN_IS_GLOBAL) != 0,
-            has_family_meta: has_fm,
-            family_meta: if has_fm { fm } else { Vec::new() },
-            prev: -1,
-            next: -1,
-            queue: HDR_Q_NONE,
-            valid: true,
-        };
-        cache.push_front(if was_match { HDR_Q_HOT } else { HDR_Q_COLD }, chosen);
+        } = key;
+
+        if find_matching_entry(&key, true, |e| {
+            if e.header.len() != hdr_bytes {
+                return false;
+            }
+
+            core::ptr::copy_nonoverlapping(e.header.as_ptr(), out.cast::<u8>(), hdr_bytes);
+            *stats_out = e.cube_stats;
+            *hit_out = true;
+
+            true
+        }) {
+            return Ok(());
+        }
+
+        let (hdr, fm, stats, syn_flags) = sift_pg_base::guard::host_out(
+            (
+                vec![0u8; hdr_bytes],
+                vec![0u8; fm_bytes],
+                CPreaggCubeStatsCache::default(),
+                0u32,
+            ),
+            |(hdr, fm, stats, syn_flags), eb| {
+                sift_f2e_pg_cost_hdr_load_miss(index, meta, syn, hdr, stats, syn_flags, fm, eb)
+            },
+        )?;
+
+        core::ptr::copy_nonoverlapping(hdr.as_ptr(), out.cast::<u8>(), hdr_bytes);
+        *stats_out = stats;
+        *hit_out = false;
+
+        if let Ok(mut guard) = HDR_CACHE.lock() {
+            let cache = guard.get_or_insert_with(HdrCache::new);
+            let mut slot = -1i8;
+            for i in 0..cache.nused {
+                if cache.entries[i].valid && cache.entries[i].locator == loc {
+                    slot = i as i8;
+                    break;
+                }
+            }
+            let was_match = slot >= 0;
+            let chosen = if was_match {
+                cache.unlink(slot);
+                slot
+            } else if cache.nused < DERIVED_HDR_CACHE_SIZE {
+                let s = cache.nused as i8;
+                cache.nused += 1;
+                s
+            } else if cache.cold.head >= 0 {
+                let s = cache.cold.head;
+                cache.unlink(s);
+                s
+            } else {
+                let s = cache.hot.tail;
+                cache.unlink(s);
+                s
+            };
+            let has_fm = !syn.is_null() && (syn_flags & SIFT_PSYN_HAS_FAMILY_META) != 0;
+            cache.entries[chosen as usize] = CacheEntry {
+                locator: loc,
+                link_blk,
+                nlinks,
+                link_gen,
+                header: hdr,
+                cube_stats: stats,
+                family_meta_loaded: has_fm,
+                family_meta_global: has_fm && (syn_flags & SIFT_PSYN_IS_GLOBAL) != 0,
+                has_family_meta: has_fm,
+                family_meta: if has_fm { fm } else { Vec::new() },
+                prev: -1,
+                next: -1,
+                queue: HDR_Q_NONE,
+                valid: true,
+            };
+            cache.push_front(if was_match { HDR_Q_HOT } else { HDR_Q_COLD }, chosen);
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 struct CostHdrKey {
@@ -323,47 +320,43 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_family_meta(
     out: *mut c_void,
     has_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: non-throwing accessors.
-    let key = unsafe { read_cost_hdr_key(index, meta) };
-    let fm_bytes = key.fm_bytes;
-    if find_matching_entry(&key, false, |e| {
-        if !e.family_meta_loaded || e.family_meta_global != is_global {
-            return false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let key = read_cost_hdr_key(index, meta);
+        let fm_bytes = key.fm_bytes;
+        if find_matching_entry(&key, false, |e| {
+            if !e.family_meta_loaded || e.family_meta_global != is_global {
+                return false;
+            }
+            if e.has_family_meta && e.family_meta.len() == fm_bytes && !out.is_null() {
+                core::ptr::copy_nonoverlapping(e.family_meta.as_ptr(), out.cast::<u8>(), fm_bytes);
+            }
+            *has_out = e.has_family_meta;
+            true
+        }) {
+            return Ok(());
         }
-        if e.has_family_meta && e.family_meta.len() == fm_bytes && !out.is_null() {
-            unsafe {
-                core::ptr::copy_nonoverlapping(e.family_meta.as_ptr(), out.cast::<u8>(), fm_bytes)
-            };
-        }
-        *has_out = e.has_family_meta;
-        true
-    }) {
-        return Ok(());
-    }
 
-    let (fm, has) =
-        sift_pg_base::guard::host_out((vec![0u8; fm_bytes], false), |(fm, has), eb| {
-            // SAFETY: SIFT_HOST_TRY-guarded C hook samples family meta.
-            unsafe { sift_f2e_pg_cost_hdr_sample_family_meta(index, meta, is_global, fm, has, eb) }
-        })?;
-    if has && !out.is_null() {
-        // SAFETY: `out` has `fm_bytes` writable bytes.
-        unsafe {
+        let (fm, has) =
+            sift_pg_base::guard::host_out((vec![0u8; fm_bytes], false), |(fm, has), eb| {
+                sift_f2e_pg_cost_hdr_sample_family_meta(index, meta, is_global, fm, has, eb)
+            })?;
+        if has && !out.is_null() {
             core::ptr::copy_nonoverlapping(fm.as_ptr(), out.cast::<u8>(), fm_bytes);
         }
-    }
-    *has_out = has;
-    if let Ok(mut guard) = HDR_CACHE.lock() {
-        let cache = guard.get_or_insert_with(HdrCache::new);
-        if let Some(e) = cache.entries[..cache.nused]
-            .iter_mut()
-            .find(|e| key.matches(e))
-        {
-            e.family_meta = if has { fm } else { Vec::new() };
-            e.has_family_meta = has;
-            e.family_meta_global = is_global;
-            e.family_meta_loaded = true;
+        *has_out = has;
+        if let Ok(mut guard) = HDR_CACHE.lock() {
+            let cache = guard.get_or_insert_with(HdrCache::new);
+            if let Some(e) = cache.entries[..cache.nused]
+                .iter_mut()
+                .find(|e| key.matches(e))
+            {
+                e.family_meta = if has { fm } else { Vec::new() };
+                e.has_family_meta = has;
+                e.family_meta_global = is_global;
+                e.family_meta_loaded = true;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }

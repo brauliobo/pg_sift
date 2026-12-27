@@ -728,10 +728,8 @@ pub extern "C" fn sift_agg_shared_dim_open(
     hit_out: *mut bool,
 ) -> *mut CSiftAggSharedDim {
     pg_call_ret(ptr::null_mut(), || {
-        if !hit_out.is_null() {
-            // SAFETY: caller passes valid writable `hit_out`.
-            unsafe { *hit_out = false };
-        }
+        // SAFETY: caller guarantees `hit_out` is writable when non-null.
+        unsafe { sift_pg_base::guard::write_opt(hit_out, false) };
         if ps_ptr.is_null() || xd_ptr.is_null() || sh_ptr.is_null() || dim_out.is_null() {
             return Ok(ptr::null_mut());
         }
@@ -846,10 +844,8 @@ pub extern "C" fn sift_agg_shared_dim_open(
                 }
             }
         });
-        if !hit_out.is_null() {
-            // SAFETY: caller passes valid writable `hit_out`.
-            unsafe { *hit_out = is_hit };
-        }
+        // SAFETY: caller guarantees `hit_out` is writable when non-null.
+        unsafe { sift_pg_base::guard::write_opt(hit_out, is_hit) };
         if out_id == 0 {
             return Ok(ptr::null_mut());
         }

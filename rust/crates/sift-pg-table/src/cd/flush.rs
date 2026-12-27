@@ -67,33 +67,30 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
     pressure: bool,
     next: u64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let mut ord = ptr::null_mut();
-    let mut nlive: c_int = 0;
-    let mut pages = ptr::null_mut();
-    let mut npages: c_int = 0;
-    // SAFETY: `cd` is a valid stage pointer.
-    unsafe { regroup_stage_blocks(cd, pressure, &mut ord, &mut nlive, &mut pages, &mut npages)? };
-    let mut regroups = 0;
-    let mut lo = 0;
-    while lo < nlive {
-        sift_pg_base::pg::check_interrupts()?;
-        // SAFETY: reads `part_id` of `ord[lo]`.
-        let part_id = unsafe { cdf_item_part_id(cd, ord, lo) };
-        let mut hi = lo;
-        while hi < nlive {
-            // SAFETY: reads `part_id` of `ord[hi]`.
-            if unsafe { cdf_item_part_id(cd, ord, hi) } != part_id {
-                break;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let mut ord = ptr::null_mut();
+        let mut nlive: c_int = 0;
+        let mut pages = ptr::null_mut();
+        let mut npages: c_int = 0;
+        regroup_stage_blocks(cd, pressure, &mut ord, &mut nlive, &mut pages, &mut npages)?;
+        let mut regroups = 0;
+        let mut lo = 0;
+        while lo < nlive {
+            sift_pg_base::pg::check_interrupts()?;
+            let part_id = cdf_item_part_id(cd, ord, lo);
+            let mut hi = lo;
+            while hi < nlive {
+                if cdf_item_part_id(cd, ord, hi) != part_id {
+                    break;
+                }
+                hi += 1;
             }
-            hi += 1;
-        }
-        let mut moved = 0;
-        let mut reenc = 0u64;
-        let mut preads = 0u64;
-        // SAFETY: flushes one partition run inside `SIFT_HOST_TRY`.
-        let st = unsafe {
-            sift_r3_cdf_flush_part_try(
+            let mut moved = 0;
+            let mut reenc = 0u64;
+            let mut preads = 0u64;
+            let st = sift_r3_cdf_flush_part_try(
                 rel,
                 store,
                 st_ptr,
@@ -106,43 +103,39 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
                 &mut reenc,
                 &mut preads,
                 &mut eb,
-            )
-        };
-        REENCODES.fetch_add(reenc, Ordering::Relaxed);
-        PARTLIST_READS.fetch_add(preads, Ordering::Relaxed);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
+            );
+            REENCODES.fetch_add(reenc, Ordering::Relaxed);
+            PARTLIST_READS.fetch_add(preads, Ordering::Relaxed);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+            if moved == 0 {
+                lo = hi;
+                continue;
+            }
+            regroups += 1;
+            if regroups > SIFT_COL_DELTA_REGROUPS {
+                let name = cstr_str(sift_r3_host_rel_name(rel));
+                return Err(raise_pg_err(
+                    TABLE_ERR_SERIALIZATION_FAILURE,
+                    &format!(
+                        "sift: the partitions of \"{name}\" were merged {regroups} times while a transaction flushed its column deltas"
+                    ),
+                    None,
+                    None,
+                ));
+            }
+            cdf_conflict_in_try(rel, pages, npages)?;
+            crate::c_host::sift_host_free(ord);
+            ord = ptr::null_mut();
+
+            regroup_stage_blocks(cd, pressure, &mut ord, &mut nlive, &mut pages, &mut npages)?;
+            lo = 0;
         }
-        if moved == 0 {
-            lo = hi;
-            continue;
-        }
-        regroups += 1;
-        if regroups > SIFT_COL_DELTA_REGROUPS {
-            // SAFETY: reads relation name.
-            let name = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
-            return Err(raise_pg_err(
-                TABLE_ERR_SERIALIZATION_FAILURE,
-                &format!(
-                    "sift: the partitions of \"{name}\" were merged {regroups} times while a transaction flushed its column deltas"
-                ),
-                None,
-                None,
-            ));
-        }
-        unsafe { cdf_conflict_in_try(rel, pages, npages) }?;
-        // SAFETY: frees old `ord` before re-grouping.
-        unsafe { crate::c_host::sift_host_free(ord) };
-        ord = ptr::null_mut();
-        // SAFETY: `cd` is a valid stage pointer.
-        unsafe {
-            regroup_stage_blocks(cd, pressure, &mut ord, &mut nlive, &mut pages, &mut npages)?
-        };
-        lo = 0;
+        cdf_compact_stage_try(cd, pressure)?;
+        cdf_conflict_in_try(rel, pages, npages)?;
+        Ok(())
     }
-    unsafe { cdf_compact_stage_try(cd, pressure) }?;
-    unsafe { cdf_conflict_in_try(rel, pages, npages) }?;
-    Ok(())
 }
 
 /// Entrypoint for `sift_col_delta_stage_event`.

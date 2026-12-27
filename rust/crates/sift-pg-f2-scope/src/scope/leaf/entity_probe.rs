@@ -117,14 +117,10 @@ pub(crate) unsafe fn f2s_pg_btree_op(
     }
     if op == 0 {
         let (st, io) = unsafe { leaf::primitives_pg::IndexOpen::new(uix_oid, 1).with_status(err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         let uix = io.arg0;
         let (st, eq) = unsafe { leaf::primitives_pg::GetOpcode3014::new(14, uix).with_status(err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         unsafe {
             *ctx_io = ptr::null_mut();
             *oid_out = eq.oid0;
@@ -251,19 +247,16 @@ pub(crate) unsafe fn f2s_pg_two_op(
 ) -> SiftStatus {
     let mut a = F2AggLeafArgs::default();
     let set_p = |v: *mut c_void| {
-        if !p_out.is_null() {
-            unsafe { *p_out = v };
-        }
+        // SAFETY: caller guarantees `p_out` is writable when non-null.
+        unsafe { sift_pg_base::guard::write_opt(p_out, v) };
     };
     let set_i = |v: i64| {
-        if !i_out.is_null() {
-            unsafe { *i_out = v };
-        }
+        // SAFETY: caller guarantees `i_out` is writable when non-null.
+        unsafe { sift_pg_base::guard::write_opt(i_out, v) };
     };
     let set_b = |v: bool| {
-        if !b_out.is_null() {
-            unsafe { *b_out = v };
-        }
+        // SAFETY: caller guarantees `b_out` is writable when non-null.
+        unsafe { sift_pg_base::guard::write_opt(b_out, v) };
     };
     match op {
         0 => {
@@ -480,8 +473,8 @@ pub(crate) unsafe fn f2s_pg_two_op(
                 unsafe { call_c(200, &mut a, err) }
             } else {
                 let mut sl = leaf::custom_scan_pg::TtsValues::new(21, a0);
-                unsafe { sl.call(err) };
                 unsafe {
+                    sl.call(err);
                     *sl.arg1.cast::<bool>().add(i0 as usize) = false;
                     *sl.arg0.cast::<Datum>().add(i0 as usize) = k0 as usize;
                 }

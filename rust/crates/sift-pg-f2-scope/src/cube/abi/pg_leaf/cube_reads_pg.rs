@@ -59,7 +59,7 @@ unsafe extern "C" {
     fn sift_pg_cube_read_buffile_close_unwind(p_0: *mut c_void);
 }
 #[inline]
-pub(super) unsafe fn invoke(op: u32, a: &mut SiftF2aPgArgs) {
+pub(super) fn invoke(op: u32, a: &mut SiftF2aPgArgs) {
     // SAFETY: each host call borrows only the indicated fields for its duration.
     unsafe {
         match op {

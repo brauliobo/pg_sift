@@ -534,53 +534,50 @@ pub unsafe fn sift_rs_bw_walk_allocator(
     out_pool_lo: *mut u32,
     out_pool_mask: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides a readable `BLCKSZ` root page and writable outputs.
-    let (rbuf, lo_dst, mask_dst) = unsafe {
-        let rbuf = page_ref(root_page, "sift_rs_bw_walk_allocator")?;
-        let (Some(lo), Some(mask)) = (out_pool_lo.as_mut(), out_pool_mask.as_mut()) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_bw_walk_allocator: null output".to_owned(),
-            });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (rbuf, lo_dst, mask_dst) = {
+            let rbuf = page_ref(root_page, "sift_rs_bw_walk_allocator")?;
+            let (Some(lo), Some(mask)) = (out_pool_lo.as_mut(), out_pool_mask.as_mut()) else {
+                return Err(SiftError::InvalidParam {
+                    msg: "sift_rs_bw_walk_allocator: null output".to_owned(),
+                });
+            };
+            (rbuf, lo, mask)
         };
-        (rbuf, lo, mask)
-    };
-    let out = walk_allocator_blocks(
-        rbuf,
-        nblocks,
-        walk_free,
-        |blk| read_raw_page(rel, blk),
-        |blk, cls| {
-            let mut buf = [0u8; BLCKSZ];
-            // SAFETY: `rel` is a valid `Relation` and `buf` is writable `BLCKSZ`.
-            read_list_page_copy(rel, blk, core::ffi::c_int::from(cls), &mut buf)?;
-            Ok(buf)
-        },
-        || {
-            if CAbiHost.interrupt_pending() {
-                CAbiHost.check_interrupts_slow()?;
-            }
-            Ok(())
-        },
-    )?;
-    *lo_dst = out.pool_lo;
-    *mask_dst = out.pool_mask;
-    for (start, nb) in out.struct_extents {
-        // SAFETY: `emit_ctx` is a valid C `SiftF2BlockWalk *`.
-        unsafe { bw_emit_blk_inner(emit_ctx, kind_struct, 0, start, nb) };
+        let out = walk_allocator_blocks(
+            rbuf,
+            nblocks,
+            walk_free,
+            |blk| read_raw_page(rel, blk),
+            |blk, cls| {
+                let mut buf = [0u8; BLCKSZ];
+                read_list_page_copy(rel, blk, core::ffi::c_int::from(cls), &mut buf)?;
+                Ok(buf)
+            },
+            || {
+                if CAbiHost.interrupt_pending() {
+                    CAbiHost.check_interrupts_slow()?;
+                }
+                Ok(())
+            },
+        )?;
+        *lo_dst = out.pool_lo;
+        *mask_dst = out.pool_mask;
+        for (start, nb) in out.struct_extents {
+            bw_emit_blk_inner(emit_ctx, kind_struct, 0, start, nb);
+        }
+        for blk in out.list_pages {
+            bw_emit_blk_inner(emit_ctx, kind_list, 0, blk, 1);
+        }
+        for (start, nb) in out.free_extents {
+            bw_emit_blk_inner(emit_ctx, kind_free, 0, start, nb);
+        }
+        for (start, nb) in out.slab_free_runs {
+            bw_emit_blk_inner(emit_ctx, kind_slab_free, 0, start, nb);
+        }
+        Ok(())
     }
-    for blk in out.list_pages {
-        // SAFETY: `emit_ctx` is a valid C `SiftF2BlockWalk *`.
-        unsafe { bw_emit_blk_inner(emit_ctx, kind_list, 0, blk, 1) };
-    }
-    for (start, nb) in out.free_extents {
-        // SAFETY: `emit_ctx` is a valid C `SiftF2BlockWalk *`.
-        unsafe { bw_emit_blk_inner(emit_ctx, kind_free, 0, start, nb) };
-    }
-    for (start, nb) in out.slab_free_runs {
-        // SAFETY: `emit_ctx` is a valid C `SiftF2BlockWalk *`.
-        unsafe { bw_emit_blk_inner(emit_ctx, kind_slab_free, 0, start, nb) };
-    }
-    Ok(())
 }
 
 /// Maps granule chunk encoding (`ref->enc`) to `SiftF2CodecClass` (`progress.c`).

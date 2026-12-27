@@ -23,30 +23,29 @@ pub unsafe fn sift_r3_l0_xlog_append(
     seal: bool,
     batch: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // Verified SiftL0BatchHeader: nrows@0 (u32), bytes@4 (u32), xmin@8 (u32)
-    let (bytes, xmin) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        // Verified SiftL0BatchHeader: nrows@0 (u32), bytes@4 (u32), xmin@8 (u32)
+        let (bytes, xmin) = (
             *batch.byte_add(4).cast::<u32>(),
             *batch.byte_add(8).cast::<u32>(),
-        )
-    };
-    let rec = CXlL0Append {
-        part_gen,
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        fxid: unsafe { sift_r3_gpw_xid_to_fxid(xmin) },
-        prev_blk,
-        part_id,
-        chain_rows,
-        chain_pages,
-        page_flags,
-        batch_bytes: bytes as u16,
-        is_new: u8::from(is_new),
-        seal: u8::from(seal),
-        pad: 0,
-    };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_l0_xlog_append_try(rel, buf, &rec, batch) }?;
-    Ok(())
+        );
+        let rec = CXlL0Append {
+            part_gen,
+            fxid: sift_r3_gpw_xid_to_fxid(xmin),
+            prev_blk,
+            part_id,
+            chain_rows,
+            chain_pages,
+            page_flags,
+            batch_bytes: bytes as u16,
+            is_new: u8::from(is_new),
+            seal: u8::from(seal),
+            pad: 0,
+        };
+        sift_r3_l0_xlog_append_try(rel, buf, &rec, batch)?;
+        Ok(())
+    }
 }
 
 /// # Safety

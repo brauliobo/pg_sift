@@ -148,26 +148,25 @@ pub(crate) unsafe fn sift_derived_order_prefix(
     key_cols: *const u16,
     leaf: *const i16,
 ) -> c_int {
-    let n = nkey.max(0) as usize;
-    // SAFETY: every array covers the length the caller contract states.
-    let (indkey, indoption, sort_flags, key_cols) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = nkey.max(0) as usize;
+        let (indkey, indoption, sort_flags, key_cols) = (
             opt_slice(indkey, n),
             opt_slice(indoption, n),
             opt_slice(sort_flags, n),
             opt_slice(key_cols, n),
-        )
-    };
-    let top = indkey.iter().copied().max().unwrap_or(0).max(0) as usize;
-    // SAFETY: `leaf` has an entry for every attribute the index names.
-    let leaf = unsafe { opt_slice(leaf, top + 1) };
-    let same = |i: &usize| {
-        let att = indkey[*i];
-        att > 0
-            && leaf.get(att as usize).map(|&l| i32::from(l)) == Some(i32::from(key_cols[*i]))
-            && u16::from(sort_flags[*i]) & 3 == indoption[*i] as u16 & 3
-    };
-    (0..n).take_while(same).count() as c_int
+        );
+        let top = indkey.iter().copied().max().unwrap_or(0).max(0) as usize;
+        let leaf = opt_slice(leaf, top + 1);
+        let same = |i: &usize| {
+            let att = indkey[*i];
+            att > 0
+                && leaf.get(att as usize).map(|&l| i32::from(l)) == Some(i32::from(key_cols[*i]))
+                && u16::from(sort_flags[*i]) & 3 == indoption[*i] as u16 & 3
+        };
+        (0..n).take_while(same).count() as c_int
+    }
 }
 
 /// Whether two ledger headers name the same base and specification.

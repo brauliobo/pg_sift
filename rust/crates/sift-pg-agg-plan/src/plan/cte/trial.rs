@@ -112,17 +112,16 @@ pub unsafe fn sift_rs_cte_driver_begin(
     catalog: *const SiftRsCatalog,
     out: *mut SiftRsCteStep,
 ) -> bool {
-    // SAFETY: caller provides valid pointers for all arguments.
-    let (Some(drv), Some(ir_ref), Some(cat_ref), Some(o)) = (
-        unsafe { driver.as_mut() },
-        unsafe { ir.as_ref() },
-        unsafe { catalog.as_ref() },
-        unsafe { out.as_mut() },
-    ) else {
-        return false;
-    };
-    *o = step_to_ffi(drv.inner.begin(&ir_ref.inner, &cat_ref.inner));
-    true
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(drv), Some(ir_ref), Some(cat_ref), Some(o)) =
+            (driver.as_mut(), ir.as_ref(), catalog.as_ref(), out.as_mut())
+        else {
+            return false;
+        };
+        *o = step_to_ffi(drv.inner.begin(&ir_ref.inner, &cat_ref.inner));
+        true
+    }
 }
 
 /// Feeds one planned variant summary into `driver` and returns the next step.
@@ -134,27 +133,26 @@ pub unsafe fn sift_rs_cte_driver_feed(
     summary: *const SiftRsPlannedStmtSummary,
     out: *mut SiftRsCteStep,
 ) -> bool {
-    // SAFETY: caller provides valid pointers for all arguments.
-    let (Some(drv), Some(s), Some(o)) = (
-        unsafe { driver.as_mut() },
-        unsafe { summary.as_ref() },
-        unsafe { out.as_mut() },
-    ) else {
-        return false;
-    };
-    let ps = PlannedStmtSummary {
-        variant: None,
-        cost: PathCost::from(s.cost),
-        equiv_plain_cost: s.has_equiv_plain_cost.then_some(s.equiv_plain_cost),
-        runs_agg_scan: s.runs_agg_scan,
-        has_scope: s.has_scope,
-        has_parallel_append: s.has_parallel_append,
-        repeated_lateral_work: s.repeated_lateral_work,
-        union_scans_safe: s.union_scans_safe,
-        full_join_order_needed: s.full_join_order_needed,
-    };
-    *o = step_to_ffi(drv.inner.feed(ps));
-    true
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(drv), Some(s), Some(o)) = (driver.as_mut(), summary.as_ref(), out.as_mut())
+        else {
+            return false;
+        };
+        let ps = PlannedStmtSummary {
+            variant: None,
+            cost: PathCost::from(s.cost),
+            equiv_plain_cost: s.has_equiv_plain_cost.then_some(s.equiv_plain_cost),
+            runs_agg_scan: s.runs_agg_scan,
+            has_scope: s.has_scope,
+            has_parallel_append: s.has_parallel_append,
+            repeated_lateral_work: s.repeated_lateral_work,
+            union_scans_safe: s.union_scans_safe,
+            full_join_order_needed: s.full_join_order_needed,
+        };
+        *o = step_to_ffi(drv.inner.feed(ps));
+        true
+    }
 }
 
 /// `sift_cost::plan_no_costlier`: compares `(disabled_nodes, total)` with `fuzz`.

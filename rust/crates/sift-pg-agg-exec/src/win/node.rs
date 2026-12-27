@@ -74,7 +74,7 @@ struct WindowState {
     done: bool,
 }
 
-unsafe fn window_put(
+fn window_put(
     st: &mut WindowState,
     tag: u64,
     res: &[u64],
@@ -249,7 +249,7 @@ unsafe fn release_handle<T>(
     Ok(())
 }
 
-unsafe fn window_release(st: &mut WindowState) -> Result<(), SiftError> {
+fn window_release(st: &mut WindowState) -> Result<(), SiftError> {
     // SAFETY: releases active window executor handles and run memory context.
     unsafe {
         if !st.run.is_null() {

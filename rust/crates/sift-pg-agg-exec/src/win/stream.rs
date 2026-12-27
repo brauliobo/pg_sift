@@ -83,23 +83,23 @@ pub unsafe fn default_of(w: &CSiftWindowExec, fn_spec: &CSiftWinFuncSpec, row: *
 }
 
 unsafe fn resolve_lead(w: &CSiftWindowExec, row: *mut u8, idx: u64) {
-    let nfuncs = w.spec.n_funcs as usize;
-    for (f, fn_spec) in unsafe { sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs) }
-        .iter()
-        .enumerate()
-    {
-        if fn_spec.kind != SWIN_LEAD {
-            continue;
-        }
-        let target = idx + u64::from(fn_spec.offset);
-        if target < w.n_recv {
-            // SAFETY: `target` is still live in `w.ring`.
-            let (v, n) = unsafe { get_res(w, slot_of(w, target), f) };
-            // SAFETY: `row` is valid.
-            unsafe { set_res(w, row, f, v, n) };
-        } else {
-            // SAFETY: `row` is valid.
-            unsafe { default_of(w, fn_spec, row, f) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nfuncs = w.spec.n_funcs as usize;
+        for (f, fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs)
+            .iter()
+            .enumerate()
+        {
+            if fn_spec.kind != SWIN_LEAD {
+                continue;
+            }
+            let target = idx + u64::from(fn_spec.offset);
+            if target < w.n_recv {
+                let (v, n) = get_res(w, slot_of(w, target), f);
+                set_res(w, row, f, v, n);
+            } else {
+                default_of(w, fn_spec, row, f);
+            }
         }
     }
 }
@@ -131,59 +131,56 @@ pub unsafe fn emit_row(
 }
 
 unsafe fn spill_ring(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
-    let upto = w.n_recv - u64::from(w.max_lead);
-    if w.spill.is_null() {
-        let mut bf = ptr::null_mut();
-        // SAFETY: `sift_host_buffile_create_temp` wraps `BufFileCreateTemp` in `SIFT_HOST_TRY`.
-        crate::try_status!(unsafe { sift_host_buffile_create_temp(false, &mut bf, err) });
-        w.spill = bf;
-        if w.replay.is_null() {
-            // SAFETY: allocates replay row buffer in `w.cxt`.
-            let r = unsafe { alloc_pg_bytes(w.cxt, w.row_size, 16, true, err).cast::<u8>() };
-            if r.is_null() {
-                return SiftStatus::ErrOom;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let upto = w.n_recv - u64::from(w.max_lead);
+        if w.spill.is_null() {
+            let mut bf = ptr::null_mut();
+            crate::try_status!(sift_host_buffile_create_temp(false, &mut bf, err));
+            w.spill = bf;
+            if w.replay.is_null() {
+                let r = alloc_pg_bytes(w.cxt, w.row_size, 16, true, err).cast::<u8>();
+                if r.is_null() {
+                    return SiftStatus::ErrOom;
+                }
+                w.replay = r;
             }
-            w.replay = r;
         }
-    }
-    for i in w.pend_first..upto {
-        let r = slot_of(w, i);
-        // SAFETY: `r` is in `w.ring`.
-        unsafe { resolve_lead(w, r, i) };
-        // SAFETY: writes one `row_size` record via safe host BufFile helper.
-        crate::try_status!(unsafe { sift_host_buffile_write(w.spill, r, w.row_size, err) });
-        if (i & 1023) == 0 {
-            // SAFETY: checks interrupts via `SIFT_HOST_TRY`.
-            crate::try_status!(unsafe { sift_host_check_interrupts(err) });
+        for i in w.pend_first..upto {
+            let r = slot_of(w, i);
+            resolve_lead(w, r, i);
+            crate::try_status!(sift_host_buffile_write(w.spill, r, w.row_size, err));
+            if (i & 1023) == 0 {
+                crate::try_status!(sift_host_check_interrupts(err));
+            }
         }
+        w.n_spilled += upto - w.pend_first;
+        w.pend_first = upto;
+        SiftStatus::Ok
     }
-    w.n_spilled += upto - w.pend_first;
-    w.pend_first = upto;
-    SiftStatus::Ok
 }
 
 pub unsafe fn grow_ring(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
-    let ncap = u64::from(w.cap) * 2;
-    let nbytes = ncap * (w.row_size as u64);
-    if w.fixed_bytes + nbytes > w.max_bytes || nbytes > PG_MAX_ALLOC_SIZE as u64 {
-        // SAFETY: spills peer group rows when ring cannot grow.
-        return unsafe { spill_ring(w, err) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ncap = u64::from(w.cap) * 2;
+        let nbytes = ncap * (w.row_size as u64);
+        if w.fixed_bytes + nbytes > w.max_bytes || nbytes > PG_MAX_ALLOC_SIZE as u64 {
+            return spill_ring(w, err);
+        }
+        let nr = alloc_pg_bytes(w.cxt, nbytes as usize, 16, true, err).cast::<u8>();
+        if nr.is_null() {
+            return SiftStatus::ErrOom;
+        }
+        for i in w.pend_first..w.n_recv {
+            let dst = ((i & (ncap - 1)) as usize) * w.row_size;
+            ptr::copy_nonoverlapping(slot_of(w, i), nr.add(dst), w.row_size);
+        }
+        sift_host_free(w.ring);
+        w.ring = nr;
+        w.cap = ncap as u32;
+        SiftStatus::Ok
     }
-    // SAFETY: allocates doubled ring in `w.cxt`.
-    let nr = unsafe { alloc_pg_bytes(w.cxt, nbytes as usize, 16, true, err).cast::<u8>() };
-    if nr.is_null() {
-        return SiftStatus::ErrOom;
-    }
-    for i in w.pend_first..w.n_recv {
-        let dst = ((i & (ncap - 1)) as usize) * w.row_size;
-        // SAFETY: `dst` fits `nr` and `slot_of(w, i)` is live.
-        unsafe { ptr::copy_nonoverlapping(slot_of(w, i), nr.add(dst), w.row_size) };
-    }
-    // SAFETY: frees old ring allocation.
-    unsafe { sift_host_free(w.ring) };
-    w.ring = nr;
-    w.cap = ncap as u32;
-    SiftStatus::Ok
 }
 
 pub unsafe fn snapshot(
@@ -331,198 +328,183 @@ pub unsafe fn accumulate(
 }
 
 pub unsafe fn replay_spill(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
-    let nfuncs = w.spec.n_funcs as usize;
-    while w.n_spilled > 0 && wants_row(w) {
-        // SAFETY: checks interrupts via `SIFT_HOST_TRY`.
-        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-        // SAFETY: reads one spilled row into `w.replay`.
-        crate::try_status!(unsafe {
-            sift_host_buffile_read_exact(w.spill, w.replay, w.row_size, err)
-        });
-        for (f, fn_spec) in unsafe { sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs) }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nfuncs = w.spec.n_funcs as usize;
+        while w.n_spilled > 0 && wants_row(w) {
+            crate::try_status!(sift_host_check_interrupts(err));
+            crate::try_status!(sift_host_buffile_read_exact(
+                w.spill, w.replay, w.row_size, err
+            ));
+            for (f, fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs)
+                .iter()
+                .enumerate()
+            {
+                if is_range_func(fn_spec) {
+                    set_res(w, w.replay, f, *w.range_val.add(f), *w.range_nulls.add(f));
+                }
+            }
+            w.n_spilled -= 1;
+            crate::try_status!(emit_row(w, w.replay, err));
+        }
+        if w.n_spilled == 0 {
+            sift_host_buffile_close(w.spill);
+            w.spill = ptr::null_mut();
+            w.spill_rewound = false;
+        }
+        SiftStatus::Ok
+    }
+}
+
+pub unsafe fn finish_peer(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if w.group_first == w.n_recv {
+            return SiftStatus::Ok;
+        }
+        let nfuncs = w.spec.n_funcs as usize;
+        for (f, fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs)
             .iter()
             .enumerate()
         {
             if is_range_func(fn_spec) {
-                // SAFETY: `range_val` / `range_nulls` have `nfuncs` entries.
-                unsafe { set_res(w, w.replay, f, *w.range_val.add(f), *w.range_nulls.add(f)) };
-            }
-        }
-        w.n_spilled -= 1;
-        // SAFETY: `w.replay` holds the row to emit.
-        crate::try_status!(unsafe { emit_row(w, w.replay, err) });
-    }
-    if w.n_spilled == 0 {
-        // SAFETY: closes spill BufFile.
-        unsafe { sift_host_buffile_close(w.spill) };
-        w.spill = ptr::null_mut();
-        w.spill_rewound = false;
-    }
-    SiftStatus::Ok
-}
+                let mut val = CSiftWinVal::default();
+                let ok = match snapshot(w, f, &mut val, err) {
+                    Ok(b) => b,
+                    Err(st) => return st,
+                };
+                let is_null = !ok;
 
-pub unsafe fn finish_peer(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
-    if w.group_first == w.n_recv {
-        return SiftStatus::Ok;
-    }
-    let nfuncs = w.spec.n_funcs as usize;
-    for (f, fn_spec) in unsafe { sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs) }
-        .iter()
-        .enumerate()
-    {
-        if is_range_func(fn_spec) {
-            let mut val = CSiftWinVal::default();
-            // SAFETY: `w`, `f`, `err` are valid.
-            let ok = match unsafe { snapshot(w, f, &mut val, err) } {
-                Ok(b) => b,
-                Err(st) => return st,
-            };
-            let is_null = !ok;
-            // SAFETY: `range_val` / `range_nulls` hold `nfuncs` entries.
-            unsafe {
                 *w.range_val.add(f) = val;
                 *w.range_nulls.add(f) = is_null;
-            }
-            let start = w.group_first.max(w.pend_first);
-            for i in start..w.n_recv {
-                // SAFETY: `i` is live in `w.ring`.
-                unsafe { set_res(w, slot_of(w, i), f, val, is_null) };
+
+                let start = w.group_first.max(w.pend_first);
+                for i in start..w.n_recv {
+                    set_res(w, slot_of(w, i), f, val, is_null);
+                }
             }
         }
+        w.group_first = w.n_recv;
+        if !w.spill.is_null() {
+            crate::try_status!(sift_host_buffile_seek(w.spill, 0, 0, 0, err));
+            w.spill_rewound = true;
+            return replay_spill(w, err);
+        }
+        SiftStatus::Ok
     }
-    w.group_first = w.n_recv;
-    if !w.spill.is_null() {
-        // SAFETY: seeks spill file to start.
-        crate::try_status!(unsafe { sift_host_buffile_seek(w.spill, 0, 0, 0, err) });
-        w.spill_rewound = true;
-        // SAFETY: replays spilled peer rows.
-        return unsafe { replay_spill(w, err) };
-    }
-    SiftStatus::Ok
 }
 
 pub unsafe fn drain(w: &mut CSiftWindowExec, closing: bool, err: *mut SiftErrBuf) -> SiftStatus {
-    if !w.fb.is_null() {
-        if !closing {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !w.fb.is_null() {
+            if !closing {
+                return SiftStatus::Ok;
+            }
+            crate::try_status!(sift_r3_win_frame_finish(w.fb, err));
+            while wants_row(w) {
+                let mut got = false;
+                crate::try_status!(sift_r3_win_frame_next(w.fb, w.frame_row, &mut got, err));
+                if !got {
+                    break;
+                }
+                crate::try_status!(emit_row(w, w.frame_row, err));
+                let pf = w.pend_first;
+                w.pend_first += 1;
+                if (pf & 1023) == 0 {
+                    crate::try_status!(sift_host_check_interrupts(err));
+                }
+            }
             return SiftStatus::Ok;
         }
-        // SAFETY: trampoline wraps `sift_win_frame_finish`.
-        crate::try_status!(unsafe { sift_r3_win_frame_finish(w.fb, err) });
-        while wants_row(w) {
-            let mut got = false;
-            // SAFETY: trampoline wraps `sift_win_frame_next`.
-            crate::try_status!(unsafe { sift_r3_win_frame_next(w.fb, w.frame_row, &mut got, err) });
-            if !got {
-                break;
+        let mut upto = w.n_recv;
+        if !closing {
+            upto = w.n_recv.saturating_sub(u64::from(w.max_lead));
+            if w.has_range {
+                upto = upto.min(w.group_first);
             }
-            // SAFETY: `w.frame_row` is populated.
-            crate::try_status!(unsafe { emit_row(w, w.frame_row, err) });
-            let pf = w.pend_first;
+        }
+        while w.pend_first < upto && wants_row(w) {
+            let idx = w.pend_first;
+            let r = slot_of(w, idx);
+            resolve_lead(w, r, idx);
+            crate::try_status!(emit_row(w, r, err));
             w.pend_first += 1;
-            if (pf & 1023) == 0 {
-                // SAFETY: checks interrupts via `SIFT_HOST_TRY`.
-                crate::try_status!(unsafe { sift_host_check_interrupts(err) });
+            if (idx & 1023) == 0 {
+                crate::try_status!(sift_host_check_interrupts(err));
             }
         }
-        return SiftStatus::Ok;
+        SiftStatus::Ok
     }
-    let mut upto = w.n_recv;
-    if !closing {
-        upto = w.n_recv.saturating_sub(u64::from(w.max_lead));
-        if w.has_range {
-            upto = upto.min(w.group_first);
-        }
-    }
-    while w.pend_first < upto && wants_row(w) {
-        let idx = w.pend_first;
-        let r = slot_of(w, idx);
-        // SAFETY: `r` is in `w.ring`.
-        unsafe { resolve_lead(w, r, idx) };
-        // SAFETY: emits row `r`.
-        crate::try_status!(unsafe { emit_row(w, r, err) });
-        w.pend_first += 1;
-        if (idx & 1023) == 0 {
-            // SAFETY: checks interrupts via `SIFT_HOST_TRY`.
-            crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-        }
-    }
-    SiftStatus::Ok
 }
 
 pub unsafe fn close_partition(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
-    if !w.has_cur {
-        return SiftStatus::Ok;
-    }
-    if w.spec.mode == SWIN_MODE_DISTINCT_LAST && w.has_cand {
-        w.has_cand = false;
-        // SAFETY: emits last candidate row.
-        crate::try_status!(unsafe { emit_row(w, w.distinct_row, err) });
-    }
-    if w.spec.mode == SWIN_MODE_WINDOW {
-        if !w.fb.is_null() {
-            w.frame_draining = true;
-            // SAFETY: drains frame buffer.
-            crate::try_status!(unsafe { drain(w, true, err) });
-            // SAFETY: queries frame buffer drain state.
-            if unsafe { sift_win_frame_draining(w.fb.cast()) } {
-                return SiftStatus::Ok;
-            }
-            // SAFETY: resets frame buffer for next partition.
-            unsafe { sift_win_frame_reset(w.fb.cast()) };
-            w.frame_draining = false;
-            w.has_cur = false;
-            w.n_recv = 0;
-            w.pend_first = 0;
-            w.group_first = 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !w.has_cur {
             return SiftStatus::Ok;
         }
-        if !w.part_finalized {
-            if w.has_rows_frame {
-                let nfuncs = w.spec.n_funcs as usize;
-                for (f, &fn_spec) in unsafe { sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs) }
-                    .iter()
-                    .enumerate()
-                {
-                    if fn_spec.rows_frame && fn_spec.frame_end > 0 {
-                        let from = w.n_recv.saturating_sub(fn_spec.frame_end as u64);
-                        for t in from..w.n_recv {
-                            let mut v = CSiftWinVal::default();
-                            // SAFETY: `w.fs[f].roll` is initialized for `rows_frame`.
-                            let ok = match unsafe {
-                                rolling_eval(
+        if w.spec.mode == SWIN_MODE_DISTINCT_LAST && w.has_cand {
+            w.has_cand = false;
+            crate::try_status!(emit_row(w, w.distinct_row, err));
+        }
+        if w.spec.mode == SWIN_MODE_WINDOW {
+            if !w.fb.is_null() {
+                w.frame_draining = true;
+                crate::try_status!(drain(w, true, err));
+                if sift_win_frame_draining(w.fb.cast()) {
+                    return SiftStatus::Ok;
+                }
+                sift_win_frame_reset(w.fb.cast());
+                w.frame_draining = false;
+                w.has_cur = false;
+                w.n_recv = 0;
+                w.pend_first = 0;
+                w.group_first = 0;
+                return SiftStatus::Ok;
+            }
+            if !w.part_finalized {
+                if w.has_rows_frame {
+                    let nfuncs = w.spec.n_funcs as usize;
+                    for (f, &fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs)
+                        .iter()
+                        .enumerate()
+                    {
+                        if fn_spec.rows_frame && fn_spec.frame_end > 0 {
+                            let from = w.n_recv.saturating_sub(fn_spec.frame_end as u64);
+                            for t in from..w.n_recv {
+                                let mut v = CSiftWinVal::default();
+                                let ok = match rolling_eval(
                                     &fn_spec,
                                     &mut (*w.fs.add(f)).roll,
                                     t,
                                     w.n_recv,
                                     &mut v,
                                     err,
-                                )
-                            } {
-                                Ok(b) => b,
-                                Err(st) => return st,
-                            };
-                            // SAFETY: `t` is live in `w.ring`.
-                            unsafe { set_res(w, slot_of(w, t), f, v, !ok) };
+                                ) {
+                                    Ok(b) => b,
+                                    Err(st) => return st,
+                                };
+                                set_res(w, slot_of(w, t), f, v, !ok);
+                            }
                         }
                     }
                 }
+                if w.has_range {
+                    crate::try_status!(finish_peer(w, err));
+                }
+                w.part_finalized = true;
             }
-            if w.has_range {
-                // SAFETY: finishes trailing peer group.
-                crate::try_status!(unsafe { finish_peer(w, err) });
+            crate::try_status!(drain(w, true, err));
+            if w.pend_first < w.n_recv {
+                return SiftStatus::Ok;
             }
-            w.part_finalized = true;
         }
-        // SAFETY: drains pending ring rows.
-        crate::try_status!(unsafe { drain(w, true, err) });
-        if w.pend_first < w.n_recv {
-            return SiftStatus::Ok;
-        }
+        w.has_cur = false;
+        w.part_finalized = false;
+        w.n_recv = 0;
+        w.pend_first = 0;
+        w.group_first = 0;
+        SiftStatus::Ok
     }
-    w.has_cur = false;
-    w.part_finalized = false;
-    w.n_recv = 0;
-    w.pend_first = 0;
-    w.group_first = 0;
-    SiftStatus::Ok
 }

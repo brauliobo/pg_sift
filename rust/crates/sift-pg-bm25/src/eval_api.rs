@@ -456,9 +456,7 @@ pub(crate) unsafe fn bind_field_totals_rs(
             sift_seg_live_field_sums(seg, sums.as_mut_ptr());
             let st2 = sift_rs_r3_seg_live_totals(seg, &mut n, &mut sum_dl, eb);
             seg_sr_release(&raw mut (*seg).sr);
-            if st2 != SiftStatus::Ok {
-                return st2;
-            }
+            sift_pg_base::try_status!(st2);
             (*p).seg_fdocs += n;
             for (f, &sum_f) in sums.iter().enumerate().take(nf as usize) {
                 (*p).seg_fsum[f] += sum_f;
@@ -574,10 +572,10 @@ unsafe fn leaf_prob(p: *const CSiftPlan, l: *const CEvalLeaf, est: *mut CEstimat
 }
 
 unsafe fn node_prob(p: *const CSiftPlan, n: *const CEvalNode, est: *mut CEstimate) -> f64 {
-    // SAFETY: checks stack depth before recursing through plan tree.
-    unsafe { checked_call(|eb| pg_check_stack(eb)) };
-    // SAFETY: `p` and `n` are valid.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        checked_call(|eb| pg_check_stack(eb));
+
         match (*n).kind {
             EN_ALL => 1.0,
             EN_LEAF => leaf_prob(p, (*p).leaves.add((*n).leaf as usize), est),

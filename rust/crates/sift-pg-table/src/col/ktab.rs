@@ -151,7 +151,7 @@ const fn meas_rank(d: &SiftColDef) -> c_int {
     }
 }
 
-unsafe fn ktab_measures(s: &SiftColSchema, c: usize, meas: &mut [i16; SIFT_KTAB_MEAS]) -> c_int {
+fn ktab_measures(s: &SiftColSchema, c: usize, meas: &mut [i16; SIFT_KTAB_MEAS]) -> c_int {
     let ncols = s.ncols.max(0) as usize;
     // SAFETY: caller guarantees `s.cols` has `ncols` entries.
     let cols = unsafe { core::slice::from_raw_parts(s.cols, ncols) };
@@ -187,67 +187,57 @@ unsafe fn bits_any(bits: *const u64, n: u32) -> bool {
 }
 
 #[inline]
-unsafe fn usable(c: &SiftCPaggColC, nrows: u32) -> bool {
+fn usable(c: &SiftCPaggColC, nrows: u32) -> bool {
     // SAFETY: `c.ovf` covers `nrows` bits.
     c.ready && c.n == nrows && !unsafe { bits_any(c.ovf, nrows) }
 }
 
 unsafe fn grow_leaf(cx: *mut HostMemCtx, l: &mut KtLeaf) {
-    let new_cap = if l.cap > 0 { l.cap * 2 } else { 256 };
-    let bytes = (new_cap as usize) * core::mem::size_of::<KtGroup>();
-    let new_grp = if l.grp.is_null() {
-        // SAFETY: allocates in `cx`.
-        unsafe { host_alloc(cx, bytes, 8, true) }.cast::<KtGroup>()
-    } else {
-        // SAFETY: reallocates `l.grp` in its owning context `cx`.
-        let p = unsafe { host_realloc(l.grp.cast(), bytes) }.cast::<KtGroup>();
-        if !p.is_null() {
-            // SAFETY: zero-initializes the newly grown tail `l.cap..new_cap`.
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let new_cap = if l.cap > 0 { l.cap * 2 } else { 256 };
+        let bytes = (new_cap as usize) * core::mem::size_of::<KtGroup>();
+        let new_grp = if l.grp.is_null() {
+            host_alloc(cx, bytes, 8, true).cast::<KtGroup>()
+        } else {
+            let p = host_realloc(l.grp.cast(), bytes).cast::<KtGroup>();
+            if !p.is_null() {
                 ptr::write_bytes(p.add(l.cap as usize), 0, (new_cap - l.cap) as usize);
             }
+            p
+        };
+        if new_grp.is_null() {
+            return;
         }
-        p
-    };
-    if new_grp.is_null() {
-        return;
-    }
-    l.grp = new_grp;
-    l.cap = new_cap;
-    if !l.hg.is_null() {
-        // SAFETY: `l.hg` was allocated via `host_alloc`.
-        unsafe { host_free(l.hg) };
-    }
-    l.hsize = 2 * new_cap;
-    // SAFETY: allocates `l.hsize` u32s in `cx`.
-    let hg = unsafe {
-        host_alloc(
+        l.grp = new_grp;
+        l.cap = new_cap;
+        if !l.hg.is_null() {
+            host_free(l.hg);
+        }
+        l.hsize = 2 * new_cap;
+        let hg = host_alloc(
             cx,
             (l.hsize as usize) * core::mem::size_of::<u32>(),
             4,
             false,
         )
-    }
-    .cast::<u32>();
-    if hg.is_null() {
-        l.hg = ptr::null_mut();
-        return;
-    }
-    // SAFETY: `hg` has `l.hsize` writable u32s.
-    unsafe { ptr::write_bytes(hg, 0xFF, l.hsize as usize) };
-    l.hg = hg;
-    let mask = l.hsize - 1;
-    for g in 0..l.ng {
-        if g != l.nullg {
-            // SAFETY: `g < l.ng <= l.cap`.
-            let k = unsafe { (*l.grp.add(g as usize)).key };
-            let mut h = slot_of(k, mask);
-            // SAFETY: `h < l.hsize` and table load <= 0.5 so an empty slot exists.
-            while unsafe { *l.hg.add(h as usize) } != KT_NONE {
-                h = (h + 1) & mask;
+        .cast::<u32>();
+        if hg.is_null() {
+            l.hg = ptr::null_mut();
+            return;
+        }
+        ptr::write_bytes(hg, 0xFF, l.hsize as usize);
+        l.hg = hg;
+        let mask = l.hsize - 1;
+        for g in 0..l.ng {
+            if g != l.nullg {
+                let k = (*l.grp.add(g as usize)).key;
+                let mut h = slot_of(k, mask);
+                while *l.hg.add(h as usize) != KT_NONE {
+                    h = (h + 1) & mask;
+                }
+                *l.hg.add(h as usize) = g;
             }
-            // SAFETY: `h < l.hsize`.
-            unsafe { *l.hg.add(h as usize) = g };
         }
     }
 }
@@ -269,47 +259,40 @@ unsafe fn add_group(cx: *mut HostMemCtx, l: &mut KtLeaf) -> u32 {
 }
 
 unsafe fn group_of(cx: *mut HostMemCtx, l: &mut KtLeaf, isnull: bool, k: i64) -> *mut KtGroup {
-    if isnull {
-        if l.nullg == KT_NONE {
-            // SAFETY: `cx` is valid.
-            l.nullg = unsafe { add_group(cx, l) };
-            if l.nullg == KT_NONE {
-                return ptr::null_mut();
-            }
-        }
-        // SAFETY: `l.nullg < l.cap`.
-        return unsafe { l.grp.add(l.nullg as usize) };
-    }
-    let mut mask = l.hsize - 1;
-    let mut h = slot_of(k, mask);
-    loop {
-        // SAFETY: `h < l.hsize`.
-        let slot = unsafe { *l.hg.add(h as usize) };
-        if slot == KT_NONE {
-            break;
-        }
-        // SAFETY: `slot < l.ng <= l.cap`.
-        if unsafe { (*l.grp.add(slot as usize)).key } == k {
-            // SAFETY: `slot < l.cap`.
-            return unsafe { l.grp.add(slot as usize) };
-        }
-        h = (h + 1) & mask;
-    }
-    // SAFETY: `cx` is valid.
-    let g = unsafe { add_group(cx, l) };
-    if g == KT_NONE {
-        return ptr::null_mut();
-    }
-    // SAFETY: `g < l.cap`.
-    unsafe { (*l.grp.add(g as usize)).key = k };
-    mask = l.hsize - 1;
-    h = slot_of(k, mask);
-    // SAFETY: `h < l.hsize`.
-    while unsafe { *l.hg.add(h as usize) } != KT_NONE {
-        h = (h + 1) & mask;
-    }
-    // SAFETY: `h < l.hsize` and `g < l.cap`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        if isnull {
+            if l.nullg == KT_NONE {
+                l.nullg = add_group(cx, l);
+                if l.nullg == KT_NONE {
+                    return ptr::null_mut();
+                }
+            }
+            return l.grp.add(l.nullg as usize);
+        }
+        let mut mask = l.hsize - 1;
+        let mut h = slot_of(k, mask);
+        loop {
+            let slot = *l.hg.add(h as usize);
+            if slot == KT_NONE {
+                break;
+            }
+            if (*l.grp.add(slot as usize)).key == k {
+                return l.grp.add(slot as usize);
+            }
+            h = (h + 1) & mask;
+        }
+        let g = add_group(cx, l);
+        if g == KT_NONE {
+            return ptr::null_mut();
+        }
+        (*l.grp.add(g as usize)).key = k;
+        mask = l.hsize - 1;
+        h = slot_of(k, mask);
+        while *l.hg.add(h as usize) != KT_NONE {
+            h = (h + 1) & mask;
+        }
+
         *l.hg.add(h as usize) = g;
         l.grp.add(g as usize)
     }
@@ -323,7 +306,7 @@ fn live_meas(t: &SiftCKtab, l: &KtLeaf) -> c_int {
     nm
 }
 
-unsafe fn encode_leaf_blob(l: &KtLeaf, nm: c_int) -> Vec<u8> {
+fn encode_leaf_blob(l: &KtLeaf, nm: c_int) -> Vec<u8> {
     let nm_us = nm as usize;
     let mut sorted: Vec<KtGroup> = Vec::with_capacity(l.ng as usize);
     for g in 0..l.ng {
@@ -367,22 +350,22 @@ unsafe fn encode_leaf_blob(l: &KtLeaf, nm: c_int) -> Vec<u8> {
 /// `s` and `spec` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ktab_spec(s: *const SiftColSchema, spec: *mut SiftCPaggSpecHeadC) {
-    if s.is_null() || spec.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid `s` and `spec`.
-    // SAFETY: caller guarantees valid writable `spec`.
-    let (sr, sp) = unsafe { (&*s, &mut *spec) };
-    let ncols = (sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS);
-    for (c, col) in unsafe { sift_pg_base::guard::opt_slice(sr.cols, ncols) }
-        .iter()
-        .enumerate()
-    {
-        if sp.key_table && sp.set[c] && meas_leaf(col) {
-            // SAFETY: `sr` is valid.
-            sp.ktn[c] = unsafe { ktab_measures(sr, c, &mut sp.ktm[c]) } as u8;
-        } else {
-            sp.ktn[c] = 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || spec.is_null() {
+            return;
+        }
+        let (sr, sp) = (&*s, &mut *spec);
+        let ncols = (sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS);
+        for (c, col) in sift_pg_base::guard::opt_slice(sr.cols, ncols)
+            .iter()
+            .enumerate()
+        {
+            if sp.key_table && sp.set[c] && meas_leaf(col) {
+                sp.ktn[c] = ktab_measures(sr, c, &mut sp.ktm[c]) as u8;
+            } else {
+                sp.ktn[c] = 0;
+            }
         }
     }
 }
@@ -394,124 +377,107 @@ pub unsafe extern "C" fn sift_ktab_begin(
     key: *const bool,
     mcxt: *mut HostMemCtx,
 ) -> *mut SiftCKtab {
-    if s.is_null() || key.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: caller guarantees valid `s`.
-    let sr = unsafe { &*s };
-    let ncols = sr.ncols.max(0) as usize;
-    if ncols == 0 {
-        return ptr::null_mut();
-    }
-    // SAFETY: allocates `SiftCKtab` zeroed in `mcxt`.
-    let t_ptr =
-        unsafe { host_alloc(mcxt, core::mem::size_of::<SiftCKtab>(), 8, true) }.cast::<SiftCKtab>();
-    if t_ptr.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: allocates `ncols` `KtLeaf` entries zeroed in `mcxt`.
-    let leaves = unsafe { host_alloc(mcxt, ncols * core::mem::size_of::<KtLeaf>(), 8, true) }
-        .cast::<KtLeaf>();
-    if leaves.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `t_ptr` was just allocated.
-    let t = unsafe { &mut *t_ptr };
-    t.s = s;
-    t.cx = mcxt;
-    t.leaf = leaves;
-    t.nleaf = 0;
-
-    for c in 0..ncols.min(SIFT_COL_MAX_COLS) {
-        t.meas_ok[c] = true;
-        // SAFETY: `key` has `ncols` entries and `sr.cols` has `ncols` entries.
-        // SAFETY: `c < ncols`.
-        let (is_key, col) = unsafe { (*key.add(c), &*sr.cols.add(c)) };
-        if !is_key || !meas_leaf(col) {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || key.is_null() {
+            return ptr::null_mut();
         }
-        // SAFETY: `t.nleaf < ncols`.
-        let l = unsafe { &mut *leaves.add(t.nleaf as usize) };
-        l.leaf = c as c_int;
-        l.nullg = KT_NONE;
-        // SAFETY: `sr` is valid.
-        l.nm = unsafe { ktab_measures(sr, c, &mut l.meas) };
-        // SAFETY: `mcxt` is valid.
-        unsafe { grow_leaf(mcxt, l) };
-        t.nleaf += 1;
+        let sr = &*s;
+        let ncols = sr.ncols.max(0) as usize;
+        if ncols == 0 {
+            return ptr::null_mut();
+        }
+        let t_ptr =
+            host_alloc(mcxt, core::mem::size_of::<SiftCKtab>(), 8, true).cast::<SiftCKtab>();
+        if t_ptr.is_null() {
+            return ptr::null_mut();
+        }
+        let leaves =
+            host_alloc(mcxt, ncols * core::mem::size_of::<KtLeaf>(), 8, true).cast::<KtLeaf>();
+        if leaves.is_null() {
+            return ptr::null_mut();
+        }
+        let t = &mut *t_ptr;
+        t.s = s;
+        t.cx = mcxt;
+        t.leaf = leaves;
+        t.nleaf = 0;
+
+        for c in 0..ncols.min(SIFT_COL_MAX_COLS) {
+            t.meas_ok[c] = true;
+            let (is_key, col) = (*key.add(c), &*sr.cols.add(c));
+            if !is_key || !meas_leaf(col) {
+                continue;
+            }
+            let l = &mut *leaves.add(t.nleaf as usize);
+            l.leaf = c as c_int;
+            l.nullg = KT_NONE;
+            l.nm = ktab_measures(sr, c, &mut l.meas);
+            grow_leaf(mcxt, l);
+            t.nleaf += 1;
+        }
+        if t.nleaf > 0 { t_ptr } else { ptr::null_mut() }
     }
-    if t.nleaf > 0 { t_ptr } else { ptr::null_mut() }
 }
 
 /// # Safety
 /// `t` must be returned by `sift_ktab_begin`; `cols` must have `t.s.ncols` entries.
 pub unsafe extern "C" fn sift_ktab_add(t: *mut SiftCKtab, cols: *const SiftCPaggColC, nrows: u32) {
-    if t.is_null() || cols.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid `t`, `t.s`, and `cols`.
-    let tr = unsafe { &mut *t };
-    // SAFETY: `tr.s` is valid.
-    let sr = unsafe { &*tr.s };
-    let ncols = (sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS);
-    for (m, col_def) in unsafe { sift_pg_base::guard::opt_slice(sr.cols, ncols) }
-        .iter()
-        .enumerate()
-    {
-        // SAFETY: `m < ncols`.
-        let col_in = unsafe { &*cols.add(m) };
-        // SAFETY: `col_in` covers `nrows`.
-        if tr.meas_ok[m] && meas_leaf(col_def) && !unsafe { usable(col_in, nrows) } {
-            tr.meas_ok[m] = false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if t.is_null() || cols.is_null() {
+            return;
         }
-    }
-    for i in 0..(tr.nleaf as usize) {
-        // SAFETY: `i < tr.nleaf`.
-        let l = unsafe { &mut *tr.leaf.add(i) };
-        // SAFETY: `l.leaf < ncols`.
-        let kc = unsafe { &*cols.add(l.leaf as usize) };
-        let nm = live_meas(tr, l);
-        // SAFETY: `kc` covers `nrows`.
-        l.dead = l.dead || !unsafe { usable(kc, nrows) };
-        if l.dead {
-            continue;
-        }
-        for r in 0..nrows {
-            // SAFETY: `r < nrows`.
-            let isnull = unsafe { bit_test(kc.nulls, r) };
-            // SAFETY: `r < nrows`.
-            let key = unsafe { *kc.key.add(r as usize) };
-            // SAFETY: `tr.cx` is valid.
-            let g_ptr = unsafe { group_of(tr.cx, l, isnull, key) };
-            if g_ptr.is_null() {
-                l.dead = true;
-                break;
+        let tr = &mut *t;
+        let sr = &*tr.s;
+        let ncols = (sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS);
+        for (m, col_def) in sift_pg_base::guard::opt_slice(sr.cols, ncols)
+            .iter()
+            .enumerate()
+        {
+            let col_in = &*cols.add(m);
+            if tr.meas_ok[m] && meas_leaf(col_def) && !usable(col_in, nrows) {
+                tr.meas_ok[m] = false;
             }
-            // SAFETY: `g_ptr` is valid inside `l.grp`.
-            let g = unsafe { &mut *g_ptr };
-            g.cnt += 1;
-            for j in 0..(nm as usize) {
-                // SAFETY: `l.meas[j] < ncols`.
-                let mc = unsafe { &*cols.add(l.meas[j] as usize) };
-                // SAFETY: `r < nrows`.
-                if unsafe { bit_test(mc.nulls, r) } {
-                    continue;
+        }
+        for i in 0..(tr.nleaf as usize) {
+            let l = &mut *tr.leaf.add(i);
+            let kc = &*cols.add(l.leaf as usize);
+            let nm = live_meas(tr, l);
+            l.dead = l.dead || !usable(kc, nrows);
+            if l.dead {
+                continue;
+            }
+            for r in 0..nrows {
+                let isnull = bit_test(kc.nulls, r);
+                let key = *kc.key.add(r as usize);
+                let g_ptr = group_of(tr.cx, l, isnull, key);
+                if g_ptr.is_null() {
+                    l.dead = true;
+                    break;
                 }
-                // SAFETY: `r < nrows`.
-                let v = unsafe { *mc.key.add(r as usize) };
-                let x = &mut g.m[j];
-                let lo = x.sum[0];
-                x.sum[0] = lo.wrapping_add(v as u64);
-                let carry = u64::from(x.sum[0] < lo);
-                x.sum[1] = x.sum[1].wrapping_add((v >> 63) as u64).wrapping_add(carry);
-                if x.nn == 0 {
-                    x.mn = v;
-                    x.mx = v;
-                } else {
-                    x.mn = x.mn.min(v);
-                    x.mx = x.mx.max(v);
+                let g = &mut *g_ptr;
+                g.cnt += 1;
+                for j in 0..(nm as usize) {
+                    let mc = &*cols.add(l.meas[j] as usize);
+                    if bit_test(mc.nulls, r) {
+                        continue;
+                    }
+                    let v = *mc.key.add(r as usize);
+                    let x = &mut g.m[j];
+                    let lo = x.sum[0];
+                    x.sum[0] = lo.wrapping_add(v as u64);
+                    let carry = u64::from(x.sum[0] < lo);
+                    x.sum[1] = x.sum[1].wrapping_add((v >> 63) as u64).wrapping_add(carry);
+                    if x.nn == 0 {
+                        x.mn = v;
+                        x.mx = v;
+                    } else {
+                        x.mn = x.mn.min(v);
+                        x.mx = x.mx.max(v);
+                    }
+                    x.nn += 1;
                 }
-                x.nn += 1;
             }
         }
     }
@@ -520,29 +486,29 @@ pub unsafe extern "C" fn sift_ktab_add(t: *mut SiftCKtab, cols: *const SiftCPagg
 /// # Safety
 /// `t` must be valid; `out` must be a valid `StringInfo`.
 pub unsafe extern "C" fn sift_ktab_finish(t: *mut SiftCKtab, bytes: usize, out: *mut c_void) {
-    if t.is_null() || out.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid `t`.
-    let tr = unsafe { &*t };
-    let mut budget = (bytes / 1000) * SIFT_KTAB_PERMILLE;
-    for l in unsafe { sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf as usize) } {
-        let mut nm = live_meas(tr, l);
-        if l.dead || l.ng == 0 {
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if t.is_null() || out.is_null() {
+            return;
         }
-        while nm > 0 && blob_size(l.ng, nm as usize) > budget {
-            nm -= 1;
+        let tr = &*t;
+        let mut budget = (bytes / 1000) * SIFT_KTAB_PERMILLE;
+        for l in sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf as usize) {
+            let mut nm = live_meas(tr, l);
+            if l.dead || l.ng == 0 {
+                continue;
+            }
+            while nm > 0 && blob_size(l.ng, nm as usize) > budget {
+                nm -= 1;
+            }
+            let sz = blob_size(l.ng, nm as usize);
+            if sz > budget {
+                continue;
+            }
+            budget -= sz;
+            let blob = encode_leaf_blob(l, nm);
+            let _ = si_append(out, &blob);
         }
-        let sz = blob_size(l.ng, nm as usize);
-        if sz > budget {
-            continue;
-        }
-        budget -= sz;
-        // SAFETY: `l` is valid.
-        let blob = unsafe { encode_leaf_blob(l, nm) };
-        // SAFETY: `out` is a valid `StringInfo`.
-        let _ = unsafe { si_append(out, &blob) };
     }
 }
 
@@ -555,67 +521,62 @@ pub unsafe extern "C" fn sift_ktab_decode(
     cx: *mut HostMemCtx,
     out: *mut SiftCHistDimC,
 ) -> u32 {
-    if s.is_null() || p.is_null() || out.is_null() || (len as usize) < 16 {
-        return 0;
-    }
-    // SAFETY: caller guarantees valid `s` and `p[..len]`.
-    // SAFETY: `p` has `len` readable bytes.
-    let (sr, bytes) = unsafe { (&*s, core::slice::from_raw_parts(p, len as usize)) };
-    let h = KtHdr {
-        leaf: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
-        ng: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
-        nm: u16::from_le_bytes([bytes[8], bytes[9]]),
-        nullg: u16::from_le_bytes([bytes[10], bytes[11]]),
-        meas: [
-            i16::from_le_bytes([bytes[12], bytes[13]]),
-            i16::from_le_bytes([bytes[14], bytes[15]]),
-        ],
-    };
-    let nm = usize::from(h.nm);
-    if h.ng == 0
-        || h.ng > SIFT_KTAB_MAX_GROUPS
-        || nm > SIFT_KTAB_MEAS
-        || h.nullg > 1
-        || h.leaf >= (sr.ncols.max(0) as u32)
-    {
-        return 0;
-    }
-    // SAFETY: `h.leaf < sr.ncols`.
-    if !meas_leaf(unsafe { &*sr.cols.add(h.leaf as usize) }) {
-        return 0;
-    }
-    let size = blob_size(h.ng, nm);
-    if size > (len as usize) {
-        return 0;
-    }
-    for m in 0..SIFT_KTAB_MEAS {
-        if m < nm {
-            let ml = h.meas[m];
-            if ml < 0 || i32::from(ml) >= sr.ncols {
-                return 0;
-            }
-            // SAFETY: `ml` in `0..sr.ncols`.
-            if !meas_leaf(unsafe { &*sr.cols.add(ml as usize) }) {
-                return 0;
-            }
-        } else if h.meas[m] != 0 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() || p.is_null() || out.is_null() || (len as usize) < 16 {
             return 0;
         }
-    }
+        let (sr, bytes) = (&*s, core::slice::from_raw_parts(p, len as usize));
+        let h = KtHdr {
+            leaf: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
+            ng: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
+            nm: u16::from_le_bytes([bytes[8], bytes[9]]),
+            nullg: u16::from_le_bytes([bytes[10], bytes[11]]),
+            meas: [
+                i16::from_le_bytes([bytes[12], bytes[13]]),
+                i16::from_le_bytes([bytes[14], bytes[15]]),
+            ],
+        };
+        let nm = usize::from(h.nm);
+        if h.ng == 0
+            || h.ng > SIFT_KTAB_MAX_GROUPS
+            || nm > SIFT_KTAB_MEAS
+            || h.nullg > 1
+            || h.leaf >= (sr.ncols.max(0) as u32)
+        {
+            return 0;
+        }
+        if !meas_leaf(&*sr.cols.add(h.leaf as usize)) {
+            return 0;
+        }
+        let size = blob_size(h.ng, nm);
+        if size > (len as usize) {
+            return 0;
+        }
+        for m in 0..SIFT_KTAB_MEAS {
+            if m < nm {
+                let ml = h.meas[m];
+                if ml < 0 || i32::from(ml) >= sr.ncols {
+                    return 0;
+                }
+                if !meas_leaf(&*sr.cols.add(ml as usize)) {
+                    return 0;
+                }
+            } else if h.meas[m] != 0 {
+                return 0;
+            }
+        }
 
-    // SAFETY: zero-initializes `out`.
-    unsafe { ptr::write_bytes(out, 0, 1) };
-    // SAFETY: `out` is valid writable.
-    let dim = unsafe { &mut *out };
-    dim.leaf = h.leaf as c_int;
-    dim.ngroups = h.ng;
-    dim.has_null = h.nullg != 0;
-    dim.minmax = true;
-    dim.nmeas = nm as c_int;
+        ptr::write_bytes(out, 0, 1);
+        let dim = &mut *out;
+        dim.leaf = h.leaf as c_int;
+        dim.ngroups = h.ng;
+        dim.has_null = h.nullg != 0;
+        dim.minmax = true;
+        dim.nmeas = nm as c_int;
 
-    let ng_us = h.ng as usize;
-    // SAFETY: allocates decoded arrays in `cx`.
-    unsafe {
+        let ng_us = h.ng as usize;
+
         dim.key = host_alloc(cx, ng_us * 8, 8, false).cast::<i64>();
         dim.count = host_alloc(cx, ng_us * 4, 4, false).cast::<u32>();
         if dim.key.is_null() || dim.count.is_null() {
@@ -635,39 +596,36 @@ pub unsafe extern "C" fn sift_ktab_decode(
                 return 0;
             }
         }
-    }
 
-    let rec_sz = kt_rec_size(nm);
-    for i in 0..ng_us {
-        let off = 16 + i * rec_sz;
-        let rec = &bytes[off..off + rec_sz];
-        let gkey = i64::from_le_bytes([
-            rec[0], rec[1], rec[2], rec[3], rec[4], rec[5], rec[6], rec[7],
-        ]);
-        let gcnt = u32::from_le_bytes([rec[8], rec[9], rec[10], rec[11]]);
-        let gpad = u32::from_le_bytes([rec[12], rec[13], rec[14], rec[15]]);
-        // SAFETY: `i < ng_us` within allocated arrays.
-        unsafe {
+        let rec_sz = kt_rec_size(nm);
+        for i in 0..ng_us {
+            let off = 16 + i * rec_sz;
+            let rec = &bytes[off..off + rec_sz];
+            let gkey = i64::from_le_bytes([
+                rec[0], rec[1], rec[2], rec[3], rec[4], rec[5], rec[6], rec[7],
+            ]);
+            let gcnt = u32::from_le_bytes([rec[8], rec[9], rec[10], rec[11]]);
+            let gpad = u32::from_le_bytes([rec[12], rec[13], rec[14], rec[15]]);
+
             *dim.key.add(i) = gkey;
             *dim.count.add(i) = gcnt;
-        }
-        if gpad != 0 || (h.nullg != 0 && i == ng_us - 1 && gkey != 0) {
-            return 0;
-        }
-        for m in 0..nm {
-            let mo = 16 + m * 40;
-            let km = &rec[mo..mo + 40];
-            let nn = u32::from_le_bytes([km[0], km[1], km[2], km[3]]);
-            let pad = u32::from_le_bytes([km[4], km[5], km[6], km[7]]);
-            if pad != 0 {
+
+            if gpad != 0 || (h.nullg != 0 && i == ng_us - 1 && gkey != 0) {
                 return 0;
             }
-            let mn = le_i64(km, 8);
-            let mx = le_i64(km, 16);
-            let sum_lo = u64_at(km, 24);
-            let sum_hi = u64_at(km, 32);
-            // SAFETY: `i < ng_us` within allocated arrays.
-            unsafe {
+            for m in 0..nm {
+                let mo = 16 + m * 40;
+                let km = &rec[mo..mo + 40];
+                let nn = u32::from_le_bytes([km[0], km[1], km[2], km[3]]);
+                let pad = u32::from_le_bytes([km[4], km[5], km[6], km[7]]);
+                if pad != 0 {
+                    return 0;
+                }
+                let mn = le_i64(km, 8);
+                let mx = le_i64(km, 16);
+                let sum_lo = u64_at(km, 24);
+                let sum_hi = u64_at(km, 32);
+
                 *dim.nn[m].add(i) = nn;
                 *dim.sum[m].add(i) = SiftW128C {
                     lo: sum_lo,
@@ -676,64 +634,57 @@ pub unsafe extern "C" fn sift_ktab_decode(
                 *dim.min[m].add(i) = mn;
                 *dim.max[m].add(i) = mx;
             }
-        }
-        if i > 0 && i + usize::from(h.nullg) < ng_us {
-            // SAFETY: `i - 1 < ng_us`.
-            let prev = unsafe { *dim.key.add(i - 1) };
-            if gkey <= prev {
-                return 0;
+            if i > 0 && i + usize::from(h.nullg) < ng_us {
+                let prev = *dim.key.add(i - 1);
+                if gkey <= prev {
+                    return 0;
+                }
             }
         }
+        size as u32
     }
-    size as u32
 }
 
 /// # Safety
 /// `t` and `d` must be valid pointers.
 pub unsafe extern "C" fn sift_ktab_check(t: *const SiftCKtab, d: *const SiftCHistDimC) -> bool {
-    if t.is_null() || d.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `t` and `d`.
-    // SAFETY: caller guarantees valid `d`.
-    let (tr, dr) = unsafe { (&*t, &*d) };
-    let mut found: Option<&KtLeaf> = None;
-    for l in unsafe { sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf as usize) } {
-        if l.leaf == dr.leaf {
-            found = Some(l);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if t.is_null() || d.is_null() {
+            return false;
         }
-    }
-    let Some(l) = found else {
-        return false;
-    };
-    if l.dead || dr.nmeas < 0 || dr.nmeas > live_meas(tr, l) {
-        return false;
-    }
-    // SAFETY: `l` is valid.
-    let blob = unsafe { encode_leaf_blob(l, dr.nmeas) };
-    let mut e = core::mem::MaybeUninit::<SiftCHistDimC>::zeroed();
-    // SAFETY: `tr.s`, `blob`, `tr.cx`, and `e` are valid.
-    let used = unsafe {
-        sift_ktab_decode(
+        let (tr, dr) = (&*t, &*d);
+        let mut found: Option<&KtLeaf> = None;
+        for l in sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf as usize) {
+            if l.leaf == dr.leaf {
+                found = Some(l);
+            }
+        }
+        let Some(l) = found else {
+            return false;
+        };
+        if l.dead || dr.nmeas < 0 || dr.nmeas > live_meas(tr, l) {
+            return false;
+        }
+        let blob = encode_leaf_blob(l, dr.nmeas);
+        let mut e = core::mem::MaybeUninit::<SiftCHistDimC>::zeroed();
+        let used = sift_ktab_decode(
             tr.s,
             blob.as_ptr(),
             blob.len() as u32,
             tr.cx,
             e.as_mut_ptr(),
-        )
-    };
-    if used as usize != blob.len() {
-        return false;
-    }
-    // SAFETY: `sift_ktab_decode` succeeded and initialized `e`.
-    let er = unsafe { e.assume_init() };
-    if er.ngroups != dr.ngroups || er.has_null != dr.has_null {
-        return false;
-    }
-    let ng = er.ngroups as usize;
-    let nm = dr.nmeas as usize;
-    // SAFETY: decoded and stored arrays hold `ng` elements.
-    unsafe {
+        );
+        if used as usize != blob.len() {
+            return false;
+        }
+        let er = e.assume_init();
+        if er.ngroups != dr.ngroups || er.has_null != dr.has_null {
+            return false;
+        }
+        let ng = er.ngroups as usize;
+        let nm = dr.nmeas as usize;
+
         if core::slice::from_raw_parts(er.key, ng) != core::slice::from_raw_parts(dr.key, ng)
             || core::slice::from_raw_parts(er.count, ng)
                 != core::slice::from_raw_parts(dr.count, ng)
@@ -754,6 +705,7 @@ pub unsafe extern "C" fn sift_ktab_check(t: *const SiftCKtab, d: *const SiftCHis
                 return false;
             }
         }
+
+        true
     }
-    true
 }

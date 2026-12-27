@@ -376,23 +376,22 @@ pub(crate) unsafe fn sift_derived_precheck_tail_pinned(
     check_idx_out: *mut c_int,
     ncheck_out: &mut c_int,
 ) -> bool {
-    let nr = nrecs.max(0) as usize;
-    // SAFETY: slices cover declared lengths.
-    let (db, rg, rh) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let nr = nrecs.max(0) as usize;
+        let (db, rg, rh) = (
             opt_slice(dir_blocks, ndir.max(0) as usize),
             opt_slice(rec_gens, nr),
             opt_slice(rec_hdrs, nr),
-        )
-    };
-    let res = precheck_tail_pinned(derived_state, db, rg, rh, cut);
-    // SAFETY: outputs are writable and `check_idx_out` covers `nr >= res.check_indices.len()`.
-    unsafe {
+        );
+        let res = precheck_tail_pinned(derived_state, db, rg, rh, cut);
+
         let co = opt_slice_mut(check_idx_out, res.check_indices.len());
         for (dst, &idx) in co.iter_mut().zip(res.check_indices.iter()) {
             *dst = idx as c_int;
         }
         *ncheck_out = res.check_indices.len() as c_int;
+
+        res.already_pinned
     }
-    res.already_pinned
 }

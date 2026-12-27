@@ -90,15 +90,15 @@ pub unsafe extern "C" fn sift_match_page_next(
     word: *mut c_int,
     key: *mut u64,
 ) -> bool {
-    // SAFETY: caller guarantees valid pointers.
-    // SAFETY: caller guarantees valid `word` pointer.
-    let (pm_ref, w_ref) = unsafe { (&mut *pm, &mut *word) };
-    if let Some(k) = hybrid_match_page_next(&mut pm_ref.offmask, pm_ref.blk, w_ref) {
-        // SAFETY: `key` is writable.
-        unsafe { *key = k };
-        true
-    } else {
-        false
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (pm_ref, w_ref) = (&mut *pm, &mut *word);
+        if let Some(k) = hybrid_match_page_next(&mut pm_ref.offmask, pm_ref.blk, w_ref) {
+            *key = k;
+            true
+        } else {
+            false
+        }
     }
 }
 
@@ -128,22 +128,22 @@ pub unsafe fn match_keys_next_impl(
     key: *mut u64,
     score: *mut f32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: output pointer is writable.
-    unsafe { *score = 0.0 };
-    // SAFETY: `mk` is valid.
-    let mk_ref = unsafe { &mut *mk };
-    loop {
-        if let Some(k) =
-            hybrid_match_page_next(&mut mk_ref.pm.offmask, mk_ref.pm.blk, &mut mk_ref.word)
-        {
-            // SAFETY: output pointer is writable.
-            unsafe { *key = k };
-            return Ok(true);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *score = 0.0;
+        let mk_ref = &mut *mk;
+        loop {
+            if let Some(k) =
+                hybrid_match_page_next(&mut mk_ref.pm.offmask, mk_ref.pm.blk, &mut mk_ref.word)
+            {
+                *key = k;
+                return Ok(true);
+            }
+            if !iter_next_page(mk_ref.it, &mut mk_ref.pm)? {
+                return Ok(false);
+            }
+            mk_ref.word = 0;
         }
-        if !iter_next_page(mk_ref.it, &mut mk_ref.pm)? {
-            return Ok(false);
-        }
-        mk_ref.word = 0;
     }
 }
 
@@ -370,47 +370,45 @@ pub unsafe fn hybrid_eval_string_core(
     col_op_out: &mut u32,
     nvals_out: &mut c_int,
 ) -> c_int {
-    let n = len as usize;
-    let src_s = if n == 0 || src.is_null() {
-        &[]
-    } else {
-        // SAFETY: `src` is valid for `n` bytes.
-        unsafe { slice::from_raw_parts(src.cast::<u8>(), n) }
-    };
-    let dst_s = if n == 0 {
-        &mut []
-    } else {
-        // SAFETY: `dst` is writable for `n` bytes.
-        unsafe { slice::from_raw_parts_mut(dst.cast::<u8>(), n) }
-    };
-    if fold {
-        hybrid_ascii_lower(src_s, dst_s);
-    } else if n > 0 {
-        dst_s.copy_from_slice(src_s);
-    }
-    let mut litlen = len;
-    let shape = if !is_ieq {
-        // SAFETY: `sift_like_parse` parses in-place without PG throws.
-        (unsafe {
-            crate::hooks::sift_like_parse(dst.cast::<u8>(), len, dst.cast::<u8>(), &mut litlen)
-        }) as u32
-    } else {
-        sift_planner::hybrid_scan::SIFT_LIKE_EQUAL
-    };
-    let lit_slice = if litlen == 0 {
-        &[]
-    } else {
-        // SAFETY: `litlen <= len`, within `dst`.
-        unsafe { slice::from_raw_parts(dst.cast::<u8>(), litlen as usize) }
-    };
-    *litlen_out = litlen;
-    match hybrid_classify_string_lit(is_ieq, fold, shape, lit_slice) {
-        HybridStringVerdict::ToHeap => 1,
-        HybridStringVerdict::Unsat => 2,
-        HybridStringVerdict::Pred { col_op, nvals } => {
-            *col_op_out = col_op;
-            *nvals_out = nvals;
-            0
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = len as usize;
+        let src_s = if n == 0 || src.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(src.cast::<u8>(), n)
+        };
+        let dst_s = if n == 0 {
+            &mut []
+        } else {
+            slice::from_raw_parts_mut(dst.cast::<u8>(), n)
+        };
+        if fold {
+            hybrid_ascii_lower(src_s, dst_s);
+        } else if n > 0 {
+            dst_s.copy_from_slice(src_s);
+        }
+        let mut litlen = len;
+        let shape = if !is_ieq {
+            (crate::hooks::sift_like_parse(dst.cast::<u8>(), len, dst.cast::<u8>(), &mut litlen))
+                as u32
+        } else {
+            sift_planner::hybrid_scan::SIFT_LIKE_EQUAL
+        };
+        let lit_slice = if litlen == 0 {
+            &[]
+        } else {
+            slice::from_raw_parts(dst.cast::<u8>(), litlen as usize)
+        };
+        *litlen_out = litlen;
+        match hybrid_classify_string_lit(is_ieq, fold, shape, lit_slice) {
+            HybridStringVerdict::ToHeap => 1,
+            HybridStringVerdict::Unsat => 2,
+            HybridStringVerdict::Pred { col_op, nvals } => {
+                *col_op_out = col_op;
+                *nvals_out = nvals;
+                0
+            }
         }
     }
 }

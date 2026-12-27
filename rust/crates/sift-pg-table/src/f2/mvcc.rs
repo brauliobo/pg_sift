@@ -235,23 +235,22 @@ pub unsafe fn sift_rs_tbl_f2_filter_page(
     pdel_slot: &mut *mut c_void,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let mut pdel_ptr = *pdel_slot;
-    if pdel_ptr.is_null() {
-        let boxed = Box::into_raw(Box::new(SiftTblPagePdelRs::default())).cast::<c_void>();
-        // SAFETY: registers cleanup callback on `cx` inside `SIFT_HOST_TRY`.
-        let st = unsafe {
-            crate::types::sift_host_mcxt_register_cb(cx, page_pdel_reset_cb, boxed, &mut eb)
-        };
-        if st != SiftStatus::Ok {
-            // SAFETY: cleanup not registered, reclaim immediately.
-            unsafe { drop(Box::from_raw(boxed.cast::<SiftTblPagePdelRs>())) };
-            return Err(err_from_buf(st, &eb));
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let mut pdel_ptr = *pdel_slot;
+        if pdel_ptr.is_null() {
+            let boxed = Box::into_raw(Box::new(SiftTblPagePdelRs::default())).cast::<c_void>();
+            let st =
+                crate::types::sift_host_mcxt_register_cb(cx, page_pdel_reset_cb, boxed, &mut eb);
+            if st != SiftStatus::Ok {
+                drop(Box::from_raw(boxed.cast::<SiftTblPagePdelRs>()));
+                return Err(err_from_buf(st, &eb));
+            }
+            pdel_ptr = boxed;
+            *pdel_slot = pdel_ptr;
         }
-        pdel_ptr = boxed;
-        *pdel_slot = pdel_ptr;
+        filter_page_visit_try(vis, vblock, offmask, pdel_ptr, cx)?;
+        Ok(())
     }
-    // SAFETY: visits granules overlapping `vblock` and filters `offmask` inside `SIFT_HOST_TRY`.
-    unsafe { filter_page_visit_try(vis, vblock, offmask, pdel_ptr, cx) }?;
-    Ok(())
 }

@@ -64,7 +64,7 @@ unsafe fn varlena_size_any(p: *const u8) -> usize {
 }
 
 #[inline]
-unsafe fn varlena_is_extended(p: &u8) -> bool {
+fn varlena_is_extended(p: &u8) -> bool {
     let b0 = *p;
     (b0 & 1) != 0 || (b0 & 2) != 0
 }
@@ -94,7 +94,7 @@ unsafe fn dyn_decode_jsonb(
     let mut r = SiftF2StorReq::default()
         .with_i32s([12, 0])
         .p(0, jbuf.as_mut_ptr());
-    let res = unsafe { st_op_res(4, &mut r) };
+    let res = st_op_res(4, &mut r);
     unsafe { sift_r3_mcxt_switch(scratch) };
     res?;
     Ok(r.p[1])
@@ -113,9 +113,9 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
         let ri = unsafe { stor_rel_info(rel, ptr::null_mut()) };
         let is_index = ri.i32s[2] == RELKIND_INDEX;
         let mut chk = SiftF2StorReq::default().with_i32s([9]).p(0, rel);
-        unsafe { st_fast(1, &mut chk) };
+        st_fast(1, &mut chk);
         let mut idx_chk = SiftF2StorReq::default().with_i32s([5, 5]).p(0, rel);
-        unsafe { st_fast(1, &mut idx_chk) };
+        st_fast(1, &mut idx_chk);
         if is_index {
             if idx_chk.i32s[1] == 0 {
                 return Ok(());
@@ -378,80 +378,79 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
     incomplete: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let (gd, b_rs) = unsafe { (&*gd_ptr.cast::<CGranuleDesc>(), *(b.cast::<*mut c_void>())) };
-        let mut tags = vec![0u8; SIFT_GRANULE_ROWS];
-        let mut jbuf: Vec<u8> = Vec::new();
-        unsafe { sift_r3_mcxt_switch(row_cx) };
-        let mut v = unsafe { core::mem::zeroed::<CGranuleView>() };
-        host_try(|eb| unsafe {
-            if has_dicts {
-                crate::guard::run_ffi(eb, || {
-                    sift_rs_granule_open_part(
-                        rel,
-                        tmp_part.cast(),
-                        rec,
-                        data_len,
-                        gd_ptr.cast(),
-                        &mut v,
-                    )
-                })
-            } else {
-                crate::guard::run_ffi(eb, || {
-                    sift_rs_granule_open(rec, data_len, gd_ptr.cast(), &mut v)
-                })
-            }
-        })?;
-        let empty_str = CStrCell {
-            p: ptr::null(),
-            len: 0,
-            isnull: true,
-        };
-        if probe.is_index {
-            let mut nelems: c_int = 0;
-            unsafe { sift_rs_granule_chunk_len(&v, probe.key_col, &mut nelems) }?;
-            let mut val_nelems: c_int = 0;
-            unsafe { sift_rs_granule_chunk_len(&v, probe.val_col, &mut val_nelems) }?;
-            let mut elem_off: u32 = 0;
-            if nelems < 0 || nelems != val_nelems {
-                unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let res = (|| -> Result<(), SiftError> {
+            let (gd, b_rs) = (&*gd_ptr.cast::<CGranuleDesc>(), *(b.cast::<*mut c_void>()));
+            let mut tags = vec![0u8; SIFT_GRANULE_ROWS];
+            let mut jbuf: Vec<u8> = Vec::new();
+            sift_r3_mcxt_switch(row_cx);
+            let mut v = core::mem::zeroed::<CGranuleView>();
+            host_try(|eb| {
+                if has_dicts {
+                    crate::guard::run_ffi(eb, || {
+                        sift_rs_granule_open_part(
+                            rel,
+                            tmp_part.cast(),
+                            rec,
+                            data_len,
+                            gd_ptr.cast(),
+                            &mut v,
+                        )
+                    })
+                } else {
+                    crate::guard::run_ffi(eb, || {
+                        sift_rs_granule_open(rec, data_len, gd_ptr.cast(), &mut v)
+                    })
+                }
+            })?;
+            let empty_str = CStrCell {
+                p: ptr::null(),
+                len: 0,
+                isnull: true,
+            };
+            if probe.is_index {
+                let mut nelems: c_int = 0;
+                sift_rs_granule_chunk_len(&v, probe.key_col, &mut nelems)?;
+                let mut val_nelems: c_int = 0;
+                sift_rs_granule_chunk_len(&v, probe.val_col, &mut val_nelems)?;
+                let mut elem_off: u32 = 0;
+                if nelems < 0 || nelems != val_nelems {
                     sift_r3_mcxt_switch(scratch);
                     *incomplete = true;
+
+                    return Ok(());
                 }
-                return Ok(());
-            }
-            let ne = nelems as usize;
-            let mut g_cnt = vec![0i64; SIFT_GRANULE_ROWS];
-            let mut g_null = vec![false; SIFT_GRANULE_ROWS];
-            let mut key_cells = vec![empty_str; ne];
-            let mut val_tags = vec![0u8; ne];
-            let mut val_ints = if ne > 0 && probe.val_kind == SIFT_CELL_INT as i32 {
-                vec![0i64; ne]
-            } else {
-                Vec::new()
-            };
-            let mut val_f8s = if ne > 0 && probe.val_kind == SIFT_CELL_F8 as i32 {
-                vec![0.0f64; ne]
-            } else {
-                Vec::new()
-            };
-            let mut val_strs = if ne > 0 && probe.val_kind == SIFT_CELL_STR as i32 {
-                vec![empty_str; ne]
-            } else {
-                Vec::new()
-            };
-            let mut val_null = if ne > 0 && probe.val_kind != SIFT_CELL_STR as i32 {
-                vec![false; ne]
-            } else {
-                Vec::new()
-            };
-            let mut ntags: c_int = 0;
-            unsafe {
-                sift_rs_granule_ints(&v, probe.group_col, g_cnt.as_mut_ptr(), g_null.as_mut_ptr())
-            }?;
-            unsafe { sift_rs_granule_tags(&v, probe.group_col, tags.as_mut_ptr(), &mut ntags) }?;
-            if ne > 0 {
-                unsafe {
+                let ne = nelems as usize;
+                let mut g_cnt = vec![0i64; SIFT_GRANULE_ROWS];
+                let mut g_null = vec![false; SIFT_GRANULE_ROWS];
+                let mut key_cells = vec![empty_str; ne];
+                let mut val_tags = vec![0u8; ne];
+                let mut val_ints = if ne > 0 && probe.val_kind == SIFT_CELL_INT as i32 {
+                    vec![0i64; ne]
+                } else {
+                    Vec::new()
+                };
+                let mut val_f8s = if ne > 0 && probe.val_kind == SIFT_CELL_F8 as i32 {
+                    vec![0.0f64; ne]
+                } else {
+                    Vec::new()
+                };
+                let mut val_strs = if ne > 0 && probe.val_kind == SIFT_CELL_STR as i32 {
+                    vec![empty_str; ne]
+                } else {
+                    Vec::new()
+                };
+                let mut val_null = if ne > 0 && probe.val_kind != SIFT_CELL_STR as i32 {
+                    vec![false; ne]
+                } else {
+                    Vec::new()
+                };
+                let mut ntags: c_int = 0;
+
+                sift_rs_granule_ints(&v, probe.group_col, g_cnt.as_mut_ptr(), g_null.as_mut_ptr())?;
+                sift_rs_granule_tags(&v, probe.group_col, tags.as_mut_ptr(), &mut ntags)?;
+                if ne > 0 {
                     sift_rs_granule_strs_range(
                         &v,
                         probe.key_col,
@@ -459,31 +458,24 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                         nelems,
                         true,
                         key_cells.as_mut_ptr(),
-                    )
-                }?;
-                unsafe {
-                    sift_rs_granule_tags(&v, probe.val_col, val_tags.as_mut_ptr(), &mut ntags)
-                }?;
-                if probe.val_kind == SIFT_CELL_INT as i32 {
-                    unsafe {
+                    )?;
+
+                    sift_rs_granule_tags(&v, probe.val_col, val_tags.as_mut_ptr(), &mut ntags)?;
+                    if probe.val_kind == SIFT_CELL_INT as i32 {
                         sift_rs_granule_ints(
                             &v,
                             probe.val_col,
                             val_ints.as_mut_ptr(),
                             val_null.as_mut_ptr(),
-                        )
-                    }?;
-                } else if probe.val_kind == SIFT_CELL_F8 as i32 {
-                    unsafe {
+                        )?;
+                    } else if probe.val_kind == SIFT_CELL_F8 as i32 {
                         sift_rs_granule_f8(
                             &v,
                             probe.val_col,
                             val_f8s.as_mut_ptr(),
                             val_null.as_mut_ptr(),
-                        )
-                    }?;
-                } else {
-                    unsafe {
+                        )?;
+                    } else {
                         sift_rs_granule_strs_range(
                             &v,
                             probe.val_col,
@@ -491,62 +483,56 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                             nelems,
                             true,
                             val_strs.as_mut_ptr(),
-                        )
-                    }?;
+                        )?;
+                    }
                 }
-            }
-            unsafe { sift_r3_mcxt_switch(scratch) };
-            for row in 0..usize::from(gd.nrows) {
-                if *incomplete {
-                    break;
-                }
-                if g_null[row] {
-                    if tags[row] == SIFT_COLTAG_OBJECT {
-                        let jb = unsafe {
-                            dyn_read_exc_jsonb(
+                sift_r3_mcxt_switch(scratch);
+                for row in 0..usize::from(gd.nrows) {
+                    if *incomplete {
+                        break;
+                    }
+                    if g_null[row] {
+                        if tags[row] == SIFT_COLTAG_OBJECT {
+                            let jb = dyn_read_exc_jsonb(
                                 &v,
                                 probe.group_col,
                                 row as c_int,
                                 &mut jbuf,
                                 row_cx,
                                 scratch,
-                            )?
-                        };
-                        if jb.is_null() {
-                            *incomplete = true;
-                            break;
-                        }
-                        let mut ar = st_req(12, 5, b, jb);
-                        unsafe { st_op_res(4, &mut ar)? };
-                        *non_empty += 1;
-                    } else {
-                        unsafe {
+                            )?;
+                            if jb.is_null() {
+                                *incomplete = true;
+                                break;
+                            }
+                            let mut ar = st_req(12, 5, b, jb);
+                            st_op_res(4, &mut ar)?;
+                            *non_empty += 1;
+                        } else {
                             sift_rs_dyn_builder_begin_row(b_rs);
                             sift_rs_dyn_builder_end_row(b_rs);
                         }
+                        continue;
                     }
-                    continue;
-                }
-                if g_cnt[row] < 0 || elem_off + (g_cnt[row] as u32) > nelems as u32 {
-                    *incomplete = true;
-                    break;
-                }
-                let cnt = g_cnt[row] as u32;
-                unsafe { sift_rs_dyn_builder_begin_row(b_rs) };
-                for e in (elem_off as usize)..((elem_off + cnt) as usize) {
-                    let ks = key_cells[e].p;
-                    let kl = key_cells[e].len;
-                    if ks.is_null() {
+                    if g_cnt[row] < 0 || elem_off + (g_cnt[row] as u32) > nelems as u32 {
                         *incomplete = true;
                         break;
                     }
-                    let vnull = if probe.val_kind == SIFT_CELL_STR as i32 {
-                        val_strs[e].p.is_null()
-                    } else {
-                        val_null[e]
-                    };
-                    if !vnull {
-                        unsafe {
+                    let cnt = g_cnt[row] as u32;
+                    sift_rs_dyn_builder_begin_row(b_rs);
+                    for e in (elem_off as usize)..((elem_off + cnt) as usize) {
+                        let ks = key_cells[e].p;
+                        let kl = key_cells[e].len;
+                        if ks.is_null() {
+                            *incomplete = true;
+                            break;
+                        }
+                        let vnull = if probe.val_kind == SIFT_CELL_STR as i32 {
+                            val_strs[e].p.is_null()
+                        } else {
+                            val_null[e]
+                        };
+                        if !vnull {
                             if probe.val_kind == SIFT_CELL_INT as i32 {
                                 if probe.val_is_bool {
                                     sift_rs_dyn_builder_put_bool(b_rs, ks, kl, val_ints[e] != 0);
@@ -564,41 +550,38 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                                     val_strs[e].len,
                                 );
                             }
-                        }
-                    } else if val_tags[e] == SIFT_COLTAG_JNULL {
-                        unsafe { sift_rs_dyn_builder_put_null(b_rs, ks, kl) };
-                    } else if val_tags[e] != 0 {
-                        let jb = unsafe {
-                            dyn_read_exc_jsonb(
+                        } else if val_tags[e] == SIFT_COLTAG_JNULL {
+                            sift_rs_dyn_builder_put_null(b_rs, ks, kl);
+                        } else if val_tags[e] != 0 {
+                            let jb = dyn_read_exc_jsonb(
                                 &v,
                                 probe.val_col,
                                 e as c_int,
                                 &mut jbuf,
                                 row_cx,
                                 scratch,
-                            )?
-                        };
-                        if jb.is_null() {
-                            *incomplete = true;
-                            break;
+                            )?;
+                            if jb.is_null() {
+                                *incomplete = true;
+                                break;
+                            }
+                            let mut pr = SiftF2StorReq::default()
+                                .with_i32s([13])
+                                .ptrs((b, jb, ks.cast_mut()))
+                                .with_u32s([kl]);
+                            st_op_res(4, &mut pr)?;
                         }
-                        let mut pr = SiftF2StorReq::default()
-                            .with_i32s([13])
-                            .ptrs((b, jb, ks.cast_mut()))
-                            .with_u32s([kl]);
-                        unsafe { st_op_res(4, &mut pr)? };
                     }
+                    sift_rs_dyn_builder_end_row(b_rs);
+                    if cnt > 0 {
+                        *non_empty += 1;
+                    }
+                    elem_off += cnt;
                 }
-                unsafe { sift_rs_dyn_builder_end_row(b_rs) };
-                if cnt > 0 {
-                    *non_empty += 1;
-                }
-                elem_off += cnt;
-            }
-        } else {
-            let mut ntags: c_int = 0;
-            let mut cells = vec![empty_str; SIFT_GRANULE_ROWS];
-            unsafe {
+            } else {
+                let mut ntags: c_int = 0;
+                let mut cells = vec![empty_str; SIFT_GRANULE_ROWS];
+
                 sift_rs_granule_strs_range(
                     &v,
                     probe.jsonb_col,
@@ -606,17 +589,15 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                     c_int::from(gd.nrows),
                     true,
                     cells.as_mut_ptr(),
-                )
-            }?;
-            unsafe { sift_rs_granule_tags(&v, probe.jsonb_col, tags.as_mut_ptr(), &mut ntags) }?;
-            unsafe { sift_r3_mcxt_switch(scratch) };
-            for row in 0..usize::from(gd.nrows) {
-                if tags[row] == SIFT_COLTAG_WIDE_BLOB && probe.has_wide_blob_reader {
-                    let mut er: CExcReader = unsafe { core::mem::zeroed() };
-                    let mut rlen: u32 = 0;
-                    let mut rref = ptr::null();
-                    let wres = unsafe {
-                        sift_rs_granule_exc_payload_in(
+                )?;
+                sift_rs_granule_tags(&v, probe.jsonb_col, tags.as_mut_ptr(), &mut ntags)?;
+                sift_r3_mcxt_switch(scratch);
+                for row in 0..usize::from(gd.nrows) {
+                    if tags[row] == SIFT_COLTAG_WIDE_BLOB && probe.has_wide_blob_reader {
+                        let mut er: CExcReader = core::mem::zeroed();
+                        let mut rlen: u32 = 0;
+                        let mut rref = ptr::null();
+                        let wres = sift_rs_granule_exc_payload_in(
                             &v,
                             probe.jsonb_col,
                             row as c_int,
@@ -624,45 +605,47 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                             &mut rlen,
                             &mut rref,
                         )
-                    }
-                    .and_then(|()| -> Result<bool, SiftError> {
-                        if !rref.is_null() && rlen > 0 {
-                            let mut wr = st_req(4, 0, rel.cast(), probe.store.cast());
-                            wr.p[2] = rref.cast_mut().cast();
-                            wr.p[3] = row_cx.cast();
-                            wr.u32s[0] = rlen;
-                            unsafe { st_op_res(3, &mut wr)? };
-                            let mut jr =
-                                st_req(12, 0, wr.u64s[0] as usize as *mut c_void, ptr::null_mut());
-                            unsafe { st_op_res(4, &mut jr)? };
-                            let mut ar = st_req(12, 5, b, jr.p[1]);
-                            unsafe { st_op_res(4, &mut ar)? };
-                            *non_empty += 1;
-                            return Ok(true);
+                        .and_then(|()| -> Result<bool, SiftError> {
+                            if !rref.is_null() && rlen > 0 {
+                                let mut wr = st_req(4, 0, rel.cast(), probe.store.cast());
+                                wr.p[2] = rref.cast_mut().cast();
+                                wr.p[3] = row_cx.cast();
+                                wr.u32s[0] = rlen;
+                                st_op_res(3, &mut wr)?;
+                                let mut jr = st_req(
+                                    12,
+                                    0,
+                                    wr.u64s[0] as usize as *mut c_void,
+                                    ptr::null_mut(),
+                                );
+                                st_op_res(4, &mut jr)?;
+                                let mut ar = st_req(12, 5, b, jr.p[1]);
+                                st_op_res(4, &mut ar)?;
+                                *non_empty += 1;
+                                return Ok(true);
+                            }
+                            Ok(false)
+                        });
+                        sift_exc_reader_close(&mut er);
+                        if wres? {
+                            continue;
                         }
-                        Ok(false)
-                    });
-                    unsafe { sift_exc_reader_close(&mut er) };
-                    if wres? {
+                    }
+                    let jb =
+                        dyn_decode_jsonb(cells[row].p, cells[row].len, &mut jbuf, row_cx, scratch)?;
+                    if !jb.is_null() {
+                        let mut ar = st_req(12, 5, b, jb);
+                        st_op_res(4, &mut ar)?;
+                        *non_empty += 1;
                         continue;
                     }
-                }
-                let jb = unsafe {
-                    dyn_decode_jsonb(cells[row].p, cells[row].len, &mut jbuf, row_cx, scratch)?
-                };
-                if !jb.is_null() {
-                    let mut ar = st_req(12, 5, b, jb);
-                    unsafe { st_op_res(4, &mut ar)? };
-                    *non_empty += 1;
-                    continue;
-                }
-                unsafe {
+
                     sift_rs_dyn_builder_begin_row(b_rs);
                     sift_rs_dyn_builder_end_row(b_rs);
                 }
             }
-        }
-        Ok(())
-    })();
-    unsafe { unit_to_status(res, err) }
+            Ok(())
+        })();
+        unit_to_status(res, err)
+    }
 }

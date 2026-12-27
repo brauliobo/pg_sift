@@ -26,9 +26,7 @@ pub unsafe fn sift_rs_two_i64_exact_f64(val: i64, out: *mut f64) -> bool {
         return false;
     }
     // SAFETY: `out` is writable.
-    unsafe {
-        *out = v;
-    }
+    unsafe { *out = v };
     true
 }
 

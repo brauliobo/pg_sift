@@ -274,9 +274,7 @@ pub(crate) unsafe fn sift_preagg_cd_serialize(
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         *len = 0;
-        if !has_delta.is_null() {
-            *has_delta = false;
-        }
+        sift_pg_base::guard::write_opt(has_delta, false);
         if ng == 0 || (digests.is_null() && dv.is_null()) {
             return ptr::null_mut();
         }
@@ -297,9 +295,7 @@ pub(crate) unsafe fn sift_preagg_cd_serialize(
                 digests, dv_ndead, dv_gen, dv_settled, ng, entries, &mut count, has_delta,
             )
         });
-        if !dv_ndead.is_null() {
-            sift_host_free(dv_ndead);
-        }
+        sift_pg_base::guard::free_opt(dv_ndead);
         let sec = if count > 0 {
             sift_granule_state_serialize(entries, count, SIFT_GSTATE_HDR_APPLIED, len)
         } else {
@@ -406,9 +402,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_source_aligned(
                         }
                     }
                 }
-                if !hdr.is_null() {
-                    sift_host_free(hdr);
-                }
+                sift_pg_base::guard::free_opt(hdr);
                 if !ok {
                     return false;
                 }
@@ -528,9 +522,7 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
                 break;
             }
         }
-        if !applied_gs.is_null() {
-            sift_host_free(applied_gs);
-        }
+        sift_pg_base::guard::free_opt(applied_gs);
         ok
     }
 }

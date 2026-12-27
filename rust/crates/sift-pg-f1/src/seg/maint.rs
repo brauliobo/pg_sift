@@ -69,71 +69,56 @@ pub(crate) unsafe fn decode_unit_impl(
     freeze: *const c_void,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` is valid and properly aligned per caller contract.
-    let s = unsafe { &*seg };
-    // SAFETY: `s.sbdir.add` is valid and properly aligned per caller contract.
-    // SAFETY: `s.schema` is valid and non-null per caller contract.
-    let (r, ncols) = unsafe { (&*s.sbdir.add(u as usize), (*s.schema).ncols as usize) };
-    // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-    let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `unit_dirty_impl`.
-    let dirty = unsafe { unit_dirty_impl(seg, u)? };
-    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*seg;
+        let (r, ncols) = (&*s.sbdir.add(u as usize), (*s.schema).ncols as usize);
+        let mut v: SiftCUnitViewC = core::mem::zeroed();
+        let dirty = unit_dirty_impl(seg, u)?;
+        let mut eb = SiftErrBuf::zeroed();
 
-    if want.is_null() {
-        let mut len = 0u32;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_impl`.
-        let rec = unsafe { cseg_unit_impl(seg, u, &mut len)? };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cunit_parse`.
-        if !unsafe { sift_cunit_parse(rec, len, s.schema, &mut v) } || v.nrows != r.nrows {
+        if want.is_null() {
+            let mut len = 0u32;
+            let rec = cseg_unit_impl(seg, u, &mut len)?;
+            if !sift_cunit_parse(rec, len, s.schema, &mut v) || v.nrows != r.nrows {
+                return Err(seg_corrupt(format!(
+                    "Unit {u} (SB {}) does not parse.",
+                    r.id
+                )));
+            }
+        } else if !cseg_unit_view_impl(seg, u, &mut v)? {
             return Err(seg_corrupt(format!(
                 "Unit {u} (SB {}) does not parse.",
                 r.id
             )));
         }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_view_impl`.
-    } else if !unsafe { cseg_unit_view_impl(seg, u, &mut v)? } {
-        return Err(seg_corrupt(format!(
-            "Unit {u} (SB {}) does not parse.",
-            r.id
-        )));
-    }
 
-    let mut dicts: Vec<*mut SiftCDictC> = vec![ptr::null_mut(); ncols];
-    for (c, slot) in dicts.iter_mut().enumerate() {
-        if !want.is_null() {
-            // SAFETY: `want.add` is valid and within bounds per caller contract.
-            let wc = unsafe { *want.add(c) };
-            if wc {
-                // SAFETY: `v.chunk_len.add` is valid and within bounds per caller contract.
-                let clen = unsafe { *v.chunk_len.add(c) };
-                if clen > 0 {
-                    // SAFETY: `v.chunk_off.add` is valid and within bounds per caller contract.
-                    let coff = unsafe { *v.chunk_off.add(c) };
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_fill_impl`.
-                    unsafe { cseg_unit_fill_impl(seg, u, coff, clen)? };
+        let mut dicts: Vec<*mut SiftCDictC> = vec![ptr::null_mut(); ncols];
+        for (c, slot) in dicts.iter_mut().enumerate() {
+            if !want.is_null() {
+                let wc = *want.add(c);
+                if wc {
+                    let clen = *v.chunk_len.add(c);
+                    if clen > 0 {
+                        let coff = *v.chunk_off.add(c);
+                        cseg_unit_fill_impl(seg, u, coff, clen)?;
+                    }
+                    *slot = cseg_dict_impl(seg, c as c_int)?;
                 }
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_impl`.
-                *slot = unsafe { cseg_dict_impl(seg, c as c_int)? };
+            } else {
+                let mut d = ptr::null_mut();
+                sift_rs_cseg_dict_stream(seg, c as c_int, &mut d)?;
+                *slot = d;
             }
-        } else {
-            let mut d = ptr::null_mut();
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_dict_stream`.
-            unsafe { sift_rs_cseg_dict_stream(seg, c as c_int, &mut d) }?;
-            *slot = d;
         }
-    }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cbatch_reset`, `ensure_keyed_body`.
-    unsafe {
+
         sift_cbatch_reset(dst, r.id);
         (*dst).keyed = v.keyed;
         ensure_keyed_body(seg, u, &mut v)?;
-    }
-    let nw = crate::seg::net::col_nwords(r.nrows).max(8);
-    let mut live = vec![0u64; nw];
-    if !rows.is_null() {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_decode`, `null`.
-        unsafe {
+
+        let nw = crate::seg::net::col_nwords(r.nrows).max(8);
+        let mut live = vec![0u64; nw];
+        if !rows.is_null() {
             host_result!(sift_rs_cunit_decode(
                 &v,
                 r.id,
@@ -143,14 +128,10 @@ pub(crate) unsafe fn decode_unit_impl(
                 m,
                 want,
                 dst
-            ))
-        }?;
-    } else {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_live_impl`.
-        unsafe { cseg_live_impl(seg, u, live.as_mut_ptr())? };
-        check_host_st(
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_decode`, `null`.
-            unsafe {
+            ))?;
+        } else {
+            cseg_live_impl(seg, u, live.as_mut_ptr())?;
+            check_host_st(
                 sift_rs_cunit_decode(
                     &v,
                     r.id,
@@ -161,45 +142,40 @@ pub(crate) unsafe fn decode_unit_impl(
                     want,
                     dst,
                     &mut eb,
-                )
-            },
-            &eb,
-        )?;
-    }
-    if want.is_null() && u + 1 == s.nsb {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_release_impl`.
-        unsafe { cseg_dict_release_impl(seg)? };
-    }
-    if want.is_null() && seg_has_vers(s) {
-        let mut sum = SiftColVerSumC::default();
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_ver_sum`.
-        unsafe { sift_rs_cseg_ver_sum(seg, u, &mut sum as *mut SiftColVerSumC) }?;
-        if sum.any {
-            let mut xm = vec![0u32; r.nrows as usize];
-            let mut cm = vec![0u32; r.nrows as usize];
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_ver_unit`.
-            unsafe { sift_rs_cseg_ver_unit(seg, u, xm.as_mut_ptr(), cm.as_mut_ptr()) }?;
-            let mut k = 0u32;
-            for i in 0..r.nrows {
-                if dirty && ((live[(i / 64) as usize] >> (i % 64)) & 1) == 0 {
-                    continue;
-                }
-                let mut x = xm[i as usize];
-                let c = cm[i as usize];
-                if x != 0 && !freeze.is_null() {
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_call_freeze_cb`.
-                    let frz = unsafe { sift_r3_call_freeze_cb(freeze, arg, x, c) }?;
-                    if frz {
-                        x = 0;
+                ),
+                &eb,
+            )?;
+        }
+        if want.is_null() && u + 1 == s.nsb {
+            cseg_dict_release_impl(seg)?;
+        }
+        if want.is_null() && seg_has_vers(s) {
+            let mut sum = SiftColVerSumC::default();
+            sift_rs_cseg_ver_sum(seg, u, &mut sum as *mut SiftColVerSumC)?;
+            if sum.any {
+                let mut xm = vec![0u32; r.nrows as usize];
+                let mut cm = vec![0u32; r.nrows as usize];
+                sift_rs_cseg_ver_unit(seg, u, xm.as_mut_ptr(), cm.as_mut_ptr())?;
+                let mut k = 0u32;
+                for i in 0..r.nrows {
+                    if dirty && ((live[(i / 64) as usize] >> (i % 64)) & 1) == 0 {
+                        continue;
                     }
+                    let mut x = xm[i as usize];
+                    let c = cm[i as usize];
+                    if x != 0 && !freeze.is_null() {
+                        let frz = sift_r3_call_freeze_cb(freeze, arg, x, c)?;
+                        if frz {
+                            x = 0;
+                        }
+                    }
+                    sift_cbatch_set_ver(dst, k, x, c);
+                    k += 1;
                 }
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cbatch_set_ver`.
-                unsafe { sift_cbatch_set_ver(dst, k, x, c) };
-                k += 1;
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 pub(super) unsafe fn vals_have_ovf(ovf: *const u64, n: u32) -> bool {
@@ -215,33 +191,30 @@ pub(super) unsafe fn vals_have_ovf(ovf: *const u64, n: u32) -> bool {
     false
 }
 
-pub(super) unsafe fn batch_row_ovf(b: &SiftColBatchC, r: u32) -> bool {
-    // SAFETY: `b.schema` is valid and non-null per caller contract.
-    let ncols = unsafe { (*b.schema).ncols as usize };
-    for c in 0..ncols {
-        // SAFETY: `b.col.add` is valid and properly aligned per caller contract.
-        let v = unsafe { &*b.col.add(c) };
-        if v.ovf.is_null() {
-            continue;
-        }
-        // SAFETY: `b.schema` is valid and non-null per caller contract.
-        let parent = unsafe { (*(*b.schema).cols.add(c)).parent };
-        let (lo, hi) = if parent < 0 {
-            (r, r + 1)
-        } else {
-            // SAFETY: `b.col.add` is valid and properly aligned per caller contract.
-            let pcol = unsafe { &*b.col.add(parent as usize) };
-            // SAFETY: `pcol.eoff.add` is valid and within bounds per caller contract.
-            unsafe { (*pcol.eoff.add(r as usize), *pcol.eoff.add(r as usize + 1)) }
-        };
-        for i in lo..hi {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `bit_test`.
-            if unsafe { bit_test(v.ovf, i) } {
-                return true;
+pub(super) fn batch_row_ovf(b: &SiftColBatchC, r: u32) -> bool {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let ncols = (*b.schema).ncols as usize;
+        for c in 0..ncols {
+            let v = &*b.col.add(c);
+            if v.ovf.is_null() {
+                continue;
+            }
+            let parent = (*(*b.schema).cols.add(c)).parent;
+            let (lo, hi) = if parent < 0 {
+                (r, r + 1)
+            } else {
+                let pcol = &*b.col.add(parent as usize);
+                (*pcol.eoff.add(r as usize), *pcol.eoff.add(r as usize + 1))
+            };
+            for i in lo..hi {
+                if bit_test(v.ovf, i) {
+                    return true;
+                }
             }
         }
+        false
     }
-    false
 }
 
 pub(super) fn keys_from_block(keys: &[u64], blk: u64) -> usize {
@@ -260,43 +233,37 @@ pub(super) unsafe fn unit_live_rows(
     live: *mut u64,
     v: *mut SiftCUnitViewC,
 ) -> Result<u32, SiftError> {
-    // SAFETY: `seg` is valid and properly aligned per caller contract.
-    let s = unsafe { &*seg };
-    // SAFETY: `s.sbdir.add` is valid and properly aligned per caller contract.
-    let r = unsafe { &*s.sbdir.add(u as usize) };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_view_impl`.
-    if !unsafe { cseg_unit_view_impl(seg, u, v)? } {
-        return Err(seg_corrupt(format!(
-            "Unit {u} (SB {}) does not parse.",
-            r.id
-        )));
-    }
-    // SAFETY: `v` is valid and properly aligned per caller contract.
-    let vr = unsafe { &*v };
-    let blk0 = if vr.keyed {
-        u64::from(vr.kblk0)
-    } else {
-        u64::from(r.id) * (SIFT_SB_PAGES as u64)
-    };
-    let blk1 = if vr.keyed {
-        u64::from(vr.kblk1) + 1
-    } else {
-        u64::from(r.id + 1) * (SIFT_SB_PAGES as u64)
-    };
-    let lo = keys_from_block(keys, blk0);
-    let hi = keys_from_block(keys, blk1);
-    if lo == hi {
-        return Ok(0);
-    }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `ensure_keyed_body`.
-    unsafe { ensure_keyed_body(seg, u, &mut *v)? };
-    let mut nr = 0u32;
-    if !idx.is_null() && vr.keyed {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_find_addrs`.
-        unsafe { sift_rs_cunit_find_addrs(v, idx.cast(), rows, at, &mut nr) }?;
-    } else {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_find_hits`.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*seg;
+        let r = &*s.sbdir.add(u as usize);
+        if !cseg_unit_view_impl(seg, u, v)? {
+            return Err(seg_corrupt(format!(
+                "Unit {u} (SB {}) does not parse.",
+                r.id
+            )));
+        }
+        let vr = &*v;
+        let blk0 = if vr.keyed {
+            u64::from(vr.kblk0)
+        } else {
+            u64::from(r.id) * (SIFT_SB_PAGES as u64)
+        };
+        let blk1 = if vr.keyed {
+            u64::from(vr.kblk1) + 1
+        } else {
+            u64::from(r.id + 1) * (SIFT_SB_PAGES as u64)
+        };
+        let lo = keys_from_block(keys, blk0);
+        let hi = keys_from_block(keys, blk1);
+        if lo == hi {
+            return Ok(0);
+        }
+        ensure_keyed_body(seg, u, &mut *v)?;
+        let mut nr = 0u32;
+        if !idx.is_null() && vr.keyed {
+            sift_rs_cunit_find_addrs(v, idx.cast(), rows, at, &mut nr)?;
+        } else {
             sift_rs_cunit_find_hits(
                 v,
                 r.id,
@@ -305,26 +272,21 @@ pub(super) unsafe fn unit_live_rows(
                 rows,
                 at,
                 &mut nr,
-            )
-        }?;
-    }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_live_impl`.
-    unsafe { cseg_live_impl(seg, u, live)? };
-    let mut nl = 0u32;
-    for i in 0..(nr as usize) {
-        // SAFETY: `rows.add` is valid and within bounds per caller contract.
-        let row = unsafe { *rows.add(i) };
-        // SAFETY: `live.add` is valid and within bounds per caller contract.
-        if unsafe { (*live.add((row / 64) as usize) >> (row % 64)) & 1 } != 0 {
-            // SAFETY: `rows.add` is valid and within bounds per caller contract.
-            unsafe {
+            )?;
+        }
+        cseg_live_impl(seg, u, live)?;
+        let mut nl = 0u32;
+        for i in 0..(nr as usize) {
+            let row = *rows.add(i);
+            if (*live.add((row / 64) as usize) >> (row % 64)) & 1 != 0 {
                 *rows.add(nl as usize) = row;
                 *at.add(nl as usize) = *at.add(i);
+
+                nl += 1;
             }
-            nl += 1;
         }
+        Ok(nl)
     }
-    Ok(nl)
 }
 
 pub use super::maint_exports::*;
@@ -335,88 +297,86 @@ fn xid_precedes(a: u32, b: u32) -> bool {
 }
 
 pub(crate) unsafe fn verify_vers(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
-    // SAFETY: `seg` is valid and properly aligned per caller contract.
-    let s = unsafe { &*seg };
-    // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
-    let pv = unsafe { &*s.priv_ptr };
-    if pv.vers_len == 0 || !seg_has_vers(s) {
-        return Ok(());
-    }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `vers_units_impl`.
-    let vu = unsafe { vers_units_impl(seg)? };
-    let mut xm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS as usize];
-    let mut cm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS as usize];
-    let mut lo = 0u32;
-    let mut hi = 0u32;
-    let mut any = false;
-    for u in 0..s.nsb {
-        // SAFETY: `vu.add` is valid and properly aligned per caller contract.
-        let v = unsafe { &*vu.add(u as usize) };
-        if (v.flags & VU_VEC) == 0 {
-            if v.xmin_lo != 0 || v.xmin_hi != 0 || v.cmin_hi != 0 || (v.flags & VU_FROZEN) != 0 {
-                return Err(seg_corrupt(format!(
-                    "Unit {u} has no versions but a summary of them."
-                )));
-            }
-            continue;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let s = &*seg;
+        let pv = &*s.priv_ptr;
+        if pv.vers_len == 0 || !seg_has_vers(s) {
+            return Ok(());
         }
-        // SAFETY: `s.sbdir.add` is valid and within bounds per caller contract.
-        let n = unsafe { (*s.sbdir.add(u as usize)).nrows };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_ver_unit`.
-        unsafe { sift_rs_cseg_ver_unit(seg, u, xm.as_mut_ptr(), cm.as_mut_ptr()) }?;
-        let mut ulo = 0u32;
-        let mut uhi = 0u32;
-        let mut cmax = 0u32;
-        let mut flags = 0u32;
-        let mut first = true;
-        for i in 0..(n as usize) {
-            if xm[i] == 0 {
-                flags |= VU_FROZEN;
-                if cm[i] != 0 {
+        let vu = vers_units_impl(seg)?;
+        let mut xm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS as usize];
+        let mut cm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS as usize];
+        let mut lo = 0u32;
+        let mut hi = 0u32;
+        let mut any = false;
+        for u in 0..s.nsb {
+            let v = &*vu.add(u as usize);
+            if (v.flags & VU_VEC) == 0 {
+                if v.xmin_lo != 0 || v.xmin_hi != 0 || v.cmin_hi != 0 || (v.flags & VU_FROZEN) != 0
+                {
                     return Err(seg_corrupt(format!(
-                        "Row {i} of unit {u} is frozen and has a command."
+                        "Unit {u} has no versions but a summary of them."
                     )));
                 }
                 continue;
             }
-            if first || xid_precedes(xm[i], ulo) {
-                ulo = xm[i];
+            let n = (*s.sbdir.add(u as usize)).nrows;
+            sift_rs_cseg_ver_unit(seg, u, xm.as_mut_ptr(), cm.as_mut_ptr())?;
+            let mut ulo = 0u32;
+            let mut uhi = 0u32;
+            let mut cmax = 0u32;
+            let mut flags = 0u32;
+            let mut first = true;
+            for i in 0..(n as usize) {
+                if xm[i] == 0 {
+                    flags |= VU_FROZEN;
+                    if cm[i] != 0 {
+                        return Err(seg_corrupt(format!(
+                            "Row {i} of unit {u} is frozen and has a command."
+                        )));
+                    }
+                    continue;
+                }
+                if first || xid_precedes(xm[i], ulo) {
+                    ulo = xm[i];
+                }
+                if first || xid_precedes(uhi, xm[i]) {
+                    uhi = xm[i];
+                }
+                cmax = cmax.max(cm[i]);
+                first = false;
             }
-            if first || xid_precedes(uhi, xm[i]) {
-                uhi = xm[i];
+            if first
+                || ulo != v.xmin_lo
+                || uhi != v.xmin_hi
+                || cmax != v.cmin_hi
+                || flags != (v.flags & VU_FROZEN)
+            {
+                return Err(seg_corrupt(format!(
+                    "The summary of the versions of unit {u} (xmin {}..{}, cmin up to {}) is not what its vectors hold.",
+                    v.xmin_lo, v.xmin_hi, v.cmin_hi
+                )));
             }
-            cmax = cmax.max(cm[i]);
-            first = false;
+            if !any || xid_precedes(ulo, lo) {
+                lo = ulo;
+            }
+            if !any || xid_precedes(hi, uhi) {
+                hi = uhi;
+            }
+            any = true;
+            crate::pg::error::check_interrupts()?;
         }
-        if first
-            || ulo != v.xmin_lo
-            || uhi != v.xmin_hi
-            || cmax != v.cmin_hi
-            || flags != (v.flags & VU_FROZEN)
+        if !any
+            || lo != pv.vmin
+            || hi != pv.vmax
+            || ((s.entry.flags & SIFT_SEG_VERS) != 0 && s.entry.reserved != lo)
         {
             return Err(seg_corrupt(format!(
-                "The summary of the versions of unit {u} (xmin {}..{}, cmin up to {}) is not what its vectors hold.",
-                v.xmin_lo, v.xmin_hi, v.cmin_hi
+                "The smallest xmin of the entry ({}) and the range of the version section ({}..{}) are not what the vectors ({lo}..{hi}) say.",
+                s.entry.reserved, pv.vmin, pv.vmax
             )));
         }
-        if !any || xid_precedes(ulo, lo) {
-            lo = ulo;
-        }
-        if !any || xid_precedes(hi, uhi) {
-            hi = uhi;
-        }
-        any = true;
-        crate::pg::error::check_interrupts()?;
+        Ok(())
     }
-    if !any
-        || lo != pv.vmin
-        || hi != pv.vmax
-        || ((s.entry.flags & SIFT_SEG_VERS) != 0 && s.entry.reserved != lo)
-    {
-        return Err(seg_corrupt(format!(
-            "The smallest xmin of the entry ({}) and the range of the version section ({}..{}) are not what the vectors ({lo}..{hi}) say.",
-            s.entry.reserved, pv.vmin, pv.vmax
-        )));
-    }
-    Ok(())
 }

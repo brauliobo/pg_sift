@@ -32,7 +32,7 @@ pub unsafe fn sift_sdict_init(d: *mut SiftScopeDictC, mcxt: *mut HostMemCtx) {
     }
 }
 
-unsafe fn sdict_rehash(d: &mut SiftScopeDictC, nslot: u32) {
+fn sdict_rehash(d: &mut SiftScopeDictC, nslot: u32) {
     let bytes = (nslot as usize) * size_of::<u32>();
     // SAFETY: allocates zeroed slot array in `d.mcxt`, rehashes existing entries, frees old table.
     unsafe {
@@ -144,57 +144,55 @@ pub unsafe fn sift_rs_f2a_scope_dict_get(
     out_ptr: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut sec = ptr::null();
-    let mut wide = false;
-    let mut n: u32 = 0;
-    // SAFETY: queries dict metadata and reads 4-byte entry count via `SIFT_HOST_TRY`.
-    let slen = unsafe {
-        sift_f2a_meta_dict_info(m.cast(), &mut sec, &mut wide);
-        let slen = sift_f2a_section_len(sec);
-        crate::try_status!(sift_f2a_bytes_read(
-            sec,
-            0,
-            4,
-            ptr::from_mut(&mut n).cast::<c_void>(),
-            err
-        ));
-        slen
-    };
-    let off_sz: u64 = if wide { 8 } else { 4 };
-    if 4u64 + (u64::from(n) + 1) * off_sz > slen {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope object: invalid dictionary size",
-        );
-    }
-    if code >= n {
-        *out_ptr = ptr::null();
-        return SiftStatus::Ok;
-    }
-    let (a, b) = if wide {
-        // SAFETY: reads two contiguous 64-bit offsets via `SIFT_HOST_TRY`.
-        let pair: [u64; 2] =
-            match unsafe { crate::f2::cube::read_pod(sec, 4 + u64::from(code) * 8, err) } {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-        (pair[0], pair[1])
-    } else {
-        // SAFETY: reads two contiguous 32-bit offsets via `SIFT_HOST_TRY`.
-        let pair: [u32; 2] =
-            match unsafe { crate::f2::cube::read_pod(sec, 4 + u64::from(code) * 4, err) } {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-        (u64::from(pair[0]), u64::from(pair[1]))
-    };
-    let (byte_off, sl) = match sdict_validate_entry(slen, n, wide, a, b) {
-        Ok(v) => v,
-        Err(msg) => return set_err(err, SiftStatus::ErrInvariant, msg),
-    };
-    // SAFETY: sets `*len_out` and views dictionary bytes via `SIFT_HOST_TRY`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut sec = ptr::null();
+        let mut wide = false;
+        let mut n: u32 = 0;
+        let slen = {
+            sift_f2a_meta_dict_info(m.cast(), &mut sec, &mut wide);
+            let slen = sift_f2a_section_len(sec);
+            crate::try_status!(sift_f2a_bytes_read(
+                sec,
+                0,
+                4,
+                ptr::from_mut(&mut n).cast::<c_void>(),
+                err
+            ));
+            slen
+        };
+        let off_sz: u64 = if wide { 8 } else { 4 };
+        if 4u64 + (u64::from(n) + 1) * off_sz > slen {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope object: invalid dictionary size",
+            );
+        }
+        if code >= n {
+            *out_ptr = ptr::null();
+            return SiftStatus::Ok;
+        }
+        let (a, b) = if wide {
+            let pair: [u64; 2] = match crate::f2::cube::read_pod(sec, 4 + u64::from(code) * 8, err)
+            {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+            (pair[0], pair[1])
+        } else {
+            let pair: [u32; 2] = match crate::f2::cube::read_pod(sec, 4 + u64::from(code) * 4, err)
+            {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+            (u64::from(pair[0]), u64::from(pair[1]))
+        };
+        let (byte_off, sl) = match sdict_validate_entry(slen, n, wide, a, b) {
+            Ok(v) => v,
+            Err(msg) => return set_err(err, SiftStatus::ErrInvariant, msg),
+        };
+
         *len_out = sl;
         sift_f2a_bytes_view(sec, byte_off, u64::from(sl), owned, out_ptr, err)
     }

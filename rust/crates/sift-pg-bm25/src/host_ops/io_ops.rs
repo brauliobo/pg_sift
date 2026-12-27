@@ -139,12 +139,12 @@ pub(crate) unsafe fn runs_spool_export(
 }
 
 #[inline]
-pub(crate) unsafe fn pg_lz4_supported() -> bool {
+pub(crate) fn pg_lz4_supported() -> bool {
     unsafe { pg_leaf!(crate::host_ops::Bm25Lz4; i0: 0).run() }.b0
 }
 
 #[inline]
-pub(crate) unsafe fn pg_lz4_bound(n: c_int) -> c_int {
+pub(crate) fn pg_lz4_bound(n: c_int) -> c_int {
     unsafe { pg_leaf!(crate::host_ops::Bm25Lz4; i0: 1, i1: i64::from(n)).run() }.i1 as c_int
 }
 
@@ -297,75 +297,75 @@ pub(crate) unsafe fn pos_sr_read_try(
 /* ---- Knobs & phase visits (op 23) ---- */
 
 #[inline]
-pub(crate) unsafe fn pg_dict_max(fmt64: bool) -> u64 {
+pub(crate) fn pg_dict_max(fmt64: bool) -> u64 {
     unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 0, b0: fmt64).run() }.u0
 }
 
 #[inline]
-pub(crate) unsafe fn pg_blob_max(fmt64: bool) -> u64 {
+pub(crate) fn pg_blob_max(fmt64: bool) -> u64 {
     unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 0, b0: fmt64).run() }.u1
 }
 
 #[inline]
-pub(crate) unsafe fn pg_inv_run_docs_limit() -> u32 {
+pub(crate) fn pg_inv_run_docs_limit() -> u32 {
     unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 0).run() }.u2 as u32
 }
 
 #[inline]
-pub(crate) unsafe fn seg_maint_budget() -> usize {
+pub(crate) fn seg_maint_budget() -> usize {
     unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 0).run() }.u5 as usize
 }
 
 #[inline]
-pub(crate) unsafe fn pg_inv_pool_max() -> u32 {
+pub(crate) fn pg_inv_pool_max() -> u32 {
     unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 1).run() }.i1 as u32
 }
 
 #[inline]
-pub(crate) unsafe fn pg_seg_postings_knob() -> c_int {
+pub(crate) fn pg_seg_postings_knob() -> c_int {
     unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 1).run() }.i2 as c_int
 }
 
 #[inline]
-pub(crate) unsafe fn seg_test_segfmt() -> c_int {
+pub(crate) fn seg_test_segfmt() -> c_int {
     unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 1).run() }.i3 as c_int
 }
 
 #[inline]
-pub(crate) unsafe fn pg_block_tf_check_on() -> bool {
+pub(crate) fn pg_block_tf_check_on() -> bool {
     unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 1).run() }.b0
 }
 
 #[inline]
-pub(crate) unsafe fn seg_bump_dead_windows() {
+pub(crate) fn seg_bump_dead_windows() {
     let _ = unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 2, i1: 2).run() };
 }
 
 #[inline]
-pub(crate) unsafe fn seg_note_docdir_read(bytes: usize) {
+pub(crate) fn seg_note_docdir_read(bytes: usize) {
     let _ = unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 2, i1: 3, u0: bytes as u64).run() };
 }
 
 #[inline]
-pub(crate) unsafe fn host_phase_visit(idx: u64) {
+pub(crate) fn host_phase_visit(idx: u64) {
     let _ = unsafe { pg_leaf!(crate::host_ops::Bm25Limits; i0: 2, i1: 4, u0: idx).run() };
 }
 
 #[inline]
-pub(crate) unsafe fn pg_post_phase(code: c_int) {
+pub(crate) fn pg_post_phase(code: c_int) {
     if (0..=6).contains(&code) {
-        unsafe { host_phase_visit(code as u64) };
+        host_phase_visit(code as u64);
     }
 }
 
 #[inline]
-pub(crate) unsafe fn pg_merge_phase(kind: c_int) {
+pub(crate) fn pg_merge_phase(kind: c_int) {
     let idx = match kind {
         0 => 10,
         1 => 11,
         _ => 12,
     };
-    unsafe { host_phase_visit(idx) };
+    host_phase_visit(idx);
 }
 
 pub(crate) use super::live_ops::*;

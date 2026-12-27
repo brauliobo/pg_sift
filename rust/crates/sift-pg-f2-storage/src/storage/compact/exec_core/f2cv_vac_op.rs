@@ -81,7 +81,7 @@ unsafe fn sift_manifest_read_parts(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2st_phase_visit(which: c_int) {
+pub(crate) fn sift_f2st_phase_visit(which: c_int) {
     unsafe { crate::f2::storage::abi::sift_f2st_phase_visit(which) };
 }
 
@@ -293,12 +293,8 @@ pub unsafe fn sift_transform_preagg_caps(
         if is_index {
             crate::f2::storage::store::types::sift_store_close_table(heap.cast());
         }
-        if !need_str_dicts.is_null() {
-            *need_str_dicts = needs;
-        }
-        if !granule_only.is_null() {
-            *granule_only = found && gonly;
-        }
+        sift_pg_base::guard::write_opt(need_str_dicts, needs);
+        sift_pg_base::guard::write_opt(granule_only, found && gonly);
     }
 }
 
@@ -381,7 +377,7 @@ pub(crate) unsafe fn sift_f2v_finish_sweep_u64set(
     unsafe { super::f2cv_op::sift_f2c_gate_vacuum() };
 }
 
-pub(crate) unsafe fn sift_f2v_vac_update_costs() {
+pub(crate) fn sift_f2v_vac_update_costs() {
     unsafe { VacuumUpdateCosts() };
 }
 
@@ -467,12 +463,12 @@ pub(crate) unsafe fn sift_vac_rel_close_nolock(rel: *mut HostRel) {
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_f2c_test_compact_delete_pending() -> bool {
+pub(crate) fn sift_f2c_test_compact_delete_pending() -> bool {
     unsafe { sift_test_compact_delete > 0 }
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_f2c_test_compact_delete_take(xid_out: &mut u32) -> c_int {
+pub(crate) fn sift_f2c_test_compact_delete_take(xid_out: &mut u32) -> c_int {
     unsafe {
         let n = sift_test_compact_delete;
         sift_test_compact_delete = 0;

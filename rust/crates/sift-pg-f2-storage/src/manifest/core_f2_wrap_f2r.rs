@@ -278,7 +278,7 @@ pub(crate) fn sift_f2r_pg_am_is_derived(am_kind: u16) -> bool {
     (5..=7).contains(&am_kind)
 }
 #[inline]
-pub(crate) unsafe fn sift_f2r_pg_vacuum_delay_try() -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_f2r_pg_vacuum_delay_try() -> Result<(), sift_host::SiftError> {
     let mut a = Cf2VacuumDelay::default();
     unsafe { a.try_call() }
 }
@@ -485,12 +485,12 @@ pub(crate) unsafe fn sift_f2r_pg_ext_release(rel: *mut HostRel) {
     unsafe { crate::host::sift_extension_release(rel) };
 }
 #[inline]
-pub(crate) unsafe fn sift_f2r_pg_test_bulk_extent_fail_try() -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_f2r_pg_test_bulk_extent_fail_try() -> Result<(), sift_host::SiftError> {
     let mut a = Cf2TestPoint { n0: 2 };
     unsafe { a.try_call() }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2r_pg_test_chain_write_fail_try() -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_f2r_pg_test_chain_write_fail_try() -> Result<(), sift_host::SiftError> {
     let mut a = Cf2TestPoint { n0: 3 };
     unsafe { a.try_call() }
 }
@@ -567,7 +567,7 @@ pub(crate) unsafe fn sift_f2r_pg_chain_page_cb_try(
     st
 }
 #[inline]
-pub(crate) unsafe fn sift_f2r_pg_nbuffers() -> i32 {
+pub(crate) fn sift_f2r_pg_nbuffers() -> i32 {
     unsafe { NBuffers }
 }
 #[inline]
@@ -666,7 +666,7 @@ pub(crate) unsafe fn sift_f2r_pg_blk_pin_try(
     st
 }
 #[inline]
-pub(crate) unsafe fn sift_f2r_pg_blk_lock(buf: i32, mode: c_int) {
+pub(crate) fn sift_f2r_pg_blk_lock(buf: i32, mode: c_int) {
     unsafe { LockBuffer(buf, mode) };
 }
 #[inline]

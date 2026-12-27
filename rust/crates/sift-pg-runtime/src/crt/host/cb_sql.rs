@@ -309,10 +309,10 @@ pub(crate) unsafe extern "C" fn cache_reclaim_cb() {
 }
 
 pub(crate) unsafe extern "C" fn cache_assign_cb(newval: c_int, extra: *mut c_void) {
-    // SAFETY: `extra` is optional `bool *` allocated by `cache_check`.
-    let explicit = !extra.is_null() && unsafe { *extra.cast::<bool>() };
-    // SAFETY: delegates to cache assign handler.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let explicit = !extra.is_null() && *extra.cast::<bool>();
+
         crate::crt::pg_rs_call(ptr::null_mut(), |eb| {
             cache_prog::sift_crt_cache_assign(newval, explicit, eb)
         });
@@ -411,14 +411,12 @@ pub(crate) unsafe extern "C" fn shm_budget_xact_cb(ev: c_int, _arg: *mut c_void)
             | XACT_EVENT_PARALLEL_COMMIT
             | XACT_EVENT_PARALLEL_ABORT
     ) {
-        // SAFETY: releases backend SHM budget reservations on xact end.
-        unsafe { shm_budget_host::sift_crt_shm_budget_xact_end() };
+        shm_budget_host::sift_crt_shm_budget_xact_end();
     }
 }
 
 pub(crate) unsafe extern "C" fn shm_max_mem_assign_cb(newval: c_int, _extra: *mut c_void) {
-    // SAFETY: updates cluster memory admission cap.
-    unsafe { shm_budget_host::sift_crt_shm_max_mem_assign(newval) };
+    shm_budget_host::sift_crt_shm_max_mem_assign(newval);
 }
 
 pub(crate) unsafe extern "C" fn comb_lead_exit_cb(_code: c_int, _arg: usize) {

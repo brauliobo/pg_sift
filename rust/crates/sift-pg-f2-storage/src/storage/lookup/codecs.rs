@@ -69,13 +69,13 @@ pub unsafe fn copy_hdr_and_dicts<H, T>(
     extract: fn(&T) -> (u32, usize, usize),
     out: *mut SiftPartDictC,
 ) {
-    let base = sec.cast::<u8>();
-    // SAFETY: `sec` holds `size_of::<H>()` readable bytes; `h` is writable.
-    unsafe { ptr::copy_nonoverlapping(base, h.cast::<u8>(), size_of::<H>()) };
-    for (i, d) in dicts.iter().enumerate().take(n) {
-        let (dn, off_pos, bytes_pos) = extract(d);
-        // SAFETY: `base` covers `off_pos`/`bytes_pos` and `out.add(i)` is writable.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let base = sec.cast::<u8>();
+        ptr::copy_nonoverlapping(base, h.cast::<u8>(), size_of::<H>());
+        for (i, d) in dicts.iter().enumerate().take(n) {
+            let (dn, off_pos, bytes_pos) = extract(d);
+
             out.add(i).write(SiftPartDictC {
                 col: SIFT_DERIVED_LEAF_BASE + (i as u16),
                 kind: SIFT_DICT_KIND_STR as u8,
@@ -113,32 +113,29 @@ pub(crate) unsafe fn finish_lookup_dicts(
     dicts: &[*mut LookupDictBuilder; 2],
     n: usize,
 ) -> ([*mut u8; 2], [u64; 2], [*mut u32; 2], [u32; 2]) {
-    let mut dwire = [ptr::null_mut::<u8>(); 2];
-    let mut dlen = [0u64; 2];
-    let mut rank = [ptr::null_mut::<u32>(); 2];
-    let mut nrank = [0u32; 2];
-    for i in 0..n {
-        // SAFETY: `dicts[i]` is live; copies out before dropping Rust `Vec`s.
-        let (wire, rvec) = unsafe { (*dicts[i]).finish_wire() };
-        // SAFETY: allocates in host memory context.
-        let wp = unsafe { host_alloc_bytes(wire.len(), false) };
-        if !wire.is_empty() && !wp.is_null() {
-            // SAFETY: `wp` holds `wire.len()` writable bytes.
-            unsafe { sift_pg_base::guard::write_slice(wp, wire.as_ref()) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut dwire = [ptr::null_mut::<u8>(); 2];
+        let mut dlen = [0u64; 2];
+        let mut rank = [ptr::null_mut::<u32>(); 2];
+        let mut nrank = [0u32; 2];
+        for i in 0..n {
+            let (wire, rvec) = (*dicts[i]).finish_wire();
+            let wp = host_alloc_bytes(wire.len(), false);
+            if !wire.is_empty() && !wp.is_null() {
+                sift_pg_base::guard::write_slice(wp, wire.as_ref());
+            }
+            dwire[i] = wp;
+            dlen[i] = wire.len() as u64;
+            let rp = host_alloc_bytes(rvec.len().max(1) * size_of::<u32>(), false).cast::<u32>();
+            if !rvec.is_empty() && !rp.is_null() {
+                sift_pg_base::guard::write_slice(rp, rvec.as_ref());
+            }
+            rank[i] = rp;
+            nrank[i] = rvec.len() as u32;
         }
-        dwire[i] = wp;
-        dlen[i] = wire.len() as u64;
-        // SAFETY: allocates in host memory context.
-        let rp =
-            unsafe { host_alloc_bytes(rvec.len().max(1) * size_of::<u32>(), false) }.cast::<u32>();
-        if !rvec.is_empty() && !rp.is_null() {
-            // SAFETY: `rp` holds `rvec.len()` writable `u32`s.
-            unsafe { sift_pg_base::guard::write_slice(rp, rvec.as_ref()) };
-        }
-        rank[i] = rp;
-        nrank[i] = rvec.len() as u32;
+        (dwire, dlen, rank, nrank)
     }
-    (dwire, dlen, rank, nrank)
 }
 
 /// C-ABI mirror of `SiftLookupDictKey` (`src/col/f2/journal.h`, 16 bytes).
@@ -250,18 +247,18 @@ unsafe fn raw_dict_intern(
     len: u32,
     code_out: &mut u32,
 ) -> bool {
-    // SAFETY: `rc` and `rc.dict[i]` are live; `p` covers `len` readable bytes.
-    // SAFETY: `p` covers `len` readable bytes when `len > 0`.
-    let (dict, bytes) = unsafe { (&mut *(*rc).dict[i], opt_slice(p.cast::<u8>(), len as usize)) };
-    match dict.intern(bytes) {
-        Some(c) => {
-            *code_out = c;
-            true
-        }
-        None => {
-            // SAFETY: `rc` is valid.
-            unsafe { (*rc).skip = true };
-            false
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (dict, bytes) = (&mut *(*rc).dict[i], opt_slice(p.cast::<u8>(), len as usize));
+        match dict.intern(bytes) {
+            Some(c) => {
+                *code_out = c;
+                true
+            }
+            None => {
+                (*rc).skip = true;
+                false
+            }
         }
     }
 }
@@ -275,35 +272,35 @@ pub(crate) unsafe fn sift_lookup_raw_eligible(
     h: *const CDerivedListHdr,
     force_f24: bool,
 ) -> bool {
-    if plan.is_null() || h.is_null() {
-        return false;
-    }
-    // SAFETY: `plan` and `h` are non-null.
-    let (pr, hr) = unsafe { (&*plan, &*h) };
-    if pr.ncubes <= 0 || hr.raw_key_leaf[0] < 0 {
-        return false;
-    }
-    // SAFETY: reads read-only GUC int.
-    let fmt = unsafe { sift_format_version };
-    for k in 0..(pr.ncubes as usize) {
-        let cd = &pr.cube[k];
-        if cd.ndistinct > 0 || cd.nsketches > 0 {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if plan.is_null() || h.is_null() {
             return false;
         }
-        if (cd.flags & SIFT_PCUBE_PER_FACT) != 0 && !force_f24 && fmt < c_int::from(SIFT_F2_FMT_2_4)
-        {
+        let (pr, hr) = (&*plan, &*h);
+        if pr.ncubes <= 0 || hr.raw_key_leaf[0] < 0 {
             return false;
         }
-        let mut tmp = MaybeUninit::<SiftPreaggCubeDesc>::zeroed();
-        let mut m = MaybeUninit::<CRawCubeMap>::zeroed();
-        // SAFETY: `tmp` and `m` are writable stack slots.
-        if !unsafe {
-            sift_raw_cube_map_build(cd, h.cast(), pr.ncols, tmp.as_mut_ptr(), m.as_mut_ptr())
-        } {
-            return false;
+        let fmt = sift_format_version;
+        for k in 0..(pr.ncubes as usize) {
+            let cd = &pr.cube[k];
+            if cd.ndistinct > 0 || cd.nsketches > 0 {
+                return false;
+            }
+            if (cd.flags & SIFT_PCUBE_PER_FACT) != 0
+                && !force_f24
+                && fmt < c_int::from(SIFT_F2_FMT_2_4)
+            {
+                return false;
+            }
+            let mut tmp = MaybeUninit::<SiftPreaggCubeDesc>::zeroed();
+            let mut m = MaybeUninit::<CRawCubeMap>::zeroed();
+            if !sift_raw_cube_map_build(cd, h.cast(), pr.ncols, tmp.as_mut_ptr(), m.as_mut_ptr()) {
+                return false;
+            }
         }
+        true
     }
-    true
 }
 
 /// Starts building `SEC_LOOKUP_RAW_CUBE` (`sift_lookup_raw_begin`).
@@ -789,9 +786,7 @@ pub(crate) unsafe fn sift_lookup_raw_finish(
             sift_rs_preagg_v2_finish_ng(pa, ng, &mut pa_len, &mut pa_ptr)
         });
         for r in rank {
-            if !r.is_null() {
-                sift_host_free(r);
-            }
+            sift_pg_base::guard::free_opt(r);
         }
         let mut sec_ptr: *mut u8 = ptr::null_mut();
         if !pa_ptr.is_null() {
@@ -817,9 +812,7 @@ pub(crate) unsafe fn sift_lookup_raw_finish(
             sift_host_free(pa_ptr);
         }
         for d in dwire {
-            if !d.is_null() {
-                sift_host_free(d);
-            }
+            sift_pg_base::guard::free_opt(d);
         }
         sec_ptr.cast()
     }

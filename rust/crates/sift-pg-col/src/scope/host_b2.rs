@@ -188,9 +188,7 @@ pub(super) unsafe fn stale_open(
     }
     let mut heap = ptr::null_mut();
     let st = unsafe { sift_cpg_table_open(info.heap_oid, ACCESS_SHARE_LOCK, &mut heap, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let st = unsafe { ffi::sift_sc_snapshot(out_snapshot, eb) };
     if st != SiftStatus::Ok {
         unsafe { sift_cpg_table_close(heap, NO_LOCK) };
@@ -202,8 +200,10 @@ pub(super) unsafe fn stale_open(
 }
 
 pub(super) unsafe fn stale_close(arg_heap: *mut c_void, arg_snap: *mut c_void) {
-    unsafe { sift_cpg_table_close(arg_heap.cast(), NO_LOCK) };
-    unsafe { ffi::sift_sc_release_snapshot(arg_snap.cast()) };
+    unsafe {
+        sift_cpg_table_close(arg_heap.cast(), NO_LOCK);
+        ffi::sift_sc_release_snapshot(arg_snap.cast());
+    }
 }
 
 pub(super) unsafe fn dir_summary(
@@ -217,13 +217,14 @@ pub(super) unsafe fn dir_summary(
     out_stored: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let idx = arg_index;
-    let nsc = arg_count as i32;
-    let mask = arg_mask;
-    let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
-        (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
-    crate::try_status!(unsafe {
-        sift_cpg_dir_read(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let idx = arg_index;
+        let nsc = arg_count as i32;
+        let mask = arg_mask;
+        let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
+            (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
+        crate::try_status!(sift_cpg_dir_read(
             idx.cast(),
             &mut snap,
             &mut segs,
@@ -231,50 +232,49 @@ pub(super) unsafe fn dir_summary(
             &mut ver,
             &mut meta,
             eb,
-        )
-    });
-    let seg_arr = segs;
-    let (mut paid, mut rows, mut entries, mut ecol, mut stored) = (0u64, 0u64, 0u64, 0.0f64, false);
-    // SAFETY: `seg_arr` covers the input range.
-    for s in unsafe { sift_pg_base::guard::opt_slice(seg_arr, nsegs as usize) } {
-        if s.kind == SIFT_SEG_IMMUTABLE && (s.flags & SIFT_SEG_SCOPE) == 0 {
-            rows += s.ndocs;
-            stored = true;
+        ));
+        let seg_arr = segs;
+        let (mut paid, mut rows, mut entries, mut ecol, mut stored) =
+            (0u64, 0u64, 0u64, 0.0f64, false);
+        for s in sift_pg_base::guard::opt_slice(seg_arr, nsegs as usize) {
+            if s.kind == SIFT_SEG_IMMUTABLE && (s.flags & SIFT_SEG_SCOPE) == 0 {
+                rows += s.ndocs;
+                stored = true;
+            }
         }
-    }
-    let mut run_st = SiftStatus::Ok;
-    for i in 0..nsc {
-        if ((mask >> i) & 1) != 0 {
-            let mut part_paid = 0;
-            run_st = unsafe { ffi::sift_sc_paid(idx.cast(), meta, i, &mut part_paid, eb) };
+        let mut run_st = SiftStatus::Ok;
+        for i in 0..nsc {
+            if ((mask >> i) & 1) != 0 {
+                let mut part_paid = 0;
+                run_st = ffi::sift_sc_paid(idx.cast(), meta, i, &mut part_paid, eb);
+                if run_st != SiftStatus::Ok {
+                    break;
+                }
+                paid += part_paid;
+            }
+            let mut kept = 0;
+            run_st = ffi::sift_sc_kept(idx.cast(), i, &mut kept, eb);
             if run_st != SiftStatus::Ok {
                 break;
             }
-            paid += part_paid;
-        }
-        let mut kept = 0;
-        run_st = unsafe { ffi::sift_sc_kept(idx.cast(), i, &mut kept, eb) };
-        if run_st != SiftStatus::Ok {
-            break;
-        }
-        let kept = f64::from(kept);
-        // SAFETY: `seg_arr` covers the input range.
-        for s in unsafe { sift_pg_base::guard::opt_slice(seg_arr, nsegs as usize) } {
-            if (s.flags & SIFT_SEG_SCOPE) != 0 && ((s.flags >> 8) & 0xff) as i32 == i {
-                entries += s.ndocs;
-                ecol += s.ndocs as f64 * kept;
+            let kept = f64::from(kept);
+            for s in sift_pg_base::guard::opt_slice(seg_arr, nsegs as usize) {
+                if (s.flags & SIFT_SEG_SCOPE) != 0 && ((s.flags >> 8) & 0xff) as i32 == i {
+                    entries += s.ndocs;
+                    ecol += s.ndocs as f64 * kept;
+                }
             }
         }
+        sift_cpg_dir_free(snap);
+        if run_st == SiftStatus::Ok {
+            *out_paid = paid;
+            *out_rows = rows;
+            *out_entries = entries;
+            *out_columns = ecol;
+            *out_stored = stored;
+        }
+        run_st
     }
-    unsafe { sift_cpg_dir_free(snap) };
-    if run_st == SiftStatus::Ok {
-        *out_paid = paid;
-        *out_rows = rows;
-        *out_entries = entries;
-        *out_columns = ecol;
-        *out_stored = stored;
-    }
-    run_st
 }
 
 pub(super) unsafe fn scope_floor_get(
@@ -335,7 +335,7 @@ pub(super) unsafe fn step_err(arg_steps: i64, eb: *mut SiftErrBuf) -> SiftStatus
     unsafe { sift_r3_raise_err_try(11, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb) }
 }
 
-pub(super) unsafe fn refresh_price(
+pub(super) fn refresh_price(
     arg_rows: u64,
     arg_entries: u64,
     arg_columns: f64,
@@ -347,7 +347,7 @@ pub(super) unsafe fn refresh_price(
     *out_price = 1500.0 * rows + 680.0 * ecol + 600.0 * 7.0 * entries;
 }
 
-pub(super) unsafe fn scope_refresh_pct(out_percent: &mut i64) {
+pub(super) fn scope_refresh_pct(out_percent: &mut i64) {
     unsafe extern "C" {
         pub(super) static sift_col_scope_refresh_pct: c_int;
     }
@@ -514,9 +514,7 @@ pub(super) unsafe fn journal_drop_one(arg_index: u64, eb: *mut SiftErrBuf) -> Si
     if st == SiftStatus::Ok {
         st = unsafe { ffi::sift_sc_journal_used(idx, &mut used, eb) };
     }
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     if edge_heap != heap || used {
         return unsafe { sift_r3_lock_unlock_oid_try(heap, ACCESS_EXCLUSIVE_LOCK, eb) };
     }
@@ -627,9 +625,7 @@ pub(super) unsafe fn journal_cand_rank(
     let mut idx = arg_open_index;
     if open_here {
         let st = unsafe { sift_cpg_index_open(arg_oid as u32, ACCESS_SHARE_LOCK, &mut idx, eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
     }
     let mut att = 0;
     let st = unsafe { ffi::sift_sc_tagatt(idx, &mut att, eb) };
@@ -650,47 +646,47 @@ pub(super) unsafe fn journal_alter_check(
     arg_index: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if unsafe { crate::am::tramps::sift_col_track_ctid(arg_index.cast()) } {
-        return SiftStatus::Ok;
-    }
-    let users = match unsafe {
-        crate::scope::tramps::scope_users_vec(sift_cpg_rel_oid(arg_index.cast()), eb)
-    } {
-        Ok(v) => v,
-        Err(s) => return s,
-    };
-    let Some(&user) = users.first() else {
-        return SiftStatus::Ok;
-    };
-    let (un, qun) = match (|| -> Result<(*mut c_char, *const c_char), SiftStatus> {
-        let (mut un, mut qun) = (ptr::null_mut(), ptr::null());
-        let st = unsafe { sift_r3_lock_rel_name_try(user, &mut un, eb) };
-        if st != SiftStatus::Ok {
-            return Err(st);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if crate::am::tramps::sift_col_track_ctid(arg_index.cast()) {
+            return SiftStatus::Ok;
         }
-        let st = unsafe { sift_r3_proj_quote_ident(un, &mut qun, eb) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
-        Ok((un, qun))
-    })() {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let (iname, uns, quns) = unsafe {
-        (
+        let users =
+            match crate::scope::tramps::scope_users_vec(sift_cpg_rel_oid(arg_index.cast()), eb) {
+                Ok(v) => v,
+                Err(s) => return s,
+            };
+        let Some(&user) = users.first() else {
+            return SiftStatus::Ok;
+        };
+        let (un, qun) = match (|| -> Result<(*mut c_char, *const c_char), SiftStatus> {
+            let (mut un, mut qun) = (ptr::null_mut(), ptr::null());
+            let st = sift_r3_lock_rel_name_try(user, &mut un, eb);
+            if st != SiftStatus::Ok {
+                return Err(st);
+            }
+            let st = sift_r3_proj_quote_ident(un, &mut qun, eb);
+            if st != SiftStatus::Ok {
+                return Err(st);
+            }
+            Ok((un, qun))
+        })() {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        let (iname, uns, quns) = (
             cstr_lossy(sift_cpg_rel_name(arg_index.cast())),
             cstr_lossy(un),
             cstr_lossy(qun),
-        )
-    };
-    let msg = CString::new(format!(
-        "index \"{iname}\" is the journal of a scope of index \"{uns}\""
-    ))
-    .unwrap();
-    let hint = CString::new(format!(
+        );
+        let msg = CString::new(format!(
+            "index \"{iname}\" is the journal of a scope of index \"{uns}\""
+        ))
+        .unwrap();
+        let hint = CString::new(format!(
                 "The journal keeps track_changes = 'ctid': a read of the scope index learns from it which pairs changed. DROP INDEX {quns} first to give the scope up."
             ))
             .unwrap();
-    unsafe { sift_r3_raise_err_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb) }
+        sift_r3_raise_err_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb)
+    }
 }

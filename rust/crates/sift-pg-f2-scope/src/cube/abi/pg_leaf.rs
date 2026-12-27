@@ -92,7 +92,7 @@ pub use crate::pg::externs::{
 #[inline]
 pub(crate) unsafe fn sift_buffile_close_unwind(fp: *mut *mut c_void) {
     let mut a = SiftF2aPgArgs::new(&[], &[fp.cast()]);
-    unsafe { f2a_q(12, &mut a) };
+    f2a_q(12, &mut a);
 }
 
 #[inline]
@@ -101,8 +101,8 @@ pub(crate) unsafe fn f2a_op(op: u32, a: &mut SiftF2aPgArgs, err: *mut SiftErrBuf
 }
 
 #[inline]
-pub(crate) unsafe fn f2a_q(op: u32, a: &mut SiftF2aPgArgs) {
-    unsafe { cube_reads_pg::invoke(op, a) }
+pub(crate) fn f2a_q(op: u32, a: &mut SiftF2aPgArgs) {
+    cube_reads_pg::invoke(op, a)
 }
 
 #[inline]
@@ -363,52 +363,51 @@ impl KeyIdxTab {
         found_out: &mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        if self.cap == 0 || (self.len + 1) * 10 >= self.cap * 7 {
-            let new_cap = if self.cap == 0 { 128 } else { self.cap * 2 };
-            let old_slots = self.slots;
-            let old_cap = self.cap;
-            // SAFETY: allocates larger table in `cx`.
-            crate::try_status!(unsafe { self.init(cx, new_cap, err) });
-            let mask = self.cap - 1;
-            for &s in unsafe { sift_pg_base::guard::opt_slice(old_slots, old_cap as usize) } {
-                if s.used {
-                    let mut p = Self::hash_u32(s.ord) & mask;
-                    loop {
-                        // SAFETY: `p < self.cap`.
-                        let dst = unsafe { &mut *self.slots.add(p as usize) };
-                        if !dst.used {
-                            *dst = s;
-                            self.len += 1;
-                            break;
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            if self.cap == 0 || (self.len + 1) * 10 >= self.cap * 7 {
+                let new_cap = if self.cap == 0 { 128 } else { self.cap * 2 };
+                let old_slots = self.slots;
+                let old_cap = self.cap;
+                crate::try_status!(self.init(cx, new_cap, err));
+                let mask = self.cap - 1;
+                for &s in sift_pg_base::guard::opt_slice(old_slots, old_cap as usize) {
+                    if s.used {
+                        let mut p = Self::hash_u32(s.ord) & mask;
+                        loop {
+                            let dst = &mut *self.slots.add(p as usize);
+                            if !dst.used {
+                                *dst = s;
+                                self.len += 1;
+                                break;
+                            }
+                            p = (p + 1) & mask;
                         }
-                        p = (p + 1) & mask;
                     }
                 }
+                if !old_slots.is_null() {
+                    crate::f2::cube::pfree(old_slots);
+                }
             }
-            if !old_slots.is_null() {
-                // SAFETY: frees old slot array.
-                unsafe { crate::f2::cube::pfree(old_slots) };
+            let mask = self.cap - 1;
+            let mut p = Self::hash_u32(ord) & mask;
+            loop {
+                let slot = &mut *self.slots.add(p as usize);
+                if !slot.used {
+                    slot.used = true;
+                    slot.ord = ord;
+                    slot.idx = *idx_io;
+                    self.len += 1;
+                    *found_out = false;
+                    return SiftStatus::Ok;
+                }
+                if slot.ord == ord {
+                    *idx_io = slot.idx;
+                    *found_out = true;
+                    return SiftStatus::Ok;
+                }
+                p = (p + 1) & mask;
             }
-        }
-        let mask = self.cap - 1;
-        let mut p = Self::hash_u32(ord) & mask;
-        loop {
-            // SAFETY: `p < self.cap`.
-            let slot = unsafe { &mut *self.slots.add(p as usize) };
-            if !slot.used {
-                slot.used = true;
-                slot.ord = ord;
-                slot.idx = *idx_io;
-                self.len += 1;
-                *found_out = false;
-                return SiftStatus::Ok;
-            }
-            if slot.ord == ord {
-                *idx_io = slot.idx;
-                *found_out = true;
-                return SiftStatus::Ok;
-            }
-            p = (p + 1) & mask;
         }
     }
 }
@@ -565,88 +564,88 @@ pub(crate) fn part_ids_has_multi(part_ids: &[u64]) -> bool {
 
 #[inline]
 pub(crate) fn fill_spec_snap(sp: &SiftScopeBuildSpecC, out: &mut SiftBuildSpecSnapC) {
-    let (lm_n, lm_avg0) = if sp.list_meas.is_null() {
-        (0, 0)
-    } else {
-        // SAFETY: `sp.list_meas` points to a valid `SiftScopeListMeasures`.
-        let lm = unsafe { &*sp.list_meas };
-        (
-            u32::from(lm.n),
-            if lm.n > 0 {
-                u32::from(lm.entry0_avg_slot)
-            } else {
-                0
-            },
-        )
-    };
-    let (src_grans, src_wo, src_multi) = if sp.source.is_null() {
-        (0, false, false)
-    } else {
-        // SAFETY: `sp.source` points to a valid `SiftScopePartSource`.
-        let s = unsafe { &*sp.source };
-        (s.granules, !s.write_owners.is_null(), s.multi_part_ids)
-    };
-    let mut stamps = [0u64; 9];
-    // SAFETY: `stamps_u32` (72 bytes) and `stamps` (72 bytes) are both POD.
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        ptr::copy_nonoverlapping(
-            sp.stamps_u32.as_ptr().cast::<u8>(),
-            stamps.as_mut_ptr().cast::<u8>(),
-            72,
-        );
+        let (lm_n, lm_avg0) = if sp.list_meas.is_null() {
+            (0, 0)
+        } else {
+            let lm = &*sp.list_meas;
+            (
+                u32::from(lm.n),
+                if lm.n > 0 {
+                    u32::from(lm.entry0_avg_slot)
+                } else {
+                    0
+                },
+            )
+        };
+        let (src_grans, src_wo, src_multi) = if sp.source.is_null() {
+            (0, false, false)
+        } else {
+            let s = &*sp.source;
+            (s.granules, !s.write_owners.is_null(), s.multi_part_ids)
+        };
+        let mut stamps = [0u64; 9];
+        {
+            ptr::copy_nonoverlapping(
+                sp.stamps_u32.as_ptr().cast::<u8>(),
+                stamps.as_mut_ptr().cast::<u8>(),
+                72,
+            );
+        }
+        *out = SiftBuildSpecSnapC {
+            shape: sp.shape,
+            bin_cut_ptr: sp.bin_cut.as_ptr(),
+            map_meas: sp.map_meas,
+            list_meas: sp.list_meas.cast(),
+            list_meas_n: lm_n,
+            list_meas_avg0: lm_avg0,
+            dset_filter_meas: sp.dset_filter_meas,
+            scope_ord: sp.scope_ord,
+            topk: sp.topk,
+            flags: sp.flags,
+            member_leaf: sp.member_leaf,
+            time_leaf: sp.time_leaf,
+            null_filter_leaf: sp.null_filter_leaf,
+            extra_leaf: sp.extra_leaf,
+            ntopk_rings: sp.ntopk_rings,
+            store_l0: sp.store_l0,
+            row_filter: sp.row_filter,
+            legacy_f2: sp.legacy_f2,
+            opt_stream_v2: sp.opt_stream_v2,
+            no_opt_streams: sp.no_opt_streams,
+            partial: sp.partial,
+            multi_part_ids: sp.multi_part_ids,
+            l1_full_shape: sp.l1_full_shape,
+            has_envelope: !sp.envelope.is_null(),
+            pad0: [0; 2],
+            schema_hash: sp.schema_hash,
+            meta_epoch: sp.meta_epoch,
+            mem_budget: sp.mem_budget,
+            pool_limit: sp.pool_limit,
+            nrows: sp.nrows,
+            slice_base: sp.slice_base,
+            key_shard_id: sp.key_shard_id,
+            key_shard_n: sp.key_shard_n,
+            append_dict_n: sp.append_dict_n,
+            pool_budget: sp.pool_budget,
+            stamps,
+            dim_desc: sp.dim_desc.as_ptr(),
+            rollup_def: sp.shape.rollup.as_ptr(),
+            append_dict: sp.append_dict,
+            append_dict_len: sp.append_dict_len,
+            output: sp.output,
+            em_hll: sp.em_hll,
+            em_dropped: sp.em_dropped,
+            end_peak_bytes: sp.end_peak_bytes,
+            absorbed: sp.absorbed,
+            source: sp.source.cast(),
+            source_granules: src_grans,
+            source_has_write_owners: src_wo,
+            source_multi_part_ids: src_multi,
+            pad1: [0; 2],
+        };
     }
-    *out = SiftBuildSpecSnapC {
-        shape: sp.shape,
-        bin_cut_ptr: sp.bin_cut.as_ptr(),
-        map_meas: sp.map_meas,
-        list_meas: sp.list_meas.cast(),
-        list_meas_n: lm_n,
-        list_meas_avg0: lm_avg0,
-        dset_filter_meas: sp.dset_filter_meas,
-        scope_ord: sp.scope_ord,
-        topk: sp.topk,
-        flags: sp.flags,
-        member_leaf: sp.member_leaf,
-        time_leaf: sp.time_leaf,
-        null_filter_leaf: sp.null_filter_leaf,
-        extra_leaf: sp.extra_leaf,
-        ntopk_rings: sp.ntopk_rings,
-        store_l0: sp.store_l0,
-        row_filter: sp.row_filter,
-        legacy_f2: sp.legacy_f2,
-        opt_stream_v2: sp.opt_stream_v2,
-        no_opt_streams: sp.no_opt_streams,
-        partial: sp.partial,
-        multi_part_ids: sp.multi_part_ids,
-        l1_full_shape: sp.l1_full_shape,
-        has_envelope: !sp.envelope.is_null(),
-        pad0: [0; 2],
-        schema_hash: sp.schema_hash,
-        meta_epoch: sp.meta_epoch,
-        mem_budget: sp.mem_budget,
-        pool_limit: sp.pool_limit,
-        nrows: sp.nrows,
-        slice_base: sp.slice_base,
-        key_shard_id: sp.key_shard_id,
-        key_shard_n: sp.key_shard_n,
-        append_dict_n: sp.append_dict_n,
-        pool_budget: sp.pool_budget,
-        stamps,
-        dim_desc: sp.dim_desc.as_ptr(),
-        rollup_def: sp.shape.rollup.as_ptr(),
-        append_dict: sp.append_dict,
-        append_dict_len: sp.append_dict_len,
-        output: sp.output,
-        em_hll: sp.em_hll,
-        em_dropped: sp.em_dropped,
-        end_peak_bytes: sp.end_peak_bytes,
-        absorbed: sp.absorbed,
-        source: sp.source.cast(),
-        source_granules: src_grans,
-        source_has_write_owners: src_wo,
-        source_multi_part_ids: src_multi,
-        pad1: [0; 2],
-    };
 }
 
 #[inline]

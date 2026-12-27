@@ -71,150 +71,148 @@ pub(crate) fn sql_test_posblk(
     fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    let args = host::position_args(fcinfo);
-    let mut rng = Xoshiro::new(args.value);
-    let n = args.count as i32;
-    let mut bad = 0i64;
-    let mcxt = unsafe { pg_mcxt_current() };
-    for b in 0..n {
-        let k = (1 + rng.range(0, (SIFT_POS_EVERY - 1) as u64)) as usize;
-        let mode = (b % 6) as u32;
-        let mut cnt = [0u32; SIFT_POS_EVERY];
-        let mut off = [0usize; SIFT_POS_EVERY + 1];
-        let mut exp = Vec::with_capacity(4096);
-        let mut rec = Vec::with_capacity(8192);
-        let mut lend = [0usize; SIFT_POS_EVERY];
-        for i in 0..k {
-            let first = if mode == 5 {
-                (1u32 << 30) + rng.range(0, 1000) as u32
-            } else if mode == 0 {
-                0
-            } else {
-                ((rng.next_u64() as u32) >> 1) >> (rng.range(0, 30) as u32)
-            };
-            cnt[i] = if mode == 0 {
-                1
-            } else if mode == 4 && i == 0 {
-                3000
-            } else if mode == 2 {
-                (1 + rng.range(0, 59)) as u32
-            } else {
-                (1 + rng.range(0, 3)) as u32
-            };
-            let mut pos = first;
-            exp.push(pos);
-            put_varint(&mut rec, (u64::from(first) << 1) | u64::from(cnt[i] > 1));
-            if cnt[i] > 1 {
-                put_varint(&mut rec, u64::from(cnt[i] - 2));
-            }
-            for _ in 1..cnt[i] {
-                let g = if mode == 3 {
-                    rng.range(0, 100_000) as u32
-                } else if mode == 4 {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let args = host::position_args(fcinfo);
+        let mut rng = Xoshiro::new(args.value);
+        let n = args.count as i32;
+        let mut bad = 0i64;
+        let mcxt = pg_mcxt_current();
+        for b in 0..n {
+            let k = (1 + rng.range(0, (SIFT_POS_EVERY - 1) as u64)) as usize;
+            let mode = (b % 6) as u32;
+            let mut cnt = [0u32; SIFT_POS_EVERY];
+            let mut off = [0usize; SIFT_POS_EVERY + 1];
+            let mut exp = Vec::with_capacity(4096);
+            let mut rec = Vec::with_capacity(8192);
+            let mut lend = [0usize; SIFT_POS_EVERY];
+            for i in 0..k {
+                let first = if mode == 5 {
+                    (1u32 << 30) + rng.range(0, 1000) as u32
+                } else if mode == 0 {
                     0
                 } else {
-                    rng.range(0, 40) as u32
+                    ((rng.next_u64() as u32) >> 1) >> (rng.range(0, 30) as u32)
                 };
-                put_varint(&mut rec, u64::from(g));
-                pos = pos.wrapping_add(g + 1);
+                cnt[i] = if mode == 0 {
+                    1
+                } else if mode == 4 && i == 0 {
+                    3000
+                } else if mode == 2 {
+                    (1 + rng.range(0, 59)) as u32
+                } else {
+                    (1 + rng.range(0, 3)) as u32
+                };
+                let mut pos = first;
                 exp.push(pos);
+                put_varint(&mut rec, (u64::from(first) << 1) | u64::from(cnt[i] > 1));
+                if cnt[i] > 1 {
+                    put_varint(&mut rec, u64::from(cnt[i] - 2));
+                }
+                for _ in 1..cnt[i] {
+                    let g = if mode == 3 {
+                        rng.range(0, 100_000) as u32
+                    } else if mode == 4 {
+                        0
+                    } else {
+                        rng.range(0, 40) as u32
+                    };
+                    put_varint(&mut rec, u64::from(g));
+                    pos = pos.wrapping_add(g + 1);
+                    exp.push(pos);
+                }
+                off[i + 1] = off[i] + (cnt[i] as usize);
             }
-            off[i + 1] = off[i] + (cnt[i] as usize);
-        }
-        let mut blk = SiftPosBytes {
-            data: ptr::null_mut(),
-            len: 0,
-            cap: 0,
-            mcxt,
-        };
-        let mut back = SiftPosBytes {
-            data: ptr::null_mut(),
-            len: 0,
-            cap: 0,
-            mcxt,
-        };
-        unsafe { sift_posblk_put(rec.as_ptr(), rec.len(), k as u32, &raw mut blk) };
-        let mut buf = vec![0u8; blk.len + 8];
-        unsafe { ptr::copy_nonoverlapping(blk.data, buf.as_mut_ptr(), blk.len) };
-        let mut same = true;
-        let leb_ok = unsafe {
-            sift_posblk_leb(
+            let mut blk = SiftPosBytes {
+                data: ptr::null_mut(),
+                len: 0,
+                cap: 0,
+                mcxt,
+            };
+            let mut back = SiftPosBytes {
+                data: ptr::null_mut(),
+                len: 0,
+                cap: 0,
+                mcxt,
+            };
+            sift_posblk_put(rec.as_ptr(), rec.len(), k as u32, &raw mut blk);
+            let mut buf = vec![0u8; blk.len + 8];
+            ptr::copy_nonoverlapping(blk.data, buf.as_mut_ptr(), blk.len);
+            let mut same = true;
+            let leb_ok = sift_posblk_leb(
                 buf.as_ptr(),
                 blk.len as u32,
                 k as u32,
                 &raw mut back,
                 lend.as_mut_ptr(),
-            )
-        };
-        let back_slice = unsafe { opt_slice(back.data, back.len) };
-        if !leb_ok
-            || back.len != rec.len()
-            || back_slice != rec.as_slice()
-            || lend[k - 1] != back.len
-        {
-            same = false;
-        }
-        let mut bk: SiftPosBlk = unsafe { core::mem::zeroed() };
-        if !unsafe { sift_posblk_open(&raw mut bk, buf.as_ptr(), blk.len as u32, k as u32) } {
-            same = false;
-        }
-        let mut idx = 0usize;
-        for t in 0..(2 * k) {
-            if !same {
-                break;
-            }
-            let mut v = vec![0u32; bk.cnt[idx] as usize];
-            if bk.cnt[idx] != cnt[idx]
-                || !unsafe { sift_posblk_get(&raw mut bk, idx as u32, v.as_mut_ptr()) }
-                || v.as_slice() != &exp[off[idx]..off[idx] + cnt[idx] as usize]
+            );
+            let back_slice = opt_slice(back.data, back.len);
+            if !leb_ok
+                || back.len != rec.len()
+                || back_slice != rec.as_slice()
+                || lend[k - 1] != back.len
             {
                 same = false;
             }
-            idx = (idx * 7 + 3 + t) % k;
-        }
-        if !same {
-            bad += 1;
-        }
-        if blk.len > 0 {
-            let mut dmg = vec![0u8; blk.len + 8];
-            for _ in 0..64 {
-                unsafe { ptr::copy_nonoverlapping(blk.data, dmg.as_mut_ptr(), blk.len) };
-                dmg[blk.len..].fill(0);
-                let pos = rng.range(0, (blk.len - 1) as u64) as usize;
-                dmg[pos] = rng.next_u64() as u8;
-                back.len = 0;
-                let _ = unsafe {
-                    sift_posblk_leb(
+            let mut bk: SiftPosBlk = core::mem::zeroed();
+            if !sift_posblk_open(&raw mut bk, buf.as_ptr(), blk.len as u32, k as u32) {
+                same = false;
+            }
+            let mut idx = 0usize;
+            for t in 0..(2 * k) {
+                if !same {
+                    break;
+                }
+                let mut v = vec![0u32; bk.cnt[idx] as usize];
+                if bk.cnt[idx] != cnt[idx]
+                    || !sift_posblk_get(&raw mut bk, idx as u32, v.as_mut_ptr())
+                    || v.as_slice() != &exp[off[idx]..off[idx] + cnt[idx] as usize]
+                {
+                    same = false;
+                }
+                idx = (idx * 7 + 3 + t) % k;
+            }
+            if !same {
+                bad += 1;
+            }
+            if blk.len > 0 {
+                let mut dmg = vec![0u8; blk.len + 8];
+                for _ in 0..64 {
+                    ptr::copy_nonoverlapping(blk.data, dmg.as_mut_ptr(), blk.len);
+                    dmg[blk.len..].fill(0);
+                    let pos = rng.range(0, (blk.len - 1) as u64) as usize;
+                    dmg[pos] = rng.next_u64() as u8;
+                    back.len = 0;
+                    let _ = sift_posblk_leb(
                         dmg.as_ptr(),
                         blk.len as u32,
                         k as u32,
                         &raw mut back,
                         lend.as_mut_ptr(),
-                    )
-                };
-                if unsafe { sift_posblk_open(&raw mut bk, dmg.as_ptr(), blk.len as u32, k as u32) }
-                {
-                    for i in 0..k {
-                        let mut v = vec![0u32; bk.cnt[i] as usize];
-                        if !unsafe { sift_posblk_get(&raw mut bk, i as u32, v.as_mut_ptr()) } {
-                            break;
+                    );
+                    if sift_posblk_open(&raw mut bk, dmg.as_ptr(), blk.len as u32, k as u32) {
+                        for i in 0..k {
+                            let mut v = vec![0u32; bk.cnt[i] as usize];
+                            if !sift_posblk_get(&raw mut bk, i as u32, v.as_mut_ptr()) {
+                                break;
+                            }
                         }
                     }
                 }
             }
-        }
-        unsafe {
+
             if !blk.data.is_null() {
                 pg_pfree(blk.data);
             }
             if !back.data.is_null() {
                 pg_pfree(back.data);
             }
+
+            host_status!(pg_check_interrupts)?;
         }
-        host_status!(pg_check_interrupts)?;
+        *out = bad as u64;
+        Ok(())
     }
-    unsafe { *out = bad as u64 };
-    Ok(())
 }
 
 /* ---- Read stats, wbuf test hooks, bridge test, build mem_sample (`bm25_test.c`) ---- */

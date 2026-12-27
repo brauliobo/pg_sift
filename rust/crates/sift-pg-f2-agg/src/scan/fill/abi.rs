@@ -382,7 +382,7 @@ pub(crate) unsafe fn fill_scan_tidvec(s: *mut CAggScan, tid: *const u64, off: us
 }
 
 #[inline]
-pub(crate) unsafe fn spec_fvec(spec: &CSiftAggSpec) -> usize {
+pub(crate) fn spec_fvec(spec: &CSiftAggSpec) -> usize {
     let naggs = spec.naggs.max(0) as usize;
     let mut at = 2 * naggs;
     if !spec.agg.is_null() {

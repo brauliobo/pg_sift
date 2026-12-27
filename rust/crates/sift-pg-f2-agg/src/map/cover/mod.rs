@@ -56,13 +56,11 @@ unsafe fn set_cost_miss(miss_reason: *mut *const c_char, miss_fixable: *mut bool
         if !miss_reason.is_null() {
             *miss_reason = SLUG_COST_EXCEEDS.as_ptr().cast::<c_char>();
         }
-        if !miss_fixable.is_null() {
-            *miss_fixable = false;
-        }
+        sift_pg_base::guard::write_opt(miss_fixable, false);
     }
 }
 
-unsafe fn has_viable_stored(m: &CMapPreagg, rej_mask: u64) -> bool {
+fn has_viable_stored(m: &CMapPreagg, rej_mask: u64) -> bool {
     // SAFETY: `m` valid.
     unsafe {
         let n = sift_pg_map_list_len(m.stored.cast());

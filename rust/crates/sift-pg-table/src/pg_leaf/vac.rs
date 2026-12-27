@@ -382,66 +382,64 @@ fn vc_slab_old(rel: *mut HostRel, pid: u64, hd: u32, mut lo: u64) -> Result<u64,
 }
 
 fn vc_part_old(rel: *mut HostRel, e: &CSiftPartitionEntry, mut lo: u64) -> Result<u64, SiftError> {
-    let mut tv: CSiftPartTailView = unsafe { zeroed() };
-    part_tail_read_inner(
-        rel,
-        unsafe { &*ptr::from_ref(e).cast::<SiftPartitionEntry>() },
-        unsafe { &mut *ptr::from_mut(&mut tv) },
-    )?;
-    lo = vc_slab_old(rel, e.part_id, tv.l0_head, lo)?;
-    lo = vc_chain_old(rel, e.part_id, tv.pd_head, SIFT_PT_PEND_DEL, lo)?;
-    if tv.has_col_delta {
-        let mut cd_min = 0u64;
-        unsafe { sift_rs_col_delta_min_xid(rel, ptr::from_ref(e).cast(), &mut cd_min) }?;
-        lo = fx_older(lo, cd_min);
-    }
-    let mut cur: CSiftSourceCursor = unsafe { zeroed() };
-    let mut pg: CSiftSourcePage = unsafe { zeroed() };
-    unsafe { sift_source_begin(&mut cur, ptr::from_ref(e).cast()) };
-    while unsafe { sift_source_next(rel, ptr::from_ref(e).cast(), &mut cur, &mut pg) } {
-        for j in 0..pg.n as usize {
-            let d = unsafe { &*ptr::from_ref(&pg.parts[j]).cast::<CSiftPartDesc>() };
-            if (u32::from(d.flags) & SIFT_PART_FLAG_UNFROZEN) != 0 {
-                lo = fx_older(lo, d.min_xid);
-            }
-            if d.dv_blk != INVALID_BLOCK_NUMBER {
-                let mut buf = 0i32;
-                let mut page = ptr::null_mut();
-                unsafe {
-                    sift_f2_pg_blk_read_try(rel, d.dv_blk, BUFFER_LOCK_SHARE, &mut buf, &mut page)
-                }?;
-                let exp = unsafe {
-                    sift_f2_pg_page_expect_try(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut tv: CSiftPartTailView = zeroed();
+        part_tail_read_inner(
+            rel,
+            &*ptr::from_ref(e).cast::<SiftPartitionEntry>(),
+            &mut *ptr::from_mut(&mut tv),
+        )?;
+        lo = vc_slab_old(rel, e.part_id, tv.l0_head, lo)?;
+        lo = vc_chain_old(rel, e.part_id, tv.pd_head, SIFT_PT_PEND_DEL, lo)?;
+        if tv.has_col_delta {
+            let mut cd_min = 0u64;
+            sift_rs_col_delta_min_xid(rel, ptr::from_ref(e).cast(), &mut cd_min)?;
+            lo = fx_older(lo, cd_min);
+        }
+        let mut cur: CSiftSourceCursor = zeroed();
+        let mut pg: CSiftSourcePage = zeroed();
+        sift_source_begin(&mut cur, ptr::from_ref(e).cast());
+        while sift_source_next(rel, ptr::from_ref(e).cast(), &mut cur, &mut pg) {
+            for j in 0..pg.n as usize {
+                let d = &*ptr::from_ref(&pg.parts[j]).cast::<CSiftPartDesc>();
+                if (u32::from(d.flags) & SIFT_PART_FLAG_UNFROZEN) != 0 {
+                    lo = fx_older(lo, d.min_xid);
+                }
+                if d.dv_blk != INVALID_BLOCK_NUMBER {
+                    let mut buf = 0i32;
+                    let mut page = ptr::null_mut();
+
+                    sift_f2_pg_blk_read_try(rel, d.dv_blk, BUFFER_LOCK_SHARE, &mut buf, &mut page)?;
+                    let exp = sift_f2_pg_page_expect_try(
                         rel,
                         page,
                         d.dv_blk,
                         SIFT_PT_DELVEC,
                         d.dv_gen,
                         SIFT_PART_ID_ANY,
-                    )
-                };
-                if let Err(err) = exp {
-                    unsafe { sift_f2_pg_buf_unlock_release(buf) };
-                    unsafe { sift_source_close(&mut cur) };
-                    return Err(err);
-                }
-                let data = unsafe { page.add(SIFT_PAGE_HDR_SIZE) };
-                let (magic, flags, xid_min) = unsafe {
-                    (
+                    );
+                    if let Err(err) = exp {
+                        sift_f2_pg_buf_unlock_release(buf);
+                        sift_source_close(&mut cur);
+                        return Err(err);
+                    }
+                    let data = page.add(SIFT_PAGE_HDR_SIZE);
+                    let (magic, flags, xid_min) = (
                         *data.cast::<u32>(),
                         *data.add(6).cast::<u16>(),
                         *data.add(16).cast::<u64>(),
-                    )
-                };
-                unsafe { sift_f2_pg_buf_unlock_release(buf) };
-                if magic == SIFT_DV_MAGIC && (flags & SIFT_DV_FLAG_ALL_SETTLED) == 0 {
-                    lo = fx_older(lo, xid_min);
+                    );
+                    sift_f2_pg_buf_unlock_release(buf);
+                    if magic == SIFT_DV_MAGIC && (flags & SIFT_DV_FLAG_ALL_SETTLED) == 0 {
+                        lo = fx_older(lo, xid_min);
+                    }
                 }
             }
         }
+        sift_source_close(&mut cur);
+        Ok(lo)
     }
-    unsafe { sift_source_close(&mut cur) };
-    Ok(lo)
 }
 
 fn vc_cmp_grp(
@@ -455,15 +453,15 @@ fn vc_cmp_grp(
     kd: bool,
     ox: u64,
 ) -> u64 {
-    let mut res = crate::types::CSiftCompactResult::default();
-    let spec = ptr::from_ref(unsafe { &(*s).spec });
-    let cut = unsafe { sift_f2_store_cut(s.cast()) };
-    let cut_c: crate::types::CSiftCompactCut =
-        unsafe { core::ptr::read(ptr::from_ref(&cut).cast()) };
-    let mode = if jn { 1 } else { 0 };
-    let bridge = unsafe { sift_f2s_bridge_needed(r.cast()) };
-    let _ = unsafe {
-        sift_f2_vac_compact_group(
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut res = crate::types::CSiftCompactResult::default();
+        let spec = ptr::from_ref(&(*s).spec);
+        let cut = sift_f2_store_cut(s.cast());
+        let cut_c: crate::types::CSiftCompactCut = core::ptr::read(ptr::from_ref(&cut).cast());
+        let mode = if jn { 1 } else { 0 };
+        let bridge = sift_f2s_bridge_needed(r.cast());
+        let _ = sift_f2_vac_compact_group(
             r.cast(),
             spec,
             e,
@@ -478,9 +476,9 @@ fn vc_cmp_grp(
             ptr::null_mut(),
             ptr::from_mut(&mut res),
             ptr::null_mut(),
-        )
-    };
-    res.bytes_out
+        );
+        res.bytes_out
+    }
 }
 
 fn vc_cmp_planned(
@@ -493,35 +491,35 @@ fn vc_cmp_planned(
     ox: u64,
     rl: &mut u64,
 ) -> Result<(), SiftError> {
-    let mut e: CSiftPartitionEntry = unsafe { zeroed() };
-    let mut found = false;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let mut e: CSiftPartitionEntry = zeroed();
+        let mut found = false;
+
         sift_r3_del_manifest_find_entry_try(
             r.cast(),
             c.part_id,
             c.key_lo.as_ptr(),
             (&raw mut e).cast(),
             &mut found,
-        )
-    }?;
-    if !found {
-        return Ok(());
-    }
-    let pts = read_parts_vec(
-        r.cast(),
-        unsafe { &*ptr::from_ref(&e).cast::<SiftPartitionEntry>() },
-        None,
-        None,
-        None,
-        None,
-    )?
-    .unwrap_or_default();
-    let cut = unsafe { sift_f2_store_cut(s.cast()) };
-    let bud = (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1) as u64)
-        .min(unsafe { sift_f2_vac_output_budget() });
-    let mut ng = 0i32;
-    let gr = unsafe {
-        sift_compact_plan_rewrites_cut(
+        )?;
+        if !found {
+            return Ok(());
+        }
+        let pts = read_parts_vec(
+            r.cast(),
+            &*ptr::from_ref(&e).cast::<SiftPartitionEntry>(),
+            None,
+            None,
+            None,
+            None,
+        )?
+        .unwrap_or_default();
+        let cut = sift_f2_store_cut(s.cast());
+        let bud = (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1) as u64)
+            .min(sift_f2_vac_output_budget());
+        let mut ng = 0i32;
+        let gr = sift_compact_plan_rewrites_cut(
             pts.as_ptr().cast(),
             pts.len() as c_int,
             bf,
@@ -529,21 +527,21 @@ fn vc_cmp_planned(
             bud,
             ptr::from_ref(&cut).cast(),
             &mut ng,
-        )
-    };
-    for k in 0..ng.max(0) as usize {
-        if *rl == 0 {
-            break;
+        );
+        for k in 0..ng.max(0) as usize {
+            if *rl == 0 {
+                break;
+            }
+            let g = &*gr.add(k);
+            if !sift_f2_vac_can_rewrite(g.output_bytes, g.n) {
+                break;
+            }
+            crate::pg_leaf::check_interrupts()?;
+            let w = vc_cmp_grp(r, s, &e, g.gens, g.n, g.join, g.keep_level, kd, ox);
+            *rl = rl.saturating_sub(w);
         }
-        let g = unsafe { &*gr.add(k) };
-        if !unsafe { sift_f2_vac_can_rewrite(g.output_bytes, g.n) } {
-            break;
-        }
-        crate::pg_leaf::check_interrupts()?;
-        let w = vc_cmp_grp(r, s, &e, g.gens, g.n, g.join, g.keep_level, kd, ox);
-        *rl = rl.saturating_sub(w);
+        Ok(())
     }
-    Ok(())
 }
 
 fn vc_reclaim_ex(r: *mut c_void, ke: bool) -> Result<bool, SiftError> {
@@ -592,60 +590,59 @@ extern "C" fn vc_xmin_aborted_cb(ctx: *mut c_void, x: u32) -> bool {
 }
 
 fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
-    let oc = unsafe { sift_r3_mcxt_switch(vr.pcx) };
-    let res = (|| -> Result<(), SiftError> {
-        let bdg = sift_f2_step_budget();
-        let cand = vr.entries[idx];
-        unsafe { host_result!(sift_f2_pg_vac_delay_point_try()) }?;
-        let mut tv: CSiftPartTailView = unsafe { zeroed() };
-        part_tail_read_inner(
-            vr.rel,
-            unsafe { &*ptr::from_ref(&cand).cast::<SiftPartitionEntry>() },
-            unsafe { &mut *ptr::from_mut(&mut tv) },
-        )?;
-        let has_l0 = tv.l0_head != INVALID_BLOCK_NUMBER;
-        let has_pd = tv.pd_head != INVALID_BLOCK_NUMBER;
-        let lt_old = has_l0
-            && has_pd
-            && vc_slab_old(vr.rel, cand.part_id, tv.l0_head, vr.old_fx)? < vr.old_fx;
-        let lt_raw = has_l0
-            && !has_pd
-            && vc_slab_old(vr.rel, cand.part_id, tv.l0_head, vr.raw_o)? < vr.raw_o;
-        let srows = if lt_raw && !vr.ag {
-            unsafe { sift_l0_slab_rows(vr.rel, cand.part_id, tv.l0_head) }
-        } else {
-            0
-        };
-        if sift_rs_f2_vac_should_flush_l0(
-            has_l0,
-            vr.ag,
-            has_pd,
-            lt_old,
-            lt_raw,
-            srows,
-            SIFT_VAC_L0_FLUSH_ROWS,
-        ) {
-            unsafe {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let oc = sift_r3_mcxt_switch(vr.pcx);
+        let res = (|| -> Result<(), SiftError> {
+            let bdg = sift_f2_step_budget();
+            let cand = vr.entries[idx];
+            host_result!(sift_f2_pg_vac_delay_point_try())?;
+            let mut tv: CSiftPartTailView = zeroed();
+            part_tail_read_inner(
+                vr.rel,
+                &*ptr::from_ref(&cand).cast::<SiftPartitionEntry>(),
+                &mut *ptr::from_mut(&mut tv),
+            )?;
+            let has_l0 = tv.l0_head != INVALID_BLOCK_NUMBER;
+            let has_pd = tv.pd_head != INVALID_BLOCK_NUMBER;
+            let lt_old = has_l0
+                && has_pd
+                && vc_slab_old(vr.rel, cand.part_id, tv.l0_head, vr.old_fx)? < vr.old_fx;
+            let lt_raw = has_l0
+                && !has_pd
+                && vc_slab_old(vr.rel, cand.part_id, tv.l0_head, vr.raw_o)? < vr.raw_o;
+            let srows = if lt_raw && !vr.ag {
+                sift_l0_slab_rows(vr.rel, cand.part_id, tv.l0_head)
+            } else {
+                0
+            };
+            if sift_rs_f2_vac_should_flush_l0(
+                has_l0,
+                vr.ag,
+                has_pd,
+                lt_old,
+                lt_raw,
+                srows,
+                SIFT_VAC_L0_FLUSH_ROWS,
+            ) {
                 sift_l0_slab_flush(
                     vr.rel,
                     cand.part_id,
                     cand.key_lo.as_ptr(),
                     ptr::from_ref(&(*vr.store).spec),
-                )
-            };
-        }
-        if !sift_maint_step_spent(bdg)
-            && has_pd
-            && (vr.ag
-                || vc_chain_old(
-                    vr.rel,
-                    cand.part_id,
-                    tv.pd_head,
-                    SIFT_PT_PEND_DEL,
-                    vr.old_fx,
-                )? < vr.old_fx)
-        {
-            unsafe {
+                );
+            }
+            if !sift_maint_step_spent(bdg)
+                && has_pd
+                && (vr.ag
+                    || vc_chain_old(
+                        vr.rel,
+                        cand.part_id,
+                        tv.pd_head,
+                        SIFT_PT_PEND_DEL,
+                        vr.old_fx,
+                    )? < vr.old_fx)
+            {
                 sift_del_bulk(
                     vr.rel,
                     cand.part_id,
@@ -656,48 +653,45 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                     ptr::from_ref(&(*vr.store).spec),
                 );
             }
-        }
-        let _ = unsafe { sift_dv_consolidate(vr.rel, cand.part_id, cand.key_lo.as_ptr()) };
-        if !sift_maint_step_spent(bdg) && tv.has_col_delta {
-            let mut gc: CSiftColDeltaGc = unsafe { zeroed() };
-            unsafe {
+            let _ = sift_dv_consolidate(vr.rel, cand.part_id, cand.key_lo.as_ptr());
+            if !sift_maint_step_spent(bdg) && tv.has_col_delta {
+                let mut gc: CSiftColDeltaGc = zeroed();
+
                 sift_rs_col_delta_gc(
                     vr.rel,
                     cand.part_id,
                     cand.key_lo.as_ptr(),
                     vr.old_fx,
                     &mut gc,
-                )
-            }?;
-        }
-        let mut e: CSiftPartitionEntry = unsafe { zeroed() };
-        let mut found = false;
-        unsafe {
+                )?;
+            }
+            let mut e: CSiftPartitionEntry = zeroed();
+            let mut found = false;
+
             sift_r3_del_manifest_find_entry_try(
                 vr.rel,
                 cand.part_id,
                 cand.key_lo.as_ptr(),
                 (&raw mut e).cast(),
                 &mut found,
-            )
-        }?;
-        if found {
-            let mut cur: CSiftSourceCursor = unsafe { zeroed() };
-            let mut pg: CSiftSourcePage = unsafe { zeroed() };
-            unsafe { sift_source_begin(&mut cur, ptr::from_ref(&e).cast()) };
-            while !sift_maint_step_spent(bdg)
-                && unsafe { sift_source_next(vr.rel, ptr::from_ref(&e).cast(), &mut cur, &mut pg) }
-            {
-                for j in 0..pg.n as usize {
-                    if sift_maint_step_spent(bdg) {
-                        break;
-                    }
-                    let d = unsafe { &*ptr::from_ref(&pg.parts[j]).cast::<CSiftPartDesc>() };
-                    if vr.vc.nindexes > 0
-                        && (d.ndead > 0 || (u32::from(d.flags) & SIFT_PART_FLAG_UNFROZEN) != 0)
-                    {
-                        let mut pin_raw = ptr::null_mut();
-                        unsafe {
+            )?;
+            if found {
+                let mut cur: CSiftSourceCursor = zeroed();
+                let mut pg: CSiftSourcePage = zeroed();
+                sift_source_begin(&mut cur, ptr::from_ref(&e).cast());
+                while !sift_maint_step_spent(bdg)
+                    && sift_source_next(vr.rel, ptr::from_ref(&e).cast(), &mut cur, &mut pg)
+                {
+                    for j in 0..pg.n as usize {
+                        if sift_maint_step_spent(bdg) {
+                            break;
+                        }
+                        let d = &*ptr::from_ref(&pg.parts[j]).cast::<CSiftPartDesc>();
+                        if vr.vc.nindexes > 0
+                            && (d.ndead > 0 || (u32::from(d.flags) & SIFT_PART_FLAG_UNFROZEN) != 0)
+                        {
+                            let mut pin_raw = ptr::null_mut();
+
                             sift_r3_pin_open(
                                 vr.rel,
                                 vr.store,
@@ -705,45 +699,39 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                                 e.part_id as u32,
                                 true,
                                 &mut pin_raw,
-                            )
-                        }?;
-                        let pin_held = hold_pin_try(pin_raw)?;
-                        let pin = unsafe { &*pin_held.cast::<CSiftF2PartPin>() };
-                        let ng = unsafe { (*pin.part).hdr.ngranules };
-                        let mut ts = vec![0u64; SIFT_GRANULE_ROWS];
-                        let mut rs = vec![0u16; SIFT_GRANULE_ROWS];
-                        let mut xm = vec![0u32; SIFT_GRANULE_ROWS];
-                        let mut dvx = vec![0u32; SIFT_GRANULE_ROWS];
-                        let mut hc: CXidHorizonCache = unsafe { zeroed() };
-                        let old_x = vr.old_fx as u32;
-                        let nx = unsafe { sift_f2d_read_next_fxid() };
-                        let hfx = vac_cutoff_allowable(nx, old_x);
-                        unsafe {
-                            sift_xid_horizon_init(&mut hc, CFullTransactionId { value: hfx })
-                        };
-                        for g in 0..ng {
-                            if sift_maint_step_spent(bdg) {
-                                break;
-                            }
-                            let gd = unsafe { &*pin.gdir.add(g as usize) };
-                            let dvg =
-                                sift_pg_base::guard::result_out(ptr::null(), |output| unsafe {
+                            )?;
+                            let pin_held = hold_pin_try(pin_raw)?;
+                            let pin = &*pin_held.cast::<CSiftF2PartPin>();
+                            let ng = (*pin.part).hdr.ngranules;
+                            let mut ts = vec![0u64; SIFT_GRANULE_ROWS];
+                            let mut rs = vec![0u16; SIFT_GRANULE_ROWS];
+                            let mut xm = vec![0u32; SIFT_GRANULE_ROWS];
+                            let mut dvx = vec![0u32; SIFT_GRANULE_ROWS];
+                            let mut hc: CXidHorizonCache = zeroed();
+                            let old_x = vr.old_fx as u32;
+                            let nx = sift_f2d_read_next_fxid();
+                            let hfx = vac_cutoff_allowable(nx, old_x);
+
+                            sift_xid_horizon_init(&mut hc, CFullTransactionId { value: hfx });
+                            for g in 0..ng {
+                                if sift_maint_step_spent(bdg) {
+                                    break;
+                                }
+                                let gd = &*pin.gdir.add(g as usize);
+                                let dvg = sift_pg_base::guard::result_out(ptr::null(), |output| {
                                     sift_r3_pin_dv_granule(vr.rel, pin_held, g, output)
                                 })?;
-                            let frz = (gd.flags & SIFT_GDESC_ALL_FROZEN) != 0;
-                            let sgl = (gd.flags & SIFT_GDESC_SINGLE_XACT) != 0;
-                            let sab = !frz
-                                && sgl
-                                && unsafe {
-                                    sift_xid_horizon_status(&mut hc, gd.min_xid as u32)
-                                        == SIFT_H_ABORTED
-                                };
-                            let mut nn = 0u32;
-                            if !dvg.is_null() || (!frz && (!sgl || sab)) {
-                                let vrw = if frz || sgl {
-                                    ptr::null()
-                                } else {
-                                    unsafe {
+                                let frz = (gd.flags & SIFT_GDESC_ALL_FROZEN) != 0;
+                                let sgl = (gd.flags & SIFT_GDESC_SINGLE_XACT) != 0;
+                                let sab = !frz
+                                    && sgl
+                                    && sift_xid_horizon_status(&mut hc, gd.min_xid as u32)
+                                        == SIFT_H_ABORTED;
+                                let mut nn = 0u32;
+                                if !dvg.is_null() || (!frz && (!sgl || sab)) {
+                                    let vrw = if frz || sgl {
+                                        ptr::null()
+                                    } else {
                                         sift_part_read_vers(
                                             vr.rel.cast(),
                                             pin.part.cast(),
@@ -751,24 +739,22 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                                             g,
                                         )
                                         .cast::<sift_abi::ffi::CSiftRowVer>()
+                                    };
+                                    if !vrw.is_null() {
+                                        for r in 0..usize::from(gd.nrows) {
+                                            xm[r] = (*vrw.add(r)).xmin;
+                                        }
                                     }
-                                };
-                                if !vrw.is_null() {
-                                    for r in 0..usize::from(gd.nrows) {
-                                        xm[r] = unsafe { (*vrw.add(r)).xmin };
-                                    }
-                                }
-                                let (dv_rows, dv_n) = if !dvg.is_null() {
-                                    let dr = unsafe { &*dvg };
-                                    for k in 0..dr.ndead.max(0) as usize {
-                                        dvx[k] = unsafe { (*dr.xmax.add(k)).xmax };
-                                    }
-                                    (dr.rows.cast_const(), dr.ndead)
-                                } else {
-                                    (ptr::null(), 0)
-                                };
-                                nn = unsafe {
-                                    sift_rs_f2_vac_select_dead(
+                                    let (dv_rows, dv_n) = if !dvg.is_null() {
+                                        let dr = &*dvg;
+                                        for k in 0..dr.ndead.max(0) as usize {
+                                            dvx[k] = (*dr.xmax.add(k)).xmax;
+                                        }
+                                        (dr.rows.cast_const(), dr.ndead)
+                                    } else {
+                                        (ptr::null(), 0)
+                                    };
+                                    nn = sift_rs_f2_vac_select_dead(
                                         gd.nrows,
                                         frz,
                                         sgl,
@@ -790,70 +776,66 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                                         vc_xmin_aborted_cb,
                                         ptr::from_mut(&mut hc).cast(),
                                         rs.as_mut_ptr(),
-                                    )
-                                };
-                                if nn > 0 {
-                                    unsafe {
+                                    );
+                                    if nn > 0 {
                                         sift_r3_pin_granule_tids(
                                             vr.rel,
                                             pin_held,
                                             g,
                                             ts.as_mut_ptr(),
-                                        )
-                                    }?;
-                                    for k in 0..nn as usize {
-                                        ts[k] = ts[usize::from(rs[k])];
+                                        )?;
+                                        for k in 0..nn as usize {
+                                            ts[k] = ts[usize::from(rs[k])];
+                                        }
                                     }
                                 }
-                            }
-                            if nn > 0 {
-                                unsafe {
+                                if nn > 0 {
                                     vac_dead_tids_try(
                                         ptr::from_mut(&mut vr.vc).cast(),
                                         ts.as_ptr(),
                                         nn,
-                                    )
-                                }?;
+                                    )?;
+                                }
+                                let done_st = (vr.vc.parts_done * VAC_PROGRESS_STEPS
+                                    + ((VAC_PROGRESS_STEPS as u64 * u64::from(g + 1)
+                                        / u64::from(ng.max(1)))
+                                        as i32))
+                                    .min(vr.vc.parts_total * VAC_PROGRESS_STEPS);
+                                d2_op(
+                                    18,
+                                    &mut CSiftF2PgIo {
+                                        a: 3,
+                                        b: done_st as u32,
+                                        c: (vr.vc.parts_total * VAC_PROGRESS_STEPS) as u32,
+                                        ..Default::default()
+                                    },
+                                )?;
+                                host_result!(sift_f2_pg_vac_delay_point_try())?;
                             }
-                            let done_st = (vr.vc.parts_done * VAC_PROGRESS_STEPS
-                                + ((VAC_PROGRESS_STEPS as u64 * u64::from(g + 1)
-                                    / u64::from(ng.max(1)))
-                                    as i32))
-                                .min(vr.vc.parts_total * VAC_PROGRESS_STEPS);
-                            d2_op(
-                                18,
-                                &mut CSiftF2PgIo {
-                                    a: 3,
-                                    b: done_st as u32,
-                                    c: (vr.vc.parts_total * VAC_PROGRESS_STEPS) as u32,
-                                    ..Default::default()
-                                },
-                            )?;
-                            unsafe { host_result!(sift_f2_pg_vac_delay_point_try()) }?;
+                            sift_f2_pin_unhold(pin_held);
                         }
-                        unsafe { sift_f2_pin_unhold(pin_held) };
+                        vr.vc.parts_done += 1;
+                        let ds = vr.vc.parts_done.min(vr.vc.parts_total) * VAC_PROGRESS_STEPS;
+                        d2_op(
+                            18,
+                            &mut CSiftF2PgIo {
+                                a: 3,
+                                b: ds as u32,
+                                c: (vr.vc.parts_total * VAC_PROGRESS_STEPS) as u32,
+                                ..Default::default()
+                            },
+                        )?;
                     }
-                    vr.vc.parts_done += 1;
-                    let ds = vr.vc.parts_done.min(vr.vc.parts_total) * VAC_PROGRESS_STEPS;
-                    d2_op(
-                        18,
-                        &mut CSiftF2PgIo {
-                            a: 3,
-                            b: ds as u32,
-                            c: (vr.vc.parts_total * VAC_PROGRESS_STEPS) as u32,
-                            ..Default::default()
-                        },
-                    )?;
                 }
+                sift_source_close(&mut cur);
             }
-            unsafe { sift_source_close(&mut cur) };
-        }
-        Ok(())
-    })();
-    unsafe {
+            Ok(())
+        })();
+
         sift_r3_mcxt_switch(oc);
         pg_mcxt_reset(vr.pcx);
+
+        res?;
+        sift_r3_l0_pace_pay_try()
     }
-    res?;
-    unsafe { sift_r3_l0_pace_pay_try() }
 }

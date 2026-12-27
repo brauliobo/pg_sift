@@ -245,7 +245,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_of(
 
 pub(crate) unsafe fn sift_f2b_hook_mm_match(c_ptr: *const c_void, ms_list: *const c_void) -> bool {
     let c = unsafe { &*c_ptr.cast::<CScopeCfgFull>() };
-    let bs = unsafe { base_measures_of(c) };
+    let bs = base_measures_of(c);
     let mut ok = false;
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { sift_pg_mm_match_list(c_ptr.cast(), bs, ms_list, &mut ok, &mut eb) };
@@ -273,28 +273,28 @@ pub(crate) unsafe fn finalize_pick(
     c_ptr: *mut c_void,
     ms_ptr: *mut c_void,
 ) {
-    let (st, c, ms) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (st, c, ms) = (
             &*st_ptr.cast::<CF2Store>(),
             &*c_ptr.cast::<CScopeCfgFull>(),
             &mut *ms_ptr.cast::<CScopeMapMeasures>(),
-        )
-    };
-    let nl = st.ncols.max(1) as usize;
-    let mut hcut = vec![false; nl];
-    let mut cuts = vec![[0.0f64; 2]; nl];
-    Phase::FinishMapsPick.visit();
-    for v in 0..st.ncols.max(0) as usize {
-        let ct = unsafe { sift_f2b_hook_cfg_measure_cuts(c_ptr, v as i32) };
-        if !ct.is_null() {
-            hcut[v] = true;
-            cuts[v] = unsafe { [*ct, *ct.add(1)] };
+        );
+        let nl = st.ncols.max(1) as usize;
+        let mut hcut = vec![false; nl];
+        let mut cuts = vec![[0.0f64; 2]; nl];
+        Phase::FinishMapsPick.visit();
+        for v in 0..st.ncols.max(0) as usize {
+            let ct = sift_f2b_hook_cfg_measure_cuts(c_ptr, v as i32);
+            if !ct.is_null() {
+                hcut[v] = true;
+                cuts[v] = [*ct, *ct.add(1)];
+            }
         }
-    }
-    let allow_complete = !c.owner.is_null()
-        && !c.spec.is_null()
-        && !unsafe { sift_f2s_lists_possible(st_ptr.cast(), c_ptr.cast()) };
-    unsafe {
+        let allow_complete = !c.owner.is_null()
+            && !c.spec.is_null()
+            && !sift_f2s_lists_possible(st_ptr.cast(), c_ptr.cast());
+
         sift_rs_f2b_mm_rank_finalize(
             im,
             ic,

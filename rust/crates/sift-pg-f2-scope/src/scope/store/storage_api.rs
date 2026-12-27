@@ -462,9 +462,7 @@ pub(crate) unsafe fn sift_f2s_expect_refs(
 ) -> *mut CSiftManifestScopeRef {
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_expect_refs` under `pg_rs_call`.
-    unsafe {
-        crate::pg_result(rel, || sift_rs_f2b_expect_refs(rel, nscope, &mut ret_val));
-    }
+    unsafe { crate::pg_result(rel, || sift_rs_f2b_expect_refs(rel, nscope, &mut ret_val)) };
     ret_val
 }
 
@@ -518,9 +516,7 @@ pub(crate) unsafe fn sift_f2s_readiness_memo(
 ) -> i32 {
     let mut ret_val = 0i32;
     // SAFETY: invokes `sift_rs_f2b_readiness_memo` under `pg_rs_call`.
-    unsafe {
-        crate::pg_result(rel, || sift_rs_f2b_readiness_memo(rel, snap, &mut ret_val));
-    }
+    unsafe { crate::pg_result(rel, || sift_rs_f2b_readiness_memo(rel, snap, &mut ret_val)) };
     ret_val
 }
 
@@ -591,9 +587,7 @@ pub(crate) unsafe fn sift_f2s_obj_init(obj: *mut c_void, limit: u64) {
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_obj_close(obj: *mut c_void) {
     // SAFETY: invokes `sift_rs_f2b_obj_close` under `pg_rs_call`.
-    unsafe {
-        crate::pg_status(ptr::null_mut(), |eb| sift_rs_f2b_obj_close(obj.cast(), eb));
-    }
+    unsafe { crate::pg_status(ptr::null_mut(), |eb| sift_rs_f2b_obj_close(obj.cast(), eb)) };
 }
 
 /// Direct C-ABI entrypoint `sift_f2s_obj_append`.

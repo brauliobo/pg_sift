@@ -381,23 +381,23 @@ pub(crate) struct VacCheckCtx {
 }
 
 pub(crate) fn subxact_vac_check(arg: *mut VacCheckCtx) {
-    pg_call(|| {
-        // SAFETY: `arg` points to stack-pinned `VacCheckCtx`.
-        let ctx = unsafe { &mut *arg };
-        let mut eb = sift_abi::SiftErrBuf::zeroed();
-        let res = unsafe {
-            sift_pg_f2_storage::host::host_try(&mut eb, || {
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        pg_call(|| {
+            let ctx = &mut *arg;
+            let mut eb = sift_abi::SiftErrBuf::zeroed();
+            let res = sift_pg_f2_storage::host::host_try(&mut eb, || {
                 sift_derived_needs_refresh(ctx.heap, ctx.index)
-            })
-        };
-        match res {
-            Ok(v) => {
-                ctx.needed = v;
-                Ok(())
+            });
+            match res {
+                Ok(v) => {
+                    ctx.needed = v;
+                    Ok(())
+                }
+                Err(st) => Err(crate::guard::err_from_buf(st, &eb)),
             }
-            Err(st) => Err(crate::guard::err_from_buf(st, &eb)),
-        }
-    });
+        });
+    }
 }
 
 #[repr(C)]

@@ -64,8 +64,7 @@ pub unsafe fn sift_seg_index_nfields(seg: *mut CSiftSegment) -> c_int {
                 pg_seg_index_nfields_pg((*seg).index, &mut nf, &mut eb)
             }
         };
-        // SAFETY: zero live `Drop` locals.
-        unsafe { check_r3(st, &eb) };
+        check_r3(st, &eb);
         nf
     }
 }

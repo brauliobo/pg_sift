@@ -417,26 +417,22 @@ pub(crate) unsafe fn f1lt_hotm_spill_rs(
     hotspilled: *mut CTombSortRunSet,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg_leaf!(StoreTomb; n0: 1);
-    // SAFETY: caller provides a valid pointer to non-null HTAB slot.
-    a.p0 = unsafe { *hotm_slot };
-    crate::try_status!(unsafe { a.call(err) });
-    // SAFETY: HTAB was destroyed by `op 10, n[0]=1`.
-    unsafe { *hotm_slot = ptr::null_mut() };
-    let links = a.p1.cast::<CHotLink>();
-    let n = a.n1 as usize;
-    if n > 0 && !links.is_null() {
-        // SAFETY: `links` holds `n` writable `CHotLink` items.
-        let sl = unsafe { core::slice::from_raw_parts_mut(links, n) };
-        sl.sort_unstable_by_key(|x| x.succ);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut a = pg_leaf!(StoreTomb; n0: 1);
+        a.p0 = *hotm_slot;
+        crate::try_status!(a.call(err));
+        *hotm_slot = ptr::null_mut();
+        let links = a.p1.cast::<CHotLink>();
+        let n = a.n1 as usize;
+        if n > 0 && !links.is_null() {
+            let sl = core::slice::from_raw_parts_mut(links, n);
+            sl.sort_unstable_by_key(|x| x.succ);
+        }
+        let st = f1lt_srun_add_rs(hotspilled, links.cast(), n as u64, err);
+        sift_pg_base::guard::free_opt(links);
+        st
     }
-    // SAFETY: `hotspilled` and `links` are valid; free `links` afterwards.
-    let st = unsafe { f1lt_srun_add_rs(hotspilled, links.cast(), n as u64, err) };
-    if !links.is_null() {
-        // SAFETY: `links` was `palloc`'d by C.
-        unsafe { sift_host_free(links) };
-    }
-    st
 }
 
 pub(crate) unsafe fn f1lt_tomb_table_count_rs(
@@ -447,41 +443,39 @@ pub(crate) unsafe fn f1lt_tomb_table_count_rs(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid `e` and `t`.
-    let (seg, tl) = unsafe { (&*e, &*t) };
-    if seg.kind != sift_f1_store::dir_substrate::wire::SiftSegKind::WbufOpen as u8
-        || seg.header_blk != tl.hdr
-        || tl.last == INVALID_BLOCK_NUMBER
-        || crate::store::host::sift_f1c_recovery_in_progress()
-    {
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = false };
-        return SiftStatus::Ok;
-    }
-    let (b, page) = match crate::store::host::read_buf_mode(rel, seg.header_blk, 0, 0, err) {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let mut ba = pg_leaf!(InspectRuntime; n0: 2);
-    unsafe { ba.read() };
-    let st = check_page_rs(rel, b, SIFT_PT_WBUFHEADER, seg.generation, err);
-    if !st.is_ok() {
-        // SAFETY: `b` is pinned.
-        unsafe { crate::store::host::ReleaseBuffer(b) };
-        return st;
-    }
-    // SAFETY: `page` is a valid WBUFHEADER page with 8-byte aligned `nentries`.
-    let val = unsafe {
-        let ptr_n = ptr::addr_of!((*tomb_hdr_ptr(page)).nentries).cast::<A64>();
-        (*ptr_n).load(AOrd::Acquire)
-    };
-    // SAFETY: `b` is pinned; outputs are writable.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let (seg, tl) = (&*e, &*t);
+        if seg.kind != sift_f1_store::dir_substrate::wire::SiftSegKind::WbufOpen as u8
+            || seg.header_blk != tl.hdr
+            || tl.last == INVALID_BLOCK_NUMBER
+            || crate::store::host::sift_f1c_recovery_in_progress()
+        {
+            *ok_out = false;
+            return SiftStatus::Ok;
+        }
+        let (b, page) = match crate::store::host::read_buf_mode(rel, seg.header_blk, 0, 0, err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        let mut ba = pg_leaf!(InspectRuntime; n0: 2);
+        ba.read();
+        let st = check_page_rs(rel, b, SIFT_PT_WBUFHEADER, seg.generation, err);
+        if !st.is_ok() {
+            crate::store::host::ReleaseBuffer(b);
+            return st;
+        }
+        let val = {
+            let ptr_n = ptr::addr_of!((*tomb_hdr_ptr(page)).nentries).cast::<A64>();
+            (*ptr_n).load(AOrd::Acquire)
+        };
+
         crate::store::host::ReleaseBuffer(b);
         *n_out = val;
         *ok_out = true;
+
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 
 /// Reads and checks a tombstone journal head page.
@@ -542,57 +536,56 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
     read_out: *mut CSiftTombPageRead,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut buf = INVALID_BUFFER;
-    let mut p = ptr::null_mut();
-    let mut cond = false;
-    let mode = if published { 0 } else { PG_BUF_SHARE };
-    crate::try_status!(read_buf_op(
-        rel,
-        blk,
-        0,
-        INVALID_BUFFER,
-        mode,
-        &mut buf,
-        &mut p,
-        &mut cond,
-        err,
-    ));
-    let release = |b: i32| unsafe {
-        if !published {
-            crate::store::host::LockBuffer(b, 0);
-        }
-        crate::store::host::ReleaseBuffer(b);
-    };
-    let st = check_page_rs(rel, buf, SIFT_PT_WBUFDATA, generation, err);
-    if !st.is_ok() {
-        release(buf);
-        return st;
-    }
-    // SAFETY: `p` is a checked WBUFDATA page.
-    let tp = unsafe { tomb_page_ptr(p) };
-    let nent = unsafe { (*ptr::addr_of!((*tp).nent).cast::<AtomicU32>()).load(AOrd::Relaxed) };
-    if nent as usize > SIFT_TOMB_CAP || from > nent {
-        release(buf);
-        let msg = format!("Tombstone page {blk} lists {nent} entries, {SIFT_TOMB_CAP} fit.");
-        return tomb_corrupt_rs(rel, &msg, err);
-    }
-    let (final_nent, next) = if published && u64::from(nent - from) >= remaining {
-        (from + remaining as u32, INVALID_BLOCK_NUMBER)
-    } else {
-        // SAFETY: `tp` is valid.
-        let nx = unsafe { (*tp).next };
-        if published && nx == INVALID_BLOCK_NUMBER {
-            release(buf);
-            return tomb_corrupt_rs(
-                rel,
-                "Tombstone log ends before its published entry count.",
-                err,
-            );
-        }
-        (nent, nx)
-    };
-    // SAFETY: `read_out` is writable and `final_nent - from <= SIFT_TOMB_CAP`.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut buf = INVALID_BUFFER;
+        let mut p = ptr::null_mut();
+        let mut cond = false;
+        let mode = if published { 0 } else { PG_BUF_SHARE };
+        crate::try_status!(read_buf_op(
+            rel,
+            blk,
+            0,
+            INVALID_BUFFER,
+            mode,
+            &mut buf,
+            &mut p,
+            &mut cond,
+            err,
+        ));
+        let release = |b: i32| {
+            if !published {
+                crate::store::host::LockBuffer(b, 0);
+            }
+            crate::store::host::ReleaseBuffer(b);
+        };
+        let st = check_page_rs(rel, buf, SIFT_PT_WBUFDATA, generation, err);
+        if !st.is_ok() {
+            release(buf);
+            return st;
+        }
+        let tp = tomb_page_ptr(p);
+        let nent = (*ptr::addr_of!((*tp).nent).cast::<AtomicU32>()).load(AOrd::Relaxed);
+        if nent as usize > SIFT_TOMB_CAP || from > nent {
+            release(buf);
+            let msg = format!("Tombstone page {blk} lists {nent} entries, {SIFT_TOMB_CAP} fit.");
+            return tomb_corrupt_rs(rel, &msg, err);
+        }
+        let (final_nent, next) = if published && u64::from(nent - from) >= remaining {
+            (from + remaining as u32, INVALID_BLOCK_NUMBER)
+        } else {
+            let nx = (*tp).next;
+            if published && nx == INVALID_BLOCK_NUMBER {
+                release(buf);
+                return tomb_corrupt_rs(
+                    rel,
+                    "Tombstone log ends before its published entry count.",
+                    err,
+                );
+            }
+            (nent, nx)
+        };
+
         let r = &mut *read_out;
         r.nent = final_nent;
         r.next = next;
@@ -604,9 +597,10 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
                 cnt,
             );
         }
+
+        release(buf);
+        SiftStatus::Ok
     }
-    release(buf);
-    SiftStatus::Ok
 }
 
 pub(crate) fn jdir_validate_buf_rs(

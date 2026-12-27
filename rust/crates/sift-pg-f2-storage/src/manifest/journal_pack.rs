@@ -43,30 +43,29 @@ pub unsafe extern "C" fn sift_f2_journal_init_page(
     h: *const SiftKeyJrnlHeader,
     header: bool,
 ) {
-    // SAFETY: caller provides a writable BLCKSZ page and valid header.
-    let (Ok(buf), Some(hdr)) = (
-        unsafe { page_mut(page, "sift_f2_journal_init_page") },
-        unsafe { h.as_ref() },
-    ) else {
-        return;
-    };
-    let mut pw = PageWriter::init(buf, SiftPageType::KeyJrnl, KJ_GEN, 0);
-    if header {
-        if pw.set_used(SIFT_KJ_HEADER_SIZE).is_ok() {
-            let _ = hdr.encode(&mut pw.payload_area_mut()[..SIFT_KJ_HEADER_SIZE]);
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Ok(buf), Some(hdr)) = (page_mut(page, "sift_f2_journal_init_page"), h.as_ref()) else {
+            return;
+        };
+        let mut pw = PageWriter::init(buf, SiftPageType::KeyJrnl, KJ_GEN, 0);
+        if header {
+            if pw.set_used(SIFT_KJ_HEADER_SIZE).is_ok() {
+                let _ = hdr.encode(&mut pw.payload_area_mut()[..SIFT_KJ_HEADER_SIZE]);
+                let _ = pw.seal();
+            }
+        } else if pw.set_used(SIFT_KJ_PAGE_HDR_SIZE).is_ok() {
+            let slot_hdr = SiftKeyJrnlPageHdr {
+                magic: SIFT_KJ_MAGIC,
+                version: hdr.version,
+                nrec: 0,
+                crc32c: 0,
+                trim: 0,
+                lineage: hdr.lineage,
+            };
+            slot_hdr.encode(&mut pw.payload_area_mut()[..SIFT_KJ_PAGE_HDR_SIZE]);
             let _ = pw.seal();
         }
-    } else if pw.set_used(SIFT_KJ_PAGE_HDR_SIZE).is_ok() {
-        let slot_hdr = SiftKeyJrnlPageHdr {
-            magic: SIFT_KJ_MAGIC,
-            version: hdr.version,
-            nrec: 0,
-            crc32c: 0,
-            trim: 0,
-            lineage: hdr.lineage,
-        };
-        slot_hdr.encode(&mut pw.payload_area_mut()[..SIFT_KJ_PAGE_HDR_SIZE]);
-        let _ = pw.seal();
     }
 }
 

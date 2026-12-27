@@ -197,22 +197,23 @@ pub unsafe extern "C" fn sift_rs_f2b_par_pool_detach_cb(pool_raw: *mut c_void) {
 }
 
 pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
-    let old = unsafe { sift_pg_mcxt_switch(sift_pg_w6b_top_xact_mcxt()) };
-    let mut ldr_raw = ptr::null_mut();
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let old = sift_pg_mcxt_switch(sift_pg_w6b_top_xact_mcxt());
+        let mut ldr_raw = ptr::null_mut();
+
         pg_rs_call(par.storage.summaries.cast(), |eb| {
             sift_pg_w6b_par_enter(&mut ldr_raw, eb)
-        })
-    };
-    let ldr = ldr_raw.cast::<CParLeader>();
-    let mut header: ParShared = unsafe { ptr::read(hdr) };
-    let size = unsafe { layout_par(par, &mut header) };
-    unsafe {
+        });
+        let ldr = ldr_raw.cast::<CParLeader>();
+        let mut header: ParShared = ptr::read(hdr);
+        let size = layout_par(par, &mut header);
+
         let _ = sift_pg_mcxt_switch(old);
-    }
-    let mut setup_ok = false;
-    let parts_sz = size_of::<CHandoffLen>() * (par.nworkers + 1) as usize;
-    unsafe {
+
+        let mut setup_ok = false;
+        let parts_sz = size_of::<CHandoffLen>() * (par.nworkers + 1) as usize;
+
         pg_rs_call(par.storage.summaries.cast(), |eb| {
             sift_pg_w6b_par_setup(
                 ldr.cast(),
@@ -223,40 +224,38 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
                 &mut setup_ok,
                 eb,
             )
-        })
-    };
-    if !setup_ok {
-        unsafe { sift_host_free(ldr) };
-        return false;
-    }
-    let sh = unsafe { (*ldr).shared.cast::<ParShared>() };
-    unsafe {
-        ptr::copy_nonoverlapping(&header, sh, 1);
-        (*sh).input = *par.input;
-        (*sh).merge_share = par.merge_share;
-        (*sh).em_dropped = 0;
-        sift_pg_w6b_atomic_u64_init(&mut (*sh).next_map_part, 0);
-        (*sh).nparticipants = 0;
-        (*sh).merge_active = false;
-        sift_pg_w6b_par_barrier_init((*sh).phase.as_mut_ptr().cast());
-        let pair_ref = sift_f2s_pair_share(par.pm, sh.byte_add((*sh).pairs_off).cast());
-        #[cfg(feature = "testing")]
-        super::super::pg_leaf::debug1_str(&format!(
-            "scope pair shared: descriptor={} payload={} layout={size}",
-            size_of_val(&pair_ref),
-            sift_f2s_pair_bytes(par.pm.cast())
-        ));
-        ptr::copy_nonoverlapping(
-            (&raw const pair_ref).cast::<u8>(),
-            (*sh).pairs.as_mut_ptr(),
-            80,
-        );
-        ptr::write_bytes((*ldr).parts.cast::<u8>(), 0, parts_sz);
-        sift_pg_w6b_sfs_init((*sh).fileset.as_mut_ptr().cast(), ldr.cast());
-    }
-    let mut eb = SiftErrBuf::zeroed();
-    let pool = unsafe {
-        sift_host_alloc(
+        });
+        if !setup_ok {
+            sift_host_free(ldr);
+            return false;
+        }
+        let sh = (*ldr).shared.cast::<ParShared>();
+        {
+            ptr::copy_nonoverlapping(&header, sh, 1);
+            (*sh).input = *par.input;
+            (*sh).merge_share = par.merge_share;
+            (*sh).em_dropped = 0;
+            sift_pg_w6b_atomic_u64_init(&mut (*sh).next_map_part, 0);
+            (*sh).nparticipants = 0;
+            (*sh).merge_active = false;
+            sift_pg_w6b_par_barrier_init((*sh).phase.as_mut_ptr().cast());
+            let pair_ref = sift_f2s_pair_share(par.pm, sh.byte_add((*sh).pairs_off).cast());
+            #[cfg(feature = "testing")]
+            super::super::pg_leaf::debug1_str(&format!(
+                "scope pair shared: descriptor={} payload={} layout={size}",
+                size_of_val(&pair_ref),
+                sift_f2s_pair_bytes(par.pm.cast())
+            ));
+            ptr::copy_nonoverlapping(
+                (&raw const pair_ref).cast::<u8>(),
+                (*sh).pairs.as_mut_ptr(),
+                80,
+            );
+            ptr::write_bytes((*ldr).parts.cast::<u8>(), 0, parts_sz);
+            sift_pg_w6b_sfs_init((*sh).fileset.as_mut_ptr().cast(), ldr.cast());
+        }
+        let mut eb = SiftErrBuf::zeroed();
+        let pool = sift_host_alloc(
             sift_pg_w6b_top_xact_mcxt(),
             ptr::null_mut(),
             size_of::<ParPool>(),
@@ -264,9 +263,8 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
             true,
             &mut eb,
         )
-    }
-    .cast::<ParPool>();
-    unsafe {
+        .cast::<ParPool>();
+
         (*pool).leader = ldr;
         sift_pg_w6b_pool_detach_register(ldr.cast(), pool.cast(), false);
         sift_pg_w6b_par_barrier_join(
@@ -274,14 +272,14 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
             (*sh).phase.as_mut_ptr().cast(),
             (*ldr).pcxt,
         );
-    }
-    let label = if par.storage.base == par.storage.summaries {
-        c"sift_col scope".as_ptr()
-    } else {
-        c"sift_scope".as_ptr()
-    };
-    let (mut launched, mut launch_ok) = (0i32, false);
-    unsafe {
+
+        let label = if par.storage.base == par.storage.summaries {
+            c"sift_col scope".as_ptr()
+        } else {
+            c"sift_scope".as_ptr()
+        };
+        let (mut launched, mut launch_ok) = (0i32, false);
+
         pg_rs_call(par.storage.summaries.cast(), |e| {
             sift_pg_w6b_par_launch(
                 ldr.cast(),
@@ -294,23 +292,24 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
                 e,
             )
         });
-    }
-    if !launch_ok {
-        return false;
-    }
-    par.pool = pool;
-    unsafe {
+
+        if !launch_ok {
+            return false;
+        }
+        par.pool = pool;
+
         (*sh).nparticipants = launched + 1;
         sift_pg_w6b_par_barrier_await(
             (*pool).phase.as_mut_ptr().cast(),
             (*sh).nparticipants,
             sift_pg_w6b_par_barrier_event(),
         );
+
+        true
     }
-    true
 }
 
-pub(super) unsafe fn pool_end(par: &mut CF2ScopePar) {
+pub(super) fn pool_end(par: &mut CF2ScopePar) {
     let pool = par.pool;
     if pool.is_null() {
         return;
@@ -333,7 +332,7 @@ pub(crate) unsafe fn sift_f2s_par_end(par: *mut CF2ScopePar) {
     }
 }
 
-pub(super) unsafe fn make_header(par: &CF2ScopePar, cfg: &CScopeCfgFull, mode: i32) -> ParShared {
+pub(super) fn make_header(par: &CF2ScopePar, cfg: &CScopeCfgFull, mode: i32) -> ParShared {
     let run = unsafe { &*cfg.run.cast::<CF2ScopeRun>() };
     let maint_lock = if run.maintenance {
         ACCESS_SHARE_LOCK
@@ -446,78 +445,72 @@ pub(crate) unsafe fn sift_f2s_par_build(
     dim_plan: *const CScopeDimPlan,
     out: *mut StringInfoDataC,
 ) -> bool {
-    let (par, cfg) = unsafe { (&mut *par_ptr, &*cfg_ptr) };
-    let mut hdr = unsafe { make_header(par, cfg, MODE_BUILD) };
-    if !dim_plan.is_null() && unsafe { (*dim_plan).ndict } > 0 {
-        hdr.dict_n = unsafe { (*dim_plan).ndict };
-        hdr.dict_bytes = unsafe { dim_plan_bytes(dim_plan) };
-    }
-    if par.nworkers == 0 || (par.pool.is_null() && !unsafe { launch(par, &hdr) }) {
-        return false;
-    }
-    let pool = par.pool;
-    let ldr = unsafe { (*pool).leader };
-    let sh = unsafe { &mut *(*ldr).shared.cast::<ParShared>() };
-    let parts = unsafe { (*ldr).parts.cast::<CHandoffLen>() };
-    sh.nrings = cfg.nrings;
-    sh.ring_leaf = cfg.ring_leaf;
-    sh.ring_unit = cfg.ring_unit;
-    sh.excl_leaf = excl_leaf;
-    if !cfg.map_meas.is_null() {
-        unsafe { ptr::copy_nonoverlapping(cfg.map_meas, &mut sh.maps, 1) };
-    }
-    if !cfg.list_meas.is_null() {
-        sh.lists = unsafe { *cfg.list_meas.cast::<CSiftScopeListMeasures>() };
-    }
-    sh.spec = *spec;
-    sh.spec.source = ptr::null();
-    sh.spec.map_meas = ptr::null();
-    sh.spec.list_meas = ptr::null();
-    sh.spec.output = ptr::null_mut();
-    sh.spec.scratch = ptr::null_mut();
-    sh.spec.em_dropped = ptr::null_mut();
-    sh.spec.end_peak_bytes = ptr::null_mut();
-    sh.spec.envelope = ptr::null_mut();
-    sh.spec.pool_budget = ptr::null_mut();
-    sh.spec.mem_budget = par.share as u64;
-    sh.spec.pool_limit = sift_f2s_obj_limit().min(par.share as u64 / 8);
-    if !dim_plan.is_null() && unsafe { (*dim_plan).ndict } > 0 {
-        let dbytes = unsafe { dim_plan_bytes(dim_plan) };
-        if sh.dict_lens_off != 0
-            && unsafe { (*dim_plan).ndict } <= sh.dict_n
-            && dbytes <= sh.dict_bytes
-        {
-            unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (par, cfg) = (&mut *par_ptr, &*cfg_ptr);
+        let mut hdr = make_header(par, cfg, MODE_BUILD);
+        if !dim_plan.is_null() && (*dim_plan).ndict > 0 {
+            hdr.dict_n = (*dim_plan).ndict;
+            hdr.dict_bytes = dim_plan_bytes(dim_plan);
+        }
+        if par.nworkers == 0 || (par.pool.is_null() && !launch(par, &hdr)) {
+            return false;
+        }
+        let pool = par.pool;
+        let ldr = (*pool).leader;
+        let sh = &mut *(*ldr).shared.cast::<ParShared>();
+        let parts = (*ldr).parts.cast::<CHandoffLen>();
+        sh.nrings = cfg.nrings;
+        sh.ring_leaf = cfg.ring_leaf;
+        sh.ring_unit = cfg.ring_unit;
+        sh.excl_leaf = excl_leaf;
+        if !cfg.map_meas.is_null() {
+            ptr::copy_nonoverlapping(cfg.map_meas, &mut sh.maps, 1);
+        }
+        if !cfg.list_meas.is_null() {
+            sh.lists = *cfg.list_meas.cast::<CSiftScopeListMeasures>();
+        }
+        sh.spec = *spec;
+        sh.spec.source = ptr::null();
+        sh.spec.map_meas = ptr::null();
+        sh.spec.list_meas = ptr::null();
+        sh.spec.output = ptr::null_mut();
+        sh.spec.scratch = ptr::null_mut();
+        sh.spec.em_dropped = ptr::null_mut();
+        sh.spec.end_peak_bytes = ptr::null_mut();
+        sh.spec.envelope = ptr::null_mut();
+        sh.spec.pool_budget = ptr::null_mut();
+        sh.spec.mem_budget = par.share as u64;
+        sh.spec.pool_limit = sift_f2s_obj_limit().min(par.share as u64 / 8);
+        if !dim_plan.is_null() && (*dim_plan).ndict > 0 {
+            let dbytes = dim_plan_bytes(dim_plan);
+            if sh.dict_lens_off != 0 && (*dim_plan).ndict <= sh.dict_n && dbytes <= sh.dict_bytes {
                 sift_f2s_dim_plan_pack(
                     dim_plan.cast(),
                     (sh as *mut ParShared).byte_add(sh.dict_lens_off).cast(),
                     (sh as *mut ParShared).byte_add(sh.dict_data_off).cast(),
                 );
-            }
-        } else {
-            unsafe {
+            } else {
                 sift_f2s_dim_plan_write_fs(
                     sh.fileset.as_mut_ptr().cast(),
                     c"pdict".as_ptr(),
                     dim_plan.cast(),
-                )
-            };
-            sh.dict_lens_off = 0;
+                );
+                sh.dict_lens_off = 0;
+            }
+            sh.dict_n = (*dim_plan).ndict;
+            sh.dict_bytes = dbytes;
         }
-        sh.dict_n = unsafe { (*dim_plan).ndict };
-        sh.dict_bytes = dbytes;
-    }
-    sh.mode = MODE_BUILD;
-    unsafe { sift_pg_w6b_atomic_u64_init(&mut sh.granule_visits, 0) };
-    let key_bytes = sift_scope_build_key_bytes(spec.shape, spec.time_leaf >= 0) as u64;
-    if (spec.slice_base != 0 || unsafe { sift_pg_w6b_temp_file_limit() } == 0)
-        && u64::from(BUILDER_PART) * u64::from(unsafe { (*par.pm).nkeys }) * key_bytes
-            > par.share as u64
-    {
-        sh.spec.key_shard_n = sh.nparticipants as u32;
-    }
-    let ev = unsafe { sift_pg_w6b_par_barrier_event() };
-    unsafe {
+        sh.mode = MODE_BUILD;
+        sift_pg_w6b_atomic_u64_init(&mut sh.granule_visits, 0);
+        let key_bytes = sift_scope_build_key_bytes(spec.shape, spec.time_leaf >= 0) as u64;
+        if (spec.slice_base != 0 || sift_pg_w6b_temp_file_limit() == 0)
+            && u64::from(BUILDER_PART) * u64::from((*par.pm).nkeys) * key_bytes > par.share as u64
+        {
+            sh.spec.key_shard_n = sh.nparticipants as u32;
+        }
+        let ev = sift_pg_w6b_par_barrier_event();
+
         sift_pg_w6b_par_barrier_lead((*pool).phase.as_mut_ptr().cast(), ev);
         participate(
             &par.storage,
@@ -528,10 +521,9 @@ pub(crate) unsafe fn sift_f2s_par_build(
             0,
             ptr::null_mut(),
         );
-    }
-    let aborted = sift_pg_w6a_maint_step_lock_waiter();
-    if !aborted {
-        unsafe {
+
+        let aborted = sift_pg_w6a_maint_step_lock_waiter();
+        if !aborted {
             Phase::CollectObjects.visit();
             sift_pg_w6b_par_barrier_lead((*pool).phase.as_mut_ptr().cast(), ev);
             if sh.report_progress {
@@ -654,11 +646,11 @@ pub(crate) unsafe fn sift_f2s_par_build(
             sift_pg_w6b_note_par_workers(sh.nparticipants - 1);
             sift_pg_w6b_note_granule_visits(sift_pg_w6b_atomic_u64_read(&mut sh.granule_visits));
         }
+        pool_end(par);
+        if aborted {
+            return false;
+        }
+        with_refreshes(|r| r.par_built += 1);
+        true
     }
-    unsafe { pool_end(par) };
-    if aborted {
-        return false;
-    }
-    with_refreshes(|r| r.par_built += 1);
-    true
 }

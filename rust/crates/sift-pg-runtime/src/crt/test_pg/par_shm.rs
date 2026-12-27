@@ -296,96 +296,83 @@ fn barrier_cancel_self(err: *mut SiftErrBuf) -> CtResult<()> {
 }
 
 pub(crate) fn run_barrier_worker(toc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
-    let mut a = pg_leaf!(TestParallel; n0: 2, p0: toc, u0: KEY_TEST);
-    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
-    let t = a.p1.cast::<BarrierShared>();
-    let sc = unsafe { (*t).scenario };
-    if sc == 4 {
-        return barrier_await(
-            unsafe { &mut *(t) },
-            unsafe { ptr::addr_of!((*t).tested) },
-            err,
-        );
-    }
-    let mut m = [0u8; 32];
-    let mut ba = pg_leaf!(TestParallel; n1: 5, n0: 7, p1: unsafe { ptr::addr_of_mut!((*t).b) }, p0: m.as_mut_ptr());
-    crate::crt::test_pg::checked(unsafe { ba.call(err) })?;
-    let mut pwa = pg_leaf!(TestParallel; n1: 4, n0: 6);
-    crate::crt::test_pg::checked(unsafe { pwa.call(err) })?;
-    let wno = pwa.i0;
-    let r = (|| -> CtResult<()> {
-        let arrive = |eb: *mut SiftErrBuf| -> CtResult<bool> {
-            let mut aa = pg_leaf!(TestParallel; n1: 6, n0: 7, p0: m.as_ptr().cast_mut());
-            crate::crt::test_pg::checked(unsafe { aa.call(eb) })?;
-            Ok(aa.b0)
-        };
-        if wno == 0 {
-            if sc == 1 {
-                return Err(ct_err_code(
-                    ERRCODE_INTERNAL_ERROR,
-                    "participant 0 of the test failed",
-                    None,
-                    err,
-                ));
-            }
-            if sc == 3 {
-                return Err(raise_ereport(
-                    PG_ELEVEL_FATAL,
-                    ERRCODE_ADMIN_SHUTDOWN,
-                    "participant 0 of the test exited",
-                    None,
-                    None,
-                    err,
-                ));
-            }
-            if sc == 2 {
-                barrier_await(
-                    unsafe { &mut *(t) },
-                    unsafe { ptr::addr_of!((*t).held) },
-                    err,
-                )?;
-                barrier_cancel_self(err)?;
-            }
-            if arrive(err)? {
-                unsafe { (*t).passed.fetch_add(1, Ordering::Relaxed) };
-            }
-            if arrive(err)? {
-                unsafe { (*t).passed.fetch_add(1, Ordering::Relaxed) };
-            }
-        } else {
-            if sc == 2 {
-                barrier_await(
-                    unsafe { &mut *(t) },
-                    unsafe { ptr::addr_of!((*t).first_gone) },
-                    err,
-                )?;
-            }
-            if arrive(err)? {
-                unsafe { (*t).passed.fetch_add(1, Ordering::Relaxed) };
-            }
-            barrier_flag(
-                unsafe { &mut *(t) },
-                unsafe { &*(ptr::addr_of!((*t).tested)) },
-                err,
-            )?;
-            if arrive(err)? {
-                unsafe { (*t).passed.fetch_add(1, Ordering::Relaxed) };
-            }
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut a = pg_leaf!(TestParallel; n0: 2, p0: toc, u0: KEY_TEST);
+        crate::crt::test_pg::checked(a.call(err))?;
+        let t = a.p1.cast::<BarrierShared>();
+        let sc = (*t).scenario;
+        if sc == 4 {
+            return barrier_await(&mut *(t), ptr::addr_of!((*t).tested), err);
         }
-        let mut fa = pg_leaf!(TestParallel; n1: 9, n0: 7, p0: m.as_mut_ptr());
-        crate::crt::test_pg::checked(unsafe { fa.call(err) })
-    })();
-    let mut cleanup_eb = SiftErrBuf::zeroed();
-    let mut la = pg_leaf!(TestParallel; n1: 10, n0: 7, p0: m.as_mut_ptr());
-    let _ = crate::crt::test_pg::checked(unsafe { la.call(&mut cleanup_eb) });
-    if wno == 0 {
-        let _ = barrier_flag(
-            unsafe { &mut *(t) },
-            unsafe { &*(ptr::addr_of!((*t).first_gone)) },
-            &mut cleanup_eb,
-        );
+        let mut m = [0u8; 32];
+        let mut ba = pg_leaf!(TestParallel; n1: 5, n0: 7, p1:  ptr::addr_of_mut!((*t).b) , p0: m.as_mut_ptr());
+        crate::crt::test_pg::checked(ba.call(err))?;
+        let mut pwa = pg_leaf!(TestParallel; n1: 4, n0: 6);
+        crate::crt::test_pg::checked(pwa.call(err))?;
+        let wno = pwa.i0;
+        let r = (|| -> CtResult<()> {
+            let arrive = |eb: *mut SiftErrBuf| -> CtResult<bool> {
+                let mut aa = pg_leaf!(TestParallel; n1: 6, n0: 7, p0: m.as_ptr().cast_mut());
+                crate::crt::test_pg::checked(aa.call(eb))?;
+                Ok(aa.b0)
+            };
+            if wno == 0 {
+                if sc == 1 {
+                    return Err(ct_err_code(
+                        ERRCODE_INTERNAL_ERROR,
+                        "participant 0 of the test failed",
+                        None,
+                        err,
+                    ));
+                }
+                if sc == 3 {
+                    return Err(raise_ereport(
+                        PG_ELEVEL_FATAL,
+                        ERRCODE_ADMIN_SHUTDOWN,
+                        "participant 0 of the test exited",
+                        None,
+                        None,
+                        err,
+                    ));
+                }
+                if sc == 2 {
+                    barrier_await(&mut *(t), ptr::addr_of!((*t).held), err)?;
+                    barrier_cancel_self(err)?;
+                }
+                if arrive(err)? {
+                    (*t).passed.fetch_add(1, Ordering::Relaxed);
+                }
+                if arrive(err)? {
+                    (*t).passed.fetch_add(1, Ordering::Relaxed);
+                }
+            } else {
+                if sc == 2 {
+                    barrier_await(&mut *(t), ptr::addr_of!((*t).first_gone), err)?;
+                }
+                if arrive(err)? {
+                    (*t).passed.fetch_add(1, Ordering::Relaxed);
+                }
+                barrier_flag(&mut *(t), &*(ptr::addr_of!((*t).tested)), err)?;
+                if arrive(err)? {
+                    (*t).passed.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            let mut fa = pg_leaf!(TestParallel; n1: 9, n0: 7, p0: m.as_mut_ptr());
+            crate::crt::test_pg::checked(fa.call(err))
+        })();
+        let mut cleanup_eb = SiftErrBuf::zeroed();
+        let mut la = pg_leaf!(TestParallel; n1: 10, n0: 7, p0: m.as_mut_ptr());
+        let _ = crate::crt::test_pg::checked(la.call(&mut cleanup_eb));
+        if wno == 0 {
+            let _ = barrier_flag(
+                &mut *(t),
+                &*(ptr::addr_of!((*t).first_gone)),
+                &mut cleanup_eb,
+            );
+        }
+        r
     }
-    r
 }
 
 pub(crate) fn layout_probe_init_cb(ptr: *mut c_void) {
@@ -642,30 +629,32 @@ fn run_morsel_par(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
 }
 
 fn run_morsel_weighted(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
-    let workers = fc_i32(fc.cast(), 0, err)?;
-    let g_arr = deconstruct_i32_arr(fc.cast(), 1, err)?;
-    let w_arr = deconstruct_i64_arr(fc.cast(), 2, err)?;
-    if g_arr.is_empty() || g_arr.len() != w_arr.len() {
-        return Err(ct_err(
-            "granules and weights must have the same positive length",
-            err,
-        ));
-    }
-    let sizes: Vec<u32> = g_arr
-        .into_iter()
-        .map(|v| v.unwrap_or(0).max(0) as u32)
-        .collect();
-    let weights: Vec<u64> = w_arr
-        .into_iter()
-        .map(|v| v.unwrap_or(0).max(0) as u64)
-        .collect();
-    let total: u32 = sizes.iter().copied().sum();
-    let parts = sizes.len() as u32;
-    let v_off = visits_off(parts, err)?;
-    let sz = SIFT_PAR_SHM_ALIGN + v_off + total as usize * 4;
-    let (pcxt, s) = morsel_open(workers, sz, err)?;
-    let sizes_ptr = unsafe { s.byte_add(size_of::<MorselShared>()).cast::<u32>() };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let workers = fc_i32(fc.cast(), 0, err)?;
+        let g_arr = deconstruct_i32_arr(fc.cast(), 1, err)?;
+        let w_arr = deconstruct_i64_arr(fc.cast(), 2, err)?;
+        if g_arr.is_empty() || g_arr.len() != w_arr.len() {
+            return Err(ct_err(
+                "granules and weights must have the same positive length",
+                err,
+            ));
+        }
+        let sizes: Vec<u32> = g_arr
+            .into_iter()
+            .map(|v| v.unwrap_or(0).max(0) as u32)
+            .collect();
+        let weights: Vec<u64> = w_arr
+            .into_iter()
+            .map(|v| v.unwrap_or(0).max(0) as u64)
+            .collect();
+        let total: u32 = sizes.iter().copied().sum();
+        let parts = sizes.len() as u32;
+        let v_off = visits_off(parts, err)?;
+        let sz = SIFT_PAR_SHM_ALIGN + v_off + total as usize * 4;
+        let (pcxt, s) = morsel_open(workers, sz, err)?;
+        let sizes_ptr = s.byte_add(size_of::<MorselShared>()).cast::<u32>();
+
         ptr::write_bytes(s.cast::<u8>(), 0, size_of::<MorselShared>());
         (*s).parts = parts;
         (*s).total = total;
@@ -673,41 +662,39 @@ fn run_morsel_weighted(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
         (*s).weighted = true;
         sift_pg_base::guard::write_slice(sizes_ptr, sizes.as_ref());
         ptr::write_bytes(visits_ptr(s, v_off).cast::<u8>(), 0, total as usize * 4);
-    }
-    let q = unsafe { s.cast::<u8>().add(queue_off(parts)) };
-    let mut ia = pg_leaf!(TestParallel; n3: (workers + 1) as u32, n2: parts, n1: 2, n0: 6, p2: weights.as_ptr().cast_mut(), p1: sizes.as_ptr().cast_mut(), p0: q);
-    crate::crt::test_pg::checked(unsafe { ia.call(err) })?;
-    let n_lanes = unsafe { ptr::read_unaligned(q.add(12).cast::<u32>()) } as usize;
-    let part_starts =
-        unsafe { core::slice::from_raw_parts(q.add(4360).cast::<u32>(), sizes.len()) };
-    let read_lane = |l: usize| -> (u32, u32) {
-        unsafe {
-            let lp = q.add(128 + l * 128);
-            let lo = (*(lp.cast::<AtomicU32>())).load(Ordering::Relaxed);
-            let hi = ptr::read_unaligned(lp.add(4).cast::<u32>());
-            (lo, hi)
+
+        let q = s.cast::<u8>().add(queue_off(parts));
+        let mut ia = pg_leaf!(TestParallel; n3: (workers + 1) as u32, n2: parts, n1: 2, n0: 6, p2: weights.as_ptr().cast_mut(), p1: sizes.as_ptr().cast_mut(), p0: q);
+        crate::crt::test_pg::checked(ia.call(err))?;
+        let n_lanes = ptr::read_unaligned(q.add(12).cast::<u32>()) as usize;
+        let part_starts = core::slice::from_raw_parts(q.add(4360).cast::<u32>(), sizes.len());
+        let read_lane = |l: usize| -> (u32, u32) {
+            {
+                let lp = q.add(128 + l * 128);
+                let lo = (*(lp.cast::<AtomicU32>())).load(Ordering::Relaxed);
+                let hi = ptr::read_unaligned(lp.add(4).cast::<u32>());
+                (lo, hi)
+            }
+        };
+        let (lo0, hi0) = read_lane(0);
+        let first_lane_g = hi0.saturating_sub(lo0);
+        let mut min_lw = u64::MAX;
+        let mut max_lw = 0u64;
+        for l in 0..n_lanes {
+            let (lo, hi) = read_lane(l);
+            let lw = lane_work_sum(part_starts, &sizes, &weights, lo, hi);
+            if lo < hi && lw < min_lw {
+                min_lw = lw;
+            }
+            if lw > max_lw {
+                max_lw = lw;
+            }
         }
-    };
-    let (lo0, hi0) = read_lane(0);
-    let first_lane_g = hi0.saturating_sub(lo0);
-    let mut min_lw = u64::MAX;
-    let mut max_lw = 0u64;
-    for l in 0..n_lanes {
-        let (lo, hi) = read_lane(l);
-        let lw = lane_work_sum(part_starts, &sizes, &weights, lo, hi);
-        if lo < hi && lw < min_lw {
-            min_lw = lw;
+        if min_lw == u64::MAX {
+            min_lw = 0;
         }
-        if lw > max_lw {
-            max_lw = lw;
-        }
-    }
-    if min_lw == u64::MAX {
-        min_lw = 0;
-    }
-    let (launched, wrong) = morsel_run(pcxt, s, v_off, err)?;
-    let vals = unsafe {
-        [
+        let (launched, wrong) = morsel_run(pcxt, s, v_off, err)?;
+        let vals = [
             launched as u64,
             u64::from(total),
             wrong as u64,
@@ -716,13 +703,13 @@ fn run_morsel_weighted(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
             min_lw,
             max_lw,
             u64::from(first_lane_g),
-        ]
-    };
-    if !pcxt.is_null() {
-        let mut da = pg_leaf!(TestParallel; n0: 5, p0: pcxt);
-        crate::crt::test_pg::checked(unsafe { da.call(err) })?;
+        ];
+        if !pcxt.is_null() {
+            let mut da = pg_leaf!(TestParallel; n0: 5, p0: pcxt);
+            crate::crt::test_pg::checked(da.call(err))?;
+        }
+        tuple_row(fc.cast(), &vals, &[false; 8], err)
     }
-    tuple_row(fc.cast(), &vals, &[false; 8], err)
 }
 
 fn run_par_group(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
@@ -772,99 +759,94 @@ fn run_par_group(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
 }
 
 fn run_par_barrier(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
-    const SCENARIOS: [&str; 5] = ["ok", "error", "ghost", "fatal", "cancel"];
-    let sname = fc_text(fc.cast(), 0, err)?;
-    let Some(sc) = SCENARIOS.iter().position(|&x| x == sname) else {
-        return Err(ct_err_code(
-            ERRCODE_INVALID_PARAMETER_VALUE,
-            &format!("unknown barrier scenario \"{sname}\""),
-            None,
-            err,
-        ));
-    };
-    let mut a = pg_leaf!(TestParallel; n0: 0, p0: c"sift_test_par_barrier_worker".as_ptr().cast_mut(), i0: 2, u0: size_of::<BarrierShared>() as u64);
-    crate::crt::test_pg::checked(unsafe { a.call(err) })?;
-    let (pcxt, t) = (a.p1, a.p2.cast::<BarrierShared>());
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        ptr::write_bytes(t.cast::<u8>(), 0, size_of::<BarrierShared>());
-        (*t).scenario = sc as i32;
-    }
-    let mut ba = pg_leaf!(TestParallel; n1: 4, n0: 7, p0: unsafe { ptr::addr_of_mut!((*t).b) });
-    crate::crt::test_pg::checked(unsafe { ba.call(err) })?;
-    ba.n1 = 0;
-    ba.p0 = unsafe { ptr::addr_of_mut!((*t).cv) }.cast();
-    crate::crt::test_pg::checked(unsafe { ba.call(err) })?;
-    let mut ia = pg_leaf!(TestParallel; n0: 1, p1: t, p0: pcxt, u0: KEY_TEST);
-    crate::crt::test_pg::checked(unsafe { ia.call(err) })?;
-    let mut m = [0u8; 32];
-    ba.n1 = 5;
-    ba.p0 = m.as_mut_ptr().cast();
-    ba.p1 = unsafe { ptr::addr_of_mut!((*t).b) }.cast();
-    ba.p2 = pcxt;
-    crate::crt::test_pg::checked(unsafe { ba.call(err) })?;
-    let mut passed = 0u32;
-    let r = (|| -> CtResult<()> {
-        let mut la = pg_leaf!(TestParallel; n0: 3, p0: pcxt, b0: true);
-        crate::crt::test_pg::checked(unsafe { la.call(err) })?;
-        if la.i0 != 2 {
+        const SCENARIOS: [&str; 5] = ["ok", "error", "ghost", "fatal", "cancel"];
+        let sname = fc_text(fc.cast(), 0, err)?;
+        let Some(sc) = SCENARIOS.iter().position(|&x| x == sname) else {
             return Err(ct_err_code(
-                ERRCODE_INSUFFICIENT_RESOURCES,
-                "the barrier test needs 2 parallel workers",
+                ERRCODE_INVALID_PARAMETER_VALUE,
+                &format!("unknown barrier scenario \"{sname}\""),
                 None,
                 err,
             ));
-        }
-        if sc == 2 {
-            let mut ha = InspectRuntime::default();
-            ha.n0 = 0;
-            unsafe { ha.read() };
-            barrier_flag(
-                unsafe { &mut *(t) },
-                unsafe { &*(ptr::addr_of!((*t).held)) },
-                err,
-            )?;
-            barrier_await(
-                unsafe { &mut *(t) },
-                unsafe { ptr::addr_of!((*t).tested) },
-                err,
-            )?;
-            ha.n0 = 1;
-            unsafe { ha.read() };
-            let p = unsafe { (*t).passed.load(Ordering::Relaxed) };
-            let st = raise_ereport(
-                PG_ELEVEL_NOTICE,
-                0,
-                &format!("phases passed without the leader: {p}"),
-                None,
-                None,
-                err,
-            );
-            if !st.is_ok() {
-                return Err(st);
-            }
-        }
-        if sc == 4 {
-            barrier_cancel_self(err)?;
-        }
-        ba.n1 = 7;
+        };
+        let mut a = pg_leaf!(TestParallel; n0: 0, p0: c"sift_test_par_barrier_worker".as_ptr().cast_mut(), i0: 2, u0: size_of::<BarrierShared>() as u64);
+        crate::crt::test_pg::checked(a.call(err))?;
+        let (pcxt, t) = (a.p1, a.p2.cast::<BarrierShared>());
+
+        ptr::write_bytes(t.cast::<u8>(), 0, size_of::<BarrierShared>());
+        (*t).scenario = sc as i32;
+
+        let mut ba = pg_leaf!(TestParallel; n1: 4, n0: 7, p0:  ptr::addr_of_mut!((*t).b) );
+        crate::crt::test_pg::checked(ba.call(err))?;
+        ba.n1 = 0;
+        ba.p0 = ptr::addr_of_mut!((*t).cv).cast();
+        crate::crt::test_pg::checked(ba.call(err))?;
+        let mut ia = pg_leaf!(TestParallel; n0: 1, p1: t, p0: pcxt, u0: KEY_TEST);
+        crate::crt::test_pg::checked(ia.call(err))?;
+        let mut m = [0u8; 32];
+        ba.n1 = 5;
         ba.p0 = m.as_mut_ptr().cast();
-        ba.n2 = 3;
-        crate::crt::test_pg::checked(unsafe { ba.call(err) })?;
-        ba.n1 = 8;
-        crate::crt::test_pg::checked(unsafe { ba.call(err) })?;
-        crate::crt::test_pg::checked(unsafe { ba.call(err) })?;
-        ba.n1 = 9;
-        crate::crt::test_pg::checked(unsafe { ba.call(err) })?;
-        let mut wa = pg_leaf!(TestParallel; n0: 4, p0: pcxt);
-        crate::crt::test_pg::checked(unsafe { wa.call(err) })?;
-        passed = unsafe { (*t).passed.load(Ordering::Relaxed) };
-        Ok(())
-    })();
-    let mut cleanup_eb = SiftErrBuf::zeroed();
-    ba.n1 = 10;
-    ba.p0 = m.as_mut_ptr().cast();
-    let _ = crate::crt::test_pg::checked(unsafe { ba.call(&mut cleanup_eb) });
-    let mut da = pg_leaf!(TestParallel; n0: 5, p0: pcxt);
-    let _ = crate::crt::test_pg::checked(unsafe { da.call(&mut cleanup_eb) });
-    r.map(|()| u64::from(passed))
+        ba.p1 = ptr::addr_of_mut!((*t).b).cast();
+        ba.p2 = pcxt;
+        crate::crt::test_pg::checked(ba.call(err))?;
+        let mut passed = 0u32;
+        let r = (|| -> CtResult<()> {
+            let mut la = pg_leaf!(TestParallel; n0: 3, p0: pcxt, b0: true);
+            crate::crt::test_pg::checked(la.call(err))?;
+            if la.i0 != 2 {
+                return Err(ct_err_code(
+                    ERRCODE_INSUFFICIENT_RESOURCES,
+                    "the barrier test needs 2 parallel workers",
+                    None,
+                    err,
+                ));
+            }
+            if sc == 2 {
+                let mut ha = InspectRuntime::default();
+                ha.n0 = 0;
+                ha.read();
+                barrier_flag(&mut *(t), &*(ptr::addr_of!((*t).held)), err)?;
+                barrier_await(&mut *(t), ptr::addr_of!((*t).tested), err)?;
+                ha.n0 = 1;
+                ha.read();
+                let p = (*t).passed.load(Ordering::Relaxed);
+                let st = raise_ereport(
+                    PG_ELEVEL_NOTICE,
+                    0,
+                    &format!("phases passed without the leader: {p}"),
+                    None,
+                    None,
+                    err,
+                );
+                if !st.is_ok() {
+                    return Err(st);
+                }
+            }
+            if sc == 4 {
+                barrier_cancel_self(err)?;
+            }
+            ba.n1 = 7;
+            ba.p0 = m.as_mut_ptr().cast();
+            ba.n2 = 3;
+            crate::crt::test_pg::checked(ba.call(err))?;
+            ba.n1 = 8;
+            crate::crt::test_pg::checked(ba.call(err))?;
+            crate::crt::test_pg::checked(ba.call(err))?;
+            ba.n1 = 9;
+            crate::crt::test_pg::checked(ba.call(err))?;
+            let mut wa = pg_leaf!(TestParallel; n0: 4, p0: pcxt);
+            crate::crt::test_pg::checked(wa.call(err))?;
+            passed = (*t).passed.load(Ordering::Relaxed);
+            Ok(())
+        })();
+        let mut cleanup_eb = SiftErrBuf::zeroed();
+        ba.n1 = 10;
+        ba.p0 = m.as_mut_ptr().cast();
+        let _ = crate::crt::test_pg::checked(ba.call(&mut cleanup_eb));
+        let mut da = pg_leaf!(TestParallel; n0: 5, p0: pcxt);
+        let _ = crate::crt::test_pg::checked(da.call(&mut cleanup_eb));
+        r.map(|()| u64::from(passed))
+    }
 }

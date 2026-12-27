@@ -277,7 +277,7 @@ pub(super) unsafe fn unnest_open_impl(
         ptr::null_mut()
     };
     if with_count && !joins_none {
-        if let Some(cnt_bi) = unsafe { source::extract_count(run)? } {
+        if let Some(cnt_bi) = source::extract_count(run)? {
             sink = un_cnt_create_impl(parent_cx, sink.cast::<SiftF1UnitSinkC>(), &cnt_bi)?;
         }
     }
@@ -292,12 +292,14 @@ fn unnest_batch_impl(
     b: *const SiftAggBatchC,
     eb: *const c_void,
 ) -> Result<(), SiftError> {
-    let mut bi = UnBatchInfoC::default();
-
-    let input = unsafe { &*b };
-    let elements = eb.cast_mut().cast::<*const SiftF1ElemBatchC>();
-    unsafe { batch::prepare_batch(&mut *u, input, elements, &mut bi)? };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
+        let mut bi = UnBatchInfoC::default();
+
+        let input = &*b;
+        let elements = eb.cast_mut().cast::<*const SiftF1ElemBatchC>();
+        batch::prepare_batch(&mut *u, input, elements, &mut bi)?;
+
         sift_rs_eng_unnest_prep_mask(
             bi.n,
             bi.b_mask,
@@ -310,11 +312,11 @@ fn unnest_batch_impl(
             bi.bqcol,
             bi.nbq,
         );
-    }
-    if bi.ntests > 0 {
-        let mut meta = UnTestMetaC::default();
-        unsafe { batch::evaluate_tests(&mut *u, input, elements, &mut meta)? };
-        unsafe {
+
+        if bi.ntests > 0 {
+            let mut meta = UnTestMetaC::default();
+            batch::evaluate_tests(&mut *u, input, elements, &mut meta)?;
+
             sift_rs_eng_unnest_apply_tests(
                 bi.n as u32,
                 bi.ntests,
@@ -328,22 +330,21 @@ fn unnest_batch_impl(
                 meta.flag_data.as_ptr(),
                 meta.flag_valid.as_ptr(),
             );
-        }
-        unsafe { batch::set_flags(&mut *u, &meta, bi.n)? };
-    }
-    unsafe { batch::filter_batch(&mut *u, input, elements)? };
 
-    let mut wctx = WalkCtx {
-        u,
-        b,
-        ntests: bi.ntests,
-        nst: bi.nst,
-        row_tests: bi.row_tests,
-        b_tags: bi.b_tags,
-        err: None,
-    };
-    if bi.row_tests {
-        unsafe {
+            batch::set_flags(&mut *u, &meta, bi.n)?;
+        }
+        batch::filter_batch(&mut *u, input, elements)?;
+
+        let mut wctx = WalkCtx {
+            u,
+            b,
+            ntests: bi.ntests,
+            nst: bi.nst,
+            row_tests: bi.row_tests,
+            b_tags: bi.b_tags,
+            err: None,
+        };
+        if bi.row_tests {
             sift_rs_eng_unnest_emit_tested(
                 bi.n as u32,
                 UNNEST_BATCH_ROWS,
@@ -356,20 +357,17 @@ fn unnest_batch_impl(
                 walk_heap_cb,
                 (&raw mut wctx).cast(),
             );
-        }
-    } else if !eb.is_null() {
-        let mut fallback = [0u64; SIFT_VEC_WORDS];
-        unsafe { batch::emit_elements(&mut *u, &**elements, fallback.as_mut_ptr())? };
-        unsafe {
+        } else if !eb.is_null() {
+            let mut fallback = [0u64; SIFT_VEC_WORDS];
+            batch::emit_elements(&mut *u, &**elements, fallback.as_mut_ptr())?;
+
             sift_rs_eng_unnest_walk_bits(
                 bi.n as u32,
                 fallback.as_ptr(),
                 walk_heap_cb,
                 (&raw mut wctx).cast(),
             );
-        }
-    } else {
-        unsafe {
+        } else {
             sift_rs_eng_unnest_walk_bits(
                 bi.n as u32,
                 bi.bs_mask,
@@ -377,11 +375,11 @@ fn unnest_batch_impl(
                 (&raw mut wctx).cast(),
             );
         }
+        if let Some(e) = wctx.err {
+            return Err(e);
+        }
+        Ok(())
     }
-    if let Some(e) = wctx.err {
-        return Err(e);
-    }
-    Ok(())
 }
 
 pub(super) unsafe fn unnest_read_impl(
@@ -420,7 +418,7 @@ pub(crate) unsafe fn sift_rs_f1_unnest_run(
     stats: *mut c_void,
     star: *mut c_void,
 ) -> Result<(), SiftError> {
-    let run = unsafe { source::allocate_runs(1)? };
+    let run = source::allocate_runs(1)?;
     let joins_none = unsafe { unnest_open_impl(run, spec, g, heap, index, stats, star, true)? };
     if !joins_none {
         unsafe { unnest_read_impl(run, heap, index, keys, nkeys, snap, ptr::null())? };
@@ -440,17 +438,18 @@ pub(crate) unsafe fn sift_rs_f1_unnest_arms(
     snap: *mut sift_abi::HostSnap,
     alone: *mut bool,
 ) -> Result<(), SiftError> {
-    let n = unsafe {
-        (*cohort.cast::<sift_pg_agg_exec::shared::plan_fuse_scope::CSiftAggFuseCohort>()).narms
-    } as usize;
-    let runs = unsafe { source::allocate_runs(n)? };
-    let maps = unsafe { source::allocate_maps(n)? };
-    let input = unsafe { palloc_cur(size_of::<SiftAggInputC>(), true)? }.cast::<SiftAggInputC>();
-    let elem = unsafe { palloc_cur(size_of::<SiftF1ElemSpecC>(), true)? }.cast::<SiftF1ElemSpecC>();
-    let mut elems = false;
-    for i in 0..n {
-        let (arm, run) = unsafe { (&*arms.cast::<super::ScanArm>().add(i), runs.add(i)) };
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = (*cohort.cast::<sift_pg_agg_exec::shared::plan_fuse_scope::CSiftAggFuseCohort>())
+            .narms as usize;
+        let runs = source::allocate_runs(n)?;
+        let maps = source::allocate_maps(n)?;
+        let input = palloc_cur(size_of::<SiftAggInputC>(), true)?.cast::<SiftAggInputC>();
+        let elem = palloc_cur(size_of::<SiftF1ElemSpecC>(), true)?.cast::<SiftF1ElemSpecC>();
+        let mut elems = false;
+        for i in 0..n {
+            let (arm, run) = (&*arms.cast::<super::ScanArm>().add(i), runs.add(i));
+
             unnest_open_impl(
                 run,
                 arm.spec.cast(),
@@ -460,17 +459,15 @@ pub(crate) unsafe fn sift_rs_f1_unnest_arms(
                 arm.stats.cast(),
                 arm.star,
                 false,
-            )?
-        };
-        let (u, m, inp) = unsafe { (&mut *run, &mut *maps.add(i), &mut *input) };
-        if i == 0 {
-            *inp = u.r#in;
-            inp.ncols = 0;
-        }
-        let is_alone = unsafe { (*u.spec).tid_range }
-            || u.nst > 1
-            || !unsafe {
-                sift_rs_eng_unnest_union_arm(
+            )?;
+            let (u, m, inp) = (&mut *run, &mut *maps.add(i), &mut *input);
+            if i == 0 {
+                *inp = u.r#in;
+                inp.ncols = 0;
+            }
+            let is_alone = (*u.spec).tid_range
+                || u.nst > 1
+                || !sift_rs_eng_unnest_union_arm(
                     inp.col.as_mut_ptr(),
                     &mut inp.ncols,
                     SIFT_AGG_MAX_COLS as c_int,
@@ -483,44 +480,42 @@ pub(crate) unsafe fn sift_rs_f1_unnest_arms(
                     &mut u.espec[0],
                     m.child.as_mut_ptr(),
                     sift_cpg_un_arm_path_eq,
-                )
-            };
-        unsafe { *alone.add(i) = is_alone };
-    }
-    let shared = unsafe { batch::open_shared(runs, alone, n, snap, input, elem, elems)? };
-    let mut storage = [0u64; 16];
-    let mut view = [0u64; 16];
-    while unsafe { source::next_batch(shared, storage.as_mut_ptr().cast(), elems)? }.is_some() {
-        for i in 0..n {
-            if unsafe { *alone.add(i) } {
-                continue;
-            }
-            let run = unsafe { runs.add(i) };
-            let elements = unsafe {
-                batch::project_arm(
+                );
+            *alone.add(i) = is_alone;
+        }
+        let shared = batch::open_shared(runs, alone, n, snap, input, elem, elems)?;
+        let mut storage = [0u64; 16];
+        let mut view = [0u64; 16];
+        while source::next_batch(shared, storage.as_mut_ptr().cast(), elems)?.is_some() {
+            for i in 0..n {
+                if *alone.add(i) {
+                    continue;
+                }
+                let run = runs.add(i);
+                let elements = batch::project_arm(
                     &*run,
                     &mut *maps.add(i),
                     shared,
                     &*storage.as_ptr().cast(),
                     &mut *view.as_mut_ptr().cast(),
-                )?
-            };
-            unnest_batch_impl(run, view.as_ptr().cast(), elements.cast())?;
-        }
-    }
-    unsafe { source::close_source(ptr::null_mut(), shared)? };
-    for i in 0..n {
-        let run = unsafe { runs.add(i) };
-        if unsafe { *alone.add(i) } {
-            let src = unsafe { batch::open_alone(&mut *run, snap)? };
-            while let Some(elements) =
-                unsafe { source::next_batch(src, storage.as_mut_ptr().cast(), (*run).has_elems)? }
-            {
-                unnest_batch_impl(run, storage.as_ptr().cast(), elements)?;
+                )?;
+                unnest_batch_impl(run, view.as_ptr().cast(), elements.cast())?;
             }
-            unsafe { source::close_source(ptr::null_mut(), src)? };
         }
-        unsafe { source::close_run(&mut *run)? };
+        source::close_source(ptr::null_mut(), shared)?;
+        for i in 0..n {
+            let run = runs.add(i);
+            if *alone.add(i) {
+                let src = batch::open_alone(&mut *run, snap)?;
+                while let Some(elements) =
+                    source::next_batch(src, storage.as_mut_ptr().cast(), (*run).has_elems)?
+                {
+                    unnest_batch_impl(run, storage.as_ptr().cast(), elements)?;
+                }
+                source::close_source(ptr::null_mut(), src)?;
+            }
+            source::close_run(&mut *run)?;
+        }
+        Ok(())
     }
-    Ok(())
 }

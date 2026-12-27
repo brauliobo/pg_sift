@@ -104,35 +104,33 @@ pub unsafe extern "C" fn sift_log_maint(
     docs: i64,
     bytes: i64,
 ) {
-    // SAFETY: reads GUC and timestamp.
-    let (min_ms, now) = unsafe { (sift_r3_host_ops_log_min_duration(), sift_r3_host_now_us()) };
-    let us = now - start;
-    if min_ms < 0 || us / 1000 < i64::from(min_ms) {
-        return;
-    }
-    // SAFETY: reads relation name and `what`.
-    let (rname, what_s) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (min_ms, now) = (sift_r3_host_ops_log_min_duration(), sift_r3_host_now_us());
+        let us = now - start;
+        if min_ms < 0 || us / 1000 < i64::from(min_ms) {
+            return;
+        }
+        let (rname, what_s) = (
             cstr_or_empty(sift_r3_host_rel_name(index)),
             cstr_or_empty(what),
-        )
-    };
-    let mut extra = String::new();
-    if docs >= 0 {
-        extra.push_str(", ");
-        extra.push_str(&fmt_ux(sift_fmt_count, docs as u64));
-        extra.push_str(" documents");
+        );
+        let mut extra = String::new();
+        if docs >= 0 {
+            extra.push_str(", ");
+            extra.push_str(&fmt_ux(sift_fmt_count, docs as u64));
+            extra.push_str(" documents");
+        }
+        if bytes >= 0 {
+            extra.push_str(", ");
+            extra.push_str(&fmt_ux(sift_fmt_bytes, bytes as u64));
+        }
+        let took = fmt_dur(us);
+        let msg = format!("sift: {what_s} index \"{rname}\" in {took}{extra}");
+        let mut cbuf: [c_char; 512] = [0; 512];
+        copy_cstr(&mut cbuf, &msg);
+        sift_r3_host_ops_emit_log(cbuf.as_ptr(), core::ptr::null());
     }
-    if bytes >= 0 {
-        extra.push_str(", ");
-        extra.push_str(&fmt_ux(sift_fmt_bytes, bytes as u64));
-    }
-    let took = fmt_dur(us);
-    let msg = format!("sift: {what_s} index \"{rname}\" in {took}{extra}");
-    let mut cbuf: [c_char; 512] = [0; 512];
-    copy_cstr(&mut cbuf, &msg);
-    // SAFETY: logs message in C host.
-    unsafe { sift_r3_host_ops_emit_log(cbuf.as_ptr(), core::ptr::null()) };
 }
 
 /// Replaces `sift_log_stall` from `src/core/ops.c`.
@@ -174,26 +172,25 @@ pub unsafe extern "C" fn sift_log_stall(index: *mut HostRel, start: i64) {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_xact_track_file(loc: *const CRelFileLocator) {
-    // SAFETY: checks transaction/extension state and pending deletes.
-    if !unsafe {
-        sift_r3_host_ops_can_track_file() && sift_r3_host_ops_file_in_pending_deletes(loc)
-    } {
-        return;
-    }
-    // SAFETY: reads `loc` and current subxid.
-    let (target, subid) = unsafe { (*loc, sift_r3_host_current_subxid()) };
-    let added = OPS.with(|cell| {
-        let mut s = cell.borrow_mut();
-        for f in s.xact_files.iter().rev() {
-            if f.loc == target && f.subid == subid {
-                return false;
-            }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !(sift_r3_host_ops_can_track_file() && sift_r3_host_ops_file_in_pending_deletes(loc)) {
+            return;
         }
-        s.xact_files.push(XactFile { loc: target, subid });
-        true
-    });
-    if added {
-        sift_r3_host_xact_touch();
+        let (target, subid) = (*loc, sift_r3_host_current_subxid());
+        let added = OPS.with(|cell| {
+            let mut s = cell.borrow_mut();
+            for f in s.xact_files.iter().rev() {
+                if f.loc == target && f.subid == subid {
+                    return false;
+                }
+            }
+            s.xact_files.push(XactFile { loc: target, subid });
+            true
+        });
+        if added {
+            sift_r3_host_xact_touch();
+        }
     }
 }
 
@@ -259,9 +256,9 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_inspect_expect_check(
     use_fn: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: inputs are NUL-terminated or null.
-    let (name_s, am_opt, want_opt, use_opt) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (name_s, am_opt, want_opt, use_opt) = (
             cstr_or_empty(name),
             if am.is_null() {
                 None
@@ -278,37 +275,31 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_inspect_expect_check(
             } else {
                 Some(cstr_or_empty(use_fn))
             },
-        )
-    };
-    let is_sift = am_opt.is_some_and(|a| a.starts_with("sift"));
-    if is_sift && (want_opt.is_none() || am_opt == want_opt) {
-        if partitioned {
-            let msg = format!("\"{name_s}\" is a partitioned index, which holds no data");
-            // SAFETY: sets wrong object type error (raised with `ERRCODE_WRONG_OBJECT_TYPE` in C).
-            return unsafe {
-                set_err(
+        );
+        let is_sift = am_opt.is_some_and(|a| a.starts_with("sift"));
+        if is_sift && (want_opt.is_none() || am_opt == want_opt) {
+            if partitioned {
+                let msg = format!("\"{name_s}\" is a partitioned index, which holds no data");
+                return set_err(
                     err,
                     SiftStatus::ErrInvalidParam,
                     &msg,
                     None,
                     Some("Use the index of one of its partitions."),
-                )
-            };
+                );
+            }
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    if !is_sift {
-        let w = want_opt.unwrap_or("sift");
-        let msg = format!("\"{name_s}\" is not a {w} index");
-        // SAFETY: populates error buffer.
-        return unsafe { set_err(err, SiftStatus::ErrInvalidParam, &msg, None, None) };
-    }
-    let am_s = am_opt.unwrap_or("");
-    let kind_w = if is_index { "index" } else { "table" };
-    let msg = format!("\"{name_s}\" is a {am_s} {kind_w}");
-    let hint = use_opt.map(|u| format!("Use sift.{u}."));
-    // SAFETY: populates error buffer.
-    unsafe {
+        if !is_sift {
+            let w = want_opt.unwrap_or("sift");
+            let msg = format!("\"{name_s}\" is not a {w} index");
+            return set_err(err, SiftStatus::ErrInvalidParam, &msg, None, None);
+        }
+        let am_s = am_opt.unwrap_or("");
+        let kind_w = if is_index { "index" } else { "table" };
+        let msg = format!("\"{name_s}\" is a {am_s} {kind_w}");
+        let hint = use_opt.map(|u| format!("Use sift.{u}."));
+
         set_err(
             err,
             SiftStatus::ErrInvalidParam,

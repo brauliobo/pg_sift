@@ -414,7 +414,7 @@ pub unsafe extern "C" fn sift_f2_maint_wake(
 
 /* ---- vacuum/plan.c ---- */
 
-pub(crate) unsafe fn sift_f2_vac_plan_budget(budget: u64) -> u64 {
+pub(crate) fn sift_f2_vac_plan_budget(budget: u64) -> u64 {
     // SAFETY: computes minimum of worker memory budget, `budget`, and output budget.
     unsafe {
         (sift_maint_worker_budget_bytes(4, 1) as u64)
@@ -721,12 +721,8 @@ pub unsafe fn sift_f2_vac_planned_groups(
         }
         pg_free(groups);
         pg_free(parts);
-        if !settle.is_null() {
-            *settle = settle_deltas;
-        }
-        if !l2_groups.is_null() {
-            *l2_groups = ngroups - runs;
-        }
+        sift_pg_base::guard::write_opt(settle, settle_deltas);
+        sift_pg_base::guard::write_opt(l2_groups, ngroups - runs);
         runs
     }
 }

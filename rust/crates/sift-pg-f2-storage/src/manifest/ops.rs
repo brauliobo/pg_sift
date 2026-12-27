@@ -60,33 +60,31 @@ pub unsafe fn sift_rs_mf_format_delta_page(
     nupdate: i32,
     anchor: *const SiftColDeltaAnchor,
 ) -> Result<(), sift_host::SiftError> {
-    if ndrop < 0 || nadd < 0 || nupdate < 0 {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_mf_format_delta_page: negative counts".to_owned(),
-        });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if ndrop < 0 || nadd < 0 || nupdate < 0 {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_rs_mf_format_delta_page: negative counts".to_owned(),
+            });
+        }
+        let buf = page_mut(img, "sift_rs_mf_format_delta_page")?;
+        let drops = in_slice(drop_gens, ndrop as usize, "drop_gens")?;
+        let adds = in_slice(add_parts, nadd as usize, "add_parts")?;
+        let upds = in_slice(upd_parts, nupdate as usize, "upd_parts")?;
+        let anc = anchor.as_ref();
+        format_partlist_delta_page(
+            buf,
+            part_id,
+            generation,
+            BlockNo::new(prev_blk),
+            prev_gen,
+            depth,
+            drops,
+            adds,
+            upds,
+            anc,
+        )
     }
-    // SAFETY: caller provides a writable BLCKSZ buffer and valid input arrays.
-    let buf = unsafe { page_mut(img, "sift_rs_mf_format_delta_page") }?;
-    // SAFETY: `drop_gens` holds `ndrop` readable u64s.
-    let drops = unsafe { in_slice(drop_gens, ndrop as usize, "drop_gens") }?;
-    // SAFETY: `add_parts` holds `nadd` readable `SiftPartDesc`s.
-    let adds = unsafe { in_slice(add_parts, nadd as usize, "add_parts") }?;
-    // SAFETY: `upd_parts` holds `nupdate` readable `SiftPartDesc`s.
-    let upds = unsafe { in_slice(upd_parts, nupdate as usize, "upd_parts") }?;
-    // SAFETY: `anchor` is optional; when non-null it points to a readable `SiftColDeltaAnchor`.
-    let anc = unsafe { anchor.as_ref() };
-    format_partlist_delta_page(
-        buf,
-        part_id,
-        generation,
-        BlockNo::new(prev_blk),
-        prev_gen,
-        depth,
-        drops,
-        adds,
-        upds,
-        anc,
-    )
 }
 
 /// Direct C-ABI export replacing `sift_mf_fold_entry` (`core/f2/manifest/int.h`).
@@ -263,34 +261,32 @@ pub unsafe fn sift_rs_mf_split_entry(
     out_new: *mut SiftPartitionEntry,
     out_retired_tail: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid `ent`, `out_new`, and `out_retired_tail`.
-    let (Some(entry), Some(new_dst), Some(tail_dst)) = (
-        unsafe { ent.as_mut() },
-        unsafe { out_new.as_mut() },
-        unsafe { out_retired_tail.as_mut() },
-    ) else {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_mf_split_entry: null entry or output pointer".to_owned(),
-        });
-    };
-    if split_key.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_mf_split_entry: null split_key".to_owned(),
-        });
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (Some(entry), Some(new_dst), Some(tail_dst)) =
+            (ent.as_mut(), out_new.as_mut(), out_retired_tail.as_mut())
+        else {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_rs_mf_split_entry: null entry or output pointer".to_owned(),
+            });
+        };
+        if split_key.is_null() {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_rs_mf_split_entry: null split_key".to_owned(),
+            });
+        }
+        let sk = &*split_key.cast::<BoundBytes>();
+        let part_slice = if nparts <= 0 || parts.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(parts, nparts as usize)
+        };
+        let (neu, retired_tail) = split_partition_entry(entry, sk, new_id, part_slice)
+            .map_err(|e| prefix_rel_err(rel_name, e))?;
+        *new_dst = neu;
+        *tail_dst = retired_tail.map_or(BlockNo::INVALID.as_u32(), BlockNo::as_u32);
+        Ok(())
     }
-    // SAFETY: `split_key` points to `SIFT_BOUND_BYTES` readable bytes.
-    let sk = unsafe { &*split_key.cast::<BoundBytes>() };
-    let part_slice = if nparts <= 0 || parts.is_null() {
-        &[]
-    } else {
-        // SAFETY: `parts` holds `nparts` readable entries.
-        unsafe { slice::from_raw_parts(parts, nparts as usize) }
-    };
-    let (neu, retired_tail) = split_partition_entry(entry, sk, new_id, part_slice)
-        .map_err(|e| prefix_rel_err(rel_name, e))?;
-    *new_dst = neu;
-    *tail_dst = retired_tail.map_or(BlockNo::INVALID.as_u32(), BlockNo::as_u32);
-    Ok(())
 }
 
 /// Live `build_merge` validation & bound widening (`split.c`).

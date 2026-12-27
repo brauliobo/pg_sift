@@ -57,22 +57,22 @@ pub fn sift_rs_gbuf_evict_pick() -> *mut c_void {
 /// # Safety
 /// Called by `ordm_buf_put` or `gord_release` from C or Rust.
 pub unsafe fn ordm_buf_put(b: *mut c_void) {
-    let n = NGBUF_SPARE.load(Ordering::Relaxed);
-    if n >= GBUF_KEEP {
-        // SAFETY: `b` is a PG allocation.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let n = NGBUF_SPARE.load(Ordering::Relaxed);
+        if n >= GBUF_KEEP {
             crate::common::pg_free(b);
-        }
-        return;
-    }
-    if !GBUF_REGISTERED.swap(true, Ordering::Relaxed) {
-        // SAFETY: Registers static cache kind once.
-        unsafe { gbuf_register() };
-    }
-    GBUF_SPARE[n].store(b, Ordering::Relaxed);
-    NGBUF_SPARE.store(n + 1, Ordering::Relaxed);
 
-    GBUF_USED.store(crate::host::sift_cache_tick(), Ordering::Relaxed);
+            return;
+        }
+        if !GBUF_REGISTERED.swap(true, Ordering::Relaxed) {
+            gbuf_register();
+        }
+        GBUF_SPARE[n].store(b, Ordering::Relaxed);
+        NGBUF_SPARE.store(n + 1, Ordering::Relaxed);
+
+        GBUF_USED.store(crate::host::sift_cache_tick(), Ordering::Relaxed);
+    }
 }
 
 pub(crate) unsafe fn ordm_buf_get_impl(err: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {

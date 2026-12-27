@@ -151,21 +151,20 @@ pub unsafe fn sift_r3_gpu_dv_mask(
     has_dg_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut dg = ptr::null();
-    // SAFETY: direct Rust call to `sift_r3_pin_dv_granule`.
-    crate::try_status!(unsafe {
-        crate::guard::run_ffi(err, || {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut dg = ptr::null();
+        crate::try_status!(crate::guard::run_ffi(err, || {
             crate::host::f2_part::sift_r3_pin_dv_granule(rel, pin, gl, &mut dg)
-        })
-    });
-    if dg.is_null() {
-        *has_dg_out = false;
-        return SiftStatus::Ok;
+        }));
+        if dg.is_null() {
+            *has_dg_out = false;
+            return SiftStatus::Ok;
+        }
+        *has_dg_out = true;
+        let mut n = 0u16;
+        crate::host::f2_store::sift_r3_dv_mask64(dg, snap, mask_out, &mut n, err)
     }
-    *has_dg_out = true;
-    let mut n = 0u16;
-    // SAFETY: direct Rust call to `sift_r3_dv_mask64`.
-    unsafe { crate::host::f2_store::sift_r3_dv_mask64(dg, snap, mask_out, &mut n, err) }
 }
 
 /// Direct C-ABI entrypoint replacing `sift_gpu_f2_plan`.
@@ -173,10 +172,10 @@ pub unsafe fn sift_r3_gpu_dv_mask(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_gpu_f2_plan`.
 pub unsafe fn sift_gpu_f2_plan(q: *const c_void, mcxt: *mut HostMemCtx) -> *mut CSiftGpuPlan {
-    // SAFETY: `SiftGpuQuery::rel` is at offset 0.
-    let rel = unsafe { *q.cast::<*mut c_void>() };
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let rel = *q.cast::<*mut c_void>();
+
         pg_result_out(rel.cast(), ptr::null_mut(), |out| {
             crate::f2::gpu_plan::sift_rs_gpu_f2_plan(q, mcxt, out)
         })
@@ -218,55 +217,49 @@ pub unsafe fn sift_rs_gpu_f2_load(
     why: *mut *const c_char,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `p` and `p.priv_` are valid.
-    let plan = unsafe { &mut *p };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let pv = unsafe { &mut *plan.priv_.cast::<GpuPlanPriv>() };
-    let ncols = plan.ncols as usize;
-    // SAFETY: switches to `load_cx` for chunk allocations during load.
-    let old_cx = unsafe { sift_r3_gpu_switch_cx(pv.load_cx) };
-    pv.loaded_lo = pv.loaded_lo.min(g0);
-    let mut bytes = 0u64;
-    let mut g = g0;
-    let mut ok = true;
-    let res = (|| -> Result<(), SiftError> {
-        while g < gmax && ok {
-            // SAFETY: `g < plan.ngran`.
-            let has_dead = unsafe { !(*plan.gran.add(g as usize)).dead.is_null() };
-            let meta = wire_gran_meta(plan.ncols, has_dead);
-            if g > g0 && bytes + meta > max_bytes {
-                break;
-            }
-            let pp = &pv.parts[pv.part_of[g as usize] as usize];
-            let gl = pv.local[g as usize];
-            let mut chunks: [c_int; SIFT_VK_MAXCOLS] = [0; SIFT_VK_MAXCOLS];
-            let mut col = [0usize; SIFT_VK_MAXCOLS];
-            let mut n = 0usize;
-            for c in 0..ncols {
-                let idx = (g as usize) * ncols + c;
-                // SAFETY: clears chunk fields while preserving `key`.
-                unsafe {
-                    let ch = &mut *plan.chunk.add(idx);
-                    let key = ch.key;
-                    ptr::write_bytes(ch, 0, 1);
-                    ch.key = key;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let plan = &mut *p;
+        let pv = &mut *plan.priv_.cast::<GpuPlanPriv>();
+        let ncols = plan.ncols as usize;
+        let old_cx = sift_r3_gpu_switch_cx(pv.load_cx);
+        pv.loaded_lo = pv.loaded_lo.min(g0);
+        let mut bytes = 0u64;
+        let mut g = g0;
+        let mut ok = true;
+        let res = (|| -> Result<(), SiftError> {
+            while g < gmax && ok {
+                let has_dead = !(*plan.gran.add(g as usize)).dead.is_null();
+                let meta = wire_gran_meta(plan.ncols, has_dead);
+                if g > g0 && bytes + meta > max_bytes {
+                    break;
                 }
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let is_res = !resident.is_null() && unsafe { *resident.add(idx) != 0 };
-                if !is_res {
-                    chunks[n] = (pp.phys[c] as c_int) + 1;
-                    col[n] = c;
-                    n += 1;
+                let pp = &pv.parts[pv.part_of[g as usize] as usize];
+                let gl = pv.local[g as usize];
+                let mut chunks: [c_int; SIFT_VK_MAXCOLS] = [0; SIFT_VK_MAXCOLS];
+                let mut col = [0usize; SIFT_VK_MAXCOLS];
+                let mut n = 0usize;
+                for c in 0..ncols {
+                    let idx = (g as usize) * ncols + c;
+                    {
+                        let ch = &mut *plan.chunk.add(idx);
+                        let key = ch.key;
+                        ptr::write_bytes(ch, 0, 1);
+                        ch.key = key;
+                    }
+                    let is_res = !resident.is_null() && *resident.add(idx) != 0;
+                    if !is_res {
+                        chunks[n] = (pp.phys[c] as c_int) + 1;
+                        col[n] = c;
+                        n += 1;
+                    }
                 }
-            }
-            let mut data = 0u64;
-            if n > 0 {
-                // SAFETY: `g < plan.ngran`.
-                let expected_nrows = unsafe { (*plan.gran.add(g as usize)).nrows };
-                let mut view = core::mem::MaybeUninit::<CGranuleView>::zeroed();
-                let mut nrows_ok = false;
-                // SAFETY: loads selective chunks for granule `gl` into `load_cx`.
-                unsafe {
+                let mut data = 0u64;
+                if n > 0 {
+                    let expected_nrows = (*plan.gran.add(g as usize)).nrows;
+                    let mut view = core::mem::MaybeUninit::<CGranuleView>::zeroed();
+                    let mut nrows_ok = false;
+
                     sift_r3_gpu_load_granule_view(
                         pv.rel,
                         pp.part.cast(),
@@ -277,60 +270,53 @@ pub unsafe fn sift_rs_gpu_f2_load(
                         pv.load_cx,
                         view.as_mut_ptr(),
                         &mut nrows_ok,
-                    )
-                }?;
-                if !nrows_ok {
-                    if !why.is_null() {
-                        // SAFETY: `why` is writable.
-                        unsafe { *why = c"a granule of the part is not the one planned".as_ptr() };
-                    }
-                    ok = false;
-                    break;
-                }
-                // SAFETY: initialized by `sift_r3_gpu_load_granule_view`.
-                let v = unsafe { view.assume_init() };
-                for &c in col.iter().take(n) {
-                    let idx = (g as usize) * ncols + c;
-                    // SAFETY: fills `CSiftVkChunk` from granule view.
-                    let filled = unsafe {
-                        let ch = plan.chunk.add(idx);
-                        let z = pp.zone[c].add(gl as usize);
-                        sift_gpu_chunk_fill(&v, pp.phys[c] as c_int, pv.kinds[c], z, ch, why)
-                    };
-                    if !filled {
+                    )?;
+                    if !nrows_ok {
+                        if !why.is_null() {
+                            *why = c"a granule of the part is not the one planned".as_ptr();
+                        }
                         ok = false;
                         break;
                     }
-                    // SAFETY: `idx < plan.ngran * ncols`.
-                    let clen = u64::from(unsafe { (*plan.chunk.add(idx)).len });
-                    data += (clen + 7) & !7u64;
+                    let v = view.assume_init();
+                    for &c in col.iter().take(n) {
+                        let idx = (g as usize) * ncols + c;
+                        let filled = {
+                            let ch = plan.chunk.add(idx);
+                            let z = pp.zone[c].add(gl as usize);
+                            sift_gpu_chunk_fill(&v, pp.phys[c] as c_int, pv.kinds[c], z, ch, why)
+                        };
+                        if !filled {
+                            ok = false;
+                            break;
+                        }
+                        let clen = u64::from((*plan.chunk.add(idx)).len);
+                        data += (clen + 7) & !7u64;
+                    }
                 }
-            }
-            if !ok {
-                break;
-            }
-            if g > g0 && bytes + meta + data > max_bytes {
-                for c in 0..ncols {
-                    // SAFETY: clears loaded chunk pointers for unaccepted granule.
-                    unsafe { (*plan.chunk.add((g as usize) * ncols + c)).bytes = ptr::null() };
+                if !ok {
+                    break;
                 }
-                break;
+                if g > g0 && bytes + meta + data > max_bytes {
+                    for c in 0..ncols {
+                        (*plan.chunk.add((g as usize) * ncols + c)).bytes = ptr::null();
+                    }
+                    break;
+                }
+                bytes += meta + data;
+                g += 1;
             }
-            bytes += meta + data;
-            g += 1;
-        }
-        Ok(())
-    })();
-    // SAFETY: always restores caller's `MemoryContext`.
-    unsafe { sift_r3_gpu_switch_cx(old_cx) };
-    res?;
-    pv.loaded_hi = pv.loaded_hi.max(if ok { g } else { g + 1 });
-    // SAFETY: `g1` and `ok_out` are writable.
-    unsafe {
+            Ok(())
+        })();
+        sift_r3_gpu_switch_cx(old_cx);
+        res?;
+        pv.loaded_hi = pv.loaded_hi.max(if ok { g } else { g + 1 });
+
         *g1 = g;
         *ok_out = ok;
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// # Safety

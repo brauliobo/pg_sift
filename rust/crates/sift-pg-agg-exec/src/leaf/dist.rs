@@ -555,9 +555,7 @@ pub unsafe fn sift_r3_dist_flat_move(
     unsafe {
         let mut d = ptr::null_mut();
         let st = sift_rs_group_dist_dist_of(g, set, &mut d, err);
-        if !st.is_ok() {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         let flat_p = (*set).dstate.flat.add(slot as usize);
         let mut ctx = FlatMoveCtx {
             d,
@@ -572,9 +570,7 @@ pub unsafe fn sift_r3_dist_flat_move(
                 (&raw mut ctx).cast(),
             )
         });
-        if !st.is_ok() {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         if !ctx.st.is_ok() {
             return ctx.st;
         }

@@ -185,25 +185,24 @@ pub unsafe extern "C" fn sift_chunk_encode(
     ctype: c_int,
     out: *mut u8,
 ) -> usize {
-    // SAFETY: `pm` points to 4 `u64` words.
-    let pm_arr: [u64; 4] = unsafe { [*pm, *pm.add(1), *pm.add(2), *pm.add(3)] };
-    let np = pages_count(&pm_arr);
-    let mut count = 0u32;
-    let mut maxbit = 0u32;
-    // SAFETY: `om` covers `np * 8` words.
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let pm_arr: [u64; 4] = [*pm, *pm.add(1), *pm.add(2), *pm.add(3)];
+        let np = pages_count(&pm_arr);
+        let mut count = 0u32;
+        let mut maxbit = 0u32;
+
         (active_kernels().om_scan)(om, np * SIFT_OFFMASK_WORDS as u32, &mut count, &mut maxbit);
+
+        let om_slice = crate::guard::opt_slice(om, (np as usize) * SIFT_OFFMASK_WORDS);
+        let ct = ctype_from_c(ctype);
+        let size = chunk_encode_with_scan(&pm_arr, om_slice, count, maxbit, ct, None);
+        if out.is_null() {
+            return size;
+        }
+        let dst = slice::from_raw_parts_mut(out, size);
+        chunk_encode_with_scan(&pm_arr, om_slice, count, maxbit, ct, Some(dst))
     }
-    // SAFETY: `om` covers `np * 8` readable `u64` words.
-    let om_slice = unsafe { crate::guard::opt_slice(om, (np as usize) * SIFT_OFFMASK_WORDS) };
-    let ct = ctype_from_c(ctype);
-    let size = chunk_encode_with_scan(&pm_arr, om_slice, count, maxbit, ct, None);
-    if out.is_null() {
-        return size;
-    }
-    // SAFETY: caller guarantees `out` has `size` writable bytes.
-    let dst = unsafe { slice::from_raw_parts_mut(out, size) };
-    chunk_encode_with_scan(&pm_arr, om_slice, count, maxbit, ct, Some(dst))
 }
 
 #[inline]
@@ -254,16 +253,15 @@ pub unsafe fn sift_rs_chunk_grp(
     buf: *mut u8,
     err_out: &mut *const c_char,
 ) {
-    *err_out = ptr::null();
-    // SAFETY: `chunk` has at least 4 bytes.
-    let h = unsafe { ld32(chunk) };
-    let w = h & 0x7f;
-    let n = h >> 8;
-    if (h & 0x80) == 0 {
-        // SAFETY: bitmap chunk has 32-byte page mask followed by offsets at `chunk + 36`.
-        let pages = chunk_pagemask(unsafe { slice::from_raw_parts(chunk, 36) });
-        // SAFETY: `g` is writable and `chunk + 36` points to the offset rows.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *err_out = ptr::null();
+        let h = ld32(chunk);
+        let w = h & 0x7f;
+        let n = h >> 8;
+        if (h & 0x80) == 0 {
+            let pages = chunk_pagemask(slice::from_raw_parts(chunk, 36));
+
             *g = SiftGrp {
                 gid,
                 w,
@@ -272,24 +270,20 @@ pub unsafe fn sift_rs_chunk_grp(
                 pages,
                 off: chunk.add(36),
             };
+
+            return;
         }
-        return;
-    }
-    let es = if w <= 32 { 2usize } else { 4usize };
-    // SAFETY: checked array chunk has `4 + n * es` bytes; `buf` has `SIFT_GRP_BYTES`.
-    let (entries, dst_buf) = unsafe {
-        (
+        let es = if w <= 32 { 2usize } else { 4usize };
+        let (entries, dst_buf) = (
             slice::from_raw_parts(chunk.add(4), (n as usize) * es),
             slice::from_raw_parts_mut(buf, SIFT_GRP_BYTES),
-        )
-    };
-    let mut pages = [0u64; 4];
-    if let Err(msg) = chunk_decode_array_into(entries, n, w as usize, &mut pages, dst_buf) {
-        *err_out = msg.as_ptr();
-        return;
-    }
-    // SAFETY: `g` is writable.
-    unsafe {
+        );
+        let mut pages = [0u64; 4];
+        if let Err(msg) = chunk_decode_array_into(entries, n, w as usize, &mut pages, dst_buf) {
+            *err_out = msg.as_ptr();
+            return;
+        }
+
         *g = SiftGrp {
             gid,
             w,
@@ -324,23 +318,22 @@ pub unsafe extern "C" fn sift_chunk_offsets(
     sel: *const u64,
     om: *mut u64,
 ) -> u32 {
-    // SAFETY: checked chunk is readable; `sel` has 4 `u64` words.
-    let (data, sel_arr) = unsafe {
-        (
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let (data, sel_arr) = (
             slice::from_raw_parts(chunk, checked_chunk_bytes(chunk)),
             [*sel, *sel.add(1), *sel.add(2), *sel.add(3)],
-        )
-    };
-    let pm = chunk_pagemask(data);
-    let max_np: usize = (0..4)
-        .map(|j| (pm[j] & sel_arr[j]).count_ones() as usize)
-        .sum();
-    if max_np == 0 {
-        return 0;
+        );
+        let pm = chunk_pagemask(data);
+        let max_np: usize = (0..4)
+            .map(|j| (pm[j] & sel_arr[j]).count_ones() as usize)
+            .sum();
+        if max_np == 0 {
+            return 0;
+        }
+        let om_slice = slice::from_raw_parts_mut(om, max_np * SIFT_OFFMASK_WORDS);
+        chunk_offsets(data, &sel_arr, om_slice) as u32
     }
-    // SAFETY: caller guarantees `om` holds at least `max_np * 8` writable `u64` words.
-    let om_slice = unsafe { slice::from_raw_parts_mut(om, max_np * SIFT_OFFMASK_WORDS) };
-    chunk_offsets(data, &sel_arr, om_slice) as u32
 }
 
 /// Decodes a LIST blob into `out[..n]`, writing a static C error string to `*err_out` on corruption.
@@ -353,21 +346,20 @@ pub unsafe extern "C" fn sift_rs_keylist_decode(
     out: *mut u64,
     err_out: *mut *const c_char,
 ) -> u32 {
-    // SAFETY: `err_out` is writable.
-    unsafe { *err_out = ptr::null() };
-    // SAFETY: `blob[..len]` is readable when non-null.
-    let data = unsafe { crate::guard::opt_slice(blob, len) };
-    let tids = match decode_keylist_cstr(data) {
-        Ok(v) => v,
-        Err(msg) => {
-            // SAFETY: `err_out` is writable.
-            unsafe { *err_out = msg.as_ptr() };
-            return 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        *err_out = ptr::null();
+        let data = crate::guard::opt_slice(blob, len);
+        let tids = match decode_keylist_cstr(data) {
+            Ok(v) => v,
+            Err(msg) => {
+                *err_out = msg.as_ptr();
+                return 0;
+            }
+        };
+        if !tids.is_empty() && !out.is_null() {
+            slice::from_raw_parts_mut(out, tids.len()).copy_from_slice(&tids);
         }
-    };
-    if !tids.is_empty() && !out.is_null() {
-        // SAFETY: caller guarantees `out` has capacity for `tids.len()` tids.
-        unsafe { slice::from_raw_parts_mut(out, tids.len()) }.copy_from_slice(&tids);
+        tids.len() as u32
     }
-    tids.len() as u32
 }

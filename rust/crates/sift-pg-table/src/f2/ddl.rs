@@ -37,45 +37,45 @@ pub unsafe fn sift_rs_tbl_f2_schema_identities(
     n_out: *mut c_int,
     out: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let len_us = len as usize;
-    if schema.is_null() || len_us < 4 {
-        return Err(crate::pg_leaf::aux::damage_other(
-            "the schema section of a part of a sift_table is shorter than its header",
-        ));
-    }
-    // SAFETY: `schema` has at least `len_us` readable bytes.
-    let bytes = unsafe { core::slice::from_raw_parts(schema.cast::<u8>(), len_us) };
-    let ncols = u16::from_ne_bytes([bytes[0], bytes[1]]);
-    let flags = u16::from_ne_bytes([bytes[2], bytes[3]]);
-    if (flags & SIFT_SCHEMA_EXT_ATTNUM) == 0 {
-        // SAFETY: caller provides writable `out`.
-        unsafe { *out = ptr::null() };
-        return Ok(());
-    }
-    let nsort = usize::from(flags & 0x00FF);
-    let mut off = ((4 + usize::from(ncols) + 1) & !1) + nsort * 3;
-    if (flags & SIFT_SCHEMA_EXT_PROMO) != 0 {
-        off = align8(off);
-        if off + 2 > len_us {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let len_us = len as usize;
+        if schema.is_null() || len_us < 4 {
             return Err(crate::pg_leaf::aux::damage_other(
-                "the schema section of a part of a sift_table is shorter than its promotions",
+                "the schema section of a part of a sift_table is shorter than its header",
             ));
         }
-        let npromo = usize::from(u16::from_ne_bytes([bytes[off], bytes[off + 1]]));
-        off = align8(off + 2) + npromo * SIFT_COL_PROMO_SIZE;
-    }
-    off = align8(off);
-    if off + usize::from(ncols) * SIFT_PART_COL_IDENTITY_SIZE > len_us {
-        return Err(crate::pg_leaf::aux::damage_other(
-            "the schema section of a part of a sift_table is shorter than its columns",
-        ));
-    }
-    // SAFETY: `off` is within `schema` buffer; caller provides writable outputs.
-    unsafe {
+        let bytes = core::slice::from_raw_parts(schema.cast::<u8>(), len_us);
+        let ncols = u16::from_ne_bytes([bytes[0], bytes[1]]);
+        let flags = u16::from_ne_bytes([bytes[2], bytes[3]]);
+        if (flags & SIFT_SCHEMA_EXT_ATTNUM) == 0 {
+            *out = ptr::null();
+            return Ok(());
+        }
+        let nsort = usize::from(flags & 0x00FF);
+        let mut off = ((4 + usize::from(ncols) + 1) & !1) + nsort * 3;
+        if (flags & SIFT_SCHEMA_EXT_PROMO) != 0 {
+            off = align8(off);
+            if off + 2 > len_us {
+                return Err(crate::pg_leaf::aux::damage_other(
+                    "the schema section of a part of a sift_table is shorter than its promotions",
+                ));
+            }
+            let npromo = usize::from(u16::from_ne_bytes([bytes[off], bytes[off + 1]]));
+            off = align8(off + 2) + npromo * SIFT_COL_PROMO_SIZE;
+        }
+        off = align8(off);
+        if off + usize::from(ncols) * SIFT_PART_COL_IDENTITY_SIZE > len_us {
+            return Err(crate::pg_leaf::aux::damage_other(
+                "the schema section of a part of a sift_table is shorter than its columns",
+            ));
+        }
+
         *n_out = c_int::from(ncols);
         *out = schema.add(off).cast();
+
+        Ok(())
     }
-    Ok(())
 }
 
 /// Entrypoint for `sift_tbl_f2_define_leaves`.
@@ -119,13 +119,15 @@ pub unsafe fn sift_rs_tbl_f2_ddl_before(
     rel: *mut HostRel,
     stmt: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut err_kind: c_int = 0;
-    let mut col_p = ptr::null();
-    let mut opt_or_what_p = ptr::null();
-    let mut type_p = ptr::null();
-    let mut qcol_p = ptr::null();
-    let mut is_str = false;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let mut err_kind: c_int = 0;
+        let mut col_p = ptr::null();
+        let mut opt_or_what_p = ptr::null();
+        let mut type_p = ptr::null();
+        let mut qcol_p = ptr::null();
+        let mut is_str = false;
+
         ddl_before_try(
             rel,
             stmt,
@@ -135,58 +137,51 @@ pub unsafe fn sift_rs_tbl_f2_ddl_before(
             &mut type_p,
             &mut qcol_p,
             &mut is_str,
-        )
-    }?;
-    if err_kind == 0 {
-        return Ok(());
-    }
-    // SAFETY: returned strings are valid NUL-terminated PG strings.
-    // SAFETY: `col_p` is valid when `err_kind != 0`.
-    // SAFETY: `opt_or_what_p` is valid for kinds 1 and 2.
-    let (rname, col, extra) = unsafe {
-        (
+        )?;
+        if err_kind == 0 {
+            return Ok(());
+        }
+        let (rname, col, extra) = (
             cstr_str(sift_r3_host_rel_name(rel)),
             cstr_str(col_p),
             cstr_str(opt_or_what_p),
-        )
-    };
-    match err_kind {
-        1 => Err(raise_pg_err(
-            TABLE_ERR_DEPENDENT_OBJECTS,
-            &format!(
-                "cannot drop column \"{col}\" of table \"{rname}\": the option {extra} names it"
-            ),
-            None,
-            Some(&format!(
-                "Update or reset the option first with SELECT sift.table_reset_option('{rname}'::regclass, '{extra}')."
-            )),
-        )),
-        2 => Err(raise_pg_err(
-            TABLE_ERR_DEPENDENT_OBJECTS,
-            &format!("cannot {extra} column \"{col}\" of table \"{rname}\": its TTL names it"),
-            None,
-            Some(&format!(
-                "Clear the TTL first with SELECT sift.set_ttl('{rname}'::regclass, '{col}', NULL)."
-            )),
-        )),
-        3 => {
-            // SAFETY: `type_p` and `qcol_p` are valid when `err_kind == 3`.
-            // SAFETY: `qcol_p` is quoted identifier from `quote_identifier`.
-            let (tname, qcol) = unsafe { (cstr_str(type_p), cstr_str(qcol_p)) };
-            let suffix = if is_str { " || ''" } else { " + 0" };
-            Err(raise_pg_err(
-                TABLE_ERR_FEATURE_NOT_SUPPORTED,
+        );
+        match err_kind {
+            1 => Err(raise_pg_err(
+                TABLE_ERR_DEPENDENT_OBJECTS,
                 &format!(
-                    "cannot change the type of column \"{col}\" of sift_table \"{rname}\" to {tname} without rewriting it"
+                    "cannot drop column \"{col}\" of table \"{rname}\": the option {extra} names it"
                 ),
-                Some(
-                    "The parts of a sift_table keep the values of the two types in different forms, and PostgreSQL changes this type without rewriting the rows.",
-                ),
+                None,
                 Some(&format!(
-                    "Give a USING expression that computes each value, such as USING {qcol}{suffix}."
+                    "Update or reset the option first with SELECT sift.table_reset_option('{rname}'::regclass, '{extra}')."
                 )),
-            ))
+            )),
+            2 => Err(raise_pg_err(
+                TABLE_ERR_DEPENDENT_OBJECTS,
+                &format!("cannot {extra} column \"{col}\" of table \"{rname}\": its TTL names it"),
+                None,
+                Some(&format!(
+                    "Clear the TTL first with SELECT sift.set_ttl('{rname}'::regclass, '{col}', NULL)."
+                )),
+            )),
+            3 => {
+                let (tname, qcol) = (cstr_str(type_p), cstr_str(qcol_p));
+                let suffix = if is_str { " || ''" } else { " + 0" };
+                Err(raise_pg_err(
+                    TABLE_ERR_FEATURE_NOT_SUPPORTED,
+                    &format!(
+                        "cannot change the type of column \"{col}\" of sift_table \"{rname}\" to {tname} without rewriting it"
+                    ),
+                    Some(
+                        "The parts of a sift_table keep the values of the two types in different forms, and PostgreSQL changes this type without rewriting the rows.",
+                    ),
+                    Some(&format!(
+                        "Give a USING expression that computes each value, such as USING {qcol}{suffix}."
+                    )),
+                ))
+            }
+            _ => Ok(()),
         }
-        _ => Ok(()),
     }
 }

@@ -371,11 +371,12 @@ pub fn dir_read_rs(
     };
     let mut partial = false;
     if root != 0 && !keys.is_null() {
-        let mut segs = ptr::null_mut();
-        let mut chain: CSiftDirChain = unsafe { core::mem::zeroed() };
-        let mut n = 0i32;
-        let st = unsafe {
-            crate::guard::run_ffi(err, || {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+        unsafe {
+            let mut segs = ptr::null_mut();
+            let mut chain: CSiftDirChain = core::mem::zeroed();
+            let mut n = 0i32;
+            let st = crate::guard::run_ffi(err, || {
                 sift_rs_f1_dirchain_read(
                     index,
                     root,
@@ -386,45 +387,44 @@ pub fn dir_read_rs(
                     &mut chain,
                     &mut n,
                 )
-            })
-        };
-        if !st.is_ok() {
-            unsafe {
+            });
+            if !st.is_ok() {
                 UnlockReleaseBuffer(db);
                 UnlockReleaseBuffer(mb);
+
+                return promote_corrupt_index(index, st, err);
             }
-            return promote_corrupt_index(index, st, err);
-        }
-        unsafe {
+
             if !chain.leaf.is_null() {
                 sift_host_free(chain.leaf);
             }
             if !chain.inner.is_null() {
                 sift_host_free(chain.inner);
             }
+
+            partial = (n as u32) < chain.nall;
+            ents = CSiftDirEntries {
+                segs,
+                nsegs: n,
+                _pad0: 0,
+                blocks: chain.blocks,
+                nblocks: chain.nblocks,
+                kept: false,
+                _pad1: [0; 3],
+            };
         }
-        partial = (n as u32) < chain.nall;
-        ents = CSiftDirEntries {
-            segs,
-            nsegs: n,
-            _pad0: 0,
-            blocks: chain.blocks,
-            nblocks: chain.nblocks,
-            kept: false,
-            _pad1: [0; 3],
-        };
     } else if root != 0 {
-        let st = unsafe {
-            crate::guard::run_ffi(err, || {
+        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
+        unsafe {
+            let st = crate::guard::run_ffi(err, || {
                 sift_rs_f1_dirchain_entries(index, root, u64::from(version), &mut ents)
-            })
-        };
-        if !st.is_ok() {
-            unsafe {
+            });
+            if !st.is_ok() {
                 UnlockReleaseBuffer(db);
                 UnlockReleaseBuffer(mb);
+
+                return promote_corrupt_index(index, st, err);
             }
-            return promote_corrupt_index(index, st, err);
         }
     }
     let sz =
@@ -505,9 +505,7 @@ pub(crate) fn dir_reload_rs(
         let mut fresh = ptr::null_mut();
         let st = dir_read_rs(index, true, ptr::null(), &mut fresh, err);
         switch_mcxt(old_cx);
-        if !st.is_ok() {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         unsafe {
             if !(*fresh).chain.is_null() {
                 sift_host_free((*fresh).chain);

@@ -278,24 +278,23 @@ pub unsafe fn sift_flip7_dc_alloc_bisect_slots(
     slots: u32,
     cx_out: &mut *mut HostMemCtx,
 ) -> *mut c_void {
-    let sz = core::mem::size_of::<SiftCBisectSlotsC>()
-        + (slots as usize) * core::mem::size_of::<BisectSlotC>();
-    let (cx, p) = unsafe {
-        dc_alloc_subcx(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let sz = core::mem::size_of::<SiftCBisectSlotsC>()
+            + (slots as usize) * core::mem::size_of::<BisectSlotC>();
+        let (cx, p) = dc_alloc_subcx(
             seg_mcxt,
             c"sift cache segment bisection slots",
             sz,
             true,
             cx_out,
-        )
-    };
-    if !p.is_null() {
-        unsafe {
+        );
+        if !p.is_null() {
             (*p.cast::<SiftCBisectSlotsC>()).mask = slots.wrapping_sub(1);
             *cx_out = cx;
         }
+        p
     }
-    p
 }
 
 pub unsafe fn sift_flip7_dc_alloc_lens(

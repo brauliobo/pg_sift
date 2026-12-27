@@ -205,7 +205,7 @@ fn vec_type_of(typid: Oid) -> u32 {
 }
 
 #[inline]
-unsafe fn spec_nvec(s: &CSiftAggSpec) -> usize {
+fn spec_nvec(s: &CSiftAggSpec) -> usize {
     let mut n = s.naggs.max(0) as usize;
     for j in 0..n {
         n += unsafe { (*s.agg.add(j)).nxcols.max(0) as usize };
@@ -214,7 +214,7 @@ unsafe fn spec_nvec(s: &CSiftAggSpec) -> usize {
 }
 
 #[inline]
-unsafe fn put_int_vec(v: &mut CSiftVec, val: i64) {
+fn put_int_vec(v: &mut CSiftVec, val: i64) {
     match v.r#type {
         SVEC_I32 => unsafe { *v.data.cast::<i32>() = val as i32 },
         SVEC_BOOL => unsafe { *v.data.cast::<u8>() = u8::from(val != 0) },
@@ -224,41 +224,41 @@ unsafe fn put_int_vec(v: &mut CSiftVec, val: i64) {
 }
 
 #[inline]
-unsafe fn put_datum_vec(v: &mut CSiftVec, typid: Oid, d: Datum) {
-    match v.r#type {
-        SVEC_I32 => {
-            let x = if typid == INT2OID {
-                i32::from(d as i16)
-            } else {
-                d as i32
-            };
-            unsafe { *v.data.cast::<i32>() = x };
-        }
-        SVEC_I64 => unsafe { *v.data.cast::<i64>() = d as i64 },
-        SVEC_F64 => {
-            let f = if typid == FLOAT4OID {
-                f64::from(f32::from_bits(d as u32))
-            } else {
-                f64::from_bits(d as u64)
-            };
-            unsafe { *v.data.cast::<f64>() = f };
-        }
-        SVEC_BOOL => unsafe { *v.data.cast::<u8>() = u8::from(d != 0) },
-        SVEC_STRVIEW => {
-            let mut len = 0u32;
-            let p = unsafe {
-                crate::f2::scope::exec::run::pg_leaf::sift_f2e_pg_varlena_bytes(
+fn put_datum_vec(v: &mut CSiftVec, typid: Oid, d: Datum) {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        match v.r#type {
+            SVEC_I32 => {
+                let x = if typid == INT2OID {
+                    i32::from(d as i16)
+                } else {
+                    d as i32
+                };
+                *v.data.cast::<i32>() = x;
+            }
+            SVEC_I64 => *v.data.cast::<i64>() = d as i64,
+            SVEC_F64 => {
+                let f = if typid == FLOAT4OID {
+                    f64::from(f32::from_bits(d as u32))
+                } else {
+                    f64::from_bits(d as u64)
+                };
+                *v.data.cast::<f64>() = f;
+            }
+            SVEC_BOOL => *v.data.cast::<u8>() = u8::from(d != 0),
+            SVEC_STRVIEW => {
+                let mut len = 0u32;
+                let p = crate::f2::scope::exec::run::pg_leaf::sift_f2e_pg_varlena_bytes(
                     d as *const core::ffi::c_char,
                     &mut len,
-                )
-            };
-            unsafe {
+                );
+
                 *v.data.cast::<CSiftStrView>() = strview_from_bytes(p.cast(), len);
             }
+            _ => *v.data.cast::<Datum>() = d,
         }
-        _ => unsafe { *v.data.cast::<Datum>() = d },
+        *v.valid |= 1;
     }
-    unsafe { *v.valid |= 1 };
 }
 
 unsafe fn put_dim_val(
@@ -275,10 +275,10 @@ unsafe fn put_dim_val(
             return Ok(());
         }
         if let Some(td) = unsafe { scope_dict_text(sv.meta, gkey as u32, err)? } {
-            unsafe { put_datum_vec(v, TEXTOID, td) };
+            put_datum_vec(v, TEXTOID, td);
         }
     } else if gkey != SIFT_SCOPE_DIM_NULL {
-        unsafe { put_int_vec(v, gkey) };
+        put_int_vec(v, gkey);
     }
     Ok(())
 }
@@ -290,16 +290,15 @@ enum StarPayVal {
 }
 
 unsafe fn star_gather_one(rdim: *const CSiftStarDim, pay_idx: i32, dr: u32) -> StarPayVal {
-    let mut nn = [0u64; SIFT_VEC_WORDS];
-    let is_str = unsafe { (*rdim).shape.pcls[pay_idx as usize] } == SSC_STR;
-    let mut sv = CSiftStrView::empty();
-    let mut val = 0u64;
-    if is_str {
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let mut nn = [0u64; SIFT_VEC_WORDS];
+        let is_str = (*rdim).shape.pcls[pay_idx as usize] == SSC_STR;
+        let mut sv = CSiftStrView::empty();
+        let mut val = 0u64;
+        if is_str {
             crate::host::sift_star_gather_str(rdim, pay_idx, &dr, 1, &raw mut sv, nn.as_mut_ptr());
-        }
-    } else {
-        unsafe {
+        } else {
             crate::host::sift_star_gather_bits(
                 rdim,
                 pay_idx,
@@ -309,13 +308,13 @@ unsafe fn star_gather_one(rdim: *const CSiftStarDim, pay_idx: i32, dr: u32) -> S
                 nn.as_mut_ptr(),
             );
         }
-    }
-    if (nn[0] & 1) == 0 {
-        StarPayVal::Null
-    } else if is_str {
-        StarPayVal::Str(sv)
-    } else {
-        StarPayVal::Bits(val)
+        if (nn[0] & 1) == 0 {
+            StarPayVal::Null
+        } else if is_str {
+            StarPayVal::Str(sv)
+        } else {
+            StarPayVal::Bits(val)
+        }
     }
 }
 
@@ -416,19 +415,20 @@ unsafe fn emit_one_target(
     batch_cx: *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    unsafe { f2s_pg_phase_visit(PV_TWO_TARGET) };
-    let (outer, ext) = unsafe { (&*tp.outer_spec, &*tp.ext) };
-    let nkeys = outer.nkeys.max(0) as usize;
-    let old = unsafe { switch_cx(batch_cx) };
-    let fill_res = (|| -> Result<(), SiftStatus> {
-        for i in 0..nkeys {
-            let kp = &ext.keys[i];
-            let ktype = unsafe { (*outer.key.add(i)).typid };
-            unsafe { *kv_buf[i].valid = 0 };
-            kv_buf[i].len = 1;
-            if kp.kind == STWO_KEY_SPINE && !sp.is_null() {
-                crate::check_status(unsafe {
-                    f2s_pg_two_op(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        f2s_pg_phase_visit(PV_TWO_TARGET);
+        let (outer, ext) = (&*tp.outer_spec, &*tp.ext);
+        let nkeys = outer.nkeys.max(0) as usize;
+        let old = switch_cx(batch_cx);
+        let fill_res = (|| -> Result<(), SiftStatus> {
+            for i in 0..nkeys {
+                let kp = &ext.keys[i];
+                let ktype = (*outer.key.add(i)).typid;
+                *kv_buf[i].valid = 0;
+                kv_buf[i].len = 1;
+                if kp.kind == STWO_KEY_SPINE && !sp.is_null() {
+                    crate::check_status(f2s_pg_two_op(
                         19,
                         spine_cx.cast(),
                         sp,
@@ -441,39 +441,34 @@ unsafe fn emit_one_target(
                         ptr::null_mut(),
                         ptr::null_mut(),
                         err,
-                    )
-                })?;
-            } else if kp.kind == STWO_KEY_CONST {
-                let (_, _, c_val, c_null) =
-                    unsafe { two_const_unpack(ext.consts[kp.idx as usize], err)? };
-                if !c_null {
-                    unsafe { put_datum_vec(&mut kv_buf[i], ktype, c_val) };
-                }
-            } else if kp.kind == STWO_KEY_RDIM_PAY {
-                unsafe { put_rdim_payload_vec(tp.rdim, g.period_row + 1, kp.idx, &mut kv_buf[i]) };
-            } else if kp.kind == STWO_KEY_MONTH {
-                unsafe {
+                    ))?;
+                } else if kp.kind == STWO_KEY_CONST {
+                    let (_, _, c_val, c_null) = two_const_unpack(ext.consts[kp.idx as usize], err)?;
+                    if !c_null {
+                        put_datum_vec(&mut kv_buf[i], ktype, c_val);
+                    }
+                } else if kp.kind == STWO_KEY_RDIM_PAY {
+                    put_rdim_payload_vec(tp.rdim, g.period_row + 1, kp.idx, &mut kv_buf[i]);
+                } else if kp.kind == STWO_KEY_MONTH {
                     *kv_buf[i].data.cast::<i32>() = month_first_day(g.month_bucket);
                     *kv_buf[i].valid = 1;
+                } else if kp.kind == STWO_KEY_ATTR {
+                    let d = tp.kbind[i].dim;
+                    put_dim_val(sc, d, g.dim_keys[d as usize], &mut kv_buf[i], err)?;
                 }
-            } else if kp.kind == STWO_KEY_ATTR {
-                let d = tp.kbind[i].dim;
-                unsafe { put_dim_val(sc, d, g.dim_keys[d as usize], &mut kv_buf[i], err)? };
             }
-        }
-        Ok(())
-    })();
-    unsafe { switch_cx(old.cast()) };
-    fill_res?;
+            Ok(())
+        })();
+        switch_cx(old.cast());
+        fill_res?;
 
-    let mut bs: CSiftBatchSel = unsafe { core::mem::zeroed() };
-    bs.n_raw = 1;
-    bs.n_active = 1;
-    bs.all_active = true;
-    bs.mask[0] = 1;
-    let upd_res = if g.neids == 0 {
-        let st = unsafe {
-            f2s_pg_two_op(
+        let mut bs: CSiftBatchSel = core::mem::zeroed();
+        bs.n_raw = 1;
+        bs.n_active = 1;
+        bs.all_active = true;
+        bs.mask[0] = 1;
+        let upd_res = if g.neids == 0 {
+            let st = f2s_pg_two_op(
                 17,
                 outer_group,
                 (&raw mut bs).cast(),
@@ -486,53 +481,51 @@ unsafe fn emit_one_target(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 err,
-            )
-        };
-        if st != SiftStatus::Ok {
-            Err(st)
-        } else {
-            Ok(())
-        }
-    } else {
-        let mut r = Ok(());
-        for j in 0..(outer.naggs.max(0) as usize) {
-            if !tp.aplan[j].is_dist_ent {
-                continue;
-            }
-            let bn = g.neids as usize;
-            let mut dbs: CSiftBatchSel = unsafe { core::mem::zeroed() };
-            dbs.n_raw = bn as u16;
-            dbs.n_active = bn as u16;
-            dbs.all_active = true;
-            let nwords = bn.div_ceil(64);
-            for w in 0..nwords {
-                dbs.mask[w] = if w + 1 < nwords || (bn & 63) == 0 {
-                    !0u64
-                } else {
-                    (1u64 << (bn & 63)) - 1
-                };
-            }
-            let arg_typid = unsafe { (*outer.agg.add(j)).arg.typid };
-            dv.r#type = if agg_class_of_oid(arg_typid) == SAGG_C_I32 {
-                SVEC_I32
+            );
+            if st != SiftStatus::Ok {
+                Err(st)
             } else {
-                SVEC_I64
-            };
-            argvec[j] = dv as *mut CSiftVec;
-            for i in 0..nkeys {
-                kv_buf[i].len = bn as u16;
-                unsafe { sift_rs_two_scope_replicate_key_row0(&mut kv_buf[i], bn as u32) };
+                Ok(())
             }
-            dv.len = bn as u16;
-            for (idx, &id) in ids.iter().enumerate().take(bn) {
-                if dv.r#type == SVEC_I32 {
-                    unsafe { *dv.data.cast::<i32>().add(idx) = id as i32 };
-                } else {
-                    unsafe { *dv.data.cast::<i64>().add(idx) = id };
+        } else {
+            let mut r = Ok(());
+            for j in 0..(outer.naggs.max(0) as usize) {
+                if !tp.aplan[j].is_dist_ent {
+                    continue;
                 }
-            }
-            let st = unsafe {
-                f2s_pg_two_op(
+                let bn = g.neids as usize;
+                let mut dbs: CSiftBatchSel = core::mem::zeroed();
+                dbs.n_raw = bn as u16;
+                dbs.n_active = bn as u16;
+                dbs.all_active = true;
+                let nwords = bn.div_ceil(64);
+                for w in 0..nwords {
+                    dbs.mask[w] = if w + 1 < nwords || (bn & 63) == 0 {
+                        !0u64
+                    } else {
+                        (1u64 << (bn & 63)) - 1
+                    };
+                }
+                let arg_typid = (*outer.agg.add(j)).arg.typid;
+                dv.r#type = if agg_class_of_oid(arg_typid) == SAGG_C_I32 {
+                    SVEC_I32
+                } else {
+                    SVEC_I64
+                };
+                argvec[j] = dv as *mut CSiftVec;
+                for i in 0..nkeys {
+                    kv_buf[i].len = bn as u16;
+                    sift_rs_two_scope_replicate_key_row0(&mut kv_buf[i], bn as u32);
+                }
+                dv.len = bn as u16;
+                for (idx, &id) in ids.iter().enumerate().take(bn) {
+                    if dv.r#type == SVEC_I32 {
+                        *dv.data.cast::<i32>().add(idx) = id as i32;
+                    } else {
+                        *dv.data.cast::<i64>().add(idx) = id;
+                    }
+                }
+                let st = f2s_pg_two_op(
                     18,
                     outer_group,
                     (&raw mut dbs).cast(),
@@ -545,21 +538,21 @@ unsafe fn emit_one_target(
                     ptr::null_mut(),
                     ptr::null_mut(),
                     err,
-                )
-            };
-            argvec[j] = ptr::null_mut();
-            if st != SiftStatus::Ok {
-                r = Err(st);
-                break;
+                );
+                argvec[j] = ptr::null_mut();
+                if st != SiftStatus::Ok {
+                    r = Err(st);
+                    break;
+                }
             }
+            r
+        };
+        pg_mcxt_reset(batch_cx);
+        if !spine_cx.is_null() {
+            let _ = two_ecxt_op(spine_cx.cast(), 4, err);
         }
-        r
-    };
-    unsafe { pg_mcxt_reset(batch_cx) };
-    if !spine_cx.is_null() {
-        let _ = unsafe { two_ecxt_op(spine_cx.cast(), 4, err) };
+        upd_res
     }
-    upd_res
 }
 
 pub unsafe fn two_scope_emit_groups(
@@ -570,173 +563,170 @@ pub unsafe fn two_scope_emit_groups(
     arm_desc: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    unsafe { f2s_pg_phase_visit(PV_TWO_EMIT) };
-    unsafe { tp.stage.rewind(err)? };
-    let (outer, ext) = unsafe { (&*tp.outer_spec, &*tp.ext) };
-    let nkeys = outer.nkeys.max(0) as usize;
-    let naggs = outer.naggs.max(0) as usize;
-    let mut acc_plans = Vec::with_capacity(naggs);
-    for j in 0..naggs {
-        acc_plans.push(TwoScopeAccPlanC {
-            agg_src: ext.base.agg[j].src,
-            agg_kind: unsafe { (*outer.agg.add(j)).kind },
-            bin_mask: tp.aplan[j].bin_mask,
-            enum_idx: tp.aplan[j].enum_idx,
-        });
-    }
-    let mut acc = vec![AggAccC::default(); naggs.max(1)];
-    let mut kv_buf: Vec<CSiftVec> = vec![unsafe { core::mem::zeroed() }; nkeys.max(1)];
-    let mut spine_expr: Vec<*mut c_void> = vec![ptr::null_mut(); nkeys.max(1)];
-    let elem_sz = size_of::<CSiftStrView>().max(size_of::<i64>());
-    for i in 0..nkeys {
-        let k_oid = unsafe { (*outer.key.add(i)).typid };
-        let typid = unsafe { two_base_type(k_oid, err)? };
-        let vt = if ext.keys[i].kind == STWO_KEY_MONTH {
-            SVEC_I32
-        } else if ext.keys[i].kind == STWO_KEY_RDIM_PAY {
-            unsafe { crate::host::sift_agg_preagg_star_vec_type(tp.rdim, ext.keys[i].idx) }
-        } else {
-            vec_type_of(typid)
-        };
-        let (typlen, typbyval) = if vt == SVEC_DATUM {
-            let (_, _, l, bv, _) = unsafe { type_ops(typid, err)? };
-            (l, bv)
-        } else {
-            (0, false)
-        };
-        kv_buf[i] = CSiftVec {
-            data: unsafe {
-                pg_alloc_aligned(
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        f2s_pg_phase_visit(PV_TWO_EMIT);
+        tp.stage.rewind(err)?;
+        let (outer, ext) = (&*tp.outer_spec, &*tp.ext);
+        let nkeys = outer.nkeys.max(0) as usize;
+        let naggs = outer.naggs.max(0) as usize;
+        let mut acc_plans = Vec::with_capacity(naggs);
+        for j in 0..naggs {
+            acc_plans.push(TwoScopeAccPlanC {
+                agg_src: ext.base.agg[j].src,
+                agg_kind: (*outer.agg.add(j)).kind,
+                bin_mask: tp.aplan[j].bin_mask,
+                enum_idx: tp.aplan[j].enum_idx,
+            });
+        }
+        let mut acc = vec![AggAccC::default(); naggs.max(1)];
+        let mut kv_buf: Vec<CSiftVec> = vec![core::mem::zeroed(); nkeys.max(1)];
+        let mut spine_expr: Vec<*mut c_void> = vec![ptr::null_mut(); nkeys.max(1)];
+        let elem_sz = size_of::<CSiftStrView>().max(size_of::<i64>());
+        for i in 0..nkeys {
+            let k_oid = (*outer.key.add(i)).typid;
+            let typid = two_base_type(k_oid, err)?;
+            let vt = if ext.keys[i].kind == STWO_KEY_MONTH {
+                SVEC_I32
+            } else if ext.keys[i].kind == STWO_KEY_RDIM_PAY {
+                crate::host::sift_agg_preagg_star_vec_type(tp.rdim, ext.keys[i].idx)
+            } else {
+                vec_type_of(typid)
+            };
+            let (typlen, typbyval) = if vt == SVEC_DATUM {
+                let (_, _, l, bv, _) = type_ops(typid, err)?;
+                (l, bv)
+            } else {
+                (0, false)
+            };
+            kv_buf[i] = CSiftVec {
+                data: pg_alloc_aligned(
                     SIFT_VEC_LEN * elem_sz + SIFT_VEC_PAD,
                     SIFT_VEC_ALIGN,
                     false,
                     err,
                 )?
+                .cast(),
+                valid: pg_alloc((SIFT_VEC_WORDS + 1) * size_of::<u64>(), true, err)?.cast(),
+                sel: ptr::null_mut(),
+                len: 0,
+                all_valid: false,
+                dense: true,
+                r#type: vt,
+                scale: 0,
+                dict: ptr::null(),
+                nan: ptr::null(),
+                typid: if vt == SVEC_DATUM { typid } else { 0 },
+                typlen,
+                typbyval: vt == SVEC_DATUM && typbyval,
+            };
+            if ext.keys[i].kind == STWO_KEY_SPINE && !spine_hash.is_null() {
+                let ex_node = list_nth(ext.outer_inputs, ext.keys[i].idx);
+                spine_expr[i] = init_expr(ptr::null_mut(), ex_node, err)?.0;
             }
-            .cast(),
-            valid: unsafe { pg_alloc((SIFT_VEC_WORDS + 1) * size_of::<u64>(), true, err)? }.cast(),
-            sel: ptr::null_mut(),
-            len: 0,
-            all_valid: false,
-            dense: true,
-            r#type: vt,
-            scale: 0,
-            dict: ptr::null(),
-            nan: ptr::null(),
-            typid: if vt == SVEC_DATUM { typid } else { 0 },
-            typlen,
-            typbyval: vt == SVEC_DATUM && typbyval,
-        };
-        if ext.keys[i].kind == STWO_KEY_SPINE && !spine_hash.is_null() {
-            let ex_node = unsafe { list_nth(ext.outer_inputs, ext.keys[i].idx) };
-            spine_expr[i] = unsafe { init_expr(ptr::null_mut(), ex_node, err)?.0 };
         }
-    }
-    let mut keyvec: Vec<*mut CSiftVec> = (0..nkeys.max(1)).map(|i| (&raw mut kv_buf[i])).collect();
-    let mut dv: CSiftVec = unsafe { core::mem::zeroed() };
-    let mut argvec: Vec<*mut CSiftVec> = Vec::new();
-    if tp.need_dist_ent {
-        dv.data = unsafe {
-            pg_alloc_aligned(
+        let mut keyvec: Vec<*mut CSiftVec> =
+            (0..nkeys.max(1)).map(|i| (&raw mut kv_buf[i])).collect();
+        let mut dv: CSiftVec = core::mem::zeroed();
+        let mut argvec: Vec<*mut CSiftVec> = Vec::new();
+        if tp.need_dist_ent {
+            dv.data = pg_alloc_aligned(
                 SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD,
                 SIFT_VEC_ALIGN,
                 false,
                 err,
             )?
+            .cast();
+            dv.all_valid = true;
+            dv.dense = true;
+            argvec.resize(spec_nvec(outer).max(1), ptr::null_mut());
         }
-        .cast();
-        dv.all_valid = true;
-        dv.dense = true;
-        argvec.resize(unsafe { spec_nvec(outer) }.max(1), ptr::null_mut());
-    }
-    let mut probe_slot = ptr::null_mut();
-    let mut spine_cx = ptr::null_mut();
-    if !spine_hash.is_null() {
-        probe_slot = unsafe { two_ecxt_op(arm_desc, 0, err)? };
-        spine_cx = match unsafe { two_ecxt_op(ptr::null_mut(), 1, err) } {
-            Ok(c) => c,
-            Err(st) => {
-                let _ = unsafe { two_ecxt_op(probe_slot, 2, err) };
-                return Err(st);
-            }
-        };
-    }
-    let batch_cx =
-        match unsafe { pg_mcxt_create(ptr::null_mut(), c"sift two scope emit".as_ptr(), err) } {
+        let mut probe_slot = ptr::null_mut();
+        let mut spine_cx = ptr::null_mut();
+        if !spine_hash.is_null() {
+            probe_slot = two_ecxt_op(arm_desc, 0, err)?;
+            spine_cx = match two_ecxt_op(ptr::null_mut(), 1, err) {
+                Ok(c) => c,
+                Err(st) => {
+                    let _ = two_ecxt_op(probe_slot, 2, err);
+                    return Err(st);
+                }
+            };
+        }
+        let batch_cx = match pg_mcxt_create(ptr::null_mut(), c"sift two scope emit".as_ptr(), err) {
             Ok(cx) => cx,
             Err(st) => {
                 if !probe_slot.is_null() {
-                    let _ = unsafe { two_ecxt_op(probe_slot, 2, err) };
+                    let _ = two_ecxt_op(probe_slot, 2, err);
                 }
                 if !spine_cx.is_null() {
-                    let _ = unsafe { two_ecxt_op(spine_cx, 3, err) };
+                    let _ = two_ecxt_op(spine_cx, 3, err);
                 }
                 return Err(st);
             }
         };
 
-    let keys_sz = offset_of!(TwoEmitGroupC, cnt);
-    let grp_sz = size_of::<TwoEmitGroupC>();
-    let mut left = tp.stage.len();
-    let mut ids = if tp.need_dist_ent {
-        vec![0i64; SIFT_VEC_LEN]
-    } else {
-        Vec::new()
-    };
-    let mut ret_st = SiftStatus::Ok;
-    while left > 0 {
-        if let Err(s) = check_interrupts(err) {
-            ret_st = s;
-            break;
-        }
-        let mut g: TwoEmitGroupC = unsafe { core::mem::zeroed() };
-        let g_bytes = unsafe { core::slice::from_raw_parts_mut((&raw mut g).cast::<u8>(), grp_sz) };
-        if let Err(s) = unsafe { tp.stage.read_exact(&mut g_bytes[..keys_sz], err) } {
-            ret_st = s;
-            break;
-        }
-        left -= keys_sz as u64;
-        if g.neids == 0 {
-            if let Err(s) = unsafe { tp.stage.read_exact(&mut g_bytes[keys_sz..], err) } {
-                ret_st = s;
-                break;
-            }
-            left -= (grp_sz - keys_sz) as u64;
-            let mut enum_sums = [0i128; SIFT_SCOPE_LIST_ENUM_MAX];
-            for (e, dst) in enum_sums.iter_mut().enumerate() {
-                *dst = ci128_to_i128(g.enum_leaf[e].sum);
-            }
-            for j in 0..naggs {
-                acc[j] = build_one_group_acc(
-                    acc_plans[j],
-                    g.cnt,
-                    g.avg_leaf.sum_f,
-                    ci128_to_i128(g.cnt_leaf.sum),
-                    &enum_sums,
-                    &g.avg_bins.bin_n,
-                    g.min_bits,
-                    g.max_bits,
-                );
-            }
+        let keys_sz = offset_of!(TwoEmitGroupC, cnt);
+        let grp_sz = size_of::<TwoEmitGroupC>();
+        let mut left = tp.stage.len();
+        let mut ids = if tp.need_dist_ent {
+            vec![0i64; SIFT_VEC_LEN]
         } else {
-            let nbytes = (g.neids as usize) * size_of::<i64>();
-            let id_bytes =
-                unsafe { core::slice::from_raw_parts_mut(ids.as_mut_ptr().cast::<u8>(), nbytes) };
-            if let Err(s) = unsafe { tp.stage.read_exact(id_bytes, err) } {
+            Vec::new()
+        };
+        let mut ret_st = SiftStatus::Ok;
+        while left > 0 {
+            if let Err(s) = check_interrupts(err) {
                 ret_st = s;
                 break;
             }
-            left -= nbytes as u64;
-        }
-        if !spine_hash.is_null() {
-            if let Err(s) =
-                unsafe { build_probe_slot(tp, sc, &g, probe_slot.cast(), arm_desc, batch_cx, err) }
-            {
+            let mut g: TwoEmitGroupC = core::mem::zeroed();
+            let g_bytes = core::slice::from_raw_parts_mut((&raw mut g).cast::<u8>(), grp_sz);
+            if let Err(s) = tp.stage.read_exact(&mut g_bytes[..keys_sz], err) {
                 ret_st = s;
                 break;
             }
-            let st = unsafe {
-                f2s_pg_two_op(
+            left -= keys_sz as u64;
+            if g.neids == 0 {
+                if let Err(s) = tp.stage.read_exact(&mut g_bytes[keys_sz..], err) {
+                    ret_st = s;
+                    break;
+                }
+                left -= (grp_sz - keys_sz) as u64;
+                let mut enum_sums = [0i128; SIFT_SCOPE_LIST_ENUM_MAX];
+                for (e, dst) in enum_sums.iter_mut().enumerate() {
+                    *dst = ci128_to_i128(g.enum_leaf[e].sum);
+                }
+                for j in 0..naggs {
+                    acc[j] = build_one_group_acc(
+                        acc_plans[j],
+                        g.cnt,
+                        g.avg_leaf.sum_f,
+                        ci128_to_i128(g.cnt_leaf.sum),
+                        &enum_sums,
+                        &g.avg_bins.bin_n,
+                        g.min_bits,
+                        g.max_bits,
+                    );
+                }
+            } else {
+                let nbytes = (g.neids as usize) * size_of::<i64>();
+                let id_bytes =
+                    core::slice::from_raw_parts_mut(ids.as_mut_ptr().cast::<u8>(), nbytes);
+                if let Err(s) = tp.stage.read_exact(id_bytes, err) {
+                    ret_st = s;
+                    break;
+                }
+                left -= nbytes as u64;
+            }
+            if !spine_hash.is_null() {
+                if let Err(s) =
+                    build_probe_slot(tp, sc, &g, probe_slot.cast(), arm_desc, batch_cx, err)
+                {
+                    ret_st = s;
+                    break;
+                }
+                let st = f2s_pg_two_op(
                     16,
                     spine_hash,
                     probe_slot,
@@ -749,25 +739,23 @@ pub unsafe fn two_scope_emit_groups(
                     ptr::null_mut(),
                     ptr::null_mut(),
                     err,
-                )
-            };
-            if st != SiftStatus::Ok {
-                ret_st = st;
-                break;
-            }
-            loop {
-                let sp = match unsafe { two_spine_next(spine_hash, err) } {
-                    Ok(p) => p,
-                    Err(st) => {
-                        ret_st = st;
-                        break;
-                    }
-                };
-                if sp.is_null() {
+                );
+                if st != SiftStatus::Ok {
+                    ret_st = st;
                     break;
                 }
-                if let Err(s) = unsafe {
-                    emit_one_target(
+                loop {
+                    let sp = match two_spine_next(spine_hash, err) {
+                        Ok(p) => p,
+                        Err(st) => {
+                            ret_st = st;
+                            break;
+                        }
+                    };
+                    if sp.is_null() {
+                        break;
+                    }
+                    if let Err(s) = emit_one_target(
                         tp,
                         sc,
                         outer_group,
@@ -783,17 +771,15 @@ pub unsafe fn two_scope_emit_groups(
                         &acc,
                         batch_cx,
                         err,
-                    )
-                } {
-                    ret_st = s;
+                    ) {
+                        ret_st = s;
+                        break;
+                    }
+                }
+                if ret_st != SiftStatus::Ok {
                     break;
                 }
-            }
-            if ret_st != SiftStatus::Ok {
-                break;
-            }
-        } else if let Err(s) = unsafe {
-            emit_one_target(
+            } else if let Err(s) = emit_one_target(
                 tp,
                 sc,
                 outer_group,
@@ -809,24 +795,24 @@ pub unsafe fn two_scope_emit_groups(
                 &acc,
                 batch_cx,
                 err,
-            )
-        } {
-            ret_st = s;
-            break;
+            ) {
+                ret_st = s;
+                break;
+            }
         }
-    }
-    if !probe_slot.is_null() {
-        let _ = unsafe { two_ecxt_op(probe_slot, 2, err) };
-    }
-    if !spine_cx.is_null() {
-        let _ = unsafe { two_ecxt_op(spine_cx, 3, err) };
-    }
-    unsafe { pg_mcxt_delete(batch_cx) };
-    let _ = SAGG_COUNT_STAR;
-    let _ = (SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I64, SAGG_C_TEXT);
-    if ret_st != SiftStatus::Ok {
-        Err(ret_st)
-    } else {
-        Ok(())
+        if !probe_slot.is_null() {
+            let _ = two_ecxt_op(probe_slot, 2, err);
+        }
+        if !spine_cx.is_null() {
+            let _ = two_ecxt_op(spine_cx, 3, err);
+        }
+        pg_mcxt_delete(batch_cx);
+        let _ = SAGG_COUNT_STAR;
+        let _ = (SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I64, SAGG_C_TEXT);
+        if ret_st != SiftStatus::Ok {
+            Err(ret_st)
+        } else {
+            Ok(())
+        }
     }
 }

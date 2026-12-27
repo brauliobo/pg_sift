@@ -370,16 +370,16 @@ unsafe extern "C" fn res_mutator_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let res = (|| -> Result<*mut c_void, SiftError> {
-        // SAFETY: `ctx` points to stack `TestResCtx`.
-        let c = unsafe { &mut *ctx.cast::<TestResCtx>() };
-        if n.is_null() || !c.ok {
-            return Ok(n);
-        }
-        let ni = node_inspect(n)?;
-        let pv = agg_plan_view(c.p)?;
-        // SAFETY: `pv` points to valid `AggPlan` fields.
-        unsafe {
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let res = (|| -> Result<*mut c_void, SiftError> {
+            let c = &mut *ctx.cast::<TestResCtx>();
+            if n.is_null() || !c.ok {
+                return Ok(n);
+            }
+            let ni = node_inspect(n)?;
+            let pv = agg_plan_view(c.p)?;
+
             if ni.tag == TAG_PHV {
                 let mut pr = requests::PlanAction::default();
                 pr.arg0 = (*pv.root).cast();
@@ -438,10 +438,9 @@ unsafe extern "C" fn res_mutator_cb(
                 c.ok = false;
             }
             mutator_recurse(n, res_mutator_cb as *mut c_void, ctx)
-        }
-    })();
-    // SAFETY: `st` and `err` are valid C callback error slots.
-    unsafe { cb_finish(res, n, st, err) }
+        })();
+        cb_finish(res, n, st, err)
+    }
 }
 
 fn run_res_mutator(n: *mut c_void, c: &mut TestResCtx) -> Result<*mut c_void, SiftError> {

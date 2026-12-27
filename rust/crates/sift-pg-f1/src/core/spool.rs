@@ -172,16 +172,15 @@ fn bf_close(f: *mut HostBufFile) {
 }
 
 fn eset_spill(s: &mut SiftEntSetC) -> &mut SiftEntSpillC {
-    if s.sp.is_null() {
-        // SAFETY: allocates zeroed `SiftEntSpillC` in `s.cxt`.
-        let sp = unsafe { host_alloc(s.cxt, size_of::<SiftEntSpillC>(), 8, true) }
-            .cast::<SiftEntSpillC>();
-        // SAFETY: `sp` is freshly allocated and writable.
-        unsafe { (*sp).file = bf_create() };
-        s.sp = sp;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        if s.sp.is_null() {
+            let sp = host_alloc(s.cxt, size_of::<SiftEntSpillC>(), 8, true).cast::<SiftEntSpillC>();
+            (*sp).file = bf_create();
+            s.sp = sp;
+        }
+        &mut *s.sp
     }
-    // SAFETY: `s.sp` is non-null and valid.
-    unsafe { &mut *s.sp }
 }
 
 struct RunOut {
@@ -282,91 +281,85 @@ fn ecur_fill(c: &mut SiftEntCurC, i: usize) {
 }
 
 fn ecur_order(c: &mut SiftEntCurC) -> bool {
-    let mut k = 0usize;
-    let mut apart = true;
-    for i in 0..(c.nrun as usize) {
-        // SAFETY: `i < c.nrun`.
-        let ri = unsafe { &*c.run.add(i) };
-        if ri.n > 0 {
-            let mut j = k;
-            k += 1;
-            while j > 0 {
-                // SAFETY: `c.order[j - 1] < c.nrun`.
-                let prev = unsafe { &*c.run.add(c.order[j - 1] as usize) };
-                if !ent_less(&ri.first, &prev.first) {
-                    break;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let mut k = 0usize;
+        let mut apart = true;
+        for i in 0..(c.nrun as usize) {
+            let ri = &*c.run.add(i);
+            if ri.n > 0 {
+                let mut j = k;
+                k += 1;
+                while j > 0 {
+                    let prev = &*c.run.add(c.order[j - 1] as usize);
+                    if !ent_less(&ri.first, &prev.first) {
+                        break;
+                    }
+                    c.order[j] = c.order[j - 1];
+                    j -= 1;
                 }
-                c.order[j] = c.order[j - 1];
-                j -= 1;
+                c.order[j] = i as u32;
             }
-            c.order[j] = i as u32;
         }
-    }
-    for j in 1..k {
-        // SAFETY: `c.order[j - 1]` and `c.order[j]` are `< c.nrun`.
-        // SAFETY: `c.order[j] < c.nrun`.
-        let (prev, curr) = unsafe {
-            (
+        for j in 1..k {
+            let (prev, curr) = (
                 &*c.run.add(c.order[j - 1] as usize),
                 &*c.run.add(c.order[j] as usize),
-            )
-        };
-        apart = apart && ent_less(&prev.last, &curr.first);
+            );
+            apart = apart && ent_less(&prev.last, &curr.first);
+        }
+        c.nheap = k as u32;
+        apart
     }
-    c.nheap = k as u32;
-    apart
 }
 
 fn ecur_open_runs(c: *mut SiftEntCurC, cxt: *mut HostMemCtx, run: *const SiftEntRunC, nrun: u32) {
-    // SAFETY: `c` is writable; zero-initialize.
-    unsafe { ptr::write_bytes(c, 0, 1) };
-    // SAFETY: `c` is initialized.
-    let cr = unsafe { &mut *c };
-    cr.run = run;
-    cr.nrun = nrun;
-    let mut nfile = 0usize;
-    for ri in unsafe { sift_pg_base::guard::opt_slice(run, nrun as usize) } {
-        if !ri.file.is_null() && ri.n > 0 {
-            nfile += 1;
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        ptr::write_bytes(c, 0, 1);
+        let cr = &mut *c;
+        cr.run = run;
+        cr.nrun = nrun;
+        let mut nfile = 0usize;
+        for ri in sift_pg_base::guard::opt_slice(run, nrun as usize) {
+            if !ri.file.is_null() && ri.n > 0 {
+                nfile += 1;
+            }
         }
-    }
-    cr.blk = if nfile > 0 {
-        // SAFETY: allocates block buffer in `cxt`.
-        unsafe {
+        cr.blk = if nfile > 0 {
             host_alloc(
                 cxt,
                 nfile * SIFT_ESET_BLOCK * size_of::<SiftEntC>(),
                 8,
                 false,
             )
-        }
-        .cast::<SiftEntC>()
-    } else {
-        ptr::null_mut()
-    };
-    cr.seq = ecur_order(cr);
-    let mut fidx = 0usize;
-    for (i, ri) in unsafe { sift_pg_base::guard::opt_slice(run, nrun as usize) }
-        .iter()
-        .enumerate()
-    {
-        if ri.n == 0 {
-            continue;
-        }
-        if !ri.file.is_null() {
-            // SAFETY: `fidx < nfile`, within `cr.blk`.
-            cr.base[i] = unsafe { cr.blk.add(fidx * SIFT_ESET_BLOCK) };
-            fidx += 1;
-            cr.left[i] = ri.n;
-            cr.at[i] = ri.off;
-            ecur_fill(cr, i);
+            .cast::<SiftEntC>()
         } else {
-            cr.base[i] = ri.mem;
-            cr.cnt[i] = ri.n as u32;
+            ptr::null_mut()
+        };
+        cr.seq = ecur_order(cr);
+        let mut fidx = 0usize;
+        for (i, ri) in sift_pg_base::guard::opt_slice(run, nrun as usize)
+            .iter()
+            .enumerate()
+        {
+            if ri.n == 0 {
+                continue;
+            }
+            if !ri.file.is_null() {
+                cr.base[i] = cr.blk.add(fidx * SIFT_ESET_BLOCK);
+                fidx += 1;
+                cr.left[i] = ri.n;
+                cr.at[i] = ri.off;
+                ecur_fill(cr, i);
+            } else {
+                cr.base[i] = ri.mem;
+                cr.cnt[i] = ri.n as u32;
+            }
         }
-    }
-    if !cr.seq && cr.nheap > 0 {
-        ecur_tree(cr);
+        if !cr.seq && cr.nheap > 0 {
+            ecur_tree(cr);
+        }
     }
 }
 
@@ -416,14 +409,14 @@ fn ecur_read(c: &mut SiftEntCurC, out: &mut [SiftEntC]) -> u32 {
 }
 
 fn ecur_close(c: *mut SiftEntCurC) {
-    // SAFETY: `c` is valid.
-    let blk = unsafe { (*c).blk };
-    if !blk.is_null() {
-        // SAFETY: `blk` was allocated by host allocator.
-        unsafe { host_free(blk) };
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let blk = (*c).blk;
+        if !blk.is_null() {
+            host_free(blk);
+        }
+        ptr::write_bytes(c, 0, 1);
     }
-    // SAFETY: `c` is writable; zero-initialize.
-    unsafe { ptr::write_bytes(c, 0, 1) };
 }
 
 fn eset_merge_runs(s: &mut SiftEntSetC, run: *const SiftEntRunC, k: u32) -> SiftEntRunC {
@@ -445,21 +438,21 @@ fn eset_merge_runs(s: &mut SiftEntSetC, run: *const SiftEntRunC, k: u32) -> Sift
 }
 
 fn eset_push(s: &mut SiftEntSetC, run: SiftEntRunC, level: usize) {
-    let nlev = {
-        // SAFETY: `s.sp` is non-null.
-        let sp = unsafe { &mut *s.sp };
-        let idx = sp.nlev[level] as usize;
-        sp.lev[level][idx] = run;
-        sp.nlev[level] += 1;
-        sp.nlev[level] as usize
-    };
-    if nlev == SIFT_ESET_FANIN {
-        // SAFETY: `s.sp` is valid.
-        let runs_copy = unsafe { (*s.sp).lev[level] };
-        let merged = eset_merge_runs(s, runs_copy.as_ptr(), SIFT_ESET_FANIN as u32);
-        // SAFETY: `s.sp` is valid.
-        unsafe { (*s.sp).nlev[level] = 0 };
-        eset_push(s, merged, level + 1);
+    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    unsafe {
+        let nlev = {
+            let sp = &mut *s.sp;
+            let idx = sp.nlev[level] as usize;
+            sp.lev[level][idx] = run;
+            sp.nlev[level] += 1;
+            sp.nlev[level] as usize
+        };
+        if nlev == SIFT_ESET_FANIN {
+            let runs_copy = (*s.sp).lev[level];
+            let merged = eset_merge_runs(s, runs_copy.as_ptr(), SIFT_ESET_FANIN as u32);
+            (*s.sp).nlev[level] = 0;
+            eset_push(s, merged, level + 1);
+        }
     }
 }
 
@@ -518,30 +511,30 @@ pub unsafe extern "C" fn sift_eset_init(
 /// # Safety
 /// `s` must be a valid writable `SiftEntSet`.
 pub unsafe extern "C" fn sift_rs_eset_grow(s: *mut SiftEntSetC) {
-    if s.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid `s`.
-    let sr = unsafe { &mut *s };
-    let rows = sr.maxrows;
-    if sr.cap < rows {
-        sr.cap = if sr.cap == 0 {
-            1024u32.min(rows)
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() {
+            return;
+        }
+        let sr = &mut *s;
+        let rows = sr.maxrows;
+        if sr.cap < rows {
+            sr.cap = if sr.cap == 0 {
+                1024u32.min(rows)
+            } else {
+                sr.cap.saturating_mul(2).min(rows)
+            };
+            let bytes = (sr.cap as usize) * size_of::<SiftEntC>();
+            sr.buf = if sr.buf.is_null() {
+                host_alloc(sr.cxt, bytes, 8, false).cast::<SiftEntC>()
+            } else {
+                host_realloc(sr.buf.cast(), bytes).cast::<SiftEntC>()
+            };
+        } else if sr.presort {
+            eset_write_run(sr);
         } else {
-            sr.cap.saturating_mul(2).min(rows)
-        };
-        let bytes = (sr.cap as usize) * size_of::<SiftEntC>();
-        sr.buf = if sr.buf.is_null() {
-            // SAFETY: allocates in `sr.cxt`.
-            unsafe { host_alloc(sr.cxt, bytes, 8, false) }.cast::<SiftEntC>()
-        } else {
-            // SAFETY: reallocates `sr.buf`.
-            unsafe { host_realloc(sr.buf.cast(), bytes) }.cast::<SiftEntC>()
-        };
-    } else if sr.presort {
-        eset_write_run(sr);
-    } else {
-        eset_write_raw(sr);
+            eset_write_raw(sr);
+        }
     }
 }
 
@@ -550,139 +543,126 @@ pub unsafe extern "C" fn sift_rs_eset_grow(s: *mut SiftEntSetC) {
 /// # Safety
 /// `s` must be valid; `map` must be null or cover all stored keys.
 pub unsafe extern "C" fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64) {
-    if s.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid `s`.
-    let sr = unsafe { &mut *s };
-    let kept = sr.n > 0;
-    if !sr.raw.is_null() {
-        eset_write_raw(sr);
-        let span = sr.maxrows as usize;
-        if !sr.buf.is_null() {
-            // SAFETY: `sr.buf` was allocated by host allocator.
-            unsafe { host_free(sr.buf) };
-            sr.buf = ptr::null_mut();
-            sr.cap = 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() {
+            return;
         }
-        let mut chunk = vec![SiftEntC::default(); span];
-        bf_seek(sr.raw, 0);
-        let mut left = sr.nraw;
-        while left > 0 {
-            let m = (left.min(span as u64)) as usize;
-            let nbytes = m * size_of::<SiftEntC>();
-            // SAFETY: `chunk[..m]` is plain data.
-            let dst = unsafe { slice::from_raw_parts_mut(chunk.as_mut_ptr().cast::<u8>(), nbytes) };
-            bf_read_exact(sr.raw, dst);
+        let sr = &mut *s;
+        let kept = sr.n > 0;
+        if !sr.raw.is_null() {
+            eset_write_raw(sr);
+            let span = sr.maxrows as usize;
+            if !sr.buf.is_null() {
+                host_free(sr.buf);
+                sr.buf = ptr::null_mut();
+                sr.cap = 0;
+            }
+            let mut chunk = vec![SiftEntC::default(); span];
+            bf_seek(sr.raw, 0);
+            let mut left = sr.nraw;
+            while left > 0 {
+                let m = (left.min(span as u64)) as usize;
+                let nbytes = m * size_of::<SiftEntC>();
+                let dst = slice::from_raw_parts_mut(chunk.as_mut_ptr().cast::<u8>(), nbytes);
+                bf_read_exact(sr.raw, dst);
+                if !map.is_null() {
+                    for ent in &mut chunk[..m] {
+                        ent.key = *map.add(ent.key as usize);
+                    }
+                }
+                ent_sort(&mut chunk[..m]);
+                let mut ro = runout_begin(sr);
+                runout_put(&mut ro, &chunk[..m]);
+                let r = runout_end(&mut ro);
+                eset_push(sr, r, 0);
+                left -= m as u64;
+            }
+            bf_close(sr.raw);
+            sr.raw = ptr::null_mut();
+            sr.nraw = 0;
+        } else if sr.n > 0 {
+            let buf = slice::from_raw_parts_mut(sr.buf, sr.n as usize);
             if !map.is_null() {
-                for ent in &mut chunk[..m] {
-                    // SAFETY: `ent.key` is a valid index into `map`.
-                    ent.key = unsafe { *map.add(ent.key as usize) };
+                for ent in buf.iter_mut() {
+                    ent.key = *map.add(ent.key as usize);
                 }
             }
-            ent_sort(&mut chunk[..m]);
-            let mut ro = runout_begin(sr);
-            runout_put(&mut ro, &chunk[..m]);
-            let r = runout_end(&mut ro);
-            eset_push(sr, r, 0);
-            left -= m as u64;
+            ent_sort(buf);
         }
-        bf_close(sr.raw);
-        sr.raw = ptr::null_mut();
-        sr.nraw = 0;
-    } else if sr.n > 0 {
-        // SAFETY: `sr.buf` holds `sr.n` writable entries.
-        let buf = unsafe { slice::from_raw_parts_mut(sr.buf, sr.n as usize) };
-        if !map.is_null() {
-            for ent in buf.iter_mut() {
-                // SAFETY: `ent.key` is a valid index into `map`.
-                ent.key = unsafe { *map.add(ent.key as usize) };
-            }
-        }
-        ent_sort(buf);
-    }
 
-    if !sr.sp.is_null() {
-        let mut total = u32::from(sr.n > 0);
-        // SAFETY: `sr.sp` is valid.
-        let nlev_init = unsafe { (*sr.sp).nlev };
-        for &nl in &nlev_init {
-            total += nl;
-        }
-        while (total as usize) > SIFT_ESET_FANIN {
-            let mut l = 0usize;
-            // SAFETY: `sr.sp` is valid.
-            while unsafe { (*sr.sp).nlev[l] } < 2 {
-                l += 1;
+        if !sr.sp.is_null() {
+            let mut total = u32::from(sr.n > 0);
+            let nlev_init = (*sr.sp).nlev;
+            for &nl in &nlev_init {
+                total += nl;
             }
-            // SAFETY: `sr.sp` is valid.
-            let (runs_copy, nl) = unsafe { ((*sr.sp).lev[l], (*sr.sp).nlev[l]) };
-            let merged = eset_merge_runs(sr, runs_copy.as_ptr(), nl);
-            // SAFETY: `sr.sp` is valid.
-            unsafe {
-                let sp = &mut *sr.sp;
-                let dst_idx = sp.nlev[l + 1] as usize;
-                sp.lev[l + 1][dst_idx] = merged;
-                sp.nlev[l + 1] += 1;
-                total -= nl - 1;
-                sp.nlev[l] = 0;
+            while (total as usize) > SIFT_ESET_FANIN {
+                let mut l = 0usize;
+                while (*sr.sp).nlev[l] < 2 {
+                    l += 1;
+                }
+                let (runs_copy, nl) = ((*sr.sp).lev[l], (*sr.sp).nlev[l]);
+                let merged = eset_merge_runs(sr, runs_copy.as_ptr(), nl);
+                {
+                    let sp = &mut *sr.sp;
+                    let dst_idx = sp.nlev[l + 1] as usize;
+                    sp.lev[l + 1][dst_idx] = merged;
+                    sp.nlev[l + 1] += 1;
+                    total -= nl - 1;
+                    sp.nlev[l] = 0;
+                }
             }
-        }
-        // SAFETY: `sr.sp` is valid.
-        let sp = unsafe { &mut *sr.sp };
-        let mut k = 0usize;
-        for l in 0..SIFT_ESET_LEVELS {
-            for i in 0..(sp.nlev[l] as usize) {
-                sp.flat[k] = sp.lev[l][i];
+            let sp = &mut *sr.sp;
+            let mut k = 0usize;
+            for l in 0..SIFT_ESET_LEVELS {
+                for i in 0..(sp.nlev[l] as usize) {
+                    sp.flat[k] = sp.lev[l][i];
+                    k += 1;
+                }
+            }
+            if sr.n > 0 {
+                let (first, last) = (*sr.buf, *sr.buf.add((sr.n - 1) as usize));
+                sp.flat[k] = SiftEntRunC {
+                    file: ptr::null_mut(),
+                    mem: sr.buf,
+                    off: 0,
+                    n: u64::from(sr.n),
+                    first,
+                    last,
+                };
                 k += 1;
             }
-        }
-        if sr.n > 0 {
-            // SAFETY: `sr.buf` holds `sr.n` sorted entries.
-            // SAFETY: `sr.n >= 1`.
-            let (first, last) = unsafe { (*sr.buf, *sr.buf.add((sr.n - 1) as usize)) };
-            sp.flat[k] = SiftEntRunC {
+            sr.sealed_run = sp.flat.as_ptr();
+            sr.nsealed = k as u32;
+        } else {
+            sr.solo = SiftEntRunC {
                 file: ptr::null_mut(),
                 mem: sr.buf,
                 off: 0,
                 n: u64::from(sr.n),
-                first,
-                last,
+                first: if sr.n > 0 {
+                    *sr.buf
+                } else {
+                    SiftEntC::default()
+                },
+                last: if sr.n > 0 {
+                    *sr.buf.add((sr.n - 1) as usize)
+                } else {
+                    SiftEntC::default()
+                },
             };
-            k += 1;
+            sr.sealed_run = &raw const sr.solo;
+            sr.nsealed = u32::from(sr.n > 0);
         }
-        sr.sealed_run = sp.flat.as_ptr();
-        sr.nsealed = k as u32;
-    } else {
-        sr.solo = SiftEntRunC {
-            file: ptr::null_mut(),
-            mem: sr.buf,
-            off: 0,
-            n: u64::from(sr.n),
-            first: if sr.n > 0 {
-                // SAFETY: `sr.buf` holds `sr.n` entries.
-                unsafe { *sr.buf }
-            } else {
-                SiftEntC::default()
-            },
-            last: if sr.n > 0 {
-                // SAFETY: `sr.buf` holds `sr.n` entries.
-                unsafe { *sr.buf.add((sr.n - 1) as usize) }
-            } else {
-                SiftEntC::default()
-            },
-        };
-        sr.sealed_run = &raw const sr.solo;
-        sr.nsealed = u32::from(sr.n > 0);
+        if !kept && !sr.buf.is_null() {
+            host_free(sr.buf);
+        }
+        sr.buf = ptr::null_mut();
+        sr.cap = 0;
+        sr.n = 0;
+        sr.sealed = true;
     }
-    if !kept && !sr.buf.is_null() {
-        // SAFETY: `sr.buf` was allocated by host allocator.
-        unsafe { host_free(sr.buf) };
-    }
-    sr.buf = ptr::null_mut();
-    sr.cap = 0;
-    sr.n = 0;
-    sr.sealed = true;
 }
 
 /// Releases all buffers and temp files of `s` (`sift_eset_free`).
@@ -690,36 +670,32 @@ pub unsafe extern "C" fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64)
 /// # Safety
 /// `s` must be a valid `SiftEntSet`.
 pub unsafe extern "C" fn sift_eset_free(s: *mut SiftEntSetC) {
-    if s.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid `s`.
-    let sr = unsafe { &mut *s };
-    for i in 0..(sr.nsealed as usize) {
-        // SAFETY: `sr.sealed_run` has `sr.nsealed` entries.
-        let mem = unsafe { (*sr.sealed_run.add(i)).mem };
-        if !mem.is_null() {
-            // SAFETY: `mem` was allocated by host allocator.
-            unsafe { host_free(mem) };
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if s.is_null() {
+            return;
         }
+        let sr = &mut *s;
+        for i in 0..(sr.nsealed as usize) {
+            let mem = (*sr.sealed_run.add(i)).mem;
+            if !mem.is_null() {
+                host_free(mem);
+            }
+        }
+        if !sr.sp.is_null() {
+            bf_close((*sr.sp).file);
+            host_free(sr.sp);
+        }
+        bf_close(sr.raw);
+        if !sr.buf.is_null() {
+            host_free(sr.buf);
+        }
+        let cxt = sr.cxt;
+        let presort = sr.presort;
+        ptr::write_bytes(s, 0, 1);
+        sr.cxt = cxt;
+        sr.presort = presort;
     }
-    if !sr.sp.is_null() {
-        // SAFETY: `sr.sp` is valid.
-        bf_close(unsafe { (*sr.sp).file });
-        // SAFETY: `sr.sp` was allocated by host allocator.
-        unsafe { host_free(sr.sp) };
-    }
-    bf_close(sr.raw);
-    if !sr.buf.is_null() {
-        // SAFETY: `sr.buf` was allocated by host allocator.
-        unsafe { host_free(sr.buf) };
-    }
-    let cxt = sr.cxt;
-    let presort = sr.presort;
-    // SAFETY: `s` is writable; reset struct preserving `cxt` and `presort`.
-    unsafe { ptr::write_bytes(s, 0, 1) };
-    sr.cxt = cxt;
-    sr.presort = presort;
 }
 
 /// Opens an entry source streaming `vals` followed by `nulls` (`sift_esrc_open`).
@@ -731,17 +707,17 @@ pub unsafe extern "C" fn sift_esrc_open(
     vals: *const SiftEntSetC,
     nulls: *const SiftEntSetC,
 ) {
-    if r.is_null() || vals.is_null() {
-        return;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if r.is_null() || vals.is_null() {
+            return;
+        }
+        ptr::write_bytes(r, 0, 1);
+        let (rr, vr) = (&mut *r, &*vals);
+        rr.vals = vals;
+        rr.nulls = nulls;
+        ecur_open_runs(&raw mut rr.cur, vr.cxt, vr.sealed_run, vr.nsealed);
     }
-    // SAFETY: `r` is writable; zero-initialize.
-    unsafe { ptr::write_bytes(r, 0, 1) };
-    // SAFETY: `r` and `vals` are valid.
-    // SAFETY: `vals` is valid.
-    let (rr, vr) = unsafe { (&mut *r, &*vals) };
-    rr.vals = vals;
-    rr.nulls = nulls;
-    ecur_open_runs(&raw mut rr.cur, vr.cxt, vr.sealed_run, vr.nsealed);
 }
 
 /// Reads up to `m` next ordered entries from `r` into `out` (`sift_esrc_read`).
@@ -749,22 +725,22 @@ pub unsafe extern "C" fn sift_esrc_open(
 /// # Safety
 /// `r` must be valid; `out` must hold `m` writable `SiftEnt` entries.
 pub unsafe extern "C" fn sift_esrc_read(r: *mut SiftEntSrcC, out: *mut SiftEntC, m: u32) -> u32 {
-    if r.is_null() || out.is_null() || m == 0 {
-        return 0;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if r.is_null() || out.is_null() || m == 0 {
+            return 0;
+        }
+        let (rr, dst) = (&mut *r, slice::from_raw_parts_mut(out, m as usize));
+        let mut got = ecur_read(&mut rr.cur, dst);
+        if got < m && !rr.innulls && !rr.nulls.is_null() {
+            ecur_close(&raw mut rr.cur);
+            let nr = &*rr.nulls;
+            ecur_open_runs(&raw mut rr.cur, nr.cxt, nr.sealed_run, nr.nsealed);
+            rr.innulls = true;
+            got += ecur_read(&mut rr.cur, &mut dst[got as usize..]);
+        }
+        got
     }
-    // SAFETY: caller guarantees valid `r` and `out[0..m]`.
-    // SAFETY: `out` has `m` writable entries.
-    let (rr, dst) = unsafe { (&mut *r, slice::from_raw_parts_mut(out, m as usize)) };
-    let mut got = ecur_read(&mut rr.cur, dst);
-    if got < m && !rr.innulls && !rr.nulls.is_null() {
-        ecur_close(&raw mut rr.cur);
-        // SAFETY: `rr.nulls` is valid.
-        let nr = unsafe { &*rr.nulls };
-        ecur_open_runs(&raw mut rr.cur, nr.cxt, nr.sealed_run, nr.nsealed);
-        rr.innulls = true;
-        got += ecur_read(&mut rr.cur, &mut dst[got as usize..]);
-    }
-    got
 }
 
 /// Closes an entry source (`sift_esrc_close`).

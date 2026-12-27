@@ -651,7 +651,7 @@ unsafe fn read_cost_facts(
     }
 }
 
-unsafe fn plan_memo_ctx() -> (*mut c_void, u64) {
+fn plan_memo_ctx() -> (*mut c_void, u64) {
     let mut plan = 0u64;
     let mut cx = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();

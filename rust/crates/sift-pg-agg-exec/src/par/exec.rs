@@ -271,9 +271,7 @@ pub unsafe fn par_guarded_run<F: FnOnce(*mut CSiftAggParRun) -> Result<(), SiftE
     body: F,
 ) -> Result<(), SiftError> {
     // SAFETY: registers PG xact/exit abort hook once and pushes `r` on thread-local stack.
-    unsafe {
-        c_try(|| sift_pwt_guard_hook(Some(guarded_abort_cb)))?;
-    }
+    unsafe { c_try(|| sift_pwt_guard_hook(Some(guarded_abort_cb)))? };
     GUARDED_RUNS.with(|cell| cell.borrow_mut().push(r));
     let res = body(r);
     GUARDED_RUNS.with(|cell| {
@@ -397,9 +395,7 @@ pub unsafe fn par_scan_inner(
 
 pub unsafe fn sift_agg_par_scan(r: *mut CSiftAggParRun, relief: unsafe extern "C" fn(*mut c_void)) {
     // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe {
-        pwt_pg_entry(|| par_scan_inner(r, relief));
-    }
+    unsafe { pwt_pg_entry(|| par_scan_inner(r, relief)) };
 }
 
 pub unsafe fn par_export_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
@@ -436,9 +432,7 @@ pub unsafe fn par_export_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> 
 
 pub unsafe fn sift_agg_par_export(r: *mut CSiftAggParRun) {
     // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe {
-        pwt_pg_entry(|| par_export_inner(r));
-    }
+    unsafe { pwt_pg_entry(|| par_export_inner(r)) };
 }
 
 pub unsafe extern "C" fn put_slot_cb(arg: *mut c_void, rec: *const u8, len: u32) {
@@ -544,9 +538,7 @@ pub unsafe fn sift_agg_par_merge_part_keep(
     keep: bool,
 ) {
     // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe {
-        pwt_pg_entry(|| merge_part_keep_inner(r, into, part, keep));
-    }
+    unsafe { pwt_pg_entry(|| merge_part_keep_inner(r, into, part, keep)) };
 }
 
 pub unsafe fn claim_part_inner(r: *mut CSiftAggParRun, part: *mut u32) -> Result<bool, SiftError> {
@@ -595,9 +587,7 @@ pub unsafe fn finish_stages_inner(r: *mut CSiftAggParRun) -> Result<(), SiftErro
 
 pub unsafe fn sift_agg_par_finish_stages(r: *mut CSiftAggParRun) {
     // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe {
-        pwt_pg_entry(|| finish_stages_inner(r));
-    }
+    unsafe { pwt_pg_entry(|| finish_stages_inner(r)) };
 }
 
 pub unsafe fn par_run_publish_inner(r: *const CSiftAggParRun) {
